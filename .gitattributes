@@ -4,3 +4,7 @@ src/shared/third_party/ingetrazo_2d/upstream/** -text
 src/shared/third_party/ingecad_066_reference/upstream/** -text
 src/backend/app/assets/fonts/*.ttf -text
 src/backend/app/assets/fonts/OFL-Sarabun.txt -text
+
+# Preserve the CSV bytes recorded by CP5 price evidence across checkouts.
+src/docs/outputs/muji-relay/cp5/FIXED_RUN_ROWS.csv -text
+src/docs/outputs/muji-relay/cp5/HISTORICAL_148.csv -text

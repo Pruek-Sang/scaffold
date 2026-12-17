@@ -1,20 +1,10 @@
 # Agent Graph Tooling
 
-## Canonical Phase28I Refresh - 2026-10-13
+## RF05 · 18 December 2026
 
-Use D:/Linux_Work/SCAFFOLD_canvas_detail for current work. The latest indices
-replace older caches at the same canonical paths; there is only one current
-graph entry point per tool. Historical reports are not alternate current graphs.
-Read CAD_DOCUMENT_SKILL_ROUTING.md from AGENTS.
-Run codegraph status/sync after edits; build docs graph/Graphify/BM25 after
-final document edits, and check source hashes rather than timestamps alone.
-Local agent BM25 is scratch/agent_context_rag/index/bm25_index.json; it is not
-the deployed product RAG. Do not synchronize production embeddings/DB here.
+Use `S:\Linux_Work\SCAFFOLD_canvas_detail` and the files in this checkout. Start with the [relay board](../outputs/ACTIVE_RELAY_BOARD.md#muji-relay), [owner statements](../outputs/muji-relay/CHAT_EVIDENCE.md), [decisions](../outputs/muji-relay/DECISIONS.md) and [implementation plan](../outputs/muji-relay/IMPLEMENT_PLAN.md). Read [CP5 evidence](../outputs/muji-relay/cp5/CP5_PRICE_REVIEW.md) with its saved Run IDs and source hashes. Keep the active checkpoint in `owner_handoff.implementation_review`.
 
-IngeCAD v0.6.6 has a separate pinned source-only reference and policy;
-no runtime imports and no automatic LOD350 or CAD acceptance claim.
-
-Purpose: give Cipher, Antigravity, Codex, and reviewers the same local context map before they answer, plan, or edit. This is agent accuracy infrastructure, not a SCAFFOLD product feature.
+Read CAD_DOCUMENT_SKILL_ROUTING.md from AGENTS. Use CodeGraph for changes to source code. For document edits refresh Docs Graph, Graphify and the local BM25 index after editing. Check the root and source hashes. Keep production embeddings and databases separate. IngeCAD v0.6.6 remains a pinned source-only reference with no automatic LOD350 or CAD acceptance.
 
 ## Installed Layers
 
@@ -40,30 +30,68 @@ Source script:
 
 - `scratch/context_graph/generate_scaffold_docs_graph.py`
 
-Regenerate:
+<a id="rf05-refresh"></a>
+### RF05 refresh
+
+The [source list](../../../scratch/agent_context_rag/sources.json) contains three ordered routes for owner decisions, CP5 evidence and the original plans. The command below loads the project generator with those routes. Run the entire block from this checkout. It replaces the three document indexes locally and calls no model. Stop on an error.
+
+- Keep Markdown and text under `src/docs` and include the root and CP0 files named by the routes. Use metadata for PDFs and the named JSON and CSV files in the graph. Search the price extract and fixed Run rows in BM25. Open the historical CSV directly so its old prices do not compete in text search.
+- Exclude generated files and ten superseded October–November 2026 native CAD, DXF and GCS review notes listed by pattern in `exclude_name_patterns`. The exclusions apply only to discovery. Preserve source reports, referenced checkpoints, root-cause analyses, DXF export references and December RF05 evidence. Match whole filenames to prevent unrelated handoffs from linking to `HANDOFF.md`.
+- Keep one copy of each of seven byte-identical legacy specifications under `BIM native Series`. The discovery list suppresses nine alternate names verified by SHA-256 on 18 December 2026. Recompare the files and remove the exclusion for any copy that becomes distinct. Original paths remain available for citations.
+- A standalone run of the legacy generator or bootstrap uses the unfiltered defaults. Reapply this block after any such run. Check the active routes and the exact file paths in the [index](generated/scaffold_docs_graph_index.md).
 
 ```powershell
-py -3 scratch/context_graph/generate_scaffold_docs_graph.py
+Set-Location -LiteralPath 'S:\Linux_Work\SCAFFOLD_canvas_detail'
+@'
+import json, re, sys
+sys.path.insert(0, 'scratch/context_graph')
+import generate_scaffold_docs_graph as g
+cfg = json.loads((g.ROOT/'scratch/agent_context_rag/sources.json').read_text(encoding='utf-8'))
+routes = cfg['docs_graph_routes']
+g.ROUTE_SEEDS.update(routes)
+skip = re.compile('|'.join(cfg['exclude_name_patterns']), re.I)
+docs = {d.rel: d for d in g.iter_docs() if not skip.search(d.rel)}
+extra = sorted({p for paths in routes.values() for p in paths} - docs.keys())
+for rel in extra:
+    p = g.ROOT / rel
+    text = p.read_text(encoding='utf-8-sig') if p.suffix == '.md' else ''
+    heads = g.extract_headings(text)[:30]
+    docs[rel] = g.DocFile(p, rel, 'rf05', 'RF05', next(iter(heads), p.name), heads, text)
+g.iter_docs = docs.values
+graph = g.build_graph()
+by_id = {g.node_id('doc', d.rel): d for d in docs.values()}
+def relevant(e):
+    if e['relation'] != 'references':
+        return True
+    name = by_id[e['target']].path.name
+    return re.search(r'(?<![a-zA-Z0-9_-])'+re.escape(name)+r'(?![a-zA-Z0-9_-])', by_id[e['source']].text, re.I)
+graph['edges'] = list(filter(relevant, graph['edges']))
+graph['edge_count'] = len(graph['edges'])
+g.write_json(graph)
+g.write_mermaid(graph)
+g.write_index(graph)
+index = g.OUT/'scaffold_docs_graph_index.md'
+md = index.read_text(encoding='utf-8')
+for rel in extra:
+    if not rel.startswith('src/docs/'):
+        md = md.replace('(../../'+rel+')', '(../../../../'+rel+')')
+index.write_text(md, encoding='utf-8')
+print(len(docs), graph['node_count'], graph['edge_count'])
+'@ | py -3.11 -X utf8 -
+if ($LASTEXITCODE) { throw 'Docs Graph update failed' }
+py -3.11 -X utf8 scratch/context_graph/generate_graphify_out_from_docs_graph.py
+if ($LASTEXITCODE) { throw 'Graphify update failed' }
+$env:PYTHONPATH = (Resolve-Path 'scratch/tooling/phase28i-pypdf-7.2.0').Path
+py -3.11 -X utf8 scratch/agent_context_rag/build_index.py
 ```
 
-The graph is deterministic and does not call any model or external API. It scans `src/docs/` recursively for:
-
-- `.md`
-- `.txt`
-- `.pdf`
-
-Markdown and text files are indexed by headings, filenames, references, and keyword topics. PDF files are indexed as metadata nodes by filename/path/size only, so large price-list PDFs do not slow down the bootstrap by text extraction.
-
-Generated files under `src/docs/50_LLM_WIKI/generated/` are skipped to avoid self-referential graph noise.
+Find an example with `py -3.11 -X utf8 scratch/agent_context_rag/query_index.py "0401020203000000" --top-k 3`. Inspect [the graph](generated/scaffold_docs_graph.json) under `route_cp5_boq_price_sources_and_four_fixed_runs`. The local BM25 file is `scratch/agent_context_rag/index/bm25_index.json`.
 
 ## CodeGraph
 
 ### Current Checkout - Authoritative Root
 
-Current source is D:/Linux_Work/SCAFFOLD_canvas_detail, including dirty files,
-not HEAD alone. D:/Linux_Work/SCAFFOLD is a different checkout: its old index
-must not answer current Phase28I questions. Do not copy a SQLite CodeGraph
-database or document graph between different roots and relabel it current.
+Use the working tree at `S:/Linux_Work/SCAFFOLD_canvas_detail`, including uncommitted files. Build each index from its own checkout. Never copy an index from another drive and relabel it current.
 The root index can include vendor references and destination-only preserved
 files. Git ignore rules exclude `.tmp/`, `scratch/local-tools/`, raw temporary
 upstream clones and `scratch/checkout-sync-*/` backups so package/backup sources
@@ -80,7 +108,7 @@ owned process and is not an accepted current graph. No tooling files deleted.
 Use the separate pinned IngeTrazo index for upstream-only queries:
 
 ```powershell
-Set-Location -LiteralPath D:\Linux_Work\SCAFFOLD_canvas_detail
+Set-Location -LiteralPath S:\Linux_Work\SCAFFOLD_canvas_detail
 codegraph index . --force --quiet
 codegraph status .
 codegraph index src/shared/third_party/ingetrazo_2d/upstream --force --quiet
@@ -101,7 +129,7 @@ npm install -g @colbymchenry/codegraph
 Local repo index:
 
 ```powershell
-Set-Location -LiteralPath D:\Linux_Work\SCAFFOLD_canvas_detail
+Set-Location -LiteralPath S:\Linux_Work\SCAFFOLD_canvas_detail
 codegraph init .
 codegraph status .
 codegraph sync .
@@ -110,9 +138,9 @@ codegraph sync .
 Useful commands:
 
 ```powershell
-codegraph context "Brief to document export pipeline" -p D:\Linux_Work\SCAFFOLD_canvas_detail -n 30 -c 5
-codegraph affected src/backend/app/services/exports.py -p D:\Linux_Work\SCAFFOLD_canvas_detail --json
-codegraph query "ExportService" -p D:\Linux_Work\SCAFFOLD_canvas_detail
+codegraph context "Brief to document export pipeline" -p S:\Linux_Work\SCAFFOLD_canvas_detail -n 30 -c 5
+codegraph affected src/backend/app/services/exports.py -p S:\Linux_Work\SCAFFOLD_canvas_detail --json
+codegraph query "ExportService" -p S:\Linux_Work\SCAFFOLD_canvas_detail
 ```
 
 Codex MCP config:
@@ -201,15 +229,9 @@ Before answering or implementing non-trivial SCAFFOLD work:
 5. Produce a context receipt using `src/docs/50_LLM_WIKI/AGENT_CONTEXT_RECEIPT_CONTRACT.md`.
 6. Only then answer, plan, or edit.
 
-## Bootstrap Command
+## Refresh after documentation changes
 
-Run this when the graph or index may be stale:
-
-```powershell
-powershell -ExecutionPolicy Bypass -File scratch/context_graph/run_agent_context_bootstrap.ps1
-```
-
-The script regenerates the deterministic docs graph, verifies Track B acceptance-contract docs are included, syncs CodeGraph if available, and prints the start files agents should read.
+Use the [RF05 refresh](#rf05-refresh) above. The generated Docs Graph in this checkout is the source for the Graphify adapter. Older raw extraction manifests are outside this path.
 
 ## Local Cache Policy
 

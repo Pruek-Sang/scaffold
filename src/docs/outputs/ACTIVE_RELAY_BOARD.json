@@ -1,6 +1,6 @@
 {
   "schema": "scaffold.multi_agent_relay_board/2",
-  "updated_at_ict": "2026-12-18T02:36:11+07:00",
+  "updated_at_ict": "2026-12-18T03:11:59+07:00",
   "regression_checks": {
     "provider": "CircleCI",
     "fast": "every_push",
@@ -1751,10 +1751,10 @@
     }
   ],
   "owner_handoff": {
-    "updated_at_ict": "2026-12-18T02:36:11+07:00",
+    "updated_at_ict": "2026-12-18T03:11:59+07:00",
     "scope": "RF05_OPEN_REFERENCE_INPUT_138_LEAN_AND_CI_COMPLETE",
     "implementation_review": {
-      "updated_at_ict": "2026-12-18T02:36:11+07:00",
+      "updated_at_ict": "2026-12-18T03:11:59+07:00",
       "scope": "MUJI · CP0–CP13",
       "active_checkpoint": "CP0",
       "ticket": 131,
@@ -1788,6 +1788,11 @@
         "decisions": "src/docs/outputs/muji-relay/DECISIONS.md",
         "chat_evidence": "src/docs/outputs/muji-relay/CHAT_EVIDENCE.md",
         "boq_price_trace": "src/docs/outputs/muji-relay/BOQ_PRICE_TRACE.md",
+        "cp5_review": "src/docs/outputs/muji-relay/cp5/CP5_PRICE_REVIEW.md",
+        "cp5_price_evidence": "src/docs/outputs/muji-relay/cp5/PRICE_EVIDENCE.json",
+        "cp5_fixed_rows": "src/docs/outputs/muji-relay/cp5/FIXED_RUN_ROWS.csv",
+        "cp5_historical_comparison": "src/docs/outputs/muji-relay/cp5/HISTORICAL_148.csv",
+        "doc_graph_index": "src/docs/50_LLM_WIKI/generated/scaffold_docs_graph_index.md",
         "cp0_contract": ".planning/phases/28-engineer-ready-cad-cross-artifact/muji-relay/cp0/ACCEPTANCE_CONTRACT.md",
         "cp0_baseline": ".planning/phases/28-engineer-ready-cad-cross-artifact/muji-relay/cp0/BASELINE_REVIEW.md"
       },
@@ -1802,6 +1807,28 @@
         "state": "NEEDS_EVIDENCE",
         "seed_v2_items": 4462,
         "neon_usage_verified": false,
+        "evidence_scope": "Saved extracts and historical Fast artifacts only. No price approval.",
+        "evidence_documents": ["cp5_review", "cp5_price_evidence", "cp5_fixed_rows", "cp5_historical_comparison"],
+        "decision_reference": "D09 / E14–E15",
+        "snapshot": {
+          "boq_rows": 7299,
+          "direct_moc_book": 0,
+          "phase28h_book": 6738,
+          "unresolved_book_join": 561,
+          "phase28h_items": 68,
+          "items_sourced_from_moc": 48,
+          "matched_draft_raw_codes_and_prices": 21
+        },
+        "historical_fast": {
+          "source": "81aaef7ddad5e9a9e61e48c3c60fd64f4252162b",
+          "fixed_cases": 4,
+          "unpriced_rows": 148,
+          "same_code_unit_in_separate_snapshot": 28,
+          "rebar_candidates": 16,
+          "newly_approved": 0,
+          "first_case": "SC-1F-MUJI-left-fixed",
+          "first_check": "Compare Fast and Gateway seed paths and actual lookup findings for concrete and formwork. Then trace DB12."
+        },
         "proof": "MOC source to approved price book item, frozen Run BOQ, UI and workbook with matched units, VAT and lineage. No silent fallback."
       },
       "ready_to_close": false

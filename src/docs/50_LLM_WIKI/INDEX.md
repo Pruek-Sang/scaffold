@@ -4,6 +4,8 @@ This folder is the agent-facing knowledge layer for SCAFFOLD. Use it with the Ob
 
 ## Start Here
 
+**RF05 / MUJI** · [บอร์ดปัจจุบัน](../outputs/ACTIVE_RELAY_BOARD.md#muji-relay) → [แผน CP0–CP13](../outputs/muji-relay/IMPLEMENT_PLAN.md) → [แชทและมติ](../outputs/muji-relay/CHAT_EVIDENCE.md) → [หลักฐานราคา CP5](../outputs/muji-relay/cp5/CP5_PRICE_REVIEW.md) · [วิธีสร้างดัชนีปัจจุบัน](AGENT_GRAPH_TOOLING.md#rf05-refresh)
+
 - `CAD_DOCUMENT_SKILL_ROUTING.md`: links from AGENTS to relevant skills, self-review
   and canonical-worktree graph/RAG refresh requirements.
 - `../policies/INGECAD_066_REFERENCE_POLICY.md`: pinned source-only follow-up,

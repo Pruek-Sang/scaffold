@@ -1,5 +1,11 @@
 # Context Router
 
+## RF05 · MUJI · คำสั่งและมติปัจจุบัน
+
+- เริ่ม [บอร์ดกลาง](../outputs/ACTIVE_RELAY_BOARD.md#muji-relay) และ `owner_handoff.implementation_review` ใน [JSON](../outputs/ACTIVE_RELAY_BOARD.json) อ่าน [Implement Plan](../outputs/muji-relay/IMPLEMENT_PLAN.md) กับ [Handoff](../outputs/muji-relay/HANDOFF.md) ก่อนเปิดผลเก่า
+- ทวน [คำสั่ง E01–E15](../outputs/muji-relay/CHAT_EVIDENCE.md) และ [มติ](../outputs/muji-relay/DECISIONS.md) แยกคำสั่งเจ้าของ ข้อมูลสำรวจ และผลรับจริง อ่าน [วิธีตรวจแยกคน](../outputs/muji-relay/REVIEW_GUIDE.md) ก่อนลงผล
+- ราคา #131 C045–C046 เปิด [CP5](../outputs/muji-relay/cp5/CP5_PRICE_REVIEW.md) และ [P1–P7](../outputs/muji-relay/BOQ_PRICE_TRACE.md) ใช้ Run และรุ่นเล่มกำกับตัวเลข ห้ามปะปนยอดจากสำเนา Neon กับ Fast หรือทะเบียนเดิม
+
 Purpose: route SCAFFOLD work to the right docs, code, tests, and evidence before implementation.
 
 Agents must produce a context receipt using `AGENT_CONTEXT_RECEIPT_CONTRACT.md` before editing product code, tests, workflows, or acceptance packets.

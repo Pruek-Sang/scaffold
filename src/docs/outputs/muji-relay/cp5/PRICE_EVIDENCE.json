@@ -1,0 +1,2348 @@
+{
+  "scope": "RF05 / #131 C045-C046 / CP5 / reference only",
+  "state": "NEEDS_EVIDENCE",
+  "live_neon_verified": false,
+  "approved_for_pricing": false,
+  "source_revision": "2ff885da3ef0a1e23eec81a0c61bcd4ca2673ffc",
+  "sources": [
+    {
+      "file": "neon_price_inventory.json",
+      "sha256": "77D29608E28C810481FDB9702B8895BDAB943625758D9E138E52EB3B336368DA"
+    },
+    {
+      "file": "neon_moc_deep_audit.json",
+      "sha256": "636B4035FCEDB83EBC53AC20E9CC6B4F8116D2D01ACF40F9889E9753D2FDD1D4"
+    },
+    {
+      "file": "thai-official-median-price-addendum-2026-draft.json",
+      "sha256": "8521E836B3844DF4022ED51F12F48CC5254065BAE73CF82A09A5F6086C04E366"
+    },
+    {
+      "file": "SCAFFOLD_NEON_OFFICIAL_MEDIAN_PRICES_AUDIT_2026.md",
+      "sha256": "5D229B5AFBF3819AC1D9720DAD30AB9E144041429040CF712D440344182FD9DD"
+    },
+    {
+      "file": "price-reconciliation-148.csv",
+      "sha256": "2F6CE8F0ED5A5E5E79414C1C7F3C378766A6540A3180E565A4D2C13A3A514248"
+    },
+    {
+      "file": "CP5_PRICE_REVIEW_20261218.md",
+      "sha256": "9625641C265279E167682C045D1F18E34F895E7CF3073B60FF94142F7B1DD3BF"
+    },
+    {
+      "file": "price_catalog_seed_v2.json",
+      "sha256": "5766C411A45908DA5E10C89A7F57F2BE1E20EE6CB7EE58AC1EBF9C1E15DCFF52"
+    },
+    {
+      "file": "FIXED_RUN_ROWS.csv",
+      "sha256": "029E826579F541B78E46F72463B86B401E9EBC2A7E1CEC25140506593497EBB0"
+    }
+  ],
+  "price_books": [
+    {
+      "id": "c5a4f184-2811-54a3-96cd-ba29df8a8a3c",
+      "name": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+      "version": "2026-Q2-v2",
+      "effective_from": "2026-04-01",
+      "effective_to": null,
+      "is_active": true,
+      "item_count": 4462
+    },
+    {
+      "id": "8ba21528-bc12-552f-b2cb-27df30cd45f3",
+      "name": "SCAFFOLD Phase 28H Engineer Baseline",
+      "version": "2026-08-provisional-v1",
+      "effective_from": "2026-08-14",
+      "effective_to": null,
+      "is_active": true,
+      "item_count": 68
+    },
+    {
+      "id": "6e60be98-307a-5d44-8b04-6612f72d7dc8",
+      "name": "PRELIMINARY / ราคากลางอ้างอิง Q2/2569 + WP-405R2",
+      "version": "TH-2026-Q2+LP1C-WP405R2-v1",
+      "effective_from": "2026-04-01",
+      "effective_to": null,
+      "is_active": false,
+      "item_count": 45
+    }
+  ],
+  "boq_audit": {
+    "source": "neon_moc_deep_audit.json",
+    "by_price_book_columns": [
+      "book",
+      "version",
+      "row_count"
+    ],
+    "by_price_book": [
+      [
+        "SCAFFOLD Phase 28H Engineer Baseline",
+        "2026-08-provisional-v1",
+        6738
+      ],
+      [
+        "(NULL)",
+        "",
+        561
+      ]
+    ],
+    "provenance_columns": [
+      "book",
+      "version",
+      "source",
+      "vat_basis",
+      "status",
+      "item_count"
+    ],
+    "price_book_provenance": [
+      [
+        "PRELIMINARY / ราคากลางอ้างอิง Q2/2569 + WP-405R2",
+        "TH-2026-Q2+LP1C-WP405R2-v1",
+        "unknown",
+        "VAT_EXCLUDED",
+        "PRELIMINARY",
+        45
+      ],
+      [
+        "SCAFFOLD Phase 28H Engineer Baseline",
+        "2026-08-provisional-v1",
+        "Ministry of Commerce construction material index",
+        "VAT_EXCLUDED",
+        "PROVISIONAL",
+        48
+      ],
+      [
+        "SCAFFOLD Phase 28H Engineer Baseline",
+        "2026-08-provisional-v1",
+        "HomePro",
+        "VAT_INCLUDED",
+        "PROVISIONAL",
+        10
+      ],
+      [
+        "SCAFFOLD Phase 28H Engineer Baseline",
+        "2026-08-provisional-v1",
+        "Department of Lands public construction estimate",
+        "DIRECT_COST_BEFORE_FACTOR_F",
+        "PROVISIONAL",
+        4
+      ],
+      [
+        "SCAFFOLD Phase 28H Engineer Baseline",
+        "2026-08-provisional-v1",
+        "HomePro solar installation catalog",
+        "VAT_INCLUDED",
+        "PROVISIONAL",
+        2
+      ],
+      [
+        "SCAFFOLD Phase 28H Engineer Baseline",
+        "2026-08-provisional-v1",
+        "Department of Alternative Energy Development and Efficiency public construction estimate",
+        "DIRECT_COST_BEFORE_FACTOR_F",
+        "PROVISIONAL",
+        1
+      ],
+      [
+        "SCAFFOLD Phase 28H Engineer Baseline",
+        "2026-08-provisional-v1",
+        "Sub Perb Subdistrict public construction estimate",
+        "DIRECT_COST_BEFORE_FACTOR_F",
+        "PROVISIONAL",
+        1
+      ],
+      [
+        "SCAFFOLD Phase 28H Engineer Baseline",
+        "2026-08-provisional-v1",
+        "Revenue Department public residential construction estimate",
+        "DIRECT_COST_BEFORE_FACTOR_F",
+        "PROVISIONAL",
+        1
+      ],
+      [
+        "SCAFFOLD Phase 28H Engineer Baseline",
+        "2026-08-provisional-v1",
+        "HomePro marketplace / Pitigroup",
+        "VAT_INCLUDED",
+        "PROVISIONAL",
+        1
+      ],
+      [
+        "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+        "2026-Q2-v2",
+        "government_official",
+        "unset",
+        "unverified",
+        4462
+      ]
+    ]
+  },
+  "circleci": {
+    "revision": "81aaef7ddad5e9a9e61e48c3c60fd64f4252162b",
+    "workflow": "https://app.circleci.com/workflow/af28963b-08b6-4320-ac7a-b786cb66fbcf",
+    "filter": "boq.rows where status = UNPRICED",
+    "fixed_cases": [
+      {
+        "case_id": "SC-1F-MUJI-left-fixed",
+        "run_id": "6a5b1a7c-392b-4b94-88a5-c8983d98daeb",
+        "spec_id": "aae51f1f-9eac-4223-bcdf-db02fb18dd3b",
+        "price_book_id": "8ba21528-bc12-552f-b2cb-27df30cd45f3",
+        "layout_sha256": "a302582b265227903bc5fe7a44cac89d73677b5629e2fd1d78261c8a32e9c544",
+        "artifact": "rf05-SC-1F-MUJI-left-fixed.json",
+        "artifact_sha256": "2F63A3A473CA67A886DAB4D9B81408F5C29E0537F6E19AB29E0CCC9AD7D6070E",
+        "unpriced": 36
+      },
+      {
+        "case_id": "SC-1F-MUJI-right-fixed",
+        "run_id": "38cbb1c0-0f9c-4f86-8ff2-a7e6aecf2d93",
+        "spec_id": "e46e2426-3a97-4150-a4fc-0a675f7c9375",
+        "price_book_id": "8ba21528-bc12-552f-b2cb-27df30cd45f3",
+        "layout_sha256": "61b587f3f0c31d162a8eea3485c2d3b533cad635ee64e5031925ec0e6217f086",
+        "artifact": "rf05-SC-1F-MUJI-right-fixed.json",
+        "artifact_sha256": "8A029E06DCF90D38962440075A821185A647E2472C897E133DC8B8C5570A1845",
+        "unpriced": 36
+      },
+      {
+        "case_id": "SC-2F-HIP-left-fixed",
+        "run_id": "afe1e279-674e-46ad-91d3-020ef0aa4cd2",
+        "spec_id": "adde0d7a-2348-41e7-a707-910af192da08",
+        "price_book_id": "8ba21528-bc12-552f-b2cb-27df30cd45f3",
+        "layout_sha256": "f025667919357fcb510ab9e93addc21a9e9fbeecc1ef2b098fc975b1a24aa4d2",
+        "artifact": "rf05-SC-2F-HIP-left-fixed.json",
+        "artifact_sha256": "5D8F4E7015122FD9669B77CD5B12180599544BCC7B17C1A2A26BAA20CE193591",
+        "unpriced": 38
+      },
+      {
+        "case_id": "SC-2F-HIP-right-fixed",
+        "run_id": "4e71affb-cce2-49a0-b3a4-73a474bbda70",
+        "spec_id": "e05651f1-aa3f-4bc3-b68b-a4d2e22fd202",
+        "price_book_id": "8ba21528-bc12-552f-b2cb-27df30cd45f3",
+        "layout_sha256": "34627342d2ed09197239fd7b6a6c8de81b462d9a17a148458d26af3bd2fce3cc",
+        "artifact": "rf05-SC-2F-HIP-right-fixed.json",
+        "artifact_sha256": "FE82B13AD53F5FA536D856953A026922517366EE8226DF3A01B63B58BD137433",
+        "unpriced": 38
+      }
+    ]
+  },
+  "historical_run_ids": [
+    "0f13563b-527f-4122-8846-340e65cfdf0d",
+    "0f265e1f-76af-4ca5-adb1-93f10a95b145",
+    "30b129f9-216e-4b45-af0c-3204920e242a",
+    "cdf98b75-d07c-4a76-9b70-57fb9e13e422"
+  ],
+  "moc_extract": [
+    {
+      "code": "0101010108400000",
+      "name": "คอนกรตี ผสมเสร็จรปลกบาศก ์280 กก./ตร.ซม. และรปทรงกระบอก 240 กก./ตร.ซม. ตราซแี พคููู",
+      "discipline": "civil",
+      "kind": "concrete_material",
+      "unit": "m³",
+      "unit_price": 2507.0,
+      "currency": "THB",
+      "status": "unverified",
+      "vat_basis": null,
+      "source": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+      "raw_code_line": 66,
+      "raw_unit_th": "ลบ.ม."
+    },
+    {
+      "code": "0102010100300000",
+      "name": "คอนกรตี หยาบ ตราซแี พค",
+      "discipline": "civil",
+      "kind": "concrete_material",
+      "unit": "m³",
+      "unit_price": 2460.0,
+      "currency": "THB",
+      "status": "unverified",
+      "vat_basis": null,
+      "source": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+      "raw_code_line": 86,
+      "raw_unit_th": "ลบ.ม."
+    },
+    {
+      "code": "0201020101900000",
+      "name": "คอนกรตี บล็อกกอ่ ผนังมวลเบา ขนาด 20 x 60 x 10.0 ซม. ตราแอรบ์ ล็อก",
+      "discipline": "architectural",
+      "kind": "brick_block_stone",
+      "unit": "m²",
+      "unit_price": 200.56,
+      "currency": "THB",
+      "status": "unverified",
+      "vat_basis": null,
+      "source": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+      "raw_code_line": 94,
+      "raw_unit_th": "ตร.ม."
+    },
+    {
+      "code": "0205010101300000",
+      "name": "อฐิ มอญ บรรจ 100 กอ้ น/ถง ขนาด 6 x 14 x 3 ซม. ตรา GIANT KINGKONG รน่ ตนั มอื ุ ุ ุ",
+      "discipline": "architectural",
+      "kind": "brick_block_stone",
+      "unit": "100 ก้อน/ถุง",
+      "unit_price": 168.22,
+      "currency": "THB",
+      "status": "unverified",
+      "vat_basis": null,
+      "source": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+      "raw_code_line": 583,
+      "raw_unit_th": "100 ก้อน/ถุง"
+    },
+    {
+      "code": "0303020300100000",
+      "name": "เสาเข็มคอนกรตี อดั แรง รปตวั ไอ ขนาด 0.22 x 0.22 ยาว 6 -21 เมตร ตรา HTT*ู",
+      "discipline": "civil",
+      "kind": "pile_material",
+      "unit": "m",
+      "unit_price": 173.0,
+      "currency": "THB",
+      "status": "unverified",
+      "vat_basis": null,
+      "source": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+      "raw_code_line": 871,
+      "raw_unit_th": "เมตร"
+    },
+    {
+      "code": "0401010101600000",
+      "name": "เหล็กเสน้ กลมผวิ เรยี บ SR.24 มอก. 20-2559 ขนาดเสน้ ผา่ นศนยก์ ลาง 9 มม. ยาว 10 เมตรู",
+      "discipline": "civil",
+      "kind": "steel_material",
+      "unit": "ตัน",
+      "unit_price": 22200.0,
+      "currency": "THB",
+      "status": "unverified",
+      "vat_basis": null,
+      "source": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+      "raw_code_line": 1223,
+      "raw_unit_th": "ตัน"
+    },
+    {
+      "code": "0401020203000000",
+      "name": "เหล็กเสน้ กลมผวิ ขอ้ ออ้ ย SD.40 มอก. 24-2559 ขนาดเสน้ ผา่ นศนยก์ ลาง 12 มม. ยาว 10 เมตรู",
+      "discipline": "civil",
+      "kind": "steel_material",
+      "unit": "ตัน",
+      "unit_price": 22300.0,
+      "currency": "THB",
+      "status": "unverified",
+      "vat_basis": null,
+      "source": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+      "raw_code_line": 1243,
+      "raw_unit_th": "ตัน"
+    },
+    {
+      "code": "0401020203100000",
+      "name": "เหล็กเสน้ กลมผวิ ขอ้ ออ้ ย SD.40 มอก. 24-2559 ขนาดเสน้ ผา่ นศนยก์ ลาง 16 มม. ยาว 10 เมตรู",
+      "discipline": "civil",
+      "kind": "steel_material",
+      "unit": "ตัน",
+      "unit_price": 22100.0,
+      "currency": "THB",
+      "status": "unverified",
+      "vat_basis": null,
+      "source": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+      "raw_code_line": 1247,
+      "raw_unit_th": "ตัน"
+    },
+    {
+      "code": "0401020203200000",
+      "name": "เหล็กเสน้ กลมผวิ ขอ้ ออ้ ย SD.40 มอก. 24-2559 ขนาดเสน้ ผา่ นศนยก์ ลาง 20 มม. ยาว 10 เมตรู",
+      "discipline": "civil",
+      "kind": "steel_material",
+      "unit": "ตัน",
+      "unit_price": 22100.0,
+      "currency": "THB",
+      "status": "unverified",
+      "vat_basis": null,
+      "source": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+      "raw_code_line": 1251,
+      "raw_unit_th": "ตัน"
+    },
+    {
+      "code": "0401020203300000",
+      "name": "เหล็กเสน้ กลมผวิ ขอ้ ออ้ ย SD.40 มอก. 24-2559 ขนาดเสน้ ผา่ นศนยก์ ลาง 25 มม. ยาว 10 เมตรู",
+      "discipline": "civil",
+      "kind": "steel_material",
+      "unit": "ตัน",
+      "unit_price": 22100.0,
+      "currency": "THB",
+      "status": "unverified",
+      "vat_basis": null,
+      "source": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+      "raw_code_line": 1315,
+      "raw_unit_th": "ตัน"
+    },
+    {
+      "code": "0402020100200000",
+      "name": "เหล็กรางน้ำ ขนาด 100 มม. x 50 มม. น้ำ หนัก 56.2 กก./ทอ่ น ยาว 6 เมตร",
+      "discipline": "civil",
+      "kind": "steel_material",
+      "unit": "ท่อน",
+      "unit_price": 1483.8,
+      "currency": "THB",
+      "status": "unverified",
+      "vat_basis": null,
+      "source": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+      "raw_code_line": 1479,
+      "raw_unit_th": "ท่อน"
+    },
+    {
+      "code": "0405010100200000",
+      "name": "ตะแกรงเหล็กเสน้ กลมผวิ เรยี บ สเี่ หลยี่ มจัตรัส ศก. 4.0 มม. ขนาดตาราง 0.20 x 0.20 ม. ตรา TM ุ",
+      "discipline": "civil",
+      "kind": "steel_material",
+      "unit": "m²",
+      "unit_price": 35.0,
+      "currency": "THB",
+      "status": "unverified",
+      "vat_basis": null,
+      "source": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+      "raw_code_line": 1926,
+      "raw_unit_th": "ตร.ม."
+    },
+    {
+      "code": "0523010100100000",
+      "name": "ทอ่ PPR(80) ประเภท SDR11 PN10 (DIN8077/8078) น้ำ ดีอณหภมไิ มเ่ กนิ 60 องศา ขนาด ุู ศก. 25 มม. (3/4 นวิ้ ) ยาว 4 เมตร",
+      "discipline": "architectural",
+      "kind": "timber_material",
+      "unit": "ท่อน",
+      "unit_price": 211.6,
+      "currency": "THB",
+      "status": "unverified",
+      "vat_basis": null,
+      "source": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+      "raw_code_line": 28876,
+      "raw_unit_th": "ท่อน"
+    },
+    {
+      "code": "0523010101500000",
+      "name": "ทอ่ PP-R PN 10 SDR11 ขนาด ศก. 20 มม. ยาว 4 เมตร ตรา SLYM",
+      "discipline": "architectural",
+      "kind": "timber_material",
+      "unit": "ท่อน",
+      "unit_price": 140.0,
+      "currency": "THB",
+      "status": "unverified",
+      "vat_basis": null,
+      "source": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+      "raw_code_line": 28998,
+      "raw_unit_th": "ท่อน"
+    },
+    {
+      "code": "0523010101600000",
+      "name": "ทอ่ PP-R PN 10 SDR11 ขนาด ศก. 25 มม. ยาว 4 เมตร ตรา SLYM",
+      "discipline": "architectural",
+      "kind": "timber_material",
+      "unit": "ท่อน",
+      "unit_price": 184.0,
+      "currency": "THB",
+      "status": "unverified",
+      "vat_basis": null,
+      "source": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+      "raw_code_line": 29002,
+      "raw_unit_th": "ท่อน"
+    },
+    {
+      "code": "0523010201000000",
+      "name": "ทอ่ PP-R PN 20 SDR 6 ขนาด ศก. 20 มม. ยาว 4 เมตร ตรา SLYM",
+      "discipline": "architectural",
+      "kind": "timber_material",
+      "unit": "ท่อน",
+      "unit_price": 216.0,
+      "currency": "THB",
+      "status": "unverified",
+      "vat_basis": null,
+      "source": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+      "raw_code_line": 29109,
+      "raw_unit_th": "ท่อน"
+    },
+    {
+      "code": "0523010201100000",
+      "name": "ทอ่ PP-R PN 20 SDR 6 ขนาด ศก. 25 มม. ยาว 4 เมตร ตรา SLYM",
+      "discipline": "architectural",
+      "kind": "timber_material",
+      "unit": "ท่อน",
+      "unit_price": 332.0,
+      "currency": "THB",
+      "status": "unverified",
+      "vat_basis": null,
+      "source": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+      "raw_code_line": 29113,
+      "raw_unit_th": "ท่อน"
+    },
+    {
+      "code": "0701010102200000",
+      "name": "ฉนวนใยแกว้ ชนดิ อลมเิ นยี มฟอยล ์2 ดา้ น ความหนาแน่น 12 กก./ลบ.ม. ขนาด 0.6 x 4.0 ม. หนาู 3 นวิ้ ตรา SCG รน่ Stay Cool ุ",
+      "discipline": "architectural",
+      "kind": "door_window_material",
+      "unit": "ม้วน",
+      "unit_price": 372.9,
+      "currency": "THB",
+      "status": "unverified",
+      "vat_basis": null,
+      "source": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+      "raw_code_line": 29776,
+      "raw_unit_th": "ม้วน"
+    },
+    {
+      "code": "0701010102300000",
+      "name": "ฉนวนใยแกว้ ชนดิ อลมเิ นยี มฟอยล ์2 ดา้ น ความหนาแน่น 12 กก./ลบ.ม. ขนาด 0.6 x 4.0 ม. หนาู 6 นวิ้ ตรา SCG รน่ Stay Cool ุ",
+      "discipline": "architectural",
+      "kind": "door_window_material",
+      "unit": "ม้วน",
+      "unit_price": 503.74,
+      "currency": "THB",
+      "status": "unverified",
+      "vat_basis": null,
+      "source": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+      "raw_code_line": 29781,
+      "raw_unit_th": "ม้วน"
+    },
+    {
+      "code": "1909010101400000",
+      "name": "ถงั ดกั ไขมนั ใตซ้ งิ ค ์ไฟเบอรก์ ลาส ขนาด 15 ลติ ร ตรา ไบโอเทค รน่ GT-15 ุ",
+      "discipline": "architectural",
+      "kind": "construction_material",
+      "unit": "ea",
+      "unit_price": 3500.0,
+      "currency": "THB",
+      "status": "unverified",
+      "vat_basis": null,
+      "source": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+      "raw_code_line": 35813,
+      "raw_unit_th": "ใบ"
+    },
+    {
+      "code": "1909010101600000",
+      "name": "ถงั ดกั ไขมนั ใตซ้ งิ ค ์ไฟเบอรก์ ลาส ขนาด 30 ลติ ร ตรา ไบโอเทค รน่ GT-30 ุ",
+      "discipline": "architectural",
+      "kind": "construction_material",
+      "unit": "ea",
+      "unit_price": 5500.0,
+      "currency": "THB",
+      "status": "unverified",
+      "vat_basis": null,
+      "source": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+      "raw_code_line": 35821,
+      "raw_unit_th": "ใบ"
+    },
+    {
+      "code": "2002020300700000",
+      "name": "สายไฟฟ้า 60227 IEC01 THW แรงดนั 450/750 โวลท ์สายกลมแกนเดยี่ ว ยาว 100 เมตร ขนาด 1 x 25.0 ตร.มม. ตราไทยยาซากิ",
+      "discipline": "electrical",
+      "kind": "electrical_material",
+      "unit": "ม้วน",
+      "unit_price": 13117.6,
+      "currency": "THB",
+      "status": "unverified",
+      "vat_basis": null,
+      "source": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+      "raw_code_line": 36792,
+      "raw_unit_th": "ม้วน"
+    },
+    {
+      "code": "2002020300800000",
+      "name": "สายไฟฟ้า 60227 IEC01 THW แรงดนั 450/750 โวลท ์สายกลมแกนเดยี่ ว ยาว 100 เมตร ขนาด 1 x 35.0 ตร.มม. ตราไทยยาซากิ",
+      "discipline": "electrical",
+      "kind": "electrical_material",
+      "unit": "ม้วน",
+      "unit_price": 19038.0,
+      "currency": "THB",
+      "status": "unverified",
+      "vat_basis": null,
+      "source": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+      "raw_code_line": 36797,
+      "raw_unit_th": "ม้วน"
+    },
+    {
+      "code": "2006010101000000",
+      "name": "สวติ ซไ์ ฟฟ้าทางเดยี ว 16A 250V รน่ ฟลคลั เลอร ์วายด ์ซรี สี่ ์(WEG5001K) ตราพานาโซนคิ ุู",
+      "discipline": "electrical",
+      "kind": "electrical_material",
+      "unit": "อัน",
+      "unit_price": 31.16,
+      "currency": "THB",
+      "status": "unverified",
+      "vat_basis": null,
+      "source": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+      "raw_code_line": 37840,
+      "raw_unit_th": "อัน"
+    },
+    {
+      "code": "2006030102000000",
+      "name": "เตา้ รับค ่ ขากลมแบน มกี ราวด ์16A 250V รน่ ฟลคลั เลอร ์วายด ์ซรี สี่ ์(WEG15929) ตราพานาู ุู โซนคิ",
+      "discipline": "electrical",
+      "kind": "electrical_material",
+      "unit": "อัน",
+      "unit_price": 133.85,
+      "currency": "THB",
+      "status": "unverified",
+      "vat_basis": null,
+      "source": "ราคาวัสดุก่อสร้าง กระทรวงพาณิชย์",
+      "raw_code_line": 38073,
+      "raw_unit_th": "อัน"
+    }
+  ],
+  "phase28h": [
+    {
+      "code": "ARCH-DOOR-GENERIC",
+      "name": "Residential door set baseline",
+      "discipline": "door_window",
+      "kind": "door",
+      "unit": "each",
+      "unit_price": 5000.0,
+      "currency": "THB",
+      "source_meta": {
+        "region": "TH-CENTRAL",
+        "status": "PROVISIONAL",
+        "supplier": "Ministry of Commerce construction material index",
+        "vat_basis": "VAT_EXCLUDED",
+        "source_url": "https://data.moc.go.th/OpenData/CSIProductIndexes",
+        "captured_date": "2026-08-14"
+      }
+    },
+    {
+      "code": "ARCH-FLOOR-FINISH-GENERIC",
+      "name": "Residential floor finish baseline",
+      "discipline": "architecture",
+      "kind": "floor_finish",
+      "unit": "m2",
+      "unit_price": 450.0,
+      "currency": "THB",
+      "source_meta": {
+        "region": "TH-CENTRAL",
+        "status": "PROVISIONAL",
+        "supplier": "Ministry of Commerce construction material index",
+        "vat_basis": "VAT_EXCLUDED",
+        "source_url": "https://data.moc.go.th/OpenData/CSIProductIndexes",
+        "captured_date": "2026-08-14"
+      }
+    },
+    {
+      "code": "ARCH-WALL-HEAD-SLIP-JOINT-50MM",
+      "name": "ประมาณการวัสดุอุดและยาแนวยืดหยุ่นหัวผนังสองด้าน",
+      "discipline": "architectural",
+      "kind": "wall_head_joint",
+      "unit": "m",
+      "unit_price": 596.8,
+      "currency": "THB",
+      "source_meta": {
+        "unit": "m",
+        "scope": "Two-face budgeting allowance using comparable sealant and backing rates. Source joint width is not specified. No lateral restraint, anchor, fire rating or 50 mm product selection included.",
+        "region": "TH-PATHUM-THANI",
+        "status": "PROVISIONAL",
+        "supplier": "Department of Alternative Energy Development and Efficiency public construction estimate",
+        "labor_thb": 110.0,
+        "vat_basis": "DIRECT_COST_BEFORE_FACTOR_F",
+        "source_row": "Form Pr.4 page 2, rows 3.3–3.4, exterior glazing and cladding resealing, neutral silicone and backing rod at least 20 mm",
+        "source_url": "https://www.dede.go.th/uploads/img014_d31ae7a9ca.pdf#page=2",
+        "material_thb": 486.8,
+        "captured_date": "2024-09-19",
+        "source_name_th": "ปร.4 กรมพัฒนาพลังงานทดแทนและอนุรักษ์พลังงาน ข้อ 3.3–3.4",
+        "rate_components": {
+          "faces": 2,
+          "labor_per_face_thb_m": 55.0,
+          "backing_per_face_thb_m": 10.03,
+          "sealant_per_face_thb_m": 233.37
+        }
+      }
+    },
+    {
+      "code": "ARCH-WINDOW-GENERIC",
+      "name": "Residential window set baseline",
+      "discipline": "door_window",
+      "kind": "window",
+      "unit": "each",
+      "unit_price": 4500.0,
+      "currency": "THB",
+      "source_meta": {
+        "region": "TH-CENTRAL",
+        "status": "PROVISIONAL",
+        "supplier": "Ministry of Commerce construction material index",
+        "vat_basis": "VAT_EXCLUDED",
+        "source_url": "https://data.moc.go.th/OpenData/CSIProductIndexes",
+        "captured_date": "2026-08-14"
+      }
+    },
+    {
+      "code": "CIV-CONCRETE-FLOOR-SLAB",
+      "name": "Ready-mixed concrete floor slab baseline",
+      "discipline": "civil",
+      "kind": "concrete",
+      "unit": "m3",
+      "unit_price": 2543.4,
+      "currency": "THB",
+      "source_meta": {
+        "region": "TH-CENTRAL",
+        "status": "PROVISIONAL",
+        "supplier": "Ministry of Commerce construction material index",
+        "vat_basis": "VAT_EXCLUDED",
+        "source_url": "https://data.moc.go.th/OpenData/CSIProductIndexes",
+        "captured_date": "2026-08-14"
+      }
+    },
+    {
+      "code": "CIV-GRADE-BEAM-FORM-FACE-AND-LABOR",
+      "name": "วัสดุผิวแบบและค่าแรงทำแบบหล่อคานคอดิน",
+      "discipline": "civil",
+      "kind": "formwork",
+      "unit": "m2",
+      "unit_price": 529.0,
+      "currency": "THB",
+      "source_meta": {
+        "unit": "m2",
+        "region": "TH-BANGKOK",
+        "status": "PROVISIONAL",
+        "supplier": "Department of Lands public construction estimate",
+        "labor_thb": 144.0,
+        "vat_basis": "DIRECT_COST_BEFORE_FACTOR_F",
+        "source_row": "Form Pr.4, sheet 2/69; แบบหล่อคอนกรีต (material) and ค่าแรงแบบหล่อคอนกรีต (labor), each per m2",
+        "source_url": "https://www.dol.go.th/media/716929789247754240/procurement_tmp/2026/02/WurA3hYTp9MXkNayxCEzvqdb.pdf#page=4",
+        "material_thb": 385.0,
+        "captured_date": "2025-12-02"
+      }
+    },
+    {
+      "code": "CIV-STRUCTURAL-CONCRETE-240-CYLINDER",
+      "name": "คอนกรีตโครงสร้าง 240 ksc ทรงกระบอก รวมค่าเท",
+      "discipline": "civil",
+      "kind": "concrete",
+      "unit": "m3",
+      "unit_price": 3029.0,
+      "currency": "THB",
+      "source_meta": {
+        "unit": "m3",
+        "region": "TH-BANGKOK",
+        "status": "PROVISIONAL",
+        "supplier": "Department of Lands public construction estimate",
+        "labor_thb": 522.0,
+        "vat_basis": "DIRECT_COST_BEFORE_FACTOR_F",
+        "source_row": "Form Pr.4, two-storey multipurpose building, structural concrete 240 ksc cylinder, without waterproofing additive",
+        "source_url": "https://www.dol.go.th/media/716929789247754240/procurement_tmp/2026/02/WurA3hYTp9MXkNayxCEzvqdb.pdf",
+        "material_thb": 2507.0,
+        "captured_date": "2025-12-02"
+      }
+    },
+    {
+      "code": "CLG-FIBRECEMENT-VENTED-4",
+      "name": "ฝ้าโรงรถไฟเบอร์ซีเมนต์ระบายอากาศ 4 มม.",
+      "discipline": "architectural",
+      "kind": "ceiling_finish",
+      "unit": "m2",
+      "unit_price": 344.0,
+      "currency": "THB",
+      "source_meta": {
+        "unit": "m2",
+        "region": "TH-PHETCHABUN",
+        "status": "PROVISIONAL",
+        "supplier": "Sub Perb Subdistrict public construction estimate",
+        "labor_thb": 77.0,
+        "vat_basis": "DIRECT_COST_BEFORE_FACTOR_F",
+        "source_row": "Form Pr.4 architectural page 3, 4 mm ventilated fiber cement with galvanized framing",
+        "source_url": "https://www.subperb.go.th/contents/post/000001055-da844dbcb178073f0f392b33027a4e72.pdf#page=7",
+        "material_thb": 267.0,
+        "captured_date": "2026-02-17"
+      }
+    },
+    {
+      "code": "CLG-KNAUF-CONCEALED-MOIST-9",
+      "name": "ฝ้ายิปซัมฉาบเรียบทนชื้น Knauf Moisture Resistant Concealed Ceiling",
+      "discipline": "architectural",
+      "kind": "ceiling_finish",
+      "unit": "m2",
+      "unit_price": 365.04,
+      "currency": "THB",
+      "source_meta": {
+        "unit": "m2",
+        "region": "TH-BANGKOK",
+        "status": "PROVISIONAL",
+        "supplier": "Department of Lands public construction estimate",
+        "labor_thb": 77.0,
+        "vat_basis": "DIRECT_COST_BEFORE_FACTOR_F",
+        "source_row": "Form Pr.4, section 2.2, ฝ2, 9 mm moisture-resistant flush gypsum on galvanized metal framing",
+        "source_url": "https://www.dol.go.th/media/716929789247754240/procurement_tmp/2026/02/WurA3hYTp9MXkNayxCEzvqdb.pdf#page=124",
+        "material_thb": 288.04,
+        "captured_date": "2025-12-02"
+      }
+    },
+    {
+      "code": "CLG-KNAUF-CONCEALED-STD-9",
+      "name": "ฝ้ายิปซัมฉาบเรียบ Knauf Standard Concealed Ceiling",
+      "discipline": "architectural",
+      "kind": "ceiling_finish",
+      "unit": "m2",
+      "unit_price": 341.11,
+      "currency": "THB",
+      "source_meta": {
+        "unit": "m2",
+        "region": "TH-BANGKOK",
+        "status": "PROVISIONAL",
+        "supplier": "Department of Lands public construction estimate",
+        "labor_thb": 77.0,
+        "vat_basis": "DIRECT_COST_BEFORE_FACTOR_F",
+        "source_row": "Form Pr.4, section 2.2, ฝ1, 9 mm flush gypsum on galvanized metal framing",
+        "source_url": "https://www.dol.go.th/media/716929789247754240/procurement_tmp/2026/02/WurA3hYTp9MXkNayxCEzvqdb.pdf#page=124",
+        "material_thb": 264.11,
+        "captured_date": "2025-12-02"
+      }
+    },
+    {
+      "code": "ELEC-AC-UNIT",
+      "name": "Wall-mounted air conditioner 12,000 BTU baseline",
+      "discipline": "electrical",
+      "kind": "air_conditioner",
+      "unit": "each",
+      "unit_price": 14900.0,
+      "currency": "THB",
+      "source_meta": {
+        "region": "TH-CENTRAL",
+        "status": "PROVISIONAL",
+        "supplier": "HomePro",
+        "vat_basis": "VAT_INCLUDED",
+        "source_url": "https://www.homepro.co.th/p/1319712",
+        "captured_date": "2026-08-14"
+      }
+    },
+    {
+      "code": "ELEC-CABLE-THW-10MM2",
+      "name": "Copper THW cable 10 mm2 baseline",
+      "discipline": "electrical",
+      "kind": "cable",
+      "unit": "m",
+      "unit_price": 63.0,
+      "currency": "THB",
+      "source_meta": {
+        "region": "TH-CENTRAL",
+        "status": "PROVISIONAL",
+        "supplier": "Ministry of Commerce construction material index",
+        "vat_basis": "VAT_EXCLUDED",
+        "source_url": "https://data.moc.go.th/OpenData/CSIProductIndexes",
+        "captured_date": "2026-08-14"
+      }
+    },
+    {
+      "code": "ELEC-CABLE-THW-120MM2",
+      "name": "Copper THW cable 120 mm2 baseline",
+      "discipline": "electrical",
+      "kind": "cable",
+      "unit": "m",
+      "unit_price": 900.0,
+      "currency": "THB",
+      "source_meta": {
+        "region": "TH-CENTRAL",
+        "status": "PROVISIONAL",
+        "supplier": "Ministry of Commerce construction material index",
+        "vat_basis": "VAT_EXCLUDED",
+        "source_url": "https://data.moc.go.th/OpenData/CSIProductIndexes",
+        "captured_date": "2026-08-14"
+      }
+    },
+    {
+      "code": "ELEC-CABLE-THW-1.5MM2",
+      "name": "Copper THW cable 1.5 mm2 baseline",
+      "discipline": "electrical",
+      "kind": "cable",
+      "unit": "m",
+      "unit_price": 9.5,
+      "currency": "THB",
+      "source_meta": {
+        "region": "TH-CENTRAL",
+        "status": "PROVISIONAL",
+        "supplier": "Ministry of Commerce construction material index",
+        "vat_basis": "VAT_EXCLUDED",
+        "source_url": "https://data.moc.go.th/OpenData/CSIProductIndexes",
+        "captured_date": "2026-08-14"
+      }
+    },
+    {
+      "code": "ELEC-CABLE-THW-16MM2",
+      "name": "Copper THW cable 16 mm2 baseline",
+      "discipline": "electrical",
+      "kind": "cable",
+      "unit": "m",
+      "unit_price": 98.0,
+      "currency": "THB",
+      "source_meta": {
+        "region": "TH-CENTRAL",
+        "status": "PROVISIONAL",
+        "supplier": "Ministry of Commerce construction material index",
+        "vat_basis": "VAT_EXCLUDED",
+        "source_url": "https://data.moc.go.th/OpenData/CSIProductIndexes",
+        "captured_date": "2026-08-14"
+      }
+    },
+    {
+      "code": "ELEC-CABLE-THW-2.5MM2",
+      "name": "Copper THW cable 2.5 mm2 baseline",
+      "discipline": "electrical",
+      "kind": "cable",
+      "unit": "m",
+      "unit_price": 15.0,
+      "currency": "THB",
+      "source_meta": {
+        "region": "TH-CENTRAL",
+        "status": "PROVISIONAL",
+        "supplier": "Ministry of Commerce construction material index",
+        "vat_basis": "VAT_EXCLUDED",
+        "source_url": "https://data.moc.go.th/OpenData/CSIProductIndexes",
+        "captured_date": "2026-08-14"
+      }
+    },
+    {
+      "code": "ELEC-CABLE-THW-25MM2",
+      "name": "Copper THW cable 25 mm2 baseline",
+      "discipline": "electrical",
+      "kind": "cable",
+      "unit": "m",
+      "unit_price": 165.0,
+      "currency": "THB",
+      "source_meta": {
+        "region": "TH-CENTRAL",
+        "status": "PROVISIONAL",
+        "supplier": "Ministry of Commerce construction material index",
+        "vat_basis": "VAT_EXCLUDED",
+        "source_url": "https://data.moc.go.th/OpenData/CSIProductIndexes",
+        "captured_date": "2026-08-14"
+      }
+    },
+    {
+      "code": "ELEC-CABLE-THW-35MM2",
+      "name": "Copper THW cable 35 mm2 baseline",
+      "discipline": "electrical",
+      "kind": "cable",
+      "unit": "m",
+      "unit_price": 240.0,
+      "currency": "THB",
+      "source_meta": {
+        "region": "TH-CENTRAL",
+        "status": "PROVISIONAL",
+        "supplier": "Ministry of Commerce construction material index",
+        "vat_basis": "VAT_EXCLUDED",
+        "source_url": "https://data.moc.go.th/OpenData/CSIProductIndexes",
+        "captured_date": "2026-08-14"
+      }
+    },
+    {
+      "code": "ELEC-CABLE-THW-4MM2",
+      "name": "Copper THW cable 4 mm2 baseline",
+      "discipline": "electrical",
+      "kind": "cable",
+      "unit": "m",
+      "unit_price": 25.0,
+      "currency": "THB",
+      "source_meta": {
+        "region": "TH-CENTRAL",
+        "status": "PROVISIONAL",
+        "supplier": "Ministry of Commerce construction material index",
+        "vat_basis": "VAT_EXCLUDED",
+        "source_url": "https://data.moc.go.th/OpenData/CSIProductIndexes",
+        "captured_date": "2026-08-14"
+      }
+    },
+    {
+      "code": "ELEC-CABLE-THW-50MM2",
+      "name": "Copper THW cable 50 mm2 baseline",
+      "discipline": "electrical",
+      "kind": "cable",
+      "unit": "m",
+      "unit_price": 350.0,
+      "currency": "THB",
+      "source_meta": {
+        "region": "TH-CENTRAL",
+        "status": "PROVISIONAL",
+        "supplier": "Ministry of Commerce construction material index",
+        "vat_basis": "VAT_EXCLUDED",
+        "source_url": "https://data.moc.go.th/OpenData/CSIProductIndexes",
+        "captured_date": "2026-08-14"
+      }
+    },
+    {
+      "code": "ELEC-CABLE-THW-6MM2",
+      "name": "Copper THW cable 6 mm2 baseline",
+      "discipline": "electrical",
+      "kind": "cable",
+      "unit": "m",
+      "unit_price": 38.0,
+      "currency": "THB",
+      "source_meta": {
+        "region": "TH-CENTRAL",
+        "status": "PROVISIONAL",
+        "supplier": "Ministry of Commerce construction material index",
+        "vat_basis": "VAT_EXCLUDED",
+        "source_url": "https://data.moc.go.th/OpenData/CSIProductIndexes",
+        "captured_date": "2026-08-14"
+      }
+    },
+    {
+      "code": "ELEC-CABLE-THW-70MM2",
+      "name": "Copper THW cable 70 mm2 baseline",
+      "discipline": "electrical",
+      "kind": "cable",
+      "unit": "m",
+      "unit_price": 500.0,
+      "currency": "THB",
+      "source_meta": {
+        "region": "TH-CENTRAL",
+        "status": "PROVISIONAL",
+        "supplier": "Ministry of Commerce construction material index",
+        "vat_basis": "VAT_EXCLUDED",
+        "source_url": "https://data.moc.go.th/OpenData/CSIProductIndexes",
+        "captured_date": "2026-08-14"
+      }
+    },
+    {
+      "code": "ELEC-CABLE-THW-95MM2",
+      "name": "Copper THW cable 95 mm2 baseline",
+      "discipline": "electrical",
+      "kind": "cable",
+      "unit": "m",
+      "unit_price": 720.0,
+      "currency": "THB",
+      "source_meta": {
+        "region": "TH-CENTRAL",
+        "status": "PROVISIONAL",
+        "supplier": "Ministry of Commerce construction material index",
+        "vat_basis": "VAT_EXCLUDED",
+        "source_url": "https://data.moc.go.th/OpenData/CSIProductIndexes",
+        "captured_date": "2026-08-14"
+      }
+    },
+    {
+      "code": "ELEC-CONDUIT-PVC-16MM",
+      "name": "PVC electrical conduit 16 mm baseline",
+      "discipline": "electrical",
+      "kind": "conduit",
+      "unit": "m",
+      "unit_price": 12.0,
+      "currency": "THB",
+      "source_meta": {
+        "region": "TH-CENTRAL",
+        "status": "PROVISIONAL",
+        "supplier": "Ministry of Commerce construction material index",
+        "vat_basis": "VAT_EXCLUDED",
+        "source_url": "https://data.moc.go.th/OpenData/CSIProductIndexes",
+        "captured_date": "2026-08-14"
+      }
+    },
+    {
+      "code": "ELEC-CONDUIT-PVC-20MM",
+      "name": "PVC electrical conduit 20 mm baseline",
+      "discipline": "electrical",
+      "kind": "conduit",
+      "unit": "m",
+      "unit_price": 18.0,
+      "currency": "THB",
+      "source_meta": {
+        "region": "TH-CENTRAL",
+        "status": "PROVISIONAL",
+        "supplier": "Ministry of Commerce construction material index",
+        "vat_basis": "VAT_EXCLUDED",
+        "source_url": "https://data.moc.go.th/OpenData/CSIProductIndexes",
+        "captured_date": "2026-08-14"
+      }
+    },
+    {
+      "code": "ELEC-CONDUIT-PVC-25MM",
+      "name": "PVC electrical conduit 25 mm baseline",
+      "discipline": "electrical",
+      "kind": "conduit",
+      "unit": "m",
+      "unit_price": 28.0,
+      "currency": "THB",
+      "source_meta": {
+        "region": "TH-CENTRAL",
+        "status": "PROVISIONAL",
+        "supplier": "Ministry of Commerce construction material index",
+        "vat_basis": "VAT_EXCLUDED",
+        "source_url": "https://data.moc.go.th/OpenData/CSIProductIndexes",
+        "captured_date": "2026-08-14"
+      }
+    },
+    {
+      "code": "ELEC-CONDUIT-PVC-32MM",
+      "name": "PVC electrical conduit 32 mm baseline",
+      "discipline": "electrical",
+      "kind": "conduit",
+      "unit": "m",
+      "unit_price": 45.0,
+      "currency": "THB",
+      "source_meta": {
+        "region": "TH-CENTRAL",
+        "status": "PROVISIONAL",
+        "supplier": "Ministry of Commerce construction material index",
+        "vat_basis": "VAT_EXCLUDED",
+        "source_url": "https://data.moc.go.th/OpenData/CSIProductIndexes",
+        "captured_date": "2026-08-14"
+      }
+    },
+    {
+      "code": "ELEC-CONDUIT-PVC-40MM",
+      "name": "PVC electrical conduit 40 mm baseline",
+      "discipline": "electrical",
+      "kind": "conduit",
+      "unit": "m",
+      "unit_price": 70.0,
+      "currency": "THB",
+      "source_meta": {
+        "region": "TH-CENTRAL",
+        "status": "PROVISIONAL",
+        "supplier": "Ministry of Commerce construction material index",
+        "vat_basis": "VAT_EXCLUDED",
+        "source_url": "https://data.moc.go.th/OpenData/CSIProductIndexes",
+        "captured_date": "2026-08-14"
+      }
+    },
+    {
+      "code": "ELEC-EV-CHARGER",
+      "name": "EV charger 7 kW 1-phase baseline",
+      "discipline": "electrical",
+      "kind": "ev_charger",
+      "unit": "each",
+      "unit_price": 22000.0,
+      "currency": "THB",
+      "source_meta": {
+        "region": "TH-CENTRAL",
+        "status": "PROVISIONAL",
+        "supplier": "HomePro marketplace / Pitigroup",
+        "vat_basis": "VAT_INCLUDED",
+        "source_url": "https://www.homepro.co.th/p/888166100137",
+        "captured_date": "2026-08-14"
+      }
+    },
+    {
+      "code": "ELEC-MCB-1P-100A",
+      "name": "1-pole 100 A branch protective device baseline",
+      "discipline": "electrical",
+      "kind": "branch_breaker",
+      "unit": "each",
+      "unit_price": 1450.0,
+      "currency": "THB",
+      "source_meta": {
+        "region": "TH-CENTRAL",
+        "status": "PROVISIONAL",
+        "supplier": "Ministry of Commerce construction material index",
+        "vat_basis": "VAT_EXCLUDED",
+        "source_url": "https://data.moc.go.th/OpenData/CSIProductIndexes",
+        "captured_date": "2026-08-14"
+      }
+    },
+    {
+      "code": "ELEC-MCB-1P-10A",
+      "name": "1-pole 10 A branch protective device baseline",
+      "discipline": "electrical",
+      "kind": "branch_breaker",
+      "unit": "each",
+      "unit_price": 270.0,
+      "currency": "THB",
+      "source_meta": {
+        "region": "TH-CENTRAL",
+        "status": "PROVISIONAL",
+        "supplier": "Ministry of Commerce construction material index",
+        "vat_basis": "VAT_EXCLUDED",
+        "source_url": "https://data.moc.go.th/OpenData/CSIProductIndexes",
+        "captured_date": "2026-08-14"
+      }
+    },
+    {
+      "code": "ELEC-MCB-1P-125A",
+      "name": "1-pole 125 A branch protective device baseline",
+      "discipline": "electrical",
+      "kind": "branch_breaker",
+      "unit": "each",
+      "unit_price": 1900.0,
+      "currency": "THB",
+      "source_meta": {
+        "region": "TH-CENTRAL",
+        "status": "PROVISIONAL",
+        "supplier": "Ministry of Commerce construction material index",
+        "vat_basis": "VAT_EXCLUDED",
+        "source_url": "https://data.moc.go.th/OpenData/CSIProductIndexes",
+        "captured_date": "2026-08-14"
+      }
+    },
+    {
+      "code": "ELEC-MCB-1P-160A",
+      "name": "1-pole 160 A branch protective device baseline",
+      "discipline": "electrical",
+      "kind": "branch_breaker",
+      "unit": "each",
+      "unit_price": 2600.0,
+      "currency": "THB",
+      "source_meta": {
+        "region": "TH-CENTRAL",
+        "status": "PROVISIONAL",
+        "supplier": "Ministry of Commerce construction material index",
+        "vat_basis": "VAT_EXCLUDED",
+        "source_url": "https://data.moc.go.th/OpenData/CSIProductIndexes",
+        "captured_date": "2026-08-14"
+      }
+    },
+    {
+      "code": "ELEC-MCB-1P-16A",
+      "name": "1-pole 16 A branch protective device baseline",
+      "discipline": "electrical",
+      "kind": "branch_breaker",
+      "unit": "each",
+      "unit_price": 270.0,
+      "currency": "THB",
+      "source_meta": {
+        "region": "TH-CENTRAL",
+        "status": "PROVISIONAL",
+        "supplier": "Ministry of Commerce construction material index",
+        "vat_basis": "VAT_EXCLUDED",
+        "source_url": "https://data.moc.go.th/OpenData/CSIProductIndexes",
+        "captured_date": "2026-08-14"
+      }
+    },
+    {
+      "code": "ELEC-MCB-1P-20A",
+      "name": "1-pole 20 A branch protective device baseline",
+      "discipline": "electrical",
+      "kind": "branch_breaker",
+      "unit": "each",
+      "unit_price": 270.0,
+      "currency": "THB",
+      "source_meta": {
+        "region": "TH-CENTRAL",
+        "status": "PROVISIONAL",
+        "supplier": "Ministry of Commerce construction material index",
+        "vat_basis": "VAT_EXCLUDED",
+        "source_url": "https://data.moc.go.th/OpenData/CSIProductIndexes",
+        "captured_date": "2026-08-14"
+      }
+    },
+    {
+      "code": "ELEC-MCB-1P-25A",
+      "name": "1-pole 25 A branch protective device baseline",
+      "discipline": "electrical",
+      "kind": "branch_breaker",
+      "unit": "each",
+      "unit_price": 320.0,
+      "currency": "THB",
+      "source_meta": {
+        "region": "TH-CENTRAL",
+        "status": "PROVISIONAL",
+        "supplier": "Ministry of Commerce construction material index",
+        "vat_basis": "VAT_EXCLUDED",
+        "source_url": "https://data.moc.go.th/OpenData/CSIProductIndexes",
+        "captured_date": "2026-08-14"
+      }
+    },
+    {
+      "code": "ELEC-MCB-1P-32A",
+      "name": "1-pole 32 A branch protective device baseline",
+      "discipline": "electrical",
+      "kind": "branch_breaker",
+      "unit": "each",
+      "unit_price": 320.0,
+      "currency": "THB",
+      "source_meta": {
+        "region": "TH-CENTRAL",
+        "status": "PROVISIONAL",
+        "supplier": "Ministry of Commerce construction material index",
+        "vat_basis": "VAT_EXCLUDED",
+        "source_url": "https://data.moc.go.th/OpenData/CSIProductIndexes",
+        "captured_date": "2026-08-14"
+      }
+    },
+    {
+      "code": "ELEC-MCB-1P-40A",
+      "name": "1-pole 40 A branch protective device baseline",
+      "discipline": "electrical",
+      "kind": "branch_breaker",
+      "unit": "each",
+      "unit_price": 460.0,
+      "currency": "THB",
+      "source_meta": {
+        "region": "TH-CENTRAL",
+        "status": "PROVISIONAL",
+        "supplier": "Ministry of Commerce construction material index",
+        "vat_basis": "VAT_EXCLUDED",
+        "source_url": "https://data.moc.go.th/OpenData/CSIProductIndexes",
+        "captured_date": "2026-08-14"
+      }
+    },
+    {
+      "code": "ELEC-MCB-1P-50A",
+      "name": "1-pole 50 A branch protective device baseline",
+      "discipline": "electrical",
+      "kind": "branch_breaker",
+      "unit": "each",
+      "unit_price": 560.0,
+      "currency": "THB",
+      "source_meta": {
+        "region": "TH-CENTRAL",
+        "status": "PROVISIONAL",
+        "supplier": "Ministry of Commerce construction material index",
+        "vat_basis": "VAT_EXCLUDED",
+        "source_url": "https://data.moc.go.th/OpenData/CSIProductIndexes",
+        "captured_date": "2026-08-14"
+      }
+    },
+    {
+      "code": "ELEC-MCB-1P-63A",
+      "name": "1-pole 63 A branch protective device baseline",
+      "discipline": "electrical",
+      "kind": "branch_breaker",
+      "unit": "each",
+      "unit_price": 680.0,
+      "currency": "THB",
+      "source_meta": {
+        "region": "TH-CENTRAL",
+        "status": "PROVISIONAL",
+        "supplier": "Ministry of Commerce construction material index",
+        "vat_basis": "VAT_EXCLUDED",
+        "source_url": "https://data.moc.go.th/OpenData/CSIProductIndexes",
+        "captured_date": "2026-08-14"
+      }
+    },
+    {
+      "code": "ELEC-MCB-1P-6A",
+      "name": "1-pole 6 A branch protective device baseline",
+      "discipline": "electrical",
+      "kind": "branch_breaker",
+      "unit": "each",
+      "unit_price": 270.0,
+      "currency": "THB",
+      "source_meta": {
+        "region": "TH-CENTRAL",
+        "status": "PROVISIONAL",
+        "supplier": "Ministry of Commerce construction material index",
+        "vat_basis": "VAT_EXCLUDED",
+        "source_url": "https://data.moc.go.th/OpenData/CSIProductIndexes",
+        "captured_date": "2026-08-14"
+      }
+    },
+    {
+      "code": "ELEC-MCB-1P-80A",
+      "name": "1-pole 80 A branch protective device baseline",
+      "discipline": "electrical",
+      "kind": "branch_breaker",
+      "unit": "each",
+      "unit_price": 1100.0,
+      "currency": "THB",
+      "source_meta": {
+        "region": "TH-CENTRAL",
+        "status": "PROVISIONAL",
+        "supplier": "Ministry of Commerce construction material index",
+        "vat_basis": "VAT_EXCLUDED",
+        "source_url": "https://data.moc.go.th/OpenData/CSIProductIndexes",
+        "captured_date": "2026-08-14"
+      }
+    },
+    {
+      "code": "ELEC-MCB-3P-100A",
+      "name": "3-pole 100 A branch protective device baseline",
+      "discipline": "electrical",
+      "kind": "branch_breaker",
+      "unit": "each",
+      "unit_price": 4350.0,
+      "currency": "THB",
+      "source_meta": {
+        "region": "TH-CENTRAL",
+        "status": "PROVISIONAL",
+        "supplier": "Ministry of Commerce construction material index",
+        "vat_basis": "VAT_EXCLUDED",
+        "source_url": "https://data.moc.go.th/OpenData/CSIProductIndexes",
+        "captured_date": "2026-08-14"
+      }
+    },
+    {
+      "code": "ELEC-MCB-3P-10A",
+      "name": "3-pole 10 A branch protective device baseline",
+      "discipline": "electrical",
+      "kind": "branch_breaker",
+      "unit": "each",
+      "unit_price": 810.0,
+      "currency": "THB",
+      "source_meta": {
+        "region": "TH-CENTRAL",
+        "status": "PROVISIONAL",
+        "supplier": "Ministry of Commerce construction material index",
+        "vat_basis": "VAT_EXCLUDED",
+        "source_url": "https://data.moc.go.th/OpenData/CSIProductIndexes",
+        "captured_date": "2026-08-14"
+      }
+    },
+    {
+      "code": "ELEC-MCB-3P-125A",
+      "name": "3-pole 125 A branch protective device baseline",
+      "discipline": "electrical",
+      "kind": "branch_breaker",
+      "unit": "each",
+      "unit_price": 5700.0,
+      "currency": "THB",
+      "source_meta": {
+        "region": "TH-CENTRAL",
+        "status": "PROVISIONAL",
+        "supplier": "Ministry of Commerce construction material index",
+        "vat_basis": "VAT_EXCLUDED",
+        "source_url": "https://data.moc.go.th/OpenData/CSIProductIndexes",
+        "captured_date": "2026-08-14"
+      }
+    },
+    {
+      "code": "ELEC-MCB-3P-160A",
+      "name": "3-pole 160 A branch protective device baseline",
+      "discipline": "electrical",
+      "kind": "branch_breaker",
+      "unit": "each",
+      "unit_price": 7800.0,
+      "currency": "THB",
+      "source_meta": {
+        "region": "TH-CENTRAL",
+        "status": "PROVISIONAL",
+        "supplier": "Ministry of Commerce construction material index",
+        "vat_basis": "VAT_EXCLUDED",
+        "source_url": "https://data.moc.go.th/OpenData/CSIProductIndexes",
+        "captured_date": "2026-08-14"
+      }
+    },
+    {
+      "code": "ELEC-MCB-3P-16A",
+      "name": "3-pole 16 A branch protective device baseline",
+      "discipline": "electrical",
+      "kind": "branch_breaker",
+      "unit": "each",
+      "unit_price": 810.0,
+      "currency": "THB",
+      "source_meta": {
+        "region": "TH-CENTRAL",
+        "status": "PROVISIONAL",
+        "supplier": "Ministry of Commerce construction material index",
+        "vat_basis": "VAT_EXCLUDED",
+        "source_url": "https://data.moc.go.th/OpenData/CSIProductIndexes",
+        "captured_date": "2026-08-14"
+      }
+    },
+    {
+      "code": "ELEC-MCB-3P-20A",
+      "name": "3-pole 20 A branch protective device baseline",
+      "discipline": "electrical",
+      "kind": "branch_breaker",
+      "unit": "each",
+      "unit_price": 810.0,
+      "currency": "THB",
+      "source_meta": {
+        "region": "TH-CENTRAL",
+        "status": "PROVISIONAL",
+        "supplier": "Ministry of Commerce construction material index",
+        "vat_basis": "VAT_EXCLUDED",
+        "source_url": "https://data.moc.go.th/OpenData/CSIProductIndexes",
+        "captured_date": "2026-08-14"
+      }
+    },
+    {
+      "code": "ELEC-MCB-3P-25A",
+      "name": "3-pole 25 A branch protective device baseline",
+      "discipline": "electrical",
+      "kind": "branch_breaker",
+      "unit": "each",
+      "unit_price": 960.0,
+      "currency": "THB",
+      "source_meta": {
+        "region": "TH-CENTRAL",
+        "status": "PROVISIONAL",
+        "supplier": "Ministry of Commerce construction material index",
+        "vat_basis": "VAT_EXCLUDED",
+        "source_url": "https://data.moc.go.th/OpenData/CSIProductIndexes",
+        "captured_date": "2026-08-14"
+      }
+    },
+    {
+      "code": "ELEC-MCB-3P-32A",
+      "name": "3-pole 32 A branch protective device baseline",
+      "discipline": "electrical",
+      "kind": "branch_breaker",
+      "unit": "each",
+      "unit_price": 960.0,
+      "currency": "THB",
+      "source_meta": {
+        "region": "TH-CENTRAL",
+        "status": "PROVISIONAL",
+        "supplier": "Ministry of Commerce construction material index",
+        "vat_basis": "VAT_EXCLUDED",
+        "source_url": "https://data.moc.go.th/OpenData/CSIProductIndexes",
+        "captured_date": "2026-08-14"
+      }
+    },
+    {
+      "code": "ELEC-MCB-3P-40A",
+      "name": "3-pole 40 A branch protective device baseline",
+      "discipline": "electrical",
+      "kind": "branch_breaker",
+      "unit": "each",
+      "unit_price": 1380.0,
+      "currency": "THB",
+      "source_meta": {
+        "region": "TH-CENTRAL",
+        "status": "PROVISIONAL",
+        "supplier": "Ministry of Commerce construction material index",
+        "vat_basis": "VAT_EXCLUDED",
+        "source_url": "https://data.moc.go.th/OpenData/CSIProductIndexes",
+        "captured_date": "2026-08-14"
+      }
+    },
+    {
+      "code": "ELEC-MCB-3P-50A",
+      "name": "3-pole 50 A branch protective device baseline",
+      "discipline": "electrical",
+      "kind": "branch_breaker",
+      "unit": "each",
+      "unit_price": 1680.0,
+      "currency": "THB",
+      "source_meta": {
+        "region": "TH-CENTRAL",
+        "status": "PROVISIONAL",
+        "supplier": "Ministry of Commerce construction material index",
+        "vat_basis": "VAT_EXCLUDED",
+        "source_url": "https://data.moc.go.th/OpenData/CSIProductIndexes",
+        "captured_date": "2026-08-14"
+      }
+    },
+    {
+      "code": "ELEC-MCB-3P-63A",
+      "name": "3-pole 63 A branch protective device baseline",
+      "discipline": "electrical",
+      "kind": "branch_breaker",
+      "unit": "each",
+      "unit_price": 2040.0,
+      "currency": "THB",
+      "source_meta": {
+        "region": "TH-CENTRAL",
+        "status": "PROVISIONAL",
+        "supplier": "Ministry of Commerce construction material index",
+        "vat_basis": "VAT_EXCLUDED",
+        "source_url": "https://data.moc.go.th/OpenData/CSIProductIndexes",
+        "captured_date": "2026-08-14"
+      }
+    },
+    {
+      "code": "ELEC-MCB-3P-6A",
+      "name": "3-pole 6 A branch protective device baseline",
+      "discipline": "electrical",
+      "kind": "branch_breaker",
+      "unit": "each",
+      "unit_price": 810.0,
+      "currency": "THB",
+      "source_meta": {
+        "region": "TH-CENTRAL",
+        "status": "PROVISIONAL",
+        "supplier": "Ministry of Commerce construction material index",
+        "vat_basis": "VAT_EXCLUDED",
+        "source_url": "https://data.moc.go.th/OpenData/CSIProductIndexes",
+        "captured_date": "2026-08-14"
+      }
+    },
+    {
+      "code": "ELEC-MCB-3P-80A",
+      "name": "3-pole 80 A branch protective device baseline",
+      "discipline": "electrical",
+      "kind": "branch_breaker",
+      "unit": "each",
+      "unit_price": 3300.0,
+      "currency": "THB",
+      "source_meta": {
+        "region": "TH-CENTRAL",
+        "status": "PROVISIONAL",
+        "supplier": "Ministry of Commerce construction material index",
+        "vat_basis": "VAT_EXCLUDED",
+        "source_url": "https://data.moc.go.th/OpenData/CSIProductIndexes",
+        "captured_date": "2026-08-14"
+      }
+    },
+    {
+      "code": "ELEC-MDB-RESIDENTIAL",
+      "name": "Residential main distribution panel baseline",
+      "discipline": "electrical",
+      "kind": "distribution_panel",
+      "unit": "set",
+      "unit_price": 15000.0,
+      "currency": "THB",
+      "source_meta": {
+        "region": "TH-CENTRAL",
+        "status": "PROVISIONAL",
+        "supplier": "Ministry of Commerce construction material index",
+        "vat_basis": "VAT_EXCLUDED",
+        "source_url": "https://data.moc.go.th/OpenData/CSIProductIndexes",
+        "captured_date": "2026-08-14"
+      }
+    },
+    {
+      "code": "ELEC-SOLAR-INVERTER-ON-GRID",
+      "name": "On-grid inverter 5 kW 3-phase baseline",
+      "discipline": "electrical",
+      "kind": "solar_inverter",
+      "unit": "each",
+      "unit_price": 39900.0,
+      "currency": "THB",
+      "source_meta": {
+        "region": "TH-CENTRAL",
+        "status": "PROVISIONAL",
+        "supplier": "HomePro",
+        "vat_basis": "VAT_INCLUDED",
+        "source_url": "https://www.homepro.co.th/p/1242934?lang=th",
+        "captured_date": "2026-08-14"
+      }
+    },
+    {
+      "code": "ELEC-SOLAR-MOUNTING-SET",
+      "name": "PV roof mounting baseline set",
+      "discipline": "electrical",
+      "kind": "solar_mounting",
+      "unit": "set",
+      "unit_price": 18000.0,
+      "currency": "THB",
+      "source_meta": {
+        "region": "TH-CENTRAL",
+        "status": "PROVISIONAL",
+        "supplier": "HomePro solar installation catalog",
+        "vat_basis": "VAT_INCLUDED",
+        "source_url": "https://www.homepro.co.th/sales/solar_rooftop",
+        "captured_date": "2026-08-14"
+      }
+    },
+    {
+      "code": "ELEC-SOLAR-PROTECTION-SET",
+      "name": "PV DC/AC protection baseline set",
+      "discipline": "electrical",
+      "kind": "solar_protection",
+      "unit": "set",
+      "unit_price": 15000.0,
+      "currency": "THB",
+      "source_meta": {
+        "region": "TH-CENTRAL",
+        "status": "PROVISIONAL",
+        "supplier": "HomePro solar installation catalog",
+        "vat_basis": "VAT_INCLUDED",
+        "source_url": "https://www.homepro.co.th/sales/solar_rooftop",
+        "captured_date": "2026-08-14"
+      }
+    },
+    {
+      "code": "ELEC-SOLAR-PV-MODULE",
+      "name": "PV module 550 W baseline",
+      "discipline": "electrical",
+      "kind": "pv_module",
+      "unit": "each",
+      "unit_price": 6300.0,
+      "currency": "THB",
+      "source_meta": {
+        "region": "TH-CENTRAL",
+        "status": "PROVISIONAL",
+        "supplier": "HomePro",
+        "vat_basis": "VAT_INCLUDED",
+        "source_url": "https://www.homepro.co.th/p/1224464",
+        "captured_date": "2026-08-14"
+      }
+    },
+    {
+      "code": "ELEC-WATER-HEATER",
+      "name": "Water heater 3,500 W baseline",
+      "discipline": "electrical",
+      "kind": "water_heater",
+      "unit": "each",
+      "unit_price": 3290.0,
+      "currency": "THB",
+      "source_meta": {
+        "region": "TH-CENTRAL",
+        "status": "PROVISIONAL",
+        "supplier": "HomePro",
+        "vat_basis": "VAT_INCLUDED",
+        "source_url": "https://www.homepro.co.th/p/291915?lang=th",
+        "captured_date": "2026-08-14"
+      }
+    },
+    {
+      "code": "ELEC-WATER-PUMP",
+      "name": "Automatic residential water pump 180 W baseline",
+      "discipline": "electrical",
+      "kind": "pump",
+      "unit": "each",
+      "unit_price": 3150.0,
+      "currency": "THB",
+      "source_meta": {
+        "region": "TH-CENTRAL",
+        "status": "PROVISIONAL",
+        "supplier": "HomePro",
+        "vat_basis": "VAT_INCLUDED",
+        "source_url": "https://www.homepro.co.th/p/1139086",
+        "captured_date": "2026-08-14"
+      }
+    },
+    {
+      "code": "SAN-FIXTURE-FLOOR_DRAIN",
+      "name": "Floor drain baseline",
+      "discipline": "sanitary",
+      "kind": "floor_drain",
+      "unit": "each",
+      "unit_price": 250.0,
+      "currency": "THB",
+      "source_meta": {
+        "region": "TH-CENTRAL",
+        "status": "PROVISIONAL",
+        "supplier": "HomePro",
+        "vat_basis": "VAT_INCLUDED",
+        "source_url": "https://www.homepro.co.th/c/BAT01",
+        "captured_date": "2026-08-14"
+      }
+    },
+    {
+      "code": "SAN-FIXTURE-KITCHEN_SINK",
+      "name": "Residential kitchen sink baseline",
+      "discipline": "sanitary",
+      "kind": "kitchen_sink",
+      "unit": "each",
+      "unit_price": 2900.0,
+      "currency": "THB",
+      "source_meta": {
+        "region": "TH-CENTRAL",
+        "status": "PROVISIONAL",
+        "supplier": "HomePro",
+        "vat_basis": "VAT_INCLUDED",
+        "source_url": "https://www.homepro.co.th/c/KIT0401",
+        "captured_date": "2026-08-14"
+      }
+    },
+    {
+      "code": "SAN-FIXTURE-LAVATORY",
+      "name": "Wall-hung lavatory baseline",
+      "discipline": "sanitary",
+      "kind": "lavatory",
+      "unit": "each",
+      "unit_price": 3250.0,
+      "currency": "THB",
+      "source_meta": {
+        "region": "TH-CENTRAL",
+        "status": "PROVISIONAL",
+        "supplier": "HomePro",
+        "vat_basis": "VAT_INCLUDED",
+        "source_url": "https://www.homepro.co.th/p/1172128",
+        "captured_date": "2026-08-14"
+      }
+    },
+    {
+      "code": "SAN-FIXTURE-SHOWER",
+      "name": "Residential shower fitting baseline",
+      "discipline": "sanitary",
+      "kind": "shower",
+      "unit": "each",
+      "unit_price": 1500.0,
+      "currency": "THB",
+      "source_meta": {
+        "region": "TH-CENTRAL",
+        "status": "PROVISIONAL",
+        "supplier": "HomePro",
+        "vat_basis": "VAT_INCLUDED",
+        "source_url": "https://www.homepro.co.th/c/BAT01",
+        "captured_date": "2026-08-14"
+      }
+    },
+    {
+      "code": "SAN-FIXTURE-WATER_CLOSET",
+      "name": "One-piece water closet baseline",
+      "discipline": "sanitary",
+      "kind": "water_closet",
+      "unit": "each",
+      "unit_price": 7590.0,
+      "currency": "THB",
+      "source_meta": {
+        "region": "TH-CENTRAL",
+        "status": "PROVISIONAL",
+        "supplier": "HomePro",
+        "vat_basis": "VAT_INCLUDED",
+        "source_url": "https://www.homepro.co.th/p/1098571?lang=th",
+        "captured_date": "2026-08-14"
+      }
+    },
+    {
+      "code": "wall_brick_150_nonbearing",
+      "name": "ผนังก่ออิฐมอญเต็มแผ่น 150 มม. แบบไม่รับน้ำหนัก",
+      "discipline": "architectural",
+      "kind": "wall_type",
+      "unit": "m2",
+      "unit_price": 848.0,
+      "currency": "THB",
+      "source_meta": {
+        "unit": "m2",
+        "region": "TH-CENTRAL",
+        "status": "PROVISIONAL",
+        "supplier": "Revenue Department public residential construction estimate",
+        "labor_thb": 195.0,
+        "vat_basis": "DIRECT_COST_BEFORE_FACTOR_F",
+        "source_row": "Form Pr.4, section 2.2, full-width clay-brick masonry; plaster priced separately",
+        "source_url": "https://www.rd.go.th/region/06/fileadmin/067/004_pdf/pdf_2569/priceHome.pdf#page=7",
+        "material_thb": 653.0,
+        "captured_date": "2026-03-23"
+      }
+    }
+  ],
+  "draft": {
+    "source": "thai-official-median-price-addendum-2026-draft.json",
+    "date": "2026-12-18",
+    "status": "UNVERIFIED_REFERENCE_ONLY",
+    "pr4": [
+      {
+        "code": "CIV-STRUCTURAL-CONCRETE-240-CYLINDER",
+        "unit": "m3",
+        "direct_cost_thb": 3029.0,
+        "vat_basis": "DIRECT_COST_BEFORE_FACTOR_F",
+        "official_source": "Department of Lands ปร.4 (MOC 0101010108400000 2,507.00 + labor 522.00)"
+      },
+      {
+        "code": "CIV-GRADE-BEAM-FORM-FACE-AND-LABOR",
+        "unit": "m2",
+        "direct_cost_thb": 529.0,
+        "vat_basis": "DIRECT_COST_BEFORE_FACTOR_F",
+        "official_source": "Department of Lands ปร.4"
+      },
+      {
+        "code": "CLG-KNAUF-CONCEALED-STD-9",
+        "unit": "m2",
+        "direct_cost_thb": 341.11,
+        "vat_basis": "DIRECT_COST_BEFORE_FACTOR_F",
+        "official_source": "Department of Lands ปร.4"
+      },
+      {
+        "code": "CLG-KNAUF-CONCEALED-MOIST-9",
+        "unit": "m2",
+        "direct_cost_thb": 365.04,
+        "vat_basis": "DIRECT_COST_BEFORE_FACTOR_F",
+        "official_source": "Department of Lands ปร.4"
+      },
+      {
+        "code": "CLG-FIBRECEMENT-VENTED-4",
+        "unit": "m2",
+        "direct_cost_thb": 344.0,
+        "vat_basis": "DIRECT_COST_BEFORE_FACTOR_F",
+        "official_source": "Sub Perb Subdistrict ปร.4"
+      },
+      {
+        "code": "wall_brick_150_nonbearing",
+        "unit": "m2",
+        "direct_cost_thb": 848.0,
+        "vat_basis": "DIRECT_COST_BEFORE_FACTOR_F",
+        "official_source": "Revenue Department ปร.4 (653 mat + 195 lab)"
+      },
+      {
+        "code": "ARCH-WALL-HEAD-SLIP-JOINT-50MM",
+        "unit": "m",
+        "direct_cost_thb": 596.8,
+        "vat_basis": "DIRECT_COST_BEFORE_FACTOR_F",
+        "official_source": "DEDE ปร.4 (486.80 mat + 110.00 lab; sealant-only comparable, excl. restraint clip & firestop)"
+      }
+    ],
+    "moc_candidates": [
+      {
+        "code": "CIV-LEAN-CONC-135-MOC",
+        "discipline": "civil",
+        "name_th": "คอนกรีตหยาบ 1:3:5 รองก้นหลุมฐานรากและคานคอดิน (พณ. + ว 480)",
+        "unit": "m3",
+        "moc_code_in_neon": "0102010100300000",
+        "neon_raw_price_thb": 2460.0,
+        "neon_raw_unit": "m³",
+        "unit_conversion_divisor": 1.0,
+        "material_ex_vat_thb": 2460.0,
+        "cgd_w480_labor_thb": 427.0,
+        "direct_cost_ex_vat_thb": 2887.0,
+        "vat_basis": "VAT_EXCLUDED",
+        "official_source": "MOC Neon 0102010100300000 (CPAC) + CGD W480 (26 Jun 2569)"
+      },
+      {
+        "code": "CIV-PILE-I22-21M-MOC",
+        "discipline": "civil",
+        "name_th": "เสาเข็มคอนกรีตอัดแรง รูปตัวไอ I-22 ยาว 21.00 ม. (ค่าของ พณ. + ค่าตอก กทม. ว 480 ขั้นต่ำ)",
+        "unit": "ea",
+        "moc_code_in_neon": "0303020300100000",
+        "neon_raw_price_thb": 173.0,
+        "neon_raw_unit": "m",
+        "unit_conversion_divisor": 0.0476190476,
+        "material_ex_vat_thb": 3633.0,
+        "cgd_w480_labor_thb": 820.0,
+        "direct_cost_ex_vat_thb": 4453.0,
+        "vat_basis": "VAT_EXCLUDED",
+        "official_source": "MOC Neon 0303020300100000 (173/m x 21m) + CGD W480 driven pile BKK >=15-21m (excl. mobilization/cut-off/load test)"
+      },
+      {
+        "code": "STR-REBAR-RB9-SR24-MOC",
+        "discipline": "civil",
+        "name_th": "เหล็กเส้นกลมผิวเรียบ RB9 SR24 มอก.20-2559 (พณ. + ว 480)",
+        "unit": "kg",
+        "moc_code_in_neon": "0401010101600000",
+        "neon_raw_price_thb": 22200.0,
+        "neon_raw_unit": "ตัน",
+        "unit_conversion_divisor": 1000.0,
+        "material_ex_vat_thb": 22.2,
+        "cgd_w480_labor_thb": 3.55,
+        "direct_cost_ex_vat_thb": 25.75,
+        "vat_basis": "VAT_EXCLUDED",
+        "official_source": "MOC Neon 0401010101600000 (22,200/ton) + CGD W480 rebar labor"
+      },
+      {
+        "code": "STR-REBAR-DB12-SD40-MOC",
+        "discipline": "civil",
+        "name_th": "เหล็กข้ออ้อย DB12 SD40 มอก.24-2559 (พณ. + ว 480)",
+        "unit": "kg",
+        "moc_code_in_neon": "0401020203000000",
+        "neon_raw_price_thb": 22300.0,
+        "neon_raw_unit": "ตัน",
+        "unit_conversion_divisor": 1000.0,
+        "material_ex_vat_thb": 22.3,
+        "cgd_w480_labor_thb": 3.55,
+        "direct_cost_ex_vat_thb": 25.85,
+        "vat_basis": "VAT_EXCLUDED",
+        "official_source": "MOC Neon 0401020203000000 (22,300/ton) + CGD W480 rebar labor"
+      },
+      {
+        "code": "STR-REBAR-DB16-SD40-MOC",
+        "discipline": "civil",
+        "name_th": "เหล็กข้ออ้อย DB16 SD40 มอก.24-2559 (พณ. + ว 480)",
+        "unit": "kg",
+        "moc_code_in_neon": "0401020203100000",
+        "neon_raw_price_thb": 22100.0,
+        "neon_raw_unit": "ตัน",
+        "unit_conversion_divisor": 1000.0,
+        "material_ex_vat_thb": 22.1,
+        "cgd_w480_labor_thb": 3.55,
+        "direct_cost_ex_vat_thb": 25.65,
+        "vat_basis": "VAT_EXCLUDED",
+        "official_source": "MOC Neon 0401020203100000 (22,100/ton) + CGD W480 rebar labor"
+      },
+      {
+        "code": "STR-ROOF-STEEL-GEN-MOC",
+        "discipline": "civil",
+        "name_th": "เหล็กรูปพรรณโครงหลังคาทั่วไป จั่ว/เพิง/ปั้นหยา (พณ. รางน้ำ + ว 480 รวมลวดเชื่อม)",
+        "unit": "kg",
+        "moc_code_in_neon": "0402020100200000",
+        "neon_raw_price_thb": 1483.8,
+        "neon_raw_unit": "ท่อน (56.2 kg)",
+        "unit_conversion_divisor": 56.2,
+        "material_ex_vat_thb": 26.4,
+        "cgd_w480_labor_thb": 12.0,
+        "direct_cost_ex_vat_thb": 38.4,
+        "vat_basis": "VAT_EXCLUDED",
+        "official_source": "MOC Neon 0402020100200000 (1,483.80/56.2kg) + CGD W480 roof steel 12 THB/kg (Truss = 14 THB/kg)"
+      },
+      {
+        "code": "STR-WIREMESH-4MM-20-MOC",
+        "discipline": "civil",
+        "name_th": "ตะแกรงเหล็กไวร์เมช 4.0 มม. @0.20x0.20 ม. (พณ. + เกณฑ์ค่าแรง 30% กค.)",
+        "unit": "m2",
+        "moc_code_in_neon": "0405010100200000",
+        "neon_raw_price_thb": 35.0,
+        "neon_raw_unit": "m²",
+        "unit_conversion_divisor": 1.0,
+        "material_ex_vat_thb": 35.0,
+        "cgd_w480_labor_thb": 10.5,
+        "direct_cost_ex_vat_thb": 45.5,
+        "vat_basis": "VAT_EXCLUDED",
+        "official_source": "MOC Neon 0405010100200000 + CGD 30% labor fallback"
+      },
+      {
+        "code": "ARCH-WALL-AAC-100-MOC",
+        "discipline": "architectural",
+        "name_th": "ผนังอิฐมวลเบา หนา 10 ซม. เฉพาะก่อไม่รวมฉาบ (พณ. บล็อก+ปูนก่อ + ว 480)",
+        "unit": "m2",
+        "moc_code_in_neon": "0201020101900000",
+        "neon_raw_price_thb": 200.56,
+        "neon_raw_unit": "m²",
+        "unit_conversion_divisor": 1.0,
+        "material_ex_vat_thb": 235.56,
+        "cgd_w480_labor_thb": 76.0,
+        "direct_cost_ex_vat_thb": 311.56,
+        "vat_basis": "VAT_EXCLUDED",
+        "official_source": "MOC Neon 0201020101900000 (200.56/m2) + mortar allowance 1504010100800000 (~35/m2) + CGD W480 (76/m2)"
+      },
+      {
+        "code": "ARCH-WALL-BRICK-100-MOC",
+        "discipline": "architectural",
+        "name_th": "ผนังอิฐมอญครึ่งแผ่น หนา 10 ซม. ไม่รวมฉาบ (พณ. + ว 480)",
+        "unit": "m2",
+        "moc_code_in_neon": "0205010101300000",
+        "neon_raw_price_thb": 168.22,
+        "neon_raw_unit": "100 ก้อน/ถุง",
+        "unit_conversion_divisor": 1.0,
+        "material_ex_vat_thb": 215.0,
+        "cgd_w480_labor_thb": 70.0,
+        "direct_cost_ex_vat_thb": 285.0,
+        "vat_basis": "VAT_EXCLUDED",
+        "official_source": "MOC Neon 0205010101300000 (168.22/100 bricks x ~85 + mortar 1502010100100000/sand) + CGD W480 (70/m2)"
+      },
+      {
+        "code": "ARCH-INSUL-GLASS-75-MOC",
+        "discipline": "architectural",
+        "name_th": "ฉนวนใยแก้วเหนือฝ้า หนา 3 นิ้ว (75 มม.) ฟอยล์ 2 ด้าน (พณ. + ว 480)",
+        "unit": "m2",
+        "moc_code_in_neon": "0701010102200000",
+        "neon_raw_price_thb": 372.9,
+        "neon_raw_unit": "ม้วน (0.6x4.0 = 2.4 m²)",
+        "unit_conversion_divisor": 2.4,
+        "material_ex_vat_thb": 155.38,
+        "cgd_w480_labor_thb": 21.0,
+        "direct_cost_ex_vat_thb": 176.38,
+        "vat_basis": "VAT_EXCLUDED",
+        "official_source": "MOC Neon 0701010102200000 (mislabeled door_window_material in DB!) + CGD W480 (21/m2; 26/m2 w/ wire mesh)"
+      },
+      {
+        "code": "ARCH-INSUL-GLASS-150-MOC",
+        "discipline": "architectural",
+        "name_th": "ฉนวนใยแก้วเหนือฝ้า หนา 6 นิ้ว (150 มม.) ฟอยล์ 2 ด้าน (พณ. + ว 480)",
+        "unit": "m2",
+        "moc_code_in_neon": "0701010102300000",
+        "neon_raw_price_thb": 503.74,
+        "neon_raw_unit": "ม้วน (0.6x4.0 = 2.4 m²)",
+        "unit_conversion_divisor": 2.4,
+        "material_ex_vat_thb": 209.89,
+        "cgd_w480_labor_thb": 21.0,
+        "direct_cost_ex_vat_thb": 230.89,
+        "vat_basis": "VAT_EXCLUDED",
+        "official_source": "MOC Neon 0701010102300000 + CGD W480 (21/m2)"
+      },
+      {
+        "code": "ELEC-THW-25MM2-MOC",
+        "discipline": "electrical",
+        "name_th": "สายไฟฟ้าทองแดง THW (IEC01) 1x25 ตร.มม. (พณ. + ว 480)",
+        "unit": "m",
+        "moc_code_in_neon": "2002020300700000",
+        "neon_raw_price_thb": 13117.6,
+        "neon_raw_unit": "ม้วน (100 m)",
+        "unit_conversion_divisor": 100.0,
+        "material_ex_vat_thb": 131.18,
+        "cgd_w480_labor_thb": 26.0,
+        "direct_cost_ex_vat_thb": 157.18,
+        "vat_basis": "VAT_EXCLUDED",
+        "official_source": "MOC Neon 2002020300700000 (13,117.60/100m; alt 2002020302700000 = 134.42/m) + CGD W480 (26/m)"
+      },
+      {
+        "code": "ELEC-THW-35MM2-MOC",
+        "discipline": "electrical",
+        "name_th": "สายไฟฟ้าทองแดง THW (IEC01) 1x35 ตร.มม. (พณ. + ว 480)",
+        "unit": "m",
+        "moc_code_in_neon": "2002020300800000",
+        "neon_raw_price_thb": 19038.0,
+        "neon_raw_unit": "ม้วน (100 m)",
+        "unit_conversion_divisor": 100.0,
+        "material_ex_vat_thb": 190.38,
+        "cgd_w480_labor_thb": 31.0,
+        "direct_cost_ex_vat_thb": 221.38,
+        "vat_basis": "VAT_EXCLUDED",
+        "official_source": "MOC Neon 2002020300800000 (19,038.00/100m; alt 2002020302800000 = 199.95/m) + CGD W480 (31/m)"
+      },
+      {
+        "code": "ELEC-SWITCH-1G-MOC",
+        "discipline": "electrical",
+        "name_th": "สวิตช์ทางเดียว 16A Panasonic Wide Series WEG5001K เฉพาะตัวสวิตช์+ค่าแรง (พณ. + ว 480)",
+        "unit": "pt",
+        "moc_code_in_neon": "2006010101000000",
+        "neon_raw_price_thb": 31.16,
+        "neon_raw_unit": "อัน",
+        "unit_conversion_divisor": 1.0,
+        "material_ex_vat_thb": 31.16,
+        "cgd_w480_labor_thb": 85.0,
+        "direct_cost_ex_vat_thb": 116.16,
+        "vat_basis": "VAT_EXCLUDED",
+        "official_source": "MOC Neon 2006010101000000 + CGD W480 switch labor (76-90/pt; excl. box, faceplate, wire & conduit)"
+      },
+      {
+        "code": "ELEC-OUTLET-DUP-MOC",
+        "discipline": "electrical",
+        "name_th": "เต้ารับคู่มีกราวด์ 16A Panasonic Wide Series WEG15929 เฉพาะตัวเต้ารับ+ค่าแรง (พณ. + ว 480)",
+        "unit": "pt",
+        "moc_code_in_neon": "2006030102000000",
+        "neon_raw_price_thb": 133.85,
+        "neon_raw_unit": "อัน",
+        "unit_conversion_divisor": 1.0,
+        "material_ex_vat_thb": 133.85,
+        "cgd_w480_labor_thb": 105.0,
+        "direct_cost_ex_vat_thb": 238.85,
+        "vat_basis": "VAT_EXCLUDED",
+        "official_source": "MOC Neon 2006030102000000 (w/ shutter 2006030102100000 = 171.00) + CGD W480 outlet labor (90-115/pt)"
+      },
+      {
+        "code": "SAN-PPR-20-PN10-MOC",
+        "discipline": "sanitary",
+        "name_th": "ท่อน้ำดี PP-R 20 มม. PN10 ยาว 4 ม. (พณ. + ว 480 ไม่รวมข้อต่อ +50% และเหล็กยึด +30%)",
+        "unit": "m",
+        "moc_code_in_neon": "0523010101500000",
+        "neon_raw_price_thb": 140.0,
+        "neon_raw_unit": "ท่อน (4 m)",
+        "unit_conversion_divisor": 4.0,
+        "material_ex_vat_thb": 35.0,
+        "cgd_w480_labor_thb": 30.0,
+        "direct_cost_ex_vat_thb": 65.0,
+        "vat_basis": "VAT_EXCLUDED",
+        "official_source": "MOC Neon 0523010101500000 (SLYM 140/4m) + CGD W480 <=1in supply pipe labor (30/m); apply CGD fittings +50% / hangers +30% separately"
+      },
+      {
+        "code": "SAN-PPR-25-PN10-MOC",
+        "discipline": "sanitary",
+        "name_th": "ท่อน้ำดี PP-R 25 มม. PN10 ยาว 4 ม. (พณ. + ว 480 ไม่รวมข้อต่อ +50% และเหล็กยึด +30%)",
+        "unit": "m",
+        "moc_code_in_neon": "0523010101600000",
+        "neon_raw_price_thb": 184.0,
+        "neon_raw_unit": "ท่อน (4 m)",
+        "unit_conversion_divisor": 4.0,
+        "material_ex_vat_thb": 46.0,
+        "cgd_w480_labor_thb": 30.0,
+        "direct_cost_ex_vat_thb": 76.0,
+        "vat_basis": "VAT_EXCLUDED",
+        "official_source": "MOC Neon 0523010101600000 (SLYM 184/4m) + CGD W480 <=1in supply pipe labor (30/m)"
+      },
+      {
+        "code": "SAN-PPR-20-PN20-MOC",
+        "discipline": "sanitary",
+        "name_th": "ท่อน้ำร้อน PP-R 20 มม. PN20 ยาว 4 ม. (พณ. + ว 480 ไม่รวมข้อต่อ +50%)",
+        "unit": "m",
+        "moc_code_in_neon": "0523010201000000",
+        "neon_raw_price_thb": 216.0,
+        "neon_raw_unit": "ท่อน (4 m)",
+        "unit_conversion_divisor": 4.0,
+        "material_ex_vat_thb": 54.0,
+        "cgd_w480_labor_thb": 30.0,
+        "direct_cost_ex_vat_thb": 84.0,
+        "vat_basis": "VAT_EXCLUDED",
+        "official_source": "MOC Neon 0523010201000000 (SLYM 216/4m) + CGD W480 <=1in pipe labor (30/m)"
+      },
+      {
+        "code": "SAN-PPR-25-PN20-MOC",
+        "discipline": "sanitary",
+        "name_th": "ท่อน้ำร้อน PP-R 25 มม. PN20 ยาว 4 ม. (พณ. + ว 480 ไม่รวมข้อต่อ +50%)",
+        "unit": "m",
+        "moc_code_in_neon": "0523010201100000",
+        "neon_raw_price_thb": 332.0,
+        "neon_raw_unit": "ท่อน (4 m)",
+        "unit_conversion_divisor": 4.0,
+        "material_ex_vat_thb": 83.0,
+        "cgd_w480_labor_thb": 30.0,
+        "direct_cost_ex_vat_thb": 113.0,
+        "vat_basis": "VAT_EXCLUDED",
+        "official_source": "MOC Neon 0523010201100000 (SLYM 332/4m) + CGD W480 <=1in pipe labor (30/m)"
+      },
+      {
+        "code": "SAN-GREASE-TRAP-15L-MOC",
+        "discipline": "sanitary",
+        "name_th": "ถังดักไขมันไฟเบอร์กลาสใต้ซิงค์ 15 ลิตร GT-15 (พณ. + ค่าแรงติดตั้ง ปร.4)",
+        "unit": "ea",
+        "moc_code_in_neon": "1909010101400000",
+        "neon_raw_price_thb": 3500.0,
+        "neon_raw_unit": "ea",
+        "unit_conversion_divisor": 1.0,
+        "material_ex_vat_thb": 3500.0,
+        "cgd_w480_labor_thb": 500.0,
+        "direct_cost_ex_vat_thb": 4000.0,
+        "vat_basis": "VAT_EXCLUDED",
+        "official_source": "MOC Neon 1909010101400000 (Biotech GT-15) + public ปร.4 under-sink grease trap labor (300-700 THB)"
+      },
+      {
+        "code": "SAN-GREASE-TRAP-30L-MOC",
+        "discipline": "sanitary",
+        "name_th": "ถังดักไขมันไฟเบอร์กลาส 30 ลิตร GT-30 (พณ. + ค่าแรงติดตั้ง ปร.4)",
+        "unit": "ea",
+        "moc_code_in_neon": "1909010101600000",
+        "neon_raw_price_thb": 5500.0,
+        "neon_raw_unit": "ea",
+        "unit_conversion_divisor": 1.0,
+        "material_ex_vat_thb": 5500.0,
+        "cgd_w480_labor_thb": 700.0,
+        "direct_cost_ex_vat_thb": 6200.0,
+        "vat_basis": "VAT_EXCLUDED",
+        "official_source": "MOC Neon 1909010101600000 (Biotech GT-30) + public ปร.4 grease trap labor"
+      }
+    ],
+    "other_rates": [
+      {
+        "code": "SOLAR-SYS-3KW-1P-BB2568",
+        "discipline": "electrical",
+        "name_th": "ระบบผลิตไฟฟ้าจากพลังงานแสงอาทิตย์บนหลังคา (Solar Rooftop) 1 เฟส 3 kW รวมติดตั้ง",
+        "unit": "set",
+        "official_inc_vat_thb": 129000.0,
+        "official_ex_vat_thb": 120560.75,
+        "vat_basis": "VAT_INCLUDED_TURNKEY_EQUIPMENT",
+        "factor_f_applicable": false,
+        "official_source": "บัญชีราคามาตรฐานครุภัณฑ์ สำนักงบประมาณ ฉบับ ธ.ค. 2568 (นร 0719.1/ว 53) ข้อ 7.3 — ห้ามคูณ Factor F ทับครุภัณฑ์รวมติดตั้ง"
+      },
+      {
+        "code": "SOLAR-SYS-5KW-1P-BB2568",
+        "discipline": "electrical",
+        "name_th": "ระบบผลิตไฟฟ้าจากพลังงานแสงอาทิตย์บนหลังคา (Solar Rooftop) 1 เฟส 5 kW รวมติดตั้ง",
+        "unit": "set",
+        "official_inc_vat_thb": 188000.0,
+        "official_ex_vat_thb": 175700.93,
+        "vat_basis": "VAT_INCLUDED_TURNKEY_EQUIPMENT",
+        "factor_f_applicable": false,
+        "official_source": "บัญชีราคามาตรฐานครุภัณฑ์ สำนักงบประมาณ ฉบับ ธ.ค. 2568 (นร 0719.1/ว 53) ข้อ 7.3 — ปิดเคส 4.909 kW 1P"
+      },
+      {
+        "code": "SOLAR-SYS-5KW-3P-BB2568",
+        "discipline": "electrical",
+        "name_th": "ระบบผลิตไฟฟ้าจากพลังงานแสงอาทิตย์บนหลังคา (Solar Rooftop) 3 เฟส 5 kW รวมติดตั้ง",
+        "unit": "set",
+        "official_inc_vat_thb": 207000.0,
+        "official_ex_vat_thb": 193457.94,
+        "vat_basis": "VAT_INCLUDED_TURNKEY_EQUIPMENT",
+        "factor_f_applicable": false,
+        "official_source": "บัญชีราคามาตรฐานครุภัณฑ์ สำนักงบประมาณ ฉบับ ธ.ค. 2568 (นร 0719.1/ว 53) ข้อ 7.3"
+      },
+      {
+        "code": "SOLAR-SYS-10KW-3P-BB2568",
+        "discipline": "electrical",
+        "name_th": "ระบบผลิตไฟฟ้าจากพลังงานแสงอาทิตย์บนหลังคา (Solar Rooftop) 3 เฟส 10 kW รวมติดตั้ง",
+        "unit": "set",
+        "official_inc_vat_thb": 303000.0,
+        "official_ex_vat_thb": 283177.57,
+        "vat_basis": "VAT_INCLUDED_TURNKEY_EQUIPMENT",
+        "factor_f_applicable": false,
+        "official_source": "บัญชีราคามาตรฐานครุภัณฑ์ สำนักงบประมาณ ฉบับ ธ.ค. 2568 (นร 0719.1/ว 53) ข้อ 7.3 — ปิดเคส QA-HARD13 8.315 kW 3P"
+      },
+      {
+        "code": "HVAC-AC-12K-INV-BB2568",
+        "discipline": "electrical",
+        "name_th": "เครื่องปรับอากาศแบบแยกส่วน ติดผนัง Inverter 12,000 BTU รวมติดตั้ง (เบอร์ 5 มอก.)",
+        "unit": "set",
+        "official_inc_vat_thb": 19500.0,
+        "official_ex_vat_thb": 18224.3,
+        "vat_basis": "VAT_INCLUDED_TURNKEY_EQUIPMENT",
+        "factor_f_applicable": false,
+        "official_source": "บัญชีราคามาตรฐานครุภัณฑ์ สำนักงบประมาณ ฉบับ ธ.ค. 2568 ข้อ 10.6.4 — แทน HomePro 14,900 ใน Phase 28H"
+      },
+      {
+        "code": "HVAC-AC-18K-INV-BB2568",
+        "discipline": "electrical",
+        "name_th": "เครื่องปรับอากาศแบบแยกส่วน ติดผนัง Inverter 18,000 BTU รวมติดตั้ง (เบอร์ 5 มอก.)",
+        "unit": "set",
+        "official_inc_vat_thb": 27900.0,
+        "official_ex_vat_thb": 26074.77,
+        "vat_basis": "VAT_INCLUDED_TURNKEY_EQUIPMENT",
+        "factor_f_applicable": false,
+        "official_source": "บัญชีราคามาตรฐานครุภัณฑ์ สำนักงบประมาณ ฉบับ ธ.ค. 2568 ข้อ 10.6.4"
+      },
+      {
+        "code": "HVAC-AC-24K-INV-BB2568",
+        "discipline": "electrical",
+        "name_th": "เครื่องปรับอากาศแบบแยกส่วน ติดผนัง Inverter 24,000 BTU รวมติดตั้ง (เบอร์ 5 มอก.)",
+        "unit": "set",
+        "official_inc_vat_thb": 37900.0,
+        "official_ex_vat_thb": 35420.56,
+        "vat_basis": "VAT_INCLUDED_TURNKEY_EQUIPMENT",
+        "factor_f_applicable": false,
+        "official_source": "บัญชีราคามาตรฐานครุภัณฑ์ สำนักงบประมาณ ฉบับ ธ.ค. 2568 ข้อ 10.6.4"
+      },
+      {
+        "code": "SAN-TANK-1000-FG-BB",
+        "discipline": "sanitary",
+        "name_th": "ถังเก็บน้ำไฟเบอร์กลาส ขนาดความจุ 1,000 ลิตร (ไม่รวมติดตั้ง)",
+        "unit": "ea",
+        "official_inc_vat_thb": 5800.0,
+        "official_ex_vat_thb": 5420.56,
+        "vat_basis": "VAT_INCLUDED_EQUIPMENT",
+        "factor_f_applicable": false,
+        "official_source": "บัญชีราคามาตรฐานครุภัณฑ์ สำนักงบประมาณ ข้อ 10.10.1 (StandardPriceList_Dec66.pdf หน้า 31; เทียบ MOC Neon 1907010104800000 = 6,200 ex-VAT)"
+      },
+      {
+        "code": "CIV-EXCAV-BACKFILL-CGD",
+        "discipline": "civil",
+        "name_th": "งานขุดดินฐานราก-คานคอดินและถมดินคืน (ดินทั่วไป 25-100 ลบ.ม. ลึก 1.0-1.5 ม.)",
+        "unit": "m3",
+        "material_ex_vat_thb": 0.0,
+        "cgd_w480_labor_thb": 153.0,
+        "direct_cost_ex_vat_thb": 153.0,
+        "vat_basis": "VAT_EXCLUDED",
+        "factor_f_applicable": true,
+        "official_source": "กรมบัญชีกลาง ด่วนที่สุด ที่ กค 0433.2/ว 480 (26 มิ.ย. 2569) (>100m3=121, 25-100m3=153, <25m3=181)"
+      },
+      {
+        "code": "CIV-SAND-BED-MOC-CGD",
+        "discipline": "civil",
+        "name_th": "ทรายหยาบรองก้นหลุมฐานราก/พื้น บดอัดแน่น (พณ. หมวด 16 + ว 480)",
+        "unit": "m3",
+        "material_ex_vat_thb": 510.0,
+        "cgd_w480_labor_thb": 112.0,
+        "direct_cost_ex_vat_thb": 622.0,
+        "vat_basis": "VAT_EXCLUDED",
+        "factor_f_applicable": true,
+        "official_source": "สนค. กระทรวงพาณิชย์ 2569 (ทรายหยาบ ~510/m3 — หมวด 16 ขาดจาก Neon DB!) + CGD W480 (112/m3)"
+      },
+      {
+        "code": "ARCH-ROOF-MS-LABOR-CGD",
+        "discipline": "architectural",
+        "name_th": "ค่าแรงมุงหลังคาเมทัลชีท (เพิง/จั่ว/ปั้นหยา) + แปสำเร็จรูป (ว 480)",
+        "unit": "m2",
+        "material_ex_vat_thb": 0.0,
+        "cgd_w480_labor_thb": 98.0,
+        "direct_cost_ex_vat_thb": 98.0,
+        "vat_basis": "VAT_EXCLUDED",
+        "factor_f_applicable": true,
+        "official_source": "CGD W480: มุงเมทัลชีท 72/m2 (ดัดโค้ง 82) + แปสำเร็จรูป 26/m2 (จับคู่ค่าแผ่น พณ. แยก)"
+      },
+      {
+        "code": "SAN-FIXT-LABOR-WC-CGD",
+        "discipline": "sanitary",
+        "name_th": "ค่าแรงติดตั้งโถสุขภัณฑ์นั่งราบมีหม้อน้ำ/ฟลัชวาล์ว (ว 480 — รอนำเข้า พณ. หมวด 10)",
+        "unit": "set",
+        "material_ex_vat_thb": 0.0,
+        "cgd_w480_labor_thb": 461.0,
+        "direct_cost_ex_vat_thb": 461.0,
+        "vat_basis": "VAT_EXCLUDED",
+        "factor_f_applicable": true,
+        "official_source": "CGD W480 หมวดสถาปัตยกรรม (อ่างล้างหน้าครบชุด=461, สายชำระ+สต๊อปวาล์ว=72, Floor Drain=77)"
+      }
+    ],
+    "unresolved": [
+      {
+        "code": "ELEC-LP1-3P-24W",
+        "discipline": "electrical",
+        "name_th": "ตู้โหลดเซ็นเตอร์ 3 เฟส 24 ช่อง บัส 100A (เช่น QO3-100EZ24G/SN) + เมน MCCB 3P (EZC100F/N)",
+        "unit": "set",
+        "official_median_price_thb": null
+      },
+      {
+        "code": "ELEC-LP1-DIN-36M-AND-RCBO",
+        "discipline": "electrical",
+        "name_th": "ตู้ DIN-Rail 36 โมดูล (ABB MISTRAL41W) + เมน 2P 80A 10kA + ลูกย่อย RCBO 1P+N 30mA",
+        "unit": "set",
+        "official_median_price_thb": null
+      },
+      {
+        "code": "SAN-PUMP-300W-350W",
+        "discipline": "sanitary",
+        "name_th": "ปั๊มน้ำอัตโนมัติแรงดันคงที่ 300W (MUJI 291.8W) และ 350W (HIP 332.4W)",
+        "unit": "set",
+        "official_median_price_thb": null
+      },
+      {
+        "code": "ELEC-EV-CHARGER-7-11-22KW",
+        "discipline": "electrical",
+        "name_th": "เครื่องชาร์จ EV 7kW 1P / 11kW 3P / 22kW 3P พร้อมวงจรที่ 2 ตู้ย่อย RCBO Type A/B และกราวด์",
+        "unit": "set",
+        "official_median_price_thb": null
+      },
+      {
+        "code": "ELEC-WATER-HEATER-3500-4500W",
+        "discipline": "electrical",
+        "name_th": "เครื่องทำน้ำอุ่น 3,500W และ 4,500W (ELB ในตัว)",
+        "unit": "set",
+        "official_median_price_thb": null
+      },
+      {
+        "code": "HVAC-AC-09K-INV",
+        "discipline": "electrical",
+        "name_th": "เครื่องปรับอากาศติดผนัง Inverter 9,000 BTU",
+        "unit": "set",
+        "official_median_price_thb": null
+      },
+      {
+        "code": "MISSING_MOC_CHAPTERS_06_10_11_16_17",
+        "discipline": "multi_discipline",
+        "name_th": "รายการใน พณ. หมวดที่หายไปจาก Neon DB: ไม้แบบ (06), สุขภัณฑ์ (10), กระจก/อลูมิเนียม (11), หิน/ทราย (16), บ่อพัก/ท่อ ค.ส.ล. (17)",
+        "unit": "various",
+        "official_median_price_thb": null
+      },
+      {
+        "code": "SPECIALTY_WORKS_NO_MOC_LINE",
+        "discipline": "multi_discipline",
+        "name_th": "งานเฉพาะทางที่ไม่มีรหัสตรงใน พณ.: หลักดิน 5/8\"x2.4ม., โครงหลังคาสำเร็จรูป G550, รางน้ำฝนไวนิล, กันซึม 2 ส่วน, ปั๊มคอนกรีต, กันปลวก, ไมโครไพล์",
+        "unit": "various",
+        "official_median_price_thb": null
+      }
+    ]
+  }
+}

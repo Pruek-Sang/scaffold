@@ -2,19 +2,22 @@
 
 Generated deterministic graph for Cipher, Antigravity, and reviewers.
 
-- Nodes: `525`
-- Edges: `6635`
+- Nodes: `559`
+- Edges: `7334`
 - JSON: `scaffold_docs_graph.json`
 - Mermaid: `scaffold_docs_graph.mmd`
 
 ## Agent Routes
 
 - **Brief / NLP / RAG** (`route_brief_nlp_rag`)
+- **CP5 BOQ - price sources and four fixed runs** (`route_cp5_boq_price_sources_and_four_fixed_runs`)
 - **DXF Composition / BIM Geometry Runtime** (`route_dxf_composition_bim_geometry_runtime`)
 - **Document Generation** (`route_document_generation`)
 - **Frontend / Canvas / UX** (`route_frontend_canvas_ux`)
 - **Geometry / CAD / DXF** (`route_geometry_cad_dxf`)
 - **Live / Post-Deploy Acceptance** (`route_live_post_deploy_acceptance`)
+- **MUJI RF05 - CP0 to CP13 and owner decisions** (`route_muji_rf05_cp0_to_cp13_and_owner_decisions`)
+- **RF05 - engineering, references, editing and CircleCI** (`route_rf05_engineering_references_editing_and_circleci`)
 - **Track B — Test / Acceptance / DoD Contract** (`route_track_b_test_acceptance_dod_contract`)
 - **Validation / Rules / Evidence** (`route_validation_rules_evidence`)
 
@@ -35,6 +38,15 @@ Generated deterministic graph for Cipher, Antigravity, and reviewers.
 
 ## Documents
 
+- [.planning/phases/28-engineer-ready-cad-cross-artifact/muji-relay/cp0/ACCEPTANCE_CONTRACT.md](../../../../.planning/phases/28-engineer-ready-cad-cross-artifact/muji-relay/cp0/ACCEPTANCE_CONTRACT.md): CP0 · เกณฑ์รับงานแก้ Backend และชุดทดสอบคู่ท่อ
+- [.planning/phases/28-engineer-ready-cad-cross-artifact/muji-relay/cp0/BASELINE_REVIEW.md](../../../../.planning/phases/28-engineer-ready-cad-cross-artifact/muji-relay/cp0/BASELINE_REVIEW.md): BLOCKED · CP0 ยังไม่ผ่านการตรวจรับ
+- [.planning/phases/28-engineer-ready-cad-cross-artifact/muji-relay/cp0/r01/REVIEW_PACKET.md](../../../../.planning/phases/28-engineer-ready-cad-cross-artifact/muji-relay/cp0/r01/REVIEW_PACKET.md): Review Packet · CP0 / #131 / C044 · r01
+- [00_START_HERE_RF05.md](../../../../00_START_HERE_RF05.md): SCAFFOLD · เริ่มที่นี่ก่อนรับงาน #131 และ #138
+- [01_PLAN_ENGINEERING_AND_VISUALS.md](../../../../01_PLAN_ENGINEERING_AND_VISUALS.md): 01 · SCAFFOLD — แผนยกระดับความถูกต้องและความสวยงามทุกสาขา #131–#135
+- [02_PLAN_12_HOUSES_REFERENCE.md](../../../../02_PLAN_12_HOUSES_REFERENCE.md): 02 · SCAFFOLD — ขึ้นแบบบ้าน 12 แบบให้ตรงภาพอ้างอิง
+- [03_PLAN_CIRCLECI_AND_EDITING.md](../../../../03_PLAN_CIRCLECI_AND_EDITING.md): 03 · ทดสอบให้ตรงจุดและรักษาความยืดหยุ่นของผัง
+- [AGENTS.md](../../../../AGENTS.md): SCAFFOLD — Agent Constitution
+- [SCAFFOLD_CIRCLECI_REGRESSION_HANDOFF.md](../../../../SCAFFOLD_CIRCLECI_REGRESSION_HANDOFF.md): SCAFFOLD · การตรวจ Regression และส่งต่องาน CircleCI
 - [src/docs/50_LLM_WIKI/AGENT_CONTEXT_RECEIPT_CONTRACT.md](../../50_LLM_WIKI/AGENT_CONTEXT_RECEIPT_CONTRACT.md): Agent Context Receipt Contract
 - [src/docs/50_LLM_WIKI/AGENT_GRAPH_TOOLING.md](../../50_LLM_WIKI/AGENT_GRAPH_TOOLING.md): Agent Graph Tooling
 - [src/docs/50_LLM_WIKI/BIM_NATIVE_CONTEXT_INDEX.md](../../50_LLM_WIKI/BIM_NATIVE_CONTEXT_INDEX.md): BIM Native Context Index
@@ -69,7 +81,6 @@ Generated deterministic graph for Cipher, Antigravity, and reviewers.
 - [src/docs/BIM native Series/SCAFFOLD_AI_SERVICE_SPEC.md](<../../BIM native Series/SCAFFOLD_AI_SERVICE_SPEC.md>): SCAFFOLD AI Service Specification
 - [src/docs/BIM native Series/SCAFFOLD_BIM_NATIVE_AI_COMMAND_GUIDE.md](<../../BIM native Series/SCAFFOLD_BIM_NATIVE_AI_COMMAND_GUIDE.md>): SCAFFOLD BIM Native — AI Command Guide
 - [src/docs/BIM native Series/SCAFFOLD_BIM_NATIVE_APPENDIX_v2.md](<../../BIM native Series/SCAFFOLD_BIM_NATIVE_APPENDIX_v2.md>): 🏛️ SCAFFOLD BIM-Native — Appendix to Handoff v2
-- [src/docs/BIM native Series/SCAFFOLD_BIM_NATIVE_APPENDIX_v2_1 (1).md](<../../BIM native Series/SCAFFOLD_BIM_NATIVE_APPENDIX_v2_1 (1).md>): 🏛️ SCAFFOLD BIM-Native — Appendix v2.1 (Operational Concerns)
 - [src/docs/BIM native Series/SCAFFOLD_BIM_NATIVE_APPENDIX_v2_1.md](<../../BIM native Series/SCAFFOLD_BIM_NATIVE_APPENDIX_v2_1.md>): 🏛️ SCAFFOLD BIM-Native — Appendix v2.1 (Operational Concerns)
 - [src/docs/BIM native Series/SCAFFOLD_BIM_NATIVE_ENGINEER_HANDOFF.md](<../../BIM native Series/SCAFFOLD_BIM_NATIVE_ENGINEER_HANDOFF.md>): SCAFFOLD BIM Native — Engineer Handoff
 - [src/docs/BIM native Series/SCAFFOLD_BIM_NATIVE_HANDOFF_v2.md](<../../BIM native Series/SCAFFOLD_BIM_NATIVE_HANDOFF_v2.md>): 🏛️ SCAFFOLD BIM-Native — Production Handoff v2
@@ -105,17 +116,9 @@ Generated deterministic graph for Cipher, Antigravity, and reviewers.
 - [src/docs/README_OBSIDIAN_VAULT.md](../../README_OBSIDIAN_VAULT.md): 🏗️ SCAFFOLD — Obsidian Vault (Entry Point)
 - [src/docs/REPO_INTEGRATION_PLAN.md](../../REPO_INTEGRATION_PLAN.md): REPO_INTEGRATION_PLAN — แผนผนวก 4 Repos เข้า SCAFFOLD
 - [src/docs/Repo.txt](../../Repo.txt): Repo
-- [src/docs/SCAFFOLD_01_formula_registry.txt](../../SCAFFOLD_01_formula_registry.txt): SCAFFOLD_01_formula_registry
-- [src/docs/SCAFFOLD_02_document_engine_spec.txt](../../SCAFFOLD_02_document_engine_spec.txt): SCAFFOLD_02_document_engine_spec
-- [src/docs/SCAFFOLD_03_text_to_2d_cad_plugin_spec.txt](../../SCAFFOLD_03_text_to_2d_cad_plugin_spec.txt): SCAFFOLD_03_text_to_2d_cad_plugin_spec
-- [src/docs/SCAFFOLD_04_special_standards_handbook.txt](../../SCAFFOLD_04_special_standards_handbook.txt): SCAFFOLD_04_special_standards_handbook
 - [src/docs/SCAFFOLD_BIM_DOCUMENTS.md](../../SCAFFOLD_BIM_DOCUMENTS.md): 🏗️ SCAFFOLD BIM — เอกสารที่ต้องสร้าง (Residential ≤ 3 Floors)
-- [src/docs/SCAFFOLD_BIM_NATIVE_APPENDIX_v2.md](../../SCAFFOLD_BIM_NATIVE_APPENDIX_v2.md): 🏛️ SCAFFOLD BIM-Native — Appendix to Handoff v2
-- [src/docs/SCAFFOLD_BIM_NATIVE_APPENDIX_v2_1.md](../../SCAFFOLD_BIM_NATIVE_APPENDIX_v2_1.md): 🏛️ SCAFFOLD BIM-Native — Appendix v2.1 (Operational Concerns)
 - [src/docs/SCAFFOLD_BIM_NATIVE_DB_HANDOFF.md](../../SCAFFOLD_BIM_NATIVE_DB_HANDOFF.md): 🏗️ SCAFFOLD BIM-Native — Database Handoff Document
 - [src/docs/SCAFFOLD_BIM_NATIVE_HANDOFF.md](../../SCAFFOLD_BIM_NATIVE_HANDOFF.md): 🏛️ SCAFFOLD BIM-Native — Conversation Handoff Document
-- [src/docs/SCAFFOLD_BIM_NATIVE_HANDOFF_v2  edit .md](<../../SCAFFOLD_BIM_NATIVE_HANDOFF_v2  edit .md>): 🏛️ SCAFFOLD BIM-Native — Production Handoff v2
-- [src/docs/SCAFFOLD_BIM_NATIVE_HANDOFF_v2.md](../../SCAFFOLD_BIM_NATIVE_HANDOFF_v2.md): 🏛️ SCAFFOLD BIM-Native — Production Handoff v2
 - [src/docs/SCAFFOLD_BIM_NATIVE_SOURCE_OF_TRUTH.md](../../SCAFFOLD_BIM_NATIVE_SOURCE_OF_TRUTH.md): SCAFFOLD BIM Native — Source of Truth Cache / Persistent Index
 - [src/docs/SCAFFOLD_DOCUMENT_DETAIL_SPECIFICATION.md](../../SCAFFOLD_DOCUMENT_DETAIL_SPECIFICATION.md): SCAFFOLD — Document Detail Specification (LOD 300)
 - [src/docs/SCAFFOLD_DOCUMENT_DETAIL_SPECIFICATION_PART2.md](../../SCAFFOLD_DOCUMENT_DETAIL_SPECIFICATION_PART2.md): SCAFFOLD — Document Detail Specification (LOD 300) — PART 2
@@ -156,6 +159,8 @@ Generated deterministic graph for Cipher, Antigravity, and reviewers.
 - [src/docs/governance/skill.md](../../governance/skill.md): 1. Backend (`src/backend/`)
 - [src/docs/hardening/C1_SECRETS_IAM_INVENTORY.md](../../hardening/C1_SECRETS_IAM_INVENTORY.md): C1: Secrets & IAM Inventory
 - [src/docs/hardening/SECRET_ROTATION_POLICY.md](../../hardening/SECRET_ROTATION_POLICY.md): Secret Rotation Policy — SCAFFOLD
+- [src/docs/outputs/ACTIVE_RELAY_BOARD.json](../../outputs/ACTIVE_RELAY_BOARD.json): ACTIVE_RELAY_BOARD.json
+- [src/docs/outputs/ACTIVE_RELAY_BOARD.md](../../outputs/ACTIVE_RELAY_BOARD.md): SCAFFOLD — Active Multi-Agent Relay Board & Master Checklist (SSOT)
 - [src/docs/outputs/PHASE28I_A2_OVERVIEW_REVIEW_20261016.md](../../outputs/PHASE28I_A2_OVERVIEW_REVIEW_20261016.md): Phase28I Larger Power Overview Paper
 - [src/docs/outputs/PHASE28I_A401_REFERENCE_FEATURE_AUDIT_20261105.md](../../outputs/PHASE28I_A401_REFERENCE_FEATURE_AUDIT_20261105.md): Phase28I A401 Reference Feature Audit
 - [src/docs/outputs/PHASE28I_ACTUAL_POWER_CONFLICT_GATE_REVIEW_20261011.md](../../outputs/PHASE28I_ACTUAL_POWER_CONFLICT_GATE_REVIEW_20261011.md): Phase 28I Actual Power Conflict And Required Gate Review
@@ -172,6 +177,7 @@ Generated deterministic graph for Cipher, Antigravity, and reviewers.
 - [src/docs/outputs/PHASE28I_BATHROOM_COMPONENT_REFERENCE_REGISTER_20261025.md](../../outputs/PHASE28I_BATHROOM_COMPONENT_REFERENCE_REGISTER_20261025.md): Phase28I Bathroom Component Reference Register
 - [src/docs/outputs/PHASE28I_BATHROOM_REFERENCE_DETAIL_ADDENDUM_20261025.md](../../outputs/PHASE28I_BATHROOM_REFERENCE_DETAIL_ADDENDUM_20261025.md): Phase28I Bathroom Detail And Presentation Reference Contract
 - [src/docs/outputs/PHASE28I_BEND_ROOM_PORT_REJECTED_REVIEW_20261014.md](../../outputs/PHASE28I_BEND_ROOM_PORT_REJECTED_REVIEW_20261014.md): Phase28I Bend Lower Bound And Shared Room Port Trial - Rejected
+- [src/docs/outputs/PHASE28I_BIM_AUDIT_20261212_2120.md](../../outputs/PHASE28I_BIM_AUDIT_20261212_2120.md): FAIL — ไม่ผ่าน ต้องแก้ไข · SCAFFOLD BIM / Phase 28I
 - [src/docs/outputs/PHASE28I_BOUNDARY_PRIORITY_AND_RCP_ISOLATION_20261011.md](../../outputs/PHASE28I_BOUNDARY_PRIORITY_AND_RCP_ISOLATION_20261011.md): Phase 28I Boundary Admission And Lighting Regression Closure
 - [src/docs/outputs/PHASE28I_BRIEF_SOURCE_TYPE_RCA_20261029.md](../../outputs/PHASE28I_BRIEF_SOURCE_TYPE_RCA_20261029.md): Brief Materialization Source Type RCA
 - [src/docs/outputs/PHASE28I_CAD_AND_DOCUMENT_DISPLAY_SCOPE_20261020.md](../../outputs/PHASE28I_CAD_AND_DOCUMENT_DISPLAY_SCOPE_20261020.md): Phase28I CAD Correctness And Document Display Completeness
@@ -186,7 +192,6 @@ Generated deterministic graph for Cipher, Antigravity, and reviewers.
 - [src/docs/outputs/PHASE28I_CANONICAL_JOINT_ROUTING_REVIEW_PACKET_20261009.md](../../outputs/PHASE28I_CANONICAL_JOINT_ROUTING_REVIEW_PACKET_20261009.md): Phase 28I Canonical API Download And Joint Routing Review
 - [src/docs/outputs/PHASE28I_CLOSURE_EXECUTION_20260909.md](../../outputs/PHASE28I_CLOSURE_EXECUTION_20260909.md): Phase 28I closure execution — 2026-09-09
 - [src/docs/outputs/PHASE28I_COLD_NATIVE_FONT_RCA_20261105.md](../../outputs/PHASE28I_COLD_NATIVE_FONT_RCA_20261105.md): Phase28I D3 Cold Native Font Consumer RCA
-- [src/docs/outputs/PHASE28I_COLD_NATIVE_FONT_REVIEW_PACKET_20261105.md](../../outputs/PHASE28I_COLD_NATIVE_FONT_REVIEW_PACKET_20261105.md): Phase28I D3 Cold Native Font Review Packet
 - [src/docs/outputs/PHASE28I_COMBINED_ROUTE_CONFLICT_REVIEW_20261011.md](../../outputs/PHASE28I_COMBINED_ROUTE_CONFLICT_REVIEW_20261011.md): Phase 28I Combined Route Conflict Feedback Review
 - [src/docs/outputs/PHASE28I_COMPACT_PROFILE_REVIEW_PACKET_20261020.md](../../outputs/PHASE28I_COMPACT_PROFILE_REVIEW_PACKET_20261020.md): Phase28I Compact Source And Setback Review Packet
 - [src/docs/outputs/PHASE28I_CONFLICTING_HINT_REVIEW_20261010.md](../../outputs/PHASE28I_CONFLICTING_HINT_REVIEW_20261010.md): Phase 28I Conflicting Provisional Hint Repair
@@ -195,10 +200,10 @@ Generated deterministic graph for Cipher, Antigravity, and reviewers.
 - [src/docs/outputs/PHASE28I_CPSAT_TYPE_RCA_20261029.md](../../outputs/PHASE28I_CPSAT_TYPE_RCA_20261029.md): Bounded Room And Stair CP-SAT Type RCA
 - [src/docs/outputs/PHASE28I_CURRENT_AUDIT_RCA_20261030.md](../../outputs/PHASE28I_CURRENT_AUDIT_RCA_20261030.md): Current CAD Audit Evidence RCA
 - [src/docs/outputs/PHASE28I_CURRENT_AUDIT_REVIEW_PACKET_20261030.md](../../outputs/PHASE28I_CURRENT_AUDIT_REVIEW_PACKET_20261030.md): Current CAD Audit Evidence Review Packet
-- [src/docs/outputs/PHASE28I_CURRENT_NATIVE_READABILITY_PACKET_20261007.md](../../outputs/PHASE28I_CURRENT_NATIVE_READABILITY_PACKET_20261007.md): Phase 28I Current Canonical Native Readability Packet
 - [src/docs/outputs/PHASE28I_CURVE_ORACLE_REVIEW_PACKET_20261004.md](../../outputs/PHASE28I_CURVE_ORACLE_REVIEW_PACKET_20261004.md): Phase 28I Analytical Sanitary Curve Oracle Review Packet
 - [src/docs/outputs/PHASE28I_DEDICATED_SOURCE_PLACEMENT_REVIEW_20261013.md](../../outputs/PHASE28I_DEDICATED_SOURCE_PLACEMENT_REVIEW_20261013.md): Phase28I Dedicated Source Placement Review
 - [src/docs/outputs/PHASE28I_DEFAULT_PLOT_CONTRACT_REVIEW_20261011.md](../../outputs/PHASE28I_DEFAULT_PLOT_CONTRACT_REVIEW_20261011.md): Phase 28I Default Plot Contract Review
+- [src/docs/outputs/PHASE28I_DELIVERY_SCOPE_REVIEW_20261213.md](../../outputs/PHASE28I_DELIVERY_SCOPE_REVIEW_20261213.md): ตรวจขอบเขตเอกสารและสิ่งที่รอข้อมูลจริง
 - [src/docs/outputs/PHASE28I_DETAIL_ACCURACY_CLOSURE_PLAN_20261001.md](../../outputs/PHASE28I_DETAIL_ACCURACY_CLOSURE_PLAN_20261001.md): Phase 28I: Reference Detail, Model Truth And Engineer Takeover Closure
 - [src/docs/outputs/PHASE28I_DIMENSION_BAND_REVIEW_20261016.md](../../outputs/PHASE28I_DIMENSION_BAND_REVIEW_20261016.md): Phase28I Measured Power Dimension Bands
 - [src/docs/outputs/PHASE28I_DIMENSION_CACHE_REVIEW_PACKET_20261105.md](../../outputs/PHASE28I_DIMENSION_CACHE_REVIEW_PACKET_20261105.md): Phase28I Dimension Cache And Roof Compatibility Review
@@ -207,7 +212,6 @@ Generated deterministic graph for Cipher, Antigravity, and reviewers.
 - [src/docs/outputs/PHASE28I_DOCUMENT_INTEGRITY_PROMOTION_RCA_20261114.md](../../outputs/PHASE28I_DOCUMENT_INTEGRITY_PROMOTION_RCA_20261114.md): Phase28I - Document Integrity And Historical Test Promotion
 - [src/docs/outputs/PHASE28I_DXF_CLASS_ORDER_RCA_20261107.md](../../outputs/PHASE28I_DXF_CLASS_ORDER_RCA_20261107.md): Actual DXF Class Order Determinism RCA
 - [src/docs/outputs/PHASE28I_DXF_REPEAT_METADATA_RCA_20261106.md](../../outputs/PHASE28I_DXF_REPEAT_METADATA_RCA_20261106.md): Same-Source DXF Metadata Repeatability RCA
-- [src/docs/outputs/PHASE28I_DXF_REPEAT_METADATA_REVIEW_PACKET_20261106.md](../../outputs/PHASE28I_DXF_REPEAT_METADATA_REVIEW_PACKET_20261106.md): DXF Repeat Metadata Review Packet
 - [src/docs/outputs/PHASE28I_E201Z01_RAIL_ADMISSION_RCA_20261026.md](../../outputs/PHASE28I_E201Z01_RAIL_ADMISSION_RCA_20261026.md): E201-Z01 Callout Rail Admission RCA
 - [src/docs/outputs/PHASE28I_E201_FRESH_API_BUDGET_RCA_20261025.md](../../outputs/PHASE28I_E201_FRESH_API_BUDGET_RCA_20261025.md): Phase28I E201 Fresh API Budget Failure
 - [src/docs/outputs/PHASE28I_E201_INDEX_AND_METADATA_REVIEW_PACKET_20261107.md](../../outputs/PHASE28I_E201_INDEX_AND_METADATA_REVIEW_PACKET_20261107.md): E201 Indexed Ink And Class Metadata Review Packet
@@ -241,8 +245,6 @@ Generated deterministic graph for Cipher, Antigravity, and reviewers.
 - [src/docs/outputs/PHASE28I_FULL_PROFILE_FACADE_DATUM_RCA_20261106.md](../../outputs/PHASE28I_FULL_PROFILE_FACADE_DATUM_RCA_20261106.md): Full Floor Profile Facade Datum RCA
 - [src/docs/outputs/PHASE28I_FULL_PROFILE_FACADE_DATUM_REVIEW_PACKET_20261106.md](../../outputs/PHASE28I_FULL_PROFILE_FACADE_DATUM_REVIEW_PACKET_20261106.md): Full Profile Facade Datum Review Packet
 - [src/docs/outputs/PHASE28I_FULL_SUITE_RCA_20261021.md](../../outputs/PHASE28I_FULL_SUITE_RCA_20261021.md): Phase28I Full-Suite Readiness RCA - 2026-10-21
-- [src/docs/outputs/PHASE28I_GCS_LEDGER_INTEGRITY_REVIEW_PACKET_20261007.md](../../outputs/PHASE28I_GCS_LEDGER_INTEGRITY_REVIEW_PACKET_20261007.md): Phase 28I GCS Ledger Integrity Review Packet
-- [src/docs/outputs/PHASE28I_GCS_PRIMARY_TRANSPORT_REVIEW_PACKET_20261007.md](../../outputs/PHASE28I_GCS_PRIMARY_TRANSPORT_REVIEW_PACKET_20261007.md): Phase 28I GCS Primary Transport Review Packet
 - [src/docs/outputs/PHASE28I_HALLWAY_SOURCE_DESIGN_RCA_20261024.md](../../outputs/PHASE28I_HALLWAY_SOURCE_DESIGN_RCA_20261024.md): Phase28I Preliminary Hallway Source Design RCA - 2026-10-24
 - [src/docs/outputs/PHASE28I_HALLWAY_SOURCE_REVIEW_PACKET_20261024.md](../../outputs/PHASE28I_HALLWAY_SOURCE_REVIEW_PACKET_20261024.md): Phase28I Hallway Source Design Review Packet - 2026-10-24
 - [src/docs/outputs/PHASE28I_HANDOFF_20261125_BATCH_B_A6.md](../../outputs/PHASE28I_HANDOFF_20261125_BATCH_B_A6.md): SCAFFOLD Phase 28I — จุดรับงานต่อ 25 พฤศจิกายน 2026
@@ -251,6 +253,7 @@ Generated deterministic graph for Cipher, Antigravity, and reviewers.
 - [src/docs/outputs/PHASE28I_HOSTED_864A96E_CI_RCA_20261027.md](../../outputs/PHASE28I_HOSTED_864A96E_CI_RCA_20261027.md): Phase28I Exact-SHA Hosted CI RCA
 - [src/docs/outputs/PHASE28I_HUMAN_READABILITY_CLOSURE.md](../../outputs/PHASE28I_HUMAN_READABILITY_CLOSURE.md): Phase 28I Human-Readable CAD: Reconciled Closure Plan
 - [src/docs/outputs/PHASE28I_INVERSE_CUT_REPAIR_REVIEW_20261014.md](../../outputs/PHASE28I_INVERSE_CUT_REPAIR_REVIEW_20261014.md): Phase28I Rejected Inverse Cut Repair And Regression Recovery
+- [src/docs/outputs/PHASE28I_ISSUE_REGISTER_20261212.md](../../outputs/PHASE28I_ISSUE_REGISTER_20261212.md): SCAFFOLD BIM · ทะเบียนปัญหา 40 ข้อ
 - [src/docs/outputs/PHASE28I_JOINT_FIFO_REVIEW_20261010.md](../../outputs/PHASE28I_JOINT_FIFO_REVIEW_20261010.md): Phase 28I Fair Joint-Routing Retry Review
 - [src/docs/outputs/PHASE28I_JOINT_OUTPUT_SEAL_REVIEW_20261014.md](../../outputs/PHASE28I_JOINT_OUTPUT_SEAL_REVIEW_20261014.md): Phase28I Final Joint Output Gate And Rejected Cut Hints
 - [src/docs/outputs/PHASE28I_JOINT_RAIL_FEEDBACK_REVIEW_20261014.md](../../outputs/PHASE28I_JOINT_RAIL_FEEDBACK_REVIEW_20261014.md): Phase28I Joint Rail Feedback And Exact Conflict Matrix
@@ -277,15 +280,10 @@ Generated deterministic graph for Cipher, Antigravity, and reviewers.
 - [src/docs/outputs/PHASE28I_NATIVE_DASH_METROLOGY_RCA_20261021.md](../../outputs/PHASE28I_NATIVE_DASH_METROLOGY_RCA_20261021.md): Phase28I Native Dashed Geometry Metrology RCA
 - [src/docs/outputs/PHASE28I_NATIVE_DASH_METROLOGY_REVIEW_20261021.md](../../outputs/PHASE28I_NATIVE_DASH_METROLOGY_REVIEW_20261021.md): Phase28I Native Dash Metrology - Self Review
 - [src/docs/outputs/PHASE28I_NATIVE_DETAIL_GAPS_RCA_20261104.md](../../outputs/PHASE28I_NATIVE_DETAIL_GAPS_RCA_20261104.md): Native Detail Gaps Root Analysis
-- [src/docs/outputs/PHASE28I_NATIVE_DIMENSION_OWNER_REVIEW_20261014.md](../../outputs/PHASE28I_NATIVE_DIMENSION_OWNER_REVIEW_20261014.md): Phase28I Complete Local CAD Replay And Native Readback
 - [src/docs/outputs/PHASE28I_NATIVE_FONT_RECURRENCE_RCA_20261023.md](../../outputs/PHASE28I_NATIVE_FONT_RECURRENCE_RCA_20261023.md): Phase28I Native Font Recurrence RCA - 2026-10-23
-- [src/docs/outputs/PHASE28I_NATIVE_FONT_SESSION_REVIEW_PACKET_20261023.md](../../outputs/PHASE28I_NATIVE_FONT_SESSION_REVIEW_PACKET_20261023.md): Phase28I Native Font Session Review Packet - 2026-10-23
 - [src/docs/outputs/PHASE28I_NATIVE_INK_FOLLOWUP_20261020.md](../../outputs/PHASE28I_NATIVE_INK_FOLLOWUP_20261020.md): Phase28I Native Ink / Scale Follow-up
 - [src/docs/outputs/PHASE28I_NATIVE_OWNER_REVIEW_20261021.md](../../outputs/PHASE28I_NATIVE_OWNER_REVIEW_20261021.md): Phase28I Native Owner Repair - Self Review
 - [src/docs/outputs/PHASE28I_NATIVE_PARALLEL_WALL_REVIEW_20261011.md](../../outputs/PHASE28I_NATIVE_PARALLEL_WALL_REVIEW_20261011.md): Phase 28I Native Parallel Wall Metrology Review
-- [src/docs/outputs/PHASE28I_NATIVE_PLOT_BINDING_REVIEW_PACKET_20261004.md](../../outputs/PHASE28I_NATIVE_PLOT_BINDING_REVIEW_PACKET_20261004.md): Phase 28I Native Plot Binding Review Packet
-- [src/docs/outputs/PHASE28I_NATIVE_PUBLISH_PRECISION_REVIEW_20261011.md](../../outputs/PHASE28I_NATIVE_PUBLISH_PRECISION_REVIEW_20261011.md): Phase 28I Native Publish Precision Review
-- [src/docs/outputs/PHASE28I_NATIVE_SCALE_REVIEW_PACKET_20261007.md](../../outputs/PHASE28I_NATIVE_SCALE_REVIEW_PACKET_20261007.md): Phase 28I Native Scale-Bar Review Packet
 - [src/docs/outputs/PHASE28I_NATIVE_TRUNK_CROP_REVIEW_20261014.md](../../outputs/PHASE28I_NATIVE_TRUNK_CROP_REVIEW_20261014.md): Phase28I Native Trunk/Crop RCA And Frozen36 Recovery
 - [src/docs/outputs/PHASE28I_NEAREST_BOUNDARY_PRIORITY_REVIEW_20261011.md](../../outputs/PHASE28I_NEAREST_BOUNDARY_PRIORITY_REVIEW_20261011.md): Phase 28I Nearest Boundary Priority Review
 - [src/docs/outputs/PHASE28I_NEW_FLOOR_API_NATIVE_CHECKPOINT_20261106.md](../../outputs/PHASE28I_NEW_FLOOR_API_NATIVE_CHECKPOINT_20261106.md): Phase28I New Floor Public API And Native Checkpoint
@@ -305,6 +303,9 @@ Generated deterministic graph for Cipher, Antigravity, and reviewers.
 - [src/docs/outputs/PHASE28I_PANEL_PRINT_REVIEW_PACKET_20261005.md](../../outputs/PHASE28I_PANEL_PRINT_REVIEW_PACKET_20261005.md): Phase 28I Panel Workbook Print Review Packet - 2026-10-05
 - [src/docs/outputs/PHASE28I_PARALLEL_CONFLICT_INDEX_REVIEW_20261016.md](../../outputs/PHASE28I_PARALLEL_CONFLICT_INDEX_REVIEW_20261016.md): Phase28I Exact Parallel Leader Conflict Index
 - [src/docs/outputs/PHASE28I_PARKING_ACCESS_RED_20261018.md](../../outputs/PHASE28I_PARKING_ACCESS_RED_20261018.md): Phase28I - Parking Depicted-Vehicle Bound And UUID Entry RED
+- [src/docs/outputs/PHASE28I_PHASE_1_4_HANDOFF_20261212.md](../../outputs/PHASE28I_PHASE_1_4_HANDOFF_20261212.md): SCAFFOLD Phase 1–4 Handoff สำหรับ AI
+- [src/docs/outputs/PHASE28I_PHASE_1_4_LOCAL_REVIEW_PACKET_20261211.md](../../outputs/PHASE28I_PHASE_1_4_LOCAL_REVIEW_PACKET_20261211.md): Phase 28I Phase 1–4 Local Review Packet
+- [src/docs/outputs/PHASE28I_PHASE_1_4_WALKTHROUGH_20261212.md](../../outputs/PHASE28I_PHASE_1_4_WALKTHROUGH_20261212.md): SCAFFOLD Phase 1–4 Walkthrough สำหรับ AI
 - [src/docs/outputs/PHASE28I_POSTDEPLOY_REPORT_GATE_RCA_20261029.md](../../outputs/PHASE28I_POSTDEPLOY_REPORT_GATE_RCA_20261029.md): Post-Deploy Report Browser Coverage RCA
 - [src/docs/outputs/PHASE28I_POST_SHARED_DOOR_FULL_REGRESSION_20261106.md](../../outputs/PHASE28I_POST_SHARED_DOOR_FULL_REGRESSION_20261106.md): Post Shared Door Full Regression Checkpoint
 - [src/docs/outputs/PHASE28I_POWER_AUTO_ZONE_REVIEW_20261010.md](../../outputs/PHASE28I_POWER_AUTO_ZONE_REVIEW_20261010.md): Phase 28I Source-Driven Power Zones Review
@@ -428,6 +429,8 @@ Generated deterministic graph for Cipher, Antigravity, and reviewers.
 - [src/docs/outputs/PHASE28I_STAIR_VISUAL_FRAME_RCA_20261025.md](../../outputs/PHASE28I_STAIR_VISUAL_FRAME_RCA_20261025.md): Phase28I Stair Visual Frame RCA - 2026-10-25
 - [src/docs/outputs/PHASE28I_STAIR_VISUAL_FRAME_REVIEW_PACKET_20261025.md](../../outputs/PHASE28I_STAIR_VISUAL_FRAME_REVIEW_PACKET_20261025.md): Phase28I Shared Stair Visual Frame Review Packet
 - [src/docs/outputs/PHASE28I_STATIC_POWER_FEEDBACK_RED_20261019.md](../../outputs/PHASE28I_STATIC_POWER_FEEDBACK_RED_20261019.md): Phase28I Static Power Failure Feedback
+- [src/docs/outputs/PHASE28I_T2_HANDOFF_20261213.md](../../outputs/PHASE28I_T2_HANDOFF_20261213.md): SCAFFOLD · Handoff สำหรับผู้ทบทวนแผน Refactor
+- [src/docs/outputs/PHASE28I_T2_IFC_QA_20261212_2207.md](../../outputs/PHASE28I_T2_IFC_QA_20261212_2207.md): FAIL — ไม่ผ่าน ต้องแก้ไข · T2 สุขาภิบาล IFC และผลตรวจ Viewer
 - [src/docs/outputs/PHASE28I_TYPE_CLOSURE_REVIEW_PACKET_20261029.md](../../outputs/PHASE28I_TYPE_CLOSURE_REVIEW_PACKET_20261029.md): Full Backend Type Closure And CAD Regression Packet
 - [src/docs/outputs/PHASE28I_UNFRAMED_EXECUTION_CHECKPOINT_20261106.md](../../outputs/PHASE28I_UNFRAMED_EXECUTION_CHECKPOINT_20261106.md): Unframed Passage Current Execution
 - [src/docs/outputs/PHASE28I_UNFRAMED_PASSAGE_APPLICABILITY_RCA_20261105.md](../../outputs/PHASE28I_UNFRAMED_PASSAGE_APPLICABILITY_RCA_20261105.md): Phase28I Unframed Stair Passage Assembly Applicability
@@ -435,6 +438,7 @@ Generated deterministic graph for Cipher, Antigravity, and reviewers.
 - [src/docs/outputs/PHASE28I_V6_DESIGN_REVIEW_PACKET_20261128.md](../../outputs/PHASE28I_V6_DESIGN_REVIEW_PACKET_20261128.md): Phase 28I - V6 preliminary structural calculation review packet
 - [src/docs/outputs/PHASE28I_VALIDATION_SNAPSHOT_REVIEW_20261027.md](../../outputs/PHASE28I_VALIDATION_SNAPSHOT_REVIEW_20261027.md): Phase28I Validation Snapshot Review
 - [src/docs/outputs/PHASE28I_VARIATION_AND_EXCEL_COVERAGE_REVIEW_20261015.md](../../outputs/PHASE28I_VARIATION_AND_EXCEL_COVERAGE_REVIEW_20261015.md): Phase28I Variation And Native Workbook Coverage Review
+- [src/docs/outputs/PHASE28I_W4_01_WALKTHROUGH_20261214.md](../../outputs/PHASE28I_W4_01_WALKTHROUGH_20261214.md): W4-01 · ตรวจรับซอฟต์แวร์ SCAFFOLD สองโครงการเดิม
 - [src/docs/outputs/PHASE28I_WEB_PDF_INCIDENT_20261018.md](../../outputs/PHASE28I_WEB_PDF_INCIDENT_20261018.md): Phase28I - Web PDF Preview And Download Incident
 - [src/docs/outputs/PHASE28I_WELD_COMPONENT_REVIEW_PACKET_20261126.md](../../outputs/PHASE28I_WELD_COMPONENT_REVIEW_PACKET_20261126.md): Phase 28I — Declared Fillet-Weld Component Review Packet
 - [src/docs/outputs/PHASE28I_WET_DETAIL_DIMENSION_CONTEXT_RCA_20261026.md](../../outputs/PHASE28I_WET_DETAIL_DIMENSION_CONTEXT_RCA_20261026.md): Wet Detail Numeric Ink And Neighbor Wall RCA
@@ -447,7 +451,36 @@ Generated deterministic graph for Cipher, Antigravity, and reviewers.
 - [src/docs/outputs/PHASE28I_WET_SHARED_DOOR_REVIEW_PACKET_20261106.md](../../outputs/PHASE28I_WET_SHARED_DOOR_REVIEW_PACKET_20261106.md): Wet Shared Door Repair Review Packet
 - [src/docs/outputs/PHASE28I_WIRE_MINIMUM_REVIEW_PACKET_20261020.md](../../outputs/PHASE28I_WIRE_MINIMUM_REVIEW_PACKET_20261020.md): Phase28I CAD Calculation Wire-Minimum Review
 - [src/docs/outputs/REPOSITORY_SYNC_AND_INGETRAZO_20261004.md](../../outputs/REPOSITORY_SYNC_AND_INGETRAZO_20261004.md): Repository Sync And IngeTrazo 2D Reference
+- [src/docs/outputs/RF04_HIP_20261215/README.md](../../outputs/RF04_HIP_20261215/README.md): RF04 · SC-2F-HIP · 15 December 2026
+- [src/docs/outputs/RF04_MUJI_20261215/LP1_MUJI.md](../../outputs/RF04_MUJI_20261215/LP1_MUJI.md): MUJI · เมนที่คำนวณได้และรายการรอตรวจ LP-1
+- [src/docs/outputs/RF04_MUJI_20261215/MUJI_INPUTS.md](../../outputs/RF04_MUJI_20261215/MUJI_INPUTS.md): SC-1F-MUJI • รายการสำหรับยืนยันแบบจริง • เก็บรหัสจากรอบก่อนใช้ค่ากลาง
+- [src/docs/outputs/RF04_MUJI_20261215/README.md](../../outputs/RF04_MUJI_20261215/README.md): RF04 • SC-1F-MUJI • 2026-12-15 ICT
+- [src/docs/outputs/RF05_C038_LOCAL_WALKTHROUGH_20261217.md](../../outputs/RF05_C038_LOCAL_WALKTHROUGH_20261217.md): RF05 · Walkthrough วันที่ 17 ธันวาคม 2569
+- [src/docs/outputs/RF05_REVIEW_20261216.md](../../outputs/RF05_REVIEW_20261216.md): RF05 #131 · ผลตรวจแบบนำร่องในเครื่อง วันที่ 16 ธันวาคม 2569
+- [src/docs/outputs/SCAFFOLD_ARCHETYPE_3D_MEP_UI_MASTER_SPEC.md](../../outputs/SCAFFOLD_ARCHETYPE_3D_MEP_UI_MASTER_SPEC.md): SCAFFOLD — Master Specification: Parametric House Archetypes, 3D LOD 300, Full 3D MEP & Warm Architectural Studio UI
+- [src/docs/outputs/SCAFFOLD_ARCHETYPE_MVC_AUDIT_20261214.md](../../outputs/SCAFFOLD_ARCHETYPE_MVC_AUDIT_20261214.md): SCAFFOLD · ตรวจระบบและแยก MVC · บันทึกก่อนและหลังรับภาพ
+- [src/docs/outputs/SCAFFOLD_HOUSE_3D_V1_PLAN_HANDOFF.md](../../outputs/SCAFFOLD_HOUSE_3D_V1_PLAN_HANDOFF.md): SCAFFOLD · จากภาพบ้าน 12 แบบสู่ผังและโมเดลหมุนได้
 - [src/docs/outputs/SCAFFOLD_HOUSE_LAYOUT_HANDOFF_20261204.md](../../outputs/SCAFFOLD_HOUSE_LAYOUT_HANDOFF_20261204.md): SCAFFOLD House Layout and Wastewater Handoff
+- [src/docs/outputs/SCAFFOLD_ORIGINAL_HOUSE_CATALOG_V1.md](../../outputs/SCAFFOLD_ORIGINAL_HOUSE_CATALOG_V1.md): SCAFFOLD · คลังภาพแนวคิดบ้าน 12 แบบ V1.0.1
+- [src/docs/outputs/SCAFFOLD_RF00_BASELINE_RECEIPT_20261214.md](../../outputs/SCAFFOLD_RF00_BASELINE_RECEIPT_20261214.md): RF00 · #126 · ฐานอ้างอิงก่อนรวม MVC และคลังบ้าน
+- [src/docs/outputs/SCAFFOLD_RF00_RF08_EXECUTION_REVIEW_20261214.md](../../outputs/SCAFFOLD_RF00_RF08_EXECUTION_REVIEW_20261214.md): SCAFFOLD · แผนลงมือ RF00–RF08 และผลตรวจช่องว่าง
+- [src/docs/outputs/SCAFFOLD_RF01_01_04_20261214.md](../../outputs/SCAFFOLD_RF01_01_04_20261214.md): RF01.01–04 · #127 · 2026-12-14
+- [src/docs/outputs/SCAFFOLD_RF01_05_08_20261214.md](../../outputs/SCAFFOLD_RF01_05_08_20261214.md): RF01.05–08 · #127 · 2026-12-14 18:56 ICT
+- [src/docs/outputs/SCAFFOLD_RF02_01_04_20261214.md](../../outputs/SCAFFOLD_RF02_01_04_20261214.md): RF02 · คลังแบบบ้านใน Canvas Detail
+- [src/docs/outputs/SCAFFOLD_RF03_01_08_20261214.md](../../outputs/SCAFFOLD_RF03_01_08_20261214.md): RF03 · #129 · การตั้งค่าบ้านและทวนร่าง
+- [src/docs/outputs/SCAFFOLD_THAI_REGIONAL_DEFAULTS_AND_MIDRANGE_PRICES_2026.md](../../outputs/SCAFFOLD_THAI_REGIONAL_DEFAULTS_AND_MIDRANGE_PRICES_2026.md): รายงานรวบรวมค่ากลาง 6 ภูมิภาค สเปกมาตรฐาน และราคากลางวัสดุก่อสร้างบ้านพักอาศัยไทย (ปี 2568–2569)
+- [src/docs/outputs/muji-relay/BOQ_PRICE_TRACE.md](../../outputs/muji-relay/BOQ_PRICE_TRACE.md): จากสมุดราคาถึง BOQ · #131 C045–C046
+- [src/docs/outputs/muji-relay/CHAT_EVIDENCE.md](../../outputs/muji-relay/CHAT_EVIDENCE.md): หลักฐานแชท · คำสั่งที่กำหนดขอบเขต
+- [src/docs/outputs/muji-relay/CONCEPT.md](../../outputs/muji-relay/CONCEPT.md): SCAFFOLD สำหรับบริษัทรับสร้างบ้าน · เมื่อเจ้าของขอเปลี่ยนแบบ
+- [src/docs/outputs/muji-relay/DECISIONS.md](../../outputs/muji-relay/DECISIONS.md): ทะเบียนการตัดสินใจ · MUJI
+- [src/docs/outputs/muji-relay/HANDOFF.md](../../outputs/muji-relay/HANDOFF.md): BLOCKED · Handoff สำหรับผู้พัฒนาและผู้ตรวจ CP0
+- [src/docs/outputs/muji-relay/IMPLEMENT_PLAN.md](../../outputs/muji-relay/IMPLEMENT_PLAN.md): SCAFFOLD Implement Plan · MUJI และการตรวจรับทุกระบบ
+- [src/docs/outputs/muji-relay/PROMPT_CP0.md](../../outputs/muji-relay/PROMPT_CP0.md): Prompt สำหรับผู้พัฒนา · เริ่มที่ CP0
+- [src/docs/outputs/muji-relay/REVIEW_GUIDE.md](../../outputs/muji-relay/REVIEW_GUIDE.md): ใครตรวจอะไร และส่งต่ออย่างไรในแต่ละ Checkpoint
+- [src/docs/outputs/muji-relay/cp5/CP5_PRICE_REVIEW.md](../../outputs/muji-relay/cp5/CP5_PRICE_REVIEW.md): CP5 · หลักฐานราคา BOQ สำหรับผู้พัฒนาและผู้ตรวจ
+- [src/docs/outputs/muji-relay/cp5/FIXED_RUN_ROWS.csv](../../outputs/muji-relay/cp5/FIXED_RUN_ROWS.csv): FIXED_RUN_ROWS.csv
+- [src/docs/outputs/muji-relay/cp5/HISTORICAL_148.csv](../../outputs/muji-relay/cp5/HISTORICAL_148.csv): HISTORICAL_148.csv
+- [src/docs/outputs/muji-relay/cp5/PRICE_EVIDENCE.json](../../outputs/muji-relay/cp5/PRICE_EVIDENCE.json): PRICE_EVIDENCE.json
 - [src/docs/outputs/phase28i-canonical-font-20261027/REVIEW_PACKET.md](../../outputs/phase28i-canonical-font-20261027/REVIEW_PACKET.md): Canonical CAD Font Foundation Review Packet
 - [src/docs/outputs/phase28i-rcp-coverage-20261027/REVIEW_PACKET.md](../../outputs/phase28i-rcp-coverage-20261027/REVIEW_PACKET.md): RCP Source Coverage Review Packet
 - [src/docs/policies/AUTH_SESSION_POLICY.md](../../policies/AUTH_SESSION_POLICY.md): Auth Session Policy

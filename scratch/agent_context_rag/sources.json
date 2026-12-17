@@ -1,6 +1,10 @@
 {
   "include": [
     "AGENTS.md",
+    "00_START_HERE_RF05.md",
+    "0?_PLAN_*.md",
+    "SCAFFOLD_CIRCLECI_REGRESSION_HANDOFF.md",
+    "src/docs/outputs/muji-relay/cp5/FIXED_RUN_ROWS.csv",
     ".planning/**/*.md",
     ".planning/**/*.json",
     ".planning/**/*.yaml",
@@ -20,6 +24,47 @@
     "generated",
     "acceptance-runs"
   ],
+  "exclude_name_patterns": [
+    "^src/docs/(SCAFFOLD_(01_formula_registry|02_document_engine_spec|03_text_to_2d_cad_plugin_spec|04_special_standards_handbook)\\.txt|(SCAFFOLD_BIM_NATIVE_(APPENDIX_v2(_1)?|HANDOFF_v2(  edit )?)|BIM native Series/SCAFFOLD_BIM_NATIVE_APPENDIX_v2_1 \\(1\\))\\.md)$",
+    "^src/docs/outputs/PHASE28I_((COLD_NATIVE_FONT|NATIVE_FONT_SESSION|DXF_REPEAT_METADATA|NATIVE_PLOT_BINDING|NATIVE_SCALE|GCS_LEDGER_INTEGRITY|GCS_PRIMARY_TRANSPORT)_REVIEW_PACKET|CURRENT_NATIVE_READABILITY_PACKET|NATIVE_(PUBLISH_PRECISION|DIMENSION_OWNER)_REVIEW)_2026(10|11)[0-9]{2}\\.md$"
+  ],
+  "docs_graph_routes": {
+    "MUJI RF05 - CP0 to CP13 and owner decisions": [
+      "src/docs/outputs/ACTIVE_RELAY_BOARD.md",
+      "src/docs/outputs/ACTIVE_RELAY_BOARD.json",
+      "AGENTS.md",
+      "00_START_HERE_RF05.md",
+      "src/docs/outputs/muji-relay/IMPLEMENT_PLAN.md",
+      "src/docs/outputs/muji-relay/HANDOFF.md",
+      "src/docs/outputs/muji-relay/PROMPT_CP0.md",
+      "src/docs/outputs/muji-relay/REVIEW_GUIDE.md",
+      "src/docs/outputs/muji-relay/DECISIONS.md",
+      "src/docs/outputs/muji-relay/CHAT_EVIDENCE.md",
+      "src/docs/outputs/muji-relay/CONCEPT.md",
+      ".planning/phases/28-engineer-ready-cad-cross-artifact/muji-relay/cp0/ACCEPTANCE_CONTRACT.md",
+      ".planning/phases/28-engineer-ready-cad-cross-artifact/muji-relay/cp0/BASELINE_REVIEW.md",
+      ".planning/phases/28-engineer-ready-cad-cross-artifact/muji-relay/cp0/r01/REVIEW_PACKET.md"
+    ],
+    "CP5 BOQ - price sources and four fixed runs": [
+      "src/docs/outputs/muji-relay/IMPLEMENT_PLAN.md",
+      "src/docs/outputs/muji-relay/BOQ_PRICE_TRACE.md",
+      "src/docs/outputs/muji-relay/cp5/CP5_PRICE_REVIEW.md",
+      "src/docs/outputs/muji-relay/cp5/PRICE_EVIDENCE.json",
+      "src/docs/outputs/muji-relay/cp5/FIXED_RUN_ROWS.csv",
+      "src/docs/outputs/muji-relay/cp5/HISTORICAL_148.csv",
+      "src/docs/outputs/muji-relay/CHAT_EVIDENCE.md",
+      "src/docs/outputs/muji-relay/DECISIONS.md",
+      "src/docs/outputs/ACTIVE_RELAY_BOARD.json"
+    ],
+    "RF05 - engineering, references, editing and CircleCI": [
+      "src/docs/outputs/ACTIVE_RELAY_BOARD.md",
+      "src/docs/outputs/muji-relay/IMPLEMENT_PLAN.md",
+      "01_PLAN_ENGINEERING_AND_VISUALS.md",
+      "02_PLAN_12_HOUSES_REFERENCE.md",
+      "03_PLAN_CIRCLECI_AND_EDITING.md",
+      "SCAFFOLD_CIRCLECI_REGRESSION_HANDOFF.md"
+    ]
+  },
   "exclude_suffixes": [
     ".zip",
     ".png",

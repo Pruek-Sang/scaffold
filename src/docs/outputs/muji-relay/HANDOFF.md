@@ -4,6 +4,8 @@
 
 **จุดรับงาน** เปิด `S:/Linux_Work/SCAFFOLD_canvas_detail` บน main อ่าน [AGENTS](../../../../AGENTS.md) → [ทางเข้าหลัก](../../../../00_START_HERE_RF05.md) → บอร์ดกับ `owner_handoff.implementation_review` ใน JSON → [แผน](IMPLEMENT_PLAN.md#cp0) → [ผลตรวจตั้งต้น](../../../../.planning/phases/28-engineer-ready-cad-cross-artifact/muji-relay/cp0/BASELINE_REVIEW.md) → [R1–R5](../../../../.planning/phases/28-engineer-ready-cad-cross-artifact/muji-relay/cp0/ACCEPTANCE_CONTRACT.md) ตรวจ HEAD กับ diff อีกครั้งก่อนเขียน
 
+**ฝากไว้ที่ CP5** [สรุปหลักฐานและลำดับตรวจราคา](cp5/CP5_PRICE_REVIEW.md) รวม JSON และ CSV ที่ใช้ต่อได้จาก checkout นี้ ให้ยึด [P1–P7](BOQ_PRICE_TRACE.md) ตรวจสี่ Run และลงผลแยกรอบเมื่อถึง C045–C046 ห้ามรวมงานแก้ราคาเข้ากับ CP0
+
 **รุ่นตั้งต้นก่อนชุดเอกสาร** เครื่องและ GitHub main อยู่ที่ [cc06d81e](https://github.com/Pruek-Sang/scaffold/commit/cc06d81ee620c2a64766fb797f2b44298abdcf6b) งาน [Backend](https://app.circleci.com/workflow/6ebf3eef-1ff6-427d-8eed-313fa507f33a/job/c57809c1-6320-48f3-8540-457fb56b4afb) ล้มเหลว งานตรวจอีก 4 สถานะที่ GitHub แสดงผ่านแล้ว ผล Full ของ `81aaef7d` ใช้เฉพาะรุ่นเดิม บันทึก Obsidian และ Handoff วันที่ 17 ธ.ค. ที่ `ec280df2` มาก่อนการแก้ชุดศึกษา XYZ สอง commit
 
 ## ครั้งแรกทำตรงไหน

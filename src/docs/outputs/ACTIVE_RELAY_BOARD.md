@@ -13,7 +13,11 @@
 |---|---|
 | ผู้พัฒนา | [Implement Plan CP0–CP13](muji-relay/IMPLEMENT_PLAN.md) · [วิธีส่งงานทุก CP](muji-relay/REVIEW_GUIDE.md#submit) |
 | ผู้ตรวจหลักและผู้ตรวจร่วม | [จุดตรวจกับวิธีลงผลแยกคน](muji-relay/REVIEW_GUIDE.md) · [ตรวจราคาไปถึง BOQ และ Excel ที่ CP5](muji-relay/BOQ_PRICE_TRACE.md) |
+| CP5 · #131 C045–C046 · NEEDS_EVIDENCE | [หลักฐานราคาและแผนตรวจ](muji-relay/cp5/CP5_PRICE_REVIEW.md) · [ราคากับที่มา](muji-relay/cp5/PRICE_EVIDENCE.json) · [Fast 4 Run](muji-relay/cp5/FIXED_RUN_ROWS.csv) · [ทะเบียนเก่า](muji-relay/cp5/HISTORICAL_148.csv) |
+| ค้นงานและคำตัดสิน | [Doc Graph](../50_LLM_WIKI/generated/scaffold_docs_graph_index.md) · [วิธีค้นและขอบเขตดัชนี](../50_LLM_WIKI/AGENT_GRAPH_TOOLING.md) |
 | ฝ่ายขาย ฝ่ายออกแบบ และผู้ตัดสินใจ | [แนวคิดและสิ่งที่จะเห็น](muji-relay/CONCEPT.md) · [ทะเบียนมติ](muji-relay/DECISIONS.md) · [หลักฐานแชท](muji-relay/CHAT_EVIDENCE.md) |
+
+**CP5 เตรียมหลักฐานไว้ล่วงหน้า** ผล Fast ที่กรอบเดิมขาดราคา 148 แถว เริ่มจาก 28 แถวที่มีรหัสและหน่วยตรงกับสำเนา Phase 28H แล้วตรวจเหล็ก 16 แถว ยังไม่มีการรับราคาเพิ่ม เทียบรหัส พณ. กับราคาดิบได้ 21 รายการในสำเนา ต้องพิสูจน์การใช้ใน Run ใหม่และตรวจฐานจริงอีกครั้ง ดู [มติและคำสั่ง E13–E15](muji-relay/CHAT_EVIDENCE.md#price)
 
 ผู้พัฒนาเขียนโปรแกรมและ test code ผู้ตรวจหลักตรวจทุก CP ผู้ตรวจร่วมลงผลแยกตามรอบ ส่งกลับเมื่อหลักฐานไม่ครบ [JSON](ACTIVE_RELAY_BOARD.json) ใช้ `owner_handoff.implementation_review` สำหรับงานปัจจุบัน ส่วน `hosted_checkpoint` เก็บหลักฐานเดิม ผล Full ที่ `81aaef7d` ด้านล่างยังใช้รับรุ่นใหม่ไม่ได้
 
