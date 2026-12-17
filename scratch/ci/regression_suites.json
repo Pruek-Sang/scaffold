@@ -46,6 +46,7 @@
     "src/backend/tests/unit/test_phase14_price_and_opening_consistency.py",
     "src/backend/tests/unit/bim_lapin/test_bim_lapin_bridge.py",
     "src/backend/tests/unit/bim_lapin/test_pipe_axis_review.py",
+    "src/backend/tests/unit/bim_lapin/test_pilot_pipe_study.py",
     "src/backend/tests/unit/test_phase28i_coordination_closeout.py",
     "src/backend/tests/services/test_phase28_architectural_dxf_views.py",
     "src/backend/tests/services/test_phase28_mep_dxf_mapper.py",
