@@ -1,5 +1,11 @@
 # SCAFFOLD · Handoff สำหรับผู้ทบทวนแผน Refactor
 
+## BLOCKED · RF05 #131 C038 + #138 · 2026-12-17 19:54 ICT
+
+[Local walkthrough](RF05_C038_LOCAL_WALKTHROUGH_20261217.md) · [Active board](ACTIVE_RELAY_BOARD.md#rf05-handoff) · [owner_handoff.local_checkpoint](ACTIVE_RELAY_BOARD.json)
+
+Source `f80f8f1e..a69411e7` on main, local commits only. Four archived Runs show 46/74 beam weights inconsistent with final section dimensions. Review the 8 three-bar sections separately. Check wall support and footing reactions, price the pilot frames before owner selection and keep four new Runs apart from the originals. Neither the revised code nor the 515 XY pairs have a new verification result. No push, sync, Live or deploy. CircleCI only after authorization. Counts stay at 9/15 and 37/61.
+
 ## RF04 #130 · C032 IN PROGRESS · 2026-12-14 23:16 ICT
 
 RF03 #129 ปิดแล้วที่ 16f3a3cf · CircleCI main 10/10 + codex 5/5 · ยืนยันจาก GitHub ตาม workflow จริง ดู src/docs/outputs/SCAFFOLD_RF03_01_08_20261214.md · 6/12 Tickets · 31/61 ใบงานย่อย · ประเด็น ROUND เดิม 11 เคสคงอยู่และแฮช two-floor-solar ผิดครั้งแรก ผ่านเมื่อทวน 2 ครั้ง เก็บให้ #133 ตรวจซ้ำ

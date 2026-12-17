@@ -1,5 +1,11 @@
 # Execution State — SCAFFOLD Thai Residential BIM Platform
 
+## BLOCKED · RF05 #131 C038 + #138 · 2026-12-17 19:54 ICT
+
+[Local walkthrough](../src/docs/outputs/RF05_C038_LOCAL_WALKTHROUGH_20261217.md) · [Active board](../src/docs/outputs/ACTIVE_RELAY_BOARD.md#rf05-handoff) · [owner_handoff.local_checkpoint](../src/docs/outputs/ACTIVE_RELAY_BOARD.json)
+
+Source `f80f8f1e..a69411e7` on main, local commits only. Four archived Runs show 46/74 beam weights inconsistent with final section dimensions. Review the 8 three-bar sections separately. Check wall support and footing reactions, price the pilot frames before owner selection and keep four new Runs apart from the originals. Neither the revised code nor the 515 XY pairs have a new verification result. No push, sync, Live or deploy. CircleCI only after authorization. Counts stay at 9/15 and 37/61.
+
 ## OPEN · #131 RF05 · 2026-12-17 12:57 ICT
 
 Read the [active #131 handoff](../src/docs/outputs/ACTIVE_RELAY_BOARD.md#rf05-handoff) and owner_handoff in ACTIVE_RELAY_BOARD.json. Begin C038 with prior evidence. Use #138 pilot frames for four new runs before RF05 closure. Preserve all four prior runs. The 974 plan overlaps group into 515 pairs, with zero verified XYZ comparisons in the baseline. Full 56 and the two successful post-closeout workflows 57 and 58 cover #136 and #137 only. Use CircleCI for automated work. DXF export stays available outside test and closure scope. No local tests, Cloud Build, production or Live requested.

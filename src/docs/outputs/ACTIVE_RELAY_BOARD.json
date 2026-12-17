@@ -1,6 +1,6 @@
 {
   "schema": "scaffold.multi_agent_relay_board/2",
-  "updated_at_ict": "2026-12-17T12:57:51+07:00",
+  "updated_at_ict": "2026-12-17T19:54:33+07:00",
   "regression_checks": {
     "provider": "CircleCI",
     "fast": "every_push",
@@ -656,7 +656,7 @@
             "verification": "scratch/rf05-1215/check-1216/full-c046/verified.json",
             "hosted": "CHECK_CLOSING_SHA"
           },
-          "next": "Review C038 evidence against changed dependencies, then remeasure four new runs on the agreed frames. Preserve existing runs.",
+          "next": "Verify selected beam weights, bar layers and wall supports. Price the two pilot frames before owner selection. Preserve the four original runs and remeasure four new runs on agreed frames. Local commits only pending authorization.",
           "round_reopen": {
             "at": "2026-12-16 22:20 ICT",
             "source": "72cd3204",
@@ -1733,7 +1733,7 @@
     }
   ],
   "owner_handoff": {
-    "updated_at_ict": "2026-12-17T12:57:51+07:00",
+    "updated_at_ict": "2026-12-17T19:54:33+07:00",
     "scope": "RF05_OPEN_REFERENCE_INPUT_138_LEAN_AND_CI_COMPLETE",
     "primary_worktree": "S:/Linux_Work/SCAFFOLD_canvas_detail",
     "primary_branch": "main",
@@ -2252,6 +2252,32 @@
     ],
     "branch_baseline_at_review": "d178d74b4c48d91b2efd27300153bcbaf9035ee9",
     "head_meaning": "Pre-handoff snapshot. Read Git for current branch tips.",
+    "local_checkpoint": {
+      "state": "LOCAL_COMMITTED_UNTESTED",
+      "base": "f80f8f1e6de4b0a3420077262d5c38721bee7e49",
+      "source_head": "a69411e7eba0bb802ece9a57512aba9c7d60a635",
+      "origin_main_at_review": "0da40b67918966c48bd49196cf0380845debb3a7",
+      "walkthrough": "src/docs/outputs/RF05_C038_LOCAL_WALKTHROUGH_20261217.md",
+      "issues": [
+        131,
+        138
+      ],
+      "current_sub_ticket": "C038",
+      "frozen_runs_reviewed": 4,
+      "new_runs": 0,
+      "frames_approved": false,
+      "old_section_weight_mismatches": 46,
+      "old_beams_reviewed": 74,
+      "old_three_bar_sections": 8,
+      "old_hip_soil_offset_xy_m": {
+        "left": 0.04,
+        "right": 4.184767
+      },
+      "automated_tests": "NOT_RUN",
+      "full_receipt_for_source": null,
+      "push_authorized": false,
+      "ready_to_close": false
+    },
     "pilot_baseline": {
       "code_at_review": "66b8c0f3",
       "source": "frozen_existing_runs",
@@ -2347,7 +2373,7 @@
       "current_full_receipt": null,
       "handoff": "src/docs/outputs/ACTIVE_RELAY_BOARD.md#rf05-handoff",
       "reference_input": "#138 pilot geometry for MUJI and HIP in both orientations",
-      "next": "Review C038 evidence against changed dependencies, then remeasure four new runs on the agreed frames. Preserve existing runs.",
+      "next": "Verify selected beam weights, bar layers and wall supports. Price the two pilot frames before owner selection. Preserve the four original runs and remeasure four new runs on agreed frames. Local commits only pending authorization.",
       "tasks": {
         "C038": "structure, foundations, soil, roof and drainage",
         "C039": "sanitary fixtures, water, tank and pump",
