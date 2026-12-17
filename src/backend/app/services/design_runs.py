@@ -1599,6 +1599,22 @@ async def execute_design_run(
             )
 
         route_register = calc_dict.get("sanitary", {}).get("route_measurements") or {}
+        for segment_id, review in sorted(route_register.get("soil_riser_review", {}).items()):
+            offset = review["offset_xy_m"]
+            all_warnings.append(
+                f"{segment_id} แนวปลายท่อในผังชั้น {review['from_floor']} และ {review['to_floor']} "
+                f"ห่างกัน {offset:.6f} ม. รอยืนยันแนวท่อ ช่องเปิด ระยะติดตั้ง และระดับท้องท่อ "
+                "ห้ามใช้ความยาวเส้นสัญลักษณ์ถอดปริมาณ"
+            )
+        framing = ((calc_dict.get("civil") or {}).get("civil_v2") or {}).get("framing") or {}
+        support_review = framing.get("support_transfer") or {}
+        for floor_key, wall_review in sorted(support_review.get("walls_by_floor", {}).items()):
+            affected = wall_review.get("review_wall_ids", [])
+            if affected:
+                all_warnings.append(
+                    f"ชั้น {floor_key} รอตรวจแนวรองรับหรือหน้าตัดผนัง {len(affected)} รหัสไม่ซ้ำ "
+                    "สมดุลแรงครอบคลุมเฉพาะน้ำหนักที่มีการถ่ายแรงในแบบจำลอง"
+                )
         if mep_counts.get("sanitary_segments"):
             all_warnings.append(
                 "ยังไม่รับรองระยะห่างท่อกับตู้ไฟ ต้องตรวจระดับท้องท่อ "
