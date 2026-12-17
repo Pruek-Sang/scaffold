@@ -1,6 +1,6 @@
 {
   "schema": "scaffold.multi_agent_relay_board/2",
-  "updated_at_ict": "2026-12-17T20:48:11+07:00",
+  "updated_at_ict": "2026-12-17T21:55:48+07:00",
   "regression_checks": {
     "provider": "CircleCI",
     "fast": "every_push",
@@ -22,7 +22,7 @@
     ],
     "cloud_build": false,
     "historical_prior_code_commit": "e27c09fd",
-    "verified_full_source": "75c7769313943fa2f43699d8a3903f2520252c06",
+    "verified_full_source": "18fd8ee13629ec5b66ce932f2487558e1c6f3d12",
     "verified_closure": "d178d74b4c48d91b2efd27300153bcbaf9035ee9",
     "active_config": ".circleci/config.yml",
     "status_tools": [
@@ -656,7 +656,7 @@
             "verification": "scratch/rf05-1215/check-1216/full-c046/verified.json",
             "hosted": "CHECK_CLOSING_SHA"
           },
-          "next": "Resolve HIP wall intersections and verify support paths, roof reactions, soil and drainage. Retain room requirements. Compare calibrated elevations and unpriced quantities before changing the standard frames. Keep the four original Runs, then measure four separate agreed-frame Runs and carry C039-C046 through before closure.",
+          "next": "Keep both catalog envelopes and all original Runs. Check room changes, calibrated elevations, HIP wall intersections, support paths, roof reactions, soil and drainage. Measure four separate project Runs with consistent IDs and complete C039-C046 before closure.",
           "round_reopen": {
             "at": "2026-12-16 22:20 ICT",
             "source": "72cd3204",
@@ -746,21 +746,21 @@
         },
         "sw_ready": false,
         "verified_receipt": {
-          "file": "scratch/ci/receipts/131.json",
-          "revision": "75c7769313943fa2f43699d8a3903f2520252c06",
-          "workflow": "f72cb1e6-197f-4bb8-919f-4a3bd02a0ee9",
-          "source_sha256": "2eedbec12ba006ce0ef49c4107de4d00f5ee850b46c9fefad76edfff759fc874",
+          "provider": "circleci",
+          "revision": "18fd8ee13629ec5b66ce932f2487558e1c6f3d12",
+          "workflow": "bcceaee4-70f2-4810-8d0f-91eea3e931ba",
+          "source_sha256": "1ce9e25a8d98119f6f9f402a8a5e811cebaf6f3892637d9f7e6c571ffc6add54",
+          "inventory": "bb9bc829feb4b794c4aff1dd8c1a6ec128ede015f2ef00a25a83f1ca2f8f9a4f",
           "counts": {
-            "fast": 321,
+            "fast": 325,
             "vitest": 201,
             "smoke": 16,
-            "full": 2050,
+            "full": 2055,
             "round": 45,
             "regressions": 0,
             "round_failures": 0
           },
-          "provider": "circleci",
-          "inventory": "a97bda1a914370fa5e5917760a9d46145dcb2513279229ce3f927190eab7ac30"
+          "file": "scratch/ci/receipts/131.json"
         },
         "current_sub_ticket": "RF05.01",
         "historical_local_receipt": {
@@ -1751,13 +1751,13 @@
     }
   ],
   "owner_handoff": {
-    "updated_at_ict": "2026-12-17T20:48:11+07:00",
+    "updated_at_ict": "2026-12-17T21:55:48+07:00",
     "scope": "RF05_OPEN_REFERENCE_INPUT_138_LEAN_AND_CI_COMPLETE",
     "primary_worktree": "S:/Linux_Work/SCAFFOLD_canvas_detail",
     "primary_branch": "main",
-    "head": "75c7769313943fa2f43699d8a3903f2520252c06",
+    "head": "18fd8ee13629ec5b66ce932f2487558e1c6f3d12",
     "sync_branch": "codex/phase28-engineer-ready-cad",
-    "origin_main_at_review": "75c7769313943fa2f43699d8a3903f2520252c06",
+    "origin_main_at_review": "18fd8ee13629ec5b66ce932f2487558e1c6f3d12",
     "ahead": 0,
     "other_branches": "OUT_OF_SCOPE_LEAVE_UNTOUCHED",
     "force_push": false,
@@ -1948,14 +1948,14 @@
       },
       "full_retry_policy": "Reuse successful results for unchanged dependencies. One main Full + ROUND before closure for the relevant tested source. Never rerun an already successful SHA without cause.",
       "last_ordinary": {
-        "pipeline_id": "63e105a4-37ea-48d9-96b5-e604d08ff85c",
+        "pipeline_id": "9b387699-45d3-4b5d-bc54-f2b94a574fc1",
         "branch": "main",
-        "revision": "75c7769313943fa2f43699d8a3903f2520252c06",
-        "workflow": "56825be3-ffaa-4c16-96ad-4070f89485ff",
+        "revision": "18fd8ee13629ec5b66ce932f2487558e1c6f3d12",
+        "workflow": "7d7494cc-8e60-4be0-9812-4340c6f55db6",
         "passed_jobs": 6,
         "jobs": 6,
         "full": false,
-        "junit_passed": 1259
+        "junit_passed": 1263
       },
       "pipeline_48": {
         "pipeline": 48,
@@ -2123,16 +2123,16 @@
         "receipt": false
       },
       "last_full_attempt": {
-        "pipeline_id": "112b3bb8-2d01-4b52-af06-ec24802ec7d7",
-        "workflow": "f72cb1e6-197f-4bb8-919f-4a3bd02a0ee9",
-        "sha": "75c7769313943fa2f43699d8a3903f2520252c06",
+        "pipeline_id": "214a643d-3a19-4465-8d8b-2c2cbb1c73bf",
+        "workflow": "bcceaee4-70f2-4810-8d0f-91eea3e931ba",
+        "sha": "18fd8ee13629ec5b66ce932f2487558e1c6f3d12",
         "fast": [
-          321,
-          321
+          325,
+          325
         ],
         "full": [
-          2050,
-          2050
+          2055,
+          2055
         ],
         "round": [
           45,
@@ -2232,7 +2232,8 @@
       "full_receipts_for": [
         136,
         137
-      ]
+      ],
+      "hosted_result_scope": "Historical pipeline 56 covers tickets in full_receipts_for. See last_full_attempt for #131."
     },
     "evidence": {
       "review": "scratch/rf05-1215/check-1216/review-1217/README.md",
@@ -2393,8 +2394,8 @@
       "ready_to_close": false,
       "current_full_receipt": "scratch/ci/receipts/131.json",
       "handoff": "src/docs/outputs/ACTIVE_RELAY_BOARD.md#rf05-handoff",
-      "reference_input": "#138 pilot geometry for MUJI and HIP in both orientations",
-      "next": "Resolve HIP wall intersections and verify support paths, roof reactions, soil and drainage. Retain room requirements. Compare calibrated elevations and unpriced quantities before changing the standard frames. Keep the four original Runs, then measure four separate agreed-frame Runs and carry C039-C046 through before closure.",
+      "reference_input": "Owner retained MUJI 10.50 x 10.50 m and HIP 10.50 x 11.00 m. Room studies and calibrated views pending approval.",
+      "next": "Keep both catalog envelopes and all original Runs. Check room changes, calibrated elevations, HIP wall intersections, support paths, roof reactions, soil and drainage. Measure four separate project Runs with consistent IDs and complete C039-C046 before closure.",
       "tasks": {
         "C038": "structure, foundations, soil, roof and drainage",
         "C039": "sanitary fixtures, water, tank and pump",
@@ -2426,16 +2427,16 @@
     },
     "hosted_checkpoint": {
       "state": "SOFTWARE_PASS_ENGINEERING_BLOCKED",
-      "source": "75c7769313943fa2f43699d8a3903f2520252c06",
+      "source": "18fd8ee13629ec5b66ce932f2487558e1c6f3d12",
       "tested_branch": "main",
-      "workflow": "f72cb1e6-197f-4bb8-919f-4a3bd02a0ee9",
+      "workflow": "bcceaee4-70f2-4810-8d0f-91eea3e931ba",
       "receipt": "scratch/ci/receipts/131.json",
-      "ordinary_workflow": "56825be3-ffaa-4c16-96ad-4070f89485ff",
+      "ordinary_workflow": "7d7494cc-8e60-4be0-9812-4340c6f55db6",
       "pilot_jobs": {
         "fast": "32e976a5-97b2-4366-b3ef-062fefe337c0",
         "backend": "466dfb09-89fe-48b0-8250-ec2d527cac10"
       },
-      "scope": "Eight isolated API fixtures, not approved project runs. Layout and quantity evidence only. No visual acceptance, Live or deploy.",
+      "scope": "cases = historic comparison only. fixed_frame_cases = four isolated catalog controls plus four isolated room studies. No new project Runs or 3D acceptance. No Live or deployment.",
       "cases": {
         "SC-1F-MUJI-left-catalog": {
           "run": "8597c1ee-3ab4-4c4c-941b-063dbd159a92",
@@ -2579,7 +2580,7 @@
         }
       },
       "agreed_frame_runs": 0,
-      "frames_approved": false,
+      "frames_approved": true,
       "ready_to_close": false,
       "xyz_proven_pairs_in_original_review": 0,
       "hip_soil_offset_m": {
@@ -2588,7 +2589,238 @@
       },
       "local_walkthrough": "S:/SCAFFOLD_RF05_CIRCLECI_20261217.md",
       "local_frame_comparison": "S:/SCAFFOLD_RF05_FRAME_20261217.html",
-      "software_receipt_only": true
+      "software_receipt_only": true,
+      "pilot_source": "75c7769313943fa2f43699d8a3903f2520252c06",
+      "pilot_workflow": "56825be3-ffaa-4c16-96ad-4070f89485ff",
+      "prior_receipt_commit": "cd8452f4f13ccdd307c23f727354943e5f8f31a0",
+      "edge_review": {
+        "scope": "Axis-aligned beam and roof tie faces. No OD inflation, inferred Z or project rerouting.",
+        "source_legs": [
+          "close-left/VENT-01/B2-05",
+          "close-right/VENT-01/B2-06"
+        ],
+        "face_y_m": 13.825,
+        "pending_xyz": true,
+        "frozen_xy_counts_recomputed": false,
+        "tests": "src/backend/tests/unit/bim_lapin/test_pipe_axis_review.py"
+      },
+      "fixed_frame_decision": "เจ้าของเลือกคงกรอบเดิม MUJI 10.50 × 10.50 ม. และ HIP 10.50 × 11.00 ม. ทั้งจอดซ้ายและขวา จัดห้องและทวนสัดส่วนก่อน ยังไม่อนุมัติแบบหรือผลวิศวกรรม",
+      "fixed_frame_source": "18fd8ee13629ec5b66ce932f2487558e1c6f3d12",
+      "fixed_frame_workflow": "7d7494cc-8e60-4be0-9812-4340c6f55db6",
+      "fixed_frame_jobs": {
+        "fast": "cf9b118c-e77f-4c96-9469-c91bb5b4d656",
+        "backend": "1891f24d-22a6-4123-a7b5-89d560150769"
+      },
+      "fixed_frame_cases": {
+        "SC-1F-MUJI-left-catalog": {
+          "run": "31efb3fb-87f2-4370-a943-c8b42aa2ee2c",
+          "layout_sha256": "9fde3aac00acd2b279d9d82dc72ba5f96c3bb9084c23be7fdecb7d649294013a",
+          "artifact_sha256": "fe366a6e760c01ada22e9cdbcea221341e197e7f7bfdde6551b0f7213306e510",
+          "artifact": "rf05-SC-1F-MUJI-left-catalog.json",
+          "net_interior_m2": 63.21,
+          "beams": 13,
+          "beam_weight_kn": 123.192,
+          "support_transfer": "NEEDS_EVIDENCE",
+          "wall_review_counts": [
+            21
+          ],
+          "section_conflict_count": 0,
+          "pending_rates": 36,
+          "missing_z_plan": 95,
+          "missing_z_schematic": 0,
+          "priced_subtotal_thb": 171232.49,
+          "panel_xy_m": {
+            "x_m": 5.54,
+            "y_m": 4.24
+          }
+        },
+        "SC-1F-MUJI-left-fixed": {
+          "run": "85b662b3-c79e-45f9-af9c-78892103fbb2",
+          "layout_sha256": "79cb76734227b57c1af36fbb2e06729bedfe5c1a9db327dc661d7a6d45463622",
+          "artifact_sha256": "2cd6662aac89cb7bed54cf65f46a90238971463f9903fee2e0ec298c18f1f9c8",
+          "artifact": "rf05-SC-1F-MUJI-left-fixed.json",
+          "net_interior_m2": 63.21,
+          "beams": 13,
+          "beam_weight_kn": 123.192,
+          "support_transfer": "NEEDS_EVIDENCE",
+          "wall_review_counts": [
+            21
+          ],
+          "section_conflict_count": 0,
+          "pending_rates": 36,
+          "missing_z_plan": 95,
+          "missing_z_schematic": 0,
+          "priced_subtotal_thb": 171267.05,
+          "panel_xy_m": {
+            "x_m": 5.54,
+            "y_m": 4.19
+          }
+        },
+        "SC-1F-MUJI-right-catalog": {
+          "run": "aa39692f-c4c4-4887-ac24-d74c556705d9",
+          "layout_sha256": "40dbac6bc2516c72f94b220af724d08b9438381509e4783a21f49cc4239aa406",
+          "artifact_sha256": "ee066fe7b7284ae21a20d76a9894fd1509194f264afc50df3c1c91474d357e93",
+          "artifact": "rf05-SC-1F-MUJI-right-catalog.json",
+          "net_interior_m2": 63.21,
+          "beams": 13,
+          "beam_weight_kn": 123.192,
+          "support_transfer": "NEEDS_EVIDENCE",
+          "wall_review_counts": [
+            21
+          ],
+          "section_conflict_count": 0,
+          "pending_rates": 36,
+          "missing_z_plan": 95,
+          "missing_z_schematic": 0,
+          "priced_subtotal_thb": 171232.49,
+          "panel_xy_m": {
+            "x_m": 8.96,
+            "y_m": 4.24
+          }
+        },
+        "SC-1F-MUJI-right-fixed": {
+          "run": "7c98e65b-8467-4145-8e64-280ffc505790",
+          "layout_sha256": "215f5c42df6a8d0edbfa0a8d914af7b19e35c3913d7d809d0a5cb28ad5a239c5",
+          "artifact_sha256": "bed5b7ddbc77a51cc91779d6c1389c5e9486848ec3f3cb87f5886ab6786d7f74",
+          "artifact": "rf05-SC-1F-MUJI-right-fixed.json",
+          "net_interior_m2": 63.21,
+          "beams": 13,
+          "beam_weight_kn": 123.192,
+          "support_transfer": "NEEDS_EVIDENCE",
+          "wall_review_counts": [
+            21
+          ],
+          "section_conflict_count": 0,
+          "pending_rates": 36,
+          "missing_z_plan": 95,
+          "missing_z_schematic": 0,
+          "priced_subtotal_thb": 171267.05,
+          "panel_xy_m": {
+            "x_m": 8.96,
+            "y_m": 4.19
+          }
+        },
+        "SC-2F-HIP-left-catalog": {
+          "run": "1696ff1d-8fb1-46dc-b3cd-eecd7c3d6776",
+          "layout_sha256": "d5685fe2e47d805a31d1e69092b1463e102ec4309ce32f40959c4ce629f871cc",
+          "artifact_sha256": "126f408e8c96193c2b2847c9ead13577ce12416ddb4d8efd853ec54aa278d415",
+          "artifact": "rf05-SC-2F-HIP-left-catalog.json",
+          "net_interior_m2": 121.8289,
+          "beams": 24,
+          "beam_weight_kn": 294.132,
+          "support_transfer": "NEEDS_EVIDENCE",
+          "wall_review_counts": [
+            15,
+            19
+          ],
+          "section_conflict_count": 4,
+          "pending_rates": 38,
+          "missing_z_plan": 134,
+          "missing_z_schematic": 12,
+          "priced_subtotal_thb": 299062.33,
+          "panel_xy_m": {
+            "x_m": 10.56,
+            "y_m": 3.595
+          }
+        },
+        "SC-2F-HIP-left-fixed": {
+          "run": "df275c3b-fbc6-4504-8572-c3c6162b32c7",
+          "layout_sha256": "515e702fd6b6a4704e32f89695958fc4fd4e7f1cbf6ce7d0b1c0f38ee54e650f",
+          "artifact_sha256": "8d838af5446a1647c1cd63a03aa74ff2495f9bf9347957ea16ff56914a50898f",
+          "artifact": "rf05-SC-2F-HIP-left-fixed.json",
+          "net_interior_m2": 121.8289,
+          "beams": 24,
+          "beam_weight_kn": 294.132,
+          "support_transfer": "NEEDS_EVIDENCE",
+          "wall_review_counts": [
+            15,
+            19
+          ],
+          "section_conflict_count": 4,
+          "pending_rates": 38,
+          "missing_z_plan": 134,
+          "missing_z_schematic": 12,
+          "priced_subtotal_thb": 299056.06,
+          "panel_xy_m": {
+            "x_m": 10.56,
+            "y_m": 3.595
+          }
+        },
+        "SC-2F-HIP-right-catalog": {
+          "run": "ebd39ad8-005f-4d7c-8ca9-ec2f4c85f810",
+          "layout_sha256": "24554802cd1f16d6dae5a44d0aee650b7abd605e8305d5bee7e3d4c2953d1f8c",
+          "artifact_sha256": "c8a76acef44bbd5e60f2d62b83d50ad2f94cb12865816cf528ad3090eeeb8c53",
+          "artifact": "rf05-SC-2F-HIP-right-catalog.json",
+          "net_interior_m2": 121.8289,
+          "beams": 24,
+          "beam_weight_kn": 294.132,
+          "support_transfer": "NEEDS_EVIDENCE",
+          "wall_review_counts": [
+            15,
+            19
+          ],
+          "section_conflict_count": 4,
+          "pending_rates": 38,
+          "missing_z_plan": 133,
+          "missing_z_schematic": 15,
+          "priced_subtotal_thb": 299062.33,
+          "panel_xy_m": {
+            "x_m": 3.94,
+            "y_m": 3.595
+          }
+        },
+        "SC-2F-HIP-right-fixed": {
+          "run": "36701c11-5632-4448-a135-9e71fc72f362",
+          "layout_sha256": "23e84ab34ff67e4560223e9f171769980375fec33fc1a22a547dcdb5facb0fbe",
+          "artifact_sha256": "6b553bd34a6d9d0d2bb258218250d03ba9ee25c1308139413c00dc458d67d437",
+          "artifact": "rf05-SC-2F-HIP-right-fixed.json",
+          "net_interior_m2": 121.8289,
+          "beams": 24,
+          "beam_weight_kn": 294.132,
+          "support_transfer": "NEEDS_EVIDENCE",
+          "wall_review_counts": [
+            15,
+            19
+          ],
+          "section_conflict_count": 4,
+          "pending_rates": 38,
+          "missing_z_plan": 133,
+          "missing_z_schematic": 15,
+          "priced_subtotal_thb": 299056.06,
+          "panel_xy_m": {
+            "x_m": 3.94,
+            "y_m": 3.595
+          }
+        }
+      },
+      "frames_selected": true,
+      "approval_scope": "Envelope dimensions only",
+      "design_approved": false,
+      "engineering_approved": false,
+      "selected_envelopes_m": {
+        "SC-1F-MUJI": [
+          10.5,
+          10.5
+        ],
+        "SC-2F-HIP": [
+          10.5,
+          11.0
+        ]
+      },
+      "fixed_frame_api_runs": 4,
+      "fixed_frame_study": "fixed-frame-1217-v1",
+      "mep_route_review": {
+        "prior_source": "f7770ba09d53162185c713f8469ae8022ffdc62c",
+        "prior_workflow": "3e8304be-bf72-4e68-ae63-4c4ff7b3098a",
+        "prior_muji_mirror_delta_thb": 4.28,
+        "fixed_muji_mirror_delta_thb": 0.0,
+        "matched_circuits_per_pair": {
+          "SC-1F-MUJI": 12,
+          "SC-2F-HIP": 21
+        },
+        "status": "derived_preliminary",
+        "field_verified": false
+      }
     }
   },
   "historical_relay_rules": [
