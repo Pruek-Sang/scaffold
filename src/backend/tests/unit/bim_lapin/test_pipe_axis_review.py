@@ -43,6 +43,57 @@ def test_source_span_and_holes(start, finish, hit):
         assert audit["schematic_risers"] == ["schematic"]
 
 
+@pytest.mark.parametrize("code,span,leg", [
+    pytest.param("B2-05", (2.075, 7.875), (5.525, 2.235), id="hip-left"),
+    pytest.param("B2-06", (6.625, 12.425), (8.975, 10.585), id="hip-right"),
+])
+def test_vent_on_decimal_beam_face(code, span, leg):
+    # Frozen VENT-01 in metres has missing levels. Known levels below are
+    # synthetic controls, never substitutes for the missing elevations.
+    def xy(x, y, swap):
+        return (y, x) if swap else (x, y)
+
+    for swap in (False, True):
+        for reverse in (False, True):
+            start, end = reversed(span) if reverse else span
+            a, b = reversed(leg) if reverse else leg
+            for face, z, pending, hard in [
+                (13.825, None, True, False),
+                (13.825, 2.75, False, True),
+                (13.825, 2.44, False, False),
+                (13.824999, None, False, False),
+                (13.824999, 2.75, False, False),
+            ]:
+                source = scene((*xy(a, face, swap), z), (*xy(b, face, swap), z))
+                source["beams"][0].update(
+                    id=code, start_m=xy(start, 13.925, swap), end_m=xy(end, 13.925, swap), depth_m=.55,
+                )
+                result = screen_pipe_axes(source)
+                hits = result["hard_axis_intersections"]
+                missing = result["pending_z_projections"]
+                assert [r["element_id"] for r in missing] == ([code] if pending else [])
+                assert [r["element_id"] for r in hits] == ([code] if hard else [])
+                if pending:
+                    assert missing[0]["missing_vertices"] == [0, 1]
+                    assert missing[0]["solid_z_range_m"] == pytest.approx([2.45, 3.0])
+                    assert result["xyz_leg_solid_tests"] == 0
+                if hard:
+                    assert hits[0]["xyz_m"][0 if swap else 1] == face
+                    assert hits[0]["xyz_m"][2] == z
+
+
+def test_beam_end_caps_stay_flat_and_oblique_spans_follow_the_axis():
+    for end, inside, beyond in [
+        ((4, 0), (4, 0), (4.000001, 0)),
+        ((4, 4), (2, 2), (4.000001, 4.000001)),
+    ]:
+        for point, expected in [(inside, ["B-1"]), (beyond, [])]:
+            source = scene((*point, 2.), (*point, 4.))
+            source["beams"][0]["end_m"] = end
+            hits = screen_pipe_axes(source)["hard_axis_intersections"]
+            assert [r["element_id"] for r in hits] == expected
+
+
 def test_partial_axis_checks_known_leg_without_assuming_unknown_zero():
     audit = screen_pipe_axes(scene((2, -1, 2.8), (2, 1, 2.8), (2, 3, None)))
     assert audit["xyz_leg_solid_tests"] == 2

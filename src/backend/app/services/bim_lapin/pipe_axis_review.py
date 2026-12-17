@@ -4,6 +4,7 @@ from __future__ import annotations
 import math
 from collections import Counter
 from dataclasses import dataclass
+from decimal import Decimal
 from itertools import pairwise
 from typing import Any
 
@@ -26,14 +27,32 @@ class _Prism:
             raise ValueError(f"Invalid coordination geometry {self.category}/{self.identity}")
 
 
+def _beam_footprint(row: dict[str, Any]) -> Polygon:
+    """Preserve decimal face coordinates for closed, flat-ended beam spans."""
+    (x0, y0), (x1, y1) = row["start_m"], row["end_m"]
+    width = row["width_m"]
+    if not all(math.isfinite(v) for v in (x0, y0, x1, y1, width)) or width <= 0:
+        raise ValueError("Invalid beam dimensions")
+    if x0 == x1 and y0 == y1:
+        raise ValueError("Missing beam span")
+    if x0 != x1 and y0 != y1:
+        return LineString([(x0, y0), (x1, y1)]).buffer(width / 2, cap_style="flat")
+
+    # 13.925 - 0.20 / 2 in binary floats can exclude a pipe exactly at 13.825.
+    # Use the serialized dimensions, without buffering the pipe or closing real gaps.
+    half = Decimal(str(width)) / 2
+    if y0 == y1:
+        y = Decimal(str(y0))
+        return box(min(x0, x1), float(y - half), max(x0, x1), float(y + half))
+    x = Decimal(str(x0))
+    return box(float(x - half), min(y0, y1), float(x + half), max(y0, y1))
+
+
 def _structural_prisms(scene: dict[str, Any]) -> list[_Prism]:
     solids = []
     for key in ("beams", "roof_tie_beams"):
         for row in scene.get(key, []):
-            axis = LineString([row["start_m"], row["end_m"]])
-            if axis.length <= 0:
-                raise ValueError("Missing beam span")
-            footprint = axis.buffer(row["width_m"] / 2, cap_style="flat")
+            footprint = _beam_footprint(row)
             top = row["top_z_m"]
             solids.append(_Prism(key, row["id"], footprint, top - row["depth_m"], top))
     for key in ("slabs", "ceilings"):

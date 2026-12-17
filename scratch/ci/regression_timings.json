@@ -56,6 +56,9 @@
       "count": 2021,
       "inventory": "0a72af78cda5601bca544760540965c0ac3346272d7130fd83ce0a9240f4c808",
       "additions": [
+        "tests/unit/bim_lapin/test_pipe_axis_review.py::test_vent_on_decimal_beam_face[hip-left]",
+        "tests/unit/bim_lapin/test_pipe_axis_review.py::test_vent_on_decimal_beam_face[hip-right]",
+        "tests/unit/bim_lapin/test_pipe_axis_review.py::test_beam_end_caps_stay_flat_and_oblique_spans_follow_the_axis",
         "tests/unit/civil/test_civil_v2_benchmarks.py::test_steel_beam_deflection_checks_unrounded_mm_with_distinct_load_units",
         "tests/unit/civil/test_civil_v2_benchmarks.py::test_steel_deflection_rejects_invalid_inputs[invalid0]",
         "tests/unit/civil/test_civil_v2_benchmarks.py::test_steel_deflection_rejects_invalid_inputs[invalid1]",
