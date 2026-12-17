@@ -1,6 +1,6 @@
 {
   "schema": "scaffold.multi_agent_relay_board/2",
-  "updated_at_ict": "2026-12-17T22:41:51+07:00",
+  "updated_at_ict": "2026-12-18T02:36:11+07:00",
   "regression_checks": {
     "provider": "CircleCI",
     "fast": "every_push",
@@ -1751,8 +1751,61 @@
     }
   ],
   "owner_handoff": {
-    "updated_at_ict": "2026-12-17T22:41:51+07:00",
+    "updated_at_ict": "2026-12-18T02:36:11+07:00",
     "scope": "RF05_OPEN_REFERENCE_INPUT_138_LEAN_AND_CI_COMPLETE",
+    "implementation_review": {
+      "updated_at_ict": "2026-12-18T02:36:11+07:00",
+      "scope": "MUJI · CP0–CP13",
+      "active_checkpoint": "CP0",
+      "ticket": 131,
+      "related_ticket": 138,
+      "code": "C044",
+      "state": "BLOCKED",
+      "reason": "Backend failed on the reviewed source. CP0 handoff prepared. No candidate submitted.",
+      "reviewed_source": "cc06d81ee620c2a64766fb797f2b44298abdcf6b",
+      "backend_job": "https://app.circleci.com/workflow/6ebf3eef-1ff6-427d-8eed-313fa507f33a/job/c57809c1-6320-48f3-8540-457fb56b4afb",
+      "source_full_receipt": null,
+      "submission": {
+        "round": "r01",
+        "state": "DRAFT",
+        "candidate_sha": null,
+        "packet": ".planning/phases/28-engineer-ready-cad-cross-artifact/muji-relay/cp0/r01/REVIEW_PACKET.md",
+        "reviewers": [],
+        "lead_verdict": null
+      },
+      "next": "Start CP0 R1–R5. Preserve the C038 and #138 handoff for CP1. Return every checkpoint to independent review.",
+      "owner_roles": {
+        "developer": "implementation_and_test_code",
+        "lead": "independent_review_all_checkpoints_no_code",
+        "discipline_reviews": "separate_files_per_reviewer_and_round"
+      },
+      "documents": {
+        "plan": "src/docs/outputs/muji-relay/IMPLEMENT_PLAN.md",
+        "concept": "src/docs/outputs/muji-relay/CONCEPT.md",
+        "handoff": "src/docs/outputs/muji-relay/HANDOFF.md",
+        "prompt": "src/docs/outputs/muji-relay/PROMPT_CP0.md",
+        "review_guide": "src/docs/outputs/muji-relay/REVIEW_GUIDE.md",
+        "decisions": "src/docs/outputs/muji-relay/DECISIONS.md",
+        "chat_evidence": "src/docs/outputs/muji-relay/CHAT_EVIDENCE.md",
+        "boq_price_trace": "src/docs/outputs/muji-relay/BOQ_PRICE_TRACE.md",
+        "cp0_contract": ".planning/phases/28-engineer-ready-cad-cross-artifact/muji-relay/cp0/ACCEPTANCE_CONTRACT.md",
+        "cp0_baseline": ".planning/phases/28-engineer-ready-cad-cross-artifact/muji-relay/cp0/BASELINE_REVIEW.md"
+      },
+      "price_review": {
+        "checkpoint": "CP5",
+        "ticket": 131,
+        "items": [
+          "C045",
+          "C046"
+        ],
+        "requirements": "P1–P7",
+        "state": "NEEDS_EVIDENCE",
+        "seed_v2_items": 4462,
+        "neon_usage_verified": false,
+        "proof": "MOC source to approved price book item, frozen Run BOQ, UI and workbook with matched units, VAT and lineage. No silent fallback."
+      },
+      "ready_to_close": false
+    },
     "primary_worktree": "S:/Linux_Work/SCAFFOLD_canvas_detail",
     "primary_branch": "main",
     "head": "81aaef7ddad5e9a9e61e48c3c60fd64f4252162b",
@@ -2392,7 +2445,8 @@
     "closeout_131": {
       "state": "OPEN",
       "ready_to_close": false,
-      "current_full_receipt": "scratch/ci/receipts/131.json",
+      "current_full_receipt": null,
+      "historical_full_receipt": "scratch/ci/receipts/131.json",
       "handoff": "src/docs/outputs/ACTIVE_RELAY_BOARD.md#rf05-handoff",
       "reference_input": "Owner retained MUJI 10.50 x 10.50 m and HIP 10.50 x 11.00 m. Room studies and calibrated views pending approval.",
       "next": "Keep selected envelopes. Resolve HIP head details, load path, site soil, roof reactions and drainage. Verify actual pipe levels, wall penetrations, ODs and clearances including VENT-10. Review all calibrated views and four project Runs by ID. Finish C038-C046 and #138 gates.",

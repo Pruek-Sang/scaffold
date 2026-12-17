@@ -1,0 +1,43 @@
+# BLOCKED · Handoff สำหรับผู้พัฒนาและผู้ตรวจ CP0
+
+18 ธ.ค. 2569 ICT · แผนพร้อมเริ่ม CP0 · [บอร์ดกลาง](../ACTIVE_RELAY_BOARD.md#muji-relay) · [JSON](../ACTIVE_RELAY_BOARD.json) · [คัดลอก Prompt](PROMPT_CP0.md) · [ใบส่งครั้งแรก](../../../../.planning/phases/28-engineer-ready-cad-cross-artifact/muji-relay/cp0/r01/REVIEW_PACKET.md)
+
+**จุดรับงาน** เปิด `S:/Linux_Work/SCAFFOLD_canvas_detail` บน main อ่าน [AGENTS](../../../../AGENTS.md) → [ทางเข้าหลัก](../../../../00_START_HERE_RF05.md) → บอร์ดกับ `owner_handoff.implementation_review` ใน JSON → [แผน](IMPLEMENT_PLAN.md#cp0) → [ผลตรวจตั้งต้น](../../../../.planning/phases/28-engineer-ready-cad-cross-artifact/muji-relay/cp0/BASELINE_REVIEW.md) → [R1–R5](../../../../.planning/phases/28-engineer-ready-cad-cross-artifact/muji-relay/cp0/ACCEPTANCE_CONTRACT.md) ตรวจ HEAD กับ diff อีกครั้งก่อนเขียน
+
+**รุ่นตั้งต้นก่อนชุดเอกสาร** เครื่องและ GitHub main อยู่ที่ [cc06d81e](https://github.com/Pruek-Sang/scaffold/commit/cc06d81ee620c2a64766fb797f2b44298abdcf6b) งาน [Backend](https://app.circleci.com/workflow/6ebf3eef-1ff6-427d-8eed-313fa507f33a/job/c57809c1-6320-48f3-8540-457fb56b4afb) ล้มเหลว งานตรวจอีก 4 สถานะที่ GitHub แสดงผ่านแล้ว ผล Full ของ `81aaef7d` ใช้เฉพาะรุ่นเดิม บันทึก Obsidian และ Handoff วันที่ 17 ธ.ค. ที่ `ec280df2` มาก่อนการแก้ชุดศึกษา XYZ สอง commit
+
+## ครั้งแรกทำตรงไหน
+
+1. **เปิด job ที่ตก** ระบุ log และ SHA จริง ตรวจ [จุดเรียกและชนิดตัวเลข](../../../backend/app/services/bim_lapin/pilot_pipe_study.py#L125-L172) ทวนชนิด XYZ ที่มีอยู่ก่อนแก้ อย่าสร้างตัวหาระยะใหม่
+2. **ตรวจว่า test จับผิดได้** อ่าน [unit test](../../../backend/tests/unit/bim_lapin/test_pilot_pipe_study.py#L61-L78) คู่กับ [readback](../../../backend/tests/helpers/rf05_readback.py#L198-L203) ถ้าเอาคู่เป้าหมายออกแล้วยังผ่านจากคู่อื่น แสดงว่ายังตรวจไม่ตรงจุด ดูโจทย์บวกและลบใน R1–R5
+3. **ก่อนส่ง** แยก diff งานนี้จาก Doc Graph ที่ค้างอยู่สามไฟล์ รวมถึงไฟล์อื่นที่ไม่ได้เป็นเจ้าของ ห้าม stage ทั้ง checkout ผู้รับผิดชอบ CI ใช้ผลของ source เดียวกัน [กติกาส่งงาน](REVIEW_GUIDE.md#submit) ระบุชื่อ test, Run, หลักฐาน, ข้อที่ยังไม่ตรวจ และตำแหน่งเริ่มครั้งต่อไป
+4. **หยุดตรวจที่ CP0** เมื่อผ่านจึงทำ CP1 โดยเริ่มจากปก MUJI จอดซ้าย วัดรูปทรงก่อนวัสดุและแสง เริ่มเก็บรุ่นสมุดราคาที่ CP1–2 ผูกอุปกรณ์ใน CP3 แล้วทำ [การใช้ราคาจริง P1–P7](BOQ_PRICE_TRACE.md) ที่ CP5 ห้ามรวมงานราคาเข้า diff แก้ท่อ
+
+## ระวังการรื้อซ้ำ
+
+| อาการที่เห็น | ตรวจอะไรตั้งแต่ครั้งแรก | หลีกเลี่ยง |
+|---|---|---|
+| ภาพเว็บกับปกต่างกัน | แฮชภาพ กล้อง ตำแหน่งเสา แนวจั่ว และชิ้นส่วนจริงในผัง | ขยับเฉพาะภาพปก สร้างบ้านอีกฉาก หรือเอา PNG จาก Backend แทนหลักฐานเว็บ |
+| เพิ่มจำนวนห้องแล้วผังเดิม | ตรวจทั้งตัวจัดผัง กฎล็อก ทางเข้า ประตู และการบันทึก spec จากทั้ง 3 ช่องทาง | แก้แค่ตัวเลข ปลดล็อกทั้งหลัง หรือบังคับตำแหน่งรายหลัง |
+| เลือกผิดชิ้นหรือดาวน์โหลดผิดรุ่น | ทวน ID หลังรวมผิวตามวัสดุและบริบท project/spec/run/batch ที่ทุกทางเข้า | ใช้ชื่อวัสดุแทน ID หรือเลือก Run ล่าสุดเงียบ ๆ |
+| BOQ ไม่คิดราคา | ไล่จากเล่มที่ Run เลือก รหัส หน่วย ชนิด สถานะ ราคา และ VAT ถึง Excel | ยัดราคาปลีก เปลี่ยนสถานะทั้งเล่มหรือทำตัวคิดราคาในหน้าจอ |
+| ผลดีเฉพาะเคสตัวอย่าง | เก็บเคสตรงข้ามและค่าที่ต้องคงเดิม ทวนย้อนกลับและกรณีผิดสิทธิ์ | ทำซ้ำการทดสอบโดยไม่มีเหตุหรือลดเกณฑ์เพื่อให้ผ่าน |
+
+<a id="tickets"></a>
+
+## ตำแหน่งในคิวเดิม
+
+ตรวจ GitHub วันที่ 18 ธ.ค. 2569 พบ [#131](https://github.com/Pruek-Sang/scaffold/issues/131), [#138](https://github.com/Pruek-Sang/scaffold/issues/138), [#132](https://github.com/Pruek-Sang/scaffold/issues/132), [#133](https://github.com/Pruek-Sang/scaffold/issues/133), [#134](https://github.com/Pruek-Sang/scaffold/issues/134) และ [#135](https://github.com/Pruek-Sang/scaffold/issues/135) ยังเปิด บอร์ดนับปิด 9/15 ใบ งานเดิม 37/61 ยืนยันรูปทรง 0/12 แบบ CP0 ไม่เปลี่ยนยอดเหล่านี้
+
+## กันสับสนเรื่อง Run
+
+| แบบ | Run เดิมที่ต้องเปิดย้อนกลับได้ | Run ร่างฐานทดสอบกรอบเดิมที่ 81aaef7d |
+|---|---|---|
+| MUJI ซ้าย | `0f265e1f-76af-4ca5-adb1-93f10a95b145` | `6a5b1a7c-392b-4b94-88a5-c8983d98daeb` |
+| MUJI ขวา | `30b129f9-216e-4b45-af0c-3204920e242a` | `38cbb1c0-0f9c-4f86-8ff2-a7e6aecf2d93` |
+| HIP ซ้าย | `0f13563b-527f-4122-8846-340e65cfdf0d` | `afe1e279-674e-46ad-91d3-020ef0aa4cd2` |
+| HIP ขวา | `cdf98b75-d07c-4a76-9b70-57fb9e13e422` | `4e71affb-cce2-49a0-b3a4-73a474bbda70` |
+
+อ่านจาก `owner_handoff.pilot_baseline.cases` และ `owner_handoff.hosted_checkpoint.fixed_frame_cases` ใน JSON คงทะเบียน XY, Z และผลต้นทางเดิม แยกชุดศึกษา [c3671547](https://app.circleci.com/workflow/6259bf43-4d64-4e79-9975-6bd645a0b6f1) ของ MUJI ซ้ายที่อ้างในแผนออกจากทั้งสองชุด ยังต้องบันทึก Run โครงการหลังตรึงผังจริงสี่กรณีพร้อม SHA และเกณฑ์ C038–C046
+
+**ขอบเขตเอกสารนี้** ไม่มีการเขียนโปรแกรมหรือ test code รันชุดทดสอบ เปิด Live แก้ฐานข้อมูล หรือปิด Ticket โดยผู้จัดแผน ใช้ผล PASS, FAIL, BLOCKED เฉพาะขอบเขตที่มีหลักฐาน ผู้ตรวจหลักตรวจงานทุกครั้งที่ได้รับชุดส่งตรวจ และให้ผู้เขียนแก้ตามข้อค้นพบ

@@ -17,6 +17,8 @@
 
 ## Phase 28I Continuation
 
+- [MUJI · Active relay board and checkpoint index](outputs/ACTIVE_RELAY_BOARD.md#muji-relay) · [Implementation plan](outputs/muji-relay/IMPLEMENT_PLAN.md) · [Developer handoff](outputs/muji-relay/HANDOFF.md) · [Review guide](outputs/muji-relay/REVIEW_GUIDE.md)
+
 - [Phase 1–4 Handoff · 2026-12-12](outputs/PHASE28I_PHASE_1_4_HANDOFF_20261212.md)
 - [Phase 1–4 Walkthrough and acceptance checks](outputs/PHASE28I_PHASE_1_4_WALKTHROUGH_20261212.md)
 

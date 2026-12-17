@@ -1,8 +1,25 @@
 # SCAFFOLD — Active Multi-Agent Relay Board & Master Checklist (SSOT)
 
 <a id="rf05-handoff"></a>
+<a id="muji-relay"></a>
 
-## #131 C038 และ #138 · ผล CircleCI และกรอบนำร่อง
+## MUJI · เริ่ม CP0 ที่ #131 ก่อนรับกรอบ #138
+
+**BLOCKED · 18 ธ.ค. 2569** [Backend](https://app.circleci.com/workflow/6ebf3eef-1ff6-427d-8eed-313fa507f33a/job/c57809c1-6320-48f3-8540-457fb56b4afb) ที่ [cc06d81e](https://github.com/Pruek-Sang/scaffold/commit/cc06d81ee620c2a64766fb797f2b44298abdcf6b) ยังตก · ใบส่ง CP0/r01 เป็นฉบับร่าง ยังไม่มีรุ่นแก้ส่งตรวจ · ปิด 9/15 ใบ งานเดิม 37/61 รูปทรง 0/12 แบบ
+
+**เริ่มงาน** [คัดลอก Prompt](muji-relay/PROMPT_CP0.md) → [Handoff](muji-relay/HANDOFF.md) → [ข้อค้นพบ CP0](../../../.planning/phases/28-engineer-ready-cad-cross-artifact/muji-relay/cp0/BASELINE_REVIEW.md) → [เกณฑ์ R1–R5](../../../.planning/phases/28-engineer-ready-cad-cross-artifact/muji-relay/cp0/ACCEPTANCE_CONTRACT.md) → [ใบส่งงานรอบแรก](../../../.planning/phases/28-engineer-ready-cad-cross-artifact/muji-relay/cp0/r01/REVIEW_PACKET.md)
+
+| ผู้ใช้บอร์ด | เปิดเอกสาร |
+|---|---|
+| ผู้พัฒนา | [Implement Plan CP0–CP13](muji-relay/IMPLEMENT_PLAN.md) · [วิธีส่งงานทุก CP](muji-relay/REVIEW_GUIDE.md#submit) |
+| ผู้ตรวจหลักและผู้ตรวจร่วม | [จุดตรวจกับวิธีลงผลแยกคน](muji-relay/REVIEW_GUIDE.md) · [ตรวจราคาไปถึง BOQ และ Excel ที่ CP5](muji-relay/BOQ_PRICE_TRACE.md) |
+| ฝ่ายขาย ฝ่ายออกแบบ และผู้ตัดสินใจ | [แนวคิดและสิ่งที่จะเห็น](muji-relay/CONCEPT.md) · [ทะเบียนมติ](muji-relay/DECISIONS.md) · [หลักฐานแชท](muji-relay/CHAT_EVIDENCE.md) |
+
+ผู้พัฒนาเขียนโปรแกรมและ test code ผู้ตรวจหลักตรวจทุก CP ผู้ตรวจร่วมลงผลแยกตามรอบ ส่งกลับเมื่อหลักฐานไม่ครบ [JSON](ACTIVE_RELAY_BOARD.json) ใช้ `owner_handoff.implementation_review` สำหรับงานปัจจุบัน ส่วน `hosted_checkpoint` เก็บหลักฐานเดิม ผล Full ที่ `81aaef7d` ด้านล่างยังใช้รับรุ่นใหม่ไม่ได้
+
+---
+
+## ประวัติ #131 C038 และ #138 · ผล CircleCI และกรอบนำร่องวันที่ 17 ธ.ค. 2569
 
 **BLOCKED · #131 C038–C046 / #138** · 17 ธ.ค. 2569 22:41 ICT · งานเดิม 37/61 ข้อ ปิดแล้ว 9/15 ใบ รับรองรูปทรงแล้ว 0/12 แบบ
 
