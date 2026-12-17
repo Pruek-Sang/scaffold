@@ -2841,6 +2841,35 @@ def test_wire_sizing_upsizes_for_voltage_drop_after_ampacity_passes() -> None:
     assert within_limit is True
 
 
+@pytest.mark.parametrize("mirror", [False, True], ids=["left", "right"])
+def test_mirrored_route_centimetre_ties(mirror: bool) -> None:
+    # A 14.145 m route rounds to the even centimetre in both orientations.
+    # Keep the unrounded geometry for wire sizing and leave declared lengths alone.
+    panel = {"schema": "scaffold.service_panel_placement/1",
+             "x_m": 8.96 if mirror else 5.54, "y_m": 4.19}
+    x1, x2 = (2.075, 3.875) if mirror else (10.625, 12.425)
+    vertices = [{"room_id": "rear", "x_m": x, "y_m": y}
+                for x in (x1, x2) for y in (11.275, 13.425)]
+    base = {"room_ids": ["rear"], "current_a": 5, "wire_mm2": 2.5,
+            "wire_source_status": "derived_preliminary", "poles": 1}
+    rows = [dict(base, circuit_id="room"),
+            dict(base, circuit_id="declared", route_length_m=15.125)]
+    for y in (12.3499, 12.3501, 12.36):
+        rows.append(dict(base, circuit_id=str(y), spatial_placements=[
+            {"x_m": 2.975 if mirror else 11.525, "y_m": y}
+        ]))
+    enriched = enrich_mep_calculations_with_geometry(
+        {"electrical": {"service_panel_placement": panel, "circuits": rows}},
+        rooms=[{"id": "rear", "floor_number": 1}],
+        geom_data={"room_boundary_vertices": vertices},
+    )
+    routes = enriched["electrical"]["circuits"]
+    assert [c["route_length_m"] for c in routes] == [14.14, 15.125, 14.14, 14.15, 14.16]
+    assert routes[0]["route_source_status"] == "derived_preliminary"
+    assert routes[2]["source_ref"]["route_basis"] == "design_run_site_equipment_manhattan"
+    assert "route_length_m" not in rows[0]
+
+
 def test_geometry_enrichment_reconciles_wire_conduit_and_voltage_drop() -> None:
     calculations = {
         "electrical": {

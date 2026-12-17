@@ -144,6 +144,12 @@ def pilot_evidence(config, run, calculations, boq, mirror, *, study=False):
                    for f in floors],
         "civil": _check_structure(geometry["ancillary_geometry"], calculations["civil"]["civil_v2"]),
         "boq": _prices(run, calculations, boq), "pump_w": pump["power_w"],
+        "panel_xy_m": {k: (electrical.get("service_panel_placement") or {}).get(k) for k in ("x_m", "y_m")},
+        "circuit_routes": [
+            {k: c.get(k) for k in ("circuit_id", "room_ids", "route_length_m", "route_source_status",
+                                   "wire_mm2", "conductor_count", "conduit_size_mm", "voltage_drop_pct")}
+            for c in electrical["circuits"]
+        ],
         "main_a": electrical["main_breaker_a"], "main_current_a": electrical["main_current_a"],
         "solar_intent": calculations["solar"]["intent"], "riser": risers,
         "missing_z": sum(row["missing_z"] for row in routes["rows"] if row["length_basis"] != "schematic_riser"),

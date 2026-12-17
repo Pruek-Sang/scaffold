@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
+from decimal import ROUND_HALF_EVEN, Decimal
 from typing import Any, Sequence
 
 from app.services.calculators.conduit_sizer import select_conduit
@@ -31,13 +32,15 @@ def enrich_mep_calculations_with_geometry(
     if not isinstance(electrical, dict) or not isinstance(geom_data, dict):
         return enriched
 
-    vertices_by_room: dict[str, list[tuple[float, float]]] = {}
+    # Preserve half-centimetre ties on reflected plans. Use the recorded
+    # decimal metres for distances and round only the reported length.
+    vertices_by_room: dict[str, list[tuple[Decimal, Decimal]]] = {}
     for vertex in geom_data.get("room_boundary_vertices", []):
         room_id = str(_value(vertex, "room_id", ""))
         if not room_id:
             continue
         vertices_by_room.setdefault(room_id, []).append(
-            (float(_value(vertex, "x_m", 0.0)), float(_value(vertex, "y_m", 0.0)))
+            (Decimal(str(_value(vertex, "x_m", 0.0))), Decimal(str(_value(vertex, "y_m", 0.0))))
         )
     if not vertices_by_room:
         return enriched
@@ -53,7 +56,7 @@ def enrich_mep_calculations_with_geometry(
     all_points = [point for points in vertices_by_room.values() for point in points]
     panel = electrical.get("service_panel_placement")
     if isinstance(panel, dict) and panel.get("schema") == "scaffold.service_panel_placement/1":
-        panel_point = (float(panel["x_m"]), float(panel["y_m"]))
+        panel_point = (Decimal(str(panel["x_m"])), Decimal(str(panel["y_m"])))
         panel_basis = "frozen_ground_floor_wall_anchor"
     else:
         panel_point = (min(point[0] for point in all_points), min(point[1] for point in all_points))
@@ -70,7 +73,7 @@ def enrich_mep_calculations_with_geometry(
         route_target_room_ids = list(room_ids)
         spatial = circuit.get("spatial_placements", [])
         if spatial:
-            targets = [(float(row["x_m"]), float(row["y_m"])) for row in spatial]
+            targets = [(Decimal(str(row["x_m"])), Decimal(str(row["y_m"]))) for row in spatial]
             route_target_room_ids = []
         if not targets:
             floor_number = int(circuit.get("floor_number", 1) or 1)
@@ -84,7 +87,7 @@ def enrich_mep_calculations_with_geometry(
             for target in targets
         )
         floor_number = int(circuit.get("floor_number", 1) or 1)
-        route_length = max(1.0, horizontal + max(floor_number - 1, 0) * 3.0)
+        route_metres = max(Decimal(1), horizontal + max(floor_number - 1, 0) * 3)
         current = float(circuit.get("current_a", 0.0) or 0.0)
         wire_size = float(circuit.get("wire_mm2", 0.0) or 0.0)
         is_three_phase = int(circuit.get("poles", 1) or 1) >= 3
@@ -103,7 +106,7 @@ def enrich_mep_calculations_with_geometry(
         minimum_wire = declared_minimum_branch_conductor_size(circuit)
         wire_result = resolve_route_wire_sizing(
             current,
-            length_m=route_length,
+            length_m=float(route_metres),
             requested_wire_size_mm2=(
                 wire_size
                 if wire_source_status in {"user_provided", "needs_data"}
@@ -158,7 +161,9 @@ def enrich_mep_calculations_with_geometry(
         circuit["conduit_size_mm"] = conduit_size
         circuit["conduit_fill_pct"] = round(fill_pct, 2)
         circuit["conduit_within_limit"] = conduit_within_limit
-        circuit["route_length_m"] = round(route_length, 2)
+        circuit["route_length_m"] = float(
+            route_metres.quantize(Decimal("0.01"), rounding=ROUND_HALF_EVEN)
+        )
         circuit["voltage_drop_pct"] = wire_result.voltage_drop_pct
         circuit["voltage_drop_status"] = (
             "PASS" if wire_result.voltage_drop_within_limit else "FAIL"
