@@ -701,9 +701,10 @@ async def test_muji_review_is_explicit_and_records_measured_area(
     assert {r["room_id"]: r["net_area_m2"] for r in canvas["floors"][0]["rooms"]} == areas
     parking = next(r for r in canvas["floors"][0]["rooms"] if r["room_type"] == "parking")
     assert parking["area_m2"] != parking["net_area_m2"] == 17.7975
-    from tests.helpers.rf05_readback import pilot_evidence
+    from tests.helpers.rf05_readback import pilot_evidence, read_pilot_coordination
 
-    pilot_evidence(pytestconfig, run, calculations, boq, mirror)
+    coordination = await read_pilot_coordination(test_session, run, pytestconfig)
+    pilot_evidence(pytestconfig, run, calculations, boq, mirror, coordination=coordination)
 
 
 @pytest.mark.asyncio
@@ -841,7 +842,7 @@ async def _frame_readback(
     }
     from tests.helpers.rf05_readback import read_pilot_coordination
 
-    coordination = await read_pilot_coordination(test_session, run) if fixed else None
+    coordination = await read_pilot_coordination(test_session, run, pytestconfig) if fixed else None
     pilot_evidence(pytestconfig, run, results, boq, mirror, study=True, coordination=coordination)
 
 

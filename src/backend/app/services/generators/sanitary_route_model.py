@@ -410,7 +410,11 @@ def build_sanitary_route_model(input_data: GeneratorInput) -> SanitaryRouteModel
             raise SanitaryRouteModelError("Pilot stack conflicts with project routing inputs")
         hosts = [{"room_id": f.room_id, "floor_number": f.floor_number, "fixture_type": f.fixture_type}
                  for f in fixtures]
-        if draft_axis != common_wc_axis(input_data.spec_json, {"fixtures": hosts}):
+        proof = common_wc_axis(
+            input_data.spec_json, {"fixtures": hosts, "route_constraints": constraints},
+            screen_vent=draft_axis.get("schema") == "scaffold.pilot_wc_axis/2",
+        )
+        if draft_axis != proof:
             raise SanitaryRouteModelError("Pilot stack differs from frozen WC hosts or structural projection")
         handedness = -1.0 if draft_axis["mirror_x"] else 1.0
         stack_nodes = [replace(s, x_m=draft_axis["x_m"], y_m=draft_axis["y_m"]) for s in stack_nodes]
@@ -442,13 +446,14 @@ def build_sanitary_route_model(input_data: GeneratorInput) -> SanitaryRouteModel
                 source_notes.append("The draft ground stack moved to an unobstructed footing-plan corridor.")
     stack_by_floor = {node.floor_number: node for node in stack_nodes}
     highest_floor = max(stack_by_floor)
+    vent_y = ((draft_axis or {}).get("vent") or {}).get("y_m")
     vent_nodes = [
         SanitaryNode(
             node_id=f"VENT-F{stack.floor_number:02d}",
             node_type="vent_to_roof" if stack.floor_number == highest_floor else "vent_riser",
             label="Vent to roof" if stack.floor_number == highest_floor else "Vent riser",
             x_m=stack.x_m,
-            y_m=stack.y_m + 1.0,
+            y_m=stack.y_m + 1.0 if vent_y is None else vent_y,
             floor_number=stack.floor_number,
             source_status=stack.source_status,
         )

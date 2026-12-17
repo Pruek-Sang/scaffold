@@ -107,7 +107,36 @@ def _prices(run, calculations, boq):
             "rows": register}
 
 
-async def read_pilot_coordination(session, run):
+def _pilot_views(config, scene, pilot):
+    """Preserve matched camera parameters and PNGs from each independent database read."""
+    if os.environ.get("CIRCLECI") != "true":
+        return {}
+    from app.services.bim_lapin.preview_renderer import render_scene_preview_png
+
+    directory = Path(config.getoption("xmlpath")).resolve().parent
+    family = pilot["archetype_id"]
+    hip = family == "SC-2F-HIP"
+    side = "right" if pilot["mirror_x"] else "left"
+    kind = "fixed" if pilot.get("frame_study") else "catalog"
+    views = {}
+    for view, azimuth, elevation, cut in (
+        ("front", -115 if pilot["mirror_x"] else -65, 15, None),
+        ("cut", -90, 72, 4.2 if hip else 1.8),
+    ):
+        bounds = ((1., 2., -.4), (13.5, 15., cut if cut else (10. if hip else 6.)))
+        camera = dict(azimuth_deg=azimuth, elevation_deg=elevation, cut_z_m=cut,
+                      show_roof=cut is None, show_site=False, fit_bounds_m=bounds,
+                      width=920, height=630, supersample=1)
+        data = render_scene_preview_png(scene, **camera)
+        assert data.startswith(b"\x89PNG\r\n\x1a\n")
+        path = directory / f"rf05-{family}-{side}-{kind}-{view}.png"
+        with path.open("xb") as out:
+            out.write(data)
+        views[view] = dict(camera=camera, file=path.name, sha256=hashlib.sha256(data).hexdigest())
+    return views
+
+
+async def read_pilot_coordination(session, run, config):
     """Compile the export scene from persisted rows and preserve each pending leg."""
     from uuid import UUID
 
@@ -135,12 +164,26 @@ async def read_pilot_coordination(session, run):
         pipe = pipes[item["pipe_id"]]
         assert item["missing_vertices"] and item["leg"] < len(pipe["points"]) - 1
         assert all(pipe["points"][i][2] is None for i in item["missing_vertices"])
+    endpoints = {}
     if source.spec_json.get("pilot_wc_axis"):
         axis = source.spec_json["pilot_wc_axis"]
         replay = build_sanitary_route_model(source)
         soil, = (seg for seg in replay.segments if seg.system_class == "soil" and seg.is_interfloor_riser)
         assert soil.points[0] == soil.points[-1] == (axis["x_m"], axis["y_m"])
-    return {"review": review, "pipes": [{"id": k, "points": v["points"]} for k, v in sorted(pipes.items())]}
+        risers = [s for s in replay.segments if s.is_interfloor_riser]
+        assert len(risers) == 3 and {s.system_class for s in risers} == {"soil", "vent", "supply"}
+        for seg in risers:
+            assert seg.points[0] == seg.points[-1]
+            endpoints[seg.system_class] = [seg.points[0], seg.points[-1]]
+        assert endpoints["vent"][0] == (axis["x_m"], axis["vent"]["y_m"])
+        assert axis["y_m"] < axis["vent"]["y_m"] < axis["y_m"] + 1
+        assert pipes["VENT-01"]["points"][-1][:2] == endpoints["vent"][0]
+        assert not any(item["category"] == "beams" and item["pipe_id"] == "VENT-01"
+                       for item in review["pending_z_projections"])
+    fields = ("id", "points", "floor_id", "system", "dn_mm", "source_id")
+    return {"review": review, "riser_xy_m": endpoints, "storeys": scene["storeys"],
+            "views": _pilot_views(config, scene, source.spec_json["brief_configuration"]["pilot_layout"]),
+            "pipes": [{k: v[k] for k in fields} for _, v in sorted(pipes.items())]}
 
 
 def pilot_evidence(config, run, calculations, boq, mirror, *, study=False, coordination=None):

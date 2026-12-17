@@ -4,7 +4,7 @@ from __future__ import annotations
 import math
 from typing import Any
 
-from shapely import LineString, Point, Polygon, box, union_all
+from shapely import LineString, Point, Polygon, box, get_parts, union_all
 from shapely.errors import GEOSException
 from shapely.geometry.base import BaseGeometry
 
@@ -72,7 +72,45 @@ def _common_area(
             [room_id for _, room_id in sorted(seen)])
 
 
-def common_wc_axis(snapshot: dict[str, Any], sanitary: dict[str, Any]) -> dict[str, Any] | None:
+def _screen_vent(
+    point: Point, area: BaseGeometry, obstacles: BaseGeometry, rules: dict[str, Any],
+) -> dict[str, Any]:
+    """Screen the connected part of the existing one-metre vent offset.
+
+    A nominal envelope can veto a draft. It cannot establish the outside
+    diameter, fitting space, permitted penetrations or actual clearances.
+    """
+    pending = {"status": "NEEDS_EVIDENCE", "reason": "no_connected_nominal_corridor"}
+    soil = _number(rules["soil_diameter_mm"]) / 2000
+    vent = _number(rules["vent_diameter_mm"]) / 2000
+    if min(soil, vent) <= 0:
+        raise ValueError("Nonpositive nominal diameter")
+    if min(area.boundary.distance(point), obstacles.distance(point)) <= soil + 1e-9:
+        return dict(pending, reason="nominal_soil_envelope_obstructed")
+    reach = LineString([(point.x, point.y), (point.x, point.y + 1.0)])
+    free = area.difference(obstacles)
+    spans = [s for s in get_parts(reach.intersection(free)) if s.length > 0 and s.covers(point)]
+    if len(spans) != 1:
+        return pending
+    span = spans[0]
+    # Keep the preferred offset when clear. Otherwise centre the vent
+    # between the stack and the first boundary, never jump a beam.
+    for y in (point.y + 1, point.y + span.length / 2):
+        candidate = Point(point.x, round(y, 4))
+        if (not span.covers(candidate) or point.distance(candidate) <= soil + vent + 1e-9
+                or free.boundary.distance(candidate) <= vent + 1e-9):
+            continue
+        return {"status": "derived_preliminary", "y_m": candidate.y,
+                "connected_span_m": round(span.length, 6),
+                "soil_dn_mm": rules["soil_diameter_mm"], "vent_dn_mm": rules["vent_diameter_mm"],
+                "distance_to_structure_xy_m": round(candidate.distance(obstacles), 6),
+                "installation_status": "NEEDS_EVIDENCE"}
+    return pending
+
+
+def common_wc_axis(
+    snapshot: dict[str, Any], sanitary: dict[str, Any], *, screen_vent: bool = False,
+) -> dict[str, Any] | None:
     """Propose a shared lower wet-wall axis for a new fixed-frame study only.
 
     Anchor at the existing service inset in template coordinates. Require a
@@ -118,7 +156,7 @@ def common_wc_axis(snapshot: dict[str, Any], sanitary: dict[str, Any]) -> dict[s
         obstacles = union_all([p for _, p in _footprints(ancillary, {1, 2})])
         if obstacles.intersects(point):
             return None
-        return {
+        result: dict[str, Any] = {
             "schema": "scaffold.pilot_wc_axis/1", "source_spec_id": geometry["spec_id"],
             "basis": "lower_wc_service_inset", "status": "derived_preliminary",
             "room_ids": [key for _, key in selected], "mirror_x": pilot["mirror_x"],
@@ -126,6 +164,10 @@ def common_wc_axis(snapshot: dict[str, Any], sanitary: dict[str, Any]) -> dict[s
             "distance_to_room_edge_xy_m": round(point.distance(area.boundary), 6),
             "installation_status": "NEEDS_EVIDENCE",
         }
+        if screen_vent:
+            result["schema"] = "scaffold.pilot_wc_axis/2"
+            result["vent"] = _screen_vent(point, area, obstacles, sanitary["route_constraints"])
+        return result
     except (KeyError, TypeError, ValueError, GEOSException):
         return None
 

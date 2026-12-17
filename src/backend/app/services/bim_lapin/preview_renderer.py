@@ -739,6 +739,7 @@ def render_scene_preview_png(
     show_site: bool = True,
     supersample: int = 2,
     coordination_view: str | None = None,
+    fit_bounds_m: tuple[tuple[float, float, float], tuple[float, float, float]] | None = None,
 ) -> bytes:
     """Render a compiled `scaffold.bim_3d_scene/1` scene to crisp PNG bytes (zero Blender)."""
     ss = max(1, min(2, int(supersample)))
@@ -813,6 +814,14 @@ def render_scene_preview_png(
         fit_v = np.array(non_site, dtype=np.float64)
     if overlay_points:
         fit_v = np.asarray(non_site + overlay_points, dtype=np.float64)
+    if fit_bounds_m is not None:
+        # A common world box keeps the scale and centre fixed across design alternatives.
+        from itertools import product
+
+        low, high = fit_bounds_m
+        if not all(math.isfinite(a) and math.isfinite(b) and b > a for a, b in zip(low, high, strict=True)):
+            raise ValueError("Preview bounds require finite, increasing coordinates")
+        fit_v = np.asarray(list(product(*zip(low, high, strict=True))), dtype=np.float64)
     center = (fit_v.min(axis=0) + fit_v.max(axis=0)) / 2.0
     rel_fit = fit_v - center
     px_fit = rel_fit @ right

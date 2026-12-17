@@ -66,6 +66,23 @@ def test_common_axis_preserves_provided_data_and_rejects_obstacles(mirror):
     point = common_wc_axis(snapshot, sanitary)
     assert point["x_m"] == (12.265 if mirror else 2.235) and point["y_m"] == 12.825
     assert snapshot == saved and "z_m" not in point
+    assert "vent" not in point
+    rules = {"soil_diameter_mm": 100, "vent_diameter_mm": 50}
+    screened = dict(sanitary, route_constraints=rules)
+    # A nominal envelope tangent to the rear net edge must move inward.
+    axis = common_wc_axis(snapshot, screened, screen_vent=True)
+    assert axis["vent"]["y_m"] == pytest.approx(13.325)
+    assert axis["vent"]["installation_status"] == "NEEDS_EVIDENCE"
+    assert saved == snapshot
+    blocked = deepcopy(snapshot)
+    beam = blocked["architecture_geometry"]["ancillary_geometry"]["beams_v2"][1]
+    beam.update(start_y_m=13.4, end_y_m=13.4)
+    axis = common_wc_axis(blocked, screened, screen_vent=True)
+    assert axis["vent"]["y_m"] == pytest.approx(13.0625)
+    rules["soil_diameter_mm"] = 400
+    axis = common_wc_axis(snapshot, screened, screen_vent=True)
+    assert axis["vent"]["reason"] == "nominal_soil_envelope_obstructed"
+    assert axis["vent"].get("y_m") is None
     for key in ("riser_zones", "pipe_routes", "route_measurements"):
         assert common_wc_axis(snapshot, {**sanitary, key: [{"id": "explicit"}]}) is None
     assert common_wc_axis(snapshot, dict(sanitary, route_constraints={"wastewater_terminal": {"x_m": 1}})) is None

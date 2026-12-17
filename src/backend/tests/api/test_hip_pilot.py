@@ -197,9 +197,10 @@ async def test_hip_pair(
     with pytest.raises(SiteInputError, match="Beam intrudes"):
         verify_hip_plan(bad, ledger)
     if not minimum:
-        from tests.helpers.rf05_readback import pilot_evidence
+        from tests.helpers.rf05_readback import pilot_evidence, read_pilot_coordination
 
-        pilot_evidence(pytestconfig, run, results, boq, mirror)
+        coordination = await read_pilot_coordination(test_session, run, pytestconfig)
+        pilot_evidence(pytestconfig, run, results, boq, mirror, coordination=coordination)
 
 
 def test_hip_stretch_and_reflection():

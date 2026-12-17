@@ -1260,7 +1260,7 @@ async def execute_design_run(
             runtime_snapshot["hip_plan_review"] = verify_hip_plan(
                 runtime_snapshot[ARCHITECTURE_SNAPSHOT_KEY], pilot_config["pilot_area_ledger"]
             )
-            draft_axis = common_wc_axis(runtime_snapshot, calc_dict.get("sanitary") or {})
+            draft_axis = common_wc_axis(runtime_snapshot, calc_dict.get("sanitary") or {}, screen_vent=True)
             if draft_axis is not None:
                 runtime_snapshot["pilot_wc_axis"] = draft_axis
         if draft and "brief_parking_clearance" in runtime_snapshot:
@@ -1614,6 +1614,13 @@ async def execute_design_run(
                 "ยังไม่ได้รับอนุมัติให้ใช้แทนผังเดิมหรือใช้ก่อสร้าง"
             )
         route_register = (calc_dict.get("sanitary") or {}).get("route_measurements") or {}
+        vent_screen = (runtime_snapshot.get("pilot_wc_axis") or {}).get("vent")
+        if vent_screen:
+            all_warnings.append(
+                "แนวท่ออากาศเป็นเพียงแบบร่างตามขนาดระบุ ยังต้องยืนยันขนาดภายนอก ข้อต่อ ช่องทะลุ และระดับจริง"
+                if vent_screen.get("y_m") is not None else
+                "ไม่พบแนวท่ออากาศร่วมที่ผ่านการคัดกรอง แนวเดิมในผังยังรอตรวจสอบ"
+            )
         for segment_id, review in sorted(route_register.get("soil_riser_review", {}).items()):
             offset = review["offset_xy_m"]
             all_warnings.append(
