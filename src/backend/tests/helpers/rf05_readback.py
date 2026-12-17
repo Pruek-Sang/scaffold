@@ -3,12 +3,11 @@ from collections import defaultdict
 from decimal import Decimal
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 
 import pytest
-
-from tests.integration.test_phase28h_design_run_roundtrip import _assert_boq_truth
 
 
 def _hash(data):
@@ -78,6 +77,8 @@ def _check_structure(ancillary, cv):
 
 
 def _prices(run, calculations, boq):
+    from tests.integration.test_phase28h_design_run_roundtrip import _assert_boq_truth
+
     _assert_boq_truth(boq)
     summary = run["result_summary"]
     lines = calculations["boq"]["items"]
@@ -134,6 +135,90 @@ def _pilot_views(config, scene, pilot):
             out.write(data)
         views[view] = dict(camera=camera, file=path.name, sha256=hashlib.sha256(data).hexdigest())
     return views
+
+
+def coplanar_band_conflicts(study, floor_id, band):
+    """Return verified non-endpoint vent/supply conflicts on the coplanar floor band."""
+    from app.services.bim_lapin.axis_distances import segment_distance
+
+    assert band["stacked_fit"] is False
+    assert band["reason"] == "no_two_lane_band" and band["free_band_m"] < 0.
+    assert band["vent"] == band["supply"]
+    band_z = float(band["vent"])
+    axes = {ax["id"]: ax for ax in study["axes"]}
+    assert len(axes) == len(study["axes"])
+    band_axes = [
+        ax for ax in study["axes"]
+        if ax.get("floor_id") == floor_id and not ax.get("cross_storey")
+        and ax["system"] in {"vent", "supply"}
+    ]
+    assert {ax["system"] for ax in band_axes} == {"vent", "supply"}
+    for ax in band_axes:
+        assert all(pt[2] == pytest.approx(band_z) for pt in ax["points"])
+    matches = []
+    for pair in study["pipe_pairs"]["nominal_candidates"]:
+        ids = pair["pipe_ids"]
+        legs = pair["legs"]
+        witnesses = pair["witnesses_m"]
+        assert len(ids) == len(legs) == len(witnesses) == 2
+        ax0, ax1 = axes[ids[0]], axes[ids[1]]
+        if (ax0.get("floor_id") != floor_id or ax1.get("floor_id") != floor_id
+                or ax0.get("cross_storey") or ax1.get("cross_storey")):
+            continue
+        if {ax0["system"], ax1["system"]} != {"vent", "supply"}:
+            continue
+        if pair["shared_endpoint"]:
+            continue
+        assert pair["status"] == "REVIEW_CONNECTION_OR_CONFLICT"
+        assert pair["nominal_radius_sum_m"] == pytest.approx((ax0["dn_mm"] + ax1["dn_mm"]) / 2000)
+        w0 = (float(witnesses[0][0]), float(witnesses[0][1]), float(witnesses[0][2]))
+        w1 = (float(witnesses[1][0]), float(witnesses[1][1]), float(witnesses[1][2]))
+        assert pair["axis_gap_m"] == pytest.approx(math.dist(w0, w1))
+        assert pair["axis_gap_m"] <= pair["nominal_radius_sum_m"] + 1e-9
+        for ax, leg, witness in ((ax0, legs[0], w0), (ax1, legs[1], w1)):
+            assert 0 <= leg < len(ax["points"]) - 1
+            assert witness[2] == pytest.approx(band_z)
+            a = (float(ax["points"][leg][0]), float(ax["points"][leg][1]), float(ax["points"][leg][2]))
+            b = (float(ax["points"][leg + 1][0]), float(ax["points"][leg + 1][1]), float(ax["points"][leg + 1][2]))
+            assert segment_distance(witness, witness, a, b)[0] <= 1e-9
+        if pair["axis_gap_m"] <= 1e-9:
+            shared_end = all(
+                any(
+                    math.dist(w0, (float(pt[0]), float(pt[1]), float(pt[2]))) <= 1e-9
+                    for pt in (ax["points"][0], ax["points"][-1])
+                )
+                for ax in (ax0, ax1)
+            )
+            assert not shared_end
+        matches.append(pair)
+    return matches
+
+
+def assert_coplanar_band_targets(study, floor_id, band, expected_targets, shared_endpoint_pairs=()):
+    """Verify exact upper-floor vent/supply target conflicts regardless of pair order."""
+    conflicts = coplanar_band_conflicts(study, floor_id, band)
+    assert conflicts
+    by_pair = {frozenset(pair["pipe_ids"]): pair for pair in conflicts}
+    assert len(by_pair) == len(conflicts)
+    axes = {ax["id"]: ax for ax in study["axes"]}
+    for (first_id, second_id), expected_legs, expected_xyz in expected_targets:
+        key = frozenset((first_id, second_id))
+        assert key in by_pair, f"Missing target coplanar conflict {sorted(key)} on floor {floor_id}"
+        pair = by_pair[key]
+        leg_by_id = dict(zip(pair["pipe_ids"], pair["legs"], strict=True))
+        witness_by_id = dict(zip(pair["pipe_ids"], pair["witnesses_m"], strict=True))
+        assert {axes[first_id]["system"], axes[second_id]["system"]} == {"vent", "supply"}
+        assert axes[first_id]["floor_id"] == axes[second_id]["floor_id"] == floor_id
+        assert leg_by_id[first_id] == expected_legs[0]
+        assert leg_by_id[second_id] == expected_legs[1]
+        assert witness_by_id[first_id] == pytest.approx(expected_xyz)
+        assert witness_by_id[second_id] == pytest.approx(expected_xyz)
+    all_by_pair = {frozenset(pair["pipe_ids"]): pair for pair in study["pipe_pairs"]["nominal_candidates"]}
+    for first_id, second_id in shared_endpoint_pairs:
+        key = frozenset((first_id, second_id))
+        assert key not in by_pair
+        assert key in all_by_pair and all_by_pair[key]["shared_endpoint"] is True
+    return conflicts
 
 
 async def read_pilot_coordination(session, run, config):
@@ -196,11 +281,29 @@ async def read_pilot_coordination(session, run, config):
         assert not measured["unresolved_axes"], measured["unresolved_axes"]
         assert not study["unresolved_risers"]
         if endpoints:
-            upper = study["designs"][scene["storeys"][-1]["id"]]["band"]
-            assert upper["stacked_fit"] is False
-            assert upper["reason"] == "no_two_lane_band" and upper["free_band_m"] < 0.
-            assert upper["vent"] == upper["supply"]
-            assert any(not pair["shared_endpoint"] for pair in study["pipe_pairs"]["nominal_candidates"])
+            upper_floor_id = scene["storeys"][-1]["id"]
+            upper = study["designs"][upper_floor_id]["band"]
+            axes = {ax["id"]: ax for ax in study["axes"]}
+            band_z = upper["vent"]
+            s7, v10 = axes["SUPPLY-07"]["points"], axes["VENT-10"]["points"]
+            s10, v12 = axes["SUPPLY-10"]["points"], axes["VENT-12"]["points"]
+            vroof = axes["VENT-ROOF-OFFSET"]["points"]
+            assert s10[1][0] == pytest.approx(v12[1][0])
+            y_lo = max(min(s10[1][1], s10[2][1]), min(v12[1][1], v12[2][1]))
+            y_hi = min(max(s10[1][1], s10[2][1]), max(v12[1][1], v12[2][1]))
+            assert y_hi > y_lo
+            expected_targets = [
+                (("SUPPLY-07", "VENT-10"), (1, 2), (s7[1][0], v10[2][1], band_z)),
+                (("SUPPLY-10", "VENT-12"), (1, 1), (s10[1][0], (y_lo + y_hi) / 2, band_z)),
+                (("SUPPLY-07", "VENT-ROOF-OFFSET"), (2, 1), (vroof[1][0], s7[2][1], band_z)),
+            ]
+            assert_coplanar_band_targets(
+                study,
+                upper_floor_id,
+                upper,
+                expected_targets,
+                shared_endpoint_pairs=(("SUPPLY-06", "VENT-06"), ("SUPPLY-07", "VENT-07"), ("SUPPLY-08", "VENT-08")),
+            )
         assert measured["xyz_leg_solid_tests"] > 0
         assert study["source_xy_rows"] == study["matched_xy_rows"] == len(review["pending_z_projections"])
         assert study["source_xy_pairs"] == study["matched_xy_pairs"] > 0
@@ -213,7 +316,6 @@ async def read_pilot_coordination(session, run, config):
                 assert len(ax["points"]) == 2 and ax["id"] in review["schematic_risers"]
                 assert ax["points"][0][:2] == ax["points"][1][:2]
             if ax["method"] == "signed_grade":
-                import math
                 from itertools import pairwise
 
                 rise, run_length = map(float, ax["slope"].split(":"))

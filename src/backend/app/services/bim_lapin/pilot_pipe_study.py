@@ -6,7 +6,7 @@ from itertools import combinations, pairwise
 import math
 from typing import Any
 
-from .axis_distances import segment_distance
+from .axis_distances import XYZ, segment_distance
 from .pipe_axis_review import _structural_prisms, screen_pipe_axes
 
 VERSION = "scaffold.pilot_pipe_axes/1"
@@ -122,8 +122,34 @@ def _floor_design(scene: Row, floor: Row, pipes: list[Row], route: dict[str, Row
     return data
 
 
-def _station(a: tuple, b: tuple, x: tuple, length: float) -> float:
-    return sum((x[k]-a[k])*(b[k]-a[k]) for k in range(3)) / length**2
+def _xyz(point: Any) -> XYZ | None:
+    """Convert a complete 3-D coordinate to XYZ without substituting missing levels."""
+    if len(point) != 3:
+        return None
+    x, y, z = point
+    if x is None or y is None or z is None:
+        return None
+    if any(type(v) not in (int, float) or not math.isfinite(v) for v in (x, y, z)):
+        raise ValueError("Invalid pipe coordinate")
+    return float(x), float(y), float(z)
+
+
+def _station(a: XYZ, b: XYZ, x: XYZ, length: float) -> float:
+    if length <= 0 or not math.isfinite(length):
+        raise ValueError("Segment length must be positive")
+    return (
+        (x[0] - a[0]) * (b[0] - a[0])
+        + (x[1] - a[1]) * (b[1] - a[1])
+        + (x[2] - a[2]) * (b[2] - a[2])
+    ) / (length * length)
+
+
+def _is_endpoint(point: XYZ, row: Row) -> bool:
+    for raw in (row["points"][0], row["points"][-1]):
+        end_pt = _xyz(raw)
+        if end_pt is not None and math.dist(point, end_pt) <= 1e-9:
+            return True
+    return False
 
 
 def _pipes_in_proximity(pipes: list[Row]) -> Row:
@@ -136,30 +162,32 @@ def _pipes_in_proximity(pipes: list[Row]) -> Row:
         radius_sum = (first["dn_mm"] + second["dn_mm"]) / 2000
         for i, (a, b) in enumerate(pairwise(first["points"])):
             for j, (c, d) in enumerate(pairwise(second["points"])):
-                if any(point[2] is None for point in (a, b, c, d)):
+                p_a, p_b, p_c, p_d = _xyz(a), _xyz(b), _xyz(c), _xyz(d)
+                if p_a is None or p_b is None or p_c is None or p_d is None:
                     missing += 1
                     continue
                 tested += 1
-                distance, p, q = segment_distance(a, b, c, d)
+                distance, p, q = segment_distance(p_a, p_b, p_c, p_d)
                 if best is None or distance < best[0]:
                     best = (distance, i, j, p, q)
                 if distance > radius_sum + 1e-9:
                     continue
                 # Do not let a common stack endpoint mask a second crossing or
                 # a coincident length. Test the midpoint of collinear overlap.
-                length = math.dist(a, b)
+                length = math.dist(p_a, p_b)
                 if length > 0 and distance <= 1e-9:
-                    start, end = sorted((_station(a, b, c, length), _station(a, b, d, length)))
+                    start, end = sorted((_station(p_a, p_b, p_c, length), _station(p_a, p_b, p_d, length)))
                     left, right = max(0., start), min(1., end)
                     if right - left > 1e-9:
-                        t = (left + right)/2
-                        mid = (a[0]+t*(b[0]-a[0]), a[1]+t*(b[1]-a[1]), a[2]+t*(b[2]-a[2]))
-                        if segment_distance(mid, mid, c, d)[0] <= 1e-9:
+                        t = (left + right) / 2
+                        mid: XYZ = (
+                            p_a[0] + t * (p_b[0] - p_a[0]),
+                            p_a[1] + t * (p_b[1] - p_a[1]),
+                            p_a[2] + t * (p_b[2] - p_a[2]),
+                        )
+                        if segment_distance(mid, mid, p_c, p_d)[0] <= 1e-9:
                             p = q = mid
-                joined = distance <= 1e-9 and all(
-                    any(pt[2] is not None and math.dist(p, pt) <= 1e-9 for pt in (row["points"][0], row["points"][-1]))
-                    for row in (first, second)
-                )
+                joined = distance <= 1e-9 and _is_endpoint(p, first) and _is_endpoint(p, second)
                 if not joined and (interior is None or distance < interior[0]):
                     interior = (distance, i, j, p, q)
         if best is None or best[0] > radius_sum + 1e-9:

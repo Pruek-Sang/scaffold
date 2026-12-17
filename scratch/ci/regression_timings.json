@@ -101,7 +101,11 @@
         "tests/unit/bim_lapin/test_pilot_pipe_study.py::test_metric_witness_over_void_and_inside_vertical_face",
         "tests/unit/bim_lapin/test_pilot_pipe_study.py::test_skew_parallel_risers_and_grade_direction",
         "tests/unit/bim_lapin/test_pilot_pipe_study.py::test_preserve_partial_axis_and_missing_direction",
-        "tests/unit/bim_lapin/test_pilot_pipe_study.py::test_shallow_band_preserves_failed_stack_and_checks_shared_run"
+        "tests/unit/bim_lapin/test_pilot_pipe_study.py::test_shallow_band_preserves_failed_stack_and_checks_shared_run",
+        "tests/unit/bim_lapin/test_pilot_pipe_study.py::test_station_projection_types_zero_length_and_real_zero_z",
+        "tests/unit/bim_lapin/test_pilot_pipe_study.py::test_proximity_separates_partial_reversed_overlap_parallel_and_endpoint_plus_crossing",
+        "tests/unit/bim_lapin/test_pilot_pipe_study.py::test_hip_upper_band_readback_matches_both_hands_and_pair_order",
+        "tests/unit/bim_lapin/test_pilot_pipe_study.py::test_hip_upper_band_readback_rejects_distractors_when_target_removed"
       ],
       "seconds": {
         "tests/api/test_ai_governance.py": 5.59,
