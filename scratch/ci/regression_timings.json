@@ -37,7 +37,8 @@
         "tests/calculators/test_boq.py::test_cp5_rebar_db12_moc_ton_to_kg_trace_and_unpriced_stays_null",
         "tests/calculators/test_boq.py::test_cp5_ppr_conversion_basis_and_spec_mismatch_guards",
         "tests/calculators/test_boq.py::test_cp5_rejects_unverified_missing_vat_and_labor_or_factor_f_double_count",
-        "tests/calculators/test_boq.py::test_cp5_same_price_book_revision_comparison_isolates_quantity_delta"
+        "tests/calculators/test_boq.py::test_cp5_same_price_book_revision_comparison_isolates_quantity_delta",
+        "tests/unit/bim_lapin/test_viewer_scene.py::test_cp6_viewer_response_emits_per_element_triangle_ranges_for_merged_surfaces"
       ],
       "seconds": {
         "tests/api/test_brief_configuration.py::test_canvas_rejects_mismatched_pilot_measurements": 0.011,

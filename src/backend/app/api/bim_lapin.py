@@ -89,13 +89,40 @@ def _viewer_response(scene: dict[str, Any], project_id: UUID) -> JSONResponse:
         "gable_walls", "roof_planes", "roof_fascia", "roof_soffit", "parapet_walls",
     )}
     surfaces: dict[str, list[float]] = {}
+    element_ranges: dict[str, list[dict[str, Any]]] = {}
+    tri_counts: dict[str, int] = {}
     for model, is_roof in ((scene, False), (roof, True)):
+        meta_by_oid: dict[int, dict[str, str | None]] = {}
         tris, _ = _build_scene_mesh(
-            model, mode="cover_shaded", show_roof=is_roof, show_site=False, show_furniture=False,
+            model,
+            mode="cover_shaded",
+            show_roof=is_roof,
+            show_site=False,
+            show_furniture=False,
+            element_meta_out=meta_by_oid,
         )
-        for a, b, c, style, _, _ in tris:
+        for a, b, c, style, _, oid in tris:
             key = f"roof/{style}" if is_roof else style
+            tri_idx = tri_counts.get(key, 0)
             surfaces.setdefault(key, []).extend(float(v) for point in (a, b, c) for v in point)
+            tri_counts[key] = tri_idx + 1
+            meta = meta_by_oid.get(oid)
+            if meta and meta.get("id"):
+                ranges = element_ranges.setdefault(key, [])
+                if (
+                    ranges
+                    and ranges[-1]["id"] == meta["id"]
+                    and ranges[-1]["start"] + ranges[-1]["count"] == tri_idx
+                ):
+                    ranges[-1]["count"] += 1
+                else:
+                    ranges.append({
+                        "start": tri_idx,
+                        "count": 1,
+                        "id": meta["id"],
+                        "category": meta.get("category") or style,
+                        "floor_id": meta.get("floor_id"),
+                    })
     if not surfaces:
         raise ValueError("No renderable building geometry for this run")
     return JSONResponse(
@@ -104,7 +131,10 @@ def _viewer_response(scene: dict[str, Any], project_id: UUID) -> JSONResponse:
                 "schema", "lineage", "coordinate_system", "units", "storeys", "walls",
                 "foundations", "pedestals",
             )},
-            "project_id": str(project_id), "surfaces": surfaces, "layers": coordination_layers(scene),
+            "project_id": str(project_id),
+            "surfaces": surfaces,
+            "element_ranges": element_ranges,
+            "layers": coordination_layers(scene),
         },
         headers={"Cache-Control": "private, no-store"},
     )

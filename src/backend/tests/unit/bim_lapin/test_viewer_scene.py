@@ -226,3 +226,38 @@ def test_cp1_muji_architectural_geometry_left_and_right() -> None:
         assert "IFCROOF" in ifc and "IFCWALL" in ifc
         viewer_body = json.loads(bytes(_viewer_response(scene, UUID(int=7)).body))
         assert "wall_ext" in viewer_body["surfaces"] and "roof/soffit" in viewer_body["surfaces"]
+
+
+def test_cp6_viewer_response_emits_per_element_triangle_ranges_for_merged_surfaces() -> None:
+    import json
+
+    scene = {
+        "schema": "scaffold.bim_3d_scene/1",
+        "units": "m",
+        "coordinate_system": "WCS",
+        "lineage": {"design_run_id": "run-cp6", "spec_id": "spec-cp6"},
+        "storeys": [{"id": "f1", "floor_number": 1, "elevation_m": 0.0}],
+        "walls": [
+            {
+                "id": "wall-south", "floor_id": "f1", "start_m": [0.0, 0.0], "end_m": [4.0, 0.0],
+                "length_m": 4.0, "thickness_m": 0.15, "height_m": 2.95, "is_exterior": True,
+            },
+            {
+                "id": "wall-north", "floor_id": "f1", "start_m": [0.0, 4.0], "end_m": [4.0, 4.0],
+                "length_m": 4.0, "thickness_m": 0.15, "height_m": 2.95, "is_exterior": True,
+            },
+        ],
+        "openings": [],
+        "slabs": [],
+        "foundations": [],
+        "pedestals": [],
+        "sanitary": {"missing_z": 0, "pipes": []},
+    }
+    body = json.loads(bytes(_viewer_response(scene, UUID(int=9)).body))
+    wall_coords = body["surfaces"]["wall_ext"]
+    wall_ranges = body["element_ranges"]["wall_ext"]
+    assert [r["id"] for r in wall_ranges] == ["wall-south", "wall-north"]
+    assert all(r["category"] == "wall" and r["floor_id"] == "f1" for r in wall_ranges)
+    assert wall_ranges[0]["start"] == 0
+    assert wall_ranges[1]["start"] == wall_ranges[0]["count"]
+    assert sum(r["count"] for r in wall_ranges) == len(wall_coords) // 9

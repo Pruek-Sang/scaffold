@@ -16,6 +16,7 @@ import {
   buildModel,
   disposeModel,
   exportModel,
+  resolvePickedElement,
   type Options,
 } from "./model";
 import { filterSectionHits, type Scene, type WallMode } from "./scene";
@@ -101,7 +102,8 @@ function Orbit({
               .length > 0,
         );
         ev.stopPropagation();
-        pick(hit?.object.name ?? "");
+        const picked = hit ? resolvePickedElement(hit) : null;
+        pick(picked?.id ?? "");
       }}
     />
   );

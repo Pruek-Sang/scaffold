@@ -20,12 +20,20 @@ interface Route {
   dn_mm: number;
   system: string;
 }
+export interface ElementRange {
+  start: number;
+  count: number;
+  id: string;
+  category?: string;
+  floor_id?: string | null;
+}
 export interface Scene {
   schema: string;
   units: string;
   project_id: string;
   lineage: { design_run_id: string; spec_id: string };
   surfaces: Record<string, number[]>;
+  element_ranges?: Record<string, ElementRange[]>;
   storeys: { id: string; floor_number: number; elevation_m: number }[];
   walls: {
     id: string;
@@ -74,7 +82,21 @@ export function validateScene(s: Scene, project: string, run: string) {
       (r) =>
         r.points.length < 2 ||
         r.points.some((p) => p.length !== 3 || !p.every(Number.isFinite)),
-    )
+    ) ||
+    (s.element_ranges != null &&
+      Object.entries(s.element_ranges).some(([style, ranges]) => {
+        const coords = s.surfaces[style];
+        const triCount = coords ? coords.length / 9 : 0;
+        return ranges.some(
+          (r) =>
+            !r.id ||
+            !Number.isInteger(r.start) ||
+            !Number.isInteger(r.count) ||
+            r.start < 0 ||
+            r.count <= 0 ||
+            r.start + r.count > triCount,
+        );
+      }))
   )
     throw new Error("ข้อมูลเรขาคณิตหรือรุ่นแบบไม่ตรงกับโครงการ");
   return s;

@@ -7,6 +7,7 @@ import {
   applyView,
   buildModel,
   disposeModel,
+  resolvePickedElement,
 } from "./model";
 
 function sample(): Scene {
@@ -142,5 +143,50 @@ describe("3D coordination", () => {
     expect(wall.material.clippingPlanes).toEqual([]);
     expect(g.children.every((m) => m.visible)).toBe(true);
     disposeModel(g);
+  });
+  it("resolves distinct BIM element IDs from merged surface triangle ranges and never guesses on legacy scenes", () => {
+    const s = sample();
+    s.surfaces.wall_ext = [
+      0, 0, 0, 1, 0, 0, 1, 0, 2,
+      0, 4, 0, 1, 4, 0, 1, 4, 2,
+    ];
+    s.element_ranges = {
+      wall_ext: [
+        { start: 0, count: 1, id: "wall-south", category: "wall", floor_id: "f" },
+        { start: 1, count: 1, id: "wall-north", category: "wall", floor_id: "f" },
+      ],
+    };
+    const g = buildModel(validateScene(s, "p", "r"));
+    const wallMesh = g.children[0]!;
+    expect(resolvePickedElement({ object: wallMesh, faceIndex: 0 })).toEqual({
+      id: "wall-south",
+      category: "wall",
+      floor_id: "f",
+      style: "wall_ext",
+    });
+    expect(resolvePickedElement({ object: wallMesh, faceIndex: 1 })).toEqual({
+      id: "wall-north",
+      category: "wall",
+      floor_id: "f",
+      style: "wall_ext",
+    });
+    // Individual MEP mesh resolves its own logical ID directly
+    const outletMesh = g.children.find((m) => m.name === "outlet")!;
+    expect(resolvePickedElement({ object: outletMesh, faceIndex: 0 })?.id).toBe("outlet");
+    disposeModel(g);
+
+    // Legacy scene lacking element_ranges returns null instead of guessing "wall_ext"
+    const legacy = buildModel(validateScene(sample(), "p", "r"));
+    expect(resolvePickedElement({ object: legacy.children[0]!, faceIndex: 0 })).toBeNull();
+    disposeModel(legacy);
+
+    // Out-of-bounds triangle range is rejected during validation
+    const bad = {
+      ...s,
+      element_ranges: {
+        wall_ext: [{ start: 0, count: 5, id: "wall-overflow" }],
+      },
+    };
+    expect(() => validateScene(bad, "p", "r")).toThrow();
   });
 });

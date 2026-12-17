@@ -311,15 +311,24 @@ def _build_scene_mesh(
     show_roof: bool = True,
     show_site: bool = True,
     show_furniture: bool = True,
+    element_meta_out: dict[int, dict[str, str | None]] | None = None,
 ) -> tuple[list[tuple[np.ndarray, np.ndarray, np.ndarray, str, float, int]], np.ndarray]:
     """Convert compiled `scaffold.bim_3d_scene/1` into list of `(v0, v1, v2, style_key, alpha, obj_id)`."""
     tris: list[tuple[np.ndarray, np.ndarray, np.ndarray, str, float, int]] = []
     obj_id = 1
+    current_meta: dict[str, str | None] = {"id": None, "category": None, "floor_id": None}
+
+    def _set_meta(elem_id: Any, category: str, floor_id: Any = None) -> None:
+        current_meta["id"] = str(elem_id) if elem_id is not None and str(elem_id) else None
+        current_meta["category"] = category
+        current_meta["floor_id"] = str(floor_id) if floor_id is not None and str(floor_id) else None
 
     def _emit(raw_tris: list[tuple[np.ndarray, np.ndarray, np.ndarray]], style: str, alpha: float = 1.0) -> None:
         nonlocal obj_id
         oid = obj_id
         obj_id += 1
+        if element_meta_out is not None and raw_tris:
+            element_meta_out[oid] = dict(current_meta)
         for a, b, c in raw_tris:
             tris.append((a, b, c, style, alpha, oid))
 
@@ -341,7 +350,8 @@ def _build_scene_mesh(
     storeys = {str(s["id"]): float(s["elevation_m"]) for s in scene.get("storeys") or []}
 
     # ── Stairs (always included, or isolated when only_stairs=True) ────────
-    for st in scene.get("stairs") or []:
+    for st_idx, st in enumerate(scene.get("stairs") or [], start=1):
+        _set_meta(st.get("id") or f"stair-{st_idx}", "stair", st.get("floor_id"))
         for flt in st.get("flights") or []:
             waist = flt.get("waist")
             waists = flt.get("waist_segments", [waist] if waist else [])
@@ -458,7 +468,8 @@ def _build_scene_mesh(
             )
 
     # ── Slabs ──────────────────────────────────────────────────────────────
-    for sl in scene.get("slabs") or []:
+    for sl_idx, sl in enumerate(scene.get("slabs") or [], start=1):
+        _set_meta(sl.get("id") or f"slab-{sl_idx}", "slab", sl.get("floor_id"))
         z0 = float(sl["z_top_m"]) - float(sl["thickness_m"])
         cz = _clip_z(z0, float(sl["thickness_m"]))
         if cz:
@@ -473,6 +484,7 @@ def _build_scene_mesh(
             ops_by_wall.setdefault(host_wid, []).append(op)
 
     for w in scene.get("walls") or []:
+        _set_meta(w.get("id"), "wall", w.get("floor_id"))
         st_z = storeys.get(str(w.get("floor_id") or ""), 0.0)
         cz = _clip_z(st_z, float(w["height_m"]))
         if not cz:
@@ -525,6 +537,7 @@ def _build_scene_mesh(
         kind = str(op.get("opening_type") or "").lower()
         if kind == "opening":
             continue
+        _set_meta(op.get("id"), kind or "opening", op.get("floor_id"))
         cz = _clip_z(float(op["z_bottom_m"]), float(op["height_m"]))
         if not cz:
             continue
@@ -561,11 +574,13 @@ def _build_scene_mesh(
 
     # ── Columns, Entry Porch, Architectural Trim Bands ────────────────────
     for col in scene.get("columns") or []:
+        _set_meta(col.get("id"), "column", col.get("floor_id"))
         cz = _clip_z(float(col["z_bottom_m"]), float(col["height_m"]))
         if cz:
             _emit(_box_triangles(float(col["x_m"]), float(col["y_m"]), cz[0], float(col["width_m"]), float(col["depth_m"]), cz[1]), "col_plastered")
 
     for tb in scene.get("storey_trim_bands") or []:
+        _set_meta(tb.get("id"), "trim_band", tb.get("floor_id"))
         cz = _clip_z(float(tb["z_bottom_m"]), float(tb["height_m"]))
         if not cz:
             continue
@@ -576,6 +591,7 @@ def _build_scene_mesh(
             _emit(_box_triangles((sx + ex) / 2.0, (sy + ey) / 2.0, cz[0], tlen, float(tb["thickness_m"]), cz[1], (ex - sx) / tlen, (ey - sy) / tlen), "trim_band")
 
     for pr in scene.get("entry_porch") or []:
+        _set_meta(pr.get("id"), "entry_porch", pr.get("floor_id"))
         cz = _clip_z(float(pr["z_bottom_m"]), float(pr["height_m"]))
         if not cz:
             continue
@@ -605,6 +621,7 @@ def _build_scene_mesh(
     # ── Roofs, Gable Walls, Fascia, Soffit, Modern Parapet Walls & Coping ──
     if show_roof and cut_z_m is None:
         for gw in scene.get("gable_walls") or []:
+            _set_meta(gw.get("id"), "gable_wall", gw.get("floor_id"))
             sx, sy = float(gw["start_m"][0]), float(gw["start_m"][1])
             ex, ey = float(gw["end_m"][0]), float(gw["end_m"][1])
             glen = float(gw["length_m"])
@@ -618,6 +635,7 @@ def _build_scene_mesh(
                     "wall_ext",
                 )
         for rp in scene.get("roof_planes") or []:
+            _set_meta(rp.get("id"), "roof", rp.get("floor_id"))
             verts = rp.get("vertices_wcs_m")
             if verts and len(verts) >= 3:
                 th = float(rp.get("thickness_m", 0.12))
@@ -640,14 +658,17 @@ def _build_scene_mesh(
             elif len(rp.get("polygon_m") or []) >= 3:
                 _emit(_extruded_poly_z_triangles(rp["polygon_m"], float(rp["eave_z_m"]), float(rp.get("thickness_m", 0.15))), "roof")
         for fas in scene.get("roof_fascia") or []:
+            _set_meta(fas.get("id"), "roof_fascia", fas.get("floor_id"))
             sx, sy = float(fas["start_m"][0]), float(fas["start_m"][1])
             ex, ey = float(fas["end_m"][0]), float(fas["end_m"][1])
             flen = float(fas["length_m"])
             if flen > 0.05:
                 _emit(_box_triangles((sx + ex) / 2.0, (sy + ey) / 2.0, float(fas["z_bottom_m"]), flen + 0.03, float(fas["thickness_m"]), float(fas["height_m"]), (ex - sx) / flen, (ey - sy) / flen), "frame")
         for sof in scene.get("roof_soffit") or []:
+            _set_meta(sof.get("id"), "roof_soffit", sof.get("floor_id"))
             _emit(_extruded_poly_z_triangles(sof["exterior_m"], float(sof["z_bottom_m"]), float(sof["thickness_m"])), "soffit")
         for pw in scene.get("parapet_walls") or []:
+            _set_meta(pw.get("id"), "parapet_wall", pw.get("floor_id"))
             sx, sy = float(pw["start_m"][0]), float(pw["start_m"][1])
             ex, ey = float(pw["end_m"][0]), float(pw["end_m"][1])
             plen = float(pw["length_m"])

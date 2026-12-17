@@ -1,5 +1,44 @@
 import * as THREE from "three";
-import type { Scene, XYZ, WallMode } from "./scene";
+import type { ElementRange, Scene, XYZ, WallMode } from "./scene";
+
+export interface PickedElement {
+  id: string;
+  category?: string;
+  floor_id?: string | null;
+  style?: string;
+}
+
+export function resolvePickedElement(hit: {
+  object: THREE.Object3D;
+  faceIndex?: number | null;
+}): PickedElement | null {
+  const data = hit.object.userData as {
+    layer?: string;
+    isMergedSurface?: boolean;
+    elementRanges?: ElementRange[];
+  };
+  if (data.isMergedSurface) {
+    const ranges = data.elementRanges;
+    if (!Array.isArray(ranges) || typeof hit.faceIndex !== "number") {
+      // Legacy scenes without triangle-range metadata must not guess a logical BIM ID.
+      return null;
+    }
+    for (const r of ranges) {
+      if (hit.faceIndex >= r.start && hit.faceIndex < r.start + r.count) {
+        return {
+          id: r.id,
+          category: r.category ?? data.layer,
+          floor_id: r.floor_id ?? null,
+          style: data.layer,
+        };
+      }
+    }
+    return null;
+  }
+  return hit.object.name
+    ? { id: hit.object.name, category: data.layer, style: data.layer }
+    : null;
+}
 
 const colors: Record<string, string> = {
   slab_interior: "#cbd5da",
@@ -59,7 +98,13 @@ export function buildModel(s: Scene) {
     status: "preliminary",
     missing_z: s.layers.missing_z,
   };
-  function add(g: THREE.BufferGeometry, style: string, id = style) {
+  function add(
+    g: THREE.BufferGeometry,
+    style: string,
+    id = style,
+    ranges?: ElementRange[],
+    isMergedSurface = false,
+  ) {
     const color = colors[style.replace(/^roof\//, "")] ?? "#b1bcc6";
     const mat = new THREE.MeshStandardMaterial({
       color,
@@ -69,6 +114,10 @@ export function buildModel(s: Scene) {
     const m = new THREE.Mesh(g, mat);
     m.name = id;
     m.userData.layer = style;
+    if (isMergedSurface) {
+      m.userData.isMergedSurface = true;
+      if (ranges) m.userData.elementRanges = ranges;
+    }
     if (mep.has(style)) {
       mat.emissive.set(color);
       mat.emissiveIntensity = 0.55;
@@ -80,7 +129,7 @@ export function buildModel(s: Scene) {
     const g = new THREE.BufferGeometry();
     g.setAttribute("position", new THREE.Float32BufferAttribute(coords, 3));
     g.computeVertexNormals();
-    add(g, style);
+    add(g, style, style, s.element_ranges?.[style], true);
   }
   for (const f of s.foundations)
     add(
