@@ -848,7 +848,7 @@
     },
     "release": "PRELIMINARY_ONLY"
   },
-  "canonical_workspace": "D:/Linux_Work/SCAFFOLD_canvas_detail",
+  "canonical_workspace": "S:/Linux_Work/SCAFFOLD_canvas_detail",
   "canonical_branch": "main",
   "legacy_synced_branch": "codex/phase28-engineer-ready-cad",
   "github_remote": "origin (https://github.com/Pruek-Sang/scaffold.git)",
@@ -860,7 +860,7 @@
     "owner_directive_for_prices_and_defaults": "MUST wire/ingest the 6-region soil profiles, LP-1 dual profiles (A/B + 3P extension), and 44 mid-range Thai unit prices from thai-preliminary-2026-q2.json INTO the actual application runtime and/or DB Preliminary Price Book (e.g. seed_catalog_price_v2.py / price_books / runtime_spec.py / design_runs.py / mep_design_basis.py) so the app can actively calculate preliminary designs & cost estimates nationwide out-of-the-box. Keep all preliminary values clearly labeled PRELIMINARY / Q2-2026 Reference (separate from Approved Quote and Construction Sign-Off) and editable in exported BOQ Excel."
   },
   "relay_rules": [
-    "1. Use ONLY D:/Linux_Work/SCAFFOLD_canvas_detail on branch main. Never create duplicate branches, worktrees, or project copies.",
+    "1. Use ONLY S:/Linux_Work/SCAFFOLD_canvas_detail on branch main. Never create duplicate branches, worktrees, or project copies.",
     "2. Read ACTIVE_RELAY_BOARD.json and ACTIVE_RELAY_BOARD.md FIRST. Verify git rev-parse HEAD matches origin/main.",
     "3. CircleCI only for automated checks and lint. Reuse green evidence bound to unchanged inputs. No Cloud Build. Keep DXF export outside test and closure scope.",
     "4. Use owner_handoff.closeout_131 and the active board. Require all applicable evidence and the matching hosted Full receipt. Update the board, AGENTS and checkpoints. Only a final closing commit may close a ticket. Sync by fast-forward and use the ticket gate push command. Verify both workflows and GitHub closure.",
@@ -1735,7 +1735,7 @@
   "owner_handoff": {
     "updated_at_ict": "2026-12-17T12:57:51+07:00",
     "scope": "RF05_OPEN_REFERENCE_INPUT_138_LEAN_AND_CI_COMPLETE",
-    "primary_worktree": "D:/Linux_Work/SCAFFOLD_canvas_detail",
+    "primary_worktree": "S:/Linux_Work/SCAFFOLD_canvas_detail",
     "primary_branch": "main",
     "head": "d178d74b4c48d91b2efd27300153bcbaf9035ee9",
     "sync_branch": "codex/phase28-engineer-ready-cad",
@@ -1743,7 +1743,7 @@
     "ahead": 0,
     "other_branches": "OUT_OF_SCOPE_LEAVE_UNTOUCHED",
     "force_push": false,
-    "old_worktree_is_not_main": "D:/Linux_Work/SCAFFOLD",
+    "old_worktree_is_not_main": "S:/Linux_Work/SCAFFOLD",
     "original_counts": {
       "done": 7,
       "total": 12,
@@ -2379,7 +2379,7 @@
     }
   },
   "historical_relay_rules": [
-    "1. Use ONLY D:/Linux_Work/SCAFFOLD_canvas_detail on branch main. Never create duplicate branches, worktrees, or project copies.",
+    "1. Use ONLY S:/Linux_Work/SCAFFOLD_canvas_detail on branch main. Never create duplicate branches, worktrees, or project copies.",
     "2. Read ACTIVE_RELAY_BOARD.json and ACTIVE_RELAY_BOARD.md FIRST. Verify git rev-parse HEAD matches origin/main.",
     "3. Smart Test-Reuse: NEVER re-run tests for tickets already marked DONE (W0-01, W1-01, W1-02B, W1-04, W1-06) unless git diff touches their dependencies.",
     "4. 1 Ticket = 1 Atomic Commit + Auto-Close GitHub Issue. Claim 1 TODO ticket, implement in real source/DB files, use CircleCI only for scoped checks, Ruff/MyPy and a verified hosted Full receipt, then complete the 5-Step Closeout Protocol BEFORE replying: (a) check off [x] & DONE in ACTIVE_RELAY_BOARD.md, (b) update status/sw_ready/done/verified_receipt in ACTIVE_RELAY_BOARD.json, (c) update top SSOT paragraph of AGENTS.md, (d) prepend receipt to CHECKPOINT.md + .planning/STATE.md + PHASE28I_ISSUE_REGISTER_20261212.md, (e) commit to main WITH 'Closes #<github_issue>' in commit message, fast-forward codex/phase28-engineer-ready-cad to main, and git push BOTH branches to origin.",

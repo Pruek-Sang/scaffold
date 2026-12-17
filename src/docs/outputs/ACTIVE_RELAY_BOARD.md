@@ -6,7 +6,7 @@
 
 **BLOCKED เฉพาะการปิด [#131](https://github.com/Pruek-Sang/scaffold/issues/131) · เริ่มงานต่อได้ทันที** ระบบทดสอบผ่านแล้ว งานที่ขาดคือหลักฐานจากผังจริงหลังปรับสัดส่วนและผลตรวจระบบที่มีระดับอ้างอิง เริ่ม C038 ด้วยการแยกหลักฐานเดิมและขอบเขตที่ใช้ต่อได้ ทำส่วนกำหนดกรอบ MUJI/HIP ของ [#138](https://github.com/Pruek-Sang/scaffold/issues/138) ก่อนตรึงผัง 4 กรณี ไม่ต้องรอให้บ้านครบ 12 แบบ
 
-**ข้อความสำหรับส่งต่อ** เปิด `D:/Linux_Work/SCAFFOLD_canvas_detail` บน `main` อ่านส่วนนี้กับ [owner_handoff ใน JSON](./ACTIVE_RELAY_BOARD.json) แล้วตรวจ GitHub #131 และ #138 เริ่มจาก [แผน RF05](./SCAFFOLD_RF00_RF08_EXECUTION_REVIEW_20261214.md#rf05) และตาราง Run ด้านล่าง เก็บผลที่ยังใช้ได้ ตรวจเฉพาะผลกระทบใหม่ ห้ามปิดใบจากผล CI อย่างเดียว
+**ข้อความสำหรับส่งต่อ** เปิด `S:/Linux_Work/SCAFFOLD_canvas_detail` บน `main` อ่านส่วนนี้กับ [owner_handoff ใน JSON](./ACTIVE_RELAY_BOARD.json) แล้วตรวจ GitHub #131 และ #138 เริ่มจาก [แผน RF05](./SCAFFOLD_RF00_RF08_EXECUTION_REVIEW_20261214.md#rf05) และตาราง Run ด้านล่าง เก็บผลที่ยังใช้ได้ ตรวจเฉพาะผลกระทบใหม่ ห้ามปิดใบจากผล CI อย่างเดียว
 
 - ฐานตอนส่งต่อคือ `d178d74b` บนทั้งสองสาขา ก่อนเพิ่มเอกสารฉบับนี้ ตรวจ `git status -sb -uno` และเทียบ SHA กับ remote ก่อนทำงาน เก็บการแก้ไขเดิมใน `src/docs/outputs/PHASE28I_T2_HANDOFF_20261213.md` แยกไว้ ห้ามทับหรือรวมโดยอัตโนมัติ
 - ใช้สองแผนร่วมกัน ได้แก่ ความถูกต้องและความสวยงามทุกสาขา #131–135 กับ [บ้าน 12 แบบตามภาพอ้างอิง](https://chatgpt.com/space/page_5e3ce81cc3788191bfc2da91bebd6501) ตาม #138 รายชื่อและรุ่นอยู่ใน `owner_handoff.sources` ยึดคำสั่งเจ้าของล่าสุดเหนือข้อความเก่าในบอร์ด
@@ -16,7 +16,7 @@
 
 | งาน | ใช้ | งดใช้ / ไม่นับเป็นหลักฐาน |
 |---|---|---|
-| โค้ดและสถานะ | GitHub Issues กับบอร์ดนี้ ทำงานบน `main` ซิงก์ `codex/phase28-engineer-ready-cad` แบบ fast-forward เมื่อปิดใบ | ไม่ใช้ checkout `D:/Linux_Work/SCAFFOLD` ไม่สร้างสาขา worktree หรือโครงการซ้ำ ไม่ force-push |
+| โค้ดและสถานะ | GitHub Issues กับบอร์ดนี้ ทำงานบน `main` ซิงก์ `codex/phase28-engineer-ready-cad` แบบ fast-forward เมื่อปิดใบ | ไม่ใช้ checkout `S:/Linux_Work/SCAFFOLD` ไม่สร้างสาขา worktree หรือโครงการซ้ำ ไม่ force-push |
 | ทดสอบอัตโนมัติ | CircleCI เท่านั้น รวม scoped, Ruff, MyPy, Fast, Full, ROUND, frontend และ Gateway ใช้ [config จริง](../../../.circleci/config.yml) | ห้ามรัน test หรือ lint ในเครื่อง ห้าม Cloud Build รวม trigger, schedule และ manual แม้พบชื่อเก่าในรายงาน ห้ามใช้แพตช์แบ่งกลุ่มฉบับร่าง |
 | ติดตามผล | CircleCI CLI ที่เชื่อมบัญชีแล้วกับ GitHub ตรวจ SHA สาขา workflow และ artifacts ตาม [วิธีอ่านผล](../../../SCAFFOLD_CIRCLECI_REGRESSION_HANDOFF.md) | ไม่ต้องพึ่งแท็บ Chrome ไม่เก็บ token หรือ URL ยืนยันบัญชี ไม่รันซ้ำเพราะขาดการเชื่อมต่อ |
 | เอกสารและ 2D | ยึด Design Run ที่ตรึงแล้ว ตรวจ PDF, Excel/BOQ, ผัง รูปด้าน A2 รูปตัด A6 และงานระบบ ตรวจตัวเลข มิติ มาตราส่วน ความชัดที่ขนาดพิมพ์ และเทียบ 3D ด้วย ID เดียวกัน | ตัด DXF และผล AutoCAD ออกจากชุดตรวจและการปิดใบ [รายการที่ตัด](../../../scratch/ci/document_scope.json) คงตัวส่งออก ปุ่ม «สร้างทั้งหมด» และไฟล์เก่า ห้ามลบข้อมูลเรขาคณิตที่ใช้ร่วมกัน |
@@ -141,9 +141,9 @@ PRELIMINARY / NOT FOR CONSTRUCTION — ต้องให้วิศวกร�
 
 ## ประวัติ · PASS · Local #131 รอบแก้ 11 เคส · HANDOFF 2026-12-17 02:40 ICT · ยังไม่ปิด GitHub
 
-**เปิด `D:/Linux_Work/SCAFFOLD_canvas_detail` บน `main` เท่านั้นสำหรับงานหลัก** · HEAD `66b8c0f3ce3465b6cf70a937de3f47795b311b33` นำ origin/main อยู่ 2 commit (449643c0 และ 66b8c0f3) ณ จุดส่งต่อ สาขาซิงก์ `codex/phase28-engineer-ready-cad` และ origin/main ยังอยู่ที่ `ce97c35f` ทั้งสองสาขาสามารถเดินประวัติต่อได้ตามเดิม ตรวจซ้ำก่อนส่งจริง
+**เปิด `S:/Linux_Work/SCAFFOLD_canvas_detail` บน `main` เท่านั้นสำหรับงานหลัก** · HEAD `66b8c0f3ce3465b6cf70a937de3f47795b311b33` นำ origin/main อยู่ 2 commit (449643c0 และ 66b8c0f3) ณ จุดส่งต่อ สาขาซิงก์ `codex/phase28-engineer-ready-cad` และ origin/main ยังอยู่ที่ `ce97c35f` ทั้งสองสาขาสามารถเดินประวัติต่อได้ตามเดิม ตรวจซ้ำก่อนส่งจริง
 
-`D:/Linux_Work/SCAFFOLD` เป็น worktree ของสาขาเก่า `codex/phase28i-synchronized-20261004-094025` ที่ `299a94b6` และเป็นที่อยู่ของ Git ร่วม เว้นโฟลเดอร์นี้และสาขาอื่นทั้งหมดตามคำสั่งล่าสุด ไม่รวมงานเก่า ไม่ล้างสาขา ไม่ force-push
+`S:/Linux_Work/SCAFFOLD` เป็น worktree ของสาขาเก่า `codex/phase28i-synchronized-20261004-094025` ที่ `299a94b6` และเป็นที่อยู่ของ Git ร่วม เว้นโฟลเดอร์นี้และสาขาอื่นทั้งหมดตามคำสั่งล่าสุด ไม่รวมงานเก่า ไม่ล้างสาขา ไม่ force-push
 
 **ส่งต่อเท่านั้น** รอบนี้ตรวจหลักฐาน เปิด Ticket และรวมเกณฑ์ในบอร์ด งานลงมือรอคำสั่งในแชทถัดไป ไม่มีการลบข้อมูล เปลี่ยนโค้ดหรือ CI, commit, push, deploy หรือเปิด Cloud Build ใบรับผล #131 ที่ตัวรันเขียนและไฟล์ส่งต่อยังอยู่ในเครื่อง เก็บ diff เดิมทุกไฟล์ ห้าม stage ทั้งโฟลเดอร์
 
@@ -278,7 +278,7 @@ GitHub #131 เปิดอีกครั้ง ผลเดิม ce97c35f ย
 >
 > **วัตถุดิบผัง RF04 แยกจาก 40 ข้อ** · READY_FOR_2D_PILOT · [แผนและ Handoff](./SCAFFOLD_HOUSE_3D_V1_PLAN_HANDOFF.md) · [ทะเบียนตรวจ 48 รายการ](./SCAFFOLD_ARCHETYPE_MVC_AUDIT_20261214.md)
 >
-> **Workspace เดียว:** `D:/Linux_Work/SCAFFOLD_canvas_detail`
+> **Workspace เดียว:** `S:/Linux_Work/SCAFFOLD_canvas_detail`
 > **Branch เดียว:** `main` *(ตรวจสถานะเทียบ `origin/main` และ `codex/phase28-engineer-ready-cad` ก่อนรับช่วง)*
 > **Machine-Readable Board:** [`ACTIVE_RELAY_BOARD.json`](./ACTIVE_RELAY_BOARD.json)
 > **GitHub Issue Tracker (Filter ทั้งหมดในคลิกเดียว):** https://github.com/Pruek-Sang/scaffold/issues?q=is%3Aissue+is%3Aopen+label%3Arelay-board (`#116`–`#123`)
@@ -473,7 +473,7 @@ GitHub #131 เปิดอีกครั้ง ผลเดิม ce97c35f ย
 [x] RF00 #126 เก็บฐานแล้ว · [receipt](./SCAFFOLD_RF00_BASELINE_RECEIPT_20261214.md) · RF01 #127 DONE · RF02 #128 DONE · [x] RF03 #129 DONE 8/8 · [x] RF04 #130 DONE 6/6 · [ ] RF05 #131 REOPENED · ROUND
 [x] C031 16f3a3cf ผ่าน CircleCI 10/10 + 5/5 · 0168b72f ผ่าน 5/5 ทั้งสองสาขา แยก Live จาก Push ปกติ ห้ามเปิด Google Cloud Build
 [x] RF04 · C032–C037 DONE · SC-1F-MUJI → SC-2F-HIP · อ่าน SCAFFOLD_HOUSE_3D_V1_PLAN_HANDOFF.md · [ค่ากลางร่าง MUJI](../../../SCAFFOLD_RF04_MUJI_PRELIMINARY.md) · แยกการตรวจ PRELIMINARY ออกจากการลงนามจริง ใช้เมนตามโหลดและเฟส คงรหัสที่รอวิศวกรโดยไม่หยุด HIP เพราะหลักฐานเฉพาะแปลง
-ทำต่อบน D:/Linux_Work/SCAFFOLD_canvas_detail สาขา main เท่านั้น ห้ามสร้างสาขา/worktree/โครงการใหม่ซ้ำ
+ทำต่อบน S:/Linux_Work/SCAFFOLD_canvas_detail สาขา main เท่านั้น ห้ามสร้างสาขา/worktree/โครงการใหม่ซ้ำ
 
 1. ตรวจ git status -sb -uno และไฟล์ใหม่ที่เกี่ยวข้องก่อน ห้าม pull ทับงานในเครื่อง อ่านไฟล์กลางต่อไปนี้
    - src/docs/outputs/ACTIVE_RELAY_BOARD.json
