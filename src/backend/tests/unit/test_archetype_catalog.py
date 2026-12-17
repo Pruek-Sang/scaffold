@@ -155,6 +155,39 @@ def test_muji_apparent_eave_rise_is_an_image_ratio_only() -> None:
     assert measures["apparent_eave_rise"]["observed"] == pytest.approx(29 / 721)
 
 
+def test_hip_right_garage_from_independently_marked_proposal() -> None:
+    # study2/facade-1217/3-present.png, full image, front eave corners.
+    result = review_pilot_projection("SC-2F-HIP", {
+        "hand": "right", "size_px": [2560, 1440], "image_size_px": [2560, 1440],
+        "image_sha256": "5d77dc4bc2bf5c2e3f5328a51d97b7d3e2d4e4aa7172266891feedf5019b6a8d",
+        "x_px": {
+            "garage_outer": 2054, "opposite": 490, "upper_corner": 2076,
+            "eave_near": 2184, "break_near": 1368, "break_far": 995, "eave_far": 338,
+        },
+        "y_px": {},
+    })
+    assert result["status"] == "FAIL"
+    assert result["wrong_side"] == ["eave_inset", "upper_corner_inset"]
+    assert result["measurements"]["eave_inset"]["observed"] == pytest.approx(-130 / 1564)
+    assert result["measurements"]["upper_corner_inset"]["observed"] == pytest.approx(-22 / 1564)
+
+
+def test_muji_right_garage_from_independently_marked_proposal() -> None:
+    # study2/facade-1217/1-present.png, full image. Image Y increases downwards.
+    result = review_pilot_projection("SC-1F-MUJI", {
+        "hand": "right", "size_px": [2560, 1440], "image_size_px": [2560, 1440],
+        "image_sha256": "3d206027a30a7ac50849acb6d9bb5d33d203766aa166915690d4132328c61b77",
+        "x_px": {
+            "garage_outer": 2277, "opposite": 397, "garage_inner": 1620,
+            "porch_post": 1154, "eave_near": 1677, "eave_far": 235,
+        },
+        "y_px": {"eave_near": 528, "eave_far": 582},
+    })
+    assert result["status"] == "NEEDS_EVIDENCE"
+    assert result["measurements"]["garage_fraction"]["observed"] == pytest.approx(657 / 1880)
+    assert result["measurements"]["apparent_eave_rise"]["observed"] == pytest.approx(54 / 1442)
+
+
 @pytest.mark.parametrize("bad", ["hidden", "missing", "hand", "scale", "digest", "same", "outside"])
 def test_invalid_landmarks_cannot_be_used_as_camera_evidence(bad: str) -> None:
     proposal = _hip_proposal()
