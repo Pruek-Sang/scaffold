@@ -18,7 +18,7 @@ from typing import Any, Literal
 
 import numpy as np
 from PIL import Image, ImageFilter
-from shapely import get_parts
+from shapely import constrained_delaunay_triangles, get_parts
 from shapely.geometry import Polygon, box
 from shapely.geometry.polygon import orient
 
@@ -177,6 +177,33 @@ def _extruded_poly_z_triangles(
         j = (i + 1) % n
         out.append((bot[i], bot[j], top[j]))
         out.append((bot[i], top[j], top[i]))
+    return out
+
+
+def _slab_triangles(
+    footprint: Polygon, z0: float, height: float,
+) -> list[tuple[np.ndarray, np.ndarray, np.ndarray]]:
+    """Triangulate the net bearing surface and expose the sides of every opening."""
+    if footprint.is_empty or height <= 1e-4:
+        return []
+    if not footprint.is_valid:
+        raise ValueError("Invalid slab footprint in preview")
+    z1 = z0 + height
+    dz = np.array([0., 0., height])
+    shell = orient(footprint, sign=1.0)
+    out: list[tuple[np.ndarray, np.ndarray, np.ndarray]] = []
+    for face in get_parts(constrained_delaunay_triangles(shell)):
+        xy = list(orient(face, sign=1.0).exterior.coords)[:-1]
+        a, b, c = (np.array([x, y, z1], dtype=np.float64) for x, y in xy)
+        out.append((a, b, c))
+        out.append((a - dz, c - dz, b - dz))
+    # Counterclockwise shell and clockwise holes give outward normals on both.
+    for ring in (shell.exterior, *shell.interiors):
+        points = list(ring.coords)
+        for (x, y), (u, v) in zip(points[:-1], points[1:], strict=True):
+            a, b = np.array([x, y, z0]), np.array([u, v, z0])
+            c, d = np.array([u, v, z1]), np.array([x, y, z1])
+            out.extend(((a, b, c), (a, c, d)))
     return out
 
 
@@ -416,8 +443,8 @@ def _build_scene_mesh(
                         continue
                     slab_polygon = Polygon(slab["exterior_m"], slab.get("holes_m") or [])
                     for part in get_parts(access_polygon.intersection(slab_polygon)):
-                        if isinstance(part, Polygon) and not part.interiors:
-                            _emit(_extruded_poly_z_triangles(list(part.exterior.coords)[:-1], *cz), "slab_interior")
+                        if isinstance(part, Polygon):
+                            _emit(_slab_triangles(part, *cz), "slab_interior")
         all_v = np.array([v for t in tris for v in t[:3]], dtype=np.float64) if tris else np.zeros((1, 3))
         return tris, all_v
 
@@ -435,7 +462,8 @@ def _build_scene_mesh(
         z0 = float(sl["z_top_m"]) - float(sl["thickness_m"])
         cz = _clip_z(z0, float(sl["thickness_m"]))
         if cz:
-            _emit(_extruded_poly_z_triangles(sl["exterior_m"], cz[0], cz[1]), str(sl.get("style_key") or "slab_interior"))
+            footprint = Polygon(sl["exterior_m"], sl.get("holes_m") or [])
+            _emit(_slab_triangles(footprint, *cz), str(sl.get("style_key") or "slab_interior"))
 
     # ── Walls with Punched Opening Spans (crisp windows & doors!) ─────────
     ops_by_wall: dict[str, list[dict[str, Any]]] = {}

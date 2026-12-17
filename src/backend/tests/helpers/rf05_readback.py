@@ -181,7 +181,9 @@ async def read_pilot_coordination(session, run, config):
         assert not any(item["category"] == "beams" and item["pipe_id"] == "VENT-01"
                        for item in review["pending_z_projections"])
     fields = ("id", "points", "floor_id", "system", "dn_mm", "source_id")
+    slab_fields = ("id", "floor_id", "exterior_m", "holes_m", "z_top_m", "thickness_m")
     return {"review": review, "riser_xy_m": endpoints, "storeys": scene["storeys"],
+            "slabs": [{k: sl[k] for k in slab_fields} for sl in scene["slabs"]],
             "views": _pilot_views(config, scene, source.spec_json["brief_configuration"]["pilot_layout"]),
             "pipes": [{k: v[k] for k in fields} for _, v in sorted(pipes.items())]}
 

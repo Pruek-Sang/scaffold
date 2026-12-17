@@ -196,6 +196,20 @@ def test_p3_stair_waist_palette_parapet_and_dual_renderer() -> None:
 
 
 def test_cutaway_clips_stair_waist_and_sloping_rail_at_the_same_plane() -> None:
+    from shapely import Polygon, box, union_all
+
+    # A cutaway cannot cover a stair with a face across the floor opening.
+    slab = {"exterior_m": [[0, 0], [0, 4], [4, 4], [4, 0]],
+            "holes_m": [[[1, 1], [2, 1], [2, 3], [1, 3]]], "z_top_m": 3., "thickness_m": .15}
+    for cap in (3., 2.95):
+        mesh, _ = _build_scene_mesh({"slabs": [slab]}, mode="cover_shaded", cut_z_m=cap)
+        for z in (cap, 2.85):
+            faces = [Polygon([v[:2] for v in tri[:3]]) for tri in mesh
+                     if tri[3] == "slab_interior" and all(abs(v[2] - z) < 1e-8 for v in tri[:3])]
+            assert sum(t.area for t in faces) == pytest.approx(14.)
+            assert union_all(faces).equals(box(0, 0, 4, 4).difference(box(1, 1, 2, 3)))
+        assert len([t for t in mesh if all(1 <= v[0] <= 2 and 1 <= v[1] <= 3 for v in t[:3])]) == 8
+    assert slab["z_top_m"] == 3.
     lower_waist = {
         "origin_m": [0.0, 0.0, 0.0],
         "run_dir_xy": [1.0, 0.0],
