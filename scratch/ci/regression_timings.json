@@ -23,7 +23,11 @@
         "tests/unit/test_archetype_catalog.py::test_invalid_landmarks_cannot_be_used_as_camera_evidence[scale]",
         "tests/unit/test_archetype_catalog.py::test_invalid_landmarks_cannot_be_used_as_camera_evidence[digest]",
         "tests/unit/test_archetype_catalog.py::test_invalid_landmarks_cannot_be_used_as_camera_evidence[same]",
-        "tests/unit/test_archetype_catalog.py::test_invalid_landmarks_cannot_be_used_as_camera_evidence[outside]"
+        "tests/unit/test_archetype_catalog.py::test_invalid_landmarks_cannot_be_used_as_camera_evidence[outside]",
+        "tests/unit/test_archetype_catalog.py::test_v2_reference_assets_and_disjoint_landmarks",
+        "tests/unit/test_archetype_catalog.py::test_v2_muji_feature_order_and_wrong_side_failures",
+        "tests/unit/test_archetype_catalog.py::test_silhouette_bounds_proposal_marks_preliminary_only",
+        "tests/unit/bim_lapin/test_viewer_scene.py::test_cp1_muji_architectural_geometry_left_and_right"
       ],
       "seconds": {
         "tests/api/test_brief_configuration.py::test_canvas_rejects_mismatched_pilot_measurements": 0.011,

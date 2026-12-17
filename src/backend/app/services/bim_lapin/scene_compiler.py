@@ -1722,6 +1722,9 @@ def compile_bim_3d_scene(
             )
 
     # ── 13b. Thai Contemporary Roof Fascia (เชิงชาย) / Soffit OR Modern Parapet (P3-02) ──
+    brief_cfg = input_snapshot.get("brief_configuration")
+    pilot_cfg = brief_cfg.get("pilot_layout") if isinstance(brief_cfg, dict) else None
+    pilot_archetype = str(pilot_cfg.get("archetype_id") or "") if isinstance(pilot_cfg, dict) else ""
     roof_fascia: list[dict[str, Any]] = []
     roof_soffit: list[dict[str, Any]] = []
     parapet_walls: list[dict[str, Any]] = []
@@ -1735,6 +1738,74 @@ def compile_bim_3d_scene(
             continue
         ez_m = float(solved.get("eave_elevation_mm", eave_z_m * 1000.0)) / 1000.0
         roof_storey = storey_by_id.get(str(rp.get("floor_id")), top_storey)
+        # MUJI flat-canopy carport portal frame: wrap the 3 free carport edges in a clean
+        # plastered parapet beam with warm soffit underneath so no floating gap or dark edge shows.
+        if (
+            pilot_archetype == "SC-1F-MUJI"
+            and str(rp.get("plane_label") or "").upper() == "R2-CARPORT"
+            and len(fp_mm) >= 3
+        ):
+            source_plane_id = str(rp.get("id") or f"roof-{rp_idx}")
+            finished_roof_z_m = max(
+                (_roof_face_finished_top_m(face)
+                 for face in roof_planes if face.get("plane_id") == source_plane_id),
+                default=ez_m + 0.15,
+            )
+            eave_xy = [[round(float(p[0]) / 1000.0, 4), round(float(p[1]) / 1000.0, 4)] for p in bnd_mm]
+            attach_x_mm = attachment.get("exterior_face_x_mm")
+            attach_x_m = float(attach_x_mm) / 1000.0 if attach_x_mm is not None else None
+            portal_thick = 0.18
+            portal_bot = round(min(ez_m, default_roof_z) - 0.14, 4)
+            portal_top = round(finished_roof_z_m + 0.02, 4)
+            portal_h = round(max(0.32, portal_top - portal_bot), 4)
+            cx_cp = sum(p[0] for p in eave_xy) / len(eave_xy)
+            cy_cp = sum(p[1] for p in eave_xy) / len(eave_xy)
+            for idx_e, p0 in enumerate(eave_xy):
+                p1 = eave_xy[(idx_e + 1) % len(eave_xy)]
+                if (
+                    attach_x_m is not None
+                    and abs(p0[0] - attach_x_m) <= 0.05
+                    and abs(p1[0] - attach_x_m) <= 0.05
+                ):
+                    continue
+                dx, dy = p1[0] - p0[0], p1[1] - p0[1]
+                elen = math.hypot(dx, dy)
+                if elen <= 0.20:
+                    continue
+                ux, uy = dx / elen, dy / elen
+                nx, ny = uy, -ux
+                mx, my = 0.5 * (p0[0] + p1[0]), 0.5 * (p0[1] + p1[1])
+                if nx * (mx - cx_cp) + ny * (my - cy_cp) < 0.0:
+                    nx, ny = -nx, -ny
+                off = portal_thick / 2.0 + 0.01
+                q0 = [round(p0[0] + nx * off, 4), round(p0[1] + ny * off, 4)]
+                q1 = [round(p1[0] + nx * off, 4), round(p1[1] + ny * off, 4)]
+                parapet_walls.append({
+                    "id": f"carport-portal-{rp_idx}-e{idx_e + 1}",
+                    "name": f"Carport Portal Fascia {rp_idx}-{idx_e + 1}",
+                    "floor_id": roof_storey["id"],
+                    "start_m": q0,
+                    "end_m": q1,
+                    "length_m": round(elen, 4),
+                    "thickness_m": portal_thick,
+                    "height_m": portal_h,
+                    "z_bottom_m": portal_bot,
+                    "style_key": "wall_ext",
+                    "coping_style_key": "wall_ext",
+                    "coping_length_m": round(elen + portal_thick, 4),
+                    "coping_width_m": round(portal_thick + 0.01, 4),
+                    "coping_height_m": 0.03,
+                })
+            roof_soffit.append({
+                "id": f"soffit-carport-{rp_idx}",
+                "name": f"Carport Canopy Soffit {rp_idx}",
+                "floor_id": roof_storey["id"],
+                "z_bottom_m": round(portal_bot + 0.02, 4),
+                "thickness_m": 0.03,
+                "exterior_m": eave_xy,
+                "holes_m": [],
+            })
+            continue
         parapet_spans = parapet_plan_spans_m(input_snapshot, rp)
         if parapet_spans is not None:
             source_plane_id = str(rp.get("id") or f"roof-{rp_idx}")
@@ -1786,13 +1857,34 @@ def compile_bim_3d_scene(
                 "height_m": 0.22,
                 "z_bottom_m": round(ez_m - 0.14, 4),
             })
-        # Horizontal eave soffit ring closing overhang underside to exterior wall envelope
+        # Horizontal eave soffit closing overhang underside to exterior wall envelope.
+        # For gable roofs, emit horizontal soffits only along the horizontal eave edges
+        # so no flat horizontal shelf protrudes across the sloped triangular gable faces.
         if len(fp_mm) >= 3:
             fp_xy = [[round(float(p[0]) / 1000.0, 4), round(float(p[1]) / 1000.0, 4)] for p in fp_mm]
             outer_p = Polygon(eave_xy)
             inner_p = Polygon(fp_xy)
             if outer_p.is_valid and inner_p.is_valid and outer_p.area > inner_p.area + 0.05:
                 ring_diff = outer_p.difference(inner_p)
+                if str(solved.get("roof_family") or "").lower() == "gable" and solved.get("eaves"):
+                    ox0, oy0, ox1, oy1 = outer_p.bounds
+                    ix0, iy0, ix1, iy1 = inner_p.bounds
+                    eave_strips: list[Polygon] = []
+                    for start, end in solved.get("eaves") or []:
+                        sx_e, sy_e = float(start[0]) / 1000.0, float(start[1]) / 1000.0
+                        ex_e, ey_e = float(end[0]) / 1000.0, float(end[1]) / 1000.0
+                        if abs(sy_e - ey_e) <= 0.02:
+                            if sy_e <= iy0 + 0.02:
+                                eave_strips.append(box(ix0, oy0, ix1, iy0))
+                            elif sy_e >= iy1 - 0.02:
+                                eave_strips.append(box(ix0, iy1, ix1, oy1))
+                        elif abs(sx_e - ex_e) <= 0.02:
+                            if sx_e <= ix0 + 0.02:
+                                eave_strips.append(box(ox0, iy0, ix0, iy1))
+                            elif sx_e >= ix1 - 0.02:
+                                eave_strips.append(box(ix1, iy0, ox1, iy1))
+                    if eave_strips:
+                        ring_diff = ring_diff.intersection(union_all(eave_strips))
                 parts = [ring_diff] if isinstance(ring_diff, Polygon) else (
                     list(ring_diff.geoms) if isinstance(ring_diff, MultiPolygon) else []
                 )
@@ -1885,6 +1977,20 @@ def compile_bim_3d_scene(
     f1_ys = [p for w in f1_walls_by_id.values() for p in (w["start_m"][1], w["end_m"][1])]
     bldg_cx = (min(f1_xs) + max(f1_xs)) / 2.0 if f1_xs else 0.0
     bldg_cy = (min(f1_ys) + max(f1_ys)) / 2.0 if f1_ys else 0.0
+    park_centroid: tuple[float, float] | None = None
+    if pilot_archetype == "SC-1F-MUJI":
+        raw_bnds_by_rm: dict[str, list[dict[str, Any]]] = defaultdict(list)
+        for bnd in arch.get("boundaries") or []:
+            raw_bnds_by_rm[str(bnd.get("room_id") or "")].append(bnd)
+        for rm in arch.get("rooms") or []:
+            if str(rm.get("room_type") or "").lower() == "parking":
+                rb = raw_bnds_by_rm.get(str(rm.get("id") or ""), [])
+                if rb:
+                    park_centroid = (
+                        sum(float(b["x_m"]) for b in rb) / len(rb),
+                        sum(float(b["y_m"]) for b in rb) / len(rb),
+                    )
+                    break
     for op in openings:
         if op["floor_id"] != ground_storey["id"] or op.get("opening_subtype") != "entry_single_swing":
             continue
@@ -1898,13 +2004,131 @@ def compile_bim_3d_scene(
         # Orient normal outward away from building centroid
         if nx * (cx - bldg_cx) + ny * (cy - bldg_cy) < 0:
             nx, ny = -nx, -ny
+        wt = float(op["wall_thickness_m"])
+        g_elev = ground_storey["elevation_m"]
+        ground_z = round(min(g_elev - 0.15, 0.0), 4)
+        if pilot_archetype == "SC-1F-MUJI" and park_centroid is not None:
+            # MUJI recessed entrance sheltered by the main gable eave + warm wood alcove:
+            # full-width grounded porch platform, two crisp concrete steps, slender porch post
+            # on the far side of the timber entry door from the carport, and no protruding black awning.
+            wsx, wsy = host_w["start_m"]
+            wex, wey = host_w["end_m"]
+            wmx, wmy = (wsx + wex) / 2.0, (wsy + wey) / 2.0
+            porch_w = round(float(host_w["length_m"]), 4)
+            recess_d = 0.60
+            porch_d = round(recess_d + 0.25, 4)
+            out_off = wt / 2.0 + porch_d / 2.0
+            slab_h = round(max(0.15, (g_elev - 0.02) - ground_z), 4)
+            entry_porch.append({
+                "id": f"porch-slab-{op['id']}",
+                "name": "MUJI Recessed Entry Porch Slab",
+                "floor_id": ground_storey["id"],
+                "center_m": [round(wmx + nx * out_off, 4), round(wmy + ny * out_off, 4)],
+                "angle_deg": op["angle_deg"],
+                "width_m": porch_w,
+                "depth_m": porch_d,
+                "z_bottom_m": ground_z,
+                "height_m": slab_h,
+                "style_key": "concrete",
+            })
+            step_d = 0.30
+            for step_i, frac in ((1, 0.66), (2, 0.33)):
+                step_off = wt / 2.0 + porch_d + (step_i - 0.5) * step_d
+                entry_porch.append({
+                    "id": f"porch-step-{step_i}-{op['id']}",
+                    "name": f"MUJI Entry Porch Step {step_i}",
+                    "floor_id": ground_storey["id"],
+                    "center_m": [round(wmx + nx * step_off, 4), round(wmy + ny * step_off, 4)],
+                    "angle_deg": op["angle_deg"],
+                    "width_m": porch_w,
+                    "depth_m": step_d,
+                    "z_bottom_m": ground_z,
+                    "height_m": round(max(0.08, slab_h * frac), 4),
+                    "style_key": "stair",
+                })
+            # Slender plastered porch post on the far side of the entry door from the carport.
+            away_dir = 1.0 if ((cx - park_centroid[0]) * ux + (cy - park_centroid[1]) * uy) >= 0.0 else -1.0
+            post_along = away_dir * (float(op["width_m"]) / 2.0 + 0.16)
+            post_out = wt / 2.0 + recess_d - 0.04
+            post_z0 = round(ground_z + slab_h, 4)
+            post_top = round(max(post_z0 + 2.20, eave_z_m - 0.10), 4)
+            entry_porch.append({
+                "id": f"porch-post-{op['id']}",
+                "name": "MUJI Entry Porch Post",
+                "floor_id": ground_storey["id"],
+                "center_m": [
+                    round(cx + ux * post_along + nx * post_out, 4),
+                    round(cy + uy * post_along + ny * post_out, 4),
+                ],
+                "angle_deg": op["angle_deg"],
+                "width_m": 0.18,
+                "depth_m": 0.18,
+                "z_bottom_m": post_z0,
+                "height_m": round(post_top - post_z0, 4),
+                "style_key": "col_plastered",
+            })
+            # Warm vertical oak accent cladding lining the recessed entry alcove (never obstructing openings).
+            door_t = (cx - wsx) * ux + (cy - wsy) * uy
+            wall_len = float(host_w["length_m"])
+            jamb_far = door_t + away_dir * (float(op["width_m"]) / 2.0 + 0.02)
+            end_far = wall_len if away_dir > 0 else 0.0
+            wood_span = abs(end_far - jamb_far)
+            if wood_span > 0.08:
+                wood_mid_t = 0.5 * (jamb_far + end_far)
+                wood_out = wt / 2.0 + 0.015
+                entry_porch.append({
+                    "id": f"porch-wood-back-{op['id']}",
+                    "name": "MUJI Recessed Entry Wood Cladding",
+                    "floor_id": ground_storey["id"],
+                    "center_m": [
+                        round(wsx + ux * wood_mid_t + nx * wood_out, 4),
+                        round(wsy + uy * wood_mid_t + ny * wood_out, 4),
+                    ],
+                    "angle_deg": op["angle_deg"],
+                    "width_m": round(wood_span, 4),
+                    "depth_m": 0.024,
+                    "z_bottom_m": g_elev,
+                    "height_m": round(float(host_w["height_m"]), 4),
+                    "style_key": "door_leaf",
+                })
+            return_in = end_far - away_dir * 0.015
+            return_out = wt / 2.0 + recess_d / 2.0
+            entry_porch.append({
+                "id": f"porch-wood-side-{op['id']}",
+                "name": "MUJI Recessed Entry Return Wood Cladding",
+                "floor_id": ground_storey["id"],
+                "center_m": [
+                    round(wsx + ux * return_in + nx * return_out, 4),
+                    round(wsy + uy * return_in + ny * return_out, 4),
+                ],
+                "angle_deg": op["angle_deg"],
+                "width_m": 0.024,
+                "depth_m": round(recess_d - 0.02, 4),
+                "z_bottom_m": g_elev,
+                "height_m": round(float(host_w["height_m"]), 4),
+                "style_key": "door_leaf",
+            })
+            # Continuous warm wood porch ceiling soffit closing the 0.60 m recess under the gable eave.
+            soffit_d = recess_d + 0.12
+            p_a = [round(wsx + nx * (wt / 2.0), 4), round(wsy + ny * (wt / 2.0), 4)]
+            p_b = [round(wex + nx * (wt / 2.0), 4), round(wey + ny * (wt / 2.0), 4)]
+            p_c = [round(wex + nx * (wt / 2.0 + soffit_d), 4), round(wey + ny * (wt / 2.0 + soffit_d), 4)]
+            p_d = [round(wsx + nx * (wt / 2.0 + soffit_d), 4), round(wsy + ny * (wt / 2.0 + soffit_d), 4)]
+            roof_soffit.append({
+                "id": f"soffit-porch-recess-{op['id']}",
+                "name": "MUJI Recessed Entry Porch Soffit",
+                "floor_id": ground_storey["id"],
+                "z_bottom_m": round(eave_z_m - 0.11, 4),
+                "thickness_m": 0.025,
+                "exterior_m": [p_a, p_b, p_c, p_d],
+                "holes_m": [],
+            })
+            break
         porch_w = round(max(float(op["width_m"]) + 1.00, 2.00), 4)
         porch_d = 1.10
-        wt = float(op["wall_thickness_m"])
         out_off = wt / 2.0 + porch_d / 2.0
         px = round(cx + nx * out_off, 4)
         py = round(cy + ny * out_off, 4)
-        g_elev = ground_storey["elevation_m"]
         # Porch landing platform
         entry_porch.append({
             "id": f"porch-slab-{op['id']}",

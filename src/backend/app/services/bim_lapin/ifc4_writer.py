@@ -901,7 +901,7 @@ def render_ifc4_step(scene: dict[str, Any]) -> str:
         cap_pl = b.placement((mx, my, cap_z), rel_to=storey_pl_by_id[sid], x_dir=(ux, uy, 0.0))
         cap_shape = b.extruded_rect_shape(
             geom_ctx, float(pw.get("coping_length_m", float(pw["length_m"]) + cap_w)),
-            cap_w, cap_h, style_key="parapet_cap",
+            cap_w, cap_h, style_key=str(pw.get("coping_style_key") or "parapet_cap"),
         )
         cap_ent = b.add(
             f"IFCMEMBER('{b.guid('parapet-cap:' + pw['id'])}',#{owner},{_step_str(pw['name'] + ' Coping')},"

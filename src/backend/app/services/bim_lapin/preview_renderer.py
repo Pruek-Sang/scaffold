@@ -22,27 +22,27 @@ from shapely import constrained_delaunay_triangles, get_parts
 from shapely.geometry import Polygon, box
 from shapely.geometry.polygon import orient
 
-RenderMode = Literal["cover_shaded", "technical_hidden_line"]
+RenderMode = Literal["cover_shaded", "technical_hidden_line", "clay_solid"]
 
 # Shaded RGB palette (0..1) aligned with ifc4_writer.py residential warm palette (P3-02)
 _PALETTE_SHADED: dict[str, tuple[float, float, float]] = {
-    "wall": (0.94, 0.93, 0.90),
-    "wall_ext": (0.94, 0.93, 0.90),
+    "wall": (0.95, 0.94, 0.90),
+    "wall_ext": (0.95, 0.94, 0.90),
     "wall_int": (0.96, 0.95, 0.93),
-    "col_plastered": (0.91, 0.90, 0.87),
+    "col_plastered": (0.94, 0.93, 0.89),
     "slab_interior": (0.87, 0.84, 0.79),
-    "slab_carport": (0.72, 0.74, 0.76),
+    "slab_carport": (0.76, 0.77, 0.78),
     "trim_band": (0.78, 0.76, 0.72),
     "parapet_cap": (0.22, 0.25, 0.29),
-    "concrete": (0.68, 0.70, 0.73),
-    "roof": (0.27, 0.31, 0.37),
+    "concrete": (0.76, 0.77, 0.78),
+    "roof": (0.24, 0.28, 0.34),
     "frame": (0.17, 0.19, 0.23),
-    "door_leaf": (0.58, 0.40, 0.25),
+    "door_leaf": (0.62, 0.40, 0.22),
     "glass": (0.54, 0.75, 0.90),
-    "stair": (0.88, 0.86, 0.82),
+    "stair": (0.83, 0.83, 0.82),
     "stair_wood": (0.64, 0.45, 0.28),
     "ceiling": (0.97, 0.97, 0.96),
-    "soffit": (0.86, 0.82, 0.75),
+    "soffit": (0.74, 0.53, 0.33),
     "furn_wood": (0.64, 0.46, 0.30),
     "furn_fabric": (0.52, 0.56, 0.62),
     "furn_bedding": (0.93, 0.91, 0.87),
@@ -659,7 +659,7 @@ def _build_scene_mesh(
                 cap_length = float(pw.get("coping_length_m", plen + cap_w))
                 cap_bottom = float(pw["z_bottom_m"]) + float(pw["height_m"]) + 0.002
                 _emit(_box_triangles((sx + ex) / 2.0, (sy + ey) / 2.0, cap_bottom,
-                                     cap_length, cap_w, cap_h, ux, uy), "parapet_cap")
+                                     cap_length, cap_w, cap_h, ux, uy), str(pw.get("coping_style_key") or "parapet_cap"))
 
     all_v = np.array([v for t in tris for v in t[:3]], dtype=np.float64) if tris else np.zeros((1, 3))
     return tris, all_v
@@ -773,6 +773,8 @@ def render_scene_preview_png(
     ss = max(1, min(2, int(supersample)))
     W, H = width * ss, height * ss
     palette = _PALETTE_SHADED if mode == "cover_shaded" else _PALETTE_TECH
+    if mode == "clay_solid":
+        palette = {k: (0.84, 0.85, 0.86) if k != "glass" else (0.66, 0.75, 0.82) for k in _PALETTE_SHADED}
 
     tris, all_v = _build_scene_mesh(
         scene,
@@ -917,7 +919,7 @@ def render_scene_preview_png(
                 continue
 
             base = np.array(palette.get(style, (0.85, 0.85, 0.85)), dtype=np.float32)
-            if mode == "cover_shaded":
+            if mode in ("cover_shaded", "clay_solid"):
                 ndotl = max(0.0, float(np.dot(normal, sun)))
                 ndotf = max(0.0, float(np.dot(normal, fill)))
                 sky = 0.5 + 0.5 * float(normal[2])

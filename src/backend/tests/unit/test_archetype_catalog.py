@@ -11,7 +11,12 @@ from app.services.archetype_catalog import (
     load_reference_catalog,
     pilot_interior_review,
 )
-from app.services.reference_proportions import review_pilot_projection
+from app.services.reference_proportions import (
+    load_reference_landmarks_v2,
+    propose_silhouette_bounds,
+    review_pilot_projection,
+    review_pilot_projection_v2,
+)
 
 SRC = Path(__file__).resolve().parents[3]
 
@@ -207,3 +212,105 @@ def test_invalid_landmarks_cannot_be_used_as_camera_evidence(bad: str) -> None:
         proposal["x_px"]["upper_corner"] = 1280
     with pytest.raises(ValueError):
         review_pilot_projection("SC-2F-HIP", proposal)
+
+
+def test_v2_reference_assets_and_disjoint_landmarks() -> None:
+    data = load_reference_landmarks_v2()
+    assert data["schema"] == "scaffold.pilot_landmarks/2"
+    muji = data["references"]["SC-1F-MUJI"]
+    assert muji["reference_version"] == "2.0.0"
+    assert muji["image_sha256"] == "78ec2a61a02d2e3d63985139ce655b3f4d8eb7546d07613f62c54ea9a8bf1ed7"
+    assert not muji["repo_image_path"].startswith("scratch/")
+    sheet = muji["overview_sheet"]
+    assert sheet["image_sha256"] == "ff73f1b092d0f0cc1afce00a15083aecec6ad5df1523341a04e215b328ebd2fd"
+    assert len(sheet["visible_views"]) == 11
+    assert sheet["inferred_from_plan_views"] == ["08_back_right_45", "09_top_roof"]
+    cam = muji["camera_metadata"]
+    assert set(cam["calibration_anchors"]).isdisjoint(set(cam["verification_points"]))
+
+
+def test_v2_muji_feature_order_and_wrong_side_failures() -> None:
+    # Perspective-consistent left candidate within v2 tolerances
+    obs_left = {
+        "hand": "left",
+        "size_px": [1344, 756],
+        "image_size_px": [1344, 756],
+        "image_sha256": "1" * 64,
+        "x_px": {
+            "garage_outer": 330,
+            "garage_front_col": 618,
+            "garage_inner": 770,
+            "glazing_center": 826,
+            "entry_door": 904,
+            "porch_post": 938,
+            "round_window": 1068,
+            "opposite": 1120,
+            "eave_near": 840,
+            "eave_far": 1172,
+        },
+        "y_px": {"eave_near": 294, "eave_far": 320, "round_window": 408},
+    }
+    ok_left = review_pilot_projection_v2("SC-1F-MUJI", obs_left)
+    assert ok_left["status"] == "PROPORTIONS_WITHIN_V2_LIMITS"
+    assert ok_left["wrong_side"] == []
+    assert ok_left["out_of_tolerance"] == []
+    assert ok_left["inferred_from_plan_views"] == ["08_back_right_45", "09_top_roof"]
+
+    # Mirrored right candidate preserves identical signed ratios
+    obs_right = {
+        **obs_left,
+        "hand": "right",
+        "image_sha256": "2" * 64,
+        "x_px": {k: 1343 - v for k, v in obs_left["x_px"].items()},
+    }
+    ok_right = review_pilot_projection_v2("SC-1F-MUJI", obs_right)
+    assert ok_right["status"] == "PROPORTIONS_WITHIN_V2_LIMITS"
+    assert ok_right["wrong_side"] == []
+
+    # Circular window on wrong side of porch post MUST FAIL even when other ratios look close
+    wrong_round = {
+        **obs_left,
+        "image_sha256": "3" * 64,
+        "x_px": {**obs_left["x_px"], "round_window": 890},
+    }
+    bad_round = review_pilot_projection_v2("SC-1F-MUJI", wrong_round)
+    assert bad_round["status"] == "FAIL"
+    assert "round_window_beyond_porch_post" in bad_round["wrong_side"]
+
+    # Porch post placed on wrong side of entry door MUST FAIL
+    wrong_post = {
+        **obs_left,
+        "image_sha256": "4" * 64,
+        "x_px": {**obs_left["x_px"], "porch_post": 870},
+    }
+    bad_post = review_pilot_projection_v2("SC-1F-MUJI", wrong_post)
+    assert bad_post["status"] == "FAIL"
+    assert "porch_post_beyond_door" in bad_post["wrong_side"]
+
+    # HIP eave on wrong side of garage column MUST FAIL in v2 as well
+    bad_hip = review_pilot_projection_v2("SC-2F-HIP", _hip_proposal())
+    assert bad_hip["status"] == "FAIL"
+    assert bad_hip["wrong_side"] == ["eave_inset", "upper_corner_inset"]
+
+
+def test_silhouette_bounds_proposal_marks_preliminary_only() -> None:
+    import io
+
+    from PIL import ImageDraw
+
+    img = Image.new("RGB", (160, 100), (240, 245, 250))
+    draw = ImageDraw.Draw(img)
+    draw.polygon([(30, 80), (80, 20), (130, 80)], fill=(90, 95, 105))
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    res = propose_silhouette_bounds(buf.getvalue())
+    assert res["status"] == "PRELIMINARY_PROPOSAL_ONLY"
+    assert res["size_px"] == [160, 100]
+    assert res["bbox_px"] == {"min_x": 30, "max_x": 130, "min_y": 20, "max_y": 80}
+    assert res["ridge_peak_px"] == [80, 20]
+
+    blank = Image.new("RGB", (64, 64), (255, 255, 255))
+    blank_buf = io.BytesIO()
+    blank.save(blank_buf, format="PNG")
+    with pytest.raises(ValueError, match="No foreground"):
+        propose_silhouette_bounds(blank_buf.getvalue())

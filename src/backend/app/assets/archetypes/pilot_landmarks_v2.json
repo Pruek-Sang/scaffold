@@ -1,0 +1,111 @@
+{
+  "schema": "scaffold.pilot_landmarks/2",
+  "basis": "Independent pixel landmarks measured from approved repo assets (zero scratch runtime dependency). Coordinates are in uncropped image pixels from top-left.",
+  "references": {
+    "SC-1F-MUJI": {
+      "reference_version": "2.0.0",
+      "catalog_version": "1.0.1",
+      "image_public_url": "/archetypes/v2/SC-1F-MUJI_cover.png",
+      "repo_image_path": "src/frontend/public/archetypes/v2/SC-1F-MUJI_cover.png",
+      "image_sha256": "78ec2a61a02d2e3d63985139ce655b3f4d8eb7546d07613f62c54ea9a8bf1ed7",
+      "hand": "left",
+      "size_px": [1344, 756],
+      "camera_metadata": {
+        "view_id": "00_catalog_cover",
+        "angle": "eye_level_3_4_front_left",
+        "calibration_anchors": ["garage_outer", "opposite", "eave_near", "eave_far"],
+        "verification_points": ["garage_front_col", "garage_inner", "glazing_center", "entry_door", "porch_post", "round_window"]
+      },
+      "overview_sheet": {
+        "image_public_url": "/archetypes/v2/SC-1F-MUJI_overview_11_ai.png",
+        "repo_image_path": "src/frontend/public/archetypes/v2/SC-1F-MUJI_overview_11_ai.png",
+        "image_sha256": "ff73f1b092d0f0cc1afce00a15083aecec6ad5df1523341a04e215b328ebd2fd",
+        "size_px": [1980, 900],
+        "visible_views": [
+          "00_catalog_cover", "01_front", "02_back", "03_left",
+          "04_right", "05_front_left_45", "06_front_right_45", "07_back_left_45",
+          "10_worm_front_eave", "11_worm_carport_soffit", "12_worm_entry_balcony"
+        ],
+        "inferred_from_plan_views": ["08_back_right_45", "09_top_roof"]
+      },
+      "x_px": {
+        "garage_outer": 326,
+        "garage_front_col": 620,
+        "garage_inner": 774,
+        "glazing_center": 830,
+        "entry_door": 908,
+        "porch_post": 940,
+        "round_window": 1072,
+        "opposite": 1122,
+        "eave_near": 842,
+        "eave_far": 1176
+      },
+      "y_px": {
+        "eave_near": 292,
+        "eave_far": 320,
+        "round_window": 407
+      },
+      "measurements": {
+        "garage_fraction": ["x", "garage_outer", "garage_inner", "garage_outer", "opposite"],
+        "glazing_before_door": ["x", "glazing_center", "entry_door", "garage_outer", "opposite"],
+        "porch_post_beyond_door": ["x", "entry_door", "porch_post", "garage_outer", "opposite"],
+        "round_window_beyond_porch_post": ["x", "porch_post", "round_window", "garage_outer", "opposite"],
+        "round_window_inside_facade": ["x", "round_window", "opposite", "garage_outer", "opposite"],
+        "porch_post_fraction": ["x", "garage_outer", "porch_post", "garage_outer", "opposite"],
+        "round_window_fraction": ["x", "garage_outer", "round_window", "garage_outer", "opposite"],
+        "apparent_eave_rise": ["y", "eave_near", "eave_far", "eave_near", "eave_far"]
+      },
+      "required_side": [
+        "glazing_before_door",
+        "porch_post_beyond_door",
+        "round_window_beyond_porch_post",
+        "round_window_inside_facade"
+      ],
+      "tolerances_pp": {
+        "garage_fraction": 12.0,
+        "porch_post_fraction": 12.0,
+        "round_window_fraction": 10.0,
+        "apparent_eave_rise": 8.0
+      }
+    },
+    "SC-2F-HIP": {
+      "reference_version": "1.0.1",
+      "catalog_version": "1.0.1",
+      "image_public_url": "/archetypes/v1/SC-2F-HIP.jpg",
+      "repo_image_path": "src/frontend/public/archetypes/v1/SC-2F-HIP.jpg",
+      "image_sha256": "3f2b7f04587b51fd24bd54a595e723cdbf9f72bd7a8a81c6541b9db24a06398e",
+      "hand": "left",
+      "size_px": [1344, 756],
+      "camera_metadata": {
+        "view_id": "v1_front_left",
+        "angle": "eye_level_3_4_front_left",
+        "calibration_anchors": ["garage_outer", "opposite", "eave_near", "eave_far"],
+        "verification_points": ["upper_corner", "break_near", "break_far"]
+      },
+      "overview_sheet": null,
+      "x_px": {
+        "garage_outer": 235,
+        "opposite": 1119,
+        "upper_corner": 386,
+        "eave_near": 329,
+        "break_near": 565,
+        "break_far": 754,
+        "eave_far": 1208
+      },
+      "y_px": {},
+      "measurements": {
+        "eave_inset": ["x", "garage_outer", "eave_near", "garage_outer", "opposite"],
+        "upper_corner_inset": ["x", "garage_outer", "upper_corner", "garage_outer", "opposite"],
+        "near_wing": ["x", "eave_near", "break_near", "eave_near", "eave_far"],
+        "far_wing": ["x", "break_far", "eave_far", "eave_near", "eave_far"]
+      },
+      "required_side": ["eave_inset", "upper_corner_inset"],
+      "tolerances_pp": {
+        "eave_inset": 8.0,
+        "upper_corner_inset": 8.0,
+        "near_wing": 10.0,
+        "far_wing": 10.0
+      }
+    }
+  }
+}
