@@ -16,6 +16,7 @@ from app.services.calculators.opening_layout import (
 from app.services.pilot_layout import reject
 
 EPS = 1e-7
+WALL_ORDER = "axis_thickness_id_v1"
 CATEGORIES = {
     "parking": "carport",
     "balcony": "terrace",
@@ -41,6 +42,7 @@ def measure_pilot_floor(
     openings: Sequence[Any],
     *,
     stair: Any | None = None,
+    legacy_wall_order: bool = False,
 ) -> dict[str, Any]:
     rooms = sorted(rooms, key=lambda r: r.room_code)
     codes = {r.id: r.room_code for r in rooms}
@@ -88,7 +90,7 @@ def measure_pilot_floor(
     bands = []
     # The materializer reads by floor, while Run replay loads room units.
     # Give GEOS the same ordered inputs for coincident, opposite wall axes.
-    if stair is not None:
+    if not legacy_wall_order:
         walls = sorted(
             walls,
             key=lambda w: (
@@ -523,12 +525,17 @@ def verify_muji_plan(
     def rows(key: str) -> list[SimpleNamespace]:
         return [SimpleNamespace(**row) for row in snapshot[key]]
 
+    # Pre-existing one-storey ledgers used the snapshot's wall sequence.
+    # Never retry a failed comparison using a different order.
+    if "wall_order" in ledger and ledger["wall_order"] != WALL_ORDER:
+        raise reject("Unexpected MUJI wall order.")
     measured = measure_pilot_floor(
         SimpleNamespace(**floor),
         rows("rooms"),
         rows("boundaries"),
         rows("walls"),
         rows("openings"),
+        legacy_wall_order="wall_order" not in ledger,
     )
     net = measured["areas_m2"]["interior"]
     if (
@@ -537,7 +544,10 @@ def verify_muji_plan(
         or ledger["shortfall_m2"]
         != round(max(0.0, ledger["catalog_target_m2"] - net), 8)
     ):
-        raise reject("MUJI takeoff differs from frozen geometry.")
+        path, reason = "totals", "value"
+        if ledger["floors"] != [measured]:
+            path, reason = _first_difference([measured], ledger["floors"], "floors")
+        raise reject(f"MUJI takeoff differs from frozen geometry at {path} ({reason}).")
 
     ancillary = snapshot["ancillary_geometry"]
     grids = {grid["id"]: grid for grid in ancillary["structural_grids"]}

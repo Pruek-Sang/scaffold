@@ -463,6 +463,26 @@ async def test_muji_review_is_explicit_and_records_measured_area(
     assert measured["circulation"] == "complete" and len(measured["adjacency"]) == 16
     review_plan = frozen["muji_plan_review"]
     assert review_plan == verify_muji_plan(source, ledger)
+    assert ledger["wall_order"] == "axis_thickness_id_v1"
+    reordered = deepcopy(source)
+    for field in ("walls", "rooms", "boundaries", "openings"):
+        reordered[field].reverse()
+    assert verify_muji_plan(reordered, ledger) == review_plan
+    # A pre-marker record replays the sequence stored in its own snapshot.
+    legacy = deepcopy(ledger)
+    del legacy["wall_order"]
+    stored = deepcopy(source)
+    stored["walls"].sort(key=lambda w: (
+        float(w["start_x_m"]), float(w["start_y_m"]), float(w["end_x_m"]), float(w["end_y_m"]),
+        float(w["thickness_m"]), str(w["id"]),
+    ))
+    assert verify_muji_plan(stored, legacy) == review_plan
+    changed = deepcopy(ledger)
+    changed["floors"][0]["rooms"][0]["clear_polygon_m"][0][0] += 0.001
+    with pytest.raises(SiteInputError, match="clear_polygon_m"):
+        verify_muji_plan(source, changed)
+    with pytest.raises(SiteInputError, match="wall order"):
+        verify_muji_plan(source, {**ledger, "wall_order": "unknown"})
     assert set(review_plan["opening_ids"]) == {o["id"] for o in source["openings"]}
     assert len(review_plan["column_ids"]) == 10
     assert review_plan["vehicle_front_width_m"] == 3.1

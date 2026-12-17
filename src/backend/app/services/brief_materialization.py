@@ -3708,21 +3708,21 @@ async def materialize_brief_to_rooms(
         await _assert_site_source_containment(db, project.id, site_bounds)
     await db.flush()
     if pilot is not None:
-        from app.services.pilot_area_ledger import measure_pilot_floor
+        from app.services.pilot_area_ledger import WALL_ORDER, measure_pilot_floor
 
         # Read the final persisted components after framing and opening placement.
         # A flush alone need not refresh the identity map with NUMERIC column values.
         if pilot.archetype_id == HIP:
             await db.refresh(persisted_stairs[0])
-            walls = (await db.scalars(select(WallSegment).where(
-                WallSegment.floor_id.in_(floor_ids), WallSegment.design_run_id.is_(None),
-            ).execution_options(populate_existing=True))).all()
-            vertices = (await db.scalars(select(RoomBoundaryVertex).where(
-                RoomBoundaryVertex.floor_id.in_(floor_ids), RoomBoundaryVertex.design_run_id.is_(None),
-            ).execution_options(populate_existing=True))).all()
+        walls = (await db.scalars(select(WallSegment).where(
+            WallSegment.floor_id.in_(floor_ids), WallSegment.design_run_id.is_(None),
+        ).execution_options(populate_existing=True))).all()
+        vertices = (await db.scalars(select(RoomBoundaryVertex).where(
+            RoomBoundaryVertex.floor_id.in_(floor_ids), RoomBoundaryVertex.design_run_id.is_(None),
+        ).execution_options(populate_existing=True))).all()
         openings = (await db.scalars(select(Opening).where(
             Opening.floor_id.in_(floor_ids), Opening.design_run_id.is_(None),
-        ).execution_options(populate_existing=pilot.archetype_id == HIP))).all()
+        ).execution_options(populate_existing=True))).all()
         measurements = []
         for _, source_floor in sorted(source_floors.items()):
             measurements.append(measure_pilot_floor(
@@ -3746,6 +3746,7 @@ async def materialize_brief_to_rooms(
             "net_interior_m2": measured_net,
             "shortfall_m2": round(max(0.0,review["catalog_target_m2"]-measured_net),8),
             "floors": measurements,
+            **({"wall_order": WALL_ORDER} if pilot.archetype_id == MUJI else {}),
         }
         project_spec.spec_json = {**spec_json,
             "brief_configuration": {**config, "pilot_area_ledger": ledger}}
