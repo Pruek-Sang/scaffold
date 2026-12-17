@@ -1,0 +1,49 @@
+{
+  "groups": [
+    {
+      "full": 505,
+      "round": 6
+    },
+    {
+      "full": 369,
+      "round": 20
+    },
+    {
+      "full": 648,
+      "round": 9
+    },
+    {
+      "full": 499,
+      "round": 10
+    }
+  ],
+  "inventory": "dd864cf20acecdb491e412bf81169ae42d759ea26a00180bc3a3893f48e11842",
+  "fast_groups": [
+    {
+      "fast": 2
+    },
+    {
+      "fast": 115
+    },
+    {
+      "fast": 182
+    },
+    {
+      "fast": 7
+    }
+  ],
+  "provider": "circleci",
+  "revision": "1c22919582a4f8238bd873f039fed429710e7b6a",
+  "workflow": "2973da37-4e8e-4eb4-8b43-531983ac7d57",
+  "source_sha256": "136294c62792eabc272f3a7d00a82682da80bb79460ee9eb5cc16a60a5dc7712",
+  "counts": {
+    "fast": 306,
+    "vitest": 201,
+    "smoke": 16,
+    "full": 2021,
+    "round": 45,
+    "regressions": 0,
+    "round_failures": 0
+  },
+  "ticket": 137
+}

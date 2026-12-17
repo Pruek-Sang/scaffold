@@ -1,6 +1,6 @@
 {
   "schema": "scaffold.multi_agent_relay_board/2",
-  "updated_at_ict": "2026-12-17T12:13:34+07:00",
+  "updated_at_ict": "2026-12-17T12:22:25+07:00",
   "regression_checks": {
     "provider": "CircleCI",
     "fast": "every_push",
@@ -25,7 +25,7 @@
   },
   "system_refactor": {
     "status": "IN_PROGRESS",
-    "delivery": "CIRCLECI_55_RED_MUJI_REPEAT_MEASUREMENT_PENDING",
+    "delivery": "LEAN_136_AND_CIRCLECI_137_DONE_RF05_131_OPEN",
     "report": "SCAFFOLD_HOUSE_3D_V1_REPORT.md",
     "execution_review_plan": "src/docs/outputs/SCAFFOLD_RF00_RF08_EXECUTION_REVIEW_20261214.md",
     "github_issue_tracker_rf": "https://github.com/Pruek-Sang/scaffold/issues?q=is%3Aissue+label%3Arefactor-rf",
@@ -1683,13 +1683,13 @@
     }
   ],
   "owner_handoff": {
-    "updated_at_ict": "2026-12-17T12:13:34+07:00",
+    "updated_at_ict": "2026-12-17T12:22:25+07:00",
     "scope": "RF05_ACTIVE_WITH_SUPPORTING_CIRCLECI_AND_LEAN",
     "primary_worktree": "D:/Linux_Work/SCAFFOLD_canvas_detail",
     "primary_branch": "main",
-    "head": "163d8eebbddbdafaebce8ce23043598f56df719c",
+    "head": "1c22919582a4f8238bd873f039fed429710e7b6a",
     "sync_branch": "codex/phase28-engineer-ready-cad",
-    "origin_main_at_review": "163d8eebbddbdafaebce8ce23043598f56df719c",
+    "origin_main_at_review": "1c22919582a4f8238bd873f039fed429710e7b6a",
     "ahead": 0,
     "other_branches": "OUT_OF_SCOPE_LEAVE_UNTOUCHED",
     "force_push": false,
@@ -1701,7 +1701,7 @@
       "sub_total": 61
     },
     "additional_counts": {
-      "done": 0,
+      "done": 2,
       "total": 3
     },
     "github_open_in_scope": [
@@ -1710,8 +1710,6 @@
       133,
       134,
       135,
-      136,
-      137,
       138
     ],
     "engineering_next": 131,
@@ -1731,14 +1729,16 @@
       {
         "github_issue": 136,
         "url": "https://github.com/Pruek-Sang/scaffold/issues/136",
-        "status": "IN_PROGRESS",
-        "title": "Lean SCAFFOLD • two branches only, inventory and recovery"
+        "status": "DONE",
+        "title": "Lean SCAFFOLD • two branches only, inventory and recovery",
+        "receipt": "scratch/ci/receipts/136.json"
       },
       {
         "github_issue": 137,
         "url": "https://github.com/Pruek-Sang/scaffold/issues/137",
-        "status": "IN_PROGRESS",
-        "title": "CircleCI • disjoint test ownership and four isolated groups"
+        "status": "DONE",
+        "title": "CircleCI • disjoint test ownership and four isolated groups",
+        "receipt": "scratch/ci/receipts/137.json"
       },
       {
         "github_issue": 138,
@@ -1754,50 +1754,113 @@
       "timings_only_min": 201.23,
       "projected_heaviest_min": 50.31,
       "hosted_result": {
-        "revision": "7fb8f1aa8f837bf20c3482ba1443408db3bad87a",
-        "default_pipeline": 43,
-        "default_jobs_passed": 6,
-        "full_pipeline": 44,
-        "full_workflow": "63979c78-4d1b-4d12-8fa9-a99e258c9da9",
-        "receipt": false,
-        "failed_group": 2,
-        "failed_function": "tests/api/test_hip_pilot.py::test_hip_pair",
-        "failed_parameters": [
-          "False-catalog",
-          "False-lower_bound",
-          "True-catalog",
-          "True-lower_bound"
+        "pipeline": 56,
+        "workflow": "2973da37-4e8e-4eb4-8b43-531983ac7d57",
+        "sha": "1c22919582a4f8238bd873f039fed429710e7b6a",
+        "fast": [
+          306,
+          306
         ],
-        "status": "FAIL",
-        "groups": [
-          {
-            "node": 0,
-            "status": "TIMED_OUT",
-            "seconds": 3607
-          },
-          {
-            "node": 1,
-            "status": "PASS",
-            "full": 564,
-            "round": 17,
-            "seconds": 2820
-          },
-          {
-            "node": 2,
-            "status": "FAIL",
-            "full_passed": 824,
-            "full_total": 828,
-            "round_started": false,
-            "seconds": 2033
-          },
-          {
-            "node": 3,
-            "status": "PASS",
-            "full": 523,
-            "round": 17,
-            "seconds": 3328
+        "full": [
+          2021,
+          2021
+        ],
+        "round": [
+          45,
+          45
+        ],
+        "vitest": [
+          201,
+          201
+        ],
+        "chromium": [
+          16,
+          16
+        ],
+        "gateway": [
+          92,
+          92
+        ],
+        "status": "PASS",
+        "receipt": true,
+        "metrics": {
+          "n": 56,
+          "wall_seconds": 466.43,
+          "initial_s": 4.36,
+          "sampled_executor_sec": 2445,
+          "sampled_cpu_sec": 3077,
+          "summary": {
+            "verify-source": {
+              "duration": 10.73,
+              "phase": "succeeded",
+              "executors": [
+                15
+              ],
+              "cpu_seconds_estimate": 7,
+              "peak_mib_per_executor": 11
+            },
+            "backend-lint-and-fast-tests": {
+              "duration": 143.93,
+              "phase": "succeeded",
+              "executors": [
+                150
+              ],
+              "cpu_seconds_estimate": 144,
+              "peak_mib_per_executor": 1130
+            },
+            "fast-regression": {
+              "duration": 57.11,
+              "phase": "succeeded",
+              "executors": [
+                60,
+                45,
+                60,
+                45
+              ],
+              "cpu_seconds_estimate": 173,
+              "peak_mib_per_executor": 616
+            },
+            "frontend-verify-and-build": {
+              "duration": 200.76,
+              "phase": "succeeded",
+              "executors": [
+                210
+              ],
+              "cpu_seconds_estimate": 345,
+              "peak_mib_per_executor": 2016
+            },
+            "full-regression": {
+              "duration": 431.21,
+              "phase": "succeeded",
+              "executors": [
+                375,
+                330,
+                435,
+                345
+              ],
+              "cpu_seconds_estimate": 1961,
+              "peak_mib_per_executor": 1216
+            },
+            "gateway-docker-and-ephemeral-audit": {
+              "duration": 369.1,
+              "phase": "succeeded",
+              "executors": [
+                360
+              ],
+              "cpu_seconds_estimate": 440,
+              "peak_mib_per_executor": 1562
+            },
+            "master-red-ledger": {
+              "duration": 12.04,
+              "phase": "succeeded",
+              "executors": [
+                15
+              ],
+              "cpu_seconds_estimate": 7,
+              "peak_mib_per_executor": 8
+            }
           }
-        ]
+        }
       },
       "full_draft_applied": "replaced_by_measured_matrix",
       "overlap_normal_selectors": 13,
@@ -1957,7 +2020,7 @@
         "status": "FAIL",
         "receipt": false
       },
-      "last_full_attempt": {
+      "pipeline_55": {
         "pipeline": 55,
         "workflow": "3807400a-ba99-43c3-ac40-02c7cba32bf7",
         "sha": "163d8eebbddbdafaebce8ce23043598f56df719c",
@@ -1987,7 +2050,85 @@
         ],
         "status": "FAIL",
         "receipt": false
-      }
+      },
+      "last_full_attempt": {
+        "pipeline": 56,
+        "workflow": "2973da37-4e8e-4eb4-8b43-531983ac7d57",
+        "sha": "1c22919582a4f8238bd873f039fed429710e7b6a",
+        "fast": [
+          306,
+          306
+        ],
+        "full": [
+          2021,
+          2021
+        ],
+        "round": [
+          45,
+          45
+        ],
+        "vitest": [
+          201,
+          201
+        ],
+        "chromium": [
+          16,
+          16
+        ],
+        "gateway": [
+          92,
+          92
+        ],
+        "status": "PASS",
+        "receipt": true
+      },
+      "historical_hosted_result": {
+        "revision": "7fb8f1aa8f837bf20c3482ba1443408db3bad87a",
+        "default_pipeline": 43,
+        "default_jobs_passed": 6,
+        "full_pipeline": 44,
+        "full_workflow": "63979c78-4d1b-4d12-8fa9-a99e258c9da9",
+        "receipt": false,
+        "failed_group": 2,
+        "failed_function": "tests/api/test_hip_pilot.py::test_hip_pair",
+        "failed_parameters": [
+          "False-catalog",
+          "False-lower_bound",
+          "True-catalog",
+          "True-lower_bound"
+        ],
+        "status": "FAIL",
+        "groups": [
+          {
+            "node": 0,
+            "status": "TIMED_OUT",
+            "seconds": 3607
+          },
+          {
+            "node": 1,
+            "status": "PASS",
+            "full": 564,
+            "round": 17,
+            "seconds": 2820
+          },
+          {
+            "node": 2,
+            "status": "FAIL",
+            "full_passed": 824,
+            "full_total": 828,
+            "round_started": false,
+            "seconds": 2033
+          },
+          {
+            "node": 3,
+            "status": "PASS",
+            "full": 523,
+            "round": 17,
+            "seconds": 3328
+          }
+        ]
+      },
+      "active_restore_note": "Keep .tmp/lean-136-1217/ including the recovery ZIP and hash ledger."
     },
     "evidence": {
       "review": "scratch/rf05-1215/check-1216/review-1217/README.md",
@@ -1999,10 +2140,7 @@
     "xy_pairs": 515,
     "xyz_tested_in_pilot_review": 0,
     "first_task": 131,
-    "supporting_tasks": [
-      136,
-      137
-    ],
+    "supporting_tasks": [],
     "required_reference_input": 138,
     "after_131": [
       132,
@@ -2019,6 +2157,10 @@
       "bytecode_removed": 25156,
       "mypy_cache_removed": 35,
       "receipt_sha256": "bea031d51a42d5e71c89676d73824dd5163aae07b0c8878b9c750cd9b40c4d80"
-    }
+    },
+    "completed_supporting_tasks": [
+      136,
+      137
+    ]
   }
 }

@@ -1,8 +1,14 @@
 # Execution State — SCAFFOLD Thai Residential BIM Platform
 
-## #137 IN PROGRESS · 2026-12-17 ICT · Supersedes older local test instructions
+## PASS · 2026-12-17 ICT · #136 Lean and #137 CircleCI DONE
 
-All automated verification runs on CircleCI only, including scoped checks and lint. No local test execution, including the old Full command. Run four Fast groups per push. Request four separate Full + ROUND groups once on main when required before closure. Import a successful CircleCI Full receipt for the tested source. See SCAFFOLD_CIRCLECI_REGRESSION_HANDOFF.md and the active relay board. The 66b8c0f3 receipt is historical. Keep #131 and #137 open until their respective gates pass.
+[Main Full 56](https://app.circleci.com/workflow/2973da37-4e8e-4eb4-8b43-531983ac7d57) at 1c229195, 7/7 jobs. Receipts in scratch/ci/receipts/136.json and 137.json. Verified Fast 306, Full 2021, ROUND 45, Vitest 201 and browser 16. Two-house isolated gateway 92/92. Preserve the recovery archive in .tmp/lean-136-1217/. Current active queue and original failures are on ACTIVE_RELAY_BOARD.md. Keep DXF export callable and outside automated test and closure scope. Prior instructions below are historical where superseded.
+
+#131 remains open. Follow #138 for MUJI/HIP proportions and recheck both hands before RF05 closure. The original queue stays at 7/12 and 37/61. No production, visual, engineering or construction approval.
+
+## #137 DONE · 2026-12-17 ICT · Supersedes older local test instructions
+
+All automated verification runs on CircleCI only, including scoped checks and lint. No local test execution, including the old Full command. Run four Fast groups per push. Request four separate Full + ROUND groups once on main when required before closure. Import a successful CircleCI Full receipt for the tested source. See SCAFFOLD_CIRCLECI_REGRESSION_HANDOFF.md and the active relay board. The 66b8c0f3 receipt is historical. Keep #131 open until its engineering workflow and source gates pass. This status supersedes the earlier IN PROGRESS heading in the CircleCI guide.
 Live is for explicit document and 2D correctness checks. Require visual inspection of 3D and prompt-driven room edits with before/after evidence. Defer Live A/B until the spec is stable and the visual evidence is recorded. No production or Cloud Build triggers in this change.
 
 ## PASS · Local regression #131 · 2026-12-17 02:40 ICT · GitHub #131–138 OPEN
