@@ -1,6 +1,10 @@
 # SCAFFOLD Phase 1–4 · Checkpoint
 
-## BLOCKED · RF05 #131 C038 + #138 · 2026-12-17 19:54 ICT
+## BLOCKED · RF05 #131 C038 + #138 · 2026-12-17 20:48 ICT
+
+[Active evidence and remaining gates](../../../src/docs/outputs/ACTIVE_RELAY_BOARD.md#rf05-handoff) · [Full 7/7](https://app.circleci.com/workflow/f72cb1e6-197f-4bb8-919f-4a3bd02a0ee9) on main `75c77693`. Imported #131 software receipt. Fast 321, Full 2050, ROUND 45, Vitest 201, Chromium 16 and isolated gateway 92 passed. Eight CI pilots are comparative only. Support transfer, HIP wall heights, actual riser levels and clearance, 3D review, frame choice and four agreed-frame Runs remain open. No deployment. Keep 9/15 tickets and 37/61 original tasks. Earlier local-only status is historical.
+
+### History · RF05 before push · 2026-12-17 19:54 ICT
 
 [Local walkthrough](../../../src/docs/outputs/RF05_C038_LOCAL_WALKTHROUGH_20261217.md) · [Active board](../../../src/docs/outputs/ACTIVE_RELAY_BOARD.md#rf05-handoff) · [owner_handoff.local_checkpoint](../../../src/docs/outputs/ACTIVE_RELAY_BOARD.json)
 

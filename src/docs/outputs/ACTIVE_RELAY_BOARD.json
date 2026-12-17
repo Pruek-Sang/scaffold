@@ -1,6 +1,6 @@
 {
   "schema": "scaffold.multi_agent_relay_board/2",
-  "updated_at_ict": "2026-12-17T19:54:33+07:00",
+  "updated_at_ict": "2026-12-17T20:48:11+07:00",
   "regression_checks": {
     "provider": "CircleCI",
     "fast": "every_push",
@@ -22,7 +22,7 @@
     ],
     "cloud_build": false,
     "historical_prior_code_commit": "e27c09fd",
-    "verified_full_source": "1c22919582a4f8238bd873f039fed429710e7b6a",
+    "verified_full_source": "75c7769313943fa2f43699d8a3903f2520252c06",
     "verified_closure": "d178d74b4c48d91b2efd27300153bcbaf9035ee9",
     "active_config": ".circleci/config.yml",
     "status_tools": [
@@ -656,7 +656,7 @@
             "verification": "scratch/rf05-1215/check-1216/full-c046/verified.json",
             "hosted": "CHECK_CLOSING_SHA"
           },
-          "next": "Verify selected beam weights, bar layers and wall supports. Price the two pilot frames before owner selection. Preserve the four original runs and remeasure four new runs on agreed frames. Local commits only pending authorization.",
+          "next": "Resolve HIP wall intersections and verify support paths, roof reactions, soil and drainage. Retain room requirements. Compare calibrated elevations and unpriced quantities before changing the standard frames. Keep the four original Runs, then measure four separate agreed-frame Runs and carry C039-C046 through before closure.",
           "round_reopen": {
             "at": "2026-12-16 22:20 ICT",
             "source": "72cd3204",
@@ -745,7 +745,23 @@
           }
         },
         "sw_ready": false,
-        "verified_receipt": null,
+        "verified_receipt": {
+          "file": "scratch/ci/receipts/131.json",
+          "revision": "75c7769313943fa2f43699d8a3903f2520252c06",
+          "workflow": "f72cb1e6-197f-4bb8-919f-4a3bd02a0ee9",
+          "source_sha256": "2eedbec12ba006ce0ef49c4107de4d00f5ee850b46c9fefad76edfff759fc874",
+          "counts": {
+            "fast": 321,
+            "vitest": 201,
+            "smoke": 16,
+            "full": 2050,
+            "round": 45,
+            "regressions": 0,
+            "round_failures": 0
+          },
+          "provider": "circleci",
+          "inventory": "a97bda1a914370fa5e5917760a9d46145dcb2513279229ce3f927190eab7ac30"
+        },
         "current_sub_ticket": "RF05.01",
         "historical_local_receipt": {
           "file": "scratch/ci/receipts/131.json",
@@ -764,7 +780,9 @@
           "round_known_failures": 0,
           "construction_evidence": "13/40",
           "scope": "LOCAL_ONLY",
-          "completed_at_ict": "2026-12-17T02:28:37+07:00"
+          "completed_at_ict": "2026-12-17T02:28:37+07:00",
+          "file_revision": "75c7769313943fa2f43699d8a3903f2520252c06",
+          "file_scope": "Legacy receipt in Git at file_revision. Working path now holds the CircleCI receipt."
         }
       },
       {
@@ -1733,13 +1751,13 @@
     }
   ],
   "owner_handoff": {
-    "updated_at_ict": "2026-12-17T19:54:33+07:00",
+    "updated_at_ict": "2026-12-17T20:48:11+07:00",
     "scope": "RF05_OPEN_REFERENCE_INPUT_138_LEAN_AND_CI_COMPLETE",
     "primary_worktree": "S:/Linux_Work/SCAFFOLD_canvas_detail",
     "primary_branch": "main",
-    "head": "d178d74b4c48d91b2efd27300153bcbaf9035ee9",
+    "head": "75c7769313943fa2f43699d8a3903f2520252c06",
     "sync_branch": "codex/phase28-engineer-ready-cad",
-    "origin_main_at_review": "d178d74b4c48d91b2efd27300153bcbaf9035ee9",
+    "origin_main_at_review": "75c7769313943fa2f43699d8a3903f2520252c06",
     "ahead": 0,
     "other_branches": "OUT_OF_SCOPE_LEAVE_UNTOUCHED",
     "force_push": false,
@@ -1930,13 +1948,14 @@
       },
       "full_retry_policy": "Reuse successful results for unchanged dependencies. One main Full + ROUND before closure for the relevant tested source. Never rerun an already successful SHA without cause.",
       "last_ordinary": {
-        "pipeline": 57,
+        "pipeline_id": "63e105a4-37ea-48d9-96b5-e604d08ff85c",
         "branch": "main",
-        "workflow": "6752f0d4-2f31-47cf-b6bb-4a21b6d8c8eb",
-        "revision": "d178d74b4c48d91b2efd27300153bcbaf9035ee9",
+        "revision": "75c7769313943fa2f43699d8a3903f2520252c06",
+        "workflow": "56825be3-ffaa-4c16-96ad-4070f89485ff",
         "passed_jobs": 6,
         "jobs": 6,
-        "full": false
+        "full": false,
+        "junit_passed": 1259
       },
       "pipeline_48": {
         "pipeline": 48,
@@ -2104,16 +2123,16 @@
         "receipt": false
       },
       "last_full_attempt": {
-        "pipeline": 56,
-        "workflow": "2973da37-4e8e-4eb4-8b43-531983ac7d57",
-        "sha": "1c22919582a4f8238bd873f039fed429710e7b6a",
+        "pipeline_id": "112b3bb8-2d01-4b52-af06-ec24802ec7d7",
+        "workflow": "f72cb1e6-197f-4bb8-919f-4a3bd02a0ee9",
+        "sha": "75c7769313943fa2f43699d8a3903f2520252c06",
         "fast": [
-          306,
-          306
+          321,
+          321
         ],
         "full": [
-          2021,
-          2021
+          2050,
+          2050
         ],
         "round": [
           45,
@@ -2132,7 +2151,9 @@
           92
         ],
         "status": "PASS",
-        "receipt": true
+        "receipt": true,
+        "ticket": 131,
+        "jobs": 7
       },
       "historical_hosted_result": {
         "revision": "7fb8f1aa8f837bf20c3482ba1443408db3bad87a",
@@ -2251,7 +2272,7 @@
       137
     ],
     "branch_baseline_at_review": "d178d74b4c48d91b2efd27300153bcbaf9035ee9",
-    "head_meaning": "Pre-handoff snapshot. Read Git for current branch tips.",
+    "head_meaning": "Hosted RF05 source before evidence-only handoff. Read Git for current tips. The local_checkpoint is historical.",
     "local_checkpoint": {
       "state": "LOCAL_COMMITTED_UNTESTED",
       "base": "f80f8f1e6de4b0a3420077262d5c38721bee7e49",
@@ -2370,10 +2391,10 @@
     "closeout_131": {
       "state": "OPEN",
       "ready_to_close": false,
-      "current_full_receipt": null,
+      "current_full_receipt": "scratch/ci/receipts/131.json",
       "handoff": "src/docs/outputs/ACTIVE_RELAY_BOARD.md#rf05-handoff",
       "reference_input": "#138 pilot geometry for MUJI and HIP in both orientations",
-      "next": "Verify selected beam weights, bar layers and wall supports. Price the two pilot frames before owner selection. Preserve the four original runs and remeasure four new runs on agreed frames. Local commits only pending authorization.",
+      "next": "Resolve HIP wall intersections and verify support paths, roof reactions, soil and drainage. Retain room requirements. Compare calibrated elevations and unpriced quantities before changing the standard frames. Keep the four original Runs, then measure four separate agreed-frame Runs and carry C039-C046 through before closure.",
       "tasks": {
         "C038": "structure, foundations, soil, roof and drainage",
         "C039": "sanitary fixtures, water, tank and pump",
@@ -2402,6 +2423,172 @@
         "unresolved_inputs"
       ],
       "software_is_construction_approval": false
+    },
+    "hosted_checkpoint": {
+      "state": "SOFTWARE_PASS_ENGINEERING_BLOCKED",
+      "source": "75c7769313943fa2f43699d8a3903f2520252c06",
+      "tested_branch": "main",
+      "workflow": "f72cb1e6-197f-4bb8-919f-4a3bd02a0ee9",
+      "receipt": "scratch/ci/receipts/131.json",
+      "ordinary_workflow": "56825be3-ffaa-4c16-96ad-4070f89485ff",
+      "pilot_jobs": {
+        "fast": "32e976a5-97b2-4366-b3ef-062fefe337c0",
+        "backend": "466dfb09-89fe-48b0-8250-ec2d527cac10"
+      },
+      "scope": "Eight isolated API fixtures, not approved project runs. Layout and quantity evidence only. No visual acceptance, Live or deploy.",
+      "cases": {
+        "SC-1F-MUJI-left-catalog": {
+          "run": "8597c1ee-3ab4-4c4c-941b-063dbd159a92",
+          "layout_sha256": "2e660a2d05d3433bc6f4f9beb122e96860b33a9012c4f752a2e487aeda88a25b",
+          "artifact_sha256": "3f3d9bb1282187c30229b4ad18b8793743c342de3a4aac677daa5a38ef2bad48",
+          "artifact": "rf05-SC-1F-MUJI-left-catalog.json",
+          "net_interior_m2": 63.21,
+          "beams": 13,
+          "beam_weight_kn": 123.192,
+          "support_transfer": "NEEDS_EVIDENCE",
+          "wall_review_counts": [
+            21
+          ],
+          "section_conflict_count": 0,
+          "pending_rates": 36,
+          "missing_z_plan": 95,
+          "missing_z_schematic": 0
+        },
+        "SC-1F-MUJI-left-option": {
+          "run": "140586cc-d4b3-418c-82ef-96b8772045ce",
+          "layout_sha256": "3e0562d4d7afa987692e941d0fd0b2035cff8dcdfe5673d61b1c689d6f3978da",
+          "artifact_sha256": "d70cd6f729d0d31804ca64d0b8ea888844cfad9cebd151bf75294a23fea6dd08",
+          "artifact": "rf05-SC-1F-MUJI-left-option.json",
+          "net_interior_m2": 72.36,
+          "beams": 12,
+          "beam_weight_kn": 114.0,
+          "support_transfer": "NEEDS_EVIDENCE",
+          "wall_review_counts": [
+            22
+          ],
+          "section_conflict_count": 0,
+          "pending_rates": 37,
+          "missing_z_plan": 95,
+          "missing_z_schematic": 0
+        },
+        "SC-1F-MUJI-right-catalog": {
+          "run": "9d495ce5-d381-4097-bade-08df055113cb",
+          "layout_sha256": "300681a47ae37d7cf7c1a9a9cf0df028a91734f60a3eb1f821cb454e2426bd7f",
+          "artifact_sha256": "eca4e7c449d48cc752ebadddea16af46e3e755a8ed04544b0900637029a5ab8a",
+          "artifact": "rf05-SC-1F-MUJI-right-catalog.json",
+          "net_interior_m2": 63.21,
+          "beams": 13,
+          "beam_weight_kn": 123.192,
+          "support_transfer": "NEEDS_EVIDENCE",
+          "wall_review_counts": [
+            21
+          ],
+          "section_conflict_count": 0,
+          "pending_rates": 36,
+          "missing_z_plan": 95,
+          "missing_z_schematic": 0
+        },
+        "SC-1F-MUJI-right-option": {
+          "run": "f1a13370-0d0b-4b59-9ddb-fe745b220c12",
+          "layout_sha256": "ea7e318a5f6ca446efa3311a7eabc430ad7d64ed49c73f63afcec00fed84e226",
+          "artifact_sha256": "fae30147b5589b62708182e0b28cc2497adb3baa171d284924f8ffb7944628b4",
+          "artifact": "rf05-SC-1F-MUJI-right-option.json",
+          "net_interior_m2": 72.36,
+          "beams": 12,
+          "beam_weight_kn": 114.0,
+          "support_transfer": "NEEDS_EVIDENCE",
+          "wall_review_counts": [
+            22
+          ],
+          "section_conflict_count": 0,
+          "pending_rates": 37,
+          "missing_z_plan": 95,
+          "missing_z_schematic": 0
+        },
+        "SC-2F-HIP-left-catalog": {
+          "run": "f33b7adc-d543-4f3d-9203-a64829b1b372",
+          "layout_sha256": "e000a668ce9bac46bf83f31192b89f67fcd046a226ce52ca925a7841c0647512",
+          "artifact_sha256": "d950e00aa722de1fa992098a84b9832fd4701a743c9e4c6c9f28f2d61327c57a",
+          "artifact": "rf05-SC-2F-HIP-left-catalog.json",
+          "net_interior_m2": 121.8289,
+          "beams": 24,
+          "beam_weight_kn": 294.132,
+          "support_transfer": "NEEDS_EVIDENCE",
+          "wall_review_counts": [
+            15,
+            19
+          ],
+          "section_conflict_count": 4,
+          "pending_rates": 38,
+          "missing_z_plan": 134,
+          "missing_z_schematic": 12
+        },
+        "SC-2F-HIP-left-option": {
+          "run": "90571d91-6ab1-4b86-8e5b-095b24d55129",
+          "layout_sha256": "1adc53487039489ad9dda1387cfc275201d8ed65b7cec619a756ddc2d300ec94",
+          "artifact_sha256": "b27d10f1a862ed4d14bbd2bb7ae3348e893539063ee3691860411169b8b1f7c2",
+          "artifact": "rf05-SC-2F-HIP-left-option.json",
+          "net_interior_m2": 152.8039,
+          "beams": 34,
+          "beam_weight_kn": 335.5296,
+          "support_transfer": "NEEDS_EVIDENCE",
+          "wall_review_counts": [
+            14,
+            18
+          ],
+          "section_conflict_count": 4,
+          "pending_rates": 39,
+          "missing_z_plan": 134,
+          "missing_z_schematic": 12
+        },
+        "SC-2F-HIP-right-catalog": {
+          "run": "03d61a1c-5c0e-46b6-b71a-8309c077d66e",
+          "layout_sha256": "1a1f6861c552fb5e662d5370c70d9e019683d1321c936a6d0391b8c303c079ba",
+          "artifact_sha256": "723f6c3037f13d857f79311a36073cbb917a4a53b072f3891d450072e2201aca",
+          "artifact": "rf05-SC-2F-HIP-right-catalog.json",
+          "net_interior_m2": 121.8289,
+          "beams": 24,
+          "beam_weight_kn": 294.132,
+          "support_transfer": "NEEDS_EVIDENCE",
+          "wall_review_counts": [
+            15,
+            19
+          ],
+          "section_conflict_count": 4,
+          "pending_rates": 38,
+          "missing_z_plan": 133,
+          "missing_z_schematic": 15
+        },
+        "SC-2F-HIP-right-option": {
+          "run": "709b0837-a10d-46ed-a98c-de70c37d5648",
+          "layout_sha256": "7cf2c360403949a1f06436d6664f3d4d27b4879596a1c754d1ff7237eea74303",
+          "artifact_sha256": "2bff9102c86ed8228717f64eac3c8dc4129ea1a81a7958f0074028151479cfab",
+          "artifact": "rf05-SC-2F-HIP-right-option.json",
+          "net_interior_m2": 152.8039,
+          "beams": 34,
+          "beam_weight_kn": 335.5296,
+          "support_transfer": "NEEDS_EVIDENCE",
+          "wall_review_counts": [
+            14,
+            18
+          ],
+          "section_conflict_count": 4,
+          "pending_rates": 39,
+          "missing_z_plan": 133,
+          "missing_z_schematic": 15
+        }
+      },
+      "agreed_frame_runs": 0,
+      "frames_approved": false,
+      "ready_to_close": false,
+      "xyz_proven_pairs_in_original_review": 0,
+      "hip_soil_offset_m": {
+        "left": 0.04,
+        "right": 4.184767
+      },
+      "local_walkthrough": "S:/SCAFFOLD_RF05_CIRCLECI_20261217.md",
+      "local_frame_comparison": "S:/SCAFFOLD_RF05_FRAME_20261217.html",
+      "software_receipt_only": true
     }
   },
   "historical_relay_rules": [
