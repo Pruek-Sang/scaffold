@@ -11,6 +11,7 @@ from app.services.archetype_catalog import (
     load_reference_catalog,
     pilot_interior_review,
 )
+from app.services.reference_proportions import review_pilot_projection
 
 SRC = Path(__file__).resolve().parents[3]
 
@@ -99,3 +100,77 @@ def test_stale_or_ambiguous_catalog_is_rejected(tmp_path: Path, field: str) -> N
     path.write_text(json.dumps(data), encoding="utf-8")
     with pytest.raises(ValueError):
         load_reference_catalog(path)
+
+
+def _hip_proposal() -> dict:
+    # study2/facade-1217/2-present.png measured in the 1280 x 720 overlay.
+    return {
+        "hand": "left", "size_px": [1280, 720], "image_size_px": [2560, 1440],
+        "image_sha256": "079e13641e3d4453f343d3d627424e154653cd907c87389f256c7db48abd74cf",
+        "x_px": {
+            "garage_outer": 253, "opposite": 1034, "upper_corner": 242,
+            "eave_near": 189, "break_near": 581, "break_far": 762, "eave_far": 1109,
+        },
+        "y_px": {},
+    }
+
+
+def test_hip_eave_on_wrong_side_cannot_be_averaged_away() -> None:
+    result = review_pilot_projection("SC-2F-HIP", _hip_proposal())
+    assert result["status"] == "FAIL"
+    assert result["wrong_side"] == ["eave_inset", "upper_corner_inset"]
+    inset = result["measurements"]["eave_inset"]
+    assert inset["reference"] == pytest.approx(94 / 884)
+    assert inset["observed"] == pytest.approx(-64 / 781)
+    assert round(inset["delta_percentage_points"], 1) == -18.8
+    assert result["measurements"]["near_wing"]["observed"] == pytest.approx(392 / 920)
+
+    # Synthetic reflected coordinates verify orientation only.
+    right = _hip_proposal()
+    right.update(hand="right", image_sha256="a" * 64)
+    right["x_px"] = {key: 1279 - x for key, x in right["x_px"].items()}
+    reflected = review_pilot_projection("SC-2F-HIP", right)
+    assert reflected["measurements"] == result["measurements"]
+    assert reflected["wrong_side"] == result["wrong_side"]
+    right["x_px"].update(eave_near=940, upper_corner=900)
+    screen = review_pilot_projection("SC-2F-HIP", right)
+    assert screen["wrong_side"] == []
+    assert screen["status"] == "NEEDS_EVIDENCE"
+
+
+def test_muji_apparent_eave_rise_is_an_image_ratio_only() -> None:
+    result = review_pilot_projection("SC-1F-MUJI", {
+        "hand": "left", "size_px": [1280, 720], "image_size_px": [2560, 1440],
+        "image_sha256": "a034373f5b08999a158b336f1b229ce5f8af9bcd46c7c33abdf06bc398992503",
+        "x_px": {
+            "garage_outer": 141, "opposite": 1080, "garage_inner": 470,
+            "porch_post": 702, "eave_near": 443, "eave_far": 1164,
+        },
+        "y_px": {"eave_near": 264, "eave_far": 293},
+    })
+    assert result["status"] == "NEEDS_EVIDENCE"
+    measures = result["measurements"]
+    assert measures["garage_fraction"]["observed"] == pytest.approx(329 / 939)
+    assert measures["apparent_eave_rise"]["reference"] == pytest.approx(70 / 815)
+    assert measures["apparent_eave_rise"]["observed"] == pytest.approx(29 / 721)
+
+
+@pytest.mark.parametrize("bad", ["hidden", "missing", "hand", "scale", "digest", "same", "outside"])
+def test_invalid_landmarks_cannot_be_used_as_camera_evidence(bad: str) -> None:
+    proposal = _hip_proposal()
+    if bad == "hidden":
+        proposal["x_px"]["eave_near"] = None
+    elif bad == "missing":
+        del proposal["x_px"]["upper_corner"]
+    elif bad == "hand":
+        proposal["hand"] = "right"
+    elif bad == "scale":
+        proposal["size_px"] = [1280, 960]
+    elif bad == "digest":
+        proposal["image_sha256"] = "unknown"
+    elif bad == "same":
+        proposal["image_sha256"] = load_reference_catalog()["SC-2F-HIP"]["image_sha256"]
+    else:
+        proposal["x_px"]["upper_corner"] = 1280
+    with pytest.raises(ValueError):
+        review_pilot_projection("SC-2F-HIP", proposal)

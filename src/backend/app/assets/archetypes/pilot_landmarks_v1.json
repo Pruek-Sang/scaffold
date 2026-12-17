@@ -1,0 +1,42 @@
+{
+  "schema": "scaffold.pilot_landmarks/1",
+  "source": "scratch/rf05-1215/check-1216/visual-qa-1216/study2/RF04-RF06-proportion-review.html",
+  "basis": "Manual image observations only. Coordinates in the uncropped image from the top left.",
+  "references": {
+    "SC-2F-HIP": {
+      "catalog_version": "1.0.1",
+      "image_sha256": "3f2b7f04587b51fd24bd54a595e723cdbf9f72bd7a8a81c6541b9db24a06398e",
+      "hand": "left",
+      "size_px": [1344, 756],
+      "x_px": {
+        "garage_outer": 235, "opposite": 1119, "upper_corner": 386,
+        "eave_near": 329, "break_near": 565, "break_far": 754, "eave_far": 1208
+      },
+      "y_px": {},
+      "measurements": {
+        "eave_inset": ["x", "garage_outer", "eave_near", "garage_outer", "opposite"],
+        "upper_corner_inset": ["x", "garage_outer", "upper_corner", "garage_outer", "opposite"],
+        "near_wing": ["x", "eave_near", "break_near", "eave_near", "eave_far"],
+        "far_wing": ["x", "break_far", "eave_far", "eave_near", "eave_far"]
+      },
+      "required_side": ["eave_inset", "upper_corner_inset"]
+    },
+    "SC-1F-MUJI": {
+      "catalog_version": "1.0.1",
+      "image_sha256": "4ed54963d6ca901d71c205b60edbfc711edb1028a29655b7f0e58f0e6a0765af",
+      "hand": "left",
+      "size_px": [1344, 756],
+      "x_px": {
+        "garage_outer": 142, "opposite": 1150, "garage_inner": 467,
+        "porch_post": 747, "eave_near": 421, "eave_far": 1236
+      },
+      "y_px": {"eave_near": 280, "eave_far": 350},
+      "measurements": {
+        "garage_fraction": ["x", "garage_outer", "garage_inner", "garage_outer", "opposite"],
+        "porch_post_fraction": ["x", "garage_outer", "porch_post", "garage_outer", "opposite"],
+        "apparent_eave_rise": ["y", "eave_near", "eave_far", "eave_near", "eave_far"]
+      },
+      "required_side": []
+    }
+  }
+}
