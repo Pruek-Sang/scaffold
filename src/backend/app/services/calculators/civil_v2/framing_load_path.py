@@ -617,8 +617,10 @@ def build_multi_storey_framing_and_load_path(
                     "floor_number": fl_num,
                     "axis": axis,
                     "support_stack_ids": [s_a, s_b],
-                    "support_column_ids": [column_by_storey[fl_num, sid] for sid in (s_a, s_b)],
-                    "base_column_ids": [floor1_col_by_stack[sid]["id"] for sid in (s_a, s_b)],
+                    # Preserve the reaction stack's base IDs. An upper-storey
+                    # segment starts at the beam top and is not its bearing below.
+                    "support_column_ids": [floor1_col_by_stack[sid]["id"] for sid in (s_a, s_b)],
+                    "storey_column_ids": [column_by_storey[fl_num, sid] for sid in (s_a, s_b)],
                     "start_x_m": x1,
                     "start_y_m": y1,
                     "end_x_m": x2,

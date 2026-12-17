@@ -557,12 +557,16 @@ def test_beam_weight_and_reactions_use_the_same_section_as_the_issued_geometry()
         assert b["total_service_dead_kn"] == pytest.approx(dead)
         assert b["service_dead_kn_m"] * b["clear_length_m"] == pytest.approx(dead)
         assert len(b["support_stack_ids"]) == 2
-        for stack, col, base in zip(
-            b["support_stack_ids"], b["support_column_ids"], b["base_column_ids"], strict=True,
+        for stack, base, col in zip(
+            b["support_stack_ids"], b["support_column_ids"], b["storey_column_ids"], strict=True,
         ):
             assert cols[col]["floor_number"] == b["floor_number"]
             assert cols[col]["stack_id"] == cols[base]["stack_id"] == stack
             assert base == reactions[stack]["floor1_column_id"]
+            if b["floor_number"] == 2:
+                assert base != col
+                assert cols[col]["z_bottom_m"] == pytest.approx(b["top_z_m"])
+                assert cols[base]["z_bottom_m"] + cols[base]["height_m"] == pytest.approx(b["top_z_m"])
             expected[stack] += dead / 2
     for stack, load in expected.items():
         assert reactions[stack]["components"]["dead_slab_beam_wall_kn"] == pytest.approx(load)
