@@ -68,6 +68,12 @@ def test_pending_strips_never_hide_missing_support_or_use_crossing_beam() -> Non
     audit = transfer_wall_strips(faces, beams, 20, panel_ids={"r1", "r2"})
     assert audit["status"] == "NEEDS_EVIDENCE"
     assert audit["unconfirmed_wall_ids"] == audit["section_conflict_ids"] == ["one", "two"]
+    assert audit["review_wall_ids"] == ["one", "two"]
+    direct, gap = audit["strips"]
+    assert (direct["start_m"], direct["end_m"], direct["beam_ids"]) == (0, 2, ["near"])
+    assert direct["per_beam_kn"] == pytest.approx(12)
+    assert (gap["start_m"], gap["end_m"], gap["room_ids"]) == (2, 4, ["r1", "r2"])
+    assert gap["per_room_kn"] == pytest.approx(6)
     assert beams[1]["wall_dead_kn"] == 0
     assert audit["pending_support_by_room_kn"] == pytest.approx({"r1": 6, "r2": 6})
     assert audit["unassigned_kn"] == 0
@@ -76,3 +82,44 @@ def test_pending_strips_never_hide_missing_support_or_use_crossing_beam() -> Non
     unsupported = transfer_wall_strips(faces, [], 20, panel_ids=set())
     assert unsupported["unassigned_kn"] == pytest.approx(24)
     assert unsupported["applied_kn"] == unsupported["preliminary_panel_allowance_kn"] == 0
+
+
+@pytest.mark.parametrize("mirror", [False, True])
+def test_wall_trace_retains_partial_height_conflict_and_shares_ties_once(mirror: bool) -> None:
+    def x(station: float) -> float:
+        return 6 - station if mirror else station
+
+    walls = [
+        dict(span("preserved", x(0), x(6)), thickness_m=0.15, height_m=2.80),
+        dict(span("under_slab", x(4), x(2)), thickness_m=0.15, height_m=2.85),
+    ]
+    beams = [span("b", x(0), x(6), -0.2), span("a", x(6), x(0), 0.2)]
+    result = transfer_wall_strips(walls, beams, 18, panel_ids=set())
+    assert result["status"] == "NEEDS_EVIDENCE"
+    assert result["unconfirmed_wall_ids"] == []
+    assert result["review_wall_ids"] == ["preserved", "under_slab"]
+    assert result["sections_by_wall_id"]["preserved"]["height_m"] == 2.8
+    conflict, = [row for row in result["strips"] if row["section_conflict"]]
+    assert (conflict["start_m"], conflict["end_m"]) == (2, 4)
+    assert conflict["beam_ids"] == ["a", "b"]
+    assert conflict["per_beam_kn"] == pytest.approx(0.15 * 2.85 * 18)
+    expected = 0.15 * (4 * 2.80 + 2 * 2.85) * 18
+    assert sum(row["load_kn"] for row in result["strips"]) == pytest.approx(expected)
+    assert [b["wall_dead_kn"] for b in beams] == pytest.approx([expected / 2] * 2)
+
+
+def test_equal_weight_does_not_prove_matching_dimensions_or_verified_input() -> None:
+    faces = [
+        dict(span("a", 0, 2), height_m=3, thickness_m=0.10),
+        dict(span("b", 0, 2), height_m=2, thickness_m=0.15),
+    ]
+    result = transfer_wall_strips(faces, [span("near", 0, 2)], 20, panel_ids=set())
+    assert result["section_conflict_ids"] == ["a", "b"]
+    assert result["applied_kn"] == pytest.approx(12)
+    assumed = transfer_wall_strips([span("c", 0, 1)], [span("s", 0, 2)], 20, panel_ids=set())
+    assert assumed["sections_by_wall_id"]["c"]["assumed_fields"] == ["thickness_m", "height_m"]
+    assert assumed["status"] == "NEEDS_EVIDENCE"
+    with pytest.raises(ValueError, match="distinct source IDs"):
+        transfer_wall_strips([faces[0], faces[0]], [], 20, panel_ids=set())
+    with pytest.raises(ValueError, match="Non-finite"):
+        transfer_wall_strips([dict(faces[0], height_m=float("nan"))], [], 20, panel_ids=set())

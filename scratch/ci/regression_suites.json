@@ -58,6 +58,7 @@
     "src/backend/tests/unit/test_phase28i_stair_access_snapshot.py",
     "src/backend/tests/calculators/test_civil.py",
     "src/backend/tests/unit/civil/test_civil_v2_benchmarks.py",
+    "src/backend/tests/unit/civil/test_support_transfer.py",
     "src/backend/tests/semantic/test_xlsx_boq.py",
     "src/backend/tests/unit/test_phase28i_column_source_transport.py",
     "src/backend/tests/calculators/test_breaker_sizer.py",
