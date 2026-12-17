@@ -839,7 +839,10 @@ async def _frame_readback(
     assert {r["room_id"]: r["net_area_m2"] for f in canvas["floors"] for r in f["rooms"]} == {
         r["room_id"]: r["net_m2"] for r in rooms
     }
-    pilot_evidence(pytestconfig, run, results, boq, mirror, study=True)
+    from tests.helpers.rf05_readback import read_pilot_coordination
+
+    coordination = await read_pilot_coordination(test_session, run) if fixed else None
+    pilot_evidence(pytestconfig, run, results, boq, mirror, study=True, coordination=coordination)
 
 
 def test_muji_dimensions_are_limited_by_program_and_site() -> None:

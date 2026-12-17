@@ -16,7 +16,7 @@ from app.services.generators.sanitary_route_model import (
     _validate_route_connectivity,
 )
 from app.services.mep_materializer import _sanitary_segment_geometry
-from app.services.pilot_stack_review import soil_riser_review
+from app.services.pilot_stack_review import common_wc_axis, soil_riser_review
 
 
 def _soil_screen_inputs(mirror=False):
@@ -45,6 +45,36 @@ def _soil_screen_inputs(mirror=False):
     }
     return dict(snapshot=snapshot, fixtures=fixtures, zones=[], from_floor=1, to_floor=2,
                 endpoints=((x(2.235), 12.825), (x(2.275), 12.825)), nominal_mm=100)
+
+
+@pytest.mark.parametrize("mirror", [True, False])
+def test_common_axis_preserves_provided_data_and_rejects_obstacles(mirror):
+    args = _soil_screen_inputs(mirror)
+    snapshot = args["snapshot"]
+    source = snapshot["architecture_geometry"]
+    brief = snapshot["brief_configuration"]
+    sanitary = {"fixtures": args["fixtures"]}
+    assert common_wc_axis(snapshot, sanitary) is None
+    source["pilot_layout"].update(mirror_x=mirror, frame_study="fixed-frame-1217-v1")
+    brief["pilot_layout"] = deepcopy(source["pilot_layout"])
+    floors = brief["pilot_area_ledger"]["floors"]
+    floors[0]["rooms"][0]["axis_polygon_m"] = [
+        [14.5 - x if mirror else x, y] for x, y in
+        [(2.075, 11.725), (4.075, 11.725), (4.075, 13.925), (2.075, 13.925)]
+    ]
+    saved = deepcopy(snapshot)
+    point = common_wc_axis(snapshot, sanitary)
+    assert point["x_m"] == (12.265 if mirror else 2.235) and point["y_m"] == 12.825
+    assert snapshot == saved and "z_m" not in point
+    for key in ("riser_zones", "pipe_routes", "route_measurements"):
+        assert common_wc_axis(snapshot, {**sanitary, key: [{"id": "explicit"}]}) is None
+    assert common_wc_axis(snapshot, dict(sanitary, route_constraints={"wastewater_terminal": {"x_m": 1}})) is None
+    assert common_wc_axis(snapshot, {"fixtures": args["fixtures"][:1]}) is None
+    source["ancillary_geometry"]["columns_v2"][1].update(x_m=point["x_m"], y_m=point["y_m"])
+    assert common_wc_axis(snapshot, sanitary) is None
+    source["ancillary_geometry"]["columns_v2"][1].update(x_m=5, y_m=5)
+    floors[1]["rooms"][0]["clear_polygon_m"] = [[5, 5], [6, 5], [6, 6], [5, 6]]
+    assert common_wc_axis(snapshot, sanitary) is None
 
 
 @pytest.mark.parametrize("mirror", [True, False])

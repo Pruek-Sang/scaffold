@@ -27,6 +27,7 @@ from app.services.calculators.civil_v2.rc_slab_and_beam import design_rc_beam
 from app.services.calculators.civil_v2.support_transfer import (
     edge_shares,
     legacy_edge_beam,
+    shared_wall_review,
     transfer_legacy_walls,
     transfer_wall_strips,
 )
@@ -1010,6 +1011,7 @@ def build_multi_storey_framing_and_load_path(
                 row["status"] == "NEEDS_EVIDENCE" for row in wall_review.values()
             ) else "PRELIMINARY",
             "walls_by_floor": wall_review,
+            "shared_wall_review": shared_wall_review(architecture_geometry, wall_review),
             "incomplete_panel_ids": sorted(incomplete_panels),
             "equilibrium_scope": "Applied loads only. Unassigned wall loads require a support review.",
         }

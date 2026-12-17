@@ -1255,10 +1255,14 @@ async def execute_design_run(
                 calc_dict["civil"]["civil_v2"] = v2_out["civil_v2"]
         if (architecture_snapshot.get("pilot_layout") or {}).get("archetype_id") == "SC-2F-HIP":
             from app.services.pilot_area_ledger import verify_hip_plan
+            from app.services.pilot_stack_review import common_wc_axis
 
             runtime_snapshot["hip_plan_review"] = verify_hip_plan(
                 runtime_snapshot[ARCHITECTURE_SNAPSHOT_KEY], pilot_config["pilot_area_ledger"]
             )
+            draft_axis = common_wc_axis(runtime_snapshot, calc_dict.get("sanitary") or {})
+            if draft_axis is not None:
+                runtime_snapshot["pilot_wc_axis"] = draft_axis
         if draft and "brief_parking_clearance" in runtime_snapshot:
             from app.services.muji_preliminary import review_carport_section
 

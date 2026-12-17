@@ -399,6 +399,21 @@ def build_sanitary_route_model(input_data: GeneratorInput) -> SanitaryRouteModel
             input_data, stack_nodes, rooms, fixtures, sanitary.get("pipe_routes") or [],
         )
     terminal = constraints.get("wastewater_terminal")
+    # New drafts freeze the common axis at creation. An older snapshot with
+    # the same pilot layout retains its own stack, routes and model hash.
+    handedness = 1.0
+    draft_axis = input_data.spec_json.get("pilot_wc_axis")
+    if draft_axis is not None:
+        from app.services.pilot_stack_review import common_wc_axis
+
+        if riser_zones or terminal is not None or [s.floor_number for s in stack_nodes] != [1, 2]:
+            raise SanitaryRouteModelError("Pilot stack conflicts with project routing inputs")
+        hosts = [{"room_id": f.room_id, "floor_number": f.floor_number, "fixture_type": f.fixture_type}
+                 for f in fixtures]
+        if draft_axis != common_wc_axis(input_data.spec_json, {"fixtures": hosts}):
+            raise SanitaryRouteModelError("Pilot stack differs from frozen WC hosts or structural projection")
+        handedness = -1.0 if draft_axis["mirror_x"] else 1.0
+        stack_nodes = [replace(s, x_m=draft_axis["x_m"], y_m=draft_axis["y_m"]) for s in stack_nodes]
     if _uses_enclosed_source(input_data) and terminal is not None and not riser_zones:
         tank_point = float(terminal["x_m"]), float(terminal["y_m"])
         original = stack_nodes[0]
@@ -454,13 +469,13 @@ def build_sanitary_route_model(input_data: GeneratorInput) -> SanitaryRouteModel
         node_id="CO-01",
         node_type="cleanout",
         label="Cleanout",
-        x_m=ground_stack.x_m - 0.55,
+        x_m=ground_stack.x_m - handedness * 0.55,
         y_m=ground_stack.y_m - 0.35,
         floor_number=ground_stack.floor_number,
         source_status=_string(constraints.get("source_status")),
     )
     if terminal is None:
-        tank_x, tank_y = ground_stack.x_m + 3.5, ground_stack.y_m - 1.2
+        tank_x, tank_y = ground_stack.x_m + handedness * 3.5, ground_stack.y_m - 1.2
     else:
         tank_x, tank_y = float(terminal["x_m"]), float(terminal["y_m"])
         if not math.isfinite(tank_x) or not math.isfinite(tank_y):
@@ -484,7 +499,7 @@ def build_sanitary_route_model(input_data: GeneratorInput) -> SanitaryRouteModel
                 if stack.floor_number == ground_stack.floor_number
                 else "Supply riser"
             ),
-            x_m=stack.x_m + 3.0,
+            x_m=stack.x_m + handedness * 3.0,
             y_m=stack.y_m + 0.65,
             floor_number=stack.floor_number,
             source_status="derived_preliminary",
@@ -509,6 +524,7 @@ def build_sanitary_route_model(input_data: GeneratorInput) -> SanitaryRouteModel
         tank_node,
         supply_by_floor,
         constraints=constraints,
+        handedness=handedness,
     )
     if not segments:
         segments = derived_segments
@@ -1368,6 +1384,7 @@ def _synthesise_segments(
     supply_by_floor: dict[int, SanitaryNode],
     *,
     constraints: dict[str, Any],
+    handedness: float = 1.0,
 ) -> list[SanitarySegment]:
     drain_material = _required_text(
         constraints.get("drain_material"), "route_constraints.drain_material"
@@ -1480,9 +1497,9 @@ def _synthesise_segments(
                     points=_dedupe_points(
                         [
                             (lower_node.x_m, lower_node.y_m),
-                            (lower_node.x_m + 0.25, lower_node.y_m),
-                            (lower_node.x_m + 0.25, upper_node.y_m),
-                            (upper_node.x_m + 0.25, upper_node.y_m),
+                            (lower_node.x_m + handedness * 0.25, lower_node.y_m),
+                            (lower_node.x_m + handedness * 0.25, upper_node.y_m),
+                            (upper_node.x_m + handedness * 0.25, upper_node.y_m),
                             (upper_node.x_m, upper_node.y_m),
                         ]
                     ),

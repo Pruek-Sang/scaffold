@@ -11,7 +11,8 @@ from collections.abc import Iterator
 from itertools import pairwise
 from typing import Any
 
-from shapely.geometry import LineString
+from shapely import union_all
+from shapely.geometry import LineString, box
 
 Row = dict[str, Any]
 _EPS = 1e-8
@@ -190,6 +191,101 @@ def transfer_wall_strips(
         "unconfirmed_wall_ids": sorted(pending),
         "section_conflict_ids": sorted(conflicts),
     }
+
+
+def shared_wall_review(geometry: Row, walls_by_floor: dict[str, Row]) -> list[Row]:
+    """Quantify conflicting wall faces without changing the gravity allowance.
+
+    Each strip is already split at coincident face ends and beam spans. Clip
+    both faces' openings in station/elevation space and count their union once.
+    The higher face is only a sensitivity bound, never a new wall declaration.
+    """
+    from app.services.calculators.floor_plate_source import read_floor_plate_region_mm
+
+    if not any(r["section_conflict_ids"] for r in walls_by_floor.values()):
+        return []
+    walls = {str(w["id"]): w for w in geometry.get("walls", [])}
+    floors = {int(f["floor_number"]): f for f in geometry["floors"]}
+    heads = {str(h["wall_id"]): h for h in
+             (geometry.get("wall_head_assemblies") or {}).get("assemblies", [])}
+    results: list[Row] = []
+    for number, review in sorted(walls_by_floor.items()):
+        conflicts = [s for s in review["strips"] if s["section_conflict"]]
+        if not conflicts:
+            continue
+        lower = floors[int(number)]
+        upper = floors.get(int(number) + 1)
+        plate = upper.get("floor_plate_source") if upper else None
+        region = read_floor_plate_region_mm(
+            plate, floor_id=upper["id"], floor_number=upper["floor_number"],
+        ) if upper and plate else None
+        for strip in conflicts:
+            ids = strip["wall_ids"]
+            faces = [walls[key] for key in ids]
+            if any(w["floor_id"] != lower["id"] for w in faces):
+                raise ValueError("Wall section references a different floor")
+            axis = strip["axis"].lower()
+            lo, hi, station = strip["start_m"], strip["end_m"], strip["station_m"]
+            heights = [float(w["height_m"]) for w in faces]
+            low, high = min(heights), max(heights)
+            thicknesses = {float(w["thickness_m"]) for w in faces}
+            row: Row = {
+                "status": "NEEDS_EVIDENCE", "floor_id": lower["id"], "wall_ids": ids,
+                "axis": strip["axis"], "start_m": lo, "end_m": hi, "station_m": station,
+                "room_ids": sorted({w["room_id"] for w in faces}),
+                "height_range_m": [low, high], "height_difference_mm": round((high - low) * 1000, 6),
+                "support_basis": strip["path"], "beam_ids": strip.get("beam_ids", []),
+                "panel_room_ids": strip.get("room_ids", []), "gross_allowance_kn": strip["load_kn"],
+                "head_assembly_wall_ids": sorted(set(ids) & heads.keys()),
+                "gravity_adjustment_kn": 0.0,
+            }
+            results.append(row)
+            if len(thicknesses) != 1 or any(w.get("is_structural") is not False for w in faces):
+                row["reason"] = "verify_bearing_or_thickness"
+                continue
+            width, = thicknesses
+            cuts = []
+            opening_ids = []
+            for op in geometry.get("openings", []):
+                key = str(op["wall_segment_id"])
+                if key not in ids:
+                    continue
+                host = walls[key]
+                origin = float(host[f"start_{axis}_m"])
+                extent = float(host[f"end_{axis}_m"]) - origin
+                pos, size = float(op["position_along_wall_m"]), float(op["width_m"])
+                sill, height = float(op["sill_height_m"]), float(op["height_m"])
+                if (not all(math.isfinite(n) for n in (pos, size, sill, height))
+                        or min(size, height) <= 0 or min(pos, sill) < 0
+                        or pos + size > abs(extent) + _EPS or sill + height > host["height_m"] + _EPS):
+                    raise ValueError(f"Invalid opening for shared wall: {op['id']}")
+                start = origin + math.copysign(pos, extent)
+                a, b = sorted((start, start + math.copysign(size, extent)))
+                if min(b, hi) - max(a, lo) > _EPS:
+                    cuts.append(box(max(a, lo), sill, min(b, hi), sill + height))
+                    opening_ids.append(op["id"])
+            void = union_all(cuts)
+            common = box(lo, 0, hi, low).difference(void).area
+            band = box(lo, low, hi, high).difference(void).area if high > low else 0.0
+            row.update(opening_ids=sorted(opening_ids), opening_union_m2=round(void.area, 8),
+                       common_net_face_m2=round(common, 8), disputed_net_face_m2=round(band, 8),
+                       disputed_volume_m3=round(band * width, 8),
+                       disputed_weight_kn=round(band * width * review["masonry_unit_weight_kn_m3"], 8))
+            if region is None or upper is None or not plate:
+                row["reason"] = "missing_upper_plate"
+                continue
+            half = width / 2
+            bounds = ((lo, station - half, hi, station + half) if axis == "x"
+                      else (station - half, lo, station + half, hi))
+            footprint = box(*(v * 1000 for v in bounds))
+            gap = footprint.difference(region).area / 1e6
+            underside = upper["level_z_m"] - upper["slab_thickness_m"] - lower["level_z_m"]
+            row.update(upper_floor_id=upper["id"], slab_profile_sha256=plate["profile_sha256"],
+                       uncovered_footprint_m2=round(gap, 8),
+                       soffit_above_floor_m=round(underside, 8),
+                       head_gap_range_mm=[round(1000 * (underside - h), 6) for h in (high, low)],
+                       reason="verify_head_detail" if gap <= _EPS else "partial_soffit_coverage")
+    return results
 
 
 def transfer_legacy_walls(walls: list[Row], beams: list[Row], gamma: float) -> None:

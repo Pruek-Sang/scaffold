@@ -69,6 +69,7 @@ def _check_structure(ancillary, cv):
         "support_status": supports["status"], "equilibrium": framing["equilibrium"],
         "review_wall_ids": {n: v["review_wall_ids"] for n, v in walls.items()},
         "section_conflicts": {n: v["section_conflict_ids"] for n, v in walls.items()},
+        "shared_wall_review": supports["shared_wall_review"],
         "footings": [{k: f.get(k) for k in ("footing_code", "grid_ref", "passed", "service_p_kn")}
                      for f in cv["foundations"]],
         "load_path_scope": cv["load_path_scope"], "soil": cv["profile"]["soil"],
@@ -106,7 +107,43 @@ def _prices(run, calculations, boq):
             "rows": register}
 
 
-def pilot_evidence(config, run, calculations, boq, mirror, *, study=False):
+async def read_pilot_coordination(session, run):
+    """Compile the export scene from persisted rows and preserve each pending leg."""
+    from uuid import UUID
+
+    from app.services.bim_lapin.scene_compiler import compile_bim_3d_scene
+    from app.services.exports import ExportService, _build_generator_input
+    from app.services.generators.sanitary_route_model import build_sanitary_route_model
+
+    source = _build_generator_input(*await ExportService()._load_generation_data(session, UUID(run["id"])))
+    assert str(source.design_run_id) == run["id"]
+    electrical = source.calc_results["electrical"]
+    sanitary = source.calc_results["sanitary"]
+    ledger = source.house_ledger["sanitary"]
+    scene = compile_bim_3d_scene(
+        design_run_id=run["id"], project_name=source.project_name, project_code=source.project_code,
+        spec_id=str(source.spec_id), input_snapshot=source.spec_json, civil_calc=source.calc_results["civil"],
+        sanitary_calc=sanitary, sanitary_routes=ledger["pipe_routes"],
+        service_panel=electrical.get("service_panel_placement"),
+        electrical_devices=electrical.get("coordination_devices"),
+    )
+    review = scene["pipe_axis_review"]
+    assert review["run_id"] == run["id"]
+    pipes = {p["id"]: p for p in scene["sanitary"]["pipes"]}
+    assert pipes and review["pending_z_projections"]
+    for item in review["pending_z_projections"]:
+        pipe = pipes[item["pipe_id"]]
+        assert item["missing_vertices"] and item["leg"] < len(pipe["points"]) - 1
+        assert all(pipe["points"][i][2] is None for i in item["missing_vertices"])
+    if source.spec_json.get("pilot_wc_axis"):
+        axis = source.spec_json["pilot_wc_axis"]
+        replay = build_sanitary_route_model(source)
+        soil, = (seg for seg in replay.segments if seg.system_class == "soil" and seg.is_interfloor_riser)
+        assert soil.points[0] == soil.points[-1] == (axis["x_m"], axis["y_m"])
+    return {"review": review, "pipes": [{"id": k, "points": v["points"]} for k, v in sorted(pipes.items())]}
+
+
+def pilot_evidence(config, run, calculations, boq, mirror, *, study=False, coordination=None):
     """Report synthetic runs alongside their existing JUnit shard, never as acceptance."""
     snapshot = run["input_snapshot"]
     geometry = snapshot["architecture_geometry"]
@@ -133,6 +170,33 @@ def pilot_evidence(config, run, calculations, boq, mirror, *, study=False):
         assert soil["status"] == "NEEDS_EVIDENCE"
         assert soil["net_overlap_m2"] == pytest.approx(3.7925)
         assert 0 <= soil["after_structural_projection_m2"] <= soil["net_overlap_m2"]
+        if pilot.get("frame_study") == "fixed-frame-1217-v1":
+            axis = snapshot["pilot_wc_axis"]
+            assert axis["installation_status"] == "NEEDS_EVIDENCE"
+            assert axis["source_spec_id"] == geometry["spec_id"]
+            assert axis["x_m"] == (12.265 if mirror else 2.235)
+            assert axis["y_m"] == 12.825
+            code = {r["room_id"]: r["code"] for f in floors for r in f["rooms"]}
+            assert [code[k] for k in axis["room_ids"]] == ["BATH-01", "BATH-02"]
+            assert soil["offset_xy_m"] == 0
+            assert axis["distance_to_structure_xy_m"] > 0
+            riser_rows = [r for r in routes["rows"] if r["segment_id"].startswith("SOIL-RISER-")]
+            assert len(riser_rows) == 1
+            assert riser_rows[0]["length_basis"] == "schematic_riser"
+            assert riser_rows[0]["missing_z"] > 0 and riser_rows[0]["length_m"] is None
+            details = calculations["civil"]["civil_v2"]["framing"]["support_transfer"]["shared_wall_review"]
+            assert details and all(d["status"] == "NEEDS_EVIDENCE" for d in details)
+            assert {d["height_difference_mm"] for d in details} == {50}
+            assert {tuple(sorted(code[k] for k in d["room_ids"])) for d in details} == {
+                ("ENTRY-01", "LIV-01"), ("LIV-01", "PARK-01"),
+            }
+            assert sum(d["end_m"] - d["start_m"] for d in details) == pytest.approx(2.03 + 1.56)
+            assert sum(d["opening_union_m2"] for d in details) == pytest.approx(2 * .9 * 2)
+            assert sum(d["disputed_volume_m3"] for d in details) == pytest.approx(3.59 * .05 * .15)
+            assert all(d["gravity_adjustment_kn"] == 0 for d in details)
+            assert all(d["slab_profile_sha256"] for d in details)
+        else:
+            assert "pilot_wc_axis" not in snapshot
     else:
         assert not risers
     report = {
@@ -152,6 +216,10 @@ def pilot_evidence(config, run, calculations, boq, mirror, *, study=False):
         ],
         "main_a": electrical["main_breaker_a"], "main_current_a": electrical["main_current_a"],
         "solar_intent": calculations["solar"]["intent"], "riser": risers,
+        "pilot_wc_axis": snapshot.get("pilot_wc_axis"),
+        "coordination": coordination,
+        "route_rows": [{k: row[k] for k in ("segment_id", "system", "axis_sha256", "length_basis",
+                                             "length_m", "missing_z")} for row in routes["rows"]],
         "missing_z": sum(row["missing_z"] for row in routes["rows"] if row["length_basis"] != "schematic_riser"),
         "schematic_missing_z": sum(row["missing_z"] for row in routes["rows"]
                                    if row["length_basis"] == "schematic_riser"),

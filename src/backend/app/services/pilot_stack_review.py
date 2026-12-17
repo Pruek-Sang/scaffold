@@ -4,7 +4,7 @@ from __future__ import annotations
 import math
 from typing import Any
 
-from shapely import LineString, Polygon, box, union_all
+from shapely import LineString, Point, Polygon, box, union_all
 from shapely.errors import GEOSException
 from shapely.geometry.base import BaseGeometry
 
@@ -70,6 +70,64 @@ def _common_area(
     lower, upper = sorted(floors)
     return (union_all(per_floor[lower]).intersection(union_all(per_floor[upper])),
             [room_id for _, room_id in sorted(seen)])
+
+
+def common_wc_axis(snapshot: dict[str, Any], sanitary: dict[str, Any]) -> dict[str, Any] | None:
+    """Propose a shared lower wet-wall axis for a new fixed-frame study only.
+
+    Anchor at the existing service inset in template coordinates. Require a
+    unique WC host per storey at the point. Structure can veto the point,
+    never select one or establish clearance, sleeve approval or a height.
+    """
+    geometry = snapshot.get("architecture_geometry") or {}
+    pilot = geometry.get("pilot_layout") or {}
+    brief = snapshot.get("brief_configuration") or {}
+    ledger = brief.get("pilot_area_ledger") or {}
+    ancillary = geometry.get("ancillary_geometry") or {}
+    if (pilot.get("archetype_id") != "SC-2F-HIP" or pilot.get("frame_study") != "fixed-frame-1217-v1"
+            or pilot != brief.get("pilot_layout") or type(pilot.get("mirror_x")) is not bool
+            or not geometry.get("spec_id") or geometry["spec_id"] != ledger.get("source_spec_id")
+            or ledger.get("archetype_id") != pilot["archetype_id"] or ancillary.get("riser_zones")
+            or sanitary.get("riser_zones") or sanitary.get("pipe_routes") or sanitary.get("route_measurements")
+            or (sanitary.get("route_constraints") or {}).get("wastewater_terminal")):
+        return None
+    fixtures = sanitary.get("fixtures") or []
+    hosts = {(f["floor_number"], str(f["room_id"])) for f in fixtures
+             if f.get("room_id") and f.get("fixture_type") in ("water_closet", "toilet", "wc")}
+    if {n for n, _ in hosts} != {1, 2} or sum(n == 1 for n, _ in hosts) != 1:
+        return None
+    try:
+        area, _ = _common_area(ledger, hosts, {1, 2})
+        lower, = (r for f in ledger["floors"] for r in f["rooms"]
+                  if f["floor_number"] == 1 and (1, str(r["room_id"])) in hosts)
+        axis = Polygon([(_number(x), _number(y)) for x, y in lower["axis_polygon_m"]])
+        if not axis.is_valid or axis.is_empty or not axis.equals(axis.envelope):
+            return None
+        x1, y1, x2, y2 = axis.bounds
+        inset = min(0.20, (x2 - x1) * 0.08)
+        x = round(x2 - inset if pilot["mirror_x"] else x1 + inset, 4)
+        y = round((y1 + y2) / 2, 4)
+        point = Point(x, y)
+        if not area.contains(point):
+            return None
+        selected = sorted((f["floor_number"], str(r["room_id"])) for f in ledger["floors"]
+                          for r in f["rooms"] if (f["floor_number"], str(r["room_id"])) in hosts
+                          and Polygon(r["clear_polygon_m"]).contains(point))
+        if [n for n, _ in selected] != [1, 2]:
+            return None
+        obstacles = union_all([p for _, p in _footprints(ancillary, {1, 2})])
+        if obstacles.intersects(point):
+            return None
+        return {
+            "schema": "scaffold.pilot_wc_axis/1", "source_spec_id": geometry["spec_id"],
+            "basis": "lower_wc_service_inset", "status": "derived_preliminary",
+            "room_ids": [key for _, key in selected], "mirror_x": pilot["mirror_x"],
+            "x_m": x, "y_m": y, "distance_to_structure_xy_m": round(point.distance(obstacles), 6),
+            "distance_to_room_edge_xy_m": round(point.distance(area.boundary), 6),
+            "installation_status": "NEEDS_EVIDENCE",
+        }
+    except (KeyError, TypeError, ValueError, GEOSException):
+        return None
 
 
 def soil_riser_review(

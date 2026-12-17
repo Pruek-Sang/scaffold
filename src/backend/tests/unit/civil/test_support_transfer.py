@@ -8,6 +8,7 @@ import pytest
 from app.services.calculators.civil_v2.support_transfer import (
     edge_shares,
     projected_spans,
+    shared_wall_review,
     transfer_wall_strips,
 )
 
@@ -17,6 +18,41 @@ def span(name: str, x1: float, x2: float, y: float = 0.0) -> dict[str, Any]:
         "id": name, "axis": "X", "start_x_m": x1, "end_x_m": x2,
         "start_y_m": y, "end_y_m": y, "wall_dead_kn": 0.0, "wall_ids": [],
     }
+
+
+@pytest.mark.parametrize("mirror", [False, True])
+def test_partial_face_opening_union_and_head_band(mirror):
+    def x(a):
+        return 6 - a if mirror else a
+
+    walls = [
+        dict(span("u", x(0), x(4)), room_id="a", floor_id="f", is_structural=False,
+             thickness_m=.15, height_m=2.8),
+        dict(span("v", x(5), x(1)), room_id="b", floor_id="f", is_structural=False,
+             thickness_m=.15, height_m=2.85),
+    ]
+    review = transfer_wall_strips(walls, [], 20, panel_ids={"a", "b"})
+    source = {
+        "walls": walls, "floors": [{"floor_number": 1, "id": "f"}],
+        "openings": [
+            dict(id="d1", wall_segment_id="u", position_along_wall_m=.5, width_m=1.5,
+                 sill_height_m=0, height_m=2),
+            dict(id="d2", wall_segment_id="v", position_along_wall_m=3, width_m=1,
+                 sill_height_m=0, height_m=2),
+        ],
+    }
+    row, = shared_wall_review(source, {"1": review})
+    assert row["reason"] == "missing_upper_plate" and row["status"] == "NEEDS_EVIDENCE"
+    assert row["opening_ids"] == ["d1", "d2"]
+    assert row["opening_union_m2"] == 2 and row["common_net_face_m2"] == pytest.approx(3 * 2.8 - 2)
+    assert row["disputed_weight_kn"] == pytest.approx(3 * .15 * .05 * 20)
+    assert row["gravity_adjustment_kn"] == 0
+    source["openings"][0]["height_m"] = 3
+    with pytest.raises(ValueError, match="Invalid opening"):
+        shared_wall_review(source, {"1": review})
+    source["walls"][0]["floor_id"] = "other"
+    with pytest.raises(ValueError, match="different floor"):
+        shared_wall_review(source, {"1": review})
 
 
 @pytest.mark.parametrize("mirror", [False, True])
