@@ -25,6 +25,38 @@ from app.services.calculators.civil_v2 import (
 )
 
 
+def test_steel_beam_deflection_checks_unrounded_mm_with_distinct_load_units() -> None:
+    from calculate.civil.steel_beam import SteelBeamDesign
+
+    steel = SteelBeamDesign()
+    # Independent metre basis: E = 200e9 Pa, I = 4e-5 m4, span = 6 m.
+    uniform = steel.check_deflection(w=10, L=6000, Ix=40e6)
+    assert uniform["delta"] == 21.09
+    assert uniform["delta_over_L"] == pytest.approx(0.02109375 / 6, abs=5.1e-9)
+    assert uniform["delta_allowable"] == 16.67
+    assert uniform["is_adequate"] is False
+    point = steel.check_deflection(w=10, L=6000, Ix=40e6, P=20)
+    assert point["delta"] == 11.25
+    assert point["is_adequate"] is True
+    assert steel.check_deflection(w=10, L=6000, Ix=40e6, P=0)["delta"] == 0
+    # Exactly 4 mm and just over 4 mm both display as 4.00.
+    for load, adequate in ((12.0, True), (12.001, False)):
+        result = steel.check_deflection(w=load, L=4000, Ix=50e6, limit_ratio=1000)
+        assert result["delta"] == result["delta_allowable"] == 4.0
+        assert result["is_adequate"] is adequate
+
+
+@pytest.mark.parametrize("invalid", [
+    {"w": -1}, {"w": float("nan")}, {"L": 0}, {"Ix": -1},
+    {"limit_ratio": 0}, {"P": float("inf")}, {"P": -1},
+])
+def test_steel_deflection_rejects_invalid_inputs(invalid: dict[str, float]) -> None:
+    from calculate.civil.steel_beam import SteelBeamDesign
+
+    with pytest.raises(ValueError):
+        SteelBeamDesign().check_deflection(**({"w": 10, "L": 6000, "Ix": 40e6} | invalid))
+
+
 def _synthetic_two_storey_house() -> dict[str, Any]:
     """Deterministic 2-storey house geometry matching East dimensions (7.7 m x 14.5 m)."""
     import uuid

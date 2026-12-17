@@ -347,7 +347,8 @@ class SteelBeamDesign:
             Ix: Moment of inertia about x-axis / โมเมนต์ความเฉื่อย (mm⁴)
             limit_ratio: L/limit for allowable deflection / ค่า L/ที่ยอมให้
                          360 for floors, 240 for roofs
-            P:  Point load at midspan / แรงกระทำจุดกึ่งกลาง (kN) — optional
+            P:  Point load at midspan in kN. When provided, replaces w.
+                Load inputs are nonnegative magnitudes in their stated units.
 
         Returns:
             Dictionary with:
@@ -359,8 +360,12 @@ class SteelBeamDesign:
         """
         E = self.E  # MPa = N/mm²
 
-        # Convert w from kN/m to N/mm
-        w_Nmm = w / 1e3
+        for name, value in (("L", L), ("Ix", Ix), ("E", E), ("limit_ratio", limit_ratio)):
+            if type(value) not in (int, float) or not math.isfinite(value) or value <= 0:
+                raise ValueError(f"{name} must be finite and positive")
+        load = w if P is None else P
+        if type(load) not in (int, float) or not math.isfinite(load) or load < 0:
+            raise ValueError("Deflection requires a finite nonnegative load magnitude")
 
         if P is not None:
             # Point load at midspan
@@ -368,15 +373,15 @@ class SteelBeamDesign:
             delta = P_N * L ** 3 / (48.0 * E * Ix)  # mm
             load_type = "point_load"
         else:
-            # Uniform load
-            delta = 5.0 * w_Nmm * L ** 4 / (384.0 * E * Ix)  # mm
+            # 1 kN/m = 1000 N / 1000 mm = 1 N/mm.
+            delta = 5.0 * w * L ** 4 / (384.0 * E * Ix)  # mm
             load_type = "uniform_load"
 
         # Allowable deflection
         delta_allowable = L / limit_ratio  # mm
 
         # Deflection ratio
-        delta_over_L = delta / L if L > 0 else 0.0
+        delta_over_L = delta / L
 
         is_adequate: bool = delta <= delta_allowable
 
