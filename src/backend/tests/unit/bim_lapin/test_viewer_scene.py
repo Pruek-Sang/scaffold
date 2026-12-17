@@ -225,4 +225,4 @@ def test_cp1_muji_architectural_geometry_left_and_right() -> None:
         ifc = render_ifc4_step(scene)
         assert "IFCROOF" in ifc and "IFCWALL" in ifc
         viewer_body = json.loads(bytes(_viewer_response(scene, UUID(int=7)).body))
-        assert "wall_ext" in viewer_body["surfaces"] and "soffit" in viewer_body["surfaces"]
+        assert "wall_ext" in viewer_body["surfaces"] and "roof/soffit" in viewer_body["surfaces"]
