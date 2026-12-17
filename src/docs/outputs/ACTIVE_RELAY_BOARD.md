@@ -12,6 +12,7 @@
 | ผู้ใช้บอร์ด | เปิดเอกสาร |
 |---|---|
 | ผู้พัฒนา | [Implement Plan CP0–CP13](muji-relay/IMPLEMENT_PLAN.md) · [วิธีส่งงานทุก CP](muji-relay/REVIEW_GUIDE.md#submit) |
+| ก่อนเริ่มแก้และส่งตรวจ | [ตำแหน่งโค้ดแยกสาขา](muji-relay/IMPLEMENT_PLAN.md#discipline-map) · [ร่างบ้านสีพื้น CP1](muji-relay/IMPLEMENT_PLAN.md#house-review) · [ตรวจก่อนส่ง](muji-relay/REVIEW_GUIDE.md#intake) · [เงื่อนไขปิด #131 และ #138](muji-relay/IMPLEMENT_PLAN.md#first-close) · [คำสั่ง E16](muji-relay/CHAT_EVIDENCE.md#e16) |
 | ผู้ตรวจหลักและผู้ตรวจร่วม | [จุดตรวจกับวิธีลงผลแยกคน](muji-relay/REVIEW_GUIDE.md) · [ตรวจราคาไปถึง BOQ และ Excel ที่ CP5](muji-relay/BOQ_PRICE_TRACE.md) |
 | CP5 · #131 C045–C046 · NEEDS_EVIDENCE | [หลักฐานราคาและแผนตรวจ](muji-relay/cp5/CP5_PRICE_REVIEW.md) · [ราคากับที่มา](muji-relay/cp5/PRICE_EVIDENCE.json) · [Fast 4 Run](muji-relay/cp5/FIXED_RUN_ROWS.csv) · [ทะเบียนเก่า](muji-relay/cp5/HISTORICAL_148.csv) |
 | ค้นงานและคำตัดสิน | [Doc Graph](../50_LLM_WIKI/generated/scaffold_docs_graph_index.md) · [วิธีค้นและขอบเขตดัชนี](../50_LLM_WIKI/AGENT_GRAPH_TOOLING.md) |

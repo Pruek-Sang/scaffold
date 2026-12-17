@@ -3,7 +3,7 @@
   "root": "S:\\Linux_Work\\SCAFFOLD_canvas_detail",
   "generated_by": "scratch/context_graph/generate_scaffold_docs_graph.py",
   "node_count": 559,
-  "edge_count": 7334,
+  "edge_count": 7336,
   "nodes": [
     {
       "id": "scaffold_docs",
@@ -202,7 +202,7 @@
         "Third-Party 2D Reference Route",
         "Usage Rule"
       ],
-      "bytes": 7422,
+      "bytes": 7941,
       "extension": ".md"
     },
     {
@@ -2566,7 +2566,7 @@
         "RF05 #131 · 2026-12-16 18:57 ICT · C042–C046 · LOCAL PASS / BLOCKED_GIT_INDEX",
         "RF05 #131 · 2026-12-16 18:29 ICT · BLOCKED_GIT_INDEX · main aeef0c6c + diff C042"
       ],
-      "bytes": 151266,
+      "bytes": 151773,
       "extension": ".md"
     },
     {
@@ -2597,9 +2597,10 @@
         "หลักฐานแชท · คำสั่งที่กำหนดขอบเขต",
         "E13 · การนำสมุดราคาไปใช้จริง",
         "E14–E15 · ส่งต่อผลสำรวจและล้างดัชนีเก่า",
+        "E16 · คุณภาพร่างบ้านและการแยกสาขา · 18 ธ.ค. 2569",
         "ข้อความที่ถูกแทนที่แล้ว"
       ],
-      "bytes": 8764,
+      "bytes": 9885,
       "extension": ".md"
     },
     {
@@ -2650,7 +2651,7 @@
         "แนวทางที่เสนอให้ผู้พัฒนาทวนก่อนเริ่มแต่ละส่วน",
         "สิ่งที่ยังต้องตรวจหรือขอเจ้าของเลือก"
       ],
-      "bytes": 7718,
+      "bytes": 8453,
       "extension": ".md"
     },
     {
@@ -2666,7 +2667,7 @@
         "ตำแหน่งในคิวเดิม",
         "กันสับสนเรื่อง Run"
       ],
-      "bytes": 9284,
+      "bytes": 10100,
       "extension": ".md"
     },
     {
@@ -2680,9 +2681,12 @@
         "แบ่งหน้าที่ตลอด CP0–CP13",
         "1. จุดรับช่วงและขอบเขต Ticket",
         "เจ้าของงานแต่ละส่วน",
+        "จาก CP0 ถึงการขอปิด #131 และ #138",
+        "วางโค้ดตามสาขาก่อนแก้ไฟล์",
         "2. แก้จุดเริ่มงานก่อนตรึงแบบ",
         "บันทึกตรวจตั้งต้น · 18 ธ.ค. 2569",
         "3. #138 และ #131 · จากภาพปกถึงผังที่แก้ได้",
+        "เกณฑ์ส่งร่างบ้านให้ตรวจครั้งแรก",
         "CP1 · กรอบอ้างอิงและ C038",
         "CP2 · ให้บริษัทกำหนดเขต และระบบจัดห้องเอง",
         "ขั้นตอนจัดห้องในกรอบเดิม",
@@ -2695,7 +2699,7 @@
         "7. ทดลองใช้จริงและขยายผล",
         "8. หลักฐานและ Checkpoint สำหรับส่งต่องาน"
       ],
-      "bytes": 71285,
+      "bytes": 95865,
       "extension": ".md"
     },
     {
@@ -2707,7 +2711,7 @@
       "headings": [
         "Prompt สำหรับผู้พัฒนา · เริ่มที่ CP0"
       ],
-      "bytes": 5408,
+      "bytes": 7730,
       "extension": ".md"
     },
     {
@@ -2719,13 +2723,14 @@
       "headings": [
         "ใครตรวจอะไร และส่งต่ออย่างไรในแต่ละ Checkpoint",
         "ลำดับส่งงาน",
+        "ก่อนส่งให้ผู้ตรวจหลัก",
         "วิธีส่งงานให้ผู้ตรวจหลายคน",
         "ข้อความส่งตรวจ",
         "แบบบันทึกผู้ตรวจหนึ่งคนต่อหนึ่งไฟล์",
         "กติกาตัดสิน",
         "กันการทำงานซ้ำก่อนปิดใบ"
       ],
-      "bytes": 18657,
+      "bytes": 23428,
       "extension": ".md"
     },
     {
@@ -12284,7 +12289,7 @@
         "Unverified Items",
         "ส่งเข้าตรวจ"
       ],
-      "bytes": 6660,
+      "bytes": 7332,
       "extension": ".md"
     },
     {
@@ -12441,7 +12446,7 @@
       "path": "src/docs/outputs/ACTIVE_RELAY_BOARD.json",
       "group": "rf05",
       "headings": [],
-      "bytes": 167412,
+      "bytes": 167889,
       "extension": ".json"
     },
     {
@@ -21264,6 +21269,11 @@
       "relation": "references"
     },
     {
+      "source": "doc_src_docs_outputs_muji_relay_decisions_md",
+      "target": "doc_src_docs_outputs_muji_relay_review_guide_md",
+      "relation": "references"
+    },
+    {
       "source": "doc_src_docs_outputs_muji_relay_handoff_md",
       "target": "topic_bim_model",
       "relation": "mentions"
@@ -21497,6 +21507,11 @@
       "source": "doc_src_docs_outputs_muji_relay_implement_plan_md",
       "target": "doc_src_docs_outputs_muji_relay_cp5_price_evidence_json",
       "relation": "references"
+    },
+    {
+      "source": "doc_src_docs_outputs_muji_relay_prompt_cp0_md",
+      "target": "topic_bim_model",
+      "relation": "mentions"
     },
     {
       "source": "doc_src_docs_outputs_muji_relay_prompt_cp0_md",
