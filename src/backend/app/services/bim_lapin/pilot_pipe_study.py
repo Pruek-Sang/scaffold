@@ -57,9 +57,15 @@ def _bands(scene: Row, floor: Row, branches: list[Row], solids: list[Any]) -> Ro
     slack = high - low - sum(widths.values())
     basis = dict(door_id=head, door_head_m=low, upper_id=stop, upper_m=high,
                  nominal_widths_m=widths, free_band_m=slack)
-    if slack <= 0 or min(widths.values()) <= 0:
-        return dict(basis, reason="no_two_lane_band")
-    return dict(basis, supply=low + slack/3 + widths["supply"]/2,
+    if min(widths.values()) <= 0 or high - low <= max(widths.values()):
+        return dict(basis, reason="no_individual_nominal_band")
+    if slack <= 0:
+        # No stacked layout fits. Screen a coplanar alternative on the original
+        # XY routes. This must NOT imply lateral clearance at any crossing.
+        return dict(basis, arrangement="coplanar_conflict_study", stacked_fit=False,
+                    reason="no_two_lane_band", supply=(low + high)/2, vent=(low + high)/2)
+    return dict(basis, arrangement="stacked_nominal_study", stacked_fit=True,
+                supply=low + slack/3 + widths["supply"]/2,
                 vent=high - slack/3 - widths["vent"]/2)
 
 
@@ -116,12 +122,18 @@ def _floor_design(scene: Row, floor: Row, pipes: list[Row], route: dict[str, Row
     return data
 
 
+def _station(a: tuple, b: tuple, x: tuple, length: float) -> float:
+    return sum((x[k]-a[k])*(b[k]-a[k]) for k in range(3)) / length**2
+
+
 def _pipes_in_proximity(pipes: list[Row]) -> Row:
     """Check different axes, retaining junctions as fitting reviews rather than clearing them."""
     contacts = []
     tested = missing = 0
     for first, second in combinations(pipes, 2):
         best = None
+        interior = None
+        radius_sum = (first["dn_mm"] + second["dn_mm"]) / 2000
         for i, (a, b) in enumerate(pairwise(first["points"])):
             for j, (c, d) in enumerate(pairwise(second["points"])):
                 if any(point[2] is None for point in (a, b, c, d)):
@@ -131,14 +143,29 @@ def _pipes_in_proximity(pipes: list[Row]) -> Row:
                 distance, p, q = segment_distance(a, b, c, d)
                 if best is None or distance < best[0]:
                     best = (distance, i, j, p, q)
-        radius_sum = (first["dn_mm"] + second["dn_mm"]) / 2000
+                if distance > radius_sum + 1e-9:
+                    continue
+                # Do not let a common stack endpoint mask a second crossing or
+                # a coincident length. Test the midpoint of collinear overlap.
+                length = math.dist(a, b)
+                if length > 0 and distance <= 1e-9:
+                    start, end = sorted((_station(a, b, c, length), _station(a, b, d, length)))
+                    left, right = max(0., start), min(1., end)
+                    if right - left > 1e-9:
+                        t = (left + right)/2
+                        mid = (a[0]+t*(b[0]-a[0]), a[1]+t*(b[1]-a[1]), a[2]+t*(b[2]-a[2]))
+                        if segment_distance(mid, mid, c, d)[0] <= 1e-9:
+                            p = q = mid
+                joined = distance <= 1e-9 and all(
+                    any(pt[2] is not None and math.dist(p, pt) <= 1e-9 for pt in (row["points"][0], row["points"][-1]))
+                    for row in (first, second)
+                )
+                if not joined and (interior is None or distance < interior[0]):
+                    interior = (distance, i, j, p, q)
         if best is None or best[0] > radius_sum + 1e-9:
             continue
-        distance, i, j, p, q = best
-        junction = distance <= 1e-9 and all(
-            any(pt[2] is not None and math.dist(p, pt) <= 1e-9 for pt in (row["points"][0], row["points"][-1]))
-            for row in (first, second)
-        )
+        distance, i, j, p, q = interior or best
+        junction = interior is None
         contacts.append(dict(pipe_ids=[first["id"], second["id"]], legs=[i, j],
                              witnesses_m=[p, q], axis_gap_m=distance, nominal_radius_sum_m=radius_sum,
                              shared_endpoint=junction, status="REVIEW_CONNECTION_OR_CONFLICT"))
@@ -171,7 +198,8 @@ def pilot_pipe_study(scene: Row, routes: list[Row], panel: Row | None) -> Row:
         first, last = r.get("start_floor_number"), r.get("end_floor_number")
         kind = r.get("route_type")
         vertices = r.get("points") or []
-        if (first not in floors or last not in floors or first >= last or len(vertices) < 2
+        if (type(first) is not int or type(last) is not int
+                or first not in floors or last not in floors or first >= last or len(vertices) < 2
                 or kind not in {"soil", "supply", "vent"} or r.get("source_ref", {}).get("source_status") != "derived_preliminary"
                 or any(v.get("z_m") is not None for v in vertices)):
             unresolved.append(pid)

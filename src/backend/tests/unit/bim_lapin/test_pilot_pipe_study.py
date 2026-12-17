@@ -6,7 +6,7 @@ import pytest
 from shapely.geometry import Polygon
 
 from app.services.bim_lapin.axis_distances import prism_distance, segment_distance
-from app.services.bim_lapin.pilot_pipe_study import _floor_design, _gravity
+from app.services.bim_lapin.pilot_pipe_study import _bands, _floor_design, _gravity, _pipes_in_proximity
 from app.services.bim_lapin.pipe_axis_review import _Prism, _intersection
 
 
@@ -56,3 +56,23 @@ def test_preserve_partial_axis_and_missing_direction():
     assert plan["trunks"]["soil"]["xyz_m"] == pytest.approx((3, 4, .225))
     assert p["vertex_status"] == ["inferred", "inferred"]
     assert "reason" in plan["band"]
+
+
+def test_shallow_band_preserves_failed_stack_and_checks_shared_run():
+    scene = {"openings": [dict(floor_id="F", id="D", opening_type="door", z_bottom_m=3., height_m=2.)]}
+    floor = dict(id="F", elevation_m=3., storey_height_m=3.)
+    ring = Polygon([(0, 0), (2, 0), (2, 1), (0, 1)])
+    beam = _Prism("roof_tie_beams", "RB", ring, 5.069, 5.369)
+    pipes = [dict(id="V", system="vent", dn_mm=50), dict(id="S", system="supply", dn_mm=20)]
+    band = _bands(scene, floor, pipes, [beam])
+    assert band["stacked_fit"] is False and band["free_band_m"] == pytest.approx(-.001)
+    assert band["vent"] == band["supply"] == pytest.approx(5.0345)
+    for p in pipes:
+        z = band[p["system"]]
+        p["points"] = [(0., 0., z), (1., 0., z)]
+    hit, = _pipes_in_proximity(pipes)["nominal_candidates"]
+    assert not hit["shared_endpoint"] and hit["witnesses_m"][0][0] == pytest.approx(.5)
+    pipes[1]["points"] = [(0., 0., z), (0., 1., z)]
+    assert _pipes_in_proximity(pipes)["nominal_candidates"][0]["shared_endpoint"]
+    low = _Prism("roof_tie_beams", "RB", ring, 5.049, 5.349)
+    assert "vent" not in _bands(scene, floor, pipes, [low])

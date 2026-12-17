@@ -187,8 +187,20 @@ async def read_pilot_coordination(session, run, config):
         assert study and study["run_id"] == run["id"]
         assert study["quantity_eligible"] is False and study["installation_status"] == "NEEDS_EVIDENCE"
         measured = study["review"]
+        if measured["unresolved_axes"] or study["unresolved_risers"]:
+            if os.environ.get("CIRCLECI") == "true":
+                folder = Path(config.getoption("xmlpath")).resolve().parent
+                reasons = {"floors": list(study["designs"].values()), "axes": measured["unresolved_axes"],
+                           "risers": study["unresolved_risers"]}
+                (folder / f"axis-review-{run['id']}.json").write_text(json.dumps(reasons), encoding="utf8")
         assert not measured["unresolved_axes"], measured["unresolved_axes"]
         assert not study["unresolved_risers"]
+        if endpoints:
+            upper = study["designs"][scene["storeys"][-1]["id"]]["band"]
+            assert upper["stacked_fit"] is False
+            assert upper["reason"] == "no_two_lane_band" and upper["free_band_m"] < 0.
+            assert upper["vent"] == upper["supply"]
+            assert any(not pair["shared_endpoint"] for pair in study["pipe_pairs"]["nominal_candidates"])
         assert measured["xyz_leg_solid_tests"] > 0
         assert study["source_xy_rows"] == study["matched_xy_rows"] == len(review["pending_z_projections"])
         assert study["source_xy_pairs"] == study["matched_xy_pairs"] > 0
