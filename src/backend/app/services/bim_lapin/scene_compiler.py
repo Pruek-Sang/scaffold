@@ -1169,6 +1169,30 @@ def coordination_layers(scene: dict[str, Any]) -> dict[str, Any]:
     return layers
 
 
+def _check_combined_axis(geometry: dict[str, Any], calculation: dict[str, Any]) -> None:
+    """The longitudinal design axis joins the supports, even on a square pad."""
+    if not any("design_length_m" in row or "design_width_m" in row for row in (geometry, calculation)):
+        return  # Legacy pads had neither design dimension.
+    coords = calculation.get("column_coords_m") or []
+    if len(coords) != 2 or geometry.get("column_coords_m") != coords:
+        raise ValueError("Combined footing support coordinates disagree")
+    (x1, y1), (x2, y2) = coords
+    if y1 == y2 and x1 != x2:
+        axis, span = "X", abs(x2 - x1)
+    elif x1 == x2 and y1 != y2:
+        axis, span = "Y", abs(y2 - y1)
+    else:
+        raise ValueError("Combined footing requires two distinct collinear supports on X or Y")
+    along, across = ("width_m", "length_m") if axis == "X" else ("length_m", "width_m")
+    for row in (calculation, geometry):
+        if (row.get("long_axis") != axis or row.get("column_spacing_m") != round(span, 4)
+                or row.get(along) != calculation.get("design_length_m")
+                or row.get(across) != calculation.get("design_width_m")
+                or row.get("design_width_m") != row.get(across)
+                or row.get("design_length_m") != row.get(along)):
+            raise ValueError("Combined footing axis or dimensions disagree with supports")
+
+
 def compile_bim_3d_scene(
     *,
     design_run_id: str,
@@ -1447,6 +1471,10 @@ def compile_bim_3d_scene(
         actions_kn = {}
         if raw_fnds_v2:
             calculated = calculated_pads.get(code, fnd)
+            if ftype == "combined" or calculated.get("foundation_type") == "combined":
+                if ftype != calculated.get("foundation_type"):
+                    raise ValueError("Combined footing type disagrees with calculation")
+                _check_combined_axis(fnd, calculated)
             for action_key in ("service_p_kn", "factored_pu_kn"):
                 value = calculated.get(action_key)
                 if value is None:

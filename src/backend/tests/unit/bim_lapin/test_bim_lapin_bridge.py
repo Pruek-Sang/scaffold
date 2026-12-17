@@ -447,8 +447,16 @@ def test_scenario_06_tight_lot_combined_footing_two_columns_one_footing() -> Non
 def test_calculated_combined_footings_keep_both_pedestals_seated_in_ifc() -> None:
     from tests.unit.civil.test_civil_v2_benchmarks import _combined_footing_scenario
 
-    for axis in ("X", "Y"):
+    rectangular_axes = set()
+    square_axes = set()
+    for axis, roof in (("X", None), ("Y", None), ("X", 760.0)):
         geom, result = _combined_footing_scenario(axis)
+        if roof is not None:
+            # Retain a rectangular X benchmark alongside the equal-sided case.
+            result = run_civil_v2_pipeline(
+                spec={"civil": {"soil_bearing_kpa": 45.0, "foundation_mode": "combined"}},
+                architecture_geometry=geom, roof_total_dead_kn=roof,
+            )
         scene = compile_bim_3d_scene(
             design_run_id=geom["design_run_id"],
             project_name=f"Combined Footing {axis}",
@@ -461,14 +469,40 @@ def test_calculated_combined_footings_keep_both_pedestals_seated_in_ifc() -> Non
         audit_scene_3d_invariants(scene, ifc)
         combined = [footing for footing in scene["foundations"] if footing["foundation_type"] == "combined"]
         assert combined
+        designs = {row["footing_code"]: row for row in result["civil_v2"]["foundations"]
+                   if row["foundation_type"] == "combined"}
+        assert {row["code"] for row in combined} == designs.keys()
         for footing in combined:
-            assert footing["long_axis"] == axis
-            assert (footing["width_m"] > footing["length_m"]) == (axis == "X")
+            source = designs[footing["code"]]
+            assert footing["long_axis"] == source["long_axis"] == axis
+            assert footing["column_coords_m"] == source["column_coords_m"]
+            (x1, y1), (x2, y2) = footing["column_coords_m"]
+            expected = (source["column_spacing_m"], 0) if axis == "X" else (0, source["column_spacing_m"])
+            assert (x2 - x1, y2 - y1) == pytest.approx(expected, abs=5e-5)
+            dims = (source["design_length_m"], source["design_width_m"])
+            assert (footing["width_m"], footing["length_m"]) == (dims if axis == "X" else dims[::-1])
+            if dims[0] == dims[1]:
+                square_axes.add(axis)
+            else:
+                rectangular_axes.add(axis)
+                assert (footing["width_m"] > footing["length_m"]) == (axis == "X")
             peds = [row for row in scene["pedestals"] if row["footing_code"] == footing["code"]]
             assert {(row["x_m"], row["y_m"]) for row in peds} == {
                 tuple(coords) for coords in footing["column_coords_m"]
             }
             assert len(peds) == 2 and all(row["z_bottom_m"] == footing["top_z_m"] for row in peds)
+        bad = copy.deepcopy(result["updated_geometry"])
+        pad = next(row for row in bad["ancillary_geometry"]["foundations_v2"]
+                   if row["foundation_type"] == "combined")
+        pad["long_axis"] = "Y" if axis == "X" else "X"
+        with pytest.raises(ValueError, match="Combined footing axis"):
+            compile_bim_3d_scene(
+                design_run_id=geom["design_run_id"], project_name="Wrong axis", project_code="CF",
+                spec_id=geom["spec_id"], input_snapshot={"architecture_geometry": bad},
+                civil_calc={"civil_v2": result["civil_v2"]},
+            )
+    assert rectangular_axes == {"X", "Y"}
+    assert "X" in square_axes
 
 
 def test_scenario_07_three_storey_mono_pitch_and_stacked_stairs() -> None:
