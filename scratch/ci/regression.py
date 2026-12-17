@@ -10,6 +10,7 @@ import re
 import runpy
 import subprocess
 import sys
+import tempfile
 import time
 import traceback
 import xml.etree.ElementTree as ET
@@ -76,6 +77,15 @@ EXPORT_SCENARIOS = (
     "test_phase28i_complete_source_brief_variation[one-floor-wet-core]",
     "test_phase28h_api_db_roundtrip_a_to_g",
 )
+CAD_MODULE = "src/backend/tests/services/test_phase28_mep_dxf_mapper.py"
+FOCUSED = {
+    "export-replay": ("round", ROUND_MODULE, EXPORT_SCENARIOS),
+    "cad-export": ("round", ROUND_MODULE, (EXPORT_SCENARIOS[1],)),
+    "cad-companion": ("full", CAD_MODULE, (
+        "test_discipline_truth_gate_reads_delivered_bytes_and_rejects_tampering",
+        "test_phase28_house_variation_matrix_is_source_driven",
+    )),
+}
 HIP_CASES = {
     f"tests.api.test_hip_pilot::test_hip_pair[{hand}-{plan}]"
     for hand in ("False", "True")
@@ -141,6 +151,12 @@ def export_failure_fields(context: dict) -> list[str]:
     code = context.get("document_code")
     if code in ("FLR-PLAN-DXF", "BOQ-ELEC", "SLD", "PIPE-LAYOUT", "LOAD-SCHEDULE"):
         fields.append(code)
+        response = context.get("generated")
+        if getattr(response, "status_code", None) == 400:
+            for marker in ("CAD_TEXT_LAYOUT_OVERFLOW", "search_inconclusive=True",
+                           "sheet search budget exhausted", "phase=path_expansion"):
+                if marker in response.text:
+                    fields.append(marker)
     before, after = context.get("source_before"), context.get("source_after")
     if isinstance(before, dict) and isinstance(after, dict):
         for section in (
@@ -169,6 +185,19 @@ class SuiteProgress:
         self.design_errors = DesignErrorSites()
         self._log_state = {}
         self._monitor = None
+        self._route_code = None
+
+    def _observe_route(self, code, offset, result):
+        frame = sys._getframe(1)
+        if frame.f_code is not code:
+            return
+        budget = frame.f_locals.get("search_budget")
+        if budget is None:
+            return
+        elapsed = time.monotonic() - budget._started
+        if elapsed >= 1:
+            with self.path.with_suffix(".routing").open("a", encoding="ascii") as log:
+                print(f"{elapsed:.3f} seconds {int(budget.expansions)} expansions", file=log)
 
     def _export_error(self, code, offset, error):
         if code.co_name != "generate_single_export" or not isinstance(error, ValueError):
@@ -182,7 +211,7 @@ class SuiteProgress:
             self.design_errors.sites.append("sheet-search-limit")
 
     def pytest_runtest_call(self, item):
-        if self.path.stem == "regression-export-replay" and item.name in EXPORT_SCENARIOS:
+        if self.path.stem in ("regression-export-replay", "regression-cad-export") and item.name in EXPORT_SCENARIOS:
             # Python 3.12 observer only. Do not wrap the API, generator, or clock.
             tool = next((i for i in (3, 4) if sys.monitoring.get_tool(i) is None), None)
             if tool is not None:
@@ -191,6 +220,12 @@ class SuiteProgress:
                 event = sys.monitoring.events.EXCEPTION_HANDLED
                 sys.monitoring.register_callback(tool, event, self._export_error)
                 sys.monitoring.set_events(tool, event)
+                if self.path.stem == "regression-cad-export":
+                    from app.services.generators.orthogonal_annotation_route import route_orthogonal_annotations
+
+                    self._route_code = route_orthogonal_annotations.__code__
+                    sys.monitoring.register_callback(tool, sys.monitoring.events.PY_RETURN, self._observe_route)
+                    sys.monitoring.set_local_events(tool, self._route_code, sys.monitoring.events.PY_RETURN)
         # Module setup may run Alembic fileConfig. Attach only after setup and
         # restore both loggers before the next test. No product hooks or mocks.
         if self.path.stem != "regression-hip":
@@ -205,6 +240,10 @@ class SuiteProgress:
 
     def pytest_runtest_teardown(self, item):
         if self._monitor is not None:
+            if self._route_code is not None:
+                sys.monitoring.set_local_events(self._monitor, self._route_code, 0)
+                sys.monitoring.register_callback(self._monitor, sys.monitoring.events.PY_RETURN, None)
+                self._route_code = None
             sys.monitoring.set_events(self._monitor, 0)
             sys.monitoring.register_callback(self._monitor, sys.monitoring.events.EXCEPTION_HANDLED, None)
             sys.monitoring.free_tool_id(self._monitor)
@@ -314,10 +353,11 @@ def offline_worker(action: str, report: Path, part: int | None = None) -> int:
         if HIP_MODULE not in suites["full"] or HIP_MODULE in suites["fast"]:
             raise ValueError("HIP scope requires a single Full owner")
         files = [HIP_MODULE]
-    elif action == "export-replay":
-        if ROUND_MODULE not in suites["round"] or part is not None:
-            raise ValueError("Expected unsplit ROUND export scenarios")
-        files = [ROUND_MODULE]
+    elif action in FOCUSED:
+        tier, module, names = FOCUSED[action]
+        if module not in suites[tier] or part is not None:
+            raise ValueError("Expected unsplit cases from the registered suite")
+        files = [module]
     else:
         files = suites[action]
     plugins = [SuiteProgress(report)]
@@ -348,8 +388,7 @@ def offline_worker(action: str, report: Path, part: int | None = None) -> int:
                 "-m",
                 "not live and not post_test",
                 f"--junitxml={report}",
-                *([f"{ROUND_MODULE}::{case}" for case in EXPORT_SCENARIOS]
-                  if action == "export-replay" else files),
+                *([f"{module}::{case}" for case in names] if action in FOCUSED else files),
                 *(["-k", "test_hip_pair"] if action == "hip" else []),
             ],
             plugins=plugins,
@@ -393,7 +432,8 @@ def run_suite(
     progress = report.with_suffix(".progress")
     active = report.with_suffix(".active")
     locations = report.with_suffix(".locations")
-    for marker in (progress, active, locations):
+    routing = report.with_suffix(".routing")
+    for marker in (progress, active, locations, routing):
         marker.unlink(missing_ok=True)
     last = ""
     with subprocess.Popen(
@@ -431,11 +471,17 @@ def run_suite(
     if locations.is_file():
         for line in locations.read_text(encoding="utf8").splitlines()[:16]:
             print("  failure location:", line)
-    if action in ("hip", "export-replay"):
+    if routing.is_file():
+        for line in routing.read_text(encoding="ascii").splitlines()[:24]:
+            if re.fullmatch(r"\d+\.\d{3} seconds \d+ expansions", line):
+                print("  CAD joint routing:", line)
+    if action == "hip" or action in FOCUSED:
         actual = [c.attrib["classname"] + "::" + c.attrib["name"] for c in cases]
-        expected = HIP_CASES if action == "hip" else {
-            "tests.integration.test_phase28h_design_run_roundtrip::" + name for name in EXPORT_SCENARIOS
-        }
+        expected = HIP_CASES
+        if action in FOCUSED:
+            _, module, names = FOCUSED[action]
+            classname = module.removeprefix("src/backend/").removesuffix(".py").replace("/", ".")
+            expected = {classname + "::" + name for name in names}
         if len(actual) != len(expected) or set(actual) != expected:
             raise RuntimeError(f"Missing or repeated {action} case")
     elif not cases or (part is None and len(cases) < MINIMUM[action]):
@@ -476,6 +522,21 @@ def main() -> None:
     )
 
 
+def concurrent_cad_probe(output: Path) -> None:
+    """Reproduce overlapping CAD workloads on the two isolated databases."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    jobs = []
+    for action, database in (("cad-export", "scaffold_ci"), ("cad-companion", "scaffold_test")):
+        local_database(5432, None, database)
+        tmp = tempfile.mkdtemp(prefix=action + "-")
+        jobs.append((action, dict(os.environ, TMPDIR=tmp, XDG_CACHE_HOME=f"{tmp}/cache")))
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        workers = [pool.submit(run_suite, action, output, env=env) for action, env in jobs]
+        for worker in workers:
+            worker.result()
+
+
 if __name__ == "__main__":
     if (sys.argv[1:] == ["export-replay"] and os.environ.get("CIRCLECI") == "true"
             and os.environ.get("CIRCLE_BRANCH") == "main"):
@@ -484,8 +545,12 @@ if __name__ == "__main__":
         # The ordinary main HIP check has already migrated scaffold_ci, cloned
         # it, and exercised the clone. Use the untouched original for ROUND.
         stamp = identity()
-        local_database(5432, None)
-        run_suite("export-replay", ROOT / "_cb_live_report")
+        from ticket_gate import git
+        if git("log", "-1", "--format=%s").startswith("ci: replay ROUND exports under CAD load "):
+            concurrent_cad_probe(ROOT / "_cb_live_report")
+        else:
+            local_database(5432, None)
+            run_suite("export-replay", ROOT / "_cb_live_report")
         if stamp != identity():
             raise RuntimeError("Source changed during export replay")
         sys.exit(0)

@@ -1,6 +1,6 @@
 # SCAFFOLD — Active Multi-Agent Relay Board & Master Checklist (SSOT)
 
-## FAIL · #131 RF05 ยังเปิด · 17 ธ.ค. 2569 เวลาตรวจ 07:20 ICT
+## FAIL · #131 RF05 ยังเปิด · 17 ธ.ค. 2569 เวลาตรวจ 11:29 ICT
 
 [บอร์ด GitHub](https://github.com/Pruek-Sang/scaffold/issues?q=is%3Aissue+label%3Arefactor-rf) ปิด #124–130 รวม 7/12 ใบเดิม 37/61 งานย่อย ยังเปิด #131–135 และอีก 3 ใบเสริม รวมปิด 7/15 ใบ งานภาพผ่าน 0/12 แบบ
 
@@ -11,6 +11,11 @@
 | รอส่งต่อ | [#132](https://github.com/Pruek-Sang/scaffold/issues/132) → [#133](https://github.com/Pruek-Sang/scaffold/issues/133) | ตรวจภาพจริง 360° กับ Prompt ก่อนและหลัง เทียบผังและเอกสารจาก Run เดียวกัน ตรวจ Live เฉพาะเอกสารและ 2D เลื่อน Live A/B จนสเปกนิ่งและมีหลักฐานภาพ |
 | หลังงานนำร่อง | [#134](https://github.com/Pruek-Sang/scaffold/issues/134) → [#135](https://github.com/Pruek-Sang/scaffold/issues/135) | ตรวจครบทุกสาขาทุกแผ่นอีก 6+4 แบบ แยกผลก่อนเปิดทีละแบบ |
 | คู่ขนาน | [#136](https://github.com/Pruek-Sang/scaffold/issues/136) และ [#137](https://github.com/Pruek-Sang/scaffold/issues/137) | คืนพื้นที่ไดรฟ์ D และใช้ CircleCI ทันที ไม่มีผลต่อการปิดใบหลักโดยอัตโนมัติ |
+
+**FAIL · [Pipeline 52](https://app.circleci.com/workflow/714689e8-9673-46ad-8f60-7f93e2778e8c)** · `16c4ad20` จบ 08:27 ICT · Full ผ่าน 2,587/2,587 รวมการทวนลำดับแถวและตรวจการขยับท่อ 1 มม. ครบทุก ID เดิม เพิ่มหนึ่งรายการ ไม่มีซ้ำ เก็บ `.tmp/lean-136-1217/pipeline52-audit.json` ในเครื่อง
+
+- ROUND 65/66 ผ่าน wet-core แล้ว แต่ A→G รหัส FLR-PLAN-DXF การส่งออก G ตอบ HTTP 400 ที่ test_phase28h_design_run_roundtrip.py:1310,527 หลังส่งออก C สำเร็จ ไม่มีใบรับผล ห้ามรวมผลกับ [รอบ 51](https://app.circleci.com/workflow/74427fce-9706-48a8-b8fd-4204da2eca8f) ซึ่งผ่าน 6/6 และสองเคสเจาะเฉพาะผ่าน
+- เก็บตำแหน่งและเวลาส่งออกเมื่อรันพร้อมงาน CAD กลุ่มเดียวกันก่อนสรุปสาเหตุ ไม่ผ่อนงบค้นหา ไม่เปิด Live หรือ Cloud Build
 
 **FAIL · [Pipeline 50](https://app.circleci.com/workflow/53d31e0d-189a-4c52-a3af-634f6bbebf63)** ที่ `0f4917a2` เวลา 06:32:12–07:19:10 ICT Full 2,586/2,586, Fast 306/306, ROUND 65/66 ตัวตรวจ CI ที่เคยตกสองข้อผ่านแล้ว A→G ผ่านทั้ง [รอบ 49](https://app.circleci.com/workflow/2b7aaead-2ac1-45ca-b60a-4ed2ed136dfc) และรอบ 50 โดยยังไม่ทราบสาเหตุ HTTP 400 ในรอบ 48 ส่วน wet-core ผ่านเมื่อแยก แต่ตกในการเทียบข้อมูลก่อนและหลังส่งออกที่ house_ledger กับ house_manifest รอบ 50 ไม่ได้ใบปิดงาน
 

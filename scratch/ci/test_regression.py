@@ -308,6 +308,46 @@ def test_export_scenarios_have_a_single_round_owner_and_an_opt_in_replay():
     assert "regression.py export-replay || rc=1" in ordinary
 
 
+def test_cad_diagnostics_only_report_fixed_markers():
+    from types import SimpleNamespace
+
+    response = SimpleNamespace(
+        status_code=400, text="CAD_TEXT_LAYOUT_OVERFLOW private geometry phase=path_expansion",
+    )
+    assert regression.export_failure_fields({"generated": response, "document_code": "FLR-PLAN-DXF"}) == [
+        "FLR-PLAN-DXF", "CAD_TEXT_LAYOUT_OVERFLOW", "phase=path_expansion",
+    ]
+
+
+def test_cad_probe_dual_ownership_and_isolation(tmp_path, monkeypatch):
+    import threading
+
+    paired = threading.Barrier(2, timeout=10)
+    ran = {}
+    suites = json.loads(regression.SUITES.read_text(encoding="utf8"))
+
+    def db(port, password, database):
+        monkeypatch.setenv("DATABASE_URL", database)
+
+    def observe(action, output, *, env):
+        tier, module, names = regression.FOCUSED[action]
+        assert module in suites[tier] and output == tmp_path
+        ran[action] = (env["DATABASE_URL"], env["TMPDIR"], env["XDG_CACHE_HOME"], names)
+        paired.wait()
+        if action == "cad-companion":
+            raise RuntimeError("probe failure")
+
+    monkeypatch.setattr(regression, "local_database", db)
+    monkeypatch.setattr(regression, "run_suite", observe)
+    with pytest.raises(RuntimeError, match="probe failure"):
+        regression.concurrent_cad_probe(tmp_path)
+    primary, other = ran["cad-export"], ran["cad-companion"]
+    assert primary[0] == "scaffold_ci" and other[0] == "scaffold_test"
+    assert primary[1] != other[1] and primary[2] != other[2]
+    assert primary[3] == (regression.EXPORT_SCENARIOS[1],)
+    assert len(set(other[3])) == 2
+
+
 def test_handled_service_failure_records_site_without_payload(monkeypatch):
     import logging
 
