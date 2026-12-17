@@ -160,7 +160,8 @@ export function useDocumentsQuery(
     queryFn: ({ signal }) => fetchProjectSchedule(projectId, signal),
     queryKey: scheduleKey(projectId),
   });
-  const designRunId = explicitRunId ?? scheduleQuery.data?.design_run_id ?? null;
+  const designRunId =
+    explicitRunId ?? scheduleQuery.data?.design_run_id ?? null;
 
   const exportsQuery = useQuery({
     enabled: Boolean(designRunId),
@@ -261,7 +262,11 @@ export function useDocumentsQuery(
       if (!targetRunId) {
         throw new Error("No design run selected for package download.");
       }
-      const blob = await downloadProjectPackage(projectId, audience, targetRunId);
+      const blob = await downloadProjectPackage(
+        projectId,
+        audience,
+        targetRunId,
+      );
       return { blob, targetRunId };
     },
     onSuccess: ({ blob, targetRunId }, audience) => {

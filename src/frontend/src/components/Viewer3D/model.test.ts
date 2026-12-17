@@ -144,16 +144,27 @@ describe("3D coordination", () => {
     expect(g.children.every((m) => m.visible)).toBe(true);
     disposeModel(g);
   });
-  it("resolves distinct BIM element IDs from merged surface triangle ranges and never guesses on legacy scenes", () => {
+  it("resolves distinct BIM IDs from merged surface ranges", () => {
     const s = sample();
-    s.surfaces.wall_ext = [
-      0, 0, 0, 1, 0, 0, 1, 0, 2,
-      0, 4, 0, 1, 4, 0, 1, 4, 2,
-    ];
+    const wallSouth = [0, 0, 0, 1, 0, 0, 1, 0, 2];
+    const wallNorth = [0, 4, 0, 1, 4, 0, 1, 4, 2];
+    s.surfaces.wall_ext = [...wallSouth, ...wallNorth];
     s.element_ranges = {
       wall_ext: [
-        { start: 0, count: 1, id: "wall-south", category: "wall", floor_id: "f" },
-        { start: 1, count: 1, id: "wall-north", category: "wall", floor_id: "f" },
+        {
+          start: 0,
+          count: 1,
+          id: "wall-south",
+          category: "wall",
+          floor_id: "f",
+        },
+        {
+          start: 1,
+          count: 1,
+          id: "wall-north",
+          category: "wall",
+          floor_id: "f",
+        },
       ],
     };
     const g = buildModel(validateScene(s, "p", "r"));
@@ -170,17 +181,23 @@ describe("3D coordination", () => {
       floor_id: "f",
       style: "wall_ext",
     });
-    // Individual MEP mesh resolves its own logical ID directly
     const outletMesh = g.children.find((m) => m.name === "outlet")!;
-    expect(resolvePickedElement({ object: outletMesh, faceIndex: 0 })?.id).toBe("outlet");
+    const outletPick = resolvePickedElement({
+      object: outletMesh,
+      faceIndex: 0,
+    });
+    expect(outletPick?.id).toBe("outlet");
     disposeModel(g);
 
-    // Legacy scene lacking element_ranges returns null instead of guessing "wall_ext"
     const legacy = buildModel(validateScene(sample(), "p", "r"));
-    expect(resolvePickedElement({ object: legacy.children[0]!, faceIndex: 0 })).toBeNull();
+    const legacyMesh = legacy.children[0]!;
+    const legacyPick = resolvePickedElement({
+      object: legacyMesh,
+      faceIndex: 0,
+    });
+    expect(legacyPick).toBeNull();
     disposeModel(legacy);
 
-    // Out-of-bounds triangle range is rejected during validation
     const bad = {
       ...s,
       element_ranges: {
