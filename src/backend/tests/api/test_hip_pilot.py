@@ -12,7 +12,7 @@ REFERENCE = {"archetype_id": "SC-2F-HIP", "catalog_version": "1.0.1"}
 @pytest.mark.parametrize("minimum", [False, True], ids=["catalog", "lower_bound"])
 @pytest.mark.parametrize("mirror", [False, True])
 async def test_hip_pair(
-    mirror, minimum, async_client, auth_headers_fixture, project_factory, test_session
+    mirror, minimum, async_client, auth_headers_fixture, project_factory, test_session, pytestconfig
 ):
     from app.models.bim_core import ProjectSpec
     from src.database.seeds.seed_standard_profiles import seed_standard_profiles
@@ -62,7 +62,7 @@ async def test_hip_pair(
     assert lower["areas_m2"]["carport"] == upper["areas_m2"]["terrace"] >= 30.25
     assert upper["areas_m2"]["void"] > 0 == lower["areas_m2"]["void"]
     await seed_standard_profiles(test_session)
-    run, results, _ = await _run_design(
+    run, results, boq = await _run_design(
         async_client, auth_headers_fixture, project["id"], data["spec_id"]
     )
     snapshot = run["input_snapshot"]
@@ -196,6 +196,10 @@ async def test_hip_pair(
             beam["depth_m"] += 0.2
     with pytest.raises(SiteInputError, match="Beam intrudes"):
         verify_hip_plan(bad, ledger)
+    if not minimum:
+        from tests.helpers.rf05_readback import pilot_evidence
+
+        pilot_evidence(pytestconfig, run, results, boq, mirror)
 
 
 def test_hip_stretch_and_reflection():

@@ -1598,7 +1598,13 @@ async def execute_design_run(
                 "Above-ceiling insulation is preliminary. Confirm installed dead load and coordination before engineer review."
             )
 
-        route_register = calc_dict.get("sanitary", {}).get("route_measurements") or {}
+        pilot_request = (runtime_snapshot.get("brief_configuration") or {}).get("pilot_layout") or {}
+        if pilot_request.get("frame_study"):
+            all_warnings.append(
+                "ทางเลือกเปรียบเทียบกรอบบ้านสำหรับทวนพื้นที่และราคาบางรายการ "
+                "ยังไม่ได้รับอนุมัติให้ใช้แทนผังเดิมหรือใช้ก่อสร้าง"
+            )
+        route_register = (calc_dict.get("sanitary") or {}).get("route_measurements") or {}
         for segment_id, review in sorted(route_register.get("soil_riser_review", {}).items()):
             offset = review["offset_xy_m"]
             all_warnings.append(

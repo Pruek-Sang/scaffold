@@ -233,6 +233,8 @@ async def create_brief_turn(
         or payload.pilot_layout.archetype_id not in {"SC-1F-MUJI", "SC-2F-HIP"}
     ):
         raise HTTPException(status_code=422, detail="Choose the matching pilot and review its area policy.")
+    if payload.pilot_layout and payload.pilot_layout.frame_study and not payload.preliminary:
+        raise HTTPException(status_code=422, detail="A frame comparison is preliminary only.")
     claim = None
     if payload.previous_assistant_id is not None:
         if payload.conversation_id is None:

@@ -337,6 +337,7 @@ async def test_muji_review_is_explicit_and_records_measured_area(
     auth_headers_fixture,
     project_factory,
     test_session,
+    pytestconfig,
 ):
     from app.models.bim_core import ProjectSpec
 
@@ -700,6 +701,68 @@ async def test_muji_review_is_explicit_and_records_measured_area(
     assert {r["room_id"]: r["net_area_m2"] for r in canvas["floors"][0]["rooms"]} == areas
     parking = next(r for r in canvas["floors"][0]["rooms"] if r["room_type"] == "parking")
     assert parking["area_m2"] != parking["net_area_m2"] == 17.7975
+    from tests.helpers.rf05_readback import pilot_evidence
+
+    pilot_evidence(pytestconfig, run, calculations, boq, mirror)
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("auto_apply_migrations")
+@pytest.mark.parametrize("case", ["muji-left", "muji-right", "hip-left", "hip-right"])
+async def test_frame_option_readback(
+    case, async_client, auth_headers_fixture, project_factory, test_session, pytestconfig,
+):
+    from src.database.seeds.seed_standard_profiles import seed_standard_profiles
+    from tests.helpers.rf05_readback import pilot_evidence
+    from tests.integration.test_phase28h_design_run_roundtrip import _run_design
+
+    hip, mirror = case.startswith("hip-"), case.endswith("-right")
+    project = await project_factory(name="Isolated frame comparison " + case)
+    root = f"/api/v1/brief/projects/{project['id']}"
+    payload = _muji_turn(mirror)
+    if hip:
+        payload["input"]["content"] = (
+            "2 floor house 4 bedrooms 3 bathrooms land 88 sq.wah width 16 m "
+            "depth 22 m facing south north aligns with front budget 5 million "
+            "6 people parking 2 cars architecture electrical sanitary structural BOQ"
+        )
+        payload["configuration"]["fields"]["program.parking_count"] = 2
+        payload["pilot_layout"]["archetype_id"] = "SC-2F-HIP"
+    pilot = payload["pilot_layout"]
+    payload["reference"] = {k: pilot[k] for k in ("archetype_id", "catalog_version")}
+    pilot.update(frame_study="facade-1217-v1", footprint_width_m=12.0 if hip else 11.5,
+                 footprint_depth_m=11.0 if hip else 10.5)
+    denied = await async_client.post(
+        root + "/turns", headers=auth_headers_fixture, json={**payload, "preliminary": False}
+    )
+    assert denied.status_code == 422
+    assert "preliminary only" in denied.json()["detail"]
+    response = await async_client.post(root + "/turns", headers=auth_headers_fixture, json=payload)
+    assert response.status_code == 201, response.text[:900]
+    data = response.json()
+    assert data["spec_generated"], data["unresolved"]
+    await seed_standard_profiles(test_session)
+    run, results, boq = await _run_design(async_client, auth_headers_fixture, project["id"], data["spec_id"])
+    snapshot = run["input_snapshot"]
+    assert snapshot["brief_configuration"]["pilot_layout"] == pilot
+    assert any("ทางเลือกเปรียบเทียบกรอบบ้าน" in w for w in run["result_summary"]["warnings"])
+    ledger = snapshot["brief_configuration"]["pilot_area_ledger"]
+    assert ledger["net_interior_m2"] > (121.8289 if hip else 63.21)
+    rooms = [r for f in ledger["floors"] for r in f["rooms"]]
+    assert sum(r["code"].startswith("BED-") for r in rooms) == (4 if hip else 2)
+    assert sum(r["code"].startswith("BATH-") for r in rooms) == (3 if hip else 2)
+    xs = [x for room in rooms for x, _ in room["axis_polygon_m"]]
+    assert max(xs) - min(xs) == pytest.approx(pilot["footprint_width_m"] - 0.15)
+    response = await async_client.get(
+        f"/api/v1/projects/{project['id']}/canvas-data", params={"run_id": run["id"]}, headers=auth_headers_fixture,
+    )
+    assert response.status_code == 200
+    canvas = response.json()
+    assert canvas["run_id"] == run["id"]
+    assert {r["room_id"]: r["net_area_m2"] for f in canvas["floors"] for r in f["rooms"]} == {
+        r["room_id"]: r["net_m2"] for r in rooms
+    }
+    pilot_evidence(pytestconfig, run, results, boq, mirror, study=True)
 
 
 def test_muji_dimensions_are_limited_by_program_and_site() -> None:

@@ -21,6 +21,11 @@ from app.services.site_spec_fields import SiteInputError
 MUJI = "SC-1F-MUJI"
 HIP = "SC-2F-HIP"
 
+# Outside dimensions from the two archived facade proposals in metres.
+# Only the proposed envelope is a study input. Rooms, structure, takeoff
+# and prices still come from the regular model and site constraints.
+FRAME_STUDIES = {"facade-1217-v1": {MUJI: (11.50, 10.50), HIP: (12.00, 11.00)}}
+
 
 def reject(message: str, **details: Any) -> SiteInputError:
     return SiteInputError(
@@ -341,6 +346,12 @@ def pilot_selection(
     box = cfg["footprint_including_carport_m"]
     width = pilot.footprint_width_m or box["width"]
     depth = pilot.footprint_depth_m or box["depth"]
+    max_width = box["width"]
+    if pilot.frame_study is not None:
+        proposal = FRAME_STUDIES[pilot.frame_study][key]
+        if (pilot.footprint_width_m, pilot.footprint_depth_m) != proposal:
+            raise reject("A frame study requires the exact proposed width and depth.")
+        max_width = proposal[0]
     # Template limits come from the actual bay, room and corridor spans below.
     # They are preliminary design constraints, not statutory dimensions.
     bay = cfg["carport_clear_m"]
@@ -349,7 +360,7 @@ def pilot_selection(
     w, d = round(width - wall_m, 4), round(depth - wall_m, 4)
     if key == HIP:
         if (
-            width > box["width"]
+            width > max_width
             or depth > box["depth"]
             or width != round(width, 2)
             or depth != round(depth, 2)
@@ -363,7 +374,7 @@ def pilot_selection(
             )
         return _hip_selection(pilot, program, w, d, px, py, stair_size)
     if (
-        width > box["width"]
+        width > max_width
         or depth > box["depth"]
         or width != round(width, 4)
         or depth != round(depth, 4)

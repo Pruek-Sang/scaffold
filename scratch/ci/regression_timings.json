@@ -5,6 +5,10 @@
       "count": 306,
       "inventory": "85d0e36352220e782b61775ba34c098de37f6d629868635a4d90156bb655cdce",
       "additions": [
+        "tests/api/test_brief_configuration.py::test_frame_option_readback[muji-left]",
+        "tests/api/test_brief_configuration.py::test_frame_option_readback[muji-right]",
+        "tests/api/test_brief_configuration.py::test_frame_option_readback[hip-left]",
+        "tests/api/test_brief_configuration.py::test_frame_option_readback[hip-right]",
         "tests/unit/test_archetype_catalog.py::test_hip_eave_on_wrong_side_cannot_be_averaged_away",
         "tests/unit/test_archetype_catalog.py::test_muji_apparent_eave_rise_is_an_image_ratio_only",
         "tests/unit/test_archetype_catalog.py::test_hip_right_garage_from_independently_marked_proposal",
