@@ -16,6 +16,69 @@ from app.services.generators.sanitary_route_model import (
     _validate_route_connectivity,
 )
 from app.services.mep_materializer import _sanitary_segment_geometry
+from app.services.pilot_stack_review import soil_riser_review
+
+
+def _soil_screen_inputs(mirror=False):
+    def x(value):
+        return 14.5 - value if mirror else value
+
+    floors, fixtures, beams, columns = [], [], [], []
+    for n, right in [(1, 4), (2, 5.25)]:
+        polygon = [[x(a), b] for a, b in [
+            (2.15, 11.8), (right, 11.8), (right, 13.85), (2.15, 13.85),
+        ]]
+        floors.append({"floor_number": n, "rooms": [{"room_id": str(n), "clear_polygon_m": polygon}]})
+        fixtures.append({"floor_number": n, "room_id": str(n), "fixture_type": "water_closet"})
+        beams.append(dict(id=f"b{n}", floor_number=n, width_m=.2,
+                          start_x_m=x(2), start_y_m=12, end_x_m=x(6), end_y_m=12))
+        columns.append(dict(id=f"c{n}", floor_number=n, section_width_m=.1,
+                            section_depth_m=.1, x_m=x(3), y_m=12))
+    snapshot = {
+        "architecture_geometry": {
+            "spec_id": "s", "pilot_layout": {"archetype_id": "SC-2F-HIP"},
+            "ancillary_geometry": {"beams_v2": beams, "columns_v2": columns},
+        },
+        "brief_configuration": {"pilot_area_ledger": {
+            "archetype_id": "SC-2F-HIP", "source_spec_id": "s", "floors": floors,
+        }},
+    }
+    return dict(snapshot=snapshot, fixtures=fixtures, zones=[], from_floor=1, to_floor=2,
+                endpoints=((x(2.235), 12.825), (x(2.275), 12.825)), nominal_mm=100)
+
+
+@pytest.mark.parametrize("mirror", [True, False])
+def test_soil_screen_uses_clear_polygons_and_counts_overlapping_masks_once(mirror):
+    inputs = _soil_screen_inputs(mirror)
+    frozen = deepcopy(inputs)
+    review = soil_riser_review(**inputs)
+    assert inputs == frozen
+    assert review["offset_xy_m"] == 0.04
+    assert review["net_overlap_m2"] == 3.7925
+    assert review["after_structural_projection_m2"] == pytest.approx(1.85 * (2.05 - .2))
+    assert review["projected_member_ids"] == ["b1", "b2", "c1", "c2"]
+    assert review["status"] == "NEEDS_EVIDENCE"
+    assert "outside_diameter" in review["pending"]
+    assert "length_m" not in review and "z_m" not in review
+
+
+def test_soil_screen_respects_zones_and_rejects_missing_or_impossible_hosts():
+    args = _soil_screen_inputs()
+    area = args["snapshot"]["brief_configuration"]["pilot_area_ledger"]
+    area["source_spec_id"] = "different"
+    assert soil_riser_review(**args)["reason"] == "missing_or_stale_pilot_ledger"
+    args["zones"] = [{"id": "project", "discipline": "sanitary"}]
+    assert soil_riser_review(**args)["zone_ids"] == ["project"]
+    args["zones"] = []
+    area["source_spec_id"] = "s"
+    args["fixtures"][1]["room_id"] = "unknown"
+    assert soil_riser_review(**args)["reason"] == "missing_or_invalid_room_hosts"
+    args["fixtures"][1]["room_id"] = "2"
+    geom = args["snapshot"]["architecture_geometry"]["ancillary_geometry"]
+    geom["beams_v2"][0]["width_m"] = 5
+    assert soil_riser_review(**args)["reason"] == "projected_area_fully_obstructed"
+    area["floors"][1]["rooms"][0]["clear_polygon_m"] = [[4, 12], [5, 12], [5, 13], [4, 13]]
+    assert soil_riser_review(**args)["reason"] == "no_common_net_room_area"
 
 
 @pytest.mark.parametrize("flag", [False, "false", "true", 1, "0", {"value": False}, None, True])

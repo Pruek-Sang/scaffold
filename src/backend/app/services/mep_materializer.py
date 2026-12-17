@@ -787,6 +787,21 @@ async def _materialize_mep_results(
             "schematic_riser_count": sum(row["length_basis"] == "schematic_riser" for row in route_measurements),
             "missing_z_count": sum(row["missing_z"] for row in route_measurements),
         }
+        if (arch_geom.get("pilot_layout") or {}).get("archetype_id") == "SC-2F-HIP":
+            from app.services.pilot_stack_review import soil_riser_review
+
+            reviews = {}
+            for segment in route_model.segments:
+                if (segment.system_class == "soil" and segment.is_interfloor_riser
+                        and segment.start_floor_number is not None and segment.end_floor_number is not None
+                        and len(segment.points) >= 2):
+                    reviews[segment.segment_id] = soil_riser_review(
+                        generator_input.spec_json, fixtures, sanitary.get("riser_zones") or [],
+                        from_floor=segment.start_floor_number, to_floor=segment.end_floor_number,
+                        endpoints=(segment.points[0], segment.points[-1]), nominal_mm=segment.diameter_mm,
+                    )
+            if reviews:
+                sanitary["route_measurements"]["soil_riser_review"] = reviews
 
     await db.flush()
     return {
