@@ -182,7 +182,35 @@ async def read_pilot_coordination(session, run, config):
                        for item in review["pending_z_projections"])
     fields = ("id", "points", "floor_id", "system", "dn_mm", "source_id")
     slab_fields = ("id", "floor_id", "exterior_m", "holes_m", "z_top_m", "thickness_m")
-    return {"review": review, "riser_xy_m": endpoints, "storeys": scene["storeys"],
+    study = scene.get("pipe_axis_study")
+    if source.spec_json["brief_configuration"]["pilot_layout"].get("frame_study") == "fixed-frame-1217-v1":
+        assert study and study["run_id"] == run["id"]
+        assert study["quantity_eligible"] is False and study["installation_status"] == "NEEDS_EVIDENCE"
+        measured = study["review"]
+        assert not measured["unresolved_axes"], measured["unresolved_axes"]
+        assert not study["unresolved_risers"]
+        assert measured["xyz_leg_solid_tests"] > 0
+        assert study["source_xy_rows"] == study["matched_xy_rows"] == len(review["pending_z_projections"])
+        assert study["source_xy_pairs"] == study["matched_xy_pairs"] > 0
+        assert not study["pipe_pairs"]["missing_leg_pairs"]
+        assert review["xyz_leg_solid_tests"] == 0
+        assert all(pt[2] is None for p in pipes.values() for pt in p["points"])
+        for ax in study["axes"]:
+            assert set(ax["vertex_status"]) == {"inferred"}
+            if ax["method"] == "junctions_only":
+                assert len(ax["points"]) == 2 and ax["id"] in review["schematic_risers"]
+                assert ax["points"][0][:2] == ax["points"][1][:2]
+            if ax["method"] == "signed_grade":
+                import math
+                from itertools import pairwise
+
+                rise, run_length = map(float, ax["slope"].split(":"))
+                for a, b in pairwise(ax["points"]):
+                    assert a[2] - b[2] == pytest.approx(math.dist(a[:2], b[:2]) * rise / run_length)
+        assert len(measured["hard_axis_intersections"]) == sum(x["axis_contact"] for x in measured["distances"])
+    else:
+        assert study is None
+    return {"review": review, "study": study, "riser_xy_m": endpoints, "storeys": scene["storeys"],
             "slabs": [{k: sl[k] for k in slab_fields} for sl in scene["slabs"]],
             "views": _pilot_views(config, scene, source.spec_json["brief_configuration"]["pilot_layout"]),
             "pipes": [{k: v[k] for k in fields} for _, v in sorted(pipes.items())]}

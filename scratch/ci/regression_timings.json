@@ -97,7 +97,10 @@
         "tests/unit/test_phase28i_coordination_closeout.py::test_common_axis_preserves_provided_data_and_rejects_obstacles[False]",
         "tests/unit/test_phase28i_coordination_closeout.py::test_soil_screen_uses_clear_polygons_and_counts_overlapping_masks_once[True]",
         "tests/unit/test_phase28i_coordination_closeout.py::test_soil_screen_uses_clear_polygons_and_counts_overlapping_masks_once[False]",
-        "tests/unit/test_phase28i_coordination_closeout.py::test_soil_screen_respects_zones_and_rejects_missing_or_impossible_hosts"
+        "tests/unit/test_phase28i_coordination_closeout.py::test_soil_screen_respects_zones_and_rejects_missing_or_impossible_hosts",
+        "tests/unit/bim_lapin/test_pilot_pipe_study.py::test_metric_witness_over_void_and_inside_vertical_face",
+        "tests/unit/bim_lapin/test_pilot_pipe_study.py::test_skew_parallel_risers_and_grade_direction",
+        "tests/unit/bim_lapin/test_pilot_pipe_study.py::test_preserve_partial_axis_and_missing_direction"
       ],
       "seconds": {
         "tests/api/test_ai_governance.py": 5.59,

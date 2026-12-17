@@ -129,7 +129,9 @@ def _cabinet_relation(
     return "axis_intersects"
 
 
-def screen_pipe_axes(scene: dict[str, Any], panel: dict[str, Any] | None = None) -> dict[str, Any]:
+def screen_pipe_axes(
+    scene: dict[str, Any], panel: dict[str, Any] | None = None, *, distances: bool = False,
+) -> dict[str, Any]:
     """Report intersections and evidence gaps. DN does not define an outer envelope."""
     sanitary = scene.get("sanitary") or {}
     solids = _structural_prisms(scene)
@@ -153,6 +155,7 @@ def screen_pipe_axes(scene: dict[str, Any], panel: dict[str, Any] | None = None)
         raise ValueError("Duplicate coordination solid")
     footprints = STRtree([solid.footprint for solid in solids])
     pending_projections = []
+    gaps = []
     cabinet_projections = []
     pending = []
     hard = []
@@ -217,6 +220,26 @@ def screen_pipe_axes(scene: dict[str, Any], panel: dict[str, Any] | None = None)
                     })
                 continue
             tested_legs += 1
+            if distances:
+                from .axis_distances import prism_distance
+
+                radius = pipe["dn_mm"] / 2000
+                if not math.isfinite(radius) or radius <= 0:
+                    raise ValueError("Nominal screening radius must be positive")
+                # Anything outside this XY search cannot touch the nominal tube in XYZ.
+                near = footprints.query(path, predicate="dwithin", distance=radius + 1e-9)
+                for index in sorted(near):
+                    body = solids[index]
+                    contact = _intersection(a, b, body)
+                    gap, on_axis, on_body = prism_distance(a, b, body, contact)
+                    gaps.append({
+                        "pipe_id": pipe["id"], "leg": leg, "element_id": body.identity,
+                        "category": body.category, "xy_overlap": path.intersects(body.footprint),
+                        "solid_z_range_m": [body.bottom, body.top],
+                        "axis_xyz_m": list(on_axis), "body_xyz_m": list(on_body),
+                        "axis_gap_m": gap, "dn_radius_m": radius,
+                        "axis_contact": contact is not None, "nominal_alert": gap <= radius + 1e-9,
+                    })
             for solid in solids:
                 contact = _intersection(a, b, solid)
                 if contact is not None:
@@ -243,6 +266,7 @@ def screen_pipe_axes(scene: dict[str, Any], panel: dict[str, Any] | None = None)
         "status": "CONFLICT" if hard or clearance else "NEEDS_EVIDENCE",
         "solid_counts": dict(sorted(counts.items())), "pair_coverage": coverage,
         "complete_axes": complete, "unresolved_axes": pending,
+        **({"distances": gaps} if distances else {}),
         "pending_z_projections": pending_projections,
         "cabinet_projections": cabinet_projections,
         "xyz_leg_solid_tests": tested_legs * len(solids),

@@ -2184,4 +2184,12 @@ def compile_bim_3d_scene(
     }
     if sanitary:
         scene["pipe_axis_review"] = screen_pipe_axes(scene, service_panel)
+        if input_snapshot.get("pilot_pipe_study_version") and sanitary_routes:
+            from .pilot_pipe_study import VERSION, pilot_pipe_study
+
+            if input_snapshot["pilot_pipe_study_version"] != VERSION:
+                raise ValueError("Unknown pipe study revision")
+            if not sanitary.get("elevation_evidence"):
+                raise ValueError("Pipe study requires frozen elevation provenance")
+            scene["pipe_axis_study"] = pilot_pipe_study(scene, sanitary_routes, service_panel)
     return scene

@@ -1263,6 +1263,16 @@ async def execute_design_run(
             draft_axis = common_wc_axis(runtime_snapshot, calc_dict.get("sanitary") or {}, screen_vent=True)
             if draft_axis is not None:
                 runtime_snapshot["pilot_wc_axis"] = draft_axis
+        pilot_layout = architecture_snapshot.get("pilot_layout") or {}
+        plumbing = calc_dict.get("sanitary") or {}
+        if (pilot_layout.get("frame_study") == "fixed-frame-1217-v1"
+                and pilot_layout.get("archetype_id") in {"SC-1F-MUJI", "SC-2F-HIP"}
+                and not (architecture_snapshot.get("ancillary_geometry") or {}).get("riser_zones")
+                and not any(plumbing.get(key) for key in ("riser_zones", "pipe_routes", "route_measurements"))
+                and not (plumbing.get("route_constraints") or {}).get("wastewater_terminal")):
+            from app.services.bim_lapin.pilot_pipe_study import VERSION as pipe_study_version
+
+            runtime_snapshot["pilot_pipe_study_version"] = pipe_study_version
         if draft and "brief_parking_clearance" in runtime_snapshot:
             from app.services.muji_preliminary import review_carport_section
 
@@ -1614,6 +1624,11 @@ async def execute_design_run(
                 "ยังไม่ได้รับอนุมัติให้ใช้แทนผังเดิมหรือใช้ก่อสร้าง"
             )
         route_register = (calc_dict.get("sanitary") or {}).get("route_measurements") or {}
+        if runtime_snapshot.get("pilot_pipe_study_version"):
+            all_warnings.append(
+                "ระดับแกนท่อทดลองคำนวณจากแบบเพื่อคัดกรองการชน XYZ เท่านั้น "
+                "รอยืนยันขนาดนอก ระดับจุดต่อและท้องท่อ ห้ามใช้เป็นปริมาณติดตั้งหรืออนุมัติก่อสร้าง"
+            )
         vent_screen = (runtime_snapshot.get("pilot_wc_axis") or {}).get("vent")
         if vent_screen:
             all_warnings.append(
