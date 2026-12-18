@@ -181,6 +181,21 @@ async def _plan(db: AsyncSession, context: GateContext) -> list[str]:
     )
 
 
+@register_gate("PIPES")
+async def _pipes(db: AsyncSession, context: GateContext) -> list[str]:
+    from app.api.bim_lapin import _build_scene_for_run
+    from app.services.pipe_review import pipe_problems
+
+    source = await db.get(DesignRun, context.source_run_id)
+    if context.run is None or source is None:
+        return ["The draft or its source run is missing"]
+    scenes = [(await _build_scene_for_run(db, run))[0] for run in (context.run, source)]
+    problems, gaps = pipe_problems(*scenes)
+    if gaps and not problems:
+        raise OpenGap(gaps)
+    return problems
+
+
 async def _price_rows(db: AsyncSession, run_id: uuid.UUID) -> list[dict[str, Any]]:
     table = BOQItem
     return [dict(row) for row in (await db.execute(select(

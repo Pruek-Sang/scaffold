@@ -6,6 +6,7 @@ import pytest
 from shapely.geometry import box
 
 from app.services.electrical_review import electrical_problems, provision
+from app.services.pipe_review import pipe_problems, pipe_report
 from app.services.plan_review import corridor_problems, plan_problems
 from app.services.price_review import compare_prices, price_problems
 from app.services.structure_review import frame_changes, load_problems, member_changes
@@ -218,3 +219,56 @@ def test_price_change_is_split_from_quantity_change():
     assert compare_prices(before, more) == {"quantity_thb": 10, "price_thb": 0, "total_thb": 10}
     assert compare_prices(before, dearer) == {"quantity_thb": 0, "price_thb": 2, "total_thb": 2}
     assert compare_prices(before, []) == {"quantity_thb": -20, "price_thb": 0, "total_thb": -20}
+
+
+def _pipes():
+    return {
+        "sanitary": {"missing_z": 4},
+        "pipe_axis_study": {
+            "axes": [{"points": [(0.0, 0.0, 1.0), (1.0, 0.0, 1.0)]}, {"points": [(0.0, 1.0, 1.0), (1.0, 1.0, 1.0)]}],
+            "unresolved_risers": [],
+            "pipe_pairs": {"missing_leg_pairs": 0, "nominal_candidates": [
+                {"pipe_ids": ["VENT-02", "VENT-01"], "axis_gap_m": 0.0, "shared_endpoint": False},
+                {"pipe_ids": ["VENT-03", "VENT-01"], "axis_gap_m": 0.0, "shared_endpoint": True}]},
+            "review": {"distances": [
+                {"pipe_id": "DRAIN-01", "category": "beams", "leg": 0, "axis_gap_m": 0.0, "nominal_alert": True},
+                {"pipe_id": "DRAIN-01", "category": "slabs", "leg": 0, "axis_gap_m": 0.2, "nominal_alert": False}]},
+        },
+    }
+
+
+def test_pipe_review_keeps_trial_contacts_apart_from_measured_routes():
+    source = _pipes()
+    report = pipe_report(source)
+    assert report["route_points_without_height"] == 4 and report["trial_points_without_height"] == 0
+    # A shared joint is a fitting, not a crossing.
+    assert report["pipe_crossings"] == [("VENT-01", "VENT-02", "pipe", 0.0)]
+    assert report["structure_contacts"] == [("DRAIN-01", "beams", 0, 0.0)]
+    problems, gaps = pipe_problems(deepcopy(source), source)
+    assert problems == [] and len(gaps) == 3
+
+
+@pytest.mark.parametrize("case, message", [
+    ("new-contact", "New contact of DRAIN-02 with columns"),
+    ("lost-height", "More measured route points"),
+    ("untested", "trial pipe pairs were not tested"),
+    ("no-height", "trial route points have no height"),
+    ("no-study", "no pipe study"),
+])
+def test_one_broken_pipe_check_is_named(case, message):
+    source = _pipes()
+    scene = deepcopy(source)
+    study = scene["pipe_axis_study"]
+    if case == "new-contact":
+        study["review"]["distances"].append(
+            {"pipe_id": "DRAIN-02", "category": "columns", "leg": 1, "axis_gap_m": 0.01, "nominal_alert": True})
+    elif case == "lost-height":
+        scene["sanitary"]["missing_z"] = 5
+    elif case == "untested":
+        study["pipe_pairs"]["missing_leg_pairs"] = 1
+    elif case == "no-height":
+        study["axes"][0]["points"][0] = (0.0, 0.0, None)
+    else:
+        scene["pipe_axis_study"] = None
+    problems, _ = pipe_problems(scene, source)
+    assert any(message in text for text in problems), problems
