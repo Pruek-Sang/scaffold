@@ -463,6 +463,10 @@ export type PilotLayoutRequest = {
   catalog_version: "1.0.1";
   area_policy: "measured_preliminary";
   mirror_x: boolean;
+  // The server names the frame that a later room swap needs.
+  frame_study?: "fixed-frame-1217-v1";
+  footprint_width_m?: number;
+  footprint_depth_m?: number;
 };
 export type CardEdits = {
   fields: Record<string, CardValue>;
@@ -501,7 +505,7 @@ export type CardPreview = {
       views_manifest_sha256?: string;
       assumptions_status?: string;
     };
-    pilot?: Pick<PilotLayoutRequest, "archetype_id" | "catalog_version">;
+    pilot?: Omit<PilotLayoutRequest, "area_policy" | "mirror_x">;
     interior?: {
       archetype_id: string;
       basis: "CATALOG_INTERIOR_BEFORE_WALLS";

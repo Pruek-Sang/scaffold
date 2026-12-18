@@ -41,6 +41,9 @@ it.each(["SC-1F-MUJI", "SC-2F-HIP"] as const)(
       const pilot = {
         archetype_id: id,
         catalog_version: "1.0.1",
+        frame_study: "fixed-frame-1217-v1",
+        footprint_width_m: 10.5,
+        footprint_depth_m: 10.5,
       } as const;
       const preview: CardPreview = {
         rows: [],

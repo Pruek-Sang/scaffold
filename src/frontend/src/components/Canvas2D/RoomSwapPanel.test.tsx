@@ -199,6 +199,17 @@ describe("RoomSwapPanel", () => {
     expect(alert).not.toHaveTextContent("NEEDS_ENGINEER_INPUT");
   });
 
+  it("says when a plan was drafted without the swap frame", async () => {
+    vi.spyOn(api, "previewBoundedLayout").mockRejectedValue(
+      new api.ApiError("Other frame", 409, "LAYOUT_FRAME_MISMATCH"),
+    );
+    show();
+    pickAndPreview();
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "กรุณาส่ง Brief และคำนวณใหม่ก่อน",
+    );
+  });
+
   it("stays hidden for a plan without layout codes", () => {
     show([room(undefined, "A"), room(undefined, "B")]);
     expect(screen.queryByTestId("room-swap-panel")).not.toBeInTheDocument();

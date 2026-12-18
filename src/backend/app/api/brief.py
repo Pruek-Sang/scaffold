@@ -33,7 +33,7 @@ from app.schemas.brief import (
 )
 from app.schemas.rag import RagCitation
 from app.services.ai_governance import AIGovernanceService
-from app.services.archetype_catalog import supports_pilot_layout
+from app.services.archetype_catalog import fixed_frame_request, supports_pilot_layout
 from app.services.brief_configuration import (
     configure_turn, freeze_configuration, prior_for_cards, refresh_configuration, resolve_reference,
 )
@@ -212,7 +212,10 @@ async def preview_configuration(
         if "interior_review" in reference:
             preview["review"]["interior"] = reference["interior_review"]
         if payload.reference and caps.get("pilot_layout_supported"):
-            preview["review"]["pilot"] = payload.reference.model_dump(exclude_none=True)
+            preview["review"]["pilot"] = {
+                **payload.reference.model_dump(exclude_none=True),
+                **fixed_frame_request(payload.reference.archetype_id, payload.reference.catalog_version),
+            }
     return preview
 
 

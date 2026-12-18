@@ -286,6 +286,11 @@ async def _solve_layout(
         # The catalog plan would silently undo an earlier swap.
         raise HTTPException(status_code=409, detail="Select the calculated run of this swapped layout.")
     pilot_cfg = brief_cfg.get("pilot_layout") if isinstance(brief_cfg, dict) else None
+    if source is not None and (pilot_cfg or {}).get("frame_study") != FIXED_FRAME:
+        # Refuse before the reader reviews a swap that could never be saved.
+        raise HTTPException(status_code=409, detail={
+            "code": "LAYOUT_FRAME_MISMATCH", "message": "This plan was not drafted on the fixed frame.",
+        })
     stored_policy = brief_cfg.get("layout_policy") if isinstance(brief_cfg, dict) else None
     if isinstance(stored_policy, dict):
         try:
