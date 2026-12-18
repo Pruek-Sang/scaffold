@@ -1458,9 +1458,10 @@ async def test_kaze_k1_multiview_reference_preview_turns_spec_and_negative_guard
 @pytest.mark.usefixtures("auto_apply_migrations")
 @pytest.mark.parametrize("case", ["muji-left", "muji-right", "hip-left", "hip-right"])
 async def test_room_swap_recalculates_the_house_and_swaps_back(
-    case, async_client: AsyncClient, auth_headers_fixture, project_factory, test_session, pytestconfig,
+    case, async_client: AsyncClient, auth_user, auth_headers_fixture, project_factory, test_session, pytestconfig,
 ):
     from src.database.seeds.seed_standard_profiles import seed_standard_profiles
+    from app.auth.jwt import create_access_token
     from app.services.design_runs import create_design_run
     from tests.helpers.rf05_readback import record_viewer_input
     from tests.helpers.run_consistency import check_run_outputs, failures
@@ -1601,11 +1602,16 @@ async def test_room_swap_recalculates_the_house_and_swaps_back(
     after = await rooms()
     _, _, third, third_run, third_boq = await commit(second, second_run["id"], pair)
     # Every output of each version agrees, and the old versions still reproduce their own plans.
-    ledgers = {
-        name: await check_run_outputs(
+    ledgers = {}
+    for name, run, listed in (
+        (case, first_run, before), (swapped, second_run, after), (f"{family}back-{hand}", third_run, await rooms()),
+    ):
+        # A slow runner can outlast one access token, so each version starts with a new one.
+        # Update the shared headers in place because the project cleanup uses them too.
+        token = create_access_token(user_id=str(auth_user["id"]), role_names=auth_user.get("role_names", []))
+        auth_headers_fixture["Authorization"] = f"Bearer {token}"
+        ledgers[name] = await check_run_outputs(
             async_client, auth_headers_fixture, pytestconfig, test_session, project["id"], run, name, listed, pair)
-        for name, run, listed in (
-            (case, first_run, before), (swapped, second_run, after), (f"{family}back-{hand}", third_run, await rooms()))}
     assert not (failed := {name: failures(ledger) for name, ledger in ledgers.items() if failures(ledger)}), failed
 
     async def panel(run):
