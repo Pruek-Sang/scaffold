@@ -184,7 +184,7 @@ async def test_one_request_owns_one_revision_and_waits_for_every_document(house,
     assert after["newest_run"] == result["design_run_id"] and after["live"] != before["live"]
     state = again.json()["promotion"]
     # Gates without a checker are named, never counted as passed.
-    missing = {row["code"] for row in state["gates"] if row["status"] == "NOT_REGISTERED"}
+    missing = {row["code"] for row in state["gates"] if row["status"] in {"OPEN", "NOT_REGISTERED"}}
     assert state["status"] == "promoted"
     assert state["gate_status"] == ("GATE_INCOMPLETE" if missing else "GATE_COMPLETE")
 

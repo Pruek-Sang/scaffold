@@ -1629,6 +1629,11 @@ async def test_room_swap_recalculates_the_house_and_swaps_back(
         return [source.get(key) for key in ("x_m", "y_m", "wall_inward_normal_xy", "mounting_height_m")]
 
     assert await panel(first_run) == await panel(second_run) == await panel(third_run)
+    from app.services.structure_review import frame_changes, member_changes
+
+    frames = [run["input_snapshot"]["architecture_geometry"] for run in (first_run, second_run, third_run)]
+    assert frame_changes(frames[0], frames[1]) == []
+    assert member_changes(frames[0], frames[2]) == []
     # A region chosen for the source run also prices and founds the swapped run.
     owner = UUID(project["owner_id"])
     ids = {"project_id": UUID(project["id"]), "spec_id": UUID(third["id"]), "user_id": owner}

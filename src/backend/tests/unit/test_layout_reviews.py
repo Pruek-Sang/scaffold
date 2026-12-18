@@ -1,0 +1,171 @@
+"""The reviews behind the layout gates must catch one broken plan, circuit or load at a time."""
+
+from copy import deepcopy
+
+import pytest
+from shapely.geometry import box
+
+from app.services.electrical_review import electrical_problems, provision
+from app.services.plan_review import corridor_problems, plan_problems
+from app.services.structure_review import frame_changes, load_problems, member_changes
+
+
+def _electrical():
+    device = {"circuit_id": "C-01", "mounting_height_m": 1.2, "controlled_device_ids": []}
+    return {
+        "panel_id": "LP-1", "main_breaker_a": 80, "main_current_a": 64.6,
+        "service_panel_placement": {"panel_id": "LP-1", "x_m": 5.54, "y_m": 4.19, "mounting_height_m": 1.5},
+        "circuits": [{"circuit_id": "C-01", "breaker_a": 6}, {"circuit_id": "C-02", "breaker_a": 16}],
+        "coordination_devices": [
+            {**device, "id": "panel", "type": "distribution_panel", "label": "LP-1", "circuit_id": None},
+            {**device, "id": "light", "type": "light", "label": "L-1", "mounting_height_m": 2.8},
+            {**device, "id": "switch", "type": "switch", "label": "SW-1", "controlled_device_ids": ["light"]},
+            {**device, "id": "ac", "type": "air_conditioner", "label": "AC-1", "circuit_id": "C-02",
+             "mounting_height_m": None, **provision("air_conditioner")},
+        ],
+    }
+
+
+def test_complete_circuit_chain_passes():
+    data = _electrical()
+    assert electrical_problems(data, data) == ([], [])
+
+
+@pytest.mark.parametrize("case, message", [
+    ("no-height", "SW-1 has no mounting height"),
+    ("no-reason", "AC-1 has no mounting height"),
+    ("no-circuit", "L-1 has no circuit"),
+    ("no-switch", "L-1 has no switch"),
+    ("no-device", "Circuit C-02 has no device"),
+    ("no-panel", "Panel LP-1 is not placed"),
+    ("no-breaker", "Circuit C-02 has no breaker"),
+    ("small-main", "main breaker"),
+    ("panel-moved", "The panel moved"),
+])
+def test_one_broken_link_is_named(case, message):
+    source = _electrical()
+    data = deepcopy(source)
+    panel, light, switch, ac = data["coordination_devices"]
+    if case == "no-height":
+        switch["mounting_height_m"] = None
+    elif case == "no-reason":
+        ac["provision_reason"] = ""
+    elif case == "no-circuit":
+        light["circuit_id"] = None
+    elif case == "no-switch":
+        switch["controlled_device_ids"] = []
+    elif case == "no-device":
+        ac["circuit_id"] = "C-01"
+    elif case == "no-panel":
+        data["coordination_devices"].remove(panel)
+    elif case == "no-breaker":
+        data["circuits"][1]["breaker_a"] = 0
+    elif case == "small-main":
+        data["main_breaker_a"] = 63
+    else:
+        data["service_panel_placement"]["x_m"] = 8.96
+    problems, gaps = electrical_problems(data, source)
+    assert len(problems) == 1 and message in problems[0], problems
+    assert gaps == []
+
+
+def test_a_gap_of_the_source_stays_open_and_a_new_gap_fails():
+    source = _electrical()
+    source["coordination_devices"][1]["mounting_height_m"] = None
+    data = deepcopy(source)
+    assert electrical_problems(data, source) == ([], ["L-1 has no mounting height and no reason"])
+    data["coordination_devices"].append(
+        {**data["coordination_devices"][1], "id": "second", "label": "L-2"})
+    data["coordination_devices"][2]["controlled_device_ids"] = ["light", "second"]
+    problems, gaps = electrical_problems(data, source)
+    assert problems == ["L-2 has no mounting height and no reason"] and len(gaps) == 1
+
+
+def _plan():
+    walls = [
+        {"id": "host", "start_x_m": 0, "start_y_m": 0, "end_x_m": 4, "end_y_m": 0},
+        {"id": "twin", "start_x_m": 4, "start_y_m": 0, "end_x_m": 0, "end_y_m": 0},
+        {"id": "side", "start_x_m": 4, "start_y_m": 0, "end_x_m": 4, "end_y_m": 4},
+    ]
+    door = {
+        "id": "door", "wall_segment_id": "host", "room_id": "room", "connects_to_room_id": None,
+        "opening_type": "door", "opening_subtype": "single_swing", "swing_direction": "inward",
+        "swing_side": "left", "position_along_wall_m": 1.0, "width_m": 0.9, "height_m": 2.1, "sill_height_m": 0,
+    }
+    return {
+        "floors": [{"id": "floor", "floor_number": 1}], "openings": [door],
+        "walls": [{**wall, "floor_id": "floor", "room_id": "room", "thickness_m": 0.15} for wall in walls],
+    }
+
+
+def _scene(width=1.15):
+    return {"furniture": [], "spaces": [
+        {"code": "HALL-01", "room_type": "hallway", "polygon_m": list(box(0, 0, 5, width).exterior.coords)[:-1]}]}
+
+
+def test_clear_plan_passes():
+    assert plan_problems(_plan(), _scene(), _plan()) == []
+
+
+def test_door_into_furniture_or_wall_is_named():
+    scene = _scene()
+    for sign in (1, -1):
+        scene["furniture"].append({
+            "name": "Sofa", "floor_id": "floor", "x_m": 1.2, "y_m": 0.3 if sign > 0 else -0.7,
+            "width_m": 0.4, "depth_m": 0.4})
+    assert plan_problems(_plan(), scene) == ["Door door opens into Sofa"]
+    plan = _plan()
+    plan["walls"][2].update(start_x_m=1.5, end_x_m=1.5, start_y_m=-2, end_y_m=2)
+    assert plan_problems(plan, _scene()) == ["Door door opens into wall side"]
+
+
+@pytest.mark.parametrize("width, usable", [(1.15, True), (1.14, False), (1.05, False)])
+def test_corridor_needs_one_metre_clear(width, usable):
+    assert (corridor_problems(_scene(width)["spaces"]) == []) is usable
+
+
+@pytest.mark.parametrize("field, value", [
+    ("sill_height_m", 0.3), ("swing_side", "right"), ("swing_direction", "outward"), ("position_along_wall_m", 1.1)])
+def test_opening_changed_without_a_request_is_named(field, value):
+    plan = _plan()
+    plan["openings"][0][field] = value
+    assert any("openings" in text or "opening positions" in text for text in plan_problems(plan, _scene(), _plan()))
+
+
+def _structure():
+    geometry = {
+        "rooms": [{"id": "a", "room_code": "LIV-01", "room_type": "living_room", "area_sqm": 12.0}],
+        "ancillary_geometry": {
+            "columns_v2": [{"column_label": "C-A1", "floor_number": 1, "x_m": 0.0, "y_m": 0.0, "z_bottom_m": 0.0,
+                            "height_m": 3.0, "section_width_m": 0.2, "section_depth_m": 0.2}],
+            "beams_v2": [{"beam_code": "GB-01", "floor_number": 1, "start_x_m": 0.0, "start_y_m": 0.0,
+                          "end_x_m": 4.0, "end_y_m": 0.0, "top_z_m": 0.0, "width_m": 0.2, "depth_m": 0.4,
+                          "service_dead_kn_m": 9.0, "service_live_kn_m": 3.0}],
+            "foundations_v2": [{"footing_code": "F1", "x_m": 0.0, "y_m": 0.0, "width_m": 1.0, "length_m": 1.0,
+                                "depth_m": 0.3}],
+        },
+    }
+    civil = {"civil_v2": {"framing": {"room_loads": [{
+        "room_id": "a", "room_code": "LIV-01", "room_type": "living_room", "area_m2": 12.0,
+        "live_load_kn_m2": 1.5, "live_load_exact_kn": 18.0}]}}}
+    return geometry, civil
+
+
+def test_structure_review_separates_frame_from_loads():
+    source, civil = _structure()
+    assert load_problems(civil, source) == []
+    heavier = deepcopy(source)
+    heavier["ancillary_geometry"]["beams_v2"][0]["service_live_kn_m"] = 4.0
+    assert frame_changes(source, heavier) == []
+    assert member_changes(source, heavier) == ["beams_v2 size GB-01"]
+    moved = deepcopy(source)
+    moved["ancillary_geometry"]["columns_v2"][0]["x_m"] = 0.1
+    assert frame_changes(source, moved) == ["columns C-A1"]
+
+
+@pytest.mark.parametrize("field, value", [
+    ("room_id", "old"), ("room_type", "dining_room"), ("area_m2", 11.0), ("live_load_exact_kn", 20.0)])
+def test_loads_of_another_plan_are_rejected(field, value):
+    geometry, civil = _structure()
+    civil["civil_v2"]["framing"]["room_loads"][0][field] = value
+    assert load_problems(civil, geometry)

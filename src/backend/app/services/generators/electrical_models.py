@@ -21,6 +21,7 @@ from app.services.calculators.electrical_document import (
     verify_electrical_evidence_manifest,
 )
 from app.services.calculators.rcd_checker import is_integral_rcbo
+from app.services.electrical_review import provision
 from app.services.generators.base import GeneratorInput
 from app.services.generators.electrical_symbol_registry import (
     get_electrical_symbol,
@@ -1159,6 +1160,7 @@ def _build_topology_graph(
             source_status=str(solar["source_status"]),
             attributes={
                 "intent": "ready",
+                **provision("future_connection"),
                 "reserved_panel_space": bool(solar.get("reserved_panel_space")),
                 "reserved_conduit": bool(solar.get("reserved_conduit")),
                 "roof_area": solar.get("roof_area"),

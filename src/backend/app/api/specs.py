@@ -503,6 +503,8 @@ async def _commit_response(
     run_id = run_id or draft.design_run_id
     run_status = None if run_id is None else await db.scalar(select(DesignRun.status).where(DesignRun.id == run_id))
     version = await db.scalar(select(ProjectSpec.version).where(ProjectSpec.id == draft.spec_id))
+    if version is None:
+        raise HTTPException(status_code=404, detail="The revision of this layout draft is missing")
     return SpecLayoutCommitResponse(
         spec_id=draft.spec_id, version=version, source_spec_id=draft.source_spec_id, design_run_id=run_id,
         run_status=run_status or "not_created", run_error=run_error,

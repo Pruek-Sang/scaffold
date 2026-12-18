@@ -265,6 +265,27 @@ async def check_run_outputs(client, headers, config, session, project, run, case
 
     check("ELECTRICAL", devices_match)
 
+    def chain_is_complete():
+        from app.services.electrical_review import electrical_problems
+
+        problems, _ = electrical_problems(calculations["electrical"], None)
+        if case.startswith("hip"):
+            # HIP has no ceiling or panel height source yet. The gap is tracked in its own checkpoint.
+            problems = [text for text in problems if "no mounting height" not in text]
+        assert not problems, problems
+        return f"{len(calculations['electrical']['circuits'])} circuits reach a device, the panel and the main breaker"
+
+    check("CIRCUIT-CHAIN", chain_is_complete)
+
+    def loads_belong_to_this_plan():
+        from app.services.structure_review import load_problems
+
+        problems = load_problems(calculations["civil"], geometry)
+        assert not problems, problems
+        return f"{len(geometry['rooms'])} room loads calculated for this plan"
+
+    check("ROOM-LOADS", loads_belong_to_this_plan)
+
     session.expire_all()
     exports = await _load_export_map(session, UUID(run_id))
 

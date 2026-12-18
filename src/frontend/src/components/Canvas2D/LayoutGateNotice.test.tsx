@@ -22,7 +22,8 @@ const promoted: api.LayoutPromotion = {
   gate_status: "GATE_INCOMPLETE",
   gates: [
     { code: "CALCULATION", problems: [], status: "PASS" },
-    { code: "PRICE", problems: [], status: "NOT_REGISTERED" },
+    { code: "PRICE", problems: ["10 lines"], status: "OPEN" },
+    { code: "VIEWER", problems: [], status: "NOT_REGISTERED" },
   ],
   source_spec_id: "spec-1",
   spec_id: "spec-2",
@@ -35,11 +36,12 @@ describe("LayoutGateNotice", () => {
     vi.restoreAllMocks();
   });
 
-  it("names every check that has no checker yet", async () => {
+  it("names every check that waits for data or has no checker yet", async () => {
     show(promoted);
     const notice = await screen.findByTestId("layout-gate-notice");
     expect(notice).toHaveTextContent("GATE_INCOMPLETE");
-    expect(notice).toHaveTextContent("ปริมาณและราคา");
+    expect(notice).toHaveTextContent("ยังรอข้อมูล: ปริมาณและราคา");
+    expect(notice).toHaveTextContent("ยังไม่มีผลตรวจอัตโนมัติ: ภาพ 3 มิติ");
     expect(notice).not.toHaveTextContent("การคำนวณทุกสาขา");
   });
 

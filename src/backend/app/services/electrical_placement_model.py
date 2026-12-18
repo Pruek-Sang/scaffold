@@ -10,6 +10,8 @@ from dataclasses import dataclass, replace
 from decimal import Decimal, ROUND_HALF_UP
 from typing import TYPE_CHECKING, Any, Callable, Sequence
 
+from app.services.electrical_review import provision
+
 if TYPE_CHECKING:
     from shapely.geometry.base import BaseGeometry
 
@@ -1239,7 +1241,7 @@ def build_electrical_placement_model(
                         "device_index": index, "circuit_device_index": room_offset+index,
                         "device_count_in_room": count, "requires_engineer_signoff": True,
                         "preliminary_anchor_separation_m": _PRELIMINARY_SWITCH_SEPARATION_M,
-                        **ac_host_props, "mounting_height_status": "needs_data",
+                        **ac_host_props, "mounting_height_status": "needs_data", **provision(device_type),
                         "physical_clearance_status": "needs_data", "physical_route_status": "needs_data",
                     },
                 ))

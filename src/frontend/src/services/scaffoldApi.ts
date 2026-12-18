@@ -597,7 +597,7 @@ export interface LayoutPromotion {
   gate_status: "GATE_FAILED" | "GATE_INCOMPLETE" | "GATE_COMPLETE" | null;
   gates: {
     code: string;
-    status: "PASS" | "FAIL" | "NOT_REGISTERED";
+    status: "PASS" | "FAIL" | "OPEN" | "NOT_REGISTERED";
     problems: string[];
   }[];
 }

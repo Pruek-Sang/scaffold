@@ -2,7 +2,7 @@
 
 Every checkpoint adds its own checker with ``register_gate``. A gate that has no checker yet
 never counts as passed. It stays visible as NOT_REGISTERED and the promoted revision carries
-GATE_INCOMPLETE until the register is complete.
+GATE_INCOMPLETE until the register is complete. OPEN names a gap that the source run already had.
 """
 
 from __future__ import annotations
@@ -34,6 +34,14 @@ class GateContext:
     source_spec_id: uuid.UUID
     source_run_id: uuid.UUID
     run: DesignRun | None
+
+
+class OpenGap(Exception):
+    """The swap broke nothing, but these gaps of the source design are still open."""
+
+    def __init__(self, gaps: list[str]) -> None:
+        super().__init__("; ".join(gaps))
+        self.gaps = gaps
 
 
 # A checker returns its problems. An empty list is a pass.
@@ -78,6 +86,8 @@ async def evaluate_gates(db: AsyncSession, context: GateContext) -> list[dict[st
             continue
         try:
             rows.append(gate(code, await checker(db, context)))
+        except OpenGap as gap:
+            rows.append({"code": code, "status": "OPEN", "problems": gap.gaps})
         except Exception as exc:
             # A checker that cannot finish has not proved anything.
             rows.append(gate(code, [f"{type(exc).__name__}: {exc}"]))
@@ -169,3 +179,43 @@ async def _plan(db: AsyncSession, context: GateContext) -> list[str]:
         (context.run.input_snapshot or {})["architecture_geometry"], scene,
         (source.input_snapshot or {})["architecture_geometry"],
     )
+
+
+async def _outputs(db: AsyncSession, context: GateContext, discipline: str) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Return the discipline result of the draft run and of its source run."""
+    if context.run is None:
+        raise LookupError("No design run exists for this draft")
+    found = {
+        row.design_run_id: row.output_data for row in (await db.execute(select(
+            CalcResult.design_run_id, CalcResult.output_data,
+        ).where(CalcResult.design_run_id.in_([context.run.id, context.source_run_id]),
+                CalcResult.discipline == discipline))).all()
+    }
+    return found[context.run.id], found[context.source_run_id]
+
+
+@register_gate("ELECTRICAL")
+async def _electrical(db: AsyncSession, context: GateContext) -> list[str]:
+    from app.services.electrical_review import electrical_problems
+
+    problems, gaps = electrical_problems(*await _outputs(db, context, "electrical"))
+    if gaps and not problems:
+        raise OpenGap(gaps)
+    return problems
+
+
+@register_gate("STRUCTURE")
+async def _structure(db: AsyncSession, context: GateContext) -> list[str]:
+    from app.services.structure_review import failed_members, frame_changes, load_problems
+
+    civil, source_civil = await _outputs(db, context, "civil")
+    source = await db.get(DesignRun, context.source_run_id)
+    if context.run is None or source is None:
+        return ["The draft or its source run is missing"]
+    before, after = ((run.input_snapshot or {})["architecture_geometry"] for run in (source, context.run))
+    failed_now, failed_before = failed_members(civil), failed_members(source_civil)
+    problems = [f"{name} moved" for name in frame_changes(before, after)] + load_problems(civil, after)
+    problems += [f"Beam {name} no longer passes its check" for name in sorted(failed_now - failed_before)]
+    if failed_now and not problems:
+        raise OpenGap([f"Beam {name} did not pass its check" for name in sorted(failed_now)])
+    return problems

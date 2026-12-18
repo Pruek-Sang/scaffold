@@ -25,15 +25,15 @@ export default function LayoutGateNotice({
         รุ่นนี้ยังเป็นร่าง แบบหลักยังเป็นรุ่นเดิม
       </p>
     );
+  const open = gateNames(data, "OPEN");
+  const unchecked = gateNames(data, "NOT_REGISTERED");
   return (
     <div role="note" data-testid="layout-gate-notice">
       <strong>ตรวจยังไม่ครบ (GATE_INCOMPLETE)</strong>
-      <p>รุ่นนี้ยังไม่มีผลตรวจอัตโนมัติของหัวข้อต่อไปนี้</p>
-      <ul>
-        {gateNames(data, "NOT_REGISTERED").map((name) => (
-          <li key={name}>{name}</li>
-        ))}
-      </ul>
+      {open.length > 0 && <p>ตรวจแล้ว ยังรอข้อมูล: {open.join(", ")}</p>}
+      {unchecked.length > 0 && (
+        <p>ยังไม่มีผลตรวจอัตโนมัติ: {unchecked.join(", ")}</p>
+      )}
     </div>
   );
 }

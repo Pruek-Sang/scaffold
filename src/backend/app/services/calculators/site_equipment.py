@@ -7,6 +7,8 @@ from typing import Any
 from shapely import union_all
 from shapely.geometry import LineString, Point, Polygon
 
+from app.services.electrical_review import provision
+
 
 def _number(value: Any, name: str) -> float:
     if isinstance(value, bool):
@@ -144,5 +146,5 @@ def site_equipment_locations(
              "source_boundary_ids": sorted(boundary_ids),
              "source_site_vertex_ids": sorted(row["id"] for row in site_rows),
              "physical_clearance_status": "needs_data", "physical_route_status": "needs_data",
-             "mounting_height_status": "needs_data", "requires_engineer_signoff": True}
+             "mounting_height_status": "needs_data", **provision("pump"), "requires_engineer_signoff": True}
             for index, point in enumerate(selected, start=1)]
