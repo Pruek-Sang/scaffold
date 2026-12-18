@@ -4628,8 +4628,11 @@ def _draw_rcp_room_paper_callout_attempt(
         landing = placement.leader_points[-1]
         landing_start = (landing[0] + (4.0 if placement.side == "left" else -4.0), landing[1])
         if source_id in side_opposite_landings and (
-            sheet.model_kind == "lighting_rcp"
-            or not _FixedInkIndex(obstacles, 1.0).clear((landing_start, landing))
+            # A long label can fill its rail and leave no room for a landing on the outside.
+            all(rcp_routing_bounds[0] <= x <= rcp_routing_bounds[2] and rcp_routing_bounds[1] <= y <= rcp_routing_bounds[3]
+                for x, y in side_opposite_landings[source_id])
+            if sheet.model_kind == "lighting_rcp"
+            else not _FixedInkIndex(obstacles, 1.0).clear((landing_start, landing))
         ):
             # Approach the outside glyph edge when fixed ink or corridor approach fences the plan-side landing.
             alternative_landings[source_id] = (side_opposite_landings[source_id],)
