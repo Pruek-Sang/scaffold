@@ -293,4 +293,45 @@ describe("3D coordination", () => {
     };
     expect(() => validateScene(bad, "p", "r")).toThrow();
   });
+  it("keeps monochrome tonal separation between wall, frame and door in neutral clay mode", () => {
+    const s = sample();
+    s.surfaces.frame = [0, 0, 0, 0.1, 0, 0, 0.1, 0, 2];
+    s.surfaces.door_leaf = [0.1, 0, 0, 1, 0, 0, 1, 0, 2];
+    const g = buildModel(validateScene(s, "p", "r"));
+    const wall = g.children.find((m) => m.name === "wall_ext") as THREE.Mesh<
+      THREE.BufferGeometry,
+      THREE.MeshStandardMaterial
+    >;
+    const frame = g.children.find((m) => m.name === "frame") as THREE.Mesh<
+      THREE.BufferGeometry,
+      THREE.MeshStandardMaterial
+    >;
+    const door = g.children.find((m) => m.name === "door_leaf") as THREE.Mesh<
+      THREE.BufferGeometry,
+      THREE.MeshStandardMaterial
+    >;
+    const opts = {
+      wall: "up" as const,
+      section: false,
+      cut: 0,
+      level: 0,
+      roof: true,
+      power: false,
+      lighting: false,
+      sanitary: false,
+    };
+    applyView(g, opts);
+    const origWall = wall.material.color.getHex();
+    const origFrame = frame.material.color.getHex();
+    const origDoor = door.material.color.getHex();
+    applyView(g, { ...opts, neutral: true });
+    expect(wall.material.color.getHex()).not.toBe(frame.material.color.getHex());
+    expect(wall.material.color.getHex()).not.toBe(door.material.color.getHex());
+    expect(frame.material.color.getHex()).not.toBe(door.material.color.getHex());
+    applyView(g, opts);
+    expect(wall.material.color.getHex()).toBe(origWall);
+    expect(frame.material.color.getHex()).toBe(origFrame);
+    expect(door.material.color.getHex()).toBe(origDoor);
+    disposeModel(g);
+  });
 });

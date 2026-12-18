@@ -245,6 +245,20 @@ export type Options = {
   neutral?: boolean;
   foundation?: boolean;
 };
+const clayColors: Record<string, string> = {
+  wall_ext: "#ebe9e2",
+  wall_int: "#f0eee8",
+  col_plastered: "#e7e5de",
+  concrete: "#dcd9d0",
+  slab_interior: "#e2dfd7",
+  roof: "#d4d1c8",
+  trim_band: "#d9d6ce",
+  soffit: "#cfcbc2",
+  door_leaf: "#c8c4ba",
+  stair: "#c4c0b6",
+  frame: "#ada99f",
+  glass: "#c6d0d7",
+};
 export function applyView(root: THREE.Group, options: Options) {
   const planes = options.section
     ? [new THREE.Plane(new THREE.Vector3(-1, 0, 0), options.cut)]
@@ -278,11 +292,17 @@ export function applyView(root: THREE.Group, options: Options) {
             ? options.roof
             : !(options.wall === "down" && isWall);
     const mat = m.material as THREE.MeshStandardMaterial;
-    const neutral = !!options.neutral && !overlay && key !== "glass";
+    const neutral = !!options.neutral && !overlay;
     const style = key.replace(/^roof\//, "");
-    mat.color.set(neutral ? "#e5e3dc" : (colors[style] ?? "#b1bcc6"));
+    mat.color.set(
+      neutral
+        ? (clayColors[style] ?? "#e5e3dc")
+        : (colors[style] ?? "#b1bcc6"),
+    );
     mat.roughness = neutral
-      ? 0.88
+      ? style === "glass"
+        ? 0.25
+        : 0.88
       : style === "roof"
         ? 0.43
         : style === "glass"
@@ -290,7 +310,15 @@ export function applyView(root: THREE.Group, options: Options) {
           : 0.76;
     displayFinish(mat, key, root.userData.archetype === "SC-1F-MUJI", neutral);
     m.castShadow = !ghost && !overlay && key !== "glass";
-    mat.opacity = overlay ? 1 : ghost ? 0.2 : key === "glass" ? 0.48 : 1;
+    mat.opacity = overlay
+      ? 1
+      : ghost
+        ? 0.2
+        : key === "glass"
+          ? neutral
+            ? 0.42
+            : 0.48
+          : 1;
     mat.transparent = mat.opacity < 1 || overlay;
     mat.depthTest = !overlay;
     mat.depthWrite = !mat.transparent;

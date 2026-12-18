@@ -109,14 +109,15 @@ from app.services.calculators.stair_geometry import (
 )
 from app.models.catalog import CatalogEntry
 from app.services.protected_layout_source import ProtectedIncomingAperture, is_protected, load_protected_program_source
-from app.services.pilot_layout import HIP, MUJI, pilot_selection, reject, requested_pilot
+from app.services.pilot_layout import FIXED_FRAME, HIP, MUJI, pilot_selection, reject, requested_pilot
 from app.services.site_spec_fields import SiteInputError, resolve_site_numeric_leaf
 from src.ai.rag.brief_contract import RESIDENTIAL_BRIEF_PROFILE
 from src.shared.utils.site_dimensions import SQM_PER_SQWAH, rectangular_area_conflict
 from app.services.calculators.roof_geometry import (
     EDGE_TRIM_DEFAULT_DROP_MM, EDGE_TRIM_PROFILE_ID, RoofGeometryInputError,
-    DECLARED_GABLE_SOLVER_ID, DECLARED_MONO_SOLVER_ID,
-    build_roof_edge_trim, minimum_roof_elevation_mm, solve_declared_gable_roof, solve_declared_mono_roof,
+    DECLARED_GABLE_SOLVER_ID, DECLARED_HIP_SOLVER_ID, DECLARED_MONO_SOLVER_ID,
+    build_roof_edge_trim, minimum_roof_elevation_mm, solve_declared_gable_roof,
+    solve_declared_hip_roof, solve_declared_mono_roof,
     solve_rectangular_roof,
 )
 
@@ -1134,6 +1135,7 @@ async def _ensure_roof_plane(
     footprint = roof_input("footprint_mm", None)
     pilot = requested_pilot(spec_json)
     muji = pilot is not None and pilot.archetype_id == MUJI
+    hip_fixed = pilot is not None and pilot.archetype_id == HIP and pilot.frame_study == FIXED_FRAME
     if pilot:
         from app.services.archetype_catalog import load_reference_catalog
 
@@ -1147,7 +1149,7 @@ async def _ensure_roof_plane(
         if provenance["slope"]["status"] == "profile_default":
             slope = 26.0 if muji else cfg["roof_pitch_deg"]
         if provenance["overhang_m"]["status"] == "profile_default":
-            overhang = 0.6 if muji else cfg["eaves_m"]
+            overhang = 0.6 if muji else (0.8 if hip_fixed else cfg["eaves_m"])
         for key in ("type", "slope", "overhang_m"):
             if provenance[key]["status"] == "profile_default":
                 provenance[key]["profile_id"] = pilot.archetype_id
@@ -1250,9 +1252,73 @@ async def _ensure_roof_plane(
         min_x, min_y, max_x, max_y = extent or _fallback_building_extent(spec_json)
         footprint = [(min_x*1000, min_y*1000), (max_x*1000, min_y*1000),
                      (max_x*1000, max_y*1000), (min_x*1000, max_y*1000)]
+        hip_enclosed_l_poly = False
+        enclosed_room_ids: set[uuid.UUID] = set()
+        if hip_fixed and top_floor is not None:
+            enclosed_rooms = (
+                await db.execute(
+                    select(Room).where(
+                        Room.project_id == project.id,
+                        Room.floor_id == top_floor.id,
+                        Room.room_type.not_in(("parking", "terrace", "balcony")),
+                        Room.design_run_id.is_(None),
+                    )
+                )
+            ).scalars().all()
+            enclosed_room_ids = {r.id for r in enclosed_rooms}
+            enclosed_polys: list[Polygon] = []
+            if enclosed_rooms:
+                enc_ids = [r.id for r in enclosed_rooms]
+                enc_verts = (
+                    await db.execute(
+                        select(RoomBoundaryVertex)
+                        .where(
+                            RoomBoundaryVertex.room_id.in_(enc_ids),
+                            RoomBoundaryVertex.design_run_id.is_(None),
+                        )
+                        .order_by(RoomBoundaryVertex.room_id, RoomBoundaryVertex.vertex_order)
+                    )
+                ).scalars().all()
+                verts_by_room: dict[uuid.UUID, list[tuple[float, float]]] = {}
+                for v in enc_verts:
+                    verts_by_room.setdefault(v.room_id, []).append((float(v.x_m), float(v.y_m)))
+                for pts in verts_by_room.values():
+                    if len(pts) >= 3:
+                        p = Polygon(pts)
+                        if p.is_valid and p.area > 1e-4:
+                            enclosed_polys.append(p)
+            top_stairs = (
+                await db.execute(
+                    select(StairShaft).where(
+                        StairShaft.project_id == project.id,
+                        StairShaft.design_run_id.is_(None),
+                    )
+                )
+            ).scalars().all()
+            for st in top_stairs:
+                if int(st.bottom_floor_number) <= int(top_floor.floor_number) <= int(st.top_floor_number):
+                    sx, sy = float(st.x_m), float(st.y_m)
+                    enclosed_polys.append(box(sx, sy, sx + float(st.width_m), sy + float(st.length_m)))
+            if enclosed_polys:
+                merged_enc = union_all(enclosed_polys).buffer(0)
+                if isinstance(merged_enc, Polygon) and merged_enc.is_valid and not merged_enc.interiors:
+                    raw_coords = list(merged_enc.exterior.coords)[:-1]
+                    simplified: list[tuple[float, float]] = []
+                    n_rc = len(raw_coords)
+                    for idx_c in range(n_rc):
+                        pa, pb, pc = raw_coords[(idx_c - 1) % n_rc], raw_coords[idx_c], raw_coords[(idx_c + 1) % n_rc]
+                        if abs((pb[0] - pa[0]) * (pc[1] - pb[1]) - (pb[1] - pa[1]) * (pc[0] - pb[0])) > 1e-6:
+                            simplified.append((round(float(pb[0]) * 1000.0, 3), round(float(pb[1]) * 1000.0, 3)))
+                    if len(simplified) == 6:
+                        footprint = simplified
+                        hip_enclosed_l_poly = True
         footprint_gaps = ["ROOF_FOOTPRINT_ENVELOPE_NEEDS_ENGINEER_INPUT"]
         provenance["footprint_mm"] = {"status": "derived_preliminary", "basis": extent_source,
-                                     "source_spec_id": str(project_spec.id)}
+                                     "source_spec_id": str(project_spec.id),
+                                     **({"enclosed_top_floor": True} if hip_enclosed_l_poly else {})}
+    else:
+        hip_enclosed_l_poly = False
+        enclosed_room_ids = set()
     from functools import partial
 
     solver: _RoofSolver
@@ -1267,6 +1333,8 @@ async def _ensure_roof_plane(
             raise reject("No attachment wall at the carport.")
         verge = attachment_x + (1 if right_bay else -1)*max(host_thicknesses)/2
         solver = partial(solve_rectangular_roof, gable_ridge_axis="X", attached_verge_x_mm=verge*1000)
+    elif hip_enclosed_l_poly:
+        solver = solve_declared_hip_roof
     else:
         solver = solve_rectangular_roof
     if provenance["footprint_mm"]["status"] == "explicit_design_input":
@@ -1274,6 +1342,8 @@ async def _ensure_roof_plane(
             solver = solve_declared_mono_roof
         elif roof_type in {"gable","gable_roof"}:
             solver = solve_declared_gable_roof
+        elif roof_type in {"hip", "hip_roof"}:
+            solver = solve_declared_hip_roof
     solved = solver(
         footprint_mm=footprint, roof_type=roof_type, slope_deg=slope,
         eave_elevation_mm=eave_mm, overhang_mm=overhang_mm, slope_direction_deg=direction,
@@ -1297,11 +1367,20 @@ async def _ensure_roof_plane(
                     ov_check = check_roof_overhang_setback(solved, (0.0, 0.0, float(lot_w_m), float(lot_d_m)))
             setback_gaps = list(ov_check["gaps"])
     if anchor_walls and provenance["footprint_mm"].get("basis") == "wall_envelope" and not is_parapet_roof:
+        contact_walls = (
+            [
+                wall for wall in anchor_walls
+                if wall.room_id in enclosed_room_ids
+                or wall.wall_type_code == "stairwell_exterior_enclosure"
+            ]
+            if hip_enclosed_l_poly and enclosed_room_ids
+            else anchor_walls
+        ) or anchor_walls
         wall_faces = union_all([
             LineString([(float(wall.start_x_m) * 1000., float(wall.start_y_m) * 1000.),
                         (float(wall.end_x_m) * 1000., float(wall.end_y_m) * 1000.)])
             .buffer(float(wall.thickness_m) * 500., cap_style="flat")
-            for wall in anchor_walls
+            for wall in contact_walls
         ])
         wall_top_mm = eave_mm
         low_point_mm = minimum_roof_elevation_mm(solved, wall_faces)
@@ -1349,6 +1428,7 @@ async def _ensure_roof_plane(
         "edge_trim": edge_trim,
         "source_rule": {
             DECLARED_GABLE_SOLVER_ID: "brief_materialization.declared_gable_roof/1",
+            DECLARED_HIP_SOLVER_ID: "brief_materialization.declared_hip_roof/1",
             DECLARED_MONO_SOLVER_ID: "brief_materialization.declared_mono_roof/1",
         }.get(solved["solver_id"],"brief_materialization.rectangular_roof/1"),
         "source_ref": {"spec_id": str(project_spec.id), "mapping_run_id": str(source_mapping_run_id) if source_mapping_run_id else None},
@@ -1423,36 +1503,47 @@ async def _ensure_roof_plane(
                               and abs(float(wall.start_x_m) - wall_axis) < 1e-7
                               and abs(float(wall.end_x_m) - wall_axis) < 1e-7]
             cp_solve: _RoofSolver = solve_rectangular_roof
-            cp_roof_fp, cp_overhang = cp_fp, 300.0
+            muji_fixed = muji and pilot is not None and pilot.frame_study == FIXED_FRAME
+            cp_free_ov_m = 0.10 if muji_fixed else 0.30
+            cp_slope_deg = 2.0 if muji_fixed else 5.0
+            cp_roof_fp, cp_overhang = cp_fp, cp_free_ov_m * 1000.0
             cp_host: dict[str, Any] = {}
             if attached_walls and wall_axis is not None:
                 # At the attachment the canopy ends at the outside face of the
-                # upper facade. Keep the normal eave on its three free edges.
+                # upper facade. Keep the normal eave (or flush column-aligned portal
+                # edge for MUJI fixed-frame) on its three free edges.
                 clearance_m = max(float(wall.thickness_m) for wall in attached_walls) / 2.
                 face_x = wall_axis + clearance_m if on_right else wall_axis - clearance_m
-                low_x = face_x if on_right else cp_min_x - 0.3
-                high_x = cp_max_x + 0.3 if on_right else face_x
-                roof_y0, roof_y1 = cp_min_y - 0.3, cp_max_y + 0.3
+                low_x = face_x if on_right else cp_min_x - cp_free_ov_m
+                high_x = cp_max_x + cp_free_ov_m if on_right else face_x
+                roof_y0, roof_y1 = cp_min_y - cp_free_ov_m, cp_max_y + cp_free_ov_m
                 cp_roof_fp = [(x*1000., y*1000.) for x, y in (
                     (low_x, roof_y0), (high_x, roof_y0), (high_x, roof_y1), (low_x, roof_y1),
                 )]
                 cp_solve = solve_declared_mono_roof
                 cp_overhang = 0.
                 cp_host = {"source_wall_ids": sorted(str(wall.id) for wall in attached_walls),
-                           "exterior_face_x_mm": face_x*1000., "free_edge_overhang_mm": 300.,
+                           "exterior_face_x_mm": face_x*1000.,
+                           "free_edge_overhang_mm": cp_free_ov_m * 1000.0,
                            "parking_outline_mm": cp_fp}
             if muji:
                 if not cp_host or f1_floor is None or f1_floor.level_z_m is None:
                     raise reject("The secondary roof needs a host wall and floor datum.")
-                # Keep the existing secondary pitch. Set the low edge by the
-                # outer wall contact, rather than a nominal floor-to-floor level.
-                cp_eave_mm = (float(anchor_walls[0].height_m)*1000
-                    + float(f1_floor.level_z_m)*1000 - (300-clearance_m*1000)*math.tan(math.radians(5)))
-                cp_host["basis"] = "preliminary_carport_wall_contact"
+                if muji_fixed:
+                    # Flush low-slope canopy sitting cleanly below main gable R1
+                    # while preserving >= 2.60 m clear vehicle headroom above FFL.
+                    cp_eave_mm = (float(f1_floor.level_z_m) + 2.68) * 1000.0
+                    cp_host["basis"] = "preliminary_carport_fixed_frame_portal"
+                else:
+                    # Keep the existing secondary pitch. Set the low edge by the
+                    # outer wall contact, rather than a nominal floor-to-floor level.
+                    cp_eave_mm = (float(anchor_walls[0].height_m)*1000
+                        + float(f1_floor.level_z_m)*1000 - (300-clearance_m*1000)*math.tan(math.radians(5)))
+                    cp_host["basis"] = "preliminary_carport_wall_contact"
             cp_solved = cp_solve(
                 footprint_mm=cp_roof_fp,
                 roof_type="mono_pitch_roof",
-                slope_deg=5.0,
+                slope_deg=cp_slope_deg,
                 eave_elevation_mm=cp_eave_mm,
                 overhang_mm=cp_overhang,
                 slope_direction_deg=0.0 if on_right else 180.0,
@@ -1475,7 +1566,7 @@ async def _ensure_roof_plane(
                 )
                 db.add(existing_carport_roof)
             existing_carport_roof.roof_type_code = "mono_pitch_roof"
-            existing_carport_roof.slope_deg = Decimal("5.00")
+            existing_carport_roof.slope_deg = Decimal(f"{cp_slope_deg:.2f}")
             existing_carport_roof.slope_direction_deg = Decimal(
                 str(round(cp_solved["inputs"]["slope_direction_deg"], 1))
             )
@@ -2532,6 +2623,7 @@ async def _refresh_preliminary_floor_openings(
                 layouts, merged_reserved, selected_pilot.mirror_x,
                 ground=floor.floor_number == 1, frontage=vehicle_front_y_m,
                 height=min(veh_opening_h, bay_limit), partitions=effective_partition_mode, targets=ac_target_types,
+                fixed_frame=selected_pilot.frame_study == FIXED_FRAME,
             ), selections)
         elif selected_pilot and selected_pilot.archetype_id == MUJI:
             from app.services.pilot_layout import FIXED_FRAME, pilot_openings

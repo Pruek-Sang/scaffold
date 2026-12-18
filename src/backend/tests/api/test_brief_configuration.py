@@ -743,6 +743,8 @@ def _assert_fixed_frame(hip, mirror, ledger, geometry):
     walls = {w["id"]: w for w in geometry["walls"]}
     names = {r["id"]: r["room_code"] for r in geometry["rooms"]}
     if hip:
+        from app.services.calculators.roof_geometry import DECLARED_HIP_SOLVER_ID
+
         assert rooms["BED-02"]["net_m2"] == pytest.approx(2.85 * 2.45)
         assert rooms["LINK-02"]["net_m2"] == pytest.approx(1.4 * 2.45)
         assert rooms["BED-04"]["net_m2"] == pytest.approx(10.7325)
@@ -756,6 +758,24 @@ def _assert_fixed_frame(hip, mirror, ledger, geometry):
         back = [x for x, _ in rooms["BED-04"]["axis_polygon_m"]]
         edge = max if mirror else min
         assert abs(edge(xs) - edge(back)) == pytest.approx(1.20)
+        hip_roof, = geometry["ancillary_geometry"]["roof_planes"]
+        solved_hip = hip_roof["properties"]["solved_geometry"]
+        assert solved_hip["solver_id"] == DECLARED_HIP_SOLVER_ID
+        assert len(solved_hip["faces"]) == 6
+        terr_cuts = [c for c in floors[1]["cuts"] if c["subtype"] == "terrace_open_side"]
+        assert len(terr_cuts) == 2
+        assert all(c["sill_local_m"] == pytest.approx(0.20) and c["head_wcs_m"] == pytest.approx(5.80) for c in terr_cuts)
+        foyer_wins = [
+            o for o in geometry["openings"]
+            if names[o["room_id"]] == "FOYER-02" and o["opening_type"] == "window"
+        ]
+        assert len(foyer_wins) == 1
+        assert (foyer_wins[0]["width_m"], foyer_wins[0]["height_m"], foyer_wins[0]["sill_height_m"]) == pytest.approx((1.0, 1.5, 0.85))
+        f2_cols = [c for c in geometry["ancillary_geometry"]["columns_v2"] if c["floor_number"] == 2]
+        curb_stubs = [c for c in f2_cols if (c.get("properties") or {}).get("terrace_curb_stub")]
+        assert len(curb_stubs) == 1 and curb_stubs[0]["height_m"] == pytest.approx(0.20)
+        assert len(f2_cols) - len(curb_stubs) == 8
+        assert all(c["height_m"] == pytest.approx(2.80) for c in f2_cols if c not in curb_stubs)
     else:
         assert rooms["LIV-01"]["net_m2"] == rooms["DIN-01"]["net_m2"] == pytest.approx(10.98)
         assert rooms["BED-01"]["net_m2"] == rooms["BED-02"]["net_m2"] == pytest.approx(10.5525)
@@ -765,6 +785,11 @@ def _assert_fixed_frame(hip, mirror, ledger, geometry):
         assert [first["width_m"], last["width_m"]] == ([.9, 1.8] if mirror else [1.8, .9])
         assert first["position_along_wall_m"] == pytest.approx(.41)
         assert last["position_along_wall_m"] + last["width_m"] == pytest.approx(3.75 - .41)
+        glazing = last if mirror else first
+        assert (glazing["sill_height_m"], glazing["height_m"]) == pytest.approx((0.05, 2.05))
+        cp_roof = next(rp for rp in geometry["ancillary_geometry"]["roof_planes"] if rp["plane_label"] == "R2-CARPORT")
+        assert cp_roof["slope_deg"] == pytest.approx(2.0)
+        assert cp_roof["properties"]["attachment_geometry"]["free_edge_overhang_mm"] == pytest.approx(100.0)
         side = [o for o in geometry["openings"] if o["opening_subtype"] == "fixed"
                 and names[o["room_id"]] in {"LIV-01", "DIN-01"}]
         assert sorted(names[o["room_id"]] for o in side) == ["DIN-01", "DIN-01", "LIV-01"]

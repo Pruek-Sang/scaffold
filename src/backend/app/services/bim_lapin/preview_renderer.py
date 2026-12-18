@@ -507,10 +507,20 @@ def _build_scene_mesh(
             for op in w_ops:
                 t0 = max(cursor, float(op.get("position_along_wall_m", 0.0)))
                 t1 = min(wlen, t0 + float(op["width_m"]))
+                is_open_terrace_band = (
+                    str(op.get("opening_type") or "").lower() == "opening"
+                    and op.get("opening_subtype") == "terrace_open_side"
+                    and float(op.get("sill_m", 1.1)) <= 0.35
+                )
                 if t0 - cursor > 0.01:
                     seg_len = t0 - cursor
                     tm = (cursor + t0) / 2.0
-                    _emit(_box_triangles(sx + ux * tm, sy + uy * tm, w_z0, seg_len, thick, w_h, ux, uy), w_style)
+                    seg_h = (
+                        min(w_h, max(0.05, st_z + float(op.get("sill_m", 0.2)) - w_z0))
+                        if is_open_terrace_band and seg_len <= 0.30
+                        else w_h
+                    )
+                    _emit(_box_triangles(sx + ux * tm, sy + uy * tm, w_z0, seg_len, thick, seg_h, ux, uy), w_style)
                 if t1 > t0 + 0.01:
                     op_w = t1 - t0
                     tm = (t0 + t1) / 2.0
@@ -521,21 +531,55 @@ def _build_scene_mesh(
                         sh = min(sill_z, w_z0 + w_h) - w_z0
                         if sh > 0.01:
                             _emit(_box_triangles(sx + ux * tm, sy + uy * tm, w_z0, op_w, thick, sh, ux, uy), w_style)
-                    # Lintel wall above door/window
-                    if head_z < w_z0 + w_h - 0.01:
+                    # Lintel wall above door/window (skip residual <= 15 mm tolerance strip)
+                    if head_z < w_z0 + w_h - 0.015:
                         lh = (w_z0 + w_h) - max(head_z, w_z0)
-                        if lh > 0.01:
+                        if lh > 0.015:
                             _emit(_box_triangles(sx + ux * tm, sy + uy * tm, max(head_z, w_z0), op_w, thick, lh, ux, uy), w_style)
                 cursor = max(cursor, t1)
             if wlen - cursor > 0.01:
                 seg_len = wlen - cursor
                 tm = (cursor + wlen) / 2.0
-                _emit(_box_triangles(sx + ux * tm, sy + uy * tm, w_z0, seg_len, thick, w_h, ux, uy), w_style)
+                last_op = w_ops[-1]
+                last_is_terrace = (
+                    str(last_op.get("opening_type") or "").lower() == "opening"
+                    and last_op.get("opening_subtype") == "terrace_open_side"
+                    and float(last_op.get("sill_m", 1.1)) <= 0.35
+                )
+                seg_h = (
+                    min(w_h, max(0.05, st_z + float(last_op.get("sill_m", 0.2)) - w_z0))
+                    if last_is_terrace and seg_len <= 0.30
+                    else w_h
+                )
+                _emit(_box_triangles(sx + ux * tm, sy + uy * tm, w_z0, seg_len, thick, seg_h, ux, uy), w_style)
 
     # ── Doors & Windows (Anthracite Frame + Mullions + Sill + Translucent Glazing) ──
     for op in scene.get("openings") or []:
         kind = str(op.get("opening_type") or "").lower()
         if kind == "opening":
+            if op.get("opening_subtype") == "terrace_open_side" and float(op.get("sill_m", 1.1)) <= 0.35:
+                # Tempered glass balustrade + dark aluminum handrail + stanchions atop balcony curb.
+                _set_meta(op.get("id"), "opening", op.get("floor_id"))
+                guard_h = 0.90
+                cz_g = _clip_z(float(op["z_bottom_m"]), guard_h)
+                if cz_g:
+                    gz0, gh = cz_g
+                    cx, cy = float(op["center_m"][0]), float(op["center_m"][1])
+                    ow = float(op["width_m"])
+                    rad = math.radians(float(op.get("angle_deg", 0.0)))
+                    ux, uy = math.cos(rad), math.sin(rad)
+                    rail_h = 0.045
+                    shoe_h = 0.04
+                    glass_h = max(0.05, gh - rail_h - shoe_h)
+                    _emit(_box_triangles(cx, cy, gz0, ow + 0.16, 0.048, shoe_h, ux, uy), "frame")
+                    if gh > rail_h + shoe_h:
+                        _emit(_box_triangles(cx, cy, gz0 + shoe_h, ow + 0.12, 0.018, glass_h, ux, uy), "glass", alpha=0.52)
+                        _emit(_box_triangles(cx, cy, gz0 + gh - rail_h, ow + 0.20, 0.052, rail_h, ux, uy), "frame")
+                    # End & intermediate slim dark stanchion posts (~1.6 m spacing)
+                    n_bays = max(1, int(round(ow / 1.6)))
+                    for i_p in range(n_bays + 1):
+                        off = -ow / 2.0 + (ow * i_p / n_bays)
+                        _emit(_box_triangles(cx + ux * off, cy + uy * off, gz0, 0.04, 0.04, gh, ux, uy), "frame")
             continue
         _set_meta(op.get("id"), kind or "opening", op.get("floor_id"))
         cz = _clip_z(float(op["z_bottom_m"]), float(op["height_m"]))
@@ -552,25 +596,30 @@ def _build_scene_mesh(
                 _emit(triangles,style,opacity)
         elif kind == "window":
             # Frame bars + sill + center mullion
-            _emit(_box_triangles(cx, cy, oz0, ow, 0.09, f, ux, uy), "frame")
+            win_d = 0.115
+            _emit(_box_triangles(cx, cy, oz0, ow, win_d, f, ux, uy), "frame")
             if oh > f * 2.0:
-                _emit(_box_triangles(cx, cy, oz0 + oh - f, ow, 0.09, f, ux, uy), "frame")
-            _emit(_box_triangles(cx - ux * (ow / 2.0 - f / 2.0), cy - uy * (ow / 2.0 - f / 2.0), oz0, f, 0.09, oh, ux, uy), "frame")
-            _emit(_box_triangles(cx + ux * (ow / 2.0 - f / 2.0), cy + uy * (ow / 2.0 - f / 2.0), oz0, f, 0.09, oh, ux, uy), "frame")
+                _emit(_box_triangles(cx, cy, oz0 + oh - f, ow, win_d, f, ux, uy), "frame")
+            _emit(_box_triangles(cx - ux * (ow / 2.0 - f / 2.0), cy - uy * (ow / 2.0 - f / 2.0), oz0, f, win_d, oh, ux, uy), "frame")
+            _emit(_box_triangles(cx + ux * (ow / 2.0 - f / 2.0), cy + uy * (ow / 2.0 - f / 2.0), oz0, f, win_d, oh, ux, uy), "frame")
             if int(op.get("panel_count", 2)) >= 2 and ow > 0.45:
-                _emit(_box_triangles(cx, cy, oz0 + f, 0.035, 0.06, max(0.05, oh - 2 * f), ux, uy), "frame")
+                _emit(_box_triangles(cx, cy, oz0 + f, 0.038, 0.065, max(0.05, oh - 2 * f), ux, uy), "frame")
             # Sill trim
-            _emit(_box_triangles(cx, cy, oz0 - 0.025, ow + 0.06, 0.14, 0.032, ux, uy), "soffit")
+            _emit(_box_triangles(cx, cy, oz0 - 0.025, ow + 0.06, 0.145, 0.032, ux, uy), "soffit")
             # Translucent blue glazing
             _emit(_box_triangles(cx, cy, oz0 + f, max(0.05, ow - 2 * f), 0.015, max(0.05, oh - 2 * f), ux, uy), "glass", alpha=0.58)
         else:
-            # Door frame + teak/glazed leaf
-            _emit(_box_triangles(cx, cy, oz0 + oh - f, ow, 0.10, f, ux, uy), "frame")
-            _emit(_box_triangles(cx - ux * (ow / 2.0 - f / 2.0), cy - uy * (ow / 2.0 - f / 2.0), oz0, f, 0.10, oh, ux, uy), "frame")
-            _emit(_box_triangles(cx + ux * (ow / 2.0 - f / 2.0), cy + uy * (ow / 2.0 - f / 2.0), oz0, f, 0.10, oh, ux, uy), "frame")
+            # Proud door casing (reads cleanly in both PBR and clay modes) + recessed leaf + handle
+            door_frame_d = max(0.17, float(op.get("wall_thickness_m", 0.15)) + 0.02)
+            _emit(_box_triangles(cx, cy, oz0 + oh - f, ow, door_frame_d, f, ux, uy), "frame")
+            _emit(_box_triangles(cx - ux * (ow / 2.0 - f / 2.0), cy - uy * (ow / 2.0 - f / 2.0), oz0, f, door_frame_d, oh, ux, uy), "frame")
+            _emit(_box_triangles(cx + ux * (ow / 2.0 - f / 2.0), cy + uy * (ow / 2.0 - f / 2.0), oz0, f, door_frame_d, oh, ux, uy), "frame")
             leaf_style = "glass" if op.get("glazed") else "door_leaf"
             leaf_alpha = 0.60 if op.get("glazed") else 1.0
-            _emit(_box_triangles(cx, cy, oz0, max(0.05, ow - 2 * f), 0.045, max(0.05, oh - f), ux, uy), leaf_style, alpha=leaf_alpha)
+            _emit(_box_triangles(cx, cy, oz0, max(0.05, ow - 2 * f), 0.048, max(0.05, oh - f), ux, uy), leaf_style, alpha=leaf_alpha)
+            if op.get("opening_subtype") == "entry_single_swing" and oh > 1.25:
+                h_off = (ow / 2.0 - f - 0.11) * (1.0 if str(op.get("swing_side") or "") == "left" else -1.0)
+                _emit(_box_triangles(cx + ux * h_off, cy + uy * h_off, oz0 + 0.85, 0.026, 0.11, 0.42, ux, uy), "frame")
 
     # ── Columns, Entry Porch, Architectural Trim Bands ────────────────────
     for col in scene.get("columns") or []:
@@ -666,6 +715,12 @@ def _build_scene_mesh(
                 _emit(_box_triangles((sx + ex) / 2.0, (sy + ey) / 2.0, float(fas["z_bottom_m"]), flen + 0.03, float(fas["thickness_m"]), float(fas["height_m"]), (ex - sx) / flen, (ey - sy) / flen), "frame")
         for sof in scene.get("roof_soffit") or []:
             _set_meta(sof.get("id"), "roof_soffit", sof.get("floor_id"))
+            holes = sof.get("holes_m") or []
+            if holes:
+                sof_poly = Polygon(sof["exterior_m"], holes)
+                if sof_poly.is_valid and not sof_poly.is_empty:
+                    _emit(_slab_triangles(sof_poly, float(sof["z_bottom_m"]), float(sof["thickness_m"])), "soffit")
+                    continue
             _emit(_extruded_poly_z_triangles(sof["exterior_m"], float(sof["z_bottom_m"]), float(sof["thickness_m"])), "soffit")
         for pw in scene.get("parapet_walls") or []:
             _set_meta(pw.get("id"), "parapet_wall", pw.get("floor_id"))

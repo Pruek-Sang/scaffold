@@ -261,3 +261,202 @@ def test_cp6_viewer_response_emits_per_element_triangle_ranges_for_merged_surfac
     assert wall_ranges[0]["start"] == 0
     assert wall_ranges[1]["start"] == wall_ranges[0]["count"]
     assert sum(r["count"] for r in wall_ranges) == len(wall_coords) // 9
+
+
+def test_cp1_r03_declared_l_hip_roof_solver_and_negative_guards() -> None:
+    import math
+
+    from app.services.calculators.roof_drainage_draft import propose_eave_drainage
+    from app.services.calculators.roof_geometry import (
+        DECLARED_HIP_SOLVER_ID,
+        RoofGeometryInputError,
+        build_roof_edge_trim,
+        solve_declared_hip_roof,
+        validate_roof_edge_trim,
+    )
+    from app.services.generators.geometry_loader import validate_frozen_roof_geometry
+
+    hip_left = [
+        (7875.0, 3075.0), (12425.0, 3075.0), (12425.0, 13925.0),
+        (2075.0, 13925.0), (2075.0, 8875.0), (7875.0, 8875.0),
+    ]
+    hip_right = [(14500.0 - x, y) for x, y in reversed(hip_left)]
+
+    left = solve_declared_hip_roof(
+        footprint_mm=hip_left, roof_type="hip_roof", slope_deg=25.0,
+        eave_elevation_mm=5461.93, overhang_mm=800.0,
+    )
+    right = solve_declared_hip_roof(
+        footprint_mm=hip_right, roof_type="hip_roof", slope_deg=25.0,
+        eave_elevation_mm=5461.93, overhang_mm=800.0,
+    )
+    assert left["solver_id"] == right["solver_id"] == DECLARED_HIP_SOLVER_ID
+    assert left["roof_family"] == right["roof_family"] == "hip"
+    assert len(left["faces"]) == len(right["faces"]) == 6
+    assert len(left["ridges"]) == len(right["ridges"]) == 2
+    assert len(left["hips"]) == len(right["hips"]) == 6
+    assert math.isclose(left["plan_area_m2"], right["plan_area_m2"], rel_tol=1e-9)
+    assert math.isclose(left["surface_area_m2"], right["surface_area_m2"], rel_tol=1e-9)
+    assert math.isclose(left["ridge_elevation_mm"], right["ridge_elevation_mm"], abs_tol=1e-6)
+    for solved in (left, right):
+        assert validate_frozen_roof_geometry(solved, solved["boundary_mm"]) == solved
+        trim = build_roof_edge_trim(solved, fascia_drop_mm=200.0, source_status="profile_default")
+        assert validate_roof_edge_trim(trim, solved) == trim
+        outlets = {}
+        for face in solved["faces"]:
+            pts = face["vertices_mm"]
+            # Match face's single source eave midpoint as drainage outlet
+            eave_pts = [p for p in pts if math.isclose(p[2], solved["eave_elevation_mm"], abs_tol=1e-4)]
+            mid = ((eave_pts[0][0] + eave_pts[1][0]) / 2.0, (eave_pts[0][1] + eave_pts[1][1]) / 2.0)
+            outlets[face["id"]] = (mid, 100.0)
+        drainage = propose_eave_drainage(
+            {"id": "r1-hip", "vertices": [p[:2] for p in solved["boundary_mm"]], "properties": {"solved_geometry": solved}},
+            outlets,
+        )
+        assert len(drainage["gutters"]) == 6 and len(drainage["outlets"]) == 6
+
+    # Negative guards: wrong roof type, non-L polygon, tampered trim checksum
+    with pytest.raises(RoofGeometryInputError):
+        solve_declared_hip_roof(
+            footprint_mm=hip_left, roof_type="gable_roof", slope_deg=25.0,
+            eave_elevation_mm=5400.0, overhang_mm=800.0,
+        )
+    with pytest.raises(RoofGeometryInputError):
+        solve_declared_hip_roof(
+            footprint_mm=[(0.0, 0.0), (5000.0, 0.0), (5000.0, 4000.0), (2500.0, 6000.0), (0.0, 4000.0)],
+            roof_type="hip_roof", slope_deg=25.0, eave_elevation_mm=5400.0, overhang_mm=600.0,
+        )
+    bad_trim = build_roof_edge_trim(left, fascia_drop_mm=200.0, source_status="profile_default")
+    bad_trim["checksum"] = "0" * 64
+    with pytest.raises(RoofGeometryInputError):
+        validate_roof_edge_trim(bad_trim, left)
+
+
+def test_cp1_r03_muji_slim_portal_and_hip_open_glass_balcony_scene() -> None:
+    import json
+    from functools import partial
+
+    from app.services.bim_lapin import compile_bim_3d_scene
+    from app.services.calculators.roof_geometry import (
+        build_roof_edge_trim,
+        solve_declared_hip_roof,
+        solve_declared_mono_roof,
+        solve_rectangular_roof,
+    )
+
+    # 1. MUJI fixed-frame: slim flush portal beam (<= 0.45 m) & porch cladding below soffit
+    fid = "00000000-0000-0000-0000-000000000301"
+    park_id = "00000000-0000-0000-0000-000000000302"
+    liv_id = "00000000-0000-0000-0000-000000000303"
+    r1 = partial(solve_rectangular_roof, gable_ridge_axis="X", attached_verge_x_mm=5300.0)(
+        footprint_mm=[(5375.0, 3075.0), (12425.0, 3075.0), (12425.0, 13425.0), (5375.0, 13425.0)],
+        roof_type="gable_roof", slope_deg=26.0, eave_elevation_mm=3444.0, overhang_mm=600.0,
+    )
+    cp = solve_declared_mono_roof(
+        footprint_mm=[(1975.0, 2975.0), (5300.0, 2975.0), (5300.0, 8975.0), (1975.0, 8975.0)],
+        roof_type="mono_pitch_roof", slope_deg=2.0, eave_elevation_mm=3180.0, overhang_mm=0.0,
+        slope_direction_deg=180.0,
+    )
+    muji_snap = {
+        "brief_configuration": {"pilot_layout": {"archetype_id": "SC-1F-MUJI", "mirror_x": False, "frame_study": "fixed-frame-1217-v1"}},
+        "architecture_geometry": {
+            "floors": [{"id": fid, "floor_number": 1, "name": "Ground Floor", "level_z_m": 0.5, "floor_to_floor_m": 3.0}],
+            "rooms": [
+                {"id": park_id, "floor_id": fid, "room_code": "PARK-01", "name": "Parking", "room_type": "parking"},
+                {"id": liv_id, "floor_id": fid, "room_code": "LIV-01", "name": "Living", "room_type": "living_room"},
+            ],
+            "boundaries": [
+                {"room_id": park_id, "floor_id": fid, "vertex_order": 1, "x_m": 2.075, "y_m": 3.075},
+                {"room_id": park_id, "floor_id": fid, "vertex_order": 2, "x_m": 5.375, "y_m": 3.075},
+                {"room_id": park_id, "floor_id": fid, "vertex_order": 3, "x_m": 5.375, "y_m": 8.875},
+                {"room_id": park_id, "floor_id": fid, "vertex_order": 4, "x_m": 2.075, "y_m": 8.875},
+                {"room_id": liv_id, "floor_id": fid, "vertex_order": 1, "x_m": 5.375, "y_m": 3.675},
+                {"room_id": liv_id, "floor_id": fid, "vertex_order": 2, "x_m": 9.125, "y_m": 3.675},
+                {"room_id": liv_id, "floor_id": fid, "vertex_order": 3, "x_m": 9.125, "y_m": 13.425},
+                {"room_id": liv_id, "floor_id": fid, "vertex_order": 4, "x_m": 5.375, "y_m": 13.425},
+            ],
+            "walls": [
+                {"id": "w-front", "floor_id": fid, "start_x_m": 5.375, "start_y_m": 3.675, "end_x_m": 9.125, "end_y_m": 3.675, "thickness_m": 0.15, "height_m": 3.2, "is_exterior": True},
+            ],
+            "openings": [
+                {"id": "op-door", "wall_segment_id": "w-front", "floor_id": fid, "opening_type": "door", "opening_subtype": "entry_single_swing", "width_m": 0.9, "height_m": 2.1, "sill_height_m": 0.0, "position_along_wall_m": 2.44},
+            ],
+            "ancillary_geometry": {
+                "columns_v2": [
+                    {"id": "c-cp1", "label": "C-A1", "grid_ref": "A-1", "floor_id": fid, "floor_number": 1, "x_m": 2.075, "y_m": 3.075, "width_m": 0.2, "depth_m": 0.2, "z_bottom_m": 0.5, "height_m": 2.8},
+                ],
+                "beams_v2": [
+                    {"id": "b-cp", "beam_code": "GB-01", "floor_id": fid, "floor_number": 1, "start_x_m": 2.075, "start_y_m": 3.075, "end_x_m": 2.075, "end_y_m": 8.875, "width_m": 0.2, "depth_m": 0.4, "top_z_m": 0.35},
+                    {"id": "b-main", "beam_code": "GB-02", "floor_id": fid, "floor_number": 1, "start_x_m": 5.375, "start_y_m": 3.075, "end_x_m": 12.425, "end_y_m": 3.075, "width_m": 0.2, "depth_m": 0.4, "top_z_m": 0.35},
+                ],
+                "roof_planes": [
+                    {"id": "r1", "plane_label": "R1", "floor_id": fid, "roof_type_code": "gable_roof", "slope_deg": 26.0, "eave_elevation_m": 3.444, "properties": {"solved_geometry": r1, "edge_trim": build_roof_edge_trim(r1, fascia_drop_mm=200.0, source_status="profile_default")}},
+                    {"id": "r2", "plane_label": "R2-CARPORT", "floor_id": fid, "roof_type_code": "mono_pitch_roof", "slope_deg": 2.0, "eave_elevation_m": 3.18, "properties": {"solved_geometry": cp, "edge_trim": build_roof_edge_trim(cp, fascia_drop_mm=200.0, source_status="profile_default"), "attachment_geometry": {"exterior_face_x_mm": 5300.0, "free_edge_overhang_mm": 100.0, "parking_outline_mm": [(2075, 3075), (5375, 3075), (5375, 8875), (2075, 8875)]}}},
+                ],
+            },
+        },
+    }
+    muji_scene = compile_bim_3d_scene(
+        design_run_id="00000000-0000-0000-0000-000000000901",
+        project_name="MUJI Slim Portal", project_code="MUJI",
+        spec_id="00000000-0000-0000-0000-000000000902", input_snapshot=muji_snap,
+    )
+    portals = [pw for pw in muji_scene["parapet_walls"] if pw["id"].startswith("carport-portal-")]
+    assert len(portals) == 3
+    assert all(0.32 <= pw["height_m"] <= 0.45 for pw in portals)
+    wood_clads = [p for p in muji_scene["entry_porch"] if p["id"].startswith("porch-wood-")]
+    soffit_recess = next(sf for sf in muji_scene["roof_soffit"] if sf["id"].startswith("soffit-porch-recess-"))
+    assert all(p["z_bottom_m"] + p["height_m"] <= soffit_recess["z_bottom_m"] + 1e-4 for p in wood_clads)
+    assert [rb["id"] for rb in muji_scene["roof_tie_beams"]] == ["rb-b-main"]
+
+    # 2. HIP fixed-frame: 6-face L-hip roof, hollow soffit, open-sky glass balustrade, portico & upper cladding
+    f1, f2 = "00000000-0000-0000-0000-000000000401", "00000000-0000-0000-0000-000000000402"
+    hip_l_fp = [(7875.0, 3075.0), (12425.0, 3075.0), (12425.0, 13925.0), (2075.0, 13925.0), (2075.0, 8875.0), (7875.0, 8875.0)]
+    hip_solved = solve_declared_hip_roof(
+        footprint_mm=hip_l_fp, roof_type="hip_roof", slope_deg=25.0, eave_elevation_mm=5461.93, overhang_mm=800.0,
+    )
+    hip_snap = {
+        "brief_configuration": {"pilot_layout": {"archetype_id": "SC-2F-HIP", "mirror_x": False, "frame_study": "fixed-frame-1217-v1"}},
+        "architecture_geometry": {
+            "floors": [
+                {"id": f1, "floor_number": 1, "name": "Ground Floor", "level_z_m": 0.0, "floor_to_floor_m": 3.0},
+                {"id": f2, "floor_number": 2, "name": "Floor 2", "level_z_m": 3.0, "floor_to_floor_m": 3.0},
+            ],
+            "rooms": [],
+            "boundaries": [],
+            "walls": [
+                {"id": "w-entry", "floor_id": f1, "start_x_m": 10.395, "start_y_m": 3.075, "end_x_m": 12.425, "end_y_m": 3.075, "thickness_m": 0.15, "height_m": 2.85, "is_exterior": True},
+                {"id": "w-f2-foyer", "floor_id": f2, "start_x_m": 10.395, "start_y_m": 3.075, "end_x_m": 12.425, "end_y_m": 3.075, "thickness_m": 0.15, "height_m": 2.8, "is_exterior": True},
+                {"id": "w-f2-terr", "floor_id": f2, "start_x_m": 2.075, "start_y_m": 3.075, "end_x_m": 7.875, "end_y_m": 3.075, "thickness_m": 0.15, "height_m": 2.8, "is_exterior": True},
+            ],
+            "openings": [
+                {"id": "op-hip-entry", "wall_segment_id": "w-entry", "floor_id": f1, "opening_type": "door", "opening_subtype": "entry_single_swing", "width_m": 0.9, "height_m": 2.1, "sill_height_m": 0.0, "position_along_wall_m": 0.56},
+                {"id": "op-hip-f2-win", "wall_segment_id": "w-f2-foyer", "floor_id": f2, "opening_type": "window", "opening_subtype": "sliding", "width_m": 1.0, "height_m": 1.5, "sill_height_m": 0.85, "position_along_wall_m": 0.45},
+                {"id": "op-hip-balcony", "wall_segment_id": "w-f2-terr", "floor_id": f2, "opening_type": "opening", "opening_subtype": "terrace_open_side", "width_m": 5.56, "height_m": 2.6, "sill_height_m": 0.2, "position_along_wall_m": 0.12},
+            ],
+            "ancillary_geometry": {
+                "beams_v2": [
+                    {"id": "b-terr", "beam_code": "B2-01", "floor_id": f2, "floor_number": 2, "start_x_m": 2.075, "start_y_m": 3.075, "end_x_m": 7.875, "end_y_m": 3.075, "width_m": 0.2, "depth_m": 0.4, "top_z_m": 3.0},
+                    {"id": "b-foyer", "beam_code": "B2-02", "floor_id": f2, "floor_number": 2, "start_x_m": 7.875, "start_y_m": 3.075, "end_x_m": 12.425, "end_y_m": 3.075, "width_m": 0.2, "depth_m": 0.4, "top_z_m": 3.0},
+                ],
+                "roof_planes": [
+                    {"id": "r1-hip", "plane_label": "R1", "floor_id": f2, "roof_type_code": "hip_roof", "slope_deg": 25.0, "eave_elevation_m": 5.462, "properties": {"solved_geometry": hip_solved, "edge_trim": build_roof_edge_trim(hip_solved, fascia_drop_mm=200.0, source_status="profile_default")}},
+                ],
+            },
+        },
+    }
+    hip_scene = compile_bim_3d_scene(
+        design_run_id="00000000-0000-0000-0000-000000000903",
+        project_name="HIP L-Roof Glass Balcony", project_code="HIP",
+        spec_id="00000000-0000-0000-0000-000000000904", input_snapshot=hip_snap,
+    )
+    assert len(hip_scene["roof_planes"]) == 6
+    assert any(sf.get("holes_m") for sf in hip_scene["roof_soffit"])
+    assert [rb["id"] for rb in hip_scene["roof_tie_beams"]] == ["rb-b-foyer"]
+    porch_ids = [p["id"] for p in hip_scene["entry_porch"]]
+    assert not any(pid.startswith("porch-canopy-") for pid in porch_ids)
+    assert any(pid.startswith("porch-portico-slab-") for pid in porch_ids)
+    assert any(pid.startswith("hip-upper-clad-") for pid in porch_ids)
+    body = json.loads(bytes(_viewer_response(hip_scene, UUID(int=11)).body))
+    glass_ids = {r["id"] for r in body["element_ranges"].get("glass", [])}
+    assert "op-hip-balcony" in glass_ids and "op-hip-f2-win" in glass_ids

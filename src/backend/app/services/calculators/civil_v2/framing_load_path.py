@@ -533,26 +533,56 @@ def build_multi_storey_framing_and_load_path(
             grid_node_lookup[(ix, iy)] = stack_id
 
     # Create per-floor column segments only where that storey actually exists (zero floating columns!)
+    pilot_meta = architecture_geometry.get("pilot_layout") or {}
+    hip_open_terrace = (
+        pilot_meta.get("archetype_id") == "SC-2F-HIP"
+        and pilot_meta.get("frame_study") == "fixed-frame-1217-v1"
+    )
+    enclosed_union_by_floor: dict[int, Any] = {}
+    if hip_open_terrace:
+        for fn in floor_by_num:
+            if fn <= min_fl_num:
+                continue
+            enc_polys = [
+                room_polys[str(r["id"])]
+                for r in rooms
+                if int(floor_by_id.get(str(r.get("floor_id")), first_floor)["floor_number"]) == fn
+                and str(r.get("room_type") or "").lower() not in ("terrace", "balcony", "parking")
+                and str(r["id"]) in room_polys
+            ] + list(grid.stair_polys_by_floor.get(fn) or [])
+            if enc_polys:
+                enclosed_union_by_floor[fn] = unary_union(enc_polys)
+
     columns: list[dict[str, Any]] = []
     floor1_col_by_stack: dict[str, dict[str, Any]] = {}
     active_stacks_by_floor: dict[int, set[str]] = {}
     active_grid_lookup_by_floor: dict[int, dict[tuple[int, int], str]] = {}
+    roof_bearing_stacks_by_floor: dict[int, set[str]] = {}
     sorted_floors = sorted(floors, key=lambda f: int(f["floor_number"]))
     for f_idx, fl in enumerate(sorted_floors):
         fl_num = int(fl["floor_number"])
         fl_union = floor_unions[fl_num]
+        fl_enclosed = enclosed_union_by_floor.get(fl_num)
         z_bot = float(fl.get("level_z_m", (fl_num - 1) * 3.0))
         if f_idx + 1 < len(sorted_floors):
             z_top = float(sorted_floors[f_idx + 1].get("level_z_m", z_bot + 3.0))
-            col_h = max(2.4, z_top - z_bot)
+            storey_col_h = max(2.4, z_top - z_bot)
         else:
-            col_h = 2.8
+            storey_col_h = 2.8
         active_set: set[str] = set()
+        roof_bearing_set: set[str] = set()
         active_lookup: dict[tuple[int, int], str] = {}
         for stack_id, node in sorted(stack_nodes.items(), key=lambda kv: kv[1]["column_label"]):
-            if fl_num > min_fl_num and fl_union.distance(Point(node["x_m"], node["y_m"])) > 0.25:
+            pt_node = Point(node["x_m"], node["y_m"])
+            if fl_num > min_fl_num and fl_union.distance(pt_node) > 0.25:
                 continue
+            is_terrace_curb_stub = (
+                fl_enclosed is not None and fl_enclosed.distance(pt_node) > 0.25
+            )
+            col_h = 0.20 if is_terrace_curb_stub else storey_col_h
             active_set.add(stack_id)
+            if not is_terrace_curb_stub:
+                roof_bearing_set.add(stack_id)
             active_lookup[(node["ix"], node["iy"])] = stack_id
             col_id = str(uuid.uuid5(run_uuid, f"v2-col:{node['column_label']}:F{fl_num}"))
             col_row = {
@@ -580,12 +610,14 @@ def build_multi_storey_framing_and_load_path(
                     "stack_id": stack_id,
                     "grid_ref": f"{node['grid_x']}-{node['grid_y']}",
                     "position_role": node["position_role"],
+                    **({"terrace_curb_stub": True} if is_terrace_curb_stub else {}),
                 },
             }
             columns.append(col_row)
             if fl_num == min_fl_num:
                 floor1_col_by_stack[stack_id] = col_row
         active_stacks_by_floor[fl_num] = active_set
+        roof_bearing_stacks_by_floor[fl_num] = roof_bearing_set
         active_grid_lookup_by_floor[fl_num] = active_lookup
 
     # ── 3. Build structural beam lines along X and Y grid axes per floor ──
@@ -905,11 +937,15 @@ def build_multi_storey_framing_and_load_path(
         total_column_self_weight_kn += col_wt_kn
 
     # Distribute roof dead/live/wind & roof-mounted equipment (solar, optional roof tank/HVAC)
-    # proportionally by each top-storey supporting column stack's tributary plan weight
-    # (never onto Floor-1-only carport columns that stop below the main roof!).
+    # proportionally by each top-storey roof-bearing column stack's tributary plan weight
+    # (never onto Floor-1-only carport columns or uncovered open-terrace curb stubs!).
     role_weight = {"interior": 1.0, "edge": 0.5, "corner": 0.25}
     top_fl_num = max(floor_by_num)
-    roof_stacks = active_stacks_by_floor.get(top_fl_num) or set(stack_nodes)
+    roof_stacks = (
+        roof_bearing_stacks_by_floor.get(top_fl_num)
+        or active_stacks_by_floor.get(top_fl_num)
+        or set(stack_nodes)
+    )
     total_role_weight = sum(role_weight[stack_nodes[sid]["position_role"]] for sid in roof_stacks)
 
     tank_info = equipment_loads["water_tank"]

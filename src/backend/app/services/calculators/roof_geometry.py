@@ -22,6 +22,7 @@ from shapely.geometry.polygon import orient
 SOLVER_ID = "SCAFFOLD-RECTANGULAR-ROOF/1"
 DECLARED_MONO_SOLVER_ID = "SCAFFOLD-DECLARED-MONO-ROOF/1"
 DECLARED_GABLE_SOLVER_ID = "SCAFFOLD-DECLARED-GABLE-ROOF/1"
+DECLARED_HIP_SOLVER_ID = "SCAFFOLD-DECLARED-HIP-ROOF/1"
 FORMULA_ID = "ROOF-PLANAR-FACE-CROSS-PRODUCT/1"
 EDGE_TRIM_PROFILE_ID = "SCAFFOLD-PRELIMINARY-VERTICAL-FASCIA/1"
 EDGE_TRIM_DEFAULT_DROP_MM = 200.0
@@ -339,6 +340,7 @@ def _declared_ring(cover: Polygon) -> list[tuple[float,float]]:
 def _declared_result(
     *, solver_id: str, family: str, inputs: dict[str, Any], boundary: list[Point3],
     faces: list[dict[str, Any]], ridges: list[list[Point3]], dimensions: list[float],
+    hips: Sequence[Sequence[Point3]] = (),
 ) -> dict[str, Any]:
     eave = inputs["eave_elevation_mm"]
     edges = [[list(a),list(b)] for a,b in zip(boundary,boundary[1:]+boundary[:1],strict=True)]
@@ -348,7 +350,9 @@ def _declared_result(
         "roof_family": family, "units": {"coordinates":"mm","area":"m2","angle":"deg"},
         "angle_convention": "CCW_FROM_POSITIVE_X",
         "inputs": inputs, "faces": faces, "boundary_mm": [list(point) for point in boundary],
-        "ridges": [[list(p) for p in edge] for edge in ridges], "hips": [], "eaves": eaves,
+        "ridges": [[list(p) for p in edge] for edge in ridges],
+        "hips": [[list(p) for p in edge] for edge in hips],
+        "eaves": eaves,
         "verges": [edge for edge in edges if edge not in eaves],
         "eave_elevation_mm":eave, "ridge_elevation_mm":max(p[2] for face in faces for p in face["vertices_mm"]),
         "plan_area_m2": math.fsum(face["plan_area_m2"] for face in faces), "plan_dimensions_mm": dimensions,
@@ -452,9 +456,159 @@ def solve_declared_gable_roof(
         boundary=boundary,faces=faces,ridges=ridges,dimensions=[width,depth])
 
 
+def solve_declared_hip_roof(
+    *, footprint_mm: Sequence[tuple[float, float]], roof_type: str,
+    slope_deg: float, eave_elevation_mm: float, overhang_mm: float, slope_direction_deg: float = 90.,
+) -> dict[str, Any]:
+    """Resolve an exact equal-pitch straight-skeleton hip roof on an orthogonal L-shaped footprint."""
+    if roof_type not in {"hip", "hip_roof"}:
+        raise RoofGeometryInputError("NEEDS_ENGINEER_INPUT: expected a declared hip cover")
+    inputs, cover = _declared_pitch_inputs(
+        footprint_mm, slope_deg, eave_elevation_mm, overhang_mm, slope_direction_deg,
+    )
+    points = inputs["footprint_mm"]
+    footprint = Polygon(points)
+    if len(points) == 4 and footprint.equals(box(*footprint.bounds)):
+        return solve_rectangular_roof(roof_type=roof_type, **inputs)
+
+    raw_ring = _declared_ring(cover)
+    ring: list[tuple[float, float]] = []
+    n_raw = len(raw_ring)
+    for i in range(n_raw):
+        a, b, c = raw_ring[(i - 1) % n_raw], raw_ring[i], raw_ring[(i + 1) % n_raw]
+        cross = (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0])
+        if abs(cross) > 1e-6:
+            ring.append((float(b[0]), float(b[1])))
+    if len(ring) != 6 or any(
+        abs(ring[i][0] - ring[(i + 1) % 6][0]) > 1e-6
+        and abs(ring[i][1] - ring[(i + 1) % 6][1]) > 1e-6
+        for i in range(6)
+    ):
+        raise RoofGeometryInputError(
+            "NEEDS_ENGINEER_INPUT: declared hip solver requires an orthogonal L-shaped footprint"
+        )
+    xs = sorted({round(p[0], 6) for p in ring})
+    ys = sorted({round(p[1], 6) for p in ring})
+    if len(xs) != 3 or len(ys) != 3:
+        raise RoofGeometryInputError(
+            "NEEDS_ENGINEER_INPUT: declared hip footprint must define two orthogonal wings"
+        )
+    x0, xm, x1 = xs
+    y0, ym, y1 = ys
+    pts_set = {(round(p[0], 6), round(p[1], 6)) for p in ring}
+    missing = [c for c in ((x0, y0), (x1, y0), (x1, y1), (x0, y1)) if c not in pts_set]
+    if len(missing) != 1:
+        raise RoofGeometryInputError("NEEDS_ENGINEER_INPUT: unsupported concave hip notch topology")
+
+    notch = missing[0]
+    flip_x = notch[0] == x1
+    flip_y = notch[1] == y1
+    cx = x1 + x0 - xm if flip_x else xm
+    cy = y1 + y0 - ym if flip_y else ym
+
+    d_a = y1 - cy
+    w_b = x1 - cx
+    swap_xy = d_a < w_b
+    if swap_xy:
+        sx0, sx1, scx = y0, y1, cy
+        sy0, sy1, scy = x0, x1, cx
+    else:
+        sx0, sx1, scx = x0, x1, cx
+        sy0, sy1, scy = y0, y1, cy
+
+    h_a = (sy1 - scy) / 2.0
+    h_b = (sx1 - scx) / 2.0
+    if h_a <= 1e-6 or h_b <= 1e-6 or sx0 + h_a > sx1 - h_a + 1e-6:
+        raise RoofGeometryInputError("NEEDS_ENGINEER_INPUT: L-hip wing span cannot close ridge geometry")
+
+    eave = inputs["eave_elevation_mm"]
+    tan_p = math.tan(math.radians(inputs["slope_deg"]))
+
+    def _to_world(px: float, py: float, pz: float) -> Point3:
+        if swap_xy:
+            px, py = py, px
+        return (x1 + x0 - px if flip_x else px, y1 + y0 - py if flip_y else py, pz)
+
+    def _dedup(pts: list[Point3]) -> list[Point3]:
+        out: list[Point3] = []
+        for pt in pts:
+            if not out or math.dist(out[-1], pt) > 1e-7:
+                out.append(pt)
+        if len(out) > 1 and math.dist(out[0], out[-1]) <= 1e-7:
+            out.pop()
+        return out
+
+    v0 = (scx, sy0, eave)
+    v1 = (sx1, sy0, eave)
+    v2 = (sx1, sy1, eave)
+    v3 = (sx0, sy1, eave)
+    v4 = (sx0, scy, eave)
+    v5 = (scx, scy, eave)
+    p_front = (scx + h_b, sy0 + h_b, eave + h_b * tan_p)
+    p_valley = (scx + h_b, scy + h_b, eave + h_b * tan_p)
+    p_main = (sx1 - h_a, sy1 - h_a, eave + h_a * tan_p)
+    p_west = (sx0 + h_a, sy1 - h_a, eave + h_a * tan_p)
+
+    raw_faces = [
+        _dedup([v0, v1, p_front]),
+        _dedup([v1, v2, p_main, p_valley, p_front]),
+        _dedup([v2, v3, p_west, p_main]),
+        _dedup([v3, v4, p_west]),
+        _dedup([v4, v5, p_valley, p_main, p_west]),
+        _dedup([v5, v0, p_front, p_valley]),
+    ]
+    rev = flip_x ^ flip_y ^ swap_xy
+    faces: list[dict[str, Any]] = []
+    for index, poly in enumerate(raw_faces, 1):
+        mapped = [_to_world(*pt) for pt in poly]
+        if rev:
+            mapped = list(reversed(mapped))
+        faces.append(_face(f"F{index}", mapped))
+
+    if not math.isclose(
+        math.fsum(face["plan_area_m2"] for face in faces),
+        cover.area / 1e6,
+        rel_tol=1e-9,
+        abs_tol=1e-6,
+    ):
+        raise RoofGeometryInputError("NEEDS_ENGINEER_INPUT: declared hip faces failed area conservation")
+
+    raw_ridges = [[p_west, p_main], [p_front, p_valley]]
+    ridges = [
+        [_to_world(*a), _to_world(*b)]
+        for a, b in raw_ridges
+        if math.dist(a, b) > 1e-6
+    ]
+    raw_hips = [
+        [v0, p_front],
+        [v1, p_front],
+        [v2, p_main],
+        [v3, p_west],
+        [v4, p_west],
+        [p_valley, p_main],
+    ]
+    hips = [
+        [_to_world(*a), _to_world(*b)]
+        for a, b in raw_hips
+        if math.dist(a, b) > 1e-6
+    ]
+    boundary: list[Point3] = [(p[0], p[1], eave) for p in raw_ring]
+    return _declared_result(
+        solver_id=DECLARED_HIP_SOLVER_ID,
+        family="hip",
+        inputs=inputs,
+        boundary=boundary,
+        faces=faces,
+        ridges=ridges,
+        hips=hips,
+        dimensions=[x1 - x0, y1 - y0],
+    )
+
+
 DECLARED_ROOF_SOLVERS: dict[str, Callable[..., dict[str, Any]]] = {
     DECLARED_MONO_SOLVER_ID: solve_declared_mono_roof,
     DECLARED_GABLE_SOLVER_ID: solve_declared_gable_roof,
+    DECLARED_HIP_SOLVER_ID: solve_declared_hip_roof,
 }
 
 

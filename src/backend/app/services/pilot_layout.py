@@ -230,8 +230,8 @@ def pilot_openings(
                 front,
                 room_id=entry.room_id,
                 width_m=1.8,
-                height_m=1.8,
-                sill_height_m=0.3,
+                height_m=2.05 if balance_front else 1.8,
+                sill_height_m=0.05 if balance_front else 0.3,
                 position_along_wall_m=glazing_start,
                 source_rule="SC-1F-MUJI/front-glazing",
             ),
@@ -269,6 +269,7 @@ def hip_openings(
     height: float,
     partitions: str | None,
     targets: frozenset[str] | None,
+    fixed_frame: bool = False,
 ) -> list[DerivedOpening]:
     """Pick hosts once in template coordinates, including actual stair reservations."""
     by_id = {room.room_id: room for room in rooms}
@@ -352,22 +353,96 @@ def hip_openings(
         proposed = _clear_parking_bay(proposed, by_id)
     else:
         (terrace,) = [room for room in rooms if room.room_type == "terrace"]
-        # These are open bands above a preliminary solid edge. Neither a
-        # pedestrian exit nor a specification for a certified glass railing.
-        for order, span in ((1, terrace.width), (4, terrace.length)):
-            proposed.append(
-                DerivedOpening(
-                    room_id=terrace.room_id,
-                    wall_order=order,
-                    opening_type="opening",
-                    opening_subtype="terrace_open_side",
-                    width_m=round(span - 0.4, 4),
-                    height_m=1.50,
-                    sill_height_m=1.10,
-                    position_along_wall_m=0.20,
-                    source_rule="SC-2F-HIP/terrace-edge-v1",
+        if fixed_frame:
+            # Open-sky balcony over carport: 200 mm plastered curb + tempered glass guard
+            # (full opening height to wall top removes the floating top lintel).
+            for order, span in ((1, terrace.width), (4, terrace.length)):
+                proposed.append(
+                    DerivedOpening(
+                        room_id=terrace.room_id,
+                        wall_order=order,
+                        opening_type="opening",
+                        opening_subtype="terrace_open_side",
+                        width_m=round(span - 0.24, 4),
+                        height_m=2.60,
+                        sill_height_m=0.20,
+                        position_along_wall_m=0.12,
+                        source_rule="SC-2F-HIP/terrace-glass-balcony-v2",
+                    )
                 )
+            # Upper-right front facade window in FOYER-02 above the ground entry.
+            foyer_upper = next(
+                (
+                    r
+                    for r in rooms
+                    if r.room_type == "hallway"
+                    and abs(r.y - terrace.y) < 0.05
+                    and r.width >= 1.8
+                ),
+                None,
             )
+            sample_win = next(
+                (
+                    op
+                    for op in proposed
+                    if op.opening_type == "window"
+                    and op.opening_subtype == "sliding"
+                    and op.assembly_profile is not None
+                ),
+                next(
+                    (
+                        op
+                        for op in proposed
+                        if op.opening_type == "window"
+                        and op.assembly_profile is not None
+                    ),
+                    None,
+                ),
+            )
+            if foyer_upper is not None and sample_win is not None:
+                occ_f2 = list(reserved.get((foyer_upper.room_id, 1), ()))
+                occ_f2.extend(
+                    (op.position_along_wall_m, op.position_along_wall_m + op.width_m)
+                    for op in proposed
+                    if op.room_id == foyer_upper.room_id and op.wall_order == 1
+                )
+                win_pos = _fit_opening_position(
+                    available_start=0.0,
+                    available_length=foyer_upper.width,
+                    width=1.0,
+                    occupied=occ_f2,
+                )
+                if win_pos is not None:
+                    proposed.append(
+                        replace(
+                            sample_win,
+                            room_id=foyer_upper.room_id,
+                            wall_order=1,
+                            opening_subtype="sliding",
+                            width_m=1.0,
+                            height_m=1.50,
+                            sill_height_m=0.85,
+                            position_along_wall_m=win_pos,
+                            source_rule="SC-2F-HIP/foyer-front-window-v2",
+                        )
+                    )
+        else:
+            # These are open bands above a preliminary solid edge. Neither a
+            # pedestrian exit nor a specification for a certified glass railing.
+            for order, span in ((1, terrace.width), (4, terrace.length)):
+                proposed.append(
+                    DerivedOpening(
+                        room_id=terrace.room_id,
+                        wall_order=order,
+                        opening_type="opening",
+                        opening_subtype="terrace_open_side",
+                        width_m=round(span - 0.4, 4),
+                        height_m=1.50,
+                        sill_height_m=1.10,
+                        position_along_wall_m=0.20,
+                        source_rule="SC-2F-HIP/terrace-edge-v1",
+                    )
+                )
     if mirror_x:
         return [reflect_opening(op, by_id[op.room_id]) for op in proposed]
     return proposed

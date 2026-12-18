@@ -314,3 +314,45 @@ def test_silhouette_bounds_proposal_marks_preliminary_only() -> None:
     blank.save(blank_buf, format="PNG")
     with pytest.raises(ValueError, match="No foreground"):
         propose_silhouette_bounds(blank_buf.getvalue())
+
+
+def test_v2_projection_negative_guards_missing_hand_swap_and_self_ref() -> None:
+    from app.services.reference_proportions import load_reference_landmarks_v2
+
+    refs = load_reference_landmarks_v2()["references"]
+    muji_ref = refs["SC-1F-MUJI"]
+    base = {
+        "hand": "left",
+        "size_px": list(muji_ref["size_px"]),
+        "image_size_px": list(muji_ref["size_px"]),
+        "image_sha256": "a" * 64,
+        "x_px": dict(muji_ref["x_px"]),
+        "y_px": dict(muji_ref["y_px"]),
+    }
+    # 1. Swapping hand on unmirrored coordinates must fail baseline sign check
+    with pytest.raises(ValueError, match="Invalid baseline or hand"):
+        review_pilot_projection_v2("SC-1F-MUJI", {**base, "hand": "right"})
+    # 2. Missing landmark must fail explicitly
+    missing_x = {k: v for k, v in base["x_px"].items() if k != "porch_post"}
+    with pytest.raises(ValueError, match="Missing observed landmark"):
+        review_pilot_projection_v2("SC-1F-MUJI", {**base, "x_px": missing_x})
+    # 3. Reusing reference SHA-256 as candidate must be rejected
+    with pytest.raises(ValueError, match="cannot serve as its own candidate"):
+        review_pilot_projection_v2("SC-1F-MUJI", {**base, "image_sha256": muji_ref["image_sha256"]})
+    # 4. Out-of-bounds / hidden landmark must be rejected
+    with pytest.raises(ValueError, match="visible point"):
+        review_pilot_projection_v2("SC-1F-MUJI", {**base, "x_px": {**base["x_px"], "round_window": -5}})
+    # 5. HIP eave on wrong side must FAIL even if far_wing passes
+    hip_ref = refs["SC-2F-HIP"]
+    hip_bad = {
+        "hand": "left",
+        "size_px": list(hip_ref["size_px"]),
+        "image_size_px": list(hip_ref["size_px"]),
+        "image_sha256": "b" * 64,
+        "x_px": {**hip_ref["x_px"], "eave_near": 150, "upper_corner": 210},
+        "y_px": {},
+    }
+    res_hip = review_pilot_projection_v2("SC-2F-HIP", hip_bad)
+    assert res_hip["status"] == "FAIL"
+    assert res_hip["wrong_side"] == ["eave_inset", "upper_corner_inset"]
+    assert res_hip["measurements"]["far_wing"]["within_tolerance"] is True

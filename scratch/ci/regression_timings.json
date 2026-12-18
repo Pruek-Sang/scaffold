@@ -40,7 +40,10 @@
         "tests/calculators/test_boq.py::test_cp5_ppr_conversion_basis_and_spec_mismatch_guards",
         "tests/calculators/test_boq.py::test_cp5_rejects_unverified_missing_vat_and_labor_or_factor_f_double_count",
         "tests/calculators/test_boq.py::test_cp5_same_price_book_revision_comparison_isolates_quantity_delta",
-        "tests/unit/bim_lapin/test_viewer_scene.py::test_cp6_viewer_response_emits_per_element_triangle_ranges_for_merged_surfaces"
+        "tests/unit/bim_lapin/test_viewer_scene.py::test_cp6_viewer_response_emits_per_element_triangle_ranges_for_merged_surfaces",
+        "tests/unit/bim_lapin/test_viewer_scene.py::test_cp1_r03_declared_l_hip_roof_solver_and_negative_guards",
+        "tests/unit/bim_lapin/test_viewer_scene.py::test_cp1_r03_muji_slim_portal_and_hip_open_glass_balcony_scene",
+        "tests/unit/test_archetype_catalog.py::test_v2_projection_negative_guards_missing_hand_swap_and_self_ref"
       ],
       "seconds": {
         "tests/api/test_brief_configuration.py::test_canvas_rejects_mismatched_pilot_measurements": 0.011,
