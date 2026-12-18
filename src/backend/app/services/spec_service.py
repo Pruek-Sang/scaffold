@@ -605,7 +605,8 @@ class SpecService:
             ProjectSpec.project_id == project_id,
         )
         if lock_for_update:
-            stmt = stmt.with_for_update()
+            # Reload the row after the lock wait. The session may hold an older copy of it.
+            stmt = stmt.with_for_update().execution_options(populate_existing=True)
         result = await self.db.execute(stmt)
         spec = result.scalars().first()
         if spec is None:
