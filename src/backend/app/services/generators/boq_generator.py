@@ -543,7 +543,9 @@ class BOQGenerator(BaseGenerator):
         _write_text_cell(ws_meta, 5, 1, "generated_at")
         _write_text_cell(ws_meta, 5, 2, header["generated_at"])
         _write_text_cell(ws_meta, 10, 1, "boq_truth_status")
-        _write_text_cell(ws_meta, 10, 2, "PASS")
+        # The truth check covers priced rows. Without one it has proved no price.
+        truth_status = "PASS" if truth_payload else "PRICE_PENDING"
+        _write_text_cell(ws_meta, 10, 2, truth_status)
         _write_text_cell(ws_meta, 11, 1, "boq_truth_hash")
         _write_text_cell(ws_meta, 11, 2, truth_hash)
         _write_text_cell(ws_meta, 12, 1, "boq_truth_independent_total_thb")
@@ -1169,7 +1171,8 @@ class BOQGenerator(BaseGenerator):
             "pending_measurement_count": len(measured_rows),
             "grand_total_thb": grand_total,
             "section_subtotals": section_subtotals,
-            "boq_truth_status": "PASS",
+            "boq_truth_status": truth_status,
+            "priced_item_count": len(filtered_items),
             "boq_truth_hash": truth_hash,
             "boq_truth_independent_total_thb": independent_total,
             **({"civil_v2_takeoff": v2_takeoff} if v2_takeoff is not None else {}),
