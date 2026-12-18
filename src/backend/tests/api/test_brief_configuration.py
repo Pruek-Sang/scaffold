@@ -792,9 +792,10 @@ def _assert_fixed_frame(hip, mirror, ledger, geometry):
         glazing = last if mirror else first
         assert (glazing["sill_height_m"], glazing["height_m"]) == pytest.approx((0.05, 2.05))
         cp_roof = next(rp for rp in geometry["ancillary_geometry"]["roof_planes"] if rp["plane_label"] == "R2-CARPORT")
+        r1_roof = next(rp for rp in geometry["ancillary_geometry"]["roof_planes"] if rp["plane_label"] == "R1")
         assert cp_roof["slope_deg"] == pytest.approx(2.0)
         assert cp_roof["properties"]["attachment_geometry"]["free_edge_overhang_mm"] == pytest.approx(100.0)
-        assert float(cp_roof["eave_elevation_m"]) == pytest.approx(3.299, abs=0.002)
+        assert float(cp_roof["eave_elevation_m"]) == pytest.approx(float(r1_roof["eave_elevation_m"]), abs=0.002)
         side = [o for o in geometry["openings"] if o["opening_subtype"] == "fixed"
                 and names[o["room_id"]] in {"LIV-01", "DIN-01"}]
         assert sorted(names[o["room_id"]] for o in side) == ["DIN-01", "DIN-01", "LIV-01"]
@@ -902,8 +903,9 @@ async def _frame_readback(
             assert len(park_ceilings) == 1 and park_ceilings[0]["material_ref"] == "ARCH-SOFFIT-V3"
         else:
             # Guard that Civil V2 retains all 24 floor beams (GB + B2) in equilibrium on HIP.
-            framing = results["civil"]["civil_v2"]["framing"]
-            assert len(framing["beams"]) == 24
+            cv = results["civil"]["civil_v2"]
+            framing = cv["framing"]
+            assert len(cv["beam_designs"]) == len(snapshot["architecture_geometry"]["ancillary_geometry"]["beams_v2"]) == 24
             assert framing["equilibrium"]["balanced"] is True
             assert framing["equilibrium"]["dead_error_kn"] <= 1e-6
             assert framing["equilibrium"]["live_error_kn"] <= 1e-6

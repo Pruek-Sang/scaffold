@@ -354,7 +354,7 @@ def test_cp1_r03_muji_slim_portal_and_hip_open_glass_balcony_scene() -> None:
     )
     cp = solve_declared_mono_roof(
         footprint_mm=[(1975.0, 2975.0), (5300.0, 2975.0), (5300.0, 8975.0), (1975.0, 8975.0)],
-        roof_type="mono_pitch_roof", slope_deg=2.0, eave_elevation_mm=3299.127, overhang_mm=0.0,
+        roof_type="mono_pitch_roof", slope_deg=2.0, eave_elevation_mm=3444.0, overhang_mm=0.0,
         slope_direction_deg=180.0,
     )
     muji_snap = {
@@ -391,7 +391,7 @@ def test_cp1_r03_muji_slim_portal_and_hip_open_glass_balcony_scene() -> None:
                 ],
                 "roof_planes": [
                     {"id": "r1", "plane_label": "R1", "floor_id": fid, "roof_type_code": "gable_roof", "slope_deg": 26.0, "eave_elevation_m": 3.444, "properties": {"solved_geometry": r1, "edge_trim": build_roof_edge_trim(r1, fascia_drop_mm=200.0, source_status="profile_default")}},
-                    {"id": "r2", "plane_label": "R2-CARPORT", "floor_id": fid, "roof_type_code": "mono_pitch_roof", "slope_deg": 2.0, "eave_elevation_m": 3.299, "properties": {"solved_geometry": cp, "edge_trim": build_roof_edge_trim(cp, fascia_drop_mm=200.0, source_status="profile_default"), "attachment_geometry": {"exterior_face_x_mm": 5300.0, "free_edge_overhang_mm": 100.0, "parking_outline_mm": [(2075, 3075), (5375, 3075), (5375, 8875), (2075, 8875)]}}},
+                    {"id": "r2", "plane_label": "R2-CARPORT", "floor_id": fid, "roof_type_code": "mono_pitch_roof", "slope_deg": 2.0, "eave_elevation_m": 3.444, "properties": {"solved_geometry": cp, "edge_trim": build_roof_edge_trim(cp, fascia_drop_mm=200.0, source_status="profile_default"), "attachment_geometry": {"exterior_face_x_mm": 5300.0, "free_edge_overhang_mm": 100.0, "parking_outline_mm": [(2075, 3075), (5375, 3075), (5375, 8875), (2075, 8875)]}}},
                 ],
             },
         },
@@ -429,7 +429,7 @@ def test_cp1_r03_muji_slim_portal_and_hip_open_glass_balcony_scene() -> None:
             "floors": [{"id": fid, "floor_number": 1, "level_z_m": 0.5, "slab_thickness_m": 0.15}],
             "rooms": [{"id": park_id, "floor_id": fid, "room_type": "parking", "status": "preliminary"}],
             "boundaries": muji_snap["architecture_geometry"]["boundaries"][:4],
-            "walls": [{"id": "w-park", "room_id": park_id, "floor_id": fid, "height_m": 2.8}],
+            "walls": [{"id": "w-park", "room_id": park_id, "floor_id": fid, "height_m": 3.2}],
             "openings": [],
             "ancillary_geometry": {
                 "roof_planes": [
@@ -441,8 +441,12 @@ def test_cp1_r03_muji_slim_portal_and_hip_open_glass_balcony_scene() -> None:
         }
 
     draft_ceil = ceiling_references(draft_defaults())
-    ok_finishes, _ = resolve_preliminary_ceiling_finishes(_park_ceiling_geom(cp), {}, (), draft_systems=draft_ceil)
-    assert len(ok_finishes) == 1 and ok_finishes[0]["material_ref"] == "ARCH-SOFFIT-V3"
+    ok_finishes, _ = resolve_preliminary_ceiling_finishes(
+        _park_ceiling_geom(cp), {"ceiling_targets_m": {"parking": 2.8}}, (), draft_systems=draft_ceil,
+    )
+    assert len(ok_finishes) == 1
+    assert ok_finishes[0]["material_ref"] == "ARCH-SOFFIT-V3"
+    assert ok_finishes[0]["height_above_floor_mm"] == pytest.approx(2800.0)
     cp_too_low = solve_declared_mono_roof(
         footprint_mm=[(1975.0, 2975.0), (5300.0, 2975.0), (5300.0, 8975.0), (1975.0, 8975.0)],
         roof_type="mono_pitch_roof", slope_deg=2.0, eave_elevation_mm=3180.0, overhang_mm=0.0,

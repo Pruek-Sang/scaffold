@@ -1778,7 +1778,8 @@ def compile_bim_3d_scene(
             attach_x_mm = attachment.get("exterior_face_x_mm")
             attach_x_m = float(attach_x_mm) / 1000.0 if attach_x_mm is not None else None
             portal_thick = 0.18
-            if ez_m < default_roof_z - 0.05:
+            cp_pitch = float(rp.get("slope_deg") or (solved.get("inputs") or {}).get("slope_deg") or 5.0)
+            if cp_pitch <= 2.5 or ez_m < default_roof_z - 0.05:
                 portal_bot = round(ez_m - 0.08, 4)
                 portal_top = round(finished_roof_z_m + 0.02, 4)
             else:
