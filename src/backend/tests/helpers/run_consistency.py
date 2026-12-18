@@ -172,7 +172,9 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         counts = {name: text.count(f"={entity}(") + text.count(f"= {entity}(") for name, entity in (
             ("door", "IFCDOOR"), ("window", "IFCWINDOW"), ("void", "IFCOPENINGELEMENT"))}
         assert (counts["door"], counts["window"]) == (kinds["door"], kinds["window"]), counts
-        return f"{len(spaces)} spaces, {counts}"
+        circles = sum(o["opening_subtype"] == "fixed_circular_infill" for o in openings.values())
+        assert text.count(",'fixed_circular_infill',") == text.count("IFCCIRCLEHOLLOWPROFILEDEF(") == circles
+        return f"{len(spaces)} spaces, {counts}, {circles} round"
 
     check("BIM-MODEL", ifc_matches)
 

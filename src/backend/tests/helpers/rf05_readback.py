@@ -124,21 +124,6 @@ async def record_viewer_input(client, headers, config, project, run, spec, case,
                    "attempt": os.environ["GITHUB_RUN_ATTEMPT"], "case": case, "canvas": canvas, "scene": scene}, stream, allow_nan=False)
 
 
-async def record_documents(client, headers, config, run, case):
-    """Keep the generated plan and quantity documents of a synthetic run for visual review."""
-    if os.getenv("GITHUB_ACTIONS") != "true" or os.getenv("RF05_VIEWER_EVIDENCE") != "1":
-        return
-    directory = Path(config.getoption("xmlpath")).resolve().parent
-    for code in ("FLR-PLAN-PDF", "BOQ-ARCH", "BOQ-ELEC", "OWNER-SUMMARY"):
-        response = await client.post(f"/api/v1/design-runs/{run}/exports/{code}", headers=headers)
-        assert response.status_code == 200, (code, response.text[:900])
-        response = await client.get(f"/api/v1/exports/{response.json()['id']}/download", headers=headers)
-        assert response.status_code == 200 and len(response.content) > 100, code
-        kind = "pdf" if response.content.startswith(b"%PDF") else "xlsx"
-        with (directory / f"document-{case}-{code}.{kind}").open("xb") as out:
-            out.write(response.content)
-
-
 def _pilot_views(config, scene, pilot):
     """Preserve matched camera parameters and PNGs from each independent database read."""
     if os.environ.get("GITHUB_ACTIONS") != "true":

@@ -1,5 +1,6 @@
 """RF03 opt-in contract. Exercise the same catalog and compiler as a real Brief."""
 
+import asyncio
 from uuid import UUID
 
 import pytest
@@ -749,7 +750,7 @@ def _assert_fixed_frame(hip, mirror, ledger, geometry):
     assert_pilot_entries(geometry)
     floors = ledger["floors"]
     assert [f["areas_m2"]["interior"] for f in floors] == pytest.approx(
-        [61.6757, 60.1532] if hip else [63.21]
+        [61.6757, 60.1442] if hip else [63.21]
     )
     assert floors[0]["areas_m2"]["carport"] == pytest.approx(31.9225 if hip else 17.7975)
     assert all(f["circulation"] == "complete" for f in floors)
@@ -759,9 +760,9 @@ def _assert_fixed_frame(hip, mirror, ledger, geometry):
     if hip:
         from app.services.calculators.roof_geometry import DECLARED_HIP_SOLVER_ID
 
-        assert rooms["BED-02"]["net_m2"] == pytest.approx(2.85 * 2.45)
-        assert rooms["LINK-02"]["net_m2"] == pytest.approx(1.4 * 2.45)
-        assert rooms["BED-04"]["net_m2"] == pytest.approx(10.7325)
+        assert rooms["BED-02"]["net_m2"] == pytest.approx(3.01 * 2.66)
+        assert rooms["LINK-02"]["net_m2"] == pytest.approx(1.24 * 2.66)
+        assert rooms["BED-04"]["net_m2"] == pytest.approx(10.525)
         assert floors[1]["areas_m2"]["terrace"] == floors[0]["areas_m2"]["carport"]
         door, = [
             o for o in geometry["openings"]
@@ -1460,14 +1461,15 @@ async def test_room_swap_recalculates_the_house_and_swaps_back(
     case, async_client: AsyncClient, auth_headers_fixture, project_factory, test_session, pytestconfig,
 ):
     from src.database.seeds.seed_standard_profiles import seed_standard_profiles
-    from tests.helpers.rf05_readback import record_documents, record_viewer_input
+    from app.services.design_runs import create_design_run
+    from tests.helpers.rf05_readback import record_viewer_input
     from tests.helpers.run_consistency import check_run_outputs, failures
     from tests.integration.test_phase28h_design_run_roundtrip import _run_design
 
     family, hand = case.split("-")
     hip, mirror = family == "hip", hand == "right"
     pair, invalid, reason = (
-        (("BED-03", "BED-04"), ("BED-02", "BED-03"), "minimum") if hip
+        (("BED-02", "BED-03"), ("LIV-01", "BED-02"), "different floors") if hip
         else (("LIV-01", "DIN-01"), ("DIN-01", "BED-02"), "private room")
     )
     project = await project_factory(name="Room swap " + case)
@@ -1491,10 +1493,17 @@ async def test_room_swap_recalculates_the_house_and_swaps_back(
         body = response.json()
         return body, {**request, **{key: body[key] for key in ("draft_id", "source_fingerprint")}}
 
-    async def commit(source, run_id, codes):
+    async def commit(source, run_id, codes, repeat=False):
         body, draft = await preview(source["id"], run_id, codes)
         assert body["status"] == "FEASIBLE", body["infeasibility_reasons"]
-        response = await call("POST", f"{base}/specs/{source['id']}/layout-commit", json=draft)
+        path = f"{base}/specs/{source['id']}/layout-commit"
+        if repeat:
+            # Two people press save at the same moment. Exactly one revision may follow.
+            answers = await asyncio.gather(*(call("POST", path, json=draft) for _ in range(2)))
+            response, loser = sorted(answers, key=lambda r: r.status_code)
+            assert loser.status_code == 409, loser.text
+        else:
+            response = await call("POST", path, json=draft)
         assert response.status_code == 201, response.text
         result = response.json()
         assert result["run_status"] == "completed", result
@@ -1504,6 +1513,10 @@ async def test_room_swap_recalculates_the_house_and_swaps_back(
         assert approved["source_run_id"] == run_id and approved["draft_id"] == draft["draft_id"]
         run = (await call("GET", f"/api/v1/design-runs/{result['design_run_id']}")).json()
         assert run["input_snapshot"]["brief_configuration"]["approved_layout"] == approved
+        previous = (await call("GET", f"/api/v1/design-runs/{run_id}")).json()
+        assert run["price_book_id"] == previous["price_book_id"]
+        for key in ("preliminary_basis", "preliminary_price_origin", "auto_panel"):
+            assert run["input_snapshot"].get(key) == previous["input_snapshot"].get(key)
         boq = await call("GET", f"/api/v1/design-runs/{run['id']}/boq")
         assert boq.status_code == 200, boq.text
         return body, draft, saved, run, boq.json()
@@ -1537,8 +1550,6 @@ async def test_room_swap_recalculates_the_house_and_swaps_back(
     await seed_standard_profiles(test_session)
     first_run, _, first_boq = await _run_design(async_client, auth_headers_fixture, project["id"], first_id)
     first = (await call("GET", f"{base}/specs/{first_id}")).json()
-    if hip:
-        await record_documents(async_client, auth_headers_fixture, pytestconfig, first_run["id"], case)
 
     # Direct row edits would leave walls, MEP and BOQ on the previous plan.
     before = await rooms()
@@ -1567,7 +1578,7 @@ async def test_room_swap_recalculates_the_house_and_swaps_back(
     assert wrong.status_code == 409 and wrong.json()["detail"]["code"] == "LAYOUT_DRAFT_MISMATCH", wrong.text
     assert await rooms() == before
 
-    body, draft, second, second_run, _ = await commit(first, first_run["id"], pair)
+    body, draft, second, second_run, _ = await commit(first, first_run["id"], pair, repeat=True)
     # The inner MUJI bay has borrowed light only. The reviewer must see that before accepting.
     for note in ("no window to the open air", "front door opens straight into"):
         assert any(note in text for text in body["warnings"]) is not hip
@@ -1584,20 +1595,33 @@ async def test_room_swap_recalculates_the_house_and_swaps_back(
     canvas = await call("GET", f"{base}/canvas-data", params={"run_id": second_run["id"]})
     assert canvas.status_code == 200, canvas.text
     swapped = f"{family}swap-{hand}"
-    if hip:
-        await record_documents(async_client, auth_headers_fixture, pytestconfig, second_run["id"], swapped)
     await record_viewer_input(
         async_client, auth_headers_fixture, pytestconfig, project["id"], second_run["id"], second["id"],
         swapped, canvas.json())
-    if not hip:
-        # Every output of the new version agrees, and the old version still reproduces its own plan.
-        ledgers = {
-            name: await check_run_outputs(
-                async_client, auth_headers_fixture, pytestconfig, test_session, project["id"], run, name, listed, pair)
-            for name, run, listed in ((case, first_run, before), (swapped, second_run, await rooms()))}
-        assert not (failed := {name: failures(ledger) for name, ledger in ledgers.items() if failures(ledger)}), failed
-
+    after = await rooms()
     _, _, third, third_run, third_boq = await commit(second, second_run["id"], pair)
+    # Every output of each version agrees, and the old versions still reproduce their own plans.
+    ledgers = {
+        name: await check_run_outputs(
+            async_client, auth_headers_fixture, pytestconfig, test_session, project["id"], run, name, listed, pair)
+        for name, run, listed in (
+            (case, first_run, before), (swapped, second_run, after), (f"{family}back-{hand}", third_run, await rooms()))}
+    assert not (failed := {name: failures(ledger) for name, ledger in ledgers.items() if failures(ledger)}), failed
+
+    async def panel(run):
+        results = (await call("GET", f"/api/v1/design-runs/{run['id']}/calc-results")).json()
+        source, = [r["output_data"]["service_panel_placement"] for r in results if r["discipline"] == "electrical"]
+        assert source["mounting_height_status"] == "derived_preliminary" and source["mounting_height_m"] > 0
+        return [source[key] for key in ("x_m", "y_m", "wall_inward_normal_xy", "mounting_height_m")]
+
+    assert await panel(first_run) == await panel(second_run) == await panel(third_run)
+    # A region chosen for the source run also prices and founds the swapped run.
+    owner = UUID(project["owner_id"])
+    ids = {"project_id": UUID(project["id"]), "spec_id": UUID(third["id"]), "user_id": owner}
+    north = await create_design_run(test_session, **ids, region_code="north")
+    child = await create_design_run(test_session, **ids, inherit_from_snapshot=north.input_snapshot)
+    assert child.input_snapshot["preliminary_basis"] == north.input_snapshot["preliminary_basis"]
+    assert child.input_snapshot["preliminary_basis"]["region"]["region_code"] == "north"
     assert axes(third) == source_axes and shell(third_run) == shell(first_run)
     assert third_boq["item_count"] == first_boq["item_count"]
     assert float(third_boq["grand_total_thb"]) == pytest.approx(float(first_boq["grand_total_thb"]), abs=0.01)
