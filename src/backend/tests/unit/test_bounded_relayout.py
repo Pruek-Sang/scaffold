@@ -95,15 +95,14 @@ def _ledger(preview: dict) -> dict:
     floors = []
     for floor in preview["floors"]:
         occupant = {r["slot_code"]: r["room_code"] for r in floor["rooms"]}
-        polygons = {r["room_code"]: box(r["x_m"], r["y_m"], r["x_m"] + r["width_m"], r["y_m"] + r["length_m"])
-                    for r in floor["rooms"]}
+        # A calculated run rounds its axes, so neighbours share exact wall lines.
+        polygons = {r["room_code"]: box(*(round(value, 4) for value in (
+            r["x_m"], r["y_m"], r["x_m"] + r["width_m"], r["y_m"] + r["length_m"]))) for r in floor["rooms"]}
         row = {
             "floor_number": floor["floor_number"],
             "ffl_m": 0.2,
             "rooms": [{"code": r["room_code"], "room_id": r["room_id"], "axis_polygon_m": [
-                [r["x_m"], r["y_m"]], [r["x_m"] + r["width_m"], r["y_m"]],
-                [r["x_m"] + r["width_m"], r["y_m"] + r["length_m"]], [r["x_m"], r["y_m"] + r["length_m"]],
-            ]} for r in floor["rooms"]],
+                list(point) for point in polygons[r["room_code"]].exterior.coords[:-1]]} for r in floor["rooms"]],
             "cuts": [{"opening_id": f"o{floor['floor_number']}-{index}", "wall_id": "w", "subtype": subtype,
                       "axis_m": _cut_axis(polygons, occupant[room], occupant.get(other)), "width_m": 0.4,
                       "sill_local_m": 0.0, "sill_wcs_m": 0.2, "head_wcs_m": 2.2,

@@ -645,12 +645,15 @@ def _check_source_openings(
     floors: list[dict[str, Any]], polygons: dict[tuple[int, str], Any], required: list[str],
 ) -> bool:
     """Every saved opening must lie on its own room edge with the size and level it declares."""
-    from shapely.geometry import LineString
+    from shapely.geometry import LineString, Polygon
 
     seen: set[str] = set()
     subtypes: Counter[str] = Counter()
     for floor in floors:
         number, level = floor["floor_number"], float(floor["ffl_m"])
+        # A window beside the flight belongs to the stair hall but stands on the stair edge.
+        stair = (floor.get("stair") or {}).get("reservation_polygon_m")
+        shaft = Polygon(stair).boundary.buffer(1e-4) if stair else Polygon()
         for cut in floor["cuts"]:
             span = LineString(cut["axis_m"])
             width, sill, bottom, top = (
@@ -660,7 +663,7 @@ def _check_source_openings(
                     or not all(math.isfinite(value) for value in (level, width, sill, bottom, top))
                     or width <= 0 or sill < 0 or top <= bottom
                     or abs(span.length - width) > 1e-3 or abs(level + sill - bottom) > 1e-4
-                    or any(span.difference(polygons[number, code].boundary.buffer(1e-4)).length > 1e-4
+                    or any(span.difference(polygons[number, code].boundary.buffer(1e-4).union(shaft)).length > 1e-4
                            for code in hosts)):
                 return False
             seen.add(cut["opening_id"])
