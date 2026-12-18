@@ -405,12 +405,14 @@ def _build_muji_spans(target_bedrooms: int, w: float, d: float, px: float, py: f
     ]
 
 
-def _build_hip_spans(target_bedrooms: int, w: float, d: float, px: float, py: float) -> tuple[
+def _build_hip_spans(
+    target_bedrooms: int, w: float, d: float, px: float, py: float, stair: tuple[float, float],
+) -> tuple[
     list[tuple[str, str, str, float, float, float, float]],
     list[tuple[str, str, str, float, float, float, float]],
 ]:
     """Build left-hand HIP 2-floor room spans (fixed-frame-1217-v1 baseline + Floor 2 candidates)."""
-    sw, sy = 2.40, 4.10
+    sw, sy = stair
     sx = round(px + sw, 4)
     rear, wet = 7.55, 8.65
     landing, upper_rear = 5.45, 8.05
@@ -617,6 +619,27 @@ class SourceLayoutMismatch(ValueError):
     """A template must never silently replace a different saved layout."""
 
 
+def _hip_stair_size(ledger: dict[str, Any] | None, width: float, bay_width: float) -> tuple[float, float]:
+    """Read the two aligned reservations, never substitute the slab void for the stair envelope."""
+    if ledger is None:
+        return 2.40, 4.10  # Unpinned template only.
+    from shapely.geometry import Polygon, box
+
+    try:
+        lower, upper = (f["stair"] for f in ledger["floors"])
+        polygon = Polygon(lower["reservation_polygon_m"])
+        x, y, right, back = polygon.bounds
+        sw, sy = round(right - x, 4), round(back - y, 4)
+        if (not lower["shaft_id"] or lower["shaft_id"] != upper["shaft_id"]
+                or not polygon.is_valid or not polygon.equals(box(x, y, right, back))
+                or not polygon.equals(Polygon(upper["reservation_polygon_m"]))
+                or not 4.0 <= sy <= 4.4 or sw <= 0 or width - bay_width - sw < 1.85 - 1e-7):
+            raise ValueError
+        return sw, sy
+    except (KeyError, TypeError, ValueError, IndexError) as exc:
+        raise SourceLayoutMismatch("Missing or inconsistent HIP stair reservation.") from exc
+
+
 def _source_room_ids(
     policy: LayoutPolicy, ledger: dict[str, Any], baseline: dict[int, list[dict[str, Any]]],
 ) -> dict[tuple[int, str], str]:
@@ -649,6 +672,8 @@ def _source_room_ids(
         if not set(policy.locked_opening_subtypes).issubset(present):
             raise SourceLayoutMismatch(mismatch)
         return ids
+    except SourceLayoutMismatch:
+        raise
     except (KeyError, TypeError, AttributeError, ValueError, IndexError) as exc:
         raise SourceLayoutMismatch(mismatch) from exc
 
@@ -706,8 +731,9 @@ def solve_bounded_relayout(
         base_floors = [(_build_muji_spans(2, w, d, px, py), 1)]
         cand_floors = [(_build_muji_spans(request.target_bedrooms, w, d, px, py), 1)]
     else:
-        bf1, bf2 = _build_hip_spans(4, w, d, px, py)
-        cf1, cf2 = _build_hip_spans(request.target_bedrooms, w, d, px, py)
+        stair = _hip_stair_size(source_ledger, w, px)
+        bf1, bf2 = _build_hip_spans(4, w, d, px, py, stair)
+        cf1, cf2 = _build_hip_spans(request.target_bedrooms, w, d, px, py, stair)
         base_floors = [(bf1, 1), (bf2, 2)]
         cand_floors = [(cf1, 1), (cf2, 2)]
 

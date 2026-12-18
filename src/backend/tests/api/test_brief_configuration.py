@@ -772,7 +772,7 @@ def _assert_fixed_frame(hip, mirror, ledger, geometry):
         for op in side:
             wall = walls[op["wall_segment_id"]]
             assert wall["segment_order"] == (2 if mirror else 4)
-            assert op["opening_type"] == "window" and not op["connects_to_room_id"]
+            assert op["opening_type"] == "window" and names[op["connects_to_room_id"]] == "PARK-01"
             assert (op["width_m"], op["height_m"], op["sill_height_m"]) == pytest.approx((.4, 1.45, .65))
             direction = 1 if mirror else -1
             centers.append(wall["start_y_m"] + direction * (op["position_along_wall_m"] + .2))

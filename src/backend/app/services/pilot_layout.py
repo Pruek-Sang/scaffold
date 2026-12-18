@@ -125,6 +125,7 @@ def _muji_parking_windows(
                 raise reject("MUJI carport window conflicts with a column or another opening.")
         result.append(DerivedOpening(
             room_id=host.room_id, wall_order=4, opening_type="window", opening_subtype="fixed",
+            connects_to_room_id=bay.room_id,
             position_along_wall_m=start, width_m=width, height_m=1.45, sill_height_m=0.65,
             source_rule="SC-1F-MUJI/carport-fixed", assembly_profile=profile,
         ))
