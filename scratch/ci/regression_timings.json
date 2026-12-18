@@ -48,6 +48,7 @@
         "tests/unit/test_layout_reviews.py::test_one_broken_pipe_check_is_named[untested-trial pipe pairs were not tested]",
         "tests/unit/test_layout_reviews.py::test_one_broken_pipe_check_is_named[no-height-trial route points have no height]",
         "tests/unit/test_layout_reviews.py::test_one_broken_pipe_check_is_named[no-study-no pipe study]",
+        "tests/unit/test_layout_reviews.py::test_drawing_review_names_new_failures_apart_from_source_gaps",
         "tests/api/test_brief_configuration.py::test_fixed_frame_readback[muji-left]",
         "tests/api/test_brief_configuration.py::test_fixed_frame_readback[muji-right]",
         "tests/api/test_brief_configuration.py::test_fixed_frame_readback[hip-left]",

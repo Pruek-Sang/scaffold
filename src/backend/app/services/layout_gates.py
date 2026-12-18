@@ -196,6 +196,24 @@ async def _pipes(db: AsyncSession, context: GateContext) -> list[str]:
     return problems
 
 
+@register_gate("DRAWINGS")
+async def _drawings(db: AsyncSession, context: GateContext) -> list[str]:
+    from app.services.cross_artifact_trace import build_document_parity
+    from app.services.drawing_review import drawing_problems, open_sheets
+    from app.services.package_bundles import _load_export_map
+
+    if context.run is None:
+        return ["No design run exists for this draft"]
+    issued = await _load_export_map(db, context.run.id)
+    parity = build_document_parity(issued)
+    packages = [issued.get("FLR-PLAN-DXF"), (await _load_export_map(db, context.source_run_id)).get("FLR-PLAN-DXF")]
+    sheets, source = (None if row is None else open_sheets(bytes(row.content or b"")) for row in packages)
+    problems, gaps = drawing_problems(sheets, source, parity)
+    if gaps and not problems:
+        raise OpenGap(gaps)
+    return problems
+
+
 async def _price_rows(db: AsyncSession, run_id: uuid.UUID) -> list[dict[str, Any]]:
     table = BOQItem
     return [dict(row) for row in (await db.execute(select(

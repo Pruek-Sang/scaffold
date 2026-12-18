@@ -1,10 +1,14 @@
 """The reviews behind the layout gates must catch one broken plan, circuit or load at a time."""
 
+import io
+import json
 from copy import deepcopy
+from zipfile import ZipFile
 
 import pytest
 from shapely.geometry import box
 
+from app.services.drawing_review import drawing_problems, open_sheets
 from app.services.electrical_review import electrical_problems, provision
 from app.services.pipe_review import pipe_problems, pipe_report
 from app.services.plan_review import corridor_problems, plan_problems
@@ -272,3 +276,21 @@ def test_one_broken_pipe_check_is_named(case, message):
         scene["pipe_axis_study"] = None
     problems, _ = pipe_problems(scene, source)
     assert any(message in text for text in problems), problems
+
+
+def test_drawing_review_names_new_failures_apart_from_source_gaps():
+    card = {"layout_name": "ROOF-PLAN", "semantic_presence_verdict": "FAIL",
+            "criteria": [{"name": "no_unresolved_source_markers", "pass": False}, {"name": "title", "pass": True}]}
+    passed = {**card, "layout_name": "SITE", "semantic_presence_verdict": "PASS"}
+    content = io.BytesIO()
+    with ZipFile(content, "w") as archive:
+        archive.writestr("proofs/drawing_sheet_scorecards.json", json.dumps({"scorecards": [card, passed]}))
+    sheets = open_sheets(content.getvalue())
+    assert sheets == {"ROOF-PLAN": ["no_unresolved_source_markers"]}
+    parity = {"errors": [], "checks": [{}]}
+    problems, gaps = drawing_problems(sheets, sheets, parity)
+    assert problems == [] and len(gaps) == 1
+    broken, _ = drawing_problems({**sheets, "SITE": ["title"]}, sheets, parity)
+    assert broken == ["Sheet SITE newly fails title"]
+    assert drawing_problems(sheets, sheets, {"errors": ["missing export SLD"], "checks": []})[0] == ["missing export SLD"]
+    assert drawing_problems(None, None, {"errors": [], "checks": []})[0]
