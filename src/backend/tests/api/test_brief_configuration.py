@@ -287,6 +287,20 @@ def _muji_turn(mirror):
     }
 
 
+def _pilot_turn(hip, mirror):
+    payload = _muji_turn(mirror)
+    if hip:
+        payload["input"]["content"] = (
+            "2 floor house 4 bedrooms 3 bathrooms land 88 sq.wah width 16 m "
+            "depth 22 m facing south north aligns with front budget 5 million "
+            "6 people parking 2 cars architecture electrical sanitary structural BOQ"
+        )
+        payload["configuration"]["fields"]["program.parking_count"] = 2
+        payload["pilot_layout"]["archetype_id"] = "SC-2F-HIP"
+    payload["reference"] = {k: payload["pilot_layout"][k] for k in ("archetype_id", "catalog_version")}
+    return payload
+
+
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("auto_apply_migrations")
 async def test_muji_low_vehicle_opening_is_a_design_conflict(
@@ -821,17 +835,8 @@ async def _frame_readback(
     hip, mirror = case.startswith("hip-"), case.endswith("-right")
     project = await project_factory(name="Isolated frame comparison " + case)
     root = f"/api/v1/brief/projects/{project['id']}"
-    payload = _muji_turn(mirror)
-    if hip:
-        payload["input"]["content"] = (
-            "2 floor house 4 bedrooms 3 bathrooms land 88 sq.wah width 16 m "
-            "depth 22 m facing south north aligns with front budget 5 million "
-            "6 people parking 2 cars architecture electrical sanitary structural BOQ"
-        )
-        payload["configuration"]["fields"]["program.parking_count"] = 2
-        payload["pilot_layout"]["archetype_id"] = "SC-2F-HIP"
+    payload = _pilot_turn(hip, mirror)
     pilot = payload["pilot_layout"]
-    payload["reference"] = {k: pilot[k] for k in ("archetype_id", "catalog_version")}
     pilot.update(frame_study="fixed-frame-1217-v1" if fixed else "facade-1217-v1",
                  footprint_width_m=10.5 if fixed else (12.0 if hip else 11.5),
                  footprint_depth_m=11.0 if hip else 10.5)
@@ -1450,20 +1455,25 @@ async def test_kaze_k1_multiview_reference_preview_turns_spec_and_negative_guard
 
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("auto_apply_migrations")
-@pytest.mark.parametrize("mirror", [False, True])
-async def test_muji_layout_commit_recalculates_and_preserves_the_source(
-    mirror, async_client: AsyncClient, auth_headers_fixture, project_factory, test_session, pytestconfig,
+@pytest.mark.parametrize("case", ["muji-left", "muji-right", "hip-left", "hip-right"])
+async def test_room_swap_recalculates_the_house_and_swaps_back(
+    case, async_client: AsyncClient, auth_headers_fixture, project_factory, test_session, pytestconfig,
 ):
     from src.database.seeds.seed_standard_profiles import seed_standard_profiles
-    from tests.helpers.rf05_readback import record_viewer_input
+    from tests.helpers.rf05_readback import record_documents, record_viewer_input
     from tests.integration.test_phase28h_design_run_roundtrip import _run_design
 
-    project = await project_factory(name="MUJI layout commit")
+    family, hand = case.split("-")
+    hip, mirror = family == "hip", hand == "right"
+    pair, invalid, reason = (
+        (("BED-03", "BED-04"), ("BED-02", "BED-03"), "minimum") if hip
+        else (("LIV-01", "DIN-01"), ("DIN-01", "BED-02"), "private room")
+    )
+    project = await project_factory(name="Room swap " + case)
     base = f"/api/v1/projects/{project['id']}"
-    payload = _muji_turn(mirror)
-    payload["reference"] = REFERENCE
+    payload = _pilot_turn(hip, mirror)
     payload["pilot_layout"].update(
-        frame_study="fixed-frame-1217-v1", footprint_width_m=10.5, footprint_depth_m=10.5)
+        frame_study="fixed-frame-1217-v1", footprint_width_m=10.5, footprint_depth_m=11.0 if hip else 10.5)
 
     async def call(method, path, **kwargs):
         return await async_client.request(method, path, headers=auth_headers_fixture, **kwargs)
@@ -1473,26 +1483,64 @@ async def test_muji_layout_commit_recalculates_and_preserves_the_source(
         assert response.status_code == 200, response.text
         return {r["room_code"]: r for r in response.json()["items"]}
 
-    async def preview(spec_id, bedrooms):
-        response = await call("POST", f"{base}/specs/{spec_id}/layout-preview", json={"target_bedrooms": bedrooms})
-        assert response.status_code == 200 and response.json()["status"] == "FEASIBLE", response.text
-        return {"target_bedrooms": bedrooms,
-                **{key: response.json()[key] for key in ("draft_id", "source_fingerprint")}}
+    async def preview(spec_id, run_id, codes):
+        request = {"swap": list(codes), "source_run_id": run_id}
+        response = await call("POST", f"{base}/specs/{spec_id}/layout-preview", json=request)
+        assert response.status_code == 200, response.text
+        body = response.json()
+        return body, {**request, **{key: body[key] for key in ("draft_id", "source_fingerprint")}}
+
+    async def commit(source, run_id, codes):
+        body, draft = await preview(source["id"], run_id, codes)
+        assert body["status"] == "FEASIBLE", body["infeasibility_reasons"]
+        response = await call("POST", f"{base}/specs/{source['id']}/layout-commit", json=draft)
+        assert response.status_code == 201, response.text
+        result = response.json()
+        assert result["run_status"] == "completed", result
+        assert result["version"] == source["version"] + 1 and result["source_spec_id"] == source["id"]
+        saved = (await call("GET", f"{base}/specs/{result['spec_id']}")).json()
+        approved = saved["spec_json"]["brief_configuration"]["approved_layout"]
+        assert approved["source_run_id"] == run_id and approved["draft_id"] == draft["draft_id"]
+        run = (await call("GET", f"/api/v1/design-runs/{result['design_run_id']}")).json()
+        assert run["input_snapshot"]["brief_configuration"]["approved_layout"] == approved
+        boq = await call("GET", f"/api/v1/design-runs/{run['id']}/boq")
+        assert boq.status_code == 200, boq.text
+        return body, draft, saved, run, boq.json()
 
     def axes(spec):
-        floor, = spec["brief_configuration"]["pilot_area_ledger"]["floors"]
-        return {r["code"]: r["axis_polygon_m"] for r in floor["rooms"]}
+        floors = spec["spec_json"]["brief_configuration"]["pilot_area_ledger"]["floors"]
+        assert {f["circulation"] for f in floors} == {"complete"}
+        return {r["code"]: r["axis_polygon_m"] for f in floors for r in f["rooms"]}
+
+    def shell(run):
+        """Every opening, column and roof plane in plan, without row or room IDs."""
+        geometry = run["input_snapshot"]["architecture_geometry"]
+        walls = {w["id"]: w for w in geometry["walls"]}
+        openings = []
+        for op in geometry["openings"]:
+            wall = walls[op["wall_segment_id"]]
+            values = [wall[k] for k in ("start_x_m", "start_y_m", "end_x_m", "end_y_m")]
+            values += [op[k] for k in ("position_along_wall_m", "width_m", "height_m", "sill_height_m")]
+            openings.append([op["opening_type"], str(op["opening_subtype"]),
+                             *(None if v is None else round(float(v), 4) for v in values)])
+        ancillary = geometry["ancillary_geometry"]
+        columns = [[round(float(c[k]), 4) for k in ("x_m", "y_m")] for c in ancillary["columns_v2"]]
+        roof = [[p["plane_label"], *(round(float(p[k]), 4) for k in (
+            "slope_deg", "ridge_elevation_m", "eave_elevation_m"))] for p in ancillary["roof_planes"]]
+        assert openings and columns and roof
+        return sorted(openings, key=str), sorted(columns), sorted(roof)
 
     response = await call("POST", f"/api/v1/brief/projects/{project['id']}/turns", json=payload)
     assert response.status_code == 201, response.text
     first_id = response.json()["spec_id"]
     await seed_standard_profiles(test_session)
-    first_run, _, _ = await _run_design(async_client, auth_headers_fixture, project["id"], first_id)
+    first_run, _, first_boq = await _run_design(async_client, auth_headers_fixture, project["id"], first_id)
     first = (await call("GET", f"{base}/specs/{first_id}")).json()
+    await record_documents(async_client, auth_headers_fixture, pytestconfig, first_run["id"], case)
 
     # Direct row edits would leave walls, MEP and BOQ on the previous plan.
     before = await rooms()
-    room = before["BED-01"]
+    room = before[pair[0]]
     for denied in (
         await call("PATCH", f"{base}/rooms/{room['id']}", json={"width_m": 5}),
         await call("DELETE", f"{base}/rooms/{room['id']}"),
@@ -1505,70 +1553,46 @@ async def test_muji_layout_commit_recalculates_and_preserves_the_source(
                           json={"edits": {"brief_configuration.approved_layout": {}}})
     assert smuggled.status_code == 409, smuggled.text
 
-    draft = await preview(first_id, 2)
+    # A pair that breaks a shared rule gives its reason and changes nothing.
+    body, draft = await preview(first_id, first_run["id"], invalid)
+    assert body["status"] == "INFEASIBLE" and "escalation_options" not in body
+    assert any(reason in text for text in body["infeasibility_reasons"]), body["infeasibility_reasons"]
+    refused = await call("POST", f"{base}/specs/{first_id}/layout-commit", json=draft)
+    assert refused.status_code == 409 and refused.json()["detail"]["code"] == "LAYOUT_NOT_FEASIBLE", refused.text
+    _, draft = await preview(first_id, first_run["id"], pair)
     wrong = await call("POST", f"{base}/specs/{first_id}/layout-commit",
                        json={**draft, "source_fingerprint": "0" * 64})
     assert wrong.status_code == 409 and wrong.json()["detail"]["code"] == "LAYOUT_DRAFT_MISMATCH", wrong.text
     assert await rooms() == before
 
-    committed = await call("POST", f"{base}/specs/{first_id}/layout-commit", json=draft)
-    assert committed.status_code == 201, committed.text
-    result = committed.json()
-    assert result["run_status"] == "completed", result
-    assert result["version"] == first["version"] + 1 and result["source_spec_id"] == first_id
-    second = (await call("GET", f"{base}/specs/{result['spec_id']}")).json()
-    approved = second["spec_json"]["brief_configuration"]["approved_layout"]
-    assert approved["source_spec_id"] == first_id and approved["draft_id"] == draft["draft_id"]
-    assert axes(second["spec_json"]) == axes(first["spec_json"])
-    run = (await call("GET", f"/api/v1/design-runs/{result['design_run_id']}")).json()
-    assert run["id"] != first_run["id"]
-    assert run["input_snapshot"]["brief_configuration"]["approved_layout"] == approved
-
+    body, draft, second, second_run, _ = await commit(first, first_run["id"], pair)
+    # The inner MUJI bay has borrowed light only. The reviewer must see that before accepting.
+    assert any("no window to the open air" in text for text in body["warnings"]) is not hip
+    source_axes = axes(first)
+    assert axes(second) == {
+        **source_axes, pair[0]: source_axes[pair[1]], pair[1]: source_axes[pair[0]]}
+    assert shell(second_run) == shell(first_run)
+    assert {c: r["room_type"] for c, r in (await rooms()).items()} == {
+        c: r["room_type"] for c, r in before.items()}
     stale = await call("POST", f"{base}/specs/{first_id}/layout-commit", json=draft)
     assert stale.status_code == 409, stale.text
-    kept = (await call("GET", f"{base}/specs/{first_id}")).json()
-    assert kept["spec_json"] == first["spec_json"] and not kept["is_latest"]
-    assert (await call("GET", f"/api/v1/design-runs/{first_run['id']}")).json() == first_run
-
-    # 2 to 3 to 2 bedrooms. Every commit is a new revision with its own completed run.
-    async def commit(source, bedrooms):
-        response = await call("POST", f"{base}/specs/{source['id']}/layout-commit",
-                              json=await preview(source["id"], bedrooms))
-        assert response.status_code == 201, response.text
-        body = response.json()
-        assert body["run_status"] == "completed", body
-        assert body["version"] == source["version"] + 1
-        saved = (await call("GET", f"{base}/specs/{body['spec_id']}")).json()
-        count = saved["spec_json"]["program"]["bedroom_count"]
-        assert (count["value"] if isinstance(count, dict) else count) == bedrooms
-        return saved, (await call("GET", f"/api/v1/design-runs/{body['design_run_id']}")).json()
-
-    third, third_run = await commit(second, 3)
-    placed = await rooms()
-    assert placed.keys() == (before.keys() - {"DIN-01"}) | {"BED-03", "LINK-01"}
-    assert axes(third["spec_json"]).keys() == placed.keys()
-    ys = [y for _, y in axes(third["spec_json"])["BED-03"]]
-    assert max(ys) - min(ys) == pytest.approx(3.36)
-    ledger = third["spec_json"]["brief_configuration"]["pilot_area_ledger"]["floors"][0]
-    assert next(r["net_m2"] for r in ledger["rooms"] if r["code"] == "BED-03") == pytest.approx(8.025)
-    assert ledger["circulation"] == "complete"
-    geometry = third_run["input_snapshot"]["architecture_geometry"]
-    names = {r["id"]: r["room_code"] for r in geometry["rooms"]}
-    assert set(names.values()) == placed.keys()
-    assert sorted(names[o["room_id"]] for o in geometry["openings"]
-                  if o["opening_subtype"] == "fixed") == ["BED-03", "BED-03", "LIV-01"]
-    canvas = await call("GET", f"{base}/canvas-data", params={"run_id": third_run["id"]})
+    unpinned = await call("POST", f"{base}/specs/{second['id']}/layout-preview", json={})
+    assert unpinned.status_code == 409, unpinned.text
+    canvas = await call("GET", f"{base}/canvas-data", params={"run_id": second_run["id"]})
     assert canvas.status_code == 200, canvas.text
+    swapped = f"{family}swap-{hand}"
+    await record_documents(async_client, auth_headers_fixture, pytestconfig, second_run["id"], swapped)
     await record_viewer_input(
-        async_client, auth_headers_fixture, pytestconfig, project["id"], third_run["id"], third["id"],
-        "muji3-right" if mirror else "muji3-left", canvas.json())
+        async_client, auth_headers_fixture, pytestconfig, project["id"], second_run["id"], second["id"],
+        swapped, canvas.json())
 
-    fourth, fourth_run = await commit(third, 2)
-    assert axes(fourth["spec_json"]) == axes(first["spec_json"])
-    assert (await rooms()).keys() == before.keys()
-    assert len({first_run["id"], run["id"], third_run["id"], fourth_run["id"]}) == 4
-    for source in (first, second, third):
+    _, _, third, third_run, third_boq = await commit(second, second_run["id"], pair)
+    assert axes(third) == source_axes and shell(third_run) == shell(first_run)
+    assert third_boq["item_count"] == first_boq["item_count"]
+    assert float(third_boq["grand_total_thb"]) == pytest.approx(float(first_boq["grand_total_thb"]), abs=0.01)
+    assert len({first_run["id"], second_run["id"], third_run["id"]}) == 3
+    for source in (first, second):
         kept = (await call("GET", f"{base}/specs/{source['id']}")).json()
         assert kept["spec_json"] == source["spec_json"] and not kept["is_latest"]
-    for source in (first_run, run, third_run):
+    for source in (first_run, second_run):
         assert (await call("GET", f"/api/v1/design-runs/{source['id']}")).json() == source

@@ -65,19 +65,21 @@ class SpecLayoutPreviewRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    target_bedrooms: int = Field(..., ge=1, le=8)
+    swap: Optional[tuple[str, str]] = Field(
+        default=None, description="Two room codes of the source run that exchange positions.")
+    target_bedrooms: Optional[int] = Field(default=None, ge=1, le=8)
     target_bathrooms: Optional[int] = Field(default=None, ge=1, le=6)
     target_parking_count: Optional[int] = Field(default=None, ge=0, le=4)
     mirror_x: Optional[bool] = None
     source_run_id: Optional[str] = None
-    lot_width_m: Optional[float] = Field(default=None, gt=0.0)
-    lot_depth_m: Optional[float] = Field(default=None, gt=0.0)
     request_sequence: int = Field(default=1, ge=1)
 
 
 class SpecLayoutCommitRequest(SpecLayoutPreviewRequest):
     """The same request that produced the reviewed preview, plus the identity of that preview."""
 
+    swap: tuple[str, str]
+    source_run_id: str
     draft_id: uuid.UUID
     source_fingerprint: str = Field(..., pattern=r"^[0-9a-f]{64}$")
 

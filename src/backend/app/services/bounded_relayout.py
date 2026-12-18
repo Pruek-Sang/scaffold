@@ -1,7 +1,8 @@
 """Bounded architectural room re-layout inside company-approved envelopes (#139 / CP2).
 
 Discipline: Architecture (room program, bounded re-layout policy, and external proposal intake).
-Uses the existing OR-Tools CP-SAT solver (`place_fixed_rooms`) with locked elements held fixed
+The only supported change is a swap of two rooms. Room spans, walls and openings stay where the
+calculated source run has them. Only the occupants change. Uses the existing OR-Tools CP-SAT solver (`place_fixed_rooms`) with locked elements held fixed
 via `ProtectedLayoutConstraints`. A feasible rectangle layout does not establish that
 openings, furniture or circulation are valid for the changed model.
 """
@@ -23,6 +24,15 @@ from app.services.calculators.bounded_room_layout import (
     place_fixed_rooms,
 )
 from app.services.calculators.layout_engine import RoomLayout
+from app.services.calculators.opening_layout import (
+    CARPORT_OPEN_SIDE_SUBTYPE,
+    CASED_OPENING_SUBTYPE,
+    ENTRY_ROOM_TYPES,
+    PRIVATE_TRANSIT_TYPES,
+    VEHICLE_OPEN_FRONT_SUBTYPE,
+    WINDOW_ROOM_TYPES,
+    evaluate_public_circulation_connections,
+)
 from app.services.calculators.protected_layout_constraints import (
     ProtectedLayoutConstraints,
 )
@@ -32,6 +42,15 @@ WALL_THICKNESS_M = 0.15
 THAI_MIN_BEDROOM_CLEAR_WIDTH_M = 2.50
 THAI_MIN_BEDROOM_NET_AREA_M2 = 8.0
 THAI_MIN_CORRIDOR_CLEAR_WIDTH_M = 0.90
+
+STAIR_PASSAGE_SUBTYPE = "stair_passage"
+DOOR_SUBTYPES = frozenset({"single_swing", "entry_single_swing", CASED_OPENING_SUBTYPE})
+OPEN_SIDE_SUBTYPES = frozenset({
+    CARPORT_OPEN_SIDE_SUBTYPE, VEHICLE_OPEN_FRONT_SUBTYPE, STAIR_PASSAGE_SUBTYPE, "terrace_open_side",
+})
+
+# Room code, name, type, then left, front, right and back in metres.
+Span = tuple[str, str, str, float, float, float, float]
 
 
 class EditableZone(BaseModel):
@@ -108,14 +127,13 @@ class LayoutChangeRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    target_bedrooms: int = Field(..., ge=1, le=8)
+    swap: tuple[str, str] | None = None
+    target_bedrooms: int | None = Field(default=None, ge=1, le=8)
     target_bathrooms: int | None = Field(default=None, ge=1, le=6)
     target_parking_count: int | None = Field(default=None, ge=0, le=4)
     mirror_x: bool | None = None
     source_run_id: str | None = None
     source_revision_id: str | None = None
-    lot_width_m: float | None = Field(default=None, gt=0.0)
-    lot_depth_m: float | None = Field(default=None, gt=0.0)
     request_sequence: int = Field(default=1, ge=1)
 
 
@@ -290,8 +308,8 @@ def default_company_layout_policy(
             parking_side=parking_side,
             envelope_width_m=width,
             envelope_depth_m=depth,
-            min_bedrooms=1,
-            max_bedrooms=3,
+            min_bedrooms=2,
+            max_bedrooms=2,
             allowed_bathrooms=[2],
             allowed_parking_counts=[1],
             locked_room_codes=["PARK-01", "BED-01", "HALL-01", "KIT-01", "UTL-01", "BATH-01", "BATH-02"],
@@ -304,9 +322,6 @@ def default_company_layout_policy(
                     y_min_m=0.60,
                     x_max_m=round(width - WALL_THICKNESS_M, 4),
                     y_max_m=7.00,
-                    # The owner-selected 3BR partition at Y=3.64 clears all three
-                    # carport lights but does not sit on the default 50 mm step.
-                    step_m=0.01,
                 )
             ],
         )
@@ -318,7 +333,7 @@ def default_company_layout_policy(
         envelope_width_m=width,
         envelope_depth_m=depth,
         min_bedrooms=4,
-        max_bedrooms=5,
+        max_bedrooms=4,
         allowed_bathrooms=[3],
         allowed_parking_counts=[2],
         locked_room_codes=[
@@ -343,84 +358,31 @@ def _room_net_area_m2(width_m: float, length_m: float) -> float:
     return round(max(0.0, width_m - WALL_THICKNESS_M) * max(0.0, length_m - WALL_THICKNESS_M), 4)
 
 
-def _build_muji_spans(target_bedrooms: int, w: float, d: float, px: float, py: float) -> list[tuple[str, str, str, float, float, float, float]]:
-    """Build candidate left-hand MUJI room spans inside fixed-frame axes (w=10.35, d=10.35)."""
+def _build_muji_spans(w: float, d: float, px: float, py: float) -> list[Span]:
+    """Return the left-hand fixed-frame-1217-v1 MUJI plan."""
     wet, hall = 8.2, 7.0
     mid = round(w - 3.3, 4)
     split = round(w - 3.6, 4)
     recess = 0.6
-    base_locked = [
+    public_split = (recess + hall) / 2.0
+    return [
         ("PARK-01", "Parking", "parking", 0.0, 0.0, px, py),
+        ("LIV-01", "Living Room", "living_room", px, recess, mid, public_split),
+        ("DIN-01", "Dining Room", "dining_room", px, public_split, mid, hall),
         ("BED-01", "Bedroom 1", "bedroom", mid, 0.0, w, 3.5),
+        ("BED-02", "Bedroom 2", "bedroom", mid, 3.5, w, hall),
         ("HALL-01", "Hallway Floor 1", "hallway", px, hall, w, wet),
         ("KIT-01", "Kitchen", "kitchen", px, wet, round(split - 1.25, 4), d),
         ("UTL-01", "Utility", "utility", round(split - 1.25, 4), wet, split, d),
         ("BATH-01", "Bathroom 1", "bathroom", split, wet, round(w - 1.8, 4), d),
         ("BATH-02", "Bathroom 2", "bathroom", round(w - 1.8, 4), wet, w, d),
     ]
-    if target_bedrooms == 1:
-        # 1 BR draft: keep front LIV-01 + circular-window BED-01 locked; open expanded dining/lounge across rear bay.
-        return [
-            base_locked[0],
-            ("LIV-01", "Living Room", "living_room", px, recess, mid, 3.5),
-            ("DIN-01", "Dining Lounge", "dining_room", px, 3.5, w, hall),
-            *base_locked[1:],
-        ]
-    if target_bedrooms == 2:
-        # Exact fixed-frame-1217-v1 baseline
-        public_split = (recess + hall) / 2.0
-        return [
-            base_locked[0],
-            ("LIV-01", "Living Room", "living_room", px, recess, mid, public_split),
-            ("DIN-01", "Dining Room", "dining_room", px, public_split, mid, hall),
-            base_locked[1],
-            ("BED-02", "Bedroom 2", "bedroom", mid, 3.5, w, hall),
-            *base_locked[2:],
-        ]
-    if target_bedrooms == 3:
-        # 3 BR inside fixed 10.50x10.50 frame:
-        # - Keeps PARK-01, front LIV-01 wall (Y=0.60), front circular-window BED-01, BED-02, X=7.05 column line,
-        #   HALL-01, and entire rear wet core locked.
-        # - Adds BED-03 (2.65 x 3.36 axis => 2.50 x 3.21 = 8.025 m2 net >= 8.0 m2 & 2.50 m clear width)
-        #   plus independent corridor LINK-01 (1.10 x 3.36 axis => 0.95 m clear width >= 0.90 m).
-        # - The front partition sits at Y=3.64. The first carport light ends at Y=3.43 and
-        #   needs a 0.20 m return in the living room. The second needs BED-03 to start by Y=3.83.
-        #   Structure and MEP at this line still need engineering review.
-        partition = 3.64
-        link_x = round(mid - 1.10, 4)  # 5.95 m => BED-03 width = 2.65 m, LINK-01 width = 1.10 m
-        return [
-            base_locked[0],
-            ("LIV-01", "Living & Dining", "living_room", px, recess, mid, partition),
-            ("BED-03", "Bedroom 3", "bedroom", px, partition, link_x, hall),
-            ("LINK-01", "Central Corridor", "hallway", link_x, partition, mid, hall),
-            base_locked[1],
-            ("BED-02", "Bedroom 2", "bedroom", mid, 3.5, w, hall),
-            *base_locked[2:],
-        ]
-    # 4+ bedrooms cannot fit inside 10.50x10.50 with Thai min 2.50m clear width & 8.0m2 net area;
-    # still construct requested candidate so CP-SAT proves infeasibility formally.
-    extra = [
-        (f"BED-{idx:02d}", f"Bedroom {idx}", "bedroom", px, 3.5, round(px + 2.65, 4), hall)
-        for idx in range(3, target_bedrooms + 1)
-    ]
-    return [
-        base_locked[0],
-        ("LIV-01", "Living & Dining", "living_room", px, recess, mid, 3.5),
-        ("LINK-01", "Central Corridor", "hallway", round(mid - 1.10, 4), 3.5, mid, hall),
-        base_locked[1],
-        ("BED-02", "Bedroom 2", "bedroom", mid, 3.5, w, hall),
-        *extra,
-        *base_locked[2:],
-    ]
 
 
 def _build_hip_spans(
-    target_bedrooms: int, w: float, d: float, px: float, py: float, stair: tuple[float, float],
-) -> tuple[
-    list[tuple[str, str, str, float, float, float, float]],
-    list[tuple[str, str, str, float, float, float, float]],
-]:
-    """Build left-hand HIP 2-floor room spans (fixed-frame-1217-v1 baseline + Floor 2 candidates)."""
+    w: float, d: float, px: float, py: float, stair: tuple[float, float],
+) -> tuple[list[Span], list[Span]]:
+    """Return the left-hand fixed-frame-1217-v1 HIP plan for both floors."""
     sw, sy = stair
     sx = round(px + sw, 4)
     rear, wet = 7.55, 8.65
@@ -450,15 +412,11 @@ def _build_hip_spans(
         ("BATH-03", "Bathroom 3", "bathroom", 4.45, upper_rear, bath_end, d),
         ("BED-04", "Bedroom 4", "bedroom", bath_end, upper_rear, w, d),
     ]
-    if target_bedrooms > 4:
-        for idx in range(5, target_bedrooms + 1):
-            # Minimum legal bedroom footprint (2.65 x 3.20 axis => 2.50 x 3.05 = 7.625 m2; 2.65 x 3.35 => 8.375 m2)
-            floor2.append((f"BED-{idx:02d}", f"Bedroom {idx}", "bedroom", px, landing, round(px + 2.65, 4), round(landing + 3.35, 4)))
     return floor1, floor2
 
 
 def _verify_floor_with_cpsat(
-    spans: list[tuple[str, str, str, float, float, float, float]],
+    spans: list[Span],
     *,
     archetype_id: str,
     floor_number: int,
@@ -467,7 +425,7 @@ def _verify_floor_with_cpsat(
     locked_codes: frozenset[str],
     baseline: dict[str, tuple[float, float, float, float]],
     public_access: bool,
-) -> tuple[list[RoomLayout], list[tuple[str, str, str, float, float, float, float]]]:
+) -> tuple[list[RoomLayout], list[Span]]:
     """Run OR-Tools CP-SAT `place_fixed_rooms` to verify non-overlap, containment, and access."""
     fid = uuid.uuid5(uuid.NAMESPACE_URL, f"{archetype_id}/{floor_number}")
     rooms: list[RoomLayout] = []
@@ -491,7 +449,8 @@ def _verify_floor_with_cpsat(
         fixed_rooms=fixed_rooms,
         internal_apertures=(),
         exterior_apertures=(),
-        exterior_entry_rooms=frozenset({uuid.uuid5(fid, "LIV-01")}) if public_access else frozenset(),
+        # The carport touches the plot edge and is the public root of a recessed front.
+        exterior_entry_rooms=frozenset(),
     )
     coords = place_fixed_rooms(
         rooms,
@@ -504,7 +463,7 @@ def _verify_floor_with_cpsat(
         parking_side="left",
     )
     solved_rooms: list[RoomLayout] = []
-    solved_spans: list[tuple[str, str, str, float, float, float, float]] = []
+    solved_spans: list[Span] = []
     for rm, (sx, sy) in zip(rooms, coords, strict=True):
         code, rtype = code_by_id[rm.room_id]
         srm = replace(rm, x=round(sx, 4), y=round(sy, 4))
@@ -514,8 +473,8 @@ def _verify_floor_with_cpsat(
 
 
 def _check_changes(
-    original: list[tuple[str, str, str, float, float, float, float]],
-    candidate: list[tuple[str, str, str, float, float, float, float]],
+    original: list[Span],
+    candidate: list[Span],
     locked: frozenset[str],
     zones: list[EditableZone],
     width: float,
@@ -555,8 +514,78 @@ def _check_changes(
     return errors
 
 
+def _move_to(row: Span, target: Span) -> Span:
+    """Keep the room code, name and type. Take the other room's span."""
+    return (row[0], row[1], row[2], target[3], target[4], target[5], target[6])
+
+
+def _net_area(span: Span) -> float:
+    return _room_net_area_m2(round(span[5] - span[3], 4), round(span[6] - span[4], 4))
+
+
+def _check_swapped_openings(
+    floor_number: int,
+    kinds: dict[str, str],
+    occupant: dict[str, str],
+    cuts: list[dict[str, Any]],
+) -> tuple[list[str], list[str]]:
+    """Read the source doors and windows with the two occupants exchanged.
+
+    `cuts` name the rooms of the calculated source. No opening moves, so every
+    rule is about who now stands behind it.
+    """
+    reasons: list[str] = []
+    warnings: list[str] = []
+    links: list[tuple[str, str | None]] = []
+    open_links: dict[str, set[str]] = {}
+    stair_rooms: set[str] = set()
+    daylight_before: set[str] = set()
+    for cut in cuts:
+        old, old_other = str(cut["room"]), cut.get("connects_to")
+        room = occupant.get(old, old)
+        other = None if old_other is None else occupant.get(old_other, old_other)
+        subtype = cut["subtype"]
+        if subtype == STAIR_PASSAGE_SUBTYPE:
+            stair_rooms.add(room)
+        if subtype in DOOR_SUBTYPES:
+            links.append((room, other))
+            if subtype == CASED_OPENING_SUBTYPE and other is not None:
+                open_links.setdefault(room, set()).add(other)
+                open_links.setdefault(other, set()).add(room)
+                for code in (room, other):
+                    if kinds[code] in PRIVATE_TRANSIT_TYPES:
+                        reasons.append(f"{code}: the passage to this position has no door")
+        elif subtype not in OPEN_SIDE_SUBTYPES:
+            if room != old and kinds[room] not in WINDOW_ROOM_TYPES:
+                reasons.append(f"{room}: cannot take the window at this position")
+            if other is None:
+                daylight_before.add(old)
+    daylight_after = {occupant.get(code, code) for code in daylight_before}
+    for code in sorted((daylight_before - daylight_after) & set(occupant)):
+        warnings.append(f"{code}: no window to the open air in the new position. Review light and ventilation")
+    for room, other in links:
+        # An open passage makes two public rooms one space, so either side may hold the front door.
+        if other is None and not any(
+            kinds[code] in ENTRY_ROOM_TYPES for code in {room} | open_links.get(room, set())
+        ):
+            reasons.append(f"{room}: the front door cannot open into this room type")
+        if other is None and kinds[room] in PRIVATE_TRANSIT_TYPES:
+            reasons.append(f"{room}: the front door would open into a private room")
+    ids = {code: uuid.uuid5(uuid.NAMESPACE_OID, code) for code in kinds}
+    circulation = evaluate_public_circulation_connections(
+        {ids[code]: kind for code, kind in kinds.items()},
+        [(ids[room], None if other is None else ids[other]) for room, other in links],
+        floor_number=floor_number,
+        stair_access_rooms=frozenset(ids[code] for code in stair_rooms) if stair_rooms else None,
+    )
+    if circulation.status != "complete":
+        blocked = sorted(code for code, rid in ids.items() if rid in circulation.blocked_room_ids)
+        reasons.append("No public way without crossing a private room to: " + (", ".join(blocked) or "this floor"))
+    return list(dict.fromkeys(reasons)), warnings
+
+
 def _check_room_minimums(
-    spans: list[tuple[str, str, str, float, float, float, float]],
+    spans: list[Span],
     zones: list[EditableZone],
     baseline_spans_left: dict[str, tuple[float, float, float, float]],
 ) -> tuple[list[str], list[str]]:
@@ -588,7 +617,7 @@ def _check_room_minimums(
 
 
 def _serialize_floor_rooms(
-    spans: list[tuple[str, str, str, float, float, float, float]],
+    spans: list[Span],
     *,
     archetype_id: str,
     floor_number: int,
@@ -596,6 +625,7 @@ def _serialize_floor_rooms(
     mirror_x: bool,
     locked_codes: frozenset[str],
     baseline_map: dict[str, tuple[float, float, float, float]],
+    slots: dict[str, str],
 ) -> list[dict[str, Any]]:
     fid = uuid.uuid5(uuid.NAMESPACE_URL, f"{archetype_id}/{floor_number}")
     result: list[dict[str, Any]] = []
@@ -613,6 +643,8 @@ def _serialize_floor_rooms(
             "name": name,
             "room_type": rtype,
             "floor_number": floor_number,
+            # The template room whose span, walls and openings this room now uses.
+            "slot_code": slots[code],
             "x_m": rx0,
             "y_m": round(y0, 4),
             "width_m": rw,
@@ -649,9 +681,10 @@ def _hip_stair_size(ledger: dict[str, Any] | None, width: float, bay_width: floa
         raise SourceLayoutMismatch("Missing or inconsistent HIP stair reservation.") from exc
 
 
-def _source_room_ids(
+def _source_rooms(
     policy: LayoutPolicy, ledger: dict[str, Any], baseline: dict[int, list[dict[str, Any]]],
-) -> dict[tuple[int, str], str]:
+) -> tuple[dict[tuple[int, str], str], dict[int, dict[str, str]]]:
+    """Return the saved room IDs and the template position each room occupies in that run."""
     from shapely.geometry import Polygon, box
 
     mismatch = "Saved room axes or locked openings do not match the selected pilot."
@@ -669,18 +702,27 @@ def _source_room_ids(
             raise SourceLayoutMismatch(mismatch)
         origin_x = min(poly.bounds[0] for poly in polygons.values())
         origin_y = min(poly.bounds[1] for poly in polygons.values())
+        slots: dict[int, dict[str, str]] = {}
         for number, rows in baseline.items():
-            for r in rows:
-                poly = polygons[number, r["room_code"]]
-                x, y = origin_x + r["x_m"], origin_y + r["y_m"]
-                target = box(x, y, x + r["width_m"], y + r["length_m"])
-                if not poly.is_valid or poly.symmetric_difference(target).area > 1e-6:
+            targets = {
+                r["room_code"]: box(x, y, x + r["width_m"], y + r["length_m"])
+                for r in rows for x, y in [(origin_x + r["x_m"], origin_y + r["y_m"])]
+            }
+            slots[number] = {}
+            for code in targets:
+                poly = polygons[number, code]
+                match = [slot for slot, target in targets.items()
+                         if poly.is_valid and poly.symmetric_difference(target).area <= 1e-6]
+                if len(match) != 1 or code in policy.locked_room_codes and match != [code]:
                     raise SourceLayoutMismatch(mismatch)
+                slots[number][code] = match[0]
+            if set(slots[number].values()) != set(targets):
+                raise SourceLayoutMismatch(mismatch)
         present = {cut["subtype"] for f in floors for cut in f["cuts"]
                    if cut.get("opening_id") and cut.get("wall_id") and cut.get("axis_m")}
         if not set(policy.locked_opening_subtypes).issubset(present):
             raise SourceLayoutMismatch(mismatch)
-        return ids
+        return ids, slots
     except SourceLayoutMismatch:
         raise
     except (KeyError, TypeError, AttributeError, ValueError, IndexError) as exc:
@@ -697,8 +739,8 @@ def solve_bounded_relayout(
     """Solve a bounded room re-layout inside the company-approved frame without expanding it.
 
     Returns a deterministic preview payload with `status` in `{"FEASIBLE", "INFEASIBLE"}`.
-    When infeasible, the original baseline plan is preserved verbatim and expansion options are
-    proposed for designer review rather than silently shrinking rooms or moving exterior walls.
+    When infeasible, the source plan is returned verbatim with the reasons. The house is never
+    extended and no requirement is reduced.
     """
     archetype_id = policy.archetype_id
     mirror_x = policy.mirror_x if request.mirror_x is None else request.mirror_x
@@ -724,10 +766,6 @@ def solve_bounded_relayout(
     draft_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"draft:{source_fingerprint}"))
 
     infeasibility_reasons: list[str] = []
-    if request.target_bedrooms < policy.min_bedrooms or request.target_bedrooms > policy.max_bedrooms:
-        infeasibility_reasons.append(
-            f"target_bedrooms={request.target_bedrooms} outside policy bounds [{policy.min_bedrooms}, {policy.max_bedrooms}]"
-        )
     if request.target_bathrooms is not None and request.target_bathrooms not in policy.allowed_bathrooms:
         infeasibility_reasons.append(
             f"target_bathrooms={request.target_bathrooms} not permitted by wet-core policy {policy.allowed_bathrooms}"
@@ -737,34 +775,73 @@ def solve_bounded_relayout(
             f"target_parking_count={request.target_parking_count} not permitted by carport policy {policy.allowed_parking_counts}"
         )
 
-    # Build baseline & candidate floor spans in left-hand coordinates (single reflection at export)
+    # Left-hand coordinates. The final orientation is applied once, when rooms are serialized.
     if archetype_id == MUJI:
-        base_floors = [(_build_muji_spans(2, w, d, px, py), 1)]
-        cand_floors = [(_build_muji_spans(request.target_bedrooms, w, d, px, py), 1)]
+        base_floors = [(_build_muji_spans(w, d, px, py), 1)]
     else:
-        stair = _hip_stair_size(source_ledger, w, px)
-        bf1, bf2 = _build_hip_spans(4, w, d, px, py, stair)
-        cf1, cf2 = _build_hip_spans(request.target_bedrooms, w, d, px, py, stair)
-        base_floors = [(bf1, 1), (bf2, 2)]
-        cand_floors = [(cf1, 1), (cf2, 2)]
-
-    # Build baseline lookup map in final handedness
-    baseline_rooms_by_floor: dict[int, list[dict[str, Any]]] = {}
-    baseline_map_by_floor: dict[int, dict[str, tuple[float, float, float, float]]] = {}
-    for spans, fl_num in base_floors:
-        bmap: dict[str, tuple[float, float, float, float]] = {}
-        for code, _name, _rt, x0, y0, x1, y1 in spans:
-            rx0, rx1 = reflect_span(w, x0, x1) if mirror_x else (x0, x1)
-            bmap[code] = (rx0, round(y0, 4), round(rx1 - rx0, 4), round(y1 - y0, 4))
-        baseline_map_by_floor[fl_num] = bmap
-        baseline_rooms_by_floor[fl_num] = _serialize_floor_rooms(
-            spans, archetype_id=archetype_id, floor_number=fl_num, w=w,
-            mirror_x=mirror_x, locked_codes=locked_codes, baseline_map=bmap,
-        )
-
+        base1, base2 = _build_hip_spans(w, d, px, py, _hip_stair_size(source_ledger, w, px))
+        base_floors = [(base1, 1), (base2, 2)]
     if request.source_run_id is not None and source_ledger is None:
         raise SourceLayoutMismatch("A pinned run requires its verified source ledger.")
-    source_ids = _source_room_ids(policy, source_ledger, baseline_rooms_by_floor) if source_ledger is not None else {}
+    if request.swap is not None and source_ledger is None:
+        raise SourceLayoutMismatch("A room swap requires a calculated source run.")
+
+    def final_hand(spans: list[Span]) -> dict[str, tuple[float, float, float, float]]:
+        result = {}
+        for code, _name, _rt, x0, y0, x1, y1 in spans:
+            rx0, rx1 = reflect_span(w, x0, x1) if mirror_x else (x0, x1)
+            result[code] = (rx0, round(y0, 4), round(rx1 - rx0, 4), round(y1 - y0, 4))
+        return result
+
+    def serialize(spans: list[Span], number: int, slots: dict[str, str]) -> list[dict[str, Any]]:
+        return _serialize_floor_rooms(
+            spans, archetype_id=archetype_id, floor_number=number, w=w, mirror_x=mirror_x,
+            locked_codes=locked_codes, baseline_map=baseline_map_by_floor[number], slots=slots,
+        )
+
+    baseline_map_by_floor = {number: final_hand(spans) for spans, number in base_floors}
+    slots_by_floor = {number: {row[0]: row[0] for row in spans} for spans, number in base_floors}
+    source_ids: dict[tuple[int, str], str] = {}
+    if source_ledger is not None:
+        template = {number: serialize(spans, number, slots_by_floor[number]) for spans, number in base_floors}
+        source_ids, slots_by_floor = _source_rooms(policy, source_ledger, template)
+        # An earlier swap is the new baseline. Keep each code, name and type on its saved span.
+        base_floors = [
+            ([_move_to(row, next(s for s in spans if s[0] == slots_by_floor[number][row[0]])) for row in spans], number)
+            for spans, number in base_floors
+        ]
+        baseline_map_by_floor = {number: final_hand(spans) for spans, number in base_floors}
+    baseline_rooms_by_floor = {
+        number: serialize(spans, number, slots_by_floor[number]) for spans, number in base_floors
+    }
+    source_bedrooms = sum(row[2] == "bedroom" for spans, _ in base_floors for row in spans)
+    if request.target_bedrooms is not None and request.target_bedrooms != source_bedrooms:
+        infeasibility_reasons.append(
+            f"target_bedrooms={request.target_bedrooms}: this house keeps its {source_bedrooms} bedrooms. "
+            "Only room swaps inside the existing frame are supported"
+        )
+
+    cand_floors = base_floors
+    occupant: dict[str, str] = {}
+    swap_floor: int | None = None
+    if request.swap is not None:
+        first, second = request.swap
+        home = {row[0]: number for spans, number in base_floors for row in spans}
+        missing = sorted({first, second} - home.keys())
+        if missing:
+            infeasibility_reasons.append(f"Unknown room code: {', '.join(missing)}")
+        elif first == second:
+            infeasibility_reasons.append("Choose two different rooms to swap")
+        elif home[first] != home[second]:
+            infeasibility_reasons.append(f"{first} and {second} are on different floors")
+        else:
+            occupant = {first: second, second: first}
+            swap_floor = home[first]
+            cand_floors = [
+                ([_move_to(row, next(s for s in spans if s[0] == occupant.get(row[0], row[0]))) for row in spans], number)
+                for spans, number in base_floors
+            ]
+
     # Verify candidate floors with OR-Tools CP-SAT + room checks
     solved_floors_serialized: list[dict[str, Any]] = []
     warnings: list[str] = []
@@ -788,6 +865,24 @@ def solve_bounded_relayout(
             min_errs, min_warns = _check_room_minimums(
                 spans, zones, base_left_by_floor.get(fl_num, {})
             )
+            if fl_num == swap_floor and source_ledger is not None:
+                before = {row[0]: row for row in original}
+                for row in spans:
+                    # Only these types have a declared minimum. Any other room must not shrink.
+                    if (row[0] in occupant and row[2] not in {"bedroom", "hallway"}
+                            and _net_area(row) < _net_area(before[row[0]]) - 1e-6):
+                        min_errs.append(
+                            f"{row[0]}: net area would drop from {_net_area(before[row[0]]):.2f} "
+                            f"to {_net_area(row):.2f} m2 and {row[2]} has no declared minimum")
+                cuts = next(f["cuts"] for f in source_ledger["floors"] if f["floor_number"] == fl_num)
+                access_errs, access_warns = _check_swapped_openings(
+                    fl_num, {row[0]: row[2] for row in spans}, occupant, cuts)
+                min_warns.extend(access_warns)
+                if access_errs:
+                    outcome = "ACCESS_NOT_MET"
+                    infeasibility_reasons.extend(access_errs)
+                    if not min_errs:
+                        continue
             warnings.extend(min_warns)
             if min_errs:
                 outcome = "MINIMUM_NOT_MET"
@@ -802,7 +897,8 @@ def solve_bounded_relayout(
                     d=d,
                     locked_codes=locked_codes,
                     baseline=base_left_by_floor[fl_num],
-                    public_access=(archetype_id == MUJI and fl_num == 1),
+                    # Stairs need their own reservation, so only single-storey plans use this model.
+                    public_access=len(base_floors) == 1,
                 )
             except BoundedLayoutInfeasible as exc:
                 outcome = "CANDIDATE_INFEASIBLE"
@@ -821,14 +917,9 @@ def solve_bounded_relayout(
                 continue
             solved_floors_serialized.append({
                 "floor_number": fl_num,
-                "rooms": _serialize_floor_rooms(
-                    solved_spans,
-                    archetype_id=archetype_id,
-                    floor_number=fl_num,
-                    w=w,
-                    mirror_x=mirror_x,
-                    locked_codes=locked_codes,
-                    baseline_map=baseline_map_by_floor[fl_num],
+                "rooms": serialize(
+                    solved_spans, fl_num,
+                    {code: slots_by_floor[fl_num][occupant.get(code, code)] for code in slots_by_floor[fl_num]},
                 ),
             })
 
@@ -867,38 +958,13 @@ def solve_bounded_relayout(
     added_codes = sorted(new_codes - base_codes)
     removed_codes = sorted(base_codes - new_codes)
 
-    escalation_options: list[dict[str, Any]] = []
-    if not feasible:
-        lot_ok_rear = request.lot_depth_m is None or request.lot_depth_m >= policy.envelope_depth_m + 6.0
-        lot_ok_side = request.lot_width_m is None or request.lot_width_m >= policy.envelope_width_m + 5.0
-        if archetype_id == HIP:
-            escalation_options.append({
-                "option_id": "hip_enclose_terrace_partial",
-                "requires_designer_approval": True,
-                "description": "Enclose part of Floor 2 TERR-02 over carport (changes facade/roof/load path).",
-                "envelope_change_m": [0.0, 0.0],
-            })
-        if lot_ok_rear:
-            escalation_options.append({
-                "option_id": "rear_bay_extension",
-                "requires_designer_approval": True,
-                "description": "Extend rear bedroom bay by +2.50 m depth subject to rear setback and structural re-run.",
-                "envelope_change_m": [0.0, 2.5],
-            })
-        if lot_ok_side:
-            escalation_options.append({
-                "option_id": "side_wing_extension",
-                "requires_designer_approval": True,
-                "description": "Extend side bedroom wing by +2.80 m width subject to side setback and roof span review.",
-                "envelope_change_m": [2.8, 0.0],
-            })
-
     return {
         "schema": "scaffold.bounded_relayout_preview/1",
         "status": "FEASIBLE" if feasible else "UNPROVEN" if outcome in {"SOLVER_UNPROVEN", "POST_SOLVE_MISMATCH"} else "INFEASIBLE",
         "baseline_source": "PINNED_RUN" if source_ids else "PILOT_TEMPLATE",
         "outcome": outcome,
-        "scope": "ROOM_RECTANGLES_ONLY",
+        "scope": "ROOM_SWAP_SAME_SHELL" if request.swap is not None else "ROOM_RECTANGLES_ONLY",
+        "swap": list(request.swap) if request.swap is not None else None,
         "requires_review": ["openings", "independent_circulation", "furniture", "structure", "services"],
         "draft_id": draft_id,
         "source_fingerprint": source_fingerprint,
@@ -934,9 +1000,8 @@ def solve_bounded_relayout(
                 and r["net_area_m2"] >= THAI_MIN_BEDROOM_NET_AREA_M2
                 for fl in final_floors for r in fl["rooms"] if r["room_type"] == "bedroom"
             ),
-            "independent_circulation": None,
+            "independent_circulation": feasible if request.swap is not None else None,
         },
         "infeasibility_reasons": infeasibility_reasons,
         "warnings": warnings,
-        "escalation_options": escalation_options,
     }

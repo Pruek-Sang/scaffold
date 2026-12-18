@@ -5,6 +5,7 @@ from __future__ import annotations
 import uuid
 from dataclasses import replace
 from app.services.calculators.opening_layout import (
+    WINDOW_ROOM_TYPES,
     DerivedOpening,
     _fit_opening_position,
     derive_preliminary_openings,
@@ -75,33 +76,58 @@ def approved_layout(spec: dict[str, Any], pilot: PilotLayoutRequest) -> dict[str
 Rect = tuple[float, float, float, float]
 
 
-def _approved_rects(
-    approved: dict[str, Any], floor_number: int, width: float, depth: float, mirror_x: bool
-) -> dict[str, tuple[str, str, Rect]]:
-    """Return name, type and span per code in template coordinates."""
-    from shapely.geometry import box
+def _approved_spans(
+    approved: dict[str, Any],
+    floor_number: int,
+    template: list[tuple[str, float, float, float, float]],
+    rows: dict[str, RoomProgramDefinition],
+    width: float,
+    mirror_x: bool,
+) -> list[tuple[str, float, float, float, float]]:
+    """Place every room on the template span it was swapped onto.
 
-    result: dict[str, tuple[str, str, Rect]] = {}
+    The set of spans must stay the same, so walls, columns and roof cannot move.
+    """
+    spans = {code: (x, y, right, back) for code, x, y, right, back in template}
+    placed: dict[str, str] = {}
     try:
         floor, = [f for f in approved["floors"] if f["floor_number"] == floor_number]
         for room in floor["rooms"]:
+            code, slot = room["room_code"], room["slot_code"]
             x, y = float(room["x_m"]), float(room["y_m"])
             right, back = round(x + float(room["width_m"]), 4), round(y + float(room["length_m"]), 4)
-            if not (0 <= x < right <= width and 0 <= y < back <= depth) or room["room_code"] in result:
-                raise ValueError("Room outside the frame or repeated")
             if mirror_x:
                 x, right = reflect_span(width, x, right)
-            result[room["room_code"]] = (room["name"], room["room_type"], (x, y, right, back))
+            if (code in placed or room["room_type"] != rows[code]["room_type"]
+                    or any(abs(a - b) > 1e-4 for a, b in zip((x, y, right, back), spans[slot], strict=True))):
+                raise ValueError("Room repeated, retyped or moved off its span")
+            placed[code] = slot
     except (KeyError, TypeError, ValueError) as exc:
         raise reject("The approved layout has missing or invalid rooms.", floor=floor_number) from exc
-    shapes = [box(*rect) for _, _, rect in result.values()]
-    if any(a.intersection(b).area > 1e-6 for i, a in enumerate(shapes) for b in shapes[i + 1:]):
-        raise reject("Approved rooms overlap.", floor=floor_number)
-    return result
+    if placed.keys() != spans.keys() or set(placed.values()) != spans.keys():
+        raise reject("The approved layout must swap the existing rooms only.", floor=floor_number)
+    return [(code, *spans[placed[code]]) for code in spans]
 
 
-def _same_rect(a: Rect, b: Rect) -> bool:
-    return all(abs(p - q) <= 1e-4 for p, q in zip(a, b, strict=True))
+def slot_layouts(
+    spec: dict[str, Any], pilot: PilotLayoutRequest, floor_number: int,
+    layouts: list[RoomLayout], codes: dict[uuid.UUID, str],
+) -> list[RoomLayout]:
+    """Return the rooms typed by the span they stand on, so a swap keeps every door and window.
+
+    Each row keeps the ID of its present occupant. Use this for openings only.
+    """
+    approved = approved_layout(spec, pilot)
+    if approved is None:
+        return layouts
+    floor, = [f for f in approved["floors"] if f["floor_number"] == floor_number]
+    occupant = {room["slot_code"]: room["room_code"] for room in floor["rooms"]}
+    by_code = {codes[row.room_id]: row for row in layouts}
+    # Same order, name and type as the unswapped plan, so ties are settled the same way.
+    return [
+        replace(by_code[occupant[codes[row.room_id]]], name=row.name, room_type=row.room_type)
+        for row in layouts
+    ]
 
 
 def reflect_opening(op: DerivedOpening, room: RoomLayout) -> DerivedOpening:
@@ -161,7 +187,7 @@ def _muji_parking_windows(
     # area. All three lights sit beyond the link door, measured from the bay.
     for offset in (3.03, 4.03, 5.03):
         y = bay.y + offset
-        hosts = [r for r in rooms if r.room_type in {"living_room", "dining_room", "bedroom"}
+        hosts = [r for r in rooms if r.room_type in WINDOW_ROOM_TYPES
                  and abs(r.x - bay.x - bay.width) < 1e-5
                  and r.y + 0.20 <= y and y + width <= r.y + r.length - 0.20]
         if len(hosts) != 1 or offset + width > bay.length - 0.20:
@@ -522,13 +548,6 @@ def pilot_selection(
         )
     cfg = row["inferred_engineering_defaults"]
     expected = (row["storeys"], cfg["bedrooms"], cfg["bathrooms"], cfg["parking_count"])
-    if approved is not None:
-        expected = (
-            row["storeys"],
-            approved.get("bedroom_count"),
-            approved.get("bathroom_count"),
-            approved.get("parking_count"),
-        )
     if counts != expected:
         raise reject(
             "Check storey, bedroom, bathroom and parking counts for the pilot.",
@@ -628,7 +647,7 @@ def pilot_selection(
         ("BATH-02", w - 1.8, wet, w, d),
     ]
     if approved is not None:
-        spans = _approved_muji_spans(approved, rows, spans, w, d, pilot.mirror_x, counts)
+        spans = _approved_spans(approved, 1, spans, rows, w, pilot.mirror_x)
     fid = uuid.uuid5(uuid.NAMESPACE_URL, key + "/1")
     layout = FloorLayout(
         fid, "Ground Floor", 1, total_width=w, total_length=d, layout_variant=key
@@ -662,49 +681,6 @@ def pilot_selection(
         key,
         f"Measured preliminary plan {width:g} x {depth:g} m, mirror_x={pilot.mirror_x}",
     )
-
-
-def _approved_muji_spans(
-    approved: dict[str, Any],
-    rows: dict[str, RoomProgramDefinition],
-    template: list[tuple[str, float, float, float, float]],
-    w: float,
-    d: float,
-    mirror_x: bool,
-    counts: tuple[int, int, int, int],
-) -> list[tuple[str, float, float, float, float]]:
-    """Swap the public bay for the committed rooms. The carport, round-window bedroom and wet rooms stay."""
-    rooms = _approved_rects(approved, 1, w, d, mirror_x)
-    for code, *rect in template:
-        if code not in {"LIV-01", "DIN-01", "BED-02"} and (
-            code not in rooms or not _same_rect(rooms[code][2], (rect[0], rect[1], rect[2], rect[3]))
-        ):
-            raise reject("The approved layout moves a locked room.", room=code)
-    for kind, count in (("bedroom", counts[1]), ("bathroom", counts[2]), ("parking", counts[3])):
-        if sum(room_type == kind for _, room_type, _ in rooms.values()) != count:
-            raise reject("Approved rooms do not match the program.", room_type=kind)
-    # Only a dining room absorbed by the living room may leave the program.
-    missing = rows.keys() - rooms.keys() - {"DIN-01"}
-    if missing:
-        raise reject("The approved layout omits requested rooms.", rooms=sorted(missing))
-    if "DIN-01" not in rooms:
-        rows.pop("DIN-01", None)
-    for code, (name, room_type, _) in rooms.items():
-        if code not in rows:
-            rows[code] = RoomProgramDefinition(
-                room_code=code,
-                name=name,
-                room_type=room_type,
-                floor_number=1,
-                sort_order=len(rows) + 1,
-                width_m=0,
-                length_m=0,
-                dimension_source="standard_preliminary",
-                dimension_rule=MUJI,
-            )
-        elif rows[code]["room_type"] != room_type:
-            raise reject("An approved room changes its type.", room=code)
-    return [(code, *rect) for code, (_, _, rect) in rooms.items()]
 
 
 def _hip_selection(
@@ -784,14 +760,10 @@ def _hip_selection(
         ],
     )
     if approved is not None:
-        # No other HIP arrangement passes the company policy yet. Accept a
-        # commit only when it agrees with the solved stair and this plan.
-        for number, level in enumerate(spans, 1):
-            rooms = _approved_rects(approved, number, w, d, pilot.mirror_x)
-            if rooms.keys() != {row[0] for row in level} or any(
-                not _same_rect(rooms[code][2], (x, y, right, back)) for code, x, y, right, back in level
-            ):
-                raise reject("The approved HIP rooms do not match the solved stair and plan.", floor=number)
+        spans = (
+            _approved_spans(approved, 1, spans[0], rows, w, pilot.mirror_x),
+            _approved_spans(approved, 2, spans[1], rows, w, pilot.mirror_x),
+        )
     programs: list[list[RoomProgramDefinition]] = [[], []]
     layouts = []
     for n, level in enumerate(spans, 1):

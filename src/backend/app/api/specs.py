@@ -46,7 +46,6 @@ from app.services.bounded_relayout import (
     default_company_layout_policy,
     solve_bounded_relayout,
 )
-from app.services.archetype_catalog import load_reference_catalog_v2
 from app.services.design_runs import create_design_run
 from app.services.pilot_layout import APPROVED_SCHEMA, FIXED_FRAME
 from app.services.spec_service import SpecService
@@ -274,6 +273,9 @@ async def _solve_layout(
             raise HTTPException(status_code=409, detail="Source run has no matching completed pilot layout.")
     spec_json = spec.spec_json if isinstance(spec.spec_json, dict) else {}
     brief_cfg = spec_json.get("brief_configuration")
+    if source_ledger is None and isinstance(brief_cfg, dict) and brief_cfg.get("approved_layout") is not None:
+        # The catalog plan would silently undo an earlier swap.
+        raise HTTPException(status_code=409, detail="Select the calculated run of this swapped layout.")
     pilot_cfg = brief_cfg.get("pilot_layout") if isinstance(brief_cfg, dict) else None
     stored_policy = brief_cfg.get("layout_policy") if isinstance(brief_cfg, dict) else None
     if isinstance(stored_policy, dict):
@@ -303,14 +305,13 @@ async def _solve_layout(
             mirror_x=mirror_default,
         )
     change_req = LayoutChangeRequest(
+        swap=payload.swap,
         target_bedrooms=payload.target_bedrooms,
         target_bathrooms=payload.target_bathrooms,
         target_parking_count=payload.target_parking_count,
         mirror_x=payload.mirror_x,
         source_run_id=payload.source_run_id,
         source_revision_id=str(spec.id),
-        lot_width_m=payload.lot_width_m,
-        lot_depth_m=payload.lot_depth_m,
         request_sequence=payload.request_sequence,
     )
     if payload.mirror_x is not None and payload.mirror_x != policy.mirror_x:
@@ -354,33 +355,20 @@ async def commit_bounded_layout(
             "code": "LAYOUT_FRAME_MISMATCH",
             "message": "The preview uses the fixed frame. This plan has a different frame or orientation.",
         })
-    kinds = [room["room_type"] for floor in preview["floors"] for room in floor["rooms"]]
-    # Neither pilot may change its carport, so the catalog still owns this count.
-    catalog = load_reference_catalog_v2()[preview["archetype_id"]]["inferred_engineering_defaults"]
-    program = spec.spec_json.get("program") or {}
     approved = {
         "schema": APPROVED_SCHEMA,
         **{key: preview[key] for key in (
             "draft_id", "source_fingerprint", "policy_version", "frame_study", "archetype_id", "mirror_x")},
         "source_spec_id": str(spec.id),
         "source_run_id": payload.source_run_id,
-        "bedroom_count": kinds.count("bedroom"),
-        "bathroom_count": kinds.count("bathroom"),
-        "parking_count": catalog["parking_count"],
         "floors": [{
             "floor_number": floor["floor_number"],
             "rooms": [{key: room[key] for key in (
-                "room_code", "name", "room_type", "x_m", "y_m", "width_m", "length_m")}
+                "room_code", "slot_code", "name", "room_type", "x_m", "y_m", "width_m", "length_m")}
                 for room in floor["rooms"]],
         } for floor in preview["floors"]],
     }
     edits: dict[str, Any] = {"brief_configuration.approved_layout": approved}
-    for field in ("bedroom_count", "bathroom_count"):
-        previous = program.get(field)
-        edits[f"program.{field}"] = (
-            {**previous, "value": approved[field], "source": "user"}
-            if isinstance(previous, dict) else approved[field]
-        )
     # A rollback expires loaded rows, so keep the identifiers needed afterwards.
     project_id, user_id = project.id, current_user.id
     try:

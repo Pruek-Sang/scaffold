@@ -109,7 +109,7 @@ from app.services.calculators.stair_geometry import (
 )
 from app.models.catalog import CatalogEntry
 from app.services.protected_layout_source import ProtectedIncomingAperture, is_protected, load_protected_program_source
-from app.services.pilot_layout import FIXED_FRAME, HIP, MUJI, approved_layout, pilot_selection, reject, requested_pilot
+from app.services.pilot_layout import FIXED_FRAME, HIP, MUJI, approved_layout, pilot_selection, reject, requested_pilot, slot_layouts
 from app.services.site_spec_fields import SiteInputError, resolve_site_numeric_leaf
 from src.ai.rag.brief_contract import RESIDENTIAL_BRIEF_PROFILE
 from src.shared.utils.site_dimensions import SQM_PER_SQWAH, rectangular_area_conflict
@@ -2616,6 +2616,11 @@ async def _refresh_preliminary_floor_openings(
             else None
         )
         selected_pilot = requested_pilot(project_spec.spec_json or {})
+        # Pilot openings belong to the house shell. A room swap only changes who stands behind them.
+        pilot_rooms = slot_layouts(
+            project_spec.spec_json or {}, selected_pilot, floor.floor_number, layouts,
+            {room.id: room.room_code for room in rooms},
+        ) if selected_pilot else layouts
         if selected_pilot and selected_pilot.archetype_id == HIP:
             from app.services.pilot_layout import hip_openings
 
@@ -2628,7 +2633,7 @@ async def _refresh_preliminary_floor_openings(
             if bay_limit < 2.1:
                 raise reject("Insufficient height below the HIP parking beam reservation.")
             proposed = apply_opening_assembly_selections(hip_openings(
-                layouts, merged_reserved, selected_pilot.mirror_x,
+                pilot_rooms, merged_reserved, selected_pilot.mirror_x,
                 ground=floor.floor_number == 1, frontage=vehicle_front_y_m,
                 height=min(veh_opening_h, bay_limit), partitions=effective_partition_mode, targets=ac_target_types,
                 fixed_frame=selected_pilot.frame_study == FIXED_FRAME,
@@ -2639,7 +2644,7 @@ async def _refresh_preliminary_floor_openings(
             if retained or protected_room_ids or stair_sources:
                 raise reject("Review existing openings before applying the pilot.")
             proposed = apply_opening_assembly_selections(pilot_openings(
-                layouts, col_coords, framing_column_section_m, selected_pilot.mirror_x,
+                pilot_rooms, col_coords, framing_column_section_m, selected_pilot.mirror_x,
                 vehicle_front_y_m, veh_opening_h, effective_partition_mode, ac_target_types,
                 balance_front=selected_pilot.frame_study == FIXED_FRAME,
             ), selections)

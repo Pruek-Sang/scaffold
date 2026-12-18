@@ -15,94 +15,148 @@ from app.security.project_access import (
 )
 from app.services.bounded_relayout import (
     LayoutChangeRequest,
+    SourceLayoutMismatch,
     default_company_layout_policy,
     solve_bounded_relayout,
     validate_house_model_proposal,
 )
 
 
-def test_muji_bounded_relayout_1_2_3_bedrooms_and_4br_infeasible() -> None:
-    policy = default_company_layout_policy("SC-1F-MUJI", mirror_x=False)
-
-    # 1 BR draft keeps BED-01, PARK-01, HALL-01, wet core locked
-    r1 = solve_bounded_relayout(
-        policy, LayoutChangeRequest(target_bedrooms=1, target_bathrooms=2, target_parking_count=1)
-    )
-    assert r1["status"] == "FEASIBLE"
-    assert r1["area_summary"]["bedroom_count"] == 1
-    assert r1["pricing_status"] == "DRAFT_UNPRICED_REQUIRES_DESIGN_RUN"
-    assert r1["envelope_m"] == [10.5, 10.5]
-    assert "BED-01" in r1["locked_room_codes"]
-
-    # 2 BR matches exact fixed-frame-1217-v1 baseline with zero changed rooms
-    r2 = solve_bounded_relayout(
-        policy, LayoutChangeRequest(target_bedrooms=2, target_bathrooms=2, target_parking_count=1)
-    )
-    assert r2["status"] == "FEASIBLE"
-    assert r2["changed_room_codes"] == []
-    assert r2["area_summary"]["preview_interior_net_m2"] == pytest.approx(63.21)
-
-    # 3 BR inside locked 10.50x10.50 frame meets Thai >=8.0 m2 & >=2.50 m clear width
-    r3 = solve_bounded_relayout(
-        policy, LayoutChangeRequest(target_bedrooms=3, target_bathrooms=2, target_parking_count=1)
-    )
-    assert r3["status"] == "FEASIBLE"
-    assert r3["area_summary"]["bedroom_count"] == 3
-    assert set(r3["added_room_codes"]) == {"BED-03", "LINK-01"}
-    rooms3 = {r["room_code"]: r for r in r3["floors"][0]["rooms"]}
-    assert rooms3["BED-03"]["net_area_m2"] >= 8.0
-    assert min(rooms3["BED-03"]["width_m"], rooms3["BED-03"]["length_m"]) - 0.15 >= 2.50 - 1e-6
-    assert rooms3["LINK-01"]["width_m"] - 0.15 >= 0.90 - 1e-6
-    for locked_code in ("PARK-01", "BED-01", "HALL-01", "KIT-01", "UTL-01", "BATH-01", "BATH-02"):
-        assert rooms3[locked_code]["locked"] is True
-        assert rooms3[locked_code]["changed"] is False
-
-    # 4 BR proves infeasible cleanly and preserves baseline without mutating frame
-    r4 = solve_bounded_relayout(
-        policy, LayoutChangeRequest(target_bedrooms=4, target_bathrooms=2, target_parking_count=1)
-    )
-    assert r4["status"] == "INFEASIBLE"
-    assert r4["baseline_preserved"] is True
-    assert r4["area_summary"]["bedroom_count"] == 2
-    assert r4["infeasibility_reasons"]
-    assert len(r4["escalation_options"]) >= 1
+# Door and window cuts by template position: room, connected room, subtype.
+CUTS = {
+    "SC-1F-MUJI": {1: [
+        ("PARK-01", None, "vehicle_open_front"),
+        ("LIV-01", None, "entry_single_swing"),
+        ("LIV-01", None, "sliding"),
+        ("LIV-01", "DIN-01", "cased_opening"),
+        ("LIV-01", "PARK-01", "single_swing"),
+        ("LIV-01", "BED-01", "single_swing"),
+        ("LIV-01", "PARK-01", "fixed"),
+        ("DIN-01", "PARK-01", "fixed"),
+        ("DIN-01", "HALL-01", "single_swing"),
+        ("BED-01", None, "fixed_circular_infill"),
+        ("BED-02", None, "sliding"),
+        *((code, "HALL-01", "single_swing") for code in ("BED-02", "KIT-01", "UTL-01", "BATH-01", "BATH-02")),
+    ]},
+    "SC-2F-HIP": {1: [
+        ("PARK-01", None, "vehicle_open_front"),
+        ("ENTRY-01", None, "entry_single_swing"),
+    ], 2: [
+        ("FOYER-02", None, "stair_passage"),
+        ("TERR-02", None, "terrace_open_side"),
+        ("FOYER-02", "LAND-02", "cased_opening"),
+        ("LAND-02", "LINK-02", "cased_opening"),
+        ("LINK-02", "HALL-02", "cased_opening"),
+        ("HALL-02", "WET-HALL-02", "cased_opening"),
+        ("LAND-02", "TERR-02", "single_swing"),
+        ("LINK-02", "BED-02", "single_swing"),
+        ("LINK-02", "BED-04", "single_swing"),
+        ("HALL-02", "BED-03", "single_swing"),
+        ("WET-HALL-02", "BATH-02", "single_swing"),
+        ("WET-HALL-02", "BATH-03", "single_swing"),
+        *((code, None, "sliding") for code in ("BED-02", "BED-03", "BED-04")),
+    ]},
+}
+SWAPS = {"SC-1F-MUJI": ("LIV-01", "DIN-01"), "SC-2F-HIP": ("BED-03", "BED-04")}
 
 
-def test_hip_4br_baseline_and_5br_honest_infeasible() -> None:
-    policy = default_company_layout_policy("SC-2F-HIP", mirror_x=False)
-
-    # 4 BR baseline passes with honest warning on pre-existing tight BED-02 (6.98 m2)
-    r4 = solve_bounded_relayout(
-        policy, LayoutChangeRequest(target_bedrooms=4, target_bathrooms=3, target_parking_count=2)
-    )
-    assert r4["status"] == "FEASIBLE"
-    assert r4["area_summary"]["bedroom_count"] == 4
-    assert any("BED-02" in w for w in r4["warnings"])
-    assert not r4["constraint_checks"]["thai_min_bedroom_8m2_2_5m"]
-    assert r4["constraint_checks"]["independent_circulation"] is None
-
-    # 5 BR inside locked 10.50x11.00 envelope (with locked TERR-02) is honestly proven INFEASIBLE by CP-SAT
-    r5 = solve_bounded_relayout(
-        policy, LayoutChangeRequest(target_bedrooms=5, target_bathrooms=3, target_parking_count=2)
-    )
-    assert r5["status"] == "INFEASIBLE"
-    assert r5["baseline_preserved"] is True
-    assert r5["area_summary"]["bedroom_count"] == 4
-    assert any("CP-SAT infeasible" in msg for msg in r5["infeasibility_reasons"])
-    assert any(opt["option_id"] == "hip_enclose_terrace_partial" for opt in r5["escalation_options"])
+def _ledger(preview: dict) -> dict:
+    """Build the measured ledger a calculated run would hold for these rooms."""
+    key = preview["archetype_id"]
+    floors = []
+    for floor in preview["floors"]:
+        occupant = {r["slot_code"]: r["room_code"] for r in floor["rooms"]}
+        row = {
+            "floor_number": floor["floor_number"],
+            "rooms": [{"code": r["room_code"], "room_id": r["room_id"], "axis_polygon_m": [
+                [r["x_m"], r["y_m"]], [r["x_m"] + r["width_m"], r["y_m"]],
+                [r["x_m"] + r["width_m"], r["y_m"] + r["length_m"]], [r["x_m"], r["y_m"] + r["length_m"]],
+            ]} for r in floor["rooms"]],
+            "cuts": [{"subtype": subtype, "room": occupant[room], "connects_to": occupant.get(other)}
+                     for room, other, subtype in CUTS[key][floor["floor_number"]]],
+        }
+        if key == "SC-2F-HIP":
+            row["stair"] = {"shaft_id": "s", "reservation_polygon_m": [[0, 0], [2.4, 0], [2.4, 4.1], [0, 4.1]]}
+        floors.append(row)
+    return {"archetype_id": key, "floors": floors}
 
 
-def test_relayout_rejects_locked_deletion_move_zone_type_and_step() -> None:
+def _swap(key: str, mirror: bool, pair: tuple[str, str] | None, source: dict | None = None, **kwargs) -> dict:
+    policy = kwargs.pop("policy", None) or default_company_layout_policy(key, mirror_x=mirror)
+    source = source or solve_bounded_relayout(policy, LayoutChangeRequest())
+    return solve_bounded_relayout(
+        policy, LayoutChangeRequest(swap=pair, source_run_id="run"), source_ledger=_ledger(source), **kwargs)
+
+
+def _spans(preview: dict) -> dict[str, tuple[float, ...]]:
+    return {r["room_code"]: tuple(r[k] for k in ("x_m", "y_m", "width_m", "length_m"))
+            for f in preview["floors"] for r in f["rooms"]}
+
+
+@pytest.mark.parametrize("mirror", [False, True])
+@pytest.mark.parametrize("key", ["SC-1F-MUJI", "SC-2F-HIP"])
+def test_room_swap_exchanges_two_spans_and_swaps_back(key: str, mirror: bool) -> None:
+    first, second = SWAPS[key]
+    source = _swap(key, mirror, None)
+    swapped = _swap(key, mirror, (first, second), source)
+    assert swapped["status"] == "FEASIBLE", swapped["infeasibility_reasons"]
+    assert swapped["changed_room_codes"] == sorted((first, second))
+    assert swapped["added_room_codes"] == swapped["removed_room_codes"] == []
+    assert swapped["constraint_checks"]["independent_circulation"] is True
+    before, after = _spans(source), _spans(swapped)
+    assert after == {**before, first: before[second], second: before[first]}
+    assert swapped["area_summary"]["delta_interior_net_m2"] == 0
+
+    back = _swap(key, mirror, (second, first), swapped)
+    assert back["status"] == "FEASIBLE", back["infeasibility_reasons"]
+    assert _spans(back) == before
+    assert all(r["slot_code"] == r["room_code"] for f in back["floors"] for r in f["rooms"])
+
+
+@pytest.mark.parametrize(("key", "pair", "reason"), [
+    pytest.param("SC-1F-MUJI", ("DIN-01", "BED-02"), "without crossing a private room", id="muji-no-public-way"),
+    pytest.param("SC-1F-MUJI", ("LIV-01", "BED-02"), "front door", id="muji-entry-into-bedroom"),
+    pytest.param("SC-1F-MUJI", ("KIT-01", "DIN-01"), "locked room", id="muji-locked"),
+    pytest.param("SC-1F-MUJI", ("LIV-01", "LIV-01"), "two different rooms", id="muji-same-room"),
+    pytest.param("SC-1F-MUJI", ("LIV-01", "BED-09"), "Unknown room code: BED-09", id="muji-unknown"),
+    pytest.param("SC-2F-HIP", ("BED-02", "BED-03"), "minimum", id="hip-too-small"),
+    pytest.param("SC-2F-HIP", ("BED-01", "BED-02"), "different floors", id="hip-other-floor"),
+])
+def test_invalid_swap_gives_a_reason_and_keeps_the_source(key: str, pair: tuple[str, str], reason: str) -> None:
+    for mirror in (False, True):
+        source = _swap(key, mirror, None)
+        rejected = _swap(key, mirror, pair, source)
+        assert rejected["status"] == "INFEASIBLE" and rejected["baseline_preserved"]
+        assert any(reason in text for text in rejected["infeasibility_reasons"]), rejected["infeasibility_reasons"]
+        assert _spans(rejected) == _spans(source) and not rejected["changed_room_codes"]
+        assert "escalation_options" not in rejected
+
+
+def test_room_counts_stay_locked_and_swap_needs_a_source_run() -> None:
+    for key, own in (("SC-1F-MUJI", 2), ("SC-2F-HIP", 4)):
+        policy = default_company_layout_policy(key)
+        same = solve_bounded_relayout(policy, LayoutChangeRequest(target_bedrooms=own))
+        assert same["status"] == "FEASIBLE" and same["changed_room_codes"] == []
+        for other in (own - 1, own + 1):
+            result = solve_bounded_relayout(policy, LayoutChangeRequest(target_bedrooms=other))
+            assert result["outcome"] == "POLICY_REJECTED" and result["baseline_preserved"]
+            assert result["area_summary"]["bedroom_count"] == own
+            assert "escalation_options" not in result
+        with pytest.raises(SourceLayoutMismatch, match="calculated source run"):
+            solve_bounded_relayout(policy, LayoutChangeRequest(swap=SWAPS[key]))
+
+
+def test_relayout_rejects_locked_zone_and_type() -> None:
     policy = default_company_layout_policy("SC-1F-MUJI")
-    request = LayoutChangeRequest(target_bedrooms=3)
+    pair = SWAPS["SC-1F-MUJI"]
     for code in ("DIN-01", "LIV-01", "MISSING"):
-        rejected = solve_bounded_relayout(policy, request, extra_locked_room_codes=frozenset({code}))
+        rejected = _swap("SC-1F-MUJI", False, pair, extra_locked_room_codes=frozenset({code}))
         assert rejected["outcome"] == "POLICY_REJECTED"
         assert rejected["baseline_preserved"] and not rejected["changed_room_codes"]
         assert any(code in message for message in rejected["infeasibility_reasons"])
-    for changes in ({"x_max_m": 5.0}, {"allowed_room_types": ["bedroom"]}, {"step_m": .4}):
+    for changes in ({"x_max_m": 5.0}, {"allowed_room_types": ["bedroom"]}):
         zone = policy.editable_zones[0].model_copy(update=changes)
-        rejected = solve_bounded_relayout(policy.model_copy(update={"editable_zones": [zone]}), request)
+        rejected = _swap("SC-1F-MUJI", False, pair, policy=policy.model_copy(update={"editable_zones": [zone]}))
         assert rejected["outcome"] == "POLICY_REJECTED"
         assert rejected["baseline_preserved"]
 
@@ -116,25 +170,21 @@ def test_relayout_does_not_accept_displaced_solver_result_or_timeout(monkeypatch
     def unproven(*_args, **_kwargs):
         raise ValueError("unproven within finite search budget")
 
+    source = _swap("SC-1F-MUJI", False, None)
     for solve, expected in ((displaced, "POST_SOLVE_MISMATCH"), (unproven, "SOLVER_UNPROVEN")):
         monkeypatch.setattr(module, "place_fixed_rooms", solve)
-        result = solve_bounded_relayout(default_company_layout_policy("SC-1F-MUJI"), LayoutChangeRequest(target_bedrooms=3))
+        result = _swap("SC-1F-MUJI", False, SWAPS["SC-1F-MUJI"], source)
         assert result["outcome"] == expected and result["status"] == "UNPROVEN"
         assert result["baseline_preserved"] and result["constraint_checks"]["locked_elements_preserved"] is None
 
 
 def test_bounded_relayout_mirror_twice_roundtrip_and_fingerprints() -> None:
-    pol_left = default_company_layout_policy("SC-1F-MUJI", mirror_x=False)
-    pol_right = default_company_layout_policy("SC-1F-MUJI", mirror_x=True)
-    req = LayoutChangeRequest(target_bedrooms=3, target_bathrooms=2, target_parking_count=1)
+    pair = SWAPS["SC-1F-MUJI"]
+    left, right, again = (_swap("SC-1F-MUJI", mirror, pair) for mirror in (False, True, False))
 
-    left = solve_bounded_relayout(pol_left, req)
-    right = solve_bounded_relayout(pol_right, req)
-    back_to_left = solve_bounded_relayout(pol_left, req)
-
-    assert left["status"] == right["status"] == back_to_left["status"] == "FEASIBLE"
-    assert left["floors"] == back_to_left["floors"]
-    assert left["source_fingerprint"] == back_to_left["source_fingerprint"]
+    assert left["status"] == right["status"] == again["status"] == "FEASIBLE"
+    assert left["floors"] == again["floors"]
+    assert left["source_fingerprint"] == again["source_fingerprint"]
     assert left["source_fingerprint"] != right["source_fingerprint"]
     assert left["area_summary"] == right["area_summary"]
 
@@ -254,20 +304,7 @@ def test_project_access_sales_member_rbac_unit() -> None:
     assert _check_project_access(project, outsider, AccessPolicy.WRITE) is False
 
 
-def _approved_muji(bedrooms: int, mirror: bool) -> dict:
-    preview = solve_bounded_relayout(
-        default_company_layout_policy("SC-1F-MUJI", mirror_x=mirror),
-        LayoutChangeRequest(target_bedrooms=bedrooms),
-    )
-    assert preview["status"] == "FEASIBLE"
-    return {
-        "schema": "scaffold.approved_layout/1", "archetype_id": "SC-1F-MUJI", "mirror_x": mirror,
-        "frame_study": "fixed-frame-1217-v1", "bedroom_count": bedrooms, "bathroom_count": 2,
-        "parking_count": 1, "floors": preview["floors"],
-    }
-
-
-def _select_muji(bedrooms: int, mirror: bool, approved: dict | None):
+def _select_muji(mirror: bool, approved: dict | None):
     from app.schemas.brief import PilotLayoutRequest
     from app.services.calculators.room_program import build_residential_room_program
     from app.services.pilot_layout import approved_layout, pilot_selection
@@ -277,69 +314,62 @@ def _select_muji(bedrooms: int, mirror: bool, approved: dict | None):
         mirror_x=mirror, footprint_width_m=10.5, footprint_depth_m=10.5, frame_study="fixed-frame-1217-v1",
     )
     program = build_residential_room_program(
-        floor_count=1, bedroom_count=bedrooms, bathroom_count=2, car_count=1,
+        floor_count=1, bedroom_count=2, bathroom_count=2, car_count=1,
     )
-    return pilot_selection(
-        pilot, program, (12.0, 15.0), (16.0, 22.0), 0.15, (1, bedrooms, 2, 1), None,
-        approved=approved_layout({"brief_configuration": {"approved_layout": approved}}, pilot),
+    spec = {"brief_configuration": {"approved_layout": approved}}
+    return pilot, spec, pilot_selection(
+        pilot, program, (12.0, 15.0), (16.0, 22.0), 0.15, (1, 2, 2, 1), None,
+        approved=approved_layout(spec, pilot),
     )
 
 
 @pytest.mark.parametrize("mirror", [False, True])
-def test_approved_muji_rooms_replace_only_the_public_bay(mirror: bool) -> None:
+def test_approved_swap_keeps_every_wall_and_opening(mirror: bool) -> None:
     from copy import deepcopy
 
+    from app.services.calculators.opening_layout import derive_preliminary_openings
+    from app.services.pilot_layout import slot_layouts
     from app.services.site_spec_fields import SiteInputError
 
-    catalog = _select_muji(2, mirror, None)
-    assert _select_muji(2, mirror, _approved_muji(2, mirror)) == catalog
+    first, second = SWAPS["SC-1F-MUJI"]
+    approved = {
+        "schema": "scaffold.approved_layout/1", "archetype_id": "SC-1F-MUJI", "mirror_x": mirror,
+        "frame_study": "fixed-frame-1217-v1", "floors": _swap("SC-1F-MUJI", mirror, (first, second))["floors"],
+    }
+    catalog = _select_muji(mirror, None)[2]
+    pilot, spec, selected = _select_muji(mirror, approved)
+    rooms, moved = catalog.layouts[0].rooms, selected.layouts[0].rooms
+    floor_id = rooms[0].floor_id
+    codes = {uuid.uuid5(floor_id, code): code for code in _spans(approved)}
 
-    approved = _approved_muji(3, mirror)
-    selected = _select_muji(3, mirror, approved)
-    program = {row["room_code"]: row for row in selected.program[0]}
-    assert {"BED-03", "LINK-01"} <= program.keys() and "DIN-01" not in program
-    placed = [(r.x, r.y, r.width, r.length) for r in selected.layouts[0].rooms]
-    expected = [(r["x_m"], r["y_m"], r["width_m"], r["length_m"]) for r in approved["floors"][0]["rooms"]]
-    assert placed == [pytest.approx(row) for row in expected]
+    def spans(rows):
+        return {codes[r.room_id]: (r.x, r.y, r.width, r.length) for r in rows}
 
-    with pytest.raises(SiteInputError, match="counts"):
-        _select_muji(3, mirror, None)
-    for code, change, reason in (
-        ("BED-01", {"width_m": 3.0}, "locked"),
-        ("LINK-01", {"width_m": 1.5}, "overlap"),
-        ("BED-03", {"room_type": "study"}, "program"),
-        ("BED-03", {"x_m": -1.0}, "invalid"),
+    before = spans(rooms)
+    assert spans(moved) == {**before, first: before[second], second: before[first]}
+
+    def physical(rows):
+        at = {r.room_id: (r.x, r.y) for r in rows}
+        return sorted(
+            [str(v) for v in (at[o.room_id], at.get(o.connects_to_room_id), o.wall_order, o.opening_type,
+                              o.opening_subtype, o.width_m, o.height_m, o.sill_height_m, o.position_along_wall_m)]
+            for o in derive_preliminary_openings(rows))
+
+    assert physical(slot_layouts(spec, pilot, 1, moved, codes)) == physical(rooms)
+
+    for code, change in (
+        ("BED-01", {"width_m": 3.0}),
+        (first, {"slot_code": first}),
+        (second, {"room_type": "study"}),
+        (second, {"room_code": "BED-03"}),
     ):
         altered = deepcopy(approved)
         next(r for r in altered["floors"][0]["rooms"] if r["room_code"] == code).update(change)
-        with pytest.raises(SiteInputError, match=reason):
-            _select_muji(3, mirror, altered)
+        with pytest.raises(SiteInputError, match="missing or invalid"):
+            _select_muji(mirror, altered)
+    short = deepcopy(approved)
+    short["floors"][0]["rooms"].pop()
+    with pytest.raises(SiteInputError, match="existing rooms only"):
+        _select_muji(mirror, short)
     with pytest.raises(SiteInputError, match="different pilot"):
-        _select_muji(3, mirror, {**approved, "mirror_x": not mirror})
-
-
-def test_three_bedroom_partition_clears_every_carport_window() -> None:
-    from dataclasses import replace
-
-    from app.services.calculators.opening_layout import derive_preliminary_openings
-    from app.services.pilot_layout import _muji_parking_windows
-    from app.services.site_spec_fields import SiteInputError
-
-    base = _select_muji(2, False, None).layouts[0].rooms
-    sample = next(o for o in derive_preliminary_openings(base) if o.opening_type == "window")
-    rooms = _select_muji(3, False, _approved_muji(3, False)).layouts[0].rooms
-    bedroom = next(r for r in rooms if r.name == "Bedroom 3")
-    assert bedroom.y == 3.64
-    assert (bedroom.width - 0.15) * (bedroom.length - 0.15) == pytest.approx(8.025)
-    names = {r.room_id: r.name for r in rooms}
-    windows = _muji_parking_windows(rooms, [], {}, sample)
-    assert [names[w.room_id] for w in windows] == ["Living Room", "Bedroom 3", "Bedroom 3"]
-
-    # The former Y=3.50 line must still fail the 0.20 m return.
-    former = [
-        replace(r, length=2.90) if r.room_type == "living_room"
-        else replace(r, y=3.50, length=3.50) if r.name == "Bedroom 3" else r
-        for r in rooms
-    ]
-    with pytest.raises(SiteInputError, match="parking wall"):
-        _muji_parking_windows(former, [], {}, sample)
+        _select_muji(mirror, {**approved, "mirror_x": not mirror})

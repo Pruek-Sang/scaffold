@@ -297,16 +297,16 @@ async def test_sales_member_can_preview_layout_but_cannot_revise_and_non_member_
         sales_hdr = {"Authorization": f"Bearer {sales_token}"}
         outsider_hdr = {"Authorization": f"Bearer {outsider_token}"}
 
-        # 3. Sales member CAN call read-only layout-preview (200) -> FEASIBLE 3 BR without mutating DB
+        # 3. Sales member CAN call read-only layout-preview (200) without mutating DB
         prev = await async_client.post(
             f"/api/v1/projects/{project_id}/specs/{spec_v2_id}/layout-preview",
             headers=sales_hdr,
-            json={"target_bedrooms": 3, "target_bathrooms": 2, "target_parking_count": 1},
+            json={"target_bedrooms": 2, "target_bathrooms": 2, "target_parking_count": 1},
         )
         assert prev.status_code == 200, prev.text
         body = prev.json()
         assert body["status"] == "FEASIBLE"
-        assert body["area_summary"]["bedroom_count"] == 3
+        assert body["area_summary"]["bedroom_count"] == 2
         assert body["pricing_status"] == "DRAFT_UNPRICED_REQUIRES_DESIGN_RUN"
         assert body["scope"] == "ROOM_RECTANGLES_ONLY"
         assert body["constraint_checks"]["independent_circulation"] is None
@@ -315,10 +315,11 @@ async def test_sales_member_can_preview_layout_but_cannot_revise_and_non_member_
             (spec_v2_id, {"source_run_id": "bad-id"}, 422),
             (spec_v2_id, {"source_run_id": str(uuid.uuid4())}, 404),
             (spec_v2_id, {"mirror_x": True}, 409),
+            (spec_v2_id, {"swap": ["LIV-01", "DIN-01"]}, 409),
         ):
             denied = await async_client.post(
                 f"/api/v1/projects/{project_id}/specs/{version}/layout-preview",
-                headers=sales_hdr, json={"target_bedrooms": 3, **edits},
+                headers=sales_hdr, json={"target_bedrooms": 2, **edits},
             )
             assert denied.status_code == expected, denied.text
 
@@ -332,7 +333,7 @@ async def test_sales_member_can_preview_layout_but_cannot_revise_and_non_member_
         commit_denied = await async_client.post(
             f"/api/v1/projects/{project_id}/specs/{spec_v2_id}/layout-commit",
             headers=sales_hdr,
-            json={"target_bedrooms": 3, "target_bathrooms": 2, "target_parking_count": 1,
+            json={"swap": ["LIV-01", "DIN-01"], "source_run_id": str(uuid.uuid4()),
                   "draft_id": body["draft_id"], "source_fingerprint": body["source_fingerprint"]},
         )
         assert commit_denied.status_code == 403, commit_denied.text
@@ -348,7 +349,7 @@ async def test_sales_member_can_preview_layout_but_cannot_revise_and_non_member_
         outsider_resp = await async_client.post(
             f"/api/v1/projects/{project_id}/specs/{spec_v2_id}/layout-preview",
             headers=outsider_hdr,
-            json={"target_bedrooms": 3},
+            json={"target_bedrooms": 2},
         )
         assert outsider_resp.status_code == 404, outsider_resp.text
 

@@ -24,8 +24,10 @@ if (input && output) {
     "muji-right",
     "hip-left",
     "hip-right",
-    "muji3-left",
-    "muji3-right",
+    "mujiswap-left",
+    "mujiswap-right",
+    "hipswap-left",
+    "hipswap-right",
   ]) {
     test(`actual Viewer3D from fixed-frame API · ${hand}`, async ({ page }) => {
       test.setTimeout(240_000);
@@ -108,6 +110,8 @@ if (input && output) {
         }
       > = {};
       await page.goto(`/projects/${project}/canvas?run_id=${run}`);
+      await expect(page.locator(".konvajs-content").first()).toBeVisible();
+      await page.screenshot({ path: join(output, `${hand}-plan-2d.png`) });
       await page
         .getByRole("button", { name: "ตรวจแบบ 3 มิติ", exact: true })
         .click();
