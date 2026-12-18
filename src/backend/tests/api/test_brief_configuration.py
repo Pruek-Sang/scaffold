@@ -1461,6 +1461,7 @@ async def test_room_swap_recalculates_the_house_and_swaps_back(
 ):
     from src.database.seeds.seed_standard_profiles import seed_standard_profiles
     from tests.helpers.rf05_readback import record_documents, record_viewer_input
+    from tests.helpers.run_consistency import check_run_outputs, failures
     from tests.integration.test_phase28h_design_run_roundtrip import _run_design
 
     family, hand = case.split("-")
@@ -1536,7 +1537,8 @@ async def test_room_swap_recalculates_the_house_and_swaps_back(
     await seed_standard_profiles(test_session)
     first_run, _, first_boq = await _run_design(async_client, auth_headers_fixture, project["id"], first_id)
     first = (await call("GET", f"{base}/specs/{first_id}")).json()
-    await record_documents(async_client, auth_headers_fixture, pytestconfig, first_run["id"], case)
+    if hip:
+        await record_documents(async_client, auth_headers_fixture, pytestconfig, first_run["id"], case)
 
     # Direct row edits would leave walls, MEP and BOQ on the previous plan.
     before = await rooms()
@@ -1582,10 +1584,18 @@ async def test_room_swap_recalculates_the_house_and_swaps_back(
     canvas = await call("GET", f"{base}/canvas-data", params={"run_id": second_run["id"]})
     assert canvas.status_code == 200, canvas.text
     swapped = f"{family}swap-{hand}"
-    await record_documents(async_client, auth_headers_fixture, pytestconfig, second_run["id"], swapped)
+    if hip:
+        await record_documents(async_client, auth_headers_fixture, pytestconfig, second_run["id"], swapped)
     await record_viewer_input(
         async_client, auth_headers_fixture, pytestconfig, project["id"], second_run["id"], second["id"],
         swapped, canvas.json())
+    if not hip:
+        # Every output of the new version agrees, and the old version still reproduces its own plan.
+        ledgers = {
+            name: await check_run_outputs(
+                async_client, auth_headers_fixture, pytestconfig, test_session, project["id"], run, name, listed, pair)
+            for name, run, listed in ((case, first_run, before), (swapped, second_run, await rooms()))}
+        assert not (failed := {name: failures(ledger) for name, ledger in ledgers.items() if failures(ledger)}), failed
 
     _, _, third, third_run, third_boq = await commit(second, second_run["id"], pair)
     assert axes(third) == source_axes and shell(third_run) == shell(first_run)

@@ -1,0 +1,287 @@
+"""Compare every generated output of one design run with that run's own source geometry."""
+from collections import Counter
+from decimal import Decimal
+import io
+import json
+import os
+from pathlib import Path
+import re
+from uuid import UUID
+
+import pytest
+from shapely.geometry import Point, Polygon, box
+
+# Owner policy keeps CAD export callable but outside automated acceptance.
+RECORD_ONLY = {"FLR-PLAN-DXF", "AUTOLISP"}
+BOQ_CODES = ("BOQ-ARCH", "BOQ-ELEC", "BOQ-SAN", "BOQ-CONC", "BOQ-DW")
+
+
+def _workbook_values(content, title="metadata"):
+    from openpyxl import load_workbook
+
+    sheet = load_workbook(io.BytesIO(content))[title]
+    return {str(row[0]): row[1] for row in sheet.iter_rows(values_only=True) if row[0] is not None}
+
+
+def _pdf(content):
+    import pymupdf
+
+    return pymupdf.open(stream=content, filetype="pdf")
+
+
+async def check_run_outputs(client, headers, config, session, project, run, case, rooms, pair):
+    """Return the run's output ledger. `rooms` is the current or historical room list by code."""
+    from app.api.bim_lapin import _build_scene_for_run
+    from app.models.bim_core import DesignRun
+    from app.services.cross_artifact_trace import build_document_parity
+    from app.services.opening_register import classify_openings, opening_schedule_type
+    from app.services.package_bundles import _load_export_map
+
+    async def get(path, **kwargs):
+        response = await client.get("/api/v1" + path, headers=headers, **kwargs)
+        assert response.status_code == 200, (path, response.text[:600])
+        return response
+
+    run_id = run["id"]
+    geometry = run["input_snapshot"]["architecture_geometry"]
+    codes = {str(r["id"]): code for code, r in rooms.items()}
+    source = {str(r["id"]): r for r in geometry["rooms"]}
+    openings = {str(o["id"]): o for o in geometry["openings"]}
+    scheduled = {}
+    for opening in classify_openings(geometry["openings"], geometry["rooms"]):
+        if opening_schedule_type(opening) is not None:
+            scheduled[str(opening["id"])] = opening
+    kinds = Counter(str(o["opening_type"]) for o in openings.values())
+    canvas = (await get(f"/projects/{project}/canvas-data", params={"run_id": run_id})).json()
+    drawn = {r["room_id"]: {**r, "floor": f["floor_number"]} for f in canvas["floors"] for r in f["rooms"]}
+    calculations = {r["discipline"]: r["output_data"]
+                    for r in (await get(f"/design-runs/{run_id}/calc-results")).json()}
+    boq = (await get(f"/design-runs/{run_id}/boq")).json()
+    ledger = {}
+
+    def check(output, test):
+        """Keep going after a mismatch so one run shows every inconsistent output."""
+        try:
+            detail, status = test(), "PASS"
+        except Exception as exc:
+            detail, status = f"{type(exc).__name__}: {str(exc)[:700]}", "FAIL"
+        previous = ledger.get(output)
+        if previous:
+            status = "FAIL" if "FAIL" in (status, previous["status"]) else "PASS"
+            detail = f"{previous['detail']} | {detail}"
+        ledger[output] = {"status": status, "detail": str(detail)}
+
+    # Every document the product lists, through the same endpoints the Studio uses.
+    available = [row["code"] for row in (await get("/exports/available")).json()]
+    files, metadata = {}, {}
+    keep = os.getenv("GITHUB_ACTIONS") == "true" and os.getenv("RF05_VIEWER_EVIDENCE") == "1"
+    directory = Path(config.getoption("xmlpath")).resolve().parent if keep else None
+    for code in sorted(available, key=lambda value: value == "A-00"):
+        response = await client.post(f"/api/v1/design-runs/{run_id}/exports/{code}", headers=headers)
+        if response.status_code != 200:
+            ledger[code] = {"status": "NOT PRODUCED", "detail": response.text[:700]}
+            continue
+        record = response.json()
+        files[code] = (await get(f"/exports/{record['id']}/download")).content
+        metadata[code] = record["metadata"]
+        if directory:
+            with (directory / f"document-{case}-{code}.{record['file_format']}").open("xb") as out:
+                out.write(files[code])
+
+    def opens(code):
+        content = files[code]
+        assert len(content) > 100
+        if content.startswith(b"%PDF"):
+            with _pdf(content) as document:
+                text = " ".join(" ".join(page.get_text().split()) for page in document)
+                references = set(re.findall(r"REF: ([0-9A-F]{8})\b", text))
+                assert references <= {run_id[:8].upper()}, references
+                return f"{len(document)} page(s), run reference {'printed' if references else 'not printed'}"
+        if content.startswith(b"PK"):
+            from openpyxl import load_workbook
+            from zipfile import ZipFile
+
+            names = ZipFile(io.BytesIO(content)).namelist()
+            if "xl/workbook.xml" in names:
+                return f"{len(load_workbook(io.BytesIO(content)).sheetnames)} sheet(s)"
+            return f"{len(names)} file(s)"
+        return f"{len(content)} bytes"
+
+    for code in files:
+        check(code, lambda code=code: opens(code))
+
+    def one_basis():
+        basis = {code: row.get("design_basis_hash") for code, row in metadata.items()}
+        assert all(basis.values()) and len(set(basis.values())) == 1, basis
+        return f"{len(basis)} documents share one design basis"
+
+    check("DESIGN-BASIS", one_basis)
+
+    def canvas_matches():
+        assert canvas["run_id"] == run_id
+        assert drawn.keys() == source.keys() == codes.keys()
+        for key, room in drawn.items():
+            assert room["room_type"] == source[key]["room_type"] == rooms[codes[key]]["room_type"]
+            assert room["name"] == rooms[codes[key]]["name"]
+            assert room["area_m2"] == pytest.approx(float(source[key]["area_sqm"]), abs=0.011), room["name"]
+        assert {o["opening_id"] for f in canvas["floors"] for o in f["openings"]} == set(openings)
+        return f"{len(drawn)} rooms, {dict(kinds)}"
+
+    check("2D-CANVAS", canvas_matches)
+
+    scene, _ = await _build_scene_for_run(session, await session.get(DesignRun, UUID(run_id)))
+    viewer = (await get(f"/projects/{project}/design-runs/{run_id}/bim/scene.json")).json()
+    outlines = {s["room_id"]: Polygon(s["polygon_m"]) for s in scene["spaces"]}
+
+    def scene_matches():
+        assert viewer["lineage"]["design_run_id"] == run_id
+        spaces = {s["room_id"]: s for s in scene["spaces"]}
+        assert spaces.keys() == source.keys()
+        for key, space in spaces.items():
+            room = drawn[key]
+            assert (space["code"], space["name"], space["room_type"]) == (
+                codes[key], room["name"], room["room_type"])
+            centre = (room["x"] + room["width"] / 2, room["y"] + room["length"] / 2)
+            assert outlines[key].centroid.distance(Point(centre)) < 0.05, space["code"]
+        assert Counter(str(o["opening_type"]) for o in scene["openings"]) == kinds
+        return f"{len(spaces)} rooms at the canvas positions, {sum(kinds.values())} openings"
+
+    check("3D-VIEWER", scene_matches)
+
+    def furniture_matches():
+        pieces = scene["furniture"]
+        found = Counter()
+        for piece in pieces:
+            key = piece["room_id"]
+            shape = box(piece["x_m"], piece["y_m"], piece["x_m"] + piece["width_m"], piece["y_m"] + piece["depth_m"])
+            assert piece["room_type"] == source[key]["room_type"], piece["name"]
+            assert outlines[key].buffer(0.01).covers(shape), (codes[key], piece["name"])
+            found[codes[key]] += 1
+        needed = {code for code, r in rooms.items()
+                  if r["room_type"] in {"bedroom", "living_room", "dining_room", "kitchen", "bathroom"}}
+        assert needed <= found.keys(), sorted(needed - found.keys())
+        return dict(sorted(found.items()))
+
+    check("FURNITURE", furniture_matches)
+
+    def ifc_matches():
+        text = files["BIM-MODEL"].decode("utf8")
+        spaces = {(a, b, c) for a, b, c in re.findall(
+            r"IFCSPACE\('[^']*',#\d+,'([^']*)','([^']*)',\$,#\d+,#\d+,'([^']*)'", text)}
+        assert spaces == {(codes[k], r["room_type"], r["name"]) for k, r in drawn.items()}, spaces
+        counts = {name: text.count(f"={entity}(") + text.count(f"= {entity}(") for name, entity in (
+            ("door", "IFCDOOR"), ("window", "IFCWINDOW"), ("void", "IFCOPENINGELEMENT"))}
+        assert (counts["door"], counts["window"]) == (kinds["door"], kinds["window"]), counts
+        return f"{len(spaces)} spaces, {counts}"
+
+    check("BIM-MODEL", ifc_matches)
+
+    def plan_matches():
+        with _pdf(files["FLR-PLAN-PDF"]) as document:
+            text = " ".join(" ".join(page.get_text().split()) for page in document)
+            for room in drawn.values():
+                assert f"{room['name']} {room['area_m2']:.2f}" in text, room["name"]
+            names = [rooms[code]["name"] for code in pair]
+            first, second = (next(r for r in drawn.values() if r["name"] == name) for name in names)
+            assert first["floor"] == second["floor"]
+            page = document[first["floor"] - 1]
+            # The room label is the first hit. The area table follows it in the text order.
+            labels = [min(page.search_for(name), key=lambda rect: rect.x0) for name in names]
+            for axis, size, sign in (("x", "width", 1), ("y", "length", -1)):
+                gap = first[axis] + first[size] / 2 - second[axis] - second[size] / 2
+                if abs(gap) > 1.5:
+                    shift = sign * (getattr(labels[0], axis + "0") - getattr(labels[1], axis + "0"))
+                    assert gap * shift > 0, (names, axis, gap, shift)
+        return f"{len(drawn)} names and areas, labels of {pair[0]} and {pair[1]} at the canvas positions"
+
+    check("FLR-PLAN-PDF", plan_matches)
+
+    def schedule_matches(code, kind):
+        values = _workbook_values(files[code])
+        wanted = {key: o for key, o in scheduled.items() if o["opening_type"] == kind}
+        listed = json.loads(values["opening_ids"])
+        assert sorted(listed) == sorted(wanted) and values["design_run_id"] == run_id
+        from openpyxl import load_workbook
+
+        sheet = load_workbook(io.BytesIO(files[code])).worksheets[0]
+        printed = Counter(sheet.cell(row, 3).value for row in range(6, 6 + len(listed)))
+        assert printed == Counter(drawn[str(o["room_id"])]["name"] for o in wanted.values()), printed
+        return f"{len(listed)} {kind}s in the same rooms"
+
+    check("A3", lambda: schedule_matches("A3", "door"))
+    check("A4", lambda: schedule_matches("A4", "window"))
+
+    lines = calculations["boq"]["items"]
+    priced = {row["price_snapshot"]["quantity_evidence_id"]: row for row in boq["items"]}
+
+    def opening_quantities():
+        rows = [row for row in lines if row["discipline"] == "door_window"]
+        assert sum(row["quantity"] for row in rows) == len(scheduled)
+        assert sorted(i for row in rows for i in row["quantity_source_ids"]) == sorted(scheduled)
+        return f"{len(scheduled)} doors and windows counted once"
+
+    check("BOQ-DW", opening_quantities)
+
+    def finish_quantities():
+        rows = {key: row["quantity"] for row in lines if row["kind"] == "floor_finish"
+                for key in row["quantity_trace"]}
+        assert rows.keys() == source.keys()
+        for key, quantity in rows.items():
+            assert quantity == pytest.approx(drawn[key]["area_m2"] * 1.05, abs=0.011), codes[key]
+        return f"{len(rows)} floor finishes follow the room areas"
+
+    check("BOQ-ARCH", finish_quantities)
+
+    def prices(code):
+        values = _workbook_values(files[code])
+        assert values["design_run_id"] == run_id and values["boq_truth_status"] == "PASS"
+        rows = json.loads(values["boq_truth_payload_json"])
+        total = sum(Decimal(str(priced[r["quantity_evidence_id"]]["total_price_thb"])) for r in rows)
+        assert Decimal(str(values["boq_truth_independent_total_thb"])) == total
+        for row in rows:
+            assert row["quantity"] == pytest.approx(priced[row["quantity_evidence_id"]]["quantity"])
+        return f"{len(rows)} priced lines, {total} THB"
+
+    for code in BOQ_CODES:
+        check(code, lambda code=code: prices(code))
+
+    def devices_match():
+        devices = calculations["electrical"]["coordination_devices"]
+        placed = [d for d in devices if d.get("room_id")]
+        assert placed
+        for device in placed:
+            spot = Point(float(device["x_m"]), float(device["y_m"]))
+            assert outlines[str(device["room_id"])].buffer(0.1).covers(spot), (
+                device.get("label"), codes.get(str(device["room_id"])))
+        return f"{len(placed)} devices inside their own rooms"
+
+    check("ELECTRICAL", devices_match)
+
+    session.expire_all()
+    exports = await _load_export_map(session, UUID(run_id))
+
+    def mep_documents():
+        parity = build_document_parity(exports)
+        assert not parity.get("errors"), parity["errors"]
+        return f"{len(parity['checks'])} single-line, load and pipe checks"
+
+    check("SLD / LOAD-SCHEDULE / PIPE-LAYOUT", mep_documents)
+
+    def calculated():
+        assert {"architecture", "civil", "electrical", "sanitary", "boq"} <= calculations.keys()
+        return ", ".join(sorted(calculations))
+
+    check("CALCULATIONS", calculated)
+
+    for code in RECORD_ONLY & ledger.keys():
+        ledger[code]["record_only"] = True
+    if directory:
+        with (directory / f"consistency-{case}.json").open("x", encoding="utf8") as out:
+            json.dump({"source": os.environ["GITHUB_SHA"], "workflow": os.environ["GITHUB_RUN_ID"],
+                       "case": case, "run": run_id, "spec": run["spec_id"], "outputs": ledger}, out,
+                      ensure_ascii=False, indent=1)
+    return ledger
+
+
+def failures(ledger):
+    return {code: row for code, row in ledger.items() if row["status"] != "PASS" and not row.get("record_only")}
