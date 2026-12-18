@@ -1199,7 +1199,7 @@ async def test_kaze_k1_multiview_reference_preview_turns_spec_and_negative_guard
     from app.api import brief
     from app.auth.password import hash_password
     from app.models.admin import Role, User, UserRole
-    from app.models.bim_core import BriefMappingRun, Message, ProjectMember, ProjectSpec
+    from app.models.bim_core import BriefMappingRun, Floor, Message, ProjectMember, ProjectSpec
 
     project = await project_factory(name="KAZE K1 intake")
     root = f"/api/v1/brief/projects/{project['id']}"
@@ -1317,6 +1317,8 @@ async def test_kaze_k1_multiview_reference_preview_turns_spec_and_negative_guard
     assert (await test_session.get(Message, UUID(t1["user_message_id"]))).content == text
     spec1 = (await test_session.get(ProjectSpec, UUID(t1["spec_id"]))).spec_json
     saved_ref1 = spec1["brief_configuration"]["reference"]
+    floor_count = select(func.count(Floor.id)).where(Floor.project_id == UUID(project["id"]))
+    assert (await test_session.execute(floor_count)).scalar_one() == 0
     assert t1["layout_pending"] and spec1["brief_configuration"]["layout_pending"]
     assert not (await test_session.get(ProjectSpec, UUID(t1["spec_id"]))).is_latest
     run = await async_client.post(

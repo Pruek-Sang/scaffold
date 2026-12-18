@@ -9,24 +9,45 @@ on:
     inputs:
       mode:
         type: choice
-        description: full checks images, live tests current production, deploy promotes then tests
+        description: full rehearses, probe reads health, live tests production, deploy promotes then tests
         required: true
         default: fast
-        options: [fast, full, live, deploy]
+        options: [fast, full, probe, live, deploy]
 
 permissions:
   contents: read
 
 # Do not cancel a release in flight. A new ordinary push cannot cancel any dispatch.
 concurrency:
-  group: scaffold-${{ github.event_name == 'workflow_dispatch' && 'dispatch' || github.ref }}
+  group: scaffold-${{ inputs.mode == 'probe' && 'probe' || github.event_name == 'workflow_dispatch' && 'dispatch' || github.ref }}
   cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 
 env:
   WEB_API_BASE_URL: https://scaffold-gateway-rc5mtgajza-as.a.run.app
 
 jobs:
+  public-health:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.mode == 'probe'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Check current web, API readiness and private RAG boundary using GET only
+        run: |
+          python - <<'PY'
+          from src.deploy.cloudbuild import release
+          release.probe(release.GATEWAY, release.API)
+          release.probe(release.WEB, "https://scaffold-web-portal-rc5mtgajza-as.a.run.app")
+          release.probe(release.RAG, "https://scaffold-rag-rc5mtgajza-as.a.run.app")
+          PY
+
   verify-source:
+    if: inputs.mode != 'probe'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
@@ -428,6 +449,15 @@ jobs:
         id: l1
         timeout-minutes: 15
         run: bash scratch/ci/github/l1.sh > "$RUNNER_TEMP/l1.log" 2>&1
+      - name: L3 browser, downloads and visual checks on three viewports
+        if: always() && !cancelled() && steps.l1.outcome == 'success'
+        timeout-minutes: 35
+        env:
+          SMOKE_SEED_PASSWORD: ${{ secrets.SMOKE_SEED_PASSWORD }}
+          SCAFFOLD_LIVE_E2E: '1'
+          SCAFFOLD_VISUAL_LIVE_GATE: '1'
+          PLAYWRIGHT_BASE_URL: ${{ env.LIVE_FRONTEND_URL }}
+        run: bash scratch/ci/github/l3.sh > "$RUNNER_TEMP/l3.log" 2>&1
       - name: L2 documents, BOQ, PDF validation and account isolation
         id: l2
         if: always() && !cancelled() && steps.l1.outcome != 'skipped'
@@ -436,15 +466,6 @@ jobs:
           SMOKE_SEED_PASSWORD: ${{ secrets.SMOKE_SEED_PASSWORD }}
           SMOKE_ISOLATION_PASSWORD: ${{ secrets.SMOKE_ISOLATION_PASSWORD }}
         run: bash scratch/ci/github/l2.sh > "$RUNNER_TEMP/l2.log" 2>&1
-      - name: L3 browser, downloads and visual checks on three viewports
-        if: always() && !cancelled() && steps.l1.outcome == 'success' && steps.l2.outcome == 'success'
-        timeout-minutes: 35
-        env:
-          SMOKE_SEED_PASSWORD: ${{ secrets.SMOKE_SEED_PASSWORD }}
-          SCAFFOLD_LIVE_E2E: '1'
-          SCAFFOLD_VISUAL_LIVE_GATE: '1'
-          PLAYWRIGHT_BASE_URL: ${{ env.LIVE_FRONTEND_URL }}
-        run: bash scratch/ci/github/l3.sh > "$RUNNER_TEMP/l3.log" 2>&1
       - name: Verify complete results and enforce traffic rollback policy 2A
         if: always() && steps.auth.outcome == 'success'
         timeout-minutes: 12

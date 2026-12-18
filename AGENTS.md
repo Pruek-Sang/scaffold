@@ -2,7 +2,7 @@
 
 ## Active CI policy · 2026-12-18 ICT · GitHub Actions
 
-The owner moved automated CI, CD and Live Test to standard GitHub-hosted Linux runners. This overrides every older CircleCI-only or Cloud Build instruction below and in earlier plans. Use .github/workflows/scaffold.yml. No local lint, tests, build, Docker workload or self-hosted runner. No deployment from push, PR or a generic Full request. Keep production strictly main-only and separately requested.
+The owner moved automated CI, CD and Live Test to standard GitHub-hosted Linux runners. This overrides every older CircleCI-only or Cloud Build instruction below and in earlier plans. Use .github/workflows/scaffold.yml and [the operating guide](scratch/ci/github/README.md). No local lint, tests, build, Docker workload or self-hosted runner. No deployment from push, PR or a generic Full request. Keep production strictly main-only and separately requested.
 
 Use Fast on push and the four Full + ROUND groups on main for closure. Require a successful GitHub Actions receipt bound to the tested tree, workflow run and attempt. Historical CircleCI receipts stay historical. Retain visual, engineering and production decisions separately, along with the existing DXF exclusion.
 

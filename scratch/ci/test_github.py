@@ -101,7 +101,10 @@ def test_only_exact_main_dispatch_artifact_can_be_imported(monkeypatch):
 def test_only_explicit_production_dispatch_may_use_secrets():
     config = workflow()
     jobs = config["jobs"]
-    assert set(config[True]["workflow_dispatch"]["inputs"]["mode"]["options"]) == {"fast", "full", "live", "deploy"}
+    assert set(config[True]["workflow_dispatch"]["inputs"]["mode"]["options"]) == {"fast", "full", "probe", "live", "deploy"}
+    assert jobs["verify-source"]["if"] == "inputs.mode != 'probe'"
+    assert "inputs.mode == 'probe'" in jobs["public-health"]["if"]
+    assert "production" not in jobs["public-health"].get("environment", "")
     for name, job in jobs.items():
         if name != "production":
             assert "secrets." not in str(job) and "environment" not in job

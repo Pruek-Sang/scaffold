@@ -276,8 +276,9 @@ describe("KAZE-01 K1 multi-view catalog, draft and Brief intake", () => {
       mode: "brief",
       project_id: project,
       response_text: "บันทึกข้อมูลแล้วค่ะ",
-      spec_generated: false,
-      spec_id: null,
+      spec_generated: true,
+      layout_pending: true,
+      spec_id: "draft-only",
       source_status: {},
       unresolved: [],
       user_message_id: "um-k1",
@@ -320,6 +321,11 @@ describe("KAZE-01 K1 multi-view catalog, draft and Brief intake", () => {
           content: "เลือกบ้านตามภาพนี้ ที่ดิน 24 x 18 เมตร",
         },
       });
+
+      await screen.findByText("บันทึกข้อมูลแล้วค่ะ");
+      expect(screen.getByTestId("brief-run-design-model-button")).toBeDisabled();
+      expect(screen.getByTestId("brief-engineer-review-button")).toBeDisabled();
+      expect(screen.queryByText(/Next step: click Run/)).toBeNull();
 
       // Switch view inside BriefDraft keeps SC-2F-KAZE and updates selected_view_id
       fireEvent.change(within(draft).getByLabelText("เปลี่ยนมุมภาพอ้างอิง"), {

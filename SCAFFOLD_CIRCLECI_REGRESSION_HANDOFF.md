@@ -1,4 +1,6 @@
-# SCAFFOLD · การตรวจ Regression และส่งต่องาน CircleCI
+# SCAFFOLD · บันทึกย้อนหลัง CircleCI
+
+> 18 ธ.ค. 2569 เปลี่ยนไปใช้ [GitHub Actions](scratch/ci/github/README.md) แล้ว เก็บหน้านี้ไว้สำหรับอ้างอิงผลเก่าเท่านั้น
 
 ## Owner scope · 17 December 2026 · replaces prior DXF acceptance requirements
 

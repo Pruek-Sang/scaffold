@@ -145,11 +145,11 @@ except ImportError:  # pragma: no cover
 POST_URL = os.environ.get("LIVE_API_URL", "")
 POST_GATE = os.environ.get("SCAFFOLD_POST_TEST") == "1"
 SEED_EMAIL = os.environ.get("SMOKE_SEED_EMAIL", "e2e-live@scaffold-ci.example.com")
-SEED_PASSWORD = os.environ.get("SMOKE_SEED_PASSWORD", "E2eLive!2026")
+SEED_PASSWORD = os.environ.get("SMOKE_SEED_PASSWORD", "")
 ISOLATION_EMAIL = os.environ.get(
     "SMOKE_ISOLATION_EMAIL", "e2e-isolation@scaffold-ci.example.com"
 )
-ISOLATION_PASSWORD = os.environ.get("SMOKE_ISOLATION_PASSWORD", "E2eIsolation!2026")
+ISOLATION_PASSWORD = os.environ.get("SMOKE_ISOLATION_PASSWORD", "")
 
 TIMEOUT = 15
 HEALTH_CHECK_TIMEOUT = 35

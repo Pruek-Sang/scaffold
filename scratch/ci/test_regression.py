@@ -147,17 +147,17 @@ def test_docs_tip_cannot_hide_earlier_closure(phrase, monkeypatch):
 
 
 def test_every_push_keeps_isolated_gates_and_no_production_default():
-    raw = (regression.ROOT / ".circleci/config.yml").read_text(encoding="utf8")
+    raw = (regression.ROOT / ".github/workflows/scaffold.yml").read_text(encoding="utf8")
     assert "doc_only.skip" not in raw and "HEAD~1" not in raw
     cfg = yaml.safe_load(raw)
-    assert not any(param["default"] for param in cfg["parameters"].values())
+    assert cfg[True]["workflow_dispatch"]["inputs"]["mode"]["default"] == "fast"
     for job_name, commands in (
         (
             "backend-lint-and-fast-tests",
             [
                 "ticket_gate.py check",
                 "test_full_matrix.py",
-                "pipeline.parameters.force_full_run",
+                "test_github.py",
             ],
         ),
         ("fast-regression", ["full_matrix.py fast"]),
@@ -168,11 +168,10 @@ def test_every_push_keeps_isolated_gates_and_no_production_default():
         ),
     ):
         job = cfg["jobs"][job_name]
-        commands_text = "\n".join(
-            s["run"]["command"]
-            for s in job["steps"]
-            if isinstance(s, dict) and "run" in s
-        )
+        commands_text = "\n".join(s["run"] for s in job["steps"] if "run" in s)
+        for line in commands_text.splitlines():
+            if line.startswith("bash scratch/ci/github/"):
+                commands_text += "\n" + (regression.ROOT / line.split()[1]).read_text(encoding="utf8")
         assert "step halt" not in commands_text
         assert all(c in commands_text for c in commands)
 
@@ -274,7 +273,7 @@ def test_hip_scope_is_ordinary_only():
     assert regression.HIP_MODULE in suites["full"]
     assert regression.HIP_MODULE not in suites["fast"]
     assert len(regression.HIP_CASES) == 4
-    config = (regression.ROOT / ".circleci/config.yml").read_text(encoding="utf8")
+    config = (regression.ROOT / "scratch/ci/github/backend.sh").read_text(encoding="utf8")
     assert config.count("regression.py hip") == 1
     verify, run = config.split("python -u scratch/ci/regression.py hip")
     scope = verify.rsplit("extra=()", 1)[1].strip()

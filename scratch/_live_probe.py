@@ -1,4 +1,5 @@
 """Quick probe of live API endpoints to verify contract for smoke tests."""
+import os
 import requests, json, sys, time
 
 URL = "https://scaffold-gateway-rc5mtgajza-as.a.run.app"
@@ -6,7 +7,7 @@ TS = int(time.time() * 1000)
 
 # 1. Login
 r = requests.post(f"{URL}/api/v1/auth/login",
-    json={"email": "e2e-live@scaffold-ci.example.com", "password": "E2eLive!2026"},
+    json={"email": "e2e-live@scaffold-ci.example.com", "password": os.environ["SMOKE_SEED_PASSWORD"]},
     timeout=15)
 print(f"1. Login: {r.status_code}")
 if r.status_code != 200:

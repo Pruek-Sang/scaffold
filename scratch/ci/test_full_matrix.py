@@ -1,4 +1,4 @@
-"""Exercise the real CircleCI split and aggregation contracts without executing product suites."""
+"""Exercise the GitHub Actions split and aggregation contracts without executing product suites."""
 
 import json
 import xml.etree.ElementTree as ET
@@ -11,50 +11,42 @@ import ticket_gate
 
 
 def test_parallel_contract():
-    cfg = yaml.safe_load((matrix.ROOT / ".circleci/config.yml").read_text(encoding="utf8"))
-    entries = cfg["workflows"]["scaffold-full-parity-pipeline"]["jobs"]
-    jobs = {k: v for entry in entries if isinstance(entry, dict) for k, v in entry.items()}
+    jobs = yaml.safe_load((matrix.ROOT / ticket_gate.WORKFLOW).read_text(encoding="utf8"))["jobs"]
     independent = {
         "fast-regression", "full-regression", "backend-lint-and-fast-tests",
         "frontend-verify-and-build", "gateway-docker-and-ephemeral-audit",
     }
     for name in independent:
-        assert jobs[name]["requires"] == ["verify-source"]
-    assert set(jobs["master-red-ledger"]["requires"]) == independent
-    assert jobs["cd-publish-and-deploy-cloudrun"]["requires"] == ["master-red-ledger"]
-    assert jobs["onprod-track-L2-32docs-rbac"]["requires"] == ["onprod-track-L3-browser-e2e"]
+        assert jobs[name]["needs"] == "verify-source"
+    assert set(jobs["master-red-ledger"]["needs"]) == independent | {"verify-source", "viewer-evidence"}
+    assert jobs["production"]["needs"] == "master-red-ledger"
+    commands = "\n".join(step.get("run", "") for step in jobs["production"]["steps"])
+    assert commands.index("publish.sh") < commands.index("l1.sh") < commands.index("l3.sh") < commands.index("l2.sh")
+    assert commands.index("l2.sh") < commands.index("live_result.py")
     for name in ("fast-regression", "full-regression"):
-        job = cfg["jobs"][name]
-        assert job["parallelism"] == matrix.PARTS == 4
-        assert job["docker"][1]["environment"]["POSTGRES_DB"] == "scaffold_ci"
-        assert "prepare-regression" in job["steps"]
-    assert not any(p["default"] for p in cfg["parameters"].values())
+        job = jobs[name]
+        assert len(job["strategy"]["matrix"]["part"]) == matrix.PARTS == 4
+        assert job["strategy"]["fail-fast"] is False
+        assert job["services"]["postgres"]["env"]["POSTGRES_DB"] == "scaffold_ci"
+        assert "scratch/ci/requirements.txt" in str(job["steps"])
 
 
 def test_full_mode_commands_use_the_same_strict_main_selector():
-    cfg = yaml.safe_load((matrix.ROOT / ".circleci/config.yml").read_text(encoding="utf8"))
-    subject = "ci: request isolated Full and ROUND on main"
-    # The workflow filters and artifact condition are covered by the CD contract.
-    # Independently ensure the two shell selectors keep the matching case owners.
-    selector = [
-        'if [ "$CIRCLE_BRANCH" = "main" ] && {',
-        f'[ "$(git log -1 --format=%s)" = "{subject}" ] ||',
-        '[ "<< pipeline.parameters.force_full_run >>" = "true" ] ||',
-        '[ "<< pipeline.parameters.deploy_production >>" = "true" ] ||',
-        '[ "<< pipeline.parameters.run_onprod_livetest >>" = "true" ]',
-        '}; then',
-    ]
-    for name in ("backend-lint-and-fast-tests", "master-red-ledger"):
-        steps = cfg["jobs"][name]["steps"]
-        cmd, = [step["run"]["command"] for step in steps if isinstance(step, dict)
-                and "run" in step and subject in step["run"]["command"]]
-        lines = [line.strip() for line in cmd.splitlines()]
-        start = lines.index(selector[0])
-        assert lines[start:start + len(selector)] == selector
-        assert lines[start + len(selector)] == (
-            "extra=()" if name == "backend-lint-and-fast-tests" else "flags+=(--full)"
-        )
-        assert "<< pipeline.git.commit.subject >>" not in cmd
+    cfg = yaml.safe_load((matrix.ROOT / ticket_gate.WORKFLOW).read_text(encoding="utf8"))
+    jobs = cfg["jobs"]
+    selector, = [s["run"] for s in jobs["verify-source"]["steps"] if s.get("id") == "check"]
+    for guard in ('full|live|deploy)', 'test "$GITHUB_EVENT_NAME" = workflow_dispatch',
+                  'test "$GITHUB_REF" = refs/heads/main', "echo full=true"):
+        assert guard in selector
+    assert cfg[True]["workflow_dispatch"]["inputs"]["mode"]["default"] == "fast"
+    for name, script, command in (
+        ("backend-lint-and-fast-tests", "backend.sh", "extra=()"),
+        ("master-red-ledger", "ledger.sh", "flags+=(--full)"),
+    ):
+        assert jobs[name]["env"]["FULL"] == "${{ needs.verify-source.outputs.full }}"
+        assert f"bash scratch/ci/github/{script}" in str(jobs[name]["steps"])
+        body = (matrix.ROOT / "scratch/ci/github" / script).read_text(encoding="utf8")
+        assert 'if [[ "$FULL" == true ]]; then\n  ' + command in body
 
 
 def test_full_workers_overlap_and_propagate_failure(tmp_path, monkeypatch):
