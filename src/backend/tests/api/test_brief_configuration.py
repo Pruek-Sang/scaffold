@@ -230,7 +230,9 @@ async def test_preview_is_read_only_and_submit_is_a_single_governed_turn(
             json={"content": text, "fields": {**fields, "solar.intent": intent}, "reference": REFERENCE})
         assert preview.status_code == 200, preview.text
         data = preview.json()
-        assert data["review"]["pilot"] == REFERENCE
+        # A house drafted on the web must use the frame that a later room swap requires.
+        assert data["review"]["pilot"] == {
+            **REFERENCE, "frame_study": "fixed-frame-1217-v1", "footprint_width_m": 10.5, "footprint_depth_m": 10.5}
         assert data["area"] == 60 and not data["conflicts"]
         assert ("กำลังต่อแผง" in data["review"]["missing"]) is (intent == "installed")
         assert "นับที่จอดในพื้นที่" not in data["review"]["missing"]
