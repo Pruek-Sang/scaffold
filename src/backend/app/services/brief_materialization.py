@@ -1261,7 +1261,6 @@ async def _ensure_roof_plane(
                         Room.project_id == project.id,
                         Room.floor_id == top_floor.id,
                         Room.room_type.not_in(("parking", "terrace", "balcony")),
-                        Room.design_run_id.is_(None),
                     )
                 )
             ).scalars().all()
@@ -1280,8 +1279,10 @@ async def _ensure_roof_plane(
                     )
                 ).scalars().all()
                 verts_by_room: dict[uuid.UUID, list[tuple[float, float]]] = {}
-                for v in enc_verts:
-                    verts_by_room.setdefault(v.room_id, []).append((float(v.x_m), float(v.y_m)))
+                for enc_v in enc_verts:
+                    verts_by_room.setdefault(enc_v.room_id, []).append(
+                        (float(enc_v.x_m), float(enc_v.y_m))
+                    )
                 for pts in verts_by_room.values():
                     if len(pts) >= 3:
                         p = Polygon(pts)
@@ -2626,7 +2627,7 @@ async def _refresh_preliminary_floor_openings(
                 fixed_frame=selected_pilot.frame_study == FIXED_FRAME,
             ), selections)
         elif selected_pilot and selected_pilot.archetype_id == MUJI:
-            from app.services.pilot_layout import FIXED_FRAME, pilot_openings
+            from app.services.pilot_layout import pilot_openings
 
             if retained or protected_room_ids or stair_sources:
                 raise reject("Review existing openings before applying the pilot.")

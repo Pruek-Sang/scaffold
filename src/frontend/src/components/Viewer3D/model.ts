@@ -294,31 +294,22 @@ export function applyView(root: THREE.Group, options: Options) {
     const mat = m.material as THREE.MeshStandardMaterial;
     const neutral = !!options.neutral && !overlay;
     const style = key.replace(/^roof\//, "");
-    mat.color.set(
-      neutral
-        ? (clayColors[style] ?? "#e5e3dc")
-        : (colors[style] ?? "#b1bcc6"),
-    );
-    mat.roughness = neutral
-      ? style === "glass"
-        ? 0.25
-        : 0.88
-      : style === "roof"
-        ? 0.43
-        : style === "glass"
-          ? 0.17
-          : 0.76;
+    const tone = neutral
+      ? (clayColors[style] ?? "#e5e3dc")
+      : (colors[style] ?? "#b1bcc6");
+    mat.color.set(tone);
+    const clayRough = style === "glass" ? 0.25 : 0.88;
+    let matRough = 0.76;
+    if (style === "roof") matRough = 0.43;
+    else if (style === "glass") matRough = 0.17;
+    mat.roughness = neutral ? clayRough : matRough;
     displayFinish(mat, key, root.userData.archetype === "SC-1F-MUJI", neutral);
     m.castShadow = !ghost && !overlay && key !== "glass";
-    mat.opacity = overlay
-      ? 1
-      : ghost
-        ? 0.2
-        : key === "glass"
-          ? neutral
-            ? 0.42
-            : 0.48
-          : 1;
+    const glassAlpha = neutral ? 0.42 : 0.48;
+    let alpha = 1;
+    if (ghost && !overlay) alpha = 0.2;
+    else if (key === "glass" && !overlay) alpha = glassAlpha;
+    mat.opacity = alpha;
     mat.transparent = mat.opacity < 1 || overlay;
     mat.depthTest = !overlay;
     mat.depthWrite = !mat.transparent;

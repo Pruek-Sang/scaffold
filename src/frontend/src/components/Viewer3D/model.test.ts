@@ -293,7 +293,7 @@ describe("3D coordination", () => {
     };
     expect(() => validateScene(bad, "p", "r")).toThrow();
   });
-  it("keeps monochrome tonal separation between wall, frame and door in neutral clay mode", () => {
+  it("keeps clay tonal separation across wall, frame, and door", () => {
     const s = sample();
     s.surfaces.frame = [0, 0, 0, 0.1, 0, 0, 0.1, 0, 2];
     s.surfaces.door_leaf = [0.1, 0, 0, 1, 0, 0, 1, 0, 2];
@@ -325,9 +325,12 @@ describe("3D coordination", () => {
     const origFrame = frame.material.color.getHex();
     const origDoor = door.material.color.getHex();
     applyView(g, { ...opts, neutral: true });
-    expect(wall.material.color.getHex()).not.toBe(frame.material.color.getHex());
-    expect(wall.material.color.getHex()).not.toBe(door.material.color.getHex());
-    expect(frame.material.color.getHex()).not.toBe(door.material.color.getHex());
+    const clayWall = wall.material.color.getHex();
+    const clayFrame = frame.material.color.getHex();
+    const clayDoor = door.material.color.getHex();
+    expect(clayWall).not.toBe(clayFrame);
+    expect(clayWall).not.toBe(clayDoor);
+    expect(clayFrame).not.toBe(clayDoor);
     applyView(g, opts);
     expect(wall.material.color.getHex()).toBe(origWall);
     expect(frame.material.color.getHex()).toBe(origFrame);
