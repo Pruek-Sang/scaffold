@@ -383,10 +383,10 @@ def add_thai_boq_forms(
         subtotal = detail.max_row + 1
         totals = tuple(_known(values) for values in zip(*amounts, strict=True))
         _text(detail, subtotal, 2, f"รวม {label}")
-        for col, value in zip("FHI", totals, strict=True):
-            detail[f"{col}{subtotal}"] = _sum_formula(f"{col}{start}:{col}{subtotal - 1}", value)
+        for col, total in zip("FHI", totals, strict=True):
+            detail[f"{col}{subtotal}"] = _sum_formula(f"{col}{start}:{col}{subtotal - 1}", total)
             detail[f"{col}{subtotal}"].number_format = MONEY
-            detail_cache[f"{col}{subtotal}"] = value
+            detail_cache[f"{col}{subtotal}"] = total
         section_links.append((label, subtotal, totals))
     direct = detail.max_row + 1
     _text(detail, direct, 2, DIRECT_COST)

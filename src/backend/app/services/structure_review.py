@@ -5,12 +5,12 @@ from __future__ import annotations
 import math
 from typing import Any
 
-FRAME_FIELDS = {
+FRAME_FIELDS: dict[str, tuple[str, tuple[str, ...]]] = {
     "columns_v2": ("column_label", ("x_m", "y_m", "z_bottom_m", "height_m", "section_width_m", "section_depth_m")),
     "beams_v2": ("beam_code", ("start_x_m", "start_y_m", "end_x_m", "end_y_m", "top_z_m", "width_m")),
 }
 # Sizes and loads that follow the rooms. They may change after a swap and must return with it.
-SIZED_FIELDS = {
+SIZED_FIELDS: dict[str, tuple[str, tuple[str, ...]]] = {
     "beams_v2": ("beam_code", ("depth_m", "service_dead_kn_m", "service_live_kn_m")),
     "foundations_v2": ("footing_code", ("x_m", "y_m", "width_m", "length_m", "depth_m")),
 }
@@ -18,7 +18,7 @@ SIZED_FIELDS = {
 
 def _rows(geometry: dict[str, Any], fields: dict[str, tuple[str, tuple[str, ...]]]) -> dict[tuple[str, ...], Any]:
     ancillary = geometry["ancillary_geometry"]
-    rows = {}
+    rows: dict[tuple[str, ...], Any] = {}
     for name, (label, keys) in fields.items():
         for row in ancillary[name]:
             rows[name, str(row[label]), str(row.get("floor_number"))] = [row.get(key) for key in keys]

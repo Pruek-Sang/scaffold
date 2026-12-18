@@ -413,7 +413,7 @@ def estimate_review(data: GeneratorInput, *, include_supplement: bool = False) -
                        sorted(_digest(item) for item in source), pending, scope, book])
     region = (data.spec_json.get("preliminary_basis") or {}).get("region") or {}
     # Added after the edition so that a saved run keeps the edition printed on its documents.
-    classes = {_identity(row): pending_class(row) for row in holds}
+    classes: dict[Any, str] = {_identity(row): pending_class(row) for row in holds}
     for row in pending:
         row["price_class"] = ("CENTRAL_REFERENCE" if "regional_reference" in row
                               else classes.get(row["ref"], "SOURCE_PENDING"))
