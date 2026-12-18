@@ -323,8 +323,10 @@ describe("KAZE-01 K1 multi-view catalog, draft and Brief intake", () => {
       });
 
       await screen.findByText("บันทึกข้อมูลแล้วค่ะ");
-      expect(screen.getByTestId("brief-run-design-model-button")).toBeDisabled();
-      expect(screen.getByTestId("brief-engineer-review-button")).toBeDisabled();
+      const runButton = screen.getByTestId("brief-run-design-model-button");
+      const reviewButton = screen.getByTestId("brief-engineer-review-button");
+      expect(runButton).toBeDisabled();
+      expect(reviewButton).toBeDisabled();
       expect(screen.queryByText(/Next step: click Run/)).toBeNull();
 
       // Switch view inside BriefDraft keeps SC-2F-KAZE and updates selected_view_id

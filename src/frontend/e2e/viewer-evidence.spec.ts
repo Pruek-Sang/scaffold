@@ -130,13 +130,34 @@ if (input && output) {
         );
         return JSON.parse((await surface.getAttribute("data-camera"))!);
       };
+      // Camera metadata is set before the on-demand WebGL frame is painted.
+      // Require consecutive identical PNGs and an actual change after each UI
+      // action. Restoring materials must converge to the original exact bytes.
+      let previous = "";
+      const stableFrame = async (expected?: string) => {
+        let last = "";
+        let png: Buffer;
+        await expect
+          .poll(
+            async () => {
+              png = await surface.screenshot({ timeout: 5000 });
+              const hash = createHash("sha256").update(png).digest("hex");
+              const stable = hash === last && hash !== previous;
+              last = hash;
+              return stable && (!expected || hash === expected);
+            },
+            { timeout: 15000, intervals: [100, 200, 400] },
+          )
+          .toBe(true);
+        previous = last;
+        return { png: png!, hash: last };
+      };
       const capture = async (name: string, preset = name) => {
         cameras[name] = await settle(preset);
-        const png = await surface.screenshot({
-          path: join(output, hand + "-" + name + ".png"),
-        });
+        const { png, hash } = await stableFrame();
         expect(png.length).toBeGreaterThan(12000);
-        shots[name] = createHash("sha256").update(png).digest("hex");
+        await writeFile(join(output, hand + "-" + name + ".png"), png);
+        shots[name] = hash;
       };
       await capture("cover");
       const camera = cameras.cover!;
@@ -154,9 +175,8 @@ if (input && output) {
       // Reuse the original viewpoint and canvas. Compare in memory so the
       // evidence package contains only one finished cover per run.
       expect(await settle("cover")).toEqual(camera);
-      const restored = createHash("sha256")
-        .update(await surface.screenshot())
-        .digest("hex");
+      const { hash: restored } = await stableFrame(shots.cover);
+      expect(await settle("cover")).toEqual(camera);
       expect(restored).toBe(shots.cover);
       const preset = dialog.getByRole("combobox", { name: "มุมกล้อง" });
       const picks: { id: string; wall: string }[] = [];
