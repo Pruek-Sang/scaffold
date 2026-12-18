@@ -6,6 +6,8 @@ docker run --rm -i --network=none --memory=1g --entrypoint=python scaffold-gatew
   - --smoke-catalog < src/deploy/cloudbuild/run_live_27_audit.py
 
 if [ "$DEPLOY" = "true" ]; then
+  docker build -f Docker/Dockerfile.frontend-cloudrun \
+    --build-arg VITE_SCAFFOLD_API_BASE_URL="$WEB_API_BASE_URL" -t scaffold-web-live:local .
   docker build -f Docker/Dockerfile.rag --target production -t scaffold-rag-live:local .
   docker run --rm --network=none --memory=512m --entrypoint=python scaffold-rag-live:local -m pip check
 fi
@@ -20,7 +22,7 @@ GW_NAME="scaffold-live-gw-${GITHUB_RUN_ID}"
 cleanup() {
   echo "=== Gateway container memory/OOM & tail logs ==="
   docker inspect "$GW_NAME" --format 'OOMKilled={{.State.OOMKilled}} ExitCode={{.State.ExitCode}}' 2>/dev/null || true
-  docker logs --tail 30 "$GW_NAME" 2>&1 || true
+  # Keep gateway request and session logs off the public runner log.
   docker rm -f "$GW_NAME" "$PG_NAME" >/dev/null 2>&1 || true
   docker network rm "$NET_NAME" >/dev/null 2>&1 || true
 }

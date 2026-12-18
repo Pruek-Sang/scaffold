@@ -24,11 +24,11 @@ const thaiGoldenBrief =
 
 // Seed accounts — created by seed_e2e_test_accounts.py in the CD pipeline.
 const SEED_LIVE_EMAIL = "e2e-live@scaffold-ci.example.com";
-const SEED_LIVE_PASSWORD = "E2eLive!2026";
+const SEED_LIVE_PASSWORD = process.env.SMOKE_SEED_PASSWORD ?? "";
 const SEED_LIVE_DISPLAY = "E2E Live Test";
 
 const SEED_ISO_A_EMAIL = "e2e-isolation@scaffold-ci.example.com";
-const SEED_ISO_A_PASSWORD = "E2eIsolation!2026";
+const SEED_ISO_A_PASSWORD = process.env.SMOKE_ISOLATION_PASSWORD ?? "";
 
 let timestamp: string;
 let authEmail: string;

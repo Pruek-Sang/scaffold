@@ -27,7 +27,7 @@ import requests
 LLM_API = os.environ.get("LIVE_API_URL", "")
 LLM_GATE = os.environ.get("SCAFFOLD_LLM_TEST") == "1"
 SEED_EMAIL = os.environ.get("SMOKE_SEED_EMAIL", "e2e-live@scaffold-ci.example.com")
-SEED_PASSWORD = os.environ.get("SMOKE_SEED_PASSWORD", "E2eLive!2026")
+SEED_PASSWORD = os.environ.get("SMOKE_SEED_PASSWORD", "")
 
 pytestmark = [
     pytest.mark.llm,

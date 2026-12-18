@@ -9,10 +9,10 @@ on:
     inputs:
       mode:
         type: choice
-        description: Full requires a manual main dispatch
+        description: full checks images, live tests current production, deploy promotes then tests
         required: true
         default: fast
-        options: [fast, full]
+        options: [fast, full, live, deploy]
 
 permissions:
   contents: read
@@ -45,7 +45,7 @@ jobs:
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           case "$MODE" in
             fast) echo full=false >> "$GITHUB_OUTPUT" ;;
-            full)
+            full|live|deploy)
               test "$GITHUB_EVENT_NAME" = workflow_dispatch
               test "$GITHUB_REF" = refs/heads/main
               echo full=true >> "$GITHUB_OUTPUT" ;;
@@ -123,7 +123,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
-      DEPLOY: ${{ inputs.mode == 'deploy' }}
+      DEPLOY: ${{ needs.verify-source.outputs.full }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -315,3 +315,142 @@ jobs:
           path: _cb_live_report/full-receipt.json
           if-no-files-found: error
           retention-days: 30
+
+  release-rehearsal:
+    needs: master-red-ledger
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.mode == 'full'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      RELEASE_PROVIDER: github-actions
+      RELEASE_MODE: ${{ inputs.mode }}
+      SOURCE_SHA: ${{ github.sha }}
+      RELEASE_BUILD: ${{ github.run_id }}-${{ github.run_attempt }}
+      DEPLOY_PRODUCTION: ${{ inputs.mode == 'deploy' }}
+      PUBLISH_VERIFIED_IMAGES: ${{ inputs.mode == 'deploy' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: verdict-${{ github.run_attempt }}
+          path: _cb_live_report
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: full-receipt-${{ github.run_attempt }}
+          path: _cb_live_report
+      - name: Verify same-run Full evidence
+        run: PYTHONPATH="$PWD/scratch/ci" python src/deploy/cloudbuild/release.py verify-github
+      - name: Verify scripts without cloud access
+        run: |
+          for script in scratch/ci/github/*.sh; do bash -n "$script"; done
+          test "$DEPLOY_PRODUCTION" = false
+          test "$PUBLISH_VERIFIED_IMAGES" = false
+
+  production:
+    needs: master-red-ledger
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
+      github.repository == 'Pruek-Sang/scaffold' && needs.master-red-ledger.result == 'success' &&
+      (inputs.mode == 'deploy' || inputs.mode == 'live')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    environment: production
+    env:
+      RELEASE_PROVIDER: github-actions
+      RELEASE_MODE: ${{ inputs.mode }}
+      SOURCE_SHA: ${{ github.sha }}
+      RELEASE_BUILD: ${{ github.run_id }}-${{ github.run_attempt }}
+      DEPLOY_PRODUCTION: ${{ inputs.mode == 'deploy' }}
+      PUBLISH_VERIFIED_IMAGES: ${{ inputs.mode == 'deploy' }}
+      GCP_PROJECT_ID: gen-lang-client-0658701327
+      GCP_REGION: asia-southeast1
+      EVIDENCE_BUCKET: scaffold-cd-evidence-gen-lang-client-0658701327
+      LIVE_API_URL: https://scaffold-gateway-rc5mtgajza-as.a.run.app
+      LIVE_FRONTEND_URL: https://scaffold-web-portal-rc5mtgajza-as.a.run.app
+      LIVE_RAG_URL: https://scaffold-rag-rc5mtgajza-as.a.run.app
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: verdict-${{ github.run_attempt }}
+          path: _cb_live_report
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: full-receipt-${{ github.run_attempt }}
+          path: _cb_live_report
+      - name: Verify same-run Full evidence
+        run: PYTHONPATH="$PWD/scratch/ci" python src/deploy/cloudbuild/release.py verify-github
+      - name: Build, migrate twice and audit the exact candidate images in isolation
+        if: inputs.mode == 'deploy'
+        env:
+          DEPLOY: 'true'
+        run: bash scratch/ci/github/gateway.sh
+      - name: Install test dependencies
+        run: python -m pip install -q -r src/backend/requirements.txt -r scratch/ci/requirements.txt
+      - name: Install live checks before promotion
+        run: |
+          java -version
+          python scratch/ci/install_verapdf.py --directory "$HOME/.cache/verapdf"
+          cd src/frontend
+          npm ci --no-audit --fund=false
+          npx playwright install --with-deps chromium
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+      - name: Validate production credentials and private evidence access
+        id: auth
+        env:
+          GCP_SA_KEY: ${{ secrets.GCP_SA_KEY }}
+          SMOKE_SEED_PASSWORD: ${{ secrets.SMOKE_SEED_PASSWORD }}
+          SMOKE_ISOLATION_PASSWORD: ${{ secrets.SMOKE_ISOLATION_PASSWORD }}
+        run: bash scratch/ci/github/auth.sh
+      - name: Publish immutable images, migrate, check canaries and promote
+        id: publish
+        if: inputs.mode == 'deploy'
+        timeout-minutes: 45
+        env:
+          SMOKE_SEED_PASSWORD: ${{ secrets.SMOKE_SEED_PASSWORD }}
+          SMOKE_ISOLATION_PASSWORD: ${{ secrets.SMOKE_ISOLATION_PASSWORD }}
+        run: PYTHONPATH="$PWD/scratch/ci" bash scratch/ci/github/publish.sh > "$RUNNER_TEMP/publish.log" 2>&1
+      - name: L1 API, Thai Brief and RAG
+        id: l1
+        timeout-minutes: 15
+        run: bash scratch/ci/github/l1.sh > "$RUNNER_TEMP/l1.log" 2>&1
+      - name: L2 documents, BOQ, PDF validation and account isolation
+        id: l2
+        if: always() && !cancelled() && steps.l1.outcome != 'skipped'
+        timeout-minutes: 25
+        env:
+          SMOKE_SEED_PASSWORD: ${{ secrets.SMOKE_SEED_PASSWORD }}
+          SMOKE_ISOLATION_PASSWORD: ${{ secrets.SMOKE_ISOLATION_PASSWORD }}
+        run: bash scratch/ci/github/l2.sh > "$RUNNER_TEMP/l2.log" 2>&1
+      - name: L3 browser, downloads and visual checks on three viewports
+        if: always() && !cancelled() && steps.l1.outcome == 'success' && steps.l2.outcome == 'success'
+        timeout-minutes: 35
+        env:
+          SMOKE_SEED_PASSWORD: ${{ secrets.SMOKE_SEED_PASSWORD }}
+          SCAFFOLD_LIVE_E2E: '1'
+          SCAFFOLD_VISUAL_LIVE_GATE: '1'
+          PLAYWRIGHT_BASE_URL: ${{ env.LIVE_FRONTEND_URL }}
+        run: bash scratch/ci/github/l3.sh > "$RUNNER_TEMP/l3.log" 2>&1
+      - name: Verify complete results and enforce traffic rollback policy 2A
+        if: always() && steps.auth.outcome == 'success'
+        timeout-minutes: 12
+        env:
+          PUBLISH_OUTCOME: ${{ steps.publish.outcome }}
+        run: python scratch/ci/github/live_result.py > "$RUNNER_TEMP/verdict.log" 2>&1
+      - name: Archive test evidence in private GCS only
+        if: always() && steps.auth.outcome == 'success'
+        run: bash scratch/ci/github/archive.sh > "$RUNNER_TEMP/archive.log" 2>&1

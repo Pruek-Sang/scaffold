@@ -526,7 +526,7 @@ def run_rbac_security_controls(
     # 3. Cross-account isolation using seeded e2e-isolation account
     t0 = time.monotonic()
     iso_email = os.environ.get("SMOKE_ISOLATION_EMAIL", "e2e-isolation@scaffold-ci.example.com")
-    iso_password = os.environ.get("SMOKE_ISOLATION_PASSWORD", "E2eIsolation!2026")
+    iso_password = os.environ["SMOKE_ISOLATION_PASSWORD"]
     rc_iso_login, body_iso, _ = _login_with_retry(client, iso_email, iso_password)
     if rc_iso_login == 200:
         iso_token = json.loads(body_iso)["access_token"]
@@ -613,7 +613,7 @@ def run_scenario(
     t0 = time.monotonic()
     if use_seed_account:
         email = os.environ.get("SMOKE_SEED_EMAIL", "e2e-live@scaffold-ci.example.com")
-        password = os.environ.get("SMOKE_SEED_PASSWORD", "E2eLive!2026")
+        password = os.environ["SMOKE_SEED_PASSWORD"]
         rc_login, body_login, _ = _login_with_retry(client, email, password)
         if rc_login != 200:
             record("auth_register_and_login", False, time.monotonic() - t0, f"seed login HTTP {rc_login}: {body_login[:240]!r}")

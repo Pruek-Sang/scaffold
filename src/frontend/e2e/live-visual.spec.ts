@@ -29,7 +29,7 @@ const liveApiUrl = process.env.LIVE_API_URL ?? "";
 
 // ── Seed account credentials (matching seed_e2e_test_accounts.py) ──────────
 const SEED_LIVE_EMAIL = "e2e-live@scaffold-ci.example.com";
-const SEED_LIVE_PASSWORD = "E2eLive!2026";
+const SEED_LIVE_PASSWORD = process.env.SMOKE_SEED_PASSWORD ?? "";
 const SEED_LIVE_DISPLAY = "E2E Live Test";
 const VISUAL_GATE_BRIEF =
   "2 floor house 3 bedrooms 2 bathrooms land 50 sq.wah width 10 m " +

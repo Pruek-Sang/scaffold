@@ -160,6 +160,7 @@ class TestE2EAccounts:
 
     def _get_account_by_key(self, key: str) -> dict[str, str] | None:
         for acct in self._get_accounts():
+            assert "password" not in acct
             if acct["key"] == key:
                 return acct
         return None
@@ -186,14 +187,14 @@ class TestE2EAccounts:
         acct = self._get_account_by_key("e2e-engineer")
         assert acct is not None, "Missing e2e-engineer account"
         assert acct["email"] == "e2e-engineer@scaffold-ci.example.com"
-        assert acct["password"] == "E2eEngineer!2026"
+        assert "password" not in acct
         assert acct["role_name"] == "Design Engineer"
 
     def test_has_contractor_account(self) -> None:
         acct = self._get_account_by_key("e2e-contractor")
         assert acct is not None, "Missing e2e-contractor account"
         assert acct["email"] == "e2e-contractor@scaffold-ci.example.com"
-        assert acct["password"] == "E2eContractor!2026"
+        assert "password" not in acct
         assert acct["role_name"] == "Contractor"
 
     def test_each_account_has_role_name_key(self) -> None:

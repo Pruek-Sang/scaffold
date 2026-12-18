@@ -3,11 +3,8 @@ Seed E2E test accounts into admin.users + admin.user_roles.
 ============================================================
 Creates 4 pre-built test accounts with deterministic UUIDs (uuid5).
 
-Accounts:
-  1. e2e-live@scaffold-ci.example.com / E2eLive!2026              — "E2E Live Test"
-  2. e2e-isolation@scaffold-ci.example.com / E2eIsolation!2026    — "E2E Isolation Test"
-  3. e2e-engineer@scaffold-ci.example.com / E2eEngineer!2026      — "E2E Engineer Test"
-  4. e2e-contractor@scaffold-ci.example.com / E2eContractor!2026  — "E2E Contractor Test"
+No shared passwords. The migration receives pre-hashed verifier values for
+the two interactive smoke accounts. Remaining accounts have random credentials.
 
 Account 1-2 are assigned the "Project Owner" role.
 Account 3 is assigned the "Design Engineer" role.
@@ -22,6 +19,8 @@ Usage:
 """
 
 import os
+import base64
+import secrets
 import sys
 import uuid
 from pathlib import Path
@@ -60,34 +59,46 @@ E2E_ACCOUNTS: list[dict[str, str]] = [
     {
         "key": "e2e-live",
         "email": "e2e-live@scaffold-ci.example.com",
-        "password": "E2eLive!2026",
         "display_name": "E2E Live Test",
         "role_name": "Project Owner",
     },
     {
         "key": "e2e-isolation",
         "email": "e2e-isolation@scaffold-ci.example.com",
-        "password": "E2eIsolation!2026",
         "display_name": "E2E Isolation Test",
         "role_name": "Project Owner",
     },
     {
         "key": "e2e-engineer",
         "email": "e2e-engineer@scaffold-ci.example.com",
-        "password": "E2eEngineer!2026",
         "display_name": "E2E Engineer Test",
         "role_name": "Design Engineer",
     },
     {
         "key": "e2e-contractor",
         "email": "e2e-contractor@scaffold-ci.example.com",
-        "password": "E2eContractor!2026",
         "display_name": "E2E Contractor Test",
         "role_name": "Contractor",
     },
 ]
 
 ROLE_NAME: str = "Project Owner"
+
+
+def _password_hash(account_key: str) -> str:
+    """Cloud Run receives only Argon2id hashes. Never use public fixture passwords."""
+    variable = {
+        "e2e-live": "SCAFFOLD_LIVE_HASH_B64",
+        "e2e-isolation": "SCAFFOLD_ISOLATION_HASH_B64",
+    }.get(account_key)
+    if variable and os.environ.get(variable):
+        value = base64.b64decode(os.environ[variable], validate=True).decode("ascii")
+        if not value.startswith("$argon2id$v=19$") or len(value) < 80:
+            raise ValueError("Invalid smoke account verifier")
+        return value
+    if variable and os.environ.get("SCAFFOLD_PREPARE_LIVE_TEST") == "true" and os.getenv("PGSSLMODE") != "disable":
+        raise RuntimeError("Production smoke accounts require deployment-specific verifiers")
+    return _PH.hash(secrets.token_urlsafe(32))
 
 
 async def seed_e2e_test_accounts(session: AsyncSession) -> dict[str, int]:
@@ -112,7 +123,7 @@ async def seed_e2e_test_accounts(session: AsyncSession) -> dict[str, int]:
         role_id: uuid.UUID = role_row[0]
 
         acct_id = uuid.uuid5(NAMESPACE_E2E, acct["key"])
-        password_hash = _PH.hash(acct["password"])
+        password_hash = _password_hash(acct["key"])
 
         # Upsert user — on conflict, force-reset password_hash, display_name,
         # and is_active to ensure E2E accounts are always in a known-good state.

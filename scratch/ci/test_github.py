@@ -96,3 +96,119 @@ def test_only_exact_main_dispatch_artifact_can_be_imported(monkeypatch):
     jobs.pop()
     with pytest.raises(RuntimeError, match="Missing"):
         gate.verify_remote_receipt(proof, proof["revision"])
+
+
+def test_only_explicit_production_dispatch_may_use_secrets():
+    config = workflow()
+    jobs = config["jobs"]
+    assert set(config[True]["workflow_dispatch"]["inputs"]["mode"]["options"]) == {"fast", "full", "live", "deploy"}
+    for name, job in jobs.items():
+        if name != "production":
+            assert "secrets." not in str(job) and "environment" not in job
+    job = jobs["production"]
+    assert job["environment"] == "production" and job["needs"] == "master-red-ledger"
+    for condition in ("github.event_name == 'workflow_dispatch'", "github.ref == 'refs/heads/main'",
+                      "needs.master-red-ledger.result == 'success'",
+                      "(inputs.mode == 'deploy' || inputs.mode == 'live')"):
+        assert condition in job["if"]
+    publish, = [step for step in job["steps"] if step.get("id") == "publish"]
+    assert publish["if"] == "inputs.mode == 'deploy'"
+    assert "upload-artifact" not in str(job)
+    assert "pull_request_target" not in config[True]
+    assert "gcloud builds" not in str(config)
+    assert all("persist-credentials" in step["with"] and not step["with"]["persist-credentials"]
+               for job in jobs.values() for step in job["steps"] if step.get("uses", "").startswith("actions/checkout"))
+
+
+def test_live_policy_and_incomplete_evidence(tmp_path, monkeypatch):
+    monkeypatch.syspath_prepend(str(gate.ROOT / "scratch" / "ci" / "github"))
+    import live_result as live
+
+    for track, names in live.TRACKS.items():
+        folder = tmp_path / track.lower()
+        folder.mkdir()
+        (folder / f"onprod_{track}.exit").write_text("0")
+        assert live.passed(track, tmp_path) == 0
+        for name in names:
+            (folder / name).write_text("<testsuite><testcase/></testsuite>")
+        assert live.passed(track, tmp_path) == len(names)
+        for bad in ("", "<testsuite/>", "<testcase><skipped/></testcase>", "<testcase><failure/></testcase>"):
+            (folder / names[0]).write_text(bad)
+            assert live.passed(track, tmp_path) == 0
+    counts = {"L1": 9, "L2": 92, "L3": 5}
+    assert live.decide("live", False, False, counts) == (True, False)
+    assert live.decide("deploy", True, True, counts) == (True, False)
+    assert live.decide("deploy", True, False, counts) == (False, True)
+    assert live.decide("deploy", False, False, counts) == (False, False)
+    for track in counts:
+        bad_counts = {**counts, track: 0}
+        assert live.decide("deploy", True, True, bad_counts) == (False, track != "L3")
+        assert live.decide("live", False, False, bad_counts) == (False, False)
+
+
+def test_github_release_refuses_stale_main_or_ambiguous_evidence(monkeypatch, tmp_path):
+    from src.deploy.cloudbuild import release
+
+    env = dict(RELEASE_MODE="deploy", RELEASE_PROVIDER="github-actions", GITHUB_ACTIONS="true",
+               RUNNER_ENVIRONMENT="github-hosted", GITHUB_EVENT_NAME="workflow_dispatch",
+               GITHUB_REF="refs/heads/main", GITHUB_REPOSITORY=gate.REPO,
+               GITHUB_WORKFLOW_REF=f"{gate.REPO}/{gate.WORKFLOW}@refs/heads/main",
+               GITHUB_SHA="a" * 40, WEB_API_BASE_URL=release.API, DEPLOY_PRODUCTION="true",
+               PUBLISH_VERIFIED_IMAGES="true", GITHUB_RUN_ID="123", GITHUB_RUN_ATTEMPT="2")
+    for key, value in env.items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.setattr(release, "REPORT", tmp_path)
+    monkeypatch.setattr(gate, "git", lambda *a: env["GITHUB_SHA"] if a[0] == "rev-parse"
+                        else env["GITHUB_SHA"] + "\trefs/heads/main")
+    monkeypatch.setattr(gate, "fingerprint", lambda sha: "b" * 64)
+    for number in (1, 2, 4):
+        (tmp_path / f"stage{number}.exit").write_text("0")
+    (tmp_path / "master-summary.md").write_text("summary")
+    proof = dict(provider="github-actions", repository=gate.REPO, path=gate.WORKFLOW,
+                 workflow="123", attempt="2", revision=env["GITHUB_SHA"], source_sha256="b" * 64,
+                 inventory="c" * 64, groups=[dict(full=600, round=15)] * 4,
+                 fast_groups=[dict(fast=80)] * 4,
+                 counts=dict(fast=320, full=2400, round=60, smoke=18, vitest=255,
+                             regressions=0, round_failures=0))
+    receipt = tmp_path / "full-receipt.json"
+    receipt.write_text(json.dumps(proof))
+    release.gate(env["GITHUB_SHA"], "123-2")
+    for key, value in (("GITHUB_EVENT_NAME", "push"), ("GITHUB_REF", "refs/heads/other"),
+                       ("RELEASE_MODE", "live"), ("RUNNER_ENVIRONMENT", "self-hosted"),
+                       ("GITHUB_RUN_ATTEMPT", "3")):
+        with monkeypatch.context() as ctx:
+            ctx.setenv(key, value)
+            with pytest.raises(RuntimeError):
+                release.gate(env["GITHUB_SHA"], "123-2")
+    with monkeypatch.context() as ctx:
+        ctx.setattr(gate, "git", lambda *a: env["GITHUB_SHA"] if a[0] == "rev-parse" else "new")
+        with pytest.raises(RuntimeError, match="main has moved"):
+            release.gate(env["GITHUB_SHA"], "123-2")
+    receipt.write_text(json.dumps({**proof, "attempt": "1"}))
+    with pytest.raises(RuntimeError, match="another run"):
+        release.gate(env["GITHUB_SHA"], "123-2")
+
+
+def test_migration_receives_distinct_verifiers_only(monkeypatch):
+    import secrets
+    from argon2 import PasswordHasher
+    from src.deploy.cloudbuild import release
+    from src.database.seeds import seed_e2e_test_accounts as seed
+
+    monkeypatch.setenv("RELEASE_PROVIDER", "github-actions")
+    primary, secondary = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
+    monkeypatch.setenv("SMOKE_SEED_PASSWORD", primary)
+    monkeypatch.setenv("SMOKE_ISOLATION_PASSWORD", primary)
+    with pytest.raises(RuntimeError):
+        release.migration_env()
+    monkeypatch.setenv("SMOKE_ISOLATION_PASSWORD", secondary)
+    args = release.migration_env()
+    assert primary not in args and secondary not in args
+    for pair in args.split("=", 1)[1].split(","):
+        monkeypatch.setenv(*pair.split("=", 1))
+    assert PasswordHasher().verify(seed._password_hash("e2e-live"), primary)
+    assert PasswordHasher().verify(seed._password_hash("e2e-isolation"), secondary)
+    monkeypatch.delenv("SCAFFOLD_LIVE_HASH_B64")
+    monkeypatch.setenv("PGSSLMODE", "require")
+    with pytest.raises(RuntimeError):
+        seed._password_hash("e2e-live")

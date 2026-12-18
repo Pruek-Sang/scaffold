@@ -4,9 +4,9 @@ Seed engineer + contractor E2E test accounts into admin.users + admin.user_roles
 Creates 2 pre-built test accounts for ZIP package download tests.
 
 Accounts:
-  1. e2e-engineer@scaffold-ci.example.com / E2eEngineer!2026  — "E2E Engineer Test"
+  1. e2e-engineer@scaffold-ci.example.com  — "E2E Engineer Test"
      Assigned the "Design Engineer" role for engineer.zip download.
-  2. e2e-contractor@scaffold-ci.example.com / E2eContractor!2026 — "E2E Contractor Test"
+  2. e2e-contractor@scaffold-ci.example.com — "E2E Contractor Test"
      Assigned the "Contractor" role for contractor.zip download attempt.
 
 Idempotent: ON CONFLICT (email) DO UPDATE — repairs stale password_hash,
@@ -18,6 +18,7 @@ Usage:
 """
 
 import os
+import secrets
 import sys
 import uuid
 from pathlib import Path
@@ -56,14 +57,12 @@ E2E_ENGINEER_ACCOUNTS: list[dict[str, str]] = [
     {
         "key": "e2e-engineer",
         "email": "e2e-engineer@scaffold-ci.example.com",
-        "password": "E2eEngineer!2026",
         "display_name": "E2E Engineer Test",
         "role_name": "Design Engineer",
     },
     {
         "key": "e2e-contractor",
         "email": "e2e-contractor@scaffold-ci.example.com",
-        "password": "E2eContractor!2026",
         "display_name": "E2E Contractor Test",
         "role_name": "Contractor",
     },
@@ -92,7 +91,7 @@ async def seed_engineer_user(session: AsyncSession) -> dict[str, int]:
         role_id: uuid.UUID = role_row[0]
 
         acct_id = uuid.uuid5(NAMESPACE_E2E_ENG, acct["key"])
-        password_hash = _PH.hash(acct["password"])
+        password_hash = _PH.hash(secrets.token_urlsafe(32))
 
         # Upsert user — on conflict, force-reset password_hash, display_name,
         # and is_active to ensure E2E accounts are always in a known-good state.

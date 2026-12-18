@@ -1,7 +1,7 @@
 """Production Canary release, RAG ingest, and post-live rollback controller.
 
-Stdlib-only Python (zero third-party dependencies) invoked by Google Cloud Build
-`src/deploy/cloudbuild/ci-live-pipeline.yaml`.
+GitHub Actions deploys immutable images after checking a Full receipt.
+Legacy providers are retained for historical contract tests.
 """
 from __future__ import annotations
 
@@ -42,7 +42,7 @@ REQUIRED_PRE_DEPLOY_STEPS = {
     "master-red-ledger",
 }
 E2E_LIVE_EMAIL = os.environ.get("SMOKE_SEED_EMAIL", "e2e-live@scaffold-ci.example.com")
-E2E_LIVE_PASSWORD = os.environ.get("SMOKE_SEED_PASSWORD", "E2eLive!2026")
+E2E_LIVE_PASSWORD = os.environ.get("SMOKE_SEED_PASSWORD", "")
 
 
 def require(condition: object, message: str) -> None:
@@ -146,9 +146,67 @@ def _circleci_gate(sha: str, build_id: str) -> None:
     print("Verified CircleCI main release gate", build_id, sha, flush=True)
 
 
+def github_gate(sha: str, build_id: str, mode: str) -> None:
+    """Validate the running main dispatch and its exact local Full evidence."""
+    from ticket_gate import REPO, WORKFLOW, fingerprint, git, validate_hosted
+
+    env = os.environ
+    run_id, attempt = env["GITHUB_RUN_ID"], env["GITHUB_RUN_ATTEMPT"]
+    deploying = mode == "deploy"
+    require(
+        mode in ("full", "live", "deploy")
+        and env.get("RELEASE_MODE") == mode
+        and env.get("RELEASE_PROVIDER") == "github-actions"
+        and env.get("GITHUB_ACTIONS") == "true"
+        and env.get("RUNNER_ENVIRONMENT") == "github-hosted"
+        and env.get("GITHUB_EVENT_NAME") == "workflow_dispatch"
+        and env.get("GITHUB_REF") == "refs/heads/main"
+        and env.get("GITHUB_REPOSITORY") == REPO
+        and env.get("GITHUB_WORKFLOW_REF") == f"{REPO}/{WORKFLOW}@refs/heads/main"
+        and env.get("GITHUB_SHA") == sha == git("rev-parse", "HEAD")
+        and re.fullmatch("[a-f0-9]{40}", sha)
+        and build_id == f"{run_id}-{attempt}"
+        and env.get("WEB_API_BASE_URL") == API
+        and env.get("DEPLOY_PRODUCTION") == str(deploying).lower()
+        and env.get("PUBLISH_VERIFIED_IMAGES") == str(deploying).lower(),
+        "Invalid GitHub release context",
+    )
+    proof = json.loads((REPORT / "full-receipt.json").read_text(encoding="utf8"))
+    validate_hosted(proof, sha, fingerprint(sha))
+    require(proof["provider"] == "github-actions" and proof["workflow"] == run_id
+            and proof["attempt"] == attempt, "Full receipt belongs to another run")
+    for name in ("stage1.exit", "stage2.exit", "stage4.exit"):
+        require((REPORT / name).read_text().strip() == "0", "Pre-deploy stage failed")
+    require((REPORT / "master-summary.md").stat().st_size > 0, "Missing summary")
+    if deploying:
+        remote = git("ls-remote", "--exit-code", f"https://github.com/{REPO}.git", "refs/heads/main")
+        require(remote.split() == [sha, "refs/heads/main"], "main has moved since dispatch")
+
+
+def migration_env() -> str:
+    flag = "--set-env-vars=SCAFFOLD_PREPARE_LIVE_TEST=true"
+    if os.environ.get("RELEASE_PROVIDER") != "github-actions":
+        return flag
+    import base64
+
+    from argon2 import PasswordHasher
+
+    primary = os.environ.get("SMOKE_SEED_PASSWORD", "")
+    other = os.environ.get("SMOKE_ISOLATION_PASSWORD", "")
+    require(min(len(primary), len(other)) >= 32 and primary != other, "Invalid smoke credentials")
+    for key, value in (("LIVE", primary), ("ISOLATION", other)):
+        verifier = PasswordHasher(time_cost=2).hash(value)
+        encoded = base64.b64encode(verifier.encode("ascii")).decode("ascii")
+        flag += f",SCAFFOLD_{key}_HASH_B64={encoded}"
+    return flag
+
+
 def gate(sha: str, build_id: str) -> None:
     require(re.fullmatch("[0-9a-f]{40}", sha), "Missing commit")
     provider = os.environ.get("RELEASE_PROVIDER", "cloudbuild").strip().lower()
+    if provider == "github-actions":
+        github_gate(sha, build_id, "deploy")
+        return
     if provider == "circleci":
         _circleci_gate(sha, build_id)
         return
@@ -262,7 +320,7 @@ def migrate(gateway: dict, image: str, tag: str) -> None:
         f"--image={image}",
         f"--service-account={account}",
         f"--set-secrets=DATABASE_URL={binding['name']}:{binding['key']}",
-        "--set-env-vars=SCAFFOLD_PREPARE_LIVE_TEST=true",
+        migration_env(),
         "--tasks=1",
         "--max-retries=0",
         "--task-timeout=300s",
@@ -525,6 +583,8 @@ def release(sha: str, build_id: str) -> None:
     provider = os.environ.get("RELEASE_PROVIDER", "cloudbuild").strip().lower()
     clean_id = re.sub(r"[^a-z0-9]", "", build_id.lower())[:8] or "release0"
     tag = f"{'cc' if provider == 'circleci' else 'cb'}-{clean_id}"
+    if provider == "github-actions":
+        tag = f"gh-{build_id}"
     refs = images()
     baseline = {name: service(name) for name in ORDER}
     old = {name: active(value) for name, value in baseline.items()}
@@ -583,6 +643,9 @@ def release(sha: str, build_id: str) -> None:
 
 if __name__ == "__main__":
     action = sys.argv[1]
+    if action == "verify-github":
+        github_gate(os.environ["SOURCE_SHA"], os.environ["RELEASE_BUILD"], os.environ["RELEASE_MODE"])
+        sys.exit(0)
     if action == "rollback":
         rollback_from_state()
         sys.exit(0)
