@@ -767,7 +767,7 @@ def _assert_fixed_frame(hip, mirror, ledger, geometry):
         assert last["position_along_wall_m"] + last["width_m"] == pytest.approx(3.75 - .41)
         side = [o for o in geometry["openings"] if o["opening_subtype"] == "fixed"
                 and names[o["room_id"]] in {"LIV-01", "DIN-01"}]
-        assert sorted(names[o["room_id"]] for o in side) == ["DIN-01", "LIV-01", "LIV-01"]
+        assert sorted(names[o["room_id"]] for o in side) == ["DIN-01", "DIN-01", "LIV-01"]
         centers = []
         for op in side:
             wall = walls[op["wall_segment_id"]]
@@ -777,7 +777,7 @@ def _assert_fixed_frame(hip, mirror, ledger, geometry):
             direction = 1 if mirror else -1
             centers.append(wall["start_y_m"] + direction * (op["position_along_wall_m"] + .2))
         park = next(w for w in walls.values() if names[w["room_id"]] == "PARK-01" and w["segment_order"] == 1)
-        assert sorted(y - park["start_y_m"] for y in centers) == pytest.approx([1.18, 3.18, 5.18])
+        assert sorted(y - park["start_y_m"] for y in centers) == pytest.approx([3.23, 4.23, 5.23])
 
 
 async def _frame_readback(

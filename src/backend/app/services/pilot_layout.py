@@ -108,7 +108,9 @@ def _muji_parking_windows(
     # Preliminary dimensions from the cover rhythm. Leave the swing door on
     # its existing host. Keep one logical aperture per cut on the occupied side.
     width = 0.40
-    for offset in (0.98, 2.98, 4.98):
+    # Keep the first wall return clear for the existing LP-1 and its work
+    # area. All three lights sit beyond the link door, measured from the bay.
+    for offset in (3.03, 4.03, 5.03):
         y = bay.y + offset
         hosts = [r for r in rooms if r.room_type in {"living_room", "dining_room"}
                  and abs(r.x - bay.x - bay.width) < 1e-5
