@@ -41,6 +41,10 @@ def unit(tier: str, node: str) -> str:
     # and idempotent migrations. Keep all parameters of each scenario together.
     # Semantic ZIP cases have function-scoped projects, users and design runs.
     # Keep the full audience parameter set together while distributing independent projects.
+    # Each room swap case builds its own house and project for several minutes, so the
+    # four cases are spread over the groups instead of filling one group's time limit.
+    if node.startswith("tests/api/test_brief_configuration.py::test_room_swap_recalculates_the_house_and_swaps_back["):
+        return node
     if tier == "round" or node.startswith((
         "tests/api/test_brief_configuration.py::", "tests/semantic/test_zip_packages.py::",
     )):
