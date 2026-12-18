@@ -449,19 +449,19 @@ def _check_changes(
     after = {row[0]: row[2:] for row in candidate}
     errors: list[str] = []
     if len(after) != len(candidate):
-        errors.append("Duplicate room code in proposed layout")
+        errors.append("รหัสห้องซ้ำกันในผังที่เสนอ")
     for code in sorted(before.keys() | after.keys()):
         if before.get(code) == after.get(code):
             continue
         if code in locked:
-            errors.append(f"{code}: locked room cannot be moved, resized, added or removed")
+            errors.append(f"{code}: ห้องนี้ล็อกไว้ ย้าย ปรับขนาด เพิ่ม หรือลบไม่ได้")
             continue
         for rect in (before.get(code), after.get(code)):
             if rect is None:
                 continue
             kind, x, y, right, back = rect
             if not (0 <= x < right <= width and 0 <= y < back <= depth):
-                errors.append(f"{code}: outside envelope")
+                errors.append(f"{code}: อยู่นอกกรอบอาคาร")
                 continue
             permitted = False
             for zone in zones:
@@ -473,7 +473,7 @@ def _check_changes(
                     permitted = True
                     break
             if not permitted:
-                errors.append(f"{code}: outside editable zone, allowed room types or step")
+                errors.append(f"{code}: อยู่นอกพื้นที่ที่แก้ได้ หรือไม่ใช่ชนิดห้องและระยะที่อนุญาต")
                 break
     return errors
 
@@ -515,23 +515,23 @@ def _check_swapped_openings(
             if subtype == CASED_OPENING_SUBTYPE and other is not None:
                 for code in (room, other):
                     if kinds[code] in PRIVATE_TRANSIT_TYPES:
-                        reasons.append(f"{code}: the passage to this position has no door")
+                        reasons.append(f"{code}: ช่องผ่านเข้าตำแหน่งนี้ไม่มีประตู")
         elif subtype not in OPEN_SIDE_SUBTYPES:
             if room != old and kinds[room] not in WINDOW_ROOM_TYPES:
-                reasons.append(f"{room}: cannot take the window at this position")
+                reasons.append(f"{room}: ห้องชนิดนี้ใช้หน้าต่างของตำแหน่งนี้ไม่ได้")
             if other is None:
                 daylight_before.add(old)
     daylight_after = {occupant.get(code, code) for code in daylight_before}
     for code in sorted((daylight_before - daylight_after) & set(occupant)):
-        warnings.append(f"{code}: no window to the open air in the new position. Review light and ventilation")
+        warnings.append(f"{code}: ตำแหน่งใหม่ไม่มีหน้าต่างออกสู่ภายนอก ควรตรวจแสงและการระบายอากาศ")
     for room in sorted(room for room, other in links if other is None):
         kind = kinds[room]
         if kind in PRIVATE_TRANSIT_TYPES:
-            reasons.append(f"{room}: the front door would open into a private room")
+            reasons.append(f"{room}: ประตูหน้าบ้านจะเปิดเข้าห้องส่วนตัว")
         elif kind not in ENTRY_ROOM_TYPES | PUBLIC_WINDOW_ROOM_TYPES | CIRCULATION_TYPES:
-            reasons.append(f"{room}: the front door cannot open into this room type")
+            reasons.append(f"{room}: ประตูหน้าบ้านเปิดเข้าห้องชนิดนี้ไม่ได้")
         elif room in occupant and kind not in ENTRY_ROOM_TYPES:
-            warnings.append(f"{room}: the front door opens straight into this room. Review the arrival route")
+            warnings.append(f"{room}: ประตูหน้าบ้านเปิดเข้าห้องนี้โดยตรง ควรตรวจทางเข้าบ้าน")
     ids = {code: uuid.uuid5(uuid.NAMESPACE_OID, code) for code in kinds}
     circulation = evaluate_public_circulation_connections(
         {ids[code]: kind for code, kind in kinds.items()},
@@ -541,7 +541,7 @@ def _check_swapped_openings(
     )
     if circulation.status != "complete":
         blocked = sorted(code for code, rid in ids.items() if rid in circulation.blocked_room_ids)
-        reasons.append("No public way without crossing a private room to: " + (", ".join(blocked) or "this floor"))
+        reasons.append("ไม่มีทางเดินส่วนกลางที่ไม่ผ่านห้องส่วนตัวไปยัง " + (", ".join(blocked) or "ชั้นนี้"))
     return list(dict.fromkeys(reasons)), warnings
 
 
@@ -569,11 +569,11 @@ def _check_room_minimums(
         target_list = warnings if unchanged_baseline else reasons
         if rtype in HABITABLE_MIN_TYPES:
             if clear_min < min_bed_w - 1e-6:
-                target_list.append(f"{code}: clear width {clear_min:.2f} m < minimum {min_bed_w:.2f} m")
+                target_list.append(f"{code}: กว้างสุทธิ {clear_min:.2f} ม. น้อยกว่าเกณฑ์ {min_bed_w:.2f} ม.")
             if net_a < min_bed_a - 1e-6:
-                target_list.append(f"{code}: net area {net_a:.2f} m2 < minimum {min_bed_a:.2f} m2")
+                target_list.append(f"{code}: พื้นที่สุทธิ {net_a:.2f} ตร.ม. น้อยกว่าเกณฑ์ {min_bed_a:.2f} ตร.ม.")
         elif rtype == "hallway" and clear_min < min_corr_w - 1e-6:
-            target_list.append(f"{code}: corridor clear width {clear_min:.2f} m < minimum {min_corr_w:.2f} m")
+            target_list.append(f"{code}: ทางเดินกว้างสุทธิ {clear_min:.2f} ม. น้อยกว่าเกณฑ์ {min_corr_w:.2f} ม.")
     return reasons, warnings
 
 
@@ -795,11 +795,11 @@ def solve_bounded_relayout(
     infeasibility_reasons: list[str] = []
     if request.target_bathrooms is not None and request.target_bathrooms not in policy.allowed_bathrooms:
         infeasibility_reasons.append(
-            f"target_bathrooms={request.target_bathrooms} not permitted by wet-core policy {policy.allowed_bathrooms}"
+            f"จำนวนห้องน้ำ {request.target_bathrooms} ห้อง ไม่อยู่ในจำนวนที่แบบนี้รองรับ {policy.allowed_bathrooms}"
         )
     if request.target_parking_count is not None and request.target_parking_count not in policy.allowed_parking_counts:
         infeasibility_reasons.append(
-            f"target_parking_count={request.target_parking_count} not permitted by carport policy {policy.allowed_parking_counts}"
+            f"ที่จอดรถ {request.target_parking_count} คัน ไม่อยู่ในจำนวนที่แบบนี้รองรับ {policy.allowed_parking_counts}"
         )
 
     baseline_rooms_by_floor = {
@@ -808,8 +808,8 @@ def solve_bounded_relayout(
     source_bedrooms = sum(row[2] == "bedroom" for spans, _ in base_floors for row in spans)
     if request.target_bedrooms is not None and request.target_bedrooms != source_bedrooms:
         infeasibility_reasons.append(
-            f"target_bedrooms={request.target_bedrooms}: this house keeps its {source_bedrooms} bedrooms. "
-            "Only room swaps inside the existing frame are supported"
+            f"ขอห้องนอน {request.target_bedrooms} ห้อง แต่บ้านแบบนี้คงไว้ที่ {source_bedrooms} ห้อง "
+            "ทำได้เฉพาะสลับห้องในโครงเดิม"
         )
 
     cand_floors = base_floors
@@ -820,11 +820,11 @@ def solve_bounded_relayout(
         home = {row[0]: number for spans, number in base_floors for row in spans}
         missing = sorted({first, second} - home.keys())
         if missing:
-            infeasibility_reasons.append(f"Unknown room code: {', '.join(missing)}")
+            infeasibility_reasons.append(f"ไม่พบรหัสห้อง {', '.join(missing)}")
         elif first == second:
-            infeasibility_reasons.append("Choose two different rooms to swap")
+            infeasibility_reasons.append("เลือกห้องที่ต่างกันสองห้อง")
         elif home[first] != home[second]:
-            infeasibility_reasons.append(f"{first} and {second} are on different floors")
+            infeasibility_reasons.append(f"{first} กับ {second} อยู่คนละชั้น")
         else:
             occupant = {first: second, second: first}
             swap_floor = home[first]
@@ -842,7 +842,7 @@ def solve_bounded_relayout(
     }
     unknown = locked_codes.difference(code for floor in base_left_by_floor.values() for code in floor)
     if unknown:
-        infeasibility_reasons.append(f"Unresolved source locks: {sorted(unknown)}")
+        infeasibility_reasons.append(f"ไม่พบห้องที่ล็อกไว้ในแบบต้นทาง {sorted(unknown)}")
     outcome = "POLICY_REJECTED" if infeasibility_reasons else "RECTANGLES_VERIFIED"
     if not infeasibility_reasons:
         for spans, fl_num in cand_floors:
@@ -863,8 +863,8 @@ def solve_bounded_relayout(
                     if (row[0] in occupant and row[2] not in (HABITABLE_MIN_TYPES | {"hallway"})
                             and _net_area(row) < _net_area(before[row[0]]) - 1e-6):
                         min_errs.append(
-                            f"{row[0]}: net area would drop from {_net_area(before[row[0]]):.2f} "
-                            f"to {_net_area(row):.2f} m2 and {row[2]} has no declared minimum")
+                            f"{row[0]}: พื้นที่สุทธิจะลดจาก {_net_area(before[row[0]]):.2f} "
+                            f"เหลือ {_net_area(row):.2f} ตร.ม. และห้องชนิดนี้ยังไม่มีเกณฑ์ขั้นต่ำ")
                 cuts = next(f["cuts"] for f in source_ledger["floors"] if f["floor_number"] == fl_num)
                 access_errs, access_warns = _check_swapped_openings(
                     fl_num, {row[0]: row[2] for row in spans}, occupant, cuts)
@@ -893,15 +893,15 @@ def solve_bounded_relayout(
                 )
             except BoundedLayoutInfeasible as exc:
                 outcome = "CANDIDATE_INFEASIBLE"
-                infeasibility_reasons.append(f"Floor {fl_num} CP-SAT infeasible: {exc}")
+                infeasibility_reasons.append(f"ชั้น {fl_num}: จัดผังตามเงื่อนไขไม่ได้ ({type(exc).__name__})")
                 continue
             except ValueError as exc:
                 outcome = "SOLVER_UNPROVEN"
-                infeasibility_reasons.append(f"Floor {fl_num} verification incomplete: {exc}")
+                infeasibility_reasons.append(f"ชั้น {fl_num}: ตรวจผังไม่สำเร็จ ({type(exc).__name__})")
                 continue
             post = _check_changes(original, solved_spans, locked_codes, zones, w, d)
             if solved_spans != spans:
-                post.append(f"Floor {fl_num}: solver changed the requested geometry")
+                post.append(f"ชั้น {fl_num}: ผลตรวจไม่ตรงกับผังที่ขอ")
             if post:
                 outcome = "POST_SOLVE_MISMATCH"
                 infeasibility_reasons.extend(post)

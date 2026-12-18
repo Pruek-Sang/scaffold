@@ -184,6 +184,21 @@ describe("RoomSwapPanel", () => {
     expect(onCommitted).not.toHaveBeenCalled();
   });
 
+  it("explains a server refusal in Thai without the raw message", async () => {
+    vi.spyOn(api, "previewBoundedLayout").mockResolvedValue(draft);
+    vi.spyOn(api, "commitBoundedLayout").mockRejectedValue(
+      new api.ApiError("NEEDS_ENGINEER_INPUT: wall", 422),
+    );
+    show();
+    pickAndPreview();
+    fireEvent.click(
+      await screen.findByRole("button", { name: "บันทึกและคำนวณทั้งหลัง" }),
+    );
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("แบบหลักยังเป็นรุ่นเดิม");
+    expect(alert).not.toHaveTextContent("NEEDS_ENGINEER_INPUT");
+  });
+
   it("stays hidden for a plan without layout codes", () => {
     show([room(undefined, "A"), room(undefined, "B")]);
     expect(screen.queryByTestId("room-swap-panel")).not.toBeInTheDocument();

@@ -1464,8 +1464,8 @@ async def test_room_swap_recalculates_the_house_and_swaps_back(
     family, hand = case.split("-")
     hip, mirror = family == "hip", hand == "right"
     pair, invalid, reason = (
-        (("BED-02", "BED-03"), ("LIV-01", "BED-02"), "different floors") if hip
-        else (("LIV-01", "DIN-01"), ("DIN-01", "BED-02"), "private room")
+        (("BED-02", "BED-03"), ("LIV-01", "BED-02"), "อยู่คนละชั้น") if hip
+        else (("LIV-01", "DIN-01"), ("DIN-01", "BED-02"), "ไม่ผ่านห้องส่วนตัว")
     )
     project = await project_factory(name="Room swap " + case)
     base = f"/api/v1/projects/{project['id']}"
@@ -1582,7 +1582,7 @@ async def test_room_swap_recalculates_the_house_and_swaps_back(
 
     body, draft, second, second_run, second_boq = await commit(first, first_run["id"], pair, repeat=True)
     # The inner MUJI bay has borrowed light only. The reviewer must see that before accepting.
-    for note in ("no window to the open air", "front door opens straight into"):
+    for note in ("ไม่มีหน้าต่างออกสู่ภายนอก", "ประตูหน้าบ้านเปิดเข้าห้องนี้"):
         assert any(note in text for text in body["warnings"]) is not hip
     source_axes = axes(first)
     assert axes(second) == {
