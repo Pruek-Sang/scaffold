@@ -333,7 +333,7 @@ def test_three_bedroom_partition_clears_every_carport_window() -> None:
     assert (bedroom.width - 0.15) * (bedroom.length - 0.15) == pytest.approx(8.025)
     names = {r.room_id: r.name for r in rooms}
     windows = _muji_parking_windows(rooms, [], {}, sample)
-    assert [names[w.room_id] for w in windows] == ["Living & Dining", "Bedroom 3", "Bedroom 3"]
+    assert [names[w.room_id] for w in windows] == ["Living Room", "Bedroom 3", "Bedroom 3"]
 
     # The former Y=3.50 line must still fail the 0.20 m return.
     former = [
