@@ -23,9 +23,11 @@ from sqlalchemy.orm import joinedload
 
 from app.models.bim_core import Assumption, Project, ProjectMember, ProjectSpec, SignOff
 from app.models.admin import User, UserRole
+from app.models.layout_draft import LayoutDraft
 from app.repositories.base import BaseRepository
 from app.constants.engineer_fields import is_engineer_only_field
 from app.security.project_access import SALES_PROPOSAL_ONLY_ROLES
+from app.services import layout_drafts
 from app.services.events import EventBus, SPEC_CREATED, SPEC_REVISED, SPEC_UPDATED, SPEC_FINALIZED
 from app.services.brief_materialization import materialize_brief_to_rooms
 from app.services.calculators.stair_geometry import StairGeometryInputError
@@ -418,8 +420,12 @@ class SpecService:
         current_user: User,
         *,
         _allow_approved_layout: bool = False,
+        _draft: dict[str, Any] | None = None,
     ) -> ProjectSpec:
         """Create a new spec version with inline LOD 200-300 edits.
+
+        ``_draft`` keeps the new version beside the active one. The source stays latest and
+        its rooms stay live until the draft passes every gate (see ``layout_drafts``).
 
         1. Validate spec exists and is the latest version.
         2. Deep-merge dotted-path edits into the existing ``spec_json``.
@@ -463,6 +469,16 @@ class SpecService:
         # Check signed discipline locks before creating new version
         await self._check_signed_locks(spec.id)
 
+        active_geometry: dict[str, str] = {}
+        if _draft is not None:
+            # Under the row lock, so the same request cannot open two drafts.
+            if await layout_drafts.find_request(self.db, spec, _draft["draft_id"]) is not None:
+                raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail={
+                    "code": "LAYOUT_COMMIT_IN_PROGRESS",
+                    "message": "This layout is already being calculated.",
+                })
+            active_geometry = await layout_drafts.capture_geometry(self.db, project_id)
+
         # Deep-merge edits into existing spec_json
         new_spec_json = deep_merge(spec.spec_json, edits)
         _reject_unsolved_layout_json(
@@ -489,7 +505,7 @@ class SpecService:
                 _allow_approved_layout=_allow_approved_layout,
                 _previous_spec_json=spec.spec_json,
                 spec_json=new_spec_json,
-                source_type="inline_edit",
+                source_type="inline_edit" if _draft is None else "layout_draft",
             )
             carried_hallway = await self.carry_hallway_source(spec, new_spec)
             materialization_summary = await materialize_brief_to_rooms(
@@ -499,6 +515,18 @@ class SpecService:
                 source_mapping_run_id=None,
                 previous_hallway_spec=spec if carried_hallway else None,
             )
+            if _draft is not None:
+                geometry = await layout_drafts.capture_geometry(self.db, project_id)
+                await layout_drafts.apply_geometry(self.db, project_id, active_geometry)
+                await self.db.execute(update(ProjectSpec).where(
+                    ProjectSpec.id.in_((spec.id, new_spec.id)),
+                ).values(is_latest=ProjectSpec.id == spec.id).execution_options(synchronize_session=False))
+                self.db.add(LayoutDraft(
+                    project_id=project_id, source_spec_id=spec.id, spec_id=new_spec.id,
+                    source_state_sha256=layout_drafts.source_state(spec, active_geometry),
+                    geometry=geometry, status="calculating", gates=[],
+                    lease_expires_at=func.now() + layout_drafts.LEASE, **_draft,
+                ))
             await self.db.commit()
         except SiteInputError as exc:
             await self.db.rollback()
@@ -515,6 +543,9 @@ class SpecService:
             "spec_id": str(new_spec.id), "project_id": str(project_id),
             "version": new_spec.version, "created_by": str(current_user.id),
         })
+        if _draft is not None:
+            # SPEC_REVISED follows when the draft replaces the active version.
+            return new_spec
 
         # Emit SPEC_REVISED event
         await EventBus.emit(SPEC_REVISED, {
@@ -696,6 +727,10 @@ class SpecService:
                     ),
                 },
             )
+
+    async def require_unsigned(self, spec_id: uuid.UUID) -> None:
+        """Reject replacing a version that an engineer has signed."""
+        await self._check_signed_locks(spec_id)
 
     async def _check_signed_locks(self, spec_id: uuid.UUID) -> None:
         """Reject spec_json edits when any discipline sign-off is approved."""

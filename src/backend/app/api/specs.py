@@ -13,10 +13,11 @@ Business rules (delegated to SpecService):
 
 from __future__ import annotations
 
+import logging
 import uuid
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from fastapi.responses import JSONResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -25,10 +26,12 @@ from app.api.design_runs import execute_run_or_http_error
 from app.core.database import get_db
 from app.models.admin import User
 from app.models.bim_core import Project, ProjectSpec
+from app.models.layout_draft import LayoutDraft
 from app.models.run_results import DesignRun
 from app.repositories.base import BaseRepository
 from app.schemas.common import PaginationParams, PaginatedResponse
 from app.schemas.spec import (
+    LayoutPromotionRead,
     ProjectSpecCreate,
     ProjectSpecRead,
     ProjectSpecUpdate,
@@ -39,6 +42,7 @@ from app.schemas.spec import (
 )
 from app.schemas.filters import SpecFilterParams, SpecSortParams
 from app.auth.dependencies import require_role
+from app.services import layout_drafts
 from app.services.bounded_relayout import (
     LayoutChangeRequest,
     LayoutPolicy,
@@ -47,12 +51,15 @@ from app.services.bounded_relayout import (
     solve_bounded_relayout,
 )
 from app.services.design_runs import create_design_run
+from app.services.layout_gates import gate
 from app.services.pilot_layout import APPROVED_SCHEMA, FIXED_FRAME
 from app.services.spec_service import SpecService
 from app.security.project_access import (
     AccessPolicy,
     require_project_access,
 )
+
+logger = logging.getLogger("scaffold.specs")
 
 router = APIRouter(
     prefix="/projects/{project_id}/specs",
@@ -329,16 +336,73 @@ async def _solve_layout(
 async def commit_bounded_layout(
     spec_id: uuid.UUID,
     payload: SpecLayoutCommitRequest,
+    background_tasks: BackgroundTasks,
     project: Project = Depends(require_project_access(AccessPolicy.WRITE)),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_role("Project Owner", "Design Engineer", "Contractor")),
 ) -> SpecLayoutCommitResponse:
-    """Turn a reviewed preview into a new spec revision, then calculate the whole house again.
+    """Calculate a reviewed preview as a draft, then promote it once every gate passes.
 
     The client sends identifiers only. Room coordinates come from a fresh server solve.
-    The revision and its geometry roll back together, so a rejected plan leaves the source untouched.
+    The active revision keeps its rooms, run and documents until the draft replaces all of
+    them together. Sending the same request again resumes or returns the same draft.
     """
-    spec, preview, source_run = await _solve_layout(spec_id, payload, project, db)
+    # A rollback expires loaded rows, so keep the identifiers needed afterwards.
+    project_id, user_id = project.id, current_user.id
+    draft = await _requested_draft(db, project_id, spec_id, payload)
+    if draft is not None and draft.status == "promoted":
+        return await _commit_response(db, draft.id)
+    if draft is None:
+        draft = await _open_draft(spec_id, payload, project, db, current_user)
+        draft_row_id, resume_run_id = draft.id, None
+    else:
+        draft_row_id = draft.id
+        # The calculation already finished when only the document step was interrupted.
+        resume_run_id = draft.design_run_id if draft.status == "checking" else None
+        if draft.status == "superseded" or not await layout_drafts.claim(db, draft_row_id):
+            raise HTTPException(status_code=409, detail={
+                "code": "LAYOUT_DRAFT_SUPERSEDED" if draft.status == "superseded" else "LAYOUT_COMMIT_IN_PROGRESS",
+                "message": "Open the current revision." if draft.status == "superseded"
+                else "This layout is already being calculated.",
+            })
+    run_id = resume_run_id
+    run_error: Any = None
+    if run_id is None:
+        run_id, run_error = await _calculate_draft(db, draft_row_id, project_id, user_id)
+    if run_error is None and run_id is not None:
+        await layout_drafts.start_checking(db, draft_row_id, run_id)
+        background_tasks.add_task(layout_drafts.finish_draft, draft_row_id, run_id)
+    else:
+        await layout_drafts.hold(db, draft_row_id, [gate("CALCULATION", [str(run_error)])])
+    return await _commit_response(db, draft_row_id, run_id=run_id, run_error=run_error)
+
+
+async def _requested_draft(
+    db: AsyncSession, project_id: uuid.UUID, spec_id: uuid.UUID, payload: SpecLayoutCommitRequest,
+) -> LayoutDraft | None:
+    source = (await db.execute(select(ProjectSpec).where(
+        ProjectSpec.id == spec_id, ProjectSpec.project_id == project_id,
+    ))).scalars().first()
+    draft = None if source is None else await layout_drafts.find_request(db, source, payload.draft_id)
+    if draft is None or source is None:
+        return None
+    if draft.source_fingerprint != payload.source_fingerprint or str(draft.source_run_id) != payload.source_run_id:
+        raise HTTPException(status_code=409, detail={
+            "code": "LAYOUT_DRAFT_MISMATCH",
+            "message": "The preview no longer matches this request. Preview the layout again.",
+        })
+    if draft.status != "promoted" and not source.is_latest:
+        raise HTTPException(status_code=409, detail={
+            "code": "LAYOUT_DRAFT_SUPERSEDED", "message": "Open the current revision.",
+        })
+    return draft
+
+
+async def _open_draft(
+    spec_id: uuid.UUID, payload: SpecLayoutCommitRequest, project: Project, db: AsyncSession, current_user: User,
+) -> LayoutDraft:
+    """Validate the request again on the server and save the draft beside the active revision."""
+    spec, preview, _source = await _solve_layout(spec_id, payload, project, db)
     if (preview["draft_id"] != str(payload.draft_id)
             or preview["source_fingerprint"] != payload.source_fingerprint):
         raise HTTPException(status_code=409, detail={
@@ -370,23 +434,17 @@ async def commit_bounded_layout(
                 for room in floor["rooms"]],
         } for floor in preview["floors"]],
     }
-    edits: dict[str, Any] = {"brief_configuration.approved_layout": approved}
-    # A rollback expires loaded rows, so keep the identifiers needed afterwards.
-    project_id, user_id = project.id, current_user.id
-    inherited_price_book = source_run.price_book_id if source_run is not None else None
-    inherited_std_profile = source_run.standard_profile_id if source_run is not None else None
-    inherited_snapshot = (
-        dict(source_run.input_snapshot)
-        if source_run is not None and isinstance(source_run.input_snapshot, dict)
-        else None
-    )
     try:
         revised = await SpecService(db).revise_spec(
-            project_id=project_id,
+            project_id=project.id,
             spec_id=spec_id,
-            edits=edits,
+            edits={"brief_configuration.approved_layout": approved},
             current_user=current_user,
             _allow_approved_layout=True,
+            _draft={
+                "draft_id": payload.draft_id, "source_fingerprint": payload.source_fingerprint,
+                "source_run_id": uuid.UUID(payload.source_run_id),
+            },
         )
     except ValueError as exc:
         if not str(exc).startswith("NEEDS_"):
@@ -396,29 +454,69 @@ async def commit_bounded_layout(
             "code": "LAYOUT_NOT_BUILDABLE",
             "message": str(exc),
         }) from exc
-    new_spec_id, version = revised.id, revised.version
+    draft = await layout_drafts.open_draft_for_spec(db, revised.id)
+    if draft is None:
+        raise HTTPException(status_code=500, detail="The layout draft was not saved")
+    return draft
+
+
+async def _calculate_draft(
+    db: AsyncSession, draft_row_id: uuid.UUID, project_id: uuid.UUID, user_id: uuid.UUID,
+) -> tuple[uuid.UUID | None, Any]:
+    """Calculate the whole house on the price and standard basis of the source run."""
     run_id: uuid.UUID | None = None
-    run_status = "not_created"
-    run_error: Any = None
     try:
+        draft = await db.get(LayoutDraft, draft_row_id, populate_existing=True)
+        source_run = None if draft is None else await db.get(DesignRun, draft.source_run_id)
+        if draft is None or source_run is None:
+            raise HTTPException(status_code=409, detail="The source run is no longer available.")
+        snapshot = source_run.input_snapshot
         run_id = (
             await create_design_run(
                 db=db,
                 project_id=project_id,
-                spec_id=new_spec_id,
+                spec_id=draft.spec_id,
                 user_id=user_id,
-                price_book_id=inherited_price_book,
-                standard_profile_id=inherited_std_profile,
-                inherit_from_snapshot=inherited_snapshot,
+                price_book_id=source_run.price_book_id,
+                standard_profile_id=source_run.standard_profile_id,
+                inherit_from_snapshot=dict(snapshot) if isinstance(snapshot, dict) else None,
             )
         ).id
-        run_status = "failed"
-        run_status = (await execute_run_or_http_error(db, run_id)).status
+        run = await execute_run_or_http_error(db, run_id, draft=draft)
+        return run_id, None if run.status == "completed" else f"The design run is {run.status}"
     except HTTPException as exc:
-        # The revision is already saved. Return it with the failure instead of hiding it.
         await db.rollback()
-        run_error = exc.detail
+        return run_id, exc.detail
+    except Exception as exc:
+        # An unexpected failure must not leave the draft leased or touch the active revision.
+        logger.exception("Layout draft %s could not be calculated", draft_row_id)
+        await db.rollback()
+        return run_id, f"{type(exc).__name__}: design run could not be created"
+
+
+async def _commit_response(
+    db: AsyncSession, draft_row_id: uuid.UUID, *, run_id: uuid.UUID | None = None, run_error: Any = None,
+) -> SpecLayoutCommitResponse:
+    draft = await db.get(LayoutDraft, draft_row_id, populate_existing=True)
+    if draft is None:
+        raise HTTPException(status_code=404, detail="Layout draft not found")
+    run_id = run_id or draft.design_run_id
+    run_status = None if run_id is None else await db.scalar(select(DesignRun.status).where(DesignRun.id == run_id))
+    version = await db.scalar(select(ProjectSpec.version).where(ProjectSpec.id == draft.spec_id))
     return SpecLayoutCommitResponse(
-        spec_id=new_spec_id, version=version, source_spec_id=spec_id,
-        design_run_id=run_id, run_status=run_status, run_error=run_error,
+        spec_id=draft.spec_id, version=version, source_spec_id=draft.source_spec_id, design_run_id=run_id,
+        run_status=run_status or "not_created", run_error=run_error,
+        promotion=LayoutPromotionRead.model_validate(draft),
     )
+
+
+@router.get("/{spec_id}/layout-promotion", response_model=LayoutPromotionRead | None)
+async def read_layout_promotion(
+    spec_id: uuid.UUID,
+    project: Project = Depends(require_project_access(AccessPolicy.READ)),
+    db: AsyncSession = Depends(get_db),
+) -> LayoutDraft | None:
+    """Return how far a swapped revision got through its gates. Other revisions return null."""
+    return (await db.execute(select(LayoutDraft).where(
+        LayoutDraft.spec_id == spec_id, LayoutDraft.project_id == project.id,
+    ))).scalars().first()

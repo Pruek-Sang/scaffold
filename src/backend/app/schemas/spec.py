@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from typing import Any, Optional
+from typing import Any, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -84,8 +84,25 @@ class SpecLayoutCommitRequest(SpecLayoutPreviewRequest):
     source_fingerprint: str = Field(..., pattern=r"^[0-9a-f]{64}$")
 
 
+class LayoutPromotionRead(BaseModel):
+    """``promoted`` means the draft is the active revision. Every other status keeps the source.
+
+    GATE_INCOMPLETE marks a promoted revision whose register still has gates without a checker.
+    """
+
+    model_config = ConfigDict(from_attributes=True)
+
+    spec_id: uuid.UUID
+    source_spec_id: uuid.UUID
+    design_run_id: Optional[uuid.UUID]
+    status: Literal["calculating", "checking", "held", "superseded", "promoted"]
+    gate_status: Optional[Literal["GATE_FAILED", "GATE_INCOMPLETE", "GATE_COMPLETE"]]
+    gates: list[dict[str, Any]]
+    promoted_at: Optional[datetime]
+
+
 class SpecLayoutCommitResponse(BaseModel):
-    """The revision is saved even when its calculation fails. Check run_status."""
+    """The draft revision of this request. The source stays active until it is promoted."""
 
     spec_id: uuid.UUID
     version: int
@@ -93,3 +110,4 @@ class SpecLayoutCommitResponse(BaseModel):
     design_run_id: Optional[uuid.UUID]
     run_status: str
     run_error: Optional[Any] = None
+    promotion: LayoutPromotionRead

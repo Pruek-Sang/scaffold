@@ -1508,8 +1508,12 @@ async def test_room_swap_recalculates_the_house_and_swaps_back(
         assert response.status_code == 201, response.text
         result = response.json()
         assert result["run_status"] == "completed", result
+        assert (promotion := result["promotion"])["status"] != "held", promotion
+        promotion = (await call("GET", f"{base}/specs/{result['spec_id']}/layout-promotion")).json()
+        assert promotion["status"] == "promoted", promotion
         assert result["version"] == source["version"] + 1 and result["source_spec_id"] == source["id"]
         saved = (await call("GET", f"{base}/specs/{result['spec_id']}")).json()
+        assert saved["is_latest"]
         approved = saved["spec_json"]["brief_configuration"]["approved_layout"]
         assert approved["source_run_id"] == run_id and approved["draft_id"] == draft["draft_id"]
         run = (await call("GET", f"/api/v1/design-runs/{result['design_run_id']}")).json()
@@ -1589,7 +1593,12 @@ async def test_room_swap_recalculates_the_house_and_swaps_back(
     assert shell(second_run) == shell(first_run)
     assert {c: r["room_type"] for c, r in (await rooms()).items()} == {
         c: r["room_type"] for c, r in before.items()}
-    stale = await call("POST", f"{base}/specs/{first_id}/layout-commit", json=draft)
+    # Sending the finished request again answers with the same revision and creates nothing.
+    again = await call("POST", f"{base}/specs/{first_id}/layout-commit", json=draft)
+    assert again.status_code == 201, again.text
+    assert (again.json()["spec_id"], again.json()["design_run_id"]) == (second["id"], second_run["id"])
+    stale = await call("POST", f"{base}/specs/{first_id}/layout-preview",
+                       json={"swap": list(pair), "source_run_id": first_run["id"]})
     assert stale.status_code == 409, stale.text
     unpinned = await call("POST", f"{base}/specs/{second['id']}/layout-preview", json={})
     assert unpinned.status_code == 409, unpinned.text

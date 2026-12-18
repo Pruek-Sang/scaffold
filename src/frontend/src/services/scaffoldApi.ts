@@ -588,6 +588,20 @@ export interface LayoutPreviewResponse {
   infeasibility_reasons: string[];
 }
 
+export interface LayoutPromotion {
+  spec_id: string;
+  source_spec_id: string;
+  design_run_id: string | null;
+  /** Only `promoted` replaces the active design. Every other status keeps the source. */
+  status: "calculating" | "checking" | "held" | "superseded" | "promoted";
+  gate_status: "GATE_FAILED" | "GATE_INCOMPLETE" | "GATE_COMPLETE" | null;
+  gates: {
+    code: string;
+    status: "PASS" | "FAIL" | "NOT_REGISTERED";
+    problems: string[];
+  }[];
+}
+
 export interface LayoutCommitResponse {
   spec_id: string;
   version: number;
@@ -595,6 +609,18 @@ export interface LayoutCommitResponse {
   design_run_id: string | null;
   run_status: string;
   run_error?: unknown;
+  promotion: LayoutPromotion;
+}
+
+export async function fetchLayoutPromotion(
+  projectId: string,
+  specId: string,
+  signal?: AbortSignal,
+): Promise<LayoutPromotion | null> {
+  return apiRequest<LayoutPromotion | null>(
+    `/projects/${projectId}/specs/${specId}/layout-promotion`,
+    { signal },
+  );
 }
 
 export async function previewBoundedLayout(

@@ -37,6 +37,27 @@ const draft = {
   warnings: ["Review light"],
 };
 
+function saved(
+  status: api.LayoutPromotion["status"],
+  gates: api.LayoutPromotion["gates"] = [],
+): api.LayoutCommitResponse {
+  return {
+    design_run_id: "run-2",
+    promotion: {
+      design_run_id: "run-2",
+      gate_status: status === "held" ? "GATE_FAILED" : null,
+      gates,
+      source_spec_id: "spec-1",
+      spec_id: "spec-2",
+      status,
+    },
+    run_status: "completed",
+    source_spec_id: "spec-1",
+    spec_id: "spec-2",
+    version: 2,
+  };
+}
+
 function show(list = rooms) {
   const onCommitted = vi.fn();
   render(
@@ -72,13 +93,12 @@ describe("RoomSwapPanel", () => {
     const preview = vi
       .spyOn(api, "previewBoundedLayout")
       .mockResolvedValue(draft);
-    const commit = vi.spyOn(api, "commitBoundedLayout").mockResolvedValue({
-      design_run_id: "run-2",
-      run_status: "completed",
-      source_spec_id: "spec-1",
-      spec_id: "spec-2",
-      version: 2,
-    });
+    const commit = vi
+      .spyOn(api, "commitBoundedLayout")
+      .mockResolvedValue(saved("checking"));
+    vi.spyOn(api, "fetchLayoutPromotion").mockResolvedValue(
+      saved("promoted").promotion,
+    );
     const onCommitted = show();
     pickAndPreview();
     expect(await screen.findByText("Review light")).toBeInTheDocument();
@@ -94,6 +114,44 @@ describe("RoomSwapPanel", () => {
       draft_id: draft.draft_id,
       source_fingerprint: draft.source_fingerprint,
     });
+  });
+
+  it("keeps the old run while the draft is still being checked", async () => {
+    vi.spyOn(api, "previewBoundedLayout").mockResolvedValue(draft);
+    vi.spyOn(api, "commitBoundedLayout").mockResolvedValue(saved("checking"));
+    vi.spyOn(api, "fetchLayoutPromotion").mockResolvedValue(
+      saved("checking").promotion,
+    );
+    const onCommitted = show();
+    pickAndPreview();
+    fireEvent.click(
+      await screen.findByRole("button", { name: "บันทึกและคำนวณทั้งหลัง" }),
+    );
+    expect(await screen.findByText(/แบบหลักยังเป็นรุ่นเดิม/)).toBeVisible();
+    expect(onCommitted).not.toHaveBeenCalled();
+  });
+
+  it("names the failed check and lets the reader retry the same draft", async () => {
+    vi.spyOn(api, "previewBoundedLayout").mockResolvedValue(draft);
+    const held = saved("held", [
+      { code: "DOCUMENTS", problems: ["A3 was not issued"], status: "FAIL" },
+    ]);
+    const commit = vi.spyOn(api, "commitBoundedLayout").mockResolvedValue(held);
+    vi.spyOn(api, "fetchLayoutPromotion").mockResolvedValue(held.promotion);
+    const onCommitted = show();
+    pickAndPreview();
+    fireEvent.click(
+      await screen.findByRole("button", { name: "บันทึกและคำนวณทั้งหลัง" }),
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "เอกสารครบทุกฉบับ",
+    );
+    expect(onCommitted).not.toHaveBeenCalled();
+    fireEvent.click(
+      screen.getByRole("button", { name: "คำนวณร่างนี้อีกครั้ง" }),
+    );
+    await waitFor(() => expect(commit).toHaveBeenCalledTimes(2));
+    expect(commit.mock.calls[1]).toEqual(commit.mock.calls[0]);
   });
 
   it("shows the reason and offers no save when the pair is rejected", async () => {

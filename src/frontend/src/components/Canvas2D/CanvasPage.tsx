@@ -9,6 +9,7 @@ import CanvasViewport from "./CanvasViewport";
 import DisciplineFilterControl from "./DisciplineFilter";
 import FloorTabBar from "./FloorTabBar";
 import PropertyPanel from "./PropertyPanel";
+import LayoutGateNotice from "./LayoutGateNotice";
 import RoomSwapPanel from "./RoomSwapPanel";
 import type {
   CanvasDataDTO,
@@ -219,6 +220,12 @@ export default function CanvasPage({ projectId }: { projectId: string }) {
           />
         </div>
 
+        {activeFloor?.rooms[0]?.source_spec_id && (
+          <LayoutGateNotice
+            projectId={activeProjectId}
+            specId={activeFloor.rooms[0].source_spec_id}
+          />
+        )}
         {run && (!requestedRunId || requestedRunId === run) && activeFloor && (
           <RoomSwapPanel
             key={`${run}:${activeFloor.floor_id}`}

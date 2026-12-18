@@ -40,6 +40,7 @@ from app.services.calculators.foundation_source import (
 )
 from app.models.bim_core import Assumption, Project, ProjectSpec, Room
 from app.models.catalog import CatalogEntry, PriceBook, PriceBookItem, StandardProfile
+from app.models.layout_draft import LayoutDraft
 from app.models.run_results import (
     BOQItem,
     CalcResult,
@@ -662,6 +663,8 @@ async def create_design_run(
 async def execute_design_run(
     db: AsyncSession,
     design_run_id: uuid.UUID,
+    *,
+    layout_draft: LayoutDraft | None = None,
 ) -> DesignRun:
     """Execute a design run: calculate all disciplines and persist results.
 
@@ -713,7 +716,16 @@ async def execute_design_run(
     run.started_at = datetime.now(timezone.utc)
     await db.commit()
 
+    from app.services import layout_drafts
+
+    active_geometry: dict[str, str] | None = None
     try:
+        if layout_draft is not None:
+            # A layout draft keeps its own rooms. Use them for this transaction only, then put
+            # the active rooms back before the results are committed.
+            if layout_draft.spec_id != run.spec_id:
+                raise ValueError("The layout draft belongs to another revision")
+            active_geometry = await layout_drafts.borrow_geometry(db, layout_draft)
         # ── 3. Load project, spec, rooms ─────────────────────────────────
         project_stmt = select(Project).where(Project.id == run.project_id)
         project_result = await db.execute(project_stmt)
@@ -1807,6 +1819,8 @@ async def execute_design_run(
 
         run.status = "completed"
         run.finished_at = datetime.now(timezone.utc)
+        if active_geometry is not None:
+            await layout_drafts.apply_geometry(db, run.project_id, active_geometry)
         await db.commit()
         await db.refresh(run)
 
@@ -1867,17 +1881,17 @@ async def list_design_runs(
     limit: int = 20,
 ) -> tuple[Sequence[DesignRun], int]:
     """List design runs for a project, ordered by created_at desc."""
+    from app.services.layout_drafts import open_draft_specs
+
+    # An unfinished layout draft must not look like the project's newest design.
+    visible = (DesignRun.project_id == project_id, DesignRun.spec_id.not_in(open_draft_specs()))
     stmt = (
         select(DesignRun)
-        .where(DesignRun.project_id == project_id)
+        .where(*visible)
         .order_by(DesignRun.created_at.desc())  # type: ignore[attr-defined]
         .limit(limit)
     )
-    count_stmt = (
-        select(func.count())
-        .select_from(DesignRun)
-        .where(DesignRun.project_id == project_id)
-    )
+    count_stmt = select(func.count()).select_from(DesignRun).where(*visible)
     result = await db.execute(stmt)
     count_result = await db.execute(count_stmt)
     items = result.scalars().all()

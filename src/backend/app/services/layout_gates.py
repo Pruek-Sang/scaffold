@@ -1,0 +1,135 @@
+"""The register of checks a layout draft must pass before it becomes the active design.
+
+Every checkpoint adds its own checker with ``register_gate``. A gate that has no checker yet
+never counts as passed. It stays visible as NOT_REGISTERED and the promoted revision carries
+GATE_INCOMPLETE until the register is complete.
+"""
+
+from __future__ import annotations
+
+import uuid
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.run_results import BOQItem, CalcResult, DesignRun
+
+# Every gate the plan requires for a finished house, in review order.
+REQUIRED_GATES = (
+    "CALCULATION", "DOCUMENTS", "SWITCH_DOOR", "PLAN", "ELECTRICAL", "STRUCTURE", "PIPES", "PRICE",
+    "DRAWINGS", "VIEWER",
+)
+REQUIRED_DISCIPLINES = frozenset({"architecture", "civil", "electrical", "sanitary", "boq"})
+# Owner policy: CAD export stays callable and is recorded, but it does not decide acceptance.
+RECORD_ONLY_DOCUMENTS = frozenset({"FLR-PLAN-DXF", "AUTOLISP"})
+
+
+@dataclass(frozen=True)
+class GateContext:
+    project_id: uuid.UUID
+    spec_id: uuid.UUID
+    source_spec_id: uuid.UUID
+    source_run_id: uuid.UUID
+    run: DesignRun | None
+
+
+# A checker returns its problems. An empty list is a pass.
+GateChecker = Callable[[AsyncSession, GateContext], Awaitable[list[str]]]
+_CHECKERS: dict[str, GateChecker] = {}
+
+
+def register_gate(code: str) -> Callable[[GateChecker], GateChecker]:
+    if code not in REQUIRED_GATES:
+        raise ValueError(f"Unknown gate {code}")
+
+    def add(checker: GateChecker) -> GateChecker:
+        if code in _CHECKERS:
+            raise ValueError(f"Gate {code} already has a checker")
+        _CHECKERS[code] = checker
+        return checker
+
+    return add
+
+
+def gate(code: str, problems: list[str]) -> dict[str, Any]:
+    return {"code": code, "status": "FAIL" if problems else "PASS", "problems": problems}
+
+
+def failed(gates: list[dict[str, Any]]) -> bool:
+    return any(row["status"] == "FAIL" for row in gates)
+
+
+def gate_status(gates: list[dict[str, Any]]) -> str:
+    if failed(gates):
+        return "GATE_FAILED"
+    passed = {row["code"] for row in gates if row["status"] == "PASS"}
+    return "GATE_COMPLETE" if passed >= set(REQUIRED_GATES) else "GATE_INCOMPLETE"
+
+
+async def evaluate_gates(db: AsyncSession, context: GateContext) -> list[dict[str, Any]]:
+    rows = []
+    for code in REQUIRED_GATES:
+        checker = _CHECKERS.get(code)
+        if checker is None:
+            rows.append({"code": code, "status": "NOT_REGISTERED", "problems": []})
+            continue
+        try:
+            rows.append(gate(code, await checker(db, context)))
+        except Exception as exc:
+            # A checker that cannot finish has not proved anything.
+            rows.append(gate(code, [f"{type(exc).__name__}: {exc}"]))
+    return rows
+
+
+@register_gate("CALCULATION")
+async def _calculation(db: AsyncSession, context: GateContext) -> list[str]:
+    run = context.run
+    if run is None:
+        return ["No design run exists for this draft"]
+    if run.spec_id != context.spec_id or run.project_id != context.project_id:
+        return ["The design run belongs to another revision"]
+    if run.status != "completed":
+        return [f"The design run is {run.status}"]
+    problems = []
+    summary = run.result_summary or {}
+    results = summary.get("discipline_results") or {}
+    problems += [f"{name} did not finish: {state}" for name, state in sorted(results.items()) if state != "ok"]
+    stored = {
+        row.discipline: row.output_data
+        for row in (await db.execute(select(CalcResult.discipline, CalcResult.output_data).where(
+            CalcResult.design_run_id == run.id))).all()
+    }
+    problems += [f"{name} has no result" for name in sorted(REQUIRED_DISCIPLINES) if not stored.get(name)]
+    if (await db.scalar(select(BOQItem.id).where(BOQItem.design_run_id == run.id).limit(1))) is None:
+        problems.append("The run has no BOQ rows")
+    geometry = (run.input_snapshot or {}).get("architecture_geometry")
+    if not isinstance(geometry, dict) or not geometry.get("rooms"):
+        problems.append("The run has no frozen room geometry")
+    return problems
+
+
+@register_gate("DOCUMENTS")
+async def _documents(db: AsyncSession, context: GateContext) -> list[str]:
+    from app.models.drawing_export import Export, ExportBatch
+    from app.services.exports import DOCUMENT_GENERATORS
+    from app.services.package_bundles import _valid_export_content, get_export_document_code
+
+    if context.run is None:
+        return ["No design run exists for this draft"]
+    batch = await db.get(ExportBatch, context.run.id, populate_existing=True)
+    if batch is None:
+        return ["No document batch exists for this draft"]
+    if batch.status not in {"completed", "failed"}:
+        return [f"The document batch is {batch.status}"]
+    issued = {
+        get_export_document_code(row)
+        for row in (await db.execute(select(Export).where(
+            Export.design_run_id == context.run.id,
+            Export.export_metadata["batch_id"].astext == str(batch.batch_id)))).scalars()
+        if _valid_export_content(row) is not None
+    }
+    return [f"{code} was not issued" for code in DOCUMENT_GENERATORS
+            if code not in issued and code not in RECORD_ONLY_DOCUMENTS]

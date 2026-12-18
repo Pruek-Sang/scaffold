@@ -36,7 +36,7 @@ if (input && output) {
       );
       expect(paths).toHaveLength(1);
       const file = await readFile(join(input, paths[0]!));
-      const { source, workflow, attempt, canvas, scene } = JSON.parse(
+      const { source, workflow, attempt, canvas, scene, promotion } = JSON.parse(
         file.toString(),
       );
       expect(source).toBe(process.env.GITHUB_SHA);
@@ -96,6 +96,7 @@ if (input && output) {
           return send(scene);
         if (path.endsWith("/scene.json") || path.endsWith("/canvas-data"))
           return route.abort();
+        if (path.endsWith("/layout-promotion")) return send(promotion ?? null);
         return send({ items: [], total: 0, limit: 20, offset: 0 });
       });
       const shots: Record<string, string> = {};
