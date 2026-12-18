@@ -762,6 +762,8 @@ def _assert_fixed_frame(hip, mirror, ledger, geometry):
         solved_hip = hip_roof["properties"]["solved_geometry"]
         assert solved_hip["solver_id"] == DECLARED_HIP_SOLVER_ID
         assert len(solved_hip["faces"]) == 6
+        assert float(hip_roof["overhang_m"]) == pytest.approx(1.0)
+        assert float(hip_roof["eave_elevation_m"]) == pytest.approx(5.369, abs=0.002)
         terr_cuts = [c for c in floors[1]["cuts"] if c["subtype"] == "terrace_open_side"]
         assert len(terr_cuts) == 2
         assert all(c["sill_local_m"] == pytest.approx(0.20) and c["head_wcs_m"] == pytest.approx(5.80) for c in terr_cuts)
@@ -792,6 +794,7 @@ def _assert_fixed_frame(hip, mirror, ledger, geometry):
         cp_roof = next(rp for rp in geometry["ancillary_geometry"]["roof_planes"] if rp["plane_label"] == "R2-CARPORT")
         assert cp_roof["slope_deg"] == pytest.approx(2.0)
         assert cp_roof["properties"]["attachment_geometry"]["free_edge_overhang_mm"] == pytest.approx(100.0)
+        assert float(cp_roof["eave_elevation_m"]) == pytest.approx(3.299, abs=0.002)
         side = [o for o in geometry["openings"] if o["opening_subtype"] == "fixed"
                 and names[o["room_id"]] in {"LIV-01", "DIN-01"}]
         assert sorted(names[o["room_id"]] for o in side) == ["DIN-01", "DIN-01", "LIV-01"]
@@ -879,6 +882,31 @@ async def _frame_readback(
             billed = {r["price_snapshot"]["quantity_evidence_id"]: r["quantity"] for r in boq["items"]}
             assert float(billed["boq.electrical.cable.C-02"]) == 46.66
             assert float(billed["boq.electrical.conduit.C-02"]) == 15.55
+            # Guard against ARCH-SOFFIT-V3 (PARK-01 ceiling) disappearing or double-counting on either hand.
+            boq_measured = results["boq"]["items"]
+            soffit_rows = [r for r in boq_measured if r.get("catalog_code") == "ARCH-SOFFIT-V3"]
+            assert len(soffit_rows) == 1
+            assert float(soffit_rows[0]["quantity"]) == pytest.approx(19.14, abs=1e-3)
+            assert soffit_rows[0]["unit"] == "m2" and soffit_rows[0]["discipline"] == "architecture"
+            assert soffit_rows[0]["quantity_evidence_id"] not in billed
+            assert run["result_summary"]["boq_item_count"] == 87
+            assert run["result_summary"]["boq_pending_rate_count"] == 36
+            assert float(boq["grand_total_thb"]) == pytest.approx(184767.05, abs=0.01)
+            park_room_id = next(
+                r["id"] for r in snapshot["architecture_geometry"]["rooms"] if r["room_type"] == "parking"
+            )
+            park_ceilings = [
+                c for c in snapshot.get("architecture", {}).get("ceiling_finishes", [])
+                if c.get("room_id") == park_room_id
+            ]
+            assert len(park_ceilings) == 1 and park_ceilings[0]["material_ref"] == "ARCH-SOFFIT-V3"
+        else:
+            # Guard that Civil V2 retains all 24 floor beams (GB + B2) in equilibrium on HIP.
+            framing = results["civil"]["civil_v2"]["framing"]
+            assert len(framing["beams"]) == 24
+            assert framing["equilibrium"]["balanced"] is True
+            assert framing["equilibrium"]["dead_error_kn"] <= 1e-6
+            assert framing["equilibrium"]["live_error_kn"] <= 1e-6
     else:
         assert ledger["net_interior_m2"] > (121.8289 if hip else 63.21)
     rooms = [r for f in ledger["floors"] for r in f["rooms"]]

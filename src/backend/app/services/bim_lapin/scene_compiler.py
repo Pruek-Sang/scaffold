@@ -1683,9 +1683,22 @@ def compile_bim_3d_scene(
     )
 
     # ── 12. Top-Storey Roof Tie Beams (RB-*) & King Posts (KP-*) ──────────
+    # Only emit top-storey roof tie beams along spans borne by full-height roof-bearing
+    # columns (never into open-terrace curb stubs from Civil V2) and covered by main_roof_planes.
+    # Underlying Floor 2 slab beams (B2-*) remain intact in `beams` and Civil V2/BOQ.
+    non_roof_col_ids = {
+        str(c["id"])
+        for c in raw_cols
+        if (c.get("properties") or {}).get("terrace_curb_stub")
+    }
+    raw_beam_by_id = {str(b["id"]): b for b in raw_beams}
     roof_tie_beams: list[dict[str, Any]] = []
     top_fl_beams = [b for b in beams if b["floor_number"] == top_storey["floor_number"]]
     for rb_idx, bm in enumerate(top_fl_beams, start=1):
+        raw_bm = raw_beam_by_id.get(bm["id"]) or {}
+        storey_col_ids = {str(cid) for cid in (raw_bm.get("storey_column_ids") or [])}
+        if storey_col_ids & non_roof_col_ids:
+            continue
         mx_b = (bm["start_m"][0] + bm["end_m"][0]) / 2.0
         my_b = (bm["start_m"][1] + bm["end_m"][1]) / 2.0
         if main_roof_planes and _roof_elevation_at_xy(mx_b, my_b, main_roof_planes) is None:
@@ -1767,7 +1780,7 @@ def compile_bim_3d_scene(
             portal_thick = 0.18
             if ez_m < default_roof_z - 0.05:
                 portal_bot = round(ez_m - 0.08, 4)
-                portal_top = round(finished_roof_z_m + 0.04, 4)
+                portal_top = round(finished_roof_z_m + 0.02, 4)
             else:
                 portal_bot = round(min(ez_m, default_roof_z) - 0.14, 4)
                 portal_top = round(finished_roof_z_m + 0.02, 4)
@@ -1813,7 +1826,9 @@ def compile_bim_3d_scene(
                     "coping_width_m": round(portal_thick + 0.006, 4),
                     "coping_height_m": 0.025,
                 })
-            # Inset warm timber carport soffit slightly inside the outer white portal face.
+            # Canopy underside soffit (roof_soffit layer, z ~ 3.24 m) closes the outer
+            # portal framing visually; distinct from PARK-01 room ceiling finish (ceilings
+            # layer / ARCH-SOFFIT-V3 at FFL + 2.60 m = 3.10 m, measured once in preliminary_boq).
             cp_poly = Polygon(eave_xy)
             soffit_poly = cp_poly.buffer(-0.04, join_style=2) if cp_poly.is_valid else cp_poly
             soffit_xy = (

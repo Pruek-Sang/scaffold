@@ -284,11 +284,11 @@ def test_cp1_r03_declared_l_hip_roof_solver_and_negative_guards() -> None:
 
     left = solve_declared_hip_roof(
         footprint_mm=hip_left, roof_type="hip_roof", slope_deg=25.0,
-        eave_elevation_mm=5461.93, overhang_mm=800.0,
+        eave_elevation_mm=5368.665, overhang_mm=1000.0,
     )
     right = solve_declared_hip_roof(
         footprint_mm=hip_right, roof_type="hip_roof", slope_deg=25.0,
-        eave_elevation_mm=5461.93, overhang_mm=800.0,
+        eave_elevation_mm=5368.665, overhang_mm=1000.0,
     )
     assert left["solver_id"] == right["solver_id"] == DECLARED_HIP_SOLVER_ID
     assert left["roof_family"] == right["roof_family"] == "hip"
@@ -354,7 +354,7 @@ def test_cp1_r03_muji_slim_portal_and_hip_open_glass_balcony_scene() -> None:
     )
     cp = solve_declared_mono_roof(
         footprint_mm=[(1975.0, 2975.0), (5300.0, 2975.0), (5300.0, 8975.0), (1975.0, 8975.0)],
-        roof_type="mono_pitch_roof", slope_deg=2.0, eave_elevation_mm=3180.0, overhang_mm=0.0,
+        roof_type="mono_pitch_roof", slope_deg=2.0, eave_elevation_mm=3299.127, overhang_mm=0.0,
         slope_direction_deg=180.0,
     )
     muji_snap = {
@@ -391,7 +391,7 @@ def test_cp1_r03_muji_slim_portal_and_hip_open_glass_balcony_scene() -> None:
                 ],
                 "roof_planes": [
                     {"id": "r1", "plane_label": "R1", "floor_id": fid, "roof_type_code": "gable_roof", "slope_deg": 26.0, "eave_elevation_m": 3.444, "properties": {"solved_geometry": r1, "edge_trim": build_roof_edge_trim(r1, fascia_drop_mm=200.0, source_status="profile_default")}},
-                    {"id": "r2", "plane_label": "R2-CARPORT", "floor_id": fid, "roof_type_code": "mono_pitch_roof", "slope_deg": 2.0, "eave_elevation_m": 3.18, "properties": {"solved_geometry": cp, "edge_trim": build_roof_edge_trim(cp, fascia_drop_mm=200.0, source_status="profile_default"), "attachment_geometry": {"exterior_face_x_mm": 5300.0, "free_edge_overhang_mm": 100.0, "parking_outline_mm": [(2075, 3075), (5375, 3075), (5375, 8875), (2075, 8875)]}}},
+                    {"id": "r2", "plane_label": "R2-CARPORT", "floor_id": fid, "roof_type_code": "mono_pitch_roof", "slope_deg": 2.0, "eave_elevation_m": 3.299, "properties": {"solved_geometry": cp, "edge_trim": build_roof_edge_trim(cp, fascia_drop_mm=200.0, source_status="profile_default"), "attachment_geometry": {"exterior_face_x_mm": 5300.0, "free_edge_overhang_mm": 100.0, "parking_outline_mm": [(2075, 3075), (5375, 3075), (5375, 8875), (2075, 8875)]}}},
                 ],
             },
         },
@@ -409,11 +409,55 @@ def test_cp1_r03_muji_slim_portal_and_hip_open_glass_balcony_scene() -> None:
     assert all(p["z_bottom_m"] + p["height_m"] <= soffit_recess["z_bottom_m"] + 1e-4 for p in wood_clads)
     assert [rb["id"] for rb in muji_scene["roof_tie_beams"]] == ["rb-b-main"]
 
-    # 2. HIP fixed-frame: 6-face L-hip roof, hollow soffit, open-sky glass balustrade, portico & upper cladding
+    # Negative/positive guard: R2-CARPORT eave must clear 2.60 m ceiling + 4 mm board + 100 mm plenum (3204 mm).
+    from typing import Any
+
+    from app.services.calculators.preliminary_ceiling_catalog import resolve_preliminary_ceiling_finishes
+    from app.services.muji_preliminary import ceiling_references, draft_defaults
+
+    def _park_ceiling_geom(cp_solved_case: dict[str, Any]) -> dict[str, Any]:
+        r1_verts = [
+            {"roof_plane_id": "r1", "vertex_order": idx, "x_m": p[0] / 1000.0, "y_m": p[1] / 1000.0, "z_m": p[2] / 1000.0}
+            for idx, p in enumerate(r1["boundary_mm"], start=1)
+        ]
+        r2_verts = [
+            {"roof_plane_id": "r2", "vertex_order": idx, "x_m": p[0] / 1000.0, "y_m": p[1] / 1000.0, "z_m": p[2] / 1000.0}
+            for idx, p in enumerate(cp_solved_case["boundary_mm"], start=1)
+        ]
+        return {
+            "spec_id": "00000000-0000-0000-0000-000000000902",
+            "floors": [{"id": fid, "floor_number": 1, "level_z_m": 0.5, "slab_thickness_m": 0.15}],
+            "rooms": [{"id": park_id, "floor_id": fid, "room_type": "parking", "status": "preliminary"}],
+            "boundaries": muji_snap["architecture_geometry"]["boundaries"][:4],
+            "walls": [{"id": "w-park", "room_id": park_id, "floor_id": fid, "height_m": 2.8}],
+            "openings": [],
+            "ancillary_geometry": {
+                "roof_planes": [
+                    {"id": "r1", "properties": {"solved_geometry": r1}},
+                    {"id": "r2", "properties": {"solved_geometry": cp_solved_case}},
+                ],
+                "roof_plane_boundary_vertices": r1_verts + r2_verts,
+            },
+        }
+
+    draft_ceil = ceiling_references(draft_defaults())
+    ok_finishes, _ = resolve_preliminary_ceiling_finishes(_park_ceiling_geom(cp), {}, (), draft_systems=draft_ceil)
+    assert len(ok_finishes) == 1 and ok_finishes[0]["material_ref"] == "ARCH-SOFFIT-V3"
+    cp_too_low = solve_declared_mono_roof(
+        footprint_mm=[(1975.0, 2975.0), (5300.0, 2975.0), (5300.0, 8975.0), (1975.0, 8975.0)],
+        roof_type="mono_pitch_roof", slope_deg=2.0, eave_elevation_mm=3180.0, overhang_mm=0.0,
+        slope_direction_deg=180.0,
+    )
+    dropped_finishes, _ = resolve_preliminary_ceiling_finishes(
+        _park_ceiling_geom(cp_too_low), {}, (), draft_systems=draft_ceil,
+    )
+    assert dropped_finishes == []
+
+    # 2. HIP fixed-frame: 6-face L-hip roof (1.0 m catalog overhang), hollow soffit, glass balustrade & curb stub guard
     f1, f2 = "00000000-0000-0000-0000-000000000401", "00000000-0000-0000-0000-000000000402"
     hip_l_fp = [(7875.0, 3075.0), (12425.0, 3075.0), (12425.0, 13925.0), (2075.0, 13925.0), (2075.0, 8875.0), (7875.0, 8875.0)]
     hip_solved = solve_declared_hip_roof(
-        footprint_mm=hip_l_fp, roof_type="hip_roof", slope_deg=25.0, eave_elevation_mm=5461.93, overhang_mm=800.0,
+        footprint_mm=hip_l_fp, roof_type="hip_roof", slope_deg=25.0, eave_elevation_mm=5368.665, overhang_mm=1000.0,
     )
     hip_snap = {
         "brief_configuration": {"pilot_layout": {"archetype_id": "SC-2F-HIP", "mirror_x": False, "frame_study": "fixed-frame-1217-v1"}},
@@ -454,12 +498,18 @@ def test_cp1_r03_muji_slim_portal_and_hip_open_glass_balcony_scene() -> None:
                 {"id": "op-hip-balcony", "wall_segment_id": "w-f2-terr", "floor_id": f2, "opening_type": "opening", "opening_subtype": "terrace_open_side", "width_m": 5.56, "height_m": 2.6, "sill_height_m": 0.2, "position_along_wall_m": 0.12},
             ],
             "ancillary_geometry": {
+                "columns_v2": [
+                    {"id": "c-terr-stub", "column_label": "C-A1-F2", "floor_id": f2, "floor_number": 2, "x_m": 2.075, "y_m": 3.075, "section_width_m": 0.2, "section_depth_m": 0.2, "z_bottom_m": 3.0, "height_m": 0.2, "properties": {"terrace_curb_stub": True, "grid_ref": "A-1"}},
+                    {"id": "c-f2-mid", "column_label": "C-B1-F2", "floor_id": f2, "floor_number": 2, "x_m": 7.875, "y_m": 3.075, "section_width_m": 0.2, "section_depth_m": 0.2, "z_bottom_m": 3.0, "height_m": 2.8, "properties": {"grid_ref": "B-1"}},
+                    {"id": "c-f2-far", "column_label": "C-C1-F2", "floor_id": f2, "floor_number": 2, "x_m": 12.425, "y_m": 3.075, "section_width_m": 0.2, "section_depth_m": 0.2, "z_bottom_m": 3.0, "height_m": 2.8, "properties": {"grid_ref": "C-1"}},
+                ],
                 "beams_v2": [
-                    {"id": "b-terr", "beam_code": "B2-01", "floor_id": f2, "floor_number": 2, "start_x_m": 2.075, "start_y_m": 3.075, "end_x_m": 7.875, "end_y_m": 3.075, "width_m": 0.2, "depth_m": 0.4, "top_z_m": 3.0},
-                    {"id": "b-foyer", "beam_code": "B2-02", "floor_id": f2, "floor_number": 2, "start_x_m": 7.875, "start_y_m": 3.075, "end_x_m": 12.425, "end_y_m": 3.075, "width_m": 0.2, "depth_m": 0.4, "top_z_m": 3.0},
+                    {"id": "b-terr", "beam_code": "B2-01", "floor_id": f2, "floor_number": 2, "start_x_m": 2.075, "start_y_m": 3.075, "end_x_m": 7.875, "end_y_m": 3.075, "width_m": 0.2, "depth_m": 0.4, "top_z_m": 3.0, "storey_column_ids": ["c-terr-stub", "c-f2-mid"]},
+                    {"id": "b-terr-eave", "beam_code": "B2-03", "floor_id": f2, "floor_number": 2, "start_x_m": 6.975, "start_y_m": 3.075, "end_x_m": 7.875, "end_y_m": 3.075, "width_m": 0.2, "depth_m": 0.4, "top_z_m": 3.0, "storey_column_ids": ["c-terr-stub", "c-f2-mid"]},
+                    {"id": "b-foyer", "beam_code": "B2-02", "floor_id": f2, "floor_number": 2, "start_x_m": 7.875, "start_y_m": 3.075, "end_x_m": 12.425, "end_y_m": 3.075, "width_m": 0.2, "depth_m": 0.4, "top_z_m": 3.0, "storey_column_ids": ["c-f2-mid", "c-f2-far"]},
                 ],
                 "roof_planes": [
-                    {"id": "r1-hip", "plane_label": "R1", "floor_id": f2, "roof_type_code": "hip_roof", "slope_deg": 25.0, "eave_elevation_m": 5.462, "properties": {"solved_geometry": hip_solved, "edge_trim": build_roof_edge_trim(hip_solved, fascia_drop_mm=200.0, source_status="profile_default")}},
+                    {"id": "r1-hip", "plane_label": "R1", "floor_id": f2, "roof_type_code": "hip_roof", "slope_deg": 25.0, "eave_elevation_m": 5.369, "properties": {"solved_geometry": hip_solved, "edge_trim": build_roof_edge_trim(hip_solved, fascia_drop_mm=200.0, source_status="profile_default")}},
                 ],
             },
         },
@@ -471,7 +521,11 @@ def test_cp1_r03_muji_slim_portal_and_hip_open_glass_balcony_scene() -> None:
     )
     assert len(hip_scene["roof_planes"]) == 6
     assert any(sf.get("holes_m") for sf in hip_scene["roof_soffit"])
+    # All Floor 2 slab beams remain in scene['beams']; only the roof-bearing span emits RB-* at eave Z
+    # (even b-terr-eave under the 1.0 m eave is excluded because it bears on a terrace_curb_stub).
+    assert sorted(b["id"] for b in hip_scene["beams"]) == ["b-foyer", "b-terr", "b-terr-eave"]
     assert [rb["id"] for rb in hip_scene["roof_tie_beams"]] == ["rb-b-foyer"]
+    assert hip_scene["roof_tie_beams"][0]["top_z_m"] == pytest.approx(5.3687, abs=1e-4)
     porch_ids = [p["id"] for p in hip_scene["entry_porch"]]
     assert not any(pid.startswith("porch-canopy-") for pid in porch_ids)
     assert any(pid.startswith("porch-portico-slab-") for pid in porch_ids)

@@ -1149,7 +1149,7 @@ async def _ensure_roof_plane(
         if provenance["slope"]["status"] == "profile_default":
             slope = 26.0 if muji else cfg["roof_pitch_deg"]
         if provenance["overhang_m"]["status"] == "profile_default":
-            overhang = 0.6 if muji else (0.8 if hip_fixed else cfg["eaves_m"])
+            overhang = 0.6 if muji else cfg["eaves_m"]
         for key in ("type", "slope", "overhang_m"):
             if provenance[key]["status"] == "profile_default":
                 provenance[key]["profile_id"] = pilot.archetype_id
@@ -1530,17 +1530,19 @@ async def _ensure_roof_plane(
             if muji:
                 if not cp_host or f1_floor is None or f1_floor.level_z_m is None:
                     raise reject("The secondary roof needs a host wall and floor datum.")
-                if muji_fixed:
-                    # Flush low-slope canopy sitting cleanly below main gable R1
-                    # while preserving >= 2.60 m clear vehicle headroom above FFL.
-                    cp_eave_mm = (float(f1_floor.level_z_m) + 2.68) * 1000.0
-                    cp_host["basis"] = "preliminary_carport_fixed_frame_portal"
-                else:
-                    # Keep the existing secondary pitch. Set the low edge by the
-                    # outer wall contact, rather than a nominal floor-to-floor level.
-                    cp_eave_mm = (float(anchor_walls[0].height_m)*1000
-                        + float(f1_floor.level_z_m)*1000 - (300-clearance_m*1000)*math.tan(math.radians(5)))
-                    cp_host["basis"] = "preliminary_carport_wall_contact"
+                # Derive eave height from the host wall top and active canopy pitch/overhang
+                # so the 2.60 m carport ceiling (ARCH-SOFFIT-V3) + 100 mm service plenum stays intact.
+                cp_eave_mm = (
+                    float(anchor_walls[0].height_m) * 1000.0
+                    + float(f1_floor.level_z_m) * 1000.0
+                    - (cp_free_ov_m * 1000.0 - clearance_m * 1000.0)
+                    * math.tan(math.radians(cp_slope_deg))
+                )
+                cp_host["basis"] = (
+                    "preliminary_carport_fixed_frame_portal"
+                    if muji_fixed
+                    else "preliminary_carport_wall_contact"
+                )
             cp_solved = cp_solve(
                 footprint_mm=cp_roof_fp,
                 roof_type="mono_pitch_roof",
