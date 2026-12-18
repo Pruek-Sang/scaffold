@@ -46,17 +46,22 @@ def price_problems(
     return problems, gaps
 
 
+def _amounts(row: dict[str, Any] | None) -> tuple[Decimal, Decimal | None, Decimal]:
+    if row is None:
+        return Decimal(0), None, Decimal(0)
+    return Decimal(str(row["quantity"])), Decimal(str(row["unit_price_thb"])), Decimal(str(row["total_price_thb"]))
+
+
 def compare_prices(before: list[dict[str, Any]], after: list[dict[str, Any]]) -> dict[str, Decimal]:
     """Split the change of the priced subtotal into a quantity part and a price part."""
     old, new = ({evidence_id(row): row for row in rows} for rows in (before, after))
     quantity = price = Decimal(0)
     for key in old.keys() | new.keys():
-        first, last = (
-            (Decimal(str(row["quantity"])), Decimal(str(row["unit_price_thb"])), Decimal(str(row["total_price_thb"])))
-            if row else (Decimal(0), None, Decimal(0)) for row in (old.get(key), new.get(key)))
+        _, old_rate, old_total = _amounts(old.get(key))
+        count, new_rate, new_total = _amounts(new.get(key))
         # A line that exists on one side only is a quantity change at its own rate.
-        rate_change = Decimal(0) if first[1] is None or last[1] is None else (last[1] - first[1]) * last[0]
+        rate_change = Decimal(0) if old_rate is None or new_rate is None else (new_rate - old_rate) * count
         rate_change = rate_change.quantize(Decimal("0.01"))
         price += rate_change
-        quantity += last[2] - first[2] - rate_change
+        quantity += new_total - old_total - rate_change
     return {"quantity_thb": quantity, "price_thb": price, "total_thb": quantity + price}
