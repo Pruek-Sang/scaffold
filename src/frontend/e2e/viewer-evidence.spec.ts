@@ -111,15 +111,38 @@ if (input && output) {
       > = {};
       await page.goto(`/projects/${project}/canvas?run_id=${run}`);
       const plan = page.getByTestId("canvas-viewport-fill");
-      await expect(plan).toHaveAttribute("data-architectural-detail", "rendered");
-      await expect(plan.locator(".konvajs-content canvas").first()).toBeVisible();
+      await expect(plan).toHaveAttribute(
+        "data-architectural-detail",
+        "rendered",
+      );
+      await expect(
+        plan.locator(".konvajs-content canvas").first(),
+      ).toBeVisible();
       await page.evaluate(
         () =>
           new Promise<void>((done) =>
             requestAnimationFrame(() => requestAnimationFrame(() => done())),
           ),
       );
+      await expect(page.getByTestId("room-swap-panel")).toBeVisible();
       await page.screenshot({ path: join(output, `${hand}-plan-2d.png`) });
+      const floors = page.getByRole("tablist").getByRole("tab");
+      for (let index = 1; index < (await floors.count()); index += 1) {
+        await floors.nth(index).click();
+        await expect(plan).toHaveAttribute(
+          "data-architectural-detail",
+          "rendered",
+        );
+        await page.evaluate(
+          () =>
+            new Promise<void>((done) =>
+              requestAnimationFrame(() => requestAnimationFrame(() => done())),
+            ),
+        );
+        await page.screenshot({
+          path: join(output, `${hand}-plan-2d-floor-${index + 1}.png`),
+        });
+      }
       await page
         .getByRole("button", { name: "ตรวจแบบ 3 มิติ", exact: true })
         .click();

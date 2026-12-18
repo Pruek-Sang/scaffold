@@ -1,0 +1,133 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import * as api from "../../services/scaffoldApi";
+import RoomSwapPanel from "./RoomSwapPanel";
+import type { RoomLayoutDTO } from "./types";
+
+const room = (room_code: string | undefined, name: string): RoomLayoutDTO => ({
+  area_m2: 10,
+  design_run_id: "run-1",
+  dimension_source: "persisted_boundary",
+  geometry_lineage_status: "run_scoped",
+  length: 2.5,
+  name,
+  room_code,
+  room_id: name,
+  room_type: "bedroom",
+  source_spec_id: "spec-1",
+  source_status: "preliminary",
+  width: 4,
+  x: 0,
+  y: 0,
+});
+const rooms = [room("LIV-01", "Living"), room("DIN-01", "Dining")];
+const draft = {
+  draft_id: "draft-1",
+  infeasibility_reasons: [],
+  source_fingerprint: "f".repeat(64),
+  status: "FEASIBLE" as const,
+  warnings: ["Review light"],
+};
+
+function show(list = rooms) {
+  const onCommitted = vi.fn();
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <RoomSwapPanel
+        projectId="p"
+        runId="run-1"
+        rooms={list}
+        onCommitted={onCommitted}
+      />
+    </QueryClientProvider>,
+  );
+  return onCommitted;
+}
+
+function pickAndPreview() {
+  fireEvent.change(screen.getByLabelText("ห้องแรก"), {
+    target: { value: "LIV-01" },
+  });
+  fireEvent.change(screen.getByLabelText("ห้องที่สอง"), {
+    target: { value: "DIN-01" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "ดูตัวอย่าง" }));
+}
+
+describe("RoomSwapPanel", () => {
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+  });
+
+  it("commits the reviewed preview and opens the new run", async () => {
+    const preview = vi
+      .spyOn(api, "previewBoundedLayout")
+      .mockResolvedValue(draft);
+    const commit = vi.spyOn(api, "commitBoundedLayout").mockResolvedValue({
+      design_run_id: "run-2",
+      run_status: "completed",
+      source_spec_id: "spec-1",
+      spec_id: "spec-2",
+      version: 2,
+    });
+    const onCommitted = show();
+    pickAndPreview();
+    expect(await screen.findByText("Review light")).toBeInTheDocument();
+    const request = { source_run_id: "run-1", swap: ["LIV-01", "DIN-01"] };
+    expect(preview).toHaveBeenCalledWith("p", "spec-1", request);
+    expect(commit).not.toHaveBeenCalled();
+    fireEvent.click(
+      screen.getByRole("button", { name: "บันทึกและคำนวณทั้งหลัง" }),
+    );
+    await waitFor(() => expect(onCommitted).toHaveBeenCalledWith("run-2"));
+    expect(commit).toHaveBeenCalledWith("p", "spec-1", {
+      ...request,
+      draft_id: draft.draft_id,
+      source_fingerprint: draft.source_fingerprint,
+    });
+  });
+
+  it("shows the reason and offers no save when the pair is rejected", async () => {
+    vi.spyOn(api, "previewBoundedLayout").mockResolvedValue({
+      ...draft,
+      infeasibility_reasons: ["Room too small"],
+      status: "INFEASIBLE",
+    });
+    show();
+    pickAndPreview();
+    expect(await screen.findByText("Room too small")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "บันทึกและคำนวณทั้งหลัง" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("keeps the current plan open when the account may not save", async () => {
+    vi.spyOn(api, "previewBoundedLayout").mockResolvedValue(draft);
+    vi.spyOn(api, "commitBoundedLayout").mockRejectedValue(
+      new api.ApiError("Forbidden", 403),
+    );
+    const onCommitted = show();
+    pickAndPreview();
+    fireEvent.click(
+      await screen.findByRole("button", { name: "บันทึกและคำนวณทั้งหลัง" }),
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "บันทึกผังไม่ได้",
+    );
+    expect(onCommitted).not.toHaveBeenCalled();
+  });
+
+  it("stays hidden for a plan without layout codes", () => {
+    show([room(undefined, "A"), room(undefined, "B")]);
+    expect(screen.queryByTestId("room-swap-panel")).not.toBeInTheDocument();
+  });
+});

@@ -575,6 +575,53 @@ export async function reviseSpec(
   );
 }
 
+export interface LayoutSwapRequest {
+  swap: [string, string];
+  source_run_id: string;
+}
+
+export interface LayoutPreviewResponse {
+  status: "FEASIBLE" | "INFEASIBLE" | "UNPROVEN";
+  draft_id: string;
+  source_fingerprint: string;
+  warnings: string[];
+  infeasibility_reasons: string[];
+}
+
+export interface LayoutCommitResponse {
+  spec_id: string;
+  version: number;
+  source_spec_id: string;
+  design_run_id: string | null;
+  run_status: string;
+  run_error?: unknown;
+}
+
+export async function previewBoundedLayout(
+  projectId: string,
+  specId: string,
+  request: LayoutSwapRequest,
+): Promise<LayoutPreviewResponse> {
+  return apiRequest<LayoutPreviewResponse>(
+    `/projects/${projectId}/specs/${specId}/layout-preview`,
+    { body: request, method: "POST" },
+  );
+}
+
+export async function commitBoundedLayout(
+  projectId: string,
+  specId: string,
+  request: LayoutSwapRequest & {
+    draft_id: string;
+    source_fingerprint: string;
+  },
+): Promise<LayoutCommitResponse> {
+  return apiRequest<LayoutCommitResponse>(
+    `/projects/${projectId}/specs/${specId}/layout-commit`,
+    { body: request, method: "POST" },
+  );
+}
+
 export async function fetchDesignRunIdentity(
   runId: string,
   signal: AbortSignal,
@@ -920,6 +967,7 @@ export interface CanvasDataDTO {
     floor_number: number;
     rooms: {
       room_id: string;
+      room_code?: string;
       name: string;
       x: number;
       y: number;
