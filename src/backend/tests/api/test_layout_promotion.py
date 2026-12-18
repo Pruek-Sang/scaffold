@@ -139,6 +139,24 @@ async def test_failed_swap_leaves_the_active_design_unchanged(case, house, monke
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("case", ["private-transit", "below-minimum-area"])
+async def test_refused_pair_writes_nothing(case, house, monkeypatch):
+    from app.services import bounded_relayout
+
+    pair = ("DIN-01", "BED-02") if case == "private-transit" else PAIR
+    if case == "below-minimum-area":
+        monkeypatch.setattr(bounded_relayout, "THAI_MIN_BEDROOM_NET_AREA_M2", 30.0)
+    before = await house.revisions(), await house.active()
+    request = {"swap": list(pair), "source_run_id": house.run["id"]}
+    shown = (await house.call("POST", house.path + "/layout-preview", json=request)).json()
+    assert shown["status"] == "INFEASIBLE" and shown["infeasibility_reasons"], shown
+    refused = await house.commit({**request, **{key: shown[key] for key in ("draft_id", "source_fingerprint")}})
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["detail"]["code"] == "LAYOUT_NOT_FEASIBLE"
+    assert (await house.revisions(), await house.active()) == before
+
+
+@pytest.mark.asyncio
 async def test_one_request_owns_one_revision_and_waits_for_every_document(house, monkeypatch):
     from app.services.exports import ExportService
 

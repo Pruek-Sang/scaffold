@@ -51,7 +51,8 @@ from app.services.pilot_layout import (
 WALL_THICKNESS_M = 0.15
 THAI_MIN_BEDROOM_CLEAR_WIDTH_M = 2.50
 THAI_MIN_BEDROOM_NET_AREA_M2 = 8.0
-THAI_MIN_CORRIDOR_CLEAR_WIDTH_M = 0.90
+# Owner criterion for a residential corridor. The responsible engineer confirms the rule.
+THAI_MIN_CORRIDOR_CLEAR_WIDTH_M = 1.00
 
 STAIR_PASSAGE_SUBTYPE = "stair_passage"
 DOOR_SUBTYPES = frozenset({"single_swing", "entry_single_swing", CASED_OPENING_SUBTYPE})

@@ -7,6 +7,8 @@
       "additions": [
         "tests/unit/test_electrical_placement_model.py::test_front_room_switch_gets_a_wall_before_the_outlets_take_it[left]",
         "tests/unit/test_electrical_placement_model.py::test_front_room_switch_gets_a_wall_before_the_outlets_take_it[right]",
+        "tests/api/test_layout_promotion.py::test_refused_pair_writes_nothing[private-transit]",
+        "tests/api/test_layout_promotion.py::test_refused_pair_writes_nothing[below-minimum-area]",
         "tests/api/test_brief_configuration.py::test_fixed_frame_readback[muji-left]",
         "tests/api/test_brief_configuration.py::test_fixed_frame_readback[muji-right]",
         "tests/api/test_brief_configuration.py::test_fixed_frame_readback[hip-left]",

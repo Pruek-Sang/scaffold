@@ -308,6 +308,17 @@ async def check_run_outputs(client, headers, config, session, project, run, case
 
     check("SWITCH-DOOR", switches_stand_clear)
 
+    def plan_is_usable():
+        from app.services.plan_review import plan_problems
+
+        problems = plan_problems(geometry, scene)
+        assert not problems, problems
+        halls = [s["code"] for s in scene["spaces"] if s["room_type"] == "hallway"]
+        assert halls
+        return f"{kinds['door']} door swings clear of walls and furniture, {len(halls)} corridors wide enough"
+
+    check("PLAN", plan_is_usable)
+
     def calculated():
         assert {"architecture", "civil", "electrical", "sanitary", "boq"} <= calculations.keys()
         return ", ".join(sorted(calculations))

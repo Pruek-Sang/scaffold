@@ -154,3 +154,18 @@ async def _switch_door(db: AsyncSession, context: GateContext) -> list[str]:
         return ["The run has no room switch"]
     return switch_door_problems(
         [dict(row) for row in switches], geometry.get("walls") or [], geometry.get("openings") or [])
+
+
+@register_gate("PLAN")
+async def _plan(db: AsyncSession, context: GateContext) -> list[str]:
+    from app.api.bim_lapin import _build_scene_for_run
+    from app.services.plan_review import plan_problems
+
+    source = await db.get(DesignRun, context.source_run_id)
+    if context.run is None or source is None:
+        return ["The draft or its source run is missing"]
+    scene, _ = await _build_scene_for_run(db, context.run)
+    return plan_problems(
+        (context.run.input_snapshot or {})["architecture_geometry"], scene,
+        (source.input_snapshot or {})["architecture_geometry"],
+    )

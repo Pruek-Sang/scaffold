@@ -1535,6 +1535,7 @@ async def test_room_swap_recalculates_the_house_and_swaps_back(
             values = [wall[k] for k in ("start_x_m", "start_y_m", "end_x_m", "end_y_m")]
             values += [op[k] for k in ("position_along_wall_m", "width_m", "height_m", "sill_height_m")]
             openings.append([op["opening_type"], str(op["opening_subtype"]),
+                             str(op["swing_direction"]), str(op["swing_side"]),
                              *(None if v is None else round(float(v), 4) for v in values)])
         ancillary = geometry["ancillary_geometry"]
         columns = [[round(float(c[k]), 4) for k in ("x_m", "y_m")] for c in ancillary["columns_v2"]]
