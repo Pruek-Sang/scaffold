@@ -259,6 +259,7 @@ def _room_payload(
         entry: dict[str, Any] = {
             "id": str(room.id),
             "floor_id": str(room.floor_id),
+            "room_code": room.room_code,
             "name": room.name,
             "type": room.room_type,
             "floor_number": int(room.floor.floor_number) if room.floor else 1,
@@ -618,7 +619,8 @@ async def _materialize_mep_results(
                 position_along_wall_m=(_decimal(placement.properties["position_along_wall_m"])
                                        if has_facing_wall else None),
                 mounting_height_m=(_decimal(placement.properties.get("mounting_height_m"))
-                                   if has_facing_wall or placement.device_type == "light" else None),
+                                   if has_facing_wall or placement.device_type == "light"
+                                   or placement.device_type == "switch" and valid_stair_floor else None),
                 circuit_id=placement_circuit.id,
                 catalog_ref=None,
                 label=placement.label,
@@ -652,6 +654,7 @@ async def _materialize_mep_results(
             y_m=_decimal(service_panel["y_m"]),
             host_wall_segment_id=uuid.UUID(service_panel["host_wall_segment_id"]),
             position_along_wall_m=_decimal(service_panel["position_along_wall_m"]),
+            mounting_height_m=_decimal(service_panel.get("mounting_height_m")),
             properties=service_panel, source="placement_model", status=service_panel["source_status"],
         ))
         electrical_device_count += 1

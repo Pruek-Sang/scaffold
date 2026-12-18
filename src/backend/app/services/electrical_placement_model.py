@@ -459,10 +459,11 @@ def locate_main_panel(
     for row in architecture.get("boundaries") or []:
         by_room.setdefault(str(row["room_id"]), []).append(row)
     walls = {str(row["id"]): row for row in architecture.get("walls") or []}
-    priority = {"foyer": 0, "hallway": 1, "living_room": 2, "living": 2, "dining_room": 2, "utility": 4}
+    priority = {"foyer": 0, "hallway": 1, "living_room": 2, "living": 2, "dining_room": 3, "utility": 4}
     eligible = [
         room for room in rooms
-        if room["floor_number"] == 1 and room.get("type") in priority and str(room["id"]) in by_room
+        if room["floor_number"] == 1 and room.get("type") in priority
+        and room.get("slot_type", room["type"]) in priority and str(room["id"]) in by_room
     ]
     floor_columns = structural_columns_by_floor(architecture)
     # The symbol can miss a swing while the cabinet or its working space still intersects it.
@@ -473,20 +474,11 @@ def locate_main_panel(
     # so LP-1 and the downstream circuit lengths share the same handedness.
     mirror = bool(pilot.get("mirror_x") and (panel_choice or pilot.get("archetype_id") == "SC-2F-HIP"))
 
-    def _panel_room_key(row: dict[str, Any]) -> tuple[Any, ...]:
-        verts = by_room[str(row["id"])]
-        xs = [float(v["x_m"]) for v in verts]
-        ys = [float(v["y_m"]) for v in verts]
-        x_tie = -round(max(xs), 4) if (pilot.get("mirror_x") is True) else round(min(xs), 4)
-        return (
-            priority[row["type"]],
-            round(min(ys), 4),
-            x_tie,
-            str(row.get("room_code") or row["name"]),
-            str(row["id"]),
-        )
-
-    for room in sorted(eligible, key=_panel_room_key):
+    # Rank by the position in the house, so a room swap leaves the panel on the same wall.
+    for room in sorted(eligible, key=lambda row: (
+        priority[row.get("slot_type", row["type"])], row.get("slot_name", row["name"]),
+        str(row.get("room_code") or row["id"]),
+    )):
         room_id = str(room["id"])
         vertices = sorted(by_room[room_id], key=lambda row: int(row["vertex_order"]))
         polygon = [(float(row["x_m"]), float(row["y_m"])) for row in vertices]
@@ -636,6 +628,7 @@ def _dedicated_count(value: Any, *, circuit_key: str, allow_zero: bool = False) 
 
 def _stair_placements(
     circuit: dict[str, Any], *, design_run_id: uuid.UUID, source_model_hash: str,
+    switch_mounting_height_m: float | None = None,
 ) -> list[ElectricalPlacementDraft]:
     from shapely.geometry import Point, Polygon
 
@@ -692,6 +685,12 @@ def _stair_placements(
                 "physical_clearance_status": "needs_data", "physical_route_status": "needs_data",
             }
             if kind == "switch":
+                if switch_mounting_height_m is not None:
+                    properties.update(
+                        mounting_height_m=switch_mounting_height_m,
+                        mounting_height_status="frozen_run_default",
+                        mounting_height_basis="lighting.switch_height",
+                    )
                 properties.update(
                     controlled_device_ids=[str(item.id) for item in lights],
                     controlled_device_keys=[_placement_semantic_key(item) for item in lights],
@@ -798,6 +797,7 @@ def build_electrical_placement_model(
         if circuit.get("stair_lighting_group") is not None:
             placements.extend(_stair_placements(
                 circuit, design_run_id=design_run_id, source_model_hash=source_model_hash,
+                switch_mounting_height_m=switch_mounting_height_m,
             ))
             continue
         counts_by_room = _room_counts(circuit)

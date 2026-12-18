@@ -79,7 +79,8 @@ async def test_hip_pair(
             o for o in geometry["openings"] if o["opening_subtype"] == "entry_single_swing"
         ]
         assert panel["host_wall_segment_id"] != entry["wall_segment_id"]
-        assert panel["mounting_height_status"] == "needs_data"
+        assert panel["mounting_height_status"] == "derived_preliminary"
+        assert panel["mounting_height_m"] == panel["placement_review"]["mounting_center_above_floor_m"] > 0
     assert snapshot["brief_configuration"]["pilot_area_ledger"] == ledger
     assert "muji_plan_review" not in snapshot
     from tests.helpers.pilot_openings import assert_pilot_entries

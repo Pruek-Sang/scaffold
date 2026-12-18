@@ -590,7 +590,7 @@ async def create_design_run(
         else None
     )
     if inherited_basis is not None:
-        inherited_region = region_code or inherited_basis.get("region_code")
+        inherited_region = region_code or (inherited_basis.get("region") or {}).get("region_code")
         auto_panel = bool(inherit_from_snapshot.get("auto_panel")) if isinstance(inherit_from_snapshot, dict) else False
         inherited_panel = panel_profile or (None if auto_panel else inherited_basis.get("panel_profile"))
         if inherited_panel is None:
@@ -1335,6 +1335,7 @@ async def execute_design_run(
         room_payload = [
             {
                 "id": str(room.id),
+                "room_code": room.room_code,
                 "name": room.name,
                 "type": room.room_type,
                 "floor_number": int(room.floor.floor_number) if room.floor else 1,
@@ -1346,6 +1347,7 @@ async def execute_design_run(
             for room in rooms
         ]
         from app.services.electrical_placement_model import locate_main_panel
+        from app.services.pilot_layout import rooms_by_slot
 
         electrical = calc_dict.get("electrical")
         architecture = runtime_snapshot.get(ARCHITECTURE_SNAPSHOT_KEY) or {}
@@ -1372,7 +1374,7 @@ async def execute_design_run(
             panel_id = str(electrical.get("panel_id") or electrical.get("panel") or rules["default_panel_id"])
             columns = ((calc_dict.get("civil") or {}).get("civil_v2") or {}).get("columns") or []
             panel = locate_main_panel(
-                rooms=room_payload, architecture=architecture, panel_id=panel_id,
+                rooms=rooms_by_slot(room_payload, runtime_snapshot), architecture=architecture, panel_id=panel_id,
                 panel_choice=selected if draft and electrical.get("preliminary_panel") else None,
                 column_coords=[(float(col["x_m"]), float(col["y_m"])) for col in columns
                                if isinstance(col, dict) and "x_m" in col and "y_m" in col],
@@ -1382,6 +1384,12 @@ async def execute_design_run(
                     from app.services.electrical_placement_model import review_panel_space
 
                     panel["placement_review"] = review_panel_space(panel, architecture, selected)
+                    if "mounting_center_above_floor_m" in panel["placement_review"]:
+                        panel.update(
+                            mounting_height_m=panel["placement_review"]["mounting_center_above_floor_m"],
+                            mounting_height_status="derived_preliminary",
+                            mounting_height_basis=f"preliminary_panel:{selected['panel_profile']}",
+                        )
                     if panel["placement_review"]["status"] == "review_obstruction":
                         electrical.setdefault("warnings", []).append(
                             "ตรวจตำแหน่งตู้ไฟและสิ่งกีดขวางในพื้นที่ทำงานก่อนติดตั้ง"
