@@ -45,13 +45,17 @@ CUTS = {
     ]},
     "SC-2F-HIP": {1: [
         ("PARK-01", None, "vehicle_open_front"),
+        ("PARK-01", None, "carport_open_side"),
+        ("PARK-01", "LIV-01", "single_swing"),
         ("ENTRY-01", None, "entry_single_swing"),
-        ("ENTRY-01", None, "stair_passage"),
-        ("ENTRY-01", "LIV-01", "cased_opening"),
+        ("ENTRY-01", "LIV-01", "single_swing"),
+        ("LIV-01", None, "stair_passage"),
         ("LIV-01", "DIN-01", "cased_opening"),
         ("LIV-01", "BED-01", "single_swing"),
-        *(("DIN-01", code, "single_swing") for code in ("BATH-01", "UTL-01", "KIT-01")),
-        *((code, None, "sliding") for code in ("LIV-01", "DIN-01", "BED-01")),
+        ("DIN-01", "KIT-01", "single_swing"),
+        ("UTL-01", "KIT-01", "single_swing"),
+        ("BATH-01", "UTL-01", "single_swing"),
+        *((code, None, "sliding") for code in ("DIN-01", "BED-01", "KIT-01", "UTL-01", "BATH-01")),
     ], 2: [
         ("FOYER-02", None, "stair_passage"),
         ("TERR-02", None, "terrace_open_side"),
@@ -146,10 +150,11 @@ def test_room_swap_exchanges_two_spans_and_swaps_back(key: str, pair: tuple[str,
     before, after = _spans(source), _spans(swapped)
     assert after == {**before, first: before[second], second: before[first]}
     assert swapped["area_summary"]["delta_interior_net_m2"] == 0
-    # The dining room takes the front door and the living room loses its outside window.
+    # MUJI: the dining room takes the front door and the living room loses its outside window.
+    # HIP: the living room position has no outside window, so the dining room loses its own.
     notes = " ".join(swapped["warnings"])
     assert ("front door opens straight into" in notes, "no window to the open air" in notes) == (
-        (True, True) if key == "SC-1F-MUJI" else (False, False))
+        key == "SC-1F-MUJI", "LIV-01" in pair)
 
     back = _swap(key, mirror, (second, first), swapped)
     assert back["status"] == "FEASIBLE", back["infeasibility_reasons"]
