@@ -1,6 +1,6 @@
 {
   "schema": "scaffold.multi_agent_relay_board/2",
-  "updated_at_ict": "2026-12-18T12:45:14+07:00",
+  "updated_at_ict": "2026-12-18T13:35:35+07:00",
   "regression_checks": {
     "provider": "CircleCI",
     "fast": "every_push",
@@ -1751,21 +1751,39 @@
     }
   ],
   "owner_handoff": {
-    "updated_at_ict": "2026-12-18T12:45:14+07:00",
+    "updated_at_ict": "2026-12-18T13:35:35+07:00",
     "scope": "RF05_OPEN_REFERENCE_INPUT_138_LEAN_AND_CI_COMPLETE",
     "implementation_review": {
-      "updated_at_ict": "2026-12-18T12:45:14+07:00",
+      "updated_at_ict": "2026-12-18T13:35:35+07:00",
       "scope": "MUJI · CP0–CP13",
       "active_checkpoint": "CP1",
       "ticket": 138,
       "related_ticket": 131,
       "code": "C038",
-      "state": "FAIL",
-      "reason": "CP1 r01 returned for camera, eave, carport openings and HIP geometry evidence. CP0 R1–R5 passed within backend scope only.",
-      "reviewed_source": "b664f3b107e28b6b381edd1e037277e90c11e954",
-      "backend_job": "https://app.circleci.com/workflow/db3b5b94-69dd-4669-81d7-36cde8f86dba/job/85c90b96-6560-4a36-80b4-434c25d9a669",
+      "state": "DRAFT",
+      "reason": "CP1 r02 uses a single Three.js viewer and shared MUJI carport openings. Facade alignment, HIP geometry, structural review and CP2 access remain open. CP0 passed in backend scope only.",
+      "reviewed_source": "962e510c55a6bd9ee2fa565cd5eaf135c801f730",
+      "backend_job": "https://app.circleci.com/workflow/df724747-9333-4489-b973-ea230cb11bb8/job/0584a17f-cc7f-4883-89e0-0faaa1288d5f",
       "source_full_receipt": null,
       "submission": {
+        "round": "r02",
+        "state": "DRAFT",
+        "candidate_sha": "962e510c55a6bd9ee2fa565cd5eaf135c801f730",
+        "packet": ".planning/phases/28-engineer-ready-cad-cross-artifact/muji-relay/cp1/r02/REVIEW_PACKET.md",
+        "handoff": ".planning/phases/28-engineer-ready-cad-cross-artifact/muji-relay/cp1/r02/HANDOFF.md",
+        "reviewers": [],
+        "lead_verdict": null,
+        "lead_review": null,
+        "workflow": "https://app.circleci.com/workflow/df724747-9333-4489-b973-ea230cb11bb8",
+        "viewer_job": "https://app.circleci.com/workflow/df724747-9333-4489-b973-ea230cb11bb8/job/24b56da8-af46-43ed-a7d9-b85caaf65a1b",
+        "fast_job": "https://app.circleci.com/workflow/df724747-9333-4489-b973-ea230cb11bb8/job/434f8cff-feb3-4518-94a1-2e53aee042c2",
+        "related_packets": [
+          ".planning/phases/28-engineer-ready-cad-cross-artifact/muji-relay/cp2/r02/REVIEW_PACKET.md",
+          ".planning/phases/28-engineer-ready-cad-cross-artifact/muji-relay/cp6/r02/REVIEW_PACKET.md",
+          ".planning/phases/28-engineer-ready-cad-cross-artifact/muji-relay/cp8/r02/REVIEW_PACKET.md"
+        ]
+      },
+      "previous_submission": {
         "round": "r01",
         "state": "SUBMITTED",
         "candidate_sha": "c4fc66c9bc0b8d68077aae619565da9e0ef97df9",
@@ -1776,7 +1794,7 @@
         "lead_verdict": "FAIL",
         "lead_review": ".planning/phases/28-engineer-ready-cad-cross-artifact/muji-relay/cp1/r01/LEAD_REVIEW.md"
       },
-      "next": "CP1 r02 on #138 + #131 C038. Keep fixed frames. Recheck CP2 against actual openings and locked geometry before freezing four runs.",
+      "next": "Continue CP1 on #138 + #131 C038 in the fixed frames. Reconcile MUJI carport fascia and entry, HIP roof and terrace, then CP2 doors and circulation before freezing the four runs.",
       "lead_review": {
         "report": ".planning/phases/28-engineer-ready-cad-cross-artifact/muji-relay/LEAD_REVIEW_20261218.md",
         "worker_handoff": ".planning/phases/28-engineer-ready-cad-cross-artifact/muji-relay/MORNING_HANDOFF_20261218.md",

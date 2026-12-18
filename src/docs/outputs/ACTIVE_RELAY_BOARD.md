@@ -5,6 +5,16 @@
 
 ## MUJI · ส่งแก้ CP1 ที่ #138 ร่วม #131 C038
 
+**DRAFT · r02 · 18 ธ.ค. 2569** โค้ด [962e510c](https://github.com/Pruek-Sang/scaffold/commit/962e510c55a6bd9ee2fa565cd5eaf135c801f730) · [CircleCI](https://app.circleci.com/workflow/df724747-9333-4489-b973-ea230cb11bb8) · [ใบตรวจ 4 Run และภาพ Three.js](../../../.planning/phases/28-engineer-ready-cad-cross-artifact/muji-relay/cp1/r02/REVIEW_PACKET.md) · [Walkthrough](../../../.planning/phases/28-engineer-ready-cad-cross-artifact/muji-relay/cp1/r02/HANDOFF.md) · [ส่งต่องาน](muji-relay/HANDOFF.md)
+
+เว็บดูบ้านด้วย Three.js ตัวเดียว เปิดสีพื้นเพื่อตรวจผิวในฉากเดิมได้ เก็บภาพ A-12 ไว้สำหรับเอกสาร คงกรอบเดิมทั้งคู่ เพิ่มช่องกระจกจริงในแบบ MUJI และทวนตำแหน่งตู้ LP-1 ทั้งสองฝั่ง ใบตรวจแยก [CP2 จัดห้อง](../../../.planning/phases/28-engineer-ready-cad-cross-artifact/muji-relay/cp2/r02/REVIEW_PACKET.md) · [CP6 เลือกชิ้นส่วน](../../../.planning/phases/28-engineer-ready-cad-cross-artifact/muji-relay/cp6/r02/REVIEW_PACKET.md) · [CP8 รุ่นเอกสาร](../../../.planning/phases/28-engineer-ready-cad-cross-artifact/muji-relay/cp8/r02/REVIEW_PACKET.md)
+
+**ทำต่อที่ CP1** เทียบตำแหน่งหน้าบ้านและชายคาจากกล้องเดียวกัน ตรวจรูปทรง HIP และทวน C038 ก่อนตรึงผัง รอหลักฐานรับงาน Full + ROUND และการตรวจรายใบ คง 9/18 ใบ งานเดิม 37/61 รูปทรง 0/12 แบบ
+
+**สถานะบน GitHub** บันทึกงานที่ผ่าน [CP0/r01](../../../.planning/phases/28-engineer-ready-cad-cross-artifact/muji-relay/cp0/r01/LEAD_REVIEW.md) แล้วสองข้อใน [#131](https://github.com/Pruek-Sang/scaffold/issues/131) รวม 4/28 ช่องในเนื้อหาใบ มีข้อที่ขอบเขตทับกัน จึงไม่นำไปบวกกับยอดงานเดิม แยก [ผลเทียบ HIP รายชั้นจาก 75c77693](https://github.com/Pruek-Sang/scaffold/issues/138) จาก Run รุ่นปัจจุบัน คง C044 และ #138 เปิด
+
+### ผลรอบ r01 ก่อนปรับ
+
 **BLOCKED · 18 ธ.ค. 2569** [ผลตรวจ CP0–13](../../../.planning/phases/28-engineer-ready-cad-cross-artifact/muji-relay/LEAD_REVIEW_20261218.md) · ผ่าน 1 จุด ส่งแก้ 4 จุด รอหลักฐานหรือขั้นก่อนหน้า 9 จุด ยังปิดเพิ่มไม่ได้ คง 9/18 ใบ งานเดิม 37/61 รูปทรง 0/12 แบบ
 
 **เริ่มต่อที่ CP1/r02** [แก้กล้องและชายคา](../../../.planning/phases/28-engineer-ready-cad-cross-artifact/muji-relay/cp1/r01/LEAD_REVIEW.md) → [ตรวจเขตแก้ห้องและประตูจริง](../../../.planning/phases/28-engineer-ready-cad-cross-artifact/muji-relay/cp2/r01/LEAD_REVIEW.md) → [ทวน 36 ช่องและ 17 จุดทดลอง](../../../.planning/phases/28-engineer-ready-cad-cross-artifact/muji-relay/cp3_cp5/r01/LEAD_REVIEW.md) · [Handoff](muji-relay/HANDOFF.md)

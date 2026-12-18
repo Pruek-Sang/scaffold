@@ -1,4 +1,27 @@
-# BLOCKED · Handoff หลังตรวจ CP0–CP13 รอบแรก
+# DRAFT · ส่งต่อ CP1/r02 · 18 ธ.ค. 2569 ICT
+
+[บอร์ดกลาง](../ACTIVE_RELAY_BOARD.md#muji-relay) · [ใบตรวจและผลสี่ Run](../../../../.planning/phases/28-engineer-ready-cad-cross-artifact/muji-relay/cp1/r02/REVIEW_PACKET.md) · [เปิดดูบ้าน](../../../../.planning/phases/28-engineer-ready-cad-cross-artifact/muji-relay/cp1/r02/HANDOFF.md) · [CircleCI 962e510c](https://app.circleci.com/workflow/df724747-9333-4489-b973-ea230cb11bb8)
+
+เริ่มที่ #138 ร่วม #131 C038 คงกรอบเดิม จัดกล้องใน Three.js ตัวเดิม ใช้ภาพปกเป็นเป้าหมายด้านรูปทรงและเก็บสีพื้นไว้ตรวจช่องเปิดในฉากเดียว ภาพเอกสาร A-12 แยกตามหน้าที่ ห้ามนำมาอ้างแทนภาพที่เปิดจากเว็บ
+
+1. ใช้ข้อมูลกล้องใน Artifacts ของ Viewer เป็นฐานเทียบครั้งต่อไป ตรวจความลึกเฉลียง ประตู หน้าต่าง ชายคา และทรงหลังคาทุกด้านกับปก ทวนเขตผัง บันไดและแรงหัวผนัง HIP ก่อนตรึงผัง
+2. อ่าน [CP2](../../../../.planning/phases/28-engineer-ready-cad-cross-artifact/muji-relay/cp2/r02/HANDOFF.md) ก่อนเปลี่ยนจำนวนห้อง ใช้ ID จริง พิสูจน์ตำแหน่งบานเปิด เฟอร์นิเจอร์และทางเดินหลังจัดใหม่ ทวน [CP6](../../../../.planning/phases/28-engineer-ready-cad-cross-artifact/muji-relay/cp6/r02/HANDOFF.md) และ [CP8](../../../../.planning/phases/28-engineer-ready-cad-cross-artifact/muji-relay/cp8/r02/HANDOFF.md) เมื่อเลือกชิ้นส่วนและเปิดเอกสารรุ่นเดียวกัน
+3. เทียบค่าจาก Fast รุ่นเดียวกัน สี่กรณีมี 486 คู่ทาบ XY ยังขาด Z บนแนวจริง 473 จุดเมื่อเว้นเส้นแผนภาพแนวดิ่ง ยังสรุปการชน XYZ ไม่ได้ ทวนราคา 148 แถวจาก 406 แถวที่ขาด และราคาช่องเปิด MUJI ที่ยังเป็นราคาเบื้องต้น
+
+เทียบเกณฑ์ GitHub 9 ใบในแผนแล้ว ยังไม่มีคำรับรองงานรอบนี้ ไม่มี Full + ROUND ตรงรุ่น ไม่มีการปิดใบหรือ Deploy
+
+| ใบ | เงื่อนไขที่ยังต้องพิสูจน์ |
+|---|---|
+| [#131](https://github.com/Pruek-Sang/scaffold/issues/131) | ลงผล CP0 สองช่องแล้ว คง C038–C046 รวม 36 ช่องหลักฐานและ F0–F9 กับ FX แยกสี่ Run ตรวจระดับจริง ระยะใช้งาน ปริมาณและสูตร |
+| [#138](https://github.com/Pruek-Sang/scaffold/issues/138) | เพิ่มผลเทียบ HIP แยกรายชั้นและราคาแบบเดิมไว้ในใบ ต้องวัดสัดส่วนจริงจากภาพ ตรวจครบทุกมุมทั้งสี่กรณีและกฎร่วม 12 แบบ |
+| [#139](https://github.com/Pruek-Sang/scaffold/issues/139) | ยืนยันผังหลังจัดห้องจริงทั้งช่องเปิด ทางเดิน เฟอร์นิเจอร์ การแก้จาก 2D ตัวเลขและข้อความ สิทธิ์และการสร้างรุ่นใหม่ |
+| [#140](https://github.com/Pruek-Sang/scaffold/issues/140) | P1–P7 จากรหัสราคาและหน่วยถึง BOQ และ Excel รวมการเปลี่ยนวัสดุและการเปิดรุ่นเก่า |
+| [#132](https://github.com/Pruek-Sang/scaffold/issues/132) | รอ RF05 ทวน IFC และพิกัด การตัดจริง ทางกลับ 2D แสงวัสดุ และความเร็ว Web/Lapin |
+| [#133](https://github.com/Pruek-Sang/scaffold/issues/133) | เอกสาร 31 ชนิดต่อหลัง ไฟล์จริง การสลับรุ่นระหว่างงาน และผลแก้ผังต่อแบบและปริมาณ |
+| [#141](https://github.com/Pruek-Sang/scaffold/issues/141) | ทดลอง MUJI ครบวงจรกับบริษัทรับสร้างบ้าน |
+| [#134](https://github.com/Pruek-Sang/scaffold/issues/134) และ [#135](https://github.com/Pruek-Sang/scaffold/issues/135) | หลังงานนำร่อง ขยาย 6 แล้วอีก 4 แบบ ตรวจตามลำดับก่อนเตรียมปล่อยระบบ |
+
+## ประวัติ · BLOCKED หลังตรวจ CP0–CP13 รอบแรก
 
 18 ธ.ค. 2569 ICT · [ผลตรวจรวม](../../../../.planning/phases/28-engineer-ready-cad-cross-artifact/muji-relay/LEAD_REVIEW_20261218.md) · [บอร์ดกลาง](../ACTIVE_RELAY_BOARD.md#muji-relay) · [JSON](../ACTIVE_RELAY_BOARD.json) · [สรุปผู้พัฒนา](../../../../.planning/phases/28-engineer-ready-cad-cross-artifact/muji-relay/MORNING_HANDOFF_20261218.md)
 
