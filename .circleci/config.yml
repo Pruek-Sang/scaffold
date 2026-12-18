@@ -1072,13 +1072,6 @@ workflows:
           requires:
             - verify-source
 
-      - viewer-evidence:
-          requires:
-            - fast-regression
-          filters: >-
-            pipeline.git.branch == "main" and
-            pipeline.git.commit.subject == "ci: capture Three.js pilot views on main"
-
       - gateway-docker-and-ephemeral-audit:
           requires:
             - verify-source
@@ -1086,6 +1079,13 @@ workflows:
       - fast-regression:
           requires:
             - verify-source
+
+      - viewer-evidence:
+          requires:
+            - fast-regression
+          filters: >-
+            pipeline.git.branch == "main" and
+            pipeline.git.commit.subject == "ci: capture Three.js pilot views on main"
 
       - full-regression:
           requires:

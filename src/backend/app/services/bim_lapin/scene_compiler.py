@@ -2363,6 +2363,10 @@ def compile_bim_3d_scene(
     sanitary = sanitary_coordination(arch, design_run_id, spec_id, sanitary_calc, sanitary_routes)
     scene: dict[str, Any] = {
         "schema": "scaffold.bim_3d_scene/1",
+        **({"parking_side": "right" if pilot_cfg["mirror_x"] else "left",
+            "archetype_id": pilot_archetype}
+           if isinstance(pilot_cfg, dict) and pilot_archetype in {"SC-1F-MUJI", "SC-2F-HIP"}
+           and isinstance(pilot_cfg.get("mirror_x"), bool) else {}),
         **({"sanitary": sanitary} if sanitary else {}),
         "units": "m",
         "coordinate_system": "right_handed_wcs_matching_dxf",

@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import * as THREE from "three";
+import { exteriorBounds, houseCamera, views, type View } from "./camera";
 import { validateScene, filterSectionHits, type Scene } from "./scene";
 import {
   metricBox,
@@ -63,6 +64,92 @@ function sample(): Scene {
 }
 
 describe("3D coordination", () => {
+  it("frames all eight corners for either parking side and both viewport orientations", () => {
+    const box = new THREE.Box3(
+      new THREE.Vector3(2, 3, -0.2),
+      new THREE.Vector3(12.5, 14, 8),
+    );
+    for (const aspect of [0.52, 1.65])
+      for (const side of ["left", "right"] as const)
+        for (const view of Object.keys(views) as View[]) {
+          const { position, target } = houseCamera(box, side, view, aspect, 30);
+          if (view === "cover") {
+            expect(position.y).toBeLessThan(box.min.y);
+            expect(position.x < target.x).toBe(side === "left");
+          }
+          const cam = new THREE.PerspectiveCamera(30, aspect, 0.03, 2000);
+          cam.position.copy(position);
+          cam.up.set(0, 0, 1);
+          cam.lookAt(target);
+          cam.updateMatrixWorld();
+          for (const x of [box.min.x, box.max.x])
+            for (const y of [box.min.y, box.max.y])
+              for (const z of [box.min.z, box.max.z]) {
+                const p = new THREE.Vector3(x, y, z).project(cam);
+                expect(Math.abs(p.x)).toBeLessThan(0.92);
+                expect(Math.abs(p.y)).toBeLessThan(0.84);
+                expect(Math.abs(p.z)).toBeLessThan(1);
+              }
+        }
+  });
+  it("switches finish in place without refitting to foundations or losing selection", () => {
+    const s = sample();
+    s.foundations = [
+      {
+        id: "pad",
+        center_m: [3, 4],
+        top_z_m: -1,
+        depth_m: 1,
+        width_m: 2,
+        length_m: 2,
+      },
+    ];
+    s.element_ranges = { wall_ext: [{ start: 0, count: 1, id: "w" }] };
+    expect(exteriorBounds(s).min.z).toBe(0);
+    const root = buildModel(s);
+    const wall = root.children[0] as THREE.Mesh<
+      THREE.BufferGeometry,
+      THREE.MeshStandardMaterial
+    >;
+    const geo = wall.geometry;
+    const options = {
+      wall: "up" as const,
+      section: false,
+      cut: 0,
+      level: 0,
+      roof: true,
+      power: false,
+      lighting: false,
+      sanitary: false,
+      foundation: false,
+    };
+    applyView(root, options);
+    const original = wall.material.color.getHex();
+    expect(root.getObjectByName("pad")?.visible).toBe(false);
+    applyView(root, { ...options, neutral: true, foundation: true });
+    expect(wall.material.color.getHex()).not.toBe(original);
+    expect(wall.geometry).toBe(geo);
+    expect(root.getObjectByName("pad")?.visible).toBe(true);
+    expect(resolvePickedElement({ object: wall, faceIndex: 0 })?.id).toBe("w");
+    applyView(root, options);
+    expect(wall.material.color.getHex()).toBe(original);
+    disposeModel(root);
+  });
+  it("rejects overlapping, unordered and anonymous face ranges", () => {
+    const s = sample();
+    const a = { start: 0, count: 1, id: "w1" };
+    const b = { start: 1, count: 1, id: "w2" };
+    s.surfaces.wall_ext = [...s.surfaces.wall_ext!, ...s.surfaces.wall_ext!];
+    for (const ranges of [
+      [a, { ...b, start: 0 }],
+      [b, a],
+      [{ ...a, id: " " }],
+      [{ ...a, count: 2 }, b],
+    ]) {
+      s.element_ranges = { wall_ext: ranges };
+      expect(() => validateScene(s, "p", "r")).toThrow();
+    }
+  });
   it("keeps only sourced heights, including a measured zero", () => {
     const s = sample(),
       copy = structuredClone(s);
@@ -70,7 +157,7 @@ describe("3D coordination", () => {
     expect(g.children.map((o) => o.name)).toEqual([
       "wall_ext",
       "roof/frame",
-      "outlet",
+      "d",
       "axis",
     ]);
     expect(s).toEqual(copy);
@@ -181,12 +268,12 @@ describe("3D coordination", () => {
       floor_id: "f",
       style: "wall_ext",
     });
-    const outletMesh = g.children.find((m) => m.name === "outlet")!;
+    const outletMesh = g.children.find((m) => m.name === "d")!;
     const outletPick = resolvePickedElement({
       object: outletMesh,
       faceIndex: 0,
     });
-    expect(outletPick?.id).toBe("outlet");
+    expect(outletPick?.id).toBe("d");
     disposeModel(g);
 
     const legacy = buildModel(validateScene(sample(), "p", "r"));

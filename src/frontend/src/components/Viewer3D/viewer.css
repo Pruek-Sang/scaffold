@@ -70,7 +70,7 @@
 .bim-stage {
   position: relative;
   overflow: hidden;
-  background: radial-gradient(ellipse at 47% 45%, #fff 20%, #e0e9ed);
+  background: linear-gradient(#c5dcef, #f3f6f5 55%, #e1e1d9);
 }
 .bim-tools {
   overflow: auto;
@@ -83,7 +83,7 @@
   margin: 4px 0 12px;
   color: #234858;
 }
-.bim-tools h3:nth-of-type(2) {
+.bim-tools h3:not(:first-child) {
   border-top: 1px solid #d1dfe5;
   padding-top: 16px;
   margin-top: 12px;
@@ -132,6 +132,7 @@
   font-size: 13px;
 }
 .bim-note {
+  overflow-wrap: anywhere;
   top: 16px;
   max-width: 90%;
   overflow-wrap: anywhere;
@@ -197,7 +198,7 @@
     min-width: 0;
     margin: 0;
   }
-  .bim-tools h3:nth-of-type(2) {
+  .bim-tools h3:not(:first-child) {
     margin-top: 0;
     padding-top: 4px;
   }

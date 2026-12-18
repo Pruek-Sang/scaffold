@@ -31,6 +31,8 @@ export interface Scene {
   schema: string;
   units: string;
   project_id: string;
+  parking_side?: "left" | "right";
+  archetype_id?: string;
   lineage: { design_run_id: string; spec_id: string };
   surfaces: Record<string, number[]>;
   element_ranges?: Record<string, ElementRange[]>;
@@ -87,14 +89,21 @@ export function validateScene(s: Scene, project: string, run: string) {
       Object.entries(s.element_ranges).some(([style, ranges]) => {
         const coords = s.surfaces[style];
         const triCount = coords ? coords.length / 9 : 0;
-        return ranges.some(
-          (r) =>
-            !r.id ||
-            !Number.isInteger(r.start) ||
-            !Number.isInteger(r.count) ||
-            r.start < 0 ||
-            r.count <= 0 ||
-            r.start + r.count > triCount,
+        return (
+          !coords ||
+          !Array.isArray(ranges) ||
+          ranges.some(
+            (r, i) =>
+              typeof r.id !== "string" ||
+              !r.id.trim() ||
+              !Number.isInteger(r.start) ||
+              !Number.isInteger(r.count) ||
+              r.start < 0 ||
+              (i > 0 &&
+                r.start < ranges[i - 1]!.start + ranges[i - 1]!.count) ||
+              r.count <= 0 ||
+              r.start + r.count > triCount,
+          )
         );
       }))
   )

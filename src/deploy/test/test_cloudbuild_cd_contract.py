@@ -139,6 +139,7 @@ def test_circleci_pipeline_mirrors_cloudbuild_ci_cd_livetest_and_rollback() -> N
         "backend-lint-and-fast-tests",
         "frontend-verify-and-build",
         "gateway-docker-and-ephemeral-audit",
+        "viewer-evidence",
         "master-red-ledger",
         "cd-publish-and-deploy-cloudrun",
         "onprod-track-L1-api-rag",
@@ -237,6 +238,18 @@ def test_circleci_pushes_do_not_run_production_jobs() -> None:
         name, options = (entry, {}) if isinstance(entry, str) else next(iter(entry.items()))
         if name.startswith(("cd-", "onprod-")):
             assert options["filters"] == gate
+        elif name == "viewer-evidence":
+            assert options["requires"] == ["fast-regression"]
+            assert options["filters"] == (
+                'pipeline.git.branch == "main" and '
+                'pipeline.git.commit.subject == "ci: capture Three.js pilot views on main"'
+            )
+            steps = config["jobs"][name]["steps"]
+            command, = [s["run"]["command"] for s in steps if isinstance(s, dict) and "run" in s]
+            assert "SCAFFOLD_LIVE_E2E=0 SCAFFOLD_VISUAL_LIVE_GATE=0" in command
+            assert "RF05_INPUT=/tmp/workspace/_cb_live_report/matrix/fast" in command
+            assert "e2e/viewer-evidence.spec.ts" in command
+            assert not any(term in command for term in ("release.py", "gcloud", "SCAFFOLD_LIVE_E2E=1"))
         elif name == "full-regression":
             assert options["filters"] == (
                 'pipeline.git.branch == "main" and '

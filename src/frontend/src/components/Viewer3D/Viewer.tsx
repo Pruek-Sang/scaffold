@@ -17,8 +17,10 @@ import {
   disposeModel,
   exportModel,
   resolvePickedElement,
+  type PickedElement,
   type Options,
 } from "./model";
+import { exteriorBounds, houseCamera, views, type View } from "./camera";
 import { filterSectionHits, type Scene, type WallMode } from "./scene";
 import "./viewer.css";
 
@@ -40,51 +42,58 @@ class RenderGuard extends Component<{ children: ReactNode }> {
 
 function Orbit({
   root,
+  box,
+  side,
+  view,
   opts,
   reset,
   pick,
 }: {
   root: THREE.Group;
+  box: THREE.Box3;
+  side: Scene["parking_side"];
+  view: View;
   opts: Options;
   reset: number;
-  pick: (id: string) => void;
+  pick: (element: PickedElement | null) => void;
 }) {
   const { camera, gl, invalidate, size } = useThree();
   useLayoutEffect(() => {
     gl.localClippingEnabled = true;
-    const box = new THREE.Box3().setFromObject(root);
-    const center = box.getCenter(new THREE.Vector3());
-    // Fit the bounding sphere into the smaller field of view, including portrait phones.
-    const halfAngle = THREE.MathUtils.degToRad(
-      (camera as THREE.PerspectiveCamera).fov / 2,
+    if (!size.width || !size.height) return;
+    const fov = (camera as THREE.PerspectiveCamera).fov;
+    const { target, position, distance } = houseCamera(
+      box,
+      side,
+      view,
+      size.width / size.height,
+      fov,
     );
-    const angle = Math.atan(
-      Math.tan(halfAngle) * Math.min(1, size.width / size.height),
-    );
-    const distance =
-      (box.getBoundingSphere(new THREE.Sphere()).radius * 1.05) /
-      Math.sin(angle);
     camera.up.set(0, 0, 1);
-    camera.position
-      .copy(center)
-      .addScaledVector(
-        new THREE.Vector3(0.68, -0.85, 0.67).normalize(),
-        distance,
-      );
+    camera.position.copy(position);
     const controls = new OrbitControls(camera, gl.domElement);
-    controls.target.copy(center);
+    controls.target.copy(target);
     controls.maxPolarAngle = Math.PI * 0.97;
     controls.minDistance = 0.2;
     controls.maxDistance = distance * 5;
-    const redraw = () => invalidate();
+    const redraw = () => {
+      gl.domElement.dataset.camera = JSON.stringify({
+        view,
+        fov,
+        position: camera.position.toArray(),
+        target: controls.target.toArray(),
+        viewport: [size.width, size.height],
+      });
+      invalidate();
+    };
     controls.addEventListener("change", redraw);
     controls.update();
-    invalidate();
+    redraw();
     return () => {
       controls.removeEventListener("change", redraw);
       controls.dispose();
     };
-  }, [root, camera, gl, invalidate, size.height, size.width, reset]);
+  }, [box, side, view, camera, gl, invalidate, size.height, size.width, reset]);
   useLayoutEffect(() => {
     applyView(root, opts);
     invalidate();
@@ -102,8 +111,7 @@ function Orbit({
               .length > 0,
         );
         ev.stopPropagation();
-        const picked = hit ? resolvePickedElement(hit) : null;
-        pick(picked?.id ?? "");
+        pick(hit ? resolvePickedElement(hit) : null);
       }}
     />
   );
@@ -192,7 +200,20 @@ export default function Viewer({
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const root = useMemo(() => buildModel(s), [s]);
-  const bounds = useMemo(() => new THREE.Box3().setFromObject(root), [root]);
+  const bounds = useMemo(() => exteriorBounds(s), [s]);
+  const sun = useMemo(() => {
+    const target = new THREE.Object3D();
+    bounds.getCenter(target.position);
+    const radius = bounds.getBoundingSphere(new THREE.Sphere()).radius * 1.1;
+    const position = target.position
+      .clone()
+      .addScaledVector(
+        new THREE.Vector3(s.parking_side === "right" ? -0.8 : 0.8, -1, 1.35),
+        radius * 1.4,
+      );
+    return { target, radius, position };
+  }, [bounds, s.parking_side]);
+  const [view, setView] = useState<View>("cover");
   const [floor, setFloor] = useState(s.storeys[0]!);
   const [wall, setWall] = useState<WallMode>("up");
   const [cut, setCut] = useState((bounds.min.x + bounds.max.x) / 2);
@@ -202,8 +223,11 @@ export default function Viewer({
     power: false,
     lighting: false,
     sanitary: false,
+    foundation: false,
+    neutral: false,
   });
-  const [selected, pick] = useState("");
+  const [selected, pick] = useState<PickedElement | null>(null);
+  const selectedFloor = s.storeys.find((f) => f.id === selected?.floor_id);
   const [reset, setReset] = useState(0);
   const [progress, setProgress] = useState("");
   useEffect(() => {
@@ -238,7 +262,8 @@ export default function Viewer({
             aria-label="กลับมุมเริ่มต้น"
             onClick={() => {
               setReset(reset + 1);
-              pick("");
+              setView("cover");
+              pick(null);
             }}
           >
             <RotateCcw size={16} />
@@ -266,24 +291,77 @@ export default function Viewer({
           <RenderGuard>
             <Canvas
               frameloop="demand"
+              shadows="soft"
               dpr={[1, 2]}
               gl={{ antialias: true }}
-              camera={{ fov: 40, near: 0.03, far: 2000 }}
+              camera={{ fov: 30, near: 0.03, far: 2000 }}
             >
               <hemisphereLight
-                args={["#ffffff", "#b6c6d6", 1.95]}
+                args={["#f3f7ff", "#e8d9c7", 1.42]}
                 position={[0, 0, 10]}
               />
-              <directionalLight position={[10, -12, 18]} intensity={2.1} />
-              <Orbit root={root} opts={opts} reset={reset} pick={pick} />
+              <primitive object={sun.target} />
+              <directionalLight
+                castShadow
+                color="#fff1dd"
+                position={sun.position}
+                target={sun.target}
+                intensity={2.6}
+                shadow-mapSize={[2048, 2048]}
+                shadow-camera-left={-sun.radius}
+                shadow-camera-right={sun.radius}
+                shadow-camera-top={sun.radius}
+                shadow-camera-bottom={-sun.radius}
+                shadow-camera-far={sun.radius * 5}
+                shadow-normalBias={0.012}
+                shadow-bias={-0.00015}
+              />
+              <Orbit
+                root={root}
+                box={bounds}
+                side={s.parking_side}
+                view={view}
+                opts={opts}
+                reset={reset}
+                pick={pick}
+              />
             </Canvas>
           </RenderGuard>
           <div className="bim-note">
-            {selected || "ลากเพื่อหมุน · เลื่อนเพื่อซูม · คลิกเพื่อดูชิ้นส่วน"}
+            {selected
+              ? [
+                  selected.category,
+                  selectedFloor && "ชั้น " + selectedFloor.floor_number,
+                  selected.id,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")
+              : "ลากเพื่อหมุน · เลื่อนเพื่อซูม · คลิกเพื่อดูชิ้นส่วน"}
           </div>
           {layers.sanitary && <Plan s={s} id={floor.id} />}
         </div>
         <aside className="bim-tools">
+          <h3>มุมมองบ้าน</h3>
+          <select
+            aria-label="มุมกล้อง"
+            value={view}
+            onChange={(event) => setView(event.target.value as View)}
+          >
+            {Object.entries(views).map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </select>
+          <label>
+            <input
+              type="checkbox"
+              data-layer="neutral"
+              checked={layers.neutral}
+              onChange={() => set({ ...layers, neutral: !layers.neutral })}
+            />
+            ตรวจรูปทรงด้วยสีพื้น
+          </label>
           <h3>ผนังและชั้น</h3>
           <div className="wall-buttons">
             {walls.map(([v, label]) => (
@@ -332,7 +410,9 @@ export default function Viewer({
             onChange={(e) => setCut(Number(e.target.value))}
           />
           <h3>ชั้นข้อมูล · X-Ray</h3>
-          {(["roof", "power", "lighting", "sanitary"] as const).map((k, i) => (
+          {(
+            ["roof", "power", "lighting", "sanitary", "foundation"] as const
+          ).map((k, i) => (
             <label key={k}>
               <input
                 data-layer={k}
@@ -342,10 +422,24 @@ export default function Viewer({
               />
               <i
                 style={{
-                  background: ["#405e76", "#ed3b41", "#ffcd28", "#00b5d9"][i],
+                  background: [
+                    "#405e76",
+                    "#ed3b41",
+                    "#ffcd28",
+                    "#00b5d9",
+                    "#4e959c",
+                  ][i],
                 }}
               />
-              {["หลังคา", "ไฟฟ้ากำลัง", "แสงสว่าง", "สุขาภิบาล"][i]}
+              {
+                [
+                  "หลังคา",
+                  "ไฟฟ้ากำลัง",
+                  "แสงสว่าง",
+                  "สุขาภิบาล",
+                  "ฐานรากและตอม่อ",
+                ][i]
+              }
             </label>
           ))}
           <div className="bim-warning">

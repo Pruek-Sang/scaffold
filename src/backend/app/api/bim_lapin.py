@@ -132,6 +132,8 @@ def _viewer_response(scene: dict[str, Any], project_id: UUID) -> JSONResponse:
                 "foundations", "pedestals",
             )},
             "project_id": str(project_id),
+            **({"parking_side": scene["parking_side"]} if "parking_side" in scene else {}),
+            **({"archetype_id": scene["archetype_id"]} if "archetype_id" in scene else {}),
             "surfaces": surfaces,
             "element_ranges": element_ranges,
             "layers": coordination_layers(scene),

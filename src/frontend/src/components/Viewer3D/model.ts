@@ -41,24 +41,73 @@ export function resolvePickedElement(hit: {
 }
 
 const colors: Record<string, string> = {
-  slab_interior: "#cbd5da",
+  slab_interior: "#d6ccba",
+  slab_carport: "#c2bdb4",
+  concrete: "#d4cbb9",
+  parapet_cap: "#454549",
   wall_int: "#faf8f3",
   wall_ext: "#f4ede0",
-  frame: "#30465a",
-  glass: "#70c9da",
-  door_leaf: "#be875c",
-  col_plastered: "#dadbd9",
-  trim_band: "#aac1ca",
+  frame: "#393332",
+  glass: "#779398",
+  door_leaf: "#a25e31",
+  col_plastered: "#efe8da",
+  trim_band: "#d8d1c4",
   stair_wood: "#c49067",
   stair: "#d6dce2",
-  roof: "#36414d",
-  soffit: "#bc8a58",
+  roof: "#57565b",
+  soffit: "#ae7141",
   foundation: "#4e959c",
   lighting: "#ffcd28",
   power: "#ed3b41",
   sanitary: "#00b5d9",
 };
 const mep = new Set(["lighting", "power", "sanitary"]);
+// Illustrative finishes only. Derive them from metre coordinates on existing
+// faces so toggling a finish cannot move an opening or change picking or BOQ.
+function displayFinish(
+  mat: THREE.MeshStandardMaterial,
+  style: string,
+  muji: boolean,
+  neutral: boolean,
+) {
+  const wood = style === "door_leaf" || style === "roof/soffit";
+  const seam = muji && style === "roof/roof";
+  const finish = neutral ? "plain" : wood ? "timber" : seam ? "seam" : "plain";
+  mat.customProgramCacheKey = () => finish;
+  mat.onBeforeCompile = (shader) => {
+    if (finish === "plain") return;
+    const varying = "varying vec3 vMetric;\nvarying vec3 vFace;\n";
+    shader.vertexShader =
+      varying +
+      shader.vertexShader.replace(
+        "#include <begin_vertex>",
+        "#include <begin_vertex>\nvMetric = position; vFace = normal;",
+      );
+    const pattern =
+      finish === "timber"
+        ? `
+      float along = abs(vFace.x) > 0.5 ? vMetric.y : vMetric.x;
+      float height = abs(vFace.z) > 0.5 ? vMetric.y : vMetric.z;
+      float board = along / 0.135;
+      float grain = along * 235.0 + sin(height * 3.0 + board) * 2.0;
+      float groove = smoothstep(0.0, max(0.025, fwidth(board)), abs(fract(board + 0.5)-0.5));
+      diffuseColor.rgb *= (0.96 + 0.08*sin(floor(board)*39.1) + 0.05*sin(grain)) * mix(0.76,1.0,groove);
+    `
+        : `
+      float sheet = vMetric.x / 0.38;
+      float rib = abs(fract(sheet+0.5)-0.5);
+      float edge = smoothstep(0.012, 0.025 + fwidth(sheet), rib);
+      if (abs(vFace.z) > 0.2 && abs(vFace.z) < 0.999)
+        diffuseColor.rgb *= mix(0.32, 1.0, edge);
+    `;
+    shader.fragmentShader =
+      varying +
+      shader.fragmentShader.replace(
+        "#include <color_fragment>",
+        "#include <color_fragment>\n" + pattern,
+      );
+  };
+}
 export function metricBox(center: XYZ, size: XYZ) {
   if (
     !size.every((v) => Number.isFinite(v) && v > 0) ||
@@ -96,6 +145,7 @@ export function buildModel(s: Scene) {
     spec: s.lineage.spec_id,
     units: "m",
     status: "preliminary",
+    archetype: s.archetype_id,
     missing_z: s.layers.missing_z,
   };
   function add(
@@ -112,6 +162,9 @@ export function buildModel(s: Scene) {
       roughness: 0.8,
     });
     const m = new THREE.Mesh(g, mat);
+    m.castShadow = !mep.has(style) && style !== "glass";
+    m.receiveShadow = !mep.has(style);
+    mat.clipShadows = true;
     m.name = id;
     m.userData.layer = style;
     if (isMergedSurface) {
@@ -162,7 +215,7 @@ export function buildModel(s: Scene) {
               [d.x_m, d.y_m, z + 0.06],
               0.12,
             );
-      add(geometry, key, d.label || d.id);
+      add(geometry, key, d.id);
     }
   }
   for (const r of s.layers.xyz)
@@ -189,6 +242,8 @@ export type Options = {
   lighting: boolean;
   sanitary: boolean;
   roof: boolean;
+  neutral?: boolean;
+  foundation?: boolean;
 };
 export function applyView(root: THREE.Group, options: Options) {
   const planes = options.section
@@ -214,12 +269,27 @@ export function applyView(root: THREE.Group, options: Options) {
     ].includes(key);
     const isRoof = key.startsWith("roof/");
     const overlay = mep.has(key);
-    m.visible = overlay
-      ? options[key as "power" | "lighting" | "sanitary"]
-      : isRoof
-        ? options.roof
-        : !(options.wall === "down" && isWall);
+    m.visible =
+      key === "foundation"
+        ? (options.foundation ?? true)
+        : overlay
+          ? options[key as "power" | "lighting" | "sanitary"]
+          : isRoof
+            ? options.roof
+            : !(options.wall === "down" && isWall);
     const mat = m.material as THREE.MeshStandardMaterial;
+    const neutral = !!options.neutral && !overlay && key !== "glass";
+    const style = key.replace(/^roof\//, "");
+    mat.color.set(neutral ? "#e5e3dc" : (colors[style] ?? "#b1bcc6"));
+    mat.roughness = neutral
+      ? 0.88
+      : style === "roof"
+        ? 0.43
+        : style === "glass"
+          ? 0.17
+          : 0.76;
+    displayFinish(mat, key, root.userData.archetype === "SC-1F-MUJI", neutral);
+    m.castShadow = !ghost && !overlay && key !== "glass";
     mat.opacity = overlay ? 1 : ghost ? 0.2 : key === "glass" ? 0.48 : 1;
     mat.transparent = mat.opacity < 1 || overlay;
     mat.depthTest = !overlay;
