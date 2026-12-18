@@ -583,9 +583,12 @@ async def create_design_run(
         raise HTTPException(status_code=409, detail="PRELIMINARY book cannot be a payable price book")
     draft: dict[str, Any] = {}
     spec_json = getattr(project_spec, "spec_json", None)
+    # A request that chose a region, panel or price book also saved auto_panel. Without it the
+    # source run derived its panel reference itself. This run derives it again from the same
+    # rules, so no regional soil or price book appears that the source run did not use.
     inherited_basis = (
         inherit_from_snapshot.get("preliminary_basis")
-        if isinstance(inherit_from_snapshot, dict)
+        if isinstance(inherit_from_snapshot, dict) and "auto_panel" in inherit_from_snapshot
         and isinstance(inherit_from_snapshot.get("preliminary_basis"), dict)
         else None
     )

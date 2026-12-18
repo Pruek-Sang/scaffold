@@ -4016,7 +4016,8 @@ def _segment_ink_bounds(a: tuple[float, float], b: tuple[float, float]) -> Itera
 def _collect_callout_routing_ink(layout: Any, sheet: CadSheetContract, viewport: Any) -> _CalloutRoutingInk:
     """Project existing fixed ink once, before allocating any new paper labels."""
     device_plan = sheet.model_kind in {"lighting_rcp", "power_plan"}
-    text_boxes, architecture, internal_leaders = [], [], []
+    text_boxes, architecture = [], []
+    internal_leaders: list[tuple[float, float, float, float]] = []
     symbol_bounds: dict[str, tuple[float, float, float, float]] = {}
     symbol_circles: dict[str, CircularAnnotationObstacle] = {}
 
