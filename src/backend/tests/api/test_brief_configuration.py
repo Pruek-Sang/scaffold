@@ -767,7 +767,9 @@ def _assert_fixed_frame(hip, mirror, ledger, geometry):
         assert all(c["sill_local_m"] == pytest.approx(0.20) and c["head_wcs_m"] == pytest.approx(5.80) for c in terr_cuts)
         foyer_wins = [
             o for o in geometry["openings"]
-            if names[o["room_id"]] == "FOYER-02" and o["opening_type"] == "window"
+            if names[o["room_id"]] == "FOYER-02"
+            and o["opening_type"] == "window"
+            and (o.get("properties") or {}).get("source_rule") == "SC-2F-HIP/foyer-front-window-v2"
         ]
         assert len(foyer_wins) == 1
         assert (foyer_wins[0]["width_m"], foyer_wins[0]["height_m"], foyer_wins[0]["sill_height_m"]) == pytest.approx((1.0, 1.5, 0.85))

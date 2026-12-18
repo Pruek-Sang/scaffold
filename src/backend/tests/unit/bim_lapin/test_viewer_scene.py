@@ -443,8 +443,10 @@ def test_cp1_r03_muji_slim_portal_and_hip_open_glass_balcony_scene() -> None:
             ],
             "walls": [
                 {"id": "w-entry", "floor_id": f1, "start_x_m": 10.395, "start_y_m": 3.075, "end_x_m": 12.425, "end_y_m": 3.075, "thickness_m": 0.15, "height_m": 2.85, "is_exterior": True},
+                {"id": "w-f1-back", "floor_id": f1, "start_x_m": 2.075, "start_y_m": 13.925, "end_x_m": 12.425, "end_y_m": 13.925, "thickness_m": 0.15, "height_m": 2.85, "is_exterior": True},
                 {"id": "w-f2-foyer", "floor_id": f2, "start_x_m": 10.395, "start_y_m": 3.075, "end_x_m": 12.425, "end_y_m": 3.075, "thickness_m": 0.15, "height_m": 2.8, "is_exterior": True},
                 {"id": "w-f2-terr", "floor_id": f2, "start_x_m": 2.075, "start_y_m": 3.075, "end_x_m": 7.875, "end_y_m": 3.075, "thickness_m": 0.15, "height_m": 2.8, "is_exterior": True},
+                {"id": "w-f2-back", "floor_id": f2, "start_x_m": 2.075, "start_y_m": 13.925, "end_x_m": 12.425, "end_y_m": 13.925, "thickness_m": 0.15, "height_m": 2.8, "is_exterior": True},
             ],
             "openings": [
                 {"id": "op-hip-entry", "wall_segment_id": "w-entry", "floor_id": f1, "opening_type": "door", "opening_subtype": "entry_single_swing", "width_m": 0.9, "height_m": 2.1, "sill_height_m": 0.0, "position_along_wall_m": 0.56},
