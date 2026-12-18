@@ -318,8 +318,7 @@ def test_approved_muji_rooms_replace_only_the_public_bay(mirror: bool) -> None:
         _select_muji(3, mirror, {**approved, "mirror_x": not mirror})
 
 
-def test_three_bedroom_partition_crosses_the_first_carport_window() -> None:
-    """Record why this candidate stops. A later partition is a design choice, not applied here."""
+def test_three_bedroom_partition_clears_every_carport_window() -> None:
     from dataclasses import replace
 
     from app.services.calculators.opening_layout import derive_preliminary_openings
@@ -328,16 +327,19 @@ def test_three_bedroom_partition_crosses_the_first_carport_window() -> None:
 
     base = _select_muji(2, False, None).layouts[0].rooms
     sample = next(o for o in derive_preliminary_openings(base) if o.opening_type == "window")
-    assert len(_muji_parking_windows(base, [], {}, sample)) == 3
-
     rooms = _select_muji(3, False, _approved_muji(3, False)).layouts[0].rooms
-    with pytest.raises(SiteInputError, match="parking wall"):
-        _muji_parking_windows(rooms, [], {}, sample)
-    moved = [
-        replace(r, length=3.04) if r.room_type == "living_room"
-        else replace(r, y=3.64, length=3.36) if r.name == "Bedroom 3" else r
+    bedroom = next(r for r in rooms if r.name == "Bedroom 3")
+    assert bedroom.y == 3.64
+    assert (bedroom.width - 0.15) * (bedroom.length - 0.15) == pytest.approx(8.025)
+    names = {r.room_id: r.name for r in rooms}
+    windows = _muji_parking_windows(rooms, [], {}, sample)
+    assert [names[w.room_id] for w in windows] == ["Living & Dining", "Bedroom 3", "Bedroom 3"]
+
+    # The former Y=3.50 line must still fail the 0.20 m return.
+    former = [
+        replace(r, length=2.90) if r.room_type == "living_room"
+        else replace(r, y=3.50, length=3.50) if r.name == "Bedroom 3" else r
         for r in rooms
     ]
-    windows = _muji_parking_windows(moved, [], {}, sample)
-    names = {r.room_id: r.name for r in moved}
-    assert [names[w.room_id] for w in windows] == ["Living Room", "Bedroom 3", "Bedroom 3"]
+    with pytest.raises(SiteInputError, match="parking wall"):
+        _muji_parking_windows(former, [], {}, sample)

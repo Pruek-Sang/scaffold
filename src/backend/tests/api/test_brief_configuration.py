@@ -1452,9 +1452,10 @@ async def test_kaze_k1_multiview_reference_preview_turns_spec_and_negative_guard
 @pytest.mark.usefixtures("auto_apply_migrations")
 @pytest.mark.parametrize("mirror", [False, True])
 async def test_muji_layout_commit_recalculates_and_preserves_the_source(
-    mirror, async_client: AsyncClient, auth_headers_fixture, project_factory, test_session,
+    mirror, async_client: AsyncClient, auth_headers_fixture, project_factory, test_session, pytestconfig,
 ):
     from src.database.seeds.seed_standard_profiles import seed_standard_profiles
+    from tests.helpers.rf05_readback import record_viewer_input
     from tests.integration.test_phase28h_design_run_roundtrip import _run_design
 
     project = await project_factory(name="MUJI layout commit")
@@ -1529,15 +1530,45 @@ async def test_muji_layout_commit_recalculates_and_preserves_the_source(
     assert kept["spec_json"] == first["spec_json"] and not kept["is_latest"]
     assert (await call("GET", f"/api/v1/design-runs/{first_run['id']}")).json() == first_run
 
-    # The third bedroom cuts the first carport light. Nothing may be saved until
-    # that partition is redesigned, so this is a rejection and not a round trip.
+    # 2 to 3 to 2 bedrooms. Every commit is a new revision with its own completed run.
+    async def commit(source, bedrooms):
+        response = await call("POST", f"{base}/specs/{source['id']}/layout-commit",
+                              json=await preview(source["id"], bedrooms))
+        assert response.status_code == 201, response.text
+        body = response.json()
+        assert body["run_status"] == "completed", body
+        assert body["version"] == source["version"] + 1
+        saved = (await call("GET", f"{base}/specs/{body['spec_id']}")).json()
+        count = saved["spec_json"]["program"]["bedroom_count"]
+        assert (count["value"] if isinstance(count, dict) else count) == bedrooms
+        return saved, (await call("GET", f"/api/v1/design-runs/{body['design_run_id']}")).json()
+
+    third, third_run = await commit(second, 3)
     placed = await rooms()
-    runs = (await call("GET", base + "/design-runs")).json()["total"]
-    blocked = await call("POST", f"{base}/specs/{second['id']}/layout-commit",
-                         json=await preview(second["id"], 3))
-    assert blocked.status_code == 422, blocked.text
-    assert blocked.json()["detail"]["code"] == "LAYOUT_NOT_BUILDABLE"
-    assert "parking wall" in blocked.json()["detail"]["message"]
-    assert await rooms() == placed
-    assert (await call("GET", base + "/design-runs")).json()["total"] == runs
-    assert (await call("GET", f"{base}/specs/{second['id']}")).json() == second
+    assert placed.keys() == (before.keys() - {"DIN-01"}) | {"BED-03", "LINK-01"}
+    assert axes(third["spec_json"]).keys() == placed.keys()
+    ys = [y for _, y in axes(third["spec_json"])["BED-03"]]
+    assert max(ys) - min(ys) == pytest.approx(3.36)
+    ledger = third["spec_json"]["brief_configuration"]["pilot_area_ledger"]["floors"][0]
+    assert next(r["net_m2"] for r in ledger["rooms"] if r["code"] == "BED-03") == pytest.approx(8.025)
+    assert ledger["circulation"] == "complete"
+    geometry = third_run["input_snapshot"]["architecture_geometry"]
+    names = {r["id"]: r["room_code"] for r in geometry["rooms"]}
+    assert set(names.values()) == placed.keys()
+    assert sorted(names[o["room_id"]] for o in geometry["openings"]
+                  if o["opening_subtype"] == "fixed") == ["BED-03", "BED-03", "LIV-01"]
+    canvas = await call("GET", f"{base}/canvas-data", params={"run_id": third_run["id"]})
+    assert canvas.status_code == 200, canvas.text
+    await record_viewer_input(
+        async_client, auth_headers_fixture, pytestconfig, project["id"], third_run["id"], third["id"],
+        "muji3-right" if mirror else "muji3-left", canvas.json())
+
+    fourth, fourth_run = await commit(third, 2)
+    assert axes(fourth["spec_json"]) == axes(first["spec_json"])
+    assert (await rooms()).keys() == before.keys()
+    assert len({first_run["id"], run["id"], third_run["id"], fourth_run["id"]}) == 4
+    for source in (first, second, third):
+        kept = (await call("GET", f"{base}/specs/{source['id']}")).json()
+        assert kept["spec_json"] == source["spec_json"] and not kept["is_latest"]
+    for source in (first_run, run, third_run):
+        assert (await call("GET", f"/api/v1/design-runs/{source['id']}")).json() == source

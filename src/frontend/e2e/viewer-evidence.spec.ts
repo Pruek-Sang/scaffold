@@ -19,7 +19,14 @@ test.use({
 });
 
 if (input && output) {
-  for (const hand of ["muji-left", "muji-right", "hip-left", "hip-right"]) {
+  for (const hand of [
+    "muji-left",
+    "muji-right",
+    "hip-left",
+    "hip-right",
+    "muji3-left",
+    "muji3-right",
+  ]) {
     test(`actual Viewer3D from fixed-frame API · ${hand}`, async ({ page }) => {
       test.setTimeout(240_000);
       const paths = (await readdir(input, { recursive: true })).filter((name) =>
@@ -195,7 +202,7 @@ if (input && output) {
       ]) {
         await preset.selectOption(view);
         await capture(view);
-        if (view === scene.parking_side && hand.startsWith("muji-")) {
+        if (view === scene.parking_side && hand.startsWith("muji")) {
           // Project each pane centre, then exercise the web viewer's own raycast.
           // A second, uncut wall hiding a valid window must fail this check.
           const pose = cameras[view]!;

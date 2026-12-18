@@ -304,6 +304,9 @@ def default_company_layout_policy(
                     y_min_m=0.60,
                     x_max_m=round(width - WALL_THICKNESS_M, 4),
                     y_max_m=7.00,
+                    # The owner-selected 3BR partition at Y=3.64 clears all three
+                    # carport lights but does not sit on the default 50 mm step.
+                    step_m=0.01,
                 )
             ],
         )
@@ -378,14 +381,18 @@ def _build_muji_spans(target_bedrooms: int, w: float, d: float, px: float, py: f
         # 3 BR inside fixed 10.50x10.50 frame:
         # - Keeps PARK-01, front LIV-01 wall (Y=0.60), front circular-window BED-01, BED-02, X=7.05 column line,
         #   HALL-01, and entire rear wet core locked.
-        # - Adds BED-03 (2.65 x 3.50 axis => 2.50 x 3.35 = 8.375 m2 net >= 8.0 m2 & 2.50 m clear width)
-        #   plus independent corridor LINK-01 (1.10 x 3.50 axis => 0.95 m clear width >= 0.90 m).
+        # - Adds BED-03 (2.65 x 3.36 axis => 2.50 x 3.21 = 8.025 m2 net >= 8.0 m2 & 2.50 m clear width)
+        #   plus independent corridor LINK-01 (1.10 x 3.36 axis => 0.95 m clear width >= 0.90 m).
+        # - The front partition sits at Y=3.64. The first carport light ends at Y=3.43 and
+        #   needs a 0.20 m return in the living room. The second needs BED-03 to start by Y=3.83.
+        #   Structure and MEP at this line still need engineering review.
+        partition = 3.64
         link_x = round(mid - 1.10, 4)  # 5.95 m => BED-03 width = 2.65 m, LINK-01 width = 1.10 m
         return [
             base_locked[0],
-            ("LIV-01", "Living & Dining", "living_room", px, recess, mid, 3.5),
-            ("BED-03", "Bedroom 3", "bedroom", px, 3.5, link_x, hall),
-            ("LINK-01", "Central Corridor", "hallway", link_x, 3.5, mid, hall),
+            ("LIV-01", "Living & Dining", "living_room", px, recess, mid, partition),
+            ("BED-03", "Bedroom 3", "bedroom", px, partition, link_x, hall),
+            ("LINK-01", "Central Corridor", "hallway", link_x, partition, mid, hall),
             base_locked[1],
             ("BED-02", "Bedroom 2", "bedroom", mid, 3.5, w, hall),
             *base_locked[2:],

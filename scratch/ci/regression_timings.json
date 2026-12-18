@@ -45,7 +45,12 @@
         "tests/unit/bim_lapin/test_viewer_scene.py::test_cp1_r03_muji_slim_portal_and_hip_open_glass_balcony_scene",
         "tests/unit/test_archetype_catalog.py::test_v2_projection_negative_guards_missing_hand_swap_and_self_ref",
         "tests/unit/test_archetype_catalog.py::test_v2_catalog_preserves_v1_houses_and_verifies_kaze_9_views",
-        "tests/api/test_brief_configuration.py::test_kaze_k1_multiview_reference_preview_turns_spec_and_negative_guards"
+        "tests/api/test_brief_configuration.py::test_kaze_k1_multiview_reference_preview_turns_spec_and_negative_guards",
+        "tests/unit/test_bounded_relayout.py::test_approved_muji_rooms_replace_only_the_public_bay[False]",
+        "tests/unit/test_bounded_relayout.py::test_approved_muji_rooms_replace_only_the_public_bay[True]",
+        "tests/unit/test_bounded_relayout.py::test_three_bedroom_partition_clears_every_carport_window",
+        "tests/api/test_brief_configuration.py::test_muji_layout_commit_recalculates_and_preserves_the_source[False]",
+        "tests/api/test_brief_configuration.py::test_muji_layout_commit_recalculates_and_preserves_the_source[True]"
       ],
       "seconds": {
         "tests/api/test_brief_configuration.py::test_canvas_rejects_mismatched_pilot_measurements": 0.011,
