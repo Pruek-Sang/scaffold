@@ -8,7 +8,7 @@ import math
 import uuid
 from dataclasses import dataclass, replace
 from decimal import Decimal, ROUND_HALF_UP
-from typing import TYPE_CHECKING, Any, Sequence
+from typing import TYPE_CHECKING, Any, Callable, Sequence
 
 if TYPE_CHECKING:
     from shapely.geometry.base import BaseGeometry
@@ -16,6 +16,8 @@ if TYPE_CHECKING:
 
 # A preliminary placement profile, not a certified installation clearance.
 _PRELIMINARY_SWITCH_SEPARATION_M = 0.4
+# Wall devices sit 165 mm or more from the axis, so a nearer leaf stands in front of them.
+_OPEN_LEAF_COVER_MM = 300.
 
 
 @dataclass(frozen=True)
@@ -157,6 +159,26 @@ def _room_door_sweeps(
     ]
     sweeps: dict[str, list[BaseGeometry]] = architectural_door_sweeps(doors, door_walls, 0, 0)
     return sweeps
+
+
+def switch_door_problems(
+    switches: Sequence[dict[str, Any]], walls: Sequence[dict[str, Any]], openings: Sequence[dict[str, Any]],
+) -> list[str]:
+    """Name every saved room switch that a door hides or that has no wall, height or control path."""
+    from shapely.geometry import Point
+
+    sweeps = _room_door_sweeps(walls, openings)
+    problems = []
+    for switch in switches:
+        point = Point(float(switch["x_m"]) * 1000, float(switch["y_m"]) * 1000)
+        if any(sweep.covers(point) for sweep in sweeps.get(str(switch["room_id"]), [])):
+            problems.append(f"{switch['label']} is inside a door swing")
+        if switch["host_wall_segment_id"] is None or switch["mounting_height_m"] is None:
+            problems.append(f"{switch['label']} has no wall or no mounting height")
+        paths = (switch["properties"] or {}).get("door_clear_control_paths")
+        if paths is not None and not all(paths.values()):
+            problems.append(f"{switch['label']} has a light without a clear control path")
+    return problems
 
 
 def _coordinate_room_controls(
@@ -305,11 +327,12 @@ def _receptacle_hosts(
     sample_spacing_m: float = 0.34,
     reserved_host: dict[str, Any] | None = None,
     door_sweeps: Sequence[BaseGeometry] = (),
+    clear_of: Sequence[tuple[float, float]] = (),
 ) -> list[tuple[tuple[float, float], dict[str, Any]]]:
-    candidates = _wall_device_candidates(
+    candidates = [option for option in _wall_device_candidates(
         room_id, polygon, room_walls, walls_by_id, openings, column_coords, height_m,
         sample_spacing_m=sample_spacing_m, reserved_host=reserved_host, door_sweeps=door_sweeps,
-    )
+    ) if all(math.dist(option[0], other) >= _PRELIMINARY_SWITCH_SEPARATION_M for other in clear_of)]
     for _, properties in candidates:
         properties.update(
             placement_basis="clear_room_wall_span_and_calculated_device_inventory",
@@ -331,6 +354,41 @@ def _receptacle_hosts(
         selected.append(chosen)
         candidates.remove(chosen)
     return selected
+
+
+def _reserve_switch(
+    switch_options: Sequence[tuple[tuple[float, float], dict[str, Any]]],
+    lights: Sequence[tuple[float, float]],
+    current: list[tuple[tuple[float, float], dict[str, Any]]],
+    door_sweeps: Sequence[BaseGeometry],
+    entry_sweeps: Sequence[BaseGeometry],
+    arrange: Callable[[tuple[float, float]], list[tuple[tuple[float, float], dict[str, Any]]]],
+) -> tuple[tuple[float, float], list[tuple[tuple[float, float], dict[str, Any]]]] | None:
+    """Move outlets aside when they leave the switch of a room no wall.
+
+    A switch needs the wall beside a door, while an outlet can use any free stretch. Nothing
+    moves in a room whose switch already has a wall, and no calculated outlet is dropped.
+    """
+    from shapely.geometry import Point
+
+    def clear(point: tuple[float, float], others: Sequence[tuple[float, float]]) -> bool:
+        return all(math.dist(point, other) >= _PRELIMINARY_SWITCH_SEPARATION_M for other in others)
+
+    options = [point for point, _ in switch_options if clear(point, lights)]
+    if not options or any(clear(point, [host[0] for host in current]) for point in options):
+        return None
+
+    def preference(point: tuple[float, float]) -> tuple[bool, float, tuple[float, float]]:
+        anchor = Point(point[0] * 1000, point[1] * 1000)
+        # An open leaf hides the wall beside its hinge.
+        hidden = any(sweep.distance(anchor) < _OPEN_LEAF_COVER_MM for sweep in door_sweeps)
+        return hidden, min((sweep.distance(anchor) for sweep in entry_sweeps or door_sweeps), default=0.), point
+
+    for point in sorted(options, key=preference):
+        hosts = arrange(point)
+        if len(hosts) == len(current):
+            return point, hosts
+    return None
 
 
 def structural_columns_by_floor(
@@ -783,6 +841,35 @@ def build_electrical_placement_model(
         if kind == "receptacle" and room_id in walls_by_room
         and (polygon := _room_polygon(room_by_id.get(room_id) or {}))
     }
+    entry_by_room = _room_door_sweeps(walls, [
+        opening for opening in openings if str(opening.get("opening_subtype") or "").startswith("entry")
+    ]) if openings else {}
+    reserved_switches: dict[str, tuple[float, float]] = {}
+    for room_id, current in receptacle_hosts.items():
+        lights = point_pools.get((room_id, "light"))
+        if not lights:
+            continue
+        polygon = _room_polygon(room_by_id[room_id])
+        sweeps = sweeps_by_room.get(room_id, [])
+
+        def arrange(point: tuple[float, float], room_id: str = room_id) -> list[
+                tuple[tuple[float, float], dict[str, Any]]]:
+            return _receptacle_hosts(
+                room_id, _room_polygon(room_by_id[room_id]), walls_by_room[room_id], walls_by_id, openings,
+                local_columns(room_id), outlet_mounting_height_m, totals[(room_id, "receptacle")],
+                reserved_host=service_panel_placement, door_sweeps=sweeps_by_room.get(room_id, ()),
+                clear_of=(point,),
+            )
+
+        reserved = _reserve_switch(
+            _wall_device_candidates(
+                room_id, polygon, walls_by_room[room_id], walls_by_id, openings, local_columns(room_id),
+                switch_mounting_height_m, sample_spacing_m=.23, door_clearance_mm=125.,
+                reserved_host=service_panel_placement, door_sweeps=sweeps,
+            ), lights, current, sweeps, entry_by_room.get(room_id, ()), arrange,
+        )
+        if reserved is not None:
+            reserved_switches[room_id], receptacle_hosts[room_id] = reserved
     point_offsets: dict[tuple[str, str], int] = {}
     switch_points: dict[str, list[tuple[float, float]]] = {}
 
@@ -897,6 +984,8 @@ def build_electrical_placement_model(
                     math.dist(point, other) >= _PRELIMINARY_SWITCH_SEPARATION_M for other in occupied
                 )]
                 corner = min(point[0] for point in polygon), min(point[1] for point in polygon)
+                if room_id in reserved_switches and not switch_points.get(room_id):
+                    clear_options = [option for option in clear_options if option[0] == reserved_switches[room_id]]
                 if clear_options:
                     switch_point, host_wall_props = min(
                         clear_options,

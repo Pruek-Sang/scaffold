@@ -133,3 +133,24 @@ async def _documents(db: AsyncSession, context: GateContext) -> list[str]:
     }
     return [f"{code} was not issued" for code in DOCUMENT_GENERATORS
             if code not in issued and code not in RECORD_ONLY_DOCUMENTS]
+
+
+@register_gate("SWITCH_DOOR")
+async def _switch_door(db: AsyncSession, context: GateContext) -> list[str]:
+    from app.models.geometry_runtime import ElectricalDevicePlacement
+    from app.services.electrical_placement_model import switch_door_problems
+
+    if context.run is None:
+        return ["No design run exists for this draft"]
+    geometry = (context.run.input_snapshot or {}).get("architecture_geometry") or {}
+    table = ElectricalDevicePlacement
+    # Stair switches belong to a landing, not to a room. The electrical gate reviews them.
+    switches = (await db.execute(select(
+        table.label, table.room_id, table.x_m, table.y_m, table.host_wall_segment_id, table.mounting_height_m,
+        table.properties,
+    ).where(table.design_run_id == context.run.id, table.device_type == "switch", table.room_id.is_not(None)))
+    ).mappings().all()
+    if not switches:
+        return ["The run has no room switch"]
+    return switch_door_problems(
+        [dict(row) for row in switches], geometry.get("walls") or [], geometry.get("openings") or [])
