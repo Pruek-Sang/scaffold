@@ -12,7 +12,7 @@ from app.services.calculators.opening_layout import (
 from typing import Any
 
 from app.schemas.brief import PilotLayoutRequest
-from app.services.archetype_catalog import load_reference_catalog
+from app.services.archetype_catalog import find_reference_entry, supports_pilot_layout
 from app.services.calculators.layout_engine import FloorLayout, RoomLayout
 from app.services.calculators.residential_site_program import SiteProgramSelection
 from app.services.calculators.room_program import RoomProgramDefinition
@@ -39,12 +39,10 @@ def requested_pilot(spec: dict[str, Any]) -> PilotLayoutRequest | None:
         return None
     request = PilotLayoutRequest.model_validate(config["pilot_layout"])
     reference = config.get("reference") or {}
-    row = load_reference_catalog().get(request.archetype_id)
+    row = find_reference_entry(request.archetype_id, request.catalog_version)
     if (
-        request.archetype_id not in {MUJI, HIP}
-        or not row
-        or request.catalog_version != "1.0.1"
-        or row["version"] != request.catalog_version
+        not row
+        or not supports_pilot_layout(request.archetype_id, request.catalog_version)
         or reference.get("archetype_id") != request.archetype_id
         or reference.get("catalog_version") != request.catalog_version
         or reference.get("image_sha256") != row["image_sha256"]
@@ -463,9 +461,16 @@ def pilot_selection(
     stair_size: tuple[float, float] | None = None,
 ) -> SiteProgramSelection:
     key = pilot.archetype_id
-    cfg = load_reference_catalog()[key]["inferred_engineering_defaults"]
-    if key not in {MUJI, HIP} or counts != (
-        2 if key == HIP else 1,
+    row = find_reference_entry(key, pilot.catalog_version)
+    if row is None or not supports_pilot_layout(key, pilot.catalog_version):
+        raise reject(
+            "Selected reference does not declare pilot layout support.",
+            archetype_id=key,
+            catalog_version=pilot.catalog_version,
+        )
+    cfg = row["inferred_engineering_defaults"]
+    if counts != (
+        row["storeys"],
         cfg["bedrooms"],
         cfg["bathrooms"],
         cfg["parking_count"],

@@ -1137,9 +1137,12 @@ async def _ensure_roof_plane(
     muji = pilot is not None and pilot.archetype_id == MUJI
     hip_fixed = pilot is not None and pilot.archetype_id == HIP and pilot.frame_study == FIXED_FRAME
     if pilot:
-        from app.services.archetype_catalog import load_reference_catalog
+        from app.services.archetype_catalog import find_reference_entry
 
-        cfg = load_reference_catalog()[pilot.archetype_id]["inferred_engineering_defaults"]
+        entry = find_reference_entry(pilot.archetype_id, pilot.catalog_version)
+        if entry is None:
+            raise reject("Unsupported or changed pilot reference.")
+        cfg = entry["inferred_engineering_defaults"]
         expected_type = "gable" if muji else "hip"
         if (footprint is not None or (provenance["type"]["status"] == "explicit_design_input"
                 and roof_type not in (expected_type, expected_type + "_roof"))

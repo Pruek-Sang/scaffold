@@ -479,9 +479,27 @@ export type CardRow = {
   text: CardValue;
   conflict: boolean;
 };
+export type HouseReferencePayload = {
+  archetype_id: string;
+  catalog_version: string;
+  selected_view_id?: string;
+};
 export type CardPreview = {
   rows: CardRow[];
   review: {
+    reference?: {
+      archetype_id: string;
+      catalog_version: string;
+      status: string;
+      pilot_layout_supported: boolean;
+      selected_view_id?: string;
+      selected_view_role?: string;
+      selected_view_label_th?: string;
+      selected_view_sha256?: string;
+      view_count?: number;
+      views_manifest_sha256?: string;
+      assumptions_status?: string;
+    };
     pilot?: Pick<PilotLayoutRequest, "archetype_id" | "catalog_version">;
     interior?: {
       archetype_id: string;
@@ -510,7 +528,7 @@ export async function previewBrief(
   body: CardEdits & {
     content: string;
     conversation_id: string | null;
-    reference: { archetype_id: string; catalog_version: string } | null;
+    reference: HouseReferencePayload | null;
   },
   signal?: AbortSignal,
 ) {
@@ -533,7 +551,7 @@ export async function submitBriefTurn(
     input: BriefInputPayload;
     configuration?: CardEdits;
     pilot_layout?: PilotLayoutRequest;
-    reference?: { archetype_id: string; catalog_version: string } | null;
+    reference?: HouseReferencePayload | null;
   },
 ): Promise<BriefTurnResponse> {
   return apiRequest<BriefTurnResponse>(`/brief/projects/${projectId}/turns`, {

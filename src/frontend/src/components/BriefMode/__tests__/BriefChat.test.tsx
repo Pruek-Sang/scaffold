@@ -105,7 +105,7 @@ describe("BriefChat", () => {
     const project = "gallery-project";
     const key = houseDraftKey(owner, project);
     const catalog = parseCatalog(
-      JSON.parse(readFileSync("public/archetypes/v1/manifest.json", "utf8")),
+      JSON.parse(readFileSync("public/archetypes/v2/manifest.json", "utf8")),
     );
     const send = vi.spyOn(api, "submitBriefTurn");
     const run = vi.spyOn(api, "createDesignRun");
@@ -148,6 +148,8 @@ describe("BriefChat", () => {
         "{}",
         '{"archetype_id":"SC-1F-MUJI","catalog_version":"0","visual_reference_status":"CONCEPT_REFERENCE_ONLY"}',
         '{"archetype_id":"SC-2F-COMPACT","catalog_version":"1.0.1","visual_reference_status":"CONCEPT_REFERENCE_ONLY"}',
+        '{"archetype_id":"SC-2F-KAZE","catalog_version":"1.0.1","visual_reference_status":"CONCEPT_REFERENCE_ONLY","selected_view_id":"09"}',
+        '{"archetype_id":"SC-2F-KAZE","catalog_version":"2.0.0","visual_reference_status":"CONCEPT_REFERENCE_ONLY","selected_view_id":"99"}',
       ]) {
         sessionStorage.setItem(key, raw);
         const view = render(<BriefChat projectId={project} />, { wrapper });
@@ -158,7 +160,7 @@ describe("BriefChat", () => {
       }
       expect(
         request.mock.calls.every(
-          ([url]) => url === "/archetypes/v1/manifest.json",
+          ([url]) => url === "/archetypes/v2/manifest.json",
         ),
       ).toBe(true);
       expect(send).not.toHaveBeenCalled();

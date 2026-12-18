@@ -18,7 +18,14 @@ import {
 import { useAuthStore } from "../../stores/authStore";
 import { ProjectPickerPage } from "../ProjectPickerPage";
 import { houseDraftKey, storeHouse } from "./draft";
-import { filters, matches, roof, useHouseCatalog, type House } from "./catalog";
+import {
+  filters,
+  houseView,
+  matches,
+  roof,
+  useHouseCatalog,
+  type House,
+} from "./catalog";
 import { HousePhoto, HousePreview } from "./HousePreview";
 import "./houseGallery.css";
 
@@ -102,7 +109,10 @@ export default function HouseGallery() {
 }
 
 function Collection({ houses }: { houses: House[] }) {
-  const [selected, setSelected] = useState<House | null>(null);
+  const [selected, setSelected] = useState<{
+    house: House;
+    viewId?: string;
+  } | null>(null);
   const [ready, setReady] = useState<Set<string>>(() => new Set());
   const owner = useAuthStore((state) => state.user?.id);
   const [choices, setChoices] = useState<Record<string, string>>({});
@@ -204,6 +214,11 @@ function Collection({ houses }: { houses: House[] }) {
                   ตร.ว.)
                 </p>
                 <p>พื้นที่เป้าหมาย {specs.target_usable_area_m2} ตร.ม.</p>
+                {house.views?.length ? (
+                  <p className="house-views-note">
+                    ชุดภาพอ้างอิง {house.views.length} มุม · คลิกภาพเพื่อเลือกมุม
+                  </p>
+                ) : null}
                 <small className="house-warning">
                   {house.area_review.status.startsWith("EXCEEDS_")
                     ? "พื้นที่เป้าหมายเกินกรอบเบื้องต้น"
@@ -212,7 +227,9 @@ function Collection({ houses }: { houses: House[] }) {
                 <button
                   className="choose-house"
                   disabled={!owner || !ready.has(house.archetype_id)}
-                  onClick={() => setSelected(house)}
+                  onClick={() =>
+                    setSelected({ house, viewId: house.default_view_id })
+                  }
                 >
                   เลือกภาพนี้สำหรับ Brief{" "}
                   <ArrowRight size={16} aria-hidden="true" />
@@ -225,7 +242,8 @@ function Collection({ houses }: { houses: House[] }) {
       {selected && owner && (
         <ChooseProject
           owner={owner}
-          house={selected}
+          house={selected.house}
+          selectedViewId={selected.viewId}
           onClose={() => setSelected(null)}
         />
       )}
@@ -233,6 +251,11 @@ function Collection({ houses }: { houses: House[] }) {
         <HousePreview
           houses={results}
           initial={preview}
+          owner={owner}
+          onChoose={(house, viewId) => {
+            setPreview(null);
+            setSelected({ house, viewId });
+          }}
           onClose={() => setPreview(null)}
         />
       )}
@@ -243,16 +266,19 @@ function Collection({ houses }: { houses: House[] }) {
 function ChooseProject({
   owner,
   house,
+  selectedViewId,
   onClose,
 }: {
   owner: string;
   house: House;
+  selectedViewId?: string;
   onClose: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const session = useAuthStore((state) => state.session);
   const navigate = useNavigate();
   const [unsavedProject, setUnsavedProject] = useState("");
+  const activeView = houseView(house, selectedViewId);
   useEffect(() => {
     const el = dialog.current!;
     const opener = document.activeElement;
@@ -271,7 +297,11 @@ function ChooseProject({
     )
       return;
     try {
-      storeHouse(houseDraftKey(owner, projectId), house);
+      storeHouse(
+        houseDraftKey(owner, projectId),
+        house,
+        activeView?.view_id ?? selectedViewId,
+      );
     } catch {
       setUnsavedProject(projectId);
       return;
@@ -294,6 +324,12 @@ function ChooseProject({
       <p>
         {house.name_th} · <small>{house.visual_reference_status}</small>
       </p>
+      {activeView && (
+        <p>
+          มุมที่เลือก: {activeView.view_id} · {activeView.label_th} (อ้างอิงบ้าน{" "}
+          {house.archetype_id} หลังเดียวกัน)
+        </p>
+      )}
       <p>เลือกโปรเจกต์เพื่อเก็บภาพในร่างของแท็บนี้ ข้อความ Brief จะคงเดิม</p>
       {unsavedProject ? (
         <div>

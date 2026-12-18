@@ -19,6 +19,7 @@ class BriefInputPayload(BaseModel):
 class HouseReference(BaseModel, extra="forbid", strict=True):
     archetype_id: str = Field(max_length=64)
     catalog_version: str = Field(max_length=24)
+    selected_view_id: str | None = Field(default=None, max_length=16)
 
 
 class PilotLayoutRequest(HouseReference):

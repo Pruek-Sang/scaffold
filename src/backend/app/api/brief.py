@@ -33,6 +33,7 @@ from app.schemas.brief import (
 )
 from app.schemas.rag import RagCitation
 from app.services.ai_governance import AIGovernanceService
+from app.services.archetype_catalog import supports_pilot_layout
 from app.services.brief_configuration import (
     configure_turn, freeze_configuration, prior_for_cards, refresh_configuration, resolve_reference,
 )
@@ -190,10 +191,27 @@ async def preview_configuration(
     state = (await _load_or_create_state(project.id, payload.conversation_id, db)
              if payload.conversation_id else create_initial_state(project.id))
     preview: dict[str, Any] = configure_turn(state, map_brief_text(payload.content), payload, preview=True)
-    if reference and "interior_review" in reference:
-        preview["review"]["interior"] = reference["interior_review"]
-        if payload.reference and payload.reference.archetype_id in {"SC-1F-MUJI", "SC-2F-HIP"}:
-            preview["review"]["pilot"] = payload.reference.model_dump()
+    if reference:
+        caps = reference.get("capabilities") or {}
+        preview["review"]["reference"] = {
+            "archetype_id": reference["archetype_id"],
+            "catalog_version": reference["catalog_version"],
+            "status": reference["status"],
+            "pilot_layout_supported": bool(caps.get("pilot_layout_supported")),
+            **({k: reference[k] for k in (
+                "selected_view_id",
+                "selected_view_role",
+                "selected_view_label_th",
+                "selected_view_sha256",
+                "view_count",
+                "views_manifest_sha256",
+                "assumptions_status",
+            ) if k in reference}),
+        }
+        if "interior_review" in reference:
+            preview["review"]["interior"] = reference["interior_review"]
+        if payload.reference and caps.get("pilot_layout_supported"):
+            preview["review"]["pilot"] = payload.reference.model_dump(exclude_none=True)
     return preview
 
 
@@ -230,7 +248,7 @@ async def create_brief_turn(
     if payload.pilot_layout is not None and (
         reference is None or payload.pilot_layout.archetype_id != reference["archetype_id"]
         or payload.pilot_layout.catalog_version != reference["catalog_version"]
-        or payload.pilot_layout.archetype_id not in {"SC-1F-MUJI", "SC-2F-HIP"}
+        or not supports_pilot_layout(payload.pilot_layout.archetype_id, payload.pilot_layout.catalog_version)
     ):
         raise HTTPException(status_code=422, detail="Choose the matching pilot and review its area policy.")
     if payload.pilot_layout and payload.pilot_layout.frame_study and not payload.preliminary:

@@ -356,3 +356,138 @@ def test_v2_projection_negative_guards_missing_hand_swap_and_self_ref() -> None:
     assert res_hip["status"] == "FAIL"
     assert res_hip["wrong_side"] == ["eave_inset", "upper_corner_inset"]
     assert res_hip["measurements"]["far_wing"]["within_tolerance"] is True
+
+
+def test_v2_catalog_preserves_v1_houses_and_verifies_kaze_9_views(tmp_path: Path) -> None:
+    from copy import deepcopy
+
+    from fastapi import HTTPException
+
+    from app.schemas.brief import HouseReference
+    from app.services.archetype_catalog import (
+        REGISTRY_V2,
+        find_reference_entry,
+        load_reference_catalog_v2,
+        supports_bounded_relayout,
+        supports_pilot_layout,
+        views_manifest_digest,
+    )
+    from app.services.bounded_relayout import validate_house_model_proposal
+    from app.services.brief_configuration import resolve_reference
+
+    public = SRC / "frontend/public"
+    v2_manifest = public / "archetypes/v2/manifest.json"
+    v2_raw = json.loads(REGISTRY_V2.read_bytes())
+    assert json.loads(v2_manifest.read_bytes()) == v2_raw
+    assert v2_raw["catalog_version"] == "2.0.0"
+    assert v2_raw["expected_archetype_count"] == 13
+
+    v1_rows = load_reference_catalog()
+    v2_rows = load_reference_catalog_v2()
+    assert len(v2_rows) == 13 and "SC-2F-COMPACT" not in v2_rows
+
+    # All 12 legacy v1 houses remain byte-equivalent on v1 fields with version 1.0.1
+    for key, v1_row in v1_rows.items():
+        v2_row = v2_rows[key]
+        assert {k: v for k, v in v2_row.items() if k != "capabilities"} == v1_row
+        assert supports_pilot_layout(key, "1.0.1") is (key in {"SC-1F-MUJI", "SC-2F-HIP"})
+        assert supports_bounded_relayout(key, "1.0.1") is (key in {"SC-1F-MUJI", "SC-2F-HIP"})
+        assert supports_pilot_layout(key, "2.0.0") is False
+
+    # SC-2F-KAZE registers cleanly with 9 verified PNG views & declared non-pilot capabilities
+    kaze = v2_rows["SC-2F-KAZE"]
+    assert kaze["version"] == "2.0.0"
+    assert kaze["assumptions_status"] == "ASSUMED"
+    assert kaze["default_view_id"] == "07"
+    assert kaze["view_grid_order"] == [[1, 2, 3], [6, 5, 4], [7, 8, 9]]
+    assert len(kaze["views"]) == 9
+    assert supports_pilot_layout("SC-2F-KAZE", "2.0.0") is False
+    assert supports_bounded_relayout("SC-2F-KAZE", "2.0.0") is False
+    assert pilot_interior_review(kaze) is None
+    assert find_reference_entry("SC-2F-KAZE", "1.0.1") is None
+    assert find_reference_entry("SC-2F-KAZE", "2.0.0") == kaze
+
+    pack_hash = views_manifest_digest(kaze)
+    assert isinstance(pack_hash, str) and len(pack_hash) == 64
+
+    seen_view_hashes: set[str] = set()
+    for view in kaze["views"]:
+        path = public / view["image_public_url"].lstrip("/")
+        assert view["repo_image_path"] == f"src/frontend/public{view['image_public_url']}"
+        assert path.stat().st_size == view["image_size_bytes"]
+        assert hashlib.sha256(path.read_bytes()).hexdigest() == view["image_sha256"]
+        with Image.open(path) as img:
+            img.load()
+            assert img.format == "PNG"
+            assert view["image_dimensions_px"] == {"width": img.width, "height": img.height}
+        resolved = resolve_reference(
+            HouseReference(
+                archetype_id="SC-2F-KAZE",
+                catalog_version="2.0.0",
+                selected_view_id=view["view_id"],
+            )
+        )
+        assert resolved["archetype_id"] == "SC-2F-KAZE"
+        assert resolved["catalog_version"] == "2.0.0"
+        assert resolved["image_sha256"] == kaze["image_sha256"]
+        assert resolved["views_manifest_sha256"] == pack_hash
+        assert resolved["selected_view_id"] == view["view_id"]
+        assert resolved["selected_view_sha256"] == view["image_sha256"]
+        assert resolved["selected_view_source"] == "user_view_selection"
+        assert "interior_review" not in resolved
+        seen_view_hashes.add(view["image_sha256"])
+    assert len(seen_view_hashes) == 9
+
+    # Omitting selected_view_id resolves to the same house with catalog default view 07
+    default_resolved = resolve_reference(HouseReference(archetype_id="SC-2F-KAZE", catalog_version="2.0.0"))
+    assert default_resolved["archetype_id"] == "SC-2F-KAZE"
+    assert default_resolved["selected_view_id"] == "07"
+    assert default_resolved["selected_view_source"] == "catalog_default"
+
+    # Negative guards: invalid view IDs, view ID on single-view v1 house, wrong version
+    for bad_ref in (
+        HouseReference(archetype_id="SC-2F-KAZE", catalog_version="2.0.0", selected_view_id="00"),
+        HouseReference(archetype_id="SC-2F-KAZE", catalog_version="2.0.0", selected_view_id="10"),
+        HouseReference(archetype_id="SC-2F-KAZE", catalog_version="1.0.1", selected_view_id="09"),
+        HouseReference(archetype_id="SC-1F-MUJI", catalog_version="1.0.1", selected_view_id="09"),
+        HouseReference(archetype_id="SC-1F-MUJI", catalog_version="2.0.0"),
+    ):
+        with pytest.raises(HTTPException) as exc_info:
+            resolve_reference(bad_ref)
+        assert exc_info.value.status_code == 422
+
+    # Corrupted v2 manifest guards (count mismatch, bad view hash, duplicate view, bad grid)
+    for fault in ("count", "bad_sha", "dup_view", "bad_grid", "cover_mismatch"):
+        mutated = deepcopy(v2_raw)
+        kaze_mut = next(r for r in mutated["archetypes"] if r["archetype_id"] == "SC-2F-KAZE")
+        if fault == "count":
+            mutated["expected_archetype_count"] = 12
+        elif fault == "bad_sha":
+            kaze_mut["views"][0]["image_sha256"] = "not-a-sha256"
+        elif fault == "dup_view":
+            kaze_mut["views"][1]["view_id"] = kaze_mut["views"][0]["view_id"]
+        elif fault == "bad_grid":
+            kaze_mut["view_grid_order"] = [[1, 2, 3], [6, 5, 4], [7, 8, 8]]
+        else:
+            kaze_mut["image_sha256"] = "0" * 64
+        bad_path = tmp_path / f"bad_v2_{fault}.json"
+        bad_path.write_text(json.dumps(mutated), encoding="utf-8")
+        with pytest.raises(ValueError):
+            load_reference_catalog_v2(bad_path)
+
+    # HouseModelProposal accepts folded_parapet without forcing gable
+    folded = validate_house_model_proposal(
+        {
+            "schema": "scaffold.house_model_proposal/1",
+            "units": "m",
+            "coordinate_system": "WCS_Z_UP",
+            "archetype_hint": "SC-2F-KAZE",
+            "storeys": 2,
+            "envelope_width_m": 14.0,
+            "envelope_depth_m": 13.0,
+            "roof_family": "folded_parapet",
+            "source_images": ["/archetypes/v2/SC-2F-KAZE/06-roof.png"],
+        }
+    )
+    assert folded["status"] == "INCOMPLETE_DRAFT"
+    assert folded["engineering_approved"] is False

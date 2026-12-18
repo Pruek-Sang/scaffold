@@ -17,7 +17,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from app.services.archetype_catalog import load_reference_catalog
+from app.services.archetype_catalog import load_reference_catalog_v2, supports_bounded_relayout
 from app.services.calculators.bounded_room_layout import (
     BoundedLayoutInfeasible,
     place_fixed_rooms,
@@ -188,7 +188,7 @@ class HouseModelProposal(BaseModel):
     storeys: int = Field(..., ge=1, le=4)
     envelope_width_m: float = Field(..., gt=0.0)
     envelope_depth_m: float = Field(..., gt=0.0)
-    roof_family: Literal["gable", "hip", "mono_pitch", "flat"] = "gable"
+    roof_family: Literal["gable", "hip", "mono_pitch", "flat", "folded_parapet"] = "gable"
     source_images: list[str] = Field(default_factory=list)
     rooms: list[ProposalRoom] = Field(default_factory=list)
     walls: list[ProposalWall] = Field(default_factory=list)
@@ -275,7 +275,9 @@ def default_company_layout_policy(
     mirror_x: bool = False,
 ) -> LayoutPolicy:
     """Return the company default bounded layout policy for a pilot archetype."""
-    cfg = load_reference_catalog()[archetype_id]["inferred_engineering_defaults"]
+    if not supports_bounded_relayout(archetype_id):
+        raise ValueError(f"Bounded re-layout is not declared for {archetype_id}")
+    cfg = load_reference_catalog_v2()[archetype_id]["inferred_engineering_defaults"]
     box = cfg["footprint_including_carport_m"]
     width = float(box["width"])
     depth = float(box["depth"])
@@ -693,7 +695,9 @@ def solve_bounded_relayout(
     """
     archetype_id = policy.archetype_id
     mirror_x = policy.mirror_x if request.mirror_x is None else request.mirror_x
-    cfg = load_reference_catalog()[archetype_id]["inferred_engineering_defaults"]
+    if not supports_bounded_relayout(archetype_id):
+        raise ValueError(f"Bounded re-layout is not declared for {archetype_id}")
+    cfg = load_reference_catalog_v2()[archetype_id]["inferred_engineering_defaults"]
     bay = cfg["carport_clear_m"]
     px = round(float(bay["width"]) + 0.3, 4)
     py = round(float(bay["depth"]) + 0.3, 4)

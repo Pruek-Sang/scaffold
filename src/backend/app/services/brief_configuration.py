@@ -6,7 +6,13 @@ from typing import Any
 from fastapi import HTTPException
 
 from app.schemas.brief import CardEdits, HouseReference
-from app.services.archetype_catalog import load_reference_catalog, pilot_interior_review
+from app.services.archetype_catalog import (
+    find_reference_entry,
+    pilot_interior_review,
+    reference_capabilities,
+    resolve_reference_view,
+    views_manifest_digest,
+)
 from src.ai.nlp.conversation_state import ConversationState
 from src.ai.rag.brief_contract import (
     ROOF_FIELD_ALIASES,
@@ -23,18 +29,36 @@ from src.shared.residential_defaults import RESIDENTIAL_BRIEF_PROFILE
 
 
 def resolve_reference(reference: HouseReference) -> dict[str, Any]:
-    row = load_reference_catalog().get(reference.archetype_id)
-    if row is None or row["version"] != reference.catalog_version:
+    row = find_reference_entry(reference.archetype_id, reference.catalog_version)
+    if row is None:
         raise HTTPException(status_code=422, detail="ไม่พบภาพหรือรุ่นคลังไม่ตรงกับร่าง")
+    try:
+        view, view_source = resolve_reference_view(row, reference.selected_view_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="ไม่พบมุมภาพที่เลือกในรุ่นคลังนี้") from exc
+    capabilities = reference_capabilities(row) or {}
     interior = pilot_interior_review(row)
-    return {
-        **reference.model_dump(),
+    resolved: dict[str, Any] = {
+        **reference.model_dump(exclude_none=True),
         **({"interior_review": interior} if interior is not None else {}),
         "source": "user_gallery_selection",
         "status": row["visual_reference_status"],
         "image_sha256": row["image_sha256"],
+        "capabilities": deepcopy(capabilities),
         "suggestions": deepcopy(row["inferred_engineering_defaults"]),
     }
+    if "assumptions_status" in row:
+        resolved["assumptions_status"] = row["assumptions_status"]
+    if view is not None:
+        resolved["selected_view_id"] = view["view_id"]
+        resolved["selected_view_role"] = view["role"]
+        resolved["selected_view_label_th"] = view["label_th"]
+        resolved["selected_view_sha256"] = view["image_sha256"]
+        resolved["selected_view_public_url"] = view["image_public_url"]
+        resolved["selected_view_source"] = view_source
+        resolved["view_count"] = len(row["views"])
+        resolved["views_manifest_sha256"] = views_manifest_digest(row)
+    return resolved
 
 
 def freeze_configuration(spec: dict[str, Any], configuration: dict[str, Any]) -> None:

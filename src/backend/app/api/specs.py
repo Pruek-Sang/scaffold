@@ -254,12 +254,14 @@ async def preview_bounded_layout(
                 detail=f"Invalid persisted layout_policy: {exc}",
             ) from exc
     else:
+        from app.services.archetype_catalog import supports_bounded_relayout
+
         archetype_id = (
             str(pilot_cfg.get("archetype_id") or "")
             if isinstance(pilot_cfg, dict)
             else ""
         )
-        if archetype_id not in ("SC-1F-MUJI", "SC-2F-HIP"):
+        if not supports_bounded_relayout(archetype_id):
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail="Bounded layout preview requires a pilot archetype or persisted layout_policy.",

@@ -271,6 +271,48 @@
 .house-zoom.enlarged .house-photo {
   width: 200%;
 }
+.house-views-note {
+  font-size: 13px;
+  color: var(--text-soft);
+}
+.house-views-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.house-view-thumb {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  padding: 6px;
+  min-height: 0;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel-3);
+  color: var(--text);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+.house-view-thumb.active {
+  border-color: var(--blue);
+  box-shadow: 0 0 0 2px var(--blue);
+}
+.house-view-thumb img {
+  width: 100%;
+  aspect-ratio: 16/9;
+  object-fit: cover;
+  border-radius: 6px;
+}
+.house-gallery .preview-choose {
+  margin-top: 0;
+  margin-left: auto;
+}
+.house-preview .house-row {
+  flex-wrap: wrap;
+}
 @media (max-width: 1080px) {
   .house-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));

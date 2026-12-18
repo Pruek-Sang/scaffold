@@ -1178,3 +1178,262 @@ def test_muji_review_depth_preserves_history_and_selection() -> None:
     draft["joinery"]["review_section_profiles"]["window"]["source_status"] = "engineer_verified"
     with pytest.raises(ValueError, match="preliminary"):
         apply_draft_sections([row], {}, draft)
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("auto_apply_migrations")
+async def test_kaze_k1_multiview_reference_preview_turns_spec_and_negative_guards(
+    async_client: AsyncClient,
+    auth_headers_fixture,
+    project_factory,
+    test_session,
+    test_engine,
+) -> None:
+    """KAZE-01 K1: 9 views map to one house through preview, turns and spec with strict negative guards."""
+    from unittest.mock import patch
+    import uuid as _uuid
+
+    from sqlalchemy import func, select
+    from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+    from app.api import brief
+    from app.auth.password import hash_password
+    from app.models.admin import Role, User, UserRole
+    from app.models.bim_core import BriefMappingRun, Message, ProjectMember, ProjectSpec
+
+    project = await project_factory(name="KAZE K1 intake")
+    root = f"/api/v1/brief/projects/{project['id']}"
+    text = (
+        "2 floor house 6 bedrooms 5 bathrooms land 108 sq.wah width 24 m "
+        "depth 18 m facing south north aligns with front budget 12 million "
+        "8 people parking 2 cars architecture electrical sanitary structural BOQ"
+    )
+    kaze_view_09 = {
+        "archetype_id": "SC-2F-KAZE",
+        "catalog_version": "2.0.0",
+        "selected_view_id": "09",
+    }
+
+    # 1. All 9 views (01..09) resolve to the SAME single house in read-only preview without pilot impersonation
+    run_count_q = select(func.count(BriefMappingRun.id)).where(
+        BriefMappingRun.project_id == UUID(project["id"])
+    )
+    seen_pack_digests: set[str] = set()
+    seen_view_digests: set[str] = set()
+    for view_num in range(1, 10):
+        vid = f"{view_num:02d}"
+        preview = await async_client.post(
+            root + "/configuration-preview",
+            headers=auth_headers_fixture,
+            json={
+                "content": text,
+                "fields": {"site.road_width_m": 8},
+                "reference": {
+                    "archetype_id": "SC-2F-KAZE",
+                    "catalog_version": "2.0.0",
+                    "selected_view_id": vid,
+                },
+            },
+        )
+        assert preview.status_code == 200, preview.text
+        body = preview.json()
+        assert "pilot" not in body["review"]
+        assert "interior" not in body["review"]
+        ref_summary = body["review"]["reference"]
+        assert ref_summary["archetype_id"] == "SC-2F-KAZE"
+        assert ref_summary["catalog_version"] == "2.0.0"
+        assert ref_summary["selected_view_id"] == vid
+        assert ref_summary["view_count"] == 9
+        assert ref_summary["pilot_layout_supported"] is False
+        assert ref_summary["assumptions_status"] == "ASSUMED"
+        seen_pack_digests.add(ref_summary["views_manifest_sha256"])
+        seen_view_digests.add(ref_summary["selected_view_sha256"])
+    assert len(seen_pack_digests) == 1
+    assert len(seen_view_digests) == 9
+    assert (await test_session.execute(run_count_q)).scalar_one() == 0
+
+    # 2. Negative payload guards: stale version, unknown ID, invalid view, v1 view injection, raw image, pilot spoofing
+    base_turn = {"input": {"content": text}, "preliminary": True}
+    for bad_payload in (
+        {**base_turn, "reference": {**kaze_view_09, "catalog_version": "1.0.1"}},
+        {**base_turn, "reference": {**kaze_view_09, "archetype_id": "SC-2F-UNKNOWN"}},
+        {**base_turn, "reference": {**kaze_view_09, "selected_view_id": "99"}},
+        {**base_turn, "reference": {"archetype_id": "SC-1F-MUJI", "catalog_version": "1.0.1", "selected_view_id": "09"}},
+        {**base_turn, "reference": {**kaze_view_09, "image_base64": "AAAA"}},
+        {**base_turn, "reference": {**kaze_view_09, "image_bytes": "raw"}},
+        {
+            **base_turn,
+            "reference": kaze_view_09,
+            "pilot_layout": {
+                "archetype_id": "SC-2F-KAZE",
+                "catalog_version": "2.0.0",
+                "area_policy": "measured_preliminary",
+                "mirror_x": False,
+            },
+        },
+        {
+            **base_turn,
+            "reference": kaze_view_09,
+            "pilot_layout": {
+                "archetype_id": "SC-2F-HIP",
+                "catalog_version": "1.0.1",
+                "area_policy": "measured_preliminary",
+                "mirror_x": False,
+            },
+        },
+    ):
+        rejected = await async_client.post(root + "/turns", headers=auth_headers_fixture, json=bad_payload)
+        assert rejected.status_code == 422, f"Expected 422 for {bad_payload}: {rejected.text}"
+
+    # 3. Real Brief turn with view 09 persists SC-2F-KAZE reference into spec without leaking image to NLP/RAG
+    pipeline = brief._get_pipeline()
+    with (
+        patch.object(pipeline, "process", wraps=pipeline.process) as parse_spy,
+        patch.object(brief, "_search_rag_for_brief", wraps=brief._search_rag_for_brief) as rag_spy,
+    ):
+        turn1 = await async_client.post(
+            root + "/turns",
+            headers=auth_headers_fixture,
+            json={
+                **base_turn,
+                "configuration": {
+                    "fields": {
+                        "site.road_width_m": 8,
+                        "solar.intent": "none",
+                        "program.parking_side": "front",
+                        "program.parking_integration": "integrated",
+                        "program.parking_included_in_target_area": False,
+                    }
+                },
+                "reference": kaze_view_09,
+            },
+        )
+    assert turn1.status_code == 201, turn1.text
+    parse_spy.assert_awaited_once_with(text, explicit_tier=None, input_type="text")
+    rag_spy.assert_awaited_once()
+    assert rag_spy.await_args.args == (text,)
+    t1 = turn1.json()
+    assert t1["spec_generated"], t1["unresolved"]
+    assert (await test_session.get(Message, UUID(t1["user_message_id"]))).content == text
+    spec1 = (await test_session.get(ProjectSpec, UUID(t1["spec_id"]))).spec_json
+    saved_ref1 = spec1["brief_configuration"]["reference"]
+    assert saved_ref1["archetype_id"] == "SC-2F-KAZE"
+    assert saved_ref1["catalog_version"] == "2.0.0"
+    assert saved_ref1["selected_view_id"] == "09"
+    assert saved_ref1["selected_view_role"] == "floor_2"
+    assert saved_ref1["status"] == "CONCEPT_REFERENCE_ONLY"
+    assert saved_ref1["assumptions_status"] == "ASSUMED"
+    assert "pilot_layout" not in spec1["brief_configuration"]
+    assert "pilot_area_ledger" not in spec1["brief_configuration"]
+    assert "muji_preliminary" not in spec1["brief_configuration"]
+
+    # 4. Switch view (09 -> 06), switch house (KAZE -> MUJI), and clear (reference=None) across turns
+    turn2 = await async_client.post(
+        root + "/turns",
+        headers=auth_headers_fixture,
+        json={
+            **base_turn,
+            "conversation_id": t1["conversation_id"],
+            "previous_assistant_id": t1["assistant_message_id"],
+            "reference": {**kaze_view_09, "selected_view_id": "06"},
+        },
+    )
+    assert turn2.status_code == 201, turn2.text
+    t2 = turn2.json()
+    spec2 = (await test_session.get(ProjectSpec, UUID(t2["spec_id"]))).spec_json
+    assert spec2["brief_configuration"]["reference"]["archetype_id"] == "SC-2F-KAZE"
+    assert spec2["brief_configuration"]["reference"]["selected_view_id"] == "06"
+    assert (
+        spec2["brief_configuration"]["reference"]["views_manifest_sha256"]
+        == saved_ref1["views_manifest_sha256"]
+    )
+
+    turn3 = await async_client.post(
+        root + "/turns",
+        headers=auth_headers_fixture,
+        json={
+            **base_turn,
+            "conversation_id": t2["conversation_id"],
+            "previous_assistant_id": t2["assistant_message_id"],
+            "reference": REFERENCE,
+        },
+    )
+    assert turn3.status_code == 201, turn3.text
+    t3 = turn3.json()
+    spec3 = (await test_session.get(ProjectSpec, UUID(t3["spec_id"]))).spec_json
+    assert spec3["brief_configuration"]["reference"]["archetype_id"] == "SC-1F-MUJI"
+    assert "selected_view_id" not in spec3["brief_configuration"]["reference"]
+
+    turn4 = await async_client.post(
+        root + "/turns",
+        headers=auth_headers_fixture,
+        json={
+            **base_turn,
+            "conversation_id": t3["conversation_id"],
+            "previous_assistant_id": t3["assistant_message_id"],
+            "reference": None,
+        },
+    )
+    assert turn4.status_code == 201, turn4.text
+    t4 = turn4.json()
+    spec4 = (await test_session.get(ProjectSpec, UUID(t4["spec_id"]))).spec_json
+    assert "reference" not in spec4.get("brief_configuration", {})
+
+    # 5. Server-side permission enforcement: outsider gets 404, sales member (read-only) gets 403
+    factory = async_sessionmaker(
+        bind=test_engine, class_=AsyncSession, expire_on_commit=False, autoflush=False
+    )
+    outsider_email = f"kaze_outsider_{_uuid.uuid4().hex[:8]}@scaffold-test.dev"
+    sales_email = f"kaze_sales_{_uuid.uuid4().hex[:8]}@scaffold-test.dev"
+    pw = "KazePass123!"
+    try:
+        async with factory() as s:
+            contractor_role = (
+                await s.execute(select(Role).where(Role.name == "Contractor"))
+            ).scalar_one()
+            outsider = User(
+                email=outsider_email,
+                password_hash=hash_password(pw),
+                display_name="Kaze Outsider",
+                is_active=True,
+                is_superuser=False,
+            )
+            sales = User(
+                email=sales_email,
+                password_hash=hash_password(pw),
+                display_name="Kaze Sales",
+                is_active=True,
+                is_superuser=False,
+            )
+            s.add_all([outsider, sales])
+            await s.flush()
+            s.add_all([
+                UserRole(user_id=outsider.id, role_id=contractor_role.id),
+                UserRole(user_id=sales.id, role_id=contractor_role.id),
+                ProjectMember(project_id=UUID(project["id"]), user_id=sales.id, role="sales"),
+            ])
+            await s.commit()
+
+        for email, expected_status in ((outsider_email, 404), (sales_email, 403)):
+            login = await async_client.post("/api/v1/auth/login", json={"email": email, "password": pw})
+            assert login.status_code == 200, login.text
+            headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+            p_resp = await async_client.post(
+                root + "/configuration-preview",
+                headers=headers,
+                json={"content": text, "fields": {}, "reference": kaze_view_09},
+            )
+            assert p_resp.status_code == expected_status, p_resp.text
+            t_resp = await async_client.post(
+                root + "/turns",
+                headers=headers,
+                json={**base_turn, "reference": kaze_view_09},
+            )
+            assert t_resp.status_code == expected_status, t_resp.text
+    finally:
+        async with factory() as s:
+            for email in (outsider_email, sales_email):
+                u = (await s.execute(select(User).where(User.email == email))).scalar_one_or_none()
+                if u is not None:
+                    await s.delete(u)
+            await s.commit()

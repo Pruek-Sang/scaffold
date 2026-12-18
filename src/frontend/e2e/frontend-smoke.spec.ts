@@ -525,7 +525,7 @@ test.describe("SCAFFOLD frontend smoke", () => {
     const calls = await mockScaffoldApi(page);
     await page.goto("/houses");
     const cards = page.locator("[data-house]");
-    await expect(cards).toHaveCount(12);
+    await expect(cards).toHaveCount(13);
     const dialog = page.getByRole("dialog");
     for (const card of await cards.all()) {
       await card.scrollIntoViewIfNeeded();
@@ -583,7 +583,7 @@ test.describe("SCAFFOLD frontend smoke", () => {
       await page.goto("/houses");
       const gallery = page.locator(".house-gallery");
       await expect(gallery).toHaveAttribute("data-theme", "day");
-      await expect(gallery.locator("[data-house]")).toHaveCount(12);
+      await expect(gallery.locator("[data-house]")).toHaveCount(13);
       await expect(gallery.locator(".house-expand").first()).toBeVisible();
       await expect(page.locator(".house-grid")).toHaveCSS("display", "grid");
       expect(await page.locator(".house-grid").evaluate(grid =>
@@ -627,7 +627,7 @@ test.describe("SCAFFOLD frontend smoke", () => {
     const calls = await mockScaffoldApi(page);
     await page.goto("/houses");
     const cards = page.locator("[data-house]");
-    await expect(cards).toHaveCount(12);
+    await expect(cards).toHaveCount(13);
     await expect(page.getByText("SC-2F-COMPACT")).toHaveCount(0);
     await cards.last().scrollIntoViewIfNeeded();
     await expect(cards.last().locator("img")).toHaveJSProperty("complete", true);
@@ -679,11 +679,81 @@ test.describe("SCAFFOLD frontend smoke", () => {
     release();
     await expect(first.getByText("ภาพไม่พร้อมใช้งาน")).toBeVisible();
     await expect(first.getByRole("button", { name: /เลือกภาพนี้/ })).toBeDisabled();
-    await expect(page.locator("[data-house]")).toHaveCount(12);
-    await page.route("**/archetypes/v1/manifest.json", route => fulfillJson(route, { catalog_version: "0" }));
+    await expect(page.locator("[data-house]")).toHaveCount(13);
+    await page.route("**/archetypes/v2/manifest.json", route => fulfillJson(route, { catalog_version: "0" }));
     await page.reload();
     await expect(page.getByRole("alert")).toContainText("เปิดคลังไม่ได้");
     await expect(page.getByRole("link", { name: "ข้ามไป Brief" })).toBeVisible();
+  });
+
+  test("gallery supports 9-view SC-2F-KAZE detail selection (view 09) through Brief draft and preview", async ({ page }) => {
+    const calls = await mockScaffoldApi(page);
+    await page.goto("/houses");
+    const kazeCard = page.locator('[data-house="SC-2F-KAZE"]');
+    await kazeCard.scrollIntoViewIfNeeded();
+    await expect(kazeCard).toBeVisible();
+    await kazeCard.getByRole("button", { name: /ดูภาพ/ }).click();
+    const preview = page.getByRole("dialog");
+    const viewButtons = preview.locator("[data-view-id]");
+    await expect(viewButtons).toHaveCount(9);
+    const order = await viewButtons.evaluateAll(nodes => nodes.map(el => el.getAttribute("data-view-id")));
+    expect(order).toEqual(["01", "02", "03", "06", "05", "04", "07", "08", "09"]);
+    await preview.locator('[data-view-id="09"]').click();
+    await expect(preview).toContainText("มุม 09");
+    await preview.getByRole("button", { name: /เลือกภาพนี้สำหรับ Brief/ }).click();
+    const chooseDialog = page.getByRole("dialog");
+    await expect(chooseDialog).toContainText("SC-2F-KAZE");
+    await expect(chooseDialog).toContainText("มุมที่เลือก: 09");
+    await chooseDialog.getByText(projectName, { exact: true }).click();
+    await expect(page).toHaveURL(/\/projects\/e2e-project\/brief$/);
+    const draft = page.getByRole("group", { name: "ภาพแนวคิดในร่าง" });
+    await expect(draft).toContainText("SC-2F-KAZE");
+    await expect(draft).toContainText("v2.0.0");
+    await expect(draft).toContainText("มุม 09");
+    const key = 'scaffold.house.v1.["user-e2e","e2e-project"]';
+    expect(await page.evaluate(k => JSON.parse(sessionStorage.getItem(k)!), key)).toEqual({
+      archetype_id: "SC-2F-KAZE",
+      catalog_version: "2.0.0",
+      visual_reference_status: "CONCEPT_REFERENCE_ONLY",
+      selected_view_id: "09",
+    });
+    let seenPreviewRef: unknown = null;
+    await page.route("**/configuration-preview", async route => {
+      seenPreviewRef = route.request().postDataJSON().reference;
+      await fulfillJson(route, {
+        rows: [], conflicts: [], unresolved: [], area: null,
+        review: {
+          required: 0, confirmed: [], draft: [], missing: [], questions: [], effects: [], preliminary: false,
+          reference: {
+            archetype_id: "SC-2F-KAZE",
+            catalog_version: "2.0.0",
+            selected_view_id: "09",
+            status: "CONCEPT_REFERENCE_ONLY",
+            pilot_layout_supported: false,
+            view_count: 9,
+          },
+        },
+      });
+    });
+    await page.getByRole("button", { name: "ปรับแบบด้วยการ์ด" }).click();
+    await expect.poll(() => seenPreviewRef).toEqual({
+      archetype_id: "SC-2F-KAZE",
+      catalog_version: "2.0.0",
+      selected_view_id: "09",
+    });
+    await page.getByRole("button", { name: "ยกเลิก" }).click();
+    await draft.getByLabel("เปลี่ยนมุมภาพอ้างอิง").selectOption("01");
+    await expect(draft).toContainText("มุม 01");
+    await draft.getByLabel("เปลี่ยนภาพแนวคิด").selectOption("SC-1F-MUJI");
+    await expect(draft).toContainText("SC-1F-MUJI");
+    expect(await page.evaluate(k => JSON.parse(sessionStorage.getItem(k)!), key)).toEqual({
+      archetype_id: "SC-1F-MUJI",
+      catalog_version: "1.0.1",
+      visual_reference_status: "CONCEPT_REFERENCE_ONLY",
+    });
+    await draft.getByRole("button", { name: "ล้างภาพ" }).click();
+    await expect(draft).toHaveCount(0);
+    expect(calls.filter(call => !call.startsWith("GET") && !call.endsWith("/auth/refresh"))).toEqual([]);
   });
 
   test("houses is optional, protected and read-only before project choice", async ({ page }) => {
