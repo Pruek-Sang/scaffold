@@ -843,6 +843,12 @@ async def _frame_readback(
     from tests.helpers.rf05_readback import read_pilot_coordination
 
     coordination = await read_pilot_coordination(test_session, run, pytestconfig) if fixed else None
+    if fixed:
+        from tests.helpers.rf05_readback import record_viewer_input
+
+        await record_viewer_input(
+            async_client, auth_headers_fixture, pytestconfig, project["id"], run["id"], data["spec_id"], case, canvas,
+        )
     pilot_evidence(pytestconfig, run, results, boq, mirror, study=True, coordination=coordination)
 
 

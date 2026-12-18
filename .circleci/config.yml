@@ -289,6 +289,9 @@ jobs:
             . .venv-ci/bin/activate
             export TMPDIR="$(mktemp -d)"
             export XDG_CACHE_HOME="$TMPDIR/cache"
+            if [ "$(git log -1 --format=%s)" = "ci: capture Three.js pilot views on main" ]; then
+              export RF05_VIEWER_EVIDENCE=1
+            fi
             python -u scratch/ci/full_matrix.py fast
       - store_test_results:
           path: _cb_live_report/matrix/fast
@@ -351,6 +354,39 @@ jobs:
           root: .
           paths:
             - _cb_live_report/matrix/full/*/*
+
+  # Optional review evidence. Reuse the four isolated Fast runs, never call a live gateway.
+  viewer-evidence:
+    docker:
+      - image: cimg/node:20.19
+    resource_class: medium
+    steps:
+      - checkout
+      - attach-reports
+      - restore_cache:
+          keys:
+            - fe-npm-v1-{{ checksum "src/frontend/package-lock.json" }}
+            - fe-npm-v1-
+      - restore_cache:
+          keys:
+            - chromium-v1-{{ arch }}-{{ checksum "src/frontend/package-lock.json" }}
+      - run:
+          name: Three.js evidence from isolated Canvas and BIM responses
+          command: |
+            set -euo pipefail
+            test "$(git rev-parse HEAD)" = "$CIRCLE_SHA1"
+            unset LIVE_API_URL LIVE_FRONTEND_URL PLAYWRIGHT_BASE_URL VITE_SCAFFOLD_API_BASE_URL
+            export CI=true SCAFFOLD_LIVE_E2E=0 SCAFFOLD_VISUAL_LIVE_GATE=0
+            export RF05_INPUT=/tmp/workspace/_cb_live_report/matrix/fast
+            export RF05_OUTPUT="$PWD/_viewer_evidence"
+            mkdir -p "$RF05_OUTPUT"
+            cd src/frontend
+            npm ci --no-audit --fund=false
+            npx playwright install --with-deps --only-shell chromium
+            npm run e2e -- e2e/viewer-evidence.spec.ts --project=chromium --workers=1 --retries=0 --reporter=list
+      - store_artifacts:
+          path: _viewer_evidence
+          destination: viewer
 
   # ── Stage 1B: Frontend Lint, Format, Type-Check, Vitest & Prod Build ──────
   frontend-verify-and-build:
@@ -1035,6 +1071,13 @@ workflows:
       - frontend-verify-and-build:
           requires:
             - verify-source
+
+      - viewer-evidence:
+          requires:
+            - fast-regression
+          filters: >-
+            pipeline.git.branch == "main" and
+            pipeline.git.commit.subject == "ci: capture Three.js pilot views on main"
 
       - gateway-docker-and-ephemeral-audit:
           requires:

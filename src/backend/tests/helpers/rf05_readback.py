@@ -108,6 +108,22 @@ def _prices(run, calculations, boq):
             "rows": register}
 
 
+async def record_viewer_input(client, headers, config, project, run, spec, case, canvas):
+    """Preserve the actual API payloads for an opt-in browser replay of synthetic runs."""
+    if os.getenv("CIRCLECI") != "true" or os.getenv("RF05_VIEWER_EVIDENCE") != "1":
+        return
+    response = await client.get(f"/api/v1/projects/{project}/design-runs/{run}/bim/scene.json", headers=headers)
+    assert response.status_code == 200, response.text[:300]
+    scene = response.json()
+    assert scene["project_id"] == str(project) == canvas["project_id"]
+    assert scene["lineage"]["design_run_id"] == run == canvas["run_id"]
+    assert scene["lineage"]["spec_id"] == str(spec)
+    path = Path(config.getoption("xmlpath")).resolve().parent / f"viewer-{case}.json"
+    with path.open("x", encoding="utf8") as stream:
+        json.dump({"source": os.environ["CIRCLE_SHA1"], "workflow": os.environ["CIRCLE_WORKFLOW_ID"],
+                   "case": case, "canvas": canvas, "scene": scene}, stream, allow_nan=False)
+
+
 def _pilot_views(config, scene, pilot):
     """Preserve matched camera parameters and PNGs from each independent database read."""
     if os.environ.get("CIRCLECI") != "true":
