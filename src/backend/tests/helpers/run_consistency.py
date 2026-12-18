@@ -278,7 +278,7 @@ async def check_run_outputs(client, headers, config, session, project, run, case
     if directory:
         with (directory / f"consistency-{case}.json").open("x", encoding="utf8") as out:
             json.dump({"source": os.environ["GITHUB_SHA"], "workflow": os.environ["GITHUB_RUN_ID"],
-                       "case": case, "run": run_id, "spec": run["spec_id"], "outputs": ledger}, out,
+                       "case": case, "run": run_id, "spec": viewer["lineage"]["spec_id"], "outputs": ledger}, out,
                       ensure_ascii=False, indent=1)
     return ledger
 
