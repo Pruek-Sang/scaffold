@@ -1,0 +1,317 @@
+name: SCAFFOLD
+run-name: SCAFFOLD · ${{ inputs.mode || 'fast' }} · ${{ github.ref_name }}
+on:
+  push:
+    branches-ignore: ['codex/phase28-engineer-ready-cad']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      mode:
+        type: choice
+        description: Full requires a manual main dispatch
+        required: true
+        default: fast
+        options: [fast, full]
+
+permissions:
+  contents: read
+
+# Do not cancel a release in flight. A new ordinary push cannot cancel any dispatch.
+concurrency:
+  group: scaffold-${{ github.event_name == 'workflow_dispatch' && 'dispatch' || github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
+
+env:
+  WEB_API_BASE_URL: https://scaffold-gateway-rc5mtgajza-as.a.run.app
+
+jobs:
+  verify-source:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      full: ${{ steps.check.outputs.full }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: check
+        env:
+          MODE: ${{ inputs.mode || 'fast' }}
+          VISIBILITY: ${{ github.event.repository.visibility }}
+        run: |
+          test "$GITHUB_REPOSITORY" = Pruek-Sang/scaffold
+          test "$VISIBILITY" = public
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          case "$MODE" in
+            fast) echo full=false >> "$GITHUB_OUTPUT" ;;
+            full)
+              test "$GITHUB_EVENT_NAME" = workflow_dispatch
+              test "$GITHUB_REF" = refs/heads/main
+              echo full=true >> "$GITHUB_OUTPUT" ;;
+            *) exit 1 ;;
+          esac
+          mkdir -p _cb_live_report
+          printf '%s\n' "$GITHUB_SHA" > _cb_live_report/source.sha
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: ci-${{ github.run_attempt }}-source
+          path: _cb_live_report
+          if-no-files-found: error
+          retention-days: 2
+
+  backend-lint-and-fast-tests:
+    needs: verify-source
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      FULL: ${{ needs.verify-source.outputs.full }}
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_DB: scaffold_ci
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d scaffold_ci"
+          --health-interval 5s --health-timeout 5s --health-retries 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Install test dependencies
+        run: python -m pip install -q -r src/backend/requirements.txt -r scratch/ci/requirements.txt
+      - run: bash scratch/ci/github/backend.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: ci-${{ github.run_attempt }}-backend
+          path: _cb_live_report
+          if-no-files-found: error
+          retention-days: 2
+
+  frontend-verify-and-build:
+    needs: verify-source
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - run: bash scratch/ci/github/frontend.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: ci-${{ github.run_attempt }}-frontend
+          path: _cb_live_report
+          if-no-files-found: error
+          retention-days: 2
+
+  gateway-docker-and-ephemeral-audit:
+    needs: verify-source
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      DEPLOY: ${{ inputs.mode == 'deploy' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: bash scratch/ci/github/gateway.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: ci-${{ github.run_attempt }}-gateway
+          path: |
+            _cb_live_report/02-live-27-audit.xml
+            _cb_live_report/stage4.exit
+            _cb_live_report/gateway-memory.txt
+          if-no-files-found: error
+          retention-days: 2
+
+  fast-regression:
+    name: fast-regression (${{ matrix.part }})
+    needs: verify-source
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2, 3]
+    env:
+      SCAFFOLD_NODE_INDEX: ${{ matrix.part }}
+      SCAFFOLD_NODE_TOTAL: ${{ strategy.job-total }}
+      OPENBLAS_NUM_THREADS: '1'
+      MKL_NUM_THREADS: '1'
+      OMP_NUM_THREADS: '1'
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_DB: scaffold_ci
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d scaffold_ci"
+          --health-interval 5s --health-timeout 5s --health-retries 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Install test dependencies
+        run: python -m pip install -q -r src/backend/requirements.txt -r scratch/ci/requirements.txt
+      - name: Select isolated Three.js evidence
+        run: echo 'RF05_VIEWER_EVIDENCE=1' >> "$GITHUB_ENV"
+      - name: Run Fast
+        run: |
+          export TMPDIR="$(mktemp -d)" SCAFFOLD_VERAPDF="$HOME/.cache/verapdf/installed/verapdf"
+          export XDG_CACHE_HOME="$TMPDIR/cache"
+          python -u scratch/ci/full_matrix.py fast
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: ci-${{ github.run_attempt }}-fast-${{ matrix.part }}
+          path: _cb_live_report
+          if-no-files-found: error
+          retention-days: 2
+
+  full-regression:
+    name: full-regression (${{ matrix.part }})
+    needs: verify-source
+    if: needs.verify-source.outputs.full == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 125
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2, 3]
+    env:
+      SCAFFOLD_NODE_INDEX: ${{ matrix.part }}
+      SCAFFOLD_NODE_TOTAL: ${{ strategy.job-total }}
+      OPENBLAS_NUM_THREADS: '1'
+      MKL_NUM_THREADS: '1'
+      OMP_NUM_THREADS: '1'
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_DB: scaffold_ci
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d scaffold_ci"
+          --health-interval 5s --health-timeout 5s --health-retries 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Install test dependencies
+        run: python -m pip install -q -r src/backend/requirements.txt -r scratch/ci/requirements.txt
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Install pinned PDF and workbook readers
+        run: |
+          python scratch/ci/install_verapdf.py --directory "$HOME/.cache/verapdf"
+          npm --prefix src/frontend ci --ignore-scripts --no-audit --fund=false
+      - name: Run Full and ROUND on separate databases
+        run: |
+          export TMPDIR="$(mktemp -d)" SCAFFOLD_VERAPDF="$HOME/.cache/verapdf/installed/verapdf"
+          export XDG_CACHE_HOME="$TMPDIR/cache"
+          python -u scratch/ci/full_matrix.py full
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: ci-${{ github.run_attempt }}-full-${{ matrix.part }}
+          path: _cb_live_report
+          if-no-files-found: error
+          retention-days: 2
+
+  viewer-evidence:
+    needs: fast-regression
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: ci-${{ github.run_attempt }}-fast-*
+          merge-multiple: true
+          path: _cb_live_report
+      - run: bash scratch/ci/github/viewer.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: viewer-${{ github.run_attempt }}
+          path: _viewer_evidence
+          retention-days: 5
+          if-no-files-found: error
+
+  master-red-ledger:
+    needs: [verify-source, backend-lint-and-fast-tests, frontend-verify-and-build, gateway-docker-and-ephemeral-audit, fast-regression, full-regression, viewer-evidence]
+    if: >-
+      !cancelled() && needs.verify-source.result == 'success' &&
+      needs.backend-lint-and-fast-tests.result == 'success' &&
+      needs.frontend-verify-and-build.result == 'success' &&
+      needs.gateway-docker-and-ephemeral-audit.result == 'success' &&
+      needs.fast-regression.result == 'success' && needs.viewer-evidence.result == 'success' &&
+      ((needs.verify-source.outputs.full == 'true' && needs.full-regression.result == 'success') ||
+       (needs.verify-source.outputs.full == 'false' && needs.full-regression.result == 'skipped'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      FULL: ${{ needs.verify-source.outputs.full }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: ci-${{ github.run_attempt }}-*
+          merge-multiple: true
+          path: _cb_live_report
+      - run: bash scratch/ci/github/ledger.sh
+      - run: cat _cb_live_report/master-summary.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: verdict-${{ github.run_attempt }}
+          path: |
+            _cb_live_report/master-summary.md
+            _cb_live_report/stage*.exit
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: env.FULL == 'true'
+        with:
+          name: full-receipt-${{ github.run_attempt }}
+          path: _cb_live_report/full-receipt.json
+          if-no-files-found: error
+          retention-days: 30

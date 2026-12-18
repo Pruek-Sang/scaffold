@@ -1,5 +1,11 @@
 # SCAFFOLD — Agent Constitution
 
+## Active CI policy · 2026-12-18 ICT · GitHub Actions
+
+The owner moved automated CI, CD and Live Test to standard GitHub-hosted Linux runners. This overrides every older CircleCI-only or Cloud Build instruction below and in earlier plans. Use .github/workflows/scaffold.yml. No local lint, tests, build, Docker workload or self-hosted runner. No deployment from push, PR or a generic Full request. Keep production strictly main-only and separately requested.
+
+Use Fast on push and the four Full + ROUND groups on main for closure. Require a successful GitHub Actions receipt bound to the tested tree, workflow run and attempt. Historical CircleCI receipts stay historical. Retain visual, engineering and production decisions separately, along with the existing DXF exclusion.
+
 ## PASS · 2026-12-17 ICT · #136 Lean and #137 CircleCI DONE
 
 [Main Full 56](https://app.circleci.com/workflow/2973da37-4e8e-4eb4-8b43-531983ac7d57) at 1c229195, 7/7 jobs. Receipts in scratch/ci/receipts/136.json and 137.json. Verified Fast 306, Full 2021, ROUND 45, Vitest 201 and browser 16. Two-house isolated gateway 92/92. Preserve the recovery archive in .tmp/lean-136-1217/. Current active queue and original failures are on ACTIVE_RELAY_BOARD.md. Keep DXF export callable and outside automated test and closure scope. Prior instructions below are historical where superseded.

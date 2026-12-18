@@ -1,10 +1,4 @@
-# CircleCI runs parallel isolated checks on ordinary pushes.
-# An exact main commit subject can explicitly request isolated Full without UI access.
-# For one main pipeline only, explicitly request run_onprod_livetest=true
-# to test the current deployment, or deploy_production=true for the canary,
-# post-deploy checks and rollback policy. Project-wide environment flags
-# cannot opt a push into production. Google Cloud Build remains paused.
-
+# Retained for historical receipt and parity checks. All execution moved to GitHub Actions.
 version: 2.1
 
 parameters:
@@ -1061,6 +1055,7 @@ jobs:
 
 workflows:
   scaffold-full-parity-pipeline:
+    when: false
     jobs:
       - verify-source
 

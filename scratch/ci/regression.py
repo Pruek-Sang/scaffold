@@ -304,7 +304,7 @@ def publish_summary(report: Path, tree: ET.ElementTree[ET.Element]) -> None:
             elif child.tag in ("error", "failure", "skipped"):
                 reason = signature(child.get("message", ""))
                 child.clear()
-                child.set("message", f"CircleCI failure signature {reason}")
+                child.set("message", f"GitHub Actions failure signature {reason}")
     tree.write(report, encoding="utf-8", xml_declaration=True)
 
 
@@ -362,7 +362,7 @@ def run_suite(
         )
     tree = ET.parse(report)
     verdict = check_round([report]) if action == "round" and part is None else None
-    if os.environ.get("CIRCLECI") == "true":
+    if os.environ.get("GITHUB_ACTIONS") == "true":
         publish_summary(report, tree)
     cases = list(tree.iter("testcase"))
     if locations.is_file():
@@ -406,12 +406,12 @@ def run_suite(
 
 def main() -> None:
     argparse.ArgumentParser(description=__doc__).error(
-        "Use CircleCI fast-regression or full-regression. Import the hosted receipt for closure."
+        "Use GitHub Actions fast-regression or full-regression. Import the hosted receipt for closure."
     )
 
 
 if __name__ == "__main__":
-    if sys.argv[1:] == ["hip"] and os.environ.get("CIRCLECI") == "true":
+    if sys.argv[1:] == ["hip"] and os.environ.get("GITHUB_ACTIONS") == "true":
         from full_matrix import full_environments, identity
 
         stamp = identity()
@@ -419,13 +419,13 @@ if __name__ == "__main__":
         local_database(5432, None)
         run_suite("migrate", output)
         # Exercise the secondary database on a normal main push before Full.
-        isolated = full_environments()["round"] if os.environ.get("CIRCLE_BRANCH") == "main" else None
+        isolated = full_environments()["round"] if os.environ.get("GITHUB_REF") == "refs/heads/main" else None
         run_suite("hip", output, env=isolated)
         if stamp != identity():
             raise RuntimeError("Source changed during HIP check")
         sys.exit(0)
     if sys.argv[1:2] == ["_worker"]:
-        if os.environ.get("CIRCLECI") != "true":
+        if os.environ.get("GITHUB_ACTIONS") != "true":
             main()
         part = int(sys.argv[4]) if len(sys.argv) == 5 else None
         sys.exit(offline_worker(sys.argv[2], Path(sys.argv[3]), part))

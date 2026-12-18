@@ -25,7 +25,7 @@ def test_all_cloudbuild_yamls_parse_cleanly_without_encoding_corruption() -> Non
         assert isinstance(parsed, dict) and parsed.get("steps"), f"Invalid YAML steps in {path.name}"
 
 
-def test_github_actions_has_zero_automatic_push_pr_or_schedule_triggers() -> None:
+def test_only_hosted_scaffold_verification_runs_automatically() -> None:
     for wf in sorted(GH_DIR.glob("*.yml")):
         parsed = yaml.safe_load(wf.read_text(encoding="utf-8"))
         # PyYAML parses bare `on:` as boolean True
@@ -36,10 +36,14 @@ def test_github_actions_has_zero_automatic_push_pr_or_schedule_triggers() -> Non
             trigger_names = set(triggers.keys())
         else:
             trigger_names = {str(triggers)}
-        forbidden = trigger_names & {"push", "pull_request", "schedule"}
+        if wf.name == "scaffold.yml":
+            assert trigger_names == {"push", "pull_request", "workflow_dispatch"}
+            assert parsed["permissions"] == {"contents": "read"}
+            continue
+        forbidden = trigger_names - {"workflow_dispatch"}
         assert not forbidden, (
             f"{wf.name} still has automatic GitHub Actions trigger(s) {forbidden}; "
-            "all automatic CI/CD/schedules must run on Google Cloud Build."
+            "only scaffold.yml can run automatic verification."
         )
 
 

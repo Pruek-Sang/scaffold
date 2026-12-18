@@ -110,7 +110,7 @@ def _prices(run, calculations, boq):
 
 async def record_viewer_input(client, headers, config, project, run, spec, case, canvas):
     """Preserve the actual API payloads for an opt-in browser replay of synthetic runs."""
-    if os.getenv("CIRCLECI") != "true" or os.getenv("RF05_VIEWER_EVIDENCE") != "1":
+    if os.getenv("GITHUB_ACTIONS") != "true" or os.getenv("RF05_VIEWER_EVIDENCE") != "1":
         return
     response = await client.get(f"/api/v1/projects/{project}/design-runs/{run}/bim/scene.json", headers=headers)
     assert response.status_code == 200, response.text[:300]
@@ -120,13 +120,13 @@ async def record_viewer_input(client, headers, config, project, run, spec, case,
     assert scene["lineage"]["spec_id"] == str(spec)
     path = Path(config.getoption("xmlpath")).resolve().parent / f"viewer-{case}.json"
     with path.open("x", encoding="utf8") as stream:
-        json.dump({"source": os.environ["CIRCLE_SHA1"], "workflow": os.environ["CIRCLE_WORKFLOW_ID"],
-                   "case": case, "canvas": canvas, "scene": scene}, stream, allow_nan=False)
+        json.dump({"source": os.environ["GITHUB_SHA"], "workflow": os.environ["GITHUB_RUN_ID"],
+                   "attempt": os.environ["GITHUB_RUN_ATTEMPT"], "case": case, "canvas": canvas, "scene": scene}, stream, allow_nan=False)
 
 
 def _pilot_views(config, scene, pilot):
     """Preserve matched camera parameters and PNGs from each independent database read."""
-    if os.environ.get("CIRCLECI") != "true":
+    if os.environ.get("GITHUB_ACTIONS") != "true":
         return {}
     from app.services.bim_lapin.preview_renderer import render_scene_preview_png
 
@@ -297,7 +297,7 @@ async def read_pilot_coordination(session, run, config):
         assert study["quantity_eligible"] is False and study["installation_status"] == "NEEDS_EVIDENCE"
         measured = study["review"]
         if measured["unresolved_axes"] or study["unresolved_risers"]:
-            if os.environ.get("CIRCLECI") == "true":
+            if os.environ.get("GITHUB_ACTIONS") == "true":
                 folder = Path(config.getoption("xmlpath")).resolve().parent
                 reasons = {"floors": list(study["designs"].values()), "axes": measured["unresolved_axes"],
                            "risers": study["unresolved_risers"]}
@@ -451,8 +451,8 @@ def pilot_evidence(config, run, calculations, boq, mirror, *, study=False, coord
     report = {
         "scope": "PRELIMINARY_FRAME_COMPARISON_ONLY", "run": run["id"], "spec": geometry["spec_id"],
         "version": snapshot["version"], "pilot": pilot, "layout_sha256": _hash(ledger),
-        "reference_sha256": brief["reference"]["image_sha256"], "source": os.getenv("CIRCLE_SHA1"),
-        "workflow": os.getenv("CIRCLE_WORKFLOW_ID"), "net_interior_m2": ledger["net_interior_m2"],
+        "reference_sha256": brief["reference"]["image_sha256"], "source": os.getenv("GITHUB_SHA"),
+        "workflow": os.getenv("GITHUB_RUN_ID"), "net_interior_m2": ledger["net_interior_m2"],
         "floors": [{key: f[key] for key in ("floor_number", "ffl_m", "areas_m2", "gross_m2", "rooms", "cuts")}
                    for f in floors],
         "civil": _check_structure(geometry["ancillary_geometry"], calculations["civil"]["civil_v2"]),
@@ -473,7 +473,7 @@ def pilot_evidence(config, run, calculations, boq, mirror, *, study=False, coord
         "schematic_missing_z": sum(row["missing_z"] for row in routes["rows"]
                                    if row["length_basis"] == "schematic_riser"),
     }
-    if os.environ.get("CIRCLECI") == "true":
+    if os.environ.get("GITHUB_ACTIONS") == "true":
         directory = Path(config.getoption("xmlpath")).resolve().parent
         side = "right" if mirror else "left"
         kind = "option" if study else "catalog"

@@ -1,0 +1,101 @@
+#!/usr/bin/env bash
+set -euo pipefail
+REPO_ROOT="$PWD"
+mkdir -p "$REPO_ROOT/_cb_live_report"
+rc=0
+
+echo "=== [1/4] Ruff (backend + ai + cloudbuild) ==="
+ruff check src/backend/app/ src/ai/ src/deploy/cloudbuild/ || rc=1
+
+echo "=== [2/4] Mypy (backend app) ==="
+(cd src/backend && mypy app/ --ignore-missing-imports) || rc=1
+
+echo "=== [3/4] XFail Budget Guard ==="
+python -c "
+import pathlib, re, yaml
+actual = sum(len(re.findall(r'@pytest\.mark\.xfail', p.read_text(encoding='utf-8', errors='ignore')))
+             for p in pathlib.Path('src/backend/tests').rglob('*.py'))
+data = yaml.safe_load(pathlib.Path('xfail_budget.yml').read_text(encoding='utf-8'))
+budget = int(data['budgets'][data['current_phase']]['max_xfail'])
+print(f'XFail markers: {actual} / budget {budget}')
+raise SystemExit(0 if actual <= budget else 1)
+" || rc=1
+
+python scratch/ci/ticket_gate.py check
+echo "=== [4/4] Lean High-Signal Contract & Release Suite ==="
+# On Full these unit contracts already run under the same conftest.
+# Standalone SLD exercises a separate --noconftest contract below.
+extra=(
+  tests/unit/test_list_exports_metadata_query.py
+  tests/unit/test_export_and_design_run_responsiveness.py
+  tests/unit/test_brief_conversation_concurrency.py
+  tests/unit/civil/test_civil_v2_benchmarks.py
+  tests/unit/bim_lapin/test_bim_lapin_bridge.py
+  tests/unit/bim_lapin/test_pilot_pipe_study.py
+  tests/unit/test_phase28i_site_frontage.py
+  tests/unit/test_phase28h_solar_boq_contract.py::test_boq_renderer_reports_quantity_trace_scope_from_frozen_run
+  tests/unit/test_phase28i_estimate_review.py
+  tests/unit/test_rag_brief_contract.py
+  tests/unit/test_phase28i_positive_brief_contract.py
+  tests/unit/test_phase14_price_and_opening_consistency.py
+  tests/unit/test_phase28i_coordination_closeout.py
+  tests/unit/test_phase28i_site_validation_workflow.py::test_explicit_setback_wins_over_inferred_alias
+)
+if [[ "$FULL" == true ]]; then
+  extra=()
+else
+  # Catch the four HIP API failures early on ordinary pushes only.
+  # Full owns these exact parameter IDs on all Full/Live/CD runs.
+  python -u scratch/ci/regression.py hip || rc=1
+fi
+cd src/backend
+PYTHONPATH="$REPO_ROOT" pytest -c pytest.ini -o addopts= \
+  ../../scratch/ci/test_regression.py \
+  ../../scratch/ci/test_full_matrix.py \
+  ../../scratch/ci/test_github.py \
+  "${extra[@]}" \
+  ../deploy/test/test_cloudbuild_reporter.py \
+  ../deploy/test/test_gcs_evidence_fallback.py \
+  ../deploy/test/test_cloud_run_release.py \
+  ../deploy/test/test_cloudbuild_cd_contract.py \
+  tests/db/test_ci_test_data_maintenance.py \
+  tests/calculators/test_wall_surface_takeoff.py \
+  tests/unit/test_canvas_cased_opening_circulation.py \
+  tests/unit/civil/test_civil_v2_documents_readback.py \
+  tests/unit/test_phase28i_ceiling_finish_source.py \
+  --deselect=tests/unit/test_phase28i_ceiling_finish_source.py::test_supplied_plain_finish_is_drawn_with_its_real_material_height_and_lineage \
+  --deselect=tests/unit/test_phase28i_ceiling_finish_source.py::test_primary_rcp_material_rows_are_actual_readable_paper_ink_inside_the_declared_band \
+  --deselect=tests/unit/test_phase28i_ceiling_finish_source.py::test_explicit_grid_has_exact_source_spacing_and_is_clipped_to_its_room \
+  --deselect=tests/unit/test_phase28i_ceiling_finish_source.py::test_mixed_floor_finish_gap_is_not_removed_for_the_unresolved_floor \
+  --deselect=tests/unit/test_phase28i_ceiling_finish_source.py::test_absent_finish_retains_real_gap_instead_of_inventing_a_unit_fixture_material \
+  --deselect=tests/unit/test_phase28i_ceiling_finish_source.py::test_device_inventory_without_room_source_cannot_resolve_the_finish_gap \
+  --deselect=tests/unit/test_phase28i_ceiling_finish_source.py::test_serialized_finish_schedule_truth_rejects_printed_mutations \
+  tests/unit/test_phase28i_elevation_pdf_contours.py \
+  tests/unit/test_pdf_ingetrazo_layout_quality.py \
+  tests/unit/test_phase28i_site_runtime_packaging.py \
+  tests/unit/test_preliminary_wall_catalog.py \
+  tests/unit/test_w1_03_stair_clearance_and_brief_notices.py \
+  tests/unit/test_phase1_coherence_gate.py \
+  tests/unit/test_w1_06_pdf_layout_polish.py \
+  tests/unit/test_lighting_rcp_source_parity.py \
+  --junitxml="$REPO_ROOT/_cb_live_report/01-backend-fast.xml" \
+  -v --tb=short || rc=1
+
+PYTHONPATH="$REPO_ROOT" pytest -c pytest.ini -o addopts= --noconftest \
+  tests/semantic/test_v1_1_catalog_guard.py \
+  tests/services/test_phase28i_report_sld_pdf.py \
+  --deselect=tests/services/test_phase28i_report_sld_pdf.py::test_actual_sld_contract_reserves_readable_summary_paper \
+  --deselect=tests/services/test_phase28i_report_sld_pdf.py::test_rendered_sld_a2_uses_declared_nts_with_a_fitted_viewport \
+  --deselect=tests/services/test_phase28i_report_sld_pdf.py::test_sld_a2_paper_approval_rejects_other_scopes \
+  --deselect=tests/services/test_phase28i_report_sld_pdf.py::test_actual_sld_cad_includes_source_grounding_and_real_power \
+  --deselect=tests/services/test_phase28i_report_sld_pdf.py::test_summary_cad_reader_rejects_altered_real_note_ink \
+  --deselect=tests/services/test_phase28i_report_sld_pdf.py::test_sld_limitation_header_has_its_own_measured_paper_band \
+  --deselect=tests/services/test_phase28i_report_sld_pdf.py::test_actual_sld_wire_checks_use_glyphs_not_blank_columns \
+  tests/services/test_phase28i_report_solar_sld.py \
+  tests/test_generators.py::TestStructuralCalcGenerator::test_generates_valid_pdf \
+  tests/test_generators.py::TestSLDGenerator \
+  --junitxml="$REPO_ROOT/_cb_live_report/01c-backend-catalog-sld.xml" \
+  -v --tb=short || rc=1
+
+printf '%s\n' "$rc" > "$REPO_ROOT/_cb_live_report/stage1.exit"
+exit "$rc"

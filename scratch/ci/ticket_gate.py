@@ -1,4 +1,4 @@
-"""Check CircleCI Full receipts for closing commits, including commits before a docs-only tip."""
+"""Check GitHub Actions Full receipts for closing commits, including commits before a docs-only tip."""
 
 from __future__ import annotations
 
@@ -16,6 +16,9 @@ LEGACY_CLOSURES = {
     "1e223cd6355609ac5ff27378e27e692f83715397",
     "ce97c35f3fde84e18f206aa17e5c5668c3a3d291",
 }
+CIRCLE_CLOSURE = "d178d74b4c48d91b2efd27300153bcbaf9035ee9"
+REPO = "Pruek-Sang/scaffold"
+WORKFLOW = ".github/workflows/scaffold.yml"
 SYNC = "codex/phase28-engineer-ready-cad"
 RECEIPTS = "scratch/ci/receipts"
 # Initial V1 coverage per suite. A large unrelated suite cannot hide a missing one.
@@ -70,9 +73,10 @@ def local_source() -> str:
         "src",
         "scratch/ci",
         ".circleci",
+        ".github",
     )
     if any(path and included(path) for path in [*dirty, *new.split("\0")]):
-        raise RuntimeError("Commit the source and request a CircleCI Full run before closing")
+        raise RuntimeError("Commit the source and request a GitHub Actions Full run before closing")
     return fingerprint("HEAD")
 
 
@@ -106,8 +110,9 @@ def verify(head: str) -> None:
             source = fingerprint(commit)
             validate(proof, ticket, source, legacy=commit in LEGACY_CLOSURES)
             if commit not in LEGACY_CLOSURES:
-                if proof.get("provider") != "circleci":
-                    raise RuntimeError("New closures require a CircleCI Full receipt")
+                expected = "circleci" if commit == CIRCLE_CLOSURE else "github-actions"
+                if proof.get("provider") != expected:
+                    raise RuntimeError("Only historical CircleCI evidence or a new GitHub Actions Full receipt is valid")
                 revision = proof["revision"]
                 if not re.fullmatch(r"[0-9a-f]{40}", revision):
                     raise ValueError("Invalid Full revision")
@@ -153,17 +158,23 @@ def validate_hosted(proof: dict, sha: str, source: str) -> None:
     sizes = proof.get("groups", [])
     counts = proof.get("counts", {})
     if (
-        proof.get("provider") != "circleci"
+        not (
+            (proof.get("provider") == "circleci"
+             and re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", proof.get("workflow", "")))
+            or (proof.get("provider") == "github-actions"
+                and proof.get("repository") == REPO and proof.get("path") == WORKFLOW
+                and re.fullmatch(r"[1-9][0-9]*", proof.get("workflow", ""))
+                and re.fullmatch(r"[1-9][0-9]*", proof.get("attempt", "")))
+        )
         or proof.get("revision") != sha
         or proof.get("source_sha256") != source
-        or not re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", proof.get("workflow", ""))
         or not re.fullmatch(r"[0-9a-f]{64}", proof.get("inventory", ""))
         or not isinstance(sizes, list) or len(sizes) != full_matrix.PARTS
         or not valid_groups(sizes, ("full", "round"), counts)
         or not valid_groups(proof.get("fast_groups"), ("fast",), counts)
         or counts.get("round_failures") != 0
     ):
-        raise ValueError("Invalid CircleCI Full receipt")
+        raise ValueError("Invalid hosted Full receipt")
     validate_counts(proof, source)
 
 
@@ -171,19 +182,62 @@ def emit_full(directory: Path, counts: dict[str, int], record: dict) -> None:
     import full_matrix
     import os
 
-    if os.environ["CIRCLE_BRANCH"] != "main":
+    if (os.environ.get("GITHUB_REF") != "refs/heads/main"
+            or os.environ.get("GITHUB_EVENT_NAME") != "workflow_dispatch"
+            or os.environ.get("GITHUB_WORKFLOW_REF") != f"{REPO}/{WORKFLOW}@refs/heads/main"):
         raise ValueError("Only main can issue Full receipts")
     stamp = full_matrix.identity()
     sha, source = stamp["sha"], stamp["source_sha256"]
     totals = {t: sum(g[t] for g in record["groups"]) for t in ("full", "round")}
     proof = {
-        **record, "provider": "circleci", "revision": sha, "workflow": stamp["workflow"],
+        **record, "provider": "github-actions", "repository": REPO,
+        "path": WORKFLOW, "attempt": stamp["attempt"], "revision": sha, "workflow": stamp["workflow"],
         "source_sha256": source,
         "counts": {**counts, **totals, "regressions": 0, "round_failures": 0},
     }
     validate_hosted(proof, sha, source)
     (directory / "full-receipt.json").write_text(json.dumps(proof, indent=2) + "\n", encoding="utf8")
-    print("CircleCI Full receipt", json.dumps(proof))
+    print("GitHub Actions Full receipt", json.dumps(proof))
+
+
+def verify_remote_receipt(proof: dict, revision: str) -> None:
+    """Match the exact main dispatch, attempt, jobs and unmodified uploaded artifact."""
+    from io import BytesIO
+    from zipfile import ZipFile
+
+    if proof.get("provider") != "github-actions":
+        raise RuntimeError("New receipts require GitHub Actions")
+    run_id, attempt = proof["workflow"], proof["attempt"]
+    if any(not re.fullmatch(r"[1-9][0-9]*", x) for x in (run_id, attempt)):
+        raise RuntimeError("Invalid workflow run or attempt")
+    api = f"repos/{REPO}/actions"
+
+    def fetch(path: str) -> bytes:
+        return subprocess.check_output(["gh", "api", f"{api}/{path}"])
+
+    base = f"runs/{run_id}"
+    run = json.loads(fetch(base))
+    if (run.get("head_sha") != revision or run.get("head_branch") != "main"
+            or run.get("head_repository", {}).get("full_name") != REPO
+            or run.get("path") != WORKFLOW or run.get("event") != "workflow_dispatch"
+            or str(run.get("run_attempt")) != attempt or run.get("conclusion") != "success"):
+        raise RuntimeError("Not a completed successful main dispatch for this checkout")
+    jobs = json.loads(fetch(f"{base}/attempts/{attempt}/jobs?per_page=100"))
+    required = {
+        "verify-source", "backend-lint-and-fast-tests", "frontend-verify-and-build",
+        "gateway-docker-and-ephemeral-audit", "master-red-ledger", "viewer-evidence",
+        *(f"{tier}-regression ({index})" for tier in ("fast", "full") for index in range(4)),
+    }
+    successful = {job["name"] for job in jobs["jobs"] if job["conclusion"] == "success"}
+    if len(jobs["jobs"]) != jobs["total_count"] or not required <= successful:
+        raise RuntimeError("Missing required GitHub jobs on this attempt")
+    artifacts = json.loads(fetch(f"{base}/artifacts?name=full-receipt-{attempt}"))
+    matches = [a for a in artifacts["artifacts"] if a["name"] == f"full-receipt-{attempt}" and not a["expired"]]
+    if len(matches) != 1:
+        raise RuntimeError("Expected one current main receipt artifact")
+    with ZipFile(BytesIO(fetch(f"artifacts/{int(matches[0]['id'])}/zip"))) as archive:
+        if archive.namelist() != ["full-receipt.json"] or json.loads(archive.read("full-receipt.json")) != proof:
+            raise RuntimeError("Receipt differs from the uploaded evidence")
 
 
 def import_full(path: Path, ticket: int) -> None:
@@ -192,22 +246,7 @@ def import_full(path: Path, ticket: int) -> None:
     revision = git("rev-parse", "HEAD")
     proof = json.loads(path.read_text(encoding="utf8"))
     validate_hosted(proof, revision, source)
-    # Reject partial results from failed workflows, including failed final gates.
-    statuses = json.loads(subprocess.check_output([
-        "gh", "api", f"repos/Pruek-Sang/scaffold/commits/{revision}/statuses?per_page=100"
-    ]))
-    prefix = f"https://app.circleci.com/workflow/{proof['workflow']}/job/"
-    jobs = {}
-    for status in statuses:
-        if (status.get("target_url") or "").startswith(prefix):
-            name = status["context"].split(": ")[-1]
-            jobs.setdefault(name, status["state"])
-    required = {
-        "verify-source", "backend-lint-and-fast-tests", "frontend-verify-and-build",
-        "gateway-docker-and-ephemeral-audit", "fast-regression", "full-regression", "master-red-ledger",
-    }
-    if not required <= jobs.keys() or set(jobs.values()) != {"success"}:
-        raise RuntimeError("Verify all CircleCI jobs on the same successful Full workflow")
+    verify_remote_receipt(proof, revision)
     if git("rev-parse", "HEAD") != revision or local_source() != source:
         raise RuntimeError("Checkout changed during receipt verification")
     target = ROOT / RECEIPTS / f"{ticket}.json"

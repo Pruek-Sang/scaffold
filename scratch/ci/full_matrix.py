@@ -1,4 +1,4 @@
-"""Plan and audit disjoint CircleCI regression groups with a database per executor."""
+"""Plan and audit disjoint GitHub Actions regression groups with a database per executor."""
 
 from __future__ import annotations
 
@@ -133,13 +133,18 @@ class Execution:
 
 
 def identity() -> dict:
-    sha = os.environ["CIRCLE_SHA1"]
-    workflow = os.environ["CIRCLE_WORKFLOW_ID"]
-    if (os.environ.get("CIRCLECI") != "true" or not re.fullmatch(r"[0-9a-f]{40}", sha)
-            or not re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", workflow)
+    sha = os.environ.get("GITHUB_SHA", "")
+    workflow = os.environ.get("GITHUB_RUN_ID", "")
+    attempt = os.environ.get("GITHUB_RUN_ATTEMPT", "")
+    if (os.environ.get("GITHUB_ACTIONS") != "true"
+            or os.environ.get("GITHUB_REPOSITORY") != "Pruek-Sang/scaffold"
+            or os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted"
+            or not re.fullmatch(r"[0-9a-f]{40}", sha)
+            or not re.fullmatch(r"[1-9][0-9]*", workflow)
+            or not re.fullmatch(r"[1-9][0-9]*", attempt)
             or git("rev-parse", "HEAD") != sha or git("diff", "--name-only", "HEAD")):
-        raise ValueError("Unexpected workflow or tracked sources")
-    return {"sha": sha, "workflow": workflow, "source_sha256": fingerprint(sha)}
+        raise ValueError("Unexpected GitHub workflow or tracked sources")
+    return {"sha": sha, "workflow": workflow, "attempt": attempt, "source_sha256": fingerprint(sha)}
 
 
 def full_environments() -> dict[str, dict[str, str]]:
@@ -147,8 +152,8 @@ def full_environments() -> dict[str, dict[str, str]]:
     import psycopg2
     import regression
 
-    if os.environ.get("CIRCLECI") != "true" or os.environ.get("CIRCLE_BRANCH") != "main":
-        raise ValueError("Only create the second test database on CircleCI main")
+    if os.environ.get("GITHUB_ACTIONS") != "true" or os.environ.get("GITHUB_REF") != "refs/heads/main":
+        raise ValueError("Only create the second test database on GitHub Actions main")
     conn = psycopg2.connect(
         host="127.0.0.1", port=5432, dbname="postgres", user="postgres",
         gssencmode="disable", connect_timeout=5,
@@ -191,10 +196,10 @@ def run_node(mode: str) -> None:
     import regression
 
     stamp = identity()
-    index = int(os.environ["CIRCLE_NODE_INDEX"])
-    if int(os.environ["CIRCLE_NODE_TOTAL"]) != PARTS or index not in range(PARTS):
+    index = int(os.environ["SCAFFOLD_NODE_INDEX"])
+    if int(os.environ["SCAFFOLD_NODE_TOTAL"]) != PARTS or index not in range(PARTS):
         raise ValueError("Expected four isolated executors")
-    if mode == "full" and os.environ["CIRCLE_BRANCH"] != "main":
+    if mode == "full" and os.environ["GITHUB_REF"] != "refs/heads/main":
         raise ValueError("Full requires main")
     directory = ROOT / "_cb_live_report" / "matrix" / mode / str(index)
     directory.mkdir(parents=True, exist_ok=False)

@@ -6,7 +6,7 @@ import { Box3, PerspectiveCamera, Vector3 } from "three";
 import type { Scene } from "../src/components/Viewer3D/scene";
 import type { CanvasDataDTO } from "../src/services/scaffoldApi";
 
-// Only the isolated CircleCI job supplies these synthetic, same-workflow responses.
+// Only the isolated GitHub Actions job supplies these synthetic, same-workflow responses.
 // No scene construction or second renderer in this test.
 const input = process.env.RF05_INPUT;
 const output = process.env.RF05_OUTPUT;
@@ -27,9 +27,12 @@ if (input && output) {
       );
       expect(paths).toHaveLength(1);
       const file = await readFile(join(input, paths[0]!));
-      const { source, workflow, canvas, scene } = JSON.parse(file.toString());
-      expect(source).toBe(process.env.CIRCLE_SHA1);
-      expect(workflow).toBe(process.env.CIRCLE_WORKFLOW_ID);
+      const { source, workflow, attempt, canvas, scene } = JSON.parse(
+        file.toString(),
+      );
+      expect(source).toBe(process.env.GITHUB_SHA);
+      expect(workflow).toBe(process.env.GITHUB_RUN_ID);
+      expect(attempt).toBe(process.env.GITHUB_RUN_ATTEMPT);
       const project = scene.project_id;
       const run = scene.lineage.design_run_id;
       expect(canvas.project_id).toBe(project);
