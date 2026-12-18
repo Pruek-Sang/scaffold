@@ -1,14 +1,16 @@
-# BLOCKED · Handoff สำหรับผู้พัฒนาและผู้ตรวจ CP0
+# BLOCKED · Handoff หลังตรวจ CP0–CP13 รอบแรก
 
-18 ธ.ค. 2569 ICT · แผนพร้อมเริ่ม CP0 · [บอร์ดกลาง](../ACTIVE_RELAY_BOARD.md#muji-relay) · [JSON](../ACTIVE_RELAY_BOARD.json) · [คัดลอก Prompt](PROMPT_CP0.md) · [ใบส่งครั้งแรก](../../../../.planning/phases/28-engineer-ready-cad-cross-artifact/muji-relay/cp0/r01/REVIEW_PACKET.md)
+18 ธ.ค. 2569 ICT · [ผลตรวจรวม](../../../../.planning/phases/28-engineer-ready-cad-cross-artifact/muji-relay/LEAD_REVIEW_20261218.md) · [บอร์ดกลาง](../ACTIVE_RELAY_BOARD.md#muji-relay) · [JSON](../ACTIVE_RELAY_BOARD.json) · [สรุปผู้พัฒนา](../../../../.planning/phases/28-engineer-ready-cad-cross-artifact/muji-relay/MORNING_HANDOFF_20261218.md)
 
-**จุดรับงาน** เปิด `S:/Linux_Work/SCAFFOLD_canvas_detail` บน main อ่าน [AGENTS](../../../../AGENTS.md) → [ทางเข้าหลัก](../../../../00_START_HERE_RF05.md) → บอร์ดกับ `owner_handoff.implementation_review` ใน JSON → [แผน](IMPLEMENT_PLAN.md#cp0) → [ผลตรวจตั้งต้น](../../../../.planning/phases/28-engineer-ready-cad-cross-artifact/muji-relay/cp0/BASELINE_REVIEW.md) → [R1–R5](../../../../.planning/phases/28-engineer-ready-cad-cross-artifact/muji-relay/cp0/ACCEPTANCE_CONTRACT.md) ตรวจ HEAD กับ diff อีกครั้งก่อนเขียน
+**เริ่มที่ CP1/r02** เปิด `S:/Linux_Work/SCAFFOLD_canvas_detail` บน main ตรวจ HEAD และ diff ก่อนเขียน ทวน [ข้อ A1–A3](../../../../.planning/phases/28-engineer-ready-cad-cross-artifact/muji-relay/cp1/r01/LEAD_REVIEW.md) กับ [แผน](IMPLEMENT_PLAN.md#cp1) แล้วทวน [ข้อ L1–L4](../../../../.planning/phases/28-engineer-ready-cad-cross-artifact/muji-relay/cp2/r01/LEAD_REVIEW.md) แยกชุดส่งแก้ต่อ CP คงกรอบเดิมและรอบ r01 ไว้ ห้ามนำภาพจัดห้องที่เว้นช่องเปิดว่างไปยืนยันการใช้งาน
+
+**CP0 รับแล้วในขอบเขต Backend** [ผล R1–R5](../../../../.planning/phases/28-engineer-ready-cad-cross-artifact/muji-relay/cp0/r01/LEAD_REVIEW.md) · [สี่ Run ที่ตรวจใหม่](../../../../.planning/phases/28-engineer-ready-cad-cross-artifact/muji-relay/cp3_cp5/r01/LEAD_REVIEW.md) · ข้อมูลและคำสั่ง CP0 ด้านล่างเก็บเป็นประวัติของรอบแรก
 
 **ฝากไว้ที่ CP5** [สรุปหลักฐานและลำดับตรวจราคา](cp5/CP5_PRICE_REVIEW.md) รวม JSON และ CSV ที่ใช้ต่อได้จาก checkout นี้ ให้ยึด [P1–P7](BOQ_PRICE_TRACE.md) ตรวจสี่ Run และลงผลแยกรอบเมื่อถึง C045–C046 ห้ามรวมงานแก้ราคาเข้ากับ CP0
 
 **รุ่นตั้งต้นก่อนชุดเอกสาร** เครื่องและ GitHub main อยู่ที่ [cc06d81e](https://github.com/Pruek-Sang/scaffold/commit/cc06d81ee620c2a64766fb797f2b44298abdcf6b) งาน [Backend](https://app.circleci.com/workflow/6ebf3eef-1ff6-427d-8eed-313fa507f33a/job/c57809c1-6320-48f3-8540-457fb56b4afb) ล้มเหลว งานตรวจอีก 4 สถานะที่ GitHub แสดงผ่านแล้ว ผล Full ของ `81aaef7d` ใช้เฉพาะรุ่นเดิม บันทึก Obsidian และ Handoff วันที่ 17 ธ.ค. ที่ `ec280df2` มาก่อนการแก้ชุดศึกษา XYZ สอง commit
 
-## ครั้งแรกทำตรงไหน
+## ประวัติการส่ง CP0/r01
 
 1. **เปิด job ที่ตก** ระบุ log และ SHA จริง ตรวจ [จุดเรียกและชนิดตัวเลข](../../../backend/app/services/bim_lapin/pilot_pipe_study.py#L125-L172) ทวนชนิด XYZ ที่มีอยู่ก่อนแก้ อย่าสร้างตัวหาระยะใหม่
 2. **ตรวจว่า test จับผิดได้** อ่าน [unit test](../../../backend/tests/unit/bim_lapin/test_pilot_pipe_study.py#L61-L78) คู่กับ [readback](../../../backend/tests/helpers/rf05_readback.py#L198-L203) ถ้าเอาคู่เป้าหมายออกแล้วยังผ่านจากคู่อื่น แสดงว่ายังตรวจไม่ตรงจุด ดูโจทย์บวกและลบใน R1–R5
@@ -33,7 +35,7 @@
 
 ตรวจ GitHub วันที่ 18 ธ.ค. 2569 พบ [#131](https://github.com/Pruek-Sang/scaffold/issues/131), [#138](https://github.com/Pruek-Sang/scaffold/issues/138), [#132](https://github.com/Pruek-Sang/scaffold/issues/132), [#133](https://github.com/Pruek-Sang/scaffold/issues/133), [#134](https://github.com/Pruek-Sang/scaffold/issues/134) และ [#135](https://github.com/Pruek-Sang/scaffold/issues/135) ยังเปิด เพิ่ม [#139](https://github.com/Pruek-Sang/scaffold/issues/139) จัดห้อง CP2, [#140](https://github.com/Pruek-Sang/scaffold/issues/140) เส้นทางราคา CP5 และ [#141](https://github.com/Pruek-Sang/scaffold/issues/141) ทดลองบริษัท CP11 รวมปิด 9/18 ใบ งานเดิม 37/61 รูปทรง 0/12 แบบ
 
-**การส่งต่อ CP0** ส่งคำสั่งผู้พัฒนาแล้ว รอ diff กับ Walkthrough ตรวจ R1–R5 แยกจากสถานะผ่าน ผู้ประสานงานรับผิดชอบ GitHub และการส่ง CircleCI งด Live, Deploy และ Google Cloud Build ดู [เส้นทางปล่อยระบบเมื่อได้รับสิทธิ์](IMPLEMENT_PLAN.md#8-หลักฐานและ-checkpoint-สำหรับส่งต่องาน)
+**การส่งต่อปัจจุบัน** ใช้ผล Lead Review ด้านบนและสถานะในบอร์ดกลาง งานอัตโนมัติใช้ CircleCI เท่านั้น งด Live, Deploy และ Google Cloud Build
 
 ## กันสับสนเรื่อง Run
 

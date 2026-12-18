@@ -3,13 +3,13 @@
 <a id="rf05-handoff"></a>
 <a id="muji-relay"></a>
 
-## MUJI · เริ่ม CP0 ที่ #131 ก่อนรับกรอบ #138
+## MUJI · ส่งแก้ CP1 ที่ #138 ร่วม #131 C038
 
-**BLOCKED · 18 ธ.ค. 2569** [Backend](https://app.circleci.com/workflow/6ebf3eef-1ff6-427d-8eed-313fa507f33a/job/c57809c1-6320-48f3-8540-457fb56b4afb) ที่ [cc06d81e](https://github.com/Pruek-Sang/scaffold/commit/cc06d81ee620c2a64766fb797f2b44298abdcf6b) ยังตก · ใบส่ง CP0/r01 เป็นฉบับร่าง ยังไม่มีรุ่นแก้ส่งตรวจ · ปิด 9/18 ใบ งานเดิม 37/61 รูปทรง 0/12 แบบ
+**BLOCKED · 18 ธ.ค. 2569** [ผลตรวจ CP0–13](../../../.planning/phases/28-engineer-ready-cad-cross-artifact/muji-relay/LEAD_REVIEW_20261218.md) · ผ่าน 1 จุด ส่งแก้ 4 จุด รอหลักฐานหรือขั้นก่อนหน้า 9 จุด ยังปิดเพิ่มไม่ได้ คง 9/18 ใบ งานเดิม 37/61 รูปทรง 0/12 แบบ
 
-**เริ่มงาน** [คัดลอก Prompt](muji-relay/PROMPT_CP0.md) → [Handoff](muji-relay/HANDOFF.md) → [ข้อค้นพบ CP0](../../../.planning/phases/28-engineer-ready-cad-cross-artifact/muji-relay/cp0/BASELINE_REVIEW.md) → [เกณฑ์ R1–R5](../../../.planning/phases/28-engineer-ready-cad-cross-artifact/muji-relay/cp0/ACCEPTANCE_CONTRACT.md) → [ใบส่งงานรอบแรก](../../../.planning/phases/28-engineer-ready-cad-cross-artifact/muji-relay/cp0/r01/REVIEW_PACKET.md)
+**เริ่มต่อที่ CP1/r02** [แก้กล้องและชายคา](../../../.planning/phases/28-engineer-ready-cad-cross-artifact/muji-relay/cp1/r01/LEAD_REVIEW.md) → [ตรวจเขตแก้ห้องและประตูจริง](../../../.planning/phases/28-engineer-ready-cad-cross-artifact/muji-relay/cp2/r01/LEAD_REVIEW.md) → [ทวน 36 ช่องและ 17 จุดทดลอง](../../../.planning/phases/28-engineer-ready-cad-cross-artifact/muji-relay/cp3_cp5/r01/LEAD_REVIEW.md) · [Handoff](muji-relay/HANDOFF.md)
 
-**ส่งคำสั่ง CP0 แล้ว · 18 ธ.ค. 2569** ผู้พัฒนาเริ่มจาก #131/C044 เขียนโค้ดและชุดทดสอบ ส่ง diff และ Walkthrough รอผล R1–R5 ก่อน CP1 ยังไม่มีคำตัดสินผ่าน ผู้ตรวจหลักประสาน GitHub และ CircleCI
+**รับ CP0 เฉพาะ R1–R5** [คำตัดสิน](../../../.planning/phases/28-engineer-ready-cad-cross-artifact/muji-relay/cp0/r01/LEAD_REVIEW.md) · [โค้ด b664f3b1](https://app.circleci.com/workflow/db3b5b94-69dd-4669-81d7-36cde8f86dba) Fast 340/340 · [เอกสาร 44163657](https://app.circleci.com/workflow/acd1f51e-6c13-4db0-84e5-0f7e76508da9) 6/6 · ยังไม่มีใบรับ Full + ROUND ตรงรุ่นสำหรับปิดใบ C044 ยังเปิด
 
 | ใบเสริมที่เปิดใหม่ | รับงานจาก | ส่งหลักฐานให้ |
 |---|---|---|

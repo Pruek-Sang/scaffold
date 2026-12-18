@@ -1,6 +1,6 @@
 # SCAFFOLD · เริ่มที่นี่ก่อนรับงาน #131 และ #138
 
-**18 ธ.ค. 2569 · เปิด [บอร์ดกลาง MUJI](src/docs/outputs/ACTIVE_RELAY_BOARD.md#muji-relay) ก่อน** · #131 และ #138 ยังเปิด เริ่ม [Implement Plan CP0–CP13](src/docs/outputs/muji-relay/IMPLEMENT_PLAN.md) ที่ CP0 แก้ผล Backend ก่อน C038 · [Prompt ผู้พัฒนา](src/docs/outputs/muji-relay/PROMPT_CP0.md) · [Handoff และ Run เดิม](src/docs/outputs/muji-relay/HANDOFF.md) · [ผู้ตรวจทุก CP](src/docs/outputs/muji-relay/REVIEW_GUIDE.md)
+**18 ธ.ค. 2569 · เปิด [บอร์ดกลาง MUJI](src/docs/outputs/ACTIVE_RELAY_BOARD.md#muji-relay) ก่อน** · [ผลตรวจ CP0–CP13](.planning/phases/28-engineer-ready-cad-cross-artifact/muji-relay/LEAD_REVIEW_20261218.md) รับ CP0 เฉพาะ Backend ให้เริ่มแก้ [CP1/r02 ของ #138 และ #131 C038](.planning/phases/28-engineer-ready-cad-cross-artifact/muji-relay/cp1/r01/LEAD_REVIEW.md) · [แผน](src/docs/outputs/muji-relay/IMPLEMENT_PLAN.md#cp1) · [Handoff](src/docs/outputs/muji-relay/HANDOFF.md) · [ผู้ตรวจทุก CP](src/docs/outputs/muji-relay/REVIEW_GUIDE.md)
 
 **ฐานเดิม 17 ธ.ค.** [Walkthrough ก่อน push](src/docs/outputs/RF05_C038_LOCAL_WALKTHROUGH_20261217.md) เก็บไว้เทียบประวัติ ดูสถานะใหม่ใน `owner_handoff.implementation_review` ของ [JSON](src/docs/outputs/ACTIVE_RELAY_BOARD.json)
 
