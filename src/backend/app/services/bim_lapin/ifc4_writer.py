@@ -273,6 +273,34 @@ class _StepBuilder:
         )
         return self.multi_solid_shape(context_id, solids)
 
+    def round_window_shape(
+        self, context_id: int, diameter_m: float, frame_m: float, wall_thickness_m: float,
+    ) -> int:
+        """Build a round light, its ring frame and the four opaque corners of a square opening."""
+        radius = diameter_m / 2
+        if not 0 < frame_m < radius:
+            raise ValueError("Invalid circular infill dimensions")
+
+        def through_wall(profile: int, depth: float, style_key: str) -> int:
+            origin, normal, right = self.pt3(0.0, -depth / 2, radius), self.dir3(0.0, 1.0, 0.0), self.dir3(1.0, 0.0, 0.0)
+            axis = self.add(f"IFCAXIS2PLACEMENT3D(#{origin},#{normal},#{right})")
+            solid = self.add(f"IFCEXTRUDEDAREASOLID(#{profile},#{axis},#{self.dir3(0.0, 0.0, 1.0)},{depth:.4f})")
+            self.style_item(solid, style_key)
+            return solid
+
+        solids = [
+            through_wall(self.add(f"IFCCIRCLEPROFILEDEF(.AREA.,$,$,{radius - frame_m:.4f})"), 0.015, "glass"),
+            through_wall(self.add(f"IFCCIRCLEHOLLOWPROFILEDEF(.AREA.,$,$,{radius:.4f},{frame_m:.4f})"), 0.10, "frame"),
+        ]
+        for sx, sz in ((1, 1), (-1, 1), (-1, -1), (1, -1)):
+            arc = [(sx * radius * math.cos(step * math.pi / 32), sz * radius * math.sin(step * math.pi / 32))
+                   for step in range(16, -1, -1)]
+            points = [self.pt2(x, z) for x, z in [(sx * radius, sz * radius), *arc]]
+            curve = self.add("IFCPOLYLINE((" + ",".join(f"#{i}" for i in [*points, points[0]]) + "))")
+            solids.append(through_wall(
+                self.add(f"IFCARBITRARYCLOSEDPROFILEDEF(.AREA.,$,#{curve})"), wall_thickness_m, "wall_ext"))
+        return self.multi_solid_shape(context_id, solids)
+
     def door_shape(
         self,
         context_id: int,
@@ -614,11 +642,17 @@ def render_ifc4_step(scene: dict[str, Any]) -> str:
         frame_m = float(op.get("frame_face_m", 0.045 if kind == "window" else 0.05))
         if kind == "window":
             panels = int(op.get("panel_count", 2))
-            fill_shape = b.window_shape(geom_ctx, float(op["width_m"]), float(op["height_m"]), frame_m, panels)
+            subtype = str(op.get("opening_subtype") or "")
+            if subtype == "fixed_circular_infill":
+                panels = 1
+                fill_shape = b.round_window_shape(
+                    geom_ctx, float(op["width_m"]), frame_m, float(op["wall_thickness_m"]))
+            else:
+                fill_shape = b.window_shape(geom_ctx, float(op["width_m"]), float(op["height_m"]), frame_m, panels)
             part_enum = _window_partition_enum(panels)
             el_ent = b.add(
                 f"IFCWINDOW('{b.guid('win:' + op['id'])}',#{owner},{_step_str(op['code'])},"
-                f"$,$,#{fill_pl},#{fill_shape},$,{float(op['height_m']):.4f},{float(op['width_m']):.4f},.WINDOW.,.{part_enum}.,$)"
+                f"$,{_step_str(subtype) if subtype else '$'},#{fill_pl},#{fill_shape},$,{float(op['height_m']):.4f},{float(op['width_m']):.4f},.WINDOW.,.{part_enum}.,$)"
             )
         else:
             fill_shape = b.door_shape(

@@ -542,7 +542,8 @@ class ElevationGenerator(BaseGenerator):
                         ab = aperture.bounds
                         cx_mm = (ab[0] + ab[2]) / 2.0
                         cz_mm = (ab[1] + ab[3]) / 2.0
-                        rad_mm = min(ab[2] - ab[0], ab[3] - ab[1]) * 0.40
+                        # The 3D model and IFC use the same full rough-opening diameter.
+                        rad_mm = min(ab[2] - ab[0], ab[3] - ab[1]) / 2
                         if rad_mm > 20.0:
                             canvas.setStrokeGray(0.15)
                             canvas.setLineWidth(.20 * mm)

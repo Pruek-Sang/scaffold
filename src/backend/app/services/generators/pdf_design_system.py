@@ -1763,7 +1763,7 @@ def draw_door_window_elevation_cards(
             c.setFillColor(SURFACE_ZEBRA)
             c.rect(ex, ey, ew, eh, fill=1, stroke=1)
             c.setFillColor(ARCH_GLASS_FILL)
-            c.circle(ex + ew / 2.0, ey + eh / 2.0, min(ew, eh) * 0.40, fill=1, stroke=1)
+            c.circle(ex + ew / 2.0, ey + eh / 2.0, min(ew, eh) / 2, fill=1, stroke=1)
         else:
             c.setFillColor(ARCH_GLASS_FILL if otype == "window" else SURFACE_ZEBRA)
             c.rect(ex, ey, ew, eh, fill=1, stroke=1)

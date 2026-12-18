@@ -2209,6 +2209,8 @@ async def test_sc_muji_pilot(test_session, test_project, test_spec_1floor, mirro
     assert {str(o.id) for o in restored.openings} == {
         c["opening_id"] for c in after["floors"][0]["cuts"]
     }
+    from app.services.bim_lapin import render_ifc4_step
+
     scene = compile_bim_3d_scene(
         design_run_id=str(run_id),
         project_name=test_project.name,
@@ -2252,6 +2254,10 @@ async def test_sc_muji_pilot(test_session, test_project, test_spec_1floor, mirro
         "frame",
         "glass",
     }
+    ifc = render_ifc4_step(scene)
+    assert ifc.count("IFCWINDOW('") == sum(o["opening_type"] == "window" for o in scene["openings"])
+    assert ifc.count(",'fixed_circular_infill',") == 1
+    assert ifc.count("IFCCIRCLEPROFILEDEF(") == ifc.count("IFCCIRCLEHOLLOWPROFILEDEF(") == 1
     for tris, _, _ in _round_infill(fixed, 1.35):
         assert all(p[2] <= 1.350001 for tri in tris for p in tri)
     for op in restored.openings:
