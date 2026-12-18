@@ -1786,34 +1786,51 @@ def compile_bim_3d_scene(
                 portal_bot = round(min(ez_m, default_roof_z) - 0.14, 4)
                 portal_top = round(finished_roof_z_m + 0.02, 4)
             portal_h = round(max(0.32, portal_top - portal_bot), 4)
-            cx_cp = sum(p[0] for p in eave_xy) / len(eave_xy)
-            cy_cp = sum(p[1] for p in eave_xy) / len(eave_xy)
+            # Expand the 3 free outer portal faces 18 mm proud of eave_xy so the plastered
+            # fascia cleanly encases R2-CARPORT's roof edge with zero coplanar WebGL Z-fighting,
+            # using exact butt joints (no corner notch, no overlapping faces).
+            wrap_out = 0.018
             half_t = portal_thick / 2.0
-            for idx_e, p0 in enumerate(eave_xy):
-                p1 = eave_xy[(idx_e + 1) % len(eave_xy)]
-                if (
-                    attach_x_m is not None
-                    and abs(p0[0] - attach_x_m) <= 0.05
-                    and abs(p1[0] - attach_x_m) <= 0.05
-                ):
-                    continue
-                dx, dy = p1[0] - p0[0], p1[1] - p0[1]
-                elen = math.hypot(dx, dy)
-                if elen <= portal_thick + 0.05:
-                    continue
-                ux, uy = dx / elen, dy / elen
-                # Compute inward unit normal so the outer portal face sits flush with eave_xy
-                # (aligning directly over the outer column faces with zero corner gap).
-                nx, ny = uy, -ux
-                mx, my = 0.5 * (p0[0] + p1[0]), 0.5 * (p0[1] + p1[1])
-                if nx * (cx_cp - mx) + ny * (cy_cp - my) < 0.0:
-                    nx, ny = -nx, -ny
-                q0 = [round(p0[0] + ux * half_t + nx * half_t, 4), round(p0[1] + uy * half_t + ny * half_t, 4)]
-                q1 = [round(p1[0] - ux * half_t + nx * half_t, 4), round(p1[1] - uy * half_t + ny * half_t, 4)]
+            e_min_x = min(p[0] for p in eave_xy)
+            e_max_x = max(p[0] for p in eave_xy)
+            e_min_y = min(p[1] for p in eave_xy)
+            e_max_y = max(p[1] for p in eave_xy)
+            att_right = attach_x_m is not None and abs(e_max_x - attach_x_m) <= 0.05
+            att_left = attach_x_m is not None and abs(e_min_x - attach_x_m) <= 0.05
+            ox0 = e_min_x if att_left else e_min_x - wrap_out
+            ox1 = e_max_x if att_right else e_max_x + wrap_out
+            oy0 = e_min_y - wrap_out
+            oy1 = e_max_y + wrap_out
+            portal_spans: list[tuple[list[float], list[float]]] = []
+            if att_right:
+                outer_x_c = ox0 + half_t
+                x_inner = ox0 + portal_thick
+                portal_spans = [
+                    ([round(outer_x_c, 4), round(oy0, 4)], [round(outer_x_c, 4), round(oy1, 4)]),
+                    ([round(x_inner, 4), round(oy0 + half_t, 4)], [round(ox1, 4), round(oy0 + half_t, 4)]),
+                    ([round(x_inner, 4), round(oy1 - half_t, 4)], [round(ox1, 4), round(oy1 - half_t, 4)]),
+                ]
+            elif att_left:
+                outer_x_c = ox1 - half_t
+                x_inner = ox1 - portal_thick
+                portal_spans = [
+                    ([round(outer_x_c, 4), round(oy0, 4)], [round(outer_x_c, 4), round(oy1, 4)]),
+                    ([round(ox0, 4), round(oy0 + half_t, 4)], [round(x_inner, 4), round(oy0 + half_t, 4)]),
+                    ([round(ox0, 4), round(oy1 - half_t, 4)], [round(x_inner, 4), round(oy1 - half_t, 4)]),
+                ]
+            else:
+                portal_spans = [
+                    ([round(ox0 + half_t, 4), round(oy0, 4)], [round(ox0 + half_t, 4), round(oy1, 4)]),
+                    ([round(ox0 + portal_thick, 4), round(oy0 + half_t, 4)], [round(ox1, 4), round(oy0 + half_t, 4)]),
+                    ([round(ox0 + portal_thick, 4), round(oy1 - half_t, 4)], [round(ox1, 4), round(oy1 - half_t, 4)]),
+                ]
+            for idx_e, (q0, q1) in enumerate(portal_spans, start=1):
                 span_m = round(math.hypot(q1[0] - q0[0], q1[1] - q0[1]), 4)
+                if span_m <= 0.05:
+                    continue
                 parapet_walls.append({
-                    "id": f"carport-portal-{rp_idx}-e{idx_e + 1}",
-                    "name": f"Carport Portal Fascia {rp_idx}-{idx_e + 1}",
+                    "id": f"carport-portal-{rp_idx}-e{idx_e}",
+                    "name": f"Carport Portal Fascia {rp_idx}-{idx_e}",
                     "floor_id": roof_storey["id"],
                     "start_m": q0,
                     "end_m": q1,
@@ -1823,7 +1840,7 @@ def compile_bim_3d_scene(
                     "z_bottom_m": portal_bot,
                     "style_key": "wall_ext",
                     "coping_style_key": "wall_ext",
-                    "coping_length_m": round(span_m + portal_thick, 4),
+                    "coping_length_m": span_m,
                     "coping_width_m": round(portal_thick + 0.006, 4),
                     "coping_height_m": 0.025,
                 })
@@ -2267,16 +2284,31 @@ def compile_bim_3d_scene(
                     f2_uy = (f2_ey - f2_sy) / f2_len
                     f2_z0 = float(f2_st["elevation_m"])
                     f2_h = round(min(float(f2_front["height_m"]), max(2.20, eave_z_m - f2_z0)), 4)
-                    clad_out = float(f2_front["thickness_m"]) / 2.0 + 0.015
+                    # Keep cladding 9 mm recessed behind 200 mm corner columns and inset past
+                    # any Floor 2 column at either wall end to eliminate corner Z-fighting.
+                    clad_thick = 0.016
+                    clad_out = float(f2_front["thickness_m"]) / 2.0 + clad_thick / 2.0
+                    f2_cols = [c for c in columns if c["floor_id"] == f2_st["id"]]
+                    start_pad = (
+                        0.11
+                        if any(math.hypot(c["x_m"] - f2_sx, c["y_m"] - f2_sy) < 0.25 for c in f2_cols)
+                        else 0.0
+                    )
+                    end_pad = (
+                        0.11
+                        if any(math.hypot(c["x_m"] - f2_ex, c["y_m"] - f2_ey) < 0.25 for c in f2_cols)
+                        else 0.0
+                    )
+                    f2_end = max(start_pad, f2_len - end_pad)
                     f2_ops = sorted(
                         (o for o in openings if o.get("host_wall_id") == f2_front["id"]),
                         key=lambda o: float(o.get("position_along_wall_m", 0.0)),
                     )
-                    cur_t = 0.0
+                    cur_t = start_pad
                     seg_i = 0
                     for fop in f2_ops:
                         t0 = max(cur_t, float(fop["position_along_wall_m"]) - 0.02)
-                        t1 = min(f2_len, float(fop["position_along_wall_m"]) + float(fop["width_m"]) + 0.02)
+                        t1 = min(f2_end, float(fop["position_along_wall_m"]) + float(fop["width_m"]) + 0.02)
                         if t0 - cur_t > 0.06:
                             seg_i += 1
                             tm = 0.5 * (cur_t + t0)
@@ -2290,7 +2322,7 @@ def compile_bim_3d_scene(
                                 ],
                                 "angle_deg": round(math.degrees(math.atan2(f2_uy, f2_ux)), 3),
                                 "width_m": round(t0 - cur_t, 4),
-                                "depth_m": 0.022,
+                                "depth_m": clad_thick,
                                 "z_bottom_m": f2_z0,
                                 "height_m": f2_h,
                                 "style_key": "door_leaf",
@@ -2311,7 +2343,7 @@ def compile_bim_3d_scene(
                                     ],
                                     "angle_deg": round(math.degrees(math.atan2(f2_uy, f2_ux)), 3),
                                     "width_m": round(t1 - t0, 4),
-                                    "depth_m": 0.022,
+                                    "depth_m": clad_thick,
                                     "z_bottom_m": f2_z0,
                                     "height_m": round(min(op_sill - 0.02, f2_h), 4),
                                     "style_key": "door_leaf",
@@ -2328,15 +2360,15 @@ def compile_bim_3d_scene(
                                     ],
                                     "angle_deg": round(math.degrees(math.atan2(f2_uy, f2_ux)), 3),
                                     "width_m": round(t1 - t0, 4),
-                                    "depth_m": 0.022,
+                                    "depth_m": clad_thick,
                                     "z_bottom_m": round(f2_z0 + op_top + 0.02, 4),
                                     "height_m": round(f2_h - op_top - 0.02, 4),
                                     "style_key": "door_leaf",
                                 })
                         cur_t = max(cur_t, t1)
-                    if f2_len - cur_t > 0.06:
+                    if f2_end - cur_t > 0.06:
                         seg_i += 1
-                        tm = 0.5 * (cur_t + f2_len)
+                        tm = 0.5 * (cur_t + f2_end)
                         entry_porch.append({
                             "id": f"hip-upper-clad-{seg_i}-{f2_front['id']}",
                             "name": "HIP Upper Wing Wood Cladding",
@@ -2346,8 +2378,8 @@ def compile_bim_3d_scene(
                                 round(f2_sy + f2_uy * tm + ny * clad_out, 4),
                             ],
                             "angle_deg": round(math.degrees(math.atan2(f2_uy, f2_ux)), 3),
-                            "width_m": round(f2_len - cur_t, 4),
-                            "depth_m": 0.022,
+                            "width_m": round(f2_end - cur_t, 4),
+                            "depth_m": clad_thick,
                             "z_bottom_m": f2_z0,
                             "height_m": f2_h,
                             "style_key": "door_leaf",
