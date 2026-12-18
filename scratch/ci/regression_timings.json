@@ -30,6 +30,8 @@
         "tests/unit/bim_lapin/test_viewer_scene.py::test_cp1_muji_architectural_geometry_left_and_right",
         "tests/unit/test_bounded_relayout.py::test_muji_bounded_relayout_1_2_3_bedrooms_and_4br_infeasible",
         "tests/unit/test_bounded_relayout.py::test_hip_4br_baseline_and_5br_honest_infeasible",
+        "tests/unit/test_bounded_relayout.py::test_relayout_rejects_locked_deletion_move_zone_type_and_step",
+        "tests/unit/test_bounded_relayout.py::test_relayout_does_not_accept_displaced_solver_result_or_timeout",
         "tests/unit/test_bounded_relayout.py::test_bounded_relayout_mirror_twice_roundtrip_and_fingerprints",
         "tests/unit/test_bounded_relayout.py::test_house_model_proposal_validation_complete_incomplete_wrong_unit_and_conflict",
         "tests/unit/test_bounded_relayout.py::test_project_access_sales_member_rbac_unit",

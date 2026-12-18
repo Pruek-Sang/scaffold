@@ -105,8 +105,16 @@ if (input && output) {
       const surface = dialog.getByTestId("bim-stage").locator("canvas");
       await expect(surface).toHaveCount(1);
       await expect(surface).toBeVisible();
+      const originalCanvas = await surface.elementHandle();
       await expect(dialog).toContainText(run.slice(0, 8).toUpperCase());
-      const capture = async (name: string, preset = name) => {
+      const settle = async (preset: string) => {
+        await expect(surface).toHaveCount(1);
+        expect(
+          await surface.evaluate(
+            (node, first) => node === first,
+            originalCanvas,
+          ),
+        ).toBe(true);
         await expect(surface).toHaveAttribute(
           "data-camera",
           new RegExp('"view":"' + preset + '"'),
@@ -117,9 +125,10 @@ if (input && output) {
               requestAnimationFrame(() => requestAnimationFrame(() => done())),
             ),
         );
-        cameras[name] = JSON.parse(
-          (await surface.getAttribute("data-camera"))!,
-        );
+        return JSON.parse((await surface.getAttribute("data-camera"))!);
+      };
+      const capture = async (name: string, preset = name) => {
+        cameras[name] = await settle(preset);
         const png = await surface.screenshot({
           path: join(output, hand + "-" + name + ".png"),
         });
@@ -133,11 +142,19 @@ if (input && output) {
         hand.endsWith("-left"),
       );
       const neutral = dialog.locator('[data-layer="neutral"]');
+      await expect(neutral).not.toBeChecked();
       await neutral.check();
       await capture("neutral", "cover");
       expect(cameras.neutral).toEqual(camera);
       expect(shots.neutral).not.toBe(shots.cover);
       await neutral.uncheck();
+      // Reuse the original viewpoint and canvas. Compare in memory so the
+      // evidence package contains only one finished cover per run.
+      expect(await settle("cover")).toEqual(camera);
+      const restored = createHash("sha256")
+        .update(await surface.screenshot())
+        .digest("hex");
+      expect(restored).toBe(shots.cover);
       const preset = dialog.getByRole("combobox", { name: "มุมกล้อง" });
       const picks: { id: string; wall: string }[] = [];
       for (const view of [
@@ -224,6 +241,7 @@ if (input && output) {
             spec: scene.lineage.spec_id,
             hand,
             picks,
+            restored,
             cameras,
             response_sha256: createHash("sha256").update(file).digest("hex"),
             shots,
