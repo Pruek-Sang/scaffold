@@ -215,3 +215,60 @@ def test_migration_receives_distinct_verifiers_only(monkeypatch):
     monkeypatch.setenv("PGSSLMODE", "require")
     with pytest.raises(RuntimeError):
         seed._password_hash("e2e-live")
+
+
+@pytest.fixture
+def viewer_package(tmp_path):
+    """A complete synthetic evidence package. Every case below breaks one thing in it."""
+    from hashlib import sha256
+
+    import viewer_evidence as viewer
+
+    stamp = {"source": "a" * 40, "workflow": "123", "attempt": "1"}
+    tested, images = tmp_path / "tested", tmp_path / "images"
+    (tested / "0").mkdir(parents=True)
+    images.mkdir()
+    for family in viewer.FAMILIES:
+        for hand in viewer.HANDS:
+            for version, pattern in viewer.VERSIONS.items():
+                case = pattern.format(family, hand)
+                owner = {**stamp, "project": f"p-{family}-{hand}", "spec": "s-" + case, "run": "r-" + case}
+                shots = {}
+                for index in range(12):
+                    name = "plan-2d" if not index else f"view-{index}"
+                    content = f"{case}-{name}".encode()
+                    (images / f"{case}-{name}.png").write_bytes(content)
+                    shots[name] = sha256(content).hexdigest()
+                (tested / "0" / f"consistency-{case}.json").write_text(json.dumps(owner), encoding="utf8")
+                (images / f"{case}.json").write_text(json.dumps({**owner, "shots": shots}), encoding="utf8")
+    return lambda: {case: rows for case, rows in viewer.check(tested, images, stamp).items() if rows}, images
+
+
+def test_complete_viewer_package_is_accepted(viewer_package):
+    check, _ = viewer_package
+    assert check() == {}
+
+
+def test_viewer_image_from_another_project_is_rejected(viewer_package):
+    check, images = viewer_package
+    first, second = images / "muji-left-view-1.png", images / "muji-right-view-1.png"
+    content = first.read_bytes()
+    first.write_bytes(second.read_bytes())
+    second.write_bytes(content)
+    assert check().keys() == {"muji-left", "muji-right"}
+
+
+def test_viewer_run_borrowed_from_another_version_is_rejected(viewer_package):
+    check, images = viewer_package
+    path = images / "mujiswap-left.json"
+    shown = json.loads(path.read_text(encoding="utf8"))
+    path.write_text(json.dumps({**shown, "run": "r-muji-left"}), encoding="utf8")
+    problems = check()
+    assert problems.keys() == {"mujiswap-left"} and "run" in problems["mujiswap-left"][0]
+
+
+def test_missing_swap_back_images_are_rejected(viewer_package):
+    check, images = viewer_package
+    for path in images.glob("mujiback-right*"):
+        path.unlink()
+    assert check().keys() == {"mujiback-right"}

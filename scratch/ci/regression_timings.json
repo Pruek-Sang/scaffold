@@ -5,6 +5,8 @@
       "count": 306,
       "inventory": "85d0e36352220e782b61775ba34c098de37f6d629868635a4d90156bb655cdce",
       "additions": [
+        "tests/unit/test_electrical_placement_model.py::test_front_room_switch_gets_a_wall_before_the_outlets_take_it[left]",
+        "tests/unit/test_electrical_placement_model.py::test_front_room_switch_gets_a_wall_before_the_outlets_take_it[right]",
         "tests/api/test_brief_configuration.py::test_fixed_frame_readback[muji-left]",
         "tests/api/test_brief_configuration.py::test_fixed_frame_readback[muji-right]",
         "tests/api/test_brief_configuration.py::test_fixed_frame_readback[hip-left]",
@@ -130,7 +132,7 @@
       ],
       "seconds": {
         "tests/api/test_brief_configuration.py::test_canvas_rejects_mismatched_pilot_measurements": 0.011,
-        "tests/api/test_layout_promotion.py": 420.0,
+        "tests/api/test_layout_promotion.py": 240.0,
         "tests/api/test_brief_configuration.py::test_card_confirmation_changes_one_field_and_keeps_zero_and_false": 0.002,
         "tests/api/test_brief_configuration.py::test_examples_reconcile_without_choosing_a_house": 0.03,
         "tests/api/test_brief_configuration.py::test_explicit_advanced_engineering_survives_room_edits": 0.003,

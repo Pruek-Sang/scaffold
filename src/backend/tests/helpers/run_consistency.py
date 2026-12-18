@@ -236,12 +236,18 @@ async def check_run_outputs(client, headers, config, session, project, run, case
 
     def prices(code):
         values = _workbook_values(files[code])
-        assert values["design_run_id"] == run_id and values["boq_truth_status"] == "PASS"
+        assert values["design_run_id"] == run_id
         rows = json.loads(values["boq_truth_payload_json"])
+        # A document without one priced line has proved no price, so it may not say PASS.
+        assert values["boq_truth_status"] == ("PASS" if rows else "PRICE_PENDING"), values["boq_truth_status"]
+        assert metadata[code]["boq_truth_status"] == values["boq_truth_status"]
+        assert rows or metadata[code]["pending_measurement_count"] > 0, "No priced and no measured line"
         total = sum(Decimal(str(priced[r["quantity_evidence_id"]]["total_price_thb"])) for r in rows)
         assert Decimal(str(values["boq_truth_independent_total_thb"])) == total
         for row in rows:
             assert row["quantity"] == pytest.approx(priced[row["quantity_evidence_id"]]["quantity"])
+        if not rows:
+            return f"PRICE_PENDING: {metadata[code]['pending_measurement_count']} measured lines wait for a price"
         return f"{len(rows)} priced lines, {total} THB"
 
     for code in BOQ_CODES:
@@ -269,6 +275,39 @@ async def check_run_outputs(client, headers, config, session, project, run, case
 
     check("SLD / LOAD-SCHEDULE / PIPE-LAYOUT", mep_documents)
 
+    from app.models.geometry_runtime import ElectricalDevicePlacement
+    from app.services.generators.dxf_generator import architectural_door_sweeps
+    from sqlalchemy import select
+
+    switches = (await session.execute(select(ElectricalDevicePlacement).where(
+        ElectricalDevicePlacement.design_run_id == UUID(run_id),
+        ElectricalDevicePlacement.device_type == "switch", ElectricalDevicePlacement.room_id.is_not(None),
+    ))).scalars().all()
+
+    def switches_stand_clear():
+        walls = [{**w, **{f"{k}_mm": float(w[f"{k}_m"]) * 1000 for k in ("start_x", "start_y", "end_x", "end_y")}}
+                 for w in geometry["walls"]]
+        sweeps = architectural_door_sweeps([
+            {**o, "host_wall_segment_id": o["wall_segment_id"], "width_mm": float(o["width_m"]) * 1000,
+             "position_along_wall_mm": float(o["position_along_wall_m"]) * 1000}
+            for o in openings.values() if o["opening_type"] == "door"], walls, 0, 0)
+        assert sweeps and switches
+        problems = []
+        for switch in switches:
+            name = f"{switch.label} in {rooms[codes[str(switch.room_id)]]['name']}"
+            point = Point(float(switch.x_m) * 1000, float(switch.y_m) * 1000)
+            if any(sweep.covers(point) for sweep in sweeps.get(str(switch.room_id), [])):
+                problems.append(f"{name} is inside a door swing")
+            if switch.host_wall_segment_id is None or switch.mounting_height_m is None:
+                problems.append(f"{name} has no wall or no height")
+            paths = switch.properties.get("door_clear_control_paths")
+            if paths is not None and {k for k, v in paths.items() if v} != set(switch.properties["controlled_device_ids"]):
+                problems.append(f"{name} has a light without a clear control path")
+        assert not problems, problems
+        return f"{len(switches)} room switches on a wall, at a height and outside every door swing"
+
+    check("SWITCH-DOOR", switches_stand_clear)
+
     def calculated():
         assert {"architecture", "civil", "electrical", "sanitary", "boq"} <= calculations.keys()
         return ", ".join(sorted(calculations))
@@ -280,7 +319,8 @@ async def check_run_outputs(client, headers, config, session, project, run, case
     if directory:
         with (directory / f"consistency-{case}.json").open("x", encoding="utf8") as out:
             json.dump({"source": os.environ["GITHUB_SHA"], "workflow": os.environ["GITHUB_RUN_ID"],
-                       "case": case, "run": run_id, "spec": viewer["lineage"]["spec_id"], "outputs": ledger}, out,
+                       "attempt": os.environ["GITHUB_RUN_ATTEMPT"],
+                       "case": case, "project": str(project), "run": run_id, "spec": viewer["lineage"]["spec_id"], "outputs": ledger}, out,
                       ensure_ascii=False, indent=1)
     return ledger
 

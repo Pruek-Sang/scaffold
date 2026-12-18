@@ -380,3 +380,74 @@ def test_human_codes_reserve_missing_room_inventory_and_keep_long_suffixes() -> 
     assert all(item.circuit_key == key for item in full.placements)
     assert [item.label.rsplit("-", 1)[-1] for item in full.placements
             if item.device_type == "light"] == ["1", "2", "3", "4"]
+
+
+def _front_room(hand: str) -> dict[str, object]:
+    """The MUJI front room. Its front wall holds the entry door and a window with no wall between."""
+    corners = [(5.375, 3.675), (9.125, 3.675), (9.125, 6.875), (5.375, 6.875)]
+    names = ("front", "right", "back", "left")
+    if hand == "left":
+        # The same plan seen in a mirror keeps the wall direction and turns every swing.
+        corners = [(14.5 - x, y) for x, y in (corners[1], corners[0], corners[3], corners[2])]
+        names = ("front", "left", "back", "right")
+    walls = {
+        name: {"id": name, "room_id": "front-room", "floor_id": "floor-1", "thickness_m": .15,
+               "start_x_m": start[0], "start_y_m": start[1], "end_x_m": end[0], "end_y_m": end[1]}
+        for name, start, end in zip(names, corners, [*corners[1:], corners[0]], strict=True)
+    }
+
+    def opening(name, wall, kind, offset, width, subtype, **values):
+        length = math.dist((walls[wall]["start_x_m"], walls[wall]["start_y_m"]),
+                           (walls[wall]["end_x_m"], walls[wall]["end_y_m"]))
+        return {"id": name, "floor_id": "floor-1", "room_id": "front-room", "wall_segment_id": wall,
+                "opening_type": kind, "opening_subtype": subtype, "width_m": width, "sill_height_m": .05,
+                "position_along_wall_m": offset if hand == "right" else length - offset - width, **values}
+
+    side = "left" if hand == "right" else "right"
+    swing = {"swing_direction": "inward", "swing_side": side}
+    return {
+        "rooms": [{"id": "front-room", "floor_id": "floor-1", "floor_number": 1, "room_code": "LIV-01",
+                   "name": "Living Room", "boundary_points": corners}],
+        "walls": list(walls.values()),
+        "openings": [
+            opening("entry", "front", "door", .41, .9, "entry_single_swing", **swing),
+            opening("front-window", "front", "window", 1.54, 1.8, "sliding"),
+            opening("hall", "back", "door", 1.425, .9, "single_swing", **swing),
+            opening("bedroom", "left", "door", 1.6, .9, "single_swing", **swing),
+            opening("carport", "right", "door", 1.15, .9, "single_swing", **swing),
+        ],
+    }
+
+
+@pytest.mark.parametrize("hand", ["left", "right"])
+def test_front_room_switch_gets_a_wall_before_the_outlets_take_it(hand: str) -> None:
+    from shapely.geometry import Point
+
+    from app.services.electrical_placement_model import _room_door_sweeps
+
+    source = _front_room(hand)
+    panel = {"host_wall_segment_id": "right", "position_along_wall_m": .515 if hand == "right" else 2.685}
+    kwargs = {
+        "design_run_id": uuid.UUID("10000000-0000-0000-0000-000000000031"), **source,
+        "source_model_hash": "front-room", "outlet_mounting_height_m": .3, "switch_mounting_height_m": 1.2,
+        "service_panel_placement": panel,
+        "circuits": [
+            {"circuit_id": "C-01", "type": "lighting", "quantity": 2, "room_ids": ["front-room"]},
+            {"circuit_id": "C-03", "type": "receptacle", "quantity": 6, "room_ids": ["front-room"]},
+        ],
+    }
+    model = build_electrical_placement_model(**kwargs)
+    switch, = [row for row in model.placements if row.device_type == "switch"]
+    outlets = [row for row in model.placements if row.device_type == "receptacle"]
+    assert switch.properties.get("host_wall_segment_id") in {"left", "right", "back"}
+    assert switch.properties["mounting_height_m"] == 1.2
+    anchor = Point(switch.x_m * 1000, switch.y_m * 1000)
+    sweeps = _room_door_sweeps(source["walls"], source["openings"])["front-room"]
+    assert len(sweeps) == 4 and min(sweep.distance(anchor) for sweep in sweeps) >= 125
+    paths = switch.properties["door_clear_control_paths"]
+    assert len(paths) == 2 and all(paths.values())
+    # The calculated outlets all stay, each on a wall and away from the switch.
+    assert len(outlets) == 6 and all(row.properties.get("host_wall_segment_id") for row in outlets)
+    assert all(math.dist((row.x_m, row.y_m), (switch.x_m, switch.y_m)) >= .4 for row in outlets)
+    assert not model.issues
+    assert model == build_electrical_placement_model(**kwargs)

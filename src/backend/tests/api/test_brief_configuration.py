@@ -934,12 +934,6 @@ async def _frame_readback(
     from tests.helpers.rf05_readback import read_pilot_coordination
 
     coordination = await read_pilot_coordination(test_session, run, pytestconfig) if fixed else None
-    if fixed:
-        from tests.helpers.rf05_readback import record_viewer_input
-
-        await record_viewer_input(
-            async_client, auth_headers_fixture, pytestconfig, project["id"], run["id"], data["spec_id"], case, canvas,
-        )
     pilot_evidence(pytestconfig, run, results, boq, mirror, study=True, coordination=coordination)
 
 
@@ -1602,18 +1596,14 @@ async def test_room_swap_recalculates_the_house_and_swaps_back(
     assert stale.status_code == 409, stale.text
     unpinned = await call("POST", f"{base}/specs/{second['id']}/layout-preview", json={})
     assert unpinned.status_code == 409, unpinned.text
-    canvas = await call("GET", f"{base}/canvas-data", params={"run_id": second_run["id"]})
-    assert canvas.status_code == 200, canvas.text
     swapped = f"{family}swap-{hand}"
-    await record_viewer_input(
-        async_client, auth_headers_fixture, pytestconfig, project["id"], second_run["id"], second["id"],
-        swapped, canvas.json())
     after = await rooms()
     _, _, third, third_run, third_boq = await commit(second, second_run["id"], pair)
     # Every output of each version agrees, and the old versions still reproduce their own plans.
     ledgers = {}
-    for name, run, listed in (
-        (case, first_run, before), (swapped, second_run, after), (f"{family}back-{hand}", third_run, await rooms()),
+    for name, run, spec, listed in (
+        (case, first_run, first, before), (swapped, second_run, second, after),
+        (f"{family}back-{hand}", third_run, third, await rooms()),
     ):
         # A slow runner can outlast one access token, so each version starts with a new one.
         # Update the shared headers in place because the project cleanup uses them too.
@@ -1621,6 +1611,11 @@ async def test_room_swap_recalculates_the_house_and_swaps_back(
         auth_headers_fixture["Authorization"] = f"Bearer {token}"
         ledgers[name] = await check_run_outputs(
             async_client, auth_headers_fixture, pytestconfig, test_session, project["id"], run, name, listed, pair)
+        # The viewer photographs the same three runs that the outputs above were read from.
+        canvas = await call("GET", f"{base}/canvas-data", params={"run_id": run["id"]})
+        assert canvas.status_code == 200, canvas.text
+        await record_viewer_input(
+            async_client, auth_headers_fixture, pytestconfig, project["id"], run["id"], spec["id"], name, canvas.json())
     assert not (failed := {name: failures(ledger) for name, ledger in ledgers.items() if failures(ledger)}), failed
 
     async def panel(run):

@@ -28,6 +28,10 @@ if (input && output) {
     "mujiswap-right",
     "hipswap-left",
     "hipswap-right",
+    "mujiback-left",
+    "mujiback-right",
+    "hipback-left",
+    "hipback-right",
   ]) {
     test(`actual Viewer3D from fixed-frame API · ${hand}`, async ({ page }) => {
       test.setTimeout(240_000);
@@ -100,6 +104,12 @@ if (input && output) {
         return send({ items: [], total: 0, limit: 20, offset: 0 });
       });
       const shots: Record<string, string> = {};
+      const plans: Record<string, string> = {};
+      const capturePlan = async (name: string) => {
+        const path = join(output, `${hand}-${name}.png`);
+        const png = await page.screenshot({ path });
+        plans[name] = createHash("sha256").update(png).digest("hex");
+      };
       const cameras: Record<
         string,
         {
@@ -126,7 +136,7 @@ if (input && output) {
           ),
       );
       await expect(page.getByTestId("room-swap-panel")).toBeVisible();
-      await page.screenshot({ path: join(output, `${hand}-plan-2d.png`) });
+      await capturePlan("plan-2d");
       const floors = page.getByRole("tablist").getByRole("tab");
       for (let index = 1; index < (await floors.count()); index += 1) {
         await floors.nth(index).click();
@@ -140,9 +150,7 @@ if (input && output) {
               requestAnimationFrame(() => requestAnimationFrame(() => done())),
             ),
         );
-        await page.screenshot({
-          path: join(output, `${hand}-plan-2d-floor-${index + 1}.png`),
-        });
+        await capturePlan(`plan-2d-floor-${index + 1}`);
       }
       await page
         .getByRole("button", { name: "ตรวจแบบ 3 มิติ", exact: true })
@@ -302,6 +310,7 @@ if (input && output) {
           {
             source,
             workflow,
+            attempt,
             project,
             run,
             spec: scene.lineage.spec_id,
@@ -310,7 +319,7 @@ if (input && output) {
             restored,
             cameras,
             response_sha256: createHash("sha256").update(file).digest("hex"),
-            shots,
+            shots: { ...plans, ...shots },
           },
           null,
           2,

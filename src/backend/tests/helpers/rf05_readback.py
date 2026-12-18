@@ -118,10 +118,13 @@ async def record_viewer_input(client, headers, config, project, run, spec, case,
     assert scene["project_id"] == str(project) == canvas["project_id"]
     assert scene["lineage"]["design_run_id"] == run == canvas["run_id"]
     assert scene["lineage"]["spec_id"] == str(spec)
+    response = await client.get(f"/api/v1/projects/{project}/specs/{spec}/layout-promotion", headers=headers)
+    assert response.status_code == 200, response.text[:300]
     path = Path(config.getoption("xmlpath")).resolve().parent / f"viewer-{case}.json"
     with path.open("x", encoding="utf8") as stream:
         json.dump({"source": os.environ["GITHUB_SHA"], "workflow": os.environ["GITHUB_RUN_ID"],
-                   "attempt": os.environ["GITHUB_RUN_ATTEMPT"], "case": case, "canvas": canvas, "scene": scene}, stream, allow_nan=False)
+                   "attempt": os.environ["GITHUB_RUN_ATTEMPT"], "case": case, "canvas": canvas, "scene": scene,
+                   "promotion": response.json()}, stream, allow_nan=False)
 
 
 def _pilot_views(config, scene, pilot):
