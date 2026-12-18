@@ -181,6 +181,33 @@ async def _plan(db: AsyncSession, context: GateContext) -> list[str]:
     )
 
 
+async def _price_rows(db: AsyncSession, run_id: uuid.UUID) -> list[dict[str, Any]]:
+    table = BOQItem
+    return [dict(row) for row in (await db.execute(select(
+        table.description, table.quantity, table.unit_price_thb, table.total_price_thb, table.price_snapshot,
+    ).where(table.design_run_id == run_id))).mappings()]
+
+
+@register_gate("PRICE")
+async def _price(db: AsyncSession, context: GateContext) -> list[str]:
+    from app.services.price_review import compare_prices, price_problems
+
+    source = await db.get(DesignRun, context.source_run_id)
+    if context.run is None or source is None:
+        return ["The draft or its source run is missing"]
+    boq, _ = await _outputs(db, context, "boq")
+    rows = await _price_rows(db, context.run.id)
+    problems, gaps = price_problems(
+        boq.get("items") or [], rows, (context.run.input_snapshot or {}).get("preliminary_boq_parameter_register") or [])
+    if context.run.price_book_id != source.price_book_id:
+        problems.append("The draft uses another price book")
+    elif moved := compare_prices(await _price_rows(db, source.id), rows)["price_thb"]:
+        problems.append(f"Rates changed by {moved} THB although the price book is the same")
+    if gaps and not problems:
+        raise OpenGap(gaps)
+    return problems
+
+
 async def _outputs(db: AsyncSession, context: GateContext, discipline: str) -> tuple[dict[str, Any], dict[str, Any]]:
     """Return the discipline result of the draft run and of its source run."""
     if context.run is None:

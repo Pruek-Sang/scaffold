@@ -44,7 +44,9 @@ from app.services.generators.base import (
     GeneratorResult,
     required_generator_lineage,
 )
-from app.services.generators.thai_boq_forms import add_thai_boq_forms, estimate_room_label
+from app.services.generators.thai_boq_forms import (
+    add_thai_boq_forms, estimate_room_label, pending_class, pending_reason,
+)
 from app.services.generators.xlsx_formula_cache import cache_formula_results
 from app.services.generators.workbook_serialization import write_workbook
 
@@ -504,7 +506,7 @@ class BOQGenerator(BaseGenerator):
             civil_v2_boq_export_measurements(input_data.calc_results, input_data.spec_json, input_data.boq_items)
             if self._doc_code == "BOQ-CONC" else (None, [])
         )
-        from app.services.generators.estimate_scope import pending_finishes, pending_items
+        from app.services.generators.estimate_scope import PRICE_PENDING_LABEL, pending_finishes, pending_items
         pending = list(unpriced_v2)
         if self._doc_code == "BOQ-ARCH":
             pending.extend(pending_items(input_data.spec_json, "architecture",
@@ -660,7 +662,7 @@ class BOQGenerator(BaseGenerator):
         row = start_row + 1
         first_data_row = row
         grand_total = 0.0
-        formula_results_by_cell: dict[str, float] = {}
+        formula_results_by_cell: dict[str, float | str] = {}
         section_subtotals: dict[str, float] = {}
         current_section = ""
 
@@ -714,7 +716,7 @@ class BOQGenerator(BaseGenerator):
                 unit_price,
                 None,
                 item["price_source_status"],
-                item["price_source"],
+                f"{pending_class(item)} · {pending_reason(item)}" if item.get("unpriced") else item["price_source"],
                 item["trace_text"],
             ]
             row_fill = ALT_ROW_FILL if idx % 2 == 0 else None
@@ -722,10 +724,10 @@ class BOQGenerator(BaseGenerator):
                 if col_idx == 8:
                     formula_cell = ws.cell(row=row, column=8)
                     formula_cell.value = (
-                        f"=IF(ISNUMBER(G{row}),ROUND(E{row}*G{row},2),0)"
+                        f'=IF(ISNUMBER(G{row}),ROUND(E{row}*G{row},2),"{PRICE_PENDING_LABEL}")'
                         if item.get("unpriced") else f"=ROUND(E{row}*G{row},2)"
                     )
-                    formula_results_by_cell[f"H{row}"] = total_price
+                    formula_results_by_cell[f"H{row}"] = PRICE_PENDING_LABEL if item.get("unpriced") else total_price
                     formula_cell.number_format = "#,##0.00"
                     formula_cell.font = BODY_FONT
                     formula_cell.border = THIN_BORDER
@@ -767,10 +769,12 @@ class BOQGenerator(BaseGenerator):
                         ),
                     )
 
-            grand_total = sum_thb((grand_total, total_price))
-            section_subtotals[section] = sum_thb(
-                (section_subtotals.get(section, 0.0), total_price)
-            )
+            # A pending row adds no amount. A section without one price has no subtotal at all.
+            if not item.get("unpriced"):
+                grand_total = sum_thb((grand_total, total_price))
+                section_subtotals[section] = sum_thb(
+                    (section_subtotals.get(section, 0.0), total_price)
+                )
             row += 1
 
         # Footer: Grand Total
@@ -789,10 +793,12 @@ class BOQGenerator(BaseGenerator):
         # Use Excel SUM formula for the grand total (validator requires formulas)
         total_col_letter = "H"
         last_data_row = row - 1
-        formula = f"=SUM({total_col_letter}{first_data_row}:{total_col_letter}{last_data_row})"
+        amounts = f"{total_col_letter}{first_data_row}:{total_col_letter}{last_data_row}"
+        formula = (f"=SUM({amounts})" if filtered_items
+                   else f'=IF(COUNT({amounts})=0,"{PRICE_PENDING_LABEL}",SUM({amounts}))')
         formula_cell = ws.cell(row=row, column=8)
         formula_cell.value = formula
-        formula_results_by_cell[f"H{row}"] = grand_total
+        formula_results_by_cell[f"H{row}"] = grand_total if filtered_items else PRICE_PENDING_LABEL
         formula_cell.number_format = "#,##0.00"
         formula_cell.font = TOTAL_FONT
         formula_cell.fill = TOTAL_FILL
@@ -1123,11 +1129,20 @@ class BOQGenerator(BaseGenerator):
         ws.column_dimensions["K"].width = 45
 
         measured_rows = [*pending, *pending_finishes(wall_takeoff, finish_takeoff, source_price_status, pending)]
+        from app.services.generators.estimate_review import attach_estimate_review, estimate_review
+
+        review: dict[str, Any] | None = None
+        if (input_data.calc_results.get("boq") or {}).get("items") and input_data.spec_json.get("architecture_geometry"):
+            review = estimate_review(input_data)
+            if review["conflicts"] or review["unmatched_ids"]:
+                raise ValueError("BOQ quantity and price decisions disagree with the frozen source")
         form_caches = add_thai_boq_forms(
             wb, title=self.document_name(), header=header, items=filtered_items, all_items=input_data.boq_items,
             rooms={str(room["id"]): estimate_room_label(room) for room in input_data.rooms if room.get("id")},
             measured=measured_rows, whole_house=self._doc_code == "BOQ-ARCH",
             scope_notes=_scope_notes(self._doc_code, input_data),
+            references={row["ref"]: row["regional_reference"] for row in (review or {}).get("pending", [])
+                        if row["ref"] and "regional_reference" in row},
         )
         if self._doc_code == "BOQ-SAN":
             _route_sheet(wb, (input_data.calc_results.get("sanitary") or {}).get("route_measurements") or {})
@@ -1152,13 +1167,9 @@ class BOQGenerator(BaseGenerator):
                     title_rows=(1,),
                     landscape=True,
                 )
-        if (input_data.calc_results.get("boq") or {}).get("items") and input_data.spec_json.get("architecture_geometry"):
-            from app.services.generators.estimate_review import attach_estimate_review, estimate_review
-
-            review = estimate_review(input_data)
-            if review["conflicts"] or review["unmatched_ids"]:
-                raise ValueError("BOQ quantity and price decisions disagree with the frozen source")
-            attach_estimate_review(wb, review, self._doc_code == "BOQ-ARCH", form_caches)
+        if review is not None:
+            attach_estimate_review(wb, review, self._doc_code == "BOQ-ARCH", form_caches,
+                                   disciplines=self._type_info["disciplines"])
         # Write to bytes
         buf = io.BytesIO()
         write_workbook(wb, buf)

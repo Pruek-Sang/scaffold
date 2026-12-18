@@ -4,6 +4,9 @@ from decimal import Decimal, ROUND_HALF_UP
 
 from app.core.money import sum_thb, line_total_thb, THAI_BOQ_DEFAULT_VAT_RATE
 
+# Printed instead of an amount. Zero baht would read as free work.
+PRICE_PENDING_LABEL = "รอราคา"
+
 
 def includes_vat(item):
     meta = (item.get("price_snapshot") or {}).get("source_meta") or {}
@@ -42,7 +45,7 @@ def pending_items(spec, discipline, source=()):
             raise ValueError("Pending BOQ source IDs differ from the frozen source")
         labels = {k: ref[k] for k in ("discipline", "description", "kind") if k in ref}
         pending.append({**labels, **entry, "unpriced": True, "price_source_status": "UNPRICED",
-                        "unit_price_thb": None, "total_price_thb": 0.0, "price_source": entry["finding"],
+                        "unit_price_thb": None, "total_price_thb": None, "price_source": entry["finding"],
                         "trace_text": entry["quantity_evidence_id"]})
     return pending
 

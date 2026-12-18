@@ -253,6 +253,68 @@ async def check_run_outputs(client, headers, config, session, project, run, case
     for code in BOQ_CODES:
         check(code, lambda code=code: prices(code))
 
+    review = (await get(f"/design-runs/{run_id}/boq", params={"include_review": True})).json()["review"]
+
+    def price_decisions():
+        from app.services.price_review import price_problems
+
+        problems, gaps = price_problems(
+            calculations["boq"]["items"], boq["items"], run["input_snapshot"]["preliminary_boq_parameter_register"])
+        assert not problems, problems
+        assert not review["conflicts"] and not review["unmatched_ids"]
+        assert all(row["amount"] is None and row["price_class"] for row in review["pending"])
+        return f"{len(boq['items'])} priced lines, {len(gaps)} lines waiting for a price, each with a reason"
+
+    check("PRICE-DECISIONS", price_decisions)
+
+    def same_totals():
+        """The client page, the five workbooks and the PDF summary must print one amount."""
+        from openpyxl import load_workbook
+
+        from app.services.generators.estimate_scope import PRICE_PENDING_LABEL
+        from app.services.generators.thai_boq_forms import DIRECT_COST, HOUSE, PR4, PR5
+
+        listed, open_lines = Decimal(0), 0
+        for code in BOQ_CODES:
+            book = load_workbook(io.BytesIO(files[code]), data_only=True)
+            for row in book[PR4].values:
+                if type(row[0]) is not int:
+                    continue
+                if row[8] == PRICE_PENDING_LABEL:
+                    assert row[4] is None and row[6] is None, (code, row[1])
+                    open_lines += 1
+                else:
+                    assert type(row[8]) in (int, float) and row[8] > 0, (code, row[1], row[8])
+            total, = [row[4] for row in book[PR5].values if row[1] == DIRECT_COST]
+            if total == PRICE_PENDING_LABEL:
+                assert metadata[code]["boq_truth_status"] == "PRICE_PENDING"
+            else:
+                listed += Decimal(str(total))
+        assert open_lines == review["pending_count"], (open_lines, review["pending_count"])
+        house = {row[1]: row[4] for row in load_workbook(
+            io.BytesIO(files["BOQ-ARCH"]), data_only=True)[HOUSE].values}[DIRECT_COST]
+        page = Decimal(str(review["subtotal_thb"]))
+        with _pdf(files["OWNER-SUMMARY"]) as pdf:
+            text = " ".join(" ".join(part.get_text().split()) for part in pdf)
+        assert page == listed == Decimal(str(house)) == Decimal(str(boq["grand_total_thb"]))
+        assert f"{page:,.2f}" in text
+        return f"{page} THB on the page, in Excel and in the PDF, {open_lines} open lines"
+
+    check("PRICE-TOTALS", same_totals)
+
+    def same_central_rates():
+        from openpyxl import load_workbook
+
+        rates = {}
+        for code in ("BOQ-ARCH", "BOQ-CONC"):
+            book = load_workbook(io.BytesIO(files[code]), data_only=True)
+            name, = [title for title in book.sheetnames if title.startswith("ราคากลาง")]
+            rates[code] = {row[1]: row[2:12] for row in book[name].values if str(row[1]).startswith("STR-")}
+        assert rates["BOQ-CONC"] and rates["BOQ-CONC"] == rates["BOQ-ARCH"], rates
+        return f"{len(rates['BOQ-CONC'])} structural rates agree in both workbooks"
+
+    check("PRICE-CENTRAL", same_central_rates)
+
     def devices_match():
         devices = calculations["electrical"]["coordination_devices"]
         placed = [d for d in devices if d.get("room_id")]

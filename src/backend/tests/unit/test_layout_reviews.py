@@ -7,6 +7,7 @@ from shapely.geometry import box
 
 from app.services.electrical_review import electrical_problems, provision
 from app.services.plan_review import corridor_problems, plan_problems
+from app.services.price_review import compare_prices, price_problems
 from app.services.structure_review import frame_changes, load_problems, member_changes
 
 
@@ -169,3 +170,51 @@ def test_loads_of_another_plan_are_rejected(field, value):
     geometry, civil = _structure()
     civil["civil_v2"]["framing"]["room_loads"][0][field] = value
     assert load_problems(civil, geometry)
+
+
+def _prices():
+    measured = [{"quantity_evidence_id": key, "description": key, "quantity": 2} for key in ("wall", "steel")]
+    priced = [{"quantity_evidence_id": "wall", "description": "wall", "quantity": 2, "unit_price_thb": 10.0,
+               "total_price_thb": 20.0}]
+    register = [{"quantity_evidence_id": "steel", "price_status": "UNPRICED", "finding": "No rate"}]
+    return measured, priced, register
+
+
+def test_price_review_keeps_open_lines_apart_from_broken_ones():
+    measured, priced, register = _prices()
+    assert price_problems(measured, priced, register) == ([], ["steel waits for a price"])
+
+
+@pytest.mark.parametrize("case, message", [
+    ("lost-row", "steel has 0 price decisions"),
+    ("counted-twice", "wall has 2 price decisions"),
+    ("zero-rate", "wall has no rate"),
+    ("wrong-amount", "wall amount does not equal"),
+    ("no-reason", "steel waits for a price without a reason"),
+    ("unknown-row", "roof has no measured quantity"),
+])
+def test_one_broken_price_is_named(case, message):
+    measured, priced, register = _prices()
+    if case == "lost-row":
+        register.clear()
+    elif case == "counted-twice":
+        register.append({"quantity_evidence_id": "wall", "price_status": "UNPRICED", "finding": "No rate"})
+    elif case == "zero-rate":
+        priced[0].update(unit_price_thb=0.0, total_price_thb=0.0)
+    elif case == "wrong-amount":
+        priced[0]["total_price_thb"] = 19.0
+    elif case == "no-reason":
+        register[0]["finding"] = ""
+    else:
+        priced.append({**priced[0], "quantity_evidence_id": "roof"})
+    problems, _ = price_problems(measured, priced, register)
+    assert any(message in text for text in problems), problems
+
+
+def test_price_change_is_split_from_quantity_change():
+    _, before, _ = _prices()
+    more = [{**before[0], "quantity": 3, "total_price_thb": 30.0}]
+    dearer = [{**before[0], "unit_price_thb": 11.0, "total_price_thb": 22.0}]
+    assert compare_prices(before, more) == {"quantity_thb": 10, "price_thb": 0, "total_thb": 10}
+    assert compare_prices(before, dearer) == {"quantity_thb": 0, "price_thb": 2, "total_thb": 2}
+    assert compare_prices(before, []) == {"quantity_thb": -20, "price_thb": 0, "total_thb": -20}

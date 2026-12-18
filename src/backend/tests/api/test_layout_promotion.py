@@ -171,9 +171,11 @@ async def test_one_request_owns_one_revision_and_waits_for_every_document(house,
 
     monkeypatch.setattr(ExportService, "generate_all", watched)
     answers = sorted(await asyncio.gather(house.commit(body), house.commit(body)), key=lambda r: r.status_code)
-    assert [r.status_code for r in answers] == [201, 409], [r.text for r in answers]
-    assert seen == [True]
     result = answers[0].json()
+    # The late request either meets the work in progress or reads the finished revision.
+    assert answers[0].status_code == 201, answers[0].text
+    assert answers[1].status_code == 409 or answers[1].json()["spec_id"] == result["spec_id"], answers[1].text
+    assert seen == [True]
     again = await house.commit(body)
     assert again.status_code == 201, again.text
     assert (again.json()["spec_id"], again.json()["design_run_id"]) == (

@@ -350,7 +350,7 @@ async def _resolve_boq_catalog_price(
     if catalog_entry is None:
         raise ValueError(
             "NEEDS_CATALOG_SOURCE: "
-            f"{item_name} has no exact active catalog row for {catalog_code}."
+            f"no exact active catalog row for {catalog_code}."
         )
     expected_unit = _normalized_boq_unit(str(boq_entry.get("unit") or ""))
     catalog_unit = _normalized_boq_unit(str(catalog_entry.unit or ""))

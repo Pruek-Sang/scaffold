@@ -302,7 +302,7 @@ def _preliminary_estimate(
 
 def estimate_review(data: GeneratorInput, *, include_supplement: bool = False) -> dict[str, Any]:
     """Keep measured work, unresolved scope, and actual frozen price decisions separate."""
-    from app.services.generators.thai_boq_forms import UNITS, estimate_room_label, pending_reason
+    from app.services.generators.thai_boq_forms import UNITS, estimate_room_label, pending_class, pending_reason
 
     items = data.boq_items
     rooms = {str(r["id"]): estimate_room_label(r) for r in getattr(data, "rooms", ()) if r.get("id")}
@@ -412,6 +412,11 @@ def estimate_review(data: GeneratorInput, *, include_supplement: bool = False) -
     edition = _digest([run, sorted(_digest(item) for item in items),
                        sorted(_digest(item) for item in source), pending, scope, book])
     region = (data.spec_json.get("preliminary_basis") or {}).get("region") or {}
+    # Added after the edition so that a saved run keeps the edition printed on its documents.
+    classes = {_identity(row): pending_class(row) for row in holds}
+    for row in pending:
+        row["price_class"] = ("CENTRAL_REFERENCE" if "regional_reference" in row
+                              else classes.get(row["ref"], "SOURCE_PENDING"))
     return {
         **({"supplemental_references": supplements} if supplements else {}),
         **draft, "draft_region": region.get("region_code"),
@@ -426,7 +431,7 @@ def estimate_review(data: GeneratorInput, *, include_supplement: bool = False) -
     }
 
 
-def _attach_regional_reference(book, review, caches):
+def _attach_regional_reference(book, review, caches, scope="ทั้งโครงการ"):
     """Show six independent draft subtotals without links into the priced forms."""
     from openpyxl.styles import Alignment, Font, PatternFill
     from openpyxl.utils import get_column_letter
@@ -462,11 +467,11 @@ def _attach_regional_reference(book, review, caches):
     if selected in names:
         names[selected] += " (เลือก)"
     sheet = book.create_sheet("ราคากลาง 6 ภาค")
-    cache: dict[str, float] = {}
+    cache: dict[str, float | str] = {}
     caches[sheet.title] = cache
     labels = [
         f"PRELIMINARY   /   ราคากลางอ้างอิง 6 ภาค   •   ฐาน กทม. ไตรมาส 2/2569   •   {review['edition'][:16].upper()}",
-        f"ทั้งโครงการ • เทียบได้ {len(rows)} รายการตามปริมาณที่ตรวจได้   •   บาทก่อน VAT   •   แยกจากยอด ปร.4 และ ปร.5   •   ไม่ใช่ราคาอนุมัติ",
+        f"{scope} • เทียบได้ {len(rows)} รายการตามปริมาณที่ตรวจได้   •   บาทก่อน VAT   •   แยกจากยอด ปร.4 และ ปร.5   •   ไม่ใช่ราคาอนุมัติ",
         "แก้ค่าวัสดุและค่าแรงต่อหน่วยในช่องสีฟ้าเพื่อจำลองงบ   •   เทียบตามพิกัดและประเภทตู้   •   การแก้ไขอยู่ในเล่มนี้เท่านั้น",
     ]
     for i, label in enumerate(labels, 1):
@@ -536,7 +541,8 @@ def _attach_regional_reference(book, review, caches):
 
 
 def attach_estimate_review(
-    book: Any, review: dict[str, Any], whole_house: bool, caches: dict[str, dict[str, float]],
+    book: Any, review: dict[str, Any], whole_house: bool, caches: dict[str, dict[str, float | str]],
+    *, disciplines: list[str] | tuple[str, ...] = (),
 ) -> None:
     """Keep local editable totals separate from the immutable multi-workbook price basis."""
     from openpyxl.styles import Alignment, Font, PatternFill
@@ -560,6 +566,10 @@ def attach_estimate_review(
         final = next(row for row in range(8, index)
                      if str(tab.cell(row, 2).value).startswith(("รวมเฉพาะรายการที่มีราคา", "รวมค่าก่อสร้างประมาณการทั้งสิ้น")))
         original = caches[title][f"E{final}"]
+        if isinstance(original, str):
+            # No line has a price, so there is no issued amount to compare with.
+            tab.print_area = f"A1:E{index}"
+            continue
         address = f"E{index + 1}"
         _text(tab, index + 1, 2, "ส่วนต่างจากยอดออกเอกสารรวมภาษี (บาท)")
         tab[address] = f"=ROUND(E{final}-{original:.2f},2)"
@@ -570,6 +580,10 @@ def attach_estimate_review(
         book["metadata"].append(["estimate_" + field, review[field]])
     if whole_house or review.get("preliminary_estimate"):
         _attach_regional_reference(book, review, caches)
+    elif disciplines:
+        # The discipline workbook shows the same central rate as the whole-house workbook.
+        own = [row for row in review["pending"] if row["discipline"] in disciplines]
+        _attach_regional_reference(book, {**review, "pending": own}, caches, scope="เฉพาะหมวดนี้")
     if not whole_house:
         return
     states = {"PROVISIONAL": "ราคาอ้างอิง", "VERIFIED": "ราคาตรวจแล้ว", "UNPRICED": "รอราคา",

@@ -69,7 +69,7 @@ async def test_civil_v2_boq_readback_matches_canonical_and_preserves_unpriced_re
         assert formwork[7] == line_total_thb(formwork[4], 529.00)
         assert sum(row[3] == "concrete" for row in rows) <= 2
         assert {row[3] for row in rows if row[5] == "kg"} == {"rebar_deformed", "rebar_round"}
-        assert all(row[6] is None and row[7] == 0 and row[8] == "UNPRICED" for row in rows if row[5] == "kg")
+        assert all(row[6] is None and row[7] == "รอราคา" and row[8] == "UNPRICED" for row in rows if row[5] == "kg")
         thai_rows = [row for row in workbook[PR4].values if type(row[0]) is int]
         assert round(sum(row[2] for row in thai_rows if row[3] == "กก."), 2) == summary["total_rebar_kg"]
         assert all(cell.data_type != "e" for sheet in workbook for row in sheet for cell in row)

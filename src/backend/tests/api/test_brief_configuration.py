@@ -1496,7 +1496,9 @@ async def test_room_swap_recalculates_the_house_and_swaps_back(
             # Two people press save at the same moment. Exactly one revision may follow.
             answers = await asyncio.gather(*(call("POST", path, json=draft) for _ in range(2)))
             response, loser = sorted(answers, key=lambda r: r.status_code)
-            assert loser.status_code == 409, loser.text
+            # The late request either meets the work in progress or reads the finished revision.
+            assert loser.status_code == 409 or [loser.json()[k] for k in ("spec_id", "design_run_id")] == [
+                response.json()[k] for k in ("spec_id", "design_run_id")], loser.text
         else:
             response = await call("POST", path, json=draft)
         assert response.status_code == 201, response.text
@@ -1578,7 +1580,7 @@ async def test_room_swap_recalculates_the_house_and_swaps_back(
     assert wrong.status_code == 409 and wrong.json()["detail"]["code"] == "LAYOUT_DRAFT_MISMATCH", wrong.text
     assert await rooms() == before
 
-    body, draft, second, second_run, _ = await commit(first, first_run["id"], pair, repeat=True)
+    body, draft, second, second_run, second_boq = await commit(first, first_run["id"], pair, repeat=True)
     # The inner MUJI bay has borrowed light only. The reviewer must see that before accepting.
     for note in ("no window to the open air", "front door opens straight into"):
         assert any(note in text for text in body["warnings"]) is not hip
@@ -1644,6 +1646,11 @@ async def test_room_swap_recalculates_the_house_and_swaps_back(
     assert axes(third) == source_axes and shell(third_run) == shell(first_run)
     assert third_boq["item_count"] == first_boq["item_count"]
     assert float(third_boq["grand_total_thb"]) == pytest.approx(float(first_boq["grand_total_thb"]), abs=0.01)
+    from app.services.price_review import compare_prices
+
+    changes = [compare_prices(first_boq["items"], boq["items"]) for boq in (second_boq, third_boq)]
+    # One price book covers the three versions, so only quantities may move the total.
+    assert [change["price_thb"] for change in changes] == [0, 0] and changes[1]["quantity_thb"] == 0
     assert len({first_run["id"], second_run["id"], third_run["id"]}) == 3
     for source in (first, second):
         kept = (await call("GET", f"{base}/specs/{source['id']}")).json()

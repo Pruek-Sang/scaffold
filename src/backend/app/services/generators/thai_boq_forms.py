@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 import re
 from collections import defaultdict
+from collections.abc import Iterable
 from typing import Any
 
 from openpyxl import Workbook
@@ -12,7 +13,7 @@ from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.worksheet import Worksheet
 
-from app.services.generators.estimate_scope import additional_vat, included_amount, includes_vat
+from app.services.generators.estimate_scope import PRICE_PENDING_LABEL, additional_vat, included_amount, includes_vat
 from app.core.money import THAI_BOQ_DEFAULT_VAT_RATE, line_total_thb, sum_thb
 
 PR4 = "แบบ ปร.4"
@@ -86,12 +87,39 @@ UNITS = {
 UUID_TEXT = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", re.IGNORECASE)
 MONEY = "#,##0.00"
 INPUT_FILL = PatternFill("solid", fgColor="FFF2CD")
+_PENDING_CLASSES = {
+    "NEEDS_CATALOG_SOURCE": "CATALOG_MISSING", "NO_PRICE_SOURCE": "PRICE_MISSING",
+    "CATALOG_UNIT_MISMATCH": "UNIT_MISMATCH", "ขนาดในบัญชีกลางไม่ตรง": "SPEC_MISMATCH",
+}
+_PENDING_REASONS = {
+    "NEEDS_CATALOG_SOURCE": "ยังไม่มีราคาที่ตรงชนิดและขนาดในบัญชีกลาง",
+    "NO_PRICE_SOURCE": "มีรหัสวัสดุแล้ว แต่สมุดราคาของโครงการยังไม่มีราคา",
+    "CATALOG_UNIT_MISMATCH": "หน่วยของราคาในบัญชีกลางไม่ตรงกับหน่วยที่วัดได้",
+}
+
+
+def _known(values: Iterable[float | str]) -> float | str:
+    """Add the known amounts. Without one known amount the sum is pending, not zero baht."""
+    amounts = [value for value in values if not isinstance(value, str)]
+    return sum_thb(amounts) if amounts else PRICE_PENDING_LABEL
+
+
+def _sum_formula(cells: str, value: float | str) -> str:
+    if isinstance(value, str):
+        return f'=IF(COUNT({cells})=0,"{PRICE_PENDING_LABEL}",SUM({cells}))'
+    return f"=SUM({cells})"
+
+
+def pending_class(item: dict[str, Any]) -> str:
+    """Say which step of the price search stopped, so a wrong code never looks like a missing price."""
+    finding = str(item.get("finding") or item.get("price_source") or "")
+    return next((name for prefix, name in _PENDING_CLASSES.items() if finding.startswith(prefix)), "SOURCE_PENDING")
 
 
 def pending_reason(item: dict[str, Any]) -> str:
     finding = str(item.get("finding") or item.get("price_source") or "")
-    if finding.startswith("NEEDS_CATALOG_SOURCE"):
-        return "ยังไม่มีราคาที่ตรงชนิดและขนาดในบัญชีกลาง"
+    if reason := _PENDING_REASONS.get(finding.split(":")[0]):
+        return reason
     return finding or "รอราคาและข้อมูลวัสดุ"
 
 
@@ -236,8 +264,8 @@ def estimate_room_label(room: dict[str, Any]) -> str:
 def add_thai_boq_forms(
     book: Workbook, *, title: str, header: dict[str, Any], items: list[dict[str, Any]],
     all_items: list[dict[str, Any]], rooms: dict[str, str], measured: list[dict[str, Any]], whole_house: bool,
-    scope_notes: tuple[str, ...] = (),
-) -> dict[str, dict[str, float]]:
+    scope_notes: tuple[str, ...] = (), references: dict[str, dict[str, Any]] | None = None,
+) -> dict[str, dict[str, float | str]]:
     """Return evaluated formula values, keyed by worksheet and cell."""
     detail = book.create_sheet(PR4)
     summary = book.create_sheet(PR5)
@@ -256,7 +284,7 @@ def add_thai_boq_forms(
         sections[item["section"]].append(item)
     included_cells = []
     included_delta = []
-    detail_cache: dict[str, float] = {}
+    detail_cache: dict[str, float | str] = {}
     section_links = []
     bars = [7]
     index = 0
@@ -282,7 +310,7 @@ def add_thai_boq_forms(
         start = detail.max_row + 2
         _text(detail, start - 1, 2, label)
         bars.append(start - 1)
-        amounts = []
+        amounts: list[tuple[float | str, float | str, float | str]] = []
         for row, item in enumerate(rows, start):
             index += 1
             pending = item.get("unpriced", False)
@@ -303,6 +331,11 @@ def add_thai_boq_forms(
                 cell.fill = INPUT_FILL
             if pending and item.get("finding"):
                 remark = f"{remark} · {pending_reason(item)}"
+            central = (references or {}).get(str(item.get("quantity_evidence_id") or "")) if pending else None
+            if central:
+                # The central reference never enters a payable total. Print it beside the open line.
+                remark += (f" · ราคากลางอ้างอิง วัสดุ {central['material']:,.2f} + แรง {central['labour']:,.2f} บาท"
+                           " ยังไม่รวมในยอด")
             remark = f"{remark} · สเปกอ้างอิง {reference}" if reference else remark
             if not pending and includes_vat(item):
                 remark += " · รวมภาษีแล้ว"
@@ -313,6 +346,18 @@ def add_thai_boq_forms(
             if isinstance(source_url, str) and source_url.startswith("https://"):
                 detail.cell(row, 10).hyperlink = source_url
             detail.row_dimensions[row].height = max(32, 15 * math.ceil(max(len(name) / 48, len(remark) / 40)))
+            if pending:
+                # The amount appears as soon as a rate is typed in. Until then it reads as pending.
+                for col, expression in (
+                    ("F", f'IF(ISNUMBER(E{row}),ROUND(C{row}*E{row},2),"{PRICE_PENDING_LABEL}")'),
+                    ("H", f'IF(ISNUMBER(G{row}),ROUND(C{row}*G{row},2),"{PRICE_PENDING_LABEL}")'),
+                    ("I", _sum_formula(f"F{row},H{row}", PRICE_PENDING_LABEL)[1:]),
+                ):
+                    detail[f"{col}{row}"] = "=" + expression
+                    detail[f"{col}{row}"].number_format = MONEY
+                    detail_cache[f"{col}{row}"] = PRICE_PENDING_LABEL
+                amounts.append((PRICE_PENDING_LABEL, PRICE_PENDING_LABEL, PRICE_PENDING_LABEL))
+                continue
             part1, part2 = line_total_thb(quantity, material), line_total_thb(quantity, labor)
             combined = sum_thb((part1, part2))
             for col, expression, value in (("F", f"ROUND(C{row}*E{row},2)", part1),
@@ -321,15 +366,12 @@ def add_thai_boq_forms(
                 detail[f"{col}{row}"] = "=" + expression
                 detail[f"{col}{row}"].number_format = MONEY
                 detail_cache[f"{col}{row}"] = value
-            if not pending and includes_vat(item):
+            if includes_vat(item):
                 included_delta.append(sum_thb((item["total_price_thb"], -combined)))
-            if pending:
-                for col in "EFGHI":
-                    detail[f"{col}{row}"].number_format = '#,##0.00;[Red](#,##0.00);"–"'
             amounts.append((part1, part2, combined))
         # Separate computed source-rounding differences from the physical quantity rows.
         delta = sum_thb(item["total_price_thb"] for item in rows if not item.get("unpriced"))
-        delta = sum_thb((delta, -sum_thb(item[2] for item in amounts)))
+        delta = sum_thb((delta, -sum_thb(item[2] for item in amounts if not isinstance(item[2], str))))
         if delta:
             row = detail.max_row + 1
             _text(detail, row, 2, "ปรับเศษสตางค์ตามยอดราคาใน Run")
@@ -339,10 +381,10 @@ def add_thai_boq_forms(
                 detail[f"{col}{row}"].number_format = MONEY
             amounts.append((delta, 0., delta))
         subtotal = detail.max_row + 1
-        totals = tuple(sum_thb(values) for values in zip(*amounts, strict=True))
+        totals = tuple(_known(values) for values in zip(*amounts, strict=True))
         _text(detail, subtotal, 2, f"รวม {label}")
         for col, value in zip("FHI", totals, strict=True):
-            detail[f"{col}{subtotal}"] = f"=SUM({col}{start}:{col}{subtotal - 1})"
+            detail[f"{col}{subtotal}"] = _sum_formula(f"{col}{start}:{col}{subtotal - 1}", value)
             detail[f"{col}{subtotal}"].number_format = MONEY
             detail_cache[f"{col}{subtotal}"] = value
         section_links.append((label, subtotal, totals))
@@ -350,9 +392,13 @@ def add_thai_boq_forms(
     _text(detail, direct, 2, DIRECT_COST)
     bars.append(direct)
     for index, col in enumerate("FHI"):
-        detail[f"{col}{direct}"] = "=" + "+".join(f"{col}{row}" for _, row, _ in section_links)
+        values = [linked[index] for _, _, linked in section_links]
+        cells = [f"{col}{row}" for _, row, _ in section_links]
+        pending_section = any(isinstance(value, str) for value in values)
+        detail[f"{col}{direct}"] = (_sum_formula(",".join(cells), _known(values)) if pending_section
+                                    else "=" + "+".join(cells))
         detail[f"{col}{direct}"].number_format = MONEY
-        detail_cache[f"{col}{direct}"] = sum_thb(amounts[index] for _, _, amounts in section_links)
+        detail_cache[f"{col}{direct}"] = _known(values)
     last = detail.max_row + 2
     detail.merge_cells(start_row=last, start_column=2, end_row=last, end_column=10)
     followup_work = (
@@ -393,12 +439,12 @@ def add_thai_boq_forms(
             labor_amount = line_total_thb(item["quantity"], labor)
             other[DISCIPLINES[discipline]].append((sum_thb((amount, -labor_amount)), labor_amount, amount))
         total_values = tuple(summary_cache[f"{c}{summary_total}"] for c in "CDE")
-        house_rows: list[tuple[str, tuple[Any, ...], tuple[float, ...]]] = [
+        house_rows: list[tuple[str, tuple[Any, ...], tuple[float | str, ...]]] = [
             (DISCIPLINES["architecture"], tuple(f"='{PR5}'!{c}{summary_total}" for c in "CDE"), total_values),
         ]
         for label in dict.fromkeys(DISCIPLINES.values()):
             if label != DISCIPLINES["architecture"]:
-                discipline_totals = tuple(sum_thb(value[i] for value in other[label]) for i in range(3))
+                discipline_totals = tuple(_known(value[i] for value in other[label]) for i in range(3))
                 house_rows.append((label, discipline_totals, discipline_totals))
         other_included = included_amount([row for row in all_items if row.get("discipline") in DISCIPLINES
                                          and row["discipline"] != "architecture"])
@@ -410,25 +456,25 @@ def add_thai_boq_forms(
 
 def _summary(
     sheet: Worksheet,
-    rows: list[tuple[str, tuple[Any, ...], tuple[float, ...]]],
+    rows: list[tuple[str, tuple[Any, ...], tuple[float | str, ...]]],
     included: float, links: list[str], partial: bool,
-) -> tuple[dict[str, float], int]:
+) -> tuple[dict[str, float | str], int]:
     for cell, label in enumerate(("ลำดับ", "หมวดงาน", "รวมค่าวัสดุ (บาท)", "รวมค่าแรง (บาท)", "ค่างานต้นทุน (บาท)"), 1):
         _text(sheet, 7, cell, label)
-    cached: dict[str, float] = {}
+    cached: dict[str, float | str] = {}
     for row, (label, sources, amounts) in enumerate(rows, 8):
         sheet.cell(row, 1, row - 7)
         _text(sheet, row, 2, label)
         for col, source, amount in zip("CDE", sources, amounts, strict=True):
             sheet[f"{col}{row}"] = source
             sheet[f"{col}{row}"].number_format = MONEY
-            if isinstance(source, str):
+            if isinstance(source, str) and source.startswith("="):
                 cached[f"{col}{row}"] = amount
     total_row = 8 + len(rows)
     _text(sheet, total_row, 2, DIRECT_COST)
-    totals = tuple(sum_thb(amounts[index] for _, _, amounts in rows) for index in range(3))
+    totals = tuple(_known(amounts[index] for _, _, amounts in rows) for index in range(3))
     for col, amount in zip("CDE", totals, strict=True):
-        sheet[f"{col}{total_row}"] = f"=SUM({col}8:{col}{total_row - 1})"
+        sheet[f"{col}{total_row}"] = _sum_formula(f"{col}8:{col}{total_row - 1}", amount)
         sheet[f"{col}{total_row}"].number_format = MONEY
         cached[f"{col}{total_row}"] = amount
     factor, after, vat_rate, vat, grand = range(total_row + 1, total_row + 6)
@@ -440,7 +486,9 @@ def _summary(
     sheet[f"E{vat_rate}"] = THAI_BOQ_DEFAULT_VAT_RATE
     sheet[f"E{vat_rate}"].number_format = "0%"
     sheet[f"E{vat_rate}"].fill = INPUT_FILL
-    vat_value = additional_vat(totals[2], included)
+    direct = totals[2]
+    vat_value: float | str = PRICE_PENDING_LABEL if isinstance(direct, str) else additional_vat(direct, included)
+    after_vat: float | str = PRICE_PENDING_LABEL if isinstance(direct, str) else sum_thb((direct, vat_value))
     base = f"E{after}"
     if links:
         _text(sheet, grand + 1, 2, "ยอดที่รวมภาษีแล้วก่อนคูณตัวคูณ")
@@ -450,12 +498,13 @@ def _summary(
         cached[address] = included
         base = f"(E{after}-ROUND({address}*E{factor},2))"
     for row, label, formula, value in (
-        (after, "ค่าก่อสร้างหลังคูณ Factor F", f"ROUND(E{total_row}*E{factor},2)", totals[2]),
+        (after, "ค่าก่อสร้างหลังคูณ Factor F", f"ROUND(E{total_row}*E{factor},2)", direct),
         (vat, "ภาษีมูลค่าเพิ่ม (VAT)", f"ROUND({base}*E{vat_rate},2)", vat_value),
-        (grand, "รวมเฉพาะรายการที่มีราคา" if partial else "รวมค่าก่อสร้างประมาณการทั้งสิ้น", f"ROUND(E{after}+E{vat},2)", sum_thb((totals[2], vat_value))),
+        (grand, "รวมเฉพาะรายการที่มีราคา" if partial else "รวมค่าก่อสร้างประมาณการทั้งสิ้น", f"ROUND(E{after}+E{vat},2)", after_vat),
     ):
         _text(sheet, row, 2, label)
-        sheet[f"E{row}"] = "=" + formula
+        sheet[f"E{row}"] = (f'=IF(ISNUMBER(E{total_row}),{formula},"{PRICE_PENDING_LABEL}")'
+                            if isinstance(value, str) else "=" + formula)
         sheet[f"E{row}"].number_format = MONEY
         cached[f"E{row}"] = value
     sheet.merge_cells(start_row=grand+2, start_column=2, end_row=grand+2, end_column=5)
