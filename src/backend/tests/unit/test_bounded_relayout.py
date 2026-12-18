@@ -252,3 +252,92 @@ def test_project_access_sales_member_rbac_unit() -> None:
     # Outsider has no access (404)
     assert _check_project_access(project, outsider, AccessPolicy.READ) is False
     assert _check_project_access(project, outsider, AccessPolicy.WRITE) is False
+
+
+def _approved_muji(bedrooms: int, mirror: bool) -> dict:
+    preview = solve_bounded_relayout(
+        default_company_layout_policy("SC-1F-MUJI", mirror_x=mirror),
+        LayoutChangeRequest(target_bedrooms=bedrooms),
+    )
+    assert preview["status"] == "FEASIBLE"
+    return {
+        "schema": "scaffold.approved_layout/1", "archetype_id": "SC-1F-MUJI", "mirror_x": mirror,
+        "frame_study": "fixed-frame-1217-v1", "bedroom_count": bedrooms, "bathroom_count": 2,
+        "parking_count": 1, "floors": preview["floors"],
+    }
+
+
+def _select_muji(bedrooms: int, mirror: bool, approved: dict | None):
+    from app.schemas.brief import PilotLayoutRequest
+    from app.services.calculators.room_program import build_residential_room_program
+    from app.services.pilot_layout import approved_layout, pilot_selection
+
+    pilot = PilotLayoutRequest(
+        archetype_id="SC-1F-MUJI", catalog_version="1.0.1", area_policy="measured_preliminary",
+        mirror_x=mirror, footprint_width_m=10.5, footprint_depth_m=10.5, frame_study="fixed-frame-1217-v1",
+    )
+    program = build_residential_room_program(
+        floor_count=1, bedroom_count=bedrooms, bathroom_count=2, car_count=1,
+    )
+    return pilot_selection(
+        pilot, program, (12.0, 15.0), (16.0, 22.0), 0.15, (1, bedrooms, 2, 1), None,
+        approved=approved_layout({"brief_configuration": {"approved_layout": approved}}, pilot),
+    )
+
+
+@pytest.mark.parametrize("mirror", [False, True])
+def test_approved_muji_rooms_replace_only_the_public_bay(mirror: bool) -> None:
+    from copy import deepcopy
+
+    from app.services.site_spec_fields import SiteInputError
+
+    catalog = _select_muji(2, mirror, None)
+    assert _select_muji(2, mirror, _approved_muji(2, mirror)) == catalog
+
+    approved = _approved_muji(3, mirror)
+    selected = _select_muji(3, mirror, approved)
+    program = {row["room_code"]: row for row in selected.program[0]}
+    assert {"BED-03", "LINK-01"} <= program.keys() and "DIN-01" not in program
+    placed = [(r.x, r.y, r.width, r.length) for r in selected.layouts[0].rooms]
+    expected = [(r["x_m"], r["y_m"], r["width_m"], r["length_m"]) for r in approved["floors"][0]["rooms"]]
+    assert placed == [pytest.approx(row) for row in expected]
+
+    with pytest.raises(SiteInputError, match="counts"):
+        _select_muji(3, mirror, None)
+    for code, change, reason in (
+        ("BED-01", {"width_m": 3.0}, "locked"),
+        ("LINK-01", {"width_m": 1.5}, "overlap"),
+        ("BED-03", {"room_type": "study"}, "program"),
+        ("BED-03", {"x_m": -1.0}, "invalid"),
+    ):
+        altered = deepcopy(approved)
+        next(r for r in altered["floors"][0]["rooms"] if r["room_code"] == code).update(change)
+        with pytest.raises(SiteInputError, match=reason):
+            _select_muji(3, mirror, altered)
+    with pytest.raises(SiteInputError, match="different pilot"):
+        _select_muji(3, mirror, {**approved, "mirror_x": not mirror})
+
+
+def test_three_bedroom_partition_crosses_the_first_carport_window() -> None:
+    """Record why this candidate stops. A later partition is a design choice, not applied here."""
+    from dataclasses import replace
+
+    from app.services.calculators.opening_layout import derive_preliminary_openings
+    from app.services.pilot_layout import _muji_parking_windows
+    from app.services.site_spec_fields import SiteInputError
+
+    base = _select_muji(2, False, None).layouts[0].rooms
+    sample = next(o for o in derive_preliminary_openings(base) if o.opening_type == "window")
+    assert len(_muji_parking_windows(base, [], {}, sample)) == 3
+
+    rooms = _select_muji(3, False, _approved_muji(3, False)).layouts[0].rooms
+    with pytest.raises(SiteInputError, match="parking wall"):
+        _muji_parking_windows(rooms, [], {}, sample)
+    moved = [
+        replace(r, length=3.04) if r.room_type == "living_room"
+        else replace(r, y=3.64, length=3.36) if r.name == "Bedroom 3" else r
+        for r in rooms
+    ]
+    windows = _muji_parking_windows(moved, [], {}, sample)
+    names = {r.room_id: r.name for r in moved}
+    assert [names[w.room_id] for w in windows] == ["Living Room", "Bedroom 3", "Bedroom 3"]

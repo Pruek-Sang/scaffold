@@ -13,12 +13,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
 from app.models.admin import User
-from app.models.bim_core import Floor, Project, Room
+from app.models.bim_core import Floor, Project, ProjectSpec, Room
 from app.repositories.base import BaseRepository
 from app.schemas.common import PaginationParams, PaginatedResponse
 from app.schemas.room import RoomCreate, RoomRead, RoomUpdate
 from app.schemas.filters import RoomFilterParams, RoomSortParams
 from app.auth.dependencies import require_role
+from app.services.protected_layout_source import is_protected
 from app.security.project_access import (
     AccessPolicy,
     require_project_access,
@@ -68,6 +69,24 @@ async def _verify_room_belongs_to_project(
     return room
 
 
+async def _require_direct_room_edits(project_id: uuid.UUID, db: AsyncSession, room: Room | None = None) -> None:
+    """A reviewed layout changes through a spec revision, so walls, MEP and BOQ follow it."""
+    specs = (await db.execute(select(ProjectSpec.spec_json).where(
+        ProjectSpec.project_id == project_id, ProjectSpec.is_latest.is_(True),
+    ))).scalars().all()
+    configs = [spec.get("brief_configuration") for spec in specs if isinstance(spec, dict)]
+    if (room is not None and is_protected(room)) or any(
+        isinstance(config, dict) and config.get("pilot_layout") for config in configs
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "code": "LAYOUT_EDIT_REQUIRES_REVISION",
+                "message": "Change this plan through a layout commit or a new spec revision.",
+            },
+        )
+
+
 # ── Routes ──────────────────────────────────────────────────────────
 
 @router.post("", response_model=RoomRead, status_code=201)
@@ -78,6 +97,7 @@ async def create_room(
     current_user: User = Depends(require_role("Project Owner", "Design Engineer", "Contractor")),
 ) -> Room:
     await _verify_floor_belongs_to_project(payload.floor_id, project.id, db)
+    await _require_direct_room_edits(project.id, db)
     repo = BaseRepository(Room, db)
     return await repo.create(
         project_id=project.id,
@@ -130,6 +150,7 @@ async def update_room(
     current_user: User = Depends(require_role("Project Owner", "Design Engineer", "Contractor")),
 ) -> Room:
     room = await _verify_room_belongs_to_project(room_id, project.id, db)
+    await _require_direct_room_edits(project.id, db, room)
     data = payload.model_dump(exclude_unset=True)
     # If floor_id is being updated, validate the new floor belongs to this project
     if "floor_id" in data and data["floor_id"] is not None:
@@ -146,5 +167,6 @@ async def delete_room(
     current_user: User = Depends(require_role("Project Owner", "Design Engineer", "Contractor")),
 ) -> None:
     room = await _verify_room_belongs_to_project(room_id, project.id, db)
+    await _require_direct_room_edits(project.id, db, room)
     repo = BaseRepository(Room, db)
     await repo.delete(room)

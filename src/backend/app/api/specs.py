@@ -14,12 +14,14 @@ Business rules (delegated to SpecService):
 from __future__ import annotations
 
 import uuid
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.responses import JSONResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.design_runs import execute_run_or_http_error
 from app.core.database import get_db
 from app.models.admin import User
 from app.models.bim_core import Project, ProjectSpec
@@ -30,6 +32,8 @@ from app.schemas.spec import (
     ProjectSpecCreate,
     ProjectSpecRead,
     ProjectSpecUpdate,
+    SpecLayoutCommitRequest,
+    SpecLayoutCommitResponse,
     SpecLayoutPreviewRequest,
     SpecReviseRequest,
 )
@@ -42,6 +46,9 @@ from app.services.bounded_relayout import (
     default_company_layout_policy,
     solve_bounded_relayout,
 )
+from app.services.archetype_catalog import load_reference_catalog_v2
+from app.services.design_runs import create_design_run
+from app.services.pilot_layout import APPROVED_SCHEMA, FIXED_FRAME
 from app.services.spec_service import SpecService
 from app.security.project_access import (
     AccessPolicy,
@@ -188,6 +195,7 @@ async def revise_spec(
     6. Emit SPEC_REVISED event.
     7. Return new spec.
     """
+    _reject_unsolved_layout(payload.edits)
     service = SpecService(db)
     return await service.revise_spec(
         project_id=project.id,
@@ -213,6 +221,29 @@ async def preview_bounded_layout(
     persisted spec rather than client-supplied privileges or policy overrides.
     """
     _ = current_user
+    spec, preview = await _solve_layout(spec_id, payload, project, db)
+    return JSONResponse(
+        content={**preview, "project_id": str(project.id), "spec_id": str(spec.id)},
+        headers={"Cache-Control": "private, no-store"},
+    )
+
+
+def _reject_unsolved_layout(edits: dict[str, Any]) -> None:
+    """Only layout-commit may write solved rooms. It repeats the solve on the server."""
+    path = "brief_configuration.approved_layout"
+    whole = edits.get("brief_configuration")
+    if (any(key == path or key.startswith(path + ".") for key in edits)
+            or isinstance(whole, dict) and "approved_layout" in whole):
+        raise HTTPException(status_code=409, detail={
+            "code": "LAYOUT_COMMIT_REQUIRED",
+            "message": "Approved rooms can only change through layout-commit.",
+        })
+
+
+async def _solve_layout(
+    spec_id: uuid.UUID, payload: SpecLayoutPreviewRequest, project: Project, db: AsyncSession,
+) -> tuple[ProjectSpec, dict[str, Any]]:
+    """Solve from the persisted policy. Preview and commit share every check."""
     stmt = select(ProjectSpec).where(
         ProjectSpec.id == spec_id,
         ProjectSpec.project_id == project.id,
@@ -288,7 +319,95 @@ async def preview_bounded_layout(
         preview = solve_bounded_relayout(policy, change_req, source_ledger=source_ledger)
     except SourceLayoutMismatch as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
-    return JSONResponse(
-        content={**preview, "project_id": str(project.id), "spec_id": str(spec.id)},
-        headers={"Cache-Control": "private, no-store"},
+    return spec, preview
+
+
+@router.post("/{spec_id}/layout-commit", response_model=SpecLayoutCommitResponse, status_code=201)
+async def commit_bounded_layout(
+    spec_id: uuid.UUID,
+    payload: SpecLayoutCommitRequest,
+    project: Project = Depends(require_project_access(AccessPolicy.WRITE)),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_role("Project Owner", "Design Engineer", "Contractor")),
+) -> SpecLayoutCommitResponse:
+    """Turn a reviewed preview into a new spec revision, then calculate the whole house again.
+
+    The client sends identifiers only. Room coordinates come from a fresh server solve.
+    The revision and its geometry roll back together, so a rejected plan leaves the source untouched.
+    """
+    spec, preview = await _solve_layout(spec_id, payload, project, db)
+    if (preview["draft_id"] != str(payload.draft_id)
+            or preview["source_fingerprint"] != payload.source_fingerprint):
+        raise HTTPException(status_code=409, detail={
+            "code": "LAYOUT_DRAFT_MISMATCH",
+            "message": "The preview no longer matches this request. Preview the layout again.",
+        })
+    if preview["status"] != "FEASIBLE":
+        raise HTTPException(status_code=409, detail={
+            "code": "LAYOUT_NOT_FEASIBLE", "message": "Only a feasible preview can be committed.",
+            "reasons": preview["infeasibility_reasons"],
+        })
+    pilot = (spec.spec_json.get("brief_configuration") or {}).get("pilot_layout") or {}
+    if (pilot.get("frame_study") != FIXED_FRAME or pilot.get("archetype_id") != preview["archetype_id"]
+            or bool(pilot.get("mirror_x", False)) is not preview["mirror_x"]):
+        raise HTTPException(status_code=409, detail={
+            "code": "LAYOUT_FRAME_MISMATCH",
+            "message": "The preview uses the fixed frame. This plan has a different frame or orientation.",
+        })
+    kinds = [room["room_type"] for floor in preview["floors"] for room in floor["rooms"]]
+    # Neither pilot may change its carport, so the catalog still owns this count.
+    catalog = load_reference_catalog_v2()[preview["archetype_id"]]["inferred_engineering_defaults"]
+    program = spec.spec_json.get("program") or {}
+    approved = {
+        "schema": APPROVED_SCHEMA,
+        **{key: preview[key] for key in (
+            "draft_id", "source_fingerprint", "policy_version", "frame_study", "archetype_id", "mirror_x")},
+        "source_spec_id": str(spec.id),
+        "source_run_id": payload.source_run_id,
+        "bedroom_count": kinds.count("bedroom"),
+        "bathroom_count": kinds.count("bathroom"),
+        "parking_count": catalog["parking_count"],
+        "floors": [{
+            "floor_number": floor["floor_number"],
+            "rooms": [{key: room[key] for key in (
+                "room_code", "name", "room_type", "x_m", "y_m", "width_m", "length_m")}
+                for room in floor["rooms"]],
+        } for floor in preview["floors"]],
+    }
+    edits: dict[str, Any] = {"brief_configuration.approved_layout": approved}
+    for field in ("bedroom_count", "bathroom_count"):
+        previous = program.get(field)
+        edits[f"program.{field}"] = (
+            {**previous, "value": approved[field], "source": "user"}
+            if isinstance(previous, dict) else approved[field]
+        )
+    # A rollback expires loaded rows, so keep the identifiers needed afterwards.
+    project_id, user_id = project.id, current_user.id
+    try:
+        revised = await SpecService(db).revise_spec(
+            project_id=project_id, spec_id=spec_id, edits=edits, current_user=current_user,
+        )
+    except ValueError as exc:
+        if not str(exc).startswith("NEEDS_"):
+            raise
+        # The service already rolled back. Keep the source reason for the reviewer.
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail={
+            "code": "LAYOUT_NOT_BUILDABLE",
+            "message": str(exc),
+        }) from exc
+    new_spec_id, version = revised.id, revised.version
+    run_id: uuid.UUID | None = None
+    run_status = "not_created"
+    run_error: Any = None
+    try:
+        run_id = (await create_design_run(db=db, project_id=project_id, spec_id=new_spec_id, user_id=user_id)).id
+        run_status = "failed"
+        run_status = (await execute_run_or_http_error(db, run_id)).status
+    except HTTPException as exc:
+        # The revision is already saved. Return it with the failure instead of hiding it.
+        await db.rollback()
+        run_error = exc.detail
+    return SpecLayoutCommitResponse(
+        spec_id=new_spec_id, version=version, source_spec_id=spec_id,
+        design_run_id=run_id, run_status=run_status, run_error=run_error,
     )

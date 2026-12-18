@@ -24,6 +24,7 @@ HIP = "SC-2F-HIP"
 # Preserve the old comparison for replay. The fixed-frame revision takes
 # its outside dimensions only from the selected catalog record.
 FIXED_FRAME = "fixed-frame-1217-v1"
+APPROVED_SCHEMA = "scaffold.approved_layout/1"
 FRAME_STUDIES = {"facade-1217-v1": {MUJI: (11.50, 10.50), HIP: (12.00, 11.00)}}
 
 
@@ -51,6 +52,56 @@ def requested_pilot(spec: dict[str, Any]) -> PilotLayoutRequest | None:
             "Unsupported or changed pilot reference. Review the selected image again."
         )
     return request
+
+
+def approved_layout(spec: dict[str, Any], pilot: PilotLayoutRequest) -> dict[str, Any] | None:
+    """Read the committed room rectangles. Without them the catalog plan stays in charge."""
+    config = spec.get("brief_configuration")
+    approved = config.get("approved_layout") if isinstance(config, dict) else None
+    if approved is None:
+        return None
+    if (
+        not isinstance(approved, dict)
+        or approved.get("schema") != APPROVED_SCHEMA
+        or approved.get("archetype_id") != pilot.archetype_id
+        or approved.get("mirror_x") is not pilot.mirror_x
+        or approved.get("frame_study") != FIXED_FRAME
+        or pilot.frame_study != FIXED_FRAME
+    ):
+        raise reject("The approved layout belongs to a different pilot or frame.")
+    return approved
+
+
+Rect = tuple[float, float, float, float]
+
+
+def _approved_rects(
+    approved: dict[str, Any], floor_number: int, width: float, depth: float, mirror_x: bool
+) -> dict[str, tuple[str, str, Rect]]:
+    """Return name, type and span per code in template coordinates."""
+    from shapely.geometry import box
+
+    result: dict[str, tuple[str, str, Rect]] = {}
+    try:
+        floor, = [f for f in approved["floors"] if f["floor_number"] == floor_number]
+        for room in floor["rooms"]:
+            x, y = float(room["x_m"]), float(room["y_m"])
+            right, back = round(x + float(room["width_m"]), 4), round(y + float(room["length_m"]), 4)
+            if not (0 <= x < right <= width and 0 <= y < back <= depth) or room["room_code"] in result:
+                raise ValueError("Room outside the frame or repeated")
+            if mirror_x:
+                x, right = reflect_span(width, x, right)
+            result[room["room_code"]] = (room["name"], room["room_type"], (x, y, right, back))
+    except (KeyError, TypeError, ValueError) as exc:
+        raise reject("The approved layout has missing or invalid rooms.", floor=floor_number) from exc
+    shapes = [box(*rect) for _, _, rect in result.values()]
+    if any(a.intersection(b).area > 1e-6 for i, a in enumerate(shapes) for b in shapes[i + 1:]):
+        raise reject("Approved rooms overlap.", floor=floor_number)
+    return result
+
+
+def _same_rect(a: Rect, b: Rect) -> bool:
+    return all(abs(p - q) <= 1e-4 for p, q in zip(a, b, strict=True))
 
 
 def reflect_opening(op: DerivedOpening, room: RoomLayout) -> DerivedOpening:
@@ -110,7 +161,7 @@ def _muji_parking_windows(
     # area. All three lights sit beyond the link door, measured from the bay.
     for offset in (3.03, 4.03, 5.03):
         y = bay.y + offset
-        hosts = [r for r in rooms if r.room_type in {"living_room", "dining_room"}
+        hosts = [r for r in rooms if r.room_type in {"living_room", "dining_room", "bedroom"}
                  and abs(r.x - bay.x - bay.width) < 1e-5
                  and r.y + 0.20 <= y and y + width <= r.y + r.length - 0.20]
         if len(hosts) != 1 or offset + width > bay.length - 0.20:
@@ -459,6 +510,7 @@ def pilot_selection(
     counts: tuple[int, int, int, int],
     parking_side: Any,
     stair_size: tuple[float, float] | None = None,
+    approved: dict[str, Any] | None = None,
 ) -> SiteProgramSelection:
     key = pilot.archetype_id
     row = find_reference_entry(key, pilot.catalog_version)
@@ -469,12 +521,15 @@ def pilot_selection(
             catalog_version=pilot.catalog_version,
         )
     cfg = row["inferred_engineering_defaults"]
-    if counts != (
-        row["storeys"],
-        cfg["bedrooms"],
-        cfg["bathrooms"],
-        cfg["parking_count"],
-    ):
+    expected = (row["storeys"], cfg["bedrooms"], cfg["bathrooms"], cfg["parking_count"])
+    if approved is not None:
+        expected = (
+            row["storeys"],
+            approved.get("bedroom_count"),
+            approved.get("bathroom_count"),
+            approved.get("parking_count"),
+        )
+    if counts != expected:
         raise reject(
             "Check storey, bedroom, bathroom and parking counts for the pilot.",
             counts=counts,
@@ -516,7 +571,7 @@ def pilot_selection(
             raise reject(
                 "The HIP footprint and setbacks do not fit this site or catalog envelope."
             )
-        return _hip_selection(pilot, program, w, d, px, py, stair_size)
+        return _hip_selection(pilot, program, w, d, px, py, stair_size, approved)
     if (
         width > max_width
         or depth > box["depth"]
@@ -572,6 +627,8 @@ def pilot_selection(
         ("BATH-01", split, wet, w - 1.8, d),
         ("BATH-02", w - 1.8, wet, w, d),
     ]
+    if approved is not None:
+        spans = _approved_muji_spans(approved, rows, spans, w, d, pilot.mirror_x, counts)
     fid = uuid.uuid5(uuid.NAMESPACE_URL, key + "/1")
     layout = FloorLayout(
         fid, "Ground Floor", 1, total_width=w, total_length=d, layout_variant=key
@@ -607,6 +664,49 @@ def pilot_selection(
     )
 
 
+def _approved_muji_spans(
+    approved: dict[str, Any],
+    rows: dict[str, RoomProgramDefinition],
+    template: list[tuple[str, float, float, float, float]],
+    w: float,
+    d: float,
+    mirror_x: bool,
+    counts: tuple[int, int, int, int],
+) -> list[tuple[str, float, float, float, float]]:
+    """Swap the public bay for the committed rooms. The carport, round-window bedroom and wet rooms stay."""
+    rooms = _approved_rects(approved, 1, w, d, mirror_x)
+    for code, *rect in template:
+        if code not in {"LIV-01", "DIN-01", "BED-02"} and (
+            code not in rooms or not _same_rect(rooms[code][2], (rect[0], rect[1], rect[2], rect[3]))
+        ):
+            raise reject("The approved layout moves a locked room.", room=code)
+    for kind, count in (("bedroom", counts[1]), ("bathroom", counts[2]), ("parking", counts[3])):
+        if sum(room_type == kind for _, room_type, _ in rooms.values()) != count:
+            raise reject("Approved rooms do not match the program.", room_type=kind)
+    # Only a dining room absorbed by the living room may leave the program.
+    missing = rows.keys() - rooms.keys() - {"DIN-01"}
+    if missing:
+        raise reject("The approved layout omits requested rooms.", rooms=sorted(missing))
+    if "DIN-01" not in rooms:
+        rows.pop("DIN-01", None)
+    for code, (name, room_type, _) in rooms.items():
+        if code not in rows:
+            rows[code] = RoomProgramDefinition(
+                room_code=code,
+                name=name,
+                room_type=room_type,
+                floor_number=1,
+                sort_order=len(rows) + 1,
+                width_m=0,
+                length_m=0,
+                dimension_source="standard_preliminary",
+                dimension_rule=MUJI,
+            )
+        elif rows[code]["room_type"] != room_type:
+            raise reject("An approved room changes its type.", room=code)
+    return [(code, *rect) for code, (_, _, rect) in rooms.items()]
+
+
 def _hip_selection(
     pilot: PilotLayoutRequest,
     program: list[list[RoomProgramDefinition]],
@@ -615,6 +715,7 @@ def _hip_selection(
     px: float,
     py: float,
     stair_size: tuple[float, float] | None,
+    approved: dict[str, Any] | None = None,
 ) -> SiteProgramSelection:
     """Ground elder bedroom, vertically aligned rear wet rooms and covered terrace."""
     if stair_size is None or len(program) != 2:
@@ -682,6 +783,15 @@ def _hip_selection(
             ("BED-04", bath_end, upper_rear, w, d),
         ],
     )
+    if approved is not None:
+        # No other HIP arrangement passes the company policy yet. Accept a
+        # commit only when it agrees with the solved stair and this plan.
+        for number, level in enumerate(spans, 1):
+            rooms = _approved_rects(approved, number, w, d, pilot.mirror_x)
+            if rooms.keys() != {row[0] for row in level} or any(
+                not _same_rect(rooms[code][2], (x, y, right, back)) for code, x, y, right, back in level
+            ):
+                raise reject("The approved HIP rooms do not match the solved stair and plan.", floor=number)
     programs: list[list[RoomProgramDefinition]] = [[], []]
     layouts = []
     for n, level in enumerate(spans, 1):

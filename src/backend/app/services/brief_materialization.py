@@ -109,7 +109,7 @@ from app.services.calculators.stair_geometry import (
 )
 from app.models.catalog import CatalogEntry
 from app.services.protected_layout_source import ProtectedIncomingAperture, is_protected, load_protected_program_source
-from app.services.pilot_layout import FIXED_FRAME, HIP, MUJI, pilot_selection, reject, requested_pilot
+from app.services.pilot_layout import FIXED_FRAME, HIP, MUJI, approved_layout, pilot_selection, reject, requested_pilot
 from app.services.site_spec_fields import SiteInputError, resolve_site_numeric_leaf
 from src.ai.rag.brief_contract import RESIDENTIAL_BRIEF_PROFILE
 from src.shared.utils.site_dimensions import SQM_PER_SQWAH, rectangular_area_conflict
@@ -3250,7 +3250,8 @@ async def materialize_brief_to_rooms(
             (floor_count, bedroom_count, bathroom_count, car_count),
             _extract_scalar(spec_json, "program", "parking_side", default=None),
             (float(stair_plans[0]["width_m"]), float(stair_plans[0]["length_m"]))
-            if len(stair_plans) == 1 else None)
+            if len(stair_plans) == 1 else None,
+            approved=approved_layout(spec_json, pilot))
         open_carport_sides = True
     if protected_source is not None:
         per_floor_rooms = protected_source.program

@@ -73,3 +73,21 @@ class SpecLayoutPreviewRequest(BaseModel):
     lot_width_m: Optional[float] = Field(default=None, gt=0.0)
     lot_depth_m: Optional[float] = Field(default=None, gt=0.0)
     request_sequence: int = Field(default=1, ge=1)
+
+
+class SpecLayoutCommitRequest(SpecLayoutPreviewRequest):
+    """The same request that produced the reviewed preview, plus the identity of that preview."""
+
+    draft_id: uuid.UUID
+    source_fingerprint: str = Field(..., pattern=r"^[0-9a-f]{64}$")
+
+
+class SpecLayoutCommitResponse(BaseModel):
+    """The revision is saved even when its calculation fails. Check run_status."""
+
+    spec_id: uuid.UUID
+    version: int
+    source_spec_id: uuid.UUID
+    design_run_id: Optional[uuid.UUID]
+    run_status: str
+    run_error: Optional[Any] = None

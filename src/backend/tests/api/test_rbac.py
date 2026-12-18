@@ -329,6 +329,13 @@ async def test_sales_member_can_preview_layout_but_cannot_revise_and_non_member_
             json={"edits": {"brief_configuration.layout_policy.max_bedrooms": 6}},
         )
         assert rev_denied.status_code == 403, rev_denied.text
+        commit_denied = await async_client.post(
+            f"/api/v1/projects/{project_id}/specs/{spec_v2_id}/layout-commit",
+            headers=sales_hdr,
+            json={"target_bedrooms": 3, "target_bathrooms": 2, "target_parking_count": 1,
+                  "draft_id": body["draft_id"], "source_fingerprint": body["source_fingerprint"]},
+        )
+        assert commit_denied.status_code == 403, commit_denied.text
 
         patch_denied = await async_client.patch(
             f"/api/v1/projects/{project_id}/specs/{spec_v2_id}",

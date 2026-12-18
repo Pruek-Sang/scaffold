@@ -1446,3 +1446,98 @@ async def test_kaze_k1_multiview_reference_preview_turns_spec_and_negative_guard
                 if u is not None:
                     await s.delete(u)
             await s.commit()
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("auto_apply_migrations")
+@pytest.mark.parametrize("mirror", [False, True])
+async def test_muji_layout_commit_recalculates_and_preserves_the_source(
+    mirror, async_client: AsyncClient, auth_headers_fixture, project_factory, test_session,
+):
+    from src.database.seeds.seed_standard_profiles import seed_standard_profiles
+    from tests.integration.test_phase28h_design_run_roundtrip import _run_design
+
+    project = await project_factory(name="MUJI layout commit")
+    base = f"/api/v1/projects/{project['id']}"
+    payload = _muji_turn(mirror)
+    payload["reference"] = REFERENCE
+    payload["pilot_layout"].update(
+        frame_study="fixed-frame-1217-v1", footprint_width_m=10.5, footprint_depth_m=10.5)
+
+    async def call(method, path, **kwargs):
+        return await async_client.request(method, path, headers=auth_headers_fixture, **kwargs)
+
+    async def rooms():
+        response = await call("GET", base + "/rooms")
+        assert response.status_code == 200, response.text
+        return {r["room_code"]: r for r in response.json()["items"]}
+
+    async def preview(spec_id, bedrooms):
+        response = await call("POST", f"{base}/specs/{spec_id}/layout-preview", json={"target_bedrooms": bedrooms})
+        assert response.status_code == 200 and response.json()["status"] == "FEASIBLE", response.text
+        return {"target_bedrooms": bedrooms,
+                **{key: response.json()[key] for key in ("draft_id", "source_fingerprint")}}
+
+    def axes(spec):
+        floor, = spec["brief_configuration"]["pilot_area_ledger"]["floors"]
+        return {r["code"]: r["axis_polygon_m"] for r in floor["rooms"]}
+
+    response = await call("POST", f"/api/v1/brief/projects/{project['id']}/turns", json=payload)
+    assert response.status_code == 201, response.text
+    first_id = response.json()["spec_id"]
+    await seed_standard_profiles(test_session)
+    first_run, _, _ = await _run_design(async_client, auth_headers_fixture, project["id"], first_id)
+    first = (await call("GET", f"{base}/specs/{first_id}")).json()
+
+    # Direct row edits would leave walls, MEP and BOQ on the previous plan.
+    before = await rooms()
+    room = before["BED-01"]
+    for denied in (
+        await call("PATCH", f"{base}/rooms/{room['id']}", json={"width_m": 5}),
+        await call("DELETE", f"{base}/rooms/{room['id']}"),
+        await call("POST", base + "/rooms", json={
+            "floor_id": room["floor_id"], "room_code": "X-01", "name": "X", "room_type": "bedroom"}),
+    ):
+        assert denied.status_code == 409, denied.text
+        assert denied.json()["detail"]["code"] == "LAYOUT_EDIT_REQUIRES_REVISION"
+    smuggled = await call("POST", f"{base}/specs/{first_id}/revise",
+                          json={"edits": {"brief_configuration.approved_layout": {}}})
+    assert smuggled.status_code == 409, smuggled.text
+
+    draft = await preview(first_id, 2)
+    wrong = await call("POST", f"{base}/specs/{first_id}/layout-commit",
+                       json={**draft, "source_fingerprint": "0" * 64})
+    assert wrong.status_code == 409 and wrong.json()["detail"]["code"] == "LAYOUT_DRAFT_MISMATCH", wrong.text
+    assert await rooms() == before
+
+    committed = await call("POST", f"{base}/specs/{first_id}/layout-commit", json=draft)
+    assert committed.status_code == 201, committed.text
+    result = committed.json()
+    assert result["run_status"] == "completed", result
+    assert result["version"] == first["version"] + 1 and result["source_spec_id"] == first_id
+    second = (await call("GET", f"{base}/specs/{result['spec_id']}")).json()
+    approved = second["spec_json"]["brief_configuration"]["approved_layout"]
+    assert approved["source_spec_id"] == first_id and approved["draft_id"] == draft["draft_id"]
+    assert axes(second["spec_json"]) == axes(first["spec_json"])
+    run = (await call("GET", f"/api/v1/design-runs/{result['design_run_id']}")).json()
+    assert run["id"] != first_run["id"]
+    assert run["input_snapshot"]["brief_configuration"]["approved_layout"] == approved
+
+    stale = await call("POST", f"{base}/specs/{first_id}/layout-commit", json=draft)
+    assert stale.status_code == 409, stale.text
+    kept = (await call("GET", f"{base}/specs/{first_id}")).json()
+    assert kept["spec_json"] == first["spec_json"] and not kept["is_latest"]
+    assert (await call("GET", f"/api/v1/design-runs/{first_run['id']}")).json() == first_run
+
+    # The third bedroom cuts the first carport light. Nothing may be saved until
+    # that partition is redesigned, so this is a rejection and not a round trip.
+    placed = await rooms()
+    runs = (await call("GET", base + "/design-runs")).json()["total"]
+    blocked = await call("POST", f"{base}/specs/{second['id']}/layout-commit",
+                         json=await preview(second["id"], 3))
+    assert blocked.status_code == 422, blocked.text
+    assert blocked.json()["detail"]["code"] == "LAYOUT_NOT_BUILDABLE"
+    assert "parking wall" in blocked.json()["detail"]["message"]
+    assert await rooms() == placed
+    assert (await call("GET", base + "/design-runs")).json()["total"] == runs
+    assert (await call("GET", f"{base}/specs/{second['id']}")).json() == second
