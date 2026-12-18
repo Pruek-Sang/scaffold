@@ -13,6 +13,7 @@ import hashlib
 import json
 import math
 import uuid
+from collections import Counter
 from dataclasses import replace
 from typing import Any, Literal
 
@@ -109,6 +110,7 @@ class LayoutPolicy(BaseModel):
     allowed_parking_counts: list[int] = Field(..., min_length=1)
     locked_room_codes: list[str] = Field(default_factory=list)
     locked_wall_sides: list[str] = Field(default_factory=lambda: ["front"])
+    # One entry for each facade opening that must exist in the source run.
     locked_opening_subtypes: list[str] = Field(default_factory=list)
     editable_zones: list[EditableZone] = Field(default_factory=list)
     escalation_triggers: list[str] = Field(
@@ -323,7 +325,7 @@ def default_company_layout_policy(
             allowed_parking_counts=[1],
             locked_room_codes=["PARK-01", "BED-01", "HALL-01", "KIT-01", "UTL-01", "BATH-01", "BATH-02"],
             locked_wall_sides=["front", "left", "right", "back"],
-            locked_opening_subtypes=["entry_single_swing", "fixed_circular_infill", "vehicle_open_front"],
+            locked_opening_subtypes=["entry_single_swing", "fixed_circular_infill", "vehicle_open_front", *["fixed"] * 3],
             editable_zones=[
                 EditableZone(
                     floor_number=1,
@@ -350,7 +352,7 @@ def default_company_layout_policy(
             "TERR-02", "FOYER-02", "LAND-02", "LINK-02", "HALL-02", "WET-HALL-02", "BATH-02", "BATH-03",
         ],
         locked_wall_sides=["front", "left", "right", "back"],
-        locked_opening_subtypes=["entry_single_swing", "vehicle_open_front", "terrace_open_side"],
+        locked_opening_subtypes=["entry_single_swing", "vehicle_open_front", *["terrace_open_side"] * 2],
         editable_zones=[
             EditableZone(
                 floor_number=1,
@@ -363,9 +365,10 @@ def default_company_layout_policy(
             EditableZone(
                 floor_number=2,
                 x_min_m=0.0,
-                y_min_m=5.30,
+                y_min_m=5.39,
                 x_max_m=round(width - WALL_THICKNESS_M, 4),
                 y_max_m=round(depth - WALL_THICKNESS_M, 4),
+                step_m=0.01,
             ),
         ],
     )
@@ -638,6 +641,33 @@ def _hip_stair_size(ledger: dict[str, Any] | None, width: float, bay_width: floa
         raise SourceLayoutMismatch("Missing or inconsistent HIP stair reservation.") from exc
 
 
+def _check_source_openings(
+    floors: list[dict[str, Any]], polygons: dict[tuple[int, str], Any], required: list[str],
+) -> bool:
+    """Every saved opening must lie on its own room edge with the size and level it declares."""
+    from shapely.geometry import LineString
+
+    seen: set[str] = set()
+    subtypes: Counter[str] = Counter()
+    for floor in floors:
+        number, level = floor["floor_number"], float(floor["ffl_m"])
+        for cut in floor["cuts"]:
+            span = LineString(cut["axis_m"])
+            width, sill, bottom, top = (
+                float(cut[key]) for key in ("width_m", "sill_local_m", "sill_wcs_m", "head_wcs_m"))
+            hosts = [cut["room"], *([] if cut["connects_to"] is None else [cut["connects_to"]])]
+            if (not cut["opening_id"] or cut["opening_id"] in seen or not cut["wall_id"]
+                    or not all(math.isfinite(value) for value in (level, width, sill, bottom, top))
+                    or width <= 0 or sill < 0 or top <= bottom
+                    or abs(span.length - width) > 1e-3 or abs(level + sill - bottom) > 1e-4
+                    or any(span.difference(polygons[number, code].boundary.buffer(1e-4)).length > 1e-4
+                           for code in hosts)):
+                return False
+            seen.add(cut["opening_id"])
+            subtypes[str(cut["subtype"])] += 1
+    return not Counter(required) - subtypes
+
+
 def _source_rooms(
     policy: LayoutPolicy, ledger: dict[str, Any], baseline: dict[int, list[dict[str, Any]]],
 ) -> tuple[dict[tuple[int, str], str], dict[int, dict[str, str]]]:
@@ -675,25 +705,8 @@ def _source_rooms(
                 slots[number][code] = match[0]
             if set(slots[number].values()) != set(targets):
                 raise SourceLayoutMismatch(mismatch)
-        subtype_counts: dict[str, int] = {}
-        floor_codes = {number: {r["room_code"] for r in rows} for number, rows in baseline.items()}
-        for f in floors:
-            fnum = f["floor_number"]
-            known_codes = floor_codes[fnum]
-            for cut in f["cuts"]:
-                axis = cut.get("axis_m")
-                if (not cut.get("opening_id") or not cut.get("wall_id")
-                        or not isinstance(axis, list) or len(axis) != 2
-                        or math.hypot(float(axis[1][0]) - float(axis[0][0]), float(axis[1][1]) - float(axis[0][1])) <= 0.05
-                        or cut.get("room") not in known_codes
-                        or (cut.get("connects_to") is not None and cut.get("connects_to") not in known_codes)):
-                    raise SourceLayoutMismatch(mismatch)
-                st = str(cut["subtype"])
-                subtype_counts[st] = subtype_counts.get(st, 0) + 1
-        for req_subtype in policy.locked_opening_subtypes:
-            min_needed = 2 if req_subtype == "terrace_open_side" else 1
-            if subtype_counts.get(req_subtype, 0) < min_needed:
-                raise SourceLayoutMismatch(mismatch)
+        if not _check_source_openings(floors, polygons, policy.locked_opening_subtypes):
+            raise SourceLayoutMismatch(mismatch)
         return ids, slots
     except SourceLayoutMismatch:
         raise

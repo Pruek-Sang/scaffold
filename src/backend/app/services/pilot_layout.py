@@ -109,6 +109,17 @@ def _approved_spans(
     return [(code, *spans[placed[code]]) for code in spans]
 
 
+def rooms_by_slot(rooms: list[dict[str, Any]], spec: dict[str, Any]) -> list[dict[str, Any]]:
+    """Add the type and name of the template position under each room of a swapped plan."""
+    approved = (spec.get("brief_configuration") or {}).get("approved_layout")
+    if not approved:
+        return rooms
+    slots = {room["room_code"]: room["slot_code"] for floor in approved["floors"] for room in floor["rooms"]}
+    by_code = {room["room_code"]: room for room in rooms}
+    return [{**room, "slot_type": by_code[slots[room["room_code"]]]["type"],
+             "slot_name": by_code[slots[room["room_code"]]]["name"]} for room in rooms]
+
+
 def slot_layouts(
     spec: dict[str, Any], pilot: PilotLayoutRequest, floor_number: int,
     layouts: list[RoomLayout], codes: dict[uuid.UUID, str],
@@ -563,12 +574,11 @@ def canonical_hip_spans(
     sx = round(px + sw, 4)
     rear, wet = 7.55, 8.65
     if fixed_frame:
-        # Internal Floor-2 partition balance inside the unchanged 10.50 x 11.00 m envelope:
-        # BED-02 reaches 3.10 x 2.90 m axis (2.95 x 2.75 = 8.1125 m2 net >= 8.00 m2, clear 2.75 m >= 2.50 m),
-        # BED-04 keeps 4.30 x 2.65 m axis (4.15 x 2.50 = 10.3750 m2 net >= 8.00 m2, clear 2.50 m >= 2.50 m),
-        # LAND-02 keeps >= 0.91 m clear width with the solved U-stair, and LINK-02/BED-04 keeps 1.20 m overlap.
-        landing, upper_rear = 5.30, 8.20
-        bath_end = 6.05
+        # Only the floor 2 partitions move. At 10.50 x 11.00 m the clear sizes are
+        # BED-02 3.01 x 2.66 m (8.01 m2) and BED-04 4.21 x 2.50 m (10.53 m2).
+        # The landing stays 1.00 m clear behind the solved 4.24 m stair.
+        landing, upper_rear = 5.39, 8.20
+        bath_end = 5.99
         bedroom_start = round(max(px + 1.20, bath_end + 0.90 + 2 * 0.15), 4)
     else:
         landing, upper_rear = 5.45, 8.05

@@ -3,10 +3,14 @@
 from __future__ import annotations
 
 import uuid
+from copy import deepcopy
+from itertools import pairwise
 from types import SimpleNamespace
 
 import pytest
 from pydantic import ValidationError
+from shapely.geometry import LineString, box
+from shapely.ops import linemerge
 
 from app.security.project_access import (
     AccessPolicy,
@@ -33,6 +37,7 @@ CUTS = {
         ("LIV-01", "BED-01", "single_swing"),
         ("LIV-01", "PARK-01", "fixed"),
         ("DIN-01", "PARK-01", "fixed"),
+        ("DIN-01", "PARK-01", "fixed"),
         ("DIN-01", "HALL-01", "single_swing"),
         ("BED-01", None, "fixed_circular_infill"),
         ("BED-02", None, "sliding"),
@@ -41,8 +46,15 @@ CUTS = {
     "SC-2F-HIP": {1: [
         ("PARK-01", None, "vehicle_open_front"),
         ("ENTRY-01", None, "entry_single_swing"),
+        ("ENTRY-01", None, "stair_passage"),
+        ("ENTRY-01", "LIV-01", "cased_opening"),
+        ("LIV-01", "DIN-01", "cased_opening"),
+        ("LIV-01", "BED-01", "single_swing"),
+        *(("DIN-01", code, "single_swing") for code in ("BATH-01", "UTL-01", "KIT-01")),
+        *((code, None, "sliding") for code in ("LIV-01", "DIN-01", "BED-01")),
     ], 2: [
         ("FOYER-02", None, "stair_passage"),
+        ("TERR-02", None, "terrace_open_side"),
         ("TERR-02", None, "terrace_open_side"),
         ("FOYER-02", "LAND-02", "cased_opening"),
         ("LAND-02", "LINK-02", "cased_opening"),
@@ -57,7 +69,24 @@ CUTS = {
         *((code, None, "sliding") for code in ("BED-02", "BED-03", "BED-04")),
     ]},
 }
-SWAPS = {"SC-1F-MUJI": ("LIV-01", "DIN-01"), "SC-2F-HIP": ("BED-03", "BED-04")}
+SWAPS = {"SC-1F-MUJI": ("LIV-01", "DIN-01"), "SC-2F-HIP": ("BED-02", "BED-03")}
+
+
+def _cut_axis(rooms: dict, room: str, other: str | None) -> list[list[float]]:
+    """Centre a 0.4 m opening on the longest wall the two rooms share, or on the open side."""
+    edge = rooms[room].boundary
+    if other is not None:
+        edge = edge.intersection(rooms[other].boundary)
+    else:
+        for code, polygon in rooms.items():
+            if code != room:
+                edge = edge.difference(polygon.boundary)
+    edge = linemerge(edge) if edge.geom_type == "MultiLineString" else edge
+    legs = [LineString(leg) for part in getattr(edge, "geoms", [edge]) if part.length
+            for leg in pairwise(part.coords)]
+    leg = max(legs, key=lambda line: line.length)
+    middle = leg.length / 2
+    return [list(leg.interpolate(middle + step).coords[0]) for step in (-0.2, 0.2)]
 
 
 def _ledger(preview: dict) -> dict:
@@ -66,15 +95,20 @@ def _ledger(preview: dict) -> dict:
     floors = []
     for floor in preview["floors"]:
         occupant = {r["slot_code"]: r["room_code"] for r in floor["rooms"]}
+        polygons = {r["room_code"]: box(r["x_m"], r["y_m"], r["x_m"] + r["width_m"], r["y_m"] + r["length_m"])
+                    for r in floor["rooms"]}
         row = {
             "floor_number": floor["floor_number"],
+            "ffl_m": 0.2,
             "rooms": [{"code": r["room_code"], "room_id": r["room_id"], "axis_polygon_m": [
                 [r["x_m"], r["y_m"]], [r["x_m"] + r["width_m"], r["y_m"]],
                 [r["x_m"] + r["width_m"], r["y_m"] + r["length_m"]], [r["x_m"], r["y_m"] + r["length_m"]],
             ]} for r in floor["rooms"]],
-            "cuts": [{"opening_id": "o", "wall_id": "w", "axis_m": [[0, 0], [1, 0]], "subtype": subtype,
+            "cuts": [{"opening_id": f"o{floor['floor_number']}-{index}", "wall_id": "w", "subtype": subtype,
+                      "axis_m": _cut_axis(polygons, occupant[room], occupant.get(other)), "width_m": 0.4,
+                      "sill_local_m": 0.0, "sill_wcs_m": 0.2, "head_wcs_m": 2.2,
                       "room": occupant[room], "connects_to": occupant.get(other)}
-                     for room, other, subtype in CUTS[key][floor["floor_number"]]],
+                     for index, (room, other, subtype) in enumerate(CUTS[key][floor["floor_number"]])],
         }
         if key == "SC-2F-HIP":
             row["stair"] = {"shaft_id": "s", "reservation_polygon_m": [[0, 0], [2.4, 0], [2.4, 4.1], [0, 4.1]]}
@@ -95,9 +129,15 @@ def _spans(preview: dict) -> dict[str, tuple[float, ...]]:
 
 
 @pytest.mark.parametrize("mirror", [False, True])
-@pytest.mark.parametrize("key", ["SC-1F-MUJI", "SC-2F-HIP"])
-def test_room_swap_exchanges_two_spans_and_swaps_back(key: str, mirror: bool) -> None:
-    first, second = SWAPS[key]
+@pytest.mark.parametrize(("key", "pair"), [
+    ("SC-1F-MUJI", ("LIV-01", "DIN-01")),
+    ("SC-2F-HIP", ("LIV-01", "DIN-01")),
+    ("SC-2F-HIP", ("BED-02", "BED-03")),
+    ("SC-2F-HIP", ("BED-02", "BED-04")),
+    ("SC-2F-HIP", ("BED-03", "BED-04")),
+])
+def test_room_swap_exchanges_two_spans_and_swaps_back(key: str, pair: tuple[str, str], mirror: bool) -> None:
+    first, second = pair
     source = _swap(key, mirror, None)
     swapped = _swap(key, mirror, (first, second), source)
     assert swapped["status"] == "FEASIBLE", swapped["infeasibility_reasons"]
@@ -124,7 +164,7 @@ def test_room_swap_exchanges_two_spans_and_swaps_back(key: str, mirror: bool) ->
     pytest.param("SC-1F-MUJI", ("KIT-01", "DIN-01"), "locked room", id="muji-locked"),
     pytest.param("SC-1F-MUJI", ("LIV-01", "LIV-01"), "two different rooms", id="muji-same-room"),
     pytest.param("SC-1F-MUJI", ("LIV-01", "BED-09"), "Unknown room code: BED-09", id="muji-unknown"),
-    pytest.param("SC-2F-HIP", ("BED-02", "BED-03"), "minimum", id="hip-too-small"),
+    pytest.param("SC-2F-HIP", ("BED-02", "BATH-03"), "locked room", id="hip-locked"),
     pytest.param("SC-2F-HIP", ("BED-01", "BED-02"), "different floors", id="hip-other-floor"),
 ])
 def test_invalid_swap_gives_a_reason_and_keeps_the_source(key: str, pair: tuple[str, str], reason: str) -> None:
@@ -135,6 +175,39 @@ def test_invalid_swap_gives_a_reason_and_keeps_the_source(key: str, pair: tuple[
         assert any(reason in text for text in rejected["infeasibility_reasons"]), rejected["infeasibility_reasons"]
         assert _spans(rejected) == _spans(source) and not rejected["changed_room_codes"]
         assert "escalation_options" not in rejected
+
+
+def test_hip_floor_two_keeps_bedroom_and_landing_sizes() -> None:
+    from app.services.pilot_layout import canonical_hip_spans
+
+    _, upper = canonical_hip_spans(10.35, 10.85, 5.8, 5.8, (2.52, 4.24))
+    clear = {row[0]: (round(row[5] - row[3] - 0.15, 4), round(row[6] - row[4] - 0.15, 4)) for row in upper}
+    for code in ("BED-02", "BED-03", "BED-04"):
+        assert min(clear[code]) >= 2.50 and clear[code][0] * clear[code][1] >= 8.0, (code, clear[code])
+    for row in upper:
+        if row[2] == "hallway":
+            assert min(clear[row[0]]) >= 1.00, (row[0], clear[row[0]])
+
+
+@pytest.mark.parametrize("change", [
+    {"axis_m": [[0.5, 0.5], [0.9, 0.5]]},
+    {"width_m": 0.9},
+    {"sill_local_m": 0.4},
+    {"head_wcs_m": 0.1},
+    {"subtype": "sliding"},
+    {"opening_id": "o1-1"},
+    {"wall_id": ""},
+])
+@pytest.mark.parametrize("key", ["SC-1F-MUJI", "SC-2F-HIP"])
+def test_source_openings_are_checked_one_by_one(key: str, change: dict) -> None:
+    policy = default_company_layout_policy(key)
+    ledger = _ledger(_swap(key, False, None))
+    request = LayoutChangeRequest(source_run_id="run")
+    assert solve_bounded_relayout(policy, request, source_ledger=ledger)["status"] == "FEASIBLE"
+    altered = deepcopy(ledger)
+    altered["floors"][0]["cuts"][0].update(change)
+    with pytest.raises(SourceLayoutMismatch, match="locked openings"):
+        solve_bounded_relayout(policy, request, source_ledger=altered)
 
 
 def test_room_counts_stay_locked_and_swap_needs_a_source_run() -> None:
@@ -330,8 +403,6 @@ def _select_muji(mirror: bool, approved: dict | None):
 
 @pytest.mark.parametrize("mirror", [False, True])
 def test_approved_swap_keeps_every_wall_and_opening(mirror: bool) -> None:
-    from copy import deepcopy
-
     from app.services.calculators.opening_layout import derive_preliminary_openings
     from app.services.pilot_layout import slot_layouts
     from app.services.site_spec_fields import SiteInputError
