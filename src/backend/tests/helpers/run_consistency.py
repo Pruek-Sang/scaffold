@@ -32,7 +32,7 @@ def _pdf(content):
 async def check_run_outputs(client, headers, config, session, project, run, case, rooms, pair):
     """Return the run's output ledger. `rooms` is the current or historical room list by code."""
     from app.api.bim_lapin import _build_scene_for_run
-    from app.models.bim_core import DesignRun
+    from app.models.run_results import DesignRun
     from app.services.cross_artifact_trace import build_document_parity
     from app.services.opening_register import classify_openings, opening_schedule_type
     from app.services.package_bundles import _load_export_map
