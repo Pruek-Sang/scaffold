@@ -1056,6 +1056,7 @@ def draw_reflected_ceiling_view(
             ),
         )
         controlled_ids = _controlled_device_ids(switch)
+        review_rows = 0
         for controlled_id in controlled_ids:
             light = light_by_id.get(controlled_id)
             if light is None:
@@ -1092,9 +1093,12 @@ def draw_reflected_ceiling_view(
             if not vertices:
                 note = msp.add_text(f"{switch.label} > {light.label}: REVIEW DOOR CLEARANCE",
                                     dxfattribs={"layer": "E-TEXT", "height": 125.0})
-                note.set_placement((switch.x_mm + offset_x + 180, switch.y_mm + offset_y - 250))
+                note.set_placement((switch.x_mm + offset_x + 180,
+                                    switch.y_mm + offset_y - 250 - review_rows * 200))
+                review_rows += 1
+                # RCP_NOTE rows move to the paper note band, clear of the lights and labels.
                 note.set_xdata(APPID_SCAFFOLD, xdata_strings(
-                    "RCP_CONTROL_NEEDS_REVIEW", f"sheet_layout={layout_name}", f"switch_id={switch.id}",
+                    "RCP_CONTROL_NEEDS_REVIEW", "RCP_NOTE", f"sheet_layout={layout_name}", f"switch_id={switch.id}",
                     f"controlled_device_id={controlled_id}", audit_tag,
                 ))
                 entity_count += 1
