@@ -538,6 +538,17 @@ class ElevationGenerator(BaseGenerator):
                     canvas.setFillGray(RECESS_GRAY)
                     for x0, z0, x1, z1 in detail.tone_bands:
                         draw_region(box(x0, z0, x1, z1).intersection(visible_host), fill=True)
+                    if str(opening.get("opening_subtype") or "") == "fixed_circular_infill":
+                        ab = aperture.bounds
+                        cx_mm = (ab[0] + ab[2]) / 2.0
+                        cz_mm = (ab[1] + ab[3]) / 2.0
+                        # The 3D model and IFC use the same full rough-opening diameter.
+                        rad_mm = min(ab[2] - ab[0], ab[3] - ab[1]) / 2
+                        if rad_mm > 20.0:
+                            canvas.setStrokeGray(0.15)
+                            canvas.setLineWidth(.20 * mm)
+                            canvas.circle((origin_x + cx_mm / scale) * mm, (origin_z + cz_mm / scale) * mm,
+                                          (rad_mm / scale) * mm, stroke=1, fill=0)
                     canvas.restoreState()
                 inventory.append({"opening_id": opening_id, "floor_id": str(floor.floor_id),
                                   "host_wall_id": str(opening["host_wall_segment_id"])})

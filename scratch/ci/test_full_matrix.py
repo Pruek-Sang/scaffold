@@ -89,6 +89,9 @@ def test_schedule_on_measured_groups():
                 loads[owners[k]] += cost
         if mode == "full":
             assert max(loads) - min(loads) < 60
+        else:
+            swaps = [k for k in owners if "::test_room_swap_recalculates_the_house" in k]
+            assert len(swaps) == matrix.PARTS == len({owners[k] for k in swaps})
     assert matrix.case_name("tests/x.py::Y::test_f[a.b::c]") == "tests.x.Y::test_f[a.b::c]"
 
 

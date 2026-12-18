@@ -198,6 +198,62 @@ def test_placement_model_is_deterministic_but_moves_with_room_geometry() -> None
     assert first.model_hash != moved.model_hash
 
 
+def test_row_order_and_room_ids_do_not_renumber_devices() -> None:
+    def devices(names: dict[str, str], reverse: bool) -> set[tuple[object, ...]]:
+        rooms = [_room(names["a"], x_m=0.0, width_m=4.0), _room(names["b"], x_m=4.0, width_m=5.0)]
+        circuits = [
+            {"circuit_id": f"C-L{n}", "type": "lighting", "quantity": 2, "room_ids": [names[key]],
+             "device_counts_by_room": {names[key]: 2}}
+            for n, key in ((1, "a"), (2, "b"))
+        ]
+        if reverse:
+            rooms.reverse()
+            circuits.reverse()
+        model = build_electrical_placement_model(
+            design_run_id=uuid.UUID(int=3), circuits=circuits, rooms=rooms, source_model_hash="m")
+        assert model.placements
+        return {(p.label, p.device_type, round(p.x_m, 6), round(p.y_m, 6)) for p in model.placements}
+
+    first = devices({"a": str(uuid.UUID(int=1)), "b": str(uuid.UUID(int=2))}, False)
+    assert devices({"a": str(uuid.UUID(int=9)), "b": str(uuid.UUID(int=8))}, True) == first
+
+
+def test_panel_keeps_its_wall_when_the_rooms_around_it_swap() -> None:
+    from app.services.electrical_placement_model import locate_main_panel
+    from app.services.pilot_layout import rooms_by_slot
+
+    spans = {"LIV-01": (0.0, 4.0), "DIN-01": (4.0, 7.0)}
+    types = {"LIV-01": "living_room", "DIN-01": "dining_room"}
+
+    def locate(slots: dict[str, str], base: int) -> dict[str, object]:
+        ids = {code: str(uuid.UUID(int=base + i)) for i, code in enumerate(sorted(slots))}
+        walls, boundaries = [], []
+        for code, slot in slots.items():
+            x0, x1 = spans[slot]
+            corners = [(x0, 0.0), (x1, 0.0), (x1, 3.0), (x0, 3.0)]
+            for i, (x, y) in enumerate(corners):
+                end_x, end_y = corners[(i + 1) % 4]
+                boundaries.append({"room_id": ids[code], "vertex_order": i, "x_m": x, "y_m": y})
+                walls.append({"id": f"{ids[code]}-{i}", "room_id": ids[code], "floor_id": "F",
+                              "start_x_m": x, "start_y_m": y, "end_x_m": end_x, "end_y_m": end_y})
+        rooms = [{"id": ids[c], "room_code": c, "name": types[c], "type": types[c], "floor_number": 1,
+                  "floor_id": "F"} for c in slots]
+        spec = {"brief_configuration": {"approved_layout": {"floors": [
+            {"rooms": [{"room_code": c, "slot_code": s} for c, s in slots.items()]}]}}}
+        panel = locate_main_panel(
+            rooms=rooms_by_slot(rooms, spec), panel_id="LP-1",
+            architecture={"design_run_id": "R", "walls": walls, "boundaries": boundaries,
+                          "ancillary_geometry": {"columns_v2": []}})
+        assert panel is not None
+        return panel
+
+    source = locate({"LIV-01": "LIV-01", "DIN-01": "DIN-01"}, 1)
+    swapped = locate({"LIV-01": "DIN-01", "DIN-01": "LIV-01"}, 50)
+    assert (swapped["x_m"], swapped["y_m"]) == (source["x_m"], source["y_m"])
+    assert swapped["wall_inward_normal_xy"] == source["wall_inward_normal_xy"]
+    assert swapped["room_id"] != source["room_id"]
+
+
 def test_placement_model_hash_is_stable_across_design_run_ids() -> None:
     circuit = {
         "circuit_id": "C-L1",

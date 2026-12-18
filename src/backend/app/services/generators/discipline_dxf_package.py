@@ -13,7 +13,7 @@ import io
 import math
 import re
 from dataclasses import asdict, dataclass, replace
-from typing import Any, Callable, Mapping, Protocol, Sequence, TypedDict
+from typing import Any, Callable, Iterator, Mapping, Protocol, Sequence, TypedDict
 
 import ezdxf
 from ezdxf.path import make_path
@@ -4002,10 +4002,22 @@ def _discard_unseen_grid_gap_segments(entities: list[Any], viewport: Any) -> Non
             entities.remove(entity)
 
 
+def _segment_ink_bounds(a: tuple[float, float], b: tuple[float, float]) -> Iterator[Bounds]:
+    """Cover a slanted line with short boxes, so its empty bounding rectangle stays routable."""
+    slanted = min(abs(a[0] - b[0]), abs(a[1] - b[1])) > .01
+    count = max(1, math.ceil(math.dist(a, b) / 2.)) if slanted else 1
+    for index in range(count):
+        (x0, y0), (x1, y1) = (
+            (a[0] + (b[0] - a[0]) * step / count, a[1] + (b[1] - a[1]) * step / count)
+            for step in (index, index + 1))
+        yield min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1)
+
+
 def _collect_callout_routing_ink(layout: Any, sheet: CadSheetContract, viewport: Any) -> _CalloutRoutingInk:
     """Project existing fixed ink once, before allocating any new paper labels."""
     device_plan = sheet.model_kind in {"lighting_rcp", "power_plan"}
-    text_boxes, architecture, internal_leaders = [], [], []
+    text_boxes, architecture = [], []
+    internal_leaders: list[tuple[float, float, float, float]] = []
     symbol_bounds: dict[str, tuple[float, float, float, float]] = {}
     symbol_circles: dict[str, CircularAnnotationObstacle] = {}
 
@@ -4039,8 +4051,7 @@ def _collect_callout_routing_ink(layout: Any, sheet: CadSheetContract, viewport:
                 for start, end in _obstacle_segments((entity,)):
                     a, b = _paper_space_point(viewport, start), _paper_space_point(viewport, end)
                     if math.dist(a, b) > .01:
-                        internal_leaders.append((min(a[0], b[0]), min(a[1], b[1]),
-                                                 max(a[0], b[0]), max(a[1], b[1])))
+                        internal_leaders.extend(_segment_ink_bounds(a, b))
         texts = ([entity] if entity.dxftype() in {"TEXT", "MTEXT"} else
                  [row for row in entity.virtual_entities() if row.dxftype() in {"TEXT", "MTEXT"}]
                  if entity.dxftype() == "DIMENSION" else [])
@@ -4158,6 +4169,8 @@ class _JointPlanOptions(TypedDict, total=False):
 class _PowerPaperPlanningContext:
     search_budget: AnnotationSearchBudget
     max_plan_attempts: int = 8
+    # Lighting keeps its plain rails until a source has no clear path to them.
+    measure_travel: bool = True
     side_travel_costs: Mapping[str, Mapping[AnnotationSide, float]] | None = None
     device_paper_anchors: Mapping[str, tuple[tuple[float, float], ...]] | None = None
     device_outline_circles: Mapping[str, CircularAnnotationObstacle] | None = None
@@ -4217,10 +4230,11 @@ def _draw_rcp_room_paper_callouts(
 ) -> None:
     if sheet.model_kind == "lighting_rcp":
         _reflow_rcp_dimension_labels(layout, sheet, viewport)
-    if sheet.model_kind != "power_plan" or not (callouts or device_callouts):
+    lighting = sheet.model_kind == "lighting_rcp"
+    if not (lighting or sheet.model_kind == "power_plan") or not (callouts or device_callouts):
         _draw_rcp_room_paper_callout_attempt(layout, sheet, callouts, viewport, device_callouts)
         return
-    context = _PowerPaperPlanningContext(AnnotationSearchBudget())
+    context = _PowerPaperPlanningContext(AnnotationSearchBudget(), measure_travel=not lighting)
     existing_handles = {entity.dxf.handle for entity in layout}
 
     def discard_attempt_ink() -> None:
@@ -4230,7 +4244,7 @@ def _draw_rcp_room_paper_callouts(
 
     # Reallocate the existing24 plans to changed layouts, not fresh budgets.
     # A completed joint failure may move text; exhaustion/invalid source may not.
-    allocations = (2, 6, 8, 8)
+    allocations = (24, 8, 8) if lighting else (2, 6, 8, 8)
     allocated = 0
     try:
         for index, limit in enumerate(allocations):
@@ -4245,14 +4259,17 @@ def _draw_rcp_room_paper_callouts(
                 context.search_budget.check("rail_reflow", error.source_id)
                 if index == len(allocations)-1:
                     raise ValueError(f"{sheet.sheet_id}: {error}; layout_reflows={index}; "
-                                     f"joint_plan_allocation={allocated}/24") from error
+                                     f"joint_plan_allocation={allocated}/{sum(allocations)}") from error
+                if not context.measure_travel:
+                    context.measure_travel = True
+                    continue
                 assert context.relayout is not None and context.side_travel_costs is not None
                 replacement = reflow_conflicted_paper_callouts(context.placements,
                     context.side_travel_costs, error.feedback_source_ids, relayout=context.relayout)
                 context.search_budget.check("rail_reflow_complete", error.source_id)
                 if replacement is None:
                     raise ValueError(f"{sheet.sheet_id}: {error}; no remaining measured rail layout; "
-                                     f"joint_plan_allocation={allocated}/24") from error
+                                     f"joint_plan_allocation={allocated}/{sum(allocations)}") from error
                 context.side_travel_costs = replacement.side_travel_costs_mm
                 context.prepared_placements = replacement.placements
     except ValueError:
@@ -4301,7 +4318,7 @@ def _draw_rcp_room_paper_callout_attempt(
     side_travel_costs: Mapping[str, Mapping[AnnotationSide, float]] | None = None
     device_paper_anchors: dict[str, tuple[tuple[float, float], ...]] = {}
     device_outline_circles: dict[str, CircularAnnotationObstacle] = {}
-    if four_sided_power:
+    if four_sided_power or device_plan and _context is not None and _context.measure_travel:
         # New labels are not yet present. Measure only static source ink; the
         # complete joint gate later adds real text, landings and all leaders.
         existing_paper_ink = [_entity_bounds((entity,)) for entity in layout
@@ -4315,6 +4332,8 @@ def _draw_rcp_room_paper_callout_attempt(
                           view_bounds[1] - policy.bottom_annotation_band_height_mm + 1.,
                           view_bounds[2] + policy.annotation_rail_width_mm - 1.0,
                           view_bounds[3] + policy.top_annotation_band_height_mm - 1.)
+        if not four_sided_power:
+            routing_bounds = rcp_routing_bounds
         measured_side_travel_costs: dict[str, dict[AnnotationSide, float]] = {}
         side_travel_costs = measured_side_travel_costs
         cached_costs = _context.side_travel_costs if _context is not None else None
@@ -4368,6 +4387,8 @@ def _draw_rcp_room_paper_callout_attempt(
                         except ValueError as error:
                             raise ValueError(f"{sheet.sheet_id} source {identity}: outline rail travel inconclusive: {error}") from error
                         device_outline_circles[identity] = circle
+            if not four_sided_power:
+                costs["top"] = costs["bottom"] = math.inf
             if isinstance(source, _RcpDevicePaperCallout):
                 device_paper_anchors[identity] = paper_anchors
             if not any(math.isfinite(value) for value in costs.values()):
@@ -4516,7 +4537,7 @@ def _draw_rcp_room_paper_callout_attempt(
             ):
                 raise ValueError(f"{sheet.sheet_id} source {placement.callout.source_id} needs a readable label continuation")
             occupied.append(bounds)
-            source_text_bounds.append(_entity_bounds((label,), fast=False) if four_sided_power else bounds)
+            source_text_bounds.append(_entity_bounds((label,), fast=False) if device_plan else bounds)
         if placement.side in {"top", "bottom"}:
             # Approach the measured left edge of this two-line glyph block;
             # retain a separate horizontal landing instead of a shared trunk.
@@ -4524,7 +4545,7 @@ def _draw_rcp_room_paper_callout_attempt(
             right_bounds = max(source_text_bounds, key=lambda box: box[2])
             landing = (left_bounds[0] - 1.5, (left_bounds[1] + left_bounds[3]) / 2.0)
             placement = replace(placement, leader_points=(placement.leader_points[0], landing))
-            if four_sided_power:
+            if device_plan:
                 # Let the joint route choose the other measured glyph edge.
                 # A compulsory west-to-east landing can fence a source on the
                 # right; text, source coordinates and plotted heights stay put.
@@ -4571,7 +4592,7 @@ def _draw_rcp_room_paper_callout_attempt(
     rcp_symbol_circles = fixed_ink.symbol_circles
     rcp_internal_leader_bounds = fixed_ink.internal_leaders
     # Use the same tight glyph outline for the landing and routing clearance.
-    paper_labels = [(entity, _entity_bounds((entity,), fast=not four_sided_power)) for entity in layout
+    paper_labels = [(entity, _entity_bounds((entity,), fast=not device_plan)) for entity in layout
                     if entity.dxftype() in {"TEXT", "MTEXT"}]
     rcp_landing_bounds = {
         placement.callout.source_id: (
@@ -4606,8 +4627,14 @@ def _draw_rcp_room_paper_callout_attempt(
                    and source.anchor_candidates else list(device_paper_anchors.get(source_id, (placement.leader_points[0],))))
         landing = placement.leader_points[-1]
         landing_start = (landing[0] + (4.0 if placement.side == "left" else -4.0), landing[1])
-        if source_id in side_opposite_landings and not _FixedInkIndex(obstacles, 1.0).clear((landing_start, landing)):
-            # Approach the outside glyph edge when visible fixed ink seals the plan-side landing.
+        if source_id in side_opposite_landings and (
+            # A long label can fill its rail and leave no room for a landing on the outside.
+            all(rcp_routing_bounds[0] <= x <= rcp_routing_bounds[2] and rcp_routing_bounds[1] <= y <= rcp_routing_bounds[3]
+                for x, y in side_opposite_landings[source_id])
+            if sheet.model_kind == "lighting_rcp"
+            else not _FixedInkIndex(obstacles, 1.0).clear((landing_start, landing))
+        ):
+            # Approach the outside glyph edge when fixed ink or corridor approach fences the plan-side landing.
             alternative_landings[source_id] = (side_opposite_landings[source_id],)
         corridor_x = (view_bounds[0] - .75 - index * .2 if placement.side == "left"
                       else view_bounds[2] + .75 + index * .2)

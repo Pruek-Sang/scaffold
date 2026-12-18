@@ -2,6 +2,7 @@
 
 export interface RoomLayoutDTO {
   room_id: string;
+  room_code?: string;
   name: string;
   x: number;
   y: number;

@@ -19,7 +19,16 @@ test.use({
 });
 
 if (input && output) {
-  for (const hand of ["muji-left", "muji-right", "hip-left", "hip-right"]) {
+  for (const hand of [
+    "muji-left",
+    "muji-right",
+    "hip-left",
+    "hip-right",
+    "mujiswap-left",
+    "mujiswap-right",
+    "hipswap-left",
+    "hipswap-right",
+  ]) {
     test(`actual Viewer3D from fixed-frame API · ${hand}`, async ({ page }) => {
       test.setTimeout(240_000);
       const paths = (await readdir(input, { recursive: true })).filter((name) =>
@@ -101,6 +110,39 @@ if (input && output) {
         }
       > = {};
       await page.goto(`/projects/${project}/canvas?run_id=${run}`);
+      const plan = page.getByTestId("canvas-viewport-fill");
+      await expect(plan).toHaveAttribute(
+        "data-architectural-detail",
+        "rendered",
+      );
+      await expect(
+        plan.locator(".konvajs-content canvas").first(),
+      ).toBeVisible();
+      await page.evaluate(
+        () =>
+          new Promise<void>((done) =>
+            requestAnimationFrame(() => requestAnimationFrame(() => done())),
+          ),
+      );
+      await expect(page.getByTestId("room-swap-panel")).toBeVisible();
+      await page.screenshot({ path: join(output, `${hand}-plan-2d.png`) });
+      const floors = page.getByRole("tablist").getByRole("tab");
+      for (let index = 1; index < (await floors.count()); index += 1) {
+        await floors.nth(index).click();
+        await expect(plan).toHaveAttribute(
+          "data-architectural-detail",
+          "rendered",
+        );
+        await page.evaluate(
+          () =>
+            new Promise<void>((done) =>
+              requestAnimationFrame(() => requestAnimationFrame(() => done())),
+            ),
+        );
+        await page.screenshot({
+          path: join(output, `${hand}-plan-2d-floor-${index + 1}.png`),
+        });
+      }
       await page
         .getByRole("button", { name: "ตรวจแบบ 3 มิติ", exact: true })
         .click();
@@ -195,7 +237,7 @@ if (input && output) {
       ]) {
         await preset.selectOption(view);
         await capture(view);
-        if (view === scene.parking_side && hand.startsWith("muji-")) {
+        if (view === scene.parking_side && hand.startsWith("muji")) {
           // Project each pane centre, then exercise the web viewer's own raycast.
           // A second, uncut wall hiding a valid window must fail this check.
           const pose = cameras[view]!;

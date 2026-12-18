@@ -5,6 +5,7 @@ from __future__ import annotations
 import uuid
 from dataclasses import replace
 from app.services.calculators.opening_layout import (
+    WINDOW_ROOM_TYPES,
     DerivedOpening,
     _fit_opening_position,
     derive_preliminary_openings,
@@ -24,6 +25,7 @@ HIP = "SC-2F-HIP"
 # Preserve the old comparison for replay. The fixed-frame revision takes
 # its outside dimensions only from the selected catalog record.
 FIXED_FRAME = "fixed-frame-1217-v1"
+APPROVED_SCHEMA = "scaffold.approved_layout/1"
 FRAME_STUDIES = {"facade-1217-v1": {MUJI: (11.50, 10.50), HIP: (12.00, 11.00)}}
 
 
@@ -51,6 +53,92 @@ def requested_pilot(spec: dict[str, Any]) -> PilotLayoutRequest | None:
             "Unsupported or changed pilot reference. Review the selected image again."
         )
     return request
+
+
+def approved_layout(spec: dict[str, Any], pilot: PilotLayoutRequest) -> dict[str, Any] | None:
+    """Read the committed room rectangles. Without them the catalog plan stays in charge."""
+    config = spec.get("brief_configuration")
+    approved = config.get("approved_layout") if isinstance(config, dict) else None
+    if approved is None:
+        return None
+    if (
+        not isinstance(approved, dict)
+        or approved.get("schema") != APPROVED_SCHEMA
+        or approved.get("archetype_id") != pilot.archetype_id
+        or approved.get("mirror_x") is not pilot.mirror_x
+        or approved.get("frame_study") != FIXED_FRAME
+        or pilot.frame_study != FIXED_FRAME
+    ):
+        raise reject("The approved layout belongs to a different pilot or frame.")
+    return approved
+
+
+Rect = tuple[float, float, float, float]
+
+
+def _approved_spans(
+    approved: dict[str, Any],
+    floor_number: int,
+    template: list[tuple[str, float, float, float, float]],
+    rows: dict[str, RoomProgramDefinition],
+    width: float,
+    mirror_x: bool,
+) -> list[tuple[str, float, float, float, float]]:
+    """Place every room on the template span it was swapped onto.
+
+    The set of spans must stay the same, so walls, columns and roof cannot move.
+    """
+    spans = {code: (x, y, right, back) for code, x, y, right, back in template}
+    placed: dict[str, str] = {}
+    try:
+        floor, = [f for f in approved["floors"] if f["floor_number"] == floor_number]
+        for room in floor["rooms"]:
+            code, slot = room["room_code"], room["slot_code"]
+            x, y = float(room["x_m"]), float(room["y_m"])
+            right, back = round(x + float(room["width_m"]), 4), round(y + float(room["length_m"]), 4)
+            if mirror_x:
+                x, right = reflect_span(width, x, right)
+            if (code in placed or room["room_type"] != rows[code]["room_type"]
+                    or any(abs(a - b) > 1e-4 for a, b in zip((x, y, right, back), spans[slot], strict=True))):
+                raise ValueError("Room repeated, retyped or moved off its span")
+            placed[code] = slot
+    except (KeyError, TypeError, ValueError) as exc:
+        raise reject("The approved layout has missing or invalid rooms.", floor=floor_number) from exc
+    if placed.keys() != spans.keys() or set(placed.values()) != spans.keys():
+        raise reject("The approved layout must swap the existing rooms only.", floor=floor_number)
+    return [(code, *spans[placed[code]]) for code in spans]
+
+
+def rooms_by_slot(rooms: list[dict[str, Any]], spec: dict[str, Any]) -> list[dict[str, Any]]:
+    """Add the type and name of the template position under each room of a swapped plan."""
+    approved = (spec.get("brief_configuration") or {}).get("approved_layout")
+    if not approved:
+        return rooms
+    slots = {room["room_code"]: room["slot_code"] for floor in approved["floors"] for room in floor["rooms"]}
+    by_code = {room["room_code"]: room for room in rooms}
+    return [{**room, "slot_type": by_code[slots[room["room_code"]]]["type"],
+             "slot_name": by_code[slots[room["room_code"]]]["name"]} for room in rooms]
+
+
+def slot_layouts(
+    spec: dict[str, Any], pilot: PilotLayoutRequest, floor_number: int,
+    layouts: list[RoomLayout], codes: dict[uuid.UUID, str],
+) -> list[RoomLayout]:
+    """Return the rooms typed by the span they stand on, so a swap keeps every door and window.
+
+    Each row keeps the ID of its present occupant. Use this for openings only.
+    """
+    approved = approved_layout(spec, pilot)
+    if approved is None:
+        return layouts
+    floor, = [f for f in approved["floors"] if f["floor_number"] == floor_number]
+    occupant = {room["slot_code"]: room["room_code"] for room in floor["rooms"]}
+    by_code = {codes[row.room_id]: row for row in layouts}
+    # Same order, name and type as the unswapped plan, so ties are settled the same way.
+    return [
+        replace(by_code[occupant[codes[row.room_id]]], name=row.name, room_type=row.room_type)
+        for row in layouts
+    ]
 
 
 def reflect_opening(op: DerivedOpening, room: RoomLayout) -> DerivedOpening:
@@ -110,7 +198,7 @@ def _muji_parking_windows(
     # area. All three lights sit beyond the link door, measured from the bay.
     for offset in (3.03, 4.03, 5.03):
         y = bay.y + offset
-        hosts = [r for r in rooms if r.room_type in {"living_room", "dining_room"}
+        hosts = [r for r in rooms if r.room_type in WINDOW_ROOM_TYPES
                  and abs(r.x - bay.x - bay.width) < 1e-5
                  and r.y + 0.20 <= y and y + width <= r.y + r.length - 0.20]
         if len(hosts) != 1 or offset + width > bay.length - 0.20:
@@ -446,6 +534,82 @@ def hip_openings(
     return proposed
 
 
+Span = tuple[str, str, str, float, float, float, float]
+
+
+def canonical_muji_spans(
+    w: float, d: float, px: float, py: float, *, fixed_frame: bool = True
+) -> list[Span]:
+    """Single source of truth for left-hand SC-1F-MUJI room spans."""
+    wet, hall = 8.2, 7.0
+    mid = round(w - 3.3, 4)
+    split = round(w - 3.6, 4)
+    recess = 0.6
+    public_split = (recess + hall) / 2.0 if fixed_frame else 4.0
+    return [
+        ("PARK-01", "Parking", "parking", 0.0, 0.0, px, py),
+        ("LIV-01", "Living Room", "living_room", px, recess, mid, public_split),
+        ("DIN-01", "Dining Room", "dining_room", px, public_split, mid, hall),
+        ("BED-01", "Bedroom 1", "bedroom", mid, 0.0, w, 3.5),
+        ("BED-02", "Bedroom 2", "bedroom", mid, 3.5, w, hall),
+        ("HALL-01", "Hallway Floor 1", "hallway", px, hall, w, wet),
+        ("KIT-01", "Kitchen", "kitchen", px, wet, round(split - 1.25, 4), d),
+        ("UTL-01", "Utility", "utility", round(split - 1.25, 4), wet, split, d),
+        ("BATH-01", "Bathroom 1", "bathroom", split, wet, round(w - 1.8, 4), d),
+        ("BATH-02", "Bathroom 2", "bathroom", round(w - 1.8, 4), wet, w, d),
+    ]
+
+
+def canonical_hip_spans(
+    w: float,
+    d: float,
+    px: float,
+    py: float,
+    stair: tuple[float, float],
+    *,
+    fixed_frame: bool = True,
+) -> tuple[list[Span], list[Span]]:
+    """Single source of truth for left-hand SC-2F-HIP room spans across both storeys."""
+    sw, sy = stair
+    sx = round(px + sw, 4)
+    rear, wet = 7.55, 8.65
+    if fixed_frame:
+        # Only the floor 2 partitions move. At 10.50 x 11.00 m the clear sizes are
+        # BED-02 3.01 x 2.66 m (8.01 m2) and BED-04 4.21 x 2.50 m (10.53 m2).
+        # The landing stays 1.00 m clear behind the solved 4.24 m stair.
+        landing, upper_rear = 5.39, 8.20
+        bath_end = 5.99
+        bedroom_start = round(max(px + 1.20, bath_end + 0.90 + 2 * 0.15), 4)
+    else:
+        landing, upper_rear = 5.45, 8.05
+        bath_end = 6.15
+        bedroom_start = 7.55
+    floor1: list[Span] = [
+        ("PARK-01", "Parking", "parking", 0.0, 0.0, px, py),
+        ("ENTRY-01", "Entry Hall", "foyer", sx, 0.0, w, sy),
+        ("LIV-01", "Living Room", "living_room", px, sy, w, rear),
+        ("DIN-01", "Dining Room", "dining_room", 0.0, py, px, wet),
+        ("BATH-01", "Bathroom 1", "bathroom", 0.0, wet, 2.0, d),
+        ("UTL-01", "Utility", "utility", 2.0, wet, 3.25, d),
+        ("KIT-01", "Kitchen", "kitchen", 3.25, wet, px, d),
+        ("BED-01", "Bedroom 1", "bedroom", px, rear, w, d),
+    ]
+    floor2: list[Span] = [
+        ("TERR-02", "Terrace", "terrace", 0.0, 0.0, px, py),
+        ("FOYER-02", "Stair Hall", "hallway", sx, 0.0, w, sy),
+        ("LAND-02", "Landing", "hallway", px, sy, w, landing),
+        ("BED-02", "Bedroom 2", "bedroom", bedroom_start, landing, w, upper_rear),
+        ("LINK-02", "Cross Hall", "hallway", px, landing, bedroom_start, upper_rear),
+        ("BED-03", "Bedroom 3", "bedroom", 0.0, py, 3.25, wet),
+        ("HALL-02", "Upper Hall", "hallway", 3.25, py, px, upper_rear),
+        ("WET-HALL-02", "Bath Hall", "hallway", 3.25, upper_rear, 4.45, d),
+        ("BATH-02", "Bathroom 2", "bathroom", 0.0, wet, 3.25, d),
+        ("BATH-03", "Bathroom 3", "bathroom", 4.45, upper_rear, bath_end, d),
+        ("BED-04", "Bedroom 4", "bedroom", bath_end, upper_rear, w, d),
+    ]
+    return floor1, floor2
+
+
 def reflect_span(width: float, start: float, end: float) -> tuple[float, float]:
     return round(width - end, 4), round(width - start, 4)
 
@@ -459,6 +623,7 @@ def pilot_selection(
     counts: tuple[int, int, int, int],
     parking_side: Any,
     stair_size: tuple[float, float] | None = None,
+    approved: dict[str, Any] | None = None,
 ) -> SiteProgramSelection:
     key = pilot.archetype_id
     row = find_reference_entry(key, pilot.catalog_version)
@@ -469,12 +634,8 @@ def pilot_selection(
             catalog_version=pilot.catalog_version,
         )
     cfg = row["inferred_engineering_defaults"]
-    if counts != (
-        row["storeys"],
-        cfg["bedrooms"],
-        cfg["bathrooms"],
-        cfg["parking_count"],
-    ):
+    expected = (row["storeys"], cfg["bedrooms"], cfg["bathrooms"], cfg["parking_count"])
+    if counts != expected:
         raise reject(
             "Check storey, bedroom, bathroom and parking counts for the pilot.",
             counts=counts,
@@ -516,7 +677,7 @@ def pilot_selection(
             raise reject(
                 "The HIP footprint and setbacks do not fit this site or catalog envelope."
             )
-        return _hip_selection(pilot, program, w, d, px, py, stair_size)
+        return _hip_selection(pilot, program, w, d, px, py, stair_size, approved)
     if (
         width > max_width
         or depth > box["depth"]
@@ -553,25 +714,14 @@ def pilot_selection(
         dimension_source="standard_preliminary",
         dimension_rule=key,
     )
-    wet, hall = 8.2, 7.0
-    mid = w - 3.3
-    split = w - 3.6
-    recess = 0.6
-    # Keep both bedrooms, the wet block and the carport intact. Equal
-    # public-room depths use the existing recessed wall and hall line.
-    public_split = (recess + hall) / 2 if pilot.frame_study == FIXED_FRAME else 4.0
     spans = [
-        ("PARK-01", 0.0, 0.0, px, py),
-        ("LIV-01", px, recess, mid, public_split),
-        ("DIN-01", px, public_split, mid, hall),
-        ("BED-01", mid, 0.0, w, 3.5),
-        ("BED-02", mid, 3.5, w, hall),
-        ("HALL-01", px, hall, w, wet),
-        ("KIT-01", px, wet, split - 1.25, d),
-        ("UTL-01", split - 1.25, wet, split, d),
-        ("BATH-01", split, wet, w - 1.8, d),
-        ("BATH-02", w - 1.8, wet, w, d),
+        (code, x, y, right, back)
+        for code, _name, _kind, x, y, right, back in canonical_muji_spans(
+            w, d, px, py, fixed_frame=pilot.frame_study == FIXED_FRAME
+        )
     ]
+    if approved is not None:
+        spans = _approved_spans(approved, 1, spans, rows, w, pilot.mirror_x)
     fid = uuid.uuid5(uuid.NAMESPACE_URL, key + "/1")
     layout = FloorLayout(
         fid, "Ground Floor", 1, total_width=w, total_length=d, layout_variant=key
@@ -615,6 +765,7 @@ def _hip_selection(
     px: float,
     py: float,
     stair_size: tuple[float, float] | None,
+    approved: dict[str, Any] | None = None,
 ) -> SiteProgramSelection:
     """Ground elder bedroom, vertically aligned rear wet rooms and covered terrace."""
     if stair_size is None or len(program) != 2:
@@ -646,42 +797,18 @@ def _hip_selection(
             dimension_source="standard_preliminary",
             dimension_rule=HIP,
         )
-    # The glazed shaft separates the garage/terrace and the entry wing.
-    # Its upper landing connects the front hall and both bedroom corridors.
-    rear, wet = 7.55, 8.65
-    landing, upper_rear = 5.45, 8.05
-    bath_end = 6.15
-    bedroom_start = 7.55
-    if pilot.frame_study == FIXED_FRAME:
-        # Give the smallest bedroom the spare cross-hall width. BED-04
-        # still needs its 900 mm door and a 150 mm return on either side.
-        # These are design allowances for this study, not a code minimum.
-        bedroom_start = round(max(px + 1.20, bath_end + 0.90 + 2 * 0.15), 4)
-    spans = (
-        [
-            ("PARK-01", 0.0, 0.0, px, py),
-            ("ENTRY-01", sx, 0.0, w, sy),
-            ("LIV-01", px, sy, w, rear),
-            ("DIN-01", 0.0, py, px, wet),
-            ("BATH-01", 0.0, wet, 2.0, d),
-            ("UTL-01", 2.0, wet, 3.25, d),
-            ("KIT-01", 3.25, wet, px, d),
-            ("BED-01", px, rear, w, d),
-        ],
-        [
-            ("TERR-02", 0.0, 0.0, px, py),
-            ("FOYER-02", sx, 0.0, w, sy),
-            ("LAND-02", px, sy, w, landing),
-            ("BED-02", bedroom_start, landing, w, upper_rear),
-            ("LINK-02", px, landing, bedroom_start, upper_rear),
-            ("BED-03", 0.0, py, 3.25, wet),
-            ("HALL-02", 3.25, py, px, upper_rear),
-            ("WET-HALL-02", 3.25, upper_rear, 4.45, d),
-            ("BATH-02", 0.0, wet, 3.25, d),
-            ("BATH-03", 4.45, upper_rear, bath_end, d),
-            ("BED-04", bath_end, upper_rear, w, d),
-        ],
+    f1_spans, f2_spans = canonical_hip_spans(
+        w, d, px, py, (sw, sy), fixed_frame=pilot.frame_study == FIXED_FRAME
     )
+    spans = (
+        [(code, x, y, right, back) for code, _n, _k, x, y, right, back in f1_spans],
+        [(code, x, y, right, back) for code, _n, _k, x, y, right, back in f2_spans],
+    )
+    if approved is not None:
+        spans = (
+            _approved_spans(approved, 1, spans[0], rows, w, pilot.mirror_x),
+            _approved_spans(approved, 2, spans[1], rows, w, pilot.mirror_x),
+        )
     programs: list[list[RoomProgramDefinition]] = [[], []]
     layouts = []
     for n, level in enumerate(spans, 1):

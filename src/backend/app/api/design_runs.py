@@ -109,9 +109,13 @@ async def create_and_run_design(
         reserved_id=reserved_id,
     )
 
-    # Execute (may raise; partial disciplines still saved)
+    return await execute_run_or_http_error(db, run.id)
+
+
+async def execute_run_or_http_error(db: AsyncSession, run_id: uuid.UUID) -> DesignRun:
+    """Execute a pending run and translate design conflicts for API callers."""
     try:
-        run = await execute_design_run(db, run.id)
+        run = await execute_design_run(db, run_id)
     except HTTPException:
         raise
     except ValueError as exc:

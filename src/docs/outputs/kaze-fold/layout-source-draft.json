@@ -1,0 +1,1993 @@
+{
+ "schema": "scaffold.kaze_layout_source_draft/1",
+ "status": "DRAFT",
+ "case_id": "KAZE-01",
+ "issue": 142,
+ "purpose": "Manual reading of two concept images. Not a survey, catalog entry, solver input or quantity source.",
+ "units": "m",
+ "coordinate_system": "Same axes as trial-01.json: X right toward the pool, Y from the street to the rear.",
+ "method": {
+  "rooms": "Approximate wall centrelines read from a 4x enlargement with a 20 px grid.",
+  "scale": "Each floor is placed on the assumed STAIR-01 rectangle in trial-01.json, so both floors share the stair.",
+  "reading_error": "About 2 px, or 0.08 m, for solid walls. Notional open-plan edges are much looser.",
+  "stair_anchor_m": {
+   "x": [
+    9.2,
+    11.6
+   ],
+   "y": [
+    11.4,
+    15.12
+   ]
+  },
+  "house_frame_m": [
+   3,
+   3,
+   17,
+   16
+  ]
+ },
+ "counts": {
+  "bedrooms_by_floor": [
+   2,
+   4
+  ],
+  "bathrooms_by_floor": [
+   2,
+   3
+  ]
+ },
+ "floors": [
+  {
+   "floor_number": 1,
+   "image": "views/08-floor-1.png",
+   "image_sha256": "f7bb7d7cfd213786d35fd55265538dfef32e4dd451ca62cbf13fa795aed52a6c",
+   "image_size_px": [
+    650,
+    466
+   ],
+   "pixels_per_m": {
+    "x": 26.25,
+    "y": 26.34
+   },
+   "stair_anchor_px": {
+    "left": 253,
+    "right": 316,
+    "front_riser": 171,
+    "rear_wall": 73
+   },
+   "measured_outer_walls_m": [
+    2.91,
+    3.31,
+    16.55,
+    17.44
+   ],
+   "rooms": [
+    {
+     "code": "BED-01",
+     "name": "Rear-left bedroom",
+     "type": "bedroom",
+     "enclosed": true,
+     "pixel_xyxy": [
+      91,
+      60,
+      203,
+      173
+     ],
+     "xyxy_m": [
+      3.03,
+      11.32,
+      7.3,
+      15.61
+     ],
+     "confidence": "high",
+     "size_m": [
+      4.27,
+      4.29
+     ]
+    },
+    {
+     "code": "BATH-01",
+     "name": "Hall bathroom",
+     "type": "bathroom",
+     "enclosed": true,
+     "pixel_xyxy": [
+      91,
+      173,
+      171,
+      221
+     ],
+     "xyxy_m": [
+      3.03,
+      9.5,
+      6.08,
+      11.32
+     ],
+     "confidence": "high",
+     "size_m": [
+      3.05,
+      1.82
+     ]
+    },
+    {
+     "code": "BATH-02",
+     "name": "Front bedroom bathroom",
+     "type": "bathroom",
+     "enclosed": true,
+     "pixel_xyxy": [
+      91,
+      221,
+      201,
+      271
+     ],
+     "xyxy_m": [
+      3.03,
+      7.6,
+      7.22,
+      9.5
+     ],
+     "confidence": "high",
+     "size_m": [
+      4.19,
+      1.9
+     ]
+    },
+    {
+     "code": "BED-02",
+     "name": "Front-left bedroom",
+     "type": "bedroom",
+     "enclosed": true,
+     "pixel_xyxy": [
+      91,
+      221,
+      250,
+      381
+     ],
+     "xyxy_m": [
+      3.03,
+      3.43,
+      9.09,
+      9.5
+     ],
+     "confidence": "high",
+     "size_m": [
+      6.06,
+      6.07
+     ],
+     "pixel_polygon": [
+      [
+       201,
+       221
+      ],
+      [
+       250,
+       221
+      ],
+      [
+       250,
+       381
+      ],
+      [
+       91,
+       381
+      ],
+      [
+       91,
+       271
+      ],
+      [
+       201,
+       271
+      ]
+     ],
+     "polygon_m": [
+      [
+       7.22,
+       9.5
+      ],
+      [
+       9.09,
+       9.5
+      ],
+      [
+       9.09,
+       3.43
+      ],
+      [
+       3.03,
+       3.43
+      ],
+      [
+       3.03,
+       7.6
+      ],
+      [
+       7.22,
+       7.6
+      ]
+     ],
+     "note": "L-shaped. The bounding rectangle also contains BATH-02, use the polygon."
+    },
+    {
+     "code": "UTL-01",
+     "name": "Laundry",
+     "type": "utility",
+     "enclosed": true,
+     "pixel_xyxy": [
+      203,
+      70,
+      250,
+      146
+     ],
+     "xyxy_m": [
+      7.3,
+      12.35,
+      9.09,
+      15.23
+     ],
+     "confidence": "high",
+     "size_m": [
+      1.79,
+      2.88
+     ]
+    },
+    {
+     "code": "STO-01",
+     "name": "Closet",
+     "type": "storage",
+     "enclosed": true,
+     "pixel_xyxy": [
+      203,
+      146,
+      250,
+      173
+     ],
+     "xyxy_m": [
+      7.3,
+      11.32,
+      9.09,
+      12.35
+     ],
+     "confidence": "high",
+     "size_m": [
+      1.79,
+      1.03
+     ]
+    },
+    {
+     "code": "SERV-01",
+     "name": "Rear service yard",
+     "type": "service_yard",
+     "enclosed": true,
+     "pixel_xyxy": [
+      203,
+      12,
+      319,
+      70
+     ],
+     "xyxy_m": [
+      7.3,
+      15.23,
+      11.71,
+      17.44
+     ],
+     "confidence": "low",
+     "size_m": [
+      4.41,
+      2.21
+     ],
+     "note": "Cover over this area is not visible."
+    },
+    {
+     "code": "STAIR-01",
+     "name": "Dogleg stair",
+     "type": "stair",
+     "enclosed": true,
+     "pixel_xyxy": [
+      250,
+      70,
+      319,
+      171
+     ],
+     "xyxy_m": [
+      9.09,
+      11.4,
+      11.71,
+      15.23
+     ],
+     "confidence": "high",
+     "size_m": [
+      2.62,
+      3.83
+     ]
+    },
+    {
+     "code": "HALL-01",
+     "name": "Bedroom hall",
+     "type": "hallway",
+     "enclosed": false,
+     "pixel_xyxy": [
+      171,
+      173,
+      250,
+      221
+     ],
+     "xyxy_m": [
+      6.08,
+      9.5,
+      9.09,
+      11.32
+     ],
+     "confidence": "medium",
+     "size_m": [
+      3.01,
+      1.82
+     ]
+    },
+    {
+     "code": "ENTRY-01",
+     "name": "Entry hall",
+     "type": "foyer",
+     "enclosed": false,
+     "pixel_xyxy": [
+      250,
+      171,
+      319,
+      272
+     ],
+     "xyxy_m": [
+      9.09,
+      7.57,
+      11.71,
+      11.4
+     ],
+     "confidence": "low",
+     "size_m": [
+      2.62,
+      3.83
+     ],
+     "note": "No wall to LIV-01. The right edge is notional."
+    },
+    {
+     "code": "KIT-01",
+     "name": "Kitchen",
+     "type": "kitchen",
+     "enclosed": false,
+     "pixel_xyxy": [
+      319,
+      12,
+      443,
+      108
+     ],
+     "xyxy_m": [
+      11.71,
+      13.79,
+      16.44,
+      17.44
+     ],
+     "confidence": "low",
+     "size_m": [
+      4.73,
+      3.65
+     ],
+     "note": "No wall to DIN-01. The front edge is notional."
+    },
+    {
+     "code": "DIN-01",
+     "name": "Dining",
+     "type": "dining_room",
+     "enclosed": false,
+     "pixel_xyxy": [
+      319,
+      108,
+      443,
+      173
+     ],
+     "xyxy_m": [
+      11.71,
+      11.32,
+      16.44,
+      13.79
+     ],
+     "confidence": "low",
+     "size_m": [
+      4.73,
+      2.47
+     ],
+     "note": "Open plan. Both cross edges are notional."
+    },
+    {
+     "code": "LIV-01",
+     "name": "Living",
+     "type": "living_room",
+     "enclosed": false,
+     "pixel_xyxy": [
+      319,
+      173,
+      443,
+      272
+     ],
+     "xyxy_m": [
+      11.71,
+      7.57,
+      16.44,
+      11.32
+     ],
+     "confidence": "low",
+     "size_m": [
+      4.73,
+      3.75
+     ],
+     "note": "No wall to DIN-01 or ENTRY-01."
+    },
+    {
+     "code": "PORCH-01",
+     "name": "Entry porch with step",
+     "type": "porch",
+     "enclosed": false,
+     "pixel_xyxy": [
+      253,
+      276,
+      313,
+      311
+     ],
+     "xyxy_m": [
+      9.2,
+      6.09,
+      11.49,
+      7.41
+     ],
+     "confidence": "medium",
+     "size_m": [
+      2.29,
+      1.32
+     ]
+    },
+    {
+     "code": "PARK-01",
+     "name": "Carport",
+     "type": "parking",
+     "enclosed": false,
+     "pixel_xyxy": [
+      253,
+      272,
+      443,
+      381
+     ],
+     "xyxy_m": [
+      9.2,
+      3.43,
+      16.44,
+      7.57
+     ],
+     "confidence": "low",
+     "size_m": [
+      7.24,
+      4.14
+     ],
+     "note": "No painted bay. Trial 01 assumes 5.80 x 5.80 m clear for two cars."
+    }
+   ],
+   "openings": [
+    {
+     "id": "D1-01",
+     "type": "door",
+     "between": [
+      "BED-01",
+      "HALL-01"
+     ],
+     "pixel_segment": [
+      [
+       175,
+       173
+      ],
+      [
+       198,
+       173
+      ]
+     ],
+     "segment_m": [
+      [
+       6.23,
+       11.32
+      ],
+      [
+       7.1,
+       11.32
+      ]
+     ],
+     "confidence": "medium",
+     "width_m": 0.87
+    },
+    {
+     "id": "D1-02",
+     "type": "door",
+     "between": [
+      "BATH-01",
+      "HALL-01"
+     ],
+     "pixel_segment": [
+      [
+       171,
+       180
+      ],
+      [
+       171,
+       200
+      ]
+     ],
+     "segment_m": [
+      [
+       6.08,
+       11.06
+      ],
+      [
+       6.08,
+       10.3
+      ]
+     ],
+     "confidence": "medium",
+     "width_m": 0.76
+    },
+    {
+     "id": "D1-03",
+     "type": "door",
+     "between": [
+      "BED-02",
+      "HALL-01"
+     ],
+     "pixel_segment": [
+      [
+       217,
+       221
+      ],
+      [
+       241,
+       221
+      ]
+     ],
+     "segment_m": [
+      [
+       7.83,
+       9.5
+      ],
+      [
+       8.74,
+       9.5
+      ]
+     ],
+     "confidence": "medium",
+     "width_m": 0.91
+    },
+    {
+     "id": "D1-04",
+     "type": "door",
+     "between": [
+      "BATH-02",
+      "BED-02"
+     ],
+     "pixel_segment": [
+      [
+       201,
+       246
+      ],
+      [
+       201,
+       266
+      ]
+     ],
+     "segment_m": [
+      [
+       7.22,
+       8.55
+      ],
+      [
+       7.22,
+       7.79
+      ]
+     ],
+     "confidence": "medium",
+     "width_m": 0.76
+    },
+    {
+     "id": "D1-05",
+     "type": "door",
+     "between": [
+      "BATH-02",
+      "OUTSIDE"
+     ],
+     "pixel_segment": [
+      [
+       91,
+       232
+      ],
+      [
+       91,
+       255
+      ]
+     ],
+     "segment_m": [
+      [
+       3.03,
+       9.08
+      ],
+      [
+       3.03,
+       8.21
+      ]
+     ],
+     "confidence": "medium",
+     "width_m": 0.87,
+     "note": "A side exit through a bathroom. Confirm against views 03 and 05."
+    },
+    {
+     "id": "D1-06",
+     "type": "folding_door",
+     "between": [
+      "STO-01",
+      "HALL-01"
+     ],
+     "pixel_segment": [
+      [
+       207,
+       173
+      ],
+      [
+       247,
+       173
+      ]
+     ],
+     "segment_m": [
+      [
+       7.45,
+       11.32
+      ],
+      [
+       8.97,
+       11.32
+      ]
+     ],
+     "confidence": "medium",
+     "width_m": 1.52
+    },
+    {
+     "id": "D1-07",
+     "type": "sliding_door",
+     "between": [
+      "UTL-01",
+      "SERV-01"
+     ],
+     "pixel_segment": [
+      [
+       225,
+       70
+      ],
+      [
+       242,
+       70
+      ]
+     ],
+     "segment_m": [
+      [
+       8.13,
+       15.23
+      ],
+      [
+       8.78,
+       15.23
+      ]
+     ],
+     "confidence": "medium",
+     "width_m": 0.65,
+     "note": "No door is drawn from the laundry to the hall."
+    },
+    {
+     "id": "D1-08",
+     "type": "door",
+     "between": [
+      "KIT-01",
+      "SERV-01"
+     ],
+     "pixel_segment": [
+      [
+       319,
+       40
+      ],
+      [
+       319,
+       64
+      ]
+     ],
+     "segment_m": [
+      [
+       11.71,
+       16.37
+      ],
+      [
+       11.71,
+       15.46
+      ]
+     ],
+     "confidence": "medium",
+     "width_m": 0.91
+    },
+    {
+     "id": "D1-09",
+     "type": "entry_door",
+     "between": [
+      "ENTRY-01",
+      "PORCH-01"
+     ],
+     "pixel_segment": [
+      [
+       263,
+       272
+      ],
+      [
+       305,
+       272
+      ]
+     ],
+     "segment_m": [
+      [
+       9.58,
+       7.57
+      ],
+      [
+       11.18,
+       7.57
+      ]
+     ],
+     "confidence": "medium",
+     "width_m": 1.6,
+     "note": "Drawn as an unequal pair. Trial 01 asks for one timber door."
+    },
+    {
+     "id": "D1-10",
+     "type": "sliding_glazing",
+     "between": [
+      "LIV-01",
+      "OUTSIDE"
+     ],
+     "pixel_segment": [
+      [
+       443,
+       97
+      ],
+      [
+       443,
+       250
+      ]
+     ],
+     "segment_m": [
+      [
+       16.44,
+       14.21
+      ],
+      [
+       16.44,
+       8.4
+      ]
+     ],
+     "confidence": "low",
+     "width_m": 5.81,
+     "note": "Glazing along DIN-01 and LIV-01 toward the pool. Opening leaves are unclear."
+    },
+    {
+     "id": "W1-01",
+     "type": "window",
+     "between": [
+      "BED-01",
+      "OUTSIDE"
+     ],
+     "pixel_segment": [
+      [
+       122,
+       60
+      ],
+      [
+       172,
+       60
+      ]
+     ],
+     "segment_m": [
+      [
+       4.21,
+       15.61
+      ],
+      [
+       6.11,
+       15.61
+      ]
+     ],
+     "confidence": "medium",
+     "width_m": 1.9
+    },
+    {
+     "id": "W1-02",
+     "type": "window",
+     "between": [
+      "BATH-01",
+      "OUTSIDE"
+     ],
+     "pixel_segment": [
+      [
+       91,
+       185
+      ],
+      [
+       91,
+       208
+      ]
+     ],
+     "segment_m": [
+      [
+       3.03,
+       10.87
+      ],
+      [
+       3.03,
+       10.0
+      ]
+     ],
+     "confidence": "medium",
+     "width_m": 0.87
+    },
+    {
+     "id": "W1-03",
+     "type": "window",
+     "between": [
+      "BED-02",
+      "OUTSIDE"
+     ],
+     "pixel_segment": [
+      [
+       121,
+       381
+      ],
+      [
+       168,
+       381
+      ]
+     ],
+     "segment_m": [
+      [
+       4.17,
+       3.43
+      ],
+      [
+       5.96,
+       3.43
+      ]
+     ],
+     "confidence": "medium",
+     "width_m": 1.79,
+     "note": "Trial 01 asks for glazing that wraps the corner."
+    },
+    {
+     "id": "W1-04",
+     "type": "window",
+     "between": [
+      "STAIR-01",
+      "SERV-01"
+     ],
+     "pixel_segment": [
+      [
+       262,
+       70
+      ],
+      [
+       308,
+       70
+      ]
+     ],
+     "segment_m": [
+      [
+       9.54,
+       15.23
+      ],
+      [
+       11.3,
+       15.23
+      ]
+     ],
+     "confidence": "medium",
+     "width_m": 1.76
+    },
+    {
+     "id": "W1-05",
+     "type": "window",
+     "between": [
+      "LIV-01",
+      "OUTSIDE"
+     ],
+     "pixel_segment": [
+      [
+       347,
+       272
+      ],
+      [
+       417,
+       272
+      ]
+     ],
+     "segment_m": [
+      [
+       12.78,
+       7.57
+      ],
+      [
+       15.45,
+       7.57
+      ]
+     ],
+     "confidence": "medium",
+     "width_m": 2.67
+    },
+    {
+     "id": "W1-06",
+     "type": "window",
+     "between": [
+      "KIT-01",
+      "OUTSIDE"
+     ],
+     "pixel_segment": [
+      [
+       443,
+       40
+      ],
+      [
+       443,
+       62
+      ]
+     ],
+     "segment_m": [
+      [
+       16.44,
+       16.37
+      ],
+      [
+       16.44,
+       15.54
+      ]
+     ],
+     "confidence": "medium",
+     "width_m": 0.83
+    }
+   ],
+   "connections": [
+    {
+     "rooms": [
+      "BED-01",
+      "HALL-01"
+     ],
+     "via": "D1-01"
+    },
+    {
+     "rooms": [
+      "BATH-01",
+      "HALL-01"
+     ],
+     "via": "D1-02"
+    },
+    {
+     "rooms": [
+      "BED-02",
+      "HALL-01"
+     ],
+     "via": "D1-03"
+    },
+    {
+     "rooms": [
+      "BATH-02",
+      "BED-02"
+     ],
+     "via": "D1-04"
+    },
+    {
+     "rooms": [
+      "STO-01",
+      "HALL-01"
+     ],
+     "via": "D1-06"
+    },
+    {
+     "rooms": [
+      "UTL-01",
+      "SERV-01"
+     ],
+     "via": "D1-07"
+    },
+    {
+     "rooms": [
+      "KIT-01",
+      "SERV-01"
+     ],
+     "via": "D1-08"
+    },
+    {
+     "rooms": [
+      "ENTRY-01",
+      "PORCH-01"
+     ],
+     "via": "D1-09"
+    },
+    {
+     "rooms": [
+      "HALL-01",
+      "ENTRY-01"
+     ],
+     "via": "open"
+    },
+    {
+     "rooms": [
+      "ENTRY-01",
+      "LIV-01"
+     ],
+     "via": "open"
+    },
+    {
+     "rooms": [
+      "LIV-01",
+      "DIN-01"
+     ],
+     "via": "open"
+    },
+    {
+     "rooms": [
+      "DIN-01",
+      "KIT-01"
+     ],
+     "via": "open"
+    },
+    {
+     "rooms": [
+      "STAIR-01",
+      "ENTRY-01"
+     ],
+     "via": "open"
+    }
+   ]
+  },
+  {
+   "floor_number": 2,
+   "image": "views/09-floor-2.png",
+   "image_sha256": "a386b805f8243ee87ba97d873282fc91d91dfd3af9630786f25084625b789cc9",
+   "image_size_px": [
+    650,
+    466
+   ],
+   "pixels_per_m": {
+    "x": 25.83,
+    "y": 26.34
+   },
+   "stair_anchor_px": {
+    "left": 251.5,
+    "right": 313.5,
+    "front_riser": 171,
+    "rear_wall": 73
+   },
+   "measured_outer_walls_m": [
+    3.76,
+    4.87,
+    18.59,
+    15.35
+   ],
+   "rooms": [
+    {
+     "code": "BED-03",
+     "name": "Rear-left bedroom",
+     "type": "bedroom",
+     "enclosed": true,
+     "pixel_xyxy": [
+      114,
+      70,
+      248,
+      175
+     ],
+     "xyxy_m": [
+      3.88,
+      11.25,
+      9.06,
+      15.23
+     ],
+     "confidence": "high",
+     "size_m": [
+      5.18,
+      3.98
+     ]
+    },
+    {
+     "code": "BATH-03",
+     "name": "Hall bathroom",
+     "type": "bathroom",
+     "enclosed": true,
+     "pixel_xyxy": [
+      114,
+      175,
+      195,
+      222
+     ],
+     "xyxy_m": [
+      3.88,
+      9.46,
+      7.01,
+      11.25
+     ],
+     "confidence": "high",
+     "size_m": [
+      3.13,
+      1.79
+     ]
+    },
+    {
+     "code": "BED-04",
+     "name": "Front-left bedroom",
+     "type": "bedroom",
+     "enclosed": true,
+     "pixel_xyxy": [
+      114,
+      222,
+      228,
+      340
+     ],
+     "xyxy_m": [
+      3.88,
+      4.98,
+      8.29,
+      9.46
+     ],
+     "confidence": "high",
+     "size_m": [
+      4.41,
+      4.48
+     ]
+    },
+    {
+     "code": "STAIR-01",
+     "name": "Dogleg stair",
+     "type": "stair",
+     "enclosed": true,
+     "pixel_xyxy": [
+      248,
+      70,
+      317,
+      171
+     ],
+     "xyxy_m": [
+      9.06,
+      11.4,
+      11.74,
+      15.23
+     ],
+     "confidence": "high",
+     "size_m": [
+      2.68,
+      3.83
+     ]
+    },
+    {
+     "code": "BATH-04",
+     "name": "Rear bathroom",
+     "type": "bathroom",
+     "enclosed": true,
+     "pixel_xyxy": [
+      317,
+      70,
+      363,
+      142
+     ],
+     "xyxy_m": [
+      11.74,
+      12.5,
+      13.52,
+      15.23
+     ],
+     "confidence": "high",
+     "size_m": [
+      1.78,
+      2.73
+     ]
+    },
+    {
+     "code": "BED-05",
+     "name": "Rear-right bedroom",
+     "type": "bedroom",
+     "enclosed": true,
+     "pixel_xyxy": [
+      363,
+      70,
+      490,
+      175
+     ],
+     "xyxy_m": [
+      13.52,
+      11.25,
+      18.43,
+      15.23
+     ],
+     "confidence": "high",
+     "size_m": [
+      4.91,
+      3.98
+     ]
+    },
+    {
+     "code": "HALL-02",
+     "name": "Upper hall",
+     "type": "hallway",
+     "enclosed": false,
+     "pixel_xyxy": [
+      195,
+      142,
+      381,
+      222
+     ],
+     "xyxy_m": [
+      7.01,
+      9.46,
+      14.21,
+      12.5
+     ],
+     "confidence": "medium",
+     "size_m": [
+      7.2,
+      3.04
+     ],
+     "pixel_polygon": [
+      [
+       195,
+       175
+      ],
+      [
+       317,
+       175
+      ],
+      [
+       317,
+       142
+      ],
+      [
+       363,
+       142
+      ],
+      [
+       363,
+       175
+      ],
+      [
+       381,
+       175
+      ],
+      [
+       381,
+       222
+      ],
+      [
+       195,
+       222
+      ]
+     ],
+     "polygon_m": [
+      [
+       7.01,
+       11.25
+      ],
+      [
+       11.74,
+       11.25
+      ],
+      [
+       11.74,
+       12.5
+      ],
+      [
+       13.52,
+       12.5
+      ],
+      [
+       13.52,
+       11.25
+      ],
+      [
+       14.21,
+       11.25
+      ],
+      [
+       14.21,
+       9.46
+      ],
+      [
+       7.01,
+       9.46
+      ]
+     ],
+     "note": "The rear nook at x 317-363 leads to BATH-04 and BED-05."
+    },
+    {
+     "code": "BATH-05",
+     "name": "Front-right bedroom bathroom",
+     "type": "bathroom",
+     "enclosed": true,
+     "pixel_xyxy": [
+      381,
+      175,
+      490,
+      222
+     ],
+     "xyxy_m": [
+      14.21,
+      9.46,
+      18.43,
+      11.25
+     ],
+     "confidence": "high",
+     "size_m": [
+      4.22,
+      1.79
+     ]
+    },
+    {
+     "code": "BED-06",
+     "name": "Front-right bedroom",
+     "type": "bedroom",
+     "enclosed": true,
+     "pixel_xyxy": [
+      333,
+      222,
+      490,
+      331
+     ],
+     "xyxy_m": [
+      12.35,
+      5.33,
+      18.43,
+      9.46
+     ],
+     "confidence": "high",
+     "size_m": [
+      6.08,
+      4.13
+     ]
+    },
+    {
+     "code": "FAM-02",
+     "name": "Family lounge",
+     "type": "living_room",
+     "enclosed": false,
+     "pixel_xyxy": [
+      228,
+      222,
+      333,
+      331
+     ],
+     "xyxy_m": [
+      8.29,
+      5.33,
+      12.35,
+      9.46
+     ],
+     "confidence": "high",
+     "size_m": [
+      4.06,
+      4.13
+     ],
+     "note": "Open to HALL-02."
+    },
+    {
+     "code": "BAL-01",
+     "name": "Timber balcony",
+     "type": "balcony",
+     "enclosed": false,
+     "pixel_xyxy": [
+      493,
+      219,
+      521,
+      333
+     ],
+     "xyxy_m": [
+      18.55,
+      5.25,
+      19.63,
+      9.58
+     ],
+     "confidence": "high",
+     "size_m": [
+      1.08,
+      4.33
+     ],
+     "note": "Drawn beside BED-06. See conflict C-03."
+    }
+   ],
+   "openings": [
+    {
+     "id": "D2-01",
+     "type": "door",
+     "between": [
+      "BED-03",
+      "HALL-02"
+     ],
+     "pixel_segment": [
+      [
+       200,
+       175
+      ],
+      [
+       224,
+       175
+      ]
+     ],
+     "segment_m": [
+      [
+       7.21,
+       11.25
+      ],
+      [
+       8.14,
+       11.25
+      ]
+     ],
+     "confidence": "medium",
+     "width_m": 0.93
+    },
+    {
+     "id": "D2-02",
+     "type": "door",
+     "between": [
+      "BATH-03",
+      "HALL-02"
+     ],
+     "pixel_segment": [
+      [
+       195,
+       180
+      ],
+      [
+       195,
+       200
+      ]
+     ],
+     "segment_m": [
+      [
+       7.01,
+       11.06
+      ],
+      [
+       7.01,
+       10.3
+      ]
+     ],
+     "confidence": "medium",
+     "width_m": 0.76
+    },
+    {
+     "id": "D2-03",
+     "type": "door",
+     "between": [
+      "BED-04",
+      "HALL-02"
+     ],
+     "pixel_segment": [
+      [
+       199,
+       222
+      ],
+      [
+       222,
+       222
+      ]
+     ],
+     "segment_m": [
+      [
+       7.17,
+       9.46
+      ],
+      [
+       8.06,
+       9.46
+      ]
+     ],
+     "confidence": "medium",
+     "width_m": 0.89
+    },
+    {
+     "id": "D2-04",
+     "type": "door",
+     "between": [
+      "BATH-04",
+      "HALL-02"
+     ],
+     "pixel_segment": [
+      [
+       337,
+       142
+      ],
+      [
+       358,
+       142
+      ]
+     ],
+     "segment_m": [
+      [
+       12.51,
+       12.5
+      ],
+      [
+       13.32,
+       12.5
+      ]
+     ],
+     "confidence": "medium",
+     "width_m": 0.81
+    },
+    {
+     "id": "D2-05",
+     "type": "door",
+     "between": [
+      "BED-05",
+      "HALL-02"
+     ],
+     "pixel_segment": [
+      [
+       363,
+       146
+      ],
+      [
+       363,
+       169
+      ]
+     ],
+     "segment_m": [
+      [
+       13.52,
+       12.35
+      ],
+      [
+       13.52,
+       11.48
+      ]
+     ],
+     "confidence": "medium",
+     "width_m": 0.87
+    },
+    {
+     "id": "D2-06",
+     "type": "door",
+     "between": [
+      "BED-06",
+      "HALL-02"
+     ],
+     "pixel_segment": [
+      [
+       340,
+       222
+      ],
+      [
+       363,
+       222
+      ]
+     ],
+     "segment_m": [
+      [
+       12.63,
+       9.46
+      ],
+      [
+       13.52,
+       9.46
+      ]
+     ],
+     "confidence": "medium",
+     "width_m": 0.89
+    },
+    {
+     "id": "D2-07",
+     "type": "door",
+     "between": [
+      "BATH-05",
+      "BED-06"
+     ],
+     "pixel_segment": [
+      [
+       438,
+       222
+      ],
+      [
+       458,
+       222
+      ]
+     ],
+     "segment_m": [
+      [
+       16.42,
+       9.46
+      ],
+      [
+       17.19,
+       9.46
+      ]
+     ],
+     "confidence": "medium",
+     "width_m": 0.77
+    },
+    {
+     "id": "D2-08",
+     "type": "glazing_or_door",
+     "between": [
+      "BED-06",
+      "BAL-01"
+     ],
+     "pixel_segment": [
+      [
+       490,
+       240
+      ],
+      [
+       490,
+       316
+      ]
+     ],
+     "segment_m": [
+      [
+       18.43,
+       8.78
+      ],
+      [
+       18.43,
+       5.9
+      ]
+     ],
+     "confidence": "low",
+     "width_m": 2.88,
+     "note": "No leaf or swing is drawn."
+    },
+    {
+     "id": "W2-01",
+     "type": "window",
+     "between": [
+      "BED-03",
+      "OUTSIDE"
+     ],
+     "pixel_segment": [
+      [
+       114,
+       94
+      ],
+      [
+       114,
+       148
+      ]
+     ],
+     "segment_m": [
+      [
+       3.88,
+       14.32
+      ],
+      [
+       3.88,
+       12.27
+      ]
+     ],
+     "confidence": "medium",
+     "width_m": 2.05
+    },
+    {
+     "id": "W2-02",
+     "type": "window",
+     "between": [
+      "BATH-03",
+      "OUTSIDE"
+     ],
+     "pixel_segment": [
+      [
+       114,
+       186
+      ],
+      [
+       114,
+       208
+      ]
+     ],
+     "segment_m": [
+      [
+       3.88,
+       10.83
+      ],
+      [
+       3.88,
+       10.0
+      ]
+     ],
+     "confidence": "medium",
+     "width_m": 0.83
+    },
+    {
+     "id": "W2-03",
+     "type": "sliding_glazing",
+     "between": [
+      "BED-04",
+      "OUTSIDE"
+     ],
+     "pixel_segment": [
+      [
+       161,
+       340
+      ],
+      [
+       224,
+       340
+      ]
+     ],
+     "segment_m": [
+      [
+       5.7,
+       4.98
+      ],
+      [
+       8.14,
+       4.98
+      ]
+     ],
+     "confidence": "medium",
+     "width_m": 2.44
+    },
+    {
+     "id": "W2-04",
+     "type": "window",
+     "between": [
+      "STAIR-01",
+      "OUTSIDE"
+     ],
+     "pixel_segment": [
+      [
+       255,
+       70
+      ],
+      [
+       311,
+       70
+      ]
+     ],
+     "segment_m": [
+      [
+       9.34,
+       15.23
+      ],
+      [
+       11.5,
+       15.23
+      ]
+     ],
+     "confidence": "medium",
+     "width_m": 2.16
+    },
+    {
+     "id": "W2-05",
+     "type": "window",
+     "between": [
+      "BATH-04",
+      "OUTSIDE"
+     ],
+     "pixel_segment": [
+      [
+       328,
+       70
+      ],
+      [
+       352,
+       70
+      ]
+     ],
+     "segment_m": [
+      [
+       12.16,
+       15.23
+      ],
+      [
+       13.09,
+       15.23
+      ]
+     ],
+     "confidence": "medium",
+     "width_m": 0.93
+    },
+    {
+     "id": "W2-06",
+     "type": "window",
+     "between": [
+      "BED-05",
+      "OUTSIDE"
+     ],
+     "pixel_segment": [
+      [
+       490,
+       96
+      ],
+      [
+       490,
+       148
+      ]
+     ],
+     "segment_m": [
+      [
+       18.43,
+       14.25
+      ],
+      [
+       18.43,
+       12.27
+      ]
+     ],
+     "confidence": "medium",
+     "width_m": 1.98
+    },
+    {
+     "id": "W2-07",
+     "type": "window",
+     "between": [
+      "BATH-05",
+      "OUTSIDE"
+     ],
+     "pixel_segment": [
+      [
+       490,
+       187
+      ],
+      [
+       490,
+       209
+      ]
+     ],
+     "segment_m": [
+      [
+       18.43,
+       10.79
+      ],
+      [
+       18.43,
+       9.96
+      ]
+     ],
+     "confidence": "medium",
+     "width_m": 0.83
+    },
+    {
+     "id": "W2-08",
+     "type": "window",
+     "between": [
+      "FAM-02",
+      "OUTSIDE"
+     ],
+     "pixel_segment": [
+      [
+       250,
+       331
+      ],
+      [
+       313,
+       331
+      ]
+     ],
+     "segment_m": [
+      [
+       9.14,
+       5.33
+      ],
+      [
+       11.58,
+       5.33
+      ]
+     ],
+     "confidence": "medium",
+     "width_m": 2.44
+    }
+   ],
+   "connections": [
+    {
+     "rooms": [
+      "BED-03",
+      "HALL-02"
+     ],
+     "via": "D2-01"
+    },
+    {
+     "rooms": [
+      "BATH-03",
+      "HALL-02"
+     ],
+     "via": "D2-02"
+    },
+    {
+     "rooms": [
+      "BED-04",
+      "HALL-02"
+     ],
+     "via": "D2-03"
+    },
+    {
+     "rooms": [
+      "BATH-04",
+      "HALL-02"
+     ],
+     "via": "D2-04"
+    },
+    {
+     "rooms": [
+      "BED-05",
+      "HALL-02"
+     ],
+     "via": "D2-05"
+    },
+    {
+     "rooms": [
+      "BED-06",
+      "HALL-02"
+     ],
+     "via": "D2-06"
+    },
+    {
+     "rooms": [
+      "BATH-05",
+      "BED-06"
+     ],
+     "via": "D2-07"
+    },
+    {
+     "rooms": [
+      "BED-06",
+      "BAL-01"
+     ],
+     "via": "D2-08"
+    },
+    {
+     "rooms": [
+      "HALL-02",
+      "FAM-02"
+     ],
+     "via": "open"
+    },
+    {
+     "rooms": [
+      "STAIR-01",
+      "HALL-02"
+     ],
+     "via": "open"
+    }
+   ]
+  }
+ ],
+ "conflicts": [
+  {
+   "id": "C-01",
+   "topic": "House frame",
+   "detail": "With the stair as scale, outer walls read [2.91, 3.31, 16.55, 17.44] on floor 1 and [3.76, 4.87, 18.59, 15.35] on floor 2. Neither matches X3-17, Y3-16."
+  },
+  {
+   "id": "C-02",
+   "topic": "Rear of floor 1",
+   "detail": "The kitchen and service yard are drawn against the rear site wall, past the assumed Y=16 house line."
+  },
+  {
+   "id": "C-03",
+   "topic": "BAL-01",
+   "detail": "The image puts the balcony beside the front-right bedroom. Trial 01 puts it at X17-18, Y10-12.50, off the rear-right bedroom."
+  },
+  {
+   "id": "C-04",
+   "topic": "Entry",
+   "detail": "The image shows an unequal pair of doors. Trial 01 asks for one timber door."
+  },
+  {
+   "id": "C-05",
+   "topic": "Floor alignment",
+   "detail": "After aligning the stairs, the left outer walls differ by 0.85 m and the right by 2.04 m. Support lines between floors are unproven."
+  }
+ ],
+ "needs_owner_confirmation": [
+  "House frame or drawn room sizes as the controlling size",
+  "Balcony position",
+  "Laundry access from inside",
+  "BATH-02 exterior door",
+  "Whether the service yard is covered"
+ ]
+}

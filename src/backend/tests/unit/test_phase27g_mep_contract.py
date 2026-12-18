@@ -73,6 +73,7 @@ def _room(
 ) -> SimpleNamespace:
     return SimpleNamespace(
         id=f"{floor}-{name}",
+        room_code=None,
         name=name,
         name_th=None,
         room_type=room_type,

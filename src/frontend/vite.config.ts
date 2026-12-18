@@ -6,7 +6,8 @@ import { defineConfig } from "vite";
 export default defineConfig(({ mode }) => ({
   plugins: [react()],
   resolve:
-    mode === "e2e"
+    // Viewer evidence photographs the real 2D plan, so it keeps the real Konva renderer.
+    mode === "e2e" && !process.env.RF05_INPUT
       ? {
           alias: {
             "react-konva": fileURLToPath(new URL("./e2e/shims/react-konva.tsx", import.meta.url)),

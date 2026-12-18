@@ -9,6 +9,7 @@ import CanvasViewport from "./CanvasViewport";
 import DisciplineFilterControl from "./DisciplineFilter";
 import FloorTabBar from "./FloorTabBar";
 import PropertyPanel from "./PropertyPanel";
+import RoomSwapPanel from "./RoomSwapPanel";
 import type {
   CanvasDataDTO,
   DisciplineFilter,
@@ -19,7 +20,8 @@ import type {
 const Viewer = lazy(() => import("../Viewer3D/Viewer"));
 
 export default function CanvasPage({ projectId }: { projectId: string }) {
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [previousRun, setPreviousRun] = useState<string | null>(null);
   const [activeFloorIndex, setActiveFloorIndex] = useState(0);
   const [selectedRoomId, setSelectedRoomId] = useState<string | null>(null);
   const [disciplineFilter, setDisciplineFilter] =
@@ -216,6 +218,23 @@ export default function CanvasPage({ projectId }: { projectId: string }) {
             onFilterChange={setDisciplineFilter}
           />
         </div>
+
+        {run && (!requestedRunId || requestedRunId === run) && activeFloor && (
+          <RoomSwapPanel
+            key={`${run}:${activeFloor.floor_id}`}
+            projectId={activeProjectId}
+            runId={run}
+            rooms={activeFloor.rooms}
+            onCommitted={(next) => {
+              setPreviousRun(run);
+              setSelectedRoomId(null);
+              setSearchParams({ run_id: next });
+            }}
+          />
+        )}
+        {previousRun && previousRun !== run && (
+          <Link to={`?run_id=${previousRun}`}>เปิดผังก่อนสลับ</Link>
+        )}
 
         <div className="canvas-tool-section">
           <h2>Project</h2>

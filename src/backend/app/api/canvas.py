@@ -467,6 +467,7 @@ async def get_canvas_data(
 
         room_dict: dict[str, Any] = {
             "id": room.id,
+            "room_code": room.room_code,
             "name": room.name,
             "width_m": round(width_m, 2),
             "length_m": round(length_m, 2),
@@ -588,6 +589,11 @@ async def get_canvas_data(
                 rooms=[
                     RoomLayoutDTO(
                         room_id=r.room_id,
+                        room_code=(
+                            source_room_by_id[r.room_id].get("room_code")
+                            if measured
+                            else None
+                        ),
                         name=r.name,
                         x=r.x,
                         y=r.y,

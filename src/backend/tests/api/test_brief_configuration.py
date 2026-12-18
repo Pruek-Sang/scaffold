@@ -1,5 +1,6 @@
 """RF03 opt-in contract. Exercise the same catalog and compiler as a real Brief."""
 
+import asyncio
 from uuid import UUID
 
 import pytest
@@ -285,6 +286,20 @@ def _muji_turn(mirror):
         "pilot_layout": consent,
         "preliminary": True,
     }
+
+
+def _pilot_turn(hip, mirror):
+    payload = _muji_turn(mirror)
+    if hip:
+        payload["input"]["content"] = (
+            "2 floor house 4 bedrooms 3 bathrooms land 88 sq.wah width 16 m "
+            "depth 22 m facing south north aligns with front budget 5 million "
+            "6 people parking 2 cars architecture electrical sanitary structural BOQ"
+        )
+        payload["configuration"]["fields"]["program.parking_count"] = 2
+        payload["pilot_layout"]["archetype_id"] = "SC-2F-HIP"
+    payload["reference"] = {k: payload["pilot_layout"][k] for k in ("archetype_id", "catalog_version")}
+    return payload
 
 
 @pytest.mark.asyncio
@@ -735,7 +750,7 @@ def _assert_fixed_frame(hip, mirror, ledger, geometry):
     assert_pilot_entries(geometry)
     floors = ledger["floors"]
     assert [f["areas_m2"]["interior"] for f in floors] == pytest.approx(
-        [61.6757, 60.1532] if hip else [63.21]
+        [61.6757, 60.1442] if hip else [63.21]
     )
     assert floors[0]["areas_m2"]["carport"] == pytest.approx(31.9225 if hip else 17.7975)
     assert all(f["circulation"] == "complete" for f in floors)
@@ -745,9 +760,9 @@ def _assert_fixed_frame(hip, mirror, ledger, geometry):
     if hip:
         from app.services.calculators.roof_geometry import DECLARED_HIP_SOLVER_ID
 
-        assert rooms["BED-02"]["net_m2"] == pytest.approx(2.85 * 2.45)
-        assert rooms["LINK-02"]["net_m2"] == pytest.approx(1.4 * 2.45)
-        assert rooms["BED-04"]["net_m2"] == pytest.approx(10.7325)
+        assert rooms["BED-02"]["net_m2"] == pytest.approx(3.01 * 2.66)
+        assert rooms["LINK-02"]["net_m2"] == pytest.approx(1.24 * 2.66)
+        assert rooms["BED-04"]["net_m2"] == pytest.approx(10.525)
         assert floors[1]["areas_m2"]["terrace"] == floors[0]["areas_m2"]["carport"]
         door, = [
             o for o in geometry["openings"]
@@ -821,17 +836,8 @@ async def _frame_readback(
     hip, mirror = case.startswith("hip-"), case.endswith("-right")
     project = await project_factory(name="Isolated frame comparison " + case)
     root = f"/api/v1/brief/projects/{project['id']}"
-    payload = _muji_turn(mirror)
-    if hip:
-        payload["input"]["content"] = (
-            "2 floor house 4 bedrooms 3 bathrooms land 88 sq.wah width 16 m "
-            "depth 22 m facing south north aligns with front budget 5 million "
-            "6 people parking 2 cars architecture electrical sanitary structural BOQ"
-        )
-        payload["configuration"]["fields"]["program.parking_count"] = 2
-        payload["pilot_layout"]["archetype_id"] = "SC-2F-HIP"
+    payload = _pilot_turn(hip, mirror)
     pilot = payload["pilot_layout"]
-    payload["reference"] = {k: pilot[k] for k in ("archetype_id", "catalog_version")}
     pilot.update(frame_study="fixed-frame-1217-v1" if fixed else "facade-1217-v1",
                  footprint_width_m=10.5 if fixed else (12.0 if hip else 11.5),
                  footprint_depth_m=11.0 if hip else 10.5)
@@ -1446,3 +1452,185 @@ async def test_kaze_k1_multiview_reference_preview_turns_spec_and_negative_guard
                 if u is not None:
                     await s.delete(u)
             await s.commit()
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("auto_apply_migrations")
+@pytest.mark.parametrize("case", ["muji-left", "muji-right", "hip-left", "hip-right"])
+async def test_room_swap_recalculates_the_house_and_swaps_back(
+    case, async_client: AsyncClient, auth_headers_fixture, project_factory, test_session, pytestconfig,
+):
+    from src.database.seeds.seed_standard_profiles import seed_standard_profiles
+    from app.services.design_runs import create_design_run
+    from tests.helpers.rf05_readback import record_viewer_input
+    from tests.helpers.run_consistency import check_run_outputs, failures
+    from tests.integration.test_phase28h_design_run_roundtrip import _run_design
+
+    family, hand = case.split("-")
+    hip, mirror = family == "hip", hand == "right"
+    pair, invalid, reason = (
+        (("BED-02", "BED-03"), ("LIV-01", "BED-02"), "different floors") if hip
+        else (("LIV-01", "DIN-01"), ("DIN-01", "BED-02"), "private room")
+    )
+    project = await project_factory(name="Room swap " + case)
+    base = f"/api/v1/projects/{project['id']}"
+    payload = _pilot_turn(hip, mirror)
+    payload["pilot_layout"].update(
+        frame_study="fixed-frame-1217-v1", footprint_width_m=10.5, footprint_depth_m=11.0 if hip else 10.5)
+
+    async def call(method, path, **kwargs):
+        return await async_client.request(method, path, headers=auth_headers_fixture, **kwargs)
+
+    async def rooms():
+        response = await call("GET", base + "/rooms")
+        assert response.status_code == 200, response.text
+        return {r["room_code"]: r for r in response.json()["items"]}
+
+    async def preview(spec_id, run_id, codes):
+        request = {"swap": list(codes), "source_run_id": run_id}
+        response = await call("POST", f"{base}/specs/{spec_id}/layout-preview", json=request)
+        assert response.status_code == 200, response.text
+        body = response.json()
+        return body, {**request, **{key: body[key] for key in ("draft_id", "source_fingerprint")}}
+
+    async def commit(source, run_id, codes, repeat=False):
+        body, draft = await preview(source["id"], run_id, codes)
+        assert body["status"] == "FEASIBLE", body["infeasibility_reasons"]
+        path = f"{base}/specs/{source['id']}/layout-commit"
+        if repeat:
+            # Two people press save at the same moment. Exactly one revision may follow.
+            answers = await asyncio.gather(*(call("POST", path, json=draft) for _ in range(2)))
+            response, loser = sorted(answers, key=lambda r: r.status_code)
+            assert loser.status_code == 409, loser.text
+        else:
+            response = await call("POST", path, json=draft)
+        assert response.status_code == 201, response.text
+        result = response.json()
+        assert result["run_status"] == "completed", result
+        assert result["version"] == source["version"] + 1 and result["source_spec_id"] == source["id"]
+        saved = (await call("GET", f"{base}/specs/{result['spec_id']}")).json()
+        approved = saved["spec_json"]["brief_configuration"]["approved_layout"]
+        assert approved["source_run_id"] == run_id and approved["draft_id"] == draft["draft_id"]
+        run = (await call("GET", f"/api/v1/design-runs/{result['design_run_id']}")).json()
+        assert run["input_snapshot"]["brief_configuration"]["approved_layout"] == approved
+        previous = (await call("GET", f"/api/v1/design-runs/{run_id}")).json()
+        assert run["price_book_id"] == previous["price_book_id"]
+        for key in ("preliminary_basis", "preliminary_price_origin", "auto_panel"):
+            assert run["input_snapshot"].get(key) == previous["input_snapshot"].get(key)
+        boq = await call("GET", f"/api/v1/design-runs/{run['id']}/boq")
+        assert boq.status_code == 200, boq.text
+        return body, draft, saved, run, boq.json()
+
+    def axes(spec):
+        floors = spec["spec_json"]["brief_configuration"]["pilot_area_ledger"]["floors"]
+        assert {f["circulation"] for f in floors} == {"complete"}
+        return {r["code"]: r["axis_polygon_m"] for f in floors for r in f["rooms"]}
+
+    def shell(run):
+        """Every opening, column and roof plane in plan, without row or room IDs."""
+        geometry = run["input_snapshot"]["architecture_geometry"]
+        walls = {w["id"]: w for w in geometry["walls"]}
+        openings = []
+        for op in geometry["openings"]:
+            wall = walls[op["wall_segment_id"]]
+            values = [wall[k] for k in ("start_x_m", "start_y_m", "end_x_m", "end_y_m")]
+            values += [op[k] for k in ("position_along_wall_m", "width_m", "height_m", "sill_height_m")]
+            openings.append([op["opening_type"], str(op["opening_subtype"]),
+                             *(None if v is None else round(float(v), 4) for v in values)])
+        ancillary = geometry["ancillary_geometry"]
+        columns = [[round(float(c[k]), 4) for k in ("x_m", "y_m")] for c in ancillary["columns_v2"]]
+        roof = [[p["plane_label"], *(round(float(p[k]), 4) for k in (
+            "slope_deg", "ridge_elevation_m", "eave_elevation_m"))] for p in ancillary["roof_planes"]]
+        assert openings and columns and roof
+        return sorted(openings, key=str), sorted(columns), sorted(roof)
+
+    response = await call("POST", f"/api/v1/brief/projects/{project['id']}/turns", json=payload)
+    assert response.status_code == 201, response.text
+    first_id = response.json()["spec_id"]
+    await seed_standard_profiles(test_session)
+    first_run, _, first_boq = await _run_design(async_client, auth_headers_fixture, project["id"], first_id)
+    first = (await call("GET", f"{base}/specs/{first_id}")).json()
+
+    # Direct row edits would leave walls, MEP and BOQ on the previous plan.
+    before = await rooms()
+    room = before[pair[0]]
+    for denied in (
+        await call("PATCH", f"{base}/rooms/{room['id']}", json={"width_m": 5}),
+        await call("DELETE", f"{base}/rooms/{room['id']}"),
+        await call("POST", base + "/rooms", json={
+            "floor_id": room["floor_id"], "room_code": "X-01", "name": "X", "room_type": "bedroom"}),
+    ):
+        assert denied.status_code == 409, denied.text
+        assert denied.json()["detail"]["code"] == "LAYOUT_EDIT_REQUIRES_REVISION"
+    smuggled = await call("POST", f"{base}/specs/{first_id}/revise",
+                          json={"edits": {"brief_configuration.approved_layout": {}}})
+    assert smuggled.status_code == 409, smuggled.text
+
+    # A pair that breaks a shared rule gives its reason and changes nothing.
+    body, draft = await preview(first_id, first_run["id"], invalid)
+    assert body["status"] == "INFEASIBLE" and "escalation_options" not in body
+    assert any(reason in text for text in body["infeasibility_reasons"]), body["infeasibility_reasons"]
+    refused = await call("POST", f"{base}/specs/{first_id}/layout-commit", json=draft)
+    assert refused.status_code == 409 and refused.json()["detail"]["code"] == "LAYOUT_NOT_FEASIBLE", refused.text
+    _, draft = await preview(first_id, first_run["id"], pair)
+    wrong = await call("POST", f"{base}/specs/{first_id}/layout-commit",
+                       json={**draft, "source_fingerprint": "0" * 64})
+    assert wrong.status_code == 409 and wrong.json()["detail"]["code"] == "LAYOUT_DRAFT_MISMATCH", wrong.text
+    assert await rooms() == before
+
+    body, draft, second, second_run, _ = await commit(first, first_run["id"], pair, repeat=True)
+    # The inner MUJI bay has borrowed light only. The reviewer must see that before accepting.
+    for note in ("no window to the open air", "front door opens straight into"):
+        assert any(note in text for text in body["warnings"]) is not hip
+    source_axes = axes(first)
+    assert axes(second) == {
+        **source_axes, pair[0]: source_axes[pair[1]], pair[1]: source_axes[pair[0]]}
+    assert shell(second_run) == shell(first_run)
+    assert {c: r["room_type"] for c, r in (await rooms()).items()} == {
+        c: r["room_type"] for c, r in before.items()}
+    stale = await call("POST", f"{base}/specs/{first_id}/layout-commit", json=draft)
+    assert stale.status_code == 409, stale.text
+    unpinned = await call("POST", f"{base}/specs/{second['id']}/layout-preview", json={})
+    assert unpinned.status_code == 409, unpinned.text
+    canvas = await call("GET", f"{base}/canvas-data", params={"run_id": second_run["id"]})
+    assert canvas.status_code == 200, canvas.text
+    swapped = f"{family}swap-{hand}"
+    await record_viewer_input(
+        async_client, auth_headers_fixture, pytestconfig, project["id"], second_run["id"], second["id"],
+        swapped, canvas.json())
+    after = await rooms()
+    _, _, third, third_run, third_boq = await commit(second, second_run["id"], pair)
+    # Every output of each version agrees, and the old versions still reproduce their own plans.
+    ledgers = {
+        name: await check_run_outputs(
+            async_client, auth_headers_fixture, pytestconfig, test_session, project["id"], run, name, listed, pair)
+        for name, run, listed in (
+            (case, first_run, before), (swapped, second_run, after), (f"{family}back-{hand}", third_run, await rooms()))}
+    assert not (failed := {name: failures(ledger) for name, ledger in ledgers.items() if failures(ledger)}), failed
+
+    async def panel(run):
+        results = (await call("GET", f"/api/v1/design-runs/{run['id']}/calc-results")).json()
+        source, = [r["output_data"]["service_panel_placement"] for r in results if r["discipline"] == "electrical"]
+        # Only a chosen cabinet gives a height. HIP may still wait for that choice.
+        height = (source.get("placement_review") or {}).get("mounting_center_above_floor_m")
+        assert source.get("mounting_height_m") == height and (height is not None or hip)
+        assert source["mounting_height_status"] == ("needs_data" if height is None else "derived_preliminary")
+        return [source.get(key) for key in ("x_m", "y_m", "wall_inward_normal_xy", "mounting_height_m")]
+
+    assert await panel(first_run) == await panel(second_run) == await panel(third_run)
+    # A region chosen for the source run also prices and founds the swapped run.
+    owner = UUID(project["owner_id"])
+    ids = {"project_id": UUID(project["id"]), "spec_id": UUID(third["id"]), "user_id": owner}
+    north = await create_design_run(test_session, **ids, region_code="north")
+    child = await create_design_run(test_session, **ids, inherit_from_snapshot=north.input_snapshot)
+    assert child.input_snapshot["preliminary_basis"] == north.input_snapshot["preliminary_basis"]
+    assert child.input_snapshot["preliminary_basis"]["region"]["region_code"] == "north"
+    assert axes(third) == source_axes and shell(third_run) == shell(first_run)
+    assert third_boq["item_count"] == first_boq["item_count"]
+    assert float(third_boq["grand_total_thb"]) == pytest.approx(float(first_boq["grand_total_thb"]), abs=0.01)
+    assert len({first_run["id"], second_run["id"], third_run["id"]}) == 3
+    for source in (first, second):
+        kept = (await call("GET", f"{base}/specs/{source['id']}")).json()
+        assert kept["spec_json"] == source["spec_json"] and not kept["is_latest"]
+    for source in (first_run, second_run):
+        assert (await call("GET", f"/api/v1/design-runs/{source['id']}")).json() == source

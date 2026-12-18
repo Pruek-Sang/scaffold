@@ -521,6 +521,8 @@ async def create_design_run(
     region_code: str | None = None,
     panel_profile: str | None = None,
     reserved_id: uuid.UUID | None = None,
+    standard_profile_id: uuid.UUID | None = None,
+    inherit_from_snapshot: dict[str, Any] | None = None,
 ) -> DesignRun:
     """Create a new DesignRun with status='pending'.
 
@@ -548,10 +550,13 @@ async def create_design_run(
             "message": "A catalog draft cannot use geometry from another design.",
         })
 
-    # Look up active standard profile
-    stmt = select(StandardProfile).where(
-        StandardProfile.is_active.is_(True)  # type: ignore[attr-defined]
-    ).limit(1)
+    # Look up inherited or active standard profile
+    if standard_profile_id is not None:
+        stmt = select(StandardProfile).where(StandardProfile.id == standard_profile_id).limit(1)
+    else:
+        stmt = select(StandardProfile).where(
+            StandardProfile.is_active.is_(True)  # type: ignore[attr-defined]
+        ).limit(1)
     result = await db.execute(stmt)
     profile = result.scalars().first()
     if profile is None:
@@ -578,8 +583,39 @@ async def create_design_run(
         raise HTTPException(status_code=409, detail="PRELIMINARY book cannot be a payable price book")
     draft: dict[str, Any] = {}
     spec_json = getattr(project_spec, "spec_json", None)
-    # Explicit payable-only runs remain available for independently verified projects.
-    if region_code or panel_profile or price_book_id is None:
+    # A request that chose a region, panel or price book also saved auto_panel. Without it the
+    # source run derived its panel reference itself. This run derives it again from the same
+    # rules, so no regional soil or price book appears that the source run did not use.
+    inherited_basis = (
+        inherit_from_snapshot.get("preliminary_basis")
+        if isinstance(inherit_from_snapshot, dict) and "auto_panel" in inherit_from_snapshot
+        and isinstance(inherit_from_snapshot.get("preliminary_basis"), dict)
+        else None
+    )
+    if inherited_basis is not None:
+        inherited_region = region_code or (inherited_basis.get("region") or {}).get("region_code")
+        auto_panel = bool(inherit_from_snapshot.get("auto_panel")) if isinstance(inherit_from_snapshot, dict) else False
+        inherited_panel = panel_profile or (None if auto_panel else inherited_basis.get("panel_profile"))
+        if inherited_panel is None:
+            try:
+                inherited_panel = _brief_panel_profile(spec_json if isinstance(spec_json, dict) else {})
+            except ValueError as exc:
+                raise HTTPException(status_code=422, detail=str(exc)) from exc
+        use_bundled = (
+            (inherit_from_snapshot.get("preliminary_price_origin") == "bundled")
+            if isinstance(inherit_from_snapshot, dict) and "preliminary_price_origin" in inherit_from_snapshot
+            else bool(inherited_region or inherited_panel)
+        )
+        price_data, origin = await resolve_preliminary_book(db, use_bundled=use_bundled)
+        if price_data:
+            draft["preliminary_price_book"] = price_data
+            draft["preliminary_price_origin"] = origin
+        draft["auto_panel"] = inherited_panel is None
+        draft["preliminary_basis"] = preliminary_basis(
+            inherited_region or "central_bkk", inherited_panel or "full_rcbo_din_rail",
+        )
+    elif region_code or panel_profile or price_book_id is None:
+        # Explicit payable-only runs remain available for independently verified projects.
         if panel_profile is None:
             try:
                 panel_profile = _brief_panel_profile(spec_json if isinstance(spec_json, dict) else {})
@@ -589,11 +625,11 @@ async def create_design_run(
         if price_data:
             draft["preliminary_price_book"] = price_data
             draft["preliminary_price_origin"] = origin
-    if region_code or panel_profile or draft:
-        draft["auto_panel"] = panel_profile is None
-        draft["preliminary_basis"] = preliminary_basis(
-            region_code or "central_bkk", panel_profile or "full_rcbo_din_rail",
-        )
+        if region_code or panel_profile or draft:
+            draft["auto_panel"] = panel_profile is None
+            draft["preliminary_basis"] = preliminary_basis(
+                region_code or "central_bkk", panel_profile or "full_rcbo_din_rail",
+            )
     if isinstance(spec_json, dict) and "brief_configuration" in spec_json:
         draft["brief_configuration"] = deepcopy(spec_json["brief_configuration"])
 
@@ -1302,6 +1338,7 @@ async def execute_design_run(
         room_payload = [
             {
                 "id": str(room.id),
+                "room_code": room.room_code,
                 "name": room.name,
                 "type": room.room_type,
                 "floor_number": int(room.floor.floor_number) if room.floor else 1,
@@ -1313,6 +1350,7 @@ async def execute_design_run(
             for room in rooms
         ]
         from app.services.electrical_placement_model import locate_main_panel
+        from app.services.pilot_layout import rooms_by_slot
 
         electrical = calc_dict.get("electrical")
         architecture = runtime_snapshot.get(ARCHITECTURE_SNAPSHOT_KEY) or {}
@@ -1339,7 +1377,7 @@ async def execute_design_run(
             panel_id = str(electrical.get("panel_id") or electrical.get("panel") or rules["default_panel_id"])
             columns = ((calc_dict.get("civil") or {}).get("civil_v2") or {}).get("columns") or []
             panel = locate_main_panel(
-                rooms=room_payload, architecture=architecture, panel_id=panel_id,
+                rooms=rooms_by_slot(room_payload, runtime_snapshot), architecture=architecture, panel_id=panel_id,
                 panel_choice=selected if draft and electrical.get("preliminary_panel") else None,
                 column_coords=[(float(col["x_m"]), float(col["y_m"])) for col in columns
                                if isinstance(col, dict) and "x_m" in col and "y_m" in col],
@@ -1349,6 +1387,12 @@ async def execute_design_run(
                     from app.services.electrical_placement_model import review_panel_space
 
                     panel["placement_review"] = review_panel_space(panel, architecture, selected)
+                    if "mounting_center_above_floor_m" in panel["placement_review"]:
+                        panel.update(
+                            mounting_height_m=panel["placement_review"]["mounting_center_above_floor_m"],
+                            mounting_height_status="derived_preliminary",
+                            mounting_height_basis=f"preliminary_panel:{selected['panel_profile']}",
+                        )
                     if panel["placement_review"]["status"] == "review_obstruction":
                         electrical.setdefault("warnings", []).append(
                             "ตรวจตำแหน่งตู้ไฟและสิ่งกีดขวางในพื้นที่ทำงานก่อนติดตั้ง"

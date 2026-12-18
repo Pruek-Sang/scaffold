@@ -886,8 +886,15 @@ def _electrical_contract(
                          if lighting_plan_device_kind(str(row.get("device_type"))) == "lighting_fixture"}
         for switch in devices:
             properties = _mapping(switch.get("properties"))
-            if (switch.get("floor_number") != floor or not properties.get("stair_shaft_id")
+            if (switch.get("floor_number") != floor
                     or lighting_plan_device_kind(str(switch.get("device_type"))) != "switch"):
+                continue
+            top_notes.extend(
+                f"{switch.get('label')} > {source_lights[str(identity)].get('label')}: REVIEW DOOR CLEARANCE"
+                for identity, path in _mapping(properties.get("door_clear_control_paths")).items()
+                if not path and str(identity) in source_lights
+                and source_lights[str(identity)].get("floor_number") == floor)
+            if not properties.get("stair_shaft_id"):
                 continue
             controlled = properties.get("controlled_device_ids", properties.get("controls", properties.get("controlled_devices", [])))
             if not isinstance(controlled, list):

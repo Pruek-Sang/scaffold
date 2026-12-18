@@ -426,14 +426,26 @@ async def create_brief_turn(
                 state.merged_mapping, state.confidence, previous_spec=prior_for_cards(previous_json, state.configuration),
             )
             freeze_configuration(spec_json, state.configuration)
-            # The previous turn's consent and derived geometry cannot authorize a new design.
+            # The previous turn's consent and derived geometry cannot authorize a new design,
+            # unless the user explicitly keeps the identical pilot_layout while editing other Brief fields.
             frozen = spec_json.get("brief_configuration")
             if isinstance(frozen, dict):
+                prev_cfg = (
+                    previous_spec.spec_json.get("brief_configuration")
+                    if previous_spec is not None and isinstance(previous_spec.spec_json, dict)
+                    else None
+                )
+                prev_pilot = prev_cfg.get("pilot_layout") if isinstance(prev_cfg, dict) else None
+                prev_approved = prev_cfg.get("approved_layout") if isinstance(prev_cfg, dict) else None
                 frozen.pop("pilot_layout", None)
                 frozen.pop("pilot_area_ledger", None)
                 frozen.pop("muji_preliminary", None)
+                frozen.pop("approved_layout", None)
                 if payload.pilot_layout is not None:
-                    frozen["pilot_layout"] = payload.pilot_layout.model_dump(exclude_none=True)
+                    new_pilot = payload.pilot_layout.model_dump(exclude_none=True)
+                    frozen["pilot_layout"] = new_pilot
+                    if prev_approved is not None and new_pilot == prev_pilot:
+                        frozen["approved_layout"] = prev_approved
                     if frozen["pilot_layout"]["archetype_id"] == "SC-1F-MUJI":
                         from app.services.muji_preliminary import draft_defaults
 

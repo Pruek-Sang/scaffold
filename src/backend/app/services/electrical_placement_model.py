@@ -462,7 +462,8 @@ def locate_main_panel(
     priority = {"foyer": 0, "hallway": 1, "living_room": 2, "living": 2, "dining_room": 3, "utility": 4}
     eligible = [
         room for room in rooms
-        if room["floor_number"] == 1 and room.get("type") in priority and str(room["id"]) in by_room
+        if room["floor_number"] == 1 and room.get("type") in priority
+        and room.get("slot_type", room["type"]) in priority and str(room["id"]) in by_room
     ]
     floor_columns = structural_columns_by_floor(architecture)
     # The symbol can miss a swing while the cabinet or its working space still intersects it.
@@ -472,7 +473,12 @@ def locate_main_panel(
     # HIP can run before a cabinet is chosen. Reflect its wall ranking even then,
     # so LP-1 and the downstream circuit lengths share the same handedness.
     mirror = bool(pilot.get("mirror_x") and (panel_choice or pilot.get("archetype_id") == "SC-2F-HIP"))
-    for room in sorted(eligible, key=lambda row: (priority[row["type"]], row["name"], str(row["id"]))):
+
+    # Rank by the position in the house, so a room swap leaves the panel on the same wall.
+    for room in sorted(eligible, key=lambda row: (
+        priority[row.get("slot_type", row["type"])], row.get("slot_name", row["name"]),
+        str(row.get("room_code") or row["id"]),
+    )):
         room_id = str(room["id"])
         vertices = sorted(by_room[room_id], key=lambda row: int(row["vertex_order"]))
         polygon = [(float(row["x_m"]), float(row["y_m"])) for row in vertices]
@@ -622,6 +628,7 @@ def _dedicated_count(value: Any, *, circuit_key: str, allow_zero: bool = False) 
 
 def _stair_placements(
     circuit: dict[str, Any], *, design_run_id: uuid.UUID, source_model_hash: str,
+    switch_mounting_height_m: float | None = None,
 ) -> list[ElectricalPlacementDraft]:
     from shapely.geometry import Point, Polygon
 
@@ -678,6 +685,12 @@ def _stair_placements(
                 "physical_clearance_status": "needs_data", "physical_route_status": "needs_data",
             }
             if kind == "switch":
+                if switch_mounting_height_m is not None:
+                    properties.update(
+                        mounting_height_m=switch_mounting_height_m,
+                        mounting_height_status="frozen_run_default",
+                        mounting_height_basis="lighting.switch_height",
+                    )
                 properties.update(
                     controlled_device_ids=[str(item.id) for item in lights],
                     controlled_device_keys=[_placement_semantic_key(item) for item in lights],
@@ -711,6 +724,24 @@ def build_electrical_placement_model(
 ) -> ElectricalPlacementModel:
     """Create editable preliminary placements without inventing circuit values."""
     room_by_id = {str(room.get("id")): room for room in rooms if room.get("id")}
+
+    def _room_order_key(rid: str) -> tuple[Any, ...]:
+        rm = room_by_id.get(rid)
+        if not rm:
+            return (1, 0, "", "", 0.0, 0.0, rid)
+        poly = _room_polygon(rm)
+        min_y = round(min(pt[1] for pt in poly), 4) if poly else 0.0
+        min_x = round(min(pt[0] for pt in poly), 4) if poly else 0.0
+        return (
+            0,
+            int(rm.get("floor_number") or 0),
+            str(rm.get("room_code") or ""),
+            str(rm.get("name") or ""),
+            min_y,
+            min_x,
+            rid,
+        )
+
     def local_columns(room_id: str) -> Sequence[tuple[float, float]]:
         floor = str(room_by_id.get(room_id, {}).get("floor_id"))
         return (columns_by_floor or {}).get(floor, column_coords)
@@ -766,6 +797,7 @@ def build_electrical_placement_model(
         if circuit.get("stair_lighting_group") is not None:
             placements.extend(_stair_placements(
                 circuit, design_run_id=design_run_id, source_model_hash=source_model_hash,
+                switch_mounting_height_m=switch_mounting_height_m,
             ))
             continue
         counts_by_room = _room_counts(circuit)
@@ -775,7 +807,7 @@ def build_electrical_placement_model(
 
         # Reserve ordinals from the source inventory even if a room cannot be drawn.
         device_offset = 0
-        for room_index, room_id in enumerate(sorted(counts_by_room), start=1):
+        for room_index, room_id in enumerate(sorted(counts_by_room, key=_room_order_key), start=1):
             count = counts_by_room[room_id]
             room_offset = device_offset
             device_offset += count
@@ -999,7 +1031,7 @@ def build_electrical_placement_model(
             raise ValueError(f"ELECTRICAL_PLACEMENT_QUANTITY_MISMATCH: {circuit_key} room inventory differs from calculated count")
         device_type, prefix, mounting = definition
         ordinal = 0
-        for room_id, count in sorted(counts.items()):
+        for room_id, count in sorted(counts.items(), key=lambda item: _room_order_key(item[0])):
             room_offset = ordinal
             ordinal += count
             polygon = _room_polygon(room_by_id.get(room_id) or {})

@@ -785,7 +785,7 @@ class FloorPlanPDFGenerator(BaseGenerator):
                 notes=design_notes,
                 typo=typo,
                 font_size=typo.min_label,
-                min_y=rp_bot + 2.0 * mm,
+                min_y=rp_bot + 34.0 * mm,
             )
 
         # Exact Physical 5m Graphic Scale Bar at bottom-left of Plan Zone
@@ -1435,6 +1435,14 @@ class FloorPlanPDFGenerator(BaseGenerator):
                     shifted_first = (first[0] + nx * normal_offset, first[1] + ny * normal_offset)
                     shifted_second = (second[0] + nx * normal_offset, second[1] + ny * normal_offset)
                     c.line(*paper(shifted_first), *paper(shifted_second))
+                continue
+
+            if opening_type == "opening":
+                c.saveState()
+                c.setStrokeColorRGB(0.42, 0.47, 0.53)
+                c.setDash(3.0, 2.0)
+                c.line(*paper(first), *paper(second))
+                c.restoreState()
                 continue
 
             c.setStrokeColorRGB(0.05, 0.05, 0.05)
