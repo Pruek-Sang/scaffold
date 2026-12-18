@@ -27,8 +27,10 @@ from app.services.calculators.layout_engine import RoomLayout
 from app.services.calculators.opening_layout import (
     CARPORT_OPEN_SIDE_SUBTYPE,
     CASED_OPENING_SUBTYPE,
+    CIRCULATION_TYPES,
     ENTRY_ROOM_TYPES,
     PRIVATE_TRANSIT_TYPES,
+    PUBLIC_WINDOW_ROOM_TYPES,
     VEHICLE_OPEN_FRONT_SUBTYPE,
     WINDOW_ROOM_TYPES,
     evaluate_public_circulation_connections,
@@ -36,7 +38,7 @@ from app.services.calculators.opening_layout import (
 from app.services.calculators.protected_layout_constraints import (
     ProtectedLayoutConstraints,
 )
-from app.services.pilot_layout import FIXED_FRAME, HIP, MUJI, reflect_span
+from app.services.pilot_layout import FIXED_FRAME, MUJI, reflect_span
 
 WALL_THICKNESS_M = 0.15
 THAI_MIN_BEDROOM_CLEAR_WIDTH_M = 2.50
@@ -537,7 +539,6 @@ def _check_swapped_openings(
     reasons: list[str] = []
     warnings: list[str] = []
     links: list[tuple[str, str | None]] = []
-    open_links: dict[str, set[str]] = {}
     stair_rooms: set[str] = set()
     daylight_before: set[str] = set()
     for cut in cuts:
@@ -550,8 +551,6 @@ def _check_swapped_openings(
         if subtype in DOOR_SUBTYPES:
             links.append((room, other))
             if subtype == CASED_OPENING_SUBTYPE and other is not None:
-                open_links.setdefault(room, set()).add(other)
-                open_links.setdefault(other, set()).add(room)
                 for code in (room, other):
                     if kinds[code] in PRIVATE_TRANSIT_TYPES:
                         reasons.append(f"{code}: the passage to this position has no door")
@@ -563,14 +562,14 @@ def _check_swapped_openings(
     daylight_after = {occupant.get(code, code) for code in daylight_before}
     for code in sorted((daylight_before - daylight_after) & set(occupant)):
         warnings.append(f"{code}: no window to the open air in the new position. Review light and ventilation")
-    for room, other in links:
-        # An open passage makes two public rooms one space, so either side may hold the front door.
-        if other is None and not any(
-            kinds[code] in ENTRY_ROOM_TYPES for code in {room} | open_links.get(room, set())
-        ):
-            reasons.append(f"{room}: the front door cannot open into this room type")
-        if other is None and kinds[room] in PRIVATE_TRANSIT_TYPES:
+    for room in sorted(room for room, other in links if other is None):
+        kind = kinds[room]
+        if kind in PRIVATE_TRANSIT_TYPES:
             reasons.append(f"{room}: the front door would open into a private room")
+        elif kind not in ENTRY_ROOM_TYPES | PUBLIC_WINDOW_ROOM_TYPES | CIRCULATION_TYPES:
+            reasons.append(f"{room}: the front door cannot open into this room type")
+        elif room in occupant and kind not in ENTRY_ROOM_TYPES:
+            warnings.append(f"{room}: the front door opens straight into this room. Review the arrival route")
     ids = {code: uuid.uuid5(uuid.NAMESPACE_OID, code) for code in kinds}
     circulation = evaluate_public_circulation_connections(
         {ids[code]: kind for code, kind in kinds.items()},

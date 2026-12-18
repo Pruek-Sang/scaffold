@@ -3642,8 +3642,6 @@ async def materialize_brief_to_rooms(
                 if changed:
                     rooms_updated += 1
             else:
-                width = room_def["width_m"]
-                length = room_def["length_m"]
                 room = Room(
                     floor_id=floor.id,
                     project_id=project.id,
@@ -3651,9 +3649,9 @@ async def materialize_brief_to_rooms(
                     name=room_def["name"],
                     room_type=room_def["room_type"],
                     sort_order=room_def["sort_order"],
-                    width_m=Decimal(str(width)),
-                    length_m=Decimal(str(length)),
-                    area_sqm=Decimal(str(width * length)),
+                    width_m=next_width,
+                    length_m=next_length,
+                    area_sqm=next_area,
                     status="preliminary",
                     source="ai",
                     source_spec_id=project_spec.id,

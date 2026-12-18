@@ -1567,7 +1567,8 @@ async def test_room_swap_recalculates_the_house_and_swaps_back(
 
     body, draft, second, second_run, _ = await commit(first, first_run["id"], pair)
     # The inner MUJI bay has borrowed light only. The reviewer must see that before accepting.
-    assert any("no window to the open air" in text for text in body["warnings"]) is not hip
+    for note in ("no window to the open air", "front door opens straight into"):
+        assert any(note in text for text in body["warnings"]) is not hip
     source_axes = axes(first)
     assert axes(second) == {
         **source_axes, pair[0]: source_axes[pair[1]], pair[1]: source_axes[pair[0]]}

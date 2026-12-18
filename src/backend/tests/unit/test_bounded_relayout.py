@@ -28,7 +28,7 @@ CUTS = {
         ("PARK-01", None, "vehicle_open_front"),
         ("LIV-01", None, "entry_single_swing"),
         ("LIV-01", None, "sliding"),
-        ("LIV-01", "DIN-01", "cased_opening"),
+        ("LIV-01", "DIN-01", "single_swing"),
         ("LIV-01", "PARK-01", "single_swing"),
         ("LIV-01", "BED-01", "single_swing"),
         ("LIV-01", "PARK-01", "fixed"),
@@ -72,7 +72,8 @@ def _ledger(preview: dict) -> dict:
                 [r["x_m"], r["y_m"]], [r["x_m"] + r["width_m"], r["y_m"]],
                 [r["x_m"] + r["width_m"], r["y_m"] + r["length_m"]], [r["x_m"], r["y_m"] + r["length_m"]],
             ]} for r in floor["rooms"]],
-            "cuts": [{"subtype": subtype, "room": occupant[room], "connects_to": occupant.get(other)}
+            "cuts": [{"opening_id": "o", "wall_id": "w", "axis_m": [[0, 0], [1, 0]], "subtype": subtype,
+                      "room": occupant[room], "connects_to": occupant.get(other)}
                      for room, other, subtype in CUTS[key][floor["floor_number"]]],
         }
         if key == "SC-2F-HIP":
@@ -106,6 +107,10 @@ def test_room_swap_exchanges_two_spans_and_swaps_back(key: str, mirror: bool) ->
     before, after = _spans(source), _spans(swapped)
     assert after == {**before, first: before[second], second: before[first]}
     assert swapped["area_summary"]["delta_interior_net_m2"] == 0
+    # The dining room takes the front door and the living room loses its outside window.
+    notes = " ".join(swapped["warnings"])
+    assert ("front door opens straight into" in notes, "no window to the open air" in notes) == (
+        (True, True) if key == "SC-1F-MUJI" else (False, False))
 
     back = _swap(key, mirror, (second, first), swapped)
     assert back["status"] == "FEASIBLE", back["infeasibility_reasons"]
