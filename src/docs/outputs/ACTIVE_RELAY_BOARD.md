@@ -5,6 +5,8 @@
 
 ## MUJI · ส่งแก้ CP1 ที่ #138 ร่วม #131 C038
 
+**คำสั่งรอบถัดไป** [ปิดงานทั้ง 9 ใบตามเกณฑ์รายข้อ](muji-relay/TICKET_CLOSEOUT.md) · เริ่ม CP1/r03 ที่ MUJI จอดซ้าย ทวนภาพ กล้องและผลกระทบจากร่าง r02 ผู้พัฒนาส่งงาน ผู้ตรวจอิสระรับราย CP ยังไม่มีการเปลี่ยนผลรับงานจากการมอบหมาย
+
 **DRAFT · r02 · 18 ธ.ค. 2569** โค้ด [962e510c](https://github.com/Pruek-Sang/scaffold/commit/962e510c55a6bd9ee2fa565cd5eaf135c801f730) · [CircleCI](https://app.circleci.com/workflow/df724747-9333-4489-b973-ea230cb11bb8) · [ใบตรวจ 4 Run และภาพ Three.js](../../../.planning/phases/28-engineer-ready-cad-cross-artifact/muji-relay/cp1/r02/REVIEW_PACKET.md) · [Walkthrough](../../../.planning/phases/28-engineer-ready-cad-cross-artifact/muji-relay/cp1/r02/HANDOFF.md) · [ส่งต่องาน](muji-relay/HANDOFF.md)
 
 เว็บดูบ้านด้วย Three.js ตัวเดียว เปิดสีพื้นเพื่อตรวจผิวในฉากเดิมได้ เก็บภาพ A-12 ไว้สำหรับเอกสาร คงกรอบเดิมทั้งคู่ เพิ่มช่องกระจกจริงในแบบ MUJI และทวนตำแหน่งตู้ LP-1 ทั้งสองฝั่ง ใบตรวจแยก [CP2 จัดห้อง](../../../.planning/phases/28-engineer-ready-cad-cross-artifact/muji-relay/cp2/r02/REVIEW_PACKET.md) · [CP6 เลือกชิ้นส่วน](../../../.planning/phases/28-engineer-ready-cad-cross-artifact/muji-relay/cp6/r02/REVIEW_PACKET.md) · [CP8 รุ่นเอกสาร](../../../.planning/phases/28-engineer-ready-cad-cross-artifact/muji-relay/cp8/r02/REVIEW_PACKET.md)

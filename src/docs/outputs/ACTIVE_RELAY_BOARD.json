@@ -1,6 +1,6 @@
 {
   "schema": "scaffold.multi_agent_relay_board/2",
-  "updated_at_ict": "2026-12-18T13:35:35+07:00",
+  "updated_at_ict": "2026-12-18T13:49:57+07:00",
   "regression_checks": {
     "provider": "CircleCI",
     "fast": "every_push",
@@ -1751,7 +1751,15 @@
     }
   ],
   "owner_handoff": {
-    "updated_at_ict": "2026-12-18T13:35:35+07:00",
+    "updated_at_ict": "2026-12-18T13:49:57+07:00",
+    "developer_assignment": {
+      "instructions": "src/docs/outputs/muji-relay/TICKET_CLOSEOUT.md",
+      "start": "CP1/r03",
+      "first_case": "SC-1F-MUJI-left",
+      "scope": [138, 131, 139, 140, 132, 133, 141, 134, 135],
+      "review_required": true,
+      "code_baseline": "962e510c55a6bd9ee2fa565cd5eaf135c801f730"
+    },
     "scope": "RF05_OPEN_REFERENCE_INPUT_138_LEAN_AND_CI_COMPLETE",
     "implementation_review": {
       "updated_at_ict": "2026-12-18T13:35:35+07:00",

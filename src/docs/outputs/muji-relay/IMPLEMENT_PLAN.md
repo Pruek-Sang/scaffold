@@ -1,5 +1,7 @@
 # SCAFFOLD Implement Plan · MUJI และการตรวจรับทุกระบบ
 
+**เริ่มงานรอบนี้** เปิด [คำสั่งลงมือและเกณฑ์ปิด 9 ใบ](TICKET_CLOSEOUT.md) พร้อม [ร่าง CP1/r02](../../../../.planning/phases/28-engineer-ready-cad-cross-artifact/muji-relay/cp1/r02/REVIEW_PACKET.md) ก่อนแก้ MUJI จอดซ้ายใน CP1/r03 เก็บผล CP0 เดิมที่ผ่านแล้ว
+
 [บอร์ดกลาง](../ACTIVE_RELAY_BOARD.md#muji-relay) · [Handoff](HANDOFF.md) · [เลือก CP และผู้ตรวจ](REVIEW_GUIDE.md) · [มติ](DECISIONS.md) · [แผนต้นทาง ฉบับ 5](https://chatgpt.com/space/page_f2276f439c5c81919b7b43ffb1ae3b3a)
 
 [จากใบแรกถึงปิดงาน](#first-close) · [วางโค้ดตามสาขา](#discipline-map) · [ร่างบ้านที่ส่งตรวจได้](#house-review) · [ตรวจความพร้อมก่อนส่ง](REVIEW_GUIDE.md#intake)
