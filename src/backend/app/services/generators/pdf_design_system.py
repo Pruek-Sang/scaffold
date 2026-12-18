@@ -1708,8 +1708,8 @@ def draw_door_window_elevation_cards(
     Never invents dimensions — summarizes unique `(opening_type, width_mm, height_mm)`
     types from the actual persisted floor openings.
     """
-    items = [(code, kind, width_mm, height_mm, qty)
-             for code, kind, _, width_mm, height_mm, qty in groups if width_mm and height_mm]
+    items = [(code, kind, subtype, width_mm, height_mm, qty)
+             for code, kind, subtype, width_mm, height_mm, qty in groups if width_mm and height_mm]
     if not items:
         return y_top
     reg = get_pdf_font_name(bold=False)
@@ -1736,7 +1736,7 @@ def draw_door_window_elevation_cards(
     cw = (width - gap * (len(shown) - 1)) / len(shown)
     card_bot = cur_y - card_h
 
-    for i, (code, otype, w_mm, h_mm, qty) in enumerate(shown):
+    for i, (code, otype, osubtype, w_mm, h_mm, qty) in enumerate(shown):
         cx = x + i * (cw + gap)
         c.setFillColor(colors.white)
         c.setStrokeColor(BORDER_SUBTLE)
@@ -1757,10 +1757,16 @@ def draw_door_window_elevation_cards(
         ex = cx + (cw - ew) / 2.0
         ey = card_bot + 10.5 * k * mm + (draw_area_h - eh) / 2.0
 
-        c.setFillColor(ARCH_GLASS_FILL if otype == "window" else SURFACE_ZEBRA)
         c.setStrokeColor(DRAFTING_INK)
         c.setLineWidth(1.0)
-        c.rect(ex, ey, ew, eh, fill=1, stroke=1)
+        if osubtype == "fixed_circular_infill":
+            c.setFillColor(SURFACE_ZEBRA)
+            c.rect(ex, ey, ew, eh, fill=1, stroke=1)
+            c.setFillColor(ARCH_GLASS_FILL)
+            c.circle(ex + ew / 2.0, ey + eh / 2.0, min(ew, eh) * 0.40, fill=1, stroke=1)
+        else:
+            c.setFillColor(ARCH_GLASS_FILL if otype == "window" else SURFACE_ZEBRA)
+            c.rect(ex, ey, ew, eh, fill=1, stroke=1)
         # Size caption at bottom (>= min_label)
         c.setFont(reg, typo.min_label)
         c.setFillColor(INK_PRIMARY)

@@ -17,6 +17,11 @@ class RoomLayoutDTO(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     room_id: uuid.UUID = Field(..., description="Room UUID")
+    room_code: str | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+        description="Semantic room code for pilot layouts",
+    )
     name: str = Field(..., description="Room display name")
     x: float = Field(..., description="X position in meters from origin")
     y: float = Field(..., description="Y position in meters from origin")

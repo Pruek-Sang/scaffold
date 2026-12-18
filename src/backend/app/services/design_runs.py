@@ -521,6 +521,8 @@ async def create_design_run(
     region_code: str | None = None,
     panel_profile: str | None = None,
     reserved_id: uuid.UUID | None = None,
+    standard_profile_id: uuid.UUID | None = None,
+    inherit_from_snapshot: dict[str, Any] | None = None,
 ) -> DesignRun:
     """Create a new DesignRun with status='pending'.
 
@@ -548,10 +550,13 @@ async def create_design_run(
             "message": "A catalog draft cannot use geometry from another design.",
         })
 
-    # Look up active standard profile
-    stmt = select(StandardProfile).where(
-        StandardProfile.is_active.is_(True)  # type: ignore[attr-defined]
-    ).limit(1)
+    # Look up inherited or active standard profile
+    if standard_profile_id is not None:
+        stmt = select(StandardProfile).where(StandardProfile.id == standard_profile_id).limit(1)
+    else:
+        stmt = select(StandardProfile).where(
+            StandardProfile.is_active.is_(True)  # type: ignore[attr-defined]
+        ).limit(1)
     result = await db.execute(stmt)
     profile = result.scalars().first()
     if profile is None:
@@ -578,8 +583,36 @@ async def create_design_run(
         raise HTTPException(status_code=409, detail="PRELIMINARY book cannot be a payable price book")
     draft: dict[str, Any] = {}
     spec_json = getattr(project_spec, "spec_json", None)
-    # Explicit payable-only runs remain available for independently verified projects.
-    if region_code or panel_profile or price_book_id is None:
+    inherited_basis = (
+        inherit_from_snapshot.get("preliminary_basis")
+        if isinstance(inherit_from_snapshot, dict)
+        and isinstance(inherit_from_snapshot.get("preliminary_basis"), dict)
+        else None
+    )
+    if inherited_basis is not None:
+        inherited_region = region_code or inherited_basis.get("region_code")
+        auto_panel = bool(inherit_from_snapshot.get("auto_panel")) if isinstance(inherit_from_snapshot, dict) else False
+        inherited_panel = panel_profile or (None if auto_panel else inherited_basis.get("panel_profile"))
+        if inherited_panel is None:
+            try:
+                inherited_panel = _brief_panel_profile(spec_json if isinstance(spec_json, dict) else {})
+            except ValueError as exc:
+                raise HTTPException(status_code=422, detail=str(exc)) from exc
+        use_bundled = (
+            (inherit_from_snapshot.get("preliminary_price_origin") == "bundled")
+            if isinstance(inherit_from_snapshot, dict) and "preliminary_price_origin" in inherit_from_snapshot
+            else bool(inherited_region or inherited_panel)
+        )
+        price_data, origin = await resolve_preliminary_book(db, use_bundled=use_bundled)
+        if price_data:
+            draft["preliminary_price_book"] = price_data
+            draft["preliminary_price_origin"] = origin
+        draft["auto_panel"] = inherited_panel is None
+        draft["preliminary_basis"] = preliminary_basis(
+            inherited_region or "central_bkk", inherited_panel or "full_rcbo_din_rail",
+        )
+    elif region_code or panel_profile or price_book_id is None:
+        # Explicit payable-only runs remain available for independently verified projects.
         if panel_profile is None:
             try:
                 panel_profile = _brief_panel_profile(spec_json if isinstance(spec_json, dict) else {})
@@ -589,11 +622,11 @@ async def create_design_run(
         if price_data:
             draft["preliminary_price_book"] = price_data
             draft["preliminary_price_origin"] = origin
-    if region_code or panel_profile or draft:
-        draft["auto_panel"] = panel_profile is None
-        draft["preliminary_basis"] = preliminary_basis(
-            region_code or "central_bkk", panel_profile or "full_rcbo_din_rail",
-        )
+        if region_code or panel_profile or draft:
+            draft["auto_panel"] = panel_profile is None
+            draft["preliminary_basis"] = preliminary_basis(
+                region_code or "central_bkk", panel_profile or "full_rcbo_din_rail",
+            )
     if isinstance(spec_json, dict) and "brief_configuration" in spec_json:
         draft["brief_configuration"] = deepcopy(spec_json["brief_configuration"])
 

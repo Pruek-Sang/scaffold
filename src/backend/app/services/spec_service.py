@@ -144,6 +144,72 @@ def _same_room_geometry_intent(base: dict[str, Any], revised: dict[str, Any]) ->
     return views[0] == views[1]
 
 
+def _reject_unsolved_layout_json(
+    spec_json: Any,
+    *,
+    previous_json: Any = None,
+    allow_approved_layout: bool = False,
+) -> None:
+    """Prevent client smuggling of approved_layout or layout_policy outside layout-commit."""
+    if not isinstance(spec_json, dict):
+        return
+    cfg = spec_json.get("brief_configuration")
+    if not isinstance(cfg, dict):
+        return
+    prev_cfg = (
+        previous_json.get("brief_configuration")
+        if isinstance(previous_json, dict)
+        else None
+    )
+    prev_approved = prev_cfg.get("approved_layout") if isinstance(prev_cfg, dict) else None
+    prev_policy = prev_cfg.get("layout_policy") if isinstance(prev_cfg, dict) else None
+    if not allow_approved_layout and "approved_layout" in cfg and cfg.get("approved_layout") != prev_approved:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "code": "LAYOUT_COMMIT_REQUIRED",
+                "message": "Approved rooms can only change through layout-commit.",
+            },
+        )
+    if "layout_policy" in cfg and cfg.get("layout_policy") != prev_policy:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "code": "LAYOUT_POLICY_LOCKED",
+                "message": "Company layout policy cannot be modified through spec edits.",
+            },
+        )
+
+
+def _reject_unsolved_layout_edits(
+    edits: dict[str, Any], *, allow_approved_layout: bool = False
+) -> None:
+    whole = edits.get("brief_configuration")
+    for blocked, code, msg in (
+        (
+            "approved_layout",
+            "LAYOUT_COMMIT_REQUIRED",
+            "Approved rooms can only change through layout-commit.",
+        ),
+        (
+            "layout_policy",
+            "LAYOUT_POLICY_LOCKED",
+            "Company layout policy cannot be modified through spec edits.",
+        ),
+    ):
+        if blocked == "approved_layout" and allow_approved_layout:
+            continue
+        path = f"brief_configuration.{blocked}"
+        if (
+            any(key == path or key.startswith(path + ".") for key in edits)
+            or (isinstance(whole, dict) and blocked in whole)
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail={"code": code, "message": msg},
+            )
+
+
 class SpecService:
     """Service layer for project spec operations.
 
@@ -163,6 +229,8 @@ class SpecService:
         project_id: uuid.UUID,
         current_user: User,
         _defer_commit: bool = False,
+        _allow_approved_layout: bool = False,
+        _previous_spec_json: Any = None,
         **kwargs: Any,
     ) -> ProjectSpec:
         """Create a new spec version.
@@ -193,6 +261,11 @@ class SpecService:
             HTTPException 409: Version allocation conflict (after retry).
         """
         await self._verify_project_exists(project_id)
+        _reject_unsolved_layout_json(
+            kwargs.get("spec_json"),
+            previous_json=_previous_spec_json,
+            allow_approved_layout=_allow_approved_layout,
+        )
 
         for _attempt in range(2):
             # Step 2: Mark all existing versions as not latest (flush, no commit)
@@ -279,6 +352,11 @@ class SpecService:
 
         # Engineer-only field check on spec_json changes
         if "spec_json" in data and data["spec_json"] is not None:
+            _reject_unsolved_layout_json(
+                data["spec_json"],
+                previous_json=spec.spec_json,
+                allow_approved_layout=False,
+            )
             await self._check_signed_locks(spec.id)
             await self._check_engineer_fields(
                 data["spec_json"], current_user,
@@ -338,6 +416,8 @@ class SpecService:
         spec_id: uuid.UUID,
         edits: dict[str, Any],
         current_user: User,
+        *,
+        _allow_approved_layout: bool = False,
     ) -> ProjectSpec:
         """Create a new spec version with inline LOD 200-300 edits.
 
@@ -363,11 +443,14 @@ class SpecService:
             HTTPException 403: Engineer-only field edited without engineer role.
             HTTPException 409: Spec has signed discipline locks.
         """
-        spec = await self._get_spec_or_404(project_id, spec_id)
+        _reject_unsolved_layout_edits(
+            edits, allow_approved_layout=_allow_approved_layout
+        )
+        spec = await self._get_spec_or_404(project_id, spec_id, lock_for_update=True)
         project = await self._verify_project_exists(project_id)
         await self._check_not_sales_member(project, current_user)
 
-        # Immutability check — only latest can be revised
+        # Immutability check — only latest can be revised (atomic under FOR UPDATE)
         if not spec.is_latest:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
@@ -382,6 +465,11 @@ class SpecService:
 
         # Deep-merge edits into existing spec_json
         new_spec_json = deep_merge(spec.spec_json, edits)
+        _reject_unsolved_layout_json(
+            new_spec_json,
+            previous_json=spec.spec_json,
+            allow_approved_layout=_allow_approved_layout,
+        )
         reconcile_site_dimension_edits(new_spec_json, edits)
 
         # Check engineer-only field access on the ROOT of each dotted path
@@ -398,6 +486,8 @@ class SpecService:
                 project_id=project_id,
                 current_user=current_user,
                 _defer_commit=True,
+                _allow_approved_layout=_allow_approved_layout,
+                _previous_spec_json=spec.spec_json,
                 spec_json=new_spec_json,
                 source_type="inline_edit",
             )
@@ -506,12 +596,16 @@ class SpecService:
         self,
         project_id: uuid.UUID,
         spec_id: uuid.UUID,
+        *,
+        lock_for_update: bool = False,
     ) -> ProjectSpec:
         """Fetch spec by id + project_id, or raise 404."""
         stmt = select(ProjectSpec).where(
             ProjectSpec.id == spec_id,
             ProjectSpec.project_id == project_id,
         )
+        if lock_for_update:
+            stmt = stmt.with_for_update()
         result = await self.db.execute(stmt)
         spec = result.scalars().first()
         if spec is None:

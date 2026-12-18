@@ -651,8 +651,9 @@ def _build_scene_mesh(
         )
 
     # ── Furniture (in cutaway mode & interior visibility) ──────────────────
-    if show_furniture and cut_z_m is not None:
+    if show_furniture:
         for fn in scene.get("furniture") or []:
+            _set_meta(fn.get("id"), "furniture", fn.get("floor_id"))
             cz = _clip_z(float(fn["z_bottom_m"]), float(fn["height_m"]))
             if cz:
                 _emit(

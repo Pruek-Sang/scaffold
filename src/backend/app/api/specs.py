@@ -220,7 +220,7 @@ async def preview_bounded_layout(
     persisted spec rather than client-supplied privileges or policy overrides.
     """
     _ = current_user
-    spec, preview = await _solve_layout(spec_id, payload, project, db)
+    spec, preview, _source = await _solve_layout(spec_id, payload, project, db)
     return JSONResponse(
         content={**preview, "project_id": str(project.id), "spec_id": str(spec.id)},
         headers={"Cache-Control": "private, no-store"},
@@ -228,20 +228,21 @@ async def preview_bounded_layout(
 
 
 def _reject_unsolved_layout(edits: dict[str, Any]) -> None:
-    """Only layout-commit may write solved rooms. It repeats the solve on the server."""
-    path = "brief_configuration.approved_layout"
+    """Only layout-commit may write solved rooms or layout policy."""
     whole = edits.get("brief_configuration")
-    if (any(key == path or key.startswith(path + ".") for key in edits)
-            or isinstance(whole, dict) and "approved_layout" in whole):
-        raise HTTPException(status_code=409, detail={
-            "code": "LAYOUT_COMMIT_REQUIRED",
-            "message": "Approved rooms can only change through layout-commit.",
-        })
+    for blocked, code, msg in (
+        ("approved_layout", "LAYOUT_COMMIT_REQUIRED", "Approved rooms can only change through layout-commit."),
+        ("layout_policy", "LAYOUT_POLICY_LOCKED", "Company layout policy cannot be modified through spec edits."),
+    ):
+        path = f"brief_configuration.{blocked}"
+        if (any(key == path or key.startswith(path + ".") for key in edits)
+                or isinstance(whole, dict) and blocked in whole):
+            raise HTTPException(status_code=409, detail={"code": code, "message": msg})
 
 
 async def _solve_layout(
     spec_id: uuid.UUID, payload: SpecLayoutPreviewRequest, project: Project, db: AsyncSession,
-) -> tuple[ProjectSpec, dict[str, Any]]:
+) -> tuple[ProjectSpec, dict[str, Any], DesignRun | None]:
     """Solve from the persisted policy. Preview and commit share every check."""
     stmt = select(ProjectSpec).where(
         ProjectSpec.id == spec_id,
@@ -255,6 +256,7 @@ async def _solve_layout(
         )
     if not spec.is_latest:
         raise HTTPException(status_code=409, detail="Layout preview requires the current spec revision.")
+    source: DesignRun | None = None
     source_ledger = None
     if payload.source_run_id is not None:
         try:
@@ -320,7 +322,7 @@ async def _solve_layout(
         preview = solve_bounded_relayout(policy, change_req, source_ledger=source_ledger)
     except SourceLayoutMismatch as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
-    return spec, preview
+    return spec, preview, source
 
 
 @router.post("/{spec_id}/layout-commit", response_model=SpecLayoutCommitResponse, status_code=201)
@@ -336,7 +338,7 @@ async def commit_bounded_layout(
     The client sends identifiers only. Room coordinates come from a fresh server solve.
     The revision and its geometry roll back together, so a rejected plan leaves the source untouched.
     """
-    spec, preview = await _solve_layout(spec_id, payload, project, db)
+    spec, preview, source_run = await _solve_layout(spec_id, payload, project, db)
     if (preview["draft_id"] != str(payload.draft_id)
             or preview["source_fingerprint"] != payload.source_fingerprint):
         raise HTTPException(status_code=409, detail={
@@ -371,9 +373,20 @@ async def commit_bounded_layout(
     edits: dict[str, Any] = {"brief_configuration.approved_layout": approved}
     # A rollback expires loaded rows, so keep the identifiers needed afterwards.
     project_id, user_id = project.id, current_user.id
+    inherited_price_book = source_run.price_book_id if source_run is not None else None
+    inherited_std_profile = source_run.standard_profile_id if source_run is not None else None
+    inherited_snapshot = (
+        dict(source_run.input_snapshot)
+        if source_run is not None and isinstance(source_run.input_snapshot, dict)
+        else None
+    )
     try:
         revised = await SpecService(db).revise_spec(
-            project_id=project_id, spec_id=spec_id, edits=edits, current_user=current_user,
+            project_id=project_id,
+            spec_id=spec_id,
+            edits=edits,
+            current_user=current_user,
+            _allow_approved_layout=True,
         )
     except ValueError as exc:
         if not str(exc).startswith("NEEDS_"):
@@ -388,7 +401,17 @@ async def commit_bounded_layout(
     run_status = "not_created"
     run_error: Any = None
     try:
-        run_id = (await create_design_run(db=db, project_id=project_id, spec_id=new_spec_id, user_id=user_id)).id
+        run_id = (
+            await create_design_run(
+                db=db,
+                project_id=project_id,
+                spec_id=new_spec_id,
+                user_id=user_id,
+                price_book_id=inherited_price_book,
+                standard_profile_id=inherited_std_profile,
+                inherit_from_snapshot=inherited_snapshot,
+            )
+        ).id
         run_status = "failed"
         run_status = (await execute_run_or_http_error(db, run_id)).status
     except HTTPException as exc:

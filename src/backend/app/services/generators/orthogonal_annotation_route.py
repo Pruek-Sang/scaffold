@@ -1106,7 +1106,10 @@ def route_orthogonal_annotations(
                 static_routes[index] = plan_one(row, row.obstacles)
             independent = static_routes[index]
             if independent is None:
-                raise ValueError(f"CAD_TEXT_LAYOUT_OVERFLOW: source {last_source} has no clear static leader path")
+                raise AnnotationJointPlanningExceeded(
+                    f"CAD_TEXT_LAYOUT_OVERFLOW: source {last_source} has no clear static leader path",
+                    source_id=last_source, attempts_used=attempted, conflicts=tuple(failures),
+                )
             blockers = [key for key, points in planned.items()
                         if (any(_shared_leader_trunk(a, b, leader_trunk_tolerance_mm)
                                 for a in _route_bounds(independent) for b in _route_bounds(points))

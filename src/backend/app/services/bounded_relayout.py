@@ -38,7 +38,14 @@ from app.services.calculators.opening_layout import (
 from app.services.calculators.protected_layout_constraints import (
     ProtectedLayoutConstraints,
 )
-from app.services.pilot_layout import FIXED_FRAME, MUJI, reflect_span
+from app.services.pilot_layout import (
+    FIXED_FRAME,
+    MUJI,
+    Span,
+    canonical_hip_spans,
+    canonical_muji_spans,
+    reflect_span,
+)
 
 WALL_THICKNESS_M = 0.15
 THAI_MIN_BEDROOM_CLEAR_WIDTH_M = 2.50
@@ -51,8 +58,8 @@ OPEN_SIDE_SUBTYPES = frozenset({
     CARPORT_OPEN_SIDE_SUBTYPE, VEHICLE_OPEN_FRONT_SUBTYPE, STAIR_PASSAGE_SUBTYPE, "terrace_open_side",
 })
 
-# Room code, name, type, then left, front, right and back in metres.
-Span = tuple[str, str, str, float, float, float, float]
+# Habitable room types governed by clear-width and net-area minimums.
+HABITABLE_MIN_TYPES = frozenset({"bedroom", "living_room", "dining_room", "study"})
 
 
 class EditableZone(BaseModel):
@@ -339,82 +346,33 @@ def default_company_layout_policy(
         allowed_bathrooms=[3],
         allowed_parking_counts=[2],
         locked_room_codes=[
-            "PARK-01", "ENTRY-01", "LIV-01", "DIN-01", "BATH-01", "UTL-01", "KIT-01", "BED-01",
-            "TERR-02", "FOYER-02", "LAND-02", "HALL-02", "WET-HALL-02", "BATH-02", "BATH-03",
+            "PARK-01", "ENTRY-01", "BATH-01", "UTL-01", "KIT-01",
+            "TERR-02", "FOYER-02", "LAND-02", "LINK-02", "HALL-02", "WET-HALL-02", "BATH-02", "BATH-03",
         ],
         locked_wall_sides=["front", "left", "right", "back"],
         locked_opening_subtypes=["entry_single_swing", "vehicle_open_front", "terrace_open_side"],
         editable_zones=[
             EditableZone(
-                floor_number=2,
+                floor_number=1,
                 x_min_m=0.0,
-                y_min_m=5.45,
+                y_min_m=4.00,
                 x_max_m=round(width - WALL_THICKNESS_M, 4),
                 y_max_m=round(depth - WALL_THICKNESS_M, 4),
-            )
+                step_m=0.01,
+            ),
+            EditableZone(
+                floor_number=2,
+                x_min_m=0.0,
+                y_min_m=5.30,
+                x_max_m=round(width - WALL_THICKNESS_M, 4),
+                y_max_m=round(depth - WALL_THICKNESS_M, 4),
+            ),
         ],
     )
 
 
 def _room_net_area_m2(width_m: float, length_m: float) -> float:
     return round(max(0.0, width_m - WALL_THICKNESS_M) * max(0.0, length_m - WALL_THICKNESS_M), 4)
-
-
-def _build_muji_spans(w: float, d: float, px: float, py: float) -> list[Span]:
-    """Return the left-hand fixed-frame-1217-v1 MUJI plan."""
-    wet, hall = 8.2, 7.0
-    mid = round(w - 3.3, 4)
-    split = round(w - 3.6, 4)
-    recess = 0.6
-    public_split = (recess + hall) / 2.0
-    return [
-        ("PARK-01", "Parking", "parking", 0.0, 0.0, px, py),
-        ("LIV-01", "Living Room", "living_room", px, recess, mid, public_split),
-        ("DIN-01", "Dining Room", "dining_room", px, public_split, mid, hall),
-        ("BED-01", "Bedroom 1", "bedroom", mid, 0.0, w, 3.5),
-        ("BED-02", "Bedroom 2", "bedroom", mid, 3.5, w, hall),
-        ("HALL-01", "Hallway Floor 1", "hallway", px, hall, w, wet),
-        ("KIT-01", "Kitchen", "kitchen", px, wet, round(split - 1.25, 4), d),
-        ("UTL-01", "Utility", "utility", round(split - 1.25, 4), wet, split, d),
-        ("BATH-01", "Bathroom 1", "bathroom", split, wet, round(w - 1.8, 4), d),
-        ("BATH-02", "Bathroom 2", "bathroom", round(w - 1.8, 4), wet, w, d),
-    ]
-
-
-def _build_hip_spans(
-    w: float, d: float, px: float, py: float, stair: tuple[float, float],
-) -> tuple[list[Span], list[Span]]:
-    """Return the left-hand fixed-frame-1217-v1 HIP plan for both floors."""
-    sw, sy = stair
-    sx = round(px + sw, 4)
-    rear, wet = 7.55, 8.65
-    landing, upper_rear = 5.45, 8.05
-    bath_end = 6.15
-    bedroom_start = round(max(px + 1.20, bath_end + 0.90 + 2 * 0.15), 4)
-    floor1 = [
-        ("PARK-01", "Parking", "parking", 0.0, 0.0, px, py),
-        ("ENTRY-01", "Entry Hall", "foyer", sx, 0.0, w, sy),
-        ("LIV-01", "Living Room", "living_room", px, sy, w, rear),
-        ("DIN-01", "Dining Room", "dining_room", 0.0, py, px, wet),
-        ("BATH-01", "Bathroom 1", "bathroom", 0.0, wet, 2.0, d),
-        ("UTL-01", "Utility", "utility", 2.0, wet, 3.25, d),
-        ("KIT-01", "Kitchen", "kitchen", 3.25, wet, px, d),
-        ("BED-01", "Bedroom 1", "bedroom", px, rear, w, d),
-    ]
-    floor2 = [
-        ("TERR-02", "Terrace", "terrace", 0.0, 0.0, px, py),
-        ("FOYER-02", "Stair Hall", "hallway", sx, 0.0, w, sy),
-        ("LAND-02", "Landing", "hallway", px, sy, w, landing),
-        ("BED-02", "Bedroom 2", "bedroom", bedroom_start, landing, w, upper_rear),
-        ("LINK-02", "Cross Hall", "hallway", px, landing, bedroom_start, upper_rear),
-        ("BED-03", "Bedroom 3", "bedroom", 0.0, py, 3.25, wet),
-        ("HALL-02", "Upper Hall", "hallway", 3.25, py, px, upper_rear),
-        ("WET-HALL-02", "Bath Hall", "hallway", 3.25, upper_rear, 4.45, d),
-        ("BATH-02", "Bathroom 2", "bathroom", 0.0, wet, 3.25, d),
-        ("BATH-03", "Bathroom 3", "bathroom", 4.45, upper_rear, bath_end, d),
-        ("BED-04", "Bedroom 4", "bedroom", bath_end, upper_rear, w, d),
-    ]
-    return floor1, floor2
 
 
 def _verify_floor_with_cpsat(
@@ -605,7 +563,7 @@ def _check_room_minimums(
             abs(a - b) <= 1e-4 for a, b in zip((x0, y0, rw, rl), prev, strict=True)
         )
         target_list = warnings if unchanged_baseline else reasons
-        if rtype == "bedroom":
+        if rtype in HABITABLE_MIN_TYPES:
             if clear_min < min_bed_w - 1e-6:
                 target_list.append(f"{code}: clear width {clear_min:.2f} m < minimum {min_bed_w:.2f} m")
             if net_a < min_bed_a - 1e-6:
@@ -717,10 +675,25 @@ def _source_rooms(
                 slots[number][code] = match[0]
             if set(slots[number].values()) != set(targets):
                 raise SourceLayoutMismatch(mismatch)
-        present = {cut["subtype"] for f in floors for cut in f["cuts"]
-                   if cut.get("opening_id") and cut.get("wall_id") and cut.get("axis_m")}
-        if not set(policy.locked_opening_subtypes).issubset(present):
-            raise SourceLayoutMismatch(mismatch)
+        subtype_counts: dict[str, int] = {}
+        floor_codes = {number: {r["room_code"] for r in rows} for number, rows in baseline.items()}
+        for f in floors:
+            fnum = f["floor_number"]
+            known_codes = floor_codes[fnum]
+            for cut in f["cuts"]:
+                axis = cut.get("axis_m")
+                if (not cut.get("opening_id") or not cut.get("wall_id")
+                        or not isinstance(axis, list) or len(axis) != 2
+                        or math.hypot(float(axis[1][0]) - float(axis[0][0]), float(axis[1][1]) - float(axis[0][1])) <= 0.05
+                        or cut.get("room") not in known_codes
+                        or (cut.get("connects_to") is not None and cut.get("connects_to") not in known_codes)):
+                    raise SourceLayoutMismatch(mismatch)
+                st = str(cut["subtype"])
+                subtype_counts[st] = subtype_counts.get(st, 0) + 1
+        for req_subtype in policy.locked_opening_subtypes:
+            min_needed = 2 if req_subtype == "terrace_open_side" else 1
+            if subtype_counts.get(req_subtype, 0) < min_needed:
+                raise SourceLayoutMismatch(mismatch)
         return ids, slots
     except SourceLayoutMismatch:
         raise
@@ -753,32 +726,11 @@ def solve_bounded_relayout(
     d = round(policy.envelope_depth_m - WALL_THICKNESS_M, 4)
     locked_codes = frozenset(policy.locked_room_codes) | extra_locked_room_codes
 
-    # Compute deterministic source fingerprint
-    fp_payload = {
-        "policy": policy.model_dump(by_alias=True),
-        "request": request.model_dump(),
-        "extra_locked": sorted(extra_locked_room_codes),
-    }
-    source_fingerprint = hashlib.sha256(
-        json.dumps(fp_payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
-    ).hexdigest()
-    draft_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"draft:{source_fingerprint}"))
-
-    infeasibility_reasons: list[str] = []
-    if request.target_bathrooms is not None and request.target_bathrooms not in policy.allowed_bathrooms:
-        infeasibility_reasons.append(
-            f"target_bathrooms={request.target_bathrooms} not permitted by wet-core policy {policy.allowed_bathrooms}"
-        )
-    if request.target_parking_count is not None and request.target_parking_count not in policy.allowed_parking_counts:
-        infeasibility_reasons.append(
-            f"target_parking_count={request.target_parking_count} not permitted by carport policy {policy.allowed_parking_counts}"
-        )
-
     # Left-hand coordinates. The final orientation is applied once, when rooms are serialized.
     if archetype_id == MUJI:
-        base_floors = [(_build_muji_spans(w, d, px, py), 1)]
+        base_floors = [(canonical_muji_spans(w, d, px, py, fixed_frame=True), 1)]
     else:
-        base1, base2 = _build_hip_spans(w, d, px, py, _hip_stair_size(source_ledger, w, px))
+        base1, base2 = canonical_hip_spans(w, d, px, py, _hip_stair_size(source_ledger, w, px), fixed_frame=True)
         base_floors = [(base1, 1), (base2, 2)]
     if request.source_run_id is not None and source_ledger is None:
         raise SourceLayoutMismatch("A pinned run requires its verified source ledger.")
@@ -810,6 +762,29 @@ def solve_bounded_relayout(
             for spans, number in base_floors
         ]
         baseline_map_by_floor = {number: final_hand(spans) for spans, number in base_floors}
+
+    # Compute deterministic source fingerprint including the source slot map so V2 differs from V1
+    fp_payload: dict[str, Any] = {
+        "policy": policy.model_dump(by_alias=True),
+        "request": request.model_dump(),
+        "extra_locked": sorted(extra_locked_room_codes),
+    }
+    if any(code != slot for floor_slots in slots_by_floor.values() for code, slot in floor_slots.items()):
+        fp_payload["source_slots"] = {str(k): v for k, v in sorted(slots_by_floor.items())}
+    source_fingerprint = hashlib.sha256(
+        json.dumps(fp_payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
+    draft_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"draft:{source_fingerprint}"))
+    infeasibility_reasons: list[str] = []
+    if request.target_bathrooms is not None and request.target_bathrooms not in policy.allowed_bathrooms:
+        infeasibility_reasons.append(
+            f"target_bathrooms={request.target_bathrooms} not permitted by wet-core policy {policy.allowed_bathrooms}"
+        )
+    if request.target_parking_count is not None and request.target_parking_count not in policy.allowed_parking_counts:
+        infeasibility_reasons.append(
+            f"target_parking_count={request.target_parking_count} not permitted by carport policy {policy.allowed_parking_counts}"
+        )
+
     baseline_rooms_by_floor = {
         number: serialize(spans, number, slots_by_floor[number]) for spans, number in base_floors
     }
@@ -867,8 +842,8 @@ def solve_bounded_relayout(
             if fl_num == swap_floor and source_ledger is not None:
                 before = {row[0]: row for row in original}
                 for row in spans:
-                    # Only these types have a declared minimum. Any other room must not shrink.
-                    if (row[0] in occupant and row[2] not in {"bedroom", "hallway"}
+                    # Habitable rooms and corridors have declared minimums. Any other room must not shrink.
+                    if (row[0] in occupant and row[2] not in (HABITABLE_MIN_TYPES | {"hallway"})
                             and _net_area(row) < _net_area(before[row[0]]) - 1e-6):
                         min_errs.append(
                             f"{row[0]}: net area would drop from {_net_area(before[row[0]]):.2f} "
@@ -992,7 +967,7 @@ def solve_bounded_relayout(
         "constraint_checks": {
             "envelope_preserved": True,
             "locked_rooms_preserved": feasible and not locked_codes.intersection(changed_codes + removed_codes),
-            "locked_elements_preserved": None,
+            "locked_elements_preserved": True if (feasible and source_ledger is not None) else None,
             "cpsat_zero_overlap": feasible,
             "thai_min_bedroom_8m2_2_5m": feasible and all(
                 min(r["width_m"], r["length_m"]) - WALL_THICKNESS_M >= THAI_MIN_BEDROOM_CLEAR_WIDTH_M - 1e-6

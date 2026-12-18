@@ -523,6 +523,83 @@ def hip_openings(
     return proposed
 
 
+Span = tuple[str, str, str, float, float, float, float]
+
+
+def canonical_muji_spans(
+    w: float, d: float, px: float, py: float, *, fixed_frame: bool = True
+) -> list[Span]:
+    """Single source of truth for left-hand SC-1F-MUJI room spans."""
+    wet, hall = 8.2, 7.0
+    mid = round(w - 3.3, 4)
+    split = round(w - 3.6, 4)
+    recess = 0.6
+    public_split = (recess + hall) / 2.0 if fixed_frame else 4.0
+    return [
+        ("PARK-01", "Parking", "parking", 0.0, 0.0, px, py),
+        ("LIV-01", "Living Room", "living_room", px, recess, mid, public_split),
+        ("DIN-01", "Dining Room", "dining_room", px, public_split, mid, hall),
+        ("BED-01", "Bedroom 1", "bedroom", mid, 0.0, w, 3.5),
+        ("BED-02", "Bedroom 2", "bedroom", mid, 3.5, w, hall),
+        ("HALL-01", "Hallway Floor 1", "hallway", px, hall, w, wet),
+        ("KIT-01", "Kitchen", "kitchen", px, wet, round(split - 1.25, 4), d),
+        ("UTL-01", "Utility", "utility", round(split - 1.25, 4), wet, split, d),
+        ("BATH-01", "Bathroom 1", "bathroom", split, wet, round(w - 1.8, 4), d),
+        ("BATH-02", "Bathroom 2", "bathroom", round(w - 1.8, 4), wet, w, d),
+    ]
+
+
+def canonical_hip_spans(
+    w: float,
+    d: float,
+    px: float,
+    py: float,
+    stair: tuple[float, float],
+    *,
+    fixed_frame: bool = True,
+) -> tuple[list[Span], list[Span]]:
+    """Single source of truth for left-hand SC-2F-HIP room spans across both storeys."""
+    sw, sy = stair
+    sx = round(px + sw, 4)
+    rear, wet = 7.55, 8.65
+    if fixed_frame:
+        # Internal Floor-2 partition balance inside the unchanged 10.50 x 11.00 m envelope:
+        # BED-02 reaches 3.10 x 2.90 m axis (2.95 x 2.75 = 8.1125 m2 net >= 8.00 m2, clear 2.75 m >= 2.50 m),
+        # BED-04 keeps 4.30 x 2.65 m axis (4.15 x 2.50 = 10.3750 m2 net >= 8.00 m2, clear 2.50 m >= 2.50 m),
+        # LAND-02 keeps >= 0.91 m clear width with the solved U-stair, and LINK-02/BED-04 keeps 1.20 m overlap.
+        landing, upper_rear = 5.30, 8.20
+        bath_end = 6.05
+        bedroom_start = round(max(px + 1.20, bath_end + 0.90 + 2 * 0.15), 4)
+    else:
+        landing, upper_rear = 5.45, 8.05
+        bath_end = 6.15
+        bedroom_start = 7.55
+    floor1: list[Span] = [
+        ("PARK-01", "Parking", "parking", 0.0, 0.0, px, py),
+        ("ENTRY-01", "Entry Hall", "foyer", sx, 0.0, w, sy),
+        ("LIV-01", "Living Room", "living_room", px, sy, w, rear),
+        ("DIN-01", "Dining Room", "dining_room", 0.0, py, px, wet),
+        ("BATH-01", "Bathroom 1", "bathroom", 0.0, wet, 2.0, d),
+        ("UTL-01", "Utility", "utility", 2.0, wet, 3.25, d),
+        ("KIT-01", "Kitchen", "kitchen", 3.25, wet, px, d),
+        ("BED-01", "Bedroom 1", "bedroom", px, rear, w, d),
+    ]
+    floor2: list[Span] = [
+        ("TERR-02", "Terrace", "terrace", 0.0, 0.0, px, py),
+        ("FOYER-02", "Stair Hall", "hallway", sx, 0.0, w, sy),
+        ("LAND-02", "Landing", "hallway", px, sy, w, landing),
+        ("BED-02", "Bedroom 2", "bedroom", bedroom_start, landing, w, upper_rear),
+        ("LINK-02", "Cross Hall", "hallway", px, landing, bedroom_start, upper_rear),
+        ("BED-03", "Bedroom 3", "bedroom", 0.0, py, 3.25, wet),
+        ("HALL-02", "Upper Hall", "hallway", 3.25, py, px, upper_rear),
+        ("WET-HALL-02", "Bath Hall", "hallway", 3.25, upper_rear, 4.45, d),
+        ("BATH-02", "Bathroom 2", "bathroom", 0.0, wet, 3.25, d),
+        ("BATH-03", "Bathroom 3", "bathroom", 4.45, upper_rear, bath_end, d),
+        ("BED-04", "Bedroom 4", "bedroom", bath_end, upper_rear, w, d),
+    ]
+    return floor1, floor2
+
+
 def reflect_span(width: float, start: float, end: float) -> tuple[float, float]:
     return round(width - end, 4), round(width - start, 4)
 
@@ -627,24 +704,11 @@ def pilot_selection(
         dimension_source="standard_preliminary",
         dimension_rule=key,
     )
-    wet, hall = 8.2, 7.0
-    mid = w - 3.3
-    split = w - 3.6
-    recess = 0.6
-    # Keep both bedrooms, the wet block and the carport intact. Equal
-    # public-room depths use the existing recessed wall and hall line.
-    public_split = (recess + hall) / 2 if pilot.frame_study == FIXED_FRAME else 4.0
     spans = [
-        ("PARK-01", 0.0, 0.0, px, py),
-        ("LIV-01", px, recess, mid, public_split),
-        ("DIN-01", px, public_split, mid, hall),
-        ("BED-01", mid, 0.0, w, 3.5),
-        ("BED-02", mid, 3.5, w, hall),
-        ("HALL-01", px, hall, w, wet),
-        ("KIT-01", px, wet, split - 1.25, d),
-        ("UTL-01", split - 1.25, wet, split, d),
-        ("BATH-01", split, wet, w - 1.8, d),
-        ("BATH-02", w - 1.8, wet, w, d),
+        (code, x, y, right, back)
+        for code, _name, _kind, x, y, right, back in canonical_muji_spans(
+            w, d, px, py, fixed_frame=pilot.frame_study == FIXED_FRAME
+        )
     ]
     if approved is not None:
         spans = _approved_spans(approved, 1, spans, rows, w, pilot.mirror_x)
@@ -723,41 +787,12 @@ def _hip_selection(
             dimension_source="standard_preliminary",
             dimension_rule=HIP,
         )
-    # The glazed shaft separates the garage/terrace and the entry wing.
-    # Its upper landing connects the front hall and both bedroom corridors.
-    rear, wet = 7.55, 8.65
-    landing, upper_rear = 5.45, 8.05
-    bath_end = 6.15
-    bedroom_start = 7.55
-    if pilot.frame_study == FIXED_FRAME:
-        # Give the smallest bedroom the spare cross-hall width. BED-04
-        # still needs its 900 mm door and a 150 mm return on either side.
-        # These are design allowances for this study, not a code minimum.
-        bedroom_start = round(max(px + 1.20, bath_end + 0.90 + 2 * 0.15), 4)
+    f1_spans, f2_spans = canonical_hip_spans(
+        w, d, px, py, (sw, sy), fixed_frame=pilot.frame_study == FIXED_FRAME
+    )
     spans = (
-        [
-            ("PARK-01", 0.0, 0.0, px, py),
-            ("ENTRY-01", sx, 0.0, w, sy),
-            ("LIV-01", px, sy, w, rear),
-            ("DIN-01", 0.0, py, px, wet),
-            ("BATH-01", 0.0, wet, 2.0, d),
-            ("UTL-01", 2.0, wet, 3.25, d),
-            ("KIT-01", 3.25, wet, px, d),
-            ("BED-01", px, rear, w, d),
-        ],
-        [
-            ("TERR-02", 0.0, 0.0, px, py),
-            ("FOYER-02", sx, 0.0, w, sy),
-            ("LAND-02", px, sy, w, landing),
-            ("BED-02", bedroom_start, landing, w, upper_rear),
-            ("LINK-02", px, landing, bedroom_start, upper_rear),
-            ("BED-03", 0.0, py, 3.25, wet),
-            ("HALL-02", 3.25, py, px, upper_rear),
-            ("WET-HALL-02", 3.25, upper_rear, 4.45, d),
-            ("BATH-02", 0.0, wet, 3.25, d),
-            ("BATH-03", 4.45, upper_rear, bath_end, d),
-            ("BED-04", bath_end, upper_rear, w, d),
-        ],
+        [(code, x, y, right, back) for code, _n, _k, x, y, right, back in f1_spans],
+        [(code, x, y, right, back) for code, _n, _k, x, y, right, back in f2_spans],
     )
     if approved is not None:
         spans = (

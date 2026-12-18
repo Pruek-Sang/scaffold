@@ -98,7 +98,7 @@ def _viewer_response(scene: dict[str, Any], project_id: UUID) -> JSONResponse:
             mode="cover_shaded",
             show_roof=is_roof,
             show_site=False,
-            show_furniture=False,
+            show_furniture=not is_roof,
             element_meta_out=meta_by_oid,
         )
         for a, b, c, style, _, oid in tris:
@@ -134,6 +134,7 @@ def _viewer_response(scene: dict[str, Any], project_id: UUID) -> JSONResponse:
             "project_id": str(project_id),
             **({"parking_side": scene["parking_side"]} if "parking_side" in scene else {}),
             **({"archetype_id": scene["archetype_id"]} if "archetype_id" in scene else {}),
+            **({"pipe_axis_study": scene["pipe_axis_study"]} if "pipe_axis_study" in scene else {}),
             "surfaces": surfaces,
             "element_ranges": element_ranges,
             "layers": coordination_layers(scene),

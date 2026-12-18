@@ -57,6 +57,11 @@ const colors: Record<string, string> = {
   roof: "#57565b",
   soffit: "#ae7141",
   foundation: "#4e959c",
+  furn_wood: "#a3754d",
+  furn_fabric: "#858f9e",
+  furn_bedding: "#ede8de",
+  furn_ceramic: "#f5f7fa",
+  furn_counter: "#c9c4ba",
   lighting: "#ffcd28",
   power: "#ed3b41",
   sanitary: "#00b5d9",
@@ -258,6 +263,11 @@ const clayColors: Record<string, string> = {
   stair: "#c4c0b6",
   frame: "#ada99f",
   glass: "#c6d0d7",
+  furn_wood: "#d6d1c7",
+  furn_fabric: "#cbc7be",
+  furn_bedding: "#eae7e0",
+  furn_ceramic: "#f2f0eb",
+  furn_counter: "#dedad1",
 };
 export function applyView(root: THREE.Group, options: Options) {
   const planes = options.section

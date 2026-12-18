@@ -875,7 +875,11 @@ class SLDGenerator(BaseGenerator):
         c.drawString(
             x + tw * 0.55 + 4 * mm, y + 5 * mm, f"{topology.demand_load_va:g} VA"
         )
-        c.drawString(x + tw * 0.74 + 4 * mm, y + 5 * mm, f"v{input_data.spec_version}")
+        from app.services.generators.pdf_design_system import short_audit_ref
+
+        run_ref = short_audit_ref(str(input_data.design_run_id)) if input_data.design_run_id else ""
+        rev_label = f"v{input_data.spec_version}" if not run_ref or run_ref == "REF: SCAFFOLD" else f"v{input_data.spec_version} · {run_ref}"
+        c.drawString(x + tw * 0.74 + 4 * mm, y + 5 * mm, rev_label)
         c.drawString(x + tw * 0.88 + 4 * mm, y + 5 * mm, f"E-SLD-{sheet_index}")
 
     def _draw_schedule_page(

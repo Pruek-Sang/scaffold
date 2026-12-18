@@ -4516,7 +4516,7 @@ def _draw_rcp_room_paper_callout_attempt(
             ):
                 raise ValueError(f"{sheet.sheet_id} source {placement.callout.source_id} needs a readable label continuation")
             occupied.append(bounds)
-            source_text_bounds.append(_entity_bounds((label,), fast=False) if four_sided_power else bounds)
+            source_text_bounds.append(_entity_bounds((label,), fast=False) if device_plan else bounds)
         if placement.side in {"top", "bottom"}:
             # Approach the measured left edge of this two-line glyph block;
             # retain a separate horizontal landing instead of a shared trunk.
@@ -4524,7 +4524,7 @@ def _draw_rcp_room_paper_callout_attempt(
             right_bounds = max(source_text_bounds, key=lambda box: box[2])
             landing = (left_bounds[0] - 1.5, (left_bounds[1] + left_bounds[3]) / 2.0)
             placement = replace(placement, leader_points=(placement.leader_points[0], landing))
-            if four_sided_power:
+            if device_plan:
                 # Let the joint route choose the other measured glyph edge.
                 # A compulsory west-to-east landing can fence a source on the
                 # right; text, source coordinates and plotted heights stay put.
@@ -4571,7 +4571,7 @@ def _draw_rcp_room_paper_callout_attempt(
     rcp_symbol_circles = fixed_ink.symbol_circles
     rcp_internal_leader_bounds = fixed_ink.internal_leaders
     # Use the same tight glyph outline for the landing and routing clearance.
-    paper_labels = [(entity, _entity_bounds((entity,), fast=not four_sided_power)) for entity in layout
+    paper_labels = [(entity, _entity_bounds((entity,), fast=not device_plan)) for entity in layout
                     if entity.dxftype() in {"TEXT", "MTEXT"}]
     rcp_landing_bounds = {
         placement.callout.source_id: (
@@ -4606,8 +4606,11 @@ def _draw_rcp_room_paper_callout_attempt(
                    and source.anchor_candidates else list(device_paper_anchors.get(source_id, (placement.leader_points[0],))))
         landing = placement.leader_points[-1]
         landing_start = (landing[0] + (4.0 if placement.side == "left" else -4.0), landing[1])
-        if source_id in side_opposite_landings and not _FixedInkIndex(obstacles, 1.0).clear((landing_start, landing)):
-            # Approach the outside glyph edge when visible fixed ink seals the plan-side landing.
+        if source_id in side_opposite_landings and (
+            sheet.model_kind == "lighting_rcp"
+            or not _FixedInkIndex(obstacles, 1.0).clear((landing_start, landing))
+        ):
+            # Approach the outside glyph edge when fixed ink or corridor approach fences the plan-side landing.
             alternative_landings[source_id] = (side_opposite_landings[source_id],)
         corridor_x = (view_bounds[0] - .75 - index * .2 if placement.side == "left"
                       else view_bounds[2] + .75 + index * .2)
