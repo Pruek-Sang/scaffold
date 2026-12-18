@@ -394,7 +394,8 @@ def estimate_review(data: GeneratorInput, *, include_supplement: bool = False) -
         price["vat_label"] = vat_labels.get(price["vat_basis"], "ตรวจฐานภาษีจากบัญชีราคา")
     for rowset in (prices, pending, scope):
         for entry in rowset:
-            entry["unit_label"] = UNITS.get(entry["unit"], entry["unit"])
+            unit = entry["unit"]
+            entry["unit_label"] = UNITS.get(unit, unit) if unit is not None else None
         rowset.sort(key=lambda row: (row["ref"], row["name"], _digest(row)))
     subtotal = sum_thb(row["total_price_thb"] for row in items)
     included = included_amount(items)

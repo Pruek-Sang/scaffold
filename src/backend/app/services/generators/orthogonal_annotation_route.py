@@ -1230,7 +1230,7 @@ def route_orthogonal_annotation(
             return None
         if not _parallel_ink_clear((landing, landing_exit), parallel_obstacles, parallel_clearance_mm):
             return None
-    protected_legs = ((landing, landing_exit),) if landing_exit is not None else ()
+    protected_legs: tuple[tuple[Point, Point], ...] = ((landing, landing_exit),) if landing_exit is not None else ()
     if departure_entry is not None:
         protected_legs = (*protected_legs, (anchors[0], departure_entry))
     protected_strips = tuple(_protected_leg_strip(endpoint, other, clearance_mm)

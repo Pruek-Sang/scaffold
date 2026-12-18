@@ -2278,7 +2278,7 @@ def _sanitary_source_footprint(
               presentation.get("depth_mm"), fixture.get("rotation_deg", 0), building_rotation_deg]
     if any(value is None or isinstance(value, bool) or not math.isfinite(float(value)) for value in values):
         raise ValueError("fixture footprint/anchor/rotation is unresolved or nonfinite")
-    x, y, width, depth, rotation, bearing = (float(value) for value in values)
+    x, y, width, depth, rotation, bearing = (float(value) for value in values if value is not None)
     if width <= 0 or depth <= 0:
         raise ValueError("fixture footprint dimensions must be positive")
     kind = str(fixture.get("fixture_type") or "")

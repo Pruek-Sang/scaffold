@@ -33,7 +33,7 @@ def _normal(v: np.ndarray) -> np.ndarray:
     length = float(np.linalg.norm(v))
     if not math.isfinite(length) or length <= 1e-8:
         fail("degenerate actual weld geometry")
-    return v / length
+    return np.asarray(v / length)
 
 
 def _redesign_weld(detail: dict[str, Any], joint: dict[str, Any],

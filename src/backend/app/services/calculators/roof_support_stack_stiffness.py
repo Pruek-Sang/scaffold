@@ -84,7 +84,8 @@ def validate_stack_basis(source: Any) -> dict[str, Any]:
             or not 0. < finite(source["unit_weight_kn_m3"], "unit weight") <= 40.
             or not 0. < finite(source["square_torsion_factor"], "torsion factor") <= 1./6.):
         fail("column material or torsion outside declared gross elastic domain")
-    return deepcopy(source)
+    result: dict[str, Any] = deepcopy(source)
+    return result
 
 
 def column_stacks(source: Any, supports: list[dict[str, Any]], composition: dict[str, Any]) -> dict[str, Any]:

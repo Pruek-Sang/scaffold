@@ -67,7 +67,7 @@ def validate_plate_basis(raw: Any) -> dict[str, Any]:
 
 
 def _shape(q: np.ndarray) -> np.ndarray:
-    return np.prod(1 + _SIGNS*q, axis=1)/8.
+    return np.asarray(np.prod(1 + _SIGNS*q, axis=1)/8.)
 
 
 def _b_matrix(q: np.ndarray, size: np.ndarray) -> np.ndarray:

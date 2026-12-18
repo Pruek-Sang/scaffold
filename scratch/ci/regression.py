@@ -190,6 +190,12 @@ class SuiteProgress:
             match = re.search(r"Response \[([1-5][0-9]{2})\b", str(call.excinfo.value)[:20000])
             if match:
                 locations.append(f"HTTP-{match[1]}")
+                if match[1] == "422":
+                    # Only known site diagnostics. No request, response body or actual values.
+                    for field in ("site.layout", "site.stair", "site.plot_area_m2", "site.setbacks",
+                                  "site.roof", "site.plot_width_m", "program.stair_side"):
+                        if f'"field_path":"{field}"' in str(call.excinfo.value)[:512]:
+                            locations.append(field)
         with self.path.with_suffix(".locations").open("a", encoding="utf8") as trace:
             print(report.when, kind, *locations[-6:], file=trace, flush=True)
             for site in dict.fromkeys(self.design_errors.sites[-5:]):

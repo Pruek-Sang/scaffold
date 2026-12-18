@@ -193,7 +193,7 @@ async def preview_configuration(
     preview: dict[str, Any] = configure_turn(state, map_brief_text(payload.content), payload, preview=True)
     if reference:
         caps = reference.get("capabilities") or {}
-        preview["review"]["reference"] = {
+        reference_summary: dict[str, Any] = {
             "archetype_id": reference["archetype_id"],
             "catalog_version": reference["catalog_version"],
             "status": reference["status"],
@@ -208,6 +208,7 @@ async def preview_configuration(
                 "assumptions_status",
             ) if k in reference}),
         }
+        preview["review"]["reference"] = reference_summary
         if "interior_review" in reference:
             preview["review"]["interior"] = reference["interior_review"]
         if payload.reference and caps.get("pilot_layout_supported"):

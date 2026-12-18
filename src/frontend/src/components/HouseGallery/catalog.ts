@@ -127,6 +127,7 @@ function validateViews(house: House, id: string) {
     const flat = house.view_grid_order.flat();
     if (
       flat.length !== seenOrders.size ||
+      new Set(flat).size !== seenOrders.size ||
       !flat.every((n) => seenOrders.has(n))
     ) {
       throw new Error("ลำดับตารางมุมภาพไม่ครบตามจำนวนมุม");

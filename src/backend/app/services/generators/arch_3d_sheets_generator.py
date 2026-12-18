@@ -128,7 +128,7 @@ class Arch3DSheetsGenerator(BaseGenerator):
         px, py, pw, ph = plan
         sx, sy, sw, sh = panel
 
-        cut_storeys = storeys[:2] if storeys else [{"floor_number": 1, "name": "Floor 1", "elevation_m": 0.0}]
+        cut_storeys: list[dict[str, Any]] = storeys[:2] if storeys else [{"floor_number": 1, "name": "Floor 1", "elevation_m": 0.0}]
         n_views = len(cut_storeys)
         gap = 4.0 * mm
         cell_w = (pw - gap * (n_views - 1)) / n_views

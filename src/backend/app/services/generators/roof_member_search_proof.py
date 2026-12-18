@@ -122,7 +122,8 @@ def verify_member_search_proof(
 
             if wind_enclosure_digest(actual, composition, actual_props["frame_analysis"]) != project_wind["geometry_sha256"]:
                 fail("delivered enclosure differs from the project wind source")
-    return deepcopy(basis["candidate_search"])
+    search: dict[str, Any] = basis["candidate_search"]
+    return deepcopy(search)
 
 
 def check_member_search_bundle(

@@ -579,22 +579,22 @@ def pilot_selection(
     for code, x, y, right, back in spans:
         if pilot.mirror_x:
             x, right = reflect_span(w, x, right)
-        row = rows[code]
+        room = rows[code]
         a, b = round(right - x, 4), round(back - y, 4)
-        row["width_m"] = a
-        row["length_m"] = b
-        row["dimension_rule"] = key
-        row["dimension_source"] = "standard_preliminary"
+        room["width_m"] = a
+        room["length_m"] = b
+        room["dimension_rule"] = key
+        room["dimension_source"] = "standard_preliminary"
         layout.rooms.append(
             RoomLayout(
                 uuid.uuid5(fid, code),
-                row["name"],
+                room["name"],
                 round(x, 4),
                 round(y, 4),
                 a,
                 b,
                 round(a * b, 8),
-                row["room_type"],
+                room["room_type"],
                 fid,
                 a,
             )

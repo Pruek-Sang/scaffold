@@ -152,11 +152,11 @@ def closed_stepped_exterior(geometry: dict[str, Any]) -> dict[str, Any]:
         lower_present, upper_present = key in lower_cells, key in upper_cells
         top = [(x, y, roof_z(face, (x, y))) for x, y in corners] if face is not None else []
         if lower_present:
-            model.add("assumed_base_at_lower_level", lower["floor_id"], [(*p, z0) for p in reversed(corners)])
+            model.add("assumed_base_at_lower_level", lower["floor_id"], [(x, y, z0) for x, y in reversed(corners)])
         if lower_present and not upper_present:
             model.add("assumed_exposed_lower_cap", lower["floor_id"], [(*p, z1) for p in corners])
         if upper_present and not lower_present:
-            model.add("assumed_projecting_upper_soffit", upper["floor_id"], [(*p, z1) for p in reversed(corners)])
+            model.add("assumed_projecting_upper_soffit", upper["floor_id"], [(x, y, z1) for x, y in reversed(corners)])
         if face is not None:
             if upper_present:
                 model.add("source_roof_above_exterior_walls", face["id"], top)
