@@ -344,6 +344,7 @@ export function useBriefConversation(
         setRegionChosen(true);
       }
       const parsed = parseApiResponse(data);
+      const canRun = data.spec_generated === true && !data.layout_pending;
       const assistantMessage: ChatMessage = {
         id: nextMessageId(),
         role: "assistant",
@@ -354,7 +355,7 @@ export function useBriefConversation(
         followUpChoices: data.follow_up_choices,
         siteAccessPlan: readSiteAccessPlan(data),
         properties: parsed.properties,
-        specGenerated: data.spec_generated === true,
+        specGenerated: canRun,
         specId: data.spec_id ?? undefined,
         timestamp: new Date(),
       };
@@ -362,7 +363,7 @@ export function useBriefConversation(
       setMessages((previous) => {
         const next = [...previous, assistantMessage];
         if (
-          data.spec_generated === true &&
+          canRun &&
           parsed.followUpQuestions.length === 0 &&
           parsed.unresolvedLabels.length === 0
         ) {
@@ -396,11 +397,9 @@ export function useBriefConversation(
         }
         return next;
       });
-      setLatestUnresolvedLabels(
-        data.spec_generated === true ? [] : parsed.unresolvedLabels,
-      );
+      setLatestUnresolvedLabels(canRun ? [] : parsed.unresolvedLabels);
       setLatestSpec({
-        generated: data.spec_generated === true,
+        generated: canRun,
         specId: data.spec_id,
         draftReference: data.draft_reference,
       });

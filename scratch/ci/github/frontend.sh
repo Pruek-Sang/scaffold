@@ -7,12 +7,7 @@ cd src/frontend
 npm ci --no-audit --fund=false || rc=1
 if [ "$rc" = "0" ]; then
   npm run lint || rc=1
-  if ! npm run format:check; then
-    rc=1
-    # Only the tracked gallery component is eligible for the diagnostic diff.
-    gallery=src/components/HouseGallery/HouseGallery.tsx
-    npx prettier "$gallery" | diff -u "$gallery" - || true
-  fi
+  npm run format:check || rc=1
   npx tsc --noEmit || rc=1
   npx vitest run --reporter=default --reporter=junit \
     --outputFile="$REPO_ROOT/_cb_live_report/01b-frontend-vitest.xml" || rc=1

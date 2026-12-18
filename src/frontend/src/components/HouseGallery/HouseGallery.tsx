@@ -216,7 +216,8 @@ function Collection({ houses }: { houses: House[] }) {
                 <p>พื้นที่เป้าหมาย {specs.target_usable_area_m2} ตร.ม.</p>
                 {house.views?.length ? (
                   <p className="house-views-note">
-                    ชุดภาพอ้างอิง {house.views.length} มุม · คลิกภาพเพื่อเลือกมุม
+                    ชุดภาพอ้างอิง {house.views.length} มุม ·
+                    คลิกภาพเพื่อเลือกมุม
                   </p>
                 ) : null}
                 <small className="house-warning">

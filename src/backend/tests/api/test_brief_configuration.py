@@ -1317,6 +1317,13 @@ async def test_kaze_k1_multiview_reference_preview_turns_spec_and_negative_guard
     assert (await test_session.get(Message, UUID(t1["user_message_id"]))).content == text
     spec1 = (await test_session.get(ProjectSpec, UUID(t1["spec_id"]))).spec_json
     saved_ref1 = spec1["brief_configuration"]["reference"]
+    assert t1["layout_pending"] and spec1["brief_configuration"]["layout_pending"]
+    assert not (await test_session.get(ProjectSpec, UUID(t1["spec_id"]))).is_latest
+    run = await async_client.post(
+        f"/api/v1/projects/{project['id']}/design-runs",
+        headers=auth_headers_fixture, json={"spec_id": t1["spec_id"]},
+    )
+    assert run.status_code == 409 and run.json()["detail"]["code"] == "REFERENCE_LAYOUT_PENDING"
     assert saved_ref1["archetype_id"] == "SC-2F-KAZE"
     assert saved_ref1["catalog_version"] == "2.0.0"
     assert saved_ref1["selected_view_id"] == "09"

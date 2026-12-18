@@ -108,6 +108,7 @@ class BriefTurnResponse(BaseModel):
     follow_up_choices: dict[str, list[str]] = Field(default_factory=dict)
     citations: list[RagCitation]
     spec_generated: bool = False
+    layout_pending: bool = False
     spec_id: uuid.UUID | None = None
     source_status: dict[
         str, Literal["verified", "inferred", "needs_data", "preliminary"]

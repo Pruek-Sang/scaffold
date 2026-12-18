@@ -170,6 +170,7 @@ export type BriefTurnResponse = {
   follow_up_choices?: Record<string, string[]>;
   citations: RagCitation[];
   spec_generated: boolean;
+  layout_pending?: boolean;
   spec_id: string | null;
   source_status: Record<
     string,

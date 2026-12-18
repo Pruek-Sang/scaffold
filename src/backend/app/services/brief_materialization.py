@@ -3028,6 +3028,11 @@ async def materialize_brief_to_rooms(
         if min(site_bounds.size) <= 0:
             raise SiteInputError("Wall thickness leaves no positive source layout envelope",
                 field_path="site.layout", values=site_bounds.values())
+    if (spec_json.get("brief_configuration") or {}).get("layout_pending"):
+        if source_mapping_run_id is None:
+            raise SiteInputError("Review the reference layout in Brief first",
+                                 field_path="brief_configuration.reference", values={})
+        return MaterializationSummary()
     assembly_resolution = await _resolve_opening_assembly_selections(db, spec_json)
 
     # ── 1. Extract the Brief-owned residential program ────────────────────

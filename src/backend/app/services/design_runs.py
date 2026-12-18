@@ -541,6 +541,13 @@ async def create_design_run(
             detail="ProjectSpec does not belong to the requested project",
         )
 
+    config = (getattr(project_spec, "spec_json", None) or {}).get("brief_configuration") or {}
+    if config.get("layout_pending") is True:
+        raise HTTPException(status_code=409, detail={
+            "code": "REFERENCE_LAYOUT_PENDING",
+            "message": "A catalog draft cannot use geometry from another design.",
+        })
+
     # Look up active standard profile
     stmt = select(StandardProfile).where(
         StandardProfile.is_active.is_(True)  # type: ignore[attr-defined]

@@ -300,10 +300,23 @@ async def create_brief_turn(
 
     # ── Step 1: Load conversation state from latest mapping_run ────────
     state = await _load_or_create_state(project_id, conversation.id, db)
+    prior_reference = state.configuration.get("reference") or {}
     if reference:
         state.configuration["reference"] = reference
     elif "reference" in payload.model_fields_set:
         state.configuration.pop("reference", None)
+
+    # Choosing or clearing a view does not authorize replacing a pending house with a generic layout.
+    selected = state.configuration.get("reference") or {}
+    capabilities = selected.get("capabilities") or {}
+    switching = prior_reference.get("archetype_id") != selected.get("archetype_id")
+    prior_pending = state.configuration.pop("layout_pending", False)
+    layout_pending = bool(
+        capabilities.get("multi_view_pack") and not capabilities.get("pilot_layout_supported")
+        or (prior_pending and switching and not payload.pilot_layout)
+    )
+    if layout_pending:
+        state.configuration["layout_pending"] = True
 
     # ── Step 2: Run the 3-tier NLP pipeline ────────────────────────────
     pipeline = _get_pipeline()
@@ -430,12 +443,14 @@ async def create_brief_turn(
             # This enforces ADR-002's "single latest spec" semantics.
             from sqlalchemy import update as sa_update
 
-            await db.execute(
-                sa_update(ProjectSpec)
-                .where(ProjectSpec.project_id == project_id)
-                .values(is_latest=False)
-            )
-            await db.flush()
+            # A gallery-only draft is retrievable through the turn, but never owns the canvas.
+            if not layout_pending:
+                await db.execute(
+                    sa_update(ProjectSpec)
+                    .where(ProjectSpec.project_id == project_id)
+                    .values(is_latest=False)
+                )
+                await db.flush()
 
             # Create new ProjectSpec row
             spec = ProjectSpec(
@@ -447,7 +462,7 @@ async def create_brief_turn(
                 source_type="brief_mode",
                 source_message_id=user_message.id,
                 created_by=current_user.id,
-                is_latest=True,
+                is_latest=not layout_pending,
             )
             db.add(spec)
             await db.flush()
@@ -471,7 +486,7 @@ async def create_brief_turn(
             try:
                 # Reuse the same validated source as an inline revision. A services-only
                 # turn must not discard the landing and hallway geometry of an existing plan.
-                carried = previous_spec is not None and await SpecService(db).carry_hallway_source(
+                carried = not layout_pending and previous_spec is not None and await SpecService(db).carry_hallway_source(
                     previous_spec, spec,
                 )
                 await materialize_brief_to_rooms(
@@ -553,6 +568,11 @@ async def create_brief_turn(
         if "north_direction" in state.unresolved:
             response_text += " ทิศเหนือจริงของแปลงยังรอตรวจสอบ"
 
+    if layout_pending and spec_generated:
+        response_text = (
+            "บันทึกร่าง Brief แล้ว ยังไม่มีผังที่ตรวจสอบกับที่ดินและภาพอ้างอิงครบ "
+            "จึงยังไม่สร้างห้อง คำนวณ หรือออก BOQ กรุณาทวนแบบและเลือกผังที่รองรับก่อน"
+        )
     if payload.pilot_layout is not None and spec_generated:
         measured = spec.spec_json["brief_configuration"]["pilot_area_ledger"]
         response_text += (
@@ -571,6 +591,7 @@ async def create_brief_turn(
             "source": "brief_mode_rag",
             "mapping_run_id": str(mapping_run.id),
             "spec_generated": spec_generated,
+            "layout_pending": layout_pending,
             "spec_id": str(spec_id) if spec_id else None,
             "citations": [
                 {
@@ -604,6 +625,7 @@ async def create_brief_turn(
         follow_up_choices=_follow_up_choices(questions, state.merged_mapping),
         citations=[_citation_from_hit(hit) for hit in rag_result.hits],
         spec_generated=spec_generated,
+        layout_pending=layout_pending,
         spec_id=spec_id,
         source_status=_compute_source_status(state.merged_mapping, state.unresolved),
     )
