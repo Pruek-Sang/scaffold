@@ -2257,7 +2257,10 @@ async def test_sc_muji_pilot(test_session, test_project, test_spec_1floor, mirro
     ifc = render_ifc4_step(scene)
     assert ifc.count("IFCWINDOW('") == sum(o["opening_type"] == "window" for o in scene["openings"])
     assert ifc.count(",'fixed_circular_infill',") == 1
-    assert ifc.count("IFCCIRCLEPROFILEDEF(") == ifc.count("IFCCIRCLEHOLLOWPROFILEDEF(") == 1
+    # Basins and other round fixtures share the plain circle profile, so match the glass by size.
+    glass_radius = fixed["width_m"] / 2 - fixed["frame_face_m"]
+    assert ifc.count(f"IFCCIRCLEPROFILEDEF(.AREA.,$,$,{glass_radius:.4f})") == 1
+    assert ifc.count("IFCCIRCLEHOLLOWPROFILEDEF(") == 1
     for tris, _, _ in _round_infill(fixed, 1.35):
         assert all(p[2] <= 1.350001 for tri in tris for p in tri)
     for op in restored.openings:
