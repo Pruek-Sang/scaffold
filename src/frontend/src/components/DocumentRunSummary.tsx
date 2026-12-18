@@ -25,7 +25,7 @@ export const DocumentRunSummary: FC<DocumentRunSummaryProps> = ({
         <h2>{schedule?.project_name ?? "โครงการปัจจุบัน"}</h2>
         <p>
           {designRunId
-            ? `พร้อมสร้างเอกสารจากแบบจำลองล่าสุด · พร้อมดาวน์โหลดแล้ว ${liveCount}/${documents.length} รายการ`
+            ? `รุ่นแบบ ${designRunId.slice(0, 8).toUpperCase()} · พร้อมดาวน์โหลดแล้ว ${liveCount}/${documents.length} รายการ`
             : "ยังไม่มีผลคำนวณแบบจำลอง กรุณากลับไปหน้า Brief Mode เพื่อยืนยันข้อมูลและกด Run design model ก่อนสร้างเอกสาร"}
         </p>
       </div>

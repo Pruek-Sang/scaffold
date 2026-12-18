@@ -7,6 +7,10 @@ export const views = {
   left: "ด้านซ้าย",
   right: "ด้านขวา",
   rear: "ด้านหลัง",
+  frontLeft: "เฉียงหน้าซ้าย",
+  frontRight: "เฉียงหน้าขวา",
+  rearLeft: "เฉียงหลังซ้าย",
+  rearRight: "เฉียงหลังขวา",
   low: "มุมเสย",
   overview: "มองเฉียงจากด้านบน",
   top: "มองจากด้านบน",
@@ -30,18 +34,25 @@ export function houseCamera(
   view: View,
   aspect: number,
   fov: number,
+  archetype?: string,
 ) {
   const hand = side === "right" ? 1 : -1;
-  const size = box.getSize(new Vector3());
+  const tilt = Math.min(1, aspect / 1.55);
   const directions: Record<View, [number, number, number]> = {
     cover: side
-      ? [0.38 * hand, -1, size.z > 6 ? -0.065 : -0.025]
+      ? archetype === "SC-1F-MUJI"
+        ? [1.14 * hand, -1, -0.112 * tilt]
+        : [0.38 * hand, -1, -0.065 * tilt]
       : [0.68, -0.85, 0.67],
     front: [0, -1, 0],
     rear: [0, 1, 0],
     left: [-1, 0, 0],
     right: [1, 0, 0],
-    low: [0.6 * hand, -1, -0.09],
+    frontLeft: [-1, -1, 0.14],
+    frontRight: [1, -1, 0.14],
+    rearLeft: [-1, 1, 0.14],
+    rearRight: [1, 1, 0.14],
+    low: [0.6 * hand, -1, -0.105 * tilt],
     overview: [-0.68 * hand, -0.85, 0.67],
     top: [0, -0.0001, 1],
   };

@@ -93,6 +93,44 @@ def _clear_parking_bay(
     ]
 
 
+def _muji_parking_windows(
+    rooms: list[RoomLayout],
+    openings: list[DerivedOpening],
+    reserved: dict[tuple[uuid.UUID, int], list[tuple[float, float]]],
+    sample: DerivedOpening,
+) -> list[DerivedOpening]:
+    """Fixed-frame option only. The parking wall and the two room walls run in opposite directions."""
+    bay = next((r for r in rooms if r.room_type == "parking"), None)
+    if bay is None or sample.assembly_profile is None:
+        raise reject("Missing MUJI carport or window profile.")
+    profile = replace(sample.assembly_profile, profile_id="SC-1F-MUJI/carport-fixed", panel_count=1)
+    result: list[DerivedOpening] = []
+    # Preliminary dimensions from the cover rhythm. Leave the swing door on
+    # its existing host. Keep one logical aperture per cut on the occupied side.
+    width = 0.40
+    for offset in (0.98, 2.98, 4.98):
+        y = bay.y + offset
+        hosts = [r for r in rooms if r.room_type in {"living_room", "dining_room"}
+                 and abs(r.x - bay.x - bay.width) < 1e-5
+                 and r.y + 0.20 <= y and y + width <= r.y + r.length - 0.20]
+        if len(hosts) != 1 or offset + width > bay.length - 0.20:
+            raise reject("Review the shared MUJI parking wall before placing windows.")
+        host = hosts[0]
+        start = round(host.y + host.length - y - width, 4)
+        for room_id, order, local in ((bay.room_id, 2, offset), (host.room_id, 4, start)):
+            occupied = [(op.position_along_wall_m, op.position_along_wall_m + op.width_m)
+                        for op in openings + result if op.room_id == room_id and op.wall_order == order]
+            if any(local < hi + 0.10 and local + width > lo - 0.10
+                   for lo, hi in [*reserved.get((room_id, order), ()), *occupied]):
+                raise reject("MUJI carport window conflicts with a column or another opening.")
+        result.append(DerivedOpening(
+            room_id=host.room_id, wall_order=4, opening_type="window", opening_subtype="fixed",
+            position_along_wall_m=start, width_m=width, height_m=1.45, sill_height_m=0.65,
+            source_rule="SC-1F-MUJI/carport-fixed", assembly_profile=profile,
+        ))
+    return result
+
+
 def pilot_openings(
     rooms: list[RoomLayout],
     columns: list[tuple[float, float]],
@@ -210,6 +248,8 @@ def pilot_openings(
             ),
         ]
     )
+    if balance_front:
+        openings.extend(_muji_parking_windows(rooms, openings, reserved, front))
     openings = _clear_parking_bay(openings, by_id)
     if not mirror_x:
         return openings

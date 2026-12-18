@@ -23,6 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.database import get_db
 from app.models.admin import User
 from app.models.bim_core import Project, ProjectSpec
+from app.models.run_results import DesignRun
 from app.repositories.base import BaseRepository
 from app.schemas.common import PaginationParams, PaginatedResponse
 from app.schemas.spec import (
@@ -37,6 +38,7 @@ from app.auth.dependencies import require_role
 from app.services.bounded_relayout import (
     LayoutChangeRequest,
     LayoutPolicy,
+    SourceLayoutMismatch,
     default_company_layout_policy,
     solve_bounded_relayout,
 )
@@ -221,6 +223,24 @@ async def preview_bounded_layout(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Spec version not found in this project",
         )
+    if not spec.is_latest:
+        raise HTTPException(status_code=409, detail="Layout preview requires the current spec revision.")
+    source_ledger = None
+    if payload.source_run_id is not None:
+        try:
+            run_id = uuid.UUID(payload.source_run_id)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail="Invalid source run ID.") from exc
+        source = (await db.execute(select(DesignRun).where(
+            DesignRun.id == run_id, DesignRun.project_id == project.id, DesignRun.spec_id == spec.id,
+        ))).scalars().first()
+        if source is None:
+            raise HTTPException(status_code=404, detail="Source run not found for this project and spec.")
+        brief = source.input_snapshot.get("brief_configuration")
+        source_ledger = brief.get("pilot_area_ledger") if isinstance(brief, dict) else None
+        if (source.status != "completed" or not isinstance(source_ledger, dict)
+                or source_ledger.get("source_spec_id") != str(spec.id)):
+            raise HTTPException(status_code=409, detail="Source run has no matching completed pilot layout.")
     spec_json = spec.spec_json if isinstance(spec.spec_json, dict) else {}
     brief_cfg = spec_json.get("brief_configuration")
     pilot_cfg = brief_cfg.get("pilot_layout") if isinstance(brief_cfg, dict) else None
@@ -260,7 +280,12 @@ async def preview_bounded_layout(
         lot_depth_m=payload.lot_depth_m,
         request_sequence=payload.request_sequence,
     )
-    preview = solve_bounded_relayout(policy, change_req)
+    if payload.mirror_x is not None and payload.mirror_x != policy.mirror_x:
+        raise HTTPException(status_code=409, detail="A parking-side change requires a new approved layout.")
+    try:
+        preview = solve_bounded_relayout(policy, change_req, source_ledger=source_ledger)
+    except SourceLayoutMismatch as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     return JSONResponse(
         content={**preview, "project_id": str(project.id), "spec_id": str(spec.id)},
         headers={"Cache-Control": "private, no-store"},

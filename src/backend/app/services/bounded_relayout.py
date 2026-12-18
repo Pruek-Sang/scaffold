@@ -2,8 +2,8 @@
 
 Discipline: Architecture (room program, bounded re-layout policy, and external proposal intake).
 Uses the existing OR-Tools CP-SAT solver (`place_fixed_rooms`) with locked elements held fixed
-via `ProtectedLayoutConstraints` so every feasible draft is mathematically verified for zero
-overlap, envelope containment, minimum bedroom clearance, and independent room circulation.
+via `ProtectedLayoutConstraints`. A feasible rectangle layout does not establish that
+openings, furniture or circulation are valid for the changed model.
 """
 
 from __future__ import annotations
@@ -454,6 +454,7 @@ def _verify_floor_with_cpsat(
     w: float,
     d: float,
     locked_codes: frozenset[str],
+    baseline: dict[str, tuple[float, float, float, float]],
     public_access: bool,
 ) -> tuple[list[RoomLayout], list[tuple[str, str, str, float, float, float, float]]]:
     """Run OR-Tools CP-SAT `place_fixed_rooms` to verify non-overlap, containment, and access."""
@@ -471,14 +472,15 @@ def _verify_floor_with_cpsat(
         )
         rooms.append(rlayout)
         code_by_id[rid] = (code, rtype)
-        if code in locked_codes:
-            fixed_rooms[rid] = (round(x0, 4), round(y0, 4), rw, rl)
+        # The solver checks a specific arrangement. Letting CP-SAT move an
+        # unlocked room here could move the recessed entrance to the plot edge.
+        fixed_rooms[rid] = baseline[code] if code in locked_codes else (rlayout.x, rlayout.y, rw, rl)
 
     protected = ProtectedLayoutConstraints(
         fixed_rooms=fixed_rooms,
         internal_apertures=(),
         exterior_apertures=(),
-        exterior_entry_rooms=frozenset(),
+        exterior_entry_rooms=frozenset({uuid.uuid5(fid, "LIV-01")}) if public_access else frozenset(),
     )
     coords = place_fixed_rooms(
         rooms,
@@ -500,21 +502,61 @@ def _verify_floor_with_cpsat(
     return solved_rooms, solved_spans
 
 
+def _check_changes(
+    original: list[tuple[str, str, str, float, float, float, float]],
+    candidate: list[tuple[str, str, str, float, float, float, float]],
+    locked: frozenset[str],
+    zones: list[EditableZone],
+    width: float,
+    depth: float,
+) -> list[str]:
+    """Check both vacated and occupied spans in the template's local, unmirrored axes."""
+    before = {row[0]: row[2:] for row in original}
+    after = {row[0]: row[2:] for row in candidate}
+    errors: list[str] = []
+    if len(after) != len(candidate):
+        errors.append("Duplicate room code in proposed layout")
+    for code in sorted(before.keys() | after.keys()):
+        if before.get(code) == after.get(code):
+            continue
+        if code in locked:
+            errors.append(f"{code}: locked room cannot be moved, resized, added or removed")
+            continue
+        for rect in (before.get(code), after.get(code)):
+            if rect is None:
+                continue
+            kind, x, y, right, back = rect
+            if not (0 <= x < right <= width and 0 <= y < back <= depth):
+                errors.append(f"{code}: outside envelope")
+                continue
+            permitted = False
+            for zone in zones:
+                if (kind not in zone.allowed_room_types or x < zone.x_min_m or y < zone.y_min_m
+                        or right > zone.x_max_m or back > zone.y_max_m):
+                    continue
+                offsets = (x - zone.x_min_m, y - zone.y_min_m, right - zone.x_min_m, back - zone.y_min_m)
+                if all(abs(value - round(value / zone.step_m) * zone.step_m) < 1e-6 for value in offsets):
+                    permitted = True
+                    break
+            if not permitted:
+                errors.append(f"{code}: outside editable zone, allowed room types or step")
+                break
+    return errors
+
+
 def _check_room_minimums(
     spans: list[tuple[str, str, str, float, float, float, float]],
-    zone: EditableZone | None,
-    locked_codes: frozenset[str],
+    zones: list[EditableZone],
     baseline_spans_left: dict[str, tuple[float, float, float, float]],
 ) -> tuple[list[str], list[str]]:
     reasons: list[str] = []
     warnings: list[str] = []
-    min_bed_w = zone.min_bedroom_clear_width_m if zone else THAI_MIN_BEDROOM_CLEAR_WIDTH_M
-    min_bed_a = zone.min_bedroom_net_area_m2 if zone else THAI_MIN_BEDROOM_NET_AREA_M2
-    min_corr_w = zone.min_corridor_clear_width_m if zone else THAI_MIN_CORRIDOR_CLEAR_WIDTH_M
-
     for code, _name, rtype, x0, y0, x1, y1 in spans:
-        if code in locked_codes:
-            continue
+        covering = [z for z in zones if z.x_min_m <= x0 and z.y_min_m <= y0
+                    and z.x_max_m >= x1 and z.y_max_m >= y1 and rtype in z.allowed_room_types]
+        min_bed_w = max([THAI_MIN_BEDROOM_CLEAR_WIDTH_M, *(z.min_bedroom_clear_width_m for z in covering)])
+        min_bed_a = max([THAI_MIN_BEDROOM_NET_AREA_M2, *(z.min_bedroom_net_area_m2 for z in covering)])
+        min_corr_w = max([THAI_MIN_CORRIDOR_CLEAR_WIDTH_M, *(z.min_corridor_clear_width_m for z in covering)])
         rw = round(x1 - x0, 4)
         rl = round(y1 - y0, 4)
         clear_min = round(min(rw, rl) - WALL_THICKNESS_M, 4)
@@ -571,11 +613,52 @@ def _serialize_floor_rooms(
     return result
 
 
+class SourceLayoutMismatch(ValueError):
+    """A template must never silently replace a different saved layout."""
+
+
+def _source_room_ids(
+    policy: LayoutPolicy, ledger: dict[str, Any], baseline: dict[int, list[dict[str, Any]]],
+) -> dict[tuple[int, str], str]:
+    from shapely.geometry import Polygon, box
+
+    mismatch = "Saved room axes or locked openings do not match the selected pilot."
+    try:
+        floors = ledger["floors"]
+        if ledger["archetype_id"] != policy.archetype_id or len(floors) != len(baseline):
+            raise SourceLayoutMismatch(mismatch)
+        polygons = {(f["floor_number"], r["code"]): Polygon(r["axis_polygon_m"])
+                    for f in floors for r in f["rooms"]}
+        ids = {(f["floor_number"], r["code"]): str(uuid.UUID(r["room_id"]))
+               for f in floors for r in f["rooms"]}
+        expected = {(number, r["room_code"]) for number, rows in baseline.items() for r in rows}
+        if (set(ids) != expected or len(set(ids.values())) != len(expected)
+                or len(ids) != sum(len(f["rooms"]) for f in floors)):
+            raise SourceLayoutMismatch(mismatch)
+        origin_x = min(poly.bounds[0] for poly in polygons.values())
+        origin_y = min(poly.bounds[1] for poly in polygons.values())
+        for number, rows in baseline.items():
+            for r in rows:
+                poly = polygons[number, r["room_code"]]
+                x, y = origin_x + r["x_m"], origin_y + r["y_m"]
+                target = box(x, y, x + r["width_m"], y + r["length_m"])
+                if not poly.is_valid or poly.symmetric_difference(target).area > 1e-6:
+                    raise SourceLayoutMismatch(mismatch)
+        present = {cut["subtype"] for f in floors for cut in f["cuts"]
+                   if cut.get("opening_id") and cut.get("wall_id") and cut.get("axis_m")}
+        if not set(policy.locked_opening_subtypes).issubset(present):
+            raise SourceLayoutMismatch(mismatch)
+        return ids
+    except (KeyError, TypeError, AttributeError, ValueError, IndexError) as exc:
+        raise SourceLayoutMismatch(mismatch) from exc
+
+
 def solve_bounded_relayout(
     policy: LayoutPolicy,
     request: LayoutChangeRequest,
     *,
     extra_locked_room_codes: frozenset[str] = frozenset(),
+    source_ledger: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Solve a bounded room re-layout inside the company-approved frame without expanding it.
 
@@ -642,21 +725,35 @@ def solve_bounded_relayout(
             mirror_x=mirror_x, locked_codes=locked_codes, baseline_map=bmap,
         )
 
-    # Verify candidate floors with OR-Tools CP-SAT + minimum legal room checks
+    if request.source_run_id is not None and source_ledger is None:
+        raise SourceLayoutMismatch("A pinned run requires its verified source ledger.")
+    source_ids = _source_room_ids(policy, source_ledger, baseline_rooms_by_floor) if source_ledger is not None else {}
+    # Verify candidate floors with OR-Tools CP-SAT + room checks
     solved_floors_serialized: list[dict[str, Any]] = []
     warnings: list[str] = []
     base_left_by_floor = {
         fl_num: {code: (x0, y0, round(x1 - x0, 4), round(y1 - y0, 4)) for code, _n, _rt, x0, y0, x1, y1 in spans}
         for spans, fl_num in base_floors
     }
+    unknown = locked_codes.difference(code for floor in base_left_by_floor.values() for code in floor)
+    if unknown:
+        infeasibility_reasons.append(f"Unresolved source locks: {sorted(unknown)}")
+    outcome = "POLICY_REJECTED" if infeasibility_reasons else "RECTANGLES_VERIFIED"
     if not infeasibility_reasons:
         for spans, fl_num in cand_floors:
-            zone = next((z for z in policy.editable_zones if z.floor_number == fl_num), None)
+            original = next(rows for rows, number in base_floors if number == fl_num)
+            zones = [z for z in policy.editable_zones if z.floor_number == fl_num]
+            changes = _check_changes(original, spans, locked_codes, zones, w, d)
+            if changes:
+                outcome = "POLICY_REJECTED"
+                infeasibility_reasons.extend(changes)
+                continue
             min_errs, min_warns = _check_room_minimums(
-                spans, zone, locked_codes, base_left_by_floor.get(fl_num, {})
+                spans, zones, base_left_by_floor.get(fl_num, {})
             )
             warnings.extend(min_warns)
             if min_errs:
+                outcome = "MINIMUM_NOT_MET"
                 infeasibility_reasons.extend(min_errs)
                 continue
             try:
@@ -667,10 +764,23 @@ def solve_bounded_relayout(
                     w=w,
                     d=d,
                     locked_codes=locked_codes,
+                    baseline=base_left_by_floor[fl_num],
                     public_access=(archetype_id == MUJI and fl_num == 1),
                 )
-            except (BoundedLayoutInfeasible, ValueError) as exc:
+            except BoundedLayoutInfeasible as exc:
+                outcome = "CANDIDATE_INFEASIBLE"
                 infeasibility_reasons.append(f"Floor {fl_num} CP-SAT infeasible: {exc}")
+                continue
+            except ValueError as exc:
+                outcome = "SOLVER_UNPROVEN"
+                infeasibility_reasons.append(f"Floor {fl_num} verification incomplete: {exc}")
+                continue
+            post = _check_changes(original, solved_spans, locked_codes, zones, w, d)
+            if solved_spans != spans:
+                post.append(f"Floor {fl_num}: solver changed the requested geometry")
+            if post:
+                outcome = "POST_SOLVE_MISMATCH"
+                infeasibility_reasons.extend(post)
                 continue
             solved_floors_serialized.append({
                 "floor_number": fl_num,
@@ -692,6 +802,11 @@ def solve_bounded_relayout(
     final_floors: list[dict[str, Any]] = (
         solved_floors_serialized if feasible else base_floor_objs
     )
+    for floor in final_floors:
+        for room in floor["rooms"]:
+            key = (floor["floor_number"], room["room_code"])
+            if key in source_ids:
+                room["room_id"] = source_ids[key]
 
     def _interior_sum(fl_list: list[dict[str, Any]]) -> float:
         total = 0.0
@@ -743,7 +858,11 @@ def solve_bounded_relayout(
 
     return {
         "schema": "scaffold.bounded_relayout_preview/1",
-        "status": "FEASIBLE" if feasible else "INFEASIBLE",
+        "status": "FEASIBLE" if feasible else "UNPROVEN" if outcome in {"SOLVER_UNPROVEN", "POST_SOLVE_MISMATCH"} else "INFEASIBLE",
+        "baseline_source": "PINNED_RUN" if source_ids else "PILOT_TEMPLATE",
+        "outcome": outcome,
+        "scope": "ROOM_RECTANGLES_ONLY",
+        "requires_review": ["openings", "independent_circulation", "furniture", "structure", "services"],
         "draft_id": draft_id,
         "source_fingerprint": source_fingerprint,
         "policy_version": policy.policy_version,
@@ -770,10 +889,15 @@ def solve_bounded_relayout(
         },
         "constraint_checks": {
             "envelope_preserved": True,
-            "locked_elements_preserved": True,
+            "locked_rooms_preserved": feasible and not locked_codes.intersection(changed_codes + removed_codes),
+            "locked_elements_preserved": None,
             "cpsat_zero_overlap": feasible,
-            "thai_min_bedroom_8m2_2_5m": feasible,
-            "independent_circulation": feasible,
+            "thai_min_bedroom_8m2_2_5m": feasible and all(
+                min(r["width_m"], r["length_m"]) - WALL_THICKNESS_M >= THAI_MIN_BEDROOM_CLEAR_WIDTH_M - 1e-6
+                and r["net_area_m2"] >= THAI_MIN_BEDROOM_NET_AREA_M2
+                for fl in final_floors for r in fl["rooms"] if r["room_type"] == "bedroom"
+            ),
+            "independent_circulation": None,
         },
         "infeasibility_reasons": infeasibility_reasons,
         "warnings": warnings,

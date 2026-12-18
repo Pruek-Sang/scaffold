@@ -2,12 +2,16 @@ import { expect, test } from "@playwright/test";
 import { readFile, readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
+import { Box3, PerspectiveCamera, Vector3 } from "three";
+import type { Scene } from "../src/components/Viewer3D/scene";
+import type { CanvasDataDTO } from "../src/services/scaffoldApi";
 
 // Only the isolated CircleCI job supplies these synthetic, same-workflow responses.
 // No scene construction or second renderer in this test.
 const input = process.env.RF05_INPUT;
 const output = process.env.RF05_OUTPUT;
 test.use({
+  video: "off",
   viewport: { width: 1536, height: 860 },
   launchOptions: {
     args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"],
@@ -85,7 +89,13 @@ if (input && output) {
       const shots: Record<string, string> = {};
       const cameras: Record<
         string,
-        { position: number[]; target: number[]; view: string }
+        {
+          position: number[];
+          target: number[];
+          view: string;
+          fov: number;
+          viewport: [number, number];
+        }
       > = {};
       await page.goto(`/projects/${project}/canvas?run_id=${run}`);
       await page
@@ -129,17 +139,67 @@ if (input && output) {
       expect(shots.neutral).not.toBe(shots.cover);
       await neutral.uncheck();
       const preset = dialog.getByRole("combobox", { name: "มุมกล้อง" });
+      const picks: { id: string; wall: string }[] = [];
       for (const view of [
         "front",
         "left",
         "rear",
         "right",
         "low",
+        "frontLeft",
+        "frontRight",
+        "rearLeft",
+        "rearRight",
         "top",
         "overview",
       ]) {
         await preset.selectOption(view);
         await capture(view);
+        if (view === scene.parking_side && hand.startsWith("muji-")) {
+          // Project each pane centre, then exercise the web viewer's own raycast.
+          // A second, uncut wall hiding a valid window must fail this check.
+          const pose = cameras[view]!;
+          const [w, h] = pose.viewport;
+          const projection = new PerspectiveCamera(pose.fov, w / h, 0.03, 2000);
+          projection.position.fromArray(pose.position);
+          projection.up.set(0, 0, 1);
+          projection.lookAt(new Vector3().fromArray(pose.target));
+          projection.updateMatrixWorld();
+          const fixed = (canvas as CanvasDataDTO).floors[0]!.openings.filter(
+            (op) => op.opening_subtype === "fixed",
+          );
+          expect(fixed).toHaveLength(3);
+          for (const opening of fixed) {
+            const pane = (scene as Scene).element_ranges!.glass!.find(
+              (range) => range.id === opening.opening_id,
+            )!;
+            expect(pane.category).toBe("window");
+            const point = new Box3()
+              .setFromArray(
+                scene.surfaces.glass.slice(
+                  9 * pane.start,
+                  9 * (pane.start + pane.count),
+                ),
+              )
+              .getCenter(new Vector3())
+              .project(projection);
+            await surface.click({
+              position: {
+                x: ((1 + point.x) * w) / 2,
+                y: ((1 - point.y) * h) / 2,
+              },
+            });
+            await expect(dialog.locator(".bim-note")).toContainText(
+              opening.opening_id,
+              { timeout: 5000 },
+            );
+            picks.push({
+              id: opening.opening_id,
+              wall: opening.wall_segment_id,
+            });
+          }
+          await dialog.getByRole("button", { name: "กลับมุมเริ่มต้น" }).click();
+        }
       }
       await dialog.locator('[data-layer="roof"]').uncheck();
       await capture("roof-off", "overview");
@@ -163,6 +223,7 @@ if (input && output) {
             run,
             spec: scene.lineage.spec_id,
             hand,
+            picks,
             cameras,
             response_sha256: createHash("sha256").update(file).digest("hex"),
             shots,

@@ -544,6 +544,10 @@ describe("DocumentsPage", () => {
   });
 
   it("binds document queries and package downloads strictly to an explicit designRunId without mixing latest schedule runs", async () => {
+    vi.spyOn(api, "fetchDesignRunIdentity").mockResolvedValue({
+      id: "run-historical-001",
+      project_id: "proj-001",
+    });
     vi.spyOn(api, "fetchProjectSchedule").mockResolvedValue(schedule);
     const exportsSpy = vi
       .spyOn(api, "fetchDesignRunExports")
@@ -580,5 +584,26 @@ describe("DocumentsPage", () => {
         "run-historical-001",
       ),
     );
+  });
+
+  it("blocks a foreign run before reading exports or falling back to the latest schedule", async () => {
+    vi.spyOn(api, "fetchDesignRunIdentity").mockResolvedValue({
+      id: "other-run",
+      project_id: "other-project",
+    });
+    const scheduleSpy = vi
+      .spyOn(api, "fetchProjectSchedule")
+      .mockResolvedValue(schedule);
+    const exportsSpy = vi
+      .spyOn(api, "fetchDesignRunExports")
+      .mockResolvedValue(exportsList);
+    render(<DocumentsPage projectId="proj-001" designRunId="other-run" />, {
+      wrapper: createWrapper(),
+    });
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "ไม่พบรุ่นแบบที่เลือก",
+    );
+    expect(exportsSpy).not.toHaveBeenCalled();
+    expect(scheduleSpy).not.toHaveBeenCalled();
   });
 });

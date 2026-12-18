@@ -290,12 +290,24 @@ async function mockScaffoldApi(page: Page): Promise<ApiCall[]> {
         ],
         project_id: projectId,
         project_name: projectName,
-        run_id: "run-e2e",
+        run_id: url.searchParams.get("run_id") ?? "run-e2e",
         spec_version: 1,
       } satisfies CanvasDataDTO);
       return;
     }
 
+    if (url.pathname === "/api/v1/design-runs/history-01") {
+      await fulfillJson(route, {id:"history-01", project_id:projectId});
+      return;
+    }
+    if (url.pathname === "/api/v1/design-runs/history-01/exports") {
+      await fulfillJson(route, []);
+      return;
+    }
+    if (url.pathname === "/api/v1/design-runs/history-01/boq") {
+      await fulfillJson(route, { detail:"Estimate pending" }, 409);
+      return;
+    }
     if (
       request.method() === "GET"
       && url.pathname === "/api/v1/design-runs/run-e2e/exports"
@@ -786,6 +798,25 @@ test.describe("SCAFFOLD frontend smoke", () => {
       "GET /api/v1/exports/export-owner-summary/download",
     );
     expect(calls.some((call) => call.includes("/api/v1/api/v1"))).toBe(false);
+  });
+
+  test("keeps an older model pinned between canvas and documents despite a newer schedule", async ({ page }) => {
+    const calls = await mockScaffoldApi(page);
+    const root = `/projects/${projectId}`;
+    await page.goto(root + "/canvas?run_id=history-01");
+    await expect(page.getByTestId("canvas-workbench")).toBeVisible();
+    const documents = page.locator('a.nav-item[href*="/documents"]');
+    await expect(documents).toHaveAttribute("href", root + "/documents?run_id=history-01");
+    await documents.focus();
+    await documents.press("Enter");
+    await expect(page.locator('[data-design-run-id="history-01"]')).toBeVisible();
+    await expect(page.locator('a.nav-item[href*="/canvas"]')).toHaveAttribute("href", root + "/canvas?run_id=history-01");
+    await expect.poll(() => calls.includes("GET /api/v1/design-runs/history-01/exports")).toBe(true);
+    await page.getByRole("button", { name: "ดูราคาและงานที่ยังไม่รวม" }).click();
+    await expect.poll(() => calls.some(call => call.includes("/design-runs/history-01/boq"))).toBe(true);
+    expect(calls.some(call => call.includes("/design-runs/run-e2e/"))).toBe(false);
+    await page.goto(root + "/documents?run_id=history-01&run_id=run-e2e");
+    await expect(page.getByText("ระบุรุ่นแบบเพียงหนึ่งรุ่นต่อหน้า")).toBeVisible();
   });
 
   test("reports incomplete canvas geometry without treating it as an empty floor", async ({ page }) => {

@@ -365,12 +365,28 @@ function Sidebar({
   onMouseEnter: () => void;
   onMouseLeave: () => void;
 }) {
+  const { search } = useLocation();
+  const { projectId } = useParams();
   const resolvePath = (item: NavItem): string => {
     if (
       activeProjectId &&
       (item.id === "brief" || item.id === "canvas" || item.id === "documents")
     ) {
-      return `/projects/${activeProjectId}/${item.id}`;
+      const base = `/projects/${activeProjectId}/${item.id}`;
+      if (
+        projectId === activeProjectId &&
+        (activePage === "canvas" || activePage === "documents") &&
+        item.id !== "brief"
+      ) {
+        const runs = new URLSearchParams(search).getAll("run_id");
+        if (runs.length)
+          return (
+            base +
+            "?" +
+            new URLSearchParams(runs.map((id) => ["run_id", id])).toString()
+          );
+      }
+      return base;
     }
     return item.path;
   };
@@ -535,6 +551,13 @@ function PageHeader({
 
 function PageContent({ activePage }: { activePage: ShellPage }) {
   const { projectId } = useParams();
+  const runs = new URLSearchParams(useLocation().search).getAll("run_id");
+  if (
+    (activePage === "canvas" || activePage === "documents") &&
+    (runs.length > 1 || (runs.length && !runs[0]?.trim()))
+  ) {
+    return <p role="alert">ระบุรุ่นแบบเพียงหนึ่งรุ่นต่อหน้า</p>;
+  }
 
   switch (activePage) {
     case "audit":
@@ -583,7 +606,7 @@ function PageContent({ activePage }: { activePage: ShellPage }) {
       }
       return (
         <Suspense fallback={<FullPageStatus label="Loading Documents" />}>
-          <LazyDocumentsPage projectId={projectId} />
+          <LazyDocumentsPage projectId={projectId} designRunId={runs[0]} />
         </Suspense>
       );
     case "handoff":

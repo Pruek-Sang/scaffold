@@ -78,6 +78,8 @@ def test_hip_4br_baseline_and_5br_honest_infeasible() -> None:
     assert r4["status"] == "FEASIBLE"
     assert r4["area_summary"]["bedroom_count"] == 4
     assert any("BED-02" in w for w in r4["warnings"])
+    assert not r4["constraint_checks"]["thai_min_bedroom_8m2_2_5m"]
+    assert r4["constraint_checks"]["independent_circulation"] is None
 
     # 5 BR inside locked 10.50x11.00 envelope (with locked TERR-02) is honestly proven INFEASIBLE by CP-SAT
     r5 = solve_bounded_relayout(
@@ -88,6 +90,37 @@ def test_hip_4br_baseline_and_5br_honest_infeasible() -> None:
     assert r5["area_summary"]["bedroom_count"] == 4
     assert any("CP-SAT infeasible" in msg for msg in r5["infeasibility_reasons"])
     assert any(opt["option_id"] == "hip_enclose_terrace_partial" for opt in r5["escalation_options"])
+
+
+def test_relayout_rejects_locked_deletion_move_zone_type_and_step() -> None:
+    policy = default_company_layout_policy("SC-1F-MUJI")
+    request = LayoutChangeRequest(target_bedrooms=3)
+    for code in ("DIN-01", "LIV-01", "MISSING"):
+        rejected = solve_bounded_relayout(policy, request, extra_locked_room_codes=frozenset({code}))
+        assert rejected["outcome"] == "POLICY_REJECTED"
+        assert rejected["baseline_preserved"] and not rejected["changed_room_codes"]
+        assert any(code in message for message in rejected["infeasibility_reasons"])
+    for changes in ({"x_max_m": 5.0}, {"allowed_room_types": ["bedroom"]}, {"step_m": .4}):
+        zone = policy.editable_zones[0].model_copy(update=changes)
+        rejected = solve_bounded_relayout(policy.model_copy(update={"editable_zones": [zone]}), request)
+        assert rejected["outcome"] == "POLICY_REJECTED"
+        assert rejected["baseline_preserved"]
+
+
+def test_relayout_does_not_accept_displaced_solver_result_or_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.services import bounded_relayout as module
+
+    def displaced(rooms, **_kwargs):
+        return [(rm.x + 0.2, rm.y) for rm in rooms]
+
+    def unproven(*_args, **_kwargs):
+        raise ValueError("unproven within finite search budget")
+
+    for solve, expected in ((displaced, "POST_SOLVE_MISMATCH"), (unproven, "SOLVER_UNPROVEN")):
+        monkeypatch.setattr(module, "place_fixed_rooms", solve)
+        result = solve_bounded_relayout(default_company_layout_policy("SC-1F-MUJI"), LayoutChangeRequest(target_bedrooms=3))
+        assert result["outcome"] == expected and result["status"] == "UNPROVEN"
+        assert result["baseline_preserved"] and result["constraint_checks"]["locked_elements_preserved"] is None
 
 
 def test_bounded_relayout_mirror_twice_roundtrip_and_fingerprints() -> None:

@@ -308,6 +308,19 @@ async def test_sales_member_can_preview_layout_but_cannot_revise_and_non_member_
         assert body["status"] == "FEASIBLE"
         assert body["area_summary"]["bedroom_count"] == 3
         assert body["pricing_status"] == "DRAFT_UNPRICED_REQUIRES_DESIGN_RUN"
+        assert body["scope"] == "ROOM_RECTANGLES_ONLY"
+        assert body["constraint_checks"]["independent_circulation"] is None
+        for version, edits, expected in (
+            (spec_v1_id, {}, 409),
+            (spec_v2_id, {"source_run_id": "bad-id"}, 422),
+            (spec_v2_id, {"source_run_id": str(uuid.uuid4())}, 404),
+            (spec_v2_id, {"mirror_x": True}, 409),
+        ):
+            denied = await async_client.post(
+                f"/api/v1/projects/{project_id}/specs/{version}/layout-preview",
+                headers=sales_hdr, json={"target_bedrooms": 3, **edits},
+            )
+            assert denied.status_code == expected, denied.text
 
         # 4. Sales member is FORBIDDEN (403) from revising or patching specs / company policies
         rev_denied = await async_client.post(

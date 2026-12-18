@@ -556,6 +556,17 @@ export async function reviseSpec(
   );
 }
 
+export async function fetchDesignRunIdentity(
+  runId: string,
+  signal: AbortSignal,
+) {
+  const { id, project_id } = await apiRequest<DesignRunResponse>(
+    `/design-runs/${encodeURIComponent(runId)}`,
+    { signal },
+  );
+  return { id, project_id };
+}
+
 export async function fetchProjectSchedule(
   projectId: string,
   signal?: AbortSignal,

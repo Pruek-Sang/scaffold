@@ -292,10 +292,21 @@ export function useDocumentsQuery(
     },
   });
 
-  const documents = useMemo(
-    () => buildDocuments(exportsQuery.data ?? [], scheduleQuery.data),
-    [exportsQuery.data, scheduleQuery.data],
-  );
+  const documents = useMemo(() => {
+    // The schedule is project-wide. Never borrow readiness, export IDs or
+    // preview context from the newest run when replaying another revision.
+    const schedule = scheduleQuery.data;
+    const context =
+      explicitRunId && schedule?.design_run_id !== explicitRunId
+        ? {
+            project_id: projectId,
+            project_name: schedule?.project_name ?? "",
+            design_run_id: explicitRunId,
+            rows: [],
+          }
+        : schedule;
+    return buildDocuments(exportsQuery.data ?? [], context);
+  }, [exportsQuery.data, scheduleQuery.data, projectId, explicitRunId]);
   const filteredDocuments = documents.filter((document) => {
     const matchesFilter =
       activeFilter === "All" || document.category === activeFilter;

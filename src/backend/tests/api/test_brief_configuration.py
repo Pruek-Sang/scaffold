@@ -765,6 +765,19 @@ def _assert_fixed_frame(hip, mirror, ledger, geometry):
         assert [first["width_m"], last["width_m"]] == ([.9, 1.8] if mirror else [1.8, .9])
         assert first["position_along_wall_m"] == pytest.approx(.41)
         assert last["position_along_wall_m"] + last["width_m"] == pytest.approx(3.75 - .41)
+        side = [o for o in geometry["openings"] if o["opening_subtype"] == "fixed"
+                and names[o["room_id"]] in {"LIV-01", "DIN-01"}]
+        assert sorted(names[o["room_id"]] for o in side) == ["DIN-01", "LIV-01", "LIV-01"]
+        centers = []
+        for op in side:
+            wall = walls[op["wall_segment_id"]]
+            assert wall["segment_order"] == (2 if mirror else 4)
+            assert op["opening_type"] == "window" and not op["connects_to_room_id"]
+            assert (op["width_m"], op["height_m"], op["sill_height_m"]) == pytest.approx((.4, 1.45, .65))
+            direction = 1 if mirror else -1
+            centers.append(wall["start_y_m"] + direction * (op["position_along_wall_m"] + .2))
+        park = next(w for w in walls.values() if names[w["room_id"]] == "PARK-01" and w["segment_order"] == 1)
+        assert sorted(y - park["start_y_m"] for y in centers) == pytest.approx([1.18, 3.18, 5.18])
 
 
 async def _frame_readback(
@@ -811,6 +824,21 @@ async def _frame_readback(
     ledger = snapshot["brief_configuration"]["pilot_area_ledger"]
     if fixed:
         _assert_fixed_frame(hip, mirror, ledger, snapshot["architecture_geometry"])
+        from app.services.bounded_relayout import (
+            LayoutChangeRequest, SourceLayoutMismatch, default_company_layout_policy, solve_bounded_relayout,
+        )
+
+        policy = default_company_layout_policy("SC-2F-HIP" if hip else "SC-1F-MUJI", mirror_x=mirror)
+        change = LayoutChangeRequest(target_bedrooms=4 if hip else 2, source_run_id=run["id"])
+        preview = solve_bounded_relayout(policy, change, source_ledger=ledger)
+        assert preview["status"] == "FEASIBLE" and preview["baseline_source"] == "PINNED_RUN"
+        assert {r["room_id"] for f in preview["floors"] for r in f["rooms"]} == {
+            r["room_id"] for f in ledger["floors"] for r in f["rooms"]
+        }
+        with pytest.raises(SourceLayoutMismatch):
+            solve_bounded_relayout(policy, change, source_ledger={
+                **ledger, "floors": [{**f, "cuts": []} for f in ledger["floors"]],
+            })
         if not hip:
             # The far bathroom is 5.985 m across and 8.160 m back from LP-1
             # on either hand. A binary tie used to change the priced quantity.

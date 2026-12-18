@@ -68,6 +68,7 @@ function Orbit({
       view,
       size.width / size.height,
       fov,
+      root.userData.archetype,
     );
     camera.up.set(0, 0, 1);
     camera.position.copy(position);
@@ -93,7 +94,18 @@ function Orbit({
       controls.removeEventListener("change", redraw);
       controls.dispose();
     };
-  }, [box, side, view, camera, gl, invalidate, size.height, size.width, reset]);
+  }, [
+    root,
+    box,
+    side,
+    view,
+    camera,
+    gl,
+    invalidate,
+    size.height,
+    size.width,
+    reset,
+  ]);
   useLayoutEffect(() => {
     applyView(root, opts);
     invalidate();
@@ -316,6 +328,24 @@ export default function Viewer({
                 shadow-normalBias={0.012}
                 shadow-bias={-0.00015}
               />
+              {!layers.foundation && !section && wall === "up" && (
+                <mesh
+                  receiveShadow
+                  position={[
+                    sun.target.position.x,
+                    sun.target.position.y,
+                    bounds.min.z - 0.003,
+                  ]}
+                  raycast={() => {}}
+                >
+                  <planeGeometry args={[sun.radius * 5, sun.radius * 5]} />
+                  <shadowMaterial
+                    opacity={0.2}
+                    transparent
+                    depthWrite={false}
+                  />
+                </mesh>
+              )}
               <Orbit
                 root={root}
                 box={bounds}

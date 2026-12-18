@@ -1,8 +1,12 @@
 import { Archive, Box, PackageCheck, Search } from "lucide-react";
 import type { FC } from "react";
 import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 
-import { packageDownloadError } from "../services/scaffoldApi";
+import {
+  fetchDesignRunIdentity,
+  packageDownloadError,
+} from "../services/scaffoldApi";
 import { FILTERS } from "./documentsCatalog";
 import { DocumentCard } from "./DocumentCard";
 import {
@@ -18,7 +22,37 @@ interface DocumentsPageProps {
   designRunId?: string | null;
 }
 
-export const DocumentsPage: FC<DocumentsPageProps> = ({
+export const DocumentsPage: FC<DocumentsPageProps> = (props) => {
+  const { projectId, designRunId } = props;
+  const identity = useQuery({
+    queryKey: ["document-run", projectId, designRunId],
+    enabled: !!designRunId,
+    queryFn: ({ signal }) => fetchDesignRunIdentity(designRunId!, signal),
+    retry: false,
+  });
+  if (designRunId != null) {
+    if (designRunId && identity.isPending)
+      return <p role="status">กำลังตรวจรุ่นแบบ…</p>;
+    if (
+      identity.isError ||
+      !identity.data ||
+      identity.data.project_id !== projectId ||
+      identity.data.id !== designRunId
+    )
+      return (
+        <p role="alert">ไม่พบรุ่นแบบที่เลือกในโครงการนี้ หรือไม่มีสิทธิ์เปิด</p>
+      );
+  }
+  // A late preview or batch callback remains bound to its original session.
+  return (
+    <DocumentSession
+      key={JSON.stringify([projectId, designRunId])}
+      {...props}
+    />
+  );
+};
+
+const DocumentSession: FC<DocumentsPageProps> = ({
   projectId,
   designRunId: explicitRunId,
 }) => {
@@ -92,7 +126,7 @@ export const DocumentsPage: FC<DocumentsPageProps> = ({
             >
               {generateAllProgress
                 ? `กำลังสร้างเอกสาร ${generateAllProgress.done}/${generateAllProgress.total} รายการ — เปิดดูไฟล์ที่เสร็จแล้วได้ทันที`
-                : "กำลังสร้างเอกสารจากแบบจำลองล่าสุด..."}
+                : "กำลังสร้างเอกสารจากรุ่นแบบที่เลือก..."}
             </p>
           ) : null}
           {generateAllMutation.isError ? (
