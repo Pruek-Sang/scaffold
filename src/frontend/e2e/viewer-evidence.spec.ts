@@ -110,7 +110,15 @@ if (input && output) {
         }
       > = {};
       await page.goto(`/projects/${project}/canvas?run_id=${run}`);
-      await expect(page.locator(".konvajs-content").first()).toBeVisible();
+      const plan = page.getByTestId("canvas-viewport-fill");
+      await expect(plan).toHaveAttribute("data-architectural-detail", "rendered");
+      await expect(plan.locator(".konvajs-content canvas").first()).toBeVisible();
+      await page.evaluate(
+        () =>
+          new Promise<void>((done) =>
+            requestAnimationFrame(() => requestAnimationFrame(() => done())),
+          ),
+      );
       await page.screenshot({ path: join(output, `${hand}-plan-2d.png`) });
       await page
         .getByRole("button", { name: "ตรวจแบบ 3 มิติ", exact: true })
