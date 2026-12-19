@@ -512,3 +512,24 @@ def test_viewer_must_show_the_draft_before_promotion(damage):
     else:
         viewer[damage].clear()
     assert viewer_problems(context, scene, viewer)
+
+
+@pytest.mark.parametrize("damage", ["wrong-start", "wrong-end", "another-room", "nonfinite", "missing-light"])
+def test_switch_link_has_to_reach_its_own_saved_light(damage):
+    from app.services.electrical_placement_model import switch_door_problems
+
+    path = [[1000, 1500, 0.25], [2000, 2000, 0]]
+    props = {"controlled_device_ids": ["L1"], "door_clear_control_paths": {"L1": path}}
+    switch = {"properties": props, "label": "S", "room_id": "R", "host_wall_segment_id": "W",
+              "x_m": 1, "y_m": 1.5, "mounting_height_m": 1.2}
+    lights = {"L1": {"room_id": "R", "x_m": 2, "y_m": 2}}
+    assert not switch_door_problems([switch], [], [], lights)
+    if damage == "another-room":
+        lights["L1"]["room_id"] = "R2"
+    elif damage == "missing-light":
+        lights.clear()
+    elif damage == "nonfinite":
+        path[0][2] = float("nan")
+    else:
+        path[int(damage == "wrong-end")][0] += 50
+    assert switch_door_problems([switch], [], [], lights)

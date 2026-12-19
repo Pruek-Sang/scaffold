@@ -311,3 +311,27 @@ def test_a_gate_without_a_checker_never_counts_as_passed():
         register_gate("UNKNOWN")
     with pytest.raises(ValueError):
         register_gate("CALCULATION")(None)
+
+
+@pytest.mark.asyncio
+async def test_room_trigger_restores_original_timestamp_then_stamps_normal_edits(house, test_session):
+    from app.services.layout_drafts import apply_geometry, capture_geometry
+
+    project = UUID(str(house.project["id"]))
+    before = await capture_geometry(test_session, project)
+    assert before["rooms"] != "[]"
+
+    async def edit():
+        changed = (await test_session.execute(text(
+            "UPDATE bim.rooms SET updated_at = TIMESTAMPTZ '2000-01-01 00:00:00+00' "
+            "WHERE project_id = CAST(:project AS uuid) RETURNING updated_at = now()"
+        ), {"project": str(project)})).scalars().all()
+        assert changed and all(changed)
+
+    try:
+        await edit()
+        await apply_geometry(test_session, project, before)
+        assert await capture_geometry(test_session, project) == before
+        await edit()
+    finally:
+        await test_session.rollback()
