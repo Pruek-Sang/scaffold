@@ -1147,3 +1147,80 @@ def test_hip_civil_v2_comparison_needs_the_same_measured_members(kind, category,
     for ids in ([], ["A:1", "A:1"], ["B:2", "A:1"]):
         assert regional_reference(held, dict(source, quantity_source_ids=ids), spec, {}, None) is None
     assert regional_reference(held, source, dict(spec, engineer_overrides={"keep": True}), {}, None) is None
+
+
+def test_hip_wall_quantity_keeps_the_stair_enclosure_without_pricing_it_twice():
+    from app.services.generators.base import required_generator_lineage
+    from app.services.generators.estimate_review import _scope
+
+    data = sample()
+    data.project_id, data.spec_id = uuid4(), uuid4()
+    wall = dict(id="a", room_id="a", floor_id="f", start_x_m=0, start_y_m=0, end_x_m=4, end_y_m=0,
+                height_m=3, thickness_m=.15, adjacent_wall_segment_id="b")
+    other = dict(wall, id="b", room_id="b", start_x_m=4, end_x_m=0, adjacent_wall_segment_id="a")
+    stair = dict(wall, id="stair", wall_type_code="stairwell_exterior_enclosure",
+                 start_y_m=5, end_y_m=5, adjacent_wall_segment_id=None)
+    door = dict(id="door", wall_segment_id="a", width_m=1, height_m=2,
+                position_along_wall_m=1, sill_height_m=0)
+    frozen = dict(schema="scaffold.architecture_geometry_snapshot/2", **required_generator_lineage(data),
+                  floors=[dict(id="f", floor_number=1)], rooms=[dict(id=r, floor_id="f") for r in ("a", "b")],
+                  walls=[wall, other, stair], openings=[door])
+    data.spec_json.update(hip_quantity_review_version=1, architecture_geometry=frozen)
+
+    def volumes(source):
+        return [r for r in _scope(data, source) if r["ref"].startswith("wall_volume.")]
+
+    assert volumes([]) == []  # historical snapshots retain the original report
+    data.spec_json["hip_envelope_takeoff_version"] = 1
+    row, = volumes([])
+    assert row["quantity"] == pytest.approx((4 * 3 * 2 - 2) * .15)
+    assert row["status"] == "REVIEW" and row["unit"] == "m3" and row["amount"] is None
+    assert row["source_ids"] == ["a", "b", "stair"]
+    assert not any(r["ref"] in row["source_ids"] for r in _scope(data, []))
+    assert not volumes([dict(kind="wall_type", quantity_source_ids=["stair"])])
+    stair["wall_type_code"] = "different_product"
+    assert not volumes([])
+    stair["wall_type_code"] = "stairwell_exterior_enclosure"
+    door["width_m"] = 5
+    assert not volumes([])
+
+
+def test_hip_sloping_area_needs_six_frozen_faces_and_the_same_export_boundary():
+    from app.services.calculators.roof_geometry import build_roof_edge_trim, solve_declared_hip_roof
+    from app.services.generators.base import required_generator_lineage
+    from app.services.generators.estimate_review import _scope
+
+    data, plane = _roof_review()
+    data.project_id, data.spec_id = uuid4(), uuid4()
+    body = data.spec_json["architecture_geometry"]
+    body.update(required_generator_lineage(data))
+    shape = [(7875., 3075.), (12425., 3075.), (12425., 13925.),
+             (2075., 13925.), (2075., 8875.), (7875., 8875.)]
+    solved = solve_declared_hip_roof(footprint_mm=shape, roof_type="hip_roof", slope_deg=25.,
+                                     eave_elevation_mm=5368.665, overhang_mm=1000.)
+    plane["properties"] = dict(solved_geometry=solved, edge_trim=build_roof_edge_trim(
+        solved, fascia_drop_mm=200, source_status="profile_default"))
+    boundary = [dict(roof_plane_id=plane["id"], vertex_order=i, x_m=x/1000, y_m=y/1000, z_m=z/1000)
+                for i, (x, y, z) in enumerate(solved["boundary_mm"])]
+    body["ancillary_geometry"]["roof_plane_boundary_vertices"] = boundary
+    data.spec_json["hip_quantity_review_version"] = 1
+
+    def roof_area():
+        row, = [r for r in _scope(data, []) if r["ref"] == "roof_net"]
+        return row
+
+    assert roof_area()["quantity"] is None
+    data.spec_json["hip_envelope_takeoff_version"] = 1
+    row = roof_area()
+    assert row["status"] == "REVIEW" and row["amount"] is None and row["unit"] == "m2"
+    assert len(row["source_ids"]) == 6
+    assert row["quantity"] == pytest.approx(solved["surface_area_m2"], abs=.000001)
+    assert row["quantity"] > solved["plan_area_m2"]
+    boundary[0]["x_m"] += .2
+    assert roof_area()["quantity"] is None
+    boundary[0]["x_m"] -= .2
+    body["ancillary_geometry"]["roof_planes"].append(plane)
+    assert roof_area()["quantity"] is None
+    body["ancillary_geometry"]["roof_planes"].pop()
+    solved["faces"][0]["surface_area_m2"] += 1
+    assert roof_area()["quantity"] is None
