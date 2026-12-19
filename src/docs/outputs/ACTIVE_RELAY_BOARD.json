@@ -1,6 +1,6 @@
 {
   "schema": "scaffold.multi_agent_relay_board/2",
-  "updated_at_ict": "2026-12-20T00:24:52+07:00",
+  "updated_at_ict": "2026-12-20T01:24:51+07:00",
   "regression_checks": {
     "provider": "GitHub Actions",
     "fast": "every_push",
@@ -1884,7 +1884,7 @@
         "terrace_red": {"head": "1a1cd4da", "workflow": 50474601170, "attempt": 1,
                         "job": 155743151131, "case": "hip-left", "room": "TERR-02",
                         "missing": ["L-C-04-1", "L-C-04-4", "L-C-04-6"]},
-        "updated_at_ict": "2026-12-20T00:24:52+07:00",
+        "updated_at_ict": "2026-12-20T01:24:51+07:00",
         "scope": "MUJI and HIP both hands, CAD PDF and owner BOQ reconciliation. Claude retains 3D.",
         "document_followup": {
           "changes": ["fd93388c", "c5587bde", "7a91ddb3", "bf9f2ea6"],
@@ -1907,10 +1907,11 @@
           "summary_alignment": ["90dccc7e", "9ec4dc48"],
           "fy2570_integration": {
             "code": "028ae846",
-            "tests": "89632c31",
+            "tests": ["89632c31", "ce797233", "aed68f98"],
+            "fix": "3ba39882",
             "gate": "PRICE-PUBLIC",
             "scope": "new fixed-frame-1217-v1 MUJI + HIP only",
-            "status": "PENDING_HOSTED_RECEIPT",
+            "status": "SCOPED_PASS_WORKFLOW_BLOCKED",
             "payable": false,
             "book_id": "02630ff2-6992-5e5c-802c-174b0eb9c21d",
             "db_readback": 70,
@@ -1921,6 +1922,49 @@
               "BOQ-ARCH",
               "OWNER-SUMMARY"
             ],
+            "receipt": {
+              "head": "3ba39882612d70434427076592d2e0fa691eac1f",
+              "merge_ref": "2dc3c69697612b4bcc52ce453d65b0d7fb757207",
+              "tree": "9d67bde9cdf6bffa44a392870517740cbfc7d6d0",
+              "attempt": 1,
+              "push": 50519184808,
+              "pr": 50519191677,
+              "conclusions": {
+                "push": "failure",
+                "pull_request": "cancelled"
+              },
+              "viewer": {
+                "push": "failure",
+                "pull_request": "cancelled"
+              },
+              "fast_cases": 569,
+              "journey_cases": 2,
+              "vitest": 230,
+              "browser": 18,
+              "sql_replay": "PASS",
+              "issued_rate_origin": "bundled",
+              "excel_vs_neon_readback": 840,
+              "public_match_rows": 330,
+              "pending_rows": 498,
+              "pending_per_case": {
+                "muji": 40,
+                "hip": 43
+              },
+              "priced_only_with_vat_thb": {
+                "muji": 195274.54,
+                "hip": 320246.38
+              },
+              "revisions": 12,
+              "pdf": 228,
+              "xlsx": 120,
+              "cad_companion_pages": 480,
+              "cad_companion_sources": 144,
+              "sheet_open": 102,
+              "sheet_total": 132,
+              "construction_release": false,
+              "live_app_verified": false,
+              "evidence": "S:/SCAFFOLD-Tools/PR157_CODEX_20261219/50519191677/INDEX.html"
+            },
             "drawing_baseline": {
               "run": 50507244115,
               "revisions": 12,
@@ -1931,7 +1975,7 @@
               "details": "S:\\SCAFFOLD-Tools\\PR157_CODEX_20261219\\50507244115\\DRAWING_SOURCES.html"
             }
           },
-          "status_at_commit": "PENDING_HOSTED_RECEIPT",
+          "status_at_commit": "SCOPED_PASS_WORKFLOW_BLOCKED",
           "installation_verified": false,
           "engineering_release": false
         },
