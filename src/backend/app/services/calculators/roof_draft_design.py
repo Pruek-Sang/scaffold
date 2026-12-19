@@ -10,7 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from copy import deepcopy
 from functools import lru_cache
 from typing import Any
@@ -173,16 +173,18 @@ class _Frame:
     def uv(self, x: float, y: float) -> tuple[float, float]:
         return (x, y) if self.across_x else (y, x)
 
-    def solid_along_fall(self, *labels: Any, u: float, profile: list[list[float]], width: float,
+    def solid_along_fall(self, member: str, role: str, section: str, plies: int, *,
+                         u: float, profile: list[list[float]], width: float,
                          axis: list[list[float]], length: float) -> dict[str, Any]:
         points = [[*self.xy(u, v), z] for v, z in axis]
-        return _solid(*labels, self.xy(u, 0.0), self.xy(0.0, 1.0), profile, width, points, length)
+        return _solid(member, role, section, plies, self.xy(u, 0.0), self.xy(0.0, 1.0), profile, width, points, length)
 
-    def solid_across(self, *labels: Any, u: tuple[float, float], profile: list[list[float]],
+    def solid_across(self, member: str, role: str, section: str, plies: int, *,
+                     u: tuple[float, float], profile: list[list[float]],
                      axis: tuple[float, float]) -> dict[str, Any]:
         """Extrude a cross-section in the fall plane over the member length."""
         points = [[*self.xy(value, axis[0]), axis[1]] for value in u]
-        return _solid(*labels, self.xy((u[0] + u[1]) / 2, 0.0), self.xy(0.0, 1.0), profile, u[1] - u[0], points,
+        return _solid(member, role, section, plies, self.xy((u[0] + u[1]) / 2, 0.0), self.xy(0.0, 1.0), profile, u[1] - u[0], points,
                       u[1] - u[0])
 
 
@@ -208,7 +210,7 @@ def _gable(solved: dict[str, Any], columns: list[dict[str, Any]], drop: float) -
     u0, u1 = min(p[0] for p in ends), max(p[0] for p in ends)
     v0, v1 = min(p[1] for p in ends), max(p[1] for p in ends)
     peak = frame.uv(*ridge[0][:2])[1]
-    eave_z, ridge_z = solved["eave_elevation_mm"], solved["ridge_elevation_mm"]
+    eave_z = float(solved["eave_elevation_mm"])
     pitch = solved["inputs"]["slope_deg"]
     tan, cos, sin = (f(math.radians(pitch)) for f in (math.tan, math.cos, math.sin))
     rows = _rows(columns, frame)
@@ -234,7 +236,7 @@ def _gable(solved: dict[str, Any], columns: list[dict[str, Any]], drop: float) -
     blocks += [(c["u"] - c["half"] - RAIL - CLEAR, c["u"] + c["half"] + RAIL + CLEAR) for v in (middle,) for c in rows[v]]
     first, last = max(b for a, b in blocks if a < left < b), min(a for a, b in blocks if a < right < b)
     purlin = PURLIN_CATALOG[_SECTIONS[0]]
-    soffit_z = eave_z - drop + BOARD["soffit"][1] + SOFFIT_FRAME
+    soffit_z = eave_z - drop + float(BOARD["soffit"][1]) + SOFFIT_FRAME
     column_lines = [(v - rows[v][0]["half"] - CLEAR - purlin.depth_mm, v + rows[v][0]["half"] + CLEAR + purlin.depth_mm)
                     for v in outer.values() if surface(v) - 200 < max(c["top_mm"] for c in rows[v])]
     options = []
@@ -258,7 +260,7 @@ def _gable(solved: dict[str, Any], columns: list[dict[str, Any]], drop: float) -
 def _gable_option(
     frame: _Frame, name: str, plies: int, us: list[float], gap: float, pitch: float,
     bounds: tuple[float, float, float, float, float], outer: dict[str, float], middle: float, carrier: float,
-    surface: Any, column_lines: list[tuple[float, float]], rows: dict[float, list[dict[str, Any]]],
+    surface: Callable[[float], float], column_lines: list[tuple[float, float]], rows: dict[float, list[dict[str, Any]]],
     soffit_z: float, eave_z: float,
 ) -> dict[str, Any] | None:
     u0, u1, v0, v1, peak = bounds
@@ -300,10 +302,10 @@ def _gable_option(
             corner = (v - along[0] * RAIL / 2, surface(v) - along[1] * RAIL / 2)
             ring = [corner, (corner[0] + along[0] * RAIL, corner[1] + along[1] * RAIL)]
             ring += [(p[0] + normal[0] * purlin.depth_mm, p[1] + normal[1] * purlin.depth_mm) for p in reversed(ring)]
-            centre = (v + normal[0] * purlin.depth_mm / 2, surface(v) + normal[1] * purlin.depth_mm / 2)
+            purlin_centre = (v + normal[0] * purlin.depth_mm / 2, surface(v) + normal[1] * purlin.depth_mm / 2)
             members.append(frame.solid_across(
                 f"PL-{side[0].upper()}{i:02d}", "purlin", purlin.name, 1, u=(u0 + 5.0, u1 - 5.0),
-                profile=[list(p) for p in ring], axis=centre))
+                profile=[list(p) for p in ring], axis=purlin_centre))
     pitch_line = max((b - a) / cos for row in lines.values() for a, b in zip(row, row[1:]))
     if pitch_line > BASIS["sheet_span_mm"] + 200.0:
         return None
@@ -391,14 +393,14 @@ def _canopy(solved: dict[str, Any], columns: list[dict[str, Any]], drop: float) 
     fall = face["fall_direction_xy"]
     frame = _Frame(abs(fall[0]) < 1e-6)
     ends = [frame.uv(p[0], p[1]) for p in solved["boundary_mm"]]
-    u0, u1 = min(p[0] for p in ends), max(p[0] for p in ends)
+    u0 = min(p[0] for p in ends)
     v0, v1 = min(p[1] for p in ends), max(p[1] for p in ends)
     toward = fall[1] if frame.across_x else fall[0]
     low, high = (v0, v1) if toward < 0 else (v1, v0)
     sign = 1.0 if high > low else -1.0
     pitch = solved["inputs"]["slope_deg"]
     tan = math.tan(math.radians(pitch))
-    eave_z = solved["eave_elevation_mm"]
+    eave_z = float(solved["eave_elevation_mm"])
 
     def surface(v: float) -> float:
         return eave_z + abs(v - low) * tan
@@ -487,7 +489,7 @@ def _canopy(solved: dict[str, Any], columns: list[dict[str, Any]], drop: float) 
     return {
         "members": members, "checks": checks, "steel_kg": round(steel, 2), "posts": [],
         "fall_axis": "y" if frame.across_x else "x",
-        "soffit_z_mm": round(surface(near) - depth - BOARD["soffit"][1] - SOFFIT_FRAME, 3),
+        "soffit_z_mm": round(surface(near) - depth - float(BOARD["soffit"][1]) - SOFFIT_FRAME, 3),
         "edge_casing_underside_mm": round(min(eave_z - drop, edge_bottom - 15.0), 3),
         "seats": [
             {"kind": "column_face", "row_mm": round(near, 3), "underside_mm": round(edge_bottom, 3),
@@ -526,7 +528,7 @@ def build_draft_design(solved: dict[str, Any], trim: dict[str, Any], columns: li
         "fascia": {"code": code, "board_mm": thickness, "height_mm": height,
                    "length_m": trim["quantities"]["fascia_length_m"],
                    "fixing": "Two screws at every purlin end, rafter tail or side rafter, 600 mm at most between them"},
-        "soffit": {"code": BOARD["soffit"][0], "board_mm": BOARD["soffit"][1], "frame_mm": SOFFIT_FRAME,
+        "soffit": {"code": BOARD["soffit"][0], "board_mm": float(BOARD["soffit"][1]), "frame_mm": SOFFIT_FRAME,
                    "plan_area_m2": round(overhang, 6), "underside_mm": frame["soffit_z_mm"]},
         "footprint": {"corners_mm": corners, "corner_on_column": borne,
                       "inside_boundary": all(boundary.covers(Point(p[:2])) for p in corners)},
@@ -560,7 +562,8 @@ def read_draft_design(plane: dict[str, Any]) -> dict[str, Any] | None:
 @lru_cache(maxsize=16)
 def _rebuild(source: str) -> dict[str, Any]:
     solved, trim, columns = json.loads(source)
-    return json.loads(json.dumps(build_draft_design(solved, trim, columns)))
+    design: dict[str, Any] = json.loads(json.dumps(build_draft_design(solved, trim, columns)))
+    return design
 
 
 def structure_layout(roof_id: str, design: dict[str, Any]) -> dict[str, Any]:
