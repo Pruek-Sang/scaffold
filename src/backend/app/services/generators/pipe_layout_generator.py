@@ -220,6 +220,8 @@ class PipeLayoutGenerator(BaseGenerator):
             lengths: list[float] = []
             for segment in model.segments:
                 row = saved[segment.segment_id]
+                if (row["floor"] or row["from_floor"]) != floor_number:
+                    continue
                 _, length, basis = _sanitary_segment_geometry(segment)
                 if (basis != "source_xyz_centerline" or basis != row["length_basis"]
                         or round(length, 3) != row["length_m"]):

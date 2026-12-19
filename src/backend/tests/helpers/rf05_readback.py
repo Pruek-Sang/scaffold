@@ -447,6 +447,9 @@ def pilot_evidence(config, run, calculations, boq, mirror, *, study=False, coord
     pump, = (c for c in electrical["circuits"] if c["load_type"] == "pump")
     assert pump["power_w"] == sanitary["pump_power_w"]
     routes = sanitary["route_measurements"]
+    if routes.get("design_findings") and os.getenv("GITHUB_ACTIONS") == "true" and config.getoption("xmlpath"):
+        directory = Path(config.getoption("xmlpath")).resolve().parent
+        (directory / f"route-findings-{run['id']}.json").write_text(json.dumps(routes["design_findings"]), encoding="utf8")
     risers = routes.get("soil_riser_review", {})
     if len(floors) == 2:
         soil, = risers.values()

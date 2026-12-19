@@ -12,6 +12,42 @@ from app.services.brief_configuration import freeze_configuration, resolve_refer
 REFERENCE = {"archetype_id": "SC-1F-MUJI", "catalog_version": "1.0.1"}
 
 
+@pytest.fixture(autouse=True)
+def _capture_hip_route_diagnostics(monkeypatch, pytestconfig):
+    """Keep the synthetic solver finding even if promotion stops before document generation."""
+    import json
+    import os
+    from pathlib import Path
+    from uuid import uuid4
+
+    if not (os.getenv("GITHUB_ACTIONS") == "true" and os.getenv("RF05_VIEWER_EVIDENCE") == "1"
+            and pytestconfig.getoption("xmlpath")):
+        return
+    from app.services import sanitary_route_design as routing
+
+    original = routing.design_routes
+    directory = Path(pytestconfig.getoption("xmlpath")).resolve().parent
+
+    def observe(model, scene, panel=None):
+        if scene.get("sanitary_route_design_version") != routing.HIP_VERSION:
+            return original(model, scene, panel)
+        filename = directory / f"route-findings-{uuid4()}.json"
+        try:
+            result = original(model, scene, panel)
+        except Exception as exc:
+            import traceback
+
+            frames = [(Path(row.filename).name, row.lineno) for row in traceback.extract_tb(exc.__traceback__)]
+            filename.write_text(json.dumps({"exception": type(exc).__name__, "frames": frames}), encoding="utf8")
+            raise
+        if any(not s.elevations_m for s in result.segments):
+            filename.write_text(json.dumps([msg for msg in result.source_notes
+                                            if msg.startswith("Pipe levels are not designed")]), encoding="utf8")
+        return result
+
+    monkeypatch.setattr(routing, "design_routes", observe)
+
+
 def test_only_a_pictured_selection_adds_provenance() -> None:
     spec = {"program": {"parking_count": {"value": 0, "source": "user"}}}
     freeze_configuration(spec, {})

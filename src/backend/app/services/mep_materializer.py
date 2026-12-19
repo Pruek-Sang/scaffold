@@ -145,6 +145,9 @@ def _grade_review(segment: SanitarySegment, points: list[dict[str, float]], basi
         return "not_applicable"
     if len(points) < 2 or not any("z_m" in p for p in points):
         return "needs_elevations"
+    if segment.is_interfloor_riser and segment.system_class == "soil" and basis == "source_xyz_centerline":
+        return "vertical" if all(a["x_m"] == b["x_m"] and a["y_m"] == b["y_m"] and a["z_m"] > b["z_m"]
+                                 for a, b in zip(points, points[1:])) else "needs_geometry"
     if segment.direction_label.strip().casefold() not in {"toward stack", "toward main stack", "toward septic/tank"}:
         return "needs_direction"
     required = _slope_percent(segment.slope_label)
@@ -466,9 +469,11 @@ async def _materialize_mep_results(
     if route_model is not None and generator_input.spec_json.get("sanitary_route_design_version"):
         from app.services.bim_lapin.scene_compiler import compile_bim_3d_scene
         from app.services.sanitary_route_design import VERSION as ROUTE_DESIGN_VERSION
-        from app.services.sanitary_route_design import design_routes
+        from app.services.sanitary_route_design import HIP_VERSION, design_routes
 
-        if generator_input.spec_json["sanitary_route_design_version"] != ROUTE_DESIGN_VERSION:
+        pilot_code = (arch_geom.get("pilot_layout") or {}).get("archetype_id")
+        version = HIP_VERSION if pilot_code == "SC-2F-HIP" else ROUTE_DESIGN_VERSION
+        if generator_input.spec_json["sanitary_route_design_version"] != version:
             raise ValueError("Unknown pipe route design revision")
         if (sanitary.get("pipe_routes") or sanitary.get("route_measurements") or sanitary.get("riser_zones")
                 or (sanitary.get("route_constraints") or {}).get("wastewater_terminal")):
@@ -815,7 +820,8 @@ async def _materialize_mep_results(
             ]
         if any(s.source_ref.get("route_design") for s in route_model.segments):
             tank, = (n for n in route_model.nodes if n.node_type == "septic_tank")
-            if any(s.segment_id == "VENT-MAIN-01" for s in route_model.segments):
+            if (generator_input.spec_json["sanitary_route_design_version"] == ROUTE_DESIGN_VERSION
+                    and any(s.segment_id == "VENT-MAIN-01" for s in route_model.segments)):
                 vent, = (n for n in route_model.nodes if n.node_type == "vent_to_roof")
                 sanitary["route_measurements"]["designed_vent"] = {
                     "node_id": vent.node_id, "x_m": vent.x_m, "y_m": vent.y_m,

@@ -348,6 +348,11 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             (directory / f"scope-{case}.json").write_text(json.dumps({
                 "run": run_id, "spec": viewer["lineage"]["spec_id"], "project": str(project),
                 "pending": review["pending"], "scope": review["scope"], "counts": counts,
+                "prices": review["prices"], "region": review["draft_region"],
+                "estimate": review.get("preliminary_estimate"), "subtotal": review["subtotal_thb"],
+                "source_items": [{k: r.get(k) for k in ("quantity_evidence_id", "section", "kind", "unit",
+                                  "quantity", "catalog_code", "discipline")}
+                                 for r in calculations["boq"]["items"]],
             }, ensure_ascii=False), encoding="utf8")
         assert len(gaps) == counts["measured"]
         assert len({row["ref"] for row in review["pending"]}) == len(gaps) + counts["finishes"] == review["pending_count"]

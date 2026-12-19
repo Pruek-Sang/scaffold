@@ -1328,10 +1328,10 @@ async def execute_design_run(
             from app.services.bim_lapin.pilot_pipe_study import VERSION as pipe_study_version
 
             runtime_snapshot["pilot_pipe_study_version"] = pipe_study_version
-            if pilot_layout["archetype_id"] == "SC-1F-MUJI":
-                from app.services.sanitary_route_design import VERSION as route_design_version
+            from app.services.sanitary_route_design import HIP_VERSION, VERSION as route_design_version
 
-                runtime_snapshot["sanitary_route_design_version"] = route_design_version
+            runtime_snapshot["sanitary_route_design_version"] = (
+                HIP_VERSION if pilot_layout["archetype_id"] == "SC-2F-HIP" else route_design_version)
         if draft and "brief_parking_clearance" in runtime_snapshot:
             from app.services.muji_preliminary import review_carport_section
 

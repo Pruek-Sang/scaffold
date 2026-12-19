@@ -567,6 +567,11 @@ def build_sanitary_route_model(input_data: GeneratorInput) -> SanitaryRouteModel
             raise SanitaryRouteModelError("Measured outlet differs from its wastewater terminal")
         nodes = [replace(n, x_m=saved["x_m"], y_m=saved["y_m"]) if n.node_id == tank_node.node_id else n
                  for n in nodes]
+        if roof_vent_node is not None:
+            offset = next((s for s in segments if s.segment_id == "VENT-ROOF-OFFSET"), None)
+            if (offset is None or math.dist(offset.points[-1], (roof_vent_node.x_m, roof_vent_node.y_m)) > 1e-4
+                    or math.dist(offset.points[0], (vent_nodes[-1].x_m, vent_nodes[-1].y_m)) > 1e-4):
+                raise SanitaryRouteModelError("Measured offset differs from its upper riser or roof terminal")
         vent_axis = next((s for s in segments if s.segment_id == "VENT-MAIN-01"), None)
         vent_end = register.get("designed_vent")
         if vent_end is not None:

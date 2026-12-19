@@ -277,3 +277,26 @@ def test_vent_avoids_a_rafter_and_moves_only_the_derived_terminal():
     locked = replace(model, nodes=[replace(n, source_status="explicit_design_input")
                                   if n.node_type == "vent_to_roof" else n for n in model.nodes])
     assert design_routes(locked, house).segments == locked.segments
+
+
+def test_soil_stack_requires_downward_axis_and_never_counts_symbol_length():
+    riser = replace(_draft().segments[0], points=[(2., 1.), (2., 1.)], elevations_m=[2.2, -.6],
+                    floor_number=None, start_floor_number=1, end_floor_number=2, direction_label="vertical riser")
+    points, length, basis = _sanitary_segment_geometry(riser)
+    assert length == pytest.approx(2.8)
+    assert basis == "source_xyz_centerline" and _grade_review(riser, points, basis) == "vertical"
+    assert _grade_review(riser, points[::-1], basis) == "needs_geometry"
+    assert _grade_review(riser, [points[0], dict(points[1], x_m=2.25)], basis) == "needs_geometry"
+    assert _grade_review(riser, points, "schematic_riser") == "schematic"
+
+
+def test_hip_never_fills_in_missing_stacks_or_overwrites_provided_heights():
+    from app.services.sanitary_route_design import HIP_VERSION
+
+    scene = dict(_house(), sanitary_route_design_version=HIP_VERSION)
+    scene["storeys"] = [dict(scene["storeys"][0], floor_number=i, elevation_m=z) for i, z in ((1, 0), (2, 3))]
+    draft = _draft()
+    result = design_routes(draft, scene)
+    assert result.segments == draft.segments and "three risers" in result.source_notes[-1]
+    supplied = replace(draft, segments=[replace(draft.segments[0], elevations_m=[1., None, None])])
+    assert design_routes(supplied, scene) is supplied
