@@ -178,6 +178,40 @@ async def check_run_outputs(client, headers, config, session, project, run, case
 
     check("BIM-MODEL", ifc_matches)
 
+    def pipes_have_one_length():
+        """The measured axes, the register, the quantity sheet and the IFC give the same pipes."""
+        from openpyxl import load_workbook
+        from tests.helpers.pipe_truth import check_pipes
+
+        register = calculations["sanitary"]["route_measurements"]
+        if case.startswith("hip"):
+            # The two-storey house still has plan routes. Its trial heights are counted, never measured.
+            assert register["missing_z_count"] == scene["sanitary"]["missing_z"] > 0
+            return f"OPEN: {register['missing_z_count']} measured route points have no height"
+        facts = check_pipes(scene)
+        assert register["missing_z_count"] == register["plan_only_count"] == register["schematic_riser_count"] == 0
+        rows = {row["segment_id"]: row for row in register["rows"]}
+        assert rows.keys() == facts["lengths"].keys()
+        assert {key: row["length_m"] for key, row in rows.items()} == pytest.approx(facts["lengths"], abs=0.001)
+        steep = {key: row["grade_review"] for key, row in rows.items()
+                 if row["system"] in {"drain", "soil"} and row["grade_review"] != "consistent"}
+        assert not steep, steep
+        sheet = load_workbook(io.BytesIO(files["BOQ-SAN"]))["แนวท่อรอตรวจ"]
+        listed = [row for row in sheet.iter_rows(min_row=5, max_col=9, values_only=True) if isinstance(row[0], int)]
+        assert [row[6] for row in listed] == [row["length_m"] for row in register["rows"]]
+        assert all(row[5] is None for row in listed)
+        text = files["BIM-MODEL"].decode("utf8")
+        assert text.count("=IFCPIPESEGMENT(") + text.count("= IFCPIPESEGMENT(") == len(rows)
+        assert "'PlanLength'" not in text
+        lengths = [float(value) for value in re.findall(
+            r"IFCPROPERTYSINGLEVALUE\('CentrelineLength',\$,IFCLENGTHMEASURE\(([0-9.E+-]+)\)", text)]
+        assert sorted(lengths) == pytest.approx(sorted(row["length_m"] for row in register["rows"]), abs=0.001)
+        assert not facts["overlaps"], facts["overlaps"]
+        facts["lengths"] = round(sum(facts["lengths"].values()), 3)
+        return facts
+
+    check("PIPE-ROUTES", pipes_have_one_length)
+
     def plan_matches():
         with _pdf(files["FLR-PLAN-PDF"]) as document:
             text = " ".join(" ".join(page.get_text().split()) for page in document)

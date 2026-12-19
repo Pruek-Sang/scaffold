@@ -226,20 +226,74 @@ def test_price_change_is_split_from_quantity_change():
     assert compare_prices(before, []) == {"quantity_thb": -20, "price_thb": 0, "total_thb": -20}
 
 
+def _crossing(first, second, legs, place, joined=False):
+    return {"pipe_ids": [first, second], "legs": legs, "witnesses_m": [place, place], "axis_gap_m": 0.0,
+            "shared_endpoint": joined}
+
+
+def _touch(element, place, leg=0, category="beams", alert=True):
+    return {"pipe_id": "DRAIN-01", "category": category, "element_id": element, "leg": leg, "axis_xyz_m": place,
+            "body_xyz_m": place, "solid_z_range_m": [0.0, 1.0], "axis_gap_m": 0.0 if alert else 0.2,
+            "nominal_alert": alert}
+
+
 def _pipes():
+    lines = [[(0.0, y, 1.0), (1.0, y, 1.0)] for y in (0.0, 1.0)]
     return {
         "sanitary": {"missing_z": 4},
         "pipe_axis_study": {
-            "axes": [{"points": [(0.0, 0.0, 1.0), (1.0, 0.0, 1.0)]}, {"points": [(0.0, 1.0, 1.0), (1.0, 1.0, 1.0)]}],
+            "axes": [{"id": f"VENT-0{i}", "points": points} for i, points in enumerate(lines, 1)],
             "unresolved_risers": [],
-            "pipe_pairs": {"missing_leg_pairs": 0, "nominal_candidates": [
-                {"pipe_ids": ["VENT-02", "VENT-01"], "axis_gap_m": 0.0, "shared_endpoint": False},
-                {"pipe_ids": ["VENT-03", "VENT-01"], "axis_gap_m": 0.0, "shared_endpoint": True}]},
-            "review": {"distances": [
-                {"pipe_id": "DRAIN-01", "category": "beams", "leg": 0, "axis_gap_m": 0.0, "nominal_alert": True},
-                {"pipe_id": "DRAIN-01", "category": "slabs", "leg": 0, "axis_gap_m": 0.2, "nominal_alert": False}]},
+            "pipe_pairs": {"tested_leg_pairs": 1, "missing_leg_pairs": 0, "nominal_candidates": [
+                _crossing("VENT-02", "VENT-01", [0, 0], [0.5, 0.0, 1.0]),
+                _crossing("VENT-03", "VENT-01", [0, 0], [0.0, 0.0, 1.0], joined=True)]},
+            "review": {"solid_counts": {"beams": 1, "slabs": 1}, "xyz_leg_solid_tests": 4, "distances": [
+                _touch("B1", [0.1, 0.0, 1.0]), _touch("S1", [0.2, 0.0, 1.0], category="slabs", alert=False)]},
         },
     }
+
+
+@pytest.mark.parametrize("rows", [
+    # The same leg touches two beams at equal gaps.
+    [_touch("B1", [0.1, 0.0, 1.0]), _touch("B2", [0.9, 0.0, 1.0])],
+    # Two bodies at one place, which a rounded place alone would merge.
+    [_touch("B1", [0.1, 0.0, 1.0]), _touch("B2", [0.1, 0.0, 1.0])],
+    # The same beam on two legs.
+    [_touch("B1", [0.1, 0.0, 1.0]), _touch("B1", [0.1, 0.0, 1.0], leg=1)],
+])
+def test_pipe_review_never_merges_two_contacts(rows):
+    source = _pipes()
+    source["pipe_axis_study"]["review"]["distances"] = rows[:1]
+    scene = _pipes()
+    scene["pipe_axis_study"]["review"]["distances"] = rows
+    assert len(pipe_report(scene)["structure_contacts"]) == 2
+    problems, _ = pipe_problems(scene, source)
+    assert len([text for text in problems if "New contact" in text]) == 1, problems
+
+
+def test_pipe_review_never_merges_two_crossings():
+    source, scene = _pipes(), _pipes()
+    pairs = scene["pipe_axis_study"]["pipe_pairs"]["nominal_candidates"]
+    pairs.append(_crossing("VENT-01", "VENT-02", [1, 0], [0.9, 0.0, 1.0]))
+    assert len(pipe_report(scene)["pipe_crossings"]) == 2
+    problems, _ = pipe_problems(scene, source)
+    assert len([text for text in problems if "New contact" in text]) == 1, problems
+
+
+@pytest.mark.parametrize("lost", ["pairs", "solids", "distances", "axis"])
+def test_deleted_pipe_evidence_is_a_failure(lost):
+    source, scene = _pipes(), _pipes()
+    study = scene["pipe_axis_study"]
+    if lost == "pairs":
+        study["pipe_pairs"]["tested_leg_pairs"] = 0
+    elif lost == "solids":
+        study["review"]["xyz_leg_solid_tests"] = 2
+    elif lost == "distances":
+        del study["review"]["distances"]
+    else:
+        study["axes"].pop()
+    problems, _ = pipe_problems(scene, source)
+    assert problems
 
 
 def test_pipe_review_keeps_trial_contacts_apart_from_measured_routes():
@@ -247,8 +301,8 @@ def test_pipe_review_keeps_trial_contacts_apart_from_measured_routes():
     report = pipe_report(source)
     assert report["route_points_without_height"] == 4 and report["trial_points_without_height"] == 0
     # A shared joint is a fitting, not a crossing.
-    assert report["pipe_crossings"] == [("VENT-01", "VENT-02", "pipe", 0.0)]
-    assert report["structure_contacts"] == [("DRAIN-01", "beams", 0, 0.0)]
+    assert [row["pipe_ids"] for row in report["pipe_crossings"]] == [["VENT-01", "VENT-02"]]
+    assert [(row["pipe_id"], row["element_id"]) for row in report["structure_contacts"]] == [("DRAIN-01", "B1")]
     problems, gaps = pipe_problems(deepcopy(source), source)
     assert problems == [] and len(gaps) == 3
 
@@ -266,7 +320,7 @@ def test_one_broken_pipe_check_is_named(case, message):
     study = scene["pipe_axis_study"]
     if case == "new-contact":
         study["review"]["distances"].append(
-            {"pipe_id": "DRAIN-02", "category": "columns", "leg": 1, "axis_gap_m": 0.01, "nominal_alert": True})
+            {**_touch("C1", [0.5, 0.0, 1.0], category="columns"), "pipe_id": "DRAIN-02"})
     elif case == "lost-height":
         scene["sanitary"]["missing_z"] = 5
     elif case == "untested":
