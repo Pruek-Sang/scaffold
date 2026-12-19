@@ -23,7 +23,7 @@ from reportlab.pdfgen import canvas as pdf_canvas
 from shapely.geometry import LineString, Point, Polygon, box
 
 from app.services.cross_artifact_trace import build_sanitary_artifact_trace
-from app.services.generators.pipe_quantities import route_quantities, takeoff_floor
+from app.services.generators.pipe_quantities import floor_span, route_quantities, takeoff_floor
 from app.services.generators.base import (
     BaseGenerator,
     GeneratorInput,
@@ -228,8 +228,8 @@ class PipeLayoutGenerator(BaseGenerator):
                 if (basis != "source_xyz_centerline" or basis != row["length_basis"]
                         or round(length, 3) != row["length_m"] or row["system"] != segment.system_class
                         or row["diameter_mm"] != segment.diameter_mm or row["slope"] != segment.slope_label
-                        or row["floor"] != segment.floor_number or row["from_floor"] != segment.start_floor_number
-                        or row["to_floor"] != segment.end_floor_number):
+                        or floor_span(row["floor"], row["from_floor"], row["to_floor"])
+                        != floor_span(segment.floor_number, segment.start_floor_number, segment.end_floor_number)):
                     raise ValueError(f"Unverified XYZ route for {segment.segment_id}")
                 if takeoff_floor(row) == floor_number:
                     lengths.append(row["length_m"])

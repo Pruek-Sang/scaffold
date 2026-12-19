@@ -4,17 +4,22 @@ import math
 from typing import Any
 
 
-def takeoff_floor(row: dict[str, Any]) -> int:
-    start, end = row.get("from_floor"), row.get("to_floor")
-    for value in (start, end, row.get("floor")):
+def floor_span(floor: Any, start: Any, end: Any) -> tuple[int, int]:
+    """Single-floor routes acquire explicit endpoints when read from storage."""
+    for value in (start, end, floor):
         if value is not None and type(value) is not int:
             raise ValueError("Sanitary floor references must be integers")
-    if isinstance(start, int) and isinstance(end, int) and start != end:
-        return min(start, end)
-    level = row.get("floor") if row.get("floor") is not None else start
-    if not isinstance(level, int):
-        raise ValueError("Sanitary route has no assigned floor")
-    return level
+    if start is None and end is None and isinstance(floor, int):
+        return floor, floor
+    if not isinstance(start, int) or not isinstance(end, int):
+        raise ValueError("Sanitary route needs two assigned endpoints")
+    if floor is not None and floor not in (start, end):
+        raise ValueError("Sanitary route is assigned to a different floor")
+    return start, end
+
+
+def takeoff_floor(row: dict[str, Any]) -> int:
+    return min(floor_span(row.get("floor"), row.get("from_floor"), row.get("to_floor")))
 
 
 def route_quantities(register: dict[str, Any]) -> dict[tuple[int, str, int, str], tuple[int, float]]:
