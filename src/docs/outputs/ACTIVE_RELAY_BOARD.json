@@ -1,6 +1,6 @@
 {
   "schema": "scaffold.multi_agent_relay_board/2",
-  "updated_at_ict": "2026-12-19T15:11:00+07:00",
+  "updated_at_ict": "2026-12-19T15:21:00+07:00",
   "regression_checks": {
     "provider": "GitHub Actions",
     "fast": "every_push",
@@ -1747,7 +1747,7 @@
     }
   ],
   "owner_handoff": {
-    "updated_at_ict": "2026-12-19T15:11:00+07:00",
+    "updated_at_ict": "2026-12-19T15:21:00+07:00",
     "developer_assignment": {
       "owner": "Codex",
       "interim": {
@@ -1791,11 +1791,16 @@
         "failed_tests": 10,
         "muji_missing_z": 570
       },
+      "prior_candidates": [
+        {"sha": "16d1c1d2997f9fafab06651a91db2b3a37e6c7b2", "run": 50461717818, "attempt": 1, "status": "CANCELLED"},
+        {"sha": "cd06266899340fb5ca9e6018d0722db668ad8929", "run": 50463851057, "attempt": 1,
+         "status": "BLOCKED", "findings": ["MUJI right uncovered detour", "backend type checks"]}
+      ],
       "candidate": {
-        "sha": "16d1c1d2997f9fafab06651a91db2b3a37e6c7b2",
-        "run": 50461717818,
-        "attempt": 1,
-        "status": "IN_PROGRESS"
+        "code_commit": "571276a8",
+        "status": "AWAITING_FAST",
+        "evidence": "S:/SCAFFOLD-Tools/PR157_CODEX_20261219/REVIEW_PACKET.md",
+        "handoff": "S:/SCAFFOLD-Tools/PR157_CODEX_20261219/HANDOFF.md"
       },
       "instructions": "src/docs/outputs/ACTIVE_RELAY_BOARD.md#pr157"
     },
