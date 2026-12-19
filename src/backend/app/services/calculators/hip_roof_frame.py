@@ -12,6 +12,7 @@ from shapely.geometry import LineString, Point, Polygon
 from app.services.calculators.roof_draft_design import BASIS, REVIEW, _check, _digest, structure_layout
 from app.services.calculators.civil_v2.cz_purlin_dsm import PURLIN_CATALOG
 from app.services.calculators.roof_draft_drainage import HIP_RULE
+from app.services.calculators.roof_design_first import residential_gravity_defaults
 
 RULE = "hip_six_faces_framing/1"
 PURLIN = "C100x50x20x2.3"
@@ -101,10 +102,13 @@ def _build(roof: dict[str, Any], columns: list[dict[str, Any]]) -> dict[str, Any
     if sum(m["role"] == "valley" for m in members) != 1:
         raise ValueError("Expected a single HIP valley")
     # A two-bearing simple-span envelope. The primary carriers themselves require a frame solution.
+    gravity = residential_gravity_defaults()
+    tight_pitch = min(f["pitch_mm"] for f in faces)
     checks = [
-        _check("purlin", PURLIN, 1, max_width, (0., max_width), max_pitch, max_width, slope),
+        _check("purlin", PURLIN, 1, max_width, (0., max_width), max_pitch, max_width, slope, gravity=gravity),
         _check("rafter", RAFTER, 1, max_span, (0., max_span), max_width, max_pitch, slope,
-               extra_kn_m=PURLIN_CATALOG[PURLIN].weight_kg_m * 9.80665e-3 * max_width / max_pitch),
+               extra_kn_m=PURLIN_CATALOG[PURLIN].weight_kg_m * 9.80665e-3 * max_width / tight_pitch,
+               gravity=gravity),
     ]
     steel = math.fsum(m["length_mm"] * m["plies"] * PURLIN_CATALOG[m["section"]].weight_kg_m / 1000
                       for m in members)
@@ -112,7 +116,8 @@ def _build(roof: dict[str, Any], columns: list[dict[str, Any]]) -> dict[str, Any
                    for c in columns if c["floor_number"] == 2])
     result: dict[str, Any] = {
         "schema": RULE, "roof_id": roof["id"], "geometry_sha256": solved["geometry_sha256"],
-        "members": members, "faces": faces, "basis": deepcopy(BASIS), "checks": checks,
+        "members": members, "faces": faces, "basis": {**deepcopy(BASIS), "gravity_defaults_kn_m2": gravity},
+        "checks": checks,
         "steel_kg": round(steel, 3), "upper_grid_mm": grid, "construction_release": False,
         "review": ["Primary carriers, restraint, posts and load transfer to upper grid", *REVIEW],
     }
@@ -155,6 +160,9 @@ def verify(geometry: dict[str, Any]) -> dict[str, Any]:
 
 def read(spec: dict[str, Any]) -> dict[str, Any]:
     frame = verify(spec["architecture_geometry"])
+    civil = spec.get("residential_roof_design_inputs") or {}
+    if civil.get("gravity_defaults_kn_m2") != frame["basis"]["gravity_defaults_kn_m2"]:
+        raise ValueError("HIP frame gravity differs from Civil V2")
     if json.dumps(spec.get(KEY), sort_keys=True) != json.dumps(frame, sort_keys=True):
         raise ValueError("HIP framing register differs from computed members")
     return frame

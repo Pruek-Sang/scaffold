@@ -230,7 +230,7 @@ def exposure_label(room: Mapping[str, Any]) -> str:
     item = room.get("ceiling_exposure")
     if item is None:
         return ""
-    kind = room.get("room_type")
+    kind = str(room.get("room_type") or "")
     expected = {"parking": "EXPOSED_SLAB_REVIEW", "terrace": "OPEN_TERRACE_REVIEW"}.get(kind)
     if (not isinstance(item, Mapping) or not expected or item.get("decision") != expected
             or item.get("room_id") != str(room.get("id")) or item.get("room_type") != kind

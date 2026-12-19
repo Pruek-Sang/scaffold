@@ -2952,6 +2952,10 @@ async def _refresh_preliminary_floor_openings(
             ],
             selections,
         )[0]
+        if selected_pilot and selected_pilot.archetype_id == HIP and selected_pilot.frame_study == FIXED_FRAME:
+            from app.services.hip_preliminary import sections as hip_window_sections
+
+            win_derived = hip_window_sections([win_derived], selections)[0]
         db.add(
             Opening(
                 wall_segment_id=wall.id,

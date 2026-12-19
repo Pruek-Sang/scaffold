@@ -21,6 +21,11 @@ def _leaf(data,key):
     return value,"declared"
 
 
+def residential_gravity_defaults() -> dict[str, float]:
+    """kN/m² of sloping cover and horizontal plan respectively."""
+    return {"covering_dead": .5, "permanent_equipment": .25, "ordinary_roof_live": 1.}
+
+
 def resolve_residential_inputs(snapshot,roof,site,*,floor_count,structure_type):
     """Resolve input defaults, not geometry-dependent member or wind design."""
     if type(floor_count) is not int or floor_count!=2 or structure_type!="concrete_frame":
@@ -76,7 +81,7 @@ def resolve_residential_inputs(snapshot,roof,site,*,floor_count,structure_type):
     return {"schema":INPUT_SCHEMA,"profile_id":PROFILE,"profile_version":"1",
             "scope":"ordinary_two_storey_rc_residential_steel_roof_preliminary_inputs",
             "material_defaults":residential_material_defaults(),
-            "gravity_defaults_kn_m2":{"covering_dead":.5,"permanent_equipment":.25,"ordinary_roof_live":1.},
+            "gravity_defaults_kn_m2":residential_gravity_defaults(),
             "method_defaults":{"gamma_m0":1.,"gamma_m1":1.,"gamma_m2":1.25,"beta_w":.9,
                 "alpha_cc":.85,"gamma_c":1.5,"gamma_s":1.15,"utilization_limit":1.},
             "wind_reference":{"value_kn_m2":pressure,"source":pressure_source,

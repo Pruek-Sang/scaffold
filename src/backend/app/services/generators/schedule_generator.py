@@ -1295,10 +1295,16 @@ class ScheduleGenerator(BaseGenerator):
         if layout.get("layout_kind") == "hip_din_4x18":
             checks.append(("LP-1 / LVSXM418", "NEEDS_DATA", 3, "แถว 1 / 18 โมดูล",
                            "A9F84340 3P 40 A รอตรวจบัส ขั้ว N และกระแสลัดวงจร"))
-            for rail in (2, 3, 4):
+            placement = (input_data.calc_results.get("electrical") or {}).get("service_panel_placement") or {}
+            option = placement.get("clearance_alternative")
+            if option:
+                checks.append(("ตำแหน่งทางเลือก LP-1", "NEEDS_DATA", "ร่าง", "พิกัดในแปลน (ม.)",
+                               f'{option["room_name"]} X {option["x_m"]:.3f} Y {option["y_m"]:.3f} '
+                               "ยังไม่ย้าย ต้องตรวจความยาวสายใหม่"))
+            for row_index_din in (2, 3, 4):
                 ids = sorted((slots[0], cid) for cid, slots in layout["circuit_slots"].items()
-                             if layout["ways"][slots[0] - 1]["row"] == rail)
-                checks.append((f"ราง {rail} เฟส {'ABC'[rail-2]} / ร่าง", "NEEDS_DATA",
+                             if layout["ways"][slots[0] - 1]["row"] == row_index_din)
+                checks.append((f"ราง {row_index_din} เฟส {'ABC'[row_index_din-2]} / ร่าง", "NEEDS_DATA",
                                2 * len(ids), "RCBO ร่าง 2M / รวมไม่เกิน 18M",
                                " / ".join(f"{slot} {cid}" for slot, cid in ids)))
         elif (draft.get("profile") == "full_rcbo_din_rail" and draft.get("status") == "derived_preliminary"

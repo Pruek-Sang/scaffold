@@ -359,7 +359,7 @@ class RoofPlanGenerator(BaseGenerator):
         self, c: pdf_canvas.Canvas, page_size: tuple[float, float], audit_tag: str,
         data: GeneratorInput, roof: dict[str, Any], frame: dict[str, Any],
     ) -> dict[str, Any]:
-        from collections import Counter
+        from collections import defaultdict
 
         props = roof["properties"]
         solved = props["solved_geometry"]
@@ -392,7 +392,9 @@ class RoofPlanGenerator(BaseGenerator):
         for a, b in zip(positions, positions[1:] + positions[:1]):
             c.line(*project(a), *project(b))
         c.setDash()
-        counts = Counter(m["role"] for m in frame["members"])
+        groups: dict[tuple[str, str, int], list[float]] = defaultdict(list)
+        for part in frame["members"]:
+            groups[part["role"], part["section"], part["plies"]].append(part["length_mm"])
         for member in sorted(frame["members"], key=lambda m: "purlin" not in m["role"]):
             role = member["role"]
             purlin = "purlin" in role
@@ -403,9 +405,34 @@ class RoofPlanGenerator(BaseGenerator):
             c.line(*project(a), *project(b))
         c.setStrokeColorRGB(.42, .18, .5)
         c.setLineWidth(.35*mm)
-        for _, x, y in frame.get("upper_grid_mm", []):
+        grid = frame.get("upper_grid_mm") or [
+            (col["id"], col["x_mm"], col["y_mm"]) for col in frame.get("columns", [])
+        ]
+        for _, x, y in grid:
             if x0 <= x <= x1 and y0 <= y <= y1:
                 c.circle(*project((x, y)), 1.35*mm, stroke=1, fill=0)
+        # Dimension the projected eave envelope. Keep the scale bar external to the axes.
+        west, south = project((x0, y0))
+        _, north = project((x1, y1))
+        c.setFont(_font(), typo.min_label)
+        c.setLineWidth(.18*mm)
+        c.setStrokeGray(.25)
+        c.setFillGray(.16)
+        for tx, ty, rotation, length in ((west, north+6*mm, 0, x1-x0), (west-6*mm, south, 90, y1-y0)):
+            c.saveState()
+            c.translate(tx, ty)
+            c.rotate(rotation)
+            span = length * mm / scale
+            c.line(0, 0, span, 0)
+            for x in (0., span):
+                c.line(x, -5*mm, x, 1.5*mm)
+                c.line(x-mm, -mm, x+mm, mm)
+            c.drawCentredString(span/2, 1.5*mm, f"{length:,.0f} mm")
+            c.restoreState()
+        bar = 1000*mm/scale
+        for index in range(3):
+            c.rect(left+width-3*bar+index*bar, bottom+6*mm, bar, 1.8*mm, stroke=1, fill=index % 2)
+        c.drawRightString(left + width, bottom + 10*mm, "0    /    3 m")
         digest = frame.get("sha256") or frame["checksum"]
         c.setFillColorRGB(.09, .22, .34)
         c.setFont(_font(True), typo.body)
@@ -419,9 +446,19 @@ class RoofPlanGenerator(BaseGenerator):
         px, py, pw, ph = panel
         basis = frame["basis"]
         use = max(max(row["utilization"].values()) for row in frame["checks"])
-        notes = [f'{role.replace("_", " ")}  /  {n}' for role, n in sorted(counts.items())]
+        notes = ["Axis count / plies x section / net steel length"]
+        for (role, section, plies), lengths in sorted(groups.items()):
+            notes.append(f'{role.replace("_", " ")}  /  {len(lengths)}  /  {plies}x {section}  /  '
+                         f'{math.fsum(lengths)*plies/1000:.2f} m')
+        notes.append("Violet circles indicate column grid only")
         if frame.get("faces"):
-            notes.extend(["Circles show upper grid only", "Primary carriers pending analysis"])
+            loads = basis["gravity_defaults_kn_m2"]
+            notes.extend(["Primary carriers pending analysis",
+                          f'Cover {loads["covering_dead"]:g} kPa on slope',
+                          f'Equipment {loads["permanent_equipment"]:g} / live {loads["ordinary_roof_live"]:g} kPa on plan'])
+            notes.append("Face / rafter spacing in plan / purlin pitch on slope")
+            for face in frame["faces"]:
+                notes.append(f'{face["face"]}   /   {face["spacing_mm"]:.1f} mm   /   {face["pitch_mm"]:.1f} mm')
         notes.extend([f'Screened members  /  max ratio {use:.3f}',
                       "Check section strength and deflection" if not all(r["passes"] for r in frame["checks"])
                       else "Section screen only", f'Assumed uplift {basis["wind_uplift_kpa"]:.2f} kPa'])
@@ -482,17 +519,30 @@ class RoofPlanGenerator(BaseGenerator):
                 y -= 8.5*mm
             y -= 10*mm
         c.restoreState()
+        seat_notes = [
+            f'{seat["kind"].replace("_", " ")} at {seat["row_mm"]:.0f} mm  /  '
+            f'{seat["line_reaction_kn_m"]["0.9D-1.6Wu"]:.3f} kN/m'
+            for seat in frame.get("seats", ()) if "line_reaction_kn_m" in seat
+        ]
+        for row in frame["checks"]:
+            if "line_load_kn_m" in row:
+                from app.services.calculators.civil_v2.cz_purlin_dsm import PURLIN_CATALOG
+
+                own = row["plies"] * PURLIN_CATALOG[row["section"]].weight_kg_m * 9.80665e-3
+                reaction = (row["line_load_kn_m"]["0.9D-1.6Wu"] + .9 * own) * row["length_mm"] / 2000
+                seat_notes.append(f'{row["role"].replace("_", " ")}  /  {reaction:.3f} kN per end, simple span')
         draw_go_eng_panel_notes(
             c, px, py+ph, pw, section_title="DESIGN BASIS",
             notes=[f'Assumed wind uplift {basis["wind_uplift_kpa"]:.2f} kPa',
-                   "Negative values indicate uplift at the screened supports.",
+                   "Negative values indicate uplift at the screened supports.", *seat_notes,
                    "Reactions exclude unanalysed joints. Anchor selection pending site wind and substrate.",
                    f"Q = C i A / 60   C = {coeff:g}", f"Draft rainfall {intensity:g} mm/h. 200 mm/h sensitivity only.",
                    "Inlet capacity excludes downstream limits. Verify local rain, overflow and receiving drain."],
             typo=typo, min_y=py,
         )
         return {"roof_plane_id": roof["id"], "sha256": digest, "scale": scale, "frame_page": plan_page,
-                "review_page": c.getPageNumber(), "runoff_lpm": rain, "normal_reactions_kn": uplift}
+                "review_page": c.getPageNumber(), "runoff_lpm": rain, "normal_reactions_kn": uplift,
+                "support_notes": seat_notes}
 
     def _draw_storey_coverage_page(
         self, c: pdf_canvas.Canvas, page_size: tuple[float, float],

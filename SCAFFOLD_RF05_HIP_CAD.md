@@ -8,7 +8,7 @@ Adopt the existing pilot coordination envelope for ordinary hinged doors and sli
 
 ## RCP
 
-Use the pilot 9 mm gypsum board comparison code with a moisture-resistant variant in humid rooms. Start at 2.60 m above each floor. Check the frozen slab and measured beam soffit. At the roof allow 320 mm for the projected frame depth and 100 mm for services, with a 2.40 m coordination option. Report lower results for review. Omit continuous ceiling boards over the carport slab and open terrace. Review exterior lighting, soffit and guard details separately.
+Use the pilot 9 mm gypsum board comparison code with a moisture-resistant variant in humid rooms. Retain each declared target and use 2.60 m above floor where the brief has no target. Exclude a stair window from a hall height check only if the actual aperture is clear of that room footprint by more than the half-wall thickness. Check the frozen slab and measured beam soffit. At the roof allow 320 mm for the projected frame depth and 100 mm for services, with a 2.40 m coordination option. Report lower results for review. Omit continuous ceiling boards over the carport slab and open terrace. Review exterior lighting, soffit and guard details separately.
 
 ## LP-1
 
@@ -18,6 +18,6 @@ The [iC60H A9F84340](https://www.se.com/th/en/product/A9F84340/miniature-circuit
 
 ## Roof
 
-Fit each rafter perpendicular to its eave and each purlin parallel to it. Clip both to the sloping face including extensions at the valley. Count shared edges once. A7 and the estimate read the same axes. Pitch is measured on the slope. Weight sums axis length times section mass times plies. The existing preliminary load combinations screen a simple span of each secondary member type. The result assumes support at carrier lines and lateral restraint. Primary carriers, posts, bracing, load transfer into concrete and joint design remain open.
+Fit each rafter perpendicular to its eave and each purlin parallel to it. Clip both to the sloping face including extensions at the valley. Count shared edges once. A7 and the estimate read the same axes. Pitch is measured on the slope. Weight sums axis length times section mass times plies. The existing preliminary load combinations screen a simple span of each secondary member type. For HIP, use the Civil V2 gravity inputs for sloping cover (0.50 kPa), equipment (0.25 kPa on plan) and roof live load (1.00 kPa on plan). The uplift screen limits favourable dead load to 0.25 kPa and the member itself, excluding equipment and secondary steel. The result assumes support at carrier lines and lateral restraint. Primary carriers, posts, bracing, load transfer into concrete and joint design remain open.
 
 A7 gives signed reactions for the existing uplift case. Verify local wind and pressure coefficients before selecting anchors. Runoff in L/min equals runoff coefficient times plan area in m² times intensity in mm/h divided by 60. The 200 mm/h column illustrates sensitivity only. Confirm a local storm, overflow, inlets and the actual receiving drain. Keep civil design loads and this member screen separate.

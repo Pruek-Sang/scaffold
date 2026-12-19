@@ -1022,14 +1022,15 @@ async def execute_design_run(
         from app.services.muji_preliminary import ceiling_references, opening_references
         from app.services import hip_preliminary
 
-        hip_rcp = hip_fixed and not {"ceiling_height_m", "ceiling_targets_m", "ceiling_finishes",
-                                     "parking_ceiling_mode"}.intersection(declared_architecture)
+        hip_rcp = (hip_fixed and not {"ceiling_height_m", "ceiling_finishes"}.intersection(declared_architecture)
+                   and isinstance(declared_architecture.get("ceiling_targets_m", {}), dict)
+                   and declared_architecture.get("parking_ceiling_mode", "exposed_slab") == "exposed_slab")
         if hip_rcp:
-            declared_architecture = {
-                **declared_architecture, "parking_ceiling_mode": "exposed_slab",
-                "ceiling_targets_m": {r["room_type"]: 2.60 for r in architecture_snapshot["rooms"]
-                                      if r["room_type"] not in ("terrace", "parking")},
-            }
+            hip_targets = {r["room_type"]: 2.60 for r in architecture_snapshot["rooms"]
+                           if r["room_type"] not in ("terrace", "parking")}
+            hip_targets.update(declared_architecture.get("ceiling_targets_m", {}))
+            declared_architecture = {**declared_architecture, "parking_ceiling_mode": "exposed_slab",
+                                     "ceiling_targets_m": hip_targets}
 
         if draft:
             runtime_snapshot["muji_opening_references"] = opening_references(draft, architecture_snapshot)
@@ -1484,6 +1485,21 @@ async def execute_design_run(
                             mounting_height_basis=f"preliminary_panel:{envelope['panel_profile']}",
                         )
                     if panel["placement_review"]["status"] == "review_obstruction":
+                        if hip_auto and envelope.get("panel_profile") == hip_panel.PROFILE:
+                            # Keep the existing panel and circuit origin. An option is not an installed position.
+                            alternate = locate_main_panel(
+                                rooms=rooms_by_slot(room_payload, runtime_snapshot), architecture=architecture,
+                                panel_id=panel_id, panel_choice=envelope,
+                                column_coords=[(float(col["x_m"]), float(col["y_m"])) for col in columns
+                                               if isinstance(col, dict) and "x_m" in col and "y_m" in col],
+                            )
+                            if alternate:
+                                candidate_review = review_panel_space(alternate, architecture, envelope, detail_sweeps=True)
+                                if candidate_review["status"] == "plan_screened":
+                                    panel["clearance_alternative"] = {
+                                        **alternate, "placement_review": candidate_review, "applied": False,
+                                        "requires": ["position_confirmation", "circuit_length_recalculation"],
+                                    }
                         electrical.setdefault("warnings", []).append(
                             "ตรวจตำแหน่งตู้ไฟและสิ่งกีดขวางในพื้นที่ทำงานก่อนติดตั้ง"
                         )

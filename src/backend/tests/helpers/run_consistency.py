@@ -142,6 +142,7 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             roof, = geometry["ancillary_geometry"]["roof_planes"]
             solved = roof["properties"]["solved_geometry"]
             assert frame["geometry_sha256"] == solved["geometry_sha256"]
+            assert frame["basis"]["gravity_defaults_kn_m2"] == snap["residential_roof_design_inputs"]["gravity_defaults_kn_m2"]
             assert not frame["construction_release"] and len(frame["faces"]) == len(solved["faces"]) == 6
             counts = Counter(m["role"] for m in frame["members"])
             assert (counts["valley"], counts["ridge"], counts["hip"], counts["eave"]) == (1, 2, 6, 6)
@@ -176,6 +177,11 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                 assert item["height_above_floor_mm"] == finishes[item["room_id"]]["height_above_floor_mm"]
             assert len([r for r in calculations["boq"]["items"] if r.get("kind") == "ceiling_finish"]) == 17
             calc = calculations["electrical"]
+            placement = calc["service_panel_placement"]
+            option = placement.get("clearance_alternative")
+            if option:
+                assert not option["applied"] and option["placement_review"]["status"] == "plan_screened"
+                assert not option["placement_review"]["obstacles"]
             layout = calc["panel_basis"]["way_layout"]
             assert layout == hip_panel.layout(calc) and len(layout["circuit_slots"]) == 21
             altered = deepcopy(calc)
@@ -197,6 +203,9 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         out = {key: snap.get(key) for key in ("hip_roof_framing", "brief_ceiling_targets", "hip_ceiling_review",
                                               "preliminary_ceiling_parameter_register", "roof_design_review")}
         out["electrical"] = calculations.get("electrical")
+        if case.startswith("hip"):
+            out["ceiling_inputs"] = {key: geometry[key] for key in ("rooms", "openings", "walls", "floors", "boundaries")}
+            out["ceiling_inputs"]["beams"] = geometry["ancillary_geometry"]["beams_v2"]
         (directory / f"cad-draft-{case}.json").write_text(json.dumps(out, ensure_ascii=False, default=str))
 
     def canvas_matches():

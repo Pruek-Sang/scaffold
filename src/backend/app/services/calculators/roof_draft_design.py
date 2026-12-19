@@ -102,13 +102,23 @@ def _beam(length: float, supports: tuple[float, float], load: float, tip: float 
 
 
 def _check(role: str, section: str, plies: int, length: float, supports: tuple[float, float], width: float,
-           brace: float, slope: float, tip_width: float = 0.0, extra_kn_m: float = 0.0) -> dict[str, Any]:
+           brace: float, slope: float, tip_width: float = 0.0, extra_kn_m: float = 0.0,
+           *, gravity: dict[str, float] | None = None) -> dict[str, Any]:
     """Check one member for a tributary width, all in the direction normal to the roof."""
     item = PURLIN_CATALOG[section]
     cos = math.cos(math.radians(slope))
     own = plies * item.weight_kg_m * 9.80665e-3 + extra_kn_m
     dead = (BASIS["dead_kpa"] * width / 1000 + own) * cos
     live = BASIS["live_kpa"] * width / 1000 * cos * cos
+    stabilizing = dead
+    if gravity is not None:
+        # Cover mass is per sloping m². The other two actions are per plan m².
+        # Don't credit provisional equipment weight against uplift.
+        if tip_width:
+            raise ValueError("Residential gravity envelope requires a uniform tributary strip")
+        dead = ((gravity["covering_dead"] + gravity["permanent_equipment"] * cos) * width / 1000 + own) * cos
+        live = gravity["ordinary_roof_live"] * width / 1000 * cos * cos
+        stabilizing = min(stabilizing, (BASIS["dead_kpa"] * width / 1000 + own - extra_kn_m) * cos)
     down, up = (BASIS[key] * width / 1000 for key in ("wind_down_kpa", "wind_uplift_kpa"))
     tip_dead, tip_live, tip_down, tip_up = (
         value * tip_width / width if width else 0.0 for value in (dead, live, down, up))
@@ -116,13 +126,14 @@ def _check(role: str, section: str, plies: int, length: float, supports: tuple[f
         "1.4D+1.7Lr": (1.4 * dead + 1.7 * live, 1.4 * tip_dead + 1.7 * tip_live),
         "1.05D+1.275Lr+1.6Wd": (1.05 * dead + 1.275 * live + 1.6 * down,
                                 1.05 * tip_dead + 1.275 * tip_live + 1.6 * tip_down),
-        "0.9D-1.6Wu": (0.9 * dead - 1.6 * up, 0.9 * tip_dead - 1.6 * tip_up),
+        "0.9D-1.6Wu": (0.9 * stabilizing - 1.6 * up, 0.9 * tip_dead - 1.6 * tip_up),
     }
-    gravity, uplift, shear = _capacity(section, brace)
+    gravity_capacity, uplift, shear = _capacity(section, brace)
     utilization, reactions = {}, {}
     for name, (line, tip) in cases.items():
         row = _beam(length, supports, line, tip * 1000)
-        strong = min(gravity, uplift) if line < 0 or len(supports) == 2 and supports != (0.0, length) else gravity
+        strong = (min(gravity_capacity, uplift)
+                  if line < 0 or len(supports) == 2 and supports != (0.0, length) else gravity_capacity)
         bending = row["moment_nmm"] / 1e6 / (plies * strong)
         cut = row["shear_n"] / 1000 / (plies * shear)
         utilization[name] = round(math.hypot(bending, cut), 4)

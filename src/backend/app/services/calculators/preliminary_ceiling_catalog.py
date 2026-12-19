@@ -210,11 +210,31 @@ def resolve_preliminary_ceiling_finishes(
             h for h in (preferred_height, base_height, beam_clear_height, 2.40 if reservation else None)
             if h is not None
         ))
+        remote_windows: list[str] = []
+        if reservation:
+            # Stair enclosure glazing belongs administratively to the adjacent hall.
+            # Only omit its height constraint when the aperture lies outside the ceiling polygon.
+            for op in openings_by_room.get(room_id, []):
+                if (op.get("properties") or {}).get("stairwell_window") is not True:
+                    continue
+                host = next((w for w in walls if w["id"] == op["wall_segment_id"]
+                             and w.get("wall_type_code") == "stairwell_exterior_enclosure"), None)
+                if host is None:
+                    continue
+                line = LineString([(host["start_x_m"] * 1000, host["start_y_m"] * 1000),
+                                   (host["end_x_m"] * 1000, host["end_y_m"] * 1000)])
+                lo = op["position_along_wall_m"] * 1000
+                hi = lo + op["width_m"] * 1000
+                if 0 <= lo < hi <= line.length and host.get("thickness_m"):
+                    aperture = LineString([line.interpolate(lo), line.interpolate(hi)])
+                    if aperture.distance(outline) > host["thickness_m"] * 500:
+                        remote_windows.append(op["id"])
         for height in candidate_heights:
             if min(wall["height_m"] for wall in walls) <= height:
                 continue
             taller_openings = [opening for opening in openings_by_room.get(room_id, [])
-                               if opening["sill_height_m"] + opening["height_m"] > height]
+                               if opening.get("id") not in remote_windows
+                               and opening["sill_height_m"] + opening["height_m"] > height]
             if taller_openings and not default_height:
                 continue
             ceiling_level = level_by_floor[room["floor_id"]] + height*1000
@@ -277,6 +297,7 @@ def resolve_preliminary_ceiling_finishes(
                     (beam_soffit_mm - level_by_floor[room["floor_id"]]) / 1000.0, 3
                 ),
             } if beam_soffit_mm is not None else {}),
+            **({"disjoint_stair_window_ids": remote_windows} if remote_windows else {}),
             "service_clearance_mm": clearance, "catalog_entry_id": entry_id,
             "catalog_code": code, "catalog_source": data, "status": "PRELIMINARY",
             "overhead_basis": "Full overhead coverage from frozen slab or roof geometry; suspension and MEP clearance remain for review",
