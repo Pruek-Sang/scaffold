@@ -11,6 +11,15 @@
 
 **PRELIMINARY / NOT FOR CONSTRUCTION** · D5 BLOCKED · ไม่มีการอนุมัติให้รวมสาขา ขึ้นระบบจริง หรือปิดใบงาน
 
+### 20 ธ.ค. 2569 · D1 ราคาอ้างอิงใน Neon
+
+[ตารางค้นหาและเทียบ 12 ชุด](file:///S:/SCAFFOLD-Tools/PR157_CODEX_20261219/50507244115/PRICE_CHECK.html) · [รายงาน 15 หน้า](file:///S:/SCAFFOLD-Tools/PR157_CODEX_20261219/FY2570/MUJI_HIP_BOQ.pdf) · [หลักฐานหลังบันทึก](file:///S:/SCAFFOLD-Tools/PR157_CODEX_20261219/FY2570/readback.json) · [PR #157](https://github.com/Pruek-Sang/scaffold/pull/157)
+
+- ตรวจอ่านกลับ 70/70 อัตราในตารางเดิม แยกสมุดอ้างอิง `TH-FY2570-OBEC-GOV-20261219-v1` จาก [สพฐ. ปีงบ 2570](https://pattani2.go.th/web/download/1465/1794987528.pdf) 63 อัตราและโครงการรัฐปี 2569 อีก 7 อัตรา ราคาเดิม 4,575 แถวไม่เปลี่ยน
+- อิงชุดเอกสาร [50507244115](https://github.com/Pruek-Sang/scaffold/actions/runs/50507244115) จับคู่ได้อย่างน้อยบางส่วนต่อหลัง MUJI 30/40 และ HIP 25/43 แถว ที่เหลือ 10 และ 18 แถวเป็น RCBO 6 A และ 10 A ที่ยังไม่มีราคาใหม่ตรงพิกัด แยกจากชีตเดิม 39 และ 41 แถว
+- ปั๊ม C-12 / C-21 มีตัวเทียบ 8,600 / 14,980 บาท รอกราฟอัตราไหลและโหลดจริง [PU พร้อมเส้นรอง](https://finance.rmutt.ac.th/download/20260323_Swimmingpool/20260323_006.pdf#page=2) 1,000 บาท/ม. รอยืนยันร่อง 50 มม. ความลึกและสองหน้า ห้ามลงยอดอัตโนมัติ · [ชุดประตู UPVC](https://finance.rmutt.ac.th/download/20260323_Swimmingpool/20260323_006.pdf#page=1) 6,300 บาทรวมวงกบ อุปกรณ์ และแรง ไม่ระบุขนาด D03
+- แก้คำอธิบายยอดเดิมใน PR แล้ว ต้นทุน ปร.5 มี VAT รวมบางแถว หลังเติมเฉพาะส่วนที่ยังขาดเป็น 195,274.54 / 320,246.38 บาทต่อหลัง เฉพาะแถวที่มีราคา คง PRICE_PENDING และ D5 / E2 เปิดอยู่
+
 ### 22:50 ICT · ตรวจ 12 ชุดของ 65d59c23 และแก้ตัวเลขซ้อนในแบบท่อ
 
 - [Push 50501632780](https://github.com/Pruek-Sang/scaffold/actions/runs/50501632780) · [PR 50501637163](https://github.com/Pruek-Sang/scaffold/actions/runs/50501637163) · attempt 1 · Fast 4 กลุ่มและสลับห้องผ่านทั้งสองรอบ แต่ viewer-evidence ล้ม ส่งต่อ 3D ให้ Claude ตามขอบเขต ไม่รับรองผลรวม
