@@ -559,6 +559,33 @@ async def check_run_outputs(client, headers, config, session, project, run, case
 
     check("ELECTRICAL", devices_match)
 
+    def receptacle_tags():
+        from collections import Counter
+
+        total = 0
+        with _pdf(files["E4"]) as pdf:
+            for sheet in pdf:
+                words = sheet.get_text("words")
+                tags = [w for w in words if re.fullmatch(r"R[1-9]\d*", w[4])]
+                counts = Counter(w[4] for w in tags)
+                if not counts:
+                    assert "R-C-" not in sheet.get_text()
+                    continue
+                assert counts == {f"R{i}": 2 for i in range(1, len(counts) + 1)}, counts
+                walls = [box(*p["rect"]).buffer(.28) for p in sheet.get_drawings()
+                         if p["width"] == pytest.approx(.55)
+                         and p["color"] == pytest.approx((.2, .2, .2), abs=.001)]
+                assert walls
+                for x0, y0, x1, y1, tag, *_ in tags:
+                    if x0 < sheet.rect.width * .46:
+                        ink = box(x0, y0 + 1.5, x1, y1 - 1.5)
+                        assert not any(ink.intersects(wall) for wall in walls), (sheet.number, tag)
+                total += len(counts)
+        assert total
+        return f"{total} receptacle tags with matching schedule entries and wall clearance"
+
+    check("E4-TAGS", receptacle_tags)
+
     def chain_is_complete():
         from app.services.electrical_review import electrical_problems
 
@@ -576,7 +603,9 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                     mark = f"{number} / DOOR SWING"
                     assert mark in sheet.get_text() and mark in owner[0].get_text()
                     assert sum(mark in page.get_text() for page in drawings) == 1
-                    scale = int(re.search(r"SCALE 1:(\d+)", sheet.get_text())[1])
+                    scale_match = re.search(r"SCALE\s+1:(\d+)", sheet.get_text())
+                    assert scale_match
+                    scale = int(scale_match[1])
                     for key, colour in (("working_xy_m", (1., .89, .69)), ("cabinet_xy_m", (.69, .24, .08))):
                         shape, = [x["rect"] for x in sheet.get_drawings()
                                   if x.get("fill") == pytest.approx(colour, abs=.001)]
