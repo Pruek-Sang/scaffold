@@ -1804,6 +1804,19 @@
       ],
       "candidate": {
         "code_commit": "9cfbcf0c",
+        "handoff_ict": "2026-12-19T15:50:47+07:00",
+        "head_at_handoff": "7edc1ee13c840124ac338777169b75e51b3ab533",
+        "tested_tree": "6568e100b17225567dd9ea328f78a2590de7946a",
+        "checks_at_handoff": {
+          "push": 50466990720,
+          "pull_request": 50466996201,
+          "attempt": 1,
+          "passed_both": ["verify-source", "backend-lint-and-fast-tests", "frontend-verify-and-build"],
+          "in_progress": ["fast-regression (0-3)", "room-swap-journey", "gateway-docker-and-ephemeral-audit"],
+          "awaiting": ["viewer-evidence", "overall verdict"],
+          "D5": "BLOCKED",
+          "job_snapshot": "S:/SCAFFOLD-Tools/PR157_CODEX_20261219/CI_STATUS.csv"
+        },
         "section_identity": "A-A / B-B -> A3-01 / A3-02 in PDF and CAD",
         "sanitary_documents": "A-12 measured projections and PIPE-LAYOUT centreline sum vs BOQ-SAN",
         "status": "IMPLEMENTED_PENDING_VERIFICATION",

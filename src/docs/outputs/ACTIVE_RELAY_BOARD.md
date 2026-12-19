@@ -11,6 +11,15 @@
 
 **PRELIMINARY / NOT FOR CONSTRUCTION** · D5 BLOCKED · ไม่มีการอนุมัติให้รวมสาขา ขึ้นระบบจริง หรือปิดใบงาน
 
+### ส่งต่อ 19 ธ.ค. 2569 เวลา 15:50 ICT · 7edc1ee1 · D5 BLOCKED
+
+เริ่มอ่าน [HANDOFF.md](file:///S:/SCAFFOLD-Tools/PR157_CODEX_20261219/HANDOFF.md) · [รายงานตรวจ](file:///S:/SCAFFOLD-Tools/PR157_CODEX_20261219/REVIEW_PACKET.md) · [สถานะรายงาน CI](file:///S:/SCAFFOLD-Tools/PR157_CODEX_20261219/CI_STATUS.csv)
+
+- สาขาทดสอบ 7edc1ee13c840124ac338777169b75e51b3ab533 · tree 6568e100b17225567dd9ea328f78a2590de7946a · [Push 50466990720](https://github.com/Pruek-Sang/scaffold/actions/runs/50466990720/attempts/1) · [PR 50466996201](https://github.com/Pruek-Sang/scaffold/actions/runs/50466996201/attempts/1)
+- ณ เวลาส่งต่อ verify-source, backend และ frontend ผ่านทั้งสองรอบ Fast 0–3, gateway และการสลับห้องบนเว็บยังทำงานอยู่ รอภาพ Viewer และผลรวมก่อนตัดสิน
+- ตรวจ V3 ให้ A3-01 = A-A, A3-02 = B-B ครบ 6 ชุด อ่าน PDF A-12/4 และ PIPE-LAYOUT เทียบ BOQ-SAN ตรวจรายการค้าง D2 และ D1 แยกจากผลทดสอบซอฟต์แวร์ ดู HIP ทั้ง 6 ชุดเพื่อกันถดถอย
+- ผู้รับช่วงตรวจหัวสาขาก่อนเขียนต่อ ห้ามทำงานชนกับ Claude ห้าม Merge, Deploy หรือปิด Ticket
+
 ### ตรวจซ้ำหลังแก้เลขรูปตัดและ PDF สุขาภิบาล · 9cfbcf0c
 
 [Fast 50466199545](https://github.com/Pruek-Sang/scaffold/actions/runs/50466199545/attempts/1) ยืนยันเลขรูปด้านทั้ง 4 ทิศ V2 จอดขวาเปิดได้ แต่กัน V3 ไว้เมื่อ A3-01 กลายเป็น B-B และ A3-02 เป็น A-A แก้ใช้ section_id ตามทะเบียนแบบทั้ง PDF และ CAD คงการตรวจคู่เลขแผ่นกับชื่อรูปตัดทุกครั้ง
