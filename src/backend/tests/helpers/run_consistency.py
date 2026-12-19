@@ -431,7 +431,8 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         for code in ("BOQ-ARCH", "BOQ-CONC"):
             book = load_workbook(io.BytesIO(files[code]), data_only=True)
             name, = [title for title in book.sheetnames if title.startswith("ราคากลาง")]
-            rates[code] = {row[1]: row[2:12] for row in book[name].values if str(row[1]).startswith("STR-")}
+            # Six concrete categories share the same code. Preserve every row, including duplicates.
+            rates[code] = sorted(row[:13] for row in book[name].values if str(row[1]).startswith("STR-"))
         assert rates["BOQ-CONC"] and rates["BOQ-CONC"] == rates["BOQ-ARCH"], rates
         return f"{len(rates['BOQ-CONC'])} structural rates agree in both workbooks"
 
@@ -454,8 +455,19 @@ async def check_run_outputs(client, headers, config, session, project, run, case
 
         problems, _ = electrical_problems(calculations["electrical"], None)
         if case.startswith("hip"):
-            # HIP has no ceiling or panel height source yet. The gap is tracked in its own checkpoint.
-            problems = [text for text in problems if "no mounting height" not in text]
+            devices = calculations["electrical"]["coordination_devices"]
+            lights = [d for d in devices if d["type"] == "light"]
+            assert len(lights) == 37
+            placed = {d["id"]: d for d in viewer["layers"]["lighting"]}
+            floors = {str(f["id"]): f["elevation_m"] for f in scene["storeys"]}
+            stair = [d for d in lights if d["circuit_id"] == "C-13"]
+            assert len(stair) == 2 and {d["floor_id"] for d in stair} == set(floors)
+            for light in lights:
+                source = light["mounting_height_source"]
+                assert source["floor_id"] == light["floor_id"] and source["element_id"]
+                level = floors[light["floor_id"]] + light["mounting_height_m"]
+                assert 0 < light["mounting_height_m"] and level <= source["underside_z_m"] + .00001
+                assert placed[light["id"]]["z_m"] == pytest.approx(level)
         assert not problems, problems
         return f"{len(calculations['electrical']['circuits'])} circuits reach a device, the panel and the main breaker"
 

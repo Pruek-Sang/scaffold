@@ -451,3 +451,27 @@ def test_front_room_switch_gets_a_wall_before_the_outlets_take_it(hand: str) -> 
     assert all(math.dist((row.x_m, row.y_m), (switch.x_m, switch.y_m)) >= .4 for row in outlets)
     assert not model.issues
     assert model == build_electrical_placement_model(**kwargs)
+
+
+def test_hip_light_height_uses_its_own_floor_and_never_bridges_an_uncovered_void():
+    from dataclasses import replace
+    from uuid import uuid4
+
+    from app.services.electrical_placement_model import (
+        ElectricalPlacementDraft, ElectricalPlacementModel, with_hip_light_levels,
+    )
+
+    light = ElectricalPlacementDraft(uuid4(), "C-13", None, "light", "ceiling", 1., 2., "L1",
+                                     "derived_preliminary", {}, floor_id="upper")
+    supplied = replace(light, id=uuid4(), label="L2", properties={"mounting_height_m": 2.1})
+    void = replace(light, id=uuid4(), label="L3", x_m=2.)
+    model = ElectricalPlacementModel((light, supplied, void), (), "prior")
+    scene = {"storeys": [{"id": "upper", "elevation_m": 3.}],
+             "slabs": [{"id": "slab", "exterior_m": [[0., 0.], [4., 0.], [4., 4.], [0., 4.]],
+                        "holes_m": [[[1.9, 1.9], [2.1, 1.9], [2.1, 2.1], [1.9, 2.1]]],
+                        "thickness_m": .15, "z_top_m": 5.55}]}
+    computed = with_hip_light_levels(model, scene, {})
+    first, second, third = computed.placements
+    assert first.properties["mounting_height_m"] == 2.4 and computed.model_hash != model.model_hash
+    assert first.properties["mounting_height_source"]["element_id"] == "slab"
+    assert second is supplied and third is void and not light.properties

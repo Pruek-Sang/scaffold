@@ -1739,9 +1739,9 @@ async def test_room_swap_recalculates_the_house_and_swaps_back(
     async def panel(run):
         results = (await call("GET", f"/api/v1/design-runs/{run['id']}/calc-results")).json()
         source, = [r["output_data"]["service_panel_placement"] for r in results if r["discipline"] == "electrical"]
-        # Only a chosen cabinet gives a height. HIP may still wait for that choice.
+        # Both fixed pilots require a cabinet envelope bound to the same host and panel reference.
         height = (source.get("placement_review") or {}).get("mounting_center_above_floor_m")
-        assert source.get("mounting_height_m") == height and (height is not None or hip)
+        assert height is not None and source.get("mounting_height_m") == height
         assert source["mounting_height_status"] == ("needs_data" if height is None else "derived_preliminary")
         return [source.get(key) for key in ("x_m", "y_m", "wall_inward_normal_xy", "mounting_height_m")]
 
