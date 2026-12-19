@@ -135,6 +135,8 @@ describe("RoomSwapPanel", () => {
     vi.spyOn(api, "previewBoundedLayout").mockResolvedValue(draft);
     const held = saved("held", [
       { code: "DOCUMENTS", problems: ["A3 was not issued"], status: "FAIL" },
+      { code: "DRAWINGS", problems: ["Review pending"], status: "OPEN" },
+      { code: "VIEWER", problems: [], status: "NOT_REGISTERED" },
     ]);
     const commit = vi.spyOn(api, "commitBoundedLayout").mockResolvedValue(held);
     vi.spyOn(api, "fetchLayoutPromotion").mockResolvedValue(held.promotion);
@@ -145,6 +147,12 @@ describe("RoomSwapPanel", () => {
     );
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "เอกสารครบทุกฉบับ",
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "รอข้อมูลด้านแบบและโมเดลอาคาร",
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "ยังไม่มีผลตรวจด้านภาพ 3 มิติ",
     );
     expect(onCommitted).not.toHaveBeenCalled();
     fireEvent.click(

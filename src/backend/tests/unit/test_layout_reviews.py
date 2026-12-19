@@ -542,3 +542,19 @@ def test_partial_gate_receipt_is_not_a_preliminary_exception(damage):
     gates = [gate(code, []) for code in REQUIRED_GATES]
     next(row for row in gates if row["code"] == "DRAWINGS").update(damage)
     assert not can_promote(gates, preliminary=True)
+
+
+@pytest.mark.parametrize("environment", ["production", "staging", "unknown", "development", "test"])
+def test_open_discipline_gaps_do_not_replace_the_active_production_design(monkeypatch, environment):
+    from app.core.config import settings
+    from app.services.layout_gates import REQUIRED_GATES, can_promote, gate
+
+    monkeypatch.setattr(settings, "ENVIRONMENT", environment)
+    gates = [gate(code, []) for code in REQUIRED_GATES]
+    assert can_promote(gates, preliminary=True)
+    drawings = next(row for row in gates if row["code"] == "DRAWINGS")
+    drawings.update(status="OPEN", problems=["Roof connection under review"])
+    assert not can_promote(gates)
+    assert can_promote(gates, preliminary=True) is (environment in {"development", "test"})
+    drawings.update(status="NOT_REGISTERED", problems=[])
+    assert not can_promote(gates, preliminary=True)
