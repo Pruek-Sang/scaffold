@@ -1,6 +1,6 @@
 {
   "schema": "scaffold.multi_agent_relay_board/2",
-  "updated_at_ict": "2026-12-19T17:45:00+07:00",
+  "updated_at_ict": "2026-12-19T18:26:00+07:00",
   "regression_checks": {
     "provider": "GitHub Actions",
     "fast": "every_push",
@@ -1747,7 +1747,7 @@
     }
   ],
   "owner_handoff": {
-    "updated_at_ict": "2026-12-19T17:45:00+07:00",
+    "updated_at_ict": "2026-12-19T18:26:00+07:00",
     "developer_assignment": {
       "owner": "Codex",
       "interim": {
@@ -1805,7 +1805,28 @@
       ],
       "candidate": {
         "code_commit": "fa491873",
-        "test_commit": "3fdff55f",
+        "test_commit": "cc308de8",
+        "panel_tests": "3fdff55f",
+        "verified_candidate": {
+          "sha": "cc308de81bbe9a847b35421ce76879242acaf893",
+          "tree": "4ce7d4af45474f868803f2c49666de48f127892b",
+          "pr_test_merge": "f9a36a8fd495432cb2830f264ff7d7d27fbfb2e3",
+          "push": 50478254699, "pull_request": 50478259117, "attempt": 1,
+          "workflow": "success", "passed_per_run": 1581, "fast_included": 565, "journey_separate": 2,
+          "runs": 12, "documents": 384, "viewer_images": 198, "digest_matches": 198,
+          "github_artifact_hash_matches": 11,
+          "pipe_pairs": 8208, "missing_z": 0, "measured_clashes": 0,
+          "hip": {"runs": 6, "light_heights": 222, "lp1_height_m": 1.5, "lp1_working_zone_conflicts": 6,
+                  "wall_m3_per_run": [26.79945, 28.6332], "roof_m2_per_run": 137.985684,
+                  "unmeasured_per_run": 5, "quantity_review_per_run": 119,
+                  "pending_prices_per_run": 43, "provisional_thb": 303576.80},
+          "muji": {"runs": 6, "pending_prices_per_run": 40, "provisional_thb": 184767.05,
+                   "unmeasured_per_run": 4, "quantity_review_per_run": 86},
+          "boq_conc": "PRICE_PENDING", "cad_semantic_failed": 108, "cad_sheets": 132,
+          "cross_artifact": "NEEDS_EVIDENCE", "visual_approved": false, "engineering_approved": false,
+          "D5": "BLOCKED", "E2": "BLOCKED", "main_full_round": "NOT_RUN",
+          "evidence": "S:/SCAFFOLD-Tools/PR157_CODEX_20261219/50478254699/CI_STATUS.csv"
+        },
         "aperture_fixture": "e5fe8e0e",
         "hip_left_readback": {"commit": "667ef81d", "workflow": 50476142784, "attempt": 1,
                              "job": 155748039317, "revisions": 3, "lights": 37, "panel_height_m": 1.5,
@@ -1817,7 +1838,7 @@
         "terrace_red": {"head": "1a1cd4da", "workflow": 50474601170, "attempt": 1,
                         "job": 155743151131, "case": "hip-left", "room": "TERR-02",
                         "missing": ["L-C-04-1", "L-C-04-4", "L-C-04-6"]},
-        "updated_at_ict": "2026-12-19T17:45:00+07:00",
+        "updated_at_ict": "2026-12-19T18:26:00+07:00",
         "scope": "HIP C-13 and LP-1 provisional levels, BOQ duplicate rates, retained MUJI",
         "results_url": "https://github.com/Pruek-Sang/scaffold/pull/157/checks",
         "last_sanitary_receipt": {
@@ -1893,7 +1914,7 @@
         },
         "section_identity": "A-A / B-B -> A3-01 / A3-02 in PDF and CAD",
         "sanitary_documents": "A-12 measured projections and PIPE-LAYOUT centreline sum vs BOQ-SAN",
-        "status": "IMPLEMENTED_PENDING_VERIFICATION",
+        "status": "TECHNICAL_SCOPED_PASS",
         "checks": "https://github.com/Pruek-Sang/scaffold/pull/157/checks",
         "preliminary_exception": "development or test only, fixed pilots with disclosed existing gaps",
         "elevation_identity": "MUJI ELEV-SOUTH/NORTH/WEST/EAST -> A4-01/02/03/04",
@@ -1913,7 +1934,7 @@
           "plans": "9a043dae",
           "prior_push_verdict": "7edc1ee1 viewer passed, Fast inventory rejected 86 unregistered additions",
           "hip_red": {"head":"f448d7be","push":50469900601,"left":"SOIL-06","right":"DRAIN-07","obstacle":"VENT-RISER-F01-F02","action":"reserve fixed stacks before upper branches"},
-          "status": "IMPLEMENTED_PENDING_VERIFICATION",
+          "status": "TECHNICAL_SCOPED_PASS",
           "before": "7edc1ee1",
           "before_missing_z_per_revision": {
             "left": 151,
