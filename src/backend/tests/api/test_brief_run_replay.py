@@ -134,3 +134,41 @@ async def test_two_tabs_cannot_append_to_one_brief_head(
         )
         == 2
     )
+
+
+async def test_public_book_sql_round_trip_isolated_in_rollback(test_session: AsyncSession) -> None:
+    from datetime import date
+    from decimal import Decimal
+    from sqlalchemy import update
+    from app.models.catalog import CatalogEntry, PriceBook, PriceBookItem
+    from app.services.calculators.public_price_reference import BOOK_ID, _edition, public_rates, resolve_public_snapshot
+
+    # The API normally sees the bundled copy in a clean CI database. Use a transaction
+    # on the same schema to exercise the SQL join and JSONB/NUMERIC conversions as well.
+    bind = test_session.get_bind().engine.url
+    assert bind.host in {"127.0.0.1", "localhost"} and bind.database in {"scaffold_ci", "scaffold_test"}
+    expected = _edition()
+    if await test_session.get(PriceBook, BOOK_ID) is None:
+        book = PriceBook(id=BOOK_ID, name="FY2570 reference readback", version=expected["version"],
+                         effective_from=date.fromisoformat(expected["effective_from"]), is_active=False)
+        test_session.add(book)
+        for code, row in expected["items"].items():
+            rate = row["rate"]
+            entry = CatalogEntry(code=code, kind="preliminary", name=row["name_th"], data={},
+                                 discipline="architecture", unit=rate["unit"], is_active=False)
+            test_session.add(PriceBookItem(price_book=book, catalog_entry=entry, source_meta=row,
+                                           unit_price=Decimal(str(rate["unit_price_thb"])), currency="THB"))
+        await test_session.flush()
+    saved = await resolve_public_snapshot(test_session)
+    assert saved["origin"] == "database" and len(saved["rates"]) == len(expected["items"])
+    assert saved["rates"]["TH70-ALRO-16"] == 1966.50
+    assert saved["rates"]["TH70-RMUTT-PU"] == 1000
+
+    frozen = public_rates(saved)
+    await test_session.execute(
+        update(PriceBookItem).where(PriceBookItem.price_book_id == BOOK_ID)
+        .values(unit_price=PriceBookItem.unit_price + Decimal("0.01"))
+    )
+    with pytest.raises(ValueError, match="Invalid public reference rate"):
+        await resolve_public_snapshot(test_session)
+    assert public_rates(saved) == frozen
