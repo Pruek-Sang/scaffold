@@ -3,10 +3,10 @@ import type { Kit, P3, Style } from "./kit";
 import { seeded } from "./textures";
 
 const tones = {
-  canopy: ["#7d9a46", "#93ad54", "#6c8b3f", "#a5ba63", "#5f7f3a"],
-  deep: ["#4f7538", "#5f8742", "#3f6531", "#6f9449"],
-  bright: ["#8fb548", "#a7c65a", "#79a340", "#bcd16f"],
-  grass: ["#8fa84a", "#a9bb5e", "#7b9741", "#bcc77a"],
+  canopy: ["#647b43", "#778e4e", "#536b39", "#8a9d5d", "#485f32"],
+  deep: ["#4d6c3a", "#5c7c45", "#3f5c32", "#6b8850"],
+  bright: ["#7f9a4c", "#92aa5c", "#6c8843", "#a5b671"],
+  grass: ["#84934f", "#97a35f", "#748445", "#a5ab70"],
   plume: ["#d9c9a6", "#cbb994", "#e4d8bd"],
   flower: ["#fffdf4", "#fff6dc"],
 };
@@ -30,11 +30,7 @@ export class Leaves {
       list[Math.floor(this.next() * list.length)]!,
     ).multiplyScalar(shade * this.next(0.88, 1.1));
   }
-  private triangle(
-    p: THREE.Vector3[],
-    n: THREE.Vector3,
-    color: THREE.Color,
-  ) {
+  private triangle(p: THREE.Vector3[], n: THREE.Vector3, color: THREE.Color) {
     const [a, b, c] = p as [THREE.Vector3, THREE.Vector3, THREE.Vector3];
     const face = b.clone().sub(a).cross(c.clone().sub(a));
     for (const v of face.dot(n) < 0 ? [a, c, b] : [a, b, c]) {
@@ -51,7 +47,12 @@ export class Leaves {
     lift: number,
     length: number,
     width: number,
-    options: { droop?: number; tone?: Tone; steps?: number; shade?: number } = {},
+    options: {
+      droop?: number;
+      tone?: Tone;
+      steps?: number;
+      shade?: number;
+    } = {},
   ) {
     const { droop = 0.8, tone = "bright", steps = 4, shade = 1 } = options;
     const color = this.tone(tone, shade);
@@ -68,7 +69,8 @@ export class Leaves {
         Math.sin(angle),
       );
       at = at.clone().addScaledVector(along, length / steps);
-      const half = (width / 2) * Math.sin(Math.PI * Math.min(0.999, t * 0.86 + 0.14));
+      const half =
+        (width / 2) * Math.sin(Math.PI * Math.min(0.999, t * 0.86 + 0.14));
       const normal = along.clone().cross(side).normalize();
       if (normal.z < 0) normal.negate();
       normal.z += 0.4;
@@ -170,7 +172,13 @@ export class Leaves {
   }
 
   /** Clump of broad tropical leaves. */
-  clump(at: P3, height: number, count: number, tone: Tone = "deep", width = 0.26) {
+  clump(
+    at: P3,
+    height: number,
+    count: number,
+    tone: Tone = "deep",
+    width = 0.26,
+  ) {
     for (let i = 0; i < count; i += 1)
       this.blade(
         at,
@@ -222,30 +230,55 @@ export function tree(
   const [x, y, z] = at;
   const fork: P3 = [x, y, z + height * 0.34];
   kit.tube("bark", at, fork, height * 0.022, height * 0.016, 8);
-  const limbs = 8;
+  const limbs = 12;
   for (let i = 0; i < limbs; i += 1) {
     const turn = (i / limbs) * Math.PI * 2 + leaves.next(-0.4, 0.4);
-    const out = height * leaves.next(0.1, 0.3);
+    const out = height * leaves.next(0.06, 0.31);
     const tip: P3 = [
       x + Math.cos(turn) * out,
       y + Math.sin(turn) * out,
       z + height * leaves.next(0.5, 0.94),
     ];
-    kit.tube("bark", fork, tip, height * 0.011, height * 0.004, 6);
+    kit.tube("bark", fork, tip, height * 0.009, height * 0.004, 6);
     const r = height * leaves.next(0.13, 0.2);
     leaves.ball(
       tip,
       [r * 1.15, r * 1.15, r * 0.8],
-      Math.round(330 * density),
-      height * 0.036,
+      Math.round(400 * density),
+      height * 0.033,
       tone,
     );
   }
 }
 
+/** Distant belt of trees that closes the horizon. Large leaves, so it stays light to draw. */
+export function belt(
+  leaves: Leaves,
+  from: [number, number],
+  to: [number, number],
+  height: number,
+) {
+  const length = Math.hypot(to[0] - from[0], to[1] - from[1]);
+  const count = Math.max(2, Math.round(length / 3.2));
+  for (let i = 0; i <= count; i += 1) {
+    const t = i / count;
+    const h = height * leaves.next(0.65, 1.1);
+    const x = from[0] + (to[0] - from[0]) * t + leaves.next(-1, 1),
+      y = from[1] + (to[1] - from[1]) * t + leaves.next(-1, 1);
+    leaves.ball([x, y, h * 0.5], [2.6, 2.2, h * 0.52], 620, 0.52, "canopy");
+  }
+}
+
 /** Frangipani: bare forked limbs ending in whorls of long leaves and white flowers. */
 export function frangipani(kit: Kit, leaves: Leaves, at: P3, height: number) {
-  const grow = (from: P3, turn: number, lift: number, length: number, r: number, depth: number) => {
+  const grow = (
+    from: P3,
+    turn: number,
+    lift: number,
+    length: number,
+    r: number,
+    depth: number,
+  ) => {
     const to: P3 = [
       from[0] + Math.cos(turn) * Math.cos(lift) * length,
       from[1] + Math.sin(turn) * Math.cos(lift) * length,
@@ -253,20 +286,24 @@ export function frangipani(kit: Kit, leaves: Leaves, at: P3, height: number) {
     ];
     kit.tube("bark", from, to, r, r * 0.8, 8);
     if (depth === 0) {
-      for (let i = 0; i < 15; i += 1)
+      for (let i = 0; i < 24; i += 1)
         leaves.blade(
           to,
-          (i / 15) * Math.PI * 6 + leaves.next(-0.2, 0.2),
-          leaves.next(0.1, 1.15),
-          height * leaves.next(0.15, 0.21),
+          (i / 24) * Math.PI * 10 + leaves.next(-0.2, 0.2),
+          leaves.next(-0.5, 1.2),
+          height * leaves.next(0.13, 0.2),
           height * 0.05,
-          { droop: leaves.next(0.3, 0.9), tone: i % 3 ? "deep" : "bright", steps: 4 },
+          {
+            droop: leaves.next(0.3, 0.9),
+            tone: i % 3 ? "deep" : "bright",
+            steps: 4,
+          },
         );
       if (leaves.next() > 0.35)
         leaves.flowers([to[0], to[1], to[2] + 0.05], 0.1, 5);
       return;
     }
-    const forks = depth === 1 ? 2 : 3;
+    const forks = 3;
     for (let i = 0; i < forks; i += 1)
       grow(
         to,
@@ -278,11 +315,17 @@ export function frangipani(kit: Kit, leaves: Leaves, at: P3, height: number) {
       );
   };
   for (let i = 0; i < 3; i += 1)
-    grow(at, i * 2.1 + 0.5, 1.2, height * 0.34, height * 0.024, 2);
+    grow(at, i * 2.1 + 0.5, 1.2, height * 0.34, height * 0.016, 2);
 }
 
 /** Traveller's palm: a flat fan of tall paddles. */
-export function fanPalm(kit: Kit, leaves: Leaves, at: P3, height: number, turn = 0) {
+export function fanPalm(
+  kit: Kit,
+  leaves: Leaves,
+  at: P3,
+  height: number,
+  turn = 0,
+) {
   kit.tube("bark", at, [at[0], at[1], at[2] + height * 0.25], 0.12, 0.09, 8);
   for (let i = 0; i < 11; i += 1) {
     const lean = ((i - 5) / 5) * 1.05;
@@ -377,13 +420,37 @@ export function car(
     paint,
     [
       { y: s(0), half: half * 0.66, low: h * 0.2, high: h * 0.4, power: 4 },
-      { y: s(0.012), half: half * 0.82, low: h * 0.16, high: h * 0.46, power: 4 },
-      { y: s(0.05), half: half * 0.95, low: h * 0.14, high: h * 0.525, power: 4.5 },
-      { y: s(0.13), half: half * 0.99, low: h * 0.14, high: h * 0.575, power: 5 },
+      {
+        y: s(0.012),
+        half: half * 0.82,
+        low: h * 0.16,
+        high: h * 0.46,
+        power: 4,
+      },
+      {
+        y: s(0.05),
+        half: half * 0.95,
+        low: h * 0.14,
+        high: h * 0.525,
+        power: 4.5,
+      },
+      {
+        y: s(0.13),
+        half: half * 0.99,
+        low: h * 0.14,
+        high: h * 0.575,
+        power: 5,
+      },
       { y: s(0.27), half, low: h * 0.14, high: h * 0.63, power: 5 },
       { y: s(0.5), half, low: h * 0.13, high: belt, power: 5 },
       { y: s(0.8), half, low: h * 0.14, high: h * 0.665, power: 5 },
-      { y: s(0.94), half: half * 0.97, low: h * 0.17, high: h * (hatch ? 0.67 : 0.66), power: 5 },
+      {
+        y: s(0.94),
+        half: half * 0.97,
+        low: h * 0.17,
+        high: h * (hatch ? 0.67 : 0.66),
+        power: 5,
+      },
       { y: s(0.985), half: half * 0.9, low: h * 0.2, high: h * 0.62, power: 4 },
       { y: s(1), half: half * 0.78, low: h * 0.26, high: h * 0.56, power: 4 },
     ],
@@ -396,7 +463,13 @@ export function car(
     { y: s(0.34), half: half * 0.8, low, high: h * 0.79 + grow, power: 4 },
     { y: s(0.43), half: half * 0.77, low, high: h * 0.945 + grow, power: 4.5 },
     { y: s(0.52), half: half * 0.75, low, high: h * 0.99 + grow, power: 4.5 },
-    { y: s(back[0]!), half: half * 0.73, low, high: h * 0.965 + grow, power: 4.5 },
+    {
+      y: s(back[0]!),
+      half: half * 0.73,
+      low,
+      high: h * 0.965 + grow,
+      power: 4.5,
+    },
     { y: s(back[1]!), half: half * 0.7, low, high: h * 0.8 + grow, power: 4 },
     { y: s(back[2]!), half: half * 0.66, low, high: h * 0.655, power: 4 },
   ];
@@ -418,9 +491,21 @@ export function car(
     const p = (t: number, q: number, height: number): P3 =>
       g([hand * half * q, s(t), h * height]);
     kit.bar(paint, p(0.28, 0.79, 0.63), p(0.43, 0.7, 0.955), 0.05, 0.045);
-    kit.bar(paint, p(back[2]!, 0.66, 0.64), p(back[0]!, 0.67, 0.955), 0.07, 0.06);
+    kit.bar(
+      paint,
+      p(back[2]!, 0.66, 0.64),
+      p(back[0]!, 0.67, 0.955),
+      0.07,
+      0.06,
+    );
     kit.bar("black", p(0.55, 0.785, 0.63), p(0.55, 0.69, 0.96), 0.05, 0.03);
-    kit.bar("chrome", p(0.29, 0.86, 0.645), p(back[1]!, 0.83, 0.665), 0.02, 0.018);
+    kit.bar(
+      "chrome",
+      p(0.29, 0.86, 0.645),
+      p(back[1]!, 0.83, 0.665),
+      0.02,
+      0.018,
+    );
     kit.loft(
       paint,
       [
@@ -469,7 +554,11 @@ export function car(
         kit.bar(
           "chrome",
           [x1, c[1], c[2]],
-          [x1, c[1] + Math.cos(turn) * r * 0.62, c[2] + Math.sin(turn) * r * 0.62],
+          [
+            x1,
+            c[1] + Math.cos(turn) * r * 0.62,
+            c[2] + Math.sin(turn) * r * 0.62,
+          ],
           0.05,
           0.012,
           { up: [1, 0, 0] },
@@ -479,32 +568,65 @@ export function car(
   }
   // Grille, plate and lower intake.
   const front = s(0) - 0.006;
-  kit.box("black", g([-half * 0.42, front, h * 0.29]), g([half * 0.42, front + 0.08, h * 0.415]));
+  kit.box(
+    "black",
+    g([-half * 0.42, front, h * 0.29]),
+    g([half * 0.42, front + 0.08, h * 0.415]),
+  );
   for (let k = 0; k < 4; k += 1)
     kit.box(
       "chrome",
       g([-half * 0.4, front - 0.006, h * (0.305 + k * 0.03)]),
       g([half * 0.4, front + 0.01, h * (0.311 + k * 0.03)]),
     );
-  kit.box("trim", g([-0.17, front - 0.014, h * 0.235]), g([0.17, front, h * 0.295]));
-  kit.box("black", g([-half * 0.6, front + 0.004, h * 0.155]), g([half * 0.6, front + 0.08, h * 0.215]));
-  kit.box("black", g([-half * 0.9, s(0.04), 0.1]), g([half * 0.9, s(0.96), h * 0.2]));
+  kit.box(
+    "trim",
+    g([-0.17, front - 0.014, h * 0.235]),
+    g([0.17, front, h * 0.295]),
+  );
+  kit.box(
+    "black",
+    g([-half * 0.6, front + 0.004, h * 0.155]),
+    g([half * 0.6, front + 0.08, h * 0.215]),
+  );
+  kit.box(
+    "black",
+    g([-half * 0.86, s(0.06), h * 0.11]),
+    g([half * 0.86, s(0.92), h * 0.2]),
+  );
 }
 
 /** Plastered boundary wall with a coping and shallow panel joints. */
-export function boundary(kit: Kit, from: [number, number], to: [number, number], z: number, height: number) {
+export function boundary(
+  kit: Kit,
+  from: [number, number],
+  to: [number, number],
+  z: number,
+  height: number,
+) {
   const length = Math.hypot(to[0] - from[0], to[1] - from[1]);
   const a: P3 = [from[0], from[1], z + height / 2],
     b: P3 = [to[0], to[1], z + height / 2];
   kit.bar("fence", a, b, 0.12, height);
-  kit.bar("trim", [a[0], a[1], z + height + 0.03], [b[0], b[1], z + height + 0.03], 0.2, 0.07, {
-    tint: 0.82,
-  });
+  kit.bar(
+    "trim",
+    [a[0], a[1], z + height + 0.03],
+    [b[0], b[1], z + height + 0.03],
+    0.2,
+    0.07,
+    {
+      tint: 0.82,
+    },
+  );
   const posts = Math.round(length / 3);
   for (let i = 0; i <= posts; i += 1) {
     const t = i / posts;
     const x = from[0] + (to[0] - from[0]) * t,
       y = from[1] + (to[1] - from[1]) * t;
-    kit.box("fence", [x - 0.1, y - 0.1, z], [x + 0.1, y + 0.1, z + height + 0.02]);
+    kit.box(
+      "fence",
+      [x - 0.1, y - 0.1, z],
+      [x + 0.1, y + 0.1, z + height + 0.02],
+    );
   }
 }

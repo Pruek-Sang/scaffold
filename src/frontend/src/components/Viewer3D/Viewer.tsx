@@ -164,7 +164,9 @@ function Orbit({
           if (ev.delta > 4) return;
           ev.stopPropagation();
           pick(
-            ev.object.name ? { id: "ภาพตกแต่ง", category: ev.object.name } : null,
+            ev.object.name
+              ? { id: "ภาพตกแต่ง", category: ev.object.name }
+              : null,
           );
         }}
       />
@@ -403,7 +405,11 @@ export default function Viewer({
               camera={{ fov: 30, near: 0.03, far: 2000 }}
             >
               <hemisphereLight
-                args={["#f3f7ff", "#e8d9c7", presented ? 0.7 : 1.42]}
+                args={
+                  presented
+                    ? ["#fff6ea", "#e6dccd", 0.95]
+                    : ["#f3f7ff", "#e8d9c7", 1.42]
+                }
                 position={[0, 0, 10]}
               />
               <primitive object={light.target} />
@@ -413,7 +419,7 @@ export default function Viewer({
                 color={presented ? "#ffe9cd" : "#fff1dd"}
                 position={light.position}
                 target={light.target}
-                intensity={presented ? 3.1 : 2.6}
+                intensity={presented ? 2.8 : 2.6}
                 shadow-mapSize={presented ? [4096, 4096] : [2048, 2048]}
                 shadow-camera-left={-light.radius}
                 shadow-camera-right={light.radius}
@@ -423,24 +429,27 @@ export default function Viewer({
                 shadow-normalBias={0.012}
                 shadow-bias={-0.00015}
               />
-              {!presented && !layers.foundation && !section && wall === "up" && (
-                <mesh
-                  receiveShadow
-                  position={[
-                    sun.target.position.x,
-                    sun.target.position.y,
-                    bounds.min.z - 0.003,
-                  ]}
-                  raycast={() => {}}
-                >
-                  <planeGeometry args={[sun.radius * 5, sun.radius * 5]} />
-                  <shadowMaterial
-                    opacity={0.2}
-                    transparent
-                    depthWrite={false}
-                  />
-                </mesh>
-              )}
+              {!presented &&
+                !layers.foundation &&
+                !section &&
+                wall === "up" && (
+                  <mesh
+                    receiveShadow
+                    position={[
+                      sun.target.position.x,
+                      sun.target.position.y,
+                      bounds.min.z - 0.003,
+                    ]}
+                    raycast={() => {}}
+                  >
+                    <planeGeometry args={[sun.radius * 5, sun.radius * 5]} />
+                    <shadowMaterial
+                      opacity={0.2}
+                      transparent
+                      depthWrite={false}
+                    />
+                  </mesh>
+                )}
               <Orbit
                 root={root}
                 catalog={catalog}

@@ -111,7 +111,12 @@ export function glazing(
   if (curtain === "none") return;
   const width = c - a;
   const part1 = curtain === "full" ? 0.5 : curtain === "left" ? 0.24 : 0.17;
-  drape(kit, wall, [a + 0.03, b + 0.02, a + width * part1, d - 0.02], depth + 0.13);
+  drape(
+    kit,
+    wall,
+    [a + 0.03, b + 0.02, a + width * part1, d - 0.02],
+    depth + 0.13,
+  );
   if (curtain !== "left")
     drape(
       kit,
@@ -122,20 +127,38 @@ export function glazing(
 }
 
 /** Pleated curtain made of narrow alternating strips. */
-export function drape(kit: Kit, wall: Wall, [a, b, c, d]: Rect, inside: number) {
+export function drape(
+  kit: Kit,
+  wall: Wall,
+  [a, b, c, d]: Rect,
+  inside: number,
+) {
   const count = Math.max(4, Math.round((c - a) / 0.055));
   for (let i = 0; i < count; i += 1) {
     const s = a + ((c - a) * i) / count,
       e = a + ((c - a) * (i + 1)) / count;
     const shift = i % 2 ? 0.035 : 0;
-    block(kit, "curtain", wall, [s, b, e, d], -inside - shift, -inside - shift - 0.03, {
-      tint: i % 2 ? 0.82 : 1,
-    });
+    block(
+      kit,
+      "curtain",
+      wall,
+      [s, b, e, d],
+      -inside - shift,
+      -inside - shift - 0.03,
+      {
+        tint: i % 2 ? 0.82 : 1,
+      },
+    );
   }
 }
 
 /** Simple lit space behind a window, so glass never looks into an empty shell. */
-export function roomBehind(kit: Kit, wall: Wall, [a, b, c, d]: Rect, deep: number) {
+export function roomBehind(
+  kit: Kit,
+  wall: Wall,
+  [a, b, c, d]: Rect,
+  deep: number,
+) {
   block(kit, "room", wall, [a, b, c, d], -deep, -deep - 0.05);
   block(kit, "room", wall, [a - 0.05, b, a, d], -0.2, -deep, { tint: 0.85 });
   block(kit, "room", wall, [c, b, c + 0.05, d], -0.2, -deep, { tint: 0.85 });
@@ -153,9 +176,18 @@ export function panelDoor(
 ) {
   const e = 0.07;
   const grain = { grain: "z" as const };
-  block(kit, style, wall, [a, b, a + e, d], 0.035, -0.06, { ...grain, tint: 0.8 });
-  block(kit, style, wall, [c - e, b, c, d], 0.035, -0.06, { ...grain, tint: 0.8 });
-  block(kit, style, wall, [a, d - e, c, d], 0.035, -0.06, { grain: "x", tint: 0.8 });
+  block(kit, style, wall, [a, b, a + e, d], 0.035, -0.06, {
+    ...grain,
+    tint: 0.8,
+  });
+  block(kit, style, wall, [c - e, b, c, d], 0.035, -0.06, {
+    ...grain,
+    tint: 0.8,
+  });
+  block(kit, style, wall, [a, d - e, c, d], 0.035, -0.06, {
+    grain: "x",
+    tint: 0.8,
+  });
   const inner: Rect = [a + e, b, c - e, d - e];
   block(kit, "timberDark", wall, inner, -0.05, -0.08);
   if (planks) {
@@ -166,13 +198,26 @@ export function panelDoor(
         kit,
         style,
         wall,
-        [inner[0] + 0.01, inner[1] + i * step + 0.006, inner[2] - 0.01, inner[1] + (i + 1) * step - 0.006],
+        [
+          inner[0] + 0.01,
+          inner[1] + i * step + 0.006,
+          inner[2] - 0.01,
+          inner[1] + (i + 1) * step - 0.006,
+        ],
         0,
         -0.06,
         { grain: "x", tint: 0.95 + 0.1 * (i % 2) },
       );
   } else {
-    block(kit, style, wall, [inner[0] + 0.01, inner[1] + 0.01, inner[2] - 0.01, inner[3] - 0.01], -0.015, -0.06, grain);
+    block(
+      kit,
+      style,
+      wall,
+      [inner[0] + 0.01, inner[1] + 0.01, inner[2] - 0.01, inner[3] - 0.01],
+      -0.015,
+      -0.06,
+      grain,
+    );
     const m = 0.13,
       mid = b + (d - b) * 0.4;
     for (const r of [
@@ -180,26 +225,76 @@ export function panelDoor(
       [inner[0] + m, mid + 0.06, inner[2] - m, d - e - m],
     ] as Rect[]) {
       block(kit, "timberDark", wall, r, -0.01, -0.03);
-      block(kit, style, wall, [r[0] + 0.015, r[1] + 0.015, r[2] - 0.015, r[3] - 0.015], 0.002, -0.03, {
-        ...grain,
-        tint: 1.06,
-      });
+      block(
+        kit,
+        style,
+        wall,
+        [r[0] + 0.015, r[1] + 0.015, r[2] - 0.015, r[3] - 0.015],
+        0.002,
+        -0.03,
+        {
+          ...grain,
+          tint: 1.06,
+        },
+      );
     }
   }
   const x = handle === "low" ? a + e + 0.09 : c - e - 0.09;
-  block(kit, "black", wall, [x - 0.018, b + 0.85, x + 0.018, b + 1.3], 0.07, 0.04);
-  block(kit, "black", wall, [x - 0.03, b + 1.0, x + 0.03, b + 1.16], 0.045, -0.01);
+  block(
+    kit,
+    "black",
+    wall,
+    [x - 0.018, b + 0.85, x + 0.018, b + 1.3],
+    0.07,
+    0.04,
+  );
+  block(
+    kit,
+    "black",
+    wall,
+    [x - 0.03, b + 1.0, x + 0.03, b + 1.16],
+    0.045,
+    -0.01,
+  );
 }
 
 export function downlight(kit: Kit, x: number, y: number, ceiling: number) {
-  kit.tube("trim", [x, y, ceiling + 0.01], [x, y, ceiling - 0.012], 0.075, 0.075, 20);
+  kit.tube(
+    "trim",
+    [x, y, ceiling + 0.01],
+    [x, y, ceiling - 0.012],
+    0.075,
+    0.075,
+    20,
+  );
   kit.tube("lamp", [x, y, ceiling], [x, y, ceiling - 0.016], 0.052, 0.052, 20);
 }
 
 export function wallLamp(kit: Kit, wall: Wall, along: number, z: number) {
-  block(kit, "black", wall, [along - 0.05, z - 0.15, along + 0.05, z + 0.15], 0.11, 0.0);
-  block(kit, "lamp", wall, [along - 0.035, z - 0.158, along + 0.035, z - 0.15], 0.095, 0.02);
-  block(kit, "lamp", wall, [along - 0.035, z + 0.15, along + 0.035, z + 0.158], 0.095, 0.02);
+  block(
+    kit,
+    "black",
+    wall,
+    [along - 0.05, z - 0.15, along + 0.05, z + 0.15],
+    0.11,
+    0.0,
+  );
+  block(
+    kit,
+    "lamp",
+    wall,
+    [along - 0.035, z - 0.158, along + 0.035, z - 0.15],
+    0.095,
+    0.02,
+  );
+  block(
+    kit,
+    "lamp",
+    wall,
+    [along - 0.035, z + 0.15, along + 0.035, z + 0.158],
+    0.095,
+    0.02,
+  );
 }
 
 export type Opening = {
@@ -241,7 +336,11 @@ export function sideOpenings(s: Scene, storey: number): Opening[] {
       y = (low[1]! + high[1]!) / 2;
     const near = (a: number, b: number) => Math.abs(a - b) < 0.2;
     const across = high[0]! - low[0]! > high[1]! - low[1]!;
-    const base = { id: range.id, low: low[2]! - floor.elevation_m, high: high[2]! - floor.elevation_m };
+    const base = {
+      id: range.id,
+      low: low[2]! - floor.elevation_m,
+      high: high[2]! - floor.elevation_m,
+    };
     const share = (x - left) / (right - left);
     if (across && near(y, rear))
       found.push({
@@ -277,15 +376,26 @@ export function holesFor(
     const half = Math.min(o.width, (to - from) * 0.4) / 2 + 0.04;
     const last = holes.at(-1);
     const start = last ? last[2] + 0.2 + half : from + 0.3 + half;
-    const at = Math.min(Math.max(from + o.along * (to - from), start), to - 0.3 - half);
+    const at = Math.min(
+      Math.max(from + o.along * (to - from), start),
+      to - 0.3 - half,
+    );
     if (last && at - half < last[2] + 0.1) continue;
-    holes.push([at - half, floor + o.low, at + half, Math.min(top, floor + o.high)]);
+    holes.push([
+      at - half,
+      floor + o.low,
+      at + half,
+      Math.min(top, floor + o.high),
+    ]);
   }
   return holes;
 }
 
 export type Side = "left" | "right" | "rear";
-export type Surroundings = Record<Side, { kit: Kit; leaves: Leaves; limit: number }>;
+export type Surroundings = Record<
+  Side,
+  { kit: Kit; leaves: Leaves; limit: number }
+>;
 
 /** Boundary walls and neighbouring trees, one group a side, so none can stand in front of a view. */
 export function surroundings(limits: Record<Side, number>): Surroundings {
@@ -294,7 +404,11 @@ export function surroundings(limits: Record<Side, number>): Surroundings {
     leaves: new Leaves(seed),
     limit: limits[name],
   });
-  return { left: one("left", 501), right: one("right", 502), rear: one("rear", 503) };
+  return {
+    left: one("left", 501),
+    right: one("right", 502),
+    rear: one("rear", 503),
+  };
 }
 
 export function finish(around: Surroundings) {

@@ -7,7 +7,16 @@ import { holesFor, sideOpenings } from "./parts";
 /** One rectangular storey with a window in the rear wall and one in a side wall. */
 function scene(archetype: string, side: "left" | "right", rearAt = 2): Scene {
   const pane = (a: number[], b: number[]) => [
-    ...a, b[0]!, b[1]!, a[2]!, ...b, ...a, ...b, a[0]!, a[1]!, b[2]!,
+    ...a,
+    b[0]!,
+    b[1]!,
+    a[2]!,
+    ...b,
+    ...a,
+    ...b,
+    a[0]!,
+    a[1]!,
+    b[2]!,
   ];
   const walls: [number, number][] = [
     [0, 0],
@@ -45,7 +54,13 @@ function scene(archetype: string, side: "left" | "right", rearAt = 2): Scene {
     foundations: [],
     pedestals: [],
     layers: {
-      lighting: [], power: [], fixtures: [], missing_z: 0, schematic_ids: [], xyz: [], xy: [],
+      lighting: [],
+      power: [],
+      fixtures: [],
+      missing_z: 0,
+      schematic_ids: [],
+      xyz: [],
+      xy: [],
     },
   };
 }
@@ -53,28 +68,33 @@ function scene(archetype: string, side: "left" | "right", rearAt = 2): Scene {
 const centre = new THREE.Vector3(6, 5.5, 0);
 
 describe("catalogue house", () => {
-  it.each(["SC-1F-MUJI", "SC-2F-HIP"])("stands %s on the requested hand", (archetype) => {
-    const left = buildCatalog(scene(archetype, "left"), centre)!;
-    const right = buildCatalog(scene(archetype, "right"), centre)!;
-    // The visitor stands on the street, and the two hands are mirror images.
-    expect(left.camera.eye.y).toBeLessThan(left.box.min.y);
-    expect(left.camera.eye.x + right.camera.eye.x).toBeCloseTo(centre.x * 2);
-    expect(left.box.min.x + right.box.max.x).toBeCloseTo(centre.x * 2);
-    for (const house of [left, right]) {
-      const middle = house.box.getCenter(new THREE.Vector3());
-      expect(middle.x).toBeCloseTo(centre.x);
-      expect(middle.y).toBeCloseTo(centre.y);
-      let triangles = 0;
-      house.root.traverse((part) => {
-        if (!(part instanceof THREE.Mesh)) return;
-        const at = part.geometry.getAttribute("position");
-        expect([...at.array].every(Number.isFinite)).toBe(true);
-        triangles += at.count / 3;
-      });
-      expect(triangles).toBeGreaterThan(1000);
-      disposeCatalog(house.root);
-    }
-  });
+  it.each(["SC-1F-MUJI", "SC-2F-HIP"])(
+    "stands %s on the requested hand",
+    (archetype) => {
+      const left = buildCatalog(scene(archetype, "left"), centre)!;
+      const right = buildCatalog(scene(archetype, "right"), centre)!;
+      // The visitor stands on the street, and the two hands are mirror images.
+      expect(left.camera.eye.y).toBeLessThan(left.box.min.y);
+      expect(left.camera.eye.x + right.camera.eye.x).toBeCloseTo(centre.x * 2);
+      expect(left.box.min.x + right.box.max.x).toBeCloseTo(centre.x * 2);
+      for (const house of [left, right]) {
+        const middle = house.box.getCenter(new THREE.Vector3());
+        expect(middle.x).toBeCloseTo(centre.x);
+        // The frame reaches one metre further towards the street for the porch and steps.
+      expect(house.box.max.y - middle.y).toBeGreaterThan(0);
+      expect((house.box.min.y + 1 + house.box.max.y) / 2).toBeCloseTo(centre.y);
+        let triangles = 0;
+        house.root.traverse((part) => {
+          if (!(part instanceof THREE.Mesh)) return;
+          const at = part.geometry.getAttribute("position");
+          expect([...at.array].every(Number.isFinite)).toBe(true);
+          triangles += at.count / 3;
+        });
+        expect(triangles).toBeGreaterThan(1000);
+        disposeCatalog(house.root);
+      }
+    },
+  );
 
   it("shows no sculpted house for another design or an unknown hand", () => {
     expect(buildCatalog(scene("SC-1F-KAZE", "left"), centre)).toBeNull();
@@ -92,7 +112,9 @@ describe("catalogue house", () => {
 
   it("moves the rear window when a room swap moves it", () => {
     const at = (rear: number, side: "left" | "right") =>
-      sideOpenings(scene("SC-1F-MUJI", side, rear), 0).find((o) => o.id === "rear")!.along;
+      sideOpenings(scene("SC-1F-MUJI", side, rear), 0).find(
+        (o) => o.id === "rear",
+      )!.along;
     expect(at(2, "left")).toBeCloseTo(2 / 12);
     expect(at(9, "left")).toBeCloseTo(9 / 12);
     // The right hand is sculpted in the same frame and mirrored afterwards.
@@ -104,7 +126,10 @@ describe("catalogue house", () => {
     ]);
     const [hole] = holesFor(found, "rear", 0, 12, 0.5, 3);
     expect(hole![2] - hole![0]).toBeCloseTo(1.08);
-    expect([hole![1], hole![3]]).toEqual([expect.closeTo(1.4), expect.closeTo(2.5)]);
+    expect([hole![1], hole![3]]).toEqual([
+      expect.closeTo(1.4),
+      expect.closeTo(2.5),
+    ]);
   });
 
   it("hides a boundary only for a visitor outside it", () => {

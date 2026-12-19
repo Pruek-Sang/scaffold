@@ -8,8 +8,18 @@ import { sky } from "./textures";
 export { applyClay } from "./kit";
 
 const houses = {
-  "SC-1F-MUJI": { build: buildMuji, camera: mujiCamera, size: mujiSize, ground: 0.04 },
-  "SC-2F-HIP": { build: buildHip, camera: hipCamera, size: hipSize, ground: -0.45 },
+  "SC-1F-MUJI": {
+    build: buildMuji,
+    camera: mujiCamera,
+    size: mujiSize,
+    ground: 0.04,
+  },
+  "SC-2F-HIP": {
+    build: buildHip,
+    camera: hipCamera,
+    size: hipSize,
+    ground: -0.45,
+  },
 };
 type House = keyof typeof houses;
 
@@ -26,7 +36,10 @@ export interface CatalogHouse {
  * It is a picture in three dimensions. Drawings, quantities, prices, IFC and GLB
  * keep reading the coordination model, which this group never touches.
  */
-export function buildCatalog(s: Scene, centre: THREE.Vector3): CatalogHouse | null {
+export function buildCatalog(
+  s: Scene,
+  centre: THREE.Vector3,
+): CatalogHouse | null {
   const house = houses[s.archetype_id as House];
   if (!house || !s.parking_side) return null;
   const { size, ground } = house;
@@ -34,7 +47,7 @@ export function buildCatalog(s: Scene, centre: THREE.Vector3): CatalogHouse | nu
   const root = new THREE.Group();
   root.name = "catalog";
   const inner = house.build(s);
-  root.add(inner, backdrop(size.width));
+  root.add(inner, backdrop(size.width), field(size.width));
   root.scale.x = hand;
   root.position.set(
     centre.x - (hand * size.width) / 2,
@@ -66,7 +79,7 @@ export function buildCatalog(s: Scene, centre: THREE.Vector3): CatalogHouse | nu
       target: to.applyMatrix4(root.matrixWorld),
       spread,
     },
-    sun: new THREE.Vector3(0.62 * hand, -1, 0.82).normalize(),
+    sun: new THREE.Vector3(0.62 * hand, -1, 0.64).normalize(),
   };
 }
 
@@ -98,13 +111,33 @@ function backdrop(width: number) {
   return dome;
 }
 
-/** Soft reflections from the same sky, with a garden tone below the horizon. */
+/** Ground out to the horizon, so a high view never ends at a cut edge. */
+function field(width: number) {
+  const land = new THREE.Mesh(
+    new THREE.CircleGeometry(159, 64),
+    new THREE.MeshStandardMaterial({ color: "#8f9a68", roughness: 1 }),
+  );
+  land.position.set(width / 2, 0, -0.4);
+  land.name = "land";
+  land.raycast = () => {};
+  return land;
+}
+
+/** Soft reflections from the same sky. Trees stand on the horizon and warm paving lies below it. */
 export function skyLight(gl: THREE.WebGLRenderer) {
   const world = new THREE.Scene();
-  world.add(backdrop(0));
+  const dome = backdrop(0);
+  dome.material.color.set("#ffecd8");
+  world.add(dome);
+  const trees = new THREE.Mesh(
+    new THREE.CylinderGeometry(120, 120, 34, 48, 1, true).rotateX(Math.PI / 2),
+    new THREE.MeshBasicMaterial({ color: "#6d7558", side: THREE.BackSide }),
+  );
+  trees.position.z = 5;
+  world.add(trees);
   const ground = new THREE.Mesh(
     new THREE.CircleGeometry(150, 32),
-    new THREE.MeshBasicMaterial({ color: "#8d9472" }),
+    new THREE.MeshBasicMaterial({ color: "#b7ab98" }),
   );
   ground.position.z = -4;
   world.add(ground);

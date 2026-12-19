@@ -20,8 +20,12 @@ type Look = {
 export type Style = keyof typeof looks;
 
 const looks = {
-  white: { color: "#f3efe8", label: "ผนังฉาบสีงาช้าง", map: paint.plaster },
-  taupe: { color: "#b9ab9b", label: "ผนังฉาบสีเทาอมน้ำตาล", map: paint.plaster },
+  white: { color: "#f3f0ea", label: "ผนังฉาบสีงาช้าง", map: paint.plaster },
+  taupe: {
+    color: "#bab0a3",
+    label: "ผนังฉาบสีเทาอมน้ำตาล",
+    map: paint.plaster,
+  },
   trim: { color: "#f7f5f0", label: "บัวปูนสีขาว", map: paint.plaster },
   base: { color: "#77736f", label: "ฐานผนังสีเทา", map: paint.concrete },
   concrete: { color: "#c9c4bb", label: "คอนกรีตขัด", map: paint.concrete },
@@ -30,34 +34,34 @@ const looks = {
   pavers: { color: "#a9a6a2", label: "พื้นบล็อกปูถนน", map: paint.pavers },
   asphalt: { color: "#6f7072", label: "ถนน", map: paint.concrete },
   timber: {
-    color: "#b4703c",
+    color: "#bd8b61",
     label: "ไม้ตกแต่ง",
     map: paint.woodGrain,
     rough: 0.62,
   },
-  timberDark: { color: "#4b2b18", label: "แผ่นรองหลังไม้", rough: 0.9 },
+  timberDark: { color: "#5b3d29", label: "แผ่นรองหลังไม้", rough: 0.9 },
   teak: {
-    color: "#9b5a31",
+    color: "#b98359",
     label: "ไม้ระแนงโทนสัก",
     map: paint.woodGrain,
     rough: 0.62,
   },
   metal: {
-    color: "#55555a",
+    color: "#615c58",
     label: "หลังคาเมทัลชีท",
-    rough: 0.5,
-    metal: 0.25,
-    env: 0.8,
+    rough: 0.6,
+    metal: 0.15,
+    env: 0.45,
   },
   tile: {
-    color: "#6f7074",
+    color: "#88827c",
     label: "กระเบื้องหลังคา",
     map: paint.roofTiles,
     rough: 0.78,
   },
-  ridge: { color: "#6a6b6f", label: "ครอบสันหลังคา", rough: 0.75 },
-  fascia: { color: "#46474b", label: "เชิงชาย", rough: 0.6 },
-  soffit: { color: "#dcd7ce", label: "ฝ้าชายคา" },
+  ridge: { color: "#77726e", label: "ครอบสันหลังคา", rough: 0.75 },
+  fascia: { color: "#4b4948", label: "เชิงชาย", rough: 0.6 },
+  soffit: { color: "#ece7de", label: "ฝ้าชายคา", glow: 0.1 },
   black: {
     color: "#1f2021",
     label: "กรอบอะลูมิเนียมดำ",
@@ -65,12 +69,12 @@ const looks = {
     metal: 0.4,
   },
   glass: {
-    color: "#93a3a8",
+    color: "#5a666a",
     label: "กระจก",
     rough: 0.04,
-    metal: 0.55,
-    opacity: 0.34,
-    env: 1.7,
+    metal: 0.6,
+    opacity: 0.46,
+    env: 1.5,
   },
   railGlass: {
     color: "#c5d6d8",
@@ -80,8 +84,8 @@ const looks = {
     opacity: 0.2,
     env: 1.4,
   },
-  curtain: { color: "#f4eee2", label: "ผ้าม่าน", glow: 0.22, twoSided: true },
-  room: { color: "#dcc6a5", label: "ผนังภายใน", glow: 0.3 },
+  curtain: { color: "#f4eee2", label: "ผ้าม่าน", glow: 0.14, twoSided: true },
+  room: { color: "#cdb493", label: "ผนังภายใน", glow: 0.24 },
   roomFloor: {
     color: "#a97a50",
     label: "พื้นไม้ภายใน",
@@ -119,11 +123,23 @@ const looks = {
     env: 1.5,
   },
   tyre: { color: "#1b1b1c", label: "ยางรถ", rough: 0.9 },
-  chrome: { color: "#d6d9dc", label: "ล้อแม็ก", rough: 0.25, metal: 0.8, env: 1.3 },
-  grass: { color: "#8fae4d", label: "สนามหญ้า", map: paint.lawn, rough: 1 },
+  chrome: {
+    color: "#d6d9dc",
+    label: "ล้อแม็ก",
+    rough: 0.25,
+    metal: 0.8,
+    env: 1.3,
+  },
+  grass: { color: "#93a05c", label: "สนามหญ้า", map: paint.lawn, rough: 1 },
   soil: { color: "#5b4a38", label: "ดินปลูก", rough: 1 },
-  leaf: { color: "#ffffff", label: "ต้นไม้", rough: 0.85, twoSided: true, env: 0.3 },
-  bark: { color: "#8a7560", label: "ลำต้น", rough: 1 },
+  leaf: {
+    color: "#ffffff",
+    label: "ต้นไม้",
+    rough: 0.85,
+    twoSided: true,
+    env: 0.3,
+  },
+  bark: { color: "#94836f", label: "ลำต้น", rough: 1 },
   fence: { color: "#bdb9b1", label: "รั้ว", map: paint.concrete },
 } satisfies Record<string, Look>;
 
@@ -209,11 +225,7 @@ export class Kit {
   box(style: Style, a: P3, b: P3, options?: Put) {
     const size = a.map((v, i) => Math.abs(b[i]! - v)) as P3;
     const mid = a.map((v, i) => (b[i]! + v) / 2) as P3;
-    this.put(
-      style,
-      new THREE.BoxGeometry(...size).translate(...mid),
-      options,
-    );
+    this.put(style, new THREE.BoxGeometry(...size).translate(...mid), options);
   }
 
   /** Straight bar from a to b. `up` fixes the direction of its height. */
@@ -246,7 +258,15 @@ export class Kit {
     );
   }
 
-  tube(style: Style, a: P3, b: P3, r0: number, r1 = r0, sides = 10, options?: Put) {
+  tube(
+    style: Style,
+    a: P3,
+    b: P3,
+    r0: number,
+    r1 = r0,
+    sides = 10,
+    options?: Put,
+  ) {
     const from = new THREE.Vector3(...a),
       to = new THREE.Vector3(...b);
     const along = to.clone().sub(from);
@@ -305,7 +325,13 @@ export class Kit {
   /** Smooth skin over rounded rectangles placed along Y. */
   loft(
     style: Style,
-    stations: { y: number; half: number; low: number; high: number; power?: number }[],
+    stations: {
+      y: number;
+      half: number;
+      low: number;
+      high: number;
+      power?: number;
+    }[],
     place: P3,
     turn = 0,
   ) {
@@ -370,7 +396,13 @@ export class Kit {
     const [a0, z0, a1, z1] = area;
     const count = Math.max(1, Math.round((a1 - a0) / pitch));
     const step = (a1 - a0) / count;
-    const board = (s: number, e: number, low: number, high: number, tint: number) => {
+    const board = (
+      s: number,
+      e: number,
+      low: number,
+      high: number,
+      tint: number,
+    ) => {
       if (high - low < 0.01 || e - s < 0.004) return;
       const near = face,
         far = face + outward * depth;
@@ -383,9 +415,7 @@ export class Kit {
         e = a0 + (i + 1) * step - gap / 2;
       const tint = 0.84 + 0.3 * random();
       // Split the board at the sides of an opening so its edge stays straight.
-      const cuts = [
-        ...new Set([s, e, ...holes.flatMap((h) => [h[0], h[2]])]),
-      ]
+      const cuts = [...new Set([s, e, ...holes.flatMap((h) => [h[0], h[2]])])]
         .filter((c) => c >= s && c <= e)
         .sort((m, n) => m - n);
       for (let k = 0; k + 1 < cuts.length; k += 1) {

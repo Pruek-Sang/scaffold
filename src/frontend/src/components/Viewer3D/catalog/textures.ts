@@ -111,8 +111,8 @@ export function lawn() {
     const value =
       0.72 +
       0.2 * (patch(u, v) - 0.5) +
-      0.34 * (tuft(u, v) - 0.5) +
-      0.42 * (blade(u, v) - 0.5);
+      0.22 * (tuft(u, v) - 0.5) +
+      0.3 * (blade(u, v) - 0.5);
     return [value * 1.02, value, value * 0.86];
   });
 }
@@ -148,10 +148,11 @@ export function roofTiles() {
     const column = Math.floor(along) % 8;
     const gap = Math.min(along % 1, 1 - (along % 1)) * 0.3 < 0.006;
     const tone = tones[row * 8 + column]!;
+    const lap = (v * 8) % 1 < 0.13 ? 0.68 : 1;
     const value = gap
-      ? 0.5
-      : 0.84 + 0.16 * (tone - 0.5) + 0.1 * (speck(u, v) - 0.5);
-    return grey(value);
+      ? 0.72
+      : 0.86 + 0.08 * (tone - 0.5) + 0.08 * (speck(u, v) - 0.5);
+    return grey(value * lap);
   });
 }
 
@@ -163,12 +164,12 @@ export function sky() {
   const map = paint(512, [1, 1], (u, v) => {
     const up = Math.max(0, (v - 0.5) * 2);
     const low: RGB = [0.9, 0.93, 0.94],
-      high: RGB = [0.5, 0.69, 0.87];
+      high: RGB = [0.55, 0.71, 0.86];
     const mix = Math.min(1, Math.pow(up * 1.7, 0.7));
     const puff = 0.55 * a(u, v * 2) + 0.3 * b(u, v * 2) + 0.15 * c(u, v * 2);
     const cloud =
       Math.max(0, Math.min(1, (puff - 0.5) * 3.2)) *
-      0.55 *
+      0.75 *
       Math.min(1, up * 6) *
       (1 - up * 0.6);
     return [0, 1, 2].map((k) => {
