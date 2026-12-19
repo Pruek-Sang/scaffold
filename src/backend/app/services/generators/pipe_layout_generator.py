@@ -236,13 +236,27 @@ class PipeLayoutGenerator(BaseGenerator):
             (segment.system_class, segment.diameter_mm, segment.slope_label or "—")
             for segment in model.segments
         )
-        draw_go_eng_panel_table(
+        schedule_y = draw_go_eng_panel_table(
             c, right_x, right_y + right_h - 214, right_w,
             section_title="ตารางแนวท่อ (Route Schedule)", headers=("System", "Size", "Slope", "Qty"),
             rows=[(system.title(), f"DN{diameter}", slope, total)
                   for (system, diameter, slope), total in sorted(counts.items())],
             typo=typo, min_y=right_y + 154, require_complete=True,
         )
+        risers = [seg for seg in model.segments if seg.is_interfloor_riser and seg.elevations_m]
+        if axis_total is not None and risers:
+            # Show both ends on both plans. Only the lower schedule contributes the riser to BOQ-SAN.
+            draw_go_eng_panel_table(
+                c, right_x, schedule_y - 8, right_w,
+                section_title="ท่อดิ่ง (Risers) · นับความยาวที่ชั้นล่างครั้งเดียว",
+                headers=("System", "DN", "Z min (m)", "Z max (m)", "XYZ (m)"),
+                rows=[(seg.system_class.title(), seg.diameter_mm,
+                       f"{min(z for z in seg.elevations_m if z is not None):.3f}",
+                       f"{max(z for z in seg.elevations_m if z is not None):.3f}",
+                       f"{saved[seg.segment_id]['length_m']:.3f}") for seg in risers],
+                col_ratios=(1.15, .7, 1.15, 1.15, 1.05), right_align_cols={1, 2, 3, 4},
+                typo=typo, min_y=right_y + 154, require_complete=True,
+            )
         if scale is None:
             c.setFillColor(INK_PRIMARY)
             c.setFont(get_pdf_font_name(bold=True), 11.0)
@@ -797,6 +811,8 @@ class PipeLayoutGenerator(BaseGenerator):
             for segment in model.segments
             if segment.fixture_id in fixture_ids
             or segment.floor_number == floor_number
+            or (segment.is_interfloor_riser and segment.elevations_m
+                and floor_number in (segment.start_floor_number, segment.end_floor_number))
             or (segment.floor_number is None and "RISER" in segment.segment_id)
         ]
         annotations = [
@@ -999,6 +1015,12 @@ class PipeLayoutGenerator(BaseGenerator):
             c.setStrokeColorRGB(0.05, 0.05, 0.05)
             c.setLineWidth(1)
             c.circle(x, y, 6, fill=1, stroke=1)
+
+        for segment in model.segments:
+            if segment.is_interfloor_riser and segment.elevations_m and len(set(segment.points)) == 1:
+                x, y = mapper(*segment.points[0])
+                c.setFillColor(self._system_color(segment.system_class))
+                c.circle(x, y, 3.2, fill=1, stroke=0)
 
     @staticmethod
     def _display_label(label: str) -> str:

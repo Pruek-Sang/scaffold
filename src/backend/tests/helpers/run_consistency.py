@@ -220,7 +220,12 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             for page, floor in enumerate(sorted(f["floor_number"] for f in geometry["floors"])):
                 total = sum(row["length_m"] for row in rows.values() if (row["floor"] or row["from_floor"]) == floor)
                 axis_label = f"XYZ {total:.3f} m"
-                assert axis_label in " ".join(plan[page].get_text().split()), axis_label
+                printed = " ".join(plan[page].get_text().split())
+                assert axis_label in printed, axis_label
+                if case.startswith("hip"):
+                    assert "Risers" in printed
+                    for riser in risers:
+                        assert f"{riser['length_m']:.3f}" in printed
         with _pdf(files["A-12"]) as views:
             sheet_text = " ".join(views[-2].get_text().split())
             counts = re.findall(r"PLAN FROM XYZ (\d+)", sheet_text)
