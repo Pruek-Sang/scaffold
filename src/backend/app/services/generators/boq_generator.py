@@ -718,7 +718,8 @@ class BOQGenerator(BaseGenerator):
 
             if item.get("unpriced"):
                 central = (references.get(item.get("quantity_evidence_id"))
-                           if input_data.spec_json.get("hip_quantity_review_version") == 1 else None)
+                           if (input_data.spec_json.get("hip_quantity_review_version") == 1
+                               or input_data.spec_json.get("muji_quantity_review_version") == 1) else None)
                 price_note = (f"CENTRAL_REFERENCE · {central['code']} · รอราคาโครงการ" if central else
                               f"{pending_class(item)} · {pending_reason(item)}")
             else:

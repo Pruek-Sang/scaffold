@@ -169,6 +169,8 @@ def _hip_cover_area(
 
 
 def _scope(data: GeneratorInput, source: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    from app.services.generators.base import required_generator_lineage
+
     rows: list[dict[str, Any]] = []
 
     def add(ref: str, name: str, reason: str, status: str = "UNMEASURED",
@@ -188,8 +190,6 @@ def _scope(data: GeneratorInput, source: list[dict[str, Any]]) -> list[dict[str,
     hip_envelope = hip_review and data.spec_json.get("hip_envelope_takeoff_version") == 1
     if (draft or hip_review) and walls:
         from app.services.calculators.wall_surface_takeoff import wall_surface_takeoff
-        from app.services.generators.base import required_generator_lineage
-
         missing_type = {str(w["id"]) for w in walls if not w.get("wall_type_code") and w.get("thickness_m")}
         # The stair enclosure identifies a location, not a material. Include its solid once in
         # the unpriced storey union, only when the complete opening inventory is supported.
@@ -270,6 +270,18 @@ def _scope(data: GeneratorInput, source: list[dict[str, Any]]) -> list[dict[str,
             from app.services.calculators.roof_drainage_draft import without_verified_eave_drainage
 
             without_verified_eave_drainage(geometry)
+            if data.spec_json.get("muji_quantity_review_version") == 1 and "roof_net" not in types:
+                from app.services.calculators.estimate_reference import muji_cover_surfaces
+
+                surfaces = muji_cover_surfaces(geometry)
+                if surfaces and all(str(geometry.get(k)) == v for k, v in required_generator_lineage(data).items()):
+                    area = math.fsum(model["surface_area_m2"] for model in surfaces.values())
+                    add("roof_net", "พื้นที่ผืนลาดหลังคาสุทธิ",
+                        "รวมหลังคาหลักกับหลังคาที่จอดที่ไม่ซ้อนกัน ตรวจเทียบวัสดุมุงรายหลังคา ไม่บวกราคาซ้ำ",
+                        "REVIEW", round(area, 6), "m2")
+                    rows[-1]["source_ids"] = sorted(f"{key}:{face['id']}" for key, model in surfaces.items()
+                                                    for face in model["faces"])
+                    types.add("roof_net")
             for plane in anc["roof_planes"]:
                 identity, part = str(plane["id"]), plane["properties"]
                 roof_name = plane["plane_label"]
@@ -477,8 +489,9 @@ def estimate_review(data: GeneratorInput, *, include_supplement: bool = False) -
                     supplements[detail["ref"]] = extra
             if regional:
                 detail["regional_reference"] = regional
-                if (data.spec_json.get("hip_quantity_review_version") == 1
-                        and regional["code"] in {"STR-CONC-240", "STR-FORMWORK"}):
+                if (data.spec_json.get("muji_quantity_review_version") == 1
+                        or (data.spec_json.get("hip_quantity_review_version") == 1
+                            and regional["code"] in {"STR-CONC-240", "STR-FORMWORK"})):
                     detail["reason"] = f"มีราคากลางเทียบ {regional['code']} แยกจากยอดรอยืนยันราคาโครงการ"
             elif held.get("section") == "roof_covering":
                 detail["reason"] = (

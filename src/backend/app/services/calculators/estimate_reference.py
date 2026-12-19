@@ -138,10 +138,49 @@ def eave_comparisons(
     }
 
 
+def muji_cover_surfaces(geometry: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """Rebuild both sloping surfaces and reject ambiguous joins or missing quantity evidence."""
+    from app.services.calculators.preliminary_ceiling_catalog import _roof_overhead
+    from app.services.calculators.roof_geometry import solve_rectangular_roof, validate_roof_edge_trim
+
+    try:
+        anc = geometry["ancillary_geometry"]
+        planes = anc["roof_planes"]
+        if (not geometry.get("spec_id") or len(planes) != 2 or anc.get("roof_openings")
+                or {p["plane_label"] for p in planes} != {"R1", "R2-CARPORT"}
+                or len({p["floor_id"] for p in planes}) != 1 or not planes[0]["floor_id"]
+                or any(not p["id"] or p["source_spec_id"] != geometry["spec_id"] for p in planes)):
+            return {}
+        regions = _roof_overhead(geometry)
+        if len(regions) != 2 or regions[0][0].intersection(regions[1][0]).area > 1.0:
+            return {}
+        verified = {}
+        for plane, (_, model, ref) in zip(planes, regions, strict=True):
+            key = plane["id"]
+            family = "gable" if plane["plane_label"] == "R1" else "mono_pitch"
+            if (key in verified or ref["source_id"] != key or model["roof_family"] != family
+                    or model != solve_rectangular_roof(roof_type=family, **model["inputs"])):
+                return {}
+            validate_roof_edge_trim(plane["properties"]["edge_trim"], model)
+            verified[key] = model
+        return verified
+    except (KeyError, TypeError, AttributeError, ValueError, OverflowError):
+        return {}
+
+
 def _metal_sheet(held: dict[str, Any], spec: dict[str, Any]) -> bool:
     from app.services.calculators.roof_geometry import validate_roof_edge_trim
 
     plane = _single_roof(spec)
+    if spec.get("muji_quantity_review_version") == 1:
+        geometry = spec.get("architecture_geometry") or {}
+        identity = held.get("source_id")
+        if (not isinstance(identity, str) or spec.get("engineer_overrides")
+                or identity not in muji_cover_surfaces(geometry)):
+            return False
+        plane = next(p for p in geometry["ancillary_geometry"]["roof_planes"] if p["id"] == identity)
+        if not plane or plane.get("status") != "preliminary" or plane.get("catalog_ref"):
+            return False
     if (not plane or plane["id"] != held.get("source_id")
             or plane.get("material") != "metal_sheet" or held.get("material_ref") != "metal_sheet"
             or held.get("unit") != "m2" or held.get("unpriced") is not True):
@@ -651,6 +690,23 @@ def _civil_reference_match(held, source):
                     for category, (section, _) in _CIVIL_V2_CONCRETE_SECTIONS.items()))
 
 
+def _muji_ceiling_reference(held, source, spec):
+    if (not source or source.get("catalog_code") not in ("ARCH-CEIL-GYP9", "ARCH-SOFFIT-V3")
+            or source.get("discipline") != "architecture" or source.get("section") != "ceiling_finish"
+            or source.get("kind") != "ceiling_finish" or source.get("unit") != "m2"
+            or any(held.get(k) != source.get(k) for k in (
+                "quantity_evidence_id", "kind", "discipline", "section", "unit", "quantity"))
+            or held.get("catalog_code", source["catalog_code"]) != source["catalog_code"]):
+        return False
+    ids = source.get("quantity_source_ids")
+    if (not isinstance(ids, list) or len(ids) != 1 or not ids[0] or ids != held.get("source_ids")
+            or source.get("quantity_evidence_id") != f"boq.ceiling.{ids[0]}"):
+        return False
+    finishes = (spec.get("architecture") or {}).get("ceiling_finishes") or []
+    matches = [r for r in finishes if isinstance(r, dict) and r.get("finish_id") == ids[0]]
+    return len(matches) == 1 and matches[0].get("material_ref") == source["catalog_code"]
+
+
 def regional_reference(held, source, spec, calc, comparison):
     """Separate what-if costs. Reuse the current source checks before selecting a rate."""
     marker = spec.get("regional_cost_reference")
@@ -670,9 +726,14 @@ def regional_reference(held, source, spec, calc, comparison):
              and source.get("quantity") == quantity and source.get("unit") == held.get("unit")
              and source.get("section") == held.get("section"))
     civil_bound = bound
-    if spec.get("hip_quantity_review_version") == 1:
+    muji = spec.get("muji_quantity_review_version") == 1
+    if muji or spec.get("hip_quantity_review_version") == 1:
         civil_bound = bool(source and _civil_reference_match(held, source))
-    if (bound and source.get("catalog_code") in book["rates"]
+    if muji and source and source.get("kind") == "ceiling_finish":
+        if not _muji_ceiling_reference(held, source, spec):
+            return None
+        code, note = source["catalog_code"], "รหัสฝ้าและพื้นที่สุทธิตรงกับรายการวัสดุรายห้อง รอยืนยันราคาโครงการ"
+    elif (bound and source.get("catalog_code") in book["rates"]
             and not any(held.get(k) is not None and held[k] != source.get(k)
                         for k in ("catalog_code", "kind", "discipline"))
             and not any(item.get(k) for item in (held, source)
