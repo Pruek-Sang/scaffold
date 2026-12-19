@@ -6667,7 +6667,7 @@ def verify_elevation_pdf_against_cad(pdf_bytes: bytes, package_bytes: bytes) -> 
         ELEVATION_WALL_HEAD_GRAY, ELEVATION_WALL_HEAD_LEGEND,
     )
     from app.services.generators.elevation_pdf_contour_proof import (
-        MODEL_TOLERANCE_MM, Ring, read_closed_pdf_contours, register_facade_contours,
+        MODEL_TOLERANCE_MM, Ring, is_elevation_cover, read_closed_pdf_contours, register_facade_contours,
     )
     from app.services.generators.roof_structure_model import (
         ELEVATION_AXIS_GRAY, ELEVATION_AXIS_LEGEND, ELEVATION_AXIS_MARKER,
@@ -6862,8 +6862,7 @@ def verify_elevation_pdf_against_cad(pdf_bytes: bytes, package_bytes: bytes) -> 
                                      and isinstance(entity, Hatch)]
                 fill_candidates = [(item[1], path.get("fill")) for path in model_drawings for item in path["items"]
                                    if item[0] == "re" and path["type"] in {"f", "fs"}
-                                   # Plain white only hides surfaces farther from the viewer.
-                                   and path.get("fill") != (1.0, 1.0, 1.0)]
+                                   and not is_elevation_cover(path, model_drawings, MODEL_TOLERANCE_MM * factor)]
                 fills = list(fill_candidates)
                 missing_parapet = []
                 for rgb, entity in parapet_expected:
