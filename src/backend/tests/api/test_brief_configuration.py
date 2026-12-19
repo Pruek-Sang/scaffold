@@ -726,7 +726,10 @@ async def test_muji_review_is_explicit_and_records_measured_area(
     original = locate_main_panel(rooms=rooms, architecture=source, panel_id="LP-1")
     assert original is not None
     choice = frozen["preliminary_basis"]
-    assert "door_swing" in review_panel_space(original, source, choice)["obstacles"]
+    interference = review_panel_space(original, source, choice, detail_sweeps=True)
+    assert "door_swing" in interference["obstacles"]
+    assert "working_space" in interference["door_swing_zones"]
+    assert not interference["installation_verified"]
     assert panel["host_wall_segment_id"] != original["host_wall_segment_id"]
     assert panel["x_m"] == pytest.approx(8.96 if mirror else 5.54)
     assert panel["y_m"] == pytest.approx(4.24)

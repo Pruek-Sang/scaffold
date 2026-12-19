@@ -481,6 +481,12 @@ async def check_run_outputs(client, headers, config, session, project, run, case
 
         problems, _ = electrical_problems(calculations["electrical"], None)
         if case.startswith("hip"):
+            panel = calculations["electrical"]["service_panel_placement"]
+            screen = panel["placement_review"]
+            assert panel["mounting_height_m"] == screen["mounting_center_above_floor_m"] > 0
+            if "door_swing" in screen["obstacles"]:
+                assert screen["status"] == "review_obstruction" and not screen["installation_verified"]
+                assert set(screen["door_swing_zones"]) and set(screen["door_swing_zones"]) <= {"cabinet", "working_space"}
             devices = calculations["electrical"]["coordination_devices"]
             lights = [d for d in devices if d["type"] == "light"]
             assert len(lights) == 37
