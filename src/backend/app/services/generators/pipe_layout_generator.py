@@ -446,11 +446,14 @@ class PipeLayoutGenerator(BaseGenerator):
         c.drawString(x, y, "สรุประบบสุขาภิบาล (System Summary)")
         c.setFont(get_pdf_font_name(), 11.0)
         cursor = y - 19
+        # Printed Thai glyphs can extend beyond their advance. Leave room
+        # between the longest caption and every value in the same column.
+        value_x = x + max(c.stringWidth(label, get_pdf_font_name(), 11.0) for label, _ in rows) + 4 * mm
         for label, value in rows:
             c.setFillColor(INK_SECONDARY)
             c.drawString(x, cursor, label)
             c.setFillColor(INK_PRIMARY)
-            c.drawString(x + 112, cursor, value[:32])
+            c.drawString(value_x, cursor, value[:32])
             cursor -= 17
 
         c.setFillColor(ACCENT_NAVY)
