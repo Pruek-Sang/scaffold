@@ -191,18 +191,8 @@ function Orbit({
     [pick],
   );
   if (catalog && presented)
-    return (
-      <primitive
-        object={catalog.root}
-        onClick={pickLook}
-      />
-    );
-  return (
-    <primitive
-      object={root}
-      onClick={pickModel}
-    />
-  );
+    return <primitive object={catalog.root} onClick={pickLook} />;
+  return <primitive object={root} onClick={pickModel} />;
 }
 
 function Plan({ s, id }: { s: Scene; id: string }) {
