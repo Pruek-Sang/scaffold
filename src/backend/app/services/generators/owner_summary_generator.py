@@ -54,6 +54,7 @@ from app.services.generators.pdf_design_system import (
 )
 from app.services.generators.pdf_fonts import get_pdf_font_name
 from app.services.generators.pdf_archival import finalize_archival_pdf
+from app.services.generators.panel_review_notes import panel_swing_warning
 
 from app.services.generators.base import (
     BaseGenerator,
@@ -851,12 +852,16 @@ class OwnerSummaryGenerator(BaseGenerator):
             ],
             [0.25, 0.25, 0.25, 0.25],
         )
+        electrical = input_data.calc_results.get("electrical") or {}
+        warning = panel_swing_warning(electrical.get("service_panel_placement"))
+        issues = [[warning[0], f"{warning[1]} ดูแผ่น E-04 ให้ผู้ออกแบบตรวจตำแหน่งตู้และทิศเปิดก่อนติดตั้ง"]] if warning else []
         self._append_section_table(
             story,
             styles,
             "PROJECT ISSUES · ประเด็นที่ต้องตรวจสอบก่อนก่อสร้าง",
             [
                 ["สรุปประเด็น (Issue Summary)", "แผนการดำเนินการ (Action Plan)"],
+                *issues,
                 ["รอการตรวจสอบระดับแบบก่อสร้าง", "ให้สถาปนิกและวิศวกรผู้มีใบอนุญาตตรวจสอบและยืนยันแบบก่อนขออนุญาตก่อสร้าง"],
             ],
             [0.32, 0.68],
