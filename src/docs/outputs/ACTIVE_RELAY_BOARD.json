@@ -1,14 +1,13 @@
 {
   "schema": "scaffold.multi_agent_relay_board/2",
-  "updated_at_ict": "2026-12-18T13:49:57+07:00",
+  "updated_at_ict": "2026-12-19T14:50:34+07:00",
   "regression_checks": {
-    "provider": "CircleCI",
+    "provider": "GitHub Actions",
     "fast": "every_push",
-    "before_closing": "import_successful_main_circleci_full_receipt_for_tested_tree",
-    "push_command": "python scratch/ci/ticket_gate.py push",
+    "before_closing": "successful_main_full_round_receipt_for_tested_tree_run_attempt",
     "production": "explicit_main_request_after_master_red_ledger",
-    "handoff": "SCAFFOLD_CIRCLECI_REGRESSION_HANDOFF.md",
-    "test_execution": "CircleCI_only",
+    "handoff": "scratch/ci/github/README.md",
+    "test_execution": "GitHub_hosted_Linux_only",
     "fast_groups": 4,
     "full_round_groups": 4,
     "local_tests": false,
@@ -22,13 +21,10 @@
     ],
     "cloud_build": false,
     "historical_prior_code_commit": "e27c09fd",
-    "verified_full_source": "81aaef7ddad5e9a9e61e48c3c60fd64f4252162b",
-    "verified_closure": "d178d74b4c48d91b2efd27300153bcbaf9035ee9",
-    "active_config": ".circleci/config.yml",
+    "active_config": ".github/workflows/scaffold.yml",
     "status_tools": [
-      "CircleCI CLI",
-      "GitHub commit status",
-      "CircleCI workflow artifacts"
+      "GitHub Actions",
+      "GitHub CLI"
     ],
     "browser_required": false,
     "local_lint": false,
@@ -57,19 +53,19 @@
     },
     "full_request": {
       "branch": "main",
-      "parameter": "force_full_run",
-      "alternative_subject": "ci: request isolated Full and ROUND on main",
-      "use_one_trigger_only": true,
-      "deploy_production": false,
-      "run_onprod_livetest": false
+      "event": "workflow_dispatch",
+      "mode": "full",
+      "deploy_production": false
     },
-    "receipt_artifact": "master-red-ledger/full-receipt.json",
+    "receipt_artifact": "full-receipt-<attempt>",
     "disallow": [
       "unproven_Z_zero",
       "symbolic_route_as_built_length",
       "CI_as_visual_approval",
       "cross_run_evidence_rebinding"
-    ]
+    ],
+    "historical_circleci_verified_full_source": "81aaef7ddad5e9a9e61e48c3c60fd64f4252162b",
+    "historical_circleci_verified_closure": "d178d74b4c48d91b2efd27300153bcbaf9035ee9"
   },
   "system_refactor": {
     "status": "IN_PROGRESS",
@@ -1751,8 +1747,50 @@
     }
   ],
   "owner_handoff": {
-    "updated_at_ict": "2026-12-18T13:49:57+07:00",
+    "updated_at_ict": "2026-12-19T14:50:34+07:00",
     "developer_assignment": {
+      "owner": "Codex",
+      "pr": 157,
+      "workspace": "S:/Linux_Work/scaffold_relay",
+      "branch": "relay/muji-close",
+      "remote_branch": "claude/project-thread-g50die",
+      "scope": "MUJI A-D / v2",
+      "acceptance": [
+        "SC-1F-MUJI left and right V1 V2 V3"
+      ],
+      "regression": [
+        "SC-2F-HIP left and right V1 V2 V3"
+      ],
+      "sequence": [
+        "C3 #153",
+        "06b if measured clashes",
+        "D2 #154",
+        "D1 #152",
+        "A3/B1/C1/C2",
+        "A1/D3/D4",
+        "D5",
+        "E1/E2",
+        "KAZE"
+      ],
+      "status": "IN_PROGRESS",
+      "d5": "BLOCKED",
+      "review_required": true,
+      "red": {
+        "sha": "257b06529486dda5de769667df01431f4725ebf2",
+        "run": 50457923678,
+        "attempt": 1,
+        "failed_tests": 10,
+        "muji_missing_z": 570
+      },
+      "candidate": {
+        "sha": "16d1c1d2997f9fafab06651a91db2b3a37e6c7b2",
+        "run": 50461717818,
+        "attempt": 1,
+        "status": "IN_PROGRESS"
+      },
+      "instructions": "src/docs/outputs/ACTIVE_RELAY_BOARD.md#pr157"
+    },
+    "historical_assignment_20261218": {
       "instructions": "src/docs/outputs/muji-relay/TICKET_CLOSEOUT.md",
       "start": "CP1/r03",
       "first_case": "SC-1F-MUJI-left",
@@ -1760,7 +1798,7 @@
       "review_required": true,
       "code_baseline": "962e510c55a6bd9ee2fa565cd5eaf135c801f730"
     },
-    "scope": "RF05_OPEN_REFERENCE_INPUT_138_LEAN_AND_CI_COMPLETE",
+    "scope": "PR157_MUJI_A_D_IN_PROGRESS",
     "implementation_review": {
       "updated_at_ict": "2026-12-18T13:35:35+07:00",
       "scope": "MUJI · CP0–CP13",
