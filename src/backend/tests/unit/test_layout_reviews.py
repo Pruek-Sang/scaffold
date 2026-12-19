@@ -560,8 +560,8 @@ def test_open_discipline_gaps_do_not_replace_the_active_production_design(monkey
     assert not can_promote(gates, preliminary=True)
 
 
-@pytest.mark.parametrize("damage", ["member-index", "swapped", "missing-number"])
-def test_elevations_keep_their_source_view_and_own_number(damage):
+@pytest.mark.parametrize("damage", ["member-index", "swapped", "swapped-cuts", "missing-number"])
+def test_sections_and_elevations_keep_their_source_view_and_own_number(damage):
     from app.services.drawing_review import MUJI_SHEETS
 
     def review(numbers):
@@ -581,6 +581,8 @@ def test_elevations_keep_their_source_view_and_own_number(damage):
         sheets.update({key: "A4-34" for key in sheets if key.startswith("ELEV-")})
     elif damage == "swapped":
         sheets["ELEV-WEST"], sheets["ELEV-EAST"] = sheets["ELEV-EAST"], sheets["ELEV-WEST"]
+    elif damage == "swapped-cuts":
+        sheets["SECTION-A-A"], sheets["SECTION-B-B"] = sheets["SECTION-B-B"], sheets["SECTION-A-A"]
     else:
         sheets["ELEV-EAST"] = ""
     with pytest.raises(ValueError):
