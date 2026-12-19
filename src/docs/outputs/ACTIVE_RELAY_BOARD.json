@@ -1,6 +1,6 @@
 {
   "schema": "scaffold.multi_agent_relay_board/2",
-  "updated_at_ict": "2026-12-19T14:50:34+07:00",
+  "updated_at_ict": "2026-12-19T15:11:00+07:00",
   "regression_checks": {
     "provider": "GitHub Actions",
     "fast": "every_push",
@@ -1747,9 +1747,18 @@
     }
   ],
   "owner_handoff": {
-    "updated_at_ict": "2026-12-19T14:50:34+07:00",
+    "updated_at_ict": "2026-12-19T15:11:00+07:00",
     "developer_assignment": {
       "owner": "Codex",
+      "interim": {
+        "commit": "a5b79a72",
+        "push": 50462952221,
+        "pull_request": 50462956319,
+        "attempt": 1,
+        "result": "BLOCKED",
+        "open": ["A3 roof sheet overflow", "backend static errors", "contradictory scorecard fixture"],
+        "muji_per_run": {"left_points": 156, "right_points": 152, "axes": 28, "pairs": 378, "subtotal_thb": 184767.05, "pending": [36, 4]}
+      },
       "pr": 157,
       "workspace": "S:/Linux_Work/scaffold_relay",
       "branch": "relay/muji-close",
