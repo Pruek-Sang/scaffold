@@ -1297,12 +1297,15 @@ def test_muji_ceiling_reference_requires_the_bound_finish_and_frozen_rate():
 
 def test_muji_two_roofs_reject_overlap_changed_boundaries_and_borrowed_evidence():
     from app.services.calculators.estimate_reference import draft_reference, comparison_snapshot, muji_cover_surfaces
-    from app.services.calculators.roof_geometry import build_roof_edge_trim, solve_rectangular_roof
+    from app.services.calculators.roof_geometry import (
+        build_roof_edge_trim, solve_declared_mono_roof, solve_rectangular_roof,
+    )
 
-    def source(start):
+    def source(start, canopy_solver=solve_rectangular_roof):
         planes, vertices = [], []
         for label, left in (("R1", 0), ("R2-CARPORT", start)):
-            model = solve_rectangular_roof(
+            solver = solve_rectangular_roof if label == "R1" else canopy_solver
+            model = solver(
                 footprint_mm=[(left, 0), (left + 5000, 0), (left + 5000, 4000), (left, 4000)],
                 roof_type="gable" if left == 0 else "mono_pitch", slope_deg=12,
                 eave_elevation_mm=3000, overhang_mm=0)
@@ -1325,6 +1328,17 @@ def test_muji_two_roofs_reject_overlap_changed_boundaries_and_borrowed_evidence(
     book = comparison_snapshot()
     assert draft_reference(book, held, None, spec, {})["key"] == "ROOF"
     assert draft_reference(book, dict(held, source_id="R2-CARPORT"), None, spec, {}) is None
+    # The materialized carport has a declared mono-pitch polygon, even if it is rectangular.
+    mixed = source(5000, solve_declared_mono_roof)
+    assert not muji_cover_surfaces(source(4999, solve_declared_mono_roof))
+    assert set(muji_cover_surfaces(mixed)) == {"R1", "R2-CARPORT"}
+    mixed_spec = dict(spec, architecture_geometry=mixed)
+    for key, roof in muji_cover_surfaces(mixed).items():
+        line = dict(held, source_id=key, geometry_sha256=roof["geometry_sha256"],
+                    net_geometric_area_m2=roof["surface_area_m2"], quantity=round(roof["surface_area_m2"], 3))
+        assert draft_reference(book, line, None, mixed_spec, {})["key"] == "ROOF"
+    mixed["ancillary_geometry"]["roof_planes"][1]["properties"]["solved_geometry"]["inputs"]["slope_deg"] = 5
+    assert not muji_cover_surfaces(mixed)
     assert draft_reference(book, held, None, dict(spec, muji_quantity_review_version=0), {}) is None
     geometry["ancillary_geometry"]["roof_plane_boundary_vertices"][0]["x_m"] += 0.1
     assert not muji_cover_surfaces(geometry)
