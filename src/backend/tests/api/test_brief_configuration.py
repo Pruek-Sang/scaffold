@@ -1526,8 +1526,24 @@ async def test_room_swap_recalculates_the_house_and_swaps_back(
             response = await call("POST", path, json=draft)
         assert response.status_code == 201, response.text
         result = response.json()
+        promotion = result["promotion"]
+        if promotion["status"] == "held":
+            import hashlib
+            import json
+            import os
+            from pathlib import Path
+
+            if os.getenv("GITHUB_ACTIONS") == "true" and os.getenv("RF05_VIEWER_EVIDENCE") == "1":
+                directory = Path(pytestconfig.getoption("xmlpath")).resolve().parent
+                # Only gate codes and one-way finding signatures. Never export raw server errors.
+                report = [
+                    {"code": row["code"], "status": row["status"],
+                     "findings": [hashlib.sha256(str(p).encode()).hexdigest()[:12] for p in row["problems"]]}
+                    for row in promotion["gates"]
+                ]
+                (directory / f"held-{case}-{source['version']}.json").write_text(json.dumps(report), encoding="utf8")
         assert result["run_status"] == "completed", result
-        assert (promotion := result["promotion"])["status"] != "held", promotion
+        assert promotion["status"] != "held", promotion
         promotion = (await call("GET", f"{base}/specs/{result['spec_id']}/layout-promotion")).json()
         assert promotion["status"] == "promoted", promotion
         assert result["version"] == source["version"] + 1 and result["source_spec_id"] == source["id"]
