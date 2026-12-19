@@ -356,7 +356,8 @@
         "tests/unit/test_phase28i_estimate_review.py::test_hip_civil_v2_comparison_needs_the_same_measured_members[concrete]",
         "tests/unit/test_phase28i_estimate_review.py::test_hip_civil_v2_comparison_needs_the_same_measured_members[formwork]",
         "tests/unit/test_phase28i_estimate_review.py::test_hip_sloping_area_needs_six_frozen_faces_and_the_same_export_boundary",
-        "tests/unit/test_phase28i_estimate_review.py::test_hip_wall_quantity_keeps_the_stair_enclosure_without_pricing_it_twice"
+        "tests/unit/test_phase28i_estimate_review.py::test_hip_wall_quantity_keeps_the_stair_enclosure_without_pricing_it_twice",
+        "tests/unit/test_phase28i_estimate_review.py::test_load_center_legacy_replay_accepts_only_the_exact_historical_snapshot"
       ],
       "seconds": {
         "tests/api/test_ai_governance.py": 5.59,

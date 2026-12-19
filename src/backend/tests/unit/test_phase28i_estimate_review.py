@@ -822,6 +822,8 @@ def test_draft_soil_and_three_phase_do_not_invent_site_or_breaker_data():
     apply_preliminary_panel(el, basis)
     panel = el["preliminary_panel"]
     assert panel["remaining_ways"] == 20 and panel["factory_layout"] == "NEEDS_EVIDENCE"
+    assert panel["model"] == "QO3-100EZ24G/SN" and panel["layout"] == "three_phase_main_breaker_24_ways"
+    assert panel["main_protection"] == "NEEDS_EVIDENCE" and el["main_breaker_a"] == 63
     assert panel["mounting_center_height_m"] == 1.5 and panel["working_clearance_mm"]["depth"] == 1000
     assert "service_equipment" not in el and el["panel_basis"]["usable_ways"] == 24
     assert "way_layout" not in el.pop("panel_basis")
@@ -1231,3 +1233,23 @@ def test_hip_sloping_area_needs_six_frozen_faces_and_the_same_export_boundary():
     body["ancillary_geometry"]["roof_planes"].pop()
     solved["faces"][0]["surface_area_m2"] += 1
     assert roof_area()["quantity"] is None
+
+
+def test_load_center_legacy_replay_accepts_only_the_exact_historical_snapshot():
+    from copy import deepcopy
+    from app.services.calculators.estimate_reference import preliminary_basis, matches_saved_basis
+
+    current = preliminary_basis("central_bkk", "three_phase_load_center")
+    assert matches_saved_basis(current)
+    assert "www.se.com/" in current["panel"]["manufacturer_source"]
+    old = deepcopy(current)
+    old["panel"].pop("manufacturer_source")
+    assert not matches_saved_basis(old)
+    old["panel"]["panel_layout"] = "three_phase_main_lug_24_ways"
+    assert matches_saved_basis(old)
+    assert old["panel"]["panel_layout"] == "three_phase_main_lug_24_ways"
+    old["panel"]["bus_rating_a"] = 125
+    assert not matches_saved_basis(old)
+    current["panel"]["dimensions_mm"]["width"] += 1
+    assert not matches_saved_basis(current)
+    assert not matches_saved_basis({"region": {}})
