@@ -470,6 +470,9 @@ async def _materialize_mep_results(
 
         if generator_input.spec_json["sanitary_route_design_version"] != ROUTE_DESIGN_VERSION:
             raise ValueError("Unknown pipe route design revision")
+        if (sanitary.get("pipe_routes") or sanitary.get("route_measurements") or sanitary.get("riser_zones")
+                or (sanitary.get("route_constraints") or {}).get("wastewater_terminal")):
+            raise ValueError("A draft route cannot replace existing pipe design inputs")
         # The pipes are designed around the same bodies that the 3D model and the IFC show.
         scene = compile_bim_3d_scene(
             design_run_id=str(design_run.id), project_name="", project_code="",

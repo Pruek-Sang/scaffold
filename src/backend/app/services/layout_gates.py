@@ -313,6 +313,7 @@ async def _structure(db: AsyncSession, context: GateContext) -> list[str]:
 def viewer_problems(context: GateContext, scene: dict[str, Any], viewer: dict[str, Any]) -> list[str]:
     """Inspect the serialized geometry the browser consumes, scoped to this exact draft."""
     from collections import Counter
+    import math
 
     if context.run is None:
         return ["No draft run for the viewer"]
@@ -327,15 +328,33 @@ def viewer_problems(context: GateContext, scene: dict[str, Any], viewer: dict[st
         return ["Viewer room inventory differs from the draft"]
     surfaces = viewer.get("surfaces") or {}
     if (not surfaces or not any(name.startswith("roof/") for name in surfaces)
-            or any(not coords or len(coords) % 9 for coords in surfaces.values())):
+            or any(not coords or len(coords) % 9 or not all(
+                type(v) in (int, float) and math.isfinite(v) for v in coords
+            ) for coords in surfaces.values())):
         return ["Missing or incomplete viewer surfaces"]
     if not viewer.get("storeys") or {s["id"] for s in viewer["storeys"]} != {str(f["id"]) for f in geometry["floors"]}:
         return ["Viewer storeys differ from the draft"]
-    visible = {row["id"] for ranges in viewer["element_ranges"].values() for row in ranges if row["count"] > 0}
+    visible = set()
+    for name, ranges in viewer["element_ranges"].items():
+        end = 0
+        for row in ranges:
+            start, count = row["start"], row["count"]
+            if (type(start) is not int or type(count) is not int or start < end or count <= 0
+                    or (start + count) * 9 > len(surfaces.get(name, []))):
+                return ["Viewer element range is outside the rendered triangles"]
+            end = start + count
+            if name.startswith("roof/"):
+                visible.add(row["id"])
     if any(p["id"] not in visible for p in scene.get("roof_details") or []):
         return ["A drafted roof component is missing from the viewer"]
-    axes = {p["id"] for p in viewer["layers"]["xyz"] + viewer["layers"]["xy"]}
-    if not axes or axes != {p["id"] for p in scene["sanitary"]["pipes"]}:
+    axes = viewer["layers"]["xyz"] + viewer["layers"]["xy"]
+    pipes = {p["id"]: p for p in scene["sanitary"]["pipes"]}
+    if (not axes or len(pipes) != len(scene["sanitary"]["pipes"])
+            or Counter(p["id"] for p in axes) != Counter(pipes.keys())
+            or any(p["points"] != [list(pt) for pt in pipes[p["id"]]["points"]]
+                   or p["basis"] != pipes[p["id"]]["basis"] for p in axes)
+            or any((p["basis"] == "source_xyz_centerline") != (layer == "xyz")
+                   for layer in ("xyz", "xy") for p in viewer["layers"][layer])):
         return ["Viewer pipes differ from the draft"]
     return []
 

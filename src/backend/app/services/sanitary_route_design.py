@@ -427,6 +427,8 @@ def _design(
     router = _Router(scene, panel)
     by_class = {kind: [s for s in model.segments if s.system_class in kinds] for kind, kinds in {
         "drain": {"drain", "soil", "waste"}, "vent": {"vent"}, "supply": {"supply"}}.items()}
+    if sum(map(len, by_class.values())) != len(model.segments):
+        raise NoRoute("The draft includes an unsupported pipe system")
     mains = [s for s in by_class["drain"] if s.fixture_id is None]
     if len(mains) != 1 or any(s.fixture_id is None for s in (*by_class["vent"], *by_class["supply"])):
         raise NoRoute("The draft has no single drain main")
