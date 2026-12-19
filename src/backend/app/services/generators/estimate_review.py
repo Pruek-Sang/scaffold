@@ -151,8 +151,26 @@ def _scope(data: GeneratorInput, source: list[dict[str, Any]]) -> list[dict[str,
     if not geometry:
         add("geometry", "ข้อมูลรูปทรง", "ยังไม่มีแบบตรึงรุ่นสำหรับตรวจปริมาณ")
     types = {r.get("kind") for r in source}
+    draft = geometry.get("roof_draft_design_basis")
+    measured_walls: set[str] = set()
+    if draft and walls:
+        from app.services.calculators.wall_surface_takeoff import wall_surface_takeoff
+        from app.services.generators.base import required_generator_lineage
+
+        missing_type = {str(w["id"]) for w in walls if not w.get("wall_type_code") and w.get("thickness_m")}
+        takeoff = wall_surface_takeoff(geometry, lineage=required_generator_lineage(data))
+        for assembly in takeoff["wall_assembly_volumes"]:
+            ids = set(assembly["wall_ids"])
+            volume = assembly["net_volume_m3"]
+            if (ids and ids <= missing_type and not assembly["findings"] and volume and volume > 0
+                    and not any(r.get("kind") == "wall_type" for r in source)):
+                add(f"wall_volume.{assembly['floor_id']}", f"ผนังสุทธิทั้งชั้น {assembly['floor_number']}",
+                    "รวมผนังร่วม หักช่องเปิดตามแบบแล้ว รอชนิดวัสดุและวิธีตีราคางานก่อ แยกจากงานผิว",
+                    "REVIEW", volume, "m3")
+                rows[-1]["source_ids"] = sorted(ids)
+                measured_walls.update(ids)
     for wall in walls:
-        if not (wall.get("wall_type_code") and wall.get("thickness_m")):
+        if str(wall.get("id")) not in measured_walls and not (wall.get("wall_type_code") and wall.get("thickness_m")):
             add(str(wall.get("id") or ""), "ผนังก่อ", "รอชนิดและความหนาผนัง ตรวจแนวร่วมและหักช่องเปิดครั้งเดียว")
     covered_walls = {
         str(wall_id) for row in source if row.get("kind") == "wall_type"
@@ -200,6 +218,41 @@ def _scope(data: GeneratorInput, source: list[dict[str, Any]]) -> list[dict[str,
                         "REVIEW", length, "m")
                     if fascia:
                         rows[-1]["comparison"] = fascia
+        if draft:
+            from app.services.calculators.roof_drainage_draft import without_verified_eave_drainage
+
+            without_verified_eave_drainage(geometry)
+            for plane in anc["roof_planes"]:
+                identity, part = str(plane["id"]), plane["properties"]
+                roof_name = plane["plane_label"]
+                design = part.get("draft_design")
+                if design and "roof_framing" not in types:
+                    add(f"frame.{identity}", f"โครงหลังคา {roof_name}",
+                        "น้ำหนักหน้าตัดตามแนวร่าง รวมจำนวนชั้นเหล็ก รอตรวจจุดต่อ จุดรองรับ และเศษ",
+                        "REVIEW", design["steel_kg"], "kg")
+                    rows[-1]["source_ids"] = [m["id"] for m in design["members"]]
+                if design and not soffit and "soffit" not in types and design["footprint"]["corners_mm"]:
+                    add(f"soffit.{identity}", f"ฝ้าชายคา {roof_name}",
+                        "พื้นที่ฉายพ้นขอบอาคาร รอตรวจแนวซ้อนและวัสดุติดตั้ง แยกจากฝ้าห้อง",
+                        "REVIEW", design["soffit"]["plan_area_m2"], "m2")
+                if "roof_drainage" not in types:
+                    net = part["drainage_hydraulics"]["conveyance"]
+                    for title, paths in (("รางน้ำ", part["drainage_layout"]["gutters"]),
+                                         ("ท่อฝน", net["run_paths"])):
+                        grades = {g["id"]: g["endpoint_z_mm"] for g in net["gutter_grades"]}
+                        for path in paths:
+                            points = path["points_mm"]
+                            if path["id"] in grades:
+                                points = [[*p, z] for p, z in zip(points, grades[path["id"]], strict=True)]
+                            length = math.fsum(math.dist(a, b) for a, b in zip(points, points[1:]))
+                            add(f"rain.{identity}.{path['id']}", f"{title} {roof_name} {path['id']}",
+                                "แนวสามมิติจากแบบร่าง รอตรวจข้อต่อ วิธีติดตั้งและจุดระบายก่อนสั่งซื้อ",
+                                "REVIEW", round(length / 1000, 3), "m")
+            types.add("roof_drainage")
+            if not draft["unresolved"]:
+                types.add("roof_framing")
+                if all(p["properties"]["draft_design"]["footprint"]["corners_mm"] for p in anc["roof_planes"]):
+                    types.add("soffit")
         for key, label, note in [
             ("fascia", "เชิงชาย", "ตรวจแนวขอบและรายละเอียดติดตั้ง"),
             ("soffit", "ฝ้าชายคา", "ต้องแยกจากฝ้าในห้อง"),

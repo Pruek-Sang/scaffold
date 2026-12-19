@@ -327,6 +327,16 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         assert not review["conflicts"] and not review["unmatched_ids"]
         assert all(row["amount"] is None and row["price_class"] for row in review["pending"])
         counts = review["pending_breakdown"]
+        workbook = _workbook_values(files["BOQ-ARCH"])
+        for i, pending in enumerate(review["pending"], 1):
+            row = json.loads(workbook[f"ขอบเขตงาน.{i}"])
+            for key in ("ref", "status", "reason", "quantity", "unit", "amount", "price_class"):
+                assert row[key] == pending[key], (i, key)
+        if directory:
+            (directory / f"scope-{case}.json").write_text(json.dumps({
+                "run": run_id, "spec": viewer["lineage"]["spec_id"], "project": str(project),
+                "pending": review["pending"], "scope": review["scope"], "counts": counts,
+            }, ensure_ascii=False), encoding="utf8")
         assert len(gaps) == counts["measured"]
         assert len({row["ref"] for row in review["pending"]}) == len(gaps) + counts["finishes"] == review["pending_count"]
         return (f"{len(boq['items'])} priced, {len(gaps)} measured + {counts['finishes']} finish lines "
