@@ -7,11 +7,15 @@ import json
 from typing import Any
 from zipfile import ZipFile
 
-MUJI_SHEETS = {"E1-01", "A2-01", "A2-04", "A2-06", "A3-01", "A3-02", "A4-01", "A4-02", "A4-03", "A4-04"}
+MUJI_SHEETS = {
+    "E-SLD": "E1-01", "SITE-PLAN": "A2-01", "RCP-F1": "A2-04", "ROOF-PLAN": "A2-06",
+    "SECTION-A-A": "A3-01", "SECTION-B-B": "A3-02",
+    "ELEV-SOUTH": "A4-01", "ELEV-NORTH": "A4-02", "ELEV-WEST": "A4-03", "ELEV-EAST": "A4-04",
+}
 SCORECARDS = "proofs/drawing_sheet_scorecards.json"
 
 
-def open_sheets(package: bytes, *, expected: set[str] | None = None) -> dict[str, list[str]]:
+def open_sheets(package: bytes, *, expected: set[str] | dict[str, str] | None = None) -> dict[str, list[str]]:
     """Return every sheet that fails its semantic review, with the criteria it fails."""
     with ZipFile(io.BytesIO(package)) as archive:
         report = json.loads(archive.read(SCORECARDS))
@@ -21,7 +25,10 @@ def open_sheets(package: bytes, *, expected: set[str] | None = None) -> dict[str
     names = [card.get("layout_name") for card in cards]
     if not all(names) or len(set(names)) != len(names):
         raise ValueError("Missing or duplicate sheet identity")
-    if expected is not None and {c.get("sheet_number") or c["layout_name"] for c in cards} != expected:
+    if isinstance(expected, dict):
+        if {c["layout_name"]: c.get("sheet_number") for c in cards} != expected:
+            raise ValueError("Sheet numbers do not match the expected source views")
+    elif expected is not None and {c.get("sheet_number") or c["layout_name"] for c in cards} != expected:
         raise ValueError("The reviewed sheets differ from the expected inventory")
     if expected is not None and len(cards) != len(expected):
         raise ValueError("Duplicate sheet number")

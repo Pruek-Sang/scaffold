@@ -473,7 +473,8 @@ def _draw_projected_roof_member_axis(
         f"source_path={ROOF_STRUCTURE_SOURCE_PATH}.members[{index}]",
         "projection_status=axis_cut_only" if marker == SECTION_AXIS_MARKER else "projection_status=hidden_reference",
         f"direction={layout_name.removeprefix('ELEV-')}" if marker == ELEVATION_AXIS_MARKER else "",
-        "source_status=explicit_design_input", audit_tag,
+        ("source_status=derived_preliminary" if structure.members[index].evidence_ref.startswith("draft_design:")
+         else "source_status=explicit_design_input"), audit_tag,
     ))
 
 
@@ -1226,7 +1227,7 @@ def draw_elevation_views(
     views: list[ArchitecturalSheetView] = []
     cursor_x = offset_x
 
-    for index, facade in enumerate(facades, start=1):
+    for elevation_index, facade in enumerate(facades, start=1):
         direction = facade.direction
         view_axis = "x" if facade.axis == 0 else "y"
         title_text = facade.title(front_orientation, orientation_frame=frame)
@@ -1612,7 +1613,7 @@ def draw_elevation_views(
             ArchitecturalSheetView(
                 layout_name=f"ELEV-{direction}",
                 drawing_title=title_text,
-                sheet_number=f"A4-{index:02d}",
+                sheet_number=f"A4-{elevation_index:02d}",
                 bounds=(
                     min(cursor_x - 700.0, actual_bounds.extmin.x),
                     min(offset_y - 700.0, actual_bounds.extmin.y),
