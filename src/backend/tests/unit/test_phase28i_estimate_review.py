@@ -1437,6 +1437,7 @@ def test_public_reference_does_not_promote_mismatched_circuits_or_joint_dimensio
         assert not comparable_codes(row, {"required_protection": {**protection, **change}})
     assert not comparable_codes({**row, "amount": 0}, {"required_protection": protection})
     assert not comparable_codes({**row, "unit": "kg"}, {"required_protection": protection})
+    assert not comparable_codes({**row, "regional_reference": {"code": ["ELEC-RCBO-DIN"]}}, {})
     assert not comparable_codes({**row, "regional_reference": None}, {"kind": "wall_head_joint"})
     assert not comparable_codes({**row, "regional_reference": {"code": "STR-DB12-SD40"}}, {})
 

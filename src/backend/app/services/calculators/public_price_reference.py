@@ -109,6 +109,8 @@ def comparable_codes(row: dict[str, Any], source: dict[str, Any]) -> list[str]:
     if row.get("status") != "UNPRICED" or row.get("amount") is not None:
         return []
     code = (row.get("regional_reference") or {}).get("code")
+    if not isinstance(code, str):
+        return []
     if code == "ELEC-RCBO-DIN" and row["unit"] == "each" and row["quantity"] == 1:
         protection = source.get("required_protection")
         if protection == {"rating_a": 16, "poles": 1, "ic_ka": 6, "type": "RCBO 30mA", "requires_rcd": True}:
