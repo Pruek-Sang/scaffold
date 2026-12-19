@@ -246,6 +246,12 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             net = read_eave_hydraulic_evidence(geometry)[plane["id"]]
             assert not net["passes"] and not net["shortfalls"]
             assert len(net["missing"]["receiver_ratings"]) == 6
+            with _pdf(files["A7"]) as sheet:
+                overview = sheet[0].get_text()
+                report = " ".join(" ".join(p.get_text().split()) for p in sheet)
+                for outlet in plane["properties"]["drainage_layout"]["outlets"]:
+                    assert outlet["id"] in overview and f'{outlet["id"]}: DIA' in report
+                assert "OVERFLOW ROUTE UNVERIFIED" in report and report.count("UNRATED") == 6
             details_by_kind = Counter(p["kind"] for p in details)
             assert details_by_kind["rain_gutter"] == details_by_kind["rain_pit"] == 6
             assert details_by_kind["rain_pipe"] >= 12
