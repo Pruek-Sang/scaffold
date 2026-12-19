@@ -1158,7 +1158,7 @@ def test_hip_wall_quantity_keeps_the_stair_enclosure_without_pricing_it_twice():
     wall = dict(id="a", room_id="a", floor_id="f", start_x_m=0, start_y_m=0, end_x_m=4, end_y_m=0,
                 height_m=3, thickness_m=.15, adjacent_wall_segment_id="b")
     other = dict(wall, id="b", room_id="b", start_x_m=4, end_x_m=0, adjacent_wall_segment_id="a")
-    stair = dict(wall, id="stair", wall_type_code="stairwell_exterior_enclosure",
+    stair = dict(wall, id="wall-stair-f", wall_type_code="stairwell_exterior_enclosure",
                  start_y_m=5, end_y_m=5, adjacent_wall_segment_id=None)
     door = dict(id="door", wall_segment_id="a", floor_id="f", room_id="a", width_m=1, height_m=2,
                 position_along_wall_m=1, sill_height_m=0)
@@ -1175,9 +1175,12 @@ def test_hip_wall_quantity_keeps_the_stair_enclosure_without_pricing_it_twice():
     row, = volumes([])
     assert row["quantity"] == pytest.approx((4 * 3 * 2 - 2) * .15)
     assert row["status"] == "REVIEW" and row["unit"] == "m3" and row["amount"] is None
-    assert row["source_ids"] == ["a", "b", "stair"]
+    assert row["source_ids"] == ["a", "b", "wall-stair-f"]
     assert not any(r["ref"] in row["source_ids"] for r in _scope(data, []))
-    assert not volumes([dict(kind="wall_type", quantity_source_ids=["stair"])])
+    # The single-storey fixture has a separate stair scope entry, not a wall source.
+    stairs, = [r for r in _scope(data, []) if r["ref"] == "stair"]
+    assert stairs["status"] == "NOT_APPLICABLE" and stairs["amount"] is None
+    assert not volumes([dict(kind="wall_type", quantity_source_ids=["wall-stair-f"])])
     stair["wall_type_code"] = "different_product"
     assert not volumes([])
     stair["wall_type_code"] = "stairwell_exterior_enclosure"
