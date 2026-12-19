@@ -141,7 +141,9 @@ def eave_comparisons(
 def muji_cover_surfaces(geometry: dict[str, Any]) -> dict[str, dict[str, Any]]:
     """Rebuild both sloping surfaces and reject ambiguous joins or missing quantity evidence."""
     from app.services.calculators.preliminary_ceiling_catalog import _roof_overhead
-    from app.services.calculators.roof_geometry import solve_rectangular_roof, validate_roof_edge_trim
+    from app.services.calculators.roof_geometry import (
+        DECLARED_MONO_SOLVER_ID, SOLVER_ID, validate_roof_edge_trim,
+    )
 
     try:
         anc = geometry["ancillary_geometry"]
@@ -158,9 +160,11 @@ def muji_cover_surfaces(geometry: dict[str, Any]) -> dict[str, dict[str, Any]]:
         for plane, (_, model, ref) in zip(planes, regions, strict=True):
             key = plane["id"]
             family = "gable" if plane["plane_label"] == "R1" else "mono_pitch"
+            allowed = (SOLVER_ID,) if family == "gable" else (SOLVER_ID, DECLARED_MONO_SOLVER_ID)
             if (key in verified or ref["source_id"] != key or model["roof_family"] != family
-                    or model != solve_rectangular_roof(roof_type=family, **model["inputs"])):
+                    or model["solver_id"] not in allowed):
                 return {}
+            # Edge trim rebuilds the full roof using its recorded solver and checks all faces.
             validate_roof_edge_trim(plane["properties"]["edge_trim"], model)
             verified[key] = model
         return verified
