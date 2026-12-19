@@ -233,3 +233,30 @@ def test_supply_cannot_join_a_drain_at_a_shared_vertex():
     ]}
     report = review_routes(scene, None)
     assert not report["joints"] and any(row["kind"] == "pipe" for row in report["clashes"])
+
+
+def test_sloped_rafter_clearance_uses_the_profile_at_each_station():
+    from app.services.bim_lapin.pipe_route_review import body_distance, route_solids
+
+    scene = {"roof_details": [{
+        "id": "R1", "kind": "roof_member", "origin_m": [1, 2, 0], "direction_xy": [0, 1],
+        "width_m": 0.1, "profile_sz_m": [[0, 2], [2, 4], [2, 4.2], [0, 2.2]],
+    }]}
+    body, = route_solids(scene, None)
+    assert body_distance((1.05, 3, 2.2), (1.05, 3, 2.5), body)[0] == pytest.approx(0.5 / 2**0.5)
+    gap, p, q = body_distance((1.05, 3, 2.2), (1.05, 3, 3.1), body)
+    assert gap == 0 and p == q and p[0] == pytest.approx(1.05) and 3.0 <= p[2] <= 3.1
+    assert body_distance((1.3, 3, 2.2), (1.3, 3, 3.1), body)[0] == pytest.approx(0.2)
+
+
+def test_downpipe_radius_counts_in_rainwater_clearance():
+    from app.services.bim_lapin.pipe_route_review import body_distance, route_solids
+
+    scene = {"roof_details": [{
+        "id": "D1", "kind": "rain_pipe", "origin_m": [1, 2, 3], "direction": [0, 0, -1],
+        "length_m": 3, "radius_m": 0.05,
+    }]}
+    body, = route_solids(scene, None)
+    gap, p, q = body_distance((1.1, 1, 2), (1.1, 3, 2), body)
+    assert gap == pytest.approx(0.05)
+    assert p == pytest.approx((1.1, 2, 2)) and q == pytest.approx((1.05, 2, 2))
