@@ -25,8 +25,26 @@ def _capture_hip_route_diagnostics(monkeypatch, pytestconfig):
         return
     from app.services import sanitary_route_design as routing
 
+    from app.api import design_runs as runs
+
     original = routing.design_routes
+    execute = runs.execute_design_run
     directory = Path(pytestconfig.getoption("xmlpath")).resolve().parent
+
+    async def trace_design(*args, **kwargs):
+        # HTTP failure envelopes hide the calculation site. Never copy payloads or locals.
+        import traceback
+
+        try:
+            return await execute(*args, **kwargs)
+        except Exception as exc:
+            frames = [(Path(row.filename).name, row.lineno) for row in traceback.extract_tb(exc.__traceback__)]
+            (directory / f"design-findings-{uuid4()}.json").write_text(
+                json.dumps({"exception": type(exc).__name__, "frames": frames}), encoding="utf8",
+            )
+            raise
+
+    monkeypatch.setattr(runs, "execute_design_run", trace_design)
 
     def observe(model, scene, panel=None):
         if scene.get("sanitary_route_design_version") != routing.HIP_VERSION:
