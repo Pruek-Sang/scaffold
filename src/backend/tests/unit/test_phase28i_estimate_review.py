@@ -1153,6 +1153,9 @@ def test_hip_civil_v2_comparison_needs_the_same_measured_members(kind, category,
                   unit=unit, quantity=2.25, quantity_source_ids=["A:1", "B:2"])
     held = dict(source, unpriced=True, source_ids=source["quantity_source_ids"])
     assert regional_reference(held, source, snapshot, {}, None) is None
+    muji = dict(snapshot, muji_quantity_review_version=1)
+    assert regional_reference(held, source, muji, {}, None)["code"] == expected
+    assert regional_reference(dict(held, source_ids=["B:2"]), source, muji, {}, None) is None
     spec = dict(snapshot, hip_quantity_review_version=1)
     basis = regional_reference(held, source, spec, {}, None)
     assert basis["status"] == "REFERENCE_ONLY" and basis["code"] == expected
@@ -1269,3 +1272,60 @@ def test_load_center_legacy_replay_accepts_only_the_exact_historical_snapshot():
     current["panel"]["dimensions_mm"]["width"] += 1
     assert not matches_saved_basis(current)
     assert not matches_saved_basis({"region": {}})
+
+
+def test_muji_ceiling_reference_requires_the_bound_finish_and_frozen_rate():
+    from app.services.calculators.estimate_reference import regional_reference, regional_snapshot
+
+    for code, rate in (("ARCH-CEIL-GYP9", 415), ("ARCH-SOFFIT-V3", 500)):
+        item = dict(quantity_evidence_id="boq.ceiling.c", discipline="architecture", section="ceiling_finish",
+                    kind="ceiling_finish", catalog_code=code, unit="m2", quantity=2.5, quantity_source_ids=["c"])
+        held = dict(item, source_ids=["c"], unpriced=True)
+        old = {"regional_cost_reference": regional_snapshot()}
+        spec = dict(old, muji_quantity_review_version=1,
+                    architecture={"ceiling_finishes": [dict(finish_id="c", material_ref=code)]})
+        assert regional_reference(held, item, old, {}, None) is None
+        result = regional_reference(held, item, spec, {}, None)
+        assert result["code"] == code and result["totals"]["central_bkk"] == rate * 2.5
+        for change in (dict(source_ids=[]), dict(quantity=2), dict(unit="m"), dict(catalog_code="other"),
+                       dict(quantity_evidence_id="boq.ceiling.x"), dict(unit_price_thb=0)):
+            assert regional_reference(dict(held, **change), item, spec, {}, None) is None
+        assert regional_reference(held, item, dict(spec, architecture={}), {}, None) is None
+        assert regional_reference(held, dict(item, quantity_source_ids=["d"]), spec, {}, None) is None
+        assert regional_reference(held, item, dict(spec, engineer_overrides={"x": True}), {}, None) is None
+
+
+def test_muji_two_roofs_reject_overlap_changed_boundaries_and_borrowed_evidence():
+    from app.services.calculators.estimate_reference import draft_reference, comparison_snapshot, muji_cover_surfaces
+    from app.services.calculators.roof_geometry import build_roof_edge_trim, solve_rectangular_roof
+
+    def source(start):
+        planes, vertices = [], []
+        for label, left in (("R1", 0), ("R2-CARPORT", start)):
+            model = solve_rectangular_roof(
+                footprint_mm=[(left, 0), (left + 5000, 0), (left + 5000, 4000), (left, 4000)],
+                roof_type="gable" if left == 0 else "mono_pitch", slope_deg=12,
+                eave_elevation_mm=3000, overhang_mm=0)
+            trim = build_roof_edge_trim(model, fascia_drop_mm=200, source_status="profile_default")
+            planes.append(dict(id=label, plane_label=label, floor_id="f", source_spec_id="s", status="preliminary",
+                               material="metal_sheet", properties={"solved_geometry": model, "edge_trim": trim}))
+            vertices.extend(dict(roof_plane_id=label, vertex_order=i, x_m=x/1000, y_m=y/1000, z_m=z/1000)
+                            for i, (x, y, z) in enumerate(model["boundary_mm"]))
+        return dict(spec_id="s", ancillary_geometry=dict(roof_planes=planes, roof_plane_boundary_vertices=vertices))
+
+    geometry = source(5000)
+    spec = dict(muji_quantity_review_version=1, architecture_geometry=geometry)
+    assert muji_cover_surfaces(source(4999)) == {}
+    surfaces = muji_cover_surfaces(geometry)
+    assert set(surfaces) == {"R1", "R2-CARPORT"}
+    model = surfaces["R1"]
+    held = dict(section="roof_covering", source_id="R1", geometry_sha256=model["geometry_sha256"],
+                net_geometric_area_m2=model["surface_area_m2"], quantity=round(model["surface_area_m2"], 3),
+                unit="m2", unpriced=True, material_ref="metal_sheet")
+    book = comparison_snapshot()
+    assert draft_reference(book, held, None, spec, {})["key"] == "ROOF"
+    assert draft_reference(book, dict(held, source_id="R2-CARPORT"), None, spec, {}) is None
+    assert draft_reference(book, held, None, dict(spec, muji_quantity_review_version=0), {}) is None
+    geometry["ancillary_geometry"]["roof_plane_boundary_vertices"][0]["x_m"] += 0.1
+    assert not muji_cover_surfaces(geometry)
+    assert draft_reference(book, held, None, spec, {}) is None

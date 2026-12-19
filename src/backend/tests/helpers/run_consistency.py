@@ -343,7 +343,7 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         assert not problems, problems
         assert not review["conflicts"] and not review["unmatched_ids"]
         assert all(row["amount"] is None and row["price_class"] for row in review["pending"])
-        if case.startswith("hip"):
+        if case.startswith(("hip", "muji")):
             civil_refs = {r["ref"]: r for r in review["pending"] if r["ref"].startswith("boq.civil_v2.")}
             for key, row in civil_refs.items():
                 expected_code = ("STR-CONC-240" if ".concrete." in key else
@@ -352,8 +352,22 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                     assert row["price_class"] == "CENTRAL_REFERENCE" and row["amount"] is None
                     assert row["regional_reference"]["code"] == expected_code
                     assert row["regional_reference"]["unit"] == row["unit"]
-            assert len([key for key in civil_refs if ".concrete." in key]) == 6
+            assert len([key for key in civil_refs if ".concrete." in key]) == (6 if case.startswith("hip") else 5)
             assert "boq.civil_v2.formwork.grade_beam" in civil_refs
+        if case.startswith("muji"):
+            cover, = [r for r in review["scope"] if r["ref"] == "roof_net"]
+            planes = geometry["ancillary_geometry"]["roof_planes"]
+            surfaces = {p["id"]: p["properties"]["solved_geometry"] for p in planes}
+            assert len(surfaces) == 2 and cover["amount"] is None and cover["status"] == "REVIEW"
+            assert cover["quantity"] == pytest.approx(sum(m["surface_area_m2"] for m in surfaces.values()))
+            assert set(cover["source_ids"]) == {f"{k}:{face['id']}" for k, m in surfaces.items() for face in m["faces"]}
+            ceilings = {r["quantity_evidence_id"]: r["catalog_code"] for r in calculations["boq"]["items"]
+                        if r.get("kind") == "ceiling_finish"}
+            assert len(ceilings) == 10
+            for row in review["pending"]:
+                if row["ref"] in ceilings or row["ref"].startswith("finish.roof."):
+                    assert row["regional_reference"]["code"] == ceilings.get(row["ref"], "ARCH-ROOF-MS40")
+                    assert row["regional_reference"]["unit"] == row["unit"] == "m2"
         if case.startswith("hip"):
             from app.services.calculators.wall_surface_takeoff import wall_surface_takeoff
 
@@ -416,7 +430,7 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         listed, open_lines = Decimal(0), 0
         for code in BOQ_CODES:
             book = load_workbook(io.BytesIO(files[code]), data_only=True)
-            if code == "BOQ-CONC" and case.startswith("hip"):
+            if code == "BOQ-CONC" and case.startswith(("hip", "muji")):
                 # Read the actual workbook cache, with material, labour and all six region columns.
                 regions = ("central_bkk", "north", "northeast", "east", "west", "south")
                 expected = []
@@ -427,7 +441,7 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                                          *(ref["totals"][k] for k in regions)))
                 actual = [(row[1], row[2], *row[4:12]) for row in book["ราคากลาง 6 ภาค"].values
                           if str(row[1]).startswith("STR-")]
-                assert len(expected) == 11 and sorted(actual) == sorted(expected)
+                assert len(expected) == (11 if case.startswith("hip") else 10) and sorted(actual) == sorted(expected)
             for row in book[PR4].values:
                 if type(row[0]) is not int:
                     continue
