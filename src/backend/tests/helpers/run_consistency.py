@@ -658,6 +658,7 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                     number = panel["panel_id"]
                     mark = f"{number} / DOOR SWING"
                     assert mark in sheet.get_text() and mark in owner[0].get_text()
+                    assert any(w[4] == number and w[0] < sheet.rect.width * .46 for w in sheet.get_text("words"))
                     assert sum(mark in page.get_text() for page in drawings) == 1
                     scale_match = re.search(r"SCALE\s+1:(\d+)", sheet.get_text())
                     assert scale_match
