@@ -1,6 +1,6 @@
 {
   "schema": "scaffold.multi_agent_relay_board/2",
-  "updated_at_ict": "2026-12-20T01:24:51+07:00",
+  "updated_at_ict": "2026-12-20T02:17:36+07:00",
   "regression_checks": {
     "provider": "GitHub Actions",
     "fast": "every_push",
@@ -1884,7 +1884,7 @@
         "terrace_red": {"head": "1a1cd4da", "workflow": 50474601170, "attempt": 1,
                         "job": 155743151131, "case": "hip-left", "room": "TERR-02",
                         "missing": ["L-C-04-1", "L-C-04-4", "L-C-04-6"]},
-        "updated_at_ict": "2026-12-20T01:24:51+07:00",
+        "updated_at_ict": "2026-12-20T02:17:36+07:00",
         "scope": "MUJI and HIP both hands, CAD PDF and owner BOQ reconciliation. Claude retains 3D.",
         "document_followup": {
           "changes": ["fd93388c", "c5587bde", "7a91ddb3", "bf9f2ea6"],
@@ -1975,7 +1975,8 @@
               "details": "S:\\SCAFFOLD-Tools\\PR157_CODEX_20261219\\50507244115\\DRAWING_SOURCES.html"
             }
           },
-          "status_at_commit": "SCOPED_PASS_WORKFLOW_BLOCKED",
+          "hip_cad_followup": {"head": "f39fd1f95f22ebbebf36307a4972154d75a31a1e", "push": 50526406776, "pr": 50526410794, "status": "BLOCKED_RECHECK_CORRECTIONS", "engineer_approved": false, "construction_release": false, "correction": "eaedafcf", "hip_left_preliminary": {"axes": 106, "door_window_profiles": 24, "branch_slots": 21, "sld_source": "PASS"}, "checked_at_ict": "2026-12-20T02:17:36+07:00"},
+          "status_at_commit": "BLOCKED_RECHECK_CORRECTIONS",
           "installation_verified": false,
           "engineering_release": false
         },
