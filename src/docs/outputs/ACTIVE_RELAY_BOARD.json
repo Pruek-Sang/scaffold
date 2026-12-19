@@ -1,6 +1,6 @@
 {
   "schema": "scaffold.multi_agent_relay_board/2",
-  "updated_at_ict": "2026-12-19T22:50:00+07:00",
+  "updated_at_ict": "2026-12-20T00:24:52+07:00",
   "regression_checks": {
     "provider": "GitHub Actions",
     "fast": "every_push",
@@ -1884,7 +1884,7 @@
         "terrace_red": {"head": "1a1cd4da", "workflow": 50474601170, "attempt": 1,
                         "job": 155743151131, "case": "hip-left", "room": "TERR-02",
                         "missing": ["L-C-04-1", "L-C-04-4", "L-C-04-6"]},
-        "updated_at_ict": "2026-12-19T22:50:00+07:00",
+        "updated_at_ict": "2026-12-20T00:24:52+07:00",
         "scope": "MUJI and HIP both hands, CAD PDF and owner BOQ reconciliation. Claude retains 3D.",
         "document_followup": {
           "changes": ["fd93388c", "c5587bde", "7a91ddb3", "bf9f2ea6"],
@@ -1905,6 +1905,32 @@
             "index": "S:/SCAFFOLD-Tools/PR157_CODEX_20261219/50501632780/INDEX.html"
           },
           "summary_alignment": ["90dccc7e", "9ec4dc48"],
+          "fy2570_integration": {
+            "code": "028ae846",
+            "tests": "89632c31",
+            "gate": "PRICE-PUBLIC",
+            "scope": "new fixed-frame-1217-v1 MUJI + HIP only",
+            "status": "PENDING_HOSTED_RECEIPT",
+            "payable": false,
+            "book_id": "02630ff2-6992-5e5c-802c-174b0eb9c21d",
+            "db_readback": 70,
+            "db_old_rates_unchanged": 4575,
+            "origin": "database or hash-pinned bundled copy only for an absent book",
+            "outputs": [
+              "BOQ review",
+              "BOQ-ARCH",
+              "OWNER-SUMMARY"
+            ],
+            "drawing_baseline": {
+              "run": 50507244115,
+              "revisions": 12,
+              "sheets": 132,
+              "failed": 102,
+              "muji_per_revision": "7/10 open",
+              "hip_per_revision": "10/12 open",
+              "details": "S:\\SCAFFOLD-Tools\\PR157_CODEX_20261219\\50507244115\\DRAWING_SOURCES.html"
+            }
+          },
           "status_at_commit": "PENDING_HOSTED_RECEIPT",
           "installation_verified": false,
           "engineering_release": false
