@@ -408,6 +408,10 @@ async def check_run_outputs(client, headers, config, session, project, run, case
 
     check("CALCULATIONS", calculated)
 
+    for code in BOQ_CODES:
+        # The summary repeats what the document says about itself: no price is not a pass.
+        if ledger[code]["status"] == "PASS" and metadata[code]["boq_truth_status"] == "PRICE_PENDING":
+            ledger[code]["status"] = "PRICE_PENDING"
     for code in RECORD_ONLY & ledger.keys():
         ledger[code]["record_only"] = True
     if directory:
@@ -420,4 +424,6 @@ async def check_run_outputs(client, headers, config, session, project, run, case
 
 
 def failures(ledger):
-    return {code: row for code, row in ledger.items() if row["status"] != "PASS" and not row.get("record_only")}
+    """PRICE_PENDING is an open price, not a mismatch. Its own checks already compared every line."""
+    return {code: row for code, row in ledger.items()
+            if row["status"] not in {"PASS", "PRICE_PENDING"} and not row.get("record_only")}
