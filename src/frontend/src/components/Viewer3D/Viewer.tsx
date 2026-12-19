@@ -190,9 +190,10 @@ function Orbit({
     },
     [pick],
   );
+  // Separate keys: swapping the object of one primitive leaves clicks on the old model.
   if (catalog && presented)
-    return <primitive object={catalog.root} onClick={pickLook} />;
-  return <primitive object={root} onClick={pickModel} />;
+    return <primitive key="look" object={catalog.root} onClick={pickLook} />;
+  return <primitive key="model" object={root} onClick={pickModel} />;
 }
 
 function Plan({ s, id }: { s: Scene; id: string }) {
