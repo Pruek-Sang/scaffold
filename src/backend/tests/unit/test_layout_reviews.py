@@ -354,3 +354,82 @@ def test_drawing_review_names_new_failures_apart_from_source_gaps():
 def test_a_trial_cannot_stand_in_for_missing_designed_axes():
     scene = {**_pipes(), "sanitary_route_design_version": "required"}
     assert pipe_problems(scene, deepcopy(scene))[0]
+
+
+@pytest.mark.parametrize("damage", ["deleted", "duplicate", "replaced", "contradiction"])
+def test_review_inventory_cannot_shrink_or_relabel_a_failed_sheet(damage):
+    cards = [{"layout_name": key, "semantic_presence_verdict": "PASS",
+              "criteria": [{"name": "no_unresolved_source_markers", "pass": True}]} for key in ("PLAN", "ROOF")]
+    if damage == "deleted":
+        cards.pop()
+    elif damage == "duplicate":
+        cards.append(cards[0])
+    elif damage == "replaced":
+        cards[1]["layout_name"] = "OTHER"
+    else:
+        cards[1]["criteria"][0]["pass"] = False
+    content = io.BytesIO()
+    with ZipFile(content, "w") as z:
+        z.writestr("proofs/drawing_sheet_scorecards.json", json.dumps({"scorecards": cards}))
+    with pytest.raises(ValueError):
+        open_sheets(content.getvalue(), expected={"PLAN", "ROOF"})
+
+
+@pytest.mark.parametrize("damage", ["missing", "empty", "lost-light", "orphan", "no-target"])
+def test_switch_requires_exactly_one_path_per_light(damage):
+    from app.services.electrical_placement_model import switch_door_problems
+
+    path = [[1000, 1500, 0], [2000, 2000, 0]]
+    props = {"controlled_device_ids": ["L1", "L2"], "door_clear_control_paths": {"L1": path, "L2": path}}
+    switch = {"properties": props, "label": "S", "room_id": "R", "host_wall_segment_id": "W",
+              "x_m": 1, "y_m": 1.5, "mounting_height_m": 1.2}
+    assert not switch_door_problems([switch], [], [])
+    if damage == "missing":
+        del props["door_clear_control_paths"]
+    elif damage == "empty":
+        props["door_clear_control_paths"].clear()
+    elif damage == "lost-light":
+        del props["door_clear_control_paths"]["L1"]
+    elif damage == "orphan":
+        props["door_clear_control_paths"]["L3"] = path
+    else:
+        del props["controlled_device_ids"]
+    assert switch_door_problems([switch], [], [])
+
+
+def test_narrow_hall_cannot_round_up_to_one_metre():
+    assert corridor_problems(_scene(1.1499)["spaces"])
+
+
+@pytest.mark.parametrize("damage", ["duplicate", "zero-pending", "quantity"])
+def test_price_decisions_reject_ambiguous_quantities_or_zero_pending(damage):
+    measured, priced, waiting = _prices()
+    if damage == "duplicate":
+        measured.append(measured[-1].copy())
+    elif damage == "zero-pending":
+        waiting[0]["total_price_thb"] = 0
+    else:
+        priced[0].update(quantity=1, total_price_thb=10.0)
+    assert price_problems(measured, priced, waiting)[0]
+
+
+@pytest.mark.parametrize("amount", [0, 1, 2])
+def test_finish_rows_are_individually_traceable(amount):
+    from app.services.generators.estimate_scope import pending_finishes
+
+    rows = [{"kind": "Roof covering", "source_id": str(i), "area_m2": 12, "label": "roof"}
+            for i in range(amount)]
+    pending = pending_finishes(None, {"rows": rows}, set())
+    assert len({item["quantity_evidence_id"] for item in pending}) == amount
+
+
+@pytest.mark.parametrize("damage", ["duplicate", "unknown", "problems"])
+def test_gate_registry_must_be_exact_for_completion(damage):
+    from app.services.layout_gates import REQUIRED_GATES, gate, gate_status
+
+    gates = [gate(code, []) for code in REQUIRED_GATES]
+    if damage == "problems":
+        gates[0]["problems"].append("missing")
+    else:
+        gates.append(gate(REQUIRED_GATES[0] if damage == "duplicate" else "UNKNOWN", []))
+    assert gate_status(gates) != "GATE_COMPLETE"
