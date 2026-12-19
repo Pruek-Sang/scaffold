@@ -1,6 +1,6 @@
 {
   "schema": "scaffold.multi_agent_relay_board/2",
-  "updated_at_ict": "2026-12-19T15:21:00+07:00",
+  "updated_at_ict": "2026-12-19T16:11:00+07:00",
   "regression_checks": {
     "provider": "GitHub Actions",
     "fast": "every_push",
@@ -1763,7 +1763,7 @@
       "workspace": "S:/Linux_Work/scaffold_relay",
       "branch": "relay/muji-close",
       "remote_branch": "claude/project-thread-g50die",
-      "scope": "MUJI A-D / v2",
+      "scope": "MUJI A-D / v2 plus HIP two-storey sanitary and BOQ by owner instruction 19 Dec 2026",
       "acceptance": [
         "SC-1F-MUJI left and right V1 V2 V3"
       ],
@@ -1771,6 +1771,7 @@
         "SC-2F-HIP left and right V1 V2 V3"
       ],
       "sequence": [
+        "HIP sanitary and BOQ now, preserve MUJI",
         "C3 #153",
         "06b if measured clashes",
         "D2 #154",
@@ -1824,7 +1825,20 @@
         "preliminary_exception": "development or test only, fixed pilots with disclosed existing gaps",
         "elevation_identity": "MUJI ELEV-SOUTH/NORTH/WEST/EAST -> A4-01/02/03/04",
         "evidence": "S:/SCAFFOLD-Tools/PR157_CODEX_20261219/REVIEW_PACKET.md",
-        "handoff": "S:/SCAFFOLD-Tools/PR157_CODEX_20261219/HANDOFF.md"
+        "handoff": "S:/SCAFFOLD-Tools/PR157_CODEX_20261219/HANDOFF.md",
+        "hip": {
+          "code_commit": "b69607e5",
+          "status": "IMPLEMENTED_PENDING_VERIFICATION",
+          "before": "7edc1ee1",
+          "before_missing_z_per_revision": {
+            "left": 151,
+            "right": 150
+          },
+          "schematic_per_revision": 3,
+          "required_cases": 6,
+          "retain_muji_cases": 6,
+          "D5": "BLOCKED"
+        }
       },
       "instructions": "src/docs/outputs/ACTIVE_RELAY_BOARD.md#pr157"
     },
