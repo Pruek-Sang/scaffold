@@ -14,6 +14,15 @@ FAMILIES = ("muji", "hip")
 VERSIONS = {"V1": "{0}-{1}", "V2": "{0}swap-{1}", "V3": "{0}back-{1}"}
 
 
+def required_shots(case: str) -> set[str]:
+    """Twelve viewpoints, the diagnostic layer variants and every storey's own plan."""
+    shots = {"plan-2d", "cover", "neutral", "front", "left", "rear", "right", "low", "frontLeft",
+             "frontRight", "rearLeft", "rearRight", "top", "overview", "roof-off", "cutaway"}
+    if case.startswith("hip"):
+        shots.add("plan-2d-floor-2")
+    return shots
+
+
 def _load(path: Path) -> dict:
     return json.loads(path.read_text(encoding="utf8"))
 
@@ -41,8 +50,11 @@ def check_version(case: str, tested: Path, images: Path, stamp: dict) -> tuple[d
             problems.append(f"{key} does not belong to this workflow")
     shots = shown.get("shots") or {}
     named = {f"{case}-{name}.png": digest for name, digest in shots.items()}
-    if len(shots) < 12 or not any(name.startswith("plan-2d") for name in shots):
-        problems.append(f"only {len(shots)} images are recorded")
+    missing = required_shots(case) - shots.keys()
+    if missing:
+        problems.append(f"missing required views {sorted(missing)}")
+    if len(set(shots.values())) != len(shots):
+        problems.append("a view duplicates another image in the same run")
     present = {path.name for path in images.glob(f"{case}-*.png")}
     for name in sorted(present ^ named.keys()):
         problems.append(f"{name} is {'missing' if name in named else 'not recorded'}")

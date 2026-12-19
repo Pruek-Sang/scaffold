@@ -234,8 +234,7 @@ def viewer_package(tmp_path):
                 case = pattern.format(family, hand)
                 owner = {**stamp, "project": f"p-{family}-{hand}", "spec": "s-" + case, "run": "r-" + case}
                 shots = {}
-                for index in range(12):
-                    name = "plan-2d" if not index else f"view-{index}"
+                for name in viewer.required_shots(case):
                     content = f"{case}-{name}".encode()
                     (images / f"{case}-{name}.png").write_bytes(content)
                     shots[name] = sha256(content).hexdigest()
@@ -251,7 +250,7 @@ def test_complete_viewer_package_is_accepted(viewer_package):
 
 def test_viewer_image_from_another_project_is_rejected(viewer_package):
     check, images = viewer_package
-    first, second = images / "muji-left-view-1.png", images / "muji-right-view-1.png"
+    first, second = images / "muji-left-front.png", images / "muji-right-front.png"
     content = first.read_bytes()
     first.write_bytes(second.read_bytes())
     second.write_bytes(content)
@@ -272,3 +271,14 @@ def test_missing_swap_back_images_are_rejected(viewer_package):
     for path in images.glob("mujiback-right*"):
         path.unlink()
     assert check().keys() == {"mujiback-right"}
+
+
+@pytest.mark.parametrize("case, removed", [("muji-left", "rearLeft"), ("hipback-right", "plan-2d-floor-2")])
+def test_missing_view_cannot_be_replaced_with_an_extra_thumbnail(viewer_package, case, removed):
+    check, images = viewer_package
+    path = images / f"{case}.json"
+    record = json.loads(path.read_text(encoding="utf8"))
+    record["shots"]["thumbnail"] = record["shots"].pop(removed)
+    (images / f"{case}-{removed}.png").rename(images / f"{case}-thumbnail.png")
+    path.write_text(json.dumps(record), encoding="utf8")
+    assert check().keys() == {case}
