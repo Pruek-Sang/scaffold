@@ -1194,9 +1194,13 @@ def draw_reflected_ceiling_view(
             f"row={index}", *finish.source_tags, audit_tag))
         entity_count += 1
 
-    missing_finishes = {str(identity) for identity, _, _ in room_polygons} - set(finishes)
+    from app.services.generators.ceiling_finish_model import exposure_label
+
+    exposed = {str(r["id"]): exposure_label(r) for r in floor.rooms if exposure_label(r)}
+    missing_finishes = {str(identity) for identity, _, _ in room_polygons} - set(finishes) - set(exposed)
     ceiling_note = msp.add_text(
-        RCP_FINISH_GAP_NOTE if missing_finishes else RCP_FINISH_EXPLICIT_NOTE,
+        RCP_FINISH_GAP_NOTE if missing_finishes else
+        "NO SUSPENDED CEILING / " + ", ".join(exposed.values()) if exposed else RCP_FINISH_EXPLICIT_NOTE,
         dxfattribs={"layer": "A-ANNO", "height": 150.0},
     )
     ceiling_note.set_placement(Vec2(min_x + offset_x, max_y + offset_y + 850.0))
@@ -1206,6 +1210,7 @@ def draw_reflected_ceiling_view(
             "RCP_NOTE",
             f"sheet_layout={layout_name}",
             "source_status=needs_data" if missing_finishes else "source_status=preliminary",
+            *(f"exposure_room_id={key}" for key in exposed),
             *( ("gap=CEILING_FINISH_SOURCE_REQUIRED",) if missing_finishes else
                tuple(f"finish_id={finish.finish_id}" for finish in finishes.values()) ),
             audit_tag,

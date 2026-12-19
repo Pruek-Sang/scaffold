@@ -143,7 +143,8 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             solved = roof["properties"]["solved_geometry"]
             assert frame["geometry_sha256"] == solved["geometry_sha256"]
             assert not frame["construction_release"] and len(frame["faces"]) == len(solved["faces"]) == 6
-            assert Counter(m["role"] for m in frame["members"]) >= {"valley": 1, "ridge": 2, "hip": 5}
+            counts = Counter(m["role"] for m in frame["members"])
+            assert (counts["valley"], counts["ridge"], counts["hip"], counts["eave"]) == (1, 2, 6, 6)
             for face in solved["faces"]:
                 members = [m for m in frame["members"] if m["face"] == face["id"]]
                 assert {"rafter", "purlin"} <= {m["role"] for m in members}
@@ -151,7 +152,8 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                 for member in members:
                     assert all(polygon.covers(Point(p[:2])) for p in member["axis_mm"])
             assert all(0 < f["pitch_mm"] <= 1000 for f in frame["faces"])
-            assert all(c["passes"] for c in frame["checks"])
+            assert len(frame["checks"]) == 2 and all(c["passes"] for c in frame["checks"])
+            assert frame["upper_grid_mm"] and not any(m["length_mm"] <= 0 for m in frame["members"])
             stale = deepcopy(snap)
             stale["hip_roof_framing"]["members"][0]["length_mm"] += 1
             with pytest.raises(ValueError):
@@ -164,7 +166,15 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             finishes = {f["room_id"]: f for f in snap["architecture"]["ceiling_finishes"]}
             required = {i for i, room in source.items() if room["room_type"] not in ("terrace", "parking")}
             assert required <= finishes.keys(), [(source[i]["room_type"], i) for i in required - finishes.keys()]
-            assert not any(source[i]["room_type"] == "terrace" for i in finishes)
+            assert set(finishes) == required and len(finishes) == 17
+            assert len(snap["hip_ceiling_review"]) == len(source) == 19
+            assert {r["decision"] for r in snap["hip_ceiling_review"]} == {
+                "EXPOSED_SLAB_REVIEW", "OPEN_TERRACE_REVIEW", "PRELIMINARY_BOARD",
+            }
+            for item in snap["preliminary_ceiling_parameter_register"]:
+                assert item["overhead_sources"]
+                assert item["height_above_floor_mm"] == finishes[item["room_id"]]["height_above_floor_mm"]
+            assert len([r for r in calculations["boq"]["items"] if r.get("kind") == "ceiling_finish"]) == 17
             calc = calculations["electrical"]
             layout = calc["panel_basis"]["way_layout"]
             assert layout == hip_panel.layout(calc) and len(layout["circuit_slots"]) == 21

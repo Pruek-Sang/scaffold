@@ -441,13 +441,13 @@ class RoofPlanGenerator(BaseGenerator):
         coeff = source["runoff_coeff"]
         capacities = {r["outlet_id"]: r["capacity_lpm"] for r in source["outlet_capacities"]}
         face_area = {r["id"]: r["plan_area_m2"] for r in solved["faces"]}
-        rain = []
+        rain: list[list[str]] = []
         for path in props["drainage_layout"]["flow_paths"]:
             outlet = path["outlet_id"]
             area = face_area[path["roof_face_id"]]
             rain.append([outlet, f"{area:.2f}", f"{area * coeff * intensity / 60:.2f}",
                          f"{area * coeff * 200 / 60:.2f}", f"{capacities[outlet]:.2f}"])
-        uplift = []
+        uplift: list[list[str]] = []
         for check in frame["checks"]:
             reactions = check.get("support_reactions_kn", {}).get("0.9D-1.6Wu")
             if reactions:

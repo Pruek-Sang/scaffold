@@ -865,13 +865,13 @@ def _electrical_contract(
     circuits = _semantic_ids(devices, "circuit_id")
     if not devices and not circuits:
         return None
-    from app.services.generators.ceiling_finish_model import validate_ceiling_finishes
+    from app.services.generators.ceiling_finish_model import exposure_label, validate_ceiling_finishes
 
     floor_rows = _rows(composition.get("floors"))
     finishes = validate_ceiling_finishes(floor_rows)
     source_rooms_by_floor = {int(row["floor_number"]): _rows(row.get("rooms")) for row in floor_rows}
     missing_finish_floors = {floor for floor in floors if not source_rooms_by_floor.get(floor)
-                            or any(str(room.get("id")) not in finishes
+                            or any(str(room.get("id")) not in finishes and not exposure_label(room)
                                    for room in source_rooms_by_floor[floor])}
     ceiling_gap = EngineeringGap(
         code="CEILING_FINISH_SOURCE_GAP",
@@ -918,7 +918,9 @@ def _electrical_contract(
                 light = source_lights.get(str(identity))
                 if light is not None and light.get("floor_number") != floor:
                     top_notes.append(f"{switch.get('label')} TO {light.get('label')} / E-1{int(light['floor_number']):02d}")
-        top_notes.extend((RCP_FINISH_GAP_NOTE if floor in missing_finish_floors else RCP_FINISH_EXPLICIT_NOTE,
+        exposed = [exposure_label(room) for room in source_rooms_by_floor.get(floor, []) if exposure_label(room)]
+        top_notes.extend((RCP_FINISH_GAP_NOTE if floor in missing_finish_floors else
+                          "NO SUSPENDED CEILING / " + ", ".join(exposed) if exposed else RCP_FINISH_EXPLICIT_NOTE,
                           RCP_BASELINE_NOTE))
         measured_top = _rcp_finish_note_reservation(top_notes, usable_cad_viewport_size_mm(rcp_policy)[0]-4.) + 1.5
         rcp_policy = replace(rcp_policy, top_annotation_band_height_mm=max(

@@ -36,7 +36,7 @@ from app.services.generators.geometry_loader import (
     load_geometry,
 )
 from app.services.generators.electrical_symbol_registry import lighting_plan_device_kind
-from app.services.generators.ceiling_finish_model import read_ceiling_finish, validate_ceiling_finishes, finish_grid_segments
+from app.services.generators.ceiling_finish_model import exposure_label, read_ceiling_finish, validate_ceiling_finishes, finish_grid_segments
 from app.services.generators.pdf_fonts import get_pdf_font_name
 from app.services.generators.pdf_archival import finalize_archival_pdf
 from app.services.generators.pdf_design_system import (
@@ -546,7 +546,7 @@ class LightingRCPGenerator(BaseGenerator):
         finish_tags = {material: f"CF{number}" for number, material in enumerate(
             sorted({finish.material_ref for finish in finishes.values()}), 1,
         )}
-        if any(str(room["id"]) not in finishes for view in views for room in view.rooms):
+        if any(str(room["id"]) not in finishes and not exposure_label(room) for view in views for room in view.rooms):
             source_status = "needs_data"
         elif source_status == "verified":
             # A supplied design is not a signed installation or finish approval.
@@ -904,7 +904,9 @@ class LightingRCPGenerator(BaseGenerator):
 
         ceiling_note = (
             "CEILING FINISH / GRID NOT SPECIFIED - NO GRID ASSUMED"
-            if set(room_by_id) - set(finishes)
+            if any(key not in finishes and not exposure_label(room) for key, room in room_by_id.items())
+            else "SEE CF TAGS / EXPOSED ZONES HAVE NO SUSPENDED CEILING"
+            if any(exposure_label(room) for room in room_by_id.values())
             else "CEILING FINISHES - SEE CF TAGS AND MATERIAL REGISTER"
         )
         height_groups: dict[float, list[str]] = {}
@@ -1297,7 +1299,7 @@ class LightingRCPGenerator(BaseGenerator):
             label_area = (room_left, room_bottom, room_right, room_top)
             room_label_regions[rid] = ((cpx, cpy), label_area)
             finish = finishes.get(str(rid))
-            finish_label = f"CLG {finish.height_mm / 1000:.2f}m · {finish_tags[finish.material_ref]}" if finish else ""
+            finish_label = f"CLG {finish.height_mm / 1000:.2f}m · {finish_tags[finish.material_ref]}" if finish else exposure_label(rm_match or {})
             short_name = _short_room_caption(room_name)
             alternatives = dict.fromkeys((
                 (room_name, room_text_mm),

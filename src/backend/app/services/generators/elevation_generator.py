@@ -217,6 +217,8 @@ class ElevationGenerator(BaseGenerator):
                 elif str(opening["id"]) not in unframed_ids and opening_facade_detail(opening, (0, 0, float(opening["width_mm"]),
                                                      float(opening["height_mm"]))) is None:
                     gaps.append("OPENING_ASSEMBLY_MISSING")
+        if any(o.get("opening_subtype") == "terrace_open_side" for f in floors for o in f.openings):
+            gaps.append("TERRACE_GUARD_REVIEW")
         if len(facades) not in (0, 4):
             gaps.append("FACADE_COVERAGE_INCOMPLETE")
         source_status = "needs_engineer_input" if gaps else "preliminary"
@@ -320,6 +322,7 @@ class ElevationGenerator(BaseGenerator):
             "มิติผนังและช่องเปิด (Wall and opening dimensions): mm · ค่าระดับพื้น (FFL): m · TRACE: source-linked",
         ]
         gap_labels = {
+            "TERRACE_GUARD_REVIEW": "ขอบระเบียงเปิด รอตรวจราวกันตก จุดยึด และทางระบายน้ำ",
             "ROOF_GEOMETRY_MISSING": "หลังคา: รอข้อมูลเรขาคณิตหลังคา (Roof geometry missing)",
             "ROOF_SOLVED_GEOMETRY_MISSING": "หลังคา: รอการคำนวณระนาบหลังคา (Roof faces unresolved)",
             "FROZEN_FACADE_SOURCE_MISSING": "รูปด้าน: ยังไม่มีข้อมูลผนัง/ช่องเปิด/ระดับพื้นต้นทาง",

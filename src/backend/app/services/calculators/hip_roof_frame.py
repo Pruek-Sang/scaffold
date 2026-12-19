@@ -48,10 +48,12 @@ def _build(roof: dict[str, Any], columns: list[dict[str, Any]]) -> dict[str, Any
         points: list[Point3] = [(float(x), float(y), float(z)) for x, y, z in face["vertices_mm"]]
         for a, b in zip(points, points[1:] + points[:1]):
             seams.setdefault((min(a, b), max(a, b)), []).append(fid)
-        ox, oy, oz = points[0]
-        dx, dy = face["fall_direction_xy"]
-        if not math.isclose(oz, solved["eave_elevation_mm"]) or sorted((abs(dx), abs(dy))) != [0, 1]:
+        # Mirroring reverses the face vertex order. Locate the actual low edge.
+        lows = [p for p in points if math.isclose(p[2], solved["eave_elevation_mm"], abs_tol=.001)]
+        dx, dy = (round(v, 9) for v in face["fall_direction_xy"])
+        if len(lows) != 2 or sorted((abs(dx), abs(dy))) != [0, 1]:
             raise ValueError("HIP face has no axis-aligned eave")
+        ox, oy, oz = min(lows)
         # Face coordinates are along the eave and uphill from it. Include valley extensions.
         polygon = Polygon([(-(x-ox)*dy + (y-oy)*dx, -(x-ox)*dx - (y-oy)*dy) for x, y, z in points])
         u0, v0, u1, v1 = polygon.bounds
@@ -82,7 +84,7 @@ def _build(roof: dict[str, Any], columns: list[dict[str, Any]]) -> dict[str, Any
                         max_span = max(max_span, math.dist(start, end))
     for (a, b), owners in sorted(seams.items()):
         if len(owners) == 1:
-            if not perimeter.boundary.covers(LineString([a[:2], b[:2]])):
+            if not perimeter.boundary.buffer(.001).covers(LineString([a[:2], b[:2]])):
                 raise ValueError("HIP face edge lacks a neighbour")
             role = "eave"
         elif len(owners) == 2:
@@ -106,7 +108,8 @@ def _build(roof: dict[str, Any], columns: list[dict[str, Any]]) -> dict[str, Any
     ]
     steel = math.fsum(m["length_mm"] * m["plies"] * PURLIN_CATALOG[m["section"]].weight_kg_m / 1000
                       for m in members)
-    grid = sorted([[c["id"], c["x_m"] * 1000, c["y_m"] * 1000] for c in columns if c["floor_number"] == 2])
+    grid = sorted([[str(c["id"]), float(c["x_m"]) * 1000, float(c["y_m"]) * 1000]
+                   for c in columns if c["floor_number"] == 2])
     result: dict[str, Any] = {
         "schema": RULE, "roof_id": roof["id"], "geometry_sha256": solved["geometry_sha256"],
         "members": members, "faces": faces, "basis": deepcopy(BASIS), "checks": checks,
