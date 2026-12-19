@@ -2,11 +2,11 @@ import * as THREE from "three";
 import type { Scene } from "../scene";
 import { buildHip, hipCamera, hipSize } from "./hip";
 import { belt, Leaves } from "./garden";
-import { Kit, texture } from "./kit";
+import { Kit, matte, texture } from "./kit";
 import { buildMuji, mujiCamera, mujiSize } from "./muji";
 import { sky, treeline } from "./textures";
 
-export { applyClay } from "./kit";
+export { applyClay, reflect } from "./kit";
 
 const houses = {
   "SC-1F-MUJI": {
@@ -55,6 +55,7 @@ export function buildCatalog(
     backdrop(size.width),
     field(size.width),
     verge(size.width, house.verge),
+    skyProbe(),
   );
   root.scale.x = hand;
   root.position.set(
@@ -163,11 +164,70 @@ function field(width: number) {
   return land;
 }
 
+const skyTint = "#fff9f2",
+  groundTint = "#b0aba1";
+
+/** Mean colour of one row of a painted texture. */
+function row(map: THREE.Texture, v: number) {
+  const { data, width, height } = map.image as {
+    data: Uint8Array;
+    width: number;
+    height: number;
+  };
+  const start = Math.min(height - 1, Math.floor(v * height)) * width * 4;
+  const sum = new THREE.Color(0, 0, 0),
+    one = new THREE.Color();
+  for (let i = start; i < start + width * 4; i += 4)
+    sum.add(
+      one.setRGB(
+        data[i]! / 255,
+        data[i + 1]! / 255,
+        data[i + 2]! / 255,
+        THREE.SRGBColorSpace,
+      ),
+    );
+  return sum.multiplyScalar(1 / width);
+}
+
+/**
+ * The light of the whole sky on matte parts, worked out once. It gives plaster and leaves the
+ * same brightness as looking the sky up for every pixel, at a small part of the cost.
+ */
+function skyProbe() {
+  const probe = new THREE.LightProbe(undefined, matte);
+  const steps = 64,
+    basis: number[] = [];
+  const tint = new THREE.Color(skyTint),
+    ground = new THREE.Color(groundTint);
+  for (let i = 0; i < steps; i += 1) {
+    const z = -1 + (2 * (i + 0.5)) / steps;
+    // The same three belts as the reflection: ground, trees on the horizon, open sky.
+    const seen =
+      z < -0.03
+        ? ground
+        : z < 0.18
+          ? row(texture(treeline), (z + 0.1) / 0.28)
+          : row(texture(sky), 0.5 + Math.asin(z) / Math.PI).multiply(tint);
+    THREE.SphericalHarmonics3.getBasisAt(
+      new THREE.Vector3(Math.sqrt(1 - z * z), 0, z),
+      basis,
+    );
+    // Round the compass only these three terms remain.
+    for (const k of [0, 2, 6]) {
+      const share = (basis[k]! * 4 * Math.PI) / steps;
+      probe.sh.coefficients[k]!.add(
+        new THREE.Vector3(seen.r, seen.g, seen.b).multiplyScalar(share),
+      );
+    }
+  }
+  return probe;
+}
+
 /** Soft reflections from the same sky. Trees stand on the horizon and warm paving lies below it. */
 export function skyLight(gl: THREE.WebGLRenderer) {
   const world = new THREE.Scene();
   const dome = backdrop(0);
-  dome.material.color.set("#fff9f2");
+  dome.material.color.set(skyTint);
   world.add(dome);
   const trees = new THREE.Mesh(
     new THREE.CylinderGeometry(120, 120, 34, 48, 1, true).rotateX(Math.PI / 2),
@@ -180,7 +240,7 @@ export function skyLight(gl: THREE.WebGLRenderer) {
   world.add(trees);
   const ground = new THREE.Mesh(
     new THREE.CircleGeometry(150, 32),
-    new THREE.MeshBasicMaterial({ color: "#b0aba1" }),
+    new THREE.MeshBasicMaterial({ color: groundTint }),
   );
   ground.position.z = -4;
   world.add(ground);

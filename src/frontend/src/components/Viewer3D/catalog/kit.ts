@@ -134,18 +134,16 @@ const looks = {
   grass: { color: "#8d9c5c", label: "สนามหญ้า", map: paint.lawn, rough: 1 },
   soil: { color: "#5b4a38", label: "ดินปลูก", rough: 1 },
   leaf: {
-    color: "#ffffff",
+    color: "#eeeeee",
     label: "ต้นไม้",
     rough: 0.85,
     twoSided: true,
-    env: 0.3,
   },
   foliage: {
-    color: "#ffffff",
+    color: "#eeeeee",
     label: "ต้นไม้",
     rough: 0.85,
     twoSided: true,
-    env: 0.3,
   },
   bark: { color: "#94836f", label: "ลำต้น", rough: 1 },
   fence: { color: "#bdb9b1", label: "รั้ว", map: paint.concrete },
@@ -458,7 +456,7 @@ export class Kit {
           vertexColors: true,
           roughness: look.rough ?? 0.92,
           metalness: look.metal ?? 0,
-          envMapIntensity: look.env ?? 0.55,
+          envMapIntensity: look.env ?? matte,
           side: look.twoSided ? THREE.DoubleSide : THREE.FrontSide,
           transparent: look.opacity != null,
           opacity: look.opacity ?? 1,
@@ -473,7 +471,9 @@ export class Kit {
         }),
       );
       m.name = look.label;
-      m.userData = { style, glow: look.glow ?? 0, map };
+      const shiny = (look.rough ?? 0.92) <= 0.6;
+      if (shiny) m.material.onBeforeCompile = mirrored;
+      m.userData = { style, glow: look.glow ?? 0, map, shiny };
       m.castShadow =
         look.opacity == null && style !== "lamp" && style !== "foliage";
       m.receiveShadow = look.opacity == null;
@@ -484,6 +484,27 @@ export class Kit {
     this.parts.clear();
     return group;
   }
+}
+
+/** Share of the sky light that reaches plaster, timber, paving and leaves. */
+export const matte = 0.55;
+
+/** Shiny parts take the whole sky from its reflection, so they skip the soft sky light of matte parts. */
+function mirrored(shader: { fragmentShader: string }) {
+  shader.fragmentShader = shader.fragmentShader.replace(
+    "#include <lights_fragment_begin>",
+    "#undef USE_LIGHT_PROBES\n#include <lights_fragment_begin>",
+  );
+}
+
+/** Give the sky reflection to the shiny parts, or take it away. */
+export function reflect(root: THREE.Object3D, sky: THREE.Texture | null) {
+  root.traverse((m) => {
+    if (!(m instanceof THREE.Mesh) || !m.userData.shiny) return;
+    const mat = m.material as THREE.MeshStandardMaterial;
+    mat.envMap = sky;
+    mat.needsUpdate = true;
+  });
 }
 
 /**

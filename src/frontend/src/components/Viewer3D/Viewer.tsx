@@ -27,6 +27,7 @@ import {
   buildCatalog,
   clearView,
   disposeCatalog,
+  reflect,
   skyLight,
   type CatalogHouse,
 } from "./catalog";
@@ -70,7 +71,7 @@ function Orbit({
   reset: number;
   pick: (element: PickedElement | null) => void;
 }) {
-  const { camera, gl, invalidate, scene, size } = useThree();
+  const { camera, gl, invalidate, size } = useThree();
   useLayoutEffect(() => {
     gl.localClippingEnabled = true;
     if (!size.width || !size.height) return;
@@ -146,18 +147,18 @@ function Orbit({
     if (!catalog || !presented) return;
     const light = skyLight(gl);
     const before = { tone: gl.toneMapping, exposure: gl.toneMappingExposure };
-    scene.environment = light.texture;
+    reflect(catalog.root, light.texture);
     gl.toneMapping = THREE.NeutralToneMapping;
     gl.toneMappingExposure = 1;
     invalidate();
     return () => {
-      scene.environment = null;
+      reflect(catalog.root, null);
       gl.toneMapping = before.tone;
       gl.toneMappingExposure = before.exposure;
       light.dispose();
       invalidate();
     };
-  }, [catalog, presented, gl, scene, invalidate]);
+  }, [catalog, presented, gl, invalidate]);
   useLayoutEffect(() => {
     if (catalog) applyClay(catalog.root, !!opts.neutral);
     invalidate();
@@ -390,9 +391,7 @@ export default function Viewer({
     <>
       <hemisphereLight
         args={
-          presented
-            ? ["#fafafa", "#d8d7d2", 1]
-            : ["#f3f7ff", "#e8d9c7", 1.42]
+          presented ? ["#fafafa", "#d8d7d2", 1] : ["#f3f7ff", "#e8d9c7", 1.42]
         }
         position={[0, 0, 10]}
       />
@@ -413,27 +412,20 @@ export default function Viewer({
         shadow-normalBias={0.012}
         shadow-bias={-0.00015}
       />
-      {!presented &&
-        !layers.foundation &&
-        !section &&
-        wall === "up" && (
-          <mesh
-            receiveShadow
-            position={[
-              sun.target.position.x,
-              sun.target.position.y,
-              bounds.min.z - 0.003,
-            ]}
-            raycast={() => {}}
-          >
-            <planeGeometry args={[sun.radius * 5, sun.radius * 5]} />
-            <shadowMaterial
-              opacity={0.2}
-              transparent
-              depthWrite={false}
-            />
-          </mesh>
-        )}
+      {!presented && !layers.foundation && !section && wall === "up" && (
+        <mesh
+          receiveShadow
+          position={[
+            sun.target.position.x,
+            sun.target.position.y,
+            bounds.min.z - 0.003,
+          ]}
+          raycast={() => {}}
+        >
+          <planeGeometry args={[sun.radius * 5, sun.radius * 5]} />
+          <shadowMaterial opacity={0.2} transparent depthWrite={false} />
+        </mesh>
+      )}
       <Orbit
         root={root}
         catalog={catalog}
@@ -505,9 +497,7 @@ export default function Viewer({
           </button>
         </header>
         <div className="bim-stage" data-testid="bim-stage">
-          <RenderGuard>
-            {canvas}
-          </RenderGuard>
+          <RenderGuard>{canvas}</RenderGuard>
           <div className="bim-note">
             {selected
               ? [
