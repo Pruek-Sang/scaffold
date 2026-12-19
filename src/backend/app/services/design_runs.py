@@ -1325,6 +1325,7 @@ async def execute_design_run(
             runtime_snapshot["hip_placement_review_version"] = 1
             runtime_snapshot["hip_envelope_takeoff_version"] = 1
             runtime_snapshot["hip_terrace_review_version"] = 1
+            runtime_snapshot["hip_pump_review_version"] = 1
         plumbing = calc_dict.get("sanitary") or {}
         if (pilot_layout.get("frame_study") == "fixed-frame-1217-v1"
                 and pilot_layout.get("archetype_id") in {"SC-1F-MUJI", "SC-2F-HIP"}

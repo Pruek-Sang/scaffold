@@ -589,6 +589,13 @@ def _electrical_alternative(held, source, spec, calc):
             return None
         for rating in (200, 250, 400):
             if watts <= rating and head <= (24 if rating == 400 else 20):
+                if rating == 400 and spec.get("hip_pump_review_version") == 1:
+                    # WP-405R2 publishes 54.21 L/min at 14 m. Its 24 m maximum is not a duty curve.
+                    # https://www.mitsubishi-kyw.co.th/Product/For-Home/Water-Pump/Automatic/929.aspx?NodeID=929&ProductType=5
+                    flow = sanitary["pump_basis"].get("calculation_peak_flow_lpm")
+                    if head != 14 or type(flow) not in (int, float) or not 0 < flow <= 54.21:
+                        return None
+                    return "SAN-PUMP-400", "เทียบเฉพาะข้อมูล WP-405R2 ที่ 14 ม. 54.21 ลิตร/นาที รอตรวจกราฟและโหลด"
                 return f"SAN-PUMP-{rating}", f"แบบ {watts:g} W เฮด {head:g} ม. ต้องทวนกราฟ H-Q และโหลด"
         return None
     if (source.get("kind") != "branch_breaker" or source.get("section") != "branch_protection"
