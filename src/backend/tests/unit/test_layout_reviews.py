@@ -28,6 +28,7 @@ def _electrical():
             {**device, "id": "switch", "type": "switch", "label": "SW-1", "controlled_device_ids": ["light"]},
             {**device, "id": "ac", "type": "air_conditioner", "label": "AC-1", "circuit_id": "C-02",
              "mounting_height_m": None, **provision("air_conditioner")},
+            {**device, "id": "outlet", "type": "receptacle", "label": "R-1", "mounting_height_m": 0.3},
         ],
     }
 
@@ -51,7 +52,7 @@ def test_complete_circuit_chain_passes():
 def test_one_broken_link_is_named(case, message):
     source = _electrical()
     data = deepcopy(source)
-    panel, light, switch, ac = data["coordination_devices"]
+    panel, light, switch, ac, _ = data["coordination_devices"]
     if case == "no-height":
         switch["mounting_height_m"] = None
     elif case == "no-reason":

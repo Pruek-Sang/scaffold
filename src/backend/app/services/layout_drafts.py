@@ -61,6 +61,9 @@ async def apply_geometry(db: AsyncSession, project_id: uuid.UUID, geometry: dict
     if geometry.keys() != set(GEOMETRY_TABLES):
         raise ValueError("Captured geometry does not cover every live table")
     await db.flush()
+    # The rooms trigger would stamp a new edit time on rows that are only put back.
+    restoring = text("SELECT set_config('scaffold.restoring_geometry', :state, true)")
+    await db.execute(restoring, {"state": "on"})
     for table in reversed(GEOMETRY_TABLES):
         await db.execute(text(
             f"DELETE FROM bim.{table} t WHERE {_live(table)} AND t.id NOT IN "
@@ -75,6 +78,7 @@ async def apply_geometry(db: AsyncSession, project_id: uuid.UUID, geometry: dict
             f"FROM jsonb_populate_recordset(CAST(NULL AS bim.{table}), CAST(:rows AS jsonb)) "
             f"ON CONFLICT (id) DO UPDATE SET {updated}"
         ), {"rows": geometry[table]})
+    await db.execute(restoring, {"state": "off"})
     # Loaded rows describe the other revision now.
     for row in list(db.sync_session.identity_map.values()):
         if getattr(row, "__tablename__", None) in GEOMETRY_TABLES and row in db:

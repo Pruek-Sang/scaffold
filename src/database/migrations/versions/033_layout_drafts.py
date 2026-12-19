@@ -15,6 +15,13 @@ def _uuid(name: str, target: str | None = None, *, ondelete: str = "CASCADE", **
     return sa.Column(name, postgresql.UUID(as_uuid=True), *keys, **kwargs)
 
 
+def _rooms_trigger(condition: str = "") -> None:
+    op.execute("DROP TRIGGER IF EXISTS trg_rooms_set_updated_at ON bim.rooms")
+    op.execute(
+        "CREATE TRIGGER trg_rooms_set_updated_at BEFORE UPDATE ON bim.rooms "
+        f"FOR EACH ROW {condition} EXECUTE FUNCTION set_updated_at()")
+
+
 def upgrade() -> None:
     op.create_table(
         "layout_drafts",
@@ -46,7 +53,10 @@ def upgrade() -> None:
     op.create_index(
         "uq_bim_layout_drafts_promoted_source", "layout_drafts", ["source_spec_id"], unique=True, schema="bim",
         postgresql_where=sa.text("status = 'promoted'"))
+    # Putting saved rows back is not an edit, so it must not change the time of the last edit.
+    _rooms_trigger("WHEN (current_setting('scaffold.restoring_geometry', true) IS DISTINCT FROM 'on')")
 
 
 def downgrade() -> None:
+    _rooms_trigger()
     op.drop_table("layout_drafts", schema="bim")
