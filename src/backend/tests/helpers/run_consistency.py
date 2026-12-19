@@ -172,6 +172,9 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             with _pdf(files["E3"]) as rcp:
                 labels = " ".join(page.get_text() for page in rcp)
                 assert "EXPOSED SLAB" in labels and "OPEN TERRACE" in labels
+                register = rcp[-1].get_text()
+                assert "CEILING COORDINATION" in register and "Default" in register and "Brief" in register
+                assert all(r["name"] in register for r in source.values())
             assert {r["decision"] for r in snap["hip_ceiling_review"]} == {
                 "EXPOSED_SLAB_REVIEW", "OPEN_TERRACE_REVIEW", "PRELIMINARY_BOARD",
             }
@@ -845,9 +848,15 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             terrace = {str(r["id"]) for r in geometry["rooms"] if r.get("room_type") == "terrace"}
             outdoor = [d for d in lights if d.get("room_id") in terrace]
             assert len(outdoor) == 6 and len({(d["x_m"], d["y_m"]) for d in outdoor}) == 6
+            finishes = {f["room_id"]: f for f in run["input_snapshot"]["architecture"]["ceiling_finishes"]}
+            assert len(finishes) == 17 and set(finishes) <= {d.get("room_id") for d in lights}
             for light in lights:
                 assert light.get("mounting_height_source"), (light["label"], light["room_id"], light["x_m"], light["y_m"])
                 source = light["mounting_height_source"]
+                if finish := finishes.get(light.get("room_id")):
+                    assert source["category"] == "ceilings"
+                    assert source["finish_id"] == source["element_id"] == finish["finish_id"]
+                    assert light["mounting_height_m"] == pytest.approx(finish["height_above_floor_mm"] / 1000)
                 if light in outdoor:
                     assert source["xy_basis"] == "hip_terrace_under_eaves/1"
                 assert source["floor_id"] == light["floor_id"] and source["element_id"]

@@ -1438,8 +1438,7 @@ def with_hip_light_levels(
              if r.get("id") and r.get("normal") and len(r.get("vertices_wcs_m") or []) >= 3]
 
     def locate(light: ElectricalPlacementDraft) -> ElectricalPlacementDraft:
-        if (light.device_type != "light" or light.mounting != "ceiling" or light.source_status != "derived_preliminary"
-                or light.properties.get("mounting_height_m") is not None):
+        if light.device_type != "light" or light.mounting != "ceiling" or light.source_status != "derived_preliminary":
             return light
         floor = room_floors.get(light.room_id) if light.room_id else light.floor_id
         base = elevations.get(floor) if floor else None
@@ -1456,6 +1455,27 @@ def with_hip_light_levels(
         if not faces:
             return light
         soffit, category, element = min(faces)
+        declared = light.properties.get("mounting_height_m")
+        if declared is not None:
+            # Retain the exact finish elevation and reference. Only certify the link to the
+            # underside when that room's actual board covers the device and nothing is lower.
+            ref = light.properties.get("mounting_height_source")
+            if not isinstance(ref, dict) or not ref.get("finish_id") or not isinstance(declared, (int, float)):
+                return light
+            top = base + declared
+            if not any(c.get("id") == ref["finish_id"] and c.get("room_id") == light.room_id
+                       and c.get("floor_id") == floor for c in scene.get("ceilings") or []):
+                return light
+            if (top > soffit + 1e-6 or not any(
+                    cat == "ceilings" and key == ref["finish_id"] and abs(z - top) <= 1e-6
+                    for z, cat, key in faces)):
+                return light
+            return replace(light, properties={**light.properties, "mounting_height_source": {
+                **ref, "basis": "scaffold.hip_light_coordination/1", "floor_id": floor, "floor_z_m": base,
+                "element_id": ref["finish_id"], "category": "ceilings", "underside_z_m": top,
+                "target_above_floor_m": declared, "target_source": "architecture.ceiling_finishes",
+                "xy_basis": light.properties.get("placement_basis"), "fixing_status": "NEEDS_EVIDENCE",
+            }})
         # Round down to a millimetre to stay at or below the controlling face.
         height = math.floor(min(_DEFAULT_HEIGHT_M, soffit - base) * 1000 + 1e-7) / 1000
         if height <= 0:

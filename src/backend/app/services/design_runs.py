@@ -1028,7 +1028,9 @@ async def execute_design_run(
         if hip_rcp:
             hip_targets = {r["room_type"]: 2.60 for r in architecture_snapshot["rooms"]
                            if r["room_type"] not in ("terrace", "parking")}
-            hip_targets.update(declared_architecture.get("ceiling_targets_m", {}))
+            brief_targets = declared_architecture.get("ceiling_targets_m", {})
+            runtime_snapshot["hip_ceiling_default_types"] = sorted(set(hip_targets) - set(brief_targets))
+            hip_targets.update(brief_targets)
             declared_architecture = {**declared_architecture, "parking_ceiling_mode": "exposed_slab",
                                      "ceiling_targets_m": hip_targets}
 
@@ -1083,6 +1085,8 @@ async def execute_design_run(
                 finish_height_m = finish["height_above_floor_mm"] / 1000 if finish is not None else None
                 target_rows.append({
                     "room_id": room["id"], "room_type": room["room_type"], "target_m": target_m,
+                    **({"target_source": ("draft_default" if room["room_type"] in runtime_snapshot["hip_ceiling_default_types"]
+                                          else "brief")} if hip_rcp else {}),
                     "modeled_height_m": finish_height_m,
                     "status": "MODELED_TARGET_REACHED" if finish_height_m is not None and finish_height_m >= target_m
                     else "NEEDS_EVIDENCE",
