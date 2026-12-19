@@ -200,27 +200,31 @@ async def check_run_outputs(client, headers, config, session, project, run, case
 
         register = calculations["sanitary"]["route_measurements"]
         if case.startswith("hip"):
-            # The two-storey house still has plan routes. Its trial heights are counted, never measured.
-            assert register["missing_z_count"] == scene["sanitary"]["missing_z"] > 0
-            return f"OPEN: {register['missing_z_count']} measured route points have no height"
+            risers = [row for row in register["rows"] if row.get("from_floor") != row.get("to_floor")]
+            assert len(risers) == 3 and {row["system"] for row in risers} == {"soil", "supply", "vent"}
+            assert all(row["length_m"] and row["missing_z"] == 0 for row in risers)
         facts = check_pipes(scene)
         assert register["missing_z_count"] == register["plan_only_count"] == register["schematic_riser_count"] == 0
         rows = {row["segment_id"]: row for row in register["rows"]}
         assert rows.keys() == facts["lengths"].keys()
         assert {key: row["length_m"] for key, row in rows.items()} == pytest.approx(facts["lengths"], abs=0.001)
         steep = {key: row["grade_review"] for key, row in rows.items()
-                 if row["system"] in {"drain", "soil"} and row["grade_review"] != "consistent"}
+                 if row["system"] in {"drain", "soil"} and row["grade_review"] != (
+                     "vertical" if row.get("from_floor") != row.get("to_floor") else "consistent")}
         assert not steep, steep
         sheet = load_workbook(io.BytesIO(files["BOQ-SAN"]))["แนวท่อรอตรวจ"]
         listed = [row for row in sheet.iter_rows(min_row=5, max_col=9, values_only=True) if isinstance(row[0], int)]
         assert [row[6] for row in listed] == [row["length_m"] for row in register["rows"]]
         assert all(row[5] is None for row in listed)
         with _pdf(files["PIPE-LAYOUT"]) as plan:
-            axis_label = f"XYZ {sum(row[6] for row in listed):.3f} m"
-            assert axis_label in " ".join(plan[0].get_text().split()), axis_label
+            for page, floor in enumerate(sorted(f["floor_number"] for f in geometry["floors"])):
+                total = sum(row["length_m"] for row in rows.values() if (row["floor"] or row["from_floor"]) == floor)
+                axis_label = f"XYZ {total:.3f} m"
+                assert axis_label in " ".join(plan[page].get_text().split()), axis_label
         with _pdf(files["A-12"]) as views:
             sheet_text = " ".join(views[-2].get_text().split())
-            assert f"PLAN FROM XYZ {len(rows)}" in sheet_text
+            counts = re.findall(r"PLAN FROM XYZ (\d+)", sheet_text)
+            assert len(counts) == len(geometry["floors"]) and sum(map(int, counts)) == len(rows)
             assert "XY ONLY" not in sheet_text
         text = files["BIM-MODEL"].decode("utf8")
         # Include the separate rainwater inventory, never in sanitary quantity takeoff.

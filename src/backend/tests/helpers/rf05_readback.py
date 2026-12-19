@@ -274,7 +274,7 @@ async def read_pilot_coordination(session, run, config):
     designed = source.spec_json.get("sanitary_route_design_version")
     pilot = source.spec_json["brief_configuration"]["pilot_layout"]
     assert bool(designed) is (
-        pilot["archetype_id"] == "SC-1F-MUJI" and pilot.get("frame_study") == "fixed-frame-1217-v1")
+        pilot["archetype_id"] in {"SC-1F-MUJI", "SC-2F-HIP"} and pilot.get("frame_study") == "fixed-frame-1217-v1")
     if designed and review["pending_z_projections"] and os.getenv("GITHUB_ACTIONS") == "true":
         directory = Path(config.getoption("xmlpath")).resolve().parent
         findings = (sanitary.get("route_measurements") or {}).get("design_findings", [])
@@ -297,7 +297,16 @@ async def read_pilot_coordination(session, run, config):
             endpoints[seg.system_class] = [seg.points[0], seg.points[-1]]
         assert endpoints["vent"][0] == (axis["x_m"], axis["vent"]["y_m"])
         assert axis["y_m"] < axis["vent"]["y_m"] < axis["y_m"] + 1
-        assert pipes["VENT-01"]["points"][-1][:2] == endpoints["vent"][0]
+        vent_line = pipes["VENT-MAIN-01"] if designed else pipes["VENT-01"]
+        assert vent_line["points"][-1][:2] == endpoints["vent"][0]
+        if designed:
+            for seg in risers:
+                axis = pipes[seg.segment_id]
+                assert axis["basis"] == "source_xyz_centerline" and axis["cross_storey"]
+                assert axis["length_m"] == pytest.approx(abs(seg.elevations_m[0] - seg.elevations_m[-1]), abs=.001)
+                assert axis["length_m"] > 1
+            assert pipes["SOIL-RISER-F01-F02"]["points"][0][2] > pipes["SOIL-RISER-F01-F02"]["points"][-1][2]
+            assert pipes["VENT-10"]["basis"] == "source_xyz_centerline"
         assert not any(item["category"] == "beams" and item["pipe_id"] == "VENT-01"
                        for item in review["pending_z_projections"])
     fields = ("id", "points", "floor_id", "system", "dn_mm", "source_id")
@@ -316,7 +325,7 @@ async def read_pilot_coordination(session, run, config):
         assert routes["joints"]
         assert {row["category"] for row in review["hard_axis_intersections"]} <= {"slabs", "ceilings"}
         roof, = [row for row in routes["penetrations"] if row["category"] == "roof_planes"]
-        assert roof["pipe_id"] == "VENT-MAIN-01"
+        assert roof["pipe_id"] == ("VENT-ROOF-OFFSET" if len(scene["storeys"]) == 2 else "VENT-MAIN-01")
     elif pilot.get("frame_study") == "fixed-frame-1217-v1":
         assert study and study["run_id"] == run["id"]
         assert study["quantity_eligible"] is False and study["installation_status"] == "NEEDS_EVIDENCE"
@@ -456,8 +465,9 @@ def pilot_evidence(config, run, calculations, boq, mirror, *, study=False, coord
             assert axis["distance_to_structure_xy_m"] > 0
             riser_rows = [r for r in routes["rows"] if r["segment_id"].startswith("SOIL-RISER-")]
             assert len(riser_rows) == 1
-            assert riser_rows[0]["length_basis"] == "schematic_riser"
-            assert riser_rows[0]["missing_z"] > 0 and riser_rows[0]["length_m"] is None
+            assert riser_rows[0]["length_basis"] == "source_xyz_centerline"
+            assert riser_rows[0]["missing_z"] == 0 and riser_rows[0]["length_m"] > 0
+            assert riser_rows[0]["grade_review"] == "vertical"
             details = calculations["civil"]["civil_v2"]["framing"]["support_transfer"]["shared_wall_review"]
             assert details and all(d["status"] == "NEEDS_EVIDENCE" for d in details)
             assert {d["height_difference_mm"] for d in details} == {50}
