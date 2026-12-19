@@ -260,7 +260,8 @@
         "tests/unit/test_sanitary_route_design.py::test_soil_stack_requires_downward_axis_and_never_counts_symbol_length",
         "tests/unit/test_sanitary_route_design.py::test_hip_never_fills_in_missing_stacks_or_overwrites_provided_heights",
         "tests/unit/test_sanitary_route_design.py::test_upper_drain_bends_around_fixed_vent_stack[False]",
-        "tests/unit/test_sanitary_route_design.py::test_upper_drain_bends_around_fixed_vent_stack[True]"
+        "tests/unit/test_sanitary_route_design.py::test_upper_drain_bends_around_fixed_vent_stack[True]",
+        "tests/unit/test_sanitary_route_design.py::test_vent_joint_does_not_hide_a_nearby_supply_line"
       ],
       "seconds": {
         "tests/api/test_brief_configuration.py::test_canvas_rejects_mismatched_pilot_measurements": 0.011,

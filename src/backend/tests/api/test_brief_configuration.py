@@ -43,6 +43,15 @@ def _capture_hip_route_diagnostics(monkeypatch, pytestconfig):
         if any(not s.elevations_m for s in result.segments):
             filename.write_text(json.dumps([msg for msg in result.source_notes
                                             if msg.startswith("Pipe levels are not designed")]), encoding="utf8")
+        else:
+            from app.services.bim_lapin.pipe_route_review import review_routes
+
+            pipes = [{"id": s.segment_id, "system": s.system_class, "dn_mm": s.diameter_mm,
+                      "points": [(*p, z) for p, z in zip(s.points, s.elevations_m, strict=True)]}
+                     for s in result.segments]
+            audit = review_routes(dict(scene, sanitary={"model_hash": "synthetic", "pipes": pipes}), panel)
+            if audit["clashes"]:
+                filename.write_text(json.dumps(audit["clashes"]), encoding="utf8")
         return result
 
     monkeypatch.setattr(routing, "design_routes", observe)

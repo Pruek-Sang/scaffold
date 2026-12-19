@@ -102,7 +102,8 @@ class _Router:
         self.solids = route_solids(scene, panel)
         self.pipes: list[_Pipe] = []
 
-    def blocked_by(self, points: list[XYZ], radius: float, group: str, join: XYZ | None = None) -> str | None:
+    def blocked_by(self, points: list[XYZ], radius: float, group: str, join: XYZ | None = None,
+                   *, take_off: XYZ | None = None) -> str | None:
         """Name the first obstacle of a path, or None."""
         for a, b in _legs(points):
             vertical = a[:2] == b[:2]
@@ -117,11 +118,21 @@ class _Router:
                 gap, _, _ = body_distance(a, b, body)
                 if gap < radius + CLEARANCE_M - 1e-6:
                     return f"{body.category}:{body.identity}"
+        # Only the two pipes being joined can share a fitting. Never shorten the candidate
+        # against a third pipe, even if it passes within the radius of the fitting.
         for other in self.pipes:
             need = radius + other.radius + CLEARANCE_M
-            own = points if join is None else cut_at_joint(points, join, radius + other.radius + FITTING_M)
+            margin = radius + other.radius + FITTING_M
+            own = points
+            legs = _legs(other.points)
+            if other.group == group and join is not None and math.dist(join, points[-1]) <= 1e-3:
+                if any(segment_distance(join, join, a, b)[0] <= 1e-3 for a, b in legs):
+                    own = cut_at_joint(points, join, margin)
+            if group == "vent" and other.group == "drain" and take_off is not None:
+                if any(segment_distance(take_off, take_off, a, b)[0] <= 1e-3 for a, b in legs):
+                    own = cut_at_joint(own[::-1], take_off, margin)[::-1]
             for a, b in _legs(own):
-                for c, d in _legs(other.points):
+                for c, d in legs:
                     if segment_distance(a, b, c, d)[0] < need - 1e-6:
                         return f"pipe:{other.segment.segment_id}"
         return None
@@ -373,7 +384,7 @@ def _overhead(router: _Router, group: str, main: SanitarySegment, branches: list
             for low in _plan_paths(take_off[:2], (x, y)):
                 base = [(*xy, take_off[2]) for xy in low]
                 if router.blocked_by(_clean([*base, (x, y, lane)]), radius, group,
-                                     take_off if group == "vent" else None):
+                                     take_off=take_off if group == "vent" else None):
                     continue
                 for joint in _joints(router, group, (x, y), minimum_dn=main.diameter_mm, level=lane)[:6]:
                     if joint[2] != lane:
@@ -414,13 +425,9 @@ def _mark_joint(router: _Router, point: XYZ) -> None:
 
 def _clear_at_both_ends(router: _Router, points: list[XYZ], radius: float, group: str, start: XYZ, end: XYZ) -> bool:
     """A branch touches the network at its joint, and a vent also touches the drain it leaves."""
-    own = points
-    if group == "vent":
-        # Skip the fitting of the drain at the take-off.
-        drain = max((p.radius for p in router.pipes if p.group == "drain" and any(
-            segment_distance(start, start, a, b)[0] <= 1e-3 for a, b in _legs(p.points))), default=0.0)
-        own = cut_at_joint(points[::-1], start, radius + drain + FITTING_M)[::-1]
-    return len(own) > 1 and router.blocked_by(own, radius, group, end) is None
+    return len(points) > 1 and router.blocked_by(
+        points, radius, group, end, take_off=start if group == "vent" else None,
+    ) is None
 
 
 def design_routes(

@@ -321,3 +321,21 @@ def test_upper_drain_bends_around_fixed_vent_stack(mirror):
     assert axis[0] == (*branch.points[0], 2.8) and axis[-1] == stack
     assert any(p[0] != stack[0] for p in axis)
     assert all(a[2] > b[2] for a, b in zip(axis, axis[1:]))
+
+
+def test_vent_joint_does_not_hide_a_nearby_supply_line():
+    from app.services.sanitary_route_design import _Router
+
+    router = _Router(_house(), None)
+    drain, vent, supply = _draft().segments[:3]
+    join = (2., 3., 2.)
+    path = [(2., 2., 2.), join]
+    router.add(vent, "vent", [(1.6, 3., 2.), (2.4, 3., 2.)])
+    assert router.blocked_by(path, .025, "vent", join) is None
+    router.add(supply, "supply", [(1.6, 3.02, 2.), (2.4, 3.02, 2.)])
+    assert router.blocked_by(path, .025, "vent", join) == f"pipe:{supply.segment_id}"
+    router.pipes.clear()
+    router.add(drain, "drain", [(2., 3., 1.7), (2., 3., 2.3)])
+    assert router.blocked_by(path[::-1], .025, "vent", take_off=join) is None
+    router.add(supply, "supply", [(1.6, 3.02, 2.), (2.4, 3.02, 2.)])
+    assert router.blocked_by(path[::-1], .025, "vent", take_off=join) == f"pipe:{supply.segment_id}"
