@@ -176,7 +176,7 @@ export function sky() {
   const map = paint(512, [1, 1], (u, v) => {
     const up = Math.max(0, (v - 0.5) * 2);
     const low: RGB = [0.94, 0.95, 0.95],
-      high: RGB = [0.6, 0.75, 0.88];
+      high: RGB = [0.68, 0.81, 0.92];
     const mix = Math.min(1, Math.pow(up * 1.7, 0.7));
     const puff = 0.55 * a(u, v * 2) + 0.3 * b(u, v * 2) + 0.15 * c(u, v * 2);
     const cloud =

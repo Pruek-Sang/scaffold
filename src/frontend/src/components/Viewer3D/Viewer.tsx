@@ -407,7 +407,7 @@ export default function Viewer({
               <hemisphereLight
                 args={
                   presented
-                    ? ["#fbfaf7", "#ded8ce", 1.15]
+                    ? ["#fafafa", "#d8d7d2", 1]
                     : ["#f3f7ff", "#e8d9c7", 1.42]
                 }
                 position={[0, 0, 10]}
@@ -416,7 +416,7 @@ export default function Viewer({
               <directionalLight
                 key={presented ? "daylight" : "review"}
                 castShadow
-                color={presented ? "#fff2de" : "#fff1dd"}
+                color={presented ? "#fff5e8" : "#fff1dd"}
                 position={light.position}
                 target={light.target}
                 intensity={presented ? 2.3 : 2.6}

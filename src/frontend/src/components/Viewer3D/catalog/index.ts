@@ -1,7 +1,8 @@
 import * as THREE from "three";
 import type { Scene } from "../scene";
 import { buildHip, hipCamera, hipSize } from "./hip";
-import { texture } from "./kit";
+import { belt, Leaves } from "./garden";
+import { Kit, texture } from "./kit";
 import { buildMuji, mujiCamera, mujiSize } from "./muji";
 import { sky, treeline } from "./textures";
 
@@ -13,12 +14,14 @@ const houses = {
     camera: mujiCamera,
     size: mujiSize,
     ground: 0.04,
+    verge: -20,
   },
   "SC-2F-HIP": {
     build: buildHip,
     camera: hipCamera,
     size: hipSize,
     ground: -0.45,
+    verge: -32,
   },
 };
 type House = keyof typeof houses;
@@ -47,7 +50,12 @@ export function buildCatalog(
   const root = new THREE.Group();
   root.name = "catalog";
   const inner = house.build(s);
-  root.add(inner, backdrop(size.width), field(size.width));
+  root.add(
+    inner,
+    backdrop(size.width),
+    field(size.width),
+    verge(size.width, house.verge),
+  );
   root.scale.x = hand;
   root.position.set(
     centre.x - (hand * size.width) / 2,
@@ -89,9 +97,28 @@ export function clearView(root: THREE.Object3D, eye: THREE.Vector3) {
     const { edge, limit } = part.userData as { edge?: string; limit?: number };
     if (!edge || limit == null || !part.parent) return;
     const p = part.parent.worldToLocal(eye.clone());
-    const inside = { left: p.x - limit, right: limit - p.x, rear: limit - p.y };
+    const inside = {
+      left: p.x - limit,
+      right: limit - p.x,
+      rear: limit - p.y,
+      front: p.y - limit,
+    };
     part.visible = inside[edge as keyof typeof inside] > 0.3;
   });
+}
+
+/** Trees across the street, seen past the house from the back garden. */
+function verge(width: number, y: number) {
+  const kit = new Kit("verge"),
+    leaves = new Leaves(8123);
+  belt(leaves, [-34, y], [width + 34, y], 6.5);
+  leaves.into(kit);
+  const group = kit.build();
+  group.userData = { edge: "front", limit: y + 4 };
+  group.traverse((part) => {
+    part.castShadow = false;
+  });
+  return group;
 }
 
 function backdrop(width: number) {
@@ -127,7 +154,7 @@ function field(width: number) {
 export function skyLight(gl: THREE.WebGLRenderer) {
   const world = new THREE.Scene();
   const dome = backdrop(0);
-  dome.material.color.set("#fff4e8");
+  dome.material.color.set("#fff9f2");
   world.add(dome);
   const trees = new THREE.Mesh(
     new THREE.CylinderGeometry(120, 120, 34, 48, 1, true).rotateX(Math.PI / 2),
@@ -140,7 +167,7 @@ export function skyLight(gl: THREE.WebGLRenderer) {
   world.add(trees);
   const ground = new THREE.Mesh(
     new THREE.CircleGeometry(150, 32),
-    new THREE.MeshBasicMaterial({ color: "#b7ab98" }),
+    new THREE.MeshBasicMaterial({ color: "#b0aba1" }),
   );
   ground.position.z = -4;
   world.add(ground);
