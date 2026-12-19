@@ -260,3 +260,20 @@ def test_downpipe_radius_counts_in_rainwater_clearance():
     gap, p, q = body_distance((1.1, 1, 2), (1.1, 3, 2), body)
     assert gap == pytest.approx(0.05)
     assert p == pytest.approx((1.1, 2, 2)) and q == pytest.approx((1.05, 2, 2))
+
+
+def test_vent_avoids_a_rafter_and_moves_only_the_derived_terminal():
+    house = _house()
+    house["roof_details"] = [{
+        "id": "R1:RF1", "kind": "roof_member", "origin_m": [1.45, 1, 0], "direction_xy": [0, 1],
+        "width_m": 0.1, "profile_sz_m": [[0, 4.2], [4, 4.2], [4, 4.4], [0, 4.4]],
+    }]
+    model = _draft()
+    designed = design_routes(model, house)
+    vent, = [s for s in designed.segments if s.segment_id == "VENT-MAIN-01"]
+    terminal, = [n for n in designed.nodes if n.node_type == "vent_to_roof"]
+    assert (terminal.x_m, terminal.y_m) == vent.points[-1] != (1.5, 3.2)
+    assert not _scene(house, designed)["pipe_route_review"]["clashes"]
+    locked = replace(model, nodes=[replace(n, source_status="explicit_design_input")
+                                  if n.node_type == "vent_to_roof" else n for n in model.nodes])
+    assert design_routes(locked, house).segments == locked.segments
