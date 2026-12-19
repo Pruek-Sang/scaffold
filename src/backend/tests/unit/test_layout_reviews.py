@@ -447,3 +447,67 @@ def test_no_unregistered_or_unexplained_gate_can_promote():
     gates[-1] = {"code": "VIEWER", "status": "OPEN", "problems": ["unbound"]}
     assert not can_promote(gates, preliminary=True)
     assert not can_promote([{**g, "status": "OPEN"} for g in gates])
+
+
+@pytest.mark.parametrize("damage", ["omit", "duplicate", "swap", "amount", "quantity", "reason", "breakdown"])
+def test_finish_decisions_reconcile_to_the_original_scope(damage):
+    from app.services.price_review import pending_review_problems
+
+    measured = [{"quantity_evidence_id": "steel", "price_status": "UNPRICED", "quantity": 5, "unit": "kg"}]
+    finishes = [{"quantity_evidence_id": "finish.roof.1", "quantity": 20, "unit": "m2"}]
+    rows = [{"ref": p["quantity_evidence_id"], "quantity": p["quantity"], "unit": p["unit"],
+             "reason": "no rate", "status": "UNPRICED", "amount": None, "price_class": "SOURCE_PENDING"}
+            for p in measured + finishes]
+    report = {"pending_count": 2, "pending_breakdown": {"measured": 1, "finishes": 1}, "pending": rows}
+    assert not pending_review_problems(measured, finishes, report)
+    if damage == "omit":
+        rows.pop()
+        report["pending_count"] = 1
+    elif damage == "duplicate":
+        rows.append(rows[-1])
+    elif damage == "swap":
+        rows[1]["ref"] = "finish.roof.2"
+    elif damage == "breakdown":
+        report["pending_breakdown"] = {"measured": 2, "finishes": 0}
+    else:
+        rows[1][damage] = "" if damage == "reason" else 0
+    assert pending_review_problems(measured, finishes, report)
+
+
+@pytest.mark.parametrize("damage", [
+    "project_id", "design_run_id", "spec_id", "spaces", "storeys", "surfaces", "range", "coordinate", "pipes",
+])
+def test_viewer_must_show_the_draft_before_promotion(damage):
+    from types import SimpleNamespace
+    from uuid import uuid4
+
+    from app.services.layout_gates import GateContext, viewer_problems
+
+    project, spec, run = uuid4(), uuid4(), uuid4()
+    geometry = {"rooms": [{"id": "room"}], "floors": [{"id": "floor"}]}
+    record = SimpleNamespace(id=run, project_id=project, spec_id=spec, input_snapshot={"architecture_geometry": geometry})
+    context = GateContext(project, spec, uuid4(), uuid4(), record)
+    lineage = {"design_run_id": str(run), "spec_id": str(spec)}
+    pipe = {"id": "drain", "points": [[0, 0, 0], [0, 1, 0]], "basis": "source_xyz_centerline"}
+    scene = {"spaces": [{"room_id": "room"}], "lineage": lineage, "roof_details": [{"id": "beam"}],
+             "sanitary": {"pipes": [pipe]}}
+    viewer = {"project_id": str(project), "lineage": dict(lineage), "storeys": [{"id": "floor"}],
+              "surfaces": {"roof/steel": [0, 0, 1, 0, 1, 1, 1, 0, 1]},
+              "element_ranges": {"roof/steel": [{"id": "beam", "start": 0, "count": 1}]},
+              "layers": {"xyz": [dict(pipe)], "xy": []}}
+    assert not viewer_problems(context, scene, viewer)
+    if damage in {"spec_id", "design_run_id"}:
+        viewer["lineage"][damage] = str(uuid4())
+    elif damage == "project_id":
+        viewer["project_id"] = str(uuid4())
+    elif damage == "spaces":
+        scene["spaces"] = []
+    elif damage == "pipes":
+        viewer["layers"]["xyz"][0]["points"] = [[0, 0, 1], [0, 1, 1]]
+    elif damage == "range":
+        viewer["element_ranges"]["roof/steel"][0]["start"] = 1
+    elif damage == "coordinate":
+        viewer["surfaces"]["roof/steel"][0] = float("nan")
+    else:
+        viewer[damage].clear()
+    assert viewer_problems(context, scene, viewer)
