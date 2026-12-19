@@ -805,6 +805,11 @@ async def _materialize_mep_results(
             "schematic_riser_count": sum(row["length_basis"] == "schematic_riser" for row in route_measurements),
             "missing_z_count": sum(row["missing_z"] for row in route_measurements),
         }
+        if any(s.source_ref.get("route_design") for s in route_model.segments):
+            tank, = (n for n in route_model.nodes if n.node_type == "septic_tank")
+            sanitary["route_measurements"]["designed_terminal"] = {
+                "node_id": tank.node_id, "x_m": tank.x_m, "y_m": tank.y_m,
+            }
         if (arch_geom.get("pilot_layout") or {}).get("archetype_id") == "SC-2F-HIP":
             from app.services.pilot_stack_review import soil_riser_review
 

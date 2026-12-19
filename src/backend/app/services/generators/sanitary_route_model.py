@@ -542,6 +542,31 @@ def build_sanitary_route_model(input_data: GeneratorInput) -> SanitaryRouteModel
             source_notes.append(
                 f"Completed {added_count} missing fixture route connections as traceable preliminary derivations."
             )
+    if input_data.spec_json.get("sanitary_route_design_version") and register.get("designed_terminal"):
+        # A measured stack already has elevations. The XY-only site search below
+        # must never move it, or leave ST-01 at the original schematic position.
+        from app.services.mep_design_basis import sanitary_axis_digest
+
+        saved = register["designed_terminal"]
+        by_id = {row["segment_id"]: row for row in register["rows"]}
+        routes = sanitary.get("pipe_routes") or []
+        if (len(routes) != len(by_id) or len(by_id) != len(register["rows"])
+                or {row["route_id"] for row in routes} != by_id.keys()):
+            raise SanitaryRouteModelError("Measured route inventory differs from its frozen register")
+        for row in routes:
+            key = row["route_id"]
+            ref = row.get("source_ref") or {}
+            if (ref.get("source_table") != "bim.plumbing_segments"
+                    or ref.get("source_model_hash") != register["model_hash"]
+                    or sanitary_axis_digest(key, row.get("fixture_id"), row["points"]) != by_id[key]["axis_sha256"]):
+                raise SanitaryRouteModelError(f"Measured axis {key} differs from its frozen register")
+        outlet = next((s for s in segments if s.segment_id == "STACK-OUT-01"), None)
+        if (outlet is None or saved["node_id"] != tank_node.node_id
+                or math.dist(outlet.points[-1], (saved["x_m"], saved["y_m"])) > 1e-4
+                or (terminal is not None and math.dist(outlet.points[-1], (tank_x, tank_y)) > 1e-4)):
+            raise SanitaryRouteModelError("Measured outlet differs from its wastewater terminal")
+        nodes = [replace(n, x_m=saved["x_m"], y_m=saved["y_m"]) if n.node_id == tank_node.node_id else n
+                 for n in nodes]
     for index, segment in enumerate(segments):
         if (segment.segment_id != "STACK-OUT-01" or segment.source_status != "derived_preliminary"
                 or any(level is not None for level in segment.elevations_m)):

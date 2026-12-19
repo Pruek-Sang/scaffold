@@ -273,9 +273,9 @@ def _drains(router: _Router, main: SanitarySegment, branches: list[SanitarySegme
                     for bend in range(len(plan) - 1, 0 if raised > 1e-9 else len(plan) - 2, -1):
                         high = [(x, y, z + raised) for x, y, z in low[:bend + 1]]
                         options.append(_clean([(*anchor, floor), *high, *low[bend:]]))
-                points = next((p for p in options if router.blocked_by(p, radius, "drain", joint) is None), None)
-                if points:
-                    route = points, joint
+                candidate = next((p for p in options if router.blocked_by(p, radius, "drain", joint) is None), None)
+                if candidate:
+                    route = candidate, joint
                     break
             if route:
                 break
