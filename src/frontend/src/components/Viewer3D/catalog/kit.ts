@@ -479,10 +479,31 @@ export class Kit {
       m.receiveShadow = look.opacity == null;
       if (look.opacity != null) m.renderOrder = 2;
       group.add(m);
+      if (look.opacity == null) group.add(veil(g, !!look.twoSided));
     }
     this.parts.clear();
     return group;
   }
+}
+
+/**
+ * Depth only, drawn before the colours. Leaves and walls hide one another many times
+ * over, and this way each pixel is lit once. It sits a hair behind its own surface.
+ */
+function veil(g: THREE.BufferGeometry, twoSided: boolean) {
+  const m = new THREE.Mesh(
+    g,
+    new THREE.MeshBasicMaterial({
+      colorWrite: false,
+      side: twoSided ? THREE.DoubleSide : THREE.FrontSide,
+      polygonOffset: true,
+      polygonOffsetFactor: 1,
+      polygonOffsetUnits: 1,
+    }),
+  );
+  m.renderOrder = -1;
+  m.raycast = () => {};
+  return m;
 }
 
 function flipped(g: THREE.BufferGeometry) {

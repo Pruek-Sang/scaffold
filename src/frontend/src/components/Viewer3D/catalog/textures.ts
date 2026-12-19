@@ -53,7 +53,7 @@ function paint(
   map.magFilter = THREE.LinearFilter;
   map.minFilter = THREE.LinearMipmapLinearFilter;
   map.generateMipmaps = true;
-  map.anisotropy = 8;
+  map.anisotropy = 4;
   map.colorSpace = THREE.SRGBColorSpace;
   map.needsUpdate = true;
   return map;

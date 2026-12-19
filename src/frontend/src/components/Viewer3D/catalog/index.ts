@@ -144,7 +144,8 @@ function backdrop(width: number) {
   );
   dome.position.set(width / 2, 0, 0);
   dome.name = "sky";
-  dome.renderOrder = -1;
+  // Last of the solid parts, so only the open sky is painted.
+  dome.renderOrder = 1;
   dome.raycast = () => {};
   return dome;
 }
@@ -157,6 +158,7 @@ function field(width: number) {
   );
   land.position.set(width / 2, 0, -0.4);
   land.name = "land";
+  land.renderOrder = 1;
   land.raycast = () => {};
   return land;
 }

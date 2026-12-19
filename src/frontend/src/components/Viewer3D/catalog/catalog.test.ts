@@ -86,8 +86,10 @@ describe("catalogue house", () => {
           centre.y,
         );
         let triangles = 0;
+        const seen = new Set<THREE.BufferGeometry>();
         house.root.traverse((part) => {
-          if (!(part instanceof THREE.Mesh)) return;
+          if (!(part instanceof THREE.Mesh) || seen.has(part.geometry)) return;
+          seen.add(part.geometry);
           const at = part.geometry.getAttribute("position");
           let broken = 0;
           for (let i = 0; i < at.array.length; i += 1)
