@@ -338,7 +338,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        model: [before, after]
+        model: [all, noaa, hard, flat, noveil, noenv]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -363,8 +363,16 @@ jobs:
       - name: Draw and check
         run: |
           mkdir -p _look
-          if [ ${{ matrix.model }} = before ]; then git checkout 65d59c23c6caaf6ec2e1321659cf06d5e4c6e4a3 -- src/frontend/src/components/Viewer3D; fi
-          export RF05_INPUT="$PWD/_look_input" LOOK_OUTPUT="$PWD/_look" CI=true
+          cd src/frontend/src/components/Viewer3D
+          case ${{ matrix.model }} in
+            noaa) sed -i 's/antialias: true/antialias: false/' Viewer.tsx ;;
+            hard) sed -i 's/shadows="soft"/shadows="basic"/' Viewer.tsx ;;
+            flat) sed -i 's/anisotropy = 4/anisotropy = 1/' catalog/textures.ts ;;
+            noveil) sed -i 's/if (look.opacity == null) group.add/if (look.opacity === 9) group.add/' catalog/kit.ts ;;
+            noenv) sed -i 's/scene.environment = light.texture/scene.environment = null/' Viewer.tsx ;;
+          esac
+          git diff --stat; cd "$GITHUB_WORKSPACE"
+          export RF05_INPUT="$PWD/_look_input" LOOK_OUTPUT="$PWD/_look" LOOK_MODEL=${{ matrix.model }} CI=true
           cd src/frontend
           npm ci --no-audit --fund=false
           npx prettier --write src/ > /dev/null

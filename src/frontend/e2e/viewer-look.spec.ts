@@ -22,6 +22,7 @@ if (input && output)
   ] as const)
     test(hand, async ({ page }) => {
       test.setTimeout(400_000);
+      test.skip(process.env.LOOK_MODEL !== "all" && hand.endsWith("right"));
       const path = (await readdir(input, { recursive: true })).find((name) =>
         name.endsWith(`/viewer-${hand}.json`),
       )!;
@@ -29,6 +30,17 @@ if (input && output)
       await page.addInitScript(() => {
         const w = window as unknown as { gpu: Record<string, number> };
         w.gpu = { calls: 0, triangles: 0, links: 0, linkMs: 0 };
+        const w2 = window as unknown as { ask: string[] };
+        w2.ask = [];
+        const raf = window.requestAnimationFrame;
+        window.requestAnimationFrame = (run) => {
+          const from = (new Error().stack ?? "").split("\n").slice(2, 9).map((l) => l.trim().replace(/https?:\/\/[^/]+\//, "").replace(/\?[^:)]*/, "").slice(3, 90)).join(" < ");
+          return raf.call(window, (t) => {
+            const before = w.gpu.calls!;
+            run(t);
+            if (w.gpu.calls !== before) w2.ask.push(`${Math.round(performance.now())} calls=${w.gpu.calls! - before} ${from}`);
+          });
+        };
         const gl = WebGL2RenderingContext.prototype;
         for (const name of ["drawArrays", "drawElements"] as const) {
           const draw = gl[name] as (...a: number[]) => void;
@@ -70,7 +82,7 @@ if (input && output)
       const dialog = page.getByRole("dialog", { name: "ตรวจแบบ 3 มิติ" });
       const surface = dialog.getByTestId("bim-stage").locator("canvas");
       await expect(surface).toBeVisible();
-      for (const view of views) {
+      for (const view of process.env.LOOK_MODEL === "all" ? views : views.slice(0, 4)) {
         if (view !== "cover") await dialog.getByRole("combobox", { name: "มุมกล้อง" }).selectOption(view);
         await expect(surface).toHaveAttribute("data-camera", new RegExp(`"view":"${view}"`));
         const began = Date.now();
@@ -79,7 +91,7 @@ if (input && output)
         await surface.screenshot({ timeout: 60_000 });
         const gpu = await page.evaluate(() => {
           const w = window as unknown as { gpu: Record<string, number> };
-          const seen = w.gpu;
+          const seen = { ...w.gpu, ask: (window as unknown as { ask: string[] }).ask.splice(0) };
           w.gpu = { calls: 0, triangles: 0, links: 0, linkMs: 0 };
           return seen;
         });
