@@ -658,6 +658,16 @@ class BOQGenerator(BaseGenerator):
                 border=THIN_BORDER,
             )
 
+        from app.services.generators.estimate_review import attach_estimate_review, estimate_review
+
+        review: dict[str, Any] | None = None
+        if (input_data.calc_results.get("boq") or {}).get("items") and input_data.spec_json.get("architecture_geometry"):
+            review = estimate_review(input_data)
+            if review["conflicts"] or review["unmatched_ids"]:
+                raise ValueError("BOQ quantity and price decisions disagree with the frozen source")
+        references = {row["ref"]: row["regional_reference"] for row in (review or {}).get("pending", [])
+                      if row["ref"] and "regional_reference" in row}
+
         # Write items
         row = start_row + 1
         first_data_row = row
@@ -706,6 +716,13 @@ class BOQGenerator(BaseGenerator):
                     ws.cell(row=row, column=c).fill = SECTION_FILL
                 row += 1
 
+            if item.get("unpriced"):
+                central = (references.get(item.get("quantity_evidence_id"))
+                           if input_data.spec_json.get("hip_quantity_review_version") == 1 else None)
+                price_note = (f"CENTRAL_REFERENCE · {central['code']} · รอราคาโครงการ" if central else
+                              f"{pending_class(item)} · {pending_reason(item)}")
+            else:
+                price_note = item["price_source"]
             values_list: list[Any] = [
                 idx,
                 desc,
@@ -716,7 +733,7 @@ class BOQGenerator(BaseGenerator):
                 unit_price,
                 None,
                 item["price_source_status"],
-                f"{pending_class(item)} · {pending_reason(item)}" if item.get("unpriced") else item["price_source"],
+                price_note,
                 item["trace_text"],
             ]
             row_fill = ALT_ROW_FILL if idx % 2 == 0 else None
@@ -1129,20 +1146,12 @@ class BOQGenerator(BaseGenerator):
         ws.column_dimensions["K"].width = 45
 
         measured_rows = [*pending, *pending_finishes(wall_takeoff, finish_takeoff, source_price_status, pending)]
-        from app.services.generators.estimate_review import attach_estimate_review, estimate_review
-
-        review: dict[str, Any] | None = None
-        if (input_data.calc_results.get("boq") or {}).get("items") and input_data.spec_json.get("architecture_geometry"):
-            review = estimate_review(input_data)
-            if review["conflicts"] or review["unmatched_ids"]:
-                raise ValueError("BOQ quantity and price decisions disagree with the frozen source")
         form_caches = add_thai_boq_forms(
             wb, title=self.document_name(), header=header, items=filtered_items, all_items=input_data.boq_items,
             rooms={str(room["id"]): estimate_room_label(room) for room in input_data.rooms if room.get("id")},
             measured=measured_rows, whole_house=self._doc_code == "BOQ-ARCH",
             scope_notes=_scope_notes(self._doc_code, input_data),
-            references={row["ref"]: row["regional_reference"] for row in (review or {}).get("pending", [])
-                        if row["ref"] and "regional_reference" in row},
+            references=references,
         )
         if self._doc_code == "BOQ-SAN":
             _route_sheet(wb, (input_data.calc_results.get("sanitary") or {}).get("route_measurements") or {})

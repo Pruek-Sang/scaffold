@@ -387,6 +387,18 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         listed, open_lines = Decimal(0), 0
         for code in BOQ_CODES:
             book = load_workbook(io.BytesIO(files[code]), data_only=True)
+            if code == "BOQ-CONC" and case.startswith("hip"):
+                # Read the actual workbook cache, with material, labour and all six region columns.
+                regions = ("central_bkk", "north", "northeast", "east", "west", "south")
+                expected = []
+                for item in review["pending"]:
+                    if item["ref"].startswith("boq.civil_v2."):
+                        ref = item["regional_reference"]
+                        expected.append((ref["code"], item["quantity"], ref["material"], ref["labour"],
+                                         *(ref["totals"][k] for k in regions)))
+                actual = [(row[1], row[2], *row[4:12]) for row in book["ราคากลาง 6 ภาค"].values
+                          if str(row[1]).startswith("STR-")]
+                assert len(expected) == 11 and sorted(actual) == sorted(expected)
             for row in book[PR4].values:
                 if type(row[0]) is not int:
                     continue
