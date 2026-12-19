@@ -558,3 +558,30 @@ def test_open_discipline_gaps_do_not_replace_the_active_production_design(monkey
     assert can_promote(gates, preliminary=True) is (environment in {"development", "test"})
     drawings.update(status="NOT_REGISTERED", problems=[])
     assert not can_promote(gates, preliminary=True)
+
+
+@pytest.mark.parametrize("damage", ["member-index", "swapped", "missing-number"])
+def test_elevations_keep_their_source_view_and_own_number(damage):
+    from app.services.drawing_review import MUJI_SHEETS
+
+    def review(numbers):
+        cards = [{"layout_name": layout, "sheet_number": number, "semantic_presence_verdict": "PASS",
+                  "criteria": [{"name": "no_unresolved_source_markers", "pass": True}]}
+                 for layout, number in numbers.items()]
+        data = io.BytesIO()
+        with ZipFile(data, "w") as z:
+            z.writestr("proofs/drawing_sheet_scorecards.json", json.dumps({"scorecards": cards}))
+        return open_sheets(data.getvalue(), expected=MUJI_SHEETS)
+
+    sheets = {"E-SLD": "E1-01", "SITE-PLAN": "A2-01", "RCP-F1": "A2-04", "ROOF-PLAN": "A2-06",
+              "SECTION-A-A": "A3-01", "SECTION-B-B": "A3-02", "ELEV-SOUTH": "A4-01", "ELEV-NORTH": "A4-02",
+              "ELEV-WEST": "A4-03", "ELEV-EAST": "A4-04"}
+    assert review(sheets) == {}
+    if damage == "member-index":
+        sheets.update({key: "A4-34" for key in sheets if key.startswith("ELEV-")})
+    elif damage == "swapped":
+        sheets["ELEV-WEST"], sheets["ELEV-EAST"] = sheets["ELEV-EAST"], sheets["ELEV-WEST"]
+    else:
+        sheets["ELEV-EAST"] = ""
+    with pytest.raises(ValueError):
+        review(sheets)
