@@ -21,6 +21,14 @@ import {
   type Options,
 } from "./model";
 import { exteriorBounds, houseCamera, views, type View } from "./camera";
+import {
+  applyClay,
+  buildCatalog,
+  clearView,
+  disposeCatalog,
+  skyLight,
+  type CatalogHouse,
+} from "./catalog";
 import { filterSectionHits, type Scene, type WallMode } from "./scene";
 import "./viewer.css";
 
@@ -48,8 +56,12 @@ function Orbit({
   opts,
   reset,
   pick,
+  catalog,
+  presented,
 }: {
   root: THREE.Group;
+  catalog: CatalogHouse | null;
+  presented: boolean;
   box: THREE.Box3;
   side: Scene["parking_side"];
   view: View;
@@ -57,19 +69,31 @@ function Orbit({
   reset: number;
   pick: (element: PickedElement | null) => void;
 }) {
-  const { camera, gl, invalidate, size } = useThree();
+  const { camera, gl, invalidate, scene, size } = useThree();
   useLayoutEffect(() => {
     gl.localClippingEnabled = true;
     if (!size.width || !size.height) return;
-    const fov = (camera as THREE.PerspectiveCamera).fov;
-    const { target, position, distance } = houseCamera(
-      box,
-      side,
-      view,
-      size.width / size.height,
-      fov,
-      root.userData.archetype,
-    );
+    const lens = camera as THREE.PerspectiveCamera;
+    const aspect = size.width / size.height;
+    const photo = view === "cover" ? catalog?.camera : undefined;
+    // Same standpoint and field of view as the catalogue photograph. A narrow
+    // window steps back instead of stretching the lens.
+    const half = photo ? Math.min(0.4, photo.spread / aspect) : 0;
+    const fov = photo ? THREE.MathUtils.radToDeg(2 * Math.atan(half)) : 30;
+    lens.fov = fov;
+    lens.updateProjectionMatrix();
+    const { target, position, distance } = photo
+      ? {
+          target: photo.target,
+          position: photo.target
+            .clone()
+            .addScaledVector(
+              photo.eye.clone().sub(photo.target),
+              photo.spread / aspect / half,
+            ),
+          distance: photo.eye.distanceTo(photo.target),
+        }
+      : houseCamera(box, side, view, aspect, fov, root.userData.archetype);
     camera.up.set(0, 0, 1);
     camera.position.copy(position);
     const controls = new OrbitControls(camera, gl.domElement);
@@ -78,6 +102,7 @@ function Orbit({
     controls.minDistance = 0.2;
     controls.maxDistance = distance * 5;
     const redraw = () => {
+      if (catalog) clearView(catalog.root, camera.position);
       gl.domElement.dataset.camera = JSON.stringify({
         view,
         fov,
@@ -96,6 +121,7 @@ function Orbit({
     };
   }, [
     root,
+    catalog,
     box,
     side,
     view,
@@ -110,6 +136,39 @@ function Orbit({
     applyView(root, opts);
     invalidate();
   }, [root, opts, invalidate]);
+  useLayoutEffect(() => {
+    if (!catalog || !presented) return;
+    const light = skyLight(gl);
+    const before = { tone: gl.toneMapping, exposure: gl.toneMappingExposure };
+    scene.environment = light.texture;
+    gl.toneMapping = THREE.NeutralToneMapping;
+    gl.toneMappingExposure = 1;
+    invalidate();
+    return () => {
+      scene.environment = null;
+      gl.toneMapping = before.tone;
+      gl.toneMappingExposure = before.exposure;
+      light.dispose();
+      invalidate();
+    };
+  }, [catalog, presented, gl, scene, invalidate]);
+  useLayoutEffect(() => {
+    if (catalog) applyClay(catalog.root, !!opts.neutral);
+    invalidate();
+  }, [catalog, opts.neutral, invalidate]);
+  if (catalog && presented)
+    return (
+      <primitive
+        object={catalog.root}
+        onClick={(ev: import("@react-three/fiber").ThreeEvent<MouseEvent>) => {
+          if (ev.delta > 4) return;
+          ev.stopPropagation();
+          pick(
+            ev.object.name ? { id: "ภาพตกแต่ง", category: ev.object.name } : null,
+          );
+        }}
+      />
+    );
   return (
     <primitive
       object={root}
@@ -213,6 +272,16 @@ export default function Viewer({
   const dialog = useRef<HTMLDialogElement>(null);
   const root = useMemo(() => buildModel(s), [s]);
   const bounds = useMemo(() => exteriorBounds(s), [s]);
+  const catalog = useMemo(
+    () => buildCatalog(s, bounds.getCenter(new THREE.Vector3())),
+    [s, bounds],
+  );
+  // Views frame the presentation house and the coordination model together, so
+  // switching between them never moves the visitor.
+  const frame = useMemo(
+    () => (catalog ? bounds.clone().union(catalog.box) : bounds),
+    [bounds, catalog],
+  );
   const sun = useMemo(() => {
     const target = new THREE.Object3D();
     bounds.getCenter(target.position);
@@ -225,6 +294,17 @@ export default function Viewer({
       );
     return { target, radius, position };
   }, [bounds, s.parking_side]);
+  const daylight = useMemo(() => {
+    if (!catalog) return null;
+    const target = new THREE.Object3D();
+    catalog.box.getCenter(target.position);
+    const radius =
+      catalog.box.getBoundingSphere(new THREE.Sphere()).radius * 1.25;
+    const position = target.position
+      .clone()
+      .addScaledVector(catalog.sun, radius * 2);
+    return { target, radius, position };
+  }, [catalog]);
   const [view, setView] = useState<View>("cover");
   const [floor, setFloor] = useState(s.storeys[0]!);
   const [wall, setWall] = useState<WallMode>("up");
@@ -237,6 +317,7 @@ export default function Viewer({
     sanitary: false,
     foundation: false,
     neutral: false,
+    look: true,
   });
   const [selected, pick] = useState<PickedElement | null>(null);
   const selectedFloor = s.storeys.find((f) => f.id === selected?.floor_id);
@@ -248,8 +329,9 @@ export default function Viewer({
     return () => {
       el.close();
       disposeModel(root);
+      if (catalog) disposeCatalog(catalog.root);
     };
-  }, [root]);
+  }, [root, catalog]);
   const pending = [...s.layers.power, ...s.layers.lighting].filter(
     (d) => d.z_m == null,
   ).length;
@@ -257,6 +339,18 @@ export default function Viewer({
     () => ({ ...layers, wall, section, cut, level: floor.elevation_m }),
     [layers, wall, section, cut, floor],
   );
+  // Any technical layer, cut or ghosting returns to the coordination model.
+  const presented =
+    !!catalog &&
+    layers.look &&
+    layers.roof &&
+    wall === "up" &&
+    !section &&
+    !layers.power &&
+    !layers.lighting &&
+    !layers.sanitary &&
+    !layers.foundation;
+  const light = presented && daylight ? daylight : sun;
   return (
     <dialog
       className="bim-dialog"
@@ -309,26 +403,27 @@ export default function Viewer({
               camera={{ fov: 30, near: 0.03, far: 2000 }}
             >
               <hemisphereLight
-                args={["#f3f7ff", "#e8d9c7", 1.42]}
+                args={["#f3f7ff", "#e8d9c7", presented ? 0.7 : 1.42]}
                 position={[0, 0, 10]}
               />
-              <primitive object={sun.target} />
+              <primitive object={light.target} />
               <directionalLight
+                key={presented ? "daylight" : "review"}
                 castShadow
-                color="#fff1dd"
-                position={sun.position}
-                target={sun.target}
-                intensity={2.6}
-                shadow-mapSize={[2048, 2048]}
-                shadow-camera-left={-sun.radius}
-                shadow-camera-right={sun.radius}
-                shadow-camera-top={sun.radius}
-                shadow-camera-bottom={-sun.radius}
-                shadow-camera-far={sun.radius * 5}
+                color={presented ? "#ffe9cd" : "#fff1dd"}
+                position={light.position}
+                target={light.target}
+                intensity={presented ? 3.1 : 2.6}
+                shadow-mapSize={presented ? [4096, 4096] : [2048, 2048]}
+                shadow-camera-left={-light.radius}
+                shadow-camera-right={light.radius}
+                shadow-camera-top={light.radius}
+                shadow-camera-bottom={-light.radius}
+                shadow-camera-far={light.radius * 5}
                 shadow-normalBias={0.012}
                 shadow-bias={-0.00015}
               />
-              {!layers.foundation && !section && wall === "up" && (
+              {!presented && !layers.foundation && !section && wall === "up" && (
                 <mesh
                   receiveShadow
                   position={[
@@ -348,7 +443,9 @@ export default function Viewer({
               )}
               <Orbit
                 root={root}
-                box={bounds}
+                catalog={catalog}
+                presented={presented}
+                box={frame}
                 side={s.parking_side}
                 view={view}
                 opts={opts}
@@ -392,6 +489,26 @@ export default function Viewer({
             />
             ตรวจรูปทรงด้วยสีพื้น
           </label>
+          {catalog && (
+            <label>
+              <input
+                type="checkbox"
+                data-layer="look"
+                checked={layers.look}
+                onChange={() => {
+                  pick(null);
+                  set({ ...layers, look: !layers.look });
+                }}
+              />
+              บ้านเสมือนจริงตาม Catalog
+            </label>
+          )}
+          {presented && (
+            <small className="bim-look">
+              ภาพตกแต่งเพื่อดูหน้าตาบ้าน สัดส่วนต่างจากแบบได้
+              ใช้วัดระยะหรือถอดปริมาณไม่ได้ ปิดตัวเลือกนี้เพื่อดูแบบประสานงาน
+            </small>
+          )}
           <h3>ผนังและชั้น</h3>
           <div className="wall-buttons">
             {walls.map(([v, label]) => (
