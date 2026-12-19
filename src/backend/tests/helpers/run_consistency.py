@@ -576,6 +576,36 @@ async def check_run_outputs(client, headers, config, session, project, run, case
 
     check("ELECTRICAL", devices_match)
 
+    def elevation_shapes():
+        from app.services.generators.elevation_pdf_contour_proof import is_elevation_cover
+
+        diameters = []
+        covers = 0
+        with _pdf(files["A2"]) as pdf:
+            for page in pdf:
+                scale = int(re.search(r"SCALE\s+1:(\d+)", page.get_text())[1])
+                pt_per_mm = 72 / 25.4 / scale
+                paths = page.get_drawings()
+                for path in paths:
+                    rect = path["rect"]
+                    if rect.y0 < 16.5 * 72 / 25.4 or rect.y1 > page.rect.height - 82 * 72 / 25.4:
+                        continue
+                    if path["fill"] == (1., 1., 1.) and path["items"][0][0] == "re":
+                        assert is_elevation_cover(path, paths, pt_per_mm), (page.number, rect)
+                        covers += 1
+                    if (path.get("color") != pytest.approx((.15, .15, .15), abs=.001)
+                            or sum(cmd[0] == "c" for cmd in path["items"]) != 4
+                            or path["width"] < .30 * 72 / 25.4):
+                        continue
+                    assert rect.width == pytest.approx(rect.height, abs=.01)
+                    diameters.append(rect.width / pt_per_mm)
+        source_mm = [min(float(o["width_m"]), float(o["height_m"])) * 1000
+                     for o in openings.values() if o.get("opening_subtype") == "fixed_circular_infill"]
+        assert sorted(diameters) == pytest.approx(sorted(source_mm), abs=.1), (diameters, source_mm)
+        return f"{len(diameters)} circular openings, {covers} rectangular foreground masks"
+
+    check("A2-SHAPES", elevation_shapes)
+
     def receptacle_tags():
         from collections import Counter
 
