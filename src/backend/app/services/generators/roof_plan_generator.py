@@ -125,7 +125,7 @@ def _draw_overview_references(
     roofs: list[tuple[RoofPlane, dict[str, Any]]],
     project: Callable[[Sequence[float]], tuple[float, float]],
     bounds: tuple[float, float, float, float], grid_label_pt: float,
-    grid_stations: dict[str, list[float]],
+    grid_stations: dict[str, list[float]], leader_lane_mm: float,
 ) -> tuple[bool, bool]:
     geometry = snapshot.get("architecture_geometry") or {}
     ancillary = geometry.get("ancillary_geometry") or {}
@@ -147,7 +147,7 @@ def _draw_overview_references(
             bubble = (end[0], end[1] + 2.8 * mm)
         elif axis == "Y" and min_y <= position <= max_y:
             start, end = project((min_x, position)), project((max_x, position))
-            bubble = (start[0] - 4.0 * mm, start[1])
+            bubble = (start[0] - (4.0 + leader_lane_mm) * mm, start[1])
         else:
             continue
         grid_stations[axis].append(start[0] if axis == "X" else start[1])
@@ -695,12 +695,19 @@ class RoofPlanGenerator(BaseGenerator):
             if roof_covering_recipe(roof.material) is not None
         ))
         bottom_margin_mm = 24 + 5 * len(covering_legend)
+        layouts = [validate_roof_drainage_layout(roof_drainage_layout_source(roof)) for roof, _ in roofs]
+        # Keep the vertical leader between the verge and the left grid heads.
+        # The upper leader also needs space beyond the top row of bubbles.
+        outlet_keys = any(layout is not None and len(layout.outlets) == 6 and model["roof_family"] == "hip"
+                          for (_, model), layout in zip(roofs, layouts, strict=True))
+        leader_lane_mm = 2.0 if outlet_keys else 0.0
+        top_margin_mm = 11.0 if outlet_keys else 5.0
         fits = []
         for plan_ratio in (.56, .70):
             plan_w, plan_h, _, _ = adaptive_sheet_viewport_mm("A3", orientation, plan_width_ratio=plan_ratio)
             fit = next((value for value in PLAN_DRAWING_SCALES
-                        if (max_x - min_x) / value <= plan_w - 20
-                        and (max_y - min_y) / value <= plan_h - bottom_margin_mm - 5), None)
+                        if (max_x - min_x) / value <= plan_w - 20 - leader_lane_mm
+                        and (max_y - min_y) / value <= plan_h - bottom_margin_mm - top_margin_mm), None)
             if fit is not None:
                 fits.append((fit, plan_ratio))
         if not fits:
@@ -719,8 +726,8 @@ class RoofPlanGenerator(BaseGenerator):
             plan_width_ratio=plan_ratio,
         )
         plan_x, plan_y, plan_w_pt, plan_h_pt = plan
-        left, right = plan_x + 12 * mm, plan_x + plan_w_pt - 8 * mm
-        bottom, top = plan_y + bottom_margin_mm * mm, plan_y + plan_h_pt - 5 * mm
+        left, right = plan_x + (12 + leader_lane_mm) * mm, plan_x + plan_w_pt - 8 * mm
+        bottom, top = plan_y + bottom_margin_mm * mm, plan_y + plan_h_pt - top_margin_mm * mm
         origin_x = left + ((right-left)-(max_x-min_x)/scale*mm)/2
         origin_y = bottom + ((top-bottom)-(max_y-min_y)/scale*mm)/2
 
@@ -729,7 +736,8 @@ class RoofPlanGenerator(BaseGenerator):
 
         grid_stations: dict[str, list[float]] = {"X": [], "Y": []}
         shows_grid, shows_walls = _draw_overview_references(
-            c, input_data.spec_json, roofs, project, (min_x, min_y, max_x, max_y), typo.min_label, grid_stations,
+            c, input_data.spec_json, roofs, project, (min_x, min_y, max_x, max_y), typo.min_label,
+            grid_stations, leader_lane_mm,
         )
 
         c.setStrokeColorRGB(0.1, 0.1, 0.1)
@@ -739,7 +747,7 @@ class RoofPlanGenerator(BaseGenerator):
             raise ValueError("Roof plan material visibility requires unique owning roof identities")
         visibility = (roof_plan_material_visibility({str(roof.roof_plane_id): solved for roof,solved in roofs})
                       if len(roofs) > 1 else None)
-        for roof, solved in roofs:
+        for (roof, solved), drainage in zip(roofs, layouts, strict=True):
             boundary = [project(point) for point in solved["boundary_mm"]]
             path = c.beginPath()
             path.moveTo(*boundary[0])
@@ -784,7 +792,6 @@ class RoofPlanGenerator(BaseGenerator):
                 c.setLineWidth((0.35 if key == "eaves" else 0.25)*mm)
                 for edge in solved[key]:
                     c.line(*project(edge[0]), *project(edge[1]))
-            drainage = validate_roof_drainage_layout(roof_drainage_layout_source(roof))
             if drainage is not None:
                 c.saveState()
                 c.setStrokeColorRGB(0, 0, 0)
@@ -860,7 +867,8 @@ class RoofPlanGenerator(BaseGenerator):
             attached_on_right = attachment is not None and (
                 float(attachment["exterior_face_x_mm"]) < (min(source_x) + max(source_x)) / 2
             )
-            dimension_x = lower_right[0] + 4 * mm if attached_on_right else lower_left[0] - 8 * mm
+            dimension_x = (lower_right[0] + 4 * mm if attached_on_right
+                           else lower_left[0] - (8 + leader_lane_mm) * mm)
             c.line(dimension_x, lower_left[1], dimension_x, upper_left[1])
             for y_edge in (lower_left[1], upper_left[1]):
                 c.line(dimension_x - mm, y_edge, dimension_x + 2 * mm, y_edge)
@@ -976,7 +984,7 @@ class RoofPlanGenerator(BaseGenerator):
         from app.services.calculators.roof_fitted_joints import frame_context
 
         bearing_sources = frame_context(composition) if composition is not None and framing_planes else {}
-        for roof, solved in roofs:
+        for (roof, solved), drainage in zip(roofs, layouts, strict=True):
             slope_deg = solved["inputs"]["slope_deg"]
             gradient = math.tan(math.radians(slope_deg)) * 100
             crest = "RIDGE EL" if solved["ridges"] else "HIGH EL"
@@ -1010,7 +1018,6 @@ class RoofPlanGenerator(BaseGenerator):
                 if rate.get("code") == covering_code and rate.get("source"):
                     notes.append(f"PRELIMINARY COVERING ONLY / {rate['source']}")
                     notes.append("VERIFY FRAMING AND SOLAR LOADS WITH ENGINEER")
-            drainage = validate_roof_drainage_layout(roof_drainage_layout_source(roof))
             if drainage is not None:
                 notes.append("DRAINAGE PLAN GEOMETRY ONLY; NOT HYDRAULIC APPROVAL")
                 notes.extend(f"{outlet.id}: DIA {outlet.diameter_mm:g} mm"
