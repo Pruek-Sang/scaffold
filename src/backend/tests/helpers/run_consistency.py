@@ -338,6 +338,17 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         assert not problems, problems
         assert not review["conflicts"] and not review["unmatched_ids"]
         assert all(row["amount"] is None and row["price_class"] for row in review["pending"])
+        if case.startswith("hip"):
+            civil_refs = {r["ref"]: r for r in review["pending"] if r["ref"].startswith("boq.civil_v2.")}
+            for key, row in civil_refs.items():
+                expected_code = ("STR-CONC-240" if ".concrete." in key else
+                                 "STR-FORMWORK" if ".formwork." in key else None)
+                if expected_code:
+                    assert row["price_class"] == "CENTRAL_REFERENCE" and row["amount"] is None
+                    assert row["regional_reference"]["code"] == expected_code
+                    assert row["regional_reference"]["unit"] == row["unit"]
+            assert len([key for key in civil_refs if ".concrete." in key]) == 6
+            assert "boq.civil_v2.formwork.grade_beam" in civil_refs
         counts = review["pending_breakdown"]
         workbook = _workbook_values(files["BOQ-ARCH"])
         for i, pending in enumerate(review["pending"], 1):

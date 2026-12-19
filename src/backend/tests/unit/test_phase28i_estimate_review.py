@@ -1119,3 +1119,31 @@ def test_wall_joint_allowance_matches_the_seed_and_never_extrapolates_to_other_r
     for change in (dict(unit="m2"), dict(source_ids=["w2"]), dict(quantity=1), dict(unit_price_thb=1),
                    dict(status="VERIFIED"), dict(unpriced=False), dict(catalog_code="other")):
         assert review_supplement(dict(held, **change), source, spec, {}, None) is None
+
+
+@pytest.mark.parametrize("kind,category,section,code,unit,expected", [
+    ("concrete", "column", "column_concrete", "CIV-STRUCTURAL-CONCRETE-240-CYLINDER", "m3", "STR-CONC-240"),
+    ("formwork", "grade_beam", "grade_beam_formwork", None, "m2", "STR-FORMWORK"),
+])
+def test_hip_civil_v2_comparison_needs_the_same_measured_members(kind, category, section, code, unit, expected):
+    from app.services.calculators.estimate_reference import regional_reference, regional_snapshot
+    from app.services.calculators.preliminary_boq import GRADE_BEAM_FORMWORK_CODE
+
+    snapshot = dict(regional_cost_reference=regional_snapshot())
+    source = dict(quantity_evidence_id=f"boq.civil_v2.{kind}.{category}", discipline="civil",
+                  kind=kind, catalog_code=code or GRADE_BEAM_FORMWORK_CODE, section=section,
+                  unit=unit, quantity=2.25, quantity_source_ids=["A:1", "B:2"])
+    held = dict(source, unpriced=True, source_ids=source["quantity_source_ids"])
+    assert regional_reference(held, source, snapshot, {}, None) is None
+    spec = dict(snapshot, hip_quantity_review_version=1)
+    basis = regional_reference(held, source, spec, {}, None)
+    assert basis["status"] == "REFERENCE_ONLY" and basis["code"] == expected
+    assert basis["totals"]["central_bkk"] == 2.25 * (2680 if kind == "concrete" else 400)
+    assert held.get("unit_price_thb") is None and held["unpriced"]
+    for change in (dict(quantity=3), dict(catalog_code="CIV-STRUCTURAL-CONCRETE-280-CYLINDER"),
+                   dict(unit="kg"), dict(section="roof"), dict(source_ids=["A:1"]), dict(unpriced=False),
+                   dict(unit_price_thb=0), dict(quantity_evidence_id="boq.civil_v2.formwork.column")):
+        assert regional_reference(dict(held, **change), source, spec, {}, None) is None
+    for ids in ([], ["A:1", "A:1"], ["B:2", "A:1"]):
+        assert regional_reference(held, dict(source, quantity_source_ids=ids), spec, {}, None) is None
+    assert regional_reference(held, source, dict(spec, engineer_overrides={"keep": True}), {}, None) is None
