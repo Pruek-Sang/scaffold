@@ -1,6 +1,6 @@
 {
   "schema": "scaffold.multi_agent_relay_board/2",
-  "updated_at_ict": "2026-12-19T19:30:00+07:00",
+  "updated_at_ict": "2026-12-19T19:42:00+07:00",
   "regression_checks": {
     "provider": "GitHub Actions",
     "fast": "every_push",
@@ -1804,8 +1804,9 @@
          "attempt": 1, "status": "BLOCKED", "findings": ["MUJI right V2 opened", "V3 held for exchanged section identities", "A4 numbering fixed"]}
       ],
       "candidate": {
-        "code_commit": "8785e11a",
-        "test_commit": "eb53378d",
+        "code_commit": "b5ebbe1d",
+        "test_commit": "4d45ba65",
+        "hip_roof_output": {"cad": "A1 1:100", "pdf": "A7", "outlets": 6, "prior_missing_artifact_run": 50487614708},
         "muji_references": {"code": "176b8e7d", "test": "89f7f15f", "payable": false},
         "hip_drainage": {"code": "8785e11a", "rainfall_assumption_mm_h": 150, "receiver_capacity": "NEEDS_EVIDENCE"},
         "manufacturer_review": {"panel_code": "88076c21", "panel_test": "ea2e0740",
@@ -1878,7 +1879,7 @@
         "terrace_red": {"head": "1a1cd4da", "workflow": 50474601170, "attempt": 1,
                         "job": 155743151131, "case": "hip-left", "room": "TERR-02",
                         "missing": ["L-C-04-1", "L-C-04-4", "L-C-04-6"]},
-        "updated_at_ict": "2026-12-19T19:30:00+07:00",
+        "updated_at_ict": "2026-12-19T19:42:00+07:00",
         "scope": "HIP C-13 and LP-1 provisional levels, BOQ duplicate rates, retained MUJI",
         "results_url": "https://github.com/Pruek-Sang/scaffold/pull/157/checks",
         "last_sanitary_receipt": {
@@ -1961,7 +1962,7 @@
         "evidence": "S:/SCAFFOLD-Tools/PR157_CODEX_20261219/REVIEW_PACKET.md",
         "handoff": "S:/SCAFFOLD-Tools/PR157_CODEX_20261219/HANDOFF.md",
         "hip": {
-          "code_commit": "8785e11a",
+          "code_commit": "b5ebbe1d",
           "panel_obstruction": "fa491873",
           "terrace": "ee6c251c",
           "lighting_levels": "1eedb9d7",

@@ -11,6 +11,12 @@
 
 **PRELIMINARY / NOT FOR CONSTRUCTION** · D5 BLOCKED · ไม่มีการอนุมัติให้รวมสาขา ขึ้นระบบจริง หรือปิดใบงาน
 
+### 19:42 ICT · แก้การจัดหน้า CAD และ PDF หลังคา HIP
+
+- พบใน [ผล Fast ของหัว a53c5f0a](https://github.com/Pruek-Sang/scaffold/actions/runs/50487614708/job/155783176377) ว่า HIP ขวา V1–V3 มีข้อมูล 6 แนวแล้วแต่ส่งออก CAD ไม่ได้เมื่อใส่ตารางลง A3 แม้ผลทดสอบผ่าน จึงยังไม่รับรอบนี้
+- 4d45ba65 → b5ebbe1d ใช้ A1 ที่ 1:100 เฉพาะแบบหลังคา HIP 6 แนว แยกตารางฝนใน PDF A7 สองคอลัมน์ ติดรหัสที่จุดลงท่อทั้ง 6 และตรวจคำเตือนปลายทาง ทวนไฟล์ CAD และ BOQ จากผลจริงทั้ง 12 ชุดก่อนสรุป
+- [ผลตามหัวสาขา](https://github.com/Pruek-Sang/scaffold/pull/157/checks) · [ผลตรวจรับล่าสุดและไฟล์ตรวจย้อนหลัง](file:///S:/SCAFFOLD-Tools/PR157_CODEX_20261219/HANDOFF.md) · D5 / E2 ยังไม่ผ่าน
+
 ### 19:30 ICT · D1 ราคา MUJI และ D2 / E1 ทางน้ำ HIP
 
 - ตรวจซ้ำรอบรวม 8785e11a ก่อนรับผล D5 / E2 ยังไม่ผ่าน [ผลล่าสุดตามหัวสาขา](https://github.com/Pruek-Sang/scaffold/pull/157/checks) · [Handoff และสถานะตรวจรับ](file:///S:/SCAFFOLD-Tools/PR157_CODEX_20261219/HANDOFF.md) · [เทียบแผน A1–E2](file:///S:/SCAFFOLD-Tools/PR157_CODEX_20261219/PLAN_STATUS.md)
