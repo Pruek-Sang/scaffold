@@ -2671,6 +2671,10 @@ def compile_bim_3d_scene(
         "site_pad": site_pad,
         **({"civil_takeoff_summary": takeoff_summary} if takeoff_summary else {}),
     }
+    if arch.get("roof_draft_design_basis"):
+        from .roof_details import roof_details
+
+        scene["roof_details"] = roof_details(arch)
     if input_snapshot.get("sanitary_route_design_version"):
         scene["sanitary_route_design_version"] = input_snapshot["sanitary_route_design_version"]
     if sanitary:

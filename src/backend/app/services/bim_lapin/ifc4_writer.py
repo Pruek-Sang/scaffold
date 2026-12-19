@@ -873,6 +873,30 @@ def render_ifc4_step(scene: dict[str, Any]) -> str:
             f"IFCRELAGGREGATES('{b.guid('roof-agg:' + source_id)}',#{owner},$,$,#{roof_parent},({refs}))"
         )
 
+    for part in scene.get("roof_details") or []:
+        sid = part["floor_id"]
+        px, py, pz = part["origin_m"]
+        origin = (px, py, pz - storey_elev_by_id[sid])
+        if part["kind"] == "rain_pipe":
+            dx, dy, dz = part["direction"]
+            horizontal = math.hypot(dx, dy)
+            normal = (-dy / horizontal, dx / horizontal, 0.) if horizontal else (1., 0., 0.)
+            pl = b.placement(origin, rel_to=storey_pl_by_id[sid], x_dir=normal, z_dir=(dx, dy, dz))
+            shape = b.extruded_circle_shape(geom_ctx, part["radius_m"], part["length_m"], style_key="frame")
+            cls, typ = "IFCPIPESEGMENT", "RIGIDSEGMENT"
+        else:
+            ux, uy = part["direction_xy"]
+            pl = b.placement(origin, rel_to=storey_pl_by_id[sid], x_dir=(ux, uy, 0.), z_dir=(uy, -ux, 0.))
+            shape = b.extruded_polygon_shape(geom_ctx, part["profile_sz_m"], part["width_m"], style_key="frame")
+            cls, typ = {"roof_member": ("IFCMEMBER", "NOTDEFINED"), "rain_gutter": ("IFCPIPESEGMENT", "GUTTER"),
+                        "rain_pit": ("IFCDISTRIBUTIONCHAMBERELEMENT", "INSPECTIONCHAMBER")}[part["kind"]]
+        desc = "Preliminary envelope / " + part["kind"] + " / " + part.get("section", "outfall unverified")
+        element = b.add(
+            f"{cls}('{b.guid('roof-detail:' + part['id'])}',#{owner},{_step_str(part['id'])},"
+            f"{_step_str(desc)},$,#{pl},#{shape},$,.{typ}.)"
+        )
+        storey_elements[sid].append(element)
+
     for fas in scene.get("roof_fascia") or []:
         sid = fas["floor_id"] if fas["floor_id"] in storey_pl_by_id else top_sid
         st_elev = storey_elev_by_id[sid]

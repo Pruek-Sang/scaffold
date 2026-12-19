@@ -201,7 +201,22 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         assert [row[6] for row in listed] == [row["length_m"] for row in register["rows"]]
         assert all(row[5] is None for row in listed)
         text = files["BIM-MODEL"].decode("utf8")
-        assert text.count("=IFCPIPESEGMENT(") + text.count("= IFCPIPESEGMENT(") == len(rows)
+        # Include the separate rainwater inventory, never in sanitary quantity takeoff.
+        details = scene.get("roof_details") or []
+        rain = [part for part in details if part["kind"] in {"rain_gutter", "rain_pipe"}]
+        assert text.count("=IFCPIPESEGMENT(") + text.count("= IFCPIPESEGMENT(") == len(rows) + len(rain)
+        for key in rows:
+            assert any("IFCPIPESEGMENT(" in line and f"'{key}'" in line for line in text.splitlines())
+        if "roof_draft_design_basis" in geometry:
+            from app.services.bim_lapin.ifc4_writer import _step_str
+
+            assert {part["kind"] for part in details} == {"roof_member", "rain_gutter", "rain_pipe", "rain_pit"}
+            members = {f"{plane['id']}:{row['id']}" for plane in geometry["ancillary_geometry"]["roof_planes"]
+                       for row in plane["properties"]["structure_layout"]["members"]}
+            assert members == {part["id"] for part in details if part["kind"] == "roof_member"}
+            visible = {row["id"] for records in viewer["element_ranges"].values() for row in records}
+            for part in details:
+                assert part["id"] in visible and text.count(_step_str(part["id"])) == 1, part["id"]
         assert "'PlanLength'" not in text
         lengths = [float(value) for value in re.findall(
             r"IFCPROPERTYSINGLEVALUE\('CentrelineLength',\$,IFCLENGTHMEASURE\(([0-9.E+-]+)\)", text)]

@@ -86,7 +86,7 @@ def _viewer_response(scene: dict[str, Any], project_id: UUID) -> JSONResponse:
     # Fascia and gables share colours with window frames and exterior walls.
     # Group by source before tessellation so toggling the roof hides its trim too.
     roof = {k: scene.get(k, []) for k in (
-        "gable_walls", "roof_planes", "roof_fascia", "roof_soffit", "parapet_walls",
+        "gable_walls", "roof_planes", "roof_fascia", "roof_soffit", "parapet_walls", "roof_details",
     )}
     surfaces: dict[str, list[float]] = {}
     element_ranges: dict[str, list[dict[str, Any]]] = {}

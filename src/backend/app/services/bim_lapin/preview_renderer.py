@@ -707,6 +707,26 @@ def _build_scene_mesh(
                 _emit(r_tris, "roof")
             elif len(rp.get("polygon_m") or []) >= 3:
                 _emit(_extruded_poly_z_triangles(rp["polygon_m"], float(rp["eave_z_m"]), float(rp.get("thickness_m", 0.15))), "roof")
+        for part in scene.get("roof_details") or []:
+            _set_meta(part["id"], part["kind"], part["floor_id"])
+            if part["kind"] != "rain_pipe":
+                _emit(_extruded_profile_sz_triangles(
+                    part["profile_sz_m"], tuple(part["origin_m"]), tuple(part["direction_xy"]), part["width_m"],
+                ), "frame")
+                continue
+            direction = np.asarray(part["direction"])
+            start = np.asarray(part["origin_m"])
+            end = start + part["length_m"] * direction
+            radial = np.cross(direction, [1, 0, 0] if abs(direction[0]) < .9 else [0, 1, 0])
+            radial = radial / np.linalg.norm(radial)
+            tangent = np.cross(direction, radial)
+            ring = [part["radius_m"] * (math.cos(i * math.pi / 8) * radial + math.sin(i * math.pi / 8) * tangent)
+                    for i in range(16)]
+            pipe_faces = []
+            for a, c in zip(ring, ring[1:] + ring[:1], strict=True):
+                pipe_faces.extend([(start + a, start + c, end + c), (start + a, end + c, end + a),
+                                   (start, start + c, start + a), (end, end + a, end + c)])
+            _emit(pipe_faces, "frame")
         for fas in scene.get("roof_fascia") or []:
             _set_meta(fas.get("id"), "roof_fascia", fas.get("floor_id"))
             sx, sy = float(fas["start_m"][0]), float(fas["start_m"][1])
