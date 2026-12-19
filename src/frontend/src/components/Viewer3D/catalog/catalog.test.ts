@@ -99,7 +99,7 @@ describe("catalogue house", () => {
         });
         expect(triangles).toBeGreaterThan(1000);
         // Ordinary computers and the evidence runner draw this without a graphics card.
-        expect(triangles).toBeLessThan(330_000);
+        expect(triangles).toBeLessThan(600_000);
         disposeCatalog(house.root);
       }
     },

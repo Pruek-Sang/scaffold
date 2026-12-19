@@ -5,6 +5,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type ReactNode,
 } from "react";
 import { Canvas, useThree } from "@react-three/fiber";
@@ -263,6 +264,32 @@ function Plan({ s, id }: { s: Scene; id: string }) {
     </aside>
   );
 }
+/**
+ * Hands the scene to the canvas without rendering the canvas element again. Each render
+ * of that element asks for a picture of its own, so every change was drawn twice.
+ */
+function createFeed() {
+  let content: ReactNode = null;
+  const listeners = new Set<() => void>();
+  return {
+    get: () => content,
+    set(next: ReactNode) {
+      content = next;
+      listeners.forEach((notify) => notify());
+    },
+    listen(notify: () => void) {
+      listeners.add(notify);
+      return () => {
+        listeners.delete(notify);
+      };
+    },
+  };
+}
+
+function Live({ feed }: { feed: ReturnType<typeof createFeed> }) {
+  return useSyncExternalStore(feed.listen, feed.get);
+}
+
 const walls: [WallMode, string][] = [
   ["up", "เต็ม"],
   ["cutaway", "ตัดชั้น"],
@@ -330,6 +357,7 @@ export default function Viewer({
   const selectedFloor = s.storeys.find((f) => f.id === selected?.floor_id);
   const [reset, setReset] = useState(0);
   const [progress, setProgress] = useState("");
+  const [feed] = useState(createFeed);
   useEffect(() => {
     const el = dialog.current!;
     el.showModal();
@@ -358,6 +386,82 @@ export default function Viewer({
     !layers.sanitary &&
     !layers.foundation;
   const light = presented && daylight ? daylight : sun;
+  const content = (
+    <>
+      <hemisphereLight
+        args={
+          presented
+            ? ["#fafafa", "#d8d7d2", 1]
+            : ["#f3f7ff", "#e8d9c7", 1.42]
+        }
+        position={[0, 0, 10]}
+      />
+      <primitive object={light.target} />
+      <directionalLight
+        key={presented ? "daylight" : "review"}
+        castShadow
+        color={presented ? "#fff5e8" : "#fff1dd"}
+        position={light.position}
+        target={light.target}
+        intensity={presented ? 2.3 : 2.6}
+        shadow-mapSize={[2048, 2048]}
+        shadow-camera-left={-light.radius}
+        shadow-camera-right={light.radius}
+        shadow-camera-top={light.radius}
+        shadow-camera-bottom={-light.radius}
+        shadow-camera-far={light.radius * 5}
+        shadow-normalBias={0.012}
+        shadow-bias={-0.00015}
+      />
+      {!presented &&
+        !layers.foundation &&
+        !section &&
+        wall === "up" && (
+          <mesh
+            receiveShadow
+            position={[
+              sun.target.position.x,
+              sun.target.position.y,
+              bounds.min.z - 0.003,
+            ]}
+            raycast={() => {}}
+          >
+            <planeGeometry args={[sun.radius * 5, sun.radius * 5]} />
+            <shadowMaterial
+              opacity={0.2}
+              transparent
+              depthWrite={false}
+            />
+          </mesh>
+        )}
+      <Orbit
+        root={root}
+        catalog={catalog}
+        presented={presented}
+        box={frame}
+        side={s.parking_side}
+        view={view}
+        opts={opts}
+        reset={reset}
+        pick={pick}
+      />
+    </>
+  );
+  useLayoutEffect(() => feed.set(content));
+  const canvas = useMemo(
+    () => (
+      <Canvas
+        frameloop="demand"
+        shadows="soft"
+        dpr={[1, 2]}
+        gl={{ antialias: true }}
+        camera={{ fov: 30, near: 0.03, far: 2000 }}
+      >
+        <Live feed={feed} />
+      </Canvas>
+    ),
+    [feed],
+  );
   return (
     <dialog
       className="bim-dialog"
@@ -402,71 +506,7 @@ export default function Viewer({
         </header>
         <div className="bim-stage" data-testid="bim-stage">
           <RenderGuard>
-            <Canvas
-              frameloop="demand"
-              shadows="soft"
-              dpr={[1, 2]}
-              gl={{ antialias: true }}
-              camera={{ fov: 30, near: 0.03, far: 2000 }}
-            >
-              <hemisphereLight
-                args={
-                  presented
-                    ? ["#fafafa", "#d8d7d2", 1]
-                    : ["#f3f7ff", "#e8d9c7", 1.42]
-                }
-                position={[0, 0, 10]}
-              />
-              <primitive object={light.target} />
-              <directionalLight
-                key={presented ? "daylight" : "review"}
-                castShadow
-                color={presented ? "#fff5e8" : "#fff1dd"}
-                position={light.position}
-                target={light.target}
-                intensity={presented ? 2.3 : 2.6}
-                shadow-mapSize={[2048, 2048]}
-                shadow-camera-left={-light.radius}
-                shadow-camera-right={light.radius}
-                shadow-camera-top={light.radius}
-                shadow-camera-bottom={-light.radius}
-                shadow-camera-far={light.radius * 5}
-                shadow-normalBias={0.012}
-                shadow-bias={-0.00015}
-              />
-              {!presented &&
-                !layers.foundation &&
-                !section &&
-                wall === "up" && (
-                  <mesh
-                    receiveShadow
-                    position={[
-                      sun.target.position.x,
-                      sun.target.position.y,
-                      bounds.min.z - 0.003,
-                    ]}
-                    raycast={() => {}}
-                  >
-                    <planeGeometry args={[sun.radius * 5, sun.radius * 5]} />
-                    <shadowMaterial
-                      opacity={0.2}
-                      transparent
-                      depthWrite={false}
-                    />
-                  </mesh>
-                )}
-              <Orbit
-                root={root}
-                catalog={catalog}
-                presented={presented}
-                box={frame}
-                side={s.parking_side}
-                view={view}
-                opts={opts}
-                reset={reset}
-                pick={pick}
-              />
-            </Canvas>
+            {canvas}
           </RenderGuard>
           <div className="bim-note">
             {selected

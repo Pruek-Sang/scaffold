@@ -134,11 +134,12 @@ export class Leaves {
       const l = size * this.next(0.7, 1.35);
       // Inner and lower leaves sit in shade.
       const color = this.tone(tone, 0.55 + 0.3 * depth + 0.16 * z);
-      // One triangle a leaf. A garden holds too many to spend two on each.
       const a = p.clone().addScaledVector(u, -l / 2),
-        b = p.clone().addScaledVector(v, l * 0.5),
+        b = p.clone().addScaledVector(v, l * 0.26),
+        d = p.clone().addScaledVector(v, -l * 0.26),
         e = p.clone().addScaledVector(u, l / 2);
       this.triangle([a, b, e], normal, color);
+      this.triangle([a, e, d], normal, color);
     }
   }
 
@@ -244,8 +245,8 @@ export function tree(
     leaves.ball(
       tip,
       [r * 1.15, r * 1.15, r * 0.8],
-      Math.round(560 * density),
-      height * 0.026,
+      Math.round(700 * density),
+      height * 0.024,
       tone,
     );
   }
@@ -269,8 +270,8 @@ export function belt(
     leaves.ball(
       [x, y, h * 0.5],
       [wide, wide * 0.85, h * 0.52],
-      440,
-      wide * 0.2,
+      620,
+      wide * 0.17,
       "canopy",
     );
   }
