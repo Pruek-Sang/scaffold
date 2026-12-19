@@ -275,6 +275,10 @@ async def read_pilot_coordination(session, run, config):
     pilot = source.spec_json["brief_configuration"]["pilot_layout"]
     assert bool(designed) is (
         pilot["archetype_id"] == "SC-1F-MUJI" and pilot.get("frame_study") == "fixed-frame-1217-v1")
+    if designed and review["pending_z_projections"] and os.getenv("GITHUB_ACTIONS") == "true":
+        directory = Path(config.getoption("xmlpath")).resolve().parent
+        findings = (sanitary.get("route_measurements") or {}).get("design_findings", [])
+        (directory / f"route-findings-{run['id']}.json").write_text(json.dumps(findings), encoding="utf8")
     assert pipes and bool(review["pending_z_projections"]) is not bool(designed)
     for item in review["pending_z_projections"]:
         pipe = pipes[item["pipe_id"]]

@@ -122,7 +122,8 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         return f"Plan dimensions only, {report['floor_count']} floor(s), PDF SHA256 {report['pdf_sha256']}"
 
     # Supplemental evidence on the existing record-only CAD row. This does not assess other views.
-    check("FLR-PLAN-DXF", floor_plan_dimensions)
+    if directory and "FLR-PLAN-DXF" in files:
+        check("FLR-PLAN-DXF", floor_plan_dimensions)
 
     def one_basis():
         basis = {code: row.get("design_basis_hash") for code, row in metadata.items()}

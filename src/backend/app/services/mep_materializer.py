@@ -808,6 +808,11 @@ async def _materialize_mep_results(
             "schematic_riser_count": sum(row["length_basis"] == "schematic_riser" for row in route_measurements),
             "missing_z_count": sum(row["missing_z"] for row in route_measurements),
         }
+        if generator_input.spec_json.get("sanitary_route_design_version") and any(
+                row["missing_z"] for row in route_measurements):
+            sanitary["route_measurements"]["design_findings"] = [
+                note for note in route_model.source_notes if note.startswith("Pipe levels are not designed:")
+            ]
         if any(s.source_ref.get("route_design") for s in route_model.segments):
             tank, = (n for n in route_model.nodes if n.node_type == "septic_tank")
             sanitary["route_measurements"]["designed_terminal"] = {
