@@ -320,6 +320,9 @@ async def read_electrical_coordination(db: AsyncSession, design_run_id: uuid.UUI
         "inward_normal_xy": device.properties.get("wall_inward_normal_xy"),
         "controlled_device_ids": device.properties.get("controlled_device_ids", []),
         **{key: device.properties[key] for key in ("provision_status", "provision_reason") if key in device.properties},
+        **({"mounting_height_source": device.properties["mounting_height_source"]}
+           if isinstance(device.properties.get("mounting_height_source"), dict)
+           and device.properties["mounting_height_source"].get("basis") == "scaffold.hip_light_coordination/1" else {}),
     } for device, circuit in result.all()]
 
 
@@ -466,8 +469,22 @@ async def _materialize_mep_results(
     route_model = (
         build_sanitary_route_model(generator_input) if has_sanitary_source else None
     )
-    if route_model is not None and generator_input.spec_json.get("sanitary_route_design_version"):
+    design_pipes = route_model is not None and bool(generator_input.spec_json.get("sanitary_route_design_version"))
+    locate_lights = generator_input.spec_json.get("hip_placement_review_version") == 1
+    if locate_lights or design_pipes:
         from app.services.bim_lapin.scene_compiler import compile_bim_3d_scene
+
+        # The pipes are designed around the same bodies that the 3D model and the IFC show.
+        scene = compile_bim_3d_scene(
+            design_run_id=str(design_run.id), project_name="", project_code="",
+            spec_id=str(design_run.spec_id or ""), input_snapshot=generator_input.spec_json,
+            civil_calc=calc_results.get("civil"),
+        )
+        if locate_lights:
+            from app.services.electrical_placement_model import with_hip_light_levels
+
+            placement_model = with_hip_light_levels(placement_model, scene, room_floors)
+    if design_pipes and route_model is not None:
         from app.services.sanitary_route_design import VERSION as ROUTE_DESIGN_VERSION
         from app.services.sanitary_route_design import HIP_VERSION, design_routes
 
@@ -478,12 +495,6 @@ async def _materialize_mep_results(
         if (sanitary.get("pipe_routes") or sanitary.get("route_measurements") or sanitary.get("riser_zones")
                 or (sanitary.get("route_constraints") or {}).get("wastewater_terminal")):
             raise ValueError("A draft route cannot replace existing pipe design inputs")
-        # The pipes are designed around the same bodies that the 3D model and the IFC show.
-        scene = compile_bim_3d_scene(
-            design_run_id=str(design_run.id), project_name="", project_code="",
-            spec_id=str(design_run.spec_id or ""), input_snapshot=generator_input.spec_json,
-            civil_calc=calc_results.get("civil"),
-        )
         route_model = design_routes(route_model, scene, service_panel)
     sanitary_model_hash = (
         str(route_model.to_payload()["model_hash"]) if route_model is not None else ""

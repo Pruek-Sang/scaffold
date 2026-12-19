@@ -1308,3 +1308,60 @@ def build_electrical_placement_model(
         issues=tuple(sorted(set(issues))),
         model_hash=_model_hash(placements),
     )
+
+
+def with_hip_light_levels(
+    model: ElectricalPlacementModel, scene: dict[str, Any], room_floors: dict[str, str],
+) -> ElectricalPlacementModel:
+    """Bound a preliminary suspension level by real overhead without replacing a declared finish.
+
+    A roof surface constrains the level. A fixing still requires structural review.
+    Stair lights use their own landings, even when a circuit serves both storeys.
+    """
+    from shapely.geometry import Point, Polygon
+
+    from app.services.bim_lapin.pipe_axis_review import _structural_prisms
+    from app.services.bim_lapin.scene_compiler import _roof_elevation_at_xy
+    from app.services.calculators.preliminary_ceiling_catalog import _DEFAULT_HEIGHT_M
+
+    elevations = {str(s["id"]): s["elevation_m"] for s in scene["storeys"]}
+    bodies = [p for p in _structural_prisms(scene)
+              if p.category in {"slabs", "beams", "roof_tie_beams", "ceilings"}]
+    roofs = [(r, Polygon([v[:2] for v in r["vertices_wcs_m"]])) for r in scene.get("roof_planes") or []
+             if r.get("id") and r.get("normal") and len(r.get("vertices_wcs_m") or []) >= 3]
+
+    def locate(light: ElectricalPlacementDraft) -> ElectricalPlacementDraft:
+        if (light.device_type != "light" or light.mounting != "ceiling" or light.source_status != "derived_preliminary"
+                or light.properties.get("mounting_height_m") is not None):
+            return light
+        floor = room_floors.get(light.room_id) if light.room_id else light.floor_id
+        base = elevations.get(floor) if floor else None
+        if base is None or not math.isfinite(base):
+            return light
+        spot = Point(light.x_m, light.y_m)
+        faces = [(p.bottom, p.category, p.identity) for p in bodies if p.bottom > base and p.footprint.covers(spot)]
+        for roof, outline in roofs:
+            if not outline.is_valid or not outline.covers(spot):
+                continue
+            level = _roof_elevation_at_xy(light.x_m, light.y_m, [roof])
+            if level is not None and level > base:
+                faces.append((level, "roof_planes", str(roof["id"])))
+        if not faces:
+            return light
+        soffit, category, element = min(faces)
+        # Round down to a millimetre to stay at or below the controlling face.
+        height = math.floor(min(_DEFAULT_HEIGHT_M, soffit - base) * 1000 + 1e-7) / 1000
+        if height <= 0:
+            return light
+        source = {
+            "basis": "scaffold.hip_light_coordination/1", "floor_id": floor, "floor_z_m": base,
+            "element_id": element, "category": category, "underside_z_m": soffit,
+            "target_above_floor_m": _DEFAULT_HEIGHT_M, "target_source": "preliminary_ceiling_catalog",
+            "landing_id": light.properties.get("landing_id"), "fixing_status": "NEEDS_EVIDENCE",
+        }
+        return replace(light, properties={**light.properties, "mounting_height_m": height,
+                                          "mounting_height_status": "derived_preliminary",
+                                          "mounting_height_source": source})
+
+    placed = tuple(locate(light) for light in model.placements)
+    return replace(model, placements=placed, model_hash=_model_hash(placed)) if placed != model.placements else model

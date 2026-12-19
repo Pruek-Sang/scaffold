@@ -468,6 +468,11 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                 level = floors[light["floor_id"]] + light["mounting_height_m"]
                 assert 0 < light["mounting_height_m"] and level <= source["underside_z_m"] + .00001
                 assert placed[light["id"]]["z_m"] == pytest.approx(level)
+            if directory:
+                (directory / f"heights-{case}.json").write_text(json.dumps({
+                    "run": run_id, "panel": calculations["electrical"]["service_panel_placement"],
+                    "lights": lights,
+                }, ensure_ascii=False), encoding="utf8")
         assert not problems, problems
         return f"{len(calculations['electrical']['circuits'])} circuits reach a device, the panel and the main breaker"
 

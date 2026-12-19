@@ -1322,6 +1322,7 @@ async def execute_design_run(
         if (pilot_layout.get("archetype_id") == "SC-2F-HIP"
                 and pilot_layout.get("frame_study") == "fixed-frame-1217-v1"):
             runtime_snapshot["hip_quantity_review_version"] = 1
+            runtime_snapshot["hip_placement_review_version"] = 1
         plumbing = calc_dict.get("sanitary") or {}
         if (pilot_layout.get("frame_study") == "fixed-frame-1217-v1"
                 and pilot_layout.get("archetype_id") in {"SC-1F-MUJI", "SC-2F-HIP"}
@@ -1402,15 +1403,30 @@ async def execute_design_run(
                                if isinstance(col, dict) and "x_m" in col and "y_m" in col],
             )
             if panel is not None:
-                if selected and electrical.get("preliminary_panel"):
+                envelope = selected if electrical.get("preliminary_panel") else None
+                if (not envelope and runtime_snapshot.get("hip_placement_review_version") == 1
+                        and electrical.get("phase_count") in (1, 3)
+                        and panel.get("mounting_height_m") is None and panel_id == "LP-1"):
+                    from app.services.calculators.estimate_reference import THREE_PHASE_PANEL, preliminary_basis
+
+                    # Reserve physical space without moving the panel or changing any price or soil rule.
+                    profile_id = THREE_PHASE_PANEL if electrical["phase_count"] == 3 else "thai_standard_plugon"
+                    envelope = preliminary_basis("central_bkk", profile_id)
+                    panel["coordination_reference"] = {
+                        "status": "REFERENCE_ONLY", "installation_verified": False,
+                        "profile": profile_id, "source_sha256": envelope["sha256"],
+                        "dimensions_mm": envelope["panel"]["dimensions_mm"],
+                        "source": envelope["panel"].get("source"),
+                    }
+                if envelope:
                     from app.services.electrical_placement_model import review_panel_space
 
-                    panel["placement_review"] = review_panel_space(panel, architecture, selected)
+                    panel["placement_review"] = review_panel_space(panel, architecture, envelope)
                     if "mounting_center_above_floor_m" in panel["placement_review"]:
                         panel.update(
                             mounting_height_m=panel["placement_review"]["mounting_center_above_floor_m"],
                             mounting_height_status="derived_preliminary",
-                            mounting_height_basis=f"preliminary_panel:{selected['panel_profile']}",
+                            mounting_height_basis=f"preliminary_panel:{envelope['panel_profile']}",
                         )
                     if panel["placement_review"]["status"] == "review_obstruction":
                         electrical.setdefault("warnings", []).append(
@@ -1443,6 +1459,11 @@ async def execute_design_run(
 
         # ── 6. Persist CalcResult for each discipline ────────────────────
         all_warnings: list[str] = [*[row["statement"] for row in floor_assumptions], *wall_assumptions]
+        if runtime_snapshot.get("hip_placement_review_version") == 1:
+            all_warnings.append(
+                "ระดับโคมที่ยังไม่มีแบบฝ้าอ้างอิงเป้าหมายของบัญชีฝ้าร่าง จำกัดด้วยท้องชิ้นส่วนเหนือจุดติดตั้ง "
+                "ตรวจจุดยึด ระยะเหนือบันได และพื้นที่ติดตั้งตู้ LP-1 กับแบบจริงก่อนใช้งาน"
+            )
         carport = runtime_snapshot.get("brief_parking_clearance", {}).get("muji_section")
         if carport:
             from app.services.muji_preliminary import carport_warnings

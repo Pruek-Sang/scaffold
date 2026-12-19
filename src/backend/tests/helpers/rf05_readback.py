@@ -318,6 +318,10 @@ async def read_pilot_coordination(session, run, config):
         # The trial study gave way to measured axes. Both reviews must agree that nothing overlaps.
         assert study is None and scene["sanitary"]["missing_z"] == 0
         facts, routes = check_pipes(scene), scene["pipe_route_review"]
+        if (facts["overlaps"] or routes["clashes"]) and os.getenv("GITHUB_ACTIONS") == "true":
+            folder = Path(config.getoption("xmlpath")).resolve().parent
+            (folder / f"route-findings-{run['id']}.json").write_text(json.dumps({
+                "sampled": facts["overlaps"], "measured": routes["clashes"]}), encoding="utf8")
         assert not facts["overlaps"], facts["overlaps"]
         assert not routes["clashes"], routes["clashes"]
         assert routes["pipe_pairs"] == {"expected": facts["pairs"], "tested": facts["pairs"]}
