@@ -243,6 +243,19 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                 axis_label = f"XYZ {total:.3f} m"
                 printed = " ".join(plan[page].get_text().split())
                 assert axis_label in printed, axis_label
+                spans = [s for block in plan[page].get_text("dict")["blocks"]
+                         for line in block.get("lines", []) for s in line["spans"]]
+                for word in ("Fixtures", "DFU", "WSFU", "Segments", "Classes", "Status"):
+                    label, = [s for s in spans if f"({word})" in s["text"]]
+                    candidates = [s for s in spans if s["origin"][0] > label["origin"][0]
+                                  and abs(s["origin"][1] - label["origin"][1]) < .1]
+                    value, = candidates
+                    assert value["bbox"][0] - label["bbox"][2] >= 4, (word, label, value)
+                    if word == "Segments":
+                        visible = sum(
+                            floor in (r["floor"], r["from_floor"], r["to_floor"]) for r in rows.values()
+                        )
+                        assert value["text"].strip() == str(visible)
                 # The upper plan still shows each riser, but it contributes no second quantity.
                 schedule = printed.split("Route Schedule)", 1)[1].split("Risers", 1)[0]
                 projected = re.findall(r"(Drain|Soil|Supply|Vent) DN(\d+) (\S+) (\d+) (\d+\.\d{3})", schedule)
