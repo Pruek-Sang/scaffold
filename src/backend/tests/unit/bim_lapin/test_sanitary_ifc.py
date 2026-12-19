@@ -64,6 +64,9 @@ def test_preview_xy_never_invents_height_and_measured_zero_draws():
         coordination_layers(scene)
     pipe["points"] = [[2, 3, 0], [3, 3, -0.2]]
     assert not coordination_layers(scene)["xy"]
+    # The same axis must remain visible in plan when its Z becomes known.
+    assert (0, 131, 121) in _pixels(render_sanitary_plan(scene, "f1", 400, 250))
+    assert (0, 131, 121) not in _pixels(render_sanitary_plan(scene, "f2", 400, 250))
     img = render_scene_preview_png(scene, width=360, height=300, coordination_view="sanitary")
     assert (0, 175, 201) in _pixels(img)
 

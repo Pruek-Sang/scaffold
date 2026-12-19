@@ -215,6 +215,13 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         listed = [row for row in sheet.iter_rows(min_row=5, max_col=9, values_only=True) if isinstance(row[0], int)]
         assert [row[6] for row in listed] == [row["length_m"] for row in register["rows"]]
         assert all(row[5] is None for row in listed)
+        with _pdf(files["PIPE-LAYOUT"]) as plan:
+            axis_label = f"XYZ {sum(row[6] for row in listed):.3f} m"
+            assert axis_label in " ".join(plan[0].get_text().split()), axis_label
+        with _pdf(files["A-12"]) as views:
+            sheet_text = " ".join(views[-2].get_text().split())
+            assert f"PLAN FROM XYZ {len(rows)}" in sheet_text
+            assert "XY ONLY" not in sheet_text
         text = files["BIM-MODEL"].decode("utf8")
         # Include the separate rainwater inventory, never in sanitary quantity takeoff.
         details = scene.get("roof_details") or []
