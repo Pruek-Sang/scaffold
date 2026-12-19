@@ -264,7 +264,6 @@ def bind_spec_ceiling_finishes(floors: Sequence[object], spec_json: Mapping[str,
         candidate = {**room, "ceiling_finish": deepcopy(dict(row))}
         read_ceiling_finish(candidate, _value(floor, "floor_id"), spec_id=spec_id)
         room["ceiling_finish"] = candidate["ceiling_finish"]
-    bind_exposed_areas(floors, spec_json)
     validate_ceiling_finishes(floors, spec_id=spec_id)
 
 

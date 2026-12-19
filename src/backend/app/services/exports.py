@@ -1297,9 +1297,12 @@ def _map_dxf_composition(
         spec_json = design_run.spec_json
     profile = spec_json.get("profile", "simple_house")
 
-    from app.services.generators.ceiling_finish_model import bind_spec_ceiling_finishes
+    from app.services.generators.ceiling_finish_model import bind_exposed_areas, bind_spec_ceiling_finishes
 
     bind_spec_ceiling_finishes(floors_input, spec_json, spec_id=design_run.spec_id)
+    # The CAD floor carries the slab profile, ordered boundaries and open terrace edges.
+    # The shared finish reader also serves room-only quantities without this geometry.
+    bind_exposed_areas(floors_input, spec_json)
 
     return DXFCompositionInput(
         building_id=building_id,

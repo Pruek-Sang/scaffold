@@ -169,6 +169,9 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             assert required <= finishes.keys(), [(source[i]["room_type"], i) for i in required - finishes.keys()]
             assert set(finishes) == required and len(finishes) == 17
             assert len(snap["hip_ceiling_review"]) == len(source) == 19
+            with _pdf(files["E3"]) as rcp:
+                labels = " ".join(page.get_text() for page in rcp)
+                assert "EXPOSED SLAB" in labels and "OPEN TERRACE" in labels
             assert {r["decision"] for r in snap["hip_ceiling_review"]} == {
                 "EXPOSED_SLAB_REVIEW", "OPEN_TERRACE_REVIEW", "PRELIMINARY_BOARD",
             }
