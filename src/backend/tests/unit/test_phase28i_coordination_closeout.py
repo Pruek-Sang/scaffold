@@ -375,3 +375,27 @@ def test_a2_white_cover_requires_an_opaque_fill_and_a_later_foreground_outline()
     assert not is_elevation_cover(dict(first, type="fs"), [stroke], .03)
     assert not is_elevation_cover(dict(first, fill=(.75, .75, .75)), [stroke], .03)
     assert not is_elevation_cover(first, [dict(stroke, items=[("re", (20, 30, 120, 90), 1)])], .03)
+
+
+def test_pipe_wall_schedule_distinguishes_openings_contacts_and_duplicate_wall_faces():
+    from app.services.generators.pipe_quantities import wall_crossings
+
+    wall = dict(id="a", floor_id="f", start_x_m=2., start_y_m=0., end_x_m=2., end_y_m=5., height_m=3.)
+    reverse = dict(wall, id="b", start_y_m=5., end_y_m=0.)
+    opening = dict(wall_segment_id="b", position_along_wall_m=3., width_m=1., sill_height_m=.8, height_m=1.)
+    geometry = {"floors": [dict(id="f", floor_number=1, level_z_m=.5)],
+                "walls": [wall, reverse], "openings": [opening]}
+    routes = {"supply": [(0., 1.5, 1.), (4., 1.5, 2.)],
+              "drain": [(0., 1.5, .9), (4., 1.5, .7)],
+              "below": [(0., 1.5, .3), (4., 1.5, .1)],
+              "end": [(0., 3., 1.), (2., 3., 1.)],
+              "along": [(2., 1., 2.), (2., 3., 2.)]}
+    hits = wall_crossings(geometry, routes)
+    assert len(hits) == 4
+    found = {r["pipe"]: r for r in hits}
+    assert found["supply"]["kind"] == "opening" and found["supply"]["z"] == 1.5
+    assert found["drain"]["kind"] == "wall" and found["drain"]["z"] == .8
+    assert found["end"]["kind"] == "contact" and found["along"]["kind"] == "along"
+    assert all(r["walls"] == ["a", "b"] for r in hits)
+    with pytest.raises(ValueError):
+        wall_crossings(geometry, {"missing": [(0., 3., None), (4., 3., 1.)]})

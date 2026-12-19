@@ -215,7 +215,16 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                  if row["system"] in {"drain", "soil"} and row["grade_review"] != (
                      "vertical" if row.get("from_floor") != row.get("to_floor") else "consistent")}
         assert not steep, steep
-        sheet = load_workbook(io.BytesIO(files["BOQ-SAN"]))["แนวท่อรอตรวจ"]
+        sanitary_book = load_workbook(io.BytesIO(files["BOQ-SAN"]))
+        sheet = sanitary_book["แนวท่อรอตรวจ"]
+        crossing_sheet = sanitary_book["ตรวจแนวผนัง"]
+        assert crossing_sheet["B2"].value == len(rows)
+        crossing_rows = [line for line in crossing_sheet.values if type(line[0]) is int]
+        assert len(crossing_rows) == crossing_sheet["D2"].value
+        for line in crossing_rows:
+            assert line[1] in rows and line[2] in {f["floor_number"] for f in geometry["floors"]}
+            assert all(type(v) in (int, float) for v in line[3:6]) and line[6] and line[7]
+            assert set(line[7].split(" / ")) <= {str(w["id"]) for w in geometry["walls"]}
         listed = [row for row in sheet.iter_rows(min_row=5, max_col=9, values_only=True) if isinstance(row[0], int)]
         assert [row[6] for row in listed] == [row["length_m"] for row in register["rows"]]
         assert all(row[5] is None for row in listed)
