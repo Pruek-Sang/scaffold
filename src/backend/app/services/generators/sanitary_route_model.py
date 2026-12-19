@@ -567,6 +567,17 @@ def build_sanitary_route_model(input_data: GeneratorInput) -> SanitaryRouteModel
             raise SanitaryRouteModelError("Measured outlet differs from its wastewater terminal")
         nodes = [replace(n, x_m=saved["x_m"], y_m=saved["y_m"]) if n.node_id == tank_node.node_id else n
                  for n in nodes]
+        vent_axis = next((s for s in segments if s.segment_id == "VENT-MAIN-01"), None)
+        vent_end = register.get("designed_vent")
+        if vent_end is not None:
+            original_vent = vent_nodes[-1]
+            if (vent_axis is None or roof_vent_node is not None or vent_end["node_id"] != original_vent.node_id
+                    or math.dist(vent_axis.points[-1], (vent_end["x_m"], vent_end["y_m"])) > 1e-4
+                    or math.dist(vent_axis.points[-1], (original_vent.x_m, original_vent.y_m))
+                    > (0.6001 if original_vent.source_status == "derived_preliminary" else 1e-4)):
+                raise SanitaryRouteModelError("Measured vent differs from its roof terminal")
+            vent_nodes[-1] = replace(original_vent, x_m=vent_end["x_m"], y_m=vent_end["y_m"])
+            nodes = [vent_nodes[-1] if n.node_id == original_vent.node_id else n for n in nodes]
     for index, segment in enumerate(segments):
         if (segment.segment_id != "STACK-OUT-01" or segment.source_status != "derived_preliminary"
                 or any(level is not None for level in segment.elevations_m)):

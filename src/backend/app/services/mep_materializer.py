@@ -815,6 +815,11 @@ async def _materialize_mep_results(
             ]
         if any(s.source_ref.get("route_design") for s in route_model.segments):
             tank, = (n for n in route_model.nodes if n.node_type == "septic_tank")
+            if any(s.segment_id == "VENT-MAIN-01" for s in route_model.segments):
+                vent, = (n for n in route_model.nodes if n.node_type == "vent_to_roof")
+                sanitary["route_measurements"]["designed_vent"] = {
+                    "node_id": vent.node_id, "x_m": vent.x_m, "y_m": vent.y_m,
+                }
             sanitary["route_measurements"]["designed_terminal"] = {
                 "node_id": tank.node_id, "x_m": tank.x_m, "y_m": tank.y_m,
             }

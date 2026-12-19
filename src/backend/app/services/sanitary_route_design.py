@@ -152,7 +152,11 @@ class _Router:
         return level
 
     def under_roof(self, points: list[XYZ], radius: float) -> bool:
-        return all(z + radius + CLEARANCE_M <= self.roof_underside(x, y) for x, y, z in points)
+        try:
+            return all(z + radius + CLEARANCE_M <= self.roof_underside(x, y) for x, y, z in points)
+        except NoRoute:
+            # A detour outside the roof rejects this candidate, not all remaining routes.
+            return False
 
 
 def _plan_paths(start: XY, end: XY) -> list[list[XY]]:
@@ -412,13 +416,16 @@ def design_routes(
         pipe.segment, points=[p[:2] for p in pipe.points], elevations_m=[p[2] for p in pipe.points],
         source_ref={**pipe.segment.source_ref, "route_design": {"version": VERSION, **ASSUMPTIONS}},
     ) for pipe in pipes]
-    check = _validate_route_connectivity(model.fixtures, segments, model.nodes)
+    vent = next((s for s in segments if s.segment_id == "VENT-MAIN-01"), None)
+    terminals = [replace(n, x_m=vent.points[-1][0], y_m=vent.points[-1][1])
+                 if vent is not None and n.node_type == "vent_to_roof" else n for n in model.nodes]
+    check = _validate_route_connectivity(model.fixtures, segments, terminals)
     if not check["is_complete"]:
         raise ValueError("Designed pipe routes are not connected: " + "; ".join(check["errors"]))
     fixtures, segments = _assign_display_ids(model.fixtures, segments)
-    nodes = {kind: [n for n in model.nodes if n.node_type == kind] for kind in {n.node_type for n in model.nodes}}
+    nodes = {kind: [n for n in terminals if n.node_type == kind] for kind in {n.node_type for n in terminals}}
     annotations = _build_annotations(fixtures, nodes["main_stack"], nodes["vent_to_roof"], nodes["cleanout"][0], segments)
-    return replace(model, fixtures=fixtures, segments=segments, annotations=annotations, source_notes=[
+    return replace(model, fixtures=fixtures, nodes=terminals, segments=segments, annotations=annotations, source_notes=[
         *model.source_notes, "Pipe levels and branches are a preliminary design clear of the modelled structure."])
 
 
@@ -458,15 +465,36 @@ def _design(
     if by_class["vent"]:
         node = nodes["vent_to_roof"]
         lane = round(top + 2 * CLEARANCE_M + supply_dn / 1000 + vent_dn / 2000, 4)
-        roof = router.roof_underside(node.x_m, node.y_m)
         thick = max(p["thickness_m"] / max(0.15, abs((p.get("normal") or [0, 0, 1])[2]))
                     for p in scene["roof_planes"])
         template = by_class["vent"][0]
         main = replace(template, segment_id="VENT-MAIN-01", label=f"Vent main DN{vent_dn}", diameter_mm=vent_dn,
                        fixture_id=None, display_id="", source_ref={"calculation": VERSION})
         foot = [(s, [(*s.points[0], round(slab - s.diameter_mm / 2000 - CLEARANCE_M, 4))]) for s in by_class["vent"]]
-        _overhead(router, "vent", main, foot, (node.x_m, node.y_m, round(roof + thick + VENT_ABOVE_ROOF_M, 4)),
-                  lane, rooms)
+        offsets = [(0., 0.)]
+        if node.source_status == "derived_preliminary":
+            # Keep the proposed penetration if clear. Search nearest stations only for a derived outlet.
+            offsets.extend(sorted(((x * .15, y * .15) for x in range(-4, 5) for y in range(-4, 5)
+                                   if 0 < x*x + y*y <= 16), key=lambda d: (math.hypot(*d), d)))
+        saved = router.pipes
+        blocked = "no covered position"
+        for dx, dy in offsets:
+            x, y = round(node.x_m + dx, 4), round(node.y_m + dy, 4)
+            if (dx or dy) and not any(Polygon(r["polygon_m"]).covers(Point(x, y)) for r in rooms):
+                continue
+            try:
+                roof = router.roof_underside(x, y)
+                end = (x, y, round(roof + thick + VENT_ABOVE_ROOF_M, 4))
+                router.pipes = [replace(pipe, points=list(pipe.points)) for pipe in saved]
+                if reason := router.blocked_by([(x, y, lane), end], vent_dn / 2000, "vent"):
+                    blocked = reason
+                    continue
+                _overhead(router, "vent", main, foot, end, lane, rooms)
+                break
+            except NoRoute as exc:
+                blocked = str(exc)
+        else:
+            raise NoRoute(f"No clear roof vent. Last obstacle: {blocked}")
     if by_class["supply"]:
         node = nodes["water_supply"]
         template = by_class["supply"][0]
