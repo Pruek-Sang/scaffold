@@ -1798,10 +1798,14 @@
         {"sha": "4c6254aaf47f006ee4f1d11583abd16ad63dda0e", "run": 50464822987, "pr_run": 50464826472,
          "attempt": 1, "status": "BLOCKED", "findings": ["Fast 2 MUJI right V1 to V2 promotion", "fixed routes verified both hands"]},
         {"sha": "457972af370e8c94853cbf78584b5c89e7ce04a2", "run": 50465691844, "pr_run": 50465696654,
-         "attempt": 1, "status": "BLOCKED", "findings": ["DRAWINGS: 4 elevations numbered A4-34", "MUJI right V2 held", "other 9 checks passed"]}
+         "attempt": 1, "status": "BLOCKED", "findings": ["DRAWINGS: 4 elevations numbered A4-34", "MUJI right V2 held", "other 9 checks passed"]},
+        {"sha": "2aacefb91175a33c0a2115091b9b0840f8747aee", "run": 50466199545, "pr_run": 50466203922,
+         "attempt": 1, "status": "BLOCKED", "findings": ["MUJI right V2 opened", "V3 held for exchanged section identities", "A4 numbering fixed"]}
       ],
       "candidate": {
-        "code_commit": "e30033a5",
+        "code_commit": "9cfbcf0c",
+        "section_identity": "A-A / B-B -> A3-01 / A3-02 in PDF and CAD",
+        "sanitary_documents": "A-12 measured projections and PIPE-LAYOUT centreline sum vs BOQ-SAN",
         "status": "IMPLEMENTED_PENDING_VERIFICATION",
         "checks": "https://github.com/Pruek-Sang/scaffold/pull/157/checks",
         "preliminary_exception": "development or test only, fixed pilots with disclosed existing gaps",
