@@ -1,6 +1,6 @@
 {
   "schema": "scaffold.multi_agent_relay_board/2",
-  "updated_at_ict": "2026-12-19T16:33:00+07:00",
+  "updated_at_ict": "2026-12-19T17:09:00+07:00",
   "regression_checks": {
     "provider": "GitHub Actions",
     "fast": "every_push",
@@ -1747,7 +1747,7 @@
     }
   ],
   "owner_handoff": {
-    "updated_at_ict": "2026-12-19T15:21:00+07:00",
+    "updated_at_ict": "2026-12-19T17:09:00+07:00",
     "developer_assignment": {
       "owner": "Codex",
       "interim": {
@@ -1804,11 +1804,73 @@
          "attempt": 1, "status": "BLOCKED", "findings": ["MUJI right V2 opened", "V3 held for exchanged section identities", "A4 numbering fixed"]}
       ],
       "candidate": {
-        "code_commit": "9cfbcf0c",
-        "handoff_ict": "2026-12-19T15:50:47+07:00",
-        "head_at_handoff": "7edc1ee13c840124ac338777169b75e51b3ab533",
-        "tested_tree": "6568e100b17225567dd9ea328f78a2590de7946a",
-        "checks_at_handoff": {
+        "code_commit": "1eedb9d7",
+        "test_commit": "1bac11cb",
+        "updated_at_ict": "2026-12-19T17:09:00+07:00",
+        "scope": "HIP C-13 and LP-1 provisional levels, BOQ duplicate rates, retained MUJI",
+        "results_url": "https://github.com/Pruek-Sang/scaffold/pull/157/checks",
+        "last_sanitary_receipt": {
+          "sha": "5b5283c6f008941927303846d2ecdbe54da1be25",
+          "tree": "0d863f2fd0a60a41bad3080eaccbb5902f0d8ad2",
+          "run": 50471277026,
+          "pr_run": 50471281681,
+          "attempt": 1,
+          "push": "success",
+          "pr": "cancelled_fast_3_35m_timeout",
+          "fast": 563,
+          "journey": 2,
+          "versions": 12,
+          "documents": 384,
+          "images": 198,
+          "pairs": 8208,
+          "missing_z": 0,
+          "measured_clashes": 0,
+          "semantic_sheet_failures": 108,
+          "sheets": 132,
+          "per_revision": {
+            "hip": {
+              "axes": 45,
+              "points": 216,
+              "pairs": 990,
+              "metres": [
+                145.496,
+                140.664
+              ],
+              "penetrations": 33,
+              "provisional_thb": 303576.8,
+              "priced": 79,
+              "price_pending": 43,
+              "reference_only": 41,
+              "unmeasured": 84,
+              "needs_quantity_review": 116
+            },
+            "muji": {
+              "axes": 28,
+              "points": [
+                147,
+                145
+              ],
+              "pairs": 378,
+              "metres": [
+                97.04,
+                99.356
+              ],
+              "penetrations": 37,
+              "provisional_thb": 184767.05,
+              "priced": 51,
+              "price_pending": 40,
+              "reference_only": 21,
+              "unmeasured": 4,
+              "needs_quantity_review": 86
+            }
+          },
+          "report": "S:/SCAFFOLD-Tools/PR157_CODEX_20261219/50471277026/CASE_SUMMARY.csv"
+        },
+        "historical_muji_commit": "9cfbcf0c",
+        "historical_handoff_ict": "2026-12-19T15:50:47+07:00",
+        "historical_head_at_handoff": "7edc1ee13c840124ac338777169b75e51b3ab533",
+        "historical_handoff_tree": "6568e100b17225567dd9ea328f78a2590de7946a",
+        "historical_checks_at_handoff": {
           "push": 50466990720,
           "pull_request": 50466996201,
           "attempt": 1,
@@ -1827,7 +1889,9 @@
         "evidence": "S:/SCAFFOLD-Tools/PR157_CODEX_20261219/REVIEW_PACKET.md",
         "handoff": "S:/SCAFFOLD-Tools/PR157_CODEX_20261219/HANDOFF.md",
         "hip": {
-          "code_commit": "dd0e39b1",
+          "code_commit": "1eedb9d7",
+          "quantity_review": "dd0e39b1",
+          "mirrored_route_comparison": "5b5283c6",
           "routes": "b69607e5",
           "stack_order": "d34da07d",
           "fitting_clearance": "3dfe1d99",
@@ -1858,7 +1922,7 @@
       "review_required": true,
       "code_baseline": "962e510c55a6bd9ee2fa565cd5eaf135c801f730"
     },
-    "scope": "PR157_MUJI_A_D_IN_PROGRESS",
+    "scope": "PR157_MUJI_A_D_HIP_E1_IN_PROGRESS",
     "implementation_review": {
       "updated_at_ict": "2026-12-18T13:35:35+07:00",
       "scope": "MUJI · CP0–CP13",
