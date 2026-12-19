@@ -1384,3 +1384,91 @@ def test_hip_valley_drains_to_exterior_edges_and_rejects_altered_drops():
             without_verified_eave_drainage(altered)
         plane["source"] = "user"
         assert with_hip_gutters(original) == original
+
+
+@pytest.mark.asyncio
+async def test_public_book_rejects_partial_import_drift_and_active_entries():
+    from copy import deepcopy
+    from unittest.mock import AsyncMock, MagicMock
+
+    from app.services.calculators.public_price_reference import (
+        public_rates, resolve_public_snapshot, _edition,
+    )
+
+    expected = _edition()
+    entries = [
+        dict(version=expected["version"], active=False, code=code, unit=row["rate"]["unit"],
+             entry_active=False, kind="preliminary", name=row["name_th"], source_meta=row,
+             currency="THB", unit_price=Decimal(str(row["rate"]["unit_price_thb"])))
+        for code, row in expected["items"].items()
+    ]
+    result = MagicMock()
+    db = SimpleNamespace(execute=AsyncMock(return_value=result))
+    result.mappings.return_value.all.return_value = []
+    bundled = await resolve_public_snapshot(db)
+    assert bundled["origin"] == "bundled"
+    result.mappings.return_value.all.return_value = list(reversed(entries))
+    stored = await resolve_public_snapshot(db)
+    assert stored["origin"] == "database" and stored["rates"] == bundled["rates"]
+    assert len(public_rates(stored)) == len(entries) == 70
+    altered = deepcopy(stored)
+    altered["rates"]["TH70-C2066"] = 1
+    with pytest.raises(ValueError):
+        public_rates(altered)
+    for invalid in (entries[1:], entries + [entries[0]], [
+        {**entries[0], "source_meta": {**entries[0]["source_meta"], "payable": True}}, *entries[1:]
+    ], *[[{**entries[0], **change}, *entries[1:]] for change in (
+        dict(unit_price=Decimal("1")), dict(unit="kg"), dict(currency="USD"), dict(active=True),
+        dict(entry_active=True), dict(version="stale"), dict(source_meta=None),
+    )]):
+        result.mappings.return_value.all.return_value = invalid
+        with pytest.raises(ValueError):
+            await resolve_public_snapshot(db)
+
+
+def test_public_reference_does_not_promote_mismatched_circuits_or_joint_dimensions():
+    from app.services.calculators.public_price_reference import comparable_codes
+
+    protection = dict(rating_a=16, poles=1, ic_ka=6, type="RCBO 30mA", requires_rcd=True)
+    row = dict(ref="breaker", quantity=1, unit="each", amount=None, status="UNPRICED",
+               regional_reference={"code": "ELEC-RCBO-DIN"})
+    assert comparable_codes(row, {"required_protection": protection}) == ["ALRO-16"]
+    for change in (dict(rating_a=6), dict(rating_a=10), dict(poles=2), dict(ic_ka=10), dict(requires_rcd=False)):
+        assert not comparable_codes(row, {"required_protection": {**protection, **change}})
+    assert not comparable_codes({**row, "amount": 0}, {"required_protection": protection})
+    assert not comparable_codes({**row, "unit": "kg"}, {"required_protection": protection})
+    assert not comparable_codes({**row, "regional_reference": None}, {"kind": "wall_head_joint"})
+    assert not comparable_codes({**row, "regional_reference": {"code": "STR-DB12-SD40"}}, {})
+
+
+def test_public_pump_candidates_need_frozen_flow_head_and_load_and_never_enter_totals():
+    from copy import deepcopy
+    from app.services.calculators.estimate_reference import regional_snapshot
+    from app.services.calculators.public_price_reference import bundled_snapshot
+    from app.services.generators.estimate_review import estimate_review
+
+    data = sample()
+    data.spec_json["regional_cost_reference"] = regional_snapshot()
+    held = data.spec_json["preliminary_boq_parameter_register"][0]
+    held.update(kind="pump", section="connected_equipment", catalog_code="ELEC-WATER-PUMP",
+                description="Pump", status="PRELIMINARY", required_rating={"power_w": 291.8},
+                quantity_source_refs=[dict(source_table="bim.calc_results", source_field="electrical.circuits[C-01].quantity")])
+    data.calc_results["boq"]["items"][1:] = [held.copy()]
+    data.calc_results.update(electrical={"circuits": [dict(circuit_id="C-01", type="pump", power_w=291.8, quantity=1)]},
+                             sanitary={"pump_power_w": 291.8, "pump_basis": {"head_m": 20, "calculation_peak_flow_lpm": 62.46}})
+    legacy = estimate_review(data)
+    assert "public_comparison" not in legacy
+    data.spec_json["public_price_reference"] = bundled_snapshot()
+    before = deepcopy(data)
+    result = estimate_review(data)
+    assert before == data
+    assert result["public_comparison"]["matches"] == {"rcbo1": ["C2066"]}
+    assert result["public_comparison"]["rates"]["C2066"]["price"] == 8600
+    assert result["pending"][0]["amount"] is None and result["priced_total_thb"] == legacy["priced_total_thb"]
+    assert result["edition"] != legacy["edition"]
+    for change in (dict(head_m=30), dict(calculation_peak_flow_lpm=None), dict(calculation_peak_flow_lpm=0)):
+        altered = deepcopy(data)
+        altered.calc_results["sanitary"]["pump_basis"].update(change)
+        assert not estimate_review(altered)["public_comparison"]["matches"]
+    data.calc_results["sanitary"]["pump_power_w"] = 332.4
+    assert not estimate_review(data)["public_comparison"]["matches"]
