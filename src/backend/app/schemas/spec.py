@@ -87,7 +87,7 @@ class SpecLayoutCommitRequest(SpecLayoutPreviewRequest):
 class LayoutPromotionRead(BaseModel):
     """``promoted`` means the draft is the active revision. Every other status keeps the source.
 
-    GATE_INCOMPLETE marks a promoted revision whose register still has gates without a checker.
+    GATE_INCOMPLETE identifies unresolved checks. Only development pilots can carry disclosed open gaps.
     """
 
     model_config = ConfigDict(from_attributes=True)

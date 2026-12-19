@@ -1,8 +1,8 @@
 """The register of checks a layout draft must pass before it becomes the active design.
 
 Every checkpoint adds its own checker with ``register_gate``. A gate that has no checker yet
-never counts as passed. It stays visible as NOT_REGISTERED and the promoted revision carries
-GATE_INCOMPLETE until the register is complete. OPEN names a gap that the source run already had.
+always holds the draft. Only development pilots can promote with explicitly named OPEN gaps.
+The deployed system requires a complete register, including a verified preview.
 """
 
 from __future__ import annotations
@@ -85,11 +85,14 @@ def gate_status(gates: list[dict[str, Any]]) -> str:
 
 
 def can_promote(gates: list[dict[str, Any]], *, preliminary: bool = False) -> bool:
-    """The temporary v2 exception is limited to reported, existing discipline gaps."""
+    """The temporary v2 exception applies only to pilot work in development and tests."""
+    from app.core.config import settings
+
     status = gate_status(gates)
     if status == "GATE_COMPLETE":
         return True
-    if not preliminary or status != "GATE_INCOMPLETE":
+    if (not preliminary or status != "GATE_INCOMPLETE"
+            or settings.ENVIRONMENT not in {"development", "test"}):
         return False
     return (len(gates) == len(REQUIRED_GATES) and {r["code"] for r in gates} == set(REQUIRED_GATES)
             and all(r["status"] == "PASS" or (

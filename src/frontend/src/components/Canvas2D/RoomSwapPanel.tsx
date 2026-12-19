@@ -184,7 +184,13 @@ export default function RoomSwapPanel({
           <p>ร่างรุ่น {saved?.version} ยังไม่ผ่าน แบบหลักยังเป็นรุ่นเดิม</p>
           <ul>
             {gateNames(promotion, "FAIL").map((name) => (
-              <li key={name}>{name}</li>
+              <li key={name}>ตรวจไม่ผ่านด้าน{name}</li>
+            ))}
+            {gateNames(promotion, "OPEN").map((name) => (
+              <li key={name}>รอข้อมูลด้าน{name}</li>
+            ))}
+            {gateNames(promotion, "NOT_REGISTERED").map((name) => (
+              <li key={name}>ยังไม่มีผลตรวจด้าน{name}</li>
             ))}
           </ul>
         </div>

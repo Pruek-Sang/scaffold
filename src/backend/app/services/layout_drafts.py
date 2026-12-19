@@ -185,7 +185,7 @@ async def promote(db: AsyncSession, draft_row_id: uuid.UUID, *, expected_run: uu
         held = await db.scalar(update(LayoutDraft).where(
             LayoutDraft.id == draft_row_id, LayoutDraft.status == "checking",
             LayoutDraft.design_run_id == checked_run_id, LayoutDraft.lease_expires_at == checked_lease,
-        ).values(status="held", gates=gates, gate_status="GATE_FAILED").returning(LayoutDraft.id)
+        ).values(status="held", gates=gates, gate_status=gate_status(gates)).returning(LayoutDraft.id)
             .execution_options(synchronize_session=False))
         if held is not None:
             await db.commit()
