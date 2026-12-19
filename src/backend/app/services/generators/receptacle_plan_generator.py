@@ -621,6 +621,22 @@ class ReceptaclePlanGenerator(BaseGenerator):
                 c.setLineWidth(.55)
                 c.drawPath(path, fill=1, stroke=1)
             c.restoreState()
+            # On the entry wall, keep the full label below the plan so it
+            # cannot conceal the cabinet, the swept leaf or the work zone.
+            cabinet_left, cabinet_bottom, cabinet_right, _ = zones[1].bounds
+            mid = (cabinet_left + cabinet_right) / 2
+            label_y = origin_y - 9 * mm
+            if label_y >= draw_bottom + 2 * mm and cabinet_bottom - origin_y < 20 * mm:
+                c.saveState()
+                c.setFont(_font(bold=True), typo.min_label)
+                c.setFillColorRGB(.50, .18, .04)
+                c.setStrokeColorRGB(.50, .18, .04)
+                c.setLineWidth(.45)
+                c.line(mid, cabinet_bottom, mid, label_y + 4 * mm)
+                c.drawCentredString(mid, label_y, panel_label)
+                c.restoreState()
+                occupied.append((mid - 6 * mm, label_y - mm, mid + 6 * mm, label_y + 4 * mm))
+                occupied.append((mid - .3 * mm, label_y + 4 * mm, mid + .3 * mm, cabinet_bottom))
             work = screen["working_xy_m"]
             width, depth = math.dist(work[0], work[1]), math.dist(work[1], work[2])
             height = screen["mounting_center_above_floor_m"]
