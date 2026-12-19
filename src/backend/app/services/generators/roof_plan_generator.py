@@ -981,6 +981,12 @@ class RoofPlanGenerator(BaseGenerator):
                     f"{len(bearings)} COLUMN-HEAD BEARINGS"
                 )
                 checks.append("PRELIMINARY FRAMING; ENGINEER REVIEW REQUIRED")
+                from app.services.calculators.roof_draft_design import draft_note_lines, read_draft_design
+
+                design = read_draft_design(framing_plane)
+                if design:
+                    checks.extend(draft_note_lines(design))
+                    checks.append("PIT OUTFALL CAPACITY UNVERIFIED / SITE RAINFALL REQUIRED")
                 frame_input = framing_plane["properties"].get("frame_analysis")
                 from app.services.calculators.roof_connection_welds import (
                     connection_note_lines,

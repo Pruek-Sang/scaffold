@@ -199,7 +199,7 @@ async def _pipes(db: AsyncSession, context: GateContext) -> list[str]:
 @register_gate("DRAWINGS")
 async def _drawings(db: AsyncSession, context: GateContext) -> list[str]:
     from app.services.cross_artifact_trace import build_document_parity
-    from app.services.drawing_review import drawing_problems, open_sheets
+    from app.services.drawing_review import MUJI_SHEETS, drawing_problems, open_sheets
     from app.services.package_bundles import _load_export_map
 
     if context.run is None:
@@ -207,7 +207,10 @@ async def _drawings(db: AsyncSession, context: GateContext) -> list[str]:
     issued = await _load_export_map(db, context.run.id)
     parity = build_document_parity(issued)
     packages = [issued.get("FLR-PLAN-DXF"), (await _load_export_map(db, context.source_run_id)).get("FLR-PLAN-DXF")]
-    sheets, source = (None if row is None else open_sheets(bytes(row.content or b"")) for row in packages)
+    pilot = ((context.run.input_snapshot or {}).get("brief_configuration") or {}).get("pilot_layout") or {}
+    expected = MUJI_SHEETS if pilot.get("archetype_id") == "SC-1F-MUJI" else None
+    sheets, source = (None if row is None else open_sheets(bytes(row.content or b""), expected=expected)
+                      for row in packages)
     problems, gaps = drawing_problems(sheets, source, parity)
     if gaps and not problems:
         raise OpenGap(gaps)

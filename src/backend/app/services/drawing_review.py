@@ -7,13 +7,31 @@ import json
 from typing import Any
 from zipfile import ZipFile
 
+MUJI_SHEETS = {"E1-01", "A2-01", "A2-04", "A2-06", "A3-01", "A3-02", "A4-01", "A4-02", "A4-03", "A4-04"}
 SCORECARDS = "proofs/drawing_sheet_scorecards.json"
 
 
-def open_sheets(package: bytes) -> dict[str, list[str]]:
+def open_sheets(package: bytes, *, expected: set[str] | None = None) -> dict[str, list[str]]:
     """Return every sheet that fails its semantic review, with the criteria it fails."""
     with ZipFile(io.BytesIO(package)) as archive:
-        cards = json.loads(archive.read(SCORECARDS))["scorecards"]
+        report = json.loads(archive.read(SCORECARDS))
+        cards = report["scorecards"]
+    if not isinstance(cards, list) or report.get("sheet_count", len(cards)) != len(cards):
+        raise ValueError("Sheet count differs from the issued scorecards")
+    names = [card.get("layout_name") for card in cards]
+    if not all(names) or len(set(names)) != len(names):
+        raise ValueError("Missing or duplicate sheet identity")
+    if expected is not None and {c.get("sheet_number") or c["layout_name"] for c in cards} != expected:
+        raise ValueError("The reviewed sheets differ from the expected inventory")
+    if expected is not None and len(cards) != len(expected):
+        raise ValueError("Duplicate sheet number")
+    for card in cards:
+        if card.get("semantic_presence_verdict") == "PASS" and (
+            not card.get("criteria") or card.get("hard_failures") or any(
+                r["name"] == "no_unresolved_source_markers" and r["pass"] is not True for r in card["criteria"]
+            )
+        ):
+            raise ValueError("Passing sheet has unresolved source evidence")
     if not cards:
         raise ValueError("The drawing package has no reviewed sheet")
     return {

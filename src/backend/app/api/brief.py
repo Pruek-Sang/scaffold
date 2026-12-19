@@ -452,7 +452,9 @@ async def create_brief_turn(
                     if frozen["pilot_layout"]["archetype_id"] == "SC-1F-MUJI":
                         from app.services.muji_preliminary import draft_defaults
 
-                        frozen["muji_preliminary"] = draft_defaults()
+                        frozen["muji_preliminary"] = draft_defaults(
+                            fixed_frame=new_pilot.get("frame_study") == "fixed-frame-1217-v1",
+                        )
 
             # ── Clear is_latest on existing specs for this project ──
             # This enforces ADR-002's "single latest spec" semantics.

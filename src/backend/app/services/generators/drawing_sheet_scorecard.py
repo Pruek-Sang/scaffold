@@ -650,6 +650,10 @@ def _read_roof_edge_source(
             if frame_report is not None and props.get("frame_analysis_report") != frame_report:
                 raise ValueError(f"ROOF_FRAME_ANALYSIS:{identity}: missing source-bound saved frame report")
             hydraulics = validate_roof_drainage_hydraulics(plane, layout)
+            from app.services.calculators.roof_draft_design import read_draft_design
+
+            # Validate drafting inputs independently. They grant no engineering waiver.
+            read_draft_design(plane)
             source[identity] = {**solved, "gaps": effective_roof_gap_codes((*solved["gaps"], *gaps), hydraulics, frame_report),
                                 "_drainage_layout": layout,
                                 "_hydraulics": hydraulics,

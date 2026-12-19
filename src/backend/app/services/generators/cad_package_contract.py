@@ -659,9 +659,11 @@ def _architecture_contract(
                 source_path="drawing_set.composition.floors[*].openings",
             )
         )
+    from app.services.calculators.roof_draft_design import read_draft_design
     from app.services.calculators.roof_frame_analysis import validate_roof_frame_analysis
 
     roof_gap_codes: set[str] = set()
+    roof_reviews: list[str] = []
     for item in _rows(roof.get("planes")):
         plane = dict(item)
         props = _mapping(plane.get("properties"))
@@ -670,6 +672,16 @@ def _architecture_contract(
                   if {"joint_assessment", "multiport_qualification_catalog"} & analysis.keys() else None)
         roof_gap_codes.update(plane_roof_gap_codes(plane, props.get("gaps") or (), report))
         roof_gap_codes.update(str(code) for code in _mapping(props.get("edge_trim")).get("gaps") or ())
+        design = read_draft_design(plane)
+        if design is not None:
+            roof_reviews.extend(design["review"])
+    if roof_reviews:
+        # The draft answers the drawing inputs. It does not answer these engineering reviews.
+        gaps.append(EngineeringGap(
+            code="ROOF_DRAFT_DESIGN_ENGINEER_REVIEW", discipline="structural", severity="warning",
+            message="Preliminary roof design; engineer review: " + "; ".join(dict.fromkeys(roof_reviews)) + ".",
+            source_path="drawing_set.composition.roof.planes[*].properties.draft_design",
+        ))
     if len(_rows(roof.get("planes"))) > 1:
         # Multi-level sources retain every disclosure; enlarge their shared
         # coordination sheets instead of shrinking text or dropping surfaces.
