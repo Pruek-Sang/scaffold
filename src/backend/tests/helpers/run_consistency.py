@@ -249,8 +249,13 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             with _pdf(files["A7"]) as sheet:
                 overview = sheet[0].get_text()
                 report = " ".join(" ".join(p.get_text().split()) for p in sheet)
+                words = sheet[0].get_text("words")
+                grid_labels = [box(*w[:4]) for w in words if re.fullmatch(r"[A-Z1-9]", w[4])]
                 for outlet in plane["properties"]["drainage_layout"]["outlets"]:
                     assert outlet["id"] in overview and f'{outlet["id"]}: DIA' in report
+                    marks = [box(*w[:4]) for w in words if w[4] == outlet["id"]]
+                    assert len(marks) == 1, (outlet["id"], marks)
+                    assert not any(marks[0].intersection(grid).area for grid in grid_labels), outlet["id"]
                 assert "OVERFLOW ROUTE UNVERIFIED" in report and report.count("UNRATED") == 6
             details_by_kind = Counter(p["kind"] for p in details)
             assert details_by_kind["rain_gutter"] == details_by_kind["rain_pit"] == 6
