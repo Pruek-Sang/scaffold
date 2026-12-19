@@ -28,10 +28,10 @@ const looks = {
   },
   trim: { color: "#f7f5f0", label: "บัวปูนสีขาว", map: paint.plaster },
   base: { color: "#77736f", label: "ฐานผนังสีเทา", map: paint.concrete },
-  concrete: { color: "#c9c4bb", label: "คอนกรีตขัด", map: paint.concrete },
-  drive: { color: "#d2cdc4", label: "ลานคอนกรีต", map: paint.concrete },
+  concrete: { color: "#d8d3ca", label: "คอนกรีตขัด", map: paint.concrete },
+  drive: { color: "#e0dbd2", label: "ลานคอนกรีต", map: paint.concrete },
   joint: { color: "#7d7972", label: "แนวรอยต่อพื้น" },
-  pavers: { color: "#bdb9b4", label: "พื้นบล็อกปูถนน", map: paint.pavers },
+  pavers: { color: "#cfcac4", label: "พื้นบล็อกปูถนน", map: paint.pavers },
   asphalt: { color: "#6f7072", label: "ถนน", map: paint.concrete },
   timber: {
     color: "#a56f48",
@@ -41,25 +41,25 @@ const looks = {
   },
   timberDark: { color: "#55402f", label: "แผ่นรองหลังไม้", rough: 0.9 },
   teak: {
-    color: "#b07e5b",
+    color: "#bd8a67",
     label: "ไม้ระแนงโทนสัก",
     map: paint.woodGrain,
     rough: 0.62,
   },
   metal: {
-    color: "#68696d",
+    color: "#75767a",
     label: "หลังคาเมทัลชีท",
     rough: 0.6,
     metal: 0.15,
-    env: 0.45,
+    env: 0.9,
   },
   tile: {
-    color: "#9b9ca0",
+    color: "#b3b4b8",
     label: "กระเบื้องหลังคา",
     map: paint.roofTiles,
     rough: 0.78,
   },
-  ridge: { color: "#898a8e", label: "ครอบสันหลังคา", rough: 0.75 },
+  ridge: { color: "#9c9da1", label: "ครอบสันหลังคา", rough: 0.75 },
   fascia: { color: "#4b4948", label: "เชิงชาย", rough: 0.6 },
   soffit: { color: "#dddddb", label: "ฝ้าชายคา", glow: 0.04 },
   black: {
@@ -114,7 +114,7 @@ const looks = {
     label: "รถยนต์",
     rough: 0.2,
     metal: 0.45,
-    env: 1.4,
+    env: 1,
   },
   carGlass: {
     color: "#15191c",
@@ -146,7 +146,7 @@ const looks = {
     twoSided: true,
   },
   bark: { color: "#94836f", label: "ลำต้น", rough: 1 },
-  fence: { color: "#bdb9b1", label: "รั้ว", map: paint.concrete },
+  fence: { color: "#d6d2ca", label: "รั้ว", map: paint.concrete },
 } satisfies Record<string, Look>;
 
 const clay: Partial<Record<Style, string>> = {
