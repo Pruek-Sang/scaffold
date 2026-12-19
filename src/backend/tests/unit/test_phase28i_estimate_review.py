@@ -1124,7 +1124,7 @@ def test_wall_joint_allowance_matches_the_seed_and_never_extrapolates_to_other_r
 @pytest.mark.parametrize("kind,category,section,code,unit,expected", [
     ("concrete", "column", "column_concrete", "CIV-STRUCTURAL-CONCRETE-240-CYLINDER", "m3", "STR-CONC-240"),
     ("formwork", "grade_beam", "grade_beam_formwork", None, "m2", "STR-FORMWORK"),
-])
+], ids=["concrete", "formwork"])
 def test_hip_civil_v2_comparison_needs_the_same_measured_members(kind, category, section, code, unit, expected):
     from app.services.calculators.estimate_reference import regional_reference, regional_snapshot
     from app.services.calculators.preliminary_boq import GRADE_BEAM_FORMWORK_CODE
