@@ -11,6 +11,14 @@
 
 **PRELIMINARY / NOT FOR CONSTRUCTION** · D5 BLOCKED · ไม่มีการอนุมัติให้รวมสาขา ขึ้นระบบจริง หรือปิดใบงาน
 
+### 22:50 ICT · ตรวจ 12 ชุดของ 65d59c23 และแก้ตัวเลขซ้อนในแบบท่อ
+
+- [Push 50501632780](https://github.com/Pruek-Sang/scaffold/actions/runs/50501632780) · [PR 50501637163](https://github.com/Pruek-Sang/scaffold/actions/runs/50501637163) · attempt 1 · Fast 4 กลุ่มและสลับห้องผ่านทั้งสองรอบ แต่ viewer-evidence ล้ม ส่งต่อ 3D ให้ Claude ตามขอบเขต ไม่รับรองผลรวม
+- [ดัชนี 12 ชุด](file:///S:/SCAFFOLD-Tools/PR157_CODEX_20261219/50501632780/INDEX.html) · 228 PDF และ 120 Excel · สวิตช์ MUJI ซ้ายขวา 201.12 มม. จากมือจับ สูง 1.20 ม. ครบ 6 รุ่น · ตรวจ 8,208 คู่ ไม่พบชนในขอบเขตตรวจ · แยกจุดตัดแนวผนังต่อรุ่น MUJI ซ้าย 8 ขวา 6 และ HIP ซ้าย 14 ขวา 15 จุด ต้องยืนยันก่อนเจาะ
+- งานที่มีราคาก่อน VAT ต่อรุ่น MUJI 184,767.05 บาท รอ 40 รายการ เทียบได้ 39 · HIP 303,576.80 บาท รอ 43 เทียบได้ 41 · ขาดรุ่นปั๊ม C-12 / C-21 และวัสดุยาแนวร่อง 50 มม. HIP · เอกสาร BOQ-CONC คง PRICE_PENDING 12/12
+- D2 ยังเปิดด้วย no_unresolved_source_markers ใน V2 และ V3 ทั้งสองฝั่ง MUJI 7 แผ่น HIP 10 แผ่นต่อรุ่น คงคำเตือน LP-1 และสมมติฐานถนนไว้ · ห้ามใช้เป็นใบอนุมัติก่อสร้าง
+- พบป้ายจำนวนแนวท่อทับตัวเลข 9 พอยต์ใน PDF ทั้ง 18 หน้าผัง 90dccc7e → 9ec4dc48 แก้ความกว้างแล้ว รอตรวจไฟล์รอบใหม่ ดู [ตารางใน PR](https://github.com/Pruek-Sang/scaffold/pull/157) และ [Handoff](file:///S:/SCAFFOLD-Tools/PR157_CODEX_20261219/NON3D_HANDOFF.md)
+
 ### 21:44 ICT · ทวน A2 / X3 และจุดตัดท่อกับแนวผนัง · PR #157
 
 - แยกชุดส่งออกจาก 341557ac ใน S:/Linux_Work/scaffold_pr157_documents_20261219 เพื่อคงงานที่ยังไม่ส่งของ Claude ใน scaffold_relay ไว้ครบ ตรวจหัว PR ก่อนส่งครั้งถัดไป งด force push

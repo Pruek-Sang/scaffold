@@ -1,6 +1,6 @@
 {
   "schema": "scaffold.multi_agent_relay_board/2",
-  "updated_at_ict": "2026-12-19T21:44:00+07:00",
+  "updated_at_ict": "2026-12-19T22:50:00+07:00",
   "regression_checks": {
     "provider": "GitHub Actions",
     "fast": "every_push",
@@ -1884,7 +1884,7 @@
         "terrace_red": {"head": "1a1cd4da", "workflow": 50474601170, "attempt": 1,
                         "job": 155743151131, "case": "hip-left", "room": "TERR-02",
                         "missing": ["L-C-04-1", "L-C-04-4", "L-C-04-6"]},
-        "updated_at_ict": "2026-12-19T21:44:00+07:00",
+        "updated_at_ict": "2026-12-19T22:50:00+07:00",
         "scope": "MUJI and HIP both hands, CAD PDF and owner BOQ reconciliation. Claude retains 3D.",
         "document_followup": {
           "changes": ["fd93388c", "c5587bde", "7a91ddb3", "bf9f2ea6"],
@@ -1894,6 +1894,17 @@
           "checks": ["E4-TAGS", "PRICE-TOTALS", "E4 panel clearance and owner warning", "A2-SHAPES", "PIPE-ROUTES", "X3 road source"],
           "result_url": "https://github.com/Pruek-Sang/scaffold/pull/157/checks",
           "handoff": "S:/SCAFFOLD-Tools/PR157_CODEX_20261219/NON3D_HANDOFF.md",
+          "last_non3d_review": {
+            "commit": "65d59c23c6caaf6ec2e1321659cf06d5e4c6e4a3",
+            "tree": "825ec3eaed329d68155ec7b435cf3b22a1280239",
+            "push": 50501632780, "pr": 50501637163, "attempt": 1,
+            "revisions": 12, "pdf": 228, "xlsx": 120, "priced_only_thb": {"muji": 184767.05, "hip": 303576.80},
+            "wall_review_per_revision": {"muji-left": 8, "muji-right": 6, "hip-left": 14, "hip-right": 15},
+            "open_drawings_per_swap": {"muji": 7, "hip": 10},
+            "workflow_failure": "viewer-evidence", "overall_pass": false,
+            "index": "S:/SCAFFOLD-Tools/PR157_CODEX_20261219/50501632780/INDEX.html"
+          },
+          "summary_alignment": ["90dccc7e", "9ec4dc48"],
           "status_at_commit": "PENDING_HOSTED_RECEIPT",
           "installation_verified": false,
           "engineering_release": false
