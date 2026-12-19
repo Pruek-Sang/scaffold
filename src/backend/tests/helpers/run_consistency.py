@@ -219,12 +219,29 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         listed = [row for row in sheet.iter_rows(min_row=5, max_col=9, values_only=True) if isinstance(row[0], int)]
         assert [row[6] for row in listed] == [row["length_m"] for row in register["rows"]]
         assert all(row[5] is None for row in listed)
+        groups = {}
+        for row in rows.values():
+            key = (row["floor"] or row["from_floor"], row["system"], row["diameter_mm"], row["slope"] or "—")
+            groups.setdefault(key, []).append(Decimal(str(row["length_m"])))
+        summary = [line for line in sheet.values if line[0] == "XYZ"]
+        assert len(summary) == len(groups)
+        assert {(r[2], r[1], r[4], r[7]): (r[5], Decimal(str(r[6]))) for r in summary} == {
+            k: (len(v), sum(v)) for k, v in groups.items()
+        }
         with _pdf(files["PIPE-LAYOUT"]) as plan:
             for page, floor in enumerate(sorted(f["floor_number"] for f in geometry["floors"])):
                 total = sum(row["length_m"] for row in rows.values() if (row["floor"] or row["from_floor"]) == floor)
                 axis_label = f"XYZ {total:.3f} m"
                 printed = " ".join(plan[page].get_text().split())
                 assert axis_label in printed, axis_label
+                # The upper plan still shows each riser, but it contributes no second quantity.
+                schedule = printed.split("Route Schedule)", 1)[1].split("Risers", 1)[0]
+                projected = re.findall(r"(Drain|Soil|Supply|Vent) DN(\d+) (\S+) (\d+) (\d+\.\d{3})", schedule)
+                assert sorted((system.lower(), int(dn), slope, int(n), Decimal(length))
+                              for system, dn, slope, n, length in projected) == sorted(
+                    (system, dn, slope, len(values), sum(values))
+                    for (level, system, dn, slope), values in groups.items() if level == floor
+                ), schedule
                 if case.startswith("hip"):
                     assert "Risers" in printed
                     for riser in risers:
