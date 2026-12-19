@@ -178,8 +178,11 @@ async def _switch_door(db: AsyncSession, context: GateContext) -> list[str]:
     ).mappings().all()
     if not switches:
         return ["The run has no room switch"]
+    lights = (await db.execute(select(table.id, table.room_id, table.x_m, table.y_m).where(
+        table.design_run_id == context.run.id, table.device_type == "light"))).mappings().all()
     return switch_door_problems(
-        [dict(row) for row in switches], geometry.get("walls") or [], geometry.get("openings") or [])
+        [dict(row) for row in switches], geometry.get("walls") or [], geometry.get("openings") or [],
+        {str(row["id"]): dict(row) for row in lights})
 
 
 @register_gate("PLAN")

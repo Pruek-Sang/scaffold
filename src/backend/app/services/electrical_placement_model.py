@@ -165,6 +165,7 @@ def _room_door_sweeps(
 
 def switch_door_problems(
     switches: Sequence[dict[str, Any]], walls: Sequence[dict[str, Any]], openings: Sequence[dict[str, Any]],
+    lights: dict[str, dict[str, Any]] | None = None,
 ) -> list[str]:
     """Name every saved room switch that a door hides or that has no wall, height or control path."""
     from shapely.geometry import Point
@@ -185,6 +186,21 @@ def switch_door_problems(
                 or set(paths) != set(targets) or len(paths) != len(targets)
                 or any(not isinstance(path, (list, tuple)) or len(path) < 2 for path in paths.values())):
             problems.append(f"{switch['label']} has a light without a clear control path")
+            continue
+        for target, vertices in paths.items():
+            if any(not isinstance(vertex, (tuple, list)) or len(vertex) != 3
+                   or any(type(value) not in (int, float) or not math.isfinite(value) for value in vertex)
+                   for vertex in vertices):
+                problems.append(f"{switch['label']} has invalid coordinates for {target}")
+                continue
+            if math.dist(vertices[0][:2], (point.x, point.y)) > 0.1:
+                problems.append(f"{switch['label']} control path starts away from its switch")
+            if lights is None:
+                continue
+            light = lights.get(target)
+            if (not light or str(light["room_id"]) != str(switch["room_id"])
+                    or math.dist(vertices[-1][:2], (float(light["x_m"]) * 1000, float(light["y_m"]) * 1000)) > 0.1):
+                problems.append(f"{switch['label']} control path misses its own light {target}")
     return problems
 
 
@@ -251,6 +267,7 @@ def _wall_device_candidates(
     *,
     sample_spacing_m: float = 0.34,
     door_clearance_mm: float = 65.,
+    include_span_ends: bool = False,
     reserved_host: dict[str, Any] | None = None,
     door_sweeps: Sequence[BaseGeometry] = (),
 ) -> list[tuple[tuple[float, float], dict[str, Any]]]:
@@ -302,8 +319,11 @@ def _wall_device_candidates(
         offset = max(0.165, float(wall.get("thickness_m") or 0.15) / 2 + 0.09)
         for start, end in free_wall_intervals(length, blocked, edge_clearance_m=0.20):
             samples = int((end - start) / sample_spacing_m)
-            for index in range(samples):
-                station = (start + (index + 0.5) * (end - start) / samples)
+            stations = [start + (i + 0.5) * (end - start) / samples for i in range(samples)]
+            if include_span_ends and samples:
+                # Compare both ends of each already-cleared wall span, keeping a 10 mm rounding reserve.
+                stations.extend((start + 0.01, end - 0.01))
+            for station in stations:
                 anchor = axis.interpolate(station)
                 for nx, ny in ((-uy, ux), (uy, -ux)):
                     point = (round(anchor.x + nx * offset, 4), round(anchor.y + ny * offset, 4))
@@ -890,7 +910,7 @@ def build_electrical_placement_model(
         reserved = _reserve_switch(
             _wall_device_candidates(
                 room_id, polygon, walls_by_room[room_id], walls_by_id, openings, local_columns(room_id),
-                switch_mounting_height_m, sample_spacing_m=.23, door_clearance_mm=125.,
+                switch_mounting_height_m, sample_spacing_m=.23, door_clearance_mm=125., include_span_ends=room_id in entry_latches,
                 reserved_host=service_panel_placement, door_sweeps=sweeps,
             ), lights, current, sweeps, entry_by_room.get(room_id, ()), arrange, entry_latches.get(room_id),
         )
@@ -1003,7 +1023,7 @@ def build_electrical_placement_model(
                             *(point for point, _properties in receptacle_hosts.get(room_id, []))]
                 options = _wall_device_candidates(
                     room_id, polygon, room_walls, walls_by_id, openings, local_columns(room_id), switch_mounting_height_m,
-                    sample_spacing_m=.23, door_clearance_mm=125., reserved_host=service_panel_placement,
+                    sample_spacing_m=.23, door_clearance_mm=125., include_span_ends=room_id in entry_latches, reserved_host=service_panel_placement,
                     door_sweeps=door_sweeps,
                 ) if room_walls else []
                 clear_options = [(point, properties) for point, properties in options if all(
@@ -1023,8 +1043,17 @@ def build_electrical_placement_model(
                         ),
                     )
                     if room_id in entry_latches:
-                        host_wall_props["entry_latch_distance_mm"] = round(
-                            math.dist(switch_point, entry_latches[room_id]) * 1000, 2)
+                        latch = entry_latches[room_id]
+                        host_wall_props["entry_latch_distance_mm"] = round(math.dist(switch_point, latch) * 1000, 2)
+                        host_wall_props["entry_candidates"] = [
+                            {"x_m": xy[0], "y_m": xy[1], "wall": row["host_wall_segment_id"],
+                             "latch_distance_mm": round(math.dist(xy, latch) * 1000, 2),
+                             "within_leaf_cover": any(s.distance(Point(xy[0] * 1000, xy[1] * 1000))
+                                                      < _OPEN_LEAF_COVER_MM for s in door_sweeps),
+                             "clear_of_devices": all(math.dist(xy, pt) >= _PRELIMINARY_SWITCH_SEPARATION_M
+                                                     for pt in occupied), "selected": xy == switch_point}
+                            for xy, row in options
+                        ]
                     host_wall_props.update(
                         placement_basis="clear_room_wall_span_and_source_door",
                         placement_profile_id="residential-room-wall-switch/1",

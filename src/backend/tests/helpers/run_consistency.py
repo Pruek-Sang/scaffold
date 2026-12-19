@@ -467,6 +467,20 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                     or {k for k, v in paths.items() if v} != set(targets)):
                 problems.append(f"{name} has a light without a clear control path")
         assert not problems, problems
+        if case.startswith("muji"):
+            entry, = [o for o in openings.values() if o.get("opening_subtype") == "entry_single_swing"]
+            front, = [s for s in switches if str(s.room_id) == str(entry["room_id"])]
+            candidates = front.properties["entry_candidates"]
+            selected, = [r for r in candidates if r["selected"]]
+            assert selected["clear_of_devices"] and selected["wall"] == str(front.host_wall_segment_id)
+            assert not any(r["clear_of_devices"] and not r["within_leaf_cover"]
+                           and r["latch_distance_mm"] < selected["latch_distance_mm"] for r in candidates)
+            if directory:
+                (directory / f"switch-{case}.json").write_text(json.dumps({
+                    "run": run_id, "door": entry["id"], "switch": str(front.id), "label": front.label,
+                    "height_m": float(front.mounting_height_m), "candidates": candidates,
+                    "paths": front.properties["door_clear_control_paths"],
+                }), encoding="utf8")
         return f"{len(switches)} room switches on a wall, at a height and outside every door swing"
 
     check("SWITCH-DOOR", switches_stand_clear)
