@@ -153,7 +153,8 @@ def _scope(data: GeneratorInput, source: list[dict[str, Any]]) -> list[dict[str,
     types = {r.get("kind") for r in source}
     draft = geometry.get("roof_draft_design_basis")
     measured_walls: set[str] = set()
-    if draft and walls:
+    hip_review = data.spec_json.get("hip_quantity_review_version") == 1
+    if (draft or hip_review) and walls:
         from app.services.calculators.wall_surface_takeoff import wall_surface_takeoff
         from app.services.generators.base import required_generator_lineage
 
@@ -299,6 +300,14 @@ def _scope(data: GeneratorInput, source: list[dict[str, Any]]) -> list[dict[str,
         measured = basis == "source_xyz_centerline" and not missing
         add(str(route.get("segment_id") or ""), "ท่อสุขาภิบาล", reason, "REVIEW" if measured else "UNMEASURED",
             route.get("length_m") if measured else None, "m" if measured else None)
+        if hip_review and measured:
+            floor = (f"ชั้น {route['floor']}" if route["floor"] else
+                     f"ระหว่างชั้น {route['from_floor']}–{route['to_floor']}")
+            system = {"soil": "โสโครก", "drain": "น้ำทิ้ง", "vent": "อากาศ", "supply": "น้ำดี"}.get(
+                route["system"], route["system"])
+            rows[-1].update(name=f"ท่อ{system} DN{route['diameter_mm']} {floor}",
+                            reason=f"ความยาวแกน XYZ · {route['material']} รอยืนยันชั้นคุณภาพ ข้อต่อ และความยาวสั่งซื้อ",
+                            axis_sha256=route["axis_sha256"])
     if routes:
         for kind, label in (("pipe_fitting", "ข้อต่อท่อ"), ("pipe_support", "อุปกรณ์แขวนท่อ")):
             if kind not in types:
@@ -421,6 +430,9 @@ def estimate_review(data: GeneratorInput, *, include_supplement: bool = False) -
                     supplements[detail["ref"]] = extra
             if regional:
                 detail["regional_reference"] = regional
+                if (data.spec_json.get("hip_quantity_review_version") == 1
+                        and regional["code"] in {"STR-CONC-240", "STR-FORMWORK"}):
+                    detail["reason"] = f"มีราคากลางเทียบ {regional['code']} แยกจากยอดรอยืนยันราคาโครงการ"
             elif held.get("section") == "roof_covering":
                 detail["reason"] = (
                     "รอยืนยันสเปกวัสดุมุงและพื้นที่หักซ้อนหลังคาหลักกับส่วนต่อเติม"

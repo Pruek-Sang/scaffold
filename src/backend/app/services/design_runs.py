@@ -1319,6 +1319,9 @@ async def execute_design_run(
             if draft_axis is not None:
                 runtime_snapshot["pilot_wc_axis"] = draft_axis
         pilot_layout = architecture_snapshot.get("pilot_layout") or {}
+        if (pilot_layout.get("archetype_id") == "SC-2F-HIP"
+                and pilot_layout.get("frame_study") == "fixed-frame-1217-v1"):
+            runtime_snapshot["hip_quantity_review_version"] = 1
         plumbing = calc_dict.get("sanitary") or {}
         if (pilot_layout.get("frame_study") == "fixed-frame-1217-v1"
                 and pilot_layout.get("archetype_id") in {"SC-1F-MUJI", "SC-2F-HIP"}

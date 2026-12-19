@@ -593,6 +593,28 @@ def _electrical_alternative(held, source, spec, calc):
     return "ELEC-RCBO-DIN", "Profile B เทียบ 1 ขั้วกับ 1P+N ต้องทวนตู้ก่อนเลือกใช้"
 
 
+def _civil_reference_match(held, source):
+    """Compare only the same Civil V2 members already verified against the frozen takeoff."""
+    from app.services.calculators.preliminary_boq import GRADE_BEAM_FORMWORK_CODE
+    from app.services.calculators.quantity_evidence import _CIVIL_V2_CONCRETE_SECTIONS
+
+    members = source.get("quantity_source_ids")
+    if (not isinstance(members, list) or not members or members != held.get("source_ids")
+            or any(not isinstance(k, str) or not k.strip() for k in members) or len(set(members)) != len(members)
+            or any(held.get(k) != source.get(k) for k in (
+                "catalog_code", "discipline", "section", "kind", "unit", "quantity", "quantity_evidence_id"))
+            or source.get("discipline") != "civil"):
+        return False
+    key = source.get("quantity_evidence_id")
+    if key == "boq.civil_v2.formwork.grade_beam":
+        return (source.get("kind") == "formwork" and source.get("catalog_code") == GRADE_BEAM_FORMWORK_CODE
+                and source.get("section") == "grade_beam_formwork" and source.get("unit") == "m2")
+    return (source.get("kind") == "concrete" and source.get("unit") == "m3"
+            and source.get("catalog_code") == "CIV-STRUCTURAL-CONCRETE-240-CYLINDER"
+            and any(key == f"boq.civil_v2.concrete.{category}" and source.get("section") == section
+                    for category, (section, _) in _CIVIL_V2_CONCRETE_SECTIONS.items()))
+
+
 def regional_reference(held, source, spec, calc, comparison):
     """Separate what-if costs. Reuse the current source checks before selecting a rate."""
     marker = spec.get("regional_cost_reference")
@@ -623,17 +645,20 @@ def regional_reference(held, source, spec, calc, comparison):
              and source["quantity_evidence_id"] == held.get("quantity_evidence_id")
              and source.get("quantity") == quantity and source.get("unit") == held.get("unit")
              and source.get("section") == held.get("section"))
+    civil_bound = bound
+    if spec.get("hip_quantity_review_version") == 1:
+        civil_bound = bool(source and _civil_reference_match(held, source))
     if (bound and source.get("catalog_code") in book["rates"]
             and not any(held.get(k) is not None and held[k] != source.get(k)
                         for k in ("catalog_code", "kind", "discipline"))
             and not any(item.get(k) for item in (held, source)
                         for k in ("required_rating", "required_protection", "model"))):
         code, note = source["catalog_code"], "ตรงรหัสและหน่วยในบัญชีร่าง"
-    elif (bound and source.get("kind") == "concrete"
+    elif (civil_bound and source.get("kind") == "concrete"
           and source.get("catalog_code") == "CIV-STRUCTURAL-CONCRETE-240-CYLINDER"
           and source["quantity_evidence_id"].startswith("boq.civil_v2.concrete.")):
         code, note = "STR-CONC-240", "คอนกรีต 240 ksc ตามปริมาตรสุทธิ ไม่รวมปั๊ม"
-    elif (bound and source.get("kind") == "formwork"
+    elif (civil_bound and source.get("kind") == "formwork"
           and source["quantity_evidence_id"] == "boq.civil_v2.formwork.grade_beam"):
         code, note = "STR-FORMWORK", "แบบหล่อคานคอดินตามพื้นที่วัด"
     elif (bound and source.get("section") == "ceiling_finish"
