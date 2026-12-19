@@ -937,6 +937,27 @@ async def _frame_readback(
 
     coordination = await read_pilot_coordination(test_session, run, pytestconfig) if fixed else None
     pilot_evidence(pytestconfig, run, results, boq, mirror, study=True, coordination=coordination)
+    if fixed and not hip:
+        from copy import deepcopy
+
+        from app.services.calculators.roof_drainage_draft import without_verified_eave_drainage
+
+        frozen = snapshot["architecture_geometry"]
+        assert not frozen["roof_draft_design_basis"]["unresolved"]
+        for plane in frozen["ancillary_geometry"]["roof_planes"]:
+            props = plane["properties"]
+            assert props["draft_design"]["construction_release"] is False
+            assert props["structure_layout"]["members"]
+            assert props["drainage_hydraulics"]["conveyance"]["run_paths"]
+        for key in ("structure_layout", "drainage_hydraulics", "draft_design"):
+            damaged = deepcopy(frozen)
+            del damaged["ancillary_geometry"]["roof_planes"][0]["properties"][key]
+            with pytest.raises(ValueError):
+                without_verified_eave_drainage(damaged)
+        altered = deepcopy(frozen)
+        altered["ancillary_geometry"]["roof_planes"][0]["properties"]["draft_design"]["basis"]["wind_uplift_kpa"] = 0
+        with pytest.raises(ValueError):
+            without_verified_eave_drainage(altered)
 
 
 def test_muji_dimensions_are_limited_by_program_and_site() -> None:
