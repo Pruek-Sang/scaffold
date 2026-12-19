@@ -1423,7 +1423,10 @@ async def execute_design_run(
                 if envelope:
                     from app.services.electrical_placement_model import review_panel_space
 
-                    panel["placement_review"] = review_panel_space(panel, architecture, envelope)
+                    panel["placement_review"] = review_panel_space(
+                        panel, architecture, envelope,
+                        detail_sweeps=runtime_snapshot.get("hip_placement_review_version") == 1,
+                    )
                     if "mounting_center_above_floor_m" in panel["placement_review"]:
                         panel.update(
                             mounting_height_m=panel["placement_review"]["mounting_center_above_floor_m"],
@@ -1434,6 +1437,13 @@ async def execute_design_run(
                         electrical.setdefault("warnings", []).append(
                             "ตรวจตำแหน่งตู้ไฟและสิ่งกีดขวางในพื้นที่ทำงานก่อนติดตั้ง"
                         )
+                        zones = panel["placement_review"].get("door_swing_zones")
+                        if zones:
+                            names = {"cabinet": "ตัวตู้", "working_space": "พื้นที่ทำงานหน้าตู้"}
+                            conflict = "และ".join(names[z] for z in zones)
+                            electrical["warnings"].append(
+                                f"วงเปิดประตูทับ{conflict} LP-1 ตามขนาดอ้างอิง คงตำแหน่งเดิมไว้รอตรวจ"
+                            )
                 electrical["service_panel_placement"] = panel
 
         calc_dict = enrich_mep_calculations_with_geometry(

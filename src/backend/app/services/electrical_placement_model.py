@@ -444,7 +444,7 @@ def structural_columns_by_floor(
 
 
 def review_panel_space(
-    panel: dict[str, Any], architecture: dict[str, Any], choice: dict[str, Any],
+    panel: dict[str, Any], architecture: dict[str, Any], choice: dict[str, Any], *, detail_sweeps: bool = False,
 ) -> dict[str, Any]:
     """Check a draft cabinet on its own wall. Keep the CAD symbol anchor unchanged."""
     from shapely.affinity import scale
@@ -513,6 +513,14 @@ def review_panel_space(
     zone_mm = scale(zone, xfact=1000, yfact=1000, origin=(0, 0))
     if any(zone_mm.intersects(sweep) for sweeps in door_sweeps.values() for sweep in sweeps):
         hits.append("door_swing")
+        if detail_sweeps:
+            # Keep boundary contact as an obstruction even when its intersection has zero area.
+            contacts = []
+            for label, outline in (("cabinet", cabinet), ("working_space", work)):
+                footprint_mm = scale(Polygon(outline), xfact=1000, yfact=1000, origin=(0, 0))
+                if any(footprint_mm.intersects(sweep) for sweeps in door_sweeps.values() for sweep in sweeps):
+                    contacts.append(label)
+            result["door_swing_zones"] = contacts
     columns = (architecture.get("ancillary_geometry") or {}).get("columns_v2") or []
     incomplete = not any(str(col.get("floor_id")) == floor_id for col in columns)
     for col in columns:
