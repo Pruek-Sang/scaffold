@@ -47,7 +47,7 @@ const looks = {
     rough: 0.62,
   },
   metal: {
-    color: "#707277",
+    color: "#68696d",
     label: "หลังคาเมทัลชีท",
     rough: 0.6,
     metal: 0.15,

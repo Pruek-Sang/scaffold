@@ -525,7 +525,14 @@ export function car(
         { y: -0.04, half: 0.1, low: -0.02, high: 0.12, power: 3 },
         { y: 0.06, half: 0.09, low: -0.01, high: 0.11, power: 3 },
       ],
-      g([hand * (half + 0.07), s(0.315), h * 0.63]),
+      g([hand * (half + 0.02), s(0.315), h * 0.63]),
+    );
+    kit.bar(
+      "black",
+      g([hand * half * 0.74, s(0.33), h * 0.655]),
+      g([hand * half * 0.98, s(0.32), h * 0.655]),
+      0.05,
+      0.03,
     );
     // Swept lamps set into the corner of the wing, with a bright bar inside.
     const lamp = (style: Style, grow: number, out: number) =>

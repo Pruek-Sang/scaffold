@@ -111,7 +111,7 @@ export function clearView(root: THREE.Object3D, eye: THREE.Vector3) {
 function verge(width: number, y: number) {
   const kit = new Kit("verge"),
     leaves = new Leaves(8123);
-  belt(leaves, [-34, y], [width + 34, y], 6.5);
+  belt(leaves, [-75, y], [width + 75, y], 6.5);
   leaves.into(kit);
   const group = kit.build();
   group.userData = { edge: "front", limit: y + 4 };
