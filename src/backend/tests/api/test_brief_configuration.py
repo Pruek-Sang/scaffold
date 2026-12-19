@@ -1231,6 +1231,22 @@ def test_muji_draft_requires_opt_in_and_preserves_declared_road() -> None:
         frozen_defaults(spec)
 
 
+def test_hip_fixed_frame_states_its_draft_road_and_never_replaces_a_declared_one() -> None:
+    from app.services.brief_materialization import _site_design_intent
+
+    pilot = {"archetype_id": "SC-2F-HIP", "catalog_version": "1.0.1", "frame_study": "fixed-frame-1217-v1"}
+    spec = {"brief_configuration": {"pilot_layout": pilot}}
+    road, = _site_design_intent(spec, 16, 22)["road_frontage"]
+    assert (road["road_width_m"], road["source_status"]) == (6.0, "derived_preliminary")
+    assert "SURVEY PENDING" in road["road_name"]
+    road, = _site_design_intent({**spec, "site": {"road_width_m": {"value": 8.5}}}, 16, 22)["road_frontage"]
+    assert (road["road_width_m"], road["source_status"]) == (8.5, "user_provided")
+    # An unreadable declared width stays a question instead of becoming the assumption.
+    assert "road_frontage" not in _site_design_intent({**spec, "site": {"road_width_m": {"value": 0}}}, 16, 22)
+    pilot["frame_study"] = None
+    assert "road_frontage" not in _site_design_intent(spec, 16, 22)
+
+
 def test_muji_review_depth_preserves_history_and_selection() -> None:
     from app.services.calculators.opening_layout import DerivedOpening, OpeningAssemblyProfile
     from app.services.muji_preliminary import apply_draft_sections, draft_defaults
