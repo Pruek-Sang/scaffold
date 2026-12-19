@@ -378,7 +378,7 @@ def _preliminary_estimate(
 ) -> dict[str, Any]:
     """Only unresolved measurements may contribute, never mutate approved rows or totals."""
     from app.services.calculators.estimate_reference import (
-        preliminary_basis, preliminary_price_data, regional_cost_basis, regional_snapshot,
+        matches_saved_basis, preliminary_price_data, regional_cost_basis, regional_snapshot,
     )
 
     spec = data.spec_json
@@ -386,7 +386,7 @@ def _preliminary_estimate(
     selection = spec["preliminary_basis"]
     region = selection["region"]["region_code"]
     if (book != preliminary_price_data() or spec.get("regional_cost_reference") != regional_snapshot()
-            or selection != preliminary_basis(region, selection["panel_profile"])):
+            or not matches_saved_basis(selection)):
         raise ValueError("Invalid preliminary price or design snapshot")
     valid = valid and not bool(spec.get("engineer_overrides"))
     if valid:

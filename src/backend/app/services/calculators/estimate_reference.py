@@ -310,10 +310,18 @@ THREE_PHASE_PANEL = "three_phase_load_center"
 
 
 def _load_center() -> dict[str, Any]:
-    # Schneider Square D Classic, main lug. No inferred main breaker, trip rating or factory slots.
+    # QO3-100EZ is a main-breaker enclosure. The selected protective device remains unverified.
     return {
         "brand": "Schneider Electric", "model": "QO3-100EZ24G/SN", "system": "3P 4W 400/230V 50Hz",
-        "usable_ways": 24, "bus_rating_a": 100, "panel_layout": "three_phase_main_lug_24_ways",
+        "usable_ways": 24, "bus_rating_a": 100, "panel_layout": "three_phase_main_breaker_24_ways",
+        "manufacturer_source": (
+            "https://www.se.com/th/th/product/QO3-100EZ24G%252FSN/%E0%B8%95%E0%B9%82%E0%B8%AB%E0%B"
+            "8%A5%E0%B8%94%E0%B9%80%E0%B8%8B%E0%B8%99%E0%B9%80%E0%B8%95%E0%B8%AD%E0%B8%A3%E0%B8%8A"
+            "%E0%B8%99%E0%B8%94%E0%B9%80%E0%B8%A1%E0%B8%99%E0%B9%80%E0%B8%9A%E0%B8%A3%E0%B8%81%E0%"
+            "B9%80%E0%B8%81%E0%B8%AD%E0%B8%A3-square-d-%E0%B8%A3%E0%B8%99-classic-100a-%E0%B8%95%E"
+            "0%B8%94%E0%B8%95%E0%B8%87%E0%B9%81%E0%B8%9A%E0%B8%9A%E0%B8%A5%E0%B8%AD%E0%B8%A2-24-%E"
+            "0%B8%A7%E0%B8%87%E0%B8%88%E0%B8%A3%E0%B8%A2%E0%B8%AD%E0%B8%A2/"
+        ),
         "dimensions_mm": {"width": 381, "height": 605, "depth": 130},
         "source": "https://www.qualitech.co.th/wp-content/uploads/2023/09/retailer-price-list-schneider-2023_cp.pdf#page=37",
         "standard_ref": "EIT 2001-64 (draft clearance)", "edition": PRELIMINARY_VERSION,
@@ -471,6 +479,27 @@ def preliminary_basis(region_code: str, panel_profile: str) -> dict[str, Any]:
     }
 
 
+def matches_saved_basis(selection: Any) -> bool:
+    """Allow exact historical reports to reopen without offering the old label on new runs."""
+    if not isinstance(selection, dict) or not isinstance(selection.get("region"), dict):
+        return False
+    region = selection["region"].get("region_code")
+    profile = selection.get("panel_profile")
+    if not isinstance(region, str) or not isinstance(profile, str):
+        return False
+    try:
+        expected = preliminary_basis(region, profile)
+    except ValueError:
+        return False
+    if expected == selection:
+        return True
+    if profile != THREE_PHASE_PANEL:
+        return False
+    expected["panel"].pop("manufacturer_source")
+    expected["panel"]["panel_layout"] = "three_phase_main_lug_24_ways"
+    return expected == selection
+
+
 @lru_cache(maxsize=1)
 def _regional_rates():
     source = _regional_document()
@@ -620,20 +649,8 @@ def regional_reference(held, source, spec, calc, comparison):
     marker = spec.get("regional_cost_reference")
     if not marker or marker != regional_snapshot() or spec.get("engineer_overrides"):
         return None
-    if "preliminary_basis" in spec:
-        selection = spec["preliminary_basis"]
-        if not isinstance(selection, dict) or not isinstance(selection.get("region"), dict):
-            return None
-        region_code = selection["region"].get("region_code")
-        panel_code = selection.get("panel_profile")
-        if not isinstance(region_code, str) or not isinstance(panel_code, str):
-            return None
-        try:
-            original = preliminary_basis(region_code, panel_code)
-        except ValueError:
-            return None
-        if original != selection:
-            return None
+    if "preliminary_basis" in spec and not matches_saved_basis(spec["preliminary_basis"]):
+        return None
     quantity = held.get("quantity")
     if type(quantity) not in (int, float) or not Decimal(str(quantity)).is_finite() or quantity <= 0:
         return None

@@ -1419,6 +1419,10 @@ async def execute_design_run(
                         "profile": profile_id, "source_sha256": envelope["sha256"],
                         "dimensions_mm": envelope["panel"]["dimensions_mm"],
                         "source": envelope["panel"].get("source"),
+                        "model": envelope["panel"]["model"],
+                        "layout": envelope["panel"]["panel_layout"],
+                        "manufacturer_source": envelope["panel"].get("manufacturer_source"),
+                        "main_protection": "NEEDS_EVIDENCE",
                     }
                 if envelope:
                     from app.services.electrical_placement_model import review_panel_space
