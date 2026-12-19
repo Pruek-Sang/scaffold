@@ -560,10 +560,10 @@ def build_sanitary_route_model(input_data: GeneratorInput) -> SanitaryRouteModel
                     or ref.get("source_model_hash") != register["model_hash"]
                     or sanitary_axis_digest(key, row.get("fixture_id"), row["points"]) != by_id[key]["axis_sha256"]):
                 raise SanitaryRouteModelError(f"Measured axis {key} differs from its frozen register")
-        outlet = next((s for s in segments if s.segment_id == "STACK-OUT-01"), None)
-        if (outlet is None or saved["node_id"] != tank_node.node_id
-                or math.dist(outlet.points[-1], (saved["x_m"], saved["y_m"])) > 1e-4
-                or (terminal is not None and math.dist(outlet.points[-1], (tank_x, tank_y)) > 1e-4)):
+        saved_outlet = next((s for s in segments if s.segment_id == "STACK-OUT-01"), None)
+        if (saved_outlet is None or saved["node_id"] != tank_node.node_id
+                or math.dist(saved_outlet.points[-1], (saved["x_m"], saved["y_m"])) > 1e-4
+                or (terminal is not None and math.dist(saved_outlet.points[-1], (tank_x, tank_y)) > 1e-4)):
             raise SanitaryRouteModelError("Measured outlet differs from its wastewater terminal")
         nodes = [replace(n, x_m=saved["x_m"], y_m=saved["y_m"]) if n.node_id == tank_node.node_id else n
                  for n in nodes]
