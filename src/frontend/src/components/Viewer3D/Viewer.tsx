@@ -1,5 +1,6 @@
 import {
   Component,
+  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -8,7 +9,7 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from "react";
-import { Canvas, useThree } from "@react-three/fiber";
+import { Canvas, useThree, type ThreeEvent } from "@react-three/fiber";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { Download, RotateCcw, X } from "lucide-react";
@@ -163,36 +164,43 @@ function Orbit({
     if (catalog) applyClay(catalog.root, !!opts.neutral);
     invalidate();
   }, [catalog, opts.neutral, invalidate]);
+  // Stable handlers. A new function on the model would ask for a new picture.
+  const pickLook = useCallback(
+    (ev: ThreeEvent<MouseEvent>) => {
+      if (ev.delta > 4) return;
+      ev.stopPropagation();
+      pick(
+        ev.object.name ? { id: "ภาพตกแต่ง", category: ev.object.name } : null,
+      );
+    },
+    [pick],
+  );
+  const pickModel = useCallback(
+    (ev: ThreeEvent<MouseEvent>) => {
+      if (ev.delta > 4) return;
+      const hit = ev.intersections.find(
+        (h) =>
+          h.object.visible &&
+          h.object instanceof THREE.Mesh &&
+          filterSectionHits([h], h.object.material.clippingPlanes ?? [])
+            .length > 0,
+      );
+      ev.stopPropagation();
+      pick(hit ? resolvePickedElement(hit) : null);
+    },
+    [pick],
+  );
   if (catalog && presented)
     return (
       <primitive
         object={catalog.root}
-        onClick={(ev: import("@react-three/fiber").ThreeEvent<MouseEvent>) => {
-          if (ev.delta > 4) return;
-          ev.stopPropagation();
-          pick(
-            ev.object.name
-              ? { id: "ภาพตกแต่ง", category: ev.object.name }
-              : null,
-          );
-        }}
+        onClick={pickLook}
       />
     );
   return (
     <primitive
       object={root}
-      onClick={(ev: import("@react-three/fiber").ThreeEvent<MouseEvent>) => {
-        if (ev.delta > 4) return;
-        const hit = ev.intersections.find(
-          (h) =>
-            h.object.visible &&
-            h.object instanceof THREE.Mesh &&
-            filterSectionHits([h], h.object.material.clippingPlanes ?? [])
-              .length > 0,
-        );
-        ev.stopPropagation();
-        pick(hit ? resolvePickedElement(hit) : null);
-      }}
+      onClick={pickModel}
     />
   );
 }

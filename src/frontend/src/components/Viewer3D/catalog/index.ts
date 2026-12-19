@@ -245,7 +245,7 @@ export function skyLight(gl: THREE.WebGLRenderer) {
   ground.position.z = -4;
   world.add(ground);
   const generator = new THREE.PMREMGenerator(gl);
-  const target = generator.fromScene(world, 0.02, 0.1, 400);
+  const target = generator.fromScene(world, 0, 0.1, 400);
   generator.dispose();
   disposeCatalog(world);
   return target;
