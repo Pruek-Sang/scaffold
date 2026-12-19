@@ -89,13 +89,17 @@ describe("catalogue house", () => {
         house.root.traverse((part) => {
           if (!(part instanceof THREE.Mesh)) return;
           const at = part.geometry.getAttribute("position");
-          expect([...at.array].every(Number.isFinite)).toBe(true);
+          let broken = 0;
+          for (let i = 0; i < at.array.length; i += 1)
+            if (!Number.isFinite(at.array[i])) broken += 1;
+          expect(broken).toBe(0);
           triangles += at.count / 3;
         });
         expect(triangles).toBeGreaterThan(1000);
         disposeCatalog(house.root);
       }
     },
+    20_000, // Sculpts two complete houses.
   );
 
   it("shows no sculpted house for another design or an unknown hand", () => {

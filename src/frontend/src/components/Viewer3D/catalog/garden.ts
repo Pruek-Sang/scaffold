@@ -266,7 +266,13 @@ export function belt(
     const h = height * leaves.next(0.65, 1.1);
     const x = from[0] + (to[0] - from[0]) * t + leaves.next(-1, 1),
       y = from[1] + (to[1] - from[1]) * t + leaves.next(-1, 1);
-    leaves.ball([x, y, h * 0.5], [wide, wide * 0.85, h * 0.52], 620, wide * 0.17, "canopy");
+    leaves.ball(
+      [x, y, h * 0.5],
+      [wide, wide * 0.85, h * 0.52],
+      620,
+      wide * 0.17,
+      "canopy",
+    );
   }
 }
 
@@ -301,7 +307,12 @@ export function frangipani(kit: Kit, leaves: Leaves, at: P3, height: number) {
           },
         );
       if (leaves.next() > 0.35)
-        leaves.flowers([to[0], to[1], to[2] + height * 0.06], height * 0.04, 8, 0.09);
+        leaves.flowers(
+          [to[0], to[1], to[2] + height * 0.06],
+          height * 0.04,
+          8,
+          0.09,
+        );
       return;
     }
     const forks = 3;
