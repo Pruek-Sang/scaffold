@@ -1329,3 +1329,44 @@ def test_muji_two_roofs_reject_overlap_changed_boundaries_and_borrowed_evidence(
     geometry["ancillary_geometry"]["roof_plane_boundary_vertices"][0]["x_m"] += 0.1
     assert not muji_cover_surfaces(geometry)
     assert draft_reference(book, held, None, spec, {}) is None
+
+
+def test_hip_valley_drains_to_exterior_edges_and_rejects_altered_drops():
+    from copy import deepcopy
+    from shapely.geometry import LineString, Point, Polygon
+    from app.services.calculators.roof_geometry import build_roof_edge_trim, solve_declared_hip_roof
+    from app.services.calculators.roof_draft_drainage import with_hip_gutters
+    from app.services.calculators.roof_drainage_draft import read_eave_hydraulic_evidence, without_verified_eave_drainage
+
+    for hand in (1, -1):
+        shape = [(hand*x, y) for x, y in ((7875., 3075.), (12425., 3075.), (12425., 13925.),
+                                           (2075., 13925.), (2075., 8875.), (7875., 8875.))]
+        roof = solve_declared_hip_roof(footprint_mm=shape, roof_type="hip_roof", slope_deg=25.,
+                                       eave_elevation_mm=5368.665, overhang_mm=1000.)
+        plane = dict(id="roof", plane_label="R1", status="preliminary", source="ai",
+                     properties=dict(solved_geometry=roof, edge_trim=build_roof_edge_trim(
+                         roof, fascia_drop_mm=200, source_status="profile_default")))
+        points = [dict(roof_plane_id="roof", vertex_order=i, x_m=x/1000, y_m=y/1000, z_m=z/1000)
+                  for i, (x, y, z) in enumerate(roof["boundary_mm"])]
+        original = dict(ancillary_geometry=dict(roof_planes=[plane], roof_plane_boundary_vertices=points))
+        frozen = with_hip_gutters(original)
+        assert without_verified_eave_drainage(frozen) == original
+        props = frozen["ancillary_geometry"]["roof_planes"][0]["properties"]
+        layout = props["drainage_layout"]
+        assert len(layout["outlets"]) == len(layout["gutters"]) == 6
+        assert {flow["roof_face_id"] for flow in layout["flow_paths"]} == {f["id"] for f in roof["faces"]}
+        cover = Polygon([p[:2] for p in roof["boundary_mm"]])
+        assert all(cover.disjoint(LineString(g["points_mm"])) for g in layout["gutters"])
+        points_xy = [Point(row["position_mm"]) for row in layout["outlets"]]
+        assert min(a.distance(b) for i, a in enumerate(points_xy) for b in points_xy[:i]) > 100
+        evidence = read_eave_hydraulic_evidence(frozen)["roof"]
+        assert not evidence["passes"] and not evidence["shortfalls"]
+        assert len(evidence["missing"]["receiver_ratings"]) == 6
+        assert with_hip_gutters(frozen) == frozen
+        altered = deepcopy(frozen)
+        net = altered["ancillary_geometry"]["roof_planes"][0]["properties"]["drainage_hydraulics"]["conveyance"]
+        net["run_paths"][0]["points_mm"][0][2] -= 25
+        with pytest.raises(ValueError):
+            without_verified_eave_drainage(altered)
+        plane["source"] = "user"
+        assert with_hip_gutters(original) == original

@@ -238,6 +238,25 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         assert text.count("=IFCPIPESEGMENT(") + text.count("= IFCPIPESEGMENT(") == len(rows) + len(rain)
         for key in rows:
             assert any("IFCPIPESEGMENT(" in line and f"'{key}'" in line for line in text.splitlines())
+        if case.startswith("hip"):
+            from app.services.bim_lapin.ifc4_writer import _step_str
+            from app.services.calculators.roof_drainage_draft import read_eave_hydraulic_evidence
+
+            plane, = geometry["ancillary_geometry"]["roof_planes"]
+            net = read_eave_hydraulic_evidence(geometry)[plane["id"]]
+            assert not net["passes"] and not net["shortfalls"]
+            assert len(net["missing"]["receiver_ratings"]) == 6
+            details_by_kind = Counter(p["kind"] for p in details)
+            assert details_by_kind["rain_gutter"] == details_by_kind["rain_pit"] == 6
+            assert details_by_kind["rain_pipe"] >= 12
+            visible = {row["id"] for records in viewer["element_ranges"].values() for row in records}
+            assert all(part["id"] in visible and text.count(_step_str(part["id"])) == 1 for part in details)
+            if directory:
+                (directory / f"rain-{case}.json").write_text(json.dumps({
+                    "run": run_id, "evidence": net, "parts": details,
+                    "layout": plane["properties"]["drainage_layout"],
+                    "hydraulics": plane["properties"]["drainage_hydraulics"],
+                }, ensure_ascii=False), encoding="utf8")
         if "roof_draft_design_basis" in geometry:
             from app.services.bim_lapin.ifc4_writer import _step_str
 
@@ -389,6 +408,9 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             plane, = geometry["ancillary_geometry"]["roof_planes"]
             assert cover["quantity"] == pytest.approx(plane["properties"]["solved_geometry"]["surface_area_m2"])
             measured = {r["ref"]: r for r in review["scope"] if r["ref"].startswith("wall_volume.")}
+            drainage = [r for r in review["scope"] if r["ref"].startswith("rain.")]
+            assert len(drainage) == 18 and not any(r["ref"] == "roof_drainage" for r in review["scope"])
+            assert all(r["quantity"] > 0 and r["unit"] == "m" and r["amount"] is None for r in drainage)
             assert len(takeoff["wall_assembly_volumes"]) == len(measured) == 2
             for storey in takeoff["wall_assembly_volumes"]:
                 row = measured["wall_volume." + storey["floor_id"]]
