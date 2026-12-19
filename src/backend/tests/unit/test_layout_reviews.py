@@ -349,3 +349,8 @@ def test_drawing_review_names_new_failures_apart_from_source_gaps():
     assert broken == ["Sheet SITE newly fails title"]
     assert drawing_problems(sheets, sheets, {"errors": ["missing export SLD"], "checks": []})[0] == ["missing export SLD"]
     assert drawing_problems(None, None, {"errors": [], "checks": []})[0]
+
+
+def test_a_trial_cannot_stand_in_for_missing_designed_axes():
+    scene = {**_pipes(), "sanitary_route_design_version": "required"}
+    assert pipe_problems(scene, deepcopy(scene))[0]

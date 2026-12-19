@@ -202,3 +202,34 @@ def test_a_run_that_lost_its_designed_routes_fails(designed):
     source = _scene(_house(), designed)
     scene = {key: value for key, value in source.items() if key != "pipe_route_review"}
     assert pipe_problems(scene, source)[0]
+
+
+@pytest.mark.parametrize("damage", ["run", "coordinate", "joints", "penetrations", "clash", "solid-count"])
+def test_measured_review_is_bound_to_one_complete_model(designed, damage):
+    scene = _scene(_house(), designed)
+    source = deepcopy(scene)
+    review = scene["pipe_route_review"]
+    if damage == "run":
+        review["run_id"] = "borrowed"
+    elif damage == "coordinate":
+        scene["sanitary"]["pipes"][0]["points"][0] = (0.0, 0.0, None)
+    elif damage == "solid-count":
+        review["leg_solid_tests"] = {k: len(scene["sanitary"]["pipes"]) for k in ("tested", "expected")}
+    elif damage == "clash":
+        scene = _moved(scene, "SUPPLY-MAIN-01", lambda p: [(x, y, 3.25) for x, y, _ in p])
+        assert scene["pipe_route_review"]["clashes"]
+        scene["pipe_route_review"]["clashes"].clear()
+    else:
+        assert review[damage]
+        review[damage].pop()
+    assert pipe_problems(scene, source)[0]
+
+
+def test_supply_cannot_join_a_drain_at_a_shared_vertex():
+    scene = _house()
+    scene["sanitary"] = {"model_hash": "m", "pipes": [
+        {"id": "feed", "system": "supply", "dn_mm": 20, "points": [(2., 4., 2.), (3., 4., 2.)]},
+        {"id": "soil", "system": "soil", "dn_mm": 100, "points": [(3., 4., 2.), (3., 5., 2.)]},
+    ]}
+    report = review_routes(scene, None)
+    assert not report["joints"] and any(row["kind"] == "pipe" for row in report["clashes"])
