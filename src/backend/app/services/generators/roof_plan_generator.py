@@ -796,9 +796,35 @@ class RoofPlanGenerator(BaseGenerator):
                         c.drawPath(path, fill=0, stroke=1)
                 c.setDash()
                 c.setLineWidth(.25*mm)
+                falls = {face["id"]: face["fall_direction_xy"] for face in solved["faces"]}
                 for outlet in drainage.outlets:
-                    c.circle(*project(list(outlet.position_mm)), outlet.diameter_mm/2/scale*mm,
-                             fill=0, stroke=1)
+                    px, py = project(list(outlet.position_mm))
+                    c.circle(px, py, outlet.diameter_mm/2/scale*mm, fill=0, stroke=1)
+                    if len(drainage.outlets) == 6 and solved["roof_family"] == "hip":
+                        # Keep the two low outlets at a common corner on different edges.
+                        flows = [row for row in drainage.flow_paths if row.outlet_id == outlet.id]
+                        if len(flows) != 1 or outlet.id != f"DP-{flows[0].roof_face_id}":
+                            continue
+                        fx, fy = falls[flows[0].roof_face_id]
+                        gutter, = [row for row in drainage.gutters if row.id == outlet.gutter_id]
+                        gx, gy = project(list(max(gutter.points_mm, key=lambda pt: math.dist(pt, outlet.position_mm))))
+                        span = math.hypot(gx - px, gy - py)
+                        label_w = stringWidth(outlet.id, _font(bold=True), typo.min_label) + 2 * mm
+                        if span < label_w + 10 * mm:
+                            continue
+                        ux, uy = (gx - px) / span, (gy - py) / span
+                        step = 6 * mm + label_w / 2
+                        c.saveState()
+                        c.setStrokeColorRGB(.02, .26, .39)
+                        c.setFillColorRGB(.02, .26, .39)
+                        c.setLineWidth(.22 * mm)
+                        c.line(px, py, px + (5*ux + 2.6*fx)*mm, py + (5*uy + 2.6*fy)*mm)
+                        c.translate(px + step*ux + 2.6*fx*mm, py + step*uy + 2.6*fy*mm)
+                        if abs(uy) > abs(ux):
+                            c.rotate(90)
+                        c.setFont(_font(bold=True), typo.min_label)
+                        c.drawCentredString(0, -.30*typo.min_label, outlet.id)
+                        c.restoreState()
                 c.restoreState()
             xs,ys = zip(*boundary,strict=True)
             lower_left = min(xs),min(ys)
@@ -841,6 +867,7 @@ class RoofPlanGenerator(BaseGenerator):
         panel_x, panel_y, panel_w, panel_h = panel
         note_groups: list[tuple[str, ...]] = []
         check_groups: list[tuple[str, ...]] = []
+        rain_groups: list[tuple[str, ...]] = []
         note_size = typo.min_label
         note_leading = 5.3 * mm
 
@@ -1019,7 +1046,13 @@ class RoofPlanGenerator(BaseGenerator):
                         or hydraulics.roof_plane_id != roof.roof_plane_id):
                     raise ValueError(f"ROOF_HYDRAULIC_SOURCE:{roof.roof_plane_id}: stale PDF layout binding")
                 rating = "OUTLET AND CONVEYANCE RATINGS" if hydraulics.conveyance is not None else "OUTLET RATINGS ONLY"
-                checks.extend([f"{roof.plane_label}: {rating}", *outlet_capacity_note_lines(hydraulics)])
+                capacity_lines = [f"{roof.plane_label}: {rating}", *outlet_capacity_note_lines(hydraulics)]
+                if (len(roofs) == 1 and len(drainage.outlets) == 6 and solved["roof_family"] == "hip"
+                        and hydraulics.conveyance is not None):
+                    checks.append("SEE A7 RAINWATER SCHEDULE / RECEIVERS AND OVERFLOW REQUIRE REVIEW")
+                    rain_groups.extend(wrap_notes(capacity_lines, (page_w - 42 * mm) / 2))
+                else:
+                    checks.extend(capacity_lines)
             # Framing and its companion checks are compared line by line with A-301.
             # Use the full-width notes sheet for a wide table, keeping the warning
             # on the plan. Drainage-only overviews can wrap in the existing panel.
@@ -1060,7 +1093,7 @@ class RoofPlanGenerator(BaseGenerator):
         for note in note_lines[:first_page_count]:
             c.drawString(panel_x, y, note.replace("\N{NO-BREAK SPACE}", " "))
             y -= note_leading
-        if first_page_count < len(note_lines):
+        if first_page_count < len(note_lines) or rain_groups:
             c.drawString(panel_x, panel_y + 2 * mm, "SOURCE NOTES CONTINUED")
 
         bar_x, bar_y, segment = plan_x, plan_y + 12 * mm, 1000 / scale * mm
@@ -1098,6 +1131,31 @@ class RoofPlanGenerator(BaseGenerator):
                          f"A7 NOTE SHEET {c.getPageNumber()} / NTS / SPEC V{input_data.spec_version} / NOT FOR CONSTRUCTION")
             c.drawString(12 * mm, 16 * mm, f"{short_audit_ref(audit_tag)} / SOURCE: {source_status}")
             start = stop
+
+        if rain_groups:
+            column = 2
+            row_index = 0
+            for group in rain_groups:
+                if row_index + len(group) > capacity:
+                    column += 1
+                if column == 2:
+                    c.showPage()
+                    self._draw_sheet_background(c, page_size)
+                    c.setFillColor(INK_PRIMARY)
+                    c.setFont(_font(bold=True), typo.section_heading)
+                    c.drawString(12 * mm, page_h - 18 * mm, "A7 RAINWATER SCHEDULE / PRELIMINARY")
+                    c.setLineWidth(.15 * mm)
+                    c.line(page_w / 2, bottom, page_w / 2, top + 3 * mm)
+                    c.setFont(_font(), note_size)
+                    c.drawString(12 * mm, 22 * mm,
+                                 f"A7 / NTS / SPEC V{input_data.spec_version} / NOT FOR CONSTRUCTION")
+                    c.drawString(12 * mm, 16 * mm, f"{short_audit_ref(audit_tag)} / SOURCE: {source_status}")
+                    column, row_index = 0, 0
+                elif row_index + len(group) > capacity:
+                    row_index = 0
+                for line in group:
+                    c.drawString(12 * mm + column * page_w / 2, top - row_index * note_leading, line)
+                    row_index += 1
 
     def _draw_slope_arrow(
         self,

@@ -5979,7 +5979,9 @@ def _fit_frozen_roof_notes(
 
     paper_width, paper_height = (size * scale / CAD_VIEWPORT_FIT_PADDING for size in paper_size_mm)
     left, bottom, right, top = _entity_bounds(entities)
-    if right - left <= paper_width and top - bottom <= paper_height:
+    prefer_side = (paper_size_mm[0] > 800 and len(planes) == len(report_notes) == 1
+                   and str(report_notes[0].plain_text()).startswith("DRAFT RAIN "))
+    if not prefer_side and right - left <= paper_width and top - bottom <= paper_height:
         return
 
     # Keep each plane's report intact and separate from the other model ink.

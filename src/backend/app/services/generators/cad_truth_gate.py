@@ -55,6 +55,15 @@ def expected_sheet_paper_contract(sheet: Mapping[str, Any]) -> tuple[tuple[float
     name = policy.get("paper_format", "A3")
     if name == "A3":
         return (420., 297.), "ISO_full_bleed_A3_(420.00_x_297.00_MM)"
+    if (name == "A1" and sheet.get("model_kind") == "roof_plan"
+            and policy.get("oversize_fallback") == "hip_six_eave_schedule"
+            and policy.get("preferred_scale") == 100
+            and tuple(policy.get("allowed_scales") or ()) == (100,)
+            and tuple(policy.get("allowed_twists_deg") or ()) == (0,)
+            and policy.get("drawing_zone_width_mm") == 821. and policy.get("drawing_zone_height_mm") == 507.
+            and all(sheet.get(k) == "1:100" for k in ("scale", "viewport_scale") if k in sheet)
+            and sheet.get("viewport_crop_mode") is None):
+        return (841., 594.), "ISO_full_bleed_A1_(841.00_x_594.00_MM)"
     if (name == "A0" and sheet.get("model_kind") in {"roof_plan", "building_elevations", "building_section"}
             and policy.get("oversize_fallback") == "declared_multi_level_roof"
             and policy.get("preferred_scale") == 100
