@@ -159,16 +159,16 @@ def _scope(data: GeneratorInput, source: list[dict[str, Any]]) -> list[dict[str,
 
         missing_type = {str(w["id"]) for w in walls if not w.get("wall_type_code") and w.get("thickness_m")}
         takeoff = wall_surface_takeoff(geometry, lineage=required_generator_lineage(data))
-        for assembly in takeoff["wall_assembly_volumes"]:
-            ids = set(assembly["wall_ids"])
+        for assembly in (takeoff or {}).get("wall_assembly_volumes", []):
+            wall_ids = set(assembly["wall_ids"])
             volume = assembly["net_volume_m3"]
-            if (ids and ids <= missing_type and not assembly["findings"] and volume and volume > 0
+            if (wall_ids and wall_ids <= missing_type and not assembly["findings"] and volume and volume > 0
                     and not any(r.get("kind") == "wall_type" for r in source)):
                 add(f"wall_volume.{assembly['floor_id']}", f"ผนังสุทธิทั้งชั้น {assembly['floor_number']}",
                     "รวมผนังร่วม หักช่องเปิดตามแบบแล้ว รอชนิดวัสดุและวิธีตีราคางานก่อ แยกจากงานผิว",
                     "REVIEW", volume, "m3")
-                rows[-1]["source_ids"] = sorted(ids)
-                measured_walls.update(ids)
+                rows[-1]["source_ids"] = sorted(wall_ids)
+                measured_walls.update(wall_ids)
     for wall in walls:
         if str(wall.get("id")) not in measured_walls and not (wall.get("wall_type_code") and wall.get("thickness_m")):
             add(str(wall.get("id") or ""), "ผนังก่อ", "รอชนิดและความหนาผนัง ตรวจแนวร่วมและหักช่องเปิดครั้งเดียว")

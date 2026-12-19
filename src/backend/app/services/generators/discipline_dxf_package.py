@@ -5933,7 +5933,7 @@ def _fit_frozen_roof_notes(
     if not report_notes:
         return
     if len(planes) == len(report_notes) == 2 and all(
-        note.plain_text().startswith("DRAFT RAIN ") for note in report_notes
+        str(note.plain_text()).startswith("DRAFT RAIN ") for note in report_notes
     ):
         # A separate column per roof preserves the model scale and the full-size note ink.
         groups = [[row for marker in markers for row in entities
