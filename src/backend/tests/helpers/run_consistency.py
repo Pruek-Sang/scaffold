@@ -312,7 +312,11 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         assert not problems, problems
         assert not review["conflicts"] and not review["unmatched_ids"]
         assert all(row["amount"] is None and row["price_class"] for row in review["pending"])
-        return f"{len(boq['items'])} priced lines, {len(gaps)} lines waiting for a price, each with a reason"
+        counts = review["pending_breakdown"]
+        assert len(gaps) == counts["measured"]
+        assert len({row["ref"] for row in review["pending"]}) == len(gaps) + counts["finishes"] == review["pending_count"]
+        return (f"{len(boq['items'])} priced, {len(gaps)} measured + {counts['finishes']} finish lines "
+                f"= {review['pending_count']} pending with reasons")
 
     check("PRICE-DECISIONS", price_decisions)
 

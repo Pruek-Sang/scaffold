@@ -226,7 +226,10 @@ async def _price_rows(db: AsyncSession, run_id: uuid.UUID) -> list[dict[str, Any
 
 @register_gate("PRICE")
 async def _price(db: AsyncSession, context: GateContext) -> list[str]:
-    from app.services.price_review import compare_prices, price_problems
+    from app.services.exports import ExportService, _build_generator_input
+    from app.services.generators.estimate_review import estimate_review
+    from app.services.generators.estimate_scope import owner_pending_finishes, pending_items
+    from app.services.price_review import compare_prices, pending_review_problems, price_problems
 
     source = await db.get(DesignRun, context.source_run_id)
     if context.run is None or source is None:
@@ -235,12 +238,19 @@ async def _price(db: AsyncSession, context: GateContext) -> list[str]:
     rows = await _price_rows(db, context.run.id)
     problems, gaps = price_problems(
         boq.get("items") or [], rows, (context.run.input_snapshot or {}).get("preliminary_boq_parameter_register") or [])
+    data = _build_generator_input(*await ExportService()._load_generation_data(db, context.run.id))
+    report = estimate_review(data)
+    finishes = owner_pending_finishes(data, pending_items(data.spec_json, "architecture", boq.get("items") or []))
+    problems += pending_review_problems(data.spec_json.get("preliminary_boq_parameter_register") or [], finishes, report)
+    if report["conflicts"] or report["unmatched_ids"] or report["run"] != str(context.run.id):
+        problems.append("Price review is incomplete or belongs to another run")
     if context.run.price_book_id != source.price_book_id:
         problems.append("The draft uses another price book")
     elif moved := compare_prices(await _price_rows(db, source.id), rows)["price_thb"]:
         problems.append(f"Rates changed by {moved} THB although the price book is the same")
-    if gaps and not problems:
-        raise OpenGap(gaps)
+    # This gate checks correct disclosure. Coverage remains explicit on the estimate.
+    if not rows and not problems:
+        raise OpenGap(gaps or ["No priced measurements"])
     return problems
 
 

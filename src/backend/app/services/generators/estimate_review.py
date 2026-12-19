@@ -312,6 +312,9 @@ def estimate_review(data: GeneratorInput, *, include_supplement: bool = False) -
     architecture = pending_items(data.spec_json, "architecture", source)
     holds = [*civil, *architecture, *pending_items(data.spec_json, "electrical"), *pending_items(data.spec_json, "door_window")]
     finishes = owner_pending_finishes(data, architecture)
+    # Retain the edition and preliminary estimate already frozen on earlier runs.
+    # Bind supplemental finish IDs to the very same rows after legacy serialization.
+    finish_ids = [row.pop("quantity_evidence_id") for row in finishes]
     prices = [_price(row, rooms) for row in items]
     pending = [
         {"ref": _identity(row), "name": _name(row, rooms), "quantity": row.get("quantity"),
@@ -320,6 +323,7 @@ def estimate_review(data: GeneratorInput, *, include_supplement: bool = False) -
          "discipline": row.get("discipline") or ("civil" if _identity(row) else "architecture")}
         for row in [*holds, *finishes]
     ]
+    finish_rows = list(zip(pending[len(holds):], finish_ids, strict=True))
     scope = _scope(data, source)
     expected = Counter(_identity(row) for row in source)
     observed = Counter(_identity(row) for row in [*items, *holds])
@@ -414,6 +418,8 @@ def estimate_review(data: GeneratorInput, *, include_supplement: bool = False) -
                        sorted(_digest(item) for item in source), pending, scope, book])
     region = (data.spec_json.get("preliminary_basis") or {}).get("region") or {}
     # Added after the edition so that a saved run keeps the edition printed on its documents.
+    for finish, identity in finish_rows:
+        finish["ref"] = identity
     classes: dict[Any, str] = {_identity(row): pending_class(row) for row in holds}
     for row in pending:
         row["price_class"] = ("CENTRAL_REFERENCE" if "regional_reference" in row
@@ -424,6 +430,7 @@ def estimate_review(data: GeneratorInput, *, include_supplement: bool = False) -
         "run": run, "edition": edition, "source_count": len(source),
         "comparison_count": sum("comparison" in row for row in [*pending, *scope]),
         "priced_count": len(items), "pending_count": len(pending), "pending": pending,
+        "pending_breakdown": {"measured": len(holds), "finishes": len(finishes)},
         "prices": prices, "scope": scope, "unmatched_ids": missing, "conflicts": sorted(conflicts),
         "scope_open_count": sum(row["status"] not in {"EXCLUDED", "NOT_APPLICABLE", "INCLUDED"} for row in scope),
         "status": "INCOMPLETE" if conflicts or missing or not source else "PRELIMINARY",

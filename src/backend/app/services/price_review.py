@@ -21,12 +21,19 @@ def price_problems(
     waiting = [row for row in register if row.get("price_status") == "UNPRICED"]
     source = {evidence_id(row): row for row in measured}
     decisions = Counter(evidence_id(row) for row in [*priced, *waiting])
+    if len(source) != len(measured) or "" in source:
+        problems.append("Missing or duplicate measured quantity identity")
     if not source:
         problems.append("No measured quantity")
     for key, row in source.items():
         if decisions[key] != 1:
             problems.append(f"{row.get('description') or key} has {decisions[key]} price decisions")
     problems += [f"{key or 'A price row'} has no measured quantity" for key in decisions.keys() - source.keys()]
+    for row in [*priced, *waiting]:
+        key = evidence_id(row)
+        if key in source and row.get("quantity") is not None and (
+                Decimal(str(row["quantity"])) != Decimal(str(source[key]["quantity"]))):
+            problems.append(f"{key} differs from its measured quantity")
     for row in priced:
         name = row.get("description") or evidence_id(row)
         rate, amount = row.get("unit_price_thb"), row.get("total_price_thb")
@@ -40,7 +47,7 @@ def price_problems(
         name = row.get("description") or source.get(evidence_id(row), {}).get("description") or evidence_id(row)
         if not row.get("finding"):
             problems.append(f"{name} waits for a price without a reason")
-        if row.get("unit_price_thb") or row.get("total_price_thb"):
+        if row.get("unit_price_thb") is not None or row.get("total_price_thb") is not None:
             problems.append(f"{name} is pending and priced at the same time")
         gaps.append(f"{name} waits for a price")
     return problems, gaps
@@ -65,3 +72,26 @@ def compare_prices(before: list[dict[str, Any]], after: list[dict[str, Any]]) ->
         price += rate_change
         quantity += new_total - old_total - rate_change
     return {"quantity_thb": quantity, "price_thb": price, "total_thb": quantity + price}
+
+
+def pending_review_problems(
+    register: list[dict[str, Any]], finishes: list[dict[str, Any]], review: dict[str, Any],
+) -> list[str]:
+    """Reconcile priced scope and separately measured finishes by identity and quantity."""
+    held = [r for r in register if r.get("price_status") == "UNPRICED"]
+    expected = {evidence_id(r): r for r in [*held, *finishes]}
+    rows = review["pending"]
+    keys = [r["ref"] for r in rows]
+    problems = []
+    if (len(expected) != len(held) + len(finishes) or not all(keys) or len(set(keys)) != len(keys)
+            or set(keys) != expected.keys() or review["pending_count"] != len(keys)
+            or review["pending_breakdown"] != {"measured": len(held), "finishes": len(finishes)}):
+        problems.append("Pending estimate inventory differs from BOQ and finish takeoff")
+    for row in rows:
+        original = expected.get(row["ref"])
+        if (not original or row.get("amount") is not None or not row.get("reason")
+                or row.get("status") != "UNPRICED" or not row.get("price_class")
+                or row.get("unit") != original.get("unit")
+                or Decimal(str(row["quantity"])) != Decimal(str(original["quantity"]))):
+            problems.append(f"Pending decision differs for {row['ref']}")
+    return problems
