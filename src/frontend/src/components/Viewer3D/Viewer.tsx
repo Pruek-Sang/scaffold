@@ -102,7 +102,8 @@ function Orbit({
     controls.minDistance = 0.2;
     controls.maxDistance = distance * 5;
     const redraw = () => {
-      if (catalog) clearView(catalog.root, camera.position);
+      if (catalog && clearView(catalog.root, camera.position))
+        gl.shadowMap.needsUpdate = true;
       gl.domElement.dataset.camera = JSON.stringify({
         view,
         fov,
@@ -132,10 +133,14 @@ function Orbit({
     size.width,
     reset,
   ]);
+  // The sun stands still. Draw its shadows again only when the model changes,
+  // not for every step of the visitor.
   useLayoutEffect(() => {
     applyView(root, opts);
+    gl.shadowMap.autoUpdate = false;
+    gl.shadowMap.needsUpdate = true;
     invalidate();
-  }, [root, opts, invalidate]);
+  }, [root, opts, catalog, presented, gl, invalidate]);
   useLayoutEffect(() => {
     if (!catalog || !presented) return;
     const light = skyLight(gl);

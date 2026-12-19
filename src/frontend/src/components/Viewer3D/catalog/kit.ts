@@ -140,6 +140,13 @@ const looks = {
     twoSided: true,
     env: 0.3,
   },
+  foliage: {
+    color: "#ffffff",
+    label: "ต้นไม้",
+    rough: 0.85,
+    twoSided: true,
+    env: 0.3,
+  },
   bark: { color: "#94836f", label: "ลำต้น", rough: 1 },
   fence: { color: "#bdb9b1", label: "รั้ว", map: paint.concrete },
 } satisfies Record<string, Look>;
@@ -159,6 +166,7 @@ const clay: Partial<Record<Style, string>> = {
   tyre: "#8f8c85",
   grass: "#dbd8cf",
   leaf: "#d5d3ca",
+  foliage: "#d5d3ca",
   asphalt: "#c4c1b9",
 };
 
@@ -466,7 +474,8 @@ export class Kit {
       );
       m.name = look.label;
       m.userData = { style, glow: look.glow ?? 0, map };
-      m.castShadow = look.opacity == null && style !== "lamp";
+      m.castShadow =
+        look.opacity == null && style !== "lamp" && style !== "foliage";
       m.receiveShadow = look.opacity == null;
       if (look.opacity != null) m.renderOrder = 2;
       group.add(m);

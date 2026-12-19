@@ -932,14 +932,15 @@ function site(kit: Kit, around: Surroundings) {
   fanPalm(kit, leaves, [17.2, 1.6, 0.05], 5, 0.15);
   frangipani(kit, leaves, [-3.2, -0.5, 0.05], 3.9);
   frangipani(kit, leaves, [18.3, -3.1, 0.05], 4.4);
+  const lawn = new Leaves(4078);
   lawnBlades(
-    leaves,
+    lawn,
     [6.4, -10.6, 20, -3.8],
     0.05,
     13000,
     (x, y) => x > 8.2 - (y + 4) * 0.1 || y < -7,
   );
-  lawnBlades(leaves, [-3.6, -10.6, -0.2, 5], 0.05, 7000, () => true);
+  lawnBlades(lawn, [-3.6, -10.6, -0.2, 5], 0.05, 7000, () => true);
   for (const [x, y, h] of [
     [-7.5, 8, 9],
     [-5.8, 13.5, 8.2],
@@ -961,6 +962,7 @@ function site(kit: Kit, around: Surroundings) {
   belt(around.left.leaves, [-6.2, -8], [-6.2, 13], 2.8);
   belt(around.left.leaves, [-17, -4], [-17, 24], 7.5);
   belt(around.right.leaves, [33, -4], [33, 24], 7.5);
+  lawn.into(kit, "foliage");
   leaves.into(kit);
 }
 

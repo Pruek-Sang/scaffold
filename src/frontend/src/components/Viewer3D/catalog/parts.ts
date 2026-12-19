@@ -414,7 +414,7 @@ export function surroundings(limits: Record<Side, number>): Surroundings {
 export function finish(around: Surroundings) {
   return (Object.keys(around) as Side[]).map((name) => {
     const { kit, leaves, limit } = around[name];
-    leaves.into(kit);
+    leaves.into(kit, "foliage");
     const group = kit.build();
     group.userData = { edge: name, limit };
     return group;

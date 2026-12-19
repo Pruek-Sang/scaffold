@@ -91,8 +91,12 @@ export function buildCatalog(
   };
 }
 
-/** Hide the boundary and trees on the side where the visitor stands outside the garden. */
+/**
+ * Hide the boundary and trees on the side where the visitor stands outside the garden.
+ * Returns whether anything appeared or disappeared, since shadows then need redrawing.
+ */
 export function clearView(root: THREE.Object3D, eye: THREE.Vector3) {
+  let changed = false;
   root.traverse((part) => {
     const { edge, limit } = part.userData as { edge?: string; limit?: number };
     if (!edge || limit == null || !part.parent) return;
@@ -103,21 +107,28 @@ export function clearView(root: THREE.Object3D, eye: THREE.Vector3) {
       rear: limit - p.y,
       front: p.y - limit,
     };
-    part.visible = inside[edge as keyof typeof inside] > 0.3;
+    const visible = inside[edge as keyof typeof inside] > 0.3;
+    changed ||= visible !== part.visible;
+    part.visible = visible;
   });
+  return changed;
 }
 
 /** Trees across the street, seen past the house from the back garden. */
 function verge(width: number, y: number) {
-  const kit = new Kit("verge"),
-    leaves = new Leaves(8123);
-  belt(leaves, [-75, y], [width + 75, y], 6.5);
-  leaves.into(kit);
-  const group = kit.build();
+  const group = new THREE.Group();
+  group.name = "verge";
   group.userData = { edge: "front", limit: y + 4 };
-  group.traverse((part) => {
-    part.castShadow = false;
-  });
+  // Short stretches, so the renderer skips those outside the picture.
+  const from = -75,
+    step = (width - 2 * from) / 6;
+  for (let i = 0; i < 6; i += 1) {
+    const kit = new Kit("verge"),
+      leaves = new Leaves(8123 + i);
+    belt(leaves, [from + i * step, y], [from + (i + 1) * step, y], 6.5);
+    leaves.into(kit, "foliage");
+    group.add(kit.build());
+  }
   return group;
 }
 

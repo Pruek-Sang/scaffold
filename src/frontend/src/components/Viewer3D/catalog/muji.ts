@@ -548,12 +548,13 @@ function site(kit: Kit, around: Surroundings) {
   hedge(leaves, [14.6, 3.8, 0], [16.6, 2.6, 0], 0.55);
   hedge(leaves, [14.9, -6.2, 0], [16.6, -3.4, 0], 0.62);
   hedge(leaves, [11.6, -7, 0], [13.8, -6.6, 0], 0.5, "bright");
-  lawnBlades(leaves, [3.2, -7.1, 17, 3], 0, 15000, (x, y) => {
+  const lawn = new Leaves(2025);
+  lawnBlades(lawn, [3.2, -7.1, 17, 3], 0, 15000, (x, y) => {
     const path = y > -2.8 && y < -1.1 && x < 10.65;
     const bed = y > -1.35 && x < 13.6;
     return !path && !bed;
   });
-  lawnBlades(leaves, [-1.8, -7, -0.1, 7], 0, 2600, () => true);
+  lawnBlades(lawn, [-1.8, -7, -0.1, 7], 0, 2600, () => true);
   for (const [x, y, h] of [
     [-4.6, 9.5, 7.6],
     [-7.5, 14, 8.6],
@@ -575,5 +576,6 @@ function site(kit: Kit, around: Surroundings) {
   belt(around.left.leaves, [-4, -5], [-4, 16], 2.6);
   belt(around.left.leaves, [-13, -3], [-13, 24], 6);
   belt(around.right.leaves, [29, -3], [29, 24], 6);
+  lawn.into(kit, "foliage");
   leaves.into(kit);
 }

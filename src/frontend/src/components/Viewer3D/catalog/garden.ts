@@ -134,12 +134,11 @@ export class Leaves {
       const l = size * this.next(0.7, 1.35);
       // Inner and lower leaves sit in shade.
       const color = this.tone(tone, 0.55 + 0.3 * depth + 0.16 * z);
+      // One triangle a leaf. A garden holds too many to spend two on each.
       const a = p.clone().addScaledVector(u, -l / 2),
-        b = p.clone().addScaledVector(v, l * 0.26),
-        d = p.clone().addScaledVector(v, -l * 0.26),
+        b = p.clone().addScaledVector(v, l * 0.5),
         e = p.clone().addScaledVector(u, l / 2);
       this.triangle([a, b, e], normal, color);
-      this.triangle([a, e, d], normal, color);
     }
   }
 
@@ -207,7 +206,8 @@ export class Leaves {
     }
   }
 
-  into(kit: Kit) {
+  /** "foliage" looks like "leaf" but throws no shadow. Use it for lawn and for trees beyond the garden. */
+  into(kit: Kit, style: "leaf" | "foliage" = "leaf") {
     const g = new THREE.BufferGeometry();
     g.setAttribute(
       "position",
@@ -215,7 +215,7 @@ export class Leaves {
     );
     g.setAttribute("normal", new THREE.Float32BufferAttribute(this.normal, 3));
     g.setAttribute("color", new THREE.Float32BufferAttribute(this.color, 3));
-    kit.put("leaf", g);
+    kit.put(style, g);
   }
 }
 
@@ -244,8 +244,8 @@ export function tree(
     leaves.ball(
       tip,
       [r * 1.15, r * 1.15, r * 0.8],
-      Math.round(760 * density),
-      height * 0.023,
+      Math.round(560 * density),
+      height * 0.026,
       tone,
     );
   }
@@ -269,8 +269,8 @@ export function belt(
     leaves.ball(
       [x, y, h * 0.5],
       [wide, wide * 0.85, h * 0.52],
-      620,
-      wide * 0.17,
+      440,
+      wide * 0.2,
       "canopy",
     );
   }

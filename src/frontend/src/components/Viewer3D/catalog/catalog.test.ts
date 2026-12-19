@@ -96,6 +96,8 @@ describe("catalogue house", () => {
           triangles += at.count / 3;
         });
         expect(triangles).toBeGreaterThan(1000);
+        // Ordinary computers and the evidence runner draw this without a graphics card.
+        expect(triangles).toBeLessThan(330_000);
         disposeCatalog(house.root);
       }
     },
@@ -143,9 +145,11 @@ describe("catalogue house", () => {
     const wall = new THREE.Group();
     wall.userData = { edge: "left", limit: -2 };
     root.add(wall);
-    clearView(root, new THREE.Vector3(-5, 0, 2));
+    // Only a change asks for new shadows.
+    expect(clearView(root, new THREE.Vector3(-5, 0, 2))).toBe(true);
     expect(wall.visible).toBe(false);
-    clearView(root, new THREE.Vector3(1, -10, 2));
+    expect(clearView(root, new THREE.Vector3(-6, 0, 2))).toBe(false);
+    expect(clearView(root, new THREE.Vector3(1, -10, 2))).toBe(true);
     expect(wall.visible).toBe(true);
   });
 });
