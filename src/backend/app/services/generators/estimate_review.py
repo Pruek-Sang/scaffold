@@ -564,23 +564,19 @@ def estimate_review(data: GeneratorInput, *, include_supplement: bool = False) -
     }
 
 
-def _attach_regional_reference(book, review, caches, scope="ทั้งโครงการ"):
-    """Show six independent draft subtotals without links into the priced forms."""
-    from openpyxl.styles import Alignment, Font, PatternFill
-    from openpyxl.utils import get_column_letter
-    from openpyxl.worksheet.datavalidation import DataValidation
+def regional_comparison_rows(review: dict[str, Any]) -> list[dict[str, Any]]:
+    """Validate the frozen comparison once for both the owner PDF and the BOQ."""
     from app.services.calculators.estimate_reference import preliminary_price_data, regional_cost_basis, regional_factors
-    from app.services.generators.thai_boq_forms import _text
 
     draft = review.get("preliminary_estimate")
     price_data = preliminary_price_data() if draft else None
     rows = [x for x in review["pending"] if "regional_reference" in x]
     if draft:
         if draft["status"] != "PRELIMINARY":
-            return
+            return []
         rows.extend(dict(x, status="UNPRICED") for x in review["scope"] if "regional_reference" in x)
     if not rows or review["status"] != "PRELIMINARY" or review["conflicts"] or review["unmatched_ids"]:
-        return
+        return []
     # Validate the whole cache before modifying either the workbook or its formula registry.
     for item in rows:
         basis = item["regional_reference"]
@@ -594,11 +590,32 @@ def _attach_regional_reference(book, review, caches, scope="ทั้งโค�
         for key in factors
     )):
         raise ValueError("Preliminary workbook differs from the runtime estimate")
+    return rows
+
+
+def regional_labels(review: dict[str, Any]) -> dict[str, str]:
     names = {"central_bkk": "กลาง / กทม.", "north": "เหนือ", "northeast": "อีสาน",
              "east": "ตะวันออก", "west": "ตะวันตก", "south": "ใต้"}
     selected = review.get("draft_region")
     if selected in names:
         names[selected] += " (เลือก)"
+    return names
+
+
+def _attach_regional_reference(book, review, caches, scope="ทั้งโครงการ"):
+    """Show six independent draft subtotals without links into the priced forms."""
+    from openpyxl.styles import Alignment, Font, PatternFill
+    from openpyxl.utils import get_column_letter
+    from openpyxl.worksheet.datavalidation import DataValidation
+    from app.services.calculators.estimate_reference import regional_factors
+    from app.services.generators.thai_boq_forms import _text
+
+    rows = regional_comparison_rows(review)
+    if not rows:
+        return
+    factors = regional_factors()
+    selected = review.get("draft_region")
+    names = regional_labels(review)
     sheet = book.create_sheet("ราคากลาง 6 ภาค")
     cache: dict[str, float | str] = {}
     caches[sheet.title] = cache

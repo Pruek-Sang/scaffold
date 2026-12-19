@@ -517,10 +517,18 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         matched = [row for row in review["pending"] if row.get("regional_reference")]
         no_rate = [row for row in review["pending"] if not row.get("regional_reference")]
         assert f"REF {len(matched)}/{open_lines}" in text and f"OPEN {len(no_rate)}" in text
-        for region in ("central_bkk", "north", "northeast", "east", "west", "south"):
+        if review.get("preliminary_estimate"):
+            matched.extend(row for row in review["scope"] if row.get("regional_reference"))
+        workbook = load_workbook(io.BytesIO(files["BOQ-ARCH"]), data_only=True)
+        rates_sheet = workbook["ราคากลาง 6 ภาค"]
+        start = text.index(f"OPEN {len(no_rate)}")
+        for col, region in enumerate(("central_bkk", "north", "northeast", "east", "west", "south"), 7):
             amount = sum(Decimal(str(r["regional_reference"]["totals"][region])) for r in matched)
-            assert f"{region.upper()} {amount:,.2f}" in text, (region, amount)
-        assert "C-21" in text if case.startswith("hip") else "C-12" in text
+            assert Decimal(str(rates_sheet.cell(7 + len(matched), col).value)) == amount, region
+            start = text.index(f"{amount:,.2f}", start) + len(f"{amount:,.2f}")
+        for row in no_rate:
+            if circuit := re.search(r"C-\d+", row["name"]):
+                assert circuit[0] in text
         return f"{page} THB on the page, in Excel and in the PDF, {open_lines} open lines"
 
     check("PRICE-TOTALS", same_totals)
