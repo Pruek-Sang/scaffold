@@ -132,6 +132,63 @@ async def check_run_outputs(client, headers, config, session, project, run, case
 
     check("DESIGN-BASIS", one_basis)
 
+    if case.startswith("hip"):
+        def hip_design_sources():
+            from copy import deepcopy
+            from app.services.calculators import hip_panel, hip_roof_frame
+
+            snap = run["input_snapshot"]
+            frame = hip_roof_frame.read(snap)
+            roof, = geometry["ancillary_geometry"]["roof_planes"]
+            solved = roof["properties"]["solved_geometry"]
+            assert frame["geometry_sha256"] == solved["geometry_sha256"]
+            assert not frame["construction_release"] and len(frame["faces"]) == len(solved["faces"]) == 6
+            assert Counter(m["role"] for m in frame["members"]) >= {"valley": 1, "ridge": 2, "hip": 5}
+            for face in solved["faces"]:
+                members = [m for m in frame["members"] if m["face"] == face["id"]]
+                assert {"rafter", "purlin"} <= {m["role"] for m in members}
+                polygon = Polygon([p[:2] for p in face["vertices_mm"]]).buffer(.01)
+                for member in members:
+                    assert all(polygon.covers(Point(p[:2])) for p in member["axis_mm"])
+            assert all(0 < f["pitch_mm"] <= 1000 for f in frame["faces"])
+            assert all(c["passes"] for c in frame["checks"])
+            stale = deepcopy(snap)
+            stale["hip_roof_framing"]["members"][0]["length_mm"] += 1
+            with pytest.raises(ValueError):
+                hip_roof_frame.read(stale)
+            with _pdf(files["A7"]) as sheet:
+                assert frame["sha256"][:16] in " ".join(p.get_text() for p in sheet)
+            profiles = {i: op["properties"]["section_assembly_profile"] for i, op in openings.items()
+                        if op["opening_type"] in ("door", "window")}
+            assert len(profiles) == 26 and all(p["source_status"] == "derived_preliminary" for p in profiles.values())
+            finishes = {f["room_id"]: f for f in snap["architecture"]["ceiling_finishes"]}
+            required = {i for i, room in source.items() if room["room_type"] not in ("terrace", "parking")}
+            assert required <= finishes.keys(), [(source[i]["room_type"], i) for i in required - finishes.keys()]
+            assert not any(source[i]["room_type"] == "terrace" for i in finishes)
+            calc = calculations["electrical"]
+            layout = calc["panel_basis"]["way_layout"]
+            assert layout == hip_panel.layout(calc) and len(layout["circuit_slots"]) == 21
+            altered = deepcopy(calc)
+            altered["main_breaker_a"] = 63
+            assert hip_panel.layout(altered) is None
+            positions = set()
+            for circuit in calc["circuits"]:
+                slot, = layout["circuit_slots"][circuit["circuit_id"]]
+                way = layout["ways"][slot - 1]
+                assert way["phase"] == circuit["phase"] and way["row"] in (2, 3, 4)
+                for module in range(way["start_module"], way["start_module"] + way["modules"]):
+                    assert 1 <= module <= 18 and (way["row"], module) not in positions
+                    positions.add((way["row"], module))
+            return f'{len(frame["members"])} axes / {len(finishes)} finishes / {len(profiles)} depths / 21 RCBO'
+
+        check("HIP-CAD-DRAFT", hip_design_sources)
+    if directory and case.startswith(("hip", "muji")):
+        snap = run["input_snapshot"]
+        out = {key: snap.get(key) for key in ("hip_roof_framing", "brief_ceiling_targets", "hip_ceiling_review",
+                                              "preliminary_ceiling_parameter_register", "roof_design_review")}
+        out["electrical"] = calculations.get("electrical")
+        (directory / f"cad-draft-{case}.json").write_text(json.dumps(out, ensure_ascii=False, default=str))
+
     def canvas_matches():
         assert canvas["run_id"] == run_id
         assert drawn.keys() == source.keys() == codes.keys()
