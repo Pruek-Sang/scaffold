@@ -153,3 +153,27 @@ def test_actual_source_boundary_fits_the_adaptive_a3_sheet(recorded_site, tmp_pa
     assert record["page_mm"] == pytest.approx([297., 420.], abs=.001)
     assert record["boundary_paths"] == 4 and record["scale"] == "1:100"
     assert sorted(record["boundary_lengths_mm"]) == pytest.approx([100, 100, 200, 200], abs=.001)
+
+
+@pytest.mark.parametrize("origin,width,assumed", [
+    ("derived_preliminary", 6.0, True), ("user_provided", 6.0, False),
+    ("user_provided", 8.5, False), ("derived_preliminary", None, False),
+])
+def test_x3_marks_a_draft_width_by_source_instead_of_the_number(recorded_site, origin, width, assumed):
+    record, vertices = recorded_site
+    payload = {"site_boundary_vertices": vertices, "project": {"properties": {"road_frontage": [
+        {"start_vertex_index": 0, "end_vertex_index": 1, "road_name": "SOUTH ROAD",
+         "road_width_m": width, "source_status": origin},
+    ]}}}
+    source = GeneratorInput(project_id=uuid.UUID(record["provenance"]["project_id"]),
+                            design_run_id=uuid.UUID(record["provenance"]["design_run_id"]),
+                            project_name="Road width source", project_code="SITE-SOURCE",
+                            spec_version=1, spec_json=payload, geometry_data=load_geometry(payload))
+    result = asyncio.run(SitePlanGenerator().generate(source))
+    with pymupdf.open(stream=result.content, filetype="pdf") as document:
+        text = " ".join(document[0].get_text().split())
+    assert ("ASSUMED WIDTH" in text) is assumed
+    if width is not None:
+        assert f"WIDTH {width:.2f}m" in text
+    else:
+        assert "WIDTH 6.00m" not in text
