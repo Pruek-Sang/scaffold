@@ -262,7 +262,8 @@
         "tests/unit/test_sanitary_route_design.py::test_upper_drain_bends_around_fixed_vent_stack[False]",
         "tests/unit/test_sanitary_route_design.py::test_upper_drain_bends_around_fixed_vent_stack[True]",
         "tests/unit/test_sanitary_route_design.py::test_vent_joint_does_not_hide_a_nearby_supply_line",
-        "tests/unit/test_electrical_placement_model.py::test_hip_light_height_uses_its_own_floor_and_never_bridges_an_uncovered_void"
+        "tests/unit/test_electrical_placement_model.py::test_hip_light_height_uses_its_own_floor_and_never_bridges_an_uncovered_void",
+        "tests/unit/test_electrical_placement_model.py::test_hip_terrace_intersects_real_eaves_before_assigning_control_paths"
       ],
       "seconds": {
         "tests/api/test_brief_configuration.py::test_canvas_rejects_mismatched_pilot_measurements": 0.011,

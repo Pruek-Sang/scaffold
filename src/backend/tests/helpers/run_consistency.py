@@ -488,7 +488,11 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             floors = {str(f["id"]): f["elevation_m"] for f in scene["storeys"]}
             stair = [d for d in lights if d["circuit_id"] == "C-13"]
             assert len(stair) == 2 and {d["floor_id"] for d in stair} == set(floors)
+            terrace = {str(r["id"]) for r in geometry["rooms"] if r.get("room_type") == "terrace"}
+            outdoor = [d for d in lights if d.get("room_id") in terrace]
+            assert len(outdoor) == 6 and len({(d["x_m"], d["y_m"]) for d in outdoor}) == 6
             for light in lights:
+                assert light.get("mounting_height_source"), (light["label"], light["room_id"], light["x_m"], light["y_m"])
                 source = light["mounting_height_source"]
                 assert source["floor_id"] == light["floor_id"] and source["element_id"]
                 level = floors[light["floor_id"]] + light["mounting_height_m"]

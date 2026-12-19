@@ -475,3 +475,19 @@ def test_hip_light_height_uses_its_own_floor_and_never_bridges_an_uncovered_void
     assert first.properties["mounting_height_m"] == 2.4 and computed.model_hash != model.model_hash
     assert first.properties["mounting_height_source"]["element_id"] == "slab"
     assert second is supplied and third is void and not light.properties
+
+
+def test_hip_terrace_intersects_real_eaves_before_assigning_control_paths():
+    from app.services.electrical_placement_model import _terrace_eave_points
+
+    room = [(0, 0), (6, 0), (6, 6), (0, 6)]
+    eaves = [[(5, -1), (8, -1), (8, 5), (5, 5)], [(-1, 5), (8, 5), (8, 8), (-1, 8)]]
+    left = _terrace_eave_points(room, eaves, 6)
+    right = _terrace_eave_points(room, [[(6-x, y) for x, y in face] for face in eaves], 6)
+    assert len(set(left)) == len(set(right)) == 6
+    assert all(0 < x < 6 and 0 < y < 6 and (x == 5.5 or y == 5.5) for x, y in left)
+    assert [(round(6-x, 4), y) for x, y in left] == right
+    assert not _terrace_eave_points(room, [], 6)
+    assert not _terrace_eave_points(room, [room], 6)
+    assert not _terrace_eave_points(room, [eaves[0]], 6)
+    assert not _terrace_eave_points(room, [eaves[0], [(0, 5.99), (6, 5.99), (6, 6), (0, 6)]], 6)
