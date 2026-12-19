@@ -249,7 +249,20 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             with _pdf(files["A7"]) as sheet:
                 overview = sheet[0].get_text()
                 report = " ".join(" ".join(p.get_text().split()) for p in sheet)
+                from shapely.geometry import LineString
+
                 words = sheet[0].get_text("words")
+                strokes = sheet[0].get_drawings()
+                pt = 72 / 25.4
+                bubbles = [Point((r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2) for path in strokes
+                           if len(path["items"]) == 4 and all(cmd[0] == "c" for cmd in path["items"])
+                           for r in [path["rect"]]
+                           if abs(r.width / pt - 3.6) < .05 and abs(r.height / pt - 3.6) < .05]
+                leaders = [LineString([tuple(cmd[1]), tuple(cmd[2])]) for path in strokes
+                           if path.get("color") == pytest.approx((.02, .26, .39), abs=.001)
+                           for cmd in path["items"] if cmd[0] == "l"]
+                assert bubbles and len(leaders) >= 6
+                assert min(line.distance(center) for line in leaders for center in bubbles) > 2.3 * pt
                 grid_labels = [box(*w[:4]) for w in words if re.fullmatch(r"[A-Z1-9]", w[4])]
                 for outlet in plane["properties"]["drainage_layout"]["outlets"]:
                     assert outlet["id"] in overview and f'{outlet["id"]}: DIA' in report
