@@ -635,6 +635,8 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             candidates = front.properties["entry_candidates"]
             selected, = [r for r in candidates if r["selected"]]
             assert selected["clear_of_devices"] and selected["wall"] == str(front.host_wall_segment_id)
+            # Within reach of the entry: no more than 1.50 m from the latch.
+            assert selected["latch_distance_mm"] <= 1500 and not selected["within_leaf_cover"], selected
             assert not any(r["clear_of_devices"] and not r["within_leaf_cover"]
                            and r["latch_distance_mm"] < selected["latch_distance_mm"] for r in candidates)
             if directory:

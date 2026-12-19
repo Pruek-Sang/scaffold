@@ -20,6 +20,8 @@ if TYPE_CHECKING:
 _PRELIMINARY_SWITCH_SEPARATION_M = 0.4
 # Wall devices sit 165 mm or more from the axis, so a nearer leaf stands in front of them.
 _OPEN_LEAF_COVER_MM = 300.
+# A 70 mm switch plate with 60 mm left on each side for the door and window frames.
+_LATCH_PIER_MIN_M = 0.19
 
 
 @dataclass(frozen=True)
@@ -267,7 +269,7 @@ def _wall_device_candidates(
     *,
     sample_spacing_m: float = 0.34,
     door_clearance_mm: float = 65.,
-    include_span_ends: bool = False,
+    latch: tuple[float, float] | None = None,
     reserved_host: dict[str, Any] | None = None,
     door_sweeps: Sequence[BaseGeometry] = (),
 ) -> list[tuple[tuple[float, float], dict[str, Any]]]:
@@ -282,13 +284,32 @@ def _wall_device_candidates(
     same_floor_openings = [opening for opening in openings if opening.get("floor_id") in floor_ids]
     sweeps = [sweep.buffer(door_clearance_mm) for sweep in door_sweeps]
     candidates: list[tuple[tuple[float, float], dict[str, Any]]] = []
+
+    def add(axis: LineString, wall: dict[str, Any], station: float, offset: float, **extra: Any) -> None:
+        (x0, y0), (x1, y1) = axis.coords
+        ux, uy = (x1 - x0) / axis.length, (y1 - y0) / axis.length
+        anchor = axis.interpolate(station)
+        for nx, ny in ((-uy, ux), (uy, -ux)):
+            point = (round(anchor.x + nx * offset, 4), round(anchor.y + ny * offset, 4))
+            if (boundary.covers(Point(point)) and not any(
+                sweep.intersects(Point(point[0] * 1000, point[1] * 1000)) for sweep in sweeps
+            )):
+                candidates.append((point, {
+                    "host_wall_segment_id": str(wall["id"]),
+                    "position_along_wall_m": round(station, 4),
+                    "wall_inward_normal_xy": [round(nx, 6), round(ny, 6)],
+                    "host_wall_status": "derived_preliminary_host",
+                    "mounting_height_m": height_m, **extra,
+                }))
+                return
+
     for wall in sorted(room_walls, key=lambda row: str(row["id"])):
         x0, y0, x1, y1 = (float(wall[key]) for key in ("start_x_m", "start_y_m", "end_x_m", "end_y_m"))
         axis = LineString([(x0, y0), (x1, y1)])
         length = axis.length
         if length < 0.45:
             continue
-        ux, uy = (x1 - x0) / length, (y1 - y0) / length
+        edges: list[tuple[float, float]] = []
         blocked: list[tuple[float, float]] = []
         host_ids = {str(wall["id"])}
         if wall.get("adjacent_wall_segment_id"):
@@ -307,6 +328,7 @@ def _wall_device_candidates(
             start = float(opening.get("position_along_wall_m") or 0)
             end = start + float(opening.get("width_m") or 0)
             a, b = sorted(axis.project(host_axis.interpolate(t)) for t in (start, end))
+            edges.append((a, b))
             blocked.append((a - 0.12, b + 0.12))
         if reserved_host and reserved_host["host_wall_segment_id"] == str(wall["id"]):
             station = float(reserved_host["position_along_wall_m"])
@@ -320,25 +342,42 @@ def _wall_device_candidates(
         for start, end in free_wall_intervals(length, blocked, edge_clearance_m=0.20):
             samples = int((end - start) / sample_spacing_m)
             stations = [start + (i + 0.5) * (end - start) / samples for i in range(samples)]
-            if include_span_ends and samples:
+            if latch is not None and samples:
                 # Compare both ends of each already-cleared wall span, keeping a 10 mm rounding reserve.
                 stations.extend((start + 0.01, end - 0.01))
             for station in stations:
-                anchor = axis.interpolate(station)
-                for nx, ny in ((-uy, ux), (uy, -ux)):
-                    point = (round(anchor.x + nx * offset, 4), round(anchor.y + ny * offset, 4))
-                    if (boundary.covers(Point(point)) and not any(
-                        sweep.intersects(Point(point[0] * 1000, point[1] * 1000)) for sweep in sweeps
-                    )):
-                        candidates.append((point, {
-                            "host_wall_segment_id": str(wall["id"]),
-                            "position_along_wall_m": round(station, 4),
-                            "wall_inward_normal_xy": [round(nx, 6), round(ny, 6)],
-                            "host_wall_status": "derived_preliminary_host",
-                            "mounting_height_m": height_m,
-                        }))
-                        break
+                add(axis, wall, station, offset)
+        pier = _latch_pier(axis, edges, latch) if latch is not None else None
+        if pier is not None:
+            width, middle = pier
+            others = blocked[len(edges):]
+            if not any(a - 0.035 < middle < b + 0.035 for a, b in others):
+                add(axis, wall, middle, offset, entry_latch_pier_mm=round(width * 1000, 1))
     return candidates
+
+
+def _latch_pier(
+    axis: Any, edges: Sequence[tuple[float, float]], latch: tuple[float, float],
+) -> tuple[float, float] | None:
+    """Measure the wall between the latch and the next opening when it only fits one switch plate."""
+    from shapely.geometry import Point
+
+    pin = Point(latch)
+    if axis.distance(pin) > 1e-6:
+        return None
+    at = axis.project(pin)
+    own = next(((a, b) for a, b in edges if min(abs(a - at), abs(b - at)) < 1e-6), None)
+    if own is None:
+        return None
+    ahead = abs(own[1] - at) < 1e-6
+    ends = [a - at for a, _ in edges if a > at] if ahead else [at - b for _, b in edges if b < at]
+    if not ends:
+        return None
+    width = min(ends)
+    # A wider pier already has ordinary candidates with the full opening clearance.
+    if not _LATCH_PIER_MIN_M <= width < 0.45:
+        return None
+    return width, at + width / 2 if ahead else at - width / 2
 
 
 def _receptacle_hosts(
@@ -383,6 +422,11 @@ def _receptacle_hosts(
     return selected
 
 
+def _behind_leaf(anchor: Any, sweeps: Sequence[BaseGeometry], latch_of: Sequence[BaseGeometry] = ()) -> bool:
+    return any(sweep.distance(anchor) < _OPEN_LEAF_COVER_MM for sweep in sweeps
+               if not any(sweep.equals(own) for own in latch_of))
+
+
 def _reserve_switch(
     switch_options: Sequence[tuple[tuple[float, float], dict[str, Any]]],
     lights: Sequence[tuple[float, float]],
@@ -406,10 +450,12 @@ def _reserve_switch(
     if not options or (not entry_sweeps and any(clear(point, [host[0] for host in current]) for point in options)):
         return None
 
+    beside_latch = {point for point, row in switch_options if "entry_latch_pier_mm" in row}
+
     def preference(point: tuple[float, float]) -> tuple[bool, float, tuple[float, float]]:
         anchor = Point(point[0] * 1000, point[1] * 1000)
-        # An open leaf hides the wall beside its hinge.
-        hidden = any(sweep.distance(anchor) < _OPEN_LEAF_COVER_MM for sweep in door_sweeps)
+        # An open leaf hides the wall beside its hinge. It never reaches the pier beside its latch.
+        hidden = _behind_leaf(anchor, door_sweeps, entry_sweeps if point in beside_latch else ())
         distance = (math.dist(point, latch) * 1000 if latch is not None
                     else min((sweep.distance(anchor) for sweep in entry_sweeps or door_sweeps), default=0.))
         return hidden, distance, point
@@ -968,7 +1014,7 @@ def build_electrical_placement_model(
         reserved = _reserve_switch(
             _wall_device_candidates(
                 room_id, polygon, walls_by_room[room_id], walls_by_id, openings, local_columns(room_id),
-                switch_mounting_height_m, sample_spacing_m=.23, door_clearance_mm=125., include_span_ends=room_id in entry_latches,
+                switch_mounting_height_m, sample_spacing_m=.23, door_clearance_mm=125., latch=entry_latches.get(room_id),
                 reserved_host=service_panel_placement, door_sweeps=sweeps,
             ), lights, current, sweeps, entry_by_room.get(room_id, ()), arrange, entry_latches.get(room_id),
         )
@@ -1083,7 +1129,7 @@ def build_electrical_placement_model(
                             *(point for point, _properties in receptacle_hosts.get(room_id, []))]
                 options = _wall_device_candidates(
                     room_id, polygon, room_walls, walls_by_id, openings, local_columns(room_id), switch_mounting_height_m,
-                    sample_spacing_m=.23, door_clearance_mm=125., include_span_ends=room_id in entry_latches, reserved_host=service_panel_placement,
+                    sample_spacing_m=.23, door_clearance_mm=125., latch=entry_latches.get(room_id), reserved_host=service_panel_placement,
                     door_sweeps=door_sweeps,
                 ) if room_walls else []
                 clear_options = [(point, properties) for point, properties in options if all(
@@ -1108,8 +1154,9 @@ def build_electrical_placement_model(
                         host_wall_props["entry_candidates"] = [
                             {"x_m": xy[0], "y_m": xy[1], "wall": row["host_wall_segment_id"],
                              "latch_distance_mm": round(math.dist(xy, latch) * 1000, 2),
-                             "within_leaf_cover": any(s.distance(Point(xy[0] * 1000, xy[1] * 1000))
-                                                      < _OPEN_LEAF_COVER_MM for s in door_sweeps),
+                             "within_leaf_cover": _behind_leaf(
+                                 Point(xy[0] * 1000, xy[1] * 1000), door_sweeps,
+                                 entry_by_room.get(room_id, ()) if "entry_latch_pier_mm" in row else ()),
                              "clear_of_devices": all(math.dist(xy, pt) >= _PRELIMINARY_SWITCH_SEPARATION_M
                                                      for pt in occupied), "selected": xy == switch_point}
                             for xy, row in options

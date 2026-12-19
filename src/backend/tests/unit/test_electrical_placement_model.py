@@ -383,7 +383,7 @@ def test_human_codes_reserve_missing_room_inventory_and_keep_long_suffixes() -> 
 
 
 def _front_room(hand: str) -> dict[str, object]:
-    """The MUJI front room. Its front wall holds the entry door and a window with no wall between."""
+    """The MUJI front room. Its front wall leaves one 230 mm pier between the entry door and the window."""
     corners = [(5.375, 3.675), (9.125, 3.675), (9.125, 6.875), (5.375, 6.875)]
     names = ("front", "right", "back", "left")
     if hand == "left":
@@ -420,6 +420,23 @@ def _front_room(hand: str) -> dict[str, object]:
 
 
 @pytest.mark.parametrize("hand", ["left", "right"])
+def test_a_pier_too_narrow_for_a_switch_plate_is_never_used(hand: str) -> None:
+    source = _front_room(hand)
+    window, = [row for row in source["openings"] if row["id"] == "front-window"]
+    # 160 mm of wall is left, so the plate would sit on a frame.
+    window["position_along_wall_m"] += -.07 if hand == "right" else .07
+    model = build_electrical_placement_model(
+        design_run_id=uuid.UUID("10000000-0000-0000-0000-000000000032"), **source,
+        source_model_hash="front-room", outlet_mounting_height_m=.3, switch_mounting_height_m=1.2,
+        circuits=[{"circuit_id": "C-01", "type": "lighting", "quantity": 2, "room_ids": ["front-room"]},
+                  {"circuit_id": "C-03", "type": "receptacle", "quantity": 6, "room_ids": ["front-room"]}],
+    )
+    switch, = [row for row in model.placements if row.device_type == "switch"]
+    assert switch.properties["host_wall_segment_id"] in {"left", "right", "back"}
+    assert "entry_latch_pier_mm" not in switch.properties
+
+
+@pytest.mark.parametrize("hand", ["left", "right"])
 def test_front_room_switch_gets_a_wall_before_the_outlets_take_it(hand: str) -> None:
     from shapely.geometry import Point
 
@@ -439,7 +456,10 @@ def test_front_room_switch_gets_a_wall_before_the_outlets_take_it(hand: str) -> 
     model = build_electrical_placement_model(**kwargs)
     switch, = [row for row in model.placements if row.device_type == "switch"]
     outlets = [row for row in model.placements if row.device_type == "receptacle"]
-    assert switch.properties.get("host_wall_segment_id") in {"left", "right", "back"}
+    # The hand finds the switch on the pier beside the latch, clear of both frames.
+    assert switch.properties.get("host_wall_segment_id") == "front"
+    assert switch.properties["entry_latch_pier_mm"] == pytest.approx(230)
+    assert switch.properties["entry_latch_distance_mm"] <= 1500
     assert switch.properties["mounting_height_m"] == 1.2
     anchor = Point(switch.x_m * 1000, switch.y_m * 1000)
     sweeps = _room_door_sweeps(source["walls"], source["openings"])["front-room"]
