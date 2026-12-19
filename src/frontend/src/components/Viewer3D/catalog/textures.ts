@@ -109,11 +109,11 @@ export function lawn() {
     blade = lattice(200, 200, 43);
   return paint(512, [4, 4], (u, v) => {
     const value =
-      0.72 +
-      0.2 * (patch(u, v) - 0.5) +
+      0.84 +
+      0.12 * (patch(u, v) - 0.5) +
       0.22 * (tuft(u, v) - 0.5) +
       0.3 * (blade(u, v) - 0.5);
-    return [value * 1.02, value, value * 0.86];
+    return [value, value, value * 0.92];
   });
 }
 
@@ -156,6 +156,18 @@ export function roofTiles() {
   });
 }
 
+/** Crowns and gaps of distant trees, seen only as a reflection in the glass. */
+export function treeline() {
+  const crown = lattice(26, 3, 81),
+    leaf = lattice(150, 16, 82);
+  return paint(512, [1, 1], (u, v) => {
+    const tone = 0.6 * crown(u, v) + 0.4 * leaf(u, v);
+    if (tone > 0.42 + 0.42 * (1 - v)) return [0.82, 0.87, 0.9];
+    const value = 0.16 + 0.3 * tone;
+    return [value, value * 1.06, value * 0.74];
+  });
+}
+
 /** Afternoon sky for a dome. V runs from the horizon to the zenith. */
 export function sky() {
   const a = lattice(6, 5, 71),
@@ -163,12 +175,12 @@ export function sky() {
     c = lattice(40, 30, 73);
   const map = paint(512, [1, 1], (u, v) => {
     const up = Math.max(0, (v - 0.5) * 2);
-    const low: RGB = [0.9, 0.93, 0.94],
-      high: RGB = [0.55, 0.71, 0.86];
+    const low: RGB = [0.94, 0.95, 0.95],
+      high: RGB = [0.6, 0.75, 0.88];
     const mix = Math.min(1, Math.pow(up * 1.7, 0.7));
     const puff = 0.55 * a(u, v * 2) + 0.3 * b(u, v * 2) + 0.15 * c(u, v * 2);
     const cloud =
-      Math.max(0, Math.min(1, (puff - 0.5) * 3.2)) *
+      Math.max(0, Math.min(1, (puff - 0.43) * 3)) *
       0.75 *
       Math.min(1, up * 6) *
       (1 - up * 0.6);

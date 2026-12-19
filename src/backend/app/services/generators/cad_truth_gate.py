@@ -6861,7 +6861,9 @@ def verify_elevation_pdf_against_cad(pdf_bytes: bytes, package_bytes: bytes) -> 
                                      if "ELEVATION_PARAPET" in _xdata_markers(entity)
                                      and isinstance(entity, Hatch)]
                 fill_candidates = [(item[1], path.get("fill")) for path in model_drawings for item in path["items"]
-                                   if item[0] == "re" and path["type"] in {"f", "fs"}]
+                                   if item[0] == "re" and path["type"] in {"f", "fs"}
+                                   # Plain white only hides surfaces farther from the viewer.
+                                   and path.get("fill") != (1.0, 1.0, 1.0)]
                 fills = list(fill_candidates)
                 missing_parapet = []
                 for rgb, entity in parapet_expected:

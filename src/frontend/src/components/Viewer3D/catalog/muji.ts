@@ -571,6 +571,8 @@ function site(kit: Kit, around: Surroundings) {
   }
   tree(kit, leaves, [15.6, 10.5, 0], 4.6, "bright", 0.8);
   belt(around.rear.leaves, [-9, 25], [26, 25], 6.5);
+  belt(around.rear.leaves, [-3, 17], [18.5, 17], 2.9);
+  belt(around.left.leaves, [-4, -5], [-4, 16], 2.6);
   belt(around.left.leaves, [-13, -3], [-13, 24], 6);
   belt(around.right.leaves, [29, -3], [29, 24], 6);
   leaves.into(kit);

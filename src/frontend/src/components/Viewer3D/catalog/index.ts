@@ -3,7 +3,7 @@ import type { Scene } from "../scene";
 import { buildHip, hipCamera, hipSize } from "./hip";
 import { texture } from "./kit";
 import { buildMuji, mujiCamera, mujiSize } from "./muji";
-import { sky } from "./textures";
+import { sky, treeline } from "./textures";
 
 export { applyClay } from "./kit";
 
@@ -79,7 +79,7 @@ export function buildCatalog(
       target: to.applyMatrix4(root.matrixWorld),
       spread,
     },
-    sun: new THREE.Vector3(0.62 * hand, -1, 0.64).normalize(),
+    sun: new THREE.Vector3(0.66 * hand, -1, 0.56).normalize(),
   };
 }
 
@@ -115,7 +115,7 @@ function backdrop(width: number) {
 function field(width: number) {
   const land = new THREE.Mesh(
     new THREE.CircleGeometry(159, 64),
-    new THREE.MeshStandardMaterial({ color: "#8f9a68", roughness: 1 }),
+    new THREE.MeshStandardMaterial({ color: "#7f8a5c", roughness: 1 }),
   );
   land.position.set(width / 2, 0, -0.4);
   land.name = "land";
@@ -127,11 +127,14 @@ function field(width: number) {
 export function skyLight(gl: THREE.WebGLRenderer) {
   const world = new THREE.Scene();
   const dome = backdrop(0);
-  dome.material.color.set("#ffecd8");
+  dome.material.color.set("#fff4e8");
   world.add(dome);
   const trees = new THREE.Mesh(
     new THREE.CylinderGeometry(120, 120, 34, 48, 1, true).rotateX(Math.PI / 2),
-    new THREE.MeshBasicMaterial({ color: "#6d7558", side: THREE.BackSide }),
+    new THREE.MeshBasicMaterial({
+      map: texture(treeline),
+      side: THREE.BackSide,
+    }),
   );
   trees.position.z = 5;
   world.add(trees);

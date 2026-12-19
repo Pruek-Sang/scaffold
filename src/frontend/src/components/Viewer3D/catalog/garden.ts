@@ -244,8 +244,8 @@ export function tree(
     leaves.ball(
       tip,
       [r * 1.15, r * 1.15, r * 0.8],
-      Math.round(400 * density),
-      height * 0.033,
+      Math.round(760 * density),
+      height * 0.023,
       tone,
     );
   }
@@ -259,13 +259,14 @@ export function belt(
   height: number,
 ) {
   const length = Math.hypot(to[0] - from[0], to[1] - from[1]);
-  const count = Math.max(2, Math.round(length / 3.2));
+  const wide = Math.min(2.6, height * 0.5);
+  const count = Math.max(2, Math.round(length / (wide * 1.2)));
   for (let i = 0; i <= count; i += 1) {
     const t = i / count;
     const h = height * leaves.next(0.65, 1.1);
     const x = from[0] + (to[0] - from[0]) * t + leaves.next(-1, 1),
       y = from[1] + (to[1] - from[1]) * t + leaves.next(-1, 1);
-    leaves.ball([x, y, h * 0.5], [2.6, 2.2, h * 0.52], 620, 0.52, "canopy");
+    leaves.ball([x, y, h * 0.5], [wide, wide * 0.85, h * 0.52], 620, wide * 0.17, "canopy");
   }
 }
 
@@ -300,7 +301,7 @@ export function frangipani(kit: Kit, leaves: Leaves, at: P3, height: number) {
           },
         );
       if (leaves.next() > 0.35)
-        leaves.flowers([to[0], to[1], to[2] + 0.05], 0.1, 5);
+        leaves.flowers([to[0], to[1], to[2] + height * 0.06], height * 0.04, 8, 0.09);
       return;
     }
     const forks = 3;
@@ -327,8 +328,8 @@ export function fanPalm(
   turn = 0,
 ) {
   kit.tube("bark", at, [at[0], at[1], at[2] + height * 0.25], 0.12, 0.09, 8);
-  for (let i = 0; i < 11; i += 1) {
-    const lean = ((i - 5) / 5) * 1.05;
+  for (let i = 0; i < 13; i += 1) {
+    const lean = ((i - 6) / 6) * 1.1;
     const along = Math.sin(lean) * height * 0.34,
       up = Math.cos(lean) * height * 0.4;
     const from: P3 = [at[0], at[1], at[2] + height * 0.22];
@@ -345,8 +346,8 @@ export function fanPalm(
       lean < 0 ? turn + Math.PI : turn,
       Math.PI / 2 - Math.abs(lean) * 0.8,
       height * 0.42,
-      height * 0.12,
-      { droop: 0.9, tone: "bright", steps: 7 },
+      height * 0.085,
+      { droop: 0.7, tone: i % 3 ? "deep" : "bright", steps: 8 },
     );
   }
 }
@@ -430,20 +431,20 @@ export function car(
       {
         y: s(0.05),
         half: half * 0.95,
-        low: h * 0.14,
+        low: h * 0.125,
         high: h * 0.525,
-        power: 4.5,
+        power: 6,
       },
       {
         y: s(0.13),
         half: half * 0.99,
-        low: h * 0.14,
+        low: h * 0.115,
         high: h * 0.575,
-        power: 5,
+        power: 7,
       },
-      { y: s(0.27), half, low: h * 0.14, high: h * 0.63, power: 5 },
-      { y: s(0.5), half, low: h * 0.13, high: belt, power: 5 },
-      { y: s(0.8), half, low: h * 0.14, high: h * 0.665, power: 5 },
+      { y: s(0.27), half, low: h * 0.115, high: h * 0.63, power: 7 },
+      { y: s(0.5), half, low: h * 0.115, high: belt, power: 7 },
+      { y: s(0.8), half, low: h * 0.115, high: h * 0.665, power: 7 },
       {
         y: s(0.94),
         half: half * 0.97,
@@ -515,27 +516,33 @@ export function car(
       ],
       g([hand * (half + 0.07), s(0.315), h * 0.63]),
     );
-    // Lamps, bumper intakes.
-    kit.bar(
-      "chrome",
-      g([hand * half * 0.5, s(0.012), h * 0.43]),
-      g([hand * half * 0.88, s(0.075), h * 0.475]),
-      0.09,
-      h * 0.075,
-    );
+    // Swept lamps set into the corner of the wing, with a bright bar inside.
+    const lamp = (style: Style, grow: number, out: number) =>
+      kit.loft(
+        style,
+        [
+          { y: -0.02, half: 0.1 * grow, low: -0.035, high: 0.03, power: 2.6 },
+          { y: 0.05, half: 0.17 * grow, low: -0.045, high: 0.045, power: 2.6 },
+          { y: 0.2, half: 0.13 * grow, low: -0.03, high: 0.055, power: 2.6 },
+        ],
+        g([hand * half * 0.68, s(0.012) - out, h * 0.455]),
+        hand * 0.42,
+      );
+    lamp("chrome", 1, 0);
+    lamp("carGlass", 0.72, 0.012);
     kit.bar(
       "lamp",
-      g([hand * half * 0.56, s(0.011), h * 0.435]),
-      g([hand * half * 0.76, s(0.04), h * 0.455]),
-      0.1,
-      h * 0.03,
+      g([hand * half * 0.52, s(0.004), h * 0.437]),
+      g([hand * half * 0.82, s(0.03), h * 0.452]),
+      0.05,
+      0.014,
     );
     kit.bar(
       "black",
-      g([hand * half * 0.58, s(0.004), h * 0.255]),
-      g([hand * half * 0.82, s(0.03), h * 0.26]),
-      0.09,
-      h * 0.07,
+      g([hand * half * 0.6, s(0.004), h * 0.25]),
+      g([hand * half * 0.84, s(0.032), h * 0.262]),
+      0.07,
+      h * 0.05,
     );
     for (const t of [0.17, 0.79]) {
       const c = g([hand * (half - 0.1), s(t), h * 0.225]);
@@ -568,26 +575,39 @@ export function car(
   }
   // Grille, plate and lower intake.
   const front = s(0) - 0.006;
-  kit.box(
-    "black",
-    g([-half * 0.42, front, h * 0.29]),
-    g([half * 0.42, front + 0.08, h * 0.415]),
-  );
-  for (let k = 0; k < 4; k += 1)
+  const shield = (grow: number): [number, number][] =>
+    [
+      [-0.43, 0.405],
+      [-0.4, 0.43],
+      [0.4, 0.43],
+      [0.43, 0.405],
+      [0.3, 0.285],
+      [0.24, 0.27],
+      [-0.24, 0.27],
+      [-0.3, 0.285],
+    ].map(([u, v]) => [
+      x + half * u! * grow,
+      z + h * (0.35 + (v! - 0.35) * (1 + (grow - 1) * 2)),
+    ]);
+  kit.panel("chrome", "xz", shield(1.05), y + front - 0.004, y + front + 0.08);
+  kit.panel("black", "xz", shield(1), y + front - 0.01, y + front + 0.08);
+  for (let k = 0; k < 4; k += 1) {
+    const wide = half * (0.27 + k * 0.035);
     kit.box(
       "chrome",
-      g([-half * 0.4, front - 0.006, h * (0.305 + k * 0.03)]),
-      g([half * 0.4, front + 0.01, h * (0.311 + k * 0.03)]),
+      g([-wide, front - 0.014, h * (0.3 + k * 0.03)]),
+      g([wide, front, h * (0.3035 + k * 0.03)]),
     );
+  }
   kit.box(
     "trim",
-    g([-0.17, front - 0.014, h * 0.235]),
-    g([0.17, front, h * 0.295]),
+    g([-0.2, front - 0.024, h * 0.3]),
+    g([0.2, front - 0.01, h * 0.365]),
   );
   kit.box(
     "black",
-    g([-half * 0.6, front + 0.004, h * 0.155]),
-    g([half * 0.6, front + 0.08, h * 0.215]),
+    g([-half * 0.5, front + 0.004, h * 0.185]),
+    g([half * 0.5, front + 0.08, h * 0.23]),
   );
   kit.box(
     "black",

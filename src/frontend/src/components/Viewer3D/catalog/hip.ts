@@ -360,9 +360,9 @@ function stairHall(kit: Kit) {
   const x0 = bay.left + 0.2,
     x1 = bay.right - 0.12,
     end = 3.9;
-  kit.box("room", [x0, end, 0.2], [x1, end + 0.06, 6.5]);
-  kit.box("room", [x1 - 0.05, 0.2, 0.2], [x1, end, 6.5], { tint: 0.92 });
-  kit.box("room", [x0, 0.2, 0.2], [x0 + 0.05, end, 6.5], { tint: 0.85 });
+  kit.box("hall", [x0, end, 0.2], [x1, end + 0.06, 6.5]);
+  kit.box("hall", [x1 - 0.05, 0.2, 0.2], [x1, end, 6.5], { tint: 0.92 });
+  kit.box("hall", [x0, 0.2, 0.2], [x0 + 0.05, end, 6.5], { tint: 0.85 });
   kit.box("soffit", [x0, 0.2, 6.35], [x1, end, 6.4]);
   downlight(kit, (a + c) / 2, 1.4, 6.35);
   // Flight rising away from the window, with an upper landing.
@@ -429,7 +429,7 @@ function balcony(kit: Kit) {
   const rail = z + 1.0;
   kit.box("trim", [-0.1, -0.1, upper - 0.26], [bay.left + 0.02, 0.1, z]);
   kit.box("trim", [-0.14, -0.14, z - 0.06], [bay.left + 0.02, 0.16, z + 0.02]);
-  kit.box("trim", [-0.14, -0.14, z - 0.06], [0.16, 7.4, z + 0.02]);
+  kit.box("trim", [-0.14, -0.14, z - 0.06], [0.16, back, z + 0.02]);
   kit.box(
     "pavers",
     [0.1, 0.1, upper - 0.02],
@@ -450,16 +450,16 @@ function balcony(kit: Kit) {
       [0.04 + (width * i) / panes, 0.025, z + 0.04],
       [0.02 + (width * (i + 1)) / panes, 0.04, rail],
     );
-  for (let i = 0; i < 5; i += 1)
+  for (let i = 0; i < 7; i += 1)
     kit.box(
       "railGlass",
-      [0.025, 0.06 + (7.3 * i) / 5, z + 0.04],
-      [0.04, 0.04 + (7.3 * (i + 1)) / 5, rail],
+      [0.025, 0.06 + ((back - 0.2) * i) / 7, z + 0.04],
+      [0.04, 0.04 + ((back - 0.2) * (i + 1)) / 7, rail],
     );
   kit.box("black", [0, 0.005, rail - 0.01], [bay.left, 0.06, rail + 0.03]);
-  kit.box("black", [0, 0.005, rail - 0.01], [0.06, 7.4, rail + 0.03]);
+  kit.box("black", [0, 0.005, rail - 0.01], [0.06, back - 0.1, rail + 0.03]);
   kit.box("black", [0, 0, z], [0.05, 0.05, rail]);
-  kit.box("white", [0, 7.4, upper], [bedroom.left, 7.55, 5.1]);
+  kit.box("white", [0, back - 0.15, upper], [bedroom.left, back, 5.0]);
   // Loungers, low table and potted plants.
   for (const [x, turn] of [
     [0.95, 1],
@@ -957,6 +957,8 @@ function site(kit: Kit, around: Surroundings) {
     tree(side.kit, side.leaves, [x, y, -0.05], h);
   }
   belt(around.rear.leaves, [-10, 25], [30, 25], 8);
+  belt(around.rear.leaves, [-5, 14.2], [21.5, 14.2], 3);
+  belt(around.left.leaves, [-6.2, -8], [-6.2, 13], 2.8);
   belt(around.left.leaves, [-17, -4], [-17, 24], 7.5);
   belt(around.right.leaves, [33, -4], [33, 24], 7.5);
   leaves.into(kit);

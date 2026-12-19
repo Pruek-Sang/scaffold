@@ -407,7 +407,7 @@ export default function Viewer({
               <hemisphereLight
                 args={
                   presented
-                    ? ["#fff6ea", "#e6dccd", 0.95]
+                    ? ["#fbfaf7", "#ded8ce", 1.15]
                     : ["#f3f7ff", "#e8d9c7", 1.42]
                 }
                 position={[0, 0, 10]}
@@ -416,11 +416,11 @@ export default function Viewer({
               <directionalLight
                 key={presented ? "daylight" : "review"}
                 castShadow
-                color={presented ? "#ffe9cd" : "#fff1dd"}
+                color={presented ? "#fff2de" : "#fff1dd"}
                 position={light.position}
                 target={light.target}
-                intensity={presented ? 2.8 : 2.6}
-                shadow-mapSize={presented ? [4096, 4096] : [2048, 2048]}
+                intensity={presented ? 2.3 : 2.6}
+                shadow-mapSize={[2048, 2048]}
                 shadow-camera-left={-light.radius}
                 shadow-camera-right={light.radius}
                 shadow-camera-top={light.radius}

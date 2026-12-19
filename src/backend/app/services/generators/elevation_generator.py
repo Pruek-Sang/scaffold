@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import io
 import math
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from typing import Any
 
 from app.services.calculators.stair_access import validate_stair_passage_drawing_sources
@@ -83,9 +83,29 @@ from reportlab.lib.pagesizes import A3, landscape
 from reportlab.lib.units import mm
 from reportlab.pdfbase.pdfmetrics import stringWidth
 from reportlab.pdfgen import canvas as pdf_canvas
-from shapely.geometry import LineString, box
+from shapely.geometry import LineString, MultiPoint, Polygon, box
+from shapely.ops import unary_union
 
 _RoofModel = tuple[dict[str, Any], dict[str, Any], RoofStructureLayout | None]
+
+
+@dataclass(frozen=True)
+class _RoofLayer:
+    """One roof as seen on one facade, with its edge nearest to the viewer."""
+
+    plane: dict[str, Any]
+    edges: list[tuple[tuple[float, float], tuple[float, float]]]
+    surfaces: list[dict[str, Any]]
+    fascia: list[dict[str, Any]]
+    nearness: float
+
+    @property
+    def opaque(self) -> Any:
+        return unary_union([Polygon(face["polygon"]).buffer(0) for face in [*self.surfaces, *self.fascia]])
+
+    @property
+    def silhouette(self) -> Any:
+        return MultiPoint([point for edge in self.edges for point in edge]).convex_hull
 
 
 def _wrapped(text: str, width_mm: float, size_mm: float = 2.5) -> list[str]:
@@ -428,16 +448,20 @@ class ElevationGenerator(BaseGenerator):
             walls.append((left, floor.level_z_mm, right, floor.level_z_mm + float(wall["height_mm"])))
         slabs, _storey_gaps = elevation_storey_projection(facade, elevation_wall_heights(floors))
         roof: list[tuple[float, float, float, float]] = []
-        coverings: list[tuple[dict[str, Any], dict[str, Any]]] = []
+        roof_layers: list[_RoofLayer] = []
         fascia_faces = []
         member_axes: list[Axis2] = []
+        depth_axis = 1 - facade.axis
+        toward_viewer = 1. if facade.direction in {"NORTH", "EAST"} else -1.
         for plane, solved, structure in roof_models:
             edges, surfaces = roof_elevation_projection(solved, facade.direction, facade.project)
             roof.extend((a[0], a[1], b[0], b[1]) for a, b in edges)
-            coverings.extend((plane, surface) for surface in surfaces)
             trim = plane.get("properties", {}).get("edge_trim")
-            if trim is not None:
-                fascia_faces.extend(roof_edge_trim_projection(trim, solved, facade.direction, facade.project))
+            faces = ([] if trim is None
+                     else roof_edge_trim_projection(trim, solved, facade.direction, facade.project))
+            fascia_faces.extend(faces)
+            roof_layers.append(_RoofLayer(plane, edges, surfaces, faces, max(
+                toward_viewer * vertex[depth_axis] for face in solved["faces"] for vertex in face["vertices_mm"])))
             if structure is not None:
                 member_axes.extend(axis for member in structure.members
                     if (axis := project_roof_member_elevation(member, facade.project)) is not None)
@@ -490,6 +514,66 @@ class ElevationGenerator(BaseGenerator):
                 path.close()
             if found:
                 canvas.drawPath(path, stroke=not fill, fill=fill, fillMode=0)
+        def draw_mask(region: Any) -> None:
+            """Cover the ink of everything farther from the viewer than this surface."""
+            canvas.saveState()
+            canvas.setFillGray(1)
+            draw_region(region, fill=True)
+            canvas.restoreState()
+
+        drawn_edges: set[tuple[tuple[float, float], ...]] = set()
+
+        def draw_roof(layer: _RoofLayer) -> None:
+            draw_mask(layer.opaque)
+            canvas.saveState()
+            canvas.setStrokeGray(.05)
+            canvas.setLineWidth(.35 * mm)
+            for (ax, az), (bx, bz) in layer.edges:
+                key = tuple(sorted(((round(ax, 6), round(az, 6)), (round(bx, 6), round(bz, 6)))))
+                if key in drawn_edges or math.hypot(bx - ax, bz - az) <= 1e-6:
+                    continue
+                drawn_edges.add(key)
+                canvas.line((origin_x + ax / scale) * mm, (origin_z + az / scale) * mm,
+                            (origin_x + bx / scale) * mm, (origin_z + bz / scale) * mm)
+            canvas.setLineWidth(.13 * mm)
+            canvas.setStrokeGray(140 / 255)
+            for surface in layer.surfaces:
+                hatch = make_roof_covering_hatch(surface["polygon"], str(layer.plane.get("material") or ""),
+                    surface["fall"], course_direction=surface["course"], model_per_paper_mm=scale)
+                if hatch is None:
+                    continue
+                path = canvas.beginPath()
+                for a, b in roof_covering_segments(hatch):
+                    if a.distance(b) <= 1e-7:
+                        continue
+                    path.moveTo((origin_x + a.x / scale) * mm, (origin_z + a.y / scale) * mm)
+                    path.lineTo((origin_x + b.x / scale) * mm, (origin_z + b.y / scale) * mm)
+                canvas.drawPath(path, stroke=1, fill=0)
+            canvas.setStrokeGray(38 / 255)
+            canvas.setLineWidth(.25 * mm)
+            for face in layer.fascia:
+                path = canvas.beginPath()
+                first, *rest = face["polygon"]
+                path.moveTo((origin_x+first[0]/scale)*mm, (origin_z+first[1]/scale)*mm)
+                for x, z in rest:
+                    path.lineTo((origin_x+x/scale)*mm, (origin_z+z/scale)*mm)
+                path.close()
+                canvas.drawPath(path, stroke=1, fill=0)
+            canvas.restoreState()
+
+        # Paint from far to near, so a roof behind the house stays behind its
+        # walls and the eaves cover the wall heads they hide from this side.
+        front_roofs = []
+        for layer in sorted(roof_layers, key=lambda row: row.nearness):
+            nearer_walls = [region for _floor, wall in facade.walls
+                            if min(toward_viewer * point[depth_axis] for point in wall_geometry(wall)[:2])
+                            > layer.nearness + 1.
+                            and (region := facade.wall_regions[str(wall["id"])]).intersects(layer.silhouette)]
+            if not nearer_walls:
+                front_roofs.append(layer)
+                continue
+            draw_roof(layer)
+            draw_mask(unary_union(nearer_walls))
         for _floor, wall in facade.walls:
             draw_region(facade.wall_regions[str(wall["id"])])
         if facade.wall_head_regions:
@@ -552,43 +636,9 @@ class ElevationGenerator(BaseGenerator):
                     canvas.restoreState()
                 inventory.append({"opening_id": opening_id, "floor_id": str(floor.floor_id),
                                   "host_wall_id": str(opening["host_wall_segment_id"])})
-        canvas.setLineWidth(.35 * mm)
-        seen = set()
-        for ax, az, bx, bz in roof:
-            key = tuple(sorted(((round(ax, 6), round(az, 6)), (round(bx, 6), round(bz, 6)))))
-            if key in seen or math.hypot(bx - ax, bz - az) <= 1e-6:
-                continue
-            seen.add(key)
-            canvas.line((origin_x + ax / scale) * mm, (origin_z + az / scale) * mm,
-                        (origin_x + bx / scale) * mm, (origin_z + bz / scale) * mm)
-        canvas.saveState()
-        canvas.setLineWidth(.13 * mm)
-        canvas.setStrokeGray(140 / 255)
-        for plane, surface in coverings:
-            hatch = make_roof_covering_hatch(surface["polygon"], str(plane.get("material") or ""),
-                surface["fall"], course_direction=surface["course"], model_per_paper_mm=scale)
-            if hatch is None:
-                continue
-            path = canvas.beginPath()
-            for a, b in roof_covering_segments(hatch):
-                if a.distance(b) <= 1e-7:
-                    continue
-                path.moveTo((origin_x + a.x / scale) * mm, (origin_z + a.y / scale) * mm)
-                path.lineTo((origin_x + b.x / scale) * mm, (origin_z + b.y / scale) * mm)
-            canvas.drawPath(path, stroke=1, fill=0)
-        canvas.restoreState()
-        canvas.saveState()
-        canvas.setStrokeGray(38 / 255)
+        for layer in front_roofs:
+            draw_roof(layer)
         canvas.setLineWidth(.25 * mm)
-        for face in fascia_faces:
-            path = canvas.beginPath()
-            first, *rest = face["polygon"]
-            path.moveTo((origin_x+first[0]/scale)*mm, (origin_z+first[1]/scale)*mm)
-            for x, z in rest:
-                path.lineTo((origin_x+x/scale)*mm, (origin_z+z/scale)*mm)
-            path.close()
-            canvas.drawPath(path, stroke=1, fill=0)
-        canvas.restoreState()
         if member_axes:
             self._text(canvas, 20, 260, ELEVATION_AXIS_LEGEND)
             canvas.saveState()
@@ -649,7 +699,8 @@ class ElevationGenerator(BaseGenerator):
         # Roof ridge datum when roof geometry extends above highest finished floor.
         if roof and floors and max_z > max(fl.level_z_mm for fl in floors) + 100.0:
             ridge_y = origin_z + max_z / scale
-            floor_end = origin_x + facade.width_mm / scale
+            # The roof may overhang the wall, so the label starts beyond whichever reaches further.
+            floor_end = origin_x + max(facade.width_mm, *(x for ax, _, bx, _ in roof for x in (ax, bx))) / scale
             canvas.saveState()
             canvas.setStrokeColorRGB(0.45, 0.52, 0.62)
             canvas.setLineWidth(0.11 * mm)

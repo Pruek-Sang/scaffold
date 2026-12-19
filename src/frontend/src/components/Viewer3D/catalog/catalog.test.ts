@@ -81,8 +81,10 @@ describe("catalogue house", () => {
         const middle = house.box.getCenter(new THREE.Vector3());
         expect(middle.x).toBeCloseTo(centre.x);
         // The frame reaches one metre further towards the street for the porch and steps.
-      expect(house.box.max.y - middle.y).toBeGreaterThan(0);
-      expect((house.box.min.y + 1 + house.box.max.y) / 2).toBeCloseTo(centre.y);
+        expect(house.box.max.y - middle.y).toBeGreaterThan(0);
+        expect((house.box.min.y + 1 + house.box.max.y) / 2).toBeCloseTo(
+          centre.y,
+        );
         let triangles = 0;
         house.root.traverse((part) => {
           if (!(part instanceof THREE.Mesh)) return;
