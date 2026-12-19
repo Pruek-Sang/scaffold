@@ -486,8 +486,8 @@ def _design(
                 roof = router.roof_underside(x, y)
                 end = (x, y, round(roof + thick + VENT_ABOVE_ROOF_M, 4))
                 router.pipes = [replace(pipe, points=list(pipe.points)) for pipe in saved]
-                if reason := router.blocked_by([(x, y, lane), end], vent_dn / 2000, "vent"):
-                    blocked = reason
+                if obstruction := router.blocked_by([(x, y, lane), end], vent_dn / 2000, "vent"):
+                    blocked = obstruction
                     continue
                 _overhead(router, "vent", main, foot, end, lane, rooms)
                 break

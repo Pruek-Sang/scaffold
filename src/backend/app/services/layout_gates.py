@@ -362,6 +362,35 @@ def viewer_problems(context: GateContext, scene: dict[str, Any], viewer: dict[st
     return []
 
 
+def preview_problems(context: GateContext, viewer: dict[str, Any], content: bytes, metadata: dict[str, Any]) -> list[str]:
+    """Verify actual images on the draft's issued A-12 pages before the active spec changes."""
+    from hashlib import sha256
+
+    import pymupdf
+
+    if context.run is None:
+        return ["No draft for the preview"]
+    floors = sorted(viewer["storeys"], key=lambda row: int(row["floor_number"]))
+    if metadata.get("preview_binding") != {
+        "project": str(context.project_id), "spec": str(context.spec_id),
+        "run": str(context.run.id), "sha256": sha256(content).hexdigest(),
+        "cut_storeys": [str(s["id"]) for s in floors],
+    }:
+        return ["The rendered A-12 preview is missing or belongs to another revision"]
+    layers, counts = viewer["layers"], metadata.get("coordination_counts") or {}
+    for key, layer in (("pipes_xyz", "xyz"), ("pipes_xy", "xy"), ("power", "power"), ("lighting", "lighting")):
+        if counts.get(key) != len(layers[layer]):
+            return [f"The A-12 preview differs from the viewer for {layer}"]
+    with pymupdf.open(stream=content, filetype="pdf") as pdf:
+        if pdf.page_count != metadata.get("sheet_count") or pdf.page_count < 4:
+            return ["Incomplete A-12 preview"]
+        for index, page in enumerate(pdf):
+            images = [image for image in page.get_image_info() if min(image["width"], image["height"]) >= 200]
+            if len(images) < (len(floors) if index == 0 else 1):
+                return [f"Missing rendered view on A-12 page {index + 1}"]
+    return []
+
+
 @register_gate("VIEWER")
 async def _viewer(db: AsyncSession, context: GateContext) -> list[str]:
     import json
@@ -369,9 +398,17 @@ async def _viewer(db: AsyncSession, context: GateContext) -> list[str]:
     from starlette.concurrency import run_in_threadpool
 
     from app.api.bim_lapin import _build_scene_for_run, _viewer_response
+    from app.services.package_bundles import _load_export_map
 
     if context.run is None:
         return ["No draft run for the viewer"]
     scene, _ = await _build_scene_for_run(db, context.run)
     response = await run_in_threadpool(_viewer_response, scene, context.run.project_id)
-    return viewer_problems(context, scene, json.loads(bytes(response.body)))
+    viewer = json.loads(bytes(response.body))
+    if problems := viewer_problems(context, scene, viewer):
+        return problems
+    preview = (await _load_export_map(db, context.run.id)).get("A-12")
+    if preview is None or preview.project_id != context.project_id or preview.design_run_id != context.run.id:
+        return ["Missing A-12 preview for this draft"]
+    return await run_in_threadpool(preview_problems, context, viewer, bytes(preview.content or b""),
+                                   preview.export_metadata or {})

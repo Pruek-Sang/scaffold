@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from hashlib import sha256
 import io
 import math
 from typing import Any
@@ -495,6 +496,11 @@ class Arch3DSheetsGenerator(BaseGenerator):
                 "sheet_ids": ["A-12/1", *(["A-12/2"] if stairs else []), "A-12/3", "A-12/4", "A-12/5"],
                 "coordination_views": list(COORDINATION_VIEWS),
                 "coordination_counts": counts,
+                "preview_binding": {
+                    "project": str(input_data.project_id), "spec": resolved_spec_id,
+                    "run": str(input_data.design_run_id), "sha256": sha256(content).hexdigest(),
+                    "cut_storeys": [str(st.get("id") or "") for st in cut_storeys],
+                },
                 "has_stair_diagram": bool(stairs),
                 "source_status": "preliminary",
                 "source_data_contract": {
