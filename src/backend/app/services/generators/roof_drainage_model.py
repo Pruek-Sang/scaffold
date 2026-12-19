@@ -505,8 +505,14 @@ def validate_roof_drainage_layout(plane: dict[str, Any]) -> RoofDrainageLayout |
         if offset:
             # Both parallel lines are candidates. Only the one outside the roof can hold a gutter.
             parallel = [edge.parallel_offset(offset, side) for edge in eaves for side in ("left", "right")]
-            if not any(edge.buffer(GEOMETRY_EPSILON_MM).covers(line) for edge in parallel
-                       if not roof_area.intersects(edge)):
+            # Validate the installed span. A full offset construction line may extend
+            # across the adjoining roof beyond the cut end of a valley mitre.
+            from app.services.calculators.roof_geometry import DECLARED_HIP_SOLVER_ID
+
+            hip = solved.get("solver_id") == DECLARED_HIP_SOLVER_ID and len(solved["faces"]) == 6
+            if roof_area.intersects(line) or not any(
+                    edge.buffer(GEOMETRY_EPSILON_MM).covers(line) for edge in parallel
+                    if hip or not roof_area.intersects(edge)):
                 fail(f"gutters[{i}].points_mm", "gutter is not parallel to a real source eave at its offset")
         elif not any(edge.buffer(GEOMETRY_EPSILON_MM).covers(line) for edge in eaves):
             fail(f"gutters[{i}].points_mm", "gutter does not follow a real source eave")

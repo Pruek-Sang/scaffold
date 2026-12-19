@@ -2671,7 +2671,7 @@ def compile_bim_3d_scene(
         "site_pad": site_pad,
         **({"civil_takeoff_summary": takeoff_summary} if takeoff_summary else {}),
     }
-    if arch.get("roof_draft_design_basis"):
+    if arch.get("roof_draft_design_basis") or arch.get("hip_drainage_rule"):
         from .roof_details import roof_details
 
         scene["roof_details"] = roof_details(arch)

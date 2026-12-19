@@ -266,7 +266,7 @@ def _scope(data: GeneratorInput, source: list[dict[str, Any]]) -> list[dict[str,
                         "REVIEW", length, "m")
                     if fascia:
                         rows[-1]["comparison"] = fascia
-        if draft:
+        if draft or geometry.get("hip_drainage_rule"):
             from app.services.calculators.roof_drainage_draft import without_verified_eave_drainage
 
             without_verified_eave_drainage(geometry)
@@ -309,7 +309,7 @@ def _scope(data: GeneratorInput, source: list[dict[str, Any]]) -> list[dict[str,
                                 "แนวสามมิติจากแบบร่าง รอตรวจข้อต่อ วิธีติดตั้งและจุดระบายก่อนสั่งซื้อ",
                                 "REVIEW", round(length / 1000, 3), "m")
             types.add("roof_drainage")
-            if not draft["unresolved"]:
+            if draft and not draft["unresolved"]:
                 types.add("roof_framing")
                 if all(p["properties"]["draft_design"]["footprint"]["corners_mm"] for p in anc["roof_planes"]):
                     types.add("soffit")

@@ -62,6 +62,14 @@ def propose_eave_drainage(
             raise ValueError(f"Face {face_id} needs exactly one source eave for this draft method")
         outlet, diameter, *rest = outlets[face_id]
         gutter_id, outlet_id = f"G-{face_id}", f"DP-{face_id}"
+        if len(rest) == 2:
+            from app.services.calculators.roof_draft_drainage import GUTTER_OFFSET, HIP_RULE, hip_span
+
+            if rest != [GUTTER_OFFSET, HIP_RULE]:
+                raise ValueError("Unknown hip gutter end treatment")
+            start, end, _ = hip_span(solved, face)
+            edges = [[start[:2], end[:2]]]
+            rest.pop()
         if len(rest) > 1 or (rest and (type(rest[0]) not in (int, float) or rest[0] <= 0)):
             raise ValueError("Expected one positive eave offset in mm")
         offset = rest[0] if rest else 0
@@ -133,6 +141,21 @@ def without_verified_eave_drainage(snapshot: dict[str, Any]) -> dict[str, Any]:
     from app.services.calculators.roof_draft_design import without_verified_draft_design
 
     snapshot = without_verified_draft_design(snapshot)
+    from app.services.calculators.roof_draft_drainage import HIP_RULE, hip_declaration
+
+    declarations = snapshot.get(KEY)
+    hip_outlets = isinstance(declarations, dict) and any(
+        isinstance(row, (list, tuple)) and len(row) == 4 and row[-1] == HIP_RULE
+        for data in declarations.values() if isinstance(data, dict) and isinstance(data.get("outlets"), dict)
+        for row in data["outlets"].values()
+    )
+    if "hip_drainage_rule" in snapshot or hip_outlets:
+
+        roof, = snapshot["ancillary_geometry"]["roof_planes"]
+        if (snapshot.get("hip_drainage_rule") != HIP_RULE
+                or snapshot.get(KEY) != {roof["id"]: hip_declaration(roof)}):
+            raise ValueError("HIP gutter design differs from source faces or falls")
+        snapshot = {key: value for key, value in snapshot.items() if key != "hip_drainage_rule"}
     if KEY not in snapshot:
         return snapshot
     source = deepcopy(snapshot)

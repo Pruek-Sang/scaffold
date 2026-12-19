@@ -946,6 +946,11 @@ async def execute_design_run(
                 architecture_snapshot, pilot_config["pilot_area_ledger"]
             )
             architecture_snapshot = with_draft_gutters(architecture_snapshot, draft)
+        elif ((architecture_snapshot.get("pilot_layout") or {}).get("archetype_id") == "SC-2F-HIP"
+              and architecture_snapshot["pilot_layout"].get("frame_study") == "fixed-frame-1217-v1"):
+            from app.services.calculators.roof_draft_drainage import with_hip_gutters
+
+            architecture_snapshot = with_hip_gutters(architecture_snapshot)
         existing_roof_planes = architecture_snapshot.get("ancillary_geometry", {}).get("roof_planes", [])
         existing_rp_props = (
             existing_roof_planes[0].get("properties") or {}

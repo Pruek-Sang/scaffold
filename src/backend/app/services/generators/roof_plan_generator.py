@@ -1006,6 +1006,9 @@ class RoofPlanGenerator(BaseGenerator):
                 (*roof.gaps, *solved["gaps"]), hydraulics, frame_reports.get(str(roof.roof_plane_id))
             ):
                 label = humanize_warning(gap, exact=True)
+                if (gap == "ROOF_DRAINAGE_NEEDS_ENGINEER_INPUT" and hydraulics is not None
+                        and hydraulics.conveyance is not None):
+                    label = "รางและท่อฝนเป็นแบบร่าง รอทวนฝนท้องถิ่น จุดยึด ทางล้น และกำลังรับน้ำปลายทาง"
                 if label != gap:
                     gaps.append(label)
                 # Retain the exact visible source phrase used to compare PDF with CAD.

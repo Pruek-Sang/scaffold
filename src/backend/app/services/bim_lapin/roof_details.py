@@ -12,7 +12,7 @@ from app.services.calculators.roof_drainage_draft import without_verified_eave_d
 
 def roof_details(geometry: dict[str, Any]) -> list[dict[str, Any]]:
     """Convert mm to WCS metres once. Profiles are envelopes, not fabricated steel shapes."""
-    if KEY not in geometry:
+    if KEY not in geometry and "hip_drainage_rule" not in geometry:
         return []
     without_verified_eave_drainage(geometry)
     parts: list[dict[str, Any]] = []

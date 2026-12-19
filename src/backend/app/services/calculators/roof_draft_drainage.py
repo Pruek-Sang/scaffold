@@ -59,8 +59,79 @@ def _face_eave(face: dict[str, Any], eaves: list[Any]) -> tuple[list[float], lis
     return rows[0][0], rows[0][1]
 
 
+HIP_RULE = "hip_six_eaves/1"
+
+
+def hip_span(solved: dict[str, Any], face: dict[str, Any]) -> tuple[list[float], list[float], bool]:
+    """Cut the two high ends at the valley mitre and separate the two rear outlets.
+
+    The declared L solver numbers faces by adjacency before reflection. Find the
+    common vertex geometrically rather than treating world X as the parking hand.
+    """
+    from app.services.calculators.roof_geometry import DECLARED_HIP_SOLVER_ID
+
+    if solved.get("solver_id") != DECLARED_HIP_SOLVER_ID or len(solved["faces"]) != 6:
+        raise DraftRoofError("Expected six faces from the declared L hip solver")
+    key = face["id"]
+    neighbour = {"F1": "F2", "F2": "F3", "F3": "F2", "F4": "F3", "F5": "F4", "F6": "F1"}[key]
+    adjacent, = [f for f in solved["faces"] if f["id"] == neighbour]
+    adjacent_edge = _face_eave(adjacent, solved["eaves"])
+    a, b = _face_eave(face, solved["eaves"])
+    if (a in adjacent_edge) == (b in adjacent_edge):
+        raise DraftRoofError("Ambiguous low end of a hip eave")
+    low_first = a in adjacent_edge
+    low_trim = 100.0 if key in ("F2", "F3") else 0.0
+    high_trim = GUTTER_OFFSET if key in ("F5", "F6") else 0.0
+    first, last = (low_trim, high_trim) if low_first else (high_trim, low_trim)
+    length = math.dist(a, b)
+    if length <= first + last + 200:
+        raise DraftRoofError("Not enough eave for two bracket stations")
+    direction = [(b[i] - a[i]) / length for i in (0, 1)]
+    return ([a[i] + direction[i] * first for i in (0, 1)] + [a[2]],
+            [b[i] - direction[i] * last for i in (0, 1)] + [b[2]], low_first)
+
+
+def hip_declaration(roof: dict[str, Any]) -> dict[str, Any]:
+    """Route the leaders outside the occupied L and away from the open terrace."""
+    from shapely.geometry import LineString, Polygon
+
+    solved = roof["properties"]["solved_geometry"]
+    footprint = Polygon(solved["inputs"]["footprint_mm"])
+    if not footprint.is_valid or len(solved["eaves"]) != 6:
+        raise DraftRoofError("Invalid support polygon or eave count")
+    declaration = eave_end_declaration(roof, (0., 0.), [], 100., hip=True)
+    net = declaration["hydraulics"]["conveyance"]
+    paths = [LineString([p[:2] for p in run["points_mm"]]) for run in net["run_paths"]
+             if run["id"].endswith("-B")]
+    if (len(paths) != 6 or any(path.distance(footprint) < 100. for path in paths)
+            or any(a.distance(b) <= 100. for i, a in enumerate(paths) for b in paths[:i])):
+        raise DraftRoofError("Rainwater paths overlap or enter the building footprint")
+    return declaration
+
+
+def with_hip_gutters(snapshot: dict[str, Any]) -> dict[str, Any]:
+    from app.services.calculators.roof_drainage_draft import KEY, freeze_eave_drainage
+    from app.services.calculators.roof_geometry import DECLARED_HIP_SOLVER_ID
+
+    roofs = snapshot["ancillary_geometry"]["roof_planes"]
+    if len(roofs) != 1 or KEY in snapshot:
+        return snapshot
+    roof = roofs[0]
+    props = roof.get("properties") or {}
+    solved = props.get("solved_geometry") or {}
+    if (roof.get("source") != "ai" or roof.get("status") != "preliminary" or roof.get("design_run_id") is not None
+            or solved.get("solver_id") != DECLARED_HIP_SOLVER_ID or len(solved["faces"]) != 6
+            or {"drainage_layout", "drainage_hydraulics", "downspout_positions", "drainage_type"} & props.keys()
+            or roof.get("downspout_positions")):
+        return snapshot
+    result = freeze_eave_drainage(snapshot, {roof["id"]: hip_declaration(roof)})
+    result["hip_drainage_rule"] = HIP_RULE
+    return result
+
+
 def eave_end_declaration(
     roof: dict[str, Any], away_from: tuple[float, float], columns: list[dict[str, Any]], diameter_mm: float,
+    *, hip: bool = False,
 ) -> dict[str, Any]:
     """Select one outlet at the free end of every gutter and route it to a pit clear of the footing."""
     solved, trim = roof["properties"]["solved_geometry"], roof["properties"]["edge_trim"]
@@ -78,10 +149,14 @@ def eave_end_declaration(
     capacities = []
     for face in solved["faces"]:
         identity = str(face["id"])
-        start, end = _face_eave(face, solved["eaves"])
+        raw = _face_eave(face, solved["eaves"])
         fx, fy = face["fall_direction_xy"]
-        ends = sorted(([p[0], p[1]] for p in (start, end)), key=lambda p: -math.dist(p, away_from))
-        near, far = ends
+        if hip:
+            start, end, low_first = hip_span(solved, face)
+            near, far = (start[:2], end[:2]) if low_first else (end[:2], start[:2])
+        else:
+            start, end = raw
+            near, far = sorted(([p[0], p[1]] for p in raw), key=lambda p: -math.dist(p, away_from))
         outlet = [round(near[0] + fx * GUTTER_OFFSET, 3), round(near[1] + fy * GUTTER_OFFSET, 3)]
         outlets[identity] = [outlet, diameter_mm, GUTTER_OFFSET]
         length = math.dist(near, far)
@@ -89,12 +164,20 @@ def eave_end_declaration(
         low = round(high - length * GUTTER_FALL - 0.1, 3)
         gid, oid = f"G-{identity}", f"DP-{identity}"
         drop, shoe, pit = f"RW-{identity}-A", f"RW-{identity}-B", f"RAIN-PIT-{roof['plane_label']}-{identity}"
-        column = min(columns, key=lambda c: (math.dist((c["x_mm"], c["y_mm"]), outlet), c["id"]))
-        centre = (column["x_mm"], column["y_mm"])
         along = [(near[i] - far[i]) / length for i in (0, 1)]
-        if math.dist(centre, outlet) > NECK_REACH:
-            # Swan neck under the eave back to the outer face of the corner column.
+        if hip:
+            # Wall support locations and shoes are proposals, never verified anchors.
+            corner = min(solved["inputs"]["footprint_mm"], key=lambda p: math.dist(outlet, p))
+            centre = (float(corner[0]), float(corner[1]))
+            if identity not in ("F5", "F6"):
+                along = [fx, fy]
+            side = 250.0
+        else:
+            column = min(columns, key=lambda c: (math.dist((c["x_mm"], c["y_mm"]), outlet), c["id"]))
+            centre = (column["x_mm"], column["y_mm"])
             side = column["width_mm"] / 2 + WALL_GAP
+        if math.dist(centre, outlet) > NECK_REACH:
+            # Swan neck under the eave back to the exterior support line.
             wall = [round(centre[i] + along[i] * side, 3) for i in (0, 1)]
             bottom = round(start[2] - trim["fascia_drop_mm"] - diameter_mm * 0.6, 3)
             neck = round(bottom - math.dist(outlet, wall), 3)
@@ -106,11 +189,11 @@ def eave_end_declaration(
             bottom, away = SHOE_Z, [fx, fy]
             path = [[*outlet, bottom]]
         foot = path[-1]
-        reach = PIT_DISTANCE - sum((foot[i] - centre[i]) * away[i] for i in (0, 1))
+        reach = (1400.0 if hip else PIT_DISTANCE) - sum((foot[i] - centre[i]) * away[i] for i in (0, 1))
         target = [round(foot[0] + away[0] * reach, 3), round(foot[1] + away[1] * reach, 3), PIT_Z]
         path.append(target)
         step = math.ceil((length - 200.0) / BRACKET_SPACING)
-        key = tuple(sorted((round(p[0], 3), round(p[1], 3)) for p in (start, end)))
+        key = tuple(sorted((round(p[0], 3), round(p[1], 3)) for p in raw))
         capacities.append({"outlet_id": oid, "capacity_lpm": _outlet_capacity(diameter_mm),
                            "capacity_ref": f"Weir at a {diameter_mm:g} mm outlet, {FLOW_DEPTH:g} mm head, C 1.67; draft"})
         net["gutter_ratings"].append({"id": gid, "capacity_lpm": gutter, "capacity_ref": gutter_ref})
@@ -136,6 +219,9 @@ def eave_end_declaration(
             "maximum_spacing_mm": BRACKET_SPACING, "maximum_end_mm": 100.0,
             "points_mm": [[*(round(start[k] + (end[k] - start[k]) * (100.0 + (length - 200.0) * i / step) / length, 6)
                              for k in (0, 1)), round(start[2] - 50.0, 3)] for i in range(step + 1)]})
+    if hip:
+        for row in outlets.values():
+            row.append(HIP_RULE)
     return {
         "schema": "scaffold.roof_eave_drainage_draft/1", "outlets": outlets,
         "hydraulics": {

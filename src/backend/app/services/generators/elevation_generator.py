@@ -309,7 +309,7 @@ class ElevationGenerator(BaseGenerator):
             "FASCIA_ASSEMBLY_MISSING": "เชิงชาย: รอระบุขนาดและรายละเอียดหน้าตัดเชิงชาย (Fascia assembly)",
             "ROOF_EDGE_ASSEMBLY_PRELIMINARY": "เชิงชายและฝ้าชายคา: ข้อมูลเบื้องต้น รอยืนยันการยึดและรายการ BOQ (Fascia preliminary)",
             "ROOF_STRUCTURE_NEEDS_ENGINEER_INPUT": "โครงสร้างหลังคา: รอวิศวกรคำนวณและลงนามรับรอง (Roof structure needs engineer input)",
-            "ROOF_DRAINAGE_NEEDS_ENGINEER_INPUT": "ระบบระบายน้ำหลังคา: รอวิศวกรกำหนดรางน้ำและท่อระบาย (Roof drainage needs engineer input)",
+            "ROOF_DRAINAGE_NEEDS_ENGINEER_INPUT": "รอวิศวกรยืนยันราง ท่อฝนและจุดระบายปลายทาง (Roof drainage needs engineer input)",
             "ROOF_FOOTPRINT_ENVELOPE_NEEDS_ENGINEER_INPUT": "กรอบหลังคาและจุดรับน้ำหนัก: รอวิศวกรตรวจสอบ (Roof footprint/support)",
             "SOFFIT_ASSEMBLY_NEEDS_ENGINEER_INPUT": "ฝ้าชายคา: รอกำหนดรายละเอียดวัสดุฝ้าและโครงคร่าว (Soffit assembly)",
         }
