@@ -5,6 +5,9 @@
       "count": 306,
       "inventory": "85d0e36352220e782b61775ba34c098de37f6d629868635a4d90156bb655cdce",
       "additions": [
+        "tests/api/test_brief_configuration.py::test_hip_fixed_frame_states_its_draft_road_and_never_replaces_a_declared_one",
+        "tests/unit/test_electrical_placement_model.py::test_a_pier_too_narrow_for_a_switch_plate_is_never_used[left]",
+        "tests/unit/test_electrical_placement_model.py::test_a_pier_too_narrow_for_a_switch_plate_is_never_used[right]",
         "tests/api/test_brief_run_replay.py::test_public_book_sql_round_trip_isolated_in_rollback",
         "tests/unit/test_electrical_placement_model.py::test_front_room_switch_gets_a_wall_before_the_outlets_take_it[left]",
         "tests/unit/test_electrical_placement_model.py::test_front_room_switch_gets_a_wall_before_the_outlets_take_it[right]",
