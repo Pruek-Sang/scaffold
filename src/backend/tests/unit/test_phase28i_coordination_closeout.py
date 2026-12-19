@@ -341,3 +341,18 @@ def test_malformed_slope_is_never_a_positive_grade():
     assert _slope_percent("1:100") == _slope_percent("1%") == 1
     for value in (True, 1, [], {}, "1:0", "1:2:3"):
         assert _slope_percent(value) is None
+
+
+def test_pipe_quantities_use_one_floor_per_axis_and_skip_legacy_projections():
+    from app.services.generators.pipe_quantities import route_quantities
+
+    riser = dict(segment_id="s1", system="supply", floor=None, from_floor=2, to_floor=1,
+                 length_basis="source_xyz_centerline", diameter_mm=32, length_m=3.012, missing_z=0, slope=None)
+    branch = dict(riser, segment_id="s2", floor=1, from_floor=None, to_floor=None, length_m=2.3)
+    register = {"designed_terminal": {"revision": 1}, "rows": [riser, branch]}
+    assert route_quantities(register) == {(1, "supply", 32, "—"): (2, 5.312)}
+    assert route_quantities({"rows": [dict(branch, length_basis="plan_projection_only")]}) == {}
+    for change in ({"segment_id": "s1"}, {"missing_z": 1}, {"length_basis": "schematic_riser"},
+                   {"length_m": None}, {"length_m": float("nan")}, {"length_m": -1}, {"floor": None}):
+        with pytest.raises(ValueError):
+            route_quantities(dict(register, rows=[riser, dict(branch, **change)]))
