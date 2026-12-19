@@ -596,6 +596,15 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             assert cells[9].hyperlink.target == rate["url"] and cells[7].value == rate["vat"]
         by_id = {r["quantity_evidence_id"]: r for r in calculations["boq"]["items"]}
         links = list(book["เทียบแถว 2570"].values)[4:]
+        structural = load_workbook(io.BytesIO(files["BOQ-CONC"]), data_only=True)
+        structural_rows = [row for item, row in zip(review["pending"], links, strict=True)
+                           if item["discipline"] in ("civil", "structural")]
+        assert len(structural_rows) == (11 if case.startswith("hip") else 10)
+        assert list(structural["เทียบแถว 2570"].values)[4:] == structural_rows
+        structural_codes = {key for row in structural_rows for key in row[3].splitlines()}
+        assert {row[0]: row for row in list(structural["อัตรารัฐ 2570"].values)[4:]} == {
+            code: tuple(c.value for c in printed[code]) for code in structural_codes
+        }
         steel = Decimal(0)
         for item, row in zip(review["pending"], links, strict=True):
             codes = matches.get(item["ref"], [])
