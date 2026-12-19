@@ -1,0 +1,204 @@
+"""Designed pipe routes, checked by a sampling measurement that shares no code with the design."""
+from copy import deepcopy
+from dataclasses import replace
+
+import pytest
+
+from app.services.bim_lapin.pipe_route_review import review_routes
+from app.services.generators.sanitary_route_model import (
+    SanitaryFixture,
+    SanitaryNode,
+    SanitaryRouteModel,
+    SanitarySegment,
+)
+from app.services.mep_materializer import _grade_review, _sanitary_segment_geometry
+from app.services.pipe_review import pipe_problems
+from app.services.sanitary_route_design import VERSION, design_routes
+from tests.helpers.pipe_truth import check_pipes
+
+
+def _house():
+    """One wet room of 3 x 2.5 m in a 6 x 5 m frame, with every body the pipes must avoid."""
+    corners = [(1.0, 1.0), (7.0, 1.0), (7.0, 6.0), (1.0, 6.0)]
+    sides = list(zip(corners, corners[1:] + corners[:1], strict=True))
+    ring = [list(p) for p in corners]
+    room = [[1.0, 1.0], [4.0, 1.0], [4.0, 3.5], [1.0, 3.5]]
+    post = {"width_m": 0.2, "depth_m": 0.2}
+    walls = [*sides, ((4.0, 1.0), (4.0, 3.5)), ((1.0, 3.5), (4.0, 3.5))]
+    middle = ((1.0, 2.2), (7.0, 2.2))
+    beam = {"width_m": 0.2, "depth_m": 0.35, "top_z_m": 0.35}
+    return {
+        "storeys": [{"id": "F1", "elevation_m": 0.5, "storey_height_m": 2.8}],
+        "lineage": {"design_run_id": "run"},
+        "beams": [{"id": f"GB{i}", "start_m": a, "end_m": b, **beam} for i, (a, b) in enumerate([*sides, middle])],
+        "roof_tie_beams": [{"id": f"RB{i}", "start_m": a, "end_m": b, "width_m": 0.15, "depth_m": 0.3, "top_z_m": 3.4}
+                           for i, (a, b) in enumerate([*sides, middle])],
+        "slabs": [{"id": "S1", "exterior_m": ring, "holes_m": [], "z_top_m": 0.5, "thickness_m": 0.15}],
+        "ceilings": [{"id": "C1", "exterior_m": room, "holes_m": [], "z_top_m": 3.1, "thickness_m": 0.02}],
+        "columns": [{"id": f"C{i}", "x_m": x, "y_m": y, **post, "z_bottom_m": 0.5, "height_m": 2.6}
+                    for i, (x, y) in enumerate(corners)],
+        "pedestals": [{"id": f"P{i}", "x_m": x, "y_m": y, **post, "z_bottom_m": -0.5, "height_m": 1.0}
+                      for i, (x, y) in enumerate(corners)],
+        "foundations": [{"id": f"F{i}", "center_m": [x, y], "width_m": 0.9, "length_m": 0.9, "depth_m": 0.25,
+                         "top_z_m": -0.5} for i, (x, y) in enumerate(corners)],
+        "king_posts": [{"id": f"K{i}", "x_m": x, "y_m": y, **post, "z_bottom_m": 3.4, "z_top_m": 4.4}
+                       for i, (x, y) in enumerate(corners)],
+        "roof_planes": [{"id": "R1", "polygon_m": [[0, 0], [8, 0], [8, 7], [0, 7]], "normal": [0, 0, 1],
+                         "vertices_wcs_m": [[0, 0, 4.5], [8, 0, 4.5], [8, 7, 4.5], [0, 7, 4.5]], "thickness_m": 0.05,
+                         "eave_z_m": 4.5, "ridge_z_m": 4.5}],
+        "walls": [{"id": f"W{i}", "start_m": a, "end_m": b, "thickness_m": 0.1} for i, (a, b) in enumerate(walls)],
+        "openings": [{"id": "D1", "host_wall_id": "W5", "center_m": [3.4, 3.5], "angle_deg": 0.0, "width_m": 0.8,
+                      "z_bottom_m": 0.5, "height_m": 2.0}],
+        "spaces": [{"id": "space", "floor_id": "F1", "polygon_m": room}],
+    }
+
+
+def _draft():
+    """The plan draft: every fixture runs to one stack and no point has a level."""
+    places = [("WC", "water_closet", 1.5, 1.8, 100, 20), ("LAV", "lavatory", 2.4, 1.4, 50, 20),
+              ("FD", "floor_drain", 2.9, 2.9, 50, 0)]
+    common = {"source_status": "derived_preliminary", "floor_number": 1}
+    fixtures = [SanitaryFixture(
+        fixture_id=key, fixture_type=kind, label=key, room_id="R", room_name="Bath", x_m=x, y_m=y,
+        drain_diameter_mm=drain, supply_diameter_mm=supply, vent_diameter_mm=50, dfu=1, wsfu=1,
+        slope_label="1:50" if drain == 50 else "1:100", **common) for key, kind, x, y, drain, supply in places]
+    ends = {"main_stack": (1.5, 2.8), "vent_to_roof": (1.5, 3.2), "water_supply": (4.6, 2.9), "septic_tank": (0.2, 2.8),
+            "cleanout": (1.2, 2.6)}
+    nodes = [SanitaryNode(kind, kind, kind, x, y, 1, "derived_preliminary") for kind, (x, y) in ends.items()]
+
+    def pipe(key, system, points, size, slope=None, direction="toward main stack", owner=None):
+        return SanitarySegment(key, system, key, points, size, slope, direction, "PVC", owner,
+                               "derived_preliminary", floor_number=1)
+
+    segments = []
+    for index, fixture in enumerate(fixtures, 1):
+        start, stack = (fixture.x_m, fixture.y_m), ends["main_stack"]
+        system = "soil" if fixture.drain_diameter_mm == 100 else "drain"
+        segments.append(pipe(f"{system.upper()}-0{index}", system, [start, (start[0], stack[1]), stack],
+                             fixture.drain_diameter_mm, fixture.slope_label, owner=fixture.fixture_id))
+        vent, supply = ends["vent_to_roof"], ends["water_supply"]
+        segments.append(pipe(f"VENT-0{index}", "vent", [start, (start[0], vent[1]), vent], 50,
+                             direction="vent to roof", owner=fixture.fixture_id))
+        if fixture.supply_diameter_mm:
+            segments.append(pipe(f"SUPPLY-0{index}", "supply", [supply, (start[0], supply[1]), start], 20,
+                                 direction="to fixture", owner=fixture.fixture_id))
+    segments.append(pipe("STACK-OUT-01", "soil", [ends["main_stack"], ends["septic_tank"]], 100, "1:100",
+                         "toward septic/tank"))
+    return SanitaryRouteModel("scaffold.sanitary_route_model/1", "derived_preliminary", [], fixtures, nodes, segments, [])
+
+
+def _scene(house, model):
+    pipes = [{"id": s.segment_id, "dn_mm": s.diameter_mm, "system": s.system_class,
+              "points": [(x, y, z) for (x, y), z in zip(s.points, s.elevations_m, strict=True)]} for s in model.segments]
+    scene = {**house, "sanitary": {"pipes": pipes, "missing_z": 0, "schematic_ids": [], "model_hash": "h"}}
+    scene["pipe_route_review"] = review_routes(scene, None)
+    return scene
+
+
+@pytest.fixture(scope="module")
+def designed():
+    draft = _draft()
+    model = design_routes(draft, _house())
+    assert model is not draft and all(s.elevations_m for s in model.segments), model.source_notes
+    return model
+
+
+def test_every_route_gets_a_height_and_clears_the_house(designed):
+    scene = _scene(_house(), designed)
+    facts, review = check_pipes(scene), scene["pipe_route_review"]
+    assert facts["overlaps"] == [] and review["clashes"] == []
+    assert review["pipe_pairs"] == {"expected": facts["pairs"], "tested": facts["pairs"]}
+    assert review["joints"] and {row["category"] for row in review["penetrations"]} == {
+        "slabs", "ceilings", "roof_planes"}
+    assert pipe_problems(scene, scene) == ([], [])
+
+
+def test_drains_keep_their_grade_and_branches_join_one_main(designed):
+    segments = {s.segment_id: s for s in designed.segments}
+    assert {"STACK-OUT-01", "VENT-MAIN-01", "SUPPLY-MAIN-01"} == {
+        key for key, s in segments.items() if s.fixture_id is None}
+    for segment in segments.values():
+        points, length, basis = _sanitary_segment_geometry(segment)
+        assert basis == "source_xyz_centerline" and length > 0
+        assert segment.source_ref["route_design"]["version"] == VERSION
+        if segment.system_class in {"soil", "drain"}:
+            assert _grade_review(segment, points, basis) == "consistent", segment.segment_id
+    assert len({s.display_id for s in segments.values()}) == len(segments) and all(
+        s.display_id for s in segments.values())
+
+
+def test_the_same_source_gives_the_same_routes(designed):
+    again = design_routes(_draft(), _house())
+    assert again.to_payload()["model_hash"] == designed.to_payload()["model_hash"]
+
+
+def test_supplied_and_two_storey_routes_are_never_changed():
+    draft = _draft()
+    supplied = replace(draft, segments=[replace(draft.segments[0], source_status="source"), *draft.segments[1:]])
+    leveled = replace(draft, segments=[
+        replace(draft.segments[0], elevations_m=[0.0] * len(draft.segments[0].points)), *draft.segments[1:]])
+    for model in (supplied, leveled):
+        assert design_routes(model, _house()) is model
+    tall = _house()
+    tall["storeys"] = tall["storeys"] * 2
+    assert design_routes(draft, tall) is draft
+
+
+def test_a_house_without_a_clear_path_keeps_its_draft_and_says_why():
+    house = _house()
+    house["foundations"].append(
+        {"id": "block", "center_m": [1.0, 2.8], "width_m": 0.6, "length_m": 3.0, "depth_m": 3.0, "top_z_m": 0.3})
+    draft = _draft()
+    model = design_routes(draft, house)
+    assert model.segments == draft.segments
+    assert "not designed" in model.source_notes[-1]
+
+
+def _moved(scene, key, change):
+    moved = deepcopy(scene)
+    pipe = next(p for p in moved["sanitary"]["pipes"] if p["id"] == key)
+    pipe["points"] = change(pipe["points"])
+    moved["pipe_route_review"] = review_routes(moved, None)
+    return moved
+
+
+def test_a_pipe_inside_a_beam_and_a_second_crossing_are_named(designed):
+    scene = _scene(_house(), designed)
+    # A lane through the tie beams: both lie at the same level.
+    beam = _moved(scene, "SUPPLY-MAIN-01", lambda p: [(x, y, 3.25) for x, y, _ in p])
+    problems, _ = pipe_problems(beam, scene)
+    assert any("SUPPLY-MAIN-01" in text and "roof_tie_beams" in text for text in problems), problems
+    assert check_pipes(beam)["overlaps"]
+    # Two joined pipes that also meet away from their joint must not hide behind the joint.
+    crossing = deepcopy(scene)
+    crossing["sanitary"]["pipes"] = [
+        {"id": "A", "dn_mm": 50, "points": [(2.0, 4.5, 2.0), (5.0, 4.5, 2.0)]},
+        {"id": "B", "dn_mm": 50, "points": [(2.0, 4.5, 2.0), (2.0, 5.0, 2.0), (3.0, 5.0, 2.0), (3.0, 4.0, 2.0)]}]
+    review = review_routes(crossing, None)
+    assert len(review["joints"]) == 1
+    clash = review["clashes"][0]
+    assert (clash["pipe_id"], clash["leg"], clash["other_pipe_id"], clash["other_leg"]) == ("A", 0, "B", 2)
+    assert len(check_pipes(crossing)["overlaps"]) == 1
+
+
+@pytest.mark.parametrize("lost", ["pair", "solid", "height", "pipe", "hash"])
+def test_lost_route_evidence_is_a_failure(designed, lost):
+    scene = _scene(_house(), designed)
+    source, review = deepcopy(scene), scene["pipe_route_review"]
+    if lost == "pair":
+        review["pipe_pairs"]["tested"] -= 1
+    elif lost == "solid":
+        review["leg_solid_tests"]["tested"] -= 1
+    elif lost == "height":
+        scene["sanitary"]["missing_z"] = 1
+    elif lost == "pipe":
+        scene["sanitary"]["pipes"].pop()
+    else:
+        review["source_model_hash"] = "other"
+    assert pipe_problems(scene, source)[0]
+
+
+def test_a_run_that_lost_its_designed_routes_fails(designed):
+    source = _scene(_house(), designed)
+    scene = {key: value for key, value in source.items() if key != "pipe_route_review"}
+    assert pipe_problems(scene, source)[0]

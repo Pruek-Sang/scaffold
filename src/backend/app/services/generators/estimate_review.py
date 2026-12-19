@@ -243,8 +243,9 @@ def _scope(data: GeneratorInput, source: list[dict[str, Any]]) -> list[dict[str,
         reason = ("เส้นสัญลักษณ์ ไม่มีความยาวสำหรับสั่งซื้อ" if schematic
                   else "ระยะฉายในแปลน ต้องตรวจระดับและความลาด" if basis == "plan_projection_only" or missing
                   else "ตรวจปริมาณติดตั้งกับรายการซื้อและข้อต่อ")
-        add(str(route.get("segment_id") or ""), "ท่อสุขาภิบาล", reason,
-            "UNMEASURED" if missing or basis != "source_xyz_centerline" else "REVIEW")
+        measured = basis == "source_xyz_centerline" and not missing
+        add(str(route.get("segment_id") or ""), "ท่อสุขาภิบาล", reason, "REVIEW" if measured else "UNMEASURED",
+            route.get("length_m") if measured else None, "m" if measured else None)
     if routes:
         for kind, label in (("pipe_fitting", "ข้อต่อท่อ"), ("pipe_support", "อุปกรณ์แขวนท่อ")):
             if kind not in types:

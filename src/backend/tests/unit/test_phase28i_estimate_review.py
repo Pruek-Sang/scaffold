@@ -841,6 +841,19 @@ def test_schematic_riser_cannot_be_a_measured_axis_or_plan_quantity():
     assert "สัญลักษณ์" in row["reason"]
 
 
+def test_measured_pipe_length_is_listed_without_a_price():
+    from app.services.generators.estimate_review import _scope
+
+    data = sample()
+    data.calc_results["sanitary"]["route_measurements"].update(rows=[
+        dict(segment_id="P1", missing_z=0, length_m=4.25, length_basis="source_xyz_centerline"),
+        dict(segment_id="P2", missing_z=1, length_m=4.25, length_basis="plan_projection_only")])
+    rows = {row["ref"]: row for row in _scope(data, [])}
+    assert (rows["P1"]["status"], rows["P1"]["quantity"], rows["P1"]["unit"]) == ("REVIEW", 4.25, "m")
+    assert (rows["P2"]["status"], rows["P2"]["quantity"]) == ("UNMEASURED", None)
+    assert rows["P1"]["amount"] is None
+
+
 @pytest.mark.asyncio
 async def test_separate_regional_catalog_when_db_book_is_absent_or_incomplete():
     from unittest.mock import AsyncMock, Mock

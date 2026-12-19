@@ -463,6 +463,20 @@ async def _materialize_mep_results(
     route_model = (
         build_sanitary_route_model(generator_input) if has_sanitary_source else None
     )
+    if route_model is not None and generator_input.spec_json.get("sanitary_route_design_version"):
+        from app.services.bim_lapin.scene_compiler import compile_bim_3d_scene
+        from app.services.sanitary_route_design import VERSION as ROUTE_DESIGN_VERSION
+        from app.services.sanitary_route_design import design_routes
+
+        if generator_input.spec_json["sanitary_route_design_version"] != ROUTE_DESIGN_VERSION:
+            raise ValueError("Unknown pipe route design revision")
+        # The pipes are designed around the same bodies that the 3D model and the IFC show.
+        scene = compile_bim_3d_scene(
+            design_run_id=str(design_run.id), project_name="", project_code="",
+            spec_id=str(design_run.spec_id or ""), input_snapshot=generator_input.spec_json,
+            civil_calc=calc_results.get("civil"),
+        )
+        route_model = design_routes(route_model, scene, service_panel)
     sanitary_model_hash = (
         str(route_model.to_payload()["model_hash"]) if route_model is not None else ""
     )

@@ -1328,6 +1328,10 @@ async def execute_design_run(
             from app.services.bim_lapin.pilot_pipe_study import VERSION as pipe_study_version
 
             runtime_snapshot["pilot_pipe_study_version"] = pipe_study_version
+            if pilot_layout["archetype_id"] == "SC-1F-MUJI":
+                from app.services.sanitary_route_design import VERSION as route_design_version
+
+                runtime_snapshot["sanitary_route_design_version"] = route_design_version
         if draft and "brief_parking_clearance" in runtime_snapshot:
             from app.services.muji_preliminary import review_carport_section
 
@@ -1687,7 +1691,12 @@ async def execute_design_run(
                 "ยังไม่ได้รับอนุมัติให้ใช้แทนผังเดิมหรือใช้ก่อสร้าง"
             )
         route_register = (calc_dict.get("sanitary") or {}).get("route_measurements") or {}
-        if runtime_snapshot.get("pilot_pipe_study_version"):
+        if runtime_snapshot.get("sanitary_route_design_version") and not route_register.get("missing_z_count"):
+            all_warnings.append(
+                "แนวและระดับท่อเป็นแบบเบื้องต้นที่คำนวณหลบโครงสร้างและท่ออื่นแล้ว "
+                "วิศวกรต้องยืนยันระดับท้องท่อ ขนาดนอก ข้อต่อ ช่องลอดพื้น ฝ้า และหลังคาก่อนก่อสร้าง"
+            )
+        elif runtime_snapshot.get("pilot_pipe_study_version"):
             all_warnings.append(
                 "ระดับแกนท่อทดลองคำนวณจากแบบเพื่อคัดกรองการชน XYZ เท่านั้น "
                 "รอยืนยันขนาดนอก ระดับจุดต่อและท้องท่อ ห้ามใช้เป็นปริมาณติดตั้งหรืออนุมัติก่อสร้าง"

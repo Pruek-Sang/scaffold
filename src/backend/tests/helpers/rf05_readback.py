@@ -271,7 +271,11 @@ async def read_pilot_coordination(session, run, config):
     review = scene["pipe_axis_review"]
     assert review["run_id"] == run["id"]
     pipes = {p["id"]: p for p in scene["sanitary"]["pipes"]}
-    assert pipes and review["pending_z_projections"]
+    designed = source.spec_json.get("sanitary_route_design_version")
+    pilot = source.spec_json["brief_configuration"]["pilot_layout"]
+    assert bool(designed) is (
+        pilot["archetype_id"] == "SC-1F-MUJI" and pilot.get("frame_study") == "fixed-frame-1217-v1")
+    assert pipes and bool(review["pending_z_projections"]) is not bool(designed)
     for item in review["pending_z_projections"]:
         pipe = pipes[item["pipe_id"]]
         assert item["missing_vertices"] and item["leg"] < len(pipe["points"]) - 1
@@ -295,7 +299,21 @@ async def read_pilot_coordination(session, run, config):
     fields = ("id", "points", "floor_id", "system", "dn_mm", "source_id")
     slab_fields = ("id", "floor_id", "exterior_m", "holes_m", "z_top_m", "thickness_m")
     study = scene.get("pipe_axis_study")
-    if source.spec_json["brief_configuration"]["pilot_layout"].get("frame_study") == "fixed-frame-1217-v1":
+    if designed:
+        from tests.helpers.pipe_truth import check_pipes
+
+        # The trial study gave way to measured axes. Both reviews must agree that nothing overlaps.
+        assert study is None and scene["sanitary"]["missing_z"] == 0
+        facts, routes = check_pipes(scene), scene["pipe_route_review"]
+        assert not facts["overlaps"], facts["overlaps"]
+        assert not routes["clashes"], routes["clashes"]
+        assert routes["pipe_pairs"] == {"expected": facts["pairs"], "tested": facts["pairs"]}
+        assert routes["leg_solid_tests"]["tested"] == routes["leg_solid_tests"]["expected"] > 0
+        assert routes["joints"]
+        assert {row["category"] for row in review["hard_axis_intersections"]} <= {"slabs", "ceilings"}
+        roof, = [row for row in routes["penetrations"] if row["category"] == "roof_planes"]
+        assert roof["pipe_id"] == "VENT-MAIN-01"
+    elif pilot.get("frame_study") == "fixed-frame-1217-v1":
         assert study and study["run_id"] == run["id"]
         assert study["quantity_eligible"] is False and study["installation_status"] == "NEEDS_EVIDENCE"
         measured = study["review"]
@@ -389,7 +407,7 @@ async def read_pilot_coordination(session, run, config):
         assert len(measured["hard_axis_intersections"]) == sum(x["axis_contact"] for x in measured["distances"])
     else:
         assert study is None
-    return {"review": review, "study": study, "riser_xy_m": endpoints, "storeys": scene["storeys"],
+    return {"review": review, "study": study, "routes": scene.get("pipe_route_review"), "riser_xy_m": endpoints, "storeys": scene["storeys"],
             "slabs": [{k: sl[k] for k in slab_fields} for sl in scene["slabs"]],
             "views": _pilot_views(config, scene, source.spec_json["brief_configuration"]["pilot_layout"]),
             "pipes": [{k: v[k] for k in fields} for _, v in sorted(pipes.items())]}
