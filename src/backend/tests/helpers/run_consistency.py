@@ -514,6 +514,13 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             text = " ".join(" ".join(part.get_text().split()) for part in pdf)
         assert page == listed == Decimal(str(house)) == Decimal(str(boq["grand_total_thb"]))
         assert f"{page:,.2f}" in text
+        matched = [row for row in review["pending"] if row.get("regional_reference")]
+        no_rate = [row for row in review["pending"] if not row.get("regional_reference")]
+        assert f"REF {len(matched)}/{open_lines}" in text and f"OPEN {len(no_rate)}" in text
+        for region in ("central_bkk", "north", "northeast", "east", "west", "south"):
+            amount = sum(Decimal(str(r["regional_reference"]["totals"][region])) for r in matched)
+            assert f"{region.upper()} {amount:,.2f}" in text, (region, amount)
+        assert "C-21" in text if case.startswith("hip") else "C-12" in text
         return f"{page} THB on the page, in Excel and in the PDF, {open_lines} open lines"
 
     check("PRICE-TOTALS", same_totals)
@@ -555,6 +562,24 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             if "door_swing" in screen["obstacles"]:
                 assert screen["status"] == "review_obstruction" and not screen["installation_verified"]
                 assert set(screen["door_swing_zones"]) and set(screen["door_swing_zones"]) <= {"cabinet", "working_space"}
+                with _pdf(files["E4"]) as drawings, _pdf(files["OWNER-SUMMARY"]) as owner:
+                    sheet = drawings[panel["floor_number"] - 1]
+                    number = panel["panel_id"]
+                    mark = f"{number} / DOOR SWING"
+                    assert mark in sheet.get_text() and mark in owner[0].get_text()
+                    assert sum(mark in page.get_text() for page in drawings) == 1
+                    scale = int(re.search(r"SCALE 1:(\d+)", sheet.get_text())[1])
+                    for key, colour in (("working_xy_m", (1., .89, .69)), ("cabinet_xy_m", (.69, .24, .08))):
+                        shape, = [x["rect"] for x in sheet.get_drawings()
+                                  if x.get("fill") == pytest.approx(colour, abs=.001)]
+                        x0, y0, x1, y1 = Polygon(screen[key]).bounds
+                        assert (shape.width, shape.height) == pytest.approx(
+                            [(x1 - x0) * 1000 / scale * 72 / 25.4, (y1 - y0) * 1000 / scale * 72 / 25.4],
+                            abs=.02,
+                        )
+                    assert any(cmd[0] == "c" for p in sheet.get_drawings()
+                               if p.get("color") == pytest.approx((.75, .19, .10), abs=.001)
+                               for cmd in p["items"]), "Missing swing trace next to the panel"
             devices = calculations["electrical"]["coordination_devices"]
             lights = [d for d in devices if d["type"] == "light"]
             assert len(lights) == 37
