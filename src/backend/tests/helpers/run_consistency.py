@@ -365,6 +365,9 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                 (directory / f"walls-{case}.json").write_text(json.dumps(
                     {"run": run_id, "assemblies": takeoff["wall_assembly_volumes"],
                      "unbound": takeoff["unbound_opening_ids"]}, ensure_ascii=False), encoding="utf8")
+            pump, = [r for r in review["pending"] if r["ref"].startswith("boq.electrical.pump.")]
+            assert pump["amount"] is None and not pump.get("regional_reference")
+            assert pump["ref"] not in (review.get("supplemental_references") or {})
             cover, = [r for r in review["scope"] if r["ref"] == "roof_net"]
             faces = viewer["element_ranges"]["roof/roof"]
             assert {d["id"] for d in faces} == set(cover["source_ids"]) and len(faces) == 6

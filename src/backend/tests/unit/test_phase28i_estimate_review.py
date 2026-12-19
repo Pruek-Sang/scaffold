@@ -1086,6 +1086,22 @@ def test_review_only_pump_rate_preserves_the_frozen_edition_and_requires_matchin
     ref = result.pop("supplemental_references")["rcbo1"]
     assert result == original and data == before
     assert ref["code"] == "SAN-PUMP-400" and ref["totals"]["central_bkk"] == 15506.30
+    # A power-only supplementary comparison overstates the known WP-405R2 operating point.
+    hip = deepcopy(data)
+    hip.spec_json["hip_pump_review_version"] = 1
+    for row in (hip.spec_json["preliminary_boq_parameter_register"][0], hip.calc_results["boq"]["items"][1]):
+        row["required_rating"] = {"power_w": 332.4}
+    hip.calc_results["electrical"]["circuits"][0]["power_w"] = 332.4
+    hip.calc_results["sanitary"]["pump_power_w"] = 332.4
+    duty = hip.calc_results["sanitary"]["pump_basis"]
+    for head, flow in ((20, 71.165742), (20, 54.21), (14, 54.22), (14, None), (14, 0), (14, float("nan"))):
+        duty.update(head_m=head, calculation_peak_flow_lpm=flow)
+        screened = estimate_review(hip, include_supplement=True)
+        assert "supplemental_references" not in screened
+        assert screened["pending"][0]["amount"] is None and screened["priced_total_thb"] == 100
+    duty.update(head_m=14, calculation_peak_flow_lpm=54.21)
+    matching = estimate_review(hip, include_supplement=True)["supplemental_references"]["rcbo1"]
+    assert matching["code"] == "SAN-PUMP-400" and matching["status"] == "REFERENCE_ONLY"
     assert ref["status"] == "REFERENCE_ONLY" and result["priced_total_thb"] == 100
     assert result["pending"][0]["amount"] is None
     data.calc_results["sanitary"]["pump_basis"]["head_m"] = 25
