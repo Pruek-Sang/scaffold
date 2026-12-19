@@ -615,7 +615,10 @@ def draw_section_views(
     structures = [validate_roof_structure_layout(plane) for plane, _ in frozen_roofs]
     footing_rows = footings.footings if footings is not None else []
 
-    for section_index, section in enumerate(section_lines, start=1):
+    # Match the drawing set's canonical section_id order in both PDF and CAD.
+    # New physical row IDs after a room swap must not change the numbered cuts.
+    ordered_cuts = sorted(section_lines, key=lambda cut: str(cut.section_id or ""))
+    for section_index, section in enumerate(ordered_cuts, start=1):
         start = (section.start_x_mm, section.start_y_mm)
         end = (section.end_x_mm, section.end_y_mm)
         length = math.dist(start, end)
