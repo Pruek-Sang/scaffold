@@ -51,7 +51,16 @@ async function swap(page: Page, projectId: string, from: CanvasData): Promise<Ca
   const response = await answer;
   expect(response.status(), await response.text()).toBe(201);
   // The page itself follows the draft and opens the new design once every gate passes.
-  await page.waitForURL(url => (url.searchParams.get("run_id") ?? from.run_id) !== from.run_id, { timeout: 600_000 });
+  const blocked = panel.getByRole("alert").filter({ hasText: /แบบหลักยังเป็นรุ่นเดิม|ร่างนี้จึงไม่ถูกใช้/ });
+  const outcome = await Promise.race([
+    page.waitForURL(url => (url.searchParams.get("run_id") ?? from.run_id) !== from.run_id,
+      { timeout: 600_000 }).then(() => "opened"),
+    blocked.waitFor({ state: "visible", timeout: 600_000 }).then(() => "held"),
+  ]);
+  if (outcome === "held") {
+    await page.screenshot({ path: test.info().outputPath(`held-${projectId}-V${from.spec_version}.png`), fullPage: true });
+    throw new Error(await blocked.innerText());
+  }
   const next = await openCanvas(page, projectId);
   expect(next.run_id).toBe(((await response.json()) as { design_run_id: string }).design_run_id);
   expect(next.spec_version).toBe(from.spec_version + 1);

@@ -11,6 +11,7 @@ const GATE_NAMES: Record<string, string> = {
   PRICE: "ปริมาณและราคา",
   DRAWINGS: "แบบและโมเดลอาคาร",
   VIEWER: "ภาพ 3 มิติ",
+  PROMOTION: "การเปลี่ยนแบบหลัก",
 };
 
 /** Name the gates of one status in Thai. An unknown code stays visible. */
