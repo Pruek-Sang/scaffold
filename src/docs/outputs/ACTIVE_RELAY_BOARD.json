@@ -1,6 +1,6 @@
 {
   "schema": "scaffold.multi_agent_relay_board/2",
-  "updated_at_ict": "2026-12-19T18:26:00+07:00",
+  "updated_at_ict": "2026-12-19T18:32:00+07:00",
   "regression_checks": {
     "provider": "GitHub Actions",
     "fast": "every_push",
@@ -1747,7 +1747,7 @@
     }
   ],
   "owner_handoff": {
-    "updated_at_ict": "2026-12-19T18:26:00+07:00",
+    "updated_at_ict": "2026-12-19T18:32:00+07:00",
     "developer_assignment": {
       "owner": "Codex",
       "interim": {
@@ -1804,8 +1804,14 @@
          "attempt": 1, "status": "BLOCKED", "findings": ["MUJI right V2 opened", "V3 held for exchanged section identities", "A4 numbering fixed"]}
       ],
       "candidate": {
-        "code_commit": "fa491873",
-        "test_commit": "cc308de8",
+        "code_commit": "95d17241",
+        "test_commit": "371e3ecf",
+        "manufacturer_review": {"panel_code": "88076c21", "panel_test": "ea2e0740",
+                                "equipment": "QO3-100EZ24G/SN", "family": "main_breaker", "selected": false,
+                                "pump": "WP-405R2", "catalog_point": {"head_m": 14, "flow_lpm": 54.21},
+                                "hip_required": {"head_m": 20, "flow_lpm": 71.165742}, "price": "PRICE_PENDING",
+                                "checks": "https://github.com/Pruek-Sang/scaffold/pull/157/checks"},
+        "prior_test_commit": "cc308de8",
         "panel_tests": "3fdff55f",
         "verified_candidate": {
           "sha": "cc308de81bbe9a847b35421ce76879242acaf893",
@@ -1838,7 +1844,7 @@
         "terrace_red": {"head": "1a1cd4da", "workflow": 50474601170, "attempt": 1,
                         "job": 155743151131, "case": "hip-left", "room": "TERR-02",
                         "missing": ["L-C-04-1", "L-C-04-4", "L-C-04-6"]},
-        "updated_at_ict": "2026-12-19T18:26:00+07:00",
+        "updated_at_ict": "2026-12-19T18:32:00+07:00",
         "scope": "HIP C-13 and LP-1 provisional levels, BOQ duplicate rates, retained MUJI",
         "results_url": "https://github.com/Pruek-Sang/scaffold/pull/157/checks",
         "last_sanitary_receipt": {
@@ -1921,7 +1927,8 @@
         "evidence": "S:/SCAFFOLD-Tools/PR157_CODEX_20261219/REVIEW_PACKET.md",
         "handoff": "S:/SCAFFOLD-Tools/PR157_CODEX_20261219/HANDOFF.md",
         "hip": {
-          "code_commit": "fa491873",
+          "code_commit": "95d17241",
+          "panel_obstruction": "fa491873",
           "terrace": "ee6c251c",
           "lighting_levels": "1eedb9d7",
           "quantity_review": "dd0e39b1",

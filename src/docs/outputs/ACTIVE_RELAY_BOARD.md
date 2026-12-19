@@ -11,6 +11,12 @@
 
 **PRELIMINARY / NOT FOR CONSTRUCTION** · D5 BLOCKED · ไม่มีการอนุมัติให้รวมสาขา ขึ้นระบบจริง หรือปิดใบงาน
 
+### 18:32 ICT · ตรวจแหล่งผู้ผลิตเพิ่มสำหรับ HIP · คง MUJI
+
+- 88076c21 แก้ชนิดตู้อ้างอิง [Schneider Electric QO3-100EZ24G/SN](https://www.se.com/th/th/product/QO3-100EZ24G%252FSN/%E0%B8%95%E0%B9%82%E0%B8%AB%E0%B8%A5%E0%B8%94%E0%B9%80%E0%B8%8B%E0%B8%99%E0%B9%80%E0%B8%95%E0%B8%AD%E0%B8%A3%E0%B8%8A%E0%B8%99%E0%B8%94%E0%B9%80%E0%B8%A1%E0%B8%99%E0%B9%80%E0%B8%9A%E0%B8%A3%E0%B8%81%E0%B9%80%E0%B8%81%E0%B8%AD%E0%B8%A3-square-d-%E0%B8%A3%E0%B8%99-classic-100a-%E0%B8%95%E0%B8%94%E0%B8%95%E0%B8%87%E0%B9%81%E0%B8%9A%E0%B8%9A%E0%B8%A5%E0%B8%AD%E0%B8%A2-24-%E0%B8%A7%E0%B8%87%E0%B8%88%E0%B8%A3%E0%B8%A2%E0%B8%AD%E0%B8%A2/) เป็น Main Breaker ตามผู้ผลิต แยกจากการเลือกเบรกเกอร์และการยืนยันติดตั้ง คงระยะพิกัดและการเปิดอ่านข้อมูลรุ่นเดิมที่ตรงกันครบ
+- 95d17241 ป้องกันการใช้ราคาเทียบจากกำลังวัตต์อย่างเดียวในรายงานเสริมของ HIP รุ่นใหม่ [Mitsubishi WP-405R2](https://www.mitsubishi-kyw.co.th/Product/For-Home/Water-Pump/Automatic/929.aspx?NodeID=929&ProductType=5) ระบุ 54.21 ลิตร/นาทีที่ 14 ม. ข้อมูลนี้ไม่ยืนยัน 71.165742 ลิตร/นาทีที่ 20 ม. ตาม PUMP-CALC จึงคงรายการปั๊ม 332.4 W รอรุ่นและราคา
+- [ผลรอบที่เพิ่มการตรวจ](https://github.com/Pruek-Sang/scaffold/pull/157/checks) · [สถานะและหลักฐานล่าสุด](file:///S:/SCAFFOLD-Tools/PR157_CODEX_20261219/HANDOFF.md) ผล 18:26 ด้านล่างผูกกับ cc308de8 เท่านั้น จุดตรวจ D5 / E2 ยังเปิดอยู่
+
 ### 18:26 ICT · ผลทดสอบโค้ด cc308de8 ครบ 12 ชุด · ยังไม่รับรองแบบ
 
 [Push 50478254699](https://github.com/Pruek-Sang/scaffold/actions/runs/50478254699) และ [PR 50478259117](https://github.com/Pruek-Sang/scaffold/actions/runs/50478259117) รอบที่ 1 ผ่าน 1,581/1,581 ต่อการรัน รวม Fast 565 กรณี ตรวจเว็บสลับห้องแยกอีก 2 กรณี GitHub ใช้ commit จำลอง f9a36a8f ใน PR ตรงกับ tree 4ce7d4af45474f868803f2c49666de48f127892b ของหัวสาขาที่ทดสอบ ไม่มีการรวมเข้า main
