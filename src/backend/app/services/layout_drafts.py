@@ -11,7 +11,7 @@ import hashlib
 import json
 import logging
 import uuid
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
 from sqlalchemy import func, or_, select, text, update
@@ -157,12 +157,14 @@ async def start_checking(db: AsyncSession, draft_row_id: uuid.UUID, run_id: uuid
     await _set(db, draft_row_id, status="checking", design_run_id=run_id, lease_expires_at=func.now() + LEASE)
 
 
-async def promote(db: AsyncSession, draft_row_id: uuid.UUID) -> str:
+async def promote(db: AsyncSession, draft_row_id: uuid.UUID, *, expected_run: uuid.UUID,
+                  expected_lease: datetime) -> str:
     """Check every registered gate, then switch revision, rooms and documents together."""
     draft = await db.get(LayoutDraft, draft_row_id, populate_existing=True)
     if draft is None:
         raise ValueError("Layout draft no longer exists")
-    if draft.status != "checking":
+    if (draft.status != "checking" or draft.design_run_id != expected_run
+            or draft.lease_expires_at != expected_lease):
         return draft.status
     checked_run_id, checked_lease = draft.design_run_id, draft.lease_expires_at
     run = None if draft.design_run_id is None else await db.get(
@@ -230,6 +232,11 @@ async def finish_draft(draft_row_id: uuid.UUID, run_id: uuid.UUID) -> None:
     from app.api.exports import export_service
 
     async with database._get_session_factory()() as db:
+        lease = await db.scalar(select(LayoutDraft.lease_expires_at).where(
+            LayoutDraft.id == draft_row_id, LayoutDraft.design_run_id == run_id, LayoutDraft.status == "checking"))
+        await db.rollback()
+        if lease is None:
+            return
         try:
             batch_id, claimed = await export_service.claim_batch(db, run_id)
             if claimed:
@@ -240,8 +247,13 @@ async def finish_draft(draft_row_id: uuid.UUID, run_id: uuid.UUID) -> None:
                     await db.rollback()
                     await export_service.fail_batch(db, run_id, batch_id)
                     raise
-            status = await promote(db, draft_row_id)
+            status = await promote(db, draft_row_id, expected_run=run_id, expected_lease=lease)
             logger.info("Layout draft %s: %s", draft_row_id, status)
         except Exception as exc:
             logger.exception("Layout draft %s was not promoted", draft_row_id)
-            await hold(db, draft_row_id, [gate("PROMOTION", [f"{type(exc).__name__}: {exc}"])])
+            await db.rollback()
+            await db.execute(update(LayoutDraft).where(
+                LayoutDraft.id == draft_row_id, LayoutDraft.status == "checking",
+                LayoutDraft.design_run_id == run_id, LayoutDraft.lease_expires_at == lease,
+            ).values(status="held", gates=[gate("PROMOTION", [type(exc).__name__])], gate_status="GATE_FAILED"))
+            await db.commit()
