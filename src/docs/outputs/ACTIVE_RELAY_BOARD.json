@@ -1,6 +1,6 @@
 {
   "schema": "scaffold.multi_agent_relay_board/2",
-  "updated_at_ict": "2026-12-19T17:26:00+07:00",
+  "updated_at_ict": "2026-12-19T17:45:00+07:00",
   "regression_checks": {
     "provider": "GitHub Actions",
     "fast": "every_push",
@@ -1747,7 +1747,7 @@
     }
   ],
   "owner_handoff": {
-    "updated_at_ict": "2026-12-19T17:26:00+07:00",
+    "updated_at_ict": "2026-12-19T17:45:00+07:00",
     "developer_assignment": {
       "owner": "Codex",
       "interim": {
@@ -1804,13 +1804,20 @@
          "attempt": 1, "status": "BLOCKED", "findings": ["MUJI right V2 opened", "V3 held for exchanged section identities", "A4 numbering fixed"]}
       ],
       "candidate": {
-        "code_commit": "ee6c251c",
-        "test_commit": "aa59fa9c",
+        "code_commit": "fa491873",
+        "test_commit": "3fdff55f",
+        "aperture_fixture": "e5fe8e0e",
+        "hip_left_readback": {"commit": "667ef81d", "workflow": 50476142784, "attempt": 1,
+                             "job": 155748039317, "revisions": 3, "lights": 37, "panel_height_m": 1.5,
+                             "review_obstruction": "door_swing", "installation_verified": false,
+                             "wall_m3": [26.79945, 28.6332], "cover_m2": 137.985684,
+                             "unmeasured": 5, "review": 119, "overall_pass": false},
+        "latest_checks": "S:/SCAFFOLD-Tools/PR157_CODEX_20261219/CI_STATUS.csv",
         "envelope": {"code": "2eef8076", "tests": ["31d5142d", "40ac2605"], "priced": false},
         "terrace_red": {"head": "1a1cd4da", "workflow": 50474601170, "attempt": 1,
                         "job": 155743151131, "case": "hip-left", "room": "TERR-02",
                         "missing": ["L-C-04-1", "L-C-04-4", "L-C-04-6"]},
-        "updated_at_ict": "2026-12-19T17:26:00+07:00",
+        "updated_at_ict": "2026-12-19T17:45:00+07:00",
         "scope": "HIP C-13 and LP-1 provisional levels, BOQ duplicate rates, retained MUJI",
         "results_url": "https://github.com/Pruek-Sang/scaffold/pull/157/checks",
         "last_sanitary_receipt": {
@@ -1893,7 +1900,8 @@
         "evidence": "S:/SCAFFOLD-Tools/PR157_CODEX_20261219/REVIEW_PACKET.md",
         "handoff": "S:/SCAFFOLD-Tools/PR157_CODEX_20261219/HANDOFF.md",
         "hip": {
-          "code_commit": "ee6c251c",
+          "code_commit": "fa491873",
+          "terrace": "ee6c251c",
           "lighting_levels": "1eedb9d7",
           "quantity_review": "dd0e39b1",
           "mirrored_route_comparison": "5b5283c6",
