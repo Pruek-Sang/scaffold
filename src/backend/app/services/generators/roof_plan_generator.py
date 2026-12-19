@@ -125,6 +125,7 @@ def _draw_overview_references(
     roofs: list[tuple[RoofPlane, dict[str, Any]]],
     project: Callable[[Sequence[float]], tuple[float, float]],
     bounds: tuple[float, float, float, float], grid_label_pt: float,
+    grid_stations: dict[str, list[float]],
 ) -> tuple[bool, bool]:
     geometry = snapshot.get("architecture_geometry") or {}
     ancillary = geometry.get("ancillary_geometry") or {}
@@ -149,6 +150,7 @@ def _draw_overview_references(
             bubble = (start[0] - 4.0 * mm, start[1])
         else:
             continue
+        grid_stations[axis].append(start[0] if axis == "X" else start[1])
         canvas.setDash([3.0 * mm, 1.25 * mm, .55 * mm, 1.25 * mm])
         canvas.line(*start, *end)
         canvas.setDash()
@@ -725,8 +727,9 @@ class RoofPlanGenerator(BaseGenerator):
         def project(point: Sequence[float]) -> tuple[float, float]:
             return origin_x+(point[0]-min_x)/scale*mm, origin_y+(point[1]-min_y)/scale*mm
 
+        grid_stations: dict[str, list[float]] = {"X": [], "Y": []}
         shows_grid, shows_walls = _draw_overview_references(
-            c, input_data.spec_json, roofs, project, (min_x, min_y, max_x, max_y), typo.min_label,
+            c, input_data.spec_json, roofs, project, (min_x, min_y, max_x, max_y), typo.min_label, grid_stations,
         )
 
         c.setStrokeColorRGB(0.1, 0.1, 0.1)
@@ -813,14 +816,29 @@ class RoofPlanGenerator(BaseGenerator):
                         if span < label_w + 10 * mm:
                             continue
                         ux, uy = (gx - px) / span, (gy - py) / span
+                        horizontal = abs(ux) >= abs(uy)
+                        stations = grid_stations["X" if horizontal else "Y"]
+                        origin, travel = (px, ux) if horizontal else (py, uy)
                         step = 6 * mm + label_w / 2
+                        # The grid extends into a concave corner and its head can sit
+                        # directly over a short leader. Reserve both ink and bubble.
+                        while step + label_w / 2 < span and any(
+                            abs(origin + step * travel - pos) < label_w / 2 + 3 * mm for pos in stations
+                        ):
+                            step += mm
+                        if step + label_w / 2 >= span:
+                            raise ValueError(f"A7: no clear label station on {gutter.id}")
+                        offset = (8 if fy > .9 else 2.6) * mm
                         c.saveState()
                         c.setStrokeColorRGB(.02, .26, .39)
                         c.setFillColorRGB(.02, .26, .39)
                         c.setLineWidth(.22 * mm)
-                        c.line(px, py, px + (5*ux + 2.6*fx)*mm, py + (5*uy + 2.6*fy)*mm)
-                        c.translate(px + step*ux + 2.6*fx*mm, py + step*uy + 2.6*fy*mm)
-                        if abs(uy) > abs(ux):
+                        elbow_x, elbow_y = px + 5*ux*mm + fx*offset, py + 5*uy*mm + fy*offset
+                        c.line(px, py, elbow_x, elbow_y)
+                        tail = step - label_w / 2 - 5 * mm
+                        c.line(elbow_x, elbow_y, elbow_x + tail*ux, elbow_y + tail*uy)
+                        c.translate(px + step*ux + fx*offset, py + step*uy + fy*offset)
+                        if not horizontal:
                             c.rotate(90)
                         c.setFont(_font(bold=True), typo.min_label)
                         c.drawCentredString(0, -.30*typo.min_label, outlet.id)
@@ -868,6 +886,7 @@ class RoofPlanGenerator(BaseGenerator):
         note_groups: list[tuple[str, ...]] = []
         check_groups: list[tuple[str, ...]] = []
         rain_groups: list[tuple[str, ...]] = []
+        rain_column_break = -1
         note_size = typo.min_label
         note_leading = 5.3 * mm
 
@@ -1050,7 +1069,15 @@ class RoofPlanGenerator(BaseGenerator):
                 if (len(roofs) == 1 and len(drainage.outlets) == 6 and solved["roof_family"] == "hip"
                         and hydraulics.conveyance is not None):
                     checks.append("SEE A7 RAINWATER SCHEDULE / RECEIVERS AND OVERFLOW REQUIRE REVIEW")
-                    rain_groups.extend(wrap_notes(capacity_lines, (page_w - 42 * mm) / 2))
+                    gutter_grades = hydraulics.conveyance.gutter_grades
+                    first_grade = next((i for i, line in enumerate(capacity_lines)
+                                        if any(line.startswith(g.gutter_id + " TO ") for g in gutter_grades)), None)
+                    rain_width = (page_w - 42 * mm) / 2
+                    rain_groups.extend(wrap_notes(capacity_lines[:first_grade], rain_width))
+                    if first_grade is not None:
+                        rain_column_break = len(rain_groups)
+                        rain_groups.extend(wrap_notes(["GRADES / FIXINGS / OVERFLOW / PIPE LEVELS",
+                                                       *capacity_lines[first_grade:]], rain_width))
                 else:
                     checks.extend(capacity_lines)
             # Framing and its companion checks are compared line by line with A-301.
@@ -1135,9 +1162,10 @@ class RoofPlanGenerator(BaseGenerator):
         if rain_groups:
             column = 2
             row_index = 0
-            for group in rain_groups:
-                if row_index + len(group) > capacity:
+            for index, group in enumerate(rain_groups):
+                if row_index + len(group) > capacity or (index == rain_column_break and column == 0):
                     column += 1
+                    row_index = 0
                 if column == 2:
                     c.showPage()
                     self._draw_sheet_background(c, page_size)
@@ -1151,8 +1179,6 @@ class RoofPlanGenerator(BaseGenerator):
                                  f"A7 / NTS / SPEC V{input_data.spec_version} / NOT FOR CONSTRUCTION")
                     c.drawString(12 * mm, 16 * mm, f"{short_audit_ref(audit_tag)} / SOURCE: {source_status}")
                     column, row_index = 0, 0
-                elif row_index + len(group) > capacity:
-                    row_index = 0
                 for line in group:
                     c.drawString(12 * mm + column * page_w / 2, top - row_index * note_leading, line)
                     row_index += 1
