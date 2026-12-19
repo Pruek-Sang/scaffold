@@ -1527,24 +1527,55 @@ async def test_room_swap_recalculates_the_house_and_swaps_back(
         assert response.status_code == 201, response.text
         result = response.json()
         promotion = result["promotion"]
-        if promotion["status"] == "held":
+        if promotion["status"] != "held":
+            checked = await call("GET", f"{base}/specs/{result['spec_id']}/layout-promotion")
+            assert checked.status_code == 200, checked.text
+            promotion = checked.json()
+        if promotion["status"] != "promoted":
             import hashlib
             import json
             import os
+            import re
             from pathlib import Path
 
             if os.getenv("GITHUB_ACTIONS") == "true" and os.getenv("RF05_VIEWER_EVIDENCE") == "1":
                 directory = Path(pytestconfig.getoption("xmlpath")).resolve().parent
-                # Only gate codes and one-way finding signatures. Never export raw server errors.
-                report = [
-                    {"code": row["code"], "status": row["status"],
-                     "findings": [hashlib.sha256(str(p).encode()).hexdigest()[:12] for p in row["problems"]]}
-                    for row in promotion["gates"]
-                ]
-                (directory / f"held-{case}-{source['version']}.json").write_text(json.dumps(report), encoding="utf8")
+                # Persist only known diagnostics, fixture identifiers and signatures.
+                markers = (
+                    "A-12", "power", "lighting", "xyz", "preview", "Viewer pipes", "roof component",
+                    "inventory", "Duplicate sheet", "sheet identity", "unresolved source", "newly fails",
+                    "document batch", "not issued", "no CAD", "issued documents", "not compared",
+                    "changed", "opens into", "clashes", "gap", "height", "wall", "door swing",
+                    "light", "control path", "switch", "coordinates", "terminal", "route",
+                    "measured", "conflict", "price", "circuit", "panel", "beam", "not pass",
+                    "KeyError", "TypeError", "ValueError", "IntegrityError", "AttributeError",
+                    "AssertionError", "RuntimeError", "MissingGreenlet", "StatementError",
+                )
+
+                def signature(finding):
+                    text = str(finding)
+                    return {"hash": hashlib.sha256(text.encode()).hexdigest()[:12],
+                            "tags": [m for m in markers if m.lower() in text.lower()],
+                            "items": re.findall(r"\b(?:SW-C-|VENT-|CW-|ST-|A[234]-|E1-)\d+(?:-\d+)?\b", text)}
+
+                report = {
+                    "case": case, "spec": result["spec_id"], "run": result["design_run_id"],
+                    "status": promotion["status"], "gate_status": promotion.get("gate_status"),
+                    "gates": [{"code": row["code"], "status": row["status"],
+                               "findings": [signature(p) for p in row["problems"]]} for row in promotion["gates"]],
+                }
+                stem = f"held-{case}-{source['version']}"
+                (directory / f"{stem}.json").write_text(json.dumps(report), encoding="utf8")
+                if result.get("design_run_id") and promotion["status"] == "held":
+                    from app.services.package_bundles import _load_export_map
+
+                    issued = await _load_export_map(test_session, UUID(result["design_run_id"]))
+                    for code, ext in (("A-12", "pdf"), ("FLR-PLAN-DXF", "zip"), ("FLR-PLAN-PDF", "pdf")):
+                        if code in issued:
+                            (directory / f"draft-{case}-{source['version']}-{code}.{ext}").write_bytes(
+                                bytes(issued[code].content))
         assert result["run_status"] == "completed", result
-        assert promotion["status"] != "held", promotion
-        promotion = (await call("GET", f"{base}/specs/{result['spec_id']}/layout-promotion")).json()
+        assert result["promotion"]["status"] != "held", result["promotion"]
         assert promotion["status"] == "promoted", promotion
         assert result["version"] == source["version"] + 1 and result["source_spec_id"] == source["id"]
         saved = (await call("GET", f"{base}/specs/{result['spec_id']}")).json()
