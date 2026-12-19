@@ -1617,8 +1617,13 @@ async def test_room_swap_recalculates_the_house_and_swaps_back(
                 )
 
                 def signature(finding):
+                    from app.services.exports import DOCUMENT_GENERATORS
+
                     text = str(finding)
+                    missing = [code for code in DOCUMENT_GENERATORS
+                               if text in (f"{code} was not issued", f"missing export {code}")]
                     return {"hash": hashlib.sha256(text.encode()).hexdigest()[:12],
+                            "missing_documents": missing,
                             "tags": [m for m in markers if m.lower() in text.lower()],
                             "items": re.findall(r"\b(?:SW-C-|VENT-|CW-|ST-|A[234]-|E1-)\d+(?:-\d+)?\b", text)}
 
