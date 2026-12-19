@@ -140,6 +140,13 @@ def without_verified_eave_drainage(snapshot: dict[str, Any]) -> dict[str, Any]:
     """Verify and remove only this later derivation for upstream source replay."""
     from app.services.calculators.roof_draft_design import without_verified_draft_design
 
+    if "hip_frame_sha256" in snapshot:
+        from app.services.calculators import hip_roof_frame
+
+        hip_roof_frame.verify(snapshot)
+        snapshot = deepcopy(snapshot)
+        del snapshot["hip_frame_sha256"]
+        del snapshot["ancillary_geometry"]["roof_planes"][0]["properties"]["structure_layout"]
     snapshot = without_verified_draft_design(snapshot)
     from app.services.calculators.roof_draft_drainage import HIP_RULE, hip_declaration
 

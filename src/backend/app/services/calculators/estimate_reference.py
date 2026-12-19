@@ -740,7 +740,7 @@ def regional_reference(held, source, spec, calc, comparison):
     muji = spec.get("muji_quantity_review_version") == 1
     if muji or spec.get("hip_quantity_review_version") == 1:
         civil_bound = bool(source and _civil_reference_match(held, source))
-    if muji and source and source.get("kind") == "ceiling_finish":
+    if (muji or spec.get("hip_ceiling_review_version") == 1) and source and source.get("kind") == "ceiling_finish":
         if not _muji_ceiling_reference(held, source, spec):
             return None
         code, note = source["catalog_code"], "รหัสฝ้าและพื้นที่สุทธิตรงกับรายการวัสดุรายห้อง รอยืนยันราคาโครงการ"

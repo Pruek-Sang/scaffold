@@ -941,6 +941,8 @@ async def execute_design_run(
         from app.services.muji_preliminary import frozen_defaults, with_draft_gutters
 
         draft = frozen_defaults(spec.spec_json)
+        hip_fixed = ((architecture_snapshot.get("pilot_layout") or {}).get("archetype_id") == "SC-2F-HIP"
+                     and architecture_snapshot["pilot_layout"].get("frame_study") == "fixed-frame-1217-v1")
         if draft:
             from app.services.pilot_area_ledger import verify_muji_plan
 
@@ -948,8 +950,7 @@ async def execute_design_run(
                 architecture_snapshot, pilot_config["pilot_area_ledger"]
             )
             architecture_snapshot = with_draft_gutters(architecture_snapshot, draft)
-        elif ((architecture_snapshot.get("pilot_layout") or {}).get("archetype_id") == "SC-2F-HIP"
-              and architecture_snapshot["pilot_layout"].get("frame_study") == "fixed-frame-1217-v1"):
+        elif hip_fixed:
             from app.services.calculators.roof_draft_drainage import with_hip_gutters
 
             architecture_snapshot = with_hip_gutters(architecture_snapshot)
@@ -1019,6 +1020,16 @@ async def execute_design_run(
         if not isinstance(declared_architecture, dict):
             declared_architecture = {}
         from app.services.muji_preliminary import ceiling_references, opening_references
+        from app.services import hip_preliminary
+
+        hip_rcp = hip_fixed and not {"ceiling_height_m", "ceiling_targets_m", "ceiling_finishes",
+                                     "parking_ceiling_mode"}.intersection(declared_architecture)
+        if hip_rcp:
+            declared_architecture = {
+                **declared_architecture, "parking_ceiling_mode": "exposed_slab",
+                "ceiling_targets_m": {r["room_type"]: 2.60 for r in architecture_snapshot["rooms"]
+                                      if r["room_type"] not in ("terrace", "parking")},
+            }
 
         if draft:
             runtime_snapshot["muji_opening_references"] = opening_references(draft, architecture_snapshot)
@@ -1044,10 +1055,13 @@ async def execute_design_run(
             )).all())
             finishes, parameters = resolve_preliminary_ceiling_finishes(
                 architecture_snapshot, declared_architecture, systems,
-                draft_systems=ceiling_references(draft) if draft else None,
+                draft_systems=ceiling_references(draft) if draft else hip_preliminary.ceilings() if hip_rcp else None,
             )
             runtime_snapshot["architecture"] = {"ceiling_finishes": finishes}
             runtime_snapshot["preliminary_ceiling_parameter_register"] = parameters
+            if hip_rcp:
+                runtime_snapshot["hip_ceiling_review_version"] = 1
+                runtime_snapshot["hip_ceiling_review"] = hip_preliminary.review(architecture_snapshot, finishes)
             economy = program.get("economical_design_requested") or {}
             if isinstance(economy, dict) and economy.get("value") is True:
                 from app.services.calculators.preliminary_ceiling_catalog import resolve_preliminary_roof_insulation
@@ -1331,11 +1345,22 @@ async def execute_design_run(
             runtime_snapshot["muji_quantity_review_version"] = 1
         if (pilot_layout.get("archetype_id") == "SC-2F-HIP"
                 and pilot_layout.get("frame_study") == "fixed-frame-1217-v1"):
+            from app.services.calculators import hip_roof_frame
+
+            hip_geometry = runtime_snapshot[ARCHITECTURE_SNAPSHOT_KEY]
+            if framing_declaration is None:
+                frame_review = hip_roof_frame.attach(hip_geometry)
+                if frame_review:
+                    runtime_snapshot["hip_roof_framing"] = frame_review
+            if hip_rcp:
+                hip_preliminary.coordinate(hip_geometry, runtime_snapshot, declared_architecture)
             runtime_snapshot["hip_quantity_review_version"] = 1
             runtime_snapshot["hip_placement_review_version"] = 1
             runtime_snapshot["hip_envelope_takeoff_version"] = 1
             runtime_snapshot["hip_terrace_review_version"] = 1
             runtime_snapshot["hip_pump_review_version"] = 1
+        if runtime_snapshot.get("hip_roof_framing") or (draft and architecture_snapshot.get("roof_draft_design_basis")):
+            runtime_snapshot["roof_review_version"] = 1
         plumbing = calc_dict.get("sanitary") or {}
         if (pilot_layout.get("frame_study") == "fixed-frame-1217-v1"
                 and pilot_layout.get("archetype_id") in {"SC-1F-MUJI", "SC-2F-HIP"}
@@ -1387,10 +1412,17 @@ async def execute_design_run(
 
         electrical = calc_dict.get("electrical")
         architecture = runtime_snapshot.get(ARCHITECTURE_SNAPSHOT_KEY) or {}
+        from app.services.calculators import hip_panel
+        from app.services.mep_design_basis import has_explicit_panel
+
+        saved_panel = (spec.spec_json.get("program") or {}).get("panel_profile")
+        hip_auto = (hip_fixed and isinstance(electrical, dict) and bool(electrical.get("circuits"))
+                    and not selected and not (saved_panel.get("value") if isinstance(saved_panel, dict) else saved_panel)
+                    and not has_explicit_panel(electrical, runtime_snapshot["mep_design_basis"]))
         if selected and isinstance(electrical, dict) and electrical.get("circuits"):
             from app.services.calculators import din_panel
             from app.services.calculators.estimate_reference import THREE_PHASE_PANEL, preliminary_basis
-            from app.services.mep_design_basis import apply_preliminary_panel, has_explicit_panel
+            from app.services.mep_design_basis import apply_preliminary_panel
 
             if (initial_snapshot or {}).get("auto_panel") and electrical.get("phase_count") == 3:
                 selected = preliminary_basis(selected["region"]["region_code"], THREE_PHASE_PANEL)
@@ -1425,6 +1457,9 @@ async def execute_design_run(
                     # Reserve physical space without moving the panel or changing any price or soil rule.
                     profile_id = THREE_PHASE_PANEL if electrical["phase_count"] == 3 else "thai_standard_plugon"
                     envelope = preliminary_basis("central_bkk", profile_id)
+                    if hip_auto and electrical.get("phase_count") == 3:
+                        envelope = hip_panel.envelope()
+                        profile_id = envelope["panel_profile"]
                     panel["coordination_reference"] = {
                         "status": "REFERENCE_ONLY", "installation_verified": False,
                         "profile": profile_id, "source_sha256": envelope["sha256"],
@@ -1467,6 +1502,8 @@ async def execute_design_run(
             geom_data={"room_boundary_vertices": room_boundary_vertices},
         )
         calc_dict = _attach_calculation_evidence(calc_dict, runtime_snapshot)
+        if hip_auto:
+            hip_panel.apply(calc_dict["electrical"])
 
         from app.services.mep_materializer import materialize_mep_results, read_electrical_coordination
 

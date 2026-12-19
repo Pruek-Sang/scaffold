@@ -2651,6 +2651,10 @@ async def _refresh_preliminary_floor_openings(
                 height=min(veh_opening_h, bay_limit), partitions=effective_partition_mode, targets=ac_target_types,
                 fixed_frame=selected_pilot.frame_study == FIXED_FRAME,
             ), selections)
+            if selected_pilot.frame_study == FIXED_FRAME:
+                from app.services.hip_preliminary import sections as hip_sections
+
+                proposed = hip_sections(proposed, selections)
         elif selected_pilot and selected_pilot.archetype_id == MUJI:
             from app.services.pilot_layout import pilot_openings
 

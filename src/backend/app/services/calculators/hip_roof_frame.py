@@ -1,0 +1,157 @@
+"""Six-face HIP set-out and member screening on the frozen roof. No inferred FEM or anchors."""
+
+from __future__ import annotations
+
+from copy import deepcopy
+import json
+import math
+from typing import Any
+
+from shapely.geometry import LineString, Point, Polygon
+
+from app.services.calculators.roof_draft_design import BASIS, REVIEW, _check, _digest, structure_layout
+from app.services.calculators.civil_v2.cz_purlin_dsm import PURLIN_CATALOG
+from app.services.calculators.roof_draft_drainage import HIP_RULE
+
+RULE = "hip_six_faces_framing/1"
+PURLIN = "C100x50x20x2.3"
+RAFTER = "C150x50x20x3.2"
+MAX_PITCH = 900.0
+KEY = "hip_roof_framing"
+Point3 = tuple[float, float, float]
+
+
+def _build(roof: dict[str, Any], columns: list[dict[str, Any]]) -> dict[str, Any]:
+    solved = roof["properties"]["solved_geometry"]
+    slope = float(solved["inputs"]["slope_deg"])
+    cos = math.cos(math.radians(slope))
+    if len(solved["faces"]) != 6 or solved["roof_family"] != "hip" or not 0 < slope < 60:
+        raise ValueError("HIP framing requires the six frozen pitched faces")
+    members: list[dict[str, Any]] = []
+    faces = []
+    seams: dict[tuple[Point3, Point3], list[str]] = {}
+    perimeter = Polygon([p[:2] for p in solved["boundary_mm"]])
+    max_span = max_pitch = max_width = 0.
+    purlin_drop = (25 + PURLIN_CATALOG[PURLIN].depth_mm / 2) / cos
+    frame_drop = (25 + PURLIN_CATALOG[PURLIN].depth_mm + PURLIN_CATALOG[RAFTER].depth_mm / 2) / cos
+
+    def add(role: str, face: str, a: Point3, b: Point3) -> None:
+        section = PURLIN if role == "purlin" else RAFTER
+        drop = purlin_drop if role == "purlin" else frame_drop
+        members.append({"id": f"HF-{len(members)+1:03}", "role": role, "face": face,
+                        "section": section, "plies": 2 if role in ("ridge", "hip", "valley") else 1,
+                        "length_mm": round(math.dist(a, b), 3),
+                        "axis_mm": [[x, y, round(z - drop, 6)] for x, y, z in (a, b)]})
+
+    for face in sorted(solved["faces"], key=lambda f: f["id"]):
+        fid = face["id"]
+        points: list[Point3] = [(float(x), float(y), float(z)) for x, y, z in face["vertices_mm"]]
+        for a, b in zip(points, points[1:] + points[:1]):
+            seams.setdefault((min(a, b), max(a, b)), []).append(fid)
+        ox, oy, oz = points[0]
+        dx, dy = face["fall_direction_xy"]
+        if not math.isclose(oz, solved["eave_elevation_mm"]) or sorted((abs(dx), abs(dy))) != [0, 1]:
+            raise ValueError("HIP face has no axis-aligned eave")
+        # Face coordinates are along the eave and uphill from it. Include valley extensions.
+        polygon = Polygon([(-(x-ox)*dy + (y-oy)*dx, -(x-ox)*dx - (y-oy)*dy) for x, y, z in points])
+        u0, v0, u1, v1 = polygon.bounds
+        if not polygon.is_valid or abs(v0) > 1e-5 or v1 <= 0:
+            raise ValueError("Invalid HIP face projection")
+        count = math.ceil((u1 - u0) / MAX_PITCH)
+        rows = math.ceil(v1 / (cos * BASIS["sheet_span_mm"]))
+        width, pitch = (u1 - u0) / count, v1 / (rows * cos)
+        max_width, max_pitch = max(width, max_width), max(pitch, max_pitch)
+        faces.append({"face": fid, "pitch_mm": round(pitch, 3), "spacing_mm": round(width, 3)})
+
+        def xyz(u: float, v: float) -> Point3:
+            return (ox - dy*u - dx*v, oy + dx*u - dy*v, oz + v * math.tan(math.radians(slope)))
+
+        for role, n in (("rafter", count), ("purlin", rows)):
+            # Half bays at the boundary. A perimeter carrier and the shared seams close each face.
+            for i in range(n):
+                u = u0 + (i + .5) * width
+                v = (i + .5) * v1 / rows
+                axis = LineString([(u, v0), (u, v1)] if role == "rafter" else [(u0, v), (u1, v)])
+                cut = polygon.intersection(axis)
+                for segment in getattr(cut, "geoms", [cut]):
+                    if segment.geom_type != "LineString" or segment.length < .001:
+                        continue
+                    start, end = xyz(*segment.coords[0]), xyz(*segment.coords[-1])
+                    add(role, fid, start, end)
+                    if role == "rafter":
+                        max_span = max(max_span, math.dist(start, end))
+    for (a, b), owners in sorted(seams.items()):
+        if len(owners) == 1:
+            if not perimeter.boundary.covers(LineString([a[:2], b[:2]])):
+                raise ValueError("HIP face edge lacks a neighbour")
+            role = "eave"
+        elif len(owners) == 2:
+            if math.isclose(a[2], b[2]):
+                role = "ridge"
+            else:
+                # The valley starts at the re-entrant eave, never at a convex hip.
+                low = min(a, b, key=lambda p: p[2])
+                outside_corner = sum(perimeter.contains(Point(low[0]+x, low[1]+y)) for x in (-1, 1) for y in (-1, 1))
+                role = "valley" if outside_corner == 3 else "hip"
+        else:
+            raise ValueError("Non-manifold HIP seam")
+        add(role, "/".join(sorted(owners)), a, b)
+    if sum(m["role"] == "valley" for m in members) != 1:
+        raise ValueError("Expected a single HIP valley")
+    # A two-bearing simple-span envelope. The primary carriers themselves require a frame solution.
+    checks = [
+        _check("purlin", PURLIN, 1, max_width, (0., max_width), max_pitch, max_width, slope),
+        _check("rafter", RAFTER, 1, max_span, (0., max_span), max_width, max_pitch, slope,
+               extra_kn_m=PURLIN_CATALOG[PURLIN].weight_kg_m * 9.80665e-3 * max_width / max_pitch),
+    ]
+    steel = math.fsum(m["length_mm"] * m["plies"] * PURLIN_CATALOG[m["section"]].weight_kg_m / 1000
+                      for m in members)
+    grid = sorted([[c["id"], c["x_m"] * 1000, c["y_m"] * 1000] for c in columns if c["floor_number"] == 2])
+    result: dict[str, Any] = {
+        "schema": RULE, "roof_id": roof["id"], "geometry_sha256": solved["geometry_sha256"],
+        "members": members, "faces": faces, "basis": deepcopy(BASIS), "checks": checks,
+        "steel_kg": round(steel, 3), "upper_grid_mm": grid, "construction_release": False,
+        "review": ["Primary carriers, restraint, posts and load transfer to upper grid", *REVIEW],
+    }
+    result["sha256"] = _digest(result)
+    return result
+
+
+def _layout(frame: dict[str, Any]) -> dict[str, Any]:
+    layout = structure_layout(frame["roof_id"], {
+        "roof_geometry_sha256": frame["geometry_sha256"], "members": frame["members"], "checksum": frame["sha256"],
+    })
+    for item in layout["members"]:
+        item["evidence_ref"] = f"{RULE}:{frame['sha256']}"
+    return layout
+
+
+def attach(snapshot: dict[str, Any]) -> dict[str, Any] | None:
+    anc = snapshot["ancillary_geometry"]
+    if snapshot.get("hip_drainage_rule") != HIP_RULE or len(anc["roof_planes"]) != 1:
+        return None
+    roof, = anc["roof_planes"]
+    props = roof["properties"]
+    if {"structure_layout", "structure_bearings", "member_calculations", "frame_analysis"} & props.keys():
+        return None
+    frame = _build(roof, anc.get("columns_v2", []))
+    props["structure_layout"] = _layout(frame)
+    snapshot["hip_frame_sha256"] = frame["sha256"]
+    return frame
+
+
+def verify(geometry: dict[str, Any]) -> dict[str, Any]:
+    anc = geometry["ancillary_geometry"]
+    roof, = anc["roof_planes"]
+    frame = _build(roof, anc.get("columns_v2", []))
+    if (geometry.get("hip_drainage_rule") != HIP_RULE or geometry.get("hip_frame_sha256") != frame["sha256"]
+            or roof["properties"].get("structure_layout") != _layout(frame)):
+        raise ValueError("HIP framing differs from frozen faces or upper grid")
+    return frame
+
+
+def read(spec: dict[str, Any]) -> dict[str, Any]:
+    frame = verify(spec["architecture_geometry"])
+    if json.dumps(spec.get(KEY), sort_keys=True) != json.dumps(frame, sort_keys=True):
+        raise ValueError("HIP framing register differs from computed members")
+    return frame

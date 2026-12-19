@@ -317,6 +317,22 @@ class RoofPlanGenerator(BaseGenerator):
             if coverage_sheets:
                 source_data_contract["storey_coverage"] = coverage_sheets
 
+        spec = input_data.spec_json
+        if spec.get("roof_review_version") == 1:
+            from app.services.calculators import hip_roof_frame
+            from app.services.calculators.roof_drainage_draft import without_verified_eave_drainage
+
+            frozen_geometry = spec["architecture_geometry"]
+            without_verified_eave_drainage(frozen_geometry)
+            sheets = []
+            for source_roof in frozen_geometry["ancillary_geometry"]["roof_planes"]:
+                design = source_roof["properties"].get("draft_design")
+                if spec.get("hip_roof_framing"):
+                    design = hip_roof_frame.read(spec)
+                if design:
+                    sheets.append(self._draw_frame_review(c, page_size, audit_tag, input_data, source_roof, design))
+            if sheets:
+                source_data_contract["roof_review"] = sheets
         page_count = c.getPageNumber()
         c.save()
         buf.seek(0)
@@ -338,6 +354,145 @@ class RoofPlanGenerator(BaseGenerator):
                 "source_data_contract": source_data_contract,
             },
         )
+
+    def _draw_frame_review(
+        self, c: pdf_canvas.Canvas, page_size: tuple[float, float], audit_tag: str,
+        data: GeneratorInput, roof: dict[str, Any], frame: dict[str, Any],
+    ) -> dict[str, Any]:
+        from collections import Counter
+
+        props = roof["properties"]
+        solved = props["solved_geometry"]
+        positions = solved["boundary_mm"]
+        x0, x1 = min(p[0] for p in positions), max(p[0] for p in positions)
+        y0, y1 = min(p[1] for p in positions), max(p[1] for p in positions)
+        orientation = "portrait" if page_size[1] > page_size[0] else "landscape"
+        w, h, _, _ = adaptive_sheet_viewport_mm("A3", orientation)
+        scale = select_plan_drawing_scale(
+            (x0, y0, x1, y1), viewport_width_mm=w - 20, viewport_height_mm=h - 46,
+        )
+        c.showPage()
+        plan, panel, typo = draw_go_eng_hybrid_sheet_chrome(
+            c, *page_size, project_name=data.project_name, project_code=data.project_code,
+            drawing_title_th="ผังแนวโครงหลังคาและจุดตรวจ", drawing_title_en="ROOF FRAMING REVIEW",
+            scale_text=f"1:{scale}", sheet_no=f"A7/{c.getPageNumber()}",
+            sheet_tag="A3P" if orientation == "portrait" else "A3L", short_ref=short_audit_ref(audit_tag),
+            status_text="PRELIMINARY / REVIEW",
+        )
+        left, bottom, width, height = plan
+
+        def project(p: Sequence[float]) -> tuple[float, float]:
+            return (left + width / 2 + (p[0] - (x0+x1)/2) * mm / scale,
+                    bottom + height / 2 + (p[1] - (y0+y1)/2) * mm / scale)
+
+        c.saveState()
+        c.setStrokeColorRGB(.46, .53, .57)
+        c.setLineWidth(.20*mm)
+        c.setDash(3, 2)
+        for a, b in zip(positions, positions[1:] + positions[:1]):
+            c.line(*project(a), *project(b))
+        c.setDash()
+        counts = Counter(m["role"] for m in frame["members"])
+        for member in sorted(frame["members"], key=lambda m: "purlin" not in m["role"]):
+            role = member["role"]
+            purlin = "purlin" in role
+            rafter = "rafter" in role
+            c.setStrokeColorRGB(*((.32, .56, .62) if purlin else (.09, .22, .34) if rafter else (.69, .32, .12)))
+            c.setLineWidth((.18 if purlin else .32 if rafter else .55)*mm)
+            a, b = member["axis_mm"]
+            c.line(*project(a), *project(b))
+        c.setStrokeColorRGB(.42, .18, .5)
+        c.setLineWidth(.35*mm)
+        for _, x, y in frame.get("upper_grid_mm", []):
+            if x0 <= x <= x1 and y0 <= y <= y1:
+                c.circle(*project((x, y)), 1.35*mm, stroke=1, fill=0)
+        digest = frame.get("sha256") or frame["checksum"]
+        c.setFillColorRGB(.09, .22, .34)
+        c.setFont(_font(True), typo.body)
+        c.drawString(left, bottom + height - 7*mm,
+                     f'{solved["roof_family"].upper()}   /   {len(frame["members"])} AXES   /   {frame["steel_kg"]:.1f} kg')
+        c.setFont(_font(), typo.min_label)
+        c.drawString(left, bottom + height - 14*mm, f'SOURCE   {digest[:16]}   /   {x1-x0:.0f} x {y1-y0:.0f} mm')
+        c.drawString(left, bottom + 12*mm, "BLUE   Purlins     NAVY   Rafters     OCHRE   Carriers")
+        c.drawString(left, bottom + 5*mm, "PRELIMINARY   /   Confirm restraints, connections and load paths")
+        c.restoreState()
+        px, py, pw, ph = panel
+        basis = frame["basis"]
+        use = max(max(row["utilization"].values()) for row in frame["checks"])
+        notes = [f'{role.replace("_", " ")}  /  {n}' for role, n in sorted(counts.items())]
+        if frame.get("faces"):
+            notes.extend(["Circles show upper grid only", "Primary carriers pending analysis"])
+        notes.extend([f'Screened members  /  max ratio {use:.3f}',
+                      "Check section strength and deflection" if not all(r["passes"] for r in frame["checks"])
+                      else "Section screen only", f'Assumed uplift {basis["wind_uplift_kpa"]:.2f} kPa'])
+        draw_go_eng_panel_notes(c, px, py+ph, pw, section_title="MEMBERS", notes=notes, typo=typo, min_y=py)
+        plan_page = c.getPageNumber()
+        c.showPage()
+        plan, panel, typo = draw_go_eng_hybrid_sheet_chrome(
+            c, *page_size, project_name=data.project_name, project_code=data.project_code,
+            drawing_title_th="แรงยกและน้ำฝนรายผืน", drawing_title_en="UPLIFT AND RUNOFF REVIEW",
+            scale_text="NTS", sheet_no=f"A7/{c.getPageNumber()}",
+            sheet_tag="A3P" if orientation == "portrait" else "A3L", short_ref=short_audit_ref(audit_tag),
+            status_text="PRELIMINARY / REVIEW",
+        )
+        px, py, pw, ph = panel
+        source = props["drainage_hydraulics"]
+        intensity = source["rainfall_intensity_mm_h"]
+        coeff = source["runoff_coeff"]
+        capacities = {r["outlet_id"]: r["capacity_lpm"] for r in source["outlet_capacities"]}
+        face_area = {r["id"]: r["plan_area_m2"] for r in solved["faces"]}
+        rain = []
+        for path in props["drainage_layout"]["flow_paths"]:
+            outlet = path["outlet_id"]
+            area = face_area[path["roof_face_id"]]
+            rain.append([outlet, f"{area:.2f}", f"{area * coeff * intensity / 60:.2f}",
+                         f"{area * coeff * 200 / 60:.2f}", f"{capacities[outlet]:.2f}"])
+        uplift = []
+        for check in frame["checks"]:
+            reactions = check.get("support_reactions_kn", {}).get("0.9D-1.6Wu")
+            if reactions:
+                uplift.append([check["role"].replace("_", " "), check["section"],
+                               f'{check["length_mm"]:.0f}', *[f"{v:.3f}" for v in reactions]])
+        left, bottom, width, height = plan
+        y = bottom + height - 9*mm
+        c.saveState()
+        c.setFont(_font(True), typo.body)
+        c.setFillColorRGB(.09, .22, .34)
+        c.drawString(left, y, f'{solved["roof_family"].upper()}   /   SOURCE   {digest[:16]}')
+        y -= 15*mm
+        for title, labels, values in (
+            ("01    NORMAL REACTIONS    /    0.9D - 1.6Wu",
+             ["Member", "Section", "L mm", "A kN", "B kN"], uplift),
+            ("02    RUNOFF    /    LITRES PER MINUTE",
+             ["Outlet", "Plan m2", f"{intensity:g} mm/h", "200 mm/h", "Inlet cap."], rain),
+        ):
+            c.setFillColorRGB(.09, .22, .34)
+            c.setFont(_font(True), typo.body)
+            c.drawString(left, y, title)
+            y -= 10*mm
+            for index, line in enumerate([labels, *values]):
+                if y < bottom + 4*mm:
+                    raise ValueError("A7 reaction schedule exceeds printable area")
+                c.setFillColorRGB(*((.09, .22, .34) if index == 0 else (.92, .95, .96) if index % 2 else (1., 1., 1.)))
+                c.rect(left, y - 2.5*mm, width, 8.5*mm, fill=1, stroke=0)
+                c.setFillGray(1 if index == 0 else .10)
+                c.setFont(_font(index == 0), typo.min_label)
+                for fraction, value in zip((.015, .31, .56, .70, .85), line, strict=True):
+                    c.drawString(left + fraction*width, y, value)
+                y -= 8.5*mm
+            y -= 10*mm
+        c.restoreState()
+        draw_go_eng_panel_notes(
+            c, px, py+ph, pw, section_title="DESIGN BASIS",
+            notes=[f'Assumed wind uplift {basis["wind_uplift_kpa"]:.2f} kPa',
+                   "Negative values indicate uplift at the screened supports.",
+                   "Reactions exclude unanalysed joints. Anchor selection pending site wind and substrate.",
+                   f"Q = C i A / 60   C = {coeff:g}", f"Draft rainfall {intensity:g} mm/h. 200 mm/h sensitivity only.",
+                   "Inlet capacity excludes downstream limits. Verify local rain, overflow and receiving drain."],
+            typo=typo, min_y=py,
+        )
+        return {"roof_plane_id": roof["id"], "sha256": digest, "scale": scale, "frame_page": plan_page,
+                "review_page": c.getPageNumber(), "runoff_lpm": rain, "normal_reactions_kn": uplift}
 
     def _draw_storey_coverage_page(
         self, c: pdf_canvas.Canvas, page_size: tuple[float, float],

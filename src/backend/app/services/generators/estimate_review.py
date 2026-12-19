@@ -308,6 +308,15 @@ def _scope(data: GeneratorInput, source: list[dict[str, Any]]) -> list[dict[str,
                             add(f"rain.{identity}.{path['id']}", f"{title} {roof_name} {path['id']}",
                                 "แนวสามมิติจากแบบร่าง รอตรวจข้อต่อ วิธีติดตั้งและจุดระบายก่อนสั่งซื้อ",
                                 "REVIEW", round(length / 1000, 3), "m")
+            if data.spec_json.get("hip_roof_framing") and "roof_framing" not in types:
+                from app.services.calculators import hip_roof_frame
+
+                hip_frame = hip_roof_frame.read(data.spec_json)
+                add(f"frame.{hip_frame['roof_id']}", "โครงหลังคาปั้นหยา 6 ด้าน",
+                    "น้ำหนักสุทธิตามแกนร่างและจำนวนชั้นหน้าตัด ไม่รวมเสาตั้ง จุดต่อ เหล็กเสริมและเศษ รอตรวจแรงที่จุดรองรับ",
+                    "REVIEW", hip_frame["steel_kg"], "kg")
+                rows[-1]["source_ids"] = [member["id"] for member in hip_frame["members"]]
+                types.add("roof_framing")
             types.add("roof_drainage")
             if draft and not draft["unresolved"]:
                 types.add("roof_framing")

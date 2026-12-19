@@ -205,8 +205,10 @@ def resolve_preliminary_ceiling_finishes(
             if clear_mm >= 2100.0:
                 beam_clear_height = round(clear_mm / 1000.0, 3)
 
+        reservation = float(data.get("frame_reservation_mm") or 0.)
         candidate_heights = list(dict.fromkeys(
-            h for h in (preferred_height, base_height, beam_clear_height) if h is not None
+            h for h in (preferred_height, base_height, beam_clear_height, 2.40 if reservation else None)
+            if h is not None
         ))
         for height in candidate_heights:
             if min(wall["height_m"] for wall in walls) <= height:
@@ -240,7 +242,7 @@ def resolve_preliminary_ceiling_finishes(
                     # The eave can be lower than every point above this room.
                     # Check the underside over the same area used as support.
                     minimum_z = minimum_roof_elevation_mm(roof_geometry, contact)
-                    if minimum_z is None or ceiling_level + thickness + clearance >= minimum_z:
+                    if minimum_z is None or ceiling_level + thickness + clearance + reservation >= minimum_z:
                         continue
                     supporting_regions.append(contact)
                     support_sources.append({**source, "minimum_underside_mm": round(minimum_z, 3)})
@@ -263,6 +265,8 @@ def resolve_preliminary_ceiling_finishes(
             "net_finish_area_m2": outline.area / 1_000_000, "height_unit": "mm",
             "height_source": (
                 f"architecture.ceiling_targets_m.{room_type}" if target is not None and height == target
+                else "Derived from measured beam soffit" if beam_clear_height is not None and height == beam_clear_height
+                else "HIP frame clearance fallback 2.40 m" if reservation and height == 2.40
                 else "Level 2 preliminary 2.60 m datum" if default_height else "architecture.ceiling_height_m"
             ),
             **({"target_height_above_floor_mm": target * 1000,
