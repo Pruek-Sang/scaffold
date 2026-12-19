@@ -106,6 +106,16 @@ def _inject(case, patch):
         patch.setitem(exports.DOCUMENT_GENERATORS, "A3", lambda: SimpleNamespace(generate=_raise))
     elif case == "document-batch-stops":
         patch.setattr(exports.ExportService, "generate_all", _raise)
+    elif case == "preview-from-another-run":
+        render = exports._render_export
+
+        def wrong_preview(source, code, export_id):
+            result, content, metadata = render(source, code, export_id)
+            if code == "A-12":
+                metadata["preview_binding"]["run"] = str(uuid4())
+            return result, content, metadata
+
+        patch.setattr(exports, "_render_export", wrong_preview)
     else:
         assert case == "promotion-fails"
         patch.setattr(SpecService, "require_unsigned", _raise, raising=False)
@@ -114,7 +124,7 @@ def _inject(case, patch):
 @pytest.mark.asyncio
 @pytest.mark.parametrize("case", [
     "run-not-created", "run-fails", "discipline-fails-midway", "completed-but-incomplete",
-    "document-missing", "document-batch-stops", "promotion-fails",
+    "document-missing", "document-batch-stops", "promotion-fails", "preview-from-another-run",
 ])
 async def test_failed_swap_leaves_the_active_design_unchanged(case, house, monkeypatch):
     before = await house.active()
@@ -130,6 +140,8 @@ async def test_failed_swap_leaves_the_active_design_unchanged(case, house, monke
     state = (await house.call("GET", f"{house.base}/specs/{result['spec_id']}/layout-promotion")).json()
     assert state["status"] == "held" and state["gate_status"] == "GATE_FAILED", state
     assert [row["code"] for row in state["gates"] if row["status"] == "FAIL"], state
+    if case == "preview-from-another-run":
+        assert any(row["code"] == "VIEWER" and row["status"] == "FAIL" for row in state["gates"])
     # The source can still be previewed, and the same request finishes the same draft.
     assert await house.draft() == body
     if case in {"run-not-created", "document-missing"}:
