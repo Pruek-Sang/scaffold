@@ -452,6 +452,27 @@ async def _materialize_mep_results(
             }
 
     service_panel = electrical.get("service_panel_placement") if isinstance(electrical, dict) else None
+    route_model = (
+        build_sanitary_route_model(generator_input) if has_sanitary_source else None
+    )
+    design_pipes = route_model is not None and bool(generator_input.spec_json.get("sanitary_route_design_version"))
+    locate_lights = generator_input.spec_json.get("hip_placement_review_version") == 1
+    terrace_faces: list[list[tuple[float, float]]] = []
+    if locate_lights or design_pipes:
+        from app.services.bim_lapin.scene_compiler import compile_bim_3d_scene
+
+        # The pipes are designed around the same bodies that the 3D model and the IFC show.
+        scene = compile_bim_3d_scene(
+            design_run_id=str(design_run.id), project_name="", project_code="",
+            spec_id=str(design_run.spec_id or ""), input_snapshot=generator_input.spec_json,
+            civil_calc=calc_results.get("civil"),
+        )
+        if locate_lights and generator_input.spec_json.get("hip_terrace_review_version") == 1:
+            terrace_faces = [
+                [(pt[0], pt[1]) for pt in plane["vertices_wcs_m"]]
+                for plane in scene.get("roof_planes") or []
+                if plane.get("id") and plane.get("normal") and len(plane.get("vertices_wcs_m") or []) >= 3
+            ]
     placement_model = build_electrical_placement_model(
         design_run_id=design_run.id,
         circuits=circuit_rows,
@@ -465,25 +486,12 @@ async def _materialize_mep_results(
         switch_mounting_height_m=wall_mounting_heights.get("lighting.switch_height"),
         ceiling_mounting_heights_m=ceiling_heights,
         service_panel_placement=service_panel,
+        hip_roof_faces=terrace_faces,
     )
-    route_model = (
-        build_sanitary_route_model(generator_input) if has_sanitary_source else None
-    )
-    design_pipes = route_model is not None and bool(generator_input.spec_json.get("sanitary_route_design_version"))
-    locate_lights = generator_input.spec_json.get("hip_placement_review_version") == 1
-    if locate_lights or design_pipes:
-        from app.services.bim_lapin.scene_compiler import compile_bim_3d_scene
+    if locate_lights:
+        from app.services.electrical_placement_model import with_hip_light_levels
 
-        # The pipes are designed around the same bodies that the 3D model and the IFC show.
-        scene = compile_bim_3d_scene(
-            design_run_id=str(design_run.id), project_name="", project_code="",
-            spec_id=str(design_run.spec_id or ""), input_snapshot=generator_input.spec_json,
-            civil_calc=calc_results.get("civil"),
-        )
-        if locate_lights:
-            from app.services.electrical_placement_model import with_hip_light_levels
-
-            placement_model = with_hip_light_levels(placement_model, scene, room_floors)
+        placement_model = with_hip_light_levels(placement_model, scene, room_floors)
     if design_pipes and route_model is not None:
         from app.services.sanitary_route_design import VERSION as ROUTE_DESIGN_VERSION
         from app.services.sanitary_route_design import HIP_VERSION, design_routes

@@ -494,6 +494,8 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             for light in lights:
                 assert light.get("mounting_height_source"), (light["label"], light["room_id"], light["x_m"], light["y_m"])
                 source = light["mounting_height_source"]
+                if light in outdoor:
+                    assert source["xy_basis"] == "hip_terrace_under_eaves/1"
                 assert source["floor_id"] == light["floor_id"] and source["element_id"]
                 level = floors[light["floor_id"]] + light["mounting_height_m"]
                 assert 0 < light["mounting_height_m"] and level <= source["underside_z_m"] + .00001

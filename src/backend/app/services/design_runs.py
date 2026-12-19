@@ -1324,6 +1324,7 @@ async def execute_design_run(
             runtime_snapshot["hip_quantity_review_version"] = 1
             runtime_snapshot["hip_placement_review_version"] = 1
             runtime_snapshot["hip_envelope_takeoff_version"] = 1
+            runtime_snapshot["hip_terrace_review_version"] = 1
         plumbing = calc_dict.get("sanitary") or {}
         if (pilot_layout.get("frame_study") == "fixed-frame-1217-v1"
                 and pilot_layout.get("archetype_id") in {"SC-1F-MUJI", "SC-2F-HIP"}
@@ -1463,7 +1464,8 @@ async def execute_design_run(
         if runtime_snapshot.get("hip_placement_review_version") == 1:
             all_warnings.append(
                 "ระดับโคมที่ยังไม่มีแบบฝ้าอ้างอิงเป้าหมายของบัญชีฝ้าร่าง จำกัดด้วยท้องชิ้นส่วนเหนือจุดติดตั้ง "
-                "ตรวจจุดยึด ระยะเหนือบันได และพื้นที่ติดตั้งตู้ LP-1 กับแบบจริงก่อนใช้งาน"
+                "โคมระเบียงวางตามแนวชายคาที่คลุมจริง เผื่อศูนย์โคมจากขอบ 150 มม. ในแบบร่าง "
+                "ตรวจจุดยึด รุ่นโคมภายนอก ระยะเหนือบันได และพื้นที่ติดตั้งตู้ LP-1 กับแบบจริงก่อนใช้งาน"
             )
         carport = runtime_snapshot.get("brief_parking_clearance", {}).get("muji_section")
         if carport:

@@ -797,6 +797,44 @@ def _stair_placements(
     return devices
 
 
+def _terrace_eave_points(
+    room: Sequence[tuple[float, float]], faces: Sequence[Sequence[tuple[float, float]]], count: int,
+) -> list[tuple[float, float]]:
+    """Distribute a mirrored draft along the two covered arms of an open corner terrace."""
+    from shapely.geometry import Point, Polygon
+    from shapely.ops import unary_union
+
+    if not faces or count < 2:
+        return []
+    terrace = Polygon(room)
+    shapes = [Polygon(ring) for ring in faces]
+    if (not terrace.is_valid or terrace.area <= 0 or not terrace.equals(terrace.envelope)
+            or any(not shape.is_valid or shape.area <= 0 for shape in shapes)):
+        return []
+    covered = terrace.intersection(unary_union(shapes))
+    gap = terrace.difference(covered)
+    if gap.is_empty or not gap.equals(gap.envelope):
+        return []
+    # Work from the open corner towards the walls. The covered strip centres are
+    # derived from the actual eave limits, not the original grid of indoor lights.
+    x0, y0, x1, y1 = terrace.bounds
+    u0, v0, u1, v1 = gap.bounds
+    if (u0 == x0) == (u1 == x1) or (v0 == y0) == (v1 == y1):
+        return []
+    start_x, end_x = (x0, (u1 + x1) / 2) if u0 == x0 else (x1, (u0 + x0) / 2)
+    start_y, end_y = (y0, (v1 + y1) / 2) if v0 == y0 else (y1, (v0 + y0) / 2)
+    dx, dy = end_x - start_x, end_y - start_y
+    nx = max(1, min(count - 1, round(count * abs(dx) / (abs(dx) + abs(dy)))))
+    ny = count - nx
+    points = [(round(start_x + dx * (i + .5) / nx, 4), round(end_y, 4)) for i in range(nx)]
+    points += [(round(end_x, 4), round(start_y + dy * (i + .5) / ny, 4)) for i in range(ny)]
+    # Preliminary 150 mm edge margin for the fixture centre, pending product selection.
+    inset = covered.buffer(-.15)
+    if len(set(points)) != count or any(not inset.covers(Point(p)) for p in points):
+        return []
+    return points
+
+
 def build_electrical_placement_model(
     *,
     design_run_id: uuid.UUID,
@@ -811,6 +849,7 @@ def build_electrical_placement_model(
     switch_mounting_height_m: float | None = None,
     ceiling_mounting_heights_m: dict[str, dict[str, Any]] | None = None,
     service_panel_placement: dict[str, Any] | None = None,
+    hip_roof_faces: Sequence[Sequence[tuple[float, float]]] = (),
 ) -> ElectricalPlacementModel:
     """Create editable preliminary placements without inventing circuit values."""
     room_by_id = {str(room.get("id")): room for room in rooms if room.get("id")}
@@ -860,6 +899,17 @@ def build_electrical_placement_model(
         for key, count in totals.items()
         if (polygon := _room_polygon(room_by_id.get(key[0]) or {}))
     }
+    under_eaves: set[str] = set()
+    if hip_roof_faces:
+        for (rid, kind), original in point_pools.items():
+            target_room = room_by_id[rid]
+            if (kind != "light" or target_room.get("room_code") != "TERR-02"
+                    or target_room.get("type") != "terrace" or rid in (ceiling_mounting_heights_m or {})):
+                continue
+            selected_points = _terrace_eave_points(_room_polygon(target_room), hip_roof_faces, len(original))
+            if selected_points:
+                point_pools[(rid, kind)] = selected_points
+                under_eaves.add(rid)
     walls_by_id = {str(wall["id"]): wall for wall in walls if wall.get("id")}
     sweeps_by_room = _room_door_sweeps(walls, openings) if openings else {}
     receptacle_hosts = {
@@ -970,6 +1020,8 @@ def build_electrical_placement_model(
                 "placement_profile_id": "residential-room-shared-inventory/2",
                 "requires_engineer_signoff": True,
             }
+            if device_type == "light" and room_id in under_eaves:
+                common_properties["placement_basis"] = "hip_terrace_under_eaves/1"
             room_devices: list[ElectricalPlacementDraft] = []
             for index, point in enumerate(points, start=1):
                 host_props: dict[str, Any] = {}
@@ -1358,6 +1410,7 @@ def with_hip_light_levels(
             "element_id": element, "category": category, "underside_z_m": soffit,
             "target_above_floor_m": _DEFAULT_HEIGHT_M, "target_source": "preliminary_ceiling_catalog",
             "landing_id": light.properties.get("landing_id"), "fixing_status": "NEEDS_EVIDENCE",
+            "xy_basis": light.properties.get("placement_basis"),
         }
         return replace(light, properties={**light.properties, "mounting_height_m": height,
                                           "mounting_height_status": "derived_preliminary",
