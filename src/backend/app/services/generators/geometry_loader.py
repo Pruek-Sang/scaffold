@@ -253,6 +253,7 @@ class RoadFrontage:
     end_vertex_index: int = 1
     road_name: str = "Public Road"
     road_width_m: float | None = None
+    source_status: str | None = None
 
 
 @dataclass
@@ -648,6 +649,7 @@ def _parse_road_frontages(data: dict[str, Any]) -> list[RoadFrontage]:
             end_vertex_index=int(item.get("end_vertex_index", 1)),
             road_name=str(item.get("road_name", "Public Road")),
             road_width_m=float(item["road_width_m"]) if item.get("road_width_m") is not None else None,
+            source_status=item.get("source_status"),
         )
         for item in raw
         if isinstance(item, dict)

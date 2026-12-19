@@ -317,7 +317,9 @@ class SitePlanGenerator(BaseGenerator):
                     width_label = (
                         f"{rf.road_width_m:.2f}m" if rf.road_width_m is not None else "รอข้อมูลความกว้างถนน"
                     )
-                    caption = f"{rf.road_name} / WIDTH {width_label}"
+                    assumed = rf.source_status == "derived_preliminary" and rf.road_width_m is not None
+                    kind = "ASSUMED WIDTH" if assumed else "WIDTH"
+                    caption = f"{rf.road_name} / {kind} {width_label}"
                     c.drawCentredString(cmx, cmy, caption)
 
         # Compound paths preserve actual voids and disconnected source coverage.
@@ -483,6 +485,9 @@ class SitePlanGenerator(BaseGenerator):
             "เส้นทึบหนาแสดงแนวเขตติดถนนสาธารณะ (Road Frontage)",
             "เส้นประแสดงแนวระยะร่นอาคาร (Setback Envelope)",
         ]
+        if any(road.source_status == "derived_preliminary" and road.road_width_m is not None
+               for road in geo.road_frontages):
+            notes.insert(0, "ความกว้างถนนที่ระบุ ASSUMED WIDTH เป็นค่าสมมติ ต้องสำรวจจริงก่อนยืนยันระยะร่น")
         if footprint.gaps:
             notes.extend([
                 "ขอบเขตอาคารแสดงเฉพาะพื้นที่ห้องชั้นล่าง (Partial Source: Ground room coverage)",
