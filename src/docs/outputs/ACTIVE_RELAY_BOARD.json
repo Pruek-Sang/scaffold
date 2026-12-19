@@ -1,6 +1,6 @@
 {
   "schema": "scaffold.multi_agent_relay_board/2",
-  "updated_at_ict": "2026-12-19T16:25:00+07:00",
+  "updated_at_ict": "2026-12-19T16:33:00+07:00",
   "regression_checks": {
     "provider": "GitHub Actions",
     "fast": "every_push",
@@ -1829,6 +1829,9 @@
         "hip": {
           "code_commit": "dd0e39b1",
           "routes": "b69607e5",
+          "stack_order": "d34da07d",
+          "fitting_clearance": "3dfe1d99",
+          "left_base_only": {"run":"dbcfaccf-912d-4a59-a072-25b376a93523","push":50470551764,"pairs":990,"clashes":0,"penetrations":33,"right_blocked":true},
           "price": "c8043565",
           "plans": "9a043dae",
           "prior_push_verdict": "7edc1ee1 viewer passed, Fast inventory rejected 86 unregistered additions",

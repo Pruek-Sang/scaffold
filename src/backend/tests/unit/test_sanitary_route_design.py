@@ -320,6 +320,7 @@ def test_upper_drain_bends_around_fixed_vent_stack(mirror):
     axis = router.pipes[-1].points
     assert axis[0] == (*branch.points[0], 2.8) and axis[-1] == stack
     assert any(p[0] != stack[0] for p in axis)
+    assert round(sum(abs(a[0] - b[0]) for a, b in zip(axis, axis[1:])) * 10000) == 3000
     assert all(a[2] > b[2] for a, b in zip(axis, axis[1:]))
 
 

@@ -286,7 +286,9 @@ def _drain_branches(router: _Router, main: SanitarySegment, branches: list[Sanit
             targets = [upper_stack, *(p for p in targets if p[2] >= upper_stack[2] and p != upper_stack)]
         for joint in targets:
             for plan in _plan_paths(anchor, joint[:2]):
-                if _length(plan) > longest:
+                # Orthogonal XY vertices are stored at 0.1 mm. Compare integer ticks so a
+                # mirrored 150 mm jog out and back meets the same 300 mm limit on both hands.
+                if round(_length(plan) * 10000) > round(longest * 10000):
                     break  # Paths are sorted by length. A deeper main is better than a long way round.
                 rise = _length(plan) * slope
                 # Arrive level with the pipe, or above an obstacle and then drop into the pipe.
