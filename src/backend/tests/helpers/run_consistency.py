@@ -110,6 +110,20 @@ async def check_run_outputs(client, headers, config, session, project, run, case
     for code in files:
         check(code, lambda code=code: opens(code))
 
+    def floor_plan_dimensions():
+        from app.services.drawing_review import pair_floor_plan
+
+        report = pair_floor_plan(files["FLR-PLAN-DXF"], files["FLR-PLAN-PDF"], run_id)
+        if directory:
+            (directory / f"paired-plan-{case}.json").write_text(json.dumps(report, ensure_ascii=False), encoding="utf8")
+        evidence = [r for r in report["checks"] if r["check"] == "floor_plan_pdf_evidence"]
+        assert len(evidence) == 1 and evidence[0]["file_count"] == 1 and evidence[0]["pass"] is True, report["errors"]
+        assert report["verdict"] == "PASS" and report["floor_count"] == len(geometry["floors"]), report["errors"]
+        return f"Plan dimensions only, {report['floor_count']} floor(s), PDF SHA256 {report['pdf_sha256']}"
+
+    # Supplemental evidence on the existing record-only CAD row. This does not assess other views.
+    check("FLR-PLAN-DXF", floor_plan_dimensions)
+
     def one_basis():
         basis = {code: row.get("design_basis_hash") for code, row in metadata.items()}
         assert all(basis.values()) and len(set(basis.values())) == 1, basis

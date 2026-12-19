@@ -1455,7 +1455,8 @@ def _draw_solved_roof_plane(
                 f"structure_layout_sha256={structure.layout_sha256}",
                 f"source_path={ROOF_STRUCTURE_SOURCE_PATH}.members[{index}]",
                 f"width_mm={member.width_mm:.17g}", f"depth_mm={member.depth_mm:.17g}",
-                source_status="explicit_design_input",
+                source_status=("derived_preliminary" if member.evidence_ref.startswith("draft_design:")
+                               else "explicit_design_input"),
             ))
             count += 1
     min_x, min_y, max_x, max_y = _bounds(boundary_points)

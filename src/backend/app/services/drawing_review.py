@@ -55,3 +55,26 @@ def drawing_problems(
         if source is not None and added:
             problems.append(f"Sheet {name} newly fails {', '.join(added)}")
     return problems, [f"Sheet {name} waits for {', '.join(rows)}" for name, rows in sorted(sheets.items())]
+
+
+def pair_floor_plan(package: bytes, pdf: bytes, run_id: str) -> dict[str, Any]:
+    """Compare the PDF actually issued to the recipient against the same run's drawing proofs."""
+    from hashlib import sha256
+
+    from app.services.generators.cross_artifact_verifier import cross_artifact_verify
+
+    with ZipFile(io.BytesIO(package)) as archive:
+        names = archive.namelist()
+        if len(names) != len(set(names)):
+            raise ValueError("Ambiguous drawing archive")
+        if json.loads(archive.read("manifest.json")).get("design_run_id") != run_id:
+            raise ValueError("Wrong drawing run")
+        files = {name: archive.read(name) for name in names}
+    if not pdf.startswith(b"%PDF") or "FLR-PLAN-PDF.pdf" in files:
+        raise ValueError("Missing or ambiguous recipient PDF")
+    files["FLR-PLAN-PDF.pdf"] = pdf
+    report = cross_artifact_verify(files)
+    report["design_run_id"] = run_id
+    report["pdf_sha256"] = sha256(pdf).hexdigest()
+    report["package_sha256"] = sha256(package).hexdigest()
+    return report

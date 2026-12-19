@@ -795,7 +795,9 @@ def _check_roof_member_inventory(
                 or attributes.get("geometry_sha256") != layout.roof_geometry_sha256
                 or attributes.get("structure_layout_sha256") != layout.layout_sha256
                 or attributes.get("source_path") != f"{ROOF_STRUCTURE_SOURCE_PATH}.members[{index}]"
-                or attributes.get("source_status") != "explicit_design_input"
+                or attributes.get("source_status") != (
+                    "derived_preliminary" if member.evidence_ref.startswith("draft_design:") else "explicit_design_input"
+                )
                 or attributes.get("width_mm") != f"{member.width_mm:.17g}"
                 or attributes.get("depth_mm") != f"{member.depth_mm:.17g}"):
             failures.append(prefix+":binding")
