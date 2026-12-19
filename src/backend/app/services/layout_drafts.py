@@ -22,7 +22,7 @@ from app.models.base import SQLAlchemyBase
 from app.models.bim_core import ProjectSpec
 from app.models.layout_draft import LayoutDraft
 from app.models.run_results import DesignRun
-from app.services.layout_gates import GateContext, evaluate_gates, failed, gate, gate_status
+from app.services.layout_gates import GateContext, can_promote, evaluate_gates, gate, gate_status
 
 logger = logging.getLogger("scaffold.layout_drafts")
 
@@ -171,8 +171,13 @@ async def promote(db: AsyncSession, draft_row_id: uuid.UUID) -> str:
         source_run_id=draft.source_run_id, run=run))
     # The rollback expires every loaded row, so keep the identifiers needed afterwards.
     project_id = draft.project_id
+    # Plan v2 allows existing named gaps during work toward D5 only.
+    config = ((run.input_snapshot or {}).get("brief_configuration") or {}) if run else {}
+    pilot = config.get("pilot_layout") or {}
+    preliminary = (pilot.get("archetype_id") in {"SC-1F-MUJI", "SC-2F-HIP"}
+                   and pilot.get("frame_study") == "fixed-frame-1217-v1")
     await db.rollback()
-    if failed(gates):
+    if not can_promote(gates, preliminary=preliminary):
         await hold(db, draft_row_id, gates)
         return "held"
 

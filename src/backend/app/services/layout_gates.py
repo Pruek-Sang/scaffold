@@ -73,8 +73,24 @@ def failed(gates: list[dict[str, Any]]) -> bool:
 def gate_status(gates: list[dict[str, Any]]) -> str:
     if failed(gates):
         return "GATE_FAILED"
-    passed = {row["code"] for row in gates if row["status"] == "PASS"}
-    return "GATE_COMPLETE" if passed >= set(REQUIRED_GATES) else "GATE_INCOMPLETE"
+    if len(gates) != len(REQUIRED_GATES) or {row.get("code") for row in gates} != set(REQUIRED_GATES):
+        return "GATE_INCOMPLETE"
+    if any(row["status"] == "PASS" and row.get("problems") != [] for row in gates):
+        return "GATE_FAILED"
+    return "GATE_COMPLETE" if all(row["status"] == "PASS" for row in gates) else "GATE_INCOMPLETE"
+
+
+def can_promote(gates: list[dict[str, Any]], *, preliminary: bool = False) -> bool:
+    """The temporary v2 exception is limited to reported, existing discipline gaps."""
+    status = gate_status(gates)
+    if status == "GATE_COMPLETE":
+        return True
+    if not preliminary or status != "GATE_INCOMPLETE":
+        return False
+    return (len(gates) == len(REQUIRED_GATES) and {r["code"] for r in gates} == set(REQUIRED_GATES)
+            and all(r["status"] == "PASS" or (
+                r["code"] in {"DRAWINGS", "PIPES", "ELECTRICAL", "STRUCTURE"} and r["status"] == "OPEN"
+                and bool(r["problems"])) for r in gates))
 
 
 async def evaluate_gates(db: AsyncSession, context: GateContext) -> list[dict[str, Any]]:
@@ -292,3 +308,48 @@ async def _structure(db: AsyncSession, context: GateContext) -> list[str]:
     if failed_now and not problems:
         raise OpenGap([f"Beam {name} did not pass its check" for name in sorted(failed_now)])
     return problems
+
+
+def viewer_problems(context: GateContext, scene: dict[str, Any], viewer: dict[str, Any]) -> list[str]:
+    """Inspect the serialized geometry the browser consumes, scoped to this exact draft."""
+    from collections import Counter
+
+    if context.run is None:
+        return ["No draft run for the viewer"]
+    lineage = viewer.get("lineage") or {}
+    if (viewer.get("project_id") != str(context.project_id) or context.run.project_id != context.project_id
+            or context.run.spec_id != context.spec_id or lineage.get("spec_id") != str(context.spec_id)
+            or lineage.get("design_run_id") != str(context.run.id) or lineage != scene["lineage"]):
+        return ["Viewer belongs to a different project, spec or run"]
+    geometry = (context.run.input_snapshot or {})["architecture_geometry"]
+    rooms = {str(row["id"]) for row in geometry["rooms"]}
+    if not rooms or Counter(s["room_id"] for s in scene["spaces"]) != Counter(rooms):
+        return ["Viewer room inventory differs from the draft"]
+    surfaces = viewer.get("surfaces") or {}
+    if (not surfaces or not any(name.startswith("roof/") for name in surfaces)
+            or any(not coords or len(coords) % 9 for coords in surfaces.values())):
+        return ["Missing or incomplete viewer surfaces"]
+    if not viewer.get("storeys") or {s["id"] for s in viewer["storeys"]} != {str(f["id"]) for f in geometry["floors"]}:
+        return ["Viewer storeys differ from the draft"]
+    visible = {row["id"] for ranges in viewer["element_ranges"].values() for row in ranges if row["count"] > 0}
+    if any(p["id"] not in visible for p in scene.get("roof_details") or []):
+        return ["A drafted roof component is missing from the viewer"]
+    axes = {p["id"] for p in viewer["layers"]["xyz"] + viewer["layers"]["xy"]}
+    if not axes or axes != {p["id"] for p in scene["sanitary"]["pipes"]}:
+        return ["Viewer pipes differ from the draft"]
+    return []
+
+
+@register_gate("VIEWER")
+async def _viewer(db: AsyncSession, context: GateContext) -> list[str]:
+    import json
+
+    from starlette.concurrency import run_in_threadpool
+
+    from app.api.bim_lapin import _build_scene_for_run, _viewer_response
+
+    if context.run is None:
+        return ["No draft run for the viewer"]
+    scene, _ = await _build_scene_for_run(db, context.run)
+    response = await run_in_threadpool(_viewer_response, scene, context.run.project_id)
+    return viewer_problems(context, scene, json.loads(bytes(response.body)))

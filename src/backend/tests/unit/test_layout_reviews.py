@@ -433,3 +433,17 @@ def test_gate_registry_must_be_exact_for_completion(damage):
     else:
         gates.append(gate(REQUIRED_GATES[0] if damage == "duplicate" else "UNKNOWN", []))
     assert gate_status(gates) != "GATE_COMPLETE"
+
+
+def test_no_unregistered_or_unexplained_gate_can_promote():
+    from app.services.layout_gates import REQUIRED_GATES, can_promote, gate
+
+    gates = [gate(code, []) for code in REQUIRED_GATES]
+    assert can_promote(gates)
+    assert not can_promote(gates[:-1], preliminary=True)
+    for state in ("OPEN", "NOT_REGISTERED", "FAIL"):
+        gates[-1]["status"] = state
+        assert not can_promote(gates, preliminary=True)
+    gates[-1] = {"code": "VIEWER", "status": "OPEN", "problems": ["unbound"]}
+    assert not can_promote(gates, preliminary=True)
+    assert not can_promote([{**g, "status": "OPEN"} for g in gates])

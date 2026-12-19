@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from typing import Any
 
 from app.services.bounded_relayout import THAI_MIN_CORRIDOR_CLEAR_WIDTH_M
@@ -81,7 +82,7 @@ def corridor_problems(spaces: list[dict[str, Any]], wall_thickness_m: float = 0.
         from shapely.geometry import LineString
 
         axis = Polygon(space["polygon_m"])
-        hosts = [w for w in walls or [] if space.get("id") and str(w.get("room_id")) == str(space["id"])]
+        hosts = [w for w in walls or [] if space.get("room_id") and str(w.get("room_id")) == str(space["room_id"])]
         if hosts:
             clear = axis
             for wall in hosts:
@@ -95,7 +96,6 @@ def corridor_problems(spaces: list[dict[str, Any]], wall_thickness_m: float = 0.
             narrow = True
         elif abs(bounds.area - clear.area) < 1e-9:
             corners = list(bounds.exterior.coords)
-            import math
             narrow = min(math.dist(a, b) for a, b in zip(corners, corners[1:])) + 1e-9 < THAI_MIN_CORRIDOR_CLEAR_WIDTH_M
         else:
             path = clear.buffer(-THAI_MIN_CORRIDOR_CLEAR_WIDTH_M / 2 + 1e-7, join_style="mitre")
