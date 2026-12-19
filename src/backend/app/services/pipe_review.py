@@ -71,7 +71,16 @@ def pipe_report(scene: Row) -> Row:
 
 def _route_problems(scene: Row) -> list[str]:
     """Judge the measured axes of a house with designed routes."""
+    from app.services.bim_lapin.pipe_route_review import review_routes
+
     review, pipes = scene["pipe_route_review"], scene["sanitary"]["pipes"]
+    # A matching total alone cannot prove that no clash or penetration was removed.
+    try:
+        replay = review_routes(scene, scene.get("pipe_route_panel"))
+    except (KeyError, TypeError, ValueError, IndexError) as exc:
+        return [f"Incomplete measured route evidence: {exc}"]
+    if replay != review:
+        return ["The measured route review differs from its run, axes or modelled bodies"]
     problems = []
     if review["source_model_hash"] != scene["sanitary"]["model_hash"]:
         problems.append("The pipe review belongs to other routes")
@@ -95,6 +104,8 @@ def pipe_problems(scene: Row, source: Row) -> tuple[list[str], list[str]]:
     """Return what the swap broke and what the source design still leaves open."""
     if scene.get("pipe_route_review"):
         return _route_problems(scene), []
+    if scene.get("sanitary_route_design_version"):
+        return ["The required measured route review is missing. Trial axes cannot replace it"], []
     if source.get("pipe_route_review"):
         return ["The source run has designed pipe routes and this run has none"], []
     if not scene.get("pipe_axis_study") or not source.get("pipe_axis_study"):

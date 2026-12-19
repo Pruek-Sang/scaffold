@@ -1691,9 +1691,9 @@ async def execute_design_run(
                 "ยังไม่ได้รับอนุมัติให้ใช้แทนผังเดิมหรือใช้ก่อสร้าง"
             )
         route_register = (calc_dict.get("sanitary") or {}).get("route_measurements") or {}
-        if runtime_snapshot.get("sanitary_route_design_version") and not route_register.get("missing_z_count"):
+        if runtime_snapshot.get("sanitary_route_design_version") and route_register.get("missing_z_count") == 0 and route_register.get("rows"):
             all_warnings.append(
-                "แนวและระดับท่อเป็นแบบเบื้องต้นที่คำนวณหลบโครงสร้างและท่ออื่นแล้ว "
+                "แนวท่อมีระดับครบตามข้อมูลเบื้องต้น ต้องตรวจรายงานการชนของแบบรุ่นนี้  "
                 "วิศวกรต้องยืนยันระดับท้องท่อ ขนาดนอก ข้อต่อ ช่องลอดพื้น ฝ้า และหลังคาก่อนก่อสร้าง"
             )
         elif runtime_snapshot.get("pilot_pipe_study_version"):

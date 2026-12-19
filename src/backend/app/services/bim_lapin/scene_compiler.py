@@ -2671,11 +2671,15 @@ def compile_bim_3d_scene(
         "site_pad": site_pad,
         **({"civil_takeoff_summary": takeoff_summary} if takeoff_summary else {}),
     }
+    if input_snapshot.get("sanitary_route_design_version"):
+        scene["sanitary_route_design_version"] = input_snapshot["sanitary_route_design_version"]
     if sanitary:
         scene["pipe_axis_review"] = screen_pipe_axes(scene, service_panel)
         if input_snapshot.get("sanitary_route_design_version") and sanitary["pipes"] and not sanitary["missing_z"]:
             from .pipe_route_review import review_routes
 
+            if service_panel:
+                scene["pipe_route_panel"] = {k: service_panel.get(k) for k in ("panel_id", "placement_review")}
             scene["pipe_route_review"] = review_routes(scene, service_panel)
         elif input_snapshot.get("pilot_pipe_study_version") and sanitary_routes:
             from .pilot_pipe_study import VERSION, pilot_pipe_study

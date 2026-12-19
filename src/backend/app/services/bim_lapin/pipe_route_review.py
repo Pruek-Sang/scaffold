@@ -120,8 +120,9 @@ def review_routes(scene: dict[str, Any], panel: dict[str, Any] | None) -> dict[s
     pipes = scene["sanitary"]["pipes"]
     if len({pipe["id"] for pipe in pipes}) != len(pipes):
         raise ValueError("Duplicate pipe identity")
-    if any(len(pipe["points"]) < 2 or any(value is None for point in pipe["points"] for value in point)
-           for pipe in pipes):
+    if any(len(pipe["points"]) < 2 or not math.isfinite(pipe["dn_mm"]) or pipe["dn_mm"] <= 0
+           or any(len(point) != 3 or any(type(v) not in (int, float) or not math.isfinite(v) for v in point)
+                  for point in pipe["points"]) for pipe in pipes):
         raise ValueError("A route review requires complete XYZ axes")
     solids = route_solids(scene, panel)
     clashes: list[dict[str, Any]] = []
@@ -130,8 +131,14 @@ def review_routes(scene: dict[str, Any], panel: dict[str, Any] | None) -> dict[s
     tested_pairs = tested_solids = 0
     for first, second in combinations(pipes, 2):
         need = (first["dn_mm"] + second["dn_mm"]) / 2000
-        own, other, shared = _split_joints(first["points"], second["points"], need + FITTING_M)
-        joints += [{"pipe_ids": [first["id"], second["id"]], "xyz_m": list(place)} for place in shared]
+        systems = {first.get("system"), second.get("system")}
+        if len(systems) == 1 or systems <= {"drain", "waste", "soil", "vent"}:
+            own, other, shared = _split_joints(first["points"], second["points"], need + FITTING_M)
+        else:
+            own, other, shared = first["points"], second["points"], []
+        joints += [{"pipe_ids": [first["id"], second["id"]], "xyz_m": list(place),
+                    "reason": "compatible endpoint on stored vertex",
+                    "legs": [_leg_at(pipe["points"], place) for pipe in (first, second)]} for place in shared]
         tested_pairs += 1
         for a, b in pairwise(own):
             for c, d in pairwise(other):
