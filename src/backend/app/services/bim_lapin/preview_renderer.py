@@ -819,7 +819,8 @@ def render_sanitary_plan(scene: dict[str, Any], floor_id: str, width: int, heigh
     from app.services.bim_lapin.scene_compiler import coordination_layers
 
     layers = coordination_layers(scene)
-    paths = [p for p in layers["xy"] if p["floor_id"] == floor_id and len(p["points"]) > 1]
+    paths = [p for key in ("xyz", "xy") for p in layers[key]
+             if p["floor_id"] == floor_id and len(p["points"]) > 1]
     fixtures = [f for f in layers["fixtures"] if f["floor_id"] == floor_id]
     walls = [w for w in scene["walls"] if w["floor_id"] == floor_id]
     pts = [p[:2] for r in paths for p in r["points"]]
@@ -839,7 +840,20 @@ def render_sanitary_plan(scene: dict[str, Any], floor_id: str, width: int, heigh
             draw.line([pos(wall["start_m"]), pos(wall["end_m"])], "#c4ced4", max(2, round(scale*wall["thickness_m"])))
         for route in paths:
             color = {"supply": "#0874ca", "vent": "#a85b28"}.get(route["system"], "#008379")
-            draw.line([pos(p) for p in route["points"]], color, max(2, height//100), joint="curve")
+            line = [pos(p) for p in route["points"]]
+            stroke = max(2, height // 130)
+            if route["basis"] == "source_xyz_centerline":
+                draw.line(line, color, stroke, joint="curve")
+                continue
+            # A dashed projection is only a location reference. Never infer a missing height.
+            for a, b in zip(line, line[1:]):
+                length = math.dist(a, b)
+                if not length:
+                    continue
+                ux, uy = (b[0] - a[0]) / length, (b[1] - a[1]) / length
+                for d in range(0, math.ceil(length), 5 * stroke):
+                    end = min(length, d + 3 * stroke)
+                    draw.line([(a[0]+ux*d, a[1]+uy*d), (a[0]+ux*end, a[1]+uy*end)], color, stroke)
         for fixture in fixtures:
             x, y = pos([fixture["x_m"], fixture["y_m"]])
             r = max(5, height//48)

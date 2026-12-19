@@ -454,15 +454,21 @@ class Arch3DSheetsGenerator(BaseGenerator):
                          render("sanitary"))
                 step = (h+gap)/len(storeys)
                 for ix, st in enumerate(storeys):
+                    labels = []
+                    for key, label in (("xyz", "PLAN FROM XYZ"), ("xy", "XY ONLY")):
+                        count = sum(p["floor_id"] == st["id"] for p in layers[key])
+                        if count:
+                            labels.append(f"{label} {count}")
                     view_box((x2, y+h-step*(ix+1)+gap, right, step-gap),
-                             f"ชั้น {st['floor_number']}   /   XY ONLY   •   ยังไม่ทราบระดับท่อ",
+                             f"ชั้น {st['floor_number']}   /   " + "   •   ".join(labels or ["ตำแหน่งสุขภัณฑ์"]),
                              render_sanitary_plan(scene, st["id"], 960, 880))
-                rows = [("แนวท่อ XYZ", str(counts["pipes_xyz"])), ("แนวฉาย XY", str(counts["pipes_xy"])),
+                rows = [("แนวท่อ XYZ", str(counts["pipes_xyz"])), ("แนวที่มีเฉพาะ XY", str(counts["pipes_xy"])),
                         ("จุดขาดระดับ Z", str(counts["missing_z"])), ("แนวสัญลักษณ์", str(counts["schematic"])),
                         ("สุขภัณฑ์ในผัง", str(counts["fixtures"]))]
                 notes = ["ภาพซ้ายแสดงเฉพาะท่อที่มีระดับครบ หากไม่มีจะเห็นเฉพาะอาคาร",
                          "ภาพขวาเป็นผัง XY วงกลมคือสุขภัณฑ์ ฟ้าคือน้ำดี เขียวคือน้ำทิ้ง น้ำตาลคือท่ออากาศ",
-                         "ยังใช้ตรวจชนหรือความลาดไม่ได้เมื่อขาดระดับ ห้ามแทน Z ด้วยศูนย์"]
+                         ("เส้นประยังขาดระดับ ใช้ตรวจชนหรือความลาดไม่ได้" if counts["pipes_xy"]
+                          else "เส้นทึบฉายจากแนว XYZ ระยะตามผังไม่รวมความสูง")]
             else:
                 view_box((x, y, left, h), "05   ไฟฟ้ารวม  /  COMBINED", render("combined"))
                 half = (h-gap)/2

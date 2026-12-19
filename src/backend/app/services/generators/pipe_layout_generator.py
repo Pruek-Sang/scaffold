@@ -209,7 +209,25 @@ class PipeLayoutGenerator(BaseGenerator):
         )
         x, y, width, height = plan
         right_x, right_y, right_w, right_h = sidebar
-        self._draw_summary(c, model, right_x, right_y + right_h - 18)
+        # Only a complete frozen XYZ register can supply a sheet quantity. Sum the same
+        # rounded line items printed by BOQ-SAN, without treating this as a purchase length.
+        register = ((input_data.calc_results or {}).get("sanitary") or {}).get("route_measurements") or {}
+        axis_total = None
+        if register.get("designed_terminal"):
+            from app.services.mep_materializer import _sanitary_segment_geometry
+
+            saved = {r["segment_id"]: r for r in register["rows"]}
+            lengths: list[float] = []
+            for segment in model.segments:
+                row = saved[segment.segment_id]
+                _, length, basis = _sanitary_segment_geometry(segment)
+                if (basis != "source_xyz_centerline" or basis != row["length_basis"]
+                        or round(length, 3) != row["length_m"]):
+                    raise ValueError(f"Unverified XYZ length for {segment.segment_id}")
+                lengths.append(row["length_m"])
+            if lengths:
+                axis_total = math.fsum(lengths)
+        self._draw_summary(c, model, right_x, right_y + right_h - 18, axis_total)
         self._draw_legend(c, right_x, right_y + 142)
         self._draw_north_arrow(c, right_x + right_w - 22, right_y + 34, 14)
         counts = Counter(
@@ -379,6 +397,7 @@ class PipeLayoutGenerator(BaseGenerator):
         model: SanitaryRouteModel,
         x: float,
         y: float,
+        axis_total: float | None = None,
     ) -> None:
         total_dfu = sum(fixture.dfu for fixture in model.fixtures)
         total_wsfu = sum(fixture.wsfu for fixture in model.fixtures)
@@ -414,7 +433,8 @@ class PipeLayoutGenerator(BaseGenerator):
         for row in (
             "• แยกสีท่อน้ำดี / น้ำทิ้ง / โสโครก / อากาศ",
             "• ตรวจขนาด DN และความลาดชันจากตารางแนวท่อ",
-            "• แสดงท่อดิ่งหลัก ท่ออากาศ และช่องล้างท่อ",
+            (f"• รวมแกนท่อในแผ่นนี้ XYZ {axis_total:.3f} m ตาม BOQ-SAN" if axis_total is not None
+             else "• แสดงท่อดิ่งหลัก ท่ออากาศ และช่องล้างท่อ"),
         ):
             c.drawString(x, cursor, row)
             cursor -= 15
