@@ -602,13 +602,22 @@ class ElevationGenerator(BaseGenerator):
                 aperture = box(left, bottom, right, top).intersection(visible_host)
                 if aperture.is_empty or aperture.area <= 1e-6:
                     continue
+                circular = opening.get("opening_subtype") == "fixed_circular_infill"
+                if circular:
+                    # Keep the documented rectangular rough opening as a light
+                    # construction line. The solid ink belongs to the round frame.
+                    canvas.saveState()
+                    canvas.setStrokeGray(.68)
+                    canvas.setLineWidth(.11 * mm)
+                    canvas.setDash(1.2 * mm, .9 * mm)
                 draw_region(aperture)
                 detail = opening_facade_detail(opening, (left, bottom, right, top))
                 if detail is not None:
                     canvas.saveState()
-                    canvas.setLineWidth(.18 * mm)
+                    canvas.setLineWidth((.10 if circular else .18) * mm)
                     for _marker, (x0, z0, x1, z1) in detail.contours:
                         draw_region(box(x0, z0, x1, z1).intersection(visible_host))
+                    canvas.setDash()
                     canvas.setStrokeGray(GLAZING_GRAY)
                     canvas.setLineWidth(.13 * mm)
                     for a, b in detail.glazing:
@@ -622,17 +631,21 @@ class ElevationGenerator(BaseGenerator):
                     canvas.setFillGray(RECESS_GRAY)
                     for x0, z0, x1, z1 in detail.tone_bands:
                         draw_region(box(x0, z0, x1, z1).intersection(visible_host), fill=True)
-                    if str(opening.get("opening_subtype") or "") == "fixed_circular_infill":
-                        ab = aperture.bounds
-                        cx_mm = (ab[0] + ab[2]) / 2.0
-                        cz_mm = (ab[1] + ab[3]) / 2.0
-                        # The 3D model and IFC use the same full rough-opening diameter.
-                        rad_mm = min(ab[2] - ab[0], ab[3] - ab[1]) / 2
-                        if rad_mm > 20.0:
-                            canvas.setStrokeGray(0.15)
-                            canvas.setLineWidth(.20 * mm)
-                            canvas.circle((origin_x + cx_mm / scale) * mm, (origin_z + cz_mm / scale) * mm,
-                                          (rad_mm / scale) * mm, stroke=1, fill=0)
+                    canvas.restoreState()
+                if circular:
+                    canvas.restoreState()
+                    radius = min(right - left, top - bottom) / 2
+                    cx = (origin_x + (left + right) / (2 * scale)) * mm
+                    cy = (origin_z + (bottom + top) / (2 * scale)) * mm
+                    canvas.saveState()
+                    canvas.setStrokeGray(.15)
+                    canvas.setLineWidth(.35 * mm)
+                    canvas.circle(cx, cy, radius * mm / scale, stroke=1, fill=0)
+                    if detail is not None:
+                        inside = radius - float(detail.profile["frame_face_mm"])
+                        if inside > 0:
+                            canvas.setLineWidth(.18 * mm)
+                            canvas.circle(cx, cy, inside * mm / scale, stroke=1, fill=0)
                     canvas.restoreState()
                 inventory.append({"opening_id": opening_id, "floor_id": str(floor.floor_id),
                                   "host_wall_id": str(opening["host_wall_segment_id"])})
