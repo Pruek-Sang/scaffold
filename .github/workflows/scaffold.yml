@@ -331,66 +331,6 @@ jobs:
           retention-days: 5
           if-no-files-found: error
 
-  # Temporary sculpting aid for PR 157. It draws the house from responses of an earlier
-  # Fast run and decides nothing. Remove it before the pull request closes.
-  viewer-look:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/claude/project-thread-g50die'
-    strategy:
-      fail-fast: false
-      matrix:
-        model: [all]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    permissions:
-      contents: read
-      actions: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: '22'
-          package-manager-cache: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: ci-1-fast-*
-          merge-multiple: true
-          path: _look_input
-          run-id: '50482179535'
-          github-token: ${{ github.token }}
-      - name: Draw and check
-        run: |
-          mkdir -p _look
-          cd src/frontend/src/components/Viewer3D
-          case ${{ matrix.model }} in
-            noaa) sed -i 's/antialias: true/antialias: false/' Viewer.tsx ;;
-            hard) sed -i 's/shadows="soft"/shadows="basic"/' Viewer.tsx ;;
-            flat) sed -i 's/anisotropy = 4/anisotropy = 1/' catalog/textures.ts ;;
-            noveil) sed -i 's/if (look.opacity == null) group.add/if (look.opacity === 9) group.add/' catalog/kit.ts ;;
-            noenv) sed -i 's/scene.environment = light.texture/scene.environment = null/' Viewer.tsx ;;
-          esac
-          git diff --stat; cd "$GITHUB_WORKSPACE"
-          export RF05_INPUT="$PWD/_look_input" LOOK_OUTPUT="$PWD/_look" LOOK_MODEL=${{ matrix.model }} CI=true
-          cd src/frontend
-          npm ci --no-audit --fund=false
-          npx prettier --write src/ > /dev/null
-          tar cf "$LOOK_OUTPUT/formatted.tar" src/components/Viewer3D
-          rc=0
-          npx tsc --noEmit > "$LOOK_OUTPUT/tsc.txt" || rc=1
-          npm run lint > "$LOOK_OUTPUT/lint.txt" || rc=1
-          npx playwright install --with-deps --only-shell chromium
-          npm run e2e -- e2e/viewer-look.spec.ts --project=chromium --workers=1 --retries=0 --reporter=list || rc=1
-          cat "$LOOK_OUTPUT/tsc.txt" "$LOOK_OUTPUT/lint.txt"
-          exit "$rc"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
-        with:
-          name: look-${{ matrix.model }}
-          path: _look
-          retention-days: 2
-
   master-red-ledger:
     needs: [verify-source, backend-lint-and-fast-tests, frontend-verify-and-build, gateway-docker-and-ephemeral-audit, fast-regression, full-regression, viewer-evidence, room-swap-journey]
     if: >-
