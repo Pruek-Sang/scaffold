@@ -581,7 +581,8 @@ def regional_comparison_rows(review: dict[str, Any]) -> list[dict[str, Any]]:
     for item in rows:
         basis = item["regional_reference"]
         if (not isinstance(basis, dict) or item.get("status") != "UNPRICED" or item.get("amount") is not None
-                or basis != regional_cost_basis(basis.get("code"), item.get("quantity"), basis.get("note"), price_data)
+                or not isinstance(basis.get("code"), str) or not isinstance(basis.get("note"), str)
+                or basis != regional_cost_basis(basis["code"], item.get("quantity"), basis["note"], price_data)
                 or ("unit" in item and item["unit"] != {"set": "each", "ea": "each"}.get(basis["unit"], basis["unit"]))):
             raise ValueError("Regional comparison differs from the pinned unit or amount")
     factors = regional_factors()
