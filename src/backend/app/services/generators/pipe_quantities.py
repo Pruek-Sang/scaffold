@@ -6,10 +6,13 @@ from typing import Any
 
 def takeoff_floor(row: dict[str, Any]) -> int:
     start, end = row.get("from_floor"), row.get("to_floor")
-    if start is not None and end is not None and start != end:
+    for value in (start, end, row.get("floor")):
+        if value is not None and type(value) is not int:
+            raise ValueError("Sanitary floor references must be integers")
+    if isinstance(start, int) and isinstance(end, int) and start != end:
         return min(start, end)
     level = row.get("floor") if row.get("floor") is not None else start
-    if level is None:
+    if not isinstance(level, int):
         raise ValueError("Sanitary route has no assigned floor")
     return level
 

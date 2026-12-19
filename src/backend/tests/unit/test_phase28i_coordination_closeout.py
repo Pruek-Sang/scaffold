@@ -353,7 +353,8 @@ def test_pipe_quantities_use_one_floor_per_axis_and_skip_legacy_projections():
     assert route_quantities(register) == {(1, "supply", 32, "—"): (2, 5.312)}
     assert route_quantities({"rows": [dict(branch, length_basis="plan_projection_only")]}) == {}
     for change in ({"segment_id": "s1"}, {"missing_z": 1}, {"length_basis": "schematic_riser"},
-                   {"length_m": None}, {"length_m": float("nan")}, {"length_m": -1}, {"floor": None}):
+                   {"length_m": None}, {"length_m": float("nan")}, {"length_m": -1}, {"floor": None}, {"floor": True},
+                   {"floor": 1.5}, {"from_floor": "1"}):
         with pytest.raises(ValueError):
             route_quantities(dict(register, rows=[riser, dict(branch, **change)]))
 
@@ -366,15 +367,20 @@ def test_a2_white_cover_requires_an_opaque_fill_and_a_later_foreground_outline()
         page = pdf.new_page()
         area = pymupdf.Rect(10, 30, 120, 90)
         page.draw_rect(area, color=None, fill=(1, 1, 1))
-        page.draw_rect(area, color=(0, 0, 0))
+        # MUJI side view has two adjacent walls over one cover. A single
+        # coincident fill and stroke may be coalesced into one PDF path.
+        page.draw_rect(pymupdf.Rect(10, 30, 70, 90), color=(0, 0, 0))
+        page.draw_rect(pymupdf.Rect(70, 30, 120, 90), color=(0, 0, 0))
         page.draw_rect(area, color=None, fill=(1, 1, 1))
-        first, stroke, late = page.get_drawings()
-    assert is_elevation_cover(first, [stroke], .03)
-    assert not is_elevation_cover(late, [stroke], .03)
-    assert not is_elevation_cover(dict(first, fill_opacity=.5), [stroke], .03)
-    assert not is_elevation_cover(dict(first, type="fs"), [stroke], .03)
-    assert not is_elevation_cover(dict(first, fill=(.75, .75, .75)), [stroke], .03)
-    assert not is_elevation_cover(first, [dict(stroke, items=[("re", (20, 30, 120, 90), 1)])], .03)
+        first, left, right, late = page.get_drawings()
+    outlines = [left, right]
+    assert is_elevation_cover(first, outlines, .03)
+    assert not is_elevation_cover(late, outlines, .03)
+    assert not is_elevation_cover(dict(first, fill_opacity=.5), outlines, .03)
+    assert not is_elevation_cover(dict(first, type="fs"), outlines, .03)
+    assert not is_elevation_cover(dict(first, fill=(.75, .75, .75)), outlines, .03)
+    assert not is_elevation_cover(first, [right], .03)
+    assert not is_elevation_cover(first, [left], .03)
 
 
 def test_pipe_wall_schedule_distinguishes_openings_contacts_and_duplicate_wall_faces():
