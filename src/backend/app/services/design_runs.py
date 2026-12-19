@@ -580,7 +580,9 @@ async def create_design_run(
         PRELIMINARY_BOOK_ID, comparison_snapshot, preliminary_basis, regional_snapshot, resolve_preliminary_book,
     )
 
-    if resolved_price_book_id == PRELIMINARY_BOOK_ID:
+    from app.services.calculators.public_price_reference import BOOK_ID as PUBLIC_BOOK_ID
+
+    if resolved_price_book_id in (PRELIMINARY_BOOK_ID, PUBLIC_BOOK_ID):
         raise HTTPException(status_code=409, detail="PRELIMINARY book cannot be a payable price book")
     draft: dict[str, Any] = {}
     spec_json = getattr(project_spec, "spec_json", None)
@@ -1720,6 +1722,12 @@ async def execute_design_run(
                 runtime_snapshot["preliminary_price_book"] = initial_snapshot["preliminary_price_book"]
                 if "preliminary_price_origin" in initial_snapshot:
                     runtime_snapshot["preliminary_price_origin"] = initial_snapshot["preliminary_price_origin"]
+        if (pilot_layout.get("archetype_id") in {"SC-1F-MUJI", "SC-2F-HIP"}
+                and pilot_layout.get("frame_study") == "fixed-frame-1217-v1"
+                and runtime_snapshot.get("regional_cost_reference")):
+            from app.services.calculators.public_price_reference import resolve_public_snapshot
+
+            runtime_snapshot["public_price_reference"] = await resolve_public_snapshot(db)
         if preliminary_boq_register:
             runtime_snapshot["preliminary_boq_parameter_register"] = preliminary_boq_register
         run.input_snapshot = deepcopy(runtime_snapshot)

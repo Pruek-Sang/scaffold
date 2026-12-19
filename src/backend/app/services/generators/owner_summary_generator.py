@@ -656,6 +656,7 @@ class OwnerSummaryGenerator(BaseGenerator):
 
         if review is not None:
             self._append_price_review(story, styles, review)
+            self._append_public_comparison(story, styles, review)
 
         # ── Disclaimer ───────────────────────────────────────────────────
         story.append(Spacer(1, 8 * mm))
@@ -698,6 +699,44 @@ class OwnerSummaryGenerator(BaseGenerator):
             metadata=metadata,
         )
 
+    def _append_public_comparison(self, story, styles, review):
+        public = review.get("public_comparison")
+        if not public:
+            return
+        picks = public["matches"]
+        rates = public["rates"]
+        origin = "ฐานข้อมูล" if public["origin"] == "database" else "สำเนาตรวจแฮช"
+        story.append(PageBreak())
+        story.append(Paragraph("ราคาเทียบหน่วยงานรัฐ • ปีงบ 2570 และโครงการปี 2569", styles["section_label"]))
+        story.append(Paragraph(
+            f"เทียบได้อย่างน้อยบางส่วน {len(picks)}/{len(review['pending'])} รายการ · {origin} · {public['version']}"
+            " · ห้ามรวมกับตารางหกภาคหรือยอดที่มีราคาแล้ว", styles["body"],
+        ))
+        if public["rebar"]:
+            story.append(Paragraph(
+                f"เฉพาะเหล็กเสริมตามเกรดและขนาด {public['rebar_comparison_thb']:,.2f} บาท "
+                "ใช้อัตราต่อตันหาร 1,000 คูณน้ำหนักสุทธิเป็นกิโลกรัม ไม่เผื่อเศษหรือปรับ VAT",
+                styles["body"],
+            ))
+        used = {code for codes in picks.values() for code in codes}
+        special = ["C2066", "C2067", "RMUTT-PU", "RMUTT-D", "ALRO-16", "DDC-9K"]
+        rows = [["รหัส", "รายการอ้างอิง", "บาท/หน่วย", "ข้อจำกัด"]]
+        for key in special:
+            if key not in used:
+                continue
+            rate = rates[key]
+            rows.append([key, rate["name"], f"{rate['price']:,.2f} / {rate['unit']}", rate["note"]])
+        if len(rows) > 1:
+            self._append_section_table(story, styles, "ตัวเทียบที่ต้องทวนสเปก", rows, [.15, .32, .21, .32])
+        story.append(Paragraph(
+            "ปั๊มต้องยืนยันกราฟอัตราไหลที่เฮดออกแบบและโหลดวงจร ราคางานยาแนวต่อเมตรยังไม่ยืนยันความลึกหรือจำนวนหน้า "
+            "ห้ามใช้ราคา RCBO ข้ามพิกัดกระแส และห้ามรวมราคาบานประตูต่างวัสดุเข้าด้วยกัน", styles["body"],
+        ))
+        story.append(Paragraph(
+            f"ดูที่มา วันที่ ราคาและฐาน VAT ของ {len(rates)} อัตราใน BOQ สถาปัตยกรรม ชีต อัตรารัฐ 2570 "
+            "และตรวจแต่ละรายการที่ชีต เทียบแถว 2570 ราคาวัสดุหรือแรงอย่างเดียวไม่รวมส่วนที่ขาด", styles["muted"],
+        ))
+
     def _append_price_review(
         self, story: list[Any], styles: dict[str, ParagraphStyle], review: dict[str, Any],
     ) -> None:
@@ -714,7 +753,9 @@ class OwnerSummaryGenerator(BaseGenerator):
         story.append(Paragraph("รายการรอยืนยันราคาและขอบเขตงาน", styles["section_label"]))
         story.append(Paragraph(
             f"ยอดที่มีราคาแล้ว {review['subtotal_thb']:,.2f} บาท จาก {review['priced_count']} รายการ"
-            f" ก่อน VAT ยังต้องยืนยันอีก {len(pending)} รายการก่อนสรุปงบทั้งหลัง",
+            f" ยอดที่รวม VAT แล้ว {review['included_thb']:,.2f} บาท"
+            f" คิด VAT เพิ่ม {review['vat_thb']:,.2f} บาท รวมเฉพาะรายการมีราคา {review['priced_total_thb']:,.2f} บาท"
+            f" ยังต้องยืนยันอีก {len(pending)} รายการก่อนสรุปงบทั้งหลัง",
             styles["body"],
         ))
         counts = review["pending_breakdown"]
@@ -729,7 +770,7 @@ class OwnerSummaryGenerator(BaseGenerator):
         )
         if missing:
             self._append_section_table(
-                story, styles, "รายการที่ยังไม่มีราคากลางตรงตามแบบ",
+                story, styles, "รายการที่ไม่มีคู่ในบัญชีเทียบหกภาค",
                 [["รายการ", "ปริมาณ", "ข้อมูลที่ต้องยืนยัน"]] + [
                     [row["name"], f"{row['quantity']:g} {row['unit_label']}", row["reason"]]
                     for row in missing

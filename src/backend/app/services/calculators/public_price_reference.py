@@ -1,0 +1,158 @@
+"""Public cost comparables. No project unit prices or regional factors are assigned here."""
+from __future__ import annotations
+
+from decimal import Decimal, ROUND_HALF_UP
+from functools import lru_cache
+from hashlib import sha256
+import json
+from pathlib import Path
+from typing import Any
+from uuid import UUID
+
+from sqlalchemy import text
+
+BOOK_ID = UUID("02630ff2-6992-5e5c-802c-174b0eb9c21d")
+_DIGEST = "c0c86d0641c738a66d99ab3f541ad6910a8ba32805bb4e3fff5cc57e3c5992d4"
+_FILE = Path(__file__).resolve().parents[2] / "assets" / "boq" / "public-th-fy2570.json"
+
+
+@lru_cache(maxsize=1)
+def _edition() -> dict[str, Any]:
+    raw = _FILE.read_bytes().replace(b"\r\n", b"\n")
+    if sha256(raw).hexdigest() != _DIGEST:
+        raise ValueError("Unknown public price edition")
+    book: dict[str, Any] = json.loads(raw)
+    if book["id"] != str(BOOK_ID) or not book["items"]:
+        raise ValueError("Missing public price edition")
+    return book
+
+
+def _snapshot(origin: str, rates: dict[str, float]) -> dict[str, Any]:
+    return {"id": str(BOOK_ID), "version": _edition()["version"], "status": "REFERENCE_ONLY",
+            "sha256": _DIGEST, "origin": origin, "rates": rates}
+
+
+def bundled_snapshot() -> dict[str, Any]:
+    return _snapshot("bundled", {code: item["rate"]["unit_price_thb"] for code, item in _edition()["items"].items()})
+
+
+async def resolve_public_snapshot(db: Any) -> dict[str, Any]:
+    """Freeze the actual database prices. Only an absent book allows the published copy."""
+    rows = (await db.execute(text("""
+        SELECT b.version, b.is_active AS active, e.code, e.unit, e.name, e.kind,
+               e.is_active AS entry_active, i.unit_price, i.currency, i.source_meta
+          FROM bim.price_books b
+          LEFT JOIN bim.price_book_items i ON i.price_book_id = b.id
+          LEFT JOIN bim.catalog_entries e ON e.id = i.catalog_entry_id
+         WHERE b.id = :book_id
+    """), {"book_id": BOOK_ID})).mappings().all()
+    if not rows:
+        return bundled_snapshot()
+    edition = _edition()
+    rates: dict[str, float] = {}
+    for row in rows:
+        code = row["code"]
+        item = edition["items"].get(code)
+        if (not item or code in rates or row["version"] != edition["version"]
+                or row["active"] is not False or row["entry_active"] is not False
+                or row["kind"] != "preliminary" or row["currency"] != "THB"
+                or row["source_meta"] != item or row["name"] != item["name_th"]
+                or row["unit"] != item["rate"]["unit"]
+                or row["unit_price"] != Decimal(str(item["rate"]["unit_price_thb"]))):
+            raise ValueError(f"Invalid public reference rate: {code}")
+        rates[code] = float(row["unit_price"])
+    if rates.keys() != edition["items"].keys():
+        raise ValueError("Incomplete public reference book")
+    return _snapshot("database", rates)
+
+
+def public_rates(snapshot: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """Reproduce a saved run without a new lookup or a change of source."""
+    if (not isinstance(snapshot, dict) or snapshot.get("origin") not in ("database", "bundled")
+            or snapshot != {**bundled_snapshot(), "origin": snapshot["origin"]}):
+        raise ValueError("Public rates do not match the saved edition")
+    rates = {}
+    for code, item in _edition()["items"].items():
+        rate = item["rate"]
+        rates[item["ref_key"]] = {
+            "name": item["name_th"], "unit": item["unit_th"], "price": snapshot["rates"][code],
+            "material": rate["material_thb"], "labor": rate["labor_thb"], "basis": item["price_basis"],
+            "vat": {"VAT_INCLUDED": "รวม VAT", "VAT_EXCLUDED": "แยก VAT", "UNCONFIRMED": "รอตรวจ VAT"}[item["vat_basis"]],
+            "source": item["source_name_th"], "date": item["source_date"], "url": item["source_url"],
+            "note": item["note_th"],
+        }
+    return rates
+
+
+# The regional match already checked the quantity lineage, specification and unit.
+# These codes nominate alternatives per source unit, never interchangeable products.
+_CHOICES = {
+    "ARCH-PLAST-EXT": ("m2", ("B6000-EX", "B6003-EX", "B10000")),
+    "ARCH-PLAST-INT": ("m2", ("B6000-IN", "B6003-IN", "B10001")),
+    "ARCH-ROOF-MS40": ("m2", ("B1065",)),
+    "ARCH-SOFFIT-V3": ("m2", ("B2019",)),
+    "ARCH-CEIL-GYP9": ("m2", ("B2011", "B2013")),
+    "ARCH-DOOR-D03": ("each", ("RMUTT-D", "B7174", "B7177")),
+    "STR-CONC-240": ("m3", ("A4006",)),
+    "STR-FORMWORK": ("m2", ("A3008",)),
+    "STR-RB9-SR24": ("kg", ("A5001",)),
+    "STR-DB12-SD40": ("kg", ("A5012",)),
+    "STR-DB16-SD40": ("kg", ("A5013",)),
+    "STR-DB20-SD40": ("kg", ("A5014",)),
+    "STR-DB25-SD40": ("kg", ("A5015",)),
+    "HVAC-AC-09K": ("each", ("DDC-9K",)),
+    "HVAC-AC-12K": ("each", ("E1017",)),
+}
+
+
+def comparable_codes(row: dict[str, Any], source: dict[str, Any]) -> list[str]:
+    if row.get("status") != "UNPRICED" or row.get("amount") is not None:
+        return []
+    code = (row.get("regional_reference") or {}).get("code")
+    if code == "ELEC-RCBO-DIN" and row["unit"] == "each" and row["quantity"] == 1:
+        protection = source.get("required_protection")
+        if protection == {"rating_a": 16, "poles": 1, "ic_ka": 6, "type": "RCBO 30mA", "requires_rcd": True}:
+            return ["ALRO-16"]
+    choice = _CHOICES.get(code)
+    return list(choice[1]) if choice and row["unit"] == choice[0] else []
+
+
+def public_comparison(spec, calc, pending, by_id, holds):
+    from app.services.calculators.estimate_reference import (
+        _electrical_alternative, matches_saved_basis, regional_snapshot, review_supplement,
+    )
+
+    snapshot = spec.get("public_price_reference")
+    if (snapshot is None or spec.get("engineer_overrides")
+            or ("preliminary_basis" in spec and not matches_saved_basis(spec["preliminary_basis"]))
+            or spec.get("regional_cost_reference") != regional_snapshot()):
+        return None
+    rates = public_rates(snapshot)
+    matches = {}
+    steel: dict[str, dict[str, float]] = {}
+    for row in pending:
+        key = row["ref"]
+        if not key or row["amount"] is not None or row["status"] != "UNPRICED":
+            continue
+        source = by_id.get(key, {})
+        held = holds.get(key, {})
+        codes = comparable_codes(row, source)
+        if source.get("kind") == "pump":
+            candidate = _electrical_alternative(held, source, spec, calc, public_pump=True)
+            if candidate:
+                codes = [candidate[0]]
+        if source.get("kind") == "wall_head_joint" and review_supplement(held, source, spec, calc, None):
+            codes = ["RMUTT-PU"]
+        if codes:
+            matches[key] = codes
+            # Only the validated civil rebar match has the same grade and diameter and a
+            # defined tonne-to-kg conversion. Do not extend prices for partial alternatives.
+            if (key.startswith("boq.civil_v2.rebar.") and row["unit"] == "kg" and len(codes) == 1
+                    and rates[codes[0]]["unit"] == "ตัน" and rates[codes[0]]["basis"] == "MATERIAL_AND_LABOR"):
+                per_kg = Decimal(str(rates[codes[0]]["price"])) / 1000
+                amount = (per_kg * Decimal(str(row["quantity"]))).quantize(Decimal(".01"), rounding=ROUND_HALF_UP)
+                steel[key] = {"per_kg_thb": float(per_kg), "comparison_thb": float(amount)}
+    steel_total = sum(Decimal(str(item["comparison_thb"])) for item in steel.values())
+    return {"version": snapshot["version"], "origin": snapshot["origin"], "status": "REFERENCE_ONLY",
+            "rates": rates, "matches": matches, "rebar": steel,
+            "rebar_comparison_thb": float(steel_total) if steel else None}

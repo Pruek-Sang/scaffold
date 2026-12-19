@@ -562,7 +562,7 @@ def regional_factors() -> dict[str, tuple[float, float]]:
     return dict(_regional_rates()[0])
 
 
-def _electrical_alternative(held, source, spec, calc):
+def _electrical_alternative(held, source, spec, calc, *, public_pump=False):
     import re
 
     if (not source or held.get("discipline") != "electrical" or held.get("unit") != "each"
@@ -624,6 +624,13 @@ def _electrical_alternative(held, source, spec, calc):
         if (type(watts) not in (int, float) or not 0 < watts <= 400
                 or sanitary.get("pump_power_w") != watts or source.get("required_rating") != {"power_w": watts}):
             return None
+        if public_pump:
+            # Handbook delivery heights are not duty curves. Never pass these to regional_cost_basis.
+            flow = sanitary["pump_basis"].get("calculation_peak_flow_lpm") if head is not None else None
+            if (type(head) not in (int, float) or not 0 < head <= 24
+                    or type(flow) not in (int, float) or not 0 < flow < float("inf")):
+                return None
+            return ("C2066" if watts <= 300 and head <= 22 else "C2067", "เทียบกำลัง รอตรวจกราฟน้ำ")
         if not spec.get("preliminary_price_book"):
             if watts == 208.7:
                 return "SAN-PUMP-250", "แบบ 208.7 W เทียบ 250 W เท่านั้น ต้องทวนกราฟ H-Q และโหลด"

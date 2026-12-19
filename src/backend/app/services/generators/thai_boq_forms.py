@@ -329,12 +329,12 @@ def add_thai_boq_forms(
                 cell = detail.cell(row, column, None if pending else rate)
                 cell.number_format = MONEY
                 cell.fill = INPUT_FILL
-            if pending and item.get("finding"):
-                remark = f"{remark} · {pending_reason(item)}"
             central = (references or {}).get(str(item.get("quantity_evidence_id") or "")) if pending else None
+            if pending and item.get("finding") and not central:
+                remark = f"{remark} · {pending_reason(item)}"
             if central:
                 # The central reference never enters a payable total. Print it beside the open line.
-                remark += (f" · ราคากลางอ้างอิง วัสดุ {central['material']:,.2f} + แรง {central['labour']:,.2f} บาท"
+                remark += (f" · รอราคาโครงการ · ราคากลางอ้างอิง วัสดุ {central['material']:,.2f} + แรง {central['labour']:,.2f} บาท"
                            " ยังไม่รวมในยอด")
             remark = f"{remark} · สเปกอ้างอิง {reference}" if reference else remark
             if not pending and includes_vat(item):

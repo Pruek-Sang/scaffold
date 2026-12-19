@@ -785,6 +785,33 @@ export type EstimateEntry = {
 };
 
 export interface EstimateReview {
+  public_comparison?: {
+    status: "REFERENCE_ONLY";
+    origin: "database" | "bundled";
+    version: string;
+    matches: Record<string, string[]>;
+    rebar_comparison_thb?: number | null;
+    rates: Record<
+      string,
+      {
+        name: string;
+        price: number;
+        unit: string;
+        material: number | null;
+        labor: number | null;
+        basis:
+          | "MATERIAL_ONLY"
+          | "LABOR_ONLY"
+          | "MATERIAL_AND_LABOR"
+          | "PACKAGE";
+        vat: string;
+        source: string;
+        url: string;
+        date: string;
+        note: string;
+      }
+    >;
+  };
   supplemental_references?: Record<
     string,
     NonNullable<EstimateEntry["regional_reference"]>

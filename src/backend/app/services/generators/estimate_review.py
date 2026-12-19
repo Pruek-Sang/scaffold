@@ -359,7 +359,7 @@ def _scope(data: GeneratorInput, source: list[dict[str, Any]]) -> list[dict[str,
         measured = basis == "source_xyz_centerline" and not missing
         add(str(route.get("segment_id") or ""), "ท่อสุขาภิบาล", reason, "REVIEW" if measured else "UNMEASURED",
             route.get("length_m") if measured else None, "m" if measured else None)
-        if hip_review and measured:
+        if measured and (hip_review or (data.spec_json.get("public_price_reference") and route.get("axis_sha256"))):
             floor = (f"ชั้น {route['floor']}" if route["floor"] else
                      f"ระหว่างชั้น {route['from_floor']}–{route['to_floor']}")
             system = {"soil": "โสโครก", "drain": "น้ำทิ้ง", "vent": "อากาศ", "supply": "น้ำดี"}.get(
@@ -489,7 +489,7 @@ def estimate_review(data: GeneratorInput, *, include_supplement: bool = False) -
                     supplements[detail["ref"]] = extra
             if regional:
                 detail["regional_reference"] = regional
-                if (data.spec_json.get("muji_quantity_review_version") == 1
+                if (data.spec_json.get("public_price_reference") or data.spec_json.get("muji_quantity_review_version") == 1
                         or (data.spec_json.get("hip_quantity_review_version") == 1
                             and regional["code"] in {"STR-CONC-240", "STR-FORMWORK"})):
                     detail["reason"] = f"มีราคากลางเทียบ {regional['code']} แยกจากยอดรอยืนยันราคาโครงการ"
@@ -545,11 +545,21 @@ def estimate_review(data: GeneratorInput, *, include_supplement: bool = False) -
     # Added after the edition so that a saved run keeps the edition printed on its documents.
     for finish, identity in finish_rows:
         finish["ref"] = identity
+    comparison_data = None
+    if source and not missing and not conflicts and "public_price_reference" in data.spec_json:
+        from app.services.calculators.public_price_reference import public_comparison
+
+        comparison_data = public_comparison(
+            data.spec_json, data.calc_results, pending, by_id, {_identity(row): row for row in holds},
+        )
+        if comparison_data:
+            edition = _digest([edition, data.spec_json["public_price_reference"], comparison_data["matches"]])
     classes: dict[Any, str] = {_identity(row): pending_class(row) for row in holds}
     for row in pending:
         row["price_class"] = ("CENTRAL_REFERENCE" if "regional_reference" in row
                               else classes.get(row["ref"], "SOURCE_PENDING"))
     return {
+        **({"public_comparison": comparison_data} if comparison_data else {}),
         **({"supplemental_references": supplements} if supplements else {}),
         **draft, "draft_region": region.get("region_code"),
         "run": run, "edition": edition, "source_count": len(source),
@@ -691,6 +701,103 @@ def _attach_regional_reference(book, review, caches, scope="ทั้งโค�
     sheet.print_area = f"A1:M{total}"
 
 
+def _attach_public_rates(book: Any, review: dict[str, Any], whole_house: bool, disciplines) -> None:
+    """Keep original source units and alternatives visible, without formulas into Pr.4/Pr.5."""
+    from openpyxl.styles import Alignment, Font, PatternFill
+    from openpyxl.utils import get_column_letter
+    from app.services.generators.thai_boq_forms import _text
+
+    public = review.get("public_comparison")
+    if not public:
+        return
+    pending = [r for r in review["pending"] if whole_house or r["discipline"] in disciplines]
+    picks = public["matches"]
+    used = {key for row in pending for key in picks.get(row["ref"], [])}
+    if not whole_house and not used:
+        return
+    origin = "ฐานข้อมูล" if public["origin"] == "database" else "สำเนาตรวจแฮช"
+    title = "ทั้งโครงการ" if whole_house else "เฉพาะหมวดนี้"
+    hit = sum(row["ref"] in picks for row in pending)
+    book["metadata"].append(["public_price_version", public["version"]])
+    book["metadata"].append(["public_price_origin", public["origin"]])
+
+    def prepare(name, columns, widths):
+        sheet = book.create_sheet(name)
+        end = get_column_letter(len(columns))
+        for i, label in enumerate((
+            f"{title} • อัตราเทียบปี 2570 และโครงการรัฐปี 2569 • {origin} • {public['version']}",
+            f"เทียบได้อย่างน้อยบางส่วน {hit}/{len(pending)} แถว • ห้ามบวกตัวเลือกซ้ำ • ไม่รวมในยอด ปร.4 และ ปร.5",
+            "หน่วยตามเอกสารต้นทาง • ราคาเป็นบาท • ช่องว่างคือไม่มีข้อมูลแยก • ตรวจสเปก พื้นที่และภาษีก่อนใช้",
+        ), 1):
+            sheet.merge_cells(f"A{i}:{end}{i}")
+            _text(sheet, i, 1, label)
+        sheet.append(columns)
+        for column, width in enumerate(widths, 1):
+            sheet.column_dimensions[get_column_letter(column)].width = width
+        sheet.freeze_panes = "C5"
+        sheet.print_title_rows = "1:4"
+        sheet.page_setup.orientation = "landscape"
+        sheet.page_setup.paperSize = sheet.PAPERSIZE_A3
+        sheet.sheet_properties.pageSetUpPr.fitToPage = True
+        sheet.page_setup.fitToWidth = 1
+        sheet.page_setup.fitToHeight = 0
+        sheet.sheet_view.showGridLines = False
+        return sheet
+
+    def style(sheet):
+        end = get_column_letter(sheet.max_column)
+        sheet.print_area = f"A1:{end}{sheet.max_row}"
+        sheet.auto_filter.ref = f"A4:{end}{sheet.max_row}"
+        for i, row in enumerate(sheet.iter_rows(), 1):
+            sheet.row_dimensions[i].height = 27 if i <= 4 else 64
+            dark = i in (1, 4)
+            for cell in row:
+                is_link = cell.hyperlink is not None
+                cell.font = Font(name="Sarabun", size=11, bold=dark, underline="single" if is_link else None,
+                                 color="FFFFFF" if dark else "006963" if is_link else "163349")
+                cell.fill = PatternFill("solid", fgColor="193E52" if dark else "ECF5F3" if i % 2 == 0 else "FFFFFF")
+                cell.alignment = Alignment(vertical="center", wrap_text=True)
+
+    sheet = prepare("อัตรารัฐ 2570",
+                    ["รหัส", "รายการ", "หน่วย", "วัสดุ", "แรง", "ราคา/หน่วย", "ฐานราคา", "ภาษี", "วันเอกสาร", "ที่มา", "ข้อจำกัด"],
+                    (15, 36, 10, 14, 13, 15, 18, 15, 15, 36, 37))
+    labels = {"MATERIAL_AND_LABOR": "วัสดุและแรง", "PACKAGE": "รวมติดตั้ง", "MATERIAL_ONLY": "เฉพาะวัสดุ",
+              "LABOR_ONLY": "เฉพาะแรง"}
+    for code, rate in sorted(public["rates"].items()):
+        if not whole_house and code not in used:
+            continue
+        sheet.append([code, rate["name"], rate["unit"], rate["material"], rate["labor"], rate["price"],
+                      labels[rate["basis"]], rate["vat"], rate["date"], rate["source"], rate["note"]])
+        sheet.cell(sheet.max_row, 10).hyperlink = rate["url"]
+        for column in (4, 5, 6):
+            sheet.cell(sheet.max_row, column).number_format = "#,##0.00"
+    style(sheet)
+
+    links = prepare("เทียบแถว 2570",
+                    ["รายการรอราคา", "ปริมาณ", "หน่วยแบบ", "รหัสเทียบ", "ราคา/หน่วยต้นทาง", "หน่วยราคา", "ขอบเขตและข้อจำกัด",
+                     "เหล็ก บาท/กก.", "เทียบเหล็ก (บาท)"],
+                    (46, 13, 11, 17, 22, 13, 48, 16, 20))
+    for row in pending:
+        codes = picks.get(row["ref"], [])
+        i = links.max_row + 1
+        _text(links, i, 1, row["name"])
+        links.cell(i, 2, row["quantity"])
+        _text(links, i, 3, row["unit_label"])
+        if not codes:
+            _text(links, i, 7, "ไม่มีคู่ในเล่มนี้ ตรวจรหัสและพิกัดจริง คงราคาเทียบเดิมถ้ามี")
+            continue
+        entries = [public["rates"][key] for key in codes]
+        for col, values in (
+            (4, codes), (5, [f"{r['price']:,.2f}" for r in entries]),
+            (6, [r["unit"] for r in entries]), (7, [r["note"] for r in entries]),
+        ):
+            _text(links, i, col, "\n".join(values))
+        if steel := public["rebar"].get(row["ref"]):
+            links.cell(i, 8, steel["per_kg_thb"]).number_format = "#,##0.00"
+            links.cell(i, 9, steel["comparison_thb"]).number_format = "#,##0.00"
+    style(links)
+
+
 def attach_estimate_review(
     book: Any, review: dict[str, Any], whole_house: bool, caches: dict[str, dict[str, float | str]],
     *, disciplines: list[str] | tuple[str, ...] = (),
@@ -729,6 +836,7 @@ def attach_estimate_review(
         tab.print_area = f"A1:E{index + 1}"
     for field in ("edition", "run", "status", "scope_open_count", "pending_count"):
         book["metadata"].append(["estimate_" + field, review[field]])
+    _attach_public_rates(book, review, whole_house, disciplines)
     if whole_house or review.get("preliminary_estimate"):
         _attach_regional_reference(book, review, caches)
     elif disciplines:

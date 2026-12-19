@@ -11,6 +11,7 @@ function setup(
   run = "first",
   showSheet = false,
   region?: string | null,
+  withPublic = false,
 ) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
@@ -22,6 +23,29 @@ function setup(
     priced_count: 1,
     pending_count: 2,
     draft_region: region,
+    public_comparison: withPublic
+      ? {
+          origin: "database",
+          status: "REFERENCE_ONLY",
+          version: "test-book",
+          rates: {
+            A5012: {
+              name: "DB12",
+              price: 23200,
+              unit: "ตัน",
+              material: 19300,
+              labor: 3900,
+              basis: "MATERIAL_AND_LABOR",
+              vat: "รอตรวจ VAT",
+              source: "สพฐ.",
+              date: "2026-10-26",
+              note: "น้ำหนักสุทธิ",
+              url: "https://pattani2.go.th/web/download/1465/1794987528.pdf#page=13",
+            },
+          },
+          matches: { rebar: ["A5012"] },
+        }
+      : undefined,
     supplemental_references:
       region === "south"
         ? {
@@ -250,4 +274,21 @@ it("keeps local comparisons bound to their own row and out of the payable amount
   );
   expect(screen.queryByText(/999.00/)).toBeNull();
   expect(screen.getByText("207.00 บาท")).toBeTruthy();
+});
+
+it("keeps public unit rates searchable and separate from the issued amount", async () => {
+  const user = userEvent.setup();
+  const switchRun = setup("PRELIMINARY", "first", false, undefined, true);
+  await user.click(screen.getByRole("button"));
+  await user.click(screen.getByText(/ราคาเทียบภาครัฐ · 1 อัตรา/));
+  const filter = screen.getByRole("searchbox");
+  await user.type(filter, "missing");
+  expect(screen.getByRole("status").textContent).toContain("พบ 0 อัตรา");
+  await user.clear(filter);
+  await user.type(filter, "a5012");
+  expect(screen.getByRole("status").textContent).toContain("พบ 1 อัตรา");
+  expect(screen.getAllByText(/23,200.00 บาท\/ตัน/).length).toBeGreaterThan(0);
+  expect(screen.getByText("207.00 บาท")).toBeTruthy();
+  switchRun();
+  expect(screen.queryByText(/ราคาเทียบภาครัฐ · 1 อัตรา/)).toBeNull();
 });

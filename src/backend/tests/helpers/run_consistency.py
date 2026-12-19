@@ -497,6 +497,7 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             (directory / f"scope-{case}.json").write_text(json.dumps({
                 "run": run_id, "spec": viewer["lineage"]["spec_id"], "project": str(project),
                 "pending": review["pending"], "scope": review["scope"], "counts": counts,
+                "public_comparison": review.get("public_comparison"), "priced_total_thb": review["priced_total_thb"],
                 "prices": review["prices"], "region": review["draft_region"],
                 "estimate": review.get("preliminary_estimate"), "subtotal": review["subtotal_thb"],
                 "source_items": [{k: r.get(k) for k in ("quantity_evidence_id", "section", "kind", "unit",
@@ -537,6 +538,8 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                     continue
                 if row[8] == PRICE_PENDING_LABEL:
                     assert row[4] is None and row[6] is None, (code, row[1])
+                    if "ราคากลางอ้างอิง" in str(row[9]):
+                        assert "รอราคาโครงการ" in row[9] and "ยังไม่มีราคาที่ตรง" not in row[9]
                     open_lines += 1
                 else:
                     assert type(row[8]) in (int, float) and row[8] > 0, (code, row[1], row[8])
@@ -571,6 +574,63 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         return f"{page} THB on the page, in Excel and in the PDF, {open_lines} open lines"
 
     check("PRICE-TOTALS", same_totals)
+
+    def public_prices():
+        from openpyxl import load_workbook
+
+        public = review["public_comparison"]
+        assert public["status"] == "REFERENCE_ONLY"
+        assert public["origin"] in ("database", "bundled")
+        assert run["input_snapshot"]["public_price_reference"]["origin"] == public["origin"]
+        rates, matches = public["rates"], public["matches"]
+        assert len(rates) == 70 and "C5008" not in rates
+        assert rates["RMUTT-PU"]["price"] == 1000 and rates["RMUTT-D"]["price"] == 6300
+        assert rates["C2066"]["price"] == 8600 and rates["C2067"]["price"] == 14980
+        book = load_workbook(io.BytesIO(files["BOQ-ARCH"]), data_only=True)
+        sheet = book["อัตรารัฐ 2570"]
+        printed = {row[0].value: row for row in sheet.iter_rows(min_row=5)}
+        assert sheet.max_row == len(rates) + 4 and printed.keys() == rates.keys()
+        for key, rate in rates.items():
+            cells = printed[key]
+            assert [c.value for c in cells[1:6]] == [rate[k] for k in ("name", "unit", "material", "labor", "price")]
+            assert cells[9].hyperlink.target == rate["url"] and cells[7].value == rate["vat"]
+        by_id = {r["quantity_evidence_id"]: r for r in calculations["boq"]["items"]}
+        links = list(book["เทียบแถว 2570"].values)[4:]
+        steel = Decimal(0)
+        for item, row in zip(review["pending"], links, strict=True):
+            codes = matches.get(item["ref"], [])
+            assert (row[3] or "").splitlines() == codes and row[1] == item["quantity"]
+            assert (row[4] or "").splitlines() == [f"{rates[k]['price']:,.2f}" for k in codes]
+            if item["ref"].startswith("boq.civil_v2.rebar."):
+                key, = codes
+                assert item["unit"] == "kg" and rates[key]["unit"] == "ตัน"
+                rate = Decimal(str(rates[key]["price"])) / 1000
+                amount = (rate * Decimal(str(item["quantity"]))).quantize(Decimal(".01"), rounding="ROUND_HALF_UP")
+                assert Decimal(str(row[7])) == rate and Decimal(str(row[8])) == amount
+                steel += amount
+            else:
+                assert row[7] is None and row[8] is None
+            source = by_id.get(item["ref"], {})
+            if source.get("kind") == "pump":
+                assert codes == (["C2067"] if case.startswith("hip") else ["C2066"])
+            elif source.get("kind") == "wall_head_joint":
+                assert codes == ["RMUTT-PU"]
+            elif source.get("kind") == "branch_breaker":
+                assert codes == (["ALRO-16"] if source["required_protection"]["rating_a"] == 16 else [])
+            else:
+                assert codes, item["ref"]
+        assert not set(matches) - {row["ref"] for row in review["pending"]}
+        with _pdf(files["OWNER-SUMMARY"]) as pdf:
+            text = " ".join(" ".join(page.get_text().split()) for page in pdf)
+        assert public["version"] in text.replace(" ", "") and f"{review['priced_total_thb']:,.2f}" in text
+        assert steel > 0 and steel == Decimal(str(public["rebar_comparison_thb"])) and f"{steel:,.2f}" in text
+        assert ("C2067" if case.startswith("hip") else "C2066") in text
+        if case.startswith("hip"):
+            assert "RMUTT-PU" in text
+        return f"{len(rates)} rates via {public['origin']}, {len(matches)}/{len(links)} candidates only"
+
+    if case.startswith(("hip", "muji")):
+        check("PRICE-PUBLIC", public_prices)
 
     def same_central_rates():
         from openpyxl import load_workbook
