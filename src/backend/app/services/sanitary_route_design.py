@@ -18,9 +18,8 @@ from typing import Any
 
 from shapely.geometry import LineString, Point, Polygon
 
-from app.services.bim_lapin.axis_distances import XYZ, prism_distance, segment_distance
-from app.services.bim_lapin.pipe_axis_review import _intersection
-from app.services.bim_lapin.pipe_route_review import FITTING_M, SLEEVED, cut_at_joint, route_solids
+from app.services.bim_lapin.axis_distances import XYZ, segment_distance
+from app.services.bim_lapin.pipe_route_review import FITTING_M, SLEEVED, body_distance, cut_at_joint, route_solids
 from app.services.generators.sanitary_route_model import (
     SanitaryRouteModel,
     SanitarySegment,
@@ -110,9 +109,11 @@ class _Router:
             for body in self.solids:
                 if vertical and body.category in SLEEVED:
                     continue  # A planned sleeve, reported as a penetration.
-                if path.distance(body.footprint) > radius + CLEARANCE_M:
+                if (min(a[2], b[2]) > body.top + radius + CLEARANCE_M
+                        or max(a[2], b[2]) < body.bottom - radius - CLEARANCE_M
+                        or path.distance(body.footprint) > radius + CLEARANCE_M):
                     continue
-                gap, _, _ = prism_distance(a, b, body, _intersection(a, b, body))
+                gap, _, _ = body_distance(a, b, body)
                 if gap < radius + CLEARANCE_M - 1e-6:
                     return f"{body.category}:{body.identity}"
         for other in self.pipes:
@@ -234,7 +235,7 @@ def _drains(router: _Router, main: SanitarySegment, branches: list[SanitarySegme
     for a, b in _legs(flat):
         leg = LineString([a[:2], b[:2]])
         for body in router.solids:
-            if leg.distance(body.footprint) <= radius + CLEARANCE_M - 1e-6 and body.bottom < slab + 1e-6:
+            if body.bottom < slab + 1e-6 and leg.distance(body.footprint) <= radius + CLEARANCE_M - 1e-6:
                 high = max(
                     a[2] + (b[2] - a[2]) * leg.project(Point(*xy[:2]), normalized=True)
                     for xy in body.footprint.exterior.coords)

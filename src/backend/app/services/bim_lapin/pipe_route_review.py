@@ -8,10 +8,11 @@ nominal bodies is a clash.
 from __future__ import annotations
 
 import math
+from dataclasses import dataclass
 from itertools import combinations, pairwise
 from typing import Any
 
-from shapely.geometry import LineString, Point, Polygon
+from shapely.geometry import LineString, Point, Polygon, box
 
 from .axis_distances import XYZ, prism_distance, segment_distance
 from .pipe_axis_review import _intersection, _Prism, _structural_prisms
@@ -24,9 +25,74 @@ LIMITS = ["outside_diameters_and_fittings", "sleeves_and_fire_stopping", "hanger
           "cable_and_conduit_routes", "site_levels_and_septic_tank_invert", "engineer_approval"]
 
 
+@dataclass(frozen=True)
+class _Profile(_Prism):
+    origin: XYZ
+    direction: tuple[float, float]
+    local: _Prism
+
+
+@dataclass(frozen=True)
+class _RainPipe(_Prism):
+    start: XYZ
+    end: XYZ
+    radius: float
+
+
+def _roof_body(part: dict[str, Any]) -> _Prism:
+    """Keep a broad-phase footprint plus the original profile or nominal rainwater axis."""
+    kind, identity = part["kind"], part["id"]
+    x, y, z = part["origin_m"]
+    if kind == "rain_pipe":
+        r, length = part["radius_m"], part["length_m"]
+        dx, dy, dz = part["direction"]
+        u, v, w = x + length * dx, y + length * dy, z + length * dz
+        if r <= 0 or length <= 0 or not math.isclose(math.hypot(dx, dy, dz), 1, abs_tol=1e-6):
+            raise ValueError("Invalid rain pipe dimensions")
+        bounds = box(min(u, x) - r, min(v, y) - r, max(u, x) + r, max(v, y) + r)
+        return _RainPipe(kind, identity, bounds, min(z, w) - r, max(z, w) + r, (x, y, z), (u, v, w), r)
+    ux, uy = part["direction_xy"]
+    if not math.isclose(math.hypot(ux, uy), 1, abs_tol=1e-6):
+        raise ValueError("Invalid roof member direction")
+    width = part["width_m"]
+    local = _Prism(kind, identity, Polygon(part["profile_sz_m"]), 0.0, width)
+    lo, bottom, hi, top = local.footprint.bounds
+    footprint = Polygon([(x + s * ux + t * uy, y + s * uy - t * ux)
+                         for s, t in ((lo, 0), (lo, width), (hi, width), (hi, 0))])
+    return _Profile(kind, identity, footprint, z + bottom, z + top, (x, y, z), (ux, uy), local)
+
+
+def body_distance(a: XYZ, b: XYZ, body: _Prism) -> tuple[float, XYZ, XYZ]:
+    """Return the gap and both WCS witnesses. Rain pipe ends include the nominal fitting radius."""
+    if isinstance(body, _RainPipe):
+        gap, p, q = segment_distance(a, b, body.start, body.end)
+        if gap <= body.radius:
+            return 0.0, p, p
+        ratio = body.radius / gap
+        return gap - body.radius, p, (q[0] + (p[0] - q[0]) * ratio, q[1] + (p[1] - q[1]) * ratio,
+                                       q[2] + (p[2] - q[2]) * ratio)
+    if not isinstance(body, _Profile):
+        return prism_distance(a, b, body, _intersection(a, b, body))
+    ox, oy, oz = body.origin
+    ux, uy = body.direction
+
+    def local(point: XYZ) -> XYZ:
+        dx, dy = point[0] - ox, point[1] - oy
+        return dx * ux + dy * uy, point[2] - oz, dx * uy - dy * ux
+
+    def world(point: XYZ) -> XYZ:
+        s, z, t = point
+        return ox + s * ux + t * uy, oy + s * uy - t * ux, oz + z
+
+    start, end = local(a), local(b)
+    gap, p, q = prism_distance(start, end, body.local, _intersection(start, end, body.local))
+    return gap, world(p), world(q)
+
+
 def route_solids(scene: dict[str, Any], panel: dict[str, Any] | None) -> list[_Prism]:
     """Every modelled body a pipe must avoid, with the panel and the open part of doors and windows."""
     solids = _structural_prisms(scene)
+    solids.extend(_roof_body(part) for part in scene.get("roof_details") or [])
     for row in scene.get("king_posts") or []:
         dx, dy = row["width_m"] / 2, row["depth_m"] / 2
         solids.append(_Prism("king_posts", row["id"], Polygon([
@@ -157,7 +223,7 @@ def review_routes(scene: dict[str, Any], panel: dict[str, Any] | None) -> dict[s
                 tested_solids += 1
                 if path.distance(body.footprint) >= radius:
                     continue
-                gap, p, q = prism_distance(a, b, body, _intersection(a, b, body))
+                gap, p, q = body_distance(a, b, body)
                 if gap >= radius - 1e-6:
                     continue
                 row = {"pipe_id": pipe["id"], "leg": leg, "category": body.category, "element_id": body.identity,
