@@ -188,6 +188,9 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             ("door", "IFCDOOR"), ("window", "IFCWINDOW"), ("void", "IFCOPENINGELEMENT"))}
         assert (counts["door"], counts["window"]) == (kinds["door"], kinds["window"]), counts
         circles = sum(o["opening_subtype"] == "fixed_circular_infill" for o in openings.values())
+        with _pdf(files["A-11"]) as cards:
+            card_text = " ".join(" ".join(page.get_text() for page in cards).split())
+        assert ("ช่องแสงกลมติดตาย" in card_text) == bool(circles)
         assert text.count(",'fixed_circular_infill',") == text.count("IFCCIRCLEHOLLOWPROFILEDEF(") == circles
         return f"{len(spaces)} spaces, {counts}, {circles} round"
 
@@ -231,6 +234,8 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             counts = re.findall(r"PLAN FROM XYZ (\d+)", sheet_text)
             assert len(counts) == len(geometry["floors"]) and sum(map(int, counts)) == len(rows)
             assert "XY ONLY" not in sheet_text
+            room_list = " ".join(views[0].get_text().split())
+            assert not [space["name"] for space in scene["spaces"] if space["name"] not in room_list]
         text = files["BIM-MODEL"].decode("utf8")
         # Include the separate rainwater inventory, never in sanitary quantity takeoff.
         details = scene.get("roof_details") or []

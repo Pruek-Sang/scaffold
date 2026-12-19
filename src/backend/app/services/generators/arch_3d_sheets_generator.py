@@ -199,7 +199,7 @@ class Arch3DSheetsGenerator(BaseGenerator):
         room_rows = [
             (f"F{int(sp.get('floor_number') or 1)}", str(sp.get("name") or ""), f"{float(sp.get('area_sqm') or 0):.1f} ตร.ม.")
             for sp in sorted(scene.get("spaces") or [], key=lambda r: (int(r.get("floor_number") or 1), str(r.get("code") or "")))
-        ][:16]
+        ]
         cur_y = draw_go_eng_panel_table(
             c,
             sx,
@@ -426,7 +426,7 @@ class Arch3DSheetsGenerator(BaseGenerator):
         for number, th, en in (
             (3, "อาคารและฐานรากใต้ดิน", "ARCHITECTURE AND SUBGRADE"),
             (4, "ประสานงานระบบสุขาภิบาล", "SANITARY X-RAY"),
-            (5, "ประสานงานไฟฟ้ากำลังและแสงสว่าง", "ELECTRICAL X-RAY"),
+            (5, "ประสานงานไฟฟ้ากำลัง และแสงสว่าง", "ELECTRICAL X-RAY"),
         ):
             c.showPage()
             page_count += 1
@@ -447,7 +447,7 @@ class Arch3DSheetsGenerator(BaseGenerator):
                          render("subgrade", isolated=True))
                 rows = [("ฐานราก", str(counts["foundations"])), ("ตอม่อ", str(len(scene["pedestals"])))]
                 notes = ["สีฟ้าแสดงฐานรากและตอม่อตามแบบร่าง",
-                         "ภาพขวาซ่อนงานเหนือพื้นเพื่อให้เห็นตำแหน่งฐานราก",
+                         "ภาพขวาซ่อนงานเหนือพื้น เพื่อให้เห็นตำแหน่งฐานราก",
                          "ตรวจรายงานดิน ระดับ และแบบโครงสร้างที่อนุมัติก่อนก่อสร้าง"]
             elif number == 4:
                 view_box((x, y, left, h), f"02   SANITARY   /   XYZ {counts['pipes_xyz']}   •   MISSING Z {counts['missing_z']}",

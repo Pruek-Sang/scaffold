@@ -359,14 +359,18 @@ class SitePlanGenerator(BaseGenerator):
             _draw_source_path(c, [[(fx1, fy1), (fx2, fy2)]])
             c.setFont(_font(bold=True), 10.5)
             c.setFillColor(DRAFTING_SECONDARY)
-            c.drawString(fx1 + 2.5 * mm, fy1 + 1.8 * mm, f"ระยะร่นหน้า / Front Setback {_distance_label(sr.front_m)}m")
+            # Start beyond the left setback line, and stay in the front yard where the labels fit.
+            label_x = _to_pdf(site_min_x + sr.left_m, fs_y)[0] + 1.5 * mm
+            front_yard = fy1 - _to_pdf(site_min_x, site_min_y)[1]
+            front_y = fy1 - 4.5 * mm if front_yard >= 16.0 * mm else fy1 + 1.8 * mm
+            c.drawString(label_x, front_y, f"ระยะร่นหน้า / Front Setback {_distance_label(sr.front_m)}m")
 
             # Rear setback
             rs_y = site_max_y - sr.rear_m
             rx1, ry1 = _to_pdf(site_min_x, rs_y)
             rx2, ry2 = _to_pdf(site_max_x, rs_y)
             _draw_source_path(c, [[(rx1, ry1), (rx2, ry2)]])
-            c.drawString(rx1 + 2.5 * mm, ry1 + 1.8 * mm, f"ระยะร่นหลัง / Rear Setback {_distance_label(sr.rear_m)}m")
+            c.drawString(label_x, ry1 + 1.8 * mm, f"ระยะร่นหลัง / Rear Setback {_distance_label(sr.rear_m)}m")
 
             # Left setback
             ls_x = site_min_x + sr.left_m

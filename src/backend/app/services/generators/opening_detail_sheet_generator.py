@@ -97,14 +97,18 @@ def _collect_opening_groups(input_data: GeneratorInput) -> list[dict[str, Any]]:
         out.append({**g, "code": mark, "spec_th": spec_th, "is_sliding": is_sliding, "is_bath": is_bath})
     for mark, g in windows:
         sub = g["subtype"]
-        is_sliding = "slid" in sub or g["width_mm"] >= 1100
-        is_awning = g["width_mm"] <= 700 or g["height_mm"] <= 700
+        is_round = sub == "fixed_circular_infill"
+        is_fixed = is_round or sub == "fixed"
+        is_sliding = not is_fixed and ("slid" in sub or g["width_mm"] >= 1100)
+        is_awning = not is_fixed and (g["width_mm"] <= 700 or g["height_mm"] <= 700)
         spec_th = (
-            "หน้าต่างบานเลื่อนคู่ อะลูมิเนียมอบดำ + กระจกเขียวตัดแสง 6 มม."
+            ("ช่องแสงกลมติดตาย" if is_round else "ช่องแสงติดตาย") + " กรอบอะลูมิเนียมอบดำ + กระจก 6 มม."
+            if is_fixed
+            else "หน้าต่างบานเลื่อนคู่ อะลูมิเนียมอบดำ + กระจกเขียวตัดแสง 6 มม."
             if is_sliding
             else ("หน้าต่างบานกระทุ้ง อะลูมิเนียมอบดำ + กระจกฝ้า 6 มม." if is_awning else "หน้าต่างบานเปิดเดี่ยว อะลูมิเนียมอบดำ + กระจก 6 มม.")
         )
-        out.append({**g, "code": mark, "spec_th": spec_th, "is_sliding": is_sliding, "is_awning": is_awning})
+        out.append({**g, "code": mark, "spec_th": spec_th, "is_sliding": is_sliding, "is_awning": is_awning, "is_round": is_round})
     return out
 
 
@@ -337,10 +341,17 @@ class OpeningDetailSheetGenerator(BaseGenerator):
         c.setStrokeColor(SLATE_HEADER)
         c.setFillColor(SURFACE_CARD if is_door else colors.Color(0.89, 0.94, 0.98))
         c.setLineWidth(1.3)
-        c.rect(ox, oy, ow_pt, oh_pt, fill=1, stroke=1)
         frame_t = max(1.6, min(3.0, ow_pt * 0.06))
-        c.setLineWidth(0.7)
-        c.rect(ox + frame_t, oy + frame_t, ow_pt - 2 * frame_t, oh_pt - 2 * frame_t, fill=0, stroke=1)
+        if item.get("is_round"):
+            centre = (ox + ow_pt / 2.0, oy + oh_pt / 2.0)
+            radius = min(ow_pt, oh_pt) / 2.0
+            c.circle(*centre, radius, fill=1, stroke=1)
+            c.setLineWidth(0.7)
+            c.circle(*centre, radius - frame_t, fill=0, stroke=1)
+        else:
+            c.rect(ox, oy, ow_pt, oh_pt, fill=1, stroke=1)
+            c.setLineWidth(0.7)
+            c.rect(ox + frame_t, oy + frame_t, ow_pt - 2 * frame_t, oh_pt - 2 * frame_t, fill=0, stroke=1)
 
         # Panel & operation symbols (sliding arrows, swing dashed V, glazing diagonal marks)
         if item.get("is_sliding"):
