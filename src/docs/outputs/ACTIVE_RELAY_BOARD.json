@@ -1796,11 +1796,16 @@
         {"sha": "cd06266899340fb5ca9e6018d0722db668ad8929", "run": 50463851057, "attempt": 1,
          "status": "BLOCKED", "findings": ["MUJI right uncovered detour", "backend type checks"]},
         {"sha": "4c6254aaf47f006ee4f1d11583abd16ad63dda0e", "run": 50464822987, "pr_run": 50464826472,
-         "attempt": 1, "status": "BLOCKED", "findings": ["Fast 2 MUJI right V1 to V2 promotion", "fixed routes verified both hands"]}
+         "attempt": 1, "status": "BLOCKED", "findings": ["Fast 2 MUJI right V1 to V2 promotion", "fixed routes verified both hands"]},
+        {"sha": "457972af370e8c94853cbf78584b5c89e7ce04a2", "run": 50465691844, "pr_run": 50465696654,
+         "attempt": 1, "status": "BLOCKED", "findings": ["DRAWINGS: 4 elevations numbered A4-34", "MUJI right V2 held", "other 9 checks passed"]}
       ],
       "candidate": {
-        "code_commit": "250c9d1f",
-        "status": "INVESTIGATING_PROMOTION",
+        "code_commit": "e30033a5",
+        "status": "IMPLEMENTED_PENDING_VERIFICATION",
+        "checks": "https://github.com/Pruek-Sang/scaffold/pull/157/checks",
+        "preliminary_exception": "development or test only, fixed pilots with disclosed existing gaps",
+        "elevation_identity": "MUJI ELEV-SOUTH/NORTH/WEST/EAST -> A4-01/02/03/04",
         "evidence": "S:/SCAFFOLD-Tools/PR157_CODEX_20261219/REVIEW_PACKET.md",
         "handoff": "S:/SCAFFOLD-Tools/PR157_CODEX_20261219/HANDOFF.md"
       },
