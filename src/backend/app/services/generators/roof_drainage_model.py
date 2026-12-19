@@ -338,6 +338,39 @@ def plane_roof_gap_codes(plane: dict[str, Any], codes: Iterable[str],
 
 def outlet_capacity_note_lines(report: RoofDrainageHydraulics) -> tuple[str, ...]:
     """Shared drawing text; sufficiency refers to the individual supplied rating."""
+    from app.services.calculators.roof_draft_design import BASIS
+
+    net = report.conveyance
+    if net is not None and report.basis_ref == BASIS["rain_source"]:
+        # Print one value per column under a shared legend. Keep each path, rating and shortfall.
+        def rated(key: str, row: RoofOutletCapacityCheck | RoofRatedConveyance) -> str:
+            return (f"{key}  {row.design_flow_lpm:.9g} / {row.capacity_lpm:.9g}  "
+                    f"{'OK' if row.meets_design_flow else 'SHORTFALL'}")
+
+        return (
+            f"DRAFT RAIN {report.rainfall_intensity_mm_h:.9g} mm/h  C={report.runoff_coeff:.9g}",
+            "DESIGN / CAPACITY (L/min) PER ITEM",
+            *(rated(f"{row.outlet_id} {row.catchment_area_m2:.9g}m2", row) for row in report.outlets),
+            *(rated(item.id, item) for item in (*net.gutters, *net.runs)),
+            *(f"{r.receiver_ref} {r.design_flow_lpm:.9g} / "
+              + ("UNRATED" if r.capacity_lpm is None else
+                 f"{r.capacity_lpm:.9g} {'OK' if r.capacity_lpm >= r.design_flow_lpm else 'SHORTFALL'}")
+              for r in net.receivers),
+            *(f"{g.gutter_id} TO {g.outlet_id} {g.slope * 100:.6g}% MIN {g.minimum_slope * 100:.6g}%"
+              for g in net.gutter_grades),
+            *(f"{f.gutter_id} {f.fascia_id} {len(f.stations_mm)} FIXINGS (mm) "
+              f"{f.observed_spacing_mm:.6g}/{f.maximum_spacing_mm:.6g} END "
+              f"{f.observed_end_mm:.6g}/{f.maximum_end_mm:.6g}" for f in net.gutter_fixings),
+            *(f"OVERFLOW {r.gutter_id} {r.design_flow_lpm:.6g}/{r.capacity_lpm:.6g} "
+              f"{'OK' if r.meets_design_flow else 'SHORTFALL'}" for r in net.overflow_checks),
+            *(("OVERFLOW ROUTE UNVERIFIED",) if not net.overflow_checks else ()),
+            *(f"{d.outlet_id} {d.run_id} Z {d.top_z_mm:.9g} TO {d.bottom_z_mm:.9g} mm"
+              for d in net.vertical_drops),
+            *(f"{key} L {math.fsum(math.dist(a, b) for a, b in zip(path, path[1:])):.9g} mm "
+              f"Z {path[0][2]:.9g} TO {path[-1][2]:.9g} mm" for key, path in net.run_paths_mm
+              if key not in {d.run_id for d in net.vertical_drops}),
+        )
+
     lines = (
         f"OUTLET CAPACITY CHECK | RAIN {report.rainfall_intensity_mm_h:.9g} mm/h"
         f" | RUNOFF {report.runoff_coeff:.9g}",

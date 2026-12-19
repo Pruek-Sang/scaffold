@@ -336,7 +336,8 @@ def test_one_broken_pipe_check_is_named(case, message):
 def test_drawing_review_names_new_failures_apart_from_source_gaps():
     card = {"layout_name": "ROOF-PLAN", "semantic_presence_verdict": "FAIL",
             "criteria": [{"name": "no_unresolved_source_markers", "pass": False}, {"name": "title", "pass": True}]}
-    passed = {**card, "layout_name": "SITE", "semantic_presence_verdict": "PASS"}
+    passed = {**card, "layout_name": "SITE", "semantic_presence_verdict": "PASS",
+              "criteria": [{"name": "no_unresolved_source_markers", "pass": True}, {"name": "title", "pass": True}]}
     content = io.BytesIO()
     with ZipFile(content, "w") as archive:
         archive.writestr("proofs/drawing_sheet_scorecards.json", json.dumps({"scorecards": [card, passed]}))

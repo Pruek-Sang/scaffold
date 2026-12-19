@@ -5932,6 +5932,43 @@ def _fit_frozen_roof_notes(
 
     if not report_notes:
         return
+    if len(planes) == len(report_notes) == 2 and all(
+        note.plain_text().startswith("DRAFT RAIN ") for note in report_notes
+    ):
+        # A separate column per roof preserves the model scale and the full-size note ink.
+        groups = [[row for marker in markers for row in entities
+                   if row.dxftype() in {"MTEXT", "TEXT"} and marker in _xdata_values(row)
+                   and _xdata_value(row, "roof_plane_id") == _xdata_value(plane, "roof_plane_id")]
+                  for plane in planes]
+        groups.sort(key=lambda group: -sum(len(row.plain_text()) for row in group))
+        note_ids = {id(row) for group in groups for row in group}
+        model = [row for row in entities if id(row) not in note_ids]
+        x0, y0, x1, y1 = _entity_bounds(model, fast=False)
+        usable_w, usable_h = (size * scale / CAD_VIEWPORT_FIT_PADDING for size in paper_size_mm)
+        spare = usable_w - (x1 - x0) - 10 * scale
+        if spare > 0:
+            for share in (0.55, 0.50, 0.60):
+                x = x1 + 4 * scale
+                fits = True
+                for group, width in zip(groups, (spare * share, spare * (1 - share)), strict=True):
+                    cursor = y1
+                    for row in group:
+                        if row.dxftype() == "MTEXT":
+                            row.dxf.char_height = 3.0 * scale
+                            row.dxf.line_spacing_factor = 0.9
+                            row.dxf.width = width
+                        else:
+                            row.dxf.height = 3.0 * scale
+                        _set_text_position(row, (x, cursor))
+                        left, bottom, right, upper = _entity_bounds((row,), fast=False)
+                        _set_text_position(row, (2 * x - left, 2 * cursor - upper))
+                        cursor -= upper - bottom + scale
+                        fits = fits and right - left <= width + 1e-5 and y1 - cursor <= usable_h
+                    x += width + 4 * scale
+                if fits and y1 - y0 <= usable_h:
+                    return
+            # The caller refits at supported scales and checks the final measured extents.
+            return
     cursor = top
     for note, plane_left in zip(report_notes, report_note_left_edges, strict=True):
         note.dxf.char_height = 3.0 * scale
