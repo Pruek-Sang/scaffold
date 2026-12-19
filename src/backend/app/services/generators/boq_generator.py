@@ -278,6 +278,51 @@ def _route_sheet(wb, register):
         sheet.column_dimensions[col].width = width
 
 
+def _wall_review_sheet(wb: Any, source: GeneratorInput, register: dict[str, Any]) -> None:
+    from app.services.generators.pipe_quantities import wall_crossings
+    from app.services.generators.sanitary_route_model import build_sanitary_route_model
+
+    geometry = source.spec_json.get("architecture_geometry") or {}
+    if not register.get("designed_terminal") or not geometry.get("walls"):
+        return
+    # The route builder checks the frozen model hash and every axis digest.
+    model = build_sanitary_route_model(source)
+    axes = {}
+    for seg in model.segments:
+        if len(seg.points) != len(seg.elevations_m) or any(z is None for z in seg.elevations_m):
+            raise ValueError(f"Missing level on {seg.segment_id}")
+        axes[seg.segment_id] = [(x, y, float(z)) for (x, y), z in zip(seg.points, seg.elevations_m, strict=True)
+                                if z is not None]
+    if set(axes) != {row["segment_id"] for row in register["rows"]}:
+        raise ValueError("Wall review and BOQ-SAN use different route inventories")
+    hits = wall_crossings(geometry, axes)
+    sheet = wb.create_sheet("ตรวจแนวผนัง")
+    sheet.merge_cells("A1:H1")
+    _write_text_cell(sheet, 1, 1, "จุดตรวจแนวแกนท่อกับผนังตามระดับจริงในแบบเบื้องต้น", font=SECTION_FONT)
+    _write_text_cell(sheet, 2, 1, "แนวท่อ", font=BODY_FONT)
+    sheet.cell(2, 2, len(axes))
+    _write_text_cell(sheet, 2, 3, "จุดตรวจ", font=BODY_FONT)
+    sheet.cell(2, 4, len(hits))
+    sheet.merge_cells("A3:H3")
+    _write_text_cell(sheet, 3, 1, "ตรวจเฉพาะแกนตัดกันในช่วงความสูงผนัง ใช้จุดกึ่งกลางกรณีแนวซ้อน "
+                     "รอยืนยันขนาดท่อ ความหนาผนัง ช่องเปิดและปลอกก่อนเจาะ ไม่รวมในราคา", font=BODY_FONT)
+    for col, title in enumerate(("ลำดับ", "รหัสแนวท่อ", "ชั้น", "X (ม.)", "Y (ม.)", "Z (ม.)",
+                                 "ลักษณะที่ต้องตรวจ", "รหัสผนังต้นทาง"), 1):
+        _write_text_cell(sheet, 4, col, title, font=SECTION_FONT)
+    kinds = {"opening": "ตรงช่องเปิด", "wall": "ตัดแนวผนัง", "along": "ซ้อนแนวผนัง", "contact": "แตะปลายแนว"}
+    for i, hit in enumerate(hits, 5):
+        sheet.cell(i, 1, i - 4)
+        sheet.cell(i, 3, hit["level"])
+        for col, coord in enumerate(("x", "y", "z"), 4):
+            sheet.cell(i, col, hit[coord]).number_format = "0.000"
+        for col, value in ((2, hit["pipe"]), (7, kinds[hit["kind"]]), (8, " / ".join(hit["walls"]))):
+            _write_text_cell(sheet, i, col, value, font=BODY_FONT,
+                             alignment=Alignment(wrap_text=True, vertical="center"))
+        sheet.row_dimensions[i].height = max(30, 34 * len(hit["walls"]))
+    sheet.freeze_panes = "C5"
+    sheet.auto_filter.ref = f"A4:H{len(hits) + 4}"
+
+
 def _validated_boq_rows(
     doc_code: str,
     all_items: list[dict[str, Any]],
@@ -1174,7 +1219,9 @@ class BOQGenerator(BaseGenerator):
             references=references,
         )
         if self._doc_code == "BOQ-SAN":
-            _route_sheet(wb, (input_data.calc_results.get("sanitary") or {}).get("route_measurements") or {})
+            register = (input_data.calc_results.get("sanitary") or {}).get("route_measurements") or {}
+            _route_sheet(wb, register)
+            _wall_review_sheet(wb, input_data, register)
         ws.sheet_state = "hidden"
         if self._doc_code != "BOQ-ELEC":
             from app.services.generators.xlsx_design_system import apply_xlsx_design_system
