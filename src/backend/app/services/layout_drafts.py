@@ -164,6 +164,7 @@ async def promote(db: AsyncSession, draft_row_id: uuid.UUID) -> str:
         raise ValueError("Layout draft no longer exists")
     if draft.status != "checking":
         return draft.status
+    checked_run_id, checked_lease = draft.design_run_id, draft.lease_expires_at
     run = None if draft.design_run_id is None else await db.get(
         DesignRun, draft.design_run_id, populate_existing=True)
     gates = await evaluate_gates(db, GateContext(
@@ -178,8 +179,18 @@ async def promote(db: AsyncSession, draft_row_id: uuid.UUID) -> str:
                    and pilot.get("frame_study") == "fixed-frame-1217-v1")
     await db.rollback()
     if not can_promote(gates, preliminary=preliminary):
-        await hold(db, draft_row_id, gates)
-        return "held"
+        # A new attempt may own this draft by the time a slow checker returns.
+        held = await db.scalar(update(LayoutDraft).where(
+            LayoutDraft.id == draft_row_id, LayoutDraft.status == "checking",
+            LayoutDraft.design_run_id == checked_run_id, LayoutDraft.lease_expires_at == checked_lease,
+        ).values(status="held", gates=gates, gate_status="GATE_FAILED").returning(LayoutDraft.id)
+            .execution_options(synchronize_session=False))
+        if held is not None:
+            await db.commit()
+            return "held"
+        live_status = await db.scalar(select(LayoutDraft.status).where(LayoutDraft.id == draft_row_id))
+        await db.rollback()
+        return str(live_status or "missing")
 
     from app.services.events import SPEC_REVISED, EventBus
     from app.services.spec_service import SpecService
@@ -188,7 +199,8 @@ async def promote(db: AsyncSession, draft_row_id: uuid.UUID) -> str:
         ProjectSpec.project_id == project_id,
     ).order_by(ProjectSpec.id).with_for_update().execution_options(populate_existing=True))).scalars()}
     draft = await db.get(LayoutDraft, draft_row_id, populate_existing=True, with_for_update=True)
-    if draft is None or draft.status != "checking":
+    if (draft is None or draft.status != "checking" or draft.design_run_id != checked_run_id
+            or draft.lease_expires_at != checked_lease):
         status = "missing" if draft is None else draft.status
         await db.rollback()
         return status

@@ -67,11 +67,15 @@ def gate(code: str, problems: list[str]) -> dict[str, Any]:
 
 
 def failed(gates: list[dict[str, Any]]) -> bool:
-    return any(row["status"] == "FAIL" for row in gates)
+    return any(row.get("status") == "FAIL" for row in gates)
 
 
 def gate_status(gates: list[dict[str, Any]]) -> str:
-    if failed(gates):
+    if failed(gates) or any(
+        not isinstance(row.get("code"), str) or row.get("status") not in ("PASS", "OPEN", "NOT_REGISTERED")
+        or not isinstance(row.get("problems"), list)
+        or any(not isinstance(p, str) or not p.strip() for p in row["problems"]) for row in gates
+    ):
         return "GATE_FAILED"
     if len(gates) != len(REQUIRED_GATES) or {row.get("code") for row in gates} != set(REQUIRED_GATES):
         return "GATE_INCOMPLETE"

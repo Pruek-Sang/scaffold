@@ -533,3 +533,12 @@ def test_switch_link_has_to_reach_its_own_saved_light(damage):
     else:
         path[int(damage == "wrong-end")][0] += 50
     assert switch_door_problems([switch], [], [], lights)
+
+
+@pytest.mark.parametrize("damage", [{"status": None}, {"problems": None}, {"status": "OPEN", "problems": [" "]}])
+def test_partial_gate_receipt_is_not_a_preliminary_exception(damage):
+    from app.services.layout_gates import REQUIRED_GATES, can_promote, gate
+
+    gates = [gate(code, []) for code in REQUIRED_GATES]
+    next(row for row in gates if row["code"] == "DRAWINGS").update(damage)
+    assert not can_promote(gates, preliminary=True)
