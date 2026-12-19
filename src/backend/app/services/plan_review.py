@@ -69,7 +69,8 @@ def door_swing_problems(geometry: dict[str, Any], furniture: list[dict[str, Any]
     return problems
 
 
-def corridor_problems(spaces: list[dict[str, Any]], wall_thickness_m: float = 0.15) -> list[str]:
+def corridor_problems(spaces: list[dict[str, Any]], wall_thickness_m: float = 0.15,
+                      walls: list[dict[str, Any]] | None = None) -> list[str]:
     """Name every corridor that a person cannot walk at the minimum clear width."""
     from shapely.geometry import Polygon
 
@@ -77,9 +78,29 @@ def corridor_problems(spaces: list[dict[str, Any]], wall_thickness_m: float = 0.
     for space in spaces:
         if space["room_type"] != "hallway":
             continue
-        clear = Polygon(space["polygon_m"]).buffer(-wall_thickness_m / 2, join_style="mitre")
-        path = clear.buffer(-THAI_MIN_CORRIDOR_CLEAR_WIDTH_M / 2 + 0.0005, join_style="mitre")
-        if path.is_empty or path.geom_type != "Polygon":
+        from shapely.geometry import LineString
+
+        axis = Polygon(space["polygon_m"])
+        hosts = [w for w in walls or [] if space.get("id") and str(w.get("room_id")) == str(space["id"])]
+        if hosts:
+            clear = axis
+            for wall in hosts:
+                segment = LineString([(float(wall[f"{k}_x_m"]), float(wall[f"{k}_y_m"])) for k in ("start", "end")])
+                clear = clear.difference(segment.buffer(float(wall["thickness_m"]) / 2, cap_style="square"))
+        else:
+            clear = axis.buffer(-wall_thickness_m / 2, join_style="mitre")
+        # For a rectangular hall use the exact clear span even at the limit.
+        bounds = clear.minimum_rotated_rectangle
+        if clear.is_empty or clear.geom_type != "Polygon":
+            narrow = True
+        elif abs(bounds.area - clear.area) < 1e-9:
+            corners = list(bounds.exterior.coords)
+            import math
+            narrow = min(math.dist(a, b) for a, b in zip(corners, corners[1:])) + 1e-9 < THAI_MIN_CORRIDOR_CLEAR_WIDTH_M
+        else:
+            path = clear.buffer(-THAI_MIN_CORRIDOR_CLEAR_WIDTH_M / 2 + 1e-7, join_style="mitre")
+            narrow = path.is_empty or path.geom_type != "Polygon"
+        if narrow:
             problems.append(f"{space['code']} is narrower than {THAI_MIN_CORRIDOR_CLEAR_WIDTH_M:.2f} m clear")
     return problems
 
@@ -87,7 +108,7 @@ def corridor_problems(spaces: list[dict[str, Any]], wall_thickness_m: float = 0.
 def plan_problems(
     geometry: dict[str, Any], scene: dict[str, Any], source: dict[str, Any] | None = None,
 ) -> list[str]:
-    problems = [*door_swing_problems(geometry, scene["furniture"]), *corridor_problems(scene["spaces"])]
+    problems = [*door_swing_problems(geometry, scene["furniture"]), *corridor_problems(scene["spaces"], walls=geometry["walls"])]
     if source is not None:
         before, after = opening_positions(source), opening_positions(geometry)
         if before != after:

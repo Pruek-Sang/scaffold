@@ -437,7 +437,9 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             if switch.host_wall_segment_id is None or switch.mounting_height_m is None:
                 problems.append(f"{name} has no wall or no height")
             paths = switch.properties.get("door_clear_control_paths")
-            if paths is not None and {k for k, v in paths.items() if v} != set(switch.properties["controlled_device_ids"]):
+            targets = switch.properties.get("controlled_device_ids") or []
+            if (not paths or len(paths) != len(targets)
+                    or {k for k, v in paths.items() if v} != set(targets)):
                 problems.append(f"{name} has a light without a clear control path")
         assert not problems, problems
         return f"{len(switches)} room switches on a wall, at a height and outside every door swing"
