@@ -463,6 +463,10 @@ export type PilotLayoutRequest = {
   catalog_version: "1.0.1";
   area_policy: "measured_preliminary";
   mirror_x: boolean;
+  // The server names the frame that a later room swap needs.
+  frame_study?: "fixed-frame-1217-v1";
+  footprint_width_m?: number;
+  footprint_depth_m?: number;
 };
 export type CardEdits = {
   fields: Record<string, CardValue>;
@@ -501,7 +505,7 @@ export type CardPreview = {
       views_manifest_sha256?: string;
       assumptions_status?: string;
     };
-    pilot?: Pick<PilotLayoutRequest, "archetype_id" | "catalog_version">;
+    pilot?: Omit<PilotLayoutRequest, "area_policy" | "mirror_x">;
     interior?: {
       archetype_id: string;
       basis: "CATALOG_INTERIOR_BEFORE_WALLS";
@@ -588,6 +592,20 @@ export interface LayoutPreviewResponse {
   infeasibility_reasons: string[];
 }
 
+export interface LayoutPromotion {
+  spec_id: string;
+  source_spec_id: string;
+  design_run_id: string | null;
+  /** Only `promoted` replaces the active design. Every other status keeps the source. */
+  status: "calculating" | "checking" | "held" | "superseded" | "promoted";
+  gate_status: "GATE_FAILED" | "GATE_INCOMPLETE" | "GATE_COMPLETE" | null;
+  gates: {
+    code: string;
+    status: "PASS" | "FAIL" | "OPEN" | "NOT_REGISTERED";
+    problems: string[];
+  }[];
+}
+
 export interface LayoutCommitResponse {
   spec_id: string;
   version: number;
@@ -595,6 +613,18 @@ export interface LayoutCommitResponse {
   design_run_id: string | null;
   run_status: string;
   run_error?: unknown;
+  promotion: LayoutPromotion;
+}
+
+export async function fetchLayoutPromotion(
+  projectId: string,
+  specId: string,
+  signal?: AbortSignal,
+): Promise<LayoutPromotion | null> {
+  return apiRequest<LayoutPromotion | null>(
+    `/projects/${projectId}/specs/${specId}/layout-promotion`,
+    { signal },
+  );
 }
 
 export async function previewBoundedLayout(

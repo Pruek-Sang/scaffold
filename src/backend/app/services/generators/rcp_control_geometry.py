@@ -137,7 +137,7 @@ def door_clear_control_vertices(
     start_point = ShapePoint(start)
     if not allowed.covers(start_point):
         return ()
-    goal_clear = allowed.covers(target) and target.distance(exclusion) >= RCP_LIGHT_RADIUS_MM
+    goal_clear = allowed.covers(target) and (not sweeps or target.distance(exclusion) >= RCP_LIGHT_RADIUS_MM)
     if goal_clear:
         try:
             arc = control_curve_vertices(start, end, boundary, protected_symbols=protected_symbols)

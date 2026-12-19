@@ -25,6 +25,7 @@ HIP = "SC-2F-HIP"
 # Preserve the old comparison for replay. The fixed-frame revision takes
 # its outside dimensions only from the selected catalog record.
 FIXED_FRAME = "fixed-frame-1217-v1"
+HIP_DRAFT_ROAD_M = 6.0  # Stated draft assumption, not a survey.
 APPROVED_SCHEMA = "scaffold.approved_layout/1"
 FRAME_STUDIES = {"facade-1217-v1": {MUJI: (11.50, 10.50), HIP: (12.00, 11.00)}}
 

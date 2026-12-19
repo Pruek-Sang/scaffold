@@ -266,6 +266,20 @@ def supports_bounded_relayout(archetype_id: str, catalog_version: str | None = N
     return bool(row["capabilities"]["bounded_relayout_supported"])
 
 
+def fixed_frame_request(archetype_id: str, catalog_version: str) -> dict[str, Any]:
+    """Return the frame that a house needs before two of its rooms can be swapped later."""
+    if not supports_bounded_relayout(archetype_id, catalog_version):
+        return {}
+    row = find_reference_entry(archetype_id, catalog_version)
+    assert row is not None
+    box = row["inferred_engineering_defaults"]["footprint_including_carport_m"]
+    return {
+        "frame_study": "fixed-frame-1217-v1",
+        "footprint_width_m": box["width"],
+        "footprint_depth_m": box["depth"],
+    }
+
+
 def resolve_reference_view(
     row: dict[str, Any],
     selected_view_id: str | None,

@@ -1,0 +1,676 @@
+"""Design separate pipe axes for the one-storey and two-storey fixed pilots.
+
+The plan draft runs every fixture to the same stack in XY only, so pipes lie on top of each
+other and no point has a level. This step rebuilds those drafts as one drain network under the
+ground beams and separate upper drains, vents and supply lines at measured levels. Each branch
+ends on the pipe it joins. A path is accepted only when it clears the modelled structure and
+every other pipe. The result is a preliminary design for an engineer to review. Routes that a
+project supplies are never changed, and a house without a complete solution keeps its draft.
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Iterable
+from dataclasses import dataclass, field, replace
+from itertools import pairwise
+from typing import Any
+
+from shapely.geometry import LineString, Point, Polygon
+
+from app.services.bim_lapin.axis_distances import XYZ, segment_distance
+from app.services.bim_lapin.pipe_route_review import FITTING_M, SLEEVED, body_distance, cut_at_joint, route_solids
+from app.services.generators.sanitary_route_model import (
+    SanitaryRouteModel,
+    SanitarySegment,
+    _assign_display_ids,
+    _build_annotations,
+    _validate_route_connectivity,
+)
+
+VERSION = "scaffold.sanitary_route_design/1"
+HIP_VERSION = "scaffold.sanitary_route_design_hip/1"
+XY = tuple[float, float]
+# Space kept beyond the nominal radius. PVC-U outside diameters exceed DN by up to 14 mm.
+CLEARANCE_M = 0.01
+VENT_ABOVE_ROOF_M = 0.30
+# The drain main starts at its shallowest clear level and goes deeper until every branch fits.
+MAIN_DEPTH_STEP_M, MAIN_DEPTH_STEPS = 0.01, 40
+# A main that must go deeper than this, to pass under a footing, is a decision for an engineer.
+MAIN_DEPTH_LIMIT_M = 1.50
+# A drain branch may be this much longer than its draft, which ran straight to the stack.
+DETOUR_M = 0.30
+# Connection heights above the finished floor. They are drafting assumptions, not product data.
+SUPPLY_HEIGHT_M = {"water_closet": 0.20, "lavatory": 0.55, "kitchen_sink": 0.55, "shower": 1.00}
+ASSUMPTIONS = {
+    "clearance_beyond_nominal_radius_m": CLEARANCE_M,
+    "vent_end_above_roof_m": VENT_ABOVE_ROOF_M,
+    "supply_connection_above_floor_m": SUPPLY_HEIGHT_M,
+    "deepest_main_below_floor_m": MAIN_DEPTH_LIMIT_M,
+    "drain_start": "finished floor at the fixture anchor",
+    "source_status": "derived_preliminary",
+    "required_review": ["engineer_invert_levels", "outside_diameters_and_fittings", "slab_and_ceiling_sleeves",
+                        "fixture_outlet_positions", "main_supply_entry_and_pressure", "roof_flashing"],
+}
+
+
+class NoRoute(Exception):
+    """No path on the searched lanes clears the structure and the other pipes."""
+
+
+@dataclass
+class _Pipe:
+    segment: SanitarySegment
+    group: str
+    points: list[XYZ]
+    radius: float = field(init=False)
+
+    def __post_init__(self) -> None:
+        self.radius = self.segment.diameter_mm / 2000
+
+
+def _legs(points: list[XYZ]) -> list[tuple[XYZ, XYZ]]:
+    return list(pairwise(points))
+
+
+def _clean(points: Iterable[XYZ]) -> list[XYZ]:
+    """Round XY to the stored precision and drop repeated points. Keep every bend."""
+    result: list[XYZ] = []
+    for x, y, z in points:
+        point = (round(x, 4), round(y, 4), round(z, 9))
+        if not result or math.dist(point, result[-1]) > 1e-4:
+            result.append(point)
+    return result
+
+
+def _length(points: Iterable[tuple[float, ...]]) -> float:
+    return sum(math.dist(a, b) for a, b in pairwise(points))
+
+
+def _slope(label: str | None) -> float:
+    from app.services.mep_materializer import _slope_percent
+
+    percent = _slope_percent(label)
+    if percent is None:
+        raise NoRoute(f"Unreadable slope {label}")
+    return percent / 100 * (1 + 1e-7)  # Float rounding must not read as a smaller fall.
+
+
+class _Router:
+    def __init__(self, scene: dict[str, Any], panel: dict[str, Any] | None) -> None:
+        self.scene = scene
+        self.solids = route_solids(scene, panel)
+        self.pipes: list[_Pipe] = []
+
+    def blocked_by(self, points: list[XYZ], radius: float, group: str, join: XYZ | None = None,
+                   *, take_off: XYZ | None = None) -> str | None:
+        """Name the first obstacle of a path, or None."""
+        for a, b in _legs(points):
+            vertical = a[:2] == b[:2]
+            path = Point(a[:2]) if vertical else LineString([a[:2], b[:2]])
+            for body in self.solids:
+                if vertical and body.category in SLEEVED:
+                    continue  # A planned sleeve, reported as a penetration.
+                if (min(a[2], b[2]) > body.top + radius + CLEARANCE_M
+                        or max(a[2], b[2]) < body.bottom - radius - CLEARANCE_M
+                        or path.distance(body.footprint) > radius + CLEARANCE_M):
+                    continue
+                gap, _, _ = body_distance(a, b, body)
+                if gap < radius + CLEARANCE_M - 1e-6:
+                    return f"{body.category}:{body.identity}"
+        # Only the two pipes being joined can share a fitting. Never shorten the candidate
+        # against a third pipe, even if it passes within the radius of the fitting.
+        for other in self.pipes:
+            need = radius + other.radius + CLEARANCE_M
+            margin = radius + other.radius + FITTING_M
+            own = points
+            legs = _legs(other.points)
+            if other.group == group and join is not None and math.dist(join, points[-1]) <= 1e-3:
+                if any(segment_distance(join, join, a, b)[0] <= 1e-3 for a, b in legs):
+                    own = cut_at_joint(points, join, margin)
+            if group == "vent" and other.group == "drain" and take_off is not None:
+                if any(segment_distance(take_off, take_off, a, b)[0] <= 1e-3 for a, b in legs):
+                    own = cut_at_joint(own[::-1], take_off, margin)[::-1]
+            for a, b in _legs(own):
+                for c, d in legs:
+                    if segment_distance(a, b, c, d)[0] < need - 1e-6:
+                        return f"pipe:{other.segment.segment_id}"
+        return None
+
+    def add(self, segment: SanitarySegment, group: str, points: list[XYZ], join: XYZ | None = None) -> None:
+        """Store a pipe and give the pipe it joins an explicit vertex there."""
+        if join is not None:
+            join = _clean([join])[0]
+            for other in self.pipes:
+                if other.group != group and not (group == "vent" and other.group == "drain"):
+                    continue
+                if any(math.dist(join, p) <= 1e-3 for p in other.points):
+                    break
+                index = next((i for i, (a, b) in enumerate(_legs(other.points))
+                              if segment_distance(join, join, a, b)[0] <= 1e-3), None)
+                if index is not None:
+                    other.points.insert(index + 1, join)
+                    break
+            else:
+                raise NoRoute(f"{segment.segment_id} has no pipe at its joint")
+        self.pipes.append(_Pipe(segment, group, points))
+
+    def roof_underside(self, x: float, y: float) -> float:
+        from app.services.bim_lapin.scene_compiler import _roof_elevation_at_xy
+
+        level = _roof_elevation_at_xy(x, y, self.scene.get("roof_planes") or [])
+        if level is None:
+            raise NoRoute("The roof height above a pipe is unknown")
+        return level
+
+    def under_roof(self, points: list[XYZ], radius: float) -> bool:
+        try:
+            return all(z + radius + CLEARANCE_M <= self.roof_underside(x, y) for x, y, z in points)
+        except NoRoute:
+            # A detour outside the roof rejects this candidate, not all remaining routes.
+            return False
+
+
+def _plan_paths(start: XY, end: XY) -> list[list[XY]]:
+    """Orthogonal plan paths, shortest first. The detours use a fixed grid beside both ends."""
+    steps = (0.0, 0.15, -0.15, 0.3, -0.3, 0.45, -0.45, 0.6, -0.6, 0.9, -0.9)
+    found: dict[tuple[XY, ...], float] = {}
+    for dx in steps:
+        for base in (start[0], end[0]):
+            path = [start, (base + dx, start[1]), (base + dx, end[1]), end]
+            found[_corners(path)] = 0.0
+    for dy in steps:
+        for base in (start[1], end[1]):
+            path = [start, (start[0], base + dy), (end[0], base + dy), end]
+            found[_corners(path)] = 0.0
+    return [list(path) for path in sorted((p for p in found if not _turns_back(p)), key=lambda p: (
+        round(sum(math.dist(a, b) for a, b in pairwise(p)), 4), len(p), p))]
+
+
+def _turns_back(path: tuple[XY, ...]) -> bool:
+    return any((b[0] - a[0]) * (c[0] - b[0]) + (b[1] - a[1]) * (c[1] - b[1]) < 0
+               for a, b, c in zip(path, path[1:], path[2:], strict=False))
+
+
+def _corners(points: list[XY]) -> tuple[XY, ...]:
+    """Remove repeated points and points inside a straight run."""
+    result: list[XY] = []
+    for x, y in points:
+        point = (round(x, 4), round(y, 4))
+        if result and point == result[-1]:
+            continue
+        if len(result) > 1 and any(result[-2][k] == result[-1][k] == point[k] for k in (0, 1)):
+            k = 0 if result[-2][0] == result[-1][0] == point[0] else 1
+            if (point[1 - k] - result[-1][1 - k]) * (result[-1][1 - k] - result[-2][1 - k]) > 0:
+                result[-1] = point
+                continue
+        result.append(point)
+    return tuple(result)
+
+
+def _graded(path: list[XY], end_z: float, slope: float) -> list[XYZ]:
+    """Levels of a drain that falls to its end."""
+    left = sum(math.dist(a, b) for a, b in pairwise(path))
+    result = [(*path[0], end_z + left * slope)]
+    for a, b in pairwise(path):
+        left -= math.dist(a, b)
+        result.append((*b, end_z + left * slope))
+    return result
+
+
+def _joints(router: _Router, group: str, start: XY, *, minimum_dn: int = 0,
+            level: float | None = None) -> list[XYZ]:
+    """Points of a network a branch may end on, nearest first."""
+    found: set[XYZ] = set()
+    for pipe in router.pipes:
+        if pipe.group != group or pipe.segment.diameter_mm < minimum_dn:
+            continue
+        for a, b in _legs(pipe.points):
+            if a[:2] == b[:2]:
+                if level is None:
+                    found.add((a[0], a[1], min(a[2], b[2])))
+                elif level in (a[2], b[2]):
+                    found.add((a[0], a[1], level))
+                continue
+            if level is not None and not a[2] == b[2] == level:
+                continue
+            length = math.dist(a[:2], b[:2]) ** 2
+            near = sum((start[k] - a[k]) * (b[k] - a[k]) for k in (0, 1)) / length
+            for t in {0.0, 1.0, min(1.0, max(0.0, near))}:
+                found.add((a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1]), a[2] + t * (b[2] - a[2])))
+    return sorted(found, key=lambda p: (round(abs(p[0] - start[0]) + abs(p[1] - start[1]), 4), p))
+
+
+def _drains(router: _Router, main: SanitarySegment, branches: list[SanitarySegment], floor: float,
+            deeper: float) -> None:
+    slab = min((s.bottom for s in router.solids if s.category == "slabs"), default=None)
+    if slab is None:
+        raise NoRoute("No ground slab")
+    slope, radius = _slope(main.slope_label), main.diameter_mm / 2000
+    path = list(_corners(main.points))
+    flat = _graded(path, 0.0, slope)  # Highest point first, falling to the terminal.
+    flat = [(x, y, z - flat[0][2]) for x, y, z in flat]
+    tops = [slab - radius - CLEARANCE_M]
+    for a, b in _legs(flat):
+        leg = LineString([a[:2], b[:2]])
+        for body in router.solids:
+            if body.bottom < slab + 1e-6 and leg.distance(body.footprint) <= radius + CLEARANCE_M - 1e-6:
+                high = max(
+                    a[2] + (b[2] - a[2]) * leg.project(Point(*xy[:2]), normalized=True)
+                    for xy in body.footprint.exterior.coords)
+                tops.append(body.bottom - radius - CLEARANCE_M - high)
+    level = min(tops) - deeper - 1e-4  # A sloping axis is a few microns nearer than its level difference.
+    points = _clean((x, y, z + level) for x, y, z in flat)
+    if floor - points[-1][2] > MAIN_DEPTH_LIMIT_M:
+        raise NoRoute(f"{main.segment_id} would lie {floor - points[-1][2]:.2f} m below the floor")
+    if reason := router.blocked_by(points, radius, "drain"):
+        raise NoRoute(f"{main.segment_id} meets {reason}")
+    router.add(main, "drain", points)
+    _drain_branches(router, main, branches, floor, slab)
+
+
+def _drain_branches(router: _Router, main: SanitarySegment, branches: list[SanitarySegment],
+                    floor: float, slab: float, *, upper_stack: XYZ | None = None) -> None:
+    # A toilet branch never empties into a smaller pipe, and small branches join a DN100 pipe.
+    stack = main.points[0]
+    order = sorted(branches, key=lambda s: (-s.diameter_mm, round(math.dist(s.points[0], stack), 4), s.points[0]))
+    for segment in order:
+        radius, slope = segment.diameter_mm / 2000, _slope(segment.slope_label)
+        anchor = segment.points[0]
+        ceiling = slab - radius - CLEARANCE_M
+        longest = _length(segment.points) + DETOUR_M
+        route = None
+        targets = _joints(router, "drain", anchor, minimum_dn=main.diameter_mm)
+        if upper_stack is not None:
+            # A second-floor branch must drain on its own floor to the top of the common stack.
+            targets = [upper_stack, *(p for p in targets if p[2] >= upper_stack[2] and p != upper_stack)]
+        for joint in targets:
+            for plan in _plan_paths(anchor, joint[:2]):
+                # Orthogonal XY vertices are stored at 0.1 mm. Compare integer ticks so a
+                # mirrored 150 mm jog out and back meets the same 300 mm limit on both hands.
+                if round(_length(plan) * 10000) > round(longest * 10000):
+                    break  # Paths are sorted by length. A deeper main is better than a long way round.
+                rise = _length(plan) * slope
+                # Arrive level with the pipe, or above an obstacle and then drop into the pipe.
+                line = LineString(plan) if len(plan) > 1 else Point(plan[0])
+                levels = {joint[2]} | {
+                    body.top + radius + CLEARANCE_M + 1e-4 for body in router.solids
+                    if body.bottom < slab and line.distance(body.footprint) <= radius + CLEARANCE_M}
+                low = _graded(plan, joint[2], slope)
+                options = []
+                for end_z in sorted(z for z in levels if joint[2] - 1e-9 <= z <= ceiling - rise + 1e-9):
+                    raised = end_z - joint[2]
+                    # The drop stands at the pipe it joins, or at an earlier bend.
+                    for bend in range(len(plan) - 1, 0 if raised > 1e-9 else len(plan) - 2, -1):
+                        high = [(x, y, z + raised) for x, y, z in low[:bend + 1]]
+                        options.append(_clean([(*anchor, floor), *high, *low[bend:]]))
+                candidate = next((p for p in options if router.blocked_by(p, radius, "drain", joint) is None), None)
+                if candidate:
+                    route = candidate, joint
+                    break
+            if route:
+                break
+        if route is None:
+            raise NoRoute(f"{segment.segment_id} has no clear drain path")
+        router.add(segment, "drain", *route)
+
+
+def _wall_points(router: _Router, anchor: XY, rooms: list[dict[str, Any]]) -> list[XY]:
+    """Places for a vertical pipe against a wall of the fixture's room, nearest first."""
+    room = next((r for r in rooms if Polygon(r["polygon_m"]).covers(Point(anchor))), None)
+    if room is None:
+        raise NoRoute("A fixture stands outside every room")
+    outline = Polygon(room["polygon_m"])
+    walls = [(LineString([w["start_m"][:2], w["end_m"][:2]]), w["thickness_m"], w["id"]) for w in router.scene["walls"]
+             if not w.get("floor_id") or w["floor_id"] == room.get("floor_id")]
+    found: set[XY] = set()
+    for a, b in pairwise([*room["polygon_m"], room["polygon_m"][0]]):
+        length = math.dist(a, b)
+        if length < 0.3:
+            continue
+        ux, uy = (b[0] - a[0]) / length, (b[1] - a[1]) / length
+        station = (anchor[0] - a[0]) * ux + (anchor[1] - a[1]) * uy
+        for shift in (0.0, 0.1, -0.1, 0.2, -0.2, 0.3, -0.3, 0.45, -0.45, 0.6, -0.6, 0.8, -0.8, 1.0, -1.0):
+            s = min(length - 0.06, max(0.06, station + shift))
+            for inset in (0.05, 0.08, 0.11, 0.15, 0.2):
+                for side in (1, -1):
+                    point = (a[0] + ux * s - side * uy * inset, a[1] + uy * s + side * ux * inset)
+                    if not outline.covers(Point(point)):
+                        continue
+                    host = next((w for w in walls if w[0].distance(Point(point)) <= w[1] / 2 + 0.2), None)
+                    if host is None or _at_opening(router.scene, point, room.get("floor_id")):
+                        continue
+                    found.add((round(point[0], 4), round(point[1], 4)))
+    return sorted(found, key=lambda p: (round(abs(p[0] - anchor[0]) + abs(p[1] - anchor[1]), 4), p))
+
+
+def _at_opening(scene: dict[str, Any], point: XY, floor_id: str | None = None) -> bool:
+    for opening in scene.get("openings") or []:
+        if floor_id and opening.get("floor_id") and opening["floor_id"] != floor_id:
+            continue
+        centre, angle = opening["center_m"], math.radians(opening["angle_deg"])
+        dx, dy = point[0] - centre[0], point[1] - centre[1]
+        along = dx * math.cos(angle) + dy * math.sin(angle)
+        across = -dx * math.sin(angle) + dy * math.cos(angle)
+        if abs(along) <= opening["width_m"] / 2 + 0.05 and abs(across) <= 0.45:
+            return True
+    return False
+
+
+def _overhead(router: _Router, group: str, main: SanitarySegment, branches: list[tuple[SanitarySegment, list[XYZ]]],
+              terminal: XYZ, lane: float, rooms: list[dict[str, Any]], *, at_riser: bool = False) -> None:
+    """Build a main on its floor and end each branch on a checked joint of that network."""
+    ordered = sorted(branches, reverse=True,
+                     key=lambda row: (round(math.dist(row[1][0][:2], terminal[:2]), 4), row[0].segment_id))
+    radius = main.diameter_mm / 2000
+    # If the furthest fixture projects onto another stack, try a shorter header. Every
+    # fixture still needs its own branch to a verified vertex on that header or the stack.
+    starts = [row[1][0][:2] for row in ordered]
+    if not at_riser:
+        starts = starts[:1]
+    for plan in (path for start in starts if not at_riser or start != terminal[:2]
+                 for path in _plan_paths(start, terminal[:2])):
+        line = _clean([*((x, y, lane) for x, y in plan), terminal])
+        roofed = line if line[-1][2] == lane else line[:-1]
+        connection = terminal if at_riser else None
+        if router.under_roof(roofed, radius) and router.blocked_by(line, radius, group, connection) is None:
+            router.add(main, group, line if group == "vent" else line[::-1], connection)
+            break
+    else:
+        raise NoRoute(f"{main.segment_id} has no clear path")
+    for segment, foot in branches:
+        radius = segment.diameter_mm / 2000
+        route = None
+        take_off = foot[0]
+        for x, y in _wall_points(router, take_off[:2], rooms):
+            for low in _plan_paths(take_off[:2], (x, y)):
+                base = [(*xy, take_off[2]) for xy in low]
+                if router.blocked_by(_clean([*base, (x, y, lane)]), radius, group,
+                                     take_off=take_off if group == "vent" else None):
+                    continue
+                for joint in _joints(router, group, (x, y), minimum_dn=main.diameter_mm, level=lane)[:6]:
+                    if joint[2] != lane:
+                        continue
+                    for plan in _plan_paths((x, y), joint[:2])[:12]:
+                        points = _clean([*base, *((*xy, lane) for xy in plan)])
+                        if (router.under_roof([p for p in points if p[2] == lane], radius)
+                                and _clear_at_both_ends(router, points, radius, group, take_off, joint)):
+                            route = points, joint
+                            break
+                    if route:
+                        break
+                if route:
+                    break
+            if route:
+                break
+        if route is None:
+            raise NoRoute(f"{segment.segment_id} has no clear path")
+        points, joint = route
+        if group == "vent":
+            router.add(segment, group, points, joint)
+            # The vent also leaves the drain of its fixture at an explicit vertex.
+            _mark_joint(router, take_off)
+        else:
+            router.add(segment, group, points[::-1], joint)
+
+
+def _mark_joint(router: _Router, point: XYZ) -> None:
+    point = _clean([point])[0]
+    for other in router.pipes:
+        if other.group != "drain" or any(math.dist(point, p) <= 1e-3 for p in other.points):
+            continue
+        for index, (a, b) in enumerate(_legs(other.points)):
+            if segment_distance(point, point, a, b)[0] <= 1e-3:
+                other.points.insert(index + 1, point)
+                return
+
+
+def _clear_at_both_ends(router: _Router, points: list[XYZ], radius: float, group: str, start: XYZ, end: XYZ) -> bool:
+    """A branch touches the network at its joint, and a vent also touches the drain it leaves."""
+    return len(points) > 1 and router.blocked_by(
+        points, radius, group, end, take_off=start if group == "vent" else None,
+    ) is None
+
+
+def design_routes(
+    model: SanitaryRouteModel, scene: dict[str, Any], panel: dict[str, Any] | None = None,
+) -> SanitaryRouteModel:
+    """Return the model with designed XYZ routes, or the unchanged draft with a reason in its notes."""
+    two = scene.get("sanitary_route_design_version") == HIP_VERSION
+    if len(scene["storeys"]) != (2 if two else 1) or any(
+        s.source_status != "derived_preliminary" or any(z is not None for z in s.elevations_m) for s in model.segments
+    ):
+        return model
+    floor = scene["storeys"][0]["elevation_m"]
+    try:
+        pipes = _two_storeys(model, scene, panel) if two else _design(model, scene, floor, panel)
+    except NoRoute as reason:
+        return replace(model, source_notes=[*model.source_notes, f"Pipe levels are not designed: {reason}."])
+    segments = [replace(
+        pipe.segment, points=[p[:2] for p in pipe.points], elevations_m=[p[2] for p in pipe.points],
+        source_ref={**pipe.segment.source_ref, "route_design": {"version": HIP_VERSION if two else VERSION, **ASSUMPTIONS}},
+    ) for pipe in pipes]
+    vent = None if two else next((s for s in segments if s.segment_id == "VENT-MAIN-01"), None)
+    terminals = [replace(n, x_m=vent.points[-1][0], y_m=vent.points[-1][1])
+                 if vent is not None and n.node_type == "vent_to_roof" else n for n in model.nodes]
+    check = _validate_route_connectivity(model.fixtures, segments, terminals)
+    if not check["is_complete"]:
+        raise ValueError("Designed pipe routes are not connected: " + "; ".join(check["errors"]))
+    fixtures, segments = _assign_display_ids(model.fixtures, segments)
+    nodes = {kind: [n for n in terminals if n.node_type == kind] for kind in {n.node_type for n in terminals}}
+    vents = [n for n in terminals if n.node_type in {"vent_riser", "vent_to_roof"}
+             and not n.node_id.endswith("-RISER")]
+    annotations = _build_annotations(fixtures, nodes["main_stack"], vents, nodes["cleanout"][0], segments)
+    return replace(model, fixtures=fixtures, nodes=terminals, segments=segments, annotations=annotations, source_notes=[
+        *model.source_notes, "Pipe levels and branches are a preliminary design clear of the modelled structure."])
+
+
+def _design(
+    model: SanitaryRouteModel, scene: dict[str, Any], floor: float, panel: dict[str, Any] | None = None,
+) -> list[_Pipe]:
+    router = _Router(scene, panel)
+    by_class = {kind: [s for s in model.segments if s.system_class in kinds] for kind, kinds in {
+        "drain": {"drain", "soil", "waste"}, "vent": {"vent"}, "supply": {"supply"}}.items()}
+    if sum(map(len, by_class.values())) != len(model.segments):
+        raise NoRoute("The draft includes an unsupported pipe system")
+    mains = [s for s in by_class["drain"] if s.fixture_id is None]
+    if len(mains) != 1 or any(s.fixture_id is None for s in (*by_class["vent"], *by_class["supply"])):
+        raise NoRoute("The draft has no single drain main")
+    branches = [s for s in by_class["drain"] if s.fixture_id]
+    for step in range(MAIN_DEPTH_STEPS):
+        router.pipes = []
+        try:
+            _drains(router, mains[0], branches, floor, step * MAIN_DEPTH_STEP_M)
+            break
+        except NoRoute as reason:
+            failed = reason
+    else:
+        raise failed
+
+    slab = min(s.bottom for s in router.solids if s.category == "slabs")
+    top = max((s.top for s in router.solids if s.category in {"roof_tie_beams", "ceilings"}), default=None)
+    if top is None:
+        raise NoRoute("No roof tie beam or ceiling level")
+    rooms = [s for s in scene["spaces"] if s["floor_id"] == scene["storeys"][0]["id"]]
+    fixtures = {f.fixture_id: f for f in model.fixtures}
+    nodes = {n.node_type: n for n in model.nodes}
+
+    supply_dn = max((s.diameter_mm for s in by_class["supply"]), default=0)
+    vent_dn = max((s.diameter_mm for s in by_class["vent"]), default=0)
+    supply_lane = round(top + CLEARANCE_M + supply_dn / 2000, 4)
+    if by_class["vent"]:
+        node = nodes["vent_to_roof"]
+        lane = round(top + 2 * CLEARANCE_M + supply_dn / 1000 + vent_dn / 2000, 4)
+        thick = max(p["thickness_m"] / max(0.15, abs((p.get("normal") or [0, 0, 1])[2]))
+                    for p in scene["roof_planes"])
+        template = by_class["vent"][0]
+        main = replace(template, segment_id="VENT-MAIN-01", label=f"Vent main DN{vent_dn}", diameter_mm=vent_dn,
+                       fixture_id=None, display_id="", source_ref={"calculation": VERSION})
+        foot = [(s, [(*s.points[0], round(slab - s.diameter_mm / 2000 - CLEARANCE_M, 4))]) for s in by_class["vent"]]
+        offsets = [(0., 0.)]
+        if node.source_status == "derived_preliminary":
+            # Keep the proposed penetration if clear. Search nearest stations only for a derived outlet.
+            offsets.extend(sorted(((x * .15, y * .15) for x in range(-4, 5) for y in range(-4, 5)
+                                   if 0 < x*x + y*y <= 16), key=lambda d: (math.hypot(*d), d)))
+        saved = router.pipes
+        blocked = "no covered position"
+        for dx, dy in offsets:
+            x, y = round(node.x_m + dx, 4), round(node.y_m + dy, 4)
+            if (dx or dy) and not any(Polygon(r["polygon_m"]).covers(Point(x, y)) for r in rooms):
+                continue
+            try:
+                roof = router.roof_underside(x, y)
+                end = (x, y, round(roof + thick + VENT_ABOVE_ROOF_M, 4))
+                router.pipes = [replace(pipe, points=list(pipe.points)) for pipe in saved]
+                if obstruction := router.blocked_by([(x, y, lane), end], vent_dn / 2000, "vent"):
+                    blocked = obstruction
+                    continue
+                _overhead(router, "vent", main, foot, end, lane, rooms)
+                break
+            except NoRoute as exc:
+                blocked = str(exc)
+        else:
+            raise NoRoute(f"No clear roof vent. Last obstacle: {blocked}")
+    if by_class["supply"]:
+        node = nodes["water_supply"]
+        template = by_class["supply"][0]
+        main = replace(template, segment_id="SUPPLY-MAIN-01", label=f"Supply main DN{supply_dn}",
+                       diameter_mm=supply_dn, fixture_id=None, display_id="", direction_label="from main supply",
+                       source_ref={"calculation": VERSION})
+        foot = []
+        for s in by_class["supply"]:
+            kind = fixtures[s.fixture_id or ""].fixture_type
+            if kind not in SUPPLY_HEIGHT_M:
+                raise NoRoute(f"No supply connection height for {kind}")
+            foot.append((s, [(*s.points[-1], floor + SUPPLY_HEIGHT_M[kind])]))
+        _overhead(router, "supply", main, foot, (node.x_m, node.y_m, supply_lane), supply_lane, rooms)
+    return router.pipes
+
+
+def _two_storeys(
+    model: SanitaryRouteModel, scene: dict[str, Any], panel: dict[str, Any] | None,
+) -> list[_Pipe]:
+    """Connect the two fixed wet cores without measuring the offset strokes of the riser symbols."""
+    floors = sorted(scene["storeys"], key=lambda storey: storey["floor_number"])
+    if [s["floor_number"] for s in floors] != [1, 2]:
+        raise NoRoute("Expected a ground floor and one upper floor")
+    base, upper = (float(s["elevation_m"]) for s in floors)
+    router = _Router(scene, panel)
+    by_id = {segment.segment_id: segment for segment in model.segments}
+    stacks = {s.system_class: s for s in model.segments if s.is_interfloor_riser}
+    if (set(stacks) != {"soil", "vent", "supply"} or len(by_id) != len(model.segments)
+            or any(s.points[0] != s.points[-1] or (s.start_floor_number, s.end_floor_number) != (1, 2)
+                   for s in stacks.values())):
+        raise NoRoute("No aligned set of three risers")
+    main, outlet = by_id.get("STACK-OUT-01"), by_id.get("VENT-ROOF-OFFSET")
+    if not main or not outlet or outlet.points[0] != stacks["vent"].points[0] or main.points[0] != stacks["soil"].points[0]:
+        raise NoRoute("Missing or displaced stack terminal")
+    slabs, heads, soffits = {}, {}, {}
+    for f in floors:
+        number, level = f["floor_number"], f["elevation_m"]
+        slab = [body.bottom for body in router.solids if body.category == "slabs" and abs(body.top - level) < .25]
+        caps = [body.bottom for body in router.solids if body.category in {"beams", "roof_tie_beams", "ceilings", "slabs"}
+                and level < body.bottom <= level + f["storey_height_m"]]
+        doors = [o["z_bottom_m"] + o["height_m"] for o in scene["openings"]
+                 if o["floor_id"] == f["id"] and o["opening_type"] == "door"]
+        if not slab or not caps or not doors:
+            raise NoRoute(f"Floor {number} lacks a slab, head or overhead level")
+        slabs[number], heads[number], soffits[number] = min(slab), max(doors), min(caps)
+
+    def branches(kind: str, number: int) -> list[SanitarySegment]:
+        systems = {"soil", "drain", "waste"} if kind == "drain" else {kind}
+        return [s for s in model.segments if s.fixture_id and s.floor_number == number and s.system_class in systems]
+
+    for step in range(MAIN_DEPTH_STEPS):
+        router.pipes = []
+        try:
+            _drains(router, main, branches("drain", 1), base, step * MAIN_DEPTH_STEP_M)
+            break
+        except NoRoute as reason:
+            if step == MAIN_DEPTH_STEPS - 1 or "below the floor" in str(reason):
+                raise
+    stack = stacks["soil"]
+    foot = router.pipes[0].points[0]
+    clearance = stack.diameter_mm / 2000 + CLEARANCE_M
+    # Start below the supporting beams. Reserve the rise of the upper branches to their fixtures.
+    rises = [_slope(s.slope_label) * (_length(s.points) + DETOUR_M) + s.diameter_mm / 2000
+             for s in branches("drain", 2)]
+    if not rises:
+        raise NoRoute("No upper drain branches")
+    level = round(soffits[1] - max(rises) - CLEARANCE_M - .001, 5)
+    if level <= heads[1] + clearance:
+        raise NoRoute("No below-beam gravity corridor above the lower doors")
+    top = (*foot[:2], level)
+    if obstruction := router.blocked_by([top, foot], stack.diameter_mm / 2000, "drain", foot):
+        raise NoRoute(f"Upper soil riser blocked by {obstruction}")
+    router.add(stack, "drain", [top, foot], foot)
+
+    # Each floor has its own headers. Use the upper attic only where it fits under the actual roof.
+    # A lower lane can pass on a solid wall beside an opening, never through its clear area.
+    supply_radius = stacks["supply"].diameter_mm / 2000
+    vent_radius = stacks["vent"].diameter_mm / 2000
+    # Put the larger header below the falling DN100 branches. Only use the lower supply
+    # lane if the space above the door cannot fit both pipes under the stack inlet.
+    lower_vent = round(heads[1] + CLEARANCE_M + vent_radius + .005, 5)
+    separation = supply_radius + vent_radius + CLEARANCE_M + .005
+    lower_supply = round(lower_vent + separation, 5)
+    if lower_supply + supply_radius + clearance > level:
+        lower_supply = round(lower_vent - separation, 5)
+    upper_supply = round(soffits[2] - supply_radius - CLEARANCE_M - .005, 5)
+    upper_vent = round(upper_supply - supply_radius - vent_radius - CLEARANCE_M - .005, 5)
+    lanes = {"supply": (lower_supply, upper_supply), "vent": (lower_vent, upper_vent)}
+    for group, (low, high) in lanes.items():
+        riser = stacks[group]
+        axis = [(*riser.points[0], low), (*riser.points[0], high)]
+        if low >= high or low <= base or high <= upper:
+            raise NoRoute(f"Invalid {group} lane elevations")
+        if obstruction := router.blocked_by(axis, riser.diameter_mm / 2000, group):
+            raise NoRoute(f"{riser.segment_id} blocked by {obstruction}")
+        router.add(riser, group, axis)
+
+    # The three stack positions are fixed. Branches can turn, stacks cannot move aside.
+    _drain_branches(router, main, branches("drain", 2), upper, slabs[2], upper_stack=top)
+
+    # Keep the source penetration chosen for this roof, including the complete outlet offset.
+    target = outlet.points[-1]
+    thick = max(p["thickness_m"] / max(.15, abs((p.get("normal") or [0, 0, 1])[2])) for p in scene["roof_planes"])
+    end = (*target, round(router.roof_underside(*target) + thick + VENT_ABOVE_ROOF_M, 4))
+    origin = (*outlet.points[0], upper_vent)
+    for plan in _plan_paths(origin[:2], target):
+        path = _clean([*((*p, upper_vent) for p in plan), end])
+        if (router.under_roof(path[:-1], vent_radius)
+                and not router.blocked_by(path[::-1], vent_radius, "vent", origin)):
+            router.add(outlet, "vent", path, origin)
+            break
+    else:
+        raise NoRoute("Roof vent offset has no clear path to its selected penetration")
+
+    fixtures = {f.fixture_id: f for f in model.fixtures}
+    for floor in floors:
+        number = floor["floor_number"]
+        rooms = [room for room in scene["spaces"] if room["floor_id"] == floor["id"]]
+        for group in ("vent", "supply"):
+            riser = stacks[group]
+            lane = lanes[group][number - 1]
+            terminal = (*riser.points[0], lane)
+            header = replace(riser, segment_id=f"{group.upper()}-MAIN-{number:02d}", floor_number=number,
+                             start_floor_number=None, end_floor_number=None, display_id="",
+                             label=f"{group.title()} main DN{riser.diameter_mm}",
+                             direction_label="toward roof vent" if group == "vent" else "from main supply",
+                             source_ref={"calculation": HIP_VERSION})
+            connections = []
+            for branch in branches(group, number):
+                if group == "vent":
+                    take = (*branch.points[0], round(slabs[number] - branch.diameter_mm / 2000 - CLEARANCE_M, 4))
+                else:
+                    kind = fixtures[branch.fixture_id or ""].fixture_type
+                    if kind not in SUPPLY_HEIGHT_M:
+                        raise NoRoute(f"No supply connection height for {kind}")
+                    take = (*branch.points[-1], floor["elevation_m"] + SUPPLY_HEIGHT_M[kind])
+                connections.append((branch, [take]))
+            if not connections:
+                raise NoRoute(f"No {group} connections at floor {number}")
+            _overhead(router, group, header, connections, terminal, lane, rooms, at_riser=True)
+    if not by_id.keys() <= {p.segment.segment_id for p in router.pipes}:
+        raise NoRoute("A two-storey source route lost its identity")
+    return router.pipes

@@ -24,7 +24,7 @@ REFERENCE = "SCAFFOLD_RF04_MUJI_PRELIMINARY.md"
 SCHEMA = "scaffold.muji_preliminary/1"
 
 
-def draft_defaults() -> dict[str, Any]:
+def draft_defaults(*, fixed_frame: bool = False) -> dict[str, Any]:
     row = load_reference_catalog()[MUJI]
     shape = row["inferred_engineering_defaults"]
     book = preliminary_price_data()
@@ -99,7 +99,7 @@ def draft_defaults() -> dict[str, Any]:
                 "material": "PVC",
                 "diameter_range_mm": [75, 100],
                 "outfall": "manhole",
-                "plan_rule": "muji_eave_midpoint_v1",
+                "plan_rule": "muji_eave_end_v2" if fixed_frame else "muji_eave_midpoint_v1",
                 "draft_diameter_mm": 100,
                 "review": "NEEDS_ENGINEER_INPUT",
             },
@@ -236,7 +236,9 @@ def apply_draft_sections(
             kind in selections
             or kind not in profiles
             or opening.opening_subtype
-            not in ("sliding", "single_swing", "entry_single_swing")
+            not in ("sliding", "single_swing", "entry_single_swing", "fixed")
+            or (opening.opening_subtype == "fixed"
+                and draft.get("roof", {}).get("rainwater", {}).get("plan_rule") != "muji_eave_end_v2")
             or opening.section_assembly_profile is not None
             or opening.assembly_profile is None
         ):
@@ -310,6 +312,14 @@ def with_draft_gutters(
     """Route each rectangular MUJI face to its low eave for plan review only."""
     from shapely.geometry import LineString, Polygon
 
+    from app.services.calculators.roof_draft_design import (
+        source_columns,
+        with_draft_design,
+    )
+    from app.services.calculators.roof_draft_drainage import (
+        RULE as DRAINAGE_RULE,
+        eave_end_declaration,
+    )
     from app.services.calculators.roof_drainage_draft import (
         KEY as DRAINAGE_KEY,
         freeze_eave_drainage,
@@ -324,17 +334,26 @@ def with_draft_gutters(
         or roof.get("status") != "preliminary"
         or roof.get("design_run_id") is not None
         or {"drainage_layout", "drainage_hydraulics"}.intersection(roof["properties"])
+        or (rain["plan_rule"] == DRAINAGE_RULE and
+            {"structure_layout", "draft_design", "member_calculations", "frame_analysis", "structure_bearings"}
+            .intersection(roof["properties"]))
         for roof in roofs
     ):
         return snapshot
     if (
-        rain["plan_rule"] != "muji_eave_midpoint_v1"
+        rain["plan_rule"] not in ("muji_eave_midpoint_v1", DRAINAGE_RULE)
         or rain["draft_diameter_mm"] != 100
         or len(roofs) != 2
         or {r["plane_label"] for r in roofs} != {"R1", "R2-CARPORT"}
     ):
         raise ValueError("Invalid MUJI draft drainage basis")
     declarations: dict[str, Any] = {}
+    centres = {
+        roof["id"]: Polygon(
+            [v[:2] for v in roof["properties"]["solved_geometry"]["boundary_mm"]]
+        ).centroid
+        for roof in roofs
+    }
     for roof in roofs:
         geometry = roof["properties"]["solved_geometry"]
         family, count = (
@@ -342,6 +361,15 @@ def with_draft_gutters(
         )
         if geometry["roof_family"] != family or len(geometry["faces"]) != count:
             raise ValueError("Unexpected MUJI roof topology")
+        if rain["plan_rule"] == DRAINAGE_RULE:
+            (other,) = [c for key, c in centres.items() if key != roof["id"]]
+            declarations[roof["id"]] = eave_end_declaration(
+                roof,
+                (other.x, other.y),
+                source_columns(snapshot),
+                rain["draft_diameter_mm"],
+            )
+            continue
         edges = [LineString([v[:2] for v in edge]) for edge in geometry["eaves"]]
         outlets = {}
         for face in geometry["faces"]:
@@ -353,8 +381,11 @@ def with_draft_gutters(
             outlets[face["id"]] = [[midpoint.x, midpoint.y], rain["draft_diameter_mm"]]
         declarations[roof["id"]] = outlets
     # This preserves the roof hash and checks the boundary, eave and flow geometry.
-    # No rainfall, capacity, ground route or verified discharge is inferred.
-    return freeze_eave_drainage(snapshot, declarations)
+    # The first rule infers no rainfall, capacity or ground route. The second one states its assumptions.
+    result = freeze_eave_drainage(snapshot, declarations)
+    if rain["plan_rule"] == DRAINAGE_RULE:
+        return with_draft_design(result, [roof["id"] for roof in roofs])
+    return result
 
 
 def review_carport_section(

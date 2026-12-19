@@ -822,6 +822,8 @@ def test_draft_soil_and_three_phase_do_not_invent_site_or_breaker_data():
     apply_preliminary_panel(el, basis)
     panel = el["preliminary_panel"]
     assert panel["remaining_ways"] == 20 and panel["factory_layout"] == "NEEDS_EVIDENCE"
+    assert panel["model"] == "QO3-100EZ24G/SN" and panel["layout"] == "three_phase_main_breaker_24_ways"
+    assert panel["main_protection"] == "NEEDS_EVIDENCE" and el["main_breaker_a"] == 63
     assert panel["mounting_center_height_m"] == 1.5 and panel["working_clearance_mm"]["depth"] == 1000
     assert "service_equipment" not in el and el["panel_basis"]["usable_ways"] == 24
     assert "way_layout" not in el.pop("panel_basis")
@@ -839,6 +841,19 @@ def test_schematic_riser_cannot_be_a_measured_axis_or_plan_quantity():
     row, = [r for r in _scope(data, []) if r["ref"] == "R1"]
     assert row["status"] == "UNMEASURED" and row["amount"] is row["quantity"] is None
     assert "สัญลักษณ์" in row["reason"]
+
+
+def test_measured_pipe_length_is_listed_without_a_price():
+    from app.services.generators.estimate_review import _scope
+
+    data = sample()
+    data.calc_results["sanitary"]["route_measurements"].update(rows=[
+        dict(segment_id="P1", missing_z=0, length_m=4.25, length_basis="source_xyz_centerline"),
+        dict(segment_id="P2", missing_z=1, length_m=4.25, length_basis="plan_projection_only")])
+    rows = {row["ref"]: row for row in _scope(data, [])}
+    assert (rows["P1"]["status"], rows["P1"]["quantity"], rows["P1"]["unit"]) == ("REVIEW", 4.25, "m")
+    assert (rows["P2"]["status"], rows["P2"]["quantity"]) == ("UNMEASURED", None)
+    assert rows["P1"]["amount"] is None
 
 
 @pytest.mark.asyncio
@@ -1071,6 +1086,22 @@ def test_review_only_pump_rate_preserves_the_frozen_edition_and_requires_matchin
     ref = result.pop("supplemental_references")["rcbo1"]
     assert result == original and data == before
     assert ref["code"] == "SAN-PUMP-400" and ref["totals"]["central_bkk"] == 15506.30
+    # A power-only supplementary comparison overstates the known WP-405R2 operating point.
+    hip = deepcopy(data)
+    hip.spec_json["hip_pump_review_version"] = 1
+    for row in (hip.spec_json["preliminary_boq_parameter_register"][0], hip.calc_results["boq"]["items"][1]):
+        row["required_rating"] = {"power_w": 332.4}
+    hip.calc_results["electrical"]["circuits"][0]["power_w"] = 332.4
+    hip.calc_results["sanitary"]["pump_power_w"] = 332.4
+    duty = hip.calc_results["sanitary"]["pump_basis"]
+    for head, flow in ((20, 71.165742), (20, 54.21), (14, 54.22), (14, None), (14, 0), (14, float("nan"))):
+        duty.update(head_m=head, calculation_peak_flow_lpm=flow)
+        screened = estimate_review(hip, include_supplement=True)
+        assert "supplemental_references" not in screened
+        assert screened["pending"][0]["amount"] is None and screened["priced_total_thb"] == 100
+    duty.update(head_m=14, calculation_peak_flow_lpm=54.21)
+    matching = estimate_review(hip, include_supplement=True)["supplemental_references"]["rcbo1"]
+    assert matching["code"] == "SAN-PUMP-400" and matching["status"] == "REFERENCE_ONLY"
     assert ref["status"] == "REFERENCE_ONLY" and result["priced_total_thb"] == 100
     assert result["pending"][0]["amount"] is None
     data.calc_results["sanitary"]["pump_basis"]["head_m"] = 25
@@ -1106,3 +1137,250 @@ def test_wall_joint_allowance_matches_the_seed_and_never_extrapolates_to_other_r
     for change in (dict(unit="m2"), dict(source_ids=["w2"]), dict(quantity=1), dict(unit_price_thb=1),
                    dict(status="VERIFIED"), dict(unpriced=False), dict(catalog_code="other")):
         assert review_supplement(dict(held, **change), source, spec, {}, None) is None
+
+
+@pytest.mark.parametrize("kind,category,section,code,unit,expected", [
+    ("concrete", "column", "column_concrete", "CIV-STRUCTURAL-CONCRETE-240-CYLINDER", "m3", "STR-CONC-240"),
+    ("formwork", "grade_beam", "grade_beam_formwork", None, "m2", "STR-FORMWORK"),
+], ids=["concrete", "formwork"])
+def test_hip_civil_v2_comparison_needs_the_same_measured_members(kind, category, section, code, unit, expected):
+    from app.services.calculators.estimate_reference import regional_reference, regional_snapshot
+    from app.services.calculators.preliminary_boq import GRADE_BEAM_FORMWORK_CODE
+
+    snapshot = dict(regional_cost_reference=regional_snapshot())
+    source = dict(quantity_evidence_id=f"boq.civil_v2.{kind}.{category}", discipline="civil",
+                  kind=kind, catalog_code=code or GRADE_BEAM_FORMWORK_CODE, section=section,
+                  unit=unit, quantity=2.25, quantity_source_ids=["A:1", "B:2"])
+    held = dict(source, unpriced=True, source_ids=source["quantity_source_ids"])
+    assert regional_reference(held, source, snapshot, {}, None) is None
+    muji = dict(snapshot, muji_quantity_review_version=1)
+    assert regional_reference(held, source, muji, {}, None)["code"] == expected
+    assert regional_reference(dict(held, source_ids=["B:2"]), source, muji, {}, None) is None
+    spec = dict(snapshot, hip_quantity_review_version=1)
+    basis = regional_reference(held, source, spec, {}, None)
+    assert basis["status"] == "REFERENCE_ONLY" and basis["code"] == expected
+    assert basis["totals"]["central_bkk"] == 2.25 * (2680 if kind == "concrete" else 400)
+    assert held.get("unit_price_thb") is None and held["unpriced"]
+    for change in (dict(quantity=3), dict(catalog_code="CIV-STRUCTURAL-CONCRETE-280-CYLINDER"),
+                   dict(unit="kg"), dict(section="roof"), dict(source_ids=["A:1"]), dict(unpriced=False),
+                   dict(unit_price_thb=0), dict(quantity_evidence_id="boq.civil_v2.formwork.column")):
+        assert regional_reference(dict(held, **change), source, spec, {}, None) is None
+    for ids in ([], ["A:1", "A:1"], ["B:2", "A:1"]):
+        assert regional_reference(held, dict(source, quantity_source_ids=ids), spec, {}, None) is None
+    assert regional_reference(held, source, dict(spec, engineer_overrides={"keep": True}), {}, None) is None
+
+
+def test_hip_wall_quantity_keeps_the_stair_enclosure_without_pricing_it_twice():
+    from app.services.generators.base import required_generator_lineage
+    from app.services.generators.estimate_review import _scope
+
+    data = sample()
+    data.project_id, data.spec_id = uuid4(), uuid4()
+    wall = dict(id="a", room_id="a", floor_id="f", start_x_m=0, start_y_m=0, end_x_m=4, end_y_m=0,
+                height_m=3, thickness_m=.15, adjacent_wall_segment_id="b")
+    other = dict(wall, id="b", room_id="b", start_x_m=4, end_x_m=0, adjacent_wall_segment_id="a")
+    stair = dict(wall, id="wall-stair-f", wall_type_code="stairwell_exterior_enclosure",
+                 start_y_m=5, end_y_m=5, adjacent_wall_segment_id=None)
+    door = dict(id="door", wall_segment_id="a", floor_id="f", room_id="a", width_m=1, height_m=2,
+                position_along_wall_m=1, sill_height_m=0)
+    frozen = dict(schema="scaffold.architecture_geometry_snapshot/2", **required_generator_lineage(data),
+                  floors=[dict(id="f", floor_number=1)], rooms=[dict(id=r, floor_id="f") for r in ("a", "b")],
+                  walls=[wall, other, stair], openings=[door])
+    data.spec_json.update(hip_quantity_review_version=1, architecture_geometry=frozen)
+
+    def volumes(source):
+        return [r for r in _scope(data, source) if r["ref"].startswith("wall_volume.")]
+
+    assert volumes([]) == []  # historical snapshots retain the original report
+    data.spec_json["hip_envelope_takeoff_version"] = 1
+    row, = volumes([])
+    assert row["quantity"] == pytest.approx((4 * 3 * 2 - 2) * .15)
+    assert row["status"] == "REVIEW" and row["unit"] == "m3" and row["amount"] is None
+    assert row["source_ids"] == ["a", "b", "wall-stair-f"]
+    assert not any(r["ref"] in row["source_ids"] for r in _scope(data, []))
+    # The single-storey fixture has a separate stair scope entry, not a wall source.
+    stairs, = [r for r in _scope(data, []) if r["ref"] == "stair"]
+    assert stairs["status"] == "NOT_APPLICABLE" and stairs["amount"] is None
+    assert not volumes([dict(kind="wall_type", quantity_source_ids=["wall-stair-f"])])
+    stair["wall_type_code"] = "different_product"
+    assert not volumes([])
+    stair["wall_type_code"] = "stairwell_exterior_enclosure"
+    for key in ("room_id", "floor_id"):
+        owner = door.pop(key)
+        assert not volumes([])
+        door[key] = owner
+    door["width_m"] = 5
+    assert not volumes([])
+
+
+def test_hip_sloping_area_needs_six_frozen_faces_and_the_same_export_boundary():
+    from app.services.calculators.roof_geometry import build_roof_edge_trim, solve_declared_hip_roof
+    from app.services.generators.base import required_generator_lineage
+    from app.services.generators.estimate_review import _scope
+
+    data, plane = _roof_review()
+    data.project_id, data.spec_id = uuid4(), uuid4()
+    body = data.spec_json["architecture_geometry"]
+    body.update(required_generator_lineage(data))
+    shape = [(7875., 3075.), (12425., 3075.), (12425., 13925.),
+             (2075., 13925.), (2075., 8875.), (7875., 8875.)]
+    solved = solve_declared_hip_roof(footprint_mm=shape, roof_type="hip_roof", slope_deg=25.,
+                                     eave_elevation_mm=5368.665, overhang_mm=1000.)
+    plane["properties"] = dict(solved_geometry=solved, edge_trim=build_roof_edge_trim(
+        solved, fascia_drop_mm=200, source_status="profile_default"))
+    boundary = [dict(roof_plane_id=plane["id"], vertex_order=i, x_m=x/1000, y_m=y/1000, z_m=z/1000)
+                for i, (x, y, z) in enumerate(solved["boundary_mm"])]
+    body["ancillary_geometry"]["roof_plane_boundary_vertices"] = boundary
+    data.spec_json["hip_quantity_review_version"] = 1
+
+    def roof_area():
+        row, = [r for r in _scope(data, []) if r["ref"] == "roof_net"]
+        return row
+
+    assert roof_area()["quantity"] is None
+    data.spec_json["hip_envelope_takeoff_version"] = 1
+    row = roof_area()
+    assert row["status"] == "REVIEW" and row["amount"] is None and row["unit"] == "m2"
+    assert len(row["source_ids"]) == 6
+    assert row["quantity"] == pytest.approx(solved["surface_area_m2"], abs=.000001)
+    assert row["quantity"] > solved["plan_area_m2"]
+    boundary[0]["x_m"] += .2
+    assert roof_area()["quantity"] is None
+    boundary[0]["x_m"] -= .2
+    body["ancillary_geometry"]["roof_planes"].append(plane)
+    assert roof_area()["quantity"] is None
+    body["ancillary_geometry"]["roof_planes"].pop()
+    solved["faces"][0]["surface_area_m2"] += 1
+    assert roof_area()["quantity"] is None
+
+
+def test_load_center_legacy_replay_accepts_only_the_exact_historical_snapshot():
+    from copy import deepcopy
+    from app.services.calculators.estimate_reference import preliminary_basis, matches_saved_basis
+
+    current = preliminary_basis("central_bkk", "three_phase_load_center")
+    assert matches_saved_basis(current)
+    assert "www.se.com/" in current["panel"]["manufacturer_source"]
+    old = deepcopy(current)
+    old["panel"].pop("manufacturer_source")
+    assert not matches_saved_basis(old)
+    old["panel"]["panel_layout"] = "three_phase_main_lug_24_ways"
+    assert matches_saved_basis(old)
+    assert old["panel"]["panel_layout"] == "three_phase_main_lug_24_ways"
+    old["panel"]["bus_rating_a"] = 125
+    assert not matches_saved_basis(old)
+    current["panel"]["dimensions_mm"]["width"] += 1
+    assert not matches_saved_basis(current)
+    assert not matches_saved_basis({"region": {}})
+
+
+def test_muji_ceiling_reference_requires_the_bound_finish_and_frozen_rate():
+    from app.services.calculators.estimate_reference import regional_reference, regional_snapshot
+
+    for code, rate in (("ARCH-CEIL-GYP9", 415), ("ARCH-SOFFIT-V3", 500)):
+        item = dict(quantity_evidence_id="boq.ceiling.c", discipline="architecture", section="ceiling_finish",
+                    kind="ceiling_finish", catalog_code=code, unit="m2", quantity=2.5, quantity_source_ids=["c"])
+        held = dict(item, source_ids=["c"], unpriced=True)
+        old = {"regional_cost_reference": regional_snapshot()}
+        spec = dict(old, muji_quantity_review_version=1,
+                    architecture={"ceiling_finishes": [dict(finish_id="c", material_ref=code)]})
+        assert regional_reference(held, item, old, {}, None) is None
+        result = regional_reference(held, item, spec, {}, None)
+        assert result["code"] == code and result["totals"]["central_bkk"] == rate * 2.5
+        for change in (dict(source_ids=[]), dict(quantity=2), dict(unit="m"), dict(catalog_code="other"),
+                       dict(quantity_evidence_id="boq.ceiling.x"), dict(unit_price_thb=0)):
+            assert regional_reference(dict(held, **change), item, spec, {}, None) is None
+        assert regional_reference(held, item, dict(spec, architecture={}), {}, None) is None
+        assert regional_reference(held, dict(item, quantity_source_ids=["d"]), spec, {}, None) is None
+        assert regional_reference(held, item, dict(spec, engineer_overrides={"x": True}), {}, None) is None
+
+
+def test_muji_two_roofs_reject_overlap_changed_boundaries_and_borrowed_evidence():
+    from app.services.calculators.estimate_reference import draft_reference, comparison_snapshot, muji_cover_surfaces
+    from app.services.calculators.roof_geometry import (
+        build_roof_edge_trim, solve_declared_mono_roof, solve_rectangular_roof,
+    )
+
+    def source(start, canopy_solver=solve_rectangular_roof):
+        planes, vertices = [], []
+        for label, left in (("R1", 0), ("R2-CARPORT", start)):
+            solver = solve_rectangular_roof if label == "R1" else canopy_solver
+            model = solver(
+                footprint_mm=[(left, 0), (left + 5000, 0), (left + 5000, 4000), (left, 4000)],
+                roof_type="gable" if left == 0 else "mono_pitch", slope_deg=12,
+                eave_elevation_mm=3000, overhang_mm=0)
+            trim = build_roof_edge_trim(model, fascia_drop_mm=200, source_status="profile_default")
+            planes.append(dict(id=label, plane_label=label, floor_id="f", source_spec_id="s", status="preliminary",
+                               material="metal_sheet", properties={"solved_geometry": model, "edge_trim": trim}))
+            vertices.extend(dict(roof_plane_id=label, vertex_order=i, x_m=x/1000, y_m=y/1000, z_m=z/1000)
+                            for i, (x, y, z) in enumerate(model["boundary_mm"]))
+        return dict(spec_id="s", ancillary_geometry=dict(roof_planes=planes, roof_plane_boundary_vertices=vertices))
+
+    geometry = source(5000)
+    spec = dict(muji_quantity_review_version=1, architecture_geometry=geometry)
+    assert muji_cover_surfaces(source(4999)) == {}
+    surfaces = muji_cover_surfaces(geometry)
+    assert set(surfaces) == {"R1", "R2-CARPORT"}
+    model = surfaces["R1"]
+    held = dict(section="roof_covering", source_id="R1", geometry_sha256=model["geometry_sha256"],
+                net_geometric_area_m2=model["surface_area_m2"], quantity=round(model["surface_area_m2"], 3),
+                unit="m2", unpriced=True, material_ref="metal_sheet")
+    book = comparison_snapshot()
+    assert draft_reference(book, held, None, spec, {})["key"] == "ROOF"
+    assert draft_reference(book, dict(held, source_id="R2-CARPORT"), None, spec, {}) is None
+    # The materialized carport has a declared mono-pitch polygon, even if it is rectangular.
+    mixed = source(5000, solve_declared_mono_roof)
+    assert not muji_cover_surfaces(source(4999, solve_declared_mono_roof))
+    assert set(muji_cover_surfaces(mixed)) == {"R1", "R2-CARPORT"}
+    mixed_spec = dict(spec, architecture_geometry=mixed)
+    for key, roof in muji_cover_surfaces(mixed).items():
+        line = dict(held, source_id=key, geometry_sha256=roof["geometry_sha256"],
+                    net_geometric_area_m2=roof["surface_area_m2"], quantity=round(roof["surface_area_m2"], 3))
+        assert draft_reference(book, line, None, mixed_spec, {})["key"] == "ROOF"
+    mixed["ancillary_geometry"]["roof_planes"][1]["properties"]["solved_geometry"]["inputs"]["slope_deg"] = 5
+    assert not muji_cover_surfaces(mixed)
+    assert draft_reference(book, held, None, dict(spec, muji_quantity_review_version=0), {}) is None
+    geometry["ancillary_geometry"]["roof_plane_boundary_vertices"][0]["x_m"] += 0.1
+    assert not muji_cover_surfaces(geometry)
+    assert draft_reference(book, held, None, spec, {}) is None
+
+
+def test_hip_valley_drains_to_exterior_edges_and_rejects_altered_drops():
+    from copy import deepcopy
+    from shapely.geometry import LineString, Point, Polygon
+    from app.services.calculators.roof_geometry import build_roof_edge_trim, solve_declared_hip_roof
+    from app.services.calculators.roof_draft_drainage import with_hip_gutters
+    from app.services.calculators.roof_drainage_draft import read_eave_hydraulic_evidence, without_verified_eave_drainage
+
+    for hand in (1, -1):
+        shape = [(hand*x, y) for x, y in ((7875., 3075.), (12425., 3075.), (12425., 13925.),
+                                           (2075., 13925.), (2075., 8875.), (7875., 8875.))]
+        roof = solve_declared_hip_roof(footprint_mm=shape, roof_type="hip_roof", slope_deg=25.,
+                                       eave_elevation_mm=5368.665, overhang_mm=1000.)
+        plane = dict(id="roof", plane_label="R1", status="preliminary", source="ai",
+                     properties=dict(solved_geometry=roof, edge_trim=build_roof_edge_trim(
+                         roof, fascia_drop_mm=200, source_status="profile_default")))
+        points = [dict(roof_plane_id="roof", vertex_order=i, x_m=x/1000, y_m=y/1000, z_m=z/1000)
+                  for i, (x, y, z) in enumerate(roof["boundary_mm"])]
+        original = dict(ancillary_geometry=dict(roof_planes=[plane], roof_plane_boundary_vertices=points))
+        frozen = with_hip_gutters(original)
+        assert without_verified_eave_drainage(frozen) == original
+        props = frozen["ancillary_geometry"]["roof_planes"][0]["properties"]
+        layout = props["drainage_layout"]
+        assert len(layout["outlets"]) == len(layout["gutters"]) == 6
+        assert {flow["roof_face_id"] for flow in layout["flow_paths"]} == {f["id"] for f in roof["faces"]}
+        cover = Polygon([p[:2] for p in roof["boundary_mm"]])
+        assert all(cover.disjoint(LineString(g["points_mm"])) for g in layout["gutters"])
+        points_xy = [Point(row["position_mm"]) for row in layout["outlets"]]
+        assert min(a.distance(b) for i, a in enumerate(points_xy) for b in points_xy[:i]) > 100
+        evidence = read_eave_hydraulic_evidence(frozen)["roof"]
+        assert not evidence["passes"] and not evidence["shortfalls"]
+        assert len(evidence["missing"]["receiver_ratings"]) == 6
+        assert with_hip_gutters(frozen) == frozen
+        altered = deepcopy(frozen)
+        net = altered["ancillary_geometry"]["roof_planes"][0]["properties"]["drainage_hydraulics"]["conveyance"]
+        net["run_paths"][0]["points_mm"][0][2] -= 25
+        with pytest.raises(ValueError):
+            without_verified_eave_drainage(altered)
+        plane["source"] = "user"
+        assert with_hip_gutters(original) == original

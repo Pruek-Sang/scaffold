@@ -267,3 +267,28 @@ def test_circleci_pushes_do_not_run_production_jobs() -> None:
     commands = [s["run"]["command"] for s in deploy["steps"] if isinstance(s, dict) and "run" in s]
     assert 'if [ "<< pipeline.parameters.deploy_production >>" != "true" ]; then' in commands[0]
     assert "circleci-agent step halt" in commands[1]
+
+
+def test_audit_accepts_a_pending_price_only_where_no_rate_exists() -> None:
+    from openpyxl import Workbook
+
+    from src.deploy.cloudbuild.run_live_27_audit import PRICE_PENDING, _honest_pending
+
+    def judge(formula: str, shown: object, rate: float | None = None, linked: object = PRICE_PENDING) -> bool:
+        live, values = Workbook(), Workbook()
+        for book in (live, values):
+            book.active.title = "แบบ ปร.4"
+            book.create_sheet("แบบ ปร.5")
+        sheet = live["แบบ ปร.4"]
+        sheet["A9"], sheet["E9"], sheet["F9"] = 1, rate, formula
+        values["แบบ ปร.4"]["F9"], values["แบบ ปร.5"]["E8"] = shown, linked
+        return _honest_pending(sheet, sheet["F9"], values)
+
+    amount = f'=IF(ISNUMBER(E9),ROUND(C9*E9,2),"{PRICE_PENDING}")'
+    assert judge(amount, PRICE_PENDING)
+    assert judge("='แบบ ปร.5'!E8", PRICE_PENDING)
+    # A known rate, an empty cache, a plain formula or a priced link must not read as pending.
+    assert not judge(amount, PRICE_PENDING, rate=100.0)
+    assert not judge(amount, None)
+    assert not judge("=ROUND(C9*E9,2)", PRICE_PENDING)
+    assert not judge("='แบบ ปร.5'!E8", PRICE_PENDING, linked=200.0)

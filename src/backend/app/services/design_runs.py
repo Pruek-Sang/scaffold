@@ -40,6 +40,7 @@ from app.services.calculators.foundation_source import (
 )
 from app.models.bim_core import Assumption, Project, ProjectSpec, Room
 from app.models.catalog import CatalogEntry, PriceBook, PriceBookItem, StandardProfile
+from app.models.layout_draft import LayoutDraft
 from app.models.run_results import (
     BOQItem,
     CalcResult,
@@ -349,7 +350,7 @@ async def _resolve_boq_catalog_price(
     if catalog_entry is None:
         raise ValueError(
             "NEEDS_CATALOG_SOURCE: "
-            f"{item_name} has no exact active catalog row for {catalog_code}."
+            f"no exact active catalog row for {catalog_code}."
         )
     expected_unit = _normalized_boq_unit(str(boq_entry.get("unit") or ""))
     catalog_unit = _normalized_boq_unit(str(catalog_entry.unit or ""))
@@ -662,6 +663,8 @@ async def create_design_run(
 async def execute_design_run(
     db: AsyncSession,
     design_run_id: uuid.UUID,
+    *,
+    layout_draft: LayoutDraft | None = None,
 ) -> DesignRun:
     """Execute a design run: calculate all disciplines and persist results.
 
@@ -713,7 +716,16 @@ async def execute_design_run(
     run.started_at = datetime.now(timezone.utc)
     await db.commit()
 
+    from app.services import layout_drafts
+
+    active_geometry: dict[str, str] | None = None
     try:
+        if layout_draft is not None:
+            # A layout draft keeps its own rooms. Use them for this transaction only, then put
+            # the active rooms back before the results are committed.
+            if layout_draft.spec_id != run.spec_id:
+                raise ValueError("The layout draft belongs to another revision")
+            active_geometry = await layout_drafts.borrow_geometry(db, layout_draft)
         # ── 3. Load project, spec, rooms ─────────────────────────────────
         project_stmt = select(Project).where(Project.id == run.project_id)
         project_result = await db.execute(project_stmt)
@@ -934,6 +946,11 @@ async def execute_design_run(
                 architecture_snapshot, pilot_config["pilot_area_ledger"]
             )
             architecture_snapshot = with_draft_gutters(architecture_snapshot, draft)
+        elif ((architecture_snapshot.get("pilot_layout") or {}).get("archetype_id") == "SC-2F-HIP"
+              and architecture_snapshot["pilot_layout"].get("frame_study") == "fixed-frame-1217-v1"):
+            from app.services.calculators.roof_draft_drainage import with_hip_gutters
+
+            architecture_snapshot = with_hip_gutters(architecture_snapshot)
         existing_roof_planes = architecture_snapshot.get("ancillary_geometry", {}).get("roof_planes", [])
         existing_rp_props = (
             existing_roof_planes[0].get("properties") or {}
@@ -1307,6 +1324,16 @@ async def execute_design_run(
             if draft_axis is not None:
                 runtime_snapshot["pilot_wc_axis"] = draft_axis
         pilot_layout = architecture_snapshot.get("pilot_layout") or {}
+        if (draft and pilot_layout.get("archetype_id") == "SC-1F-MUJI"
+                and pilot_layout.get("frame_study") == "fixed-frame-1217-v1"):
+            runtime_snapshot["muji_quantity_review_version"] = 1
+        if (pilot_layout.get("archetype_id") == "SC-2F-HIP"
+                and pilot_layout.get("frame_study") == "fixed-frame-1217-v1"):
+            runtime_snapshot["hip_quantity_review_version"] = 1
+            runtime_snapshot["hip_placement_review_version"] = 1
+            runtime_snapshot["hip_envelope_takeoff_version"] = 1
+            runtime_snapshot["hip_terrace_review_version"] = 1
+            runtime_snapshot["hip_pump_review_version"] = 1
         plumbing = calc_dict.get("sanitary") or {}
         if (pilot_layout.get("frame_study") == "fixed-frame-1217-v1"
                 and pilot_layout.get("archetype_id") in {"SC-1F-MUJI", "SC-2F-HIP"}
@@ -1316,6 +1343,10 @@ async def execute_design_run(
             from app.services.bim_lapin.pilot_pipe_study import VERSION as pipe_study_version
 
             runtime_snapshot["pilot_pipe_study_version"] = pipe_study_version
+            from app.services.sanitary_route_design import HIP_VERSION, VERSION as route_design_version
+
+            runtime_snapshot["sanitary_route_design_version"] = (
+                HIP_VERSION if pilot_layout["archetype_id"] == "SC-2F-HIP" else route_design_version)
         if draft and "brief_parking_clearance" in runtime_snapshot:
             from app.services.muji_preliminary import review_carport_section
 
@@ -1383,20 +1414,49 @@ async def execute_design_run(
                                if isinstance(col, dict) and "x_m" in col and "y_m" in col],
             )
             if panel is not None:
-                if selected and electrical.get("preliminary_panel"):
+                envelope = selected if electrical.get("preliminary_panel") else None
+                if (not envelope and runtime_snapshot.get("hip_placement_review_version") == 1
+                        and electrical.get("phase_count") in (1, 3)
+                        and panel.get("mounting_height_m") is None and panel_id == "LP-1"):
+                    from app.services.calculators.estimate_reference import THREE_PHASE_PANEL, preliminary_basis
+
+                    # Reserve physical space without moving the panel or changing any price or soil rule.
+                    profile_id = THREE_PHASE_PANEL if electrical["phase_count"] == 3 else "thai_standard_plugon"
+                    envelope = preliminary_basis("central_bkk", profile_id)
+                    panel["coordination_reference"] = {
+                        "status": "REFERENCE_ONLY", "installation_verified": False,
+                        "profile": profile_id, "source_sha256": envelope["sha256"],
+                        "dimensions_mm": envelope["panel"]["dimensions_mm"],
+                        "source": envelope["panel"].get("source"),
+                        "model": envelope["panel"]["model"],
+                        "layout": envelope["panel"]["panel_layout"],
+                        "manufacturer_source": envelope["panel"].get("manufacturer_source"),
+                        "main_protection": "NEEDS_EVIDENCE",
+                    }
+                if envelope:
                     from app.services.electrical_placement_model import review_panel_space
 
-                    panel["placement_review"] = review_panel_space(panel, architecture, selected)
+                    panel["placement_review"] = review_panel_space(
+                        panel, architecture, envelope,
+                        detail_sweeps=runtime_snapshot.get("hip_placement_review_version") == 1,
+                    )
                     if "mounting_center_above_floor_m" in panel["placement_review"]:
                         panel.update(
                             mounting_height_m=panel["placement_review"]["mounting_center_above_floor_m"],
                             mounting_height_status="derived_preliminary",
-                            mounting_height_basis=f"preliminary_panel:{selected['panel_profile']}",
+                            mounting_height_basis=f"preliminary_panel:{envelope['panel_profile']}",
                         )
                     if panel["placement_review"]["status"] == "review_obstruction":
                         electrical.setdefault("warnings", []).append(
                             "ตรวจตำแหน่งตู้ไฟและสิ่งกีดขวางในพื้นที่ทำงานก่อนติดตั้ง"
                         )
+                        zones = panel["placement_review"].get("door_swing_zones")
+                        if zones:
+                            names = {"cabinet": "ตัวตู้", "working_space": "พื้นที่ทำงานหน้าตู้"}
+                            conflict = "และ".join(names[z] for z in zones)
+                            electrical["warnings"].append(
+                                f"วงเปิดประตูทับ{conflict} LP-1 ตามขนาดอ้างอิง คงตำแหน่งเดิมไว้รอตรวจ"
+                            )
                 electrical["service_panel_placement"] = panel
 
         calc_dict = enrich_mep_calculations_with_geometry(
@@ -1424,6 +1484,12 @@ async def execute_design_run(
 
         # ── 6. Persist CalcResult for each discipline ────────────────────
         all_warnings: list[str] = [*[row["statement"] for row in floor_assumptions], *wall_assumptions]
+        if runtime_snapshot.get("hip_placement_review_version") == 1:
+            all_warnings.append(
+                "ระดับโคมที่ยังไม่มีแบบฝ้าอ้างอิงเป้าหมายของบัญชีฝ้าร่าง จำกัดด้วยท้องชิ้นส่วนเหนือจุดติดตั้ง "
+                "โคมระเบียงวางตามแนวชายคาที่คลุมจริง เผื่อศูนย์โคมจากขอบ 150 มม. ในแบบร่าง "
+                "ตรวจจุดยึด รุ่นโคมภายนอก ระยะเหนือบันได และพื้นที่ติดตั้งตู้ LP-1 กับแบบจริงก่อนใช้งาน"
+            )
         carport = runtime_snapshot.get("brief_parking_clearance", {}).get("muji_section")
         if carport:
             from app.services.muji_preliminary import carport_warnings
@@ -1675,7 +1741,12 @@ async def execute_design_run(
                 "ยังไม่ได้รับอนุมัติให้ใช้แทนผังเดิมหรือใช้ก่อสร้าง"
             )
         route_register = (calc_dict.get("sanitary") or {}).get("route_measurements") or {}
-        if runtime_snapshot.get("pilot_pipe_study_version"):
+        if runtime_snapshot.get("sanitary_route_design_version") and route_register.get("missing_z_count") == 0 and route_register.get("rows"):
+            all_warnings.append(
+                "แนวท่อมีระดับครบตามข้อมูลเบื้องต้น ต้องตรวจรายงานการชนของแบบรุ่นนี้  "
+                "วิศวกรต้องยืนยันระดับท้องท่อ ขนาดนอก ข้อต่อ ช่องลอดพื้น ฝ้า และหลังคาก่อนก่อสร้าง"
+            )
+        elif runtime_snapshot.get("pilot_pipe_study_version"):
             all_warnings.append(
                 "ระดับแกนท่อทดลองคำนวณจากแบบเพื่อคัดกรองการชน XYZ เท่านั้น "
                 "รอยืนยันขนาดนอก ระดับจุดต่อและท้องท่อ ห้ามใช้เป็นปริมาณติดตั้งหรืออนุมัติก่อสร้าง"
@@ -1807,6 +1878,8 @@ async def execute_design_run(
 
         run.status = "completed"
         run.finished_at = datetime.now(timezone.utc)
+        if active_geometry is not None:
+            await layout_drafts.apply_geometry(db, run.project_id, active_geometry)
         await db.commit()
         await db.refresh(run)
 
@@ -1867,17 +1940,17 @@ async def list_design_runs(
     limit: int = 20,
 ) -> tuple[Sequence[DesignRun], int]:
     """List design runs for a project, ordered by created_at desc."""
+    from app.services.layout_drafts import open_draft_specs
+
+    # An unfinished layout draft must not look like the project's newest design.
+    visible = (DesignRun.project_id == project_id, DesignRun.spec_id.not_in(open_draft_specs()))
     stmt = (
         select(DesignRun)
-        .where(DesignRun.project_id == project_id)
+        .where(*visible)
         .order_by(DesignRun.created_at.desc())  # type: ignore[attr-defined]
         .limit(limit)
     )
-    count_stmt = (
-        select(func.count())
-        .select_from(DesignRun)
-        .where(DesignRun.project_id == project_id)
-    )
+    count_stmt = select(func.count()).select_from(DesignRun).where(*visible)
     result = await db.execute(stmt)
     count_result = await db.execute(count_stmt)
     items = result.scalars().all()

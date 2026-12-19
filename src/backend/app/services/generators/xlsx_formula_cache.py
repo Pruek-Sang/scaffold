@@ -10,7 +10,7 @@ _MAIN = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
 _REL = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
 
 
-def cache_formula_results(workbook: bytes, sheets: Mapping[str, Mapping[str, float]]) -> bytes:
+def cache_formula_results(workbook: bytes, sheets: Mapping[str, Mapping[str, float | str]]) -> bytes:
     """Keep live formulas and cache the values needed by viewers without a calculator."""
     output = io.BytesIO()
     with zipfile.ZipFile(io.BytesIO(workbook)) as archive:
@@ -37,7 +37,11 @@ def cache_formula_results(workbook: bytes, sheets: Mapping[str, Mapping[str, flo
                 cached = cell.find(f"{_MAIN}v")
                 if cached is None:
                     cached = ElementTree.SubElement(cell, f"{_MAIN}v")
-                cached.text = format(value, ".15g")
+                if isinstance(value, str):
+                    cell.set("t", "str")
+                    cached.text = value
+                else:
+                    cached.text = format(value, ".15g")
             updated[path] = ElementTree.tostring(root, encoding="utf-8", xml_declaration=True)
         with zipfile.ZipFile(output, "w") as rebuilt:
             for info in archive.infolist():

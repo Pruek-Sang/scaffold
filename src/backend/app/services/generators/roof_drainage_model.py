@@ -27,6 +27,7 @@ HYDRAULICS_SCHEMA = "scaffold.roof_drainage_hydraulics/1"
 OUTLET_CAPACITY_MARKER = "ROOF_OUTLET_CAPACITY"
 HYDRAULICS_SOURCE_PATH = "properties.drainage_hydraulics"
 GEOMETRY_EPSILON_MM = 1e-6
+MAXIMUM_GUTTER_OFFSET_MM = 200.0
 _PARTITION_AREA_TOLERANCE_MM2 = 1e-3
 SOURCE_STATUSES = frozenset({
     "explicit_design_input", "derived_preliminary", "preliminary", "verified", "engineer_verified",
@@ -38,6 +39,7 @@ Point2 = tuple[float, float]
 class RoofGutter:
     id: str
     points_mm: tuple[Point2, ...]
+    eave_offset_mm: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -336,6 +338,39 @@ def plane_roof_gap_codes(plane: dict[str, Any], codes: Iterable[str],
 
 def outlet_capacity_note_lines(report: RoofDrainageHydraulics) -> tuple[str, ...]:
     """Shared drawing text; sufficiency refers to the individual supplied rating."""
+    from app.services.calculators.roof_draft_design import BASIS
+
+    net = report.conveyance
+    if net is not None and report.basis_ref == BASIS["rain_source"]:
+        # Print one value per column under a shared legend. Keep each path, rating and shortfall.
+        def rated(key: str, row: RoofOutletCapacityCheck | RoofRatedConveyance) -> str:
+            return (f"{key}  {row.design_flow_lpm:.9g} / {row.capacity_lpm:.9g}  "
+                    f"{'OK' if row.meets_design_flow else 'SHORTFALL'}")
+
+        return (
+            f"DRAFT RAIN {report.rainfall_intensity_mm_h:.9g} mm/h  C={report.runoff_coeff:.9g}",
+            "DESIGN / CAPACITY (L/min) PER ITEM",
+            *(rated(f"{row.outlet_id} {row.catchment_area_m2:.9g}m2", row) for row in report.outlets),
+            *(rated(item.id, item) for item in (*net.gutters, *net.runs)),
+            *(f"{r.receiver_ref} {r.design_flow_lpm:.9g} / "
+              + ("UNRATED" if r.capacity_lpm is None else
+                 f"{r.capacity_lpm:.9g} {'OK' if r.capacity_lpm >= r.design_flow_lpm else 'SHORTFALL'}")
+              for r in net.receivers),
+            *(f"{g.gutter_id} TO {g.outlet_id} {g.slope * 100:.6g}% MIN {g.minimum_slope * 100:.6g}%"
+              for g in net.gutter_grades),
+            *(f"{f.gutter_id} {f.fascia_id} {len(f.stations_mm)} FIXINGS (mm) "
+              f"{f.observed_spacing_mm:.6g}/{f.maximum_spacing_mm:.6g} END "
+              f"{f.observed_end_mm:.6g}/{f.maximum_end_mm:.6g}" for f in net.gutter_fixings),
+            *(f"OVERFLOW {r.gutter_id} {r.design_flow_lpm:.6g}/{r.capacity_lpm:.6g} "
+              f"{'OK' if r.meets_design_flow else 'SHORTFALL'}" for r in net.overflow_checks),
+            *(("OVERFLOW ROUTE UNVERIFIED",) if not net.overflow_checks else ()),
+            *(f"{d.outlet_id} {d.run_id} Z {d.top_z_mm:.9g} TO {d.bottom_z_mm:.9g} mm"
+              for d in net.vertical_drops),
+            *(f"{key} L {math.fsum(math.dist(a, b) for a, b in zip(path, path[1:])):.9g} mm "
+              f"Z {path[0][2]:.9g} TO {path[-1][2]:.9g} mm" for key, path in net.run_paths_mm
+              if key not in {d.run_id for d in net.vertical_drops}),
+        )
+
     lines = (
         f"OUTLET CAPACITY CHECK | RAIN {report.rainfall_intensity_mm_h:.9g} mm/h"
         f" | RUNOFF {report.runoff_coeff:.9g}",
@@ -456,12 +491,30 @@ def validate_roof_drainage_layout(plane: dict[str, Any]) -> RoofDrainageLayout |
         fail("source_ref", "provenance must identify the actual roof property")
 
     eaves = [LineString([p[:2] for p in edge]) for edge in solved["eaves"]]
-    gutters = tuple(RoofGutter(row["id"], points(row.get("points_mm"), f"gutters[{i}].points_mm"))
-                    for i, row in enumerate(rows("gutters")))
+    gutters = tuple(
+        RoofGutter(row["id"], points(row.get("points_mm"), f"gutters[{i}].points_mm"),
+                   positive(row["eave_offset_mm"], f"gutters[{i}].eave_offset_mm") if "eave_offset_mm" in row else 0.0)
+        for i, row in enumerate(rows("gutters")))
     gutter_lines = {gutter.id: LineString(gutter.points_mm) for gutter in gutters}
+    # A gutter hangs outside the eave. Its own source line says how far, at most one gutter width.
+    roof_area = Polygon([p[:2] for p in solved["boundary_mm"]])
     for i, gutter in enumerate(gutters):
-        line = gutter_lines[gutter.id]
-        if not any(edge.buffer(GEOMETRY_EPSILON_MM).covers(line) for edge in eaves):
+        line, offset = gutter_lines[gutter.id], gutter.eave_offset_mm
+        if offset > MAXIMUM_GUTTER_OFFSET_MM:
+            fail(f"gutters[{i}].eave_offset_mm", "gutter line is too far from its eave")
+        if offset:
+            # Both parallel lines are candidates. Only the one outside the roof can hold a gutter.
+            parallel = [edge.parallel_offset(offset, side) for edge in eaves for side in ("left", "right")]
+            # Validate the installed span. A full offset construction line may extend
+            # across the adjoining roof beyond the cut end of a valley mitre.
+            from app.services.calculators.roof_geometry import DECLARED_HIP_SOLVER_ID
+
+            hip = solved.get("solver_id") == DECLARED_HIP_SOLVER_ID and len(solved["faces"]) == 6
+            if roof_area.intersects(line) or not any(
+                    edge.buffer(GEOMETRY_EPSILON_MM).covers(line) for edge in parallel
+                    if hip or not roof_area.intersects(edge)):
+                fail(f"gutters[{i}].points_mm", "gutter is not parallel to a real source eave at its offset")
+        elif not any(edge.buffer(GEOMETRY_EPSILON_MM).covers(line) for edge in eaves):
             fail(f"gutters[{i}].points_mm", "gutter does not follow a real source eave")
         if any(line.intersection(gutter_lines[earlier.id]).length > GEOMETRY_EPSILON_MM for earlier in gutters[:i]):
             fail(f"gutters[{i}]", "overlapping gutter source geometry")
@@ -527,7 +580,9 @@ def validate_roof_drainage_layout(plane: dict[str, Any]) -> RoofDrainageLayout |
         face = face_by_id[face_id]
         shape = face_shapes[face_id]
         route = LineString(coordinates)
-        if not shape.buffer(GEOMETRY_EPSILON_MM).covers(route):
+        reach = GEOMETRY_EPSILON_MM + next(g.eave_offset_mm for g in gutters if g.id == gutter_id)
+        if (not shape.buffer(reach, join_style="mitre").covers(route)
+                or any(not shape.buffer(GEOMETRY_EPSILON_MM).covers(Point(xy)) for xy in coordinates[:-1])):
             fail(path+".points_mm", "flow leaves the source face")
         fall_x, fall_y = face["fall_direction_xy"]
         if any((b[0]-a[0])*fall_x + (b[1]-a[1])*fall_y < -GEOMETRY_EPSILON_MM
@@ -535,7 +590,7 @@ def validate_roof_drainage_layout(plane: dict[str, Any]) -> RoofDrainageLayout |
             fail(path+".points_mm", "flow travels uphill against source fall direction")
         if shape.boundary.distance(Point(coordinates[0])) <= GEOMETRY_EPSILON_MM:
             fail(path+".points_mm", "flow must begin within its source face")
-        if not shape.boundary.buffer(GEOMETRY_EPSILON_MM).covers(gutter_lines[gutter_id]):
+        if not shape.boundary.buffer(reach, join_style="mitre").covers(gutter_lines[gutter_id]):
             fail(path+".gutter_id", "gutter is not on the referenced face boundary")
         area_mm2 = shape.area
         if split_catchments:
@@ -938,8 +993,9 @@ def _validate_gutter_fixings(
         roof_start, roof_end, *_ = eaves[fascia]["vertices_mm"]
         fascia_axis = LineString([roof_start[:2], roof_end[:2]])
         gutter_axis = LineString(gutters[identity].points_mm)
+        reach = gutters[identity].eave_offset_mm + GEOMETRY_EPSILON_MM
         if (not gutter_axis.is_simple
-                or gutter_axis.difference(fascia_axis.buffer(GEOMETRY_EPSILON_MM)).length > GEOMETRY_EPSILON_MM):
+                or gutter_axis.difference(fascia_axis.buffer(reach)).length > GEOMETRY_EPSILON_MM):
             fail(field+".fascia_id", "gutter does not coincide with its fascia edge")
         bracket = reference(declaration["bracket_ref"], field+".bracket_ref")
         basis = reference(declaration["basis_ref"], field+".basis_ref")
@@ -954,7 +1010,7 @@ def _validate_gutter_fixings(
                     type(value) not in (int, float) or not math.isfinite(value) for value in position)):
                 fail(field+".points_mm", "expected three finite coordinates in mm")
             point = Point(position[:2])
-            if max(gutter_axis.distance(point), fascia_axis.distance(point)) > GEOMETRY_EPSILON_MM:
+            if gutter_axis.distance(point) > reach or fascia_axis.distance(point) > GEOMETRY_EPSILON_MM:
                 fail(field+".points_mm", "bracket position lies off the gutter and its fascia")
             fraction = fascia_axis.project(point, normalized=True)
             top = roof_start[2] + (roof_end[2] - roof_start[2]) * fraction

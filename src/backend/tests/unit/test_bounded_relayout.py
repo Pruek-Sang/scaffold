@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import uuid
 from copy import deepcopy
 from itertools import pairwise
@@ -153,7 +154,8 @@ def test_room_swap_exchanges_two_spans_and_swaps_back(key: str, pair: tuple[str,
     # MUJI: the dining room takes the front door and the living room loses its outside window.
     # HIP: the living room position has no outside window, so the dining room loses its own.
     notes = " ".join(swapped["warnings"])
-    assert ("front door opens straight into" in notes, "no window to the open air" in notes) == (
+    assert not re.search("[a-z]{3}", notes), notes
+    assert ("ประตูหน้าบ้านเปิดเข้าห้องนี้" in notes, "ไม่มีหน้าต่างออกสู่ภายนอก" in notes) == (
         key == "SC-1F-MUJI", "LIV-01" in pair)
 
     back = _swap(key, mirror, (second, first), swapped)
@@ -163,13 +165,13 @@ def test_room_swap_exchanges_two_spans_and_swaps_back(key: str, pair: tuple[str,
 
 
 @pytest.mark.parametrize(("key", "pair", "reason"), [
-    pytest.param("SC-1F-MUJI", ("DIN-01", "BED-02"), "without crossing a private room", id="muji-no-public-way"),
-    pytest.param("SC-1F-MUJI", ("LIV-01", "BED-02"), "front door", id="muji-entry-into-bedroom"),
-    pytest.param("SC-1F-MUJI", ("KIT-01", "DIN-01"), "locked room", id="muji-locked"),
-    pytest.param("SC-1F-MUJI", ("LIV-01", "LIV-01"), "two different rooms", id="muji-same-room"),
-    pytest.param("SC-1F-MUJI", ("LIV-01", "BED-09"), "Unknown room code: BED-09", id="muji-unknown"),
-    pytest.param("SC-2F-HIP", ("BED-02", "BATH-03"), "locked room", id="hip-locked"),
-    pytest.param("SC-2F-HIP", ("BED-01", "BED-02"), "different floors", id="hip-other-floor"),
+    pytest.param("SC-1F-MUJI", ("DIN-01", "BED-02"), "ไม่ผ่านห้องส่วนตัว", id="muji-no-public-way"),
+    pytest.param("SC-1F-MUJI", ("LIV-01", "BED-02"), "ประตูหน้าบ้าน", id="muji-entry-into-bedroom"),
+    pytest.param("SC-1F-MUJI", ("KIT-01", "DIN-01"), "ห้องนี้ล็อกไว้", id="muji-locked"),
+    pytest.param("SC-1F-MUJI", ("LIV-01", "LIV-01"), "ห้องที่ต่างกันสองห้อง", id="muji-same-room"),
+    pytest.param("SC-1F-MUJI", ("LIV-01", "BED-09"), "ไม่พบรหัสห้อง BED-09", id="muji-unknown"),
+    pytest.param("SC-2F-HIP", ("BED-02", "BATH-03"), "ห้องนี้ล็อกไว้", id="hip-locked"),
+    pytest.param("SC-2F-HIP", ("BED-01", "BED-02"), "อยู่คนละชั้น", id="hip-other-floor"),
 ])
 def test_invalid_swap_gives_a_reason_and_keeps_the_source(key: str, pair: tuple[str, str], reason: str) -> None:
     for mirror in (False, True):
@@ -177,6 +179,8 @@ def test_invalid_swap_gives_a_reason_and_keeps_the_source(key: str, pair: tuple[
         rejected = _swap(key, mirror, pair, source)
         assert rejected["status"] == "INFEASIBLE" and rejected["baseline_preserved"]
         assert any(reason in text for text in rejected["infeasibility_reasons"]), rejected["infeasibility_reasons"]
+        # The reviewer reads these lines in the Studio. Only room codes stay in Latin letters.
+        assert not re.search("[a-z]{3}", " ".join(rejected["infeasibility_reasons"])), rejected["infeasibility_reasons"]
         assert _spans(rejected) == _spans(source) and not rejected["changed_room_codes"]
         assert "escalation_options" not in rejected
 

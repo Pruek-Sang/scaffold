@@ -650,6 +650,10 @@ def _read_roof_edge_source(
             if frame_report is not None and props.get("frame_analysis_report") != frame_report:
                 raise ValueError(f"ROOF_FRAME_ANALYSIS:{identity}: missing source-bound saved frame report")
             hydraulics = validate_roof_drainage_hydraulics(plane, layout)
+            from app.services.calculators.roof_draft_design import read_draft_design
+
+            # Validate drafting inputs independently. They grant no engineering waiver.
+            read_draft_design(plane)
             source[identity] = {**solved, "gaps": effective_roof_gap_codes((*solved["gaps"], *gaps), hydraulics, frame_report),
                                 "_drainage_layout": layout,
                                 "_hydraulics": hydraulics,
@@ -791,7 +795,9 @@ def _check_roof_member_inventory(
                 or attributes.get("geometry_sha256") != layout.roof_geometry_sha256
                 or attributes.get("structure_layout_sha256") != layout.layout_sha256
                 or attributes.get("source_path") != f"{ROOF_STRUCTURE_SOURCE_PATH}.members[{index}]"
-                or attributes.get("source_status") != "explicit_design_input"
+                or attributes.get("source_status") != (
+                    "derived_preliminary" if member.evidence_ref.startswith("draft_design:") else "explicit_design_input"
+                )
                 or attributes.get("width_mm") != f"{member.width_mm:.17g}"
                 or attributes.get("depth_mm") != f"{member.depth_mm:.17g}"):
             failures.append(prefix+":binding")

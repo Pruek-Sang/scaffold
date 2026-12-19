@@ -628,6 +628,19 @@ def _site_design_intent(
             "source_status": "derived_preliminary",
             "source_path": "brief_configuration.muji_preliminary.site.road_width_m",
         }]
+    from app.services.pilot_layout import FIXED_FRAME, HIP_DRAFT_ROAD_M
+
+    pilot = (spec_json.get("brief_configuration") or {}).get("pilot_layout") or {}
+    if (not road_frontage and road_width_input is None and pilot.get("archetype_id") == "SC-2F-HIP"
+            and pilot.get("frame_study") == FIXED_FRAME
+            and _extract_scalar(spec_json, "site", "front_direction", default="south") == "south"
+            and not _extract_scalar(spec_json, "site", "road_frontage", default=None)):
+        # The same stated assumption as the MUJI draft. A declared width always wins.
+        road_frontage = [{
+            "id": "edge-0-1", "start_vertex_index": 0, "end_vertex_index": 1,
+            "road_name": "PRELIMINARY ROAD - SURVEY PENDING", "road_width_m": HIP_DRAFT_ROAD_M,
+            "source_status": "derived_preliminary", "source_path": "pilot_layout.HIP_DRAFT_ROAD_M",
+        }]
     access_value = site.get("vehicle_access_side") if isinstance(site, dict) else None
     access_side = access_value.get("value") if isinstance(access_value, dict) else access_value
     # The label is a user constraint. The marker within that half of the

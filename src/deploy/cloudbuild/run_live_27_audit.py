@@ -205,6 +205,21 @@ def check_pdf_bytes(code: str, data: bytes, tmp_dir: Path, verapdf_bin: str | No
     return True, f"pages={page_count}, chars={total_chars}, pdfa=2b"
 
 
+PRICE_PENDING = "รอราคา"
+
+
+def _honest_pending(sheet: Any, cell: Any, values: Any) -> bool:
+    """Accept the pending label from a line without any rate, or from a link to a pending cell."""
+    if values[sheet.title][cell.coordinate].value != PRICE_PENDING:
+        return False
+    if link := re.fullmatch(r"='([^']+)'!([A-Z]+[0-9]+)", cell.value):
+        return bool(values[link[1]][link[2]].value == PRICE_PENDING)
+    if f'"{PRICE_PENDING}"' not in cell.value:
+        return False
+    item = sheet.title == "แบบ ปร.4" and type(sheet.cell(cell.row, 1).value) is int
+    return not item or all(sheet.cell(cell.row, col).value is None for col in (5, 7))
+
+
 def check_xlsx_bytes(code: str, data: bytes) -> tuple[bool, str]:
     import openpyxl
 
@@ -225,7 +240,8 @@ def check_xlsx_bytes(code: str, data: bytes) -> tuple[bool, str]:
         expected = next((row[1] for row in wb_val["metadata"].values if row[0] == "boq_truth_independent_total_thb"), None)
         for name, col in zip(forms[:2], (8, 4), strict=True):
             totals = [row[col] for row in wb_val[name].values if row[1] == "รวมค่างานต้นทุนทั้งสิ้น (Total Direct Cost)"]
-            if expected is None or totals != [expected]:
+            # A workbook without one known price has no total yet, and must not print zero baht.
+            if expected is None or totals != [PRICE_PENDING if expected == 0 else expected]:
                 return False, f"{code}: {name} direct cost differs from frozen line totals"
     elif code in {"A3", "A4", "FIXTURE-SCHEDULE", "REBAR-SCHEDULE"}:
         forms = (wb.active.title,)
@@ -236,7 +252,8 @@ def check_xlsx_bytes(code: str, data: bytes) -> tuple[bool, str]:
             return False, f"{code}: {name} must be visible"
         for row in wb[name].iter_rows():
             for cell in row:
-                if cell.data_type == "f" and not isinstance(wb_val[name][cell.coordinate].value, (int, float)):
+                if (cell.data_type == "f" and not isinstance(wb_val[name][cell.coordinate].value, (int, float))
+                        and not (code.startswith("BOQ-") and _honest_pending(wb[name], cell, wb_val))):
                     return False, f"{code}: {name}!{cell.coordinate} is missing a numeric formula cache"
                 if isinstance(cell.value, str) and re.search(
                     r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", cell.value, re.I,

@@ -757,9 +757,12 @@ def _map_dxf_composition(
                     else None
                 ),
                 room_id=str(dev.room_id) if dev.room_id is not None else None,
+                # The live wall row may belong to a newer layout. The frozen property keeps the host.
                 host_wall_segment_id=(
                     str(dev.host_wall_segment_id)
                     if dev.host_wall_segment_id is not None
+                    else dev_properties.get("host_wall_segment_id")
+                    if dev.position_along_wall_m is not None
                     else None
                 ),
                 mounting_height_mm=(

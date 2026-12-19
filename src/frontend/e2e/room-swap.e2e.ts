@@ -1,0 +1,136 @@
+import { expect, test, type Page } from "@playwright/test";
+import { randomBytes, randomUUID } from "node:crypto";
+import { writeFile } from "node:fs/promises";
+
+// The whole journey uses the ordinary pages, the real API and a real database. Nothing is stubbed.
+const api = process.env.LIVE_API_URL!.replace(/\/$/, "");
+const brief = "1 floor house 2 bedrooms 2 bathrooms land 88 sq.wah width 16 m depth 22 m facing south "
+  + "north aligns with front budget 3 million 4 people parking 1 car "
+  + "architecture electrical sanitary structural BOQ";
+
+interface CanvasData {
+  run_id: string;
+  spec_version: number;
+  floors: Array<{ rooms: Array<{ room_code: string; x: number; y: number; width: number; length: number }> }>;
+}
+
+async function openCanvas(page: Page, projectId: string, runId?: string): Promise<CanvasData> {
+  const read = page.waitForResponse(r => r.url().includes(`/projects/${projectId}/canvas-data`)
+    && r.request().method() === "GET");
+  // A full load also renews the login, which lasts 15 minutes.
+  await page.goto(`/projects/${projectId}/canvas${runId ? `?run_id=${runId}` : ""}`);
+  const response = await read;
+  expect(response.status()).toBe(200);
+  await expect(page.getByTestId("room-swap-panel")).toBeVisible();
+  return await response.json() as CanvasData;
+}
+
+function plan(data: CanvasData): Record<string, number[]> {
+  return Object.fromEntries(data.floors.flatMap(floor => floor.rooms)
+    .map(r => [r.room_code, [r.x, r.y, r.width, r.length].map(v => Math.round(v * 1000))]));
+}
+
+async function preview(page: Page): Promise<void> {
+  const panel = page.getByTestId("room-swap-panel");
+  await panel.getByLabel("ห้องแรก").selectOption("LIV-01");
+  await panel.getByLabel("ห้องที่สอง").selectOption("DIN-01");
+  await panel.getByRole("button", { name: "ดูตัวอย่าง" }).click();
+}
+
+async function swap(page: Page, projectId: string, from: CanvasData): Promise<CanvasData> {
+  const panel = page.getByTestId("room-swap-panel");
+  await preview(page);
+  await expect(panel.getByText("สลับได้")).toBeVisible();
+  for (const warning of await panel.getByRole("list", { name: "ข้อควรตรวจ" }).locator("li").allTextContents()) {
+    expect(warning).toMatch(/[\u0e00-\u0e7f]/);
+    expect(warning, "an English sentence reached the reader").not.toMatch(/[A-Za-z]{3,} [A-Za-z]{2,} [A-Za-z]{2,}/);
+  }
+  const answer = page.waitForResponse(r => r.url().endsWith("/layout-commit") && r.request().method() === "POST",
+    { timeout: 600_000 });
+  await panel.getByRole("button", { name: "บันทึกและคำนวณทั้งหลัง" }).click();
+  const response = await answer;
+  expect(response.status(), await response.text()).toBe(201);
+  // The page itself follows the draft and opens the new design once every gate passes.
+  const blocked = panel.getByRole("alert").filter({ hasText: /แบบหลักยังเป็นรุ่นเดิม|ร่างนี้จึงไม่ถูกใช้/ });
+  const outcome = await Promise.race([
+    page.waitForURL(url => (url.searchParams.get("run_id") ?? from.run_id) !== from.run_id,
+      { timeout: 600_000 }).then(() => "opened"),
+    blocked.waitFor({ state: "visible", timeout: 600_000 }).then(() => "held"),
+  ]);
+  if (outcome === "held") {
+    await page.screenshot({ path: test.info().outputPath(`held-${projectId}-V${from.spec_version}.png`), fullPage: true });
+    throw new Error(await blocked.innerText());
+  }
+  const next = await openCanvas(page, projectId);
+  expect(next.run_id).toBe(((await response.json()) as { design_run_id: string }).design_run_id);
+  expect(next.spec_version).toBe(from.spec_version + 1);
+  return next;
+}
+
+for (const [hand, choice] of [["left", "ใช้ผังทดลอง จอดซ้าย"], ["right", "กลับผังซ้ายขวา จอดขวา"]] as const) {
+  test(`MUJI ${hand}: brief, swap, old version and swap back on the web`, async ({ page, request }, info) => {
+    const shot = (name: string) => page.screenshot({ path: info.outputPath(`${hand}-${name}.png`), fullPage: true });
+    const email = `swap-${randomUUID()}@scaffold-ci.example.com`;
+    const password = `${randomBytes(24).toString("base64url")}!a9`;
+    expect((await request.post(`${api}/api/v1/auth/register`, {
+      data: { email, password, display_name: "Room swap journey" },
+    })).status()).toBe(201);
+
+    await page.goto("/login");
+    await page.locator('input[type="email"]').fill(email);
+    await page.locator('input[type="password"]').fill(password);
+    await page.locator('button[type="submit"]').click();
+    await page.getByTestId("dashboard-create-project-button").click();
+    await page.getByTestId("project-name-input").fill(`Room swap ${hand}`);
+    await page.getByTestId("project-code-input").fill(`RS-${randomUUID()}`);
+    await page.getByTestId("create-project-submit").click();
+    await page.waitForURL(/\/projects\/[0-9a-f-]+\/brief$/);
+    const projectId = new URL(page.url()).pathname.split("/")[2]!;
+
+    await page.goto("/houses");
+    await page.locator('[data-house="SC-1F-MUJI"]').getByRole("button", { name: /เลือกภาพนี้สำหรับ Brief/ }).click();
+    await page.getByTestId(`project-picker-item-${projectId}`).getByRole("button").first().click();
+    await page.waitForURL(`**/projects/${projectId}/brief`);
+    await page.getByRole("button", { name: "ปรับแบบด้วยการ์ด" }).click();
+    const cards = page.getByRole("dialog");
+    await cards.getByLabel("ข้อความอิสระ").fill(brief);
+    await cards.getByRole("button", { name: "ทวนผลกระทบ" }).click();
+    await cards.getByLabel(choice).check();
+    const turn = page.waitForResponse(r => r.url().endsWith(`/brief/projects/${projectId}/turns`)
+      && r.request().method() === "POST", { timeout: 120_000 });
+    await cards.getByRole("button", { name: "ยืนยันส่งร่าง" }).click();
+    const written = await turn;
+    expect(written.status(), await written.text()).toBe(201);
+    expect(((await written.json()) as { spec_generated: boolean }).spec_generated).toBe(true);
+
+    const calculated = page.waitForResponse(r => r.url().endsWith(`/projects/${projectId}/design-runs`)
+      && r.request().method() === "POST", { timeout: 600_000 });
+    await page.getByTestId("brief-run-design-model-button").click();
+    const run = await calculated;
+    expect(run.status(), await run.text()).toBe(201);
+
+    const first = await openCanvas(page, projectId);
+    expect(first.run_id).toBe(((await run.json()) as { id: string }).id);
+    await shot("V1");
+    const second = await swap(page, projectId, first);
+    const [before, after] = [plan(first), plan(second)];
+    expect([after["LIV-01"], after["DIN-01"]]).toEqual([before["DIN-01"], before["LIV-01"]]);
+    for (const code of Object.keys(before).filter(c => c !== "LIV-01" && c !== "DIN-01"))
+      expect(after[code], code).toEqual(before[code]);
+    await shot("V2");
+
+    // The old version stays readable, and it cannot start another change.
+    expect(plan(await openCanvas(page, projectId, first.run_id))).toEqual(before);
+    await preview(page);
+    await expect(page.getByTestId("room-swap-panel").getByRole("alert")).toContainText("ไม่ใช่รุ่นล่าสุด");
+    await shot("V1-again");
+
+    const third = await swap(page, projectId, await openCanvas(page, projectId));
+    expect(plan(third)).toEqual(before);
+    await shot("V3");
+    await writeFile(info.outputPath(`${hand}-journey.json`), JSON.stringify({
+      source: process.env.GITHUB_SHA, workflow: process.env.GITHUB_RUN_ID, attempt: process.env.GITHUB_RUN_ATTEMPT,
+      hand, project: projectId, runs: [first, second, third].map(v => [v.spec_version, v.run_id]),
+    }, null, 2));
+  });
+}

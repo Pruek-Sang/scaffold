@@ -137,7 +137,40 @@ def _formwork_members(
     return result
 
 
+def _hip_cover_area(
+    data: GeneratorInput, geometry: dict[str, Any], identity: str, solved: dict[str, Any],
+) -> dict[str, Any] | None:
+    """One six-face cover. Keep the measured surface distinct from material and cutting allowances."""
+    from app.services.calculators.roof_geometry import DECLARED_HIP_SOLVER_ID
+    from app.services.generators.base import required_generator_lineage
+    from app.services.generators.geometry_loader import validate_frozen_roof_geometry
+
+    ancillary = geometry["ancillary_geometry"]
+    if (solved.get("solver_id") != DECLARED_HIP_SOLVER_ID or len(ancillary["roof_planes"]) != 1
+            or ancillary.get("roof_openings")
+            or any(str(geometry.get(k)) != v for k, v in required_generator_lineage(data).items())):
+        return None
+    vertices = ancillary.get("roof_plane_boundary_vertices")
+    if (not isinstance(vertices, list) or len(vertices) != 6
+            or any(not isinstance(v, dict) or str(v.get("roof_plane_id")) != identity for v in vertices)
+            or len({v["vertex_order"] for v in vertices}) != 6):
+        return None
+    boundary = [[v[k] * 1000 for k in ("x_m", "y_m", "z_m")]
+                for v in sorted(vertices, key=lambda v: v["vertex_order"])]
+    validate_frozen_roof_geometry(solved, boundary)
+    faces = solved["faces"]
+    ids = [f"{identity}:{face['id']}" for face in faces]
+    area = math.fsum(face["surface_area_m2"] for face in faces)
+    if len(faces) != 6 or len(set(ids)) != 6 or not math.isfinite(area) or area <= 0:
+        return None
+    return dict(ref="roof_net", name="พื้นที่ผืนลาดหลังคาสุทธิ",
+                reason="รวมผืนลาดทั้ง 6 จากขอบและระดับที่ตรึงไว้ รอตรวจวัสดุ รอยต่อ ระยะซ้อนและเศษก่อนสั่งซื้อ",
+                status="REVIEW", quantity=round(area, 6), unit="m2", amount=None, source_ids=sorted(ids))
+
+
 def _scope(data: GeneratorInput, source: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    from app.services.generators.base import required_generator_lineage
+
     rows: list[dict[str, Any]] = []
 
     def add(ref: str, name: str, reason: str, status: str = "UNMEASURED",
@@ -151,15 +184,43 @@ def _scope(data: GeneratorInput, source: list[dict[str, Any]]) -> list[dict[str,
     if not geometry:
         add("geometry", "ข้อมูลรูปทรง", "ยังไม่มีแบบตรึงรุ่นสำหรับตรวจปริมาณ")
     types = {r.get("kind") for r in source}
+    draft = geometry.get("roof_draft_design_basis")
+    measured_walls: set[str] = set()
+    hip_review = data.spec_json.get("hip_quantity_review_version") == 1
+    hip_envelope = hip_review and data.spec_json.get("hip_envelope_takeoff_version") == 1
+    if (draft or hip_review) and walls:
+        from app.services.calculators.wall_surface_takeoff import wall_surface_takeoff
+        missing_type = {str(w["id"]) for w in walls if not w.get("wall_type_code") and w.get("thickness_m")}
+        # The stair enclosure identifies a location, not a material. Include its solid once in
+        # the unpriced storey union, only when the complete opening inventory is supported.
+        if hip_envelope:
+            missing_type.update(str(w["id"]) for w in walls
+                                if w.get("wall_type_code") == "stairwell_exterior_enclosure"
+                                and w.get("thickness_m"))
+        takeoff = wall_surface_takeoff(geometry, lineage=required_generator_lineage(data))
+        for assembly in (takeoff or {}).get("wall_assembly_volumes", []):
+            wall_ids = set(assembly["wall_ids"])
+            volume = assembly["net_volume_m3"]
+            if (wall_ids and wall_ids <= missing_type and not assembly["findings"] and volume and volume > 0
+                    and not any(r.get("kind") == "wall_type" for r in source)):
+                add(f"wall_volume.{assembly['floor_id']}", f"ผนังสุทธิทั้งชั้น {assembly['floor_number']}",
+                    "รวมผนังร่วม หักช่องเปิดตามแบบแล้ว รอชนิดวัสดุและวิธีตีราคางานก่อ แยกจากงานผิว",
+                    "REVIEW", volume, "m3")
+                rows[-1]["source_ids"] = sorted(wall_ids)
+                measured_walls.update(wall_ids)
     for wall in walls:
-        if not (wall.get("wall_type_code") and wall.get("thickness_m")):
-            add(str(wall.get("id") or ""), "ผนังก่อ", "รอชนิดและความหนาผนัง ตรวจแนวร่วมและหักช่องเปิดครั้งเดียว")
+        if str(wall.get("id")) not in measured_walls and not (wall.get("wall_type_code") and wall.get("thickness_m")):
+            reason = "รอชนิดและความหนาผนัง ตรวจแนวร่วมและหักช่องเปิดครั้งเดียว"
+            if hip_envelope and wall.get("thickness_m"):
+                reason = "มีความหนาตามแบบ รอวัสดุและตรวจแนวร่วมกับช่องเปิดก่อนรวมปริมาตรทั้งชั้น"
+            add(str(wall.get("id") or ""), "ผนังก่อ", reason)
     covered_walls = {
         str(wall_id) for row in source if row.get("kind") == "wall_type"
         for wall_id in row.get("quantity_source_ids") or []
     }
     for wall in walls:
-        if wall.get("wall_type_code") and wall.get("thickness_m") and str(wall.get("id")) not in covered_walls:
+        if (wall.get("wall_type_code") and wall.get("thickness_m")
+                and str(wall.get("id")) not in covered_walls | measured_walls):
             add(str(wall.get("id") or ""), "ผนังที่มีชนิด", "ตรวจการจับคู่แนวร่วมและปริมาณก่อสุทธิกับบัญชีงาน")
     detailed = data.spec_json.get("takeoff_review_version") == 1
     if anc.get("roof_planes"):
@@ -189,6 +250,11 @@ def _scope(data: GeneratorInput, source: list[dict[str, Any]]) -> list[dict[str,
                         try:
                             verified = validate_roof_edge_trim(trim, solved)
                             length = verified["quantities"]["fascia_length_m"]
+                            if hip_envelope and "roof_net" not in types:
+                                cover = _hip_cover_area(data, geometry, identity, solved)
+                                if cover:
+                                    rows.append(cover)
+                                    types.add("roof_net")
                             fascia, soffit = eave_comparisons(data.spec_json, verified, solved, types)
                         except (KeyError, TypeError, ValueError, OverflowError):
                             pass  # Missing or changed geometry remains explicitly unmeasured.
@@ -200,6 +266,53 @@ def _scope(data: GeneratorInput, source: list[dict[str, Any]]) -> list[dict[str,
                         "REVIEW", length, "m")
                     if fascia:
                         rows[-1]["comparison"] = fascia
+        if draft or geometry.get("hip_drainage_rule"):
+            from app.services.calculators.roof_drainage_draft import without_verified_eave_drainage
+
+            without_verified_eave_drainage(geometry)
+            if data.spec_json.get("muji_quantity_review_version") == 1 and "roof_net" not in types:
+                from app.services.calculators.estimate_reference import muji_cover_surfaces
+
+                surfaces = muji_cover_surfaces(geometry)
+                if surfaces and all(str(geometry.get(k)) == v for k, v in required_generator_lineage(data).items()):
+                    area = math.fsum(model["surface_area_m2"] for model in surfaces.values())
+                    add("roof_net", "พื้นที่ผืนลาดหลังคาสุทธิ",
+                        "รวมหลังคาหลักกับหลังคาที่จอดที่ไม่ซ้อนกัน ตรวจเทียบวัสดุมุงรายหลังคา ไม่บวกราคาซ้ำ",
+                        "REVIEW", round(area, 6), "m2")
+                    rows[-1]["source_ids"] = sorted(f"{key}:{face['id']}" for key, model in surfaces.items()
+                                                    for face in model["faces"])
+                    types.add("roof_net")
+            for plane in anc["roof_planes"]:
+                identity, part = str(plane["id"]), plane["properties"]
+                roof_name = plane["plane_label"]
+                design = part.get("draft_design")
+                if design and "roof_framing" not in types:
+                    add(f"frame.{identity}", f"โครงหลังคา {roof_name}",
+                        "น้ำหนักหน้าตัดตามแนวร่าง รวมจำนวนชั้นเหล็ก รอตรวจจุดต่อ จุดรองรับ และเศษ",
+                        "REVIEW", design["steel_kg"], "kg")
+                    rows[-1]["source_ids"] = [m["id"] for m in design["members"]]
+                if design and not soffit and "soffit" not in types and design["footprint"]["corners_mm"]:
+                    add(f"soffit.{identity}", f"ฝ้าชายคา {roof_name}",
+                        "พื้นที่ฉายพ้นขอบอาคาร รอตรวจแนวซ้อนและวัสดุติดตั้ง แยกจากฝ้าห้อง",
+                        "REVIEW", design["soffit"]["plan_area_m2"], "m2")
+                if "roof_drainage" not in types:
+                    net = part["drainage_hydraulics"]["conveyance"]
+                    for title, paths in (("รางน้ำ", part["drainage_layout"]["gutters"]),
+                                         ("ท่อฝน", net["run_paths"])):
+                        grades = {g["id"]: g["endpoint_z_mm"] for g in net["gutter_grades"]}
+                        for path in paths:
+                            points = path["points_mm"]
+                            if path["id"] in grades:
+                                points = [[*p, z] for p, z in zip(points, grades[path["id"]], strict=True)]
+                            length = math.fsum(math.dist(a, b) for a, b in zip(points, points[1:]))
+                            add(f"rain.{identity}.{path['id']}", f"{title} {roof_name} {path['id']}",
+                                "แนวสามมิติจากแบบร่าง รอตรวจข้อต่อ วิธีติดตั้งและจุดระบายก่อนสั่งซื้อ",
+                                "REVIEW", round(length / 1000, 3), "m")
+            types.add("roof_drainage")
+            if draft and not draft["unresolved"]:
+                types.add("roof_framing")
+                if all(p["properties"]["draft_design"]["footprint"]["corners_mm"] for p in anc["roof_planes"]):
+                    types.add("soffit")
         for key, label, note in [
             ("fascia", "เชิงชาย", "ตรวจแนวขอบและรายละเอียดติดตั้ง"),
             ("soffit", "ฝ้าชายคา", "ต้องแยกจากฝ้าในห้อง"),
@@ -243,8 +356,17 @@ def _scope(data: GeneratorInput, source: list[dict[str, Any]]) -> list[dict[str,
         reason = ("เส้นสัญลักษณ์ ไม่มีความยาวสำหรับสั่งซื้อ" if schematic
                   else "ระยะฉายในแปลน ต้องตรวจระดับและความลาด" if basis == "plan_projection_only" or missing
                   else "ตรวจปริมาณติดตั้งกับรายการซื้อและข้อต่อ")
-        add(str(route.get("segment_id") or ""), "ท่อสุขาภิบาล", reason,
-            "UNMEASURED" if missing or basis != "source_xyz_centerline" else "REVIEW")
+        measured = basis == "source_xyz_centerline" and not missing
+        add(str(route.get("segment_id") or ""), "ท่อสุขาภิบาล", reason, "REVIEW" if measured else "UNMEASURED",
+            route.get("length_m") if measured else None, "m" if measured else None)
+        if hip_review and measured:
+            floor = (f"ชั้น {route['floor']}" if route["floor"] else
+                     f"ระหว่างชั้น {route['from_floor']}–{route['to_floor']}")
+            system = {"soil": "โสโครก", "drain": "น้ำทิ้ง", "vent": "อากาศ", "supply": "น้ำดี"}.get(
+                route["system"], route["system"])
+            rows[-1].update(name=f"ท่อ{system} DN{route['diameter_mm']} {floor}",
+                            reason=f"ความยาวแกน XYZ · {route['material']} รอยืนยันชั้นคุณภาพ ข้อต่อ และความยาวสั่งซื้อ",
+                            axis_sha256=route["axis_sha256"])
     if routes:
         for kind, label in (("pipe_fitting", "ข้อต่อท่อ"), ("pipe_support", "อุปกรณ์แขวนท่อ")):
             if kind not in types:
@@ -268,7 +390,7 @@ def _preliminary_estimate(
 ) -> dict[str, Any]:
     """Only unresolved measurements may contribute, never mutate approved rows or totals."""
     from app.services.calculators.estimate_reference import (
-        preliminary_basis, preliminary_price_data, regional_cost_basis, regional_snapshot,
+        matches_saved_basis, preliminary_price_data, regional_cost_basis, regional_snapshot,
     )
 
     spec = data.spec_json
@@ -276,7 +398,7 @@ def _preliminary_estimate(
     selection = spec["preliminary_basis"]
     region = selection["region"]["region_code"]
     if (book != preliminary_price_data() or spec.get("regional_cost_reference") != regional_snapshot()
-            or selection != preliminary_basis(region, selection["panel_profile"])):
+            or not matches_saved_basis(selection)):
         raise ValueError("Invalid preliminary price or design snapshot")
     valid = valid and not bool(spec.get("engineer_overrides"))
     if valid:
@@ -302,7 +424,7 @@ def _preliminary_estimate(
 
 def estimate_review(data: GeneratorInput, *, include_supplement: bool = False) -> dict[str, Any]:
     """Keep measured work, unresolved scope, and actual frozen price decisions separate."""
-    from app.services.generators.thai_boq_forms import UNITS, estimate_room_label, pending_reason
+    from app.services.generators.thai_boq_forms import UNITS, estimate_room_label, pending_class, pending_reason
 
     items = data.boq_items
     rooms = {str(r["id"]): estimate_room_label(r) for r in getattr(data, "rooms", ()) if r.get("id")}
@@ -311,6 +433,9 @@ def estimate_review(data: GeneratorInput, *, include_supplement: bool = False) -
     architecture = pending_items(data.spec_json, "architecture", source)
     holds = [*civil, *architecture, *pending_items(data.spec_json, "electrical"), *pending_items(data.spec_json, "door_window")]
     finishes = owner_pending_finishes(data, architecture)
+    # Retain the edition and preliminary estimate already frozen on earlier runs.
+    # Bind supplemental finish IDs to the very same rows after legacy serialization.
+    finish_ids = [row.pop("quantity_evidence_id") for row in finishes]
     prices = [_price(row, rooms) for row in items]
     pending = [
         {"ref": _identity(row), "name": _name(row, rooms), "quantity": row.get("quantity"),
@@ -319,6 +444,7 @@ def estimate_review(data: GeneratorInput, *, include_supplement: bool = False) -
          "discipline": row.get("discipline") or ("civil" if _identity(row) else "architecture")}
         for row in [*holds, *finishes]
     ]
+    finish_rows = list(zip(pending[len(holds):], finish_ids, strict=True))
     scope = _scope(data, source)
     expected = Counter(_identity(row) for row in source)
     observed = Counter(_identity(row) for row in [*items, *holds])
@@ -363,6 +489,10 @@ def estimate_review(data: GeneratorInput, *, include_supplement: bool = False) -
                     supplements[detail["ref"]] = extra
             if regional:
                 detail["regional_reference"] = regional
+                if (data.spec_json.get("muji_quantity_review_version") == 1
+                        or (data.spec_json.get("hip_quantity_review_version") == 1
+                            and regional["code"] in {"STR-CONC-240", "STR-FORMWORK"})):
+                    detail["reason"] = f"มีราคากลางเทียบ {regional['code']} แยกจากยอดรอยืนยันราคาโครงการ"
             elif held.get("section") == "roof_covering":
                 detail["reason"] = (
                     "รอยืนยันสเปกวัสดุมุงและพื้นที่หักซ้อนหลังคาหลักกับส่วนต่อเติม"
@@ -412,12 +542,20 @@ def estimate_review(data: GeneratorInput, *, include_supplement: bool = False) -
     edition = _digest([run, sorted(_digest(item) for item in items),
                        sorted(_digest(item) for item in source), pending, scope, book])
     region = (data.spec_json.get("preliminary_basis") or {}).get("region") or {}
+    # Added after the edition so that a saved run keeps the edition printed on its documents.
+    for finish, identity in finish_rows:
+        finish["ref"] = identity
+    classes: dict[Any, str] = {_identity(row): pending_class(row) for row in holds}
+    for row in pending:
+        row["price_class"] = ("CENTRAL_REFERENCE" if "regional_reference" in row
+                              else classes.get(row["ref"], "SOURCE_PENDING"))
     return {
         **({"supplemental_references": supplements} if supplements else {}),
         **draft, "draft_region": region.get("region_code"),
         "run": run, "edition": edition, "source_count": len(source),
         "comparison_count": sum("comparison" in row for row in [*pending, *scope]),
         "priced_count": len(items), "pending_count": len(pending), "pending": pending,
+        "pending_breakdown": {"measured": len(holds), "finishes": len(finishes)},
         "prices": prices, "scope": scope, "unmatched_ids": missing, "conflicts": sorted(conflicts),
         "scope_open_count": sum(row["status"] not in {"EXCLUDED", "NOT_APPLICABLE", "INCLUDED"} for row in scope),
         "status": "INCOMPLETE" if conflicts or missing or not source else "PRELIMINARY",
@@ -426,28 +564,25 @@ def estimate_review(data: GeneratorInput, *, include_supplement: bool = False) -
     }
 
 
-def _attach_regional_reference(book, review, caches):
-    """Show six independent draft subtotals without links into the priced forms."""
-    from openpyxl.styles import Alignment, Font, PatternFill
-    from openpyxl.utils import get_column_letter
-    from openpyxl.worksheet.datavalidation import DataValidation
+def regional_comparison_rows(review: dict[str, Any]) -> list[dict[str, Any]]:
+    """Validate the frozen comparison once for both the owner PDF and the BOQ."""
     from app.services.calculators.estimate_reference import preliminary_price_data, regional_cost_basis, regional_factors
-    from app.services.generators.thai_boq_forms import _text
 
     draft = review.get("preliminary_estimate")
     price_data = preliminary_price_data() if draft else None
     rows = [x for x in review["pending"] if "regional_reference" in x]
     if draft:
         if draft["status"] != "PRELIMINARY":
-            return
+            return []
         rows.extend(dict(x, status="UNPRICED") for x in review["scope"] if "regional_reference" in x)
     if not rows or review["status"] != "PRELIMINARY" or review["conflicts"] or review["unmatched_ids"]:
-        return
+        return []
     # Validate the whole cache before modifying either the workbook or its formula registry.
     for item in rows:
         basis = item["regional_reference"]
         if (not isinstance(basis, dict) or item.get("status") != "UNPRICED" or item.get("amount") is not None
-                or basis != regional_cost_basis(basis.get("code"), item.get("quantity"), basis.get("note"), price_data)
+                or not isinstance(basis.get("code"), str) or not isinstance(basis.get("note"), str)
+                or basis != regional_cost_basis(basis["code"], item.get("quantity"), basis["note"], price_data)
                 or ("unit" in item and item["unit"] != {"set": "each", "ea": "each"}.get(basis["unit"], basis["unit"]))):
             raise ValueError("Regional comparison differs from the pinned unit or amount")
     factors = regional_factors()
@@ -456,17 +591,38 @@ def _attach_regional_reference(book, review, caches):
         for key in factors
     )):
         raise ValueError("Preliminary workbook differs from the runtime estimate")
+    return rows
+
+
+def regional_labels(review: dict[str, Any]) -> dict[str, str]:
     names = {"central_bkk": "กลาง / กทม.", "north": "เหนือ", "northeast": "อีสาน",
              "east": "ตะวันออก", "west": "ตะวันตก", "south": "ใต้"}
     selected = review.get("draft_region")
     if selected in names:
         names[selected] += " (เลือก)"
+    return names
+
+
+def _attach_regional_reference(book, review, caches, scope="ทั้งโครงการ"):
+    """Show six independent draft subtotals without links into the priced forms."""
+    from openpyxl.styles import Alignment, Font, PatternFill
+    from openpyxl.utils import get_column_letter
+    from openpyxl.worksheet.datavalidation import DataValidation
+    from app.services.calculators.estimate_reference import regional_factors
+    from app.services.generators.thai_boq_forms import _text
+
+    rows = regional_comparison_rows(review)
+    if not rows:
+        return
+    factors = regional_factors()
+    selected = review.get("draft_region")
+    names = regional_labels(review)
     sheet = book.create_sheet("ราคากลาง 6 ภาค")
-    cache: dict[str, float] = {}
+    cache: dict[str, float | str] = {}
     caches[sheet.title] = cache
     labels = [
         f"PRELIMINARY   /   ราคากลางอ้างอิง 6 ภาค   •   ฐาน กทม. ไตรมาส 2/2569   •   {review['edition'][:16].upper()}",
-        f"ทั้งโครงการ • เทียบได้ {len(rows)} รายการตามปริมาณที่ตรวจได้   •   บาทก่อน VAT   •   แยกจากยอด ปร.4 และ ปร.5   •   ไม่ใช่ราคาอนุมัติ",
+        f"{scope} • เทียบได้ {len(rows)} รายการตามปริมาณที่ตรวจได้   •   บาทก่อน VAT   •   แยกจากยอด ปร.4 และ ปร.5   •   ไม่ใช่ราคาอนุมัติ",
         "แก้ค่าวัสดุและค่าแรงต่อหน่วยในช่องสีฟ้าเพื่อจำลองงบ   •   เทียบตามพิกัดและประเภทตู้   •   การแก้ไขอยู่ในเล่มนี้เท่านั้น",
     ]
     for i, label in enumerate(labels, 1):
@@ -536,7 +692,8 @@ def _attach_regional_reference(book, review, caches):
 
 
 def attach_estimate_review(
-    book: Any, review: dict[str, Any], whole_house: bool, caches: dict[str, dict[str, float]],
+    book: Any, review: dict[str, Any], whole_house: bool, caches: dict[str, dict[str, float | str]],
+    *, disciplines: list[str] | tuple[str, ...] = (),
 ) -> None:
     """Keep local editable totals separate from the immutable multi-workbook price basis."""
     from openpyxl.styles import Alignment, Font, PatternFill
@@ -560,6 +717,10 @@ def attach_estimate_review(
         final = next(row for row in range(8, index)
                      if str(tab.cell(row, 2).value).startswith(("รวมเฉพาะรายการที่มีราคา", "รวมค่าก่อสร้างประมาณการทั้งสิ้น")))
         original = caches[title][f"E{final}"]
+        if isinstance(original, str):
+            # No line has a price, so there is no issued amount to compare with.
+            tab.print_area = f"A1:E{index}"
+            continue
         address = f"E{index + 1}"
         _text(tab, index + 1, 2, "ส่วนต่างจากยอดออกเอกสารรวมภาษี (บาท)")
         tab[address] = f"=ROUND(E{final}-{original:.2f},2)"
@@ -570,6 +731,10 @@ def attach_estimate_review(
         book["metadata"].append(["estimate_" + field, review[field]])
     if whole_house or review.get("preliminary_estimate"):
         _attach_regional_reference(book, review, caches)
+    elif disciplines:
+        # The discipline workbook shows the same central rate as the whole-house workbook.
+        own = [row for row in review["pending"] if row["discipline"] in disciplines]
+        _attach_regional_reference(book, {**review, "pending": own}, caches, scope="เฉพาะหมวดนี้")
     if not whole_house:
         return
     states = {"PROVISIONAL": "ราคาอ้างอิง", "VERIFIED": "ราคาตรวจแล้ว", "UNPRICED": "รอราคา",

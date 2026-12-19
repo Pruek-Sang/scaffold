@@ -54,6 +54,7 @@ from app.services.generators.pdf_design_system import (
 )
 from app.services.generators.pdf_fonts import get_pdf_font_name
 from app.services.generators.pdf_archival import finalize_archival_pdf
+from app.services.generators.panel_review_notes import panel_swing_warning
 
 from app.services.generators.base import (
     BaseGenerator,
@@ -438,6 +439,7 @@ class OwnerSummaryGenerator(BaseGenerator):
                         styles["muted"],
                     ))
 
+        review = None
         if (input_data.calc_results.get("boq") or {}).get("items") and input_data.spec_json.get("architecture_geometry"):
             from app.services.generators.estimate_review import estimate_review
 
@@ -652,6 +654,9 @@ class OwnerSummaryGenerator(BaseGenerator):
                     )
                 )
 
+        if review is not None:
+            self._append_price_review(story, styles, review)
+
         # ── Disclaimer ───────────────────────────────────────────────────
         story.append(Spacer(1, 8 * mm))
         story.append(Paragraph(self.get_disclaimer(), styles["small"]))
@@ -692,6 +697,71 @@ class OwnerSummaryGenerator(BaseGenerator):
             file_size_bytes=len(content),
             metadata=metadata,
         )
+
+    def _append_price_review(
+        self, story: list[Any], styles: dict[str, ParagraphStyle], review: dict[str, Any],
+    ) -> None:
+        from app.services.generators.estimate_review import regional_comparison_rows, regional_labels
+
+        comparison = regional_comparison_rows(review)
+        if not comparison:
+            return
+        pending = review["pending"]
+        missing = [row for row in pending if not row.get("regional_reference")]
+        extra = len(comparison) - (len(pending) - len(missing))
+        unmeasured = [r["name"] for r in review["scope"] if r["status"] == "UNMEASURED"]
+        story.append(PageBreak())
+        story.append(Paragraph("รายการรอยืนยันราคาและขอบเขตงาน", styles["section_label"]))
+        story.append(Paragraph(
+            f"ยอดที่มีราคาแล้ว {review['subtotal_thb']:,.2f} บาท จาก {review['priced_count']} รายการ"
+            f" ก่อน VAT ยังต้องยืนยันอีก {len(pending)} รายการก่อนสรุปงบทั้งหลัง",
+            styles["body"],
+        ))
+        counts = review["pending_breakdown"]
+        self._append_section_table(
+            story, styles, "สถานะรายการรอราคา",
+            [
+                ["ที่มาของปริมาณ", "มีราคากลางเทียบ", "ต้องหาราคาเพิ่ม"],
+                [f"งานที่ถอดปริมาณ {counts['measured']} รายการ และงานผิวสำเร็จ {counts['finishes']} รายการ",
+                 f"REF {len(pending) - len(missing)}/{len(pending)}", f"OPEN {len(missing)}"],
+            ],
+            [.48, .26, .26],
+        )
+        if missing:
+            self._append_section_table(
+                story, styles, "รายการที่ยังไม่มีราคากลางตรงตามแบบ",
+                [["รายการ", "ปริมาณ", "ข้อมูลที่ต้องยืนยัน"]] + [
+                    [row["name"], f"{row['quantity']:g} {row['unit_label']}", row["reason"]]
+                    for row in missing
+                ],
+                [.45, .14, .41],
+            )
+        story.append(Spacer(1, 3 * mm))
+        story.append(Paragraph(
+            f"ราคากลางเปรียบเทียบรายภาค / {len(comparison)} รายการ", styles["section_label"],
+        ))
+        story.append(Paragraph(
+            "ใช้ฐานกรุงเทพฯ ไตรมาส 2/2569 ปรับค่าวัสดุและค่าแรงตามภาค "
+            "แต่ละแถวเป็นทางเลือกสำหรับงานชุดเดียวกัน แยกจากยอดที่มีราคาแล้ว ห้ามบวกรวมข้ามภาค"
+            + (f" รวมงานนอกบัญชีรอยืนยันราคาที่มีปริมาณอ้างอิงอีก {extra} รายการ" if extra else ""),
+            styles["muted"],
+        ))
+        amounts = [
+            [name, f"{sum_thb(row['regional_reference']['totals'][key] for row in comparison):,.2f}"]
+            for key, name in regional_labels(review).items()
+        ]
+        story.append(build_fullwidth_table(
+            ["ภูมิภาค", "ยอดเทียบก่อน VAT (บาท)"], amounts, col_ratios=[.5, .5],
+            alignments=["LEFT", "RIGHT"], styles=styles,
+        ))
+        if unmeasured:
+            story.append(Spacer(1, 3 * mm))
+            story.append(Paragraph("งานที่ยังถอดปริมาณไม่ได้", styles["section_label"]))
+            story.append(Paragraph(escape(" · ".join(unmeasured)), styles["body"]))
+        story.append(Paragraph(
+            f"ดูรายการแยกใน BOQ สถาปัตยกรรม แผ่นราคากลาง 6 ภาค และขอบเขตงาน รุ่น {review['edition'][:16].upper()}",
+            styles["muted"],
+        ))
 
     def _append_executive_summary(
         self,
@@ -782,12 +852,16 @@ class OwnerSummaryGenerator(BaseGenerator):
             ],
             [0.25, 0.25, 0.25, 0.25],
         )
+        electrical = input_data.calc_results.get("electrical") or {}
+        warning = panel_swing_warning(electrical.get("service_panel_placement"))
+        issues = [[warning[0], f"{warning[1]} ดูแผ่น E-04 ให้ผู้ออกแบบตรวจตำแหน่งตู้และทิศเปิดก่อนติดตั้ง"]] if warning else []
         self._append_section_table(
             story,
             styles,
             "PROJECT ISSUES · ประเด็นที่ต้องตรวจสอบก่อนก่อสร้าง",
             [
                 ["สรุปประเด็น (Issue Summary)", "แผนการดำเนินการ (Action Plan)"],
+                *issues,
                 ["รอการตรวจสอบระดับแบบก่อสร้าง", "ให้สถาปนิกและวิศวกรผู้มีใบอนุญาตตรวจสอบและยืนยันแบบก่อนขออนุญาตก่อสร้าง"],
             ],
             [0.32, 0.68],

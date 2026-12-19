@@ -118,10 +118,13 @@ async def record_viewer_input(client, headers, config, project, run, spec, case,
     assert scene["project_id"] == str(project) == canvas["project_id"]
     assert scene["lineage"]["design_run_id"] == run == canvas["run_id"]
     assert scene["lineage"]["spec_id"] == str(spec)
+    response = await client.get(f"/api/v1/projects/{project}/specs/{spec}/layout-promotion", headers=headers)
+    assert response.status_code == 200, response.text[:300]
     path = Path(config.getoption("xmlpath")).resolve().parent / f"viewer-{case}.json"
     with path.open("x", encoding="utf8") as stream:
         json.dump({"source": os.environ["GITHUB_SHA"], "workflow": os.environ["GITHUB_RUN_ID"],
-                   "attempt": os.environ["GITHUB_RUN_ATTEMPT"], "case": case, "canvas": canvas, "scene": scene}, stream, allow_nan=False)
+                   "attempt": os.environ["GITHUB_RUN_ATTEMPT"], "case": case, "canvas": canvas, "scene": scene,
+                   "promotion": response.json()}, stream, allow_nan=False)
 
 
 def _pilot_views(config, scene, pilot):
@@ -268,7 +271,15 @@ async def read_pilot_coordination(session, run, config):
     review = scene["pipe_axis_review"]
     assert review["run_id"] == run["id"]
     pipes = {p["id"]: p for p in scene["sanitary"]["pipes"]}
-    assert pipes and review["pending_z_projections"]
+    designed = source.spec_json.get("sanitary_route_design_version")
+    pilot = source.spec_json["brief_configuration"]["pilot_layout"]
+    assert bool(designed) is (
+        pilot["archetype_id"] in {"SC-1F-MUJI", "SC-2F-HIP"} and pilot.get("frame_study") == "fixed-frame-1217-v1")
+    if designed and review["pending_z_projections"] and os.getenv("GITHUB_ACTIONS") == "true":
+        directory = Path(config.getoption("xmlpath")).resolve().parent
+        findings = (sanitary.get("route_measurements") or {}).get("design_findings", [])
+        (directory / f"route-findings-{run['id']}.json").write_text(json.dumps(findings), encoding="utf8")
+    assert pipes and bool(review["pending_z_projections"]) is not bool(designed)
     for item in review["pending_z_projections"]:
         pipe = pipes[item["pipe_id"]]
         assert item["missing_vertices"] and item["leg"] < len(pipe["points"]) - 1
@@ -286,13 +297,40 @@ async def read_pilot_coordination(session, run, config):
             endpoints[seg.system_class] = [seg.points[0], seg.points[-1]]
         assert endpoints["vent"][0] == (axis["x_m"], axis["vent"]["y_m"])
         assert axis["y_m"] < axis["vent"]["y_m"] < axis["y_m"] + 1
-        assert pipes["VENT-01"]["points"][-1][:2] == endpoints["vent"][0]
+        vent_line = pipes["VENT-MAIN-01"] if designed else pipes["VENT-01"]
+        assert vent_line["points"][-1][:2] == endpoints["vent"][0]
+        if designed:
+            for seg in risers:
+                axis = pipes[seg.segment_id]
+                assert axis["basis"] == "source_xyz_centerline" and axis["cross_storey"]
+                assert axis["length_m"] == pytest.approx(abs(seg.elevations_m[0] - seg.elevations_m[-1]), abs=.001)
+                assert axis["length_m"] > 1
+            assert pipes["SOIL-RISER-F01-F02"]["points"][0][2] > pipes["SOIL-RISER-F01-F02"]["points"][-1][2]
+            assert pipes["VENT-10"]["basis"] == "source_xyz_centerline"
         assert not any(item["category"] == "beams" and item["pipe_id"] == "VENT-01"
                        for item in review["pending_z_projections"])
     fields = ("id", "points", "floor_id", "system", "dn_mm", "source_id")
     slab_fields = ("id", "floor_id", "exterior_m", "holes_m", "z_top_m", "thickness_m")
     study = scene.get("pipe_axis_study")
-    if source.spec_json["brief_configuration"]["pilot_layout"].get("frame_study") == "fixed-frame-1217-v1":
+    if designed:
+        from tests.helpers.pipe_truth import check_pipes
+
+        # The trial study gave way to measured axes. Both reviews must agree that nothing overlaps.
+        assert study is None and scene["sanitary"]["missing_z"] == 0
+        facts, routes = check_pipes(scene), scene["pipe_route_review"]
+        if (facts["overlaps"] or routes["clashes"]) and os.getenv("GITHUB_ACTIONS") == "true":
+            folder = Path(config.getoption("xmlpath")).resolve().parent
+            (folder / f"route-findings-{run['id']}.json").write_text(json.dumps({
+                "sampled": facts["overlaps"], "measured": routes["clashes"]}), encoding="utf8")
+        assert not facts["overlaps"], facts["overlaps"]
+        assert not routes["clashes"], routes["clashes"]
+        assert routes["pipe_pairs"] == {"expected": facts["pairs"], "tested": facts["pairs"]}
+        assert routes["leg_solid_tests"]["tested"] == routes["leg_solid_tests"]["expected"] > 0
+        assert routes["joints"]
+        assert {row["category"] for row in review["hard_axis_intersections"]} <= {"slabs", "ceilings"}
+        roof, = [row for row in routes["penetrations"] if row["category"] == "roof_planes"]
+        assert roof["pipe_id"] == ("VENT-ROOF-OFFSET" if len(scene["storeys"]) == 2 else "VENT-MAIN-01")
+    elif pilot.get("frame_study") == "fixed-frame-1217-v1":
         assert study and study["run_id"] == run["id"]
         assert study["quantity_eligible"] is False and study["installation_status"] == "NEEDS_EVIDENCE"
         measured = study["review"]
@@ -386,7 +424,7 @@ async def read_pilot_coordination(session, run, config):
         assert len(measured["hard_axis_intersections"]) == sum(x["axis_contact"] for x in measured["distances"])
     else:
         assert study is None
-    return {"review": review, "study": study, "riser_xy_m": endpoints, "storeys": scene["storeys"],
+    return {"review": review, "study": study, "routes": scene.get("pipe_route_review"), "riser_xy_m": endpoints, "storeys": scene["storeys"],
             "slabs": [{k: sl[k] for k in slab_fields} for sl in scene["slabs"]],
             "views": _pilot_views(config, scene, source.spec_json["brief_configuration"]["pilot_layout"]),
             "pipes": [{k: v[k] for k in fields} for _, v in sorted(pipes.items())]}
@@ -413,6 +451,9 @@ def pilot_evidence(config, run, calculations, boq, mirror, *, study=False, coord
     pump, = (c for c in electrical["circuits"] if c["load_type"] == "pump")
     assert pump["power_w"] == sanitary["pump_power_w"]
     routes = sanitary["route_measurements"]
+    if routes.get("design_findings") and os.getenv("GITHUB_ACTIONS") == "true" and config.getoption("xmlpath"):
+        directory = Path(config.getoption("xmlpath")).resolve().parent
+        (directory / f"route-findings-{run['id']}.json").write_text(json.dumps(routes["design_findings"]), encoding="utf8")
     risers = routes.get("soil_riser_review", {})
     if len(floors) == 2:
         soil, = risers.values()
@@ -431,8 +472,9 @@ def pilot_evidence(config, run, calculations, boq, mirror, *, study=False, coord
             assert axis["distance_to_structure_xy_m"] > 0
             riser_rows = [r for r in routes["rows"] if r["segment_id"].startswith("SOIL-RISER-")]
             assert len(riser_rows) == 1
-            assert riser_rows[0]["length_basis"] == "schematic_riser"
-            assert riser_rows[0]["missing_z"] > 0 and riser_rows[0]["length_m"] is None
+            assert riser_rows[0]["length_basis"] == "source_xyz_centerline"
+            assert riser_rows[0]["missing_z"] == 0 and riser_rows[0]["length_m"] > 0
+            assert riser_rows[0]["grade_review"] == "vertical"
             details = calculations["civil"]["civil_v2"]["framing"]["support_transfer"]["shared_wall_review"]
             assert details and all(d["status"] == "NEEDS_EVIDENCE" for d in details)
             assert {d["height_difference_mm"] for d in details} == {50}

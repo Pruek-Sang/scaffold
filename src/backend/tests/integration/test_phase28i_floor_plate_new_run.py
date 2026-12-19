@@ -602,7 +602,8 @@ async def test_actual_grade_beam_source_freezes_into_boq_and_c4(request, tmp_pat
             workbook.close()
     else:
         v2_takeoff = concrete["metadata"]["civil_v2_takeoff"]
-        assert v2_takeoff and concrete["metadata"]["boq_truth_status"] == "PASS"
+        assert v2_takeoff and concrete["metadata"]["boq_truth_status"] == (
+            "PASS" if concrete["metadata"]["priced_item_count"] else "PRICE_PENDING")
         takeoff = v2_takeoff
 
     if concrete["metadata"].get("concrete_geometry_takeoff") is not None:
@@ -1041,7 +1042,8 @@ async def test_new_real_run_freezes_floor_regions_and_recalculates_slab_quantity
     else:
         v2_meta = concrete_payload["metadata"]["civil_v2_takeoff"]
         assert v2_meta["source_manifest_hash"] == calculations["boq"]["quantity_evidence_manifest"]["manifest_hash"]
-        assert concrete_payload["metadata"]["boq_truth_status"] == "PASS"
+        assert concrete_payload["metadata"]["boq_truth_status"] == (
+            "PASS" if concrete_payload["metadata"]["priced_item_count"] else "PRICE_PENDING")
 
     arch_export = await _generate_export(client, headers, run["id"], "BOQ-ARCH")
     (tmp_path / "actual-new-floor-architecture.xlsx").write_bytes(arch_export["content"])

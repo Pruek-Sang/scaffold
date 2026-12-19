@@ -23,6 +23,7 @@ from reportlab.pdfgen import canvas as pdf_canvas
 from shapely.geometry import LineString, Point, Polygon, box
 
 from app.services.cross_artifact_trace import build_sanitary_artifact_trace
+from app.services.generators.pipe_quantities import floor_span, route_quantities, takeoff_floor
 from app.services.generators.base import (
     BaseGenerator,
     GeneratorInput,
@@ -209,20 +210,66 @@ class PipeLayoutGenerator(BaseGenerator):
         )
         x, y, width, height = plan
         right_x, right_y, right_w, right_h = sidebar
-        self._draw_summary(c, model, right_x, right_y + right_h - 18)
+        # Only a complete frozen XYZ register can supply a sheet quantity. Sum the same
+        # rounded line items printed by BOQ-SAN, without treating this as a purchase length.
+        register = ((input_data.calc_results or {}).get("sanitary") or {}).get("route_measurements") or {}
+        axis_total = None
+        groups = route_quantities(register)
+        assigned = [(system.title(), f"DN{dn}", slope, qty, f"{length:.3f}")
+                    for (level, system, dn, slope), (qty, length) in groups.items() if level == floor_number]
+        if register.get("designed_terminal"):
+            from app.services.mep_materializer import _sanitary_segment_geometry
+
+            saved = {r["segment_id"]: r for r in register["rows"]}
+            lengths: list[float] = []
+            for segment in model.segments:
+                row = saved[segment.segment_id]
+                _, length, basis = _sanitary_segment_geometry(segment)
+                if (basis != "source_xyz_centerline" or basis != row["length_basis"]
+                        or round(length, 3) != row["length_m"] or row["system"] != segment.system_class
+                        or row["diameter_mm"] != segment.diameter_mm or row["slope"] != segment.slope_label
+                        or floor_span(row["floor"], row["from_floor"], row["to_floor"])
+                        != floor_span(segment.floor_number, segment.start_floor_number, segment.end_floor_number)):
+                    raise ValueError(f"Unverified XYZ route for {segment.segment_id}")
+                if takeoff_floor(row) == floor_number:
+                    lengths.append(row["length_m"])
+            axis_total = math.fsum(lengths)
+            if (sum(item[3] for item in assigned) != len(lengths)
+                    or not math.isclose(math.fsum(float(item[4]) for item in assigned), axis_total, abs_tol=.0001)):
+                raise ValueError("Sanitary floor schedule differs from BOQ-SAN")
+        self._draw_summary(c, model, right_x, right_y + right_h - 18, axis_total)
         self._draw_legend(c, right_x, right_y + 142)
         self._draw_north_arrow(c, right_x + right_w - 22, right_y + 34, 14)
         counts = Counter(
             (segment.system_class, segment.diameter_mm, segment.slope_label or "—")
             for segment in model.segments
         )
-        draw_go_eng_panel_table(
+        schedule_y = draw_go_eng_panel_table(
             c, right_x, right_y + right_h - 214, right_w,
-            section_title="ตารางแนวท่อ (Route Schedule)", headers=("System", "Size", "Slope", "Qty"),
-            rows=[(system.title(), f"DN{diameter}", slope, total)
-                  for (system, diameter, slope), total in sorted(counts.items())],
+            section_title="ตารางแนวท่อ (Route Schedule)",
+            headers=(("System", "Size", "Slope", "Qty", "XYZ (m)") if axis_total is not None
+                     else ("System", "Size", "Slope", "Qty")),
+            rows=assigned if axis_total is not None else [
+                (system.title(), f"DN{diameter}", slope, total)
+                for (system, diameter, slope), total in sorted(counts.items())
+            ],
+            right_align_cols={3, 4} if axis_total is not None else {3},
             typo=typo, min_y=right_y + 154, require_complete=True,
         )
+        risers = [seg for seg in model.segments if seg.is_interfloor_riser and seg.elevations_m]
+        if axis_total is not None and risers:
+            # Show both ends on both plans. Only the lower schedule contributes the riser to BOQ-SAN.
+            draw_go_eng_panel_table(
+                c, right_x, schedule_y - 8, right_w,
+                section_title="ท่อดิ่ง (Risers) · นับความยาวที่ชั้นล่างครั้งเดียว",
+                headers=("System", "DN", "Z min (m)", "Z max (m)", "XYZ (m)"),
+                rows=[(seg.system_class.title(), seg.diameter_mm,
+                       f"{min(z for z in seg.elevations_m if z is not None):.3f}",
+                       f"{max(z for z in seg.elevations_m if z is not None):.3f}",
+                       f"{saved[seg.segment_id]['length_m']:.3f}") for seg in risers],
+                col_ratios=(1.15, .7, 1.15, 1.15, 1.05), right_align_cols={1, 2, 3, 4},
+                typo=typo, min_y=right_y + 154, require_complete=True,
+            )
         if scale is None:
             c.setFillColor(INK_PRIMARY)
             c.setFont(get_pdf_font_name(bold=True), 11.0)
@@ -379,6 +426,7 @@ class PipeLayoutGenerator(BaseGenerator):
         model: SanitaryRouteModel,
         x: float,
         y: float,
+        axis_total: float | None = None,
     ) -> None:
         total_dfu = sum(fixture.dfu for fixture in model.fixtures)
         total_wsfu = sum(fixture.wsfu for fixture in model.fixtures)
@@ -388,7 +436,7 @@ class PipeLayoutGenerator(BaseGenerator):
             ("สุขภัณฑ์ (Fixtures)", str(len(model.fixtures))),
             ("หน่วยน้ำทิ้ง (DFU)", f"{total_dfu:.1f}"),
             ("หน่วยน้ำดี (WSFU)", f"{total_wsfu:.1f}"),
-            ("แนวท่อ (Segments)", str(len(model.segments))),
+            ("แนวท่อที่แสดง (Segments)", str(len(model.segments))),
             ("ระบบ (Classes)", classes),
             ("สถานะ (Status)", status_disp),
         ]
@@ -398,11 +446,14 @@ class PipeLayoutGenerator(BaseGenerator):
         c.drawString(x, y, "สรุประบบสุขาภิบาล (System Summary)")
         c.setFont(get_pdf_font_name(), 11.0)
         cursor = y - 19
+        # Printed Thai glyphs can extend beyond their advance. Leave room
+        # between the longest caption and every value in the same column.
+        value_x = x + max(c.stringWidth(label, get_pdf_font_name(), 11.0) for label, _ in rows) + 4 * mm
         for label, value in rows:
             c.setFillColor(INK_SECONDARY)
             c.drawString(x, cursor, label)
             c.setFillColor(INK_PRIMARY)
-            c.drawString(x + 112, cursor, value[:32])
+            c.drawString(value_x, cursor, value[:32])
             cursor -= 17
 
         c.setFillColor(ACCENT_NAVY)
@@ -413,8 +464,10 @@ class PipeLayoutGenerator(BaseGenerator):
         cursor -= 24
         for row in (
             "• แยกสีท่อน้ำดี / น้ำทิ้ง / โสโครก / อากาศ",
-            "• ตรวจขนาด DN และความลาดชันจากตารางแนวท่อ",
-            "• แสดงท่อดิ่งหลัก ท่ออากาศ และช่องล้างท่อ",
+            ("• Qty นับเฉพาะแนวที่ถอดในชั้นนี้ ยังไม่รวมข้อต่อและระยะเผื่อ" if axis_total is not None
+             else "• ตรวจขนาด DN และความลาดชันจากตารางแนวท่อ"),
+            (f"• รวมแกนท่อในแผ่นนี้ XYZ {axis_total:.3f} m ตาม BOQ-SAN" if axis_total is not None
+             else "• แสดงท่อดิ่งหลัก ท่ออากาศ และช่องล้างท่อ"),
         ):
             c.drawString(x, cursor, row)
             cursor -= 15
@@ -775,6 +828,8 @@ class PipeLayoutGenerator(BaseGenerator):
             for segment in model.segments
             if segment.fixture_id in fixture_ids
             or segment.floor_number == floor_number
+            or (segment.is_interfloor_riser and segment.elevations_m
+                and floor_number in (segment.start_floor_number, segment.end_floor_number))
             or (segment.floor_number is None and "RISER" in segment.segment_id)
         ]
         annotations = [
@@ -977,6 +1032,12 @@ class PipeLayoutGenerator(BaseGenerator):
             c.setStrokeColorRGB(0.05, 0.05, 0.05)
             c.setLineWidth(1)
             c.circle(x, y, 6, fill=1, stroke=1)
+
+        for segment in model.segments:
+            if segment.is_interfloor_riser and segment.elevations_m and len(set(segment.points)) == 1:
+                x, y = mapper(*segment.points[0])
+                c.setFillColor(self._system_color(segment.system_class))
+                c.circle(x, y, 3.2, fill=1, stroke=0)
 
     @staticmethod
     def _display_label(label: str) -> str:

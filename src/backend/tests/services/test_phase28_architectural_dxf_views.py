@@ -1891,6 +1891,56 @@ async def test_source_joinery_has_four_scaled_pdf_views(tmp_path):
             assert page.get_drawings()
         assert pdf.metadata["elevation_view_count"] == len(pages)
 
+@pytest.mark.asyncio
+async def test_elevation_pdf_paints_roofs_and_walls_in_depth_order():
+    from app.services.generators.elevation_generator import ElevationGenerator
+
+    source = _architectural_input()
+
+    def plane(name, footprint, eave, overhang):
+        solved = solve_rectangular_roof(footprint_mm=footprint, roof_type="hip_roof", slope_deg=20,
+                                        eave_elevation_mm=eave, overhang_mm=overhang)
+        return {"id": name, "material": "concrete_tile", "slope_deg": 20, "eave_elevation_mm": eave,
+                "ridge_elevation_mm": solved["ridge_elevation_mm"], "source_status": "derived_preliminary",
+                "source_ref": _source_ref("bim.roof_planes", name),
+                "vertices": [point[:2] for point in solved["boundary_mm"]],
+                "properties": {"solved_geometry": solved}}
+
+    # The main eave drops below the wall heads, and a low roof stands behind the house.
+    source.dxf_composition.roof = DXFRoofInput(planes=[
+        plane("ROOF-MAIN", [(0, 0), (8000, 0), (8000, 6000), (0, 6000)], 5700, 600),
+        plane("ROOF-REAR", [(500, 6600), (7500, 6600), (7500, 9000), (500, 9000)], 2300, 0)])
+    result = await ElevationGenerator().generate(source)
+    with fitz.open(stream=result.content, filetype="pdf") as pdf:
+        for direction, rear_roof_visible in (("SOUTH", False), ("NORTH", True)):
+            page = pdf[("SOUTH", "NORTH", "WEST", "EAST").index(direction)]
+            scale = int(page.get_text().split("SCALE 1:", 1)[1].split()[0])
+            factor = mm / scale
+            paths = page.get_drawings()
+            ground = max((item[1] for path in paths if path["type"] == "s" for item in path["items"]
+                          if item[0] == "re" and abs(item[1].width / factor - 8000) < 2
+                          and abs(item[1].height / factor - 2800) < 2), key=lambda rect: rect.y1)
+            zoom = 5
+            raster = page.get_pixmap(matrix=fitz.Matrix(zoom, zoom), alpha=False)
+
+            def dark_share(level_mm, first_mm, last_mm):
+                """Share of a horizontal line that shows the 0.05 gray outline ink."""
+                stations = [first_mm + (last_mm - first_mm) * step / 80 for step in range(81)]
+                row = round((ground.y1 - level_mm * factor) * zoom)
+                return sum(any(raster.pixel(round((ground.x0 + x * factor) * zoom), row + shift)[0] < 70
+                               for shift in (-1, 0, 1)) for x in stations) / len(stations)
+
+            # The stroke exists as a vector, but the eaves in front of it hide it.
+            assert dark_share(6000, 2000, 6000) < .2, direction
+            assert dark_share(5700, 1000, 7000) > .9, direction
+            assert (dark_share(2300, 800, 2000) > .9) is rear_roof_visible, direction
+            roof_right = max(point.x for path in paths for item in path["items"]
+                             if item[0] == "l" and path["color"] == pytest.approx((.05, .05, .05), abs=.005)
+                             and path["width"] == pytest.approx(.35 * mm, abs=.01) for point in item[1:])
+            ridge, = page.search_for("RIDGE")
+            assert ridge.x0 > roof_right, direction
+
+
 def test_elevation_visibility_coalesces_numerically_identical_grid_cuts() -> None:
     from shapely.geometry import box
     from app.services.generators.cad_truth_gate import _reader_elevation_regions

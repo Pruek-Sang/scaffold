@@ -1505,7 +1505,7 @@ async def test_solar_boq_items_carry_required_rating_and_reject_mismatched_catal
     labels_pending = [str(r[1]) for r in pending_rows]
     assert any("575 W" in lbl and "550 W" not in lbl for lbl in labels_pending)
     assert any(f"{expected_inv_kw:g} kW" in lbl and "5 kW" not in lbl for lbl in labels_pending)
-    assert all(r[4] is None and r[6] is None and r[8] == 0 for r in pending_rows)
+    assert all(r[4] is None and r[6] is None and r[5] == r[7] == r[8] == "รอราคา" for r in pending_rows)
 
     wb_exact = openpyxl.Workbook()
     wb_exact.remove(wb_exact.active)

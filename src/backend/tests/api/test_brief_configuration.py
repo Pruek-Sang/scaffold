@@ -12,6 +12,51 @@ from app.services.brief_configuration import freeze_configuration, resolve_refer
 REFERENCE = {"archetype_id": "SC-1F-MUJI", "catalog_version": "1.0.1"}
 
 
+@pytest.fixture(autouse=True)
+def _capture_hip_route_diagnostics(monkeypatch, pytestconfig):
+    """Keep the synthetic solver finding even if promotion stops before document generation."""
+    import json
+    import os
+    from pathlib import Path
+    from uuid import uuid4
+
+    if not (os.getenv("GITHUB_ACTIONS") == "true" and os.getenv("RF05_VIEWER_EVIDENCE") == "1"
+            and pytestconfig.getoption("xmlpath")):
+        return
+    from app.services import sanitary_route_design as routing
+
+    original = routing.design_routes
+    directory = Path(pytestconfig.getoption("xmlpath")).resolve().parent
+
+    def observe(model, scene, panel=None):
+        if scene.get("sanitary_route_design_version") != routing.HIP_VERSION:
+            return original(model, scene, panel)
+        filename = directory / f"route-findings-{uuid4()}.json"
+        try:
+            result = original(model, scene, panel)
+        except Exception as exc:
+            import traceback
+
+            frames = [(Path(row.filename).name, row.lineno) for row in traceback.extract_tb(exc.__traceback__)]
+            filename.write_text(json.dumps({"exception": type(exc).__name__, "frames": frames}), encoding="utf8")
+            raise
+        if any(not s.elevations_m for s in result.segments):
+            filename.write_text(json.dumps([msg for msg in result.source_notes
+                                            if msg.startswith("Pipe levels are not designed")]), encoding="utf8")
+        else:
+            from app.services.bim_lapin.pipe_route_review import review_routes
+
+            pipes = [{"id": s.segment_id, "system": s.system_class, "dn_mm": s.diameter_mm,
+                      "points": [(*p, z) for p, z in zip(s.points, s.elevations_m, strict=True)]}
+                     for s in result.segments]
+            audit = review_routes(dict(scene, sanitary={"model_hash": "synthetic", "pipes": pipes}), panel)
+            if audit["clashes"]:
+                filename.write_text(json.dumps(audit["clashes"]), encoding="utf8")
+        return result
+
+    monkeypatch.setattr(routing, "design_routes", observe)
+
+
 def test_only_a_pictured_selection_adds_provenance() -> None:
     spec = {"program": {"parking_count": {"value": 0, "source": "user"}}}
     freeze_configuration(spec, {})
@@ -230,7 +275,9 @@ async def test_preview_is_read_only_and_submit_is_a_single_governed_turn(
             json={"content": text, "fields": {**fields, "solar.intent": intent}, "reference": REFERENCE})
         assert preview.status_code == 200, preview.text
         data = preview.json()
-        assert data["review"]["pilot"] == REFERENCE
+        # A house drafted on the web must use the frame that a later room swap requires.
+        assert data["review"]["pilot"] == {
+            **REFERENCE, "frame_study": "fixed-frame-1217-v1", "footprint_width_m": 10.5, "footprint_depth_m": 10.5}
         assert data["area"] == 60 and not data["conflicts"]
         assert ("กำลังต่อแผง" in data["review"]["missing"]) is (intent == "installed")
         assert "นับที่จอดในพื้นที่" not in data["review"]["missing"]
@@ -679,7 +726,10 @@ async def test_muji_review_is_explicit_and_records_measured_area(
     original = locate_main_panel(rooms=rooms, architecture=source, panel_id="LP-1")
     assert original is not None
     choice = frozen["preliminary_basis"]
-    assert "door_swing" in review_panel_space(original, source, choice)["obstacles"]
+    interference = review_panel_space(original, source, choice, detail_sweeps=True)
+    assert "door_swing" in interference["obstacles"]
+    assert "working_space" in interference["door_swing_zones"]
+    assert not interference["installation_verified"]
     assert panel["host_wall_segment_id"] != original["host_wall_segment_id"]
     assert panel["x_m"] == pytest.approx(8.96 if mirror else 5.54)
     assert panel["y_m"] == pytest.approx(4.24)
@@ -934,13 +984,28 @@ async def _frame_readback(
     from tests.helpers.rf05_readback import read_pilot_coordination
 
     coordination = await read_pilot_coordination(test_session, run, pytestconfig) if fixed else None
-    if fixed:
-        from tests.helpers.rf05_readback import record_viewer_input
-
-        await record_viewer_input(
-            async_client, auth_headers_fixture, pytestconfig, project["id"], run["id"], data["spec_id"], case, canvas,
-        )
     pilot_evidence(pytestconfig, run, results, boq, mirror, study=True, coordination=coordination)
+    if fixed and not hip:
+        from copy import deepcopy
+
+        from app.services.calculators.roof_drainage_draft import without_verified_eave_drainage
+
+        frozen = snapshot["architecture_geometry"]
+        assert not frozen["roof_draft_design_basis"]["unresolved"]
+        for plane in frozen["ancillary_geometry"]["roof_planes"]:
+            props = plane["properties"]
+            assert props["draft_design"]["construction_release"] is False
+            assert props["structure_layout"]["members"]
+            assert props["drainage_hydraulics"]["conveyance"]["run_paths"]
+        for key in ("structure_layout", "drainage_hydraulics", "draft_design"):
+            damaged = deepcopy(frozen)
+            del damaged["ancillary_geometry"]["roof_planes"][0]["properties"][key]
+            with pytest.raises(ValueError):
+                without_verified_eave_drainage(damaged)
+        altered = deepcopy(frozen)
+        altered["ancillary_geometry"]["roof_planes"][0]["properties"]["draft_design"]["basis"]["wind_uplift_kpa"] = 0
+        with pytest.raises(ValueError):
+            without_verified_eave_drainage(altered)
 
 
 def test_muji_dimensions_are_limited_by_program_and_site() -> None:
@@ -1164,6 +1229,22 @@ def test_muji_draft_requires_opt_in_and_preserves_declared_road() -> None:
     config["muji_preliminary"]["payable"] = True
     with pytest.raises(ValueError, match="preliminary review only"):
         frozen_defaults(spec)
+
+
+def test_hip_fixed_frame_states_its_draft_road_and_never_replaces_a_declared_one() -> None:
+    from app.services.brief_materialization import _site_design_intent
+
+    pilot = {"archetype_id": "SC-2F-HIP", "catalog_version": "1.0.1", "frame_study": "fixed-frame-1217-v1"}
+    spec = {"brief_configuration": {"pilot_layout": pilot}}
+    road, = _site_design_intent(spec, 16, 22)["road_frontage"]
+    assert (road["road_width_m"], road["source_status"]) == (6.0, "derived_preliminary")
+    assert "SURVEY PENDING" in road["road_name"]
+    road, = _site_design_intent({**spec, "site": {"road_width_m": {"value": 8.5}}}, 16, 22)["road_frontage"]
+    assert (road["road_width_m"], road["source_status"]) == (8.5, "user_provided")
+    # An unreadable declared width stays a question instead of becoming the assumption.
+    assert "road_frontage" not in _site_design_intent({**spec, "site": {"road_width_m": {"value": 0}}}, 16, 22)
+    pilot["frame_study"] = None
+    assert "road_frontage" not in _site_design_intent(spec, 16, 22)
 
 
 def test_muji_review_depth_preserves_history_and_selection() -> None:
@@ -1470,8 +1551,8 @@ async def test_room_swap_recalculates_the_house_and_swaps_back(
     family, hand = case.split("-")
     hip, mirror = family == "hip", hand == "right"
     pair, invalid, reason = (
-        (("BED-02", "BED-03"), ("LIV-01", "BED-02"), "different floors") if hip
-        else (("LIV-01", "DIN-01"), ("DIN-01", "BED-02"), "private room")
+        (("BED-02", "BED-03"), ("LIV-01", "BED-02"), "อยู่คนละชั้น") if hip
+        else (("LIV-01", "DIN-01"), ("DIN-01", "BED-02"), "ไม่ผ่านห้องส่วนตัว")
     )
     project = await project_factory(name="Room swap " + case)
     base = f"/api/v1/projects/{project['id']}"
@@ -1502,14 +1583,72 @@ async def test_room_swap_recalculates_the_house_and_swaps_back(
             # Two people press save at the same moment. Exactly one revision may follow.
             answers = await asyncio.gather(*(call("POST", path, json=draft) for _ in range(2)))
             response, loser = sorted(answers, key=lambda r: r.status_code)
-            assert loser.status_code == 409, loser.text
+            # The late request either meets the work in progress or reads the finished revision.
+            assert loser.status_code == 409 or [loser.json()[k] for k in ("spec_id", "design_run_id")] == [
+                response.json()[k] for k in ("spec_id", "design_run_id")], loser.text
         else:
             response = await call("POST", path, json=draft)
         assert response.status_code == 201, response.text
         result = response.json()
+        promotion = result["promotion"]
+        if promotion["status"] != "held":
+            checked = await call("GET", f"{base}/specs/{result['spec_id']}/layout-promotion")
+            assert checked.status_code == 200, checked.text
+            promotion = checked.json()
+        if promotion["status"] != "promoted":
+            import hashlib
+            import json
+            import os
+            import re
+            from pathlib import Path
+
+            if os.getenv("GITHUB_ACTIONS") == "true" and os.getenv("RF05_VIEWER_EVIDENCE") == "1":
+                directory = Path(pytestconfig.getoption("xmlpath")).resolve().parent
+                # Persist only known diagnostics, fixture identifiers and signatures.
+                markers = (
+                    "A-12", "power", "lighting", "xyz", "preview", "Viewer pipes", "roof component",
+                    "inventory", "Duplicate sheet", "sheet identity", "unresolved source", "newly fails",
+                    "document batch", "not issued", "no CAD", "issued documents", "not compared",
+                    "changed", "opens into", "clashes", "gap", "height", "wall", "door swing",
+                    "light", "control path", "switch", "coordinates", "terminal", "route",
+                    "measured", "conflict", "price", "circuit", "panel", "beam", "not pass",
+                    "KeyError", "TypeError", "ValueError", "IntegrityError", "AttributeError",
+                    "AssertionError", "RuntimeError", "MissingGreenlet", "StatementError",
+                )
+
+                def signature(finding):
+                    from app.services.exports import DOCUMENT_GENERATORS
+
+                    text = str(finding)
+                    missing = [code for code in DOCUMENT_GENERATORS
+                               if text in (f"{code} was not issued", f"missing export {code}")]
+                    return {"hash": hashlib.sha256(text.encode()).hexdigest()[:12],
+                            "missing_documents": missing,
+                            "tags": [m for m in markers if m.lower() in text.lower()],
+                            "items": re.findall(r"\b(?:SW-C-|VENT-|CW-|ST-|A[234]-|E1-)\d+(?:-\d+)?\b", text)}
+
+                report = {
+                    "case": case, "spec": result["spec_id"], "run": result["design_run_id"],
+                    "status": promotion["status"], "gate_status": promotion.get("gate_status"),
+                    "gates": [{"code": row["code"], "status": row["status"],
+                               "findings": [signature(p) for p in row["problems"]]} for row in promotion["gates"]],
+                }
+                stem = f"held-{case}-{source['version']}"
+                (directory / f"{stem}.json").write_text(json.dumps(report), encoding="utf8")
+                if result.get("design_run_id") and promotion["status"] == "held":
+                    from app.services.package_bundles import _load_export_map
+
+                    issued = await _load_export_map(test_session, UUID(result["design_run_id"]))
+                    for code, ext in (("A-12", "pdf"), ("FLR-PLAN-DXF", "zip"), ("FLR-PLAN-PDF", "pdf")):
+                        if code in issued:
+                            (directory / f"draft-{case}-{source['version']}-{code}.{ext}").write_bytes(
+                                bytes(issued[code].content))
         assert result["run_status"] == "completed", result
+        assert result["promotion"]["status"] != "held", result["promotion"]
+        assert promotion["status"] == "promoted", promotion
         assert result["version"] == source["version"] + 1 and result["source_spec_id"] == source["id"]
         saved = (await call("GET", f"{base}/specs/{result['spec_id']}")).json()
+        assert saved["is_latest"]
         approved = saved["spec_json"]["brief_configuration"]["approved_layout"]
         assert approved["source_run_id"] == run_id and approved["draft_id"] == draft["draft_id"]
         run = (await call("GET", f"/api/v1/design-runs/{result['design_run_id']}")).json()
@@ -1537,6 +1676,7 @@ async def test_room_swap_recalculates_the_house_and_swaps_back(
             values = [wall[k] for k in ("start_x_m", "start_y_m", "end_x_m", "end_y_m")]
             values += [op[k] for k in ("position_along_wall_m", "width_m", "height_m", "sill_height_m")]
             openings.append([op["opening_type"], str(op["opening_subtype"]),
+                             str(op["swing_direction"]), str(op["swing_side"]),
                              *(None if v is None else round(float(v), 4) for v in values)])
         ancillary = geometry["ancillary_geometry"]
         columns = [[round(float(c[k]), 4) for k in ("x_m", "y_m")] for c in ancillary["columns_v2"]]
@@ -1579,9 +1719,9 @@ async def test_room_swap_recalculates_the_house_and_swaps_back(
     assert wrong.status_code == 409 and wrong.json()["detail"]["code"] == "LAYOUT_DRAFT_MISMATCH", wrong.text
     assert await rooms() == before
 
-    body, draft, second, second_run, _ = await commit(first, first_run["id"], pair, repeat=True)
+    body, draft, second, second_run, second_boq = await commit(first, first_run["id"], pair, repeat=True)
     # The inner MUJI bay has borrowed light only. The reviewer must see that before accepting.
-    for note in ("no window to the open air", "front door opens straight into"):
+    for note in ("ไม่มีหน้าต่างออกสู่ภายนอก", "ประตูหน้าบ้านเปิดเข้าห้องนี้"):
         assert any(note in text for text in body["warnings"]) is not hip
     source_axes = axes(first)
     assert axes(second) == {
@@ -1589,22 +1729,23 @@ async def test_room_swap_recalculates_the_house_and_swaps_back(
     assert shell(second_run) == shell(first_run)
     assert {c: r["room_type"] for c, r in (await rooms()).items()} == {
         c: r["room_type"] for c, r in before.items()}
-    stale = await call("POST", f"{base}/specs/{first_id}/layout-commit", json=draft)
+    # Sending the finished request again answers with the same revision and creates nothing.
+    again = await call("POST", f"{base}/specs/{first_id}/layout-commit", json=draft)
+    assert again.status_code == 201, again.text
+    assert (again.json()["spec_id"], again.json()["design_run_id"]) == (second["id"], second_run["id"])
+    stale = await call("POST", f"{base}/specs/{first_id}/layout-preview",
+                       json={"swap": list(pair), "source_run_id": first_run["id"]})
     assert stale.status_code == 409, stale.text
     unpinned = await call("POST", f"{base}/specs/{second['id']}/layout-preview", json={})
     assert unpinned.status_code == 409, unpinned.text
-    canvas = await call("GET", f"{base}/canvas-data", params={"run_id": second_run["id"]})
-    assert canvas.status_code == 200, canvas.text
     swapped = f"{family}swap-{hand}"
-    await record_viewer_input(
-        async_client, auth_headers_fixture, pytestconfig, project["id"], second_run["id"], second["id"],
-        swapped, canvas.json())
     after = await rooms()
     _, _, third, third_run, third_boq = await commit(second, second_run["id"], pair)
     # Every output of each version agrees, and the old versions still reproduce their own plans.
     ledgers = {}
-    for name, run, listed in (
-        (case, first_run, before), (swapped, second_run, after), (f"{family}back-{hand}", third_run, await rooms()),
+    for name, run, spec, listed in (
+        (case, first_run, first, before), (swapped, second_run, second, after),
+        (f"{family}back-{hand}", third_run, third, await rooms()),
     ):
         # A slow runner can outlast one access token, so each version starts with a new one.
         # Update the shared headers in place because the project cleanup uses them too.
@@ -1612,18 +1753,28 @@ async def test_room_swap_recalculates_the_house_and_swaps_back(
         auth_headers_fixture["Authorization"] = f"Bearer {token}"
         ledgers[name] = await check_run_outputs(
             async_client, auth_headers_fixture, pytestconfig, test_session, project["id"], run, name, listed, pair)
+        # The viewer photographs the same three runs that the outputs above were read from.
+        canvas = await call("GET", f"{base}/canvas-data", params={"run_id": run["id"]})
+        assert canvas.status_code == 200, canvas.text
+        await record_viewer_input(
+            async_client, auth_headers_fixture, pytestconfig, project["id"], run["id"], spec["id"], name, canvas.json())
     assert not (failed := {name: failures(ledger) for name, ledger in ledgers.items() if failures(ledger)}), failed
 
     async def panel(run):
         results = (await call("GET", f"/api/v1/design-runs/{run['id']}/calc-results")).json()
         source, = [r["output_data"]["service_panel_placement"] for r in results if r["discipline"] == "electrical"]
-        # Only a chosen cabinet gives a height. HIP may still wait for that choice.
+        # Both fixed pilots require a cabinet envelope bound to the same host and panel reference.
         height = (source.get("placement_review") or {}).get("mounting_center_above_floor_m")
-        assert source.get("mounting_height_m") == height and (height is not None or hip)
+        assert height is not None and source.get("mounting_height_m") == height
         assert source["mounting_height_status"] == ("needs_data" if height is None else "derived_preliminary")
         return [source.get(key) for key in ("x_m", "y_m", "wall_inward_normal_xy", "mounting_height_m")]
 
     assert await panel(first_run) == await panel(second_run) == await panel(third_run)
+    from app.services.structure_review import frame_changes, member_changes
+
+    frames = [run["input_snapshot"]["architecture_geometry"] for run in (first_run, second_run, third_run)]
+    assert frame_changes(frames[0], frames[1]) == []
+    assert member_changes(frames[0], frames[2]) == []
     # A region chosen for the source run also prices and founds the swapped run.
     owner = UUID(project["owner_id"])
     ids = {"project_id": UUID(project["id"]), "spec_id": UUID(third["id"]), "user_id": owner}
@@ -1634,6 +1785,11 @@ async def test_room_swap_recalculates_the_house_and_swaps_back(
     assert axes(third) == source_axes and shell(third_run) == shell(first_run)
     assert third_boq["item_count"] == first_boq["item_count"]
     assert float(third_boq["grand_total_thb"]) == pytest.approx(float(first_boq["grand_total_thb"]), abs=0.01)
+    from app.services.price_review import compare_prices
+
+    changes = [compare_prices(first_boq["items"], boq["items"]) for boq in (second_boq, third_boq)]
+    # One price book covers the three versions, so only quantities may move the total.
+    assert [change["price_thb"] for change in changes] == [0, 0] and changes[1]["quantity_thb"] == 0
     assert len({first_run["id"], second_run["id"], third_run["id"]}) == 3
     for source in (first, second):
         kept = (await call("GET", f"{base}/specs/{source['id']}")).json()

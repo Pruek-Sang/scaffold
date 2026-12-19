@@ -5,6 +5,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type ReactNode,
 } from "react";
 import { Canvas, useThree } from "@react-three/fiber";
@@ -21,6 +22,15 @@ import {
   type Options,
 } from "./model";
 import { exteriorBounds, houseCamera, views, type View } from "./camera";
+import {
+  applyClay,
+  buildCatalog,
+  clearView,
+  disposeCatalog,
+  reflect,
+  skyLight,
+  type CatalogHouse,
+} from "./catalog";
 import { filterSectionHits, type Scene, type WallMode } from "./scene";
 import "./viewer.css";
 
@@ -48,8 +58,12 @@ function Orbit({
   opts,
   reset,
   pick,
+  catalog,
+  presented,
 }: {
   root: THREE.Group;
+  catalog: CatalogHouse | null;
+  presented: boolean;
   box: THREE.Box3;
   side: Scene["parking_side"];
   view: View;
@@ -61,15 +75,27 @@ function Orbit({
   useLayoutEffect(() => {
     gl.localClippingEnabled = true;
     if (!size.width || !size.height) return;
-    const fov = (camera as THREE.PerspectiveCamera).fov;
-    const { target, position, distance } = houseCamera(
-      box,
-      side,
-      view,
-      size.width / size.height,
-      fov,
-      root.userData.archetype,
-    );
+    const lens = camera as THREE.PerspectiveCamera;
+    const aspect = size.width / size.height;
+    const photo = view === "cover" ? catalog?.camera : undefined;
+    // Same standpoint and field of view as the catalogue photograph. A narrow
+    // window steps back instead of stretching the lens.
+    const half = photo ? Math.min(0.4, photo.spread / aspect) : 0;
+    const fov = photo ? THREE.MathUtils.radToDeg(2 * Math.atan(half)) : 30;
+    lens.fov = fov;
+    lens.updateProjectionMatrix();
+    const { target, position, distance } = photo
+      ? {
+          target: photo.target,
+          position: photo.target
+            .clone()
+            .addScaledVector(
+              photo.eye.clone().sub(photo.target),
+              photo.spread / aspect / half,
+            ),
+          distance: photo.eye.distanceTo(photo.target),
+        }
+      : houseCamera(box, side, view, aspect, fov, root.userData.archetype);
     camera.up.set(0, 0, 1);
     camera.position.copy(position);
     const controls = new OrbitControls(camera, gl.domElement);
@@ -78,6 +104,8 @@ function Orbit({
     controls.minDistance = 0.2;
     controls.maxDistance = distance * 5;
     const redraw = () => {
+      if (catalog && clearView(catalog.root, camera.position))
+        gl.shadowMap.needsUpdate = true;
       gl.domElement.dataset.camera = JSON.stringify({
         view,
         fov,
@@ -96,6 +124,7 @@ function Orbit({
     };
   }, [
     root,
+    catalog,
     box,
     side,
     view,
@@ -106,10 +135,49 @@ function Orbit({
     size.width,
     reset,
   ]);
+  // The sun stands still. Draw its shadows again only when the model changes,
+  // not for every step of the visitor.
   useLayoutEffect(() => {
     applyView(root, opts);
+    gl.shadowMap.autoUpdate = false;
+    gl.shadowMap.needsUpdate = true;
     invalidate();
-  }, [root, opts, invalidate]);
+  }, [root, opts, catalog, presented, gl, invalidate]);
+  useLayoutEffect(() => {
+    if (!catalog || !presented) return;
+    const light = skyLight(gl);
+    const before = { tone: gl.toneMapping, exposure: gl.toneMappingExposure };
+    reflect(catalog.root, light.texture);
+    gl.toneMapping = THREE.NeutralToneMapping;
+    gl.toneMappingExposure = 1;
+    invalidate();
+    return () => {
+      reflect(catalog.root, null);
+      gl.toneMapping = before.tone;
+      gl.toneMappingExposure = before.exposure;
+      light.dispose();
+      invalidate();
+    };
+  }, [catalog, presented, gl, invalidate]);
+  useLayoutEffect(() => {
+    if (catalog) applyClay(catalog.root, !!opts.neutral);
+    invalidate();
+  }, [catalog, opts.neutral, invalidate]);
+  if (catalog && presented)
+    return (
+      <primitive
+        object={catalog.root}
+        onClick={(ev: import("@react-three/fiber").ThreeEvent<MouseEvent>) => {
+          if (ev.delta > 4) return;
+          ev.stopPropagation();
+          pick(
+            ev.object.name
+              ? { id: "ภาพตกแต่ง", category: ev.object.name }
+              : null,
+          );
+        }}
+      />
+    );
   return (
     <primitive
       object={root}
@@ -197,6 +265,32 @@ function Plan({ s, id }: { s: Scene; id: string }) {
     </aside>
   );
 }
+/**
+ * Hands the scene to the canvas without rendering the canvas element again. Each render
+ * of that element asks for a picture of its own, so every change was drawn twice.
+ */
+function createFeed() {
+  let content: ReactNode = null;
+  const listeners = new Set<() => void>();
+  return {
+    get: () => content,
+    set(next: ReactNode) {
+      content = next;
+      listeners.forEach((notify) => notify());
+    },
+    listen(notify: () => void) {
+      listeners.add(notify);
+      return () => {
+        listeners.delete(notify);
+      };
+    },
+  };
+}
+
+function Live({ feed }: { feed: ReturnType<typeof createFeed> }) {
+  return useSyncExternalStore(feed.listen, feed.get);
+}
+
 const walls: [WallMode, string][] = [
   ["up", "เต็ม"],
   ["cutaway", "ตัดชั้น"],
@@ -213,6 +307,16 @@ export default function Viewer({
   const dialog = useRef<HTMLDialogElement>(null);
   const root = useMemo(() => buildModel(s), [s]);
   const bounds = useMemo(() => exteriorBounds(s), [s]);
+  const catalog = useMemo(
+    () => buildCatalog(s, bounds.getCenter(new THREE.Vector3())),
+    [s, bounds],
+  );
+  // Views frame the presentation house and the coordination model together, so
+  // switching between them never moves the visitor.
+  const frame = useMemo(
+    () => (catalog ? bounds.clone().union(catalog.box) : bounds),
+    [bounds, catalog],
+  );
   const sun = useMemo(() => {
     const target = new THREE.Object3D();
     bounds.getCenter(target.position);
@@ -225,6 +329,17 @@ export default function Viewer({
       );
     return { target, radius, position };
   }, [bounds, s.parking_side]);
+  const daylight = useMemo(() => {
+    if (!catalog) return null;
+    const target = new THREE.Object3D();
+    catalog.box.getCenter(target.position);
+    const radius =
+      catalog.box.getBoundingSphere(new THREE.Sphere()).radius * 1.25;
+    const position = target.position
+      .clone()
+      .addScaledVector(catalog.sun, radius * 2);
+    return { target, radius, position };
+  }, [catalog]);
   const [view, setView] = useState<View>("cover");
   const [floor, setFloor] = useState(s.storeys[0]!);
   const [wall, setWall] = useState<WallMode>("up");
@@ -237,25 +352,107 @@ export default function Viewer({
     sanitary: false,
     foundation: false,
     neutral: false,
+    look: true,
   });
   const [selected, pick] = useState<PickedElement | null>(null);
   const selectedFloor = s.storeys.find((f) => f.id === selected?.floor_id);
   const [reset, setReset] = useState(0);
   const [progress, setProgress] = useState("");
+  const [feed] = useState(createFeed);
   useEffect(() => {
     const el = dialog.current!;
     el.showModal();
     return () => {
       el.close();
       disposeModel(root);
+      if (catalog) disposeCatalog(catalog.root);
     };
-  }, [root]);
+  }, [root, catalog]);
   const pending = [...s.layers.power, ...s.layers.lighting].filter(
     (d) => d.z_m == null,
   ).length;
   const opts = useMemo(
     () => ({ ...layers, wall, section, cut, level: floor.elevation_m }),
     [layers, wall, section, cut, floor],
+  );
+  // Any technical layer, cut or ghosting returns to the coordination model.
+  const presented =
+    !!catalog &&
+    layers.look &&
+    layers.roof &&
+    wall === "up" &&
+    !section &&
+    !layers.power &&
+    !layers.lighting &&
+    !layers.sanitary &&
+    !layers.foundation;
+  const light = presented && daylight ? daylight : sun;
+  const content = (
+    <>
+      <hemisphereLight
+        args={
+          presented ? ["#fafafa", "#d8d7d2", 1] : ["#f3f7ff", "#e8d9c7", 1.42]
+        }
+        position={[0, 0, 10]}
+      />
+      <primitive object={light.target} />
+      <directionalLight
+        key={presented ? "daylight" : "review"}
+        castShadow
+        color={presented ? "#fff5e8" : "#fff1dd"}
+        position={light.position}
+        target={light.target}
+        intensity={presented ? 2.3 : 2.6}
+        shadow-mapSize={[2048, 2048]}
+        shadow-camera-left={-light.radius}
+        shadow-camera-right={light.radius}
+        shadow-camera-top={light.radius}
+        shadow-camera-bottom={-light.radius}
+        shadow-camera-far={light.radius * 5}
+        shadow-normalBias={0.012}
+        shadow-bias={-0.00015}
+      />
+      {!presented && !layers.foundation && !section && wall === "up" && (
+        <mesh
+          receiveShadow
+          position={[
+            sun.target.position.x,
+            sun.target.position.y,
+            bounds.min.z - 0.003,
+          ]}
+          raycast={() => {}}
+        >
+          <planeGeometry args={[sun.radius * 5, sun.radius * 5]} />
+          <shadowMaterial opacity={0.2} transparent depthWrite={false} />
+        </mesh>
+      )}
+      <Orbit
+        root={root}
+        catalog={catalog}
+        presented={presented}
+        box={frame}
+        side={s.parking_side}
+        view={view}
+        opts={opts}
+        reset={reset}
+        pick={pick}
+      />
+    </>
+  );
+  useLayoutEffect(() => feed.set(content));
+  const canvas = useMemo(
+    () => (
+      <Canvas
+        frameloop="demand"
+        shadows="soft"
+        dpr={[1, 2]}
+        gl={{ antialias: true }}
+        camera={{ fov: 30, near: 0.03, far: 2000 }}
+      >
+        <Live feed={feed} />
+      </Canvas>
+    ),
+    [feed],
   );
   return (
     <dialog
@@ -300,63 +497,7 @@ export default function Viewer({
           </button>
         </header>
         <div className="bim-stage" data-testid="bim-stage">
-          <RenderGuard>
-            <Canvas
-              frameloop="demand"
-              shadows="soft"
-              dpr={[1, 2]}
-              gl={{ antialias: true }}
-              camera={{ fov: 30, near: 0.03, far: 2000 }}
-            >
-              <hemisphereLight
-                args={["#f3f7ff", "#e8d9c7", 1.42]}
-                position={[0, 0, 10]}
-              />
-              <primitive object={sun.target} />
-              <directionalLight
-                castShadow
-                color="#fff1dd"
-                position={sun.position}
-                target={sun.target}
-                intensity={2.6}
-                shadow-mapSize={[2048, 2048]}
-                shadow-camera-left={-sun.radius}
-                shadow-camera-right={sun.radius}
-                shadow-camera-top={sun.radius}
-                shadow-camera-bottom={-sun.radius}
-                shadow-camera-far={sun.radius * 5}
-                shadow-normalBias={0.012}
-                shadow-bias={-0.00015}
-              />
-              {!layers.foundation && !section && wall === "up" && (
-                <mesh
-                  receiveShadow
-                  position={[
-                    sun.target.position.x,
-                    sun.target.position.y,
-                    bounds.min.z - 0.003,
-                  ]}
-                  raycast={() => {}}
-                >
-                  <planeGeometry args={[sun.radius * 5, sun.radius * 5]} />
-                  <shadowMaterial
-                    opacity={0.2}
-                    transparent
-                    depthWrite={false}
-                  />
-                </mesh>
-              )}
-              <Orbit
-                root={root}
-                box={bounds}
-                side={s.parking_side}
-                view={view}
-                opts={opts}
-                reset={reset}
-                pick={pick}
-              />
-            </Canvas>
-          </RenderGuard>
+          <RenderGuard>{canvas}</RenderGuard>
           <div className="bim-note">
             {selected
               ? [
@@ -392,6 +533,26 @@ export default function Viewer({
             />
             ตรวจรูปทรงด้วยสีพื้น
           </label>
+          {catalog && (
+            <label>
+              <input
+                type="checkbox"
+                data-layer="look"
+                checked={layers.look}
+                onChange={() => {
+                  pick(null);
+                  set({ ...layers, look: !layers.look });
+                }}
+              />
+              บ้านเสมือนจริงตาม Catalog
+            </label>
+          )}
+          {presented && (
+            <small className="bim-look">
+              ภาพตกแต่งเพื่อดูหน้าตาบ้าน สัดส่วนต่างจากแบบได้
+              ใช้วัดระยะหรือถอดปริมาณไม่ได้ ปิดตัวเลือกนี้เพื่อดูแบบประสานงาน
+            </small>
+          )}
           <h3>ผนังและชั้น</h3>
           <div className="wall-buttons">
             {walls.map(([v, label]) => (

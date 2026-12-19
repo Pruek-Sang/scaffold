@@ -659,9 +659,11 @@ def _architecture_contract(
                 source_path="drawing_set.composition.floors[*].openings",
             )
         )
+    from app.services.calculators.roof_draft_design import read_draft_design
     from app.services.calculators.roof_frame_analysis import validate_roof_frame_analysis
 
     roof_gap_codes: set[str] = set()
+    roof_reviews: list[str] = []
     for item in _rows(roof.get("planes")):
         plane = dict(item)
         props = _mapping(plane.get("properties"))
@@ -670,6 +672,16 @@ def _architecture_contract(
                   if {"joint_assessment", "multiport_qualification_catalog"} & analysis.keys() else None)
         roof_gap_codes.update(plane_roof_gap_codes(plane, props.get("gaps") or (), report))
         roof_gap_codes.update(str(code) for code in _mapping(props.get("edge_trim")).get("gaps") or ())
+        design = read_draft_design(plane)
+        if design is not None:
+            roof_reviews.extend(design["review"])
+    if roof_reviews:
+        # The draft answers the drawing inputs. It does not answer these engineering reviews.
+        gaps.append(EngineeringGap(
+            code="ROOF_DRAFT_DESIGN_ENGINEER_REVIEW", discipline="structural", severity="warning",
+            message="Preliminary roof design; engineer review: " + "; ".join(dict.fromkeys(roof_reviews)) + ".",
+            source_path="drawing_set.composition.roof.planes[*].properties.draft_design",
+        ))
     if len(_rows(roof.get("planes"))) > 1:
         # Multi-level sources retain every disclosure; enlarge their shared
         # coordination sheets instead of shrinking text or dropping surfaces.
@@ -680,6 +692,9 @@ def _architecture_contract(
             drawing_zone_width_mm=1169., drawing_zone_height_mm=754.))
             if sheet.model_kind in {"roof_plan", "building_elevations", "building_section"} else sheet
             for sheet in sheets]
+    elif hip_policy := hip_rainwater_viewport_policy(roof.get("planes")):
+        sheets = [replace(sheet, scale="1:100", viewport_policy=hip_policy)
+                  if sheet.model_kind == "roof_plan" else sheet for sheet in sheets]
     if roof_gap_codes:
         known_messages = {
             "ROOF_FOOTPRINT_ENVELOPE_NEEDS_ENGINEER_INPUT": "Roof footprint is a preliminary envelope, not a verified roof boundary.",
@@ -1474,6 +1489,24 @@ def _sanitary_floor_coordination_bounds(
         min(point[1] for point in points),
         max(point[0] for point in points),
         max(point[1] for point in points),
+    )
+
+
+def hip_rainwater_viewport_policy(planes: object) -> CadViewportPolicy | None:
+    """Use the same sheet for the source view and its A-301 discipline copy."""
+    from app.services.calculators.roof_geometry import DECLARED_HIP_SOLVER_ID
+
+    if not isinstance(planes, list) or len(planes) != 1:
+        return None
+    props = _mapping(_mapping(planes[0]).get("properties"))
+    layout = _mapping(props.get("drainage_layout"))
+    if (_mapping(props.get("solved_geometry")).get("solver_id") != DECLARED_HIP_SOLVER_ID
+            or len(_rows(layout.get("outlets"))) != 6 or len(_rows(layout.get("gutters"))) != 6
+            or not _mapping(props.get("drainage_hydraulics")).get("conveyance")):
+        return None
+    return CadViewportPolicy(
+        paper_format="A1", preferred_scale=100, allowed_scales=(100,), allowed_twists_deg=(0,),
+        oversize_fallback="hip_six_eave_schedule", drawing_zone_width_mm=821., drawing_zone_height_mm=507.,
     )
 
 

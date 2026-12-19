@@ -54,6 +54,7 @@ from app.services.generators.pdf_design_system import (
     short_audit_ref,
 )
 from app.services.generators.pdf_fonts import get_pdf_font_name
+from app.services.generators.panel_review_notes import panel_swing_warning
 from app.services.generators.power_annotation_layout import Bounds, ink_conflicts
 
 logger = logging.getLogger("scaffold.generators.receptacle_plan_pdf")
@@ -80,8 +81,14 @@ def _place_short_tag(
     half_w = canvas.stringWidth(tag, _font(bold=True), font_size) / 2.0 + 1.0
     h_above = font_size * 0.95
     h_below = font_size * 0.30
-    for dx, dy in product((0, 6, -6, 10, -10, 15, -15), (-5.5, 5.5, -8.5, 8.5, -12, 12)):
-        tx, ty = x + dx * mm, y + dy * mm
+    # Search from the symbol outwards. Centre offsets refer to the ink, not
+    # the baseline. Horizontal positions keep tags clear of vertical walls.
+    offsets = product((0, 6, -6, 9, -9, 13, -13, 17, -17, 22, -22),
+                      (0, -6, 6, -9, 9, -13, 13, -17, 17, -22, 22))
+    for dx, dy in sorted(offsets, key=lambda p: math.hypot(*p)):
+        if dx == dy == 0:
+            continue
+        tx, ty = x + dx * mm, y + dy * mm - (h_above - h_below) / 2
         bounds = (tx - half_w, ty - h_below, tx + half_w, ty + h_above)
         if (
             left <= bounds[0]
@@ -92,9 +99,7 @@ def _place_short_tag(
         ):
             occupied.append(bounds)
             return tx, ty
-    tx, ty = x, y - 5.5 * mm
-    occupied.append((tx - half_w, ty - h_below, tx + half_w, ty + h_above))
-    return tx, ty
+    raise ValueError(f"E4 has no readable position for {tag} at the issued scale")
 
 
 def _wall_length_m(w: WallSegment) -> float:
@@ -335,6 +340,7 @@ class ReceptaclePlanGenerator(BaseGenerator):
         comp_floor: DXFFloorInput | None,
         heights_pending: bool,
         typo: SheetTypography,
+        panel_notes: tuple[str, ...] = (),
     ) -> None:
         px, py_bot, pw, ph = panel_rect
         heading = "ตารางรายการเต้ารับ (RECEPTACLE SCHEDULE)"
@@ -350,6 +356,8 @@ class ReceptaclePlanGenerator(BaseGenerator):
             "GFCI = เต้ารับป้องกันไฟดูดพื้นที่เปียก (ห้องน้ำ/ครัว)",
             "Panel = ตู้ควบคุมไฟฟ้า (Distribution Panel)",
         ]
+        if panel_notes:
+            notes[-1:] = panel_notes
         if comp_floor is not None and heights_pending:
             notes.append("ความสูงเหนือพื้นสำเร็จ (mm) รอยืนยัน · Mounting height pending")
         line_count = sum(len(simpleSplit(f"• {note}", font, fs, pw - 4)) for note in notes)
@@ -543,6 +551,9 @@ class ReceptaclePlanGenerator(BaseGenerator):
         panel_y: float | None = None
         elec_data = input_data.calc_results.get("electrical", {})
         panel_label = "Panel"
+        panel_notes: tuple[str, ...] = ()
+        warning = None
+        screen = None
         if isinstance(elec_data, dict):
             source_panel = elec_data.get("service_panel_placement")
             if isinstance(source_panel, dict) and comp_floor is not None:
@@ -552,6 +563,15 @@ class ReceptaclePlanGenerator(BaseGenerator):
                 if len(panels) == 1:
                     panel_device = panels[0]
                     panel_label = panel_device.label or panel_label
+                    warning = panel_swing_warning(source_panel)
+                    if warning:
+                        if (panel_label != source_panel["panel_id"]
+                                or comp_floor.floor_number != source_panel["floor_number"]
+                                or panel_device.host_wall_segment_id != source_panel["host_wall_segment_id"]
+                                or math.dist((panel_device.x_mm, panel_device.y_mm),
+                                             (source_panel["x_m"] * MM_PER_M, source_panel["y_m"] * MM_PER_M)) > .1):
+                            raise ValueError("E4 panel device differs from the reviewed panel")
+                        screen = source_panel["placement_review"]
                     panel_x, panel_y = panel_device.x_mm / MM_PER_M, panel_device.y_mm / MM_PER_M
             panel = elec_data.get("panel_location", {}) if not source_panel else {}
             if isinstance(panel, dict) and "x_m" in panel and "y_m" in panel:
@@ -574,8 +594,58 @@ class ReceptaclePlanGenerator(BaseGenerator):
             panel_x = min_x + 0.35
             panel_y = min_y + 0.35
 
+        occupied: list[Bounds] = []
+        if comp_floor is not None:
+            for sx, sy, ex, ey, _ in wall_segments_m:
+                x1, y1 = _to_pdf(sx, sy)
+                x2, y2 = _to_pdf(ex, ey)
+                occupied.append((min(x1, x2), min(y1, y2), max(x1, x2), max(y1, y2)))
+
+        zones: list[Polygon] = []
         panel_pdf = None
-        if panel_x is not None and panel_y is not None and (comp_floor is None or (panel_in_plan and sheet_index == 1)):
+        if screen and warning and panel_in_plan:
+            c.saveState()
+            for key, colour in (("working_xy_m", (1., .89, .69)), ("cabinet_xy_m", (.69, .24, .08))):
+                outline = Polygon([_to_pdf(*p) for p in screen[key]])
+                zones.append(outline)
+                occupied.append(outline.bounds)
+                path = c.beginPath()
+                points = list(outline.exterior.coords)
+                path.moveTo(*points[0])
+                for point in points[1:-1]:
+                    path.lineTo(*point)
+                path.close()
+                c.setFillColorRGB(*colour)
+                c.setStrokeColorRGB(.50, .18, .04)
+                c.setDash([2, 1] if key == "working_xy_m" else [])
+                c.setLineWidth(.55)
+                c.drawPath(path, fill=1, stroke=1)
+            c.restoreState()
+            # On the entry wall, keep the full label below the plan so it
+            # cannot conceal the cabinet, the swept leaf or the work zone.
+            cabinet_left, cabinet_bottom, cabinet_right, _ = zones[1].bounds
+            mid = (cabinet_left + cabinet_right) / 2
+            label_y = origin_y - 9 * mm
+            if label_y >= draw_bottom + 2 * mm and cabinet_bottom - origin_y < 20 * mm:
+                c.saveState()
+                c.setFont(_font(bold=True), typo.min_label)
+                c.setFillColorRGB(.50, .18, .04)
+                c.setStrokeColorRGB(.50, .18, .04)
+                c.setLineWidth(.45)
+                c.line(mid, cabinet_bottom, mid, label_y + 4 * mm)
+                c.drawCentredString(mid, label_y, panel_label)
+                c.restoreState()
+                occupied.append((mid - 6 * mm, label_y - mm, mid + 6 * mm, label_y + 4 * mm))
+                occupied.append((mid - .3 * mm, label_y + 4 * mm, mid + .3 * mm, cabinet_bottom))
+            work = screen["working_xy_m"]
+            width, depth = math.dist(work[0], work[1]), math.dist(work[1], work[2])
+            height = screen["mounting_center_above_floor_m"]
+            panel_notes = (
+                f"{warning[0]}  ·  {warning[1]}",
+                f"สีส้มอ่อน {width:.2f} x {depth:.2f} ม.  ·  กึ่งกลางตู้สูง {height:.2f} ม. จากพื้น",
+                "ตรวจตำแหน่งตู้และทิศเปิดประตูก่อนติดตั้ง",
+            )
+        elif panel_x is not None and panel_y is not None and (comp_floor is None or (panel_in_plan and sheet_index == 1)):
             panel_pdf = _to_pdf(panel_x, panel_y)
             ppx, ppy = panel_pdf
             c.setFillColorRGB(0.8, 0.3, 0.1)
@@ -596,7 +666,29 @@ class ReceptaclePlanGenerator(BaseGenerator):
             str(rm.get("id") or rm.get("name") or ""): str(rm.get("name", "Room"))
             for rm in rooms_list
         }
-        occupied: list[Bounds] = []
+        if comp_floor is not None:
+            from app.services.generators.floor_plan_pdf_generator import FloorPlanPDFGenerator
+
+            swings = FloorPlanPDFGenerator._paper_door_swings(
+                comp_floor.wall_segments, comp_floor.openings,
+                lambda point: _to_pdf(point[0] / MM_PER_M, point[1] / MM_PER_M), drawing_scale,
+            )
+            c.saveState()
+            for swing in swings.values():
+                sector = swing.clearance()
+                hit = any(sector.intersects(zone) for zone in zones)
+                if hit:
+                    c.setStrokeColorRGB(.75, .19, .10)
+                else:
+                    c.setStrokeGray(.65)
+                c.setLineWidth(1.15 if hit else .4)
+                hx, hy = swing.hinge
+                r = swing.radius
+                c.line(hx, hy, *swing.leaf_end)
+                c.arc(hx - r, hy - r, hx + r, hy + r, startAng=swing.start_angle,
+                      extent=swing.end_angle - swing.start_angle)
+                occupied.append(sector.bounds)
+            c.restoreState()
         if panel_pdf is not None:
             ppx, ppy = panel_pdf
             occupied.append((ppx - 6.0 * mm, ppy - 4.5 * mm, ppx + 6.0 * mm, ppy + 4.5 * mm))
@@ -747,10 +839,16 @@ class ReceptaclePlanGenerator(BaseGenerator):
                 c, opx, opy, tag, typo.min_label, occupied,
                 draw_left, draw_right, draw_bottom, draw_top,
             )
-            if math.hypot(tx - opx, ty - opy) > 4.5 * mm:
+            # Clip to the circle and tag edges so the leader never cuts the
+            # socket slots or the tag itself, including horizontal leaders.
+            x0, y0, x1, y1 = occupied[-1]
+            ex, ey = max(x0, min(opx, x1)), max(y0, min(opy, y1))
+            span = math.hypot(ex - opx, ey - opy)
+            radius = outlet_radii[index - 1] * mm
+            if span > radius + .5 * mm:
                 c.setStrokeColorRGB(0.35, 0.35, 0.35)
                 c.setLineWidth(0.35)
-                c.line(opx, opy, tx, ty + (1.2 * mm if ty < opy else -1.2 * mm))
+                c.line(opx + (ex - opx) * radius / span, opy + (ey - opy) * radius / span, ex, ey)
             c.setFont(_font(bold=True), typo.min_label)
             c.setFillColor(INK_PRIMARY)
             c.drawCentredString(tx, ty, tag)
@@ -761,6 +859,7 @@ class ReceptaclePlanGenerator(BaseGenerator):
             panel_rect,
             schedule_rows=schedule_rows,
             comp_floor=comp_floor,
+            panel_notes=panel_notes,
             heights_pending=not sorted_sources or any(device.mounting_height_mm is None
                                                        or not math.isfinite(device.mounting_height_mm)
                                                        for device in sorted_sources),

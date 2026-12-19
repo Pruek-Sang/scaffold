@@ -8,7 +8,7 @@ from typing import Any
 
 from reportlab.lib import colors
 from reportlab.lib.units import mm
-from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer
+from reportlab.platypus import CondPageBreak, Paragraph, SimpleDocTemplate, Spacer
 
 from app.services.generators.base import BaseGenerator, GeneratorInput, GeneratorResult
 from app.services.generators.pdf_archival import finalize_archival_pdf
@@ -194,6 +194,7 @@ class LoadCombinationGenerator(BaseGenerator):
             )
             story.append(Spacer(1, 4 * mm))
 
+            story.append(CondPageBreak(45 * mm))  # Keep the heading with its first rows.
             story.append(Paragraph("3. มาตรฐานวิศวกรรมอ้างอิง (Standards)", styles["h1"]))
             standards = [
                 [str(st).replace("NEEDS_SITE_DATA", "Site data required"), "ใช้ในโปรไฟล์การคำนวณรอบนี้ (Frozen Run Profile)"]

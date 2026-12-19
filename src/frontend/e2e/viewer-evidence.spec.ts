@@ -28,6 +28,10 @@ if (input && output) {
     "mujiswap-right",
     "hipswap-left",
     "hipswap-right",
+    "mujiback-left",
+    "mujiback-right",
+    "hipback-left",
+    "hipback-right",
   ]) {
     test(`actual Viewer3D from fixed-frame API · ${hand}`, async ({ page }) => {
       test.setTimeout(240_000);
@@ -36,7 +40,7 @@ if (input && output) {
       );
       expect(paths).toHaveLength(1);
       const file = await readFile(join(input, paths[0]!));
-      const { source, workflow, attempt, canvas, scene } = JSON.parse(
+      const { source, workflow, attempt, canvas, scene, promotion } = JSON.parse(
         file.toString(),
       );
       expect(source).toBe(process.env.GITHUB_SHA);
@@ -96,9 +100,16 @@ if (input && output) {
           return send(scene);
         if (path.endsWith("/scene.json") || path.endsWith("/canvas-data"))
           return route.abort();
+        if (path.endsWith("/layout-promotion")) return send(promotion ?? null);
         return send({ items: [], total: 0, limit: 20, offset: 0 });
       });
       const shots: Record<string, string> = {};
+      const plans: Record<string, string> = {};
+      const capturePlan = async (name: string) => {
+        const path = join(output, `${hand}-${name}.png`);
+        const png = await page.screenshot({ path });
+        plans[name] = createHash("sha256").update(png).digest("hex");
+      };
       const cameras: Record<
         string,
         {
@@ -125,7 +136,7 @@ if (input && output) {
           ),
       );
       await expect(page.getByTestId("room-swap-panel")).toBeVisible();
-      await page.screenshot({ path: join(output, `${hand}-plan-2d.png`) });
+      await capturePlan("plan-2d");
       const floors = page.getByRole("tablist").getByRole("tab");
       for (let index = 1; index < (await floors.count()); index += 1) {
         await floors.nth(index).click();
@@ -139,9 +150,7 @@ if (input && output) {
               requestAnimationFrame(() => requestAnimationFrame(() => done())),
             ),
         );
-        await page.screenshot({
-          path: join(output, `${hand}-plan-2d-floor-${index + 1}.png`),
-        });
+        await capturePlan(`plan-2d-floor-${index + 1}`);
       }
       await page
         .getByRole("button", { name: "ตรวจแบบ 3 มิติ", exact: true })
@@ -237,7 +246,20 @@ if (input && output) {
       ]) {
         await preset.selectOption(view);
         await capture(view);
-        if (view === scene.parking_side && hand.startsWith("muji")) {
+      }
+      // The catalogue look is decoration. The measured model under it must stay
+      // reachable from the same viewpoint, and carries every check below.
+      const look = dialog.locator('[data-layer="look"]');
+      await expect(look).toBeChecked();
+      await look.uncheck();
+      await capture("coordination", "overview");
+      expect(cameras.coordination).toEqual(cameras.overview);
+      {
+        if (hand.startsWith("muji")) {
+          const view = scene.parking_side as string;
+          await preset.selectOption(view);
+          expect(await settle(view)).toEqual(cameras[view]);
+          await stableFrame();
           // Project each pane centre, then exercise the web viewer's own raycast.
           // A second, uncut wall hiding a valid window must fail this check.
           const pose = cameras[view]!;
@@ -280,7 +302,11 @@ if (input && output) {
               wall: opening.wall_segment_id,
             });
           }
+          expect(picks).toHaveLength(3);
           await dialog.getByRole("button", { name: "กลับมุมเริ่มต้น" }).click();
+          await preset.selectOption("overview");
+          await settle("overview");
+          await stableFrame();
         }
       }
       await dialog.locator('[data-layer="roof"]').uncheck();
@@ -301,6 +327,7 @@ if (input && output) {
           {
             source,
             workflow,
+            attempt,
             project,
             run,
             spec: scene.lineage.spec_id,
@@ -309,7 +336,7 @@ if (input && output) {
             restored,
             cameras,
             response_sha256: createHash("sha256").update(file).digest("hex"),
-            shots,
+            shots: { ...plans, ...shots },
           },
           null,
           2,

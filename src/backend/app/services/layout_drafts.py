@@ -1,0 +1,259 @@
+"""Calculate a layout draft beside the active design, then promote it once or not at all.
+
+The live floor, room, wall and structure rows describe one revision per project. A draft
+borrows those tables only inside a transaction that puts the active rows back before it
+commits, so no reader ever sees an unfinished design.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import uuid
+from datetime import datetime, timedelta
+from typing import Any
+
+from sqlalchemy import func, or_, select, text, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core import database
+from app.models.base import SQLAlchemyBase
+from app.models.bim_core import ProjectSpec
+from app.models.layout_draft import LayoutDraft
+from app.models.run_results import DesignRun
+from app.services.layout_gates import GateContext, can_promote, evaluate_gates, gate, gate_status
+
+logger = logging.getLogger("scaffold.layout_drafts")
+
+# Parents come first. Every table here holds one live copy per project.
+GEOMETRY_TABLES = (
+    "floors", "rooms", "room_boundary_vertices", "wall_segments", "openings", "site_boundary_vertices",
+    "roof_planes", "roof_plane_boundary_vertices", "structural_grids", "columns", "footings",
+    "section_lines", "grade_beams", "stair_shafts", "riser_zones",
+)
+LEASE = timedelta(minutes=15)
+
+
+def _columns(table: str) -> list[str]:
+    return [column.name for column in SQLAlchemyBase.metadata.tables[f"bim.{table}"].columns]
+
+
+def _live(table: str) -> str:
+    scope = " AND t.design_run_id IS NULL" if "design_run_id" in _columns(table) else ""
+    return f"t.project_id = CAST(:project AS uuid){scope}"
+
+
+async def capture_geometry(db: AsyncSession, project_id: uuid.UUID) -> dict[str, str]:
+    """Read the live rows as JSON text, so no number passes through a float."""
+    await db.flush()
+    return {
+        table: await db.scalar(text(
+            f"SELECT CAST(coalesce(jsonb_agg(to_jsonb(t) ORDER BY t.id), '[]') AS text) "
+            f"FROM bim.{table} t WHERE {_live(table)}"
+        ), {"project": str(project_id)})
+        for table in GEOMETRY_TABLES
+    }
+
+
+async def apply_geometry(db: AsyncSession, project_id: uuid.UUID, geometry: dict[str, str]) -> None:
+    """Make the live rows equal to a captured set. The caller owns the transaction."""
+    if geometry.keys() != set(GEOMETRY_TABLES):
+        raise ValueError("Captured geometry does not cover every live table")
+    await db.flush()
+    # The rooms trigger would stamp a new edit time on rows that are only put back.
+    restoring = text("SELECT set_config('scaffold.restoring_geometry', :state, true)")
+    await db.execute(restoring, {"state": "on"})
+    for table in reversed(GEOMETRY_TABLES):
+        await db.execute(text(
+            f"DELETE FROM bim.{table} t WHERE {_live(table)} AND t.id NOT IN "
+            "(SELECT CAST(item ->> 'id' AS uuid) FROM jsonb_array_elements(CAST(:rows AS jsonb)) AS source(item))"
+        ), {"project": str(project_id), "rows": geometry[table]})
+    for table in GEOMETRY_TABLES:
+        names = _columns(table)
+        listed = ", ".join(f'"{name}"' for name in names)
+        updated = ", ".join(f'"{name}" = EXCLUDED."{name}"' for name in names if name != "id")
+        await db.execute(text(
+            f"INSERT INTO bim.{table} ({listed}) SELECT {listed} "
+            f"FROM jsonb_populate_recordset(CAST(NULL AS bim.{table}), CAST(:rows AS jsonb)) "
+            f"ON CONFLICT (id) DO UPDATE SET {updated}"
+        ), {"rows": geometry[table]})
+    await db.execute(restoring, {"state": "off"})
+    # Loaded rows describe the other revision now.
+    for row in list(db.sync_session.identity_map.values()):
+        if getattr(row, "__tablename__", None) in GEOMETRY_TABLES and row in db:
+            db.expunge(row)
+
+
+def source_state(spec: ProjectSpec, geometry: dict[str, str]) -> str:
+    """Identify the exact source, including an engineer's edit of a live row."""
+    payload = json.dumps([spec.spec_json, geometry], sort_keys=True, separators=(",", ":"), default=str)
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+async def find_request(db: AsyncSession, source: ProjectSpec, draft_id: uuid.UUID) -> LayoutDraft | None:
+    """Return the draft this exact request already owns. A promoted request stays answerable."""
+    rows = (await db.execute(select(LayoutDraft).where(
+        LayoutDraft.source_spec_id == source.id, LayoutDraft.draft_id == draft_id,
+    ).execution_options(populate_existing=True))).scalars().all()
+    if not rows:
+        return None
+    promoted = next((row for row in rows if row.status == "promoted"), None)
+    if promoted is not None:
+        return promoted
+    state = source_state(source, await capture_geometry(db, source.project_id))
+    return next((row for row in rows if row.source_state_sha256 == state), None)
+
+
+async def open_draft_for_spec(db: AsyncSession, spec_id: uuid.UUID) -> LayoutDraft | None:
+    """Return the draft of a revision whose geometry is not live."""
+    return (await db.execute(select(LayoutDraft).where(
+        LayoutDraft.spec_id == spec_id, LayoutDraft.status != "promoted",
+    ))).scalars().first()
+
+
+def open_draft_specs() -> Any:
+    """Subquery of revisions that must not look like the project's current design."""
+    return select(LayoutDraft.spec_id).where(LayoutDraft.status != "promoted")
+
+
+async def borrow_geometry(db: AsyncSession, draft: LayoutDraft) -> dict[str, str]:
+    """Put the draft rows in place for this transaction and return the active rows."""
+    # The lock orders this against a revision, a Brief turn and another draft.
+    await db.execute(select(ProjectSpec.id).where(
+        ProjectSpec.project_id == draft.project_id,
+    ).order_by(ProjectSpec.id).with_for_update(key_share=True))
+    active = await capture_geometry(db, draft.project_id)
+    await apply_geometry(db, draft.project_id, draft.geometry)
+    return active
+
+
+async def claim(db: AsyncSession, draft_row_id: uuid.UUID) -> bool:
+    """Take over a held draft, or one whose worker stopped."""
+    claimed = await db.scalar(update(LayoutDraft).where(
+        LayoutDraft.id == draft_row_id,
+        or_(LayoutDraft.status == "held",
+            LayoutDraft.status.in_(("calculating", "checking")) & (LayoutDraft.lease_expires_at <= func.now())),
+    ).values(status="calculating", gates=[], gate_status=None, lease_expires_at=func.now() + LEASE,
+             ).returning(LayoutDraft.id).execution_options(synchronize_session=False))
+    await db.commit()
+    return claimed is not None
+
+
+async def _set(db: AsyncSession, draft_row_id: uuid.UUID, **values: Any) -> None:
+    await db.execute(update(LayoutDraft).where(
+        LayoutDraft.id == draft_row_id, LayoutDraft.status.in_(("calculating", "checking", "held")),
+    ).values(**values).execution_options(synchronize_session=False))
+    await db.commit()
+
+
+async def hold(db: AsyncSession, draft_row_id: uuid.UUID, gates: list[dict[str, Any]]) -> None:
+    """Keep the draft for another attempt. The active design is untouched."""
+    await db.rollback()
+    await _set(db, draft_row_id, status="held", gates=gates, gate_status="GATE_FAILED")
+
+
+async def start_checking(db: AsyncSession, draft_row_id: uuid.UUID, run_id: uuid.UUID) -> None:
+    await _set(db, draft_row_id, status="checking", design_run_id=run_id, lease_expires_at=func.now() + LEASE)
+
+
+async def promote(db: AsyncSession, draft_row_id: uuid.UUID, *, expected_run: uuid.UUID,
+                  expected_lease: datetime) -> str:
+    """Check every registered gate, then switch revision, rooms and documents together."""
+    draft = await db.get(LayoutDraft, draft_row_id, populate_existing=True)
+    if draft is None:
+        raise ValueError("Layout draft no longer exists")
+    if (draft.status != "checking" or draft.design_run_id != expected_run
+            or draft.lease_expires_at != expected_lease):
+        return draft.status
+    checked_run_id, checked_lease = draft.design_run_id, draft.lease_expires_at
+    run = None if draft.design_run_id is None else await db.get(
+        DesignRun, draft.design_run_id, populate_existing=True)
+    gates = await evaluate_gates(db, GateContext(
+        project_id=draft.project_id, spec_id=draft.spec_id, source_spec_id=draft.source_spec_id,
+        source_run_id=draft.source_run_id, run=run))
+    # The rollback expires every loaded row, so keep the identifiers needed afterwards.
+    project_id = draft.project_id
+    # Plan v2 allows existing named gaps during work toward D5 only.
+    config = ((run.input_snapshot or {}).get("brief_configuration") or {}) if run else {}
+    pilot = config.get("pilot_layout") or {}
+    preliminary = (pilot.get("archetype_id") in {"SC-1F-MUJI", "SC-2F-HIP"}
+                   and pilot.get("frame_study") == "fixed-frame-1217-v1")
+    await db.rollback()
+    if not can_promote(gates, preliminary=preliminary):
+        # A new attempt may own this draft by the time a slow checker returns.
+        held = await db.scalar(update(LayoutDraft).where(
+            LayoutDraft.id == draft_row_id, LayoutDraft.status == "checking",
+            LayoutDraft.design_run_id == checked_run_id, LayoutDraft.lease_expires_at == checked_lease,
+        ).values(status="held", gates=gates, gate_status=gate_status(gates)).returning(LayoutDraft.id)
+            .execution_options(synchronize_session=False))
+        if held is not None:
+            await db.commit()
+            return "held"
+        live_status = await db.scalar(select(LayoutDraft.status).where(LayoutDraft.id == draft_row_id))
+        await db.rollback()
+        return str(live_status or "missing")
+
+    from app.services.events import SPEC_REVISED, EventBus
+    from app.services.spec_service import SpecService
+
+    specs = {spec.id: spec for spec in (await db.execute(select(ProjectSpec).where(
+        ProjectSpec.project_id == project_id,
+    ).order_by(ProjectSpec.id).with_for_update().execution_options(populate_existing=True))).scalars()}
+    draft = await db.get(LayoutDraft, draft_row_id, populate_existing=True, with_for_update=True)
+    if (draft is None or draft.status != "checking" or draft.design_run_id != checked_run_id
+            or draft.lease_expires_at != checked_lease):
+        status = "missing" if draft is None else draft.status
+        await db.rollback()
+        return status
+    source, target = specs[draft.source_spec_id], specs[draft.spec_id]
+    active = await capture_geometry(db, draft.project_id)
+    if not source.is_latest or source_state(source, active) != draft.source_state_sha256:
+        # A late result never replaces newer work.
+        draft.status, draft.gates, draft.gate_status = "superseded", gates, None
+        await db.commit()
+        return "superseded"
+    await SpecService(db).require_unsigned(source.id)
+    await apply_geometry(db, draft.project_id, draft.geometry)
+    for spec in specs.values():
+        spec.is_latest = spec.id == target.id
+    draft.status, draft.gates, draft.gate_status = "promoted", gates, gate_status(gates)
+    draft.promoted_at = func.now()
+    event = {"spec_id": str(target.id), "previous_spec_id": str(source.id), "project_id": str(draft.project_id),
+             "version": target.version, "edited_fields": ["brief_configuration.approved_layout"],
+             "revised_by": str(target.created_by)}
+    await db.commit()
+    await EventBus.emit(SPEC_REVISED, event)
+    return "promoted"
+
+
+async def finish_draft(draft_row_id: uuid.UUID, run_id: uuid.UUID) -> None:
+    """Background step. Documents are rendered without holding a transaction."""
+    from app.api.exports import export_service
+
+    async with database._get_session_factory()() as db:
+        lease = await db.scalar(select(LayoutDraft.lease_expires_at).where(
+            LayoutDraft.id == draft_row_id, LayoutDraft.design_run_id == run_id, LayoutDraft.status == "checking"))
+        await db.rollback()
+        if lease is None:
+            return
+        try:
+            batch_id, claimed = await export_service.claim_batch(db, run_id)
+            if claimed:
+                try:
+                    await export_service.generate_all(
+                        db, run_id, batch_id=batch_id, release_read_transaction=True)
+                except Exception:
+                    await db.rollback()
+                    await export_service.fail_batch(db, run_id, batch_id)
+                    raise
+            status = await promote(db, draft_row_id, expected_run=run_id, expected_lease=lease)
+            logger.info("Layout draft %s: %s", draft_row_id, status)
+        except Exception as exc:
+            logger.exception("Layout draft %s was not promoted", draft_row_id)
+            await db.rollback()
+            await db.execute(update(LayoutDraft).where(
+                LayoutDraft.id == draft_row_id, LayoutDraft.status == "checking",
+                LayoutDraft.design_run_id == run_id, LayoutDraft.lease_expires_at == lease,
+            ).values(status="held", gates=[gate("PROMOTION", [type(exc).__name__])], gate_status="GATE_FAILED"))
+            await db.commit()

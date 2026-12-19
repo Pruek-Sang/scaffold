@@ -97,6 +97,13 @@
   height: 10px;
   border-radius: 3px;
 }
+.bim-tools .bim-look {
+  display: block;
+  margin: 2px 0 8px;
+  color: #5b6670;
+  font-size: 12px;
+  line-height: 1.5;
+}
 .bim-tools label small {
   margin-left: auto;
 }

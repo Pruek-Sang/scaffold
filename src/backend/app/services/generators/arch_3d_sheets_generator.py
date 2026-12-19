@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from hashlib import sha256
 import io
 import math
 from typing import Any
@@ -198,7 +199,7 @@ class Arch3DSheetsGenerator(BaseGenerator):
         room_rows = [
             (f"F{int(sp.get('floor_number') or 1)}", str(sp.get("name") or ""), f"{float(sp.get('area_sqm') or 0):.1f} ตร.ม.")
             for sp in sorted(scene.get("spaces") or [], key=lambda r: (int(r.get("floor_number") or 1), str(r.get("code") or "")))
-        ][:16]
+        ]
         cur_y = draw_go_eng_panel_table(
             c,
             sx,
@@ -425,7 +426,7 @@ class Arch3DSheetsGenerator(BaseGenerator):
         for number, th, en in (
             (3, "อาคารและฐานรากใต้ดิน", "ARCHITECTURE AND SUBGRADE"),
             (4, "ประสานงานระบบสุขาภิบาล", "SANITARY X-RAY"),
-            (5, "ประสานงานไฟฟ้ากำลังและแสงสว่าง", "ELECTRICAL X-RAY"),
+            (5, "ประสานงานไฟฟ้ากำลัง และแสงสว่าง", "ELECTRICAL X-RAY"),
         ):
             c.showPage()
             page_count += 1
@@ -446,22 +447,28 @@ class Arch3DSheetsGenerator(BaseGenerator):
                          render("subgrade", isolated=True))
                 rows = [("ฐานราก", str(counts["foundations"])), ("ตอม่อ", str(len(scene["pedestals"])))]
                 notes = ["สีฟ้าแสดงฐานรากและตอม่อตามแบบร่าง",
-                         "ภาพขวาซ่อนงานเหนือพื้นเพื่อให้เห็นตำแหน่งฐานราก",
+                         "ภาพขวาซ่อนงานเหนือพื้น เพื่อให้เห็นตำแหน่งฐานราก",
                          "ตรวจรายงานดิน ระดับ และแบบโครงสร้างที่อนุมัติก่อนก่อสร้าง"]
             elif number == 4:
                 view_box((x, y, left, h), f"02   SANITARY   /   XYZ {counts['pipes_xyz']}   •   MISSING Z {counts['missing_z']}",
                          render("sanitary"))
                 step = (h+gap)/len(storeys)
                 for ix, st in enumerate(storeys):
+                    labels = []
+                    for key, label in (("xyz", "PLAN FROM XYZ"), ("xy", "XY ONLY")):
+                        count = sum(p["floor_id"] == st["id"] for p in layers[key])
+                        if count:
+                            labels.append(f"{label} {count}")
                     view_box((x2, y+h-step*(ix+1)+gap, right, step-gap),
-                             f"ชั้น {st['floor_number']}   /   XY ONLY   •   ยังไม่ทราบระดับท่อ",
+                             f"ชั้น {st['floor_number']}   /   " + "   •   ".join(labels or ["ตำแหน่งสุขภัณฑ์"]),
                              render_sanitary_plan(scene, st["id"], 960, 880))
-                rows = [("แนวท่อ XYZ", str(counts["pipes_xyz"])), ("แนวฉาย XY", str(counts["pipes_xy"])),
+                rows = [("แนวท่อ XYZ", str(counts["pipes_xyz"])), ("แนวที่มีเฉพาะ XY", str(counts["pipes_xy"])),
                         ("จุดขาดระดับ Z", str(counts["missing_z"])), ("แนวสัญลักษณ์", str(counts["schematic"])),
                         ("สุขภัณฑ์ในผัง", str(counts["fixtures"]))]
                 notes = ["ภาพซ้ายแสดงเฉพาะท่อที่มีระดับครบ หากไม่มีจะเห็นเฉพาะอาคาร",
                          "ภาพขวาเป็นผัง XY วงกลมคือสุขภัณฑ์ ฟ้าคือน้ำดี เขียวคือน้ำทิ้ง น้ำตาลคือท่ออากาศ",
-                         "ยังใช้ตรวจชนหรือความลาดไม่ได้เมื่อขาดระดับ ห้ามแทน Z ด้วยศูนย์"]
+                         ("เส้นประยังขาดระดับ ใช้ตรวจชนหรือความลาดไม่ได้" if counts["pipes_xy"]
+                          else "เส้นทึบฉายจากแนว XYZ ระยะตามผังไม่รวมความสูง")]
             else:
                 view_box((x, y, left, h), "05   ไฟฟ้ารวม  /  COMBINED", render("combined"))
                 half = (h-gap)/2
@@ -495,6 +502,11 @@ class Arch3DSheetsGenerator(BaseGenerator):
                 "sheet_ids": ["A-12/1", *(["A-12/2"] if stairs else []), "A-12/3", "A-12/4", "A-12/5"],
                 "coordination_views": list(COORDINATION_VIEWS),
                 "coordination_counts": counts,
+                "preview_binding": {
+                    "project": str(input_data.project_id), "spec": resolved_spec_id,
+                    "run": str(input_data.design_run_id), "sha256": sha256(content).hexdigest(),
+                    "cut_storeys": [str(st.get("id") or "") for st in cut_storeys],
+                },
                 "has_stair_diagram": bool(stairs),
                 "source_status": "preliminary",
                 "source_data_contract": {
