@@ -253,6 +253,25 @@ def _route_sheet(wb, register):
             sheet.row_dimensions[index].height = 22 * len(notes)
         _write_text_cell(meta, meta.max_row + 1, 1, f"sanitary_route_{number}")
         _write_text_cell(meta, meta.max_row, 2, row["segment_id"])
+    from app.services.generators.pipe_quantities import route_quantities
+
+    quantities = route_quantities(register)
+    if quantities:
+        title = len(rows) + 6
+        sheet.merge_cells(start_row=title, end_row=title, start_column=1, end_column=9)
+        _write_text_cell(sheet, title, 1, "สรุปแนวแกน XYZ ตามแผ่นท่อแต่ละชั้น นับท่อดิ่งที่ชั้นล่างครั้งเดียว "
+                         "ใช้ตรวจแบบเท่านั้น ยังไม่รวมข้อต่อและระยะเผื่อ", font=SECTION_FONT)
+        for col, heading in enumerate(("ฐาน", "System", "ชั้น", "ระบบ", "DN (มม.)", "จำนวนแนว",
+                                       "XYZ (ม.)", "ความลาดตามแบบ", "สถานะ"), 1):
+            _write_text_cell(sheet, title + 1, col, heading, font=SECTION_FONT)
+        for index, ((level, system, dn, slope), (count, length)) in enumerate(quantities.items(), title + 2):
+            for col, value in ((1, "XYZ"), (2, system), (4, labels.get(system, system)),
+                               (8, slope), (9, "รอยืนยันปริมาณติดตั้งและราคา")):
+                _write_text_cell(sheet, index, col, value, font=BODY_FONT)
+            sheet.cell(index, 3, level)
+            sheet.cell(index, 5, dn)
+            sheet.cell(index, 6, count)
+            sheet.cell(index, 7, length).number_format = "0.000"
     sheet.freeze_panes = "A5"
     sheet.auto_filter.ref = f"A4:I{len(rows)+4}"
     for col, width in zip("ABCDEFGHI", (10, 18, 12, 28, 16, 20, 25, 23, 48), strict=True):
