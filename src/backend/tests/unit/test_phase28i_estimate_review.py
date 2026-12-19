@@ -1160,7 +1160,7 @@ def test_hip_wall_quantity_keeps_the_stair_enclosure_without_pricing_it_twice():
     other = dict(wall, id="b", room_id="b", start_x_m=4, end_x_m=0, adjacent_wall_segment_id="a")
     stair = dict(wall, id="stair", wall_type_code="stairwell_exterior_enclosure",
                  start_y_m=5, end_y_m=5, adjacent_wall_segment_id=None)
-    door = dict(id="door", wall_segment_id="a", width_m=1, height_m=2,
+    door = dict(id="door", wall_segment_id="a", floor_id="f", room_id="a", width_m=1, height_m=2,
                 position_along_wall_m=1, sill_height_m=0)
     frozen = dict(schema="scaffold.architecture_geometry_snapshot/2", **required_generator_lineage(data),
                   floors=[dict(id="f", floor_number=1)], rooms=[dict(id=r, floor_id="f") for r in ("a", "b")],
@@ -1181,6 +1181,10 @@ def test_hip_wall_quantity_keeps_the_stair_enclosure_without_pricing_it_twice():
     stair["wall_type_code"] = "different_product"
     assert not volumes([])
     stair["wall_type_code"] = "stairwell_exterior_enclosure"
+    for key in ("room_id", "floor_id"):
+        owner = door.pop(key)
+        assert not volumes([])
+        door[key] = owner
     door["width_m"] = 5
     assert not volumes([])
 
