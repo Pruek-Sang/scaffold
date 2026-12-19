@@ -405,3 +405,15 @@ def test_pipe_wall_schedule_distinguishes_openings_contacts_and_duplicate_wall_f
     assert all(r["walls"] == ["a", "b"] for r in hits)
     with pytest.raises(ValueError):
         wall_crossings(geometry, {"missing": [(0., 3., None), (4., 3., 1.)]})
+
+
+def test_printed_pipe_floors_match_reloaded_routes_without_losing_riser_direction():
+    from app.services.generators.pipe_quantities import floor_span
+
+    assert floor_span(2, None, None) == floor_span(2, 2, 2) == (2, 2)
+    assert floor_span(None, 1, 2) == floor_span(1, 1, 2) == (1, 2)
+    assert floor_span(None, 2, 1) == (2, 1)
+    with pytest.raises(ValueError):
+        floor_span(1, 2, 2)
+    with pytest.raises(ValueError):
+        floor_span(None, None, 2)
