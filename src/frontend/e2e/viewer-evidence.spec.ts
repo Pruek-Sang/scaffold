@@ -246,7 +246,20 @@ if (input && output) {
       ]) {
         await preset.selectOption(view);
         await capture(view);
-        if (view === scene.parking_side && hand.startsWith("muji")) {
+      }
+      // The catalogue look is decoration. The measured model under it must stay
+      // reachable from the same viewpoint, and carries every check below.
+      const look = dialog.locator('[data-layer="look"]');
+      await expect(look).toBeChecked();
+      await look.uncheck();
+      await capture("coordination", "overview");
+      expect(cameras.coordination).toEqual(cameras.overview);
+      {
+        if (hand.startsWith("muji")) {
+          const view = scene.parking_side as string;
+          await preset.selectOption(view);
+          expect(await settle(view)).toEqual(cameras[view]);
+          await stableFrame();
           // Project each pane centre, then exercise the web viewer's own raycast.
           // A second, uncut wall hiding a valid window must fail this check.
           const pose = cameras[view]!;
@@ -289,7 +302,11 @@ if (input && output) {
               wall: opening.wall_segment_id,
             });
           }
+          expect(picks).toHaveLength(3);
           await dialog.getByRole("button", { name: "กลับมุมเริ่มต้น" }).click();
+          await preset.selectOption("overview");
+          await settle("overview");
+          await stableFrame();
         }
       }
       await dialog.locator('[data-layer="roof"]').uncheck();
