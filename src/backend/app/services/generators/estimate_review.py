@@ -137,6 +137,37 @@ def _formwork_members(
     return result
 
 
+def _hip_cover_area(
+    data: GeneratorInput, geometry: dict[str, Any], identity: str, solved: dict[str, Any],
+) -> dict[str, Any] | None:
+    """One six-face cover. Keep the measured surface distinct from material and cutting allowances."""
+    from app.services.calculators.roof_geometry import DECLARED_HIP_SOLVER_ID
+    from app.services.generators.base import required_generator_lineage
+    from app.services.generators.geometry_loader import validate_frozen_roof_geometry
+
+    ancillary = geometry["ancillary_geometry"]
+    if (solved.get("solver_id") != DECLARED_HIP_SOLVER_ID or len(ancillary["roof_planes"]) != 1
+            or ancillary.get("roof_openings")
+            or any(str(geometry.get(k)) != v for k, v in required_generator_lineage(data).items())):
+        return None
+    vertices = ancillary.get("roof_plane_boundary_vertices")
+    if (not isinstance(vertices, list) or len(vertices) != 6
+            or any(not isinstance(v, dict) or str(v.get("roof_plane_id")) != identity for v in vertices)
+            or len({v["vertex_order"] for v in vertices}) != 6):
+        return None
+    boundary = [[v[k] * 1000 for k in ("x_m", "y_m", "z_m")]
+                for v in sorted(vertices, key=lambda v: v["vertex_order"])]
+    validate_frozen_roof_geometry(solved, boundary)
+    faces = solved["faces"]
+    ids = [f"{identity}:{face['id']}" for face in faces]
+    area = math.fsum(face["surface_area_m2"] for face in faces)
+    if len(faces) != 6 or len(set(ids)) != 6 or not math.isfinite(area) or area <= 0:
+        return None
+    return dict(ref="roof_net", name="พื้นที่ผืนลาดหลังคาสุทธิ",
+                reason="รวมผืนลาดทั้ง 6 จากขอบและระดับที่ตรึงไว้ รอตรวจวัสดุ รอยต่อ ระยะซ้อนและเศษก่อนสั่งซื้อ",
+                status="REVIEW", quantity=round(area, 6), unit="m2", amount=None, source_ids=sorted(ids))
+
+
 def _scope(data: GeneratorInput, source: list[dict[str, Any]]) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
 
@@ -154,11 +185,18 @@ def _scope(data: GeneratorInput, source: list[dict[str, Any]]) -> list[dict[str,
     draft = geometry.get("roof_draft_design_basis")
     measured_walls: set[str] = set()
     hip_review = data.spec_json.get("hip_quantity_review_version") == 1
+    hip_envelope = hip_review and data.spec_json.get("hip_envelope_takeoff_version") == 1
     if (draft or hip_review) and walls:
         from app.services.calculators.wall_surface_takeoff import wall_surface_takeoff
         from app.services.generators.base import required_generator_lineage
 
         missing_type = {str(w["id"]) for w in walls if not w.get("wall_type_code") and w.get("thickness_m")}
+        # The stair enclosure identifies a location, not a material. Include its solid once in
+        # the unpriced storey union, only when the complete opening inventory is supported.
+        if hip_envelope:
+            missing_type.update(str(w["id"]) for w in walls
+                                if w.get("wall_type_code") == "stairwell_exterior_enclosure"
+                                and w.get("thickness_m"))
         takeoff = wall_surface_takeoff(geometry, lineage=required_generator_lineage(data))
         for assembly in (takeoff or {}).get("wall_assembly_volumes", []):
             wall_ids = set(assembly["wall_ids"])
@@ -172,13 +210,17 @@ def _scope(data: GeneratorInput, source: list[dict[str, Any]]) -> list[dict[str,
                 measured_walls.update(wall_ids)
     for wall in walls:
         if str(wall.get("id")) not in measured_walls and not (wall.get("wall_type_code") and wall.get("thickness_m")):
-            add(str(wall.get("id") or ""), "ผนังก่อ", "รอชนิดและความหนาผนัง ตรวจแนวร่วมและหักช่องเปิดครั้งเดียว")
+            reason = "รอชนิดและความหนาผนัง ตรวจแนวร่วมและหักช่องเปิดครั้งเดียว"
+            if hip_envelope and wall.get("thickness_m"):
+                reason = "มีความหนาตามแบบ รอวัสดุและตรวจแนวร่วมกับช่องเปิดก่อนรวมปริมาตรทั้งชั้น"
+            add(str(wall.get("id") or ""), "ผนังก่อ", reason)
     covered_walls = {
         str(wall_id) for row in source if row.get("kind") == "wall_type"
         for wall_id in row.get("quantity_source_ids") or []
     }
     for wall in walls:
-        if wall.get("wall_type_code") and wall.get("thickness_m") and str(wall.get("id")) not in covered_walls:
+        if (wall.get("wall_type_code") and wall.get("thickness_m")
+                and str(wall.get("id")) not in covered_walls | measured_walls):
             add(str(wall.get("id") or ""), "ผนังที่มีชนิด", "ตรวจการจับคู่แนวร่วมและปริมาณก่อสุทธิกับบัญชีงาน")
     detailed = data.spec_json.get("takeoff_review_version") == 1
     if anc.get("roof_planes"):
@@ -208,6 +250,11 @@ def _scope(data: GeneratorInput, source: list[dict[str, Any]]) -> list[dict[str,
                         try:
                             verified = validate_roof_edge_trim(trim, solved)
                             length = verified["quantities"]["fascia_length_m"]
+                            if hip_envelope and "roof_net" not in types:
+                                cover = _hip_cover_area(data, geometry, identity, solved)
+                                if cover:
+                                    rows.append(cover)
+                                    types.add("roof_net")
                             fascia, soffit = eave_comparisons(data.spec_json, verified, solved, types)
                         except (KeyError, TypeError, ValueError, OverflowError):
                             pass  # Missing or changed geometry remains explicitly unmeasured.
