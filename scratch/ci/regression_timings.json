@@ -258,7 +258,9 @@
         "tests/api/test_layout_promotion.py::test_failed_swap_leaves_the_active_design_unchanged[preview-from-another-run]",
         "tests/api/test_layout_promotion.py::test_room_trigger_restores_original_timestamp_then_stamps_normal_edits",
         "tests/unit/test_sanitary_route_design.py::test_soil_stack_requires_downward_axis_and_never_counts_symbol_length",
-        "tests/unit/test_sanitary_route_design.py::test_hip_never_fills_in_missing_stacks_or_overwrites_provided_heights"
+        "tests/unit/test_sanitary_route_design.py::test_hip_never_fills_in_missing_stacks_or_overwrites_provided_heights",
+        "tests/unit/test_sanitary_route_design.py::test_upper_drain_bends_around_fixed_vent_stack[False]",
+        "tests/unit/test_sanitary_route_design.py::test_upper_drain_bends_around_fixed_vent_stack[True]"
       ],
       "seconds": {
         "tests/api/test_brief_configuration.py::test_canvas_rejects_mismatched_pilot_measurements": 0.011,

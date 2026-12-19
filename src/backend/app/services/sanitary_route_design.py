@@ -347,9 +347,16 @@ def _at_opening(scene: dict[str, Any], point: XY, floor_id: str | None = None) -
 def _overhead(router: _Router, group: str, main: SanitarySegment, branches: list[tuple[SanitarySegment, list[XYZ]]],
               terminal: XYZ, lane: float, rooms: list[dict[str, Any]], *, at_riser: bool = False) -> None:
     """Build a main on its floor and end each branch on a checked joint of that network."""
-    far = max(branches, key=lambda row: (round(math.dist(row[1][0][:2], terminal[:2]), 4), row[0].segment_id))[1][0][:2]
+    ordered = sorted(branches, reverse=True,
+                     key=lambda row: (round(math.dist(row[1][0][:2], terminal[:2]), 4), row[0].segment_id))
     radius = main.diameter_mm / 2000
-    for plan in _plan_paths(far, terminal[:2]):
+    # If the furthest fixture projects onto another stack, try a shorter header. Every
+    # fixture still needs its own branch to a verified vertex on that header or the stack.
+    starts = [row[1][0][:2] for row in ordered]
+    if not at_riser:
+        starts = starts[:1]
+    for plan in (path for start in starts if not at_riser or start != terminal[:2]
+                 for path in _plan_paths(start, terminal[:2])):
         line = _clean([*((x, y, lane) for x, y in plan), terminal])
         roofed = line if line[-1][2] == lane else line[:-1]
         connection = terminal if at_riser else None
@@ -588,14 +595,18 @@ def _two_storeys(
     if obstruction := router.blocked_by([top, foot], stack.diameter_mm / 2000, "drain", foot):
         raise NoRoute(f"Upper soil riser blocked by {obstruction}")
     router.add(stack, "drain", [top, foot], foot)
-    _drain_branches(router, main, branches("drain", 2), upper, slabs[2], upper_stack=top)
 
     # Each floor has its own headers. Use the upper attic only where it fits under the actual roof.
     # A lower lane can pass on a solid wall beside an opening, never through its clear area.
     supply_radius = stacks["supply"].diameter_mm / 2000
     vent_radius = stacks["vent"].diameter_mm / 2000
-    lower_supply = round(heads[1] + CLEARANCE_M + supply_radius + .005, 5)
-    lower_vent = round(lower_supply + supply_radius + vent_radius + CLEARANCE_M + .005, 5)
+    # Put the larger header below the falling DN100 branches. Only use the lower supply
+    # lane if the space above the door cannot fit both pipes under the stack inlet.
+    lower_vent = round(heads[1] + CLEARANCE_M + vent_radius + .005, 5)
+    separation = supply_radius + vent_radius + CLEARANCE_M + .005
+    lower_supply = round(lower_vent + separation, 5)
+    if lower_supply + supply_radius + clearance > level:
+        lower_supply = round(lower_vent - separation, 5)
     upper_supply = round(soffits[2] - supply_radius - CLEARANCE_M - .005, 5)
     upper_vent = round(upper_supply - supply_radius - vent_radius - CLEARANCE_M - .005, 5)
     lanes = {"supply": (lower_supply, upper_supply), "vent": (lower_vent, upper_vent)}
@@ -607,6 +618,9 @@ def _two_storeys(
         if obstruction := router.blocked_by(axis, riser.diameter_mm / 2000, group):
             raise NoRoute(f"{riser.segment_id} blocked by {obstruction}")
         router.add(riser, group, axis)
+
+    # The three stack positions are fixed. Branches can turn, stacks cannot move aside.
+    _drain_branches(router, main, branches("drain", 2), upper, slabs[2], upper_stack=top)
 
     # Keep the source penetration chosen for this roof, including the complete outlet offset.
     target = outlet.points[-1]

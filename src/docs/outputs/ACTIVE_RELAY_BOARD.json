@@ -1,6 +1,6 @@
 {
   "schema": "scaffold.multi_agent_relay_board/2",
-  "updated_at_ict": "2026-12-19T16:18:00+07:00",
+  "updated_at_ict": "2026-12-19T16:25:00+07:00",
   "regression_checks": {
     "provider": "GitHub Actions",
     "fast": "every_push",
@@ -1832,6 +1832,7 @@
           "price": "c8043565",
           "plans": "9a043dae",
           "prior_push_verdict": "7edc1ee1 viewer passed, Fast inventory rejected 86 unregistered additions",
+          "hip_red": {"head":"f448d7be","push":50469900601,"left":"SOIL-06","right":"DRAIN-07","obstacle":"VENT-RISER-F01-F02","action":"reserve fixed stacks before upper branches"},
           "status": "IMPLEMENTED_PENDING_VERIFICATION",
           "before": "7edc1ee1",
           "before_missing_z_per_revision": {

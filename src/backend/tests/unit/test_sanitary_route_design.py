@@ -300,3 +300,24 @@ def test_hip_never_fills_in_missing_stacks_or_overwrites_provided_heights():
     assert result.segments == draft.segments and "three risers" in result.source_notes[-1]
     supplied = replace(draft, segments=[replace(draft.segments[0], elevations_m=[1., None, None])])
     assert design_routes(supplied, scene) is supplied
+
+
+@pytest.mark.parametrize("mirror", [False, True])
+def test_upper_drain_bends_around_fixed_vent_stack(mirror):
+    from app.services.sanitary_route_design import _Router, _drain_branches
+
+    def xy(x, y):
+        return (8 - x if mirror else x, y)
+
+    router = _Router(_house(), None)
+    draft = _draft()
+    soil = replace(draft.segments[-1], points=[xy(2., 2.), xy(2., 1.)])
+    stack = (*xy(2., 2.), 2.2)
+    router.add(soil, "drain", [stack, (*xy(2., 2.), -.1)])
+    router.add(draft.segments[1], "vent", [(*xy(2., 2.5), 2.), (*xy(2., 2.5), 3.)])
+    branch = replace(draft.segments[0], points=[xy(2., 3.), xy(2., 2.)], floor_number=2)
+    _drain_branches(router, soil, [branch], 2.8, 2.65, upper_stack=stack)
+    axis = router.pipes[-1].points
+    assert axis[0] == (*branch.points[0], 2.8) and axis[-1] == stack
+    assert any(p[0] != stack[0] for p in axis)
+    assert all(a[2] > b[2] for a, b in zip(axis, axis[1:]))
