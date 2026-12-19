@@ -1,6 +1,6 @@
 {
   "schema": "scaffold.multi_agent_relay_board/2",
-  "updated_at_ict": "2026-12-19T20:12:00+07:00",
+  "updated_at_ict": "2026-12-19T21:29:00+07:00",
   "regression_checks": {
     "provider": "GitHub Actions",
     "fast": "every_push",
@@ -1884,8 +1884,16 @@
         "terrace_red": {"head": "1a1cd4da", "workflow": 50474601170, "attempt": 1,
                         "job": 155743151131, "case": "hip-left", "room": "TERR-02",
                         "missing": ["L-C-04-1", "L-C-04-4", "L-C-04-6"]},
-        "updated_at_ict": "2026-12-19T20:12:00+07:00",
-        "scope": "HIP C-13 and LP-1 provisional levels, BOQ duplicate rates, retained MUJI",
+        "updated_at_ict": "2026-12-19T21:29:00+07:00",
+        "scope": "MUJI and HIP both hands, CAD PDF and owner BOQ reconciliation. Claude retains 3D.",
+        "document_followup": {
+          "changes": ["fd93388c", "c5587bde", "7a91ddb3", "bf9f2ea6"],
+          "checks": ["E4-TAGS", "PRICE-TOTALS", "E4 panel clearance and owner warning"],
+          "handoff": "S:/SCAFFOLD-Tools/PR157_CODEX_20261219/NON3D_HANDOFF.md",
+          "status_at_commit": "PENDING_HOSTED_RECEIPT",
+          "installation_verified": false,
+          "engineering_release": false
+        },
         "results_url": "https://github.com/Pruek-Sang/scaffold/pull/157/checks",
         "last_sanitary_receipt": {
           "sha": "5b5283c6f008941927303846d2ecdbe54da1be25",
