@@ -16,13 +16,14 @@ def roof_details(geometry: dict[str, Any]) -> list[dict[str, Any]]:
         return []
     without_verified_eave_drainage(geometry)
     parts: list[dict[str, Any]] = []
+    top = max(geometry["floors"], key=lambda floor: float(floor["level_z_m"]))
     for plane in geometry["ancillary_geometry"]["roof_planes"]:
         props = plane["properties"]
         plane_id = str(plane["id"])
 
         def add(code: str, kind: str, **dimensions: Any) -> None:
             parts.append({"id": f"{plane_id}:{code}", "source_id": code, "plane_id": plane_id,
-                          "floor_id": str(plane["floor_id"]), "kind": kind, **dimensions})
+                          "floor_id": str(plane.get("floor_id") or top["id"]), "kind": kind, **dimensions})
 
         design = read_draft_design(plane)
         for member in (design or {}).get("members", []):
