@@ -354,6 +354,32 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                     assert row["regional_reference"]["unit"] == row["unit"]
             assert len([key for key in civil_refs if ".concrete." in key]) == 6
             assert "boq.civil_v2.formwork.grade_beam" in civil_refs
+        if case.startswith("hip"):
+            from app.services.calculators.wall_surface_takeoff import wall_surface_takeoff
+
+            takeoff = wall_surface_takeoff(geometry, lineage={
+                "project_id": str(project), "spec_id": viewer["lineage"]["spec_id"], "design_run_id": run_id,
+            })
+            assert takeoff is not None
+            if directory:
+                (directory / f"walls-{case}.json").write_text(json.dumps(
+                    {"run": run_id, "assemblies": takeoff["wall_assembly_volumes"],
+                     "unbound": takeoff["unbound_opening_ids"]}, ensure_ascii=False), encoding="utf8")
+            cover, = [r for r in review["scope"] if r["ref"] == "roof_net"]
+            faces = viewer["element_ranges"]["roof/roof"]
+            assert {d["id"] for d in faces} == set(cover["source_ids"]) and len(faces) == 6
+            assert cover["amount"] is None and cover["unit"] == "m2" and cover["status"] == "REVIEW"
+            plane, = geometry["ancillary_geometry"]["roof_planes"]
+            assert cover["quantity"] == pytest.approx(plane["properties"]["solved_geometry"]["surface_area_m2"])
+            measured = {r["ref"]: r for r in review["scope"] if r["ref"].startswith("wall_volume.")}
+            assert len(takeoff["wall_assembly_volumes"]) == len(measured) == 2
+            for storey in takeoff["wall_assembly_volumes"]:
+                row = measured["wall_volume." + storey["floor_id"]]
+                assert not storey["findings"] and row["source_ids"] == sorted(storey["wall_ids"])
+                assert row["amount"] is None and row["status"] == "REVIEW" and row["unit"] == "m3"
+                assert row["quantity"] == pytest.approx(storey["gross_volume_m3"] - storey["opening_volume_m3"],
+                                                        abs=.000002)
+                assert not any(r["ref"] in row["source_ids"] for r in review["scope"])
         counts = review["pending_breakdown"]
         workbook = _workbook_values(files["BOQ-ARCH"])
         for i, pending in enumerate(review["pending"], 1):
