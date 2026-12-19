@@ -165,7 +165,8 @@ jobs:
     name: fast-regression (${{ matrix.part }})
     needs: verify-source
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    # Real three-revision room swaps and export checks can exceed 35 minutes on hosted runners.
+    timeout-minutes: 55
     strategy:
       fail-fast: false
       matrix:
