@@ -74,7 +74,18 @@ def _support_problems(civil: dict[str, Any], geometry: dict[str, Any]) -> list[s
     """Replay the roof bearings and compare each foundation with the soil value and forces of this run."""
     problems = []
     framing = civil["framing"]
-    if framing.get("roof_distribution"):
+    distribution = framing.get("roof_distribution")
+    declared = (civil.get("load_path_scope") or {}).get("roof_member_reactions")
+    # Historical snapshots have no member-level claim. A claimed path must be replayable.
+    if declared == "VERIFIED_PRELIMINARY" and (
+        not isinstance(distribution, dict) or distribution.get("method") != "member_to_carrier_to_support"
+        or distribution.get("member_reactions") != declared or not distribution.get("supports")
+    ):
+        problems.append(
+            f"Roof load path: run {geometry.get('design_run_id')} missing or inconsistent "
+            "framing.roof_distribution.supports"
+        )
+    elif distribution:
         from app.services.calculators.civil_v2.framing_load_path import verify_roof_distribution
         from app.services.calculators.roof_member_support import verify_roof_member_supports
 
