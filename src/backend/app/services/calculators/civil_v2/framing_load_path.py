@@ -15,6 +15,7 @@ from __future__ import annotations
 import math
 import uuid
 from collections import defaultdict
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from itertools import combinations, pairwise
 from typing import Any
@@ -413,6 +414,40 @@ def build_framing_grid(
     return result
 
 
+_TRIBUTARY_WEIGHTS = {"interior": 1.0, "edge": 0.5, "corner": 0.25}
+
+
+def verify_roof_distribution(framing: dict[str, Any]) -> None:
+    """Reconcile the provisional allocation by stack. This is not a member reaction analysis."""
+    allocation = framing.get("roof_distribution")
+    if allocation is None:
+        return  # Older runs predate the per-stack register.
+    rows = framing["column_reactions"]
+    support_ids = set(allocation["stack_ids"])
+    weights = {r["stack_id"]: _TRIBUTARY_WEIGHTS[r["position_role"]] for r in rows if r["stack_id"] in support_ids}
+    total = math.fsum(weights.values())
+    if (weights.keys() != support_ids or len(support_ids) != len(allocation["stack_ids"])
+            or len({r["stack_id"] for r in rows}) != len(rows)):
+        raise ValueError("Civil V2 roof support inventory mismatch")
+    applied = allocation["applied_kn"]
+    for key in ("dead_roof_equip_kn", "roof_live_kn", "wind_down_kn", "wind_uplift_kn"):
+        reaction = math.fsum(r["components"][key] for r in rows)
+        if not math.isclose(reaction, applied[key], rel_tol=0, abs_tol=1e-6):
+            raise ValueError(f"Civil V2 roof total mismatch for {key}")
+    for row in rows:
+        sid = row["stack_id"]
+        frac = weights.get(sid, 0.) / total if total else 0.
+        parts = row["components"]
+        for key in ("dead_roof_equip_kn", "roof_live_kn", "wind_down_kn", "wind_uplift_kn"):
+            if (not math.isclose(parts[key], applied[key] * frac, rel_tol=0, abs_tol=1e-6)
+                    or (key != "dead_roof_equip_kn" and parts[key] != row[key])):
+                raise ValueError(f"Civil V2 roof distribution mismatch at {row['column_label']} for {key}")
+        dead = parts["dead_slab_beam_wall_kn"] + parts["dead_column_self_kn"] + parts["dead_roof_equip_kn"]
+        if (abs(dead - row["dead_kn"]) > 1e-6 or row["live_kn"] != parts["live_kn"]
+                or abs(row["service_gravity_kn"] - (dead + parts["live_kn"] + parts["roof_live_kn"])) > 1e-6):
+            raise ValueError(f"Civil V2 gravity mismatch at {row['column_label']}")
+
+
 def build_multi_storey_framing_and_load_path(
     *,
     architecture_geometry: dict[str, Any],
@@ -422,6 +457,7 @@ def build_multi_storey_framing_and_load_path(
     roof_total_live_kn: float = 0.0,
     roof_wind_down_kn: float = 0.0,
     roof_wind_uplift_kn: float = 0.0,
+    prepare_roof: Callable[[list[dict[str, Any]]], dict[str, Any] | None] | None = None,
 ) -> dict[str, Any]:
     """Synthesize realistic multi-storey grid, column stacks, beams, and tributary load path.
 
@@ -555,7 +591,6 @@ def build_multi_storey_framing_and_load_path(
 
     columns: list[dict[str, Any]] = []
     floor1_col_by_stack: dict[str, dict[str, Any]] = {}
-    active_stacks_by_floor: dict[int, set[str]] = {}
     active_grid_lookup_by_floor: dict[int, dict[tuple[int, int], str]] = {}
     roof_bearing_stacks_by_floor: dict[int, set[str]] = {}
     sorted_floors = sorted(floors, key=lambda f: int(f["floor_number"]))
@@ -569,7 +604,6 @@ def build_multi_storey_framing_and_load_path(
             storey_col_h = max(2.4, z_top - z_bot)
         else:
             storey_col_h = 2.8
-        active_set: set[str] = set()
         roof_bearing_set: set[str] = set()
         active_lookup: dict[tuple[int, int], str] = {}
         for stack_id, node in sorted(stack_nodes.items(), key=lambda kv: kv[1]["column_label"]):
@@ -580,7 +614,6 @@ def build_multi_storey_framing_and_load_path(
                 fl_enclosed is not None and fl_enclosed.distance(pt_node) > 0.25
             )
             col_h = 0.20 if is_terrace_curb_stub else storey_col_h
-            active_set.add(stack_id)
             if not is_terrace_curb_stub:
                 roof_bearing_set.add(stack_id)
             active_lookup[(node["ix"], node["iy"])] = stack_id
@@ -616,9 +649,11 @@ def build_multi_storey_framing_and_load_path(
             columns.append(col_row)
             if fl_num == min_fl_num:
                 floor1_col_by_stack[stack_id] = col_row
-        active_stacks_by_floor[fl_num] = active_set
         roof_bearing_stacks_by_floor[fl_num] = roof_bearing_set
         active_grid_lookup_by_floor[fl_num] = active_lookup
+
+    # Freeze the roof against the actual storey IDs before any load is allocated.
+    roof_frame = prepare_roof(columns) if prepare_roof is not None else None
 
     # ── 3. Build structural beam lines along X and Y grid axes per floor ──
     # Connects adjacent active columns on each floor, omitting floating beams outside
@@ -939,15 +974,8 @@ def build_multi_storey_framing_and_load_path(
     # Distribute roof dead/live/wind & roof-mounted equipment (solar, optional roof tank/HVAC)
     # proportionally by each top-storey roof-bearing column stack's tributary plan weight
     # (never onto Floor-1-only carport columns or uncovered open-terrace curb stubs!).
-    role_weight = {"interior": 1.0, "edge": 0.5, "corner": 0.25}
-    top_fl_num = max(floor_by_num)
-    roof_stacks = (
-        roof_bearing_stacks_by_floor.get(top_fl_num)
-        or active_stacks_by_floor.get(top_fl_num)
-        or set(stack_nodes)
-    )
-    total_role_weight = sum(role_weight[stack_nodes[sid]["position_role"]] for sid in roof_stacks)
-
+    roof_stacks = sorted(roof_bearing_stacks_by_floor[max(floor_by_num)])
+    total_role_weight = math.fsum(_TRIBUTARY_WEIGHTS[stack_nodes[sid]["position_role"]] for sid in roof_stacks)
     tank_info = equipment_loads["water_tank"]
     tank_to_building_kn = float(tank_info["effective_service_kn"]) if tank_info["transfers_to_building_footings"] else 0.0
     solar_kn = float(equipment_loads["solar"]["service_dead_kn"])
@@ -958,13 +986,16 @@ def build_multi_storey_framing_and_load_path(
     )
     total_roof_and_equip_dead_kn = roof_total_dead_kn + solar_kn + tank_to_building_kn + hvac_building_kn
 
+    roof_actions = {
+        "dead_roof_equip_kn": total_roof_and_equip_dead_kn, "roof_live_kn": roof_total_live_kn,
+        "wind_down_kn": roof_wind_down_kn, "wind_uplift_kn": roof_wind_uplift_kn,
+    }
+    if not roof_stacks and any(roof_actions.values()):
+        raise ValueError("No eligible upper column stack for the specified roof actions")
     for sid in roof_stacks:
-        node = stack_nodes[sid]
-        frac = role_weight[node["position_role"]] / total_role_weight
-        stack_loads[sid]["dead_roof_equip_kn"] += total_roof_and_equip_dead_kn * frac
-        stack_loads[sid]["roof_live_kn"] += roof_total_live_kn * frac
-        stack_loads[sid]["wind_down_kn"] += roof_wind_down_kn * frac
-        stack_loads[sid]["wind_uplift_kn"] += roof_wind_uplift_kn * frac
+        frac = _TRIBUTARY_WEIGHTS[stack_nodes[sid]["position_role"]] / total_role_weight
+        for action, value in roof_actions.items():
+            stack_loads[sid][action] = value * frac
 
     column_reactions: list[dict[str, Any]] = []
     for sid, node in sorted(stack_nodes.items(), key=lambda kv: kv[1]["column_label"]):
@@ -988,7 +1019,7 @@ def build_multi_storey_framing_and_load_path(
                 "roof_live_kn": stack_acc["roof_live_kn"],
                 "wind_down_kn": stack_acc["wind_down_kn"],
                 "wind_uplift_kn": stack_acc["wind_uplift_kn"],
-                "service_gravity_kn": total_d + stack_acc["live_kn"],
+                "service_gravity_kn": total_d + stack_acc["live_kn"] + stack_acc["roof_live_kn"],
                 "components": stack_acc,
             }
         )
@@ -1022,6 +1053,10 @@ def build_multi_storey_framing_and_load_path(
         "slab_panels": slab_panels,
         "room_loads": room_loads,
         "column_reactions": column_reactions,
+        "roof_distribution": {
+            "method": "tributary_role_weights", "member_reactions": "NEEDS_EVIDENCE",
+            "stack_ids": roof_stacks, "applied_kn": roof_actions,
+        },
         "slab_on_ground_totals_kn": {
             "dead_kn": slab_on_ground_dead_kn,
             "live_kn": slab_on_ground_live_kn,
@@ -1039,6 +1074,9 @@ def build_multi_storey_framing_and_load_path(
             "balanced": True,
         },
     }
+    verify_roof_distribution(result)
+    if roof_frame is not None:
+        result["roof_frame"] = roof_frame
     if projected_transfer:
         result["support_transfer"] = {
             "method": "projected_span_length",

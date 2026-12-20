@@ -271,6 +271,7 @@
         "tests/unit/civil/test_civil_v2_boq_parity.py::test_roof_purlin_check_tracks_support_spacing_changes_under_unchanged_column_grid",
         "tests/unit/civil/test_civil_v2_boq_parity.py::test_explicit_purlin_request_cannot_silently_replace_the_drawn_section",
         "tests/unit/civil/test_civil_v2_boq_parity.py::test_service_gravity_includes_roof_live_once_for_each_column",
+        "tests/unit/civil/test_civil_v2_boq_parity.py::test_auto_combined_footing_replaces_source_pads_in_boq",
         "tests/unit/civil/test_civil_v2_boq_parity.py::test_purlin_evidence_rejects_drift[wrong-plane-id]",
         "tests/unit/civil/test_civil_v2_boq_parity.py::test_purlin_evidence_rejects_drift[wrong-member-id]",
         "tests/unit/civil/test_civil_v2_boq_parity.py::test_purlin_evidence_rejects_drift[wrong-fy]",

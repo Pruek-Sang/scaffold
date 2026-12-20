@@ -33,6 +33,31 @@ class StructuralCalculationEvidenceError(ValueError):
     """Raised when structural results cannot be reconciled to their basis."""
 
 
+def footing_pressure_label(footing: dict[str, Any], soil: dict[str, Any]) -> str:
+    """Display stored peak and allowable pressures in kPa. Keep the original bearing verdict."""
+    bearing = footing.get("bearing") or {}
+    peak = bearing.get("q_max_unrounded_kpa", bearing.get("q_max_kpa", bearing.get("q_gross_kpa")))
+    qa = bearing.get("allowable_kpa")
+    if peak is None or qa is None:
+        return "NEEDS DATA"
+    if (qa != soil.get("allowable_bearing_kpa", qa)
+            or bearing.get("source_status", soil.get("source_status")) != soil.get("source_status")
+            or bearing.get("soil_test_required", soil.get("soil_test_required")) != soil.get("soil_test_required")
+            or ("q_max_unrounded_kpa" in bearing and round(peak, 3) != bearing["q_max_kpa"])):
+        raise StructuralCalculationEvidenceError("Footing pressure or soil basis differs from the frozen Run")
+    flag = "" if bearing.get("passed") is True else " CHECK"
+    return f"{peak:.2f}/{qa:g} kPa{flag}"
+
+
+def soil_basis_label(soil: dict[str, Any]) -> str:
+    if soil.get("allowable_bearing_kpa") is None:
+        return "Soil bearing data pending"
+    source = {"site_verified": "site verified", "user_specified": "user specified",
+              "profile_assumed": "assumed"}.get(str(soil.get("source_status")), "source pending")
+    review = " / confirm by soil investigation" if soil.get("soil_test_required", True) else ""
+    return f"Soil {soil['allowable_bearing_kpa']:g} kPa ({source}){review}"
+
+
 def resolve_structural_document_source(
     civil: dict[str, Any],
     runtime_snapshot: dict[str, Any],

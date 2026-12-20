@@ -24,8 +24,11 @@ from app.services.generators.thai_boq_forms import DIRECT_COST, HOUSE, PR4
 from tests.unit.civil.test_civil_v2_documents_readback import _make_v2_input
 
 
-def _attach_v2_boq() -> GeneratorInput:
+def _attach_v2_boq(result=None) -> GeneratorInput:
     source, _ = _make_v2_input()
+    if result is not None:
+        source.spec_json["architecture_geometry"] = result["updated_geometry"]
+        source.calc_results["civil"]["civil_v2"] = result["civil_v2"]
     source.calc_results["architecture"] = {
         "rooms": [{"id": "living", "name": "Living Room", "area_m2": 25, "floor_number": 1}],
         "floor_count": 2,
@@ -281,3 +284,45 @@ def test_service_gravity_includes_roof_live_once_for_each_column():
     for row in reactions:
         expected = row["dead_kn"] + row["live_kn"] + row["roof_live_kn"]
         assert row["service_gravity_kn"] == pytest.approx(expected), row["column_label"]
+    from app.services.calculators.civil_v2.framing_load_path import verify_roof_distribution
+
+    actions = framing["roof_distribution"]["applied_kn"]
+    assert actions["roof_live_kn"] == 15. and actions["dead_roof_equip_kn"] == 45.
+    assert actions["wind_down_kn"] == 12. and actions["wind_uplift_kn"] == 24.
+    assert framing["roof_distribution"]["member_reactions"] == "NEEDS_EVIDENCE"
+    for key in actions:
+        assert math.fsum(row["components"][key] for row in reactions) == pytest.approx(actions[key])
+    lower, *_, higher = sorted(reactions, key=lambda row: row["roof_live_kn"])
+    low, high = lower["roof_live_kn"], higher["roof_live_kn"]
+    assert low < high
+    for row, value in ((lower, high), (higher, low)):
+        row["service_gravity_kn"] += value - row["roof_live_kn"]
+        row["roof_live_kn"] = row["components"]["roof_live_kn"] = value
+    assert math.fsum(row["roof_live_kn"] for row in reactions) == pytest.approx(15.)
+    with pytest.raises(ValueError, match="roof distribution mismatch"):
+        verify_roof_distribution(framing)
+
+
+@pytest.mark.asyncio
+async def test_auto_combined_footing_replaces_source_pads_in_boq():
+    from tests.unit.civil.test_civil_v2_benchmarks import _combined_footing_scenario
+
+    _, result = _combined_footing_scenario("X", "auto")
+    source = _attach_v2_boq(result)
+    civil = result["civil_v2"]
+    combined, = [pad for pad in civil["foundations"] if pad.get("member_footing_codes") == ["F3", "F7"]]
+    takeoff = civil["rebar_takeoff"]
+    for table in ("concrete_rows", "rebar_rows"):
+        ids = [row["member_id"] for row in takeoff[table] if row["category"] == "footing"]
+        assert {"F3", "F7"}.isdisjoint(ids)
+        assert ids.count(combined["footing_code"]) == (1 if table == "concrete_rows" else 3)
+    concrete = await BOQGenerator("BOQ-CONC").generate(source)
+    workbook = openpyxl.load_workbook(io.BytesIO(concrete.content), data_only=True)
+    try:
+        rows = [row for row in workbook["BOQ-CONC"].values if type(row[0]) is int]
+        for unit, table, field, digits in (("m3", "concrete_rows", "net_volume_m3", 4),
+                                           ("kg", "rebar_rows", "weight_kg", 2)):
+            actual = math.fsum(row[4] for row in rows if row[5] == unit)
+            assert round(actual, digits) == round(math.fsum(row[field] for row in takeoff[table]), digits)
+    finally:
+        workbook.close()

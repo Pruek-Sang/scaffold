@@ -882,7 +882,37 @@ async def check_run_outputs(client, headers, config, session, project, run, case
 
     check("ROOM-LOADS", loads_belong_to_this_plan)
 
-    if "roof_draft_design_basis" in geometry:
+    def foundation_pressures():
+        v2 = calculations["civil"]["civil_v2"]
+        soil = v2["profile"]["soil"]
+        qa = soil["allowable_bearing_kpa"]
+        foundations = [pad for pad in v2["foundations"] if pad.get("bearing")]
+        if not foundations:
+            return "No spread footing pressure rows"
+        for code in ("C4", "STR-CALC"):
+            with _pdf(files[code]) as doc:
+                pages = [page.get_text("words") for page in doc if "P_svc (kN)" in " ".join(page.get_text().split())]
+                assert pages, code
+                for pad in foundations:
+                    bearing = pad["bearing"]
+                    assert bearing["allowable_kpa"] == qa and bearing["source_status"] == soil["source_status"]
+                    demand = f"{bearing['q_max_unrounded_kpa']:.2f}/{qa:g}"
+                    printed = [{cell[4] for cell in words if abs(cell[1] - anchor[1]) < 3.0}
+                               for words in pages for anchor in words if anchor[4] == pad["footing_code"]]
+                    assert any({demand, f"{pad['service_p_kn']:.3f}"}.issubset(row) for row in printed), (
+                        code, pad["footing_code"], demand, printed)
+        return f"{len(foundations)} footing pressures at {qa:g} kPa / {soil['source_status']}"
+
+    check("FOUNDATION-PRESSURE", foundation_pressures)
+
+    frame_register = run["input_snapshot"].get("hip_roof_framing")
+    if "roof_draft_design_basis" in geometry or frame_register:
+        def measured_spacing(axes):
+            a0, a1 = axes[0]
+            cross = 0 if abs(a1[0] - a0[0]) <= abs(a1[1] - a0[1]) else 1
+            positions = sorted({axis[0][cross] for axis in axes})
+            return max(b - a for a, b in zip(positions, positions[1:]))
+
         def roof_purlin_matches():
             v2 = calculations["civil"]["civil_v2"]
             purlin = v2["roof_purlin_check"]
@@ -891,7 +921,7 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             assert purlin["construction_release"] is False and not purlin["missing_planes"]
             assert purlin["grid_reference"]["role"] == "informational_framing_grid_only"
             x_axes = v2["framing"]["x_axes_m"]
-            expected_grid = round(max(b - a for a, b in zip(x_axes, x_axes[1:])), 3)
+            expected_grid = round(max(b - a for a, b in zip(x_axes, x_axes[1:])), 4)
             assert purlin["grid_reference"]["max_x_bay_m"] == pytest.approx(expected_grid)
 
             planes = {str(plane["id"]): plane for plane in geometry["ancillary_geometry"]["roof_planes"]}
@@ -914,13 +944,24 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                 checked_planes.add(pid)
                 plane = planes[pid]
                 layout_members = plane["properties"]["structure_layout"]["members"]
-                rafters = [m for m in layout_members if str(m["id"]).startswith("RF-")]
-                purlins = sorted(str(m["id"]) for m in layout_members if str(m["id"]).startswith("PL-"))
+                if frame_register:
+                    drawn = {m["id"]: m["axis_mm"] for m in layout_members}
+                    groups = frame_register["members"]
+                    purlins = sorted(m["id"] for m in groups if m["role"] == "purlin")
+                    assert all(m["id"] in drawn and drawn[m["id"]] == m["axis_mm"] for m in groups)
+                    assert row["source"]["design_checksum"] == frame_register["sha256"]
+                    assert row["loads"]["live_kpa"] == frame_register["basis"]["gravity_defaults_kn_m2"]["ordinary_roof_live"]
+                    spans = {}
+                    for face in frame_register["faces"]:
+                        fid = face["face"]
+                        rafters = [drawn[m["id"]] for m in groups if m["role"] == "rafter" and m["face"] == fid]
+                        spans[fid] = measured_spacing(rafters)
+                    assert row["face_spans_mm"] == pytest.approx(spans, abs=.001)
+                    measured_gap = max(spans.values())
+                else:
+                    purlins = sorted(m["id"] for m in layout_members if m["id"].startswith("PL-"))
+                    measured_gap = measured_spacing([m["axis_mm"] for m in layout_members if m["id"].startswith("RF-")])
                 assert row["member_ids"] == purlins and purlins
-                a0, a1 = rafters[0]["axis_mm"]
-                cross = 0 if abs(a1[0] - a0[0]) <= abs(a1[1] - a0[1]) else 1
-                rafter_us = sorted({round(float(m["axis_mm"][0][cross]), 3) for m in rafters})
-                measured_gap = round(max(b - a for a, b in zip(rafter_us, rafter_us[1:])), 3)
                 assert row["support_span_mm"] == pytest.approx(measured_gap, abs=0.01)
                 sheet = a7_sheets[pid]
                 assert row in sheet["purlin_checks"]

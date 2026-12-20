@@ -994,6 +994,19 @@ async def _frame_readback(
             checked = [row for row in cv["roof_purlin_check"]["checks"]
                        if row["roof_plane_id"] == frame["roof_id"] and row["role"] == "purlin"]
             assert [row["support_span_mm"] for row in checked] == pytest.approx([max(gaps.values())], abs=.001)
+            assert checked[0]["face_spans_mm"] == pytest.approx(gaps, abs=.001)
+            assert checked[0]["source"]["design_checksum"] == frame["sha256"]
+            assert checked[0]["loads"]["permanent_equipment_kpa"] == frame["basis"]["gravity_defaults_kn_m2"]["permanent_equipment"]
+            cols = snapshot["architecture_geometry"]["ancillary_geometry"]["columns_v2"]
+            eligible = [c for c in cols if c["floor_number"] == 2 and not c["properties"].get("terrace_curb_stub")]
+            assert {c["stack_id"] for c in eligible} == set(framing["roof_distribution"]["stack_ids"])
+            assert sorted(c["id"] for c in eligible) == cv["roof_purlin_check"]["grid_reference"]["eligible_upper_column_ids"]
+            assert cv["load_path_scope"]["roof_member_reactions"] == "NEEDS_EVIDENCE"
+
+            from app.services.calculators.hip_roof_frame import upper_column_ids
+
+            with pytest.raises(ValueError, match="upper columns"):
+                upper_column_ids({"ancillary_geometry": {"columns_v2": []}})
     else:
         assert ledger["net_interior_m2"] > (121.8289 if hip else 63.21)
     rooms = [r for f in ledger["floors"] for r in f["rooms"]]

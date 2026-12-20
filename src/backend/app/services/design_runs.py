@@ -1329,11 +1329,14 @@ async def execute_design_run(
                     solar_panel_count=sol_panels,
                     hvac_outdoor_unit_weight_kg=hvac_wt,
                     roof_wind_pressure_kn_m2=wind_kpa,
+                    prepare_draft_frame=framing_declaration is None and bool(v2_geometry_src.get("hip_drainage_rule")),
                 )
                 runtime_snapshot["civil_method_version"] = civil_method_version
                 runtime_snapshot["formwork_scope_version"] = 1
                 runtime_snapshot[ARCHITECTURE_SNAPSHOT_KEY] = v2_out["updated_geometry"]
                 calc_dict["civil"]["civil_v2"] = v2_out["civil_v2"]
+                if v2_out["roof_frame"] is not None:
+                    runtime_snapshot["hip_roof_framing"] = v2_out["roof_frame"]
         if (architecture_snapshot.get("pilot_layout") or {}).get("archetype_id") == "SC-2F-HIP":
             from app.services.pilot_area_ledger import verify_hip_plan
             from app.services.pilot_stack_review import common_wc_axis
@@ -1350,13 +1353,7 @@ async def execute_design_run(
             runtime_snapshot["muji_quantity_review_version"] = 1
         if (pilot_layout.get("archetype_id") == "SC-2F-HIP"
                 and pilot_layout.get("frame_study") == "fixed-frame-1217-v1"):
-            from app.services.calculators import hip_roof_frame
-
             hip_geometry = runtime_snapshot[ARCHITECTURE_SNAPSHOT_KEY]
-            if framing_declaration is None:
-                frame_review = hip_roof_frame.attach(hip_geometry)
-                if frame_review:
-                    runtime_snapshot["hip_roof_framing"] = frame_review
             if hip_rcp:
                 hip_preliminary.coordinate(hip_geometry, runtime_snapshot, declared_architecture)
             runtime_snapshot["hip_quantity_review_version"] = 1

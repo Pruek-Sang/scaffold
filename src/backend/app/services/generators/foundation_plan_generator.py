@@ -52,7 +52,9 @@ from app.services.generators.pdf_design_system import (
     short_audit_ref,
 )
 from app.services.generators.pdf_fonts import get_pdf_font_name
+from app.services.calculators.civil_v2.framing_load_path import verify_roof_distribution
 from app.services.calculators.civil_v2.rebar_takeoff import rc_detail_pages
+from app.services.calculators.structural_document import footing_pressure_label, soil_basis_label
 from app.services.generators.pdf_archival import finalize_archival_pdf
 from app.services.generators.structural_detail_sheets import HEIGHT, WIDTH, detail_ink
 
@@ -100,6 +102,8 @@ class FoundationPlanGenerator(BaseGenerator):
         architecture = input_data.spec_json.get("architecture_geometry") or {}
         civil = input_data.calc_results.get("civil") or {}
         civil_v2 = civil.get("civil_v2")
+        if isinstance(civil_v2, dict):
+            verify_roof_distribution(civil_v2.get("framing") or {})
         ancillary = architecture.get("ancillary_geometry") or {}
         if isinstance(civil_v2, dict) and "foundations_v2" in ancillary:
             soil = civil_v2["profile"]["soil"]
@@ -317,13 +321,12 @@ class FoundationPlanGenerator(BaseGenerator):
             y = body_y + body_h - typo.body
             c.setFont(_font(), typo.body)
             c.setFillColor(INK_SECONDARY)
-            qa_kpa = soil.get("allowable_bearing_kpa")
-            soil_note = f"{float(qa_kpa):g} kPa" if qa_kpa is not None else "NEEDS DATA"
+            soil_note = soil_basis_label(soil)
             c.drawString(
                 left,
                 y,
-                f"จำนวนฐานรากทั้งหมด {len(rows)} ฐาน · กำลังรับน้ำหนักดินปลอดภัยเบื้องต้น {soil_note} · "
-                f"วิธีคำนวณ {str(civil.get('method_version') or 'Civil V2').replace('_', ' ')} · ต้องเจาะสำรวจดินยืนยันก่อนก่อสร้าง",
+                f"จำนวนฐานรากทั้งหมด {len(rows)} ฐาน · {soil_note} · "
+                f"วิธีคำนวณ {str(civil.get('method_version') or 'Civil V2').replace('_', ' ')}",
             )
             y -= 8.0 * mm
 
@@ -353,10 +356,8 @@ class FoundationPlanGenerator(BaseGenerator):
                 c.line(left, cur_y, left + table_w, cur_y)
                 c.setFillColor(INK_PRIMARY)
                 reinforcement = row.get("rebar") or {}
-                bearing = row.get("bearing") or {}
-                bearing_value = bearing.get("q_max_kpa", bearing.get("q_gross_kpa"))
-                demand = (f"{bearing_value:.1f} kPa" if bearing_value is not None else
-                          f"{row['pile_count']} piles" if row.get("pile_count") else "NEEDS DATA")
+                demand = (f"{row['pile_count']} piles" if row.get("pile_count")
+                          else footing_pressure_label(row, soil))
                 loads = tuple(
                     f"{row[key]:.3f}" if row.get(key) is not None else "—"
                     for key in ("service_p_kn", "factored_pu_kn")
@@ -685,7 +686,6 @@ class FoundationPlanGenerator(BaseGenerator):
         notes_list: list[str] = []
         if v2_foundations:
             v2_soil = (civil_v2.get("profile") or {}).get("soil") or {} if isinstance(civil_v2, dict) else {}
-            qa_kpa = float(v2_soil.get("allowable_bearing_kpa") or 80.0)
             grouped: dict[tuple[str, float, float, float, str], list[str]] = {}
             for fnd in v2_foundations:
                 rb = fnd.get("rebar") or {}
@@ -706,7 +706,7 @@ class FoundationPlanGenerator(BaseGenerator):
                 sched_rows.append([code_str, f"{fw:.2f}×{fl:.2f}×{fd:.2f}", callout])
             notes_list = [
                 f"ฐานรากทั้งหมด {len(v2_foundations)} ฐาน บนกริดโครงสร้าง {len(geo.structural_grids)} แนว (Grid alignment)",
-                f"กำลังรับน้ำหนักดินเบื้องต้น (Soil bearing) = {qa_kpa:g} kPa (ต้องเจาะสำรวจดินจริง)",
+                soil_basis_label(v2_soil),
                 "ดูตารางฐานรากฉบับเต็มพร้อมแรงปฏิกิริยา P_svc / P_u ในแผ่นที่ 2 (C-02)",
             ]
         elif has_foundation_data:

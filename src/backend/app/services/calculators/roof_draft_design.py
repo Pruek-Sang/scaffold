@@ -712,14 +712,38 @@ def _purlin_rows(plane: dict[str, Any], design: dict[str, Any]) -> list[dict[str
     solved = plane["properties"]["solved_geometry"]
     basis = design["basis"]
     members = design["members"]
-    cross = 0 if design["fall_axis"] == "y" else 1
-    positions = sorted({m["axis_mm"][0][cross] for m in members
-                        if m["role"] in {"rafter", "canopy_rafter", "canopy_side_rafter"}})
-    if len(positions) < 2:
-        raise ValueError(f"ROOF_PURLIN_CHECK:{pid}: missing rafter supports")
-    gap = max(b - a for a, b in zip(positions, positions[1:]))
-    limits = [point[cross] for point in solved["boundary_mm"]]
-    verge = max(positions[0] - min(limits), max(limits) - positions[-1], 0.)
+    loads = {k: basis[k] for k in ("dead_kpa", "live_kpa", "wind_down_kpa", "wind_uplift_kpa", "load_source")}
+    face_gaps: dict[str, float] = {}
+    if design.get("faces"):
+        # HIP screens the maximum rafter gap and maximum strip across faces, not a grid bay.
+        for face in design["faces"]:
+            fid = face["face"]
+            axes = [m["axis_mm"] for m in members if m["role"] == "rafter" and m["face"] == fid]
+            if len(axes) < 2:
+                raise ValueError(f"ROOF_PURLIN_CHECK:{pid}:{fid}: missing rafters")
+            cross = 0 if axes[0][0][0] == axes[0][1][0] else 1
+            positions = sorted({a[0][cross] for a in axes})
+            face_gaps[fid] = round(max(b - a for a, b in zip(positions, positions[1:])), 3)
+            if face_gaps[fid] != face["spacing_mm"]:
+                raise ValueError(f"ROOF_PURLIN_CHECK:{pid}:{fid}: spacing differs from drawn rafters")
+        gap, verge = max(face_gaps.values()), 0.
+        gravity = basis["gravity_defaults_kn_m2"]
+        loads.update({
+            "stabilizing_dead_kpa": basis["dead_kpa"], "dead_kpa": gravity["covering_dead"],
+            "permanent_equipment_kpa": gravity["permanent_equipment"], "live_kpa": gravity["ordinary_roof_live"],
+            "load_source": "Residential roof profile. Cover on slope, equipment and live on plan.",
+        })
+        checksum, source_sha = design["sha256"], design["geometry_sha256"]
+    else:
+        cross = 0 if design["fall_axis"] == "y" else 1
+        positions = sorted({m["axis_mm"][0][cross] for m in members
+                            if m["role"] in {"rafter", "canopy_rafter", "canopy_side_rafter"}})
+        if len(positions) < 2:
+            raise ValueError(f"ROOF_PURLIN_CHECK:{pid}: missing rafter supports")
+        gap = max(b - a for a, b in zip(positions, positions[1:]))
+        limits = [point[cross] for point in solved["boundary_mm"]]
+        verge = max(positions[0] - min(limits), max(limits) - positions[-1], 0.)
+        checksum, source_sha = design["checksum"], design["roof_geometry_sha256"]
     rows = []
     for check in design["checks"]:
         role = check["role"]
@@ -747,9 +771,8 @@ def _purlin_rows(plane: dict[str, Any], design: dict[str, Any]) -> list[dict[str
             "section_name": section, "plies": plies,
             "material": {"steel": basis["steel"], "fy_mpa": basis["fy_mpa"],
                          "fu_mpa": basis["fu_mpa"], "e_mpa": STEEL_E_MPA},
-            "loads": {k: basis[k] for k in (
-                "dead_kpa", "live_kpa", "wind_down_kpa", "wind_uplift_kpa", "load_source"
-            )},
+            "loads": loads,
+            **({"face_spans_mm": face_gaps} if face_gaps else {}),
             "checked_length_mm": check["length_mm"], "support_stations_mm": check["support_stations_mm"],
             "support_span_mm": span, "cantilever_mm": overhang,
             "brace_spacing_mm": check["brace_spacing_mm"], "tributary_width_mm": check["tributary_width_mm"],
@@ -762,7 +785,7 @@ def _purlin_rows(plane: dict[str, Any], design: dict[str, Any]) -> list[dict[str
                 "purlin_group_steel_kg": round(math.fsum(lengths) * plies * PURLIN_CATALOG[section].weight_kg_m / 1000, 3),
                 "plane_total_steel_kg": design["steel_kg"],
             },
-            "source": {"design_checksum": design["checksum"], "roof_geometry_sha256": design["roof_geometry_sha256"]},
+            "source": {"design_checksum": checksum, "roof_geometry_sha256": source_sha},
         })
     if not rows:
         raise ValueError(f"ROOF_PURLIN_CHECK:{pid}: no purlin checks in draft")
@@ -792,6 +815,16 @@ def build_roof_purlin_check(civil: dict[str, Any], geometry: dict[str, Any]) -> 
         if not pid or pid in seen:
             raise ValueError("ROOF_PURLIN_CHECK: missing or duplicate roof id")
         seen.add(pid)
+        if "roof_frame_sha256" in civil:
+            from app.services.calculators import hip_roof_frame
+
+            frame = hip_roof_frame.verify(geometry)
+            if (pid != str(frame["roof_id"]) or civil["roof_frame_sha256"] != frame["sha256"]
+                    or basis or len(planes) != 1):
+                raise ValueError("ROOF_PURLIN_CHECK: inconsistent roof frame source")
+            grid["eligible_upper_column_ids"] = hip_roof_frame.upper_column_ids(geometry)
+            checks.extend(_purlin_rows(plane, frame))
+            continue
         design = read_draft_design(plane)
         solved = (plane.get("properties") or {}).get("solved_geometry") or {}
         if design is None:

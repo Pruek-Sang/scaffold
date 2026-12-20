@@ -21,6 +21,7 @@ from reportlab.platypus import (
     TableStyle,
 )
 
+from app.services.calculators.civil_v2.framing_load_path import verify_roof_distribution
 from app.services.calculators.roof_framing_search import DRAFT_SCOPE
 from app.services.calculators.roof_multiport_reanalysis import digest
 from app.services.calculators.roof_parameter_register import (
@@ -29,7 +30,9 @@ from app.services.calculators.roof_parameter_register import (
 )
 from app.services.calculators.structural_document import (
     StructuralCalculationEvidenceError,
+    footing_pressure_label,
     resolve_structural_document_source,
+    soil_basis_label,
     verify_structural_evidence_manifest,
 )
 from app.services.generators.base import BaseGenerator, GeneratorInput, GeneratorResult
@@ -724,6 +727,7 @@ class StructuralCalcGenerator(BaseGenerator):
         from app.services.calculators.roof_draft_design import verify_roof_purlin_check
 
         try:
+            verify_roof_distribution(framing)
             verified = verify_roof_purlin_check(civil_v2, architecture_geometry or {})
         except ValueError as exc:
             raise StructuralCalculationEvidenceError(f"STR-CALC: {exc}") from exc
@@ -742,6 +746,14 @@ class StructuralCalcGenerator(BaseGenerator):
                 styles["small"],
             )
         )
+        if "roof_distribution" in framing:
+            actions = framing["roof_distribution"]["applied_kn"]
+            story.append(Paragraph(
+                f"Allocated roof actions (kN) / dead including equipment {actions['dead_roof_equip_kn']:.3f} "
+                f"/ roof live {actions['roof_live_kn']:.3f} / wind down {actions['wind_down_kn']:.3f} "
+                f"/ uplift {actions['wind_uplift_kn']:.3f}. Zero input does not establish zero demand.",
+                styles["small"],
+            ))
         hvac = (civil_v2.get("equipment_loads") or {}).get("hvac") or {}
         if hvac.get("units"):
             roof = any(item.get("placement") == "roof_frame" for item in hvac["units"])
@@ -759,6 +771,8 @@ class StructuralCalcGenerator(BaseGenerator):
             ))
         story.append(Spacer(1, 3 * mm))
 
+        soil = (civil_v2.get("profile") or {}).get("soil") or {}
+        story.append(Paragraph(escape(soil_basis_label(soil)), styles["small"]))
         footing_hdr = ParagraphStyle(
             "CivilV2FootingHdr",
             fontName=get_pdf_font_name(bold=True),
@@ -783,7 +797,7 @@ class StructuralCalcGenerator(BaseGenerator):
             ftype = str(fnd.get("foundation_type", "isolated"))
             size_str = "x".join(f"{float(fnd[key]):.3f}" for key in ("width_m", "length_m", "depth_m"))
             if ftype == "isolated":
-                b_util = f"{fnd['bearing']['q_max_kpa']:.1f}/{fnd['bearing']['allowable_kpa']:g} kPa"
+                b_util = footing_pressure_label(fnd, soil)
                 sh_str = f"1W:{fnd['one_way_shear']['utilization']:.2f} / 2W:{fnd['punching_shear']['utilization']:.2f}"
                 rb_str = str((fnd.get("rebar") or {}).get("callout", ""))
             elif ftype == "pile_cap":
@@ -791,7 +805,7 @@ class StructuralCalcGenerator(BaseGenerator):
                 sh_str = f"1W:{'OK' if fnd['one_way_shear']['passed'] else 'NG'}"
                 rb_str = str((fnd.get("rebar") or {}).get("callout", ""))
             else:
-                b_util = f"{fnd['bearing']['q_gross_kpa']:.1f}/{fnd['bearing']['allowable_kpa']:g} kPa"
+                b_util = footing_pressure_label(fnd, soil)
                 punch = fnd["punching_shear"]
                 sh_str = f"1W:{fnd['one_way_shear']['utilization']:.2f} / 2W:{max(punch['col1']['utilization'], punch['col2']['utilization']):.2f}"
                 rb_str = str((fnd.get("rebar") or {}).get("long_bot", ""))
@@ -942,6 +956,13 @@ class StructuralCalcGenerator(BaseGenerator):
                     takeoff_info = row["steel_takeoff"]
                     src = row["source"]
                     axes_str = ", ".join(str(mid) for mid in row["member_ids"])
+                    if row.get("face_spans_mm"):
+                        spans = ", ".join(f"{key} {value:.3f}" for key, value in sorted(row["face_spans_mm"].items()))
+                        plane_notes.extend([
+                            f"Rafter spacing by face (mm) {spans}. Screen uses maximum spacing and pitch.",
+                            f"Plan equipment {loads['permanent_equipment_kpa']:.2f} kPa. "
+                            f"Stabilizing cover for uplift {loads['stabilizing_dead_kpa']:.2f} kPa.",
+                        ])
                     plane_notes.extend([
                         f"Roof {label} ({row['roof_family']}, slope {row['slope_deg']:g} deg) | "
                         f"Source {str(src['design_checksum'])[:16]}",

@@ -284,6 +284,7 @@ def design_isolated_footing_aci318(
             "basis": soil["basis"],
             "source_status": soil["source_status"],
             "soil_test_required": soil["soil_test_required"],
+            "q_max_unrounded_kpa": q_max_kpa,
             "q_max_kpa": round(q_max_kpa, 3),
             "q_min_kpa": round(q_min_kpa, 3),
             "utilization": round(q_max_kpa / qa_kpa, 4),

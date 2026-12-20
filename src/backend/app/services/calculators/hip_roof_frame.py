@@ -134,6 +134,19 @@ def _layout(frame: dict[str, Any]) -> dict[str, Any]:
     return layout
 
 
+def upper_column_ids(geometry: dict[str, Any]) -> list[str]:
+    """Return eligible column IDs only. Grid proximity does not establish a bearing."""
+    columns = geometry["ancillary_geometry"].get("columns_v2") or []
+    bases = {c["stack_id"] for c in columns if c["floor_number"] == 1}
+    upper = [c for c in columns if c["floor_number"] == 2
+             and not (c.get("properties") or {}).get("terrace_curb_stub")]
+    ids = [c["id"] for c in upper]
+    if (not ids or len(set(ids)) != len(ids)
+            or any(not c["id"] or c["stack_id"] not in bases for c in upper)):
+        raise ValueError("HIP framing requires upper columns on real continuous stacks")
+    return sorted(ids)
+
+
 def attach(snapshot: dict[str, Any]) -> dict[str, Any] | None:
     anc = snapshot["ancillary_geometry"]
     if snapshot.get("hip_drainage_rule") != HIP_RULE or len(anc["roof_planes"]) != 1:
@@ -142,7 +155,8 @@ def attach(snapshot: dict[str, Any]) -> dict[str, Any] | None:
     props = roof["properties"]
     if {"structure_layout", "structure_bearings", "member_calculations", "frame_analysis"} & props.keys():
         return None
-    frame = _build(roof, anc.get("columns_v2", []))
+    upper_column_ids(snapshot)
+    frame = _build(roof, anc["columns_v2"])
     props["structure_layout"] = _layout(frame)
     snapshot["hip_frame_sha256"] = frame["sha256"]
     return frame

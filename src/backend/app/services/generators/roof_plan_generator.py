@@ -333,7 +333,7 @@ class RoofPlanGenerator(BaseGenerator):
                 plane_purlins: list[dict[str, Any]] = []
                 if spec.get("hip_roof_framing"):
                     design = hip_roof_frame.read(spec)
-                elif design and verified_purlin is not None:
+                if design and verified_purlin is not None:
                     plane_purlins = [row for row in verified_purlin["checks"]
                                      if row["roof_plane_id"] == str(source_roof["id"])]
                 if design:

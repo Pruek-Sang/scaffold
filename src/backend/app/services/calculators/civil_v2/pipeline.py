@@ -158,6 +158,7 @@ def run_civil_v2_pipeline(
     roof_total_live_kn: float = 0.0,
     roof_wind_down_kn: float = 0.0,
     roof_wind_uplift_kn: float = 0.0,
+    prepare_draft_frame: bool = False,
 ) -> dict[str, Any]:
     """Execute the complete Civil Level 2 calculation chain from a New Run snapshot."""
     profile = resolve_civil_v2_profile(spec)
@@ -194,6 +195,15 @@ def run_civil_v2_pipeline(
         roof_total_dead_kn = roof_gravity["covering_dead_kn"] + roof_gravity["permanent_equipment_dead_kn"]
         roof_total_live_kn = roof_gravity["ordinary_live_kn"]
 
+    updated_geometry = deepcopy(architecture_geometry)
+    anc = updated_geometry.setdefault("ancillary_geometry", {})
+
+    def prepare_roof(columns: list[dict[str, Any]]) -> dict[str, Any] | None:
+        from app.services.calculators import hip_roof_frame
+
+        anc["columns_v2"] = columns
+        return hip_roof_frame.attach(updated_geometry)
+
     framing = build_multi_storey_framing_and_load_path(
         architecture_geometry=architecture_geometry,
         profile=profile,
@@ -202,6 +212,7 @@ def run_civil_v2_pipeline(
         roof_total_live_kn=roof_total_live_kn,
         roof_wind_down_kn=roof_wind_down_kn,
         roof_wind_uplift_kn=roof_wind_uplift_kn,
+        prepare_roof=prepare_roof if prepare_draft_frame else None,
     )
 
     # ── Slab & Beam RC checks ─────────────────────────────────────────────
@@ -297,8 +308,6 @@ def run_civil_v2_pipeline(
     )
 
     # ── Build updated copy of unlocked architecture_geometry for CAD/3D ──
-    updated_geometry = deepcopy(architecture_geometry)
-    anc = updated_geometry.setdefault("ancillary_geometry", {})
     anc["structural_grids_v2"] = framing["grids"]
     anc["columns_v2"] = framing["columns"]
     anc["beams_v2"] = framing["beams"]
@@ -334,6 +343,7 @@ def run_civil_v2_pipeline(
             "slab_on_ground_totals_kn": framing["slab_on_ground_totals_kn"],
             "equilibrium": framing["equilibrium"],
             "column_reactions": framing["column_reactions"],
+            "roof_distribution": framing["roof_distribution"],
             "room_loads": framing["room_loads"],
         },
         "slab_designs": slab_designs,
@@ -353,6 +363,8 @@ def run_civil_v2_pipeline(
     # roof_draft_design imports the Civil V2 section catalogue during package startup.
     from app.services.calculators.roof_draft_design import build_roof_purlin_check
 
+    if "roof_frame" in framing:
+        payload["roof_frame_sha256"] = framing["roof_frame"]["sha256"]
     payload["roof_purlin_check_version"] = 2
     payload["roof_purlin_check"] = build_roof_purlin_check(payload, updated_geometry)
     encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str).encode("utf-8")
@@ -361,4 +373,5 @@ def run_civil_v2_pipeline(
     return {
         "civil_v2": payload,
         "updated_geometry": updated_geometry,
+        "roof_frame": framing.get("roof_frame"),
     }
