@@ -591,6 +591,7 @@ class LightingRCPGenerator(BaseGenerator):
         if finish_tags:
             self._draw_ceiling_material_register(
                 c, page_size, finish_tags, audit_tag, views=views, finishes=finishes, spec=input_data.spec_json,
+                lighting=(input_data.calc_results.get("electrical") or {}).get("lighting_review"),
             )
 
         c.save()
@@ -805,7 +806,7 @@ class LightingRCPGenerator(BaseGenerator):
     def _draw_ceiling_material_register(
         self, c: pdf_canvas.Canvas, page_size: tuple[float, float], finish_tags: dict[str, str], audit_tag: str,
         *, views: list[_RCPFloorView] | None = None, finishes: dict[str, Any] | None = None,
-        spec: dict[str, Any] | None = None,
+        spec: dict[str, Any] | None = None, lighting: dict[str, Any] | None = None,
     ) -> None:
         width, height = page_size
         typo = SheetTypography.for_page(page_size)
@@ -852,15 +853,6 @@ class LightingRCPGenerator(BaseGenerator):
                 c.drawString(code_col, y, line)
                 y -= row_pitch
 
-        if not spec or spec.get("hip_ceiling_review_version") != 1 or not views or not finishes:
-            return
-        targets = {row["room_id"]: row for row in spec["brief_ceiling_targets"]}
-        params = {row["room_id"]: row for row in spec["preliminary_ceiling_parameter_register"]}
-        y -= row_pitch
-        c.setFillColor(ACCENT_NAVY)
-        c.setFont(bold, head_size)
-        c.drawString(left, y, "E3 · CEILING COORDINATION   /   mm ABOVE FINISHED FLOOR")
-        y -= row_pitch * 1.6
         columns = [0., .07, .32, .51, .63, .74, .84]
 
         def draw_row(fields: list[str], *, heading: bool = False, shade: bool = False) -> None:
@@ -880,6 +872,49 @@ class LightingRCPGenerator(BaseGenerator):
                 c.drawString(offsets[i] + mm, y, text)
             y -= row_pitch
 
+        def lighting_table() -> None:
+            nonlocal y
+            if not lighting or not views:
+                return
+            rooms = {str(room["id"]): (str(view.floor_number), room["name"]) for view in views for room in view.rooms}
+            profiles = {p["code"]: p for p in lighting["profiles"]}
+            rows = []
+            for zone in lighting["zones"]:
+                key = zone["zone_id"]
+                if key in rooms:
+                    level, name = rooms[key]
+                else:
+                    level, name = "-", key
+                profile = profiles[zone["reference_code"]]
+                rows.append([level, name, profile["model"].split()[1], str(len(zone["device_ids"])),
+                             f"{zone['mean_lux']:.1f}", f"{zone['target_lux']:.1f}",
+                             "LOW" if zone["status"] == "BELOW_TARGET" else "MET"])
+            y -= row_pitch * .7
+            draw_row(["Level", "Direct floor light", "Optics", "Count", "Avg lx", "Goal lx", "Screen"], heading=True)
+            for i, row in enumerate(sorted(rows)):
+                draw_row(row, shade=i % 2 == 0)
+            c.setFont(font, size)
+            c.setFillColor(INK_SECONDARY)
+            codes = "   /   ".join(f"{p['model'].split()[1]} {p['flux_lm']} lm {p['beam_deg']} deg" for p in profiles.values())
+            for note in (f"PROVISIONAL 12 W   /   {codes}",
+                         f"Direct light only, 0.5 m grid, approximate beam. Below target {len(lighting['below_target'])}, "
+                         f"zones without fixtures {len(lighting['unlit_zones'])}."):
+                for ln in simpleSplit(note, font, size, width - 2 * left):
+                    if y < left:
+                        raise RCPLayoutCapacityError("E3 illuminance register exceeds paper height")
+                    c.drawString(left, y, ln)
+                    y -= row_pitch
+
+        if not spec or spec.get("hip_ceiling_review_version") != 1 or not views or not finishes:
+            lighting_table()
+            return
+        targets = {row["room_id"]: row for row in spec["brief_ceiling_targets"]}
+        params = {row["room_id"]: row for row in spec["preliminary_ceiling_parameter_register"]}
+        y -= row_pitch
+        c.setFillColor(ACCENT_NAVY)
+        c.setFont(bold, head_size)
+        c.drawString(left, y, "E3 · CEILING COORDINATION   /   mm ABOVE FINISHED FLOOR")
+        y -= row_pitch * 1.6
         parking = spec.get("brief_parking_clearance") or {}
         strips: list[list[str]] = []
         draw_row(["Level", "Room", "Finish / zone", "Target", "Draft", "Below", "Source"], heading=True)
@@ -938,6 +973,8 @@ class LightingRCPGenerator(BaseGenerator):
                     raise RCPLayoutCapacityError("E3 register notes exceed paper height")
                 c.drawString(left, y, part)
                 y -= row_pitch
+
+        lighting_table()
 
     def _draw_rcp_schedule_and_notes(
         self,

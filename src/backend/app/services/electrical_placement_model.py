@@ -1508,10 +1508,58 @@ def with_light_levels(
                                           "mounting_height_status": "derived_preliminary",
                                           "mounting_height_source": source})
 
-    placed = tuple(locate(light) for light in model.placements)
+    coordinated: dict[uuid.UUID, ElectricalPlacementDraft] = {}
+
+    def clear_host(light: ElectricalPlacementDraft) -> ElectricalPlacementDraft:
+        """Keep the declared board and move only obstructed light points inside it."""
+        from shapely.ops import nearest_points
+
+        if light.device_type != "light" or light.mounting != "ceiling":
+            return light
+        ref = light.properties.get("mounting_height_source") or {}
+        floor = room_floors.get(light.room_id or "")
+        board_ids = {c["id"] for c in scene.get("ceilings") or []
+                     if c.get("finish_id", c["id"]) == ref.get("finish_id")
+                     and c.get("floor_id") == floor and c.get("room_id") == light.room_id
+                     and c.get("part") != "return"}
+        hosts = [p for p in bodies if p.category == "ceilings" and p.identity in board_ids]
+        if len(hosts) != 1 or floor is None or floor not in elevations:
+            return light
+        host, = hosts
+        # Keep a 100 mm radius clear of edges and projecting structural members.
+        # The extra 1 mm here protects the stored 0.1 mm XY coordinates from rounding.
+        region = host.footprint.buffer(-.101)
+        blocked_by = []
+        for body in bodies:
+            if (body.category in {"beams", "roof_tie_beams", "slabs"}
+                    and elevations[floor] < body.bottom < host.bottom - 1e-6
+                    and body.footprint.intersects(host.footprint)):
+                region = region.difference(body.footprint.buffer(.101, join_style="mitre"))
+                blocked_by.append(body.identity)
+        old = Point(light.x_m, light.y_m)
+        if region.covers(old):
+            return light
+        for original in model.placements:
+            other = coordinated.get(original.id, original)
+            if other.device_type == "light" and other.room_id == light.room_id and other.id != light.id:
+                region = region.difference(Point(other.x_m, other.y_m).buffer(.205))
+        if region.is_empty:
+            raise ValueError(f"No free ceiling face {host.identity} for light {light.id}")
+        new = nearest_points(old, region)[1]
+        return replace(light, x_m=round(new.x, 4), y_m=round(new.y, 4), properties={
+            **light.properties, "placement_basis": "clear_ceiling_face/1",
+            "mounting_height_source": {**ref, "prior_xy_m": [light.x_m, light.y_m],
+                                       "clearance_members": sorted(blocked_by)},
+        })
+
     if require_finish:
-        for lamp in placed:
+        for light in model.placements:
+            lamp = locate(clear_host(light))
+            coordinated[light.id] = lamp
             if (lamp.device_type == "light" and lamp.mounting == "ceiling"
                     and (lamp.properties.get("mounting_height_source") or {}).get("category") != "ceilings"):
                 raise ValueError(f"Unbound ceiling light {lamp.id} in room {lamp.room_id}")
+        placed = tuple(coordinated[d.id] for d in model.placements)
+    else:
+        placed = tuple(locate(d) for d in model.placements)
     return replace(model, placements=placed, model_hash=_model_hash(placed)) if placed != model.placements else model

@@ -452,8 +452,11 @@ def _calc_electrical(
                 and spec.get("electrical_spatial_source") is not None):
             from app.services.calculators.site_equipment import site_equipment_locations
 
+            selection = load.get("source_ref") or {}
+            from_duty = load_type == "pump" and selection.get("source_field") == "sanitary.pump_basis.duty.input_w"
             spatial_placements = site_equipment_locations(
                 spec["electrical_spatial_source"], placement_policy, quantity=quantity,
+                pump_model=selection["model"] if from_duty else None,
             )
             floor_number = spatial_placements[0]["floor_number"]
         route_length_raw = load.get("route_length_m")

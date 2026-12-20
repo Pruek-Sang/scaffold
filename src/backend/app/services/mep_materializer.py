@@ -319,7 +319,8 @@ async def read_electrical_coordination(db: AsyncSession, design_run_id: uuid.UUI
         "host_wall_id": str(device.host_wall_segment_id) if device.host_wall_segment_id else None,
         "inward_normal_xy": device.properties.get("wall_inward_normal_xy"),
         "controlled_device_ids": device.properties.get("controlled_device_ids", []),
-        **{key: device.properties[key] for key in ("provision_status", "provision_reason") if key in device.properties},
+        **{key: device.properties[key] for key in ("provision_status", "provision_reason", "equipment_model")
+           if key in device.properties},
         **({"mounting_height_source": device.properties["mounting_height_source"]}
            if isinstance(device.properties.get("mounting_height_source"), dict)
            and device.properties["mounting_height_source"].get("basis") in {

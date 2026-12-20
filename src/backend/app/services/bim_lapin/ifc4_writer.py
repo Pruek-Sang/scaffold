@@ -1390,6 +1390,7 @@ def render_ifc4_step(scene: dict[str, Any]) -> str:
                                   "xyz_source_anchor" if height is not None else "xy_source_height_pending"),
             "LightHostId": light_ref.get("element_id"), "LightFinishId": light_ref.get("finish_id"),
             "EnvelopeReference": (light_body or {}).get("order_code"),
+            "EquipmentModel": item.get("equipment_model"),
             "ControlledPlacementIds": ",".join(item.get("controlled_device_ids") or ()),
         }
         prop_ids = [

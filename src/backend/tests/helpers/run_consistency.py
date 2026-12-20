@@ -961,6 +961,12 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                 duty = calculations["sanitary"]["pump_basis"]["duty"]
                 assert duty["code"] == ("DAB-ESYBOX" if case.startswith("hip") else "DAB-ESYBOX-MINI3")
                 branch, = [c for c in calculations["electrical"]["circuits"] if c["load_type"] == "pump"]
+                pump, = [d for d in calculations["electrical"]["coordination_devices"] if d["type"] == "pump"]
+                location, = branch["spatial_placements"]
+                assert pump["equipment_model"] == location["equipment_model"] == duty["code"]
+                assert pump["provision_status"] == "PROVISIONAL_MODEL" and pump["circuit_id"] == branch["circuit_id"]
+                assert pump["equipment_model"] in pump["provision_reason"]
+                assert f"IFCTEXT('{duty['code']}')" in files["BIM-MODEL"].decode("utf8")
                 assert branch["power_w"] == duty["input_w"]
                 assert 220 <= branch["connected_load_va"] / duty["current_a"] <= 240
                 quote, = [r for r in review["boq_budget"]["items"] if r["ref"] == item["ref"]]
@@ -1084,6 +1090,22 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         from app.services.electrical_review import electrical_problems
 
         problems, _ = electrical_problems(calculations["electrical"], None)
+        if case.startswith(("muji", "hip")):
+            report = calculations["electrical"]["lighting_review"]
+            assert report["run_id"] == run_id
+            by_zone = [key for zone in report["zones"] for key in zone["device_ids"]]
+            assert Counter(by_zone) == Counter(d["id"] for d in scene["electrical_devices"] if d["type"] == "light")
+            assert {r["zone_id"] for r in report["zones"] if r["mean_lux"] < r["target_lux"]} == set(
+                report["below_target"])
+            assert all(r["mean_lux"] >= r["minimum_sample_lux"] > 0 for r in report["zones"])
+            with _pdf(files["E3"]) as rcp:
+                schedule = " ".join(rcp[-1].get_text().split())
+                assert "Direct floor light" in schedule
+                assert f"Below target {len(report['below_target'])}" in schedule
+                for row in report["zones"]:
+                    assert f"{row['mean_lux']:.1f}" in schedule and f"{row['target_lux']:.1f}" in schedule
+            if directory:
+                (directory / f"illuminance-{case}.json").write_text(json.dumps(report), encoding="utf8")
         if case.startswith("muji"):
             boards = {c["id"]: c for c in scene["ceilings"]}
             placed = {d["id"]: d for d in viewer["layers"]["lighting"]}

@@ -1604,9 +1604,22 @@ async def execute_design_run(
             coordination_devices = await read_electrical_coordination(db, run.id)
             if coordination_devices:
                 calc_dict["electrical"]["coordination_devices"] = coordination_devices
+                if (runtime_snapshot.get("muji_light_review_version") or runtime_snapshot.get("hip_stair_clearance")):
+                    from app.services.calculators.lighting_review import review_lighting
+
+                    calc_dict["electrical"]["lighting_review"] = review_lighting(
+                        runtime_snapshot[ARCHITECTURE_SNAPSHOT_KEY], calc_dict["electrical"],
+                    )
 
         # ── 6. Persist CalcResult for each discipline ────────────────────
         all_warnings: list[str] = [*[row["statement"] for row in floor_assumptions], *wall_assumptions]
+        lighting_review = (calc_dict.get("electrical") or {}).get("lighting_review")
+        if lighting_review:
+            all_warnings.append(
+                f"แสงตรงที่พื้นต่ำกว่าเกณฑ์อ้างอิง {len(lighting_review['below_target'])} เขต "
+                f"พื้นที่ไม่มีโคมในทะเบียน {len(lighting_review['unlit_zones'])} เขต "
+                "คำนวณเบื้องต้นจากมุมกระจายแสง ยังไม่รวมเงาบัง แสงสะท้อนและไฟเฉพาะงาน"
+            )
         if runtime_snapshot.get("hip_placement_review_version") == 1:
             all_warnings.append(
                 "ระดับโคมที่ยังไม่มีแบบฝ้าอ้างอิงเป้าหมายของบัญชีฝ้าร่าง จำกัดด้วยท้องชิ้นส่วนเหนือจุดติดตั้ง "
