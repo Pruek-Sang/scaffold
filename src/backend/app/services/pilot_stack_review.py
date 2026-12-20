@@ -115,9 +115,14 @@ def _screen_vent(
 
 
 def _clear_of_footings(
-    point: Point, ancillary: dict[str, Any], area: BaseGeometry, obstacles: BaseGeometry, reach: float,
+    point: Point, ancillary: dict[str, Any], area: BaseGeometry, obstacles: BaseGeometry, radius: float,
 ) -> tuple[Point, list[str]] | None:
     """Slide the riser along its wet wall until its envelope clears every footing plan."""
+    from app.services.sanitary_route_design import CLEARANCE_M
+
+    reach = radius + FOOTING_CLEARANCE_M
+    # Match the router at the beam face. Only footings need the extra allowance for stored rounding.
+    structure_reach = radius + CLEARANCE_M
     pads = []
     for row in ancillary.get("foundations_v2") or []:
         width, length = _number(row["width_m"]), _number(row["length_m"])
@@ -132,7 +137,7 @@ def _clear_of_footings(
     for step in range(1, 41):
         for side in (-1, 1):
             moved = Point(point.x, round(point.y + side * step * FOOTING_STEP_M, 4))
-            if (free.contains(moved) and min(area.boundary.distance(moved), obstacles.distance(moved)) > reach
+            if (free.contains(moved) and min(area.boundary.distance(moved), obstacles.distance(moved)) + 1e-9 >= structure_reach
                     and all(pad.distance(moved) > reach for _, pad in pads)):
                 return moved, blocking
     return None
@@ -191,8 +196,8 @@ def common_wc_axis(
         blocking: list[str] = []
         if clear_footings:
             # Roof reactions can enlarge the corner footing beside the wet wall. A riser may not cross it.
-            reach = _number(sanitary["route_constraints"]["soil_diameter_mm"]) / 2000 + FOOTING_CLEARANCE_M
-            moved = _clear_of_footings(point, ancillary, area, obstacles, reach)
+            radius = _number(sanitary["route_constraints"]["soil_diameter_mm"]) / 2000
+            moved = _clear_of_footings(point, ancillary, area, obstacles, radius)
             if moved is not None:
                 point, blocking = moved
                 y = point.y

@@ -93,6 +93,16 @@ def test_common_axis_preserves_provided_data_and_rejects_obstacles(mirror):
     assert moved["moved_for_footings"]["footing_codes"] == ["F9"]
     assert moved["moved_for_footings"]["preferred_y_m"] == 12.825
     assert common_wc_axis(footed, screened, screen_vent=True) == kept
+    # In the pilot the longitudinal beam is exactly DN100/2 + 10 mm from the axis.
+    for level in (1, 2):
+        footed["architecture_geometry"]["ancillary_geometry"]["beams_v2"].append(dict(
+            id=f"edge-{level}", floor_number=level, width_m=.2, start_y_m=11.7, end_y_m=13.925,
+            start_x_m=pad["center_x_m"], end_x_m=pad["center_x_m"],
+        ))
+    along = common_wc_axis(footed, screened, screen_vent=True, clear_footings=True)
+    assert along["distance_to_structure_xy_m"] == pytest.approx(.06)
+    assert along["y_m"] == moved["y_m"] and along["schema"] == moved["schema"]
+    assert along["vent"]["status"] == "derived_preliminary"
     rules["soil_diameter_mm"] = 400
     axis = common_wc_axis(snapshot, screened, screen_vent=True)
     assert axis["vent"]["reason"] == "nominal_soil_envelope_obstructed"
