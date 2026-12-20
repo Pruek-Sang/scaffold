@@ -675,6 +675,21 @@ def test_head_verification_uses_shared_legs_once_per_supply_path():
         supply_head_check([trunk, short, long, cycle], 0, duty)
 
 
+def test_light_distribution_and_emitter_height_change_direct_lux_without_changing_watts():
+    import math
+
+    from app.services.calculators.lighting_review import SEALED, direct_lux
+
+    narrow = {**SEALED, "beam_deg": 60}
+    assert direct_lux(SEALED, 2, 0) == pytest.approx(960 / (4 * math.pi))
+    assert direct_lux(SEALED, 4, 0) == pytest.approx(direct_lux(SEALED, 2, 0) / 4)
+    assert direct_lux(narrow, 2, 0) > direct_lux(SEALED, 2, 0)
+    assert direct_lux(narrow, 2, 3) < direct_lux(SEALED, 2, 3)
+    for angle in (0, 180, float("nan")):
+        with pytest.raises(ValueError):
+            direct_lux({**SEALED, "beam_deg": angle}, 2, 0)
+
+
 def test_pump_curve_requires_the_simultaneous_unrounded_duty_and_frozen_source():
     from app.services.calculators.pump_duty import match_duty, validate_duty
 

@@ -507,6 +507,13 @@ def test_hip_light_height_uses_its_own_floor_and_never_bridges_an_uncovered_void
         return with_light_levels(target, {**scene, "ceilings": [panel]}, {"study": "upper"}, require_finish=True)
 
     assert resolve(board).placements[0].properties["mounting_height_source"]["element_id"] == "finish"
+    beam = {"id": "beam", "start_m": [1., 0.], "end_m": [1., 4.], "width_m": .2,
+            "top_z_m": 5.5, "depth_m": .4}
+    moved, = with_light_levels(target, {**scene, "ceilings": [board], "roof_tie_beams": [beam]},
+                               {"study": "upper"}, require_finish=True).placements
+    assert abs(moved.x_m - light.x_m) == pytest.approx(.201)
+    assert moved.properties["mounting_height_source"]["clearance_members"] == ["beam"]
+    assert moved.properties["mounting_height_m"] == 2.3 and moved.id == light.id
     for damage in ({"room_id": "foreign"}, {"floor_id": "lower"}, {"z_top_m": 5.308}, {"id": "other"}):
         with pytest.raises(ValueError, match="Unbound ceiling light"):
             resolve({**board, **damage})

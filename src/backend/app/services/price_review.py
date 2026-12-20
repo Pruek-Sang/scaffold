@@ -97,7 +97,7 @@ def pending_review_problems(
     return problems
 
 
-def verify_budget(data: Any, review: dict[str, Any], saved: dict[str, Any]) -> None:
+def verify_budget(data: Any, review: dict[str, Any], saved: dict[str, Any] | None) -> None:
     """Re-price from the same Run and frozen books. Totals alone cannot prove coverage."""
     from app.services.calculators.boq_budget import build_budget
 

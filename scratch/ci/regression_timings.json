@@ -385,6 +385,7 @@
         "tests/unit/test_phase28i_coordination_closeout.py::test_stair_headroom_measures_tread_edges_landings_and_roof_coverage_before_rounding",
         "tests/unit/test_phase28i_coordination_closeout.py::test_beam_drop_keeps_one_net_board_and_counts_only_exposed_returns",
         "tests/unit/test_phase28i_coordination_closeout.py::test_guard_profile_reaches_scene_ifc_and_closed_preview_solids",
+        "tests/unit/test_phase28i_coordination_closeout.py::test_light_distribution_and_emitter_height_change_direct_lux_without_changing_watts",
         "tests/unit/test_phase28i_coordination_closeout.py::test_hip_storey_and_wall_lift_are_minimal_replayable_and_preserve_user_heights",
         "tests/unit/test_phase28i_coordination_closeout.py::test_common_axis_preserves_provided_data_and_rejects_obstacles[True]",
         "tests/unit/test_phase28i_coordination_closeout.py::test_common_axis_preserves_provided_data_and_rejects_obstacles[False]",
