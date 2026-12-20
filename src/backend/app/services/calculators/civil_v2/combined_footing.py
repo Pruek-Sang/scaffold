@@ -142,6 +142,10 @@ def design_combined_footing_aci318(
         width_m = min_width_m
         if available_kpa > 0.0:
             width_m = round(0.05 * math.ceil(max(min_width_m, max(svc_left, svc_right) / available_kpa) / 0.05), 3)
+            # Rounding can leave the exact pressure a hair above the limit. One step clears it,
+            # and any remaining excess fails the bearing check below.
+            if max(svc_left, svc_right) / width_m + concrete_gamma * h_m > qa_kpa:
+                width_m = round(width_m + 0.05, 3)
         q_gross_kpa = max(svc_left, svc_right) / width_m + concrete_gamma * h_m
         q_min_kpa = min(svc_left, svc_right) / width_m + concrete_gamma * h_m
         d_mm = h_mm - cover_mm - 24.0
@@ -179,7 +183,7 @@ def design_combined_footing_aci318(
         punch2 = punching(x2, col2_c_m, col2_factored_pu_kn, col2_position)
         one_way_ok = vu_max_kn <= phi_vc1_kn and transverse_vu_kn <= transverse_phi_vc_kn
         flexure_ok = phi_mn_top >= mu_neg_top_knm and phi_mn_bot >= mu_pos_bot_knm and phi_mn_trans >= mu_trans_knm
-        bearing_ok = q_min_kpa >= 0.0 and q_gross_kpa <= qa_kpa + 1e-6 and min(left, right) >= 0.0
+        bearing_ok = q_min_kpa >= 0.0 and q_gross_kpa <= qa_kpa and min(left, right) >= 0.0
         punching_ok = punch1["passed"] and punch2["passed"] and col_spacing_m >= (col1_c_m + col2_c_m) / 2.0 + d_m
         if bearing_ok and one_way_ok and punching_ok and flexure_ok:
             break

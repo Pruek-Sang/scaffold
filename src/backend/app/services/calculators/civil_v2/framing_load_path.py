@@ -415,31 +415,68 @@ def build_framing_grid(
 
 
 _TRIBUTARY_WEIGHTS = {"interior": 1.0, "edge": 0.5, "corner": 0.25}
+# Roof action of the framing record and its name in the roof member transfer.
+_ROOF_ACTIONS = {
+    "dead_roof_equip_kn": "dead_kn", "roof_live_kn": "roof_live_kn",
+    "wind_down_kn": "wind_down_kn", "wind_uplift_kn": "wind_uplift_kn",
+}
+MEMBER_ROOF_METHOD = "member_to_carrier_to_support"
+
+
+def _member_roof_actions(
+    supports: list[dict[str, Any]], equipment_dead_kn: float, roles: dict[str, str],
+) -> dict[str, dict[str, float]]:
+    """Sum the bearing reactions per stack. Equipment without a fixed position keeps the tributary share."""
+    result: dict[str, dict[str, float]] = {}
+    for support in supports:
+        stack = result.setdefault(support["stack_id"], dict.fromkeys(_ROOF_ACTIONS, 0.0))
+        for key, case in _ROOF_ACTIONS.items():
+            stack[key] += support["actions_kn"][case]
+    if equipment_dead_kn:
+        total = math.fsum(_TRIBUTARY_WEIGHTS[role] for role in roles.values())
+        for sid, role in roles.items():
+            stack = result.setdefault(sid, dict.fromkeys(_ROOF_ACTIONS, 0.0))
+            stack["dead_roof_equip_kn"] += equipment_dead_kn * _TRIBUTARY_WEIGHTS[role] / total
+    return result
 
 
 def verify_roof_distribution(framing: dict[str, Any]) -> None:
-    """Reconcile the provisional allocation by stack. This is not a member reaction analysis."""
+    """Reconcile the roof actions by stack with the member bearings or the provisional allocation."""
     allocation = framing.get("roof_distribution")
     if allocation is None:
         return  # Older runs predate the per-stack register.
     rows = framing["column_reactions"]
     support_ids = set(allocation["stack_ids"])
-    weights = {r["stack_id"]: _TRIBUTARY_WEIGHTS[r["position_role"]] for r in rows if r["stack_id"] in support_ids}
-    total = math.fsum(weights.values())
-    if (weights.keys() != support_ids or len(support_ids) != len(allocation["stack_ids"])
-            or len({r["stack_id"] for r in rows}) != len(rows)):
+    roles = {r["stack_id"]: r["position_role"] for r in rows}
+    if (not support_ids <= roles.keys() or len(support_ids) != len(allocation["stack_ids"])
+            or len(roles) != len(rows)):
         raise ValueError("Civil V2 roof support inventory mismatch")
     applied = allocation["applied_kn"]
-    for key in ("dead_roof_equip_kn", "roof_live_kn", "wind_down_kn", "wind_uplift_kn"):
+    if allocation["method"] == MEMBER_ROOF_METHOD:
+        candidates = allocation["candidate_stack_ids"]
+        if len(set(candidates)) != len(candidates) or not set(candidates) <= roles.keys():
+            raise ValueError("Civil V2 roof support inventory mismatch")
+        expected = _member_roof_actions(
+            allocation["supports"], allocation["equipment_dead_kn"], {sid: roles[sid] for sid in candidates},
+        )
+        if expected.keys() != support_ids or allocation["expected_by_stack"].keys() != support_ids:
+            raise ValueError("Civil V2 roof support inventory mismatch")
+        for sid, actions in allocation["expected_by_stack"].items():
+            if any(not math.isclose(actions[key], expected[sid][key], rel_tol=0, abs_tol=1e-6) for key in _ROOF_ACTIONS):
+                raise ValueError("Civil V2 roof distribution mismatch with the member bearings")
+    else:
+        total = math.fsum(_TRIBUTARY_WEIGHTS[roles[sid]] for sid in support_ids)
+        expected = {sid: {key: applied[key] * _TRIBUTARY_WEIGHTS[roles[sid]] / total for key in _ROOF_ACTIONS}
+                    for sid in support_ids}
+    for key in _ROOF_ACTIONS:
         reaction = math.fsum(r["components"][key] for r in rows)
         if not math.isclose(reaction, applied[key], rel_tol=0, abs_tol=1e-6):
             raise ValueError(f"Civil V2 roof total mismatch for {key}")
     for row in rows:
-        sid = row["stack_id"]
-        frac = weights.get(sid, 0.) / total if total else 0.
+        share = expected.get(row["stack_id"], {})
         parts = row["components"]
-        for key in ("dead_roof_equip_kn", "roof_live_kn", "wind_down_kn", "wind_uplift_kn"):
-            if (not math.isclose(parts[key], applied[key] * frac, rel_tol=0, abs_tol=1e-6)
+        for key in _ROOF_ACTIONS:
+            if (not math.isclose(parts[key], share.get(key, 0.0), rel_tol=0, abs_tol=1e-6)
                     or (key != "dead_roof_equip_kn" and parts[key] != row[key])):
                 raise ValueError(f"Civil V2 roof distribution mismatch at {row['column_label']} for {key}")
         dead = parts["dead_slab_beam_wall_kn"] + parts["dead_column_self_kn"] + parts["dead_roof_equip_kn"]
@@ -458,6 +495,7 @@ def build_multi_storey_framing_and_load_path(
     roof_wind_down_kn: float = 0.0,
     roof_wind_uplift_kn: float = 0.0,
     prepare_roof: Callable[[list[dict[str, Any]]], dict[str, Any] | None] | None = None,
+    roof_supports: Callable[[list[dict[str, Any]]], dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Synthesize realistic multi-storey grid, column stacks, beams, and tributary load path.
 
@@ -654,6 +692,7 @@ def build_multi_storey_framing_and_load_path(
 
     # Freeze the roof against the actual storey IDs before any load is allocated.
     roof_frame = prepare_roof(columns) if prepare_roof is not None else None
+    member_roof = roof_supports(columns) if roof_supports is not None else {}
 
     # ── 3. Build structural beam lines along X and Y grid axes per floor ──
     # Connects adjacent active columns on each floor, omitting floating beams outside
@@ -984,7 +1023,14 @@ def build_multi_storey_framing_and_load_path(
         for u in equipment_loads["hvac"]["units"]
         if u["placement"] != "ground_bracket"
     )
-    total_roof_and_equip_dead_kn = roof_total_dead_kn + solar_kn + tank_to_building_kn + hvac_building_kn
+    equipment_dead_kn = solar_kn + tank_to_building_kn + hvac_building_kn
+    bearings: list[dict[str, Any]] = member_roof.get("supports") or []
+    if bearings:
+        # The drawn members carry the cover and their own steel. Their totals replace the area totals.
+        covered = member_roof["applied_kn"]
+        roof_total_dead_kn, roof_total_live_kn = covered["dead_kn"], covered["roof_live_kn"]
+        roof_wind_down_kn, roof_wind_uplift_kn = covered["wind_down_kn"], covered["wind_uplift_kn"]
+    total_roof_and_equip_dead_kn = roof_total_dead_kn + equipment_dead_kn
 
     roof_actions = {
         "dead_roof_equip_kn": total_roof_and_equip_dead_kn, "roof_live_kn": roof_total_live_kn,
@@ -992,10 +1038,29 @@ def build_multi_storey_framing_and_load_path(
     }
     if not roof_stacks and any(roof_actions.values()):
         raise ValueError("No eligible upper column stack for the specified roof actions")
-    for sid in roof_stacks:
-        frac = _TRIBUTARY_WEIGHTS[stack_nodes[sid]["position_role"]] / total_role_weight
-        for action, value in roof_actions.items():
-            stack_loads[sid][action] = value * frac
+    roof_distribution: dict[str, Any]
+    if bearings:
+        by_stack = _member_roof_actions(
+            bearings, equipment_dead_kn, {sid: stack_nodes[sid]["position_role"] for sid in roof_stacks},
+        )
+        for sid, actions in by_stack.items():
+            stack_loads[sid].update(actions)
+        roof_distribution = {
+            "method": MEMBER_ROOF_METHOD, "member_reactions": "VERIFIED_PRELIMINARY",
+            "candidate_stack_ids": roof_stacks, "stack_ids": sorted(by_stack), "applied_kn": roof_actions,
+            "equipment_dead_kn": equipment_dead_kn, "expected_by_stack": by_stack, "supports": bearings,
+            "gravity_policy_kn_m2": member_roof["gravity_policy_kn_m2"],
+        }
+    else:
+        for sid in roof_stacks:
+            frac = _TRIBUTARY_WEIGHTS[stack_nodes[sid]["position_role"]] / total_role_weight
+            for action, value in roof_actions.items():
+                stack_loads[sid][action] = value * frac
+        roof_distribution = {
+            "method": "tributary_role_weights", "member_reactions": "NEEDS_EVIDENCE",
+            "stack_ids": roof_stacks, "applied_kn": roof_actions,
+            **({"member_reaction_gap": member_roof["gap"]} if member_roof.get("gap") else {}),
+        }
 
     column_reactions: list[dict[str, Any]] = []
     for sid, node in sorted(stack_nodes.items(), key=lambda kv: kv[1]["column_label"]):
@@ -1053,10 +1118,7 @@ def build_multi_storey_framing_and_load_path(
         "slab_panels": slab_panels,
         "room_loads": room_loads,
         "column_reactions": column_reactions,
-        "roof_distribution": {
-            "method": "tributary_role_weights", "member_reactions": "NEEDS_EVIDENCE",
-            "stack_ids": roof_stacks, "applied_kn": roof_actions,
-        },
+        "roof_distribution": roof_distribution,
         "slab_on_ground_totals_kn": {
             "dead_kn": slab_on_ground_dead_kn,
             "live_kn": slab_on_ground_live_kn,

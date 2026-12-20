@@ -790,7 +790,11 @@ def test_projected_loads_are_mirrored_and_preserve_soil_provenance() -> None:
 
 
 def _asymmetric_one_storey_gable_with_canopy(mid_x_m: float = 3.2) -> dict[str, Any]:
-    """1-storey synthetic house with asymmetric main bays + attached carport canopy."""
+    """1-storey synthetic house with asymmetric main bays + attached carport canopy.
+
+    The plan gives the framing grid the same axes as the source columns, as in a materialized brief.
+    The canopy follows the product rule: one bay deep, off the outside wall face and falling away from the house.
+    """
     import uuid
 
     from app.services.calculators.roof_draft_design import source_columns, with_draft_design
@@ -809,11 +813,11 @@ def _asymmetric_one_storey_gable_with_canopy(mid_x_m: float = 3.2) -> dict[str, 
     f1_id = str(uuid.uuid5(uuid.NAMESPACE_DNS, "civil-v2-151-f1"))
 
     room_defs = [
-        ("LIV-01", "living_room", 0.0, 0.0, mid_x_m, 3.0),
-        ("BED-01", "bedroom", mid_x_m, 0.0, 7.6, 3.0),
-        ("KIT-01", "kitchen", 0.0, 3.0, mid_x_m, 5.4),
-        ("BATH-01", "bathroom", mid_x_m, 3.0, 7.6, 5.4),
-        ("PARK-01", "parking", 7.6, 0.0, 10.8, 5.4),
+        ("LIV-01", "living_room", 0.0, 0.0, mid_x_m, 3.2),
+        ("BED-01", "bedroom", mid_x_m, 0.0, 7.6, 3.2),
+        ("KIT-01", "kitchen", 0.0, 3.2, mid_x_m, 5.8),
+        ("BATH-01", "bathroom", mid_x_m, 3.2, 7.6, 5.8),
+        ("PARK-01", "parking", 7.6, 0.0, 11.2, 3.2),
     ]
     rooms: list[dict[str, Any]] = []
     boundaries: list[dict[str, Any]] = []
@@ -838,32 +842,32 @@ def _asymmetric_one_storey_gable_with_canopy(mid_x_m: float = 3.2) -> dict[str, 
             "thickness_m": 0.15, "height_m": 2.8,
         }
         for idx, (ax, ay, bx, by) in enumerate([
-            (0.0, 0.0, 7.6, 0.0), (7.6, 0.0, 7.6, 5.4), (7.6, 5.4, 0.0, 5.4), (0.0, 5.4, 0.0, 0.0),
-            (mid_x_m, 0.0, mid_x_m, 5.4), (0.0, 3.0, 7.6, 3.0),
+            (0.0, 0.0, 7.6, 0.0), (7.6, 0.0, 7.6, 5.8), (7.6, 5.8, 0.0, 5.8), (0.0, 5.8, 0.0, 0.0),
+            (mid_x_m, 0.0, mid_x_m, 5.8), (0.0, 3.2, 7.6, 3.2),
         ], start=1)
     ]
 
-    xs = (0.0, mid_x_m, 7.6, 10.8)
-    ys = (0.0, 3.0, 5.4)
+    xs = (0.0, mid_x_m, 7.6, 11.2)
+    ys = (0.0, 3.2, 5.8)
     src_cols = [
         {
             "id": f"col-{x:.2f}-{y:.2f}", "floor_id": f1_id,
             "x_m": x, "y_m": y, "section_width_m": 0.20, "section_depth_m": 0.20, "height_m": 2.8,
         }
         for x in xs for y in ys
-        if not (x == 10.8 and y == 3.0)
+        if not (x == 11.2 and y == 5.8)
     ]
 
     r1_solved = solve_rectangular_roof(
-        footprint_mm=[(0.0, 0.0), (7600.0, 0.0), (7600.0, 5400.0), (0.0, 5400.0)],
+        footprint_mm=[(0.0, 0.0), (7600.0, 0.0), (7600.0, 5800.0), (0.0, 5800.0)],
         roof_type="gable", slope_deg=22.0, eave_elevation_mm=3100.0, overhang_mm=800.0,
         gable_ridge_axis="X", attached_verge_x_mm=7675.0,
     )
     r1_trim = build_roof_edge_trim(r1_solved, fascia_drop_mm=200.0, source_status="profile_default")
     r2_solved = solve_declared_mono_roof(
-        footprint_mm=[(7600.0, 0.0), (10800.0, 0.0), (10800.0, 5400.0), (7600.0, 5400.0)],
-        roof_type="mono_pitch", slope_deg=5.0, eave_elevation_mm=2750.0, overhang_mm=400.0,
-        slope_direction_deg=180.0,
+        footprint_mm=[(7675.0, -100.0), (11300.0, -100.0), (11300.0, 3300.0), (7675.0, 3300.0)],
+        roof_type="mono_pitch", slope_deg=2.0, eave_elevation_mm=3100.0, overhang_mm=0.0,
+        slope_direction_deg=0.0,
     )
     r2_trim = build_roof_edge_trim(r2_solved, fascia_drop_mm=200.0, source_status="profile_default")
 
@@ -878,6 +882,13 @@ def _asymmetric_one_storey_gable_with_canopy(mid_x_m: float = 3.2) -> dict[str, 
                  "properties": {"solved_geometry": r1_solved, "edge_trim": r1_trim}},
                 {"id": "R2-CANOPY", "plane_label": "R2-CARPORT", "source": "ai", "status": "preliminary",
                  "properties": {"solved_geometry": r2_solved, "edge_trim": r2_trim}},
+            ],
+            "roof_plane_boundary_vertices": [
+                {"id": str(uuid.uuid5(uuid.NAMESPACE_DNS, f"civil-v2-151-roof:{roof_id}:{order}")),
+                 "roof_plane_id": roof_id, "vertex_order": order,
+                 "x_m": x / 1000.0, "y_m": y / 1000.0, "z_m": z / 1000.0}
+                for roof_id, solved in (("R1-MAIN", r1_solved), ("R2-CANOPY", r2_solved))
+                for order, (x, y, z) in enumerate(solved["boundary_mm"], start=1)
             ],
         },
     }
@@ -897,7 +908,10 @@ def _asymmetric_one_storey_gable_with_canopy(mid_x_m: float = 3.2) -> dict[str, 
 
 
 def _l_shaped_hip_two_storey_house() -> tuple[dict[str, Any], dict[str, Any]]:
-    """2-storey L-shape HIP house with Floor-2 open terrace curb stub."""
+    """2-storey L-shape HIP house with Floor-2 open terrace curb stub.
+
+    The right bay is 5.3 m, so the framing grid keeps one interior line and the nine-column plan of the HIP.
+    """
     import uuid
 
     from app.services.calculators.roof_design_first import residential_gravity_defaults
@@ -912,13 +926,13 @@ def _l_shaped_hip_two_storey_house() -> tuple[dict[str, Any], dict[str, Any]]:
 
     room_defs = [
         ("LIV-01", "living_room", f1_id, 2.075, 3.075, 6.625, 8.875),
-        ("PARK-01", "parking", f1_id, 6.625, 3.075, 12.425, 8.875),
+        ("PARK-01", "parking", f1_id, 6.625, 3.075, 11.925, 8.875),
         ("DIN-01", "dining_room", f1_id, 2.075, 8.875, 6.625, 13.925),
-        ("KIT-01", "kitchen", f1_id, 6.625, 8.875, 12.425, 13.925),
+        ("KIT-01", "kitchen", f1_id, 6.625, 8.875, 11.925, 13.925),
         ("BED-01", "bedroom", f2_id, 2.075, 3.075, 6.625, 8.875),
-        ("TERR-02", "terrace", f2_id, 6.625, 3.075, 12.425, 8.875),
+        ("TERR-02", "terrace", f2_id, 6.625, 3.075, 11.925, 8.875),
         ("BED-02", "bedroom", f2_id, 2.075, 8.875, 6.625, 13.925),
-        ("BED-03", "bedroom", f2_id, 6.625, 8.875, 12.425, 13.925),
+        ("BED-03", "bedroom", f2_id, 6.625, 8.875, 11.925, 13.925),
     ]
     rooms: list[dict[str, Any]] = []
     boundaries: list[dict[str, Any]] = []
@@ -945,14 +959,14 @@ def _l_shaped_hip_two_storey_house() -> tuple[dict[str, Any], dict[str, Any]]:
         for fl_id in (f1_id, f2_id)
         for idx, (ax, ay, bx, by) in enumerate([
             (2.075, 3.075, 6.625, 3.075), (6.625, 3.075, 6.625, 8.875),
-            (6.625, 8.875, 12.425, 8.875), (12.425, 8.875, 12.425, 13.925),
-            (12.425, 13.925, 2.075, 13.925), (2.075, 13.925, 2.075, 3.075),
+            (6.625, 8.875, 11.925, 8.875), (11.925, 8.875, 11.925, 13.925),
+            (11.925, 13.925, 2.075, 13.925), (2.075, 13.925, 2.075, 3.075),
         ], start=1)
     ]
 
     footprint = [
         (2075.0, 3075.0), (6625.0, 3075.0), (6625.0, 8875.0),
-        (12425.0, 8875.0), (12425.0, 13925.0), (2075.0, 13925.0),
+        (11925.0, 8875.0), (11925.0, 13925.0), (2075.0, 13925.0),
     ]
     solved = solve_declared_hip_roof(
         footprint_mm=footprint, roof_type="hip", slope_deg=25.0,

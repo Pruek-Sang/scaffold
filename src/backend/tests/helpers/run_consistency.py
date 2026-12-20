@@ -47,7 +47,13 @@ def check_bearing_from_reactions(v2, pad):
         moment = sum(force * (point[along] - center)
                      for force, point in zip(service, pad["column_coords_m"], strict=True))
         pressure += 6 * abs(moment) / (area * length)
+    soil = v2["profile"]["soil"]
+    qa = float(soil["allowable_bearing_kpa"])
+    assert pad["bearing"]["allowable_kpa"] == qa
+    assert pad["bearing"]["source_status"] == soil["source_status"]
     assert pad["bearing"]["q_max_unrounded_kpa"] == pytest.approx(pressure, rel=1e-10, abs=1e-9)
+    assert pad["bearing"]["q_max_unrounded_kpa"] <= qa
+    assert pad["bearing"]["passed"] is True
 
 
 def _workbook_values(content, title="metadata"):

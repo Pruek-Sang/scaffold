@@ -9,7 +9,10 @@ from typing import Any
 
 from shapely.geometry import LineString, Point, Polygon
 
-from app.services.calculators.roof_draft_design import BASIS, REVIEW, _check, _digest, structure_layout
+from app.services.calculators.hip_load_transfer import hip_load_transfer
+from app.services.calculators.roof_draft_design import (
+    BASIS, REVIEW, RoofTransferError, _check, _digest, structure_layout,
+)
 from app.services.calculators.civil_v2.cz_purlin_dsm import PURLIN_CATALOG
 from app.services.calculators.roof_draft_drainage import HIP_RULE
 from app.services.calculators.roof_design_first import residential_gravity_defaults
@@ -22,7 +25,8 @@ KEY = "hip_roof_framing"
 Point3 = tuple[float, float, float]
 
 
-def _build(roof: dict[str, Any], columns: list[dict[str, Any]]) -> dict[str, Any]:
+def _build(roof: dict[str, Any], columns: list[dict[str, Any]], *, before_transfer: bool = False) -> dict[str, Any]:
+    """Rebuild the frame. Runs stored before the load transfer keep their original register."""
     solved = roof["properties"]["solved_geometry"]
     slope = float(solved["inputs"]["slope_deg"])
     cos = math.cos(math.radians(slope))
@@ -112,14 +116,25 @@ def _build(roof: dict[str, Any], columns: list[dict[str, Any]]) -> dict[str, Any
     ]
     steel = math.fsum(m["length_mm"] * m["plies"] * PURLIN_CATALOG[m["section"]].weight_kg_m / 1000
                       for m in members)
+    # A terrace curb stub stops at the parapet and never reaches the roof.
     grid = sorted([[str(c["id"]), float(c["x_m"]) * 1000, float(c["y_m"]) * 1000]
-                   for c in columns if c["floor_number"] == 2])
+                   for c in columns if c["floor_number"] == 2
+                   and (before_transfer or not (c.get("properties") or {}).get("terrace_curb_stub"))])
+    transfer: dict[str, Any] = {}
+    if not before_transfer:
+        try:
+            transfer = {"load_transfer": hip_load_transfer(solved, members, grid, gravity)}
+        except RoofTransferError as exc:
+            # Keep the drawn frame and name the gap. The civil load path then stays NEEDS_EVIDENCE.
+            transfer = {"load_transfer": None, "load_transfer_gap": str(exc)}
+    carrier_review = ("Primary carriers, restraint, posts and load transfer to upper grid" if before_transfer
+                      else "Primary carrier sections, restraint, node posts and their beams on the upper grid")
     result: dict[str, Any] = {
         "schema": RULE, "roof_id": roof["id"], "geometry_sha256": solved["geometry_sha256"],
         "members": members, "faces": faces, "basis": {**deepcopy(BASIS), "gravity_defaults_kn_m2": gravity},
         "checks": checks,
         "steel_kg": round(steel, 3), "upper_grid_mm": grid, "construction_release": False,
-        "review": ["Primary carriers, restraint, posts and load transfer to upper grid", *REVIEW],
+        "review": [carrier_review, *REVIEW], **transfer,
     }
     result["sha256"] = _digest(result)
     return result
@@ -165,11 +180,12 @@ def attach(snapshot: dict[str, Any]) -> dict[str, Any] | None:
 def verify(geometry: dict[str, Any]) -> dict[str, Any]:
     anc = geometry["ancillary_geometry"]
     roof, = anc["roof_planes"]
-    frame = _build(roof, anc.get("columns_v2", []))
-    if (geometry.get("hip_drainage_rule") != HIP_RULE or geometry.get("hip_frame_sha256") != frame["sha256"]
-            or roof["properties"].get("structure_layout") != _layout(frame)):
-        raise ValueError("HIP framing differs from frozen faces or upper grid")
-    return frame
+    for before_transfer in (False, True):
+        frame = _build(roof, anc.get("columns_v2", []), before_transfer=before_transfer)
+        if (geometry.get("hip_drainage_rule") == HIP_RULE and geometry.get("hip_frame_sha256") == frame["sha256"]
+                and roof["properties"].get("structure_layout") == _layout(frame)):
+            return frame
+    raise ValueError("HIP framing differs from frozen faces or upper grid")
 
 
 def read(spec: dict[str, Any]) -> dict[str, Any]:

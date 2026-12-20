@@ -543,6 +543,23 @@ class StructuralCalcGenerator(BaseGenerator):
         table.setStyle(self._table_style(row_count=len(wrapped)))
         story.append(table)
 
+    def _append_roof_bearing_table(self, story: list[Any], framing: dict[str, Any]) -> None:
+        """List the unfactored roof actions and the carriers at every bearing column."""
+        carriers: dict[str, set[str]] = {}
+        for support in framing["roof_distribution"]["supports"]:
+            carriers.setdefault(support["stack_id"], set()).update(support["source_carrier_ids"])
+        rows: list[list[Any]] = [[
+            "Column", "Grid", "Dead (kN)", "Roof live (kN)", "Wind down (kN)", "Uplift (kN)", "Carriers",
+        ]]
+        rows += [
+            [row["column_label"], row["grid_ref"],
+             *(f"{row['components'][key]:.3f}" for key in (
+                 "dead_roof_equip_kn", "roof_live_kn", "wind_down_kn", "wind_uplift_kn")),
+             ", ".join(sorted(carriers[row["stack_id"]]))]
+            for row in framing["column_reactions"] if row["stack_id"] in carriers
+        ]
+        self._append_table(story, rows, [14, 12, 18, 20, 20, 18, 60])
+
     @staticmethod
     def _roof_review_source(snapshot: Any, report: Any) -> dict[str, Any] | None:
         basis = snapshot.get("roof_framing_draft_basis") if isinstance(snapshot, dict) else None
@@ -725,9 +742,11 @@ class StructuralCalcGenerator(BaseGenerator):
         eq = framing.get("equilibrium") or {}
         foundations = civil_v2.get("foundations") or []
         from app.services.calculators.roof_draft_design import verify_roof_purlin_check
+        from app.services.calculators.roof_member_support import verify_roof_member_supports
 
         try:
             verify_roof_distribution(framing)
+            verify_roof_member_supports(framing, architecture_geometry or {})
             verified = verify_roof_purlin_check(civil_v2, architecture_geometry or {})
         except ValueError as exc:
             raise StructuralCalculationEvidenceError(f"STR-CALC: {exc}") from exc
@@ -763,7 +782,15 @@ class StructuralCalcGenerator(BaseGenerator):
                 f"คอยล์ร้อน V2 · {location} ({basis}) ตรวจน้ำหนักและจุดรองรับจริงก่อนใช้ "
                 "ไม่บวกน้ำหนักสมมติจาก V1 ซ้ำ", styles["small"],
             ))
-        if civil_v2.get("load_path_scope"):
+        if (civil_v2.get("load_path_scope") or {}).get("roof_member_reactions") == "VERIFIED_PRELIMINARY":
+            story.append(Paragraph(
+                "Roof reactions follow the drawn members to their bearing columns and balance in force and moment. "
+                "Floor gravity uses tributary distribution. Roof supports, connections, whole-building lateral "
+                "reactions and foundation moments still require engineer review.",
+                styles["small"],
+            ))
+            self._append_roof_bearing_table(story, framing)
+        elif civil_v2.get("load_path_scope"):
             story.append(Paragraph(
                 "Gravity reactions use tributary distribution. Member-specific roof reactions, "
                 "whole-building lateral reactions and foundation moments require evidence.",

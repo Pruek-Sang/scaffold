@@ -24,7 +24,10 @@ from app.services.calculators.civil_v2.footing_aci318 import (
     design_isolated_footing_aci318,
     detect_overlapping_isolated_pads,
 )
-from app.services.calculators.civil_v2.framing_load_path import build_multi_storey_framing_and_load_path
+from app.services.calculators.civil_v2.framing_load_path import (
+    MEMBER_ROOF_METHOD,
+    build_multi_storey_framing_and_load_path,
+)
 from app.services.calculators.civil_v2.load_combinations import (
     build_load_combinations_v2,
     evaluate_member_combinations,
@@ -191,6 +194,7 @@ def run_civil_v2_pipeline(
     )
 
     roof_gravity = _roof_gravity_basis(spec, architecture_geometry)
+    declared_roof_totals = any((roof_total_dead_kn, roof_total_live_kn, roof_wind_down_kn, roof_wind_uplift_kn))
     if roof_gravity is not None and not roof_total_dead_kn and not roof_total_live_kn:
         roof_total_dead_kn = roof_gravity["covering_dead_kn"] + roof_gravity["permanent_equipment_dead_kn"]
         roof_total_live_kn = roof_gravity["ordinary_live_kn"]
@@ -204,6 +208,22 @@ def run_civil_v2_pipeline(
         anc["columns_v2"] = columns
         return hip_roof_frame.attach(updated_geometry)
 
+    def roof_supports(columns: list[dict[str, Any]]) -> dict[str, Any]:
+        from app.services.calculators.roof_draft_design import RoofTransferError
+        from app.services.calculators.roof_member_support import roof_member_supports
+
+        if declared_roof_totals:
+            return {"gap": "The caller declared total roof actions without member reactions"}
+        anc["columns_v2"] = columns
+        policy = (
+            (spec.get("residential_roof_design_inputs") or {})["gravity_defaults_kn_m2"]
+            if roof_gravity is not None else None
+        )
+        try:
+            return {**roof_member_supports(updated_geometry, policy), "gravity_policy_kn_m2": policy}
+        except RoofTransferError as exc:
+            return {"gap": str(exc)}
+
     framing = build_multi_storey_framing_and_load_path(
         architecture_geometry=architecture_geometry,
         profile=profile,
@@ -213,7 +233,10 @@ def run_civil_v2_pipeline(
         roof_wind_down_kn=roof_wind_down_kn,
         roof_wind_uplift_kn=roof_wind_uplift_kn,
         prepare_roof=prepare_roof if prepare_draft_frame else None,
+        roof_supports=roof_supports,
     )
+    roof_distribution = framing["roof_distribution"]
+    member_roof = roof_distribution["method"] == MEMBER_ROOF_METHOD
 
     # ── Slab & Beam RC checks ─────────────────────────────────────────────
     slab_designs = [design_rc_slab_panel(p, profile) for p in framing["slab_panels"]]
@@ -322,14 +345,17 @@ def run_civil_v2_pipeline(
         "roof_gravity_basis": roof_gravity,
         "load_path_scope": {
             "status": "PRELIMINARY",
-            "column_reaction_method": "gravity tributary distribution",
+            "column_reaction_method": (
+                "roof member bearings and floor tributary distribution" if member_roof
+                else "gravity tributary distribution"
+            ),
             "beam_self_weight": {
                 "basis": "selected section x clear span x concrete unit weight",
                 "unverified_span_estimate_ids": [
                     b["beam_id"] for b in beam_designs if not b["passed"]
                 ],
             },
-            "roof_member_reactions": "NEEDS_EVIDENCE",
+            "roof_member_reactions": roof_distribution["member_reactions"],
             "whole_building_lateral_and_foundation_moments": "NEEDS_EVIDENCE",
         },
         "framing": {
@@ -343,7 +369,7 @@ def run_civil_v2_pipeline(
             "slab_on_ground_totals_kn": framing["slab_on_ground_totals_kn"],
             "equilibrium": framing["equilibrium"],
             "column_reactions": framing["column_reactions"],
-            "roof_distribution": framing["roof_distribution"],
+            "roof_distribution": roof_distribution,
             "room_loads": framing["room_loads"],
         },
         "slab_designs": slab_designs,

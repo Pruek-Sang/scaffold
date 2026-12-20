@@ -12,7 +12,7 @@ import json
 import math
 from collections.abc import Callable, Iterable
 from copy import deepcopy
-from functools import lru_cache
+from functools import lru_cache, partial
 from typing import Any
 
 from shapely.geometry import Point, Polygon
@@ -23,6 +23,8 @@ KEY = "roof_draft_design_basis"
 PROPERTY = "draft_design"
 SCHEMA = "scaffold.roof_draft_design/1"
 ROOF_PURLIN_CHECK_SCHEMA = "scaffold.roof_purlin_check/2"
+ROOF_MEMBER_TRANSFER_SCHEMA = "scaffold.roof_member_load_transfer/1"
+ROOF_ACTION_CASES = ("dead_kn", "roof_live_kn", "wind_down_kn", "wind_uplift_kn")
 STEEL_E_MPA = 203_000.0
 PURLIN_CHECK_UNITS: dict[str, str] = {
     "length": "mm",
@@ -67,6 +69,149 @@ class DraftRoofError(ValueError):
 
 def _digest(value: object) -> str:
     return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()).hexdigest()
+
+
+class RoofTransferError(ValueError):
+    """The drawn members do not form a complete and balanced load path to the columns."""
+
+
+def roof_surface_loads(gravity: dict[str, float] | None = None) -> dict[str, float]:
+    """Unfactored loads. The cover is per sloping m², every other action is per plan m²."""
+    return {
+        "covering_dead_kpa": float(gravity["covering_dead"] if gravity else BASIS["dead_kpa"]),
+        "equipment_dead_kpa": float(gravity["permanent_equipment"]) if gravity else 0.0,
+        "roof_live_kpa": float(gravity["ordinary_roof_live"] if gravity else BASIS["live_kpa"]),
+        "wind_down_kpa": float(BASIS["wind_down_kpa"]),
+        "wind_uplift_kpa": float(BASIS["wind_uplift_kpa"]),
+    }
+
+
+def surface_actions(loads: dict[str, float], surface_m2: float, plan_m2: float) -> dict[str, float]:
+    return {
+        "dead_kn": loads["covering_dead_kpa"] * surface_m2 + loads["equipment_dead_kpa"] * plan_m2,
+        "roof_live_kn": loads["roof_live_kpa"] * plan_m2,
+        "wind_down_kn": loads["wind_down_kpa"] * plan_m2,
+        "wind_uplift_kn": loads["wind_uplift_kpa"] * plan_m2,
+    }
+
+
+def _dead_action(value: float) -> dict[str, float]:
+    return {case: value if case == "dead_kn" else 0.0 for case in ROOF_ACTION_CASES}
+
+
+def _scaled(actions: dict[str, float], share: float) -> dict[str, float]:
+    return {case: actions[case] * share for case in ROOF_ACTION_CASES}
+
+
+def _accumulate(total: dict[str, float], actions: dict[str, float], share: float = 1.0) -> None:
+    for case in ROOF_ACTION_CASES:
+        total[case] += actions[case] * share
+
+
+def transfer_record(
+    *,
+    loads: dict[str, float],
+    surface_m2: float,
+    plan_m2: float,
+    steel_kn: float,
+    points: list[tuple[float, float, dict[str, float]]],
+    columns: dict[str, tuple[float, float]],
+    reactions: dict[str, dict[str, float]],
+    carriers: dict[str, set[str]],
+    face_offsets: Iterable[tuple[float, float, dict[str, float]]] = (),
+    moment_limit_kn_m: float = 1e-6,
+) -> dict[str, Any]:
+    """Check force and moment balance about both plan axes, then freeze the column reactions."""
+    covering = loads["covering_dead_kpa"] * surface_m2
+    equipment = loads["equipment_dead_kpa"] * plan_m2
+    applied = surface_actions(loads, surface_m2, plan_m2)
+    applied["dead_kn"] += steel_kn
+    force_error = moment_error = 0.0
+    for case in ROOF_ACTION_CASES:
+        force_error = max(force_error, abs(math.fsum(row[case] for row in reactions.values()) - applied[case]))
+        acting = (math.fsum(x * row[case] for x, _, row in points), math.fsum(y * row[case] for _, y, row in points))
+        bearing = (
+            math.fsum([columns[key][0] * row[case] for key, row in reactions.items()]
+                      + [dx * row[case] for dx, _, row in face_offsets]),
+            math.fsum([columns[key][1] * row[case] for key, row in reactions.items()]
+                      + [dy * row[case] for _, dy, row in face_offsets]),
+        )
+        moment_error = max(moment_error, *(abs(a - b) / 1000.0 for a, b in zip(acting, bearing, strict=True)))
+    if not force_error <= 1e-9 or not moment_error <= moment_limit_kn_m:
+        raise RoofTransferError(
+            f"Roof load path is not balanced: {force_error:.3e} kN and {moment_error:.3e} kN.m"
+        )
+    # Adding zero removes a negative zero, which JSON storage does not keep.
+    rounded = {key: {case: round(row[case], 9) + 0.0 for case in ROOF_ACTION_CASES}
+               for key, row in reactions.items()}
+    return {
+        "schema": ROOF_MEMBER_TRANSFER_SCHEMA,
+        "surface_loads_kpa": dict(loads),
+        "surface_applied_kn": {
+            "dead_covering_kn": covering, "dead_equipment_kn": equipment, "dead_steel_kn": steel_kn, **applied,
+        },
+        "equilibrium_max_error_kn": round(force_error, 12),
+        "moment_max_error_kn_m": round(moment_error, 6) + 0.0,
+        "candidate_column_ids": sorted(columns),
+        "bearing_column_ids": sorted(key for key, row in rounded.items() if any(row.values())),
+        "column_reactions": [
+            {"column_id": key, "x_mm": columns[key][0], "y_mm": columns[key][1],
+             "source_carrier_ids": sorted(carriers[key]), "actions_kn": rounded[key]}
+            for key in sorted(rounded) if any(rounded[key].values())
+        ],
+    }
+
+
+def _member_weight_kn(member: dict[str, Any]) -> float:
+    item = PURLIN_CATALOG[str(member["section"])]
+    return float(member["length_mm"]) / 1000.0 * int(member["plies"]) * item.weight_kg_m * 9.80665e-3
+
+
+def _distribute_point_to_stations(u_pt: float, stations: list[float], force: float) -> list[float]:
+    """Determinate two-support lever-arm reaction for a point load along sorted support stations."""
+    n = len(stations)
+    if n == 0:
+        raise RoofTransferError("A roof member has no support")
+    if n == 1:
+        return [force]
+    out = [0.0] * n
+    if u_pt <= stations[0]:
+        k = 0
+    elif u_pt >= stations[-1]:
+        k = n - 2
+    else:
+        k = 0
+        for idx in range(n - 1):
+            if stations[idx] <= u_pt <= stations[idx + 1]:
+                k = idx
+                break
+    span = stations[k + 1] - stations[k]
+    if abs(span) <= 1e-12:
+        out[k] = force
+        return out
+    right = force * (u_pt - stations[k]) / span
+    out[k] += force - right
+    out[k + 1] += right
+    return out
+
+
+def _distribute_line_to_stations(
+    u_start: float, u_end: float, stations: list[float], load: float,
+) -> list[float]:
+    """Distribute a uniform load over [u_start, u_end] across sorted support stations with exact balance."""
+    lo, hi = (u_start, u_end) if u_start <= u_end else (u_end, u_start)
+    if hi - lo <= 1e-12:
+        return _distribute_point_to_stations((lo + hi) / 2.0, stations, load)
+    cuts = [lo, *[s for s in stations if lo + 1e-9 < s < hi - 1e-9], hi]
+    out = [0.0] * len(stations)
+    remaining = load
+    for idx, (a, b) in enumerate(zip(cuts, cuts[1:])):
+        part = remaining if idx == len(cuts) - 2 else load * (b - a) / (hi - lo)
+        remaining -= part
+        shares = _distribute_point_to_stations((a + b) / 2.0, stations, part)
+        for s_i, val in enumerate(shares):
+            out[s_i] += val
+    return out
 
 
 @lru_cache(maxsize=512)
@@ -384,7 +529,109 @@ def _gable_option(
         "seats": [{"kind": "roof_beam", "row_mm": round(v, 3), "underside_mm": round(seats[side], 3),
                    "beam_top_mm": round(eave_z, 3), "line_reaction_kn_m": outer_load[side],
                    "column_ids": [c["id"] for c in rows[v]]} for side, v in outer.items()],
+        "load_transfer": partial(
+            _gable_load_transfer, frame=frame, us=us, bounds=bounds, outer=outer, middle=middle,
+            link=link, carry=carry, slopes=slopes, lines=lines, rows=rows,
+            beam_ends=ends, members=members, cos=cos,
+        ),
     }
+
+
+def _gable_load_transfer(
+    loads: dict[str, float],
+    *,
+    frame: _Frame,
+    us: list[float],
+    bounds: tuple[float, float, float, float, float],
+    outer: dict[str, float],
+    middle: float,
+    link: str,
+    carry: str,
+    slopes: dict[str, tuple[float, float, float]],
+    lines: dict[str, list[float]],
+    rows: dict[float, list[dict[str, Any]]],
+    beam_ends: tuple[float, float],
+    members: list[dict[str, Any]],
+    cos: float,
+) -> dict[str, Any]:
+    """Trace sheet and purlins to rafters, the ridge hinge, the beams and the bearing columns."""
+    u0, u1, _, _, peak = bounds
+    weight = {str(m["id"]): _member_weight_kn(m) for m in members}
+    points: list[tuple[float, float, dict[str, float]]] = []
+    on_rafter: dict[str, list[list[tuple[float, dict[str, float]]]]] = {side: [[] for _ in us] for side in slopes}
+
+    def place(u: float, v: float, actions: dict[str, float]) -> None:
+        x, y = frame.xy(u, v)
+        points.append((x, y, actions))
+
+    def spread(side: str, start: float, stop: float, v: float, actions: dict[str, float]) -> None:
+        place((start + stop) / 2, v, actions)
+        for rafter, share in zip(on_rafter[side], _distribute_line_to_stations(start, stop, us, 1.0), strict=True):
+            rafter.append((v, _scaled(actions, share)))
+
+    plan = surface = 0.0
+    for side, (eave, top, _) in slopes.items():
+        half_plan = (u1 - u0) * abs(top - eave) / 1e6
+        plan += half_plan
+        surface += half_plan / cos
+        centre = (eave + top) / 2
+        spread(side, u0, u1, centre, surface_actions(loads, half_plan / cos, half_plan))
+        tag = side[0].upper()
+        purlins = [m for m in members if m["role"] == "purlin" and str(m["id"]).startswith(f"PL-{tag}")]
+        for v, member in zip(lines[side], purlins, strict=True):
+            spread(side, u0 + 5.0, u1 - 5.0, v, _dead_action(weight[str(member["id"])]))
+        rafters = [m for m in members if m["role"] == "rafter" and str(m["id"]).startswith(f"RF-{tag}")]
+        for rafter, u, member in zip(on_rafter[side], us, rafters, strict=True):
+            own = _dead_action(weight[str(member["id"])])
+            place(u, centre, own)
+            rafter.append((centre, own))
+
+    def split(side: str, index: int, inner: float) -> tuple[dict[str, float], dict[str, float]]:
+        """Return the reactions at the wall beam and at the inner support of one rafter."""
+        stations = sorted((outer[side], inner))
+        near = stations.index(outer[side])
+        result = _dead_action(0.0), _dead_action(0.0)
+        for v, actions in on_rafter[side][index]:
+            shares = _distribute_point_to_stations(v, stations, 1.0)
+            _accumulate(result[0], actions, shares[near])
+            _accumulate(result[1], actions, shares[1 - near])
+        return result
+
+    seats: dict[str, list[tuple[float, dict[str, float]]]] = {"low": [], "high": [], "middle": []}
+    for index, u in enumerate(us):
+        wall, ridge = split(link, index, peak)
+        seats[link].append((u, wall))
+        # The link rafter hangs on the cantilever of the carrier rafter at the ridge.
+        on_rafter[carry][index].append((peak, ridge))
+        wall, beam = split(carry, index, middle)
+        seats[carry].append((u, wall))
+        seats["middle"].append((u, beam))
+
+    beam_member, = [m for m in members if m["role"] == "ridge_side_beam"]
+    bearing_rows = {"low": rows[outer["low"]], "high": rows[outer["high"]], "middle": rows[middle]}
+    columns: dict[str, tuple[float, float]] = {}
+    reactions: dict[str, dict[str, float]] = {}
+    carriers: dict[str, set[str]] = {}
+    for name, row in bearing_rows.items():
+        stations = [float(c["u"]) for c in row]
+        carrier = str(beam_member["id"]) if name == "middle" else f"roof_beam:{name}"
+        for column in row:
+            identity = str(column["id"])
+            columns[identity] = (float(column["x_mm"]), float(column["y_mm"]))
+            reactions[identity] = _dead_action(0.0)
+            carriers[identity] = {carrier}
+        for u, actions in seats[name]:
+            for column, share in zip(row, _distribute_point_to_stations(u, stations, 1.0), strict=True):
+                _accumulate(reactions[str(column["id"])], actions, share)
+        if name == "middle":
+            own = _dead_action(weight[str(beam_member["id"])])
+            place((beam_ends[0] + beam_ends[1]) / 2, middle, own)
+            for column, share in zip(row, _distribute_line_to_stations(*beam_ends, stations, 1.0), strict=True):
+                _accumulate(reactions[str(column["id"])], own, share)
+    return transfer_record(
+        loads=loads, surface_m2=surface, plan_m2=plan, steel_kn=math.fsum(weight.values()),
+        points=points, columns=columns, reactions=reactions, carriers=carriers,
+    )
 
 
 def _line_beam(role: str, section: str, plies: int, span: float, line: dict[str, float], brace: float,
@@ -520,7 +767,110 @@ def _canopy(solved: dict[str, Any], columns: list[dict[str, Any]], drop: float) 
             {"kind": "house_beam_face", "row_mm": round(high, 3), "underside_mm": round(ledger_top - depth, 3),
              "line_reaction_kn_m": reaction, "column_ids": [c["id"] for c in rows[far]]},
         ],
+        "load_transfer": partial(
+            _canopy_load_transfer, frame=frame, solved=solved,
+            bounds=(u0, max(p[0] for p in ends), v0, v1), near=near, far=far, ledger_v=ledger_v,
+            us=us, rows=rows, members=members,
+        ),
     }
+
+
+def _canopy_load_transfer(
+    loads: dict[str, float],
+    *,
+    frame: _Frame,
+    solved: dict[str, Any],
+    bounds: tuple[float, float, float, float],
+    near: float,
+    far: float,
+    ledger_v: float,
+    us: list[float],
+    rows: dict[float, list[dict[str, Any]]],
+    members: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Trace the canopy purlins to its rafters, the edge beam, the house ledger and four columns."""
+    u0, u1, v0, v1 = bounds
+    ends = [float(column["u"]) for column in rows[near]]
+    stations = [ends[0], *us, ends[1]]
+    weight = {str(m["id"]): _member_weight_kn(m) for m in members}
+    points: list[tuple[float, float, dict[str, float]]] = []
+    on_rafter: list[list[tuple[float, dict[str, float]]]] = [[] for _ in stations]
+
+    def place(u: float, v: float, actions: dict[str, float]) -> None:
+        x, y = frame.xy(u, v)
+        points.append((x, y, actions))
+
+    def spread(start: float, stop: float, v: float, actions: dict[str, float]) -> None:
+        place((start + stop) / 2, v, actions)
+        for rafter, share in zip(on_rafter, _distribute_line_to_stations(start, stop, stations, 1.0), strict=True):
+            rafter.append((v, _scaled(actions, share)))
+
+    def axis(member: dict[str, Any]) -> tuple[tuple[float, float], tuple[float, float]]:
+        first, last = member["axis_mm"]
+        return frame.uv(float(first[0]), float(first[1])), frame.uv(float(last[0]), float(last[1]))
+
+    surface_m2, plan_m2 = float(solved["surface_area_m2"]), float(solved["plan_area_m2"])
+    spread(u0, u1, (v0 + v1) / 2, surface_actions(loads, surface_m2, plan_m2))
+    for member in members:
+        if member["role"] == "canopy_purlin":
+            (start, v), (stop, _) = axis(member)
+            spread(start, stop, v, _dead_action(weight[str(member["id"])]))
+    sides = [m for m in members if m["role"] == "canopy_side_rafter"]
+    inner = [m for m in members if m["role"] == "canopy_rafter"]
+    for rafter, u, member in zip(on_rafter, stations, [sides[0], *inner, sides[1]], strict=True):
+        (_, first), (_, last) = axis(member)
+        own = _dead_action(weight[str(member["id"])])
+        place(u, (first + last) / 2, own)
+        rafter.append(((first + last) / 2, own))
+
+    columns = {str(c["id"]): (float(c["x_mm"]), float(c["y_mm"])) for v in (near, far) for c in rows[v]}
+    reactions = {identity: _dead_action(0.0) for identity in columns}
+    carriers: dict[str, set[str]] = {identity: set() for identity in columns}
+    edge, = [m for m in members if m["role"] == "canopy_edge_beam"]
+    ledger, = [m for m in members if m["role"] == "canopy_ledger"]
+    ledger_total = _dead_action(0.0)
+
+    def carry(row: list[dict[str, Any]], carrier: str, shares: list[float], actions: dict[str, float]) -> None:
+        for column, share in zip(row, shares, strict=True):
+            if share:
+                _accumulate(reactions[str(column["id"])], actions, share)
+                carriers[str(column["id"])].add(carrier)
+
+    for index, (u, rafter) in enumerate(zip(stations, on_rafter, strict=True)):
+        side = 0 if index == 0 else 1 if index == len(stations) - 1 else None
+        back = ledger_v if side is None else far
+        supports = sorted((near, back))
+        front = supports.index(near)
+        at_edge, at_house = _dead_action(0.0), _dead_action(0.0)
+        for v, actions in rafter:
+            split = _distribute_point_to_stations(v, supports, 1.0)
+            _accumulate(at_edge, actions, split[front])
+            _accumulate(at_house, actions, split[1 - front])
+        if side is not None:
+            # The side rafters frame straight into the column faces.
+            carrier = str(sides[side]["id"])
+            own_column = [1.0 - side, float(side)]
+            carry(rows[near], carrier, own_column, at_edge)
+            carry(rows[far], carrier, own_column, at_house)
+            continue
+        shares = _distribute_point_to_stations(u, ends, 1.0)
+        carry(rows[near], str(edge["id"]), shares, at_edge)
+        carry(rows[far], str(ledger["id"]), shares, at_house)
+        _accumulate(ledger_total, at_house)
+    for member, row, v in ((edge, rows[near], near), (ledger, rows[far], ledger_v)):
+        (start, _), (stop, _) = axis(member)
+        own = _dead_action(weight[str(member["id"])])
+        place((start + stop) / 2, v, own)
+        carry(row, str(member["id"]), _distribute_line_to_stations(start, stop, ends, 1.0), own)
+        if member is ledger:
+            _accumulate(ledger_total, own)
+    dx, dy = frame.xy(0.0, ledger_v - far)
+    return transfer_record(
+        loads=loads, surface_m2=surface_m2, plan_m2=plan_m2, steel_kn=math.fsum(weight.values()),
+        points=points, columns=columns, reactions=reactions, carriers=carriers,
+        # The ledger sits on the face of the house beam, not on the column line.
+        face_offsets=[(dx, dy, ledger_total)],
+    )
 
 
 def build_draft_design(solved: dict[str, Any], trim: dict[str, Any], columns: list[dict[str, Any]]) -> dict[str, Any]:
@@ -534,6 +884,8 @@ def build_draft_design(solved: dict[str, Any], trim: dict[str, Any], columns: li
     if family not in ("gable", "mono_pitch"):
         raise DraftRoofError(f"No draft framing method for a {family} roof")
     frame = (_gable if family == "gable" else _canopy)(solved, columns, trim["fascia_drop_mm"])
+    # The load path is replayed on demand. Runs stored before it existed keep the same design and checksum.
+    frame.pop("load_transfer")
     boundary = Polygon([p[:2] for p in solved["boundary_mm"]]).buffer(1e-6)
     corners = [list(p) for p in solved["inputs"].get("footprint_mm") or []]
     borne = [any(math.dist(p[:2], (c["x_mm"], c["y_mm"])) <= 1.0 for c in columns) for p in corners]
@@ -580,6 +932,26 @@ def read_draft_design(plane: dict[str, Any]) -> dict[str, Any] | None:
     if layout != structure_layout(str(plane["id"]), expected):
         raise ValueError(f"ROOF_DRAFT_DESIGN:{plane.get('id')}: drawn members differ from the design")
     return deepcopy(expected)
+
+
+def draft_load_transfer(
+    plane: dict[str, Any], gravity: dict[str, float] | None = None,
+) -> dict[str, Any] | None:
+    """Replay the load path through the drawn members of one verified draft roof."""
+    design = read_draft_design(plane)
+    if design is None:
+        return None
+    solved = plane["properties"]["solved_geometry"]
+    drop = plane["properties"]["edge_trim"]["fascia_drop_mm"]
+    return deepcopy(_rebuild_transfer(json.dumps([solved, drop, design["columns"], gravity], sort_keys=True)))
+
+
+@lru_cache(maxsize=16)
+def _rebuild_transfer(source: str) -> dict[str, Any]:
+    solved, drop, columns, gravity = json.loads(source)
+    frame = (_gable if solved["roof_family"] == "gable" else _canopy)(solved, columns, drop)
+    transfer: dict[str, Any] = frame["load_transfer"](roof_surface_loads(gravity))
+    return {**transfer, "fall_axis": frame["fall_axis"]}
 
 
 @lru_cache(maxsize=16)
