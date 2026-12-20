@@ -444,7 +444,7 @@ def installed_vehicle_clearance(
         route = hip_vehicle_route(geometry)
         if not route or any(exposed_light.get(k) != route[k] for k in ("room_id", "floor_id")):
             raise ClearanceSourceError(f"Parking luminaire outside vehicle bay {owner}")
-        solids = _structural_prisms(scene)
+        solids = _structural_prisms(dict(scene))
     for device in devices:
         if device.get("mounting") != "ceiling":
             continue

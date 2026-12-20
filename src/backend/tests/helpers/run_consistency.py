@@ -837,6 +837,24 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         if case.startswith(("hip", "muji")):
             budget = run["input_snapshot"]["boq_budget"]
             assert budget == boq["provisional_estimate"] == review["boq_budget"]
+            assert run["input_snapshot"]["boq_budget_review_version"] == 1
+            assert budget["run"] == run_id and budget["status"] == "PROVISIONAL" and not budget["payable"]
+            project_keys = [r["ref"] for r in review["prices"]]
+            additions = {r["ref"]: r for r in budget["items"]}
+            covered = {r["ref"]: r for r in budget["covered"]}
+            assert len(set(project_keys)) == len(project_keys)
+            assert len(additions) == len(budget["items"]) and len(covered) == len(budget["covered"])
+            assert not (set(project_keys) & additions.keys() or covered.keys() & additions.keys())
+            scope_rows = list(workbook["ขอบเขตงาน"].iter_rows(min_row=5, values_only=True))
+            for raw, cells in zip([*review["pending"], *review["scope"]], scope_rows, strict=True):
+                if raw["ref"] in additions:
+                    actual = additions[raw["ref"]]
+                    assert cells[1] == "งบเบื้องต้น" and cells[3] == pytest.approx(actual["quantity"])
+                    assert actual["code"] in cells[5] and f"{actual['total_price_thb']:,.2f}" in cells[5]
+                elif raw["ref"] in covered:
+                    assert cells[1] == "ไม่นับซ้ำ" and cells[5] == covered[raw["ref"]]["basis"]
+                else:
+                    assert raw["status"] in {"INCLUDED", "EXCLUDED", "NOT_APPLICABLE"}
             parts = calculations["sanitary"]["route_measurements"]["accessories"]
             assert parts and not budget["unmatched"]
             listed = list(workbook["จุดติดตั้งอุปกรณ์ท่อ"].values)[1:]
@@ -1049,6 +1067,21 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         from app.services.electrical_review import electrical_problems
 
         problems, _ = electrical_problems(calculations["electrical"], None)
+        if case.startswith("muji"):
+            boards = {c["id"]: c for c in scene["ceilings"]}
+            placed = {d["id"]: d for d in viewer["layers"]["lighting"]}
+            finishes = {f["room_id"]: f for f in run["input_snapshot"]["architecture"]["ceiling_finishes"]}
+            lights = [d for d in calculations["electrical"]["coordination_devices"] if d["type"] == "light"]
+            assert len(lights) == 15 and {d["room_id"] for d in lights} == finishes.keys()
+            for light in lights:
+                finish = finishes[light["room_id"]]
+                source = light["mounting_height_source"]
+                assert source["category"] == "ceilings" and source["finish_id"] == finish["finish_id"]
+                board = boards[source["element_id"]]
+                assert board["room_id"] == light["room_id"] and board["floor_id"] == light["floor_id"]
+                assert board.get("finish_id", board["id"]) == finish["finish_id"]
+                assert light["mounting_height_m"] * 1000 == pytest.approx(finish["height_above_floor_mm"])
+                assert placed[light["id"]]["z_m"] == pytest.approx(board["z_top_m"] - board["thickness_m"])
         if case.startswith("hip"):
             panel = calculations["electrical"]["service_panel_placement"]
             screen = panel["placement_review"]

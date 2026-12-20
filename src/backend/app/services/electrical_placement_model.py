@@ -1486,8 +1486,8 @@ def with_hip_light_levels(
                 "target_above_floor_m": declared, "target_source": "architecture.ceiling_finishes",
                 "xy_basis": light.properties.get("placement_basis"), "fixing_status": "NEEDS_EVIDENCE",
             }})
-        exposed = exposed_light is not None and light.room_id == exposed_light["room_id"]
-        if exposed and (category != "slabs" or exposed_light["floor_id"] != floor):
+        exposed = exposed_light if exposed_light and light.room_id == exposed_light["room_id"] else None
+        if exposed and (category != "slabs" or exposed["floor_id"] != floor):
             raise ValueError(f"Exposed light {light.label} has no unobstructed slab on {floor}")
         target = soffit - base if exposed else _DEFAULT_HEIGHT_M
         height = round(target, 6) if exposed else math.floor(min(target, soffit - base) * 1000 + 1e-7) / 1000
@@ -1498,7 +1498,7 @@ def with_hip_light_levels(
             "element_id": element, "category": category, "underside_z_m": soffit,
             "target_above_floor_m": target,
             "target_source": "exposed_slab" if exposed else "preliminary_ceiling_catalog",
-            **({"clearance_body": exposed_light} if exposed else {}),
+            **({"clearance_body": exposed} if exposed else {}),
             "landing_id": light.properties.get("landing_id"), "fixing_status": "NEEDS_EVIDENCE",
             "xy_basis": light.properties.get("placement_basis"),
         }

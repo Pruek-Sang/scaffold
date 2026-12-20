@@ -1664,6 +1664,29 @@ async def test_budget_prices_missing_work_once_without_repricing_the_project(tes
     assert items["pipe_fitting"]["total_price_thb"] == 312.46
     assert items["pipe_support"]["total_price_thb"] == 62.49
     assert quote["budget_total_thb"] == pytest.approx(107 + quote["subtotal_thb"] + quote["vat_thb"])
+    from copy import deepcopy
+    from app.services.price_review import verify_budget
+
+    def verify(saved):
+        return verify_budget(data, review, saved)
+
+    verify(quote)
+    verify({**quote, "items": list(reversed(quote["items"]))})
+    # A PDF, UI and workbook can all agree on a stale total. Replay the actual source rows.
+    for broken in (quote["items"][:-1], quote["items"] + [quote["items"][0]],
+                   [*quote["items"][:-1], quote["items"][0]]):
+        with pytest.raises(ValueError, match="budget"):
+            verify({**quote, "items": broken})
+    for field, wrong in (("run", "foreign"), ("regional_sha256", "other"), ("vat_thb", 0),
+                         ("budget_total_thb", 1), ("covered", []), ("payable", True)):
+        with pytest.raises(ValueError, match="budget"):
+            verify({**quote, field: wrong})
+    for key in ("quantity", "unit_price_thb", "total_price_thb", "unit", "vat_basis", "code", "version"):
+        corrupt = deepcopy(quote)
+        corrupt["items"][0][key] = None
+        with pytest.raises(ValueError, match="finish.roof.1"):
+            verify(corrupt)
+    verify(quote)
     review["scope"].append(work("unknown", 1, "each"))
     assert build_budget(data, review)["unmatched"] == ["unknown"]
     review["pending"].append(dict(review["pending"][0]))
