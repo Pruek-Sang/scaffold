@@ -1462,17 +1462,26 @@ def with_hip_light_levels(
             ref = light.properties.get("mounting_height_source")
             if not isinstance(ref, dict) or not ref.get("finish_id") or not isinstance(declared, (int, float)):
                 return light
-            top = base + declared
-            if not any(c.get("id") == ref["finish_id"] and c.get("room_id") == light.room_id
-                       and c.get("floor_id") == floor for c in scene.get("ceilings") or []):
+            boards = {c["id"]: c for c in scene.get("ceilings") or []
+                      if c.get("finish_id", c["id"]) == ref["finish_id"] and c.get("room_id") == light.room_id
+                      and c.get("floor_id") == floor and c.get("part") != "return"}
+            hits = [(z, key) for z, cat, key in faces if cat == "ceilings" and key in boards]
+            if not hits:
                 return light
-            if (top > soffit + 1e-6 or not any(
-                    cat == "ceilings" and key == ref["finish_id"] and abs(z - top) <= 1e-6
-                    for z, cat, key in faces)):
+            top, board_id = min(hits)
+            if top > soffit + 1e-6:
                 return light
-            return replace(light, properties={**light.properties, "mounting_height_source": {
+            board = boards[board_id]
+            if board.get("part") == "drop" and board.get("beam_id"):
+                if top >= base + declared:
+                    return light
+                declared = round(top - base, 6)
+                ref = {**ref, "beam_id": board["beam_id"]}
+            elif abs(top - base - declared) > 1e-6:
+                return light
+            return replace(light, properties={**light.properties, "mounting_height_m": declared, "mounting_height_source": {
                 **ref, "basis": "scaffold.hip_light_coordination/1", "floor_id": floor, "floor_z_m": base,
-                "element_id": ref["finish_id"], "category": "ceilings", "underside_z_m": top,
+                "element_id": board_id, "category": "ceilings", "underside_z_m": top,
                 "target_above_floor_m": declared, "target_source": "architecture.ceiling_finishes",
                 "xy_basis": light.properties.get("placement_basis"), "fixing_status": "NEEDS_EVIDENCE",
             }})

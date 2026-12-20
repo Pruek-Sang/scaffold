@@ -50,6 +50,16 @@ def _identity(value: object, field: str, room_id: object) -> str:
 
 
 @dataclass(frozen=True)
+class CeilingDrop:
+    """A lowered strip below one named beam. The room keeps a single finish ID."""
+    drop_id: str
+    beam_id: str
+    beam_code: str
+    height_mm: float
+    outline_mm: tuple[Point, ...]
+
+
+@dataclass(frozen=True)
 class CeilingFinish:
     finish_id: str
     room_id: str
@@ -65,6 +75,7 @@ class CeilingFinish:
     origin_mm: Point | None = None
     rotation_deg: float | None = None
     voids_mm: tuple[tuple[Point, ...], ...] = ()
+    drops: tuple[CeilingDrop, ...] = ()
 
     @property
     def label(self) -> str:
@@ -138,7 +149,29 @@ def read_ceiling_finish(room: Mapping[str, Any], floor_id: object, *, spec_id: o
             points.append((_number(point[0], "VOID", identity), _number(point[1], "VOID", identity)))
         rings.append(tuple(points))
     return CeilingFinish(finish_id, room_id, source_floor_id, height, material.strip(),
-                         str(status), source_id, path, kind, **grid, voids_mm=tuple(rings))
+                         str(status), source_id, path, kind, **grid, voids_mm=tuple(rings),
+                         drops=_read_drops(raw.get("beam_drops", []), height, identity))
+
+
+def _read_drops(rows: object, height: float, identity: str) -> tuple[CeilingDrop, ...]:
+    if not isinstance(rows, (tuple, list)):
+        raise _error("DROP", identity)
+    drops: list[CeilingDrop] = []
+    for row in rows:
+        if not isinstance(row, Mapping):
+            raise _error("DROP", identity)
+        drop_id = _identity(row.get("drop_id"), "DROP_ID", identity)
+        beam_id = _identity(row.get("beam_id"), "DROP_BEAM", identity)
+        level = _number(row.get("height_above_floor_mm"), "DROP_HEIGHT", identity, positive=True)
+        ring = row.get("polygon_mm")
+        if level >= height or drop_id in {d.drop_id for d in drops}:
+            raise _error("DROP_HEIGHT" if level >= height else "DROP_ID", identity)
+        if (not isinstance(ring, (tuple, list)) or len(ring) < 3
+                or any(not isinstance(p, (tuple, list)) or len(p) != 2 for p in ring)):
+            raise _error("DROP", identity)
+        drops.append(CeilingDrop(drop_id, beam_id, str(row.get("beam_code") or ""), level, tuple(
+            (_number(p[0], "DROP", identity), _number(p[1], "DROP", identity)) for p in ring)))
+    return tuple(drops)
 
 
 def validate_ceiling_finishes(floors: Sequence[object], *, spec_id: object = None,
@@ -179,6 +212,9 @@ def validate_ceiling_finishes(floors: Sequence[object], *, spec_id: object = Non
                 raise _error("SOURCE_PATH", identity)
         if declared != set(result):
             raise _error("SPEC_SOURCE_MISSING", sorted(set(result) - declared))
+        geometry = spec_json.get("architecture_geometry")
+        if isinstance(geometry, Mapping) and any(finish.drops for finish in result.values()):
+            validate_beam_drops(result, geometry)
     return result
 
 
@@ -275,6 +311,73 @@ def finish_surface(finish: CeilingFinish, points: Sequence[Point]) -> Polygon:
             or any(a.intersects(b) for i, a in enumerate(holes) for b in holes[i+1:])):
         raise _error("SURFACE", finish.room_id)
     return Polygon(polygon.exterior.coords, [hole.exterior.coords for hole in holes])
+
+
+def board_areas_m2(finish: CeilingFinish, points: Sequence[Point]) -> dict[str, float]:
+    """One takeoff per finish. Lower strips replace, never add to, plan area."""
+    levels, faces = finish_levels(finish, points)
+    flat = sum(part.area for part, _, _ in levels) / 1_000_000
+    return {"horizontal_m2": flat, "vertical_m2": faces / 1_000_000, "total_m2": flat + faces / 1_000_000}
+
+
+def finish_levels(
+    finish: CeilingFinish, points: Sequence[Point],
+) -> tuple[list[tuple[Any, float, CeilingDrop | None]], float]:
+    """Split one room into level boards. Return the vertical board area separately, in mm2."""
+    levels, edges = finish_parts(finish, points)
+    return levels, sum(edge.length * (high - low) for _, edge, low, high in edges)
+
+
+def finish_parts(
+    finish: CeilingFinish, points: Sequence[Point],
+) -> tuple[list[tuple[Any, float, CeilingDrop | None]], list[tuple[str, LineString, float, float]]]:
+    from app.services.calculators.clearance_geometry import ceiling_parts
+
+    surface = finish_surface(finish, points)
+    shapes = [Polygon(drop.outline_mm) for drop in finish.drops]
+    # Outlines are stored to 0.001 mm. Wider mismatches belong to another room or beam.
+    allowed = surface.buffer(0.01, join_style="mitre")
+    if (any(not shape.is_valid or shape.area <= 0 or not allowed.covers(shape) for shape in shapes)
+            or any(a.intersection(b).area > 10. for i, a in enumerate(shapes) for b in shapes[i+1:])):
+        raise _error("DROP_SURFACE", finish.room_id)
+    main, faces = ceiling_parts(surface, [
+        {"drop_id": d.drop_id, "polygon_mm": d.outline_mm, "height_above_floor_mm": d.height_mm}
+        for d in finish.drops], finish.height_mm)
+    levels: list[tuple[Any, float, CeilingDrop | None]] = [
+        (part, finish.height_mm, None) for part in getattr(main, "geoms", [main])
+        if part.geom_type == "Polygon" and part.area > 0]
+    levels.extend((shape, drop.height_mm, drop) for shape, drop in zip(shapes, finish.drops, strict=True))
+    return levels, faces
+
+
+def finish_height_at(finish: CeilingFinish, point: Point) -> tuple[float, str]:
+    """The board a device meets at this plan point, with the ID of a drop when it stands in one."""
+    from shapely.geometry import Point as PlanPoint
+
+    spot = PlanPoint(point)
+    under = [(d.height_mm, d.drop_id) for d in finish.drops if Polygon(d.outline_mm).covers(spot)]
+    return min(under) if under else (finish.height_mm, finish.finish_id)
+
+
+def validate_beam_drops(finishes: Mapping[str, CeilingFinish], geometry: Mapping[str, Any]) -> None:
+    """Every lowered strip must follow the actual beam over that floor in this run."""
+    ancillary = geometry.get("ancillary_geometry") or {}
+    beams = {str(b["id"]): b for b in (ancillary.get("beams_v2") or ancillary.get("beams") or [])}
+    floors = {str(f["id"]): f for f in geometry.get("floors") or []}
+    for finish in finishes.values():
+        for drop in finish.drops:
+            beam, floor = beams.get(drop.beam_id), floors.get(finish.floor_id)
+            if (beam is None or floor is None
+                    or int(beam["floor_number"]) != int(floor["floor_number"]) + 1):
+                raise _error("DROP_BEAM", finish.room_id)
+            soffit = (beam["top_z_m"] - beam["depth_m"] - floor["level_z_m"]) * 1000
+            axis = LineString([(beam["start_x_m"] * 1000, beam["start_y_m"] * 1000),
+                               (beam["end_x_m"] * 1000, beam["end_y_m"] * 1000)])
+            # Board and fixing gap never take more than 60 mm on each side of the beam.
+            strip = axis.buffer(beam["width_m"] * 500 + 60., cap_style="flat")
+            if (not 0 < soffit - drop.height_mm <= 60.
+                    or Polygon(drop.outline_mm).difference(strip).area > 10.):
+                raise _error("DROP_BEAM", finish.room_id)
 
 
 def finish_grid_segments(finish: CeilingFinish, points: Sequence[Point]) -> tuple[Segment, ...]:

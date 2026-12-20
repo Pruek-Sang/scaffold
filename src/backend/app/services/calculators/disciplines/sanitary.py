@@ -186,6 +186,13 @@ def _calc_sanitary(spec: dict[str, Any]) -> dict[str, Any]:
         or 0.70
     )
     pump_power_w = _pump_power(pump_flow_m3_s, pump_head_m, efficiency=pump_efficiency)
+    duty = None
+    if spec.get("pump_curve_edition"):
+        from app.services.calculators.pump_duty import EDITION, match_duty
+
+        if spec["pump_curve_edition"] != EDITION:
+            raise ValueError("Unknown pump curve edition")
+        duty = match_duty(calculation_peak_flow_lpm, pump_head_m)
     route_constraints: dict[str, Any] = {
         "soil_diameter_mm": soil_size,
         "waste_diameter_mm": waste_size,
@@ -235,7 +242,8 @@ def _calc_sanitary(spec: dict[str, Any]) -> dict[str, Any]:
             "peak_flow_lpm": round(display_peak_flow_lpm, 1),
             "calculation_peak_flow_lpm": calculation_peak_flow_lpm,
             "flow_m3_s": pump_flow_m3_s,
-            "head_m": round(pump_head_m, 2),
+            "head_m": pump_head_m if duty else round(pump_head_m, 2),
+            **({"duty": duty} if duty else {}),
             "efficiency": round(pump_efficiency, 3),
             "fluid_density_kg_m3": 1000.0,
             "gravity_m_s2": 9.81,

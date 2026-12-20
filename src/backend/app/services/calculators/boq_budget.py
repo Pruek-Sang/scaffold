@@ -40,6 +40,15 @@ def build_budget(data: Any, review: dict[str, Any]) -> dict[str, Any]:
     sanitary = data.calc_results.get("sanitary") or {}
     routes = {r["segment_id"]: r for r in (sanitary.get("route_measurements") or {}).get("rows", [])}
     allowance = {"pipe_fitting": Decimal(0), "pipe_support": Decimal(0)}
+    register = sanitary.get("route_measurements") or {}
+    parts = register.get("accessories", [])
+    if parts:
+        from app.services.calculators.pipe_accessories import EDITION
+
+        if (register.get("accessory_edition") != EDITION or len({p["id"] for p in parts}) != len(parts)
+                or any(p["ref"] not in allowance or not p["pipe_ids"] or not set(p["pipe_ids"]) <= routes.keys()
+                       or p["material_thb"] <= 0 for p in parts)):
+            raise ValueError("Invalid pipe accessory register")
     roof_area = Decimal(0)
 
     def rate(code: str) -> dict[str, Any]:
@@ -74,6 +83,25 @@ def build_budget(data: Any, review: dict[str, Any]) -> dict[str, Any]:
     alternatives = (review.get("public_comparison") or {}).get("matches") or {}
     for row in review["pending"]:
         key = row["ref"]
+        if key.startswith("boq.electrical.pump.") and spec.get("pump_curve_edition"):
+            from app.services.calculators.pump_duty import validate_duty
+
+            basis = sanitary["pump_basis"]
+            duty = validate_duty(basis.get("duty"), basis["calculation_peak_flow_lpm"], basis["head_m"])
+            source, = (r for r in measured if r["quantity_evidence_id"] == key)
+            circuits = data.calc_results["electrical"]["circuits"]
+            branch, = (c for c in circuits if c["load_type"] == "pump")
+            if (duty["edition"] != spec["pump_curve_edition"] or row["unit"] != "each"
+                    or row["quantity"] != 1 or source["kind"] != "pump" or branch["quantity"] != 1
+                    or source.get("required_rating") != {"power_w": duty["input_w"]}
+                    or branch["power_w"] != duty["input_w"] or branch["current_a"] != duty["current_a"]):
+                raise ValueError(f"Inconsistent pump quantity or rating for {key}")
+            record(row, "measured", dict(
+                code=duty["code"], source="Sahawat · DAB", url=duty["price_url"], version=duty["edition"],
+                origin="bundled", vat_basis=duty["vat_basis"], material=Decimal(str(duty["material_thb"])),
+                labor=Decimal(0),
+            ), "ราคาเครื่องตามกราฟ Q-H ไม่รวมค่าติดตั้ง สมมติราคาแยก VAT")
+            continue
         choice = row.get("regional_reference") or (review.get("supplemental_references") or {}).get(key) or {}
         code = choice.get("code")
         if isinstance(code, str) and code in regional["rates"]:
@@ -140,17 +168,20 @@ def build_budget(data: Any, review: dict[str, Any]) -> dict[str, Any]:
         elif key in routes and unit == "m":
             segment = routes[key]
             material = segment["material"]
-            pipe_code = {("PPR", 20): "CMU-H", ("PPR", 32): "CMU-1",
-                         ("PVC", 50): "SAN-PVC-2", ("PVC", 100): "SAN-PVC-4"}.get((material, segment["diameter_mm"]))
-            if not pipe_code:
+            from app.services.calculators.pipe_dimensions import SIZES
+
+            size = SIZES.get((material, segment["diameter_mm"]))
+            if not size:
                 unmatched.append(key)
                 continue
-            pipe = rate(pipe_code)
+            pipe = rate(size.price_code)
             pipe["material"] *= Decimal("1.10")
             pipe["rule"] = _PIPE_RULE
-            value = Decimal(str(qty)) * pipe["material"]
-            allowance["pipe_fitting"] += value * Decimal("0.50" if material == "PPR" else "0.40")
-            allowance["pipe_support"] += value * Decimal("0.10")
+            if not spec.get("pipe_dimension_profile") and not parts:
+                # Historical runs without a physical register retain the original estimate.
+                value = Decimal(str(qty)) * pipe["material"]
+                allowance["pipe_fitting"] += value * Decimal("0.50" if material == "PPR" else "0.40")
+                allowance["pipe_support"] += value * Decimal("0.10")
             record(row, "pipe", pipe, "คิดตามระยะวัด เผื่อวัสดุท่อ 10% ในราคาต่อเมตร")
         else:
             unmatched.append(key)
@@ -163,6 +194,19 @@ def build_budget(data: Any, review: dict[str, Any]) -> dict[str, Any]:
             sheet["labor"] = Decimal(0)
             record(dict(row, quantity=roof_area * Decimal(str(pct)) / 100, unit="m2"),
                    "allowance", sheet, f"เฉพาะค่าวัสดุเผื่อซ้อนและเศษ {pct}% ของพื้นที่มุง")
+        elif parts and key in allowance and key not in kinds:
+            units = [p for p in parts if p["ref"] == key]
+            if not units:
+                unmatched.append(key)
+                continue
+            cost = sum(Decimal(str(p["material_thb"])) for p in units) / Decimal(len(units))
+            fitting = key == "pipe_fitting"
+            price = dict(code=key, material=cost, labor=cost * Decimal("0.30"),
+                         source="SCG 2568 · DR / PP-R" if fitting else "SET · Adjustable Band Hanger",
+                         url=units[0]["price_url"], version=register["accessory_edition"], origin="derived",
+                         vat_basis="VAT_INCLUDED" if fitting else "ASSUMED_EXCLUDED")
+            record(dict(row, quantity=len(units), unit="each"), "pipe", price,
+                   "เฉลี่ยต่อจุดตามแผ่นจุดติดตั้งอุปกรณ์ท่อ · แรงประมาณ 30% ฐานภาษีเดียวกับวัสดุ")
         elif allowance.get(key) and key not in kinds:
             cost = allowance[key]
             price = dict(code=key, material=cost, labor=cost * Decimal("0.30"), source="ประมาณการระบบสุขาภิบาล ข้อ 3",
@@ -214,6 +258,7 @@ def build_budget(data: Any, review: dict[str, Any]) -> dict[str, Any]:
         "payable": False, "run": str(data.design_run_id), "region": region,
         "regional_sha256": regional["sha256"], "public_sha256": public["sha256"],
         "items": amounts, "covered": covered, "unmatched": unmatched,
+        **({"pipe_accessories": parts} if parts else {}),
         "project_subtotal_thb": review.get("subtotal_thb"), "project_total_thb": review["priced_total_thb"],
         "subtotal_thb": subtotal, "vat_included_base_thb": included, "vat_thb": vat,
         "budget_total_thb": sum_thb((review["priced_total_thb"], subtotal, vat)),

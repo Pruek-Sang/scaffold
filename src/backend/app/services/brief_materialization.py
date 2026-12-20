@@ -1052,6 +1052,37 @@ _ROOF_EAVE_WALL_DATUM = "ROOF-EAVE-SOURCE-EXTERIOR-WALL-TOP/1"
 _ROOF_EAVE_WALL_CONTACT_DATUM = "ROOF-EAVE-FROM-EXTERIOR-WALL-CONTACT/1"
 
 
+async def _raise_upper_walls(
+    db: AsyncSession, floor: Floor, project_spec: ProjectSpec, *, solved: dict[str, Any], outline: Polygon,
+    wall_top_mm: float, ceiling_mm: float,
+) -> dict[str, Any] | None:
+    """Set one wall head for the whole upper floor, independent of which room stands where."""
+    underside = minimum_roof_elevation_mm(solved, outline)
+    walls = list((await db.scalars(select(WallSegment).where(
+        WallSegment.floor_id == floor.id, WallSegment.design_run_id.is_(None)))).all())
+    if underside is None or not walls or any(
+            wall.source != "ai" or wall.status != "preliminary" or wall.source_spec_id != project_spec.id
+            for wall in walls):
+        return None
+    from app.services.hip_preliminary import raised_wall_height_mm
+
+    height, basis = raised_wall_height_mm(
+        floor_z_mm=float(floor.level_z_m or 0) * 1000, ceiling_mm=ceiling_mm, wall_top_mm=wall_top_mm,
+        roof_underside_mm=underside, wall_height_mm=float(_preliminary_wall_height_m(project_spec.spec_json)) * 1000,
+    )
+    head = Decimal(str(round(height / 1000, 3)))
+    for wall in walls:
+        wall.height_m = head
+    edges = (await db.scalars(select(Opening).where(
+        Opening.floor_id == floor.id, Opening.design_run_id.is_(None),
+        Opening.opening_subtype == "terrace_open_side"))).all()
+    for edge in edges:
+        # The open side still reaches the wall head. Its solid upstand does not move.
+        edge.height_m = head - Decimal(str(edge.sill_height_m))
+    await db.flush()
+    return basis
+
+
 class _RoofSolver(Protocol):
     """Keyword arguments shared by the primary and attached roof solvers."""
 
@@ -1146,6 +1177,8 @@ async def _ensure_roof_plane(
     overhang = roof_input("overhang_m", 0.0 if is_parapet_roof else 0.5)
     direction = roof_input("slope_direction_deg", 90.0)
     footprint = roof_input("footprint_mm", None)
+    from app.services.hip_preliminary import raises_upper_walls
+
     pilot = requested_pilot(spec_json)
     muji = pilot is not None and pilot.archetype_id == MUJI
     hip_fixed = pilot is not None and pilot.archetype_id == HIP and pilot.frame_study == FIXED_FRAME
@@ -1416,6 +1449,26 @@ async def _ensure_roof_plane(
             })
         else:
             datum_gaps.append("ROOF_EAVE_HOST_DATUM_NEEDS_ENGINEER_INPUT")
+        if hip_enclosed_l_poly and top_floor is not None and low_point_mm is not None and raises_upper_walls(spec_json):
+            from app.services.hip_preliminary import main_ceiling_mm
+
+            raised = await _raise_upper_walls(
+                db, top_floor, project_spec, solved=solved, outline=Polygon(footprint), wall_top_mm=wall_top_mm,
+                ceiling_mm=main_ceiling_mm(spec_json, {r.room_type for r in enclosed_rooms}),
+            )
+            if raised is not None:
+                moved = float(top_floor.level_z_m or 0) * 1000 + raised["wall_height_mm"] - wall_top_mm
+                wall_top_mm += moved
+                if abs(moved) > 1e-7:
+                    eave_mm += moved
+                    solved = solver(
+                        footprint_mm=footprint, roof_type=roof_type, slope_deg=slope,
+                        eave_elevation_mm=eave_mm, overhang_mm=overhang_mm, slope_direction_deg=direction,
+                    )
+                provenance["eave_elevation_mm"].update({
+                    "wall_top_mm": wall_top_mm, "wall_height_m": raised["wall_height_mm"] / 1000,
+                    "ceiling_lift": raised,
+                })
     edge_trim = build_roof_edge_trim(
         solved, fascia_drop_mm=fascia_drop,
         source_status=provenance["fascia_drop_mm"]["status"],

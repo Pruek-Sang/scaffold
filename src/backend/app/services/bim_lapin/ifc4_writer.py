@@ -1237,7 +1237,9 @@ def render_ifc4_step(scene: dict[str, Any]) -> str:
             properties = [
                 b.add(f"IFCPROPERTYSINGLEVALUE('{key}',$,IFCTEXT({_step_str(value)}),$)")
                 for key, value in (
-                    ("FinishId", cl["id"]), ("RoomId", cl["room_id"]), ("MaterialRef", cl["material_ref"]),
+                    ("FinishId", cl.get("finish_id", cl["id"])), ("RoomId", cl["room_id"]),
+                    ("MaterialRef", cl["material_ref"]), ("FloorId", sid), ("PartId", cl["id"]),
+                    ("BoardPart", cl.get("part", "main")), ("BeamId", cl.get("beam_id") or ""),
                 )
             ]
             properties.append(b.add(f"IFCPROPERTYSINGLEVALUE('NetArea',$,IFCAREAMEASURE({cl['area_m2']:.6f}),$)"))

@@ -151,19 +151,31 @@ def _calc_electrical(
     if pump_w > 0 and explicit_pump:
         suppressed_derived_types.add("pump")
     if pump_w > 0 and not explicit_pump:
+        pump_basis = pass1_result.sanitary.get("pump_basis") or {}
+        pump_ref = {"source_table": "bim.calc_results", "source_field": "sanitary.pump_power_w"}
+        pump_va = pump_w / pf_default
+        if spec.get("pump_curve_edition"):
+            from app.services.calculators.pump_duty import validate_duty
+
+            duty = validate_duty(pump_basis.get("duty"), pump_basis["calculation_peak_flow_lpm"], pump_basis["head_m"])
+            lo, hi = duty["voltage_range_v"]
+            if not lo <= voltage_ln <= hi or duty["input_w"] < pump_w:
+                raise ValueError(f"Supply or motor power incompatible with {duty['code']}")
+            pump_w, pump_va = duty["input_w"], voltage_ln * duty["current_a"]
+            pump_ref.update(source_field="sanitary.pump_basis.duty.input_w", model=duty["code"],
+                            curve_url=duty["curve_url"])
         loads.append(
             {
                 "name": "Water Pump",
                 "type": "pump",
                 "power_w": pump_w,
-                "connected_load_va": pump_w / pf_default,
+                "connected_load_va": pump_va,
+                # Design ratio for the two nameplate limits, not a measured running PF.
+                "power_factor": pump_w / pump_va,
                 "demand_factor": 1.0,
                 "requires_rcd": True,
                 "source_status": "calculated",
-                "source_ref": {
-                    "source_table": "bim.calc_results",
-                    "source_field": "sanitary.pump_power_w",
-                },
+                "source_ref": pump_ref,
             }
         )
     ev = spec.get("ev", {}) if isinstance(spec.get("ev"), dict) else {}

@@ -10,7 +10,7 @@ from shapely.geometry.base import BaseGeometry
 
 
 FOOTING_SCHEMA = "scaffold.pilot_wc_axis/3"
-# The pipe router keeps 10 mm beyond the nominal radius. The extra 10 mm covers stored rounding.
+# The pipe router keeps 10 mm beyond the selected radius. The extra 10 mm covers stored rounding.
 FOOTING_CLEARANCE_M = 0.02
 FOOTING_STEP_M = 0.05
 
@@ -87,8 +87,8 @@ def _screen_vent(
     diameter, fitting space, permitted penetrations or actual clearances.
     """
     pending = {"status": "NEEDS_EVIDENCE", "reason": "no_connected_nominal_corridor"}
-    soil = _number(rules["soil_diameter_mm"]) / 2000
-    vent = _number(rules["vent_diameter_mm"]) / 2000
+    soil = _number(rules.get("soil_outside_mm", rules["soil_diameter_mm"])) / 2000
+    vent = _number(rules.get("vent_outside_mm", rules["vent_diameter_mm"])) / 2000
     if min(soil, vent) <= 0:
         raise ValueError("Nonpositive nominal diameter")
     if min(area.boundary.distance(point), obstacles.distance(point)) <= soil + 1e-9:
@@ -193,11 +193,35 @@ def common_wc_axis(
         if obstacles.intersects(point):
             return None
         preferred = y
+        rules = sanitary.get("route_constraints") or {}
+        diameter = None
+        if snapshot.get("pipe_dimension_profile"):
+            from app.services.calculators.pipe_dimensions import PROFILE, pipe_size
+            from app.services.sanitary_route_design import CLEARANCE_M
+
+            if snapshot["pipe_dimension_profile"] != PROFILE:
+                return None
+            diameter = pipe_size(rules["drain_material"], rules["soil_diameter_mm"]).outside_mm
+            vent = pipe_size(rules["vent_material"], rules["vent_diameter_mm"]).outside_mm
+            rules = {**rules, "soil_outside_mm": diameter, "vent_outside_mm": vent}
+            # Shift towards the wet room interior on the 10 mm layout grid until the OD clears the beam.
+            need = diameter / 2000 + CLEARANCE_M
+            for step in range(11):
+                candidate = Point(round(x + (-1 if pilot["mirror_x"] else 1) * step * .01, 4), y)
+                if (area.contains(candidate)
+                        and min(area.boundary.distance(candidate), obstacles.distance(candidate)) + 1e-9 >= need):
+                    point = candidate
+                    x = point.x
+                    break
+            else:
+                return None
         blocking: list[str] = []
         if clear_footings:
             # Roof reactions can enlarge the corner footing beside the wet wall. A riser may not cross it.
-            radius = _number(sanitary["route_constraints"]["soil_diameter_mm"]) / 2000
+            radius = _number(diameter or rules["soil_diameter_mm"]) / 2000
             moved = _clear_of_footings(point, ancillary, area, obstacles, radius)
+            if moved is None and diameter is not None:
+                return None
             if moved is not None:
                 point, blocking = moved
                 y = point.y
@@ -211,11 +235,15 @@ def common_wc_axis(
         }
         if screen_vent:
             result["schema"] = "scaffold.pilot_wc_axis/2"
-            result["vent"] = _screen_vent(point, area, obstacles, sanitary["route_constraints"])
+            result["vent"] = _screen_vent(point, area, obstacles, rules)
+            if diameter is not None:
+                result["outside_diameter_mm"] = diameter
+                result["vent"]["outside_diameter_mm"] = rules["vent_outside_mm"]
         if blocking:
             result["schema"] = FOOTING_SCHEMA
             result["moved_for_footings"] = {"preferred_y_m": preferred, "footing_codes": blocking,
-                                            "clearance_beyond_nominal_radius_m": FOOTING_CLEARANCE_M}
+                                            ("clearance_beyond_outside_radius_m" if diameter is not None
+                                             else "clearance_beyond_nominal_radius_m"): FOOTING_CLEARANCE_M}
         return result
     except (KeyError, TypeError, ValueError, GEOSException):
         return None

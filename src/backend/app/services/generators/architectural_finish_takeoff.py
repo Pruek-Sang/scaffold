@@ -9,7 +9,7 @@ from typing import Any
 from shapely.geometry import Polygon
 
 from app.services.generators.base import GeneratorInput
-from app.services.generators.ceiling_finish_model import finish_surface, validate_ceiling_finishes
+from app.services.generators.ceiling_finish_model import board_areas_m2, validate_ceiling_finishes
 from app.services.generators.geometry_loader import validate_frozen_roof_geometry
 
 
@@ -33,13 +33,16 @@ def architectural_finish_takeoff(input_data: GeneratorInput) -> dict[str, Any]:
                 findings.append(f"Ceiling: {room['name']} requires a sourced room boundary.")
                 continue
             # The persisted DXF transport supplies ordered vertices in millimetres.
-            surface = finish_surface(finish, points)
+            areas = board_areas_m2(finish, points)
             rows.append({
                 "kind": "Ceiling finish", "label": room["name"], "floor_number": floor.floor_number,
-                "material_ref": finish.material_ref, "area_m2": surface.area / 1_000_000,
+                "material_ref": finish.material_ref, "area_m2": areas["total_m2"],
+                **({"board_areas_m2": areas} if finish.drops else {}),
                 "source_id": finish.finish_id, "room_id": finish.room_id, "floor_id": finish.floor_id,
                 "spec_id": finish.source_id, "source_path": finish.source_path,
-                "source_status": finish.source_status, "basis": "Room boundary less declared ceiling voids",
+                "source_status": finish.source_status,
+                "basis": ("Net ceiling and vertical beam returns" if finish.drops
+                          else "Room boundary less declared ceiling voids"),
                 "boundary_mm": points, "voids_mm": finish.voids_mm, "price_status": "UNPRICED",
             })
     if missing_ceilings:

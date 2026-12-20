@@ -74,11 +74,37 @@ def _ceiling_stair_separation(
     return sources
 
 
+def _openings_below(
+    drop: dict[str, Any], openings: list[dict[str, Any]], walls: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Openings of this room which stand under one lowered strip and reach above it."""
+    region = Polygon(drop["polygon_mm"])
+    hosts = {wall["id"]: wall for wall in walls}
+    found = []
+    for opening in openings:
+        host = hosts.get(opening["wall_segment_id"])
+        if (host is None
+                or (opening["sill_height_m"] + opening["height_m"]) * 1000 <= drop["height_above_floor_mm"] + 1e-6):
+            continue
+        line = LineString([(host["start_x_m"] * 1000, host["start_y_m"] * 1000),
+                           (host["end_x_m"] * 1000, host["end_y_m"] * 1000)])
+        low = opening["position_along_wall_m"] * 1000
+        aperture = LineString([line.interpolate(low), line.interpolate(low + opening["width_m"] * 1000)])
+        if aperture.intersection(region.buffer(1.0)).length > 5.0:
+            found.append(opening)
+    return found
+
+
 def resolve_preliminary_ceiling_finishes(
     geometry: dict[str, Any], declared: dict[str, Any], catalog: Sequence[Any],
-    *, draft_systems: dict[str, dict[str, Any]] | None = None,
+    *, draft_systems: dict[str, dict[str, Any]] | None = None, lower_at_beams: bool = False,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """Extend the explicit list without changing declared room selections."""
+    """Extend the explicit list without changing declared room selections.
+
+    With ``lower_at_beams`` a beam lowers only its own strip. The room keeps its main height.
+    """
+    from app.services.calculators.clearance_geometry import beam_drop_rows, split_ceiling
+
     supplied = declared.get("ceiling_finishes", [])
     if not isinstance(supplied, list) or any(not isinstance(row, dict) for row in supplied):
         raise ValueError("CEILING_FINISH_SOURCE: expected an explicit list of objects")
@@ -183,6 +209,7 @@ def resolve_preliminary_ceiling_finishes(
         # Check structural beam soffit directly above this room (e.g. Floor 2 beams over integrated carport, P-09)
         room_floor_num = floor_number_by_id.get(room["floor_id"], 1)
         beam_soffit_mm: float | None = None
+        room_beams: list[dict[str, Any]] = []
         if slab is not None and raw_beams:
             upper_fl_num = room_floor_num + 1
             for b in raw_beams:
@@ -196,6 +223,7 @@ def resolve_preliminary_ceiling_finishes(
                 )
                 b_half_w = float(b.get("width_m") or 0.20) * 500.0
                 if outline.intersects(b_line.buffer(b_half_w)):
+                    room_beams.append(b)
                     soffit = (float(b["top_z_m"]) - float(b.get("depth_m") or 0.40)) * 1000.0
                     if beam_soffit_mm is None or soffit < beam_soffit_mm:
                         beam_soffit_mm = soffit
@@ -238,7 +266,21 @@ def resolve_preliminary_ceiling_finishes(
             if taller_openings and not default_height:
                 continue
             ceiling_level = level_by_floor[room["floor_id"]] + height*1000
-            if beam_soffit_mm is not None and ceiling_level + thickness > beam_soffit_mm - 1e-3:
+            drops: list[dict[str, Any]] = []
+            if lower_at_beams and room_beams:
+                lowered = beam_drop_rows(
+                    outline, room_beams, spec_id=geometry["spec_id"], room_id=room_id,
+                    floor_z_mm=level_by_floor[room["floor_id"]], ceiling_mm=height * 1000, board_mm=float(thickness),
+                )
+                if lowered is None or any(
+                    _ceiling_stair_separation(
+                        Polygon(drop["polygon_mm"]), level_by_floor[room["floor_id"]] + drop["height_above_floor_mm"],
+                        _openings_below(drop, openings_by_room.get(room_id, []), walls), stairs,
+                    ) is None for drop in lowered
+                ):
+                    continue
+                drops = lowered
+            elif beam_soffit_mm is not None and ceiling_level + thickness > beam_soffit_mm - 1e-3:
                 continue
             stair_sources = _ceiling_stair_separation(outline, ceiling_level, taller_openings, stairs)
             if stair_sources is None:
@@ -272,6 +314,7 @@ def resolve_preliminary_ceiling_finishes(
         else:
             continue
         finish_id = str(uuid.uuid5(uuid.UUID(geometry["spec_id"]), f"ceiling:{room_id}"))
+        face_area_m2 = round(split_ceiling(outline, drops, height * 1000)[1] / 1_000_000, 6) if drops else 0.
         results.append({
             "schema": "scaffold.ceiling_finish/1", "finish_id": finish_id, "room_id": room_id,
             "floor_id": room["floor_id"], "height_above_floor_mm": height * 1000,
@@ -279,6 +322,7 @@ def resolve_preliminary_ceiling_finishes(
             "source_ref": {
                 "source_id": geometry["spec_id"], "source_path": f"architecture.ceiling_finishes[{len(results)}]",
             },
+            **({"beam_drops": drops} if drops else {}),
         })
         parameters.append({
             "room_id": room_id, "finish_id": finish_id, "height_above_floor_mm": height * 1000,
@@ -298,6 +342,9 @@ def resolve_preliminary_ceiling_finishes(
                 ),
             } if beam_soffit_mm is not None else {}),
             **({"disjoint_stair_window_ids": remote_windows} if remote_windows else {}),
+            **({"drop_face_area_m2": face_area_m2,
+                "beam_drops": [{k: drop[k] for k in ("drop_id", "beam_id", "beam_code", "height_above_floor_mm")}
+                               for drop in drops]} if drops else {}),
             "service_clearance_mm": clearance, "catalog_entry_id": entry_id,
             "catalog_code": code, "catalog_source": data, "status": "PRELIMINARY",
             "overhead_basis": "Full overhead coverage from frozen slab or roof geometry; suspension and MEP clearance remain for review",

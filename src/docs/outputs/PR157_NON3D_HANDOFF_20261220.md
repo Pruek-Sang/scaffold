@@ -1,6 +1,32 @@
-# BLOCKED · รับช่วง PR #157 · MUJI และ HIP · 20 ธ.ค. 2569
+# MUJI และ HIP · ส่งต่องาน 21 ธ.ค. 2569
 
-**งานเอกสารและระบบ 2D** · D2, D5, E2 เปิด · PRELIMINARY / NOT FOR CONSTRUCTION
+**PRELIMINARY / NOT FOR CONSTRUCTION** · [บอร์ดกลาง](ACTIVE_RELAY_BOARD.md#pr157) · [เกณฑ์รับงานรวม](https://github.com/Pruek-Sang/scaffold/issues/158)
+
+## #151 · ตรวจโครงสร้างแยกรอบ
+
+[PR #157](https://github.com/Pruek-Sang/scaffold/pull/157) หัวสาขา `d9e47472473ab61a3c8b3d39b09ad4631579ba30` ต้นไม้ Git `73312cdff806d3834dd7d38b8b8b3053e8ac1e43` ตรงกับ PR merge ref `2e5509c5fa9c92e4cf28480763198326fab65ac8` บนฐาน `05f3284e` ตรวจ [push](https://github.com/Pruek-Sang/scaffold/actions/runs/50661964684) และ [PR](https://github.com/Pruek-Sang/scaffold/actions/runs/50661967653) ครั้งที่ 1 ผ่าน backend 632 + 73 + 4 กรณีต่อรอบ ห้ามนับซ้ำสองรอบ
+
+- [Red ความสูงเสา](https://github.com/Pruek-Sang/scaffold/actions/runs/50659059096/job/156317604406) เสาจริง 8 ต้นค้าง 2.80 ม. เมื่อผนังยกเป็น 2.85 ม. แก้ให้ตามระดับหัวผนังที่ผูกกับหลังคา ทดสอบ 2.85 → 3.13 → 2.85 ม. น้ำหนักเสาแต่ละแนวและแรงถึงฐานเปลี่ยนตาม คงต้นเตี้ย 0.20 ม. และข้อมูลเก่า
+- [Red จุดรับแรง](https://github.com/Pruek-Sang/scaffold/actions/runs/50661442877/job/156325110387) ลบเส้นทางทั้งหมดแล้วตัวตรวจข้าม แก้ให้ปฏิเสธเมื่ออ้างผลรายสมาชิกแต่ไม่มีเส้นทาง ทดสอบสลับแรงยอดเท่าเดิม ถอดจุดรับ เปลี่ยนค่าดินข้าม Run และ 80.004 เกิน 80 kPa ก่อนปัด
+- [ผลหลังแก้](https://github.com/Pruek-Sang/scaffold/actions/runs/50661964684/job/156326719108) ตรวจ `test_hip_upper_column_load_follows_the_coordinated_wall_head`, `test_roof_member_load_path_separates_actual_bearings_lever_arms_and_equipment`, `test_roof_load_path_and_pre_rounding_bearing_reject_tamper` และ `test_combined_footing_axes_and_reactions_are_printed_on_both_pdfs` จาก JUnit และเปิดไฟล์จริงครบ 9 ไฟล์
+
+| กรณี | รหัสที่ทวน C4 หน้า 2 กับ STR-CALC หน้า 6 | P svc / P u (kN) | q / qa (kPa) | คอนกรีต (ม³) | เหล็ก (กก.) |
+|---|---|---|---|---:|---:|
+| X auto | CF1 | 779.053 / 1115.548 | 51.99 / 52 | 80.4661 | 5919.33 |
+| X combined | CF1 | 666.553 / 958.048 | 44.83 / 45 | 79.8612 | 5915.86 |
+| Y combined | CF2 | 381.492 / 557.264 | 101.92 / 120 | 27.8600 | 2627.83 |
+
+BOQ-CONC รวมทั้งโครงสร้างของแต่ละเคส คอนกรีตแถว 11–20 เหล็กแถว 24–27 หรือ 24–28 สำหรับแกน Y ตรวจไม่เหลือ F3/F7 ซ้ำใน X ค่าดินในตารางใช้ทดสอบฐานรวม สำหรับบ้าน 12 ชุดใช้ค่าโปรไฟล์สมมติ 80 kPa gross เฉพาะเมื่อไม่มีค่าที่กำหนดเอง คง `profile_assumed` และ `soil_test_required` ข้อมูลถนน ทางลาดและจุดสาธารณูปโภคเป็นสมมติฐานสำหรับแบบเบื้องต้น
+
+## งานถัดไปและเงื่อนไขปิด
+
+1. ตรวจ Fast 0–3, สลับห้อง, gateway, frontend, Viewer และ master ledger ให้ครบรุ่นเดียวก่อน merge #157 เมื่อ #151 ผ่าน จากนั้นรัน Full + ROUND บน main ตรวจหลักฐานทั้งสี่กลุ่มและนำเข้า receipt ก่อนปิด #151 งด deploy, Live และ probe
+2. เดิน #154 บน `codex/muji-hip-154-153-20261221` แยกจาก #157 เริ่มด้วย [เทสต์ 4fb2eb53](https://github.com/Pruek-Sang/scaffold/actions/runs/50663186342) ตรวจทางรถตลอดความกว้าง 2,600 ผ่าน 2,599 ตก ฝ้าหลัก 2,700 มม. ลดเฉพาะคาน ทวนบันไดใต้หลังคาและ Scene/IFC ที่เกี่ยวข้อง
+3. #153 ตรวจทุกคู่ท่อและช่วงจากขนาดภายนอก นับจุดต่อและที่รองรับ ตรวจ Q–H และรุ่นปั๊มก่อนส่ง #150 เชื่อมโคม แอร์ ตู้ไฟและสาย ตรวจ C-13 แล้ว #152 ตรวจงบ PROVISIONAL จากตารางทุกรายการและ VAT ครั้งเดียว สรุป #158 ด้วย MUJI/HIP ซ้ายและขวา V1–V3 และเคสจำลองต่างแบบ ห้ามปิดด้วยผลจำลองแทนข้อมูลสำรวจจริง
+
+ผลและคำสั่งรอบเก่าด้านล่างเก็บไว้สืบสาเหตุ ใช้ลำดับและสิทธิ์ของรอบ 21 ธ.ค. ด้านบน
+
+## หลักฐานเดิม ณ 20 ธ.ค. 2569
 
 [บอร์ดกลาง](ACTIVE_RELAY_BOARD.md#pr157) · [รายการสาเหตุ 01–20 พร้อมลิงก์โค้ด](PR157_CAD_ROOT_CAUSES_20261220.md) · [PR #157](https://github.com/Pruek-Sang/scaffold/pull/157) · [ผลที่หัวสาขา](https://github.com/Pruek-Sang/scaffold/pull/157/checks)
 

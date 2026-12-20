@@ -5,11 +5,19 @@
 
 <a id="pr157"></a>
 
-## IN PROGRESS · MUJI → HIIP v2 · [PR #157](https://github.com/Pruek-Sang/scaffold/pull/157) · 20 ธ.ค. 2569
+## MUJI + HIP · 21 ธ.ค. 2569 · รอบโครงสร้างและรอบงานระบบ
 
-**Codex ดูแลงานเอกสารและระบบ** ที่ `S:/Linux_Work/scaffold_pr157_documents_20261219` เก็บงานเดิมที่ `S:/Linux_Work/scaffold_relay` บน `relay/muji-close` ส่งเฉพาะไป `claude/project-thread-g50die` ใน PR เดิม แยก commit รายจุด เก็บงานค้างกับรอบเดิมไว้ ห้ามเขียนทับงานใน canvas_detail
+**PRELIMINARY / NOT FOR CONSTRUCTION** · [Handoff และหลักฐาน](PR157_NON3D_HANDOFF_20261220.md) · [เกณฑ์รวม #158](https://github.com/Pruek-Sang/scaffold/issues/158)
 
-**PRELIMINARY / NOT FOR CONSTRUCTION** · D5 BLOCKED · ไม่มีการอนุมัติให้รวมสาขา ขึ้นระบบจริง หรือปิดใบงาน
+| งาน | ผลที่ตรวจแล้ว | ขั้นต่อไป |
+|---|---|---|
+| [#151](https://github.com/Pruek-Sang/scaffold/issues/151) · [PR #157](https://github.com/Pruek-Sang/scaffold/pull/157) | `d9e47472` ผ่าน backend ทั้ง push และ PR ตรวจ C4, STR-CALC และ BOQ-CONC ครบ 3/3 กรณี | ตรวจ 12 ชุดและ CI ครบก่อน merge จากนั้น Full + ROUND 4 กลุ่มบน main และ receipt #151 |
+| [#154](https://github.com/Pruek-Sang/scaffold/issues/154) · กำลังทำ | แยกสาขา `codex/muji-hip-154-153-20261221` ส่ง [เทสต์ชุดใหม่](https://github.com/Pruek-Sang/scaffold/actions/runs/50663186342) | วัดฝ้า 30 ห้อง ทางรถ 6 ชุด บันไดและแบบ รวม Scene/IFC ที่เกี่ยวข้อง |
+| #153 → #150 → #152 → #158 | ใช้ผลเดียวกันจาก 12 ชุด ตรวจท่อและปั๊มก่อนสรุปโหลดไฟและราคา | ทวน V2 เฉพาะส่วนที่เปลี่ยน และ V3 คืนผล V1 ใช้ PR ใหม่สำหรับงานถัดไป |
+
+Codex รับผิดชอบทั้งโค้ดและการตรวจ เจ้าของอนุมัติให้แยก merge #157 เมื่อ #151 และ CI ผ่าน ให้ทำใบถัดไปพร้อมกันได้ งด deploy, Live และ probe ไม่มีผลสำรวจที่ดิน จึงใช้ข้อมูลสมมติที่มีที่มาเฉพาะงานเบื้องต้น ปิดใบตามหลักฐานของแต่ละใบ ห้ามนำ #146–149 และ #155–156 กลับเข้าคิว
+
+## ประวัติรอบ 20 ธ.ค. 2569 · ใช้สืบสาเหตุเท่านั้น
 
 <!-- hip-cad-followup -->
 ### 20 ธ.ค. 2569 · 12 ชุดหลังแก้ CAD และตารางสาเหตุที่ยังต้องดำเนินการ

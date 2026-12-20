@@ -455,6 +455,10 @@ async def create_brief_turn(
                         frozen["muji_preliminary"] = draft_defaults(
                             fixed_frame=new_pilot.get("frame_study") == "fixed-frame-1217-v1",
                         )
+                from app.services.hip_preliminary import apply_storey_height
+
+                # Before stairs, walls and the roof take their levels from the saved spec.
+                apply_storey_height(spec_json, frozen.get("pilot_layout"))
 
             # ── Clear is_latest on existing specs for this project ──
             # This enforces ADR-002's "single latest spec" semantics.

@@ -1299,6 +1299,13 @@ async def execute_design_run(
             calculate_house,
         )
 
+        if ((architecture_snapshot.get("pilot_layout") or {}).get("frame_study") == "fixed-frame-1217-v1"
+                and not any(load.get("type") in {"pump", "water_pump"}
+                            for load in (house_spec.get("electrical") or {}).get("loads") or []
+                            if isinstance(load, dict))):
+            from app.services.calculators.pump_duty import EDITION as pump_edition
+
+            house_spec["pump_curve_edition"] = runtime_snapshot["pump_curve_edition"] = pump_edition
         calc_result: HouseCalculationResult = await calculate_house(house_spec)
         calc_dict = calc_result.to_dict()
         _raise_for_blocking_calculation_errors(calc_dict)
@@ -1402,7 +1409,18 @@ async def execute_design_run(
                 calc_dict["civil"]["civil_v2"] = v2_out["civil_v2"]
                 if v2_out["roof_frame"] is not None:
                     runtime_snapshot["hip_roof_framing"] = v2_out["roof_frame"]
-        if (architecture_snapshot.get("pilot_layout") or {}).get("archetype_id") == "SC-2F-HIP":
+        pilot_layout = architecture_snapshot.get("pilot_layout") or {}
+        plumbing = calc_dict.get("sanitary") or {}
+        if (pilot_layout.get("frame_study") == "fixed-frame-1217-v1"
+                and pilot_layout.get("archetype_id") in {"SC-1F-MUJI", "SC-2F-HIP"}
+                and not (architecture_snapshot.get("ancillary_geometry") or {}).get("riser_zones")
+                and not any(plumbing.get(key) for key in ("riser_zones", "pipe_routes", "route_measurements"))
+                and not (plumbing.get("route_constraints") or {}).get("wastewater_terminal")):
+            from app.services.calculators.pipe_dimensions import PROFILE as pipe_profile
+
+            runtime_snapshot["pipe_dimension_profile"] = pipe_profile
+            runtime_snapshot["supply_main_nominal_mm"] = plumbing["route_constraints"]["main_supply_diameter_mm"]
+        if pilot_layout.get("archetype_id") == "SC-2F-HIP":
             from app.services.pilot_area_ledger import verify_hip_plan
             from app.services.pilot_stack_review import common_wc_axis
 
@@ -1413,7 +1431,6 @@ async def execute_design_run(
                                         screen_vent=True, clear_footings=True)
             if draft_axis is not None:
                 runtime_snapshot["pilot_wc_axis"] = draft_axis
-        pilot_layout = architecture_snapshot.get("pilot_layout") or {}
         if (draft and pilot_layout.get("archetype_id") == "SC-1F-MUJI"
                 and pilot_layout.get("frame_study") == "fixed-frame-1217-v1"):
             runtime_snapshot["muji_quantity_review_version"] = 1
@@ -1429,12 +1446,7 @@ async def execute_design_run(
             runtime_snapshot["hip_pump_review_version"] = 1
         if runtime_snapshot.get("hip_roof_framing") or (draft and architecture_snapshot.get("roof_draft_design_basis")):
             runtime_snapshot["roof_review_version"] = 1
-        plumbing = calc_dict.get("sanitary") or {}
-        if (pilot_layout.get("frame_study") == "fixed-frame-1217-v1"
-                and pilot_layout.get("archetype_id") in {"SC-1F-MUJI", "SC-2F-HIP"}
-                and not (architecture_snapshot.get("ancillary_geometry") or {}).get("riser_zones")
-                and not any(plumbing.get(key) for key in ("riser_zones", "pipe_routes", "route_measurements"))
-                and not (plumbing.get("route_constraints") or {}).get("wastewater_terminal")):
+        if runtime_snapshot.get("pipe_dimension_profile"):
             from app.services.bim_lapin.pilot_pipe_study import VERSION as pipe_study_version
 
             runtime_snapshot["pilot_pipe_study_version"] = pipe_study_version
@@ -1509,9 +1521,12 @@ async def execute_design_run(
         if isinstance(electrical, dict) and electrical.get("circuits") and architecture:
             panel_id = str(electrical.get("panel_id") or electrical.get("panel") or rules["default_panel_id"])
             columns = ((calc_dict.get("civil") or {}).get("civil_v2") or {}).get("columns") or []
+            # Select a clear wall with the actual automatic enclosure before the
+            # origin is frozen and used by geometry enrichment and the materializer.
+            hip_envelope = hip_panel.envelope() if hip_auto and electrical.get("phase_count") == 3 else None
             panel = locate_main_panel(
                 rooms=rooms_by_slot(room_payload, runtime_snapshot), architecture=architecture, panel_id=panel_id,
-                panel_choice=selected if draft and electrical.get("preliminary_panel") else None,
+                panel_choice=selected if draft and electrical.get("preliminary_panel") else hip_envelope,
                 column_coords=[(float(col["x_m"]), float(col["y_m"])) for col in columns
                                if isinstance(col, dict) and "x_m" in col and "y_m" in col],
             )
@@ -1525,8 +1540,8 @@ async def execute_design_run(
                     # Reserve physical space without moving the panel or changing any price or soil rule.
                     profile_id = THREE_PHASE_PANEL if electrical["phase_count"] == 3 else "thai_standard_plugon"
                     envelope = preliminary_basis("central_bkk", profile_id)
-                    if hip_auto and electrical.get("phase_count") == 3:
-                        envelope = hip_panel.envelope()
+                    if hip_envelope:
+                        envelope = hip_envelope
                         profile_id = envelope["panel_profile"]
                     panel["coordination_reference"] = {
                         "status": "REFERENCE_ONLY", "installation_verified": False,
@@ -1552,21 +1567,6 @@ async def execute_design_run(
                             mounting_height_basis=f"preliminary_panel:{envelope['panel_profile']}",
                         )
                     if panel["placement_review"]["status"] == "review_obstruction":
-                        if hip_auto and envelope.get("panel_profile") == hip_panel.PROFILE:
-                            # Keep the existing panel and circuit origin. An option is not an installed position.
-                            alternate = locate_main_panel(
-                                rooms=rooms_by_slot(room_payload, runtime_snapshot), architecture=architecture,
-                                panel_id=panel_id, panel_choice=envelope,
-                                column_coords=[(float(col["x_m"]), float(col["y_m"])) for col in columns
-                                               if isinstance(col, dict) and "x_m" in col and "y_m" in col],
-                            )
-                            if alternate:
-                                candidate_review = review_panel_space(alternate, architecture, envelope, detail_sweeps=True)
-                                if candidate_review["status"] == "plan_screened":
-                                    panel["clearance_alternative"] = {
-                                        **alternate, "placement_review": candidate_review, "applied": False,
-                                        "requires": ["position_confirmation", "circuit_length_recalculation"],
-                                    }
                         electrical.setdefault("warnings", []).append(
                             "ตรวจตำแหน่งตู้ไฟและสิ่งกีดขวางในพื้นที่ทำงานก่อนติดตั้ง"
                         )

@@ -53,9 +53,15 @@ class PumpCalculationModel:
     minimum_slope: str
     engineer_review_required: bool
     source_notes: list[str] = field(default_factory=list)
+    duty: dict[str, Any] | None = None
+    head_check: dict[str, Any] | None = None
 
     def to_payload(self) -> dict[str, Any]:
         payload = asdict(self)
+        if self.duty is None:
+            payload.pop("duty")
+        if self.head_check is None:
+            payload.pop("head_check")
         encoded = json.dumps(
             payload,
             sort_keys=True,
@@ -258,6 +264,13 @@ def build_pump_calculation_model(
         absolute_tolerance=1e-10,
     )
     head_m = _positive_float(pump_basis.get("head_m"), "pump_basis.head_m")
+    duty = None
+    if (input_data.spec_json or {}).get("pump_curve_edition") or pump_basis.get("duty") is not None:
+        from app.services.calculators.pump_duty import validate_duty
+
+        duty = validate_duty(pump_basis.get("duty"), exact_flow_lpm, head_m)
+        if input_data.spec_json.get("pump_curve_edition") != duty["edition"]:
+            raise PumpCalculationModelError("Pump curve edition differs from the frozen run")
     efficiency = _positive_float(
         pump_basis.get("efficiency"),
         "pump_basis.efficiency",
@@ -345,6 +358,11 @@ def build_pump_calculation_model(
         "Values are calculator/ledger outputs; the PDF renderer performs no sizing.",
         "Pipe velocities and final pump selection require route and manufacturer data.",
     ]
+    head_check = (sanitary.get("route_measurements") or {}).get("head_check")
+    if duty:
+        notes = ["Preliminary curve comparison at design Q and H. Confirm site losses before installation."]
+        if head_check and (head_check["flow_lpm"] != exact_flow_lpm or head_check["design_m"] != head_m):
+            raise PumpCalculationModelError("Measured route does not match the pump operating point")
     if pipe_sizes["supply"] is None:
         notes.append("MAIN SUPPLY NOMINAL SIZE NEEDS INPUT: absent from frozen calculation; branch is not a main.")
     ledger = input_data.house_ledger.get("sanitary", {})
@@ -388,7 +406,7 @@ def build_pump_calculation_model(
         engineer_review_required=bool(
             pump_basis.get("engineer_review_required", True)
         ) or pipe_sizes["supply"] is None or bool(geometry_status and geometry_status not in {"engineer_verified", "verified"}),
-        source_notes=notes,
+        source_notes=notes, duty=duty, head_check=head_check,
     )
 
 

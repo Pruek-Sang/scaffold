@@ -893,6 +893,8 @@ class LightingRCPGenerator(BaseGenerator):
                     kind = "humid" if data["environment"] == "interior_humid" else "dry"
                     label = f"{finish_tags[finish.material_ref]} / {kind}"
                     value = f"{finish.height_mm:.0f}"
+                    if finish.drops:
+                        value += f"/{min(drop.height_mm for drop in finish.drops):.0f}"
                     below = f"{max(0., target - finish.height_mm):.0f}" if target is not None else "-"
                 else:
                     label = exposure_label(room) or "REVIEW"
@@ -904,7 +906,7 @@ class LightingRCPGenerator(BaseGenerator):
         c.setFillColor(INK_SECONDARY)
         for note in (
             "Below = shortfall against target. Review beam soffits, headroom and services before approval.",
-            "Parking target is clear height. Check under beams and services separately. No lining at open zones.",
+            "Board pair = main / lowest beam strip (mm). Parking slab target and vehicle clearance are separate.",
             "CF tags identify the allowance. Verify moisture resistance, suspension, board and fixing specification.",
         ):
             for part in simpleSplit(note, font, size, width - 2 * left):
@@ -1565,7 +1567,9 @@ class LightingRCPGenerator(BaseGenerator):
                 points = [(v.x_m * MM_PER_M, v.y_m * MM_PER_M) for v in room_verts.get(rid, [])]
                 if not points:
                     continue
-                for start, end in finish_grid_segments(finish, points):
+                outlines = [(a, b) for drop in finish.drops
+                            for a, b in zip(drop.outline_mm, drop.outline_mm[1:] + drop.outline_mm[:1])]
+                for start, end in (*finish_grid_segments(finish, points), *outlines):
                     ink = LineString(
                         (
                             _to_pdf(start[0] / MM_PER_M, start[1] / MM_PER_M),

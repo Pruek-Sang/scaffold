@@ -171,7 +171,7 @@ def measure_preliminary_architecture(
         return measured
     from app.services.generators.ceiling_finish_model import (
         bind_spec_ceiling_finishes,
-        finish_surface,
+        board_areas_m2,
         validate_ceiling_finishes,
     )
 
@@ -191,12 +191,15 @@ def measure_preliminary_architecture(
         points = [(x, y) for _, x, y in sorted(points_by_room[finish.room_id])]
         if len(points) < 3:
             continue
-        quantity = round(finish_surface(finish, points).area / 1_000_000, 3)
+        areas = board_areas_m2(finish, points)
+        quantity = round(areas["total_m2"], 3)
         if quantity > 0:
             measured[f"boq.ceiling.{finish.finish_id}"] = {
                 "description": f"ฝ้าเพดาน {finish.material_ref}", "catalog_code": finish.material_ref,
                 "kind": "ceiling_finish", "section": "ceiling_finish", "quantity": quantity, "unit": "m2",
                 "source_ids": [finish.finish_id], "room_ids": [finish.room_id], "source_path": finish.source_path,
-                "basis": "Frozen room boundary less declared ceiling voids",
+                "basis": ("Frozen net board and vertical beam returns" if finish.drops
+                          else "Frozen room boundary less declared ceiling voids"),
+                **({"board_areas_m2": areas} if finish.drops else {}),
             }
     return measured

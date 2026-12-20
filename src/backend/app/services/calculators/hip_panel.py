@@ -27,22 +27,16 @@ def layout(calc: dict[str, Any]) -> dict[str, Any] | None:
             return None
         ratings[key] = int(c["breaker_a"])
         phases[phase].append(key)
-    ways: list[dict[str, Any]] = []
-    slots: dict[str, list[int]] = {}
-    for row, (phase, keys) in enumerate(phases.items(), 2):
-        keys.sort()
-        for index in range(9):
-            slot = 1 + len(ways)
-            if index < len(keys):
-                slots[keys[index]] = [slot]
-            ways.append({"slot": slot, "phase": phase, "row": row, "start_module": 2 * index + 1,
-                         "modules": 2, "reserved": index >= len(keys)})
+    from .din_panel import rail_layout
+
+    rails = rail_layout({phase: sorted(keys) for phase, keys in phases.items()},
+                        (None, "A", "B", "C"), modules=PANEL["module_capacity"] // 4, main_modules=3)
+    rails["main"].update(reference="A9F84340", amps=40)
     result: dict[str, Any] = {
         "layout_kind": KIND, "profile_id": PROFILE, "source_status": "derived_preliminary",
         "reference": "SCAFFOLD_RF05_HIP_CAD.md#lp-1", "enclosure": "LVSXM418",
-        "main": {"row": 1, "start_module": 1, "modules": 3, "reference": "A9F84340", "amps": 40},
+        **rails,
         "envelope_sha256": envelope()["sha256"],
-        "rows": 4, "modules_per_row": 18, "ways": ways, "circuit_slots": slots,
         "branch_amps": ratings, "construction_release": False, "distribution": "NEEDS_EVIDENCE",
     }
     result["source_id"] = sha256(json.dumps([SERVICE, PANEL, result], sort_keys=True).encode()).hexdigest()

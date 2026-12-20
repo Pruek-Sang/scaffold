@@ -379,7 +379,13 @@ def _scope(data: GeneratorInput, source: list[dict[str, Any]]) -> list[dict[str,
     if routes:
         for kind, label in (("pipe_fitting", "ข้อต่อท่อ"), ("pipe_support", "อุปกรณ์แขวนท่อ")):
             if kind not in types:
-                add(kind, label, "ตรวจรายละเอียดติดตั้งรายจุด ไม่มีการประมาณจากความยาวแนวท่อ")
+                units = [p for p in measurements.get("accessories", []) if p["ref"] == kind]
+                if units:
+                    add(kind, label, "นับจากพิกัดแนวท่อ รายจุดตามแผ่นจุดติดตั้งอุปกรณ์ท่อ",
+                        "REVIEW", len(units), "each")
+                    rows[-1]["source_ids"] = [p["id"] for p in units]
+                else:
+                    add(kind, label, "ตรวจรายละเอียดติดตั้งรายจุด ไม่มีการประมาณจากความยาวแนวท่อ")
             elif detailed:
                 route_ids = {str(r.get("segment_id") or "") for r in routes}
                 covered = {str(key) for row in source if row.get("kind") == kind
@@ -887,6 +893,38 @@ def _attach_public_rates(book: Any, review: dict[str, Any], whole_house: bool, d
 def _attach_budget(workbook: Any, budget: dict[str, Any]) -> None:
     from openpyxl.styles import Alignment, Font, PatternFill
     from openpyxl.utils import get_column_letter
+
+    if budget.get("pipe_accessories"):
+        detail = workbook.create_sheet("จุดติดตั้งอุปกรณ์ท่อ")
+        detail.sheet_view.showGridLines = False
+        detail.freeze_panes = "C2"
+        detail.sheet_properties.pageSetUpPr.fitToPage = True
+        detail.page_setup.orientation = "landscape"
+        detail.page_setup.paperSize = detail.PAPERSIZE_A3
+        detail.page_setup.fitToWidth = 1
+        detail.page_setup.fitToHeight = 0
+        detail.print_title_rows = "1:1"
+        detail.append(["รหัสจุด", "รหัสปริมาณ", "ชนิด", "แนวท่อ", "X (ม.)", "Y (ม.)", "Z (ม.)",
+                       "วัสดุอ้างอิง (บาท/จุด)", "วัสดุและขนาด (มม.)", "ระยะสูงสุด (ม.)"])
+        for part in budget["pipe_accessories"]:
+            detail.append([part["id"], part["ref"], part["kind"], ", ".join(part["pipe_ids"]),
+                           *part["xyz_m"], part["material_thb"],
+                           f"{part['material']} " + "/".join(str(d) for d in part["sizes_mm"]),
+                           part.get("spacing_limit_m")])
+            detail.cell(detail.max_row, 8).hyperlink = part["price_url"]
+            if part.get("spacing_source"):
+                detail.cell(detail.max_row, 10).hyperlink = part["spacing_source"]
+        for col, width in enumerate((47, 20, 22, 55, 14, 14, 14, 23, 30, 20), 1):
+            detail.column_dimensions[get_column_letter(col)].width = width
+        detail.auto_filter.ref = detail.dimensions
+        for i, cells in enumerate(detail.iter_rows(), 1):
+            detail.row_dimensions[i].height = 45
+            for cell in cells:
+                if cell.data_type == "f":
+                    cell.data_type = "s"
+                cell.alignment = Alignment(vertical="center", wrap_text=True)
+                cell.font = Font(name="Sarabun", size=11, bold=i == 1, color="FFFFFF" if i == 1 else "143A48")
+                cell.fill = PatternFill("solid", fgColor="193B4A" if i == 1 else "EAF4F2" if i % 2 == 0 else "FFFFFF")
 
     sheet = workbook.create_sheet("งบประมาณทั้งหลัง")
     sheet.sheet_view.showGridLines = False

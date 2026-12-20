@@ -174,7 +174,7 @@ def validate_cased_opening_sources(floors: Sequence[Mapping[str, Any]]) -> froze
                         or opening.get("connects_to_room_id") is not None or type(order) is not int
                         or props.get("engineering_review") != ["TERRACE_GUARD", "EDGE_CONNECTION", "DRAINAGE"]
                         or props.get("edge_basis") != "preliminary_solid_upstand"
-                        or (sill_mm, pos_mm, h_mm) != (200., 120., 2600.) or not w_mm > 0
+                        or (sill_mm, pos_mm) != (200., 120.) or h_mm < 2600. or not w_mm > 0
                         or abs(w_mm + 2*pos_mm - wall_len) > .01 or abs(h_mm + sill_mm - wall_h) > .01):
                     raise ValueError(f"{err}: inconsistent HIP terrace edge or missing guard review")
                 terrace_edges.setdefault((floor_id, owner), []).append(order)
