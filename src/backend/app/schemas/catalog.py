@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import json
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Optional
@@ -138,3 +138,26 @@ class PreliminaryCatalogRead(BaseModel):
     material_factor: float
     labor_factor: float
     items: list[PreliminaryRateRead]
+
+
+class CatalogPriceRead(BaseModel):
+    """A stored rate and its edition. A lookup never approves a purchase."""
+
+    code: str
+    name: str
+    catalog_entry_id: uuid.UUID
+    price_book_item_id: uuid.UUID
+    price_book_id: uuid.UUID
+    book_name: str
+    version: str
+    book_active: bool
+    entry_active: bool
+    effective_from: date
+    effective_to: date | None
+    unit: str
+    unit_price_thb: float
+    status: str
+    vat_basis: str | None
+    region: str | None
+    source: str | None
+    captured_date: str | None

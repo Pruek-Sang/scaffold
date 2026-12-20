@@ -278,7 +278,7 @@ class PumpCalcGenerator(BaseGenerator):
                         ["หน่วยสุขภัณฑ์น้ำดีรวม (Total WSFU)", self._number(model.total_wsfu), "WSFU", f"มาตรฐานสุขาภิบาล ({model.fixture_profile_id})"],
                         ["หน่วยสุขภัณฑ์น้ำทิ้งรวม (Total DFU)", self._number(model.total_dfu), "DFU", "จากตารางรายการสุขภัณฑ์ (FIXTURE-SCHEDULE)"],
                         ["อัตราไหลสูงสุดแสดงผล (Peak flow)", self._number(model.peak_flow_lpm), "ลิตร/นาที (LPM)", f"ตาราง Hunter Curve ({model.demand_profile_id})"],
-                        ["อัตราไหลคำนวณละเอียด (Calculation flow)", f"{model.calculation_peak_flow_lpm:.6f}", "ลิตร/นาที", "ค่าแปลงจากตารางความต้องการโดยไม่ปัดเศษ"],
+                        ["อัตราไหลคำนวณละเอียด (Calculation flow)", f"{model.calculation_peak_flow_lpm:.6f}", "ลิตร/นาที", "ค่าแปลงจากตารางความต้องการ โดยไม่ปัดเศษ"],
                         ["อัตราไหลสูงสุด (Peak flow GPM)", self._number(model.peak_flow_gpm), "GPM", "1 US gpm = 3.78541 ลิตร/นาที"],
                     ],
                     col_ratios=[35, 14, 15, 36],

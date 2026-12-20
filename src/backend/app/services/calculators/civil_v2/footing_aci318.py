@@ -150,7 +150,7 @@ def design_isolated_footing_aci318(
         q_max_kpa = q_avg + q_ecc
         q_min_kpa = q_avg - q_ecc
         partial_contact = q_min_kpa < 0.0
-        if q_max_kpa <= qa_kpa + 1e-6 and not partial_contact:
+        if q_max_kpa <= qa_kpa and not partial_contact:
             break
         selected_b_m = round(selected_b_m + PAD_STEP_M, 3)
         if "service_bearing_with_pad_weight_and_moment" not in resize_reasons:
@@ -175,7 +175,7 @@ def design_isolated_footing_aci318(
             q_max_kpa = p_gross / area + (abs(service_mx_knm) + abs(service_my_knm)) / s_sec
             q_min_kpa = p_gross / area - (abs(service_mx_knm) + abs(service_my_knm)) / s_sec
             partial_contact = q_min_kpa < 0.0
-            if q_max_kpa <= qa_kpa + 1e-6 and not partial_contact:
+            if q_max_kpa <= qa_kpa and not partial_contact:
                 break
             selected_b_m = round(selected_b_m + PAD_STEP_M, 3)
             qu_net_kpa = factored_pu_kn / (selected_b_m * selected_b_m)
@@ -284,11 +284,12 @@ def design_isolated_footing_aci318(
             "basis": soil["basis"],
             "source_status": soil["source_status"],
             "soil_test_required": soil["soil_test_required"],
+            "q_max_unrounded_kpa": q_max_kpa,
             "q_max_kpa": round(q_max_kpa, 3),
             "q_min_kpa": round(q_min_kpa, 3),
             "utilization": round(q_max_kpa / qa_kpa, 4),
             "partial_contact": partial_contact,
-            "passed": q_max_kpa <= qa_kpa + 1e-6 and not partial_contact,
+            "passed": q_max_kpa <= qa_kpa and not partial_contact,
         },
         "one_way_shear": one_way_check,
         "punching_shear": punching_check,
@@ -317,7 +318,7 @@ def design_isolated_footing_aci318(
         "concrete_volume_m3": round(selected_b_m * selected_b_m * selected_h_m, 4),
         "formwork_area_m2": round(4.0 * selected_b_m * selected_h_m, 4),
         "passed": (
-            q_max_kpa <= qa_kpa + 1e-6
+            q_max_kpa <= qa_kpa
             and not partial_contact
             and one_way_check["passed"]
             and punching_check["passed"]

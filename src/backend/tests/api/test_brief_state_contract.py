@@ -7,6 +7,7 @@ field as acceptance proof.
 
 from __future__ import annotations
 
+import json
 from typing import Any
 from uuid import UUID
 
@@ -177,7 +178,8 @@ async def test_driveway_choice_commits_the_same_brief_to_the_spec(async_client, 
         metadata = {key: value for key, value in workbook["metadata"].iter_rows(min_col=1, max_col=2, values_only=True)
                     if key is not None}
         assert metadata["design_run_id"] == run_id
-        assert metadata["boq_truth_status"] == "PASS"
+        priced = json.loads(metadata["boq_truth_payload_json"])
+        assert metadata["boq_truth_status"] == ("PASS" if priced else "PRICE_PENDING")
     finally:
         workbook.close()
 

@@ -415,7 +415,7 @@ def _check_panel_cell_source(
                 exact(cid, "main_" + field, circuit[field])
             for field in ("poles", "breaker_a", "ic_ka", "conduit_size_mm", "load_va"):
                 numeric(cid, "main_" + field, circuit[field])
-        elif set(layout.get("circuit_slots", {})) != expected_ids:
+        elif layout.get("layout_kind") == "hip_din_4x18" or set(layout.get("circuit_slots", {})) != expected_ids:
             exact(cid, "main_breaker_type", breaker_type)
             for field in ("circuit_id", "description", "wire_label"):
                 exact(cid, "main_" + field, circuit[field])

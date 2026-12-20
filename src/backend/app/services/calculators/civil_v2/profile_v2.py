@@ -190,7 +190,7 @@ def resolve_civil_v2_profile(spec: dict[str, Any]) -> dict[str, Any]:
         else spec.get("soil_bearing_kpa")
     )
     if explicit_qa is not None:
-        profile["soil"]["allowable_bearing_kpa"] = round(explicit_qa, 3)
+        profile["soil"]["allowable_bearing_kpa"] = explicit_qa
         # The input is untyped JSON. A truthy string such as "false" is not verification.
         verified = civil_spec.get("soil_report_verified") is True
         profile["soil"]["source_status"] = "site_verified" if verified else "user_specified"
@@ -281,6 +281,7 @@ def resolve_civil_v2_profile(spec: dict[str, Any]) -> dict[str, Any]:
     purlin_sec = civil_spec.get("roof_purlin_section") or spec.get("roof_purlin_section")
     if isinstance(purlin_sec, str) and purlin_sec.strip():
         profile["roof_purlin_defaults"]["section_name"] = purlin_sec.strip()
+        profile["roof_purlin_defaults"]["source_status"] = "user_specified"
 
     encoded = json.dumps(profile, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
     profile["profile_hash"] = hashlib.sha256(encoded).hexdigest()

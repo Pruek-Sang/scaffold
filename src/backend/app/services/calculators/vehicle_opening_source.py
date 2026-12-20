@@ -96,8 +96,10 @@ def validate_vehicle_opening_sources(floors: Sequence[Mapping[str, Any]]) -> fro
 
 
 def validate_cased_opening_sources(floors: Sequence[Mapping[str, Any]]) -> frozenset[str]:
-    """Authenticate intentionally unframed cased_opening and carport_open_side apertures."""
+    """Authenticate unframed internal passages, carport sides and paired HIP terrace openings."""
     validated: set[str] = set()
+    terrace_edges: dict[tuple[str, str], list[int]] = {}
+    terrace_rule = "SC-2F-HIP/terrace-glass-balcony-v2"
     for floor in floors:
         floor_id = str(floor.get("floor_id") or "")
         rooms_by_id = {str(r.get("id") or ""): r for r in floor.get("rooms", ())}
@@ -113,12 +115,15 @@ def validate_cased_opening_sources(floors: Sequence[Mapping[str, Any]]) -> froze
                 subtype == CARPORT_OPEN_SIDE_SUBTYPE
                 or (isinstance(props, Mapping) and props.get("source_rule") == CARPORT_OPEN_SIDE_RULE)
             )
-            if not is_cased and not is_carport_side:
+            is_terrace = isinstance(props, Mapping) and props.get("source_rule") == terrace_rule
+            if not is_cased and not is_carport_side and not is_terrace:
                 continue
             identity = str(opening.get("id") or "")
             err = f"UNFRAMED_OPENING_SOURCE: {identity}"
             expected_rule = CASED_OPENING_RULE if is_cased else CARPORT_OPEN_SIDE_RULE
             expected_subtype = CASED_OPENING_SUBTYPE if is_cased else CARPORT_OPEN_SIDE_SUBTYPE
+            if is_terrace:
+                expected_rule, expected_subtype = terrace_rule, "terrace_open_side"
             if (
                 not identity
                 or identity in validated
@@ -161,9 +166,23 @@ def validate_cased_opening_sources(floors: Sequence[Mapping[str, Any]]) -> froze
                 _num(host.get("end_x_mm")) - _num(host.get("start_x_mm")),
                 _num(host.get("end_y_mm")) - _num(host.get("start_y_mm")),
             )
-            if sill_mm != 0 or w_mm <= 0 or pos_mm < -0.01 or pos_mm + w_mm > wall_len + 0.01 or not 0 < h_mm <= wall_h:
+            if is_terrace:
+                order = host.get("segment_order")
+                if (floor.get("floor_number") != 2 or rooms_by_id[owner].get("room_type") != "terrace"
+                        or str(host.get("floor_id")) != floor_id or host.get("is_exterior") is not True
+                        or host.get("is_structural") is not False or host.get("adjacent_wall_segment_id") is not None
+                        or opening.get("connects_to_room_id") is not None or type(order) is not int
+                        or props.get("engineering_review") != ["TERRACE_GUARD", "EDGE_CONNECTION", "DRAINAGE"]
+                        or props.get("edge_basis") != "preliminary_solid_upstand"
+                        or (sill_mm, pos_mm, h_mm) != (200., 120., 2600.) or not w_mm > 0
+                        or abs(w_mm + 2*pos_mm - wall_len) > .01 or abs(h_mm + sill_mm - wall_h) > .01):
+                    raise ValueError(f"{err}: inconsistent HIP terrace edge or missing guard review")
+                terrace_edges.setdefault((floor_id, owner), []).append(order)
+            elif sill_mm != 0 or w_mm <= 0 or pos_mm < -0.01 or pos_mm + w_mm > wall_len + 0.01 or not 0 < h_mm <= wall_h:
                 raise ValueError(f"{err}: aperture disagrees with host wall geometry")
             validated.add(identity)
+    if any(sorted(orders) not in ([1, 2], [1, 4]) for orders in terrace_edges.values()):
+        raise ValueError("UNFRAMED_OPENING_SOURCE: missing or duplicate HIP terrace edges")
     return frozenset(validated)
 
 

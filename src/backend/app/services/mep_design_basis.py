@@ -366,7 +366,7 @@ def apply_preliminary_panel(electrical: dict[str, Any], basis: dict[str, Any]) -
     elif type(electrical.get("phase_count")) is not int or electrical.get("voltage_ln", 230) != 230:
         reason = "ตรวจจำนวนเฟสและแรงดันเทียบกับตู้ตัวอย่าง"
     elif three_phase:
-        # Main-lug envelope only. Do not infer protection, pole schedule or a factory layout.
+        # Cabinet family alone does not select a breaker, a pole schedule or factory slots.
         amps = electrical.get("main_breaker_a")
         poles = [row.get("poles") for row in circuits]
         if (electrical.get("phase_count") != 3 or electrical.get("voltage_ll", 400) != 400

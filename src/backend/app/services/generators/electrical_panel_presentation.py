@@ -163,7 +163,7 @@ def _footer(model: Mapping[str, Any], cells: list[PanelCell], top: float, phase_
     y = top
     if phase_count == 3:
         layout = model.get("panel_layout", {})
-        register = set(layout.get("circuit_slots", {})) != {c["circuit_id"] for c in model["circuits"]}
+        register = (layout.get("layout_kind") == "hip_din_4x18" or set(layout.get("circuit_slots", {})) != {c["circuit_id"] for c in model["circuits"]})
         for label, field in (("CONNECTED VA", "phase_totals_va"), ("CURRENT A", "phase_currents_a"),
                              ("DEMAND VA", "phase_demand_totals_va"), ("DEMAND A", "phase_demand_currents_a")):
             values = [label, *(_number(model[field].get(phase)) for phase in ("A", "B", "C"))]
@@ -272,7 +272,7 @@ def _main_pages(model: Mapping[str, Any], project_name: str) -> list[PanelPage]:
         "DESCRIPTION", "BKR A", "P", "SLOT", "ODD", "EVEN", "ODD", "EVEN", "ODD", "EVEN", "SLOT", "P", "BKR A", "DESCRIPTION")
     groups = _one_phase_groups(model) if phase_count == 1 else []
     layout = model.get("panel_layout", {})
-    register = phase_count == 3 and set(layout.get("circuit_slots", {})) != {c["circuit_id"] for c in model["circuits"]}
+    register = phase_count == 3 and (layout.get("layout_kind") == "hip_din_4x18" or set(layout.get("circuit_slots", {})) != {c["circuit_id"] for c in model["circuits"]})
     if register:
         widths = THREE_PHASE_REGISTER_WIDTHS
         labels = ("CKT", "DESCRIPTION", "POLES", "AT A", "TYPE", "IC kA", "CONDUCTORS + PE", "WAYS", "A VA", "B VA", "C VA")
@@ -345,7 +345,9 @@ def _main_pages(model: Mapping[str, Any], project_name: str) -> list[PanelPage]:
     def headers() -> None:
         nonlocal y
         if register:
-            y = _row(current, y, ["LOAD REGISTER - PHYSICAL WAY MAP NEEDS ENGINEER INPUT"],
+            y = _row(current, y, ["LP-1 DIN 4x18M / PRELIMINARY - VERIFY DEVICE WIDTHS AND DISTRIBUTION"
+                                  if layout.get("layout_kind") == "hip_din_4x18"
+                                  else "LOAD REGISTER - PHYSICAL WAY MAP NEEDS ENGINEER INPUT"],
                      [398], ["physical_way_gap"], minimum=7, major=True)
             y = _row(current, y, labels, widths, ["column_header"] * len(labels), minimum=7)
             return

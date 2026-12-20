@@ -110,7 +110,8 @@ def test_equal_totals_keep_their_rate_split_and_pending_reason_in_order():
         )
         rows = [r for r in book[PR4].rows if type(r[0].value) is int]
         assert len(rows) == 5
-        assert sum(values[PR4][r[8].coordinate] for r in rows) == 600
+        amounts = [values[PR4][r[8].coordinate] for r in rows]
+        assert sum(a for a in amounts if a != "รอราคา") == 600 and amounts.count("รอราคา") == 2
         assert sum(r[4].value is None and r[6].value is None for r in rows) == 2
         return [[(cell.value, cell.hyperlink.target if cell.hyperlink else None)
                  for cell in row] for row in rows], values
@@ -199,5 +200,5 @@ async def test_pending_door_export_keeps_quantity_and_excludes_price():
     assert len(lines) == 1
     line = lines[0]
     assert "D02" in line[1] and "บานกันชื้น" in line[1]
-    assert line[2] == 2 and "รอ" in line[9] and line[8] == 0
+    assert line[2] == 2 and "รอ" in line[9] and line[8] == "รอราคา"
     assert line[4] is None and line[6] is None

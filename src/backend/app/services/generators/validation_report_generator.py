@@ -157,7 +157,7 @@ class ValidationReportGenerator(BaseGenerator):
 
         actionable = [row for row in calc_warnings if row[2].upper() != "INFO"]
         informational = [row for row in calc_warnings if row[2].upper() == "INFO"]
-        for disc, rule, outcome in [*actionable, *informational[:10]]:
+        for disc, rule, outcome in [*actionable, *informational]:
             rule_outcomes.append([disc, rule, outcome[:20]])
 
         if not any(r[2] in ("FAIL", "WARNING", "INFO") for r in rule_outcomes):
@@ -279,13 +279,13 @@ class ValidationReportGenerator(BaseGenerator):
         # ── 3. Document Coverage Cross-Check ─────────────────────────────
         story.append(Paragraph("3. ความเชื่อมโยงชุดเอกสารทั้งหมด (Document Coverage Cross-Check)", styles["h1"]))
         doc_coverage_rows: list[list[str]] = [
-            ["OWNER-SUMMARY", "รายงานสรุปเจ้าของบ้าน (Project Summary)", "TRACE-BOUND", "สรุปโครงการและงบประมาณตรงทุกหมวด"],
+            ["OWNER-SUMMARY", "รายงานสรุปเจ้าของบ้าน (Project Summary)", "TRACE-BOUND", "สรุปโครงการ และงบประมาณตรงทุกหมวด"],
             ["FLR-PLAN-PDF", "แบบแปลนพื้น (Floor Plan PDF)", "TRACE-BOUND", "ขนาดพื้นที่ห้อง มาตราส่วน และกริดเสา"],
             ["FLR-PLAN-DXF", "ไฟล์แบบ CAD (Floor Plan DXF)", "TRACE-BOUND", "เลเยอร์มาตรฐานและพิกัด WCS ตรงกัน"],
             ["A2", "แบบรูปด้าน 4 ด้าน (Elevations)", "TRACE-BOUND", "ระดับพื้น FFL และความสูงหลังคา"],
             ["A6", "แบบรูปตัดอาคาร (Building Sections)", "TRACE-BOUND", "หน้าตัดผนัง พื้น บันได และหลังคา"],
             ["A7", "แบบแปลนหลังคา (Roof Plan)", "TRACE-BOUND", "ความชัน พื้นที่ผืนหลังคา และชายคา"],
-            ["SLD", "แผนผังไฟฟ้าเส้นเดี่ยว (Single Line Diagram)", "TRACE-BOUND", "เมนเบรกเกอร์และโครงสร้างวงจรไฟฟ้า"],
+            ["SLD", "แผนผังไฟฟ้าเส้นเดี่ยว (Single Line Diagram)", "TRACE-BOUND", "เมนเบรกเกอร์ และโครงสร้างวงจรไฟฟ้า"],
             ["LOAD-SCHEDULE", "ตารางโหลดไฟฟ้า (Load Schedule)", "TRACE-BOUND", "วงจร เบรกเกอร์ ขนาดสาย และโหลด"],
             ["E3", "แปลนไฟฟ้าแสงสว่าง (Lighting RCP)", "TRACE-BOUND", "ตำแหน่งโคมไฟและสวิตช์แยกห้อง"],
             ["E4", "แปลนเต้ารับ (Receptacle Plan)", "TRACE-BOUND", "จุดปลั๊กไฟและวงจรกันดูด RCD"],
@@ -313,7 +313,7 @@ class ValidationReportGenerator(BaseGenerator):
         story.append(Paragraph("4. มาตรฐานและกฎหมายอ้างอิง (Design Standards Cited)", styles["h1"]))
         standards_rows: list[list[str]] = [
             ["กฎกระทรวง 2566", "กฎกระทรวงกำหนดการรับน้ำหนักและความต้านทานของอาคาร", "โครงสร้าง (Civil)"],
-            ["มยผ. 1301/1302-61", "มาตรฐานการออกแบบอาคารต้านทานการสั่นสะเทือนของแผ่นดินไหว", "โครงสร้าง (Civil)"],
+            ["มยผ. 1301/1302-61", "มาตรฐานการออกแบบอาคาร ต้านทานการสั่นสะเทือนของแผ่นดินไหว", "โครงสร้าง (Civil)"],
             ["ACI 318-19 / วสท.", "มาตรฐานการออกแบบโครงสร้างคอนกรีตเสริมเหล็ก", "โครงสร้าง (Civil)"],
             ["TIS 1301-2562 / มอก.24", "มาตรฐานเหล็กเส้นเสริมคอนกรีตและวิศวกรรมโยธา", "โครงสร้าง (Civil)"],
             ["วสท. 2001-56 / IEC 60898", "มาตรฐานการติดตั้งทางไฟฟ้าสำหรับประเทศไทยและเบรกเกอร์", "ไฟฟ้า (Electrical)"],

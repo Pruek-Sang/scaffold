@@ -21,6 +21,7 @@ from app.services.calculators.electrical_document import (
     verify_electrical_evidence_manifest,
 )
 from app.services.calculators.rcd_checker import is_integral_rcbo
+from app.services.electrical_review import provision
 from app.services.generators.base import GeneratorInput
 from app.services.generators.electrical_symbol_registry import (
     get_electrical_symbol,
@@ -608,6 +609,25 @@ def _resolve_panel_basis(
         raise ElectricalModelError("Panel way_layout requires ways and circuit_slots objects.")
     from app.services.calculators import din_panel
 
+    from app.services.calculators import hip_panel
+
+    if raw.get("layout_kind") == hip_panel.KIND:
+        frozen = input_data.calc_results.get("electrical") or {}
+        candidate = hip_panel.layout(frozen)
+        equipment = frozen.get("service_equipment") or {}
+        if (candidate is None or json.dumps(candidate, sort_keys=True) != json.dumps(raw, sort_keys=True)
+                or any(equipment.get(k) != v for k, v in hip_panel.SERVICE.items())
+                or any(fields[k]["value"] != v or fields[k]["source_status"] != "derived_preliminary"
+                       or fields[k]["source_ref"].get("source_sha256") != raw["source_id"]
+                       for k, v in hip_panel.PANEL.items())
+                or len(circuit_ids) != 21 or set(circuit_ids) != set(raw["circuit_slots"])
+                or any(c.phase != raw["ways"][raw["circuit_slots"][c.circuit_id][0] - 1]["phase"]
+                       or c.poles != 1 or c.breaker_a != raw["branch_amps"][c.circuit_id]
+                       or c.breaker_type != "RCBO" or c.rcd_type != "RCBO 30mA" or c.ic_ka != 6
+                       for c in circuits)):
+            raise ElectricalModelError("HIP DIN layout differs from its preliminary source or circuit schedule.")
+        return fields, {**candidate, "source_ref": {"source_path": path + "way_layout", "source_id": raw["source_id"]},
+                        "unplaced_circuit_ids": []}
     if raw.get("layout_kind") == din_panel.KIND:
         # DIN rows are linear. Do not translate positions into odd/even slots.
         calc = input_data.calc_results.get("electrical") or {}
@@ -1159,6 +1179,7 @@ def _build_topology_graph(
             source_status=str(solar["source_status"]),
             attributes={
                 "intent": "ready",
+                **provision("future_connection"),
                 "reserved_panel_space": bool(solar.get("reserved_panel_space")),
                 "reserved_conduit": bool(solar.get("reserved_conduit")),
                 "roof_area": solar.get("roof_area"),

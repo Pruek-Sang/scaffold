@@ -20,12 +20,14 @@ from copy import deepcopy
 from typing import Any
 
 from app.services.calculators.civil_v2.combined_footing import design_combined_footing_aci318
-from app.services.calculators.civil_v2.cz_purlin_dsm import check_cz_purlin_dsm_and_ec3
 from app.services.calculators.civil_v2.footing_aci318 import (
     design_isolated_footing_aci318,
     detect_overlapping_isolated_pads,
 )
-from app.services.calculators.civil_v2.framing_load_path import build_multi_storey_framing_and_load_path
+from app.services.calculators.civil_v2.framing_load_path import (
+    MEMBER_ROOF_METHOD,
+    build_multi_storey_framing_and_load_path,
+)
 from app.services.calculators.civil_v2.load_combinations import (
     build_load_combinations_v2,
     evaluate_member_combinations,
@@ -159,6 +161,7 @@ def run_civil_v2_pipeline(
     roof_total_live_kn: float = 0.0,
     roof_wind_down_kn: float = 0.0,
     roof_wind_uplift_kn: float = 0.0,
+    prepare_draft_frame: bool = False,
 ) -> dict[str, Any]:
     """Execute the complete Civil Level 2 calculation chain from a New Run snapshot."""
     profile = resolve_civil_v2_profile(spec)
@@ -191,9 +194,35 @@ def run_civil_v2_pipeline(
     )
 
     roof_gravity = _roof_gravity_basis(spec, architecture_geometry)
+    declared_roof_totals = any((roof_total_dead_kn, roof_total_live_kn, roof_wind_down_kn, roof_wind_uplift_kn))
     if roof_gravity is not None and not roof_total_dead_kn and not roof_total_live_kn:
         roof_total_dead_kn = roof_gravity["covering_dead_kn"] + roof_gravity["permanent_equipment_dead_kn"]
         roof_total_live_kn = roof_gravity["ordinary_live_kn"]
+
+    updated_geometry = deepcopy(architecture_geometry)
+    anc = updated_geometry.setdefault("ancillary_geometry", {})
+
+    def prepare_roof(columns: list[dict[str, Any]]) -> dict[str, Any] | None:
+        from app.services.calculators import hip_roof_frame
+
+        anc["columns_v2"] = columns
+        return hip_roof_frame.attach(updated_geometry)
+
+    def roof_supports(columns: list[dict[str, Any]]) -> dict[str, Any]:
+        from app.services.calculators.roof_draft_design import RoofTransferError
+        from app.services.calculators.roof_member_support import roof_member_supports
+
+        if declared_roof_totals:
+            return {"gap": "The caller declared total roof actions without member reactions"}
+        anc["columns_v2"] = columns
+        policy = (
+            (spec.get("residential_roof_design_inputs") or {})["gravity_defaults_kn_m2"]
+            if roof_gravity is not None else None
+        )
+        try:
+            return {**roof_member_supports(updated_geometry, policy), "gravity_policy_kn_m2": policy}
+        except RoofTransferError as exc:
+            return {"gap": str(exc)}
 
     framing = build_multi_storey_framing_and_load_path(
         architecture_geometry=architecture_geometry,
@@ -203,7 +232,11 @@ def run_civil_v2_pipeline(
         roof_total_live_kn=roof_total_live_kn,
         roof_wind_down_kn=roof_wind_down_kn,
         roof_wind_uplift_kn=roof_wind_uplift_kn,
+        prepare_roof=prepare_roof if prepare_draft_frame else None,
+        roof_supports=roof_supports,
     )
+    roof_distribution = framing["roof_distribution"]
+    member_roof = roof_distribution["method"] == MEMBER_ROOF_METHOD
 
     # ── Slab & Beam RC checks ─────────────────────────────────────────────
     slab_designs = [design_rc_slab_panel(p, profile) for p in framing["slab_panels"]]
@@ -282,22 +315,6 @@ def run_civil_v2_pipeline(
                 column_section_m=col_b, profile=profile, column_evals=column_evals,
             )
 
-    # ── Cold-formed C/Z Roof Purlin check ─────────────────────────────────
-    purlin_cfg = profile["roof_purlin_defaults"]
-    # Max X bay span from framing as purlin span (capped to typical 4.5 m rafter spacing)
-    x_spans = [b - a for a, b in zip(framing["x_axes_m"], framing["x_axes_m"][1:])]
-    purlin_span = min(4.5, max(x_spans)) if x_spans else 4.0
-    purlin_check = check_cz_purlin_dsm_and_ec3(
-        section_name=str(purlin_cfg["section_name"]),
-        span_m=round(purlin_span, 3),
-        spacing_m=float(purlin_cfg["purlin_spacing_m"]),
-        wind_uplift_kpa=float(roof_wind_pressure_kn_m2 or 0.60) * 1.4,
-        fy_mpa=float(purlin_cfg["fy_mpa"]),
-        fu_mpa=float(purlin_cfg["fu_mpa"]),
-        e_mpa=float(purlin_cfg["e_mpa"]),
-        deflection_limit_ratio=float(purlin_cfg["deflection_limit_ratio"]),
-    )
-
     # ── Canonical Rebar & Net Concrete Takeoff ────────────────────────────
     if "reinforcement_details" in civil_spec:
         from .rc_slab_and_beam import bind_reinforcement_details
@@ -314,8 +331,6 @@ def run_civil_v2_pipeline(
     )
 
     # ── Build updated copy of unlocked architecture_geometry for CAD/3D ──
-    updated_geometry = deepcopy(architecture_geometry)
-    anc = updated_geometry.setdefault("ancillary_geometry", {})
     anc["structural_grids_v2"] = framing["grids"]
     anc["columns_v2"] = framing["columns"]
     anc["beams_v2"] = framing["beams"]
@@ -330,14 +345,17 @@ def run_civil_v2_pipeline(
         "roof_gravity_basis": roof_gravity,
         "load_path_scope": {
             "status": "PRELIMINARY",
-            "column_reaction_method": "gravity tributary distribution",
+            "column_reaction_method": (
+                "roof member bearings and floor tributary distribution" if member_roof
+                else "gravity tributary distribution"
+            ),
             "beam_self_weight": {
                 "basis": "selected section x clear span x concrete unit weight",
                 "unverified_span_estimate_ids": [
                     b["beam_id"] for b in beam_designs if not b["passed"]
                 ],
             },
-            "roof_member_reactions": "NEEDS_EVIDENCE",
+            "roof_member_reactions": roof_distribution["member_reactions"],
             "whole_building_lateral_and_foundation_moments": "NEEDS_EVIDENCE",
         },
         "framing": {
@@ -351,6 +369,7 @@ def run_civil_v2_pipeline(
             "slab_on_ground_totals_kn": framing["slab_on_ground_totals_kn"],
             "equilibrium": framing["equilibrium"],
             "column_reactions": framing["column_reactions"],
+            "roof_distribution": roof_distribution,
             "room_loads": framing["room_loads"],
         },
         "slab_designs": slab_designs,
@@ -362,16 +381,23 @@ def run_civil_v2_pipeline(
             "PRELIMINARY" if any(f["foundation_type"] == "combined" for f in foundations)
             else "NEEDS_EVIDENCE" if fnd_mode == "combined" else "NOT_REQUESTED"
         ),
-        "roof_purlin_check": purlin_check,
         "rebar_takeoff": takeoff,
     }
     if "support_transfer" in framing:
         payload["load_path_scope"]["support_transfer"] = framing["support_transfer"]["status"]
         payload["framing"]["support_transfer"] = framing["support_transfer"]
+    # roof_draft_design imports the Civil V2 section catalogue during package startup.
+    from app.services.calculators.roof_draft_design import build_roof_purlin_check
+
+    if "roof_frame" in framing:
+        payload["roof_frame_sha256"] = framing["roof_frame"]["sha256"]
+    payload["roof_purlin_check_version"] = 2
+    payload["roof_purlin_check"] = build_roof_purlin_check(payload, updated_geometry)
     encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str).encode("utf-8")
     payload["bundle_hash"] = hashlib.sha256(encoded).hexdigest()
 
     return {
         "civil_v2": payload,
         "updated_geometry": updated_geometry,
+        "roof_frame": framing.get("roof_frame"),
     }

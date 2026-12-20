@@ -182,6 +182,66 @@ def validate_ceiling_finishes(floors: Sequence[object], *, spec_id: object = Non
     return result
 
 
+def bind_exposed_areas(floors: Sequence[object], spec: Mapping[str, Any]) -> None:
+    """Bind the two unlined zones only when the terrace and carport really share a slab."""
+    if spec.get("hip_ceiling_review_version") != 1:
+        return
+    from app.services.calculators.floor_plate_source import read_floor_plate_region_mm
+    from app.services.hip_preliminary import review
+
+    geom = spec["architecture_geometry"]
+    pilot = geom["pilot_layout"]
+    if pilot.get("archetype_id") != "SC-2F-HIP" or pilot.get("frame_study") != "fixed-frame-1217-v1":
+        raise _error("EXPOSURE_PILOT", "")
+    expected = review(geom, spec["architecture"]["ceiling_finishes"])
+    if spec.get("hip_ceiling_review") != expected:
+        raise _error("EXPOSURE_REGISTER", "")
+    pair = {r["room_type"]: r for r in expected if r["decision"] in ("EXPOSED_SLAB_REVIEW", "OPEN_TERRACE_REVIEW")}
+    if set(pair) != {"parking", "terrace"}:
+        return
+    owner = {str(room["id"]): (floor, room) for floor in floors for room in _value(floor, "rooms", [])}
+    lower, parking = owner[pair["parking"]["room_id"]]
+    upper, terrace = owner[pair["terrace"]["room_id"]]
+    if (_value(lower, "floor_number") != 1 or _value(upper, "floor_number") != 2
+            or parking.get("room_type") != "parking" or terrace.get("room_type") != "terrace"
+            or any(room.get("ceiling_finish") is not None for room in (parking, terrace))):
+        raise _error("EXPOSURE_OWNERSHIP", "")
+    outline = Polygon(terrace["boundary_vertices"])
+    slab = _value(upper, "floor_plate_source")
+    if not slab or not outline.is_valid or outline.is_empty or not outline.equals(Polygon(parking["boundary_vertices"])):
+        return
+    upper_id = str(_value(upper, "floor_id"))
+    plate = read_floor_plate_region_mm(slab, floor_id=upper_id, floor_number=2)
+    if outline.difference(plate).area > 1e-6:
+        return
+    edges = [op for op in _value(upper, "openings", []) if str(op.get("room_id")) == str(terrace["id"])
+             and op.get("opening_subtype") == "terrace_open_side"
+             and (op.get("properties") or {}).get("source_rule") == "SC-2F-HIP/terrace-glass-balcony-v2"]
+    if len(edges) != 2:
+        return
+    for floor, room in ((lower, parking), (upper, terrace)):
+        room["ceiling_exposure"] = {**pair[room["room_type"]], "slab_id": upper_id,
+                                    "profile_sha256": slab["profile_sha256"], "source_id": geom["spec_id"],
+                                    "edge_ids": sorted(str(op["id"]) for op in edges),
+                                    "source_status": "derived_preliminary"}
+
+
+def exposure_label(room: Mapping[str, Any]) -> str:
+    item = room.get("ceiling_exposure")
+    if item is None:
+        return ""
+    kind = str(room.get("room_type") or "")
+    expected = {"parking": "EXPOSED_SLAB_REVIEW", "terrace": "OPEN_TERRACE_REVIEW"}.get(kind)
+    if (not isinstance(item, Mapping) or not expected or item.get("decision") != expected
+            or item.get("room_id") != str(room.get("id")) or item.get("room_type") != kind
+            or item.get("floor_id") != str(room.get("floor_id")) or room.get("ceiling_finish") is not None
+            or item.get("source_id") != str(room.get("source_spec_id")) or not item.get("slab_id")
+            or item.get("source_status") != "derived_preliminary" or item.get("finish_id") is not None
+            or len(set(item.get("edge_ids", []))) != 2 or not re.fullmatch("[0-9a-f]{64}", str(item.get("profile_sha256")))):
+        raise _error("EXPOSURE_SOURCE", room.get("id"))
+    return "EXPOSED SLAB" if kind == "parking" else "OPEN TERRACE"
+
+
 def bind_spec_ceiling_finishes(floors: Sequence[object], spec_json: Mapping[str, Any], *, spec_id: object) -> None:
     architecture = spec_json.get("architecture", {})
     if not isinstance(architecture, Mapping) or "ceiling_finishes" not in architecture:

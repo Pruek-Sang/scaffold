@@ -14,7 +14,7 @@ def test_parallel_contract():
     jobs = yaml.safe_load((matrix.ROOT / ticket_gate.WORKFLOW).read_text(encoding="utf8"))["jobs"]
     independent = {
         "fast-regression", "full-regression", "backend-lint-and-fast-tests",
-        "frontend-verify-and-build", "gateway-docker-and-ephemeral-audit",
+        "frontend-verify-and-build", "gateway-docker-and-ephemeral-audit", "room-swap-journey",
     }
     for name in independent:
         assert jobs[name]["needs"] == "verify-source"

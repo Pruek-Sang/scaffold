@@ -79,6 +79,30 @@ def test_common_axis_preserves_provided_data_and_rejects_obstacles(mirror):
     beam.update(start_y_m=13.4, end_y_m=13.4)
     axis = common_wc_axis(blocked, screened, screen_vent=True)
     assert axis["vent"]["y_m"] == pytest.approx(13.0625)
+    # The corner footing beside the wet wall vetoes the preferred point once its edge reaches the pipe.
+    pad = {"footing_code": "F9", "center_x_m": 14.5 - 2.075 if mirror else 2.075, "center_y_m": 13.925,
+           "width_m": 2.0, "length_m": 2.0}
+    footed = deepcopy(snapshot)
+    footed["architecture_geometry"]["ancillary_geometry"]["foundations_v2"] = [pad]
+    kept = common_wc_axis(footed, screened, screen_vent=True, clear_footings=True)
+    assert kept == common_wc_axis(snapshot, screened, screen_vent=True)
+    pad.update(width_m=2.1, length_m=2.1)
+    moved = common_wc_axis(footed, screened, screen_vent=True, clear_footings=True)
+    assert moved["schema"] == "scaffold.pilot_wc_axis/3"
+    assert moved["x_m"] == point["x_m"] and moved["y_m"] == pytest.approx(12.775)
+    assert moved["moved_for_footings"]["footing_codes"] == ["F9"]
+    assert moved["moved_for_footings"]["preferred_y_m"] == 12.825
+    assert common_wc_axis(footed, screened, screen_vent=True) == kept
+    # In the pilot the longitudinal beam is exactly DN100/2 + 10 mm from the axis.
+    for level in (1, 2):
+        footed["architecture_geometry"]["ancillary_geometry"]["beams_v2"].append(dict(
+            id=f"edge-{level}", floor_number=level, width_m=.2, start_y_m=11.7, end_y_m=13.925,
+            start_x_m=pad["center_x_m"], end_x_m=pad["center_x_m"],
+        ))
+    along = common_wc_axis(footed, screened, screen_vent=True, clear_footings=True)
+    assert along["distance_to_structure_xy_m"] == pytest.approx(.06)
+    assert along["y_m"] == moved["y_m"] and along["schema"] == moved["schema"]
+    assert along["vent"]["status"] == "derived_preliminary"
     rules["soil_diameter_mm"] = 400
     axis = common_wc_axis(snapshot, screened, screen_vent=True)
     assert axis["vent"]["reason"] == "nominal_soil_envelope_obstructed"
@@ -341,3 +365,79 @@ def test_malformed_slope_is_never_a_positive_grade():
     assert _slope_percent("1:100") == _slope_percent("1%") == 1
     for value in (True, 1, [], {}, "1:0", "1:2:3"):
         assert _slope_percent(value) is None
+
+
+def test_pipe_quantities_use_one_floor_per_axis_and_skip_legacy_projections():
+    from app.services.generators.pipe_quantities import route_quantities
+
+    riser = dict(segment_id="s1", system="supply", floor=None, from_floor=2, to_floor=1,
+                 length_basis="source_xyz_centerline", diameter_mm=32, length_m=3.012, missing_z=0, slope=None)
+    branch = dict(riser, segment_id="s2", floor=1, from_floor=None, to_floor=None, length_m=2.3)
+    register = {"designed_terminal": {"revision": 1}, "rows": [riser, branch]}
+    assert route_quantities(register) == {(1, "supply", 32, "—"): (2, 5.312)}
+    assert route_quantities({"rows": [dict(branch, length_basis="plan_projection_only")]}) == {}
+    for change in ({"segment_id": "s1"}, {"missing_z": 1}, {"length_basis": "schematic_riser"},
+                   {"length_m": None}, {"length_m": float("nan")}, {"length_m": -1}, {"floor": None}, {"floor": True},
+                   {"floor": 1.5}, {"from_floor": "1"}):
+        with pytest.raises(ValueError):
+            route_quantities(dict(register, rows=[riser, dict(branch, **change)]))
+
+
+def test_a2_white_cover_requires_an_opaque_fill_and_a_later_foreground_outline():
+    import pymupdf
+    from app.services.generators.elevation_pdf_contour_proof import is_elevation_cover
+
+    with pymupdf.open() as pdf:
+        page = pdf.new_page()
+        area = pymupdf.Rect(10, 30, 120, 90)
+        page.draw_rect(area, color=None, fill=(1, 1, 1))
+        # MUJI side view has two adjacent walls over one cover. A single
+        # coincident fill and stroke may be coalesced into one PDF path.
+        page.draw_rect(pymupdf.Rect(10, 30, 70, 90), color=(0, 0, 0))
+        page.draw_rect(pymupdf.Rect(70, 30, 120, 90), color=(0, 0, 0))
+        page.draw_rect(area, color=None, fill=(1, 1, 1))
+        first, left, right, late = page.get_drawings()
+    outlines = [left, right]
+    assert is_elevation_cover(first, outlines, .03)
+    assert not is_elevation_cover(late, outlines, .03)
+    assert not is_elevation_cover(dict(first, fill_opacity=.5), outlines, .03)
+    assert not is_elevation_cover(dict(first, type="fs"), outlines, .03)
+    assert not is_elevation_cover(dict(first, fill=(.75, .75, .75)), outlines, .03)
+    assert not is_elevation_cover(first, [right], .03)
+    assert not is_elevation_cover(first, [left], .03)
+
+
+def test_pipe_wall_schedule_distinguishes_openings_contacts_and_duplicate_wall_faces():
+    from app.services.generators.pipe_quantities import wall_crossings
+
+    wall = dict(id="a", floor_id="f", start_x_m=2., start_y_m=0., end_x_m=2., end_y_m=5., height_m=3.)
+    reverse = dict(wall, id="b", start_y_m=5., end_y_m=0.)
+    opening = dict(wall_segment_id="b", position_along_wall_m=3., width_m=1., sill_height_m=.8, height_m=1.)
+    geometry = {"floors": [dict(id="f", floor_number=1, level_z_m=.5)],
+                "walls": [wall, reverse], "openings": [opening]}
+    routes = {"supply": [(0., 1.5, 1.), (4., 1.5, 2.)],
+              "drain": [(0., 1.5, .9), (4., 1.5, .7)],
+              "below": [(0., 1.5, .3), (4., 1.5, .1)],
+              "end": [(0., 3., 1.), (2., 3., 1.)],
+              "along": [(2., 1., 2.), (2., 3., 2.)]}
+    hits = wall_crossings(geometry, routes)
+    assert len(hits) == 4
+    found = {r["pipe"]: r for r in hits}
+    assert found["supply"]["kind"] == "opening" and found["supply"]["z"] == 1.5
+    assert found["drain"]["kind"] == "wall" and found["drain"]["z"] == .8
+    assert found["end"]["kind"] == "contact" and found["along"]["kind"] == "along"
+    assert all(r["walls"] == ["a", "b"] for r in hits)
+    with pytest.raises(ValueError):
+        wall_crossings(geometry, {"missing": [(0., 3., None), (4., 3., 1.)]})
+
+
+def test_printed_pipe_floors_match_reloaded_routes_without_losing_riser_direction():
+    from app.services.generators.pipe_quantities import floor_span
+
+    assert floor_span(2, None, None) == floor_span(2, 2, 2) == (2, 2)
+    assert floor_span(None, 1, 2) == floor_span(1, 1, 2) == (1, 2)
+    assert floor_span(None, 2, 1) == (2, 1)
+    with pytest.raises(ValueError):
+        floor_span(1, 2, 2)
+    with pytest.raises(ValueError):
+        floor_span(None, None, 2)

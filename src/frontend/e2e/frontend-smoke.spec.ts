@@ -209,6 +209,14 @@ async function mockScaffoldApi(page: Page): Promise<ApiCall[]> {
 
     if (
       request.method() === "GET"
+      && url.pathname === `/api/v1/projects/${projectId}/specs/spec-e2e/layout-promotion`
+    ) {
+      await fulfillJson(route, null);
+      return;
+    }
+
+    if (
+      request.method() === "GET"
       && url.pathname === `/api/v1/projects/${projectId}/canvas-data`
     ) {
       const roomSource = {

@@ -11,6 +11,8 @@ function setup(
   run = "first",
   showSheet = false,
   region?: string | null,
+  withPublic = false,
+  budgetRun?: string,
 ) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
@@ -20,8 +22,58 @@ function setup(
     status,
     edition: "ab".repeat(32),
     priced_count: 1,
+    boq_budget: budgetRun
+      ? {
+          run: budgetRun,
+          payable: false,
+          status: "PROVISIONAL",
+          project_total_thb: 207,
+          subtotal_thb: 415,
+          vat_thb: 29.05,
+          budget_total_thb: 651.05,
+          unmatched: [],
+          items: [
+            {
+              ref: "ceiling.1",
+              code: "ARCH-CEIL-GYP9",
+              name: "ฝ้า 9 มม.",
+              quantity: 1,
+              unit: "m2",
+              unit_price_thb: 415,
+              total_price_thb: 415,
+              source: "Q2",
+              version: "Q2",
+              basis: "พื้นที่ฝ้าสุทธิ",
+              vat_basis: "VAT_EXCLUDED",
+            },
+          ],
+        }
+      : undefined,
     pending_count: 2,
     draft_region: region,
+    public_comparison: withPublic
+      ? {
+          origin: "database",
+          status: "REFERENCE_ONLY",
+          version: "test-book",
+          rates: {
+            A5012: {
+              name: "DB12",
+              price: 23200,
+              unit: "ตัน",
+              material: 19300,
+              labor: 3900,
+              basis: "MATERIAL_AND_LABOR",
+              vat: "รอตรวจ VAT",
+              source: "สพฐ.",
+              date: "2026-10-26",
+              note: "น้ำหนักสุทธิ",
+              url: "https://pattani2.go.th/web/download/1465/1794987528.pdf#page=13",
+            },
+          },
+          matches: { rebar: ["A5012"] },
+        }
+      : undefined,
     supplemental_references:
       region === "south"
         ? {
@@ -250,4 +302,39 @@ it("keeps local comparisons bound to their own row and out of the payable amount
   );
   expect(screen.queryByText(/999.00/)).toBeNull();
   expect(screen.getByText("207.00 บาท")).toBeTruthy();
+});
+
+it("keeps public unit rates searchable and separate from the issued amount", async () => {
+  const user = userEvent.setup();
+  const switchRun = setup("PRELIMINARY", "first", false, undefined, true);
+  await user.click(screen.getByRole("button"));
+  await user.click(screen.getByText(/ราคาเทียบภาครัฐ · 1 อัตรา/));
+  const filter = screen.getByRole("searchbox");
+  await user.type(filter, "missing");
+  expect(screen.getByRole("status").textContent).toContain("พบ 0 อัตรา");
+  await user.clear(filter);
+  await user.type(filter, "a5012");
+  expect(screen.getByRole("status").textContent).toContain("พบ 1 อัตรา");
+  expect(screen.getAllByText(/23,200.00 บาท\/ตัน/).length).toBeGreaterThan(0);
+  expect(screen.getByText("207.00 บาท")).toBeTruthy();
+  switchRun();
+  expect(screen.queryByText(/ราคาเทียบภาครัฐ · 1 อัตรา/)).toBeNull();
+});
+
+it("shows the budget and its sources for the same run only", async () => {
+  setup("PRELIMINARY", "first", false, undefined, false, "first");
+  const user = userEvent.setup();
+  await user.click(
+    screen.getByRole("button", { name: "ดูราคาและงานที่ยังไม่รวม" }),
+  );
+  expect(screen.getByText("651.05 บาท")).toBeTruthy();
+  await user.click(screen.getByText(/งานประมาณเพิ่มและค่าเผื่อ · 1/));
+  expect(screen.getByText("ARCH-CEIL-GYP9")).toBeTruthy();
+  expect(screen.getByText("พื้นที่ฝ้าสุทธิ")).toBeTruthy();
+  cleanup();
+  setup("PRELIMINARY", "first", false, undefined, false, "second");
+  await user.click(
+    screen.getByRole("button", { name: "ดูราคาและงานที่ยังไม่รวม" }),
+  );
+  expect(screen.queryByText("651.05 บาท")).toBeNull();
 });

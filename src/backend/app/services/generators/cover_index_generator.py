@@ -438,8 +438,8 @@ class CoverIndexGenerator(BaseGenerator):
             ("window", "สัญลักษณ์หน้าต่าง (W01)", "Window Tag — รหัสหน้าต่างอ้างอิงตาราง A-11"),
             ("section", "แนวตัดรูปตัด (A-A)", "Section Cut Line & Viewing Direction"),
             ("elev", "ระดับพื้นสำเร็จรูป (FFL)", "Finished Floor Level Datum (+0.00 m)"),
-            ("wall_ext", "ผนังก่ออิฐภายนอก", "Exterior Masonry Wall (150 mm)"),
-            ("wall_int", "ผนังกั้นห้องภายใน", "Interior Partition Wall (100 mm)"),
+            ("wall_ext", "ผนังก่ออิฐภายนอก", "Exterior Masonry Wall (thickness per plan)"),
+            ("wall_int", "ผนังกั้นห้องภายใน", "Interior Partition Wall (thickness per plan)"),
             ("room", "ป้ายชื่อห้องและระดับ", "Room Name / Area / Finish & FFL Stamp"),
         ]
         row_h = min(22.0 * mm, (h - bh - 6 * mm) / len(items))

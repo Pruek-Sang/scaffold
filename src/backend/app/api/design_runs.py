@@ -22,6 +22,7 @@ from app.core.database import get_db
 from app.core.money import sum_thb
 from app.models.admin import User
 from app.models.bim_core import Project, ProjectSpec
+from app.models.layout_draft import LayoutDraft
 from app.models.run_results import DesignRun
 from app.security.project_access import (
     AccessPolicy,
@@ -112,10 +113,13 @@ async def create_and_run_design(
     return await execute_run_or_http_error(db, run.id)
 
 
-async def execute_run_or_http_error(db: AsyncSession, run_id: uuid.UUID) -> DesignRun:
+async def execute_run_or_http_error(
+    db: AsyncSession, run_id: uuid.UUID, *, draft: LayoutDraft | None = None,
+) -> DesignRun:
     """Execute a pending run and translate design conflicts for API callers."""
     try:
-        run = await execute_design_run(db, run_id)
+        run = await (execute_design_run(db, run_id) if draft is None
+                     else execute_design_run(db, run_id, layout_draft=draft))
     except HTTPException:
         raise
     except ValueError as exc:
@@ -263,4 +267,7 @@ async def get_boq(
         discipline_totals=discipline_totals,
         item_count=len(item_responses),
         review=review,
+        provisional_estimate=(run.input_snapshot or {}).get("boq_budget") or (
+            (run.input_snapshot or {}).get("preliminary_estimate") or {}
+        ).get("provisional"),
     )

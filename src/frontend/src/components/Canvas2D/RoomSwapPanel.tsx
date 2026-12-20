@@ -1,11 +1,13 @@
-import { useState } from "react";
-import { useMutation } from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
+import { useMutation, useQuery } from "@tanstack/react-query";
 
 import {
   ApiError,
   commitBoundedLayout,
+  fetchLayoutPromotion,
   previewBoundedLayout,
 } from "../../services/scaffoldApi";
+import { gateNames } from "./layoutGates";
 import type { RoomLayoutDTO } from "./types";
 
 type SwapRoom = RoomLayoutDTO & { room_code: string };
@@ -14,9 +16,11 @@ function explain(error: unknown): string {
   if (error instanceof ApiError) {
     if (error.status === 403)
       return "บัญชีนี้ดูตัวอย่างได้ แต่บันทึกผังไม่ได้ กรุณาให้เจ้าของโครงการหรือวิศวกรบันทึก";
+    if (error.code === "LAYOUT_FRAME_MISMATCH")
+      return "แบบนี้สร้างก่อนมีกรอบบ้านสำหรับสลับห้อง กรุณาส่ง Brief และคำนวณใหม่ก่อน";
     if (error.status === 409)
-      return `ผังนี้ไม่ใช่รุ่นล่าสุดหรือข้อมูลเปลี่ยนไปแล้ว กรุณาเปิดรุ่นล่าสุดแล้วดูตัวอย่างใหม่ (${error.message})`;
-    return error.message;
+      return "ผังนี้ไม่ใช่รุ่นล่าสุดหรือข้อมูลเปลี่ยนไปแล้ว กรุณาเปิดรุ่นล่าสุดแล้วดูตัวอย่างใหม่";
+    return `บันทึกผังไม่สำเร็จ แบบหลักยังเป็นรุ่นเดิม กรุณาดูตัวอย่างใหม่หรือแจ้งผู้ดูแล (รหัส ${error.status})`;
   }
   return "เชื่อมต่อไม่สำเร็จ กรุณาลองอีกครั้ง";
 }
@@ -53,11 +57,34 @@ export default function RoomSwapPanel({
         draft_id: preview.data!.draft_id,
         source_fingerprint: preview.data!.source_fingerprint,
       }),
-    onSuccess: (result) => {
-      if (result.run_status === "completed" && result.design_run_id)
-        onCommitted(result.design_run_id);
-    },
   });
+  const saved = commit.data;
+  // The documents are still being written when the request returns, so follow the draft.
+  const progress = useQuery({
+    queryKey: ["layout-promotion", projectId, saved?.spec_id, saved?.promotion],
+    queryFn: ({ signal }) =>
+      fetchLayoutPromotion(projectId, saved!.spec_id, signal),
+    enabled: Boolean(saved),
+    initialData: saved?.promotion,
+    refetchInterval: (query) =>
+      query.state.data?.status === "checking" ||
+      query.state.data?.status === "calculating"
+        ? 3000
+        : false,
+  });
+  const promotion = saved ? progress.data : undefined;
+  const opened =
+    promotion?.status === "promoted" ? promotion.design_run_id : null;
+  const announced = useRef<string | null>(null);
+  useEffect(() => {
+    // The parent passes a new callback on every render. Open each new run once.
+    if (!opened || announced.current === opened) return;
+    announced.current = opened;
+    onCommitted(opened);
+  }, [opened, onCommitted]);
+  const working =
+    promotion?.status === "checking" || promotion?.status === "calculating";
+  const retry = promotion?.status === "held";
   if (choices.length < 2 || !specId) return null;
 
   const choose = (set: (code: string) => void) => (code: string) => {
@@ -65,7 +92,7 @@ export default function RoomSwapPanel({
     preview.reset();
     commit.reset();
   };
-  const busy = preview.isPending || commit.isPending;
+  const busy = preview.isPending || commit.isPending || working;
   const draft = preview.data;
   const feasible = draft?.status === "FEASIBLE";
   const failure = preview.error ?? commit.error;
@@ -121,8 +148,8 @@ export default function RoomSwapPanel({
       {draft && feasible && (
         <>
           <p role="status">
-            สลับได้ เมื่อบันทึก ระบบจะคำนวณทั้งหลังใหม่เป็นรุ่นใหม่
-            รุ่นเดิมยังเปิดดูได้
+            สลับได้ เมื่อบันทึก ระบบจะคำนวณทั้งหลังเป็นร่าง
+            แล้วเปลี่ยนแบบหลักเมื่อผ่านการตรวจเท่านั้น รุ่นเดิมยังเปิดดูได้
           </p>
           {draft.warnings.length > 0 && (
             <ul aria-label="ข้อควรตรวจ">
@@ -134,21 +161,48 @@ export default function RoomSwapPanel({
           <button
             type="button"
             className="catalog-item"
-            disabled={busy || commit.isSuccess}
+            disabled={busy || (commit.isSuccess && !retry)}
             onClick={() => commit.mutate()}
           >
             {commit.isPending
               ? "กำลังคำนวณทั้งหลัง…"
-              : "บันทึกและคำนวณทั้งหลัง"}
+              : retry
+                ? "คำนวณร่างนี้อีกครั้ง"
+                : "บันทึกและคำนวณทั้งหลัง"}
           </button>
         </>
       )}
       {failure && <p role="alert">{explain(failure)}</p>}
-      {commit.data && commit.data.run_status !== "completed" && (
-        <p role="alert">
-          บันทึกผังรุ่น {commit.data.version} แล้ว แต่คำนวณไม่สำเร็จ
-          กรุณาคำนวณรุ่นนี้อีกครั้งก่อนใช้แบบ
+      {working && (
+        <p role="status">
+          คำนวณเสร็จแล้ว กำลังทำเอกสารและตรวจร่างรุ่น {saved?.version}…
+          แบบหลักยังเป็นรุ่นเดิม
         </p>
+      )}
+      {promotion?.status === "held" && (
+        <div role="alert">
+          <p>ร่างรุ่น {saved?.version} ยังไม่ผ่าน แบบหลักยังเป็นรุ่นเดิม</p>
+          <ul>
+            {gateNames(promotion, "FAIL").map((name) => (
+              <li key={name}>ตรวจไม่ผ่านด้าน{name}</li>
+            ))}
+            {gateNames(promotion, "OPEN").map((name) => (
+              <li key={name}>รอข้อมูลด้าน{name}</li>
+            ))}
+            {gateNames(promotion, "NOT_REGISTERED").map((name) => (
+              <li key={name}>ยังไม่มีผลตรวจด้าน{name}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {promotion?.status === "superseded" && (
+        <p role="alert">
+          มีรุ่นใหม่กว่าเกิดขึ้นระหว่างคำนวณ ร่างนี้จึงไม่ถูกใช้
+          กรุณาเปิดรุ่นล่าสุดแล้วลองใหม่
+        </p>
+      )}
+      {progress.isError && (
+        <p role="alert">อ่านสถานะร่างไม่ได้ กำลังลองอีกครั้ง</p>
       )}
     </div>
   );

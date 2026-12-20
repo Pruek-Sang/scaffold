@@ -63,6 +63,7 @@ from app.services.generators.cad_package_contract import (
     MIN_RENDERABLE_OPENING_SPAN_MM,
     build_cad_package_contract,
     electrical_sld_viewport_policy,
+    hip_rainwater_viewport_policy,
     orientation_source_status_from_spec,
     paper_source_status_label,
     source_door_swing,
@@ -4033,6 +4034,7 @@ class DXFGenerator(BaseGenerator):
         summaries: list[dict[str, Any]] = []
         views: list[ArchitecturalSheetView] = []
         roof_plot = None
+        roof_policy = None
         cursor_x = start_offset_x + 75_000.0
         aux_view_gap_mm = 80_000.0
         ceiling_height_m = (
@@ -4104,8 +4106,10 @@ class DXFGenerator(BaseGenerator):
                     for plane in composition.roof.planes
                 ):
                     roof_entities = _select_layout_entities(asm.doc, view.layout_name)
+                    roof_policy = hip_rainwater_viewport_policy(composition.roof.planes)
+                    roof_scale = roof_policy.preferred_scale if roof_policy else _select_drawing_scale(view.bounds)
                     fitted_bounds, roof_plot = _normalize_text_for_scale(
-                        roof_entities, f"1:{_select_drawing_scale(view.bounds)}",
+                        roof_entities, f"1:{roof_scale}", viewport_policy=roof_policy,
                         sheet_context=f"{view.layout_name} ({OUTLET_CAPACITY_MARKER})",
                         model_kind=view.model_kind,
                     )
@@ -4215,6 +4219,7 @@ class DXFGenerator(BaseGenerator):
                 sheet_number=view.sheet_number,
                 drawing_title=view.drawing_title,
                 source_status=manifest_source_status,
+                viewport_policy=asdict(roof_policy) if roof_solution and roof_policy else None,
                 viewport_twist_deg=roof_solution.twist_deg if roof_solution else 0,
             )
             if view.model_kind != "electrical_single_line_diagram":

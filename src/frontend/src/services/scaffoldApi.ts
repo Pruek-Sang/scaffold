@@ -463,6 +463,10 @@ export type PilotLayoutRequest = {
   catalog_version: "1.0.1";
   area_policy: "measured_preliminary";
   mirror_x: boolean;
+  // The server names the frame that a later room swap needs.
+  frame_study?: "fixed-frame-1217-v1";
+  footprint_width_m?: number;
+  footprint_depth_m?: number;
 };
 export type CardEdits = {
   fields: Record<string, CardValue>;
@@ -501,7 +505,7 @@ export type CardPreview = {
       views_manifest_sha256?: string;
       assumptions_status?: string;
     };
-    pilot?: Pick<PilotLayoutRequest, "archetype_id" | "catalog_version">;
+    pilot?: Omit<PilotLayoutRequest, "area_policy" | "mirror_x">;
     interior?: {
       archetype_id: string;
       basis: "CATALOG_INTERIOR_BEFORE_WALLS";
@@ -588,6 +592,20 @@ export interface LayoutPreviewResponse {
   infeasibility_reasons: string[];
 }
 
+export interface LayoutPromotion {
+  spec_id: string;
+  source_spec_id: string;
+  design_run_id: string | null;
+  /** Only `promoted` replaces the active design. Every other status keeps the source. */
+  status: "calculating" | "checking" | "held" | "superseded" | "promoted";
+  gate_status: "GATE_FAILED" | "GATE_INCOMPLETE" | "GATE_COMPLETE" | null;
+  gates: {
+    code: string;
+    status: "PASS" | "FAIL" | "OPEN" | "NOT_REGISTERED";
+    problems: string[];
+  }[];
+}
+
 export interface LayoutCommitResponse {
   spec_id: string;
   version: number;
@@ -595,6 +613,18 @@ export interface LayoutCommitResponse {
   design_run_id: string | null;
   run_status: string;
   run_error?: unknown;
+  promotion: LayoutPromotion;
+}
+
+export async function fetchLayoutPromotion(
+  projectId: string,
+  specId: string,
+  signal?: AbortSignal,
+): Promise<LayoutPromotion | null> {
+  return apiRequest<LayoutPromotion | null>(
+    `/projects/${projectId}/specs/${specId}/layout-promotion`,
+    { signal },
+  );
 }
 
 export async function previewBoundedLayout(
@@ -755,6 +785,56 @@ export type EstimateEntry = {
 };
 
 export interface EstimateReview {
+  boq_budget?: {
+    run: string;
+    status: "PROVISIONAL" | "INCOMPLETE";
+    payable: false;
+    project_total_thb: number;
+    subtotal_thb: number;
+    vat_thb: number;
+    budget_total_thb: number;
+    unmatched: string[];
+    items: {
+      ref: string;
+      name: string;
+      code: string;
+      unit: string;
+      quantity: number;
+      unit_price_thb: number;
+      total_price_thb: number;
+      source: string;
+      version: string;
+      basis: string;
+      vat_basis: string;
+    }[];
+  };
+  public_comparison?: {
+    status: "REFERENCE_ONLY";
+    origin: "database" | "bundled";
+    version: string;
+    matches: Record<string, string[]>;
+    rebar_comparison_thb?: number | null;
+    rates: Record<
+      string,
+      {
+        name: string;
+        price: number;
+        unit: string;
+        material: number | null;
+        labor: number | null;
+        basis:
+          | "MATERIAL_ONLY"
+          | "LABOR_ONLY"
+          | "MATERIAL_AND_LABOR"
+          | "PACKAGE";
+        vat: string;
+        source: string;
+        url: string;
+        date: string;
+        note: string;
+      }
+    >;
+  };
   supplemental_references?: Record<
     string,
     NonNullable<EstimateEntry["regional_reference"]>

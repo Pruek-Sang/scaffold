@@ -40,6 +40,7 @@ from app.services.calculators.foundation_source import (
 )
 from app.models.bim_core import Assumption, Project, ProjectSpec, Room
 from app.models.catalog import CatalogEntry, PriceBook, PriceBookItem, StandardProfile
+from app.models.layout_draft import LayoutDraft
 from app.models.run_results import (
     BOQItem,
     CalcResult,
@@ -293,13 +294,61 @@ def _rating_value_matches(actual: Any, expected: Any) -> bool:
     return bool(actual == expected)
 
 
+def _branch_requirement(entry: dict[str, Any]) -> bool:
+    """Only a complete circuit protection requirement may bypass the SKU hold."""
+    spec = entry.get("required_protection")
+    if (entry.get("discipline") != "electrical" or entry.get("kind") != "branch_breaker"
+            or entry.get("section") != "branch_protection" or not isinstance(spec, dict)
+            or spec.get("type") != "RCBO 30mA" or spec.get("requires_rcd") is not True
+            or type(spec.get("poles")) is not int or spec["poles"] <= 0
+            or _normalized_boq_unit(str(entry.get("unit"))) != "each"):
+        return False
+    for field in ("rating_a", "ic_ka"):
+        value = spec.get(field)
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0:
+            return False
+    code = str(entry.get("catalog_code"))
+    return code.startswith("REQUIREMENT-") and code.endswith(f"-{spec['poles']}P-{spec['rating_a']:g}A")
+
+
 def _rating_mismatch(entry: dict[str, Any], snapshot: dict[str, Any]) -> bool:
     """Check each occurrence even when several circuits share a cached SKU."""
-    rating = entry.get("required_rating")
-    if not rating:
-        return False
     data = (snapshot.get("catalog_presentation") or {}).get("data") or {}
-    return any(not _rating_value_matches(data.get(key), value) for key, value in rating.items())
+    for field in ("required_rating", "required_protection"):
+        if field not in entry:
+            continue
+        spec = entry[field]
+        if not isinstance(spec, dict) or not spec or not isinstance(data, dict):
+            return True
+        if any(not _rating_value_matches(data.get(key), value) for key, value in spec.items()):
+            return True
+    return False
+
+
+async def _branch_sku(
+    db: AsyncSession, entry: dict[str, Any], price_book_id: uuid.UUID,
+) -> tuple[CatalogEntry, PriceBookItem, PriceBook]:
+    from app.services.catalog_prices import catalog_price_query
+
+    if not _branch_requirement(entry):
+        raise ValueError("NEEDS_CATALOG_SOURCE: incomplete branch protection requirement.")
+    today = date.today()
+    stmt = catalog_price_query().where(
+        PriceBook.id == price_book_id, PriceBook.is_active.is_(True),
+        PriceBook.effective_from <= today, PriceBook.effective_to.is_(None) | (PriceBook.effective_to >= today),
+        CatalogEntry.is_active.is_(True), CatalogEntry.discipline == "electrical",
+        CatalogEntry.kind == "branch_breaker", ~CatalogEntry.code.startswith("REQUIREMENT-"),
+        CatalogEntry.data.contains(entry["required_protection"]),
+    )
+    if entry.get("required_rating"):
+        stmt = stmt.where(CatalogEntry.data.contains(entry["required_rating"]))
+    matches = [(sku, item, book) for sku, item, book in (await db.execute(stmt)).all()
+               if _normalized_boq_unit(sku.unit) == "each"]
+    if not matches:
+        raise ValueError("NEEDS_CATALOG_SOURCE: no priced branch SKU matches protection.")
+    if len(matches) != 1:
+        raise ValueError("NEEDS_CATALOG_SOURCE: ambiguous branch SKUs in the selected price book.")
+    return matches[0]
 
 
 def _pending_electrical(entry: dict[str, Any], reason: str) -> dict[str, Any]:
@@ -340,16 +389,17 @@ async def _resolve_boq_catalog_price(
         raise ValueError(
             f"NEEDS_CATALOG_SOURCE: {item_name} requires discipline, kind, and code."
         )
-    catalog_entry = await _find_catalog_entry(
-        db,
-        discipline=catalog_discipline,
-        kind=kind,
-        code_hint=catalog_code,
-    )
+    branch_item = None
+    branch_book = None
+    catalog_entry: CatalogEntry | None
+    if "required_protection" in boq_entry:
+        catalog_entry, branch_item, branch_book = await _branch_sku(db, boq_entry, price_book_id)
+    else:
+        catalog_entry = await _find_catalog_entry(db, discipline=catalog_discipline, kind=kind, code_hint=catalog_code)
     if catalog_entry is None:
         raise ValueError(
             "NEEDS_CATALOG_SOURCE: "
-            f"{item_name} has no exact active catalog row for {catalog_code}."
+            f"no exact active catalog row for {catalog_code}."
         )
     expected_unit = _normalized_boq_unit(str(boq_entry.get("unit") or ""))
     catalog_unit = _normalized_boq_unit(str(catalog_entry.unit or ""))
@@ -358,7 +408,8 @@ async def _resolve_boq_catalog_price(
             f"CATALOG_UNIT_MISMATCH: {catalog_code} uses {catalog_entry.unit!r}, "
             f"but calculation uses {boq_entry.get('unit')!r}."
         )
-    price_lookup = await _find_price(db, catalog_entry.id, price_book_id)
+    price_lookup = (_price_lookup(branch_item) if branch_item is not None
+                    else await _find_price(db, catalog_entry.id, price_book_id))
     if price_lookup is None:
         raise ValueError(
             f"NO_PRICE_SOURCE: {catalog_code} is absent from price book {price_book_id}."
@@ -380,6 +431,13 @@ async def _resolve_boq_catalog_price(
         "model": catalog_entry.model,
         "data": deepcopy(catalog_entry.data or {}),
     }
+    if branch_book is not None:
+        meta = price_snapshot["source_meta"]
+        if (str(meta["vat_basis"]).strip().upper() not in {"VAT_INCLUDED", "VAT_EXCLUDED", "INC_VAT_7"}
+                or date.fromisoformat(meta["captured_date"]) > date.today()
+                or _rating_mismatch(boq_entry, price_snapshot)):
+            raise ValueError(f"NO_PRICE_SOURCE: {catalog_code} incompatible protection or price basis.")
+        price_snapshot["price_book_version"] = branch_book.version
     return catalog_entry, unit_price, price_snapshot
 
 
@@ -579,7 +637,9 @@ async def create_design_run(
         PRELIMINARY_BOOK_ID, comparison_snapshot, preliminary_basis, regional_snapshot, resolve_preliminary_book,
     )
 
-    if resolved_price_book_id == PRELIMINARY_BOOK_ID:
+    from app.services.calculators.public_price_reference import BOOK_ID as PUBLIC_BOOK_ID
+
+    if resolved_price_book_id in (PRELIMINARY_BOOK_ID, PUBLIC_BOOK_ID):
         raise HTTPException(status_code=409, detail="PRELIMINARY book cannot be a payable price book")
     draft: dict[str, Any] = {}
     spec_json = getattr(project_spec, "spec_json", None)
@@ -592,6 +652,7 @@ async def create_design_run(
         and isinstance(inherit_from_snapshot.get("preliminary_basis"), dict)
         else None
     )
+    table_rows: dict[str, Any] = {}
     if inherited_basis is not None:
         inherited_region = region_code or (inherited_basis.get("region") or {}).get("region_code")
         auto_panel = bool(inherit_from_snapshot.get("auto_panel")) if isinstance(inherit_from_snapshot, dict) else False
@@ -606,7 +667,7 @@ async def create_design_run(
             if isinstance(inherit_from_snapshot, dict) and "preliminary_price_origin" in inherit_from_snapshot
             else bool(inherited_region or inherited_panel)
         )
-        price_data, origin = await resolve_preliminary_book(db, use_bundled=use_bundled)
+        price_data, origin = await resolve_preliminary_book(db, use_bundled=use_bundled, row_ids=table_rows)
         if price_data:
             draft["preliminary_price_book"] = price_data
             draft["preliminary_price_origin"] = origin
@@ -621,7 +682,9 @@ async def create_design_run(
                 panel_profile = _brief_panel_profile(spec_json if isinstance(spec_json, dict) else {})
             except ValueError as exc:
                 raise HTTPException(status_code=422, detail=str(exc)) from exc
-        price_data, origin = await resolve_preliminary_book(db, use_bundled=bool(region_code or panel_profile))
+        price_data, origin = await resolve_preliminary_book(
+            db, use_bundled=bool(region_code or panel_profile), row_ids=table_rows,
+        )
         if price_data:
             draft["preliminary_price_book"] = price_data
             draft["preliminary_price_origin"] = origin
@@ -630,6 +693,11 @@ async def create_design_run(
             draft["preliminary_basis"] = preliminary_basis(
                 region_code or "central_bkk", panel_profile or "full_rcbo_din_rail",
             )
+    if isinstance(inherit_from_snapshot, dict) and "preliminary_price_rows" in inherit_from_snapshot:
+        if table_rows != inherit_from_snapshot["preliminary_price_rows"]:
+            raise HTTPException(status_code=409, detail="Reference price rows changed since the source run")
+    if table_rows:
+        draft["preliminary_price_rows"] = table_rows
     if isinstance(spec_json, dict) and "brief_configuration" in spec_json:
         draft["brief_configuration"] = deepcopy(spec_json["brief_configuration"])
 
@@ -662,6 +730,8 @@ async def create_design_run(
 async def execute_design_run(
     db: AsyncSession,
     design_run_id: uuid.UUID,
+    *,
+    layout_draft: LayoutDraft | None = None,
 ) -> DesignRun:
     """Execute a design run: calculate all disciplines and persist results.
 
@@ -713,7 +783,16 @@ async def execute_design_run(
     run.started_at = datetime.now(timezone.utc)
     await db.commit()
 
+    from app.services import layout_drafts
+
+    active_geometry: dict[str, str] | None = None
     try:
+        if layout_draft is not None:
+            # A layout draft keeps its own rooms. Use them for this transaction only, then put
+            # the active rooms back before the results are committed.
+            if layout_draft.spec_id != run.spec_id:
+                raise ValueError("The layout draft belongs to another revision")
+            active_geometry = await layout_drafts.borrow_geometry(db, layout_draft)
         # ── 3. Load project, spec, rooms ─────────────────────────────────
         project_stmt = select(Project).where(Project.id == run.project_id)
         project_result = await db.execute(project_stmt)
@@ -927,6 +1006,8 @@ async def execute_design_run(
         from app.services.muji_preliminary import frozen_defaults, with_draft_gutters
 
         draft = frozen_defaults(spec.spec_json)
+        hip_fixed = ((architecture_snapshot.get("pilot_layout") or {}).get("archetype_id") == "SC-2F-HIP"
+                     and architecture_snapshot["pilot_layout"].get("frame_study") == "fixed-frame-1217-v1")
         if draft:
             from app.services.pilot_area_ledger import verify_muji_plan
 
@@ -934,6 +1015,10 @@ async def execute_design_run(
                 architecture_snapshot, pilot_config["pilot_area_ledger"]
             )
             architecture_snapshot = with_draft_gutters(architecture_snapshot, draft)
+        elif hip_fixed:
+            from app.services.calculators.roof_draft_drainage import with_hip_gutters
+
+            architecture_snapshot = with_hip_gutters(architecture_snapshot)
         existing_roof_planes = architecture_snapshot.get("ancillary_geometry", {}).get("roof_planes", [])
         existing_rp_props = (
             existing_roof_planes[0].get("properties") or {}
@@ -1000,6 +1085,19 @@ async def execute_design_run(
         if not isinstance(declared_architecture, dict):
             declared_architecture = {}
         from app.services.muji_preliminary import ceiling_references, opening_references
+        from app.services import hip_preliminary
+
+        hip_rcp = (hip_fixed and not {"ceiling_height_m", "ceiling_finishes"}.intersection(declared_architecture)
+                   and isinstance(declared_architecture.get("ceiling_targets_m", {}), dict)
+                   and declared_architecture.get("parking_ceiling_mode", "exposed_slab") == "exposed_slab")
+        if hip_rcp:
+            hip_targets = {r["room_type"]: 2.60 for r in architecture_snapshot["rooms"]
+                           if r["room_type"] not in ("terrace", "parking")}
+            brief_targets = declared_architecture.get("ceiling_targets_m", {})
+            runtime_snapshot["hip_ceiling_default_types"] = sorted(set(hip_targets) - set(brief_targets))
+            hip_targets.update(brief_targets)
+            declared_architecture = {**declared_architecture, "parking_ceiling_mode": "exposed_slab",
+                                     "ceiling_targets_m": hip_targets}
 
         if draft:
             runtime_snapshot["muji_opening_references"] = opening_references(draft, architecture_snapshot)
@@ -1025,10 +1123,13 @@ async def execute_design_run(
             )).all())
             finishes, parameters = resolve_preliminary_ceiling_finishes(
                 architecture_snapshot, declared_architecture, systems,
-                draft_systems=ceiling_references(draft) if draft else None,
+                draft_systems=ceiling_references(draft) if draft else hip_preliminary.ceilings() if hip_rcp else None,
             )
             runtime_snapshot["architecture"] = {"ceiling_finishes": finishes}
             runtime_snapshot["preliminary_ceiling_parameter_register"] = parameters
+            if hip_rcp:
+                runtime_snapshot["hip_ceiling_review_version"] = 1
+                runtime_snapshot["hip_ceiling_review"] = hip_preliminary.review(architecture_snapshot, finishes)
             economy = program.get("economical_design_requested") or {}
             if isinstance(economy, dict) and economy.get("value") is True:
                 from app.services.calculators.preliminary_ceiling_catalog import resolve_preliminary_roof_insulation
@@ -1049,6 +1150,8 @@ async def execute_design_run(
                 finish_height_m = finish["height_above_floor_mm"] / 1000 if finish is not None else None
                 target_rows.append({
                     "room_id": room["id"], "room_type": room["room_type"], "target_m": target_m,
+                    **({"target_source": ("draft_default" if room["room_type"] in runtime_snapshot["hip_ceiling_default_types"]
+                                          else "brief")} if hip_rcp else {}),
                     "modeled_height_m": finish_height_m,
                     "status": "MODELED_TARGET_REACHED" if finish_height_m is not None and finish_height_m >= target_m
                     else "NEEDS_EVIDENCE",
@@ -1291,11 +1394,14 @@ async def execute_design_run(
                     solar_panel_count=sol_panels,
                     hvac_outdoor_unit_weight_kg=hvac_wt,
                     roof_wind_pressure_kn_m2=wind_kpa,
+                    prepare_draft_frame=framing_declaration is None and bool(v2_geometry_src.get("hip_drainage_rule")),
                 )
                 runtime_snapshot["civil_method_version"] = civil_method_version
                 runtime_snapshot["formwork_scope_version"] = 1
                 runtime_snapshot[ARCHITECTURE_SNAPSHOT_KEY] = v2_out["updated_geometry"]
                 calc_dict["civil"]["civil_v2"] = v2_out["civil_v2"]
+                if v2_out["roof_frame"] is not None:
+                    runtime_snapshot["hip_roof_framing"] = v2_out["roof_frame"]
         if (architecture_snapshot.get("pilot_layout") or {}).get("archetype_id") == "SC-2F-HIP":
             from app.services.pilot_area_ledger import verify_hip_plan
             from app.services.pilot_stack_review import common_wc_axis
@@ -1303,10 +1409,26 @@ async def execute_design_run(
             runtime_snapshot["hip_plan_review"] = verify_hip_plan(
                 runtime_snapshot[ARCHITECTURE_SNAPSHOT_KEY], pilot_config["pilot_area_ledger"]
             )
-            draft_axis = common_wc_axis(runtime_snapshot, calc_dict.get("sanitary") or {}, screen_vent=True)
+            draft_axis = common_wc_axis(runtime_snapshot, calc_dict.get("sanitary") or {},
+                                        screen_vent=True, clear_footings=True)
             if draft_axis is not None:
                 runtime_snapshot["pilot_wc_axis"] = draft_axis
         pilot_layout = architecture_snapshot.get("pilot_layout") or {}
+        if (draft and pilot_layout.get("archetype_id") == "SC-1F-MUJI"
+                and pilot_layout.get("frame_study") == "fixed-frame-1217-v1"):
+            runtime_snapshot["muji_quantity_review_version"] = 1
+        if (pilot_layout.get("archetype_id") == "SC-2F-HIP"
+                and pilot_layout.get("frame_study") == "fixed-frame-1217-v1"):
+            hip_geometry = runtime_snapshot[ARCHITECTURE_SNAPSHOT_KEY]
+            if hip_rcp:
+                hip_preliminary.coordinate(hip_geometry, runtime_snapshot, declared_architecture)
+            runtime_snapshot["hip_quantity_review_version"] = 1
+            runtime_snapshot["hip_placement_review_version"] = 1
+            runtime_snapshot["hip_envelope_takeoff_version"] = 1
+            runtime_snapshot["hip_terrace_review_version"] = 1
+            runtime_snapshot["hip_pump_review_version"] = 1
+        if runtime_snapshot.get("hip_roof_framing") or (draft and architecture_snapshot.get("roof_draft_design_basis")):
+            runtime_snapshot["roof_review_version"] = 1
         plumbing = calc_dict.get("sanitary") or {}
         if (pilot_layout.get("frame_study") == "fixed-frame-1217-v1"
                 and pilot_layout.get("archetype_id") in {"SC-1F-MUJI", "SC-2F-HIP"}
@@ -1316,6 +1438,10 @@ async def execute_design_run(
             from app.services.bim_lapin.pilot_pipe_study import VERSION as pipe_study_version
 
             runtime_snapshot["pilot_pipe_study_version"] = pipe_study_version
+            from app.services.sanitary_route_design import HIP_VERSION, VERSION as route_design_version
+
+            runtime_snapshot["sanitary_route_design_version"] = (
+                HIP_VERSION if pilot_layout["archetype_id"] == "SC-2F-HIP" else route_design_version)
         if draft and "brief_parking_clearance" in runtime_snapshot:
             from app.services.muji_preliminary import review_carport_section
 
@@ -1354,10 +1480,17 @@ async def execute_design_run(
 
         electrical = calc_dict.get("electrical")
         architecture = runtime_snapshot.get(ARCHITECTURE_SNAPSHOT_KEY) or {}
+        from app.services.calculators import hip_panel
+        from app.services.mep_design_basis import has_explicit_panel
+
+        saved_panel = (spec.spec_json.get("program") or {}).get("panel_profile")
+        hip_auto = (hip_fixed and isinstance(electrical, dict) and bool(electrical.get("circuits"))
+                    and not selected and not (saved_panel.get("value") if isinstance(saved_panel, dict) else saved_panel)
+                    and not has_explicit_panel(electrical, runtime_snapshot["mep_design_basis"]))
         if selected and isinstance(electrical, dict) and electrical.get("circuits"):
             from app.services.calculators import din_panel
             from app.services.calculators.estimate_reference import THREE_PHASE_PANEL, preliminary_basis
-            from app.services.mep_design_basis import apply_preliminary_panel, has_explicit_panel
+            from app.services.mep_design_basis import apply_preliminary_panel
 
             if (initial_snapshot or {}).get("auto_panel") and electrical.get("phase_count") == 3:
                 selected = preliminary_basis(selected["region"]["region_code"], THREE_PHASE_PANEL)
@@ -1383,20 +1516,67 @@ async def execute_design_run(
                                if isinstance(col, dict) and "x_m" in col and "y_m" in col],
             )
             if panel is not None:
-                if selected and electrical.get("preliminary_panel"):
+                envelope = selected if electrical.get("preliminary_panel") else None
+                if (not envelope and runtime_snapshot.get("hip_placement_review_version") == 1
+                        and electrical.get("phase_count") in (1, 3)
+                        and panel.get("mounting_height_m") is None and panel_id == "LP-1"):
+                    from app.services.calculators.estimate_reference import THREE_PHASE_PANEL, preliminary_basis
+
+                    # Reserve physical space without moving the panel or changing any price or soil rule.
+                    profile_id = THREE_PHASE_PANEL if electrical["phase_count"] == 3 else "thai_standard_plugon"
+                    envelope = preliminary_basis("central_bkk", profile_id)
+                    if hip_auto and electrical.get("phase_count") == 3:
+                        envelope = hip_panel.envelope()
+                        profile_id = envelope["panel_profile"]
+                    panel["coordination_reference"] = {
+                        "status": "REFERENCE_ONLY", "installation_verified": False,
+                        "profile": profile_id, "source_sha256": envelope["sha256"],
+                        "dimensions_mm": envelope["panel"]["dimensions_mm"],
+                        "source": envelope["panel"].get("source"),
+                        "model": envelope["panel"]["model"],
+                        "layout": envelope["panel"]["panel_layout"],
+                        "manufacturer_source": envelope["panel"].get("manufacturer_source"),
+                        "main_protection": "NEEDS_EVIDENCE",
+                    }
+                if envelope:
                     from app.services.electrical_placement_model import review_panel_space
 
-                    panel["placement_review"] = review_panel_space(panel, architecture, selected)
+                    panel["placement_review"] = review_panel_space(
+                        panel, architecture, envelope,
+                        detail_sweeps=runtime_snapshot.get("hip_placement_review_version") == 1,
+                    )
                     if "mounting_center_above_floor_m" in panel["placement_review"]:
                         panel.update(
                             mounting_height_m=panel["placement_review"]["mounting_center_above_floor_m"],
                             mounting_height_status="derived_preliminary",
-                            mounting_height_basis=f"preliminary_panel:{selected['panel_profile']}",
+                            mounting_height_basis=f"preliminary_panel:{envelope['panel_profile']}",
                         )
                     if panel["placement_review"]["status"] == "review_obstruction":
+                        if hip_auto and envelope.get("panel_profile") == hip_panel.PROFILE:
+                            # Keep the existing panel and circuit origin. An option is not an installed position.
+                            alternate = locate_main_panel(
+                                rooms=rooms_by_slot(room_payload, runtime_snapshot), architecture=architecture,
+                                panel_id=panel_id, panel_choice=envelope,
+                                column_coords=[(float(col["x_m"]), float(col["y_m"])) for col in columns
+                                               if isinstance(col, dict) and "x_m" in col and "y_m" in col],
+                            )
+                            if alternate:
+                                candidate_review = review_panel_space(alternate, architecture, envelope, detail_sweeps=True)
+                                if candidate_review["status"] == "plan_screened":
+                                    panel["clearance_alternative"] = {
+                                        **alternate, "placement_review": candidate_review, "applied": False,
+                                        "requires": ["position_confirmation", "circuit_length_recalculation"],
+                                    }
                         electrical.setdefault("warnings", []).append(
                             "ตรวจตำแหน่งตู้ไฟและสิ่งกีดขวางในพื้นที่ทำงานก่อนติดตั้ง"
                         )
+                        zones = panel["placement_review"].get("door_swing_zones")
+                        if zones:
+                            names = {"cabinet": "ตัวตู้", "working_space": "พื้นที่ทำงานหน้าตู้"}
+                            conflict = "และ".join(names[z] for z in zones)
+                            electrical["warnings"].append(
+                                f"วงเปิดประตูทับ{conflict} LP-1 ตามขนาดอ้างอิง คงตำแหน่งเดิมไว้รอตรวจ"
+                            )
                 electrical["service_panel_placement"] = panel
 
         calc_dict = enrich_mep_calculations_with_geometry(
@@ -1405,6 +1585,8 @@ async def execute_design_run(
             geom_data={"room_boundary_vertices": room_boundary_vertices},
         )
         calc_dict = _attach_calculation_evidence(calc_dict, runtime_snapshot)
+        if hip_auto:
+            hip_panel.apply(calc_dict["electrical"])
 
         from app.services.mep_materializer import materialize_mep_results, read_electrical_coordination
 
@@ -1424,6 +1606,12 @@ async def execute_design_run(
 
         # ── 6. Persist CalcResult for each discipline ────────────────────
         all_warnings: list[str] = [*[row["statement"] for row in floor_assumptions], *wall_assumptions]
+        if runtime_snapshot.get("hip_placement_review_version") == 1:
+            all_warnings.append(
+                "ระดับโคมที่ยังไม่มีแบบฝ้าอ้างอิงเป้าหมายของบัญชีฝ้าร่าง จำกัดด้วยท้องชิ้นส่วนเหนือจุดติดตั้ง "
+                "โคมระเบียงวางตามแนวชายคาที่คลุมจริง เผื่อศูนย์โคมจากขอบ 150 มม. ในแบบร่าง "
+                "ตรวจจุดยึด รุ่นโคมภายนอก ระยะเหนือบันได และพื้นที่ติดตั้งตู้ LP-1 กับแบบจริงก่อนใช้งาน"
+            )
         carport = runtime_snapshot.get("brief_parking_clearance", {}).get("muji_section")
         if carport:
             from app.services.muji_preliminary import carport_warnings
@@ -1530,12 +1718,16 @@ async def execute_design_run(
                 "basis": boq_entry.get("quantity_basis"), "status": "PRELIMINARY",
                 "review_status": "ENGINEER REVIEW REQUIRED",
             } if source_ids else None
-            if boq_entry.get("pricing_hold"):
+            branch = _branch_requirement(boq_entry)
+            if boq_entry.get("pricing_hold") and not branch:
                 reason = boq_entry["pricing_hold"]
                 preliminary_boq_register.append(_pending_quantity(boq_entry, reason))
                 boq_warnings.append(f"{description} · {reason}")
                 continue
-            cache_key = (discipline_name, kind, str(boq_entry.get("catalog_code")), unit_str)
+            lookup_key = str(boq_entry.get("catalog_code"))
+            if branch:
+                lookup_key = json.dumps([boq_entry["required_protection"], boq_entry.get("required_rating")], sort_keys=True)
+            cache_key = (discipline_name, kind, lookup_key, unit_str)
             if cache_key not in price_cache:
                 try:
                     price_cache[cache_key] = await _resolve_boq_catalog_price(db, boq_entry=boq_entry, price_book_id=price_book_id)
@@ -1543,10 +1735,13 @@ async def execute_design_run(
                     price_cache[cache_key] = error
             resolved_price = price_cache[cache_key]
             if isinstance(resolved_price, ValueError):
-                if boq_entry.get("required_rating") and str(resolved_price).startswith((
+                if (branch or boq_entry.get("required_rating")) and str(resolved_price).startswith((
                     "NEEDS_CATALOG_SOURCE:", "NO_PRICE_SOURCE:", "CATALOG_UNIT_MISMATCH:",
                 )):
                     reason = "ยังไม่มีราคาที่ตรงกับขนาดและหน่วยในบัญชีกลาง"
+                    if branch:
+                        reason = ("พบสินค้าตรงสเปกมากกว่าหนึ่งรุ่นในสมุดราคา" if "ambiguous" in str(resolved_price)
+                                  else "ไม่พบราคาสินค้าที่ตรงกับชนิดและค่าป้องกันของวงจรในสมุดที่เลือก")
                     preliminary_boq_register.append(_pending_electrical(boq_entry, reason))
                     boq_warnings.append(f"{description} · {reason}")
                     continue
@@ -1564,6 +1759,8 @@ async def execute_design_run(
                 boq_warnings.append(f"{description} · {reason}")
                 continue
             price_snapshot = deepcopy(cached_snapshot)
+            if branch:
+                price_snapshot["required_protection"] = deepcopy(boq_entry["required_protection"])
             if parameter is not None:
                 price_snapshot["quantity_source_ids"] = source_ids
                 preliminary_boq_register.append({**parameter, "unit_price_thb": unit_price,
@@ -1654,6 +1851,20 @@ async def execute_design_run(
                 runtime_snapshot["preliminary_price_book"] = initial_snapshot["preliminary_price_book"]
                 if "preliminary_price_origin" in initial_snapshot:
                     runtime_snapshot["preliminary_price_origin"] = initial_snapshot["preliminary_price_origin"]
+                if "preliminary_price_rows" in initial_snapshot:
+                    runtime_snapshot["preliminary_price_rows"] = initial_snapshot["preliminary_price_rows"]
+        if (pilot_layout.get("archetype_id") in {"SC-1F-MUJI", "SC-2F-HIP"}
+                and pilot_layout.get("frame_study") == "fixed-frame-1217-v1"
+                and runtime_snapshot.get("regional_cost_reference")):
+            from app.services.calculators.public_price_reference import resolve_public_snapshot
+
+            runtime_snapshot["public_price_reference"] = await resolve_public_snapshot(db)
+            # Pricing an allowance never selects a different regional soil or electrical panel.
+            if "preliminary_price_book" not in runtime_snapshot:
+                from app.services.calculators.estimate_reference import resolve_preliminary_book
+
+                rates, price_origin = await resolve_preliminary_book(db, use_bundled=True)
+                runtime_snapshot.update(budget_price_book=rates, budget_price_origin=price_origin)
         if preliminary_boq_register:
             runtime_snapshot["preliminary_boq_parameter_register"] = preliminary_boq_register
         run.input_snapshot = deepcopy(runtime_snapshot)
@@ -1675,7 +1886,12 @@ async def execute_design_run(
                 "ยังไม่ได้รับอนุมัติให้ใช้แทนผังเดิมหรือใช้ก่อสร้าง"
             )
         route_register = (calc_dict.get("sanitary") or {}).get("route_measurements") or {}
-        if runtime_snapshot.get("pilot_pipe_study_version"):
+        if runtime_snapshot.get("sanitary_route_design_version") and route_register.get("missing_z_count") == 0 and route_register.get("rows"):
+            all_warnings.append(
+                "แนวท่อมีระดับครบตามข้อมูลเบื้องต้น ต้องตรวจรายงานการชนของแบบรุ่นนี้  "
+                "วิศวกรต้องยืนยันระดับท้องท่อ ขนาดนอก ข้อต่อ ช่องลอดพื้น ฝ้า และหลังคาก่อนก่อสร้าง"
+            )
+        elif runtime_snapshot.get("pilot_pipe_study_version"):
             all_warnings.append(
                 "ระดับแกนท่อทดลองคำนวณจากแบบเพื่อคัดกรองการชน XYZ เท่านั้น "
                 "รอยืนยันขนาดนอก ระดับจุดต่อและท้องท่อ ห้ามใช้เป็นปริมาณติดตั้งหรืออนุมัติก่อสร้าง"
@@ -1715,7 +1931,8 @@ async def execute_design_run(
         # ── 8. Build result_summary ───────────────────────────────────────
         priced_rows = await _fetch_boq_items_for_run(db, run.id)
         total_boq_price = sum_thb(row.total_price_thb for row in priced_rows)
-        if "preliminary_price_book" in runtime_snapshot:
+        budget_enabled = "public_price_reference" in runtime_snapshot
+        if "preliminary_price_book" in runtime_snapshot or budget_enabled:
             from app.services.architecture_snapshot import load_architecture_geometry_snapshot
             from app.services.exports import _map_dxf_composition
             from app.services.generators.base import GeneratorInput
@@ -1738,22 +1955,25 @@ async def execute_design_run(
             }, runtime_snapshot)
 
             # Use the workbook's quantity and conflict checks before freezing a separate draft subtotal.
-            review = await asyncio.to_thread(
-                estimate_review,
-                GeneratorInput(
-                    project_id=run.project_id, project_name=project.name, project_code=project.code,
-                    design_run_id=run.id, spec_id=run.spec_id, spec_version=runtime_snapshot["version"],
-                    rooms=takeoff_rooms, spec_json=runtime_snapshot, calc_results=calc_dict, dxf_composition=composition,
-                    boq_items=[{
-                        "discipline": row.discipline, "section": row.section, "description": row.description,
-                        "quantity": row.quantity, "unit": row.unit, "unit_price_thb": row.unit_price_thb,
-                        "total_price_thb": row.total_price_thb, "price_snapshot": row.price_snapshot,
-                        "quantity_evidence_id": (row.price_snapshot or {}).get("quantity_evidence_id"),
-                        "quantity_source_status": (row.price_snapshot or {}).get("quantity_source_status"),
-                    } for row in priced_rows],
-                ),
+            takeoff = GeneratorInput(
+                project_id=run.project_id, project_name=project.name, project_code=project.code,
+                design_run_id=run.id, spec_id=run.spec_id, spec_version=runtime_snapshot["version"],
+                rooms=takeoff_rooms, spec_json=runtime_snapshot, calc_results=calc_dict, dxf_composition=composition,
+                boq_items=[{
+                    "discipline": row.discipline, "section": row.section, "description": row.description,
+                    "quantity": row.quantity, "unit": row.unit, "unit_price_thb": row.unit_price_thb,
+                    "total_price_thb": row.total_price_thb, "price_snapshot": row.price_snapshot,
+                    "quantity_evidence_id": (row.price_snapshot or {}).get("quantity_evidence_id"),
+                    "quantity_source_status": (row.price_snapshot or {}).get("quantity_source_status"),
+                } for row in priced_rows],
             )
-            runtime_snapshot["preliminary_estimate"] = review["preliminary_estimate"]
+            review = await asyncio.to_thread(estimate_review, takeoff, include_supplement=budget_enabled)
+            if "preliminary_estimate" in review:
+                runtime_snapshot["preliminary_estimate"] = review["preliminary_estimate"]
+            if budget_enabled:
+                from app.services.calculators.boq_budget import build_budget
+
+                runtime_snapshot["boq_budget"] = build_budget(takeoff, review)
             run.input_snapshot = deepcopy(runtime_snapshot)
         economy_requested = program.get("economical_design_requested") or {}
         if (runtime_spec.floors.value == 1 and isinstance(economy_requested, dict)
@@ -1805,8 +2025,14 @@ async def execute_design_run(
             if key in runtime_snapshot:
                 run.result_summary[key] = runtime_snapshot[key]
 
+        if "boq_budget" in runtime_snapshot:
+            budget = runtime_snapshot["boq_budget"]
+            run.result_summary["budget_total_thb"] = budget["budget_total_thb"]
+            run.result_summary["budget_unmatched_count"] = len(budget["unmatched"])
         run.status = "completed"
         run.finished_at = datetime.now(timezone.utc)
+        if active_geometry is not None:
+            await layout_drafts.apply_geometry(db, run.project_id, active_geometry)
         await db.commit()
         await db.refresh(run)
 
@@ -1867,17 +2093,17 @@ async def list_design_runs(
     limit: int = 20,
 ) -> tuple[Sequence[DesignRun], int]:
     """List design runs for a project, ordered by created_at desc."""
+    from app.services.layout_drafts import open_draft_specs
+
+    # An unfinished layout draft must not look like the project's newest design.
+    visible = (DesignRun.project_id == project_id, DesignRun.spec_id.not_in(open_draft_specs()))
     stmt = (
         select(DesignRun)
-        .where(DesignRun.project_id == project_id)
+        .where(*visible)
         .order_by(DesignRun.created_at.desc())  # type: ignore[attr-defined]
         .limit(limit)
     )
-    count_stmt = (
-        select(func.count())
-        .select_from(DesignRun)
-        .where(DesignRun.project_id == project_id)
-    )
+    count_stmt = select(func.count()).select_from(DesignRun).where(*visible)
     result = await db.execute(stmt)
     count_result = await db.execute(count_stmt)
     items = result.scalars().all()
@@ -1953,14 +2179,17 @@ async def _find_price(
     if pbi is None:
         return None
 
-    # Build snapshot
+    return _price_lookup(pbi)
+
+
+def _price_lookup(pbi: PriceBookItem) -> dict[str, Any]:
     return {
         "unit_price": pbi.unit_price,
         "currency": pbi.currency,
         "snapshot": {
             "price_book_item_id": str(pbi.id),
-            "price_book_id": str(price_book_id),
-            "catalog_entry_id": str(catalog_entry_id),
+            "price_book_id": str(pbi.price_book_id),
+            "catalog_entry_id": str(pbi.catalog_entry_id),
             "unit_price": float(pbi.unit_price),
             "currency": pbi.currency,
             "source_meta": pbi.source_meta or {},

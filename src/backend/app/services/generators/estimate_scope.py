@@ -4,6 +4,9 @@ from decimal import Decimal, ROUND_HALF_UP
 
 from app.core.money import sum_thb, line_total_thb, THAI_BOQ_DEFAULT_VAT_RATE
 
+# Printed instead of an amount. Zero baht would read as free work.
+PRICE_PENDING_LABEL = "รอราคา"
+
 
 def includes_vat(item):
     meta = (item.get("price_snapshot") or {}).get("source_meta") or {}
@@ -42,7 +45,7 @@ def pending_items(spec, discipline, source=()):
             raise ValueError("Pending BOQ source IDs differ from the frozen source")
         labels = {k: ref[k] for k in ("discipline", "description", "kind") if k in ref}
         pending.append({**labels, **entry, "unpriced": True, "price_source_status": "UNPRICED",
-                        "unit_price_thb": None, "total_price_thb": 0.0, "price_source": entry["finding"],
+                        "unit_price_thb": None, "total_price_thb": None, "price_source": entry["finding"],
                         "trace_text": entry["quantity_evidence_id"]})
     return pending
 
@@ -62,6 +65,7 @@ def pending_finishes(wall_takeoff, finish_takeoff, source_price_status, pending=
             side = "ด้านนอก" if face_type == "Exterior side" else "ด้านใน"
             measured_rows.append({
                 "section": "plaster_paint", "wall_face": face_type,
+                "quantity_evidence_id": f"finish.wall.{floor}.{face_type}",
                 "standard_wall_finish": ((floor, face_type) not in custom_finishes
                                          and face_type in {"Room side", "Exterior side"}),
                 "description": f"ฉาบและทาสีผนัง{side} ชั้น {floor} หักช่องเปิด",
@@ -77,6 +81,7 @@ def pending_finishes(wall_takeoff, finish_takeoff, source_price_status, pending=
                 basis = "พื้นที่ผืนลาดสุทธิ" if net_area is not None else "พื้นที่ผืนลาดก่อนหักซ้อน"
                 measured_rows.append({
                     "section": "roof_covering",
+                    "quantity_evidence_id": f"finish.roof.{finish.get('source_id') or finish['label']}",
                     "source_id": finish.get("source_id"), "material_ref": finish.get("material_ref"),
                     "geometry_sha256": finish.get("geometry_sha256"), "net_geometric_area_m2": net_area,
                     "description": f"วัสดุมุงหลังคา {finish['label']} · {basis}",
@@ -87,6 +92,7 @@ def pending_finishes(wall_takeoff, finish_takeoff, source_price_status, pending=
                     and finish["source_id"] not in held_ceilings):
                 measured_rows.append({
                     "section": "ceiling_finish",
+                    "quantity_evidence_id": f"finish.ceiling.{finish['source_id']}",
                     "description": f"ฝ้าเพดาน {finish['label']} (ชั้น {finish['floor_number']})",
                     "quantity": round(finish["area_m2"], 3), "unit": "m2", "unpriced": True,
                 })

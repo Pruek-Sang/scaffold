@@ -55,6 +55,15 @@ def expected_sheet_paper_contract(sheet: Mapping[str, Any]) -> tuple[tuple[float
     name = policy.get("paper_format", "A3")
     if name == "A3":
         return (420., 297.), "ISO_full_bleed_A3_(420.00_x_297.00_MM)"
+    if (name == "A1" and sheet.get("model_kind") == "roof_plan"
+            and policy.get("oversize_fallback") == "hip_six_eave_schedule"
+            and policy.get("preferred_scale") == 100
+            and tuple(policy.get("allowed_scales") or ()) == (100,)
+            and tuple(policy.get("allowed_twists_deg") or ()) == (0,)
+            and policy.get("drawing_zone_width_mm") == 821. and policy.get("drawing_zone_height_mm") == 507.
+            and all(sheet.get(k) == "1:100" for k in ("scale", "viewport_scale") if k in sheet)
+            and sheet.get("viewport_crop_mode") is None):
+        return (841., 594.), "ISO_full_bleed_A1_(841.00_x_594.00_MM)"
     if (name == "A0" and sheet.get("model_kind") in {"roof_plan", "building_elevations", "building_section"}
             and policy.get("oversize_fallback") == "declared_multi_level_roof"
             and policy.get("preferred_scale") == 100
@@ -6658,7 +6667,7 @@ def verify_elevation_pdf_against_cad(pdf_bytes: bytes, package_bytes: bytes) -> 
         ELEVATION_WALL_HEAD_GRAY, ELEVATION_WALL_HEAD_LEGEND,
     )
     from app.services.generators.elevation_pdf_contour_proof import (
-        MODEL_TOLERANCE_MM, Ring, read_closed_pdf_contours, register_facade_contours,
+        MODEL_TOLERANCE_MM, Ring, is_elevation_cover, read_closed_pdf_contours, register_facade_contours,
     )
     from app.services.generators.roof_structure_model import (
         ELEVATION_AXIS_GRAY, ELEVATION_AXIS_LEGEND, ELEVATION_AXIS_MARKER,
@@ -6852,7 +6861,8 @@ def verify_elevation_pdf_against_cad(pdf_bytes: bytes, package_bytes: bytes) -> 
                                      if "ELEVATION_PARAPET" in _xdata_markers(entity)
                                      and isinstance(entity, Hatch)]
                 fill_candidates = [(item[1], path.get("fill")) for path in model_drawings for item in path["items"]
-                                   if item[0] == "re" and path["type"] in {"f", "fs"}]
+                                   if item[0] == "re" and path["type"] in {"f", "fs"}
+                                   and not is_elevation_cover(path, model_drawings, MODEL_TOLERANCE_MM * factor)]
                 fills = list(fill_candidates)
                 missing_parapet = []
                 for rgb, entity in parapet_expected:

@@ -225,7 +225,7 @@ def verify_remote_receipt(proof: dict, revision: str) -> None:
     jobs = json.loads(fetch(f"{base}/attempts/{attempt}/jobs?per_page=100"))
     required = {
         "verify-source", "backend-lint-and-fast-tests", "frontend-verify-and-build",
-        "gateway-docker-and-ephemeral-audit", "master-red-ledger", "viewer-evidence",
+        "gateway-docker-and-ephemeral-audit", "master-red-ledger", "viewer-evidence", "room-swap-journey",
         *(f"{tier}-regression ({index})" for tier in ("fast", "full") for index in range(4)),
     }
     successful = {job["name"] for job in jobs["jobs"] if job["conclusion"] == "success"}

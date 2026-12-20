@@ -6,7 +6,8 @@ from collections.abc import Iterator, Sequence
 import math
 from typing import Any
 
-from shapely.geometry import Polygon
+from shapely.geometry import LineString, Polygon, box
+from shapely.ops import unary_union
 
 
 Point = tuple[float, float]
@@ -14,6 +15,38 @@ Ring = tuple[Point, ...]
 Bounds = tuple[float, float, float, float]
 MODEL_TOLERANCE_MM = 1.0
 _PATH_JOIN_TOLERANCE_PT = 0.0001
+
+
+def is_elevation_cover(
+    path: dict[str, Any], drawings: Sequence[dict[str, Any]], tolerance_pt: float,
+) -> bool:
+    """Only ignore a white fill when later foreground strokes trace its perimeter."""
+    if (path.get("type") != "f" or path.get("fill") != (1., 1., 1.)
+            or path.get("fill_opacity") != 1 or len(path["items"]) != 1
+            or path["items"][0][0] != "re" or path.get("seqno") is None):
+        return False
+    target = box(*path["items"][0][1])
+    if target.is_empty or target.area <= 0:
+        return False
+    # Several adjacent walls can form a single cover. Preserve the model
+    # tolerance and allow their individually drawn edges to meet at joints.
+    border = target.boundary
+    nearby = border.buffer(tolerance_pt)
+    strokes = []
+    for ink in drawings:
+        if (ink.get("seqno", -1) <= path["seqno"] or ink.get("type") != "s"
+                or not ink.get("color") or max(ink["color"]) > .5 or ink.get("stroke_opacity") != 1):
+            continue
+        for item in ink["items"]:
+            if item[0] == "re":
+                line = box(*item[1]).boundary
+            elif item[0] == "l":
+                line = LineString([tuple(item[1]), tuple(item[2])])
+            else:
+                continue
+            if line.intersects(nearby):
+                strokes.append(line)
+    return bool(strokes) and unary_union(strokes).buffer(tolerance_pt).covers(border)
 
 
 def contour_bounds(points: Ring) -> Bounds:

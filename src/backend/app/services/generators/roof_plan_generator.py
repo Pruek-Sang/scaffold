@@ -125,6 +125,7 @@ def _draw_overview_references(
     roofs: list[tuple[RoofPlane, dict[str, Any]]],
     project: Callable[[Sequence[float]], tuple[float, float]],
     bounds: tuple[float, float, float, float], grid_label_pt: float,
+    grid_stations: dict[str, list[float]], leader_lane_mm: float,
 ) -> tuple[bool, bool]:
     geometry = snapshot.get("architecture_geometry") or {}
     ancillary = geometry.get("ancillary_geometry") or {}
@@ -146,9 +147,10 @@ def _draw_overview_references(
             bubble = (end[0], end[1] + 2.8 * mm)
         elif axis == "Y" and min_y <= position <= max_y:
             start, end = project((min_x, position)), project((max_x, position))
-            bubble = (start[0] - 4.0 * mm, start[1])
+            bubble = (start[0] - (4.0 + leader_lane_mm) * mm, start[1])
         else:
             continue
+        grid_stations[axis].append(start[0] if axis == "X" else start[1])
         canvas.setDash([3.0 * mm, 1.25 * mm, .55 * mm, 1.25 * mm])
         canvas.line(*start, *end)
         canvas.setDash()
@@ -315,6 +317,34 @@ class RoofPlanGenerator(BaseGenerator):
             if coverage_sheets:
                 source_data_contract["storey_coverage"] = coverage_sheets
 
+        spec = input_data.spec_json
+        if spec.get("roof_review_version") == 1:
+            from app.services.calculators import hip_roof_frame
+            from app.services.calculators.roof_draft_design import verify_roof_purlin_check
+            from app.services.calculators.roof_drainage_draft import without_verified_eave_drainage
+
+            frozen_geometry = spec["architecture_geometry"]
+            without_verified_eave_drainage(frozen_geometry)
+            civil_v2 = (input_data.calc_results.get("civil") or {}).get("civil_v2")
+            verified_purlin = verify_roof_purlin_check(civil_v2, frozen_geometry) if civil_v2 is not None else None
+            sheets = []
+            for source_roof in frozen_geometry["ancillary_geometry"]["roof_planes"]:
+                design = source_roof["properties"].get("draft_design")
+                plane_purlins: list[dict[str, Any]] = []
+                if spec.get("hip_roof_framing"):
+                    design = hip_roof_frame.read(spec)
+                if design and verified_purlin is not None:
+                    plane_purlins = [row for row in verified_purlin["checks"]
+                                     if row["roof_plane_id"] == str(source_roof["id"])]
+                if design:
+                    sheets.append(
+                        self._draw_frame_review(
+                            c, page_size, audit_tag, input_data, source_roof, design,
+                            purlin_checks=plane_purlins,
+                        )
+                    )
+            if sheets:
+                source_data_contract["roof_review"] = sheets
         page_count = c.getPageNumber()
         c.save()
         buf.seek(0)
@@ -336,6 +366,206 @@ class RoofPlanGenerator(BaseGenerator):
                 "source_data_contract": source_data_contract,
             },
         )
+
+    def _draw_frame_review(
+        self, c: pdf_canvas.Canvas, page_size: tuple[float, float], audit_tag: str,
+        data: GeneratorInput, roof: dict[str, Any], frame: dict[str, Any],
+        *, purlin_checks: Sequence[dict[str, Any]] = (),
+    ) -> dict[str, Any]:
+        from collections import defaultdict
+
+        props = roof["properties"]
+        solved = props["solved_geometry"]
+        positions = solved["boundary_mm"]
+        x0, x1 = min(p[0] for p in positions), max(p[0] for p in positions)
+        y0, y1 = min(p[1] for p in positions), max(p[1] for p in positions)
+        orientation = "portrait" if page_size[1] > page_size[0] else "landscape"
+        w, h, _, _ = adaptive_sheet_viewport_mm("A3", orientation)
+        scale = select_plan_drawing_scale(
+            (x0, y0, x1, y1), viewport_width_mm=w - 20, viewport_height_mm=h - 46,
+        )
+        c.showPage()
+        plan, panel, typo = draw_go_eng_hybrid_sheet_chrome(
+            c, *page_size, project_name=data.project_name, project_code=data.project_code,
+            drawing_title_th="ผังแนวโครงหลังคาและจุดตรวจ", drawing_title_en="ROOF FRAMING REVIEW",
+            scale_text=f"1:{scale}", sheet_no=f"A7/{c.getPageNumber()}",
+            sheet_tag="A3P" if orientation == "portrait" else "A3L", short_ref=short_audit_ref(audit_tag),
+            status_text="PRELIMINARY / REVIEW",
+        )
+        left, bottom, width, height = plan
+
+        def project(p: Sequence[float]) -> tuple[float, float]:
+            return (left + width / 2 + (p[0] - (x0+x1)/2) * mm / scale,
+                    bottom + height / 2 + (p[1] - (y0+y1)/2) * mm / scale)
+
+        c.saveState()
+        c.setStrokeColorRGB(.46, .53, .57)
+        c.setLineWidth(.20*mm)
+        c.setDash(3, 2)
+        for a, b in zip(positions, positions[1:] + positions[:1]):
+            c.line(*project(a), *project(b))
+        c.setDash()
+        groups: dict[tuple[str, str, int], list[float]] = defaultdict(list)
+        for part in frame["members"]:
+            groups[part["role"], part["section"], part["plies"]].append(part["length_mm"])
+        for member in sorted(frame["members"], key=lambda m: "purlin" not in m["role"]):
+            role = member["role"]
+            purlin = "purlin" in role
+            rafter = "rafter" in role
+            c.setStrokeColorRGB(*((.32, .56, .62) if purlin else (.09, .22, .34) if rafter else (.69, .32, .12)))
+            c.setLineWidth((.18 if purlin else .32 if rafter else .55)*mm)
+            a, b = member["axis_mm"]
+            c.line(*project(a), *project(b))
+        c.setStrokeColorRGB(.42, .18, .5)
+        c.setLineWidth(.35*mm)
+        grid = frame.get("upper_grid_mm") or [
+            (col["id"], col["x_mm"], col["y_mm"]) for col in frame.get("columns", [])
+        ]
+        for _, x, y in grid:
+            if x0 <= x <= x1 and y0 <= y <= y1:
+                c.circle(*project((x, y)), 1.35*mm, stroke=1, fill=0)
+        # Dimension the projected eave envelope. Keep the scale bar external to the axes.
+        west, south = project((x0, y0))
+        _, north = project((x1, y1))
+        c.setFont(_font(), typo.min_label)
+        c.setLineWidth(.18*mm)
+        c.setStrokeGray(.25)
+        c.setFillGray(.16)
+        for tx, ty, rotation, length in ((west, north+6*mm, 0, x1-x0), (west-6*mm, south, 90, y1-y0)):
+            c.saveState()
+            c.translate(tx, ty)
+            c.rotate(rotation)
+            span = length * mm / scale
+            c.line(0, 0, span, 0)
+            for x in (0., span):
+                c.line(x, -5*mm, x, 1.5*mm)
+                c.line(x-mm, -mm, x+mm, mm)
+            c.drawCentredString(span/2, 1.5*mm, f"{length:,.0f} mm")
+            c.restoreState()
+        bar = 1000*mm/scale
+        for index in range(3):
+            c.rect(left+width-3*bar+index*bar, bottom+6*mm, bar, 1.8*mm, stroke=1, fill=index % 2)
+        c.drawRightString(left + width, bottom + 10*mm, "0    /    3 m")
+        digest = frame.get("sha256") or frame["checksum"]
+        c.setFillColorRGB(.09, .22, .34)
+        c.setFont(_font(True), typo.body)
+        c.drawString(left, bottom + height - 7*mm,
+                     f'{solved["roof_family"].upper()}   /   {len(frame["members"])} AXES   /   {frame["steel_kg"]:.1f} kg')
+        c.setFont(_font(), typo.min_label)
+        c.drawString(left, bottom + height - 14*mm, f'SOURCE   {digest[:16]}   /   {x1-x0:.0f} x {y1-y0:.0f} mm')
+        c.drawString(left, bottom + 12*mm, "BLUE   Purlins     NAVY   Rafters     OCHRE   Carriers")
+        c.drawString(left, bottom + 5*mm, "PRELIMINARY   /   Confirm restraints, connections and load paths")
+        c.restoreState()
+        px, py, pw, ph = panel
+        basis = frame["basis"]
+        use = max(max(row["utilization"].values()) for row in frame["checks"])
+        notes = ["Axis count / plies x section / net steel length"]
+        for (role, section, plies), lengths in sorted(groups.items()):
+            notes.append(f'{role.replace("_", " ")}  /  {len(lengths)}  /  {plies}x {section}  /  '
+                         f'{math.fsum(lengths)*plies/1000:.2f} m')
+        notes.append("Violet circles indicate column grid only")
+        if frame.get("faces"):
+            loads = basis["gravity_defaults_kn_m2"]
+            notes.extend(["Primary carriers pending analysis",
+                          f'Cover {loads["covering_dead"]:g} kPa on slope',
+                          f'Equipment {loads["permanent_equipment"]:g} / live {loads["ordinary_roof_live"]:g} kPa on plan'])
+            notes.append("Face / rafter spacing in plan / purlin pitch on slope")
+            for face in frame["faces"]:
+                notes.append(f'{face["face"]}   /   {face["spacing_mm"]:.1f} mm   /   {face["pitch_mm"]:.1f} mm')
+        for pchk in purlin_checks:
+            notes.append(
+                f'{pchk["role"].replace("_", " ")}  /  {pchk["section_name"]} '
+                f'Fy {pchk["material"]["fy_mpa"]:g} MPa  /  '
+                f'span {pchk["support_span_mm"]:.3f} / L {pchk["checked_length_mm"]:.3f} mm  /  '
+                f'u {pchk["governing_utilization"]:.4f}'
+            )
+        notes.extend([f'Screened members  /  max ratio {use:.3f}',
+                      "Check section strength and deflection" if not all(r["passes"] for r in frame["checks"])
+                      else "Section screen only", f'Assumed uplift {basis["wind_uplift_kpa"]:.2f} kPa'])
+        draw_go_eng_panel_notes(c, px, py+ph, pw, section_title="MEMBERS", notes=notes, typo=typo, min_y=py)
+        plan_page = c.getPageNumber()
+        c.showPage()
+        plan, panel, typo = draw_go_eng_hybrid_sheet_chrome(
+            c, *page_size, project_name=data.project_name, project_code=data.project_code,
+            drawing_title_th="แรงยกและน้ำฝนรายผืน", drawing_title_en="UPLIFT AND RUNOFF REVIEW",
+            scale_text="NTS", sheet_no=f"A7/{c.getPageNumber()}",
+            sheet_tag="A3P" if orientation == "portrait" else "A3L", short_ref=short_audit_ref(audit_tag),
+            status_text="PRELIMINARY / REVIEW",
+        )
+        px, py, pw, ph = panel
+        source = props["drainage_hydraulics"]
+        intensity = source["rainfall_intensity_mm_h"]
+        coeff = source["runoff_coeff"]
+        capacities = {r["outlet_id"]: r["capacity_lpm"] for r in source["outlet_capacities"]}
+        face_area = {r["id"]: r["plan_area_m2"] for r in solved["faces"]}
+        rain: list[list[str]] = []
+        for path in props["drainage_layout"]["flow_paths"]:
+            outlet = path["outlet_id"]
+            area = face_area[path["roof_face_id"]]
+            rain.append([outlet, f"{area:.2f}", f"{area * coeff * intensity / 60:.2f}",
+                         f"{area * coeff * 200 / 60:.2f}", f"{capacities[outlet]:.2f}"])
+        uplift: list[list[str]] = []
+        for check in frame["checks"]:
+            reactions = check.get("support_reactions_kn", {}).get("0.9D-1.6Wu")
+            if reactions:
+                uplift.append([check["role"].replace("_", " "), check["section"],
+                               f'{check["length_mm"]:.0f}', *[f"{v:.3f}" for v in reactions]])
+        left, bottom, width, height = plan
+        y = bottom + height - 9*mm
+        c.saveState()
+        c.setFont(_font(True), typo.body)
+        c.setFillColorRGB(.09, .22, .34)
+        c.drawString(left, y, f'{solved["roof_family"].upper()}   /   SOURCE   {digest[:16]}')
+        y -= 15*mm
+        for title, labels, values in (
+            ("01    NORMAL REACTIONS    /    0.9D - 1.6Wu",
+             ["Member", "Section", "L mm", "A kN", "B kN"], uplift),
+            ("02    RUNOFF    /    LITRES PER MINUTE",
+             ["Outlet", "Plan m2", f"{intensity:g} mm/h", "200 mm/h", "Inlet cap."], rain),
+        ):
+            c.setFillColorRGB(.09, .22, .34)
+            c.setFont(_font(True), typo.body)
+            c.drawString(left, y, title)
+            y -= 10*mm
+            for index, line in enumerate([labels, *values]):
+                if y < bottom + 4*mm:
+                    raise ValueError("A7 reaction schedule exceeds printable area")
+                c.setFillColorRGB(*((.09, .22, .34) if index == 0 else (.92, .95, .96) if index % 2 else (1., 1., 1.)))
+                c.rect(left, y - 2.5*mm, width, 8.5*mm, fill=1, stroke=0)
+                c.setFillGray(1 if index == 0 else .10)
+                c.setFont(_font(index == 0), typo.min_label)
+                for fraction, value in zip((.015, .31, .56, .70, .85), line, strict=True):
+                    c.drawString(left + fraction*width, y, value)
+                y -= 8.5*mm
+            y -= 10*mm
+        c.restoreState()
+        seat_notes = [
+            f'{seat["kind"].replace("_", " ")} at {seat["row_mm"]:.0f} mm  /  '
+            f'{seat["line_reaction_kn_m"]["0.9D-1.6Wu"]:.3f} kN/m'
+            for seat in frame.get("seats", ()) if "line_reaction_kn_m" in seat
+        ]
+        for row in frame["checks"]:
+            if "line_load_kn_m" in row:
+                from app.services.calculators.civil_v2.cz_purlin_dsm import PURLIN_CATALOG
+
+                own = row["plies"] * PURLIN_CATALOG[row["section"]].weight_kg_m * 9.80665e-3
+                reaction = (row["line_load_kn_m"]["0.9D-1.6Wu"] + .9 * own) * row["length_mm"] / 2000
+                seat_notes.append(f'{row["role"].replace("_", " ")}  /  {reaction:.3f} kN per end, simple span')
+        draw_go_eng_panel_notes(
+            c, px, py+ph, pw, section_title="DESIGN BASIS",
+            notes=[f'Assumed wind uplift {basis["wind_uplift_kpa"]:.2f} kPa',
+                   "Negative values indicate uplift at the screened supports.", *seat_notes,
+                   "Reactions exclude unanalysed joints. Anchor selection pending site wind and substrate.",
+                   f"Q = C i A / 60   C = {coeff:g}", f"Draft rainfall {intensity:g} mm/h. 200 mm/h sensitivity only.",
+                   "Inlet capacity excludes downstream limits. Verify local rain, overflow and receiving drain."],
+            typo=typo, min_y=py,
+        )
+        return {
+            "roof_plane_id": roof["id"], "sha256": digest, "scale": scale, "frame_page": plan_page,
+            "review_page": c.getPageNumber(), "runoff_lpm": rain, "normal_reactions_kn": uplift,
+            "support_notes": seat_notes,
+            **({"purlin_checks": list(purlin_checks)} if purlin_checks else {}),
+        }
 
     def _draw_storey_coverage_page(
         self, c: pdf_canvas.Canvas, page_size: tuple[float, float],
@@ -693,12 +923,19 @@ class RoofPlanGenerator(BaseGenerator):
             if roof_covering_recipe(roof.material) is not None
         ))
         bottom_margin_mm = 24 + 5 * len(covering_legend)
+        layouts = [validate_roof_drainage_layout(roof_drainage_layout_source(roof)) for roof, _ in roofs]
+        # Keep the vertical leader between the verge and the left grid heads.
+        # The upper leader also needs space beyond the top row of bubbles.
+        outlet_keys = any(layout is not None and len(layout.outlets) == 6 and model["roof_family"] == "hip"
+                          for (_, model), layout in zip(roofs, layouts, strict=True))
+        leader_lane_mm = 2.0 if outlet_keys else 0.0
+        top_margin_mm = 11.0 if outlet_keys else 5.0
         fits = []
         for plan_ratio in (.56, .70):
             plan_w, plan_h, _, _ = adaptive_sheet_viewport_mm("A3", orientation, plan_width_ratio=plan_ratio)
             fit = next((value for value in PLAN_DRAWING_SCALES
-                        if (max_x - min_x) / value <= plan_w - 20
-                        and (max_y - min_y) / value <= plan_h - bottom_margin_mm - 5), None)
+                        if (max_x - min_x) / value <= plan_w - 20 - leader_lane_mm
+                        and (max_y - min_y) / value <= plan_h - bottom_margin_mm - top_margin_mm), None)
             if fit is not None:
                 fits.append((fit, plan_ratio))
         if not fits:
@@ -717,16 +954,18 @@ class RoofPlanGenerator(BaseGenerator):
             plan_width_ratio=plan_ratio,
         )
         plan_x, plan_y, plan_w_pt, plan_h_pt = plan
-        left, right = plan_x + 12 * mm, plan_x + plan_w_pt - 8 * mm
-        bottom, top = plan_y + bottom_margin_mm * mm, plan_y + plan_h_pt - 5 * mm
+        left, right = plan_x + (12 + leader_lane_mm) * mm, plan_x + plan_w_pt - 8 * mm
+        bottom, top = plan_y + bottom_margin_mm * mm, plan_y + plan_h_pt - top_margin_mm * mm
         origin_x = left + ((right-left)-(max_x-min_x)/scale*mm)/2
         origin_y = bottom + ((top-bottom)-(max_y-min_y)/scale*mm)/2
 
         def project(point: Sequence[float]) -> tuple[float, float]:
             return origin_x+(point[0]-min_x)/scale*mm, origin_y+(point[1]-min_y)/scale*mm
 
+        grid_stations: dict[str, list[float]] = {"X": [], "Y": []}
         shows_grid, shows_walls = _draw_overview_references(
             c, input_data.spec_json, roofs, project, (min_x, min_y, max_x, max_y), typo.min_label,
+            grid_stations, leader_lane_mm,
         )
 
         c.setStrokeColorRGB(0.1, 0.1, 0.1)
@@ -736,7 +975,7 @@ class RoofPlanGenerator(BaseGenerator):
             raise ValueError("Roof plan material visibility requires unique owning roof identities")
         visibility = (roof_plan_material_visibility({str(roof.roof_plane_id): solved for roof,solved in roofs})
                       if len(roofs) > 1 else None)
-        for roof, solved in roofs:
+        for (roof, solved), drainage in zip(roofs, layouts, strict=True):
             boundary = [project(point) for point in solved["boundary_mm"]]
             path = c.beginPath()
             path.moveTo(*boundary[0])
@@ -781,7 +1020,6 @@ class RoofPlanGenerator(BaseGenerator):
                 c.setLineWidth((0.35 if key == "eaves" else 0.25)*mm)
                 for edge in solved[key]:
                     c.line(*project(edge[0]), *project(edge[1]))
-            drainage = validate_roof_drainage_layout(roof_drainage_layout_source(roof))
             if drainage is not None:
                 c.saveState()
                 c.setStrokeColorRGB(0, 0, 0)
@@ -796,9 +1034,50 @@ class RoofPlanGenerator(BaseGenerator):
                         c.drawPath(path, fill=0, stroke=1)
                 c.setDash()
                 c.setLineWidth(.25*mm)
+                falls = {face["id"]: face["fall_direction_xy"] for face in solved["faces"]}
                 for outlet in drainage.outlets:
-                    c.circle(*project(list(outlet.position_mm)), outlet.diameter_mm/2/scale*mm,
-                             fill=0, stroke=1)
+                    px, py = project(list(outlet.position_mm))
+                    c.circle(px, py, outlet.diameter_mm/2/scale*mm, fill=0, stroke=1)
+                    if len(drainage.outlets) == 6 and solved["roof_family"] == "hip":
+                        # Keep the two low outlets at a common corner on different edges.
+                        flows = [row for row in drainage.flow_paths if row.outlet_id == outlet.id]
+                        if len(flows) != 1 or outlet.id != f"DP-{flows[0].roof_face_id}":
+                            continue
+                        fx, fy = falls[flows[0].roof_face_id]
+                        gutter, = [row for row in drainage.gutters if row.id == outlet.gutter_id]
+                        gx, gy = project(list(max(gutter.points_mm, key=lambda pt: math.dist(pt, outlet.position_mm))))
+                        span = math.hypot(gx - px, gy - py)
+                        label_w = stringWidth(outlet.id, _font(bold=True), typo.min_label) + 2 * mm
+                        if span < label_w + 10 * mm:
+                            continue
+                        ux, uy = (gx - px) / span, (gy - py) / span
+                        horizontal = abs(ux) >= abs(uy)
+                        stations = grid_stations["X" if horizontal else "Y"]
+                        origin, travel = (px, ux) if horizontal else (py, uy)
+                        step = 6 * mm + label_w / 2
+                        # The grid extends into a concave corner and its head can sit
+                        # directly over a short leader. Reserve both ink and bubble.
+                        while step + label_w / 2 < span and any(
+                            abs(origin + step * travel - pos) < label_w / 2 + 3 * mm for pos in stations
+                        ):
+                            step += mm
+                        if step + label_w / 2 >= span:
+                            raise ValueError(f"A7: no clear label station on {gutter.id}")
+                        offset = (8 if fy > .9 else 2.6) * mm
+                        c.saveState()
+                        c.setStrokeColorRGB(.02, .26, .39)
+                        c.setFillColorRGB(.02, .26, .39)
+                        c.setLineWidth(.22 * mm)
+                        elbow_x, elbow_y = px + 5*ux*mm + fx*offset, py + 5*uy*mm + fy*offset
+                        c.line(px, py, elbow_x, elbow_y)
+                        tail = step - label_w / 2 - 5 * mm
+                        c.line(elbow_x, elbow_y, elbow_x + tail*ux, elbow_y + tail*uy)
+                        c.translate(px + step*ux + fx*offset, py + step*uy + fy*offset)
+                        if not horizontal:
+                            c.rotate(90)
+                        c.setFont(_font(bold=True), typo.min_label)
+                        c.drawCentredString(0, -.30*typo.min_label, outlet.id)
+                        c.restoreState()
                 c.restoreState()
             xs,ys = zip(*boundary,strict=True)
             lower_left = min(xs),min(ys)
@@ -816,7 +1095,8 @@ class RoofPlanGenerator(BaseGenerator):
             attached_on_right = attachment is not None and (
                 float(attachment["exterior_face_x_mm"]) < (min(source_x) + max(source_x)) / 2
             )
-            dimension_x = lower_right[0] + 4 * mm if attached_on_right else lower_left[0] - 8 * mm
+            dimension_x = (lower_right[0] + 4 * mm if attached_on_right
+                           else lower_left[0] - (8 + leader_lane_mm) * mm)
             c.line(dimension_x, lower_left[1], dimension_x, upper_left[1])
             for y_edge in (lower_left[1], upper_left[1]):
                 c.line(dimension_x - mm, y_edge, dimension_x + 2 * mm, y_edge)
@@ -841,6 +1121,8 @@ class RoofPlanGenerator(BaseGenerator):
         panel_x, panel_y, panel_w, panel_h = panel
         note_groups: list[tuple[str, ...]] = []
         check_groups: list[tuple[str, ...]] = []
+        rain_groups: list[tuple[str, ...]] = []
+        rain_column_break = -1
         note_size = typo.min_label
         note_leading = 5.3 * mm
 
@@ -930,7 +1212,7 @@ class RoofPlanGenerator(BaseGenerator):
         from app.services.calculators.roof_fitted_joints import frame_context
 
         bearing_sources = frame_context(composition) if composition is not None and framing_planes else {}
-        for roof, solved in roofs:
+        for (roof, solved), drainage in zip(roofs, layouts, strict=True):
             slope_deg = solved["inputs"]["slope_deg"]
             gradient = math.tan(math.radians(slope_deg)) * 100
             crest = "RIDGE EL" if solved["ridges"] else "HIGH EL"
@@ -964,7 +1246,6 @@ class RoofPlanGenerator(BaseGenerator):
                 if rate.get("code") == covering_code and rate.get("source"):
                     notes.append(f"PRELIMINARY COVERING ONLY / {rate['source']}")
                     notes.append("VERIFY FRAMING AND SOLAR LOADS WITH ENGINEER")
-            drainage = validate_roof_drainage_layout(roof_drainage_layout_source(roof))
             if drainage is not None:
                 notes.append("DRAINAGE PLAN GEOMETRY ONLY; NOT HYDRAULIC APPROVAL")
                 notes.extend(f"{outlet.id}: DIA {outlet.diameter_mm:g} mm"
@@ -981,6 +1262,12 @@ class RoofPlanGenerator(BaseGenerator):
                     f"{len(bearings)} COLUMN-HEAD BEARINGS"
                 )
                 checks.append("PRELIMINARY FRAMING; ENGINEER REVIEW REQUIRED")
+                from app.services.calculators.roof_draft_design import draft_note_lines, read_draft_design
+
+                design = read_draft_design(framing_plane)
+                if design:
+                    checks.extend(draft_note_lines(design))
+                    checks.append("PIT OUTFALL CAPACITY UNVERIFIED / SITE RAINFALL REQUIRED")
                 frame_input = framing_plane["properties"].get("frame_analysis")
                 from app.services.calculators.roof_connection_welds import (
                     connection_note_lines,
@@ -1000,6 +1287,9 @@ class RoofPlanGenerator(BaseGenerator):
                 (*roof.gaps, *solved["gaps"]), hydraulics, frame_reports.get(str(roof.roof_plane_id))
             ):
                 label = humanize_warning(gap, exact=True)
+                if (gap == "ROOF_DRAINAGE_NEEDS_ENGINEER_INPUT" and hydraulics is not None
+                        and hydraulics.conveyance is not None):
+                    label = "รางและท่อฝนเป็นแบบร่าง รอทวนฝนท้องถิ่น จุดยึด ทางล้น และกำลังรับน้ำปลายทาง"
                 if label != gap:
                     gaps.append(label)
                 # Retain the exact visible source phrase used to compare PDF with CAD.
@@ -1010,7 +1300,21 @@ class RoofPlanGenerator(BaseGenerator):
                         or hydraulics.roof_plane_id != roof.roof_plane_id):
                     raise ValueError(f"ROOF_HYDRAULIC_SOURCE:{roof.roof_plane_id}: stale PDF layout binding")
                 rating = "OUTLET AND CONVEYANCE RATINGS" if hydraulics.conveyance is not None else "OUTLET RATINGS ONLY"
-                checks.extend([f"{roof.plane_label}: {rating}", *outlet_capacity_note_lines(hydraulics)])
+                capacity_lines = [f"{roof.plane_label}: {rating}", *outlet_capacity_note_lines(hydraulics)]
+                if (len(roofs) == 1 and len(drainage.outlets) == 6 and solved["roof_family"] == "hip"
+                        and hydraulics.conveyance is not None):
+                    checks.append("SEE A7 RAINWATER SCHEDULE / RECEIVERS AND OVERFLOW REQUIRE REVIEW")
+                    gutter_grades = hydraulics.conveyance.gutter_grades
+                    first_grade = next((i for i, line in enumerate(capacity_lines)
+                                        if any(line.startswith(g.gutter_id + " TO ") for g in gutter_grades)), None)
+                    rain_width = (page_w - 42 * mm) / 2
+                    rain_groups.extend(wrap_notes(capacity_lines[:first_grade], rain_width))
+                    if first_grade is not None:
+                        rain_column_break = len(rain_groups)
+                        rain_groups.extend(wrap_notes(["GRADES / FIXINGS / OVERFLOW / PIPE LEVELS",
+                                                       *capacity_lines[first_grade:]], rain_width))
+                else:
+                    checks.extend(capacity_lines)
             # Framing and its companion checks are compared line by line with A-301.
             # Use the full-width notes sheet for a wide table, keeping the warning
             # on the plan. Drainage-only overviews can wrap in the existing panel.
@@ -1051,7 +1355,7 @@ class RoofPlanGenerator(BaseGenerator):
         for note in note_lines[:first_page_count]:
             c.drawString(panel_x, y, note.replace("\N{NO-BREAK SPACE}", " "))
             y -= note_leading
-        if first_page_count < len(note_lines):
+        if first_page_count < len(note_lines) or rain_groups:
             c.drawString(panel_x, panel_y + 2 * mm, "SOURCE NOTES CONTINUED")
 
         bar_x, bar_y, segment = plan_x, plan_y + 12 * mm, 1000 / scale * mm
@@ -1089,6 +1393,30 @@ class RoofPlanGenerator(BaseGenerator):
                          f"A7 NOTE SHEET {c.getPageNumber()} / NTS / SPEC V{input_data.spec_version} / NOT FOR CONSTRUCTION")
             c.drawString(12 * mm, 16 * mm, f"{short_audit_ref(audit_tag)} / SOURCE: {source_status}")
             start = stop
+
+        if rain_groups:
+            column = 2
+            row_index = 0
+            for index, group in enumerate(rain_groups):
+                if row_index + len(group) > capacity or (index == rain_column_break and column == 0):
+                    column += 1
+                    row_index = 0
+                if column == 2:
+                    c.showPage()
+                    self._draw_sheet_background(c, page_size)
+                    c.setFillColor(INK_PRIMARY)
+                    c.setFont(_font(bold=True), typo.section_heading)
+                    c.drawString(12 * mm, page_h - 18 * mm, "A7 RAINWATER SCHEDULE / PRELIMINARY")
+                    c.setLineWidth(.15 * mm)
+                    c.line(page_w / 2, bottom, page_w / 2, top + 3 * mm)
+                    c.setFont(_font(), note_size)
+                    c.drawString(12 * mm, 22 * mm,
+                                 f"A7 / NTS / SPEC V{input_data.spec_version} / NOT FOR CONSTRUCTION")
+                    c.drawString(12 * mm, 16 * mm, f"{short_audit_ref(audit_tag)} / SOURCE: {source_status}")
+                    column, row_index = 0, 0
+                for line in group:
+                    c.drawString(12 * mm + column * page_w / 2, top - row_index * note_leading, line)
+                    row_index += 1
 
     def _draw_slope_arrow(
         self,

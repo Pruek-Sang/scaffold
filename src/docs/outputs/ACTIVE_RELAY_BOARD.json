@@ -1,14 +1,13 @@
 {
   "schema": "scaffold.multi_agent_relay_board/2",
-  "updated_at_ict": "2026-12-18T13:49:57+07:00",
+  "updated_at_ict": "2026-12-20T15:49:05+07:00",
   "regression_checks": {
-    "provider": "CircleCI",
+    "provider": "GitHub Actions",
     "fast": "every_push",
-    "before_closing": "import_successful_main_circleci_full_receipt_for_tested_tree",
-    "push_command": "python scratch/ci/ticket_gate.py push",
+    "before_closing": "successful_main_full_round_receipt_for_tested_tree_run_attempt",
     "production": "explicit_main_request_after_master_red_ledger",
-    "handoff": "SCAFFOLD_CIRCLECI_REGRESSION_HANDOFF.md",
-    "test_execution": "CircleCI_only",
+    "handoff": "scratch/ci/github/README.md",
+    "test_execution": "GitHub_hosted_Linux_only",
     "fast_groups": 4,
     "full_round_groups": 4,
     "local_tests": false,
@@ -22,13 +21,10 @@
     ],
     "cloud_build": false,
     "historical_prior_code_commit": "e27c09fd",
-    "verified_full_source": "81aaef7ddad5e9a9e61e48c3c60fd64f4252162b",
-    "verified_closure": "d178d74b4c48d91b2efd27300153bcbaf9035ee9",
-    "active_config": ".circleci/config.yml",
+    "active_config": ".github/workflows/scaffold.yml",
     "status_tools": [
-      "CircleCI CLI",
-      "GitHub commit status",
-      "CircleCI workflow artifacts"
+      "GitHub Actions",
+      "GitHub CLI"
     ],
     "browser_required": false,
     "local_lint": false,
@@ -57,19 +53,19 @@
     },
     "full_request": {
       "branch": "main",
-      "parameter": "force_full_run",
-      "alternative_subject": "ci: request isolated Full and ROUND on main",
-      "use_one_trigger_only": true,
-      "deploy_production": false,
-      "run_onprod_livetest": false
+      "event": "workflow_dispatch",
+      "mode": "full",
+      "deploy_production": false
     },
-    "receipt_artifact": "master-red-ledger/full-receipt.json",
+    "receipt_artifact": "full-receipt-<attempt>",
     "disallow": [
       "unproven_Z_zero",
       "symbolic_route_as_built_length",
       "CI_as_visual_approval",
       "cross_run_evidence_rebinding"
-    ]
+    ],
+    "historical_circleci_verified_full_source": "81aaef7ddad5e9a9e61e48c3c60fd64f4252162b",
+    "historical_circleci_verified_closure": "d178d74b4c48d91b2efd27300153bcbaf9035ee9"
   },
   "system_refactor": {
     "status": "IN_PROGRESS",
@@ -1751,8 +1747,349 @@
     }
   ],
   "owner_handoff": {
-    "updated_at_ict": "2026-12-18T13:49:57+07:00",
+    "updated_at_ict": "2026-12-19T18:32:00+07:00",
     "developer_assignment": {
+      "owner": "Codex",
+      "interim": {
+        "commit": "a5b79a72",
+        "push": 50462952221,
+        "pull_request": 50462956319,
+        "attempt": 1,
+        "result": "BLOCKED",
+        "open": ["A3 roof sheet overflow", "backend static errors", "contradictory scorecard fixture"],
+        "muji_per_run": {"left_points": 156, "right_points": 152, "axes": 28, "pairs": 378, "subtotal_thb": 184767.05, "pending": [36, 4]}
+      },
+      "pr": 157,
+      "workspace": "S:/Linux_Work/scaffold_relay",
+      "branch": "relay/muji-close",
+      "remote_branch": "claude/project-thread-g50die",
+      "scope": "MUJI A-D / v2 plus HIP two-storey sanitary and BOQ by owner instruction 19 Dec 2026",
+      "acceptance": [
+        "SC-1F-MUJI left and right V1 V2 V3"
+      ],
+      "regression": [
+        "SC-2F-HIP left and right V1 V2 V3"
+      ],
+      "sequence": [
+        "HIP sanitary and BOQ now, preserve MUJI",
+        "C3 #153",
+        "06b if measured clashes",
+        "D2 #154",
+        "D1 #152",
+        "A3/B1/C1/C2",
+        "A1/D3/D4",
+        "D5",
+        "E1/E2",
+        "KAZE"
+      ],
+      "status": "IN_PROGRESS",
+      "d5": "BLOCKED",
+      "review_required": true,
+      "red": {
+        "sha": "257b06529486dda5de769667df01431f4725ebf2",
+        "run": 50457923678,
+        "attempt": 1,
+        "failed_tests": 10,
+        "muji_missing_z": 570
+      },
+      "prior_candidates": [
+        {"sha": "16d1c1d2997f9fafab06651a91db2b3a37e6c7b2", "run": 50461717818, "attempt": 1, "status": "CANCELLED"},
+        {"sha": "cd06266899340fb5ca9e6018d0722db668ad8929", "run": 50463851057, "attempt": 1,
+         "status": "BLOCKED", "findings": ["MUJI right uncovered detour", "backend type checks"]},
+        {"sha": "4c6254aaf47f006ee4f1d11583abd16ad63dda0e", "run": 50464822987, "pr_run": 50464826472,
+         "attempt": 1, "status": "BLOCKED", "findings": ["Fast 2 MUJI right V1 to V2 promotion", "fixed routes verified both hands"]},
+        {"sha": "457972af370e8c94853cbf78584b5c89e7ce04a2", "run": 50465691844, "pr_run": 50465696654,
+         "attempt": 1, "status": "BLOCKED", "findings": ["DRAWINGS: 4 elevations numbered A4-34", "MUJI right V2 held", "other 9 checks passed"]},
+        {"sha": "2aacefb91175a33c0a2115091b9b0840f8747aee", "run": 50466199545, "pr_run": 50466203922,
+         "attempt": 1, "status": "BLOCKED", "findings": ["MUJI right V2 opened", "V3 held for exchanged section identities", "A4 numbering fixed"]}
+      ],
+      "candidate": {
+        "code_commit": "d4ea4bed",
+        "test_commit": "9d82e2bf",
+        "hip_grid_separation": {"source": "4bb0b908", "target": "A7", "unit": "mm"},
+        "previous_muji_right": {"run": 50489737155, "references": 39, "pending": 40, "measured_roof_m2": 119.232678},
+        "hip_paper_source": "8b7feb8c",
+        "hip_outlet_labels": {"code": "5266bb0b", "test": "4179dd3b"},
+        "muji_roof_reference": {"code": "00d05c51", "test": "4a367809", "payable": false},
+        "hip_roof_output": {"cad": "A1 1:100", "pdf": "A7", "outlets": 6, "prior_missing_artifact_run": 50487614708},
+        "muji_references": {"code": "176b8e7d", "test": "89f7f15f", "payable": false},
+        "hip_drainage": {"code": "8785e11a", "rainfall_assumption_mm_h": 150, "receiver_capacity": "NEEDS_EVIDENCE"},
+        "manufacturer_review": {"panel_code": "88076c21", "panel_test": "ea2e0740",
+                                "equipment": "QO3-100EZ24G/SN", "family": "main_breaker", "selected": false,
+                                "pump": "WP-405R2", "catalog_point": {"head_m": 14, "flow_lpm": 54.21},
+                                "hip_required": {"head_m": 20, "flow_lpm": 71.165742}, "price": "PRICE_PENDING",
+                                "checks": "https://github.com/Pruek-Sang/scaffold/pull/157/checks"},
+        "prior_test_commit": "cc308de8",
+        "panel_tests": "3fdff55f",
+        "verified_candidate": {
+          "sha": "42704f787334a3432bc141cd0d6e8e555fd92f5a",
+          "tree": "d7e8ffeff621503c90464a315d88cb0aaf22a581",
+          "pr_test_merge": "4c94f257a6559fc9d77fbbe500905aacd1b2f51f",
+          "push": 50482179535,
+          "pull_request": 50482184113,
+          "attempt": 1,
+          "workflow": "success",
+          "passed_per_run": 1582,
+          "fast_included": 565,
+          "journey_separate": 2,
+          "runs": 12,
+          "documents": 384,
+          "viewer_images": 198,
+          "digest_matches": 198,
+          "github_artifact_hash_matches": 11,
+          "pipe_pairs": 8208,
+          "missing_z": 0,
+          "measured_clashes": 0,
+          "hip": {
+            "runs": 6,
+            "light_heights": 222,
+            "lp1_height_m": 1.5,
+            "lp1_working_zone_conflicts": 6,
+            "wall_m3_per_run": [
+              26.79945,
+              28.6332
+            ],
+            "roof_m2_per_run": 137.985684,
+            "unmeasured_per_run": 5,
+            "quantity_review_per_run": 119,
+            "pending_prices_per_run": 43,
+            "provisional_thb": 303576.8
+          },
+          "muji": {
+            "runs": 6,
+            "pending_prices_per_run": 40,
+            "provisional_thb": 184767.05,
+            "unmeasured_per_run": 4,
+            "quantity_review_per_run": 86
+          },
+          "boq_conc": "PRICE_PENDING",
+          "cad_semantic_failed": 108,
+          "cad_sheets": 132,
+          "cross_artifact": "NEEDS_EVIDENCE",
+          "visual_approved": false,
+          "engineering_approved": false,
+          "D5": "BLOCKED",
+          "E2": "BLOCKED",
+          "main_full_round": "NOT_RUN",
+          "evidence": "S:/SCAFFOLD-Tools/PR157_CODEX_20261219/50482179535/CI_STATUS.csv"
+        },
+        "aperture_fixture": "e5fe8e0e",
+        "hip_left_readback": {"commit": "667ef81d", "workflow": 50476142784, "attempt": 1,
+                             "job": 155748039317, "revisions": 3, "lights": 37, "panel_height_m": 1.5,
+                             "review_obstruction": "door_swing", "installation_verified": false,
+                             "wall_m3": [26.79945, 28.6332], "cover_m2": 137.985684,
+                             "unmeasured": 5, "review": 119, "overall_pass": false},
+        "latest_checks": "S:/SCAFFOLD-Tools/PR157_CODEX_20261219/CI_STATUS.csv",
+        "envelope": {"code": "2eef8076", "tests": ["31d5142d", "40ac2605"], "priced": false},
+        "terrace_red": {"head": "1a1cd4da", "workflow": 50474601170, "attempt": 1,
+                        "job": 155743151131, "case": "hip-left", "room": "TERR-02",
+                        "missing": ["L-C-04-1", "L-C-04-4", "L-C-04-6"]},
+        "updated_at_ict": "2026-12-20T15:49:05+07:00",
+        "scope": "MUJI and HIP both hands, CAD PDF and owner BOQ reconciliation. Claude retains 3D.",
+        "document_followup": {
+          "changes": ["fd93388c", "c5587bde", "7a91ddb3", "bf9f2ea6"],
+          "worktree": "S:/Linux_Work/scaffold_pr157_documents_20261219",
+          "base": "341557ac",
+          "phase_2": ["997d58e9", "7cc33488", "1fdabdfa", "365ec038", "243d5fcb", "1abc86c7"],
+          "checks": ["E4-TAGS", "PRICE-TOTALS", "E4 panel clearance and owner warning", "A2-SHAPES", "PIPE-ROUTES", "X3 road source"],
+          "result_url": "https://github.com/Pruek-Sang/scaffold/pull/157/checks",
+          "handoff": "S:/SCAFFOLD-Tools/PR157_CODEX_20261219/NON3D_HANDOFF.md",
+          "last_non3d_review": {
+            "commit": "65d59c23c6caaf6ec2e1321659cf06d5e4c6e4a3",
+            "tree": "825ec3eaed329d68155ec7b435cf3b22a1280239",
+            "push": 50501632780, "pr": 50501637163, "attempt": 1,
+            "revisions": 12, "pdf": 228, "xlsx": 120, "priced_only_thb": {"muji": 184767.05, "hip": 303576.80},
+            "wall_review_per_revision": {"muji-left": 8, "muji-right": 6, "hip-left": 14, "hip-right": 15},
+            "open_drawings_per_swap": {"muji": 7, "hip": 10},
+            "workflow_failure": "viewer-evidence", "overall_pass": false,
+            "index": "S:/SCAFFOLD-Tools/PR157_CODEX_20261219/50501632780/INDEX.html"
+          },
+          "summary_alignment": ["90dccc7e", "9ec4dc48"],
+          "fy2570_integration": {
+            "code": "028ae846",
+            "tests": ["89632c31", "ce797233", "aed68f98"],
+            "fix": "3ba39882",
+            "gate": "PRICE-PUBLIC",
+            "scope": "new fixed-frame-1217-v1 MUJI + HIP only",
+            "status": "SCOPED_PASS_WORKFLOW_BLOCKED",
+            "payable": false,
+            "book_id": "02630ff2-6992-5e5c-802c-174b0eb9c21d",
+            "db_readback": 70,
+            "db_old_rates_unchanged": 4575,
+            "origin": "database or hash-pinned bundled copy only for an absent book",
+            "outputs": [
+              "BOQ review",
+              "BOQ-ARCH",
+              "OWNER-SUMMARY"
+            ],
+            "receipt": {
+              "head": "3ba39882612d70434427076592d2e0fa691eac1f",
+              "merge_ref": "2dc3c69697612b4bcc52ce453d65b0d7fb757207",
+              "tree": "9d67bde9cdf6bffa44a392870517740cbfc7d6d0",
+              "attempt": 1,
+              "push": 50519184808,
+              "pr": 50519191677,
+              "conclusions": {
+                "push": "failure",
+                "pull_request": "cancelled"
+              },
+              "viewer": {
+                "push": "failure",
+                "pull_request": "cancelled"
+              },
+              "fast_cases": 569,
+              "journey_cases": 2,
+              "vitest": 230,
+              "browser": 18,
+              "sql_replay": "PASS",
+              "issued_rate_origin": "bundled",
+              "excel_vs_neon_readback": 840,
+              "public_match_rows": 330,
+              "pending_rows": 498,
+              "pending_per_case": {
+                "muji": 40,
+                "hip": 43
+              },
+              "priced_only_with_vat_thb": {
+                "muji": 195274.54,
+                "hip": 320246.38
+              },
+              "revisions": 12,
+              "pdf": 228,
+              "xlsx": 120,
+              "cad_companion_pages": 480,
+              "cad_companion_sources": 144,
+              "sheet_open": 102,
+              "sheet_total": 132,
+              "construction_release": false,
+              "live_app_verified": false,
+              "evidence": "S:/SCAFFOLD-Tools/PR157_CODEX_20261219/50519191677/INDEX.html"
+            },
+            "drawing_baseline": {
+              "run": 50507244115,
+              "revisions": 12,
+              "sheets": 132,
+              "failed": 102,
+              "muji_per_revision": "7/10 open",
+              "hip_per_revision": "10/12 open",
+              "details": "S:\\SCAFFOLD-Tools\\PR157_CODEX_20261219\\50507244115\\DRAWING_SOURCES.html"
+            }
+          },
+          "hip_cad_followup": {"head": "df35bb588b5a58304bb64ef8160e4e3bd89ab968", "push": 50531463848, "pr": 50531472166, "status": "A9AD5478_FAST_AND_LEDGER_PASS_D2_D5_E2_OPEN", "engineer_approved": false, "construction_release": false, "attempt": 1, "merge_ref": "9a4a3758f85a2af8961afc819bde4aabb568f8f2", "source_sha256": "5dc609efdd722fe724ac0fef59a55a4690a2ec1d15105e2c6a924d2a5618e30e", "ledger_at_df35bb58": "failure", "registration_fix": "ce101628", "fast_pr_tests": 569, "fast_groups": {"push": 4, "pr": 4}, "viewer": {"pr": "success", "push": "success"}, "full_round": false, "cases": 12, "pdf": 228, "xlsx": 120, "source_sheet_instances": {"old": 102, "open": 84, "total": 132, "muji_per_case": 7, "hip_per_case": 7}, "hip": {"ceiling_finish": 17, "exposed": 2, "brief_shortfalls": 5, "default_shortfalls": 12, "opening_sections": 26, "light_sources": 37, "circuits": 21, "lp1_moved": false}, "muji_light_evidence": {"with_cad_ref": 90, "with_coordination_ref": 0, "matching_height": 90}, "waiting_per_case": {"muji": 40, "hip": 60}, "critical": "Civil V2 purlin profile differs from A7. Reconcile actual axes and reactions before structural acceptance.", "findings": "src/docs/outputs/PR157_CAD_ROOT_CAUSES_20261220.md", "evidence": "S:/SCAFFOLD-Tools/PR157_CODEX_20261219/50531472166/RCA.html", "checked_at_ict": "2026-12-20T15:49:05+07:00", "rerun": {"head": "a9ad547801f29f2aa92a57c7e528610db39e55ca", "push": 50535285726, "pr": 50535290444, "attempt": 1, "conclusion": "success", "master_red_ledger": "success"}, "handoff": "src/docs/outputs/PR157_NON3D_HANDOFF_20261220.md", "review_topics": {"open": 19, "resolved": 1, "new": [15, 16, 17, 18, 19, 20]}, "cross_systems": {"matched_workbook_circuits": 198, "hip_c13_floor_mismatch_cases": 6, "hip_c13_wire_conduit_thb_to_review": 744.89, "points_to_trace_per_house": {"muji": 61, "hip": 116}, "storage_l_per_house": {"muji": 1000, "hip": 1500}, "opening_plan_rows": 360, "overhead_rc_min_gap_mm_hip_ground": 50}},
+          "status_at_commit": "A9AD5478_FAST_AND_LEDGER_PASS_D2_D5_E2_OPEN",
+          "installation_verified": false,
+          "engineering_release": false
+        },
+        "results_url": "https://github.com/Pruek-Sang/scaffold/pull/157/checks",
+        "last_sanitary_receipt": {
+          "sha": "5b5283c6f008941927303846d2ecdbe54da1be25",
+          "tree": "0d863f2fd0a60a41bad3080eaccbb5902f0d8ad2",
+          "run": 50471277026,
+          "pr_run": 50471281681,
+          "attempt": 1,
+          "push": "success",
+          "pr": "cancelled_fast_3_35m_timeout",
+          "fast": 563,
+          "journey": 2,
+          "versions": 12,
+          "documents": 384,
+          "images": 198,
+          "pairs": 8208,
+          "missing_z": 0,
+          "measured_clashes": 0,
+          "semantic_sheet_failures": 108,
+          "sheets": 132,
+          "per_revision": {
+            "hip": {
+              "axes": 45,
+              "points": 216,
+              "pairs": 990,
+              "metres": [
+                145.496,
+                140.664
+              ],
+              "penetrations": 33,
+              "provisional_thb": 303576.8,
+              "priced": 79,
+              "price_pending": 43,
+              "reference_only": 41,
+              "unmeasured": 84,
+              "needs_quantity_review": 116
+            },
+            "muji": {
+              "axes": 28,
+              "points": [
+                147,
+                145
+              ],
+              "pairs": 378,
+              "metres": [
+                97.04,
+                99.356
+              ],
+              "penetrations": 37,
+              "provisional_thb": 184767.05,
+              "priced": 51,
+              "price_pending": 40,
+              "reference_only": 21,
+              "unmeasured": 4,
+              "needs_quantity_review": 86
+            }
+          },
+          "report": "S:/SCAFFOLD-Tools/PR157_CODEX_20261219/50471277026/CASE_SUMMARY.csv"
+        },
+        "historical_muji_commit": "9cfbcf0c",
+        "historical_handoff_ict": "2026-12-19T15:50:47+07:00",
+        "historical_head_at_handoff": "7edc1ee13c840124ac338777169b75e51b3ab533",
+        "historical_handoff_tree": "6568e100b17225567dd9ea328f78a2590de7946a",
+        "historical_checks_at_handoff": {
+          "push": 50466990720,
+          "pull_request": 50466996201,
+          "attempt": 1,
+          "passed_both": ["verify-source", "backend-lint-and-fast-tests", "frontend-verify-and-build"],
+          "in_progress": ["fast-regression (0-3)", "room-swap-journey", "gateway-docker-and-ephemeral-audit"],
+          "awaiting": ["viewer-evidence", "overall verdict"],
+          "D5": "BLOCKED",
+          "job_snapshot": "S:/SCAFFOLD-Tools/PR157_CODEX_20261219/CI_STATUS.csv"
+        },
+        "section_identity": "A-A / B-B -> A3-01 / A3-02 in PDF and CAD",
+        "sanitary_documents": "A-12 measured projections and PIPE-LAYOUT centreline sum vs BOQ-SAN",
+        "status": "PENDING_VERIFICATION",
+        "checks": "https://github.com/Pruek-Sang/scaffold/pull/157/checks",
+        "preliminary_exception": "development or test only, fixed pilots with disclosed existing gaps",
+        "elevation_identity": "MUJI ELEV-SOUTH/NORTH/WEST/EAST -> A4-01/02/03/04",
+        "evidence": "S:/SCAFFOLD-Tools/PR157_CODEX_20261219/REVIEW_PACKET.md",
+        "handoff": "S:/SCAFFOLD-Tools/PR157_CODEX_20261219/HANDOFF.md",
+        "hip": {
+          "code_commit": "d4ea4bed",
+          "panel_obstruction": "fa491873",
+          "terrace": "ee6c251c",
+          "lighting_levels": "1eedb9d7",
+          "quantity_review": "dd0e39b1",
+          "mirrored_route_comparison": "5b5283c6",
+          "routes": "b69607e5",
+          "stack_order": "d34da07d",
+          "fitting_clearance": "3dfe1d99",
+          "left_base_only": {"run":"dbcfaccf-912d-4a59-a072-25b376a93523","push":50470551764,"pairs":990,"clashes":0,"penetrations":33,"right_blocked":true},
+          "price": "c8043565",
+          "plans": "9a043dae",
+          "prior_push_verdict": "7edc1ee1 viewer passed, Fast inventory rejected 86 unregistered additions",
+          "hip_red": {"head":"f448d7be","push":50469900601,"left":"SOIL-06","right":"DRAIN-07","obstacle":"VENT-RISER-F01-F02","action":"reserve fixed stacks before upper branches"},
+          "status": "TECHNICAL_SCOPED_PASS",
+          "before": "7edc1ee1",
+          "before_missing_z_per_revision": {
+            "left": 151,
+            "right": 150
+          },
+          "schematic_per_revision": 3,
+          "required_cases": 6,
+          "retain_muji_cases": 6,
+          "D5": "BLOCKED"
+        }
+      },
+      "instructions": "src/docs/outputs/ACTIVE_RELAY_BOARD.md#pr157"
+    },
+    "historical_assignment_20261218": {
       "instructions": "src/docs/outputs/muji-relay/TICKET_CLOSEOUT.md",
       "start": "CP1/r03",
       "first_case": "SC-1F-MUJI-left",
@@ -1760,7 +2097,7 @@
       "review_required": true,
       "code_baseline": "962e510c55a6bd9ee2fa565cd5eaf135c801f730"
     },
-    "scope": "RF05_OPEN_REFERENCE_INPUT_138_LEAN_AND_CI_COMPLETE",
+    "scope": "PR157_MUJI_A_D_HIP_E1_IN_PROGRESS",
     "implementation_review": {
       "updated_at_ict": "2026-12-18T13:35:35+07:00",
       "scope": "MUJI · CP0–CP13",

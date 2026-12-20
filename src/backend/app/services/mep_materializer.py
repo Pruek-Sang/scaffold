@@ -145,6 +145,9 @@ def _grade_review(segment: SanitarySegment, points: list[dict[str, float]], basi
         return "not_applicable"
     if len(points) < 2 or not any("z_m" in p for p in points):
         return "needs_elevations"
+    if segment.is_interfloor_riser and segment.system_class == "soil" and basis == "source_xyz_centerline":
+        return "vertical" if all(a["x_m"] == b["x_m"] and a["y_m"] == b["y_m"] and a["z_m"] > b["z_m"]
+                                 for a, b in zip(points, points[1:])) else "needs_geometry"
     if segment.direction_label.strip().casefold() not in {"toward stack", "toward main stack", "toward septic/tank"}:
         return "needs_direction"
     required = _slope_percent(segment.slope_label)
@@ -316,6 +319,10 @@ async def read_electrical_coordination(db: AsyncSession, design_run_id: uuid.UUI
         "host_wall_id": str(device.host_wall_segment_id) if device.host_wall_segment_id else None,
         "inward_normal_xy": device.properties.get("wall_inward_normal_xy"),
         "controlled_device_ids": device.properties.get("controlled_device_ids", []),
+        **{key: device.properties[key] for key in ("provision_status", "provision_reason") if key in device.properties},
+        **({"mounting_height_source": device.properties["mounting_height_source"]}
+           if isinstance(device.properties.get("mounting_height_source"), dict)
+           and device.properties["mounting_height_source"].get("basis") == "scaffold.hip_light_coordination/1" else {}),
     } for device, circuit in result.all()]
 
 
@@ -445,6 +452,27 @@ async def _materialize_mep_results(
             }
 
     service_panel = electrical.get("service_panel_placement") if isinstance(electrical, dict) else None
+    route_model = (
+        build_sanitary_route_model(generator_input) if has_sanitary_source else None
+    )
+    design_pipes = route_model is not None and bool(generator_input.spec_json.get("sanitary_route_design_version"))
+    locate_lights = generator_input.spec_json.get("hip_placement_review_version") == 1
+    terrace_faces: list[list[tuple[float, float]]] = []
+    if locate_lights or design_pipes:
+        from app.services.bim_lapin.scene_compiler import compile_bim_3d_scene
+
+        # The pipes are designed around the same bodies that the 3D model and the IFC show.
+        scene = compile_bim_3d_scene(
+            design_run_id=str(design_run.id), project_name="", project_code="",
+            spec_id=str(design_run.spec_id or ""), input_snapshot=generator_input.spec_json,
+            civil_calc=calc_results.get("civil"),
+        )
+        if locate_lights and generator_input.spec_json.get("hip_terrace_review_version") == 1:
+            terrace_faces = [
+                [(pt[0], pt[1]) for pt in plane["vertices_wcs_m"]]
+                for plane in scene.get("roof_planes") or []
+                if plane.get("id") and plane.get("normal") and len(plane.get("vertices_wcs_m") or []) >= 3
+            ]
     placement_model = build_electrical_placement_model(
         design_run_id=design_run.id,
         circuits=circuit_rows,
@@ -458,10 +486,24 @@ async def _materialize_mep_results(
         switch_mounting_height_m=wall_mounting_heights.get("lighting.switch_height"),
         ceiling_mounting_heights_m=ceiling_heights,
         service_panel_placement=service_panel,
+        hip_roof_faces=terrace_faces,
     )
-    route_model = (
-        build_sanitary_route_model(generator_input) if has_sanitary_source else None
-    )
+    if locate_lights:
+        from app.services.electrical_placement_model import with_hip_light_levels
+
+        placement_model = with_hip_light_levels(placement_model, scene, room_floors)
+    if design_pipes and route_model is not None:
+        from app.services.sanitary_route_design import VERSION as ROUTE_DESIGN_VERSION
+        from app.services.sanitary_route_design import HIP_VERSION, design_routes
+
+        pilot_code = (arch_geom.get("pilot_layout") or {}).get("archetype_id")
+        version = HIP_VERSION if pilot_code == "SC-2F-HIP" else ROUTE_DESIGN_VERSION
+        if generator_input.spec_json["sanitary_route_design_version"] != version:
+            raise ValueError("Unknown pipe route design revision")
+        if (sanitary.get("pipe_routes") or sanitary.get("route_measurements") or sanitary.get("riser_zones")
+                or (sanitary.get("route_constraints") or {}).get("wastewater_terminal")):
+            raise ValueError("A draft route cannot replace existing pipe design inputs")
+        route_model = design_routes(route_model, scene, service_panel)
     sanitary_model_hash = (
         str(route_model.to_payload()["model_hash"]) if route_model is not None else ""
     )
@@ -790,6 +832,22 @@ async def _materialize_mep_results(
             "schematic_riser_count": sum(row["length_basis"] == "schematic_riser" for row in route_measurements),
             "missing_z_count": sum(row["missing_z"] for row in route_measurements),
         }
+        if generator_input.spec_json.get("sanitary_route_design_version") and any(
+                row["missing_z"] for row in route_measurements):
+            sanitary["route_measurements"]["design_findings"] = [
+                note for note in route_model.source_notes if note.startswith("Pipe levels are not designed:")
+            ]
+        if any(s.source_ref.get("route_design") for s in route_model.segments):
+            tank, = (n for n in route_model.nodes if n.node_type == "septic_tank")
+            if (generator_input.spec_json["sanitary_route_design_version"] == ROUTE_DESIGN_VERSION
+                    and any(s.segment_id == "VENT-MAIN-01" for s in route_model.segments)):
+                vent, = (n for n in route_model.nodes if n.node_type == "vent_to_roof")
+                sanitary["route_measurements"]["designed_vent"] = {
+                    "node_id": vent.node_id, "x_m": vent.x_m, "y_m": vent.y_m,
+                }
+            sanitary["route_measurements"]["designed_terminal"] = {
+                "node_id": tank.node_id, "x_m": tank.x_m, "y_m": tank.y_m,
+            }
         if (arch_geom.get("pilot_layout") or {}).get("archetype_id") == "SC-2F-HIP":
             from app.services.pilot_stack_review import soil_riser_review
 

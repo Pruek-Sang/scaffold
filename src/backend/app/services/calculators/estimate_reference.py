@@ -138,10 +138,53 @@ def eave_comparisons(
     }
 
 
+def muji_cover_surfaces(geometry: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """Rebuild both sloping surfaces and reject ambiguous joins or missing quantity evidence."""
+    from app.services.calculators.preliminary_ceiling_catalog import _roof_overhead
+    from app.services.calculators.roof_geometry import (
+        DECLARED_MONO_SOLVER_ID, SOLVER_ID, validate_roof_edge_trim,
+    )
+
+    try:
+        anc = geometry["ancillary_geometry"]
+        planes = anc["roof_planes"]
+        if (not geometry.get("spec_id") or len(planes) != 2 or anc.get("roof_openings")
+                or {p["plane_label"] for p in planes} != {"R1", "R2-CARPORT"}
+                or len({p["floor_id"] for p in planes}) != 1 or not planes[0]["floor_id"]
+                or any(not p["id"] or p["source_spec_id"] != geometry["spec_id"] for p in planes)):
+            return {}
+        regions = _roof_overhead(geometry)
+        if len(regions) != 2 or regions[0][0].intersection(regions[1][0]).area > 1.0:
+            return {}
+        verified = {}
+        for plane, (_, model, ref) in zip(planes, regions, strict=True):
+            key = plane["id"]
+            family = "gable" if plane["plane_label"] == "R1" else "mono_pitch"
+            allowed = (SOLVER_ID,) if family == "gable" else (SOLVER_ID, DECLARED_MONO_SOLVER_ID)
+            if (key in verified or ref["source_id"] != key or model["roof_family"] != family
+                    or model["solver_id"] not in allowed):
+                return {}
+            # Edge trim rebuilds the full roof using its recorded solver and checks all faces.
+            validate_roof_edge_trim(plane["properties"]["edge_trim"], model)
+            verified[key] = model
+        return verified
+    except (KeyError, TypeError, AttributeError, ValueError, OverflowError):
+        return {}
+
+
 def _metal_sheet(held: dict[str, Any], spec: dict[str, Any]) -> bool:
     from app.services.calculators.roof_geometry import validate_roof_edge_trim
 
     plane = _single_roof(spec)
+    if spec.get("muji_quantity_review_version") == 1:
+        geometry = spec.get("architecture_geometry") or {}
+        identity = held.get("source_id")
+        if (not isinstance(identity, str) or spec.get("engineer_overrides")
+                or identity not in muji_cover_surfaces(geometry)):
+            return False
+        plane = next(p for p in geometry["ancillary_geometry"]["roof_planes"] if p["id"] == identity)
+        if not plane or plane.get("status") != "preliminary" or plane.get("catalog_ref"):
+            return False
     if (not plane or plane["id"] != held.get("source_id")
             or plane.get("material") != "metal_sheet" or held.get("material_ref") != "metal_sheet"
             or held.get("unit") != "m2" or held.get("unpriced") is not True):
@@ -310,10 +353,18 @@ THREE_PHASE_PANEL = "three_phase_load_center"
 
 
 def _load_center() -> dict[str, Any]:
-    # Schneider Square D Classic, main lug. No inferred main breaker, trip rating or factory slots.
+    # QO3-100EZ is a main-breaker enclosure. The selected protective device remains unverified.
     return {
         "brand": "Schneider Electric", "model": "QO3-100EZ24G/SN", "system": "3P 4W 400/230V 50Hz",
-        "usable_ways": 24, "bus_rating_a": 100, "panel_layout": "three_phase_main_lug_24_ways",
+        "usable_ways": 24, "bus_rating_a": 100, "panel_layout": "three_phase_main_breaker_24_ways",
+        "manufacturer_source": (
+            "https://www.se.com/th/th/product/QO3-100EZ24G%252FSN/%E0%B8%95%E0%B9%82%E0%B8%AB%E0%B"
+            "8%A5%E0%B8%94%E0%B9%80%E0%B8%8B%E0%B8%99%E0%B9%80%E0%B8%95%E0%B8%AD%E0%B8%A3%E0%B8%8A"
+            "%E0%B8%99%E0%B8%94%E0%B9%80%E0%B8%A1%E0%B8%99%E0%B9%80%E0%B8%9A%E0%B8%A3%E0%B8%81%E0%"
+            "B9%80%E0%B8%81%E0%B8%AD%E0%B8%A3-square-d-%E0%B8%A3%E0%B8%99-classic-100a-%E0%B8%95%E"
+            "0%B8%94%E0%B8%95%E0%B8%87%E0%B9%81%E0%B8%9A%E0%B8%9A%E0%B8%A5%E0%B8%AD%E0%B8%A2-24-%E"
+            "0%B8%A7%E0%B8%87%E0%B8%88%E0%B8%A3%E0%B8%A2%E0%B8%AD%E0%B8%A2/"
+        ),
         "dimensions_mm": {"width": 381, "height": 605, "depth": 130},
         "source": "https://www.qualitech.co.th/wp-content/uploads/2023/09/retailer-price-list-schneider-2023_cp.pdf#page=37",
         "standard_ref": "EIT 2001-64 (draft clearance)", "edition": PRELIMINARY_VERSION,
@@ -340,12 +391,15 @@ def preliminary_price_data() -> dict[str, Any]:
             "factors": {key: list(pair) for key, pair in factors.items()}, "rates": rates}
 
 
-async def load_preliminary_book(db: Any) -> dict[str, Any] | None:
+async def load_preliminary_book(
+    db: Any, *, row_ids: dict[str, Any] | None = None,
+) -> dict[str, Any] | None:
     """Read only the dedicated draft edition. Reject partial imports and silent rate/unit changes."""
     from sqlalchemy import text
 
     rows = (await db.execute(text("""
-        SELECT b.version, b.is_active, e.code, e.unit, i.unit_price, i.currency, i.source_meta
+        SELECT b.version, b.is_active, e.code, e.unit, i.unit_price, i.currency, i.source_meta,
+               e.id AS entry_id, i.id AS item_id, b.effective_from, b.effective_to, CURRENT_DATE AS priced_on
         FROM bim.price_books b LEFT JOIN bim.price_book_items i ON i.price_book_id=b.id
         LEFT JOIN bim.catalog_entries e ON e.id=i.catalog_entry_id WHERE b.id=:book_id
     """), {"book_id": PRELIMINARY_BOOK_ID})).mappings().all()
@@ -366,16 +420,27 @@ async def load_preliminary_book(db: Any) -> dict[str, Any] | None:
         rates[code] = rate
     if rates.keys() != expected["rates"].keys():
         raise ValueError("Incomplete preliminary price book")
+    if row_ids is not None:
+        for row in rows:
+            if row["effective_from"] <= row["priced_on"] and (
+                    row["effective_to"] is None or row["effective_to"] >= row["priced_on"]):
+                row_ids[row["code"]] = {
+                    "catalog_entry_id": str(row["entry_id"]), "price_book_item_id": str(row["item_id"]),
+                    "effective_from": row["effective_from"].isoformat(),
+                    "effective_to": row["effective_to"].isoformat() if row["effective_to"] else None,
+                }
     return {**header, "factors": meta["factors"], "rates": rates}
 
 
-async def resolve_preliminary_book(db: Any, *, use_bundled: bool) -> tuple[dict[str, Any] | None, str]:
+async def resolve_preliminary_book(
+    db: Any, *, use_bundled: bool, row_ids: dict[str, Any] | None = None,
+) -> tuple[dict[str, Any] | None, str]:
     """Use the pinned regional file only when the separate DB book is absent.
 
     Invalid or incomplete database editions must fail validation. Never use
     this resolver for payable items or to verify a database import.
     """
-    stored = await load_preliminary_book(db)
+    stored = await load_preliminary_book(db, row_ids=row_ids)
     if stored is not None:
         return stored, "database"
     if use_bundled:
@@ -471,6 +536,27 @@ def preliminary_basis(region_code: str, panel_profile: str) -> dict[str, Any]:
     }
 
 
+def matches_saved_basis(selection: Any) -> bool:
+    """Allow exact historical reports to reopen without offering the old label on new runs."""
+    if not isinstance(selection, dict) or not isinstance(selection.get("region"), dict):
+        return False
+    region = selection["region"].get("region_code")
+    profile = selection.get("panel_profile")
+    if not isinstance(region, str) or not isinstance(profile, str):
+        return False
+    try:
+        expected = preliminary_basis(region, profile)
+    except ValueError:
+        return False
+    if expected == selection:
+        return True
+    if profile != THREE_PHASE_PANEL:
+        return False
+    expected["panel"].pop("manufacturer_source")
+    expected["panel"]["panel_layout"] = "three_phase_main_lug_24_ways"
+    return expected == selection
+
+
 @lru_cache(maxsize=1)
 def _regional_rates():
     source = _regional_document()
@@ -490,7 +576,7 @@ def regional_factors() -> dict[str, tuple[float, float]]:
     return dict(_regional_rates()[0])
 
 
-def _electrical_alternative(held, source, spec, calc):
+def _electrical_alternative(held, source, spec, calc, *, public_pump=False):
     import re
 
     if (not source or held.get("discipline") != "electrical" or held.get("unit") != "each"
@@ -552,6 +638,13 @@ def _electrical_alternative(held, source, spec, calc):
         if (type(watts) not in (int, float) or not 0 < watts <= 400
                 or sanitary.get("pump_power_w") != watts or source.get("required_rating") != {"power_w": watts}):
             return None
+        if public_pump:
+            # Handbook delivery heights are not duty curves. Never pass these to regional_cost_basis.
+            flow = sanitary["pump_basis"].get("calculation_peak_flow_lpm") if head is not None else None
+            if (type(head) not in (int, float) or not 0 < head <= 24
+                    or type(flow) not in (int, float) or not 0 < flow < float("inf")):
+                return None
+            return ("C2066" if watts <= 300 and head <= 22 else "C2067", "เทียบกำลัง รอตรวจกราฟน้ำ")
         if not spec.get("preliminary_price_book"):
             if watts == 208.7:
                 return "SAN-PUMP-250", "แบบ 208.7 W เทียบ 250 W เท่านั้น ต้องทวนกราฟ H-Q และโหลด"
@@ -560,6 +653,13 @@ def _electrical_alternative(held, source, spec, calc):
             return None
         for rating in (200, 250, 400):
             if watts <= rating and head <= (24 if rating == 400 else 20):
+                if rating == 400 and spec.get("hip_pump_review_version") == 1:
+                    # WP-405R2 publishes 54.21 L/min at 14 m. Its 24 m maximum is not a duty curve.
+                    # https://www.mitsubishi-kyw.co.th/Product/For-Home/Water-Pump/Automatic/929.aspx?NodeID=929&ProductType=5
+                    flow = sanitary["pump_basis"].get("calculation_peak_flow_lpm")
+                    if head != 14 or type(flow) not in (int, float) or not 0 < flow <= 54.21:
+                        return None
+                    return "SAN-PUMP-400", "เทียบเฉพาะข้อมูล WP-405R2 ที่ 14 ม. 54.21 ลิตร/นาที รอตรวจกราฟและโหลด"
                 return f"SAN-PUMP-{rating}", f"แบบ {watts:g} W เฮด {head:g} ม. ต้องทวนกราฟ H-Q และโหลด"
         return None
     if (source.get("kind") != "branch_breaker" or source.get("section") != "branch_protection"
@@ -593,25 +693,52 @@ def _electrical_alternative(held, source, spec, calc):
     return "ELEC-RCBO-DIN", "Profile B เทียบ 1 ขั้วกับ 1P+N ต้องทวนตู้ก่อนเลือกใช้"
 
 
+def _civil_reference_match(held, source):
+    """Compare only the same Civil V2 members already verified against the frozen takeoff."""
+    from app.services.calculators.preliminary_boq import GRADE_BEAM_FORMWORK_CODE
+    from app.services.calculators.quantity_evidence import _CIVIL_V2_CONCRETE_SECTIONS
+
+    members = source.get("quantity_source_ids")
+    if (not isinstance(members, list) or not members or members != held.get("source_ids")
+            or any(not isinstance(k, str) or not k.strip() for k in members) or len(set(members)) != len(members)
+            or any(held.get(k) != source.get(k) for k in (
+                "catalog_code", "discipline", "section", "kind", "unit", "quantity", "quantity_evidence_id"))
+            or source.get("discipline") != "civil"):
+        return False
+    key = source.get("quantity_evidence_id")
+    if key == "boq.civil_v2.formwork.grade_beam":
+        return (source.get("kind") == "formwork" and source.get("catalog_code") == GRADE_BEAM_FORMWORK_CODE
+                and source.get("section") == "grade_beam_formwork" and source.get("unit") == "m2")
+    return (source.get("kind") == "concrete" and source.get("unit") == "m3"
+            and source.get("catalog_code") == "CIV-STRUCTURAL-CONCRETE-240-CYLINDER"
+            and any(key == f"boq.civil_v2.concrete.{category}" and source.get("section") == section
+                    for category, (section, _) in _CIVIL_V2_CONCRETE_SECTIONS.items()))
+
+
+def _muji_ceiling_reference(held, source, spec):
+    if (not source or source.get("catalog_code") not in ("ARCH-CEIL-GYP9", "ARCH-SOFFIT-V3")
+            or source.get("discipline") != "architecture" or source.get("section") != "ceiling_finish"
+            or source.get("kind") != "ceiling_finish" or source.get("unit") != "m2"
+            or any(held.get(k) != source.get(k) for k in (
+                "quantity_evidence_id", "kind", "discipline", "section", "unit", "quantity"))
+            or held.get("catalog_code", source["catalog_code"]) != source["catalog_code"]):
+        return False
+    ids = source.get("quantity_source_ids")
+    if (not isinstance(ids, list) or len(ids) != 1 or not ids[0] or ids != held.get("source_ids")
+            or source.get("quantity_evidence_id") != f"boq.ceiling.{ids[0]}"):
+        return False
+    finishes = (spec.get("architecture") or {}).get("ceiling_finishes") or []
+    matches = [r for r in finishes if isinstance(r, dict) and r.get("finish_id") == ids[0]]
+    return len(matches) == 1 and matches[0].get("material_ref") == source["catalog_code"]
+
+
 def regional_reference(held, source, spec, calc, comparison):
     """Separate what-if costs. Reuse the current source checks before selecting a rate."""
     marker = spec.get("regional_cost_reference")
     if not marker or marker != regional_snapshot() or spec.get("engineer_overrides"):
         return None
-    if "preliminary_basis" in spec:
-        selection = spec["preliminary_basis"]
-        if not isinstance(selection, dict) or not isinstance(selection.get("region"), dict):
-            return None
-        region_code = selection["region"].get("region_code")
-        panel_code = selection.get("panel_profile")
-        if not isinstance(region_code, str) or not isinstance(panel_code, str):
-            return None
-        try:
-            original = preliminary_basis(region_code, panel_code)
-        except ValueError:
-            return None
-        if original != selection:
-            return None
+    if "preliminary_basis" in spec and not matches_saved_basis(spec["preliminary_basis"]):
+        return None
     quantity = held.get("quantity")
     if type(quantity) not in (int, float) or not Decimal(str(quantity)).is_finite() or quantity <= 0:
         return None
@@ -623,17 +750,25 @@ def regional_reference(held, source, spec, calc, comparison):
              and source["quantity_evidence_id"] == held.get("quantity_evidence_id")
              and source.get("quantity") == quantity and source.get("unit") == held.get("unit")
              and source.get("section") == held.get("section"))
-    if (bound and source.get("catalog_code") in book["rates"]
+    civil_bound = bound
+    muji = spec.get("muji_quantity_review_version") == 1
+    if muji or spec.get("hip_quantity_review_version") == 1:
+        civil_bound = bool(source and _civil_reference_match(held, source))
+    if (muji or spec.get("hip_ceiling_review_version") == 1) and source and source.get("kind") == "ceiling_finish":
+        if not _muji_ceiling_reference(held, source, spec):
+            return None
+        code, note = source["catalog_code"], "รหัสฝ้าและพื้นที่สุทธิตรงกับรายการวัสดุรายห้อง รอยืนยันราคาโครงการ"
+    elif (bound and source.get("catalog_code") in book["rates"]
             and not any(held.get(k) is not None and held[k] != source.get(k)
                         for k in ("catalog_code", "kind", "discipline"))
             and not any(item.get(k) for item in (held, source)
                         for k in ("required_rating", "required_protection", "model"))):
         code, note = source["catalog_code"], "ตรงรหัสและหน่วยในบัญชีร่าง"
-    elif (bound and source.get("kind") == "concrete"
+    elif (civil_bound and source.get("kind") == "concrete"
           and source.get("catalog_code") == "CIV-STRUCTURAL-CONCRETE-240-CYLINDER"
           and source["quantity_evidence_id"].startswith("boq.civil_v2.concrete.")):
         code, note = "STR-CONC-240", "คอนกรีต 240 ksc ตามปริมาตรสุทธิ ไม่รวมปั๊ม"
-    elif (bound and source.get("kind") == "formwork"
+    elif (civil_bound and source.get("kind") == "formwork"
           and source["quantity_evidence_id"] == "boq.civil_v2.formwork.grade_beam"):
         code, note = "STR-FORMWORK", "แบบหล่อคานคอดินตามพื้นที่วัด"
     elif (bound and source.get("section") == "ceiling_finish"

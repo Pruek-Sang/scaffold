@@ -27,6 +27,7 @@ from app.models.catalog import (  # noqa: F401
     StandardProfile,
     ValidationRule,
 )
+from app.models.layout_draft import LayoutDraft  # noqa: F401
 from app.models.bim_core import (  # noqa: F401
     Project,
     ProjectMember,
@@ -144,6 +145,7 @@ __all__ = [
     "StructuralElement",
     "SolarComponent",
     "DesignRun",
+    "LayoutDraft",
     "CalcResult",
     "ValidationResult",
     "DesignArtifact",

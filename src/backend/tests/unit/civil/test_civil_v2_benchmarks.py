@@ -787,3 +787,452 @@ def test_projected_loads_are_mirrored_and_preserve_soil_provenance() -> None:
     assert "support_transfer" not in legacy["load_path_scope"]
     assert legacy["profile"]["soil"]["source_status"] == "profile_assumed"
     assert legacy["profile"]["soil"]["soil_test_required"]
+
+
+def _asymmetric_one_storey_gable_with_canopy(mid_x_m: float = 3.2) -> dict[str, Any]:
+    """1-storey synthetic house with asymmetric main bays + attached carport canopy.
+
+    The plan gives the framing grid the same axes as the source columns, as in a materialized brief.
+    The canopy follows the product rule: one bay deep, off the outside wall face and falling away from the house.
+    """
+    import uuid
+
+    from app.services.calculators.roof_draft_design import source_columns, with_draft_design
+    from app.services.calculators.roof_draft_drainage import eave_end_declaration
+    from app.services.calculators.roof_drainage_draft import freeze_eave_drainage
+    from app.services.calculators.roof_geometry import (
+        build_roof_edge_trim,
+        solve_declared_mono_roof,
+        solve_rectangular_roof,
+    )
+    from shapely.geometry import Polygon
+
+    pid = str(uuid.uuid5(uuid.NAMESPACE_DNS, "civil-v2-151-gable-proj"))
+    sid = str(uuid.uuid5(uuid.NAMESPACE_DNS, "civil-v2-151-gable-spec"))
+    rid = str(uuid.uuid5(uuid.NAMESPACE_DNS, f"civil-v2-151-gable-run:{mid_x_m}"))
+    f1_id = str(uuid.uuid5(uuid.NAMESPACE_DNS, "civil-v2-151-f1"))
+
+    room_defs = [
+        ("LIV-01", "living_room", 0.0, 0.0, mid_x_m, 3.2),
+        ("BED-01", "bedroom", mid_x_m, 0.0, 7.6, 3.2),
+        ("KIT-01", "kitchen", 0.0, 3.2, mid_x_m, 5.8),
+        ("BATH-01", "bathroom", mid_x_m, 3.2, 7.6, 5.8),
+        ("PARK-01", "parking", 7.6, 0.0, 11.2, 3.2),
+    ]
+    rooms: list[dict[str, Any]] = []
+    boundaries: list[dict[str, Any]] = []
+    for code, rtype, x1, y1, x2, y2 in room_defs:
+        rm_id = str(uuid.uuid5(uuid.NAMESPACE_DNS, f"civil-v2-151-rm:{code}"))
+        rooms.append({
+            "id": rm_id, "project_id": pid, "floor_id": f1_id,
+            "room_code": code, "name": code, "room_type": rtype,
+            "area_sqm": round((x2 - x1) * (y2 - y1), 4),
+            "width_m": round(x2 - x1, 4), "length_m": round(y2 - y1, 4),
+        })
+        for idx, (px, py) in enumerate([(x1, y1), (x2, y1), (x2, y2), (x1, y2)]):
+            boundaries.append({
+                "id": str(uuid.uuid5(uuid.NAMESPACE_DNS, f"civil-v2-151-bnd:{code}:{idx}")),
+                "room_id": rm_id, "floor_id": f1_id, "vertex_order": idx, "x_m": px, "y_m": py,
+            })
+
+    walls = [
+        {
+            "id": str(uuid.uuid5(uuid.NAMESPACE_DNS, f"civil-v2-151-w:{idx}")),
+            "floor_id": f1_id, "start_x_m": ax, "start_y_m": ay, "end_x_m": bx, "end_y_m": by,
+            "thickness_m": 0.15, "height_m": 2.8,
+        }
+        for idx, (ax, ay, bx, by) in enumerate([
+            (0.0, 0.0, 7.6, 0.0), (7.6, 0.0, 7.6, 5.8), (7.6, 5.8, 0.0, 5.8), (0.0, 5.8, 0.0, 0.0),
+            (mid_x_m, 0.0, mid_x_m, 5.8), (0.0, 3.2, 7.6, 3.2),
+        ], start=1)
+    ]
+
+    xs = (0.0, mid_x_m, 7.6, 11.2)
+    ys = (0.0, 3.2, 5.8)
+    src_cols = [
+        {
+            "id": f"col-{x:.2f}-{y:.2f}", "floor_id": f1_id,
+            "x_m": x, "y_m": y, "section_width_m": 0.20, "section_depth_m": 0.20, "height_m": 2.8,
+        }
+        for x in xs for y in ys
+        if not (x == 11.2 and y == 5.8)
+    ]
+
+    r1_solved = solve_rectangular_roof(
+        footprint_mm=[(0.0, 0.0), (7600.0, 0.0), (7600.0, 5800.0), (0.0, 5800.0)],
+        roof_type="gable", slope_deg=22.0, eave_elevation_mm=3100.0, overhang_mm=800.0,
+        gable_ridge_axis="X", attached_verge_x_mm=7675.0,
+    )
+    r1_trim = build_roof_edge_trim(r1_solved, fascia_drop_mm=200.0, source_status="profile_default")
+    r2_solved = solve_declared_mono_roof(
+        footprint_mm=[(7675.0, -100.0), (11300.0, -100.0), (11300.0, 3300.0), (7675.0, 3300.0)],
+        roof_type="mono_pitch", slope_deg=2.0, eave_elevation_mm=3100.0, overhang_mm=0.0,
+        slope_direction_deg=0.0,
+    )
+    r2_trim = build_roof_edge_trim(r2_solved, fascia_drop_mm=200.0, source_status="profile_default")
+
+    geometry: dict[str, Any] = {
+        "project_id": pid, "spec_id": sid, "design_run_id": rid,
+        "floors": [{"id": f1_id, "floor_number": 1, "name": "Ground Floor", "level_z_m": 0.0, "slab_thickness_m": 0.15}],
+        "rooms": rooms, "boundaries": boundaries, "walls": walls,
+        "ancillary_geometry": {
+            "columns": src_cols,
+            "roof_planes": [
+                {"id": "R1-MAIN", "plane_label": "R1", "source": "ai", "status": "preliminary",
+                 "properties": {"solved_geometry": r1_solved, "edge_trim": r1_trim}},
+                {"id": "R2-CANOPY", "plane_label": "R2-CARPORT", "source": "ai", "status": "preliminary",
+                 "properties": {"solved_geometry": r2_solved, "edge_trim": r2_trim}},
+            ],
+            "roof_plane_boundary_vertices": [
+                {"id": str(uuid.uuid5(uuid.NAMESPACE_DNS, f"civil-v2-151-roof:{roof_id}:{order}")),
+                 "roof_plane_id": roof_id, "vertex_order": order,
+                 "x_m": x / 1000.0, "y_m": y / 1000.0, "z_m": z / 1000.0}
+                for roof_id, solved in (("R1-MAIN", r1_solved), ("R2-CANOPY", r2_solved))
+                for order, (x, y, z) in enumerate(solved["boundary_mm"], start=1)
+            ],
+        },
+    }
+    roofs = geometry["ancillary_geometry"]["roof_planes"]
+    centres = {
+        r["id"]: Polygon([p[:2] for p in r["properties"]["solved_geometry"]["boundary_mm"]]).centroid
+        for r in roofs
+    }
+    declarations = {}
+    for r in roofs:
+        other, = (c for k, c in centres.items() if k != r["id"])
+        declarations[r["id"]] = eave_end_declaration(r, (other.x, other.y), source_columns(geometry), 100)
+    geometry = freeze_eave_drainage(geometry, declarations)
+    geometry = with_draft_design(geometry, [r["id"] for r in roofs])
+    assert not geometry["roof_draft_design_basis"]["unresolved"]
+    return geometry
+
+
+def _l_shaped_hip_two_storey_house(*, upper_m: float | None = None) -> tuple[dict[str, Any], dict[str, Any]]:
+    """2-storey L-shape HIP house with Floor-2 open terrace curb stub.
+
+    The right bay is 5.3 m, so the framing grid keeps one interior line and the nine-column plan of the HIP.
+    """
+    import uuid
+
+    from app.services.calculators.roof_design_first import residential_gravity_defaults
+    from app.services.calculators.roof_draft_drainage import HIP_RULE
+    from app.services.calculators.roof_geometry import build_roof_edge_trim, solve_declared_hip_roof
+
+    pid = str(uuid.uuid5(uuid.NAMESPACE_DNS, "civil-v2-151-hip-proj"))
+    sid = str(uuid.uuid5(uuid.NAMESPACE_DNS, "civil-v2-151-hip-spec"))
+    rid = str(uuid.uuid5(uuid.NAMESPACE_DNS, "civil-v2-151-hip-run"))
+    f1_id = str(uuid.uuid5(uuid.NAMESPACE_DNS, "civil-v2-151-hip-f1"))
+    f2_id = str(uuid.uuid5(uuid.NAMESPACE_DNS, "civil-v2-151-hip-f2"))
+
+    room_defs = [
+        ("LIV-01", "living_room", f1_id, 2.075, 3.075, 6.625, 8.875),
+        ("PARK-01", "parking", f1_id, 6.625, 3.075, 11.925, 8.875),
+        ("DIN-01", "dining_room", f1_id, 2.075, 8.875, 6.625, 13.925),
+        ("KIT-01", "kitchen", f1_id, 6.625, 8.875, 11.925, 13.925),
+        ("BED-01", "bedroom", f2_id, 2.075, 3.075, 6.625, 8.875),
+        ("TERR-02", "terrace", f2_id, 6.625, 3.075, 11.925, 8.875),
+        ("BED-02", "bedroom", f2_id, 2.075, 8.875, 6.625, 13.925),
+        ("BED-03", "bedroom", f2_id, 6.625, 8.875, 11.925, 13.925),
+    ]
+    rooms: list[dict[str, Any]] = []
+    boundaries: list[dict[str, Any]] = []
+    for code, rtype, fl_id, x1, y1, x2, y2 in room_defs:
+        rm_id = str(uuid.uuid5(uuid.NAMESPACE_DNS, f"civil-v2-151-hip-rm:{code}"))
+        rooms.append({
+            "id": rm_id, "project_id": pid, "floor_id": fl_id,
+            "room_code": code, "name": code, "room_type": rtype,
+            "area_sqm": round((x2 - x1) * (y2 - y1), 4),
+            "width_m": round(x2 - x1, 4), "length_m": round(y2 - y1, 4),
+        })
+        for idx, (px, py) in enumerate([(x1, y1), (x2, y1), (x2, y2), (x1, y2)]):
+            boundaries.append({
+                "id": str(uuid.uuid5(uuid.NAMESPACE_DNS, f"civil-v2-151-hip-bnd:{code}:{idx}")),
+                "room_id": rm_id, "floor_id": fl_id, "vertex_order": idx, "x_m": px, "y_m": py,
+            })
+
+    walls = [
+        {
+            "id": str(uuid.uuid5(uuid.NAMESPACE_DNS, f"civil-v2-151-hip-w:{fl_id}:{idx}")),
+            "floor_id": fl_id, "start_x_m": ax, "start_y_m": ay, "end_x_m": bx, "end_y_m": by,
+            "thickness_m": 0.15, "height_m": 2.85,
+        }
+        for fl_id in (f1_id, f2_id)
+        for idx, (ax, ay, bx, by) in enumerate([
+            (2.075, 3.075, 6.625, 3.075), (6.625, 3.075, 6.625, 8.875),
+            (6.625, 8.875, 11.925, 8.875), (11.925, 8.875, 11.925, 13.925),
+            (11.925, 13.925, 2.075, 13.925), (2.075, 13.925, 2.075, 3.075),
+        ], start=1)
+    ]
+
+    footprint = [
+        (2075.0, 3075.0), (6625.0, 3075.0), (6625.0, 8875.0),
+        (11925.0, 8875.0), (11925.0, 13925.0), (2075.0, 13925.0),
+    ]
+    solved = solve_declared_hip_roof(
+        footprint_mm=footprint, roof_type="hip", slope_deg=25.0,
+        eave_elevation_mm=5400.0 + (0. if upper_m is None else (upper_m - 2.85) * 1000),
+        overhang_mm=1000.0, slope_direction_deg=0.0,
+    )
+    trim = build_roof_edge_trim(solved, fascia_drop_mm=200.0, source_status="profile_default")
+
+    geometry = {
+        "project_id": pid, "spec_id": sid, "design_run_id": rid,
+        "pilot_layout": {"archetype_id": "SC-2F-HIP", "frame_study": "fixed-frame-1217-v1", "mirror_x": False},
+        "hip_drainage_rule": HIP_RULE,
+        "floors": [
+            {"id": f1_id, "floor_number": 1, "name": "Ground Floor", "level_z_m": 0.0, "slab_thickness_m": 0.15},
+            {"id": f2_id, "floor_number": 2, "name": "Floor 2", "level_z_m": 3.0, "slab_thickness_m": 0.15},
+        ],
+        "rooms": rooms, "boundaries": boundaries, "walls": walls,
+        "ancillary_geometry": {
+            "stair_shafts": [],
+            "roof_planes": [{
+                "id": "HIP-MAIN", "plane_label": "R1", "source": "ai", "status": "preliminary",
+                "properties": {"solved_geometry": solved, "edge_trim": trim},
+            }],
+        },
+    }
+    spec = {
+        "civil": {"soil_bearing_kpa": 80.0, "parking_slab_mode": "slab_on_ground"},
+        "residential_roof_design_inputs": {"gravity_defaults_kn_m2": residential_gravity_defaults()},
+    }
+    if upper_m is not None:
+        for wall in walls:
+            if wall["floor_id"] == f2_id:
+                wall["height_m"] = upper_m
+        props = geometry["ancillary_geometry"]["roof_planes"][0]["properties"]
+        props["input_provenance"] = {"eave_elevation_mm": {"ceiling_lift": {"wall_height_mm": upper_m * 1000}}}
+    return spec, geometry
+
+
+def test_hip_upper_column_load_follows_the_coordinated_wall_head() -> None:
+    """#151: vary one vertical input without moving a support or double-counting the outdoor unit."""
+    def design(height):
+        spec, geometry = _l_shaped_hip_two_storey_house(upper_m=height)
+        out = run_civil_v2_pipeline(spec=spec, architecture_geometry=geometry, prepare_draft_frame=True)
+        cv = out["civil_v2"]
+        columns = out["updated_geometry"]["ancillary_geometry"]["columns_v2"]
+        pads = out["updated_geometry"]["ancillary_geometry"]["foundations_v2"]
+        gamma = cv["profile"]["materials"]["concrete_unit_weight_kn_m3"]
+        expected = {}
+        top = []
+        for col in columns:
+            h = col["height_m"]
+            if col["floor_number"] == 2:
+                if col["properties"].get("terrace_curb_stub"):
+                    assert h == .2
+                else:
+                    top.append(h)
+            key = col["stack_id"]
+            expected[key] = expected.get(key, 0) + h * col["section_width_m"] * col["section_depth_m"] * gamma
+        assert len(top) == 8 and set(top) == {height if height is not None else 2.8}
+        reactions = cv["framing"]["column_reactions"]
+        assert {r["stack_id"]: r["components"]["dead_column_self_kn"] for r in reactions} == pytest.approx(expected)
+        assert pads and len(pads) == len(cv["foundations"])
+        return sum(expected.values()), sum(p["service_p_kn"] for p in pads)
+
+    original = design(None)
+    low, high = design(2.85), design(3.13)
+    assert high[0] > low[0] > original[0]
+    assert high[1] > low[1] and design(2.85) == pytest.approx(low)
+    spec, geometry = _l_shaped_hip_two_storey_house(upper_m=3.13)
+    upper_id = geometry["floors"][1]["id"]
+    next(w for w in geometry["walls"] if w["floor_id"] == upper_id)["height_m"] = 3.12
+    with pytest.raises(ValueError, match="wall head"):
+        run_civil_v2_pipeline(spec=spec, architecture_geometry=geometry, prepare_draft_frame=True)
+
+
+def test_roof_member_load_path_separates_actual_bearings_lever_arms_and_equipment() -> None:
+    """#151 RCA 02: trace member -> carrier -> bearing -> column -> footing for gable+canopy and 6-face HIP."""
+    from app.services.calculators.civil_v2.cz_purlin_dsm import PURLIN_CATALOG
+
+    # (A) Asymmetric 1-storey gable + canopy: shifting interior column line changes reactions by lever-arm statics
+    geo_left = _asymmetric_one_storey_gable_with_canopy(mid_x_m=3.0)
+    geo_right = _asymmetric_one_storey_gable_with_canopy(mid_x_m=4.6)
+
+    out_left = run_civil_v2_pipeline(
+        spec={"civil": {"soil_bearing_kpa": 80.0, "parking_slab_mode": "slab_on_ground"}},
+        architecture_geometry=geo_left,
+        water_tank_volume_l=1000.0,
+        hvac_outdoor_unit_weight_kg=60.0,
+    )
+    out_right = run_civil_v2_pipeline(
+        spec={"civil": {"soil_bearing_kpa": 80.0, "parking_slab_mode": "slab_on_ground"}},
+        architecture_geometry=geo_right,
+        water_tank_volume_l=1000.0,
+        hvac_outdoor_unit_weight_kg=60.0,
+    )
+    cv_left, cv_right = out_left["civil_v2"], out_right["civil_v2"]
+    assert cv_left["load_path_scope"]["roof_member_reactions"] == "VERIFIED_PRELIMINARY"
+    dist_left = cv_left["framing"]["roof_distribution"]
+    assert dist_left["method"] == "member_to_carrier_to_support"
+    assert dist_left["member_reactions"] == "VERIFIED_PRELIMINARY"
+
+    planes = out_left["updated_geometry"]["ancillary_geometry"]["roof_planes"]
+    expected_cov_dead = sum(
+        0.25 * float(p["properties"]["solved_geometry"]["surface_area_m2"]) for p in planes
+    )
+    expected_steel_kn = sum(
+        m["length_mm"] / 1000.0 * m["plies"] * PURLIN_CATALOG[m["section"]].weight_kg_m * 9.80665e-3
+        for p in planes for m in p["properties"]["draft_design"]["members"]
+    )
+    expected_plan = sum(float(p["properties"]["solved_geometry"]["plan_area_m2"]) for p in planes)
+    applied = dist_left["applied_kn"]
+    # Ground-pad tank (1000 L) and ground-bracket CDU (60 kg) transfer directly to ground, NOT building columns
+    assert applied["dead_roof_equip_kn"] == pytest.approx(expected_cov_dead + expected_steel_kn, rel=0, abs=1e-6)
+    assert applied["roof_live_kn"] == pytest.approx(0.50 * expected_plan, rel=0, abs=1e-6)
+    assert applied["wind_down_kn"] == pytest.approx(0.30 * expected_plan, rel=0, abs=1e-6)
+    assert applied["wind_uplift_kn"] == pytest.approx(0.90 * expected_plan, rel=0, abs=1e-6)
+
+    # Shifting interior column line from x=3.0 to x=4.6 shifts lever-arm roof reaction from x=7.6 toward x=0.0
+    rx_left_0 = sum(r["components"]["dead_roof_equip_kn"] for r in cv_left["framing"]["column_reactions"] if r["x_m"] == 0.0)
+    rx_right_0 = sum(r["components"]["dead_roof_equip_kn"] for r in cv_right["framing"]["column_reactions"] if r["x_m"] == 0.0)
+    assert rx_right_0 > rx_left_0 + 0.2
+    assert sum(r["components"]["dead_roof_equip_kn"] for r in cv_right["framing"]["column_reactions"]) == pytest.approx(
+        applied["dead_roof_equip_kn"], rel=0, abs=1e-5
+    )
+
+    # Roof-mounted CDU adds its dead weight once and updates column/footing design
+    out_roof_cdu = run_civil_v2_pipeline(
+        spec={"civil": {"soil_bearing_kpa": 80.0, "parking_slab_mode": "slab_on_ground", "hvac_outdoor_placement": "roof_frame"}},
+        architecture_geometry=geo_left,
+        water_tank_volume_l=1000.0,
+        hvac_outdoor_unit_weight_kg=60.0,
+    )
+    cdu_kn = 60.0 * 9.80665e-3
+    assert out_roof_cdu["civil_v2"]["framing"]["roof_distribution"]["applied_kn"]["dead_roof_equip_kn"] == pytest.approx(
+        applied["dead_roof_equip_kn"] + cdu_kn, rel=0, abs=1e-6
+    )
+
+    # (B) 6-face L-shape HIP: exclude terrace curb stub from upper_grid_mm and trace all 106 members
+    hip_spec, hip_geo = _l_shaped_hip_two_storey_house()
+    hip_out = run_civil_v2_pipeline(spec=hip_spec, architecture_geometry=hip_geo, prepare_draft_frame=True)
+    hip_cv = hip_out["civil_v2"]
+    hip_frame = hip_out["roof_frame"]
+    assert hip_frame is not None
+    cols_v2 = hip_out["updated_geometry"]["ancillary_geometry"]["columns_v2"]
+    eligible = [c for c in cols_v2 if c["floor_number"] == 2 and not c["properties"].get("terrace_curb_stub")]
+    stubs = [c for c in cols_v2 if c["floor_number"] == 2 and c["properties"].get("terrace_curb_stub")]
+    assert len(stubs) == 1 and len(eligible) == 8
+    assert [row[0] for row in hip_frame["upper_grid_mm"]] == sorted(c["id"] for c in eligible)
+
+    transfer = hip_frame["load_transfer"]
+    assert transfer["schema"] == "scaffold.roof_member_load_transfer/1"
+    assert transfer["equilibrium_max_error_kn"] <= 1e-9
+    assert set(transfer["bearing_upper_column_ids"]) <= set(transfer["candidate_upper_column_ids"])
+    hip_solved = hip_out["updated_geometry"]["ancillary_geometry"]["roof_planes"][0]["properties"]["solved_geometry"]
+    hip_steel_kn = sum(
+        m["length_mm"] / 1000.0 * m["plies"] * PURLIN_CATALOG[m["section"]].weight_kg_m * 9.80665e-3
+        for m in hip_frame["members"]
+    )
+    hip_expected_dead = (
+        0.50 * float(hip_solved["surface_area_m2"])
+        + 0.25 * float(hip_solved["plan_area_m2"])
+        + hip_steel_kn
+    )
+    hip_applied = hip_cv["framing"]["roof_distribution"]["applied_kn"]
+    assert hip_cv["load_path_scope"]["roof_member_reactions"] == "VERIFIED_PRELIMINARY"
+    assert hip_applied["dead_roof_equip_kn"] == pytest.approx(hip_expected_dead, rel=0, abs=1e-6)
+    assert hip_applied["roof_live_kn"] == pytest.approx(1.00 * float(hip_solved["plan_area_m2"]), rel=0, abs=1e-6)
+    assert hip_applied["wind_down_kn"] == pytest.approx(0.30 * float(hip_solved["plan_area_m2"]), rel=0, abs=1e-6)
+    assert hip_applied["wind_uplift_kn"] == pytest.approx(0.90 * float(hip_solved["plan_area_m2"]), rel=0, abs=1e-6)
+
+
+def test_roof_load_path_and_pre_rounding_bearing_reject_tamper() -> None:
+    """#151 negative gates: pre-rounding soil pressure, two-column reaction swap, missing support, cross-run soil, V3 forces."""
+    from copy import deepcopy
+
+    from app.services.structure_review import frame_changes, load_problems, member_changes
+    from tests.helpers.run_consistency import check_bearing_from_reactions
+
+    # 1. Pre-rounding soil pressure strictly enforced: 80.0000005 kPa > 80.0 kPa (prints 80.00/80) MUST NOT pass at 1.00 m!
+    profile = resolve_civil_v2_profile({"civil": {"soil_bearing_kpa": 80.0}})
+    pad = design_isolated_footing_aci318(
+        footing_code="F-EDGE",
+        column_label="C-A1",
+        grid_ref="A-1",
+        x_m=0.0,
+        y_m=0.0,
+        col_c1_m=0.20,
+        col_c2_m=0.20,
+        column_position="interior",
+        service_p_kn=72.8000005,
+        service_mx_knm=0.0,
+        service_my_knm=0.0,
+        factored_pu_kn=105.0,
+        factored_mux_knm=0.0,
+        factored_muy_knm=0.0,
+        governing_sls_id="S1",
+        governing_uls_id="U1",
+        profile=profile,
+    )
+    assert pad["width_m"] >= 1.05
+    assert pad["bearing"]["q_max_unrounded_kpa"] <= 80.0
+
+    # 2. Tamper checks on HIP run: swap unequal column reactions with unchanged total, detach support, wrong soil qa, 80.004 > 80.0
+    hip_spec, hip_geo = _l_shaped_hip_two_storey_house()
+    hip_out = run_civil_v2_pipeline(spec=hip_spec, architecture_geometry=hip_geo, prepare_draft_frame=True)
+    base_cv = hip_out["civil_v2"]
+    base_geo = hip_out["updated_geometry"]
+    assert load_problems({"civil_v2": base_cv}, base_geo) == []
+
+    missing_path = deepcopy(base_cv)
+    del missing_path["framing"]["roof_distribution"]
+    assert any("roof" in issue.lower() for issue in load_problems({"civil_v2": missing_path}, base_geo))
+
+    swapped_cv = deepcopy(base_cv)
+    rxs = sorted(
+        [r for r in swapped_cv["framing"]["column_reactions"] if r["roof_live_kn"] > 0],
+        key=lambda r: r["roof_live_kn"],
+    )
+    low_rx, high_rx = rxs[0], rxs[-1]
+    assert low_rx["roof_live_kn"] < high_rx["roof_live_kn"] - 0.1
+    delta_lr = high_rx["roof_live_kn"] - low_rx["roof_live_kn"]
+    low_rx["roof_live_kn"] += delta_lr
+    low_rx["components"]["roof_live_kn"] += delta_lr
+    low_rx["service_gravity_kn"] += delta_lr
+    high_rx["roof_live_kn"] -= delta_lr
+    high_rx["components"]["roof_live_kn"] -= delta_lr
+    high_rx["service_gravity_kn"] -= delta_lr
+    if "expected_by_stack" in swapped_cv["framing"]["roof_distribution"]:
+        exp = swapped_cv["framing"]["roof_distribution"]["expected_by_stack"]
+        exp[low_rx["stack_id"]]["roof_live_kn"], exp[high_rx["stack_id"]]["roof_live_kn"] = (
+            exp[high_rx["stack_id"]]["roof_live_kn"], exp[low_rx["stack_id"]]["roof_live_kn"],
+        )
+    assert math.isclose(
+        sum(r["roof_live_kn"] for r in swapped_cv["framing"]["column_reactions"]),
+        sum(r["roof_live_kn"] for r in base_cv["framing"]["column_reactions"]),
+        rel_tol=0, abs_tol=1e-9,
+    )
+    assert load_problems({"civil_v2": swapped_cv}, base_geo)
+
+    detached_geo = deepcopy(base_geo)
+    detached_geo["ancillary_geometry"]["columns_v2"] = [
+        c for c in detached_geo["ancillary_geometry"]["columns_v2"]
+        if not (c["floor_number"] == 2 and not c["properties"].get("terrace_curb_stub") and c["column_label"].startswith("C-A1"))
+    ]
+    assert load_problems({"civil_v2": base_cv}, detached_geo)
+
+    wrong_soil_cv = deepcopy(base_cv)
+    wrong_soil_cv["foundations"][0]["bearing"]["allowable_kpa"] = 120.0
+    assert load_problems({"civil_v2": wrong_soil_cv}, base_geo)
+    with pytest.raises(AssertionError):
+        check_bearing_from_reactions(wrong_soil_cv, wrong_soil_cv["foundations"][0])
+
+    exceeded_cv = deepcopy(base_cv)
+    exceeded_cv["foundations"][0]["bearing"]["q_max_unrounded_kpa"] = 80.004
+    assert f"{exceeded_cv['foundations'][0]['bearing']['q_max_unrounded_kpa']:.2f}" == "80.00"
+    assert load_problems({"civil_v2": exceeded_cv}, base_geo)
+    with pytest.raises(AssertionError):
+        check_bearing_from_reactions(exceeded_cv, exceeded_cv["foundations"][0])
+
+    # 3. structure_review checks foundation forces on V1 vs V3 and opens legacy pre-V2 snapshots
+    altered_force_geo = deepcopy(base_geo)
+    altered_force_geo["ancillary_geometry"]["foundations_v2"][0]["service_p_kn"] += 2.5
+    assert frame_changes(base_geo, altered_force_geo) == []
+    assert any("foundations" in diff for diff in member_changes(base_geo, altered_force_geo))
+
+    legacy_geo = {"ancillary_geometry": {"columns": [], "footings": []}, "rooms": []}
+    assert frame_changes(legacy_geo, deepcopy(legacy_geo)) == []
+    assert member_changes(legacy_geo, deepcopy(legacy_geo)) == []
+

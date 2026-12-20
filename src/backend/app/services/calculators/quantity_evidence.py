@@ -189,7 +189,7 @@ def civil_v2_boq_export_measurements(
             pending.append({
                 **measured, "unpriced": True, "quantity_evidence_id": evidence_id,
                 "price_source_status": "UNPRICED", "price_source": frozen["finding"],
-                "unit_price_thb": None, "total_price_thb": 0.0, "trace_text": evidence_id,
+                "unit_price_thb": None, "total_price_thb": None, "trace_text": evidence_id,
             })
     return {
         "source_manifest_hash": manifest["manifest_hash"],

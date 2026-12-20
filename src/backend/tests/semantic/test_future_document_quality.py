@@ -285,7 +285,7 @@ async def test_owner_summary_preserves_explicit_runtime_budget_and_lot(actual_do
 
 @pytest.mark.current
 @pytest.mark.asyncio
-async def test_x2_keeps_circuit_failures_beyond_informational_note_limit(actual_document_source):
+async def test_x2_lists_every_note_and_keeps_circuit_failures(actual_document_source):
     from pypdf import PdfReader
 
     from app.services.calculators.rcd_checker import check_calculated_circuit_rcd
@@ -302,6 +302,7 @@ async def test_x2_keeps_circuit_failures_beyond_informational_note_limit(actual_
         for page in PdfReader(BytesIO(result.content)).pages
     )
     assert "2 circuits assessed / 2 findings" in text
+    assert all(f"Preliminary design note {index} " in text for index in range(20))
     for circuit_id in ("C-04", "C-06"):
         assert re.search(rf"RCD violation \({circuit_id}\): [^:]+30 mA\. FAIL", text)
 

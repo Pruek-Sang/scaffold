@@ -628,6 +628,19 @@ def _site_design_intent(
             "source_status": "derived_preliminary",
             "source_path": "brief_configuration.muji_preliminary.site.road_width_m",
         }]
+    from app.services.pilot_layout import FIXED_FRAME, HIP_DRAFT_ROAD_M
+
+    pilot = (spec_json.get("brief_configuration") or {}).get("pilot_layout") or {}
+    if (not road_frontage and road_width_input is None and pilot.get("archetype_id") == "SC-2F-HIP"
+            and pilot.get("frame_study") == FIXED_FRAME
+            and _extract_scalar(spec_json, "site", "front_direction", default="south") == "south"
+            and not _extract_scalar(spec_json, "site", "road_frontage", default=None)):
+        # The same stated assumption as the MUJI draft. A declared width always wins.
+        road_frontage = [{
+            "id": "edge-0-1", "start_vertex_index": 0, "end_vertex_index": 1,
+            "road_name": "PRELIMINARY ROAD - SURVEY PENDING", "road_width_m": HIP_DRAFT_ROAD_M,
+            "source_status": "derived_preliminary", "source_path": "pilot_layout.HIP_DRAFT_ROAD_M",
+        }]
     access_value = site.get("vehicle_access_side") if isinstance(site, dict) else None
     access_side = access_value.get("value") if isinstance(access_value, dict) else access_value
     # The label is a user constraint. The marker within that half of the
@@ -2638,6 +2651,10 @@ async def _refresh_preliminary_floor_openings(
                 height=min(veh_opening_h, bay_limit), partitions=effective_partition_mode, targets=ac_target_types,
                 fixed_frame=selected_pilot.frame_study == FIXED_FRAME,
             ), selections)
+            if selected_pilot.frame_study == FIXED_FRAME:
+                from app.services.hip_preliminary import sections as hip_sections
+
+                proposed = hip_sections(proposed, selections)
         elif selected_pilot and selected_pilot.archetype_id == MUJI:
             from app.services.pilot_layout import pilot_openings
 
@@ -2935,6 +2952,10 @@ async def _refresh_preliminary_floor_openings(
             ],
             selections,
         )[0]
+        if selected_pilot and selected_pilot.archetype_id == HIP and selected_pilot.frame_study == FIXED_FRAME:
+            from app.services.hip_preliminary import sections as hip_window_sections
+
+            win_derived = hip_window_sections([win_derived], selections)[0]
         db.add(
             Opening(
                 wall_segment_id=wall.id,
