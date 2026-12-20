@@ -491,7 +491,10 @@ async def _materialize_mep_results(
     if locate_lights:
         from app.services.electrical_placement_model import with_hip_light_levels
 
-        placement_model = with_hip_light_levels(placement_model, scene, room_floors)
+        parking = generator_input.spec_json.get("brief_parking_clearance") or {}
+        placement_model = with_hip_light_levels(
+            placement_model, scene, room_floors, exposed_light=parking.get("luminaire_envelope"),
+        )
     if design_pipes and route_model is not None:
         from app.services.sanitary_route_design import VERSION as ROUTE_DESIGN_VERSION
         from app.services.sanitary_route_design import HIP_VERSION, design_routes

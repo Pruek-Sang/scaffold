@@ -378,8 +378,38 @@ def review_vehicle_route(
             "scope": "PRELIMINARY / NOT FOR CONSTRUCTION"}
 
 
-def installed_vehicle_clearance(geometry: Mapping[str, Any], scene: Mapping[str, Any]) -> dict[str, Any]:
-    """Replay the frame test with the measured pipe legs and mounted ceiling device points."""
+def _surface_light_obstacle(
+    device: Mapping[str, Any], envelope: Mapping[str, Any], solids: Sequence[Any],
+    level: float, owner: str,
+) -> dict[str, Any]:
+    """Conservative circumscribed square. Check the whole fixing face, including slab voids."""
+    identity = device["id"]
+    ref = device.get("mounting_height_source") or {}
+    radius = _number(envelope.get("diameter_mm"), identity) / 2000
+    depth = _number(envelope.get("depth_mm"), identity)
+    if (envelope.get("schema") != "scaffold.surface_light_envelope/1" or min(radius, depth) <= 0
+            or device.get("room_id") != envelope["room_id"] or device["floor_id"] != envelope["floor_id"]
+            or ref.get("floor_id") != device["floor_id"] or ref.get("category") != "slabs"
+            or ref.get("target_source") != "exposed_slab" or ref.get("clearance_body") != envelope):
+        raise ClearanceSourceError(f"Invalid parking luminaire source {owner}/{identity}")
+    x, y = device["x_m"], device["y_m"]
+    shape = box(x - radius, y - radius, x + radius, y + radius)
+    top = level + _number(device["mounting_height_m"], identity)
+    hosts = [s for s in solids if s.category == "slabs" and s.identity == ref.get("element_id")
+             and abs(s.bottom - top) <= 1e-6 and s.footprint.covers(shape)]
+    if (len(hosts) != 1 or abs(_number(ref.get("underside_z_m"), identity) - top) > 1e-6
+            or any(s.bottom < top - 1e-6 and s.top > top - depth / 1000 and s.footprint.intersects(shape)
+                   for s in solids)):
+        raise ClearanceSourceError(f"Detached or obstructed parking luminaire {owner}/{identity}")
+    return {"id": identity, "kind": "luminaire_body", "run_id": owner,
+            "element_id": hosts[0].identity, "bottom_z_mm": top * 1000 - depth,
+            "polygon_mm": [[u * 1000, v * 1000] for u, v in _ring(shape)]}
+
+
+def installed_vehicle_clearance(
+    geometry: Mapping[str, Any], scene: Mapping[str, Any], *, exposed_light: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Replay with pipe legs and mounted devices, preserving earlier point-only runs."""
     from itertools import pairwise
 
     owner = str(geometry["design_run_id"])
@@ -407,6 +437,14 @@ def installed_vehicle_clearance(geometry: Mapping[str, Any], scene: Mapping[str,
     devices = scene.get("electrical_devices") or []
     if not devices:
         gaps.append("VEHICLE_DEVICE_EVIDENCE_MISSING")
+    solids = []
+    if exposed_light is not None:
+        from app.services.bim_lapin.pipe_axis_review import _structural_prisms
+
+        route = hip_vehicle_route(geometry)
+        if not route or any(exposed_light.get(k) != route[k] for k in ("room_id", "floor_id")):
+            raise ClearanceSourceError(f"Parking luminaire outside vehicle bay {owner}")
+        solids = _structural_prisms(scene)
     for device in devices:
         if device.get("mounting") != "ceiling":
             continue
@@ -414,14 +452,27 @@ def installed_vehicle_clearance(geometry: Mapping[str, Any], scene: Mapping[str,
         if height is None or device.get("floor_id") not in levels:
             gaps.append(f"VEHICLE_DEVICE_HEIGHT_MISSING:{device['id']}")
             continue
+        if exposed_light is not None and device.get("type") == "light" and (
+            device.get("room_id") == exposed_light["room_id"]
+            or (device.get("mounting_height_source") or {}).get("clearance_body") is not None
+        ):
+            services.append(_surface_light_obstacle(device, exposed_light, solids, levels[device["floor_id"]], owner))
+            continue
         z = levels[device["floor_id"]] + height
         services.append({"id": device["id"], "kind": "mounting_point", "run_id": owner,
                          "point_mm": [device["x_m"] * 1000, device["y_m"] * 1000, z * 1000]})
+    bodies = [s for s in services if s["kind"] == "luminaire_body"]
+    if exposed_light is not None and not bodies:
+        gaps.append("VEHICLE_LIGHT_BODY_MISSING")
     result = review_vehicle_route(geometry, services, services_included=not gaps)
+    if exposed_light is not None:
+        result["luminaire_bodies"] = bodies
+        result["luminaire_envelope"] = exposed_light
     result["gaps"].extend(gaps)
     if gaps and result["status"] == "PASS":
         result["status"] = "NEEDS_DATA"
-    result["limits"] = ["external_ramp_survey", "device_body_below_mount", "pipe_fittings_and_hangers"]
+    result["limits"] = ["external_ramp_survey", "other_device_bodies" if bodies else "device_body_below_mount",
+                        "pipe_fittings_and_hangers"]
     return result
 
 

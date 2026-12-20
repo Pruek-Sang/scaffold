@@ -350,6 +350,20 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                 (directory / f"vehicle-{case}.json").write_text(json.dumps(installed, default=str))
             assert installed["services_included"] and installed["run_id"] == run_id
             assert installed["status"] == "PASS" and installed["minimum_mm"] >= 2600, installed
+            parking = run["input_snapshot"]["brief_parking_clearance"]
+            envelope = parking["luminaire_envelope"]
+            assert installed["luminaire_envelope"] == envelope and envelope["status"] == "PROVISIONAL"
+            bay = installed["route"]["room_id"]
+            lights = {d["id"]: d for d in calculations["electrical"]["coordination_devices"]
+                      if d["type"] == "light" and d.get("room_id") == bay}
+            bodies = installed["luminaire_bodies"]
+            assert len(bodies) == len(lights) == 6 and {b["id"] for b in bodies} == lights.keys()
+            for body in bodies:
+                light = lights[body["id"]]
+                assert body["element_id"] == light["mounting_height_source"]["element_id"]
+                assert light["mounting_height_m"] == pytest.approx(parking["exposed_slab_height_m"])
+                assert body["bottom_z_mm"] == pytest.approx(2974)
+                assert Polygon(body["polygon_mm"]).area == pytest.approx(170 ** 2)
             items = [i for i in calculations["boq"]["items"] if i.get("kind") == "ceiling_finish"]
             ceiling_rows = scene["ceilings"]
             finishes = run["input_snapshot"]["architecture"]["ceiling_finishes"]

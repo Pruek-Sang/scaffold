@@ -817,7 +817,9 @@ def _build_stairs_and_voids(
                                 ]
                                 for p in rail_pts_mm
                             ],
-                            "height_m": 0.90,
+                            "height_m": float((sg.get("profile") or {}).get(
+                                "rail_centreline_height_mm", 900.)) / 1000.,
+                            "seated": bool((sg.get("profile") or {}).get("guard_post_setback_mm")),
                         }
                     )
 
@@ -2725,7 +2727,9 @@ def compile_bim_3d_scene(
             if (input_snapshot.get("brief_parking_clearance") or {}).get("vehicle_route"):
                 from app.services.calculators.clearance_geometry import installed_vehicle_clearance
 
-                scene["vehicle_clearance"] = installed_vehicle_clearance(arch, scene)
+                scene["vehicle_clearance"] = installed_vehicle_clearance(
+                    arch, scene, exposed_light=input_snapshot["brief_parking_clearance"].get("luminaire_envelope"),
+                )
         elif input_snapshot.get("pilot_pipe_study_version") and sanitary_routes:
             from .pilot_pipe_study import VERSION, pilot_pipe_study
 

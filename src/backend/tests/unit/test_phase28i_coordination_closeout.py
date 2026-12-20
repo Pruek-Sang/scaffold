@@ -473,6 +473,34 @@ def test_vehicle_clearance_uses_full_width_ramp_and_unrounded_pipe_invert():
         assert fault["missing_mm"] == pytest.approx(2600 - bottom)
         outside = {**lowered, "axis_mm": [[4100, y, z] for _, y, z in lowered["axis_mm"]]}
         assert check_vehicle_route(path, [head, outside])["status"] == "PASS"
+    # Centre outside the route, edge extending 35 mm over the bay.
+    from app.services.bim_lapin.pipe_axis_review import _structural_prisms
+    from app.services.calculators.clearance_geometry import _surface_light_obstacle
+
+    envelope = {"schema": "scaffold.surface_light_envelope/1", "room_id": "park", "floor_id": "F1",
+                "diameter_mm": 170, "depth_mm": 76}
+    slab = {"id": "S", "exterior_m": [[0, 0], [5, 0], [5, 6], [0, 6]], "thickness_m": .15}
+    for z in (2676, 2675, 2676):
+        ref = {"element_id": "S", "floor_id": "F1", "category": "slabs", "target_source": "exposed_slab",
+               "underside_z_m": z / 1000, "clearance_body": envelope}
+        device = {"id": "L-1", "x_m": 4.05, "y_m": 3, "room_id": "park", "floor_id": "F1",
+                  "mounting_height_m": z / 1000, "mounting_height_source": ref}
+        host = {**slab, "z_top_m": z / 1000 + .15}
+        solids = _structural_prisms({"slabs": [host]})
+        body = _surface_light_obstacle(device, envelope, solids, 0, "R")
+        result = check_vehicle_route(path, [head, body])
+        assert result["status"] == ("FAIL" if z == 2675 else "PASS")
+        if z == 2675:
+            assert result["lowest"]["obstacle_id"] == "L-1" and result["minimum_mm"] == 2599
+        for damage in ({"room_id": "other"}, {"floor_id": "other"}, {"mounting_height_m": 2.6},
+                       {"mounting_height_source": {**ref, "element_id": "foreign"}}):
+            with pytest.raises(ClearanceSourceError, match="L-1"):
+                _surface_light_obstacle({**device, **damage}, envelope, solids, 0, "R")
+        hole = [[4.1, 3], [4.12, 3], [4.12, 3.02], [4.1, 3.02]]
+        with pytest.raises(ClearanceSourceError, match="L-1"):
+            _surface_light_obstacle(device, envelope, _structural_prisms({
+                "slabs": [{**host, "holes_m": [hole]}]}), 0, "R")
+
     bridge = {**head, "id": "bridge", "polygon_mm": path["segments"][0]["polygon_mm"], "bottom_z_mm": 2699}
     assert check_vehicle_route(path, [head, bridge])["minimum_mm"] == pytest.approx(2599)
     for index in range(3):

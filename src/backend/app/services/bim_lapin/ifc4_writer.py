@@ -127,6 +127,25 @@ class _StepBuilder:
         rel_str = f"#{rel_to}" if rel_to is not None else "$"
         return self.add(f"IFCLOCALPLACEMENT({rel_str},#{ax})")
 
+    def extruded_profile_solid(self, part: dict[str, Any], base_z: float, style_key: str) -> int:
+        ox, oy, oz = part["origin_m"]
+        rux, ruy = part["run_dir_xy"]
+        pts_2d = [self.pt2(float(p[0]), float(p[1])) for p in part["profile_sz_m"]]
+        pts_2d.append(pts_2d[0])
+        poly_id = self.add(f"IFCPOLYLINE(({','.join(f'#{i}' for i in pts_2d)}))")
+        prof_id = self.add(f"IFCARBITRARYCLOSEDPROFILEDEF(.AREA.,$,#{poly_id})")
+        # Local +X=(rux,ruy,0), +Z=(ruy,-rux,0) -> +Y = Z x X = (0,0,+1) UP!
+        p0 = self.pt3(float(ox), float(oy), float(oz) - base_z)
+        z_d = self.dir3(float(ruy), -float(rux), 0.0)
+        x_d = self.dir3(float(rux), float(ruy), 0.0)
+        ax = self.add(f"IFCAXIS2PLACEMENT3D(#{p0},#{z_d},#{x_d})")
+        ext_dir = self.dir3(0.0, 0.0, 1.0)
+        solid = self.add(
+            f"IFCEXTRUDEDAREASOLID(#{prof_id},#{ax},#{ext_dir},{float(part['width_m']):.6f})"
+        )
+        self.style_item(solid, style_key)
+        return solid
+
     def extruded_rect_solid(
         self,
         width_x: float,
@@ -1109,23 +1128,7 @@ def render_ifc4_step(scene: dict[str, Any]) -> str:
             tread_caps = flt.get("tread_caps") or []
             flight_solids: list[int] = []
             for part in waists:
-                ox, oy, oz = part["origin_m"]
-                rux, ruy = part["run_dir_xy"]
-                pts_2d = [b.pt2(float(p[0]), float(p[1])) for p in part["profile_sz_m"]]
-                pts_2d.append(pts_2d[0])
-                poly_id = b.add(f"IFCPOLYLINE(({','.join(f'#{i}' for i in pts_2d)}))")
-                prof_id = b.add(f"IFCARBITRARYCLOSEDPROFILEDEF(.AREA.,$,#{poly_id})")
-                # Local +X=(rux,ruy,0), +Z=(ruy,-rux,0) -> +Y = Z x X = (0,0,+1) UP!
-                p0 = b.pt3(float(ox), float(oy), float(oz) - st_elev)
-                z_d = b.dir3(float(ruy), -float(rux), 0.0)
-                x_d = b.dir3(float(rux), float(ruy), 0.0)
-                ax = b.add(f"IFCAXIS2PLACEMENT3D(#{p0},#{z_d},#{x_d})")
-                ext_dir = b.dir3(0.0, 0.0, 1.0)
-                waist_solid = b.add(
-                    f"IFCEXTRUDEDAREASOLID(#{prof_id},#{ax},#{ext_dir},{float(part['width_m']):.6f})"
-                )
-                b.style_item(waist_solid, "stair")
-                flight_solids.append(waist_solid)
+                flight_solids.append(b.extruded_profile_solid(part, st_elev, "stair"))
             if flight_solids:
                 for cap in tread_caps:
                     flight_solids.append(
@@ -1168,69 +1171,22 @@ def render_ifc4_step(scene: dict[str, Any]) -> str:
             stair_parts.append(ld_ent)
 
         for rl in st_obj.get("railings") or []:
-            pts = rl.get("points_m") or []
-            if len(pts) < 2:
-                continue
-            rail_h = float(rl.get("height_m", 0.90))
+            from app.services.bim_lapin.stair_guard import guard_members
+
+            posts, bars = guard_members(rl)
             post_solids: list[int] = []
-            # End newel posts + dense vertical architectural balusters (every ~0.25 m) + sloped top & mid rails (P3-01)
-            for end_idx in (0, len(pts) - 1):
-                px, py, pz = pts[end_idx]
-                post_solids.append(
-                    b.extruded_rect_solid(
-                        0.045, 0.045, rail_h, origin=(px, py, pz - rail_h - st_elev), style_key="frame"
-                    )
-                )
-            for mid_idx in range(1, len(pts) - 1):
-                px, py, pz = pts[mid_idx]
-                post_solids.append(
-                    b.extruded_rect_solid(
-                        0.020, 0.020, rail_h - 0.04, origin=(px, py, pz - rail_h - st_elev), style_key="frame"
-                    )
-                )
-            for p_a, p_b in zip(pts, pts[1:], strict=False):
-                dx, dy, dz = p_b[0] - p_a[0], p_b[1] - p_a[1], p_b[2] - p_a[2]
-                seg_len = math.hypot(dx, dy, dz)
-                if seg_len < 1e-4:
-                    continue
-                n_bal = max(1, int(seg_len / 0.25))
-                for bi in range(1, n_bal):
-                    frac = bi / n_bal
-                    bx = p_a[0] + dx * frac
-                    by = p_a[1] + dy * frac
-                    bz = p_a[2] + dz * frac
-                    post_solids.append(
-                        b.extruded_rect_solid(
-                            0.020, 0.020, rail_h - 0.05, origin=(bx, by, bz - rail_h - st_elev), style_key="frame"
-                        )
-                    )
-                ux, uy, uz = dx / seg_len, dy / seg_len, dz / seg_len
-                # Side vector perpendicular to rail in XY
-                sx_v, sy_v = -uy, ux
-                s_mag = math.hypot(sx_v, sy_v)
-                if s_mag < 1e-6:
-                    z_ax = (0.0, 0.0, 1.0)
-                else:
-                    sx_v, sy_v = sx_v / s_mag, sy_v / s_mag
-                    z_ax = (-uz * sy_v, uz * sx_v, ux * sy_v - uy * sx_v)
-                for r_w, r_h, z_off in ((0.045, 0.050, -0.025), (0.024, 0.024, -0.45)):
-                    mx = (p_a[0] + p_b[0]) / 2.0
-                    my = (p_a[1] + p_b[1]) / 2.0
-                    mz = (p_a[2] + p_b[2]) / 2.0 - st_elev + z_off
-                    prof = b.add(f"IFCRECTANGLEPROFILEDEF(.AREA.,$,$,{seg_len + 0.03:.4f},{r_w:.4f})")
-                    p0 = b.pt3(mx, my, mz)
-                    z_d = b.dir3(*z_ax)
-                    x_d = b.dir3(ux, uy, uz)
-                    ax = b.add(f"IFCAXIS2PLACEMENT3D(#{p0},#{z_d},#{x_d})")
-                    z_up = b.dir3(0.0, 0.0, 1.0)
-                    rail_solid = b.add(f"IFCEXTRUDEDAREASOLID(#{prof},#{ax},#{z_up},{r_h:.4f})")
-                    b.style_item(rail_solid, "frame")
-                    post_solids.append(rail_solid)
+            for post in posts:
+                px, py, pz = post["origin_m"]
+                post_solids.append(b.extruded_rect_solid(
+                    post["width_m"], post["width_m"], post["height_m"],
+                    origin=(px, py, pz - st_elev), style_key="frame",
+                ))
+            post_solids.extend(b.extruded_profile_solid(bar, st_elev, "frame") for bar in bars)
             rl_pl = b.placement((0.0, 0.0, 0.0), rel_to=stair_pl)
             rl_shape = b.multi_solid_shape(geom_ctx, post_solids)
             rl_ent = b.add(
                 f"IFCRAILING('{b.guid('rail:' + rl['id'])}',#{owner},'Stair Handrail',"
-                f"$,$,#{rl_pl},#{rl_shape},$,.GUARDRAIL.)"
+                f"$,$,#{rl_pl},#{rl_shape},{_step_str(rl['id'])},.GUARDRAIL.)"
             )
             stair_parts.append(rl_ent)
 

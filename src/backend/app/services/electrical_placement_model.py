@@ -1419,6 +1419,7 @@ def build_electrical_placement_model(
 
 def with_hip_light_levels(
     model: ElectricalPlacementModel, scene: dict[str, Any], room_floors: dict[str, str],
+    *, exposed_light: dict[str, Any] | None = None,
 ) -> ElectricalPlacementModel:
     """Bound a preliminary suspension level by real overhead without replacing a declared finish.
 
@@ -1485,14 +1486,19 @@ def with_hip_light_levels(
                 "target_above_floor_m": declared, "target_source": "architecture.ceiling_finishes",
                 "xy_basis": light.properties.get("placement_basis"), "fixing_status": "NEEDS_EVIDENCE",
             }})
-        # Round down to a millimetre to stay at or below the controlling face.
-        height = math.floor(min(_DEFAULT_HEIGHT_M, soffit - base) * 1000 + 1e-7) / 1000
+        exposed = exposed_light is not None and light.room_id == exposed_light["room_id"]
+        if exposed and (category != "slabs" or exposed_light["floor_id"] != floor):
+            raise ValueError(f"Exposed light {light.label} has no unobstructed slab on {floor}")
+        target = soffit - base if exposed else _DEFAULT_HEIGHT_M
+        height = round(target, 6) if exposed else math.floor(min(target, soffit - base) * 1000 + 1e-7) / 1000
         if height <= 0:
             return light
         source = {
             "basis": "scaffold.hip_light_coordination/1", "floor_id": floor, "floor_z_m": base,
             "element_id": element, "category": category, "underside_z_m": soffit,
-            "target_above_floor_m": _DEFAULT_HEIGHT_M, "target_source": "preliminary_ceiling_catalog",
+            "target_above_floor_m": target,
+            "target_source": "exposed_slab" if exposed else "preliminary_ceiling_catalog",
+            **({"clearance_body": exposed_light} if exposed else {}),
             "landing_id": light.properties.get("landing_id"), "fixing_status": "NEEDS_EVIDENCE",
             "xy_basis": light.properties.get("placement_basis"),
         }

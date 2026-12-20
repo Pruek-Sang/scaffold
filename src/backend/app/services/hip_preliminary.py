@@ -243,6 +243,15 @@ def coordinate(geometry: dict[str, Any], snapshot: dict[str, Any], declared: dic
     if isinstance(parking, dict):
         route = review_vehicle_route(geometry)
         parking["vehicle_route"] = route
+        if parking.get("ceiling_mode") == "exposed_slab" and route.get("route"):
+            # Dimensional reference for preliminary clearance, separate from procurement.
+            parking["luminaire_envelope"] = {
+                "schema": "scaffold.surface_light_envelope/1", "status": "PROVISIONAL",
+                "room_id": route["route"]["room_id"], "floor_id": route["route"]["floor_id"],
+                "reference": "Philips WT045C LED12/NW PSU CFW L1065", "order_code": "911401735842",
+                "source": "https://www.assets.lighting.philips.com/is/content/PhilipsLighting/fp911401735842-pss-global#page=2",
+                "diameter_mm": 170, "depth_mm": 76,
+            }
         parking["vehicle_clear_required_m"] = route["required_mm"] / 1000
         if route["minimum_mm"] is not None:
             parking["lowest_modeled_opening_or_ceiling_m"] = route["minimum_mm"] / 1000
