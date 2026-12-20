@@ -79,6 +79,20 @@ def test_common_axis_preserves_provided_data_and_rejects_obstacles(mirror):
     beam.update(start_y_m=13.4, end_y_m=13.4)
     axis = common_wc_axis(blocked, screened, screen_vent=True)
     assert axis["vent"]["y_m"] == pytest.approx(13.0625)
+    # The corner footing beside the wet wall vetoes the preferred point once its edge reaches the pipe.
+    pad = {"footing_code": "F9", "center_x_m": 14.5 - 2.075 if mirror else 2.075, "center_y_m": 13.925,
+           "width_m": 2.0, "length_m": 2.0}
+    footed = deepcopy(snapshot)
+    footed["architecture_geometry"]["ancillary_geometry"]["foundations_v2"] = [pad]
+    kept = common_wc_axis(footed, screened, screen_vent=True, clear_footings=True)
+    assert kept == common_wc_axis(snapshot, screened, screen_vent=True)
+    pad.update(width_m=2.1, length_m=2.1)
+    moved = common_wc_axis(footed, screened, screen_vent=True, clear_footings=True)
+    assert moved["schema"] == "scaffold.pilot_wc_axis/3"
+    assert moved["x_m"] == point["x_m"] and moved["y_m"] == pytest.approx(12.775)
+    assert moved["moved_for_footings"]["footing_codes"] == ["F9"]
+    assert moved["moved_for_footings"]["preferred_y_m"] == 12.825
+    assert common_wc_axis(footed, screened, screen_vent=True) == kept
     rules["soil_diameter_mm"] = 400
     axis = common_wc_axis(snapshot, screened, screen_vent=True)
     assert axis["vent"]["reason"] == "nominal_soil_envelope_obstructed"

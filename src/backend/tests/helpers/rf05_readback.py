@@ -296,7 +296,8 @@ async def read_pilot_coordination(session, run, config):
             assert seg.points[0] == seg.points[-1]
             endpoints[seg.system_class] = [seg.points[0], seg.points[-1]]
         assert endpoints["vent"][0] == (axis["x_m"], axis["vent"]["y_m"])
-        assert axis["y_m"] < axis["vent"]["y_m"] < axis["y_m"] + 1
+        # The preferred offset is one metre. It only shortens when the wet wall or a beam is in the way.
+        assert axis["y_m"] < axis["vent"]["y_m"] <= round(axis["y_m"] + 1, 4)
         vent_line = pipes["VENT-MAIN-01"] if designed else pipes["VENT-01"]
         assert vent_line["points"][-1][:2] == endpoints["vent"][0]
         if designed:
@@ -465,7 +466,16 @@ def pilot_evidence(config, run, calculations, boq, mirror, *, study=False, coord
             assert axis["installation_status"] == "NEEDS_EVIDENCE"
             assert axis["source_spec_id"] == geometry["spec_id"]
             assert axis["x_m"] == (12.265 if mirror else 2.235)
-            assert axis["y_m"] == 12.825
+            moved = axis.get("moved_for_footings")
+            assert (moved["preferred_y_m"] if moved else axis["y_m"]) == 12.825
+            pads = geometry["ancillary_geometry"]["foundations_v2"]
+            near = {pad["footing_code"]: max(
+                abs(axis[f"{k}_m"] - pad[f"center_{k}_m"]) - pad[size] / 2
+                for k, size in (("x", "width_m"), ("y", "length_m"))) for pad in pads}
+            assert min(near.values()) > 0.06, near
+            if moved:
+                assert moved["footing_codes"] and set(moved["footing_codes"]) <= near.keys()
+                assert abs(axis["y_m"] - 12.825) <= 0.3
             code = {r["room_id"]: r["code"] for f in floors for r in f["rooms"]}
             assert [code[k] for k in axis["room_ids"]] == ["BATH-01", "BATH-02"]
             assert soil["offset_xy_m"] == 0

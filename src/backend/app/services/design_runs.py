@@ -1409,7 +1409,8 @@ async def execute_design_run(
             runtime_snapshot["hip_plan_review"] = verify_hip_plan(
                 runtime_snapshot[ARCHITECTURE_SNAPSHOT_KEY], pilot_config["pilot_area_ledger"]
             )
-            draft_axis = common_wc_axis(runtime_snapshot, calc_dict.get("sanitary") or {}, screen_vent=True)
+            draft_axis = common_wc_axis(runtime_snapshot, calc_dict.get("sanitary") or {},
+                                        screen_vent=True, clear_footings=True)
             if draft_axis is not None:
                 runtime_snapshot["pilot_wc_axis"] = draft_axis
         pilot_layout = architecture_snapshot.get("pilot_layout") or {}

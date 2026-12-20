@@ -9,6 +9,12 @@ from shapely.errors import GEOSException
 from shapely.geometry.base import BaseGeometry
 
 
+FOOTING_SCHEMA = "scaffold.pilot_wc_axis/3"
+# The pipe router keeps 10 mm beyond the nominal radius. The extra 10 mm covers stored rounding.
+FOOTING_CLEARANCE_M = 0.02
+FOOTING_STEP_M = 0.05
+
+
 def _number(value: Any) -> float:
     if type(value) not in (int, float) or not math.isfinite(value):
         raise ValueError("Missing finite coordinate")
@@ -108,8 +114,33 @@ def _screen_vent(
     return pending
 
 
+def _clear_of_footings(
+    point: Point, ancillary: dict[str, Any], area: BaseGeometry, obstacles: BaseGeometry, reach: float,
+) -> tuple[Point, list[str]] | None:
+    """Slide the riser along its wet wall until its envelope clears every footing plan."""
+    pads = []
+    for row in ancillary.get("foundations_v2") or []:
+        width, length = _number(row["width_m"]), _number(row["length_m"])
+        x, y = _number(row["center_x_m"]), _number(row["center_y_m"])
+        if min(width, length) <= 0 or not row.get("footing_code"):
+            raise ValueError("Invalid footing footprint")
+        pads.append((str(row["footing_code"]), box(x - width / 2, y - length / 2, x + width / 2, y + length / 2)))
+    blocking = sorted(code for code, pad in pads if pad.distance(point) <= reach)
+    if not blocking:
+        return point, []
+    free = area.difference(obstacles)
+    for step in range(1, 41):
+        for side in (-1, 1):
+            moved = Point(point.x, round(point.y + side * step * FOOTING_STEP_M, 4))
+            if (free.contains(moved) and min(area.boundary.distance(moved), obstacles.distance(moved)) > reach
+                    and all(pad.distance(moved) > reach for _, pad in pads)):
+                return moved, blocking
+    return None
+
+
 def common_wc_axis(
     snapshot: dict[str, Any], sanitary: dict[str, Any], *, screen_vent: bool = False,
+    clear_footings: bool = False,
 ) -> dict[str, Any] | None:
     """Propose a shared lower wet-wall axis for a new fixed-frame study only.
 
@@ -156,6 +187,15 @@ def common_wc_axis(
         obstacles = union_all([p for _, p in _footprints(ancillary, {1, 2})])
         if obstacles.intersects(point):
             return None
+        preferred = y
+        blocking: list[str] = []
+        if clear_footings:
+            # Roof reactions can enlarge the corner footing beside the wet wall. A riser may not cross it.
+            reach = _number(sanitary["route_constraints"]["soil_diameter_mm"]) / 2000 + FOOTING_CLEARANCE_M
+            moved = _clear_of_footings(point, ancillary, area, obstacles, reach)
+            if moved is not None:
+                point, blocking = moved
+                y = point.y
         result: dict[str, Any] = {
             "schema": "scaffold.pilot_wc_axis/1", "source_spec_id": geometry["spec_id"],
             "basis": "lower_wc_service_inset", "status": "derived_preliminary",
@@ -167,6 +207,10 @@ def common_wc_axis(
         if screen_vent:
             result["schema"] = "scaffold.pilot_wc_axis/2"
             result["vent"] = _screen_vent(point, area, obstacles, sanitary["route_constraints"])
+        if blocking:
+            result["schema"] = FOOTING_SCHEMA
+            result["moved_for_footings"] = {"preferred_y_m": preferred, "footing_codes": blocking,
+                                            "clearance_beyond_nominal_radius_m": FOOTING_CLEARANCE_M}
         return result
     except (KeyError, TypeError, ValueError, GEOSException):
         return None

@@ -404,7 +404,7 @@ def build_sanitary_route_model(input_data: GeneratorInput) -> SanitaryRouteModel
     handedness = 1.0
     draft_axis = input_data.spec_json.get("pilot_wc_axis")
     if draft_axis is not None:
-        from app.services.pilot_stack_review import common_wc_axis
+        from app.services.pilot_stack_review import FOOTING_SCHEMA, common_wc_axis
 
         if riser_zones or terminal is not None or [s.floor_number for s in stack_nodes] != [1, 2]:
             raise SanitaryRouteModelError("Pilot stack conflicts with project routing inputs")
@@ -412,7 +412,8 @@ def build_sanitary_route_model(input_data: GeneratorInput) -> SanitaryRouteModel
                  for f in fixtures]
         proof = common_wc_axis(
             input_data.spec_json, {"fixtures": hosts, "route_constraints": constraints},
-            screen_vent=draft_axis.get("schema") == "scaffold.pilot_wc_axis/2",
+            screen_vent=draft_axis.get("schema") in ("scaffold.pilot_wc_axis/2", FOOTING_SCHEMA),
+            clear_footings=draft_axis.get("schema") == FOOTING_SCHEMA,
         )
         if draft_axis != proof:
             raise SanitaryRouteModelError("Pilot stack differs from frozen WC hosts or structural projection")
