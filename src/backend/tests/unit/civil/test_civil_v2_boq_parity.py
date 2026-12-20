@@ -264,3 +264,20 @@ def test_purlin_replay_distinguishes_old_grid_records_from_missing_member_eviden
     SimpleDocTemplate(buf).build(story)
     with pymupdf.open(stream=buf.getvalue(), filetype="pdf") as doc:
         assert "C150x50x20x2.3 @ L=3.6m" in " ".join(" ".join(page.get_text().split()) for page in doc)
+
+
+def test_service_gravity_includes_roof_live_once_for_each_column():
+    from app.services.calculators.civil_v2 import run_civil_v2_pipeline
+    from tests.unit.civil.test_civil_v2_benchmarks import _synthetic_two_storey_house
+
+    result = run_civil_v2_pipeline(
+        spec={}, architecture_geometry=_synthetic_two_storey_house(),
+        roof_total_dead_kn=45., roof_total_live_kn=15.,
+        roof_wind_down_kn=12., roof_wind_uplift_kn=24.,
+    )
+    framing = result["civil_v2"]["framing"]
+    reactions = framing["column_reactions"]
+    assert sum(row["roof_live_kn"] for row in reactions) == pytest.approx(15.)
+    for row in reactions:
+        expected = row["dead_kn"] + row["live_kn"] + row["roof_live_kn"]
+        assert row["service_gravity_kn"] == pytest.approx(expected), row["column_label"]

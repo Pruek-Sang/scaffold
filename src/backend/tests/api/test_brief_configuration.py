@@ -983,6 +983,17 @@ async def _frame_readback(
             assert framing["equilibrium"]["balanced"] is True
             assert framing["equilibrium"]["dead_error_kn"] <= 1e-6
             assert framing["equilibrium"]["live_error_kn"] <= 1e-6
+            frame = snapshot["hip_roof_framing"]
+            gaps = {}
+            for face in frame["faces"]:
+                axes = [m["axis_mm"] for m in frame["members"]
+                        if m["role"] == "rafter" and m["face"] == face["face"]]
+                cross = 0 if axes[0][0][0] == axes[0][1][0] else 1
+                positions = sorted({axis[0][cross] for axis in axes})
+                gaps[face["face"]] = max(b - a for a, b in zip(positions, positions[1:]))
+            checked = [row for row in cv["roof_purlin_check"]["checks"]
+                       if row["roof_plane_id"] == frame["roof_id"] and row["role"] == "purlin"]
+            assert [row["support_span_mm"] for row in checked] == pytest.approx([max(gaps.values())], abs=.001)
     else:
         assert ledger["net_interior_m2"] > (121.8289 if hip else 63.21)
     rooms = [r for f in ledger["floors"] for r in f["rooms"]]

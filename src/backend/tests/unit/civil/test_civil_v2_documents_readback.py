@@ -253,9 +253,9 @@ def test_str_calc_prints_frozen_member_sections_and_discloses_unknown_pile_lengt
 async def test_combined_footing_axes_and_reactions_are_printed_on_both_pdfs() -> None:
     from tests.unit.civil.test_civil_v2_benchmarks import _combined_footing_scenario
 
-    for axis in ("X", "Y"):
+    for axis, mode in (("X", "auto"), ("X", "combined"), ("Y", "combined")):
         source, _ = _make_v2_input()
-        _, result = _combined_footing_scenario(axis)
+        _, result = _combined_footing_scenario(axis, mode)
         source.spec_json["architecture_geometry"] = result["updated_geometry"]
         source.calc_results["civil"]["civil_v2"] = result["civil_v2"]
         c4 = await FoundationPlanGenerator().generate(source)
@@ -280,7 +280,10 @@ async def test_combined_footing_axes_and_reactions_are_printed_on_both_pdfs() ->
                         for word in words:
                             if word[4] == footing["footing_code"]:
                                 rows.append({cell[4] for cell in words if abs(cell[1] - word[1]) < 3.0})
-                    assert any(set(demanded).issubset(row) for row in rows), footing["footing_code"]
+                    bearing = footing["bearing"]
+                    peak = bearing.get("q_max_unrounded_kpa", bearing["q_max_kpa"])
+                    expected = f"{peak:.2f}/{bearing['allowable_kpa']:g}"
+                    assert any(set([*demanded, expected]).issubset(row) for row in rows), footing["footing_code"]
                     if footing["foundation_type"] == "combined":
                         assert any(axis in row and set(demanded).issubset(row) for row in rows)
 
