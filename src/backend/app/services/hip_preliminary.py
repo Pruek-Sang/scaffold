@@ -137,6 +137,71 @@ def review(geometry: dict[str, Any], finishes: list[dict[str, Any]]) -> list[dic
     return result
 
 
+def _stair_review(
+    geometry: dict[str, Any], shaft: dict[str, Any], finishes: list[dict[str, Any]],
+    frame: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Check a fixed-frame two-storey stair without rewriting the signed surface model."""
+    from app.services.calculators.clearance_geometry import ceiling_room_geometry, frame_obstacles, stair_headroom
+    from app.services.calculators.stair_access import validate_stair_access_snapshot
+
+    validate_stair_access_snapshot(geometry)
+    stair = shaft["properties"]["stair_geometry"]
+    owner = str(geometry["design_run_id"])
+    upper = next(f for f in geometry["floors"] if f["floor_number"] == shaft["top_floor_number"])
+    plate = upper.get("floor_plate_source") or {}
+    top = upper["level_z_m"] * 1000
+    rows: list[dict[str, Any]] = [{**r, "top_z_mm": top} for r in frame if r["kind"] in {"beam", "slab"}]
+    gaps = []
+    if not any(r["kind"] == "beam" for r in rows):
+        gaps.append("STAIR_BEAMS_MISSING")
+    if not any(ref["shaft_id"] == shaft["id"] and ref["geometry_sha256"] == stair["geometry_sha256"]
+               and ref["upper_void_applied"] for ref in plate.get("source_stair_refs", [])):
+        gaps.append("STAIR_SLAB_VOID_MISSING")
+    access = {o["id"] for o in geometry["openings"]
+              if ((o.get("properties") or {}).get("stair_access") or {}).get("stair_shaft_id") == shaft["id"]}
+    if len(access) != 2:
+        gaps.append("STAIR_PASSAGES_MISSING")
+    rows.extend({**r, "top_z_mm": top} for r in frame if r["id"] in access)
+    rows.extend(r for r in frame_obstacles(geometry, upper["id"]) if r["id"] in access)
+    for finish in finishes:
+        room = ceiling_room_geometry(geometry, finish)
+        for part in room["regions"]:
+            rows.append({**part, "kind": "ceiling", "run_id": owner, "bottom_z_mm": part["ceiling_z_mm"],
+                         "top_z_mm": top if room["floor_id"] != upper["id"] else math.inf})
+    for roof in geometry["ancillary_geometry"]["roof_planes"]:
+        model = (roof.get("properties") or {}).get("solved_geometry") or {}
+        for face in model.get("faces", []):
+            rows.append({"id": f"{roof['id']}:{face['id']}", "kind": "roof", "run_id": owner,
+                         "underside_mm": [[x, y, z - ROOF_FRAME_RESERVATION_MM]
+                                          for x, y, z in face["vertices_mm"]]})
+    result = stair_headroom(stair, rows, run_id=owner, shaft_id=str(shaft["id"]))
+    result["gaps"].extend(gaps)
+    if gaps and result["status"] == "PASS":
+        result["status"] = "NEEDS_DATA"
+    result["frame_reservation_mm"] = ROOF_FRAME_RESERVATION_MM
+    result["limits"] = ["services", "guard_assembly", "roof_fixings"]
+    return result
+
+
+def read_stair_clearance(spec: dict[str, Any], run_id: object) -> dict[str, Any] | None:
+    """Reconcile the stored headroom with this Run before printing the result."""
+    from app.services.calculators.clearance_geometry import frame_obstacles
+
+    if "hip_stair_clearance" not in spec:
+        return None
+    source = spec["architecture_geometry"]
+    if str(source["design_run_id"]) != str(run_id):
+        raise ValueError(f"Stair headroom belongs to another Run, expected {run_id}")
+    shaft, = source["ancillary_geometry"]["stair_shafts"]
+    lower = min(source["floors"], key=lambda f: f["floor_number"])
+    measured = _stair_review(source, shaft, spec["architecture"]["ceiling_finishes"],
+                             frame_obstacles(source, lower["id"]))
+    if measured != spec["hip_stair_clearance"]:
+        raise ValueError(f"Stair headroom mismatch for Run {run_id} shaft {shaft['id']}")
+    return measured
+
+
 def coordinate(geometry: dict[str, Any], snapshot: dict[str, Any], declared: dict[str, Any]) -> None:
     """Repeat overhead checks once Civil V2 beam sizes and framing depths exist."""
     from app.services.calculators.preliminary_ceiling_catalog import (
@@ -169,6 +234,11 @@ def coordinate(geometry: dict[str, Any], snapshot: dict[str, Any], declared: dic
         target["modeled_height_m"] = height
         target["status"] = ("MODELED_TARGET_REACHED" if height is not None and height >= target["target_m"]
                             else "NEEDS_EVIDENCE")
+    shafts = anc.get("stair_shafts") or []
+    lower = min(geometry["floors"], key=lambda f: f["floor_number"])
+    frame = frame_obstacles(geometry, lower["id"])
+    if len(shafts) == 1 and (shafts[0].get("properties") or {}).get("stair_geometry"):
+        snapshot["hip_stair_clearance"] = _stair_review(geometry, shafts[0], finishes, frame)
     parking = snapshot.get("brief_parking_clearance")
     if isinstance(parking, dict):
         route = review_vehicle_route(geometry)
@@ -177,8 +247,8 @@ def coordinate(geometry: dict[str, Any], snapshot: dict[str, Any], declared: dic
         if route["minimum_mm"] is not None:
             parking["lowest_modeled_opening_or_ceiling_m"] = route["minimum_mm"] / 1000
         # The ceiling target belongs to the exposed slab. Beams and openings use the vehicle height.
-        slabs = [row["bottom_z_mm"] for row in frame_obstacles(geometry, route["route"]["floor_id"])
-                 if row["kind"] == "slab"] if "route" in route else []
+        slabs = [row["bottom_z_mm"] for row in frame if row["kind"] == "slab"] if (
+            route.get("route") or {}).get("floor_id") == lower["id"] else []
         if slabs:
             level = route["route"]["segments"][0]["surface_mm"][0][2]
             parking["exposed_slab_height_m"] = round((min(slabs) - level) / 1000, 6)

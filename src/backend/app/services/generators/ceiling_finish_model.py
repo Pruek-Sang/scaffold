@@ -368,6 +368,7 @@ def validate_beam_drops(finishes: Mapping[str, CeilingFinish], geometry: Mapping
         for drop in finish.drops:
             beam, floor = beams.get(drop.beam_id), floors.get(finish.floor_id)
             if (beam is None or floor is None
+                    or drop.beam_code != str(beam.get("beam_code") or "")
                     or int(beam["floor_number"]) != int(floor["floor_number"]) + 1):
                 raise _error("DROP_BEAM", finish.room_id)
             soffit = (beam["top_z_m"] - beam["depth_m"] - floor["level_z_m"]) * 1000

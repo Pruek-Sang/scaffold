@@ -43,6 +43,10 @@ def unit(tier: str, node: str) -> str:
     # Keep the full audience parameter set together while distributing independent projects.
     # Each room swap case builds its own house and project for several minutes, so the
     # four cases are spread over the groups instead of filling one group's time limit.
+    # Each layout promotion case owns a function-scoped project too. Keep
+    # concurrent requests inside a case together, but schedule projects separately.
+    if tier == "fast" and node.startswith("tests/api/test_layout_promotion.py::"):
+        return node
     if node.startswith("tests/api/test_brief_configuration.py::test_room_swap_recalculates_the_house_and_swaps_back["):
         return node
     if tier == "round" or node.startswith((

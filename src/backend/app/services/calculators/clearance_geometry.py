@@ -109,6 +109,59 @@ def _lowest(region: BaseGeometry, upper: tuple[float, float, float], lower: tupl
     return best
 
 
+def stair_headroom(
+    stair: Mapping[str, Any], obstacles: Iterable[Mapping[str, Any]], *, run_id: str, shaft_id: str,
+) -> dict[str, Any]:
+    """Measure over entire tread and landing polygons, including their corners."""
+    required = _number(stair["headroom"]["minimum_mm"], "stair headroom")
+    walks = [*stair["landings"], *(t for flight in stair["flights"] for t in flight["treads"])]
+    parts = []
+    seen: set[str] = set()
+    for row in obstacles:
+        identity = str(row.get("id") or "")
+        if not identity or identity in seen or str(row.get("run_id")) != run_id:
+            raise ClearanceSourceError(f"Stair {shaft_id} run {run_id} invalid overhead source {identity}")
+        seen.add(identity)
+        if "underside_mm" in row:
+            footprint = _polygon(row["underside_mm"], identity)
+            plane = _surface(row["underside_mm"], identity)
+        else:
+            footprint, plane = _obstacle_shape(row)
+        parts.append((row, footprint, plane))
+    covered = unary_union([region for row, region, _ in parts if row["kind"] == "roof"])
+    gaps = []
+    if not walks or len(walks) != stair["riser_count"] + 1 or len({w["id"] for w in walks}) != len(walks):
+        gaps.append("STAIR_SURFACES_INCOMPLETE")
+    results: list[dict[str, Any]] = []
+    for walk in walks:
+        name = walk["id"]
+        area = _polygon(walk["vertices_mm"], name)
+        floor = _surface(walk["vertices_mm"], name)
+        if area.difference(covered).area > 1e-6:
+            gaps.append(f"STAIR_ROOF_COVERAGE:{name}")
+        hits: list[dict[str, Any]] = []
+        for obstacle, region, plane in parts:
+            # The supporting floor, its downstand beams and its linings are not overhead at the top landing.
+            if floor[0] >= obstacle.get("top_z_mm", math.inf):
+                continue
+            contact = area.intersection(region)
+            if contact.area <= 1e-6:
+                continue
+            distance, xyz = _lowest(contact, plane, floor)
+            hits.append({"surface_id": name, "obstacle_id": obstacle["id"], "kind": obstacle["kind"],
+                         "clear_mm": distance, "xyz_mm": list(xyz)})
+        if hits:
+            results.append(min(hits, key=lambda item: item["clear_mm"]))
+        else:
+            gaps.append(f"STAIR_OVERHEAD_MISSING:{name}")
+    low = min(results, key=lambda item: item["clear_mm"], default=None)
+    failed = low is not None and low["clear_mm"] < required
+    return {"schema": "scaffold.stair_headroom/1", "shaft_id": shaft_id, "run_id": run_id,
+            "geometry_sha256": stair["geometry_sha256"], "minimum_mm": required, "surfaces": results,
+            "measured_mm": low["clear_mm"] if low else None, "lowest": low, "gaps": gaps,
+            "status": "FAIL" if failed else "NEEDS_DATA" if gaps else "PASS"}
+
+
 def check_vehicle_route(
     route: Mapping[str, Any] | None, obstacles: Iterable[Mapping[str, Any]], *,
     required_mm: float = VEHICLE_CLEAR_MM, required_kinds: Iterable[str] = (), run_id: str | None = None,

@@ -880,6 +880,8 @@ class LightingRCPGenerator(BaseGenerator):
                 c.drawString(offsets[i] + mm, y, text)
             y -= row_pitch
 
+        parking = spec.get("brief_parking_clearance") or {}
+        strips: list[list[str]] = []
         draw_row(["Level", "Room", "Finish / zone", "Target", "Draft", "Below", "Source"], heading=True)
         for view in views:
             for i, room in enumerate(sorted(view.rooms, key=lambda r: r["name"])):
@@ -895,16 +897,38 @@ class LightingRCPGenerator(BaseGenerator):
                     value = f"{finish.height_mm:.0f}"
                     if finish.drops:
                         value += f"/{min(drop.height_mm for drop in finish.drops):.0f}"
+                        for drop in sorted(finish.drops, key=lambda d: (d.beam_code, d.drop_id)):
+                            strips.append([str(view.floor_number), room["name"], drop.beam_code or "-",
+                                           f"{finish.height_mm:.0f}", f"{drop.height_mm:.0f}",
+                                           f"{finish.height_mm - drop.height_mm:.0f}", drop.beam_id[:8]])
                     below = f"{max(0., target - finish.height_mm):.0f}" if target is not None else "-"
                 else:
                     label = exposure_label(room) or "REVIEW"
                     value = below = "-"
+                    if label == "EXPOSED SLAB" and parking.get("exposed_slab_height_m") is not None:
+                        slab = parking["exposed_slab_height_m"] * 1000
+                        value = f"{slab:.0f}"
+                        if target is not None:
+                            below = f"{max(0., target - slab):.0f}"
                 draw_row([str(view.floor_number), room["name"], label,
                           f"{target:.0f}" if target is not None else "-", value, below, basis], shade=i % 2 == 0)
             y -= row_pitch * .4
+        if strips:
+            draw_row(["Level", "Room", "Beam", "Main", "Strip", "Drop", "Beam ID"], heading=True)
+            for i, fields in enumerate(strips):
+                draw_row(fields, shade=i % 2 == 0)
+            y -= row_pitch * .5
         c.setFont(font, size)
         c.setFillColor(INK_SECONDARY)
+        vehicle = parking.get("vehicle_route") or {}
+        route_notes = []
+        if vehicle.get("minimum_mm") is not None and vehicle.get("lowest"):
+            lowest = vehicle["lowest"]
+            control = lowest.get("code") or str(lowest["obstacle_id"])[:8]
+            route_notes.append(f"Vehicle route (frame only) / required {vehicle['required_mm']:g} mm / "
+                               f"minimum {vehicle['minimum_mm']:g} mm at {control} / {vehicle['status']}")
         for note in (
+            *route_notes,
             "Below = shortfall against target. Review beam soffits, headroom and services before approval.",
             "Board pair = main / lowest beam strip (mm). Parking slab target and vehicle clearance are separate.",
             "CF tags identify the allowance. Verify moisture resistance, suspension, board and fixing specification.",

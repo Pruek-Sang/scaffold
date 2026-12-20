@@ -303,6 +303,16 @@ def draw_canonical_section_pdf(
                 if label != raw:
                     source_notes_list.append(label)
             source_notes_list.append(raw)
+        if "SECTION_STAIR_COORDINATION_GAP" in gaps and source.spec_json.get("hip_stair_clearance") is not None:
+            from app.services.hip_preliminary import read_stair_clearance
+
+            stair = read_stair_clearance(source.spec_json, source.design_run_id)
+            if stair and stair["lowest"]:
+                source_notes_list.extend([
+                    f"Stair headroom {stair['measured_mm']:.1f} mm / {stair['status']}",
+                    f"{stair['lowest']['surface_id']} / {stair['lowest']['kind']} / min. {stair['minimum_mm']:g} mm",
+                    f"Roof frame allowance {stair['frame_reservation_mm']:g} mm / services excluded",
+                ])
         source_notes = tuple(dict.fromkeys(source_notes_list))
         drawing_entities = [
             row for row in entities

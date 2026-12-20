@@ -207,9 +207,18 @@ def _roof_crossings(pipe: dict[str, Any], planes: list[dict[str, Any]]) -> list[
                 continue
             x, y, z = plane["vertices_wcs_m"][0]
             level = z - (nx * (a[0] - x) + ny * (a[1] - y)) / nz
-            if min(a[2], b[2]) < level < max(a[2], b[2]):
-                found.append({"pipe_id": pipe["id"], "leg": leg, "category": "roof_planes",
-                              "element_id": plane["id"], "xyz_m": [a[0], a[1], level]})
+            # A stored vertex can lie exactly in the face. Require opposite sides,
+            # so a vent ending at the face or turning back does not count.
+            legs = [leg]
+            if b[2] == level and leg + 2 < len(pipe["points"]):
+                after = pipe["points"][leg + 2]
+                if after[:2] != b[:2] or (a[2] - level) * (after[2] - level) >= 0:
+                    continue
+                legs.append(leg + 1)
+            elif not min(a[2], b[2]) < level < max(a[2], b[2]):
+                continue
+            found.append({"pipe_id": pipe["id"], "leg": leg, "legs": legs, "category": "roof_planes",
+                          "element_id": plane["id"], "xyz_m": [a[0], a[1], level]})
     return found
 
 
@@ -226,6 +235,7 @@ def review_routes(scene: dict[str, Any], panel: dict[str, Any] | None) -> dict[s
     clashes: list[dict[str, Any]] = []
     joints: list[dict[str, Any]] = []
     sleeves: list[dict[str, Any]] = []
+    last_sleeve: dict[tuple[str, str, str], dict[str, Any]] = {}
     tested_pairs = tested_solids = tested_legs = 0
     leg_counts = [len(pipe["points"]) - 1 for pipe in pipes]
     sizes = {pipe["id"]: _outside_mm(pipe) for pipe in pipes}
@@ -267,7 +277,16 @@ def review_routes(scene: dict[str, Any], panel: dict[str, Any] | None) -> dict[s
                 row = {"pipe_id": pipe["id"], "leg": leg, "category": body.category, "element_id": body.identity,
                        "xyz_m": list(p)}
                 if upright and body.category in SLEEVED:
-                    sleeves.append(row)
+                    # An OD can touch the same floor on both sides of a stored
+                    # vertex. Keep both leg witnesses on one continuous crossing.
+                    key = (pipe["id"], body.category, body.identity)
+                    prior = last_sleeve.get(key)
+                    if prior and prior["legs"][-1] + 1 == leg and prior["xyz_m"][:2] == list(a[:2]):
+                        prior["legs"].append(leg)
+                    else:
+                        crossing = {**row, "legs": [leg]}
+                        last_sleeve[key] = crossing
+                        sleeves.append(crossing)
                 else:
                     clashes.append({"kind": "body", **row, "other_xyz_m": list(q), "axis_gap_m": gap,
                                     "required_gap_m": radius})

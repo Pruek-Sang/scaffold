@@ -16,6 +16,7 @@ from dataclasses import dataclass, replace
 from itertools import pairwise
 from typing import Any
 
+from shapely import STRtree
 from shapely.geometry import LineString, Point, Polygon
 
 from app.services.bim_lapin.axis_distances import XYZ, segment_distance
@@ -97,7 +98,14 @@ class _Router:
     def __init__(self, scene: dict[str, Any], panel: dict[str, Any] | None) -> None:
         self.scene = scene
         self.solids = route_solids(scene, panel)
+        self._index = STRtree([body.footprint for body in self.solids])
         self.pipes: list[_Pipe] = []
+
+    def nearby(self, path: LineString | Point, radius: float) -> list[Any]:
+        # Index only the immutable frame of this Run. Preserve source order for
+        # reproducible diagnostics. Pipe-to-pipe tests read the current route.
+        indices = self._index.query(path, predicate="dwithin", distance=radius + CLEARANCE_M + 1e-9)
+        return [self.solids[int(i)] for i in sorted(indices)]
 
     def radius(self, segment: SanitarySegment) -> float:
         if self.scene.get("pipe_dimension_profile"):
@@ -112,7 +120,7 @@ class _Router:
         for a, b in _legs(points):
             vertical = a[:2] == b[:2]
             path = Point(a[:2]) if vertical else LineString([a[:2], b[:2]])
-            for body in self.solids:
+            for body in self.nearby(path, radius):
                 if vertical and body.category in SLEEVED:
                     continue  # A planned sleeve, reported as a penetration.
                 if (min(a[2], b[2]) > body.top + radius + CLEARANCE_M
@@ -141,6 +149,11 @@ class _Router:
                     own = cut_at_joint(own[::-1], take_off, margin)[::-1]
             for a, b in _legs(own):
                 for c, d in legs:
+                    # Disjoint expanded bounding boxes give a strict lower bound
+                    # even on sloped legs. Keep exact distances for every candidate.
+                    if any(max(a[k], b[k]) + need < min(c[k], d[k])
+                           or max(c[k], d[k]) + need < min(a[k], b[k]) for k in range(3)):
+                        continue
                     if segment_distance(a, b, c, d)[0] < need - 1e-6:
                         return f"pipe:{other.segment.segment_id}"
         return None
@@ -261,7 +274,7 @@ def _drains(router: _Router, main: SanitarySegment, branches: list[SanitarySegme
     tops = [slab - radius - CLEARANCE_M]
     for a, b in _legs(flat):
         leg = LineString([a[:2], b[:2]])
-        for body in router.solids:
+        for body in router.nearby(leg, radius):
             if body.bottom < slab + 1e-6 and leg.distance(body.footprint) <= radius + CLEARANCE_M - 1e-6:
                 high = max(
                     a[2] + (b[2] - a[2]) * leg.project(Point(*xy[:2]), normalized=True)
@@ -302,7 +315,7 @@ def _drain_branches(router: _Router, main: SanitarySegment, branches: list[Sanit
                 # Arrive level with the pipe, or above an obstacle and then drop into the pipe.
                 line = LineString(plan) if len(plan) > 1 else Point(plan[0])
                 levels = {joint[2]} | {
-                    body.top + radius + CLEARANCE_M + 1e-4 for body in router.solids
+                    body.top + radius + CLEARANCE_M + 1e-4 for body in router.nearby(line, radius)
                     if body.bottom < slab and line.distance(body.footprint) <= radius + CLEARANCE_M}
                 # Allow a final vertical drop even where there is no intervening solid.
                 # A short plan offset can otherwise put its bend inside the receiving pipe.
