@@ -123,6 +123,25 @@ def test_every_route_gets_a_height_and_clears_the_house(designed):
     assert pipe_problems(scene, scene) == ([], [])
 
 
+def test_sleeves_follow_physical_crossings_not_number_of_axis_vertices():
+    pipe = {"id": "SOIL-02", "system": "soil", "dn_mm": 100, "outer_diameter_mm": 114,
+            "points": [(2., 3., .5), (2., 3., .31), (2., 3., .1), (3., 3., .1), (3., 3., .5)]}
+    scene = {**_house(), "sanitary": {"model_hash": "h", "pipes": [pipe]}}
+    result = review_routes(scene, None)
+    assert result["clashes"] == []
+    a, b = result["penetrations"]
+    assert a["legs"] == [0, 1] and b["legs"] == [3]
+    assert a["element_id"] == b["element_id"] == "S1"
+    assert a["xyz_m"][:2] == [2., 3.] and b["xyz_m"][:2] == [3., 3.]
+    assert a["diameters_mm"] == [114] and a["id"] != b["id"]
+    # A roof crossing split exactly at the surface is still a crossing.
+    pipe["points"] = [(2., 3., 4.), (2., 3., 4.5), (2., 3., 5.)]
+    roof, = review_routes(scene, None)["penetrations"]
+    assert roof["category"] == "roof_planes" and roof["xyz_m"] == [2., 3., 4.5]
+    pipe["points"][-1] = (2., 3., 4.3)
+    assert not review_routes(scene, None)["penetrations"]
+
+
 def test_drains_keep_their_grade_and_branches_join_one_main(designed):
     segments = {s.segment_id: s for s in designed.segments}
     assert {"STACK-OUT-01", "VENT-MAIN-01", "SUPPLY-MAIN-01"} == {

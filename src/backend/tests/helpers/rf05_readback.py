@@ -330,7 +330,12 @@ async def read_pilot_coordination(session, run, config):
         assert routes["leg_solid_tests"]["tested"] == routes["leg_solid_tests"]["expected"] > 0
         assert routes["joints"]
         assert {row["category"] for row in review["hard_axis_intersections"]} <= {"slabs", "ceilings"}
-        roof, = [row for row in routes["penetrations"] if row["category"] == "roof_planes"]
+        sleeves = routes["penetrations"]
+        covered = {(s["pipe_id"], leg, s["category"], s["element_id"]) for s in sleeves for leg in s["legs"]}
+        for hit in review["hard_axis_intersections"]:
+            assert (hit["pipe_id"], hit["leg"], hit["category"], hit["element_id"]) in covered, hit
+        assert len({(s["pipe_id"], s["category"], s["element_id"], *s["xyz_m"][:2]) for s in sleeves}) == len(sleeves)
+        roof, = [row for row in sleeves if row["category"] == "roof_planes"]
         assert roof["pipe_id"] == ("VENT-ROOF-OFFSET" if len(scene["storeys"]) == 2 else "VENT-MAIN-01")
     elif pilot.get("frame_study") == "fixed-frame-1217-v1":
         assert study and study["run_id"] == run["id"]

@@ -238,6 +238,7 @@
         "tests/unit/test_layout_reviews.py::test_sections_and_elevations_keep_their_source_view_and_own_number[swapped-cuts]",
         "tests/unit/test_layout_reviews.py::test_sections_and_elevations_keep_their_source_view_and_own_number[missing-number]",
         "tests/unit/test_sanitary_route_design.py::test_every_route_gets_a_height_and_clears_the_house",
+        "tests/unit/test_sanitary_route_design.py::test_sleeves_follow_physical_crossings_not_number_of_axis_vertices",
         "tests/unit/test_sanitary_route_design.py::test_drains_keep_their_grade_and_branches_join_one_main",
         "tests/unit/test_sanitary_route_design.py::test_the_same_source_gives_the_same_routes",
         "tests/unit/test_sanitary_route_design.py::test_supplied_and_two_storey_routes_are_never_changed",
