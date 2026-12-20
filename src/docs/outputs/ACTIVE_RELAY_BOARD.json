@@ -1,6 +1,6 @@
 {
   "schema": "scaffold.multi_agent_relay_board/2",
-  "updated_at_ict": "2026-12-20T03:21:33+07:00",
+  "updated_at_ict": "2026-12-20T15:49:05+07:00",
   "regression_checks": {
     "provider": "GitHub Actions",
     "fast": "every_push",
@@ -1884,7 +1884,7 @@
         "terrace_red": {"head": "1a1cd4da", "workflow": 50474601170, "attempt": 1,
                         "job": 155743151131, "case": "hip-left", "room": "TERR-02",
                         "missing": ["L-C-04-1", "L-C-04-4", "L-C-04-6"]},
-        "updated_at_ict": "2026-12-20T03:21:33+07:00",
+        "updated_at_ict": "2026-12-20T15:49:05+07:00",
         "scope": "MUJI and HIP both hands, CAD PDF and owner BOQ reconciliation. Claude retains 3D.",
         "document_followup": {
           "changes": ["fd93388c", "c5587bde", "7a91ddb3", "bf9f2ea6"],
@@ -1975,8 +1975,8 @@
               "details": "S:\\SCAFFOLD-Tools\\PR157_CODEX_20261219\\50507244115\\DRAWING_SOURCES.html"
             }
           },
-          "hip_cad_followup": {"head": "df35bb588b5a58304bb64ef8160e4e3bd89ab968", "push": 50531463848, "pr": 50531472166, "status": "FAST_GROUPS_PASS_LEDGER_RERUN_D2_D5_E2_OPEN", "engineer_approved": false, "construction_release": false, "attempt": 1, "merge_ref": "9a4a3758f85a2af8961afc819bde4aabb568f8f2", "source_sha256": "5dc609efdd722fe724ac0fef59a55a4690a2ec1d15105e2c6a924d2a5618e30e", "ledger_at_df35bb58": "failure", "registration_fix": "ce101628", "fast_pr_tests": 569, "fast_groups": {"push": 4, "pr": 4}, "viewer": {"pr": "success", "push": "success"}, "full_round": false, "cases": 12, "pdf": 228, "xlsx": 120, "source_sheet_instances": {"old": 102, "open": 84, "total": 132, "muji_per_case": 7, "hip_per_case": 7}, "hip": {"ceiling_finish": 17, "exposed": 2, "brief_shortfalls": 5, "default_shortfalls": 12, "opening_sections": 26, "light_sources": 37, "circuits": 21, "lp1_moved": false}, "muji_light_evidence": {"with_cad_ref": 90, "with_coordination_ref": 0, "matching_height": 90}, "waiting_per_case": {"muji": 40, "hip": 60}, "critical": "Civil V2 purlin profile differs from A7. Reconcile actual axes and reactions before structural acceptance.", "findings": "src/docs/outputs/PR157_CAD_ROOT_CAUSES_20261220.md", "evidence": "S:/SCAFFOLD-Tools/PR157_CODEX_20261219/50531472166/RCA.html", "checked_at_ict": "2026-12-20T03:21:33+07:00"},
-          "status_at_commit": "FAST_GROUPS_PASS_LEDGER_RERUN_D2_D5_E2_OPEN",
+          "hip_cad_followup": {"head": "df35bb588b5a58304bb64ef8160e4e3bd89ab968", "push": 50531463848, "pr": 50531472166, "status": "A9AD5478_FAST_AND_LEDGER_PASS_D2_D5_E2_OPEN", "engineer_approved": false, "construction_release": false, "attempt": 1, "merge_ref": "9a4a3758f85a2af8961afc819bde4aabb568f8f2", "source_sha256": "5dc609efdd722fe724ac0fef59a55a4690a2ec1d15105e2c6a924d2a5618e30e", "ledger_at_df35bb58": "failure", "registration_fix": "ce101628", "fast_pr_tests": 569, "fast_groups": {"push": 4, "pr": 4}, "viewer": {"pr": "success", "push": "success"}, "full_round": false, "cases": 12, "pdf": 228, "xlsx": 120, "source_sheet_instances": {"old": 102, "open": 84, "total": 132, "muji_per_case": 7, "hip_per_case": 7}, "hip": {"ceiling_finish": 17, "exposed": 2, "brief_shortfalls": 5, "default_shortfalls": 12, "opening_sections": 26, "light_sources": 37, "circuits": 21, "lp1_moved": false}, "muji_light_evidence": {"with_cad_ref": 90, "with_coordination_ref": 0, "matching_height": 90}, "waiting_per_case": {"muji": 40, "hip": 60}, "critical": "Civil V2 purlin profile differs from A7. Reconcile actual axes and reactions before structural acceptance.", "findings": "src/docs/outputs/PR157_CAD_ROOT_CAUSES_20261220.md", "evidence": "S:/SCAFFOLD-Tools/PR157_CODEX_20261219/50531472166/RCA.html", "checked_at_ict": "2026-12-20T15:49:05+07:00", "rerun": {"head": "a9ad547801f29f2aa92a57c7e528610db39e55ca", "push": 50535285726, "pr": 50535290444, "attempt": 1, "conclusion": "success", "master_red_ledger": "success"}, "handoff": "src/docs/outputs/PR157_NON3D_HANDOFF_20261220.md", "review_topics": {"open": 19, "resolved": 1, "new": [15, 16, 17, 18, 19, 20]}, "cross_systems": {"matched_workbook_circuits": 198, "hip_c13_floor_mismatch_cases": 6, "hip_c13_wire_conduit_thb_to_review": 744.89, "points_to_trace_per_house": {"muji": 61, "hip": 116}, "storage_l_per_house": {"muji": 1000, "hip": 1500}, "opening_plan_rows": 360, "overhead_rc_min_gap_mm_hip_ground": 50}},
+          "status_at_commit": "A9AD5478_FAST_AND_LEDGER_PASS_D2_D5_E2_OPEN",
           "installation_verified": false,
           "engineering_release": false
         },

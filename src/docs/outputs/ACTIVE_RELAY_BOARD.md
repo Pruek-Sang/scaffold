@@ -14,7 +14,13 @@
 <!-- hip-cad-followup -->
 ### 20 ธ.ค. 2569 · 12 ชุดหลังแก้ CAD และตารางสาเหตุที่ยังต้องดำเนินการ
 
-**Fast 4/4 · ด่านรวมผลเดิมไม่ผ่าน · D2, D5 และ E2 ยังเปิด** [สรุปต้นเหตุ 13 หัวข้อและผลแก้ 1 หัวข้อ](https://github.com/Pruek-Sang/scaffold/blob/claude/project-thread-g50die/src/docs/outputs/PR157_CAD_ROOT_CAUSES_20261220.md) · [Push](https://github.com/Pruek-Sang/scaffold/actions/runs/50531463848) · [PR](https://github.com/Pruek-Sang/scaffold/actions/runs/50531472166) · df35bb58 รอบ 1 · Viewer อัตโนมัติผ่านทั้งสองรอบ ไม่ได้แก้ 3D
+[รับช่วงเอกสารและระบบ](PR157_NON3D_HANDOFF_20261220.md) · [Push 50535285726](https://github.com/Pruek-Sang/scaffold/actions/runs/50535285726) และ [PR 50535290444](https://github.com/Pruek-Sang/scaffold/actions/runs/50535290444) ผ่านครั้งที่ 1 ที่ a9ad5478 รวม master-red-ledger ตรวจผลของคอมมิตเอกสารนี้แยกที่ [Checks](https://github.com/Pruek-Sang/scaffold/pull/157/checks)
+
+- เพิ่มข้อ 15–20 ตรวจ 198 วงจรใน 12 ชุด HIP C-13 ใช้ปลายทางชั้นล่างทั้งที่โคมอยู่สองชั้น ค่าสายและท่อที่ต้องทวน 744.89 บาทต่อหลัง ยังไม่ทราบผลต่าง
+- ตามราคารายจุดของโคม สวิตช์ เต้ารับ 61 / 116 จุดและถังสำรอง 1,000 / 1,500 ลิตรไม่ได้ ต้องตรวจขอบเขตเหมารวมก่อนเพิ่มยอด ทวนราคาตู้เมน พื้น และขนาดแอร์แยกจากยอดรอราคา 40 / 60 แถว
+- ตรวจช่องเปิดกับเสา 360 จุดรวมรุ่นซ้ำ ไม่พบการทับในผังร่าง ช่องรถ HIP และช่องแสงบันไดชั้นล่างเหลือระยะถึงท้องคานเพียง 50 มม. ยังไม่ยืนยันการติดตั้ง
+
+**ด่านรวมผลผ่านที่ a9ad5478 · D2, D5 และ E2 ยังเปิด** [สรุป 19 หัวข้อค้างและผลแก้ 1 หัวข้อ](https://github.com/Pruek-Sang/scaffold/blob/claude/project-thread-g50die/src/docs/outputs/PR157_CAD_ROOT_CAUSES_20261220.md) · [Push](https://github.com/Pruek-Sang/scaffold/actions/runs/50531463848) · [PR](https://github.com/Pruek-Sang/scaffold/actions/runs/50531472166) · df35bb58 รอบ 1 · Viewer อัตโนมัติผ่านทั้งสองรอบ ไม่ได้แก้ 3D
 
 | ต่อหลังในทั้ง 6 รุ่นต่อแบบ | MUJI | HIP |
 |---|---:|---:|
