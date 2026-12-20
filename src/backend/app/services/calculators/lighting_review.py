@@ -37,7 +37,7 @@ def direct_lux(photometry: dict[str, Any], height_m: float, distance_xy_m: float
     exponent = math.log(.5) / math.log(math.cos(math.radians(beam / 2)))
     axial_cd = flux * (exponent + 1) / (2 * math.pi)
     d = math.hypot(height_m, distance_xy_m)
-    return axial_cd * (height_m / d) ** (exponent + 1) / d**2
+    return float(axial_cd * (height_m / d) ** (exponent + 1) / d**2)
 
 
 def _samples(shape: Polygon) -> Iterator[tuple[float, float, float]]:
@@ -83,7 +83,8 @@ def review_lighting(geometry: dict[str, Any], electrical: dict[str, Any]) -> dic
             continue
         ref = d.get("mounting_height_source") or {}
         target = d.get("room_id") or ref.get("landing_id")
-        if (target not in zones or zones[target][1] != d["floor_id"] or d["floor_id"] != ref.get("floor_id")
+        if (not isinstance(target, str) or target not in zones
+                or zones[target][1] != d["floor_id"] or d["floor_id"] != ref.get("floor_id")
                 or d.get("circuit_id") not in circuits or not ref.get("element_id")):
             raise ValueError(f"Lighting source mismatch {geometry['design_run_id']}/{d['id']}")
         owners[target].append(d)

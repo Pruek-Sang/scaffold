@@ -497,7 +497,7 @@ async def _materialize_mep_results(
         parking = generator_input.spec_json.get("brief_parking_clearance") or {}
         placement_model = with_light_levels(
             placement_model, scene, room_floors, exposed_light=parking.get("luminaire_envelope"),
-            require_finish=require_finish,
+            require_finish=require_finish, rooms=room_payload, walls=snap_walls, openings=snap_openings,
         )
     if design_pipes and route_model is not None:
         from app.services.sanitary_route_design import VERSION as ROUTE_DESIGN_VERSION

@@ -1950,6 +1950,7 @@ async def test_room_swap_recalculates_the_house_and_swaps_back(
 
 async def _check_boq_table_prices(db, call, run, case, pytestconfig):
     """Check persisted rates, then quote the same measured work against an isolated Q2 table."""
+    from copy import copy
     from decimal import Decimal, ROUND_HALF_UP
 
     from app.models.catalog import PriceBook
@@ -1998,17 +1999,24 @@ async def _check_boq_table_prices(db, call, run, case, pytestconfig):
     # The pilot fixture normally has the project book only. Exercise a database quote
     # without changing the soil, panel, persisted snapshot or other tests' active books.
     loaded = await ExportService()._load_generation_data(db, UUID(run["id"]))
-    data = _build_generator_input(*loaded)
+    frozen = _build_generator_input(*loaded)
+    assert estimate_review(frozen)["boq_budget"] == budget
+    data = copy(frozen)
     savepoint = await db.begin_nested()
     try:
         await seed_preliminary_price_book(db)
         ids = {}
         book, origin = await resolve_preliminary_book(db, use_bundled=False, row_ids=ids)
         assert origin == "database" and len(ids) == 45
-        data.spec_json = dict(data.spec_json, preliminary_price_book=book, preliminary_price_origin=origin,
+        data.spec_json = dict(frozen.spec_json, preliminary_price_book=book, preliminary_price_origin=origin,
                               preliminary_price_rows=ids)
         data.spec_json.setdefault("preliminary_basis", preliminary_basis("central_bkk", "full_rcbo_din_rail"))
+        with pytest.raises(ValueError, match="Inconsistent budget"):
+            estimate_review(data)
+        # A fresh comparison has no saved budget. Keep the original export intact.
+        del data.spec_json["boq_budget"], data.spec_json["boq_budget_review_version"]
         quote = estimate_review(data)["preliminary_estimate"]["provisional"]
+        assert frozen.spec_json["boq_budget"] == budget
         assert quote["region"] == "central_bkk" and quote["payable"] is False and quote["vat_basis"] == "VAT_EXCLUDED"
         stmt = catalog_price_query().where(PriceBook.id == UUID(book["id"]))
         rates = {str(rate.id): (entry, rate) for entry, rate, _ in (await db.execute(stmt)).all()}

@@ -218,6 +218,42 @@ def test_row_order_and_room_ids_do_not_renumber_devices() -> None:
     assert devices({"a": str(uuid.UUID(int=9)), "b": str(uuid.UUID(int=8))}, True) == first
 
 
+def test_branch_takeoff_tracks_shared_legs_and_actual_floor_levels() -> None:
+    from app.services.mep_geometry_enrichment import enrich_mep_calculations_with_geometry
+
+    panel = {"schema": "scaffold.service_panel_placement/1", "x_m": 0, "y_m": 0,
+             "floor_id": "entry", "mounting_height_m": 1.5, "panel_id": "DB-A"}
+    socket = {"circuit_id": "R-7", "floor_id": "entry", "type": "receptacle", "mounting_height_m": .3}
+    far = dict(socket, id="a", x_m=8, y_m=0)
+    near = dict(socket, id="b", x_m=3, y_m=1)
+    source = {"electrical": {"service_panel_placement": panel, "circuits": [{
+        "circuit_id": "R-7", "type": "receptacle", "quantity": 2, "wire_mm2": 2.5,
+        "wire_source_status": "user_provided", "current_a": 5, "route_length_m": 99,
+        "route_source_status": "derived_preliminary", "conductor_count": 3,
+    }]}}
+
+    def route(data, other):
+        return enrich_mep_calculations_with_geometry(data, rooms=[], geom_data={
+            "branch_devices": [other, far], "floors": [
+                {"id": "entry", "level_z_m": .25}, {"id": "loft", "level_z_m": 3.85}],
+        })
+
+    base = route(source, near)
+    changed = route(base, dict(near, y_m=2))
+    raised = route(changed, dict(near, floor_id="loft", y_m=2))
+    assert route(raised, near) == base
+    assert source["electrical"]["circuits"][0]["route_length_m"] == 99
+    for result, metres in ((base, 10.2), (changed, 11.2), (raised, 16.6)):
+        circuit, = result["electrical"]["circuits"]
+        assert circuit["route_length_m"] == pytest.approx(9.2)
+        assert circuit["branch_route"]["conduit_m"] == pytest.approx(metres)
+        assert circuit["branch_route"]["wire_m"] == pytest.approx(3 * metres)
+    with pytest.raises(ValueError, match="R-7"):
+        route(base, dict(near, id="a"))
+    with pytest.raises(ValueError, match="R-7"):
+        route(base, dict(near, floor_id="absent"))
+
+
 def test_panel_keeps_its_wall_when_the_rooms_around_it_swap() -> None:
     from app.services.electrical_placement_model import locate_main_panel
     from app.services.pilot_layout import rooms_by_slot
@@ -514,6 +550,17 @@ def test_hip_light_height_uses_its_own_floor_and_never_bridges_an_uncovered_void
     assert abs(moved.x_m - light.x_m) == pytest.approx(.201)
     assert moved.properties["mounting_height_source"]["clearance_members"] == ["beam"]
     assert moved.properties["mounting_height_m"] == 2.3 and moved.id == light.id
+    switch = replace(declared, id=uuid4(), device_type="switch", mounting="wall", x_m=.2, y_m=.4,
+                     properties={"controlled_device_ids": [str(declared.id)],
+                                 "door_clear_control_paths": {str(declared.id): [(200, 400, .1), (1000, 2000, 0)]}})
+    controls = replace(target, placements=(declared, switch))
+    linked = with_light_levels(controls, {**scene, "ceilings": [board], "roof_tie_beams": [beam]},
+                               {"study": "upper"}, require_finish=True,
+                               rooms=[{"id": "study", "x_m": 0, "y_m": 0, "width": 4, "length": 4}])
+    new_light, new_switch = linked.placements
+    path = new_switch.properties["door_clear_control_paths"][str(declared.id)]
+    assert path[-1][:2] == pytest.approx((new_light.x_m * 1000, new_light.y_m * 1000))
+    assert switch.properties["door_clear_control_paths"][str(declared.id)][-1][:2] == (1000, 2000)
     for damage in ({"room_id": "foreign"}, {"floor_id": "lower"}, {"z_top_m": 5.308}, {"id": "other"}):
         with pytest.raises(ValueError, match="Unbound ceiling light"):
             resolve({**board, **damage})

@@ -208,7 +208,7 @@ def switch_door_problems(
 
 def _coordinate_room_controls(
     placements: list[ElectricalPlacementDraft], rooms: dict[str, dict[str, Any]],
-    sweeps_by_room: dict[str, list[BaseGeometry]], issues: list[str],
+    sweeps_by_room: dict[str, list[BaseGeometry]], issues: list[str], *, fixed_lights: bool = False,
 ) -> None:
     from app.services.generators.rcp_control_geometry import (
         RCP_LIGHT_RADIUS_MM, RCP_SWITCH_RADIUS_MM, door_clear_control_vertices,
@@ -232,7 +232,7 @@ def _coordinate_room_controls(
         if device.device_type == "switch" and not device.properties.get("stair_shaft_id"):
             links.extend((index, by_id[target], room_id) for target in device.properties["controlled_device_ids"])
 
-    for relocate in (True, False):
+    for relocate in ((False,) if fixed_lights else (True, False)):
         for switch_index, light_index, room_id in links:
             switch, light = placements[switch_index], placements[light_index]
             boundary = [(x * 1000, y * 1000) for x, y in _room_polygon(rooms[room_id])]
@@ -1420,6 +1420,8 @@ def build_electrical_placement_model(
 def with_light_levels(
     model: ElectricalPlacementModel, scene: dict[str, Any], room_floors: dict[str, str],
     *, exposed_light: dict[str, Any] | None = None, require_finish: bool = False,
+    rooms: Sequence[dict[str, Any]] = (), walls: Sequence[dict[str, Any]] = (),
+    openings: Sequence[dict[str, Any]] = (),
 ) -> ElectricalPlacementModel:
     """Bound a preliminary suspension level by real overhead without replacing a declared finish.
 
@@ -1509,6 +1511,7 @@ def with_light_levels(
                                           "mounting_height_source": source})
 
     coordinated: dict[uuid.UUID, ElectricalPlacementDraft] = {}
+    sweeps = _room_door_sweeps(walls, openings) if require_finish and openings else {}
 
     def clear_host(light: ElectricalPlacementDraft) -> ElectricalPlacementDraft:
         """Keep the declared board and move only obstructed light points inside it."""
@@ -1539,6 +1542,12 @@ def with_light_levels(
         old = Point(light.x_m, light.y_m)
         if region.covers(old):
             return light
+        from shapely.affinity import scale
+        from app.services.generators.rcp_control_geometry import DOOR_CONTROL_CLEARANCE_MM, RCP_LIGHT_RADIUS_MM
+
+        for swing in sweeps.get(light.room_id or "", []):
+            blocked = swing.buffer(DOOR_CONTROL_CLEARANCE_MM + RCP_LIGHT_RADIUS_MM + 1)
+            region = region.difference(scale(blocked, .001, .001, origin=(0, 0)))
         for original in model.placements:
             other = coordinated.get(original.id, original)
             if other.device_type == "light" and other.room_id == light.room_id and other.id != light.id:
@@ -1559,6 +1568,23 @@ def with_light_levels(
             if (lamp.device_type == "light" and lamp.mounting == "ceiling"
                     and (lamp.properties.get("mounting_height_source") or {}).get("category") != "ceilings"):
                 raise ValueError(f"Unbound ceiling light {lamp.id} in room {lamp.room_id}")
+        changed_rooms = {d.room_id for d in model.placements if d.room_id and (
+            d.x_m != coordinated[d.id].x_m or d.y_m != coordinated[d.id].y_m)}
+        if changed_rooms:
+            # A control line must terminate at the final light, even if another
+            # light in the same room was the only one to move.
+            affected = {str(r["id"]): r for r in rooms if str(r["id"]) in changed_rooms}
+            updated = [coordinated[d.id] for d in model.placements]
+            for i, device in enumerate(updated):
+                if device.room_id in changed_rooms and device.device_type == "switch":
+                    if device.room_id not in affected:
+                        raise ValueError(f"Missing switch room {device.room_id}")
+                    updated[i] = replace(device, properties={**device.properties, "door_clear_control_paths": {}})
+            issues: list[str] = []
+            _coordinate_room_controls(updated, affected, sweeps, issues, fixed_lights=True)
+            if issues:
+                raise ValueError(f"Blocked switch route after ceiling coordination: {issues}")
+            return replace(model, placements=tuple(updated), model_hash=_model_hash(updated))
         placed = tuple(coordinated[d.id] for d in model.placements)
     else:
         placed = tuple(locate(d) for d in model.placements)
