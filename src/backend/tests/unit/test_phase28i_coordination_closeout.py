@@ -484,6 +484,32 @@ def test_vehicle_clearance_uses_full_width_ramp_and_unrounded_pipe_invert():
         check_vehicle_route(path, [head, {**pipe, "run_id": "other"}])
 
 
+def test_stair_headroom_measures_tread_edges_landings_and_roof_coverage_before_rounding():
+    from app.services.calculators.clearance_geometry import stair_headroom
+    from app.services.calculators.stair_geometry import solve_u_stair
+
+    stair = solve_u_stair(bottom_level_mm=0, top_level_mm=3200)
+    roof = {"id": "roof", "kind": "roof", "run_id": "r",
+            "polygon_mm": [[-500, -500], [3000, -500], [3000, 5000], [-500, 5000]], "bottom_z_mm": 6200}
+    # A corner of the turn landing, well away from the centreline.
+    beam = {"id": "B", "kind": "beam", "run_id": "r",
+            "polygon_mm": [[0, 3900], [20, 3900], [20, 4000], [0, 4000]], "bottom_z_mm": 3500}
+    def measure(*rows):
+        return stair_headroom(stair, rows, run_id="r", shaft_id="s")
+
+    at_limit = measure(roof, beam)
+    assert at_limit["status"] == "PASS" and at_limit["measured_mm"] == 1900
+    assert len(at_limit["surfaces"]) == 19 and at_limit["lowest"]["surface_id"] == "LANDING-TURN"
+    low = measure(roof, {**beam, "bottom_z_mm": 3499.999})
+    assert low["status"] == "FAIL" and low["lowest"]["obstacle_id"] == "B"
+    assert low["measured_mm"] == pytest.approx(1899.999)
+    assert measure(roof)["measured_mm"] == 3000
+    assert measure(beam)["status"] == "NEEDS_DATA"
+    assert measure({**roof, "polygon_mm": [[0, 0], [2199, 0], [2199, 5000], [0, 5000]]})["status"] == "NEEDS_DATA"
+    with pytest.raises(ValueError, match="B"):
+        measure(roof, {**beam, "run_id": "other"})
+
+
 def test_beam_drop_keeps_one_net_board_and_counts_only_exposed_returns():
     from shapely.geometry import Polygon, box
 

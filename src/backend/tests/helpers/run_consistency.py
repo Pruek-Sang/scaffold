@@ -240,6 +240,43 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                 register = rcp[-1].get_text()
                 assert "CEILING COORDINATION" in register and "Default" in register and "Brief" in register
                 assert all(r["name"] in register for r in source.values())
+                rows = Counter(" ".join(block[4].split()) for block in rcp[-1].get_text("blocks"))
+                slab = parking["exposed_slab_height_m"] * 1000
+                assert rows[f"1 Parking EXPOSED SLAB 3000 {slab:.0f} 0 Brief"] == 1, (case, rows)
+                lowest = vehicle["lowest"]
+                route = (f"Vehicle route (frame only) / required {vehicle['required_mm']:g} mm / "
+                         f"minimum {vehicle['minimum_mm']:g} mm at {lowest['code']}")
+                assert route in " ".join(register.split())
+                expected = Counter()
+                levels = {str(f["id"]): f["floor_number"] for f in geometry["floors"]}
+                for row in changed:
+                    main = row["height_above_floor_mm"]
+                    for drop in row["beam_drops"]:
+                        strip = drop["height_above_floor_mm"]
+                        expected[f"{levels[str(row['floor_id'])]} {source[row['room_id']]['name']} "
+                                 f"{drop['beam_code']} {main:.0f} {strip:.0f} {main - strip:.0f} "
+                                 f"{drop['beam_id'][:8]}"] += 1
+                assert sum(expected.values()) > 0 and not expected - rows, (case, expected - rows)
+            from dataclasses import replace
+            bad = replace(bound, drops=(replace(bound.drops[0], beam_code="WRONG"),))
+            with pytest.raises(ValueError, match="DROP_BEAM"):
+                validate_beam_drops({bad.room_id: bad}, geometry)
+            stair, = geometry["ancillary_geometry"]["stair_shafts"]
+            steps = stair["properties"]["stair_geometry"]
+            clearance = snap["hip_stair_clearance"]
+            if directory:
+                (directory / f"headroom-{case}.json").write_text(json.dumps(clearance, default=str))
+            assert clearance["run_id"] == str(run_id) and clearance["shaft_id"] == str(stair["id"])
+            assert clearance["geometry_sha256"] == steps["geometry_sha256"]
+            assert clearance["status"] == "PASS" and clearance["measured_mm"] >= 1900, clearance
+            assert {s["surface_id"] for s in clearance["surfaces"]} == {
+                *(t["id"] for f in steps["flights"] for t in f["treads"]), *(p["id"] for p in steps["landings"])}
+            assert steps["riser_count"] == 18 and len(clearance["surfaces"]) == 19
+            assert steps["rise_mm"] == pytest.approx(3200 / 18) and steps["net_going_mm"] == 260
+            with _pdf(files["A6"]) as sections:
+                section = next(p.get_text() for p in sections if "BUILDING SECTION B-B" in p.get_text())
+                assert f"Stair headroom {clearance['measured_mm']:.1f} mm" in section
+                assert clearance["lowest"]["surface_id"] in section
             assert {r["decision"] for r in snap["hip_ceiling_review"]} == {
                 "EXPOSED_SLAB_REVIEW", "OPEN_TERRACE_REVIEW", "PRELIMINARY_BOARD",
             }
@@ -272,7 +309,7 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         snap = run["input_snapshot"]
         out = {key: snap.get(key) for key in ("hip_roof_framing", "brief_ceiling_targets", "hip_ceiling_review",
                                               "preliminary_ceiling_parameter_register", "roof_design_review",
-                                              "brief_parking_clearance", "architecture")}
+                                              "brief_parking_clearance", "hip_stair_clearance", "architecture")}
         out["electrical"] = calculations.get("electrical")
         if case.startswith("hip"):
             out["ceiling_inputs"] = {key: geometry[key] for key in ("rooms", "openings", "walls", "floors", "boundaries")}

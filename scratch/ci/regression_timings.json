@@ -366,6 +366,7 @@
         "tests/unit/test_phase28i_coordination_closeout.py::test_shared_din_rows_respect_main_phase_and_capacity",
         "tests/unit/test_phase28i_coordination_closeout.py::test_pipe_parts_follow_branch_vertices_without_percentage_or_duplicate_tees",
         "tests/unit/test_phase28i_coordination_closeout.py::test_vehicle_clearance_uses_full_width_ramp_and_unrounded_pipe_invert",
+        "tests/unit/test_phase28i_coordination_closeout.py::test_stair_headroom_measures_tread_edges_landings_and_roof_coverage_before_rounding",
         "tests/unit/test_phase28i_coordination_closeout.py::test_beam_drop_keeps_one_net_board_and_counts_only_exposed_returns",
         "tests/unit/test_phase28i_coordination_closeout.py::test_hip_storey_and_wall_lift_are_minimal_replayable_and_preserve_user_heights",
         "tests/unit/test_phase28i_coordination_closeout.py::test_common_axis_preserves_provided_data_and_rejects_obstacles[True]",
