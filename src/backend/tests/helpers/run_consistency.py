@@ -3,6 +3,7 @@ from collections import Counter
 from decimal import Decimal
 import io
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -402,6 +403,25 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         if case.startswith("hip"):
             from app.services.bim_lapin.ifc4_writer import render_ifc4_step
 
+            stair, = scene["stairs"]
+            shaft, = geometry["ancillary_geometry"]["stair_shafts"]
+            model = shaft["properties"]["stair_geometry"]
+            assert stair["id"] == shaft["id"] and len(stair["railings"]) == 4
+            assert text.count("IFCRAILING(") == len(stair["railings"])
+            assert len(stair["flights"]) == 2 and len(stair["landings"]) == 1
+            for flight in model["flights"]:
+                pair = []
+                for source_key, suffix in (("outer_rail_centreline_mm", "rail"),
+                                           ("inner_rail_centreline_mm", "rail-inner")):
+                    key = f"{stair['id']}:{flight['id']}:{suffix}"
+                    rail, = [r for r in stair["railings"] if r["id"] == key]
+                    assert text.count(f"'{key}',.GUARDRAIL.") == 1
+                    assert rail["height_m"] * 1000 == pytest.approx(model["profile"]["rail_centreline_height_mm"])
+                    for a, b in zip(rail["points_m"], flight[source_key], strict=True):
+                        assert [value * 1000 for value in a] == pytest.approx(b, abs=.051)
+                    pair.append(rail["points_m"])
+                for a, b in zip(*pair, strict=True):
+                    assert math.dist(a[:2], b[:2]) * 1000 - 45 >= model["profile"]["clear_width_mm"] - .001
             # Use the complete run so a bad ID cannot be masked by a missing fixture dependency.
             parts = scene["ceilings"]
             i = next(i for i, part in enumerate(parts) if part.get("part") == "drop")

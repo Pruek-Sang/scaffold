@@ -531,6 +531,43 @@ def test_beam_drop_keeps_one_net_board_and_counts_only_exposed_returns():
         assert returns == pytest.approx(sides * 3000 * 129, abs=.001)
 
 
+def test_guard_profile_reaches_scene_ifc_and_closed_preview_solids():
+    from app.services.bim_lapin.preview_renderer import _build_scene_mesh
+    from app.services.bim_lapin.scene_compiler import _build_stairs_and_voids
+    from app.services.calculators.stair_geometry import StairDesignProfile, solve_u_stair
+
+    storeys = [{"id": "F1", "floor_number": 1, "elevation_m": .3},
+               {"id": "F2", "floor_number": 2, "elevation_m": 3.5}]
+    for mirror in (True, False):
+        profile = StairDesignProfile(rail_centreline_height_mm=975, guard_intrusion_allowance_mm=50,
+                                     guard_post_setback_mm=25)
+        source = solve_u_stair(bottom_level_mm=300, top_level_mm=3500, rotation_deg=90,
+                               mirror_x=mirror, profile=profile)
+        shaft = {"id": "s", "floor_id": "F1", "properties": {"stair_geometry": source}}
+        stairs, voids = _build_stairs_and_voids([shaft], storeys, {s["id"]: s for s in storeys})
+        stair, = stairs
+        assert len(voids) == 1 and len(stair["railings"]) == 4
+        assert all(rail["height_m"] == .975 for rail in stair["railings"])
+        from app.services.bim_lapin.stair_guard import guard_members
+
+        rail = stair["railings"][0]
+        posts, bars = guard_members(rail)
+        assert len(posts) == 9 and len(bars) == 16
+        assert posts[0]["origin_m"][2] == pytest.approx(stair["flights"][0]["steps"][0]["z_top_m"])
+        assert posts[-1]["origin_m"][2] == pytest.approx(stair["landings"][0]["z_top_m"])
+        assert {bar["width_m"] for bar in bars} == {.045, .024}
+        isolated = {"stairs": [{"id": "s", "railings": [rail]}]}
+        tris, points = _build_scene_mesh(isolated, mode="clay_solid", only_stairs=True)
+        assert len(tris) == 12 * (len(posts) + len(bars))
+        assert points[:, 2].min() == pytest.approx(posts[0]["origin_m"][2])
+        assert points[:, 2].max() == pytest.approx(rail["points_m"][-1][2] + .025)
+        _, cut = _build_scene_mesh(isolated, mode="clay_solid", only_stairs=True,
+                                   cut_z_m=1.8, stair_min_z_m=1.0)
+        assert cut[:, 2].min() >= 1.0 - 1e-8 and cut[:, 2].max() <= 1.8 + 1e-8
+        with pytest.raises(ValueError, match="rail"):
+            guard_members({**rail, "height_m": float("nan")})
+
+
 def test_hip_storey_and_wall_lift_are_minimal_replayable_and_preserve_user_heights():
     from app.services.hip_preliminary import apply_storey_height, raised_wall_height_mm
     from app.services.brief_materialization import _preliminary_wall_height_m, _preliminary_vehicle_opening_height_m
