@@ -26,6 +26,8 @@ echo "=== [4/4] Lean High-Signal Contract & Release Suite ==="
 # On Full these unit contracts already run under the same conftest.
 # Standalone SLD exercises a separate --noconftest contract below.
 extra=(
+  tests/services/test_runtime_spec.py::test_brief_soil_units_and_explicit_value_survive_an_unrelated_revision
+  tests/services/test_phase28_architectural_dxf_views.py::test_elevation_pdf_paints_roofs_and_walls_in_depth_order
   tests/unit/test_list_exports_metadata_query.py
   tests/unit/test_export_and_design_run_responsiveness.py
   tests/unit/test_brief_conversation_concurrency.py

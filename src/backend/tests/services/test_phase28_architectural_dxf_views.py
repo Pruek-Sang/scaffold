@@ -1892,7 +1892,9 @@ async def test_source_joinery_has_four_scaled_pdf_views(tmp_path):
         assert pdf.metadata["elevation_view_count"] == len(pages)
 
 @pytest.mark.asyncio
-async def test_elevation_pdf_paints_roofs_and_walls_in_depth_order():
+async def test_elevation_pdf_paints_roofs_and_walls_in_depth_order(pytestconfig):
+    import os
+
     from app.services.generators.elevation_generator import ElevationGenerator
 
     source = _architectural_input()
@@ -1911,6 +1913,9 @@ async def test_elevation_pdf_paints_roofs_and_walls_in_depth_order():
         plane("ROOF-MAIN", [(0, 0), (8000, 0), (8000, 6000), (0, 6000)], 5700, 600),
         plane("ROOF-REAR", [(500, 6600), (7500, 6600), (7500, 9000), (500, 9000)], 2300, 0)])
     result = await ElevationGenerator().generate(source)
+    if os.getenv("GITHUB_ACTIONS") == "true" and pytestconfig.getoption("xmlpath"):
+        folder = Path(pytestconfig.getoption("xmlpath")).resolve().parent
+        (folder / "elevation-depth-order.pdf").write_bytes(result.content)
     with fitz.open(stream=result.content, filetype="pdf") as pdf:
         for direction, rear_roof_visible in (("SOUTH", False), ("NORTH", True)):
             page = pdf[("SOUTH", "NORTH", "WEST", "EAST").index(direction)]
@@ -1932,7 +1937,8 @@ async def test_elevation_pdf_paints_roofs_and_walls_in_depth_order():
 
             # The stroke exists as a vector, but the eaves in front of it hide it.
             assert dark_share(6000, 2000, 6000) < .2, direction
-            assert dark_share(5700, 1000, 7000) > .9, direction
+            share = dark_share(5700, 1000, 7000)
+            assert share > .9, (direction, scale, share, ground)
             assert (dark_share(2300, 800, 2000) > .9) is rear_roof_visible, direction
             roof_right = max(point.x for path in paths for item in path["items"]
                              if item[0] == "l" and path["color"] == pytest.approx((.05, .05, .05), abs=.005)
