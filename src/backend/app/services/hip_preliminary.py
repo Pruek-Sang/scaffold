@@ -71,16 +71,19 @@ def main_ceiling_mm(spec: dict[str, Any], room_types: set[str]) -> float:
 def raised_wall_height_mm(
     *, floor_z_mm: float, ceiling_mm: float, wall_top_mm: float, roof_underside_mm: float, wall_height_mm: float,
 ) -> tuple[float, dict[str, Any]]:
-    """Raise upper walls by whole millimetres until the main ceiling clears the roof frame."""
+    """Use the smallest persisted wall height that clears the roof frame."""
     from app.services.calculators.preliminary_ceiling_catalog import _DRAFT_SERVICE_CLEARANCE_MM
 
     board = float(ceilings()["interior_dry"]["board_thickness_mm"])
     needed = ceiling_mm + board + _DRAFT_SERVICE_CLEARANCE_MM + ROOF_FRAME_RESERVATION_MM
     # The roof moves with the wall head. Measure that fixed distance, not the previous lift.
     rise = roof_underside_mm - wall_top_mm
-    height = max(wall_height_mm, float(math.floor(needed - rise) + 1))
+    # WallSegment.height_m is NUMERIC(6, 2). An extra millimetre stored only
+    # on Opening.height_m would leave the aperture and roof off their host.
+    step = 10.0
+    height = max(math.ceil(wall_height_mm / step), math.floor((needed - rise) / step) + 1) * step
     return height, {
-        "rule": "scaffold.hip_upper_wall_height/1", "lift_mm": round(height - wall_height_mm, 6), "step_mm": 1.0,
+        "rule": "scaffold.hip_upper_wall_height/1", "lift_mm": round(height - wall_height_mm, 6), "step_mm": step,
         "base_wall_height_mm": wall_height_mm, "wall_height_mm": height, "ceiling_height_mm": ceiling_mm,
         "required_above_floor_mm": needed, "roof_underside_above_floor_mm": round(height + rise, 6),
         "floor_z_mm": floor_z_mm,

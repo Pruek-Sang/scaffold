@@ -882,7 +882,12 @@ def _assert_fixed_frame(hip, mirror, ledger, geometry):
         assert lift["ceiling_height_mm"] == 2700
         assert lift["required_above_floor_mm"] == 2700 + 9 + 100 + 320
         excess = lift["roof_underside_above_floor_mm"] - lift["required_above_floor_mm"]
-        assert 0 < excess <= 1 and lift["lift_mm"] > 0
+        assert lift["step_mm"] == 10 and lift["wall_height_mm"] % 10 == 0
+        assert 0 < excess <= lift["step_mm"] and lift["lift_mm"] > 0
+        passages = [o for o in geometry["openings"] if o["opening_subtype"] == "stair_passage"]
+        assert len(passages) == 2 and {o["floor_id"] for o in passages} == {f["id"] for f in geometry["floors"]}
+        for passage in passages:
+            assert passage["height_m"] == walls[passage["wall_segment_id"]]["height_m"]
         column_height = lift["wall_height_mm"] / 1000
         assert all(w["height_m"] == pytest.approx(column_height)
                    for w in walls.values() if w["floor_id"] == upper["id"])

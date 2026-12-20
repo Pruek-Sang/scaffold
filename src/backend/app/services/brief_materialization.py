@@ -3863,6 +3863,8 @@ async def materialize_brief_to_rooms(
             else:
                 raise original_conflict
     await refresh_openings(selected_grid, validate_only=False)
+    # Autoflush is disabled. The roof step must see the newly inserted full-height openings.
+    await db.flush()
     previous_coordination = (await db.scalars(select(Assumption).where(
         Assumption.project_spec_id == project_spec.id, Assumption.field_path == OPENING_GRID_SOURCE,
     ))).one_or_none()

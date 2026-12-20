@@ -304,6 +304,10 @@ def _drain_branches(router: _Router, main: SanitarySegment, branches: list[Sanit
                 levels = {joint[2]} | {
                     body.top + radius + CLEARANCE_M + 1e-4 for body in router.solids
                     if body.bottom < slab and line.distance(body.footprint) <= radius + CLEARANCE_M}
+                # Allow a final vertical drop even where there is no intervening solid.
+                # A short plan offset can otherwise put its bend inside the receiving pipe.
+                if len(plan) > 1:
+                    levels.add(joint[2] + radius + router.radius(main) + FITTING_M + 1e-4)
                 low = _graded(plan, joint[2], slope)
                 options = []
                 for end_z in sorted(z for z in levels if joint[2] - 1e-9 <= z <= ceiling - rise + 1e-9):

@@ -532,6 +532,13 @@ def test_hip_storey_and_wall_lift_are_minimal_replayable_and_preserve_user_heigh
                                               roof_underside_mm=3200 + current, wall_height_mm=3000)
         assert height == 3130 and basis["lift_mm"] == 130
         assert height > basis["required_above_floor_mm"] >= height - 1
+    # A 3 mm deficit relative to the wall leaves a 3132 mm requirement.
+    # A 3133 mm opening would reload against a 3130 mm host.
+    for current in (3000, 3140):
+        height, basis = raised_wall_height_mm(floor_z_mm=3200, ceiling_mm=2700, wall_top_mm=3200 + current,
+                                              roof_underside_mm=3200 + current - 3, wall_height_mm=3000)
+        assert height == 3140 and basis["step_mm"] == 10
+        assert height - 3 > basis["required_above_floor_mm"] >= height - 3 - basis["step_mm"]
     assert raised_wall_height_mm(floor_z_mm=3200, ceiling_mm=2700, wall_top_mm=6500,
                                  roof_underside_mm=6500, wall_height_mm=3300)[0] == 3300
 
