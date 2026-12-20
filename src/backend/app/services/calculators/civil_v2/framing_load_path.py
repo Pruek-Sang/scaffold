@@ -485,6 +485,23 @@ def verify_roof_distribution(framing: dict[str, Any]) -> None:
             raise ValueError(f"Civil V2 gravity mismatch at {row['column_label']}")
 
 
+def _top_column_height(geometry: dict[str, Any], floor_id: str) -> float:
+    """Match the upper column to the coordinated wall head only for roofs using that datum."""
+    heights = []
+    for plane in (geometry.get("ancillary_geometry") or {}).get("roof_planes") or []:
+        provenance = (plane.get("properties") or {}).get("input_provenance") or {}
+        lift = (provenance.get("eave_elevation_mm") or {}).get("ceiling_lift")
+        if lift is not None:
+            heights.append(float(lift["wall_height_mm"]) / 1000)
+    if not heights:
+        return 2.8
+    walls = [w for w in geometry["walls"] if str(w["floor_id"]) == floor_id]
+    if (len(heights) != 1 or not walls or not math.isfinite(heights[0]) or heights[0] <= 0
+            or any(not math.isclose(float(w["height_m"]), heights[0], abs_tol=1e-6) for w in walls)):
+        raise ValueError(f"Civil V2 inconsistent roof and wall head on floor {floor_id}")
+    return heights[0]
+
+
 def build_multi_storey_framing_and_load_path(
     *,
     architecture_geometry: dict[str, Any],
@@ -641,7 +658,7 @@ def build_multi_storey_framing_and_load_path(
             z_top = float(sorted_floors[f_idx + 1].get("level_z_m", z_bot + 3.0))
             storey_col_h = max(2.4, z_top - z_bot)
         else:
-            storey_col_h = 2.8
+            storey_col_h = _top_column_height(architecture_geometry, str(fl["id"]))
         roof_bearing_set: set[str] = set()
         active_lookup: dict[tuple[int, int], str] = {}
         for stack_id, node in sorted(stack_nodes.items(), key=lambda kv: kv[1]["column_label"]):
