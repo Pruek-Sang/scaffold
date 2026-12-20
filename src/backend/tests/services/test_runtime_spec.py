@@ -462,7 +462,9 @@ def test_brief_soil_units_and_explicit_value_survive_an_unrelated_revision(phras
     assert civil["soil_bearing_kpa"] == pytest.approx(value)
     soil = resolve_civil_v2_profile({"civil": {**civil, "regional_bearing_kpa": 120}})["soil"]
     assert soil["soil_test_required"] and soil["source_status"] == "user_specified"
-    assert soil["allowable_bearing_kpa"] == round(value, 3)
+    # A display rounding must never change the threshold used to accept a footing.
+    assert soil["allowable_bearing_kpa"] == civil["soil_bearing_kpa"]
+    assert soil["allowable_bearing_kpa"] == pytest.approx(value, rel=0, abs=1e-10)
     _, _, changed = _brief_runtime("soil bearing: 105 kPa", previous=spec)
     assert changed.civil["soil_bearing_kpa"] == 105
 
