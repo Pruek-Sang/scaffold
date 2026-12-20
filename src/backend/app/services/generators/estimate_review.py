@@ -394,6 +394,80 @@ def _scope(data: GeneratorInput, source: list[dict[str, Any]]) -> list[dict[str,
     return rows
 
 
+def _table_estimate(
+    data: GeneratorInput, pending: list[dict[str, Any]], book: dict[str, Any], region: str,
+) -> dict[str, Any]:
+    """Extend exact measured matches only. Comparative scenarios stay outside this subtotal."""
+    spec = data.spec_json
+    ids = spec.get("preliminary_price_rows")
+    if not ids or spec.get("preliminary_price_origin") != "database":
+        return {}
+    measured = {r["quantity_evidence_id"]: r for r in data.calc_results["boq"]["items"]}
+    mf, lf = (Decimal(str(n)) for n in book["factors"][region])
+    lines = []
+    for row in pending:
+        reference = row.get("regional_reference") or {}
+        code = reference.get("code")
+        source = measured.get(row["ref"])
+        if not source or code not in ids or source.get("pricing_hold"):
+            continue
+        rate = book["rates"][code]
+        if (rate["unit"] != row["unit"] or source.get("unit") != row["unit"]
+                or source.get("quantity") != row["quantity"] or not source.get("quantity_source_ids")):
+            continue
+        if source.get("kind") == "ceiling_finish":
+            if not _bound_ceiling_rate(source, spec, code, book["sha256"]):
+                continue
+        elif source.get("kind") == "rebar":
+            # regional_reference already checked the actual bar size, grade and mass.
+            if source.get("discipline") != "civil" or row["unit"] != "kg" or not code.startswith(("STR-DB", "STR-RB")):
+                continue
+            _, bar, grade = code.split("-")
+            if (source.get("catalog_code") != f"CIV-REBAR-{grade}-{bar}"
+                    or row["ref"] != f"boq.civil_v2.rebar.{grade}.{bar[2:]}"):
+                continue
+        else:
+            continue
+        material = Decimal(str(rate["material_thb"])) * mf
+        labor = Decimal(str(rate["labor_thb"])) * lf
+        lines.append({
+            **ids[code], "code": code, "quantity_evidence_id": row["ref"],
+            "quantity_source_ids": source["quantity_source_ids"], "quantity": row["quantity"], "unit": row["unit"],
+            "material_thb": float(material), "labor_thb": float(labor), "unit_price_thb": float(material + labor),
+            "total_price_thb": reference["totals"][region], "source": rate["source"],
+        })
+    if not lines:
+        return {}
+    return {"provisional": {
+        "status": "PROVISIONAL", "payable": False, "origin": "database", "price_book_id": book["id"],
+        "version": book["version"], "sha256": book["sha256"], "region": region, "vat_basis": book["vat_basis"],
+        "items": lines, "subtotal_thb": sum_thb(row["total_price_thb"] for row in lines),
+    }}
+
+
+def _bound_ceiling_rate(source: dict[str, Any], spec: dict[str, Any], code: str, digest: str) -> bool:
+    from app.services.calculators.estimate_reference import _muji_ceiling_reference
+
+    ids = source["quantity_source_ids"]
+    if code != source.get("catalog_code") or not _muji_ceiling_reference(dict(source, source_ids=ids), source, spec):
+        return False
+    parameters = [p for p in spec.get("preliminary_ceiling_parameter_register", []) if p["finish_id"] == ids[0]]
+    if len(parameters) != 1:
+        return False
+    parameter = parameters[0]
+    catalog = parameter.get("catalog_source") or {}
+    if (parameter.get("catalog_code") != code or catalog.get("code") != code
+            or catalog.get("price_source_sha256") != digest or catalog.get("source_status") != "PROVISIONAL"
+            or round(parameter.get("net_finish_area_m2", -1), 3) != source["quantity"]):
+        return False
+    if code == "ARCH-SOFFIT-V3":
+        return catalog.get("environment") == "exterior_sheltered" and catalog.get("board_thickness_mm") == 4
+    return catalog.get("board_thickness_mm") == 9 and (
+        catalog.get("environment") == "interior_dry"
+        or (catalog.get("environment") == "interior_humid" and catalog.get("board") == "MoistBloc")
+    )
+
+
 def _preliminary_estimate(
     data: GeneratorInput, pending: list[dict[str, Any]], scope: list[dict[str, Any]], valid: bool,
 ) -> dict[str, Any]:
@@ -421,6 +495,7 @@ def _preliminary_estimate(
     totals = {key: sum_thb(row["regional_reference"]["totals"][key] for row in rows)
               for key in book["factors"]} if rows else {}
     return {
+        **(_table_estimate(data, pending, book, region) if valid else {}),
         "status": "PRELIMINARY" if rows else "NEEDS_EVIDENCE", "price_book_id": book["id"],
         "version": book["version"], "region": region, "vat_basis": book["vat_basis"],
         "matched_rows": len(rows), "unmatched_pending": sum("regional_reference" not in row for row in pending),

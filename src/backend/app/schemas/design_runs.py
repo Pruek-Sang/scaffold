@@ -92,3 +92,4 @@ class BOQSummaryResponse(BaseModel):
     discipline_totals: dict[str, float]
     item_count: int
     review: dict[str, Any] | None = None
+    provisional_estimate: dict[str, Any] | None = None

@@ -391,12 +391,15 @@ def preliminary_price_data() -> dict[str, Any]:
             "factors": {key: list(pair) for key, pair in factors.items()}, "rates": rates}
 
 
-async def load_preliminary_book(db: Any) -> dict[str, Any] | None:
+async def load_preliminary_book(
+    db: Any, *, row_ids: dict[str, Any] | None = None,
+) -> dict[str, Any] | None:
     """Read only the dedicated draft edition. Reject partial imports and silent rate/unit changes."""
     from sqlalchemy import text
 
     rows = (await db.execute(text("""
-        SELECT b.version, b.is_active, e.code, e.unit, i.unit_price, i.currency, i.source_meta
+        SELECT b.version, b.is_active, e.code, e.unit, i.unit_price, i.currency, i.source_meta,
+               e.id AS entry_id, i.id AS item_id, b.effective_from, b.effective_to, CURRENT_DATE AS priced_on
         FROM bim.price_books b LEFT JOIN bim.price_book_items i ON i.price_book_id=b.id
         LEFT JOIN bim.catalog_entries e ON e.id=i.catalog_entry_id WHERE b.id=:book_id
     """), {"book_id": PRELIMINARY_BOOK_ID})).mappings().all()
@@ -417,16 +420,27 @@ async def load_preliminary_book(db: Any) -> dict[str, Any] | None:
         rates[code] = rate
     if rates.keys() != expected["rates"].keys():
         raise ValueError("Incomplete preliminary price book")
+    if row_ids is not None:
+        for row in rows:
+            if row["effective_from"] <= row["priced_on"] and (
+                    row["effective_to"] is None or row["effective_to"] >= row["priced_on"]):
+                row_ids[row["code"]] = {
+                    "catalog_entry_id": str(row["entry_id"]), "price_book_item_id": str(row["item_id"]),
+                    "effective_from": row["effective_from"].isoformat(),
+                    "effective_to": row["effective_to"].isoformat() if row["effective_to"] else None,
+                }
     return {**header, "factors": meta["factors"], "rates": rates}
 
 
-async def resolve_preliminary_book(db: Any, *, use_bundled: bool) -> tuple[dict[str, Any] | None, str]:
+async def resolve_preliminary_book(
+    db: Any, *, use_bundled: bool, row_ids: dict[str, Any] | None = None,
+) -> tuple[dict[str, Any] | None, str]:
     """Use the pinned regional file only when the separate DB book is absent.
 
     Invalid or incomplete database editions must fail validation. Never use
     this resolver for payable items or to verify a database import.
     """
-    stored = await load_preliminary_book(db)
+    stored = await load_preliminary_book(db, row_ids=row_ids)
     if stored is not None:
         return stored, "database"
     if use_bundled:

@@ -21,6 +21,7 @@ from app.schemas.common import PaginationParams, PaginatedResponse
 from app.schemas.catalog import (
     CatalogEntryCreate,
     CatalogEntryRead,
+    CatalogPriceRead,
     CatalogEntryUpdate,
     PreliminaryCatalogRead,
     PreliminaryRateRead,
@@ -106,6 +107,19 @@ async def preliminary_prices(
         region_code=region_code, material_factor=mf, labor_factor=lf,
         items=[PreliminaryRateRead(**row) for row in preliminary_catalog_items(book, region_code, code)],
     )
+
+
+@router.get("/prices", response_model=list[CatalogPriceRead])
+async def catalog_prices(
+    code: Annotated[str, Query(min_length=1, max_length=100)],
+    price_book_id: uuid.UUID | None = None,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_role("Project Owner", "Design Engineer", "Contractor")),
+) -> list[CatalogPriceRead]:
+    """Look up exact stored THB rates by code, optionally in one edition."""
+    from app.services.catalog_prices import prices_for_code
+
+    return await prices_for_code(db, code, price_book_id)
 
 
 @router.get("/{entry_id}", response_model=CatalogEntryRead)

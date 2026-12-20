@@ -1841,6 +1841,25 @@ async def test_room_swap_recalculates_the_house_and_swaps_back(
         # Update the shared headers in place because the project cleanup uses them too.
         token = create_access_token(user_id=str(auth_user["id"]), role_names=auth_user.get("role_names", []))
         auth_headers_fixture["Authorization"] = f"Bearer {token}"
+        # Reconcile every billed row against the selected tables, then read a SKU via the authenticated API.
+        from app.services.catalog_prices import catalog_price_query
+        from app.models.catalog import PriceBook
+
+        billed = (await call("GET", f"/api/v1/design-runs/{run['id']}/boq")).json()["items"]
+        assert billed
+        stmt = catalog_price_query().where(PriceBook.id == UUID(run["price_book_id"]))
+        prices = {str(rate.id): (entry, rate) for entry, rate, _ in (await test_session.execute(stmt)).all()}
+        for line in billed:
+            snap = line["price_snapshot"]
+            sku, stored = prices[snap["price_book_item_id"]]
+            assert str(sku.id) == snap["catalog_entry_id"] and snap["catalog_presentation"]["code"] == sku.code
+            assert snap["price_book_id"] == run["price_book_id"]
+            assert float(stored.unit_price) == line["unit_price_thb"]
+            assert stored.source_meta["vat_basis"] == snap["source_meta"]["vat_basis"]
+        price = await call("GET", "/api/v1/catalog/prices", params={"code": sku.code, "price_book_id": run["price_book_id"]})
+        assert price.status_code == 200, price.text
+        quoted, = price.json()
+        assert quoted["price_book_item_id"] == str(stored.id) and quoted["unit_price_thb"] == float(stored.unit_price)
         ledgers[name] = await check_run_outputs(
             async_client, auth_headers_fixture, pytestconfig, test_session, project["id"], run, name, listed, pair)
         # The viewer photographs the same three runs that the outputs above were read from.

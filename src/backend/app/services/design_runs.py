@@ -294,13 +294,61 @@ def _rating_value_matches(actual: Any, expected: Any) -> bool:
     return bool(actual == expected)
 
 
+def _branch_requirement(entry: dict[str, Any]) -> bool:
+    """Only a complete circuit protection requirement may bypass the SKU hold."""
+    spec = entry.get("required_protection")
+    if (entry.get("discipline") != "electrical" or entry.get("kind") != "branch_breaker"
+            or entry.get("section") != "branch_protection" or not isinstance(spec, dict)
+            or spec.get("type") != "RCBO 30mA" or spec.get("requires_rcd") is not True
+            or type(spec.get("poles")) is not int or spec["poles"] <= 0
+            or _normalized_boq_unit(str(entry.get("unit"))) != "each"):
+        return False
+    for field in ("rating_a", "ic_ka"):
+        value = spec.get(field)
+        if type(value) not in (int, float) or not math.isfinite(value) or value <= 0:
+            return False
+    code = str(entry.get("catalog_code"))
+    return code.startswith("REQUIREMENT-") and code.endswith(f"-{spec['poles']}P-{spec['rating_a']:g}A")
+
+
 def _rating_mismatch(entry: dict[str, Any], snapshot: dict[str, Any]) -> bool:
     """Check each occurrence even when several circuits share a cached SKU."""
-    rating = entry.get("required_rating")
-    if not rating:
-        return False
     data = (snapshot.get("catalog_presentation") or {}).get("data") or {}
-    return any(not _rating_value_matches(data.get(key), value) for key, value in rating.items())
+    for field in ("required_rating", "required_protection"):
+        if field not in entry:
+            continue
+        spec = entry[field]
+        if not isinstance(spec, dict) or not spec or not isinstance(data, dict):
+            return True
+        if any(not _rating_value_matches(data.get(key), value) for key, value in spec.items()):
+            return True
+    return False
+
+
+async def _branch_sku(
+    db: AsyncSession, entry: dict[str, Any], price_book_id: uuid.UUID,
+) -> tuple[CatalogEntry, PriceBookItem, PriceBook]:
+    from app.services.catalog_prices import catalog_price_query
+
+    if not _branch_requirement(entry):
+        raise ValueError("NEEDS_CATALOG_SOURCE: incomplete branch protection requirement.")
+    today = date.today()
+    stmt = catalog_price_query().where(
+        PriceBook.id == price_book_id, PriceBook.is_active.is_(True),
+        PriceBook.effective_from <= today, PriceBook.effective_to.is_(None) | (PriceBook.effective_to >= today),
+        CatalogEntry.is_active.is_(True), CatalogEntry.discipline == "electrical",
+        CatalogEntry.kind == "branch_breaker", ~CatalogEntry.code.startswith("REQUIREMENT-"),
+        CatalogEntry.data.contains(entry["required_protection"]),
+    )
+    if entry.get("required_rating"):
+        stmt = stmt.where(CatalogEntry.data.contains(entry["required_rating"]))
+    matches = [(sku, item, book) for sku, item, book in (await db.execute(stmt)).all()
+               if _normalized_boq_unit(sku.unit) == "each"]
+    if not matches:
+        raise ValueError("NEEDS_CATALOG_SOURCE: no priced branch SKU matches protection.")
+    if len(matches) != 1:
+        raise ValueError("NEEDS_CATALOG_SOURCE: ambiguous branch SKUs in the selected price book.")
+    return matches[0]
 
 
 def _pending_electrical(entry: dict[str, Any], reason: str) -> dict[str, Any]:
@@ -341,12 +389,13 @@ async def _resolve_boq_catalog_price(
         raise ValueError(
             f"NEEDS_CATALOG_SOURCE: {item_name} requires discipline, kind, and code."
         )
-    catalog_entry = await _find_catalog_entry(
-        db,
-        discipline=catalog_discipline,
-        kind=kind,
-        code_hint=catalog_code,
-    )
+    branch_item = None
+    branch_book = None
+    catalog_entry: CatalogEntry | None
+    if "required_protection" in boq_entry:
+        catalog_entry, branch_item, branch_book = await _branch_sku(db, boq_entry, price_book_id)
+    else:
+        catalog_entry = await _find_catalog_entry(db, discipline=catalog_discipline, kind=kind, code_hint=catalog_code)
     if catalog_entry is None:
         raise ValueError(
             "NEEDS_CATALOG_SOURCE: "
@@ -359,7 +408,8 @@ async def _resolve_boq_catalog_price(
             f"CATALOG_UNIT_MISMATCH: {catalog_code} uses {catalog_entry.unit!r}, "
             f"but calculation uses {boq_entry.get('unit')!r}."
         )
-    price_lookup = await _find_price(db, catalog_entry.id, price_book_id)
+    price_lookup = (_price_lookup(branch_item) if branch_item is not None
+                    else await _find_price(db, catalog_entry.id, price_book_id))
     if price_lookup is None:
         raise ValueError(
             f"NO_PRICE_SOURCE: {catalog_code} is absent from price book {price_book_id}."
@@ -381,6 +431,13 @@ async def _resolve_boq_catalog_price(
         "model": catalog_entry.model,
         "data": deepcopy(catalog_entry.data or {}),
     }
+    if branch_book is not None:
+        meta = price_snapshot["source_meta"]
+        if (str(meta["vat_basis"]).strip().upper() not in {"VAT_INCLUDED", "VAT_EXCLUDED", "INC_VAT_7"}
+                or date.fromisoformat(meta["captured_date"]) > date.today()
+                or _rating_mismatch(boq_entry, price_snapshot)):
+            raise ValueError(f"NO_PRICE_SOURCE: {catalog_code} incompatible protection or price basis.")
+        price_snapshot["price_book_version"] = branch_book.version
     return catalog_entry, unit_price, price_snapshot
 
 
@@ -595,6 +652,7 @@ async def create_design_run(
         and isinstance(inherit_from_snapshot.get("preliminary_basis"), dict)
         else None
     )
+    table_rows: dict[str, Any] = {}
     if inherited_basis is not None:
         inherited_region = region_code or (inherited_basis.get("region") or {}).get("region_code")
         auto_panel = bool(inherit_from_snapshot.get("auto_panel")) if isinstance(inherit_from_snapshot, dict) else False
@@ -609,7 +667,7 @@ async def create_design_run(
             if isinstance(inherit_from_snapshot, dict) and "preliminary_price_origin" in inherit_from_snapshot
             else bool(inherited_region or inherited_panel)
         )
-        price_data, origin = await resolve_preliminary_book(db, use_bundled=use_bundled)
+        price_data, origin = await resolve_preliminary_book(db, use_bundled=use_bundled, row_ids=table_rows)
         if price_data:
             draft["preliminary_price_book"] = price_data
             draft["preliminary_price_origin"] = origin
@@ -624,7 +682,9 @@ async def create_design_run(
                 panel_profile = _brief_panel_profile(spec_json if isinstance(spec_json, dict) else {})
             except ValueError as exc:
                 raise HTTPException(status_code=422, detail=str(exc)) from exc
-        price_data, origin = await resolve_preliminary_book(db, use_bundled=bool(region_code or panel_profile))
+        price_data, origin = await resolve_preliminary_book(
+            db, use_bundled=bool(region_code or panel_profile), row_ids=table_rows,
+        )
         if price_data:
             draft["preliminary_price_book"] = price_data
             draft["preliminary_price_origin"] = origin
@@ -633,6 +693,11 @@ async def create_design_run(
             draft["preliminary_basis"] = preliminary_basis(
                 region_code or "central_bkk", panel_profile or "full_rcbo_din_rail",
             )
+    if isinstance(inherit_from_snapshot, dict) and "preliminary_price_rows" in inherit_from_snapshot:
+        if table_rows != inherit_from_snapshot["preliminary_price_rows"]:
+            raise HTTPException(status_code=409, detail="Reference price rows changed since the source run")
+    if table_rows:
+        draft["preliminary_price_rows"] = table_rows
     if isinstance(spec_json, dict) and "brief_configuration" in spec_json:
         draft["brief_configuration"] = deepcopy(spec_json["brief_configuration"])
 
@@ -1652,12 +1717,16 @@ async def execute_design_run(
                 "basis": boq_entry.get("quantity_basis"), "status": "PRELIMINARY",
                 "review_status": "ENGINEER REVIEW REQUIRED",
             } if source_ids else None
-            if boq_entry.get("pricing_hold"):
+            branch = _branch_requirement(boq_entry)
+            if boq_entry.get("pricing_hold") and not branch:
                 reason = boq_entry["pricing_hold"]
                 preliminary_boq_register.append(_pending_quantity(boq_entry, reason))
                 boq_warnings.append(f"{description} · {reason}")
                 continue
-            cache_key = (discipline_name, kind, str(boq_entry.get("catalog_code")), unit_str)
+            lookup_key = str(boq_entry.get("catalog_code"))
+            if branch:
+                lookup_key = json.dumps([boq_entry["required_protection"], boq_entry.get("required_rating")], sort_keys=True)
+            cache_key = (discipline_name, kind, lookup_key, unit_str)
             if cache_key not in price_cache:
                 try:
                     price_cache[cache_key] = await _resolve_boq_catalog_price(db, boq_entry=boq_entry, price_book_id=price_book_id)
@@ -1665,10 +1734,13 @@ async def execute_design_run(
                     price_cache[cache_key] = error
             resolved_price = price_cache[cache_key]
             if isinstance(resolved_price, ValueError):
-                if boq_entry.get("required_rating") and str(resolved_price).startswith((
+                if (branch or boq_entry.get("required_rating")) and str(resolved_price).startswith((
                     "NEEDS_CATALOG_SOURCE:", "NO_PRICE_SOURCE:", "CATALOG_UNIT_MISMATCH:",
                 )):
                     reason = "ยังไม่มีราคาที่ตรงกับขนาดและหน่วยในบัญชีกลาง"
+                    if branch:
+                        reason = ("พบสินค้าตรงสเปกมากกว่าหนึ่งรุ่นในสมุดราคา" if "ambiguous" in str(resolved_price)
+                                  else "ไม่พบราคาสินค้าที่ตรงกับชนิดและค่าป้องกันของวงจรในสมุดที่เลือก")
                     preliminary_boq_register.append(_pending_electrical(boq_entry, reason))
                     boq_warnings.append(f"{description} · {reason}")
                     continue
@@ -1686,6 +1758,8 @@ async def execute_design_run(
                 boq_warnings.append(f"{description} · {reason}")
                 continue
             price_snapshot = deepcopy(cached_snapshot)
+            if branch:
+                price_snapshot["required_protection"] = deepcopy(boq_entry["required_protection"])
             if parameter is not None:
                 price_snapshot["quantity_source_ids"] = source_ids
                 preliminary_boq_register.append({**parameter, "unit_price_thb": unit_price,
@@ -1776,6 +1850,8 @@ async def execute_design_run(
                 runtime_snapshot["preliminary_price_book"] = initial_snapshot["preliminary_price_book"]
                 if "preliminary_price_origin" in initial_snapshot:
                     runtime_snapshot["preliminary_price_origin"] = initial_snapshot["preliminary_price_origin"]
+                if "preliminary_price_rows" in initial_snapshot:
+                    runtime_snapshot["preliminary_price_rows"] = initial_snapshot["preliminary_price_rows"]
         if (pilot_layout.get("archetype_id") in {"SC-1F-MUJI", "SC-2F-HIP"}
                 and pilot_layout.get("frame_study") == "fixed-frame-1217-v1"
                 and runtime_snapshot.get("regional_cost_reference")):
@@ -2088,14 +2164,17 @@ async def _find_price(
     if pbi is None:
         return None
 
-    # Build snapshot
+    return _price_lookup(pbi)
+
+
+def _price_lookup(pbi: PriceBookItem) -> dict[str, Any]:
     return {
         "unit_price": pbi.unit_price,
         "currency": pbi.currency,
         "snapshot": {
             "price_book_item_id": str(pbi.id),
-            "price_book_id": str(price_book_id),
-            "catalog_entry_id": str(catalog_entry_id),
+            "price_book_id": str(pbi.price_book_id),
+            "catalog_entry_id": str(pbi.catalog_entry_id),
             "unit_price": float(pbi.unit_price),
             "currency": pbi.currency,
             "source_meta": pbi.source_meta or {},

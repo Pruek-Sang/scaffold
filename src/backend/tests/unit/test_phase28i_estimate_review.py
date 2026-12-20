@@ -1567,3 +1567,60 @@ async def test_catalog_price_lookup_reads_exact_table_code_and_book(test_session
     ceiling, = await lookup("ARCH-CEIL-GYP9")
     assert ceiling.unit_price_thb == 415 and ceiling.unit == "m2" and ceiling.status == "PRELIMINARY"
     assert not ceiling.book_active and ceiling.vat_basis == "VAT_EXCLUDED"
+
+
+@pytest.mark.asyncio
+async def test_boq_database_draft_prices_exact_measured_finishes_once(test_session):
+    from app.api.design_runs import get_boq
+    from app.services.calculators.estimate_reference import (
+        preliminary_basis, regional_snapshot, resolve_preliminary_book,
+    )
+    from app.services.generators.estimate_review import estimate_review
+    from src.database.seeds.seed_catalog_price_v2 import seed_preliminary_price_book
+
+    await seed_preliminary_price_book(test_session)
+    rows = {}
+    book, origin = await resolve_preliminary_book(test_session, use_bundled=False, row_ids=rows)
+    assert origin == "database" and len(rows) == 45
+    data = sample()
+    code = "ARCH-CEIL-GYP9"
+    ceiling = dict(quantity_evidence_id="boq.ceiling.c", discipline="architecture", section="ceiling_finish",
+                   kind="ceiling_finish", catalog_code=code, unit="m2", quantity=2.5, quantity_source_ids=["c"],
+                   description="Ceiling")
+    data.calc_results["boq"]["items"][1:] = [ceiling]
+    source = dict(code=code, price_source_sha256=book["sha256"], source_status="PROVISIONAL",
+                  board_thickness_mm=9, environment="interior_humid", board="MoistBloc")
+    data.spec_json.update(
+        preliminary_price_book=book, preliminary_price_origin=origin, preliminary_price_rows=rows,
+        preliminary_basis=preliminary_basis("central_bkk", "full_rcbo_din_rail"),
+        regional_cost_reference=regional_snapshot(), hip_ceiling_review_version=1,
+        architecture={"ceiling_finishes": [dict(finish_id="c", material_ref=code)]},
+        preliminary_ceiling_parameter_register=[dict(finish_id="c", catalog_source=source, catalog_code=code,
+                                                     net_finish_area_m2=2.5)],
+        preliminary_boq_parameter_register=[dict(ceiling, source_ids=["c"], price_status="UNPRICED",
+                                                 finding="No project rate")],
+    )
+    review = estimate_review(data)
+    draft = review["preliminary_estimate"]
+    estimate = draft["provisional"]
+    assert estimate["subtotal_thb"] == 1037.50 and review["subtotal_thb"] == 100
+    assert estimate["status"] == "PROVISIONAL" and estimate["vat_basis"] == "VAT_EXCLUDED"
+    assert estimate["payable"] is False and estimate["price_book_id"] == book["id"]
+    item, = estimate["items"]
+    assert item["quantity_evidence_id"] == "boq.ceiling.c" and item["unit_price_thb"] == 415
+    assert item["price_book_item_id"] == rows[code]["price_book_item_id"]
+    run = SimpleNamespace(id=uuid4(), input_snapshot={"preliminary_estimate": draft})
+    response = await get_boq(run=run, db=test_session, current_user=None)
+    assert response.provisional_estimate == estimate and not response.items and response.grand_total_thb == 0
+    for key, value in (("board", "other"), ("board_thickness_mm", 12), ("price_source_sha256", "other")):
+        original = source[key]
+        source[key] = value
+        assert "provisional" not in estimate_review(data)["preliminary_estimate"]
+        source[key] = original
+    data.spec_json["preliminary_price_origin"] = "bundled"
+    assert "provisional" not in estimate_review(data)["preliminary_estimate"]
+    data.spec_json["preliminary_price_origin"] = origin
+    data.spec_json["preliminary_boq_parameter_register"].clear()
+    data.boq_items.append(dict(ceiling, unit_price_thb=420, total_price_thb=1050))
+    priced = estimate_review(data)
+    assert priced["subtotal_thb"] == 1150 and "provisional" not in priced["preliminary_estimate"]
