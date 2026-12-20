@@ -1473,3 +1473,97 @@ def test_public_pump_candidates_need_frozen_flow_head_and_load_and_never_enter_t
         assert not estimate_review(altered)["public_comparison"]["matches"]
     data.calc_results["sanitary"]["pump_power_w"] = 332.4
     assert not estimate_review(data)["public_comparison"]["matches"]
+
+
+@pytest.mark.asyncio
+async def test_boq_protection_uses_one_exact_priced_sku_from_selected_table(test_session):
+    from datetime import date
+
+    from app.models.catalog import CatalogEntry, PriceBook, PriceBookItem
+    from app.services.design_runs import _rating_mismatch, _resolve_boq_catalog_price
+
+    db = test_session
+    spec = dict(type="RCBO 30mA", poles=1, rating_a=10, requires_rcd=True, ic_ka=6)
+    line = dict(catalog_code="REQUIREMENT-C-02-1P-10A", discipline="electrical", kind="branch_breaker",
+                section="branch_protection", unit="each", pricing_hold="match protection",
+                required_protection=spec, quantity_evidence_id="boq.electrical.breaker.C-02")
+    books = [PriceBook(name=str(uuid4()), version="v1", effective_from=date(2026, 1, 1), is_active=True)
+             for _ in range(2)]
+    db.add_all(books)
+    meta = dict(supplier="Test", captured_date="2026-01-01", source_url="https://example.org/rcbo",
+                region="TH-CENTRAL", vat_basis="VAT_INCLUDED", status="PROVISIONAL", unit="ea")
+
+    async def add(book, data, price, unit="ea"):
+        sku = CatalogEntry(code=f"SKU-{uuid4()}", name="Breaker", discipline="electrical", kind="branch_breaker",
+                           data=data, unit=unit, is_active=True)
+        row = PriceBookItem(price_book=book, catalog_entry=sku, unit_price=Decimal(price), currency="THB",
+                            source_meta=meta.copy())
+        db.add(row)
+        await db.flush()
+        return sku, row
+
+    await add(books[1], spec, "200")
+    await add(books[0], dict(spec, type="MCB"), "120")
+    await add(books[0], spec, "250", "set")
+    sku, row = await add(books[0], spec, "1175.75")
+
+    async def resolve(**changes):
+        return await _resolve_boq_catalog_price(db, boq_entry=dict(line, **changes), price_book_id=books[0].id)
+
+    entry, rate, frozen = await resolve()
+    assert entry.id == sku.id and rate == 1175.75
+    assert frozen["catalog_presentation"]["code"] == sku.code
+    assert frozen["price_book_item_id"] == str(row.id) and frozen["price_book_id"] == str(books[0].id)
+    assert frozen["price_source_status"] == "PROVISIONAL" and frozen["source_meta"]["vat_basis"] == "VAT_INCLUDED"
+    assert not _rating_mismatch(line, frozen)
+    for mismatch in (dict(type="MCB"), dict(poles=True), dict(ic_ka=None), dict(ic_ka=10),
+                     dict(requires_rcd=1), dict(rating_a=16)):
+        other = dict(spec, **mismatch)
+        assert _rating_mismatch(dict(line, required_protection=other), frozen)
+        with pytest.raises(ValueError):
+            await resolve(required_protection=other)
+    with pytest.raises(ValueError):
+        await resolve(required_protection={})
+    with pytest.raises(ValueError):
+        await resolve(required_rating={"power_w": 40})
+    for invalid in (dict(vat_basis="unknown"), dict(status="REFERENCE_ONLY"), dict(unit="set")):
+        row.source_meta = dict(meta, **invalid)
+        await db.flush()
+        with pytest.raises(ValueError):
+            await resolve()
+    row.source_meta = meta.copy()
+    await add(books[0], spec, "1150")
+    with pytest.raises(ValueError, match="ambiguous"):
+        await resolve()
+    assert frozen["source_meta"] == meta
+
+
+@pytest.mark.asyncio
+async def test_catalog_price_lookup_reads_exact_table_code_and_book(test_session):
+    from datetime import date
+
+    from app.api import catalog
+    from app.models.catalog import CatalogEntry, PriceBook, PriceBookItem
+    from src.database.seeds.seed_catalog_price_v2 import seed_preliminary_price_book
+
+    db = test_session
+    assert await seed_preliminary_price_book(db) == 45
+    code = "0" + str(uuid4().int)[:15]
+    item = CatalogEntry(code=code, name="Test", kind="concrete_material", discipline="civil", unit="m³")
+    books = [PriceBook(name=str(uuid4()), version=f"v{i}", effective_from=date(2026, 1, 1)) for i in range(2)]
+    db.add_all([PriceBookItem(price_book=book, catalog_entry=item, unit_price=Decimal(2100 + i),
+                              currency="THB", source_meta={"status": "unverified"}) for i, book in enumerate(books)])
+    await db.flush()
+
+    async def lookup(key, book=None):
+        return await catalog.catalog_prices(code=key, price_book_id=book, db=db, current_user=None)
+
+    assert await lookup(code[1:]) == [] and await lookup(code, uuid4()) == []
+    assert len(await lookup(code)) == 2
+    one, = await lookup(code, books[1].id)
+    assert one.code == code and one.unit_price_thb == 2101 and one.version == "v1"
+    assert one.price_book_id == books[1].id and one.catalog_entry_id == item.id
+    assert one.status == "UNVERIFIED" and one.vat_basis is None
+    ceiling, = await lookup("ARCH-CEIL-GYP9")
+    assert ceiling.unit_price_thb == 415 and ceiling.unit == "m2" and ceiling.status == "PRELIMINARY"
+    assert not ceiling.book_active and ceiling.vat_basis == "VAT_EXCLUDED"

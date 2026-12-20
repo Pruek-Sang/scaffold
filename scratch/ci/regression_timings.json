@@ -381,6 +381,8 @@
         "tests/unit/test_phase28i_estimate_review.py::test_hip_valley_drains_to_exterior_edges_and_rejects_altered_drops",
         "tests/unit/test_phase28i_estimate_review.py::test_public_book_rejects_partial_import_drift_and_active_entries",
         "tests/unit/test_phase28i_estimate_review.py::test_public_reference_does_not_promote_mismatched_circuits_or_joint_dimensions",
+        "tests/unit/test_phase28i_estimate_review.py::test_boq_protection_uses_one_exact_priced_sku_from_selected_table",
+        "tests/unit/test_phase28i_estimate_review.py::test_catalog_price_lookup_reads_exact_table_code_and_book",
         "tests/unit/test_phase28i_estimate_review.py::test_public_pump_candidates_need_frozen_flow_head_and_load_and_never_enter_totals",
         "tests/unit/test_phase28i_estimate_review.py::test_hip_wall_quantity_keeps_the_stair_enclosure_without_pricing_it_twice",
         "tests/unit/test_phase28i_estimate_review.py::test_load_center_legacy_replay_accepts_only_the_exact_historical_snapshot",
