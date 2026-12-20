@@ -999,9 +999,13 @@ async def _frame_readback(
             assert checked[0]["loads"]["permanent_equipment_kpa"] == frame["basis"]["gravity_defaults_kn_m2"]["permanent_equipment"]
             cols = snapshot["architecture_geometry"]["ancillary_geometry"]["columns_v2"]
             eligible = [c for c in cols if c["floor_number"] == 2 and not c["properties"].get("terrace_curb_stub")]
-            assert {c["stack_id"] for c in eligible} == set(framing["roof_distribution"]["stack_ids"])
+            assert {c["stack_id"] for c in eligible} == set(framing["roof_distribution"]["candidate_stack_ids"])
+            assert set(framing["roof_distribution"]["stack_ids"]) <= {c["stack_id"] for c in eligible}
             assert sorted(c["id"] for c in eligible) == cv["roof_purlin_check"]["grid_reference"]["eligible_upper_column_ids"]
-            assert cv["load_path_scope"]["roof_member_reactions"] == "NEEDS_EVIDENCE"
+            assert [row[0] for row in frame["upper_grid_mm"]] == sorted(c["id"] for c in eligible)
+            assert cv["load_path_scope"]["roof_member_reactions"] == "VERIFIED_PRELIMINARY"
+            assert framing["roof_distribution"]["method"] == "member_to_carrier_to_support"
+            assert framing["roof_distribution"]["member_reactions"] == "VERIFIED_PRELIMINARY"
 
             from app.services.calculators.hip_roof_frame import upper_column_ids
 
@@ -1063,6 +1067,10 @@ async def _frame_readback(
         main = by_key.get((gable_plane["id"], "purlin"))
         actual_mm = main["support_span_mm"] if main else purlin["span_m"] * 1000
         assert actual_mm == pytest.approx(gap, abs=0.001), (case, "gable support span (mm)", actual_mm, gap)
+        muji_cv = results["civil"]["civil_v2"]
+        assert muji_cv["load_path_scope"]["roof_member_reactions"] == "VERIFIED_PRELIMINARY"
+        assert muji_cv["framing"]["roof_distribution"]["method"] == "member_to_carrier_to_support"
+        assert muji_cv["framing"]["roof_distribution"]["applied_kn"]["dead_roof_equip_kn"] > 0.0
         assert purlin.get("schema") == "scaffold.roof_purlin_check/2"
         assert purlin["status"] == "NEEDS_EVIDENCE" and purlin["passed"] is None
         assert purlin["construction_release"] is False and not purlin["missing_planes"]

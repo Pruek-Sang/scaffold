@@ -389,7 +389,9 @@
         "tests/unit/test_phase28i_estimate_review.py::test_hip_wall_quantity_keeps_the_stair_enclosure_without_pricing_it_twice",
         "tests/unit/test_phase28i_estimate_review.py::test_load_center_legacy_replay_accepts_only_the_exact_historical_snapshot",
         "tests/unit/test_phase28i_estimate_review.py::test_muji_ceiling_reference_requires_the_bound_finish_and_frozen_rate",
-        "tests/unit/test_phase28i_estimate_review.py::test_muji_two_roofs_reject_overlap_changed_boundaries_and_borrowed_evidence"
+        "tests/unit/test_phase28i_estimate_review.py::test_muji_two_roofs_reject_overlap_changed_boundaries_and_borrowed_evidence",
+        "tests/unit/civil/test_civil_v2_benchmarks.py::test_roof_member_load_path_separates_actual_bearings_lever_arms_and_equipment",
+        "tests/unit/civil/test_civil_v2_benchmarks.py::test_roof_load_path_and_pre_rounding_bearing_reject_tamper"
       ],
       "seconds": {
         "tests/api/test_ai_governance.py": 5.59,
