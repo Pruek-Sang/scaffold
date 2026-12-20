@@ -46,6 +46,25 @@ def _capture_hip_route_diagnostics(monkeypatch, pytestconfig):
 
     monkeypatch.setattr(runs, "execute_design_run", trace_design)
 
+    from app.services import hip_preliminary
+
+    coordinate = hip_preliminary.coordinate
+
+    def trace_coordination(geometry, snapshot, declared):
+        coordinate(geometry, snapshot, declared)
+        planes = geometry["ancillary_geometry"]["roof_planes"]
+        data = {
+            "run": geometry["design_run_id"],
+            "floor_levels_m": [f["level_z_m"] for f in geometry["floors"]],
+            "eaves": [(r["properties"].get("input_provenance") or {}).get("eave_elevation_mm") for r in planes],
+            "parking": snapshot.get("brief_parking_clearance"),
+            "finishes": snapshot["architecture"]["ceiling_finishes"],
+            "targets": snapshot["brief_ceiling_targets"],
+        }
+        (directory / f"hip-levels-{data['run']}.json").write_text(json.dumps(data, default=str), encoding="utf8")
+
+    monkeypatch.setattr(hip_preliminary, "coordinate", trace_coordination)
+
     def observe(model, scene, panel=None):
         if scene.get("sanitary_route_design_version") != routing.HIP_VERSION:
             return original(model, scene, panel)
@@ -64,7 +83,10 @@ def _capture_hip_route_diagnostics(monkeypatch, pytestconfig):
         else:
             from app.services.bim_lapin.pipe_route_review import review_routes
 
+            # Independent fixture dimensions, including nominal DN50 and DN100 PVC.
+            outside = {("PVC", 50): 60, ("PVC", 100): 114, ("PPR", 20): 20, ("PPR", 32): 32}
             pipes = [{"id": s.segment_id, "system": s.system_class, "dn_mm": s.diameter_mm,
+                      "outer_diameter_mm": outside[s.material, s.diameter_mm],
                       "points": [(*p, z) for p, z in zip(s.points, s.elevations_m, strict=True)]}
                      for s in result.segments]
             audit = review_routes(dict(scene, sanitary={"model_hash": "synthetic", "pipes": pipes}), panel)
@@ -846,10 +868,23 @@ def _assert_fixed_frame(hip, mirror, ledger, geometry):
         assert solved_hip["solver_id"] == DECLARED_HIP_SOLVER_ID
         assert len(solved_hip["faces"]) == 6
         assert float(hip_roof["overhang_m"]) == pytest.approx(1.0)
-        assert float(hip_roof["eave_elevation_m"]) == pytest.approx(5.369, abs=0.002)
+        datum = hip_roof["properties"]["input_provenance"]["eave_elevation_mm"]
+        lift = datum["ceiling_lift"]
+        upper, = [f for f in geometry["floors"] if f["floor_number"] == 2]
+        assert upper["level_z_m"] == pytest.approx(3.2)
+        assert lift["ceiling_height_mm"] == 2700
+        assert lift["required_above_floor_mm"] == 2700 + 9 + 100 + 320
+        excess = lift["roof_underside_above_floor_mm"] - lift["required_above_floor_mm"]
+        assert 0 < excess <= 1 and lift["lift_mm"] > 0
+        column_height = lift["wall_height_mm"] / 1000
+        assert all(w["height_m"] == pytest.approx(column_height)
+                   for w in walls.values() if w["floor_id"] == upper["id"])
+        head = upper["level_z_m"] + column_height
+        assert datum["wall_top_mm"] / 1000 == pytest.approx(head)
+        assert float(hip_roof["eave_elevation_m"]) == pytest.approx(head - .431, abs=0.002)
         terr_cuts = [c for c in floors[1]["cuts"] if c["subtype"] == "terrace_open_side"]
         assert len(terr_cuts) == 2
-        assert all(c["sill_local_m"] == pytest.approx(0.20) and c["head_wcs_m"] == pytest.approx(5.80) for c in terr_cuts)
+        assert all(c["sill_local_m"] == pytest.approx(0.20) and c["head_wcs_m"] == pytest.approx(head) for c in terr_cuts)
         foyer_wins = [
             o for o in geometry["openings"]
             if names[o["room_id"]] == "FOYER-02"
@@ -862,7 +897,7 @@ def _assert_fixed_frame(hip, mirror, ledger, geometry):
         curb_stubs = [c for c in f2_cols if (c.get("properties") or {}).get("terrace_curb_stub")]
         assert len(curb_stubs) == 1 and curb_stubs[0]["height_m"] == pytest.approx(0.20)
         assert len(f2_cols) - len(curb_stubs) == 8
-        assert all(c["height_m"] == pytest.approx(2.80) for c in f2_cols if c not in curb_stubs)
+        assert all(c["height_m"] == pytest.approx(column_height) for c in f2_cols if c not in curb_stubs)
     else:
         assert rooms["LIV-01"]["net_m2"] == rooms["DIN-01"]["net_m2"] == pytest.approx(10.98)
         assert rooms["BED-01"]["net_m2"] == rooms["BED-02"]["net_m2"] == pytest.approx(10.5525)
@@ -1865,6 +1900,8 @@ async def test_room_swap_recalculates_the_house_and_swaps_back(
         # Both fixed pilots require a cabinet envelope bound to the same host and panel reference.
         height = (source.get("placement_review") or {}).get("mounting_center_above_floor_m")
         assert height is not None and source.get("mounting_height_m") == height
+        assert source["placement_review"]["status"] == "plan_screened"
+        assert not source["placement_review"]["obstacles"]
         assert source["mounting_height_status"] == ("needs_data" if height is None else "derived_preliminary")
         return [source.get(key) for key in ("x_m", "y_m", "wall_inward_normal_xy", "mounting_height_m")]
 
