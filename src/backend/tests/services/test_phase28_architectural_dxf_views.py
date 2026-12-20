@@ -1922,9 +1922,17 @@ async def test_elevation_pdf_paints_roofs_and_walls_in_depth_order(pytestconfig)
             scale = int(page.get_text().split("SCALE 1:", 1)[1].split()[0])
             factor = mm / scale
             paths = page.get_drawings()
-            ground = max((item[1] for path in paths if path["type"] == "s" for item in path["items"]
-                          if item[0] == "re" and abs(item[1].width / factor - 8000) < 2
-                          and abs(item[1].height / factor - 2800) < 2), key=lambda rect: rect.y1)
+            # MuPDF may combine a white occlusion mask and the coincident wall
+            # stroke into one fill-and-stroke path. Anchor both levels to slabs.
+            rectangles = [item[1] for path in paths if path["type"] in {"s", "fs"}
+                          for item in path["items"] if item[0] == "re" and abs(item[1].width / factor - 8000) < 2]
+            upper, ground = sorted((r for r in rectangles if abs(r.height / factor - 2800) < 2),
+                                   key=lambda rect: rect.y1)
+            assert (ground.y1 - upper.y1) / factor == pytest.approx(3200, abs=2)
+            slabs = [r for r in rectangles if abs(r.height / factor - 150) < 2]
+            for wall in (upper, ground):
+                assert any(abs(slab.y0 - wall.y1) < 2 * factor and abs(slab.x0 - wall.x0) < 2 * factor
+                           for slab in slabs)
             zoom = 5
             raster = page.get_pixmap(matrix=fitz.Matrix(zoom, zoom), alpha=False)
 

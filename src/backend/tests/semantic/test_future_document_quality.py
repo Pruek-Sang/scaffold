@@ -60,6 +60,8 @@ def captured_pdf_source(raw: bytes) -> GeneratorInput:
             **footprint, "regions": tuple(FootprintRegion(**region) for region in footprint["regions"])})
     source.geometry_data = geometry.GeometryData(**restored)
     expected_geometry = deepcopy(payload["geometry_data"])
+    for road in expected_geometry["road_frontages"]:
+        road.setdefault("source_status", None)
     for roof in expected_geometry["roof_planes"]:
         roof.setdefault("roof_plane_id", None)
         roof.setdefault("drainage_layout", None)
@@ -85,6 +87,8 @@ def test_captured_geometry_restoration_preserves_all_values_and_optional_roof_so
             row["drainage_layout"] = explicit_plan_layout({"id": identity,
                 "properties": {"solved_geometry": row["solved_geometry"]}})
     expected = deepcopy(payload["geometry_data"])
+    for road in expected["road_frontages"]:
+        road.setdefault("source_status", None)
     for row in expected["roof_planes"]:
         row.setdefault("roof_plane_id", None)
         row.setdefault("drainage_layout", None)

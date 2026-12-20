@@ -762,7 +762,7 @@ def _map_dxf_composition(
                     str(dev.host_wall_segment_id)
                     if dev.host_wall_segment_id is not None
                     else dev_properties.get("host_wall_segment_id")
-                    if dev.position_along_wall_m is not None
+                    if getattr(dev, "position_along_wall_m", None) is not None
                     else None
                 ),
                 mounting_height_mm=(
