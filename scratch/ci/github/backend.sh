@@ -48,6 +48,9 @@ extra=(
 if [[ "$FULL" == true ]]; then
   extra=()
 else
+  # The frozen pump regression reads the generated PDF/A on Fast as well as Full.
+  python scratch/ci/install_verapdf.py --directory "$HOME/.cache/verapdf"
+  export SCAFFOLD_VERAPDF="$HOME/.cache/verapdf/installed/verapdf"
   # Catch the four HIP API failures early on ordinary pushes only.
   # Full owns these exact parameter IDs on all Full/Live/CD runs.
   python -u scratch/ci/regression.py hip || rc=1
