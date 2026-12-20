@@ -24,8 +24,9 @@ from app.services.generators.thai_boq_forms import DIRECT_COST, HOUSE, PR4
 from tests.unit.civil.test_civil_v2_documents_readback import _combined_footing_input, _make_v2_input
 
 
-def _attach_v2_boq(result=None) -> GeneratorInput:
-    source = _combined_footing_input(result) if result is not None else _make_v2_input()[0]
+def _attach_v2_boq(source: GeneratorInput | None = None) -> GeneratorInput:
+    if source is None:
+        source = _make_v2_input()[0]
     source.calc_results["architecture"] = {
         "rooms": source.rooms or [{"id": "living", "name": "Living Room", "area_m2": 25, "floor_number": 1}],
         "floor_count": 2,
@@ -305,14 +306,26 @@ async def test_auto_combined_footing_replaces_source_pads_in_boq():
     from tests.unit.civil.test_civil_v2_benchmarks import _combined_footing_scenario
 
     _, result = _combined_footing_scenario("X", "auto")
-    source = _attach_v2_boq(result)
-    civil = result["civil_v2"]
-    combined, = [pad for pad in civil["foundations"] if pad.get("member_footing_codes") == ["F3", "F7"]]
+    await read_combined_boq(_combined_footing_input(result), "X")
+
+
+async def read_combined_boq(source: GeneratorInput, axis: str) -> bytes:
+    """Use the frozen civil calculation already consumed by C4 and STR-CALC."""
+    civil = source.calc_results["civil"]["civil_v2"]
+    _attach_v2_boq(source)
+    pads = civil["foundations"]
+    combined = [pad for pad in pads if pad["foundation_type"] == "combined"]
+    assert combined and all(pad["long_axis"] == axis for pad in combined)
+    if axis == "X":
+        assert sum(pad.get("member_footing_codes") == ["F3", "F7"] for pad in combined) == 1
+    removed = {key for pad in combined for key in pad.get("member_footing_codes", [])}
     takeoff = civil["rebar_takeoff"]
     for table in ("concrete_rows", "rebar_rows"):
         ids = [row["member_id"] for row in takeoff[table] if row["category"] == "footing"]
-        assert {"F3", "F7"}.isdisjoint(ids)
-        assert ids.count(combined["footing_code"]) == (1 if table == "concrete_rows" else 3)
+        assert removed.isdisjoint(ids)
+        assert set(ids) == {pad["footing_code"] for pad in pads}
+        for pad in combined:
+            assert ids.count(pad["footing_code"]) == (1 if table == "concrete_rows" else 3)
     concrete = await BOQGenerator("BOQ-CONC").generate(source)
     workbook = openpyxl.load_workbook(io.BytesIO(concrete.content), data_only=True)
     try:
@@ -323,3 +336,4 @@ async def test_auto_combined_footing_replaces_source_pads_in_boq():
             assert round(actual, digits) == round(math.fsum(row[field] for row in takeoff[table]), digits)
     finally:
         workbook.close()
+    return concrete.content

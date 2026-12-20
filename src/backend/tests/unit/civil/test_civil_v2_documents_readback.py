@@ -282,6 +282,7 @@ def test_str_calc_prints_frozen_member_sections_and_discloses_unknown_pile_lengt
 async def test_combined_footing_axes_and_reactions_are_printed_on_both_pdfs(pytestconfig) -> None:
     from tests.helpers.run_consistency import check_bearing_from_reactions
     from tests.unit.civil.test_civil_v2_benchmarks import _combined_footing_scenario
+    from tests.unit.civil.test_civil_v2_boq_parity import read_combined_boq
 
     for axis, mode in (("X", "auto"), ("X", "combined"), ("Y", "combined")):
         _, result = _combined_footing_scenario(axis, mode)
@@ -318,6 +319,10 @@ async def test_combined_footing_axes_and_reactions_are_printed_on_both_pdfs(pyte
                     )
                     if footing["foundation_type"] == "combined":
                         assert any(axis in row and set(demanded).issubset(row) for row in rows)
+        workbook = await read_combined_boq(source, axis)
+        if os.getenv("GITHUB_ACTIONS") == "true" and pytestconfig.getoption("xmlpath"):
+            directory = Path(pytestconfig.getoption("xmlpath")).resolve().parent
+            (directory / f"footing-{axis}-{mode}-BOQ-CONC.xlsx").write_bytes(workbook)
 
 
 def _assert_c4_footings_at_frozen_corners(page: pymupdf.Page, result: dict[str, Any]) -> None:

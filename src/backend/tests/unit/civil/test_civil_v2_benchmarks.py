@@ -1176,6 +1176,10 @@ def test_roof_load_path_and_pre_rounding_bearing_reject_tamper() -> None:
     base_geo = hip_out["updated_geometry"]
     assert load_problems({"civil_v2": base_cv}, base_geo) == []
 
+    missing_path = deepcopy(base_cv)
+    del missing_path["framing"]["roof_distribution"]
+    assert any("roof" in issue.lower() for issue in load_problems({"civil_v2": missing_path}, base_geo))
+
     swapped_cv = deepcopy(base_cv)
     rxs = sorted(
         [r for r in swapped_cv["framing"]["column_reactions"] if r["roof_live_kn"] > 0],

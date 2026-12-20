@@ -931,7 +931,15 @@ async def check_run_outputs(client, headers, config, session, project, run, case
 
         problems = load_problems(calculations["civil"], geometry)
         assert not problems, problems
-        return f"{len(geometry['rooms'])} room loads calculated for this plan"
+        civil = calculations["civil"]["civil_v2"]
+        distribution = civil["framing"]["roof_distribution"]
+        assert distribution["method"] == "member_to_carrier_to_support"
+        assert distribution["member_reactions"] == civil["load_path_scope"]["roof_member_reactions"] == "VERIFIED_PRELIMINARY"
+        bearings = distribution["supports"]
+        assert bearings and all(b["source_carrier_ids"] and b["column_id"] and b["stack_id"] for b in bearings)
+        return (f"{len(geometry['rooms'])} room loads calculated for this plan, "
+                f"{len(bearings)} roof bearings through {len(distribution['stack_ids'])} column stacks, "
+                f"{len(civil['foundations'])} foundations")
 
     check("ROOM-LOADS", loads_belong_to_this_plan)
 
