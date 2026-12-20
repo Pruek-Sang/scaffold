@@ -13,7 +13,7 @@ from copy import deepcopy
 from hashlib import sha256
 from typing import Any
 
-from app.services.calculators.civil import resolve_structural_profile
+from app.services.calculators.civil import footing_area, resolve_structural_profile
 from app.services.calculators.floor_plate_source import floor_slab_basis
 from app.services.calculators.evidence_contract import (
     CALCULATION_EVIDENCE_SCHEMA_V1,
@@ -474,10 +474,10 @@ def _calculate_expected_outputs(inputs: dict[str, Any]) -> dict[str, Any]:
     load_per_column = dead_live_total / column_count
     soil = _positive_float(inputs.get("soil_bearing_kpa"), "soil_bearing_kpa")
     area = load_per_column / soil
+    calculated = footing_area(load_per_column, soil)
     footing: dict[str, Any] = {
-        "area_m2": round(area, 3),
-        "width_m": round(math.sqrt(area), 3),
-        "required_area_m2": round(area, 3),
+        **calculated,
+        "required_area_m2": calculated["area_m2"],
         "soil_bearing_kpa": soil,
         "load_per_column_kn": round(load_per_column, 3),
         "source_status": "derived_preliminary",
@@ -498,11 +498,6 @@ def _calculate_expected_outputs(inputs: dict[str, Any]) -> dict[str, Any]:
                 raise StructuralCalculationEvidenceError(f"Footing {source['id']} geometry/bearing does not reconcile to civil basis.")
             volume += width*length*depth
         foundation_quantity["foundation_concrete_volume_m3"] = round(volume, 6)
-    if soil < 50.0:
-        footing["warning"] = (
-            f"Allowable bearing capacity {soil:.0f} kPa is very low - "
-            "geotechnical engineer review recommended"
-        )
 
     return {
         "dead_load_components_kn_m2": components,
