@@ -305,7 +305,7 @@ def _branch_requirement(entry: dict[str, Any]) -> bool:
         return False
     for field in ("rating_a", "ic_ka"):
         value = spec.get(field)
-        if type(value) not in (int, float) or not math.isfinite(value) or value <= 0:
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0:
             return False
     code = str(entry.get("catalog_code"))
     return code.startswith("REQUIREMENT-") and code.endswith(f"-{spec['poles']}P-{spec['rating_a']:g}A")

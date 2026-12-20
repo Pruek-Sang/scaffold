@@ -409,7 +409,7 @@ def _table_estimate(
         reference = row.get("regional_reference") or {}
         code = reference.get("code")
         source = measured.get(row["ref"])
-        if not source or code not in ids or source.get("pricing_hold"):
+        if not source or not isinstance(code, str) or code not in ids or source.get("pricing_hold"):
             continue
         rate = book["rates"][code]
         if (rate["unit"] != row["unit"] or source.get("unit") != row["unit"]
