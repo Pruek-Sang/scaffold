@@ -812,7 +812,7 @@ def build_roof_purlin_check(civil: dict[str, Any], geometry: dict[str, Any]) -> 
         "Confirm steel grades, connections and load transfer to supports before construction.",
     ]
     if conflicts:
-        notes.append(f"Requested section {requested} differs from the drawn members on {', '.join(conflicts)}.")
+        notes.append(f"Requested section {requested} differs from the drawn members on {len(conflicts)} roof plane(s).")
     elif requested and not checks:
         notes.append(f"Requested section {requested} has no verified member layout.")
     return {

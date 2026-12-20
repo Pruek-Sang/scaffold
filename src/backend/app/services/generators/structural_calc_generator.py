@@ -236,7 +236,9 @@ class StructuralCalcGenerator(BaseGenerator):
         summary = (v2.get("rebar_takeoff") or {}).get("summary") or {}
         soil = (v2.get("profile") or {}).get("soil") or {}
         foundations = v2.get("foundations")
+        purlin = v2.get("roof_purlin_check") or {}
         return {
+            **({"roof_purlin_check": purlin} if v2.get("roof_purlin_check_version") == 2 else {}),
             "civil_method_version": v2.get("method_version"),
             "column_count": framing.get("column_count_total"),
             "column_count_floor1": framing.get("column_count_floor1"),
@@ -897,7 +899,7 @@ class StructuralCalcGenerator(BaseGenerator):
             plane_notes: list[str] = []
             seen_planes: set[str] = set()
             for row in checks:
-                label = row.get("plane_label") or row["roof_plane_id"]
+                label = row.get("plane_label") or row["roof_family"]
                 s0, s1 = row["support_stations_mm"]
                 mat = row["material"]
                 defl = row["deflection"]
@@ -941,7 +943,7 @@ class StructuralCalcGenerator(BaseGenerator):
                     src = row["source"]
                     axes_str = ", ".join(str(mid) for mid in row["member_ids"])
                     plane_notes.extend([
-                        f"Roof {label} [{pid}] ({row['roof_family']}, slope {row['slope_deg']:g} deg) | "
+                        f"Roof {label} ({row['roof_family']}, slope {row['slope_deg']:g} deg) | "
                         f"Source {str(src['design_checksum'])[:16]}",
                         f"Axes ({len(row['member_ids'])}, counted once across load checks): {axes_str}",
                         f"Axis L: {axis_min:.3f}..{axis_max:.3f} mm | "
@@ -964,12 +966,12 @@ class StructuralCalcGenerator(BaseGenerator):
 
         missing_planes = purlin["missing_planes"]
         for missing in missing_planes:
-            label = missing.get("plane_label") or missing.get("roof_plane_id") or "roof"
+            label = missing.get("plane_label") or "Unlabelled roof"
             story.append(
                 Paragraph(
                     escape(
-                        f"Roof purlin source pending: {label} [{missing.get('roof_plane_id', '')}] "
-                        f"({missing.get('roof_family', 'unknown')}) — {missing.get('reason', '')}"
+                        f"Roof purlin source pending: {label} "
+                        f"({missing.get('roof_family') or 'unknown'}) — {missing.get('reason', '')}"
                     ),
                     styles["small"],
                 )

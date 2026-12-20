@@ -902,6 +902,7 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             scope_by_ref = {row["ref"]: row for row in review["scope"]}
             with _pdf(files["A7"]) as a7_doc:
                 a7_pages = {page.number + 1: " ".join(page.get_text().split()) for page in a7_doc}
+            assert metadata["STR-CALC"]["roof_purlin_check"] == purlin
             with _pdf(files["STR-CALC"]) as str_doc:
                 str_text = " ".join(" ".join(page.get_text().split()) for page in str_doc)
             assert "Preliminary purlin screen (C150x50x20x2.3" not in str_text
@@ -934,7 +935,9 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                 assert uplift[1] == row["section_name"] and uplift[-2:] == reactions
                 for side, value in zip(("A", "B"), reactions, strict=True):
                     assert value in a7_pages[sheet["review_page"]] and f"{side} {value} kN" in str_text
-                assert pid in "".join(str_text.split()) and purlins[0] in str_text
+                assert pid not in "".join(str_text.split())
+                assert f"Roof {plane['plane_label']} (" in str_text and purlins[0] in str_text
+                assert row["source"]["design_checksum"][:16] in str_text
                 frame_row = scope_by_ref[f"frame.{pid}"]
                 assert frame_row["status"] == "REVIEW" and frame_row["unit"] == "kg" and frame_row["amount"] is None
                 assert frame_row["quantity"] == pytest.approx(row["steel_takeoff"]["plane_total_steel_kg"])
