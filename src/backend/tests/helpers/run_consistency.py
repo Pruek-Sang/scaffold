@@ -363,6 +363,16 @@ async def check_run_outputs(client, headers, config, session, project, run, case
     def ifc_matches():
         text = files["BIM-MODEL"].decode("utf8")
         if case.startswith("hip"):
+            from app.services.bim_lapin.ifc4_writer import render_ifc4_step
+
+            # Use the complete run so a bad ID cannot be masked by a missing fixture dependency.
+            parts = scene["ceilings"]
+            i = next(i for i, part in enumerate(parts) if part.get("part") == "drop")
+            other = next(s["id"] for s in scene["storeys"] if s["id"] != parts[i]["floor_id"])
+            for damage in ({"floor_id": other}, {"room_id": "absent"}, {"beam_id": "absent"}, {"floor_id": "absent"}):
+                corrupted = [*parts[:i], {**parts[i], **damage}, *parts[i + 1:]]
+                with pytest.raises(ValueError, match="Ceiling part"):
+                    render_ifc4_step({**scene, "ceilings": corrupted})
             for key, field in (("FinishId", "finish_id"), ("PartId", "id"), ("BoardPart", "part")):
                 actual = re.findall(rf"IFCPROPERTYSINGLEVALUE\('{key}',\$,IFCTEXT\('([^']+)'\)", text)
                 expected = [c.get(field, "main" if field == "part" else c["id"]) for c in scene["ceilings"]]

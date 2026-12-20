@@ -888,6 +888,8 @@ def _assert_fixed_frame(hip, mirror, ledger, geometry):
         assert len(passages) == 2 and {o["floor_id"] for o in passages} == {f["id"] for f in geometry["floors"]}
         for passage in passages:
             assert passage["height_m"] == walls[passage["wall_segment_id"]]["height_m"]
+            if passage["floor_id"] == upper["id"]:
+                assert names[passage["room_id"]] == "FOYER-02"
         column_height = lift["wall_height_mm"] / 1000
         assert all(w["height_m"] == pytest.approx(column_height)
                    for w in walls.values() if w["floor_id"] == upper["id"])

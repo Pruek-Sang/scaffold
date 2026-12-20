@@ -13,7 +13,7 @@ from shapely.ops import unary_union
 from app.services.calculators.opening_layout import (
     evaluate_public_circulation_connections,
 )
-from app.services.pilot_layout import reject
+from app.services.pilot_layout import HIP_UPPER_STAIR_ACCESS, reject
 
 EPS = 1e-7
 WALL_ORDER = "axis_thickness_id_v1"
@@ -431,7 +431,7 @@ def verify_hip_plan(snapshot: dict[str, Any], ledger: dict[str, Any]) -> dict[st
         or shapes[0]["BATH-01"].difference(shapes[1]["BATH-02"]).area > EPS
         or upper["areas_m2"]["void"] <= 0
         or lower["areas_m2"]["void"] != 0
-        or upper["stair"]["access"] != ["FOYER-02"]
+        or upper["stair"]["access"] != [HIP_UPPER_STAIR_ACCESS]
     ):
         raise reject("HIP terrace, stair landing or wet core lost alignment.")
     fronts = [v for v in lower["cuts"] if v["subtype"] == "vehicle_open_front"]

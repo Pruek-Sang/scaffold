@@ -1,6 +1,6 @@
 {
   "schema": "scaffold.multi_agent_relay_board/2",
-  "updated_at_ict": "2026-12-21T01:28:53+07:00",
+  "updated_at_ict": "2026-12-21T01:47:06+07:00",
   "regression_checks": {
     "provider": "GitHub Actions",
     "fast": "every_push",
@@ -1747,7 +1747,7 @@
     }
   ],
   "owner_handoff": {
-    "updated_at_ict": "2026-12-21T01:28:53+07:00",
+    "updated_at_ict": "2026-12-21T01:47:06+07:00",
     "developer_assignment": {
       "owner": "Codex",
       "pr": 157,
@@ -1780,12 +1780,20 @@
         "backend": "PASS",
         "combined_readback": 3,
         "main_full_round": null,
-        "github": "OPEN"
+        "github": "OPEN",
+        "fast_push": {
+          "passed": 587,
+          "skipped": 0,
+          "cases": 12,
+          "source_sha256": "94d9899c9a12443ea36c563119c51737d301fd527b0d8bce653550faee0268a6"
+        }
       },
       "status_154": {
-        "head": "4fb2eb53dd079d059ed25b7939978e5e1aedf597",
-        "push": 50663186342,
-        "status": "TESTS_SUBMITTED"
+        "head": "892819168a9b6299012ed02664c3b483f01dc21e",
+        "push": 50665179667,
+        "status": "TESTS_SUBMITTED",
+        "red": 50663186342,
+        "stair_height_failure": 50664490886
       },
       "assumptions": {
         "soil_kpa": 80,
@@ -2451,10 +2459,10 @@
     },
     "primary_worktree": "S:/Linux_Work/scaffold_pr157_documents_20261219",
     "primary_branch": "codex/muji-hip-154-153-20261221",
-    "head": "4fb2eb53dd079d059ed25b7939978e5e1aedf597",
+    "head": "892819168a9b6299012ed02664c3b483f01dc21e",
     "sync_branch": "codex/phase28-engineer-ready-cad",
     "origin_main_at_review": "05f3284e5da8b2efc724d7c862c3535b416f2b7c",
-    "ahead": 211,
+    "ahead": 214,
     "other_branches": "OUT_OF_SCOPE_LEAVE_UNTOUCHED",
     "force_push": false,
     "old_worktree_is_not_main": "S:/Linux_Work/SCAFFOLD",

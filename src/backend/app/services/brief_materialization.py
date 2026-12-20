@@ -2593,6 +2593,7 @@ async def _refresh_preliminary_floor_openings(
         ):
             protected_room_ids.add(opening.room_id)
 
+    selected_pilot = requested_pilot(project_spec.spec_json or {})
     stair_passages: list[StairAccessOpening] = []
     reserved_wall_spans = {}
     if stair_sources:
@@ -2601,7 +2602,18 @@ async def _refresh_preliminary_floor_openings(
         if floor.level_z_m is None:
             raise OpeningAssemblyInputError("NEEDS_ENGINEER_INPUT: stair passage requires source floor level")
 
+        access_room_id = None
+        if selected_pilot and selected_pilot.archetype_id == HIP and floor.floor_number == 2:
+            from app.services.pilot_layout import HIP_UPPER_STAIR_ACCESS
+
+            # With two equal flights the landing also touches the rear hall.
+            # Keep all wall reservations, but cut only the route defined by the layout.
+            hosts = [r for r in rooms if r.room_code == HIP_UPPER_STAIR_ACCESS]
+            if len(hosts) != 1:
+                raise reject("Missing or ambiguous HIP upstairs stair hall.")
+            access_room_id = str(hosts[0].id)
         stair_passages, reservations = derive_stair_access_openings(
+            access_room_id=access_room_id,
             floor_id=str(floor.id), floor_number=floor.floor_number, level_z_mm=float(floor.level_z_m)*1000,
             rooms=[{"id": str(room.room_id), "name": room.name, "room_type": room.room_type} for room in layouts],
             walls=[{"id": str(wall.id), "room_id": str(wall.room_id), "floor_id": str(floor.id),
@@ -2688,7 +2700,6 @@ async def _refresh_preliminary_floor_openings(
             if (enclosed_storeys or _field_exists(project_spec.spec_json or {}, ["program", "public_zone_partition_mode"]))
             else None
         )
-        selected_pilot = requested_pilot(project_spec.spec_json or {})
         # Pilot openings belong to the house shell. A room swap only changes who stands behind them.
         pilot_rooms = slot_layouts(
             project_spec.spec_json or {}, selected_pilot, floor.floor_number, layouts,

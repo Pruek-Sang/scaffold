@@ -425,8 +425,31 @@ def _write_sanitary(
              {"NominalDiameter": pipe["dn_mm"] / 1000, measure: pipe["length_m"]})
 
 
+def _validate_ceiling_hosts(scene: dict[str, Any]) -> None:
+    """Reject broken bindings before assigning local placements to measured boards."""
+    floors = {row["id"] for row in scene.get("storeys", [])}
+    rooms = {row["room_id"]: row["floor_id"] for row in scene.get("spaces", []) if "room_id" in row}
+    beams = {row["id"] for row in scene.get("beams", [])}
+    seen: set[str] = set()
+    owners: dict[str, tuple[str, str]] = {}
+    for part in scene.get("ceilings") or []:
+        if "room_id" not in part and "finish_id" not in part:
+            continue  # Older unmeasured coverings have no room-linked property set.
+        key = part["id"]
+        room, floor = part.get("room_id"), part.get("floor_id")
+        finish = part.get("finish_id", key)
+        if not room or floor not in floors or rooms.get(room) != floor:
+            raise ValueError(f"Ceiling part {key} has no matching room {room} on storey {floor}")
+        if key in seen or owners.setdefault(finish, (room, floor)) != (room, floor):
+            raise ValueError(f"Ceiling part {key} has a duplicate ID or conflicting finish {finish}")
+        seen.add(key)
+        if part.get("part") in ("drop", "return") and part.get("beam_id") not in beams:
+            raise ValueError(f"Ceiling part {key} has no supporting beam {part.get('beam_id')}")
+
+
 def render_ifc4_step(scene: dict[str, Any]) -> str:
     """Serialize a compiled 3D scene graph into deterministic IFC4 STEP text."""
+    _validate_ceiling_hosts(scene)
     lineage = scene["lineage"]
     run_id = str(lineage["design_run_id"])
     run_uuid = uuid.UUID(run_id)

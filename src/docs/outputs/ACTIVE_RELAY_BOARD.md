@@ -11,8 +11,8 @@
 
 | งาน | ผลที่ตรวจแล้ว | ขั้นต่อไป |
 |---|---|---|
-| [#151](https://github.com/Pruek-Sang/scaffold/issues/151) · [PR #157](https://github.com/Pruek-Sang/scaffold/pull/157) | `d9e47472` ผ่าน backend ทั้ง push และ PR ตรวจ C4, STR-CALC และ BOQ-CONC ครบ 3/3 กรณี | ตรวจ 12 ชุดและ CI ครบก่อน merge จากนั้น Full + ROUND 4 กลุ่มบน main และ receipt #151 |
-| [#154](https://github.com/Pruek-Sang/scaffold/issues/154) · กำลังทำ | แยกสาขา `codex/muji-hip-154-153-20261221` ส่ง [เทสต์ชุดใหม่](https://github.com/Pruek-Sang/scaffold/actions/runs/50663186342) | วัดฝ้า 30 ห้อง ทางรถ 6 ชุด บันไดและแบบ รวม Scene/IFC ที่เกี่ยวข้อง |
+| [#151](https://github.com/Pruek-Sang/scaffold/issues/151) · [PR #157](https://github.com/Pruek-Sang/scaffold/pull/157) | `d9e47472` ตรวจฐานรวม 3/3 ชุด [Fast](https://github.com/Pruek-Sang/scaffold/actions/runs/50661964684) ผ่าน 587 เคส เทียบแรง แป และฐาน 12/12 ชุด | ตรวจ CI ครบก่อน merge จากนั้น Full + ROUND 4 กลุ่มบน main และ receipt #151 |
+| [#154](https://github.com/Pruek-Sang/scaffold/issues/154) · กำลังทำ | แยกสาขา `codex/muji-hip-154-153-20261221` แก้หัวช่องบันไดและแนวดิ่งท่อ [ทดสอบ 89281916](https://github.com/Pruek-Sang/scaffold/actions/runs/50665179667) | วัดฝ้า 30 ห้อง ทางรถ 6 ชุด บันไดและแบบ รวม Scene/IFC ที่เกี่ยวข้อง |
 | #153 → #150 → #152 → #158 | ใช้ผลเดียวกันจาก 12 ชุด ตรวจท่อและปั๊มก่อนสรุปโหลดไฟและราคา | ทวน V2 เฉพาะส่วนที่เปลี่ยน และ V3 คืนผล V1 ใช้ PR ใหม่สำหรับงานถัดไป |
 
 Codex รับผิดชอบทั้งโค้ดและการตรวจ เจ้าของอนุมัติให้แยก merge #157 เมื่อ #151 และ CI ผ่าน ให้ทำใบถัดไปพร้อมกันได้ งด deploy, Live และ probe ไม่มีผลสำรวจที่ดิน จึงใช้ข้อมูลสมมติที่มีที่มาเฉพาะงานเบื้องต้น ปิดใบตามหลักฐานของแต่ละใบ ห้ามนำ #146–149 และ #155–156 กลับเข้าคิว

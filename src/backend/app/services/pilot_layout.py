@@ -21,6 +21,7 @@ from app.services.site_spec_fields import SiteInputError
 
 MUJI = "SC-1F-MUJI"
 HIP = "SC-2F-HIP"
+HIP_UPPER_STAIR_ACCESS = "FOYER-02"
 
 # Preserve the old comparison for replay. The fixed-frame revision takes
 # its outside dimensions only from the selected catalog record.
@@ -597,7 +598,7 @@ def canonical_hip_spans(
     ]
     floor2: list[Span] = [
         ("TERR-02", "Terrace", "terrace", 0.0, 0.0, px, py),
-        ("FOYER-02", "Stair Hall", "hallway", sx, 0.0, w, sy),
+        (HIP_UPPER_STAIR_ACCESS, "Stair Hall", "hallway", sx, 0.0, w, sy),
         ("LAND-02", "Landing", "hallway", px, sy, w, landing),
         ("BED-02", "Bedroom 2", "bedroom", bedroom_start, landing, w, upper_rear),
         ("LINK-02", "Cross Hall", "hallway", px, landing, bedroom_start, upper_rear),
@@ -781,7 +782,7 @@ def _hip_selection(
     rows = {r["room_code"]: r.copy() for floor in program for r in floor}
     for code, name, kind, number in (
         ("ENTRY-01", "Entry Hall", "foyer", 1),
-        ("FOYER-02", "Stair Hall", "hallway", 2),
+        (HIP_UPPER_STAIR_ACCESS, "Stair Hall", "hallway", 2),
         ("LINK-02", "Cross Hall", "hallway", 2),
         ("LAND-02", "Landing", "hallway", 2),
         ("WET-HALL-02", "Bath Hall", "hallway", 2),
