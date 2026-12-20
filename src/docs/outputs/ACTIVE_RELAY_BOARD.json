@@ -1,6 +1,6 @@
 {
   "schema": "scaffold.multi_agent_relay_board/2",
-  "updated_at_ict": "2026-12-21T02:03:26+07:00",
+  "updated_at_ict": "2026-12-21T03:10:15+07:00",
   "regression_checks": {
     "provider": "GitHub Actions",
     "fast": "every_push",
@@ -1747,7 +1747,7 @@
     }
   ],
   "owner_handoff": {
-    "updated_at_ict": "2026-12-21T02:03:26+07:00",
+    "updated_at_ict": "2026-12-21T03:10:15+07:00",
     "developer_assignment": {
       "owner": "Codex",
       "pr": 159,
@@ -1779,7 +1779,7 @@
         "attempt": 1,
         "backend": "PASS",
         "combined_readback": 3,
-        "main_full_round": 50666651566,
+        "main_full_round": 50673970863,
         "github": "OPEN",
         "fast_push": {
           "passed": 587,
@@ -1791,18 +1791,35 @@
         "premerge": "PASS",
         "premerge_each": 1633,
         "full_attempt": 1,
-        "receipt": null
+        "receipt": null,
+        "first_full": "2090/2095 + 45/45 ROUND",
+        "correction_pr": 160,
+        "correction_head": "a2beb54632503502ce349abac2f2753444b838c5",
+        "correction_push": 50668896618,
+        "correction_pr_run": 50668902681,
+        "correction_merged": "f8de2b9798887eb6dec40fea00d73ccc567aaa5c",
+        "failed_full": 50666651566,
+        "status": "IN_PROGRESS",
+        "counts": null
       },
       "status_154": {
-        "head": "bf0a4e537e9f101b3ca3c28e4e546679869c266b",
-        "push": 50665854454,
-        "status": "HIP_DATABASE_QUOTE_FAILED",
-        "red": 50663186342,
+        "head": "58521929fe5608713caaddd6b9d98b2aa4b75ca3",
+        "push": null,
+        "status": "SUBMITTED_FOR_RECHECK",
+        "red": 50673092511,
         "stair_height_failure": 50664490886,
         "frame_vehicle_count": 6,
         "clear_mm": 2600,
         "ceiling_rooms_at_2700": 30,
-        "installed_clearance": "UNCHECKED"
+        "installed_clearance": "FRAME_PIPE_OD_MOUNT_POINTS_ONLY",
+        "tree": "b90d6b650019ad0ea16ab35ed98a3dc81a6b7cbc",
+        "pr_check": null,
+        "red_pr": 50673097347,
+        "summary": "[Red](https://github.com/Pruek-Sang/scaffold/actions/runs/50673092511) พบข้อมูลระยะเหนือศีรษะขาดและกลุ่ม Fast กระจุก ตรวจซ้ำที่ `58521929` กับ A6 หน้า 2 และ E3 หน้า 3",
+        "prior_timeout": 50667178971,
+        "prior_artifact_cases": 12,
+        "prior_unmatched_budget_rows": 0,
+        "approval": "PRELIMINARY"
       },
       "assumptions": {
         "soil_kpa": 80,
@@ -1816,7 +1833,9 @@
         149,
         155,
         156
-      ]
+      ],
+      "handoff_url": "https://github.com/Pruek-Sang/scaffold/blob/codex/muji-hip-154-153-20261221/src/docs/outputs/PR157_NON3D_HANDOFF_20261220.md",
+      "merge_permission": "Only corrective PR #160 after CI, no merge #159, no production, Live or probes"
     },
     "historical_assignment_20261220": {
       "owner": "Codex",
@@ -2468,10 +2487,10 @@
     },
     "primary_worktree": "S:/Linux_Work/scaffold_pr157_documents_20261219",
     "primary_branch": "codex/muji-hip-154-153-20261221",
-    "head": "bf0a4e537e9f101b3ca3c28e4e546679869c266b",
+    "head": "58521929fe5608713caaddd6b9d98b2aa4b75ca3",
     "sync_branch": "codex/phase28-engineer-ready-cad",
-    "origin_main_at_review": "6629592b5de935395b4022d5cd043d02a742c9ce",
-    "ahead": 5,
+    "origin_main_at_review": "f8de2b9798887eb6dec40fea00d73ccc567aaa5c",
+    "ahead": 11,
     "other_branches": "OUT_OF_SCOPE_LEAVE_UNTOUCHED",
     "force_push": false,
     "old_worktree_is_not_main": "S:/Linux_Work/SCAFFOLD",

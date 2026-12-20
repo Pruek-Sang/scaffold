@@ -5,17 +5,18 @@
 
 <a id="pr157"></a>
 
-## MUJI + HIP · 21 ธ.ค. 2569 · รอบโครงสร้างและรอบงานระบบ
+## MUJI + HIP · 2026-12-21 ICT · รอบโครงสร้างและงานระบบ
 
-**PRELIMINARY / NOT FOR CONSTRUCTION** · [Handoff และหลักฐาน](PR157_NON3D_HANDOFF_20261220.md) · [เกณฑ์รวม #158](https://github.com/Pruek-Sang/scaffold/issues/158)
+**PRELIMINARY / NOT FOR CONSTRUCTION** · [Handoff ฉบับปัจจุบัน](https://github.com/Pruek-Sang/scaffold/blob/codex/muji-hip-154-153-20261221/src/docs/outputs/PR157_NON3D_HANDOFF_20261220.md) · [เกณฑ์รวม #158](https://github.com/Pruek-Sang/scaffold/issues/158)
 
-| งาน | ผลที่ตรวจแล้ว | ขั้นต่อไป |
+| งาน | ผลที่ตรวจแล้ว | สถานะและขั้นต่อไป |
 |---|---|---|
-| [#151](https://github.com/Pruek-Sang/scaffold/issues/151) · [#157 รวมแล้ว](https://github.com/Pruek-Sang/scaffold/pull/157) | `6629592b` ผ่านก่อนรวมรอบละ 1,633/1,633 ตรวจฐานรวม 3/3 และโครงสร้าง 12/12 | [Full + ROUND บน main](https://github.com/Pruek-Sang/scaffold/actions/runs/50666651566) ตรวจผลทั้ง 4 กลุ่มและนำเข้า receipt ก่อนปิด |
-| [#154](https://github.com/Pruek-Sang/scaffold/issues/154) · [PR #159](https://github.com/Pruek-Sang/scaffold/pull/159) | [bf0a4e53](https://github.com/Pruek-Sang/scaffold/actions/runs/50665854454) ฝ้าหลัก 2,700 มม. ครบ 30/30 ห้อง ระยะใต้คาน 2,600 มม. ครบ 6 ชุด | แก้ราคาแผ่นตั้งข้างคาน ตรวจทางรถรวมงานระบบ บันได แบบ Scene และ IFC |
-| #153 → #150 → #152 → #158 | ใช้ผลเดียวกันจาก 12 ชุด ตรวจท่อและปั๊มก่อนสรุปโหลดไฟและราคา | ทวน V2 เฉพาะส่วนที่เปลี่ยน และ V3 คืนผล V1 ใช้ PR ใหม่สำหรับงานถัดไป |
+| [#151](https://github.com/Pruek-Sang/scaffold/issues/151) · [#157](https://github.com/Pruek-Sang/scaffold/pull/157) | ฐานรวม 3/3 โครงสร้าง 12/12 · [#160](https://github.com/Pruek-Sang/scaffold/pull/160) รวมเป็น `f8de2b97` แก้ Full ที่ตก 5 เคส | [Full + ROUND บน main](https://github.com/Pruek-Sang/scaffold/actions/runs/50673970863) กำลังตรวจทั้ง 4 กลุ่ม |
+| [#154](https://github.com/Pruek-Sang/scaffold/issues/154) · [#159](https://github.com/Pruek-Sang/scaffold/pull/159) | HIP 6 ชุด ฝ้าหลัก 2,700 มม. 30/30 ห้อง ทางรถ 2,600 มม. ถึงโครงสร้าง ท่อและจุดติดตั้ง | [Red](https://github.com/Pruek-Sang/scaffold/actions/runs/50673092511) พบข้อมูลระยะเหนือศีรษะขาดและกลุ่ม Fast กระจุก ตรวจซ้ำที่ `58521929` กับ A6 หน้า 2 และ E3 หน้า 3 |
+| [#153](https://github.com/Pruek-Sang/scaffold/issues/153) | ตรวจทุกคู่ท่อ HIP 990 คู่ MUJI 378 คู่ต่อชุด พบปลอกซ้ำจากช่วงแนวดิ่งติดกัน | ตรวจตำแหน่งที่ลอดจริงทุกจุด ชุดแขวน จุดต่อและระยะบริการ |
+| #150 → #152 → #158 | ตรวจราคาเบื้องต้น 12 ชุด แยกงบ PROVISIONAL จากยอดเรียกเก็บ | ทวนรุ่นโคม โหลดแอร์ สาย ตู้ไฟ ปริมาณและ VAT ก่อนตรวจรวม |
 
-Codex รับผิดชอบทั้งโค้ดและการตรวจ แยก #151 บน main จากงานถัดไปบน PR #159 งด deploy, Live และ probe ไม่มีผลสำรวจที่ดิน จึงใช้ข้อมูลสมมติที่มีที่มาเฉพาะงานเบื้องต้น ปิดใบตามหลักฐานของแต่ละใบ ห้ามนำ #146–149 และ #155–156 กลับเข้าคิว
+Codex ทำงานต่อบน [PR #159](https://github.com/Pruek-Sang/scaffold/pull/159) ยังไม่ได้รับสิทธิ์รวม #159 งด deploy, Live และ probe ทุกกรณี ข้อมูลดิน 80 kPa gross ใช้เฉพาะเมื่อผู้ใช้ไม่ได้ระบุ เป็นสมมติฐานเบื้องต้น ยังไม่มีผลสำรวจที่ดินจริง ไม่รื้อ #146–149 และ #155–156
 
 ## ประวัติรอบ 20 ธ.ค. 2569 · ใช้สืบสาเหตุเท่านั้น
 

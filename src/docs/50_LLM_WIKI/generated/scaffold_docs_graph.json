@@ -3,7 +3,7 @@
   "root": "S:\\Linux_Work\\scaffold_pr157_documents_20261219",
   "generated_by": "scratch/context_graph/generate_scaffold_docs_graph.py",
   "node_count": 562,
-  "edge_count": 7361,
+  "edge_count": 7360,
   "nodes": [
     {
       "id": "scaffold_docs",
@@ -2536,7 +2536,7 @@
       "group": "outputs",
       "headings": [
         "SCAFFOLD — Active Multi-Agent Relay Board & Master Checklist (SSOT)",
-        "MUJI + HIP · 21 ธ.ค. 2569 · รอบโครงสร้างและรอบงานระบบ",
+        "MUJI + HIP · 2026-12-21 ICT · รอบโครงสร้างและงานระบบ",
         "ประวัติรอบ 20 ธ.ค. 2569 · ใช้สืบสาเหตุเท่านั้น",
         "20 ธ.ค. 2569 · 12 ชุดหลังแก้ CAD และตารางสาเหตุที่ยังต้องดำเนินการ",
         "20 ธ.ค. 2569 · ผล CAD และ D1 จากแบบ 12 ชุด",
@@ -2566,7 +2566,7 @@
         "หลักฐานระหว่างแก้ · a5b79a72 · ยังไม่ใช่ผลรับงาน",
         "ประวัติถึง 18 ธ.ค. · MUJI CP1 ที่ #138 ร่วม #131 C038"
       ],
-      "bytes": 222610,
+      "bytes": 223140,
       "extension": ".md"
     },
     {
@@ -8882,7 +8882,8 @@
       "group": "outputs",
       "headings": [
         "MUJI และ HIP · ส่งต่องาน 21 ธ.ค. 2569",
-        "สถานะหลังรวม #157",
+        "ผลตรวจ 2026-12-21 ICT และสาขาที่ใช้งาน",
+        "อ่านไฟล์จาก Actions ที่ b6288636",
         "#151 · ตรวจโครงสร้างแยกรอบ",
         "หลักฐาน 12 ชุดของ #151",
         "#154 และ #153 ที่กำลังตรวจ",
@@ -8891,7 +8892,7 @@
         "สิ่งที่ตรวจเพิ่ม",
         "ลำดับรับช่วงและตรวจซ้ำ"
       ],
-      "bytes": 18997,
+      "bytes": 22516,
       "extension": ".md"
     },
     {
@@ -12520,7 +12521,7 @@
       "path": "src/docs/outputs/ACTIVE_RELAY_BOARD.json",
       "group": "rf05",
       "headings": [],
-      "bytes": 192700,
+      "bytes": 193950,
       "extension": ".json"
     },
     {
@@ -40596,11 +40597,6 @@
       "source": "doc_src_docs_outputs_pr157_cad_root_causes_20261220_md",
       "target": "doc_src_docs_outputs_pr157_non3d_handoff_20261220_md",
       "relation": "references"
-    },
-    {
-      "source": "doc_src_docs_outputs_pr157_non3d_handoff_20261220_md",
-      "target": "topic_brief",
-      "relation": "mentions"
     },
     {
       "source": "doc_src_docs_outputs_pr157_non3d_handoff_20261220_md",
