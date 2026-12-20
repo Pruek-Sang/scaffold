@@ -25,6 +25,11 @@ python scratch/ci/ticket_gate.py check
 echo "=== [4/4] Lean High-Signal Contract & Release Suite ==="
 # On Full these unit contracts already run under the same conftest.
 # Standalone SLD exercises a separate --noconftest contract below.
+if [[ "$FULL" != true ]]; then
+  # The frozen pump regression reads the generated PDF/A on Fast as well as Full.
+  python scratch/ci/install_verapdf.py --directory "$HOME/.cache/verapdf"
+  export SCAFFOLD_VERAPDF="$HOME/.cache/verapdf/installed/verapdf"
+fi
 extra=(
   tests/services/test_phase28i_pump_supply_source.py::test_legacy_frozen_pump_does_not_backfill_main_from_unbound_spec
   tests/services/test_phase28_mep_dxf_mapper.py::test_one_light_inventory_reaches_real_pdf_and_schedule_geometry
@@ -48,9 +53,6 @@ extra=(
 if [[ "$FULL" == true ]]; then
   extra=()
 else
-  # The frozen pump regression reads the generated PDF/A on Fast as well as Full.
-  python scratch/ci/install_verapdf.py --directory "$HOME/.cache/verapdf"
-  export SCAFFOLD_VERAPDF="$HOME/.cache/verapdf/installed/verapdf"
   # Catch the four HIP API failures early on ordinary pushes only.
   # Full owns these exact parameter IDs on all Full/Live/CD runs.
   python -u scratch/ci/regression.py hip || rc=1
