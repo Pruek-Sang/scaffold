@@ -1624,3 +1624,48 @@ async def test_boq_database_draft_prices_exact_measured_finishes_once(test_sessi
     data.boq_items.append(dict(ceiling, unit_price_thb=420, total_price_thb=1050))
     priced = estimate_review(data)
     assert priced["subtotal_thb"] == 1150 and "provisional" not in priced["preliminary_estimate"]
+
+
+@pytest.mark.asyncio
+async def test_budget_prices_missing_work_once_without_repricing_the_project(test_session):
+    from app.services.calculators.boq_budget import build_budget
+    from app.services.calculators.estimate_reference import resolve_preliminary_book
+    from app.services.calculators.public_price_reference import resolve_public_snapshot
+    from src.database.seeds.seed_catalog_price_v2 import seed_preliminary_price_book, seed_public_price_book
+
+    await seed_preliminary_price_book(test_session)
+    await seed_public_price_book(test_session)
+    await seed_public_price_book(test_session)
+    public = await resolve_public_snapshot(test_session)
+    assert public["origin"] == "database" and len(public["rates"]) == 70
+    book, origin = await resolve_preliminary_book(test_session, use_bundled=False)
+    data = sample()
+    data.spec_json.update(public_price_reference=public, preliminary_price_book=book, preliminary_price_origin=origin)
+    data.calc_results["sanitary"] = {"route_measurements": {"rows": [
+        dict(segment_id="S", material="PPR", system="supply", diameter_mm=20, length_m=10),
+    ]}}
+    data.calc_results["boq"]["items"] = data.calc_results["boq"]["items"][:1]
+
+    def work(ref, qty, unit, code=None):
+        row = dict(ref=ref, name=ref, quantity=qty, unit=unit, status="REVIEW" if qty is not None else "UNMEASURED")
+        if code:
+            row.update(regional_reference={"code": code}, status="UNPRICED")
+        return row
+
+    review = dict(conflicts=[], unmatched_ids=[], priced_total_thb=107, prices=[{"ref": "a"}],
+                  pending=[work("finish.roof.1", 10, "m2", "ARCH-ROOF-MS40")],
+                  scope=[work("roof_net", 10, "m2"), work("roof_waste", None, None),
+                         work("S", 10, "m"), work("pipe_fitting", None, None), work("pipe_support", None, None)])
+    quote = build_budget(data, review)
+    assert not quote["unmatched"] and not quote["payable"]
+    items = {r["ref"]: r for r in quote["items"]}
+    assert len(quote["items"]) == len(items) == 5 and "roof_net" not in items
+    assert items["roof_waste"]["total_price_thb"] == 256
+    assert items["pipe_fitting"]["total_price_thb"] == 312.46
+    assert items["pipe_support"]["total_price_thb"] == 62.49
+    assert quote["budget_total_thb"] == pytest.approx(107 + quote["subtotal_thb"] + quote["vat_thb"])
+    review["scope"].append(work("unknown", 1, "each"))
+    assert build_budget(data, review)["unmatched"] == ["unknown"]
+    review["pending"].append(dict(review["pending"][0]))
+    with pytest.raises(ValueError, match="duplicate"):
+        build_budget(data, review)

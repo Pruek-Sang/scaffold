@@ -1841,7 +1841,7 @@ async def test_room_swap_recalculates_the_house_and_swaps_back(
         # Update the shared headers in place because the project cleanup uses them too.
         token = create_access_token(user_id=str(auth_user["id"]), role_names=auth_user.get("role_names", []))
         auth_headers_fixture["Authorization"] = f"Bearer {token}"
-        await _check_boq_table_prices(test_session, call, run)
+        await _check_boq_table_prices(test_session, call, run, name, pytestconfig)
         ledgers[name] = await check_run_outputs(
             async_client, auth_headers_fixture, pytestconfig, test_session, project["id"], run, name, listed, pair)
         # The viewer photographs the same three runs that the outputs above were read from.
@@ -1889,7 +1889,7 @@ async def test_room_swap_recalculates_the_house_and_swaps_back(
         assert (await call("GET", f"/api/v1/design-runs/{source['id']}")).json() == source
 
 
-async def _check_boq_table_prices(db, call, run):
+async def _check_boq_table_prices(db, call, run, case, pytestconfig):
     """Check persisted rates, then quote the same measured work against an isolated Q2 table."""
     from decimal import Decimal, ROUND_HALF_UP
 
@@ -1900,7 +1900,26 @@ async def _check_boq_table_prices(db, call, run):
     from app.services.generators.estimate_review import estimate_review
     from src.database.seeds.seed_catalog_price_v2 import seed_preliminary_price_book
 
-    billed = (await call("GET", f"/api/v1/design-runs/{run['id']}/boq")).json()["items"]
+    result = (await call("GET", f"/api/v1/design-runs/{run['id']}/boq")).json()
+    billed = result["items"]
+    budget = result["provisional_estimate"]
+    assert budget and budget == run["input_snapshot"]["boq_budget"]
+    assert not budget["payable"] and not budget["unmatched"], budget["unmatched"]
+    lines = {line["ref"]: line for line in budget["items"]}
+    assert len(lines) == len(budget["items"])
+    assert not set(lines).intersection(row["price_snapshot"]["quantity_evidence_id"] for row in billed)
+    assert all(row["unit_price_thb"] > 0 and row["total_price_thb"] > 0 and row["source"]
+               for row in lines.values())
+    assert {"roof_waste", "pipe_support", "pipe_fitting", "tank.1"} <= lines.keys()
+    assert len([r for r in lines.values() if r["group"] == "device"]) == (116 if case.startswith("hip") else 61)
+    assert budget["project_subtotal_thb"] == result["grand_total_thb"]
+    assert sum(Decimal(str(r["total_price_thb"])) for r in lines.values()) == Decimal(str(budget["subtotal_thb"]))
+    if pytestconfig.getoption("xmlpath"):
+        import json
+        from pathlib import Path
+
+        directory = Path(pytestconfig.getoption("xmlpath")).resolve().parent
+        (directory / f"budget-{case}.json").write_text(json.dumps(budget, ensure_ascii=False), encoding="utf8")
     assert billed
     stmt = catalog_price_query().where(PriceBook.id == UUID(run["price_book_id"]))
     prices = {str(rate.id): (entry, rate) for entry, rate, _ in (await db.execute(stmt)).all()}
