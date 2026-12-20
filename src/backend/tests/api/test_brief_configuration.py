@@ -1024,6 +1024,19 @@ async def _frame_readback(
         altered["ancillary_geometry"]["roof_planes"][0]["properties"]["draft_design"]["basis"]["wind_uplift_kpa"] = 0
         with pytest.raises(ValueError):
             without_verified_eave_drainage(altered)
+        if case == "muji-right":
+            purlin = results["civil"]["civil_v2"]["roof_purlin_check"]
+            gable_plane = next(plane for plane in frozen["ancillary_geometry"]["roof_planes"]
+                               if plane["plane_label"] == "R1")
+            by_key = {(row["roof_plane_id"], row["role"]): row for row in purlin.get("checks", [])}
+            axes = [m["axis_mm"] for m in gable_plane["properties"]["structure_layout"]["members"]
+                    if m["id"].startswith("RF-")]
+            cross = 0 if axes[0][0][0] == axes[0][1][0] else 1
+            stations = sorted({axis[0][cross] for axis in axes})
+            gap = max(b - a for a, b in zip(stations, stations[1:]))
+            main = by_key.get((gable_plane["id"], "purlin"))
+            actual_mm = main["support_span_mm"] if main else purlin["span_m"] * 1000
+            assert actual_mm == pytest.approx(gap, abs=0.001), (case, "gable support span (mm)", actual_mm, gap)
 
 
 def test_muji_dimensions_are_limited_by_program_and_site() -> None:
