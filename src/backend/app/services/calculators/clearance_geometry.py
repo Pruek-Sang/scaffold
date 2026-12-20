@@ -408,6 +408,7 @@ def _surface_light_obstacle(
 
 def installed_vehicle_clearance(
     geometry: Mapping[str, Any], scene: Mapping[str, Any], *, exposed_light: Mapping[str, Any] | None = None,
+    accessory_radius_mm: float | None = None,
 ) -> dict[str, Any]:
     """Replay with pipe legs and mounted devices, preserving earlier point-only runs."""
     from itertools import pairwise
@@ -468,6 +469,29 @@ def installed_vehicle_clearance(
     if exposed_light is not None:
         result["luminaire_bodies"] = bodies
         result["luminaire_envelope"] = exposed_light
+    if accessory_radius_mm is not None:
+        from shapely.geometry import Point
+
+        radius = _number(accessory_radius_mm, "pipe accessory reservation")
+        if radius <= 0:
+            raise ClearanceSourceError(f"Invalid pipe accessory reservation {owner}")
+        parts = sanitary.get("accessories") or []
+        if not parts or not result.get("route"):
+            gaps.append("VEHICLE_PIPE_ACCESSORY_EVIDENCE_MISSING")
+        else:
+            footprint = unary_union([_polygon(p["polygon_mm"], p["id"]) for p in result["route"]["segments"]])
+            offsets = []
+            for part in parts:
+                x, y, z = (_number(v, part["id"]) * 1000 for v in part["xyz_m"])
+                offset = footprint.distance(Point(x, y))
+                offsets.append({"id": part["id"], "xyz_mm": [x, y, z], "plan_offset_mm": offset})
+                # A hanger may extend to a higher slab. Do not assume its Z extent.
+                if offset <= radius:
+                    gaps.append(f"VEHICLE_PIPE_ACCESSORY_DETAIL_REQUIRED:{part['id']}")
+            result["pipe_accessory_review"] = {
+                "basis": "PRELIMINARY_PLAN_RESERVATION", "radius_mm": radius,
+                "count": len(offsets), "nearest": min(offsets, key=lambda row: row["plan_offset_mm"]),
+            }
     result["gaps"].extend(gaps)
     if gaps and result["status"] == "PASS":
         result["status"] = "NEEDS_DATA"

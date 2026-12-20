@@ -540,6 +540,9 @@ def estimate_review(data: GeneratorInput, *, include_supplement: bool = False) -
     """Keep measured work, unresolved scope, and actual frozen price decisions separate."""
     from app.services.generators.thai_boq_forms import UNITS, estimate_room_label, pending_class, pending_reason
 
+    replay_budget = (data.spec_json.get("boq_budget_review_version") == 1
+                     and not data.spec_json.get("engineer_overrides"))
+    include_supplement = include_supplement or replay_budget
     items = data.boq_items
     rooms = {str(r["id"]): estimate_room_label(r) for r in getattr(data, "rooms", ()) if r.get("id")}
     source = (data.calc_results.get("boq") or {}).get("items") or []
@@ -673,7 +676,7 @@ def estimate_review(data: GeneratorInput, *, include_supplement: bool = False) -
     for row in pending:
         row["price_class"] = ("CENTRAL_REFERENCE" if "regional_reference" in row
                               else classes.get(row["ref"], "SOURCE_PENDING"))
-    return {
+    result = {
         **({"public_comparison": comparison_data} if comparison_data else {}),
         **({"boq_budget": budget} if budget else {}),
         **({"supplemental_references": supplements} if supplements else {}),
@@ -688,6 +691,11 @@ def estimate_review(data: GeneratorInput, *, include_supplement: bool = False) -
         "subtotal_thb": subtotal, "included_thb": included, "vat_thb": vat,
         "priced_total_thb": sum_thb((subtotal, vat)),
     }
+    if replay_budget:
+        from app.services.price_review import verify_budget
+
+        verify_budget(data, result, budget)
+    return result
 
 
 def regional_comparison_rows(review: dict[str, Any]) -> list[dict[str, Any]]:
@@ -1009,7 +1017,7 @@ def attach_estimate_review(
     from openpyxl.styles import Alignment, Font, PatternFill
     from openpyxl.utils import get_column_letter
 
-    from app.services.generators.thai_boq_forms import HOUSE, PR5, _text
+    from app.services.generators.thai_boq_forms import HOUSE, PR5, UNITS, _text
 
     tag = review["edition"][:16].upper()
     warning = f"รุ่น {tag} · แก้ราคาในเล่มนี้ไม่อัปเดตเล่มอื่น ต้องปรับต้นทางและออกใหม่ทั้งชุด"
@@ -1100,6 +1108,9 @@ def attach_estimate_review(
         sheet.print_area = f"A1:H{sheet.max_row}"
     scope_note = ("วิธีวัดและขอบเขตที่รวมในราคา" if any(row["status"] == "INCLUDED" for row in review["scope"])
                   else "เหตุผลที่ยังไม่รวมยอด")
+    budget = review.get("boq_budget")
+    provisional = {r["ref"]: r for r in budget["items"]} if budget else {}
+    covered = {r["ref"]: r for r in budget["covered"]} if budget else {}
     for title, rows, headers, widths in [
         ("ขอบเขตงาน", [*review["pending"], *review["scope"]],
          ("ลำดับ", "สถานะ", "รายการ", "ปริมาณ", "หน่วย", scope_note), (8, 20, 43, 14, 11, 66)),
@@ -1111,6 +1122,9 @@ def attach_estimate_review(
         end = get_column_letter(len(headers))
         summary = (f"มีราคา {review['priced_count']} รายการ · รอราคา {review['pending_count']} รายการ"
                    f" · จุดตรวจนอกยอด {review['scope_open_count']} จุด · ยังไม่ใช่ราคาทั้งหลัง")
+        if budget:
+            summary = (f"สมุดราคาโครงการ {review['priced_count']} รายการ · งบประมาณเพิ่ม {len(provisional)} รายการ "
+                       f"· ไม่มีอัตรา {len(budget['unmatched'])} รายการ · ดูยอดรวมในแผ่นงบประมาณทั้งหลัง")
         for number, label in enumerate((title+" · ทั้งโครงการ", summary, warning), 1):
             sheet.merge_cells(start_row=number, end_row=number, start_column=1, end_column=len(headers))
             _text(sheet, number, 1, label)
@@ -1119,6 +1133,14 @@ def attach_estimate_review(
             status = states.get(entry["status"], "รอตรวจที่มา")
             tail = ([entry["rate"], entry["unit_label"], entry["region_label"], entry["date"], entry["supplier"]]
                     if "rate" in entry else [entry["quantity"], entry["unit_label"], entry["reason"]])
+            if "rate" not in entry and entry["ref"] in provisional:
+                priced = provisional[entry["ref"]]
+                status = "งบเบื้องต้น"
+                tail = [priced["quantity"], UNITS.get(priced["unit"], priced["unit"]),
+                        f"{priced['code']} · {priced['total_price_thb']:,.2f} บาท · {priced['basis']}"]
+            elif "rate" not in entry and entry["ref"] in covered:
+                status = "ไม่นับซ้ำ"
+                tail[-1] = covered[entry["ref"]]["basis"]
             for column, value in enumerate([idx, status, entry["name"], *tail], 1):
                 if isinstance(value, str):
                     _text(sheet, idx + 4, column, value)

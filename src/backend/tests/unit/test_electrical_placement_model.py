@@ -478,7 +478,7 @@ def test_hip_light_height_uses_its_own_floor_and_never_bridges_an_uncovered_void
     from uuid import uuid4
 
     from app.services.electrical_placement_model import (
-        ElectricalPlacementDraft, ElectricalPlacementModel, with_hip_light_levels,
+        ElectricalPlacementDraft, ElectricalPlacementModel, with_light_levels,
     )
 
     light = ElectricalPlacementDraft(uuid4(), "C-13", None, "light", "ceiling", 1., 2., "L1",
@@ -490,11 +490,26 @@ def test_hip_light_height_uses_its_own_floor_and_never_bridges_an_uncovered_void
              "slabs": [{"id": "slab", "exterior_m": [[0., 0.], [4., 0.], [4., 4.], [0., 4.]],
                         "holes_m": [[[1.9, 1.9], [2.1, 1.9], [2.1, 2.1], [1.9, 2.1]]],
                         "thickness_m": .15, "z_top_m": 5.55}]}
-    computed = with_hip_light_levels(model, scene, {})
+    computed = with_light_levels(model, scene, {})
     first, second, third = computed.placements
     assert first.properties["mounting_height_m"] == 2.4 and computed.model_hash != model.model_hash
     assert first.properties["mounting_height_source"]["element_id"] == "slab"
     assert second is supplied and third is void and not light.properties
+
+    board = {**scene["slabs"][0], "id": "finish", "room_id": "study", "floor_id": "upper",
+             "thickness_m": .009, "z_top_m": 5.309}
+    declared = replace(light, room_id="study", properties={
+        "mounting_height_m": 2.3, "mounting_height_source": {"finish_id": "finish"},
+    })
+    target = replace(model, placements=(declared,))
+
+    def resolve(panel):
+        return with_light_levels(target, {**scene, "ceilings": [panel]}, {"study": "upper"}, require_finish=True)
+
+    assert resolve(board).placements[0].properties["mounting_height_source"]["element_id"] == "finish"
+    for damage in ({"room_id": "foreign"}, {"floor_id": "lower"}, {"z_top_m": 5.308}, {"id": "other"}):
+        with pytest.raises(ValueError, match="Unbound ceiling light"):
+            resolve({**board, **damage})
 
 
 def test_hip_terrace_intersects_real_eaves_before_assigning_control_paths():

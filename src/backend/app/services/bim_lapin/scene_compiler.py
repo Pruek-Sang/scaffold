@@ -2729,6 +2729,7 @@ def compile_bim_3d_scene(
 
                 scene["vehicle_clearance"] = installed_vehicle_clearance(
                     arch, scene, exposed_light=input_snapshot["brief_parking_clearance"].get("luminaire_envelope"),
+                    accessory_radius_mm=input_snapshot["brief_parking_clearance"].get("pipe_accessory_reservation_mm"),
                 )
         elif input_snapshot.get("pilot_pipe_study_version") and sanitary_routes:
             from .pilot_pipe_study import VERSION, pilot_pipe_study

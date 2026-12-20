@@ -182,10 +182,11 @@ class _StepBuilder:
         radius_m: float,
         height_z: float,
         *,
+        bottom_m: float = 0.,
         style_key: str | None = None,
     ) -> int:
         prof = self.add(f"IFCCIRCLEPROFILEDEF(.AREA.,$,$,{max(0.01, radius_m):.4f})")
-        p0 = self.pt3(0.0, 0.0, 0.0)
+        p0 = self.pt3(0.0, 0.0, bottom_m)
         ax = self.add(f"IFCAXIS2PLACEMENT3D(#{p0},$,$)")
         z_up = self.dir3(0.0, 0.0, 1.0)
         solid = self.add(f"IFCEXTRUDEDAREASOLID(#{prof},#{ax},#{z_up},{max(0.01, height_z):.4f})")
@@ -1307,6 +1308,7 @@ def render_ifc4_step(scene: dict[str, Any]) -> str:
         "ev_charger": ("IFCELECTRICAPPLIANCE", "USERDEFINED"),
         "motor": ("IFCELECTRICMOTOR", "NOTDEFINED"),
     }
+    light_solids = None
     for item in scene.get("electrical_devices", []):
         if item["type"] not in equipment_classes:
             raise ValueError(f"IFC electrical equipment {item['id']} has unsupported type {item['type']!r}.")
@@ -1318,6 +1320,38 @@ def render_ifc4_step(scene: dict[str, Any]) -> str:
         sid = item["floor_id"]
         key = f"electrical:{item['id']}"
         height = item["mounting_height_m"]
+        light_ref = item.get("mounting_height_source") or {}
+        light_body = light_ref.get("clearance_body")
+        if light_ref.get("basis") == "scaffold.light_coordination/1":
+            if (height is None or sid != light_ref.get("floor_id") or sid not in storey_elev_by_id
+                    or not math.isclose(storey_elev_by_id[sid], light_ref["floor_z_m"], abs_tol=1e-6)):
+                raise ValueError(f"Light floor mismatch {key}")
+            if light_ref.get("category") == "ceilings":
+                from shapely.geometry import Point, Polygon
+
+                matches = [c for c in scene["ceilings"] if c["id"] == light_ref["element_id"]
+                           and c["floor_id"] == sid and c["room_id"] == item["room_id"]
+                           and c.get("finish_id", c["id"]) == light_ref["finish_id"]
+                           and c.get("part") != "return" and Polygon(c["exterior_m"], c["holes_m"]).covers(
+                               Point(item["x_m"], item["y_m"]))]
+                if len(matches) != 1 or not math.isclose(
+                    matches[0]["z_top_m"] - matches[0]["thickness_m"],
+                    storey_elev_by_id[sid] + height, abs_tol=1e-6,
+                ):
+                    raise ValueError(f"Light finish mismatch {key}")
+        if light_body is not None:
+            from app.services.bim_lapin.pipe_axis_review import _structural_prisms
+            from app.services.calculators.clearance_geometry import _surface_light_obstacle
+
+            vehicle = scene.get("vehicle_clearance") or {}
+            if vehicle.get("luminaire_envelope") != light_body:
+                raise ValueError(f"Light envelope mismatch {key}")
+            if light_solids is None:
+                light_solids = _structural_prisms(scene)
+            obstacle = _surface_light_obstacle(item, light_body, light_solids, storey_elev_by_id[sid],
+                                               str(scene["lineage"]["design_run_id"]))
+            if obstacle not in vehicle["luminaire_bodies"]:
+                raise ValueError(f"Light clearance mismatch {key}")
         normal = item.get("inward_normal_xy")
         placement_ref = "$"
         marker_ref = "$"
@@ -1326,14 +1360,19 @@ def render_ifc4_step(scene: dict[str, Any]) -> str:
             location = b.placement((float(item["x_m"]), float(item["y_m"]), float(height)),
                                    rel_to=storey_pl_by_id[sid], x_dir=direction)
             placement_ref = f"#{location}"
-            # Small locator glyph only. Its dimensions do not describe the specified product.
-            anchor = b.pt3(0, 0, 0)
-            tip = b.pt3(0.05, 0, 0)
-            axis = b.add(f"IFCPOLYLINE((#{anchor},#{tip}))")
-            glyph = b.add(f"IFCGEOMETRICCURVESET((#{axis}))")
-            representation = b.add(f"IFCSHAPEREPRESENTATION(#{geom_ctx},'Annotation','GeometricCurveSet',(#{glyph}))")
-            marker_ref = f"#{b.add(f'IFCPRODUCTDEFINITIONSHAPE($,$,(#{representation}))')}"
+            if light_body is not None:
+                depth_m = light_body["depth_mm"] / 1000
+                marker_ref = f"#{b.extruded_circle_shape(geom_ctx, light_body['diameter_mm'] / 2000, depth_m, bottom_m=-depth_m)}"
+            else:
+                # Small locator glyph only. Its dimensions do not describe the specified product.
+                anchor = b.pt3(0, 0, 0)
+                tip = b.pt3(0.05, 0, 0)
+                axis = b.add(f"IFCPOLYLINE((#{anchor},#{tip}))")
+                glyph = b.add(f"IFCGEOMETRICCURVESET((#{axis}))")
+                representation = b.add(f"IFCSHAPEREPRESENTATION(#{geom_ctx},'Annotation','GeometricCurveSet',(#{glyph}))")
+                marker_ref = f"#{b.add(f'IFCPRODUCTDEFINITIONSHAPE($,$,(#{representation}))')}"
         description = (
+            "Provisional dimensional envelope for clearance" if light_body is not None else
             "Source coordination anchor; equipment extent pending"
             if height is not None else "Plan coordinate only; mounting height pending"
         )
@@ -1347,7 +1386,10 @@ def render_ifc4_step(scene: dict[str, Any]) -> str:
             "PlacementId": item["id"], "DeviceType": item["type"], "FloorId": sid, "RoomId": item.get("room_id"),
             "CircuitId": item.get("circuit_id"), "HostWallId": item.get("host_wall_id"),
             "SourceStatus": item["source_status"], "Mounting": item["mounting"],
-            "PlacementEvidence": "xyz_source_anchor" if height is not None else "xy_source_height_pending",
+            "PlacementEvidence": ("provisional_clearance_body" if light_body is not None else
+                                  "xyz_source_anchor" if height is not None else "xy_source_height_pending"),
+            "LightHostId": light_ref.get("element_id"), "LightFinishId": light_ref.get("finish_id"),
+            "EnvelopeReference": (light_body or {}).get("order_code"),
             "ControlledPlacementIds": ",".join(item.get("controlled_device_ids") or ()),
         }
         prop_ids = [

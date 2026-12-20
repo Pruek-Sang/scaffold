@@ -245,6 +245,9 @@ def coordinate(geometry: dict[str, Any], snapshot: dict[str, Any], declared: dic
         parking["vehicle_route"] = route
         if parking.get("ceiling_mode") == "exposed_slab" and route.get("route"):
             # Dimensional reference for preliminary clearance, separate from procurement.
+            # Reserve an installation zone about each fitting/support centre.
+            # This is a planning allowance, not a manufacturer's fitting dimension.
+            parking["pipe_accessory_reservation_mm"] = 300
             parking["luminaire_envelope"] = {
                 "schema": "scaffold.surface_light_envelope/1", "status": "PROVISIONAL",
                 "room_id": route["route"]["room_id"], "floor_id": route["route"]["floor_id"],

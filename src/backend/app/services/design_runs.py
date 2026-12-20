@@ -1434,6 +1434,7 @@ async def execute_design_run(
         if (draft and pilot_layout.get("archetype_id") == "SC-1F-MUJI"
                 and pilot_layout.get("frame_study") == "fixed-frame-1217-v1"):
             runtime_snapshot["muji_quantity_review_version"] = 1
+            runtime_snapshot["muji_light_review_version"] = 1
         if (pilot_layout.get("archetype_id") == "SC-2F-HIP"
                 and pilot_layout.get("frame_study") == "fixed-frame-1217-v1"):
             hip_geometry = runtime_snapshot[ARCHITECTURE_SNAPSHOT_KEY]
@@ -1974,6 +1975,7 @@ async def execute_design_run(
                 from app.services.calculators.boq_budget import build_budget
 
                 runtime_snapshot["boq_budget"] = build_budget(takeoff, review)
+                runtime_snapshot["boq_budget_review_version"] = 1
             run.input_snapshot = deepcopy(runtime_snapshot)
         economy_requested = program.get("economical_design_requested") or {}
         if (runtime_spec.floors.value == 1 and isinstance(economy_requested, dict)

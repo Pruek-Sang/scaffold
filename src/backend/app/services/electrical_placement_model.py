@@ -1417,9 +1417,9 @@ def build_electrical_placement_model(
     )
 
 
-def with_hip_light_levels(
+def with_light_levels(
     model: ElectricalPlacementModel, scene: dict[str, Any], room_floors: dict[str, str],
-    *, exposed_light: dict[str, Any] | None = None,
+    *, exposed_light: dict[str, Any] | None = None, require_finish: bool = False,
 ) -> ElectricalPlacementModel:
     """Bound a preliminary suspension level by real overhead without replacing a declared finish.
 
@@ -1481,11 +1481,13 @@ def with_hip_light_levels(
             elif abs(top - base - declared) > 1e-6:
                 return light
             return replace(light, properties={**light.properties, "mounting_height_m": declared, "mounting_height_source": {
-                **ref, "basis": "scaffold.hip_light_coordination/1", "floor_id": floor, "floor_z_m": base,
+                **ref, "basis": "scaffold.light_coordination/1", "floor_id": floor, "floor_z_m": base,
                 "element_id": board_id, "category": "ceilings", "underside_z_m": top,
                 "target_above_floor_m": declared, "target_source": "architecture.ceiling_finishes",
                 "xy_basis": light.properties.get("placement_basis"), "fixing_status": "NEEDS_EVIDENCE",
             }})
+        if require_finish:
+            return light
         exposed = exposed_light if exposed_light and light.room_id == exposed_light["room_id"] else None
         if exposed and (category != "slabs" or exposed["floor_id"] != floor):
             raise ValueError(f"Exposed light {light.label} has no unobstructed slab on {floor}")
@@ -1494,7 +1496,7 @@ def with_hip_light_levels(
         if height <= 0:
             return light
         source = {
-            "basis": "scaffold.hip_light_coordination/1", "floor_id": floor, "floor_z_m": base,
+            "basis": "scaffold.light_coordination/1", "floor_id": floor, "floor_z_m": base,
             "element_id": element, "category": category, "underside_z_m": soffit,
             "target_above_floor_m": target,
             "target_source": "exposed_slab" if exposed else "preliminary_ceiling_catalog",
@@ -1507,4 +1509,9 @@ def with_hip_light_levels(
                                           "mounting_height_source": source})
 
     placed = tuple(locate(light) for light in model.placements)
+    if require_finish:
+        for lamp in placed:
+            if (lamp.device_type == "light" and lamp.mounting == "ceiling"
+                    and (lamp.properties.get("mounting_height_source") or {}).get("category") != "ceilings"):
+                raise ValueError(f"Unbound ceiling light {lamp.id} in room {lamp.room_id}")
     return replace(model, placements=placed, model_hash=_model_hash(placed)) if placed != model.placements else model

@@ -459,10 +459,16 @@ class OwnerSummaryGenerator(BaseGenerator):
                     "ใช้วางงบเท่านั้น ไม่ใช่ราคาสั่งซื้อ",
                     styles["body"],
                 ))
+            if budget:
+                note = (f"สมุดราคาโครงการมี {review['priced_count']} รายการ "
+                        f"อีก {review['pending_count']} รายการตรวจในงบประมาณทั้งหลัง "
+                        "รายการที่รวมในราคาเหมาคิดครั้งเดียว")
+            else:
+                note = (f"มีราคา {review['priced_count']} รายการ · รอราคา {review['pending_count']} รายการ "
+                        f"· ยังมีงานต้องตรวจนอกยอด {review['scope_open_count']} จุด")
             story.append(Paragraph(
-                f"รุ่น {review['edition'][:16].upper()} · มีราคา {review['priced_count']} รายการ"
-                f" · รอราคา {review['pending_count']} รายการ · ยังมีงานต้องตรวจนอกยอด {review['scope_open_count']} จุด"
-                " ดูขอบเขตงานและที่มาราคาในเล่มสถาปัตยกรรม แก้ราคาแล้วต้องออกเอกสารใหม่ทั้งชุด",
+                f"รุ่น {review['edition'][:16].upper()} · {note} "
+                "ดูขอบเขตงานและที่มาราคาในเล่มสถาปัตยกรรม แก้ราคาแล้วต้องออกเอกสารใหม่ทั้งชุด",
                 styles["muted"],
             ))
 

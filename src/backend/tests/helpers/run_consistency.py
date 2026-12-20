@@ -414,9 +414,21 @@ async def check_run_outputs(client, headers, config, session, project, run, case
 
     def ifc_matches():
         text = files["BIM-MODEL"].decode("utf8")
-        if case.startswith("hip"):
+        if case.startswith(("hip", "muji")):
             from app.services.bim_lapin.ifc4_writer import render_ifc4_step
 
+            lamps = [d for d in scene["electrical_devices"] if d["type"] == "light"]
+            assert text.count("IFCLIGHTFIXTURE(") == len(lamps)
+            hosts = re.findall(r"IFCPROPERTYSINGLEVALUE\('LightHostId',\$,IFCTEXT\('([^']+)'\)", text)
+            assert Counter(hosts) == Counter(d["mounting_height_source"]["element_id"] for d in lamps)
+            lamp = next(d for d in lamps if d["mounting_height_source"].get("finish_id"))
+            for change in ({"room_id": "other"}, {"mounting_height_m": lamp["mounting_height_m"] + .001}):
+                broken = [{**d, **change} if d is lamp else d for d in scene["electrical_devices"]]
+                with pytest.raises(ValueError, match="Light finish mismatch"):
+                    render_ifc4_step({**scene, "electrical_devices": broken})
+        if case.startswith("hip"):
+            assert text.count("IFCTEXT('provisional_clearance_body')") == 6
+            assert text.count("IFCTEXT('911401735842')") == 6
             stair, = scene["stairs"]
             shaft, = geometry["ancillary_geometry"]["stair_shafts"]
             model = shaft["properties"]["stair_geometry"]
@@ -857,6 +869,11 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                     assert raw["status"] in {"INCLUDED", "EXCLUDED", "NOT_APPLICABLE"}
             parts = calculations["sanitary"]["route_measurements"]["accessories"]
             assert parts and not budget["unmatched"]
+            assert scene["sanitary"]["accessories"] == budget["pipe_accessories"] == parts
+            if case.startswith("hip"):
+                zone = scene["vehicle_clearance"]["pipe_accessory_review"]
+                assert zone["count"] == len(parts)
+                assert zone["nearest"]["plan_offset_mm"] > zone["radius_mm"] > 0
             listed = list(workbook["จุดติดตั้งอุปกรณ์ท่อ"].values)[1:]
             assert len(listed) == len(parts) == len({r["id"] for r in parts})
             by_part = {r["id"]: r for r in parts}

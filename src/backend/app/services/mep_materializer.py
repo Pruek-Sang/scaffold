@@ -322,7 +322,8 @@ async def read_electrical_coordination(db: AsyncSession, design_run_id: uuid.UUI
         **{key: device.properties[key] for key in ("provision_status", "provision_reason") if key in device.properties},
         **({"mounting_height_source": device.properties["mounting_height_source"]}
            if isinstance(device.properties.get("mounting_height_source"), dict)
-           and device.properties["mounting_height_source"].get("basis") == "scaffold.hip_light_coordination/1" else {}),
+           and device.properties["mounting_height_source"].get("basis") in {
+               "scaffold.hip_light_coordination/1", "scaffold.light_coordination/1"} else {}),
     } for device, circuit in result.all()]
 
 
@@ -456,7 +457,8 @@ async def _materialize_mep_results(
         build_sanitary_route_model(generator_input) if has_sanitary_source else None
     )
     design_pipes = route_model is not None and bool(generator_input.spec_json.get("sanitary_route_design_version"))
-    locate_lights = generator_input.spec_json.get("hip_placement_review_version") == 1
+    require_finish = generator_input.spec_json.get("muji_light_review_version") == 1
+    locate_lights = require_finish or generator_input.spec_json.get("hip_placement_review_version") == 1
     terrace_faces: list[list[tuple[float, float]]] = []
     if locate_lights or design_pipes:
         from app.services.bim_lapin.scene_compiler import compile_bim_3d_scene
@@ -489,11 +491,12 @@ async def _materialize_mep_results(
         hip_roof_faces=terrace_faces,
     )
     if locate_lights:
-        from app.services.electrical_placement_model import with_hip_light_levels
+        from app.services.electrical_placement_model import with_light_levels
 
         parking = generator_input.spec_json.get("brief_parking_clearance") or {}
-        placement_model = with_hip_light_levels(
+        placement_model = with_light_levels(
             placement_model, scene, room_floors, exposed_light=parking.get("luminaire_envelope"),
+            require_finish=require_finish,
         )
     if design_pipes and route_model is not None:
         from app.services.sanitary_route_design import VERSION as ROUTE_DESIGN_VERSION
@@ -847,6 +850,7 @@ async def _materialize_mep_results(
             } for segment in route_model.segments]
             sanitary["route_measurements"].update(
                 accessory_edition=parts_edition, accessories=takeoff(axes, floor_z), support_base_z_m=floor_z,
+                accessory_axis_binding="source_xyz/1",
             )
             if sanitary.get("pump_basis", {}).get("duty"):
                 from app.services.calculators.pump_duty import supply_head_check
