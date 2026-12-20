@@ -824,11 +824,15 @@ class StructuralCalcGenerator(BaseGenerator):
             fnd_rows.append([Paragraph(escape(value), footing_cell) for value in row])
         t_fnd = Table(
             fnd_rows,
-            colWidths=[width * mm for width in (11, 16, 10, 15, 28, 15, 15, 20, 18, 26)],
+            colWidths=[width * mm for width in (11, 16, 9, 14, 28, 16, 16, 22, 17, 25)],
             repeatRows=1,
             hAlign="LEFT",
         )
-        t_fnd.setStyle(self._table_style(row_count=len(fnd_rows), compact=True))
+        fnd_style = self._table_style(row_count=len(fnd_rows), compact=True)
+        # Keep the code, both reactions and peak pressure on the same baseline
+        # even when the reinforcement or bearing note continues on a second line.
+        fnd_style.add("VALIGN", (0, 1), (-1, -1), "TOP")
+        t_fnd.setStyle(fnd_style)
         story.append(t_fnd)
         story.append(Spacer(1, 3 * mm))
 

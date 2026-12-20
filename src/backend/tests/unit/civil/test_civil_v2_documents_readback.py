@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import re
 import uuid
 from pathlib import Path
@@ -37,8 +38,13 @@ def _make_v2_input(details: dict[str, Any] | None = None) -> tuple[GeneratorInpu
         solar_panel_count=8,
         roof_wind_pressure_kn_m2=0.60,
     )
+    return _generator_input(out), out["civil_v2"]
+
+
+def _generator_input(out: dict[str, Any]) -> GeneratorInput:
+    geom = out["updated_geometry"]
     civil_v2 = out["civil_v2"]
-    gen_in = GeneratorInput(
+    return GeneratorInput(
         project_id=uuid.UUID(geom["project_id"]),
         project_name="East V2 Test House",
         project_code="EAST-V2",
@@ -65,7 +71,30 @@ def _make_v2_input(details: dict[str, Any] | None = None) -> tuple[GeneratorInpu
         },
         boq_items=[],
     )
-    return gen_in, civil_v2
+
+
+def _combined_footing_input(result: dict[str, Any]) -> GeneratorInput:
+    """Use one geometry and one frozen V2 calculation for C4, STR-CALC and BOQ."""
+    from app.services.calculators.disciplines.civil import _calc_civil
+    from app.services.calculators.house_result import HouseCalculationResult
+
+    source = _generator_input(result)
+    geom = result["updated_geometry"]
+    floors = {floor["id"]: floor["floor_number"] for floor in geom["floors"]}
+    rooms = [
+        {**room, "floor_number": floors[room["floor_id"]], "area_m2": room["area_sqm"], "type": room["room_type"]}
+        for room in geom["rooms"]
+    ]
+    soil = result["civil_v2"]["profile"]["soil"]
+    source.spec_json.update(
+        rooms=rooms, floors=len(floors), has_water_tank=False,
+        civil={"soil_bearing_kpa": soil["allowable_bearing_kpa"]},
+    )
+    source.rooms = rooms
+    civil = _calc_civil(source.spec_json, HouseCalculationResult())
+    civil["civil_v2"] = result["civil_v2"]
+    source.calc_results["civil"] = civil
+    return source
 
 
 def test_civil_rebar_sections_match_frozen_quantities_and_geometry() -> None:
@@ -250,25 +279,26 @@ def test_str_calc_prints_frozen_member_sections_and_discloses_unknown_pile_lengt
 
 
 @pytest.mark.asyncio
-async def test_combined_footing_axes_and_reactions_are_printed_on_both_pdfs() -> None:
+async def test_combined_footing_axes_and_reactions_are_printed_on_both_pdfs(pytestconfig) -> None:
+    from tests.helpers.run_consistency import check_bearing_from_reactions
     from tests.unit.civil.test_civil_v2_benchmarks import _combined_footing_scenario
 
     for axis, mode in (("X", "auto"), ("X", "combined"), ("Y", "combined")):
-        source, _ = _make_v2_input()
         _, result = _combined_footing_scenario(axis, mode)
-        source.spec_json["architecture_geometry"] = result["updated_geometry"]
-        source.calc_results["civil"]["civil_v2"] = result["civil_v2"]
+        source = _combined_footing_input(result)
+        for pad in result["civil_v2"]["foundations"]:
+            check_bearing_from_reactions(result["civil_v2"], pad)
         c4 = await FoundationPlanGenerator().generate(source)
         with pymupdf.open(stream=c4.content, filetype="pdf") as document:
             assert all(str(source.design_run_id) not in page.get_text() for page in document)
             assert str(source.design_run_id) in (document.metadata or {}).get("subject", "")
             _assert_c4_footings_at_frozen_corners(document[0], result)
-        buffer = io.BytesIO()
-        report = StructuralCalcGenerator()
-        story: list[Any] = []
-        report._append_civil_v2_summary(story, report._build_styles(), result["civil_v2"])
-        SimpleDocTemplate(buffer).build(story)
-        for pdf in (c4.content, buffer.getvalue()):
+        report = await StructuralCalcGenerator().generate(source)
+        assert report.metadata["source_model_hash"]
+        for code, pdf in (("C4", c4.content), ("STR-CALC", report.content)):
+            if os.getenv("GITHUB_ACTIONS") == "true" and pytestconfig.getoption("xmlpath"):
+                directory = Path(pytestconfig.getoption("xmlpath")).resolve().parent
+                (directory / f"footing-{axis}-{mode}-{code}.pdf").write_bytes(pdf)
             with pymupdf.open(stream=pdf, filetype="pdf") as document:
                 pages = [page for page in document if "P_svc (kN)" in " ".join(page.get_text().split())]
                 assert pages
@@ -283,7 +313,9 @@ async def test_combined_footing_axes_and_reactions_are_printed_on_both_pdfs() ->
                     bearing = footing["bearing"]
                     peak = bearing.get("q_max_unrounded_kpa", bearing["q_max_kpa"])
                     expected = f"{peak:.2f}/{bearing['allowable_kpa']:g}"
-                    assert any(set([*demanded, expected]).issubset(row) for row in rows), footing["footing_code"]
+                    assert any({*demanded, expected}.issubset(row) for row in rows), (
+                        code, axis, mode, footing["footing_code"], demanded, expected, rows,
+                    )
                     if footing["foundation_type"] == "combined":
                         assert any(axis in row and set(demanded).issubset(row) for row in rows)
 

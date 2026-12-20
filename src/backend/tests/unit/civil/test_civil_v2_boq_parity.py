@@ -21,16 +21,13 @@ from app.services.generators.base import GeneratorInput
 from app.services.generators.boq_generator import BOQGenerator
 from app.services.generators.owner_summary_generator import OwnerSummaryGenerator
 from app.services.generators.thai_boq_forms import DIRECT_COST, HOUSE, PR4
-from tests.unit.civil.test_civil_v2_documents_readback import _make_v2_input
+from tests.unit.civil.test_civil_v2_documents_readback import _combined_footing_input, _make_v2_input
 
 
 def _attach_v2_boq(result=None) -> GeneratorInput:
-    source, _ = _make_v2_input()
-    if result is not None:
-        source.spec_json["architecture_geometry"] = result["updated_geometry"]
-        source.calc_results["civil"]["civil_v2"] = result["civil_v2"]
+    source = _combined_footing_input(result) if result is not None else _make_v2_input()[0]
     source.calc_results["architecture"] = {
-        "rooms": [{"id": "living", "name": "Living Room", "area_m2": 25, "floor_number": 1}],
+        "rooms": source.rooms or [{"id": "living", "name": "Living Room", "area_m2": 25, "floor_number": 1}],
         "floor_count": 2,
     }
     source.calc_results["boq"] = resolve_quantity_evidence(source.calc_results, source.spec_json)

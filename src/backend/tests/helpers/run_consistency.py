@@ -16,6 +16,40 @@ RECORD_ONLY = {"FLR-PLAN-DXF", "AUTOLISP"}
 BOQ_CODES = ("BOQ-ARCH", "BOQ-ELEC", "BOQ-SAN", "BOQ-CONC", "BOQ-DW")
 
 
+def check_bearing_from_reactions(v2, pad):
+    """Reconstruct gross contact pressure before rounding from the Run's axial loads."""
+    reactions = {row["column_label"]: row for row in v2["framing"]["column_reactions"]}
+    combined = pad["foundation_type"] == "combined"
+    labels = pad["member_column_labels"] if combined else [pad["column_label"]]
+    cases = {}
+    for combo in v2["load_combinations_v2"]["combinations"]:
+        if not combo.get("active", True):
+            continue
+        f = combo["factors"]
+        wind = "wind_uplift_kn" if f["W"] < 0 else "wind_down_kn"
+        loads = []
+        for label in labels:
+            rx = reactions[label]
+            loads.append(f["D"] * rx["dead_kn"] + f["L"] * rx["live_kn"] +
+                         f["Lr"] * rx["roof_live_kn"] + f["W"] * abs(rx[wind]))
+        cases.setdefault(combo["limit_state"], {})[combo["id"]] = loads
+    for state, key in (("SLS", "service_p_kn"), ("ULS", "factored_pu_kn")):
+        loads = cases[state][pad[f"governing_{state.lower()}_id"]]
+        assert sum(loads) == max(map(sum, cases[state].values()))
+        assert round(sum(loads), 3) == pad[key]
+    service = cases["SLS"][pad["governing_sls_id"]]
+    area = pad["width_m"] * pad["length_m"]
+    pressure = sum(service) / area + pad["depth_m"] * v2["profile"]["materials"]["concrete_unit_weight_kn_m3"]
+    if combined:
+        along = 0 if pad["long_axis"] == "X" else 1
+        length = pad["width_m"] if along == 0 else pad["length_m"]
+        center = pad["center_x_m"] if along == 0 else pad["center_y_m"]
+        moment = sum(force * (point[along] - center)
+                     for force, point in zip(service, pad["column_coords_m"], strict=True))
+        pressure += 6 * abs(moment) / (area * length)
+    assert pad["bearing"]["q_max_unrounded_kpa"] == pytest.approx(pressure, rel=1e-10, abs=1e-9)
+
+
 def _workbook_values(content, title="metadata"):
     from openpyxl import load_workbook
 
@@ -889,6 +923,8 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         foundations = [pad for pad in v2["foundations"] if pad.get("bearing")]
         if not foundations:
             return "No spread footing pressure rows"
+        for pad in foundations:
+            check_bearing_from_reactions(v2, pad)
         for code in ("C4", "STR-CALC"):
             with _pdf(files[code]) as doc:
                 pages = [page.get_text("words") for page in doc if "P_svc (kN)" in " ".join(page.get_text().split())]
@@ -899,7 +935,8 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                     demand = f"{bearing['q_max_unrounded_kpa']:.2f}/{qa:g}"
                     printed = [{cell[4] for cell in words if abs(cell[1] - anchor[1]) < 3.0}
                                for words in pages for anchor in words if anchor[4] == pad["footing_code"]]
-                    assert any({demand, f"{pad['service_p_kn']:.3f}"}.issubset(row) for row in printed), (
+                    required = {demand, f"{pad['service_p_kn']:.3f}", f"{pad['factored_pu_kn']:.3f}"}
+                    assert any(required.issubset(row) for row in printed), (
                         code, pad["footing_code"], demand, printed)
         return f"{len(foundations)} footing pressures at {qa:g} kPa / {soil['source_status']}"
 
