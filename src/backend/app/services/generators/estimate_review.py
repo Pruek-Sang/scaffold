@@ -462,9 +462,33 @@ def _bound_ceiling_rate(source: dict[str, Any], spec: dict[str, Any], code: str,
         return False
     parameter = parameters[0]
     catalog = parameter.get("catalog_source") or {}
+    # Insulation uses plan area only. Board pricing also covers exposed vertical returns.
+    finish = next(f for f in spec["architecture"]["ceiling_finishes"] if f["finish_id"] == ids[0])
+    quantity = round(parameter.get("net_finish_area_m2", -1), 3)
+    if finish.get("beam_drops"):
+        from app.services.generators.ceiling_finish_model import board_areas_m2, read_ceiling_finish
+
+        geometry = spec.get("architecture_geometry") or {}
+        rooms = [r for r in geometry.get("rooms", []) if r["id"] == finish["room_id"]]
+        if (len(rooms) != 1 or parameter.get("room_id") != finish["room_id"]
+                or rooms[0]["floor_id"] != finish["floor_id"] or not geometry.get("spec_id")):
+            return False
+        bound = read_ceiling_finish({**rooms[0], "ceiling_finish": finish}, finish["floor_id"],
+                                    spec_id=geometry["spec_id"])
+        vertices = sorted((v for v in geometry.get("boundaries", []) if v["room_id"] == finish["room_id"]),
+                          key=lambda v: v["vertex_order"])
+        if bound is None or len(vertices) < 3:
+            return False
+        areas = board_areas_m2(bound, [(v["x_m"] * 1000, v["y_m"] * 1000) for v in vertices])
+        if (round(areas["vertical_m2"], 6) != parameter.get("drop_face_area_m2")
+                or round(areas["horizontal_m2"], 6) != round(parameter.get("net_finish_area_m2", -1), 6)):
+            return False
+        quantity = round(areas["total_m2"], 3)
+    elif parameter.get("drop_face_area_m2") or parameter.get("beam_drops"):
+        return False
     if (parameter.get("catalog_code") != code or catalog.get("code") != code
             or catalog.get("price_source_sha256") != digest or catalog.get("source_status") != "PROVISIONAL"
-            or round(parameter.get("net_finish_area_m2", -1), 3) != source["quantity"]):
+            or quantity != source["quantity"]):
         return False
     if code == "ARCH-SOFFIT-V3":
         return catalog.get("environment") == "exterior_sheltered" and catalog.get("board_thickness_mm") == 4

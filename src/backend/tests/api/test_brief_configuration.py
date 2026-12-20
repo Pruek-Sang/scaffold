@@ -2016,7 +2016,25 @@ async def _check_boq_table_prices(db, call, run, case, pytestconfig):
         expected = {row["quantity_evidence_id"] for row in data.calc_results["boq"]["items"]
                     if row["kind"] in {"ceiling_finish", "rebar"}} - paid
         actual = [row["quantity_evidence_id"] for row in quote["items"]]
+        if pytestconfig.getoption("xmlpath"):
+            (directory / f"quote-{case}.json").write_text(json.dumps({
+                "run": run["id"], "expected": sorted(expected), "actual": sorted(actual),
+                "ceilings": [{key: row.get(key) for key in ("finish_id", "net_finish_area_m2", "drop_face_area_m2")}
+                             for row in data.spec_json["preliminary_ceiling_parameter_register"]],
+            }), encoding="utf8")
         assert expected and set(actual) == expected and len(actual) == len(expected)
+        if case.startswith("hip"):
+            from app.services.generators.estimate_review import _bound_ceiling_rate
+
+            register = data.spec_json["preliminary_ceiling_parameter_register"]
+            target = next(row for row in register if row.get("drop_face_area_m2"))
+            ref = f"boq.ceiling.{target['finish_id']}"
+            line, = [v for v in quote["items"] if v["quantity_evidence_id"] == ref]
+            item, = [v for v in data.calc_results["boq"]["items"] if v["quantity_evidence_id"] == ref]
+            assert line["quantity"] == item["quantity"] > round(target["net_finish_area_m2"], 3)
+            altered = [{**row, "drop_face_area_m2": 0} if row is target else row for row in register]
+            assert not _bound_ceiling_rate(item, {**data.spec_json, "preliminary_ceiling_parameter_register": altered},
+                                           line["code"], book["sha256"])
         total = Decimal(0)
         for item in quote["items"]:
             entry, rate = rates[item["price_book_item_id"]]

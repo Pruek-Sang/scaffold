@@ -2,8 +2,8 @@
 
 Generated deterministic graph for Cipher, Antigravity, and reviewers.
 
-- Nodes: `559`
-- Edges: `7332`
+- Nodes: `562`
+- Edges: `7361`
 - JSON: `scaffold_docs_graph.json`
 - Mermaid: `scaffold_docs_graph.mmd`
 
@@ -46,7 +46,7 @@ Generated deterministic graph for Cipher, Antigravity, and reviewers.
 - [02_PLAN_12_HOUSES_REFERENCE.md](../../../../02_PLAN_12_HOUSES_REFERENCE.md): 02 · SCAFFOLD — ขึ้นแบบบ้าน 12 แบบให้ตรงภาพอ้างอิง
 - [03_PLAN_CIRCLECI_AND_EDITING.md](../../../../03_PLAN_CIRCLECI_AND_EDITING.md): 03 · ทดสอบให้ตรงจุดและรักษาความยืดหยุ่นของผัง
 - [AGENTS.md](../../../../AGENTS.md): SCAFFOLD — Agent Constitution
-- [SCAFFOLD_CIRCLECI_REGRESSION_HANDOFF.md](../../../../SCAFFOLD_CIRCLECI_REGRESSION_HANDOFF.md): SCAFFOLD · การตรวจ Regression และส่งต่องาน CircleCI
+- [SCAFFOLD_CIRCLECI_REGRESSION_HANDOFF.md](../../../../SCAFFOLD_CIRCLECI_REGRESSION_HANDOFF.md): SCAFFOLD · บันทึกย้อนหลัง CircleCI
 - [src/docs/50_LLM_WIKI/AGENT_CONTEXT_RECEIPT_CONTRACT.md](../../50_LLM_WIKI/AGENT_CONTEXT_RECEIPT_CONTRACT.md): Agent Context Receipt Contract
 - [src/docs/50_LLM_WIKI/AGENT_GRAPH_TOOLING.md](../../50_LLM_WIKI/AGENT_GRAPH_TOOLING.md): Agent Graph Tooling
 - [src/docs/50_LLM_WIKI/BIM_NATIVE_CONTEXT_INDEX.md](../../50_LLM_WIKI/BIM_NATIVE_CONTEXT_INDEX.md): BIM Native Context Index
@@ -450,6 +450,8 @@ Generated deterministic graph for Cipher, Antigravity, and reviewers.
 - [src/docs/outputs/PHASE28I_WET_SHARED_DOOR_CONTEXT_RCA_20261106.md](../../outputs/PHASE28I_WET_SHARED_DOOR_CONTEXT_RCA_20261106.md): Wet-Room Shared Door Context RCA
 - [src/docs/outputs/PHASE28I_WET_SHARED_DOOR_REVIEW_PACKET_20261106.md](../../outputs/PHASE28I_WET_SHARED_DOOR_REVIEW_PACKET_20261106.md): Wet Shared Door Repair Review Packet
 - [src/docs/outputs/PHASE28I_WIRE_MINIMUM_REVIEW_PACKET_20261020.md](../../outputs/PHASE28I_WIRE_MINIMUM_REVIEW_PACKET_20261020.md): Phase28I CAD Calculation Wire-Minimum Review
+- [src/docs/outputs/PR157_CAD_ROOT_CAUSES_20261220.md](../../outputs/PR157_CAD_ROOT_CAUSES_20261220.md): BLOCKED · MUJI และ HIP · สาเหตุที่ยังปิดแบบไม่ได้
+- [src/docs/outputs/PR157_NON3D_HANDOFF_20261220.md](../../outputs/PR157_NON3D_HANDOFF_20261220.md): MUJI และ HIP · ส่งต่องาน 21 ธ.ค. 2569
 - [src/docs/outputs/REPOSITORY_SYNC_AND_INGETRAZO_20261004.md](../../outputs/REPOSITORY_SYNC_AND_INGETRAZO_20261004.md): Repository Sync And IngeTrazo 2D Reference
 - [src/docs/outputs/RF04_HIP_20261215/README.md](../../outputs/RF04_HIP_20261215/README.md): RF04 · SC-2F-HIP · 15 December 2026
 - [src/docs/outputs/RF04_MUJI_20261215/LP1_MUJI.md](../../outputs/RF04_MUJI_20261215/LP1_MUJI.md): MUJI · เมนที่คำนวณได้และรายการรอตรวจ LP-1
@@ -473,10 +475,11 @@ Generated deterministic graph for Cipher, Antigravity, and reviewers.
 - [src/docs/outputs/muji-relay/CHAT_EVIDENCE.md](../../outputs/muji-relay/CHAT_EVIDENCE.md): หลักฐานแชท · คำสั่งที่กำหนดขอบเขต
 - [src/docs/outputs/muji-relay/CONCEPT.md](../../outputs/muji-relay/CONCEPT.md): SCAFFOLD สำหรับบริษัทรับสร้างบ้าน · เมื่อเจ้าของขอเปลี่ยนแบบ
 - [src/docs/outputs/muji-relay/DECISIONS.md](../../outputs/muji-relay/DECISIONS.md): ทะเบียนการตัดสินใจ · MUJI
-- [src/docs/outputs/muji-relay/HANDOFF.md](../../outputs/muji-relay/HANDOFF.md): BLOCKED · Handoff สำหรับผู้พัฒนาและผู้ตรวจ CP0
+- [src/docs/outputs/muji-relay/HANDOFF.md](../../outputs/muji-relay/HANDOFF.md): DRAFT · ส่งต่อ CP1/r02 · 18 ธ.ค. 2569 ICT
 - [src/docs/outputs/muji-relay/IMPLEMENT_PLAN.md](../../outputs/muji-relay/IMPLEMENT_PLAN.md): SCAFFOLD Implement Plan · MUJI และการตรวจรับทุกระบบ
 - [src/docs/outputs/muji-relay/PROMPT_CP0.md](../../outputs/muji-relay/PROMPT_CP0.md): Prompt สำหรับผู้พัฒนา · เริ่มที่ CP0
 - [src/docs/outputs/muji-relay/REVIEW_GUIDE.md](../../outputs/muji-relay/REVIEW_GUIDE.md): ใครตรวจอะไร และส่งต่ออย่างไรในแต่ละ Checkpoint
+- [src/docs/outputs/muji-relay/TICKET_CLOSEOUT.md](../../outputs/muji-relay/TICKET_CLOSEOUT.md): คำสั่งงานเพื่อปิด 9 ใบ · 18 ธ.ค. 2569 · SCAFFOLD
 - [src/docs/outputs/muji-relay/cp5/CP5_PRICE_REVIEW.md](../../outputs/muji-relay/cp5/CP5_PRICE_REVIEW.md): CP5 · หลักฐานราคา BOQ สำหรับผู้พัฒนาและผู้ตรวจ
 - [src/docs/outputs/muji-relay/cp5/FIXED_RUN_ROWS.csv](../../outputs/muji-relay/cp5/FIXED_RUN_ROWS.csv): FIXED_RUN_ROWS.csv
 - [src/docs/outputs/muji-relay/cp5/HISTORICAL_148.csv](../../outputs/muji-relay/cp5/HISTORICAL_148.csv): HISTORICAL_148.csv
