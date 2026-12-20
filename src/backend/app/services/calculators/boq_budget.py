@@ -1,0 +1,220 @@
+"""Non-payable estimates from the Run's measurements and versioned rate tables."""
+from __future__ import annotations
+
+from decimal import Decimal, ROUND_HALF_UP
+from typing import Any
+
+from app.core.money import sum_thb
+from app.services.calculators.estimate_reference import preliminary_price_data
+from app.services.calculators.public_price_reference import public_rates
+from app.services.generators.estimate_scope import additional_vat
+
+# DIT published construction estimating rules, sanitary systems §3.1–3.3.
+_PIPE_RULE = "https://www.dit.go.th/media/hyfhlegx/20261021142541_2449.pdf#page=101"
+_CENT = Decimal("0.01")
+
+
+def _money(value: Decimal) -> float:
+    return float(value.quantize(_CENT, rounding=ROUND_HALF_UP))
+
+
+def build_budget(data: Any, review: dict[str, Any]) -> dict[str, Any]:
+    """Extend only work outside the project book. Never turn an allowance into a selected product."""
+    if review["conflicts"] or review["unmatched_ids"]:
+        raise ValueError("Reconcile measured quantities before estimating allowances")
+    spec = data.spec_json
+    regional = spec.get("preliminary_price_book") or spec.get("budget_price_book") or preliminary_price_data()
+    if regional != preliminary_price_data():
+        raise ValueError("Budget edition differs from its regional table")
+    origin = spec.get("preliminary_price_origin") or spec.get("budget_price_origin") or "bundled"
+    region = ((spec.get("preliminary_basis") or {}).get("region") or {}).get("region_code", "central_bkk")
+    mf, lf = (Decimal(str(f)) for f in regional["factors"][region])
+    public = spec["public_price_reference"]
+    local = public_rates(public)
+    amounts: list[dict[str, Any]] = []
+    covered: list[dict[str, Any]] = []
+    unmatched: list[str] = []
+    seen = {r["ref"] for r in review["prices"]}
+    measured = (data.calc_results.get("boq") or {}).get("items") or []
+    kinds = {r.get("kind") for r in measured}
+    sanitary = data.calc_results.get("sanitary") or {}
+    routes = {r["segment_id"]: r for r in (sanitary.get("route_measurements") or {}).get("rows", [])}
+    allowance = {"pipe_fitting": Decimal(0), "pipe_support": Decimal(0)}
+    roof_area = Decimal(0)
+
+    def rate(code: str) -> dict[str, Any]:
+        if code in local:
+            item = local[code]
+            vat = {"รวม VAT": "VAT_INCLUDED", "แยก VAT": "VAT_EXCLUDED"}.get(item["vat"], "ASSUMED_EXCLUDED")
+            return dict(code=code, source=item["source"], url=item["url"], version=public["version"],
+                        origin=public["origin"], vat_basis=vat, material=Decimal(str(item["material"])),
+                        labor=Decimal(str(item["labor"])), note=item["note"])
+        item = regional["rates"][code]
+        return dict(code=code, source=item["source"], version=regional["version"], origin=origin,
+                    vat_basis="VAT_EXCLUDED", material=Decimal(str(item["material_thb"])) * mf,
+                    labor=Decimal(str(item["labor_thb"])) * lf)
+
+    def record(row: dict[str, Any], group: str, price: dict[str, Any], basis: str) -> None:
+        key = row["ref"]
+        if not key or key in seen:
+            raise ValueError(f"Missing or duplicate budget identity: {key}")
+        seen.add(key)
+        qty = Decimal(str(row["quantity"]))
+        material, labor = price["material"], price["labor"]
+        if not qty.is_finite() or qty <= 0 or material <= 0 or labor < 0:
+            raise ValueError(f"Invalid budget quantity or rate: {key}")
+        amounts.append({
+            **{k: v for k, v in price.items() if k not in ("material", "labor")},
+            "ref": key, "name": row["name"], "group": group, "basis": basis, "status": "PROVISIONAL",
+            "quantity": float(qty), "unit": row["unit"], "material_thb": float(material), "labor_thb": float(labor),
+            "unit_price_thb": float(material + labor), "total_price_thb": _money(qty * (material + labor)),
+        })
+
+    # These comparisons were matched against the source circuit, member or finish by estimate_review.
+    alternatives = (review.get("public_comparison") or {}).get("matches") or {}
+    for row in review["pending"]:
+        key = row["ref"]
+        choice = row.get("regional_reference") or (review.get("supplemental_references") or {}).get(key) or {}
+        code = choice.get("code")
+        if code in regional["rates"]:
+            source_unit = regional["rates"][code]["unit"]
+            if row["unit"] != {"ea": "each", "set": "each"}.get(source_unit, source_unit):
+                unmatched.append(key)
+                continue
+            basis = choice.get("note", "")
+            if source_unit == "set":
+                basis += " · ประมาณ 1 ชุดต่อรายการ"
+            if code == "ARCH-ROOF-MS40":
+                roof_area += Decimal(str(row["quantity"]))
+        elif len(alternatives.get(key, [])) == 1 and alternatives[key][0] in {"C2066", "C2067", "RMUTT-PU"}:
+            code = alternatives[key][0]
+            if row["unit"] != ("m" if code == "RMUTT-PU" else "each"):
+                unmatched.append(key)
+                continue
+            basis = local[code]["note"]
+        else:
+            unmatched.append(key)
+            continue
+        record(row, "measured", rate(code), basis)
+
+    # Contact areas come from the same ordered member collection used by _formwork_members.
+    civil = (data.calc_results.get("civil") or {}).get("civil_v2") or {}
+    members = (civil.get("rebar_takeoff") or {}).get("concrete_rows") or []
+    formwork = {f"{m['member_id']}:{i}": m["category"] for i, m in enumerate(members, 1)}
+    overhead = []
+    for row in review["scope"]:
+        key, unit, qty = row["ref"], row["unit"], row["quantity"]
+        if row["status"] in {"EXCLUDED", "NOT_APPLICABLE", "INCLUDED"}:
+            continue
+        if key in allowance or key == "roof_waste":
+            overhead.append(row)
+            continue
+        if key == "roof_net" and roof_area:
+            covered.append(dict(ref=key, basis="พื้นที่มุงแยกรายผืนแล้ว"))
+            continue
+        if formwork.get(key) == "grade_beam" and "boq.civil_v2.formwork.grade_beam" in seen:
+            covered.append(dict(ref=key, basis="boq.civil_v2.formwork.grade_beam"))
+            continue
+        if qty == 0 and (formwork.get(key) == "slab_on_ground" or key.startswith("soffit.")):
+            covered.append(dict(ref=key, basis="ไม่มีพื้นที่สุทธิ"))
+            continue
+        if not qty:
+            unmatched.append(key)
+            continue
+        if key in formwork and unit == "m2":
+            record(row, "formwork", rate("STR-FORMWORK"), "พื้นที่สัมผัสแบบรายชิ้น")
+        elif key.startswith("wall_volume.") and unit == "m3":
+            wall = rate("ARCH-WALL-AAC-100")
+            for field in ("material", "labor"):
+                wall[field] /= Decimal("0.10")
+            record(row, "wall", wall, "เทียบผนังมวลเบาหนา 100 มม. ต่อ ลบ.ม. แยกงานฉาบสี")
+        elif key.startswith("frame.") and unit == "kg":
+            record(row, "roof", rate("STR-ROOF-C100"), "เทียบโครงเหล็กต่อน้ำหนักสุทธิ")
+        elif key.startswith("fascia.") and unit == "m":
+            record(row, "roof", rate("ARCH-FASCIA-8"), "ความยาวเชิงชาย")
+        elif key.startswith("soffit.") and unit == "m2":
+            record(row, "roof", rate("ARCH-SOFFIT-V3"), "พื้นที่ฉายชายคา")
+        elif key.startswith("rain.") and unit == "m" and key.split(".")[-1].startswith(("G-", "RW-")):
+            record(row, "drainage", rate("B1111" if key.split(".")[-1].startswith("G-") else "B1113"),
+                   "เทียบราง 5 นิ้วหรือท่อฝน 3 นิ้ว")
+        elif key in routes and unit == "m":
+            segment = routes[key]
+            material = segment["material"]
+            pipe_code = {("PPR", 20): "CMU-H", ("PPR", 32): "CMU-1",
+                         ("PVC", 50): "SAN-PVC-2", ("PVC", 100): "SAN-PVC-4"}.get((material, segment["diameter_mm"]))
+            if not pipe_code:
+                unmatched.append(key)
+                continue
+            pipe = rate(pipe_code)
+            pipe["material"] *= Decimal("1.10")
+            pipe["rule"] = _PIPE_RULE
+            value = Decimal(str(qty)) * pipe["material"]
+            allowance["pipe_fitting"] += value * Decimal("0.50" if material == "PPR" else "0.40")
+            allowance["pipe_support"] += value * Decimal("0.10")
+            record(row, "pipe", pipe, "คิดตามระยะวัด เผื่อวัสดุท่อ 10% ในราคาต่อเมตร")
+        else:
+            unmatched.append(key)
+
+    for row in overhead:
+        key = row["ref"]
+        if key == "roof_waste" and roof_area:
+            sheet = rate("ARCH-ROOF-MS40")
+            pct = regional["rates"][sheet["code"]]["waste_pct"]
+            sheet["labor"] = Decimal(0)
+            record(dict(row, quantity=roof_area * Decimal(str(pct)) / 100, unit="m2"),
+                   "allowance", sheet, f"เฉพาะค่าวัสดุเผื่อซ้อนและเศษ {pct}% ของพื้นที่มุง")
+        elif allowance.get(key) and key not in kinds:
+            cost = allowance[key]
+            price = dict(code=key, material=cost, labor=cost * Decimal("0.30"), source="ประมาณการระบบสุขาภิบาล ข้อ 3",
+                         url=_PIPE_RULE, version="2569", origin="derived", vat_basis="ASSUMED_EXCLUDED")
+            rule = "ข้อต่อ PPR 50% และ PVC ระบายน้ำ 40%" if key == "pipe_fitting" else "อุปกรณ์รองรับท่อ 10%"
+            record(dict(row, quantity=1, unit="lot"), "allowance", price, rule + " ของค่าวัสดุท่อ บวกแรง 30%")
+        else:
+            unmatched.append(key)
+
+    equipment = {"light": ("ELEC-LED-12W", "โคมไฟ"), "switch": ("D2001", "สวิตช์"),
+                 "receptacle": ("D2009", "เต้ารับ")}
+    devices = (data.calc_results.get("electrical") or {}).get("coordination_devices") or []
+    for device in devices:
+        kind = device["type"]
+        if kind not in equipment or kind in kinds:
+            continue
+        code, label = equipment[kind]
+        record(dict(ref=f"device.{device['id']}", name=f"{label} {device.get('label', '')}", quantity=1, unit="each"),
+               "device", rate(code), "หนึ่งจุดตามทะเบียนอุปกรณ์ คิดค่าอุปกรณ์พร้อมติดตั้ง")
+    for kind, title, options in (("tank", "ถังเก็บน้ำ", {1000: "C2039", 1500: "C2040"}),
+                                  ("septic", "ถังบำบัด", {1000: "C2013", 1600: "C2015"})):
+        if kind in kinds or f"{kind}_tank" in kinds or (kind == "tank" and "water_tank" in kinds):
+            continue
+        tank = sanitary.get(kind) or {}
+        for index, capacity in enumerate(tank.get("tank_unit_sizes_l") or [], 1):
+            key = f"{kind}.{index}"
+            if capacity <= 0:
+                unmatched.append(key)
+                continue
+            size = next((size for size in options if size >= capacity), max(options))
+            unit_rate = rate(options[size])
+            if size < capacity:
+                for field in ("material", "labor"):
+                    unit_rate[field] *= Decimal(str(capacity)) / size
+            record(dict(ref=key, name=f"{title} {capacity:g} ลิตร", quantity=1, unit="each"),
+                   "tank", unit_rate, f"เทียบถัง {size} ลิตร" + (" ปรับตามความจุ" if size < capacity else ""))
+            if kind == "tank" and "valve" not in kinds:
+                record(dict(ref=f"valves.{index}", name="วาล์วเข้าและออกถัง", quantity=2, unit="each"),
+                       "allowance", rate("CMU-V"), "เผื่อวาล์วทางเข้าและออกอย่างละตัวต่อถัง")
+
+    subtotal = sum_thb(row["total_price_thb"] for row in amounts)
+    included = sum_thb(row["total_price_thb"] for row in amounts if row["vat_basis"] == "VAT_INCLUDED")
+    # Round tax once on the combined taxable base, then remove VAT already posted to the project.
+    vat = sum_thb((additional_vat(sum_thb((review.get("subtotal_thb", 0), subtotal)),
+                                 sum_thb((review.get("included_thb", 0), included))),
+                   -review.get("vat_thb", 0)))
+    return {
+        "version": "pilot-budget/1", "status": "INCOMPLETE" if unmatched else "PROVISIONAL",
+        "payable": False, "run": str(data.design_run_id), "region": region,
+        "regional_sha256": regional["sha256"], "public_sha256": public["sha256"],
+        "items": amounts, "covered": covered, "unmatched": unmatched,
+        "project_subtotal_thb": review.get("subtotal_thb"), "project_total_thb": review["priced_total_thb"],
+        "subtotal_thb": subtotal, "vat_included_base_thb": included, "vat_thb": vat,
+        "budget_total_thb": sum_thb((review["priced_total_thb"], subtotal, vat)),
+    }

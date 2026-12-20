@@ -1858,6 +1858,12 @@ async def execute_design_run(
             from app.services.calculators.public_price_reference import resolve_public_snapshot
 
             runtime_snapshot["public_price_reference"] = await resolve_public_snapshot(db)
+            # Pricing an allowance never selects a different regional soil or electrical panel.
+            if "preliminary_price_book" not in runtime_snapshot:
+                from app.services.calculators.estimate_reference import resolve_preliminary_book
+
+                rates, price_origin = await resolve_preliminary_book(db, use_bundled=True)
+                runtime_snapshot.update(budget_price_book=rates, budget_price_origin=price_origin)
         if preliminary_boq_register:
             runtime_snapshot["preliminary_boq_parameter_register"] = preliminary_boq_register
         run.input_snapshot = deepcopy(runtime_snapshot)
@@ -1924,7 +1930,8 @@ async def execute_design_run(
         # ── 8. Build result_summary ───────────────────────────────────────
         priced_rows = await _fetch_boq_items_for_run(db, run.id)
         total_boq_price = sum_thb(row.total_price_thb for row in priced_rows)
-        if "preliminary_price_book" in runtime_snapshot:
+        budget_enabled = "public_price_reference" in runtime_snapshot
+        if "preliminary_price_book" in runtime_snapshot or budget_enabled:
             from app.services.architecture_snapshot import load_architecture_geometry_snapshot
             from app.services.exports import _map_dxf_composition
             from app.services.generators.base import GeneratorInput
@@ -1947,22 +1954,25 @@ async def execute_design_run(
             }, runtime_snapshot)
 
             # Use the workbook's quantity and conflict checks before freezing a separate draft subtotal.
-            review = await asyncio.to_thread(
-                estimate_review,
-                GeneratorInput(
-                    project_id=run.project_id, project_name=project.name, project_code=project.code,
-                    design_run_id=run.id, spec_id=run.spec_id, spec_version=runtime_snapshot["version"],
-                    rooms=takeoff_rooms, spec_json=runtime_snapshot, calc_results=calc_dict, dxf_composition=composition,
-                    boq_items=[{
-                        "discipline": row.discipline, "section": row.section, "description": row.description,
-                        "quantity": row.quantity, "unit": row.unit, "unit_price_thb": row.unit_price_thb,
-                        "total_price_thb": row.total_price_thb, "price_snapshot": row.price_snapshot,
-                        "quantity_evidence_id": (row.price_snapshot or {}).get("quantity_evidence_id"),
-                        "quantity_source_status": (row.price_snapshot or {}).get("quantity_source_status"),
-                    } for row in priced_rows],
-                ),
+            takeoff = GeneratorInput(
+                project_id=run.project_id, project_name=project.name, project_code=project.code,
+                design_run_id=run.id, spec_id=run.spec_id, spec_version=runtime_snapshot["version"],
+                rooms=takeoff_rooms, spec_json=runtime_snapshot, calc_results=calc_dict, dxf_composition=composition,
+                boq_items=[{
+                    "discipline": row.discipline, "section": row.section, "description": row.description,
+                    "quantity": row.quantity, "unit": row.unit, "unit_price_thb": row.unit_price_thb,
+                    "total_price_thb": row.total_price_thb, "price_snapshot": row.price_snapshot,
+                    "quantity_evidence_id": (row.price_snapshot or {}).get("quantity_evidence_id"),
+                    "quantity_source_status": (row.price_snapshot or {}).get("quantity_source_status"),
+                } for row in priced_rows],
             )
-            runtime_snapshot["preliminary_estimate"] = review["preliminary_estimate"]
+            review = await asyncio.to_thread(estimate_review, takeoff, include_supplement=budget_enabled)
+            if "preliminary_estimate" in review:
+                runtime_snapshot["preliminary_estimate"] = review["preliminary_estimate"]
+            if budget_enabled:
+                from app.services.calculators.boq_budget import build_budget
+
+                runtime_snapshot["boq_budget"] = build_budget(takeoff, review)
             run.input_snapshot = deepcopy(runtime_snapshot)
         economy_requested = program.get("economical_design_requested") or {}
         if (runtime_spec.floors.value == 1 and isinstance(economy_requested, dict)
@@ -2014,6 +2024,10 @@ async def execute_design_run(
             if key in runtime_snapshot:
                 run.result_summary[key] = runtime_snapshot[key]
 
+        if "boq_budget" in runtime_snapshot:
+            budget = runtime_snapshot["boq_budget"]
+            run.result_summary["budget_total_thb"] = budget["budget_total_thb"]
+            run.result_summary["budget_unmatched_count"] = len(budget["unmatched"])
         run.status = "completed"
         run.finished_at = datetime.now(timezone.utc)
         if active_geometry is not None:

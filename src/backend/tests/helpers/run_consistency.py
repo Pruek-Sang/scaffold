@@ -678,6 +678,19 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         if review.get("preliminary_estimate"):
             matched.extend(row for row in review["scope"] if row.get("regional_reference"))
         workbook = load_workbook(io.BytesIO(files["BOQ-ARCH"]), data_only=True)
+        if case.startswith(("hip", "muji")):
+            budget = run["input_snapshot"]["boq_budget"]
+            assert budget == boq["provisional_estimate"] == review["boq_budget"]
+            sheet = workbook["งบประมาณทั้งหลัง"]
+            assert sheet["D1"].value == budget["budget_total_thb"]
+            assert f"{budget['budget_total_thb']:,.2f}" in text
+            assert {r[12]: r[7] for r in sheet.iter_rows(min_row=8, values_only=True)} == {
+                r["ref"]: r["total_price_thb"] for r in budget["items"]}
+            assert {r["ref"] for r in review["pending"]} == {
+                r["ref"] for r in budget["items"] if r["group"] == "measured"}
+            assert {r["ref"] for r in review["scope"] if r["status"] in {"REVIEW", "UNMEASURED"}} == (
+                {r["ref"] for r in budget["items"] if r["group"] not in {"measured", "tank", "device"}
+                 and not r["ref"].startswith("valves.")} | {r["ref"] for r in budget["covered"]})
         rates_sheet = workbook["ราคากลาง 6 ภาค"]
         start = text.index(f"OPEN {len(no_rate)}")
         for col, region in enumerate(("central_bkk", "north", "northeast", "east", "west", "south"), 7):

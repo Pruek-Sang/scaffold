@@ -638,12 +638,14 @@ def estimate_review(data: GeneratorInput, *, include_supplement: bool = False) -
         )
         if comparison_data:
             edition = _digest([edition, data.spec_json["public_price_reference"], comparison_data["matches"]])
+    budget = data.spec_json.get("boq_budget") if not data.spec_json.get("engineer_overrides") else None
     classes: dict[Any, str] = {_identity(row): pending_class(row) for row in holds}
     for row in pending:
         row["price_class"] = ("CENTRAL_REFERENCE" if "regional_reference" in row
                               else classes.get(row["ref"], "SOURCE_PENDING"))
     return {
         **({"public_comparison": comparison_data} if comparison_data else {}),
+        **({"boq_budget": budget} if budget else {}),
         **({"supplemental_references": supplements} if supplements else {}),
         **draft, "draft_region": region.get("region_code"),
         "run": run, "edition": edition, "source_count": len(source),
@@ -882,6 +884,61 @@ def _attach_public_rates(book: Any, review: dict[str, Any], whole_house: bool, d
     style(links)
 
 
+def _attach_budget(workbook: Any, budget: dict[str, Any]) -> None:
+    from openpyxl.styles import Alignment, Font, PatternFill
+    from openpyxl.utils import get_column_letter
+
+    sheet = workbook.create_sheet("งบประมาณทั้งหลัง")
+    sheet.sheet_view.showGridLines = False
+    sheet.freeze_panes = "C8"
+    sheet.sheet_properties.pageSetUpPr.fitToPage = True
+    sheet.page_setup.orientation = "landscape"
+    sheet.page_setup.paperSize = sheet.PAPERSIZE_A3
+    sheet.page_setup.fitToWidth = 1
+    sheet.page_setup.fitToHeight = 0
+    sheet.print_title_rows = "1:7"
+    for col, width in enumerate((37, 23, 12, 11, 15, 15, 16, 17, 22, 45, 44, 34, 43), 1):
+        sheet.column_dimensions[get_column_letter(col)].width = width
+    top = (
+        ("งบประมาณเบื้องต้นรวมภาษี • PROVISIONAL", budget["budget_total_thb"]),
+        ("ยอดโครงการเดิมรวมภาษี", budget["project_total_thb"]),
+        ("ประมาณการเพิ่มตามตารางและค่าเผื่อ", budget["subtotal_thb"]),
+        ("ภาษีเพิ่มเฉพาะส่วนที่ยังไม่รวมภาษี", budget["vat_thb"]),
+    )
+    for pos, (title, value) in enumerate(top, 1):
+        sheet.merge_cells(start_row=pos, end_row=pos, start_column=1, end_column=3)
+        sheet.merge_cells(start_row=pos, end_row=pos, start_column=4, end_column=6)
+        sheet.cell(pos, 1, title)
+        sheet.cell(pos, 4, value).number_format = "#,##0.00"
+    for pos, label in enumerate((
+        f"Run {budget['run']} • {budget['region']} • เพิ่ม {len(budget['items'])} แถว • ขาด {len(budget['unmatched'])} แถว",
+        "แสดงส่วนที่เพิ่มจากยอดโครงการ • ราคาประมาณใช้วางงบเท่านั้น • VAT ไม่ระบุถือเป็นราคาก่อนภาษี • ห้ามบวกแผ่นนี้ซ้ำกับยอดรวม",
+    ), 5):
+        sheet.merge_cells(start_row=pos, end_row=pos, start_column=1, end_column=13)
+        sheet.cell(pos, 1, label)
+    sheet.append(["รายการเพิ่มเติม", "รหัสเทียบ", "ปริมาณ", "หน่วย", "วัสดุ/หน่วย", "แรง/หน่วย", "ราคา/หน่วย",
+                  "รวม (บาท)", "ฐาน VAT", "วิธีประมาณ", "แหล่งราคา", "รุ่น", "รหัสปริมาณ"])
+    for item in budget["items"]:
+        sheet.append([item[key] for key in ("name", "code", "quantity", "unit", "material_thb", "labor_thb",
+                      "unit_price_thb", "total_price_thb", "vat_basis", "basis", "source", "version", "ref")])
+        if item.get("url"):
+            sheet.cell(sheet.max_row, 11).hyperlink = item["url"]
+    sheet.auto_filter.ref = f"A7:M{sheet.max_row}"
+    for pos, cells in enumerate(sheet.iter_rows(), 1):
+        sheet.row_dimensions[pos].height = 26 if pos <= 7 else 70
+        head = pos in (1, 7)
+        fill = PatternFill("solid", fgColor="193B4A" if head else "EAF4F2" if pos % 2 == 0 else "FFFFFF")
+        for cell in cells:
+            if cell.data_type == "f":
+                cell.data_type = "s"
+            cell.fill = fill
+            cell.font = Font(name="Sarabun", size=11, bold=head or cell.column == 8,
+                             color="FFFFFF" if head else "143A48")
+            cell.alignment = Alignment(vertical="center", wrap_text=True)
+            if pos > 7 and cell.column in (3, 5, 6, 7, 8):
+                cell.number_format = "#,##0.00" if cell.column == 8 else "#,##0.00####"
+
+
 def attach_estimate_review(
     book: Any, review: dict[str, Any], whole_house: bool, caches: dict[str, dict[str, float | str]],
     *, disciplines: list[str] | tuple[str, ...] = (),
@@ -929,6 +986,8 @@ def attach_estimate_review(
         _attach_regional_reference(book, {**review, "pending": own}, caches, scope="เฉพาะหมวดนี้")
     if not whole_house:
         return
+    if review.get("boq_budget"):
+        _attach_budget(book, review["boq_budget"])
     states = {"PROVISIONAL": "ราคาอ้างอิง", "VERIFIED": "ราคาตรวจแล้ว", "UNPRICED": "รอราคา",
               "INCLUDED": "รวมในแถวราคาแล้ว",
               "UNMEASURED": "ยังวัดไม่ได้", "NOT_APPLICABLE": "นอกขอบเขต", "EXCLUDED": "ยกเว้น",

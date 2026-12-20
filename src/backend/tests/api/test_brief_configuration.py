@@ -1903,10 +1903,17 @@ async def _check_boq_table_prices(db, call, run, case, pytestconfig):
     result = (await call("GET", f"/api/v1/design-runs/{run['id']}/boq")).json()
     billed = result["items"]
     budget = result["provisional_estimate"]
+    if pytestconfig.getoption("xmlpath"):
+        import json
+        from pathlib import Path
+
+        directory = Path(pytestconfig.getoption("xmlpath")).resolve().parent
+        (directory / f"budget-{case}.json").write_text(json.dumps(budget, ensure_ascii=False), encoding="utf8")
     assert budget and budget == run["input_snapshot"]["boq_budget"]
     assert not budget["payable"] and not budget["unmatched"], budget["unmatched"]
     lines = {line["ref"]: line for line in budget["items"]}
     assert len(lines) == len(budget["items"])
+    assert sum(row["group"] == "measured" for row in lines.values()) == (60 if case.startswith("hip") else 40)
     assert not set(lines).intersection(row["price_snapshot"]["quantity_evidence_id"] for row in billed)
     assert all(row["unit_price_thb"] > 0 and row["total_price_thb"] > 0 and row["source"]
                for row in lines.values())
@@ -1914,12 +1921,6 @@ async def _check_boq_table_prices(db, call, run, case, pytestconfig):
     assert len([r for r in lines.values() if r["group"] == "device"]) == (116 if case.startswith("hip") else 61)
     assert budget["project_subtotal_thb"] == result["grand_total_thb"]
     assert sum(Decimal(str(r["total_price_thb"])) for r in lines.values()) == Decimal(str(budget["subtotal_thb"]))
-    if pytestconfig.getoption("xmlpath"):
-        import json
-        from pathlib import Path
-
-        directory = Path(pytestconfig.getoption("xmlpath")).resolve().parent
-        (directory / f"budget-{case}.json").write_text(json.dumps(budget, ensure_ascii=False), encoding="utf8")
     assert billed
     stmt = catalog_price_query().where(PriceBook.id == UUID(run["price_book_id"]))
     prices = {str(rate.id): (entry, rate) for entry, rate, _ in (await db.execute(stmt)).all()}

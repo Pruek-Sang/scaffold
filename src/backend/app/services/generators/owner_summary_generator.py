@@ -446,6 +446,19 @@ class OwnerSummaryGenerator(BaseGenerator):
             review = estimate_review(input_data)
             if review["conflicts"] or review["unmatched_ids"]:
                 raise ValueError("BOQ quantity and price decisions disagree with the frozen source")
+            budget = review.get("boq_budget")
+            if budget:
+                story.append(Paragraph(
+                    f"งบเบื้องต้นรวมภาษี {budget['budget_total_thb']:,.2f} บาท · PROVISIONAL",
+                    styles["section_label"],
+                ))
+                story.append(Paragraph(
+                    f"ยอดโครงการรวมภาษี {budget['project_total_thb']:,.2f} บาท บวกงานประมาณเพิ่ม "
+                    f"{budget['subtotal_thb']:,.2f} บาท และ VAT เพิ่ม {budget['vat_thb']:,.2f} บาท "
+                    f"ยังไม่มีอัตรา {len(budget['unmatched'])} แถว ดูวิธีคิดในแผ่นงบประมาณทั้งหลัง "
+                    "ใช้วางงบเท่านั้น ไม่ใช่ราคาสั่งซื้อ",
+                    styles["body"],
+                ))
             story.append(Paragraph(
                 f"รุ่น {review['edition'][:16].upper()} · มีราคา {review['priced_count']} รายการ"
                 f" · รอราคา {review['pending_count']} รายการ · ยังมีงานต้องตรวจนอกยอด {review['scope_open_count']} จุด"

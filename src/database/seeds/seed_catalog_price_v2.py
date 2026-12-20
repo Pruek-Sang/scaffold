@@ -117,6 +117,52 @@ class CatalogCounts(TypedDict):
     total_disciplines: dict[str, int]
 
 
+async def _insert_reference_rows(session: AsyncSession, entries: list[dict], prices: list[dict]) -> None:
+    await session.execute(text("""
+        INSERT INTO bim.catalog_entries (id, kind, code, name, unit, discipline, data, is_active, created_at, updated_at)
+        VALUES (:id, 'preliminary', :code, :name, :unit, :discipline, '{}'::jsonb, false, now(), now())
+        ON CONFLICT (code) DO NOTHING
+    """), entries)
+    await session.execute(text("""
+        INSERT INTO bim.price_book_items (id, price_book_id, catalog_entry_id, unit_price, currency, source_meta, created_at)
+        SELECT :id, :book_id, id, :price, 'THB', CAST(:meta AS jsonb), now()
+        FROM bim.catalog_entries WHERE code=:code
+        ON CONFLICT (price_book_id, catalog_entry_id) DO NOTHING
+    """), prices)
+
+
+async def seed_public_price_book(session: AsyncSession) -> int:
+    """Import the public comparison table without changing any project book."""
+    from app.services.calculators.public_price_reference import BOOK_ID, _edition, resolve_public_snapshot
+
+    book = _edition()
+    await session.execute(text("""
+        INSERT INTO bim.price_books (id, name, version, effective_from, is_active, created_at, updated_at)
+        VALUES (:id, :name, :version, :start, false, now(), now())
+        ON CONFLICT (id) DO NOTHING
+    """), {"id": BOOK_ID, "name": "REFERENCE_ONLY / บัญชีราคาเปรียบเทียบ 2570",
+           "version": book["version"], "start": date.fromisoformat(book["effective_from"])})
+    entries, prices = [], []
+    for code, item in book["items"].items():
+        rate = item["rate"]
+        key = item["ref_key"]
+        category = {"ALRO-16": "electrical", "DDC-9K": "hvac"}.get(key) or {
+            "A": "civil", "C": "sanitary", "D": "electrical", "E": "hvac",
+        }.get(key[0], "architecture")
+        entries.append({
+            "id": uuid.uuid5(NAMESPACE_CATALOG, code), "code": code, "name": item["name_th"],
+            "unit": rate["unit"], "discipline": category,
+        })
+        prices.append({
+            "id": uuid.uuid5(BOOK_ID, code), "book_id": BOOK_ID, "code": code,
+            "price": Decimal(str(rate["unit_price_thb"])), "meta": json.dumps(item, ensure_ascii=False),
+        })
+    await _insert_reference_rows(session, entries, prices)
+    if (await resolve_public_snapshot(session))["origin"] != "database":
+        raise ValueError("Missing public price book")
+    return len(prices)
+
+
 async def seed_preliminary_price_book(session: AsyncSession) -> int:
     """Seed in the caller's transaction. Inactive book and catalog rows are draft-only."""
     from app.services.calculators.estimate_reference import load_preliminary_book, preliminary_price_data
@@ -144,17 +190,7 @@ async def seed_preliminary_price_book(session: AsyncSession) -> int:
             "price": Decimal(str(rate["material_thb"])) + Decimal(str(rate["labor_thb"])),
             "meta": json.dumps({**book, "rate": rate}, ensure_ascii=False),
         })
-    await session.execute(text("""
-        INSERT INTO bim.catalog_entries (id, kind, code, name, unit, discipline, data, is_active, created_at, updated_at)
-        VALUES (:id, 'preliminary', :code, :name, :unit, :discipline, '{}'::jsonb, false, now(), now())
-        ON CONFLICT (code) DO NOTHING
-    """), entries)
-    await session.execute(text("""
-        INSERT INTO bim.price_book_items (id, price_book_id, catalog_entry_id, unit_price, currency, source_meta, created_at)
-        SELECT :id, :book_id, id, :price, 'THB', CAST(:meta AS jsonb), now()
-        FROM bim.catalog_entries WHERE code=:code
-        ON CONFLICT (price_book_id, catalog_entry_id) DO NOTHING
-    """), prices)
+    await _insert_reference_rows(session, entries, prices)
     if await load_preliminary_book(session) is None:
         raise ValueError("Missing preliminary price book")
     return len(prices)
@@ -286,11 +322,13 @@ async def seed_catalog_price(session: AsyncSession) -> CatalogCounts:
         )
 
     preliminary_count = await seed_preliminary_price_book(session)
+    public_count = await seed_public_price_book(session)
     # A later conflict must never leave a partially corrected book.
     await session.commit()
     logger.info(
         "seeding_complete",
         preliminary_items=preliminary_count,
+        public_items=public_count,
         catalog_inserted=catalog_inserted,
         catalog_updated=catalog_updated,
         price_book=price_book_count,

@@ -267,5 +267,7 @@ async def get_boq(
         discipline_totals=discipline_totals,
         item_count=len(item_responses),
         review=review,
-        provisional_estimate=((run.input_snapshot or {}).get("preliminary_estimate") or {}).get("provisional"),
+        provisional_estimate=(run.input_snapshot or {}).get("boq_budget") or (
+            (run.input_snapshot or {}).get("preliminary_estimate") or {}
+        ).get("provisional"),
     )
