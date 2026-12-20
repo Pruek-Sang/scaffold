@@ -907,7 +907,7 @@ def _asymmetric_one_storey_gable_with_canopy(mid_x_m: float = 3.2) -> dict[str, 
     return geometry
 
 
-def _l_shaped_hip_two_storey_house() -> tuple[dict[str, Any], dict[str, Any]]:
+def _l_shaped_hip_two_storey_house(*, upper_m: float | None = None) -> tuple[dict[str, Any], dict[str, Any]]:
     """2-storey L-shape HIP house with Floor-2 open terrace curb stub.
 
     The right bay is 5.3 m, so the framing grid keeps one interior line and the nine-column plan of the HIP.
@@ -970,7 +970,8 @@ def _l_shaped_hip_two_storey_house() -> tuple[dict[str, Any], dict[str, Any]]:
     ]
     solved = solve_declared_hip_roof(
         footprint_mm=footprint, roof_type="hip", slope_deg=25.0,
-        eave_elevation_mm=5400.0, overhang_mm=1000.0, slope_direction_deg=0.0,
+        eave_elevation_mm=5400.0 + (0. if upper_m is None else (upper_m - 2.85) * 1000),
+        overhang_mm=1000.0, slope_direction_deg=0.0,
     )
     trim = build_roof_edge_trim(solved, fascia_drop_mm=200.0, source_status="profile_default")
 
@@ -995,7 +996,50 @@ def _l_shaped_hip_two_storey_house() -> tuple[dict[str, Any], dict[str, Any]]:
         "civil": {"soil_bearing_kpa": 80.0, "parking_slab_mode": "slab_on_ground"},
         "residential_roof_design_inputs": {"gravity_defaults_kn_m2": residential_gravity_defaults()},
     }
+    if upper_m is not None:
+        for wall in walls:
+            if wall["floor_id"] == f2_id:
+                wall["height_m"] = upper_m
+        props = geometry["ancillary_geometry"]["roof_planes"][0]["properties"]
+        props["input_provenance"] = {"eave_elevation_mm": {"ceiling_lift": {"wall_height_mm": upper_m * 1000}}}
     return spec, geometry
+
+
+def test_hip_upper_column_load_follows_the_coordinated_wall_head() -> None:
+    """#151: vary one vertical input without moving a support or double-counting the outdoor unit."""
+    def design(height):
+        spec, geometry = _l_shaped_hip_two_storey_house(upper_m=height)
+        out = run_civil_v2_pipeline(spec=spec, architecture_geometry=geometry, prepare_draft_frame=True)
+        cv = out["civil_v2"]
+        columns = out["updated_geometry"]["ancillary_geometry"]["columns_v2"]
+        pads = out["updated_geometry"]["ancillary_geometry"]["foundations_v2"]
+        gamma = cv["profile"]["materials"]["concrete_unit_weight_kn_m3"]
+        expected = {}
+        top = []
+        for col in columns:
+            h = col["height_m"]
+            if col["floor_number"] == 2:
+                if col["properties"].get("terrace_curb_stub"):
+                    assert h == .2
+                else:
+                    top.append(h)
+            key = col["stack_id"]
+            expected[key] = expected.get(key, 0) + h * col["section_width_m"] * col["section_depth_m"] * gamma
+        assert len(top) == 8 and set(top) == {height if height is not None else 2.8}
+        reactions = cv["framing"]["column_reactions"]
+        assert {r["stack_id"]: r["components"]["dead_column_self_kn"] for r in reactions} == pytest.approx(expected)
+        assert pads and len(pads) == len(cv["foundations"])
+        return sum(expected.values()), sum(p["service_p_kn"] for p in pads)
+
+    original = design(None)
+    low, high = design(2.85), design(3.13)
+    assert high[0] > low[0] > original[0]
+    assert high[1] > low[1] and design(2.85) == pytest.approx(low)
+    spec, geometry = _l_shaped_hip_two_storey_house(upper_m=3.13)
+    upper_id = geometry["floors"][1]["id"]
+    next(w for w in geometry["walls"] if w["floor_id"] == upper_id)["height_m"] = 3.12
+    with pytest.raises(ValueError, match="wall head"):
+        run_civil_v2_pipeline(spec=spec, architecture_geometry=geometry, prepare_draft_frame=True)
 
 
 def test_roof_member_load_path_separates_actual_bearings_lever_arms_and_equipment() -> None:
