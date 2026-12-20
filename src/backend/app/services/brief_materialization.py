@@ -1075,9 +1075,16 @@ async def _raise_upper_walls(
         wall.height_m = head
     edges = (await db.scalars(select(Opening).where(
         Opening.floor_id == floor.id, Opening.design_run_id.is_(None),
-        Opening.opening_subtype == "terrace_open_side"))).all()
+        Opening.opening_subtype.in_(("terrace_open_side", "stair_passage")),
+        Opening.wall_segment_id.in_([wall.id for wall in walls]),
+        Opening.source_spec_id == project_spec.id, Opening.source == "ai", Opening.status == "preliminary",
+    ))).all()
     for edge in edges:
-        # The open side still reaches the wall head. Its solid upstand does not move.
+        # Both openings end at their host wall head. Preserve the landing, width and terrace sill.
+        if edge.opening_subtype == "stair_passage":
+            stair = (edge.properties or {}).get("stair_access") or {}
+            if stair.get("height_basis") != "full_source_host_wall":
+                continue
         edge.height_m = head - Decimal(str(edge.sill_height_m))
     await db.flush()
     return basis

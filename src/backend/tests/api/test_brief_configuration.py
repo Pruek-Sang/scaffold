@@ -39,8 +39,13 @@ def _capture_hip_route_diagnostics(monkeypatch, pytestconfig):
             return await execute(*args, **kwargs)
         except Exception as exc:
             frames = [(Path(row.filename).name, row.lineno) for row in traceback.extract_tb(exc.__traceback__)]
+            cause = exc.__cause__
+            cause_frames = [] if cause is None else [
+                (Path(row.filename).name, row.lineno) for row in traceback.extract_tb(cause.__traceback__)
+            ]
             (directory / f"design-findings-{uuid4()}.json").write_text(
-                json.dumps({"exception": type(exc).__name__, "frames": frames}), encoding="utf8",
+                json.dumps({"exception": type(exc).__name__, "frames": frames, "cause_frames": cause_frames}),
+                encoding="utf8",
             )
             raise
 
@@ -56,6 +61,8 @@ def _capture_hip_route_diagnostics(monkeypatch, pytestconfig):
         data = {
             "run": geometry["design_run_id"],
             "floor_levels_m": [f["level_z_m"] for f in geometry["floors"]],
+            "stair_passages": [(o["floor_id"], o["height_m"]) for o in geometry["openings"]
+                               if o.get("opening_subtype") == "stair_passage"],
             "eaves": [(r["properties"].get("input_provenance") or {}).get("eave_elevation_mm") for r in planes],
             "parking": snapshot.get("brief_parking_clearance"),
             "finishes": snapshot["architecture"]["ceiling_finishes"],

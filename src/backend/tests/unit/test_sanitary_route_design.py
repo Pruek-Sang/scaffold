@@ -237,7 +237,7 @@ def test_measured_review_is_bound_to_one_complete_model(designed, damage):
 
 def test_supply_cannot_join_a_drain_at_a_shared_vertex():
     scene = _house()
-    scene["sanitary"] = {"model_hash": "m", "pipes": [
+    scene["sanitary"] = {"model_hash": "m", "schematic_ids": [], "pipes": [
         {"id": "feed", "system": "supply", "dn_mm": 20, "points": [(2., 4., 2.), (3., 4., 2.)]},
         {"id": "soil", "system": "soil", "dn_mm": 100, "points": [(3., 4., 2.), (3., 5., 2.)]},
     ]}

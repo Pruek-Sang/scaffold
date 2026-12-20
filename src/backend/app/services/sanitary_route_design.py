@@ -131,6 +131,10 @@ class _Router:
             legs = _legs(other.points)
             if other.group == group and join is not None and math.dist(join, points[-1]) <= 1e-3:
                 if any(segment_distance(join, join, a, b)[0] <= 1e-3 for a, b in legs):
+                    # Only the final arm can enter the fitting. A short drop or turn
+                    # here would place the previous leg inside the receiver's envelope.
+                    if any(1e-3 < math.dist(p, join) < need - 1e-6 for p in (*points[:-1], *other.points)):
+                        return f"pipe:{other.segment.segment_id}"
                     own = cut_at_joint(points, join, margin)
             if group == "vent" and other.group == "drain" and take_off is not None:
                 if any(segment_distance(take_off, take_off, a, b)[0] <= 1e-3 for a, b in legs):

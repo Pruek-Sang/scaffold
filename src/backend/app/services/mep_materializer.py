@@ -837,19 +837,19 @@ async def _materialize_mep_results(
             from app.services.calculators.pipe_accessories import EDITION as parts_edition
             from app.services.calculators.pipe_accessories import takeoff
 
-            floor = min(float(f["level_z_m"]) for f in arch_geom["floors"])
+            floor_z = min(float(f["level_z_m"]) for f in arch_geom["floors"])
             axes = [{
                 "id": segment.segment_id, "material": segment.material, "dn_mm": segment.diameter_mm,
                 "points": [[*p, z] for p, z in zip(segment.points, segment.elevations_m, strict=True)],
             } for segment in route_model.segments]
             sanitary["route_measurements"].update(
-                accessory_edition=parts_edition, accessories=takeoff(axes, floor), support_base_z_m=floor,
+                accessory_edition=parts_edition, accessories=takeoff(axes, floor_z), support_base_z_m=floor_z,
             )
             if sanitary.get("pump_basis", {}).get("duty"):
                 from app.services.calculators.pump_duty import supply_head_check
 
                 sanitary["route_measurements"]["head_check"] = supply_head_check(
-                    route_model.segments, floor, sanitary["pump_basis"],
+                    route_model.segments, floor_z, sanitary["pump_basis"],
                 )
         if generator_input.spec_json.get("sanitary_route_design_version") and any(
                 row["missing_z"] for row in route_measurements):

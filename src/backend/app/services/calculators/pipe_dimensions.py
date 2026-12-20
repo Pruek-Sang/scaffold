@@ -17,7 +17,7 @@ class PipeSize(NamedTuple):
     source: str
 
 
-SIZES = {
+SIZES: dict[tuple[str, float], PipeSize] = {
     ("PPR", 20): PipeSize(20, "CMU-H", PPR),
     ("PPR", 32): PipeSize(32, "CMU-1", PPR),
     ("PVC", 50): PipeSize(60, "SAN-PVC-2", PVC),

@@ -170,11 +170,11 @@ def build_budget(data: Any, review: dict[str, Any]) -> dict[str, Any]:
             material = segment["material"]
             from app.services.calculators.pipe_dimensions import SIZES
 
-            size = SIZES.get((material, segment["diameter_mm"]))
-            if not size:
+            series = SIZES.get((material, segment["diameter_mm"]))
+            if not series:
                 unmatched.append(key)
                 continue
-            pipe = rate(size.price_code)
+            pipe = rate(series.price_code)
             pipe["material"] *= Decimal("1.10")
             pipe["rule"] = _PIPE_RULE
             if not spec.get("pipe_dimension_profile") and not parts:
