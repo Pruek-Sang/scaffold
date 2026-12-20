@@ -76,7 +76,7 @@ def build_budget(data: Any, review: dict[str, Any]) -> dict[str, Any]:
         key = row["ref"]
         choice = row.get("regional_reference") or (review.get("supplemental_references") or {}).get(key) or {}
         code = choice.get("code")
-        if code in regional["rates"]:
+        if isinstance(code, str) and code in regional["rates"]:
             source_unit = regional["rates"][code]["unit"]
             if row["unit"] != {"ea": "each", "set": "each"}.get(source_unit, source_unit):
                 unmatched.append(key)
@@ -87,7 +87,7 @@ def build_budget(data: Any, review: dict[str, Any]) -> dict[str, Any]:
             if code == "ARCH-ROOF-MS40":
                 roof_area += Decimal(str(row["quantity"]))
         elif len(alternatives.get(key, [])) == 1 and alternatives[key][0] in {"C2066", "C2067", "RMUTT-PU"}:
-            code = alternatives[key][0]
+            code = str(alternatives[key][0])
             if row["unit"] != ("m" if code == "RMUTT-PU" else "each"):
                 unmatched.append(key)
                 continue

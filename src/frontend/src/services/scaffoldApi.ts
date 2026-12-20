@@ -785,6 +785,29 @@ export type EstimateEntry = {
 };
 
 export interface EstimateReview {
+  boq_budget?: {
+    run: string;
+    status: "PROVISIONAL" | "INCOMPLETE";
+    payable: false;
+    project_total_thb: number;
+    subtotal_thb: number;
+    vat_thb: number;
+    budget_total_thb: number;
+    unmatched: string[];
+    items: {
+      ref: string;
+      name: string;
+      code: string;
+      unit: string;
+      quantity: number;
+      unit_price_thb: number;
+      total_price_thb: number;
+      source: string;
+      version: string;
+      basis: string;
+      vat_basis: string;
+    }[];
+  };
   public_comparison?: {
     status: "REFERENCE_ONLY";
     origin: "database" | "bundled";

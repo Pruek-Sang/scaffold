@@ -12,6 +12,7 @@ function setup(
   showSheet = false,
   region?: string | null,
   withPublic = false,
+  budgetRun?: string,
 ) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
@@ -21,6 +22,33 @@ function setup(
     status,
     edition: "ab".repeat(32),
     priced_count: 1,
+    boq_budget: budgetRun
+      ? {
+          run: budgetRun,
+          payable: false,
+          status: "PROVISIONAL",
+          project_total_thb: 207,
+          subtotal_thb: 415,
+          vat_thb: 29.05,
+          budget_total_thb: 651.05,
+          unmatched: [],
+          items: [
+            {
+              ref: "ceiling.1",
+              code: "ARCH-CEIL-GYP9",
+              name: "ฝ้า 9 มม.",
+              quantity: 1,
+              unit: "m2",
+              unit_price_thb: 415,
+              total_price_thb: 415,
+              source: "Q2",
+              version: "Q2",
+              basis: "พื้นที่ฝ้าสุทธิ",
+              vat_basis: "VAT_EXCLUDED",
+            },
+          ],
+        }
+      : undefined,
     pending_count: 2,
     draft_region: region,
     public_comparison: withPublic
@@ -291,4 +319,22 @@ it("keeps public unit rates searchable and separate from the issued amount", asy
   expect(screen.getByText("207.00 บาท")).toBeTruthy();
   switchRun();
   expect(screen.queryByText(/ราคาเทียบภาครัฐ · 1 อัตรา/)).toBeNull();
+});
+
+it("shows the budget and its sources for the same run only", async () => {
+  setup("PRELIMINARY", "first", false, undefined, false, "first");
+  const user = userEvent.setup();
+  await user.click(
+    screen.getByRole("button", { name: "ดูราคาและงานที่ยังไม่รวม" }),
+  );
+  expect(screen.getByText("651.05 บาท")).toBeTruthy();
+  await user.click(screen.getByText(/งานประมาณเพิ่มและค่าเผื่อ · 1/));
+  expect(screen.getByText("ARCH-CEIL-GYP9")).toBeTruthy();
+  expect(screen.getByText("พื้นที่ฝ้าสุทธิ")).toBeTruthy();
+  cleanup();
+  setup("PRELIMINARY", "first", false, undefined, false, "second");
+  await user.click(
+    screen.getByRole("button", { name: "ดูราคาและงานที่ยังไม่รวม" }),
+  );
+  expect(screen.queryByText("651.05 บาท")).toBeNull();
 });

@@ -351,6 +351,55 @@ function ReviewRows({
   );
 }
 
+type BudgetData = NonNullable<EstimateReview["boq_budget"]>;
+
+function Budget({ budget }: { budget: BudgetData }) {
+  const missing = budget.unmatched.length;
+  const vat: Record<string, string> = {
+    VAT_INCLUDED: "รวม VAT แล้ว",
+    VAT_EXCLUDED: "ก่อน VAT",
+    ASSUMED_EXCLUDED: "ประมาณเป็นราคาก่อน VAT",
+  };
+  const units: Record<string, string> = {
+    each: "ชิ้น",
+    lot: "งาน",
+    m2: "ตร.ม.",
+    m3: "ลบ.ม.",
+    m: "ม.",
+    kg: "กก.",
+  };
+  return (
+    <section aria-label="งบประมาณเบื้องต้น">
+      <p>งบประมาณเบื้องต้นรวมภาษี · PROVISIONAL</p>
+      <strong>{money.format(budget.budget_total_thb)} บาท</strong>
+      <p>
+        ยอดโครงการรวมภาษี {money.format(budget.project_total_thb)} บาท
+        บวกงานประมาณเพิ่ม {money.format(budget.subtotal_thb)} บาท และ VAT เพิ่ม{" "}
+        {money.format(budget.vat_thb)} บาท
+      </p>
+      {missing > 0 && (
+        <p role="alert">ยังขาดราคา {missing} รายการ · แสดงยอดบางส่วน</p>
+      )}
+      <ReviewRows
+        title="งานประมาณเพิ่มและค่าเผื่อ"
+        rows={budget.items.map((item) => ({
+          ...item,
+          status: "PROVISIONAL",
+          unit_label: units[item.unit] ?? item.unit,
+          source_unit: units[item.unit] ?? item.unit,
+          rate: item.unit_price_thb,
+          amount: item.total_price_thb,
+          supplier: item.source,
+          reason: item.basis,
+          book: item.version,
+          vat_label: vat[item.vat_basis],
+        }))}
+      />
+      <p>ใช้วางงบเท่านั้น ราคาเทียบด้านล่างไม่ต้องบวกซ้ำ</p>
+    </section>
+  );
+}
+
 export function EstimateReviewPanel({ runId }: { runId: string }) {
   const [open, setOpen] = useState(false);
   const { data, isError, isLoading, refetch } = useQuery({
@@ -360,6 +409,10 @@ export function EstimateReviewPanel({ runId }: { runId: string }) {
     retry: false,
   });
   const showRates = data?.status === "PRELIMINARY" && data.run === runId;
+  const budget =
+    showRates && data.boq_budget?.run === runId && !data.boq_budget.payable
+      ? data.boq_budget
+      : undefined;
   const publicBook =
     showRates && data.public_comparison?.status === "REFERENCE_ONLY"
       ? data.public_comparison
@@ -391,15 +444,20 @@ export function EstimateReviewPanel({ runId }: { runId: string }) {
           <p>
             ประมาณการเบื้องต้น · รุ่น {data.edition.slice(0, 16).toUpperCase()}
           </p>
+          {budget && <Budget budget={budget} />}
           {data.status === "INCOMPLETE" ? (
             <p role="alert">
               ปริมาณและรายการราคาไม่ครบหรือขัดกัน กรุณาตรวจต้นทางก่อนใช้ยอด
             </p>
           ) : (
             <>
-              <strong>{money.format(data.priced_total_thb)} บาท</strong>
+              {!budget && (
+                <strong>{money.format(data.priced_total_thb)} บาท</strong>
+              )}
               <p>
-                เฉพาะ {data.priced_count} รายการที่มีราคา ยังไม่ใช่งบทั้งหลัง
+                {budget
+                  ? `ในสมุดราคาโครงการ ${data.priced_count} รายการ`
+                  : `เฉพาะ ${data.priced_count} รายการที่มีราคา ยังไม่ใช่งบทั้งหลัง`}
               </p>
               <p>
                 ต้นทุน {money.format(data.subtotal_thb)} บาท ·
@@ -408,12 +466,14 @@ export function EstimateReviewPanel({ runId }: { runId: string }) {
               </p>
             </>
           )}
-          <p>
-            {references > 0
-              ? `มีราคาเทียบ ${references} จาก ${data.pending.length} รายการที่ยังไม่รวมในยอด`
-              : `รอราคา ${data.pending_count} รายการ`}{" "}
-            · จุดที่ต้องตรวจนอกยอด {data.scope_open_count} จุด
-          </p>
+          {!budget && (
+            <p>
+              {references > 0
+                ? `มีราคาเทียบ ${references} จาก ${data.pending.length} รายการที่ยังไม่รวมในยอด`
+                : `รอราคา ${data.pending_count} รายการ`}{" "}
+              · จุดที่ต้องตรวจนอกยอด {data.scope_open_count} จุด
+            </p>
+          )}
           {publicBook && (
             <PublicRates
               key={runId}
@@ -423,7 +483,13 @@ export function EstimateReviewPanel({ runId }: { runId: string }) {
           )}
           <ReviewRows
             publicBook={publicBook}
-            title={references ? "งานที่ยังไม่รวมในยอด" : "งานรอราคา"}
+            title={
+              budget
+                ? "งานนอกสมุดราคาโครงการ"
+                : references
+                  ? "งานที่ยังไม่รวมในยอด"
+                  : "งานรอราคา"
+            }
             supplements={data.supplemental_references}
             rows={data.pending}
             region={data.draft_region}
