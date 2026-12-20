@@ -281,6 +281,7 @@ def resolve_civil_v2_profile(spec: dict[str, Any]) -> dict[str, Any]:
     purlin_sec = civil_spec.get("roof_purlin_section") or spec.get("roof_purlin_section")
     if isinstance(purlin_sec, str) and purlin_sec.strip():
         profile["roof_purlin_defaults"]["section_name"] = purlin_sec.strip()
+        profile["roof_purlin_defaults"]["source_status"] = "user_specified"
 
     encoded = json.dumps(profile, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
     profile["profile_hash"] = hashlib.sha256(encoded).hexdigest()

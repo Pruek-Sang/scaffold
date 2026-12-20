@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import math
 from copy import deepcopy
 
 import openpyxl
@@ -120,3 +121,146 @@ async def test_missing_or_changed_run_price_decision_cannot_export_a_false_parit
     source.boq_items[1]["quantity"] += 0.01
     with pytest.raises(QuantityEvidenceError, match="differs from Civil V2 takeoff"):
         await BOQGenerator("BOQ-CONC").generate(source)
+
+
+def _gable_case(width_mm=200, **civil_overrides):
+    """Keep the Civil grid fixed while changing the clearance at the rafter seats."""
+    from app.services.calculators.civil_v2 import run_civil_v2_pipeline
+    from app.services.calculators.roof_draft_design import with_draft_design
+    from app.services.calculators.roof_geometry import build_roof_edge_trim, solve_rectangular_roof
+    from tests.unit.civil.test_civil_v2_benchmarks import _synthetic_two_storey_house
+
+    geometry = _synthetic_two_storey_house()
+    solved = solve_rectangular_roof(
+        footprint_mm=[(0., 0.), (7200., 0.), (7200., 5200.), (0., 5200.)],
+        roof_type="gable", slope_deg=22., eave_elevation_mm=6200., overhang_mm=800.,
+        gable_ridge_axis="X",
+    )
+    trim = build_roof_edge_trim(solved, fascia_drop_mm=200., source_status="profile_default")
+    anc = geometry["ancillary_geometry"]
+    anc["columns"] = [
+        dict(id=f"{x}-{y}", floor_id=geometry["floors"][-1]["id"], x_m=x, y_m=y,
+             section_width_m=width_mm / 1000, section_depth_m=width_mm / 1000, height_m=2.8)
+        for x in (0., 3.6, 7.2) for y in (0., 3., 5.2)
+    ]
+    anc["roof_planes"] = [
+        dict(id="gable-test", plane_label="test roof", source="ai", status="preliminary",
+             properties=dict(solved_geometry=solved, edge_trim=trim))
+    ]
+    geometry = with_draft_design(geometry, ["gable-test"])
+    assert not geometry["roof_draft_design_basis"]["unresolved"]
+    out = run_civil_v2_pipeline(
+        spec={"civil": {"parking_slab_mode": "slab_on_ground", "soil_bearing_kpa": 80., **civil_overrides}},
+        architecture_geometry=geometry, roof_wind_pressure_kn_m2=0.72,
+    )
+    return out["civil_v2"], out["updated_geometry"]
+
+
+def test_roof_purlin_check_tracks_support_spacing_changes_under_unchanged_column_grid():
+    cases = [_gable_case(width) for width in (200, 300)]
+    assert cases[0][0]["framing"]["x_axes_m"] == cases[1][0]["framing"]["x_axes_m"]
+    gaps = []
+    for civil, geometry in cases:
+        plane, = geometry["ancillary_geometry"]["roof_planes"]
+        drawn = plane["properties"]["structure_layout"]["members"]
+        rafters = sorted({m["axis_mm"][0][0] for m in drawn if m["id"].startswith("RF-")})
+        gap = max(b - a for a, b in zip(rafters, rafters[1:]))
+        gaps.append(gap)
+        p = civil["roof_purlin_check"]
+        rows = {row["role"]: row for row in p.get("checks", [])}
+        span = rows["purlin"]["support_span_mm"] if rows else p["span_m"] * 1000
+        assert span == pytest.approx(gap, abs=0.001), ("support span in mm", span, gap)
+        assert rows.keys() == {"purlin", "purlin_verge"}
+        assert rows["purlin_verge"]["checked_length_mm"] > span
+        lengths = [math.dist(*m["axis_mm"]) for m in drawn if m["id"].startswith("PL-")]
+        assert rows["purlin"]["member_axis_length_range_mm"] == pytest.approx([min(lengths), max(lengths)])
+        assert rows["purlin"]["deflection"]["limit_mm"] == pytest.approx(gap / 180, abs=0.001)
+        assert p["wind_reference_kn_m2"] == 0.72
+        assert rows["purlin"]["loads"]["wind_uplift_kpa"] == 0.90
+        assert p["status"] == "NEEDS_EVIDENCE" and p["construction_release"] is False
+    assert gaps[0] != gaps[1]
+
+
+def test_explicit_purlin_request_cannot_silently_replace_the_drawn_section():
+    civil, geometry = _gable_case(roof_purlin_section="C150x50x20x2.3")
+    p = civil["roof_purlin_check"]
+    assert p["requested_section"] == "C150x50x20x2.3"
+    plane, = geometry["ancillary_geometry"]["roof_planes"]
+    assert p["section_conflict_planes"] == [plane["id"]]
+    assert all(row["section_name"] != p["requested_section"] for row in p["checks"])
+    assert p["screen_within_limits"] is None and p["passed"] is None
+    assert any(p["requested_section"] in reason for reason in p["missing_evidence"])
+
+
+@pytest.mark.parametrize("tamper", [
+    "wrong-plane-id", "wrong-member-id", "wrong-fy", "wrong-fu", "dropped-check",
+    "missing-schema", "unknown-schema", "missing-payload", "grid-bay", "wind-reference",
+    "column-width", "drawn-axis", "missing-version",
+])
+def test_purlin_evidence_rejects_drift(tamper):
+    from app.services.calculators.roof_draft_design import verify_roof_purlin_check
+    from app.services.generators.structural_calc_generator import (
+        StructuralCalcGenerator, StructuralCalculationEvidenceError,
+    )
+
+    civil, geometry = _gable_case()
+    p = civil["roof_purlin_check"]
+    row = p["checks"][0]
+    if tamper == "wrong-plane-id":
+        row["roof_plane_id"] = "other"
+    elif tamper == "wrong-member-id":
+        row["member_ids"][0] = "other"
+    elif tamper == "wrong-fy":
+        row["material"]["fy_mpa"] = 450.
+    elif tamper == "wrong-fu":
+        row["material"]["fu_mpa"] = 480.
+    elif tamper == "dropped-check":
+        p["checks"].pop()
+    elif tamper == "missing-schema":
+        del p["schema"]
+    elif tamper == "unknown-schema":
+        p["schema"] = "unknown"
+    elif tamper == "missing-payload":
+        del civil["roof_purlin_check"]
+    elif tamper == "grid-bay":
+        p["grid_reference"]["x_bay_spans_m"][0] /= 2
+    elif tamper == "wind-reference":
+        p["wind_reference_kn_m2"] = 1.2
+    elif tamper == "column-width":
+        geometry["ancillary_geometry"]["columns"][0]["section_width_m"] += 0.1
+    elif tamper == "drawn-axis":
+        props = geometry["ancillary_geometry"]["roof_planes"][0]["properties"]
+        props["structure_layout"]["members"][0]["axis_mm"][0][0] += 100
+    else:
+        del civil["roof_purlin_check_version"]
+    with pytest.raises(ValueError, match="ROOF_PURLIN_CHECK"):
+        verify_roof_purlin_check(civil, geometry)
+    report = StructuralCalcGenerator()
+    with pytest.raises(StructuralCalculationEvidenceError, match="ROOF_PURLIN_CHECK"):
+        report._append_civil_v2_summary([], report._build_styles(), civil, architecture_geometry=geometry)
+
+
+def test_purlin_replay_distinguishes_old_grid_records_from_missing_member_evidence():
+    from reportlab.platypus import SimpleDocTemplate
+
+    from app.services.calculators.civil_v2.cz_purlin_dsm import check_cz_purlin_dsm_and_ec3
+    from app.services.calculators.roof_draft_design import verify_roof_purlin_check
+    from app.services.generators.structural_calc_generator import StructuralCalcGenerator
+
+    data, civil = _make_v2_input()
+    geometry = data.spec_json["architecture_geometry"]
+    pending = verify_roof_purlin_check(civil, geometry)
+    assert not pending["checks"] and pending["screen_within_limits"] is None
+    assert pending["missing_evidence"] and pending["passed"] is None
+    civil.pop("roof_purlin_check_version")
+    civil["roof_purlin_check"] = check_cz_purlin_dsm_and_ec3(
+        section_name="C150x50x20x2.3", span_m=3.6, spacing_m=1.0, wind_uplift_kpa=0.84,
+    )
+    assert verify_roof_purlin_check(civil, geometry) is None
+    buf = io.BytesIO()
+    report = StructuralCalcGenerator()
+    story = []
+    report._append_civil_v2_summary(story, report._build_styles(), civil, architecture_geometry=geometry)
+    SimpleDocTemplate(buf).build(story)
+    with pymupdf.open(stream=buf.getvalue(), filetype="pdf") as doc:
+        assert "C150x50x20x2.3 @ L=3.6m" in " ".join(" ".join(page.get_text().split()) for page in doc)

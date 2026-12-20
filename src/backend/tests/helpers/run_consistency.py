@@ -882,6 +882,68 @@ async def check_run_outputs(client, headers, config, session, project, run, case
 
     check("ROOM-LOADS", loads_belong_to_this_plan)
 
+    if "roof_draft_design_basis" in geometry:
+        def roof_purlin_matches():
+            v2 = calculations["civil"]["civil_v2"]
+            purlin = v2["roof_purlin_check"]
+            assert purlin.get("schema") == "scaffold.roof_purlin_check/2"
+            assert purlin["status"] == "NEEDS_EVIDENCE" and purlin["passed"] is None
+            assert purlin["construction_release"] is False and not purlin["missing_planes"]
+            assert purlin["grid_reference"]["role"] == "informational_framing_grid_only"
+            x_axes = v2["framing"]["x_axes_m"]
+            expected_grid = round(max(b - a for a, b in zip(x_axes, x_axes[1:])), 3)
+            assert purlin["grid_reference"]["max_x_bay_m"] == pytest.approx(expected_grid)
+
+            planes = {str(plane["id"]): plane for plane in geometry["ancillary_geometry"]["roof_planes"]}
+            a7_sheets = {
+                str(sheet["roof_plane_id"]): sheet
+                for sheet in metadata["A7"]["source_data_contract"]["roof_review"]
+            }
+            scope_by_ref = {row["ref"]: row for row in review["scope"]}
+            with _pdf(files["A7"]) as a7_doc:
+                a7_pages = {page.number + 1: " ".join(page.get_text().split()) for page in a7_doc}
+            with _pdf(files["STR-CALC"]) as str_doc:
+                str_text = " ".join(" ".join(page.get_text().split()) for page in str_doc)
+            assert "Preliminary purlin screen (C150x50x20x2.3" not in str_text
+            assert f"{expected_grid:.3f} m" in str_text
+
+            checked_planes = set()
+            for row in purlin["checks"]:
+                pid = row["roof_plane_id"]
+                checked_planes.add(pid)
+                plane = planes[pid]
+                layout_members = plane["properties"]["structure_layout"]["members"]
+                rafters = [m for m in layout_members if str(m["id"]).startswith("RF-")]
+                purlins = sorted(str(m["id"]) for m in layout_members if str(m["id"]).startswith("PL-"))
+                assert row["member_ids"] == purlins and purlins
+                a0, a1 = rafters[0]["axis_mm"]
+                cross = 0 if abs(a1[0] - a0[0]) <= abs(a1[1] - a0[1]) else 1
+                rafter_us = sorted({round(float(m["axis_mm"][0][cross]), 3) for m in rafters})
+                measured_gap = round(max(b - a for a, b in zip(rafter_us, rafter_us[1:])), 3)
+                assert row["support_span_mm"] == pytest.approx(measured_gap, abs=0.01)
+                sheet = a7_sheets[pid]
+                assert row in sheet["purlin_checks"]
+                a7_text = a7_pages[sheet["frame_page"]]
+                assert row["section_name"] in a7_text and row["section_name"] in str_text
+                assert f"{row['support_span_mm']:.3f}" in a7_text and f"{row['support_span_mm']:.3f}" in str_text
+                assert f"{row['checked_length_mm']:.3f}" in a7_text and f"{row['checked_length_mm']:.3f}" in str_text
+                assert f"{row['governing_utilization']:.4f}" in a7_text and f"{row['governing_utilization']:.4f}" in str_text
+                assert f"Fy {row['material']['fy_mpa']:g}" in a7_text and f"Fy {row['material']['fy_mpa']:g}" in str_text
+                reactions = [f"{v:.3f}" for v in row["support_reactions_kn"]["0.9D-1.6Wu"]]
+                uplift, = [line for line in sheet["normal_reactions_kn"] if line[0] == row["role"].replace("_", " ")]
+                assert uplift[1] == row["section_name"] and uplift[-2:] == reactions
+                for side, value in zip(("A", "B"), reactions, strict=True):
+                    assert value in a7_pages[sheet["review_page"]] and f"{side} {value} kN" in str_text
+                assert pid in "".join(str_text.split()) and purlins[0] in str_text
+                frame_row = scope_by_ref[f"frame.{pid}"]
+                assert frame_row["status"] == "REVIEW" and frame_row["unit"] == "kg" and frame_row["amount"] is None
+                assert frame_row["quantity"] == pytest.approx(row["steel_takeoff"]["plane_total_steel_kg"])
+                assert set(purlins).issubset(set(frame_row["source_ids"]))
+            assert checked_planes == set(planes)
+            return f"{len(purlin['checks'])} purlin checks across {len(checked_planes)} roof planes match A7, STR-CALC and BOQ"
+
+        check("ROOF-PURLIN", roof_purlin_matches)
+
     session.expire_all()
     exports = await _load_export_map(session, UUID(run_id))
 

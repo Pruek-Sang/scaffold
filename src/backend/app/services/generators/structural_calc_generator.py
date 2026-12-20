@@ -172,6 +172,7 @@ class StructuralCalcGenerator(BaseGenerator):
             self._append_civil_v2_summary(
                 story, styles, resolved["civil_v2"],
                 sections=geometry.get("ancillary_geometry"),
+                architecture_geometry=geometry,
             )
         if roof_review is not None or roof_register is not None:
             story.append(PageBreak())
@@ -712,12 +713,19 @@ class StructuralCalcGenerator(BaseGenerator):
         civil_v2: dict[str, Any],
         *,
         sections: dict[str, Any] | None = None,
+        architecture_geometry: dict[str, Any] | None = None,
     ) -> None:
         """Render the Civil Level 2 multi-storey load path, per-pad ACI 318 checks, C/Z purlin, and rebar summary."""
         framing = civil_v2.get("framing") or {}
         eq = framing.get("equilibrium") or {}
         foundations = civil_v2.get("foundations") or []
-        purlin = civil_v2.get("roof_purlin_check") or {}
+        from app.services.calculators.roof_draft_design import verify_roof_purlin_check
+
+        try:
+            verified = verify_roof_purlin_check(civil_v2, architecture_geometry or {})
+        except ValueError as exc:
+            raise StructuralCalculationEvidenceError(f"STR-CALC: {exc}") from exc
+        purlin = verified or civil_v2.get("roof_purlin_check") or {}
         takeoff = (civil_v2.get("rebar_takeoff") or {}).get("summary") or {}
 
         story.append(Paragraph("6. Civil Level 2 Preliminary Design", styles["h1"]))
@@ -809,17 +817,14 @@ class StructuralCalcGenerator(BaseGenerator):
         story.append(Spacer(1, 3 * mm))
 
         if purlin:
-            story.append(
-                Paragraph(
-                    f"Preliminary purlin screen ({escape(str(purlin.get('section_name')))} @ L={purlin.get('span_m')}m): "
-                    f"Highest screened ratio = {purlin.get('governing_utilization', 0):.3f} | "
-                    f"Deflection {purlin.get('deflection', {}).get('delta_mm', 0):.2f} / {purlin.get('deflection', {}).get('limit_mm', 0):.2f} mm "
-                    f"({escape(str(purlin.get('status', 'NEEDS_EVIDENCE'))).replace('NEEDS_', 'Pending: ').replace('_', ' ')}).",
-                    styles["small"],
-                )
+            self._append_civil_v2_purlin_summary(
+                story,
+                styles,
+                purlin,
+                legacy=verified is None,
+                hdr_style=footing_hdr,
+                cell_style=footing_cell,
             )
-            for reason in purlin.get("missing_evidence", ()):
-                story.append(Paragraph(escape(str(reason)), styles["small"]))
         if takeoff:
             story.append(
                 Paragraph(
@@ -845,6 +850,147 @@ class StructuralCalcGenerator(BaseGenerator):
                     f"{length:.3f}" if length is not None else "NEEDS EVIDENCE",
                 ])
             self._append_table(story, pile_rows, [25, 25, 45, 55])
+
+    def _append_civil_v2_purlin_summary(
+        self,
+        story: list[Any],
+        styles: dict[str, ParagraphStyle],
+        purlin: dict[str, Any],
+        *,
+        legacy: bool,
+        hdr_style: ParagraphStyle,
+        cell_style: ParagraphStyle,
+    ) -> None:
+        if legacy:
+            story.append(
+                Paragraph(
+                    f"Preliminary purlin screen ({escape(str(purlin.get('section_name')))} @ L={purlin.get('span_m')}m): "
+                    f"Highest screened ratio = {purlin.get('governing_utilization', 0):.3f} | "
+                    f"Deflection {purlin.get('deflection', {}).get('delta_mm', 0):.2f} / {purlin.get('deflection', {}).get('limit_mm', 0):.2f} mm "
+                    f"({escape(str(purlin.get('status', 'NEEDS_EVIDENCE'))).replace('NEEDS_', 'Pending: ').replace('_', ' ')}).",
+                    styles["small"],
+                )
+            )
+            for reason in purlin.get("missing_evidence", ()):
+                story.append(Paragraph(escape(str(reason)), styles["small"]))
+            return
+
+        story.append(Paragraph("Roof purlin member screen (preliminary)", styles["h2"]))
+        wind = purlin["wind_reference_kn_m2"]
+        wind_label = f"{wind:g} kN/m²" if wind is not None else "unavailable"
+        story.append(Paragraph(
+            f"Main structure wind reference: {wind_label}. Roof member pressures are separate draft assumptions.",
+            styles["small"],
+        ))
+        checks = purlin["checks"]
+        if checks:
+            purlin_rows: list[list[Any]] = [[
+                Paragraph(heading, hdr_style)
+                for heading in (
+                    "Roof / Role",
+                    "Section / Steel",
+                    "Span / Length (mm)",
+                    "Utilization",
+                    "Deflection (mm)",
+                )
+            ]]
+            plane_notes: list[str] = []
+            seen_planes: set[str] = set()
+            for row in checks:
+                label = row.get("plane_label") or row["roof_plane_id"]
+                s0, s1 = row["support_stations_mm"]
+                mat = row["material"]
+                defl = row["deflection"]
+                purlin_rows.append([
+                    Paragraph(
+                        f"{escape(str(label))} / {escape(str(row['role']).replace('_', ' '))}"
+                        f"<br/>{int(row['member_count'])} axes",
+                        cell_style,
+                    ),
+                    Paragraph(
+                        f"{int(row['plies'])}x {escape(str(row['section_name']))}"
+                        f"<br/>Fy {mat['fy_mpa']:g} / Fu {mat['fu_mpa']:g} MPa",
+                        cell_style,
+                    ),
+                    Paragraph(
+                        f"Span {row['support_span_mm']:.3f} [{s0:g}, {s1:.3f}]"
+                        f"<br/>L {row['checked_length_mm']:.3f} (cant. {row['cantilever_mm']:.3f})"
+                        f"<br/>Brace {row['brace_spacing_mm']:.3f} / Trib {row['tributary_width_mm']:.1f}",
+                        cell_style,
+                    ),
+                    Paragraph(
+                        f"{row['governing_utilization']:.4f}<br/>{escape(str(row['governing_case']))}",
+                        cell_style,
+                    ),
+                    Paragraph(
+                        f"{defl['delta_mm']:.3f} / {defl['limit_mm']:.3f}<br/>({escape(str(defl['limit_ratio']))})",
+                        cell_style,
+                    ),
+                ])
+                pid = str(row["roof_plane_id"])
+                reaction_a, reaction_b = row["support_reactions_kn"]["0.9D-1.6Wu"]
+                plane_notes.append(
+                    f"{label} / {row['role'].replace('_', ' ')} / 0.9D - 1.6Wu / "
+                    f"normal reactions A {reaction_a:.3f} kN, B {reaction_b:.3f} kN"
+                )
+                if pid not in seen_planes:
+                    seen_planes.add(pid)
+                    loads = row["loads"]
+                    axis_min, axis_max = row["member_axis_length_range_mm"]
+                    takeoff_info = row["steel_takeoff"]
+                    src = row["source"]
+                    axes_str = ", ".join(str(mid) for mid in row["member_ids"])
+                    plane_notes.extend([
+                        f"Roof {label} [{pid}] ({row['roof_family']}, slope {row['slope_deg']:g} deg) | "
+                        f"Source {str(src['design_checksum'])[:16]}",
+                        f"Axes ({len(row['member_ids'])}, counted once across load checks): {axes_str}",
+                        f"Axis L: {axis_min:.3f}..{axis_max:.3f} mm | "
+                        f"Steel: purlins {takeoff_info['purlin_group_steel_kg']:.3f} kg / "
+                        f"plane {takeoff_info['plane_total_steel_kg']:.3f} kg | "
+                        f"Loads: D {loads['dead_kpa']:.2f}, Lr {loads['live_kpa']:.2f}, "
+                        f"W +{loads['wind_down_kpa']:.2f}/-{loads['wind_uplift_kpa']:.2f} kPa ({loads['load_source']})",
+                    ])
+            t_purlin = Table(
+                purlin_rows,
+                colWidths=[width * mm for width in (34, 34, 48, 30, 28)],
+                repeatRows=1,
+                hAlign="LEFT",
+            )
+            t_purlin.setStyle(self._table_style(row_count=len(purlin_rows), compact=True))
+            story.append(t_purlin)
+            story.append(Spacer(1, 2 * mm))
+            for note in plane_notes:
+                story.append(Paragraph(escape(note), styles["small"]))
+
+        missing_planes = purlin["missing_planes"]
+        for missing in missing_planes:
+            label = missing.get("plane_label") or missing.get("roof_plane_id") or "roof"
+            story.append(
+                Paragraph(
+                    escape(
+                        f"Roof purlin source pending: {label} [{missing.get('roof_plane_id', '')}] "
+                        f"({missing.get('roof_family', 'unknown')}) — {missing.get('reason', '')}"
+                    ),
+                    styles["small"],
+                )
+            )
+        if not checks and not missing_planes:
+            story.append(
+                Paragraph(
+                    "Roof purlin member screen: Pending evidence — no verified roof framing member source in frozen geometry.",
+                    styles["small"],
+                )
+            )
+
+        grid = purlin["grid_reference"]
+        bays = [
+            f"max {axis.upper()} bay = {grid[f'max_{axis}_bay_m']:.3f} m"
+            for axis in ("x", "y") if grid[f"max_{axis}_bay_m"] is not None
+        ]
+        if bays:
+            story.append(Paragraph("Column grid for reference only. " + ", ".join(bays), styles["small"]))
+        for reason in purlin["missing_evidence"]:
+            story.append(Paragraph(escape(str(reason)), styles["small"]))
 
     def _append_civil_v2_member_schedule(
         self,

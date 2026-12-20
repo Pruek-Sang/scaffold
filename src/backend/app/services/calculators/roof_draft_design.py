@@ -22,6 +22,18 @@ from app.services.calculators.civil_v2.cz_purlin_dsm import PURLIN_CATALOG, chec
 KEY = "roof_draft_design_basis"
 PROPERTY = "draft_design"
 SCHEMA = "scaffold.roof_draft_design/1"
+ROOF_PURLIN_CHECK_SCHEMA = "scaffold.roof_purlin_check/2"
+STEEL_E_MPA = 203_000.0
+PURLIN_CHECK_UNITS: dict[str, str] = {
+    "length": "mm",
+    "span": "mm",
+    "deflection": "mm",
+    "stress": "MPa",
+    "pressure": "kPa",
+    "reaction": "kN",
+    "angle": "deg",
+    "grid": "m",
+}
 NOTE = "PRELIMINARY DRAFT - ENGINEER REVIEW REQUIRED"
 
 # Stated assumptions of the draft. None of them is a survey, a product approval or a code clause.
@@ -58,11 +70,11 @@ def _digest(value: object) -> str:
 
 
 @lru_cache(maxsize=512)
-def _capacity(section: str, unbraced_mm: float) -> tuple[float, float, float]:
+def _capacity(section: str, unbraced_mm: float, fy_mpa: float, fu_mpa: float) -> tuple[float, float, float]:
     """Return gravity moment, uplift moment (kN.m) and shear (kN) of one channel."""
     row = check_cz_purlin_dsm_and_ec3(
         section_name=section, span_m=unbraced_mm / 1000, spacing_m=1.0, roof_slope_deg=0.0, continuous_spans=1,
-        sag_rod_count=0, fy_mpa=BASIS["fy_mpa"], fu_mpa=BASIS["fu_mpa"])["capacities"]
+        sag_rod_count=0, fy_mpa=fy_mpa, fu_mpa=fu_mpa, e_mpa=STEEL_E_MPA)["capacities"]
     return (min(row["phi_mn_dsm_gravity_knm"], row["mc_rd_ec3_ewm_knm"]), row["phi_mn_dsm_uplift_knm"],
             row["phi_vn_kn"])
 
@@ -128,7 +140,7 @@ def _check(role: str, section: str, plies: int, length: float, supports: tuple[f
                                 1.05 * tip_dead + 1.275 * tip_live + 1.6 * tip_down),
         "0.9D-1.6Wu": (0.9 * stabilizing - 1.6 * up, 0.9 * tip_dead - 1.6 * tip_up),
     }
-    gravity_capacity, uplift, shear = _capacity(section, brace)
+    gravity_capacity, uplift, shear = _capacity(section, brace, BASIS["fy_mpa"], BASIS["fu_mpa"])
     utilization, reactions = {}, {}
     for name, (line, tip) in cases.items():
         row = _beam(length, supports, line, tip * 1000)
@@ -139,7 +151,7 @@ def _check(role: str, section: str, plies: int, length: float, supports: tuple[f
         utilization[name] = round(math.hypot(bending, cut), 4)
         reactions[name] = [round(row["left_n"] / 1000, 3), round(row["right_n"] / 1000, 3)]
     service = _beam(length, supports, dead + live, (tip_dead + tip_live) * 1000)
-    deflection = service["sag"] / (203_000.0 * plies * item.ix_mm4)
+    deflection = service["sag"] / (STEEL_E_MPA * plies * item.ix_mm4)
     limit = (supports[1] - supports[0]) / BASIS["deflection_ratio"]
     return {"role": role, "section": section, "plies": plies, "length_mm": round(length, 3),
             "support_stations_mm": [round(value, 3) for value in supports], "tributary_width_mm": round(width, 3),
@@ -380,7 +392,7 @@ def _line_beam(role: str, section: str, plies: int, span: float, line: dict[str,
     """Check a level beam under a factored line load in kN/m taken from the rafter reactions."""
     item = PURLIN_CATALOG[section]
     own = plies * item.weight_kg_m * 9.80665e-3
-    gravity, uplift, shear = _capacity(section, max(brace, 300.0))
+    gravity, uplift, shear = _capacity(section, max(brace, 300.0), BASIS["fy_mpa"], BASIS["fu_mpa"])
     utilization = {}
     for case, value in line.items():
         total = value + (1.4 if value > 0 else 0.9) * own
@@ -389,7 +401,7 @@ def _line_beam(role: str, section: str, plies: int, span: float, line: dict[str,
         utilization[case] = round(math.hypot(moment / (plies * strong), cut / (plies * shear)), 4)
     # The service load is bounded by the factored gravity load divided by its smaller factor.
     service = line["1.4D+1.7Lr"] / 1.4 + own
-    deflection = 5 * service * span ** 4 / (384 * 203_000.0 * plies * item.ix_mm4)
+    deflection = 5 * service * span ** 4 / (384 * STEEL_E_MPA * plies * item.ix_mm4)
     limit = span / BASIS["deflection_ratio"]
     return {"role": role, "section": section, "plies": plies, "length_mm": round(span, 3),
             "support_stations_mm": [0.0, round(span, 3)], "brace_spacing_mm": round(brace, 3),
@@ -692,3 +704,146 @@ def without_verified_draft_design(snapshot: dict[str, Any]) -> dict[str, Any]:
     if with_draft_design(source, basis["roof_plane_ids"]) != snapshot:
         raise ValueError("The frozen roof draft design differs from its source")
     return source
+
+
+def _purlin_rows(plane: dict[str, Any], design: dict[str, Any]) -> list[dict[str, Any]]:
+    """Project the rebuilt draft checks. A verge and an interior span share physical steel."""
+    pid = str(plane["id"])
+    solved = plane["properties"]["solved_geometry"]
+    basis = design["basis"]
+    members = design["members"]
+    cross = 0 if design["fall_axis"] == "y" else 1
+    positions = sorted({m["axis_mm"][0][cross] for m in members
+                        if m["role"] in {"rafter", "canopy_rafter", "canopy_side_rafter"}})
+    if len(positions) < 2:
+        raise ValueError(f"ROOF_PURLIN_CHECK:{pid}: missing rafter supports")
+    gap = max(b - a for a, b in zip(positions, positions[1:]))
+    limits = [point[cross] for point in solved["boundary_mm"]]
+    verge = max(positions[0] - min(limits), max(limits) - positions[-1], 0.)
+    rows = []
+    for check in design["checks"]:
+        role = check["role"]
+        if role not in {"purlin", "purlin_verge", "canopy_purlin"}:
+            continue
+        group = "purlin" if role == "purlin_verge" else role
+        axes = [m for m in members if m["role"] == group]
+        section, plies = check["section"], check["plies"]
+        if not axes or any((m["section"], m["plies"]) != (section, plies) for m in axes):
+            raise ValueError(f"ROOF_PURLIN_CHECK:{pid}:{role}: member section mismatch")
+        lengths = [m["length_mm"] for m in axes]
+        start, end = check["support_stations_mm"]
+        span = round(end - start, 3)
+        overhang = round(max(start, check["length_mm"] - end), 3)
+        # The draft records stations in mm to three decimals.
+        expected_tail = verge if role == "purlin_verge" else 0.
+        if abs(span - gap) > 0.0011 or abs(overhang - expected_tail) > 0.0011:
+            raise ValueError(f"ROOF_PURLIN_CHECK:{pid}:{role}: support geometry mismatch")
+        governing = max(check["utilization"], key=check["utilization"].__getitem__)
+        rows.append({
+            "roof_plane_id": pid, "role": role, "plane_label": plane.get("plane_label"),
+            "roof_family": solved["roof_family"], "slope_deg": solved["inputs"]["slope_deg"],
+            "member_ids": sorted(m["id"] for m in axes), "member_count": len(axes),
+            "member_axis_length_range_mm": [min(lengths), max(lengths)],
+            "section_name": section, "plies": plies,
+            "material": {"steel": basis["steel"], "fy_mpa": basis["fy_mpa"],
+                         "fu_mpa": basis["fu_mpa"], "e_mpa": STEEL_E_MPA},
+            "loads": {k: basis[k] for k in (
+                "dead_kpa", "live_kpa", "wind_down_kpa", "wind_uplift_kpa", "load_source"
+            )},
+            "checked_length_mm": check["length_mm"], "support_stations_mm": check["support_stations_mm"],
+            "support_span_mm": span, "cantilever_mm": overhang,
+            "brace_spacing_mm": check["brace_spacing_mm"], "tributary_width_mm": check["tributary_width_mm"],
+            "governing_case": governing, "governing_utilization": check["utilization"][governing],
+            "utilizations": check["utilization"], "support_reactions_kn": check["support_reactions_kn"],
+            "deflection": {"delta_mm": check["deflection_mm"], "limit_mm": check["deflection_limit_mm"],
+                           "limit_ratio": f"L/{basis['deflection_ratio']:g}"},
+            "passes": check["passes"],
+            "steel_takeoff": {
+                "purlin_group_steel_kg": round(math.fsum(lengths) * plies * PURLIN_CATALOG[section].weight_kg_m / 1000, 3),
+                "plane_total_steel_kg": design["steel_kg"],
+            },
+            "source": {"design_checksum": design["checksum"], "roof_geometry_sha256": design["roof_geometry_sha256"]},
+        })
+    if not rows:
+        raise ValueError(f"ROOF_PURLIN_CHECK:{pid}: no purlin checks in draft")
+    return rows
+
+
+def build_roof_purlin_check(civil: dict[str, Any], geometry: dict[str, Any]) -> dict[str, Any]:
+    """Use the same roof members as A7. Column bays are reference dimensions only."""
+    grid: dict[str, Any] = {"role": "informational_framing_grid_only"}
+    for axis in ("x", "y"):
+        stations = civil["framing"][f"{axis}_axes_m"]
+        spans = [round(b - a, 4) for a, b in zip(stations, stations[1:])]
+        grid[f"{axis}_bay_spans_m"] = spans
+        grid[f"max_{axis}_bay_m"] = max(spans, default=None)
+    planes = (geometry.get("ancillary_geometry") or {}).get("roof_planes") or []
+    basis = geometry.get(KEY) or {}
+    if KEY in geometry and (basis.get("schema") != SCHEMA
+                            or basis.get("roof_plane_ids") != sorted(str(p["id"]) for p in planes)):
+        raise ValueError("ROOF_PURLIN_CHECK: roof inventory differs from its design basis")
+    unresolved = basis.get("unresolved") or {}
+    columns = source_columns(geometry) if basis else []
+    checks: list[dict[str, Any]] = []
+    missing: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for plane in sorted(planes, key=lambda p: str(p.get("id") or "")):
+        pid = str(plane.get("id") or "")
+        if not pid or pid in seen:
+            raise ValueError("ROOF_PURLIN_CHECK: missing or duplicate roof id")
+        seen.add(pid)
+        design = read_draft_design(plane)
+        solved = (plane.get("properties") or {}).get("solved_geometry") or {}
+        if design is None:
+            if basis and pid not in unresolved:
+                raise ValueError(f"ROOF_PURLIN_CHECK:{pid}: missing frozen design")
+            missing.append({"roof_plane_id": pid, "plane_label": plane.get("plane_label"),
+                            "roof_family": solved.get("roof_family"),
+                            "reason": unresolved.get(pid) or "No verified purlin member design on this plane."})
+        else:
+            if not basis or pid in unresolved or design["columns"] != _plane_columns(solved, columns):
+                raise ValueError(f"ROOF_PURLIN_CHECK:{pid}: unbound design or changed supports")
+            checks.extend(_purlin_rows(plane, design))
+    selection = civil["profile"]["roof_purlin_defaults"]
+    requested = selection["section_name"] if selection.get("source_status") == "user_specified" else None
+    conflicts = sorted({row["roof_plane_id"] for row in checks if requested and row["section_name"] != requested})
+    notes = [
+        "Roof surface pressures are draft assumptions. Site wind, restraint and anchorage require review.",
+        "Confirm steel grades, connections and load transfer to supports before construction.",
+    ]
+    if conflicts:
+        notes.append(f"Requested section {requested} differs from the drawn members on {', '.join(conflicts)}.")
+    elif requested and not checks:
+        notes.append(f"Requested section {requested} has no verified member layout.")
+    return {
+        "schema": ROOF_PURLIN_CHECK_SCHEMA, "units": dict(PURLIN_CHECK_UNITS),
+        "status": "NEEDS_EVIDENCE", "passed": None, "construction_release": False,
+        "requested_section": requested, "section_conflict_planes": conflicts,
+        "screen_within_limits": all(row["passes"] for row in checks) if checks and not missing and not conflicts else None,
+        "checks": checks, "missing_planes": missing, "grid_reference": grid,
+        "wind_reference_kn_m2": civil["load_combinations_v2"]["wind_reference_kn_m2"],
+        "missing_evidence": notes,
+    }
+
+
+def verify_roof_purlin_check(civil: dict[str, Any], geometry: dict[str, Any]) -> dict[str, Any] | None:
+    """Only a known pre-member record can use the legacy presentation."""
+    check = civil.get("roof_purlin_check")
+    if "roof_purlin_check_version" not in civil:
+        legacy_keys = {"section_name", "span_m", "governing_utilization", "deflection", "fy_mpa", "capacities"}
+        if "roof_purlin_check" not in civil:
+            return None
+        if (isinstance(check, dict) and legacy_keys <= check.keys()
+                and not {"schema", "checks", "grid_reference", "missing_planes"}.intersection(check)):
+            return None
+        raise ValueError("ROOF_PURLIN_CHECK: unrecognised legacy record")
+    if (civil["roof_purlin_check_version"] != 2 or not isinstance(check, dict)
+            or check.get("schema") != ROOF_PURLIN_CHECK_SCHEMA):
+        raise ValueError("ROOF_PURLIN_CHECK: missing or unsupported member record")
+    try:
+        expected = build_roof_purlin_check(civil, geometry)
+        if _digest(check) != _digest(expected):
+            raise ValueError("record differs from the frozen geometry, grid or wind reference")
+    except (KeyError, TypeError, ValueError, IndexError, AttributeError) as exc:
+        raise ValueError(f"ROOF_PURLIN_CHECK: {exc}") from exc
+    return expected

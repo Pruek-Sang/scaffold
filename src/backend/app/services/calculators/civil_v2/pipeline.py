@@ -20,7 +20,6 @@ from copy import deepcopy
 from typing import Any
 
 from app.services.calculators.civil_v2.combined_footing import design_combined_footing_aci318
-from app.services.calculators.civil_v2.cz_purlin_dsm import check_cz_purlin_dsm_and_ec3
 from app.services.calculators.civil_v2.footing_aci318 import (
     design_isolated_footing_aci318,
     detect_overlapping_isolated_pads,
@@ -282,22 +281,6 @@ def run_civil_v2_pipeline(
                 column_section_m=col_b, profile=profile, column_evals=column_evals,
             )
 
-    # ── Cold-formed C/Z Roof Purlin check ─────────────────────────────────
-    purlin_cfg = profile["roof_purlin_defaults"]
-    # Max X bay span from framing as purlin span (capped to typical 4.5 m rafter spacing)
-    x_spans = [b - a for a, b in zip(framing["x_axes_m"], framing["x_axes_m"][1:])]
-    purlin_span = min(4.5, max(x_spans)) if x_spans else 4.0
-    purlin_check = check_cz_purlin_dsm_and_ec3(
-        section_name=str(purlin_cfg["section_name"]),
-        span_m=round(purlin_span, 3),
-        spacing_m=float(purlin_cfg["purlin_spacing_m"]),
-        wind_uplift_kpa=float(roof_wind_pressure_kn_m2 or 0.60) * 1.4,
-        fy_mpa=float(purlin_cfg["fy_mpa"]),
-        fu_mpa=float(purlin_cfg["fu_mpa"]),
-        e_mpa=float(purlin_cfg["e_mpa"]),
-        deflection_limit_ratio=float(purlin_cfg["deflection_limit_ratio"]),
-    )
-
     # ── Canonical Rebar & Net Concrete Takeoff ────────────────────────────
     if "reinforcement_details" in civil_spec:
         from .rc_slab_and_beam import bind_reinforcement_details
@@ -362,12 +345,16 @@ def run_civil_v2_pipeline(
             "PRELIMINARY" if any(f["foundation_type"] == "combined" for f in foundations)
             else "NEEDS_EVIDENCE" if fnd_mode == "combined" else "NOT_REQUESTED"
         ),
-        "roof_purlin_check": purlin_check,
         "rebar_takeoff": takeoff,
     }
     if "support_transfer" in framing:
         payload["load_path_scope"]["support_transfer"] = framing["support_transfer"]["status"]
         payload["framing"]["support_transfer"] = framing["support_transfer"]
+    # roof_draft_design imports the Civil V2 section catalogue during package startup.
+    from app.services.calculators.roof_draft_design import build_roof_purlin_check
+
+    payload["roof_purlin_check_version"] = 2
+    payload["roof_purlin_check"] = build_roof_purlin_check(payload, updated_geometry)
     encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str).encode("utf-8")
     payload["bundle_hash"] = hashlib.sha256(encoded).hexdigest()
 

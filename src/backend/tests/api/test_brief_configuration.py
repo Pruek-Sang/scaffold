@@ -1024,19 +1024,54 @@ async def _frame_readback(
         altered["ancillary_geometry"]["roof_planes"][0]["properties"]["draft_design"]["basis"]["wind_uplift_kpa"] = 0
         with pytest.raises(ValueError):
             without_verified_eave_drainage(altered)
-        if case == "muji-right":
-            purlin = results["civil"]["civil_v2"]["roof_purlin_check"]
-            gable_plane = next(plane for plane in frozen["ancillary_geometry"]["roof_planes"]
-                               if plane["plane_label"] == "R1")
-            by_key = {(row["roof_plane_id"], row["role"]): row for row in purlin.get("checks", [])}
-            axes = [m["axis_mm"] for m in gable_plane["properties"]["structure_layout"]["members"]
-                    if m["id"].startswith("RF-")]
-            cross = 0 if axes[0][0][0] == axes[0][1][0] else 1
-            stations = sorted({axis[0][cross] for axis in axes})
-            gap = max(b - a for a, b in zip(stations, stations[1:]))
-            main = by_key.get((gable_plane["id"], "purlin"))
-            actual_mm = main["support_span_mm"] if main else purlin["span_m"] * 1000
-            assert actual_mm == pytest.approx(gap, abs=0.001), (case, "gable support span (mm)", actual_mm, gap)
+        purlin = results["civil"]["civil_v2"]["roof_purlin_check"]
+        by_plane = {plane["plane_label"]: plane for plane in frozen["ancillary_geometry"]["roof_planes"]}
+        gable_plane = by_plane["R1"]
+        canopy_plane = by_plane["R2-CARPORT"]
+        by_key = {(row["roof_plane_id"], row["role"]): row for row in purlin.get("checks", [])}
+        # Measure the drawn rafters before checking any new field. On the old pipeline
+        # this compares the actual 3.6 m grid result to the physical support spacing.
+        axes = [m["axis_mm"] for m in gable_plane["properties"]["structure_layout"]["members"]
+                if m["id"].startswith("RF-")]
+        cross = 0 if axes[0][0][0] == axes[0][1][0] else 1
+        stations = sorted({axis[0][cross] for axis in axes})
+        gap = max(b - a for a, b in zip(stations, stations[1:]))
+        main = by_key.get((gable_plane["id"], "purlin"))
+        actual_mm = main["support_span_mm"] if main else purlin["span_m"] * 1000
+        assert actual_mm == pytest.approx(gap, abs=0.001), (case, "gable support span (mm)", actual_mm, gap)
+        assert purlin.get("schema") == "scaffold.roof_purlin_check/2"
+        assert purlin["status"] == "NEEDS_EVIDENCE" and purlin["passed"] is None
+        assert purlin["construction_release"] is False and not purlin["missing_planes"]
+        assert purlin["grid_reference"]["role"] == "informational_framing_grid_only"
+        assert set(by_key) == {
+            (gable_plane["id"], "purlin"),
+            (gable_plane["id"], "purlin_verge"),
+            (canopy_plane["id"], "canopy_purlin"),
+        }
+        gable_row = by_key[(gable_plane["id"], "purlin")]
+        verge_row = by_key[(gable_plane["id"], "purlin_verge")]
+        canopy_row = by_key[(canopy_plane["id"], "canopy_purlin")]
+        gable_design = gable_plane["properties"]["draft_design"]
+        gable_design_purlin = next(c for c in gable_design["checks"] if c["role"] == "purlin")
+        assert gable_row["section_name"] == gable_design_purlin["section"]
+        assert gable_row["material"]["fy_mpa"] == gable_design["basis"]["fy_mpa"]
+        assert gable_row["support_span_mm"] != pytest.approx(purlin["grid_reference"]["max_x_bay_m"] * 1000.0)
+        assert verge_row["checked_length_mm"] > verge_row["support_span_mm"]
+        assert verge_row["cantilever_mm"] > 0
+        assert canopy_row["support_span_mm"] != pytest.approx(gable_row["support_span_mm"])
+
+        from app.services.calculators.roof_draft_design import verify_roof_purlin_check
+
+        civil = results["civil"]["civil_v2"]
+        assert verify_roof_purlin_check(civil, frozen) == purlin
+        assert gable_row["section_name"] == canopy_row["section_name"]
+        # A valid identifier from the other plane must fail even for identical sections.
+        for field in ("roof_plane_id", "member_ids"):
+            changed = deepcopy(purlin)
+            main_row = next(row for row in changed["checks"] if row["role"] == "purlin")
+            main_row[field] = canopy_row[field]
+            with pytest.raises(ValueError, match="ROOF_PURLIN_CHECK"):
+                verify_roof_purlin_check({**civil, "roof_purlin_check": changed}, frozen)
 
 
 def test_muji_dimensions_are_limited_by_program_and_site() -> None:

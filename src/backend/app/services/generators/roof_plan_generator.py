@@ -320,17 +320,29 @@ class RoofPlanGenerator(BaseGenerator):
         spec = input_data.spec_json
         if spec.get("roof_review_version") == 1:
             from app.services.calculators import hip_roof_frame
+            from app.services.calculators.roof_draft_design import verify_roof_purlin_check
             from app.services.calculators.roof_drainage_draft import without_verified_eave_drainage
 
             frozen_geometry = spec["architecture_geometry"]
             without_verified_eave_drainage(frozen_geometry)
+            civil_v2 = (input_data.calc_results.get("civil") or {}).get("civil_v2")
+            verified_purlin = verify_roof_purlin_check(civil_v2, frozen_geometry) if civil_v2 is not None else None
             sheets = []
             for source_roof in frozen_geometry["ancillary_geometry"]["roof_planes"]:
                 design = source_roof["properties"].get("draft_design")
+                plane_purlins: list[dict[str, Any]] = []
                 if spec.get("hip_roof_framing"):
                     design = hip_roof_frame.read(spec)
+                elif design and verified_purlin is not None:
+                    plane_purlins = [row for row in verified_purlin["checks"]
+                                     if row["roof_plane_id"] == str(source_roof["id"])]
                 if design:
-                    sheets.append(self._draw_frame_review(c, page_size, audit_tag, input_data, source_roof, design))
+                    sheets.append(
+                        self._draw_frame_review(
+                            c, page_size, audit_tag, input_data, source_roof, design,
+                            purlin_checks=plane_purlins,
+                        )
+                    )
             if sheets:
                 source_data_contract["roof_review"] = sheets
         page_count = c.getPageNumber()
@@ -358,6 +370,7 @@ class RoofPlanGenerator(BaseGenerator):
     def _draw_frame_review(
         self, c: pdf_canvas.Canvas, page_size: tuple[float, float], audit_tag: str,
         data: GeneratorInput, roof: dict[str, Any], frame: dict[str, Any],
+        *, purlin_checks: Sequence[dict[str, Any]] = (),
     ) -> dict[str, Any]:
         from collections import defaultdict
 
@@ -459,6 +472,13 @@ class RoofPlanGenerator(BaseGenerator):
             notes.append("Face / rafter spacing in plan / purlin pitch on slope")
             for face in frame["faces"]:
                 notes.append(f'{face["face"]}   /   {face["spacing_mm"]:.1f} mm   /   {face["pitch_mm"]:.1f} mm')
+        for pchk in purlin_checks:
+            notes.append(
+                f'{pchk["role"].replace("_", " ")}  /  {pchk["section_name"]} '
+                f'Fy {pchk["material"]["fy_mpa"]:g} MPa  /  '
+                f'span {pchk["support_span_mm"]:.3f} / L {pchk["checked_length_mm"]:.3f} mm  /  '
+                f'u {pchk["governing_utilization"]:.4f}'
+            )
         notes.extend([f'Screened members  /  max ratio {use:.3f}',
                       "Check section strength and deflection" if not all(r["passes"] for r in frame["checks"])
                       else "Section screen only", f'Assumed uplift {basis["wind_uplift_kpa"]:.2f} kPa'])
@@ -540,9 +560,12 @@ class RoofPlanGenerator(BaseGenerator):
                    "Inlet capacity excludes downstream limits. Verify local rain, overflow and receiving drain."],
             typo=typo, min_y=py,
         )
-        return {"roof_plane_id": roof["id"], "sha256": digest, "scale": scale, "frame_page": plan_page,
-                "review_page": c.getPageNumber(), "runoff_lpm": rain, "normal_reactions_kn": uplift,
-                "support_notes": seat_notes}
+        return {
+            "roof_plane_id": roof["id"], "sha256": digest, "scale": scale, "frame_page": plan_page,
+            "review_page": c.getPageNumber(), "runoff_lpm": rain, "normal_reactions_kn": uplift,
+            "support_notes": seat_notes,
+            **({"purlin_checks": list(purlin_checks)} if purlin_checks else {}),
+        }
 
     def _draw_storey_coverage_page(
         self, c: pdf_canvas.Canvas, page_size: tuple[float, float],
