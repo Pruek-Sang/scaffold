@@ -25,7 +25,7 @@ trap 'kill "${pids[@]}" 2>/dev/null || true' EXIT
 
 cd src/frontend
 npm ci --no-audit --fund=false
-npx playwright install --with-deps --only-shell chromium
+bash ../../scratch/ci/github/chromium.sh
 export LIVE_API_URL=http://127.0.0.1:8000 PLAYWRIGHT_BASE_URL=http://127.0.0.1:3210
 VITE_SCAFFOLD_API_BASE_URL="$LIVE_API_URL" npm run build
 npx vite preview --host 127.0.0.1 --port 3210 --strictPort > "$RUNNER_TEMP/journey-web.log" 2>&1 &
