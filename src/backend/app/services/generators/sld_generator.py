@@ -259,15 +259,15 @@ class SLDGenerator(BaseGenerator):
     @staticmethod
     def _bay_width(c: pdf_canvas.Canvas, circuit: ElectricalCircuitModel) -> float:
         def width(value: str, bold: bool = False) -> float:
-            return c.stringWidth(value, get_pdf_font_name(bold=bold), SLD_TEXT_SIZE_PT)
+            return float(c.stringWidth(value, get_pdf_font_name(bold=bold), SLD_TEXT_SIZE_PT))
 
-        return max(
+        return float(max(
             24 * mm,
             2 * width(circuit.circuit_id, True) + 5 * mm,
             width(f"LOAD {circuit.circuit_id}", True) + 5 * mm,
             width(LOAD_CLASS_THAI[circuit.load_class]) + 5 * mm,
             width(f"{circuit.load_va:g} VA") + 3 * mm,
-        )
+        ))
 
     def _row_capacity(self, c: pdf_canvas.Canvas, topology: ElectricalTopologyModel,
                           w: float, h: float) -> int:
@@ -315,6 +315,11 @@ class SLDGenerator(BaseGenerator):
         c.setFont(get_pdf_font_name(), SLD_TEXT_SIZE_PT)
         c.drawRightString(w - 18 * mm, h - 31 * mm,
                           f"แผนภาพเส้นเดียว     /     {topology.panel_id}     /     {sheet_index} of {sheet_count}")
+        if sheet_index > 1:
+            c.setFont(get_pdf_font_name(bold=True), 12)
+            c.drawString(24 * mm, h - 30 * mm, f"MAIN BUSBAR    /    PANEL {topology.panel_id} BUS    /    {topology.voltage_label}")
+            c.setFont(get_pdf_font_name(), SLD_TEXT_SIZE_PT)
+            c.drawString(24 * mm, h - 38 * mm, "วงจรต่อเนื่องจากแผ่นก่อนหน้า    /    ดูอุปกรณ์ต้นทางที่ E-SLD-1")
         size = len(topology.circuits)
         row_count = 2 if size > row_capacity else 1
         for row, row_box in enumerate(self._row_boxes(frame, row_count)):
@@ -506,8 +511,8 @@ class SLDGenerator(BaseGenerator):
                 positions[f"RCD-{circuit.circuit_id}"] = (axis, bus - 22 * mm)
             positions[f"LOAD-{circuit.circuit_id}"] = (axis, y + 79 * mm)
         solar = [device.device_id for device in topology.devices if device.device_id.startswith("PV-")]
-        for i, key in enumerate(reversed(solar)):
-            positions[key] = (x + bw - (23 + i * 22) * mm, bus + 25 * mm)
+        for i, solar_id in enumerate(reversed(solar)):
+            positions[solar_id] = (x + bw - (23 + i * 22) * mm, bus + 25 * mm)
         if ids != positions.keys():
             raise ValueError(f"SLD device inventory differs: {sorted(ids ^ positions.keys())}")
         scales = {}
@@ -518,7 +523,7 @@ class SLDGenerator(BaseGenerator):
 
     @staticmethod
     def _bay_pitch(box: tuple[float, float, float, float], count: int) -> float:
-        return (box[2] - 56 * mm) / max(1, count)
+        return float((box[2] - 56 * mm) / max(1, count))
 
     @staticmethod
     def _draw_polyline(c: pdf_canvas.Canvas, points: list[tuple[float, float]], *, dashed: bool = False) -> None:

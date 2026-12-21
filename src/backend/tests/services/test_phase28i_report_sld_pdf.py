@@ -190,7 +190,7 @@ async def test_long_source_summary_is_paginated_without_truncation(actual_sld):
     from app.services.generators.sld_generator import SLDGenerator
     _source, _pdf, topology = actual_sld
     before = topology.to_payload()
-    long_bar = " ".join([str(topology.grounding['earth_bar'])] * 500)
+    long_bar = " ".join([str(topology.grounding['earth_bar'])] * 1200)
     variant = replace(topology, grounding={**topology.grounding, "earth_bar": long_bar})
     expected = expected_sld_summary_notes(variant)
     assert variant.summary_note_messages == expected and topology.to_payload() == before
@@ -278,7 +278,9 @@ async def test_sld_pdf_reader_rejects_altered_actual_output(actual_sld, corrupti
 
 
 @pytest.mark.parametrize("phase_count", [1, 3])
-async def test_sld_title_block_keeps_full_project_code_and_unique_sheet_numbers(phase_count, tmp_path):
+async def test_sld_title_block_keeps_full_project_code_and_unique_sheet_numbers(phase_count, tmp_path, monkeypatch):
+    # Larger paper fits more rows. Force a schedule break for both panel fixtures.
+    monkeypatch.setattr("app.services.generators.sld_generator.MAX_SCHEDULE_CIRCUITS_PER_PAGE", 8)
     project_code = "L2ALL-1795947681-" + "W" * 33
     assert len(project_code) == 50
     source = await recompute_panel_input(phase_count)

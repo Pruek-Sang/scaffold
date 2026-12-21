@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 from math import dist
+import os
+from pathlib import Path
 from uuid import uuid4
 
 import pymupdf
@@ -111,12 +113,15 @@ def _check_bays(page, circuits, index, start, end):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("phases,count,long_ids", [(1, 14, False), (3, 15, False), (1, 15, True)])
-async def test_new_project_bays_are_readable_and_follow_each_source(phases, count, long_ids):
+@pytest.mark.parametrize("phases,count,long_ids", [(1, 14, False), (3, 15, False), (1, 15, True), (3, 29, False)])
+async def test_new_project_bays_are_readable_and_follow_each_source(phases, count, long_ids, pytestconfig):
     source = _project(phases, count, long_ids)
     topology, _ = build_electrical_models(source)
     assert topology.phase_count == phases
     result = await SLDGenerator().generate(source)
+    if os.getenv("GITHUB_ACTIONS") == "true" and pytestconfig.getoption("xmlpath"):
+        folder = Path(pytestconfig.getoption("xmlpath")).resolve().parent
+        (folder / f"SLD-{phases}ph-{count}-{'long' if long_ids else 'standard'}.pdf").write_bytes(result.content)
     by_id = {c.circuit_id: c for c in topology.circuits}
     with pymupdf.open(stream=result.content, filetype="pdf") as doc:
         text = _compact(" ".join(page.get_text() for page in doc))
@@ -128,6 +133,12 @@ async def test_new_project_bays_are_readable_and_follow_each_source(phases, coun
         for page in doc:
             if "SCAFFOLD - SINGLE LINE DIAGRAM" not in page.get_text():
                 continue
+            if page.number:
+                assert "FROM ELECTRICAL PUBLIC" not in page.get_text()
+                assert f"FROM E-SLD-{page.number}" in page.get_text()
+                assert f"CONTINUED TO E-SLD-{page.number + 1}" in doc[page.number - 1].get_text()
+            else:
+                assert page.get_text().count("FROM ELECTRICAL PUBLIC") == 1
             groups = {}
             for s, r, _ in _spans(page):
                 if s in by_id:
@@ -148,7 +159,7 @@ async def test_new_project_bays_are_readable_and_follow_each_source(phases, coun
         assert len(counts) == result.metadata["diagram_row_count"]
         assert result.metadata["diagram_sheet_count"] == (len(counts) + 1) // 2
         if not long_ids:
-            assert counts == ([14] if count == 14 else [8, 7])
+            assert counts == {14: [14], 15: [8, 7], 29: [10, 10, 9]}[count]
 
 
 @pytest.mark.asyncio
