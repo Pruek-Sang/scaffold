@@ -441,7 +441,12 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                 assert wall["wall_type_code"] in sources, (case, wall["id"], sources)
                 types[wall["wall_type_code"]] += 1
             assert types == Counter(w["wall_type_code"] for w in viewer["walls"])
-            assert types == Counter(re.findall(r"IFCWALL\('[^']+',#\d+,'([^']+)'", text))
+            # MUJI also exports the parapets and gable closures as IfcWall.
+            expected_walls = Counter((w["wall_type_code"], "STANDARD") for w in scene["walls"])
+            for category, kind in (("parapet_walls", "PARAPET"), ("gable_walls", "POLYGONAL")):
+                expected_walls.update((w["name"], kind) for w in scene.get(category) or [])
+            exported = re.findall(r"IFCWALL\('[^']+',#\d+,'([^']+)',[^;\n]+,\.([A-Z]+)\.\)", text)
+            assert Counter(exported) == expected_walls
             lamps = [d for d in scene["electrical_devices"] if d["type"] == "light"]
             assert text.count("IFCLIGHTFIXTURE(") == len(lamps)
             hosts = re.findall(r"IFCPROPERTYSINGLEVALUE\('LightHostId',\$,IFCTEXT\('([^']+)'\)", text)
