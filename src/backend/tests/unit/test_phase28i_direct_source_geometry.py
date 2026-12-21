@@ -122,6 +122,17 @@ def test_fixture_hand_uses_real_door_and_never_reverses_explicit_placements(arch
                       fixture_reservations={"water_closet": reserved})
         larger, = place_sanitary_fixtures([fixture], custom, PLACEMENT_POLICY)
         assert larger["presentation"]["depth_mm"] == 760
+        from app.services.sanitary_fixture_profile import resolve_fixture_presentation
+
+        connector = larger["presentation"]["connection_reference"]
+        assert (connector["supply_above_floor_mm"], connector["supply_lateral_mm"],
+                connector["soil_from_finished_wall_mm"]) == (180, 180, 305)
+        old = dict(reserved, profile_id="SCAFFOLD-SAN-RESERVATION/2/2531SC-WT-0")
+        old.pop("connection_reference")
+        assert "connection_reference" not in resolve_fixture_presentation("water_closet", old)
+        for invalid in (None, dict(connector, supply_above_floor_mm=200), dict(connector, model="other")):
+            with pytest.raises(ValueError, match="connection reference"):
+                resolve_fixture_presentation("water_closet", dict(reserved, connection_reference=invalid))
         assert larger["source_ref"]["placement_basis"] == actual["source_ref"]["placement_basis"]
         with pytest.raises(ValueError, match="wc/2531SC-WT-0"):
             place_sanitary_fixtures([dict(fixture, presentation=dict(width_mm=500, depth_mm=700))],

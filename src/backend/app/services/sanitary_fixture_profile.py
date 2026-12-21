@@ -23,6 +23,7 @@ ALIASES = {"toilet": "water_closet", "wc": "water_closet", "basin": "lavatory",
 FIXTURE_REFERENCES: dict[str, dict[str, Any]] = {
     "water_closet": {
         "model": "2531SC-WT-0", "width_mm": 374, "depth_mm": 740, "rear_mm": 20,
+        "supply_above_floor_mm": 180, "supply_lateral_mm": 180, "soil_from_finished_wall_mm": 305,
         "price_source": "https://www.homepro.co.th/p/1098571?lang=th",
         "drawing": ("https://prod-rebuild-assets.americanstandard-apac.com/th/"
                     "American-Standard_Total-Bathroom-Collections_Catalogue_Vol.8_2023.pdf#page=62"),
@@ -43,7 +44,9 @@ def fixture_reservation(kind: str, price: Mapping[str, Any]) -> dict[str, Any] |
             or sku.get("model") not in (None, "", reference["model"])):
         return None
     width, depth = PRELIMINARY_ENVELOPES[kind]
-    return {"profile_id": "SCAFFOLD-SAN-RESERVATION/2/" + str(reference["model"]),
+    version = 3 if "supply_above_floor_mm" in reference else 2
+    return {"profile_id": f"SCAFFOLD-SAN-RESERVATION/{version}/{reference['model']}",
+            **({"connection_reference": dict(reference)} if version == 3 else {}),
             "width_mm": max(width, float(reference["width_mm"])),
             "depth_mm": max(depth, float(reference["depth_mm"]) + float(reference["rear_mm"])),
             "product": dict(reference), "status": "derived_preliminary"}
@@ -85,7 +88,14 @@ def resolve_fixture_presentation(fixture_type: str, source: Mapping[str, Any]) -
     bowl_count = values.get("bowl_count", 1)
     if isinstance(bowl_count, bool) or bowl_count != 1:
         raise ValueError("Only the single-bowl fixture profile is currently supported")
+    connection = values.get("connection_reference")
+    if profile.startswith("SCAFFOLD-SAN-RESERVATION/3/") or "connection_reference" in values:
+        expected = FIXTURE_REFERENCES.get(kind)
+        if (not expected or "supply_above_floor_mm" not in expected or connection != expected
+                or profile != f"SCAFFOLD-SAN-RESERVATION/3/{expected['model']}"):
+            raise ValueError(f"Invalid fixture connection reference for {kind}/{profile}")
     return {"width_mm": float(width), "depth_mm": float(depth), "rotation_deg": float(rotation),
+            **({"connection_reference": dict(connection)} if connection else {}),
             "profile_id": profile, "status": status, "recipe_id": RECIPE_ID,
             "bowl_count": 1, "host_status": "needs_engineer_input",
             "port_status": "source_anchor_only; physical_outlet_needs_engineer_input"}

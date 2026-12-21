@@ -923,6 +923,13 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             fixtures = scene["sanitary"]["fixtures"]
             assert {f["kind"] for f in fixtures} >= reservations.keys()
             for fixture in fixtures:
+                if fixture["kind"] == "water_closet":
+                    inlet, = [r for r in scene["sanitary"]["pipes"]
+                              if r["fixture_id"] == fixture["id"] and r["system"] == "supply"]
+                    soil, = [r for r in scene["sanitary"]["pipes"]
+                             if r["fixture_id"] == fixture["id"] and r["system"] == "soil"]
+                    assert inlet["points"][-1][2] - soil["points"][0][2] == pytest.approx(.180)
+                    assert fixture["profile"]["connection_reference"] == reservations["water_closet"]["product"]
                 ref = reservations.get(fixture["kind"])
                 if ref:
                     profile = fixture["profile"]
