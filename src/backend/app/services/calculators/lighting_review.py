@@ -28,6 +28,13 @@ SEALED: dict[str, Any] = {"code": "911401735842", "model": "Philips WT045C LED12
           "dimensions": "https://www.assets.lighting.philips.com/is/content/PhilipsLighting/fp911401735842-pss-global#page=2"}
 
 
+FOCUSED: dict[str, Any] = {
+    "code": "DR077154-06-IP65", "model": "CristalRecord Sofia IP65 4000K", "power_w": 12,
+    "flux_lm": 1200, "beam_deg": 36, "depth_mm": 79, "diameter_mm": 82, "recess_mm": 79,
+    "source": "https://www.cristalrecord.com/gb/module/producttopdf/view?id_product=24193#page=1",
+}
+
+
 def direct_lux(photometry: dict[str, Any], height_m: float, distance_xy_m: float) -> float:
     """Normalise cos^n intensity over the downward hemisphere and apply the photometric distance law."""
     flux, beam = photometry["flux_lm"], photometry["beam_deg"]
@@ -103,27 +110,47 @@ def review_lighting(geometry: dict[str, Any], electrical: dict[str, Any]) -> dic
         if reference not in TARGET_FC:
             raise ValueError(f"No horizontal lighting criterion for {kind}/{zone}")
         target_lux = TARGET_FC[reference] / .3048**2
-        emitters = []
+        fixed = False
         for lamp in lamps:
             circuit = circuits[lamp["circuit_id"]]
             body = lamp["mounting_height_source"].get("clearance_body")
             if circuit["unit_power_w"] != profile["power_w"] or (body and body["order_code"] != profile["code"]):
                 raise ValueError(f"Lighting profile mismatch for {lamp['id']}")
-            emitters.append((lamp["x_m"], lamp["y_m"], lamp["mounting_height_m"] - profile["depth_mm"] / 1000))
-        samples = [(sum(direct_lux(profile, h, math.hypot(x - u, y - v)) for u, v, h in emitters), area)
-                   for x, y, area in _samples(shape)]
-        mean = math.fsum(lux * area for lux, area in samples) / shape.area
+            fixed |= bool(body)
+        grid = list(_samples(shape))
+        trials = []
+        # Respect the fixed parking envelope. The recessed reference emits at the finished surface.
+        alternatives = [profile]
+        if not fixed and electrical.get("branch_route_version") == 2 and all(
+                d["mounting_height_source"].get("finish_id") for d in lamps):
+            alternatives.append(FOCUSED)
+        for candidate in alternatives:
+            setback = (candidate["depth_mm"] - candidate.get("recess_mm", 0)) / 1000
+            emitters = [(lamp["x_m"], lamp["y_m"], lamp["mounting_height_m"] - setback) for lamp in lamps]
+            samples = [(sum(direct_lux(candidate, h, math.hypot(x - u, y - v)) for u, v, h in emitters), area)
+                       for x, y, area in grid]
+            mean = math.fsum(lux * area for lux, area in samples) / shape.area
+            trials.append({"code": candidate["code"], "mean_lux": mean,
+                           "minimum_sample_lux": min(lux for lux, _ in samples)})
+            if mean >= target_lux:
+                break
+        # Keep every trial, including failed alternatives. Never reduce a target.
+        best = max(range(len(trials)), key=lambda i: trials[i]["mean_lux"])
+        profile = alternatives[best]
+        mean = trials[best]["mean_lux"]
+        selected_height = (profile["depth_mm"] - profile.get("recess_mm", 0)) / 1000
         results.append({
             "zone_id": zone, "floor_id": floor, "room_type": kind, "reference_type": reference,
             "device_ids": [lamp["id"] for lamp in lamps], "circuit_ids": sorted({d["circuit_id"] for d in lamps}),
-            "reference_code": profile["code"], "emitter_heights_m": [e[2] for e in emitters],
+            "reference_code": profile["code"], "trials": trials,
+            "emitter_heights_m": [d["mounting_height_m"] - selected_height for d in lamps],
             "area_m2": shape.area, "sample_count": len(samples), "target_lux": target_lux,
-            "mean_lux": mean, "minimum_sample_lux": min(lux for lux, _ in samples),
+            "mean_lux": mean, "minimum_sample_lux": trials[best]["minimum_sample_lux"],
             "status": "BELOW_TARGET" if mean < target_lux else "MEETS_SCREENING_TARGET",
         })
     return {
         "run_id": str(geometry["design_run_id"]), "schema": "scaffold.direct_floor_illuminance/1",
-        "status": "PROVISIONAL", "profiles": [DRY, SEALED], "criteria_source": GUIDE,
+        "status": "PROVISIONAL", "profiles": [DRY, SEALED, FOCUSED], "criteria_source": GUIDE,
         "method": "cosine-power approximation from full half-maximum angle, 0.5 m area-weighted floor grid",
         "distance_law": "https://cie.co.at/eilv/912", "zones": results,
         "limits": ["photometric_file", "reflections", "maintenance", "shadows", "task_lighting", "stair_treads"],

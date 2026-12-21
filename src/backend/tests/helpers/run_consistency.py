@@ -574,6 +574,10 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             net = read_eave_hydraulic_evidence(geometry)[plane["id"]]
             assert not net["passes"] and not net["shortfalls"]
             assert len(net["missing"]["receiver_ratings"]) == 6
+            assert {r["receiver_ref"] for r in net["receiver_schedule"]} == set(net["missing"]["receiver_ratings"])
+            for receiver in net["receiver_schedule"]:
+                assert receiver["status"] == "UNRATED" and receiver["terminal_run_ids"]
+                assert 0 <= receiver["required_lpm"] - receiver["design_flow_lpm"] < .001001
             with _pdf(files["A7"]) as sheet:
                 overview = sheet[0].get_text()
                 report = " ".join(" ".join(p.get_text().split()) for p in sheet)
@@ -880,8 +884,26 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                     assert cells[1] == "ไม่นับซ้ำ" and cells[5] == covered[raw["ref"]]["basis"]
                 else:
                     assert raw["status"] in {"INCLUDED", "EXCLUDED", "NOT_APPLICABLE"}
+            decisions = {r["ref"]: r for r in budget["scope_resolution"]}
+            assert len(decisions) == len(budget["scope_resolution"]) == len(review["scope"]) + len(review["pending"])
+            trace = workbook["ตรวจขอบเขตงบ"]
+            assert run_id in trace["A2"].value and trace.max_row == len(decisions) + 3
+            for key, name, quantity, unit, state, decision, basis in trace.iter_rows(min_row=4, values_only=True):
+                line = decisions.pop(key)
+                assert (name, unit, state, decision, basis) == tuple(line[k] for k in (
+                    "name", "unit", "project_state", "budget_state", "basis"))
+                assert decision in {"PROVISIONAL", "INCLUDED", "NOT_APPLICABLE", "EXCLUDED", "ZERO_AREA"}
+                if quantity is None:
+                    assert line["quantity"] is None
+                else:
+                    assert quantity == pytest.approx(line["quantity"])
+            assert not decisions
             parts = calculations["sanitary"]["route_measurements"]["accessories"]
             assert parts and not budget["unmatched"]
+            supports = calculations["sanitary"]["route_measurements"]["support_check"]
+            assert supports["support_count"] == sum(p["ref"] == "pipe_support" for p in parts)
+            assert supports["legs"] and all(0 < s["effective_spacing_m"] <= s["limit_m"] + .000002
+                                            for s in supports["legs"])
             assert scene["sanitary"]["accessories"] == budget["pipe_accessories"] == parts
             if case.startswith("hip"):
                 zone = scene["vehicle_clearance"]["pipe_accessory_review"]
@@ -1115,8 +1137,6 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                 return (device["x_m"], device["y_m"], levels[device["floor_id"]] + device["mounting_height_m"])
 
             for circuit in electrical["circuits"]:
-                if circuit["type"] not in {"lighting", "receptacle"}:
-                    continue
                 key = circuit["circuit_id"]
                 route = circuit["branch_route"]
                 assert key == route["circuit_id"] and route["ticks_per_m"] == 10000
@@ -1145,7 +1165,27 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                     assert len({d["floor_id"] for d in members.values()}) == 2
                     assert route["peak_conductors"] >= 4
                 measured[key] = {k: route[k] for k in ("longest_m", "conduit_m", "wire_m", "peak_conductors")}
-            assert len(measured) == (13 if case.startswith("hip") else 7)
+            assert len(measured) == len(electrical["circuits"]) == (21 if case.startswith("hip") else 12)
+            assert electrical["branch_route_version"] == 2
+            power = {row["id"]: row for row in viewer["layers"]["power"]}
+            ifc = files["BIM-MODEL"].decode("utf8")
+            for d in devices:
+                if d["type"] not in {"pump", "air_conditioner", "water_heater"}:
+                    continue
+                ref = d["mounting_height_source"]
+                assert ref["run_id"] == run_id and ref["model"] == d["equipment_model"]
+                assert ref["floor_id"] == d["floor_id"] and ref["room_id"] == d["room_id"]
+                assert ref["status"] == "PROVISIONAL" and ref["installation_verified"] is False
+                assert power[d["id"]]["z_m"] == pytest.approx(xyz(d)[2])
+                assert f"IFCTEXT('{ref['model']}')" in ifc
+            hvac = calculations["hvac"]
+            assert hvac["outdoor_unit_weight_kg"] == sum(u["mass_kg"] for u in hvac["outdoor_units"])
+            for room in hvac["ac_rooms"]:
+                unit = room["reference_equipment"]
+                circuit, = [c for c in electrical["circuits"] if c["type"] == "air_conditioner"
+                            and room["room_id"] in c["room_ids"]]
+                assert unit["input_w"] == circuit["power_w"] == room["circuit_load"]["power_w"]
+                assert room["btu"]["envelope"]["finish_id"]
             if directory:
                 (directory / f"branches-{case}.json").write_text(json.dumps(measured), encoding="utf8")
             report = calculations["electrical"]["lighting_review"]

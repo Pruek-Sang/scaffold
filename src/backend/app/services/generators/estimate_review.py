@@ -958,6 +958,35 @@ def _attach_budget(workbook: Any, budget: dict[str, Any]) -> None:
                 cell.font = Font(name="Sarabun", size=11, bold=i == 1, color="FFFFFF" if i == 1 else "143A48")
                 cell.fill = PatternFill("solid", fgColor="193B4A" if i == 1 else "EAF4F2" if i % 2 == 0 else "FFFFFF")
 
+    if budget.get("scope_resolution"):
+        trace = workbook.create_sheet("ตรวจขอบเขตงบ")
+        trace.sheet_view.showGridLines = False
+        trace.freeze_panes = "C4"
+        trace.sheet_properties.pageSetUpPr.fitToPage = True
+        trace.page_setup.orientation = "landscape"
+        trace.page_setup.paperSize = trace.PAPERSIZE_A3
+        trace.page_setup.fitToWidth = 1
+        trace.page_setup.fitToHeight = 0
+        trace.print_title_rows = "1:3"
+        trace.merge_cells("A1:G1")
+        trace["A1"] = "ตรวจความครบถ้วนของงบเบื้องต้น • PROVISIONAL • ไม่บวกซ้ำกับงบทั้งหลัง"
+        trace.merge_cells("A2:G2")
+        trace["A2"] = f"Run {budget['run']} • สถานะโครงการและการตั้งงบแยกกัน • INCLUDED รวมในแถวที่ระบุแล้ว"
+        trace.append(["รหัสปริมาณ", "รายการ", "ปริมาณ", "หน่วย", "สถานะโครงการ", "การตั้งงบ", "รหัสหรือเหตุผล"])
+        for row in budget["scope_resolution"]:
+            trace.append([row[key] for key in ("ref", "name", "quantity", "unit", "project_state", "budget_state", "basis")])
+        for col, width in enumerate((49, 46, 16, 10, 23, 23, 56), 1):
+            trace.column_dimensions[get_column_letter(col)].width = width
+        trace.auto_filter.ref = f"A3:G{trace.max_row}"
+        for i, cells in enumerate(trace.iter_rows(), 1):
+            trace.row_dimensions[i].height = 35 if i <= 3 else 55
+            for cell in cells:
+                if cell.data_type == "f":
+                    cell.data_type = "s"
+                cell.font = Font(name="Sarabun", size=11, bold=i <= 3, color="FFFFFF" if i <= 3 else "162637")
+                cell.alignment = Alignment(vertical="center", wrap_text=True)
+                cell.fill = PatternFill("solid", fgColor="193B4A" if i <= 3 else "F1F6F5" if i % 2 else "FFFFFF")
+
     sheet = workbook.create_sheet("งบประมาณทั้งหลัง")
     sheet.sheet_view.showGridLines = False
     sheet.freeze_panes = "C8"

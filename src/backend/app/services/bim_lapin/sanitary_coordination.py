@@ -200,6 +200,11 @@ def sanitary_coordination(
                 or base != register.get("support_base_z_m") or missing_count or schematic):
             raise ValueError(f"Invalid pipe accessory basis for {run_id}")
         expected = takeoff(pipes, base)
+        if "support_check" in register:
+            from app.services.calculators.pipe_accessories import check_supports
+
+            if check_supports(pipes, expected, base) != register["support_check"]:
+                raise ValueError(f"Pipe support spacing mismatch for {run_id}")
         if expected != register.get("accessories"):
             actual = _keyed(register.get("accessories"), "id")
             targets = {p["id"]: p for p in expected}

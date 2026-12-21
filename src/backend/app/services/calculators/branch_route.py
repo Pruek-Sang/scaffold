@@ -152,7 +152,18 @@ def verify_branch_routes(electrical: dict[str, Any], geometry: dict[str, Any]) -
         group = inventory.pop(key, [])
         if not group:
             raise ValueError(f"{key}: missing branch inventory")
-        if circuit["type"] in {"lighting", "receptacle"}:
+        dedicated = circuit["type"] not in {"lighting", "receptacle"}
+        if dedicated and electrical.get("branch_route_version") == 2:
+            for dev in group:
+                source = dev.get("mounting_height_source") or {}
+                if (source.get("basis") != "scaffold.equipment_anchor/1"
+                        or source.get("run_id") != str(geometry["design_run_id"])
+                        or source.get("floor_id") != dev["floor_id"] or source.get("room_id") != dev.get("room_id")
+                        or source.get("model") != dev.get("equipment_model") or not source.get("model")
+                        or source.get("circuit_id") != key or source.get("height_m") != dev["mounting_height_m"]
+                        or not source.get("source") or source.get("installation_verified") is not False):
+                    raise ValueError(f"{geometry['design_run_id']}/{key}/{dev['id']}: stale equipment anchor")
+        if not dedicated or electrical.get("branch_route_version") == 2:
             route = measure_branch(circuit, panel, group, levels)
             if (route != circuit.get("branch_route")
                     or abs(route["longest_m"] - circuit["route_length_m"]) > .005001):

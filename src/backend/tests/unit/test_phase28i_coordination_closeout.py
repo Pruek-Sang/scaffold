@@ -680,6 +680,32 @@ def test_light_distribution_and_emitter_height_change_direct_lux_without_changin
 
     from app.services.calculators.lighting_review import SEALED, direct_lux
 
+    from app.services.calculators.equipment_selection import cooling_screen, room_conditions, split_reference
+
+    room = {"id": "synthetic", "floor_id": "F"}
+    finish = {"room_id": "synthetic", "floor_id": "F", "finish_id": "C", "height_above_floor_mm": 2700}
+    opening = {"room_id": "synthetic", "id": "W", "wall_segment_id": "E", "opening_type": "window",
+               "width_m": 1.2, "height_m": 1.0}
+    wall = {"id": "E", "start_x_m": 4, "end_x_m": 4, "start_y_m": 0, "end_y_m": 3}
+    geometry = {"rooms": [room], "walls": [wall], "openings": [opening],
+                "boundaries": [dict(x_m=x, y_m=y, room_id="synthetic") for x, y in [(0, 0), (4, 0), (4, 3), (0, 3)]]}
+
+    def demand():
+        envelope = room_conditions(geometry, [finish], "synthetic")
+        return cooling_screen({"btu_required": 8000, "occupant_load_btu": 800, "base_btu_m2": 600},
+                              envelope, 12)["btu_required"]
+
+    assert demand() == 8000
+    wall.update(start_x_m=0, end_x_m=0)
+    west = demand()
+    opening["width_m"] = 2
+    bigger = demand()
+    finish["height_above_floor_mm"] = 3000
+    assert demand() > bigger > west > 8000
+    with pytest.raises(ValueError, match="synthetic"):
+        room_conditions(geometry, [{**finish, "floor_id": "other"}], "synthetic")
+    assert split_reference(9000)["input_w"] == 860 and split_reference(12000)["outdoor_kg"] == 24
+
     narrow = {**SEALED, "beam_deg": 60}
     assert direct_lux(SEALED, 2, 0) == pytest.approx(960 / (4 * math.pi))
     assert direct_lux(SEALED, 4, 0) == pytest.approx(direct_lux(SEALED, 2, 0) / 4)
@@ -717,7 +743,16 @@ def test_pipe_parts_follow_branch_vertices_without_percentage_or_duplicate_tees(
                 points=[[0, 0, 2], [1, 0, 2], [2, 0, 2], [2, 1, 2]])
     branch = dict(id="sink", material="PPR", dn_mm=20, points=[[1, 0, 2], [1, 1, 2]])
     buried = dict(id="buried", material="PVC", dn_mm=100, points=[[0, 1, -1], [3, 1, -1]])
+    from app.services.calculators.pipe_accessories import check_supports
+
     rows = takeoff([main, branch, buried], 0)
+    check = check_supports([main, branch, buried], rows, 0)
+    assert check["support_count"] == 8
+    moved_support = {**rows[0], "xyz_m": [0.25, 0.001, 2]}
+    with pytest.raises(ValueError, match="off axis"):
+        check_supports([main, branch, buried], [moved_support, *rows[1:]], 0)
+    with pytest.raises(ValueError, match="spacing"):
+        check_supports([main, branch, buried], rows[1:], 0)
     assert rows == takeoff([buried, branch, main], 0)
     assert len({r["id"] for r in rows}) == len(rows)
     tee, = [r for r in rows if r["kind"] == "tee"]

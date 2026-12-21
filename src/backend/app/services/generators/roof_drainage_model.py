@@ -237,6 +237,12 @@ def roof_hydraulic_evidence(report: RoofDrainageHydraulics) -> dict[str, Any]:
         "missing": missing,
         "shortfalls": shortfalls,
         "passes": not missing and not shortfalls,
+        **({"receiver_schedule": [
+            {**asdict(item), "terminal_run_ids": list(item.terminal_run_ids),
+             "required_lpm": math.ceil(item.design_flow_lpm * 1000) / 1000,
+             "status": "UNRATED" if item.capacity_lpm is None else "OK" if item.meets_design_flow else "SHORTFALL"}
+            for item in network.receivers
+        ]} if network is not None and network.receivers else {}),
         **({"fascia_fixings": [asdict(item) for item in network.gutter_fixings]}
            if network is not None and network.gutter_fixings else {}),
         **({"overflow": [{**asdict(item), "passes": item.meets_design_flow} for item in network.overflow_checks]}

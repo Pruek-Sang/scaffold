@@ -1714,6 +1714,20 @@ async def test_budget_prices_missing_work_once_without_repricing_the_project(tes
 
     review["scope"].append(work("unknown", 1, "each"))
     assert build_budget(data, review)["unmatched"] == ["unknown"]
+
+    from app.services.calculators.boq_budget import resolve_scope
+
+    scope = {"pending": [], "prices": [], "scope": [{
+        "name": "Synthetic", "ref": "x", "status": "REVIEW", "quantity": 2, "unit": "each",
+    }]}
+    priced = {"ref": "x", "group": "pipe", "code": "a", "source": "fixture", "version": "1",
+              "quantity": 2, "unit": "each", "total_price_thb": 20, "vat_basis": "VAT_EXCLUDED",
+              "status": "PROVISIONAL"}
+    book = {"items": [priced], "covered": [], "run": "demo", "budget_total_thb": 20}
+    assert resolve_scope(scope, book)[0]["budget_state"] == "PROVISIONAL"
+    for bad in ([], [priced, priced], [dict(priced, quantity=3)], [dict(priced, ref="y")]):
+        with pytest.raises(ValueError, match="demo"):
+            resolve_scope(scope, dict(book, items=bad))
     review["pending"].append(dict(review["pending"][0]))
     with pytest.raises(ValueError, match="duplicate"):
         build_budget(data, review)

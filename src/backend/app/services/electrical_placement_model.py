@@ -1589,3 +1589,64 @@ def with_light_levels(
     else:
         placed = tuple(locate(d) for d in model.placements)
     return replace(model, placements=placed, model_hash=_model_hash(placed)) if placed != model.placements else model
+
+
+def with_equipment_levels(
+    model: ElectricalPlacementModel, calc: dict[str, Any], finishes: dict[str, dict[str, Any]],
+    room_floors: dict[str, str], run_id: str,
+) -> ElectricalPlacementModel:
+    """Preliminary coordination anchors only. Retain the scope of the selected product."""
+    from app.services.calculators.equipment_selection import EDITION, SHOWER
+
+    inventory = {c["circuit_id"]: c for c in calc["electrical"]["circuits"]}
+    selections = {r["room_id"]: r.get("reference_equipment") for r in calc["hvac"]["ac_rooms"]}
+
+    def locate(d: ElectricalPlacementDraft) -> ElectricalPlacementDraft:
+        if d.device_type not in {"air_conditioner", "water_heater", "pump"}:
+            return d
+        props = d.properties
+        c = inventory[d.circuit_key]
+        floor = room_floors[d.room_id] if d.room_id else d.floor_id
+        ref: dict[str, Any] = {"basis": "scaffold.equipment_anchor/1", "edition": EDITION, "run_id": run_id,
+                               "floor_id": floor, "room_id": d.room_id, "status": "PROVISIONAL",
+                               "installation_verified": False, "circuit_id": d.circuit_key}
+        if d.device_type == "pump":
+            duty = calc["sanitary"]["pump_basis"]["duty"]
+            code = duty["code"]
+            if props.get("equipment_model") != code or c["power_w"] != duty["input_w"]:
+                raise ValueError(f"{run_id}/{d.id}: pump selection differs from duty")
+            # The temporary flat-site design uses a level equipment pad at the ground-floor datum.
+            height = 0.0
+            ref.update(anchor="base", source=duty["curve_url"], datum="assumed_pad_at_ground_floor")
+            reason = f"{code} ใช้ฐานระดับเดียวกับพื้นชั้นล่างสำหรับตั้งงบ ต้องตรวจระดับแท่นจริง"
+        else:
+            if d.room_id is None or d.room_id not in finishes:
+                raise ValueError(f"{run_id}/{d.id}: missing equipment ceiling")
+            finish = finishes[d.room_id]
+            ceiling = finish["mounting_height_m"]
+            ref.update(finish_id=finish["mounting_height_source"]["finish_id"], ceiling_m=ceiling)
+            if d.device_type == "air_conditioner":
+                selection = selections.get(d.room_id)
+                if not selection or c["unit_power_w"] != selection["input_w"]:
+                    raise ValueError(f"{run_id}/{d.id}: missing or inconsistent AC rating")
+                code = selection["indoor"]
+                # Allow 150 mm above the indoor unit for the draft layout, pending fixing details.
+                height = math.floor(ceiling * 1000 - 150 - selection["indoor_height_mm"] / 2) / 1000
+                ref.update(anchor="indoor_centre", source=selection["source"], top_allowance_mm=150,
+                           indoor_height_mm=selection["indoor_height_mm"])
+                reason = f"{code} เผื่อเหนือเครื่อง 150 มม. ตามสมมติฐานแบบร่าง ต้องตรวจจุดยึดจริง"
+            else:
+                if c["unit_power_w"] != 3500:
+                    raise ValueError(f"{run_id}/{d.id}: no matching shower heater reference")
+                code, height = "DH-3WL1TW", 1.6
+                ref.update(anchor="heater_reference", source=SHOWER, reference_range_m=[1.5, 1.7])
+                reason = f"{code} ระดับอ้างอิงกลางช่วง 1.50–1.70 ม. ต้องตรวจจุดน้ำและผนังยึดจริง"
+            if not 0 < height < ceiling:
+                raise ValueError(f"{run_id}/{d.id}: insufficient height for {code}")
+        ref.update(model=code, height_m=height)
+        return replace(d, properties={**props, "equipment_model": code, "provision_status": "PROVISIONAL_MODEL",
+                                      "provision_reason": reason, "mounting_height_m": height,
+                                      "mounting_height_status": "derived_preliminary", "mounting_height_source": ref})
+
+    updated = tuple(locate(d) for d in model.placements)
+    return replace(model, placements=updated, model_hash=_model_hash(updated))

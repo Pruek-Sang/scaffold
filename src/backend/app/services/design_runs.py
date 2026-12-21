@@ -1306,6 +1306,13 @@ async def execute_design_run(
             from app.services.calculators.pump_duty import EDITION as pump_edition
 
             house_spec["pump_curve_edition"] = runtime_snapshot["pump_curve_edition"] = pump_edition
+        if (runtime_snapshot.get("pump_curve_edition") and
+                (runtime_snapshot.get("architecture") or {}).get("ceiling_finishes")):
+            from app.services.calculators.equipment_selection import EDITION as equipment_edition
+
+            house_spec["equipment_edition"] = runtime_snapshot["equipment_edition"] = equipment_edition
+            house_spec["architecture_geometry"] = deepcopy(architecture_snapshot)
+            house_spec["cooling_finishes"] = runtime_snapshot["architecture"]["ceiling_finishes"]
         calc_result: HouseCalculationResult = await calculate_house(house_spec)
         calc_dict = calc_result.to_dict()
         _raise_for_blocking_calculation_errors(calc_dict)
@@ -1400,6 +1407,7 @@ async def execute_design_run(
                     water_tank_volume_l=tank_vol_l,
                     solar_panel_count=sol_panels,
                     hvac_outdoor_unit_weight_kg=hvac_wt,
+                    outdoor_units=(calc_dict.get("hvac") or {}).get("outdoor_units"),
                     roof_wind_pressure_kn_m2=wind_kpa,
                     prepare_draft_frame=framing_declaration is None and bool(v2_geometry_src.get("hip_drainage_rule")),
                 )
@@ -1587,7 +1595,8 @@ async def execute_design_run(
         if (isinstance(electrical, dict) and electrical.get("circuits")
                 and (runtime_snapshot.get("muji_light_review_version") or runtime_snapshot.get("hip_placement_review_version"))
                 and (electrical.get("service_panel_placement") or {}).get("mounting_height_m") is not None):
-            runtime_snapshot["branch_route_version"] = 1
+            runtime_snapshot["branch_route_version"] = 2 if runtime_snapshot.get("equipment_edition") else 1
+            electrical["branch_route_version"] = runtime_snapshot["branch_route_version"]
             prepared = plan_electrical_devices(run, list(rooms), room_boundary_vertices, calc_dict)
             route_geometry.update(branch_devices=branch_devices(prepared[0], list(rooms)), floors=architecture["floors"])
         calc_dict = enrich_mep_calculations_with_geometry(

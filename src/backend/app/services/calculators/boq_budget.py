@@ -253,7 +253,7 @@ def build_budget(data: Any, review: dict[str, Any]) -> dict[str, Any]:
     vat = sum_thb((additional_vat(sum_thb((review.get("subtotal_thb", 0), subtotal)),
                                  sum_thb((review.get("included_thb", 0), included))),
                    -review.get("vat_thb", 0)))
-    return {
+    budget: dict[str, Any] = {
         "version": "pilot-budget/1", "status": "INCOMPLETE" if unmatched else "PROVISIONAL",
         "payable": False, "run": str(data.design_run_id), "region": region,
         "regional_sha256": regional["sha256"], "public_sha256": public["sha256"],
@@ -263,3 +263,67 @@ def build_budget(data: Any, review: dict[str, Any]) -> dict[str, Any]:
         "subtotal_thb": subtotal, "vat_included_base_thb": included, "vat_thb": vat,
         "budget_total_thb": sum_thb((review["priced_total_thb"], subtotal, vat)),
     }
+    if spec.get("equipment_edition") and not unmatched:
+        budget["scope_resolution"] = resolve_scope(review, budget)
+    return budget
+
+
+def resolve_scope(review: dict[str, Any], budget: dict[str, Any]) -> list[dict[str, Any]]:
+    """Reconcile provisional coverage without changing the project price register."""
+    run = budget["run"]
+    scheduled = {r["ref"]: r for r in budget["items"]}
+    covered = {r["ref"]: r["basis"] for r in budget["covered"]}
+    primary = {r["ref"] for r in review["prices"]}
+    lines = [*review["pending"], *review["scope"]]
+    if (len({r["ref"] for r in lines}) != len(lines) or len(scheduled) != len(budget["items"])
+            or len(covered) != len(budget["covered"]) or len(primary) != len(review["prices"])
+            or scheduled.keys() & covered.keys() or primary.intersection(scheduled.keys() | covered.keys())):
+        raise ValueError(f"{run}: duplicate BOQ coverage")
+    pending = {r["ref"] for r in review["pending"]}
+    if pending != {k for k, v in scheduled.items() if v["group"] == "measured"}:
+        raise ValueError(f"{run}: measured budget reference mismatch")
+    required = {r["ref"] for r in lines if r["status"] in {"REVIEW", "UNMEASURED", "UNPRICED"}}
+    actual = {k for k, v in scheduled.items() if v["group"] not in {"device", "tank"}
+              and not k.startswith("valves.")} | covered.keys()
+    if required != actual:
+        raise ValueError(f"{run}: unmatched budget scope {sorted(required ^ actual)}")
+    grade = "boq.civil_v2.formwork.grade_beam"
+    grouped = [r for r in lines if covered.get(r["ref"]) == grade]
+    if grouped:
+        area = sum(Decimal(str(r["quantity"])) for r in grouped)
+        if (grade not in scheduled or scheduled[grade]["unit"] != "m2"
+                or any(r["unit"] != "m2" for r in grouped)
+                or abs(area - Decimal(str(scheduled[grade]["quantity"]))) > Decimal(".0005")):
+            raise ValueError(f"{run}: inconsistent grade beam formwork area")
+    roofs = [r for r in scheduled.values() if r["group"] == "measured" and r["code"] == "ARCH-ROOF-MS40"]
+    rows = []
+    for row in sorted(lines, key=lambda r: r["ref"]):
+        key = row["ref"]
+        qty, unit = row["quantity"], row["unit"]
+        if key in scheduled:
+            quote = scheduled[key]
+            if key == "roof_waste" and qty is None and roofs:
+                qty, unit = quote["quantity"], quote["unit"]
+            if (qty != quote["quantity"] or unit != quote["unit"] or quote["total_price_thb"] <= 0
+                    or not quote["source"] or not quote["version"] or not quote["vat_basis"]):
+                raise ValueError(f"{run}/{key}: budget measurement or rate differs")
+            status, basis = quote["status"], quote["code"]
+        elif key in covered:
+            status, basis = "INCLUDED", covered[key]
+            if key == "roof_net":
+                # Each separately billed surface is rounded to 0.001 square metres.
+                if (not roofs or unit != "m2" or any(r["unit"] != unit for r in roofs)
+                        or abs(sum(r["quantity"] for r in roofs) - qty) > .0005 * len(roofs) + 1e-9):
+                    raise ValueError(f"{run}/{key}: roof coverage differs from billed planes")
+                basis = ", ".join(sorted(r["ref"] for r in roofs))
+            elif qty == 0 and key.startswith("soffit."):
+                status = "ZERO_AREA"
+            elif basis != grade:
+                raise ValueError(f"{run}/{key}: unsupported aggregate")
+        elif row["status"] in {"EXCLUDED", "NOT_APPLICABLE", "INCLUDED"} and row.get("reason"):
+            status, basis = row["status"], row["reason"]
+        else:
+            raise ValueError(f"{run}/{key}: no budget decision")
+        rows.append({"ref": key, "name": row["name"], "quantity": qty, "unit": unit,
+                     "project_state": row["status"], "budget_state": status, "basis": basis})
+    return rows

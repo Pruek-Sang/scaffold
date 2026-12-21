@@ -108,3 +108,54 @@ def takeoff(pipes: list[dict[str, Any]], floor_z_m: float) -> list[dict[str, Any
             "material_thb": round(amount, 2), "price_url": SCG + ("#page=67" if material == "PPR" else "#page=19"),
         })
     return parts
+
+
+def check_supports(pipes: list[dict[str, Any]], parts: list[dict[str, Any]], floor_z_m: float) -> dict[str, Any]:
+    """Measure actual gaps along the above-grade part of each 3D leg, including both ends."""
+    if len({p["id"] for p in parts}) != len(parts):
+        raise ValueError("Duplicate pipe accessory")
+    supports: dict[tuple[str, int], list[dict[str, Any]]] = defaultdict(list)
+    for part in parts:
+        if part["ref"] == "pipe_support":
+            key, = part["pipe_ids"]
+            index, = part["legs"]
+            supports[key, index].append(part)
+    spans = []
+    for pipe in sorted(pipes, key=lambda row: row["id"]):
+        for index, (a, b) in enumerate(pairwise(pipe["points"])):
+            if max(a[2], b[2]) <= floor_z_m:
+                continue
+            key = pipe["id"]
+            group = supports.pop((key, index), [])
+            if not group:
+                raise ValueError(f"{key}/{index}: missing support")
+            length = math.dist(a, b)
+            direction = [(end - start) / length for start, end in zip(a, b, strict=True)]
+            low, high = 0., length
+            if min(a[2], b[2]) < floor_z_m:
+                cut = (floor_z_m - a[2]) / direction[2]
+                if direction[2] > 0:
+                    low = cut
+                else:
+                    high = cut
+            stations = []
+            limit = group[0]["spacing_limit_m"]
+            for row in group:
+                point = row["xyz_m"]
+                pos = math.fsum((v - start) * u for v, start, u in zip(point, a, direction, strict=True))
+                axis = [start + pos * u for start, u in zip(a, direction, strict=True)]
+                if (not low - 1e-6 <= pos <= high + 1e-6 or math.dist(axis, point) > 1e-6
+                        or row["spacing_limit_m"] != limit or not row["spacing_source"]):
+                    raise ValueError(f"{key}/{index}/{row['id']}: support off axis or inconsistent basis")
+                stations.append(pos)
+            stations.sort()
+            gaps = [y - x for x, y in pairwise(stations)]
+            # Half the span at each end is the rule used by the takeoff above.
+            used = max(2 * (stations[0] - low), 2 * (high - stations[-1]), *gaps)
+            if any(gap <= 0 for gap in gaps) or used > limit + .000002:
+                raise ValueError(f"{key}/{index}: support spacing {used:g} exceeds {limit:g} m or repeats")
+            spans.append({"id": key, "leg": index, "count": len(group), "limit_m": limit,
+                          "effective_spacing_m": round(used, 6)})
+    if supports:
+        raise ValueError(f"Unsupported pipe or buried leg {sorted(supports)}")
+    return {"legs": spans, "support_count": sum(r["count"] for r in spans), "basis": "axis_positions_only"}

@@ -1322,6 +1322,15 @@ def render_ifc4_step(scene: dict[str, Any]) -> str:
         height = item["mounting_height_m"]
         light_ref = item.get("mounting_height_source") or {}
         light_body = light_ref.get("clearance_body")
+        equipment_anchor = light_ref.get("basis") == "scaffold.equipment_anchor/1"
+        if equipment_anchor and (
+                height is None or light_ref.get("height_m") != height
+                or light_ref.get("run_id") != str(scene["lineage"]["design_run_id"])
+                or light_ref.get("floor_id") != sid or light_ref.get("room_id") != item.get("room_id")
+                or light_ref.get("model") != item.get("equipment_model")
+                or light_ref.get("circuit_id") != item.get("circuit_id")
+                or light_ref.get("installation_verified") is not False):
+            raise ValueError(f"Equipment anchor mismatch {key}")
         if light_ref.get("basis") == "scaffold.light_coordination/1":
             if (height is None or sid != light_ref.get("floor_id") or sid not in storey_elev_by_id
                     or not math.isclose(storey_elev_by_id[sid], light_ref["floor_z_m"], abs_tol=1e-6)):
@@ -1391,6 +1400,9 @@ def render_ifc4_step(scene: dict[str, Any]) -> str:
             "LightHostId": light_ref.get("element_id"), "LightFinishId": light_ref.get("finish_id"),
             "EnvelopeReference": (light_body or {}).get("order_code"),
             "EquipmentModel": item.get("equipment_model"),
+            **({"AnchorBasis": light_ref["anchor"], "AnchorStatus": "PROVISIONAL",
+                "AnchorSource": light_ref["source"], "AnchorAssumption": item["provision_reason"]}
+               if equipment_anchor else {}),
             "ControlledPlacementIds": ",".join(item.get("controlled_device_ids") or ()),
         }
         prop_ids = [

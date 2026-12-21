@@ -325,7 +325,8 @@ async def read_electrical_coordination(db: AsyncSession, design_run_id: uuid.UUI
         **({"mounting_height_source": device.properties["mounting_height_source"]}
            if isinstance(device.properties.get("mounting_height_source"), dict)
            and device.properties["mounting_height_source"].get("basis") in {
-               "scaffold.hip_light_coordination/1", "scaffold.light_coordination/1"} else {}),
+               "scaffold.hip_light_coordination/1", "scaffold.light_coordination/1",
+               "scaffold.equipment_anchor/1"} else {}),
     } for device, circuit in result.all()]
 
 
@@ -414,6 +415,12 @@ def plan_electrical_devices(
         placement_model = with_light_levels(
             placement_model, scene, room_floors, exposed_light=parking.get("luminaire_envelope"),
             require_finish=require_finish, rooms=room_payload, walls=snap_walls, openings=snap_openings,
+        )
+    if locate_lights and spec.get("equipment_edition"):
+        from app.services.electrical_placement_model import with_equipment_levels
+
+        placement_model = with_equipment_levels(
+            placement_model, calc_results, ceiling_heights, room_floors, str(design_run.id),
         )
     return placement_model, scene
 
@@ -700,6 +707,8 @@ async def _materialize_mep_results(
                                        if has_facing_wall else None),
                 mounting_height_m=(_decimal(placement.properties.get("mounting_height_m"))
                                    if has_facing_wall or placement.device_type == "light"
+                                   or (placement.properties.get("mounting_height_source") or {}).get("basis")
+                                   == "scaffold.equipment_anchor/1"
                                    or placement.device_type == "switch" and valid_stair_floor else None),
                 circuit_id=placement_circuit.id,
                 catalog_ref=None,
@@ -875,7 +884,7 @@ async def _materialize_mep_results(
         if (generator_input.spec_json.get("pipe_dimension_profile") and design_pipes and route_measurements
                 and not sanitary["route_measurements"]["missing_z_count"]):
             from app.services.calculators.pipe_accessories import EDITION as parts_edition
-            from app.services.calculators.pipe_accessories import takeoff
+            from app.services.calculators.pipe_accessories import check_supports, takeoff
 
             floor_z = min(float(f["level_z_m"]) for f in arch_geom["floors"])
             axes = [{
@@ -886,6 +895,9 @@ async def _materialize_mep_results(
                 accessory_edition=parts_edition, accessories=takeoff(axes, floor_z), support_base_z_m=floor_z,
                 accessory_axis_binding="source_xyz/1",
             )
+            if generator_input.spec_json.get("equipment_edition"):
+                reg = sanitary["route_measurements"]
+                reg["support_check"] = check_supports(axes, reg["accessories"], floor_z)
             if sanitary.get("pump_basis", {}).get("duty"):
                 from app.services.calculators.pump_duty import supply_head_check
 

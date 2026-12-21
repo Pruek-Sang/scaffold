@@ -81,11 +81,79 @@ def check(tested: Path, images: Path, stamp: dict) -> dict[str, list[str]]:
     return results
 
 
+def closeout(tested: Path, binding: dict[str, list[str]]) -> dict:
+    """Keep strict ticket acceptance separate from browser and preliminary draft success."""
+    required = {"PLAN", "PIPE-ROUTES", "CIRCUIT-CHAIN", "PRICE-TOTALS", "PRICE-DECISIONS", "BOQ-CONC",
+                "BOQ-DW", "BOQ-SAN", "BOQ-ARCH", "BOQ-ELEC", "STR-CALC", "A6", "A7", "C4", "E3",
+                "OWNER-SUMMARY", "FLR-PLAN-PDF", "BIM-MODEL", "3D-VIEWER", "PUMP-CALC", "SWITCH-DOOR"}
+    issues = {}
+    totals = {}
+    runs = set()
+    for family in FAMILIES:
+        for hand in HANDS:
+            for version, pattern in VERSIONS.items():
+                case = pattern.format(family, hand)
+                problems = list(binding.get(case, ["missing image binding"]))
+                owner = _only(tested, f"consistency-{case}.json", problems) or {}
+                run = owner.get("run")
+                if not run or run in runs:
+                    problems.append("missing or repeated run")
+                runs.add(run)
+                ledger = owner.get("outputs", {})
+                for code in sorted(required | ledger.keys()):
+                    if code in {"FLR-PLAN-DXF", "AUTOLISP"}:
+                        continue
+                    status = ledger.get(code, {}).get("status", "MISSING")
+                    if status != "PASS":
+                        problems.append(f"{code}/{status}")
+                outputs = {}
+                for prefix, field in (("budget", "run"), ("scope", "run"), ("illuminance", "run_id")):
+                    data = _only(tested, f"{prefix}-{case}.json", problems) or {}
+                    outputs[prefix] = data
+                    if not run or data.get(field) != run:
+                        problems.append(f"{prefix}/run")
+                budget, scope = outputs["budget"], outputs["scope"]
+                source = [r["ref"] for r in scope.get("pending", []) + scope.get("scope", [])]
+                decisions = [r["ref"] for r in budget.get("scope_resolution", [])]
+                if (budget.get("unmatched") != [] or not decisions or len(set(source)) != len(source)
+                        or sorted(source) != sorted(decisions) or budget.get("budget_total_thb", 0) <= 0):
+                    problems.append("budget/incomplete or duplicate")
+                totals[case] = budget.get("budget_total_thb")
+                if version == "V3" and totals[case] != totals[f"{family}-{hand}"]:
+                    problems.append("budget/V3 differs from V1")
+                lighting = outputs["illuminance"]
+                for field in ("unlit_zones", "below_target"):
+                    if lighting.get(field) != []:
+                        problems.append(f"lighting/{field}/{lighting.get(field)}")
+                viewer = _only(tested, f"viewer-{case}.json", problems) or {}
+                scene = viewer.get("scene", {})
+                if (scene.get("lineage", {}).get("design_run_id") != run
+                        or scene.get("lineage", {}).get("spec_id") != owner.get("spec")
+                        or scene.get("project_id") != owner.get("project")):
+                    problems.append("scene/lineage")
+                if version != "V1":
+                    promotion = viewer.get("promotion") or {}
+                    if promotion.get("design_run_id") != run or promotion.get("gate_status") != "GATE_COMPLETE":
+                        problems.append("promotion/" + str(promotion.get("gate_status")))
+                    for gate in promotion.get("gates", []):
+                        if gate.get("status") != "PASS" or gate.get("problems") != []:
+                            problems.append(f"{gate['code']}/{gate.get('problems')}")
+                if family == "hip":
+                    rain = _only(tested, f"rain-{case}.json", problems) or {}
+                    if rain.get("run") != run or not rain.get("evidence", {}).get("passes"):
+                        problems.append(f"drainage/{rain.get('evidence', {}).get('missing')}")
+                issues[case] = {"run": run, "findings": problems}
+    return {"status": "HOLD" if any(v["findings"] for v in issues.values()) else "PASS", "versions": issues}
+
+
 def main(tested: Path, images: Path) -> int:
     results = check(tested, images, {
         "source": os.environ["GITHUB_SHA"], "workflow": os.environ["GITHUB_RUN_ID"],
         "attempt": os.environ["GITHUB_RUN_ATTEMPT"],
     })
+    acceptance = closeout(tested, results)
+    (images / "ticket-acceptance.json").write_text(json.dumps(acceptance, indent=1, ensure_ascii=False), encoding="utf8")
+    print("Ticket acceptance", acceptance["status"])
     (images / "binding.json").write_text(json.dumps(results, indent=1), encoding="utf8")
     for case, problems in results.items():
         print(f"{'FAIL' if problems else 'PASS'} {case}", *problems, sep="\n  " if problems else " ")

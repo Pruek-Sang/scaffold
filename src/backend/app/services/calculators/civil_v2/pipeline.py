@@ -156,6 +156,7 @@ def run_civil_v2_pipeline(
     water_tank_volume_l: float = 0.0,
     solar_panel_count: int = 0,
     hvac_outdoor_unit_weight_kg: float = 0.0,
+    outdoor_units: list[dict[str, Any]] | None = None,
     roof_wind_pressure_kn_m2: float | None = 0.60,
     roof_total_dead_kn: float = 0.0,
     roof_total_live_kn: float = 0.0,
@@ -168,16 +169,21 @@ def run_civil_v2_pipeline(
     raw_civil_spec = spec.get("civil")
     civil_spec: dict[str, Any] = raw_civil_spec if isinstance(raw_civil_spec, dict) else {}
 
-    # The V2 model has one aggregate equipment mass. Never infer a roof support
-    # from its weight or from the legacy V1 supplemental load.
+    # Pass the unit inventory or the legacy aggregate exactly once.
     placement = civil_spec.get("hvac_outdoor_placement")
     if placement is not None and placement not in ("ground_bracket", "roof_frame"):
         raise ValueError("civil.hvac_outdoor_placement must be ground_bracket or roof_frame.")
+    if outdoor_units is not None and (
+            len({u["id"] for u in outdoor_units}) != len(outdoor_units)
+            or any(not 0 < u["mass_kg"] < float("inf") for u in outdoor_units)
+            or abs(sum(u["mass_kg"] for u in outdoor_units) - hvac_outdoor_unit_weight_kg) > .0001):
+        raise ValueError("HVAC outdoor inventory differs from total")
     equipment = resolve_equipment_loads(
         water_tank_volume_l=water_tank_volume_l,
         water_tank_placement=str(civil_spec.get("water_tank_placement") or "ground_pad"),
         solar_panel_count=solar_panel_count,
         hvac_outdoor_units=(
+            [dict(u, placement=placement or "ground_bracket") for u in outdoor_units] if outdoor_units is not None else
             [{"id": "CDU-01", "mass_kg": hvac_outdoor_unit_weight_kg, "placement": placement or "ground_bracket"}]
             if hvac_outdoor_unit_weight_kg > 0
             else []
