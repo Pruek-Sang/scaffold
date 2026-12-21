@@ -133,6 +133,15 @@ async def test_new_project_bays_are_readable_and_follow_each_source(phases, coun
         for page in doc:
             if "SCAFFOLD - SINGLE LINE DIAGRAM" not in page.get_text():
                 continue
+            margin = 12 * mm
+            frame = pymupdf.Rect(margin, margin, page.rect.width - margin, page.rect.height - margin)
+            for label, bounds, _ in _spans(page):
+                if label.startswith("PRELIMINARY ENGINEER HANDOFF"):
+                    assert bounds.y0 > frame.y1 and page.rect.contains(bounds)
+                else:
+                    assert frame.contains(bounds), ("SLD_FRAME_CLIP", label, bounds)
+                if "kWh" in label:
+                    assert label.casefold().count("meter") == 1
             if page.number:
                 assert "FROM ELECTRICAL PUBLIC" not in page.get_text()
                 assert f"FROM E-SLD-{page.number}" in page.get_text()
