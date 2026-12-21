@@ -176,7 +176,9 @@ async def check_run_outputs(client, headers, config, session, project, run, case
     if case.startswith("hip"):
         def hip_design_sources():
             from copy import deepcopy
+            from types import SimpleNamespace
             from app.services.calculators import hip_panel, hip_roof_frame
+            from app.services.generators.electrical_models import ElectricalModelError, _resolve_panel_basis
 
             snap = run["input_snapshot"]
             frame = hip_roof_frame.read(snap)
@@ -292,9 +294,22 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             assert not placement["placement_review"]["obstacles"]
             layout = calc["panel_basis"]["way_layout"]
             assert layout == hip_panel.layout(calc) and len(layout["circuit_slots"]) == 21
-            altered = deepcopy(calc)
-            altered["main_breaker_a"] = 63
-            assert hip_panel.layout(altered) is None
+            assert calc["main_breaker_a"] == layout["main"]["amps"] == 40
+            assert layout["main"]["reference"] == "A9F84340"
+            # Keep the saved 40 A layout attached. Neither the selector nor the
+            # document resolver may reuse it for an unsupported replacement main.
+            model = SimpleNamespace(calc_results={"electrical": calc}, house_ledger={},
+                                    mep_design_basis=snap.get("mep_design_basis") or {})
+            branches = [SimpleNamespace(**row) for row in calc["circuits"]]
+            _, resolved = _resolve_panel_basis(model, branches, {})
+            assert resolved["main"] == layout["main"] and not resolved["unplaced_circuit_ids"]
+            for amps in (50, 63):
+                altered = deepcopy(calc)
+                altered["main_breaker_a"] = amps
+                assert hip_panel.layout(altered) is None, (case, amps)
+                model.calc_results["electrical"] = altered
+                with pytest.raises(ElectricalModelError, match="HIP DIN layout"):
+                    _resolve_panel_basis(model, branches, {})
             positions = set()
             for circuit in calc["circuits"]:
                 slot, = layout["circuit_slots"][circuit["circuit_id"]]
@@ -1176,6 +1191,18 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         assert public["version"] in text.replace(" ", "") and f"{review['priced_total_thb']:,.2f}" in text
         assert steel > 0 and steel == Decimal(str(public["rebar_comparison_thb"])) and f"{steel:,.2f}" in text
         assert ("DAB-ESYBOX" if case.startswith("hip") else "DAB-ESYBOX-MINI3") in text
+        sanitary = calculations["sanitary"]
+        duty = sanitary["pump_basis"]["duty"]
+        held, = [r for r in review["pending"] if by_id.get(r["ref"], {}).get("kind") == "pump"]
+        assert held["reason"].startswith("มีรุ่นเบื้องต้น รอยืนยันราคาโครงการ")
+        compact = "".join(text.split())
+        for expected in (
+            f"กำลังปั๊มคำนวณ ณ จุดออกแบบ: {sanitary['pump_power_w']:.0f} W",
+            f"ปั๊มรุ่นประมาณการ {duty['code']} · กำลังไฟฟ้าเข้าสูงสุด (P1 max) {duty['input_w']} W",
+            held["reason"],
+        ):
+            assert "".join(expected.split()) in compact, (case, expected)
+        assert "รอรุ่นปั๊ม" not in compact
         if case.startswith("hip"):
             assert "RMUTT-PU" in text
         return f"{len(rates)} rates via {public['origin']}, {len(matches)}/{len(links)} candidates only"

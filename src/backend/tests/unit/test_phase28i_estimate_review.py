@@ -1608,12 +1608,28 @@ async def test_boq_protection_uses_one_exact_priced_sku_from_selected_table(test
 
     await add(books[1], spec, "200")
     await add(books[0], dict(spec, type="MCB"), "120")
+    await add(books[0], dict(spec, type="RCBO 10mA"), "210")
     await add(books[0], spec, "250", "set")
-    sku, row = await add(books[0], spec, "1175.75")
 
     async def resolve(**changes):
         return await _resolve_boq_catalog_price(db, boq_entry=dict(line, **changes), price_book_id=books[0].id)
 
+    # The selected book has only a 6 A match. A 10 A line must stay unpriced
+    # in either order, even if another book has a 10 A SKU.
+    six = dict(spec, rating_a=6)
+    small, _ = await add(books[0], six, "900")
+    six_line = dict(catalog_code="REQUIREMENT-C-01-1P-6A", required_protection=six,
+                    quantity_evidence_id="boq.electrical.breaker.C-01")
+    with pytest.raises(ValueError, match="no priced branch SKU"):
+        await resolve()
+    entry, rate, snapshot = await resolve(**six_line)
+    assert entry.id == small.id and rate == 900
+    assert _rating_mismatch(line, snapshot)
+    assert not _rating_mismatch(dict(line, **six_line), snapshot)
+    with pytest.raises(ValueError, match="no priced branch SKU"):
+        await resolve()
+
+    sku, row = await add(books[0], spec, "1175.75")
     entry, rate, frozen = await resolve()
     assert entry.id == sku.id and rate == 1175.75
     assert frozen["catalog_presentation"]["code"] == sku.code
