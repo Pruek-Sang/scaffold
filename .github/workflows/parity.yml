@@ -1,0 +1,127 @@
+name: SCAFFOLD production comparison
+run-name: Compare production · ${{ inputs.deployment }} · ${{ github.ref_name }}
+on:
+  workflow_dispatch:
+    inputs:
+      deployment:
+        description: Successful SCAFFOLD main deploy run ID
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: scaffold-dispatch
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: github.repository == 'Pruek-Sang/scaffold' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      release: ${{ steps.bind.outputs.release }}
+      revision: ${{ steps.bind.outputs.revision }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: bind
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEPLOYMENT: ${{ inputs.deployment }}
+        run: |
+          set -euo pipefail
+          [[ "$DEPLOYMENT" =~ ^[1-9][0-9]+$ ]]
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" == "$GITHUB_SHA" ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$DEPLOYMENT" > "$RUNNER_TEMP/run.json"
+          jq -e '.conclusion=="success" and .event=="workflow_dispatch" and .head_branch=="main" and .path==".github/workflows/scaffold.yml" and .display_title=="SCAFFOLD · deploy · main"' "$RUNNER_TEMP/run.json"
+          rev=$(jq -r .head_sha "$RUNNER_TEMP/run.json")
+          attempt=$(jq -r .run_attempt "$RUNNER_TEMP/run.json")
+          git merge-base --is-ancestor "$rev" HEAD
+          git diff --exit-code --quiet "$rev" HEAD -- . ':!scratch/ci' ':!.github/workflows'
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$DEPLOYMENT/attempts/$attempt/jobs?per_page=100" --jq '.jobs[] | select(.name=="production") | .conclusion' | grep -x success
+          echo "release=$DEPLOYMENT-$attempt" >> "$GITHUB_OUTPUT"
+          echo "revision=$rev" >> "$GITHUB_OUTPUT"
+
+  production:
+    needs: verify
+    if: github.ref == 'refs/heads/main' && needs.verify.result == 'success'
+    environment: production
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        include:
+          - {case: hip-left, part: 0}
+          - {case: hip-right, part: 1}
+          - {case: muji-right, part: 2}
+          - {case: muji-left, part: 3}
+    env:
+      LIVE_API_URL: https://scaffold-gateway-rc5mtgajza-as.a.run.app
+      LIVE_FRONTEND_URL: https://scaffold-web-portal-rc5mtgajza-as.a.run.app
+      GCP_PROJECT_ID: gen-lang-client-0658701327
+      EVIDENCE_BUCKET: scaffold-cd-evidence-gen-lang-client-0658701327
+      RELEASE_MODE: live
+      RELEASE_BUILD: ${{ github.run_id }}-${{ github.run_attempt }}/${{ matrix.case }}
+      EXPECTED_BUILD: ${{ needs.verify.outputs.release }}
+      EXPECTED_REVISION: ${{ needs.verify.outputs.revision }}
+      PARITY_CASE: ${{ matrix.case }}
+      PARITY_PART: ${{ matrix.part }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          run-id: 50887852382
+          github-token: ${{ github.token }}
+          name: ci-1-fast-${{ matrix.part }}
+          path: _baseline
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          run-id: 50887852382
+          github-token: ${{ github.token }}
+          name: full-receipt-1
+          path: _cb_live_report
+      - name: Prepare readers and browser
+        run: |
+          python -m pip install -q -r src/backend/requirements.txt -r scratch/ci/requirements.txt
+          cd src/frontend
+          npm ci --no-audit --fund=false
+          npx playwright install --with-deps chromium
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db
+      - name: Authenticate for private evidence
+        id: auth
+        env:
+          GCP_SA_KEY: ${{ secrets.GCP_SA_KEY }}
+          SMOKE_SEED_PASSWORD: ${{ secrets.SMOKE_SEED_PASSWORD }}
+          SMOKE_ISOLATION_PASSWORD: ${{ secrets.SMOKE_ISOLATION_PASSWORD }}
+        run: bash scratch/ci/github/auth.sh
+      - name: Compare three versions from the live API and deployed browser
+        timeout-minutes: 160
+        env:
+          SMOKE_SEED_PASSWORD: ${{ secrets.SMOKE_SEED_PASSWORD }}
+        run: |
+          export NODE_PATH="$PWD/src/frontend/node_modules"
+          python -B scratch/ci/github/parity.py > "$RUNNER_TEMP/comparison.log" 2>&1
+      - name: Archive synthetic project evidence privately
+        if: always() && steps.auth.outcome == 'success'
+        run: |
+          set -euo pipefail
+          tar -czf "$RUNNER_TEMP/comparison.tar.gz" -C "$RUNNER_TEMP/comparison" .
+          gcloud storage cp --if-generation-match=0 "$RUNNER_TEMP/comparison.tar.gz" \
+            "gs://${EVIDENCE_BUCKET}/scaffold-evidence/normal/github-actions/${RELEASE_BUILD}/comparison.tar.gz" \
+            > "$RUNNER_TEMP/save.log" 2>&1
