@@ -221,3 +221,18 @@ async def test_outgoing_paths_start_at_the_actual_device_including_separate_rcd(
             assert start[1] < end[1]
             assert any(dist(start, a) < .05 * mm and dist(end, b) < .05 * mm for a, b in wires), (
                 "SLD_DEVICE_BYPASSED", source_id, target_id)
+
+
+@pytest.mark.asyncio
+async def test_solar_ready_drop_clears_continuation_text():
+    source = _project(3, 21)
+    source.calc_results["solar"] = {"intent": "ready", "pv_kw": 7.42, "panel_count": 14}
+    result = await SLDGenerator().generate(source)
+    with pymupdf.open(stream=result.content, filetype="pdf") as document:
+        page = document[0]
+        note, = page.search_for("CONTINUED TO BELOW LEFT")
+        # Read the actual vertical stroke passing the caption on its way to the bus.
+        ties = [a.x for path in page.get_drawings() for item in path["items"] if item[0] == "l"
+                for a, b in [(item[1], item[2])] if abs(a.x - b.x) < .01 and a.x > page.rect.width * .9
+                and min(a.y, b.y) < note.y0 and max(a.y, b.y) > note.y1]
+        assert ties and min(ties) - note.x1 >= 3 * mm

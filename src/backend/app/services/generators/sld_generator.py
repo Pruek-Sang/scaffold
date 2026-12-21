@@ -360,7 +360,9 @@ class SLDGenerator(BaseGenerator):
                     c.drawString(x + 5 * mm, bus - 20 * mm, "CONTINUED TO")
                     c.drawString(x + 5 * mm, bus - 28 * mm, target)
                 else:
-                    c.drawRightString(x + width - 5 * mm, bus + 3 * mm, f"CONTINUED TO {target}")
+                    # The PV tie lands 6 mm inside the frame. Keep its vertical
+                    # stroke clear of the last glyph of the continuation note.
+                    c.drawRightString(x + width - 10 * mm, bus + 3 * mm, f"CONTINUED TO {target}")
         self._draw_diagram_footer(c, w, input_data, topology, sheet_index)
 
     def _draw_diagram_footer(self, c: pdf_canvas.Canvas, w: float, data: GeneratorInput,
