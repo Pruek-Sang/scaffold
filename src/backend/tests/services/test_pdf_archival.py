@@ -235,7 +235,8 @@ async def test_captured_sld_identifier_uses_readable_measured_columns(long_ident
     path = tmp_path / "actual-source-SLD.pdf"
     path.write_bytes(result.content)
     validate_pdfa_file(path)
-    expected_paper = (594., 420.) if long_identifier else (420., 297.)
+    expected_paper = (841., 594.)  # Preserve the unbroken source ID and two legible bus rows.
+    assert result.metadata["diagram_row_count"] == 2 and result.metadata["diagram_sheet_count"] == 1
     assert tuple(result.metadata["paper_size_mm"]) == pytest.approx(expected_paper, abs=1e-8)
     with pymupdf.open(path) as document:
         verify_sld_values(document, topology, source.calc_results["electrical"], paper_size_mm=expected_paper)
@@ -243,7 +244,15 @@ async def test_captured_sld_identifier_uses_readable_measured_columns(long_ident
         assert all(row["declared_cap_height_mm"] >= 2.5 and row["inside_page"] for row in metrics)
         text = " ".join(page.get_text() for page in document)
         assert " ".join(target["description"].split()) in " ".join(text.split())
-        assert f"LOAD {target['circuit_id']} {target['load_type']} | CIRCUIT DETAIL" in " ".join(text.split())
+        # Read type and VA in the target branch's physical bay, independent of the schedule.
+        target_labels = [row for row in metrics if row["circuit_id"] == target["circuit_id"]
+                         and row["role"] in {"diagram_load", "diagram_type", "diagram_va"}]
+        assert len(target_labels) == 3 and len({row["page"] for row in target_labels}) == 1
+        assert {row["role"]: row["text"] for row in target_labels} == {
+            "diagram_load": f"LOAD {target['circuit_id']}",
+            "diagram_type": target["load_type"],
+            "diagram_va": f"{target['load_va']:g} VA",
+        }
     assert asdict(source) == before and fixture.read_bytes() == raw
 
 

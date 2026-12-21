@@ -20,7 +20,7 @@ from app.services.generators.electrical_models import build_electrical_models
 from tests.helpers.report_panel_cad import recompute_panel_input
 from tests.helpers.report_sld_pdf import detail_rows, render_actual_sld, sld_branch_bus_contacts, sld_cap_metrics, spans, verify_sld_values
 from tests.helpers.report_solar_sld import normalized, solar_warning_visibility, solar_warnings
-from tests.helpers.report_sld_pdf import (embedded_cap_ratios, MM_PER_POINT, expected_sld_summary_notes,
+from tests.helpers.report_sld_pdf import (embedded_cap_ratios, MM_PER_POINT, expected_sld_summary_notes, sld_grounding_box,
                                          verify_sld_summary_pdf, verify_sld_summary_cad)
 
 
@@ -128,9 +128,8 @@ async def test_actual_sld_pdf_summary_notes_are_complete_and_readable(actual_sld
         if "SCAFFOLD - SINGLE LINE DIAGRAM" not in page.get_text():
             continue
         ratios = embedded_cap_ratios(document, page)
-        # The actual grounding box is the only text in this right/lower region.
-        notes = [span for span in spans(page) if span['origin'][0] * MM_PER_POINT > 325
-                 and 148 < span['origin'][1] * MM_PER_POINT < 230]
+        box = sld_grounding_box(page)
+        notes = [span for span in spans(page) if box.contains(pymupdf.Rect(span["bbox"]))]
         complete = normalized(" ".join(span['text'] for span in notes))
         for field, message in expected.items():
             assert normalized(message) in complete, ("SLD_SOURCE_SUMMARY_MISSING_PDF", field, message)
@@ -191,7 +190,7 @@ async def test_long_source_summary_is_paginated_without_truncation(actual_sld):
     from app.services.generators.sld_generator import SLDGenerator
     _source, _pdf, topology = actual_sld
     before = topology.to_payload()
-    long_bar = " ".join([str(topology.grounding['earth_bar'])] * 500)
+    long_bar = " ".join([str(topology.grounding['earth_bar'])] * 1200)
     variant = replace(topology, grounding={**topology.grounding, "earth_bar": long_bar})
     expected = expected_sld_summary_notes(variant)
     assert variant.summary_note_messages == expected and topology.to_payload() == before
@@ -249,7 +248,7 @@ async def test_sld_pdf_reader_rejects_altered_actual_output(actual_sld, corrupti
     try:
         if corruption in {"missing_diagram", "duplicate_diagram"}:
             page = altered[0]
-            target = next(span for span in spans(page) if span["text"].startswith(topology.circuits[0].circuit_id+" "))
+            target = next(span for span in spans(page) if span["text"] == topology.circuits[0].circuit_id)
             if corruption == "missing_diagram":
                 page.add_redact_annot(pymupdf.Rect(target["bbox"]))
                 page.apply_redactions()
@@ -279,7 +278,9 @@ async def test_sld_pdf_reader_rejects_altered_actual_output(actual_sld, corrupti
 
 
 @pytest.mark.parametrize("phase_count", [1, 3])
-async def test_sld_title_block_keeps_full_project_code_and_unique_sheet_numbers(phase_count, tmp_path):
+async def test_sld_title_block_keeps_full_project_code_and_unique_sheet_numbers(phase_count, tmp_path, monkeypatch):
+    # Larger paper fits more rows. Force a schedule break for both panel fixtures.
+    monkeypatch.setattr("app.services.generators.sld_generator.MAX_SCHEDULE_CIRCUITS_PER_PAGE", 8)
     project_code = "L2ALL-1795947681-" + "W" * 33
     assert len(project_code) == 50
     source = await recompute_panel_input(phase_count)
@@ -288,18 +289,26 @@ async def test_sld_title_block_keeps_full_project_code_and_unique_sheet_numbers(
     try:
         for sheet_number, page in enumerate(document, 1):
             mm = 1 / MM_PER_POINT
-            x = 16 * mm
-            table_width = page.rect.width - 2 * x
-            cell_top = page.rect.height - (16 + 28 * 0.52) * mm
-            cell_bottom = page.rect.height - 16 * mm
-            project_cell = pymupdf.Rect(x, cell_top, x + table_width * 0.18, cell_bottom)
-            sheet_cell = pymupdf.Rect(x + table_width * 0.88, cell_top, page.rect.width - x, cell_bottom)
+            text = page.get_text()
+            if "SCAFFOLD - SINGLE LINE DIAGRAM" in text:
+                x = page.rect.width - 144 * mm
+                cell_bottom = page.rect.height - 12 * mm
+                cell_top = cell_bottom - 14 * mm
+                project_cell = pymupdf.Rect(x, cell_top, x + 92 * mm, cell_bottom)
+                sheet_cell = pymupdf.Rect(x + 92 * mm, cell_top, page.rect.width - 12 * mm, cell_bottom)
+            else:
+                x = 16 * mm
+                table_width = page.rect.width - 2 * x
+                cell_top = page.rect.height - (16 + 28 * 0.52) * mm
+                cell_bottom = page.rect.height - 16 * mm
+                project_cell = pymupdf.Rect(x, cell_top, x + table_width * 0.18, cell_bottom)
+                sheet_cell = pymupdf.Rect(x + table_width * 0.88, cell_top, page.rect.width - x, cell_bottom)
             values = [span for span in spans(page) if project_cell.contains(pymupdf.Point(span["origin"]))]
             assert "".join(span["text"] for span in values) == project_code, sheet_number
             assert all(project_cell.contains(pymupdf.Rect(span["bbox"])) for span in values), sheet_number
-            sheets = [span["text"] for span in spans(page) if sheet_cell.contains(pymupdf.Point(span["origin"]))]
-            assert sheets == [f"E-SLD-{sheet_number}"]
-            text = page.get_text()
+            sheets = [span for span in spans(page) if sheet_cell.contains(pymupdf.Point(span["origin"]))]
+            assert [span["text"] for span in sheets] == [f"E-SLD-{sheet_number}"]
+            assert sheet_cell.contains(pymupdf.Rect(sheets[0]["bbox"]))
             if "SLD Circuit Detail Schedule" in text:
                 match = re.search(r"(\d+) on sheet \((\d+) total\)", text)
                 assert match, sheet_number

@@ -2627,10 +2627,12 @@ def run_sld_render_oracle(
         f"intent={solar_intent!r}, solar_types={sorted(actual_solar_types)}",
         category="topology",
     )
+    bus_layout = sld_metadata.get("diagram_layout") == "distribution-bus-v2"
+    main = next((d for d in devices if d.get("semantic_type") == "main_breaker"), {})
     required_drawing_labels = {
         "FROM ELECTRICAL PUBLIC",
         "KWH",
-        "MCCB",
+        str(main.get("label", "")).split(" (")[0].upper() if bus_layout else "MCCB",
         "PANEL",
         "GROUND",
     }
@@ -2640,7 +2642,7 @@ def run_sld_render_oracle(
     _add_assertion(
         evidence,
         "sld_formal_device_labels_rendered",
-        all(label in sld_text for label in required_drawing_labels),
+        all(label and label in sld_text for label in required_drawing_labels),
         (
             f"required_labels={sorted(required_drawing_labels)}, "
             f"missing_labels={missing_drawing_labels}"
@@ -2681,7 +2683,14 @@ def run_sld_render_oracle(
         row_prefix = " ".join(
             f"{circuit_id} {expected_tokens['description']} {load_label} {expected_tokens['phase']}".upper().split()
         )
-        if not load_label or f"LOAD {circuit_id.upper()} {load_label} |" not in printed_sld:
+        diagram_type = f"LOAD {circuit_id.upper()} {load_label} |"
+        if bus_layout:
+            # The vertical feeder text precedes its terminal box in PDF stream order.
+            diagram_type = f"{load_label} LOAD {circuit_id.upper()}"
+            prefix = " ".join(f"{expected_tokens['conduit']} {expected_tokens['wire']} {diagram_type}".split())
+            if f"{prefix} " not in printed_sld:
+                missing.append("diagram_feeder")
+        if not load_label or f"{diagram_type} " not in printed_sld:
             missing.append("diagram_load_type")
         if not row_prefix or f"{row_prefix} " not in printed_sld:
             missing.append("detail_load_type")

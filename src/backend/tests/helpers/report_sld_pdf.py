@@ -52,6 +52,19 @@ def _normalize_note(value: str) -> str:
     return "".join(character for character in value.casefold() if character.isalnum())
 
 
+def sld_grounding_box(page):
+    heading, = [span for span in spans(page) if span["text"] == "Grounding / Protection"]
+    outlines = [item[1] for path in page.get_drawings() if path["type"] in {"s", "fs"}
+                for item in path["items"] if item[0] == "re"
+                and item[1].contains(pymupdf.Point(heading["origin"]))]
+    assert outlines, "SLD_SUMMARY_PDF_GROUNDING_BOX_MISSING"
+    box = min(outlines, key=lambda rect: rect.get_area())
+    assert box.x0 < page.rect.width / 2 and box.y0 > page.rect.height / 2, (
+        "SLD_SUMMARY_PDF_GROUNDING_BOX_POSITION", box)
+    assert box.contains(pymupdf.Rect(heading["bbox"])), "SLD_SUMMARY_PDF_GROUNDING_TITLE_CLIPPED"
+    return box
+
+
 def verify_sld_summary_pdf(document, topology: ElectricalTopologyModel) -> list[dict[str, Any]]:
     eligible = []
     for page in document:
@@ -60,11 +73,7 @@ def verify_sld_summary_pdf(document, topology: ElectricalTopologyModel) -> list[
             note_region = pymupdf.Rect(24 / MM_PER_POINT, 48 / MM_PER_POINT,
                                        page.rect.width - 24 / MM_PER_POINT, page.rect.height - 50 / MM_PER_POINT)
         elif "SCAFFOLD - SINGLE LINE DIAGRAM" in content:
-            heading, = [span for span in spans(page) if span['text'] == "Grounding / Protection"]
-            outlines = [item[1] for path in page.get_drawings() for item in path['items']
-                        if item[0] == 're' and item[1].contains(pymupdf.Point(heading['origin']))]
-            assert outlines, "SLD_SUMMARY_PDF_GROUNDING_BOX_MISSING"
-            note_region = min(outlines, key=lambda rect: rect.get_area())
+            note_region = sld_grounding_box(page)
         else:
             continue
         ratios = embedded_cap_ratios(document, page)
@@ -238,7 +247,7 @@ def _printed_load_type(code: str) -> str:
 
 
 def verify_sld_values(document, topology: ElectricalTopologyModel, electrical: dict[str, Any],
-                      *, paper_size_mm: tuple[float, float] = (420., 297.)) -> dict[str, Any]:
+                      *, paper_size_mm: tuple[float, float] | None = None) -> dict[str, Any]:
     for field, raw_field in (("connected_power_kw", "total_connected_w"), ("demand_power_kw", "total_demand_w")):
         raw = electrical.get(raw_field)
         if raw is not None:
@@ -247,6 +256,8 @@ def verify_sld_values(document, topology: ElectricalTopologyModel, electrical: d
         expected_kw = round(raw / 1000., 3) if raw is not None else None
         assert getattr(topology, field) == expected_kw, ("SLD_RAW_REAL_POWER_MISMATCH", field, raw_field,
                                                        raw, expected_kw, getattr(topology, field))
+    if paper_size_mm is None:
+        paper_size_mm = (594., 420.)
     summary = verify_sld_summary_pdf(document, topology)
     source = {row["circuit_id"]: row for row in electrical["circuits"]}
     circuits = {circuit.circuit_id: circuit for circuit in topology.circuits}
@@ -271,8 +282,7 @@ def verify_sld_values(document, topology: ElectricalTopologyModel, electrical: d
         content = page.get_text()
         extracted = [span for span in spans(page) if span["text"].strip()]
         if "SCAFFOLD - SINGLE LINE DIAGRAM" in content:
-            diagram.extend(span["text"].split(maxsplit=1)[0] for span in extracted
-                           if span["text"].split(maxsplit=1)[0] in source)
+            diagram.extend(span["text"] for span in extracted if span["text"] in source)
         elif "SLD Circuit Detail Schedule" in content:
             actual_rows = detail_rows(page, set(source))
             detail.extend(row["circuit_id"] for row in actual_rows)
@@ -312,45 +322,84 @@ def embedded_cap_ratios(document, page) -> dict[str, float]:
     return ratios
 
 
+def diagram_labels(page, topology: ElectricalTopologyModel):
+    """Bind each printed branch to its own bay before measuring the embedded type."""
+    circuits = {c.circuit_id: c for c in topology.circuits}
+    ink = [(s, tuple(line["dir"])) for block in page.get_text("dict")["blocks"] if block["type"] == 0
+           for line in block["lines"] for s in line["spans"] if s["text"].strip()]
+    horizontal, vertical = (1., 0.), (0., -1.)
+    ids = [s["text"] for s, _ in ink if s["text"] in circuits]
+    assert 0 < len(ids) <= 28 and len(set(ids)) == len(ids), ("R16-SLD_DIAGRAM_INVENTORY", ids)
+    load_labels = {"LOAD "+k for k in circuits}
+    assert Counter(s["text"] for s, _ in ink if s["text"] in load_labels) == Counter(
+        "LOAD "+k for k in ids), "R16-SLD_LOAD_INVENTORY"
+    boxes = [item[1] for path in page.get_drawings() if path["type"] in {"s", "fs"}
+             for item in path["items"] if item[0] == "re"]
+    axes = {}
+    labels = []
+    for identity in ids:
+        circuit = circuits[identity]
+        top, = [s for s, direction in ink if s["text"] == identity and direction == horizontal]
+        load, = [s for s, direction in ink if s["text"] == "LOAD "+identity and direction == horizontal]
+        candidates = [rect for rect in boxes if rect.contains(pymupdf.Rect(load["bbox"]))]
+        assert candidates, ("R16-SLD_LOAD_BOX_MISSING", identity)
+        box = min(candidates, key=lambda rect: rect.get_area())
+        axis = (box.x0 + box.x1) / 2
+        axes.setdefault(round(box.y0, 1), []).append(axis)
+        assert box.width < page.rect.width/3 and box.height < page.rect.height/5, ("R16-SLD_LOAD_BOX", identity, box)
+        assert abs((top["origin"][0]-axis)*MM_PER_POINT - 2.) < .05, ("R16-SLD_BRANCH_ALIGNMENT", identity)
+        rating = f"{circuit.breaker_display_type} {circuit.breaker_a:g}A {circuit.poles}P"
+        # Match both physical lanes as a pair. Never borrow a caption from
+        # another feeder or accept a mixture of the two layouts.
+        offsets = [(-.18, .46), (-.68, .96)]
+        for role, expected, index in (("diagram_rating", rating, 0),
+                                      ("diagram_type", _printed_load_type(circuit.load_type), 1)):
+            matches = [(s, pair) for pair in offsets for s, direction in ink
+                       if direction == vertical and s["text"] == expected
+                       and abs((s["origin"][0]-axis)*MM_PER_POINT-pair[index]*s["size"]) < .05
+                       and top["origin"][1] < s["origin"][1] < box.y0]
+            assert len(matches) == 1, ("R16-SLD_ROTATED_LABEL", identity, role, expected, matches)
+            span, layout = matches[0]
+            offsets = [layout]
+            assert span["size"] >= 14.99, ("SLD_FEEDER_TYPE_TOO_SMALL", identity)
+            labels.append((span, identity, role))
+        values = [s for s, direction in ink if direction == horizontal and s["text"] == f"{circuit.load_va:g} VA"
+                  and abs((s["bbox"][0]+s["bbox"][2])/2-axis)*MM_PER_POINT < .1
+                  and 0 < (s["origin"][1]-box.y1)*MM_PER_POINT < 12]
+        assert len(values) == 1, ("R16-SLD_LOAD_VA", identity, values)
+        labels.extend([(top, identity, "diagram_breaker"), (load, identity, "diagram_load"),
+                       (values[0], identity, "diagram_va")])
+        # Include separate residual-current device captions in the cap-height audit.
+        labels.extend((s, identity, "diagram_rcd") for s, _ in ink
+                      if s is not top and s is not load and identity in s["text"].replace("|", " ").split())
+    assert 1 <= len(axes) <= 2
+    for row in axes.values():
+        row.sort()
+        assert len(row) <= 14 and all((b-a)*MM_PER_POINT >= 34-.01 for a, b in zip(row, row[1:])), ("R16-SLD_BRANCH_PITCH", row)
+    return labels
+
+
 def sld_cap_metrics(document, topology: ElectricalTopologyModel) -> list[dict[str, Any]]:
     identities = {circuit.circuit_id for circuit in topology.circuits}
-    descriptions = {circuit.circuit_id: circuit.description for circuit in topology.circuits}
-    load_prefixes = {circuit.circuit_id: f"LOAD {circuit.circuit_id} {_printed_load_type(circuit.load_type)} |"
-                     for circuit in topology.circuits}
     results = []
     for index, page in enumerate(document):
         font_ratios = embedded_cap_ratios(document, page)
         cell_owners = [(pymupdf.Rect(cell), row["circuit_id"], field)
                        for row in detail_rows(page, identities) for field, cell in enumerate(row["cells"])] if "SLD Circuit Detail Schedule" in page.get_text() else []
         tested_fields: dict[str, set[int]] = {identity: set() for identity in identities}
-        for span in spans(page):
-            if not span["text"].strip():
-                continue
-            first = span["text"].split(maxsplit=1)[0]
-            if cell_owners:
+        labels = diagram_labels(page, topology) if "SCAFFOLD - SINGLE LINE DIAGRAM" in page.get_text() else []
+        if cell_owners:
+            for span in spans(page):
+                if not span["text"].strip():
+                    continue
                 matches = [(owner, field) for cell, owner, field in cell_owners if cell.contains(pymupdf.Point(span["origin"]))]
                 if not matches:
                     continue
                 assert len(matches) == 1
                 identity, field = matches[0]
                 tested_fields[identity].add(field)
-                role = f"detail_cell_{field}"
-            else:
-                matches = [circuit.circuit_id for circuit in topology.circuits
-                           if circuit.circuit_id in span["text"].replace("|", " ").split()
-                           or span["text"].startswith(circuit.description+" |")]
-                if not matches:
-                    continue
-                assert len(matches) == 1
-                identity = matches[0]
-                if first == identity:
-                    role = "diagram_breaker"
-                elif span["text"].startswith((descriptions[identity]+" |", load_prefixes[identity])):
-                    role = "diagram_load"
-                else:
-                    role = "diagram_rcd"
-            if identity not in identities:
-                continue
+                labels.append((span, identity, f"detail_cell_{field}"))
+        for span, identity, role in labels:
             font_name = span["font"].split("+")[-1]
             assert font_name in font_ratios, ("R16-SLD_FONT_UNPROVEN", font_name)
             results.append({"page": index+1, "circuit_id": identity, "role": role, "text": span["text"], "font": font_name,
@@ -361,7 +410,8 @@ def sld_cap_metrics(document, topology: ElectricalTopologyModel) -> list[dict[st
                 assert tested_fields[identity] == set(range(17)), ("R16-SLD_DETAIL_FONT_COVERAGE", identity)
     for identity in identities:
         roles = {row["role"] for row in results if row["circuit_id"] == identity}
-        assert {"diagram_breaker", "diagram_load", *(f"detail_cell_{field}" for field in range(17))} <= roles
+        assert {"diagram_breaker", "diagram_load", "diagram_va", "diagram_type", "diagram_rating",
+                *(f"detail_cell_{field}" for field in range(17))} <= roles
     return results
 
 
@@ -383,67 +433,83 @@ def sld_branch_bus_contacts(document, topology: ElectricalTopologyModel) -> list
     for index, page in enumerate(document):
         if "SCAFFOLD - SINGLE LINE DIAGRAM" not in page.get_text():
             continue
-        page_ids = {span["text"].split(maxsplit=1)[0] for span in spans(page)
-                    if span["text"].strip() and span["text"].split(maxsplit=1)[0] in ids}
+        page_ids = {span["text"] for span in spans(page) if span["text"] in ids}
         page_topology = SLDGenerator._page_topology(topology, [circuit for circuit in topology.circuits if circuit.circuit_id in page_ids])
         drawings = [drawing for drawing in page.get_drawings()
                     if drawing["type"] in {"s", "fs"} and isinstance(drawing["width"], (int, float))]
-        frames = [drawing["rect"] for drawing in drawings if any(item[0] == "re" for item in drawing["items"])
-                  and .5*page.rect.width < drawing["rect"].width < .8*page.rect.width
-                  and drawing["rect"].height > .5*page.rect.height]
+        frames = [item[1] for drawing in drawings if abs(drawing["width"]-.8) < .001
+                  for item in drawing["items"] if item[0] == "re"
+                  and item[1].width > .9*page.rect.width and item[1].height > .9*page.rect.height]
         assert len(frames) == 1, "R16-SLD_ACTUAL_FRAME_UNPROVEN"
         frame = frames[0]
-        positions, scales = SLDGenerator()._topology_layout(page_topology,
-            (frame.x0, page.rect.height-frame.y1, frame.width, frame.height))
-        devices = {device.device_id: device for device in page_topology.devices}
+        margins = (frame.x0, frame.y0, page.rect.width-frame.x1, page.rect.height-frame.y1)
+        assert all(abs(distance*MM_PER_POINT - 12.) < .01 for distance in margins), (
+            "R16-SLD_FRAME_MARGINS", margins)
+        by_row = {}
+        for span in spans(page):
+            if span["text"] in page_ids:
+                by_row.setdefault(round(span["origin"][1], 1), []).append(span["text"])
+        frame_box = (frame.x0, page.rect.height-frame.y1, frame.width, frame.height)
+        assert 1 <= len(by_row) <= 2
+        if len(by_row) == 2:
+            assert "CONTINUED TO BELOW LEFT" in page.get_text()
+        for row_index, row_box in enumerate(SLDGenerator._row_boxes(frame_box, len(by_row))):
+            row_ids = by_row[sorted(by_row)[row_index]]
+            page_topology = SLDGenerator._page_topology(topology, [c for c in topology.circuits if c.circuit_id in row_ids])
+            positions, scales = SLDGenerator()._topology_layout(page_topology, row_box)
+            devices = {device.device_id: device for device in page_topology.devices}
 
-        def port(identity: str, name: str) -> Point:
-            definition = get_electrical_symbol(devices[identity].semantic_type)
-            source = next(value for value in definition.ports if value.name == name)
-            x, y = positions[identity]
-            sx, sy = scales[identity]
-            return Point(x+source.x*sx, page.rect.height-y-source.y*sy)
+            def port(identity: str, name: str) -> Point:
+                definition = get_electrical_symbol(devices[identity].semantic_type)
+                source = next(value for value in definition.ports if value.name == name)
+                x, y = positions[identity]
+                sx, sy = scales[identity]
+                return Point(x+source.x*sx, page.rect.height-y-source.y*sy)
 
-        bus_x, bus_y = positions["PANEL-BUS"]
-        bus_sx, bus_sy = scales["PANEL-BUS"]
-        region = pymupdf.Rect(bus_x-bus_sx-.3, page.rect.height-bus_y-bus_sy-.3,
-                              bus_x+bus_sx+.3, page.rect.height-bus_y+bus_sy+.3)
-        bus_paths = [line for drawing in drawings if abs(drawing["width"]-.8) < .001 and region.contains(drawing["rect"])
-                     for line in _stroke_lines(drawing)]
-        assert bus_paths, "R16-SLD_VISIBLE_BUS_INK_UNPROVEN"
-        bus_ink = unary_union(bus_paths)
-        wires = [drawing for drawing in drawings if abs(drawing["width"]-.75) < .001]
-        # A real distributed bus can extend along its port plane. Follow only
-        # actual contiguous horizontal ink there, not arbitrary wire crossings.
-        level = page.rect.height-bus_y
-        extensions = [line for drawing in wires for line in _stroke_lines(drawing)
-                      if line.length > .05/MM_PER_POINT and all(abs(y-level)*MM_PER_POINT < .05 for _x, y in line.coords)]
-        while extensions:
-            connected = [line for line in extensions if line.distance(bus_ink)*MM_PER_POINT <= .05]
-            if not connected:
-                break
-            bus_ink = unary_union([bus_ink, *connected])
-            extensions = [line for line in extensions if line not in connected]
-        for edge in page_topology.connections:
-            if edge.from_device_id != "PANEL-BUS" or not edge.to_device_id.startswith("BREAKER-"):
-                continue
-            target, source = port(edge.to_device_id, edge.to_port), port(edge.from_device_id, edge.from_port)
-            candidates = []
-            for drawing in wires:
-                lines = _stroke_lines(drawing)
-                if not lines:
+            bus_x, bus_y = positions["PANEL-BUS"]
+            bus_sx, bus_sy = scales["PANEL-BUS"]
+            region = pymupdf.Rect(bus_x-bus_sx-.3, page.rect.height-bus_y-bus_sy-.3,
+                                  bus_x+bus_sx+.3, page.rect.height-bus_y+bus_sy+.3)
+            bus_paths = [line for drawing in drawings if abs(drawing["width"]-.8) < .001 and region.contains(drawing["rect"])
+                         for line in _stroke_lines(drawing)]
+            wires = [drawing for drawing in drawings if abs(drawing["width"]-.75) < .001]
+            level = page.rect.height-bus_y
+            extensions = [line for drawing in wires for line in _stroke_lines(drawing)
+                          if line.length > .05/MM_PER_POINT and all(abs(y-level)*MM_PER_POINT < .05 for _x, y in line.coords)]
+            if index == 0 and row_index == 0:
+                assert bus_paths, "R16-SLD_VISIBLE_BUS_INK_UNPROVEN"
+                bus_ink = unary_union(bus_paths)
+            else:
+                assert not bus_paths and extensions, "R16-SLD_CONTINUATION_MUST_NOT_REPEAT_MAIN"
+                bus_ink = max(extensions, key=lambda line: line.length)
+                assert bus_ink.length > frame.width*.85, "R16-SLD_CONTINUATION_TOO_SHORT"
+                assert "FROM ABOVE RIGHT" in page.get_text() if row_index else f"FROM E-SLD-{index}" in page.get_text()
+            while extensions:
+                connected = [line for line in extensions if line.distance(bus_ink)*MM_PER_POINT <= .05]
+                if not connected:
+                    break
+                bus_ink = unary_union([bus_ink, *connected])
+                extensions = [line for line in extensions if line not in connected]
+            for edge in page_topology.connections:
+                if edge.from_device_id != "PANEL-BUS" or not edge.to_device_id.startswith("BREAKER-"):
                     continue
-                ends = [Point(lines[0].coords[0]), Point(lines[-1].coords[-1])]
-                for end_index, endpoint in enumerate(ends):
-                    if endpoint.distance(target)*MM_PER_POINT < .05:
-                        other = ends[1-end_index]
-                        candidates.append({"path_seqno": drawing["seqno"], "start_points": tuple(other.coords)[0],
-                                           "distance_to_source_port_mm": other.distance(source)*MM_PER_POINT,
-                                           "distance_to_visible_bus_ink_mm": other.distance(bus_ink)*MM_PER_POINT})
-            assert candidates, ("R16-SLD_BREAKER_PORT_PATH_MISSING", edge.connection_id)
-            best = min(candidates, key=lambda row: min(row["distance_to_source_port_mm"], row["distance_to_visible_bus_ink_mm"]))
-            results.append({"page": index+1, "connection_id": edge.connection_id, "target_device_id": edge.to_device_id,
-                            "target_port_points": tuple(target.coords)[0], "source_port_points": tuple(source.coords)[0],
-                            **best, "connected": min(best["distance_to_source_port_mm"], best["distance_to_visible_bus_ink_mm"]) <= .05})
+                target, source = port(edge.to_device_id, edge.to_port), port(edge.from_device_id, edge.from_port)
+                candidates = []
+                for drawing in wires:
+                    lines = _stroke_lines(drawing)
+                    if not lines:
+                        continue
+                    ends = [Point(lines[0].coords[0]), Point(lines[-1].coords[-1])]
+                    for end_index, endpoint in enumerate(ends):
+                        if endpoint.distance(target)*MM_PER_POINT < .05:
+                            other = ends[1-end_index]
+                            candidates.append({"path_seqno": drawing["seqno"], "start_points": tuple(other.coords)[0],
+                                               "distance_to_source_port_mm": other.distance(source)*MM_PER_POINT,
+                                               "distance_to_visible_bus_ink_mm": other.distance(bus_ink)*MM_PER_POINT})
+                assert candidates, ("R16-SLD_BREAKER_PORT_PATH_MISSING", edge.connection_id)
+                best = min(candidates, key=lambda row: min(row["distance_to_source_port_mm"], row["distance_to_visible_bus_ink_mm"]))
+                results.append({"page": index+1, "connection_id": edge.connection_id, "target_device_id": edge.to_device_id,
+                                "target_port_points": tuple(target.coords)[0], "source_port_points": tuple(source.coords)[0],
+                                **best, "connected": min(best["distance_to_source_port_mm"], best["distance_to_visible_bus_ink_mm"]) <= .05})
     assert len(results) == len(topology.circuits)
     return results
