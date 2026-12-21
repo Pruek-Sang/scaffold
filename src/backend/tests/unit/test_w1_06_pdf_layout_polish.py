@@ -149,7 +149,10 @@ async def test_floor_plan_l2_section_marker_never_overflows_into_right_panel() -
 
 @pytest.mark.asyncio
 async def test_sld_branch_breaker_labels_stack_cleanly_without_column_overlap() -> None:
-    """NEW-46: 6-circuit RCBO SLD branch breaker labels must not overlap horizontally."""
+    """NEW-46: each branch has one ID and rotated rating in its own clear column."""
+    from app.services.generators.electrical_models import build_electrical_models
+    from tests.helpers.report_sld_pdf import diagram_labels
+
     spec, comp = _make_two_storey_asymmetric_input()
     calc = (await calculate_house(spec)).to_dict()
     inp = GeneratorInput(
@@ -165,22 +168,20 @@ async def test_sld_branch_breaker_labels_stack_cleanly_without_column_overlap() 
         dxf_composition=comp,
     )
     res = await SLDGenerator().generate(inp)
+    topology, _ = build_electrical_models(inp)
     with pymupdf.open(stream=res.content, filetype="pdf") as doc:
-        page = doc[0]
-        spans = [
-            span for block in page.get_text("dict")["blocks"] if block["type"] == 0
-            for line in block["lines"] for span in line["spans"]
-            if span["text"].strip()
-        ]
-        breaker_spans = [
-            s for s in spans
-            if s["text"].startswith("C-") and s["text"].endswith("A")
-        ]
-        assert breaker_spans, "Expected stacked branch breaker rating spans like 'C-01 10A'"
-        for idx, left in enumerate(breaker_spans):
-            for right in breaker_spans[idx + 1:]:
-                overlap = pymupdf.Rect(left["bbox"]) & pymupdf.Rect(right["bbox"])
-                assert overlap.is_empty, f"Branch breaker labels overlapped: {left['text']} vs {right['text']}"
+        seen = []
+        for page in doc:
+            if "SCAFFOLD - SINGLE LINE DIAGRAM" not in page.get_text():
+                continue
+            labels = diagram_labels(page, topology)
+            seen.extend(cid for _, cid, role in labels if role == "diagram_breaker")
+            breaker_spans = [s for s, _, role in labels if role in {"diagram_breaker", "diagram_rating"}]
+            for idx, left in enumerate(breaker_spans):
+                for right in breaker_spans[idx + 1:]:
+                    overlap = pymupdf.Rect(left["bbox"]) & pymupdf.Rect(right["bbox"])
+                    assert overlap.is_empty, f"Branch breaker labels overlapped: {left['text']} vs {right['text']}"
+        assert seen and seen == [c.circuit_id for c in topology.circuits]
 
 
 @pytest.mark.asyncio

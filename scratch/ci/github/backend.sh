@@ -45,6 +45,8 @@ extra=(
   tests/unit/test_phase28h_solar_boq_contract.py::test_boq_renderer_reports_quantity_trace_scope_from_frozen_run
   tests/unit/test_phase28i_estimate_review.py
   tests/services/test_phase28i_pump_calc_soil_slope_row.py
+  tests/services/test_pdf_archival.py::test_captured_sld_identifier_uses_readable_measured_columns
+  tests/services/test_phase27_electrical_models.py::test_load_classes_follow_circuit_type_across_panel_workbook_and_sld
   tests/unit/test_phase28i_inclined_pipe_clearance.py
   tests/unit/test_rag_brief_contract.py
   tests/unit/test_phase28i_positive_brief_contract.py

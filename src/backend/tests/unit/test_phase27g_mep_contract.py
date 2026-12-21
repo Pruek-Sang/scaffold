@@ -1986,7 +1986,8 @@ async def test_sld_paginates_large_panels_without_dropping_circuits() -> None:
         schedule_pages = [page for page in actual if "SLD Circuit Detail Schedule" in page.get_text()]
         assert generated.metadata["diagram_sheet_count"] == len(diagram_pages)
         assert generated.metadata["schedule_sheet_count"] == len(schedule_pages)
-        assert len(diagram_pages) == (len(circuit_ids) + 5) // 6
+        assert len(diagram_pages) == (len(circuit_ids) + 27) // 28
+        assert values["diagram_ids"] == circuit_ids
     assert len(reader.pages) == generated.metadata["sheet_count"]
     assert set(circuit_ids).issubset(extracted_text.split())
 

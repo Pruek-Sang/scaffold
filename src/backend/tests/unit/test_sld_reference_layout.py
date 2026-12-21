@@ -58,14 +58,14 @@ def _compact(text):
     return "".join(text.split()).casefold()
 
 
-def _check_bays(page, circuits, index):
+def _check_bays(page, circuits, index, start, end):
     width, height = page.rect.width, page.rect.height
     ink = list(_spans(page))
     horizontal = [(s, r) for s, r, direction in ink if direction[0] > .99]
     vertical = [(s, r) for s, r, direction in ink if direction[1] < -.99]
 
     def label(text):
-        matches = [rect for s, rect in horizontal if s == text]
+        matches = [rect for s, rect in horizontal if s == text and (not text.endswith(" VA") or start < rect.y0 < end)]
         assert len(matches) == 1, (index, text, matches)
         return matches[0]
 
@@ -94,7 +94,7 @@ def _check_bays(page, circuits, index):
                    for rect in rectangles), ("SLD_LOAD_BOX", circuit.circuit_id)
         rating = label(f"{circuit.load_va:g} VA")
         assert left < rating.x0 < rating.x1 < right and load.y1 < rating.y0 < notes.y0
-        details = [(s, r) for s, r in vertical if left < _center(r) < right and bus[0].y1 < r.y0 < r.y1 < load.y0]
+        details = [(s, r) for s, r in vertical if left < _center(r) < right and start < r.y0 < r.y1 < load.y0]
         assert all(left <= r.x0 and r.x1 <= right and page.rect.contains(r) for _, r in details)
         for expected in (
             f"{circuit.breaker_display_type} {circuit.breaker_a:g}A {circuit.poles}P",
@@ -128,16 +128,25 @@ async def test_new_project_bays_are_readable_and_follow_each_source(phases, coun
         for page in doc:
             if "SCAFFOLD - SINGLE LINE DIAGRAM" not in page.get_text():
                 continue
-            printed = sorted((_center(r), s) for s, r, _ in _spans(page) if s in by_id)
-            ids = [s for _, s in printed]
-            assert 1 <= len(ids) <= 14
+            groups = {}
+            for s, r, _ in _spans(page):
+                if s in by_id:
+                    groups.setdefault(round(r.y0, 1), []).append((_center(r), s))
+            assert 1 <= len(groups) <= 2
+            if len(groups) == 2:
+                assert "CONTINUED TO BELOW LEFT" in page.get_text() and "FROM ABOVE RIGHT" in page.get_text()
+            starts = sorted(groups)
             assert topology.panel_id in page.get_text()
             assert _compact(topology.voltage_label) in _compact(page.get_text())
-            counts.append(len(ids))
-            seen.extend(ids)
-            _check_bays(page, [by_id[key] for key in ids], len(counts))
+            for start, end in zip(starts, starts[1:] + [page.rect.height], strict=True):
+                ids = [s for _, s in sorted(groups[start])]
+                assert 1 <= len(ids) <= 14
+                counts.append(len(ids))
+                seen.extend(ids)
+                _check_bays(page, [by_id[key] for key in ids], page.number + 1, start, end)
         assert seen == [row["circuit_id"] for row in source.calc_results["electrical"]["circuits"]]
-        assert len(counts) == result.metadata["diagram_sheet_count"]
+        assert len(counts) == result.metadata["diagram_row_count"]
+        assert result.metadata["diagram_sheet_count"] == (len(counts) + 1) // 2
         if not long_ids:
             assert counts == ([14] if count == 14 else [8, 7])
 
