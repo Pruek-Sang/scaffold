@@ -273,6 +273,18 @@ async def test_actual_new_run_proposes_and_downloads_source_bound_framing(
                 f"OVERFLOW {item['gutter_id']} | {item['design_flow_lpm']:.6g}/{item['capacity_lpm']:.6g} L/min"
                 f" | {'SUFFICIENT' if sufficient else 'SHORTFALL'}"
             )
+        # Each terminal receives one gutter. Trace the normal outlet separately
+        # from the emergency overflow and retain the original shortfall checks.
+        schedule = hydraulic_evidence.pop("receiver_schedule")
+        assert len(schedule) == len(conveyance["receiver_ratings"]) == len(layout["gutters"])
+        for index, gutter in enumerate(layout["gutters"], 1):
+            demand, = [row["design_flow_lpm"] for row in overflow if row["gutter_id"] == gutter["id"]]
+            terminal, = [row for row in schedule if row["receiver_ref"] == f"RECEIVER-{index}"]
+            assert terminal == {
+                "receiver_ref": f"RECEIVER-{index}", "terminal_run_ids": [f"LATERAL-{index}"],
+                "design_flow_lpm": pytest.approx(demand), "required_lpm": math.ceil(demand * 1000) / 1000,
+                "capacity_lpm": 100, "capacity_ref": "Analytic control rating", "status": "OK",
+            }
         assert hydraulic_evidence == {
             "scope": "declared_connected_hydraulics",
             "roof_geometry_sha256": hydraulic["roof_geometry_sha256"],

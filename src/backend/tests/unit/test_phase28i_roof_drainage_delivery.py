@@ -208,6 +208,19 @@ def test_hydraulic_evidence_separates_missing_sources_from_capacity_shortfalls(p
                                      "run_slopes": ["OUT-0", "OUT-1"]}
     assert not incomplete["passes"]
 
+    # Both halves of the gable feed the same receiver. Derive demand from
+    # the input footprint and declared rain, independently of the report.
+    vertices = plane["vertices"]
+    area_m2 = math.prod(max(v[i] for v in vertices) - min(v[i] for v in vertices) for i in (0, 1)) / 1_000_000
+    demand = area_m2 * hydraulic_source["rainfall_intensity_mm_h"] * hydraulic_source["runoff_coeff"] / 60
+    receiver = {
+        "receiver_ref": "UNIT RECEIVER ST-1", "terminal_run_ids": ["OUT-0", "OUT-1"],
+        "design_flow_lpm": pytest.approx(demand), "required_lpm": math.ceil(demand * 1000) / 1000,
+    }
+    assert incomplete["receiver_schedule"] == [
+        dict(receiver, status="UNRATED", capacity_lpm=None, capacity_ref=None)
+    ]
+
     rating = {"id": "UNIT RECEIVER ST-1", "capacity_lpm": 1000., "capacity_ref": "Analytic receiver"}
     source["receiver_ratings"] = [rating]
     for route in source["run_paths"]:
@@ -215,7 +228,10 @@ def test_hydraulic_evidence_separates_missing_sources_from_capacity_shortfalls(p
             route.update(minimum_slope=.001, minimum_slope_basis_ref="Analytic run grade")
     for row in (*source["runs"], *source["gutter_ratings"], *hydraulic_source["outlet_capacities"]):
         row["capacity_lpm"] = 1000.
-    assert evidence() == {"scope": "declared_connected_hydraulics", "missing": {}, "shortfalls": {}, "passes": True}
+    assert evidence() == {
+        "scope": "declared_connected_hydraulics", "missing": {}, "shortfalls": {}, "passes": True,
+        "receiver_schedule": [dict(receiver, status="OK", capacity_lpm=1000., capacity_ref="Analytic receiver")],
+    }
 
     from app.services.generators.roof_drainage_model import plane_roof_gap_codes
 
@@ -228,6 +244,9 @@ def test_hydraulic_evidence_separates_missing_sources_from_capacity_shortfalls(p
     shortfall = evidence()
     assert shortfall["missing"] == {}
     assert shortfall["shortfalls"] == {"receivers": ["UNIT RECEIVER ST-1"]}
+    assert shortfall["receiver_schedule"] == [
+        dict(receiver, status="SHORTFALL", capacity_lpm=1., capacity_ref="Analytic receiver")
+    ]
     assert not shortfall["passes"]
 
 
