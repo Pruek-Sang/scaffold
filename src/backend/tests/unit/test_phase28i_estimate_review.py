@@ -1066,6 +1066,83 @@ async def test_boq_elec_groups_interleaved_pending_items_without_duplicate_secti
     assert result.metadata["grand_total_thb"] == pytest.approx(3590.0)
 
 
+@pytest.mark.asyncio
+async def test_owner_summary_separates_pump_duty_from_project_price():
+    from copy import deepcopy
+
+    import pymupdf
+
+    from app.services.calculators.estimate_reference import regional_snapshot
+    from app.services.calculators.pump_duty import match_duty
+    from app.services.generators.base import GeneratorInput, required_generator_lineage
+    from app.services.generators.estimate_review import estimate_review
+    from app.services.generators.owner_summary_generator import OwnerSummaryGenerator
+
+    def compact(text):
+        return "".join(text.split())
+
+    old_reason = "รอรุ่นปั๊มที่ตรงกับโหลดและกราฟอัตราการไหลเทียบกับเฮด"
+    confirm = "มีรุ่นเบื้องต้น รอยืนยันราคาโครงการ สเปก กราฟ Q-H และโหลดวงจร"
+    for flow, design_w, cid, amps in ((60, 281.3, "C-07", 6), (75, 356.8, "C-23", 10), (None, 291.8, "C-09", 6)):
+        data = GeneratorInput(project_id=uuid4(), spec_id=uuid4(), project_name="Pump review",
+                              project_code="P", spec_version=1, **vars(sample()))
+        data.spec_json.update(regional_cost_reference=regional_snapshot(),
+                              architecture_geometry=required_generator_lineage(data))
+        basis = {"head_m": 20}
+        duty = match_duty(flow, 20) if flow else None
+        watts = duty["input_w"] if duty else design_w
+        circuit = dict(circuit_id=cid, type="pump", quantity=1, power_w=watts, load_va=amps * 230,
+                       breaker_a=amps, poles=1, ic_ka=6, rcd_type="RCBO 30mA", requires_rcd=True)
+        data.calc_results.update(electrical={"circuits": [circuit]},
+                                 sanitary={"pump_power_w": design_w, "pump_basis": basis})
+
+        def refs(*fields):
+            return [dict(source_table="bim.calc_results", source_field=f"electrical.circuits[{cid}].{field}")
+                    for field in fields]
+
+        # A matched breaker makes the regional table and its unmatched pump row visible.
+        register = data.spec_json["preliminary_boq_parameter_register"]
+        breaker = register[0]
+        breaker.update(section="branch_protection", status="PRELIMINARY", catalog_code=f"REQUIREMENT-{cid}-1P-{amps}A",
+                       required_protection=dict(type="RCBO 30mA", ic_ka=6, rating_a=amps, poles=1, requires_rcd=True),
+                       quantity_source_refs=refs("breaker_a", "ic_ka", "rcd_type"))
+        register.append(dict(kind="pump", section="connected_equipment", discipline="electrical", unit="each",
+                             catalog_code="ELEC-WATER-PUMP", quantity=1, quantity_evidence_id="pump",
+                             description=f"เครื่องสูบน้ำ {watts:g} วัตต์ วงจร {cid}", finding="รอยืนยันราคา",
+                             price_status="UNPRICED", status="PRELIMINARY", required_rating={"power_w": watts},
+                             quantity_source_refs=refs("quantity")))
+        data.calc_results["boq"]["items"][1:] = deepcopy(register)
+        frozen = estimate_review(data)
+        if duty:
+            basis.update(calculation_peak_flow_lpm=flow, duty=duty)
+        before = deepcopy(data)
+        review = estimate_review(data)
+        result = await OwnerSummaryGenerator().generate(data)
+        assert data == before and review["edition"] == frozen["edition"]
+        assert review["status"] == "PRELIMINARY" and review["pending_count"] == 2
+        assert review["priced_total_thb"] == result.metadata["estimated_cost_thb"] == 100
+        pump, = [p for p in review["pending"] if p["ref"] == "pump"]
+        assert pump["status"] == "UNPRICED" and pump["amount"] is None
+        with pymupdf.open(stream=result.content, filetype="pdf") as pdf:
+            text = compact(" ".join(page.get_text() for page in pdf))
+        assert compact(f"กำลังปั๊มคำนวณ ณ จุดออกแบบ: {design_w:.0f} W") in text
+        assert compact(f"เครื่องสูบน้ำ {watts:g} วัตต์ วงจร {cid}") in text
+        assert "อนุมัติติดตั้ง" not in text
+        if duty:
+            assert compact(f"ปั๊มรุ่นประมาณการ {duty['code']}") in text
+            assert compact(f"กำลังไฟฟ้าเข้าสูงสุด (P1 max) {watts} W") in text
+            assert compact("โหลดวงจร (VA)") in text
+            assert compact(f"ราคาเผื่อเฉพาะเครื่อง {duty['material_thb']:,} บาท (PROVISIONAL)") in text
+            assert compact("ไม่รวมค่าติดตั้ง") in text
+            assert compact(confirm) in text and compact(old_reason) not in text
+            mismatch = deepcopy(data)
+            mismatch.calc_results["sanitary"]["pump_basis"]["duty"]["input_w"] += 1
+            assert estimate_review(mismatch) == frozen
+        else:
+            assert compact(old_reason) in text and compact(confirm) not in text
+            assert "ปั๊มรุ่นประมาณการ" not in text and "P1max" not in text
+
+
 def test_review_only_pump_rate_preserves_the_frozen_edition_and_requires_matching_duty():
     from copy import deepcopy
     from app.services.calculators.estimate_reference import regional_snapshot

@@ -345,6 +345,7 @@
       "count": 2021,
       "inventory": "0a72af78cda5601bca544760540965c0ac3346272d7130fd83ce0a9240f4c808",
       "additions": [
+        "tests/unit/test_phase28i_estimate_review.py::test_owner_summary_separates_pump_duty_from_project_price",
         "tests/unit/test_phase28i_site_frontage.py::test_x3_marks_a_draft_width_by_source_instead_of_the_number[derived_preliminary-6.0-True]",
         "tests/unit/test_phase28i_site_frontage.py::test_x3_marks_a_draft_width_by_source_instead_of_the_number[user_provided-6.0-False]",
         "tests/unit/test_phase28i_site_frontage.py::test_x3_marks_a_draft_width_by_source_instead_of_the_number[user_provided-8.5-False]",
