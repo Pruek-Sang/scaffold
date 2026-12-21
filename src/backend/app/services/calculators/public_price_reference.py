@@ -16,6 +16,18 @@ _DIGEST = "c0c86d0641c738a66d99ab3f541ad6910a8ba32805bb4e3fff5cc57e3c5992d4"
 _FILE = Path(__file__).resolve().parents[2] / "assets" / "boq" / "public-th-fy2570.json"
 
 
+def masonry_price_snapshot() -> dict[str, Any]:
+    """Mirror the preliminary wall_types rate in geometry_type_catalog_seed_v1 for frozen exports."""
+    return {
+        "version": "rd-2569-pr4-2.2-v1", "source": "กรมสรรพากร ปร.4 ข้อ 2.2 · อิฐมอญเต็มแผ่น",
+        "url": "https://www.rd.go.th/region/06/fileadmin/067/004_pdf/pdf_2569/priceHome.pdf#page=7",
+        "source_sha256": "b8b1907c65ae57417c3effd212c2d86c0ffc02aa010e9fc13f4f1dd04273a7a0",
+        "code": "wall_brick_150_nonbearing", "unit": "m2", "region": "TH-CENTRAL",
+        "material": 653, "labor": 195, "thickness_mm": 150, "captured_date": "2026-03-23",
+        "tax_basis": "DIRECT_COST_BEFORE_FACTOR_F", "vat_basis": "ASSUMED_EXCLUDED",
+    }
+
+
 def septic_price_snapshot() -> dict[str, Any]:
     """OBEC printed page 54. C2013 and C2015 are already in the frozen public book."""
     return {

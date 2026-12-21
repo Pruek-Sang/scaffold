@@ -1122,7 +1122,34 @@ def test_wall_joint_allowance_matches_the_seed_and_never_extrapolates_to_other_r
     from app.services.calculators.estimate_reference import regional_snapshot, review_supplement
 
     seed = Path(__file__).resolve().parents[3] / "database/seeds/geometry_type_catalog_seed_v1.json"
-    joint, = json.loads(seed.read_bytes())["wall_head_joints"]
+    from app.services.calculators.boq_budget import _masonry_allowance
+    from app.services.calculators.public_price_reference import masonry_price_snapshot
+
+    catalog = json.loads(seed.read_bytes())
+    brick = masonry_price_snapshot()
+    wall, = [w for w in catalog["wall_types"] if w["code"] == brick["code"]]
+    assert wall["data"]["thickness_mm"] == brick["thickness_mm"]
+    reference = wall["preliminary_rate"]
+    for name, key in (("url", "source_url"), ("material", "material_thb"), ("labor", "labor_thb"),
+                      ("unit", "unit"), ("region", "region"), ("captured_date", "captured_date"),
+                      ("tax_basis", "vat_basis")):
+        assert brick[name] == reference[key]
+    solid = dict(id="wall", floor_id="floor", thickness_m=.15, is_structural=False)
+    snapshot = dict(wall_type={"value": "brick_plaster"}, masonry_price_reference=brick,
+                    architecture_geometry={"walls": [solid]})
+    volume = dict(ref="wall_volume.floor", unit="m3", source_ids=["wall"])
+    priced = _masonry_allowance(snapshot, volume, "central_bkk")
+    assert priced["material"] + priced["labor"] == pytest.approx(Decimal(848) / Decimal(".15"))
+    assert _masonry_allowance(snapshot, volume, "south") is None
+    assert _masonry_allowance(snapshot, dict(volume, unit="m2"), "central_bkk") is None
+    assert _masonry_allowance(snapshot, dict(volume, source_ids=[]), "central_bkk") is None
+    for change in (dict(thickness_m=.10), dict(is_structural=True), dict(wall_type_code="other")):
+        revised = dict(snapshot, architecture_geometry={"walls": [dict(solid, **change)]})
+        assert _masonry_allowance(revised, volume, "central_bkk") is None
+    with pytest.raises(ValueError, match="masonry price"):
+        _masonry_allowance(dict(snapshot, masonry_price_reference=dict(brick, material=0)), volume, "central_bkk")
+
+    joint, = catalog["wall_head_joints"]
     rate = joint["preliminary_rate"]
     source = dict(quantity_evidence_id="boq.wall_head_joint.w1", quantity_source_ids=["w1"],
                   quantity_source_status="derived_preliminary", discipline="architecture", section="wall_head_joint",
