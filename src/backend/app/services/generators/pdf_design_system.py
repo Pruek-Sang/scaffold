@@ -199,6 +199,41 @@ def humanize_direction(raw: str | None) -> str:
     return str(raw or "").replace("_", " ").title()
 
 
+def fascia_budget_note(source: Any, gap: str) -> str | None:
+    """Only describe a frozen provisional rate when every roof edge reconciles."""
+    if re.sub(r"[^A-Z0-9]+", "_", gap.upper()).strip("_") != "FASCIA_CATALOG_PRICE_AND_BOQ_ROUTING_NEEDS_REVIEW":
+        return None
+    from app.services.calculators.roof_geometry import validate_roof_edge_trim
+
+    spec = getattr(source, "spec_json", None) or {}
+    budget = spec.get("boq_budget") or {}
+    geometry = spec.get("architecture_geometry") or {}
+    run = str(getattr(source, "design_run_id", ""))
+    if not run or budget.get("run") != run or str(geometry.get("design_run_id")) != run:
+        return None
+    planes = (geometry.get("ancillary_geometry") or {}).get("roof_planes") or []
+    items = [r for r in budget.get("items") or [] if str(r.get("ref")).startswith("fascia.")]
+    if not planes or len(items) != len(planes):
+        return None
+    by_ref = {r["ref"]: r for r in items}
+    rates = set()
+    try:
+        for plane in planes:
+            props = plane["properties"]
+            trim = validate_roof_edge_trim(props["edge_trim"], props["solved_geometry"])
+            row = by_ref.pop(f"fascia.{plane['id']}")
+            if (row["status"] != "PROVISIONAL" or row["unit"] != "m" or row["code"] != "ARCH-FASCIA-8"
+                    or not row["source"] or not row["unit_price_thb"] > 0
+                    or row["quantity"] != trim["quantities"]["fascia_length_m"]):
+                return None
+            rates.add(row["unit_price_thb"])
+    except (KeyError, TypeError, ValueError, OverflowError):
+        return None
+    if len(rates) != 1:
+        return None
+    return f"เชิงชาย PROVISIONAL / ARCH-FASCIA-8 / {rates.pop():g} THB/m"
+
+
 def humanize_warning(raw: str | None, *, exact: bool = False) -> str:
     """Convert internal ALL-CAPS or snake_case engineering gap strings into readable Thai notes."""
     text = str(raw or "").strip()

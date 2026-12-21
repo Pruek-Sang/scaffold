@@ -36,6 +36,18 @@ def _electrical():
 def test_complete_circuit_chain_passes():
     data = _electrical()
     assert electrical_problems(data, data) == ([], [])
+    # Both circuits and all device IDs still exist after each mutation.
+    for damage, message in (
+        (lambda d: d["circuits"].append(dict(d["circuits"][0])), "Duplicate circuit ID"),
+        (lambda d: d["coordination_devices"][4].update(id="light"), "Duplicate device ID"),
+        (lambda d: d["coordination_devices"][2].update(circuit_id="C-02"), "outside its lighting circuit"),
+        (lambda d: d["coordination_devices"][2].update(controlled_device_ids=["outlet"]), "outside its lighting circuit"),
+        (lambda d: d["circuits"][1].update(quantity=2), "expected 2"),
+    ):
+        changed = deepcopy(data)
+        damage(changed)
+        problems, _ = electrical_problems(changed, data)
+        assert any(message in problem for problem in problems), problems
 
 
 @pytest.mark.parametrize("case, message", [

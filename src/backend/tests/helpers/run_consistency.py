@@ -1091,6 +1091,50 @@ async def check_run_outputs(client, headers, config, session, project, run, case
 
         problems, _ = electrical_problems(calculations["electrical"], None)
         if case.startswith(("muji", "hip")):
+            electrical = calculations["electrical"]
+            panel = electrical["service_panel_placement"]
+            levels = {f["id"]: f["level_z_m"] for f in geometry["floors"]}
+            devices = electrical["coordination_devices"]
+            prices = {r["price_snapshot"]["quantity_evidence_id"]: float(r["quantity"]) for r in boq["items"]}
+            measured = {}
+
+            def xyz(device):
+                return (device["x_m"], device["y_m"], levels[device["floor_id"]] + device["mounting_height_m"])
+
+            for circuit in electrical["circuits"]:
+                if circuit["type"] not in {"lighting", "receptacle"}:
+                    continue
+                key = circuit["circuit_id"]
+                route = circuit["branch_route"]
+                assert key == route["circuit_id"] and route["ticks_per_m"] == 10000
+                members = {d["id"]: d for d in devices if d["circuit_id"] == key}
+                assert members.keys() == route["terminals"].keys()
+                lengths = []
+                for uid, device in members.items():
+                    assert [v / 10000 for v in route["terminals"][uid]] == pytest.approx(xyz(device), abs=.000051)
+                    if device["type"] == "switch":
+                        continue
+                    switches = sorted(xyz(d) for d in members.values() if uid in (d.get("controlled_device_ids") or []))
+                    chain = [xyz(panel), *switches, xyz(device)]
+                    distance = sum(abs(a - b) for p, q in zip(chain, chain[1:]) for a, b in zip(p, q))
+                    assert route["path_lengths_m"][uid] == pytest.approx(distance, abs=.00011)
+                    lengths.append(distance)
+                assert circuit["route_length_m"] == pytest.approx(max(lengths), abs=.00511)
+                pipe = cable = 0
+                for seg in route["segments"]:
+                    length = sum(abs(b - a) for a, b in zip(seg["from"], seg["to"]))
+                    pipe += length
+                    cable += length * sum(seg["bundles"].values())
+                assert pipe / 10000 == route["conduit_m"] and cable / 10000 == route["wire_m"]
+                assert prices[f"boq.electrical.conduit.{key}"] == round(pipe / 10000 * 1.1, 2)
+                assert prices[f"boq.electrical.cable.{key}"] == round(cable / 10000 * 1.1, 2)
+                if circuit.get("stair_lighting_group"):
+                    assert len({d["floor_id"] for d in members.values()}) == 2
+                    assert route["peak_conductors"] >= 4
+                measured[key] = {k: route[k] for k in ("longest_m", "conduit_m", "wire_m", "peak_conductors")}
+            assert len(measured) == (13 if case.startswith("hip") else 7)
+            if directory:
+                (directory / f"branches-{case}.json").write_text(json.dumps(measured), encoding="utf8")
             report = calculations["electrical"]["lighting_review"]
             assert report["run_id"] == run_id
             by_zone = [key for zone in report["zones"] for key in zone["device_ids"]]
@@ -1271,6 +1315,13 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             scope_by_ref = {row["ref"]: row for row in review["scope"]}
             with _pdf(files["A7"]) as a7_doc:
                 a7_pages = {page.number + 1: " ".join(page.get_text().split()) for page in a7_doc}
+            fascia_rows = [r for r in boq["provisional_estimate"]["items"] if r["ref"].startswith("fascia.")]
+            assert {r["ref"] for r in fascia_rows} == {f"fascia.{key}" for key in planes}
+            rate, = {r["unit_price_thb"] for r in fascia_rows}
+            annotation = f"PROVISIONAL / ARCH-FASCIA-8 / {rate:g} THB/m"
+            assert annotation in " ".join(a7_pages.values())
+            with _pdf(files["A6"]) as sections:
+                assert annotation in " ".join(" ".join(page.get_text().split()) for page in sections)
             assert metadata["STR-CALC"]["roof_purlin_check"] == purlin
             with _pdf(files["STR-CALC"]) as str_doc:
                 str_text = " ".join(" ".join(page.get_text().split()) for page in str_doc)

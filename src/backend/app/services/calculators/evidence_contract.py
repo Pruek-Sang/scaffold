@@ -279,6 +279,20 @@ FORMULA_DEFINITIONS: dict[str, FormulaDefinition] = {
             rounding_profile="boq-volume-3dp-half-even/1",
         ),
         _formula(
+            "scaffold.boq.wire-route-length/2",
+            "quantity_m = sum(segment_ticks * sum(bundle_counts)) / 10000 * waste_factor",
+            input_units={"segments": "0.1mm-xyz-and-conductor-bundles", "conductor_count": "count", "waste_factor": "ratio"},
+            output_units={"quantity": "m", "unit": "unit-code"},
+            rounding_profile="boq-length-2dp-half-even/1",
+        ),
+        _formula(
+            "scaffold.boq.conduit-route-length/2",
+            "quantity_m = sum(unique_segment_ticks) / 10000 * waste_factor",
+            input_units={"segments": "0.1mm-xyz-and-conductor-bundles", "waste_factor": "ratio"},
+            output_units={"quantity": "m", "unit": "unit-code"},
+            rounding_profile="boq-length-2dp-half-even/1",
+        ),
+        _formula(
             "scaffold.boq.wire-route-length/1",
             "quantity_m = route_length_m * conductor_count * waste_factor",
             input_units={

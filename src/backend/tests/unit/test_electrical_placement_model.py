@@ -253,6 +253,19 @@ def test_branch_takeoff_tracks_shared_legs_and_actual_floor_levels() -> None:
     with pytest.raises(ValueError, match="R-7"):
         route(base, dict(near, floor_id="absent"))
 
+    from app.services.calculators.branch_route import segment_totals, verify_branch_routes
+
+    geometry = {"design_run_id": "demo", "floors": [{"id": "entry", "level_z_m": .25}]}
+    saved = {**base["electrical"], "coordination_devices": [far, near]}
+    verify_branch_routes(saved, geometry)
+    with pytest.raises(ValueError, match="R-7"):
+        verify_branch_routes({**saved, "coordination_devices": [far, dict(near, y_m=1.001)]}, geometry)
+    with pytest.raises(ValueError, match="R-7"):
+        verify_branch_routes({**saved, "coordination_devices": [far, dict(near, circuit_id="R-8")]}, geometry)
+    segments = saved["circuits"][0]["branch_route"]["segments"]
+    with pytest.raises(ValueError, match="Overlapping"):
+        segment_totals([*segments, segments[0]])
+
 
 def test_panel_keeps_its_wall_when_the_rooms_around_it_swap() -> None:
     from app.services.electrical_placement_model import locate_main_panel

@@ -358,17 +358,32 @@ def resolve_quantity_evidence(
             circuit.get("conductor_count"),
             f"{circuit_id}.conductor_count",
         )
-        quantity = round(route_length * conductor_count * CABLE_WASTE_FACTOR, 2)
+        branch = circuit.get("branch_route")
+        if branch is not None:
+            from app.services.calculators.branch_route import segment_totals
+
+            if (branch.get("schema") != "scaffold.branch_route/1" or branch["circuit_id"] != circuit_id
+                    or branch["ticks_per_m"] != 10_000 or not branch["segments"]
+                    or abs(branch["longest_m"] - route_length) > .005001
+                    or branch["longest_m"] != max(branch["path_lengths_m"].values())
+                    or segment_totals(branch["segments"]) != (
+                        branch["conduit_m"], branch["wire_m"], branch["peak_conductors"])):
+                raise QuantityEvidenceError(f"{circuit_id}: inconsistent branch takeoff")
+        elif (circuit.get("source_ref") or {}).get("route_basis") == "scaffold.branch_route/1":
+            raise QuantityEvidenceError(f"{circuit_id}: missing branch takeoff")
+        route_field = "branch_route" if branch else "route_length_m"
+        wire_length = branch["wire_m"] if branch else route_length * conductor_count
+        quantity = round(wire_length * CABLE_WASTE_FACTOR, 2)
         evidence_id = f"boq.electrical.cable.{circuit_id}"
         room_ids = [str(value) for value in circuit.get("room_ids", []) if value]
         route_status = str(circuit.get("route_source_status") or "needs_data")
         entries.append(
             _entry(
                 evidence_id=evidence_id,
-                formula_id="scaffold.boq.wire-route-length/1",
+                formula_id="scaffold.boq.wire-route-length/2" if branch else "scaffold.boq.wire-route-length/1",
                 inputs={
                     "circuit_id": circuit_id,
-                    "route_length_m": route_length,
+                    **({"segments": branch["segments"]} if branch else {"route_length_m": route_length}),
                     "conductor_count": conductor_count,
                     "waste_factor": CABLE_WASTE_FACTOR,
                 },
@@ -376,7 +391,7 @@ def resolve_quantity_evidence(
                 source_refs=[
                     {
                         "source_field": (
-                            f"electrical.circuits[{circuit_id}].route_length_m"
+                            f"electrical.circuits[{circuit_id}].{route_field}"
                         ),
                         "source_status": route_status,
                     }
@@ -409,22 +424,23 @@ def resolve_quantity_evidence(
             circuit.get("conduit_size_mm"),
             f"{circuit_id}.conduit_size_mm",
         )
-        conduit_quantity = round(route_length * CONDUIT_WASTE_FACTOR, 2)
+        conduit_length = branch["conduit_m"] if branch else route_length
+        conduit_quantity = round(conduit_length * CONDUIT_WASTE_FACTOR, 2)
         conduit_evidence_id = f"boq.electrical.conduit.{circuit_id}"
         entries.append(
             _entry(
                 evidence_id=conduit_evidence_id,
-                formula_id="scaffold.boq.conduit-route-length/1",
+                formula_id="scaffold.boq.conduit-route-length/2" if branch else "scaffold.boq.conduit-route-length/1",
                 inputs={
                     "circuit_id": circuit_id,
-                    "route_length_m": route_length,
+                    **({"segments": branch["segments"]} if branch else {"route_length_m": route_length}),
                     "waste_factor": CONDUIT_WASTE_FACTOR,
                 },
                 outputs={"quantity": conduit_quantity, "unit": "m"},
                 source_refs=[
                     {
                         "source_field": (
-                            f"electrical.circuits[{circuit_id}].route_length_m"
+                            f"electrical.circuits[{circuit_id}].{route_field}"
                         ),
                         "source_status": route_status,
                     },
@@ -647,6 +663,8 @@ def _verify_quantity_sources(
         "scaffold.boq.quantity-from-area/1": FLOOR_FINISH_WASTE_FACTOR,
         "scaffold.boq.wire-route-length/1": CABLE_WASTE_FACTOR,
         "scaffold.boq.conduit-route-length/1": CONDUIT_WASTE_FACTOR,
+        "scaffold.boq.wire-route-length/2": CABLE_WASTE_FACTOR,
+        "scaffold.boq.conduit-route-length/2": CONDUIT_WASTE_FACTOR,
     }
     for entry in entries:
         if not isinstance(entry, dict):
@@ -677,14 +695,15 @@ def _verify_quantity_sources(
                 errors.append(f"{key} floor finish identity or unit mismatch")
         else:
             circuit = str(inputs.get("circuit_id") or "")
-            kind = "cable" if formula == "scaffold.boq.wire-route-length/1" else "conduit"
+            kind = "cable" if formula.startswith("scaffold.boq.wire-route-length/") else "conduit"
             if (not circuit or key != f"boq.electrical.{kind}.{circuit}"
                     or line.get("kind") != kind or unit != "m"):
                 errors.append(f"{key} route identity or unit mismatch")
-            fields = [f"electrical.circuits[{circuit}].route_length_m"]
+            field = "branch_route" if formula.endswith("/2") else "route_length_m"
+            fields = [f"electrical.circuits[{circuit}].{field}"]
             if kind == "conduit":
                 fields.append(f"electrical.circuits[{circuit}].conduit_size_mm")
-            routes.setdefault(circuit, {})[kind] = inputs.get("route_length_m")
+            routes.setdefault(circuit, {})[kind] = inputs.get("segments" if field == "branch_route" else field)
         refs = entry.get("source_refs")
         if not isinstance(refs, list) or [_mapping(ref).get("source_field") for ref in refs] != fields:
             errors.append(f"{key} source references do not match the measured input")
@@ -869,6 +888,19 @@ def _oracle_quantity(
         area = _oracle_float(inputs.get("measured_area_m2"), evidence_id, errors)
         waste = _oracle_float(inputs.get("waste_factor"), evidence_id, errors)
         return round(area * waste, 2)
+    if formula_id in {"scaffold.boq.wire-route-length/2", "scaffold.boq.conduit-route-length/2"}:
+        from app.services.calculators.branch_route import segment_totals
+
+        try:
+            conduit, wire, peak = segment_totals(inputs["segments"])
+            if not peak or (formula_id == "scaffold.boq.wire-route-length/2"
+                            and not 3 <= inputs["conductor_count"] <= peak):
+                raise ValueError("Invalid conductor count")
+        except (KeyError, TypeError, AttributeError, ValueError):
+            errors.append(f"{evidence_id} invalid measured branch")
+            return 0.
+        waste = _oracle_float(inputs.get("waste_factor"), evidence_id, errors)
+        return round((wire if formula_id == "scaffold.boq.wire-route-length/2" else conduit) * waste, 2)
     if formula_id == "scaffold.boq.wire-route-length/1":
         route = _oracle_float(inputs.get("route_length_m"), evidence_id, errors)
         count = _oracle_float(inputs.get("conductor_count"), evidence_id, errors)

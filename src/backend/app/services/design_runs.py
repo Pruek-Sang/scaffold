@@ -1580,10 +1580,20 @@ async def execute_design_run(
                             )
                 electrical["service_panel_placement"] = panel
 
+        from app.services.mep_materializer import branch_devices, plan_electrical_devices
+
+        prepared = None
+        route_geometry: dict[str, Any] = {"room_boundary_vertices": room_boundary_vertices}
+        if (isinstance(electrical, dict) and electrical.get("circuits")
+                and (runtime_snapshot.get("muji_light_review_version") or runtime_snapshot.get("hip_placement_review_version"))
+                and (electrical.get("service_panel_placement") or {}).get("mounting_height_m") is not None):
+            runtime_snapshot["branch_route_version"] = 1
+            prepared = plan_electrical_devices(run, list(rooms), room_boundary_vertices, calc_dict)
+            route_geometry.update(branch_devices=branch_devices(prepared[0], list(rooms)), floors=architecture["floors"])
         calc_dict = enrich_mep_calculations_with_geometry(
             calc_dict,
             rooms=room_payload,
-            geom_data={"room_boundary_vertices": room_boundary_vertices},
+            geom_data=route_geometry,
         )
         calc_dict = _attach_calculation_evidence(calc_dict, runtime_snapshot)
         if hip_auto:
@@ -1598,6 +1608,7 @@ async def execute_design_run(
             room_boundary_vertices=room_boundary_vertices,
             calc_results=calc_dict,
             design_basis_hash=runtime_snapshot["mep_design_basis"]["design_basis_hash"],
+            prepared=prepared,
         )
 
         if isinstance(electrical, dict):
@@ -1610,6 +1621,11 @@ async def execute_design_run(
                     calc_dict["electrical"]["lighting_review"] = review_lighting(
                         runtime_snapshot[ARCHITECTURE_SNAPSHOT_KEY], calc_dict["electrical"],
                     )
+
+        if prepared:
+            from app.services.calculators.branch_route import verify_branch_routes
+
+            verify_branch_routes(calc_dict["electrical"], architecture)
 
         # ── 6. Persist CalcResult for each discipline ────────────────────
         all_warnings: list[str] = [*[row["statement"] for row in floor_assumptions], *wall_assumptions]

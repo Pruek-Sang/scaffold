@@ -56,7 +56,7 @@ from app.services.generators.pdf_design_system import (
     SURFACE_ZEBRA,
     draw_ingetrazo_view_title,
     humanize_status_label,
-    humanize_warning,
+    fascia_budget_note, humanize_warning,
     short_audit_ref,
 )
 from app.services.generators.pdf_fonts import get_pdf_font_name
@@ -340,7 +340,7 @@ class ElevationGenerator(BaseGenerator):
         for gap in sorted(set(gaps)):
             if gap.startswith(("OPENING_HOST_MISSING:", "FLOOR_SLAB_", "STOREY_JUNCTION_")):
                 continue
-            note_txt = gap_labels.get(gap) or humanize_warning(gap)
+            note_txt = fascia_budget_note(source, gap) or gap_labels.get(gap) or humanize_warning(gap)
             if note_txt and note_txt not in seen_notes:
                 seen_notes.add(note_txt)
                 left.append(note_txt)

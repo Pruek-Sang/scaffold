@@ -24,7 +24,7 @@ from app.services.generators.pdf_design_system import (
     SURFACE_ZEBRA,
     humanize_direction,
     humanize_status_label,
-    humanize_warning,
+    fascia_budget_note, humanize_warning,
     short_audit_ref,
 )
 from app.services.generators.pdf_fonts import get_pdf_font_name
@@ -299,7 +299,7 @@ def draw_canonical_section_pdf(
                 continue
             raw = str(row.dxf.text)
             if "SECTION_ROOF_SOURCE_GAP" in _tags(row):
-                label = humanize_warning(raw, exact=True)
+                label = fascia_budget_note(source, raw) or humanize_warning(raw, exact=True)
                 if label != raw:
                     source_notes_list.append(label)
             source_notes_list.append(raw)

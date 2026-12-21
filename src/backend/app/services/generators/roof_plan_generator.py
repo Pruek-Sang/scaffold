@@ -46,7 +46,7 @@ from app.services.generators.pdf_design_system import (
     draw_go_eng_panel_table,
     draw_go_eng_view_title,
     humanize_status_label,
-    humanize_warning,
+    fascia_budget_note, humanize_warning,
     short_audit_ref,
 )
 from app.services.generators.pdf_fonts import get_pdf_font_name
@@ -1286,7 +1286,7 @@ class RoofPlanGenerator(BaseGenerator):
             for gap in effective_roof_gap_codes(
                 (*roof.gaps, *solved["gaps"]), hydraulics, frame_reports.get(str(roof.roof_plane_id))
             ):
-                label = humanize_warning(gap, exact=True)
+                label = fascia_budget_note(input_data, gap) or humanize_warning(gap, exact=True)
                 if (gap == "ROOF_DRAINAGE_NEEDS_ENGINEER_INPUT" and hydraulics is not None
                         and hydraulics.conveyance is not None):
                     label = "รางและท่อฝนเป็นแบบร่าง รอทวนฝนท้องถิ่น จุดยึด ทางล้น และกำลังรับน้ำปลายทาง"

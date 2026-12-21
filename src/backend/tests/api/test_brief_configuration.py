@@ -994,18 +994,33 @@ async def _frame_readback(
                 **ledger, "floors": [{**f, "cuts": []} for f in ledger["floors"]],
             })
         if not hip:
-            # The far bathroom is 5.985 m across and 8.160 m back from LP-1
-            # on either hand. A binary tie used to change the priced quantity.
+            # Both hands retain the same panel. Price actual legs, not room centres.
             electrical = results["electrical"]
             panel = electrical["service_panel_placement"]
             assert panel["x_m"] == pytest.approx(8.96 if mirror else 5.54)
             assert panel["y_m"] == pytest.approx(4.19)
             branch, = (c for c in electrical["circuits"] if c["circuit_id"] == "C-02")
-            assert branch["route_length_m"] == 14.14
             assert branch["route_source_status"] == "derived_preliminary"
             billed = {r["price_snapshot"]["quantity_evidence_id"]: r["quantity"] for r in boq["items"]}
-            assert float(billed["boq.electrical.cable.C-02"]) == 46.66
-            assert float(billed["boq.electrical.conduit.C-02"]) == 15.55
+            from decimal import Decimal, ROUND_HALF_UP
+
+            # The previous 184767.05 included 4405.53 for seven room-centre estimates.
+            expected = Decimal("184767.05") - Decimal("4405.53")
+            branches = [c for c in electrical["circuits"] if c.get("branch_route")]
+            assert len(branches) == 7 and branch in branches
+            for circuit in branches:
+                key, route = circuit["circuit_id"], circuit["branch_route"]
+                assert circuit["route_length_m"] == pytest.approx(max(route["path_lengths_m"].values()), abs=.00501)
+                lengths = [(sum(abs(a - b) for a, b in zip(s["from"], s["to"])), sum(s["bundles"].values()))
+                           for s in route["segments"]]
+                wire = sum(length * count for length, count in lengths) / 10000
+                pipe = sum(length for length, _ in lengths) / 10000
+                pipe_rate = {16: 12, 20: 18, 25: 28, 32: 45, 40: 70}[circuit["conduit_size_mm"]]
+                for kind, length, rate in (("cable", wire, 9.5 if circuit["type"] == "lighting" else 15),
+                                           ("conduit", pipe, pipe_rate)):
+                    value = round(length * 1.10, 2)
+                    assert float(billed[f"boq.electrical.{kind}.{key}"]) == value
+                    expected += (Decimal(str(value)) * Decimal(str(rate))).quantize(Decimal(".01"), rounding=ROUND_HALF_UP)
             # Guard against ARCH-SOFFIT-V3 (PARK-01 ceiling) disappearing or double-counting on either hand.
             boq_measured = results["boq"]["items"]
             soffit_rows = [r for r in boq_measured if r.get("catalog_code") == "ARCH-SOFFIT-V3"]
@@ -1015,7 +1030,7 @@ async def _frame_readback(
             assert soffit_rows[0]["quantity_evidence_id"] not in billed
             assert run["result_summary"]["boq_item_count"] == 87
             assert run["result_summary"]["boq_pending_rate_count"] == 36
-            assert float(boq["grand_total_thb"]) == pytest.approx(184767.05, abs=0.01)
+            assert Decimal(str(boq["grand_total_thb"])) == expected
             park_room_id = next(
                 r["id"] for r in snapshot["architecture_geometry"]["rooms"] if r["room_type"] == "parking"
             )

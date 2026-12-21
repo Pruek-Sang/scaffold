@@ -25,6 +25,7 @@ from app.models.geometry_runtime import (
 )
 from app.models.run_results import DesignRun
 from app.services.electrical_placement_model import (
+    ElectricalPlacementModel,
     build_electrical_placement_model,
     structural_columns_by_floor,
 )
@@ -328,6 +329,105 @@ async def read_electrical_coordination(db: AsyncSession, design_run_id: uuid.UUI
     } for device, circuit in result.all()]
 
 
+def plan_electrical_devices(
+    design_run: DesignRun, rooms: Sequence[Room], vertices: Sequence[RoomBoundaryVertex],
+    calc_results: dict[str, Any], *, include_pipe_scene: bool = False,
+) -> tuple[ElectricalPlacementModel, dict[str, Any]]:
+    """Place once before route sizing. Persist exactly these anchors after sizing."""
+    spec = getattr(design_run, "input_snapshot", None) or {}
+    arch_geom = spec.get("architecture_geometry") or {}
+    room_payload = _room_payload(rooms, vertices)
+    electrical = calc_results.get("electrical") or {}
+    circuit_rows = [row for row in electrical.get("circuits", []) if isinstance(row, dict)]
+    scene: dict[str, Any] = {}
+    snap_walls = list(arch_geom.get("walls") or [])
+    snap_openings = list(arch_geom.get("openings") or [])
+    civil_v2_cols = ((calc_results.get("civil") or {}).get("civil_v2") or {}).get("columns") or []
+    col_coords = [
+        (float(c["x_m"]), float(c["y_m"]))
+        for c in civil_v2_cols
+        if isinstance(c, dict) and "x_m" in c and "y_m" in c
+    ]
+    settings = spec.get("electrical") or {}
+    wall_mounting_heights: dict[str, float] = {}
+    for key in ("outlets.height_default", "lighting.switch_height"):
+        height = settings.get(key)
+        if isinstance(height, dict) and height.get("unit") == "mm":
+            value = height.get("value")
+            if isinstance(value, (int, float)) and not isinstance(value, bool) and 0 < value < 3000:
+                wall_mounting_heights[key] = value / 1000
+    room_floors = {str(row["id"]): str(row["floor_id"]) for row in room_payload}
+    ceiling_heights = {}
+    architecture = spec.get("architecture") or {}
+    for finish in architecture.get("ceiling_finishes") or []:
+        if not isinstance(finish, dict) or finish.get("schema") != "scaffold.ceiling_finish/1":
+            continue
+        room_id = str(finish.get("room_id"))
+        height_mm = finish.get("height_above_floor_mm")
+        if (room_floors.get(room_id) == str(finish.get("floor_id"))
+                and isinstance(height_mm, (int, float)) and not isinstance(height_mm, bool)
+                and math.isfinite(height_mm) and height_mm > 0 and finish.get("finish_id")):
+            ceiling_heights[room_id] = {
+                "mounting_height_m": height_mm / 1000,
+                "mounting_height_status": finish.get("source_status"),
+                "mounting_height_source": {"finish_id": finish["finish_id"], **(finish.get("source_ref") or {})},
+            }
+
+    service_panel = electrical.get("service_panel_placement") if isinstance(electrical, dict) else None
+    require_finish = spec.get("muji_light_review_version") == 1
+    locate_lights = require_finish or spec.get("hip_placement_review_version") == 1
+    terrace_faces: list[list[tuple[float, float]]] = []
+    if locate_lights or include_pipe_scene:
+        from app.services.bim_lapin.scene_compiler import compile_bim_3d_scene
+
+        # The pipes are designed around the same bodies that the 3D model and the IFC show.
+        scene = compile_bim_3d_scene(
+            design_run_id=str(design_run.id), project_name="", project_code="",
+            spec_id=str(design_run.spec_id or ""), input_snapshot=spec,
+            civil_calc=calc_results.get("civil"),
+        )
+        if locate_lights and spec.get("hip_terrace_review_version") == 1:
+            terrace_faces = [
+                [(pt[0], pt[1]) for pt in plane["vertices_wcs_m"]]
+                for plane in scene.get("roof_planes") or []
+                if plane.get("id") and plane.get("normal") and len(plane.get("vertices_wcs_m") or []) >= 3
+            ]
+    placement_model = build_electrical_placement_model(
+        design_run_id=design_run.id,
+        circuits=circuit_rows,
+        rooms=room_payload,
+        source_model_hash="",
+        walls=snap_walls,
+        openings=snap_openings,
+        column_coords=col_coords,
+        columns_by_floor=structural_columns_by_floor(arch_geom),
+        outlet_mounting_height_m=wall_mounting_heights.get("outlets.height_default"),
+        switch_mounting_height_m=wall_mounting_heights.get("lighting.switch_height"),
+        ceiling_mounting_heights_m=ceiling_heights,
+        service_panel_placement=service_panel,
+        hip_roof_faces=terrace_faces,
+    )
+    if locate_lights:
+        from app.services.electrical_placement_model import with_light_levels
+
+        parking = spec.get("brief_parking_clearance") or {}
+        placement_model = with_light_levels(
+            placement_model, scene, room_floors, exposed_light=parking.get("luminaire_envelope"),
+            require_finish=require_finish, rooms=room_payload, walls=snap_walls, openings=snap_openings,
+        )
+    return placement_model, scene
+
+
+def branch_devices(model: ElectricalPlacementModel, rooms: Sequence[Room]) -> list[dict[str, Any]]:
+    floors = {str(room.id): str(room.floor_id) for room in rooms}
+    return [{
+        "id": str(d.id), "circuit_id": d.circuit_key, "type": d.device_type,
+        "floor_id": floors[d.room_id] if d.room_id is not None else d.floor_id,
+        "x_m": d.x_m, "y_m": d.y_m, "mounting_height_m": d.properties.get("mounting_height_m"),
+        "controlled_device_ids": d.properties.get("controlled_device_ids", []),
+    } for d in model.placements]
+
+
 async def materialize_mep_results(
     db: AsyncSession,
     *,
@@ -336,6 +436,7 @@ async def materialize_mep_results(
     room_boundary_vertices: Sequence[RoomBoundaryVertex] = (),
     calc_results: dict[str, Any],
     design_basis_hash: str,
+    prepared: tuple[ElectricalPlacementModel, dict[str, Any]] | None = None,
 ) -> dict[str, int]:
     """Atomically dual-write typed MEP rows from one immutable source snapshot."""
     async with db.begin_nested():
@@ -345,7 +446,7 @@ async def materialize_mep_results(
             rooms=rooms,
             room_boundary_vertices=room_boundary_vertices,
             calc_results=calc_results,
-            design_basis_hash=design_basis_hash,
+            design_basis_hash=design_basis_hash, prepared=prepared,
         )
 
 
@@ -357,6 +458,7 @@ async def _materialize_mep_results(
     room_boundary_vertices: Sequence[RoomBoundaryVertex],
     calc_results: dict[str, Any],
     design_basis_hash: str,
+    prepared: tuple[ElectricalPlacementModel, dict[str, Any]] | None = None,
 ) -> dict[str, int]:
     room_payload = _room_payload(rooms, room_boundary_vertices)
     electrical = calc_results.get("electrical", {})
@@ -420,85 +522,14 @@ async def _materialize_mep_results(
         topology_model, _panel_model = build_electrical_models(generator_input)
         electrical_model_hash = str(topology_model.to_payload()["model_hash"])
     arch_geom = (getattr(design_run, "input_snapshot", None) or {}).get("architecture_geometry") or {}
-    snap_walls = list(arch_geom.get("walls") or [])
-    snap_openings = list(arch_geom.get("openings") or [])
-    civil_v2_cols = ((calc_results.get("civil") or {}).get("civil_v2") or {}).get("columns") or []
-    col_coords = [
-        (float(c["x_m"]), float(c["y_m"]))
-        for c in civil_v2_cols
-        if isinstance(c, dict) and "x_m" in c and "y_m" in c
-    ]
-    settings = generator_input.spec_json.get("electrical") or {}
-    wall_mounting_heights: dict[str, float] = {}
-    for key in ("outlets.height_default", "lighting.switch_height"):
-        height = settings.get(key)
-        if isinstance(height, dict) and height.get("unit") == "mm":
-            value = height.get("value")
-            if isinstance(value, (int, float)) and not isinstance(value, bool) and 0 < value < 3000:
-                wall_mounting_heights[key] = value / 1000
-    room_floors = {str(row["id"]): str(row["floor_id"]) for row in room_payload}
-    ceiling_heights = {}
-    architecture = generator_input.spec_json.get("architecture") or {}
-    for finish in architecture.get("ceiling_finishes") or []:
-        if not isinstance(finish, dict) or finish.get("schema") != "scaffold.ceiling_finish/1":
-            continue
-        room_id = str(finish.get("room_id"))
-        height_mm = finish.get("height_above_floor_mm")
-        if (room_floors.get(room_id) == str(finish.get("floor_id"))
-                and isinstance(height_mm, (int, float)) and not isinstance(height_mm, bool)
-                and math.isfinite(height_mm) and height_mm > 0 and finish.get("finish_id")):
-            ceiling_heights[room_id] = {
-                "mounting_height_m": height_mm / 1000,
-                "mounting_height_status": finish.get("source_status"),
-                "mounting_height_source": {"finish_id": finish["finish_id"], **(finish.get("source_ref") or {})},
-            }
-
     service_panel = electrical.get("service_panel_placement") if isinstance(electrical, dict) else None
     route_model = (
         build_sanitary_route_model(generator_input) if has_sanitary_source else None
     )
     design_pipes = route_model is not None and bool(generator_input.spec_json.get("sanitary_route_design_version"))
-    require_finish = generator_input.spec_json.get("muji_light_review_version") == 1
-    locate_lights = require_finish or generator_input.spec_json.get("hip_placement_review_version") == 1
-    terrace_faces: list[list[tuple[float, float]]] = []
-    if locate_lights or design_pipes:
-        from app.services.bim_lapin.scene_compiler import compile_bim_3d_scene
-
-        # The pipes are designed around the same bodies that the 3D model and the IFC show.
-        scene = compile_bim_3d_scene(
-            design_run_id=str(design_run.id), project_name="", project_code="",
-            spec_id=str(design_run.spec_id or ""), input_snapshot=generator_input.spec_json,
-            civil_calc=calc_results.get("civil"),
-        )
-        if locate_lights and generator_input.spec_json.get("hip_terrace_review_version") == 1:
-            terrace_faces = [
-                [(pt[0], pt[1]) for pt in plane["vertices_wcs_m"]]
-                for plane in scene.get("roof_planes") or []
-                if plane.get("id") and plane.get("normal") and len(plane.get("vertices_wcs_m") or []) >= 3
-            ]
-    placement_model = build_electrical_placement_model(
-        design_run_id=design_run.id,
-        circuits=circuit_rows,
-        rooms=room_payload,
-        source_model_hash=electrical_model_hash,
-        walls=snap_walls,
-        openings=snap_openings,
-        column_coords=col_coords,
-        columns_by_floor=structural_columns_by_floor(arch_geom),
-        outlet_mounting_height_m=wall_mounting_heights.get("outlets.height_default"),
-        switch_mounting_height_m=wall_mounting_heights.get("lighting.switch_height"),
-        ceiling_mounting_heights_m=ceiling_heights,
-        service_panel_placement=service_panel,
-        hip_roof_faces=terrace_faces,
+    placement_model, scene = prepared or plan_electrical_devices(
+        design_run, rooms, room_boundary_vertices, calc_results, include_pipe_scene=design_pipes,
     )
-    if locate_lights:
-        from app.services.electrical_placement_model import with_light_levels
-
-        parking = generator_input.spec_json.get("brief_parking_clearance") or {}
-        placement_model = with_light_levels(
-            placement_model, scene, room_floors, exposed_light=parking.get("luminaire_envelope"),
-            require_finish=require_finish, rooms=room_payload, walls=snap_walls, openings=snap_openings,
-        )
     if design_pipes and route_model is not None:
         from app.services.sanitary_route_design import VERSION as ROUTE_DESIGN_VERSION
         from app.services.sanitary_route_design import HIP_VERSION, design_routes
@@ -675,6 +706,8 @@ async def _materialize_mep_results(
                 label=placement.label,
                 properties={
                     **placement.properties,
+                    "source_model_hash": electrical_model_hash,
+                    "source_ref": placement_circuit.result_json.get("source_ref", {}),
                     "placement_model_hash": placement_model.model_hash,
                     "placement_issues": list(placement_model.issues),
                     "lineage": _lineage(

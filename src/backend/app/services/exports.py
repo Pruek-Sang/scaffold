@@ -1832,6 +1832,10 @@ def _build_generator_input(
         rooms=rooms_list,
         geom_data=geom_data,
     )
+    if spec_json.get("branch_route_version") == 1:
+        from app.services.calculators.branch_route import verify_branch_routes
+
+        verify_branch_routes(calc_results_dict["electrical"], spec_json["architecture_geometry"])
     design_source_time = design_run_source_time(
         getattr(design_run, "created_at", None), getattr(design_run, "finished_at", None),
     )
