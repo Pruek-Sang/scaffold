@@ -349,14 +349,20 @@ def diagram_labels(page, topology: ElectricalTopologyModel):
         assert box.width < page.rect.width/3 and box.height < page.rect.height/5, ("R16-SLD_LOAD_BOX", identity, box)
         assert abs((top["origin"][0]-axis)*MM_PER_POINT - 2.) < .05, ("R16-SLD_BRANCH_ALIGNMENT", identity)
         rating = f"{circuit.breaker_display_type} {circuit.breaker_a:g}A {circuit.poles}P"
-        fields = {"diagram_rating": (rating, -.68), "diagram_type": (_printed_load_type(circuit.load_type), .96)}
-        for role, (expected, offset) in fields.items():
-            matches = [s for s, direction in ink if direction == vertical and s["text"] == expected
-                       and abs((s["origin"][0]-axis)*MM_PER_POINT-offset*s["size"]) < .05
+        # Match both physical lanes as a pair. Never borrow a caption from
+        # another feeder or accept a mixture of the two layouts.
+        offsets = [(-.18, .46), (-.68, .96)]
+        for role, expected, index in (("diagram_rating", rating, 0),
+                                      ("diagram_type", _printed_load_type(circuit.load_type), 1)):
+            matches = [(s, pair) for pair in offsets for s, direction in ink
+                       if direction == vertical and s["text"] == expected
+                       and abs((s["origin"][0]-axis)*MM_PER_POINT-pair[index]*s["size"]) < .05
                        and top["origin"][1] < s["origin"][1] < box.y0]
             assert len(matches) == 1, ("R16-SLD_ROTATED_LABEL", identity, role, expected, matches)
-            assert matches[0]["size"] >= 14.99, ("SLD_FEEDER_TYPE_TOO_SMALL", identity)
-            labels.append((matches[0], identity, role))
+            span, layout = matches[0]
+            offsets = [layout]
+            assert span["size"] >= 14.99, ("SLD_FEEDER_TYPE_TOO_SMALL", identity)
+            labels.append((span, identity, role))
         values = [s for s, direction in ink if direction == horizontal and s["text"] == f"{circuit.load_va:g} VA"
                   and abs((s["bbox"][0]+s["bbox"][2])/2-axis)*MM_PER_POINT < .1
                   and 0 < (s["origin"][1]-box.y1)*MM_PER_POINT < 12]

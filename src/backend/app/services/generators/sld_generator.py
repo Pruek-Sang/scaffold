@@ -601,19 +601,29 @@ class SLDGenerator(BaseGenerator):
             c.drawString(x + 4 * mm, y - 1.2 * mm, circuit.rcd_type)
         elif device.semantic_type == "load_terminal" and circuit is not None:
             usable = bus_y - y - (32 if circuit.has_separate_rcd else 23) * mm
-            size = min(FEEDER_MAX_PT, (pitch / mm - 4) / 2, usable / self._text_extent(c, circuit))
+            # Tall bays use the reference's two text columns. On shallower
+            # rows spread the same five fields across four columns if larger.
+            feeder = self._feeder_lines(circuit)
+            widths = [c.stringWidth(label, bold if i == 0 else regular, 1)
+                      for i, label in enumerate(feeder)]
+            gap = .35 * mm
+            paired = max(widths[0] + widths[1] + widths[4] + 2 * gap, widths[2] + widths[3] + gap)
+            two = min(FEEDER_MAX_PT, (pitch / mm - 4) / 1.12, usable / paired)
+            four = min(FEEDER_MAX_PT, (pitch / mm - 4) / 2, usable / self._text_extent(c, circuit))
+            size = max(two, four)
             if size < FEEDER_MIN_PT - .01:
                 raise ValueError(f"Feeder lettering exceeds bay capacity for {circuit.circuit_id}")
-            offsets = (-.68, -.18, .46, .96)
-            feeder = self._feeder_lines(circuit)
-            for i, factor in enumerate(offsets):
+            columns = (((-.18, (0, 1, 4)), (.46, (2, 3))) if two >= four else
+                       ((-.68, (0,)), (-.18, (1, 4)), (.46, (2,)), (.96, (3,))))
+            for factor, fields in columns:
                 c.saveState()
                 c.translate(x + factor * size * mm, y + 5 * mm)
                 c.rotate(90)
-                c.setFont(bold if i == 0 else regular, size)
-                c.drawString(0, 0, feeder[i])
-                if i == 1:
-                    c.drawString(c.stringWidth(feeder[i], regular, size) + size * .22 * mm, 0, feeder[4])
+                cursor = 0.
+                for i in fields:
+                    c.setFont(bold if i == 0 else regular, size)
+                    c.drawString(cursor, 0, feeder[i])
+                    cursor += size * (widths[i] + (gap if two >= four else .22 * mm))
                 c.restoreState()
             width = min(pitch - 2 * mm, max(42 * mm, self._bay_width(c, circuit) - 2 * mm))
             c.setLineWidth(.8)

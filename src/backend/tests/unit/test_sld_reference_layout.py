@@ -131,12 +131,20 @@ async def test_new_project_bays_are_readable_and_follow_each_source(phases, coun
         assert "preliminary" in text
         counts, seen = [], []
         for page in doc:
+            if "SLD Circuit Detail Schedule" in page.get_text():
+                table = [span for block in page.get_text("dict")["blocks"] for line in block.get("lines", [])
+                         for span in line["spans"] if span["text"] in by_id]
+                assert table and min(s["size"] for s in table) >= 16.99
             if "SCAFFOLD - SINGLE LINE DIAGRAM" not in page.get_text():
                 continue
             margin = 12 * mm
             frame = pymupdf.Rect(margin, margin, page.rect.width - margin, page.rect.height - margin)
             all_spans = [span for block in page.get_text("dict")["blocks"] for line in block.get("lines", [])
                          for span in line["spans"] if span["text"].strip()]
+            if count == 14 and not long_ids:
+                vertical = [span for block in page.get_text("dict")["blocks"] for line in block.get("lines", [])
+                            if tuple(line["dir"]) == (0., -1.) for span in line["spans"] if span["text"].strip()]
+                assert vertical and min(s["size"] for s in vertical) >= 21.99
             for span in all_spans:
                 if span["text"] in by_id or span["text"].startswith("LOAD ") or span["text"].endswith(" VA"):
                     assert span["size"] >= 14.9, ("SLD_SMALL_TERMINAL", span["text"], span["size"])
