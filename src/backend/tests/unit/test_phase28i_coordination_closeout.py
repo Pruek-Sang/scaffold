@@ -473,6 +473,26 @@ def test_vehicle_clearance_uses_full_width_ramp_and_unrounded_pipe_invert():
         assert fault["missing_mm"] == pytest.approx(2600 - bottom)
         outside = {**lowered, "axis_mm": [[4100, y, z] for _, y, z in lowered["axis_mm"]]}
         assert check_vehicle_route(path, [head, outside])["status"] == "PASS"
+    # A DN100 riser whose centre is 56 mm outside has 1 mm of its physical body inside.
+    from app.services.calculators.clearance_geometry import rain_vehicle_obstacles
+    from app.services.calculators.pipe_dimensions import PROFILE, PVC
+
+    riser = dict(id="RW:1", kind="rain_pipe", direction=[0, 0, -1], length_m=3,
+                 dn_mm=100, outer_diameter_mm=114, radius_m=.057, price_code="SAN-PVC-4", dimension_source=PVC)
+    scene = {"rain_pipe_dimension_profile": PROFILE, "roof_details": [riser]}
+    assert rain_vehicle_obstacles({}, "R") == []
+    for x, status in [(4.058, "PASS"), (4.056, "FAIL"), (4.058, "PASS")]:
+        riser["origin_m"] = [x, 2, 3.1]
+        bodies = rain_vehicle_obstacles(scene, "R")
+        outcome = check_vehicle_route(path, [head, *bodies])
+        assert outcome["status"] == status
+        if status == "FAIL":
+            assert outcome["lowest"]["obstacle_id"] == "RW:1"
+    riser["radius_m"] = .05
+    with pytest.raises(ClearanceSourceError, match="RW:1"):
+        rain_vehicle_obstacles(scene, "R")
+    with pytest.raises(ClearanceSourceError, match="Missing rain"):
+        rain_vehicle_obstacles({**scene, "roof_details": []}, "R")
     # Wall-mounted plates can encroach even with a clear centre point.
     from app.services.calculators.clearance_geometry import plate_footprint_mm, wall_plate_reservation
 

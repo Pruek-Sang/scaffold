@@ -1450,6 +1450,9 @@ async def execute_design_run(
             from app.services.calculators.pipe_dimensions import PROFILE as pipe_profile
 
             runtime_snapshot["pipe_dimension_profile"] = pipe_profile
+            if any(runtime_snapshot[ARCHITECTURE_SNAPSHOT_KEY].get(key)
+                   for key in ("hip_drainage_rule", "roof_draft_design_basis")):
+                runtime_snapshot["rain_pipe_dimension_profile"] = pipe_profile
             runtime_snapshot["supply_main_nominal_mm"] = plumbing["route_constraints"]["main_supply_diameter_mm"]
         if pilot_layout.get("archetype_id") == "SC-2F-HIP":
             from app.services.pilot_area_ledger import verify_hip_plan

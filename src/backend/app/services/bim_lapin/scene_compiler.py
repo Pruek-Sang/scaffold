@@ -2703,7 +2703,10 @@ def compile_bim_3d_scene(
     if arch.get("roof_draft_design_basis") or arch.get("hip_drainage_rule"):
         from .roof_details import roof_details
 
-        scene["roof_details"] = roof_details(arch)
+        rain_profile = input_snapshot.get("rain_pipe_dimension_profile")
+        scene["roof_details"] = roof_details(arch, rain_profile=rain_profile)
+        if rain_profile is not None:
+            scene["rain_pipe_dimension_profile"] = rain_profile
     if input_snapshot.get("pipe_dimension_profile"):
         from app.services.calculators.pipe_dimensions import PROFILE, pipe_size
 

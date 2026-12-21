@@ -987,7 +987,20 @@ def _attach_budget(workbook: Any, budget: dict[str, Any]) -> None:
                 cell.alignment = Alignment(vertical="center", wrap_text=True)
                 cell.fill = PatternFill("solid", fgColor="193B4A" if i <= 3 else "F1F6F5" if i % 2 else "FFFFFF")
 
-    sheet = workbook.create_sheet("งบประมาณทั้งหลัง")
+    _budget_rows(workbook, budget)
+
+
+def _budget_rows(workbook: Any, budget: dict[str, Any], *, structure: bool = False) -> None:
+    """Print a subset of the frozen whole-house budget without repricing it or adding tax again."""
+    from openpyxl.styles import Alignment, Font, PatternFill
+    from openpyxl.utils import get_column_letter
+
+    items = budget["items"]
+    if structure:
+        items = [r for r in items if r["group"] == "formwork" or r["ref"].startswith("boq.civil_v2.")]
+        if not items:
+            return
+    sheet = workbook.create_sheet("งบเพิ่มงานโครงสร้าง" if structure else "งบประมาณทั้งหลัง")
     sheet.sheet_view.showGridLines = False
     sheet.freeze_panes = "C8"
     sheet.sheet_properties.pageSetUpPr.fitToPage = True
@@ -1004,20 +1017,29 @@ def _attach_budget(workbook: Any, budget: dict[str, Any]) -> None:
         ("ประมาณการเพิ่มตามตารางและค่าเผื่อ", budget["subtotal_thb"]),
         ("ภาษีเพิ่มเฉพาะส่วนที่ยังไม่รวมภาษี", budget["vat_thb"]),
     )
+    if structure:
+        measured = sum_thb(r["total_price_thb"] for r in items if r["group"] == "measured")
+        formwork = sum_thb(r["total_price_thb"] for r in items if r["group"] == "formwork")
+        top = (
+            ("งบเพิ่มงานโครงสร้าง • PROVISIONAL (บาท)", sum_thb((measured, formwork))),
+            ("ตามปริมาณ ปร.4 ที่ขาดราคาโครงการ", measured),
+            ("แบบหล่อรายชิ้นเพิ่มเติม นอกยอด ปร.4", formwork),
+            ("งบทั้งหลังรวมภาษี รวมส่วนนี้แล้ว (บาท)", budget["budget_total_thb"]),
+        )
     for pos, (title, value) in enumerate(top, 1):
         sheet.merge_cells(start_row=pos, end_row=pos, start_column=1, end_column=3)
         sheet.merge_cells(start_row=pos, end_row=pos, start_column=4, end_column=6)
         sheet.cell(pos, 1, title)
         sheet.cell(pos, 4, value).number_format = "#,##0.00"
     for pos, label in enumerate((
-        f"Run {budget['run']} • {budget['region']} • เพิ่ม {len(budget['items'])} แถว • ขาด {len(budget['unmatched'])} แถว",
+        f"Run {budget['run']} • {budget['region']} • เพิ่ม {len(items)} แถว • ขาด {len(budget['unmatched'])} แถว",
         "แสดงส่วนที่เพิ่มจากยอดโครงการ • ราคาประมาณใช้วางงบเท่านั้น • VAT ไม่ระบุถือเป็นราคาก่อนภาษี • ห้ามบวกแผ่นนี้ซ้ำกับยอดรวม",
     ), 5):
         sheet.merge_cells(start_row=pos, end_row=pos, start_column=1, end_column=13)
         sheet.cell(pos, 1, label)
     sheet.append(["รายการเพิ่มเติม", "รหัสเทียบ", "ปริมาณ", "หน่วย", "วัสดุ/หน่วย", "แรง/หน่วย", "ราคา/หน่วย",
                   "รวม (บาท)", "ฐาน VAT", "วิธีประมาณ", "แหล่งราคา", "รุ่น", "รหัสปริมาณ"])
-    for item in budget["items"]:
+    for item in items:
         sheet.append([item[key] for key in ("name", "code", "quantity", "unit", "material_thb", "labor_thb",
                       "unit_price_thb", "total_price_thb", "vat_basis", "basis", "source", "version", "ref")])
         if item.get("url"):
@@ -1084,6 +1106,8 @@ def attach_estimate_review(
         own = [row for row in review["pending"] if row["discipline"] in disciplines]
         _attach_regional_reference(book, {**review, "pending": own}, caches, scope="เฉพาะหมวดนี้")
     if not whole_house:
+        if "civil" in disciplines and review.get("boq_budget"):
+            _budget_rows(book, review["boq_budget"], structure=True)
         return
     if review.get("boq_budget"):
         _attach_budget(book, review["boq_budget"])

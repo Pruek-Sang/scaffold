@@ -581,6 +581,25 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         details = scene.get("roof_details") or []
         rain = [part for part in details if part["kind"] in {"rain_gutter", "rain_pipe"}]
         assert text.count("=IFCPIPESEGMENT(") + text.count("= IFCPIPESEGMENT(") == len(rows) + len(rain)
+        cylinders = {p["id"]: p for p in rain if p["kind"] == "rain_pipe"}
+        if cylinders:
+            entities = {line.split("=", 1)[0]: line for line in text.splitlines() if line.startswith("#")}
+            segments = {line.split("'")[3]: line for line in entities.values() if "IFCPIPESEGMENT(" in line
+                        and " / rain_pipe / " in line}
+            assert cylinders.keys() == segments.keys()
+            for identity, body in cylinders.items():
+                assert (body["dn_mm"], body["outer_diameter_mm"], body["price_code"]) == (100, 114, "SAN-PVC-4")
+                assert body["radius_m"] == .057
+                entity = segments[identity]
+                for expected, index in (("IFCPRODUCTDEFINITIONSHAPE", -1), ("IFCSHAPEREPRESENTATION", -1),
+                                        ("IFCEXTRUDEDAREASOLID", -1), ("IFCCIRCLEPROFILEDEF", 0)):
+                    entity = entities[re.findall(r"#\d+", entity.split("=", 1)[1])[index]]
+                    assert f"={expected}(" in entity
+                assert entity.endswith(",0.0570);")
+            if case.startswith("hip"):
+                bodies = scene["vehicle_clearance"]["rain_pipe_bodies"]
+                assert Counter(p["id"] for p in bodies) == Counter(cylinders.keys())
+                assert all(p["outer_diameter_mm"] == 114 and p["run_id"] == run_id for p in bodies)
         for key in rows:
             assert any("IFCPIPESEGMENT(" in line and f"'{key}'" in line for line in text.splitlines())
         if case.startswith("hip"):
@@ -983,6 +1002,18 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                 assert bill["material_thb"] * len(units) == pytest.approx(sum(p["material_thb"] for p in units))
             sheet = workbook["งบประมาณทั้งหลัง"]
             assert sheet["D1"].value == budget["budget_total_thb"]
+            civil_book = load_workbook(io.BytesIO(files["BOQ-CONC"]), data_only=True)
+            civil_sheet = civil_book["งบเพิ่มงานโครงสร้าง"]
+            assert civil_sheet["D4"].value == sheet["D1"].value and run_id in civil_sheet["A5"].value
+            civil_ids = {r["ref"] for r in review["pending"] if r["discipline"] in {"civil", "structural"}}
+            extra_ids = {r["ref"] for r in budget["items"] if r["group"] == "formwork"}
+            assert civil_ids and extra_ids and civil_ids.isdisjoint(extra_ids)
+            printed_rows = list(civil_sheet.iter_rows(min_row=8, values_only=True))
+            assert Counter(row[12] for row in printed_rows) == Counter(civil_ids | extra_ids)
+            house_rows = {row[12]: row for row in sheet.iter_rows(min_row=8, values_only=True)}
+            assert all(row == house_rows[row[12]] for row in printed_rows)
+            for address, ids in (("D1", civil_ids | extra_ids), ("D2", civil_ids), ("D3", extra_ids)):
+                assert Decimal(str(civil_sheet[address].value)) == sum(Decimal(str(house_rows[k][7])) for k in ids)
             rain_pipes = {k: r for k, r in additions.items() if k.startswith("rain.") and ".RW-" in k}
             assert rain_pipes and all(r["code"] == "SAN-PVC-4" and "PVC DN100" in r["basis"]
                                       and r["unit"] == "m" for r in rain_pipes.values())

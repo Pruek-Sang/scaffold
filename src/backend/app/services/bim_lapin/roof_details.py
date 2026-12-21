@@ -10,7 +10,7 @@ from app.services.calculators.roof_draft_drainage import GUTTER_WIDTH, INVERT_BE
 from app.services.calculators.roof_drainage_draft import without_verified_eave_drainage
 
 
-def roof_details(geometry: dict[str, Any]) -> list[dict[str, Any]]:
+def roof_details(geometry: dict[str, Any], *, rain_profile: str | None = None) -> list[dict[str, Any]]:
     """Convert mm to WCS metres once. Profiles are envelopes, not fabricated steel shapes."""
     if KEY not in geometry and "hip_drainage_rule" not in geometry:
         return []
@@ -51,16 +51,32 @@ def roof_details(geometry: dict[str, Any]) -> list[dict[str, Any]]:
                               [length / 1000, (z1 + INVERT_BELOW_LIP) / 1000], [0, (z0 + INVERT_BELOW_LIP) / 1000]])
         paths = {r["id"]: r["points_mm"] for r in network["run_paths"]}
         runs = {r["id"]: r for r in network["runs"]}
+        sizes = {}
+        if rain_profile is not None:
+            from app.services.calculators.pipe_dimensions import PROFILE, pipe_size
+            from app.services.calculators.roof_draft_drainage import draft_pipe_sizes
+
+            sizes = draft_pipe_sizes(props)
+            if rain_profile != PROFILE or not sizes or sizes.keys() != paths.keys():
+                raise ValueError(f"Missing rain pipe dimensions for {plane_id}")
         diameters = {r["id"]: r["diameter_mm"] for r in layout["outlets"]}
         for link in network["outlet_links"]:
             diameter = diameters[link["outlet_id"]]
             run = link["run_id"]
             while run:
+                # The hydraulic bore remains unchanged. A frozen product series supplies the physical body.
+                physical: dict[str, Any] = {}
+                outside = diameter
+                if rain_profile is not None:
+                    size = pipe_size("PVC", sizes[run])
+                    outside = size.outside_mm
+                    physical = {"dn_mm": sizes[run], "outer_diameter_mm": outside,
+                                "dimension_source": size.source, "price_code": size.price_code}
                 for i, (start, end) in enumerate(pairwise(paths[run])):
                     vector = [q - p for p, q in zip(start, end, strict=True)]
                     length = math.dist(start, end)
                     add(f"{run}:{i}", "rain_pipe", run_id=run, origin_m=[v / 1000 for v in start],
-                        direction=[v / length for v in vector], length_m=length / 1000, radius_m=diameter / 2000)
+                        direction=[v / length for v in vector], length_m=length / 1000, radius_m=outside / 2000, **physical)
                 run = runs[run].get("next_run_id")
         for pit in network["receiver_points"]:
             x, y, z = pit["point_mm"]

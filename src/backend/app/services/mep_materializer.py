@@ -796,11 +796,14 @@ async def _materialize_mep_results(
                 fixture_type=fixture.fixture_type,
                 x_m=_decimal(fixture.x_m),
                 y_m=_decimal(fixture.y_m),
+                rotation_deg=_decimal(fixture.presentation.get("rotation_deg", 0.0)),
                 catalog_ref=fixture.label,
                 supply_type="cold_water" if fixture.supply_diameter_mm > 0 else None,
                 drain_size_mm=fixture.drain_diameter_mm,
                 properties={
                     "fixture_id": fixture.fixture_id,
+                    # The export ledger reads the persisted placement before the calculation.
+                    "presentation": dict(fixture.presentation),
                     "source_ref": fixture.source_ref,
                     "lineage": fixture_lineage,
                 },

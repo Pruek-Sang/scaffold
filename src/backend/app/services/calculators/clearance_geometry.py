@@ -429,6 +429,35 @@ def plate_footprint_mm(
                                  (half_depth, half_span), (-half_depth, half_span))])
 
 
+def rain_vehicle_obstacles(scene: Mapping[str, Any], owner: str) -> list[dict[str, Any]]:
+    """Use the same external cylinder as Scene and IFC, including sloped rainwater legs."""
+    from app.services.calculators.pipe_dimensions import PROFILE, pipe_size
+
+    if "rain_pipe_dimension_profile" not in scene:
+        return []
+    if scene["rain_pipe_dimension_profile"] != PROFILE:
+        raise ClearanceSourceError(f"Unknown rain pipe profile for {owner}")
+    result = []
+    for part in scene.get("roof_details") or []:
+        if part["kind"] != "rain_pipe":
+            continue
+        identity = part["id"]
+        size = pipe_size("PVC", part["dn_mm"])
+        start = [_number(v, identity) * 1000 for v in part["origin_m"]]
+        direction = [_number(v, identity) for v in part["direction"]]
+        length = _number(part["length_m"], identity) * 1000
+        if (len(start) != 3 or len(direction) != 3 or length <= 0 or not math.isclose(math.hypot(*direction), 1)
+                or part["outer_diameter_mm"] != size.outside_mm or part["radius_m"] != size.outside_mm / 2000
+                or part["price_code"] != size.price_code or part["dimension_source"] != size.source):
+            raise ClearanceSourceError(f"Invalid rain pipe body {owner}/{identity}")
+        end = [v + length * u for v, u in zip(start, direction, strict=True)]
+        result.append({"id": identity, "kind": "rain_pipe", "run_id": owner,
+                       "axis_mm": [start, end], "outer_diameter_mm": size.outside_mm})
+    if not result:
+        raise ClearanceSourceError(f"Missing rain pipes for {owner}")
+    return result
+
+
 def installed_vehicle_clearance(
     geometry: Mapping[str, Any], scene: Mapping[str, Any], *, exposed_light: Mapping[str, Any] | None = None,
     accessory_radius_mm: float | None = None, plate_spec: Mapping[str, Any] | None = None,
@@ -506,7 +535,10 @@ def installed_vehicle_clearance(
     bodies = [s for s in services if s["kind"] == "luminaire_body"]
     if exposed_light is not None and not bodies:
         gaps.append("VEHICLE_LIGHT_BODY_MISSING")
-    result = review_vehicle_route(geometry, [*services, *plates], services_included=not gaps)
+    rain = rain_vehicle_obstacles(scene, owner)
+    result = review_vehicle_route(geometry, [*services, *plates, *rain], services_included=not gaps)
+    if rain:
+        result["rain_pipe_bodies"] = rain
     if plate_spec is not None:
         result["wall_plate_reservation"] = plate_spec
         result["wall_plates"] = plates
