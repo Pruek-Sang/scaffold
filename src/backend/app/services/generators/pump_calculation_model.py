@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 from dataclasses import asdict, dataclass, field
 from hashlib import sha256
 from typing import Any
@@ -55,6 +56,9 @@ class PumpCalculationModel:
     source_notes: list[str] = field(default_factory=list)
     duty: dict[str, Any] | None = None
     head_check: dict[str, Any] | None = None
+    # Soil drain slope from the same frozen rule as PIPE-LAYOUT. None means
+    # a legacy source carries no soil rule; the PDF then prints NEEDS INPUT.
+    soil_slope: str | None = None
 
     def to_payload(self) -> dict[str, Any]:
         payload = asdict(self)
@@ -62,6 +66,8 @@ class PumpCalculationModel:
             payload.pop("duty")
         if self.head_check is None:
             payload.pop("head_check")
+        if self.soil_slope is None:
+            payload.pop("soil_slope")
         encoded = json.dumps(
             payload,
             sort_keys=True,
@@ -333,6 +339,7 @@ def build_pump_calculation_model(
         raise PumpCalculationModelError(
             "sanitary.route_constraints.minimum_slope is required"
         )
+    soil_slope = _soil_slope(route_constraints)
 
     fixture_profile_id = str(
         wsfu.get("fixture_profile_id")
@@ -365,6 +372,8 @@ def build_pump_calculation_model(
             raise PumpCalculationModelError("Measured route does not match the pump operating point")
     if pipe_sizes["supply"] is None:
         notes.append("MAIN SUPPLY NOMINAL SIZE NEEDS INPUT: absent from frozen calculation; branch is not a main.")
+    if soil_slope is None:
+        notes.append("SOIL SLOPE NEEDS INPUT: frozen calculation has no soil slope rule; the waste minimum is not reused.")
     ledger = input_data.house_ledger.get("sanitary", {})
     geometry_status = str(ledger.get("source_status") or "") if isinstance(ledger, dict) else ""
     if geometry_status and geometry_status != source_status:
@@ -405,9 +414,47 @@ def build_pump_calculation_model(
         minimum_slope=minimum_slope,
         engineer_review_required=bool(
             pump_basis.get("engineer_review_required", True)
-        ) or pipe_sizes["supply"] is None or bool(geometry_status and geometry_status not in {"engineer_verified", "verified"}),
-        source_notes=notes, duty=duty, head_check=head_check,
+        ) or pipe_sizes["supply"] is None or soil_slope is None
+        or bool(geometry_status and geometry_status not in {"engineer_verified", "verified"}),
+        source_notes=notes, duty=duty, head_check=head_check, soil_slope=soil_slope,
     )
+
+
+def _checked_slope(value: Any, field: str) -> str:
+    label = value.strip() if isinstance(value, str) else ""
+    if not re.fullmatch(r"1:[0-9]+(?:\.[0-9]+)?", label):
+        raise PumpCalculationModelError(f"{field} must be a 1:N slope label")
+    _positive_float(label[2:], field)
+    return label
+
+
+def _soil_slope(route_constraints: dict[str, Any]) -> str | None:
+    """Reconcile the PIPE-LAYOUT label with the frozen soil rule, never the waste minimum."""
+    from app.services.mep_design_basis import sanitary_slope_for_diameter
+
+    field = "sanitary.route_constraints.soil_slope_label"
+    raw = route_constraints.get("soil_slope_label")
+    label = None if raw is None or (isinstance(raw, str) and not raw.strip()) else _checked_slope(raw, field)
+    mapping = route_constraints.get("slope_by_diameter_mm")
+    if mapping is None:
+        return label
+    rule_field = "sanitary.route_constraints.slope_by_diameter_mm"
+    if not isinstance(mapping, dict):
+        raise PumpCalculationModelError(f"{rule_field} must be a diameter map")
+    # Reject invalid entries before the shared resolver can fall through to a smaller pipe.
+    rules: dict[int, str] = {}
+    for key, value in mapping.items():
+        threshold = _positive_int(key, rule_field)
+        if threshold in rules or isinstance(key, bool):
+            raise PumpCalculationModelError(f"{rule_field} has an invalid or duplicate diameter")
+        rules[threshold] = _checked_slope(value, rule_field)
+    diameter = _positive_int(route_constraints["soil_diameter_mm"], "route_constraints.soil_diameter_mm")
+    if not any(size <= diameter for size in rules):
+        return label
+    ruled = sanitary_slope_for_diameter({"slope_by_diameter_mm": rules}, diameter)
+    if label is not None and label != ruled:
+        raise PumpCalculationModelError(f"{field} does not reconcile with {rule_field}")
+    return label or ruled
 
 
 def _sanitary_source(input_data: GeneratorInput) -> dict[str, Any]:

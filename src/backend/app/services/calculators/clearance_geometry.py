@@ -65,8 +65,19 @@ def _surface(points: Any, field: str) -> tuple[float, float, float]:
     return best
 
 
-def _obstacle_shape(row: Mapping[str, Any]) -> tuple[BaseGeometry, tuple[float, float, float]]:
-    """Footprint and underside plane of a level body or a straight pipe."""
+Plane = tuple[float, float, float]
+# One plane, or the higher of the side and lower end of an inclined pipe.
+Underside = Plane | tuple[Plane, Plane]
+
+
+def _obstacle_shape(row: Mapping[str, Any]) -> tuple[BaseGeometry, Underside]:
+    """Footprint and underside of a level body or a straight pipe.
+
+    A sloped pipe has flat ends normal to its axis. The lower envelope on the
+    projected axis is the higher of the lowest generator (r / cos(theta) below
+    the axis) and the lower end face. Extending this across the full square-ended
+    buffer is conservative where only part of the pipe overlaps the floor.
+    """
     label = f"obstacle {row.get('id')}"
     if "point_mm" in row:
         from shapely.geometry import Point
@@ -79,14 +90,24 @@ def _obstacle_shape(row: Mapping[str, Any]) -> tuple[BaseGeometry, tuple[float, 
         if radius <= 0:
             raise ClearanceSourceError(f"CLEARANCE_SOURCE: {label} has no diameter")
         dx, dy = end[0] - start[0], end[1] - start[1]
-        run = dx * dx + dy * dy
-        if run <= 1.0:
-            # A riser occupies its whole height. Its lower end controls the opening below.
-            low = min(start[2], end[2])
-            return box(start[0] - radius, start[1] - radius, start[0] + radius, start[1] + radius), (low, 0.0, 0.0)
-        slope = (end[2] - start[2]) / run
-        plane = (start[2] - slope * (dx * start[0] + dy * start[1]) - radius, slope * dx, slope * dy)
-        return LineString([start[:2], end[:2]]).buffer(radius, cap_style="square"), plane
+        run = dx * dx + dy * dy  # squared plan length, mm2
+        if run == 0:
+            # Only a vertical riser has a level end face at the lower axis endpoint.
+            bottom_z = min(start[2], end[2])
+            return box(start[0] - radius, start[1] - radius, start[0] + radius, start[1] + radius), (bottom_z, 0., 0.)
+        footprint = LineString([start[:2], end[:2]]).buffer(radius, cap_style="square")
+        rise = end[2] - start[2]
+        slope = rise / run
+        axis = (start[2] - slope * (dx * start[0] + dy * start[1]), slope * dx, slope * dy)
+        if rise == 0:
+            return footprint, (axis[0] - radius, axis[1], axis[2])
+        plan = math.sqrt(run)
+        side = (axis[0] - radius * math.hypot(plan, rise) / plan, axis[1], axis[2])
+        # At the lower end, (Q - low) dot (dx, dy, rise) = 0. The pipe is above it.
+        low = end if rise < 0 else start
+        bx, by = -dx / rise, -dy / rise
+        face = (low[2] - bx * low[0] - by * low[1], bx, by)
+        return footprint, (side, face)
     bottom = _number(row.get("bottom_z_mm"), label)
     polygon = _polygon(row.get("polygon_mm"), label)
     if row.get("holes_mm"):
@@ -96,12 +117,33 @@ def _obstacle_shape(row: Mapping[str, Any]) -> tuple[BaseGeometry, tuple[float, 
     return polygon, (bottom, 0.0, 0.0)
 
 
-def _lowest(region: BaseGeometry, upper: tuple[float, float, float], lower: tuple[float, float, float],
+def _lowest(region: BaseGeometry, upper: Underside, lower: Plane,
             ) -> tuple[float, tuple[float, float, float]]:
-    """Both planes are linear, so the smallest distance is at a vertex of the shared region."""
+    """Smallest distance from a floor plane up to an underside made of the highest of its planes.
+
+    Over each linear piece the minimum lies on the piece boundary, so it is at a vertex of
+    the shared region or where a crease between two planes crosses the region boundary.
+    """
+    points = [(float(x), float(y)) for x, y in get_coordinates(region)]
+    planes: tuple[Plane, ...]
+    if len(upper) == 3:
+        planes = (upper,)
+    else:
+        planes = upper
+        side, face = upper
+        c0, cx, cy = (side[j] - face[j] for j in range(3))
+        minx, miny, maxx, maxy = region.bounds
+        # The side and end face have opposite gradients. Solve for the coordinate
+        # with the larger coefficient and clip the crease to all parts of the region.
+        if abs(cx) >= abs(cy):
+            ends = [(-(c0 + cy * y) / cx, y) for y in (miny - 1, maxy + 1)]
+        else:
+            ends = [(x, -(c0 + cx * x) / cy) for x in (minx - 1, maxx + 1)]
+        crossing = LineString(ends).intersection(region)
+        points.extend((float(x), float(y)) for x, y in get_coordinates(crossing))
     best: tuple[float, tuple[float, float, float]] | None = None
-    for x, y in get_coordinates(region):
-        z = upper[0] + upper[1] * x + upper[2] * y
+    for x, y in points:
+        z = max(p[0] + p[1] * x + p[2] * y for p in planes)
         gap = float(z - (lower[0] + lower[1] * x + lower[2] * y))
         if best is None or gap < best[0]:
             best = gap, (float(x), float(y), float(z))
@@ -116,6 +158,7 @@ def stair_headroom(
     required = _number(stair["headroom"]["minimum_mm"], "stair headroom")
     walks = [*stair["landings"], *(t for flight in stair["flights"] for t in flight["treads"])]
     parts = []
+    plane: Underside
     seen: set[str] = set()
     for row in obstacles:
         identity = str(row.get("id") or "")
