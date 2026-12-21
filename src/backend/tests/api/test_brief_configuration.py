@@ -1004,10 +1004,12 @@ async def _frame_readback(
             billed = {r["price_snapshot"]["quantity_evidence_id"]: r["quantity"] for r in boq["items"]}
             from decimal import Decimal, ROUND_HALF_UP
 
-            # The previous 184767.05 included 4405.53 for seven room-centre estimates.
-            expected = Decimal("184767.05") - Decimal("4405.53")
+            # Remove both sets of centre estimates from the pinned baseline.
+            # C-01..07 = 4405.53. C-08..12 = 2561.10 wire + 682.92 conduit on both hands.
+            expected = Decimal("184767.05") - Decimal("4405.53") - Decimal("3244.02")
             branches = [c for c in electrical["circuits"] if c.get("branch_route")]
-            assert len(branches) == 7 and branch in branches
+            assert len(branches) == len(electrical["circuits"]) == 12 and branch in branches
+            assert {c["circuit_id"] for c in branches} == {f"C-{i:02d}" for i in range(1, 13)}
             for circuit in branches:
                 key, route = circuit["circuit_id"], circuit["branch_route"]
                 assert circuit["route_length_m"] == pytest.approx(max(route["path_lengths_m"].values()), abs=.00501)

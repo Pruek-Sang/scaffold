@@ -109,10 +109,14 @@ def _calc_hvac(spec: dict[str, Any]) -> dict[str, Any]:
         # Power consumption — use standard AC size, not raw BTU
         capacity = ac_size["recommended_btu"]
         unit = split_reference(capacity) if coordinated and capacity in SPLITS else None
-        rating = capacity / unit["input_w"] if unit else None
-        power = ac_power_consumption(capacity, eer=rating)
+        # Use the published capacity, not the rounded catalogue class, for both calculations.
+        cooling_btu = unit["cooling_kw"] * 3412.142 if unit else capacity
+        if unit and cooling_btu < btu_result["btu_required"]:
+            raise ValueError(f"{room_id}: insufficient capacity for {unit['indoor']}")
+        rating = cooling_btu / unit["input_w"] if unit else None
+        power = ac_power_consumption(cooling_btu, eer=rating)
         if unit:
-            power["eer"] = round(unit["cooling_kw"] * 3412.142 / unit["input_w"], 3)
+            power["eer"] = round(power["eer"], 3)
         if minimum_eer is not None and power["eer"] < minimum_eer:
             warnings.append(
                 f"{room.get('name') or room_id} คำนวณโหลดไฟฟ้าเผื่อความปลอดภัยที่ EER {power['eer']:g} "
@@ -124,7 +128,7 @@ def _calc_hvac(spec: dict[str, Any]) -> dict[str, Any]:
         if branch_supply is None:
             branch_supply = _branch_supply(spec)
         voltage_ln, pf = branch_supply
-        circuit = ac_circuit_load(capacity, voltage=voltage_ln, pf=pf, eer=rating)
+        circuit = ac_circuit_load(cooling_btu, voltage=voltage_ln, pf=pf, eer=rating)
 
         ac_rooms.append(
             {
@@ -152,10 +156,18 @@ def _calc_hvac(spec: dict[str, Any]) -> dict[str, Any]:
     # Outdoor unit weight estimate (rough: 1kg per 1000 BTU)
     outdoor_unit_weight_kg = total_btu / 1000.0 * 1.5  # 1.5 kg per 1000 BTU typical
 
-    outdoor = []
-    if ac_rooms and all("reference_equipment" in r for r in ac_rooms):
-        outdoor = [{"id": "CDU-" + r["room_id"], "model": r["reference_equipment"]["outdoor"],
-                    "mass_kg": r["reference_equipment"]["outdoor_kg"]} for r in ac_rooms]
+    outdoor: list[dict[str, Any]] = []
+    if any("reference_equipment" in r for r in ac_rooms):
+        for room_load in ac_rooms:
+            selected = room_load.get("reference_equipment")
+            if selected:
+                model, mass = selected["outdoor"], selected["outdoor_kg"]
+            else:
+                # Keep the legacy estimate for this room alone when no reference fits.
+                model = "unselected_split_cdu"
+                mass = room_load["btu"]["btu_required"] * 1.5 / 1000
+                warnings.append(f"{room_load['room_id']} ไม่พบรุ่นแอร์ตรงขนาด ใช้น้ำหนักประมาณการเฉพาะห้องนี้")
+            outdoor.append({"id": "CDU-" + room_load["room_id"], "model": model, "mass_kg": mass})
         outdoor_unit_weight_kg = math.fsum(u["mass_kg"] for u in outdoor)
     return {
         "ac_rooms": ac_rooms,
@@ -163,6 +175,6 @@ def _calc_hvac(spec: dict[str, Any]) -> dict[str, Any]:
         "conditioning_policy": deepcopy(policy),
         "conditioning_scope": "preliminary_room_sizing_not_installed_equipment",
         "total_btu": total_btu,
-        "outdoor_unit_weight_kg": round(outdoor_unit_weight_kg, 1),
+        "outdoor_unit_weight_kg": outdoor_unit_weight_kg if outdoor else round(outdoor_unit_weight_kg, 1),
         "warnings": warnings,
     }

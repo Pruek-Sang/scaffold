@@ -1728,6 +1728,14 @@ async def test_budget_prices_missing_work_once_without_repricing_the_project(tes
     for bad in ([], [priced, priced], [dict(priced, quantity=3)], [dict(priced, ref="y")]):
         with pytest.raises(ValueError, match="demo"):
             resolve_scope(scope, dict(book, items=bad))
+    grade = "boq.civil_v2.formwork.grade_beam"
+    grouped = {"pending": [], "scope": [dict(scope["scope"][0], unit="m2")],
+               "prices": [{"ref": grade, "quantity": 2, "unit": "m2"}]}
+    costed = dict(book, items=[], covered=[{"ref": "x", "basis": grade}])
+    assert resolve_scope(grouped, costed)[0]["budget_state"] == "INCLUDED"
+    grouped["prices"][0]["quantity"] = 2.001
+    with pytest.raises(ValueError, match="formwork"):
+        resolve_scope(grouped, costed)
     review["pending"].append(dict(review["pending"][0]))
     with pytest.raises(ValueError, match="duplicate"):
         build_budget(data, review)

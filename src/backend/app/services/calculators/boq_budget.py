@@ -50,6 +50,10 @@ def build_budget(data: Any, review: dict[str, Any]) -> dict[str, Any]:
                        or p["material_thb"] <= 0 for p in parts)):
             raise ValueError("Invalid pipe accessory register")
     roof_area = Decimal(0)
+    if spec.get("equipment_edition"):
+        for priced in review["prices"]:
+            if priced["ref"].startswith("finish.roof.") and priced["unit"] == "m2":
+                roof_area += Decimal(str(priced["quantity"]))
 
     def rate(code: str) -> dict[str, Any]:
         if code in local:
@@ -273,11 +277,11 @@ def resolve_scope(review: dict[str, Any], budget: dict[str, Any]) -> list[dict[s
     run = budget["run"]
     scheduled = {r["ref"]: r for r in budget["items"]}
     covered = {r["ref"]: r["basis"] for r in budget["covered"]}
-    primary = {r["ref"] for r in review["prices"]}
+    primary = {r["ref"]: r for r in review["prices"]}
     lines = [*review["pending"], *review["scope"]]
     if (len({r["ref"] for r in lines}) != len(lines) or len(scheduled) != len(budget["items"])
             or len(covered) != len(budget["covered"]) or len(primary) != len(review["prices"])
-            or scheduled.keys() & covered.keys() or primary.intersection(scheduled.keys() | covered.keys())):
+            or scheduled.keys() & covered.keys() or primary.keys() & (scheduled.keys() | covered.keys())):
         raise ValueError(f"{run}: duplicate BOQ coverage")
     pending = {r["ref"] for r in review["pending"]}
     if pending != {k for k, v in scheduled.items() if v["group"] == "measured"}:
@@ -291,11 +295,14 @@ def resolve_scope(review: dict[str, Any], budget: dict[str, Any]) -> list[dict[s
     grouped = [r for r in lines if covered.get(r["ref"]) == grade]
     if grouped:
         area = sum(Decimal(str(r["quantity"])) for r in grouped)
-        if (grade not in scheduled or scheduled[grade]["unit"] != "m2"
-                or any(r["unit"] != "m2" for r in grouped)
-                or abs(area - Decimal(str(scheduled[grade]["quantity"]))) > Decimal(".0005")):
+        # A matching project rate supersedes the reference. The member areas must
+        # reconcile to the one surviving row whichever book supplied its price.
+        parent = primary.get(grade) or scheduled.get(grade)
+        if (not parent or parent["unit"] != "m2" or any(r["unit"] != "m2" for r in grouped)
+                or abs(area - Decimal(str(parent["quantity"]))) > Decimal(".0005")):
             raise ValueError(f"{run}: inconsistent grade beam formwork area")
     roofs = [r for r in scheduled.values() if r["group"] == "measured" and r["code"] == "ARCH-ROOF-MS40"]
+    roofs.extend(r for k, r in primary.items() if k.startswith("finish.roof.") and r["unit"] == "m2")
     rows = []
     for row in sorted(lines, key=lambda r: r["ref"]):
         key = row["ref"]

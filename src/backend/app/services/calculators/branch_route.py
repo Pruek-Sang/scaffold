@@ -134,6 +134,16 @@ def segment_totals(segments: list[dict[str, Any]]) -> tuple[float, float, int]:
     return conduit / SCALE, wire / SCALE, peak
 
 
+def unresolved_terminals(devices: list[dict[str, Any]]) -> dict[str, list[str]]:
+    """Reserve unsupported equipment without inventing a device height or a verified cable path."""
+    missing: dict[str, list[str]] = defaultdict(list)
+    for device in devices:
+        if (device["type"] in {"air_conditioner", "pump", "motor", "water_heater", "ev_charger"}
+                and device.get("mounting_height_m") is None):
+            missing[device["circuit_id"]].append(device["id"])
+    return {key: sorted(ids) for key, ids in sorted(missing.items())}
+
+
 def verify_branch_routes(electrical: dict[str, Any], geometry: dict[str, Any]) -> None:
     """Reject a mismatched persisted device, route or sizing length on replay."""
     levels = {f["id"]: f["level_z_m"] for f in geometry["floors"]}
@@ -147,12 +157,20 @@ def verify_branch_routes(electrical: dict[str, Any], geometry: dict[str, Any]) -
             raise ValueError(f"Duplicate electrical device {device['id']}")
         seen.add(device["id"])
         inventory[device["circuit_id"]].append(device)
+    unresolved = electrical.get("unresolved_terminals", {})
+    if electrical.get("branch_route_version") == 2 and unresolved != unresolved_terminals(
+            electrical["coordination_devices"]):
+        raise ValueError("Incomplete equipment reservations")
     for circuit in electrical["circuits"]:
         key = circuit["circuit_id"]
         group = inventory.pop(key, [])
         if not group:
             raise ValueError(f"{key}: missing branch inventory")
         dedicated = circuit["type"] not in {"lighting", "receptacle"}
+        if dedicated and key in unresolved and electrical.get("branch_route_version") == 2:
+            if circuit.get("branch_route"):
+                raise ValueError(f"{key}: an unresolved circuit cannot have a measured path")
+            continue
         if dedicated and electrical.get("branch_route_version") == 2:
             for dev in group:
                 source = dev.get("mounting_height_source") or {}

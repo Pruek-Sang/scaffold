@@ -8,10 +8,13 @@ EDITION = "coordination-2026-12-21/1"
 DAIKIN = "https://daikin.co.th/assets/uploads/product/59/product_manual/FTKQ-Y.pdf#page=32"
 SHOWER = "https://www.panasonic.com/content/dam/Panasonic/th/th/pdf/Operating-Instructions-DH-3WL1TW.pdf#page=15"
 # Nominal class to suffix, cooling kW, rated input W and outdoor mass in kg.
-SPLITS = {9000: ("09", 2.7, 860, 21), 12000: ("12", 3.6, 1130, 24)}
+SPLITS = {9000: ("09", 2.7, 860, 21), 12000: ("12", 3.6, 1130, 24),
+          18000: ("18", 5.3, 1740, 32)}
 
 
 def split_reference(capacity: int) -> dict[str, Any]:
+    if capacity not in SPLITS:
+        raise ValueError(f"No equipment reference for {capacity} BTU/h")
     suffix, cooling, watts, kg = SPLITS[capacity]
     return {"indoor": f"FTKQ{suffix}YV2S", "outdoor": f"RKQ{suffix}YV2S",
             "input_w": watts, "cooling_kw": cooling, "outdoor_kg": kg, "indoor_height_mm": 285,

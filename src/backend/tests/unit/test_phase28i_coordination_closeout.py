@@ -705,6 +705,9 @@ def test_light_distribution_and_emitter_height_change_direct_lux_without_changin
     with pytest.raises(ValueError, match="synthetic"):
         room_conditions(geometry, [{**finish, "floor_id": "other"}], "synthetic")
     assert split_reference(9000)["input_w"] == 860 and split_reference(12000)["outdoor_kg"] == 24
+    assert split_reference(18000)["input_w"] == 1740 and split_reference(18000)["outdoor_kg"] == 32
+    with pytest.raises(ValueError, match="24000"):
+        split_reference(24000)
 
     narrow = {**SEALED, "beam_deg": 60}
     assert direct_lux(SEALED, 2, 0) == pytest.approx(960 / (4 * math.pi))

@@ -253,7 +253,7 @@ def test_branch_takeoff_tracks_shared_legs_and_actual_floor_levels() -> None:
     with pytest.raises(ValueError, match="R-7"):
         route(base, dict(near, floor_id="absent"))
 
-    from app.services.calculators.branch_route import segment_totals, verify_branch_routes
+    from app.services.calculators.branch_route import segment_totals, unresolved_terminals, verify_branch_routes
 
     geometry = {"design_run_id": "demo", "floors": [{"id": "entry", "level_z_m": .25}]}
     saved = {**base["electrical"], "coordination_devices": [far, near]}
@@ -265,6 +265,19 @@ def test_branch_takeoff_tracks_shared_legs_and_actual_floor_levels() -> None:
     segments = saved["circuits"][0]["branch_route"]["segments"]
     with pytest.raises(ValueError, match="Overlapping"):
         segment_totals([*segments, segments[0]])
+
+    # A different programme with one electric vehicle point and two ordinary sockets.
+    car = dict(near, id="ev", circuit_id="EV-P", type="ev_charger", mounting_height_m=None)
+    pending = dict(saved, branch_route_version=2, coordination_devices=[far, near, car],
+                   circuits=[*saved["circuits"], {"circuit_id": "EV-P", "type": "ev_charger", "quantity": 1}])
+    with pytest.raises(ValueError, match="reservations"):
+        verify_branch_routes(pending, geometry)
+    pending["unresolved_terminals"] = unresolved_terminals(pending["coordination_devices"])
+    assert pending["unresolved_terminals"] == {"EV-P": ["ev"]}
+    verify_branch_routes(pending, geometry)
+    pending["circuits"][-1]["branch_route"] = saved["circuits"][0]["branch_route"]
+    with pytest.raises(ValueError, match="EV-P"):
+        verify_branch_routes(pending, geometry)
 
 
 def test_panel_keeps_its_wall_when_the_rooms_around_it_swap() -> None:

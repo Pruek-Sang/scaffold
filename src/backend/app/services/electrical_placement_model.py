@@ -1599,7 +1599,7 @@ def with_equipment_levels(
     from app.services.calculators.equipment_selection import EDITION, SHOWER
 
     inventory = {c["circuit_id"]: c for c in calc["electrical"]["circuits"]}
-    selections = {r["room_id"]: r.get("reference_equipment") for r in calc["hvac"]["ac_rooms"]}
+    selections = {r["room_id"]: r for r in calc["hvac"]["ac_rooms"]}
 
     def locate(d: ElectricalPlacementDraft) -> ElectricalPlacementDraft:
         if d.device_type not in {"air_conditioner", "water_heater", "pump"}:
@@ -1611,7 +1611,11 @@ def with_equipment_levels(
                                "floor_id": floor, "room_id": d.room_id, "status": "PROVISIONAL",
                                "installation_verified": False, "circuit_id": d.circuit_key}
         if d.device_type == "pump":
-            duty = calc["sanitary"]["pump_basis"]["duty"]
+            duty = (calc["sanitary"].get("pump_basis") or {}).get("duty")
+            if not duty:
+                if props.get("equipment_model"):
+                    raise ValueError(f"{run_id}/{d.id}: missing selected pump duty")
+                return d
             code = duty["code"]
             if props.get("equipment_model") != code or c["power_w"] != duty["input_w"]:
                 raise ValueError(f"{run_id}/{d.id}: pump selection differs from duty")
@@ -1626,8 +1630,13 @@ def with_equipment_levels(
             ceiling = finish["mounting_height_m"]
             ref.update(finish_id=finish["mounting_height_source"]["finish_id"], ceiling_m=ceiling)
             if d.device_type == "air_conditioner":
-                selection = selections.get(d.room_id)
-                if not selection or c["unit_power_w"] != selection["input_w"]:
+                load = selections.get(d.room_id) or {}
+                selection = load.get("reference_equipment")
+                if not selection or c.get("route_source_status") in {"user_provided", "engineer_verified"}:
+                    return d
+                if c["unit_power_w"] != selection["input_w"]:
+                    if load.get("conditioning_basis") == "explicit_load_room":
+                        return d
                     raise ValueError(f"{run_id}/{d.id}: missing or inconsistent AC rating")
                 code = selection["indoor"]
                 # Allow 150 mm above the indoor unit for the draft layout, pending fixing details.
@@ -1637,7 +1646,7 @@ def with_equipment_levels(
                 reason = f"{code} เผื่อเหนือเครื่อง 150 มม. ตามสมมติฐานแบบร่าง ต้องตรวจจุดยึดจริง"
             else:
                 if c["unit_power_w"] != 3500:
-                    raise ValueError(f"{run_id}/{d.id}: no matching shower heater reference")
+                    return d
                 code, height = "DH-3WL1TW", 1.6
                 ref.update(anchor="heater_reference", source=SHOWER, reference_range_m=[1.5, 1.7])
                 reason = f"{code} ระดับอ้างอิงกลางช่วง 1.50–1.70 ม. ต้องตรวจจุดน้ำและผนังยึดจริง"

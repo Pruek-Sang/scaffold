@@ -100,8 +100,8 @@ def enrich_mep_calculations_with_geometry(
         if not isinstance(circuit, dict):
             continue
         cid = circuit.get("circuit_id")
-        if devices and (electrical.get("branch_route_version") == 2
-                        or circuit.get("type") in {"lighting", "receptacle"}):
+        if devices and (circuit.get("type") in {"lighting", "receptacle"} or (
+                electrical.get("branch_route_version") == 2 and cid not in electrical.get("unresolved_terminals", {}))):
             from app.services.calculators.branch_route import measure_branch
 
             if circuit.get("route_source_status") in {"user_provided", "engineer_verified"}:
