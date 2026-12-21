@@ -1934,6 +1934,7 @@ async def execute_design_run(
 
             runtime_snapshot["public_price_reference"] = await resolve_public_snapshot(db)
             runtime_snapshot["septic_price_reference"] = septic_price_snapshot()
+            runtime_snapshot["rain_pipe_price_version"] = 1
             # Pricing an allowance never selects a different regional soil or electrical panel.
             if "preliminary_price_book" not in runtime_snapshot:
                 from app.services.calculators.estimate_reference import resolve_preliminary_book

@@ -6,6 +6,7 @@ from typing import Any
 
 from app.core.money import sum_thb
 from app.services.calculators.estimate_reference import preliminary_price_data
+from app.services.calculators.pipe_dimensions import SIZES
 from app.services.calculators.public_price_reference import public_rates, septic_price_snapshot
 from app.services.generators.estimate_scope import additional_vat
 
@@ -65,6 +66,19 @@ def build_budget(data: Any, review: dict[str, Any]) -> dict[str, Any]:
         if supplement != septic_price_snapshot():
             raise ValueError("Invalid septic price reference")
         septic_sizes.update({item["litres"]: code for code, item in supplement["rates"].items()})
+    rain_sizes: dict[str, float] = {}
+    if "rain_pipe_price_version" in spec:
+        from app.services.calculators.roof_draft_drainage import draft_pipe_sizes
+
+        if spec["rain_pipe_price_version"] != 1:
+            raise ValueError("Unknown rain pipe price version")
+        ancillary = (spec.get("architecture_geometry") or {}).get("ancillary_geometry") or {}
+        for roof in ancillary.get("roof_planes") or []:
+            for run_id, diameter in draft_pipe_sizes(roof["properties"]).items():
+                ref = f"rain.{roof['id']}.{run_id}"
+                if ref in rain_sizes:
+                    raise ValueError(f"Duplicate rain pipe rate source {ref}")
+                rain_sizes[ref] = diameter
     amounts: list[dict[str, Any]] = []
     covered: list[dict[str, Any]] = []
     unmatched: list[str] = []
@@ -105,6 +119,12 @@ def build_budget(data: Any, review: dict[str, Any]) -> dict[str, Any]:
         return dict(code=code, source=item["source"], version=regional["version"], origin=origin,
                     vat_basis="VAT_EXCLUDED", material=Decimal(str(item["material_thb"])) * mf,
                     labor=Decimal(str(item["labor_thb"])) * lf)
+
+    def pipe_rate(code: str) -> dict[str, Any]:
+        item = rate(code)
+        item["material"] *= Decimal("1.10")
+        item["rule"] = _PIPE_RULE
+        return item
 
     def record(row: dict[str, Any], group: str, price: dict[str, Any], basis: str) -> None:
         key = row["ref"]
@@ -205,21 +225,28 @@ def build_budget(data: Any, review: dict[str, Any]) -> dict[str, Any]:
             record(row, "roof", rate("ARCH-FASCIA-8"), "ความยาวเชิงชาย")
         elif key.startswith("soffit.") and unit == "m2":
             record(row, "roof", rate("ARCH-SOFFIT-V3"), "พื้นที่ฉายชายคา")
+        elif key.startswith("rain.") and unit == "m" and "rain_pipe_price_version" in spec:
+            if key.split(".")[-1].startswith("G-"):
+                record(row, "drainage", rate("B1111"), "เทียบราง 5 นิ้ว รวมขอรัดราง")
+                continue
+            dn = rain_sizes.get(key)
+            rain_series = SIZES.get(("PVC", dn)) if dn is not None else None
+            if not rain_series:
+                unmatched.append(key)
+                continue
+            record(row, "drainage", pipe_rate(rain_series.price_code),
+                   f"ท่อฝน PVC DN{dn:g} เผื่อวัสดุ 10% ไม่รวมข้อต่อและตัวยึด")
         elif key.startswith("rain.") and unit == "m" and key.split(".")[-1].startswith(("G-", "RW-")):
             record(row, "drainage", rate("B1111" if key.split(".")[-1].startswith("G-") else "B1113"),
                    "เทียบราง 5 นิ้วหรือท่อฝน 3 นิ้ว")
         elif key in routes and unit == "m":
             segment = routes[key]
             material = segment["material"]
-            from app.services.calculators.pipe_dimensions import SIZES
-
             series = SIZES.get((material, segment["diameter_mm"]))
             if not series:
                 unmatched.append(key)
                 continue
-            pipe = rate(series.price_code)
-            pipe["material"] *= Decimal("1.10")
-            pipe["rule"] = _PIPE_RULE
+            pipe = pipe_rate(series.price_code)
             if not spec.get("pipe_dimension_profile") and not parts:
                 # Historical runs without a physical register retain the original estimate.
                 value = Decimal(str(qty)) * pipe["material"]

@@ -956,6 +956,10 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                 assert bill["material_thb"] * len(units) == pytest.approx(sum(p["material_thb"] for p in units))
             sheet = workbook["งบประมาณทั้งหลัง"]
             assert sheet["D1"].value == budget["budget_total_thb"]
+            rain_pipes = {k: r for k, r in additions.items() if k.startswith("rain.") and ".RW-" in k}
+            assert rain_pipes and all(r["code"] == "SAN-PVC-4" and "PVC DN100" in r["basis"]
+                                      and r["unit"] == "m" for r in rain_pipes.values())
+            assert not any(r["code"] == "B1113" for r in additions.values())
             sizes = calculations["sanitary"]["septic"]["tank_unit_sizes_l"]
             assert sizes and len(sizes) == sum(key.startswith("septic.") for key in additions)
             septic_rows = {r[12]: r for r in sheet.iter_rows(min_row=8, values_only=True)
