@@ -615,16 +615,21 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                 assert all(p["outer_diameter_mm"] == 114 and p["run_id"] == run_id for p in bodies)
         for key in rows:
             assert any("IFCPIPESEGMENT(" in line and f"'{key}'" in line for line in text.splitlines())
-        if case.startswith("hip"):
-            from app.services.bim_lapin.ifc4_writer import _step_str
+        if case.startswith(("hip", "muji")):
             from app.services.calculators.roof_drainage_draft import read_eave_hydraulic_evidence
 
-            plane, = geometry["ancillary_geometry"]["roof_planes"]
-            net = read_eave_hydraulic_evidence(geometry)[plane["id"]]
-            assert not net["passes"] and not net["shortfalls"]
-            assert len(net["missing"]["receiver_ratings"]) == 6
-            assert {r["receiver_ref"] for r in net["receiver_schedule"]} == set(net["missing"]["receiver_ratings"])
-            for receiver in net["receiver_schedule"]:
+            planes = geometry["ancillary_geometry"]["roof_planes"]
+            checks = read_eave_hydraulic_evidence(geometry)
+            assert checks and set(checks) == {plane["id"] for plane in planes}
+            scheduled = [(pid, row) for pid, evidence in checks.items() for row in evidence["receiver_schedule"]]
+            pits = {(p["plane_id"], p["source_id"]) for p in details if p["kind"] == "rain_pit"}
+            assert len(scheduled) == len(pits) == (6 if case.startswith("hip") else 3)
+            assert {(pid, row["receiver_ref"]) for pid, row in scheduled} == pits
+            for evidence in checks.values():
+                assert not evidence["passes"] and not evidence["shortfalls"]
+                assert {r["receiver_ref"] for r in evidence["receiver_schedule"]} == set(
+                    evidence["missing"]["receiver_ratings"])
+            for _, receiver in scheduled:
                 assert receiver["status"] == "UNRATED" and receiver["terminal_run_ids"]
                 assert 0 <= receiver["required_lpm"] - receiver["design_flow_lpm"] < .001001
             with _pdf(files["A6"]) as sections:
@@ -633,9 +638,20 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                     section_text = " ".join(page.get_text().split())
                     assert "PVC DN100 / required L/min / rating" in section_text
                     assert "ROOF DRAINAGE NEEDS ENGINEER INPUT" in section_text
-                    for receiver in net["receiver_schedule"]:
+                    for _, receiver in scheduled:
                         line = f"{receiver['receiver_ref']} {receiver['required_lpm']:.3f} UNRATED"
                         assert section_text.count(line) == 1
+            if directory:
+                report = {"run": run_id, "by_plane": checks, "parts": details}
+                if len(planes) == 1:
+                    plane, = planes
+                    report.update(evidence=checks[plane["id"]], layout=plane["properties"]["drainage_layout"],
+                                  hydraulics=plane["properties"]["drainage_hydraulics"])
+                (directory / f"rain-{case}.json").write_text(json.dumps(report, ensure_ascii=False), encoding="utf8")
+        if case.startswith("hip"):
+            from app.services.bim_lapin.ifc4_writer import _step_str
+
+            plane, = planes
             with _pdf(files["A7"]) as sheet:
                 overview = sheet[0].get_text()
                 report = " ".join(" ".join(p.get_text().split()) for p in sheet)
@@ -665,12 +681,6 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             assert details_by_kind["rain_pipe"] >= 12
             visible = {row["id"] for records in viewer["element_ranges"].values() for row in records}
             assert all(part["id"] in visible and text.count(_step_str(part["id"])) == 1 for part in details)
-            if directory:
-                (directory / f"rain-{case}.json").write_text(json.dumps({
-                    "run": run_id, "evidence": net, "parts": details,
-                    "layout": plane["properties"]["drainage_layout"],
-                    "hydraulics": plane["properties"]["drainage_hydraulics"],
-                }, ensure_ascii=False), encoding="utf8")
         if "roof_draft_design_basis" in geometry:
             from app.services.bim_lapin.ifc4_writer import _step_str
 

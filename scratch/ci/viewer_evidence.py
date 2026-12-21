@@ -81,6 +81,41 @@ def check(tested: Path, images: Path, stamp: dict) -> dict[str, list[str]]:
     return results
 
 
+def drainage_findings(run: str, rain: dict, scene: dict) -> list[str]:
+    """Require independent ratings for the same receivers shown by every roof in this run."""
+    import math
+
+    expected = {item["id"] for entries in scene.get("element_ranges", {}).values()
+                for item in entries if item.get("category") == "rain_pit" and item.get("id")}
+    by_plane = rain.get("by_plane")
+    if not run or rain.get("run") != run or not isinstance(by_plane, dict) or not by_plane or not expected:
+        return ["drainage/missing roof evidence or run mismatch"]
+    seen = set()
+    problems = []
+    for plane, report in sorted(by_plane.items()):
+        if not isinstance(report, dict) or not isinstance(report.get("receiver_schedule"), list):
+            problems.append(f"{plane}/missing schedule")
+            continue
+        schedule = report["receiver_schedule"]
+        if (not schedule or report.get("passes") is not True
+                or report.get("missing") != {} or report.get("shortfalls") != {}):
+            problems.append(f"{plane}/{report.get('missing')}/{report.get('shortfalls')}")
+        for row in schedule:
+            if not isinstance(row, dict):
+                problems.append(f"{plane}/invalid receiver")
+                continue
+            key = f"{plane}:{row.get('receiver_ref')}"
+            demand, capacity = row.get("design_flow_lpm"), row.get("capacity_lpm")
+            if (key in seen or row.get("status") != "OK" or not str(row.get("capacity_ref") or "").strip()
+                    or not all(type(q) in (int, float) and math.isfinite(q) and q > 0 for q in (demand, capacity))
+                    or capacity < demand):
+                problems.append(f"{key}/rating")
+            seen.add(key)
+    if expected != seen:
+        problems.append(f"receiver mismatch/{sorted(expected ^ seen)}")
+    return ["drainage/" + " | ".join(problems)] if problems else []
+
+
 def closeout(tested: Path, binding: dict[str, list[str]]) -> dict:
     """Keep strict ticket acceptance separate from browser and preliminary draft success."""
     required = {"PLAN", "PIPE-ROUTES", "CIRCUIT-CHAIN", "PRICE-TOTALS", "PRICE-DECISIONS", "BOQ-CONC",
@@ -138,10 +173,8 @@ def closeout(tested: Path, binding: dict[str, list[str]]) -> dict:
                     for gate in promotion.get("gates", []):
                         if gate.get("status") != "PASS" or gate.get("problems") != []:
                             problems.append(f"{gate['code']}/{gate.get('problems')}")
-                if family == "hip":
-                    rain = _only(tested, f"rain-{case}.json", problems) or {}
-                    if rain.get("run") != run or not rain.get("evidence", {}).get("passes"):
-                        problems.append(f"drainage/{rain.get('evidence', {}).get('missing')}")
+                rain = _only(tested, f"rain-{case}.json", problems) or {}
+                problems.extend(drainage_findings(run, rain, scene))
                 issues[case] = {"run": run, "findings": problems}
     return {"status": "HOLD" if any(v["findings"] for v in issues.values()) else "PASS", "versions": issues}
 
