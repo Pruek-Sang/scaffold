@@ -722,6 +722,17 @@ def test_light_distribution_and_emitter_height_change_direct_lux_without_changin
     with pytest.raises(ValueError, match="24000"):
         split_reference(24000)
 
+    # Absolute candela must not be scaled by the 1200 lm a second time.
+    assert direct_lux(DRY, 2, 0) == pytest.approx(416.547 / 4)
+    assert direct_lux(DRY, 2, 2) == pytest.approx(276.177 * math.cos(math.pi / 4) / 8)
+    theta = math.radians(42.5)
+    assert direct_lux(DRY, 2, 2 * math.tan(theta)) == pytest.approx(
+        (303.084 + 276.177) / 2 * math.cos(theta)**3 / 4)
+    for bad in (dict(ies=None), dict(ies={**DRY["ies"], "step_deg": 10}),
+                dict(ies={**DRY["ies"], "candela": [0] * 19}), dict(flux_lm=960), dict(code=SEALED["code"])):
+        with pytest.raises(ValueError, match="IES"):
+            direct_lux({**DRY, **bad}, 2, 0)
+
     narrow = {**SEALED, "beam_deg": 60}
     assert direct_lux(SEALED, 2, 0) == pytest.approx(960 / (4 * math.pi))
     assert direct_lux(SEALED, 4, 0) == pytest.approx(direct_lux(SEALED, 2, 0) / 4)

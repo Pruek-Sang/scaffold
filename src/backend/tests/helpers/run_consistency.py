@@ -1224,6 +1224,17 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                 (directory / f"branches-{case}.json").write_text(json.dumps(measured), encoding="utf8")
             report = calculations["electrical"]["lighting_review"]
             assert report["run_id"] == run_id
+            distribution = report["distribution_by_circuit"]
+            assert set(distribution) == {c["circuit_id"] for c in calculations["electrical"]["circuits"]
+                                         if c["load_type"] == "lighting"}
+            kinds = {key: row["distribution"].lower() for row in report["zones"] for key in row["device_ids"]}
+            assert Counter((cid, mode, key) for cid, groups in distribution.items()
+                           for mode, keys in groups.items() for key in keys) == Counter(
+                (d["circuit_id"], kinds[d["id"]], d["id"])
+                for d in calculations["electrical"]["coordination_devices"] if d["type"] == "light")
+            for zone in report["zones"]:
+                expected = "IES" if zone["reference_code"] == "929003251632" else "BEAM_APPROXIMATION"
+                assert zone["distribution"] == expected
             by_zone = [key for zone in report["zones"] for key in zone["device_ids"]]
             assert Counter(by_zone) == Counter(d["id"] for d in scene["electrical_devices"] if d["type"] == "light")
             assert {r["zone_id"] for r in report["zones"] if r["mean_lux"] < r["target_lux"]} == set(
@@ -1231,7 +1242,7 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             assert all(r["mean_lux"] >= r["minimum_sample_lux"] > 0 for r in report["zones"])
             with _pdf(files["E3"]) as rcp:
                 schedule = " ".join(rcp[-1].get_text().split())
-                assert "Direct floor light" in schedule
+                assert "Direct floor light" in schedule and "IES DN065C" in schedule
                 assert f"Below target {len(report['below_target'])}" in schedule
                 numbers = {f["id"]: f["floor_number"] for f in geometry["floors"]}
                 for row in report["zones"]:
