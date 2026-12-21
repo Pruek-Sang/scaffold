@@ -2686,8 +2686,8 @@ def run_sld_render_oracle(
         diagram_type = f"LOAD {circuit_id.upper()} {load_label} |"
         if bus_layout:
             # The vertical feeder text precedes its terminal box in PDF stream order.
-            diagram_type = f"{load_label} {expected_tokens['conduit']} LOAD {circuit_id.upper()}"
-            prefix = " ".join(f"{expected_tokens['wire']} {diagram_type}".split())
+            diagram_type = f"{load_label} LOAD {circuit_id.upper()}"
+            prefix = " ".join(f"{expected_tokens['conduit']} {expected_tokens['wire']} {diagram_type}".split())
             if f"{prefix} " not in printed_sld:
                 missing.append("diagram_feeder")
         if not load_label or f"{diagram_type} " not in printed_sld:

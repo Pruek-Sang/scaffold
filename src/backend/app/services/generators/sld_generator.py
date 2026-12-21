@@ -171,7 +171,7 @@ class SLDGenerator(BaseGenerator):
             c.setFont(get_pdf_font_name(), SLD_TEXT_SIZE_PT)
             c.drawString(26 * mm, h - 38 * mm, f"Note sheet {page_index}/{len(grounding_chunks)} | Panel {topology.panel_id}")
             for index, line in enumerate(lines):
-                c.drawString(26 * mm, h - 52 * mm - index * SLD_TEXT_LEADING, line)
+                c.drawString(26 * mm, h - 55 * mm - index * SLD_TEXT_LEADING, line)
             self._draw_title_block(c, w, h, input_data, topology,
                                    sheet_index=len(diagram_chunks) + len(schedule_chunks) + page_index)
             if is_prelim:
@@ -283,7 +283,7 @@ class SLDGenerator(BaseGenerator):
     def _text_extent(self, c: pdf_canvas.Canvas, circuit: ElectricalCircuitModel) -> float:
         widths = [float(c.stringWidth(text, get_pdf_font_name(bold=i == 0), 1))
                   for i, text in enumerate(self._feeder_lines(circuit))]
-        return max(*widths[:3], widths[3] + widths[4] + .22 * mm)
+        return max(*widths[:4], widths[1] + widths[4] + .22 * mm)
 
     def _row_capacity(self, c: pdf_canvas.Canvas, topology: ElectricalTopologyModel,
                       w: float, h: float) -> int:
@@ -377,7 +377,9 @@ class SLDGenerator(BaseGenerator):
         columns = self._note_columns(c, topology, w) or [["See grounding note sheets"]]
         for i, lines in enumerate(columns):
             for j, line in enumerate(lines):
-                c.drawString(17 * mm + i * (x - 12 * mm) / 2, (50 - 6.7 * j) * mm, line)
+                c.setFont(get_pdf_font_name(), 15 if i else 14)
+                c.drawString(17 * mm + i * (x - 12 * mm) / 2, (50 - (7.4 if i else 6.7) * j) * mm, line)
+        c.setFont(get_pdf_font_name(), 14)
         c.drawString(17 * mm, 16 * mm,
                      "หมายเหตุ   ค่าใต้กรอบเป็นโหลดติดตั้ง (VA)    |    รายละเอียดสายและอุปกรณ์ดูตารางวงจรแนบท้าย")
         c.rect(x, 12 * mm, 132 * mm, 52 * mm)
@@ -608,16 +610,16 @@ class SLDGenerator(BaseGenerator):
                 c.rotate(90)
                 c.setFont(bold if i == 0 else regular, size)
                 c.drawString(0, 0, lines[i])
-                if i == 3:
+                if i == 1:
                     c.drawString(c.stringWidth(lines[i], regular, size) + size * .22 * mm, 0, lines[4])
                 c.restoreState()
             width = min(pitch - 2 * mm, max(38 * mm, self._bay_width(c, circuit) - 2 * mm))
             c.setLineWidth(.8)
             c.line(x, y - 1.26 * mm, x, y - 3 * mm)
             c.rect(x - width / 2, y - 20 * mm, width, 17 * mm)
-            for value, face, offset, limit in ((f"LOAD {circuit.circuit_id}", bold, 9, 17),
-                                                (LOAD_CLASS_THAI[circuit.load_class], regular, 17, 16),
-                                                (f"{circuit.load_va:g} VA", bold, 27, 18)):
+            for value, face, offset, limit in ((f"LOAD {circuit.circuit_id}", bold, 10, 16),
+                                                (LOAD_CLASS_THAI[circuit.load_class], regular, 17.8, 15),
+                                                (f"{circuit.load_va:g} VA", bold, 27.5, 17)):
                 c.setFont(face, min(limit, (width - 2 * mm) / c.stringWidth(value, face, 1)))
                 c.drawCentredString(x, y - offset * mm, value)
         elif device.device_id.startswith("PV-"):
