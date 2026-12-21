@@ -997,6 +997,7 @@ async def execute_design_run(
                 roof_eave_drainage_draft=roof_spec.get("eave_drainage_draft"),
                 preliminary_wall_catalog=preliminary_wall_catalog,
             )
+        runtime_snapshot["wall_identity_rule"] = "source_only/1"
         if ancillary_geometry.get("stair_shafts"):
             runtime_snapshot["landing_switch_rule"] = "wall_face/1"
         pilot_config = spec.spec_json.get("brief_configuration") or {}

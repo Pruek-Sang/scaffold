@@ -434,6 +434,14 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         if case.startswith(("hip", "muji")):
             from app.services.bim_lapin.ifc4_writer import render_ifc4_step
 
+            raw_types = {w["id"]: w.get("wall_type_code") for w in geometry["walls"]}
+            types = Counter()
+            for wall in scene["walls"]:
+                sources = {raw_types[key] or "wall_unspecified" for key in wall["source_wall_ids"]}
+                assert wall["wall_type_code"] in sources, (case, wall["id"], sources)
+                types[wall["wall_type_code"]] += 1
+            assert types == Counter(w["wall_type_code"] for w in viewer["walls"])
+            assert types == Counter(re.findall(r"IFCWALL\('[^']+',#\d+,'([^']+)'", text))
             lamps = [d for d in scene["electrical_devices"] if d["type"] == "light"]
             assert text.count("IFCLIGHTFIXTURE(") == len(lamps)
             hosts = re.findall(r"IFCPROPERTYSINGLEVALUE\('LightHostId',\$,IFCTEXT\('([^']+)'\)", text)
