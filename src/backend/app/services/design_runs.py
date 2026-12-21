@@ -939,6 +939,10 @@ async def execute_design_run(
         from app.services.spec_version import verified_spec_version
 
         runtime_snapshot["version"] = verified_spec_version(initial_snapshot or {}, spec.version)
+        # A layout replay must distinguish an automatic selection, an explicit
+        # choice, and a derived reference with no regional or price selection.
+        if isinstance(initial_snapshot, dict) and "auto_panel" in initial_snapshot:
+            runtime_snapshot["auto_panel"] = initial_snapshot["auto_panel"]
         if "brief_configuration" in spec.spec_json:
             runtime_snapshot["brief_configuration"] = deepcopy(spec.spec_json["brief_configuration"])
         ancillary_geometry = await load_architecture_ancillary_geometry(
@@ -1499,9 +1503,6 @@ async def execute_design_run(
                 runtime_snapshot[ARCHITECTURE_SNAPSHOT_KEY], runtime_snapshot["muji_plan_review"], draft,
             )
         runtime_snapshot["takeoff_review_version"] = 1
-        # Assign once after source coordination; nested mutations of a JSONB
-        # object already attached to the ORM are not tracked automatically.
-        run.input_snapshot = deepcopy(runtime_snapshot)
 
         # Materialize the same geometry-enriched calculation snapshot that
         # document generators consume.  This prevents typed DB rows and export
@@ -1555,6 +1556,9 @@ async def execute_design_run(
                 runtime_snapshot["preliminary_basis"] = selected
                 runtime_snapshot["mep_design_basis"] = build_mep_design_basis(runtime_snapshot)
             apply_preliminary_panel(electrical, runtime_snapshot["mep_design_basis"])
+        # Automatic panel selection can rebuild the basis. Freeze the resolved
+        # JSONB value before device planning and the independent stair hash check.
+        run.input_snapshot = deepcopy(runtime_snapshot)
         rules = runtime_snapshot["mep_design_basis"]["effective_rules"]["electrical"]
         if isinstance(electrical, dict) and electrical.get("circuits") and architecture:
             panel_id = str(electrical.get("panel_id") or electrical.get("panel") or rules["default_panel_id"])
