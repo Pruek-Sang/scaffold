@@ -95,6 +95,7 @@ PYTHONPATH="$REPO_ROOT" pytest -c pytest.ini -o addopts= \
 
 PYTHONPATH="$REPO_ROOT" pytest -c pytest.ini -o addopts= --noconftest \
   tests/semantic/test_v1_1_catalog_guard.py \
+  tests/unit/test_sld_reference_layout.py \
   tests/services/test_phase28i_report_sld_pdf.py \
   --deselect=tests/services/test_phase28i_report_sld_pdf.py::test_actual_sld_contract_reserves_readable_summary_paper \
   --deselect=tests/services/test_phase28i_report_sld_pdf.py::test_rendered_sld_a2_uses_declared_nts_with_a_fitted_viewport \
