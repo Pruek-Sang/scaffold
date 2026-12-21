@@ -916,6 +916,14 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             project_keys = [r["ref"] for r in review["prices"]]
             additions = {r["ref"]: r for r in budget["items"]}
             covered = {r["ref"]: r for r in budget["covered"]}
+            storeys = [a for a in additions.values() if a["ref"].startswith("wall_volume.")]
+            assert len(storeys) == len(geometry["floors"])
+            for item in storeys:
+                assert item["code"] == "wall_brick_150_nonbearing", (case, item["code"], item["basis"])
+                assert item["unit"] == "m3" and item["status"] == "PROVISIONAL"
+                assert item["material_thb"] == pytest.approx(653 / .15)
+                assert item["labor_thb"] == pytest.approx(195 / .15)
+                assert item["total_price_thb"] == pytest.approx(item["quantity"] * 848 / .15, abs=.0051)
             assert len(set(project_keys)) == len(project_keys)
             assert len(additions) == len(budget["items"]) and len(covered) == len(budget["covered"])
             assert not (set(project_keys) & additions.keys() or covered.keys() & additions.keys())
