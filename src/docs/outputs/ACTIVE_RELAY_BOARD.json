@@ -1,6 +1,6 @@
 {
   "schema": "scaffold.multi_agent_relay_board/2",
-  "updated_at_ict": "2026-12-21T14:14:55+07:00",
+  "updated_at_ict": "2026-12-22T00:10:57+07:00",
   "regression_checks": {
     "provider": "GitHub Actions",
     "fast": "every_push",
@@ -1747,13 +1747,13 @@
     }
   ],
   "owner_handoff": {
-    "updated_at_ict": "2026-12-21T14:14:55+07:00",
+    "updated_at_ict": "2026-12-22T00:10:57+07:00",
     "developer_assignment": {
       "owner": "Codex",
-      "pr": 159,
+      "pr": 164,
       "workspace": "S:/Linux_Work/scaffold_pr157_documents_20261219",
-      "branch": "codex/muji-hip-154-153-20261221",
-      "remote_branch": "codex/muji-hip-154-153-20261221",
+      "branch": "codex/landing-control-150-20261221",
+      "remote_branch": "codex/landing-control-150-20261221",
       "scope": "MUJI/HIP V1–V3 left and right, including required Scene/IFC checks",
       "sequence": [
         154,
@@ -1762,13 +1762,13 @@
         152,
         158
       ],
-      "status": "IN_PROGRESS",
+      "status": "PR_CHECKS_IN_PROGRESS",
       "d5": "BLOCKED",
       "review_required": true,
       "authority": "PRELIMINARY / NOT FOR CONSTRUCTION",
       "production": false,
       "live": false,
-      "handoff": "src/docs/outputs/PR157_NON3D_HANDOFF_20261220.md",
+      "handoff": "src/docs/outputs/PHASE28I_T2_HANDOFF_20261213.md",
       "instructions": "src/docs/outputs/ACTIVE_RELAY_BOARD.md#pr157",
       "status_151": {
         "head": "d9e47472473ab61a3c8b3d39b09ad4631579ba30",
@@ -1821,28 +1821,37 @@
         "source_sha256": "adfb2f3a8e718227815281944110e50c0a6cc8858a05ddbfc9a23a56bbde604f"
       },
       "status_154": {
-        "head": "a95f9204a2a0b7c672bd15ada57c9f1212500e19",
-        "push": 50674742687,
-        "status": "PR_FAST_PASS_REVIEW_OPEN",
+        "head": "79a26549532aeceb41a23f63d8413cd65ae36dd6",
+        "push": 50826066039,
+        "status": "REVIEW_OPEN",
         "red": 50673092511,
         "stair_height_failure": 50664490886,
         "frame_vehicle_count": 6,
         "clear_mm": 2600,
         "ceiling_rooms_at_2700": 30,
-        "installed_clearance": "FRAME_PIPE_OD_MOUNT_POINTS_ONLY",
-        "tree": "61aaa80731335991b56458cd67bf585cf2ad1fdb",
-        "pr_check": 50674750097,
+        "installed_clearance": "PRELIMINARY_FRAME_PIPE_OD_LIGHT_BODIES_AND_WALL_PLATES",
+        "tree": "e66cde4826ae8f82c0c977fa6919ed9ae3cf3a47",
+        "pr_check": 50826076651,
         "red_pr": 50673097347,
-        "summary": "[PR #159 รอบ a95f9204](https://github.com/Pruek-Sang/scaffold/actions/runs/50674750097) Fast 588/588 บันได 19 พื้นผิวต่อชุด ต่ำสุด 2,650 มม. ทวนราว ชุดแขวนและระยะตัวอุปกรณ์ต่อ",
+        "summary": "Vehicle 2600 mm and stair headroom 2650 mm in six HIP drafts. Installation details remain open.",
         "prior_timeout": 50667178971,
         "prior_artifact_cases": 12,
         "prior_unmatched_budget_rows": 0,
-        "approval": "PRELIMINARY"
+        "approval": "PRELIMINARY",
+        "pr164": {
+          "hip_cases": 6,
+          "rooms_2700_mm": 30,
+          "vehicle_min_mm": 2600,
+          "stair_min_mm": 2650
+        }
       },
       "assumptions": {
         "soil_kpa": 80,
         "source_status": "profile_assumed",
-        "site_verified": false
+        "site_verified": false,
+        "road_and_ramp": "assumed",
+        "pump_base": "floor_level",
+        "rain_mm_h": 150
       },
       "retired": [
         146,
@@ -1852,31 +1861,193 @@
         155,
         156
       ],
-      "handoff_url": "https://github.com/Pruek-Sang/scaffold/blob/codex/muji-hip-154-153-20261221/src/docs/outputs/PR157_NON3D_HANDOFF_20261220.md",
-      "merge_permission": "Owner authorised one combined merge after all remaining work is complete. No deploy, Live or probes.",
+      "handoff_url": "https://github.com/Pruek-Sang/scaffold/blob/main/src/docs/outputs/PHASE28I_T2_HANDOFF_20261213.md",
+      "merge_permission": "Owner authorised merge after checks, then Full + ROUND on main. No deployment, Live or probes.",
       "status_153": {
         "hip_unique_sleeves": 39,
         "muji_unique_sleeves": 35,
         "model_cases": 12,
-        "installation_verified": false
+        "installation_verified": false,
+        "routes": 438,
+        "points": 2172,
+        "pairs": 8208,
+        "segment_pairs": 125844,
+        "clashes": 0,
+        "fixture_schedule": 132,
+        "wc_inlet_180_mm": 30,
+        "pr164": {
+          "fixtures_matched": 132,
+          "routes": 438,
+          "missing_z": 0,
+          "clashes": 0
+        }
       },
       "batch_159": {
-        "head": "d8d04940da2330dc5406b7dcdfa9ed322603fbe7",
-        "tree": "d28be10b82fda390255f5bc01f0b1eae5d29f322",
-        "push": 50743050264,
-        "pr_check": 50743058008,
-        "status": "FAST_PASS_REVIEW_OPEN",
+        "head": "ef5193b8d0bf397aa1c09eb731700d7d2fb83a4e",
+        "tree": "e22b124b82472998e0fd9c66bf8532bc0bb34240",
+        "push": 50788030999,
+        "pr_check": 50788040905,
+        "attempt": 1,
+        "merged": "cfa55bcbdd397676929a0530bcacb2519dcd02ee",
+        "status": "MERGED_REVIEW_OPEN",
+        "tests_per_premerge_run": 1651,
         "fast": 589,
         "reviewed_runs": 12,
-        "branch_circuits": 120,
+        "branch_circuits": 198,
         "total_circuits": 198,
         "red": {
           "head": "2d44e33effd187af8293aa07d1a9f6c0efb09785",
           "push": 50739760637,
           "pr_check": 50739767785,
           "status": "RED_TEST_SUBMITTED",
-          "previous_failed": 50685625041
+          "previous_failed": 50685625041,
+          "muji_branch_count": 50773870624
         }
+      },
+      "result_162": {
+        "revision": "cd4ddf964b2869d8bc6283ea6df947c6e2993b45",
+        "tree": "02fe1bc96e78e323a86d5f14d1467339e955775d",
+        "workflow": 50808625654,
+        "source_sha256": "c16c6e9e5283ffc08a1d16b4df87893319caee5154e4fb63a80972a8de8540c4",
+        "attempt": 1,
+        "full": 2105,
+        "round": 45,
+        "fast": 589,
+        "strict_acceptance": "HOLD",
+        "blockers": {
+          "BOQ_CONC": 12,
+          "DRAWINGS": 8,
+          "drainage": 6
+        }
+      },
+      "evidence_163": {
+        "full_revision": "79a26549532aeceb41a23f63d8413cd65ae36dd6",
+        "full_tree": "e66cde4826ae8f82c0c977fa6919ed9ae3cf3a47",
+        "full_workflow": 50838990259,
+        "main_push": 50838982627,
+        "source_push": 50826066039,
+        "source_pr_check": 50826076651,
+        "review_head": "10bea3dad32451d01b13894f5f277a48a7715d37",
+        "review_tree": "e66cde4826ae8f82c0c977fa6919ed9ae3cf3a47",
+        "attempt": 1,
+        "source_sha256": "178a46bbb4ba203972c9a1df5696540bc74dbe8855f953c22dd34a3b73b290b6",
+        "full": 2105,
+        "round": 45,
+        "fast": 589,
+        "strict_acceptance": "HOLD",
+        "status": "MERGED_REVIEW_OPEN",
+        "blockers": {
+          "BOQ_CONC": 12,
+          "DRAWINGS_on_promotion": 8,
+          "sheet_reviews_with_missing_data": 12,
+          "drainage": 6
+        },
+        "assumed_vat_rows": 972
+      },
+      "status_150": {
+        "circuits": 198,
+        "ifc_matched": 390,
+        "lighting_devices": 312,
+        "screened_zones": 186,
+        "field_verified": false,
+        "ies_lights": 72,
+        "beam_estimates": 240,
+        "pr164": {
+          "landing_switches_hosted": 12,
+          "hip_cases": 6,
+          "ifc_matched": 390,
+          "circuits_measured": 198
+        }
+      },
+      "status_152": {
+        "workbooks": 60,
+        "reference_budget_rows": 600,
+        "project_price_pending_sets": 12,
+        "payable": false,
+        "assumed_vat_rows": 990,
+        "workbook_budget_rows": 3696,
+        "pr164": {
+          "run": 50846735270,
+          "wall_mm": 150,
+          "wall_thb_m2": 848,
+          "storeys_including_versions": 18,
+          "totals_matched": 12,
+          "delta_thb": 0,
+          "vat_excluded": 2586,
+          "assumed_vat_excluded": 990,
+          "vat_included": 120
+        }
+      },
+      "status_158": {
+        "strict_acceptance": "HOLD",
+        "site_verified": false,
+        "models_reviewed": 12,
+        "sheet_scorecards": 132,
+        "sheet_source_gaps": 84,
+        "unrated_receivers": 54,
+        "pr164": {
+          "a6_pages_per_case": 2,
+          "muji_receivers": 18,
+          "hip_receivers": 36,
+          "schedule_mismatches": 0,
+          "untyped_wall": "wall_unspecified",
+          "site_verified": false
+        }
+      },
+      "software_closure": "Disclose assumptions and preserve strict findings separately. Require per-ticket evidence and a verified main Full + ROUND receipt.",
+      "evidence_164": {
+        "review_head": "f74dad61a4df07435119116e8d9f0c17e693ad58",
+        "review_tree": "6621a1286bfb62eb1f4f0438a961b98aba2aa806",
+        "source_push": 50846735270,
+        "source_pr_check": 50846744020,
+        "attempt": 1,
+        "artifact_run": 50846735270,
+        "fast_groups": [
+          1,
+          1,
+          382,
+          205
+        ],
+        "fast_pass": 589,
+        "fast_skipped": 0,
+        "merged": false,
+        "main_full_round": null,
+        "red_landing": 50840179072,
+        "red_wall": 50841948139,
+        "versions": [
+          "V1",
+          "V2",
+          "V3"
+        ],
+        "provisional_incl_vat_thb": {
+          "muji-left": [
+            1119058.99,
+            1118447.54,
+            1119058.99
+          ],
+          "muji-right": [
+            1117871.39,
+            1117361.96,
+            1117871.39
+          ],
+          "hip-left": [
+            2147130.85,
+            2147130.85,
+            2147130.85
+          ],
+          "hip-right": [
+            2145740.72,
+            2145740.72,
+            2145740.72
+          ]
+        },
+        "strict_findings": {
+          "project_prices_pending_sets": 12,
+          "sheet_source_gaps": 84,
+          "unrated_receivers": 54
+        },
+        "live_parity_verified": false,
+        "static_gallery_run": 50838990259
       }
     },
     "historical_assignment_20261220": {
@@ -2527,12 +2698,12 @@
       },
       "ready_to_close": false
     },
-    "primary_worktree": "S:/Linux_Work/scaffold_pr157_documents_20261219",
-    "primary_branch": "codex/muji-hip-154-153-20261221",
-    "head": "d8d04940da2330dc5406b7dcdfa9ed322603fbe7",
+    "primary_worktree": "S:/Linux_Work/scaffold_151_main_20261221",
+    "primary_branch": "main",
+    "head": "79a26549532aeceb41a23f63d8413cd65ae36dd6",
     "sync_branch": "codex/phase28-engineer-ready-cad",
-    "origin_main_at_review": "4582b54374377f2da3bbae3511258b45544b9a86",
-    "ahead": 22,
+    "origin_main_at_review": "79a26549532aeceb41a23f63d8413cd65ae36dd6",
+    "ahead": 0,
     "other_branches": "OUT_OF_SCOPE_LEAVE_UNTOUCHED",
     "force_push": false,
     "old_worktree_is_not_main": "S:/Linux_Work/SCAFFOLD",

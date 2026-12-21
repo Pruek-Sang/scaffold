@@ -5,28 +5,60 @@
 
 <a id="pr157"></a>
 
-## MUJI + HIP · 2026-12-21 ICT · รอบโครงสร้างและงานระบบ
+## MUJI + HIP · 2026-12-22 ICT · สถานะส่งต่อ
 
-**PRELIMINARY / NOT FOR CONSTRUCTION** · [Handoff ฉบับปัจจุบัน](https://github.com/Pruek-Sang/scaffold/blob/codex/muji-hip-154-153-20261221/src/docs/outputs/PR157_NON3D_HANDOFF_20261220.md) · [เกณฑ์รวม #158](https://github.com/Pruek-Sang/scaffold/issues/158)
+**ปิดแล้ว 1 จาก 6 ใบ** #151 ปิดแล้ว อีก 5 ใบ #154, #153, #150, #152 และ #158 ยังเปิด [#164](https://github.com/Pruek-Sang/scaffold/pull/164) ที่ `f74dad61` ยังไม่รวมเข้า main ตรวจผล Fast ของ [push](https://github.com/Pruek-Sang/scaffold/actions/runs/50846735270) ครบ 4 กลุ่ม 589/589 ไม่มีเคสข้าม ติดตามผลรวมจาก [push](https://github.com/Pruek-Sang/scaffold/actions/runs/50846735270) และ [PR](https://github.com/Pruek-Sang/scaffold/actions/runs/50846744020) ยังไม่มี Full + ROUND บน main สำหรับ #164
+
+เจ้าของให้ระบุสมมติฐานและแยกผลตรวจแบบเข้มออกจากการปิดงานซอฟต์แวร์ เมื่อ CI ผ่าน ให้รวม #164 แล้วตรวจ Full + ROUND ครบ 4 กลุ่มบน main และเก็บใบผลตรงรุ่นก่อนปิดแต่ละใบ คง PRELIMINARY / NOT FOR CONSTRUCTION งด deploy, Live และ probe
+
+**PRELIMINARY / NOT FOR CONSTRUCTION** · [Handoff ฉบับปัจจุบัน](https://github.com/Pruek-Sang/scaffold/blob/main/src/docs/outputs/PHASE28I_T2_HANDOFF_20261213.md) · [เกณฑ์รวม #158](https://github.com/Pruek-Sang/scaffold/issues/158)
 
 | งาน | ผลที่ตรวจแล้ว | สถานะและขั้นต่อไป |
 |---|---|---|
 | [#151](https://github.com/Pruek-Sang/scaffold/issues/151) · [#157](https://github.com/Pruek-Sang/scaffold/pull/157) | ฐานรวม 3/3 โครงสร้าง 12/12 · [#160](https://github.com/Pruek-Sang/scaffold/pull/160) รวมเป็น `f8de2b97` แก้ Full ที่ตก 5 เคส · [#161](https://github.com/Pruek-Sang/scaffold/pull/161) ลงทะเบียนเพิ่ม 9 เคส | **DONE #151** · [Full + ROUND](https://github.com/Pruek-Sang/scaffold/actions/runs/50685672324) ที่ `98103d38` ครบ 4 กลุ่ม Full 2,095/2,095 · ROUND 45/45 · Fast 587/587 · [ใบผล](../../../scratch/ci/receipts/151.json) |
-| [#154](https://github.com/Pruek-Sang/scaffold/issues/154) · [#159](https://github.com/Pruek-Sang/scaffold/pull/159) | HIP 6 ชุด ฝ้าหลัก 2,700 มม. 30/30 ห้อง ทางรถ 2,600 มม. ถึงโครงสร้าง ท่อและจุดติดตั้ง | [PR #159 รอบ a95f9204](https://github.com/Pruek-Sang/scaffold/actions/runs/50674750097) Fast 588/588 บันได 19 พื้นผิวต่อชุด ต่ำสุด 2,650 มม. ทวนราว ชุดแขวนและระยะตัวอุปกรณ์ต่อ |
-| [#153](https://github.com/Pruek-Sang/scaffold/issues/153) | ตรวจทุกคู่ท่อ HIP 990 คู่ MUJI 378 คู่ต่อชุด แก้การนับปลอกซ้ำแล้ว | ปลอก HIP 39 MUJI 35 ต่อชุด ตรวจชุดแขวน จุดต่อและระยะบริการ |
-| #150 → #152 → #158 | ตรวจราคาเบื้องต้น 12 ชุด แยกงบ PROVISIONAL จากยอดเรียกเก็บ | ทวนรุ่นโคม โหลดแอร์ สาย ตู้ไฟ ปริมาณและ VAT ก่อนตรวจรวม |
+| [#154](https://github.com/Pruek-Sang/scaffold/issues/154) | HIP ฝ้าหลัก 2,700 มม. 30/30 ห้อง ทางรถ 6/6 ต่ำสุด 2,600 มม. บันได 2,650 มม. | ตรวจแบบ A6, A7 และ E3 แล้ว รายละเอียดการยึดและชิ้นส่วนติดตั้งจริงยังไม่ครบ |
+| [#153](https://github.com/Pruek-Sang/scaffold/issues/153) | ท่อ 438 แนว จุด XYZ ครบ 2,172 จุด ตรวจ 8,208 คู่ และ 125,844 คู่ช่วงท่อ ชนในโมเดล 0 | 132 จุดสุขภัณฑ์ตรงตาราง แยกตำแหน่งอ้างอิงออกจากรูยึดและจุดต่อจริง |
+| [#150](https://github.com/Pruek-Sang/scaffold/issues/150) | วัดสาย 198/198 วงจร ตรวจจุดอุปกรณ์ Scene/IFC 390/390 โคม 312 ดวง เฉลี่ยผ่านเกณฑ์แสงตรงเบื้องต้น 186 เขต | IES 72 ดวง อีก 240 ดวงใช้มุมกระจายแสงโดยประมาณ ต้องตรวจตำแหน่งติดตั้ง |
+| [#152](https://github.com/Pruek-Sang/scaffold/issues/152) | BOQ 60 ไฟล์ มีงบอ้างอิง 600 แถว แยกจาก 780 แถวเดิม รวมค่าเผื่อทั้งหมด 3,696 แถว ตรวจ VAT และยอดรวมทั้ง 12 ชุดต่าง 0.00 บาท | ราคาต่อจุดยังมีค่าเผื่อ BOQ-CONC มี PRICE_PENDING 12 ชุด |
+| [#158](https://github.com/Pruek-Sang/scaffold/issues/158) | MUJI และ HIP ซ้ายขวา V1–V3 ครบ 12 ชุด รวมรุ่นซ้ำ ทุกชุด V3 คืนยอด V1 | เก็บผลตรวจเข้มแยกไว้สำหรับราคาโครงการ แหล่งอ้างอิงแบบและพิกัดรับน้ำ ยังไม่มีการอนุมัติหน้างาน |
 
-### งานรอบรวม #159
+### งานที่แก้เพิ่มใน [PR #164](https://github.com/Pruek-Sang/scaffold/pull/164) · ยังไม่รวมเข้า main
 
-[ปิด #151](https://github.com/Pruek-Sang/scaffold/commit/4582b54374377f2da3bbae3511258b45544b9a86) เวลา 13:03 น. ICT ตรวจ GitHub เป็น COMPLETED และ [รอบหลังปิด](https://github.com/Pruek-Sang/scaffold/actions/runs/50739944479) ผ่าน บน main และสาขาสำรองที่ `4582b543`
+อ่านไฟล์จาก [push 50846735270](https://github.com/Pruek-Sang/scaffold/actions/runs/50846735270) attempt 1 ที่ `f74dad61` เท่านั้น ตัวเลขรวม 12 ชุดนับรุ่นซ้ำจากบ้าน 2 แบบ ซ้ายและขวา แบบละ 3 รุ่น V1 ตั้งต้น → V2 สลับห้อง → V3 คืนผัง
 
-[push](https://github.com/Pruek-Sang/scaffold/actions/runs/50743050264) และ [PR](https://github.com/Pruek-Sang/scaffold/actions/runs/50743058008) รอบ `d8d04940` ผ่าน Fast 589/589 และทดสอบสลับห้องทั้งสองรอบ [เคสจับระยะสายค้าง](https://github.com/Pruek-Sang/scaffold/actions/runs/50739767785/job/156572097558) จาก 99 ม. เป็น 9.2 ม. ในเคสจำลอง ตรวจครบ 12 ชุดโดยแยกระยะไกลสุด ท่อร่วม และความยาวของตัวนำทั้งหมดตามตำแหน่งอุปกรณ์
+- **#150 สวิตช์และระยะสาย** [รอบที่พบข้อผิดพลาด](https://github.com/Pruek-Sang/scaffold/actions/runs/50840179072) พบ C-13 ขาดผนังอ้างอิงใน HIP ทั้ง 6 ชุด แก้ให้เลือกช่วงผนังที่พ้นประตูและเสาก่อนวัดสาย สวิตช์สองชั้นตรงผนัง 12/12 จุด วัดจากแกนผนัง 85 มม. สมมติแป้น 120 × 120 × 20 มม.
+- **#152 งบผนัง** [รอบที่พบข้อผิดพลาด](https://github.com/Pruek-Sang/scaffold/actions/runs/50841948139) ใช้ราคา AAC 100 มม. กับผนัง 150 มม. ทั้ง 12 ชุด แก้ให้ใช้ปริมาตรสุทธิหาร 0.15 ม. สำหรับสเปกผนังก่อ 150 มม. ที่ตรงกัน ตรวจครบ 18 ชั้นรวมรุ่นซ้ำ อ้างอิง [ปร.4 หมวด 2.2 หน้า 7](https://www.rd.go.th/region/06/fileadmin/067/004_pdf/pdf_2569/priceHome.pdf#page=7) วัสดุ 653 และแรง 195 รวม 848 บาท/ตร.ม. แยกงานฉาบ ไม่รวม Factor F และสมมติราคาก่อน VAT
+- **#158 Scene, IFC และน้ำฝน** ผนังที่ไม่ระบุชนิดใช้ `wall_unspecified` เลิกเติมชนิดอิฐ 100 มม. เอง ตรวจชนิดผนังระหว่าง Scene กับ IFC และเทียบตารางปลายทางกับ A6 สองหน้าทั้งสองแบบตรงกัน 54/54 จุด รวมแนวโรงรถ ยังคง `UNRATED` สำหรับ HIP 36 จุดและ MUJI 18 จุด
+- **#154 และ #153** ตรวจซ้ำหลังเปลี่ยนตำแหน่งอุปกรณ์ ระยะลอด HIP ยังได้ 2,600 มม. ทั้ง 6 ชุด ไม่พบการชนของท่อในขอบเขตที่ตรวจ ตำแหน่งอ้างอิงสุขภัณฑ์ตรงตาราง 132/132 จุด
+
+#### งบ PROVISIONAL รวม VAT ต่อหลังจาก #164 · บาท
+
+| แบบ | V1 | V2 | V3 |
+|---|---:|---:|---:|
+| MUJI ซ้าย | 1,119,058.99 | 1,118,447.54 | 1,119,058.99 |
+| MUJI ขวา | 1,117,871.39 | 1,117,361.96 | 1,117,871.39 |
+| HIP ซ้าย | 2,147,130.85 | 2,147,130.85 | 2,147,130.85 |
+| HIP ขวา | 2,145,740.72 | 2,145,740.72 | 2,145,740.72 |
+
+BOQ-ARCH D1 ตรงกับ OWNER-SUMMARY หน้า 3 ทั้ง 12 ชุด VAT 3,696 แถวแบ่งเป็นก่อนภาษี 2,586 แถว สมมติก่อนภาษี 990 แถว และรวมภาษีแล้ว 120 แถว งบอ้างอิงมีตัวเลขครบ 600/600 แถวที่ขาดราคาโครงการ ห้ามใช้ยอดนี้เรียกเก็บเงิน
+
+**การดูผลงาน** ไฟล์ `S:/SCAFFOLD-Tools/PR157_CODEX_20261221_a46e6a42/50838990259/START.html` เปิดผลงาน [#163](https://github.com/Pruek-Sang/scaffold/actions/runs/50838990259) 12 ชุด 210 ภาพ 360 เอกสาร ตัวอย่าง HIP ขวา V1 ในไฟล์นั้น 2,028,370.18 บาท ส่วน #164 อยู่ที่ 2,145,740.72 บาท ตรวจโค้ดหน้า Documents และ Estimate Review แล้ว เว็บอ่าน `boq_budget.budget_total_thb` จาก API ของ design run ที่เลือก ยังไม่ได้เทียบกับเว็บจริง
+
+**ข้อจำกัดของแบบ** สมมติดิน 80 kPa เมื่อไม่ระบุค่า ใช้ระดับถนน ทางลาดและฐานปั๊มจำลอง ฝนออกแบบ 150 มม./ชม. รายงานรายแผ่นยังขาดแหล่งอ้างอิง 84/132 แผ่น รวมรูปด้าน 4 ทิศ ผังหลังคา และรูปตัด A–A กับ B–B ของทั้ง 12 ชุด เก็บข้อมูลนี้ไว้ให้ตรวจต่อก่อนใช้งานก่อสร้าง
+
+### ประวัติผลบน main ถึง #163
+
+[PR #159](https://github.com/Pruek-Sang/scaffold/pull/159) merged into main at [cfa55bcb](https://github.com/Pruek-Sang/scaffold/commit/cfa55bcbdd397676929a0530bcacb2519dcd02ee). [Push](https://github.com/Pruek-Sang/scaffold/actions/runs/50788030999) and [PR](https://github.com/Pruek-Sang/scaffold/actions/runs/50788040905) each passed 1,651/1,651 with no skips. PRELIMINARY / NOT FOR CONSTRUCTION. No deploy, Live or probe. [PR #162](https://github.com/Pruek-Sang/scaffold/pull/162) แก้การตรวจตารางรับน้ำ 2 เคสหลัง [Full รอบแรก](https://github.com/Pruek-Sang/scaffold/actions/runs/50796208172) พบข้อผิดพลาด [Full + ROUND บน main](https://github.com/Pruek-Sang/scaffold/actions/runs/50808625654) ที่ `cd4ddf96` ผ่าน Full 2,105/2,105, ROUND 45/45 และ Fast 589/589 ทั้ง 4 กลุ่ม ตรวจใบผลกับ GitHub และแฮชแหล่งโค้ดแล้ว ไม่มีการ deploy, Live หรือ probe
+
+**#151 ปิดแล้ว · อีก 5 ใบยังเปิด** [PR #163](https://github.com/Pruek-Sang/scaffold/pull/163) รวมเข้า main ที่ [79a26549](https://github.com/Pruek-Sang/scaffold/commit/79a26549532aeceb41a23f63d8413cd65ae36dd6) ทั้ง [push](https://github.com/Pruek-Sang/scaffold/actions/runs/50826066039) และ [PR](https://github.com/Pruek-Sang/scaffold/actions/runs/50826076651) ผ่าน 1,651/1,651 ต่อรอบ รอบ [Full + ROUND](https://github.com/Pruek-Sang/scaffold/actions/runs/50838990259) attempt 1 ผ่าน Full 2,105/2,105, ROUND 45/45 และ Fast 589/589
+
+**ผลตรวจเข้มเดิมของ #163 · HOLD ด้านเอกสารและข้อมูลโครงการ** ราคาโครงการ BOQ-CONC ยังขาดใน 12 ชุด แม้งบเบื้องต้นมีตัวเลขครบ บ่อปลายทาง 54 จุดรวมรุ่นซ้ำยังไม่มีพิกัดรับน้ำ แยกเป็น HIP 36 จุด และ MUJI 18 จุด รายงานการเลื่อนรุ่นพบ DRAWINGS ใน 8 ชุด V2/V3 เมื่อตรวจรายแผ่นรวม V1 พบแหล่งอ้างอิงไม่ครบ 7 แผ่นต่อชุด รวม 84 จาก 132 แผ่น ไม่มีการออกใบปิดงานใหม่ งด deploy, Live และ probe
 
 #### ประวัติการตรวจระหว่างพัฒนา
 
 [รอบ 2ba48780](https://github.com/Pruek-Sang/scaffold/actions/runs/50685625041) พบเส้นสวิตช์ MUJI ซ้ายชี้โคมก่อนย้ายและการเทียบราคาข้ามแหล่ง [รอบ 2d44e33e](https://github.com/Pruek-Sang/scaffold/actions/runs/50739767785) แก้สองจุดนี้และเพิ่มเทสต์จับระยะสายเดิมค้าง ทวนระยะไกลสุดแยกจากปริมาณสายและท่อตามแนวร่วม ยังไม่ปิด #154, #153, #150, #152 และ #158
 
-Codex ทำงานต่อบน [PR #159](https://github.com/Pruek-Sang/scaffold/pull/159) รวมเมื่อทำงานที่เหลือครบ งด deploy, Live และ probe ทุกกรณี ข้อมูลดิน 80 kPa gross ใช้เฉพาะเมื่อผู้ใช้ไม่ได้ระบุ เป็นสมมติฐานเบื้องต้น ยังไม่มีผลสำรวจที่ดินจริง ไม่รื้อ #146–149 และ #155–156
+ใช้สมมติฐานดิน 80 kPa gross เมื่อไม่ได้ระบุค่า ทางรถและพื้นวางปั๊มใช้ระดับสมมติ ไม่มีผลสำรวจจริง คง #146–149 และ #155–156 ปิดตามเดิม
 
 ## ประวัติรอบ 20 ธ.ค. 2569 · ใช้สืบสาเหตุเท่านั้น
 

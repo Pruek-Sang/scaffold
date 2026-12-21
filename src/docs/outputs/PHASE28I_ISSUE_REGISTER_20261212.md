@@ -1,5 +1,11 @@
 # SCAFFOLD BIM · ทะเบียนปัญหา 40 ข้อ
 
+## MUJI + HIP · 2026-12-22 ICT · สถานะส่งต่อ
+
+**ปิด #151 แล้ว · เปิด #154, #153, #150, #152 และ #158** รวม #159, #162 และ #163 แล้ว [Full + ROUND บน main](https://github.com/Pruek-Sang/scaffold/actions/runs/50838990259) ที่ `79a26549` ผ่าน Full 2,105/2,105, ROUND 45/45 และ Fast 589/589 ส่วน [#164](https://github.com/Pruek-Sang/scaffold/pull/164) อยู่ระหว่างตรวจสวิตช์ชานพัก ราคาผนัง Scene/IFC และน้ำฝน ดู [บอร์ดกลาง](https://github.com/Pruek-Sang/scaffold/blob/main/src/docs/outputs/ACTIVE_RELAY_BOARD.md#pr157) ก่อนรับช่วง
+
+เจ้าของให้ระบุสมมติฐานและแยกผลตรวจแบบเข้มออกจากการปิดงานซอฟต์แวร์ เมื่อ CI ผ่าน ให้รวม #164 แล้วตรวจ Full + ROUND ครบ 4 กลุ่มบน main และเก็บใบผลตรงรุ่นก่อนปิดแต่ละใบ คง PRELIMINARY / NOT FOR CONSTRUCTION งด deploy, Live และ probe
+
 ## #151 · DONE · GitHub Actions on main · 2026-12-21 ICT
 
 [PR #157](https://github.com/Pruek-Sang/scaffold/pull/157), [Full corrections #160](https://github.com/Pruek-Sang/scaffold/pull/160) and [nine Full inventory entries #161](https://github.com/Pruek-Sang/scaffold/pull/161) merged. [Full + ROUND](https://github.com/Pruek-Sang/scaffold/actions/runs/50685672324) attempt 1 at `98103d385e8ac7fe73b788801024aebfc5832d08` covered four groups. Full 2,095/2,095, ROUND 45/45, Fast 587/587. See `scratch/ci/receipts/151.json` and `src/docs/outputs/ACTIVE_RELAY_BOARD.md`. Verified 3 combined footing outputs and 12 MUJI/HIP cases. Assumed gross soil bearing 80 kPa where unspecified. PRELIMINARY / NOT FOR CONSTRUCTION. No site, engineer, production or Live approval.
