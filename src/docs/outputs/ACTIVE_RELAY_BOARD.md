@@ -5,11 +5,24 @@
 
 <a id="pr157"></a>
 
-## IN PROGRESS · MUJI → HIIP v2 · [PR #157](https://github.com/Pruek-Sang/scaffold/pull/157) · 20 ธ.ค. 2569
+## MUJI + HIP · 2026-12-21 ICT · รอบโครงสร้างและงานระบบ
 
-**Codex ดูแลงานเอกสารและระบบ** ที่ `S:/Linux_Work/scaffold_pr157_documents_20261219` เก็บงานเดิมที่ `S:/Linux_Work/scaffold_relay` บน `relay/muji-close` ส่งเฉพาะไป `claude/project-thread-g50die` ใน PR เดิม แยก commit รายจุด เก็บงานค้างกับรอบเดิมไว้ ห้ามเขียนทับงานใน canvas_detail
+**PRELIMINARY / NOT FOR CONSTRUCTION** · [Handoff ฉบับปัจจุบัน](https://github.com/Pruek-Sang/scaffold/blob/codex/muji-hip-154-153-20261221/src/docs/outputs/PR157_NON3D_HANDOFF_20261220.md) · [เกณฑ์รวม #158](https://github.com/Pruek-Sang/scaffold/issues/158)
 
-**PRELIMINARY / NOT FOR CONSTRUCTION** · D5 BLOCKED · ไม่มีการอนุมัติให้รวมสาขา ขึ้นระบบจริง หรือปิดใบงาน
+| งาน | ผลที่ตรวจแล้ว | สถานะและขั้นต่อไป |
+|---|---|---|
+| [#151](https://github.com/Pruek-Sang/scaffold/issues/151) · [#157](https://github.com/Pruek-Sang/scaffold/pull/157) | ฐานรวม 3/3 โครงสร้าง 12/12 · [#160](https://github.com/Pruek-Sang/scaffold/pull/160) รวมเป็น `f8de2b97` แก้ Full ที่ตก 5 เคส · [#161](https://github.com/Pruek-Sang/scaffold/pull/161) ลงทะเบียนเพิ่ม 9 เคส | **DONE #151** · [Full + ROUND](https://github.com/Pruek-Sang/scaffold/actions/runs/50685672324) ที่ `98103d38` ครบ 4 กลุ่ม Full 2,095/2,095 · ROUND 45/45 · Fast 587/587 · [ใบผล](../../../scratch/ci/receipts/151.json) |
+| [#154](https://github.com/Pruek-Sang/scaffold/issues/154) · [#159](https://github.com/Pruek-Sang/scaffold/pull/159) | HIP 6 ชุด ฝ้าหลัก 2,700 มม. 30/30 ห้อง ทางรถ 2,600 มม. ถึงโครงสร้าง ท่อและจุดติดตั้ง | [PR #159 รอบ a95f9204](https://github.com/Pruek-Sang/scaffold/actions/runs/50674750097) Fast 588/588 บันได 19 พื้นผิวต่อชุด ต่ำสุด 2,650 มม. ทวนราว ชุดแขวนและระยะตัวอุปกรณ์ต่อ |
+| [#153](https://github.com/Pruek-Sang/scaffold/issues/153) | ตรวจทุกคู่ท่อ HIP 990 คู่ MUJI 378 คู่ต่อชุด แก้การนับปลอกซ้ำแล้ว | ปลอก HIP 39 MUJI 35 ต่อชุด ตรวจชุดแขวน จุดต่อและระยะบริการ |
+| #150 → #152 → #158 | ตรวจราคาเบื้องต้น 12 ชุด แยกงบ PROVISIONAL จากยอดเรียกเก็บ | ทวนรุ่นโคม โหลดแอร์ สาย ตู้ไฟ ปริมาณและ VAT ก่อนตรวจรวม |
+
+### งานรอบรวม #159
+
+[รอบ 2ba48780](https://github.com/Pruek-Sang/scaffold/actions/runs/50685625041) พบเส้นสวิตช์ MUJI ซ้ายชี้โคมก่อนย้ายและการเทียบราคาข้ามแหล่ง [รอบ 2d44e33e](https://github.com/Pruek-Sang/scaffold/actions/runs/50739767785) แก้สองจุดนี้และเพิ่มเทสต์จับระยะสายเดิมค้าง ทวนระยะไกลสุดแยกจากปริมาณสายและท่อตามแนวร่วม ยังไม่ปิด #154, #153, #150, #152 และ #158
+
+Codex ทำงานต่อบน [PR #159](https://github.com/Pruek-Sang/scaffold/pull/159) รวมเมื่อทำงานที่เหลือครบ งด deploy, Live และ probe ทุกกรณี ข้อมูลดิน 80 kPa gross ใช้เฉพาะเมื่อผู้ใช้ไม่ได้ระบุ เป็นสมมติฐานเบื้องต้น ยังไม่มีผลสำรวจที่ดินจริง ไม่รื้อ #146–149 และ #155–156
+
+## ประวัติรอบ 20 ธ.ค. 2569 · ใช้สืบสาเหตุเท่านั้น
 
 <!-- hip-cad-followup -->
 ### 20 ธ.ค. 2569 · 12 ชุดหลังแก้ CAD และตารางสาเหตุที่ยังต้องดำเนินการ
