@@ -938,6 +938,20 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                 assert bill["material_thb"] * len(units) == pytest.approx(sum(p["material_thb"] for p in units))
             sheet = workbook["งบประมาณทั้งหลัง"]
             assert sheet["D1"].value == budget["budget_total_thb"]
+            sizes = calculations["sanitary"]["septic"]["tank_unit_sizes_l"]
+            assert sizes and len(sizes) == sum(key.startswith("septic.") for key in additions)
+            septic_rows = {r[12]: r for r in sheet.iter_rows(min_row=8, values_only=True)
+                           if str(r[12]).startswith("septic.")}
+            for index, size in enumerate(sizes, 1):
+                key = f"septic.{index}"
+                item, cells = additions[key], septic_rows[key]
+                assert cells[1] == item["code"] and cells[7] == item["total_price_thb"]
+                assert cells[8] == item["vat_basis"] == "VAT_INCLUDED"
+                if size == 2000:
+                    assert cells[1:4] == ("C2016", 1, "each") and cells[4:8] == (10890, 2400, 13290, 13290)
+                    assert "ตรงความจุ" in cells[9]
+                elif size == 1500:
+                    assert cells[1] == "C2015" and cells[7] == 9490 and "ใหญ่กว่า" in cells[9]
             optics = {f"device.{key}": zone["reference_code"]
                       for zone in calculations["electrical"]["lighting_review"]["zones"] for key in zone["device_ids"]}
             assert {ref: row["optical_reference"] for ref, row in additions.items()

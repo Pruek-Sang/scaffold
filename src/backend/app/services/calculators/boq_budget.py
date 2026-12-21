@@ -6,7 +6,7 @@ from typing import Any
 
 from app.core.money import sum_thb
 from app.services.calculators.estimate_reference import preliminary_price_data
-from app.services.calculators.public_price_reference import public_rates
+from app.services.calculators.public_price_reference import public_rates, septic_price_snapshot
 from app.services.generators.estimate_scope import additional_vat
 
 # DIT published construction estimating rules, sanitary systems §3.1–3.3.
@@ -59,6 +59,12 @@ def build_budget(data: Any, review: dict[str, Any]) -> dict[str, Any]:
     mf, lf = (Decimal(str(f)) for f in regional["factors"][region])
     public = spec["public_price_reference"]
     local = public_rates(public)
+    septic_sizes = {1000: "C2013", 1600: "C2015"}
+    supplement = spec.get("septic_price_reference", {})
+    if "septic_price_reference" in spec:
+        if supplement != septic_price_snapshot():
+            raise ValueError("Invalid septic price reference")
+        septic_sizes.update({item["litres"]: code for code, item in supplement["rates"].items()})
     amounts: list[dict[str, Any]] = []
     covered: list[dict[str, Any]] = []
     unmatched: list[str] = []
@@ -84,6 +90,11 @@ def build_budget(data: Any, review: dict[str, Any]) -> dict[str, Any]:
                 roof_area += Decimal(str(priced["quantity"]))
 
     def rate(code: str) -> dict[str, Any]:
+        if code in supplement.get("rates", {}):
+            extra = supplement["rates"][code]
+            return dict(code=code, source=supplement["source"], url=supplement["url"],
+                        version=supplement["version"], origin="bundled", vat_basis=supplement["vat_basis"],
+                        material=Decimal(extra["material"]), labor=Decimal(extra["labor"]), note=supplement["note"])
         if code in local:
             item = local[code]
             vat = {"รวม VAT": "VAT_INCLUDED", "แยก VAT": "VAT_EXCLUDED"}.get(item["vat"], "ASSUMED_EXCLUDED")
@@ -268,7 +279,7 @@ def build_budget(data: Any, review: dict[str, Any]) -> dict[str, Any]:
         record(dict(ref=f"device.{device['id']}", name=f"{label} {device.get('label', '')}", quantity=1, unit="each"),
                "device", price, basis)
     for kind, title, options in (("tank", "ถังเก็บน้ำ", {1000: "C2039", 1500: "C2040"}),
-                                  ("septic", "ถังบำบัด", {1000: "C2013", 1600: "C2015"})):
+                                  ("septic", "ถังบำบัด", septic_sizes)):
         if kind in kinds or f"{kind}_tank" in kinds or (kind == "tank" and "water_tank" in kinds):
             continue
         tank = sanitary.get(kind) or {}
@@ -277,13 +288,20 @@ def build_budget(data: Any, review: dict[str, Any]) -> dict[str, Any]:
             if capacity <= 0:
                 unmatched.append(key)
                 continue
-            size = next((size for size in options if size >= capacity), max(options))
+            size = min((size for size in options if size >= capacity), default=max(options))
             unit_rate = rate(options[size])
             if size < capacity:
                 for field in ("material", "labor"):
                     unit_rate[field] *= Decimal(str(capacity)) / size
+            basis = f"เทียบถัง {size} ลิตร" + (" ปรับตามความจุ" if size < capacity else "")
+            if kind == "septic" and supplement:
+                if size == capacity:
+                    basis = f"ตรงความจุ {size} ลิตร"
+                elif size > capacity:
+                    basis += " ขนาดใหญ่กว่าที่ออกแบบ"
+                basis += " · " + supplement["note"]
             record(dict(ref=key, name=f"{title} {capacity:g} ลิตร", quantity=1, unit="each"),
-                   "tank", unit_rate, f"เทียบถัง {size} ลิตร" + (" ปรับตามความจุ" if size < capacity else ""))
+                   "tank", unit_rate, basis)
             if kind == "tank" and "valve" not in kinds:
                 record(dict(ref=f"valves.{index}", name="วาล์วเข้าและออกถัง", quantity=2, unit="each"),
                        "allowance", rate("CMU-V"), "เผื่อวาล์วทางเข้าและออกอย่างละตัวต่อถัง")

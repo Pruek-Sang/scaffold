@@ -1672,6 +1672,34 @@ async def test_budget_prices_missing_work_once_without_repricing_the_project(tes
 
     verify(quote)
     verify({**quote, "items": list(reversed(quote["items"]))})
+
+    from app.services.calculators.public_price_reference import septic_price_snapshot
+
+    tank_run = deepcopy(data)
+    tank_run.calc_results["sanitary"]["septic"] = {"tank_unit_sizes_l": [2000]}
+    old = build_budget(tank_run, review)
+    legacy, = [r for r in old["items"] if r["ref"] == "septic.1"]
+    assert (legacy["code"], legacy["total_price_thb"]) == ("C2015", 11862.50)
+    verify_budget(tank_run, review, old)
+    tank_run.spec_json["septic_price_reference"] = septic_price_snapshot()
+    current = build_budget(tank_run, review)
+    exact, = [r for r in current["items"] if r["ref"] == "septic.1"]
+    assert (exact["code"], exact["material_thb"], exact["labor_thb"]) == ("C2016", 10890, 2400)
+    assert exact["vat_basis"] == "VAT_INCLUDED" and current["vat_thb"] == old["vat_thb"]
+    assert current["budget_total_thb"] == pytest.approx(old["budget_total_thb"] + 1427.50)
+    verify_budget(tank_run, review, current)
+    with pytest.raises(ValueError, match="budget"):
+        verify_budget(tank_run, review, old)
+    for sizes in ([1500, 1200, 2500, 2000], [2000, 2500, 1200, 1500]):
+        tank_run.calc_results["sanitary"]["septic"]["tank_unit_sizes_l"] = sizes
+        units = [r for r in build_budget(tank_run, review)["items"] if r["ref"].startswith("septic.")]
+        assert [r["code"] for r in units] == [
+            {1200: "C2014", 1500: "C2015", 2000: "C2016", 2500: "C2017"}[size] for size in sizes]
+        assert "ใหญ่กว่า" in units[sizes.index(1500)]["basis"]
+    tank_run.spec_json["septic_price_reference"]["rates"]["C2016"]["labor"] = 0
+    with pytest.raises(ValueError, match="septic price"):
+        build_budget(tank_run, review)
+
     # A PDF, UI and workbook can all agree on a stale total. Replay the actual source rows.
     for broken in (quote["items"][:-1], quote["items"] + [quote["items"][0]],
                    [*quote["items"][:-1], quote["items"][0]]):

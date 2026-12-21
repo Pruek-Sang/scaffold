@@ -1930,9 +1930,10 @@ async def execute_design_run(
         if (pilot_layout.get("archetype_id") in {"SC-1F-MUJI", "SC-2F-HIP"}
                 and pilot_layout.get("frame_study") == "fixed-frame-1217-v1"
                 and runtime_snapshot.get("regional_cost_reference")):
-            from app.services.calculators.public_price_reference import resolve_public_snapshot
+            from app.services.calculators.public_price_reference import resolve_public_snapshot, septic_price_snapshot
 
             runtime_snapshot["public_price_reference"] = await resolve_public_snapshot(db)
+            runtime_snapshot["septic_price_reference"] = septic_price_snapshot()
             # Pricing an allowance never selects a different regional soil or electrical panel.
             if "preliminary_price_book" not in runtime_snapshot:
                 from app.services.calculators.estimate_reference import resolve_preliminary_book
