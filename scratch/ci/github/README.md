@@ -4,7 +4,8 @@ Use [SCAFFOLD](https://github.com/Pruek-Sang/scaffold/actions/workflows/scaffold
 
 | Mode | Side effects | Entry point |
 |---|---|---|
-| fast | Ephemeral DB, browser, Docker audit and evidence | Push or PR into main. The mirror push is excluded. |
+| worker | Focused contracts with ephemeral PostgreSQL and a separate worker report | Push to the three worker namespaces below |
+| fast | Ephemeral DB, browser, Docker audit and evidence | Every other branch push except the mirror, and every PR targeting main |
 | full | Fast, Full + ROUND on isolated databases, all four production image builds, signed-in **synthetic** browser flows, evidence validation and release rehearsal. No cloud access. | Manual on main |
 | probe | Anonymous GET only against the current production Gateway including DB readiness, Web bundle and private RAG boundary. No candidate or receipt. | Manual on main |
 | live | Full gate, then real production API, browser and document tests with test data. Does not deploy a candidate. Requires smoke accounts initialized by this release process. | Explicit on main |
@@ -19,6 +20,21 @@ gh run download <run-id> --name full-receipt-<attempt> --dir .tmp/review/<run-id
 ```
 
 For a separately authorized Live Test or production change use the same dispatch with `mode=live` or `mode=deploy`. Do not launch a second deploy for a running release. Push and pull requests cannot select either mode. Full/live/deploy each run a complete gate. When retrying use **Re-run all jobs** to keep every artifact on one attempt. A superseded Fast run may be cancelled. A newer main revision blocks promotion of an older release.
+
+## Parallel work and integration
+
+Read the [central board](../../../src/docs/outputs/ACTIVE_RELAY_BOARD.md#parallel) and its JSON before starting. Codex records one base SHA, an editor per file, dependencies and the integration branch. Use one worktree per worker. Choose a lowercase prefix and a short task name.
+
+| Push branch | First review | Handoff |
+|---|---|---|
+| `worker/claude/<task>` | #154 clearance and #153 pump calculations | Send changed geometry, slope, fixtures and boundary cases to Codex |
+| `worker/agy/<task>` | #150 electrical and #152 cost | Check circuit and price references against the same model revision |
+| `worker/codex/<task>` | #158 integration evidence | Check scene and drainage contracts, reconcile shared files |
+| `integration/<batch>` | Codex assembles reviewed commits and runs Fast | One PR into main, then manual Full + ROUND on the merged SHA |
+
+The three worker suites are fixed in [worker.py](worker.py). Their coverage is limited to those areas. Use an ordinary branch for changes outside that scope. A worker push produces `worker-<attempt>` only and cannot issue a closure receipt. A PR from any branch into main runs Fast. PRs and main pushes must pass the normal jobs including `master-red-ledger`. Match run ID, attempt, event, ref and commit when multiple branches point to the same SHA.
+
+While a check runs, continue an independent task. If a worker fails, return the failed test name and run link to its editor. Resolve shared file conflicts in integration and repeat affected checks. Only Codex updates the board and closes issues after reviewing the artifacts. Keep workflow changes separate from a receipt-only closeout. The two commits have different source fingerprints.
 
 ## Acceptance
 

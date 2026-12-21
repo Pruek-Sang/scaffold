@@ -98,11 +98,36 @@ def test_only_exact_main_dispatch_artifact_can_be_imported(monkeypatch):
         gate.verify_remote_receipt(proof, proof["revision"])
 
 
+WORKER_PUSH = (
+    "github.event_name == 'push' && "
+    "(startsWith(github.ref, 'refs/heads/worker/claude/') || "
+    "startsWith(github.ref, 'refs/heads/worker/agy/') || "
+    "startsWith(github.ref, 'refs/heads/worker/codex/'))"
+)
+
+
+def test_worker_routes_are_disjoint_from_integration():
+    config = workflow()
+    jobs = config["jobs"]
+    scoped = jobs["worker-scoped"]
+    assert scoped["if"] == WORKER_PUSH
+    assert f"({WORKER_PUSH} && 'worker')" in config["run-name"]
+    assert jobs["verify-source"]["if"] == f"inputs.mode != 'probe' && !({WORKER_PUSH})"
+    assert config[True]["push"] == {"branches-ignore": ["codex/phase28-engineer-ready-cad"]}
+    assert config[True]["pull_request"] == {"branches": ["main"]}
+    assert "worker-scoped" not in jobs["master-red-ledger"]["needs"]
+    assert "needs.verify-source.result == 'success'" in jobs["master-red-ledger"]["if"]
+    assert not scoped.get("continue-on-error") and not scoped.get("needs")
+    assert "worker.py" in str(scoped["steps"])
+    assert "full-receipt" not in str(scoped)
+    assert "ticket_gate.py push" not in str(scoped)
+
+
 def test_only_explicit_production_dispatch_may_use_secrets():
     config = workflow()
     jobs = config["jobs"]
     assert set(config[True]["workflow_dispatch"]["inputs"]["mode"]["options"]) == {"fast", "full", "probe", "live", "deploy"}
-    assert jobs["verify-source"]["if"] == "inputs.mode != 'probe'"
+    assert jobs["verify-source"]["if"] == f"inputs.mode != 'probe' && !({WORKER_PUSH})"
     assert "inputs.mode == 'probe'" in jobs["public-health"]["if"]
     assert "production" not in jobs["public-health"].get("environment", "")
     for name, job in jobs.items():

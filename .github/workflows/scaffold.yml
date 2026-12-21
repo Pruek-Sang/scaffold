@@ -1,5 +1,11 @@
 name: SCAFFOLD
-run-name: SCAFFOLD · ${{ inputs.mode || 'fast' }} · ${{ github.ref_name }}
+run-name: >-
+  SCAFFOLD · ${{ inputs.mode ||
+  (github.event_name == 'push' &&
+  (startsWith(github.ref, 'refs/heads/worker/claude/') ||
+  startsWith(github.ref, 'refs/heads/worker/agy/') ||
+  startsWith(github.ref, 'refs/heads/worker/codex/')) && 'worker') ||
+  'fast' }} · ${{ github.ref_name }}
 on:
   push:
     branches-ignore: ['codex/phase28-engineer-ready-cad']
@@ -46,8 +52,59 @@ jobs:
           release.probe(release.RAG, "https://scaffold-rag-rc5mtgajza-as.a.run.app")
           PY
 
+  worker-scoped:
+    name: Worker checks · preliminary only · no closure
+    if: >-
+      github.event_name == 'push' &&
+      (startsWith(github.ref, 'refs/heads/worker/claude/') ||
+      startsWith(github.ref, 'refs/heads/worker/agy/') ||
+      startsWith(github.ref, 'refs/heads/worker/codex/'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_DB: scaffold_ci
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d scaffold_ci"
+          --health-interval 5s --health-timeout 5s --health-retries 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Bind worker evidence to this push
+        env:
+          VISIBILITY: ${{ github.event.repository.visibility }}
+        run: |
+          test "$GITHUB_REPOSITORY" = Pruek-Sang/scaffold
+          test "$VISIBILITY" = public
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Install test dependencies
+        run: python -m pip install -q -r src/backend/requirements.txt -r scratch/ci/requirements.txt
+      - name: Run scoped tests on isolated PostgreSQL
+        run: python -B scratch/ci/github/worker.py
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: worker-${{ github.run_attempt }}
+          path: _worker_report
+          if-no-files-found: error
+          retention-days: 2
+
+  # Complement worker-scoped only on worker pushes. All main PRs still enter Fast.
   verify-source:
-    if: inputs.mode != 'probe'
+    if: >-
+      inputs.mode != 'probe' && !(github.event_name == 'push' &&
+      (startsWith(github.ref, 'refs/heads/worker/claude/') ||
+      startsWith(github.ref, 'refs/heads/worker/agy/') ||
+      startsWith(github.ref, 'refs/heads/worker/codex/')))
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
