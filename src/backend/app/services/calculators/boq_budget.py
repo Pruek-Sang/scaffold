@@ -18,6 +18,34 @@ def _money(value: Decimal) -> float:
     return float(value.quantize(_CENT, rounding=ROUND_HALF_UP))
 
 
+def _lighting_links(run: str, electrical: dict[str, Any]) -> dict[str, str]:
+    """Bind each provisional point rate to the optics used for this zone, never to a product quote."""
+    report = electrical.get("lighting_review") or {}
+    if report.get("run_id") != run:
+        raise ValueError(f"Lighting report belongs to a different run: {run}")
+    profiles = {p["code"]: p for p in report["profiles"]}
+    devices = [d for d in electrical["coordination_devices"] if d["type"] == "light"]
+    lamps = {d["id"]: d for d in devices}
+    if len(profiles) != len(report["profiles"]) or len(devices) != len(lamps):
+        raise ValueError(f"Duplicate light or profile in {run}")
+    links: dict[str, str] = {}
+    for zone in report["zones"]:
+        code = zone["reference_code"]
+        if profiles.get(code, {}).get("power_w") != 12:
+            raise ValueError(f"No 12 W light allowance for {run}/{code}")
+        for key in zone["device_ids"]:
+            lamp = lamps.get(key) or {}
+            source = lamp.get("mounting_height_source") or {}
+            if (key in links or not lamp or lamp["floor_id"] != zone["floor_id"]
+                    or (lamp.get("room_id") or source.get("landing_id")) != zone["zone_id"]
+                    or lamp["circuit_id"] not in zone["circuit_ids"]):
+                raise ValueError(f"Lighting budget source mismatch {run}/{key}")
+            links[key] = code
+    if lamps.keys() != links.keys():
+        raise ValueError(f"Missing light budget sources {run}/{sorted(lamps.keys() - links.keys())}")
+    return links
+
+
 def build_budget(data: Any, review: dict[str, Any]) -> dict[str, Any]:
     """Extend only work outside the project book. Never turn an allowance into a selected product."""
     if review["conflicts"] or review["unmatched_ids"]:
@@ -222,14 +250,23 @@ def build_budget(data: Any, review: dict[str, Any]) -> dict[str, Any]:
 
     equipment = {"light": ("ELEC-LED-12W", "โคมไฟ"), "switch": ("D2001", "สวิตช์"),
                  "receptacle": ("D2009", "เต้ารับ")}
-    devices = (data.calc_results.get("electrical") or {}).get("coordination_devices") or []
+    electrical = data.calc_results.get("electrical") or {}
+    devices = electrical.get("coordination_devices") or []
+    optics = (_lighting_links(str(data.design_run_id), electrical)
+              if spec.get("luminaire_budget_version") == 1 else {})
     for device in devices:
         kind = device["type"]
         if kind not in equipment or kind in kinds:
             continue
         code, label = equipment[kind]
+        price = rate(code)
+        basis = "หนึ่งจุดตามทะเบียนอุปกรณ์ คิดค่าอุปกรณ์พร้อมติดตั้ง"
+        if kind == "light" and optics:
+            model = optics[device["id"]]
+            price.update(optical_reference=model, rate_scope="POINT_ALLOWANCE")
+            basis = f"อ้างอิงแสง {model} · เผื่อโคม 12 W และค่าแรงต่อจุด ยังไม่มีราคาเฉพาะรุ่น"
         record(dict(ref=f"device.{device['id']}", name=f"{label} {device.get('label', '')}", quantity=1, unit="each"),
-               "device", rate(code), "หนึ่งจุดตามทะเบียนอุปกรณ์ คิดค่าอุปกรณ์พร้อมติดตั้ง")
+               "device", price, basis)
     for kind, title, options in (("tank", "ถังเก็บน้ำ", {1000: "C2039", 1500: "C2040"}),
                                   ("septic", "ถังบำบัด", {1000: "C2013", 1600: "C2015"})):
         if kind in kinds or f"{kind}_tank" in kinds or (kind == "tank" and "water_tank" in kinds):

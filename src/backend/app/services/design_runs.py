@@ -1638,6 +1638,8 @@ async def execute_design_run(
                     calc_dict["electrical"]["lighting_review"] = review_lighting(
                         runtime_snapshot[ARCHITECTURE_SNAPSHOT_KEY], calc_dict["electrical"],
                     )
+                    if runtime_snapshot.get("equipment_edition"):
+                        runtime_snapshot["luminaire_budget_version"] = 1
 
         if prepared:
             from app.services.calculators.branch_route import verify_branch_routes

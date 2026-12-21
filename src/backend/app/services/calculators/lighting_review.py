@@ -72,6 +72,7 @@ def review_lighting(geometry: dict[str, Any], electrical: dict[str, Any]) -> dic
         outline = sorted(vertices[key], key=lambda v: v["vertex_order"])
         zones[key] = (room["room_type"], room["floor_id"], Polygon([(p["x_m"], p["y_m"]) for p in outline]))
     floors = {floor["id"]: floor["level_z_m"] for floor in geometry["floors"]}
+    floor_numbers = {floor["id"]: floor["floor_number"] for floor in geometry["floors"]}
     for shaft in (geometry.get("ancillary_geometry") or {}).get("stair_shafts") or []:
         stairs = (shaft.get("properties") or {}).get("stair_geometry") or {}
         for landing in stairs.get("landings", []):
@@ -140,7 +141,8 @@ def review_lighting(geometry: dict[str, Any], electrical: dict[str, Any]) -> dic
         mean = trials[best]["mean_lux"]
         selected_height = (profile["depth_mm"] - profile.get("recess_mm", 0)) / 1000
         results.append({
-            "zone_id": zone, "floor_id": floor, "room_type": kind, "reference_type": reference,
+            "zone_id": zone, "floor_id": floor, "floor_number": floor_numbers[floor],
+            "room_type": kind, "reference_type": reference,
             "device_ids": [lamp["id"] for lamp in lamps], "circuit_ids": sorted({d["circuit_id"] for d in lamps}),
             "reference_code": profile["code"], "trials": trials,
             "emitter_heights_m": [d["mounting_height_m"] - selected_height for d in lamps],

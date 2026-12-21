@@ -678,9 +678,22 @@ def test_head_verification_uses_shared_legs_once_per_supply_path():
 def test_light_distribution_and_emitter_height_change_direct_lux_without_changing_watts():
     import math
 
-    from app.services.calculators.lighting_review import SEALED, direct_lux
-
+    from app.services.calculators.boq_budget import _lighting_links
     from app.services.calculators.equipment_selection import cooling_screen, room_conditions, split_reference
+    from app.services.calculators.lighting_review import DRY, SEALED, direct_lux
+
+    lamp = dict(id="L", type="light", floor_id="F9", room_id="east", circuit_id="C")
+    zone = dict(device_ids=["L"], floor_id="F9", zone_id="east", circuit_ids=["C"], reference_code=DRY["code"])
+    report = dict(run_id="R", profiles=[DRY, SEALED], zones=[zone])
+    electrical = dict(coordination_devices=[lamp], lighting_review=report)
+    assert _lighting_links("R", electrical) == {"L": DRY["code"]}
+    zone["reference_code"] = SEALED["code"]
+    assert _lighting_links("R", electrical) == {"L": SEALED["code"]}
+    with pytest.raises(ValueError, match="different run"):
+        _lighting_links("other", electrical)
+    for bad in (dict(floor_id="F8"), dict(zone_id="west"), dict(device_ids=[]), dict(device_ids=["L", "L"])):
+        with pytest.raises(ValueError, match="R"):
+            _lighting_links("R", dict(electrical, lighting_review=dict(report, zones=[dict(zone, **bad)])))
 
     room = {"id": "synthetic", "floor_id": "F"}
     finish = {"room_id": "synthetic", "floor_id": "F", "finish_id": "C", "height_above_floor_mm": 2700}

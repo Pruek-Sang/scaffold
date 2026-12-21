@@ -925,6 +925,13 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                 assert bill["material_thb"] * len(units) == pytest.approx(sum(p["material_thb"] for p in units))
             sheet = workbook["งบประมาณทั้งหลัง"]
             assert sheet["D1"].value == budget["budget_total_thb"]
+            optics = {f"device.{key}": zone["reference_code"]
+                      for zone in calculations["electrical"]["lighting_review"]["zones"] for key in zone["device_ids"]}
+            assert {ref: row["optical_reference"] for ref, row in additions.items()
+                    if row.get("rate_scope") == "POINT_ALLOWANCE"} == optics
+            printed = {r[12]: r[9] for r in sheet.iter_rows(min_row=8, values_only=True)}
+            for ref, model in optics.items():
+                assert model in printed[ref] and "ยังไม่มีราคาเฉพาะรุ่น" in printed[ref]
             assert f"{budget['budget_total_thb']:,.2f}" in text
             assert {r[12]: r[7] for r in sheet.iter_rows(min_row=8, values_only=True)} == {
                 r["ref"]: r["total_price_thb"] for r in budget["items"]}
@@ -1199,7 +1206,11 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                 schedule = " ".join(rcp[-1].get_text().split())
                 assert "Direct floor light" in schedule
                 assert f"Below target {len(report['below_target'])}" in schedule
+                numbers = {f["id"]: f["floor_number"] for f in geometry["floors"]}
                 for row in report["zones"]:
+                    assert row["floor_number"] == numbers[row["floor_id"]]
+                    if row["room_type"] == "stair_landing":
+                        assert f"{row['floor_number']} {row['zone_id']} " in schedule
                     assert f"{row['mean_lux']:.1f}" in schedule and f"{row['target_lux']:.1f}" in schedule
             if directory:
                 (directory / f"illuminance-{case}.json").write_text(json.dumps(report), encoding="utf8")

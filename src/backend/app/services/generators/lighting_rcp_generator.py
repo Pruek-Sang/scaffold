@@ -884,7 +884,9 @@ class LightingRCPGenerator(BaseGenerator):
                 if key in rooms:
                     level, name = rooms[key]
                 else:
-                    level, name = "-", key
+                    level, name = str(zone.get("floor_number", "-")), key
+                if "floor_number" in zone and level != str(zone["floor_number"]):
+                    raise ValueError(f"E3 lighting floor mismatch for {key}")
                 profile = profiles[zone["reference_code"]]
                 rows.append([level, name, profile["model"].split()[1], str(len(zone["device_ids"])),
                              f"{zone['mean_lux']:.1f}", f"{zone['target_lux']:.1f}",
