@@ -1687,6 +1687,31 @@ async def test_budget_prices_missing_work_once_without_repricing_the_project(tes
         with pytest.raises(ValueError, match="finish.roof.1"):
             verify(corrupt)
     verify(quote)
+    from openpyxl import Workbook
+    from app.services.generators.thai_boq_forms import PR4, add_thai_boq_forms
+
+    def render(frozen, **overrides):
+        workbook = Workbook()
+        header = dict(project_name="Draft", project_code="T", generated_at="2026-12-21", run_id=quote["run"])
+        row = dict(section="roof_covering", description="Metal sheet", quantity=10, unit="m2",
+                   quantity_evidence_id="finish.roof.1", unpriced=True)
+        add_thai_boq_forms(workbook, title="Draft", header=header, items=[], all_items=[], rooms={},
+                           measured=[{**row, **overrides}], whole_house=False, budget=frozen)
+        return next(r for r in workbook[PR4].values if type(r[0]) is int)
+
+    linked = render(quote)
+    roof = items["finish.roof.1"]
+    assert linked[4] is linked[6] is None and "PROVISIONAL" in linked[9]
+    assert linked[10:] == (roof["unit_price_thb"], roof["total_price_thb"], roof["ref"])
+    assert len(render(None)) == 10
+    for damage in (dict(unit="each"), dict(quantity=11)):
+        with pytest.raises(ValueError, match="finish.roof.1"):
+            render(quote, **damage)
+    with pytest.raises(ValueError, match="source"):
+        render({**quote, "run": "foreign"})
+    with pytest.raises(ValueError, match="Duplicate"):
+        render({**quote, "items": [*quote["items"], roof]})
+
     review["scope"].append(work("unknown", 1, "each"))
     assert build_budget(data, review)["unmatched"] == ["unknown"]
     review["pending"].append(dict(review["pending"][0]))

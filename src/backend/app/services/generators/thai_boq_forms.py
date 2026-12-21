@@ -265,12 +265,38 @@ def add_thai_boq_forms(
     book: Workbook, *, title: str, header: dict[str, Any], items: list[dict[str, Any]],
     all_items: list[dict[str, Any]], rooms: dict[str, str], measured: list[dict[str, Any]], whole_house: bool,
     scope_notes: tuple[str, ...] = (), references: dict[str, dict[str, Any]] | None = None,
+    budget: dict[str, Any] | None = None,
 ) -> dict[str, dict[str, float | str]]:
     """Return evaluated formula values, keyed by worksheet and cell."""
     detail = book.create_sheet(PR4)
     summary = book.create_sheet(PR5)
     book.active = detail
-    _header(detail, title, header, 10)
+    # The project columns stay editable. K and L reproduce the immutable Run budget.
+    quotes: dict[str, dict[str, Any]] = {}
+    if budget is not None:
+        if (budget.get("run") != str(header["run_id"]) or budget.get("payable") is not False
+                or budget.get("status") != "PROVISIONAL"):
+            raise ValueError("Invalid provisional BOQ source")
+        for quote in budget["items"]:
+            if quote["group"] != "measured":
+                continue
+            if quote["ref"] in quotes:
+                raise ValueError(f"Duplicate provisional BOQ ref {quote['ref']}")
+            quotes[quote["ref"]] = quote
+    refs = [str(r.get("quantity_evidence_id") or "") for r in measured]
+    if quotes and len(refs) != len(set(refs)):
+        raise ValueError("Duplicate BOQ measurement in discipline")
+    show_reference = any(key in quotes for key in refs)
+    _header(detail, title, header, 12 if show_reference else 10)
+    if show_reference:
+        detail.merge_cells(start_row=6, start_column=1, end_row=6, end_column=12)
+        _text(detail, 6, 1, "คอลัมน์ E–I ราคาโครงการ • K–L ราคาตั้งงบจาก Run เดิม เฉพาะส่วนที่ยังไม่มีราคาโครงการ "
+              "รวมในงบทั้งหลังแล้ว ห้ามบวกซ้ำหรือใช้เรียกเก็บ")
+        detail.row_dimensions[6].height = 30
+        _text(detail, 7, 11, "งบต่อหน่วย (บาท)")
+        _text(detail, 7, 12, "งบรายการ (บาท)")
+        _text(detail, 7, 13, "quantity_evidence_id")
+        detail.column_dimensions["M"].hidden = True
     _header(summary, title, header, 5)
     for cell, label in enumerate((
         "ลำดับ (No.)", "รายการงานก่อสร้าง (Item Description)", "จำนวน (Quantity)", "หน่วย (Unit)",
@@ -330,9 +356,23 @@ def add_thai_boq_forms(
                 cell.number_format = MONEY
                 cell.fill = INPUT_FILL
             central = (references or {}).get(str(item.get("quantity_evidence_id") or "")) if pending else None
-            if pending and item.get("finding") and not central:
+            ref = str(item.get("quantity_evidence_id") or "")
+            frozen = quotes.pop(ref, None)
+            if frozen is not None:
+                if (not pending or frozen["status"] != "PROVISIONAL" or frozen["unit"] != item["unit"]
+                        or frozen["quantity"] != quantity or not frozen["source"] or not frozen["unit_price_thb"] > 0
+                        or line_total_thb(quantity, frozen["unit_price_thb"]) != frozen["total_price_thb"]):
+                    raise ValueError(f"Invalid provisional BOQ match {ref}")
+                remark = (f"PROVISIONAL · {frozen['code']} · {frozen['source']} · "
+                          f"{frozen['version']} · {frozen['vat_basis']}")
+                for column, field in ((11, "unit_price_thb"), (12, "total_price_thb")):
+                    price_cell = detail.cell(row, column, frozen[field])
+                    price_cell.number_format = MONEY
+                    price_cell.fill = PatternFill("solid", fgColor="EAF4F2")
+                detail.cell(row, 13, ref).data_type = "s"
+            elif pending and item.get("finding") and not central:
                 remark = f"{remark} · {pending_reason(item)}"
-            if central:
+            elif central:
                 # The central reference never enters a payable total. Print it beside the open line.
                 remark += (f" · รอราคาโครงการ · ราคากลางอ้างอิง วัสดุ {central['material']:,.2f} + แรง {central['labour']:,.2f} บาท"
                            " ยังไม่รวมในยอด")
@@ -414,7 +454,8 @@ def add_thai_boq_forms(
         detail.merge_cells(start_row=last, start_column=2, end_row=last, end_column=10)
         _text(detail, last, 2, note)
         detail.row_dimensions[last].height = 32
-    _style(detail, (8, 55, 13, 10, 14, 15, 14, 15, 17, 44), bars)
+    widths = (8, 55, 13, 10, 14, 15, 14, 15, 17, 44)
+    _style(detail, (*widths, 17, 18) if show_reference else widths, bars)
 
     summary_rows = [
         (label, tuple(f"='{PR4}'!{col}{row}" for col in "FHI"), amounts)

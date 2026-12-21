@@ -2538,6 +2538,7 @@
         "SCAFFOLD — Active Multi-Agent Relay Board & Master Checklist (SSOT)",
         "MUJI + HIP · 2026-12-21 ICT · รอบโครงสร้างและงานระบบ",
         "งานรอบรวม #159",
+        "ประวัติการตรวจระหว่างพัฒนา",
         "ประวัติรอบ 20 ธ.ค. 2569 · ใช้สืบสาเหตุเท่านั้น",
         "20 ธ.ค. 2569 · 12 ชุดหลังแก้ CAD และตารางสาเหตุที่ยังต้องดำเนินการ",
         "20 ธ.ค. 2569 · ผล CAD และ D1 จากแบบ 12 ชุด",
@@ -2563,10 +2564,9 @@
         "ตรวจซ้ำหลังแก้เลขรูปตัดและ PDF สุขาภิบาล · 9cfbcf0c",
         "รอบแก้รูปด้าน · e30033a5",
         "ประวัติการตรวจหลัง 4c6254aa",
-        "ผลก่อนหน้า",
-        "หลักฐานระหว่างแก้ · a5b79a72 · ยังไม่ใช่ผลรับงาน"
+        "ผลก่อนหน้า"
       ],
-      "bytes": 224025,
+      "bytes": 225195,
       "extension": ".md"
     },
     {
@@ -4718,6 +4718,7 @@
       "group": "outputs",
       "headings": [
         "SCAFFOLD BIM · ทะเบียนปัญหา 40 ข้อ",
+        "#151 · DONE · GitHub Actions on main · 2026-12-21 ICT",
         "PASS · 2026-12-17 ICT · #136 Lean and #137 CircleCI DONE",
         "#137 DONE · 2026-12-17 ICT · Supersedes older local test instructions",
         "PASS · Local regression #131 · 2026-12-17 02:40 ICT · GitHub #131–138 OPEN",
@@ -4745,10 +4746,9 @@
         "ขอบเขตและหลักฐานตรวจรอบล่าสุด",
         "ราคาที่ต้องระงับการใช้",
         "ทะเบียนค้างเดิม 27 ข้อและผลใหม่ที่เกี่ยวข้อง",
-        "ขอบเขตปิดเดิม 13 ข้อ",
-        "ขอบเขต Git และการส่งต่อ"
+        "ขอบเขตปิดเดิม 13 ข้อ"
       ],
-      "bytes": 197414,
+      "bytes": 198462,
       "extension": ".md"
     },
     {
@@ -8360,6 +8360,7 @@
       "group": "outputs",
       "headings": [
         "SCAFFOLD · Handoff สำหรับผู้ทบทวนแผน Refactor",
+        "#151 · DONE · GitHub Actions on main · 2026-12-21 ICT",
         "BLOCKED · RF05 #131 C038 + #138 · 2026-12-17 22:41 ICT",
         "History · RF05 before push · 2026-12-17 19:54 ICT",
         "RF04 #130 · C032 IN PROGRESS · 2026-12-14 23:16 ICT",
@@ -8387,10 +8388,9 @@
         "2026-12-14 02:19:18 ICT · W2-01 #119 · ตรวจในเครื่องผ่าน รอปิด Ticket",
         "2026-12-14 02:04:47 ICT · W2-01 #119 · กำลังตรวจในเครื่อง",
         "2026-12-14 00:32 ICT · W1-07 #118 ผ่านระดับซอฟต์แวร์ในเครื่อง · ถัดไป W2-01 #119",
-        "หลักฐานตรวจซ้ำสำหรับ QA-HARD13 revision4",
-        "รับช่วงล่าสุด · 2026-12-13 23:24 ICT · main · W1-05 #117 DONE · ถัดไป [W1-07 #118](https://github.com/Pruek-Sang/scaffold/issues/118)"
+        "หลักฐานตรวจซ้ำสำหรับ QA-HARD13 revision4"
       ],
-      "bytes": 278254,
+      "bytes": 279302,
       "extension": ".md"
     },
     {
@@ -8884,6 +8884,7 @@
         "MUJI และ HIP · ส่งต่องาน 21 ธ.ค. 2569",
         "ผลตรวจ 2026-12-21 ICT และสาขาที่ใช้งาน",
         "งานรอบรวม #159",
+        "ประวัติการตรวจระหว่างพัฒนา",
         "อ่านไฟล์จาก Actions ที่ b6288636",
         "#151 · ตรวจโครงสร้างแยกรอบ",
         "หลักฐาน 12 ชุดของ #151",
@@ -8893,7 +8894,7 @@
         "สิ่งที่ตรวจเพิ่ม",
         "ลำดับรับช่วงและตรวจซ้ำ"
       ],
-      "bytes": 23995,
+      "bytes": 27332,
       "extension": ".md"
     },
     {
@@ -12454,6 +12455,7 @@
       "group": "rf05",
       "headings": [
         "SCAFFOLD — Agent Constitution",
+        "#151 · DONE · GitHub Actions on main · 2026-12-21 ICT",
         "Active CI policy · 2026-12-18 ICT · GitHub Actions",
         "PASS · 2026-12-17 ICT · #136 Lean and #137 CircleCI DONE",
         "Owner update · 17 December 2026 · documents, 2D and 3D",
@@ -12481,10 +12483,9 @@
         "Current Hosted / Native CAD Checkpoint - 2026-10-27",
         "Current Crop Metadata Closure / Frozen Native39 / API Runtime OPEN - 2026-10-27",
         "Previous E201-Z01 Admission / Frozen Export Checkpoint - 2026-10-26",
-        "Previous Sanitary Placement / Electrical API Rail FAIL - 2026-10-26",
-        "Previous Sanitary Spatial Failure - 2026-10-26"
+        "Previous Sanitary Placement / Electrical API Rail FAIL - 2026-10-26"
       ],
-      "bytes": 211940,
+      "bytes": 212988,
       "extension": ".md"
     },
     {
@@ -12522,7 +12523,7 @@
       "path": "src/docs/outputs/ACTIVE_RELAY_BOARD.json",
       "group": "rf05",
       "headings": [],
-      "bytes": 195104,
+      "bytes": 195549,
       "extension": ".json"
     },
     {

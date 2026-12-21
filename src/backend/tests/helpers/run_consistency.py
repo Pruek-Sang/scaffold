@@ -803,6 +803,9 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         from app.services.generators.thai_boq_forms import DIRECT_COST, HOUSE, PR4, PR5
 
         listed, open_lines = Decimal(0), 0
+        provisional = {r["ref"]: r for r in (review.get("boq_budget") or {}).get("items", [])
+                       if r["group"] == "measured"}
+        connected = set()
         for code in BOQ_CODES:
             book = load_workbook(io.BytesIO(files[code]), data_only=True)
             if code == "BOQ-CONC" and case.startswith(("hip", "muji")):
@@ -822,17 +825,27 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                     continue
                 if row[8] == PRICE_PENDING_LABEL:
                     assert row[4] is None and row[6] is None, (code, row[1])
+                    if provisional:
+                        assert len(row) >= 13 and row[12] in provisional and row[12] not in connected, (code, row)
+                        item = provisional[row[12]]
+                        assert item["code"] in row[9] and "PROVISIONAL" in row[9] and item["vat_basis"] in row[9]
+                        assert row[2] == pytest.approx(item["quantity"])
+                        assert Decimal(str(row[10])) == Decimal(str(item["unit_price_thb"]))
+                        assert Decimal(str(row[11])) == Decimal(str(item["total_price_thb"]))
+                        connected.add(row[12])
                     if "ราคากลางอ้างอิง" in str(row[9]):
                         assert "รอราคาโครงการ" in row[9] and "ยังไม่มีราคาที่ตรง" not in row[9]
                     open_lines += 1
                 else:
                     assert type(row[8]) in (int, float) and row[8] > 0, (code, row[1], row[8])
+                    assert all(cell is None for cell in row[10:13]), (code, row[1])
             total, = [row[4] for row in book[PR5].values if row[1] == DIRECT_COST]
             if total == PRICE_PENDING_LABEL:
                 assert metadata[code]["boq_truth_status"] == "PRICE_PENDING"
             else:
                 listed += Decimal(str(total))
         assert open_lines == review["pending_count"], (open_lines, review["pending_count"])
+        assert connected == provisional.keys(), (connected ^ provisional.keys())
         house = {row[1]: row[4] for row in load_workbook(
             io.BytesIO(files["BOQ-ARCH"]), data_only=True)[HOUSE].values}[DIRECT_COST]
         page = Decimal(str(review["subtotal_thb"]))
