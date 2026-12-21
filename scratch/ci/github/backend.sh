@@ -44,6 +44,8 @@ extra=(
   tests/unit/test_phase28i_site_frontage.py
   tests/unit/test_phase28h_solar_boq_contract.py::test_boq_renderer_reports_quantity_trace_scope_from_frozen_run
   tests/unit/test_phase28i_estimate_review.py
+  tests/services/test_phase28i_pump_calc_soil_slope_row.py
+  tests/unit/test_phase28i_inclined_pipe_clearance.py
   tests/unit/test_rag_brief_contract.py
   tests/unit/test_phase28i_positive_brief_contract.py
   tests/unit/test_phase14_price_and_opening_consistency.py
