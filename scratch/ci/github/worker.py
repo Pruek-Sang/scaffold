@@ -65,7 +65,8 @@ def main() -> None:
         run_suite("migrate", Path(tmp))
         xml = Path(tmp) / "pytest.xml"
         result = subprocess.run(
-            [sys.executable, "-B", "-m", "pytest", "-c", "pytest.ini", "-o", "addopts=",
+            # Both scratch/ci and src/backend need module identities in the JUnit report.
+            [sys.executable, "-B", "-m", "pytest", f"--rootdir={ROOT}", "-c", "pytest.ini", "-o", "addopts=",
              "-m", "not live and not post_test", "-p", "no:cacheprovider",
              f"--junitxml={xml}", *selectors],
             cwd=ROOT / "src/backend", stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
