@@ -32,7 +32,8 @@ from app.services.generators.arch_furniture_layout import (
 )
 from app.services.generators.ceiling_finish_model import (
     bind_spec_ceiling_finishes,
-    finish_surface,
+    finish_parts,
+    validate_beam_drops,
     read_ceiling_finish,
 )
 from shapely import get_coordinates, get_parts, union_all
@@ -816,7 +817,9 @@ def _build_stairs_and_voids(
                                 ]
                                 for p in rail_pts_mm
                             ],
-                            "height_m": 0.90,
+                            "height_m": float((sg.get("profile") or {}).get(
+                                "rail_centreline_height_mm", 900.)) / 1000.,
+                            "seated": bool((sg.get("profile") or {}).get("guard_post_setback_mm")),
                         }
                     )
 
@@ -1033,20 +1036,41 @@ def _compile_room_ceilings(
                 continue
             vertices = sorted(boundaries_by_room[finish.room_id], key=lambda vertex: int(vertex["vertex_order"]))
             points = [(float(row["x_m"]) * 1000, float(row["y_m"]) * 1000) for row in vertices]
-            surface = finish_surface(finish, points)
-            ceilings.append({
-                "id": finish.finish_id,
-                "room_id": finish.room_id,
-                "material_ref": finish.material_ref,
-                "area_m2": surface.area / 1_000_000,
+            if finish.drops:
+                validate_beam_drops({finish.room_id: finish}, snapshot["architecture_geometry"])
+            levels, edges = finish_parts(finish, points)
+            common = {
+                "room_id": finish.room_id, "material_ref": finish.material_ref,
                 "name": f"Ceiling · {room.get('name') or room['id']}",
-                "floor_id": storey["id"],
-                "floor_number": storey["floor_number"],
-                "z_top_m": round(storey["elevation_m"] + finish.height_mm / 1000 + display_thickness_m, 6),
-                "thickness_m": display_thickness_m,
-                "exterior_m": to_metres(surface.exterior.coords),
-                "holes_m": [to_metres(ring.coords) for ring in surface.interiors],
-            })
+                "floor_id": storey["id"], "floor_number": storey["floor_number"],
+            }
+            # The coordinated HIP profile supplies a 9 mm board. Retain legacy scene thickness elsewhere.
+            thickness = .009 if finish.drops else display_thickness_m
+            for index, (surface, height, drop) in enumerate(levels):
+                identity = drop.drop_id if drop else (finish.finish_id if not index else f"{finish.finish_id}:{index}")
+                ceilings.append({
+                    **common, "id": identity, "area_m2": surface.area / 1_000_000,
+                    "z_top_m": round(storey["elevation_m"] + height / 1000 + thickness, 6),
+                    "thickness_m": thickness, "exterior_m": to_metres(surface.exterior.coords),
+                    "holes_m": [to_metres(ring.coords) for ring in surface.interiors],
+                    **({"finish_id": finish.finish_id, "part": "drop" if drop else "main",
+                        "beam_id": drop.beam_id if drop else None} if finish.drops else {}),
+                })
+            by_drop = {drop.drop_id: drop for drop in finish.drops}
+            for index, (owner, edge, low, high) in enumerate(edges):
+                # The return lies inside the lowered strip. Its measured area is the vertical face.
+                host = Polygon(by_drop[owner].outline_mm)
+                strip = edge.buffer(thickness * 1000, cap_style="flat").intersection(host)
+                if strip.geom_type != "Polygon" or strip.is_empty:
+                    raise ValueError(f"Ceiling return has no board on beam {by_drop[owner].beam_id}")
+                ceilings.append({
+                    **common, "id": f"{owner}:return:{index}", "finish_id": finish.finish_id,
+                    "part": "return", "beam_id": by_drop[owner].beam_id,
+                    "area_m2": edge.length * (high - low) / 1_000_000,
+                    "z_top_m": round(storey["elevation_m"] + high / 1000, 6),
+                    "thickness_m": (high - low) / 1000 - thickness,
+                    "exterior_m": to_metres(strip.exterior.coords), "holes_m": [],
+                })
     return ceilings
 
 
@@ -2463,20 +2487,25 @@ def compile_bim_3d_scene(
 
     # ── 15. Room Volumes (IfcSpace with Thai/English labels & area) ───────
     insulation = []
-    ceilings_by_id = {ceiling["id"]: ceiling for ceiling in ceilings}
+    panels: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for ceiling in ceilings:
+        if ceiling.get("part") != "return":
+            panels[ceiling.get("finish_id", ceiling["id"])].append(ceiling)
     architecture = input_snapshot.get("architecture")
     insulation_regions = architecture.get("above_ceiling_insulation", []) if isinstance(architecture, dict) else []
     for region in insulation_regions:
-        finish = ceilings_by_id.get(region["finish_id"])
-        if (finish is None or region["room_id"] != finish["room_id"]
-                or abs(region["net_area_m2"] - finish["area_m2"]) > 1e-6):
+        boards = panels.get(region["finish_id"], [])
+        if (not boards or any(region["room_id"] != board["room_id"] for board in boards)
+                or abs(region["net_area_m2"] - sum(board["area_m2"] for board in boards)) > 1e-6):
             raise ValueError("Insulation region disagrees with its frozen ceiling and room")
         thickness_m = float(region["thickness_mm"]) / 1000
-        insulation.append({
-            **finish, "id": region["id"], "material_ref": region["catalog_code"],
-            "name": f"Above-ceiling insulation · {region['room_name']}", "thickness_m": thickness_m,
-            "z_top_m": finish["z_top_m"] + thickness_m,
-        })
+        for index, board in enumerate(boards):
+            insulation.append({
+                **board, "id": region["id"] if not index else f"{region['id']}:{index}",
+                "material_ref": region["catalog_code"],
+                "name": f"Above-ceiling insulation · {region['room_name']}", "thickness_m": thickness_m,
+                "z_top_m": board["z_top_m"] + thickness_m,
+            })
 
     spaces: list[dict[str, Any]] = []
     for rm in rooms:
@@ -2675,6 +2704,16 @@ def compile_bim_3d_scene(
         from .roof_details import roof_details
 
         scene["roof_details"] = roof_details(arch)
+    if input_snapshot.get("pipe_dimension_profile"):
+        from app.services.calculators.pipe_dimensions import PROFILE, pipe_size
+
+        if input_snapshot["pipe_dimension_profile"] != PROFILE:
+            raise ValueError(f"Unknown pipe series in run {design_run_id}")
+        scene["pipe_dimension_profile"] = PROFILE
+        scene["supply_main_nominal_mm"] = input_snapshot["supply_main_nominal_mm"]
+        for pipe in (sanitary or {}).get("pipes", []):
+            size = pipe_size(pipe["material"], pipe["dn_mm"])
+            pipe.update(outer_diameter_mm=size.outside_mm, dimension_source=size.source, price_code=size.price_code)
     if input_snapshot.get("sanitary_route_design_version"):
         scene["sanitary_route_design_version"] = input_snapshot["sanitary_route_design_version"]
     if sanitary:
@@ -2685,6 +2724,13 @@ def compile_bim_3d_scene(
             if service_panel:
                 scene["pipe_route_panel"] = {k: service_panel.get(k) for k in ("panel_id", "placement_review")}
             scene["pipe_route_review"] = review_routes(scene, service_panel)
+            if (input_snapshot.get("brief_parking_clearance") or {}).get("vehicle_route"):
+                from app.services.calculators.clearance_geometry import installed_vehicle_clearance
+
+                scene["vehicle_clearance"] = installed_vehicle_clearance(
+                    arch, scene, exposed_light=input_snapshot["brief_parking_clearance"].get("luminaire_envelope"),
+                    accessory_radius_mm=input_snapshot["brief_parking_clearance"].get("pipe_accessory_reservation_mm"),
+                )
         elif input_snapshot.get("pilot_pipe_study_version") and sanitary_routes:
             from .pilot_pipe_study import VERSION, pilot_pipe_study
 

@@ -459,10 +459,16 @@ class OwnerSummaryGenerator(BaseGenerator):
                     "ใช้วางงบเท่านั้น ไม่ใช่ราคาสั่งซื้อ",
                     styles["body"],
                 ))
+            if budget:
+                note = (f"สมุดราคาโครงการมี {review['priced_count']} รายการ "
+                        f"อีก {review['pending_count']} รายการตรวจในงบประมาณทั้งหลัง "
+                        "รายการที่รวมในราคาเหมาคิดครั้งเดียว")
+            else:
+                note = (f"มีราคา {review['priced_count']} รายการ · รอราคา {review['pending_count']} รายการ "
+                        f"· ยังมีงานต้องตรวจนอกยอด {review['scope_open_count']} จุด")
             story.append(Paragraph(
-                f"รุ่น {review['edition'][:16].upper()} · มีราคา {review['priced_count']} รายการ"
-                f" · รอราคา {review['pending_count']} รายการ · ยังมีงานต้องตรวจนอกยอด {review['scope_open_count']} จุด"
-                " ดูขอบเขตงานและที่มาราคาในเล่มสถาปัตยกรรม แก้ราคาแล้วต้องออกเอกสารใหม่ทั้งชุด",
+                f"รุ่น {review['edition'][:16].upper()} · {note} "
+                "ดูขอบเขตงานและที่มาราคาในเล่มสถาปัตยกรรม แก้ราคาแล้วต้องออกเอกสารใหม่ทั้งชุด",
                 styles["muted"],
             ))
 
@@ -535,6 +541,15 @@ class OwnerSummaryGenerator(BaseGenerator):
                 styles["muted"],
             ))
 
+        civil = input_data.calc_results.get("civil") or {}
+        soil = (((civil.get("civil_v2") or {}).get("profile") or {}).get("soil") or {})
+        if soil.get("source_status") == "profile_assumed":
+            story.append(Paragraph(
+                f"กำลังรับน้ำหนักดินสมมติ {soil['allowable_bearing_kpa']:g} kPa "
+                f"({soil['basis']} · {soil['source_status']}) ใช้ประมาณฐานรากเบื้องต้น "
+                "ต้องตรวจดินจริงก่อนนำไปก่อสร้าง", styles["muted"],
+            ))
+
         parking = input_data.spec_json.get("brief_parking_clearance")
         if isinstance(parking, dict):
             modeled = parking["lowest_modeled_opening_or_ceiling_m"]
@@ -545,12 +560,24 @@ class OwnerSummaryGenerator(BaseGenerator):
                 if isinstance(shortfall, (int, float)) and float(shortfall) > 0.0
                 else ""
             )
+            route = parking.get("vehicle_route")
+            if route:
+                slab = parking.get("exposed_slab_height_m")
+                slab_label = f"{slab:.3f} ม.{shortfall_label}" if slab is not None else "ไม่มีระดับท้องพื้น"
+                lowest = route.get("lowest") or {}
+                limit = lowest.get("code") or lowest.get("kind") or "-"
+                note = (
+                    f"ท้องพื้น {slab_label} · ระยะลอดโครงสร้างและช่องรถ {modeled_label} "
+                    f"(เกณฑ์ {parking['vehicle_clear_required_m']:.2f} ม. · {limit} · {route['status']}) "
+                    "ใช้ระดับทางเข้าราบสมมติ ยังไม่รวมส่วนยื่นอุปกรณ์และจุดแขวน"
+                )
+            else:
+                note = (f"ค่าต่ำสุดจากช่องเปิดและฝ้าที่มีในแบบ {modeled_label}{shortfall_label} · "
+                        "รอหลักฐานตรวจทางรถต่อเนื่อง แนวคาน ประตู และงานระบบ")
             story.append(Spacer(1, 2 * mm))
             story.append(Paragraph(
                 f"ที่จอดรถ · เป้าฝ้า {parking['ceiling_target_m']:.2f} ม. · "
-                f"ความสูงรถอ้างอิง {parking['vehicle']['height_m']:.3f} ม. · "
-                f"ค่าต่ำสุดจากช่องเปิดและฝ้าที่มีในแบบ {modeled_label}{shortfall_label} · "
-                "รอหลักฐานตรวจทางรถต่อเนื่อง แนวคาน ประตู และงานระบบ",
+                f"ความสูงรถอ้างอิง {parking['vehicle']['height_m']:.3f} ม. · {note}",
                 styles["muted"],
             ))
 
@@ -668,6 +695,12 @@ class OwnerSummaryGenerator(BaseGenerator):
                 )
 
         if review is not None:
+            duty = ((input_data.calc_results.get("sanitary") or {}).get("pump_basis") or {}).get("duty")
+            if duty:
+                story.append(Paragraph(
+                    f"ปั๊ม {duty['code']} · {duty['input_w']} W · {duty['material_thb']:,} บาท "
+                    "(PROVISIONAL เฉพาะเครื่อง สมมติราคาแยก VAT)", styles["body"],
+                ))
             self._append_price_review(story, styles, review)
             self._append_public_comparison(story, styles, review)
 

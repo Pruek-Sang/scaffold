@@ -192,6 +192,26 @@ def sanitary_coordination(
             raise ValueError(f"Sanitary register total mismatch: {field}")
     result: dict[str, Any] = {"model_hash": digest, "fixtures": devices, "pipes": pipes,
                               "schematic_ids": schematic, "missing_z": missing_count}
+    if "accessory_axis_binding" in register:
+        from app.services.calculators.pipe_accessories import EDITION, takeoff
+
+        base = min(_number(f["level_z_m"], "floor") for f in arch["floors"])
+        if (register["accessory_axis_binding"] != "source_xyz/1" or register.get("accessory_edition") != EDITION
+                or base != register.get("support_base_z_m") or missing_count or schematic):
+            raise ValueError(f"Invalid pipe accessory basis for {run_id}")
+        expected = takeoff(pipes, base)
+        if "support_check" in register:
+            from app.services.calculators.pipe_accessories import check_supports
+
+            if check_supports(pipes, expected, base) != register["support_check"]:
+                raise ValueError(f"Pipe support spacing mismatch for {run_id}")
+        if expected != register.get("accessories"):
+            actual = _keyed(register.get("accessories"), "id")
+            targets = {p["id"]: p for p in expected}
+            changed = sorted(k for k in targets.keys() | actual.keys() if targets.get(k) != actual.get(k))
+            if changed or len(actual) != len(expected):
+                raise ValueError(f"Pipe accessory mismatch for {run_id}: {changed[:3]}")
+        result["accessories"] = expected
     if elevation_bound:
         result["elevation_evidence"] = {key: row["elevation_evidence"] for key, row in sorted(segments.items())}
     return result

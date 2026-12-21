@@ -309,7 +309,12 @@ class Arch3DSheetsGenerator(BaseGenerator):
                     f"{float(landing['level_mm']) / 1000:+.2f} ม."
                     for landing in stair_source["landings"] if landing["role"] == "intermediate"
                 )
-                headroom = stair_source.get("headroom") or {}
+                from app.services.hip_preliminary import read_stair_clearance
+
+                headroom = read_stair_clearance(spec, input_data.design_run_id) or stair_source.get("headroom") or {}
+                if headroom.get("shaft_id") and (headroom["shaft_id"] != stair["id"]
+                        or headroom["geometry_sha256"] != stair_source["geometry_sha256"]):
+                    raise ValueError("A-12 stair headroom source mismatch")
                 measured_mm = headroom.get("measured_mm")
                 headroom_text = ("รอวัดจากพื้น คาน และหลังคา" if measured_mm is None
                                  else f"{float(measured_mm):.1f} มม. · {headroom['status']}")
@@ -317,6 +322,8 @@ class Arch3DSheetsGenerator(BaseGenerator):
                     f"{len(flights)} ช่วง · {riser_count} ลูกตั้ง / {tread_count} ลูกนอน"
                     f"   |   พื้นล่าง {bottom_mm / 1000:+.2f} ม. → พื้นบน {top_mm / 1000:+.2f} ม."
                 )
+                if headroom.get("shaft_id"):
+                    stair_summary += " · ระยะดิ่งตามแบบเบื้องต้น ไม่รวมงานระบบ"
                 stair_specs.extend([
                     ("ความสูงระหว่างชั้น", f"{(top_mm - bottom_mm) / 1000:.2f} ม."),
                     ("ขนาดลูกตั้ง (Riser)", f"{float(stair_source['rise_mm']):.2f} มม."),

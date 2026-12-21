@@ -1,6 +1,6 @@
 {
   "schema": "scaffold.multi_agent_relay_board/2",
-  "updated_at_ict": "2026-12-21T13:03:13+07:00",
+  "updated_at_ict": "2026-12-21T14:14:55+07:00",
   "regression_checks": {
     "provider": "GitHub Actions",
     "fast": "every_push",
@@ -1747,7 +1747,7 @@
     }
   ],
   "owner_handoff": {
-    "updated_at_ict": "2026-12-21T13:03:13+07:00",
+    "updated_at_ict": "2026-12-21T14:14:55+07:00",
     "developer_assignment": {
       "owner": "Codex",
       "pr": 159,
@@ -1798,6 +1798,7 @@
         "correction_pr_run": 50668902681,
         "correction_merged": "f8de2b9798887eb6dec40fea00d73ccc567aaa5c",
         "failed_full": 50666651566,
+        "closure_commit": "4582b54374377f2da3bbae3511258b45544b9a86",
         "status": "DONE",
         "counts": {
           "fast": 587,
@@ -1860,11 +1861,22 @@
         "installation_verified": false
       },
       "batch_159": {
-        "head": "2d44e33effd187af8293aa07d1a9f6c0efb09785",
-        "push": 50739760637,
-        "pr_check": 50739767785,
-        "status": "RED_TEST_SUBMITTED",
-        "previous_failed": 50685625041
+        "head": "d8d04940da2330dc5406b7dcdfa9ed322603fbe7",
+        "tree": "d28be10b82fda390255f5bc01f0b1eae5d29f322",
+        "push": 50743050264,
+        "pr_check": 50743058008,
+        "status": "FAST_PASS_REVIEW_OPEN",
+        "fast": 589,
+        "reviewed_runs": 12,
+        "branch_circuits": 120,
+        "total_circuits": 198,
+        "red": {
+          "head": "2d44e33effd187af8293aa07d1a9f6c0efb09785",
+          "push": 50739760637,
+          "pr_check": 50739767785,
+          "status": "RED_TEST_SUBMITTED",
+          "previous_failed": 50685625041
+        }
       }
     },
     "historical_assignment_20261220": {
@@ -2517,10 +2529,10 @@
     },
     "primary_worktree": "S:/Linux_Work/scaffold_pr157_documents_20261219",
     "primary_branch": "codex/muji-hip-154-153-20261221",
-    "head": "2d44e33effd187af8293aa07d1a9f6c0efb09785",
+    "head": "d8d04940da2330dc5406b7dcdfa9ed322603fbe7",
     "sync_branch": "codex/phase28-engineer-ready-cad",
-    "origin_main_at_review": "98103d385e8ac7fe73b788801024aebfc5832d08",
-    "ahead": 19,
+    "origin_main_at_review": "4582b54374377f2da3bbae3511258b45544b9a86",
+    "ahead": 22,
     "other_branches": "OUT_OF_SCOPE_LEAVE_UNTOUCHED",
     "force_push": false,
     "old_worktree_is_not_main": "S:/Linux_Work/SCAFFOLD",

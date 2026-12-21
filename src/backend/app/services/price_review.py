@@ -95,3 +95,37 @@ def pending_review_problems(
                 or Decimal(str(row["quantity"])) != Decimal(str(original["quantity"]))):
             problems.append(f"Pending decision differs for {row['ref']}")
     return problems
+
+
+def verify_budget(data: Any, review: dict[str, Any], saved: dict[str, Any] | None) -> None:
+    """Re-price from the same Run and frozen books. Totals alone cannot prove coverage."""
+    from app.services.calculators.boq_budget import build_budget
+
+    expected = build_budget(data, review)
+    run = expected["run"]
+    if not isinstance(saved, dict) or saved.keys() != expected.keys():
+        raise ValueError(f"Missing or invalid budget for run {run}")
+    for field in ("items", "covered", "pipe_accessories"):
+        if field not in expected:
+            continue
+        identity = "id" if field == "pipe_accessories" else "ref"
+
+        def indexed(rows: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+            result = {}
+            if not isinstance(rows, list):
+                raise ValueError(f"Invalid budget {run}/{field}")
+            for row in rows:
+                key = row.get(identity) if isinstance(row, dict) else None
+                if not isinstance(key, str) or not key or key in result:
+                    raise ValueError(f"Missing or duplicate budget identity {run}/{field}/{key}")
+                result[key] = row
+            return result
+
+        original = indexed(expected[field])
+        frozen = indexed(saved[field])
+        for key in sorted(original.keys() | frozen.keys()):
+            if original.get(key) != frozen.get(key):
+                raise ValueError(f"Inconsistent budget {run}/{field}/{key}")
+    for field, value in expected.items():
+        if field not in {"items", "covered", "pipe_accessories"} and saved[field] != value:
+            raise ValueError(f"Inconsistent budget {run}/{field}")

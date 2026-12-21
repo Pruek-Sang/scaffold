@@ -34,7 +34,7 @@ def _polygon(rows: list[dict[str, Any]], name: str) -> Polygon:
 
 
 def site_equipment_locations(
-    source: dict[str, Any], policy: dict[str, Any], *, quantity: int,
+    source: dict[str, Any], policy: dict[str, Any], *, quantity: int, pump_model: str | None = None,
 ) -> list[dict[str, Any]]:
     """Select distinct rear service anchors, never certify an installed clearance."""
     if source.get("schema") != "scaffold.electrical_spatial_source/1":
@@ -138,6 +138,10 @@ def site_equipment_locations(
                 break
     if len(selected) != quantity:
         raise ValueError("ELECTRICAL_SITE_EQUIPMENT_NEEDS_DATA: exterior anchor capacity")
+    selection = provision("pump") if pump_model is None else {
+        "equipment_model": pump_model, "provision_status": "PROVISIONAL_MODEL",
+        "provision_reason": f"เลือกรุ่น {pump_model} จากอัตราไหลและเฮดแล้ว ระดับแท่นยึดขึ้นกับระดับพื้นที่ติดตั้งจริง",
+    }
     return [{"schema": "scaffold.electrical_equipment_location/1", "owner_kind": "site",
              "floor_id": ground["id"], "floor_number": ground["floor_number"],
              "x_m": point[0], "y_m": point[1], "device_index": index,
@@ -146,5 +150,5 @@ def site_equipment_locations(
              "source_boundary_ids": sorted(boundary_ids),
              "source_site_vertex_ids": sorted(row["id"] for row in site_rows),
              "physical_clearance_status": "needs_data", "physical_route_status": "needs_data",
-             "mounting_height_status": "needs_data", **provision("pump"), "requires_engineer_signoff": True}
+             "mounting_height_status": "needs_data", **selection, "requires_engineer_signoff": True}
             for index, point in enumerate(selected, start=1)]

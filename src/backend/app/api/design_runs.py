@@ -237,7 +237,9 @@ async def get_boq(
 ) -> BOQSummaryResponse:
     """Get all BOQ items for a design run with totals."""
     review = None
-    if include_review:
+    snapshot = run.input_snapshot or {}
+    validate_budget = snapshot.get("boq_budget_review_version") == 1
+    if include_review or validate_budget:
         from app.services.exports import ExportService, _build_generator_input
         from app.services.generators.estimate_review import estimate_review
 
@@ -266,8 +268,7 @@ async def get_boq(
         grand_total_thb=grand_total,
         discipline_totals=discipline_totals,
         item_count=len(item_responses),
-        review=review,
-        provisional_estimate=(run.input_snapshot or {}).get("boq_budget") or (
-            (run.input_snapshot or {}).get("preliminary_estimate") or {}
-        ).get("provisional"),
+        review=review if include_review else None,
+        provisional_estimate=(review.get("boq_budget") if validate_budget and review is not None else
+                              snapshot.get("boq_budget") or (snapshot.get("preliminary_estimate") or {}).get("provisional")),
     )

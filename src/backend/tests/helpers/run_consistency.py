@@ -3,6 +3,7 @@ from collections import Counter
 from decimal import Decimal
 import io
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -209,12 +210,74 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             assert required <= finishes.keys(), [(source[i]["room_type"], i) for i in required - finishes.keys()]
             assert set(finishes) == required and len(finishes) == 17
             assert len(snap["hip_ceiling_review"]) == len(source) == 19
+            habitable = [i for i in required if source[i]["room_type"] in ("living_room", "bedroom")]
+            assert len(habitable) == 5
+            for i in habitable:
+                assert finishes[i]["height_above_floor_mm"] == 2700, (case, i, finishes[i])
+            parking = snap["brief_parking_clearance"]
+            assert parking["ceiling_target_m"] == 3 and parking["exposed_slab_height_m"] >= 3
+            vehicle = parking["vehicle_route"]
+            assert vehicle["status"] == "PASS" and vehicle["minimum_mm"] >= 2600, (case, vehicle)
+            assert str(vehicle["run_id"]) == str(run_id)
+            assert {s["kind"] for s in vehicle["route"]["segments"]} >= {"bay", "portal", "approach"}
+            from app.services.calculators.clearance_geometry import ceiling_room_geometry
+            from app.services.generators.ceiling_finish_model import validate_beam_drops, read_ceiling_finish
+
+            changed = [f for f in finishes.values() if f.get("beam_drops")]
+            assert changed
+            for row in changed:
+                bound = read_ceiling_finish({**source[row["room_id"]], "ceiling_finish": row},
+                                            row["floor_id"], spec_id=geometry["spec_id"])
+                validate_beam_drops({row["room_id"]: bound}, geometry)
+                room_geometry = ceiling_room_geometry(geometry, row)
+                assert room_geometry["run_id"] == str(run_id) and room_geometry["unit"] == "mm"
+                assert {r["beam_id"] for r in room_geometry["regions"]} == {
+                    None, *(d["beam_id"] for d in row["beam_drops"])}
+                if directory:
+                    (directory / f"ceiling-{case}-{row['room_id']}.json").write_text(json.dumps(room_geometry))
             with _pdf(files["E3"]) as rcp:
                 labels = " ".join(page.get_text() for page in rcp)
                 assert "EXPOSED SLAB" in labels and "OPEN TERRACE" in labels
                 register = rcp[-1].get_text()
                 assert "CEILING COORDINATION" in register and "Default" in register and "Brief" in register
                 assert all(r["name"] in register for r in source.values())
+                rows = Counter(" ".join(block[4].split()) for block in rcp[-1].get_text("blocks"))
+                slab = parking["exposed_slab_height_m"] * 1000
+                assert rows[f"1 Parking EXPOSED SLAB 3000 {slab:.0f} 0 Brief"] == 1, (case, rows)
+                lowest = vehicle["lowest"]
+                route = (f"Vehicle route (frame only) / required {vehicle['required_mm']:g} mm / "
+                         f"minimum {vehicle['minimum_mm']:g} mm at {lowest['code']}")
+                assert route in " ".join(register.split())
+                expected = Counter()
+                levels = {str(f["id"]): f["floor_number"] for f in geometry["floors"]}
+                for row in changed:
+                    main = row["height_above_floor_mm"]
+                    for drop in row["beam_drops"]:
+                        strip = drop["height_above_floor_mm"]
+                        expected[f"{levels[str(row['floor_id'])]} {source[row['room_id']]['name']} "
+                                 f"{drop['beam_code']} {main:.0f} {strip:.0f} {main - strip:.0f} "
+                                 f"{drop['beam_id'][:8]}"] += 1
+                assert sum(expected.values()) > 0 and not expected - rows, (case, expected - rows)
+            from dataclasses import replace
+            bad = replace(bound, drops=(replace(bound.drops[0], beam_code="WRONG"),))
+            with pytest.raises(ValueError, match="DROP_BEAM"):
+                validate_beam_drops({bad.room_id: bad}, geometry)
+            stair, = geometry["ancillary_geometry"]["stair_shafts"]
+            steps = stair["properties"]["stair_geometry"]
+            clearance = snap["hip_stair_clearance"]
+            if directory:
+                (directory / f"headroom-{case}.json").write_text(json.dumps(clearance, default=str))
+            assert clearance["run_id"] == str(run_id) and clearance["shaft_id"] == str(stair["id"])
+            assert clearance["geometry_sha256"] == steps["geometry_sha256"]
+            assert clearance["status"] == "PASS" and clearance["measured_mm"] >= 1900, clearance
+            assert {s["surface_id"] for s in clearance["surfaces"]} == {
+                *(t["id"] for f in steps["flights"] for t in f["treads"]), *(p["id"] for p in steps["landings"])}
+            assert steps["riser_count"] == 18 and len(clearance["surfaces"]) == 19
+            assert steps["rise_mm"] == pytest.approx(3200 / 18) and steps["net_going_mm"] == 260
+            with _pdf(files["A6"]) as sections:
+                section = next(p.get_text() for p in sections if "BUILDING SECTION B-B" in p.get_text())
+                assert f"Stair headroom {clearance['measured_mm']:.1f} mm" in section
+                assert clearance["lowest"]["surface_id"] in section
             assert {r["decision"] for r in snap["hip_ceiling_review"]} == {
                 "EXPOSED_SLAB_REVIEW", "OPEN_TERRACE_REVIEW", "PRELIMINARY_BOARD",
             }
@@ -224,10 +287,9 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             assert len([r for r in calculations["boq"]["items"] if r.get("kind") == "ceiling_finish"]) == 17
             calc = calculations["electrical"]
             placement = calc["service_panel_placement"]
-            option = placement.get("clearance_alternative")
-            if option:
-                assert not option["applied"] and option["placement_review"]["status"] == "plan_screened"
-                assert not option["placement_review"]["obstacles"]
+            assert "clearance_alternative" not in placement
+            assert placement["placement_review"]["status"] == "plan_screened"
+            assert not placement["placement_review"]["obstacles"]
             layout = calc["panel_basis"]["way_layout"]
             assert layout == hip_panel.layout(calc) and len(layout["circuit_slots"]) == 21
             altered = deepcopy(calc)
@@ -247,7 +309,8 @@ async def check_run_outputs(client, headers, config, session, project, run, case
     if directory and case.startswith(("hip", "muji")):
         snap = run["input_snapshot"]
         out = {key: snap.get(key) for key in ("hip_roof_framing", "brief_ceiling_targets", "hip_ceiling_review",
-                                              "preliminary_ceiling_parameter_register", "roof_design_review")}
+                                              "preliminary_ceiling_parameter_register", "roof_design_review",
+                                              "brief_parking_clearance", "hip_stair_clearance", "architecture")}
         out["electrical"] = calculations.get("electrical")
         if case.startswith("hip"):
             out["ceiling_inputs"] = {key: geometry[key] for key in ("rooms", "openings", "walls", "floors", "boundaries")}
@@ -281,6 +344,54 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             centre = (room["x"] + room["width"] / 2, room["y"] + room["length"] / 2)
             assert outlines[key].centroid.distance(Point(centre)) < 0.05, space["code"]
         assert Counter(str(o["opening_type"]) for o in scene["openings"]) == kinds
+        if case.startswith("hip"):
+            installed = scene["vehicle_clearance"]
+            if directory:
+                (directory / f"vehicle-{case}.json").write_text(json.dumps(installed, default=str))
+            assert installed["services_included"] and installed["run_id"] == run_id
+            assert installed["status"] == "PASS" and installed["minimum_mm"] >= 2600, installed
+            parking = run["input_snapshot"]["brief_parking_clearance"]
+            envelope = parking["luminaire_envelope"]
+            assert installed["luminaire_envelope"] == envelope and envelope["status"] == "PROVISIONAL"
+            bay = installed["route"]["room_id"]
+            lights = {d["id"]: d for d in calculations["electrical"]["coordination_devices"]
+                      if d["type"] == "light" and d.get("room_id") == bay}
+            bodies = installed["luminaire_bodies"]
+            assert len(bodies) == len(lights) == 6 and {b["id"] for b in bodies} == lights.keys()
+            for body in bodies:
+                light = lights[body["id"]]
+                assert body["element_id"] == light["mounting_height_source"]["element_id"]
+                assert light["mounting_height_m"] == pytest.approx(parking["exposed_slab_height_m"])
+                assert body["bottom_z_mm"] == pytest.approx(2974)
+                assert Polygon(body["polygon_mm"]).area == pytest.approx(170 ** 2)
+            items = [i for i in calculations["boq"]["items"] if i.get("kind") == "ceiling_finish"]
+            ceiling_rows = scene["ceilings"]
+            finishes = run["input_snapshot"]["architecture"]["ceiling_finishes"]
+            assert {c.get("finish_id", c["id"]) for c in ceiling_rows} == {f["finish_id"] for f in finishes}
+            assert len({c["id"] for c in ceiling_rows}) == len(ceiling_rows)
+            bases = {s["id"]: s["elevation_m"] for s in scene["storeys"]}
+            for finish in finishes:
+                key = finish["finish_id"]
+                grouped = [c for c in ceiling_rows if c.get("finish_id", c["id"]) == key]
+                assert all((c["floor_id"], c["room_id"], c["material_ref"]) ==
+                           (finish["floor_id"], finish["room_id"], finish["material_ref"]) for c in grouped)
+                drops = {d["drop_id"]: d for d in finish.get("beam_drops", [])}
+                assert set(drops) == {c["id"] for c in grouped if c.get("part") == "drop"}
+                for c in grouped:
+                    if c.get("part") == "return":
+                        assert c["beam_id"] and c["thickness_m"] > 0
+                        continue
+                    shape = Polygon(c["exterior_m"], c["holes_m"])
+                    assert shape.is_valid and shape.area == pytest.approx(c["area_m2"])
+                    row = drops.get(c["id"], finish)
+                    if c["id"] in drops:
+                        assert c["beam_id"] == row["beam_id"]
+                        strip = Polygon([(x / 1000, y / 1000) for x, y in row["polygon_mm"]])
+                        assert shape.symmetric_difference(strip).area < 1e-8
+                    assert c["z_top_m"] - c["thickness_m"] == pytest.approx(
+                        bases[c["floor_id"]] + row["height_above_floor_mm"] / 1000)
+                item, = [i for i in items if i.get("quantity_evidence_id") == f"boq.ceiling.{key}"]
+                assert float(item["quantity"]) == pytest.approx(sum(c["area_m2"] for c in grouped), abs=.000501)
         return f"{len(spaces)} rooms at the canvas positions, {sum(kinds.values())} openings"
 
     check("3D-VIEWER", scene_matches)
@@ -303,6 +414,52 @@ async def check_run_outputs(client, headers, config, session, project, run, case
 
     def ifc_matches():
         text = files["BIM-MODEL"].decode("utf8")
+        if case.startswith(("hip", "muji")):
+            from app.services.bim_lapin.ifc4_writer import render_ifc4_step
+
+            lamps = [d for d in scene["electrical_devices"] if d["type"] == "light"]
+            assert text.count("IFCLIGHTFIXTURE(") == len(lamps)
+            hosts = re.findall(r"IFCPROPERTYSINGLEVALUE\('LightHostId',\$,IFCTEXT\('([^']+)'\)", text)
+            assert Counter(hosts) == Counter(d["mounting_height_source"]["element_id"] for d in lamps)
+            lamp = next(d for d in lamps if d["mounting_height_source"].get("finish_id"))
+            for change in ({"room_id": "other"}, {"mounting_height_m": lamp["mounting_height_m"] + .001}):
+                broken = [{**d, **change} if d is lamp else d for d in scene["electrical_devices"]]
+                with pytest.raises(ValueError, match="Light finish mismatch"):
+                    render_ifc4_step({**scene, "electrical_devices": broken})
+        if case.startswith("hip"):
+            assert text.count("IFCTEXT('provisional_clearance_body')") == 6
+            assert text.count("IFCTEXT('911401735842')") == 6
+            stair, = scene["stairs"]
+            shaft, = geometry["ancillary_geometry"]["stair_shafts"]
+            model = shaft["properties"]["stair_geometry"]
+            assert stair["id"] == shaft["id"] and len(stair["railings"]) == 4
+            assert text.count("IFCRAILING(") == len(stair["railings"])
+            assert len(stair["flights"]) == 2 and len(stair["landings"]) == 1
+            for flight in model["flights"]:
+                pair = []
+                for source_key, suffix in (("outer_rail_centreline_mm", "rail"),
+                                           ("inner_rail_centreline_mm", "rail-inner")):
+                    key = f"{stair['id']}:{flight['id']}:{suffix}"
+                    rail, = [r for r in stair["railings"] if r["id"] == key]
+                    assert text.count(f"'{key}',.GUARDRAIL.") == 1
+                    assert rail["height_m"] * 1000 == pytest.approx(model["profile"]["rail_centreline_height_mm"])
+                    for a, b in zip(rail["points_m"], flight[source_key], strict=True):
+                        assert [value * 1000 for value in a] == pytest.approx(b, abs=.051)
+                    pair.append(rail["points_m"])
+                for a, b in zip(*pair, strict=True):
+                    assert math.dist(a[:2], b[:2]) * 1000 - 45 >= model["profile"]["clear_width_mm"] - .001
+            # Use the complete run so a bad ID cannot be masked by a missing fixture dependency.
+            parts = scene["ceilings"]
+            i = next(i for i, part in enumerate(parts) if part.get("part") == "drop")
+            other = next(s["id"] for s in scene["storeys"] if s["id"] != parts[i]["floor_id"])
+            for damage in ({"floor_id": other}, {"room_id": "absent"}, {"beam_id": "absent"}, {"floor_id": "absent"}):
+                corrupted = [*parts[:i], {**parts[i], **damage}, *parts[i + 1:]]
+                with pytest.raises(ValueError, match="Ceiling part"):
+                    render_ifc4_step({**scene, "ceilings": corrupted})
+            for key, field in (("FinishId", "finish_id"), ("PartId", "id"), ("BoardPart", "part")):
+                actual = re.findall(rf"IFCPROPERTYSINGLEVALUE\('{key}',\$,IFCTEXT\('([^']+)'\)", text)
+                expected = [c.get(field, "main" if field == "part" else c["id"]) for c in scene["ceilings"]]
+                assert Counter(actual) == Counter(expected), key
         spaces = {(a, b, c) for a, b, c in re.findall(
             r"IFCSPACE\('[^']*',#\d+,'([^']*)','([^']*)',\$,#\d+,#\d+,'([^']*)'", text)}
         assert spaces == {(codes[k], r["room_type"], r["name"]) for k, r in drawn.items()}, spaces
@@ -329,6 +486,11 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             assert len(risers) == 3 and {row["system"] for row in risers} == {"soil", "supply", "vent"}
             assert all(row["length_m"] and row["missing_z"] == 0 for row in risers)
         facts = check_pipes(scene)
+        outside = {("PVC", 50): 60, ("PVC", 100): 114, ("PPR", 20): 20, ("PPR", 32): 32}
+        for p in scene["sanitary"]["pipes"]:
+            assert p["outer_diameter_mm"] == outside[p["material"], p["dn_mm"]], p["id"]
+        for field, count in (("pipe_pairs", facts["pairs"]), ("leg_pairs", facts["leg_pairs"])):
+            assert scene["pipe_route_review"][field] == {"tested": count, "expected": count}
         assert register["missing_z_count"] == register["plan_only_count"] == register["schematic_riser_count"] == 0
         rows = {row["segment_id"]: row for row in register["rows"]}
         assert rows.keys() == facts["lengths"].keys()
@@ -412,6 +574,10 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             net = read_eave_hydraulic_evidence(geometry)[plane["id"]]
             assert not net["passes"] and not net["shortfalls"]
             assert len(net["missing"]["receiver_ratings"]) == 6
+            assert {r["receiver_ref"] for r in net["receiver_schedule"]} == set(net["missing"]["receiver_ratings"])
+            for receiver in net["receiver_schedule"]:
+                assert receiver["status"] == "UNRATED" and receiver["terminal_run_ids"]
+                assert 0 <= receiver["required_lpm"] - receiver["design_flow_lpm"] < .001001
             with _pdf(files["A7"]) as sheet:
                 overview = sheet[0].get_text()
                 report = " ".join(" ".join(p.get_text().split()) for p in sheet)
@@ -641,6 +807,9 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         from app.services.generators.thai_boq_forms import DIRECT_COST, HOUSE, PR4, PR5
 
         listed, open_lines = Decimal(0), 0
+        provisional = {r["ref"]: r for r in (review.get("boq_budget") or {}).get("items", [])
+                       if r["group"] == "measured"}
+        connected = set()
         for code in BOQ_CODES:
             book = load_workbook(io.BytesIO(files[code]), data_only=True)
             if code == "BOQ-CONC" and case.startswith(("hip", "muji")):
@@ -660,17 +829,27 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                     continue
                 if row[8] == PRICE_PENDING_LABEL:
                     assert row[4] is None and row[6] is None, (code, row[1])
+                    if provisional:
+                        assert len(row) >= 13 and row[12] in provisional and row[12] not in connected, (code, row)
+                        item = provisional[row[12]]
+                        assert item["code"] in row[9] and "PROVISIONAL" in row[9] and item["vat_basis"] in row[9]
+                        assert row[2] == pytest.approx(item["quantity"])
+                        assert Decimal(str(row[10])) == Decimal(str(item["unit_price_thb"]))
+                        assert Decimal(str(row[11])) == Decimal(str(item["total_price_thb"]))
+                        connected.add(row[12])
                     if "ราคากลางอ้างอิง" in str(row[9]):
                         assert "รอราคาโครงการ" in row[9] and "ยังไม่มีราคาที่ตรง" not in row[9]
                     open_lines += 1
                 else:
                     assert type(row[8]) in (int, float) and row[8] > 0, (code, row[1], row[8])
+                    assert all(cell is None for cell in row[10:13]), (code, row[1])
             total, = [row[4] for row in book[PR5].values if row[1] == DIRECT_COST]
             if total == PRICE_PENDING_LABEL:
                 assert metadata[code]["boq_truth_status"] == "PRICE_PENDING"
             else:
                 listed += Decimal(str(total))
         assert open_lines == review["pending_count"], (open_lines, review["pending_count"])
+        assert connected == provisional.keys(), (connected ^ provisional.keys())
         house = {row[1]: row[4] for row in load_workbook(
             io.BytesIO(files["BOQ-ARCH"]), data_only=True)[HOUSE].values}[DIRECT_COST]
         page = Decimal(str(review["subtotal_thb"]))
@@ -687,8 +866,85 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         if case.startswith(("hip", "muji")):
             budget = run["input_snapshot"]["boq_budget"]
             assert budget == boq["provisional_estimate"] == review["boq_budget"]
+            assert run["input_snapshot"]["boq_budget_review_version"] == 1
+            assert budget["run"] == run_id and budget["status"] == "PROVISIONAL" and not budget["payable"]
+            project_keys = [r["ref"] for r in review["prices"]]
+            additions = {r["ref"]: r for r in budget["items"]}
+            covered = {r["ref"]: r for r in budget["covered"]}
+            assert len(set(project_keys)) == len(project_keys)
+            assert len(additions) == len(budget["items"]) and len(covered) == len(budget["covered"])
+            assert not (set(project_keys) & additions.keys() or covered.keys() & additions.keys())
+            scope_rows = list(workbook["ขอบเขตงาน"].iter_rows(min_row=5, values_only=True))
+            for raw, cells in zip([*review["pending"], *review["scope"]], scope_rows, strict=True):
+                if raw["ref"] in additions:
+                    actual = additions[raw["ref"]]
+                    assert cells[1] == "งบเบื้องต้น" and cells[3] == pytest.approx(actual["quantity"])
+                    assert actual["code"] in cells[5] and f"{actual['total_price_thb']:,.2f}" in cells[5]
+                elif raw["ref"] in covered:
+                    assert cells[1] == "ไม่นับซ้ำ" and cells[5] == covered[raw["ref"]]["basis"]
+                else:
+                    assert raw["status"] in {"INCLUDED", "EXCLUDED", "NOT_APPLICABLE"}
+            decisions = {r["ref"]: r for r in budget["scope_resolution"]}
+            assert len(decisions) == len(budget["scope_resolution"]) == len(review["scope"]) + len(review["pending"])
+            trace = workbook["ตรวจขอบเขตงบ"]
+            assert run_id in trace["A2"].value and trace.max_row == len(decisions) + 3
+            for key, name, quantity, unit, state, decision, basis in trace.iter_rows(min_row=4, values_only=True):
+                line = decisions.pop(key)
+                assert (name, unit, state, decision, basis) == tuple(line[k] for k in (
+                    "name", "unit", "project_state", "budget_state", "basis"))
+                assert decision in {"PROVISIONAL", "INCLUDED", "NOT_APPLICABLE", "EXCLUDED", "ZERO_AREA"}
+                if quantity is None:
+                    assert line["quantity"] is None
+                else:
+                    assert quantity == pytest.approx(line["quantity"])
+            assert not decisions
+            parts = calculations["sanitary"]["route_measurements"]["accessories"]
+            assert parts and not budget["unmatched"]
+            supports = calculations["sanitary"]["route_measurements"]["support_check"]
+            assert supports["support_count"] == sum(p["ref"] == "pipe_support" for p in parts)
+            assert supports["legs"] and all(0 < s["effective_spacing_m"] <= s["limit_m"] + .000002
+                                            for s in supports["legs"])
+            assert scene["sanitary"]["accessories"] == budget["pipe_accessories"] == parts
+            reservations = run["input_snapshot"]["mep_design_basis"]["sanitary_spatial_source"]["fixture_reservations"]
+            assert reservations == run["input_snapshot"]["fixture_reservations"]
+            assert reservations["water_closet"]["product"]["model"] == "2531SC-WT-0"
+            assert reservations["lavatory"]["product"]["model"] == "L710CDX2"
+            fixtures = scene["sanitary"]["fixtures"]
+            assert {f["kind"] for f in fixtures} >= reservations.keys()
+            for fixture in fixtures:
+                ref = reservations.get(fixture["kind"])
+                if ref:
+                    profile = fixture["profile"]
+                    assert profile["profile_id"] == ref["profile_id"]
+                    assert profile["width_mm"] == ref["width_mm"] >= ref["product"]["width_mm"]
+                    assert profile["depth_mm"] == ref["depth_mm"] >= ref["product"]["depth_mm"] + ref["product"]["rear_mm"]
+            if case.startswith("hip"):
+                zone = scene["vehicle_clearance"]["pipe_accessory_review"]
+                assert zone["count"] == len(parts)
+                assert zone["nearest"]["plan_offset_mm"] > zone["radius_mm"] > 0
+            listed = list(workbook["จุดติดตั้งอุปกรณ์ท่อ"].values)[1:]
+            assert len(listed) == len(parts) == len({r["id"] for r in parts})
+            by_part = {r["id"]: r for r in parts}
+            for part_id, ref, kind, pipe_ids, x, y, z, rate, series, spacing in listed:
+                part = by_part[part_id]
+                assert kind == part["kind"] and pipe_ids == ", ".join(part["pipe_ids"])
+                assert (x, y, z) == pytest.approx(part["xyz_m"])
+                assert ref == part["ref"] and rate == part["material_thb"] > 0
+                assert series.startswith(part["material"]) and spacing == part.get("spacing_limit_m")
+            for key in ("pipe_fitting", "pipe_support"):
+                bill, = [r for r in budget["items"] if r["ref"] == key]
+                units = [p for p in parts if p["ref"] == key]
+                assert bill["quantity"] == len(units) > 0 and bill["unit"] == "each"
+                assert bill["material_thb"] * len(units) == pytest.approx(sum(p["material_thb"] for p in units))
             sheet = workbook["งบประมาณทั้งหลัง"]
             assert sheet["D1"].value == budget["budget_total_thb"]
+            optics = {f"device.{key}": zone["reference_code"]
+                      for zone in calculations["electrical"]["lighting_review"]["zones"] for key in zone["device_ids"]}
+            assert {ref: row["optical_reference"] for ref, row in additions.items()
+                    if row.get("rate_scope") == "POINT_ALLOWANCE"} == optics
+            printed = {r[12]: r[9] for r in sheet.iter_rows(min_row=8, values_only=True)}
+            for ref, model in optics.items():
+                assert model in printed[ref] and "ยังไม่มีราคาเฉพาะรุ่น" in printed[ref]
             assert f"{budget['budget_total_thb']:,.2f}" in text
             assert {r[12]: r[7] for r in sheet.iter_rows(min_row=8, values_only=True)} == {
                 r["ref"]: r["total_price_thb"] for r in budget["items"]}
@@ -756,7 +1012,33 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                 assert row[7] is None and row[8] is None
             source = by_id.get(item["ref"], {})
             if source.get("kind") == "pump":
-                assert codes == (["C2067"] if case.startswith("hip") else ["C2066"])
+                assert not codes, "Cabinet handbook power bands do not describe the selected physical pump"
+                duty = calculations["sanitary"]["pump_basis"]["duty"]
+                assert duty["code"] == ("DAB-ESYBOX" if case.startswith("hip") else "DAB-ESYBOX-MINI3")
+                branch, = [c for c in calculations["electrical"]["circuits"] if c["load_type"] == "pump"]
+                pump, = [d for d in calculations["electrical"]["coordination_devices"] if d["type"] == "pump"]
+                location, = branch["spatial_placements"]
+                assert pump["equipment_model"] == location["equipment_model"] == duty["code"]
+                assert pump["provision_status"] == "PROVISIONAL_MODEL" and pump["circuit_id"] == branch["circuit_id"]
+                assert pump["equipment_model"] in pump["provision_reason"]
+                assert f"IFCTEXT('{duty['code']}')" in files["BIM-MODEL"].decode("utf8")
+                assert branch["power_w"] == duty["input_w"]
+                assert 220 <= branch["connected_load_va"] / duty["current_a"] <= 240
+                quote, = [r for r in review["boq_budget"]["items"] if r["ref"] == item["ref"]]
+                assert quote["code"] == duty["code"] and quote["total_price_thb"] == duty["material_thb"]
+                assert quote["status"] == "PROVISIONAL" and quote["url"] == duty["price_url"]
+                register = calculations["sanitary"]["route_measurements"]
+                proof = register["head_check"]
+                assert proof["flow_lpm"] == duty["flow_lpm"]
+                assert 0 < proof["required_m"] <= duty["head_m"] <= duty["available_head_m"]
+                assert proof["required_m"] == pytest.approx(sum(proof[k] for k in (
+                    "lift_m", "residual_m", "friction_m", "local_loss_m")))
+                assert {p["diameter_mm"] for p in register["rows"]
+                        if p["segment_id"].startswith("SUPPLY-MAIN")} == {32}
+                with _pdf(files["PUMP-CALC"]) as pump_pdf:
+                    assert len(pump_pdf) == 2 and "Hreq" in pump_pdf[0].get_text()
+                    assert duty["code"] in pump_pdf[0].get_text()
+                    assert duty["code"] in pump_pdf[1].get_text()
             elif source.get("kind") == "wall_head_joint":
                 assert codes == ["RMUTT-PU"]
             elif source.get("kind") == "branch_breaker":
@@ -768,7 +1050,7 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             text = " ".join(" ".join(page.get_text().split()) for page in pdf)
         assert public["version"] in text.replace(" ", "") and f"{review['priced_total_thb']:,.2f}" in text
         assert steel > 0 and steel == Decimal(str(public["rebar_comparison_thb"])) and f"{steel:,.2f}" in text
-        assert ("C2067" if case.startswith("hip") else "C2066") in text
+        assert ("DAB-ESYBOX" if case.startswith("hip") else "DAB-ESYBOX-MINI3") in text
         if case.startswith("hip"):
             assert "RMUTT-PU" in text
         return f"{len(rates)} rates via {public['origin']}, {len(matches)}/{len(links)} candidates only"
@@ -863,6 +1145,103 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         from app.services.electrical_review import electrical_problems
 
         problems, _ = electrical_problems(calculations["electrical"], None)
+        if case.startswith(("muji", "hip")):
+            electrical = calculations["electrical"]
+            panel = electrical["service_panel_placement"]
+            levels = {f["id"]: f["level_z_m"] for f in geometry["floors"]}
+            devices = electrical["coordination_devices"]
+            prices = {r["price_snapshot"]["quantity_evidence_id"]: float(r["quantity"]) for r in boq["items"]}
+            measured = {}
+
+            def xyz(device):
+                return (device["x_m"], device["y_m"], levels[device["floor_id"]] + device["mounting_height_m"])
+
+            for circuit in electrical["circuits"]:
+                key = circuit["circuit_id"]
+                route = circuit["branch_route"]
+                assert key == route["circuit_id"] and route["ticks_per_m"] == 10000
+                members = {d["id"]: d for d in devices if d["circuit_id"] == key}
+                assert members.keys() == route["terminals"].keys()
+                lengths = []
+                for uid, device in members.items():
+                    assert [v / 10000 for v in route["terminals"][uid]] == pytest.approx(xyz(device), abs=.000051)
+                    if device["type"] == "switch":
+                        continue
+                    switches = sorted(xyz(d) for d in members.values() if uid in (d.get("controlled_device_ids") or []))
+                    chain = [xyz(panel), *switches, xyz(device)]
+                    distance = sum(abs(a - b) for p, q in zip(chain, chain[1:]) for a, b in zip(p, q))
+                    assert route["path_lengths_m"][uid] == pytest.approx(distance, abs=.00011)
+                    lengths.append(distance)
+                assert circuit["route_length_m"] == pytest.approx(max(lengths), abs=.00511)
+                pipe = cable = 0
+                for seg in route["segments"]:
+                    length = sum(abs(b - a) for a, b in zip(seg["from"], seg["to"]))
+                    pipe += length
+                    cable += length * sum(seg["bundles"].values())
+                assert pipe / 10000 == route["conduit_m"] and cable / 10000 == route["wire_m"]
+                assert prices[f"boq.electrical.conduit.{key}"] == round(pipe / 10000 * 1.1, 2)
+                assert prices[f"boq.electrical.cable.{key}"] == round(cable / 10000 * 1.1, 2)
+                if circuit.get("stair_lighting_group"):
+                    assert len({d["floor_id"] for d in members.values()}) == 2
+                    assert route["peak_conductors"] >= 4
+                measured[key] = {k: route[k] for k in ("longest_m", "conduit_m", "wire_m", "peak_conductors")}
+            assert len(measured) == len(electrical["circuits"]) == (21 if case.startswith("hip") else 12)
+            assert electrical["branch_route_version"] == 2
+            power = {row["id"]: row for row in viewer["layers"]["power"]}
+            ifc = files["BIM-MODEL"].decode("utf8")
+            for d in devices:
+                if d["type"] not in {"pump", "air_conditioner", "water_heater"}:
+                    continue
+                ref = d["mounting_height_source"]
+                assert ref["run_id"] == run_id and ref["model"] == d["equipment_model"]
+                assert ref["floor_id"] == d["floor_id"] and ref["room_id"] == d["room_id"]
+                assert ref["status"] == "PROVISIONAL" and ref["installation_verified"] is False
+                assert power[d["id"]]["z_m"] == pytest.approx(xyz(d)[2])
+                assert f"IFCTEXT('{ref['model']}')" in ifc
+            hvac = calculations["hvac"]
+            assert hvac["outdoor_unit_weight_kg"] == sum(u["mass_kg"] for u in hvac["outdoor_units"])
+            for room in hvac["ac_rooms"]:
+                unit = room["reference_equipment"]
+                circuit, = [c for c in electrical["circuits"] if c["type"] == "air_conditioner"
+                            and room["room_id"] in c["room_ids"]]
+                assert unit["input_w"] == circuit["power_w"] == room["circuit_load"]["power_w"]
+                assert room["btu"]["envelope"]["finish_id"]
+            if directory:
+                (directory / f"branches-{case}.json").write_text(json.dumps(measured), encoding="utf8")
+            report = calculations["electrical"]["lighting_review"]
+            assert report["run_id"] == run_id
+            by_zone = [key for zone in report["zones"] for key in zone["device_ids"]]
+            assert Counter(by_zone) == Counter(d["id"] for d in scene["electrical_devices"] if d["type"] == "light")
+            assert {r["zone_id"] for r in report["zones"] if r["mean_lux"] < r["target_lux"]} == set(
+                report["below_target"])
+            assert all(r["mean_lux"] >= r["minimum_sample_lux"] > 0 for r in report["zones"])
+            with _pdf(files["E3"]) as rcp:
+                schedule = " ".join(rcp[-1].get_text().split())
+                assert "Direct floor light" in schedule
+                assert f"Below target {len(report['below_target'])}" in schedule
+                numbers = {f["id"]: f["floor_number"] for f in geometry["floors"]}
+                for row in report["zones"]:
+                    assert row["floor_number"] == numbers[row["floor_id"]]
+                    if row["room_type"] == "stair_landing":
+                        assert f"{row['floor_number']} {row['zone_id']} " in schedule
+                    assert f"{row['mean_lux']:.1f}" in schedule and f"{row['target_lux']:.1f}" in schedule
+            if directory:
+                (directory / f"illuminance-{case}.json").write_text(json.dumps(report), encoding="utf8")
+        if case.startswith("muji"):
+            boards = {c["id"]: c for c in scene["ceilings"]}
+            placed = {d["id"]: d for d in viewer["layers"]["lighting"]}
+            finishes = {f["room_id"]: f for f in run["input_snapshot"]["architecture"]["ceiling_finishes"]}
+            lights = [d for d in calculations["electrical"]["coordination_devices"] if d["type"] == "light"]
+            assert len(lights) == 15 and {d["room_id"] for d in lights} == finishes.keys()
+            for light in lights:
+                finish = finishes[light["room_id"]]
+                source = light["mounting_height_source"]
+                assert source["category"] == "ceilings" and source["finish_id"] == finish["finish_id"]
+                board = boards[source["element_id"]]
+                assert board["room_id"] == light["room_id"] and board["floor_id"] == light["floor_id"]
+                assert board.get("finish_id", board["id"]) == finish["finish_id"]
+                assert light["mounting_height_m"] * 1000 == pytest.approx(finish["height_above_floor_mm"])
+                assert placed[light["id"]]["z_m"] == pytest.approx(board["z_top_m"] - board["thickness_m"])
         if case.startswith("hip"):
             panel = calculations["electrical"]["service_panel_placement"]
             screen = panel["placement_review"]
@@ -908,8 +1287,19 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                 source = light["mounting_height_source"]
                 if finish := finishes.get(light.get("room_id")):
                     assert source["category"] == "ceilings"
-                    assert source["finish_id"] == source["element_id"] == finish["finish_id"]
-                    assert light["mounting_height_m"] == pytest.approx(finish["height_above_floor_mm"] / 1000)
+                    assert source["finish_id"] == finish["finish_id"]
+                    board, = [c for c in scene["ceilings"] if c["id"] == source["element_id"]]
+                    assert board.get("finish_id", board["id"]) == finish["finish_id"]
+                    assert (board["floor_id"], board["room_id"]) == (light["floor_id"], light["room_id"])
+                    point = Point(light["x_m"] * 1000, light["y_m"] * 1000)
+                    drops = [d for d in finish.get("beam_drops", []) if Polygon(d["polygon_mm"]).covers(point)]
+                    if drops:
+                        drop = min(drops, key=lambda d: d["height_above_floor_mm"])
+                        assert source["beam_id"] == drop["beam_id"] and board["id"] == drop["drop_id"]
+                    else:
+                        assert board.get("part", "main") == "main"
+                    expected = min([finish["height_above_floor_mm"], *(d["height_above_floor_mm"] for d in drops)])
+                    assert light["mounting_height_m"] == pytest.approx(expected / 1000)
                 if light in outdoor:
                     assert source["xy_basis"] == "hip_terrace_under_eaves/1"
                 assert source["floor_id"] == light["floor_id"] and source["element_id"]
@@ -947,6 +1337,12 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         v2 = calculations["civil"]["civil_v2"]
         soil = v2["profile"]["soil"]
         qa = soil["allowable_bearing_kpa"]
+        if case.startswith(("hip", "muji")):
+            assert qa == 80 and soil["basis"] == "gross"
+            assert soil["source_status"] == "profile_assumed" and soil["soil_test_required"] is True
+            with _pdf(files["OWNER-SUMMARY"]) as summary:
+                stated = " ".join(" ".join(p.get_text().split()) for p in summary)
+            assert f"{qa:g} kPa" in stated and "profile_assumed" in stated
         foundations = [pad for pad in v2["foundations"] if pad.get("bearing")]
         if not foundations:
             return "No spread footing pressure rows"
@@ -996,6 +1392,13 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             scope_by_ref = {row["ref"]: row for row in review["scope"]}
             with _pdf(files["A7"]) as a7_doc:
                 a7_pages = {page.number + 1: " ".join(page.get_text().split()) for page in a7_doc}
+            fascia_rows = [r for r in boq["provisional_estimate"]["items"] if r["ref"].startswith("fascia.")]
+            assert {r["ref"] for r in fascia_rows} == {f"fascia.{key}" for key in planes}
+            rate, = {r["unit_price_thb"] for r in fascia_rows}
+            annotation = f"PROVISIONAL / ARCH-FASCIA-8 / {rate:g} THB/m"
+            assert annotation in " ".join(a7_pages.values())
+            with _pdf(files["A6"]) as sections:
+                assert annotation in " ".join(" ".join(page.get_text().split()) for page in sections)
             assert metadata["STR-CALC"]["roof_purlin_check"] == purlin
             with _pdf(files["STR-CALC"]) as str_doc:
                 str_text = " ".join(" ".join(page.get_text().split()) for page in str_doc)

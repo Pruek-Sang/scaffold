@@ -326,10 +326,16 @@ async def read_pilot_coordination(session, run, config):
         assert not facts["overlaps"], facts["overlaps"]
         assert not routes["clashes"], routes["clashes"]
         assert routes["pipe_pairs"] == {"expected": facts["pairs"], "tested": facts["pairs"]}
+        assert routes["leg_pairs"] == {"expected": facts["leg_pairs"], "tested": facts["leg_pairs"]}
         assert routes["leg_solid_tests"]["tested"] == routes["leg_solid_tests"]["expected"] > 0
         assert routes["joints"]
         assert {row["category"] for row in review["hard_axis_intersections"]} <= {"slabs", "ceilings"}
-        roof, = [row for row in routes["penetrations"] if row["category"] == "roof_planes"]
+        sleeves = routes["penetrations"]
+        covered = {(s["pipe_id"], leg, s["category"], s["element_id"]) for s in sleeves for leg in s["legs"]}
+        for hit in review["hard_axis_intersections"]:
+            assert (hit["pipe_id"], hit["leg"], hit["category"], hit["element_id"]) in covered, hit
+        assert len({(s["pipe_id"], s["category"], s["element_id"], *s["xyz_m"][:2]) for s in sleeves}) == len(sleeves)
+        roof, = [row for row in sleeves if row["category"] == "roof_planes"]
         assert roof["pipe_id"] == ("VENT-ROOF-OFFSET" if len(scene["storeys"]) == 2 else "VENT-MAIN-01")
     elif pilot.get("frame_study") == "fixed-frame-1217-v1":
         assert study and study["run_id"] == run["id"]
@@ -450,7 +456,13 @@ def pilot_evidence(config, run, calculations, boq, mirror, *, study=False, coord
         assert hosts[fixture["room_id"]] == fixture["floor_number"]
     electrical = calculations["electrical"]
     pump, = (c for c in electrical["circuits"] if c["load_type"] == "pump")
-    assert pump["power_w"] == sanitary["pump_power_w"]
+    if pilot.get("frame_study") == "fixed-frame-1217-v1":
+        duty = sanitary["pump_basis"]["duty"]
+        assert pump["power_w"] == duty["input_w"] and pump["power_w"] >= sanitary["pump_power_w"]
+        assert duty["flow_lpm"] == sanitary["pump_basis"]["calculation_peak_flow_lpm"]
+        assert duty["available_head_m"] >= duty["head_m"] == sanitary["pump_basis"]["head_m"]
+    else:
+        assert pump["power_w"] == sanitary["pump_power_w"]
     routes = sanitary["route_measurements"]
     if routes.get("design_findings") and os.getenv("GITHUB_ACTIONS") == "true" and config.getoption("xmlpath"):
         directory = Path(config.getoption("xmlpath")).resolve().parent
@@ -465,14 +477,16 @@ def pilot_evidence(config, run, calculations, boq, mirror, *, study=False, coord
             axis = snapshot["pilot_wc_axis"]
             assert axis["installation_status"] == "NEEDS_EVIDENCE"
             assert axis["source_spec_id"] == geometry["spec_id"]
-            assert axis["x_m"] == (12.265 if mirror else 2.235)
+            assert axis["outside_diameter_mm"] == 114 and axis["vent"]["outside_diameter_mm"] == 60
+            assert axis["distance_to_structure_xy_m"] >= .067
+            assert axis["x_m"] == (12.255 if mirror else 2.245)
             moved = axis.get("moved_for_footings")
             assert (moved["preferred_y_m"] if moved else axis["y_m"]) == 12.825
             pads = geometry["ancillary_geometry"]["foundations_v2"]
             near = {pad["footing_code"]: max(
                 abs(axis[f"{k}_m"] - pad[f"center_{k}_m"]) - pad[size] / 2
                 for k, size in (("x", "width_m"), ("y", "length_m"))) for pad in pads}
-            assert min(near.values()) > 0.06, near
+            assert min(near.values()) > .077, near
             if moved:
                 assert moved["footing_codes"] and set(moved["footing_codes"]) <= near.keys()
                 assert abs(axis["y_m"] - 12.825) <= 0.3

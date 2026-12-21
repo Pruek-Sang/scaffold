@@ -39,12 +39,38 @@ def _capture_hip_route_diagnostics(monkeypatch, pytestconfig):
             return await execute(*args, **kwargs)
         except Exception as exc:
             frames = [(Path(row.filename).name, row.lineno) for row in traceback.extract_tb(exc.__traceback__)]
+            cause = exc.__cause__
+            cause_frames = [] if cause is None else [
+                (Path(row.filename).name, row.lineno) for row in traceback.extract_tb(cause.__traceback__)
+            ]
             (directory / f"design-findings-{uuid4()}.json").write_text(
-                json.dumps({"exception": type(exc).__name__, "frames": frames}), encoding="utf8",
+                json.dumps({"exception": type(exc).__name__, "frames": frames, "cause_frames": cause_frames}),
+                encoding="utf8",
             )
             raise
 
     monkeypatch.setattr(runs, "execute_design_run", trace_design)
+
+    from app.services import hip_preliminary
+
+    coordinate = hip_preliminary.coordinate
+
+    def trace_coordination(geometry, snapshot, declared):
+        coordinate(geometry, snapshot, declared)
+        planes = geometry["ancillary_geometry"]["roof_planes"]
+        data = {
+            "run": geometry["design_run_id"],
+            "floor_levels_m": [f["level_z_m"] for f in geometry["floors"]],
+            "stair_passages": [(o["floor_id"], o["height_m"]) for o in geometry["openings"]
+                               if o.get("opening_subtype") == "stair_passage"],
+            "eaves": [(r["properties"].get("input_provenance") or {}).get("eave_elevation_mm") for r in planes],
+            "parking": snapshot.get("brief_parking_clearance"),
+            "finishes": snapshot["architecture"]["ceiling_finishes"],
+            "targets": snapshot["brief_ceiling_targets"],
+        }
+        (directory / f"hip-levels-{data['run']}.json").write_text(json.dumps(data, default=str), encoding="utf8")
+
+    monkeypatch.setattr(hip_preliminary, "coordinate", trace_coordination)
 
     def observe(model, scene, panel=None):
         if scene.get("sanitary_route_design_version") != routing.HIP_VERSION:
@@ -64,7 +90,10 @@ def _capture_hip_route_diagnostics(monkeypatch, pytestconfig):
         else:
             from app.services.bim_lapin.pipe_route_review import review_routes
 
+            # Independent fixture dimensions, including nominal DN50 and DN100 PVC.
+            outside = {("PVC", 50): 60, ("PVC", 100): 114, ("PPR", 20): 20, ("PPR", 32): 32}
             pipes = [{"id": s.segment_id, "system": s.system_class, "dn_mm": s.diameter_mm,
+                      "outer_diameter_mm": outside[s.material, s.diameter_mm],
                       "points": [(*p, z) for p, z in zip(s.points, s.elevations_m, strict=True)]}
                      for s in result.segments]
             audit = review_routes(dict(scene, sanitary={"model_hash": "synthetic", "pipes": pipes}), panel)
@@ -846,10 +875,30 @@ def _assert_fixed_frame(hip, mirror, ledger, geometry):
         assert solved_hip["solver_id"] == DECLARED_HIP_SOLVER_ID
         assert len(solved_hip["faces"]) == 6
         assert float(hip_roof["overhang_m"]) == pytest.approx(1.0)
-        assert float(hip_roof["eave_elevation_m"]) == pytest.approx(5.369, abs=0.002)
+        datum = hip_roof["properties"]["input_provenance"]["eave_elevation_mm"]
+        lift = datum["ceiling_lift"]
+        upper, = [f for f in geometry["floors"] if f["floor_number"] == 2]
+        assert upper["level_z_m"] == pytest.approx(3.2)
+        assert lift["ceiling_height_mm"] == 2700
+        assert lift["required_above_floor_mm"] == 2700 + 9 + 100 + 320
+        excess = lift["roof_underside_above_floor_mm"] - lift["required_above_floor_mm"]
+        assert lift["step_mm"] == 10 and lift["wall_height_mm"] % 10 == 0
+        assert 0 < excess <= lift["step_mm"] and lift["lift_mm"] > 0
+        passages = [o for o in geometry["openings"] if o["opening_subtype"] == "stair_passage"]
+        assert len(passages) == 2 and {o["floor_id"] for o in passages} == {f["id"] for f in geometry["floors"]}
+        for passage in passages:
+            assert passage["height_m"] == walls[passage["wall_segment_id"]]["height_m"]
+            if passage["floor_id"] == upper["id"]:
+                assert names[passage["room_id"]] == "FOYER-02"
+        column_height = lift["wall_height_mm"] / 1000
+        assert all(w["height_m"] == pytest.approx(column_height)
+                   for w in walls.values() if w["floor_id"] == upper["id"])
+        head = upper["level_z_m"] + column_height
+        assert datum["wall_top_mm"] / 1000 == pytest.approx(head)
+        assert float(hip_roof["eave_elevation_m"]) == pytest.approx(head - .431, abs=0.002)
         terr_cuts = [c for c in floors[1]["cuts"] if c["subtype"] == "terrace_open_side"]
         assert len(terr_cuts) == 2
-        assert all(c["sill_local_m"] == pytest.approx(0.20) and c["head_wcs_m"] == pytest.approx(5.80) for c in terr_cuts)
+        assert all(c["sill_local_m"] == pytest.approx(0.20) and c["head_wcs_m"] == pytest.approx(head) for c in terr_cuts)
         foyer_wins = [
             o for o in geometry["openings"]
             if names[o["room_id"]] == "FOYER-02"
@@ -862,7 +911,7 @@ def _assert_fixed_frame(hip, mirror, ledger, geometry):
         curb_stubs = [c for c in f2_cols if (c.get("properties") or {}).get("terrace_curb_stub")]
         assert len(curb_stubs) == 1 and curb_stubs[0]["height_m"] == pytest.approx(0.20)
         assert len(f2_cols) - len(curb_stubs) == 8
-        assert all(c["height_m"] == pytest.approx(2.80) for c in f2_cols if c not in curb_stubs)
+        assert all(c["height_m"] == pytest.approx(column_height) for c in f2_cols if c not in curb_stubs)
     else:
         assert rooms["LIV-01"]["net_m2"] == rooms["DIN-01"]["net_m2"] == pytest.approx(10.98)
         assert rooms["BED-01"]["net_m2"] == rooms["BED-02"]["net_m2"] == pytest.approx(10.5525)
@@ -945,18 +994,35 @@ async def _frame_readback(
                 **ledger, "floors": [{**f, "cuts": []} for f in ledger["floors"]],
             })
         if not hip:
-            # The far bathroom is 5.985 m across and 8.160 m back from LP-1
-            # on either hand. A binary tie used to change the priced quantity.
+            # Both hands retain the same panel. Price actual legs, not room centres.
             electrical = results["electrical"]
             panel = electrical["service_panel_placement"]
             assert panel["x_m"] == pytest.approx(8.96 if mirror else 5.54)
             assert panel["y_m"] == pytest.approx(4.19)
             branch, = (c for c in electrical["circuits"] if c["circuit_id"] == "C-02")
-            assert branch["route_length_m"] == 14.14
             assert branch["route_source_status"] == "derived_preliminary"
             billed = {r["price_snapshot"]["quantity_evidence_id"]: r["quantity"] for r in boq["items"]}
-            assert float(billed["boq.electrical.cable.C-02"]) == 46.66
-            assert float(billed["boq.electrical.conduit.C-02"]) == 15.55
+            from decimal import Decimal, ROUND_HALF_UP
+
+            # Remove both sets of centre estimates from the pinned baseline.
+            # C-01..07 = 4405.53. C-08..12 = 2561.10 wire + 682.92 conduit on both hands.
+            expected = Decimal("184767.05") - Decimal("4405.53") - Decimal("3244.02")
+            branches = [c for c in electrical["circuits"] if c.get("branch_route")]
+            assert len(branches) == len(electrical["circuits"]) == 12 and branch in branches
+            assert {c["circuit_id"] for c in branches} == {f"C-{i:02d}" for i in range(1, 13)}
+            for circuit in branches:
+                key, route = circuit["circuit_id"], circuit["branch_route"]
+                assert circuit["route_length_m"] == pytest.approx(max(route["path_lengths_m"].values()), abs=.00501)
+                lengths = [(sum(abs(a - b) for a, b in zip(s["from"], s["to"])), sum(s["bundles"].values()))
+                           for s in route["segments"]]
+                wire = sum(length * count for length, count in lengths) / 10000
+                pipe = sum(length for length, _ in lengths) / 10000
+                pipe_rate = {16: 12, 20: 18, 25: 28, 32: 45, 40: 70}[circuit["conduit_size_mm"]]
+                for kind, length, rate in (("cable", wire, 9.5 if circuit["type"] == "lighting" else 15),
+                                           ("conduit", pipe, pipe_rate)):
+                    value = round(length * 1.10, 2)
+                    assert float(billed[f"boq.electrical.{kind}.{key}"]) == value
+                    expected += (Decimal(str(value)) * Decimal(str(rate))).quantize(Decimal(".01"), rounding=ROUND_HALF_UP)
             # Guard against ARCH-SOFFIT-V3 (PARK-01 ceiling) disappearing or double-counting on either hand.
             boq_measured = results["boq"]["items"]
             soffit_rows = [r for r in boq_measured if r.get("catalog_code") == "ARCH-SOFFIT-V3"]
@@ -966,7 +1032,7 @@ async def _frame_readback(
             assert soffit_rows[0]["quantity_evidence_id"] not in billed
             assert run["result_summary"]["boq_item_count"] == 87
             assert run["result_summary"]["boq_pending_rate_count"] == 36
-            assert float(boq["grand_total_thb"]) == pytest.approx(184767.05, abs=0.01)
+            assert Decimal(str(boq["grand_total_thb"])) == expected
             park_room_id = next(
                 r["id"] for r in snapshot["architecture_geometry"]["rooms"] if r["room_type"] == "parking"
             )
@@ -1865,6 +1931,8 @@ async def test_room_swap_recalculates_the_house_and_swaps_back(
         # Both fixed pilots require a cabinet envelope bound to the same host and panel reference.
         height = (source.get("placement_review") or {}).get("mounting_center_above_floor_m")
         assert height is not None and source.get("mounting_height_m") == height
+        assert source["placement_review"]["status"] == "plan_screened"
+        assert not source["placement_review"]["obstacles"]
         assert source["mounting_height_status"] == ("needs_data" if height is None else "derived_preliminary")
         return [source.get(key) for key in ("x_m", "y_m", "wall_inward_normal_xy", "mounting_height_m")]
 
@@ -1899,6 +1967,7 @@ async def test_room_swap_recalculates_the_house_and_swaps_back(
 
 async def _check_boq_table_prices(db, call, run, case, pytestconfig):
     """Check persisted rates, then quote the same measured work against an isolated Q2 table."""
+    from copy import copy
     from decimal import Decimal, ROUND_HALF_UP
 
     from app.models.catalog import PriceBook
@@ -1947,17 +2016,24 @@ async def _check_boq_table_prices(db, call, run, case, pytestconfig):
     # The pilot fixture normally has the project book only. Exercise a database quote
     # without changing the soil, panel, persisted snapshot or other tests' active books.
     loaded = await ExportService()._load_generation_data(db, UUID(run["id"]))
-    data = _build_generator_input(*loaded)
+    frozen = _build_generator_input(*loaded)
+    assert estimate_review(frozen)["boq_budget"] == budget
+    data = copy(frozen)
     savepoint = await db.begin_nested()
     try:
         await seed_preliminary_price_book(db)
         ids = {}
         book, origin = await resolve_preliminary_book(db, use_bundled=False, row_ids=ids)
         assert origin == "database" and len(ids) == 45
-        data.spec_json = dict(data.spec_json, preliminary_price_book=book, preliminary_price_origin=origin,
+        data.spec_json = dict(frozen.spec_json, preliminary_price_book=book, preliminary_price_origin=origin,
                               preliminary_price_rows=ids)
         data.spec_json.setdefault("preliminary_basis", preliminary_basis("central_bkk", "full_rcbo_din_rail"))
+        with pytest.raises(ValueError, match="Inconsistent budget"):
+            estimate_review(data)
+        # A fresh comparison has no saved budget. Keep the original export intact.
+        del data.spec_json["boq_budget"], data.spec_json["boq_budget_review_version"]
         quote = estimate_review(data)["preliminary_estimate"]["provisional"]
+        assert frozen.spec_json["boq_budget"] == budget
         assert quote["region"] == "central_bkk" and quote["payable"] is False and quote["vat_basis"] == "VAT_EXCLUDED"
         stmt = catalog_price_query().where(PriceBook.id == UUID(book["id"]))
         rates = {str(rate.id): (entry, rate) for entry, rate, _ in (await db.execute(stmt)).all()}
@@ -1965,7 +2041,25 @@ async def _check_boq_table_prices(db, call, run, case, pytestconfig):
         expected = {row["quantity_evidence_id"] for row in data.calc_results["boq"]["items"]
                     if row["kind"] in {"ceiling_finish", "rebar"}} - paid
         actual = [row["quantity_evidence_id"] for row in quote["items"]]
+        if pytestconfig.getoption("xmlpath"):
+            (directory / f"quote-{case}.json").write_text(json.dumps({
+                "run": run["id"], "expected": sorted(expected), "actual": sorted(actual),
+                "ceilings": [{key: row.get(key) for key in ("finish_id", "net_finish_area_m2", "drop_face_area_m2")}
+                             for row in data.spec_json["preliminary_ceiling_parameter_register"]],
+            }), encoding="utf8")
         assert expected and set(actual) == expected and len(actual) == len(expected)
+        if case.startswith("hip"):
+            from app.services.generators.estimate_review import _bound_ceiling_rate
+
+            register = data.spec_json["preliminary_ceiling_parameter_register"]
+            target = next(row for row in register if row.get("drop_face_area_m2"))
+            ref = f"boq.ceiling.{target['finish_id']}"
+            line, = [v for v in quote["items"] if v["quantity_evidence_id"] == ref]
+            item, = [v for v in data.calc_results["boq"]["items"] if v["quantity_evidence_id"] == ref]
+            assert line["quantity"] == item["quantity"] > round(target["net_finish_area_m2"], 3)
+            altered = [{**row, "drop_face_area_m2": 0} if row is target else row for row in register]
+            assert not _bound_ceiling_rate(item, {**data.spec_json, "preliminary_ceiling_parameter_register": altered},
+                                           line["code"], book["sha256"])
         total = Decimal(0)
         for item in quote["items"]:
             entry, rate = rates[item["price_book_item_id"]]

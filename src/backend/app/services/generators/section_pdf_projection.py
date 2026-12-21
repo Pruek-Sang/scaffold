@@ -24,7 +24,7 @@ from app.services.generators.pdf_design_system import (
     SURFACE_ZEBRA,
     humanize_direction,
     humanize_status_label,
-    humanize_warning,
+    fascia_budget_note, humanize_warning,
     short_audit_ref,
 )
 from app.services.generators.pdf_fonts import get_pdf_font_name
@@ -299,10 +299,20 @@ def draw_canonical_section_pdf(
                 continue
             raw = str(row.dxf.text)
             if "SECTION_ROOF_SOURCE_GAP" in _tags(row):
-                label = humanize_warning(raw, exact=True)
+                label = fascia_budget_note(source, raw) or humanize_warning(raw, exact=True)
                 if label != raw:
                     source_notes_list.append(label)
             source_notes_list.append(raw)
+        if "SECTION_STAIR_COORDINATION_GAP" in gaps and source.spec_json.get("hip_stair_clearance") is not None:
+            from app.services.hip_preliminary import read_stair_clearance
+
+            stair = read_stair_clearance(source.spec_json, source.design_run_id)
+            if stair and stair["lowest"]:
+                source_notes_list.extend([
+                    f"Stair headroom {stair['measured_mm']:.1f} mm / {stair['status']}",
+                    f"{stair['lowest']['surface_id']} / {stair['lowest']['kind']} / min. {stair['minimum_mm']:g} mm",
+                    f"Roof frame allowance {stair['frame_reservation_mm']:g} mm / services excluded",
+                ])
         source_notes = tuple(dict.fromkeys(source_notes_list))
         drawing_entities = [
             row for row in entities

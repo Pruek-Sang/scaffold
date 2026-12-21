@@ -379,7 +379,13 @@ def _scope(data: GeneratorInput, source: list[dict[str, Any]]) -> list[dict[str,
     if routes:
         for kind, label in (("pipe_fitting", "ข้อต่อท่อ"), ("pipe_support", "อุปกรณ์แขวนท่อ")):
             if kind not in types:
-                add(kind, label, "ตรวจรายละเอียดติดตั้งรายจุด ไม่มีการประมาณจากความยาวแนวท่อ")
+                units = [p for p in measurements.get("accessories", []) if p["ref"] == kind]
+                if units:
+                    add(kind, label, "นับจากพิกัดแนวท่อ รายจุดตามแผ่นจุดติดตั้งอุปกรณ์ท่อ",
+                        "REVIEW", len(units), "each")
+                    rows[-1]["source_ids"] = [p["id"] for p in units]
+                else:
+                    add(kind, label, "ตรวจรายละเอียดติดตั้งรายจุด ไม่มีการประมาณจากความยาวแนวท่อ")
             elif detailed:
                 route_ids = {str(r.get("segment_id") or "") for r in routes}
                 covered = {str(key) for row in source if row.get("kind") == kind
@@ -456,9 +462,33 @@ def _bound_ceiling_rate(source: dict[str, Any], spec: dict[str, Any], code: str,
         return False
     parameter = parameters[0]
     catalog = parameter.get("catalog_source") or {}
+    # Insulation uses plan area only. Board pricing also covers exposed vertical returns.
+    finish = next(f for f in spec["architecture"]["ceiling_finishes"] if f["finish_id"] == ids[0])
+    quantity = round(parameter.get("net_finish_area_m2", -1), 3)
+    if finish.get("beam_drops"):
+        from app.services.generators.ceiling_finish_model import board_areas_m2, read_ceiling_finish
+
+        geometry = spec.get("architecture_geometry") or {}
+        rooms = [r for r in geometry.get("rooms", []) if r["id"] == finish["room_id"]]
+        if (len(rooms) != 1 or parameter.get("room_id") != finish["room_id"]
+                or rooms[0]["floor_id"] != finish["floor_id"] or not geometry.get("spec_id")):
+            return False
+        bound = read_ceiling_finish({**rooms[0], "ceiling_finish": finish}, finish["floor_id"],
+                                    spec_id=geometry["spec_id"])
+        vertices = sorted((v for v in geometry.get("boundaries", []) if v["room_id"] == finish["room_id"]),
+                          key=lambda v: v["vertex_order"])
+        if bound is None or len(vertices) < 3:
+            return False
+        areas = board_areas_m2(bound, [(v["x_m"] * 1000, v["y_m"] * 1000) for v in vertices])
+        if (round(areas["vertical_m2"], 6) != parameter.get("drop_face_area_m2")
+                or round(areas["horizontal_m2"], 6) != round(parameter.get("net_finish_area_m2", -1), 6)):
+            return False
+        quantity = round(areas["total_m2"], 3)
+    elif parameter.get("drop_face_area_m2") or parameter.get("beam_drops"):
+        return False
     if (parameter.get("catalog_code") != code or catalog.get("code") != code
             or catalog.get("price_source_sha256") != digest or catalog.get("source_status") != "PROVISIONAL"
-            or round(parameter.get("net_finish_area_m2", -1), 3) != source["quantity"]):
+            or quantity != source["quantity"]):
         return False
     if code == "ARCH-SOFFIT-V3":
         return catalog.get("environment") == "exterior_sheltered" and catalog.get("board_thickness_mm") == 4
@@ -510,6 +540,9 @@ def estimate_review(data: GeneratorInput, *, include_supplement: bool = False) -
     """Keep measured work, unresolved scope, and actual frozen price decisions separate."""
     from app.services.generators.thai_boq_forms import UNITS, estimate_room_label, pending_class, pending_reason
 
+    replay_budget = (data.spec_json.get("boq_budget_review_version") == 1
+                     and not data.spec_json.get("engineer_overrides"))
+    include_supplement = include_supplement or replay_budget
     items = data.boq_items
     rooms = {str(r["id"]): estimate_room_label(r) for r in getattr(data, "rooms", ()) if r.get("id")}
     source = (data.calc_results.get("boq") or {}).get("items") or []
@@ -643,7 +676,7 @@ def estimate_review(data: GeneratorInput, *, include_supplement: bool = False) -
     for row in pending:
         row["price_class"] = ("CENTRAL_REFERENCE" if "regional_reference" in row
                               else classes.get(row["ref"], "SOURCE_PENDING"))
-    return {
+    result = {
         **({"public_comparison": comparison_data} if comparison_data else {}),
         **({"boq_budget": budget} if budget else {}),
         **({"supplemental_references": supplements} if supplements else {}),
@@ -658,6 +691,11 @@ def estimate_review(data: GeneratorInput, *, include_supplement: bool = False) -
         "subtotal_thb": subtotal, "included_thb": included, "vat_thb": vat,
         "priced_total_thb": sum_thb((subtotal, vat)),
     }
+    if replay_budget:
+        from app.services.price_review import verify_budget
+
+        verify_budget(data, result, budget)
+    return result
 
 
 def regional_comparison_rows(review: dict[str, Any]) -> list[dict[str, Any]]:
@@ -888,6 +926,67 @@ def _attach_budget(workbook: Any, budget: dict[str, Any]) -> None:
     from openpyxl.styles import Alignment, Font, PatternFill
     from openpyxl.utils import get_column_letter
 
+    if budget.get("pipe_accessories"):
+        detail = workbook.create_sheet("จุดติดตั้งอุปกรณ์ท่อ")
+        detail.sheet_view.showGridLines = False
+        detail.freeze_panes = "C2"
+        detail.sheet_properties.pageSetUpPr.fitToPage = True
+        detail.page_setup.orientation = "landscape"
+        detail.page_setup.paperSize = detail.PAPERSIZE_A3
+        detail.page_setup.fitToWidth = 1
+        detail.page_setup.fitToHeight = 0
+        detail.print_title_rows = "1:1"
+        detail.append(["รหัสจุด", "รหัสปริมาณ", "ชนิด", "แนวท่อ", "X (ม.)", "Y (ม.)", "Z (ม.)",
+                       "วัสดุอ้างอิง (บาท/จุด)", "วัสดุและขนาด (มม.)", "ระยะสูงสุด (ม.)"])
+        for part in budget["pipe_accessories"]:
+            detail.append([part["id"], part["ref"], part["kind"], ", ".join(part["pipe_ids"]),
+                           *part["xyz_m"], part["material_thb"],
+                           f"{part['material']} " + "/".join(str(d) for d in part["sizes_mm"]),
+                           part.get("spacing_limit_m")])
+            detail.cell(detail.max_row, 8).hyperlink = part["price_url"]
+            if part.get("spacing_source"):
+                detail.cell(detail.max_row, 10).hyperlink = part["spacing_source"]
+        for col, width in enumerate((47, 20, 22, 55, 14, 14, 14, 23, 30, 20), 1):
+            detail.column_dimensions[get_column_letter(col)].width = width
+        detail.auto_filter.ref = detail.dimensions
+        for i, cells in enumerate(detail.iter_rows(), 1):
+            detail.row_dimensions[i].height = 45
+            for cell in cells:
+                if cell.data_type == "f":
+                    cell.data_type = "s"
+                cell.alignment = Alignment(vertical="center", wrap_text=True)
+                cell.font = Font(name="Sarabun", size=11, bold=i == 1, color="FFFFFF" if i == 1 else "143A48")
+                cell.fill = PatternFill("solid", fgColor="193B4A" if i == 1 else "EAF4F2" if i % 2 == 0 else "FFFFFF")
+
+    if budget.get("scope_resolution"):
+        trace = workbook.create_sheet("ตรวจขอบเขตงบ")
+        trace.sheet_view.showGridLines = False
+        trace.freeze_panes = "C4"
+        trace.sheet_properties.pageSetUpPr.fitToPage = True
+        trace.page_setup.orientation = "landscape"
+        trace.page_setup.paperSize = trace.PAPERSIZE_A3
+        trace.page_setup.fitToWidth = 1
+        trace.page_setup.fitToHeight = 0
+        trace.print_title_rows = "1:3"
+        trace.merge_cells("A1:G1")
+        trace["A1"] = "ตรวจความครบถ้วนของงบเบื้องต้น • PROVISIONAL • ไม่บวกซ้ำกับงบทั้งหลัง"
+        trace.merge_cells("A2:G2")
+        trace["A2"] = f"Run {budget['run']} • สถานะโครงการและการตั้งงบแยกกัน • INCLUDED รวมในแถวที่ระบุแล้ว"
+        trace.append(["รหัสปริมาณ", "รายการ", "ปริมาณ", "หน่วย", "สถานะโครงการ", "การตั้งงบ", "รหัสหรือเหตุผล"])
+        for row in budget["scope_resolution"]:
+            trace.append([row[key] for key in ("ref", "name", "quantity", "unit", "project_state", "budget_state", "basis")])
+        for col, width in enumerate((49, 46, 16, 10, 23, 23, 56), 1):
+            trace.column_dimensions[get_column_letter(col)].width = width
+        trace.auto_filter.ref = f"A3:G{trace.max_row}"
+        for i, cells in enumerate(trace.iter_rows(), 1):
+            trace.row_dimensions[i].height = 35 if i <= 3 else 55
+            for cell in cells:
+                if cell.data_type == "f":
+                    cell.data_type = "s"
+                cell.font = Font(name="Sarabun", size=11, bold=i <= 3, color="FFFFFF" if i <= 3 else "162637")
+                cell.alignment = Alignment(vertical="center", wrap_text=True)
+                cell.fill = PatternFill("solid", fgColor="193B4A" if i <= 3 else "F1F6F5" if i % 2 else "FFFFFF")
+
     sheet = workbook.create_sheet("งบประมาณทั้งหลัง")
     sheet.sheet_view.showGridLines = False
     sheet.freeze_panes = "C8"
@@ -947,7 +1046,7 @@ def attach_estimate_review(
     from openpyxl.styles import Alignment, Font, PatternFill
     from openpyxl.utils import get_column_letter
 
-    from app.services.generators.thai_boq_forms import HOUSE, PR5, _text
+    from app.services.generators.thai_boq_forms import HOUSE, PR5, UNITS, _text
 
     tag = review["edition"][:16].upper()
     warning = f"รุ่น {tag} · แก้ราคาในเล่มนี้ไม่อัปเดตเล่มอื่น ต้องปรับต้นทางและออกใหม่ทั้งชุด"
@@ -1038,6 +1137,9 @@ def attach_estimate_review(
         sheet.print_area = f"A1:H{sheet.max_row}"
     scope_note = ("วิธีวัดและขอบเขตที่รวมในราคา" if any(row["status"] == "INCLUDED" for row in review["scope"])
                   else "เหตุผลที่ยังไม่รวมยอด")
+    budget = review.get("boq_budget")
+    provisional = {r["ref"]: r for r in budget["items"]} if budget else {}
+    covered = {r["ref"]: r for r in budget["covered"]} if budget else {}
     for title, rows, headers, widths in [
         ("ขอบเขตงาน", [*review["pending"], *review["scope"]],
          ("ลำดับ", "สถานะ", "รายการ", "ปริมาณ", "หน่วย", scope_note), (8, 20, 43, 14, 11, 66)),
@@ -1049,6 +1151,9 @@ def attach_estimate_review(
         end = get_column_letter(len(headers))
         summary = (f"มีราคา {review['priced_count']} รายการ · รอราคา {review['pending_count']} รายการ"
                    f" · จุดตรวจนอกยอด {review['scope_open_count']} จุด · ยังไม่ใช่ราคาทั้งหลัง")
+        if budget:
+            summary = (f"สมุดราคาโครงการ {review['priced_count']} รายการ · งบประมาณเพิ่ม {len(provisional)} รายการ "
+                       f"· ไม่มีอัตรา {len(budget['unmatched'])} รายการ · ดูยอดรวมในแผ่นงบประมาณทั้งหลัง")
         for number, label in enumerate((title+" · ทั้งโครงการ", summary, warning), 1):
             sheet.merge_cells(start_row=number, end_row=number, start_column=1, end_column=len(headers))
             _text(sheet, number, 1, label)
@@ -1057,6 +1162,14 @@ def attach_estimate_review(
             status = states.get(entry["status"], "รอตรวจที่มา")
             tail = ([entry["rate"], entry["unit_label"], entry["region_label"], entry["date"], entry["supplier"]]
                     if "rate" in entry else [entry["quantity"], entry["unit_label"], entry["reason"]])
+            if "rate" not in entry and entry["ref"] in provisional:
+                priced = provisional[entry["ref"]]
+                status = "งบเบื้องต้น"
+                tail = [priced["quantity"], UNITS.get(priced["unit"], priced["unit"]),
+                        f"{priced['code']} · {priced['total_price_thb']:,.2f} บาท · {priced['basis']}"]
+            elif "rate" not in entry and entry["ref"] in covered:
+                status = "ไม่นับซ้ำ"
+                tail[-1] = covered[entry["ref"]]["basis"]
             for column, value in enumerate([idx, status, entry["name"], *tail], 1):
                 if isinstance(value, str):
                     _text(sheet, idx + 4, column, value)

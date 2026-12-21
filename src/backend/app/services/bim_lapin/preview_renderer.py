@@ -381,62 +381,19 @@ def _build_scene_mesh(
             if cz:
                 _emit(_extruded_poly_z_triangles(ld["polygon_m"], cz[0], cz[1]), "stair")
         for rl in st.get("railings") or []:
-            pts = rl.get("points_m") or []
-            if len(pts) < 2:
-                continue
-            rh = float(rl.get("height_m", 0.90))
-            for end_idx in (0, len(pts) - 1):
-                px, py, pz = pts[end_idx]
-                cz = _clip_stair_z(float(pz) - rh, rh)
+            from app.services.bim_lapin.stair_guard import guard_members
+
+            posts, bars = guard_members(rl)
+            for post in posts:
+                px, py, pz = post["origin_m"]
+                cz = _clip_stair_z(pz, post["height_m"])
                 if cz:
-                    _emit(_box_triangles(float(px), float(py), cz[0], 0.045, 0.045, cz[1]), "frame")
-            for mid_idx in range(1, len(pts) - 1):
-                px, py, pz = pts[mid_idx]
-                cz = _clip_stair_z(float(pz) - rh, rh - 0.04)
-                if cz:
-                    _emit(_box_triangles(float(px), float(py), cz[0], 0.022, 0.022, cz[1]), "frame")
-            for p_a, p_b in zip(pts, pts[1:], strict=False):
-                dx, dy, dz = p_b[0] - p_a[0], p_b[1] - p_a[1], p_b[2] - p_a[2]
-                seg_len = math.hypot(dx, dy, dz)
-                if seg_len < 1e-4:
-                    continue
-                n_bal = max(1, int(round(seg_len / 0.25)))
-                for bi in range(1, n_bal):
-                    fr = bi / n_bal
-                    bx, by, bz = p_a[0] + dx * fr, p_a[1] + dy * fr, p_a[2] + dz * fr
-                    cz = _clip_stair_z(bz - rh, rh - 0.04)
-                    if cz:
-                        _emit(_box_triangles(bx, by, cz[0], 0.022, 0.022, cz[1]), "frame")
-                # Sloped handrail segment (oriented extruded bar)
-                xy_len = math.hypot(dx, dy)
-                if xy_len > 1e-4:
-                    ux_r, uy_r = dx / xy_len, dy / xy_len
-                    vx_r, vy_r = -uy_r, ux_r
-                    for hw, hh, z_off in ((0.024, 0.050, -0.025), (0.013, 0.024, -0.45)):
-                        low = min(p_a[2], p_b[2]) + z_off
-                        high = max(p_a[2], p_b[2]) + z_off + hh
-                        if ((cut_z_m is not None and high > cut_z_m)
-                                or (stair_min_z_m is not None and low < stair_min_z_m)):
-                            _emit(_clipped_profile_sz_triangles(
-                                [[0.0, 0.0], [xy_len, dz], [xy_len, dz + hh], [0.0, hh]],
-                                (p_a[0] + hw * vx_r, p_a[1] + hw * vy_r, p_a[2] + z_off),
-                                (ux_r, uy_r), 2 * hw, cut_z_m, stair_min_z_m,
-                            ), "frame")
-                            continue
-                        pa0 = np.array([p_a[0] - hw * vx_r, p_a[1] - hw * vy_r, p_a[2] + z_off], dtype=np.float64)
-                        pa1 = np.array([p_a[0] + hw * vx_r, p_a[1] + hw * vy_r, p_a[2] + z_off], dtype=np.float64)
-                        pb0 = np.array([p_b[0] - hw * vx_r, p_b[1] - hw * vy_r, p_b[2] + z_off], dtype=np.float64)
-                        pb1 = np.array([p_b[0] + hw * vx_r, p_b[1] + hw * vy_r, p_b[2] + z_off], dtype=np.float64)
-                        dz_v = np.array([0.0, 0.0, hh], dtype=np.float64)
-                        bar = [
-                            (pa0 + dz_v, pb0 + dz_v, pb1 + dz_v),
-                            (pa0 + dz_v, pb1 + dz_v, pa1 + dz_v),
-                            (pa0, pb0, pb0 + dz_v),
-                            (pa0, pb0 + dz_v, pa0 + dz_v),
-                            (pa1, pa1 + dz_v, pb1 + dz_v),
-                            (pa1, pb1 + dz_v, pb1),
-                        ]
-                        _emit(bar, "frame")
+                    _emit(_box_triangles(px, py, cz[0], post["width_m"], post["width_m"], cz[1]), "frame")
+            for bar in bars:
+                _emit(_clipped_profile_sz_triangles(
+                    bar["profile_sz_m"], bar["origin_m"], bar["run_dir_xy"], bar["width_m"],
+                    cut_z_m, stair_min_z_m,
+                ), "frame")
 
     if only_stairs:
         # Show the portion of the actual floor slab under the entry/exit newels.

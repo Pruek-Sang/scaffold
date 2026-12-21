@@ -1664,8 +1664,78 @@ async def test_budget_prices_missing_work_once_without_repricing_the_project(tes
     assert items["pipe_fitting"]["total_price_thb"] == 312.46
     assert items["pipe_support"]["total_price_thb"] == 62.49
     assert quote["budget_total_thb"] == pytest.approx(107 + quote["subtotal_thb"] + quote["vat_thb"])
+    from copy import deepcopy
+    from app.services.price_review import verify_budget
+
+    def verify(saved):
+        return verify_budget(data, review, saved)
+
+    verify(quote)
+    verify({**quote, "items": list(reversed(quote["items"]))})
+    # A PDF, UI and workbook can all agree on a stale total. Replay the actual source rows.
+    for broken in (quote["items"][:-1], quote["items"] + [quote["items"][0]],
+                   [*quote["items"][:-1], quote["items"][0]]):
+        with pytest.raises(ValueError, match="budget"):
+            verify({**quote, "items": broken})
+    for field, wrong in (("run", "foreign"), ("regional_sha256", "other"), ("vat_thb", 0),
+                         ("budget_total_thb", 1), ("covered", []), ("payable", True)):
+        with pytest.raises(ValueError, match="budget"):
+            verify({**quote, field: wrong})
+    for key in ("quantity", "unit_price_thb", "total_price_thb", "unit", "vat_basis", "code", "version"):
+        corrupt = deepcopy(quote)
+        corrupt["items"][0][key] = None
+        with pytest.raises(ValueError, match="finish.roof.1"):
+            verify(corrupt)
+    verify(quote)
+    from openpyxl import Workbook
+    from app.services.generators.thai_boq_forms import PR4, add_thai_boq_forms
+
+    def render(frozen, **overrides):
+        workbook = Workbook()
+        header = dict(project_name="Draft", project_code="T", generated_at="2026-12-21", run_id=quote["run"])
+        row = dict(section="roof_covering", description="Metal sheet", quantity=10, unit="m2",
+                   quantity_evidence_id="finish.roof.1", unpriced=True)
+        add_thai_boq_forms(workbook, title="Draft", header=header, items=[], all_items=[], rooms={},
+                           measured=[{**row, **overrides}], whole_house=False, budget=frozen)
+        return next(r for r in workbook[PR4].values if type(r[0]) is int)
+
+    linked = render(quote)
+    roof = items["finish.roof.1"]
+    assert linked[4] is linked[6] is None and "PROVISIONAL" in linked[9]
+    assert linked[10:] == (roof["unit_price_thb"], roof["total_price_thb"], roof["ref"])
+    assert len(render(None)) == 10
+    for damage in (dict(unit="each"), dict(quantity=11)):
+        with pytest.raises(ValueError, match="finish.roof.1"):
+            render(quote, **damage)
+    with pytest.raises(ValueError, match="source"):
+        render({**quote, "run": "foreign"})
+    with pytest.raises(ValueError, match="Duplicate"):
+        render({**quote, "items": [*quote["items"], roof]})
+
     review["scope"].append(work("unknown", 1, "each"))
     assert build_budget(data, review)["unmatched"] == ["unknown"]
+
+    from app.services.calculators.boq_budget import resolve_scope
+
+    scope = {"pending": [], "prices": [], "scope": [{
+        "name": "Synthetic", "ref": "x", "status": "REVIEW", "quantity": 2, "unit": "each",
+    }]}
+    priced = {"ref": "x", "group": "pipe", "code": "a", "source": "fixture", "version": "1",
+              "quantity": 2, "unit": "each", "total_price_thb": 20, "vat_basis": "VAT_EXCLUDED",
+              "status": "PROVISIONAL"}
+    book = {"items": [priced], "covered": [], "run": "demo", "budget_total_thb": 20}
+    assert resolve_scope(scope, book)[0]["budget_state"] == "PROVISIONAL"
+    for bad in ([], [priced, priced], [dict(priced, quantity=3)], [dict(priced, ref="y")]):
+        with pytest.raises(ValueError, match="demo"):
+            resolve_scope(scope, dict(book, items=bad))
+    grade = "boq.civil_v2.formwork.grade_beam"
+    grouped = {"pending": [], "scope": [dict(scope["scope"][0], unit="m2")],
+               "prices": [{"ref": grade, "quantity": 2, "unit": "m2"}]}
+    costed = dict(book, items=[], covered=[{"ref": "x", "basis": grade}])
+    assert resolve_scope(grouped, costed)[0]["budget_state"] == "INCLUDED"
+    grouped["prices"][0]["quantity"] = 2.001
+    with pytest.raises(ValueError, match="formwork"):
+        resolve_scope(grouped, costed)
     review["pending"].append(dict(review["pending"][0]))
     with pytest.raises(ValueError, match="duplicate"):
         build_budget(data, review)

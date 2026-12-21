@@ -208,7 +208,7 @@ def switch_door_problems(
 
 def _coordinate_room_controls(
     placements: list[ElectricalPlacementDraft], rooms: dict[str, dict[str, Any]],
-    sweeps_by_room: dict[str, list[BaseGeometry]], issues: list[str],
+    sweeps_by_room: dict[str, list[BaseGeometry]], issues: list[str], *, fixed_lights: bool = False,
 ) -> None:
     from app.services.generators.rcp_control_geometry import (
         RCP_LIGHT_RADIUS_MM, RCP_SWITCH_RADIUS_MM, door_clear_control_vertices,
@@ -232,7 +232,7 @@ def _coordinate_room_controls(
         if device.device_type == "switch" and not device.properties.get("stair_shaft_id"):
             links.extend((index, by_id[target], room_id) for target in device.properties["controlled_device_ids"])
 
-    for relocate in (True, False):
+    for relocate in ((False,) if fixed_lights else (True, False)):
         for switch_index, light_index, room_id in links:
             switch, light = placements[switch_index], placements[light_index]
             boundary = [(x * 1000, y * 1000) for x, y in _room_polygon(rooms[room_id])]
@@ -1417,8 +1417,11 @@ def build_electrical_placement_model(
     )
 
 
-def with_hip_light_levels(
+def with_light_levels(
     model: ElectricalPlacementModel, scene: dict[str, Any], room_floors: dict[str, str],
+    *, exposed_light: dict[str, Any] | None = None, require_finish: bool = False,
+    rooms: Sequence[dict[str, Any]] = (), walls: Sequence[dict[str, Any]] = (),
+    openings: Sequence[dict[str, Any]] = (),
 ) -> ElectricalPlacementModel:
     """Bound a preliminary suspension level by real overhead without replacing a declared finish.
 
@@ -1462,28 +1465,44 @@ def with_hip_light_levels(
             ref = light.properties.get("mounting_height_source")
             if not isinstance(ref, dict) or not ref.get("finish_id") or not isinstance(declared, (int, float)):
                 return light
-            top = base + declared
-            if not any(c.get("id") == ref["finish_id"] and c.get("room_id") == light.room_id
-                       and c.get("floor_id") == floor for c in scene.get("ceilings") or []):
+            boards = {c["id"]: c for c in scene.get("ceilings") or []
+                      if c.get("finish_id", c["id"]) == ref["finish_id"] and c.get("room_id") == light.room_id
+                      and c.get("floor_id") == floor and c.get("part") != "return"}
+            hits = [(z, key) for z, cat, key in faces if cat == "ceilings" and key in boards]
+            if not hits:
                 return light
-            if (top > soffit + 1e-6 or not any(
-                    cat == "ceilings" and key == ref["finish_id"] and abs(z - top) <= 1e-6
-                    for z, cat, key in faces)):
+            top, board_id = min(hits)
+            if top > soffit + 1e-6:
                 return light
-            return replace(light, properties={**light.properties, "mounting_height_source": {
-                **ref, "basis": "scaffold.hip_light_coordination/1", "floor_id": floor, "floor_z_m": base,
-                "element_id": ref["finish_id"], "category": "ceilings", "underside_z_m": top,
+            board = boards[board_id]
+            if board.get("part") == "drop" and board.get("beam_id"):
+                if top >= base + declared:
+                    return light
+                declared = round(top - base, 6)
+                ref = {**ref, "beam_id": board["beam_id"]}
+            elif abs(top - base - declared) > 1e-6:
+                return light
+            return replace(light, properties={**light.properties, "mounting_height_m": declared, "mounting_height_source": {
+                **ref, "basis": "scaffold.light_coordination/1", "floor_id": floor, "floor_z_m": base,
+                "element_id": board_id, "category": "ceilings", "underside_z_m": top,
                 "target_above_floor_m": declared, "target_source": "architecture.ceiling_finishes",
                 "xy_basis": light.properties.get("placement_basis"), "fixing_status": "NEEDS_EVIDENCE",
             }})
-        # Round down to a millimetre to stay at or below the controlling face.
-        height = math.floor(min(_DEFAULT_HEIGHT_M, soffit - base) * 1000 + 1e-7) / 1000
+        if require_finish:
+            return light
+        exposed = exposed_light if exposed_light and light.room_id == exposed_light["room_id"] else None
+        if exposed and (category != "slabs" or exposed["floor_id"] != floor):
+            raise ValueError(f"Exposed light {light.label} has no unobstructed slab on {floor}")
+        target = soffit - base if exposed else _DEFAULT_HEIGHT_M
+        height = round(target, 6) if exposed else math.floor(min(target, soffit - base) * 1000 + 1e-7) / 1000
         if height <= 0:
             return light
         source = {
-            "basis": "scaffold.hip_light_coordination/1", "floor_id": floor, "floor_z_m": base,
+            "basis": "scaffold.light_coordination/1", "floor_id": floor, "floor_z_m": base,
             "element_id": element, "category": category, "underside_z_m": soffit,
-            "target_above_floor_m": _DEFAULT_HEIGHT_M, "target_source": "preliminary_ceiling_catalog",
+            "target_above_floor_m": target,
+            "target_source": "exposed_slab" if exposed else "preliminary_ceiling_catalog",
+            **({"clearance_body": exposed} if exposed else {}),
             "landing_id": light.properties.get("landing_id"), "fixing_status": "NEEDS_EVIDENCE",
             "xy_basis": light.properties.get("placement_basis"),
         }
@@ -1491,5 +1510,152 @@ def with_hip_light_levels(
                                           "mounting_height_status": "derived_preliminary",
                                           "mounting_height_source": source})
 
-    placed = tuple(locate(light) for light in model.placements)
+    coordinated: dict[uuid.UUID, ElectricalPlacementDraft] = {}
+    sweeps = _room_door_sweeps(walls, openings) if require_finish and openings else {}
+
+    def clear_host(light: ElectricalPlacementDraft) -> ElectricalPlacementDraft:
+        """Keep the declared board and move only obstructed light points inside it."""
+        from shapely.ops import nearest_points
+
+        if light.device_type != "light" or light.mounting != "ceiling":
+            return light
+        ref = light.properties.get("mounting_height_source") or {}
+        floor = room_floors.get(light.room_id or "")
+        board_ids = {c["id"] for c in scene.get("ceilings") or []
+                     if c.get("finish_id", c["id"]) == ref.get("finish_id")
+                     and c.get("floor_id") == floor and c.get("room_id") == light.room_id
+                     and c.get("part") != "return"}
+        hosts = [p for p in bodies if p.category == "ceilings" and p.identity in board_ids]
+        if len(hosts) != 1 or floor is None or floor not in elevations:
+            return light
+        host, = hosts
+        # Keep a 100 mm radius clear of edges and projecting structural members.
+        # The extra 1 mm here protects the stored 0.1 mm XY coordinates from rounding.
+        region = host.footprint.buffer(-.101)
+        blocked_by = []
+        for body in bodies:
+            if (body.category in {"beams", "roof_tie_beams", "slabs"}
+                    and elevations[floor] < body.bottom < host.bottom - 1e-6
+                    and body.footprint.intersects(host.footprint)):
+                region = region.difference(body.footprint.buffer(.101, join_style="mitre"))
+                blocked_by.append(body.identity)
+        old = Point(light.x_m, light.y_m)
+        if region.covers(old):
+            return light
+        from shapely.affinity import scale
+        from app.services.generators.rcp_control_geometry import DOOR_CONTROL_CLEARANCE_MM, RCP_LIGHT_RADIUS_MM
+
+        for swing in sweeps.get(light.room_id or "", []):
+            blocked = swing.buffer(DOOR_CONTROL_CLEARANCE_MM + RCP_LIGHT_RADIUS_MM + 1)
+            region = region.difference(scale(blocked, .001, .001, origin=(0, 0)))
+        for original in model.placements:
+            other = coordinated.get(original.id, original)
+            if other.device_type == "light" and other.room_id == light.room_id and other.id != light.id:
+                region = region.difference(Point(other.x_m, other.y_m).buffer(.205))
+        if region.is_empty:
+            raise ValueError(f"No free ceiling face {host.identity} for light {light.id}")
+        new = nearest_points(old, region)[1]
+        return replace(light, x_m=round(new.x, 4), y_m=round(new.y, 4), properties={
+            **light.properties, "placement_basis": "clear_ceiling_face/1",
+            "mounting_height_source": {**ref, "prior_xy_m": [light.x_m, light.y_m],
+                                       "clearance_members": sorted(blocked_by)},
+        })
+
+    if require_finish:
+        for light in model.placements:
+            lamp = locate(clear_host(light))
+            coordinated[light.id] = lamp
+            if (lamp.device_type == "light" and lamp.mounting == "ceiling"
+                    and (lamp.properties.get("mounting_height_source") or {}).get("category") != "ceilings"):
+                raise ValueError(f"Unbound ceiling light {lamp.id} in room {lamp.room_id}")
+        changed_rooms = {d.room_id for d in model.placements if d.room_id and (
+            d.x_m != coordinated[d.id].x_m or d.y_m != coordinated[d.id].y_m)}
+        if changed_rooms:
+            # A control line must terminate at the final light, even if another
+            # light in the same room was the only one to move.
+            affected = {str(r["id"]): r for r in rooms if str(r["id"]) in changed_rooms}
+            updated = [coordinated[d.id] for d in model.placements]
+            for i, device in enumerate(updated):
+                if device.room_id in changed_rooms and device.device_type == "switch":
+                    if device.room_id not in affected:
+                        raise ValueError(f"Missing switch room {device.room_id}")
+                    updated[i] = replace(device, properties={**device.properties, "door_clear_control_paths": {}})
+            issues: list[str] = []
+            _coordinate_room_controls(updated, affected, sweeps, issues, fixed_lights=True)
+            if issues:
+                raise ValueError(f"Blocked switch route after ceiling coordination: {issues}")
+            return replace(model, placements=tuple(updated), model_hash=_model_hash(updated))
+        placed = tuple(coordinated[d.id] for d in model.placements)
+    else:
+        placed = tuple(locate(d) for d in model.placements)
     return replace(model, placements=placed, model_hash=_model_hash(placed)) if placed != model.placements else model
+
+
+def with_equipment_levels(
+    model: ElectricalPlacementModel, calc: dict[str, Any], finishes: dict[str, dict[str, Any]],
+    room_floors: dict[str, str], run_id: str,
+) -> ElectricalPlacementModel:
+    """Preliminary coordination anchors only. Retain the scope of the selected product."""
+    from app.services.calculators.equipment_selection import EDITION, SHOWER
+
+    inventory = {c["circuit_id"]: c for c in calc["electrical"]["circuits"]}
+    selections = {r["room_id"]: r for r in calc["hvac"]["ac_rooms"]}
+
+    def locate(d: ElectricalPlacementDraft) -> ElectricalPlacementDraft:
+        if d.device_type not in {"air_conditioner", "water_heater", "pump"}:
+            return d
+        props = d.properties
+        c = inventory[d.circuit_key]
+        floor = room_floors[d.room_id] if d.room_id else d.floor_id
+        ref: dict[str, Any] = {"basis": "scaffold.equipment_anchor/1", "edition": EDITION, "run_id": run_id,
+                               "floor_id": floor, "room_id": d.room_id, "status": "PROVISIONAL",
+                               "installation_verified": False, "circuit_id": d.circuit_key}
+        if d.device_type == "pump":
+            duty = (calc["sanitary"].get("pump_basis") or {}).get("duty")
+            if not duty:
+                if props.get("equipment_model"):
+                    raise ValueError(f"{run_id}/{d.id}: missing selected pump duty")
+                return d
+            code = duty["code"]
+            if props.get("equipment_model") != code or c["power_w"] != duty["input_w"]:
+                raise ValueError(f"{run_id}/{d.id}: pump selection differs from duty")
+            # The temporary flat-site design uses a level equipment pad at the ground-floor datum.
+            height = 0.0
+            ref.update(anchor="base", source=duty["curve_url"], datum="assumed_pad_at_ground_floor")
+            reason = f"{code} ใช้ฐานระดับเดียวกับพื้นชั้นล่างสำหรับตั้งงบ ต้องตรวจระดับแท่นจริง"
+        else:
+            if d.room_id is None or d.room_id not in finishes:
+                raise ValueError(f"{run_id}/{d.id}: missing equipment ceiling")
+            finish = finishes[d.room_id]
+            ceiling = finish["mounting_height_m"]
+            ref.update(finish_id=finish["mounting_height_source"]["finish_id"], ceiling_m=ceiling)
+            if d.device_type == "air_conditioner":
+                load = selections.get(d.room_id) or {}
+                selection = load.get("reference_equipment")
+                if not selection or c.get("route_source_status") in {"user_provided", "engineer_verified"}:
+                    return d
+                if c["unit_power_w"] != selection["input_w"]:
+                    if load.get("conditioning_basis") == "explicit_load_room":
+                        return d
+                    raise ValueError(f"{run_id}/{d.id}: missing or inconsistent AC rating")
+                code = selection["indoor"]
+                # Allow 150 mm above the indoor unit for the draft layout, pending fixing details.
+                height = math.floor(ceiling * 1000 - 150 - selection["indoor_height_mm"] / 2) / 1000
+                ref.update(anchor="indoor_centre", source=selection["source"], top_allowance_mm=150,
+                           indoor_height_mm=selection["indoor_height_mm"])
+                reason = f"{code} เผื่อเหนือเครื่อง 150 มม. ตามสมมติฐานแบบร่าง ต้องตรวจจุดยึดจริง"
+            else:
+                if c["unit_power_w"] != 3500:
+                    return d
+                code, height = "DH-3WL1TW", 1.6
+                ref.update(anchor="heater_reference", source=SHOWER, reference_range_m=[1.5, 1.7])
+                reason = f"{code} ระดับอ้างอิงกลางช่วง 1.50–1.70 ม. ต้องตรวจจุดน้ำและผนังยึดจริง"
+            if not 0 < height < ceiling:
+                raise ValueError(f"{run_id}/{d.id}: insufficient height for {code}")
+        ref.update(model=code, height_m=height)
+        return replace(d, properties={**props, "equipment_model": code, "provision_status": "PROVISIONAL_MODEL",
+                                      "provision_reason": reason, "mounting_height_m": height,
+                                      "mounting_height_status": "derived_preliminary", "mounting_height_source": ref})
+
+    updated = tuple(locate(d) for d in model.placements)
+    return replace(model, placements=updated, model_hash=_model_hash(updated))

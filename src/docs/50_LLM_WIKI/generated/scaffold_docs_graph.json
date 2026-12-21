@@ -1,9 +1,9 @@
 {
   "schema": "scaffold.docs_graph.v1",
-  "root": "S:\\Linux_Work\\SCAFFOLD_canvas_detail",
+  "root": "S:\\Linux_Work\\scaffold_pr157_documents_20261219",
   "generated_by": "scratch/context_graph/generate_scaffold_docs_graph.py",
-  "node_count": 559,
-  "edge_count": 7332,
+  "node_count": 562,
+  "edge_count": 7360,
   "nodes": [
     {
       "id": "scaffold_docs",
@@ -125,7 +125,7 @@
         "Local Cache Policy",
         "Truthfulness Boundary"
       ],
-      "bytes": 11670,
+      "bytes": 11685,
       "extension": ".md"
     },
     {
@@ -156,7 +156,7 @@
         "Continuation And Review",
         "Second Brain And Local Retrieval"
       ],
-      "bytes": 19441,
+      "bytes": 19719,
       "extension": ".md"
     },
     {
@@ -202,7 +202,7 @@
         "Third-Party 2D Reference Route",
         "Usage Rule"
       ],
-      "bytes": 8390,
+      "bytes": 8401,
       "extension": ".md"
     },
     {
@@ -348,7 +348,7 @@
         "Operating Contracts",
         "Rule"
       ],
-      "bytes": 2234,
+      "bytes": 2240,
       "extension": ".md"
     },
     {
@@ -2536,37 +2536,37 @@
       "group": "outputs",
       "headings": [
         "SCAFFOLD — Active Multi-Agent Relay Board & Master Checklist (SSOT)",
-        "MUJI · เริ่ม CP0 ที่ #131 ก่อนรับกรอบ #138",
-        "ประวัติ #131 C038 และ #138 · ผล CircleCI และกรอบนำร่องวันที่ 17 ธ.ค. 2569",
-        "กรอบที่เลือกและแบบร่างห้อง",
-        "หลักฐานจากฐานทดสอบ 4 คู่",
-        "ทวนภาพ 3D ด้วยตา",
-        "ประวัติเปรียบเทียบก่อนเลือกกรอบ",
-        "หลักฐานที่ยังขาด",
-        "ประวัติก่อน push · 19:54 ICT",
-        "ฐานเดิม ณ 12:57 ICT และเกณฑ์ที่ยังใช้",
-        "ใช้อะไร และงดอะไร",
-        "หลักฐานที่ใช้ต่อได้",
-        "งานที่ต้องทำต่อและหลักฐานปิด C038–C046",
-        "ฐานเปรียบเทียบจาก 4 Run เดิมที่ 66b8c0f3",
-        "ก่อนปิด #131",
-        "คิวงานและรายละเอียดผลผ่านก่อนส่งต่อ",
-        "หลักฐานย้อนหลัง",
-        "#137 · CircleCI เท่านั้น · 17 ธ.ค. 2569 · DONE",
-        "ประวัติก่อนเปลี่ยนนโยบาย",
-        "ประวัติ · PASS · Local #131 รอบแก้ 11 เคส · HANDOFF 2026-12-17 02:40 ICT · ยังไม่ปิด GitHub",
-        "อ่านตามลำดับและทำต่อ",
-        "ผลตรวจ #131 ที่ใช้ต่อได้",
-        "แผนที่รวมและผู้รับผิดชอบแต่ละงาน",
-        "หลักฐาน Lean และ CircleCI",
-        "ประวัติก่อนผล 66/66 · ใช้ตรวจย้อนหลัง",
-        "FAIL · RF05 #131 REOPENED · 2026-12-16 22:20 ICT · 7/12 · 37/61",
-        "PASS · RF05 #131 · C038–C046 · 2026-12-16 22:19 ICT · LOCAL_FULL_VERIFIED",
-        "RF05 #131 · 2026-12-16 19:18 ICT · BLOCKED_GIT_INDEX · พร้อมเริ่มงานในเครื่องที่เขียน Git ได้",
-        "RF05 #131 · 2026-12-16 18:57 ICT · C042–C046 · LOCAL PASS / BLOCKED_GIT_INDEX",
-        "RF05 #131 · 2026-12-16 18:29 ICT · BLOCKED_GIT_INDEX · main aeef0c6c + diff C042"
+        "MUJI + HIP · 2026-12-21 ICT · รอบโครงสร้างและงานระบบ",
+        "งานรอบรวม #159",
+        "ประวัติการตรวจระหว่างพัฒนา",
+        "ประวัติรอบ 20 ธ.ค. 2569 · ใช้สืบสาเหตุเท่านั้น",
+        "20 ธ.ค. 2569 · 12 ชุดหลังแก้ CAD และตารางสาเหตุที่ยังต้องดำเนินการ",
+        "20 ธ.ค. 2569 · ผล CAD และ D1 จากแบบ 12 ชุด",
+        "ประวัติก่อนรับผล · 20 ธ.ค. 2569 · D1 เชื่อมราคาเข้าแบบใหม่และทวนแผ่น CAD",
+        "20 ธ.ค. 2569 · D1 ราคาอ้างอิงใน Neon",
+        "22:50 ICT · ตรวจ 12 ชุดของ 65d59c23 และแก้ตัวเลขซ้อนในแบบท่อ",
+        "21:44 ICT · ทวน A2 / X3 และจุดตัดท่อกับแนวผนัง · PR #157",
+        "21:29 ICT · รับงาน CAD 2D เอกสารและราคา MUJI / HIP ต่อจาก Claude",
+        "20:12 ICT · ผลไฟล์จริงและแก้เส้นชี้บน PDF",
+        "19:53 ICT · ตรวจซ้ำราคา 2 ผืน MUJI และแก้ต้นทาง CAD ของ HIP",
+        "19:42 ICT · แก้การจัดหน้า CAD และ PDF หลังคา HIP",
+        "19:30 ICT · D1 ราคา MUJI และ D2 / E1 ทางน้ำ HIP",
+        "18:32 ICT · ตรวจแหล่งผู้ผลิตเพิ่มสำหรับ HIP · คง MUJI",
+        "18:26 ICT · ผลทดสอบโค้ด cc308de8 ครบ 12 ชุด · ยังไม่รับรองแบบ",
+        "17:45 ICT · ทวนพื้นที่ทำงาน LP-1 และยอดที่ยังไม่คิดเงิน · คงข้อจำกัด D5 / E2",
+        "17:26 ICT · HIP ตรวจซ้ำหลังจัดโคมระเบียงและแยกปริมาณจากราคา",
+        "17:09 ICT · ท่อและราคา HIP ครบ 6 ชุด · ตรวจ MUJI ซ้ำ 6 ชุด · ส่งระดับไฟ HIP ตรวจต่อ",
+        "16:33 ICT · HIP ตรวจข้อต่อกับท่อข้างเคียง · รอผล 12 ชุด",
+        "16:25 ICT · HIP ป้องกันการชนท่อดิ่ง · รอตรวจซ้ำ",
+        "16:18 ICT · ส่ง HIP ตรวจพร้อม MUJI · รอผลรวม",
+        "16:11 ICT · เริ่ม HIP ตามคำสั่งเจ้าของ · คง MUJI ทั้ง 6 ชุด",
+        "ส่งต่อ 19 ธ.ค. 2569 เวลา 15:50 ICT · 7edc1ee1 · D5 BLOCKED",
+        "ตรวจซ้ำหลังแก้เลขรูปตัดและ PDF สุขาภิบาล · 9cfbcf0c",
+        "รอบแก้รูปด้าน · e30033a5",
+        "ประวัติการตรวจหลัง 4c6254aa",
+        "ผลก่อนหน้า"
       ],
-      "bytes": 154120,
+      "bytes": 225195,
       "extension": ".md"
     },
     {
@@ -2584,7 +2584,7 @@
         "5. บัญชีอ้างอิงกับราคาที่ขายจริง",
         "6. แถวหลักฐานต่อรายการ"
       ],
-      "bytes": 27899,
+      "bytes": 27977,
       "extension": ".md"
     },
     {
@@ -2601,7 +2601,7 @@
         "E17 · เปิด Ticket และแจ้งผู้พัฒนาเรื่อง CircleCI · 18 ธ.ค. 2569",
         "ข้อความที่ถูกแทนที่แล้ว"
       ],
-      "bytes": 11224,
+      "bytes": 11283,
       "extension": ".md"
     },
     {
@@ -2619,7 +2619,7 @@
         "ลำดับส่งต่องานตามแผน 01–03",
         "ตัวอย่างการเปลี่ยนวัสดุและผลที่เจ้าของจะเห็น"
       ],
-      "bytes": 20996,
+      "bytes": 21076,
       "extension": ".md"
     },
     {
@@ -2637,7 +2637,7 @@
         "4. วิธีอ่านราคาและส่งต่อ",
         "5. ที่มาและข้อจำกัด"
       ],
-      "bytes": 22028,
+      "bytes": 22130,
       "extension": ".md"
     },
     {
@@ -2652,23 +2652,24 @@
         "แนวทางที่เสนอให้ผู้พัฒนาทวนก่อนเริ่มแต่ละส่วน",
         "สิ่งที่ยังต้องตรวจหรือขอเจ้าของเลือก"
       ],
-      "bytes": 9070,
+      "bytes": 9102,
       "extension": ".md"
     },
     {
       "id": "doc_src_docs_outputs_muji_relay_handoff_md",
       "kind": "document",
-      "label": "BLOCKED · Handoff สำหรับผู้พัฒนาและผู้ตรวจ CP0",
+      "label": "DRAFT · ส่งต่อ CP1/r02 · 18 ธ.ค. 2569 ICT",
       "path": "src/docs/outputs/muji-relay/HANDOFF.md",
       "group": "outputs",
       "headings": [
-        "BLOCKED · Handoff สำหรับผู้พัฒนาและผู้ตรวจ CP0",
-        "ครั้งแรกทำตรงไหน",
+        "DRAFT · ส่งต่อ CP1/r02 · 18 ธ.ค. 2569 ICT",
+        "ประวัติ · BLOCKED หลังตรวจ CP0–CP13 รอบแรก",
+        "ประวัติการส่ง CP0/r01",
         "ระวังการรื้อซ้ำ",
         "ตำแหน่งในคิวเดิม",
         "กันสับสนเรื่อง Run"
       ],
-      "bytes": 10880,
+      "bytes": 16759,
       "extension": ".md"
     },
     {
@@ -2700,7 +2701,7 @@
         "7. ทดลองใช้จริงและขยายผล",
         "8. หลักฐานและ Checkpoint สำหรับส่งต่องาน"
       ],
-      "bytes": 97700,
+      "bytes": 98487,
       "extension": ".md"
     },
     {
@@ -2712,7 +2713,7 @@
       "headings": [
         "Prompt สำหรับผู้พัฒนา · เริ่มที่ CP0"
       ],
-      "bytes": 7576,
+      "bytes": 7598,
       "extension": ".md"
     },
     {
@@ -2731,7 +2732,26 @@
         "กติกาตัดสิน",
         "กันการทำงานซ้ำก่อนปิดใบ"
       ],
-      "bytes": 23828,
+      "bytes": 23913,
+      "extension": ".md"
+    },
+    {
+      "id": "doc_src_docs_outputs_muji_relay_ticket_closeout_md",
+      "kind": "document",
+      "label": "คำสั่งงานเพื่อปิด 9 ใบ · 18 ธ.ค. 2569 · SCAFFOLD",
+      "path": "src/docs/outputs/muji-relay/TICKET_CLOSEOUT.md",
+      "group": "outputs",
+      "headings": [
+        "คำสั่งงานเพื่อปิด 9 ใบ · 18 ธ.ค. 2569 · SCAFFOLD",
+        "เป้าหมายและวิธีนับ",
+        "CP1 · #138 และ C038 ของ #131",
+        "CP2 · #139 จัดห้องที่ใช้จริงได้",
+        "CP3–5 · #131 C038–046 และ #140 P1–P7",
+        "CP6–10 · #132 และ #133",
+        "CP11–13 · #141 → #134 → #135",
+        "ส่งตรวจและปิดจริง"
+      ],
+      "bytes": 37155,
       "extension": ".md"
     },
     {
@@ -2752,7 +2772,7 @@
         "Known Risks",
         "Unverified Items"
       ],
-      "bytes": 10156,
+      "bytes": 10320,
       "extension": ".md"
     },
     {
@@ -2773,7 +2793,7 @@
         "Known Risks",
         "Unverified Items"
       ],
-      "bytes": 7546,
+      "bytes": 7665,
       "extension": ".md"
     },
     {
@@ -2795,7 +2815,7 @@
         "Known Risks",
         "Unverified Items"
       ],
-      "bytes": 7199,
+      "bytes": 7310,
       "extension": ".md"
     },
     {
@@ -2812,7 +2832,7 @@
         "Drawing Recipes And Independent Negative Controls",
         "Acceptance Still Open"
       ],
-      "bytes": 8814,
+      "bytes": 8918,
       "extension": ".md"
     },
     {
@@ -2831,7 +2851,7 @@
         "2026-10-22 Expanded Regression And Next Dependency RCA",
         "2026-10-22 Executed Local Closure Of These Dependencies"
       ],
-      "bytes": 13792,
+      "bytes": 13987,
       "extension": ".md"
     },
     {
@@ -2852,7 +2872,7 @@
         "Unverified Items",
         "Authority, Vault And Retrieval Preservation"
       ],
-      "bytes": 14891,
+      "bytes": 15096,
       "extension": ".md"
     },
     {
@@ -2868,7 +2888,7 @@
         "Bound Evidence",
         "Next Required Work"
       ],
-      "bytes": 6154,
+      "bytes": 6248,
       "extension": ".md"
     },
     {
@@ -2890,7 +2910,7 @@
         "Minimal follow-up, without test or storage inflation",
         "Audit completion"
       ],
-      "bytes": 18322,
+      "bytes": 18491,
       "extension": ".md"
     },
     {
@@ -2918,7 +2938,7 @@
         "Known Risks",
         "Unverified Items"
       ],
-      "bytes": 10835,
+      "bytes": 11008,
       "extension": ".md"
     },
     {
@@ -2933,7 +2953,7 @@
         "Root And Dependency Mapping",
         "RED-First Repair Contract"
       ],
-      "bytes": 8484,
+      "bytes": 8616,
       "extension": ".md"
     },
     {
@@ -2954,7 +2974,7 @@
         "Known Risks",
         "Unverified Items"
       ],
-      "bytes": 9270,
+      "bytes": 9408,
       "extension": ".md"
     },
     {
@@ -2968,7 +2988,7 @@
         "Completed Checkpoint",
         "In-Progress Verification"
       ],
-      "bytes": 2893,
+      "bytes": 2942,
       "extension": ".md"
     },
     {
@@ -2990,7 +3010,7 @@
         "Known Risks",
         "Unverified Items"
       ],
-      "bytes": 9685,
+      "bytes": 9852,
       "extension": ".md"
     },
     {
@@ -3014,7 +3034,7 @@
         "Known Risks",
         "Unverified Items And Delivery"
       ],
-      "bytes": 16865,
+      "bytes": 17108,
       "extension": ".md"
     },
     {
@@ -3029,7 +3049,7 @@
         "Four column heads",
         "Reproduction and acceptance"
       ],
-      "bytes": 8431,
+      "bytes": 8486,
       "extension": ".md"
     },
     {
@@ -3046,7 +3066,7 @@
         "Source Gaps Are Work, Not Exemptions",
         "Implementation Sequence / Evidence"
       ],
-      "bytes": 8883,
+      "bytes": 8985,
       "extension": ".md"
     },
     {
@@ -3065,7 +3085,7 @@
         "B8-B10 Tests / Proof / Completion",
         "Implementation Ownership"
       ],
-      "bytes": 13217,
+      "bytes": 13384,
       "extension": ".md"
     },
     {
@@ -3087,7 +3107,7 @@
         "Known Risks",
         "Unverified Items"
       ],
-      "bytes": 7024,
+      "bytes": 7149,
       "extension": ".md"
     },
     {
@@ -3109,7 +3129,7 @@
         "5. เกณฑ์ตรวจซ้ำ",
         "หลักฐานและการทำซ้ำ"
       ],
-      "bytes": 66770,
+      "bytes": 66919,
       "extension": ".md"
     },
     {
@@ -3125,7 +3145,7 @@
         "Code And Fixture Binding",
         "Remaining Gates"
       ],
-      "bytes": 6221,
+      "bytes": 6321,
       "extension": ".md"
     },
     {
@@ -3138,7 +3158,7 @@
         "Brief Materialization Source Type RCA",
         "Completed Verification"
       ],
-      "bytes": 3039,
+      "bytes": 3087,
       "extension": ".md"
     },
     {
@@ -3156,7 +3176,7 @@
         "DP1 Root-Cause Before Implementation",
         "Evidence State"
       ],
-      "bytes": 7852,
+      "bytes": 7944,
       "extension": ".md"
     },
     {
@@ -3172,7 +3192,7 @@
         "Throughput And Honest Case Counts",
         "Current Next Actions"
       ],
-      "bytes": 6770,
+      "bytes": 6874,
       "extension": ".md"
     },
     {
@@ -3194,7 +3214,7 @@
         "Unverified Items",
         "Source Hashes"
       ],
-      "bytes": 5701,
+      "bytes": 5803,
       "extension": ".md"
     },
     {
@@ -3211,7 +3231,7 @@
         "Infrastructure And Causality",
         "Release Boundary"
       ],
-      "bytes": 4914,
+      "bytes": 4972,
       "extension": ".md"
     },
     {
@@ -3229,7 +3249,7 @@
         "Implementation Contract",
         "Acceptance"
       ],
-      "bytes": 5455,
+      "bytes": 5545,
       "extension": ".md"
     },
     {
@@ -3252,7 +3272,7 @@
         "Known Risks",
         "Unverified Items"
       ],
-      "bytes": 6567,
+      "bytes": 6692,
       "extension": ".md"
     },
     {
@@ -3270,7 +3290,7 @@
         "Acceptance",
         "Remaining35 Contract RCA Before Implementation"
       ],
-      "bytes": 8086,
+      "bytes": 8218,
       "extension": ".md"
     },
     {
@@ -3288,7 +3308,7 @@
         "Remaining Routing Failure",
         "Environment, Cleanup And Cost"
       ],
-      "bytes": 10286,
+      "bytes": 10440,
       "extension": ".md"
     },
     {
@@ -3312,7 +3332,7 @@
         "F2 Package Boundary Before Default Adoption",
         "F3 Actual Producer RED And Versioned Activation"
       ],
-      "bytes": 33942,
+      "bytes": 34453,
       "extension": ".md"
     },
     {
@@ -3332,7 +3352,7 @@
         "Known Risks And Unverified Items",
         "Handoff And Cost"
       ],
-      "bytes": 8992,
+      "bytes": 9134,
       "extension": ".md"
     },
     {
@@ -3373,7 +3393,7 @@
         "Changed Files And Verification Log",
         "Visual And Runtime Evidence"
       ],
-      "bytes": 226628,
+      "bytes": 229604,
       "extension": ".md"
     },
     {
@@ -3389,7 +3409,7 @@
         "Portable Actual-Byte RED Inputs",
         "Related Regression / Historical Positive Fixture RCA"
       ],
-      "bytes": 6977,
+      "bytes": 7089,
       "extension": ".md"
     },
     {
@@ -3410,7 +3430,7 @@
         "Known Risks",
         "Unverified Items"
       ],
-      "bytes": 9668,
+      "bytes": 9818,
       "extension": ".md"
     },
     {
@@ -3431,7 +3451,7 @@
         "Known Risks",
         "Unverified Items"
       ],
-      "bytes": 4421,
+      "bytes": 4498,
       "extension": ".md"
     },
     {
@@ -3447,7 +3467,7 @@
         "Failure And Next Action",
         "Cloud And Delivery"
       ],
-      "bytes": 3537,
+      "bytes": 3597,
       "extension": ".md"
     },
     {
@@ -3468,7 +3488,7 @@
         "Known Risks",
         "Unverified Items"
       ],
-      "bytes": 8581,
+      "bytes": 8713,
       "extension": ".md"
     },
     {
@@ -3489,7 +3509,7 @@
         "Known Risks",
         "Unverified Items"
       ],
-      "bytes": 7193,
+      "bytes": 7309,
       "extension": ".md"
     },
     {
@@ -3502,7 +3522,7 @@
         "Bounded Room And Stair CP-SAT Type RCA",
         "Completed Verification"
       ],
-      "bytes": 2697,
+      "bytes": 2742,
       "extension": ".md"
     },
     {
@@ -3521,7 +3541,7 @@
         "Owners And Root Repair",
         "Acceptance / Verification Order"
       ],
-      "bytes": 8363,
+      "bytes": 8500,
       "extension": ".md"
     },
     {
@@ -3542,7 +3562,7 @@
         "Known Risks",
         "Unverified Items"
       ],
-      "bytes": 6173,
+      "bytes": 6281,
       "extension": ".md"
     },
     {
@@ -3566,7 +3586,7 @@
         "Cost Ledger",
         "Self Review And Delivery"
       ],
-      "bytes": 9991,
+      "bytes": 10160,
       "extension": ".md"
     },
     {
@@ -3588,7 +3608,7 @@
         "Known Risks",
         "Unverified Items"
       ],
-      "bytes": 13655,
+      "bytes": 13840,
       "extension": ".md"
     },
     {
@@ -3609,7 +3629,7 @@
         "Known Risks",
         "Unverified Items"
       ],
-      "bytes": 8795,
+      "bytes": 8937,
       "extension": ".md"
     },
     {
@@ -3623,7 +3643,7 @@
         "การตัดสินใจรายรายการ",
         "ขอบเขตการปิด"
       ],
-      "bytes": 5708,
+      "bytes": 5729,
       "extension": ".md"
     },
     {
@@ -3664,7 +3684,7 @@
         "Approved Scope Amendment - CAD Stability Then Documents (2026-10-16)",
         "Immediate CAD Exit Contract"
       ],
-      "bytes": 444642,
+      "bytes": 449262,
       "extension": ".md"
     },
     {
@@ -3686,7 +3706,7 @@
         "Known Risks",
         "Unverified Items"
       ],
-      "bytes": 6026,
+      "bytes": 6124,
       "extension": ".md"
     },
     {
@@ -3707,7 +3727,7 @@
         "Known Risks",
         "Unverified Items"
       ],
-      "bytes": 6416,
+      "bytes": 6524,
       "extension": ".md"
     },
     {
@@ -3733,7 +3753,7 @@
         "Known Risks",
         "Unverified Items"
       ],
-      "bytes": 6924,
+      "bytes": 7046,
       "extension": ".md"
     },
     {
@@ -3752,7 +3772,7 @@
         "Root Owners",
         "Repair And Acceptance"
       ],
-      "bytes": 6524,
+      "bytes": 6638,
       "extension": ".md"
     },
     {
@@ -3793,7 +3813,7 @@
         "BB02 A-301 Final Dimension Ink",
         "BB02 Storey Roof Coverage Basis"
       ],
-      "bytes": 344097,
+      "bytes": 349143,
       "extension": ".md"
     },
     {
@@ -3808,7 +3828,7 @@
         "Owning Data Flow",
         "Red And General Repair Contract"
       ],
-      "bytes": 5671,
+      "bytes": 5762,
       "extension": ".md"
     },
     {
@@ -3826,7 +3846,7 @@
         "Required Red-First Repair Contract",
         "Status"
       ],
-      "bytes": 8317,
+      "bytes": 8452,
       "extension": ".md"
     },
     {
@@ -3852,7 +3872,7 @@
         "First Failed Source Full Replay After Parallel Root Fix",
         "Current Native38 / Metadata Readback / Honest Remaining Gates"
       ],
-      "bytes": 21924,
+      "bytes": 22266,
       "extension": ".md"
     },
     {
@@ -3881,7 +3901,7 @@
         "Current Scoped Outcomes",
         "Next Required Gates"
       ],
-      "bytes": 57848,
+      "bytes": 58678,
       "extension": ".md"
     },
     {
@@ -3905,7 +3925,7 @@
         "Required Tasks / Acceptance",
         "2026-10-27 Capture Run Terminal / Do Not Invent RCA"
       ],
-      "bytes": 25173,
+      "bytes": 25567,
       "extension": ".md"
     },
     {
@@ -3924,7 +3944,7 @@
         "Named Baseline And Contract Verification",
         "Exact Frozen Source Export After Repair"
       ],
-      "bytes": 7365,
+      "bytes": 7487,
       "extension": ".md"
     },
     {
@@ -3941,7 +3961,7 @@
         "Exact Working Hashes",
         "Remaining Gates"
       ],
-      "bytes": 4332,
+      "bytes": 4409,
       "extension": ".md"
     },
     {
@@ -3961,7 +3981,7 @@
         "Closure And Prevention",
         "Independent Recheck On Current Dirty Worktree"
       ],
-      "bytes": 9675,
+      "bytes": 9843,
       "extension": ".md"
     },
     {
@@ -3987,7 +4007,7 @@
         "Visual And Runtime Evidence",
         "Evidence Matrix"
       ],
-      "bytes": 33650,
+      "bytes": 34129,
       "extension": ".md"
     },
     {
@@ -4009,7 +4029,7 @@
         "Known Risks",
         "Unverified Items"
       ],
-      "bytes": 8452,
+      "bytes": 8566,
       "extension": ".md"
     },
     {
@@ -4026,7 +4046,7 @@
         "Red-First Acceptance",
         "ED Integration RCA Before Repair"
       ],
-      "bytes": 14952,
+      "bytes": 15173,
       "extension": ".md"
     },
     {
@@ -4049,7 +4069,7 @@
         "Known Risks",
         "Unverified Items"
       ],
-      "bytes": 14366,
+      "bytes": 14576,
       "extension": ".md"
     },
     {
@@ -4066,7 +4086,7 @@
         "Acceptance And Owners",
         "Red-First Plan"
       ],
-      "bytes": 7165,
+      "bytes": 7267,
       "extension": ".md"
     },
     {
@@ -4088,7 +4108,7 @@
         "Known Risks",
         "Unverified Items"
       ],
-      "bytes": 7610,
+      "bytes": 7722,
       "extension": ".md"
     },
     {
@@ -4112,7 +4132,7 @@
         "Cost Ledger",
         "Unverified Items"
       ],
-      "bytes": 12057,
+      "bytes": 12243,
       "extension": ".md"
     },
     {
@@ -4133,7 +4153,7 @@
         "Known Risks",
         "Unverified Items"
       ],
-      "bytes": 8632,
+      "bytes": 8768,
       "extension": ".md"
     },
     {
@@ -4148,7 +4168,7 @@
         "Root And Dependency Map Before Repair",
         "RED And Acceptance"
       ],
-      "bytes": 6279,
+      "bytes": 6376,
       "extension": ".md"
     },
     {
@@ -4160,7 +4180,7 @@
       "headings": [
         "Export Adapter Type RCA"
       ],
-      "bytes": 2670,
+      "bytes": 2713,
       "extension": ".md"
     },
     {
@@ -4175,7 +4195,7 @@
         "Label Staircase RCA",
         "Implementation Checkpoint"
       ],
-      "bytes": 10065,
+      "bytes": 10224,
       "extension": ".md"
     },
     {
@@ -4194,7 +4214,7 @@
         "Current Implementation And Executed Evidence",
         "Local Native / Actual Source Terminal Checkpoint"
       ],
-      "bytes": 13465,
+      "bytes": 13681,
       "extension": ".md"
     },
     {
@@ -4215,7 +4235,7 @@
         "Known Risks",
         "Unverified Items"
       ],
-      "bytes": 9343,
+      "bytes": 9488,
       "extension": ".md"
     },
     {
@@ -4238,7 +4258,7 @@
         "Known Risks",
         "Unverified Items"
       ],
-      "bytes": 10119,
+      "bytes": 10204,
       "extension": ".md"
     },
     {
@@ -4259,7 +4279,7 @@
         "Known Risks",
         "Unverified Items"
       ],
-      "bytes": 7510,
+      "bytes": 7626,
       "extension": ".md"
     },
     {
@@ -4279,7 +4299,7 @@
         "Acceptance / RED Before Production Changes",
         "Executed RED / Initial Repair"
       ],
-      "bytes": 29513,
+      "bytes": 29955,
       "extension": ".md"
     },
     {
@@ -4304,7 +4324,7 @@
         "Known Risks",
         "Unverified Items"
       ],
-      "bytes": 12066,
+      "bytes": 12261,
       "extension": ".md"
     },
     {
@@ -4324,7 +4344,7 @@
         "FND-02/FND-03: Preliminary Basis Is Not Coordinated",
         "Other Source Investigation"
       ],
-      "bytes": 21288,
+      "bytes": 21601,
       "extension": ".md"
     },
     {
@@ -4344,7 +4364,7 @@
         "Current State",
         "Remaining Original Gates"
       ],
-      "bytes": 7495,
+      "bytes": 7623,
       "extension": ".md"
     },
     {
@@ -4366,7 +4386,7 @@
         "Before Claiming Repair",
         "Context Receipt And Additional Frozen Observation"
       ],
-      "bytes": 13961,
+      "bytes": 14190,
       "extension": ".md"
     },
     {
@@ -4384,7 +4404,7 @@
         "Current Same-Source Repeatability Diagnostic",
         "Reference And Source Applicability Follow-Ups"
       ],
-      "bytes": 9060,
+      "bytes": 9208,
       "extension": ".md"
     },
     {
@@ -4401,7 +4421,7 @@
         "Visual Inspection And Important Non-PASS Findings",
         "Release And Cloud Boundary"
       ],
-      "bytes": 6241,
+      "bytes": 6356,
       "extension": ".md"
     },
     {
@@ -4419,7 +4439,7 @@
         "Full Baseline Terminal",
         "Executed Cache RED / Narrow Repair"
       ],
-      "bytes": 8630,
+      "bytes": 8773,
       "extension": ".md"
     },
     {
@@ -4436,7 +4456,7 @@
         "Repair Scope Included",
         "Unverified Items"
       ],
-      "bytes": 3172,
+      "bytes": 3231,
       "extension": ".md"
     },
     {
@@ -4453,7 +4473,7 @@
         "Root And Dependency",
         "Acceptance And RED-First Work"
       ],
-      "bytes": 6868,
+      "bytes": 6979,
       "extension": ".md"
     },
     {
@@ -4472,7 +4492,7 @@
         "Native And Images",
         "Open Original Work And Visual Followup"
       ],
-      "bytes": 8811,
+      "bytes": 8954,
       "extension": ".md"
     },
     {
@@ -4500,7 +4520,7 @@
         "Runner And Cloud Boundary",
         "2026-10-22 AC Source And Two Exposed Dependencies"
       ],
-      "bytes": 23379,
+      "bytes": 23689,
       "extension": ".md"
     },
     {
@@ -4521,7 +4541,7 @@
         "Next Safe Action / Full Goal Still Open",
         "Preservation / Context Closure"
       ],
-      "bytes": 16956,
+      "bytes": 17224,
       "extension": ".md"
     },
     {
@@ -4544,7 +4564,7 @@
         "Unverified Items",
         "Final Source And Supplemental Changes"
       ],
-      "bytes": 6713,
+      "bytes": 6829,
       "extension": ".md"
     },
     {
@@ -4577,7 +4597,7 @@
         "Declared Batch B body-fit fixture",
         "Physical end inputs for structural closure"
       ],
-      "bytes": 45157,
+      "bytes": 45657,
       "extension": ".md"
     },
     {
@@ -4599,7 +4619,7 @@
         "Known Risks",
         "Unverified Items"
       ],
-      "bytes": 9305,
+      "bytes": 9450,
       "extension": ".md"
     },
     {
@@ -4621,7 +4641,7 @@
         "Known Risks",
         "Unverified Items"
       ],
-      "bytes": 10451,
+      "bytes": 10625,
       "extension": ".md"
     },
     {
@@ -4638,7 +4658,7 @@
         "Other Independent REDs",
         "Acceptance And Follow-Up"
       ],
-      "bytes": 17898,
+      "bytes": 18159,
       "extension": ".md"
     },
     {
@@ -4665,7 +4685,7 @@
         "8. Human Sign-Off And Final Decision",
         "9. References"
       ],
-      "bytes": 31169,
+      "bytes": 31559,
       "extension": ".md"
     },
     {
@@ -4687,7 +4707,7 @@
         "Known Risks",
         "Unverified Items"
       ],
-      "bytes": 8776,
+      "bytes": 8919,
       "extension": ".md"
     },
     {
@@ -4698,6 +4718,7 @@
       "group": "outputs",
       "headings": [
         "SCAFFOLD BIM · ทะเบียนปัญหา 40 ข้อ",
+        "#151 · DONE · GitHub Actions on main · 2026-12-21 ICT",
         "PASS · 2026-12-17 ICT · #136 Lean and #137 CircleCI DONE",
         "#137 DONE · 2026-12-17 ICT · Supersedes older local test instructions",
         "PASS · Local regression #131 · 2026-12-17 02:40 ICT · GitHub #131–138 OPEN",
@@ -4725,10 +4746,9 @@
         "ขอบเขตและหลักฐานตรวจรอบล่าสุด",
         "ราคาที่ต้องระงับการใช้",
         "ทะเบียนค้างเดิม 27 ข้อและผลใหม่ที่เกี่ยวข้อง",
-        "ขอบเขตปิดเดิม 13 ข้อ",
-        "ขอบเขต Git และการส่งต่อ"
+        "ขอบเขตปิดเดิม 13 ข้อ"
       ],
-      "bytes": 197414,
+      "bytes": 198462,
       "extension": ".md"
     },
     {
@@ -4743,7 +4763,7 @@
         "Local Evidence",
         "Next Work And Limits"
       ],
-      "bytes": 3756,
+      "bytes": 3822,
       "extension": ".md"
     },
     {
@@ -4766,7 +4786,7 @@
         "Known Risks",
         "Unverified Items"
       ],
-      "bytes": 9140,
+      "bytes": 9289,
       "extension": ".md"
     },
     {
@@ -4787,7 +4807,7 @@
         "Known Risks",
         "Unverified Items"
       ],
-      "bytes": 9684,
+      "bytes": 9833,
       "extension": ".md"
     },
     {
@@ -4803,7 +4823,7 @@
         "Actual Frozen Geometry Outcome",
         "Delivery Limits"
       ],
-      "bytes": 3843,
+      "bytes": 3911,
       "extension": ".md"
     },
     {
@@ -4816,7 +4836,7 @@
         "Phase 28I - Lapin reference implementation adoption",
         "Upstream copyright and permission notice"
       ],
-      "bytes": 4630,
+      "bytes": 4668,
       "extension": ".md"
     },
     {
@@ -4830,7 +4850,7 @@
         "Latest Checkpoint",
         "Current Evidence And Unresolved Report Failures"
       ],
-      "bytes": 3401,
+      "bytes": 3459,
       "extension": ".md"
     },
     {
@@ -4853,7 +4873,7 @@
         "F7 Serialized Schedule Mutation RCA Before Implementation",
         "Serialized Finish Gate / Actual API And Native Result"
       ],
-      "bytes": 20921,
+      "bytes": 21248,
       "extension": ".md"
     },
     {
@@ -4879,7 +4899,7 @@
         "Known Risks",
         "Unverified Items"
       ],
-      "bytes": 12762,
+      "bytes": 12955,
       "extension": ".md"
     },
     {
@@ -4900,7 +4920,7 @@
         "Known Risks",
         "Unverified Items"
       ],
-      "bytes": 9701,
+      "bytes": 9847,
       "extension": ".md"
     },
     {
@@ -4922,7 +4942,7 @@
         "Known Risks",
         "Unverified Items"
       ],
-      "bytes": 12319,
+      "bytes": 12490,
       "extension": ".md"
     },
     {
@@ -4944,7 +4964,7 @@
         "Known Risks",
         "Unverified Items"
       ],
-      "bytes": 7546,
+      "bytes": 7667,
       "extension": ".md"
     },
     {
@@ -4966,7 +4986,7 @@
         "Known Risks",
         "Unverified Items"
       ],
-      "bytes": 7746,
+      "bytes": 7880,
       "extension": ".md"
     },
     {
@@ -4987,7 +5007,7 @@
         "Known Risks",
         "Unverified Items"
       ],
-      "bytes": 10011,
+      "bytes": 10164,
       "extension": ".md"
     },
     {
@@ -5004,7 +5024,7 @@
         "First Repair Evidence / Required Compatibility Audit",
         "Final Local Checkpoint"
       ],
-      "bytes": 5301,
+      "bytes": 5386,
       "extension": ".md"
     },
     {
@@ -5025,7 +5045,7 @@
         "Known Risks",
         "Unverified Items"
       ],
-      "bytes": 8527,
+      "bytes": 8661,
       "extension": ".md"
     },
     {
@@ -5046,7 +5066,7 @@
         "Known Risks",
         "Unverified Items"
       ],
-      "bytes": 9656,
+      "bytes": 9811,
       "extension": ".md"
     },
     {
@@ -5061,7 +5081,7 @@
         "Expanded CI Baseline Before Fixture Repairs",
         "Actual Workbook Reader Root, Not An Assertion Waiver"
       ],
-      "bytes": 6330,
+      "bytes": 6428,
       "extension": ".md"
     },
     {
@@ -5078,7 +5098,7 @@
         "Metadata Evidence",
         "Related Verification Completed"
       ],
-      "bytes": 6267,
+      "bytes": 6370,
       "extension": ".md"
     },
     {
@@ -5099,7 +5119,7 @@
         "Known Risks",
         "Unverified Items"
       ],
-      "bytes": 7210,
+      "bytes": 7330,
       "extension": ".md"
     },
     {
@@ -5113,7 +5133,7 @@
         "Verification",
         "Local / Cloud Acceptance Reinforcement"
       ],
-      "bytes": 3356,
+      "bytes": 3410,
       "extension": ".md"
     },
     {
@@ -5134,7 +5154,7 @@
         "Known Risks",
         "Unverified Items"
       ],
-      "bytes": 4856,
+      "bytes": 4942,
       "extension": ".md"
     },
     {
@@ -5152,7 +5172,7 @@
         "Red-First Acceptance",
         "References"
       ],
-      "bytes": 7754,
+      "bytes": 7879,
       "extension": ".md"
     },
     {
@@ -5174,7 +5194,7 @@
         "Unverified Items",
         "User Numeric And LOD Review Boundary"
       ],
-      "bytes": 15592,
+      "bytes": 15827,
       "extension": ".md"
     },
     {
@@ -5192,7 +5212,7 @@
         "Status",
         "Terminal Local Evidence"
       ],
-      "bytes": 8742,
+      "bytes": 8876,
       "extension": ".md"
     },
     {
@@ -5214,7 +5234,7 @@
         "Context And Preservation Receipt",
         "Unverified Items"
       ],
-      "bytes": 9808,
+      "bytes": 9962,
       "extension": ".md"
     },
     {
@@ -5236,7 +5256,7 @@
         "D8 Cross-Space North / Grid Occupancy - 2026-11-05",
         "D3 Cold Native Font Consumer Closure - 2026-11-05"
       ],
-      "bytes": 29552,
+      "bytes": 30002,
       "extension": ".md"
     },
     {
@@ -5259,7 +5279,7 @@
         "Evidence Matrix And Unverified Items",
         "Approved Current-User Recheck - 2026-10-24"
       ],
-      "bytes": 15952,
+      "bytes": 16204,
       "extension": ".md"
     },
     {
@@ -5279,7 +5299,7 @@
         "Exact Owner Diagnosis - Before Production Repair",
         "Executed RED And First Repair Findings"
       ],
-      "bytes": 9279,
+      "bytes": 9429,
       "extension": ".md"
     },
     {
@@ -5300,7 +5320,7 @@
         "Known Risks",
         "Unverified Items"
       ],
-      "bytes": 9818,
+      "bytes": 9966,
       "extension": ".md"
     },
     {
@@ -5322,7 +5342,7 @@
         "Known Risks",
         "Unverified Items"
       ],
-      "bytes": 13476,
+      "bytes": 13676,
       "extension": ".md"
     },
     {
@@ -5344,7 +5364,7 @@
         "Known Risks",
         "Unverified Items"
       ],
-      "bytes": 13737,
+      "bytes": 13919,
       "extension": ".md"
     },
     {
@@ -5367,7 +5387,7 @@
         "Current 25-Row CAD Gate Disposition",
         "Numeric And Reference Review Boundary"
       ],
-      "bytes": 14183,
+      "bytes": 14377,
       "extension": ".md"
     },
     {
@@ -5385,7 +5405,7 @@
         "Remaining Source Defects - Not Waived",
         "Terminal State"
       ],
-      "bytes": 6703,
+      "bytes": 6826,
       "extension": ".md"
     },
     {
@@ -5400,7 +5420,7 @@
         "Acceptance Contract / Dependency Order",
         "Executed Local Repair"
       ],
-      "bytes": 3915,
+      "bytes": 3980,
       "extension": ".md"
     },
     {
@@ -5422,7 +5442,7 @@
         "Unverified Items",
         "Terminal Broad / Native / Quality Checkpoint"
       ],
-      "bytes": 8104,
+      "bytes": 8240,
       "extension": ".md"
     },
     {
@@ -5443,7 +5463,7 @@
         "Known Risks",
         "Unverified Items"
       ],
-      "bytes": 7231,
+      "bytes": 7356,
       "extension": ".md"
     },
     {
@@ -5464,7 +5484,7 @@
         "Known Risks",
         "Unverified Items"
       ],
-      "bytes": 5674,
+      "bytes": 5774,
       "extension": ".md"
     },
     {
@@ -5485,7 +5505,7 @@
         "Known Risks",
         "Unverified Items"
       ],
-      "bytes": 6014,
+      "bytes": 6121,
       "extension": ".md"
     },
     {
@@ -5506,7 +5526,7 @@
         "Visual And Runtime Evidence",
         "Known Risks And Unverified Items"
       ],
-      "bytes": 9879,
+      "bytes": 10037,
       "extension": ".md"
     },
     {
@@ -5518,7 +5538,7 @@
       "headings": [
         "Output Proof And Physical Cell Type RCA"
       ],
-      "bytes": 2680,
+      "bytes": 2722,
       "extension": ".md"
     },
     {
@@ -5540,7 +5560,7 @@
         "Known Risks",
         "Unverified Items"
       ],
-      "bytes": 14363,
+      "bytes": 14558,
       "extension": ".md"
     },
     {
@@ -5562,7 +5582,7 @@
         "Known Risks",
         "Unverified Items"
       ],
-      "bytes": 9872,
+      "bytes": 10023,
       "extension": ".md"
     },
     {
@@ -5584,7 +5604,7 @@
         "Known Risks",
         "Unverified Items"
       ],
-      "bytes": 14479,
+      "bytes": 14678,
       "extension": ".md"
     },
     {
@@ -5611,7 +5631,7 @@
         "Unverified Items",
         "Latest User Scope / DP1 Producer Repair - 2026-10-20"
       ],
-      "bytes": 12415,
+      "bytes": 12611,
       "extension": ".md"
     },
     {
@@ -5632,7 +5652,7 @@
         "Known Risks",
         "Unverified Items"
       ],
-      "bytes": 6558,
+      "bytes": 6666,
       "extension": ".md"
     },
     {
@@ -5654,7 +5674,7 @@
         "Known Risks",
         "Unverified Items"
       ],
-      "bytes": 9573,
+      "bytes": 9721,
       "extension": ".md"
     },
     {
@@ -5686,7 +5706,7 @@
         "Source-Selected SLD Inventory Checkpoint - 2026-10-07",
         "Large Panel Source/Registry Checkpoint - 2026-10-07"
       ],
-      "bytes": 50382,
+      "bytes": 51190,
       "extension": ".md"
     },
     {
@@ -5709,7 +5729,7 @@
         "Known Risks",
         "Unverified Items"
       ],
-      "bytes": 6007,
+      "bytes": 6106,
       "extension": ".md"
     },
     {
@@ -5732,7 +5752,7 @@
         "Visual And Runtime Evidence",
         "Known Risks And Unverified Items"
       ],
-      "bytes": 10682,
+      "bytes": 10850,
       "extension": ".md"
     },
     {
@@ -5749,7 +5769,7 @@
         "ลำดับงานภาพที่แนะนำ",
         "จุดเข้าซอร์ส"
       ],
-      "bytes": 17038,
+      "bytes": 17106,
       "extension": ".md"
     },
     {
@@ -5774,7 +5794,7 @@
         "Remaining Local Acceptance",
         "Model Limits"
       ],
-      "bytes": 26537,
+      "bytes": 26638,
       "extension": ".md"
     },
     {
@@ -5792,7 +5812,7 @@
         "ไล่สาเหตุเมื่อเจอผลแดง",
         "5. ผลที่บันทึกไว้กับขอบเขตที่ใช้ได้"
       ],
-      "bytes": 22508,
+      "bytes": 22621,
       "extension": ".md"
     },
     {
@@ -5812,7 +5832,7 @@
         "Acceptance Before Any Full Local PASS",
         "Release Scope Observation"
       ],
-      "bytes": 13727,
+      "bytes": 13955,
       "extension": ".md"
     },
     {
@@ -5827,7 +5847,7 @@
         "Root And Dependency Mapping",
         "Required Repair And Acceptance"
       ],
-      "bytes": 4324,
+      "bytes": 4394,
       "extension": ".md"
     },
     {
@@ -5842,7 +5862,7 @@
         "Evidence",
         "Remaining Work"
       ],
-      "bytes": 5577,
+      "bytes": 5671,
       "extension": ".md"
     },
     {
@@ -5863,7 +5883,7 @@
         "Known Risks",
         "Unverified Items"
       ],
-      "bytes": 9373,
+      "bytes": 9519,
       "extension": ".md"
     },
     {
@@ -5885,7 +5905,7 @@
         "Known Risks",
         "Unverified Items"
       ],
-      "bytes": 9806,
+      "bytes": 9951,
       "extension": ".md"
     },
     {
@@ -5908,7 +5928,7 @@
         "Known Risks / Unverified Items",
         "Documentation Integrity"
       ],
-      "bytes": 14937,
+      "bytes": 15178,
       "extension": ".md"
     },
     {
@@ -5926,7 +5946,7 @@
         "Full CAD Matrix: Current Evidence Availability",
         "Cost And Review"
       ],
-      "bytes": 10080,
+      "bytes": 10233,
       "extension": ".md"
     },
     {
@@ -5948,7 +5968,7 @@
         "Known Risks",
         "Unverified Items"
       ],
-      "bytes": 10063,
+      "bytes": 10220,
       "extension": ".md"
     },
     {
@@ -5969,7 +5989,7 @@
         "Full CAD Matrix",
         "Known Risks And Unverified Items"
       ],
-      "bytes": 10958,
+      "bytes": 11128,
       "extension": ".md"
     },
     {
@@ -5991,7 +6011,7 @@
         "Known Risks",
         "Unverified Items"
       ],
-      "bytes": 9078,
+      "bytes": 9216,
       "extension": ".md"
     },
     {
@@ -6008,7 +6028,7 @@
         "Additional Exact-Field RED Before Null Serialization Repair",
         "Executed Local Repair Evidence"
       ],
-      "bytes": 4857,
+      "bytes": 4935,
       "extension": ".md"
     },
     {
@@ -6025,7 +6045,7 @@
         "Root Repair Recipe Before Production Edits",
         "Executed Repair / Native Follow-up"
       ],
-      "bytes": 6212,
+      "bytes": 6313,
       "extension": ".md"
     },
     {
@@ -6046,7 +6066,7 @@
         "Known Risks",
         "Unverified Items"
       ],
-      "bytes": 7476,
+      "bytes": 7603,
       "extension": ".md"
     },
     {
@@ -6068,7 +6088,7 @@
         "Known Risks",
         "Unverified Items"
       ],
-      "bytes": 10209,
+      "bytes": 10363,
       "extension": ".md"
     },
     {
@@ -6090,7 +6110,7 @@
         "Known Risks",
         "Unverified Items"
       ],
-      "bytes": 11662,
+      "bytes": 11841,
       "extension": ".md"
     },
     {
@@ -6113,7 +6133,7 @@
         "Known Risks",
         "Unverified Items"
       ],
-      "bytes": 16735,
+      "bytes": 16990,
       "extension": ".md"
     },
     {
@@ -6131,7 +6151,7 @@
         "Full CAD Matrix: Current Evidence Availability",
         "Cost And Review"
       ],
-      "bytes": 8209,
+      "bytes": 8343,
       "extension": ".md"
     },
     {
@@ -6146,7 +6166,7 @@
         "Verification",
         "Remaining Gates And Next Action"
       ],
-      "bytes": 5277,
+      "bytes": 5363,
       "extension": ".md"
     },
     {
@@ -6161,7 +6181,7 @@
         "Verification",
         "Deliberately Not Claimed"
       ],
-      "bytes": 2873,
+      "bytes": 2925,
       "extension": ".md"
     },
     {
@@ -6182,7 +6202,7 @@
         "Known Risks",
         "Unverified Items"
       ],
-      "bytes": 10167,
+      "bytes": 10327,
       "extension": ".md"
     },
     {
@@ -6204,7 +6224,7 @@
         "Known Risks",
         "Unverified Items"
       ],
-      "bytes": 8768,
+      "bytes": 8909,
       "extension": ".md"
     },
     {
@@ -6226,7 +6246,7 @@
         "Exact Working-Tree Hashes",
         "Known Risks And Unverified Items"
       ],
-      "bytes": 11432,
+      "bytes": 11617,
       "extension": ".md"
     },
     {
@@ -6248,7 +6268,7 @@
         "Corrupt Host Controls - 2026-10-25",
         "Unverified Items"
       ],
-      "bytes": 9030,
+      "bytes": 9172,
       "extension": ".md"
     },
     {
@@ -6269,7 +6289,7 @@
         "Known Risks",
         "Unverified Items"
       ],
-      "bytes": 7495,
+      "bytes": 7609,
       "extension": ".md"
     },
     {
@@ -6289,7 +6309,7 @@
         "Remaining Decision And Full-Scope Gates",
         "Final Evidence Preservation"
       ],
-      "bytes": 11739,
+      "bytes": 11923,
       "extension": ".md"
     },
     {
@@ -6303,7 +6323,7 @@
         "Completed Checkpoint",
         "Verification In Progress"
       ],
-      "bytes": 2848,
+      "bytes": 2899,
       "extension": ".md"
     },
     {
@@ -6322,7 +6342,7 @@
         "Confirmed RED And Root Repair",
         "Terminal Local Regression / Real API In Progress"
       ],
-      "bytes": 9021,
+      "bytes": 9164,
       "extension": ".md"
     },
     {
@@ -6344,7 +6364,7 @@
         "Known Risks",
         "Unverified Items"
       ],
-      "bytes": 8926,
+      "bytes": 9079,
       "extension": ".md"
     },
     {
@@ -6374,7 +6394,7 @@
         "Vault And Continuation Receipt",
         "Placement Source RCA Before Implementation - Follow-Up"
       ],
-      "bytes": 19714,
+      "bytes": 20033,
       "extension": ".md"
     },
     {
@@ -6396,7 +6416,7 @@
         "Visual And Vault Evidence",
         "Self-Review Disposition"
       ],
-      "bytes": 11275,
+      "bytes": 11455,
       "extension": ".md"
     },
     {
@@ -6421,7 +6441,7 @@
         "Visual And Runtime Evidence",
         "Known Risks And Unverified Items"
       ],
-      "bytes": 17601,
+      "bytes": 17880,
       "extension": ".md"
     },
     {
@@ -6433,7 +6453,7 @@
       "headings": [
         "Current CAD Audit Qualification"
       ],
-      "bytes": 2751,
+      "bytes": 2798,
       "extension": ".md"
     },
     {
@@ -6451,7 +6471,7 @@
         "Full Frozen Baseline And Reader Scope Correction",
         "Executed Retry And Stronger Native Result"
       ],
-      "bytes": 11877,
+      "bytes": 12059,
       "extension": ".md"
     },
     {
@@ -6473,7 +6493,7 @@
         "Unverified Items",
         "Final Handoff / Preservation"
       ],
-      "bytes": 9335,
+      "bytes": 9475,
       "extension": ".md"
     },
     {
@@ -6494,7 +6514,7 @@
         "Visual And Runtime Evidence",
         "Known Risks And Unverified Items"
       ],
-      "bytes": 8627,
+      "bytes": 8765,
       "extension": ".md"
     },
     {
@@ -6514,7 +6534,7 @@
         "Fresh Native Reader Instrumentation Finding",
         "Executed Native Scope / New C5 Blocker"
       ],
-      "bytes": 11885,
+      "bytes": 12064,
       "extension": ".md"
     },
     {
@@ -6535,7 +6555,7 @@
         "Known Risks",
         "Unverified Items"
       ],
-      "bytes": 8463,
+      "bytes": 8591,
       "extension": ".md"
     },
     {
@@ -6558,7 +6578,7 @@
         "Known Risks",
         "Unverified Items"
       ],
-      "bytes": 18922,
+      "bytes": 19182,
       "extension": ".md"
     },
     {
@@ -6582,7 +6602,7 @@
         "Dependency Map",
         "Reproduction And Acceptance"
       ],
-      "bytes": 17759,
+      "bytes": 18042,
       "extension": ".md"
     },
     {
@@ -6601,7 +6621,7 @@
         "Terminal Baseline And Confirmed Classification",
         "Context Receipt Before Test Compatibility Repair"
       ],
-      "bytes": 8418,
+      "bytes": 8559,
       "extension": ".md"
     },
     {
@@ -6619,7 +6639,7 @@
         "Independent Gate Follow-Up",
         "Real-Source Follow-Up And Regression Repair"
       ],
-      "bytes": 6257,
+      "bytes": 6363,
       "extension": ".md"
     },
     {
@@ -6644,7 +6664,7 @@
         "Current Evidence Matrix",
         "Final Verification Log"
       ],
-      "bytes": 13761,
+      "bytes": 13955,
       "extension": ".md"
     },
     {
@@ -6665,7 +6685,7 @@
         "Known Risks",
         "Unverified Items"
       ],
-      "bytes": 5636,
+      "bytes": 5733,
       "extension": ".md"
     },
     {
@@ -6685,7 +6705,7 @@
         "Executed Host Repair And Fresh Native Proof",
         "CI And Cloud Metadata Readback"
       ],
-      "bytes": 13116,
+      "bytes": 13323,
       "extension": ".md"
     },
     {
@@ -6708,7 +6728,7 @@
         "Final Frozen Evidence",
         "Preservation And Handoff"
       ],
-      "bytes": 8614,
+      "bytes": 8756,
       "extension": ".md"
     },
     {
@@ -6730,7 +6750,7 @@
         "Known Risks",
         "Unverified Items"
       ],
-      "bytes": 7695,
+      "bytes": 7825,
       "extension": ".md"
     },
     {
@@ -6743,7 +6763,7 @@
         "RCP And Roof View Type RCA",
         "Verification"
       ],
-      "bytes": 2036,
+      "bytes": 2070,
       "extension": ".md"
     },
     {
@@ -6760,7 +6780,7 @@
         "Execution Status",
         "Terminal Local Results And Remaining Scope"
       ],
-      "bytes": 6896,
+      "bytes": 7004,
       "extension": ".md"
     },
     {
@@ -6782,7 +6802,7 @@
         "Preservation And Continuation Receipt",
         "Unverified Items"
       ],
-      "bytes": 9183,
+      "bytes": 9330,
       "extension": ".md"
     },
     {
@@ -6800,7 +6820,7 @@
         "Honest Failed Attempts And Cleanup",
         "Verification And Next Work"
       ],
-      "bytes": 8821,
+      "bytes": 8968,
       "extension": ".md"
     },
     {
@@ -6821,7 +6841,7 @@
         "Unverified Items",
         "Cost Ledger"
       ],
-      "bytes": 7935,
+      "bytes": 8071,
       "extension": ".md"
     },
     {
@@ -6843,7 +6863,7 @@
         "Baseline Integer-Key Execution Recovery And Guardrails",
         "Hosted Readback Before C1, Not A Current Dispatch"
       ],
-      "bytes": 17440,
+      "bytes": 17711,
       "extension": ".md"
     },
     {
@@ -6856,7 +6876,7 @@
         "Rendered Drafting Gate Type RCA",
         "Verification"
       ],
-      "bytes": 3035,
+      "bytes": 3085,
       "extension": ".md"
     },
     {
@@ -6897,7 +6917,7 @@
         "Site Validation Dependency Tasks - 2026-10-19",
         "Approved Dependency Sequencing - 2026-10-19"
       ],
-      "bytes": 109113,
+      "bytes": 110543,
       "extension": ".md"
     },
     {
@@ -6917,7 +6937,7 @@
         "DATABASE_URL must point to the isolated, migrated, owned local test database.",
         "Deliberate Boundary"
       ],
-      "bytes": 9673,
+      "bytes": 9829,
       "extension": ".md"
     },
     {
@@ -6932,7 +6952,7 @@
         "Retained RED And Owners",
         "Repair And Evidence Contract"
       ],
-      "bytes": 4981,
+      "bytes": 5062,
       "extension": ".md"
     },
     {
@@ -6973,7 +6993,7 @@
         "6. PUMP Evidence Gap Remains Explicit",
         "Main Versus Branch Role RCA Before New Tests - 2026-10-18"
       ],
-      "bytes": 78641,
+      "bytes": 79835,
       "extension": ".md"
     },
     {
@@ -6995,7 +7015,7 @@
         "Known Risks",
         "Unverified Items"
       ],
-      "bytes": 11791,
+      "bytes": 11958,
       "extension": ".md"
     },
     {
@@ -7015,7 +7035,7 @@
         "Exact Identity",
         "Review And Remaining Work"
       ],
-      "bytes": 6334,
+      "bytes": 6446,
       "extension": ".md"
     },
     {
@@ -7036,7 +7056,7 @@
         "Visual And Runtime Evidence",
         "Known Risks And Unverified Items"
       ],
-      "bytes": 9072,
+      "bytes": 9218,
       "extension": ".md"
     },
     {
@@ -7057,7 +7077,7 @@
         "Known Risks",
         "Unverified Items"
       ],
-      "bytes": 7487,
+      "bytes": 7611,
       "extension": ".md"
     },
     {
@@ -7080,7 +7100,7 @@
         "Known Risks",
         "Unverified Items"
       ],
-      "bytes": 25700,
+      "bytes": 26079,
       "extension": ".md"
     },
     {
@@ -7101,7 +7121,7 @@
         "Known Risks",
         "Unverified Items"
       ],
-      "bytes": 6153,
+      "bytes": 6258,
       "extension": ".md"
     },
     {
@@ -7123,7 +7143,7 @@
         "Visual And Runtime Evidence",
         "Known Risks And Unverified Items"
       ],
-      "bytes": 9178,
+      "bytes": 9326,
       "extension": ".md"
     },
     {
@@ -7144,7 +7164,7 @@
         "Known Risks",
         "Unverified Items"
       ],
-      "bytes": 9288,
+      "bytes": 9433,
       "extension": ".md"
     },
     {
@@ -7177,7 +7197,7 @@
         "Known Risks",
         "Unverified Items"
       ],
-      "bytes": 53667,
+      "bytes": 54451,
       "extension": ".md"
     },
     {
@@ -7196,7 +7216,7 @@
         "First Executed Repair / Current Scope",
         "Terminal Wire / Actual-CAD Checkpoint"
       ],
-      "bytes": 9868,
+      "bytes": 10021,
       "extension": ".md"
     },
     {
@@ -7218,7 +7238,7 @@
         "Final Context And Preservation Receipt",
         "Remaining Delivery Gates"
       ],
-      "bytes": 10817,
+      "bytes": 10986,
       "extension": ".md"
     },
     {
@@ -7239,7 +7259,7 @@
         "Independent Final-Cohort Readback",
         "Open Gates"
       ],
-      "bytes": 12252,
+      "bytes": 12447,
       "extension": ".md"
     },
     {
@@ -7261,7 +7281,7 @@
         "Known Risks",
         "Unverified Items"
       ],
-      "bytes": 9497,
+      "bytes": 9640,
       "extension": ".md"
     },
     {
@@ -7282,7 +7302,7 @@
         "Known Risks",
         "Unverified Items"
       ],
-      "bytes": 6269,
+      "bytes": 6375,
       "extension": ".md"
     },
     {
@@ -7300,7 +7320,7 @@
         "Exact Original Source Replay Result",
         "Native Exact Replay Checkpoint"
       ],
-      "bytes": 6489,
+      "bytes": 6592,
       "extension": ".md"
     },
     {
@@ -7319,7 +7339,7 @@
         "S2 Calculator Implementation / Actual API In Progress",
         "Actual API Terminal Result / Scope Correction"
       ],
-      "bytes": 13404,
+      "bytes": 13612,
       "extension": ".md"
     },
     {
@@ -7335,7 +7355,7 @@
         "Verification",
         "Cost, Cleanup And Next Action"
       ],
-      "bytes": 8079,
+      "bytes": 8198,
       "extension": ".md"
     },
     {
@@ -7352,7 +7372,7 @@
         "Approval-Binding Followup Before Oracle Repair",
         "Caller Regression Before Compatibility Repair"
       ],
-      "bytes": 8156,
+      "bytes": 8285,
       "extension": ".md"
     },
     {
@@ -7375,7 +7395,7 @@
         "Separate Existing BC10 Rendering Omission",
         "Final Scoped Execution / Throughput Still Open"
       ],
-      "bytes": 9995,
+      "bytes": 10151,
       "extension": ".md"
     },
     {
@@ -7396,7 +7416,7 @@
         "Known Risks",
         "Unverified Items"
       ],
-      "bytes": 7775,
+      "bytes": 7902,
       "extension": ".md"
     },
     {
@@ -7413,7 +7433,7 @@
         "Goal Subtasks / Acceptance",
         "Status"
       ],
-      "bytes": 5492,
+      "bytes": 5581,
       "extension": ".md"
     },
     {
@@ -7434,7 +7454,7 @@
         "Known Risks",
         "Unverified Items"
       ],
-      "bytes": 5095,
+      "bytes": 5174,
       "extension": ".md"
     },
     {
@@ -7455,7 +7475,7 @@
         "Known Risks",
         "Unverified Items"
       ],
-      "bytes": 6003,
+      "bytes": 6090,
       "extension": ".md"
     },
     {
@@ -7470,7 +7490,7 @@
         "Evidence And Ownership",
         "Repair Contract"
       ],
-      "bytes": 2727,
+      "bytes": 2775,
       "extension": ".md"
     },
     {
@@ -7493,7 +7513,7 @@
         "Known Risks",
         "Unverified Items"
       ],
-      "bytes": 11297,
+      "bytes": 11479,
       "extension": ".md"
     },
     {
@@ -7508,7 +7528,7 @@
         "Local RED / Repair Result",
         "Current Verification"
       ],
-      "bytes": 4001,
+      "bytes": 4065,
       "extension": ".md"
     },
     {
@@ -7527,7 +7547,7 @@
         "Artifacts And Hashes",
         "Cost And Closure Limits"
       ],
-      "bytes": 12382,
+      "bytes": 12563,
       "extension": ".md"
     },
     {
@@ -7545,7 +7565,7 @@
         "Actual Native Readback And Limits",
         "Exact Final Working Hashes"
       ],
-      "bytes": 7613,
+      "bytes": 7724,
       "extension": ".md"
     },
     {
@@ -7569,7 +7589,7 @@
         "CAD Quality Matrix Coverage",
         "Unverified Items And Delivery"
       ],
-      "bytes": 19946,
+      "bytes": 20225,
       "extension": ".md"
     },
     {
@@ -7591,7 +7611,7 @@
         "Next Source Repair And Known Risks",
         "Final Acceptance Coverage Check"
       ],
-      "bytes": 17660,
+      "bytes": 17913,
       "extension": ".md"
     },
     {
@@ -7604,7 +7624,7 @@
         "Section And Elevation Contributor Type RCA",
         "Completed Verification"
       ],
-      "bytes": 2479,
+      "bytes": 2519,
       "extension": ".md"
     },
     {
@@ -7621,7 +7641,7 @@
         "Exact Hashes",
         "Limits And Review"
       ],
-      "bytes": 4249,
+      "bytes": 4326,
       "extension": ".md"
     },
     {
@@ -7638,7 +7658,7 @@
         "Exact Hashes",
         "Review And Limits"
       ],
-      "bytes": 3694,
+      "bytes": 3761,
       "extension": ".md"
     },
     {
@@ -7655,7 +7675,7 @@
         "Working Code Binding",
         "Cost And Remaining Gates"
       ],
-      "bytes": 7774,
+      "bytes": 7888,
       "extension": ".md"
     },
     {
@@ -7675,7 +7695,7 @@
         "First Repair Check And Shared-Consumer Gap",
         "Current Evidence / Unverified Items"
       ],
-      "bytes": 11272,
+      "bytes": 11432,
       "extension": ".md"
     },
     {
@@ -7696,7 +7716,7 @@
         "Evidence Matrix And Verification Log",
         "Known Risks / Unverified Items"
       ],
-      "bytes": 15137,
+      "bytes": 15356,
       "extension": ".md"
     },
     {
@@ -7726,7 +7746,7 @@
         "Known Risks",
         "Unverified Items"
       ],
-      "bytes": 11862,
+      "bytes": 12041,
       "extension": ".md"
     },
     {
@@ -7749,7 +7769,7 @@
         "Known Risks And Next Dependencies",
         "Evidence Matrix / Verification Log"
       ],
-      "bytes": 15657,
+      "bytes": 15877,
       "extension": ".md"
     },
     {
@@ -7774,7 +7794,7 @@
         "Implementation Contract / Owner",
         "Acceptance Before Release"
       ],
-      "bytes": 25547,
+      "bytes": 25930,
       "extension": ".md"
     },
     {
@@ -7790,7 +7810,7 @@
         "NEW Actual PUMP PDF, Not Historical Recovery",
         "Next Gate And Exclusions"
       ],
-      "bytes": 8629,
+      "bytes": 8765,
       "extension": ".md"
     },
     {
@@ -7821,7 +7841,7 @@
         "Visual And Runtime Evidence",
         "Known Risks And Unverified Items"
       ],
-      "bytes": 55777,
+      "bytes": 56568,
       "extension": ".md"
     },
     {
@@ -7838,7 +7858,7 @@
         "Separate Sparse-Fixture Gap",
         "Cost And Review"
       ],
-      "bytes": 5890,
+      "bytes": 5984,
       "extension": ".md"
     },
     {
@@ -7859,7 +7879,7 @@
         "Known Risks",
         "Unverified Items"
       ],
-      "bytes": 6670,
+      "bytes": 6782,
       "extension": ".md"
     },
     {
@@ -7881,7 +7901,7 @@
         "Visual And Runtime Evidence",
         "Known Risks And Unverified Items"
       ],
-      "bytes": 11723,
+      "bytes": 11908,
       "extension": ".md"
     },
     {
@@ -7903,7 +7923,7 @@
         "Known Risks",
         "Unverified Items"
       ],
-      "bytes": 12039,
+      "bytes": 12207,
       "extension": ".md"
     },
     {
@@ -7927,7 +7947,7 @@
         "Local Evidence",
         "Final Regression / Handoff Checkpoint"
       ],
-      "bytes": 15254,
+      "bytes": 15478,
       "extension": ".md"
     },
     {
@@ -7939,7 +7959,7 @@
       "headings": [
         "Source Geometry Type And Missing Served-Level RCA"
       ],
-      "bytes": 4901,
+      "bytes": 4975,
       "extension": ".md"
     },
     {
@@ -7954,7 +7974,7 @@
         "Goal Subtasks And Acceptance",
         "Status"
       ],
-      "bytes": 4052,
+      "bytes": 4117,
       "extension": ".md"
     },
     {
@@ -7972,7 +7992,7 @@
         "Explicit Open Acceptance Tasks",
         "Final Local Evidence / Self Review"
       ],
-      "bytes": 12432,
+      "bytes": 12625,
       "extension": ".md"
     },
     {
@@ -7993,7 +8013,7 @@
         "Visual And Runtime Evidence",
         "Known Risks And Unverified Items"
       ],
-      "bytes": 9347,
+      "bytes": 9497,
       "extension": ".md"
     },
     {
@@ -8010,7 +8030,7 @@
         "Evidence Identity",
         "Delivery Disposition"
       ],
-      "bytes": 3128,
+      "bytes": 3180,
       "extension": ".md"
     },
     {
@@ -8048,7 +8068,7 @@
         "Independent Actual PDF Scale/Text Audit - 2026-10-23",
         "Current Adaptive Paper Regression Repair - 2026-10-23"
       ],
-      "bytes": 44468,
+      "bytes": 45103,
       "extension": ".md"
     },
     {
@@ -8068,7 +8088,7 @@
         "Self-Review Disposition",
         "Final Evidence Preservation"
       ],
-      "bytes": 13142,
+      "bytes": 13333,
       "extension": ".md"
     },
     {
@@ -8089,7 +8109,7 @@
         "Known Risks",
         "Unverified Items"
       ],
-      "bytes": 6678,
+      "bytes": 6778,
       "extension": ".md"
     },
     {
@@ -8110,7 +8130,7 @@
         "CAD Quality Matrix",
         "Risks, Cost And Next Work"
       ],
-      "bytes": 18162,
+      "bytes": 18408,
       "extension": ".md"
     },
     {
@@ -8133,7 +8153,7 @@
         "Known Risks",
         "Unverified Items"
       ],
-      "bytes": 23415,
+      "bytes": 23670,
       "extension": ".md"
     },
     {
@@ -8154,7 +8174,7 @@
         "CAD Quality Matrix",
         "Known Risks And Unverified Items"
       ],
-      "bytes": 15450,
+      "bytes": 15669,
       "extension": ".md"
     },
     {
@@ -8172,7 +8192,7 @@
         "Next Root Repair - Not Implemented Here",
         "Evidence Preservation / Final Handoff"
       ],
-      "bytes": 10915,
+      "bytes": 11082,
       "extension": ".md"
     },
     {
@@ -8193,7 +8213,7 @@
         "Known Risks",
         "Unverified Items"
       ],
-      "bytes": 6121,
+      "bytes": 6217,
       "extension": ".md"
     },
     {
@@ -8214,7 +8234,7 @@
         "Cost Ledger",
         "Open Work And Next Action"
       ],
-      "bytes": 13266,
+      "bytes": 13455,
       "extension": ".md"
     },
     {
@@ -8227,7 +8247,7 @@
         "Stair Surface Source Type RCA",
         "Completed Checkpoint"
       ],
-      "bytes": 2876,
+      "bytes": 2924,
       "extension": ".md"
     },
     {
@@ -8250,7 +8270,7 @@
         "Known Risks",
         "Unverified Items And Next Action"
       ],
-      "bytes": 17077,
+      "bytes": 17315,
       "extension": ".md"
     },
     {
@@ -8271,7 +8291,7 @@
         "Known Risks",
         "Unverified Items"
       ],
-      "bytes": 6652,
+      "bytes": 6762,
       "extension": ".md"
     },
     {
@@ -8288,7 +8308,7 @@
         "Implementation Checkpoint",
         "Final Preservation Receipt"
       ],
-      "bytes": 7366,
+      "bytes": 7480,
       "extension": ".md"
     },
     {
@@ -8310,7 +8330,7 @@
         "Known Risks",
         "Unverified Items"
       ],
-      "bytes": 7642,
+      "bytes": 7750,
       "extension": ".md"
     },
     {
@@ -8329,7 +8349,7 @@
         "Executed RED And Independent Audit",
         "Verification / Unverified Items"
       ],
-      "bytes": 13790,
+      "bytes": 13998,
       "extension": ".md"
     },
     {
@@ -8340,6 +8360,7 @@
       "group": "outputs",
       "headings": [
         "SCAFFOLD · Handoff สำหรับผู้ทบทวนแผน Refactor",
+        "#151 · DONE · GitHub Actions on main · 2026-12-21 ICT",
         "BLOCKED · RF05 #131 C038 + #138 · 2026-12-17 22:41 ICT",
         "History · RF05 before push · 2026-12-17 19:54 ICT",
         "RF04 #130 · C032 IN PROGRESS · 2026-12-14 23:16 ICT",
@@ -8367,10 +8388,9 @@
         "2026-12-14 02:19:18 ICT · W2-01 #119 · ตรวจในเครื่องผ่าน รอปิด Ticket",
         "2026-12-14 02:04:47 ICT · W2-01 #119 · กำลังตรวจในเครื่อง",
         "2026-12-14 00:32 ICT · W1-07 #118 ผ่านระดับซอฟต์แวร์ในเครื่อง · ถัดไป W2-01 #119",
-        "หลักฐานตรวจซ้ำสำหรับ QA-HARD13 revision4",
-        "รับช่วงล่าสุด · 2026-12-13 23:24 ICT · main · W1-05 #117 DONE · ถัดไป [W1-07 #118](https://github.com/Pruek-Sang/scaffold/issues/118)"
+        "หลักฐานตรวจซ้ำสำหรับ QA-HARD13 revision4"
       ],
-      "bytes": 278254,
+      "bytes": 279302,
       "extension": ".md"
     },
     {
@@ -8391,7 +8411,7 @@
         "ขอบเขตมาตรฐาน",
         "5. เกณฑ์ตรวจซ้ำเพื่อปิดงาน"
       ],
-      "bytes": 20032,
+      "bytes": 20124,
       "extension": ".md"
     },
     {
@@ -8412,7 +8432,7 @@
         "Known Risks",
         "Unverified Items"
       ],
-      "bytes": 11923,
+      "bytes": 12109,
       "extension": ".md"
     },
     {
@@ -8431,7 +8451,7 @@
         "Current Required Run",
         "Historical Baseline Repair Instructions"
       ],
-      "bytes": 6926,
+      "bytes": 7045,
       "extension": ".md"
     },
     {
@@ -8450,7 +8470,7 @@
         "Red-First Acceptance Tasks",
         "Read-Only Upstream Validation During Current Full Freeze"
       ],
-      "bytes": 17481,
+      "bytes": 17748,
       "extension": ".md"
     },
     {
@@ -8472,7 +8492,7 @@
         "Known Risks",
         "Unverified Items"
       ],
-      "bytes": 10246,
+      "bytes": 10380,
       "extension": ".md"
     },
     {
@@ -8519,7 +8539,7 @@
         "Unverified Items",
         "Publication Checkpoint"
       ],
-      "bytes": 7600,
+      "bytes": 7738,
       "extension": ".md"
     },
     {
@@ -8543,7 +8563,7 @@
         "Cost Ledger",
         "Known Risks And Unverified Items"
       ],
-      "bytes": 9564,
+      "bytes": 9719,
       "extension": ".md"
     },
     {
@@ -8560,7 +8580,7 @@
         "สิทธิ์การส่งมอบและขอบเขตการใช้งาน",
         "สถานะภายนอกแยกตามรุ่น"
       ],
-      "bytes": 15380,
+      "bytes": 15471,
       "extension": ".md"
     },
     {
@@ -8589,7 +8609,7 @@
         "Changed Files And Verification",
         "Known Risks And Unverified Items"
       ],
-      "bytes": 19804,
+      "bytes": 20099,
       "extension": ".md"
     },
     {
@@ -8611,7 +8631,7 @@
         "Unverified Items",
         "Follow-up — declared bearing contact interaction"
       ],
-      "bytes": 12379,
+      "bytes": 12572,
       "extension": ".md"
     },
     {
@@ -8639,7 +8659,7 @@
         "Known Risks",
         "Unverified Items"
       ],
-      "bytes": 9177,
+      "bytes": 9321,
       "extension": ".md"
     },
     {
@@ -8662,7 +8682,7 @@
         "Known Risks",
         "Unverified Items"
       ],
-      "bytes": 14131,
+      "bytes": 14347,
       "extension": ".md"
     },
     {
@@ -8683,7 +8703,7 @@
         "Known Risks",
         "Unverified Items"
       ],
-      "bytes": 8814,
+      "bytes": 8961,
       "extension": ".md"
     },
     {
@@ -8713,7 +8733,7 @@
         "Known Risks",
         "Unverified Items"
       ],
-      "bytes": 18152,
+      "bytes": 18450,
       "extension": ".md"
     },
     {
@@ -8731,7 +8751,7 @@
         "Remaining Gates",
         "Context Receipt"
       ],
-      "bytes": 9635,
+      "bytes": 9786,
       "extension": ".md"
     },
     {
@@ -8751,7 +8771,7 @@
         "Native Result - 2026-10-26",
         "Native Visual Finding: Rotated Dimension Text"
       ],
-      "bytes": 7497,
+      "bytes": 7621,
       "extension": ".md"
     },
     {
@@ -8772,7 +8792,7 @@
         "Full Registered CAD Baseline Exposes Paper Regression",
         "Final-Ink Root Refined By Captured Geometry Before Implementation"
       ],
-      "bytes": 17517,
+      "bytes": 17807,
       "extension": ".md"
     },
     {
@@ -8795,7 +8815,7 @@
         "Unverified Items",
         "Execution Continuation"
       ],
-      "bytes": 10603,
+      "bytes": 10781,
       "extension": ".md"
     },
     {
@@ -8816,7 +8836,65 @@
         "Known Risks",
         "Unverified Items"
       ],
-      "bytes": 6093,
+      "bytes": 6195,
+      "extension": ".md"
+    },
+    {
+      "id": "doc_src_docs_outputs_pr157_cad_root_causes_20261220_md",
+      "kind": "document",
+      "label": "BLOCKED · MUJI และ HIP · สาเหตุที่ยังปิดแบบไม่ได้",
+      "path": "src/docs/outputs/PR157_CAD_ROOT_CAUSES_20261220.md",
+      "group": "outputs",
+      "headings": [
+        "BLOCKED · MUJI และ HIP · สาเหตุที่ยังปิดแบบไม่ได้",
+        "ข้อสรุป",
+        "หัวข้อที่ต้องดำเนินการและผลแก้",
+        "01 · แปหลังคา · ทั้งคู่ · เร่งแก้",
+        "02 · ทางถ่ายแรงหลังคา · ทั้งคู่ · เร่งแก้",
+        "03 · ฝ้ากับคาน · HIP · เร่งแก้",
+        "04 · LP-1 กับประตู · HIP · เร่งแก้",
+        "05 · ช่องรถและบันได · HIP · เร่งแก้",
+        "06 · ลม จุดยึดและน้ำฝน · ทั้งคู่ · ต้องยืนยัน",
+        "07 · ดิน ถนน และสาธารณูปโภค · ทั้งคู่ · ต้องยืนยัน",
+        "08 · ปั๊มน้ำ · ทั้งคู่ · ต้องยืนยัน",
+        "09 · ท่อและสุขภัณฑ์ · ทั้งคู่ · ต้องยืนยัน",
+        "10 · ไฟแสงสว่างและสาย · ทั้งคู่ · ต้องยืนยัน",
+        "11 · เชิงชาย ฝ้าชายคา และวงกบ · ทั้งคู่ · ต้องยืนยัน",
+        "12 · BOQ · ทั้งคู่ · ต้องยืนยัน",
+        "13 · ระดับโคม · MUJI · เร่งแก้",
+        "14 · ฝ้า ช่องเปิด และระดับโคม · HIP · แก้และตรวจแล้ว",
+        "15 · วงจรบันได C-13 · HIP · เร่งแก้",
+        "16 · โคม สวิตช์ และเต้ารับ · ทั้งคู่ · เร่งแก้",
+        "17 · ถังเก็บน้ำสำรอง · ทั้งคู่ · เร่งแก้",
+        "18 · ตู้เมนคนละสเปกใช้ราคาเดียว · ทั้งคู่ · ต้องยืนยัน",
+        "19 · วัสดุปูพื้นใช้ราคาเดียวทุกพื้นที่ · ทั้งคู่ · ต้องยืนยัน",
+        "20 · เครื่องปรับอากาศและโหลดไฟ · ทั้งคู่ · ต้องยืนยัน",
+        "การตรวจย้อนกลับ"
+      ],
+      "bytes": 43806,
+      "extension": ".md"
+    },
+    {
+      "id": "doc_src_docs_outputs_pr157_non3d_handoff_20261220_md",
+      "kind": "document",
+      "label": "MUJI และ HIP · ส่งต่องาน 21 ธ.ค. 2569",
+      "path": "src/docs/outputs/PR157_NON3D_HANDOFF_20261220.md",
+      "group": "outputs",
+      "headings": [
+        "MUJI และ HIP · ส่งต่องาน 21 ธ.ค. 2569",
+        "ผลตรวจ 2026-12-21 ICT และสาขาที่ใช้งาน",
+        "งานรอบรวม #159",
+        "ประวัติการตรวจระหว่างพัฒนา",
+        "อ่านไฟล์จาก Actions ที่ b6288636",
+        "#151 · ตรวจโครงสร้างแยกรอบ",
+        "หลักฐาน 12 ชุดของ #151",
+        "#154 และ #153 ที่กำลังตรวจ",
+        "งานถัดไปและเงื่อนไขปิด",
+        "หลักฐานเดิม ณ 20 ธ.ค. 2569",
+        "สิ่งที่ตรวจเพิ่ม",
+        "ลำดับรับช่วงและตรวจซ้ำ"
+      ],
+      "bytes": 27332,
       "extension": ".md"
     },
     {
@@ -8834,7 +8912,7 @@
         "Maintenance Verification",
         "Preserved Product Work And Acceptance Limits"
       ],
-      "bytes": 7100,
+      "bytes": 7218,
       "extension": ".md"
     },
     {
@@ -8851,7 +8929,7 @@
         "LP-1 and priced extract",
         "Reproduction and limits"
       ],
-      "bytes": 5148,
+      "bytes": 5198,
       "extension": ".md"
     },
     {
@@ -8868,7 +8946,7 @@
         "ข้อมูลที่ขาดก่อนใช้โปรไฟล์ร่าง และหลักฐานที่ยังต้องยืนยันก่อนติดตั้ง",
         "ตรวจสอบย้อนกลับ"
       ],
-      "bytes": 10521,
+      "bytes": 10594,
       "extension": ".md"
     },
     {
@@ -8889,7 +8967,7 @@
         "2.2 โครงสร้างและราคา",
         "3. ที่มาของรายการ"
       ],
-      "bytes": 13269,
+      "bytes": 13423,
       "extension": ".md"
     },
     {
@@ -8916,7 +8994,7 @@
         "Verification and next checks",
         "Follow-up • 00:55 ICT"
       ],
-      "bytes": 25392,
+      "bytes": 25558,
       "extension": ".md"
     },
     {
@@ -8933,7 +9011,7 @@
         "ภาพก่อนแก้และทางเลือกที่ยังไม่อนุมัติ",
         "ผลตรวจและรายการส่งต่อ"
       ],
-      "bytes": 21419,
+      "bytes": 21488,
       "extension": ".md"
     },
     {
@@ -8948,7 +9026,7 @@
         "การแก้ยอดต่างเมื่อกลับผัง",
         "หลักฐานและข้อจำกัด"
       ],
-      "bytes": 7770,
+      "bytes": 7805,
       "extension": ".md"
     },
     {
@@ -9006,7 +9084,7 @@
         "หลักฐานป้องกัน Regression",
         "วิธีตรวจซ้ำเมื่อแก้ส่วนที่เกี่ยวข้อง"
       ],
-      "bytes": 45864,
+      "bytes": 46088,
       "extension": ".md"
     },
     {
@@ -9026,7 +9104,7 @@
         "หลักฐานที่ต้องเก็บก่อนเปิดใช้งานแต่ละแบบ",
         "หลักฐานในเครื่องและวิธีทำซ้ำ"
       ],
-      "bytes": 27843,
+      "bytes": 27942,
       "extension": ".md"
     },
     {
@@ -9055,7 +9133,7 @@
         "Visual And Runtime Evidence",
         "Known Risks And Unverified Items"
       ],
-      "bytes": 47897,
+      "bytes": 48045,
       "extension": ".md"
     },
     {
@@ -9093,7 +9171,7 @@
         "Web และ Lapin",
         "Cloud Build และการตรวจซ้ำ"
       ],
-      "bytes": 24659,
+      "bytes": 24816,
       "extension": ".md"
     },
     {
@@ -9134,7 +9212,7 @@
         "RF00.11 · ตัดสินความพร้อมก่อนเริ่มย้ายโค้ด",
         "RF01 · เก็บงานเดิมและแยกส่วนที่รับผิดชอบ"
       ],
-      "bytes": 225737,
+      "bytes": 227195,
       "extension": ".md"
     },
     {
@@ -9147,7 +9225,7 @@
         "RF01.01–04 · #127 · 2026-12-14",
         "คิวถัดไป"
       ],
-      "bytes": 4088,
+      "bytes": 4114,
       "extension": ".md"
     },
     {
@@ -9165,7 +9243,7 @@
         "รายชื่อเคสที่ยังไม่ผ่าน",
         "ส่งต่อ #128 RF02.01"
       ],
-      "bytes": 16265,
+      "bytes": 16351,
       "extension": ".md"
     },
     {
@@ -9184,7 +9262,7 @@
         "จุดที่แก้จากผลทดสอบ",
         "ส่งต่อ"
       ],
-      "bytes": 14165,
+      "bytes": 14240,
       "extension": ".md"
     },
     {
@@ -9202,7 +9280,7 @@
         "ค่าใช้จ่ายและการตรวจทุก Push",
         "รับช่วง"
       ],
-      "bytes": 10396,
+      "bytes": 10449,
       "extension": ".md"
     },
     {
@@ -9231,7 +9309,7 @@
         "5.3 เกณฑ์ตรวจรับ 3D Viewer (ข้อ 10 — Lapin Desktop)",
         "6. ชุดข้อมูลโครงสร้าง JSON พร้อมนำเข้า Database / Program Defaults"
       ],
-      "bytes": 61731,
+      "bytes": 62094,
       "extension": ".md"
     },
     {
@@ -9350,7 +9428,7 @@
         "Fail-Closed Identity",
         "Activation Boundary"
       ],
-      "bytes": 4687,
+      "bytes": 4768,
       "extension": ".md"
     },
     {
@@ -9385,7 +9463,7 @@
         "Useful Follow-Up And Adoption Boundary",
         "Future LOD350 Work"
       ],
-      "bytes": 3608,
+      "bytes": 3652,
       "extension": ".md"
     },
     {
@@ -9438,7 +9516,7 @@
         "Placement And Activation Rules",
         "Useful Entry Points"
       ],
-      "bytes": 8999,
+      "bytes": 9108,
       "extension": ".md"
     },
     {
@@ -9834,7 +9912,7 @@
         "3.4 Septic",
         "3.5 Storage & Pump"
       ],
-      "bytes": 86114,
+      "bytes": 86138,
       "extension": ".md"
     },
     {
@@ -9923,7 +10001,7 @@
         "7. หน้า Connect ยังมีเครื่องมือเอกสารอีก 24 รายการ",
         "8. ลำดับนำไปทำและหลักฐานรับงานในอนาคต"
       ],
-      "bytes": 57276,
+      "bytes": 57401,
       "extension": ".md"
     },
     {
@@ -11905,7 +11983,7 @@
         "For every house ZIP processed by post-deploy CD, run these checks.",
         "Emit per-check pass/fail into verdict.json (Test Contract v2 §5.11)."
       ],
-      "bytes": 56654,
+      "bytes": 56660,
       "extension": ".md"
     },
     {
@@ -12176,7 +12254,7 @@
         "12. Self-Audit",
         "13. Review Guidance"
       ],
-      "bytes": 13674,
+      "bytes": 13683,
       "extension": ".md"
     },
     {
@@ -12255,7 +12333,7 @@
         "Reviewer Focus",
         "Non-Goals"
       ],
-      "bytes": 9089,
+      "bytes": 9129,
       "extension": ".md"
     },
     {
@@ -12267,7 +12345,7 @@
       "headings": [
         "BLOCKED · CP0 ยังไม่ผ่านการตรวจรับ"
       ],
-      "bytes": 6592,
+      "bytes": 6621,
       "extension": ".md"
     },
     {
@@ -12281,16 +12359,14 @@
         "Task Identity",
         "Authority References",
         "Acceptance Contract",
-        "Changed Files",
+        "Changed Files (Cumulative `b95c8e4e..2bb8b429`, 6 files, +476 / -24 lines)",
         "Evidence Matrix",
-        "Verification Log",
+        "Verification Log (CircleCI Hosted on `2bb8b429a9ce6b4d3e53b3ce036f02b66e2af08b`)",
         "Visual And Runtime Evidence",
         "Live Acceptance Evidence",
-        "Known Risks",
-        "Unverified Items",
-        "ส่งเข้าตรวจ"
+        "Known Risks & Unverified Items"
       ],
-      "bytes": 7332,
+      "bytes": 11791,
       "extension": ".md"
     },
     {
@@ -12309,7 +12385,7 @@
         "3. ตามต้นเหตุจากผังไปยังระบบและปริมาณ",
         "Walkthrough ที่ส่งให้ผู้ตรวจ"
       ],
-      "bytes": 19245,
+      "bytes": 19426,
       "extension": ".md"
     },
     {
@@ -12332,7 +12408,7 @@
         "แบบที่จะเพิ่มหรือขยาย",
         "5. ลำดับปิดงานและเกณฑ์ทดสอบ"
       ],
-      "bytes": 27559,
+      "bytes": 27772,
       "extension": ".md"
     },
     {
@@ -12352,7 +12428,7 @@
         "งานที่เลื่อนไปเฟสถัดไป",
         "คำถามที่ยังเปิดอยู่"
       ],
-      "bytes": 24055,
+      "bytes": 24157,
       "extension": ".md"
     },
     {
@@ -12368,7 +12444,7 @@
         "3. ผู้รับผิดชอบ CI ใช้ขั้นตอนนี้เมื่อได้รับมอบหมาย",
         "4. หลักฐานที่ต้องเปิดดูจริง"
       ],
-      "bytes": 14146,
+      "bytes": 14199,
       "extension": ".md"
     },
     {
@@ -12379,6 +12455,8 @@
       "group": "rf05",
       "headings": [
         "SCAFFOLD — Agent Constitution",
+        "#151 · DONE · GitHub Actions on main · 2026-12-21 ICT",
+        "Active CI policy · 2026-12-18 ICT · GitHub Actions",
         "PASS · 2026-12-17 ICT · #136 Lean and #137 CircleCI DONE",
         "Owner update · 17 December 2026 · documents, 2D and 3D",
         "#137 DONE · 2026-12-17 ICT · Supersedes older local test instructions",
@@ -12405,21 +12483,19 @@
         "Current Hosted / Native CAD Checkpoint - 2026-10-27",
         "Current Crop Metadata Closure / Frozen Native39 / API Runtime OPEN - 2026-10-27",
         "Previous E201-Z01 Admission / Frozen Export Checkpoint - 2026-10-26",
-        "Previous Sanitary Placement / Electrical API Rail FAIL - 2026-10-26",
-        "Previous Sanitary Spatial Failure - 2026-10-26",
-        "Previous Wet-Room Detail Dimensions - 2026-10-25"
+        "Previous Sanitary Placement / Electrical API Rail FAIL - 2026-10-26"
       ],
-      "bytes": 211100,
+      "bytes": 212988,
       "extension": ".md"
     },
     {
       "id": "doc_scaffold_circleci_regression_handoff_md",
       "kind": "document",
-      "label": "SCAFFOLD · การตรวจ Regression และส่งต่องาน CircleCI",
+      "label": "SCAFFOLD · บันทึกย้อนหลัง CircleCI",
       "path": "SCAFFOLD_CIRCLECI_REGRESSION_HANDOFF.md",
       "group": "rf05",
       "headings": [
-        "SCAFFOLD · การตรวจ Regression และส่งต่องาน CircleCI",
+        "SCAFFOLD · บันทึกย้อนหลัง CircleCI",
         "Owner scope · 17 December 2026 · replaces prior DXF acceptance requirements",
         "#137 · CircleCI เท่านั้น · 17 ธ.ค. 2569 · IN PROGRESS",
         "อ่าน CircleCI จาก PowerShell โดยไม่ต้องต่อแท็บ Chrome",
@@ -12437,7 +12513,7 @@
         "วิธีปิด Ticket ครั้งถัดไป",
         "ขอบเขตของหลักฐาน"
       ],
-      "bytes": 26851,
+      "bytes": 27222,
       "extension": ".md"
     },
     {
@@ -12447,7 +12523,7 @@
       "path": "src/docs/outputs/ACTIVE_RELAY_BOARD.json",
       "group": "rf05",
       "headings": [],
-      "bytes": 170842,
+      "bytes": 195549,
       "extension": ".json"
     },
     {
@@ -13262,6 +13338,11 @@
     {
       "source": "group_outputs",
       "target": "doc_src_docs_outputs_muji_relay_review_guide_md",
+      "relation": "contains"
+    },
+    {
+      "source": "group_outputs",
+      "target": "doc_src_docs_outputs_muji_relay_ticket_closeout_md",
       "relation": "contains"
     },
     {
@@ -14717,6 +14798,16 @@
     {
       "source": "group_outputs",
       "target": "doc_src_docs_outputs_phase28i_wire_minimum_review_packet_20261020_md",
+      "relation": "contains"
+    },
+    {
+      "source": "group_outputs",
+      "target": "doc_src_docs_outputs_pr157_cad_root_causes_20261220_md",
+      "relation": "contains"
+    },
+    {
+      "source": "group_outputs",
+      "target": "doc_src_docs_outputs_pr157_non3d_handoff_20261220_md",
       "relation": "contains"
     },
     {
@@ -20896,12 +20987,12 @@
     },
     {
       "source": "doc_src_docs_outputs_active_relay_board_md",
-      "target": "doc_src_docs_outputs_muji_relay_prompt_cp0_md",
+      "target": "doc_src_docs_outputs_muji_relay_review_guide_md",
       "relation": "references"
     },
     {
       "source": "doc_src_docs_outputs_active_relay_board_md",
-      "target": "doc_src_docs_outputs_muji_relay_review_guide_md",
+      "target": "doc_src_docs_outputs_muji_relay_ticket_closeout_md",
       "relation": "references"
     },
     {
@@ -20922,6 +21013,16 @@
     {
       "source": "doc_src_docs_outputs_active_relay_board_md",
       "target": "doc_src_docs_outputs_phase28i_w4_01_walkthrough_20261214_md",
+      "relation": "references"
+    },
+    {
+      "source": "doc_src_docs_outputs_active_relay_board_md",
+      "target": "doc_src_docs_outputs_pr157_cad_root_causes_20261220_md",
+      "relation": "references"
+    },
+    {
+      "source": "doc_src_docs_outputs_active_relay_board_md",
+      "target": "doc_src_docs_outputs_pr157_non3d_handoff_20261220_md",
       "relation": "references"
     },
     {
@@ -20982,16 +21083,6 @@
     {
       "source": "doc_src_docs_outputs_active_relay_board_md",
       "target": "doc_src_docs_outputs_scaffold_thai_regional_defaults_and_midrange_prices_2026_md",
-      "relation": "references"
-    },
-    {
-      "source": "doc_src_docs_outputs_active_relay_board_md",
-      "target": "doc_planning_phases_28_engineer_ready_cad_cross_artifact_muji_relay_cp0_acceptance_contract_md",
-      "relation": "references"
-    },
-    {
-      "source": "doc_src_docs_outputs_active_relay_board_md",
-      "target": "doc_planning_phases_28_engineer_ready_cad_cross_artifact_muji_relay_cp0_baseline_review_md",
       "relation": "references"
     },
     {
@@ -21306,11 +21397,6 @@
     },
     {
       "source": "doc_src_docs_outputs_muji_relay_handoff_md",
-      "target": "topic_validation",
-      "relation": "mentions"
-    },
-    {
-      "source": "doc_src_docs_outputs_muji_relay_handoff_md",
       "target": "topic_live_test",
       "relation": "mentions"
     },
@@ -21346,37 +21432,12 @@
     },
     {
       "source": "doc_src_docs_outputs_muji_relay_handoff_md",
-      "target": "doc_src_docs_outputs_muji_relay_prompt_cp0_md",
-      "relation": "references"
-    },
-    {
-      "source": "doc_src_docs_outputs_muji_relay_handoff_md",
       "target": "doc_src_docs_outputs_muji_relay_review_guide_md",
       "relation": "references"
     },
     {
       "source": "doc_src_docs_outputs_muji_relay_handoff_md",
       "target": "doc_planning_phases_28_engineer_ready_cad_cross_artifact_muji_relay_cp0_r01_review_packet_md",
-      "relation": "references"
-    },
-    {
-      "source": "doc_src_docs_outputs_muji_relay_handoff_md",
-      "target": "doc_planning_phases_28_engineer_ready_cad_cross_artifact_muji_relay_cp0_acceptance_contract_md",
-      "relation": "references"
-    },
-    {
-      "source": "doc_src_docs_outputs_muji_relay_handoff_md",
-      "target": "doc_planning_phases_28_engineer_ready_cad_cross_artifact_muji_relay_cp0_baseline_review_md",
-      "relation": "references"
-    },
-    {
-      "source": "doc_src_docs_outputs_muji_relay_handoff_md",
-      "target": "doc_00_start_here_rf05_md",
-      "relation": "references"
-    },
-    {
-      "source": "doc_src_docs_outputs_muji_relay_handoff_md",
-      "target": "doc_agents_md",
       "relation": "references"
     },
     {
@@ -21462,6 +21523,16 @@
     {
       "source": "doc_src_docs_outputs_muji_relay_implement_plan_md",
       "target": "doc_src_docs_outputs_muji_relay_review_guide_md",
+      "relation": "references"
+    },
+    {
+      "source": "doc_src_docs_outputs_muji_relay_implement_plan_md",
+      "target": "doc_src_docs_outputs_muji_relay_ticket_closeout_md",
+      "relation": "references"
+    },
+    {
+      "source": "doc_src_docs_outputs_muji_relay_implement_plan_md",
+      "target": "doc_planning_phases_28_engineer_ready_cad_cross_artifact_muji_relay_cp0_r01_review_packet_md",
       "relation": "references"
     },
     {
@@ -21667,6 +21738,81 @@
     {
       "source": "doc_src_docs_outputs_muji_relay_review_guide_md",
       "target": "doc_src_docs_outputs_active_relay_board_json",
+      "relation": "references"
+    },
+    {
+      "source": "doc_src_docs_outputs_muji_relay_ticket_closeout_md",
+      "target": "topic_geometry",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_muji_relay_ticket_closeout_md",
+      "target": "topic_documents",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_muji_relay_ticket_closeout_md",
+      "target": "topic_validation",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_muji_relay_ticket_closeout_md",
+      "target": "topic_live_test",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_muji_relay_ticket_closeout_md",
+      "target": "topic_frontend",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_muji_relay_ticket_closeout_md",
+      "target": "topic_storage",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_muji_relay_ticket_closeout_md",
+      "target": "topic_failure",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_muji_relay_ticket_closeout_md",
+      "target": "doc_src_docs_outputs_active_relay_board_md",
+      "relation": "references"
+    },
+    {
+      "source": "doc_src_docs_outputs_muji_relay_ticket_closeout_md",
+      "target": "doc_src_docs_outputs_muji_relay_boq_price_trace_md",
+      "relation": "references"
+    },
+    {
+      "source": "doc_src_docs_outputs_muji_relay_ticket_closeout_md",
+      "target": "doc_src_docs_outputs_muji_relay_cp5_cp5_price_review_md",
+      "relation": "references"
+    },
+    {
+      "source": "doc_src_docs_outputs_muji_relay_ticket_closeout_md",
+      "target": "doc_src_docs_outputs_muji_relay_handoff_md",
+      "relation": "references"
+    },
+    {
+      "source": "doc_src_docs_outputs_muji_relay_ticket_closeout_md",
+      "target": "doc_src_docs_outputs_muji_relay_implement_plan_md",
+      "relation": "references"
+    },
+    {
+      "source": "doc_src_docs_outputs_muji_relay_ticket_closeout_md",
+      "target": "doc_src_docs_outputs_muji_relay_review_guide_md",
+      "relation": "references"
+    },
+    {
+      "source": "doc_src_docs_outputs_muji_relay_ticket_closeout_md",
+      "target": "doc_planning_phases_28_engineer_ready_cad_cross_artifact_muji_relay_cp0_r01_review_packet_md",
+      "relation": "references"
+    },
+    {
+      "source": "doc_src_docs_outputs_muji_relay_ticket_closeout_md",
+      "target": "doc_scaffold_circleci_regression_handoff_md",
       "relation": "references"
     },
     {
@@ -40422,6 +40568,76 @@
     {
       "source": "doc_src_docs_outputs_phase28i_wire_minimum_review_packet_20261020_md",
       "target": "doc_src_docs_outputs_phase28i_routed_wire_minimum_rca_20261020_md",
+      "relation": "references"
+    },
+    {
+      "source": "doc_src_docs_outputs_pr157_cad_root_causes_20261220_md",
+      "target": "topic_bim_model",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_pr157_cad_root_causes_20261220_md",
+      "target": "topic_geometry",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_pr157_cad_root_causes_20261220_md",
+      "target": "topic_documents",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_pr157_cad_root_causes_20261220_md",
+      "target": "topic_validation",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_pr157_cad_root_causes_20261220_md",
+      "target": "topic_frontend",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_pr157_cad_root_causes_20261220_md",
+      "target": "doc_src_docs_outputs_pr157_non3d_handoff_20261220_md",
+      "relation": "references"
+    },
+    {
+      "source": "doc_src_docs_outputs_pr157_non3d_handoff_20261220_md",
+      "target": "topic_geometry",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_pr157_non3d_handoff_20261220_md",
+      "target": "topic_documents",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_pr157_non3d_handoff_20261220_md",
+      "target": "topic_live_test",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_pr157_non3d_handoff_20261220_md",
+      "target": "topic_frontend",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_pr157_non3d_handoff_20261220_md",
+      "target": "topic_storage",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_src_docs_outputs_pr157_non3d_handoff_20261220_md",
+      "target": "doc_src_docs_outputs_active_relay_board_md",
+      "relation": "references"
+    },
+    {
+      "source": "doc_src_docs_outputs_pr157_non3d_handoff_20261220_md",
+      "target": "doc_src_docs_outputs_pr157_cad_root_causes_20261220_md",
+      "relation": "references"
+    },
+    {
+      "source": "doc_src_docs_outputs_pr157_non3d_handoff_20261220_md",
+      "target": "doc_agents_md",
       "relation": "references"
     },
     {
@@ -47566,6 +47782,21 @@
     },
     {
       "source": "doc_planning_phases_28_engineer_ready_cad_cross_artifact_muji_relay_cp0_r01_review_packet_md",
+      "target": "topic_bim_model",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_planning_phases_28_engineer_ready_cad_cross_artifact_muji_relay_cp0_r01_review_packet_md",
+      "target": "topic_geometry",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_planning_phases_28_engineer_ready_cad_cross_artifact_muji_relay_cp0_r01_review_packet_md",
+      "target": "topic_documents",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_planning_phases_28_engineer_ready_cad_cross_artifact_muji_relay_cp0_r01_review_packet_md",
       "target": "topic_validation",
       "relation": "mentions"
     },
@@ -47586,37 +47817,22 @@
     },
     {
       "source": "doc_planning_phases_28_engineer_ready_cad_cross_artifact_muji_relay_cp0_r01_review_packet_md",
+      "target": "topic_realtime",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_planning_phases_28_engineer_ready_cad_cross_artifact_muji_relay_cp0_r01_review_packet_md",
+      "target": "topic_failure",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_planning_phases_28_engineer_ready_cad_cross_artifact_muji_relay_cp0_r01_review_packet_md",
       "target": "topic_security",
       "relation": "mentions"
     },
     {
       "source": "doc_planning_phases_28_engineer_ready_cad_cross_artifact_muji_relay_cp0_r01_review_packet_md",
-      "target": "doc_src_docs_50_llm_wiki_agent_context_receipt_contract_md",
-      "relation": "references"
-    },
-    {
-      "source": "doc_planning_phases_28_engineer_ready_cad_cross_artifact_muji_relay_cp0_r01_review_packet_md",
-      "target": "doc_src_docs_governance_constitution_md",
-      "relation": "references"
-    },
-    {
-      "source": "doc_planning_phases_28_engineer_ready_cad_cross_artifact_muji_relay_cp0_r01_review_packet_md",
-      "target": "doc_src_docs_governance_review_packet_contract_md",
-      "relation": "references"
-    },
-    {
-      "source": "doc_planning_phases_28_engineer_ready_cad_cross_artifact_muji_relay_cp0_r01_review_packet_md",
-      "target": "doc_src_docs_governance_skill_md",
-      "relation": "references"
-    },
-    {
-      "source": "doc_planning_phases_28_engineer_ready_cad_cross_artifact_muji_relay_cp0_r01_review_packet_md",
       "target": "doc_src_docs_outputs_active_relay_board_md",
-      "relation": "references"
-    },
-    {
-      "source": "doc_planning_phases_28_engineer_ready_cad_cross_artifact_muji_relay_cp0_r01_review_packet_md",
-      "target": "doc_src_docs_outputs_muji_relay_handoff_md",
       "relation": "references"
     },
     {
@@ -47681,6 +47897,11 @@
     },
     {
       "source": "doc_00_start_here_rf05_md",
+      "target": "topic_storage",
+      "relation": "mentions"
+    },
+    {
+      "source": "doc_00_start_here_rf05_md",
       "target": "topic_realtime",
       "relation": "mentions"
     },
@@ -47697,11 +47918,6 @@
     {
       "source": "doc_00_start_here_rf05_md",
       "target": "doc_src_docs_outputs_muji_relay_implement_plan_md",
-      "relation": "references"
-    },
-    {
-      "source": "doc_00_start_here_rf05_md",
-      "target": "doc_src_docs_outputs_muji_relay_prompt_cp0_md",
       "relation": "references"
     },
     {

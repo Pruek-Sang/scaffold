@@ -50,28 +50,45 @@ def profile() -> dict[str, Any]:
     }
 
 
+def rail_layout(
+    circuits: dict[str, list[str]], rows: tuple[str | None, ...], *, modules: int, main_modules: int,
+) -> dict[str, Any]:
+    """Pack two-module RCBOs without crossing a rail, moving a phase or overlapping the main."""
+    ids = [key for group in circuits.values() for key in group]
+    if (not rows or not 0 < main_modules <= modules or len(ids) != len(set(ids))
+            or any(not key for key in ids) or any(not phase or phase not in rows for phase in circuits)):
+        raise ValueError("Ambiguous DIN circuits, phase or main")
+    pending = {phase: iter(group) for phase, group in circuits.items()}
+    ways: list[dict[str, Any]] = []
+    slots: dict[str, list[int]] = {}
+    for row, phase in enumerate(rows, 1):
+        if phase is None:
+            continue  # Dedicated incomer rail.
+        start = 1 + (main_modules if row == 1 else 0)
+        for offset in range(start, modules, 2):
+            slot = len(ways) + 1
+            key = next(pending[phase], None) if phase in pending else None
+            if key is not None:
+                slots[key] = [slot]
+            ways.append({"slot": slot, "row": row, "phase": phase, "start_module": offset,
+                         "modules": 2, "reserved": key is None})
+    if slots.keys() != set(ids):
+        raise ValueError(f"Not enough DIN modules for {sorted(set(ids) - slots.keys())}")
+    return {"rows": len(rows), "modules_per_row": modules,
+            "main": {"row": 1, "start_module": 1, "modules": main_modules},
+            "ways": ways, "circuit_slots": slots}
+
+
 def layout() -> dict[str, Any]:
     """One row-local span per way. M1–M3 are the main and upper M18 stays free."""
+    panel = profile()
     return {
         "layout_kind": KIND,
         "profile_id": PROFILE,
         "source_status": "derived_preliminary",
-        "source_id": sha256(json.dumps(profile(), sort_keys=True).encode()).hexdigest(),
-        "main": {"row": 1, "start_module": 1, "modules": 3},
-        "rows": 2,
-        "modules_per_row": 18,
-        "ways": [
-            {
-                "slot": slot,
-                "row": 1 if slot <= 7 else 2,
-                "phase": "L1",
-                "start_module": 4 + 2 * (slot - 1) if slot <= 7 else 1 + 2 * (slot - 8),
-                "modules": 2,
-                "reserved": slot > 12,
-            }
-            for slot in range(1, 17)
-        ],
-        "circuit_slots": {key: [n] for n, key in enumerate(CIRCUITS, 1)},
+        "source_id": sha256(json.dumps(panel, sort_keys=True).encode()).hexdigest(),
+        **rail_layout({"L1": list(CIRCUITS)}, ("L1", "L1"), modules=panel["module_capacity"] // 2,
+                      main_modules=panel["main_modules"]),
     }
 
 
@@ -110,14 +127,21 @@ def apply(electrical: dict[str, Any], summary: dict[str, Any]) -> None:
             "NEEDS_ENGINEER_INPUT: calculated loads no longer match the draft LP-1 layout"
         )
     plan = layout()
+    occupied = [plan["main"]["modules"]] + [0] * (plan["rows"] - 1)
+    spare = [way for way in plan["ways"] if way["reserved"]]
+    for way in plan["ways"]:
+        if not way["reserved"]:
+            occupied[way["row"] - 1] += way["modules"]
+    remaining = plan["rows"] * plan["modules_per_row"] - sum(occupied)
+    reserved = sum(way["modules"] for way in spare)
     summary.update(
         status="derived_preliminary",
-        occupied_modules=27,
-        reserved_modules=8,
-        remaining_modules=9,
-        unallocated_modules=1,
-        occupied_by_row=[17, 10],
-        spare_ways=[13, 14, 15, 16],
+        occupied_modules=sum(occupied),
+        reserved_modules=reserved,
+        remaining_modules=remaining,
+        unallocated_modules=remaining - reserved,
+        occupied_by_row=occupied,
+        spare_ways=[way["slot"] for way in spare],
         construction_release=False,
         profile_sha256=plan["source_id"],
     )

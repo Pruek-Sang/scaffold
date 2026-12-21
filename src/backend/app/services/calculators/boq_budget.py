@@ -18,6 +18,34 @@ def _money(value: Decimal) -> float:
     return float(value.quantize(_CENT, rounding=ROUND_HALF_UP))
 
 
+def _lighting_links(run: str, electrical: dict[str, Any]) -> dict[str, str]:
+    """Bind each provisional point rate to the optics used for this zone, never to a product quote."""
+    report = electrical.get("lighting_review") or {}
+    if report.get("run_id") != run:
+        raise ValueError(f"Lighting report belongs to a different run: {run}")
+    profiles = {p["code"]: p for p in report["profiles"]}
+    devices = [d for d in electrical["coordination_devices"] if d["type"] == "light"]
+    lamps = {d["id"]: d for d in devices}
+    if len(profiles) != len(report["profiles"]) or len(devices) != len(lamps):
+        raise ValueError(f"Duplicate light or profile in {run}")
+    links: dict[str, str] = {}
+    for zone in report["zones"]:
+        code = zone["reference_code"]
+        if profiles.get(code, {}).get("power_w") != 12:
+            raise ValueError(f"No 12 W light allowance for {run}/{code}")
+        for key in zone["device_ids"]:
+            lamp = lamps.get(key) or {}
+            source = lamp.get("mounting_height_source") or {}
+            if (key in links or not lamp or lamp["floor_id"] != zone["floor_id"]
+                    or (lamp.get("room_id") or source.get("landing_id")) != zone["zone_id"]
+                    or lamp["circuit_id"] not in zone["circuit_ids"]):
+                raise ValueError(f"Lighting budget source mismatch {run}/{key}")
+            links[key] = code
+    if lamps.keys() != links.keys():
+        raise ValueError(f"Missing light budget sources {run}/{sorted(lamps.keys() - links.keys())}")
+    return links
+
+
 def build_budget(data: Any, review: dict[str, Any]) -> dict[str, Any]:
     """Extend only work outside the project book. Never turn an allowance into a selected product."""
     if review["conflicts"] or review["unmatched_ids"]:
@@ -40,7 +68,20 @@ def build_budget(data: Any, review: dict[str, Any]) -> dict[str, Any]:
     sanitary = data.calc_results.get("sanitary") or {}
     routes = {r["segment_id"]: r for r in (sanitary.get("route_measurements") or {}).get("rows", [])}
     allowance = {"pipe_fitting": Decimal(0), "pipe_support": Decimal(0)}
+    register = sanitary.get("route_measurements") or {}
+    parts = register.get("accessories", [])
+    if parts:
+        from app.services.calculators.pipe_accessories import EDITION
+
+        if (register.get("accessory_edition") != EDITION or len({p["id"] for p in parts}) != len(parts)
+                or any(p["ref"] not in allowance or not p["pipe_ids"] or not set(p["pipe_ids"]) <= routes.keys()
+                       or p["material_thb"] <= 0 for p in parts)):
+            raise ValueError("Invalid pipe accessory register")
     roof_area = Decimal(0)
+    if spec.get("equipment_edition"):
+        for priced in review["prices"]:
+            if priced["ref"].startswith("finish.roof.") and priced["unit"] == "m2":
+                roof_area += Decimal(str(priced["quantity"]))
 
     def rate(code: str) -> dict[str, Any]:
         if code in local:
@@ -74,6 +115,25 @@ def build_budget(data: Any, review: dict[str, Any]) -> dict[str, Any]:
     alternatives = (review.get("public_comparison") or {}).get("matches") or {}
     for row in review["pending"]:
         key = row["ref"]
+        if key.startswith("boq.electrical.pump.") and spec.get("pump_curve_edition"):
+            from app.services.calculators.pump_duty import validate_duty
+
+            basis = sanitary["pump_basis"]
+            duty = validate_duty(basis.get("duty"), basis["calculation_peak_flow_lpm"], basis["head_m"])
+            source, = (r for r in measured if r["quantity_evidence_id"] == key)
+            circuits = data.calc_results["electrical"]["circuits"]
+            branch, = (c for c in circuits if c["load_type"] == "pump")
+            if (duty["edition"] != spec["pump_curve_edition"] or row["unit"] != "each"
+                    or row["quantity"] != 1 or source["kind"] != "pump" or branch["quantity"] != 1
+                    or source.get("required_rating") != {"power_w": duty["input_w"]}
+                    or branch["power_w"] != duty["input_w"] or branch["current_a"] != duty["current_a"]):
+                raise ValueError(f"Inconsistent pump quantity or rating for {key}")
+            record(row, "measured", dict(
+                code=duty["code"], source="Sahawat · DAB", url=duty["price_url"], version=duty["edition"],
+                origin="bundled", vat_basis=duty["vat_basis"], material=Decimal(str(duty["material_thb"])),
+                labor=Decimal(0),
+            ), "ราคาเครื่องตามกราฟ Q-H ไม่รวมค่าติดตั้ง สมมติราคาแยก VAT")
+            continue
         choice = row.get("regional_reference") or (review.get("supplemental_references") or {}).get(key) or {}
         code = choice.get("code")
         if isinstance(code, str) and code in regional["rates"]:
@@ -140,17 +200,20 @@ def build_budget(data: Any, review: dict[str, Any]) -> dict[str, Any]:
         elif key in routes and unit == "m":
             segment = routes[key]
             material = segment["material"]
-            pipe_code = {("PPR", 20): "CMU-H", ("PPR", 32): "CMU-1",
-                         ("PVC", 50): "SAN-PVC-2", ("PVC", 100): "SAN-PVC-4"}.get((material, segment["diameter_mm"]))
-            if not pipe_code:
+            from app.services.calculators.pipe_dimensions import SIZES
+
+            series = SIZES.get((material, segment["diameter_mm"]))
+            if not series:
                 unmatched.append(key)
                 continue
-            pipe = rate(pipe_code)
+            pipe = rate(series.price_code)
             pipe["material"] *= Decimal("1.10")
             pipe["rule"] = _PIPE_RULE
-            value = Decimal(str(qty)) * pipe["material"]
-            allowance["pipe_fitting"] += value * Decimal("0.50" if material == "PPR" else "0.40")
-            allowance["pipe_support"] += value * Decimal("0.10")
+            if not spec.get("pipe_dimension_profile") and not parts:
+                # Historical runs without a physical register retain the original estimate.
+                value = Decimal(str(qty)) * pipe["material"]
+                allowance["pipe_fitting"] += value * Decimal("0.50" if material == "PPR" else "0.40")
+                allowance["pipe_support"] += value * Decimal("0.10")
             record(row, "pipe", pipe, "คิดตามระยะวัด เผื่อวัสดุท่อ 10% ในราคาต่อเมตร")
         else:
             unmatched.append(key)
@@ -163,6 +226,19 @@ def build_budget(data: Any, review: dict[str, Any]) -> dict[str, Any]:
             sheet["labor"] = Decimal(0)
             record(dict(row, quantity=roof_area * Decimal(str(pct)) / 100, unit="m2"),
                    "allowance", sheet, f"เฉพาะค่าวัสดุเผื่อซ้อนและเศษ {pct}% ของพื้นที่มุง")
+        elif parts and key in allowance and key not in kinds:
+            units = [p for p in parts if p["ref"] == key]
+            if not units:
+                unmatched.append(key)
+                continue
+            cost = sum(Decimal(str(p["material_thb"])) for p in units) / Decimal(len(units))
+            fitting = key == "pipe_fitting"
+            price = dict(code=key, material=cost, labor=cost * Decimal("0.30"),
+                         source="SCG 2568 · DR / PP-R" if fitting else "SET · Adjustable Band Hanger",
+                         url=units[0]["price_url"], version=register["accessory_edition"], origin="derived",
+                         vat_basis="VAT_INCLUDED" if fitting else "ASSUMED_EXCLUDED")
+            record(dict(row, quantity=len(units), unit="each"), "pipe", price,
+                   "เฉลี่ยต่อจุดตามแผ่นจุดติดตั้งอุปกรณ์ท่อ · แรงประมาณ 30% ฐานภาษีเดียวกับวัสดุ")
         elif allowance.get(key) and key not in kinds:
             cost = allowance[key]
             price = dict(code=key, material=cost, labor=cost * Decimal("0.30"), source="ประมาณการระบบสุขาภิบาล ข้อ 3",
@@ -174,14 +250,23 @@ def build_budget(data: Any, review: dict[str, Any]) -> dict[str, Any]:
 
     equipment = {"light": ("ELEC-LED-12W", "โคมไฟ"), "switch": ("D2001", "สวิตช์"),
                  "receptacle": ("D2009", "เต้ารับ")}
-    devices = (data.calc_results.get("electrical") or {}).get("coordination_devices") or []
+    electrical = data.calc_results.get("electrical") or {}
+    devices = electrical.get("coordination_devices") or []
+    optics = (_lighting_links(str(data.design_run_id), electrical)
+              if spec.get("luminaire_budget_version") == 1 else {})
     for device in devices:
         kind = device["type"]
         if kind not in equipment or kind in kinds:
             continue
         code, label = equipment[kind]
+        price = rate(code)
+        basis = "หนึ่งจุดตามทะเบียนอุปกรณ์ คิดค่าอุปกรณ์พร้อมติดตั้ง"
+        if kind == "light" and optics:
+            model = optics[device["id"]]
+            price.update(optical_reference=model, rate_scope="POINT_ALLOWANCE")
+            basis = f"อ้างอิงแสง {model} · เผื่อโคม 12 W และค่าแรงต่อจุด ยังไม่มีราคาเฉพาะรุ่น"
         record(dict(ref=f"device.{device['id']}", name=f"{label} {device.get('label', '')}", quantity=1, unit="each"),
-               "device", rate(code), "หนึ่งจุดตามทะเบียนอุปกรณ์ คิดค่าอุปกรณ์พร้อมติดตั้ง")
+               "device", price, basis)
     for kind, title, options in (("tank", "ถังเก็บน้ำ", {1000: "C2039", 1500: "C2040"}),
                                   ("septic", "ถังบำบัด", {1000: "C2013", 1600: "C2015"})):
         if kind in kinds or f"{kind}_tank" in kinds or (kind == "tank" and "water_tank" in kinds):
@@ -209,12 +294,80 @@ def build_budget(data: Any, review: dict[str, Any]) -> dict[str, Any]:
     vat = sum_thb((additional_vat(sum_thb((review.get("subtotal_thb", 0), subtotal)),
                                  sum_thb((review.get("included_thb", 0), included))),
                    -review.get("vat_thb", 0)))
-    return {
+    budget: dict[str, Any] = {
         "version": "pilot-budget/1", "status": "INCOMPLETE" if unmatched else "PROVISIONAL",
         "payable": False, "run": str(data.design_run_id), "region": region,
         "regional_sha256": regional["sha256"], "public_sha256": public["sha256"],
         "items": amounts, "covered": covered, "unmatched": unmatched,
+        **({"pipe_accessories": parts} if parts else {}),
         "project_subtotal_thb": review.get("subtotal_thb"), "project_total_thb": review["priced_total_thb"],
         "subtotal_thb": subtotal, "vat_included_base_thb": included, "vat_thb": vat,
         "budget_total_thb": sum_thb((review["priced_total_thb"], subtotal, vat)),
     }
+    if spec.get("equipment_edition") and not unmatched:
+        budget["scope_resolution"] = resolve_scope(review, budget)
+    return budget
+
+
+def resolve_scope(review: dict[str, Any], budget: dict[str, Any]) -> list[dict[str, Any]]:
+    """Reconcile provisional coverage without changing the project price register."""
+    run = budget["run"]
+    scheduled = {r["ref"]: r for r in budget["items"]}
+    covered = {r["ref"]: r["basis"] for r in budget["covered"]}
+    primary = {r["ref"]: r for r in review["prices"]}
+    lines = [*review["pending"], *review["scope"]]
+    if (len({r["ref"] for r in lines}) != len(lines) or len(scheduled) != len(budget["items"])
+            or len(covered) != len(budget["covered"]) or len(primary) != len(review["prices"])
+            or scheduled.keys() & covered.keys() or primary.keys() & (scheduled.keys() | covered.keys())):
+        raise ValueError(f"{run}: duplicate BOQ coverage")
+    pending = {r["ref"] for r in review["pending"]}
+    if pending != {k for k, v in scheduled.items() if v["group"] == "measured"}:
+        raise ValueError(f"{run}: measured budget reference mismatch")
+    required = {r["ref"] for r in lines if r["status"] in {"REVIEW", "UNMEASURED", "UNPRICED"}}
+    actual = {k for k, v in scheduled.items() if v["group"] not in {"device", "tank"}
+              and not k.startswith("valves.")} | covered.keys()
+    if required != actual:
+        raise ValueError(f"{run}: unmatched budget scope {sorted(required ^ actual)}")
+    grade = "boq.civil_v2.formwork.grade_beam"
+    grouped = [r for r in lines if covered.get(r["ref"]) == grade]
+    if grouped:
+        area = sum(Decimal(str(r["quantity"])) for r in grouped)
+        # A matching project rate supersedes the reference. The member areas must
+        # reconcile to the one surviving row whichever book supplied its price.
+        parent = primary.get(grade) or scheduled.get(grade)
+        if (not parent or parent["unit"] != "m2" or any(r["unit"] != "m2" for r in grouped)
+                or abs(area - Decimal(str(parent["quantity"]))) > Decimal(".0005")):
+            raise ValueError(f"{run}: inconsistent grade beam formwork area")
+    roofs = [r for r in scheduled.values() if r["group"] == "measured" and r["code"] == "ARCH-ROOF-MS40"]
+    roofs.extend(r for k, r in primary.items() if k.startswith("finish.roof.") and r["unit"] == "m2")
+    rows = []
+    for row in sorted(lines, key=lambda r: r["ref"]):
+        key = row["ref"]
+        qty, unit = row["quantity"], row["unit"]
+        if key in scheduled:
+            quote = scheduled[key]
+            if key == "roof_waste" and qty is None and roofs:
+                qty, unit = quote["quantity"], quote["unit"]
+            if (qty != quote["quantity"] or unit != quote["unit"] or quote["total_price_thb"] <= 0
+                    or not quote["source"] or not quote["version"] or not quote["vat_basis"]):
+                raise ValueError(f"{run}/{key}: budget measurement or rate differs")
+            status, basis = quote["status"], quote["code"]
+        elif key in covered:
+            status, basis = "INCLUDED", covered[key]
+            if key == "roof_net":
+                # Each separately billed surface is rounded to 0.001 square metres.
+                if (not roofs or unit != "m2" or any(r["unit"] != unit for r in roofs)
+                        or abs(sum(r["quantity"] for r in roofs) - qty) > .0005 * len(roofs) + 1e-9):
+                    raise ValueError(f"{run}/{key}: roof coverage differs from billed planes")
+                basis = ", ".join(sorted(r["ref"] for r in roofs))
+            elif qty == 0 and key.startswith("soffit."):
+                status = "ZERO_AREA"
+            elif basis != grade:
+                raise ValueError(f"{run}/{key}: unsupported aggregate")
+        elif row["status"] in {"EXCLUDED", "NOT_APPLICABLE", "INCLUDED"} and row.get("reason"):
+            status, basis = row["status"], row["reason"]
+        else:
+            raise ValueError(f"{run}/{key}: no budget decision")
+        rows.append({"ref": key, "name": row["name"], "quantity": qty, "unit": unit,
+                     "project_state": row["status"], "budget_state": status, "basis": basis})
+    return rows

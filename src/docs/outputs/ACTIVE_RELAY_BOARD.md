@@ -18,6 +18,12 @@
 
 ### งานรอบรวม #159
 
+[ปิด #151](https://github.com/Pruek-Sang/scaffold/commit/4582b54374377f2da3bbae3511258b45544b9a86) เวลา 13:03 น. ICT ตรวจ GitHub เป็น COMPLETED และ [รอบหลังปิด](https://github.com/Pruek-Sang/scaffold/actions/runs/50739944479) ผ่าน บน main และสาขาสำรองที่ `4582b543`
+
+[push](https://github.com/Pruek-Sang/scaffold/actions/runs/50743050264) และ [PR](https://github.com/Pruek-Sang/scaffold/actions/runs/50743058008) รอบ `d8d04940` ผ่าน Fast 589/589 และทดสอบสลับห้องทั้งสองรอบ [เคสจับระยะสายค้าง](https://github.com/Pruek-Sang/scaffold/actions/runs/50739767785/job/156572097558) จาก 99 ม. เป็น 9.2 ม. ในเคสจำลอง ตรวจครบ 12 ชุดโดยแยกระยะไกลสุด ท่อร่วม และความยาวของตัวนำทั้งหมดตามตำแหน่งอุปกรณ์
+
+#### ประวัติการตรวจระหว่างพัฒนา
+
 [รอบ 2ba48780](https://github.com/Pruek-Sang/scaffold/actions/runs/50685625041) พบเส้นสวิตช์ MUJI ซ้ายชี้โคมก่อนย้ายและการเทียบราคาข้ามแหล่ง [รอบ 2d44e33e](https://github.com/Pruek-Sang/scaffold/actions/runs/50739767785) แก้สองจุดนี้และเพิ่มเทสต์จับระยะสายเดิมค้าง ทวนระยะไกลสุดแยกจากปริมาณสายและท่อตามแนวร่วม ยังไม่ปิด #154, #153, #150, #152 และ #158
 
 Codex ทำงานต่อบน [PR #159](https://github.com/Pruek-Sang/scaffold/pull/159) รวมเมื่อทำงานที่เหลือครบ งด deploy, Live และ probe ทุกกรณี ข้อมูลดิน 80 kPa gross ใช้เฉพาะเมื่อผู้ใช้ไม่ได้ระบุ เป็นสมมติฐานเบื้องต้น ยังไม่มีผลสำรวจที่ดินจริง ไม่รื้อ #146–149 และ #155–156

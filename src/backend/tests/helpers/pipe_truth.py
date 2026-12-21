@@ -63,14 +63,19 @@ def check_pipes(scene):
     assert not missing, f"{len(missing)} measured route points have no height"
     assert not scene["sanitary"]["schematic_ids"] and len({pipe["id"] for pipe in pipes}) == len(pipes) > 1
     axes = {pipe["id"]: _samples(pipe["points"]) for pipe in pipes}
-    radius = {pipe["id"]: pipe["dn_mm"] / 2000 for pipe in pipes}
+    radius = {pipe["id"]: pipe.get("outer_diameter_mm", pipe["dn_mm"]) / 2000 for pipe in pipes}
+    systems = {pipe["id"]: pipe.get("system") for pipe in pipes}
+    leg_pairs = 0
     points = {pipe["id"]: pipe["points"] for pipe in pipes}
     overlaps, joints, pairs = [], 0, 0
     for a, b in combinations(axes, 2):
         pairs += 1
         need = radius[a] + radius[b]
         own, other = axes[a][0], axes[b][0]
-        shared = _joints(points[a], points[b])
+        leg_pairs += (len(points[a]) - 1) * (len(points[b]) - 1)
+        shared = _joints(points[a], points[b]) if (
+            systems[a] == systems[b] or {systems[a], systems[b]} <= {"drain", "waste", "soil", "vent"}
+        ) else []
         joints += bool(shared)
         for joint in shared:
             # The two bodies meet inside the fitting. Anywhere else they must stay apart.
@@ -92,6 +97,6 @@ def check_pipes(scene):
                 touching &= ~upright
             if touching.any():
                 overlaps.append(f"{name} and {kind} {identity}: {float(gap[touching].min()):.4f} m")
-    return {"pipes": len(pipes), "points": sum(len(p) for p in points.values()), "pairs": pairs,
+    return {"pipes": len(pipes), "points": sum(len(p) for p in points.values()), "pairs": pairs, "leg_pairs": leg_pairs,
             "joints": joints, "sleeves": sleeves, "bodies": len(bodies), "overlaps": overlaps,
             "lengths": {name: math.fsum(math.dist(p, q) for p, q in pairwise(axis)) for name, axis in points.items()}}

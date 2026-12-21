@@ -105,8 +105,32 @@ class PumpCalcGenerator(BaseGenerator):
         story.append(Spacer(1, 5 * mm))
 
         self._append_demand_and_tank(story, styles, model)
+        duty = model.duty
+        if duty:
+            selection = (
+                f"PROVISIONAL · {duty['code']} · Q {duty['flow_lpm']:.3f} L/min · "
+                f"H {duty['head_m']:g} m · H(Q) {duty['available_head_m']:.3f} m · "
+                f"P1 max {duty['input_w']} W · {duty['current_a']:g} A"
+            )
+            story.append(Paragraph(selection, styles["muted"]))
+            check = model.head_check
+            if check:
+                flag = "WITHIN DESIGN" if check["meets_design_head"] else "EXCEEDS DESIGN"
+                story.append(Paragraph(
+                    f"Hreq {check['required_m']:.3f} m · {flag} · "
+                    f"ยก {check['lift_m']:.3f} + ปลายทาง {check['residual_m']:.3f} "
+                    f"+ เสียดทาน {check['friction_m']:.3f} + จุดต่อ {check['local_loss_m']:.3f} m"
+                    f"<br/>{check['assumptions']}<br/>{check['fixture_id']}", styles["muted"],
+                ))
         story.append(PageBreak())
         self._append_fixture_and_pump(story, styles, model)
+        if duty:
+            a, b = duty["bracket_lpm_m"]
+            story.append(Paragraph(
+                f"{duty['code']} · Q {duty['flow_lpm']:.3f} L/min · H {duty['head_m']:g} m · "
+                f"Q/H ({a[0]}, {a[1]}) – ({b[0]}, {b[1]}) · P1 {duty['input_w']} W",
+                styles["muted"],
+            ))
         self._append_pipe_basis(story, styles, model)
 
         if model.source_notes:

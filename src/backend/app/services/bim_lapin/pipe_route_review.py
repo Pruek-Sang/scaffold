@@ -137,25 +137,57 @@ def cut_at_joint(points: list[XYZ], joint: XYZ, margin: float) -> list[XYZ]:
     return result
 
 
-def _split_joints(
-    first: list[XYZ], second: list[XYZ], margin: float,
-) -> tuple[list[XYZ], list[XYZ], list[XYZ]]:
-    """Return both axes without the fittings they share, and the joints."""
+def _shared_joints(first: list[XYZ], second: list[XYZ]) -> list[XYZ]:
+    """Only a terminal on an explicit vertex can define a common fitting."""
     joints: list[XYZ] = []
-    kept = [list(first), list(second)]
-    for own, other in ((0, 1), (1, 0)):
-        source = (first, second)[own]
-        for at_start in (True, False):
-            end = source[0] if at_start else source[-1]
-            if not any(math.dist(end, p) <= JOINT_M for p in (first, second)[other]):
-                continue
-            if any(math.dist(end, p) <= JOINT_M for p in joints):
-                continue  # Both pipes end here. One cut is enough.
-            joints.append(end)
-            path = kept[own][::-1] if at_start else kept[own]
-            path = cut_at_joint(path, end, margin)
-            kept[own] = path[::-1] if at_start else path
-    return kept[0], kept[1], joints
+    for own, other in ((first, second), (second, first)):
+        for point in (own[0], own[-1]):
+            if (any(math.dist(point, p) <= JOINT_M for p in other)
+                    and not any(math.dist(point, p) <= JOINT_M for p in joints)):
+                joints.append(point)
+    return joints
+
+
+def _leg_clash(
+    a: XYZ, b: XYZ, c: XYZ, d: XYZ, shared: list[XYZ], need: float,
+) -> tuple[float, XYZ, XYZ] | None:
+    """Test the whole leg pair first. Exempt only the two arms of an actual fitting."""
+    gap, p, q = segment_distance(a, b, c, d)
+    if gap >= need - 1e-6:
+        return None
+    for joint in shared:
+        if min(math.dist(joint, a), math.dist(joint, b)) > JOINT_M:
+            continue
+        if min(math.dist(joint, c), math.dist(joint, d)) > JOINT_M:
+            continue
+        # Two arms leaving the junction along the same ray are duplicate pipe, even for a short stub.
+        left, right = (b, a) if math.dist(joint, a) <= JOINT_M else (a, b)
+        far, near = (d, c) if math.dist(joint, c) <= JOINT_M else (c, d)
+        u = [x - y for x, y in zip(left, right, strict=True)]
+        v = [x - y for x, y in zip(far, near, strict=True)]
+        if math.fsum(x * y for x, y in zip(u, v, strict=True)) >= (
+            1 - 1e-9
+        ) * math.dist(left, right) * math.dist(far, near):
+            return gap, p, q
+        if math.dist(far, near) > math.dist(left, right):
+            left, right, far, near = far, near, left, right
+        trimmed = cut_at_joint([left, right], joint, need + FITTING_M)
+        if len(trimmed) < 2:
+            return None
+        gap, p, q = segment_distance(trimmed[0], trimmed[1], far, near)
+        if gap >= need - 1e-6:
+            return None
+        if left == c or left == d:
+            p, q = q, p
+        break
+    return gap, p, q
+
+
+def _outside_mm(pipe: dict[str, Any]) -> float:
+    value = pipe.get("outer_diameter_mm", pipe["dn_mm"])
+    if type(value) not in (int, float) or not math.isfinite(value) or value <= 0:
+        raise ValueError(f"Invalid pipe outside diameter for {pipe['id']}")
+    return float(value)
 
 
 def _leg_at(points: list[XYZ], place: XYZ) -> int:
@@ -175,9 +207,18 @@ def _roof_crossings(pipe: dict[str, Any], planes: list[dict[str, Any]]) -> list[
                 continue
             x, y, z = plane["vertices_wcs_m"][0]
             level = z - (nx * (a[0] - x) + ny * (a[1] - y)) / nz
-            if min(a[2], b[2]) < level < max(a[2], b[2]):
-                found.append({"pipe_id": pipe["id"], "leg": leg, "category": "roof_planes",
-                              "element_id": plane["id"], "xyz_m": [a[0], a[1], level]})
+            # A stored vertex can lie exactly in the face. Require opposite sides,
+            # so a vent ending at the face or turning back does not count.
+            legs = [leg]
+            if b[2] == level and leg + 2 < len(pipe["points"]):
+                after = pipe["points"][leg + 2]
+                if after[:2] != b[:2] or (a[2] - level) * (after[2] - level) >= 0:
+                    continue
+                legs.append(leg + 1)
+            elif not min(a[2], b[2]) < level < max(a[2], b[2]):
+                continue
+            found.append({"pipe_id": pipe["id"], "leg": leg, "legs": legs, "category": "roof_planes",
+                          "element_id": plane["id"], "xyz_m": [a[0], a[1], level]})
     return found
 
 
@@ -194,28 +235,35 @@ def review_routes(scene: dict[str, Any], panel: dict[str, Any] | None) -> dict[s
     clashes: list[dict[str, Any]] = []
     joints: list[dict[str, Any]] = []
     sleeves: list[dict[str, Any]] = []
-    tested_pairs = tested_solids = 0
+    last_sleeve: dict[tuple[str, str, str], dict[str, Any]] = {}
+    tested_pairs = tested_solids = tested_legs = 0
+    leg_counts = [len(pipe["points"]) - 1 for pipe in pipes]
+    sizes = {pipe["id"]: _outside_mm(pipe) for pipe in pipes}
     for first, second in combinations(pipes, 2):
-        need = (first["dn_mm"] + second["dn_mm"]) / 2000
+        need = (sizes[first["id"]] + sizes[second["id"]]) / 2000
         systems = {first.get("system"), second.get("system")}
         if len(systems) == 1 or systems <= {"drain", "waste", "soil", "vent"}:
-            own, other, shared = _split_joints(first["points"], second["points"], need + FITTING_M)
+            shared = _shared_joints(first["points"], second["points"])
         else:
-            own, other, shared = first["points"], second["points"], []
-        joints += [{"pipe_ids": [first["id"], second["id"]], "xyz_m": list(place),
+            shared = []
+        joints += [{"id": f"joint:{first['id']}:{second['id']}:{index}",
+                    "diameters_mm": [sizes[first["id"]], sizes[second["id"]]],
+                    "pipe_ids": [first["id"], second["id"]], "xyz_m": list(place),
                     "reason": "compatible endpoint on stored vertex",
-                    "legs": [_leg_at(pipe["points"], place) for pipe in (first, second)]} for place in shared]
+                    "legs": [_leg_at(pipe["points"], place) for pipe in (first, second)]} for index, place in enumerate(shared)]
         tested_pairs += 1
-        for a, b in pairwise(own):
-            for c, d in pairwise(other):
-                gap, p, q = segment_distance(a, b, c, d)
-                if gap < need - 1e-6:
+        for i, (a, b) in enumerate(pairwise(first["points"])):
+            for j, (c, d) in enumerate(pairwise(second["points"])):
+                tested_legs += 1
+                clash = _leg_clash(a, b, c, d, shared, need)
+                if clash is not None:
+                    gap, p, q = clash
                     clashes.append({
-                        "kind": "pipe", "pipe_id": first["id"], "leg": _leg_at(first["points"], p),
-                        "other_pipe_id": second["id"], "other_leg": _leg_at(second["points"], q),
+                        "kind": "pipe", "pipe_id": first["id"], "leg": i,
+                        "other_pipe_id": second["id"], "other_leg": j,
                         "xyz_m": list(p), "other_xyz_m": list(q), "axis_gap_m": gap, "required_gap_m": need})
     for pipe in pipes:
-        radius = pipe["dn_mm"] / 2000
+        radius = sizes[pipe["id"]] / 2000
         for leg, (a, b) in enumerate(pairwise(pipe["points"])):
             upright = a[:2] == b[:2]
             path = Point(a[:2]) if upright else LineString([a[:2], b[:2]])
@@ -229,16 +277,31 @@ def review_routes(scene: dict[str, Any], panel: dict[str, Any] | None) -> dict[s
                 row = {"pipe_id": pipe["id"], "leg": leg, "category": body.category, "element_id": body.identity,
                        "xyz_m": list(p)}
                 if upright and body.category in SLEEVED:
-                    sleeves.append(row)
+                    # An OD can touch the same floor on both sides of a stored
+                    # vertex. Keep both leg witnesses on one continuous crossing.
+                    key = (pipe["id"], body.category, body.identity)
+                    prior = last_sleeve.get(key)
+                    if prior and prior["legs"][-1] + 1 == leg and prior["xyz_m"][:2] == list(a[:2]):
+                        prior["legs"].append(leg)
+                    else:
+                        crossing = {**row, "legs": [leg]}
+                        last_sleeve[key] = crossing
+                        sleeves.append(crossing)
                 else:
                     clashes.append({"kind": "body", **row, "other_xyz_m": list(q), "axis_gap_m": gap,
                                     "required_gap_m": radius})
         sleeves += _roof_crossings(pipe, scene.get("roof_planes") or [])
+    for sleeve in sleeves:
+        sleeve["id"] = f"sleeve:{sleeve['pipe_id']}:{sleeve['leg']}:{sleeve['category']}:{sleeve['element_id']}"
+        sleeve["diameters_mm"] = [sizes[sleeve["pipe_id"]]]
     return {
         "schema": VERSION, "run_id": scene["lineage"]["design_run_id"],
         "source_model_hash": scene["sanitary"]["model_hash"],
         "scope": "PRELIMINARY / NOT FOR CONSTRUCTION",
         "pipe_pairs": {"expected": len(pipes) * (len(pipes) - 1) // 2, "tested": tested_pairs},
+        "leg_pairs": {"expected": (sum(leg_counts) ** 2 - sum(n * n for n in leg_counts)) // 2,
+                      "tested": tested_legs},
+        "diameter_basis": {p["id"]: "outside" if "outer_diameter_mm" in p else "nominal" for p in pipes},
         "leg_solid_tests": {"expected": sum(len(p["points"]) - 1 for p in pipes) * len(solids),
                             "tested": tested_solids},
         "joints": joints, "penetrations": sleeves, "clashes": clashes, "limits": LIMITS,

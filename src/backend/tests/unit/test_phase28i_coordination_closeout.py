@@ -103,6 +103,13 @@ def test_common_axis_preserves_provided_data_and_rejects_obstacles(mirror):
     assert along["distance_to_structure_xy_m"] == pytest.approx(.06)
     assert along["y_m"] == moved["y_m"] and along["schema"] == moved["schema"]
     assert along["vent"]["status"] == "derived_preliminary"
+    footed["pipe_dimension_profile"] = "scaffold.pipe_dimensions_th/1"
+    specified = {**screened, "route_constraints": {**rules, "drain_material": "PVC", "vent_material": "PVC"}}
+    actual = common_wc_axis(footed, specified, screen_vent=True, clear_footings=True)
+    assert actual["distance_to_structure_xy_m"] >= 114 / 2000 + .01
+    assert actual["outside_diameter_mm"] == 114 and actual["vent"]["outside_diameter_mm"] == 60
+    assert actual["x_m"] == pytest.approx(point["x_m"] + (-.01 if mirror else .01))
+    assert actual["moved_for_footings"]["footing_codes"] == ["F9"]
     rules["soil_diameter_mm"] = 400
     axis = common_wc_axis(snapshot, screened, screen_vent=True)
     assert axis["vent"]["reason"] == "nominal_soil_envelope_obstructed"
@@ -441,3 +448,339 @@ def test_printed_pipe_floors_match_reloaded_routes_without_losing_riser_directio
         floor_span(1, 2, 2)
     with pytest.raises(ValueError):
         floor_span(None, None, 2)
+
+
+def test_vehicle_clearance_uses_full_width_ramp_and_unrounded_pipe_invert():
+    from app.services.calculators.clearance_geometry import ClearanceSourceError, check_vehicle_route
+
+    def patch(kind, y1, y2, start=0):
+        return {"id": kind, "kind": kind, "polygon_mm": [[0, y1], [4000, y1], [4000, y2], [0, y2]],
+                "surface_mm": [[0, y1, start], [4000, y1, start], [0, y2, 0], [4000, y2, 0]]}
+
+    path = {"run_id": "R", "segments": [patch("approach", -1200, -200, 100), patch("portal", -200, 0),
+                                       patch("bay", 0, 6000)]}
+    head = {"id": "door", "run_id": "R", "kind": "opening_head",
+            "polygon_mm": path["segments"][1]["polygon_mm"], "bottom_z_mm": 2600}
+    pipe = {"id": "P-1", "run_id": "R", "kind": "pipe", "outer_diameter_mm": 100,
+            "axis_mm": [[3950, 2500, 2650], [3950, 4500, 2650]]}
+    assert check_vehicle_route(path, [head, pipe])["status"] == "PASS"
+    for bottom in (2599, 2599.999):
+        lowered = {**pipe, "axis_mm": [[x, y, bottom + 50] for x, y, _ in pipe["axis_mm"]]}
+        result = check_vehicle_route(path, [head, lowered])
+        fault, = result["failures"]
+        assert result["status"] == "FAIL" and fault["obstacle_id"] == "P-1"
+        assert fault["segment_id"] == "bay" and fault["xyz_mm"][2] == bottom
+        assert fault["missing_mm"] == pytest.approx(2600 - bottom)
+        outside = {**lowered, "axis_mm": [[4100, y, z] for _, y, z in lowered["axis_mm"]]}
+        assert check_vehicle_route(path, [head, outside])["status"] == "PASS"
+    # Centre outside the route, edge extending 35 mm over the bay.
+    from app.services.bim_lapin.pipe_axis_review import _structural_prisms
+    from app.services.calculators.clearance_geometry import _surface_light_obstacle
+
+    envelope = {"schema": "scaffold.surface_light_envelope/1", "room_id": "park", "floor_id": "F1",
+                "diameter_mm": 170, "depth_mm": 76}
+    slab = {"id": "S", "exterior_m": [[0, 0], [5, 0], [5, 6], [0, 6]], "thickness_m": .15}
+    for z in (2676, 2675, 2676):
+        ref = {"element_id": "S", "floor_id": "F1", "category": "slabs", "target_source": "exposed_slab",
+               "underside_z_m": z / 1000, "clearance_body": envelope}
+        device = {"id": "L-1", "x_m": 4.05, "y_m": 3, "room_id": "park", "floor_id": "F1",
+                  "mounting_height_m": z / 1000, "mounting_height_source": ref}
+        host = {**slab, "z_top_m": z / 1000 + .15}
+        solids = _structural_prisms({"slabs": [host]})
+        body = _surface_light_obstacle(device, envelope, solids, 0, "R")
+        result = check_vehicle_route(path, [head, body])
+        assert result["status"] == ("FAIL" if z == 2675 else "PASS")
+        if z == 2675:
+            assert result["lowest"]["obstacle_id"] == "L-1" and result["minimum_mm"] == 2599
+        for damage in ({"room_id": "other"}, {"floor_id": "other"}, {"mounting_height_m": 2.6},
+                       {"mounting_height_source": {**ref, "element_id": "foreign"}}):
+            with pytest.raises(ClearanceSourceError, match="L-1"):
+                _surface_light_obstacle({**device, **damage}, envelope, solids, 0, "R")
+        hole = [[4.1, 3], [4.12, 3], [4.12, 3.02], [4.1, 3.02]]
+        with pytest.raises(ClearanceSourceError, match="L-1"):
+            _surface_light_obstacle(device, envelope, _structural_prisms({
+                "slabs": [{**host, "holes_m": [hole]}]}), 0, "R")
+
+    bridge = {**head, "id": "bridge", "polygon_mm": path["segments"][0]["polygon_mm"], "bottom_z_mm": 2699}
+    assert check_vehicle_route(path, [head, bridge])["minimum_mm"] == pytest.approx(2599)
+    for index in range(3):
+        cut = deepcopy(path)
+        del cut["segments"][index]
+        assert check_vehicle_route(cut, [head])["status"] == "NEEDS_DATA"
+    assert check_vehicle_route(None, [head])["status"] == "NEEDS_DATA"
+    with pytest.raises(ClearanceSourceError, match="P-1"):
+        check_vehicle_route(path, [head, {**pipe, "run_id": "other"}])
+
+
+def test_stair_headroom_measures_tread_edges_landings_and_roof_coverage_before_rounding():
+    from app.services.calculators.clearance_geometry import stair_headroom
+    from app.services.calculators.stair_geometry import solve_u_stair
+
+    stair = solve_u_stair(bottom_level_mm=0, top_level_mm=3200)
+    roof = {"id": "roof", "kind": "roof", "run_id": "r",
+            "polygon_mm": [[-500, -500], [3000, -500], [3000, 5000], [-500, 5000]], "bottom_z_mm": 6200}
+    # A corner of the turn landing, well away from the centreline.
+    beam = {"id": "B", "kind": "beam", "run_id": "r",
+            "polygon_mm": [[0, 3900], [20, 3900], [20, 4000], [0, 4000]], "bottom_z_mm": 3500}
+    def measure(*rows):
+        return stair_headroom(stair, rows, run_id="r", shaft_id="s")
+
+    at_limit = measure(roof, beam)
+    assert at_limit["status"] == "PASS" and at_limit["measured_mm"] == 1900
+    assert len(at_limit["surfaces"]) == 19 and at_limit["lowest"]["surface_id"] == "LANDING-TURN"
+    low = measure(roof, {**beam, "bottom_z_mm": 3499.999})
+    assert low["status"] == "FAIL" and low["lowest"]["obstacle_id"] == "B"
+    assert low["measured_mm"] == pytest.approx(1899.999)
+    assert measure(roof)["measured_mm"] == 3000
+    assert measure(beam)["status"] == "NEEDS_DATA"
+    assert measure({**roof, "polygon_mm": [[0, 0], [2199, 0], [2199, 5000], [0, 5000]]})["status"] == "NEEDS_DATA"
+    with pytest.raises(ValueError, match="B"):
+        measure(roof, {**beam, "run_id": "other"})
+
+
+def test_beam_drop_keeps_one_net_board_and_counts_only_exposed_returns():
+    from shapely.geometry import Polygon, box
+
+    from app.services.calculators.clearance_geometry import beam_drop_rows, split_ceiling
+
+    surface = box(0, 0, 4000, 3000).difference(box(500, 500, 1000, 1500))
+    for x, sides in [(0, 1), (2000, 2), (4000, 1)]:
+        beam = {"id": "B", "start_x_m": x / 1000, "end_x_m": x / 1000, "start_y_m": 0, "end_y_m": 3,
+                "width_m": .2, "depth_m": .6, "top_z_m": 3.2}
+        drops = beam_drop_rows(surface, [beam], spec_id="00000000-0000-0000-0000-000000000001",
+                               room_id="room", floor_z_mm=0, ceiling_mm=2700, board_mm=9)
+        drop, = drops
+        assert drop["beam_id"] == "B" and drop["height_above_floor_mm"] == 2571
+        low = Polygon(drop["polygon_mm"])
+        main, returns = split_ceiling(surface, drops, 2700)
+        assert low.intersection(main).area == 0
+        assert (main.area + low.area) / 1e6 == 11.5
+        assert low.area == 129 * sides * 3000
+        assert returns == pytest.approx(sides * 3000 * 129, abs=.001)
+
+
+def test_guard_profile_reaches_scene_ifc_and_closed_preview_solids():
+    from app.services.bim_lapin.preview_renderer import _build_scene_mesh
+    from app.services.bim_lapin.scene_compiler import _build_stairs_and_voids
+    from app.services.calculators.stair_geometry import StairDesignProfile, solve_u_stair
+
+    storeys = [{"id": "F1", "floor_number": 1, "elevation_m": .3},
+               {"id": "F2", "floor_number": 2, "elevation_m": 3.5}]
+    for mirror in (True, False):
+        profile = StairDesignProfile(rail_centreline_height_mm=975, guard_intrusion_allowance_mm=50,
+                                     guard_post_setback_mm=25)
+        source = solve_u_stair(bottom_level_mm=300, top_level_mm=3500, rotation_deg=90,
+                               mirror_x=mirror, profile=profile)
+        shaft = {"id": "s", "floor_id": "F1", "properties": {"stair_geometry": source}}
+        stairs, voids = _build_stairs_and_voids([shaft], storeys, {s["id"]: s for s in storeys})
+        stair, = stairs
+        assert len(voids) == 1 and len(stair["railings"]) == 4
+        assert all(rail["height_m"] == .975 for rail in stair["railings"])
+        from app.services.bim_lapin.stair_guard import guard_members
+
+        rail = stair["railings"][0]
+        posts, bars = guard_members(rail)
+        assert len(posts) == 9 and len(bars) == 16
+        assert posts[0]["origin_m"][2] == pytest.approx(stair["flights"][0]["steps"][0]["z_top_m"])
+        assert posts[-1]["origin_m"][2] == pytest.approx(stair["landings"][0]["z_top_m"])
+        assert {bar["width_m"] for bar in bars} == {.045, .024}
+        isolated = {"stairs": [{"id": "s", "railings": [rail]}]}
+        tris, points = _build_scene_mesh(isolated, mode="clay_solid", only_stairs=True)
+        assert len(tris) == 12 * (len(posts) + len(bars))
+        assert points[:, 2].min() == pytest.approx(posts[0]["origin_m"][2])
+        assert points[:, 2].max() == pytest.approx(rail["points_m"][-1][2] + .025)
+        _, cut = _build_scene_mesh(isolated, mode="clay_solid", only_stairs=True,
+                                   cut_z_m=1.8, stair_min_z_m=1.0)
+        assert cut[:, 2].min() >= 1.0 - 1e-8 and cut[:, 2].max() <= 1.8 + 1e-8
+        with pytest.raises(ValueError, match="rail"):
+            guard_members({**rail, "height_m": float("nan")})
+
+
+def test_hip_storey_and_wall_lift_are_minimal_replayable_and_preserve_user_heights():
+    from app.services.hip_preliminary import apply_storey_height, raised_wall_height_mm
+    from app.services.brief_materialization import _preliminary_wall_height_m, _preliminary_vehicle_opening_height_m
+
+    pilot = {"archetype_id": "SC-2F-HIP", "frame_study": "fixed-frame-1217-v1"}
+    old = {"value": 3., "source": "system_default"}
+    spec = {"engineering": {"floor_to_floor_m": old}, "program": {"floor_count": {"value": 2}},
+            "architecture": {"ceiling_targets_m": {"bedroom": 2.70, "parking": 3.}}}
+    apply_storey_height(spec, pilot)
+    saved = deepcopy(spec)
+    apply_storey_height(spec, pilot)
+    assert saved == spec
+    storey = spec["engineering"]["floor_to_floor_m"]["value"] * 1000
+    assert storey - 600 >= 2600 > storey - 1 - 600
+    wall = _preliminary_wall_height_m(spec)
+    assert min(_preliminary_vehicle_opening_height_m(spec, wall) * 1000, storey - 600) == 2600
+    apply_storey_height(spec, None)
+    assert spec["engineering"]["floor_to_floor_m"] == old
+    for explicit in (3.4, {"value": 3.1, "source": "user"}, {"value": 3.3, "source": "engineer"}):
+        spec["engineering"]["floor_to_floor_m"] = explicit
+        apply_storey_height(spec, pilot)
+        assert spec["engineering"]["floor_to_floor_m"] == explicit
+    for current in (3000, 3130):
+        height, basis = raised_wall_height_mm(floor_z_mm=3200, ceiling_mm=2700, wall_top_mm=3200 + current,
+                                              roof_underside_mm=3200 + current, wall_height_mm=3000)
+        assert height == 3130 and basis["lift_mm"] == 130
+        assert height > basis["required_above_floor_mm"] >= height - 1
+    # A 3 mm deficit relative to the wall leaves a 3132 mm requirement.
+    # A 3133 mm opening would reload against a 3130 mm host.
+    for current in (3000, 3140):
+        height, basis = raised_wall_height_mm(floor_z_mm=3200, ceiling_mm=2700, wall_top_mm=3200 + current,
+                                              roof_underside_mm=3200 + current - 3, wall_height_mm=3000)
+        assert height == 3140 and basis["step_mm"] == 10
+        assert height - 3 > basis["required_above_floor_mm"] >= height - 3 - basis["step_mm"]
+    assert raised_wall_height_mm(floor_z_mm=3200, ceiling_mm=2700, wall_top_mm=6500,
+                                 roof_underside_mm=6500, wall_height_mm=3300)[0] == 3300
+
+
+def test_shared_din_rows_respect_main_phase_and_capacity():
+    from app.services.calculators.din_panel import rail_layout
+
+    schedule = {"X": ["a", "b", "c", "d"], "Y": ["e"]}
+    plan = rail_layout(schedule, ("X", "X", "Y"), modules=8, main_modules=3)
+    assert plan["circuit_slots"] == {"a": [1], "b": [2], "c": [3], "d": [4], "e": [7]}
+    assert plan["ways"][0]["start_module"] == 4 and plan["ways"][2]["start_module"] == 1
+    assert plan["ways"][6]["phase"] == "Y" and plan["ways"][6]["row"] == 3
+    assert [w["slot"] for w in plan["ways"] if w["reserved"]] == [5, 6, 8, 9, 10]
+    for broken in ({"X": ["a"] * 2}, {"Y": ["a"], "X": ["a"]}, {"X": list("abcdefg")}, {"Z": ["a"]}):
+        with pytest.raises(ValueError):
+            rail_layout(broken, ("X", "X", "Y"), modules=8, main_modules=3)
+
+
+def test_head_verification_uses_shared_legs_once_per_supply_path():
+    from types import SimpleNamespace
+
+    from app.services.calculators.pump_duty import supply_head_check
+    from app.services.calculators.sanitary import hazen_williamns_head_loss
+
+    def pipe(key, start, end, dn, target=None):
+        return SimpleNamespace(system_class="supply", material="PPR", segment_id=key, fixture_id=target,
+                               points=[start[:2], end[:2]], elevations_m=[start[2], end[2]], diameter_mm=dn)
+
+    trunk = pipe("S1", (0, 0, 0), (0, 0, 3), 32)
+    short = pipe("S2", (0, 0, 3), (1, 0, 3), 20, "sink")
+    long = pipe("S3", (0, 0, 3), (0, 4, 3), 20, "shower")
+    duty = dict(calculation_peak_flow_lpm=30, head_m=20)
+    evidence = supply_head_check([trunk, short, long], 0, duty)
+    hf = hazen_williamns_head_loss(30, 26.2, 3) + hazen_williamns_head_loss(15, 16.2, 4)
+    assert evidence["fixture_id"] == "shower" and evidence["legs"] == [["S1", 0], ["S3", 0]]
+    assert evidence["friction_m"] == pytest.approx(hf)
+    assert evidence["required_m"] == pytest.approx(3 + 3 + hf * 1.3)
+    assert evidence["meets_design_head"]
+    duty["head_m"] = evidence["required_m"] - .00001
+    assert not supply_head_check([trunk, short, long], 0, duty)["meets_design_head"]
+    cycle = pipe("S4", (0, 4, 3), (0, 0, 0), 32)
+    with pytest.raises(ValueError, match="Cycle"):
+        supply_head_check([trunk, short, long, cycle], 0, duty)
+
+
+def test_light_distribution_and_emitter_height_change_direct_lux_without_changing_watts():
+    import math
+
+    from app.services.calculators.boq_budget import _lighting_links
+    from app.services.calculators.equipment_selection import cooling_screen, room_conditions, split_reference
+    from app.services.calculators.lighting_review import DRY, SEALED, direct_lux
+
+    lamp = dict(id="L", type="light", floor_id="F9", room_id="east", circuit_id="C")
+    zone = dict(device_ids=["L"], floor_id="F9", zone_id="east", circuit_ids=["C"], reference_code=DRY["code"])
+    report = dict(run_id="R", profiles=[DRY, SEALED], zones=[zone])
+    electrical = dict(coordination_devices=[lamp], lighting_review=report)
+    assert _lighting_links("R", electrical) == {"L": DRY["code"]}
+    zone["reference_code"] = SEALED["code"]
+    assert _lighting_links("R", electrical) == {"L": SEALED["code"]}
+    with pytest.raises(ValueError, match="different run"):
+        _lighting_links("other", electrical)
+    for bad in (dict(floor_id="F8"), dict(zone_id="west"), dict(device_ids=[]), dict(device_ids=["L", "L"])):
+        with pytest.raises(ValueError, match="R"):
+            _lighting_links("R", dict(electrical, lighting_review=dict(report, zones=[dict(zone, **bad)])))
+
+    room = {"id": "synthetic", "floor_id": "F"}
+    finish = {"room_id": "synthetic", "floor_id": "F", "finish_id": "C", "height_above_floor_mm": 2700}
+    opening = {"room_id": "synthetic", "id": "W", "wall_segment_id": "E", "opening_type": "window",
+               "width_m": 1.2, "height_m": 1.0}
+    wall = {"id": "E", "start_x_m": 4, "end_x_m": 4, "start_y_m": 0, "end_y_m": 3}
+    geometry = {"rooms": [room], "walls": [wall], "openings": [opening],
+                "boundaries": [dict(x_m=x, y_m=y, room_id="synthetic") for x, y in [(0, 0), (4, 0), (4, 3), (0, 3)]]}
+
+    def demand():
+        envelope = room_conditions(geometry, [finish], "synthetic")
+        return cooling_screen({"btu_required": 8000, "occupant_load_btu": 800, "base_btu_m2": 600},
+                              envelope, 12)["btu_required"]
+
+    assert demand() == 8000
+    wall.update(start_x_m=0, end_x_m=0)
+    west = demand()
+    opening["width_m"] = 2
+    bigger = demand()
+    finish["height_above_floor_mm"] = 3000
+    assert demand() > bigger > west > 8000
+    with pytest.raises(ValueError, match="synthetic"):
+        room_conditions(geometry, [{**finish, "floor_id": "other"}], "synthetic")
+    assert split_reference(9000)["input_w"] == 860 and split_reference(12000)["outdoor_kg"] == 24
+    assert split_reference(18000)["input_w"] == 1740 and split_reference(18000)["outdoor_kg"] == 32
+    with pytest.raises(ValueError, match="24000"):
+        split_reference(24000)
+
+    narrow = {**SEALED, "beam_deg": 60}
+    assert direct_lux(SEALED, 2, 0) == pytest.approx(960 / (4 * math.pi))
+    assert direct_lux(SEALED, 4, 0) == pytest.approx(direct_lux(SEALED, 2, 0) / 4)
+    assert direct_lux(narrow, 2, 0) > direct_lux(SEALED, 2, 0)
+    assert direct_lux(narrow, 2, 3) < direct_lux(SEALED, 2, 3)
+    for angle in (0, 180, float("nan")):
+        with pytest.raises(ValueError):
+            direct_lux({**SEALED, "beam_deg": angle}, 2, 0)
+
+
+def test_pump_curve_requires_the_simultaneous_unrounded_duty_and_frozen_source():
+    from app.services.calculators.pump_duty import match_duty, validate_duty
+
+    mini = match_duty(62.459294, 20)
+    assert mini["code"] == "DAB-ESYBOX-MINI3" and mini["input_w"] == 850 and mini["current_a"] == 4.8
+    assert mini["available_head_m"] == pytest.approx(23 - .9 * 2.459294)
+    full = match_duty(71.165742, 20)
+    assert full["code"] == "DAB-ESYBOX" and full["input_w"] == 1400 and full["current_a"] == 10
+    assert full["available_head_m"] == pytest.approx(41.5 - .65 * 1.165742)
+    assert match_duty(70, 14)["code"] == mini["code"]
+    assert match_duty(70, 14.00001)["code"] != mini["code"]
+    for flow, head in ((70, 42), (130, 1), (0, 10), (float("nan"), 10)):
+        with pytest.raises(ValueError):
+            match_duty(flow, head)
+    for key, bad in (("input_w", 500), ("flow_lpm", 62.), ("code", mini["code"]), ("material_thb", 1)):
+        with pytest.raises(ValueError, match="duty"):
+            validate_duty({**full, key: bad}, 71.165742, 20)
+    assert validate_duty(full, 71.165742, 20) == full
+
+
+def test_pipe_parts_follow_branch_vertices_without_percentage_or_duplicate_tees():
+    from app.services.calculators.pipe_accessories import takeoff
+
+    main = dict(id="header", material="PPR", dn_mm=32,
+                points=[[0, 0, 2], [1, 0, 2], [2, 0, 2], [2, 1, 2]])
+    branch = dict(id="sink", material="PPR", dn_mm=20, points=[[1, 0, 2], [1, 1, 2]])
+    buried = dict(id="buried", material="PVC", dn_mm=100, points=[[0, 1, -1], [3, 1, -1]])
+    from app.services.calculators.pipe_accessories import check_supports
+
+    rows = takeoff([main, branch, buried], 0)
+    check = check_supports([main, branch, buried], rows, 0)
+    assert check["support_count"] == 8
+    moved_support = {**rows[0], "xyz_m": [0.25, 0.001, 2]}
+    with pytest.raises(ValueError, match="off axis"):
+        check_supports([main, branch, buried], [moved_support, *rows[1:]], 0)
+    with pytest.raises(ValueError, match="spacing"):
+        check_supports([main, branch, buried], rows[1:], 0)
+    assert rows == takeoff([buried, branch, main], 0)
+    assert len({r["id"] for r in rows}) == len(rows)
+    tee, = [r for r in rows if r["kind"] == "tee"]
+    assert tee["xyz_m"] == [1, 0, 2] and tee["pipe_ids"] == ["header", "sink"]
+    assert tee["material_thb"] == 50.29
+    bend, = [r for r in rows if r["kind"] == "elbow"]
+    assert bend["xyz_m"] == [2, 0, 2] and bend["material_thb"] == 35.31
+    assert all("buried" not in r["pipe_ids"] for r in rows)
+    moved = {**branch, "points": [[1, 0, 2], [1, 2, 2]]}
+    after = takeoff([main, moved, buried], 0)
+    assert [r for r in after if r["pipe_ids"] != ["sink"]] == [r for r in rows if r["pipe_ids"] != ["sink"]]
+    assert len(after) > len(rows)
+    assert takeoff([main, branch, buried], 0) == rows
+    with pytest.raises(ValueError):
+        takeoff([main, {**main, "id": "copy"}], 0)

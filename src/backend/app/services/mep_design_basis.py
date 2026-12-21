@@ -278,10 +278,14 @@ def build_mep_design_basis(runtime_snapshot: dict[str, Any]) -> dict[str, Any]:
             **{name: deepcopy(spatial_source[name])
                for name in ("floors", "rooms", "boundaries", "walls", "openings")},
         }
+        if runtime_snapshot.get("fixture_reservations"):
+            basis["sanitary_spatial_source"]["fixture_reservations"] = deepcopy(runtime_snapshot["fixture_reservations"])
         pilot = architecture.get("pilot_layout") or {}
         if not isinstance(pilot, dict):
             raise ValueError("SANITARY_SPATIAL_SOURCE_INVALID: malformed pilot")
-        if pilot.get("archetype_id") in {"SC-1F-MUJI", "SC-2F-HIP"}:
+        if pilot and ("mirror_x" in pilot or "archetype_id" in pilot):
+            if not isinstance(pilot.get("archetype_id"), str) or not pilot["archetype_id"].strip():
+                raise ValueError("SANITARY_SPATIAL_SOURCE_INVALID: missing layout identity")
             mirror = pilot.get("mirror_x", False)
             if type(mirror) is not bool:
                 raise ValueError("SANITARY_SPATIAL_SOURCE_INVALID: pilot hand must be boolean")

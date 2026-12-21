@@ -44,7 +44,11 @@ def chain_problems(devices: list[dict[str, Any]], electrical: dict[str, Any]) ->
     used: Counter[str] = Counter()
     controlled = {str(key) for device in devices if device["type"] == "switch"
                   for key in device.get("controlled_device_ids") or []}
-    identities = {str(device["id"]) for device in devices}
+    by_id = {str(d["id"]): d for d in devices}
+    if len(by_id) != len(devices):
+        problems.append("Duplicate device ID")
+    if len(circuits) != len(electrical.get("circuits") or []):
+        problems.append("Duplicate circuit ID")
     panels = [device for device in devices if device["type"] == "distribution_panel"]
     if [str(device["label"]) for device in panels] != [panel_id]:
         problems.append(f"Panel {panel_id} is not placed exactly once")
@@ -55,15 +59,27 @@ def chain_problems(devices: list[dict[str, Any]], electrical: dict[str, Any]) ->
         if circuit not in circuits:
             problems.append(f"{device['label']} has no circuit")
             continue
-        if device["type"] != "switch":
+        if device["type"] == "switch":
+            targets = device.get("controlled_device_ids") or []
+            if len(targets) != len(set(targets)):
+                problems.append(f"{device['label']} has duplicate light references")
+            for key in targets:
+                light = by_id.get(str(key))
+                # The target reports its own missing circuit. Only compare two existing circuits.
+                if light and str(light.get("circuit_id")) in circuits and (
+                        light["type"] != "light" or str(light["circuit_id"]) != circuit):
+                    problems.append(f"{device['label']} controls {key} outside its lighting circuit {circuit}")
+        else:
             used[circuit] += 1
         if device["type"] == "light" and str(device["id"]) not in controlled:
             problems.append(f"{device['label']} has no switch")
-    for code in sorted(controlled - identities):
+    for code in sorted(controlled - by_id.keys()):
         problems.append(f"A switch controls the missing device {code}")
     for code, row in sorted(circuits.items()):
         if not used[code]:
             problems.append(f"Circuit {code} has no device")
+        elif row.get("quantity") is not None and used[code] != row["quantity"]:
+            problems.append(f"Circuit {code} has {used[code]} devices, expected {row['quantity']}")
         if str(row.get("panel_id") or panel_id) != panel_id:
             problems.append(f"Circuit {code} belongs to another panel")
         if not float(row.get("breaker_a") or row.get("breaker_amps") or 0) > 0:

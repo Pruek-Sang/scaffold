@@ -108,9 +108,38 @@ def test_every_route_gets_a_height_and_clears_the_house(designed):
     facts, review = check_pipes(scene), scene["pipe_route_review"]
     assert facts["overlaps"] == [] and review["clashes"] == []
     assert review["pipe_pairs"] == {"expected": facts["pairs"], "tested": facts["pairs"]}
+    legs = [len(p["points"]) - 1 for p in scene["sanitary"]["pipes"]]
+    expected = (sum(legs) ** 2 - sum(n ** 2 for n in legs)) // 2
+    assert review["leg_pairs"] == {"expected": expected, "tested": expected}
+    assert facts["leg_pairs"] == expected > facts["pairs"]
+    for group in ("joints", "penetrations"):
+        assert len({r["id"] for r in review[group]}) == len(review[group])
+        assert all(r["diameters_mm"] and r["xyz_m"] for r in review[group])
+    broken = deepcopy(scene)
+    broken["pipe_route_review"]["leg_pairs"]["tested"] -= 1
+    assert pipe_problems(broken, scene)[0]
     assert review["joints"] and {row["category"] for row in review["penetrations"]} == {
         "slabs", "ceilings", "roof_planes"}
     assert pipe_problems(scene, scene) == ([], [])
+
+
+def test_sleeves_follow_physical_crossings_not_number_of_axis_vertices():
+    pipe = {"id": "SOIL-02", "system": "soil", "dn_mm": 100, "outer_diameter_mm": 114,
+            "points": [(2., 3., .5), (2., 3., .31), (2., 3., .1), (3., 3., .1), (3., 3., .5)]}
+    scene = {**_house(), "sanitary": {"model_hash": "h", "pipes": [pipe]}}
+    result = review_routes(scene, None)
+    assert result["clashes"] == []
+    a, b = result["penetrations"]
+    assert a["legs"] == [0, 1] and b["legs"] == [3]
+    assert a["element_id"] == b["element_id"] == "S1"
+    assert a["xyz_m"][:2] == [2., 3.] and b["xyz_m"][:2] == [3., 3.]
+    assert a["diameters_mm"] == [114] and a["id"] != b["id"]
+    # A roof crossing split exactly at the surface is still a crossing.
+    pipe["points"] = [(2., 3., 4.), (2., 3., 4.5), (2., 3., 5.)]
+    roof, = review_routes(scene, None)["penetrations"]
+    assert roof["category"] == "roof_planes" and roof["xyz_m"] == [2., 3., 4.5]
+    pipe["points"][-1] = (2., 3., 4.3)
+    assert not review_routes(scene, None)["penetrations"]
 
 
 def test_drains_keep_their_grade_and_branches_join_one_main(designed):
@@ -227,12 +256,23 @@ def test_measured_review_is_bound_to_one_complete_model(designed, damage):
 
 def test_supply_cannot_join_a_drain_at_a_shared_vertex():
     scene = _house()
-    scene["sanitary"] = {"model_hash": "m", "pipes": [
+    scene["sanitary"] = {"model_hash": "m", "schematic_ids": [], "pipes": [
         {"id": "feed", "system": "supply", "dn_mm": 20, "points": [(2., 4., 2.), (3., 4., 2.)]},
         {"id": "soil", "system": "soil", "dn_mm": 100, "points": [(3., 4., 2.), (3., 5., 2.)]},
     ]}
     report = review_routes(scene, None)
     assert not report["joints"] and any(row["kind"] == "pipe" for row in report["clashes"])
+    assert check_pipes(scene)["overlaps"]
+    feed, soil = scene["sanitary"]["pipes"]
+    soil.update(system="supply", dn_mm=20, points=[(3., 4., 2.), (2.99, 4., 2.)])
+    assert any(row["kind"] == "pipe" for row in review_routes(scene, None)["clashes"])
+    soil.update(points=[(2., 4.025, 2.), (3., 4.025, 2.)], outer_diameter_mm=32)
+    feed.update(outer_diameter_mm=32)
+    assert check_pipes(scene)["overlaps"]
+    assert any(row["kind"] == "pipe" for row in review_routes(scene, None)["clashes"])
+    feed["points"][0] = (2., 4., None)
+    with pytest.raises(ValueError, match="XYZ"):
+        review_routes(scene, None)
 
 
 def test_sloped_rafter_clearance_uses_the_profile_at_each_station():

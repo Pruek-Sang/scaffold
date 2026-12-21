@@ -773,8 +773,9 @@ class FloorPlanPDFGenerator(BaseGenerator):
             if isinstance(parking_cl, dict) and parking_cl.get("ceiling_target_m"):
                 low_m = parking_cl.get("lowest_modeled_opening_or_ceiling_m")
                 low_txt = f"{float(low_m):.2f} ม." if isinstance(low_m, (int, float)) else "รอตรวจ"
+                label = "ระยะลอดโครงสร้าง" if parking_cl.get("vehicle_route") else "ช่องเปิดต่ำสุด"
                 design_notes.append(
-                    f"ที่จอดรถ: เป้าฝ้า {float(parking_cl['ceiling_target_m']):.2f} ม. · ช่องเปิดต่ำสุด {low_txt}"
+                    f"ที่จอดรถ · เป้าฝ้า {float(parking_cl['ceiling_target_m']):.2f} ม. · {label} {low_txt}"
                 )
             draw_go_eng_panel_notes(
                 c,

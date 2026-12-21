@@ -218,6 +218,68 @@ def test_row_order_and_room_ids_do_not_renumber_devices() -> None:
     assert devices({"a": str(uuid.UUID(int=9)), "b": str(uuid.UUID(int=8))}, True) == first
 
 
+def test_branch_takeoff_tracks_shared_legs_and_actual_floor_levels() -> None:
+    from app.services.mep_geometry_enrichment import enrich_mep_calculations_with_geometry
+
+    panel = {"schema": "scaffold.service_panel_placement/1", "x_m": 0, "y_m": 0,
+             "floor_id": "entry", "mounting_height_m": 1.5, "panel_id": "DB-A"}
+    socket = {"circuit_id": "R-7", "floor_id": "entry", "type": "receptacle", "mounting_height_m": .3}
+    far = dict(socket, id="a", x_m=8, y_m=0)
+    near = dict(socket, id="b", x_m=3, y_m=1)
+    source = {"electrical": {"service_panel_placement": panel, "circuits": [{
+        "circuit_id": "R-7", "type": "receptacle", "quantity": 2, "wire_mm2": 2.5,
+        "wire_source_status": "user_provided", "current_a": 5, "route_length_m": 99,
+        "route_source_status": "derived_preliminary", "conductor_count": 3,
+    }]}}
+
+    def route(data, other):
+        return enrich_mep_calculations_with_geometry(data, rooms=[], geom_data={
+            "branch_devices": [other, far], "floors": [
+                {"id": "entry", "level_z_m": .25}, {"id": "loft", "level_z_m": 3.85}],
+        })
+
+    base = route(source, near)
+    changed = route(base, dict(near, y_m=2))
+    raised = route(changed, dict(near, floor_id="loft", y_m=2))
+    assert route(raised, near) == base
+    assert source["electrical"]["circuits"][0]["route_length_m"] == 99
+    for result, metres in ((base, 10.2), (changed, 11.2), (raised, 16.6)):
+        circuit, = result["electrical"]["circuits"]
+        assert circuit["route_length_m"] == pytest.approx(9.2)
+        assert circuit["branch_route"]["conduit_m"] == pytest.approx(metres)
+        assert circuit["branch_route"]["wire_m"] == pytest.approx(3 * metres)
+    with pytest.raises(ValueError, match="R-7"):
+        route(base, dict(near, id="a"))
+    with pytest.raises(ValueError, match="R-7"):
+        route(base, dict(near, floor_id="absent"))
+
+    from app.services.calculators.branch_route import segment_totals, unresolved_terminals, verify_branch_routes
+
+    geometry = {"design_run_id": "demo", "floors": [{"id": "entry", "level_z_m": .25}]}
+    saved = {**base["electrical"], "coordination_devices": [far, near]}
+    verify_branch_routes(saved, geometry)
+    with pytest.raises(ValueError, match="R-7"):
+        verify_branch_routes({**saved, "coordination_devices": [far, dict(near, y_m=1.001)]}, geometry)
+    with pytest.raises(ValueError, match="R-7"):
+        verify_branch_routes({**saved, "coordination_devices": [far, dict(near, circuit_id="R-8")]}, geometry)
+    segments = saved["circuits"][0]["branch_route"]["segments"]
+    with pytest.raises(ValueError, match="Overlapping"):
+        segment_totals([*segments, segments[0]])
+
+    # A different programme with one electric vehicle point and two ordinary sockets.
+    car = dict(near, id="ev", circuit_id="EV-P", type="ev_charger", mounting_height_m=None)
+    pending = dict(saved, branch_route_version=2, coordination_devices=[far, near, car],
+                   circuits=[*saved["circuits"], {"circuit_id": "EV-P", "type": "ev_charger", "quantity": 1}])
+    with pytest.raises(ValueError, match="reservations"):
+        verify_branch_routes(pending, geometry)
+    pending["unresolved_terminals"] = unresolved_terminals(pending["coordination_devices"])
+    assert pending["unresolved_terminals"] == {"EV-P": ["ev"]}
+    verify_branch_routes(pending, geometry)
+    pending["circuits"][-1]["branch_route"] = saved["circuits"][0]["branch_route"]
+    with pytest.raises(ValueError, match="EV-P"):
+        verify_branch_routes(pending, geometry)
+
+
 def test_panel_keeps_its_wall_when_the_rooms_around_it_swap() -> None:
     from app.services.electrical_placement_model import locate_main_panel
     from app.services.pilot_layout import rooms_by_slot
@@ -478,7 +540,7 @@ def test_hip_light_height_uses_its_own_floor_and_never_bridges_an_uncovered_void
     from uuid import uuid4
 
     from app.services.electrical_placement_model import (
-        ElectricalPlacementDraft, ElectricalPlacementModel, with_hip_light_levels,
+        ElectricalPlacementDraft, ElectricalPlacementModel, with_light_levels,
     )
 
     light = ElectricalPlacementDraft(uuid4(), "C-13", None, "light", "ceiling", 1., 2., "L1",
@@ -490,11 +552,44 @@ def test_hip_light_height_uses_its_own_floor_and_never_bridges_an_uncovered_void
              "slabs": [{"id": "slab", "exterior_m": [[0., 0.], [4., 0.], [4., 4.], [0., 4.]],
                         "holes_m": [[[1.9, 1.9], [2.1, 1.9], [2.1, 2.1], [1.9, 2.1]]],
                         "thickness_m": .15, "z_top_m": 5.55}]}
-    computed = with_hip_light_levels(model, scene, {})
+    computed = with_light_levels(model, scene, {})
     first, second, third = computed.placements
     assert first.properties["mounting_height_m"] == 2.4 and computed.model_hash != model.model_hash
     assert first.properties["mounting_height_source"]["element_id"] == "slab"
     assert second is supplied and third is void and not light.properties
+
+    board = {**scene["slabs"][0], "id": "finish", "room_id": "study", "floor_id": "upper",
+             "thickness_m": .009, "z_top_m": 5.309}
+    declared = replace(light, room_id="study", properties={
+        "mounting_height_m": 2.3, "mounting_height_source": {"finish_id": "finish"},
+    })
+    target = replace(model, placements=(declared,))
+
+    def resolve(panel):
+        return with_light_levels(target, {**scene, "ceilings": [panel]}, {"study": "upper"}, require_finish=True)
+
+    assert resolve(board).placements[0].properties["mounting_height_source"]["element_id"] == "finish"
+    beam = {"id": "beam", "start_m": [1., 0.], "end_m": [1., 4.], "width_m": .2,
+            "top_z_m": 5.5, "depth_m": .4}
+    moved, = with_light_levels(target, {**scene, "ceilings": [board], "roof_tie_beams": [beam]},
+                               {"study": "upper"}, require_finish=True).placements
+    assert abs(moved.x_m - light.x_m) == pytest.approx(.201)
+    assert moved.properties["mounting_height_source"]["clearance_members"] == ["beam"]
+    assert moved.properties["mounting_height_m"] == 2.3 and moved.id == light.id
+    switch = replace(declared, id=uuid4(), device_type="switch", mounting="wall", x_m=.2, y_m=.4,
+                     properties={"controlled_device_ids": [str(declared.id)],
+                                 "door_clear_control_paths": {str(declared.id): [(200, 400, .1), (1000, 2000, 0)]}})
+    controls = replace(target, placements=(declared, switch))
+    linked = with_light_levels(controls, {**scene, "ceilings": [board], "roof_tie_beams": [beam]},
+                               {"study": "upper"}, require_finish=True,
+                               rooms=[{"id": "study", "x_m": 0, "y_m": 0, "width": 4, "length": 4}])
+    new_light, new_switch = linked.placements
+    path = new_switch.properties["door_clear_control_paths"][str(declared.id)]
+    assert path[-1][:2] == pytest.approx((new_light.x_m * 1000, new_light.y_m * 1000))
+    assert switch.properties["door_clear_control_paths"][str(declared.id)][-1][:2] == (1000, 2000)
+    for damage in ({"room_id": "foreign"}, {"floor_id": "lower"}, {"z_top_m": 5.308}, {"id": "other"}):
+        with pytest.raises(ValueError, match="Unbound ceiling light"):
+            resolve({**board, **damage})
 
 
 def test_hip_terrace_intersects_real_eaves_before_assigning_control_paths():

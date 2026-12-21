@@ -89,7 +89,12 @@ def _route_problems(scene: Row) -> list[str]:
     pairs = review["pipe_pairs"]
     if not pipes or not pairs["tested"] == pairs["expected"] == len(pipes) * (len(pipes) - 1) // 2:
         problems.append(f"Only {pairs['tested']} of {len(pipes) * (len(pipes) - 1) // 2} pipe pairs were tested")
-    tests, legs = review["leg_solid_tests"], sum(len(pipe["points"]) - 1 for pipe in pipes)
+    counts = [len(pipe["points"]) - 1 for pipe in pipes]
+    legs = sum(counts)
+    expected = (legs ** 2 - sum(n ** 2 for n in counts)) // 2
+    if review["leg_pairs"] != {"expected": expected, "tested": expected}:
+        problems.append(f"Incomplete cross-route leg tests, expected {expected}")
+    tests = review["leg_solid_tests"]
     if not tests["tested"] or tests["tested"] != tests["expected"] or tests["tested"] % max(1, legs):
         problems.append(f"Only {tests['tested']} of {tests['expected']} structure tests were made")
     for row in review["clashes"]:

@@ -18,6 +18,37 @@ ALIASES = {"toilet": "water_closet", "wc": "water_closet", "basin": "lavatory",
            "sink": "kitchen_sink", "shower_tray": "shower", "fd": "floor_drain"}
 
 
+# Product body and rear allowance from the dimensioned drawings. These are
+# minimum plan reservations, not fixture origins or verified connection points.
+FIXTURE_REFERENCES: dict[str, dict[str, Any]] = {
+    "water_closet": {
+        "model": "2531SC-WT-0", "width_mm": 374, "depth_mm": 740, "rear_mm": 20,
+        "price_source": "https://www.homepro.co.th/p/1098571?lang=th",
+        "drawing": ("https://prod-rebuild-assets.americanstandard-apac.com/th/"
+                    "American-Standard_Total-Bathroom-Collections_Catalogue_Vol.8_2023.pdf#page=62"),
+    },
+    "lavatory": {
+        "model": "L710CDX2", "width_mm": 500, "depth_mm": 450, "rear_mm": 0,
+        "price_source": "https://www.homepro.co.th/p/1172128",
+        "drawing": "https://www.majestic-home.com/images/catalog_images/l710cdx2.pdf#page=1",
+    },
+}
+
+
+def fixture_reservation(kind: str, price: Mapping[str, Any]) -> dict[str, Any] | None:
+    reference = FIXTURE_REFERENCES.get(kind)
+    sku = price.get("catalog_presentation") or {}
+    if (not reference or sku.get("code") != f"SAN-FIXTURE-{kind.upper()}"
+            or (price.get("source_meta") or {}).get("source_url") != reference["price_source"]
+            or sku.get("model") not in (None, "", reference["model"])):
+        return None
+    width, depth = PRELIMINARY_ENVELOPES[kind]
+    return {"profile_id": "SCAFFOLD-SAN-RESERVATION/2/" + str(reference["model"]),
+            "width_mm": max(width, float(reference["width_mm"])),
+            "depth_mm": max(depth, float(reference["depth_mm"]) + float(reference["rear_mm"])),
+            "product": dict(reference), "status": "derived_preliminary"}
+
+
 def canonical_fixture_type(value: str) -> str:
     key = value.strip().lower().replace("-", "_")
     return ALIASES.get(key, key)

@@ -127,6 +127,25 @@ class _StepBuilder:
         rel_str = f"#{rel_to}" if rel_to is not None else "$"
         return self.add(f"IFCLOCALPLACEMENT({rel_str},#{ax})")
 
+    def extruded_profile_solid(self, part: dict[str, Any], base_z: float, style_key: str) -> int:
+        ox, oy, oz = part["origin_m"]
+        rux, ruy = part["run_dir_xy"]
+        pts_2d = [self.pt2(float(p[0]), float(p[1])) for p in part["profile_sz_m"]]
+        pts_2d.append(pts_2d[0])
+        poly_id = self.add(f"IFCPOLYLINE(({','.join(f'#{i}' for i in pts_2d)}))")
+        prof_id = self.add(f"IFCARBITRARYCLOSEDPROFILEDEF(.AREA.,$,#{poly_id})")
+        # Local +X=(rux,ruy,0), +Z=(ruy,-rux,0) -> +Y = Z x X = (0,0,+1) UP!
+        p0 = self.pt3(float(ox), float(oy), float(oz) - base_z)
+        z_d = self.dir3(float(ruy), -float(rux), 0.0)
+        x_d = self.dir3(float(rux), float(ruy), 0.0)
+        ax = self.add(f"IFCAXIS2PLACEMENT3D(#{p0},#{z_d},#{x_d})")
+        ext_dir = self.dir3(0.0, 0.0, 1.0)
+        solid = self.add(
+            f"IFCEXTRUDEDAREASOLID(#{prof_id},#{ax},#{ext_dir},{float(part['width_m']):.6f})"
+        )
+        self.style_item(solid, style_key)
+        return solid
+
     def extruded_rect_solid(
         self,
         width_x: float,
@@ -163,10 +182,11 @@ class _StepBuilder:
         radius_m: float,
         height_z: float,
         *,
+        bottom_m: float = 0.,
         style_key: str | None = None,
     ) -> int:
         prof = self.add(f"IFCCIRCLEPROFILEDEF(.AREA.,$,$,{max(0.01, radius_m):.4f})")
-        p0 = self.pt3(0.0, 0.0, 0.0)
+        p0 = self.pt3(0.0, 0.0, bottom_m)
         ax = self.add(f"IFCAXIS2PLACEMENT3D(#{p0},$,$)")
         z_up = self.dir3(0.0, 0.0, 1.0)
         solid = self.add(f"IFCEXTRUDEDAREASOLID(#{prof},#{ax},#{z_up},{max(0.01, height_z):.4f})")
@@ -425,8 +445,31 @@ def _write_sanitary(
              {"NominalDiameter": pipe["dn_mm"] / 1000, measure: pipe["length_m"]})
 
 
+def _validate_ceiling_hosts(scene: dict[str, Any]) -> None:
+    """Reject broken bindings before assigning local placements to measured boards."""
+    floors = {row["id"] for row in scene.get("storeys", [])}
+    rooms = {row["room_id"]: row["floor_id"] for row in scene.get("spaces", []) if "room_id" in row}
+    beams = {row["id"] for row in scene.get("beams", [])}
+    seen: set[str] = set()
+    owners: dict[str, tuple[str, str]] = {}
+    for part in scene.get("ceilings") or []:
+        if "room_id" not in part and "finish_id" not in part:
+            continue  # Older unmeasured coverings have no room-linked property set.
+        key = part["id"]
+        room, floor = part.get("room_id"), part.get("floor_id")
+        finish = part.get("finish_id", key)
+        if not room or floor not in floors or rooms.get(room) != floor:
+            raise ValueError(f"Ceiling part {key} has no matching room {room} on storey {floor}")
+        if key in seen or owners.setdefault(finish, (room, floor)) != (room, floor):
+            raise ValueError(f"Ceiling part {key} has a duplicate ID or conflicting finish {finish}")
+        seen.add(key)
+        if part.get("part") in ("drop", "return") and part.get("beam_id") not in beams:
+            raise ValueError(f"Ceiling part {key} has no supporting beam {part.get('beam_id')}")
+
+
 def render_ifc4_step(scene: dict[str, Any]) -> str:
     """Serialize a compiled 3D scene graph into deterministic IFC4 STEP text."""
+    _validate_ceiling_hosts(scene)
     lineage = scene["lineage"]
     run_id = str(lineage["design_run_id"])
     run_uuid = uuid.UUID(run_id)
@@ -1086,23 +1129,7 @@ def render_ifc4_step(scene: dict[str, Any]) -> str:
             tread_caps = flt.get("tread_caps") or []
             flight_solids: list[int] = []
             for part in waists:
-                ox, oy, oz = part["origin_m"]
-                rux, ruy = part["run_dir_xy"]
-                pts_2d = [b.pt2(float(p[0]), float(p[1])) for p in part["profile_sz_m"]]
-                pts_2d.append(pts_2d[0])
-                poly_id = b.add(f"IFCPOLYLINE(({','.join(f'#{i}' for i in pts_2d)}))")
-                prof_id = b.add(f"IFCARBITRARYCLOSEDPROFILEDEF(.AREA.,$,#{poly_id})")
-                # Local +X=(rux,ruy,0), +Z=(ruy,-rux,0) -> +Y = Z x X = (0,0,+1) UP!
-                p0 = b.pt3(float(ox), float(oy), float(oz) - st_elev)
-                z_d = b.dir3(float(ruy), -float(rux), 0.0)
-                x_d = b.dir3(float(rux), float(ruy), 0.0)
-                ax = b.add(f"IFCAXIS2PLACEMENT3D(#{p0},#{z_d},#{x_d})")
-                ext_dir = b.dir3(0.0, 0.0, 1.0)
-                waist_solid = b.add(
-                    f"IFCEXTRUDEDAREASOLID(#{prof_id},#{ax},#{ext_dir},{float(part['width_m']):.6f})"
-                )
-                b.style_item(waist_solid, "stair")
-                flight_solids.append(waist_solid)
+                flight_solids.append(b.extruded_profile_solid(part, st_elev, "stair"))
             if flight_solids:
                 for cap in tread_caps:
                     flight_solids.append(
@@ -1145,69 +1172,22 @@ def render_ifc4_step(scene: dict[str, Any]) -> str:
             stair_parts.append(ld_ent)
 
         for rl in st_obj.get("railings") or []:
-            pts = rl.get("points_m") or []
-            if len(pts) < 2:
-                continue
-            rail_h = float(rl.get("height_m", 0.90))
+            from app.services.bim_lapin.stair_guard import guard_members
+
+            posts, bars = guard_members(rl)
             post_solids: list[int] = []
-            # End newel posts + dense vertical architectural balusters (every ~0.25 m) + sloped top & mid rails (P3-01)
-            for end_idx in (0, len(pts) - 1):
-                px, py, pz = pts[end_idx]
-                post_solids.append(
-                    b.extruded_rect_solid(
-                        0.045, 0.045, rail_h, origin=(px, py, pz - rail_h - st_elev), style_key="frame"
-                    )
-                )
-            for mid_idx in range(1, len(pts) - 1):
-                px, py, pz = pts[mid_idx]
-                post_solids.append(
-                    b.extruded_rect_solid(
-                        0.020, 0.020, rail_h - 0.04, origin=(px, py, pz - rail_h - st_elev), style_key="frame"
-                    )
-                )
-            for p_a, p_b in zip(pts, pts[1:], strict=False):
-                dx, dy, dz = p_b[0] - p_a[0], p_b[1] - p_a[1], p_b[2] - p_a[2]
-                seg_len = math.hypot(dx, dy, dz)
-                if seg_len < 1e-4:
-                    continue
-                n_bal = max(1, int(seg_len / 0.25))
-                for bi in range(1, n_bal):
-                    frac = bi / n_bal
-                    bx = p_a[0] + dx * frac
-                    by = p_a[1] + dy * frac
-                    bz = p_a[2] + dz * frac
-                    post_solids.append(
-                        b.extruded_rect_solid(
-                            0.020, 0.020, rail_h - 0.05, origin=(bx, by, bz - rail_h - st_elev), style_key="frame"
-                        )
-                    )
-                ux, uy, uz = dx / seg_len, dy / seg_len, dz / seg_len
-                # Side vector perpendicular to rail in XY
-                sx_v, sy_v = -uy, ux
-                s_mag = math.hypot(sx_v, sy_v)
-                if s_mag < 1e-6:
-                    z_ax = (0.0, 0.0, 1.0)
-                else:
-                    sx_v, sy_v = sx_v / s_mag, sy_v / s_mag
-                    z_ax = (-uz * sy_v, uz * sx_v, ux * sy_v - uy * sx_v)
-                for r_w, r_h, z_off in ((0.045, 0.050, -0.025), (0.024, 0.024, -0.45)):
-                    mx = (p_a[0] + p_b[0]) / 2.0
-                    my = (p_a[1] + p_b[1]) / 2.0
-                    mz = (p_a[2] + p_b[2]) / 2.0 - st_elev + z_off
-                    prof = b.add(f"IFCRECTANGLEPROFILEDEF(.AREA.,$,$,{seg_len + 0.03:.4f},{r_w:.4f})")
-                    p0 = b.pt3(mx, my, mz)
-                    z_d = b.dir3(*z_ax)
-                    x_d = b.dir3(ux, uy, uz)
-                    ax = b.add(f"IFCAXIS2PLACEMENT3D(#{p0},#{z_d},#{x_d})")
-                    z_up = b.dir3(0.0, 0.0, 1.0)
-                    rail_solid = b.add(f"IFCEXTRUDEDAREASOLID(#{prof},#{ax},#{z_up},{r_h:.4f})")
-                    b.style_item(rail_solid, "frame")
-                    post_solids.append(rail_solid)
+            for post in posts:
+                px, py, pz = post["origin_m"]
+                post_solids.append(b.extruded_rect_solid(
+                    post["width_m"], post["width_m"], post["height_m"],
+                    origin=(px, py, pz - st_elev), style_key="frame",
+                ))
+            post_solids.extend(b.extruded_profile_solid(bar, st_elev, "frame") for bar in bars)
             rl_pl = b.placement((0.0, 0.0, 0.0), rel_to=stair_pl)
             rl_shape = b.multi_solid_shape(geom_ctx, post_solids)
             rl_ent = b.add(
                 f"IFCRAILING('{b.guid('rail:' + rl['id'])}',#{owner},'Stair Handrail',"
-                f"$,$,#{rl_pl},#{rl_shape},$,.GUARDRAIL.)"
+                f"$,$,#{rl_pl},#{rl_shape},{_step_str(rl['id'])},.GUARDRAIL.)"
             )
             stair_parts.append(rl_ent)
 
@@ -1237,7 +1217,9 @@ def render_ifc4_step(scene: dict[str, Any]) -> str:
             properties = [
                 b.add(f"IFCPROPERTYSINGLEVALUE('{key}',$,IFCTEXT({_step_str(value)}),$)")
                 for key, value in (
-                    ("FinishId", cl["id"]), ("RoomId", cl["room_id"]), ("MaterialRef", cl["material_ref"]),
+                    ("FinishId", cl.get("finish_id", cl["id"])), ("RoomId", cl["room_id"]),
+                    ("MaterialRef", cl["material_ref"]), ("FloorId", sid), ("PartId", cl["id"]),
+                    ("BoardPart", cl.get("part", "main")), ("BeamId", cl.get("beam_id") or ""),
                 )
             ]
             properties.append(b.add(f"IFCPROPERTYSINGLEVALUE('NetArea',$,IFCAREAMEASURE({cl['area_m2']:.6f}),$)"))
@@ -1326,6 +1308,7 @@ def render_ifc4_step(scene: dict[str, Any]) -> str:
         "ev_charger": ("IFCELECTRICAPPLIANCE", "USERDEFINED"),
         "motor": ("IFCELECTRICMOTOR", "NOTDEFINED"),
     }
+    light_solids = None
     for item in scene.get("electrical_devices", []):
         if item["type"] not in equipment_classes:
             raise ValueError(f"IFC electrical equipment {item['id']} has unsupported type {item['type']!r}.")
@@ -1337,6 +1320,47 @@ def render_ifc4_step(scene: dict[str, Any]) -> str:
         sid = item["floor_id"]
         key = f"electrical:{item['id']}"
         height = item["mounting_height_m"]
+        light_ref = item.get("mounting_height_source") or {}
+        light_body = light_ref.get("clearance_body")
+        equipment_anchor = light_ref.get("basis") == "scaffold.equipment_anchor/1"
+        if equipment_anchor and (
+                height is None or light_ref.get("height_m") != height
+                or light_ref.get("run_id") != str(scene["lineage"]["design_run_id"])
+                or light_ref.get("floor_id") != sid or light_ref.get("room_id") != item.get("room_id")
+                or light_ref.get("model") != item.get("equipment_model")
+                or light_ref.get("circuit_id") != item.get("circuit_id")
+                or light_ref.get("installation_verified") is not False):
+            raise ValueError(f"Equipment anchor mismatch {key}")
+        if light_ref.get("basis") == "scaffold.light_coordination/1":
+            if (height is None or sid != light_ref.get("floor_id") or sid not in storey_elev_by_id
+                    or not math.isclose(storey_elev_by_id[sid], light_ref["floor_z_m"], abs_tol=1e-6)):
+                raise ValueError(f"Light floor mismatch {key}")
+            if light_ref.get("category") == "ceilings":
+                from shapely.geometry import Point, Polygon
+
+                matches = [c for c in scene["ceilings"] if c["id"] == light_ref["element_id"]
+                           and c["floor_id"] == sid and c["room_id"] == item["room_id"]
+                           and c.get("finish_id", c["id"]) == light_ref["finish_id"]
+                           and c.get("part") != "return" and Polygon(c["exterior_m"], c["holes_m"]).covers(
+                               Point(item["x_m"], item["y_m"]))]
+                if len(matches) != 1 or not math.isclose(
+                    matches[0]["z_top_m"] - matches[0]["thickness_m"],
+                    storey_elev_by_id[sid] + height, abs_tol=1e-6,
+                ):
+                    raise ValueError(f"Light finish mismatch {key}")
+        if light_body is not None:
+            from app.services.bim_lapin.pipe_axis_review import _structural_prisms
+            from app.services.calculators.clearance_geometry import _surface_light_obstacle
+
+            vehicle = scene.get("vehicle_clearance") or {}
+            if vehicle.get("luminaire_envelope") != light_body:
+                raise ValueError(f"Light envelope mismatch {key}")
+            if light_solids is None:
+                light_solids = _structural_prisms(scene)
+            obstacle = _surface_light_obstacle(item, light_body, light_solids, storey_elev_by_id[sid],
+                                               str(scene["lineage"]["design_run_id"]))
+            if obstacle not in vehicle["luminaire_bodies"]:
+                raise ValueError(f"Light clearance mismatch {key}")
         normal = item.get("inward_normal_xy")
         placement_ref = "$"
         marker_ref = "$"
@@ -1345,14 +1369,19 @@ def render_ifc4_step(scene: dict[str, Any]) -> str:
             location = b.placement((float(item["x_m"]), float(item["y_m"]), float(height)),
                                    rel_to=storey_pl_by_id[sid], x_dir=direction)
             placement_ref = f"#{location}"
-            # Small locator glyph only. Its dimensions do not describe the specified product.
-            anchor = b.pt3(0, 0, 0)
-            tip = b.pt3(0.05, 0, 0)
-            axis = b.add(f"IFCPOLYLINE((#{anchor},#{tip}))")
-            glyph = b.add(f"IFCGEOMETRICCURVESET((#{axis}))")
-            representation = b.add(f"IFCSHAPEREPRESENTATION(#{geom_ctx},'Annotation','GeometricCurveSet',(#{glyph}))")
-            marker_ref = f"#{b.add(f'IFCPRODUCTDEFINITIONSHAPE($,$,(#{representation}))')}"
+            if light_body is not None:
+                depth_m = light_body["depth_mm"] / 1000
+                marker_ref = f"#{b.extruded_circle_shape(geom_ctx, light_body['diameter_mm'] / 2000, depth_m, bottom_m=-depth_m)}"
+            else:
+                # Small locator glyph only. Its dimensions do not describe the specified product.
+                anchor = b.pt3(0, 0, 0)
+                tip = b.pt3(0.05, 0, 0)
+                axis = b.add(f"IFCPOLYLINE((#{anchor},#{tip}))")
+                glyph = b.add(f"IFCGEOMETRICCURVESET((#{axis}))")
+                representation = b.add(f"IFCSHAPEREPRESENTATION(#{geom_ctx},'Annotation','GeometricCurveSet',(#{glyph}))")
+                marker_ref = f"#{b.add(f'IFCPRODUCTDEFINITIONSHAPE($,$,(#{representation}))')}"
         description = (
+            "Provisional dimensional envelope for clearance" if light_body is not None else
             "Source coordination anchor; equipment extent pending"
             if height is not None else "Plan coordinate only; mounting height pending"
         )
@@ -1366,7 +1395,14 @@ def render_ifc4_step(scene: dict[str, Any]) -> str:
             "PlacementId": item["id"], "DeviceType": item["type"], "FloorId": sid, "RoomId": item.get("room_id"),
             "CircuitId": item.get("circuit_id"), "HostWallId": item.get("host_wall_id"),
             "SourceStatus": item["source_status"], "Mounting": item["mounting"],
-            "PlacementEvidence": "xyz_source_anchor" if height is not None else "xy_source_height_pending",
+            "PlacementEvidence": ("provisional_clearance_body" if light_body is not None else
+                                  "xyz_source_anchor" if height is not None else "xy_source_height_pending"),
+            "LightHostId": light_ref.get("element_id"), "LightFinishId": light_ref.get("finish_id"),
+            "EnvelopeReference": (light_body or {}).get("order_code"),
+            "EquipmentModel": item.get("equipment_model"),
+            **({"AnchorBasis": light_ref["anchor"], "AnchorStatus": "PROVISIONAL",
+                "AnchorSource": light_ref["source"], "AnchorAssumption": item["provision_reason"]}
+               if equipment_anchor else {}),
             "ControlledPlacementIds": ",".join(item.get("controlled_device_ids") or ()),
         }
         prop_ids = [

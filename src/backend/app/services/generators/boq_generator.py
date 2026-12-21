@@ -1217,6 +1217,7 @@ class BOQGenerator(BaseGenerator):
             measured=measured_rows, whole_house=self._doc_code == "BOQ-ARCH",
             scope_notes=_scope_notes(self._doc_code, input_data),
             references=references,
+            budget=(review or {}).get("boq_budget"),
         )
         if self._doc_code == "BOQ-SAN":
             register = (input_data.calc_results.get("sanitary") or {}).get("route_measurements") or {}

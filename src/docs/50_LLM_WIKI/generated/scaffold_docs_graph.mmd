@@ -112,10 +112,11 @@ graph TD
   doc_src_docs_outputs_muji_relay_concept_md[SCAFFOLD สำหรับบริษัทรับสร้างบ้าน · เมื่อเจ้าของขอเปลี่ยนแบบ]
   doc_src_docs_outputs_muji_relay_cp5_cp5_price_review_md[CP5 · หลักฐานราคา BOQ สำหรับผู้พัฒนาและผู้ตรวจ]
   doc_src_docs_outputs_muji_relay_decisions_md[ทะเบียนการตัดสินใจ · MUJI]
-  doc_src_docs_outputs_muji_relay_handoff_md[BLOCKED · Handoff สำหรับผู้พัฒนาและผู้ตรวจ CP0]
+  doc_src_docs_outputs_muji_relay_handoff_md[DRAFT · ส่งต่อ CP1/r02 · 18 ธ.ค. 2569 ICT]
   doc_src_docs_outputs_muji_relay_implement_plan_md[SCAFFOLD Implement Plan · MUJI และการตรวจรับทุกระบบ]
   doc_src_docs_outputs_muji_relay_prompt_cp0_md[Prompt สำหรับผู้พัฒนา · เริ่มที่ CP0]
   doc_src_docs_outputs_muji_relay_review_guide_md[ใครตรวจอะไร และส่งต่ออย่างไรในแต่ละ Checkpoint]
+  doc_src_docs_outputs_muji_relay_ticket_closeout_md[คำสั่งงานเพื่อปิด 9 ใบ · 18 ธ.ค. 2569 · SCAFFOLD]
   doc_src_docs_outputs_phase28i_canonical_font_20261027_review_packet_md[Canonical CAD Font Foundation Review Packet]
   doc_src_docs_outputs_phase28i_rcp_coverage_20261027_review_packet_md[RCP Source Coverage Review Packet]
   doc_src_docs_outputs_phase28i_a2_overview_review_20261016_md[Phase28I Larger Power Overview Paper]
@@ -407,6 +408,8 @@ graph TD
   doc_src_docs_outputs_phase28i_wet_shared_door_context_rca_20261106_md[Wet-Room Shared Door Context RCA]
   doc_src_docs_outputs_phase28i_wet_shared_door_review_packet_20261106_md[Wet Shared Door Repair Review Packet]
   doc_src_docs_outputs_phase28i_wire_minimum_review_packet_20261020_md[Phase28I CAD Calculation Wire-Minimum Review]
+  doc_src_docs_outputs_pr157_cad_root_causes_20261220_md[BLOCKED · MUJI และ HIP · สาเหตุที่ยังปิดแบบไม่ได้]
+  doc_src_docs_outputs_pr157_non3d_handoff_20261220_md[MUJI และ HIP · ส่งต่องาน 21 ธ.ค. 2569]
   doc_src_docs_outputs_repository_sync_and_ingetrazo_20261004_md[Repository Sync And IngeTrazo 2D Reference]
   doc_src_docs_outputs_rf04_hip_20261215_readme_md[RF04 · SC-2F-HIP · 15 December 2026]
   doc_src_docs_outputs_rf04_muji_20261215_lp1_muji_md[MUJI · เมนที่คำนวณได้และรายการรอตรวจ LP-1]
@@ -531,7 +534,7 @@ graph TD
   doc_02_plan_12_houses_reference_md[02 · SCAFFOLD — ขึ้นแบบบ้าน 12 แบบให้ตรงภาพอ้างอิง]
   doc_03_plan_circleci_and_editing_md[03 · ทดสอบให้ตรงจุดและรักษาความยืดหยุ่นของผัง]
   doc_agents_md[SCAFFOLD — Agent Constitution]
-  doc_scaffold_circleci_regression_handoff_md[SCAFFOLD · การตรวจ Regression และส่งต่องาน CircleCI]
+  doc_scaffold_circleci_regression_handoff_md[SCAFFOLD · บันทึกย้อนหลัง CircleCI]
   doc_src_docs_outputs_active_relay_board_json[ACTIVE_RELAY_BOARD.json]
   doc_src_docs_outputs_muji_relay_cp5_fixed_run_rows_csv[FIXED_RUN_ROWS.csv]
   doc_src_docs_outputs_muji_relay_cp5_historical_148_csv[HISTORICAL_148.csv]
@@ -674,6 +677,7 @@ graph TD
   group_outputs -- contains --> doc_src_docs_outputs_muji_relay_implement_plan_md
   group_outputs -- contains --> doc_src_docs_outputs_muji_relay_prompt_cp0_md
   group_outputs -- contains --> doc_src_docs_outputs_muji_relay_review_guide_md
+  group_outputs -- contains --> doc_src_docs_outputs_muji_relay_ticket_closeout_md
   group_outputs -- contains --> doc_src_docs_outputs_phase28i_canonical_font_20261027_review_packet_md
   group_outputs -- contains --> doc_src_docs_outputs_phase28i_rcp_coverage_20261027_review_packet_md
   group_outputs -- contains --> doc_src_docs_outputs_phase28i_a2_overview_review_20261016_md
@@ -965,6 +969,8 @@ graph TD
   group_outputs -- contains --> doc_src_docs_outputs_phase28i_wet_shared_door_context_rca_20261106_md
   group_outputs -- contains --> doc_src_docs_outputs_phase28i_wet_shared_door_review_packet_20261106_md
   group_outputs -- contains --> doc_src_docs_outputs_phase28i_wire_minimum_review_packet_20261020_md
+  group_outputs -- contains --> doc_src_docs_outputs_pr157_cad_root_causes_20261220_md
+  group_outputs -- contains --> doc_src_docs_outputs_pr157_non3d_handoff_20261220_md
   group_outputs -- contains --> doc_src_docs_outputs_repository_sync_and_ingetrazo_20261004_md
   group_outputs -- contains --> doc_src_docs_outputs_rf04_hip_20261215_readme_md
   group_outputs -- contains --> doc_src_docs_outputs_rf04_muji_20261215_lp1_muji_md
@@ -2200,12 +2206,14 @@ graph TD
   doc_src_docs_outputs_active_relay_board_md -- references --> doc_src_docs_outputs_muji_relay_decisions_md
   doc_src_docs_outputs_active_relay_board_md -- references --> doc_src_docs_outputs_muji_relay_handoff_md
   doc_src_docs_outputs_active_relay_board_md -- references --> doc_src_docs_outputs_muji_relay_implement_plan_md
-  doc_src_docs_outputs_active_relay_board_md -- references --> doc_src_docs_outputs_muji_relay_prompt_cp0_md
   doc_src_docs_outputs_active_relay_board_md -- references --> doc_src_docs_outputs_muji_relay_review_guide_md
+  doc_src_docs_outputs_active_relay_board_md -- references --> doc_src_docs_outputs_muji_relay_ticket_closeout_md
   doc_src_docs_outputs_active_relay_board_md -- references --> doc_planning_phases_28_engineer_ready_cad_cross_artifact_muji_relay_cp0_r01_review_packet_md
   doc_src_docs_outputs_active_relay_board_md -- references --> doc_src_docs_outputs_phase28i_issue_register_20261212_md
   doc_src_docs_outputs_active_relay_board_md -- references --> doc_src_docs_outputs_phase28i_t2_handoff_20261213_md
   doc_src_docs_outputs_active_relay_board_md -- references --> doc_src_docs_outputs_phase28i_w4_01_walkthrough_20261214_md
+  doc_src_docs_outputs_active_relay_board_md -- references --> doc_src_docs_outputs_pr157_cad_root_causes_20261220_md
+  doc_src_docs_outputs_active_relay_board_md -- references --> doc_src_docs_outputs_pr157_non3d_handoff_20261220_md
   doc_src_docs_outputs_active_relay_board_md -- references --> doc_src_docs_readme_md
   doc_src_docs_outputs_active_relay_board_md -- references --> doc_src_docs_outputs_rf05_c038_local_walkthrough_20261217_md
   doc_src_docs_outputs_active_relay_board_md -- references --> doc_src_docs_outputs_rf05_review_20261216_md
@@ -2218,8 +2226,6 @@ graph TD
   doc_src_docs_outputs_active_relay_board_md -- references --> doc_src_docs_outputs_scaffold_rf02_01_04_20261214_md
   doc_src_docs_outputs_active_relay_board_md -- references --> doc_src_docs_outputs_scaffold_rf03_01_08_20261214_md
   doc_src_docs_outputs_active_relay_board_md -- references --> doc_src_docs_outputs_scaffold_thai_regional_defaults_and_midrange_prices_2026_md
-  doc_src_docs_outputs_active_relay_board_md -- references --> doc_planning_phases_28_engineer_ready_cad_cross_artifact_muji_relay_cp0_acceptance_contract_md
-  doc_src_docs_outputs_active_relay_board_md -- references --> doc_planning_phases_28_engineer_ready_cad_cross_artifact_muji_relay_cp0_baseline_review_md
   doc_src_docs_outputs_active_relay_board_md -- references --> doc_agents_md
   doc_src_docs_outputs_active_relay_board_md -- references --> doc_scaffold_circleci_regression_handoff_md
   doc_src_docs_outputs_active_relay_board_md -- references --> doc_src_docs_outputs_active_relay_board_json
@@ -2282,7 +2288,6 @@ graph TD
   doc_src_docs_outputs_muji_relay_handoff_md -- mentions --> topic_bim_model
   doc_src_docs_outputs_muji_relay_handoff_md -- mentions --> topic_geometry
   doc_src_docs_outputs_muji_relay_handoff_md -- mentions --> topic_documents
-  doc_src_docs_outputs_muji_relay_handoff_md -- mentions --> topic_validation
   doc_src_docs_outputs_muji_relay_handoff_md -- mentions --> topic_live_test
   doc_src_docs_outputs_muji_relay_handoff_md -- mentions --> topic_frontend
   doc_src_docs_outputs_muji_relay_handoff_md -- mentions --> topic_storage
@@ -2290,13 +2295,8 @@ graph TD
   doc_src_docs_outputs_muji_relay_handoff_md -- references --> doc_src_docs_outputs_muji_relay_boq_price_trace_md
   doc_src_docs_outputs_muji_relay_handoff_md -- references --> doc_src_docs_outputs_muji_relay_cp5_cp5_price_review_md
   doc_src_docs_outputs_muji_relay_handoff_md -- references --> doc_src_docs_outputs_muji_relay_implement_plan_md
-  doc_src_docs_outputs_muji_relay_handoff_md -- references --> doc_src_docs_outputs_muji_relay_prompt_cp0_md
   doc_src_docs_outputs_muji_relay_handoff_md -- references --> doc_src_docs_outputs_muji_relay_review_guide_md
   doc_src_docs_outputs_muji_relay_handoff_md -- references --> doc_planning_phases_28_engineer_ready_cad_cross_artifact_muji_relay_cp0_r01_review_packet_md
-  doc_src_docs_outputs_muji_relay_handoff_md -- references --> doc_planning_phases_28_engineer_ready_cad_cross_artifact_muji_relay_cp0_acceptance_contract_md
-  doc_src_docs_outputs_muji_relay_handoff_md -- references --> doc_planning_phases_28_engineer_ready_cad_cross_artifact_muji_relay_cp0_baseline_review_md
-  doc_src_docs_outputs_muji_relay_handoff_md -- references --> doc_00_start_here_rf05_md
-  doc_src_docs_outputs_muji_relay_handoff_md -- references --> doc_agents_md
   doc_src_docs_outputs_muji_relay_handoff_md -- references --> doc_src_docs_outputs_active_relay_board_json
   doc_src_docs_outputs_muji_relay_implement_plan_md -- mentions --> topic_brief
   doc_src_docs_outputs_muji_relay_implement_plan_md -- mentions --> topic_bim_model
@@ -2314,6 +2314,8 @@ graph TD
   doc_src_docs_outputs_muji_relay_implement_plan_md -- references --> doc_src_docs_outputs_muji_relay_handoff_md
   doc_src_docs_outputs_muji_relay_implement_plan_md -- references --> doc_src_docs_outputs_muji_relay_prompt_cp0_md
   doc_src_docs_outputs_muji_relay_implement_plan_md -- references --> doc_src_docs_outputs_muji_relay_review_guide_md
+  doc_src_docs_outputs_muji_relay_implement_plan_md -- references --> doc_src_docs_outputs_muji_relay_ticket_closeout_md
+  doc_src_docs_outputs_muji_relay_implement_plan_md -- references --> doc_planning_phases_28_engineer_ready_cad_cross_artifact_muji_relay_cp0_r01_review_packet_md
   doc_src_docs_outputs_muji_relay_implement_plan_md -- references --> doc_planning_phases_28_engineer_ready_cad_cross_artifact_muji_relay_cp0_acceptance_contract_md
   doc_src_docs_outputs_muji_relay_implement_plan_md -- references --> doc_planning_phases_28_engineer_ready_cad_cross_artifact_muji_relay_cp0_baseline_review_md
   doc_src_docs_outputs_muji_relay_implement_plan_md -- references --> doc_00_start_here_rf05_md
@@ -2355,6 +2357,21 @@ graph TD
   doc_src_docs_outputs_muji_relay_review_guide_md -- references --> doc_planning_phases_28_engineer_ready_cad_cross_artifact_muji_relay_cp0_r01_review_packet_md
   doc_src_docs_outputs_muji_relay_review_guide_md -- references --> doc_planning_phases_28_engineer_ready_cad_cross_artifact_muji_relay_cp0_acceptance_contract_md
   doc_src_docs_outputs_muji_relay_review_guide_md -- references --> doc_src_docs_outputs_active_relay_board_json
+  doc_src_docs_outputs_muji_relay_ticket_closeout_md -- mentions --> topic_geometry
+  doc_src_docs_outputs_muji_relay_ticket_closeout_md -- mentions --> topic_documents
+  doc_src_docs_outputs_muji_relay_ticket_closeout_md -- mentions --> topic_validation
+  doc_src_docs_outputs_muji_relay_ticket_closeout_md -- mentions --> topic_live_test
+  doc_src_docs_outputs_muji_relay_ticket_closeout_md -- mentions --> topic_frontend
+  doc_src_docs_outputs_muji_relay_ticket_closeout_md -- mentions --> topic_storage
+  doc_src_docs_outputs_muji_relay_ticket_closeout_md -- mentions --> topic_failure
+  doc_src_docs_outputs_muji_relay_ticket_closeout_md -- references --> doc_src_docs_outputs_active_relay_board_md
+  doc_src_docs_outputs_muji_relay_ticket_closeout_md -- references --> doc_src_docs_outputs_muji_relay_boq_price_trace_md
+  doc_src_docs_outputs_muji_relay_ticket_closeout_md -- references --> doc_src_docs_outputs_muji_relay_cp5_cp5_price_review_md
+  doc_src_docs_outputs_muji_relay_ticket_closeout_md -- references --> doc_src_docs_outputs_muji_relay_handoff_md
+  doc_src_docs_outputs_muji_relay_ticket_closeout_md -- references --> doc_src_docs_outputs_muji_relay_implement_plan_md
+  doc_src_docs_outputs_muji_relay_ticket_closeout_md -- references --> doc_src_docs_outputs_muji_relay_review_guide_md
+  doc_src_docs_outputs_muji_relay_ticket_closeout_md -- references --> doc_planning_phases_28_engineer_ready_cad_cross_artifact_muji_relay_cp0_r01_review_packet_md
+  doc_src_docs_outputs_muji_relay_ticket_closeout_md -- references --> doc_scaffold_circleci_regression_handoff_md
   doc_src_docs_outputs_phase28i_canonical_font_20261027_review_packet_md -- mentions --> topic_brief
   doc_src_docs_outputs_phase28i_canonical_font_20261027_review_packet_md -- mentions --> topic_bim_model
   doc_src_docs_outputs_phase28i_canonical_font_20261027_review_packet_md -- mentions --> topic_geometry
@@ -6106,6 +6123,20 @@ graph TD
   doc_src_docs_outputs_phase28i_wire_minimum_review_packet_20261020_md -- mentions --> topic_security
   doc_src_docs_outputs_phase28i_wire_minimum_review_packet_20261020_md -- references --> doc_src_docs_outputs_phase28i_cad_regression_triage_20261020_md
   doc_src_docs_outputs_phase28i_wire_minimum_review_packet_20261020_md -- references --> doc_src_docs_outputs_phase28i_routed_wire_minimum_rca_20261020_md
+  doc_src_docs_outputs_pr157_cad_root_causes_20261220_md -- mentions --> topic_bim_model
+  doc_src_docs_outputs_pr157_cad_root_causes_20261220_md -- mentions --> topic_geometry
+  doc_src_docs_outputs_pr157_cad_root_causes_20261220_md -- mentions --> topic_documents
+  doc_src_docs_outputs_pr157_cad_root_causes_20261220_md -- mentions --> topic_validation
+  doc_src_docs_outputs_pr157_cad_root_causes_20261220_md -- mentions --> topic_frontend
+  doc_src_docs_outputs_pr157_cad_root_causes_20261220_md -- references --> doc_src_docs_outputs_pr157_non3d_handoff_20261220_md
+  doc_src_docs_outputs_pr157_non3d_handoff_20261220_md -- mentions --> topic_geometry
+  doc_src_docs_outputs_pr157_non3d_handoff_20261220_md -- mentions --> topic_documents
+  doc_src_docs_outputs_pr157_non3d_handoff_20261220_md -- mentions --> topic_live_test
+  doc_src_docs_outputs_pr157_non3d_handoff_20261220_md -- mentions --> topic_frontend
+  doc_src_docs_outputs_pr157_non3d_handoff_20261220_md -- mentions --> topic_storage
+  doc_src_docs_outputs_pr157_non3d_handoff_20261220_md -- references --> doc_src_docs_outputs_active_relay_board_md
+  doc_src_docs_outputs_pr157_non3d_handoff_20261220_md -- references --> doc_src_docs_outputs_pr157_cad_root_causes_20261220_md
+  doc_src_docs_outputs_pr157_non3d_handoff_20261220_md -- references --> doc_agents_md
   doc_src_docs_outputs_repository_sync_and_ingetrazo_20261004_md -- mentions --> topic_bim_model
   doc_src_docs_outputs_repository_sync_and_ingetrazo_20261004_md -- mentions --> topic_geometry
   doc_src_docs_outputs_repository_sync_and_ingetrazo_20261004_md -- mentions --> topic_documents
@@ -7534,17 +7565,17 @@ graph TD
   doc_planning_phases_28_engineer_ready_cad_cross_artifact_muji_relay_cp0_baseline_review_md -- references --> doc_src_docs_outputs_muji_relay_review_guide_md
   doc_planning_phases_28_engineer_ready_cad_cross_artifact_muji_relay_cp0_baseline_review_md -- references --> doc_planning_phases_28_engineer_ready_cad_cross_artifact_muji_relay_cp0_r01_review_packet_md
   doc_planning_phases_28_engineer_ready_cad_cross_artifact_muji_relay_cp0_baseline_review_md -- references --> doc_planning_phases_28_engineer_ready_cad_cross_artifact_muji_relay_cp0_acceptance_contract_md
+  doc_planning_phases_28_engineer_ready_cad_cross_artifact_muji_relay_cp0_r01_review_packet_md -- mentions --> topic_bim_model
+  doc_planning_phases_28_engineer_ready_cad_cross_artifact_muji_relay_cp0_r01_review_packet_md -- mentions --> topic_geometry
+  doc_planning_phases_28_engineer_ready_cad_cross_artifact_muji_relay_cp0_r01_review_packet_md -- mentions --> topic_documents
   doc_planning_phases_28_engineer_ready_cad_cross_artifact_muji_relay_cp0_r01_review_packet_md -- mentions --> topic_validation
   doc_planning_phases_28_engineer_ready_cad_cross_artifact_muji_relay_cp0_r01_review_packet_md -- mentions --> topic_live_test
   doc_planning_phases_28_engineer_ready_cad_cross_artifact_muji_relay_cp0_r01_review_packet_md -- mentions --> topic_frontend
   doc_planning_phases_28_engineer_ready_cad_cross_artifact_muji_relay_cp0_r01_review_packet_md -- mentions --> topic_storage
+  doc_planning_phases_28_engineer_ready_cad_cross_artifact_muji_relay_cp0_r01_review_packet_md -- mentions --> topic_realtime
+  doc_planning_phases_28_engineer_ready_cad_cross_artifact_muji_relay_cp0_r01_review_packet_md -- mentions --> topic_failure
   doc_planning_phases_28_engineer_ready_cad_cross_artifact_muji_relay_cp0_r01_review_packet_md -- mentions --> topic_security
-  doc_planning_phases_28_engineer_ready_cad_cross_artifact_muji_relay_cp0_r01_review_packet_md -- references --> doc_src_docs_50_llm_wiki_agent_context_receipt_contract_md
-  doc_planning_phases_28_engineer_ready_cad_cross_artifact_muji_relay_cp0_r01_review_packet_md -- references --> doc_src_docs_governance_constitution_md
-  doc_planning_phases_28_engineer_ready_cad_cross_artifact_muji_relay_cp0_r01_review_packet_md -- references --> doc_src_docs_governance_review_packet_contract_md
-  doc_planning_phases_28_engineer_ready_cad_cross_artifact_muji_relay_cp0_r01_review_packet_md -- references --> doc_src_docs_governance_skill_md
   doc_planning_phases_28_engineer_ready_cad_cross_artifact_muji_relay_cp0_r01_review_packet_md -- references --> doc_src_docs_outputs_active_relay_board_md
-  doc_planning_phases_28_engineer_ready_cad_cross_artifact_muji_relay_cp0_r01_review_packet_md -- references --> doc_src_docs_outputs_muji_relay_handoff_md
   doc_planning_phases_28_engineer_ready_cad_cross_artifact_muji_relay_cp0_r01_review_packet_md -- references --> doc_src_docs_outputs_muji_relay_implement_plan_md
   doc_planning_phases_28_engineer_ready_cad_cross_artifact_muji_relay_cp0_r01_review_packet_md -- references --> doc_src_docs_outputs_muji_relay_review_guide_md
   doc_planning_phases_28_engineer_ready_cad_cross_artifact_muji_relay_cp0_r01_review_packet_md -- references --> doc_planning_phases_28_engineer_ready_cad_cross_artifact_muji_relay_cp0_acceptance_contract_md
@@ -7557,11 +7588,11 @@ graph TD
   doc_00_start_here_rf05_md -- mentions --> topic_validation
   doc_00_start_here_rf05_md -- mentions --> topic_live_test
   doc_00_start_here_rf05_md -- mentions --> topic_frontend
+  doc_00_start_here_rf05_md -- mentions --> topic_storage
   doc_00_start_here_rf05_md -- mentions --> topic_realtime
   doc_00_start_here_rf05_md -- references --> doc_src_docs_outputs_active_relay_board_md
   doc_00_start_here_rf05_md -- references --> doc_src_docs_outputs_muji_relay_handoff_md
   doc_00_start_here_rf05_md -- references --> doc_src_docs_outputs_muji_relay_implement_plan_md
-  doc_00_start_here_rf05_md -- references --> doc_src_docs_outputs_muji_relay_prompt_cp0_md
   doc_00_start_here_rf05_md -- references --> doc_src_docs_outputs_muji_relay_review_guide_md
   doc_00_start_here_rf05_md -- references --> doc_src_docs_outputs_phase28i_t2_handoff_20261213_md
   doc_00_start_here_rf05_md -- references --> doc_src_docs_outputs_rf05_c038_local_walkthrough_20261217_md

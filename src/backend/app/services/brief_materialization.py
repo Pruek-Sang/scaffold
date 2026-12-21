@@ -1052,6 +1052,44 @@ _ROOF_EAVE_WALL_DATUM = "ROOF-EAVE-SOURCE-EXTERIOR-WALL-TOP/1"
 _ROOF_EAVE_WALL_CONTACT_DATUM = "ROOF-EAVE-FROM-EXTERIOR-WALL-CONTACT/1"
 
 
+async def _raise_upper_walls(
+    db: AsyncSession, floor: Floor, project_spec: ProjectSpec, *, solved: dict[str, Any], outline: Polygon,
+    wall_top_mm: float, ceiling_mm: float,
+) -> dict[str, Any] | None:
+    """Set one wall head for the whole upper floor, independent of which room stands where."""
+    underside = minimum_roof_elevation_mm(solved, outline)
+    walls = list((await db.scalars(select(WallSegment).where(
+        WallSegment.floor_id == floor.id, WallSegment.design_run_id.is_(None)))).all())
+    if underside is None or not walls or any(
+            wall.source != "ai" or wall.status != "preliminary" or wall.source_spec_id != project_spec.id
+            for wall in walls):
+        return None
+    from app.services.hip_preliminary import raised_wall_height_mm
+
+    height, basis = raised_wall_height_mm(
+        floor_z_mm=float(floor.level_z_m or 0) * 1000, ceiling_mm=ceiling_mm, wall_top_mm=wall_top_mm,
+        roof_underside_mm=underside, wall_height_mm=float(_preliminary_wall_height_m(project_spec.spec_json)) * 1000,
+    )
+    head = Decimal(str(round(height / 1000, 3)))
+    for wall in walls:
+        wall.height_m = head
+    edges = (await db.scalars(select(Opening).where(
+        Opening.floor_id == floor.id, Opening.design_run_id.is_(None),
+        Opening.opening_subtype.in_(("terrace_open_side", "stair_passage")),
+        Opening.wall_segment_id.in_([wall.id for wall in walls]),
+        Opening.source_spec_id == project_spec.id, Opening.source == "ai", Opening.status == "preliminary",
+    ))).all()
+    for edge in edges:
+        # Both openings end at their host wall head. Preserve the landing, width and terrace sill.
+        if edge.opening_subtype == "stair_passage":
+            stair = (edge.properties or {}).get("stair_access") or {}
+            if stair.get("height_basis") != "full_source_host_wall":
+                continue
+        edge.height_m = head - Decimal(str(edge.sill_height_m))
+    await db.flush()
+    return basis
+
+
 class _RoofSolver(Protocol):
     """Keyword arguments shared by the primary and attached roof solvers."""
 
@@ -1146,6 +1184,8 @@ async def _ensure_roof_plane(
     overhang = roof_input("overhang_m", 0.0 if is_parapet_roof else 0.5)
     direction = roof_input("slope_direction_deg", 90.0)
     footprint = roof_input("footprint_mm", None)
+    from app.services.hip_preliminary import raises_upper_walls
+
     pilot = requested_pilot(spec_json)
     muji = pilot is not None and pilot.archetype_id == MUJI
     hip_fixed = pilot is not None and pilot.archetype_id == HIP and pilot.frame_study == FIXED_FRAME
@@ -1416,6 +1456,26 @@ async def _ensure_roof_plane(
             })
         else:
             datum_gaps.append("ROOF_EAVE_HOST_DATUM_NEEDS_ENGINEER_INPUT")
+        if hip_enclosed_l_poly and top_floor is not None and low_point_mm is not None and raises_upper_walls(spec_json):
+            from app.services.hip_preliminary import main_ceiling_mm
+
+            raised = await _raise_upper_walls(
+                db, top_floor, project_spec, solved=solved, outline=Polygon(footprint), wall_top_mm=wall_top_mm,
+                ceiling_mm=main_ceiling_mm(spec_json, {r.room_type for r in enclosed_rooms}),
+            )
+            if raised is not None:
+                moved = float(top_floor.level_z_m or 0) * 1000 + raised["wall_height_mm"] - wall_top_mm
+                wall_top_mm += moved
+                if abs(moved) > 1e-7:
+                    eave_mm += moved
+                    solved = solver(
+                        footprint_mm=footprint, roof_type=roof_type, slope_deg=slope,
+                        eave_elevation_mm=eave_mm, overhang_mm=overhang_mm, slope_direction_deg=direction,
+                    )
+                provenance["eave_elevation_mm"].update({
+                    "wall_top_mm": wall_top_mm, "wall_height_m": raised["wall_height_mm"] / 1000,
+                    "ceiling_lift": raised,
+                })
     edge_trim = build_roof_edge_trim(
         solved, fascia_drop_mm=fascia_drop,
         source_status=provenance["fascia_drop_mm"]["status"],
@@ -2533,6 +2593,7 @@ async def _refresh_preliminary_floor_openings(
         ):
             protected_room_ids.add(opening.room_id)
 
+    selected_pilot = requested_pilot(project_spec.spec_json or {})
     stair_passages: list[StairAccessOpening] = []
     reserved_wall_spans = {}
     if stair_sources:
@@ -2541,7 +2602,18 @@ async def _refresh_preliminary_floor_openings(
         if floor.level_z_m is None:
             raise OpeningAssemblyInputError("NEEDS_ENGINEER_INPUT: stair passage requires source floor level")
 
+        access_room_id = None
+        if selected_pilot and selected_pilot.archetype_id == HIP and floor.floor_number == 2:
+            from app.services.pilot_layout import HIP_UPPER_STAIR_ACCESS
+
+            # With two equal flights the landing also touches the rear hall.
+            # Keep all wall reservations, but cut only the route defined by the layout.
+            hosts = [r for r in rooms if r.room_code == HIP_UPPER_STAIR_ACCESS]
+            if len(hosts) != 1:
+                raise reject("Missing or ambiguous HIP upstairs stair hall.")
+            access_room_id = str(hosts[0].id)
         stair_passages, reservations = derive_stair_access_openings(
+            access_room_id=access_room_id,
             floor_id=str(floor.id), floor_number=floor.floor_number, level_z_mm=float(floor.level_z_m)*1000,
             rooms=[{"id": str(room.room_id), "name": room.name, "room_type": room.room_type} for room in layouts],
             walls=[{"id": str(wall.id), "room_id": str(wall.room_id), "floor_id": str(floor.id),
@@ -2628,7 +2700,6 @@ async def _refresh_preliminary_floor_openings(
             if (enclosed_storeys or _field_exists(project_spec.spec_json or {}, ["program", "public_zone_partition_mode"]))
             else None
         )
-        selected_pilot = requested_pilot(project_spec.spec_json or {})
         # Pilot openings belong to the house shell. A room swap only changes who stands behind them.
         pilot_rooms = slot_layouts(
             project_spec.spec_json or {}, selected_pilot, floor.floor_number, layouts,
@@ -3803,6 +3874,8 @@ async def materialize_brief_to_rooms(
             else:
                 raise original_conflict
     await refresh_openings(selected_grid, validate_only=False)
+    # Autoflush is disabled. The roof step must see the newly inserted full-height openings.
+    await db.flush()
     previous_coordination = (await db.scalars(select(Assumption).where(
         Assumption.project_spec_id == project_spec.id, Assumption.field_path == OPENING_GRID_SOURCE,
     ))).one_or_none()

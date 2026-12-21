@@ -1,0 +1,161 @@
+"""Preliminary direct floor illuminance from the frozen fixture layout.
+
+A beam angle is not an IES file. Keep the approximation and every shortfall
+visible. Reference optics are not a procurement substitution or a sign-off.
+"""
+from __future__ import annotations
+
+from collections import Counter, defaultdict
+from collections.abc import Iterator
+import math
+from typing import Any
+
+from shapely.geometry import Polygon, box
+
+# DOE Building America, Strategy Guideline: High Performance Residential Lighting,
+# table 1, general horizontal targets only. One foot is exactly 0.3048 m.
+GUIDE = ("https://www1.eere.energy.gov/buildings/publications/pdfs/building_america/"
+         "strategy_guideline_high_perf_lighting.pdf#page=25")
+TARGET_FC = {"bedroom": 5, "living_room": 10, "hallway": 3, "foyer": 3, "dining_room": 10,
+             "parking": 5, "kitchen": 5, "bathroom": 10, "toilet": 10}
+ANALOGUE = {"utility": "kitchen", "terrace": "foyer", "stair_landing": "hallway"}
+DRY: dict[str, Any] = {"code": "929003251632", "model": "Philips DN065C G4 LED12/840", "power_w": 12,
+       "flux_lm": 1200, "beam_deg": 110, "depth_mm": 27, "diameter_mm": 175,
+       "source": "https://www.signify.com/en-gb/prof/indoor-luminaires/downlights/philips-ledinaire-slimdownlight/929003251632_EU/product"}
+SEALED: dict[str, Any] = {"code": "911401735842", "model": "Philips WT045C LED12/NW PSU CFW L1065", "power_w": 12,
+          "flux_lm": 960, "beam_deg": 120, "depth_mm": 76, "diameter_mm": 170,
+          "source": "https://www.assets.lighting.philips.com/is/content/PhilipsLighting/comf7500323-pss-global#page=3",
+          "dimensions": "https://www.assets.lighting.philips.com/is/content/PhilipsLighting/fp911401735842-pss-global#page=2"}
+
+
+FOCUSED: dict[str, Any] = {
+    "code": "DR077154-06-IP65", "model": "CristalRecord Sofia IP65 4000K", "power_w": 12,
+    "flux_lm": 1200, "beam_deg": 36, "depth_mm": 79, "diameter_mm": 82, "recess_mm": 79,
+    "source": "https://www.cristalrecord.com/gb/module/producttopdf/view?id_product=24193#page=1",
+}
+
+
+def direct_lux(photometry: dict[str, Any], height_m: float, distance_xy_m: float) -> float:
+    """Normalise cos^n intensity over the downward hemisphere and apply the photometric distance law."""
+    flux, beam = photometry["flux_lm"], photometry["beam_deg"]
+    if (not all(type(v) in (int, float) and math.isfinite(v) for v in (flux, beam, height_m, distance_xy_m))
+            or flux <= 0 or not 0 < beam < 180 or height_m <= 0 or distance_xy_m < 0):
+        raise ValueError("Invalid luminaire photometry or distance")
+    exponent = math.log(.5) / math.log(math.cos(math.radians(beam / 2)))
+    axial_cd = flux * (exponent + 1) / (2 * math.pi)
+    d = math.hypot(height_m, distance_xy_m)
+    return float(axial_cd * (height_m / d) ** (exponent + 1) / d**2)
+
+
+def _samples(shape: Polygon) -> Iterator[tuple[float, float, float]]:
+    """Clip 0.5 m cells at walls and voids. Each sample carries its actual floor area."""
+    x0, y0, x1, y1 = shape.bounds
+    for i in range(math.ceil((x1 - x0) * 2)):
+        for j in range(math.ceil((y1 - y0) * 2)):
+            x, y = x0 + i / 2, y0 + j / 2
+            cell = shape.intersection(box(x, y, x + .5, y + .5))
+            if cell.area > 0:
+                point = cell.centroid
+                if not cell.covers(point):
+                    point = cell.representative_point()
+                yield point.x, point.y, cell.area
+
+
+def review_lighting(geometry: dict[str, Any], electrical: dict[str, Any]) -> dict[str, Any]:
+    """Use room boundaries and solved landing polygons, never a circuit's nominal floor."""
+    zones = {}
+    vertices: dict[str, list] = defaultdict(list)
+    for vertex in geometry["boundaries"]:
+        vertices[vertex["room_id"]].append(vertex)
+    for room in geometry["rooms"]:
+        key = room["id"]
+        outline = sorted(vertices[key], key=lambda v: v["vertex_order"])
+        zones[key] = (room["room_type"], room["floor_id"], Polygon([(p["x_m"], p["y_m"]) for p in outline]))
+    floors = {floor["id"]: floor["level_z_m"] for floor in geometry["floors"]}
+    floor_numbers = {floor["id"]: floor["floor_number"] for floor in geometry["floors"]}
+    for shaft in (geometry.get("ancillary_geometry") or {}).get("stair_shafts") or []:
+        stairs = (shaft.get("properties") or {}).get("stair_geometry") or {}
+        for landing in stairs.get("landings", []):
+            if landing["role"] != "floor_access":
+                continue
+            sid, = [i for i, z in floors.items() if abs(z * 1000 - landing["level_mm"]) < .01]
+            corners = [(p[0] / 1000, p[1] / 1000) for p in landing["vertices_mm"]]
+            if landing["id"] in zones:
+                raise ValueError(f"Ambiguous landing {landing['id']}")
+            zones[landing["id"]] = ("stair_landing", sid, Polygon(corners))
+
+    circuits = {c["circuit_id"]: c for c in electrical["circuits"] if c["load_type"] == "lighting"}
+    owners: dict[str, list] = defaultdict(list)
+    for d in electrical["coordination_devices"]:
+        if d["type"] != "light":
+            continue
+        ref = d.get("mounting_height_source") or {}
+        target = d.get("room_id") or ref.get("landing_id")
+        if (not isinstance(target, str) or target not in zones
+                or zones[target][1] != d["floor_id"] or d["floor_id"] != ref.get("floor_id")
+                or d.get("circuit_id") not in circuits or not ref.get("element_id")):
+            raise ValueError(f"Lighting source mismatch {geometry['design_run_id']}/{d['id']}")
+        owners[target].append(d)
+    counts = Counter(d["circuit_id"] for rows in owners.values() for d in rows)
+    if counts != Counter({k: c["quantity"] for k, c in circuits.items()}):
+        raise ValueError(f"Lighting inventory differs from branch counts for {geometry['design_run_id']}")
+    results: list[dict[str, Any]] = []
+    for zone, (kind, floor, shape) in sorted(zones.items()):
+        lamps = sorted(owners[zone], key=lambda row: row["id"])
+        if not lamps:
+            continue
+        if not shape.is_valid or shape.area <= 0:
+            raise ValueError(f"Invalid lighting region {zone}")
+        profile = SEALED if kind in {"parking", "bathroom", "toilet", "terrace", "utility"} else DRY
+        reference = ANALOGUE.get(kind, kind)
+        if reference not in TARGET_FC:
+            raise ValueError(f"No horizontal lighting criterion for {kind}/{zone}")
+        target_lux = TARGET_FC[reference] / .3048**2
+        fixed = False
+        for lamp in lamps:
+            circuit = circuits[lamp["circuit_id"]]
+            body = lamp["mounting_height_source"].get("clearance_body")
+            if circuit["unit_power_w"] != profile["power_w"] or (body and body["order_code"] != profile["code"]):
+                raise ValueError(f"Lighting profile mismatch for {lamp['id']}")
+            fixed |= bool(body)
+        grid = list(_samples(shape))
+        trials = []
+        # Respect the fixed parking envelope. The recessed reference emits at the finished surface.
+        alternatives = [profile]
+        if not fixed and electrical.get("branch_route_version") == 2 and all(
+                d["mounting_height_source"].get("finish_id") for d in lamps):
+            alternatives.append(FOCUSED)
+        for candidate in alternatives:
+            setback = (candidate["depth_mm"] - candidate.get("recess_mm", 0)) / 1000
+            emitters = [(lamp["x_m"], lamp["y_m"], lamp["mounting_height_m"] - setback) for lamp in lamps]
+            samples = [(sum(direct_lux(candidate, h, math.hypot(x - u, y - v)) for u, v, h in emitters), area)
+                       for x, y, area in grid]
+            mean = math.fsum(lux * area for lux, area in samples) / shape.area
+            trials.append({"code": candidate["code"], "mean_lux": mean,
+                           "minimum_sample_lux": min(lux for lux, _ in samples)})
+            if mean >= target_lux:
+                break
+        # Keep every trial, including failed alternatives. Never reduce a target.
+        best = max(range(len(trials)), key=lambda i: trials[i]["mean_lux"])
+        profile = alternatives[best]
+        mean = trials[best]["mean_lux"]
+        selected_height = (profile["depth_mm"] - profile.get("recess_mm", 0)) / 1000
+        results.append({
+            "zone_id": zone, "floor_id": floor, "floor_number": floor_numbers[floor],
+            "room_type": kind, "reference_type": reference,
+            "device_ids": [lamp["id"] for lamp in lamps], "circuit_ids": sorted({d["circuit_id"] for d in lamps}),
+            "reference_code": profile["code"], "trials": trials,
+            "emitter_heights_m": [d["mounting_height_m"] - selected_height for d in lamps],
+            "area_m2": shape.area, "sample_count": len(samples), "target_lux": target_lux,
+            "mean_lux": mean, "minimum_sample_lux": trials[best]["minimum_sample_lux"],
+            "status": "BELOW_TARGET" if mean < target_lux else "MEETS_SCREENING_TARGET",
+        })
+    return {
+        "run_id": str(geometry["design_run_id"]), "schema": "scaffold.direct_floor_illuminance/1",
+        "status": "PROVISIONAL", "profiles": [DRY, SEALED, FOCUSED], "criteria_source": GUIDE,
+        "method": "cosine-power approximation from full half-maximum angle, 0.5 m area-weighted floor grid",
+        "distance_law": "https://cie.co.at/eilv/912", "zones": results,
+        "limits": ["photometric_file", "reflections", "maintenance", "shadows", "task_lighting", "stair_treads"],
+        "unlit_zones": sorted(set(zones) - {row["zone_id"] for row in results}),
+        "below_target": [row["zone_id"] for row in results if row["status"] == "BELOW_TARGET"],
+    }

@@ -111,6 +111,7 @@ def _lines(geometry: Any) -> list[LineString]:
 def derive_stair_access_openings(*, floor_id: str, floor_number: int, level_z_mm: float,
         rooms: Sequence[Mapping[str, Any]], walls: Sequence[Mapping[str, Any]],
         shafts: Sequence[Mapping[str, Any]],
+        access_room_id: str | None = None,
         columns: Sequence[Mapping[str, Any]] = ()) -> tuple[list[StairAccessOpening], dict[str, list[tuple[float, float]]]]:
     """Derive complete host intervals from frozen geometry, not a drawn shortcut."""
     identity = str(uuid.UUID(str(floor_id)))
@@ -169,7 +170,8 @@ def derive_stair_access_openings(*, floor_id: str, floor_number: int, level_z_mm
                     reserved.setdefault(wall_id, []).append((low, high))
             room = room_by_id[str(wall["room_id"])]
             kind = str(room.get("room_type", room.get("type", ""))).lower()
-            if kind in PRIVATE_TRANSIT_TYPES:
+            if kind in PRIVATE_TRANSIT_TYPES or (
+                    access_room_id is not None and str(wall["room_id"]) != access_room_id):
                 continue
             for contact in _lines(compared_line.intersection(landing_boundary)):
                 low, high = sorted(line.project(point) for point in contact.boundary.geoms)
