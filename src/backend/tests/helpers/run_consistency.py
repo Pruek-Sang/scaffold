@@ -1278,6 +1278,28 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                 if circuit.get("stair_lighting_group"):
                     assert len({d["floor_id"] for d in members.values()}) == 2
                     assert route["peak_conductors"] >= 4
+                    from shapely.geometry import LineString, Point, Polygon
+
+                    controls = [d for d in members.values() if d["type"] == "switch"]
+                    assert len(controls) == 2
+                    for location in circuit["stair_lighting_group"]["floor_locations"]:
+                        control, = [d for d in controls if d["floor_id"] == location["floor_id"]]
+                        assert control["host_wall_id"], (case, control["label"], "missing landing wall")
+                        wall, = [w for w in geometry["walls"] if w["id"] == control["host_wall_id"]]
+                        assert wall["floor_id"] == control["floor_id"]
+                        axis = LineString([(wall[k + "_x_m"], wall[k + "_y_m"]) for k in ("start", "end")])
+                        point = Point(control["x_m"], control["y_m"])
+                        assert Polygon(location["landing_vertices_m"]).contains(point)
+                        assert axis.distance(point) == pytest.approx(wall["thickness_m"] / 2 + .01, abs=.0001)
+                        pin = axis.interpolate(axis.project(point))
+                        normal = control["inward_normal_xy"]
+                        assert (point.x - pin.x, point.y - pin.y) == pytest.approx(
+                            [n * axis.distance(point) for n in normal], abs=.0001
+                        )
+                        for door in geometry["openings"]:
+                            if door.get("wall_segment_id") == wall["id"]:
+                                start = door["position_along_wall_m"]
+                                assert not start - .06 < axis.project(point) < start + door["width_m"] + .06
                 measured[key] = {k: route[k] for k in ("longest_m", "conduit_m", "wire_m", "peak_conductors")}
             assert len(measured) == len(electrical["circuits"]) == (21 if case.startswith("hip") else 12)
             assert electrical["branch_route_version"] == 2
