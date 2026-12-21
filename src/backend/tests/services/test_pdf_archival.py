@@ -235,7 +235,8 @@ async def test_captured_sld_identifier_uses_readable_measured_columns(long_ident
     path = tmp_path / "actual-source-SLD.pdf"
     path.write_bytes(result.content)
     validate_pdfa_file(path)
-    expected_paper = (594., 420.)  # 18 circuits, two bus rows on a single diagram
+    expected_paper = (841., 594.)  # Preserve the unbroken source ID and two legible bus rows.
+    assert result.metadata["diagram_row_count"] == 2 and result.metadata["diagram_sheet_count"] == 1
     assert tuple(result.metadata["paper_size_mm"]) == pytest.approx(expected_paper, abs=1e-8)
     with pymupdf.open(path) as document:
         verify_sld_values(document, topology, source.calc_results["electrical"], paper_size_mm=expected_paper)
