@@ -862,6 +862,55 @@ def _stair_placements(
     return devices
 
 
+def _host_landing_controls(
+    groups: dict[int, list[ElectricalPlacementDraft]], circuits: Sequence[dict[str, Any]],
+    walls: Sequence[dict[str, Any]], openings: Sequence[dict[str, Any]],
+    columns: dict[str, list[tuple[float, float]]], lane: BaseGeometry | None,
+    lane_floor: str | None, panel: dict[str, Any] | None,
+) -> None:
+    """Resolve planning anchors to flush wall boxes before measuring the electrical branches."""
+    from shapely.geometry import Polygon
+
+    from app.services.calculators.clearance_geometry import PRELIMINARY_PLATE_MM, plate_footprint_mm
+
+    for index, devices in groups.items():
+        locations = circuits[index]["stair_lighting_group"]["floor_locations"]
+        for n, device in enumerate(devices):
+            if device.device_type != "switch":
+                continue
+            floor = str(device.floor_id)
+            location, = [row for row in locations if row["floor_id"] == floor]
+            vertices = location["landing_vertices_m"]
+            landing = Polygon([(1000 * x, 1000 * y) for x, y in vertices])
+            peers = tuple((d.x_m, d.y_m) for group in groups.values() for d in group
+                          if d.floor_id == floor and d.id != device.id)
+            keep_clear = lane if lane is not None and floor == lane_floor else Polygon()
+            local = [{**w, "_plate_clearance": (PRELIMINARY_PLATE_MM, keep_clear, peers)}
+                     for w in walls if str(w["floor_id"]) == floor and float(w.get("thickness_m") or 0) > 0]
+            doors = [o for o in openings if str(o["floor_id"]) == floor]
+            swings = _room_door_sweeps(local, doors) if doors else {}
+            height = device.properties.get("mounting_height_m")
+            options = _wall_device_candidates(
+                location["landing_id"], vertices, local, {str(w["id"]): w for w in local}, doors,
+                columns.get(floor, []), height, sample_spacing_m=.15, reserved_host=panel,
+                door_sweeps=[s for values in swings.values() for s in values],
+            )
+            available = [(xy, host) for xy, host in options if landing.covers(
+                plate_footprint_mm(PRELIMINARY_PLATE_MM, xy, host["wall_inward_normal_xy"])
+            )]
+            if not available or height is None:
+                device.properties["landing_wall_review"] = "NEEDS_DATA"
+                continue
+            light = location["light_anchor_m"]
+            (x, y), props = min(available, key=lambda pair: (
+                math.dist(pair[0], (light["x_m"], light["y_m"])), pair[0], pair[1]["host_wall_segment_id"]
+            ))
+            devices[n] = replace(device, x_m=x, y_m=y, properties={
+                **device.properties, **props, "landing_wall_review": "wall_face/1",
+                "planning_anchor_m": dict(location["switch_anchor_m"]),
+            })
+
+
 def _terrace_eave_points(
     room: Sequence[tuple[float, float]], faces: Sequence[Sequence[tuple[float, float]]], count: int,
 ) -> list[tuple[float, float]]:
@@ -916,6 +965,7 @@ def build_electrical_placement_model(
     service_panel_placement: dict[str, Any] | None = None,
     hip_roof_faces: Sequence[Sequence[tuple[float, float]]] = (),
     vehicle_lane: dict[str, Any] | None = None,
+    resolve_landing_walls: bool = False,
 ) -> ElectricalPlacementModel:
     """Create editable preliminary placements without inventing circuit values."""
     room_by_id = {str(room.get("id")): room for room in rooms if room.get("id")}
@@ -963,14 +1013,24 @@ def build_electrical_placement_model(
             raise ValueError(f"Invalid vehicle lane {design_run_id}")
         reserve = (wall_plate_reservation(vehicle_lane),
                    unary_union([LanePolygon(s["polygon_mm"]) for s in vehicle_lane["segments"]]))
+    if resolve_landing_walls and stair_devices:
+        _host_landing_controls(
+            stair_devices, ordered_circuits, walls, openings, columns_by_floor or {},
+            reserve[1] if reserve else None, str(reserve[0]["floor_id"]) if reserve else None,
+            service_panel_placement,
+        )
     for w in walls:
         rid = str(w.get("room_id") or "")
         if rid:
             # Keep planning geometry local. No Shapely objects enter the frozen snapshot.
             if reserve is not None and rid == reserve[0]["room_id"]:
                 anchors = tuple(
-                    (device.x_m, device.y_m) for group in stair_devices.values() for device in group
+                    point for group in stair_devices.values() for device in group
                     if device.floor_id == str(room_by_id[rid]["floor_id"])
+                    for point in [(device.x_m, device.y_m)] + [
+                        (anchor["x_m"], anchor["y_m"]) for anchor in [device.properties.get("planning_anchor_m")]
+                        if anchor is not None
+                    ]
                 )
                 w = {**w, "_plate_clearance": (*reserve, anchors)}
             walls_by_room.setdefault(rid, []).append(w)

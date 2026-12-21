@@ -550,10 +550,50 @@ def test_vehicle_clearance_uses_full_width_ramp_and_unrounded_pipe_invert():
         check_vehicle_route(path, [head, {**pipe, "run_id": "other"}])
 
 
+def _check_landing_wall():
+    from uuid import uuid4
+
+    from shapely.geometry import box
+
+    wall = dict(id="w", floor_id="lower", start_x_m=0., end_x_m=1.2,
+                start_y_m=0., end_y_m=0., thickness_m=.15)
+    other = dict(wall, id="other", floor_id="upper")
+    location = dict(floor_id="lower", landing_id="landing", landing_vertices_m=[
+        (0, 0), (1.2, 0), (1.2, 1), (0, 1)],
+        light_anchor_m=dict(x_m=.6, y_m=.5), switch_anchor_m=dict(x_m=.2, y_m=.5))
+    opening = dict(floor_id="lower", wall_segment_id="w", opening_type="opening",
+                   position_along_wall_m=.1, width_m=1.)
+
+    def place(walls, openings=(), lane=None):
+        control = devices.ElectricalPlacementDraft(
+            id=uuid4(), circuit_key="stairs", room_id=None, floor_id="lower", device_type="switch",
+            mounting="wall", x_m=.2, y_m=.5, label="S", source_status="derived_preliminary",
+            properties={"mounting_height_m": 1.2},
+        )
+        group = {0: [control]}
+        devices._host_landing_controls(
+            group, [{"stair_lighting_group": {"floor_locations": [location]}}],
+            walls, openings, {}, lane, "lower", None,
+        )
+        return group[0][0]
+
+    selected = place([other, wall])
+    assert selected.properties["host_wall_segment_id"] == "w"
+    assert selected.y_m == pytest.approx(.085)
+    assert selected.properties["wall_inward_normal_xy"] == [0, 1]
+    assert selected.properties["planning_anchor_m"] == location["switch_anchor_m"]
+    assert selected.x_m == place([wall, other]).x_m
+    for pending in (place([other]), place([wall, other], [opening]),
+                    place([wall], lane=box(0, 94, 1200, 100))):
+        assert pending.properties["landing_wall_review"] == "NEEDS_DATA"
+        assert "host_wall_segment_id" not in pending.properties
+
+
 def test_stair_headroom_measures_tread_edges_landings_and_roof_coverage_before_rounding():
     from app.services.calculators.clearance_geometry import stair_headroom
     from app.services.calculators.stair_geometry import solve_u_stair
 
+    _check_landing_wall()
     stair = solve_u_stair(bottom_level_mm=0, top_level_mm=3200)
     roof = {"id": "roof", "kind": "roof", "run_id": "r",
             "polygon_mm": [[-500, -500], [3000, -500], [3000, 5000], [-500, 5000]], "bottom_z_mm": 6200}

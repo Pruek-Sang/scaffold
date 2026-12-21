@@ -1278,7 +1278,7 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                 if circuit.get("stair_lighting_group"):
                     assert len({d["floor_id"] for d in members.values()}) == 2
                     assert route["peak_conductors"] >= 4
-                    from shapely.geometry import LineString, Point, Polygon
+                    from shapely.geometry import LineString
 
                     controls = [d for d in members.values() if d["type"] == "switch"]
                     assert len(controls) == 2

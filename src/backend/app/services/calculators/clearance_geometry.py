@@ -406,12 +406,15 @@ def _surface_light_obstacle(
             "polygon_mm": [[u * 1000, v * 1000] for u, v in _ring(shape)]}
 
 
+PRELIMINARY_PLATE_MM = {"width_mm": 120, "height_mm": 120, "projection_mm": 20}
+
+
 def wall_plate_reservation(route: Mapping[str, Any]) -> dict[str, Any]:
     """Preliminary flush box allowance. No claim about plugs or installed product clearance."""
     return {
         "schema": "scaffold.wall_plate_reservation/1", "status": "PROVISIONAL",
         "run_id": route["run_id"], "floor_id": route["floor_id"], "room_id": route["room_id"],
-        "width_mm": 120, "height_mm": 120, "projection_mm": 20,
+        **PRELIMINARY_PLATE_MM,
     }
 
 
