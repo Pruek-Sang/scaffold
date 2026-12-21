@@ -1,0 +1,52 @@
+{
+  "groups": [
+    {
+      "full": 436,
+      "round": 6
+    },
+    {
+      "full": 479,
+      "round": 20
+    },
+    {
+      "full": 522,
+      "round": 9
+    },
+    {
+      "full": 658,
+      "round": 10
+    }
+  ],
+  "inventory": "8255faf66b82c793415cc0ee5f14c8fda7ba4d9c19f14b01a5ad78cde0fe80be",
+  "fast_groups": [
+    {
+      "fast": 1
+    },
+    {
+      "fast": 1
+    },
+    {
+      "fast": 568
+    },
+    {
+      "fast": 17
+    }
+  ],
+  "provider": "github-actions",
+  "repository": "Pruek-Sang/scaffold",
+  "path": ".github/workflows/scaffold.yml",
+  "attempt": "1",
+  "revision": "98103d385e8ac7fe73b788801024aebfc5832d08",
+  "workflow": "50685672324",
+  "source_sha256": "adfb2f3a8e718227815281944110e50c0a6cc8858a05ddbfc9a23a56bbde604f",
+  "counts": {
+    "fast": 587,
+    "vitest": 231,
+    "smoke": 18,
+    "full": 2095,
+    "round": 45,
+    "regressions": 0,
+    "round_failures": 0
+  },
+  "ticket": 151
+}

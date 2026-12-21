@@ -1,5 +1,11 @@
 # SCAFFOLD — Agent Constitution
 
+## #151 · DONE · GitHub Actions on main · 2026-12-21 ICT
+
+[PR #157](https://github.com/Pruek-Sang/scaffold/pull/157), [Full corrections #160](https://github.com/Pruek-Sang/scaffold/pull/160) and [nine Full inventory entries #161](https://github.com/Pruek-Sang/scaffold/pull/161) merged. [Full + ROUND](https://github.com/Pruek-Sang/scaffold/actions/runs/50685672324) attempt 1 at `98103d385e8ac7fe73b788801024aebfc5832d08` covered four groups. Full 2,095/2,095, ROUND 45/45, Fast 587/587. See `scratch/ci/receipts/151.json` and `src/docs/outputs/ACTIVE_RELAY_BOARD.md`. Verified 3 combined footing outputs and 12 MUJI/HIP cases. Assumed gross soil bearing 80 kPa where unspecified. PRELIMINARY / NOT FOR CONSTRUCTION. No site, engineer, production or Live approval.
+
+Next work continues in [draft #159](https://github.com/Pruek-Sang/scaffold/pull/159) for #154 and #153, then #150, #152 and #158. Owner authorised one combined merge after the outstanding work is complete. No deployment or Live. Older queue entries below are historical.
+
 ## Active CI policy · 2026-12-18 ICT · GitHub Actions
 
 The owner moved automated CI, CD and Live Test to standard GitHub-hosted Linux runners. This overrides every older CircleCI-only or Cloud Build instruction below and in earlier plans. Use .github/workflows/scaffold.yml and [the operating guide](scratch/ci/github/README.md). No local lint, tests, build, Docker workload or self-hosted runner. No deployment from push, PR or a generic Full request. Keep production strictly main-only and separately requested.
