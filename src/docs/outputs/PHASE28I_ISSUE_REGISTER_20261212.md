@@ -1,10 +1,12 @@
 # SCAFFOLD BIM · ทะเบียนปัญหา 40 ข้อ
 
-## MUJI + HIP · 2026-12-22 ICT · สถานะส่งต่อ
+## MUJI + HIP · ปิดงานซอฟต์แวร์เบื้องต้นครบ 6 ใบ · 2026-12-22 ICT
 
-**ปิด #151 แล้ว · เปิด #154, #153, #150, #152 และ #158** รวม #159, #162 และ #163 แล้ว [Full + ROUND บน main](https://github.com/Pruek-Sang/scaffold/actions/runs/50838990259) ที่ `79a26549` ผ่าน Full 2,105/2,105, ROUND 45/45 และ Fast 589/589 ส่วน [#164](https://github.com/Pruek-Sang/scaffold/pull/164) อยู่ระหว่างตรวจสวิตช์ชานพัก ราคาผนัง Scene/IFC และน้ำฝน ดู [บอร์ดกลาง](https://github.com/Pruek-Sang/scaffold/blob/main/src/docs/outputs/ACTIVE_RELAY_BOARD.md#pr157) ก่อนรับช่วง
+**ปิดเพิ่ม #154, #153, #150, #152 และ #158** รวม #151 ที่ปิดก่อนหน้า ครบ 6/6 ในคิวนี้ [PR #164](https://github.com/Pruek-Sang/scaffold/pull/164) รวมเข้า main แล้ว [Full + ROUND 50887852382](https://github.com/Pruek-Sang/scaffold/actions/runs/50887852382) attempt 1 ที่ [b768876f](https://github.com/Pruek-Sang/scaffold/commit/b768876f687fa7fbfe7a5db0c7f6f308adae5337) ผ่าน Fast 589, Full 2,146, ROUND 45 ครบสี่กลุ่ม ไม่พบ regression ใหม่
 
-เจ้าของให้ระบุสมมติฐานและแยกผลตรวจแบบเข้มออกจากการปิดงานซอฟต์แวร์ เมื่อ CI ผ่าน ให้รวม #164 แล้วตรวจ Full + ROUND ครบ 4 กลุ่มบน main และเก็บใบผลตรงรุ่นก่อนปิดแต่ละใบ คง PRELIMINARY / NOT FOR CONSTRUCTION งด deploy, Live และ probe
+**PRELIMINARY / NOT FOR CONSTRUCTION** ปิดเฉพาะซอฟต์แวร์สำหรับแบบเบื้องต้น ผลตรวจเข้มยัง HOLD ทั้งราคาโครงการ แหล่งอ้างอิงงานหลังคา พิกัดรับน้ำและการอนุมัติแบบ ดู [หลักฐานแยกใบ](https://github.com/Pruek-Sang/scaffold/blob/main/src/docs/outputs/ACTIVE_RELAY_BOARD.md#pr157) ยังไม่มีการรับรองโดยวิศวกรหรืออนุมัติก่อสร้าง ไม่มีการ Deploy, Live หรือ probe
+
+## ประวัติการส่งต่อ · สถานะและลำดับเก่าด้านล่างใช้ดูย้อนหลังเท่านั้น
 
 ## #151 · DONE · GitHub Actions on main · 2026-12-21 ICT
 

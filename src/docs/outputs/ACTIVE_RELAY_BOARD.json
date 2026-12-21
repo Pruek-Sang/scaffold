@@ -1,9 +1,9 @@
 {
   "schema": "scaffold.multi_agent_relay_board/2",
-  "updated_at_ict": "2026-12-22T00:10:57+07:00",
+  "updated_at_ict": "2026-12-22T04:04:26+07:00",
   "regression_checks": {
     "provider": "GitHub Actions",
-    "fast": "every_push",
+    "fast": "all_main_PRs_and_nonmirror_pushes_except_scoped_workers",
     "before_closing": "successful_main_full_round_receipt_for_tested_tree_run_attempt",
     "production": "explicit_main_request_after_master_red_ledger",
     "handoff": "scratch/ci/github/README.md",
@@ -65,7 +65,9 @@
       "cross_run_evidence_rebinding"
     ],
     "historical_circleci_verified_full_source": "81aaef7ddad5e9a9e61e48c3c60fd64f4252162b",
-    "historical_circleci_verified_closure": "d178d74b4c48d91b2efd27300153bcbaf9035ee9"
+    "historical_circleci_verified_closure": "d178d74b4c48d91b2efd27300153bcbaf9035ee9",
+    "worker_when": "scaffold.yml contains worker-scoped",
+    "worker_closure": false
   },
   "system_refactor": {
     "status": "IN_PROGRESS",
@@ -862,7 +864,7 @@
     },
     "release": "PRELIMINARY_ONLY"
   },
-  "canonical_workspace": "S:/Linux_Work/SCAFFOLD_canvas_detail",
+  "canonical_workspace": "S:/Linux_Work/scaffold_151_main_20261221",
   "canonical_branch": "main",
   "legacy_synced_branch": "codex/phase28-engineer-ready-cad",
   "github_remote": "origin (https://github.com/Pruek-Sang/scaffold.git)",
@@ -874,12 +876,12 @@
     "owner_directive_for_prices_and_defaults": "MUST wire/ingest the 6-region soil profiles, LP-1 dual profiles (A/B + 3P extension), and 44 mid-range Thai unit prices from thai-preliminary-2026-q2.json INTO the actual application runtime and/or DB Preliminary Price Book (e.g. seed_catalog_price_v2.py / price_books / runtime_spec.py / design_runs.py / mep_design_basis.py) so the app can actively calculate preliminary designs & cost estimates nationwide out-of-the-box. Keep all preliminary values clearly labeled PRELIMINARY / Q2-2026 Reference (separate from Approved Quote and Construction Sign-Off) and editable in exported BOQ Excel."
   },
   "relay_rules": [
-    "1. Use ONLY S:/Linux_Work/SCAFFOLD_canvas_detail on branch main. Never create duplicate branches, worktrees, or project copies.",
-    "2. Read ACTIVE_RELAY_BOARD.json and ACTIVE_RELAY_BOARD.md FIRST. Verify git rev-parse HEAD matches origin/main.",
-    "3. CircleCI only for automated checks and lint. Reuse green evidence bound to unchanged inputs. No Cloud Build. Keep DXF export outside test and closure scope.",
-    "4. Use owner_handoff.closeout_131 and the active board. Require all applicable evidence and the matching hosted Full receipt. Update the board, AGENTS and checkpoints. Only a final closing commit may close a ticket. Sync by fast-forward and use the ticket gate push command. Verify both workflows and GitHub closure.",
-    "5. Use existing project records and frozen Run IDs for comparison. New pilot runs require the agreed #138 frames. No duplicate project or local automated testing.",
-    "6. Keep CI, visual, Live and construction verdicts separate. Never invent missing levels. Use traceable preliminary defaults only where applicable."
+    "Read ACTIVE_RELAY_BOARD.md#parallel and parallel_work in ACTIVE_RELAY_BOARD.json. Use origin/main and record the common base SHA before branching.",
+    "Use one worktree per editor and one integration branch per batch. Leave unrelated worktrees alone. No force pushes.",
+    "Claude and AGY may submit patches instead of pushing. Codex owns shared files, integration, review and the board. Never edit a file assigned to another worker.",
+    "Only the three worker push prefixes use scoped checks when scaffold.yml contains worker-scoped. All other non-mirror branch pushes and main PRs use Fast. GitHub-hosted Linux only.",
+    "Require Fast including master-red-ledger on integration and PR, then main Full plus ROUND across four groups. Verify artifacts per issue and import matching receipts. Only Codex may close in a dedicated commit and sync the mirror via ticket_gate.py push.",
+    "Keep DXF optional. Preserve strict findings and distinguish software, visual, site, engineering and construction decisions. No deploy, Live or probe in this batch."
   ],
   "dual_level_closure": {
     "software_and_preview": {
@@ -1747,13 +1749,13 @@
     }
   ],
   "owner_handoff": {
-    "updated_at_ict": "2026-12-22T00:10:57+07:00",
+    "updated_at_ict": "2026-12-22T04:04:26+07:00",
     "developer_assignment": {
       "owner": "Codex",
       "pr": 164,
-      "workspace": "S:/Linux_Work/scaffold_pr157_documents_20261219",
-      "branch": "codex/landing-control-150-20261221",
-      "remote_branch": "codex/landing-control-150-20261221",
+      "workspace": "S:/Linux_Work/scaffold_151_main_20261221",
+      "branch": "main",
+      "remote_branch": "main",
       "scope": "MUJI/HIP V1–V3 left and right, including required Scene/IFC checks",
       "sequence": [
         154,
@@ -1762,9 +1764,9 @@
         152,
         158
       ],
-      "status": "PR_CHECKS_IN_PROGRESS",
-      "d5": "BLOCKED",
-      "review_required": true,
+      "status": "PRELIMINARY_SOFTWARE_CLOSED",
+      "d5": "STRICT_HOLD",
+      "review_required": false,
       "authority": "PRELIMINARY / NOT FOR CONSTRUCTION",
       "production": false,
       "live": false,
@@ -1821,29 +1823,15 @@
         "source_sha256": "adfb2f3a8e718227815281944110e50c0a6cc8858a05ddbfc9a23a56bbde604f"
       },
       "status_154": {
-        "head": "79a26549532aeceb41a23f63d8413cd65ae36dd6",
-        "push": 50826066039,
-        "status": "REVIEW_OPEN",
-        "red": 50673092511,
-        "stair_height_failure": 50664490886,
-        "frame_vehicle_count": 6,
-        "clear_mm": 2600,
-        "ceiling_rooms_at_2700": 30,
-        "installed_clearance": "PRELIMINARY_FRAME_PIPE_OD_LIGHT_BODIES_AND_WALL_PLATES",
-        "tree": "e66cde4826ae8f82c0c977fa6919ed9ae3cf3a47",
-        "pr_check": 50826076651,
-        "red_pr": 50673097347,
-        "summary": "Vehicle 2600 mm and stair headroom 2650 mm in six HIP drafts. Installation details remain open.",
-        "prior_timeout": 50667178971,
-        "prior_artifact_cases": 12,
-        "prior_unmatched_budget_rows": 0,
-        "approval": "PRELIMINARY",
-        "pr164": {
-          "hip_cases": 6,
-          "rooms_2700_mm": 30,
-          "vehicle_min_mm": 2600,
-          "stair_min_mm": 2650
-        }
+        "status": "PRELIMINARY_SOFTWARE_CLOSED",
+        "head": "b768876f687fa7fbfe7a5db0c7f6f308adae5337",
+        "workflow": "50887852382",
+        "receipt": "scratch/ci/receipts/154.json",
+        "checks": {
+          "PASS": 150
+        },
+        "strict_acceptance": "HOLD",
+        "engineering_approved": false
       },
       "assumptions": {
         "soil_kpa": 80,
@@ -1862,25 +1850,17 @@
         156
       ],
       "handoff_url": "https://github.com/Pruek-Sang/scaffold/blob/main/src/docs/outputs/PHASE28I_T2_HANDOFF_20261213.md",
-      "merge_permission": "Owner authorised merge after checks, then Full + ROUND on main. No deployment, Live or probes.",
+      "merge_permission": "PR #164 merged. No deployment, Live or probe.",
       "status_153": {
-        "hip_unique_sleeves": 39,
-        "muji_unique_sleeves": 35,
-        "model_cases": 12,
-        "installation_verified": false,
-        "routes": 438,
-        "points": 2172,
-        "pairs": 8208,
-        "segment_pairs": 125844,
-        "clashes": 0,
-        "fixture_schedule": 132,
-        "wc_inlet_180_mm": 30,
-        "pr164": {
-          "fixtures_matched": 132,
-          "routes": 438,
-          "missing_z": 0,
-          "clashes": 0
-        }
+        "status": "PRELIMINARY_SOFTWARE_CLOSED",
+        "head": "b768876f687fa7fbfe7a5db0c7f6f308adae5337",
+        "workflow": "50887852382",
+        "receipt": "scratch/ci/receipts/153.json",
+        "checks": {
+          "PASS": 60
+        },
+        "strict_acceptance": "HOLD",
+        "engineering_approved": false
       },
       "batch_159": {
         "head": "ef5193b8d0bf397aa1c09eb731700d7d2fb83a4e",
@@ -1945,109 +1925,199 @@
         "assumed_vat_rows": 972
       },
       "status_150": {
-        "circuits": 198,
-        "ifc_matched": 390,
-        "lighting_devices": 312,
-        "screened_zones": 186,
-        "field_verified": false,
-        "ies_lights": 72,
-        "beam_estimates": 240,
-        "pr164": {
-          "landing_switches_hosted": 12,
-          "hip_cases": 6,
-          "ifc_matched": 390,
-          "circuits_measured": 198
-        }
+        "status": "PRELIMINARY_SOFTWARE_CLOSED",
+        "head": "b768876f687fa7fbfe7a5db0c7f6f308adae5337",
+        "workflow": "50887852382",
+        "receipt": "scratch/ci/receipts/150.json",
+        "checks": {
+          "PASS": 120
+        },
+        "strict_acceptance": "HOLD",
+        "engineering_approved": false
       },
       "status_152": {
-        "workbooks": 60,
-        "reference_budget_rows": 600,
-        "project_price_pending_sets": 12,
-        "payable": false,
-        "assumed_vat_rows": 990,
-        "workbook_budget_rows": 3696,
-        "pr164": {
-          "run": 50846735270,
-          "wall_mm": 150,
-          "wall_thb_m2": 848,
-          "storeys_including_versions": 18,
-          "totals_matched": 12,
-          "delta_thb": 0,
-          "vat_excluded": 2586,
-          "assumed_vat_excluded": 990,
-          "vat_included": 120
-        }
+        "status": "PRELIMINARY_SOFTWARE_CLOSED",
+        "head": "b768876f687fa7fbfe7a5db0c7f6f308adae5337",
+        "workflow": "50887852382",
+        "receipt": "scratch/ci/receipts/152.json",
+        "checks": {
+          "PASS": 108,
+          "PRICE_PENDING": 12
+        },
+        "strict_acceptance": "HOLD",
+        "engineering_approved": false
       },
       "status_158": {
+        "status": "PRELIMINARY_SOFTWARE_CLOSED",
+        "head": "b768876f687fa7fbfe7a5db0c7f6f308adae5337",
+        "workflow": "50887852382",
+        "receipt": "scratch/ci/receipts/158.json",
+        "checks": {
+          "PASS": 132
+        },
         "strict_acceptance": "HOLD",
-        "site_verified": false,
-        "models_reviewed": 12,
-        "sheet_scorecards": 132,
-        "sheet_source_gaps": 84,
-        "unrated_receivers": 54,
-        "pr164": {
-          "a6_pages_per_case": 2,
-          "muji_receivers": 18,
-          "hip_receivers": 36,
-          "schedule_mismatches": 0,
-          "untyped_wall": "wall_unspecified",
-          "site_verified": false
-        }
+        "engineering_approved": false
       },
       "software_closure": "Disclose assumptions and preserve strict findings separately. Require per-ticket evidence and a verified main Full + ROUND receipt.",
       "evidence_164": {
-        "review_head": "f74dad61a4df07435119116e8d9f0c17e693ad58",
-        "review_tree": "6621a1286bfb62eb1f4f0438a961b98aba2aa806",
-        "source_push": 50846735270,
-        "source_pr_check": 50846744020,
+        "tree": "7813fc9537ad200ea2ea1795306f320e7bb3ab9b",
+        "merge_ref": "a22df58353bcf99a0b8a5d90abf11ac2a39e85d9",
+        "push": 50877604854,
+        "pr": 50877612232,
+        "full": 50887852382,
+        "main_push": 50887830456,
+        "revision": "b768876f687fa7fbfe7a5db0c7f6f308adae5337",
+        "head": "871443c2a4e733f823ebac1ffd1a986ef7141c2a",
+        "workflow": "50887852382",
+        "source": "b768876f687fa7fbfe7a5db0c7f6f308adae5337",
         "attempt": 1,
-        "artifact_run": 50846735270,
-        "fast_groups": [
-          1,
-          1,
-          382,
-          205
-        ],
-        "fast_pass": 589,
-        "fast_skipped": 0,
-        "merged": false,
-        "main_full_round": null,
-        "red_landing": 50840179072,
-        "red_wall": 50841948139,
-        "versions": [
-          "V1",
-          "V2",
-          "V3"
-        ],
-        "provisional_incl_vat_thb": {
-          "muji-left": [
-            1119058.99,
-            1118447.54,
-            1119058.99
-          ],
-          "muji-right": [
-            1117871.39,
-            1117361.96,
-            1117871.39
-          ],
-          "hip-left": [
-            2147130.85,
-            2147130.85,
-            2147130.85
-          ],
-          "hip-right": [
-            2145740.72,
-            2145740.72,
-            2145740.72
-          ]
+        "runs": 12,
+        "scope_counts": {
+          "154": {
+            "PASS": 150
+          },
+          "153": {
+            "PASS": 60
+          },
+          "150": {
+            "PASS": 120
+          },
+          "152": {
+            "PASS": 108,
+            "PRICE_PENDING": 12
+          },
+          "158": {
+            "PASS": 132
+          }
         },
-        "strict_findings": {
-          "project_prices_pending_sets": 12,
-          "sheet_source_gaps": 84,
-          "unrated_receivers": 54
+        "status": "HOLD",
+        "views": 210,
+        "strict": {
+          "BOQ-CONC": 12,
+          "drainage": 12,
+          "promotion": 8,
+          "DRAWINGS": 8
         },
-        "live_parity_verified": false,
-        "static_gallery_run": 50838990259
+        "prices": {
+          "True": 12
+        },
+        "vat": {
+          "True": 12
+        },
+        "owner": {
+          "True": 12
+        },
+        "budget_thb": {
+          "hip-left": "2147130.85",
+          "hipswap-left": "2147130.85",
+          "hipback-left": "2147130.85",
+          "hip-right": "2145740.72",
+          "hipswap-right": "2145740.72",
+          "hipback-right": "2145740.72",
+          "muji-right": "1117871.39",
+          "mujiswap-right": "1117361.96",
+          "mujiback-right": "1117871.39",
+          "muji-left": "1119058.99",
+          "mujiswap-left": "1118447.54",
+          "mujiback-left": "1119058.99"
+        },
+        "held": 600,
+        "covered": 600,
+        "outlets": {
+          "UNRATED": 54
+        },
+        "sheet_check": {
+          "PASS": 48,
+          "FAIL": 84
+        },
+        "markers": {
+          "": 48,
+          "SECTION_ROOF_SOURCE_GAP": 18,
+          "SECTION_ROOF_SOURCE_GAP,SECTION_STAIR_COORDINATION_GAP": 6,
+          "ELEVATION_ROOF_SOURCE_GAP": 48,
+          "ROOF_DRAINAGE_NEEDS_DATA,ROOF_STRUCTURE_NEEDS_DATA": 12
+        },
+        "panel": {
+          "0": 12
+        },
+        "circuits": {
+          "True": 198
+        },
+        "scene": {
+          "COORD_MATCH": 390
+        },
+        "fixtures": {
+          "True": 132
+        },
+        "landing": 12,
+        "lighting_zones": 186,
+        "below_average_target": 0,
+        "ceilings": 30,
+        "clearance_mm": [
+          2600.0,
+          2600.0,
+          2600.0,
+          2600.0,
+          2600.0,
+          2600.0
+        ],
+        "stair_mm": [
+          2650.0000000000005,
+          2650.0000000000005,
+          2650.0000000000005,
+          2650.0000000000005,
+          2650.0000000000005,
+          2650.0000000000005
+        ],
+        "waste": {
+          "1:50": 12
+        },
+        "soil": {
+          "1:100": 12
+        },
+        "pipes": {
+          "routes": 438,
+          "points": 2172,
+          "missing_z": 0,
+          "route_pairs": 8208,
+          "checked_pairs": 8208,
+          "checked_segments": 125844,
+          "clashes": 0,
+          "fittings": 1374,
+          "supports": 1821,
+          "penetrations": 444
+        },
+        "lighting_methods": {
+          "BEAM_APPROXIMATION": 240,
+          "IES": 72
+        },
+        "price_rows": {
+          "selected_book": 780,
+          "budget_items": 2916,
+          "measured_in_budget": 600,
+          "combined": 3696,
+          "workbooks": 60
+        },
+        "junit_counts": {
+          "fast": 589,
+          "full": 2146,
+          "round": 45,
+          "01-backend-fast": 323,
+          "01c-backend-catalog-sld": 73
+        },
+        "matrix_source_sha256": "b12b912e49c75a6925a85598c1bb23b805356cef6f45ac500cdb7559b0f68363",
+        "source_sha256": "b12b912e49c75a6925a85598c1bb23b805356cef6f45ac500cdb7559b0f68363",
+        "counts": {
+          "fast": 589,
+          "vitest": 231,
+          "smoke": 18,
+          "full": 2146,
+          "round": 45,
+          "regressions": 0,
+          "round_failures": 0
+        },
+        "merged": true,
+        "static_gallery_run": "50887852382"
       }
     },
     "historical_assignment_20261220": {
@@ -2700,11 +2770,11 @@
     },
     "primary_worktree": "S:/Linux_Work/scaffold_151_main_20261221",
     "primary_branch": "main",
-    "head": "79a26549532aeceb41a23f63d8413cd65ae36dd6",
+    "head": "b768876f687fa7fbfe7a5db0c7f6f308adae5337",
     "sync_branch": "codex/phase28-engineer-ready-cad",
-    "origin_main_at_review": "79a26549532aeceb41a23f63d8413cd65ae36dd6",
+    "origin_main_at_review": "b768876f687fa7fbfe7a5db0c7f6f308adae5337",
     "ahead": 0,
-    "other_branches": "OUT_OF_SCOPE_LEAVE_UNTOUCHED",
+    "other_branches": "Only assigned worker and integration branches. Leave unrelated branches untouched.",
     "force_push": false,
     "old_worktree_is_not_main": "S:/Linux_Work/SCAFFOLD",
     "original_counts": {
@@ -2717,8 +2787,8 @@
       "done": 2,
       "total": 6
     },
-    "github_open_in_scope": [154,153,150,152,158],
-    "engineering_next": 154,
+    "github_open_in_scope": [],
+    "engineering_next": null,
     "plan_document": "src/docs/outputs/ACTIVE_RELAY_BOARD.md",
     "sources": [
       {
@@ -3230,7 +3300,7 @@
     "xy_candidates": 974,
     "xy_pairs": 515,
     "xyz_tested_in_pilot_review": 0,
-    "first_task": 154,
+    "first_task": null,
     "supporting_tasks": [],
     "required_reference_input": 138,
     "after_131": [
@@ -4916,7 +4986,8 @@
         "project_runs": 0,
         "construction_approval": false
       }
-    }
+    },
+    "historical_pr164_before_merge": "https://github.com/Pruek-Sang/scaffold/blob/b768876f687fa7fbfe7a5db0c7f6f308adae5337/src/docs/outputs/ACTIVE_RELAY_BOARD.json"
   },
   "historical_relay_rules": [
     "1. Use ONLY S:/Linux_Work/SCAFFOLD_canvas_detail on branch main. Never create duplicate branches, worktrees, or project copies.",
@@ -4925,5 +4996,197 @@
     "4. 1 Ticket = 1 Atomic Commit + Auto-Close GitHub Issue. Claim 1 TODO ticket, implement in real source/DB files, use CircleCI only for scoped checks, Ruff/MyPy and a verified hosted Full receipt, then complete the 5-Step Closeout Protocol BEFORE replying: (a) check off [x] & DONE in ACTIVE_RELAY_BOARD.md, (b) update status/sw_ready/done/verified_receipt in ACTIVE_RELAY_BOARD.json, (c) update top SSOT paragraph of AGENTS.md, (d) prepend receipt to CHECKPOINT.md + .planning/STATE.md + PHASE28I_ISSUE_REGISTER_20261212.md, (e) commit to main WITH 'Closes #<github_issue>' in commit message, fast-forward codex/phase28-engineer-ready-cad to main, and git push BOTH branches to origin.",
     "5. Reuse ONLY canonical local test projects: T2Thai (project 5f168f8a-c995-49a2-a58e-d1e088739e66, run 07aa1072-9d4b-44e0-9ff9-f91a49ed607e) and QA-HARD13 (project 69c93915-ef88-4187-872e-01cf1423b5a1, rev4 run 5fa587a6-8454-4c0c-ba60-e9751ab42889).",
     "6. Dual-Level Honesty: Track Software-Ready closure separately from Construction Sign-Off (13/40 baseline). Never fabricate Z=0 for missing pipe inverts, never inject renderer infill, and never mix unapproved reference prices into approved construction totals."
-  ]
+  ],
+  "historical_pre_parallel_rules": {
+    "workspace": "S:/Linux_Work/SCAFFOLD_canvas_detail",
+    "rules": [
+      "1. Use ONLY S:/Linux_Work/SCAFFOLD_canvas_detail on branch main. Never create duplicate branches, worktrees, or project copies.",
+      "2. Read ACTIVE_RELAY_BOARD.json and ACTIVE_RELAY_BOARD.md FIRST. Verify git rev-parse HEAD matches origin/main.",
+      "3. CircleCI only for automated checks and lint. Reuse green evidence bound to unchanged inputs. No Cloud Build. Keep DXF export outside test and closure scope.",
+      "4. Use owner_handoff.closeout_131 and the active board. Require all applicable evidence and the matching hosted Full receipt. Update the board, AGENTS and checkpoints. Only a final closing commit may close a ticket. Sync by fast-forward and use the ticket gate push command. Verify both workflows and GitHub closure.",
+      "5. Use existing project records and frozen Run IDs for comparison. New pilot runs require the agreed #138 frames. No duplicate project or local automated testing.",
+      "6. Keep CI, visual, Live and construction verdicts separate. Never invent missing levels. Use traceable preliminary defaults only where applicable."
+    ]
+  },
+  "parallel_work": {
+    "batch": "MUJI_HIP_PR164",
+    "status": "PRELIMINARY_SOFTWARE_CLOSED",
+    "coordinator": "Codex",
+    "integration": "codex/landing-control-150-20261221",
+    "worker_proof": {
+      "revision": "efc2367cdbe919657ced8db5972b98109dbd8410",
+      "attempt": 1,
+      "closure": false,
+      "claude": {
+        "run": 50888946941,
+        "passed": 44
+      },
+      "agy": {
+        "run": 50888947375,
+        "passed": 143
+      },
+      "codex": {
+        "run": 50888948327,
+        "passed": 73
+      }
+    },
+    "base": "f74dad61a4df07435119116e8d9f0c17e693ad58",
+    "main_revision": "b768876f687fa7fbfe7a5db0c7f6f308adae5337",
+    "workflow_pr": 165,
+    "workflow_ref": "Use the worker routes only when worker-scoped exists on the working revision.",
+    "workers": {
+      "Claude": "worker/claude/<task>",
+      "AGY": "worker/agy/<task>",
+      "Codex": "worker/codex/<task>"
+    },
+    "next_integration": "integration/<batch>",
+    "parallel": [
+      [
+        154,
+        153
+      ],
+      [
+        150,
+        152
+      ],
+      [
+        158
+      ]
+    ],
+    "review_order": [
+      154,
+      153,
+      150,
+      152,
+      158
+    ],
+    "follow_up": {
+      "owner": "Claude",
+      "integrator": "Codex",
+      "status": "PACKET_PREPARED",
+      "scope": "Independent checks after PR 164, no additional issue or approval",
+      "source": "b768876f687fa7fbfe7a5db0c7f6f308adae5337",
+      "start": "S:/SCAFFOLD-Tools/PR164_AGY_CLAUDE_20261222/Claude/AFTERNOON_164/00_START.txt",
+      "order": [
+        "Waste diameter rules",
+        "Pipe edge cases",
+        "Drawing sources",
+        "MUJI viewer modes"
+      ],
+      "deliverables": "Separate RED and FIX only on demonstrated defects, then review artifacts. No direct push."
+    },
+    "changes": [
+      {
+        "ticket": 154,
+        "first_review": "Claude",
+        "scope": "ท่อเอียงและระยะลอดรถ บันได ฝ้า",
+        "integration": "Codex ตรวจปลายท่อ แนวเกือบตั้งและค่าก่อนปัดเศษ",
+        "output": "ค่าระยะและรูปตัด",
+        "code_owner": "Claude",
+        "files": [
+          "clearance_geometry.py"
+        ],
+        "verify_after": [],
+        "status": "PRELIMINARY_SOFTWARE_CLOSED"
+      },
+      {
+        "ticket": 153,
+        "first_review": "Claude",
+        "scope": "แยกความลาด Soil กับ Waste ใน PUMP-CALC",
+        "integration": "Codex ทวนค่าผิดรูปแบบและเทียบกฎตามขนาดท่อ",
+        "output": "กราฟปั๊มและพิกัดท่อ",
+        "code_owner": "Claude",
+        "files": [
+          "pump_calculation_model.py",
+          "pump_calc_generator.py"
+        ],
+        "verify_after": [
+          154
+        ],
+        "status": "PRELIMINARY_SOFTWARE_CLOSED"
+      },
+      {
+        "ticket": 150,
+        "first_review": "AGY",
+        "scope": "ตรวจตู้ วงจรและปั๊ม",
+        "integration": "Codex แก้ป้าย P1 และตรวจ RCBO 6/10 A กับเมน 40/50/63 A",
+        "output": "รายการอุปกรณ์และชนิดวงจร",
+        "code_owner": "Codex",
+        "files": [
+          "owner_summary_generator.py",
+          "run_consistency.py"
+        ],
+        "verify_after": [
+          154,
+          153
+        ],
+        "status": "PRELIMINARY_SOFTWARE_CLOSED"
+      },
+      {
+        "ticket": 152,
+        "first_review": "AGY",
+        "scope": "ตรวจ BOQ ราคาเผื่อและ VAT",
+        "integration": "Codex แก้คำอธิบายราคาและทวน SKU กับยอดรายรุ่น",
+        "output": "ราคาต่อรุ่นและรายการรอยืนยัน",
+        "code_owner": "Codex",
+        "files": [
+          "estimate_review.py",
+          "test_phase28i_estimate_review.py"
+        ],
+        "verify_after": [
+          154,
+          153,
+          150
+        ],
+        "status": "PRELIMINARY_SOFTWARE_CLOSED"
+      },
+      {
+        "ticket": 158,
+        "first_review": "Codex",
+        "scope": "รวม Scene, IFC และเอกสารครบ 12 รุ่น",
+        "integration": "Codex ตรวจทั้งชุดและตัดสินผล โดยแยกภาพตกแต่งจากโมเดลวัดระยะ",
+        "output": "หลักฐาน 12 รุ่นและผลตรวจเข้ม",
+        "code_owner": "Codex",
+        "files": [
+          "Scene",
+          "IFC",
+          "viewer evidence",
+          "shared contracts"
+        ],
+        "verify_after": [
+          154,
+          153,
+          150,
+          152
+        ],
+        "status": "PRELIMINARY_SOFTWARE_CLOSED"
+      }
+    ],
+    "handoff_fields": [
+      "ticket",
+      "editor",
+      "base_sha",
+      "changed_files",
+      "commit_or_patch",
+      "run",
+      "attempt",
+      "failed_test",
+      "remaining",
+      "next_owner"
+    ],
+    "stages": [
+      "CLAIMED",
+      "SCOPED_CHECK",
+      "READY_FOR_INTEGRATION",
+      "FAST",
+      "FULL_ROUND",
+      "REVIEW",
+      "CLOSED"
+    ],
+    "on_failure": "BLOCKED with evidence. Return only the failed scope to its editor and continue independent work.",
+    "strict_acceptance": "HOLD",
+    "production": false,
+    "live": false,
+    "probe": false
+  }
 }
