@@ -406,9 +406,61 @@ def _surface_light_obstacle(
             "polygon_mm": [[u * 1000, v * 1000] for u, v in _ring(shape)]}
 
 
+def wall_plate_reservation(route: Mapping[str, Any]) -> dict[str, Any]:
+    """Preliminary flush box allowance. No claim about plugs or installed product clearance."""
+    return {
+        "schema": "scaffold.wall_plate_reservation/1", "status": "PROVISIONAL",
+        "run_id": route["run_id"], "floor_id": route["floor_id"], "room_id": route["room_id"],
+        "width_mm": 120, "height_mm": 120, "projection_mm": 20,
+    }
+
+
+def plate_footprint_mm(
+    spec: Mapping[str, Any], centre_m: Sequence[float], normal: Sequence[float],
+) -> Polygon:
+    """Project a plate perpendicular to the actual host normal, centred on the persisted point."""
+    nx, ny = normal
+    if not math.isclose(math.hypot(nx, ny), 1, abs_tol=1e-6):
+        raise ClearanceSourceError("Invalid wall plate normal")
+    x, y = (v * 1000 for v in centre_m)
+    half_span, half_depth = spec["width_mm"] / 2, spec["projection_mm"] / 2
+    return Polygon([(x + a * nx - b * ny, y + a * ny + b * nx)
+                    for a, b in ((-half_depth, -half_span), (half_depth, -half_span),
+                                 (half_depth, half_span), (-half_depth, half_span))])
+
+
+def rain_vehicle_obstacles(scene: Mapping[str, Any], owner: str) -> list[dict[str, Any]]:
+    """Use the same external cylinder as Scene and IFC, including sloped rainwater legs."""
+    from app.services.calculators.pipe_dimensions import PROFILE, pipe_size
+
+    if "rain_pipe_dimension_profile" not in scene:
+        return []
+    if scene["rain_pipe_dimension_profile"] != PROFILE:
+        raise ClearanceSourceError(f"Unknown rain pipe profile for {owner}")
+    result = []
+    for part in scene.get("roof_details") or []:
+        if part["kind"] != "rain_pipe":
+            continue
+        identity = part["id"]
+        size = pipe_size("PVC", part["dn_mm"])
+        start = [_number(v, identity) * 1000 for v in part["origin_m"]]
+        direction = [_number(v, identity) for v in part["direction"]]
+        length = _number(part["length_m"], identity) * 1000
+        if (len(start) != 3 or len(direction) != 3 or length <= 0 or not math.isclose(math.hypot(*direction), 1)
+                or part["outer_diameter_mm"] != size.outside_mm or part["radius_m"] != size.outside_mm / 2000
+                or part["price_code"] != size.price_code or part["dimension_source"] != size.source):
+            raise ClearanceSourceError(f"Invalid rain pipe body {owner}/{identity}")
+        end = [v + length * u for v, u in zip(start, direction, strict=True)]
+        result.append({"id": identity, "kind": "rain_pipe", "run_id": owner,
+                       "axis_mm": [start, end], "outer_diameter_mm": size.outside_mm})
+    if not result:
+        raise ClearanceSourceError(f"Missing rain pipes for {owner}")
+    return result
+
+
 def installed_vehicle_clearance(
     geometry: Mapping[str, Any], scene: Mapping[str, Any], *, exposed_light: Mapping[str, Any] | None = None,
-    accessory_radius_mm: float | None = None,
+    accessory_radius_mm: float | None = None, plate_spec: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Replay with pipe legs and mounted devices, preserving earlier point-only runs."""
     from itertools import pairwise
@@ -446,7 +498,25 @@ def installed_vehicle_clearance(
         if not route or any(exposed_light.get(k) != route[k] for k in ("room_id", "floor_id")):
             raise ClearanceSourceError(f"Parking luminaire outside vehicle bay {owner}")
         solids = _structural_prisms(dict(scene))
+    if plate_spec is not None:
+        bay = hip_vehicle_route(geometry)
+        if not bay or plate_spec != wall_plate_reservation(bay):
+            raise ClearanceSourceError(f"Vehicle wall plate reservation mismatch {owner}")
+    plates = []
     for device in devices:
+        if (plate_spec is not None and device.get("room_id") == plate_spec["room_id"]
+                and device.get("type") in {"switch", "receptacle"}):
+            inward = device.get("inward_normal_xy")
+            h = device.get("mounting_height_m")
+            if (device.get("floor_id") != plate_spec["floor_id"] or h is None or not inward
+                    or not device.get("host_wall_id") or device.get("mounting") != "wall"):
+                gaps.append(f"VEHICLE_WALL_PLATE_HOST_MISSING:{device['id']}")
+                continue
+            shape = plate_footprint_mm(plate_spec, [device["x_m"], device["y_m"]], inward)
+            bottom = (levels[device["floor_id"]] + h) * 1000 - plate_spec["height_mm"] / 2
+            plates.append({"id": device["id"], "kind": "wall_plate", "run_id": owner,
+                           "code": device["label"], "host_wall_id": device["host_wall_id"],
+                           "polygon_mm": _ring(shape), "bottom_z_mm": bottom})
         if device.get("mounting") != "ceiling":
             continue
         height = device.get("mounting_height_m")
@@ -465,7 +535,13 @@ def installed_vehicle_clearance(
     bodies = [s for s in services if s["kind"] == "luminaire_body"]
     if exposed_light is not None and not bodies:
         gaps.append("VEHICLE_LIGHT_BODY_MISSING")
-    result = review_vehicle_route(geometry, services, services_included=not gaps)
+    rain = rain_vehicle_obstacles(scene, owner)
+    result = review_vehicle_route(geometry, [*services, *plates, *rain], services_included=not gaps)
+    if rain:
+        result["rain_pipe_bodies"] = rain
+    if plate_spec is not None:
+        result["wall_plate_reservation"] = plate_spec
+        result["wall_plates"] = plates
     if exposed_light is not None:
         result["luminaire_bodies"] = bodies
         result["luminaire_envelope"] = exposed_light

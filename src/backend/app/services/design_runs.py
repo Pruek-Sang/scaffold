@@ -1450,6 +1450,9 @@ async def execute_design_run(
             from app.services.calculators.pipe_dimensions import PROFILE as pipe_profile
 
             runtime_snapshot["pipe_dimension_profile"] = pipe_profile
+            if any(runtime_snapshot[ARCHITECTURE_SNAPSHOT_KEY].get(key)
+                   for key in ("hip_drainage_rule", "roof_draft_design_basis")):
+                runtime_snapshot["rain_pipe_dimension_profile"] = pipe_profile
             runtime_snapshot["supply_main_nominal_mm"] = plumbing["route_constraints"]["main_supply_diameter_mm"]
         if pilot_layout.get("archetype_id") == "SC-2F-HIP":
             from app.services.pilot_area_ledger import verify_hip_plan
@@ -1679,7 +1682,7 @@ async def execute_design_run(
             all_warnings.append(
                 f"แสงตรงที่พื้นต่ำกว่าเกณฑ์อ้างอิง {len(lighting_review['below_target'])} เขต "
                 f"พื้นที่ไม่มีโคมในทะเบียน {len(lighting_review['unlit_zones'])} เขต "
-                "คำนวณเบื้องต้นจากมุมกระจายแสง ยังไม่รวมเงาบัง แสงสะท้อนและไฟเฉพาะงาน"
+                "ใช้ไฟล์ IES ตามรุ่นหรือประมาณจากมุมกระจายแสง ยังไม่รวมเงาบัง แสงสะท้อนและไฟเฉพาะงาน"
             )
         if runtime_snapshot.get("hip_placement_review_version") == 1:
             all_warnings.append(
@@ -1930,9 +1933,11 @@ async def execute_design_run(
         if (pilot_layout.get("archetype_id") in {"SC-1F-MUJI", "SC-2F-HIP"}
                 and pilot_layout.get("frame_study") == "fixed-frame-1217-v1"
                 and runtime_snapshot.get("regional_cost_reference")):
-            from app.services.calculators.public_price_reference import resolve_public_snapshot
+            from app.services.calculators.public_price_reference import resolve_public_snapshot, septic_price_snapshot
 
             runtime_snapshot["public_price_reference"] = await resolve_public_snapshot(db)
+            runtime_snapshot["septic_price_reference"] = septic_price_snapshot()
+            runtime_snapshot["rain_pipe_price_version"] = 1
             # Pricing an allowance never selects a different regional soil or electrical panel.
             if "preliminary_price_book" not in runtime_snapshot:
                 from app.services.calculators.estimate_reference import resolve_preliminary_book

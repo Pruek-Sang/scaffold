@@ -6,7 +6,8 @@ from typing import Any
 
 from app.core.money import sum_thb
 from app.services.calculators.estimate_reference import preliminary_price_data
-from app.services.calculators.public_price_reference import public_rates
+from app.services.calculators.pipe_dimensions import SIZES
+from app.services.calculators.public_price_reference import public_rates, septic_price_snapshot
 from app.services.generators.estimate_scope import additional_vat
 
 # DIT published construction estimating rules, sanitary systems §3.1–3.3.
@@ -59,6 +60,25 @@ def build_budget(data: Any, review: dict[str, Any]) -> dict[str, Any]:
     mf, lf = (Decimal(str(f)) for f in regional["factors"][region])
     public = spec["public_price_reference"]
     local = public_rates(public)
+    septic_sizes = {1000: "C2013", 1600: "C2015"}
+    supplement = spec.get("septic_price_reference", {})
+    if "septic_price_reference" in spec:
+        if supplement != septic_price_snapshot():
+            raise ValueError("Invalid septic price reference")
+        septic_sizes.update({item["litres"]: code for code, item in supplement["rates"].items()})
+    rain_sizes: dict[str, float] = {}
+    if "rain_pipe_price_version" in spec:
+        from app.services.calculators.roof_draft_drainage import draft_pipe_sizes
+
+        if spec["rain_pipe_price_version"] != 1:
+            raise ValueError("Unknown rain pipe price version")
+        ancillary = (spec.get("architecture_geometry") or {}).get("ancillary_geometry") or {}
+        for roof in ancillary.get("roof_planes") or []:
+            for run_id, diameter in draft_pipe_sizes(roof["properties"]).items():
+                ref = f"rain.{roof['id']}.{run_id}"
+                if ref in rain_sizes:
+                    raise ValueError(f"Duplicate rain pipe rate source {ref}")
+                rain_sizes[ref] = diameter
     amounts: list[dict[str, Any]] = []
     covered: list[dict[str, Any]] = []
     unmatched: list[str] = []
@@ -84,6 +104,11 @@ def build_budget(data: Any, review: dict[str, Any]) -> dict[str, Any]:
                 roof_area += Decimal(str(priced["quantity"]))
 
     def rate(code: str) -> dict[str, Any]:
+        if code in supplement.get("rates", {}):
+            extra = supplement["rates"][code]
+            return dict(code=code, source=supplement["source"], url=supplement["url"],
+                        version=supplement["version"], origin="bundled", vat_basis=supplement["vat_basis"],
+                        material=Decimal(extra["material"]), labor=Decimal(extra["labor"]), note=supplement["note"])
         if code in local:
             item = local[code]
             vat = {"รวม VAT": "VAT_INCLUDED", "แยก VAT": "VAT_EXCLUDED"}.get(item["vat"], "ASSUMED_EXCLUDED")
@@ -94,6 +119,12 @@ def build_budget(data: Any, review: dict[str, Any]) -> dict[str, Any]:
         return dict(code=code, source=item["source"], version=regional["version"], origin=origin,
                     vat_basis="VAT_EXCLUDED", material=Decimal(str(item["material_thb"])) * mf,
                     labor=Decimal(str(item["labor_thb"])) * lf)
+
+    def pipe_rate(code: str) -> dict[str, Any]:
+        item = rate(code)
+        item["material"] *= Decimal("1.10")
+        item["rule"] = _PIPE_RULE
+        return item
 
     def record(row: dict[str, Any], group: str, price: dict[str, Any], basis: str) -> None:
         key = row["ref"]
@@ -194,21 +225,28 @@ def build_budget(data: Any, review: dict[str, Any]) -> dict[str, Any]:
             record(row, "roof", rate("ARCH-FASCIA-8"), "ความยาวเชิงชาย")
         elif key.startswith("soffit.") and unit == "m2":
             record(row, "roof", rate("ARCH-SOFFIT-V3"), "พื้นที่ฉายชายคา")
+        elif key.startswith("rain.") and unit == "m" and "rain_pipe_price_version" in spec:
+            if key.split(".")[-1].startswith("G-"):
+                record(row, "drainage", rate("B1111"), "เทียบราง 5 นิ้ว รวมขอรัดราง")
+                continue
+            dn = rain_sizes.get(key)
+            rain_series = SIZES.get(("PVC", dn)) if dn is not None else None
+            if not rain_series:
+                unmatched.append(key)
+                continue
+            record(row, "drainage", pipe_rate(rain_series.price_code),
+                   f"ท่อฝน PVC DN{dn:g} เผื่อวัสดุ 10% ไม่รวมข้อต่อและตัวยึด")
         elif key.startswith("rain.") and unit == "m" and key.split(".")[-1].startswith(("G-", "RW-")):
             record(row, "drainage", rate("B1111" if key.split(".")[-1].startswith("G-") else "B1113"),
                    "เทียบราง 5 นิ้วหรือท่อฝน 3 นิ้ว")
         elif key in routes and unit == "m":
             segment = routes[key]
             material = segment["material"]
-            from app.services.calculators.pipe_dimensions import SIZES
-
             series = SIZES.get((material, segment["diameter_mm"]))
             if not series:
                 unmatched.append(key)
                 continue
-            pipe = rate(series.price_code)
-            pipe["material"] *= Decimal("1.10")
-            pipe["rule"] = _PIPE_RULE
+            pipe = pipe_rate(series.price_code)
             if not spec.get("pipe_dimension_profile") and not parts:
                 # Historical runs without a physical register retain the original estimate.
                 value = Decimal(str(qty)) * pipe["material"]
@@ -268,7 +306,7 @@ def build_budget(data: Any, review: dict[str, Any]) -> dict[str, Any]:
         record(dict(ref=f"device.{device['id']}", name=f"{label} {device.get('label', '')}", quantity=1, unit="each"),
                "device", price, basis)
     for kind, title, options in (("tank", "ถังเก็บน้ำ", {1000: "C2039", 1500: "C2040"}),
-                                  ("septic", "ถังบำบัด", {1000: "C2013", 1600: "C2015"})):
+                                  ("septic", "ถังบำบัด", septic_sizes)):
         if kind in kinds or f"{kind}_tank" in kinds or (kind == "tank" and "water_tank" in kinds):
             continue
         tank = sanitary.get(kind) or {}
@@ -277,13 +315,20 @@ def build_budget(data: Any, review: dict[str, Any]) -> dict[str, Any]:
             if capacity <= 0:
                 unmatched.append(key)
                 continue
-            size = next((size for size in options if size >= capacity), max(options))
+            size = min((size for size in options if size >= capacity), default=max(options))
             unit_rate = rate(options[size])
             if size < capacity:
                 for field in ("material", "labor"):
                     unit_rate[field] *= Decimal(str(capacity)) / size
+            basis = f"เทียบถัง {size} ลิตร" + (" ปรับตามความจุ" if size < capacity else "")
+            if kind == "septic" and supplement:
+                if size == capacity:
+                    basis = f"ตรงความจุ {size} ลิตร"
+                elif size > capacity:
+                    basis += " ขนาดใหญ่กว่าที่ออกแบบ"
+                basis += " · " + supplement["note"]
             record(dict(ref=key, name=f"{title} {capacity:g} ลิตร", quantity=1, unit="each"),
-                   "tank", unit_rate, f"เทียบถัง {size} ลิตร" + (" ปรับตามความจุ" if size < capacity else ""))
+                   "tank", unit_rate, basis)
             if kind == "tank" and "valve" not in kinds:
                 record(dict(ref=f"valves.{index}", name="วาล์วเข้าและออกถัง", quantity=2, unit="each"),
                        "allowance", rate("CMU-V"), "เผื่อวาล์วทางเข้าและออกอย่างละตัวต่อถัง")

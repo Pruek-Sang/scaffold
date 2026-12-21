@@ -254,6 +254,34 @@ def _draw(canvas: pdf_canvas.Canvas, entities: Sequence[Any], labels: list[_Labe
         canvas.drawString(*project(*label.start), label.text)
 
 
+def _receiver_notes(source: GeneratorInput) -> list[str]:
+    """Copy demand and independent rating status from the same verified roof as the drawing."""
+    from app.services.calculators.roof_draft_drainage import draft_pipe_sizes
+    from app.services.calculators.roof_drainage_draft import read_eave_hydraulic_evidence
+
+    geometry = source.spec_json.get("architecture_geometry") or {}
+    checks = read_eave_hydraulic_evidence(geometry)
+    if not checks:
+        return []
+    if str(geometry.get("design_run_id")) != str(source.design_run_id):
+        raise ValueError("A6: drainage source belongs to another run")
+    lines = []
+    for plane in geometry["ancillary_geometry"]["roof_planes"]:
+        report = checks.get(plane["id"]) or {}
+        schedule = report.get("receiver_schedule") or []
+        if not schedule:
+            continue
+        sizes = sorted(set(draft_pipe_sizes(plane["properties"]).values()))
+        pipe = "PVC " + ", ".join(f"DN{d:g}" for d in sizes) if sizes else "pipe size unverified"
+        lines.append(f"{plane['plane_label']} / {pipe} / required L/min / rating")
+        for row in sorted(schedule, key=lambda r: r["receiver_ref"]):
+            rating = row["status"]
+            if row["capacity_lpm"] is not None:
+                rating += f" {row['capacity_lpm']:g}"
+            lines.append(f"{row['receiver_ref']}   {row['required_lpm']:.3f}   {rating}")
+    return lines
+
+
 def draw_canonical_section_pdf(
     source: GeneratorInput, composition: DXFCompositionInput, audit_tag: str,
 ) -> tuple[bytes, list[dict[str, Any]], str]:
@@ -285,6 +313,7 @@ def draw_canonical_section_pdf(
     canvas.setSubject(f"SCAFFOLD {audit_tag}")
     sections = []
     overall_status = "preliminary"
+    receiver_notes = _receiver_notes(source)
     for index, view in enumerate(views, 1):
         if index > 1:
             canvas.showPage()
@@ -313,7 +342,7 @@ def draw_canonical_section_pdf(
                     f"{stair['lowest']['surface_id']} / {stair['lowest']['kind']} / min. {stair['minimum_mm']:g} mm",
                     f"Roof frame allowance {stair['frame_reservation_mm']:g} mm / services excluded",
                 ])
-        source_notes = tuple(dict.fromkeys(source_notes_list))
+        source_notes = (*dict.fromkeys(source_notes_list), *receiver_notes)
         drawing_entities = [
             row for row in entities
             if row.dxftype() != "TEXT" or not _SOURCE_NOTE_MARKERS.intersection(_tags(row))

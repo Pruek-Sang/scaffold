@@ -38,6 +38,40 @@ def _pipe_capacity(diameter_mm: float) -> float:
     return _lpm(math.pi * d * d / 4 * (d / 4) ** (2 / 3) * math.sqrt(PIPE_FALL) / BASIS["pvc_manning_n"])
 
 
+def _pipe_ref(diameter_mm: float) -> str:
+    return f"Manning full bore, PVC {diameter_mm:g} mm, fall 1:100, n {BASIS['pvc_manning_n']}; draft lower bound"
+
+
+def draft_pipe_sizes(properties: dict[str, Any]) -> dict[str, float]:
+    """Resolve nominal PVC sizes only for complete, unambiguous draft outlet paths."""
+    net = ((properties.get("drainage_hydraulics") or {}).get("conveyance") or {})
+    outlets = (properties.get("drainage_layout") or {}).get("outlets", [])
+    runs = net.get("runs", [])
+    links = net.get("outlet_links", [])
+    sizes = {o["id"]: o.get("diameter_mm") for o in outlets}
+    by_id = {r["id"]: r for r in runs}
+    linked = {link["outlet_id"] for link in links}
+    if (len(sizes) != len(outlets) or len(by_id) != len(runs)
+            or linked != sizes.keys() or len(links) != len(linked)):
+        return {}
+    resolved: dict[str, float] = {}
+    for link in links:
+        diameter = sizes[link["outlet_id"]]
+        if type(diameter) not in (int, float) or not math.isfinite(diameter) or diameter <= 0:
+            return {}
+        key = link.get("run_id")
+        while key:
+            row = by_id.get(key)
+            if (key in resolved or not row or row.get("capacity_ref") != _pipe_ref(diameter)
+                    or row.get("capacity_lpm") != _pipe_capacity(diameter)):
+                return {}
+            resolved[key] = diameter
+            key = row.get("next_run_id")
+            if not key and not row.get("receiver_ref"):
+                return {}
+    return resolved if resolved.keys() == by_id.keys() else {}
+
+
 def _gutter_capacity() -> float:
     width, depth = GUTTER_WIDTH / 1000, FLOW_DEPTH / 1000
     area = width * depth
@@ -138,7 +172,7 @@ def eave_end_declaration(
     fascias = {tuple(sorted((round(p[0], 3), round(p[1], 3)) for p in row["vertices_mm"][:2])): row["id"]
                for row in trim["faces"] if row["edge_kind"] == "eaves"}
     pipe, gutter = _pipe_capacity(diameter_mm), _gutter_capacity()
-    pipe_ref = f"Manning full bore, PVC {diameter_mm:g} mm, fall 1:100, n {BASIS['pvc_manning_n']}; draft lower bound"
+    pipe_ref = _pipe_ref(diameter_mm)
     gutter_ref = (f"Manning, {GUTTER_WIDTH:g} mm wide gutter, {FLOW_DEPTH:g} mm flow, fall 1:250, "
                   f"n {BASIS['gutter_manning_n']}; draft")
     fall_ref = "Draft assumption: gutter 1:250, ground pipe 1:100"

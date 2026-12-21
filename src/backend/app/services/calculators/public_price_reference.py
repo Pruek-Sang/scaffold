@@ -16,6 +16,31 @@ _DIGEST = "c0c86d0641c738a66d99ab3f541ad6910a8ba32805bb4e3fff5cc57e3c5992d4"
 _FILE = Path(__file__).resolve().parents[2] / "assets" / "boq" / "public-th-fy2570.json"
 
 
+def septic_price_snapshot() -> dict[str, Any]:
+    """OBEC printed page 54. C2013 and C2015 are already in the frozen public book."""
+    return {
+        "version": "obec-fy2570-septic-v1",
+        "source": "สพฐ. 2570 หน้า 54 · ถังบำบัดน้ำเสียรวมแบบเกรอะและกรอง ไม่มีระบบอัดอากาศ",
+        "url": "https://pattani2.go.th/web/download/1465/1794987528.pdf#page=58",
+        "source_sha256": "ada422e2a748a23907fffda05a088b3b027ff062b7ffae7957d7ca3fd4f4bce6",
+        "vat_basis": "VAT_INCLUDED",
+        "note": "วัสดุในงานติดตั้งรวมอยู่ในค่าแรง ไม่รวมงานฐานรองรับ",
+        "rates": {
+            code: dict(litres=litres, material=material, labor=labor)
+            for code, litres, material, labor in (
+                ("C2014", 1200, 6590, 1600),
+                ("C2016", 2000, 10890, 2400),
+                ("C2017", 2500, 14590, 2700),
+                ("C2018", 3000, 23590, 3300),
+                ("C2019", 4000, 27690, 3500),
+                ("C2020", 5000, 31590, 4000),
+                ("C2021", 6000, 35490, 6000),
+                ("C2022", 10000, 75888, 12500),
+            )
+        },
+    }
+
+
 @lru_cache(maxsize=1)
 def _edition() -> dict[str, Any]:
     raw = _FILE.read_bytes().replace(b"\r\n", b"\n")

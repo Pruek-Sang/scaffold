@@ -354,6 +354,23 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             envelope = parking["luminaire_envelope"]
             assert installed["luminaire_envelope"] == envelope and envelope["status"] == "PROVISIONAL"
             bay = installed["route"]["room_id"]
+            assert installed["wall_plate_reservation"] == parking["wall_plate_reservation"]
+            wall_devices = {d["id"]: d for d in calculations["electrical"]["coordination_devices"]
+                            if d["type"] in {"switch", "receptacle"} and d.get("room_id") == bay}
+            plates = installed["wall_plates"]
+            assert len(plates) == len(wall_devices) == 4 and {p["id"] for p in plates} == wall_devices.keys()
+            for plate in plates:
+                item = wall_devices[plate["id"]]
+                assert plate["host_wall_id"] == item["host_wall_id"] and plate["run_id"] == run_id
+                landing, = [loc for circuit in calculations["electrical"]["circuits"]
+                            for loc in (circuit.get("stair_lighting_group") or {}).get("floor_locations", [])
+                            if loc["floor_id"] == item["floor_id"]]
+                for key in ("switch_anchor_m", "light_anchor_m"):
+                    anchor = landing[key]
+                    assert math.dist((item["x_m"], item["y_m"]), (anchor["x_m"], anchor["y_m"])) >= .4
+                footprint = Polygon(plate["polygon_mm"])
+                assert footprint.area == pytest.approx(120 * 20)
+                assert all(footprint.disjoint(Polygon(s["polygon_mm"])) for s in installed["route"]["segments"])
             lights = {d["id"]: d for d in calculations["electrical"]["coordination_devices"]
                       if d["type"] == "light" and d.get("room_id") == bay}
             bodies = installed["luminaire_bodies"]
@@ -564,6 +581,25 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         details = scene.get("roof_details") or []
         rain = [part for part in details if part["kind"] in {"rain_gutter", "rain_pipe"}]
         assert text.count("=IFCPIPESEGMENT(") + text.count("= IFCPIPESEGMENT(") == len(rows) + len(rain)
+        cylinders = {p["id"]: p for p in rain if p["kind"] == "rain_pipe"}
+        if cylinders:
+            entities = {line.split("=", 1)[0]: line for line in text.splitlines() if line.startswith("#")}
+            segments = {line.split("'")[3]: line for line in entities.values() if "IFCPIPESEGMENT(" in line
+                        and " / rain_pipe / " in line}
+            assert cylinders.keys() == segments.keys()
+            for identity, body in cylinders.items():
+                assert (body["dn_mm"], body["outer_diameter_mm"], body["price_code"]) == (100, 114, "SAN-PVC-4")
+                assert body["radius_m"] == .057
+                entity = segments[identity]
+                for expected, index in (("IFCPRODUCTDEFINITIONSHAPE", -1), ("IFCSHAPEREPRESENTATION", -1),
+                                        ("IFCEXTRUDEDAREASOLID", -1), ("IFCCIRCLEPROFILEDEF", 0)):
+                    entity = entities[re.findall(r"#\d+", entity.split("=", 1)[1])[index]]
+                    assert f"={expected}(" in entity
+                assert entity.endswith(",0.0570);")
+            if case.startswith("hip"):
+                bodies = scene["vehicle_clearance"]["rain_pipe_bodies"]
+                assert Counter(p["id"] for p in bodies) == Counter(cylinders.keys())
+                assert all(p["outer_diameter_mm"] == 114 and p["run_id"] == run_id for p in bodies)
         for key in rows:
             assert any("IFCPIPESEGMENT(" in line and f"'{key}'" in line for line in text.splitlines())
         if case.startswith("hip"):
@@ -578,6 +614,15 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             for receiver in net["receiver_schedule"]:
                 assert receiver["status"] == "UNRATED" and receiver["terminal_run_ids"]
                 assert 0 <= receiver["required_lpm"] - receiver["design_flow_lpm"] < .001001
+            with _pdf(files["A6"]) as sections:
+                assert len(sections) == 2
+                for page in sections:
+                    section_text = " ".join(page.get_text().split())
+                    assert "PVC DN100 / required L/min / rating" in section_text
+                    assert "ROOF DRAINAGE NEEDS ENGINEER INPUT" in section_text
+                    for receiver in net["receiver_schedule"]:
+                        line = f"{receiver['receiver_ref']} {receiver['required_lpm']:.3f} UNRATED"
+                        assert section_text.count(line) == 1
             with _pdf(files["A7"]) as sheet:
                 overview = sheet[0].get_text()
                 report = " ".join(" ".join(p.get_text().split()) for p in sheet)
@@ -911,7 +956,26 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             assert reservations["lavatory"]["product"]["model"] == "L710CDX2"
             fixtures = scene["sanitary"]["fixtures"]
             assert {f["kind"] for f in fixtures} >= reservations.keys()
+            fixture_book = load_workbook(io.BytesIO(files["FIXTURE-SCHEDULE"]), data_only=True)
+            connection_sheet = fixture_book["ระยะต่อสุขภัณฑ์"]
+            assert run_id in connection_sheet["A2"].value
+            source_ids = json.loads(dict(fixture_book["metadata"].values)["fixture_ids_by_tag"])
+            tags = []
+            for line in connection_sheet.iter_rows(min_row=5):
+                tag, room_name, model, z, lateral, rough_in, link = line
+                assert room_name.value and model.value == "2531SC-WT-0"
+                assert (z.value, lateral.value, rough_in.value) == (180, 180, 305)
+                assert link.hyperlink.target == reservations["water_closet"]["product"]["drawing"]
+                tags.append(source_ids[tag.value])
+            assert sorted(tags) == sorted(f["id"] for f in fixtures if f["kind"] == "water_closet")
             for fixture in fixtures:
+                if fixture["kind"] == "water_closet":
+                    inlet, = [r for r in scene["sanitary"]["pipes"]
+                              if r["fixture_id"] == fixture["id"] and r["system"] == "supply"]
+                    soil, = [r for r in scene["sanitary"]["pipes"]
+                             if r["fixture_id"] == fixture["id"] and r["system"] == "soil"]
+                    assert inlet["points"][-1][2] - soil["points"][0][2] == pytest.approx(.180)
+                    assert fixture["profile"]["connection_reference"] == reservations["water_closet"]["product"]
                 ref = reservations.get(fixture["kind"])
                 if ref:
                     profile = fixture["profile"]
@@ -938,6 +1002,36 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                 assert bill["material_thb"] * len(units) == pytest.approx(sum(p["material_thb"] for p in units))
             sheet = workbook["งบประมาณทั้งหลัง"]
             assert sheet["D1"].value == budget["budget_total_thb"]
+            civil_book = load_workbook(io.BytesIO(files["BOQ-CONC"]), data_only=True)
+            civil_sheet = civil_book["งบเพิ่มงานโครงสร้าง"]
+            assert civil_sheet["D4"].value == sheet["D1"].value and run_id in civil_sheet["A5"].value
+            civil_ids = {r["ref"] for r in review["pending"] if r["discipline"] in {"civil", "structural"}}
+            extra_ids = {r["ref"] for r in budget["items"] if r["group"] == "formwork"}
+            assert civil_ids and extra_ids and civil_ids.isdisjoint(extra_ids)
+            printed_rows = list(civil_sheet.iter_rows(min_row=8, values_only=True))
+            assert Counter(row[12] for row in printed_rows) == Counter(civil_ids | extra_ids)
+            house_rows = {row[12]: row for row in sheet.iter_rows(min_row=8, values_only=True)}
+            assert all(row == house_rows[row[12]] for row in printed_rows)
+            for address, ids in (("D1", civil_ids | extra_ids), ("D2", civil_ids), ("D3", extra_ids)):
+                assert Decimal(str(civil_sheet[address].value)) == sum(Decimal(str(house_rows[k][7])) for k in ids)
+            rain_pipes = {k: r for k, r in additions.items() if k.startswith("rain.") and ".RW-" in k}
+            assert rain_pipes and all(r["code"] == "SAN-PVC-4" and "PVC DN100" in r["basis"]
+                                      and r["unit"] == "m" for r in rain_pipes.values())
+            assert not any(r["code"] == "B1113" for r in additions.values())
+            sizes = calculations["sanitary"]["septic"]["tank_unit_sizes_l"]
+            assert sizes and len(sizes) == sum(key.startswith("septic.") for key in additions)
+            septic_rows = {r[12]: r for r in sheet.iter_rows(min_row=8, values_only=True)
+                           if str(r[12]).startswith("septic.")}
+            for index, size in enumerate(sizes, 1):
+                key = f"septic.{index}"
+                item, cells = additions[key], septic_rows[key]
+                assert cells[1] == item["code"] and cells[7] == item["total_price_thb"]
+                assert cells[8] == item["vat_basis"] == "VAT_INCLUDED"
+                if size == 2000:
+                    assert cells[1:4] == ("C2016", 1, "each") and cells[4:8] == (10890, 2400, 13290, 13290)
+                    assert "ตรงความจุ" in cells[9]
+                elif size == 1500:
+                    assert cells[1] == "C2015" and cells[7] == 9490 and "ใหญ่กว่า" in cells[9]
             optics = {f"device.{key}": zone["reference_code"]
                       for zone in calculations["electrical"]["lighting_review"]["zones"] for key in zone["device_ids"]}
             assert {ref: row["optical_reference"] for ref, row in additions.items()
@@ -1210,6 +1304,23 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                 (directory / f"branches-{case}.json").write_text(json.dumps(measured), encoding="utf8")
             report = calculations["electrical"]["lighting_review"]
             assert report["run_id"] == run_id
+            distribution = report["distribution_by_circuit"]
+            assert set(distribution) == {c["circuit_id"] for c in calculations["electrical"]["circuits"]
+                                         if c["load_type"] == "lighting"}
+            kinds = {key: row["distribution"].lower() for row in report["zones"] for key in row["device_ids"]}
+            assert Counter((cid, mode, key) for cid, groups in distribution.items()
+                           for mode, keys in groups.items() for key in keys) == Counter(
+                (d["circuit_id"], kinds[d["id"]], d["id"])
+                for d in calculations["electrical"]["coordination_devices"] if d["type"] == "light")
+            for zone in report["zones"]:
+                expected = "IES" if zone["reference_code"] == "929003251632" else "BEAM_APPROXIMATION"
+                assert zone["distribution"] == expected
+                for trial in zone["trials"]:
+                    if trial["code"] == "911401735842":
+                        rotations = trial["orientation_trials"]
+                        assert [r["rotation_deg"] for r in rotations] == [0, 90]
+                        lower = min(rotations, key=lambda r: r["mean_lux"])
+                        assert all(trial[k] == lower[k] for k in ("mean_lux", "minimum_sample_lux"))
             by_zone = [key for zone in report["zones"] for key in zone["device_ids"]]
             assert Counter(by_zone) == Counter(d["id"] for d in scene["electrical_devices"] if d["type"] == "light")
             assert {r["zone_id"] for r in report["zones"] if r["mean_lux"] < r["target_lux"]} == set(
@@ -1217,7 +1328,8 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             assert all(r["mean_lux"] >= r["minimum_sample_lux"] > 0 for r in report["zones"])
             with _pdf(files["E3"]) as rcp:
                 schedule = " ".join(rcp[-1].get_text().split())
-                assert "Direct floor light" in schedule
+                assert "Direct floor light" in schedule and "IES DN065C" in schedule
+                assert "100x120 deg" in schedule and "lower 0/90 deg mean" in schedule
                 assert f"Below target {len(report['below_target'])}" in schedule
                 numbers = {f["id"]: f["floor_number"] for f in geometry["floors"]}
                 for row in report["zones"]:

@@ -897,9 +897,17 @@ class LightingRCPGenerator(BaseGenerator):
                 draw_row(row, shade=i % 2 == 0)
             c.setFont(font, size)
             c.setFillColor(INK_SECONDARY)
-            codes = "   /   ".join(f"{p['model'].split()[1]} {p['flux_lm']} lm {p['beam_deg']} deg" for p in profiles.values())
+            codes = "   /   ".join(
+                f"{p['model'].split()[1]} {p['flux_lm']} lm "
+                + "x".join(str(a) for a in p.get("spread_deg", [p["beam_deg"]])) + " deg"
+                for p in profiles.values()
+            )
+            ies_models = [p["model"].split()[1] for p in profiles.values() if p.get("ies")]
+            optics = f"IES {', '.join(ies_models)}, others estimated" if ies_models else "approximate beam"
+            if any(p.get("spread_deg") for p in profiles.values()):
+                optics += ", lower 0/90 deg mean"
             for note in (f"PROVISIONAL 12 W   /   {codes}",
-                         f"Direct light only, 0.5 m grid, approximate beam. Below target {len(lighting['below_target'])}, "
+                         f"Direct light only, 0.5 m grid, {optics}. Below target {len(lighting['below_target'])}, "
                          f"zones without fixtures {len(lighting['unlit_zones'])}."):
                 for ln in simpleSplit(note, font, size, width - 2 * left):
                     if y < left:

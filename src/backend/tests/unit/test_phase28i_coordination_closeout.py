@@ -473,6 +473,44 @@ def test_vehicle_clearance_uses_full_width_ramp_and_unrounded_pipe_invert():
         assert fault["missing_mm"] == pytest.approx(2600 - bottom)
         outside = {**lowered, "axis_mm": [[4100, y, z] for _, y, z in lowered["axis_mm"]]}
         assert check_vehicle_route(path, [head, outside])["status"] == "PASS"
+    # A DN100 riser whose centre is 56 mm outside has 1 mm of its physical body inside.
+    from app.services.calculators.clearance_geometry import rain_vehicle_obstacles
+    from app.services.calculators.pipe_dimensions import PROFILE, PVC
+
+    riser = dict(id="RW:1", kind="rain_pipe", direction=[0, 0, -1], length_m=3,
+                 dn_mm=100, outer_diameter_mm=114, radius_m=.057, price_code="SAN-PVC-4", dimension_source=PVC)
+    scene = {"rain_pipe_dimension_profile": PROFILE, "roof_details": [riser]}
+    assert rain_vehicle_obstacles({}, "R") == []
+    for x, status in [(4.058, "PASS"), (4.056, "FAIL"), (4.058, "PASS")]:
+        riser["origin_m"] = [x, 2, 3.1]
+        bodies = rain_vehicle_obstacles(scene, "R")
+        outcome = check_vehicle_route(path, [head, *bodies])
+        assert outcome["status"] == status
+        if status == "FAIL":
+            assert outcome["lowest"]["obstacle_id"] == "RW:1"
+    riser["radius_m"] = .05
+    with pytest.raises(ClearanceSourceError, match="RW:1"):
+        rain_vehicle_obstacles(scene, "R")
+    with pytest.raises(ClearanceSourceError, match="Missing rain"):
+        rain_vehicle_obstacles({**scene, "roof_details": []}, "R")
+    # Wall-mounted plates can encroach even with a clear centre point.
+    from app.services.calculators.clearance_geometry import plate_footprint_mm, wall_plate_reservation
+
+    reservation = wall_plate_reservation(dict(path, floor_id="F", room_id="bay"))
+    for normal, sign, edge in (((1, 0), -1, 0), ((-1, 0), 1, 4000)):
+        for distance in (15, 9, 15):
+            x = (edge + sign * distance) / 1000
+            face = plate_footprint_mm(reservation, (x, 2), normal)
+            wall = dict(id="S1", kind="wall_plate", run_id="R", bottom_z_mm=1140,
+                        polygon_mm=list(face.exterior.coords)[:-1])
+            result = check_vehicle_route(path, [head, wall])
+            if distance == 9:
+                assert result["status"] == "FAIL" and result["lowest"]["obstacle_id"] == "S1"
+                assert result["lowest"]["clear_mm"] == 1140
+            else:
+                assert result["status"] == "PASS"
+    with pytest.raises(ClearanceSourceError, match="normal"):
+        plate_footprint_mm(reservation, (0, 0), (0, 0))
     # Centre outside the route, edge extending 35 mm over the bay.
     from app.services.bim_lapin.pipe_axis_review import _structural_prisms
     from app.services.calculators.clearance_geometry import _surface_light_obstacle
@@ -680,7 +718,7 @@ def test_light_distribution_and_emitter_height_change_direct_lux_without_changin
 
     from app.services.calculators.boq_budget import _lighting_links
     from app.services.calculators.equipment_selection import cooling_screen, room_conditions, split_reference
-    from app.services.calculators.lighting_review import DRY, SEALED, direct_lux
+    from app.services.calculators.lighting_review import DRY, SEALED, direct_lux, direct_lux_xy
 
     lamp = dict(id="L", type="light", floor_id="F9", room_id="east", circuit_id="C")
     zone = dict(device_ids=["L"], floor_id="F9", zone_id="east", circuit_ids=["C"], reference_code=DRY["code"])
@@ -722,6 +760,27 @@ def test_light_distribution_and_emitter_height_change_direct_lux_without_changin
     with pytest.raises(ValueError, match="24000"):
         split_reference(24000)
 
+    # Absolute candela must not be scaled by the 1200 lm a second time.
+    assert direct_lux(DRY, 2, 0) == pytest.approx(416.547 / 4)
+    assert direct_lux(DRY, 2, 2) == pytest.approx(276.177 * math.cos(math.pi / 4) / 8)
+    theta = math.radians(42.5)
+    assert direct_lux(DRY, 2, 2 * math.tan(theta)) == pytest.approx(
+        (303.084 + 276.177) / 2 * math.cos(theta)**3 / 4)
+    for bad in (dict(ies=None), dict(ies={**DRY["ies"], "step_deg": 10}),
+                dict(ies={**DRY["ies"], "candela": [0] * 19}), dict(flux_lm=960), dict(code=SEALED["code"])):
+        with pytest.raises(ValueError, match="IES"):
+            direct_lux({**DRY, **bad}, 2, 0)
+
+    # Half-power directions refer to intensity, before cosine incidence and inverse-square falloff.
+    axial = direct_lux_xy(SEALED, 2, 0, 0)
+    for i, angle in enumerate((50, 60)):
+        offset = [0., 0.]
+        offset[i] = 2 * math.tan(math.radians(angle))
+        assert direct_lux_xy(SEALED, 2, *offset) == pytest.approx(axial * .5 * math.cos(math.radians(angle))**3)
+    assert direct_lux_xy(SEALED, 2, 2, 0) < direct_lux_xy(SEALED, 2, 0, 2)
+    assert direct_lux_xy(DRY, 2, 3, 4) == direct_lux(DRY, 2, 5)
+    with pytest.raises(ValueError, match="two-axis"):
+        direct_lux_xy(dict(SEALED, spread_deg=[120, 120]), 2, 1, 0)
     narrow = {**SEALED, "beam_deg": 60}
     assert direct_lux(SEALED, 2, 0) == pytest.approx(960 / (4 * math.pi))
     assert direct_lux(SEALED, 4, 0) == pytest.approx(direct_lux(SEALED, 2, 0) / 4)

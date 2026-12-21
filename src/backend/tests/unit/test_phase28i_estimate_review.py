@@ -1672,6 +1672,62 @@ async def test_budget_prices_missing_work_once_without_repricing_the_project(tes
 
     verify(quote)
     verify({**quote, "items": list(reversed(quote["items"]))})
+
+    from app.services.calculators.public_price_reference import septic_price_snapshot
+
+    from app.services.calculators.roof_draft_drainage import _pipe_capacity, _pipe_ref
+
+    rain = deepcopy(data)
+    run_spec = dict(capacity_lpm=_pipe_capacity(100), capacity_ref=_pipe_ref(100))
+    paths = [dict(id="RW-down", next_run_id="RW-out", **run_spec),
+             dict(id="RW-out", receiver_ref="pit", **run_spec)]
+    network = dict(runs=paths, outlet_links=[dict(outlet_id="dp", run_id="RW-down")])
+    outlet = dict(id="dp", diameter_mm=100)
+    props = dict(drainage_layout=dict(outlets=[outlet]), drainage_hydraulics=dict(conveyance=network))
+    rain.spec_json["architecture_geometry"] = dict(ancillary_geometry=dict(roof_planes=[dict(id="R", properties=props)]))
+    rain_review = dict(review, scope=[work("rain.R.RW-down", 3, "m"), work("rain.R.RW-out", 1, "m")])
+    assert {r["code"] for r in build_budget(rain, rain_review)["items"] if r["group"] == "drainage"} == {"B1113"}
+    rain.spec_json["rain_pipe_price_version"] = 1
+    for diameter in (100, 75, 100):
+        outlet["diameter_mm"] = diameter
+        rainfall = build_budget(rain, rain_review)
+        lines = [r for r in rainfall["items"] if r["group"] == "drainage"]
+        if diameter == 100:
+            assert [r["code"] for r in lines] == ["SAN-PVC-4"] * 2
+            assert [r["unit_price_thb"] for r in lines] == [299, 299]
+        else:
+            assert not lines and len(rainfall["unmatched"]) == 2
+        paths.reverse()
+    paths[1]["next_run_id"] = "RW-down"
+    assert len(build_budget(rain, rain_review)["unmatched"]) == 2
+    paths[1]["next_run_id"] = "absent"
+    assert len(build_budget(rain, rain_review)["unmatched"]) == 2
+
+    tank_run = deepcopy(data)
+    tank_run.calc_results["sanitary"]["septic"] = {"tank_unit_sizes_l": [2000]}
+    old = build_budget(tank_run, review)
+    legacy, = [r for r in old["items"] if r["ref"] == "septic.1"]
+    assert (legacy["code"], legacy["total_price_thb"]) == ("C2015", 11862.50)
+    verify_budget(tank_run, review, old)
+    tank_run.spec_json["septic_price_reference"] = septic_price_snapshot()
+    current = build_budget(tank_run, review)
+    exact, = [r for r in current["items"] if r["ref"] == "septic.1"]
+    assert (exact["code"], exact["material_thb"], exact["labor_thb"]) == ("C2016", 10890, 2400)
+    assert exact["vat_basis"] == "VAT_INCLUDED" and current["vat_thb"] == old["vat_thb"]
+    assert current["budget_total_thb"] == pytest.approx(old["budget_total_thb"] + 1427.50)
+    verify_budget(tank_run, review, current)
+    with pytest.raises(ValueError, match="budget"):
+        verify_budget(tank_run, review, old)
+    for sizes in ([1500, 1200, 2500, 2000], [2000, 2500, 1200, 1500]):
+        tank_run.calc_results["sanitary"]["septic"]["tank_unit_sizes_l"] = sizes
+        units = [r for r in build_budget(tank_run, review)["items"] if r["ref"].startswith("septic.")]
+        assert [r["code"] for r in units] == [
+            {1200: "C2014", 1500: "C2015", 2000: "C2016", 2500: "C2017"}[size] for size in sizes]
+        assert "ใหญ่กว่า" in units[sizes.index(1500)]["basis"]
+    tank_run.spec_json["septic_price_reference"]["rates"]["C2016"]["labor"] = 0
+    with pytest.raises(ValueError, match="septic price"):
+        build_budget(tank_run, review)
+
     # A PDF, UI and workbook can all agree on a stale total. Replay the actual source rows.
     for broken in (quote["items"][:-1], quote["items"] + [quote["items"][0]],
                    [*quote["items"][:-1], quote["items"][0]]):

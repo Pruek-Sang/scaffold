@@ -8,7 +8,7 @@ export RF05_OUTPUT="$PWD/_viewer_evidence"
 mkdir -p "$RF05_OUTPUT"
 cd src/frontend
 npm ci --no-audit --fund=false
-npx playwright install --with-deps --only-shell chromium
+bash ../../scratch/ci/github/chromium.sh
 rc=0
 npm run e2e -- e2e/viewer-evidence.spec.ts --project=chromium --workers=1 --retries=0 --reporter=list || rc=1
 cd ../..

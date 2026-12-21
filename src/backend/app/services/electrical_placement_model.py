@@ -289,8 +289,19 @@ def _wall_device_candidates(
         (x0, y0), (x1, y1) = axis.coords
         ux, uy = (x1 - x0) / axis.length, (y1 - y0) / axis.length
         anchor = axis.interpolate(station)
+        constraint = wall.get("_plate_clearance")
+        if constraint:
+            plate, lane, landing_anchors = constraint
+            offset = float(wall["thickness_m"]) / 2 + plate["projection_mm"] / 2000
         for nx, ny in ((-uy, ux), (uy, -ux)):
             point = (round(anchor.x + nx * offset, 4), round(anchor.y + ny * offset, 4))
+            if constraint:
+                from app.services.calculators.clearance_geometry import plate_footprint_mm
+
+                if any(math.dist(point, other) < _PRELIMINARY_SWITCH_SEPARATION_M for other in landing_anchors):
+                    continue
+                if lane.intersects(plate_footprint_mm(plate, point, (nx, ny))):
+                    continue
             if (boundary.covers(Point(point)) and not any(
                 sweep.intersects(Point(point[0] * 1000, point[1] * 1000)) for sweep in sweeps
             )):
@@ -904,6 +915,7 @@ def build_electrical_placement_model(
     ceiling_mounting_heights_m: dict[str, dict[str, Any]] | None = None,
     service_panel_placement: dict[str, Any] | None = None,
     hip_roof_faces: Sequence[Sequence[tuple[float, float]]] = (),
+    vehicle_lane: dict[str, Any] | None = None,
 ) -> ElectricalPlacementModel:
     """Create editable preliminary placements without inventing circuit values."""
     room_by_id = {str(room.get("id")): room for room in rooms if room.get("id")}
@@ -929,15 +941,42 @@ def build_electrical_placement_model(
         floor = str(room_by_id.get(room_id, {}).get("floor_id"))
         return (columns_by_floor or {}).get(floor, column_coords)
 
+    # Landings have fixed controls outside the room inventory. Reserve both symbols
+    # before sampling the lane wall, even when the stair circuit sorts last.
+    ordered_circuits = sorted(circuits, key=lambda item: str(item.get("circuit_id") or ""))
+    stair_devices = {
+        index: _stair_placements(
+            circuit, design_run_id=design_run_id, source_model_hash=source_model_hash,
+            switch_mounting_height_m=switch_mounting_height_m,
+        )
+        for index, circuit in enumerate(ordered_circuits)
+        if circuit.get("stair_lighting_group") is not None and str(circuit.get("circuit_id") or "").strip()
+    }
     walls_by_room: dict[str, list[dict[str, Any]]] = {}
+    reserve = None
+    if vehicle_lane is not None:
+        from shapely.geometry import Polygon as LanePolygon
+        from shapely.ops import unary_union
+        from app.services.calculators.clearance_geometry import wall_plate_reservation
+
+        if vehicle_lane["run_id"] != str(design_run_id) or not vehicle_lane["segments"]:
+            raise ValueError(f"Invalid vehicle lane {design_run_id}")
+        reserve = (wall_plate_reservation(vehicle_lane),
+                   unary_union([LanePolygon(s["polygon_mm"]) for s in vehicle_lane["segments"]]))
     for w in walls:
         rid = str(w.get("room_id") or "")
         if rid:
+            # Keep planning geometry local. No Shapely objects enter the frozen snapshot.
+            if reserve is not None and rid == reserve[0]["room_id"]:
+                anchors = tuple(
+                    (device.x_m, device.y_m) for group in stair_devices.values() for device in group
+                    if device.floor_id == str(room_by_id[rid]["floor_id"])
+                )
+                w = {**w, "_plate_clearance": (*reserve, anchors)}
             walls_by_room.setdefault(rid, []).append(w)
     placements: list[ElectricalPlacementDraft] = []
     issues: list[str] = []
 
-    ordered_circuits = sorted(circuits, key=lambda item: str(item.get("circuit_id") or ""))
     totals: dict[tuple[str, str], int] = {}
     for circuit in ordered_circuits:
         circuit_type = str(circuit.get("type") or "").strip().casefold()
@@ -1023,7 +1062,7 @@ def build_electrical_placement_model(
     point_offsets: dict[tuple[str, str], int] = {}
     switch_points: dict[str, list[tuple[float, float]]] = {}
 
-    for circuit in ordered_circuits:
+    for circuit_index, circuit in enumerate(ordered_circuits):
         circuit_type = str(circuit.get("type") or "").strip().casefold()
         if circuit_type not in {"lighting", "receptacle", "power_outlet"}:
             continue
@@ -1031,11 +1070,8 @@ def build_electrical_placement_model(
         if not circuit_key:
             issues.append("PLACEABLE_CIRCUIT_MISSING_ID")
             continue
-        if circuit.get("stair_lighting_group") is not None:
-            placements.extend(_stair_placements(
-                circuit, design_run_id=design_run_id, source_model_hash=source_model_hash,
-                switch_mounting_height_m=switch_mounting_height_m,
-            ))
+        if circuit_index in stair_devices:
+            placements.extend(stair_devices[circuit_index])
             continue
         counts_by_room = _room_counts(circuit)
         if not counts_by_room:

@@ -22,6 +22,7 @@ from shapely.geometry import LineString, Point, Polygon
 from app.services.bim_lapin.axis_distances import XYZ, segment_distance
 from app.services.bim_lapin.pipe_route_review import FITTING_M, SLEEVED, body_distance, cut_at_joint, route_solids
 from app.services.generators.sanitary_route_model import (
+    SanitaryFixture,
     SanitaryRouteModel,
     SanitarySegment,
     _assign_display_ids,
@@ -457,6 +458,16 @@ def _clear_at_both_ends(router: _Router, points: list[XYZ], radius: float, group
     ) is None
 
 
+def _inlet_height(fixture: SanitaryFixture) -> float:
+    """Only Z is fixed by the product without a verified host wall and orientation."""
+    connection = fixture.presentation.get("connection_reference")
+    if connection:
+        return float(connection["supply_above_floor_mm"]) / 1000
+    if fixture.fixture_type not in SUPPLY_HEIGHT_M:
+        raise NoRoute(f"No supply connection height for {fixture.fixture_type}")
+    return SUPPLY_HEIGHT_M[fixture.fixture_type]
+
+
 def design_routes(
     model: SanitaryRouteModel, scene: dict[str, Any], panel: dict[str, Any] | None = None,
 ) -> SanitaryRouteModel:
@@ -472,6 +483,15 @@ def design_routes(
     except NoRoute as reason:
         return replace(model, source_notes=[*model.source_notes, f"Pipe levels are not designed: {reason}."])
     basis = ASSUMPTIONS.copy()
+    products = {f.fixture_id: f.presentation["connection_reference"]
+                for f in model.fixtures if f.presentation.get("connection_reference")}
+    if products:
+        # Keep legacy kind defaults separate from model-specific values in mixed runs.
+        basis["default_supply_connection_above_floor_m"] = basis.pop("supply_connection_above_floor_m")
+        basis["supply_connection_by_fixture_m"] = {
+            f.fixture_id: _inlet_height(f) for f in model.fixtures if f.supply_diameter_mm > 0}
+        basis["fixture_connection_references"] = products
+        basis["port_scope"] = "INLET_Z_ONLY_XY_AND_ROUGH_IN_REQUIRE_HOST_WALL"
     if scene.get("pipe_dimension_profile"):
         basis["clearance_beyond_outside_radius_m"] = basis.pop("clearance_beyond_nominal_radius_m")
         basis["pipe_dimension_profile"] = scene["pipe_dimension_profile"]
@@ -579,10 +599,8 @@ def _design(
                        )})
         foot = []
         for s in by_class["supply"]:
-            kind = fixtures[s.fixture_id or ""].fixture_type
-            if kind not in SUPPLY_HEIGHT_M:
-                raise NoRoute(f"No supply connection height for {kind}")
-            foot.append((s, [(*s.points[-1], floor + SUPPLY_HEIGHT_M[kind])]))
+            inlet = _inlet_height(fixtures[s.fixture_id or ""])
+            foot.append((s, [(*s.points[-1], floor + inlet)]))
         _overhead(router, "supply", main, foot, (node.x_m, node.y_m, supply_lane), supply_lane, rooms)
     return router.pipes
 
@@ -703,10 +721,8 @@ def _two_storeys(
                 if group == "vent":
                     take = (*branch.points[0], round(slabs[number] - router.radius(branch) - CLEARANCE_M, 4))
                 else:
-                    kind = fixtures[branch.fixture_id or ""].fixture_type
-                    if kind not in SUPPLY_HEIGHT_M:
-                        raise NoRoute(f"No supply connection height for {kind}")
-                    take = (*branch.points[-1], floor["elevation_m"] + SUPPLY_HEIGHT_M[kind])
+                    inlet = _inlet_height(fixtures[branch.fixture_id or ""])
+                    take = (*branch.points[-1], floor["elevation_m"] + inlet)
                 connections.append((branch, [take]))
             if not connections:
                 raise NoRoute(f"No {group} connections at floor {number}")
