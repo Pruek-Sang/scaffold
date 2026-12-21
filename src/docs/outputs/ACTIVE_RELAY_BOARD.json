@@ -1,6 +1,6 @@
 {
   "schema": "scaffold.multi_agent_relay_board/2",
-  "updated_at_ict": "2026-12-22T04:04:26+07:00",
+  "updated_at_ict": "2026-12-22T06:06:38+07:00",
   "regression_checks": {
     "provider": "GitHub Actions",
     "fast": "all_main_PRs_and_nonmirror_pushes_except_scoped_workers",
@@ -1749,7 +1749,7 @@
     }
   ],
   "owner_handoff": {
-    "updated_at_ict": "2026-12-22T04:04:26+07:00",
+    "updated_at_ict": "2026-12-22T06:06:38+07:00",
     "developer_assignment": {
       "owner": "Codex",
       "pr": 164,
@@ -1768,8 +1768,8 @@
       "d5": "STRICT_HOLD",
       "review_required": false,
       "authority": "PRELIMINARY / NOT FOR CONSTRUCTION",
-      "production": false,
-      "live": false,
+      "production": true,
+      "live": true,
       "handoff": "src/docs/outputs/PHASE28I_T2_HANDOFF_20261213.md",
       "instructions": "src/docs/outputs/ACTIVE_RELAY_BOARD.md#pr157",
       "status_151": {
@@ -1850,7 +1850,7 @@
         156
       ],
       "handoff_url": "https://github.com/Pruek-Sang/scaffold/blob/main/src/docs/outputs/PHASE28I_T2_HANDOFF_20261213.md",
-      "merge_permission": "PR #164 merged. No deployment, Live or probe.",
+      "merge_permission": "PR #164 merged. Owner authorized a separate hosted deployment, live checks and corrective releases. See parallel_work.release_checkpoint.",
       "status_153": {
         "status": "PRELIMINARY_SOFTWARE_CLOSED",
         "head": "b768876f687fa7fbfe7a5db0c7f6f308adae5337",
@@ -5185,8 +5185,85 @@
     ],
     "on_failure": "BLOCKED with evidence. Return only the failed scope to its editor and continue independent work.",
     "strict_acceptance": "HOLD",
-    "production": false,
-    "live": false,
-    "probe": false
+    "production": true,
+    "live": true,
+    "probe": false,
+    "release_checkpoint": {
+      "as_of_ict": "2026-12-22T06:06:38+07:00",
+      "owner": "Codex",
+      "main_at_check": "94b519f38837291fd41cc1901177210990c5bc8a",
+      "closed_in_batch": [
+        154,
+        153,
+        150,
+        152,
+        158
+      ],
+      "other_open": [
+        42,
+        43,
+        44,
+        45,
+        46,
+        47,
+        48,
+        131,
+        132,
+        133,
+        134,
+        135,
+        138,
+        139,
+        140,
+        141,
+        142
+      ],
+      "deploy": {
+        "id": 50899994125,
+        "sha": "fee72c3e313d734170b371cf939c8610356cd435",
+        "status": "success",
+        "api": 6,
+        "document_isolation": 51,
+        "browser": 7
+      },
+      "extended_live": {
+        "id": 50912493872,
+        "status": "failure",
+        "complete_versions": [
+          "muji-left-v1"
+        ],
+        "document_signatures_equal": 23,
+        "documents": 31,
+        "images_exact": 0,
+        "images": 17,
+        "delta_thb": 4072.86,
+        "archived": 3
+      },
+      "panel": {
+        "pr": 168,
+        "head": "df6bcf6c31c3ea9786b84a97181adc27f546dbbb",
+        "red": 50914995426,
+        "push": 50915239950,
+        "pr_check": 50915279205,
+        "fast_pass": 591
+      },
+      "sld": {
+        "pr": 167,
+        "head": "126f5e66d1d7c28c5165fb0ea239374d71356bc8",
+        "push": 50919727213,
+        "pr_check": 50919737549,
+        "backend": "success",
+        "pdf_visual": "in_progress"
+      },
+      "next": [
+        "finish_both_checks",
+        "merge_verified_heads",
+        "main_full_round_deploy",
+        "live_3_levels",
+        "compare_all_versions"
+      ],
+      "strict": "HOLD",
+      "construction_approved": false
+    }
   }
 }

@@ -3,13 +3,35 @@
 <a id="rf05-handoff"></a>
 <a id="muji-relay"></a>
 
+<a id="live164"></a>
+
+## สถานะล่าสุด · 22 ธ.ค. 2569 เวลา 06:06 ICT
+
+**ปิดครบ 5/5 ใบในรอบ #164** รวม #151 ที่ปิดก่อนหน้าเป็น 6/6 สำหรับแบบเบื้องต้น ตรวจ GitHub ทั้งคลังยังเปิดอีก 17 ใบนอกชุดนี้ (#42–48, #131–135, #138–142)
+
+| งาน | ผลที่ยืนยันได้ | หลักฐานและงานต่อ |
+|---|---|---|
+| #154 ระยะลอดและฝ้า · #153 ท่อและปั๊ม · #150 ไฟฟ้า · #152 ราคา · #158 แบบและโมเดล | ปิดงานซอฟต์แวร์แล้ว | [Full ที่ b768876f](https://github.com/Pruek-Sang/scaffold/actions/runs/50887852382) Fast 589, Full 2,146, ROUND 45 ครบ 12 รุ่น |
+| Deploy รุ่นแรกที่ fee72c3e | ผ่านการปล่อยระบบและ Live 64 รายการ ทั้งสามบริการรับ traffic 100% | [50899994125](https://github.com/Pruek-Sang/scaffold/actions/runs/50899994125) API 6 · เอกสารและแยกสิทธิ์ 51 · เบราว์เซอร์ 7 รุ่นนี้ยังใช้ SLD เดิม |
+| เทียบระบบจริงกับ 12 รุ่นที่เก็บไว้ | **ไม่ผ่าน** เก็บได้เฉพาะ MUJI ซ้าย V1 เอกสารตรงตามลายเซ็น 23/31 ภาพตรงทุกไบต์ 0/17 | [50912493872](https://github.com/Pruek-Sang/scaffold/actions/runs/50912493872) HIP ทั้งสองฝั่งหยุดตอนสร้าง Run, MUJI ขวาหมดเวลาขณะเข้าสู่ระบบ, MUJI ซ้าย V2 คำนวณไม่จบ เก็บโครงการที่สร้างแล้วเข้าคลังครบ 3 โครงการ |
+| [#168 ฐานคำนวณตู้ไฟและการสืบทอดราคา](https://github.com/Pruek-Sang/scaffold/pull/168) · Codex | เพิ่มเทสต์ฐานข้อมูลก่อน V1 [พบปัญหา 2 เคส](https://github.com/Pruek-Sang/scaffold/actions/runs/50914995426) แล้วแก้ให้บันทึกหลังเลือกตู้ เก็บ auto_panel ข้ามรุ่น คงการตรวจ hash และแถวราคา | ที่ df6bcf6c [Fast 591/591](https://github.com/Pruek-Sang/scaffold/actions/runs/50915239950) ผ่านทั้งสี่กลุ่ม รวมสองเคสเดิม รอ [ผลรวม PR](https://github.com/Pruek-Sang/scaffold/actions/runs/50915279205) และยืนยันระบบจริง |
+| [#167 SLD สำหรับทุกโครงการใหม่](https://github.com/Pruek-Sang/scaffold/pull/167) · Codex | ตัวอักษรแนวตั้ง 15–26 pt ตามช่อง ตาราง 17 pt ใช้บัสต่อด้านล่างและอ้างแผ่นถัดไป ตรวจด้วยตาพบเส้นโซลาร์ทับคำต่อแถวที่ HIP ขวา 1 มม. จึงเว้นช่อง 4 มม. แล้วเพิ่มเทสต์วัดจาก PDF | 126f5e66 ผ่าน [backend](https://github.com/Pruek-Sang/scaffold/actions/runs/50919727213) รวมเทสต์เส้นโซลาร์ รอ [ผลรวม PR](https://github.com/Pruek-Sang/scaffold/actions/runs/50919737549) กับตรวจ PDF รุ่นล่าสุดทั้ง 12 รุ่น |
+
+**ส่วนต่างงบที่ต้องตาม** MUJI ซ้าย V1 จาก 1,119,058.99 เป็น 1,123,131.85 บาท เพิ่ม 4,072.86 บาท รายการมีราคาเพิ่มจาก 51 เป็น 58 แถวในบัญชีรหัสเดิม ผนัง 163,884.48 บาทย้ายจากหมวดประมาณการเป็นราคาโครงการ ยังมีผลต่างงานโครงสร้างและท่อ ห้ามแก้ข้อมูลเก่าให้ผลเท่ากัน
+
+**ลำดับงานต่อ** Codex ดูแลทั้งสอง PR ขนานกัน รวมเฉพาะชุดที่ตรวจผ่าน ตรวจ main แล้ว Deploy ผ่าน GitHub Actions พร้อม Full + ROUND จากนั้นตรวจ Live API เอกสารและเบราว์เซอร์ แล้วเทียบทั้ง 4 กรณี × 3 รุ่นจากระบบจริง เก็บหน้าที่ต่างและรุ่นที่ถูกระงับแยกกัน ห้ามข้ามการตรวจเพื่อเลื่อนรุ่น Claude รับชุดงานบ่ายตามตารางด้านล่าง AGY ไม่มีงานแก้ซ้ำในสอง PR นี้
+
+[ผล Deploy รอบแรกในเครื่อง](S:/SCAFFOLD-Tools/PR164_AGY_CLAUDE_20261222/CLOSEOUT/PRODUCTION_50899994125.md) · [คู่ภาพและงบระบบจริง](S:/SCAFFOLD-Tools/PR164_AGY_CLAUDE_20261222/CLOSEOUT/LIVE_50912493872.md) · [ชุดอ้างอิง 12 รุ่น](S:/SCAFFOLD-Tools/PR157_CODEX_20261221_a46e6a42/50887852382/START.html)
+
+**PRELIMINARY / NOT FOR CONSTRUCTION** ยังไม่มีการรับรองโดยวิศวกรหรืออนุมัติก่อสร้าง
+
 <a id="pr157"></a>
 
 ## MUJI + HIP · ปิดงานซอฟต์แวร์เบื้องต้นครบ 6 ใบ · 2026-12-22 ICT
 
 **ปิดเพิ่ม #154, #153, #150, #152 และ #158** รวม #151 ที่ปิดก่อนหน้า ครบ 6/6 ในคิวนี้ [PR #164](https://github.com/Pruek-Sang/scaffold/pull/164) รวมเข้า main แล้ว [Full + ROUND 50887852382](https://github.com/Pruek-Sang/scaffold/actions/runs/50887852382) attempt 1 ที่ [b768876f](https://github.com/Pruek-Sang/scaffold/commit/b768876f687fa7fbfe7a5db0c7f6f308adae5337) ผ่าน Fast 589, Full 2,146, ROUND 45 ครบสี่กลุ่ม ไม่พบ regression ใหม่
 
-**PRELIMINARY / NOT FOR CONSTRUCTION** ปิดเฉพาะซอฟต์แวร์สำหรับแบบเบื้องต้น ผลตรวจเข้มยัง HOLD ทั้งราคาโครงการ แหล่งอ้างอิงงานหลังคา พิกัดรับน้ำและการอนุมัติแบบ ดู [หลักฐานแยกใบ](https://github.com/Pruek-Sang/scaffold/blob/main/src/docs/outputs/ACTIVE_RELAY_BOARD.md#pr157) ยังไม่มีการรับรองโดยวิศวกรหรืออนุมัติก่อสร้าง ไม่มีการ Deploy, Live หรือ probe
+**PRELIMINARY / NOT FOR CONSTRUCTION** ปิดเฉพาะซอฟต์แวร์สำหรับแบบเบื้องต้น ผลตรวจเข้มยัง HOLD ทั้งราคาโครงการ แหล่งอ้างอิงงานหลังคา พิกัดรับน้ำและการอนุมัติแบบ ดู [หลักฐานแยกใบ](https://github.com/Pruek-Sang/scaffold/blob/main/src/docs/outputs/ACTIVE_RELAY_BOARD.md#pr157) ยังไม่มีการรับรองโดยวิศวกรหรืออนุมัติก่อสร้าง สถานะหลังปิดงานดู[ผล Deploy และการตรวจจริง](https://github.com/Pruek-Sang/scaffold/blob/main/src/docs/outputs/ACTIVE_RELAY_BOARD.md#live164)
 
 <a id="parallel"></a>
 
