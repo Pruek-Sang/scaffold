@@ -354,6 +354,17 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             envelope = parking["luminaire_envelope"]
             assert installed["luminaire_envelope"] == envelope and envelope["status"] == "PROVISIONAL"
             bay = installed["route"]["room_id"]
+            assert installed["wall_plate_reservation"] == parking["wall_plate_reservation"]
+            wall_devices = {d["id"]: d for d in calculations["electrical"]["coordination_devices"]
+                            if d["type"] in {"switch", "receptacle"} and d.get("room_id") == bay}
+            plates = installed["wall_plates"]
+            assert len(plates) == len(wall_devices) == 4 and {p["id"] for p in plates} == wall_devices.keys()
+            for plate in plates:
+                item = wall_devices[plate["id"]]
+                assert plate["host_wall_id"] == item["host_wall_id"] and plate["run_id"] == run_id
+                footprint = Polygon(plate["polygon_mm"])
+                assert footprint.area == pytest.approx(120 * 20)
+                assert all(footprint.disjoint(Polygon(s["polygon_mm"])) for s in installed["route"]["segments"])
             lights = {d["id"]: d for d in calculations["electrical"]["coordination_devices"]
                       if d["type"] == "light" and d.get("room_id") == bay}
             bodies = installed["luminaire_bodies"]

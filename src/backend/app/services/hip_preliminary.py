@@ -244,11 +244,13 @@ def coordinate(geometry: dict[str, Any], snapshot: dict[str, Any], declared: dic
         route = review_vehicle_route(geometry)
         parking["vehicle_route"] = route
         if parking.get("ceiling_mode") == "exposed_slab" and route.get("route"):
+            from app.services.calculators.clearance_geometry import wall_plate_reservation
             from app.services.calculators.lighting_review import SEALED
 
             # Dimensional reference for preliminary clearance, separate from procurement.
             # Reserve an installation zone about each fitting/support centre.
             # This is a planning allowance, not a manufacturer's fitting dimension.
+            parking["wall_plate_reservation"] = wall_plate_reservation(route["route"])
             parking["pipe_accessory_reservation_mm"] = 300
             parking["luminaire_envelope"] = {
                 "schema": "scaffold.surface_light_envelope/1", "status": "PROVISIONAL",

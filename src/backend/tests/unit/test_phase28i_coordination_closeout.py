@@ -473,6 +473,24 @@ def test_vehicle_clearance_uses_full_width_ramp_and_unrounded_pipe_invert():
         assert fault["missing_mm"] == pytest.approx(2600 - bottom)
         outside = {**lowered, "axis_mm": [[4100, y, z] for _, y, z in lowered["axis_mm"]]}
         assert check_vehicle_route(path, [head, outside])["status"] == "PASS"
+    # Wall-mounted plates can encroach even with a clear centre point.
+    from app.services.calculators.clearance_geometry import plate_footprint_mm, wall_plate_reservation
+
+    reservation = wall_plate_reservation(dict(path, floor_id="F", room_id="bay"))
+    for normal, sign, edge in (((1, 0), -1, 0), ((-1, 0), 1, 4000)):
+        for distance in (15, 9, 15):
+            x = (edge + sign * distance) / 1000
+            face = plate_footprint_mm(reservation, (x, 2), normal)
+            wall = dict(id="S1", kind="wall_plate", run_id="R", bottom_z_mm=1140,
+                        polygon_mm=list(face.exterior.coords)[:-1])
+            result = check_vehicle_route(path, [head, wall])
+            if distance == 9:
+                assert result["status"] == "FAIL" and result["lowest"]["obstacle_id"] == "S1"
+                assert result["lowest"]["clear_mm"] == 1140
+            else:
+                assert result["status"] == "PASS"
+    with pytest.raises(ClearanceSourceError, match="normal"):
+        plate_footprint_mm(reservation, (0, 0), (0, 0))
     # Centre outside the route, edge extending 35 mm over the bay.
     from app.services.bim_lapin.pipe_axis_review import _structural_prisms
     from app.services.calculators.clearance_geometry import _surface_light_obstacle

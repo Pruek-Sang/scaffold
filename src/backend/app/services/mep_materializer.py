@@ -393,6 +393,15 @@ def plan_electrical_devices(
                 for plane in scene.get("roof_planes") or []
                 if plane.get("id") and plane.get("normal") and len(plane.get("vertices_wcs_m") or []) >= 3
             ]
+    parking = spec.get("brief_parking_clearance") or {}
+    plate_spec = parking.get("wall_plate_reservation")
+    lane = None
+    if plate_spec is not None:
+        from app.services.calculators.clearance_geometry import hip_vehicle_route, wall_plate_reservation
+
+        lane = hip_vehicle_route(arch_geom)
+        if not lane or plate_spec != wall_plate_reservation(lane) or lane["run_id"] != str(design_run.id):
+            raise ValueError(f"Parking wall device clearance source mismatch {design_run.id}")
     placement_model = build_electrical_placement_model(
         design_run_id=design_run.id,
         circuits=circuit_rows,
@@ -406,12 +415,11 @@ def plan_electrical_devices(
         switch_mounting_height_m=wall_mounting_heights.get("lighting.switch_height"),
         ceiling_mounting_heights_m=ceiling_heights,
         service_panel_placement=service_panel,
-        hip_roof_faces=terrace_faces,
+        hip_roof_faces=terrace_faces, vehicle_lane=lane,
     )
     if locate_lights:
         from app.services.electrical_placement_model import with_light_levels
 
-        parking = spec.get("brief_parking_clearance") or {}
         placement_model = with_light_levels(
             placement_model, scene, room_floors, exposed_light=parking.get("luminaire_envelope"),
             require_finish=require_finish, rooms=room_payload, walls=snap_walls, openings=snap_openings,
