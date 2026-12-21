@@ -135,6 +135,11 @@ async def test_new_project_bays_are_readable_and_follow_each_source(phases, coun
                 continue
             margin = 12 * mm
             frame = pymupdf.Rect(margin, margin, page.rect.width - margin, page.rect.height - margin)
+            all_spans = [span for block in page.get_text("dict")["blocks"] for line in block.get("lines", [])
+                         for span in line["spans"] if span["text"].strip()]
+            for span in all_spans:
+                if span["text"] in by_id or span["text"].startswith("LOAD ") or span["text"].endswith(" VA"):
+                    assert span["size"] >= 14.9, ("SLD_SMALL_TERMINAL", span["text"], span["size"])
             for label, bounds, _ in _spans(page):
                 if label.startswith("PRELIMINARY ENGINEER HANDOFF"):
                     assert bounds.y0 > frame.y1 and page.rect.contains(bounds)
@@ -145,7 +150,7 @@ async def test_new_project_bays_are_readable_and_follow_each_source(phases, coun
             if page.number:
                 assert "FROM ELECTRICAL PUBLIC" not in page.get_text()
                 assert f"FROM E-SLD-{page.number}" in page.get_text()
-                assert f"CONTINUED TO E-SLD-{page.number + 1}" in doc[page.number - 1].get_text()
+                assert f"CONTINUED TO E-SLD-{page.number + 1}" in " ".join(doc[page.number - 1].get_text().split())
             else:
                 assert page.get_text().count("FROM ELECTRICAL PUBLIC") == 1
             groups = {}

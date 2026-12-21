@@ -257,7 +257,7 @@ def verify_sld_values(document, topology: ElectricalTopologyModel, electrical: d
         assert getattr(topology, field) == expected_kw, ("SLD_RAW_REAL_POWER_MISMATCH", field, raw_field,
                                                        raw, expected_kw, getattr(topology, field))
     if paper_size_mm is None:
-        paper_size_mm = (594., 420.) if len(topology.circuits) > 14 else (420., 297.)
+        paper_size_mm = (594., 420.)
     summary = verify_sld_summary_pdf(document, topology)
     source = {row["circuit_id"]: row for row in electrical["circuits"]}
     circuits = {circuit.circuit_id: circuit for circuit in topology.circuits}
@@ -349,12 +349,13 @@ def diagram_labels(page, topology: ElectricalTopologyModel):
         assert box.width < page.rect.width/3 and box.height < page.rect.height/5, ("R16-SLD_LOAD_BOX", identity, box)
         assert abs((top["origin"][0]-axis)*MM_PER_POINT - 2.) < .05, ("R16-SLD_BRANCH_ALIGNMENT", identity)
         rating = f"{circuit.breaker_display_type} {circuit.breaker_a:g}A {circuit.poles}P"
-        fields = {"diagram_rating": (rating, -7.), "diagram_type": (_printed_load_type(circuit.load_type), 9.8)}
+        fields = {"diagram_rating": (rating, -.68), "diagram_type": (_printed_load_type(circuit.load_type), .96)}
         for role, (expected, offset) in fields.items():
             matches = [s for s, direction in ink if direction == vertical and s["text"] == expected
-                       and abs((s["origin"][0]-axis)*MM_PER_POINT-offset) < .05
+                       and abs((s["origin"][0]-axis)*MM_PER_POINT-offset*s["size"]) < .05
                        and top["origin"][1] < s["origin"][1] < box.y0]
             assert len(matches) == 1, ("R16-SLD_ROTATED_LABEL", identity, role, expected, matches)
+            assert matches[0]["size"] >= 14.99, ("SLD_FEEDER_TYPE_TOO_SMALL", identity)
             labels.append((matches[0], identity, role))
         values = [s for s, direction in ink if direction == horizontal and s["text"] == f"{circuit.load_va:g} VA"
                   and abs((s["bbox"][0]+s["bbox"][2])/2-axis)*MM_PER_POINT < .1
@@ -368,7 +369,7 @@ def diagram_labels(page, topology: ElectricalTopologyModel):
     assert 1 <= len(axes) <= 2
     for row in axes.values():
         row.sort()
-        assert len(row) <= 14 and all((b-a)*MM_PER_POINT >= 24-.01 for a, b in zip(row, row[1:])), ("R16-SLD_BRANCH_PITCH", row)
+        assert len(row) <= 14 and all((b-a)*MM_PER_POINT >= 34-.01 for a, b in zip(row, row[1:])), ("R16-SLD_BRANCH_PITCH", row)
     return labels
 
 

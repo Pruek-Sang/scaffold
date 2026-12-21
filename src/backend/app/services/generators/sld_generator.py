@@ -12,7 +12,7 @@ import math
 from dataclasses import replace
 
 from reportlab.lib import colors
-from reportlab.lib.pagesizes import A0, A1, A2, A3, landscape
+from reportlab.lib.pagesizes import A0, A1, A2, landscape
 from reportlab.lib.units import mm
 from reportlab.pdfgen import canvas as pdf_canvas
 
@@ -41,8 +41,10 @@ LINE_COLOR = colors.HexColor("#D1D5DB")
 HEADER_BG = colors.HexColor("#F3F4F6")
 MAX_BAYS_PER_ROW = 14
 MAX_SCHEDULE_CIRCUITS_PER_PAGE = 18
-SLD_TEXT_SIZE_PT = 10.2
-SLD_TEXT_LEADING = 4.8 * mm
+SLD_TEXT_SIZE_PT = 14.0
+FEEDER_MIN_PT = 15.0
+FEEDER_MAX_PT = 19.0
+SLD_TEXT_LEADING = 6.8 * mm
 
 
 def _load_type_label(value: str) -> str:
@@ -70,18 +72,20 @@ class SLDGenerator(BaseGenerator):
         artifact_trace = build_electrical_artifact_trace(topology, schedule)
 
         buf = io.BytesIO()
-        w, h = landscape(A3)
+        w, h = landscape(A2)
         is_prelim = self.is_preliminary(input_data.spec_json)
-        c = pdf_canvas.Canvas(buf, pagesize=landscape(A3))
+        c = pdf_canvas.Canvas(buf, pagesize=landscape(A2))
         schedule_widths = self._source_schedule_widths(c, topology)
-        for paper in (A3, A2, A1, A0):
+        for paper in (A2, A1, A0):
             w, h = landscape(paper)
             capacity = self._row_capacity(c, topology, w, h)
-            if capacity and (paper != A3 or len(topology.circuits) <= capacity) and sum(schedule_widths) <= w - 44 * mm:
+            if capacity and sum(schedule_widths) <= w - 44 * mm:
                 c.setPageSize((w, h))
                 break
         else:
             raise ValueError("SLD schedule exceeds readable standard-paper capacity")
+        scale = (w - 44 * mm) / sum(schedule_widths)
+        schedule_widths = [value * scale for value in schedule_widths]
         c.setTitle(f"Single Line Diagram - {input_data.project_code}")
         c.setAuthor("SCAFFOLD")
         c.setCreator("SCAFFOLD")
@@ -104,7 +108,7 @@ class SLDGenerator(BaseGenerator):
         schedule_chunks: list[list[ElectricalCircuitModel]] = []
         current: list[ElectricalCircuitModel] = []
         warning_lines = self._solar_warning_lines(c, topology, w - 52 * mm)
-        schedule_height = h - 140 * mm - len(warning_lines) * SLD_TEXT_LEADING
+        schedule_height = h - 147 * mm - len(warning_lines) * SLD_TEXT_LEADING
         remaining_height = schedule_height
         for circuit in topology.circuits:
             row_height = self._row_height(
@@ -252,21 +256,23 @@ class SLDGenerator(BaseGenerator):
         return (
             f"{circuit.breaker_display_type} {circuit.breaker_a:g}A {circuit.poles}P",
             f"{circuit.phase}   |   IC {circuit.ic_ka:g} kA",
-            f"{circuit.wire_label}   |   {circuit.conduit_label}",
+            circuit.wire_label,
             _load_type_label(circuit.load_type),
+            circuit.conduit_label,
         )
 
     @staticmethod
     def _bay_width(c: pdf_canvas.Canvas, circuit: ElectricalCircuitModel) -> float:
         def width(value: str, bold: bool = False) -> float:
-            return float(c.stringWidth(value, get_pdf_font_name(bold=bold), SLD_TEXT_SIZE_PT))
+            return float(c.stringWidth(value, get_pdf_font_name(bold=bold), FEEDER_MIN_PT))
 
         return float(max(
-            24 * mm,
+            34 * mm,
             2 * width(circuit.circuit_id, True) + 5 * mm,
             width(f"LOAD {circuit.circuit_id}", True) + 5 * mm,
             width(LOAD_CLASS_THAI[circuit.load_class]) + 5 * mm,
             width(f"{circuit.load_va:g} VA") + 3 * mm,
+            width(circuit.rcd_type) + 6 * mm if circuit.has_separate_rcd else 0.,
         ))
 
     @staticmethod
@@ -274,20 +280,24 @@ class SLDGenerator(BaseGenerator):
         # Leave clearance above the PV bank for its upright captions.
         return float((101 if any(d.device_id.startswith("PV-") for d in topology.devices) else 96) * mm)
 
+    def _text_extent(self, c: pdf_canvas.Canvas, circuit: ElectricalCircuitModel) -> float:
+        widths = [float(c.stringWidth(text, get_pdf_font_name(bold=i == 0), 1))
+                  for i, text in enumerate(self._feeder_lines(circuit))]
+        return max(*widths[:3], widths[3] + widths[4] + .22 * mm)
+
     def _row_capacity(self, c: pdf_canvas.Canvas, topology: ElectricalTopologyModel,
                       w: float, h: float) -> int:
-        # A longer feeder description needs more height, never smaller lettering.
-        frame_height = h - 24 * mm
-        depth = frame_height - self._bus_inset(topology) - 79 * mm
-        if h >= 420 * mm:
-            depth -= (frame_height - 150 * mm) / 2
-        available = depth - (33 if any(c.has_separate_rcd for c in topology.circuits) else 23) * mm
-        for circuit in topology.circuits:
-            for i, line in enumerate(self._feeder_lines(circuit)):
-                if c.stringWidth(line, get_pdf_font_name(bold=i == 0), SLD_TEXT_SIZE_PT) > available:
-                    return 0
+        # Reserve space for a second row only when the actual panel needs it.
         width = max(self._bay_width(c, circuit) for circuit in topology.circuits)
-        return min(MAX_BAYS_PER_ROW, math.floor((w - 80 * mm) / width))
+        capacity = min(MAX_BAYS_PER_ROW, math.floor((w - 80 * mm) / width))
+        depth = h - 24 * mm - self._bus_inset(topology) - 85 * mm
+        if len(topology.circuits) > capacity:
+            depth -= (h - 174 * mm) / 2
+        for circuit in topology.circuits:
+            available = depth - (32 if circuit.has_separate_rcd else 23) * mm
+            if self._text_extent(c, circuit) * FEEDER_MIN_PT > available:
+                return 0
+        return capacity
 
     @staticmethod
     def _note_columns(c: pdf_canvas.Canvas, topology: ElectricalTopologyModel, w: float) -> list[list[str]]:
@@ -298,7 +308,7 @@ class SLDGenerator(BaseGenerator):
             return []
         columns = [[line for message in group for line in SLDGenerator._wrap_text(c, message, width)]
                    for group in (messages[:5], messages[5:])]
-        return columns if max(map(len, columns)) <= 6 else []
+        return columns if max(map(len, columns)) <= 5 else []
 
     def _draw_sheet(
         self,
@@ -318,13 +328,13 @@ class SLDGenerator(BaseGenerator):
         c.setLineWidth(0.8)
         c.rect(*frame)
         c.setFillColor(colors.black)
-        c.setFont(get_pdf_font_name(), 22)
-        c.drawRightString(w - 18 * mm, h - 24 * mm, "SCAFFOLD - SINGLE LINE DIAGRAM")
+        c.setFont(get_pdf_font_name(bold=True), 28)
+        c.drawRightString(w - 18 * mm, h - 25 * mm, "SCAFFOLD - SINGLE LINE DIAGRAM")
         c.setFont(get_pdf_font_name(), SLD_TEXT_SIZE_PT)
-        c.drawRightString(w - 18 * mm, h - 31 * mm,
+        c.drawRightString(w - 18 * mm, h - 34 * mm,
                           f"แผนภาพเส้นเดียว     /     {topology.panel_id}     /     {sheet_index} of {sheet_count}")
         if sheet_index > 1:
-            c.setFont(get_pdf_font_name(bold=True), 12)
+            c.setFont(get_pdf_font_name(bold=True), 18)
             c.drawString(24 * mm, h - 30 * mm, f"MAIN BUSBAR    /    PANEL {topology.panel_id} BUS    /    {topology.voltage_label}")
             c.setFont(get_pdf_font_name(), SLD_TEXT_SIZE_PT)
             c.drawString(24 * mm, h - 38 * mm, "วงจรต่อเนื่องจากแผ่นก่อนหน้า    /    ดูอุปกรณ์ต้นทางที่ E-SLD-1")
@@ -344,7 +354,11 @@ class SLDGenerator(BaseGenerator):
                 c.drawString(x + 5 * mm, bus - 7 * mm, f"{topology.panel_id}    /    SAME BUS")
             if row + 1 < row_count or sheet_index < sheet_count:
                 target = "BELOW LEFT" if row + 1 < row_count else f"E-SLD-{sheet_index + 1}"
-                c.drawRightString(x + width - 5 * mm, bus + 4 * mm, f"CONTINUED TO {target}")
+                if row:
+                    c.drawString(x + 5 * mm, bus - 20 * mm, "CONTINUED TO")
+                    c.drawString(x + 5 * mm, bus - 28 * mm, target)
+                else:
+                    c.drawRightString(x + width - 5 * mm, bus + 3 * mm, f"CONTINUED TO {target}")
         self._draw_diagram_footer(c, w, input_data, topology, sheet_index)
 
     def _draw_diagram_footer(self, c: pdf_canvas.Canvas, w: float, data: GeneratorInput,
@@ -363,7 +377,7 @@ class SLDGenerator(BaseGenerator):
         columns = self._note_columns(c, topology, w) or [["See grounding note sheets"]]
         for i, lines in enumerate(columns):
             for j, line in enumerate(lines):
-                c.drawString(17 * mm + i * (x - 12 * mm) / 2, (50 - 5.3 * j) * mm, line)
+                c.drawString(17 * mm + i * (x - 12 * mm) / 2, (50 - 6.7 * j) * mm, line)
         c.drawString(17 * mm, 16 * mm,
                      "หมายเหตุ   ค่าใต้กรอบเป็นโหลดติดตั้ง (VA)    |    รายละเอียดสายและอุปกรณ์ดูตารางวงจรแนบท้าย")
         c.rect(x, 12 * mm, 132 * mm, 52 * mm)
@@ -491,6 +505,7 @@ class SLDGenerator(BaseGenerator):
                 c, device, position, topology,
                 circuit_by_id.get(str(device.attributes.get("circuit_id") or "")),
                 self._bay_pitch(box, len(topology.circuits)),
+                positions["PANEL-BUS"][1],
             )
 
     def _topology_layout(
@@ -514,10 +529,10 @@ class SLDGenerator(BaseGenerator):
         step = self._bay_pitch(box, len(topology.circuits))
         for i, circuit in enumerate(topology.circuits):
             axis = x + 46 * mm + step * (i + .5)
-            positions[f"BREAKER-{circuit.circuit_id}"] = (axis, bus - 12 * mm)
+            positions[f"BREAKER-{circuit.circuit_id}"] = (axis, bus - 13 * mm)
             if circuit.has_separate_rcd:
                 positions[f"RCD-{circuit.circuit_id}"] = (axis, bus - 22 * mm)
-            positions[f"LOAD-{circuit.circuit_id}"] = (axis, y + 79 * mm)
+            positions[f"LOAD-{circuit.circuit_id}"] = (axis, y + 85 * mm)
         solar = [device.device_id for device in topology.devices if device.device_id.startswith("PV-")]
         for i, solar_id in enumerate(reversed(solar)):
             positions[solar_id] = (x + bw - (23 + i * 22) * mm, bus + 25 * mm)
@@ -567,6 +582,7 @@ class SLDGenerator(BaseGenerator):
         topology: ElectricalTopologyModel,
         circuit: ElectricalCircuitModel | None,
         pitch: float,
+        bus_y: float,
     ) -> None:
         x, y = position
         regular, bold = get_pdf_font_name(), get_pdf_font_name(bold=True)
@@ -575,35 +591,42 @@ class SLDGenerator(BaseGenerator):
         if device.semantic_type in {"branch_breaker", "load_terminal", "rcd"} and circuit is None:
             raise ValueError(f"SLD branch lacks a circuit: {device.device_id}")
         if device.semantic_type == "branch_breaker" and circuit is not None:
-            c.setFont(bold, SLD_TEXT_SIZE_PT)
-            c.drawString(x + 2 * mm, y + 5.1 * mm, circuit.circuit_id)
+            c.setFont(bold, min(18., (pitch / 2 - 3 * mm) / c.stringWidth(circuit.circuit_id, bold, 1)))
+            c.drawString(x + 2 * mm, y + 5 * mm, circuit.circuit_id)
         elif device.semantic_type == "rcd" and circuit is not None:
             c.drawString(x + 4 * mm, y - 1.2 * mm, circuit.rcd_type)
         elif device.semantic_type == "load_terminal" and circuit is not None:
-            # Keep the feeder clear between its two pairs of bottom-up annotations.
-            for i, (offset, line) in enumerate(zip((-7, -2.2, 5, 9.8), self._feeder_lines(circuit), strict=True)):
+            usable = bus_y - y - (32 if circuit.has_separate_rcd else 23) * mm
+            size = min(FEEDER_MAX_PT, (pitch / mm - 4) / 2, usable / self._text_extent(c, circuit))
+            if size < FEEDER_MIN_PT - .01:
+                raise ValueError(f"Feeder lettering exceeds bay capacity for {circuit.circuit_id}")
+            offsets = (-.68, -.18, .46, .96)
+            lines = self._feeder_lines(circuit)
+            for i, factor in enumerate(offsets):
                 c.saveState()
-                c.setFont(bold if i == 0 else regular, SLD_TEXT_SIZE_PT)
-                c.translate(x + offset * mm, y + 5 * mm)
+                c.translate(x + factor * size * mm, y + 5 * mm)
                 c.rotate(90)
-                c.drawString(0, 0, line)
+                c.setFont(bold if i == 0 else regular, size)
+                c.drawString(0, 0, lines[i])
+                if i == 3:
+                    c.drawString(c.stringWidth(lines[i], regular, size) + size * .22 * mm, 0, lines[4])
                 c.restoreState()
-            width = min(pitch - 2 * mm, max(24 * mm, self._bay_width(c, circuit) - 2 * mm))
-            c.setLineWidth(.7)
+            width = min(pitch - 2 * mm, max(38 * mm, self._bay_width(c, circuit) - 2 * mm))
+            c.setLineWidth(.8)
             c.line(x, y - 1.26 * mm, x, y - 3 * mm)
-            c.rect(x - width / 2, y - 16 * mm, width, 13 * mm)
-            c.setFont(bold, SLD_TEXT_SIZE_PT)
-            c.drawCentredString(x, y - 8 * mm, f"LOAD {circuit.circuit_id}")
-            c.setFont(regular, SLD_TEXT_SIZE_PT)
-            c.drawCentredString(x, y - 13.3 * mm, LOAD_CLASS_THAI[circuit.load_class])
-            c.drawCentredString(x, y - 22 * mm, f"{circuit.load_va:g} VA")
+            c.rect(x - width / 2, y - 20 * mm, width, 17 * mm)
+            for value, face, offset, limit in ((f"LOAD {circuit.circuit_id}", bold, 9, 17),
+                                                (LOAD_CLASS_THAI[circuit.load_class], regular, 17, 16),
+                                                (f"{circuit.load_va:g} VA", bold, 27, 18)):
+                c.setFont(face, min(limit, (width - 2 * mm) / c.stringWidth(value, face, 1)))
+                c.drawCentredString(x, y - offset * mm, value)
         elif device.device_id.startswith("PV-"):
             c.saveState()
-            lines = self._wrap_text(c, device.label, 43 * mm)
+            lines = self._wrap_text(c, device.label, 41 * mm)
             c.translate(x + 1 * mm, y + 7 * mm)
             c.rotate(90)
             for i, line in enumerate(lines):
-                c.drawString(0, (i - (len(lines) - 1) / 2) * 5.3 * mm, line)
+                c.drawString(0, (i - (len(lines) - 1) / 2) * 6.9 * mm, line)
             c.restoreState()
         elif device.device_id == "PANEL-BUS":
             rating = topology.panel_basis.get("bus_rating_a", {}).get("value")
@@ -611,8 +634,8 @@ class SLDGenerator(BaseGenerator):
             if rating is not None:
                 label += f"    /    พิกัดบัส {rating:g} A"
             label += f"    /    โหลดดีมานด์ {topology.demand_load_va:g} VA    /    กระแสเมน {topology.main_current_a:g} A"
-            c.setFont(bold, 12)
-            c.drawString(x + 10 * mm, y + 4 * mm, label)
+            c.setFont(bold, 17)
+            c.drawString(x + 10 * mm, y + 3 * mm, label)
         elif device.device_id == "MAIN-BREAKER":
             title, _, warning = device.label.partition(" (")
             poles = device.attributes.get("poles")
@@ -621,15 +644,15 @@ class SLDGenerator(BaseGenerator):
                 title += f"    {poles}P"
             if ic is not None:
                 title += f"    IC {ic:g} kA"
-            c.setFont(bold, 12)
+            c.setFont(bold, 18)
             c.drawString(x + 8 * mm, y, title)
             c.setFont(regular, SLD_TEXT_SIZE_PT)
-            c.drawString(x + 8 * mm, y - 6 * mm, "Main breaker / รอวิศวกรระบุชนิดเมน" if warning else "เมนป้องกัน / Main breaker")
+            c.drawString(x + 8 * mm, y - 7 * mm, "Main breaker / รอวิศวกรระบุชนิดเมน" if warning else "เมนป้องกัน / Main breaker")
         elif device.device_id in {"NEUTRAL-BUS", "GROUND-BUS"}:
             if device.device_id == "NEUTRAL-BUS":
-                c.drawCentredString(x, y - 9 * mm, device.label)
+                c.drawCentredString(x, y - 10 * mm, device.label)
             else:
-                c.drawString(x + 3 * mm, y - 9 * mm, device.label)
+                c.drawString(x + 3 * mm, y - 10 * mm, device.label)
         elif device.device_id in {"EARTH", "PHASE-INDICATOR"}:
             c.drawRightString(x + (1 if device.device_id == "PHASE-INDICATOR" else 13) * mm, y - 8 * mm, device.label)
         else:
@@ -638,7 +661,7 @@ class SLDGenerator(BaseGenerator):
                 label = f"Meter    /    {label}"
             if device.device_id == "UTILITY":
                 label = f"ระบบ {topology.voltage_label}   {topology.phase_count} เฟส     /     {label}"
-            c.setFont(regular, 12)
+            c.setFont(regular, 18)
             c.drawString(x + 8 * mm, y - 1.5 * mm, label)
 
     def _draw_registry_symbol(
@@ -710,7 +733,7 @@ class SLDGenerator(BaseGenerator):
         for col in cols[1:-1]:
             c.line(x + tw * col, y, x + tw * col, y + th)
         c.line(x, y + th * 0.52, x + tw, y + th * 0.52)
-        c.setFont(get_pdf_font_name(bold=True), 6)
+        c.setFont(get_pdf_font_name(bold=True), 14)
         c.drawString(x + 4 * mm, y + th - 8 * mm, "PROJECT")
         c.drawString(x + tw * 0.18 + 4 * mm, y + th - 8 * mm, "PANEL")
         c.drawString(x + tw * 0.36 + 4 * mm, y + th - 8 * mm, "SERVICE")
@@ -718,21 +741,24 @@ class SLDGenerator(BaseGenerator):
         c.drawString(x + tw * 0.74 + 4 * mm, y + th - 8 * mm, "REV")
         c.drawString(x + tw * 0.88 + 4 * mm, y + th - 8 * mm, "SHEET")
         proj_font = get_pdf_font_name()
-        c.setFont(proj_font, 6)
+        c.setFont(proj_font, 14)
         project_code = input_data.project_code or input_data.project_name[:28]
         max_width = tw * 0.18 - 8 * mm
+        project_size = min(14., max_width * 1.90 / max(1, c.stringWidth(project_code, proj_font, 1)))
+        c.setFont(proj_font, project_size)
         code_line = ""
         code_lines: list[str] = []
         for character in project_code:
-            if code_line and c.stringWidth(code_line + character, proj_font, 6) > max_width:
+            if code_line and c.stringWidth(code_line + character, proj_font, project_size) > max_width:
                 code_lines.append(code_line)
                 code_line = ""
             code_line += character
         if code_line:
             code_lines.append(code_line)
         for index, line in enumerate(code_lines):
-            offset = (5.0 + (len(code_lines) - 1) * 1.5 - index * 3.0) * mm
+            offset = (5.8 + (len(code_lines) - 1) * 3.4 - index * 6.8) * mm
             c.drawString(x + 4 * mm, y + offset, line)
+        c.setFont(proj_font, 14)
         c.drawString(x + tw * 0.18 + 4 * mm, y + 5 * mm, topology.panel_id)
         c.drawString(x + tw * 0.36 + 4 * mm, y + 5 * mm, topology.service_type)
         c.drawString(
@@ -767,10 +793,10 @@ class SLDGenerator(BaseGenerator):
         c.setFillColor(TEXT_COLOR)
         c.setFont(get_pdf_font_name(bold=True), 16)
         c.drawCentredString(w / 2, h - 22 * mm, "SLD Circuit Detail Schedule")
-        c.setFont(get_pdf_font_name(), 8)
+        c.setFont(get_pdf_font_name(), 14)
         c.drawCentredString(
             w / 2,
-            h - 28 * mm,
+            h - 31 * mm,
             f"{input_data.project_name} | {topology.panel_id} | Page {sheet_index}/{sheet_count}",
         )
 
@@ -794,10 +820,10 @@ class SLDGenerator(BaseGenerator):
             "RCD",
         ]
         widths = column_widths
-        if sum(widths) > w - 44 * mm:
+        if sum(widths) > w - 44 * mm + .001:
             raise ValueError("SLD schedule columns exceed their selected paper")
         x = 22 * mm
-        y = h - 46 * mm
+        y = h - 53 * mm
         header_height = self._row_height(c, headers, widths, header=True)
         self._draw_row(c, x, y, headers, widths, header=True)
         for circuit in topology.circuits:
@@ -861,7 +887,7 @@ class SLDGenerator(BaseGenerator):
     def _source_schedule_widths(
         self, c: pdf_canvas.Canvas, topology: ElectricalTopologyModel,
     ) -> list[float]:
-        widths = self._schedule_widths()
+        widths = [col * 1.20 for col in self._schedule_widths()]
         font = get_pdf_font_name()
         for circuit in topology.circuits:
             for index, value in enumerate(self._schedule_values(circuit)):
@@ -917,9 +943,9 @@ class SLDGenerator(BaseGenerator):
         c.setFillColor(colors.white)
         c.rect(x, y, w, h, fill=1, stroke=1)
         c.setFillColor(TEXT_COLOR)
-        c.setFont(get_pdf_font_name(bold=True), 7)
+        c.setFont(get_pdf_font_name(bold=True), 15)
         c.drawString(x + 4 * mm, y + h - 7 * mm, "Panel / Load Summary")
-        c.setFont(get_pdf_font_name(), 6)
+        c.setFont(get_pdf_font_name(), 14)
         page_rows = len(topology.circuits)
         total_rows = total_circuit_count if total_circuit_count is not None else page_rows
         circuit_rows_text = (
@@ -941,10 +967,10 @@ class SLDGenerator(BaseGenerator):
             row = index // 2
             xx = x + 4 * mm + column * column_width
             yy = y + h - 15 * mm - row * 7 * mm
-            c.setFont(get_pdf_font_name(bold=True), 5.8)
+            c.setFont(get_pdf_font_name(bold=True), 14)
             c.drawString(xx, yy, f"{label}:")
-            c.setFont(get_pdf_font_name(), 5.8)
-            c.drawString(xx + 25 * mm, yy, value[:34])
+            c.setFont(get_pdf_font_name(), 14)
+            c.drawString(xx + 56 * mm, yy, value)
 
     def _draw_row(
         self,
@@ -970,7 +996,7 @@ class SLDGenerator(BaseGenerator):
             c.setFont(font_name, SLD_TEXT_SIZE_PT)
             for index, line in enumerate(lines):
                 c.drawString(
-                    xx + 1.1 * mm, y + row_h - 4 * mm - index * SLD_TEXT_LEADING, line
+                    xx + 1.1 * mm, y + row_h - 6 * mm - index * SLD_TEXT_LEADING, line
                 )
             xx += width
 
@@ -1006,12 +1032,12 @@ class SLDGenerator(BaseGenerator):
             len(self._wrap_text(c, str(value), width - 2.2 * mm, bold=header))
             for value, width in zip(values, widths, strict=True)
         )
-        return float(max(8 * mm, (count - 1) * SLD_TEXT_LEADING + 8 * mm))
+        return float(max(10 * mm, (count - 1) * SLD_TEXT_LEADING + 10 * mm))
 
     def _draw_preliminary(self, c: pdf_canvas.Canvas, w: float, h: float) -> None:
         c.saveState()
         c.setFillColor(TEXT_SOFT)
-        c.setFont(get_pdf_font_name(bold=True), 9)
+        c.setFont(get_pdf_font_name(bold=True), 12)
         c.drawRightString(
             w - 18 * mm,
             7 * mm,
