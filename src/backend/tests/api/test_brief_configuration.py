@@ -51,6 +51,37 @@ def _capture_hip_route_diagnostics(monkeypatch, pytestconfig):
 
     monkeypatch.setattr(runs, "execute_design_run", trace_design)
 
+    # A held promotion only reports the missing sheet. Keep the synthetic source
+    # positions and the failing render site, never the full exception or payload.
+    from app.services import exports
+
+    render = exports._render_export
+
+    def trace_render(source, doc_code, export_id):
+        try:
+            return render(source, doc_code, export_id)
+        except Exception as exc:
+            import re
+            import traceback
+
+            if doc_code == "E3":
+                lighting = (source.calc_results.get("electrical") or {}).get("coordination_devices") or []
+                summary = {
+                    "exception": type(exc).__name__,
+                    "frames": [(Path(row.filename).name, row.lineno, row.name)
+                               for row in traceback.extract_tb(exc.__traceback__)],
+                    "codes": sorted(set(re.findall(r"\bRCP_[A-Z_]+\b", str(exc)))),
+                    "capacity": [tag for tag in ("column width", "paper height", "labels cannot fit",
+                                                 "larger sheet", "notes exceed", "detail view")
+                                 if tag in str(exc)],
+                    "anchors": [[r.get(k) for k in ("label", "x_m", "y_m", "mounting_height_m")]
+                                for r in lighting if r.get("type") in {"switch", "light"}],
+                }
+                (directory / f"rcp-finding-{export_id}.json").write_text(json.dumps(summary), encoding="utf8")
+            raise
+
+    monkeypatch.setattr(exports, "_render_export", trace_render)
+
     from app.services import hip_preliminary
 
     coordinate = hip_preliminary.coordinate
