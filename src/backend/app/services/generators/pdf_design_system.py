@@ -142,7 +142,7 @@ _DIRECTION_TH: dict[str, str] = {
 _WARNING_CODE_TH: dict[str, str] = {
     "FASCIA_CATALOG_PRICE_AND_BOQ_ROUTING_NEEDS_REVIEW": "เชิงชาย: รอเลือกสเปกวัสดุและยืนยันราคาต่อหน่วยใน BOQ",
     "FASCIA_MATERIAL_FIXING_NEEDS_ENGINEER_INPUT": "เชิงชาย: รอวิศวกรยืนยันรายละเอียดวัสดุและการยึดติดตั้ง",
-    "ROOF_DRAINAGE_NEEDS_ENGINEER_INPUT": "ระบบระบายน้ำหลังคา: รอวิศวกรกำหนดขนาดรางน้ำและท่อระบาย",
+    "ROOF_DRAINAGE_NEEDS_ENGINEER_INPUT": "ระบบระบายน้ำหลังคา: ตรวจขนาดราง ท่อและจุดรับน้ำปลายทาง",
     "ROOF_FOOTPRINT_ENVELOPE_NEEDS_ENGINEER_INPUT": "กรอบหลังคา: รอตรวจสอบระยะยื่นชายคาและแนวรับน้ำหนัก",
     "ROOF_STRUCTURE_NEEDS_ENGINEER_INPUT": "โครงสร้างหลังคา: รอวิศวกรคำนวณและลงนามรับรองโครงถัก/แป",
     "SOFFIT_ASSEMBLY_NEEDS_ENGINEER_INPUT": "ฝ้าชายคา: รอกำหนดรายละเอียดวัสดุฝ้าและโครงคร่าว",

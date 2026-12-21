@@ -362,6 +362,12 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             for plate in plates:
                 item = wall_devices[plate["id"]]
                 assert plate["host_wall_id"] == item["host_wall_id"] and plate["run_id"] == run_id
+                landing, = [loc for circuit in calculations["electrical"]["circuits"]
+                            for loc in (circuit.get("stair_lighting_group") or {}).get("floor_locations", [])
+                            if loc["floor_id"] == item["floor_id"]]
+                for key in ("switch_anchor_m", "light_anchor_m"):
+                    anchor = landing[key]
+                    assert math.dist((item["x_m"], item["y_m"]), (anchor["x_m"], anchor["y_m"])) >= .4
                 footprint = Polygon(plate["polygon_mm"])
                 assert footprint.area == pytest.approx(120 * 20)
                 assert all(footprint.disjoint(Polygon(s["polygon_mm"])) for s in installed["route"]["segments"])
@@ -589,6 +595,15 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             for receiver in net["receiver_schedule"]:
                 assert receiver["status"] == "UNRATED" and receiver["terminal_run_ids"]
                 assert 0 <= receiver["required_lpm"] - receiver["design_flow_lpm"] < .001001
+            with _pdf(files["A6"]) as sections:
+                assert len(sections) == 2
+                for page in sections:
+                    section_text = " ".join(page.get_text().split())
+                    assert "PVC DN100 / required L/min / rating" in section_text
+                    assert "ROOF DRAINAGE NEEDS ENGINEER INPUT" in section_text
+                    for receiver in net["receiver_schedule"]:
+                        line = f"{receiver['receiver_ref']} {receiver['required_lpm']:.3f} UNRATED"
+                        assert section_text.count(line) == 1
             with _pdf(files["A7"]) as sheet:
                 overview = sheet[0].get_text()
                 report = " ".join(" ".join(p.get_text().split()) for p in sheet)
@@ -922,6 +937,18 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             assert reservations["lavatory"]["product"]["model"] == "L710CDX2"
             fixtures = scene["sanitary"]["fixtures"]
             assert {f["kind"] for f in fixtures} >= reservations.keys()
+            fixture_book = load_workbook(io.BytesIO(files["FIXTURE-SCHEDULE"]), data_only=True)
+            connection_sheet = fixture_book["ระยะต่อสุขภัณฑ์"]
+            assert run_id in connection_sheet["A2"].value
+            source_ids = json.loads(dict(fixture_book["metadata"].values)["fixture_ids_by_tag"])
+            tags = []
+            for line in connection_sheet.iter_rows(min_row=5):
+                tag, room_name, model, z, lateral, rough_in, link = line
+                assert room_name.value and model.value == "2531SC-WT-0"
+                assert (z.value, lateral.value, rough_in.value) == (180, 180, 305)
+                assert link.hyperlink.target == reservations["water_closet"]["product"]["drawing"]
+                tags.append(source_ids[tag.value])
+            assert sorted(tags) == sorted(f["id"] for f in fixtures if f["kind"] == "water_closet")
             for fixture in fixtures:
                 if fixture["kind"] == "water_closet":
                     inlet, = [r for r in scene["sanitary"]["pipes"]

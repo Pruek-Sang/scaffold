@@ -1420,6 +1420,33 @@ class ScheduleGenerator(BaseGenerator):
         row += 1
 
         route_model = build_sanitary_route_model(input_data)
+        referenced = [f for f in route_model.fixtures if f.presentation.get("connection_reference")]
+        if referenced:
+            sheet = ws.parent.create_sheet("ระยะต่อสุขภัณฑ์")
+            for line, heading in enumerate((
+                "ระยะอ้างอิงจากแบบผู้ผลิต (มม.)   /   PRELIMINARY · NOT FOR CONSTRUCTION",
+                f"Run {input_data.design_run_id}   ·   ใช้รหัสเดียวกับ PIPE-LAYOUT",
+                "ระบบใช้ระดับน้ำเข้าจากพื้นสำเร็จ ส่วนระยะเยื้องและแกนท่อเป็นข้อมูลอ้างอิง ห้ามใช้จุดกลางสัญลักษณ์เจาะพื้น",
+            ), 1):
+                sheet.merge_cells(start_row=line, end_row=line, start_column=1, end_column=7)
+                _write_text_cell(sheet, line, 1, heading)
+            for col, label in enumerate(("รหัสแบบ", "ห้อง", "รุ่น", "น้ำเข้าสูงจากพื้น", "เยื้องจากแกนโถ",
+                                         "ผิวผนังถึงแกนท่อพื้น", "แหล่งมิติ"), 1):
+                _write_text_cell(sheet, 4, col, label)
+            for line, fixture in enumerate(referenced, 5):
+                ref = fixture.presentation["connection_reference"]
+                for col, label in enumerate((fixture.display_id, fixture.room_name, ref["model"]), 1):
+                    _write_text_cell(sheet, line, col, label)
+                for col, field in enumerate(("supply_above_floor_mm", "supply_lateral_mm",
+                                             "soil_from_finished_wall_mm"), 4):
+                    _write_numeric_cell(sheet, line, col, ref[field], "#,##0")
+                _write_text_cell(sheet, line, 7, "แบบผู้ผลิต").hyperlink = ref["drawing"]
+            apply_xlsx_design_system(sheet, header_row=4, landscape=True)
+            for letter, span in zip("ABCDEFG", (16, 24, 21, 21, 21, 25, 16), strict=True):
+                sheet.column_dimensions[letter].width = span
+            for line in range(1, sheet.max_row + 1):
+                sheet.row_dimensions[line].height = 35 if line in (3, 4) else 25
+            sheet.freeze_panes = "A5"
         ws_meta.append(["fixture_ids_by_tag", json.dumps({fixture.display_id: fixture.fixture_id
                                                          for fixture in route_model.fixtures})])
         labels = {
