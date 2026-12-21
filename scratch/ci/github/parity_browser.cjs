@@ -19,7 +19,7 @@ const sha = data => createHash("sha256").update(data).digest("hex");
 const painted = () => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
 
 async function login(page) {
-  await page.goto(WEB, { waitUntil: "domcontentloaded" });
+  await page.goto(WEB + "/login", { waitUntil: "domcontentloaded" });
   const email = page.locator('input[type="email"]');
   await expect(email).toBeVisible({ timeout: 60000 });
   assert.equal(new URL(page.url()).origin, WEB);
@@ -245,6 +245,17 @@ async function main() {
     context.setDefaultTimeout(45000);
     context.setDefaultNavigationTimeout(90000);
     const auth = await context.newPage();
+    const codes = [];
+    function observeCodes(page) {
+      page.on("response", response => {
+        if (!response.url().startsWith(API + "/api/v1/")) return;
+        const route = new URL(response.url()).pathname.split("/").pop();
+        if (["login", "refresh", "canvas-data", "scene.json"].includes(route)) {
+          codes.push([route, response.status()]);
+        }
+      });
+    }
+    observeCodes(auth);
     let loggedIn = false;
     try {
       await login(auth);
@@ -259,9 +270,10 @@ async function main() {
       const evidence = {
         source: env.GITHUB_SHA, workflow: env.GITHUB_RUN_ID, attempt: env.GITHUB_RUN_ATTEMPT,
         project, run, spec, hand, picks: [], cameras: {}, shots: {}, floors: [],
-        status: "FAIL", stage: "login", errors: 0,
+        status: "FAIL", stage: "login", errors: 0, codes,
       };
       const page = await context.newPage();
+      observeCodes(page);
       page.on("pageerror", () => { evidence.errors++; });
       page.on("console", message => {
         if (/Shader Error|VALIDATE_STATUS false|WebGL context lost/i.test(message.text())) evidence.errors++;

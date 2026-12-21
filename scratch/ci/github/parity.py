@@ -55,6 +55,39 @@ def rows(records, fields):
     return sorted([[r.get(k) for k in fields.split()] for r in records], key=lambda x: json.dumps(x, sort_keys=True))
 
 
+def triangles(surfaces):
+    require(surfaces and all(v and len(v) % 9 == 0 for v in surfaces.values()), "triangle buffer")
+    return {material: Counter(tuple(v[i:i+9]) for i in range(0, len(v), 9))
+            for material, v in surfaces.items()}
+
+
+def compare_view(record, folder):
+    case = record["case"]
+    reference = Path("_reference_viewer")
+    before = read(reference / (case + ".json"))
+    after = read(folder / (case + ".json"))
+    require(before["source"] == BASE and before["workflow"] == "50887852382" and before["attempt"] == "1"
+            and before["hand"] == case and before["run"] == record["reference_run"], "viewer reference")
+    require(all(after[k] == record[k] for k in ("project", "run", "spec")) and after["hand"] == case, "viewer run")
+    checks = record["comparisons"]
+    checks["camera"] = before["cameras"] == after["cameras"]
+    checks["shots"] = after["shots"].keys() == before["shots"].keys()
+    checks["picks"] = sorted(Counter(p["wall"] for p in before["picks"]).values()) == sorted(
+        Counter(p["wall"] for p in after["picks"]).values())
+    changed = record["changed_png"] = []
+    for name, digest in before["shots"].items():
+        filename = f"{case}-{name}.png"
+        src = (reference / filename).read_bytes()
+        require(sha256(src).hexdigest() == digest, "reference image")
+        if name not in after["shots"]:
+            continue
+        dst = (folder / filename).read_bytes()
+        require(sha256(dst).hexdigest() == after["shots"][name], "live image")
+        checks["size_" + name] = src[16:24] == dst[16:24]
+        if src != dst:
+            changed.append(name)
+
+
 def geometry(data):
     canvas, scene = data["canvas"], data["scene"]
     result = {"parking": scene["parking_side"]}
@@ -73,7 +106,7 @@ def geometry(data):
         result[k] = rows(layers[k], "type circuit_id x_m y_m z_m mounting_height_m equipment_model")
     result["pipes"] = rows(layers["xyz"], "system dn_mm outer_diameter_mm length_m material slope points")
     result["pipe_pairs"] = {k: scene["pipe_route_review"][k] for k in ("pipe_pairs", "leg_pairs", "clashes")}
-    result["mesh"] = {key: len(value) for key, value in scene["surfaces"].items()}
+    result["mesh"] = triangles(scene["surfaces"])
     return result
 
 
@@ -234,6 +267,11 @@ def main():
                     result = subprocess.run(["node", "scratch/ci/github/parity_browser.cjs", str(source), str(out / "viewer")],
                                             timeout=1000, env=environment)
                     report["browser_exit"] = result.returncode
+                for record in report["cases"]:
+                    try:
+                        compare_view(record, out / "viewer")
+                    except Exception as exc:
+                        report["errors"].append([record["case"] + "_viewer", reason(exc)])
         report["stage"] = "verify traffic"
         require(identity() == report["traffic"], "release changed")
         expected = [family + suffix + "-" + hand for suffix in ("", "swap", "back")]

@@ -38,3 +38,13 @@ def test_parity_rejects_local_or_branch_execution(name, monkeypatch):
 def test_bad_document_is_rejected():
     with pytest.raises(ValueError):
         parity.doc_signature("PUMP-CALC", b"<html>not a PDF</html>")
+
+
+def test_equal_triangle_counts_do_not_hide_moved_faces_or_material_changes():
+    a, b = list(range(9)), list(range(1, 10))
+    reference = parity.triangles({"glass": a+b})
+    assert reference == parity.triangles({"glass": b+a})
+    assert reference != parity.triangles({"glass": a+a})
+    assert reference != parity.triangles({"frame": a+b})
+    with pytest.raises(ValueError):
+        parity.triangles({"glass": a[:-1]})
