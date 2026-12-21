@@ -8,7 +8,7 @@ from typing import Any
 from ortools.sat.python import cp_model
 from shapely.affinity import rotate
 from shapely.geometry import Polygon, box
-from app.services.sanitary_fixture_profile import resolve_fixture_presentation
+from app.services.sanitary_fixture_profile import PROFILE_ID, PRELIMINARY_ENVELOPES, resolve_fixture_presentation
 
 
 PLACEMENT_POLICY = {
@@ -21,9 +21,7 @@ PLACEMENT_POLICY = {
     "anchors": {"water_closet": [0.76, 0.74], "lavatory": [0.28, 0.72],
                 "shower": [0.76, 0.24], "floor_drain": [0.48, 0.44],
                 "kitchen_sink": [0.24, 0.58]},
-    "footprints_mm": {"water_closet": [500, 700], "lavatory": [600, 450],
-                      "shower": [900, 900], "floor_drain": [200, 200],
-                      "kitchen_sink": [600, 450]},
+    "footprints_mm": {k: [int(w), int(d)] for k, (w, d) in PRELIMINARY_ENVELOPES.items()},
 }
 
 
@@ -79,7 +77,8 @@ def place_sanitary_fixtures(fixtures: list[dict[str, Any]], source: dict[str, An
     if not isinstance(pilot, dict):
         raise ValueError("NEEDS_ENGINEER_INPUT: invalid sanitary pilot orientation")
     mirror = pilot.get("mirror_x", False)
-    if type(mirror) is not bool or (pilot and pilot.get("archetype_id") not in {"SC-1F-MUJI", "SC-2F-HIP"}):
+    if type(mirror) is not bool or (pilot and (
+            not isinstance(pilot.get("archetype_id"), str) or not pilot["archetype_id"].strip())):
         raise ValueError("NEEDS_ENGINEER_INPUT: invalid sanitary pilot orientation")
     rooms = {str(room["id"]): room for room in source["rooms"]}
     doors = _door_sectors(source)
@@ -111,12 +110,19 @@ def place_sanitary_fixtures(fixtures: list[dict[str, Any]], source: dict[str, An
         intervals_x, intervals_y, costs, choices, candidate_counts = [], [], [], [], []
         for index, row in enumerate(owned):
             kind = row["fixture_type"]
+            reservation = (source.get("fixture_reservations") or {}).get(kind)
+            if reservation and row.get("presentation") is None:
+                row["presentation"] = deepcopy(reservation)
             if row.get("presentation") is None:
                 width, depth = policy["footprints_mm"][kind]
                 row["presentation"] = {"width_mm": width, "depth_mm": depth,
-                    "profile_id": "SCAFFOLD-SAN-PRELIM-FOOTPRINT/1", "status": "derived_preliminary"}
+                    "profile_id": PROFILE_ID, "status": "derived_preliminary"}
             presentation = resolve_fixture_presentation(kind, row)
             width, depth = presentation["width_mm"], presentation["depth_mm"]
+            if reservation:
+                product = reservation["product"]
+                if width < product["width_mm"] or depth < product["depth_mm"] + product["rear_mm"]:
+                    raise ValueError(f"Fixture reservation too small for {row['fixture_id']}/{product['model']}")
             ax, ay = policy["anchors"][kind]
             start = x1 if mirror else x0
             desired = (start + direction * ax * (x1 - x0), y0 + ay * (y1 - y0))

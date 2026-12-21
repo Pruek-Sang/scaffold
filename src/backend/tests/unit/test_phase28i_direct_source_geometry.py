@@ -111,6 +111,21 @@ def test_fixture_hand_uses_real_door_and_never_reverses_explicit_placements(arch
         assert (fixed["x_m"], fixed["y_m"]) == (1.1, .55)
         assert fixed["source_ref"]["placement_basis"] == "explicit_world"
         hands.append(actual)
+        from app.services.sanitary_fixture_profile import fixture_reservation
+
+        source = {"catalog_presentation": {"code": "SAN-FIXTURE-WATER_CLOSET"},
+                  "source_meta": {"source_url": "https://www.homepro.co.th/p/1098571?lang=th"}}
+        reserved = fixture_reservation("water_closet", source)
+        assert reserved["depth_mm"] == 760 and reserved["product"]["model"] == "2531SC-WT-0"
+        assert fixture_reservation("water_closet", dict(source, source_meta={"source_url": "other"})) is None
+        custom = dict(src, pilot_layout={"archetype_id": "offset-test", "mirror_x": mirror},
+                      fixture_reservations={"water_closet": reserved})
+        larger, = place_sanitary_fixtures([fixture], custom, PLACEMENT_POLICY)
+        assert larger["presentation"]["depth_mm"] == 760
+        assert larger["source_ref"]["placement_basis"] == actual["source_ref"]["placement_basis"]
+        with pytest.raises(ValueError, match="wc/2531SC-WT-0"):
+            place_sanitary_fixtures([dict(fixture, presentation=dict(width_mm=500, depth_mm=700))],
+                                    custom, PLACEMENT_POLICY)
     assert hands[0]["x_m"] + hands[1]["x_m"] == pytest.approx(2.43)
     assert hands[0]["y_m"] == hands[1]["y_m"]
     with pytest.raises(ValueError, match="orientation"):

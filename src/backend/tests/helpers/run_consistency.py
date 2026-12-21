@@ -905,6 +905,19 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             assert supports["legs"] and all(0 < s["effective_spacing_m"] <= s["limit_m"] + .000002
                                             for s in supports["legs"])
             assert scene["sanitary"]["accessories"] == budget["pipe_accessories"] == parts
+            reservations = run["input_snapshot"]["mep_design_basis"]["sanitary_spatial_source"]["fixture_reservations"]
+            assert reservations == run["input_snapshot"]["fixture_reservations"]
+            assert reservations["water_closet"]["product"]["model"] == "2531SC-WT-0"
+            assert reservations["lavatory"]["product"]["model"] == "L710CDX2"
+            fixtures = scene["sanitary"]["fixtures"]
+            assert {f["kind"] for f in fixtures} >= reservations.keys()
+            for fixture in fixtures:
+                ref = reservations.get(fixture["kind"])
+                if ref:
+                    profile = fixture["profile"]
+                    assert profile["profile_id"] == ref["profile_id"]
+                    assert profile["width_mm"] == ref["width_mm"] >= ref["product"]["width_mm"]
+                    assert profile["depth_mm"] == ref["depth_mm"] >= ref["product"]["depth_mm"] + ref["product"]["rear_mm"]
             if case.startswith("hip"):
                 zone = scene["vehicle_clearance"]["pipe_accessory_review"]
                 assert zone["count"] == len(parts)

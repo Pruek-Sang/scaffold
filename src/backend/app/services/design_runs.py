@@ -1271,6 +1271,29 @@ async def execute_design_run(
             selected = preliminary_basis("central_bkk", "thai_standard_plugon")
             selected["panel"] = deepcopy(draft["lp1_reference"])
             runtime_snapshot["preliminary_basis"] = deepcopy(selected)
+        price_cache: dict[tuple[str, str, str, str], tuple[CatalogEntry, float, dict[str, Any]] | ValueError] = {}
+        if (run.price_book_id is not None
+                and (architecture_snapshot.get("pilot_layout") or {}).get("frame_study") == "fixed-frame-1217-v1"):
+            from app.services.sanitary_fixture_profile import FIXTURE_REFERENCES, fixture_reservation
+
+            reservations = {}
+            for fixture_kind in FIXTURE_REFERENCES:
+                fixture_code = f"SAN-FIXTURE-{fixture_kind.upper()}"
+                cache_id = ("sanitary", fixture_kind, fixture_code, "each")
+                try:
+                    fixture_price = await _resolve_boq_catalog_price(
+                        db, price_book_id=run.price_book_id,
+                        boq_entry=dict(discipline="sanitary", kind=fixture_kind, catalog_code=fixture_code, unit="each"),
+                    )
+                except ValueError as error:
+                    # The takeoff will surface the lookup error only for fixtures actually used.
+                    price_cache[cache_id] = error
+                    continue
+                price_cache[cache_id] = fixture_price
+                envelope = fixture_reservation(fixture_kind, fixture_price[2])
+                if envelope:
+                    reservations[fixture_kind] = envelope
+            runtime_snapshot["fixture_reservations"] = reservations
         runtime_snapshot["mep_design_basis"] = build_mep_design_basis(runtime_snapshot)
         house_spec["electrical_spatial_source"] = deepcopy(
             runtime_snapshot["mep_design_basis"]["electrical_spatial_source"]
@@ -1751,7 +1774,6 @@ async def execute_design_run(
             )
 
         preliminary_boq_register: list[dict[str, Any]] = []
-        price_cache: dict[tuple[str, str, str, str], tuple[CatalogEntry, float, dict[str, Any]] | ValueError] = {}
         for idx, boq_entry in enumerate(boq_items_list):
             item_name = boq_entry.get("item", f"item_{idx}")
             qty = float(boq_entry.get("quantity", 0))
