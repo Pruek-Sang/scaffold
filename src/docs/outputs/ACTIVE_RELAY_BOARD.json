@@ -1,6 +1,6 @@
 {
   "schema": "scaffold.multi_agent_relay_board/2",
-  "updated_at_ict": "2026-12-21T03:10:15+07:00",
+  "updated_at_ict": "2026-12-21T13:03:13+07:00",
   "regression_checks": {
     "provider": "GitHub Actions",
     "fast": "every_push",
@@ -1747,7 +1747,7 @@
     }
   ],
   "owner_handoff": {
-    "updated_at_ict": "2026-12-21T03:10:15+07:00",
+    "updated_at_ict": "2026-12-21T13:03:13+07:00",
     "developer_assignment": {
       "owner": "Codex",
       "pr": 159,
@@ -1756,7 +1756,6 @@
       "remote_branch": "codex/muji-hip-154-153-20261221",
       "scope": "MUJI/HIP V1–V3 left and right, including required Scene/IFC checks",
       "sequence": [
-        151,
         154,
         153,
         150,
@@ -1779,8 +1778,8 @@
         "attempt": 1,
         "backend": "PASS",
         "combined_readback": 3,
-        "main_full_round": 50673970863,
-        "github": "OPEN",
+        "main_full_round": 50685672324,
+        "github": "CLOSED",
         "fast_push": {
           "passed": 587,
           "skipped": 0,
@@ -1791,7 +1790,7 @@
         "premerge": "PASS",
         "premerge_each": 1633,
         "full_attempt": 1,
-        "receipt": null,
+        "receipt": "scratch/ci/receipts/151.json",
         "first_full": "2090/2095 + 45/45 ROUND",
         "correction_pr": 160,
         "correction_head": "a2beb54632503502ce349abac2f2753444b838c5",
@@ -1799,23 +1798,41 @@
         "correction_pr_run": 50668902681,
         "correction_merged": "f8de2b9798887eb6dec40fea00d73ccc567aaa5c",
         "failed_full": 50666651566,
-        "status": "IN_PROGRESS",
-        "counts": null
+        "status": "DONE",
+        "counts": {
+          "fast": 587,
+          "vitest": 231,
+          "smoke": 18,
+          "full": 2095,
+          "round": 45,
+          "regressions": 0,
+          "round_failures": 0
+        },
+        "main_revision": "98103d385e8ac7fe73b788801024aebfc5832d08",
+        "main_tree": "505c22572e90dcaaec6d7c1e4d5daf5b8266a56b",
+        "inventory_failure": 50673970863,
+        "inventory_pr": 161,
+        "inventory_revision": "070596bfa0bdec6b803336ed8a455fef638ac957",
+        "inventory_push": 50680057918,
+        "inventory_pr_check": 50680079409,
+        "inventory_new_cases": 9,
+        "inventory_original": 2021,
+        "source_sha256": "adfb2f3a8e718227815281944110e50c0a6cc8858a05ddbfc9a23a56bbde604f"
       },
       "status_154": {
-        "head": "58521929fe5608713caaddd6b9d98b2aa4b75ca3",
-        "push": null,
-        "status": "SUBMITTED_FOR_RECHECK",
+        "head": "a95f9204a2a0b7c672bd15ada57c9f1212500e19",
+        "push": 50674742687,
+        "status": "PR_FAST_PASS_REVIEW_OPEN",
         "red": 50673092511,
         "stair_height_failure": 50664490886,
         "frame_vehicle_count": 6,
         "clear_mm": 2600,
         "ceiling_rooms_at_2700": 30,
         "installed_clearance": "FRAME_PIPE_OD_MOUNT_POINTS_ONLY",
-        "tree": "b90d6b650019ad0ea16ab35ed98a3dc81a6b7cbc",
-        "pr_check": null,
+        "tree": "61aaa80731335991b56458cd67bf585cf2ad1fdb",
+        "pr_check": 50674750097,
         "red_pr": 50673097347,
-        "summary": "[Red](https://github.com/Pruek-Sang/scaffold/actions/runs/50673092511) พบข้อมูลระยะเหนือศีรษะขาดและกลุ่ม Fast กระจุก ตรวจซ้ำที่ `58521929` กับ A6 หน้า 2 และ E3 หน้า 3",
+        "summary": "[PR #159 รอบ a95f9204](https://github.com/Pruek-Sang/scaffold/actions/runs/50674750097) Fast 588/588 บันได 19 พื้นผิวต่อชุด ต่ำสุด 2,650 มม. ทวนราว ชุดแขวนและระยะตัวอุปกรณ์ต่อ",
         "prior_timeout": 50667178971,
         "prior_artifact_cases": 12,
         "prior_unmatched_budget_rows": 0,
@@ -1835,7 +1852,20 @@
         156
       ],
       "handoff_url": "https://github.com/Pruek-Sang/scaffold/blob/codex/muji-hip-154-153-20261221/src/docs/outputs/PR157_NON3D_HANDOFF_20261220.md",
-      "merge_permission": "Only corrective PR #160 after CI, no merge #159, no production, Live or probes"
+      "merge_permission": "Owner authorised one combined merge after all remaining work is complete. No deploy, Live or probes.",
+      "status_153": {
+        "hip_unique_sleeves": 39,
+        "muji_unique_sleeves": 35,
+        "model_cases": 12,
+        "installation_verified": false
+      },
+      "batch_159": {
+        "head": "2d44e33effd187af8293aa07d1a9f6c0efb09785",
+        "push": 50739760637,
+        "pr_check": 50739767785,
+        "status": "RED_TEST_SUBMITTED",
+        "previous_failed": 50685625041
+      }
     },
     "historical_assignment_20261220": {
       "owner": "Codex",
@@ -2487,10 +2517,10 @@
     },
     "primary_worktree": "S:/Linux_Work/scaffold_pr157_documents_20261219",
     "primary_branch": "codex/muji-hip-154-153-20261221",
-    "head": "58521929fe5608713caaddd6b9d98b2aa4b75ca3",
+    "head": "2d44e33effd187af8293aa07d1a9f6c0efb09785",
     "sync_branch": "codex/phase28-engineer-ready-cad",
-    "origin_main_at_review": "f8de2b9798887eb6dec40fea00d73ccc567aaa5c",
-    "ahead": 11,
+    "origin_main_at_review": "98103d385e8ac7fe73b788801024aebfc5832d08",
+    "ahead": 19,
     "other_branches": "OUT_OF_SCOPE_LEAVE_UNTOUCHED",
     "force_push": false,
     "old_worktree_is_not_main": "S:/Linux_Work/SCAFFOLD",
@@ -2504,7 +2534,7 @@
       "done": 2,
       "total": 6
     },
-    "github_open_in_scope": [151,154,153,150,152,158],
+    "github_open_in_scope": [154,153,150,152,158],
     "engineering_next": 154,
     "plan_document": "src/docs/outputs/ACTIVE_RELAY_BOARD.md",
     "sources": [
@@ -3017,7 +3047,7 @@
     "xy_candidates": 974,
     "xy_pairs": 515,
     "xyz_tested_in_pilot_review": 0,
-    "first_task": 151,
+    "first_task": 154,
     "supporting_tasks": [],
     "required_reference_input": 138,
     "after_131": [

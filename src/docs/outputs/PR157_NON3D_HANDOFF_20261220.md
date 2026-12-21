@@ -5,8 +5,15 @@
 ## ผลตรวจ 2026-12-21 ICT และสาขาที่ใช้งาน
 
 - #151 · [#157](https://github.com/Pruek-Sang/scaffold/pull/157) รวมเป็น `6629592b` ก่อนรวมผ่าน 1,633/1,633 ต่อรอบ [Full รอบแรก](https://github.com/Pruek-Sang/scaffold/actions/runs/50666651566) ผ่าน 2,090/2,095 และ ROUND 45/45 · [#160](https://github.com/Pruek-Sang/scaffold/pull/160) รวมเป็น `f8de2b97` แก้ Full ที่ตก 5 เคส รักษาค่าก่อนปัด 78.4532 และ 147.09975 kPa อ่านขอบผนังสองชั้นในรูปด้าน SOUTH เมื่อเส้นรวมกับพื้นที่ถม และรองรับข้อมูลเก่าสองช่องที่ไม่มีค่า คงข้อกำหนดการวัดชายคาเดิม
-- [push](https://github.com/Pruek-Sang/scaffold/actions/runs/50668896618) และ [PR](https://github.com/Pruek-Sang/scaffold/actions/runs/50668902681) ที่ `a2beb546` tree `d1f8d29ca50ed28999be618528883ef1931e0aab` · [Full + ROUND บน main](https://github.com/Pruek-Sang/scaffold/actions/runs/50673970863) กำลังตรวจทั้ง 4 กลุ่ม กรณีที่ปิดเป็นผลด้านซอฟต์แวร์เท่านั้น
-- #154 และ #153 ทำใน [PR #159](https://github.com/Pruek-Sang/scaffold/pull/159) สาขา `codex/muji-hip-154-153-20261221` · [Red](https://github.com/Pruek-Sang/scaffold/actions/runs/50673092511) พบข้อมูลระยะเหนือศีรษะขาดและกลุ่ม Fast กระจุก ตรวจซ้ำที่ `58521929` กับ A6 หน้า 2 และ E3 หน้า 3 ห้ามรวม #159 จนได้รับอนุญาต งด deploy, Live และ probe
+- [push](https://github.com/Pruek-Sang/scaffold/actions/runs/50668896618) และ [PR](https://github.com/Pruek-Sang/scaffold/actions/runs/50668902681) ที่ `a2beb546` tree `d1f8d29ca50ed28999be618528883ef1931e0aab` · [Full + ROUND บน main](https://github.com/Pruek-Sang/scaffold/actions/runs/50673970863) ผ่านการทดสอบ แต่ขั้นตรวจรายชื่อหยุดเพราะขาด 9 เคส กรณีที่ปิดเป็นผลด้านซอฟต์แวร์เท่านั้น
+- [#161](https://github.com/Pruek-Sang/scaffold/pull/161) ลงทะเบียน 9 เคสโดยคงรายชื่อเดิม 2,021 เคส ตรวจ [push](https://github.com/Pruek-Sang/scaffold/actions/runs/50680057918) กับ [PR](https://github.com/Pruek-Sang/scaffold/actions/runs/50680079409) ก่อนรวม tree `505c22572e90dcaaec6d7c1e4d5daf5b8266a56b`
+- **DONE #151** · [Full + ROUND](https://github.com/Pruek-Sang/scaffold/actions/runs/50685672324) ที่ `98103d38` ครบ 4 กลุ่ม Full 2,095/2,095 · ROUND 45/45 · Fast 587/587 · [ใบผล](../../../scratch/ci/receipts/151.json)
+
+### งานรอบรวม #159
+
+[รอบ 2ba48780](https://github.com/Pruek-Sang/scaffold/actions/runs/50685625041) พบเส้นสวิตช์ MUJI ซ้ายชี้โคมก่อนย้ายและการเทียบราคาข้ามแหล่ง [รอบ 2d44e33e](https://github.com/Pruek-Sang/scaffold/actions/runs/50739767785) แก้สองจุดนี้และเพิ่มเทสต์จับระยะสายเดิมค้าง ทวนระยะไกลสุดแยกจากปริมาณสายและท่อตามแนวร่วม ยังไม่ปิด #154, #153, #150, #152 และ #158
+
+- #154 และ #153 ทำใน [PR #159](https://github.com/Pruek-Sang/scaffold/pull/159) สาขา `codex/muji-hip-154-153-20261221` · [PR #159 รอบ a95f9204](https://github.com/Pruek-Sang/scaffold/actions/runs/50674750097) Fast 588/588 บันได 19 พื้นผิวต่อชุด ต่ำสุด 2,650 มม. ทวนราว ชุดแขวนและระยะตัวอุปกรณ์ต่อ รวมเมื่อทำงานที่เหลือครบ งด deploy, Live และ probe
 - HIP ทั้งสองฝั่ง V1–V3 ระยะพื้น 3,200 มม. ผนังบน 3,100 มม. ขั้นปรับจริง 10 มม. ช่องบันไดจบที่ FOYER-02 ระดับใต้หลังคา 3,134.973 มม. ต้องมากกว่า 3,129 มม. ลดลง 10 มม. จะขาด 4.027 มม. ฝ้า 17 ห้องต่อชุด ลดเฉพาะแนวคาน 5 ห้องรวม 9 ชิ้น ห้องนั่งเล่นและห้องนอน 30/30 ห้องที่ 2,700 มม. เป้าจอดรถ 3,000 มม. ท้องพื้นจริง 3,050 มม.
 - ระยะลอดแบบจำลองต่ำสุด 2,600 มม. เท่ากับเกณฑ์พอดี ซ้าย B2-03 (2175, 8800, 2600) ขวา B2-04 (12325, 8775, 2600) หน่วยมม. รวมแนวท่อตามขนาดนอกและจุดติดตั้งโคม ทางเข้าภายนอกสมมติราบ ยังไม่รวมความหนาตัวอุปกรณ์ ข้อต่อและชุดแขวน ห้ามอ้างระยะสุทธิหน้างาน
 - [รอบ bf0a4e53](https://github.com/Pruek-Sang/scaffold/actions/runs/50665854454) ราคาแผ่นฝ้าฐานข้อมูลตกทั้งสองฝั่งเพราะคิดเฉพาะพื้นที่ราบ แก้ให้ใช้พื้นที่แผ่นรวมแผ่นตั้งข้างคาน ส่วนฉนวนคงตามพื้นที่ราบ
@@ -57,7 +64,7 @@ BOQ-CONC รวมทั้งโครงสร้างของแต่ล�
 
 ## งานถัดไปและเงื่อนไขปิด
 
-1. ตรวจผล Full + ROUND ของ main และ receipt #151 เท่านั้นก่อนปิด งด deploy, Live และ probe
+1. #151 ปิดรอบซอฟต์แวร์แล้ว เก็บผล 12 ชุดเพื่อตรวจรวม #158 งด deploy, Live และ probe
 2. เดิน #154 บน `codex/muji-hip-154-153-20261221` แยกจาก #157 เริ่มด้วย [เทสต์ 4fb2eb53](https://github.com/Pruek-Sang/scaffold/actions/runs/50663186342) ตรวจทางรถตลอดความกว้าง 2,600 ผ่าน 2,599 ตก ฝ้าหลัก 2,700 มม. ลดเฉพาะคาน ทวนบันไดใต้หลังคาและ Scene/IFC ที่เกี่ยวข้อง
 3. #153 ตรวจทุกคู่ท่อและช่วงจากขนาดภายนอก นับจุดต่อและที่รองรับ ตรวจ Q–H และรุ่นปั๊มก่อนส่ง #150 เชื่อมโคม แอร์ ตู้ไฟและสาย ตรวจ C-13 แล้ว #152 ตรวจงบ PROVISIONAL จากตารางทุกรายการและ VAT ครั้งเดียว สรุป #158 ด้วย MUJI/HIP ซ้ายและขวา V1–V3 และเคสจำลองต่างแบบ ห้ามปิดด้วยผลจำลองแทนข้อมูลสำรวจจริง
 
