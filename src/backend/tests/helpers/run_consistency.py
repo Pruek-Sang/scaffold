@@ -1315,6 +1315,12 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             for zone in report["zones"]:
                 expected = "IES" if zone["reference_code"] == "929003251632" else "BEAM_APPROXIMATION"
                 assert zone["distribution"] == expected
+                for trial in zone["trials"]:
+                    if trial["code"] == "911401735842":
+                        rotations = trial["orientation_trials"]
+                        assert [r["rotation_deg"] for r in rotations] == [0, 90]
+                        lower = min(rotations, key=lambda r: r["mean_lux"])
+                        assert all(trial[k] == lower[k] for k in ("mean_lux", "minimum_sample_lux"))
             by_zone = [key for zone in report["zones"] for key in zone["device_ids"]]
             assert Counter(by_zone) == Counter(d["id"] for d in scene["electrical_devices"] if d["type"] == "light")
             assert {r["zone_id"] for r in report["zones"] if r["mean_lux"] < r["target_lux"]} == set(
@@ -1323,6 +1329,7 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             with _pdf(files["E3"]) as rcp:
                 schedule = " ".join(rcp[-1].get_text().split())
                 assert "Direct floor light" in schedule and "IES DN065C" in schedule
+                assert "100x120 deg" in schedule and "lower 0/90 deg mean" in schedule
                 assert f"Below target {len(report['below_target'])}" in schedule
                 numbers = {f["id"]: f["floor_number"] for f in geometry["floors"]}
                 for row in report["zones"]:

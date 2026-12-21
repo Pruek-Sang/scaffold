@@ -39,7 +39,8 @@ DRY: dict[str, Any] = {"code": "929003251632", "model": "Philips DN065C G4 LED12
        "source": "https://www.signify.com/en-gb/prof/indoor-luminaires/downlights/philips-ledinaire-slimdownlight/929003251632_EU/product"}
 SEALED: dict[str, Any] = {"code": "911401735842", "model": "Philips WT045C LED12/NW PSU CFW L1065", "power_w": 12,
           "flux_lm": 960, "beam_deg": 120, "depth_mm": 76, "diameter_mm": 170,
-          "source": "https://www.assets.lighting.philips.com/is/content/PhilipsLighting/comf7500323-pss-global#page=3",
+          "spread_deg": [100, 120],
+          "source": "https://www.signify.com/en-ph/prof/indoor-luminaires/wall-mounted/philips-essential-smartbright-bulkhead/911401735842_EU/product",
           "dimensions": "https://www.assets.lighting.philips.com/is/content/PhilipsLighting/fp911401735842-pss-global#page=2"}
 
 
@@ -70,6 +71,24 @@ def direct_lux(photometry: dict[str, Any], height_m: float, distance_xy_m: float
     exponent = math.log(.5) / math.log(math.cos(math.radians(beam / 2)))
     axial_cd = flux * (exponent + 1) / (2 * math.pi)
     return float(axial_cd * (height_m / d) ** (exponent + 1) / d**2)
+
+
+def direct_lux_xy(profile: dict[str, Any], height: float, dx: float, dy: float) -> float:
+    """Beam approximation with the first declared spread along X and the second along Y."""
+    radial = math.hypot(dx, dy)
+    if "spread_deg" not in profile:
+        return direct_lux(profile, height, radial)
+    if (profile.get("code") != "911401735842" or profile["spread_deg"] != [100, 120]
+            or profile.get("power_w") != 12 or profile.get("flux_lm") != 960 or "ies" in profile
+            or not math.isfinite(height) or height <= 0 or not math.isfinite(radial)):
+        raise ValueError(f"Invalid two-axis beam profile {profile.get('code')}")
+    nx, ny = (math.log(.5) / math.log(math.cos(math.radians(a / 2))) for a in profile["spread_deg"])
+    # n(phi) = nx cos²(phi) + ny sin²(phi). Integrating cos(theta)^n over the
+    # lower hemisphere gives 2 pi / sqrt((nx + 1)(ny + 1)), preserving the 960 lm.
+    n = nx if not radial else nx * (dx / radial)**2 + ny * (dy / radial)**2
+    axial_cd = profile["flux_lm"] * math.sqrt((nx + 1) * (ny + 1)) / (2 * math.pi)
+    distance = math.hypot(height, radial)
+    return float(axial_cd * (height / distance)**(n + 1) / distance**2)
 
 
 def _samples(shape: Polygon) -> Iterator[tuple[float, float, float]]:
@@ -153,11 +172,20 @@ def review_lighting(geometry: dict[str, Any], electrical: dict[str, Any]) -> dic
         for candidate in alternatives:
             setback = (candidate["depth_mm"] - candidate.get("recess_mm", 0)) / 1000
             emitters = [(lamp["x_m"], lamp["y_m"], lamp["mounting_height_m"] - setback) for lamp in lamps]
-            samples = [(sum(direct_lux(candidate, h, math.hypot(x - u, y - v)) for u, v, h in emitters), area)
-                       for x, y, area in grid]
-            mean = math.fsum(lux * area for lux, area in samples) / shape.area
+            orientations = []
+            for angle in ((0, 90) if "spread_deg" in candidate else (0,)):
+                samples = [(sum(direct_lux_xy(candidate, h, x - u, y - v) if angle == 0
+                                else direct_lux_xy(candidate, h, y - v, u - x)
+                                for u, v, h in emitters), area) for x, y, area in grid]
+                orientations.append({"rotation_deg": angle,
+                                     "mean_lux": math.fsum(lux * area for lux, area in samples) / shape.area,
+                                     "minimum_sample_lux": min(lux for lux, _ in samples)})
+            # Compare whole layouts. Do not combine dark points from incompatible rotations.
+            limiting = min(orientations, key=lambda r: r["mean_lux"])
+            mean = limiting["mean_lux"]
             trials.append({"code": candidate["code"], "mean_lux": mean,
-                           "minimum_sample_lux": min(lux for lux, _ in samples)})
+                           "minimum_sample_lux": limiting["minimum_sample_lux"],
+                           **({"orientation_trials": orientations} if len(orientations) > 1 else {})})
             if mean >= target_lux:
                 break
         # Keep every trial, including failed alternatives. Never reduce a target.
@@ -183,10 +211,10 @@ def review_lighting(geometry: dict[str, Any], electrical: dict[str, Any]) -> dic
         for device in owners[result["zone_id"]]:
             coverage[device["circuit_id"]][result["distribution"].lower()].append(device["id"])
     return {
-        "run_id": str(geometry["design_run_id"]), "schema": "scaffold.direct_floor_illuminance/2",
+        "run_id": str(geometry["design_run_id"]), "schema": "scaffold.direct_floor_illuminance/3",
         "distribution_by_circuit": coverage,
         "status": "PROVISIONAL", "profiles": [DRY, SEALED, FOCUSED], "criteria_source": GUIDE,
-        "method": "IES candela or cosine-power beam approximation, 0.5 m area-weighted floor grid",
+        "method": "IES candela or cosine-power beam approximation, lower 0/90 degree mean for paired spreads, 0.5 m area-weighted floor grid",
         "distance_law": "https://cie.co.at/eilv/912", "zones": results,
         "limits": ["photometric_file_for_beam_approximations", "reflections", "maintenance", "shadows", "task_lighting", "stair_treads"],
         "unlit_zones": sorted(set(zones) - {row["zone_id"] for row in results}),

@@ -718,7 +718,7 @@ def test_light_distribution_and_emitter_height_change_direct_lux_without_changin
 
     from app.services.calculators.boq_budget import _lighting_links
     from app.services.calculators.equipment_selection import cooling_screen, room_conditions, split_reference
-    from app.services.calculators.lighting_review import DRY, SEALED, direct_lux
+    from app.services.calculators.lighting_review import DRY, SEALED, direct_lux, direct_lux_xy
 
     lamp = dict(id="L", type="light", floor_id="F9", room_id="east", circuit_id="C")
     zone = dict(device_ids=["L"], floor_id="F9", zone_id="east", circuit_ids=["C"], reference_code=DRY["code"])
@@ -771,6 +771,16 @@ def test_light_distribution_and_emitter_height_change_direct_lux_without_changin
         with pytest.raises(ValueError, match="IES"):
             direct_lux({**DRY, **bad}, 2, 0)
 
+    # Half-power directions refer to intensity, before cosine incidence and inverse-square falloff.
+    axial = direct_lux_xy(SEALED, 2, 0, 0)
+    for i, angle in enumerate((50, 60)):
+        offset = [0., 0.]
+        offset[i] = 2 * math.tan(math.radians(angle))
+        assert direct_lux_xy(SEALED, 2, *offset) == pytest.approx(axial * .5 * math.cos(math.radians(angle))**3)
+    assert direct_lux_xy(SEALED, 2, 2, 0) < direct_lux_xy(SEALED, 2, 0, 2)
+    assert direct_lux_xy(DRY, 2, 3, 4) == direct_lux(DRY, 2, 5)
+    with pytest.raises(ValueError, match="two-axis"):
+        direct_lux_xy(dict(SEALED, spread_deg=[120, 120]), 2, 1, 0)
     narrow = {**SEALED, "beam_deg": 60}
     assert direct_lux(SEALED, 2, 0) == pytest.approx(960 / (4 * math.pi))
     assert direct_lux(SEALED, 4, 0) == pytest.approx(direct_lux(SEALED, 2, 0) / 4)
