@@ -7,7 +7,7 @@ from typing import Any
 from app.core.money import sum_thb
 from app.services.calculators.estimate_reference import preliminary_price_data
 from app.services.calculators.pipe_dimensions import SIZES
-from app.services.calculators.public_price_reference import public_rates, septic_price_snapshot
+from app.services.calculators.public_price_reference import masonry_price_snapshot, public_rates, septic_price_snapshot
 from app.services.generators.estimate_scope import additional_vat
 
 # DIT published construction estimating rules, sanitary systems §3.1–3.3.
@@ -45,6 +45,27 @@ def _lighting_links(run: str, electrical: dict[str, Any]) -> dict[str, str]:
     if lamps.keys() != links.keys():
         raise ValueError(f"Missing light budget sources {run}/{sorted(lamps.keys() - links.keys())}")
     return links
+
+
+def _masonry_allowance(
+    spec: dict[str, Any], row: dict[str, Any], region: str,
+) -> dict[str, Any] | None:
+    """Convert the net solid once. Plaster and paint are measured separately."""
+    price = spec["masonry_price_reference"]
+    if price != masonry_price_snapshot():
+        raise ValueError("Invalid masonry price reference")
+    floor = row["ref"].removeprefix("wall_volume.")
+    walls = [w for w in spec["architecture_geometry"]["walls"] if w["floor_id"] == floor]
+    if (region != "central_bkk" or (spec.get("wall_type") or {}).get("value") != "brick_plaster"
+            or not walls or row["unit"] != "m3" or row.get("source_ids") != sorted(w["id"] for w in walls)
+            or any(w.get("is_structural") is not False or w.get("thickness_m") != price["thickness_mm"] / 1000
+                   or w.get("wall_type_code") not in (None, price["code"], "stairwell_exterior_enclosure")
+                   for w in walls)):
+        return None
+    depth = Decimal(price["thickness_mm"]) / 1000
+    return dict(code=price["code"], source=price["source"], url=price["url"], origin="bundled",
+                version=price["version"], vat_basis=price["vat_basis"], source_sha256=price["source_sha256"],
+                material=Decimal(price["material"]) / depth, labor=Decimal(price["labor"]) / depth)
 
 
 def build_budget(data: Any, review: dict[str, Any]) -> dict[str, Any]:
@@ -215,6 +236,14 @@ def build_budget(data: Any, review: dict[str, Any]) -> dict[str, Any]:
         if key in formwork and unit == "m2":
             record(row, "formwork", rate("STR-FORMWORK"), "พื้นที่สัมผัสแบบรายชิ้น")
         elif key.startswith("wall_volume.") and unit == "m3":
+            if "masonry_price_reference" in spec:
+                comparable = _masonry_allowance(spec, row, region)
+                if comparable is None:
+                    unmatched.append(key)
+                else:
+                    record(row, "wall", comparable, "เทียบอิฐมอญเต็มแผ่น ปริมาตรสุทธิ ÷ 0.15 ม. แยกฉาบสี ก่อน Factor F")
+                continue
+            # Historical budgets retain the original AAC comparison.
             wall = rate("ARCH-WALL-AAC-100")
             for field in ("material", "labor"):
                 wall[field] /= Decimal("0.10")

@@ -589,6 +589,7 @@ def estimate_review(data: GeneratorInput, *, include_supplement: bool = False) -
                 or Decimal(str(item["total_price_thb"])) != Decimal(str(amount))):
             conflicts.add(_identity(item))
     supplements: dict[str, Any] = {}
+    provisional_pumps: list[dict[str, Any]] = []
     for held, detail in zip([*holds, *finishes], pending, strict=True):
         original = by_id.get(_identity(held))
         reference = reference_for(book, held, original)
@@ -618,6 +619,11 @@ def estimate_review(data: GeneratorInput, *, include_supplement: bool = False) -
                 )
             elif held.get("kind") == "pump":
                 detail["reason"] = "รอรุ่นปั๊มที่ตรงกับโหลดและกราฟอัตราการไหลเทียบกับเฮด"
+                duty = ((data.calc_results.get("sanitary") or {}).get("pump_basis") or {}).get("duty")
+                rating = (original or {}).get("required_rating") or {}
+                if (duty and duty.get("code") and duty.get("input_w")
+                        and duty["input_w"] == rating.get("power_w")):
+                    provisional_pumps.append(detail)
             elif held.get("kind") == "branch_breaker":
                 detail["reason"] = "ไม่มีราคาเทียบที่ตรงกับชนิดตู้ ขั้ว พิกัด และการป้องกันของวงจร"
             elif held.get("kind") == "air_conditioner":
@@ -695,6 +701,10 @@ def estimate_review(data: GeneratorInput, *, include_supplement: bool = False) -
         from app.services.price_review import verify_budget
 
         verify_budget(data, result, budget)
+    # Keep the original reason in the frozen edition. The PDF, BOQ and review
+    # share this clarification only after replay of the saved price decisions.
+    for detail in provisional_pumps:
+        detail["reason"] = "มีรุ่นเบื้องต้น รอยืนยันราคาโครงการ สเปก กราฟ Q-H และโหลดวงจร"
     return result
 
 

@@ -176,7 +176,9 @@ async def check_run_outputs(client, headers, config, session, project, run, case
     if case.startswith("hip"):
         def hip_design_sources():
             from copy import deepcopy
+            from types import SimpleNamespace
             from app.services.calculators import hip_panel, hip_roof_frame
+            from app.services.generators.electrical_models import ElectricalModelError, _resolve_panel_basis
 
             snap = run["input_snapshot"]
             frame = hip_roof_frame.read(snap)
@@ -292,9 +294,22 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             assert not placement["placement_review"]["obstacles"]
             layout = calc["panel_basis"]["way_layout"]
             assert layout == hip_panel.layout(calc) and len(layout["circuit_slots"]) == 21
-            altered = deepcopy(calc)
-            altered["main_breaker_a"] = 63
-            assert hip_panel.layout(altered) is None
+            assert calc["main_breaker_a"] == layout["main"]["amps"] == 40
+            assert layout["main"]["reference"] == "A9F84340"
+            # Keep the saved 40 A layout attached. Neither the selector nor the
+            # document resolver may reuse it for an unsupported replacement main.
+            model = SimpleNamespace(calc_results={"electrical": calc}, house_ledger={},
+                                    mep_design_basis=snap.get("mep_design_basis") or {})
+            branches = [SimpleNamespace(**row) for row in calc["circuits"]]
+            _, resolved = _resolve_panel_basis(model, branches, {})
+            assert resolved["main"] == layout["main"] and not resolved["unplaced_circuit_ids"]
+            for amps in (50, 63):
+                altered = deepcopy(calc)
+                altered["main_breaker_a"] = amps
+                assert hip_panel.layout(altered) is None, (case, amps)
+                model.calc_results["electrical"] = altered
+                with pytest.raises(ElectricalModelError, match="HIP DIN layout"):
+                    _resolve_panel_basis(model, branches, {})
             positions = set()
             for circuit in calc["circuits"]:
                 slot, = layout["circuit_slots"][circuit["circuit_id"]]
@@ -434,6 +449,19 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         if case.startswith(("hip", "muji")):
             from app.services.bim_lapin.ifc4_writer import render_ifc4_step
 
+            raw_types = {w["id"]: w.get("wall_type_code") for w in geometry["walls"]}
+            types = Counter()
+            for wall in scene["walls"]:
+                sources = {raw_types[key] or "wall_unspecified" for key in wall["source_wall_ids"]}
+                assert wall["wall_type_code"] in sources, (case, wall["id"], sources)
+                types[wall["wall_type_code"]] += 1
+            assert types == Counter(w["wall_type_code"] for w in viewer["walls"])
+            # MUJI also exports the parapets and gable closures as IfcWall.
+            expected_walls = Counter((w["wall_type_code"], "STANDARD") for w in scene["walls"])
+            for category, kind in (("parapet_walls", "PARAPET"), ("gable_walls", "POLYGONAL")):
+                expected_walls.update((w["name"], kind) for w in scene.get(category) or [])
+            exported = re.findall(r"IFCWALL\('[^']+',#\d+,'([^']+)',[^;\n]+,\.([A-Z]+)\.\)", text)
+            assert Counter(exported) == expected_walls
             lamps = [d for d in scene["electrical_devices"] if d["type"] == "light"]
             assert text.count("IFCLIGHTFIXTURE(") == len(lamps)
             hosts = re.findall(r"IFCPROPERTYSINGLEVALUE\('LightHostId',\$,IFCTEXT\('([^']+)'\)", text)
@@ -602,16 +630,21 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                 assert all(p["outer_diameter_mm"] == 114 and p["run_id"] == run_id for p in bodies)
         for key in rows:
             assert any("IFCPIPESEGMENT(" in line and f"'{key}'" in line for line in text.splitlines())
-        if case.startswith("hip"):
-            from app.services.bim_lapin.ifc4_writer import _step_str
+        if case.startswith(("hip", "muji")):
             from app.services.calculators.roof_drainage_draft import read_eave_hydraulic_evidence
 
-            plane, = geometry["ancillary_geometry"]["roof_planes"]
-            net = read_eave_hydraulic_evidence(geometry)[plane["id"]]
-            assert not net["passes"] and not net["shortfalls"]
-            assert len(net["missing"]["receiver_ratings"]) == 6
-            assert {r["receiver_ref"] for r in net["receiver_schedule"]} == set(net["missing"]["receiver_ratings"])
-            for receiver in net["receiver_schedule"]:
+            planes = geometry["ancillary_geometry"]["roof_planes"]
+            checks = read_eave_hydraulic_evidence(geometry)
+            assert checks and set(checks) == {plane["id"] for plane in planes}
+            scheduled = [(pid, row) for pid, evidence in checks.items() for row in evidence["receiver_schedule"]]
+            pits = {(p["plane_id"], p["source_id"]) for p in details if p["kind"] == "rain_pit"}
+            assert len(scheduled) == len(pits) == (6 if case.startswith("hip") else 3)
+            assert {(pid, row["receiver_ref"]) for pid, row in scheduled} == pits
+            for evidence in checks.values():
+                assert not evidence["passes"] and not evidence["shortfalls"]
+                assert {r["receiver_ref"] for r in evidence["receiver_schedule"]} == set(
+                    evidence["missing"]["receiver_ratings"])
+            for _, receiver in scheduled:
                 assert receiver["status"] == "UNRATED" and receiver["terminal_run_ids"]
                 assert 0 <= receiver["required_lpm"] - receiver["design_flow_lpm"] < .001001
             with _pdf(files["A6"]) as sections:
@@ -620,9 +653,20 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                     section_text = " ".join(page.get_text().split())
                     assert "PVC DN100 / required L/min / rating" in section_text
                     assert "ROOF DRAINAGE NEEDS ENGINEER INPUT" in section_text
-                    for receiver in net["receiver_schedule"]:
+                    for _, receiver in scheduled:
                         line = f"{receiver['receiver_ref']} {receiver['required_lpm']:.3f} UNRATED"
                         assert section_text.count(line) == 1
+            if directory:
+                report = {"run": run_id, "by_plane": checks, "parts": details}
+                if len(planes) == 1:
+                    plane, = planes
+                    report.update(evidence=checks[plane["id"]], layout=plane["properties"]["drainage_layout"],
+                                  hydraulics=plane["properties"]["drainage_hydraulics"])
+                (directory / f"rain-{case}.json").write_text(json.dumps(report, ensure_ascii=False), encoding="utf8")
+        if case.startswith("hip"):
+            from app.services.bim_lapin.ifc4_writer import _step_str
+
+            plane, = planes
             with _pdf(files["A7"]) as sheet:
                 overview = sheet[0].get_text()
                 report = " ".join(" ".join(p.get_text().split()) for p in sheet)
@@ -652,12 +696,6 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             assert details_by_kind["rain_pipe"] >= 12
             visible = {row["id"] for records in viewer["element_ranges"].values() for row in records}
             assert all(part["id"] in visible and text.count(_step_str(part["id"])) == 1 for part in details)
-            if directory:
-                (directory / f"rain-{case}.json").write_text(json.dumps({
-                    "run": run_id, "evidence": net, "parts": details,
-                    "layout": plane["properties"]["drainage_layout"],
-                    "hydraulics": plane["properties"]["drainage_hydraulics"],
-                }, ensure_ascii=False), encoding="utf8")
         if "roof_draft_design_basis" in geometry:
             from app.services.bim_lapin.ifc4_writer import _step_str
 
@@ -916,6 +954,14 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             project_keys = [r["ref"] for r in review["prices"]]
             additions = {r["ref"]: r for r in budget["items"]}
             covered = {r["ref"]: r for r in budget["covered"]}
+            storeys = [a for a in additions.values() if a["ref"].startswith("wall_volume.")]
+            assert len(storeys) == len(geometry["floors"])
+            for item in storeys:
+                assert item["code"] == "wall_brick_150_nonbearing", (case, item["code"], item["basis"])
+                assert item["unit"] == "m3" and item["status"] == "PROVISIONAL"
+                assert item["material_thb"] == pytest.approx(653 / .15)
+                assert item["labor_thb"] == pytest.approx(195 / .15)
+                assert item["total_price_thb"] == pytest.approx(item["quantity"] * 848 / .15, abs=.0051)
             assert len(set(project_keys)) == len(project_keys)
             assert len(additions) == len(budget["items"]) and len(covered) == len(budget["covered"])
             assert not (set(project_keys) & additions.keys() or covered.keys() & additions.keys())
@@ -1145,6 +1191,18 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         assert public["version"] in text.replace(" ", "") and f"{review['priced_total_thb']:,.2f}" in text
         assert steel > 0 and steel == Decimal(str(public["rebar_comparison_thb"])) and f"{steel:,.2f}" in text
         assert ("DAB-ESYBOX" if case.startswith("hip") else "DAB-ESYBOX-MINI3") in text
+        sanitary = calculations["sanitary"]
+        duty = sanitary["pump_basis"]["duty"]
+        held, = [r for r in review["pending"] if by_id.get(r["ref"], {}).get("kind") == "pump"]
+        assert held["reason"].startswith("มีรุ่นเบื้องต้น รอยืนยันราคาโครงการ")
+        compact = "".join(text.split())
+        for expected in (
+            f"กำลังปั๊มคำนวณ ณ จุดออกแบบ: {sanitary['pump_power_w']:.0f} W",
+            f"ปั๊มรุ่นประมาณการ {duty['code']} · กำลังไฟฟ้าเข้าสูงสุด (P1 max) {duty['input_w']} W",
+            held["reason"],
+        ):
+            assert "".join(expected.split()) in compact, (case, expected)
+        assert "รอรุ่นปั๊ม" not in compact
         if case.startswith("hip"):
             assert "RMUTT-PU" in text
         return f"{len(rates)} rates via {public['origin']}, {len(matches)}/{len(links)} candidates only"
@@ -1278,6 +1336,28 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                 if circuit.get("stair_lighting_group"):
                     assert len({d["floor_id"] for d in members.values()}) == 2
                     assert route["peak_conductors"] >= 4
+                    from shapely.geometry import LineString
+
+                    controls = [d for d in members.values() if d["type"] == "switch"]
+                    assert len(controls) == 2
+                    for location in circuit["stair_lighting_group"]["floor_locations"]:
+                        control, = [d for d in controls if d["floor_id"] == location["floor_id"]]
+                        assert control["host_wall_id"], (case, control["label"], "missing landing wall")
+                        wall, = [w for w in geometry["walls"] if w["id"] == control["host_wall_id"]]
+                        assert wall["floor_id"] == control["floor_id"]
+                        axis = LineString([(wall[k + "_x_m"], wall[k + "_y_m"]) for k in ("start", "end")])
+                        point = Point(control["x_m"], control["y_m"])
+                        assert Polygon(location["landing_vertices_m"]).contains(point)
+                        assert axis.distance(point) == pytest.approx(wall["thickness_m"] / 2 + .01, abs=.0001)
+                        pin = axis.interpolate(axis.project(point))
+                        normal = control["inward_normal_xy"]
+                        assert (point.x - pin.x, point.y - pin.y) == pytest.approx(
+                            [n * axis.distance(point) for n in normal], abs=.0001
+                        )
+                        for door in geometry["openings"]:
+                            if door.get("wall_segment_id") == wall["id"]:
+                                start = door["position_along_wall_m"]
+                                assert not start - .06 < axis.project(point) < start + door["width_m"] + .06
                 measured[key] = {k: route[k] for k in ("longest_m", "conduit_m", "wire_m", "peak_conductors")}
             assert len(measured) == len(electrical["circuits"]) == (21 if case.startswith("hip") else 12)
             assert electrical["branch_route_version"] == 2

@@ -184,6 +184,18 @@ def _map_electrical_devices(
                     if len(locations) != 1 or anchor_name is None:
                         raise ValueError(f"CAD_STAIR_PHYSICAL_FLOOR_CONFLICT: {device.id}")
                     anchor = locations[0][anchor_name]
+                    if device.properties.get("landing_wall_review") == "wall_face/1":
+                        # The preliminary landing point remains part of the source. The routed
+                        # terminal is the physical projection on its identified wall.
+                        routed = [item for item in input_data.calc_results["electrical"]["coordination_devices"]
+                                  if item["id"] == str(device.id) and item["type"] == "switch"
+                                  and item["circuit_id"] == circuit.circuit_id
+                                  and item["floor_id"] == locations[0]["floor_id"]
+                                  and item["host_wall_id"] == device.host_wall_segment_id]
+                        if (not device.host_wall_segment_id or device.device_type != "switch" or len(routed) != 1
+                                or device.properties.get("planning_anchor_m") != anchor):
+                            raise ValueError(f"CAD_STAIR_WALL_SOURCE_CONFLICT: {device.id}")
+                        anchor = routed[0]
                     if (not math.isclose(device.x_mm, anchor["x_m"] * 1000, abs_tol=.001)
                             or not math.isclose(device.y_mm, anchor["y_m"] * 1000, abs_tol=.001)):
                         raise ValueError(f"CAD_STAIR_SOURCE_POSITION_CONFLICT: {device.id}")

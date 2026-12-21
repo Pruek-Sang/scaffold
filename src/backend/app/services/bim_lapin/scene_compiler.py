@@ -83,6 +83,7 @@ def _canonicalize_walls_and_openings(
     raw_openings: list[dict[str, Any]],
     storey_by_id: dict[str, dict[str, Any]],
     ground_storey: dict[str, Any],
+    *, untyped_wall: str = "wall_brick_100",
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Merge coplanar overlapping walls via 1D interval decomposition, trim L/T junctions, and place openings."""
     # ── 1. Parse raw walls ────────────────────────────────────────────────
@@ -107,7 +108,7 @@ def _canonicalize_walls_and_openings(
             "thickness_m": max(0.05, float(w.get("thickness_m", 0.15))),
             "height_m": max(0.50, float(w.get("height_m", 2.80))),
             "z_bottom_m": st["elevation_m"],
-            "wall_type_code": str(w.get("wall_type_code") or "wall_brick_100"),
+            "wall_type_code": str(w.get("wall_type_code") or untyped_wall),
             "is_exterior": bool(w.get("is_exterior", False)),
         }
         parsed_raw_walls.append(row)
@@ -1291,6 +1292,8 @@ def compile_bim_3d_scene(
         raw_openings=sources,
         storey_by_id=storey_by_id,
         ground_storey=ground_storey,
+        # Older runs used a nominal brick type. An allowance is not a wall specification.
+        untyped_wall="wall_unspecified" if input_snapshot.get("wall_identity_rule") else "wall_brick_100",
     )
 
     # ── 5. 3D Staircases & Upper-Storey Stairwell Void Polygons ───────────

@@ -997,6 +997,9 @@ async def execute_design_run(
                 roof_eave_drainage_draft=roof_spec.get("eave_drainage_draft"),
                 preliminary_wall_catalog=preliminary_wall_catalog,
             )
+        runtime_snapshot["wall_identity_rule"] = "source_only/1"
+        if ancillary_geometry.get("stair_shafts"):
+            runtime_snapshot["landing_switch_rule"] = "wall_face/1"
         pilot_config = spec.spec_json.get("brief_configuration") or {}
         if isinstance(pilot_config,dict) and pilot_config.get("pilot_layout"):
             architecture_snapshot["pilot_layout"] = deepcopy(pilot_config["pilot_layout"])
@@ -1933,11 +1936,15 @@ async def execute_design_run(
         if (pilot_layout.get("archetype_id") in {"SC-1F-MUJI", "SC-2F-HIP"}
                 and pilot_layout.get("frame_study") == "fixed-frame-1217-v1"
                 and runtime_snapshot.get("regional_cost_reference")):
-            from app.services.calculators.public_price_reference import resolve_public_snapshot, septic_price_snapshot
+            from app.services.calculators.public_price_reference import (
+                masonry_price_snapshot, resolve_public_snapshot, septic_price_snapshot,
+            )
 
             runtime_snapshot["public_price_reference"] = await resolve_public_snapshot(db)
             runtime_snapshot["septic_price_reference"] = septic_price_snapshot()
             runtime_snapshot["rain_pipe_price_version"] = 1
+            if runtime_spec.wall_type.value == "brick_plaster":
+                runtime_snapshot["masonry_price_reference"] = masonry_price_snapshot()
             # Pricing an allowance never selects a different regional soil or electrical panel.
             if "preliminary_price_book" not in runtime_snapshot:
                 from app.services.calculators.estimate_reference import resolve_preliminary_book

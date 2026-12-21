@@ -244,8 +244,30 @@ def viewer_package(tmp_path):
 
 
 def test_complete_viewer_package_is_accepted(viewer_package):
+    import viewer_evidence as viewer
+
     check, _ = viewer_package
     assert check() == {}
+    scene = {"element_ranges": {"rain": [
+        {"id": f"{p}:outlet-{p}", "category": "rain_pit"} for p in ("main", "carport")
+    ]}}
+    reports = {p: {"passes": True, "missing": {}, "shortfalls": {}, "receiver_schedule": [{
+        "receiver_ref": f"outlet-{p}", "status": "OK", "design_flow_lpm": 25,
+        "capacity_lpm": 25, "capacity_ref": "fixture-25",
+    }]} for p in ("main", "carport")}
+    rain = {"run": "r", "by_plane": reports}
+    assert not viewer.drainage_findings("r", rain, scene)
+    assert viewer.drainage_findings("foreign", rain, scene)
+    assert viewer.drainage_findings("r", dict(rain, by_plane={"main": reports["main"]}), scene)
+    rows = reports["carport"]["receiver_schedule"]
+    rows.append(dict(rows[0]))
+    assert viewer.drainage_findings("r", rain, scene)
+    rows.pop()
+    for change in (dict(capacity_lpm=24.999), dict(capacity_lpm=None), dict(capacity_ref=""), dict(status="UNRATED")):
+        original = rows[0]
+        rows[0] = dict(original, **change)
+        assert viewer.drainage_findings("r", rain, scene)
+        rows[0] = original
 
 
 def test_viewer_image_from_another_project_is_rejected(viewer_package):

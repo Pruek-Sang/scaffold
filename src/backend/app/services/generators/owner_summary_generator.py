@@ -698,8 +698,11 @@ class OwnerSummaryGenerator(BaseGenerator):
             duty = ((input_data.calc_results.get("sanitary") or {}).get("pump_basis") or {}).get("duty")
             if duty:
                 story.append(Paragraph(
-                    f"ปั๊ม {duty['code']} · {duty['input_w']} W · {duty['material_thb']:,} บาท "
-                    "(PROVISIONAL เฉพาะเครื่อง สมมติราคาแยก VAT)", styles["body"],
+                    f"ปั๊มรุ่นประมาณการ {escape(duty['code'])} · กำลังไฟฟ้าเข้าสูงสุด (P1 max) {duty['input_w']} W<br/>"
+                    "กำลัง ณ จุดออกแบบคำนวณจากอัตราการไหล เฮด และประสิทธิภาพปั๊ม "
+                    "ดูโหลดวงจร (VA) ในตารางโหลด<br/>"
+                    f"ราคาเผื่อเฉพาะเครื่อง {duty['material_thb']:,} บาท (PROVISIONAL) "
+                    "สมมติราคาแยก VAT ไม่รวมค่าติดตั้ง", styles["body"],
                 ))
             self._append_price_review(story, styles, review)
             self._append_public_comparison(story, styles, review)
@@ -1048,7 +1051,7 @@ class OwnerSummaryGenerator(BaseGenerator):
             return [
                 ("จำนวนสุขภัณฑ์ (Fixtures)", f"{data.get('fixture_count', '-')} จุด"),
                 ("ปริมาณใช้น้ำ/วัน (Daily Demand)", f"{self._safe_number(data.get('daily_demand_l')):.0f} ลิตร/วัน"),
-                ("กำลังปั๊มน้ำ (Pump Power)", f"{self._safe_number(data.get('pump_power_w')):.0f} W"),
+                ("กำลังปั๊มคำนวณ ณ จุดออกแบบ", f"{self._safe_number(data.get('pump_power_w')):.0f} W"),
             ]
         if discipline == "civil":
             return [

@@ -416,6 +416,7 @@ def plan_electrical_devices(
         ceiling_mounting_heights_m=ceiling_heights,
         service_panel_placement=service_panel,
         hip_roof_faces=terrace_faces, vehicle_lane=lane,
+        resolve_landing_walls=spec.get("landing_switch_rule") == "wall_face/1",
     )
     if locate_lights:
         from app.services.electrical_placement_model import with_light_levels

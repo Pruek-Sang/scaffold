@@ -1066,6 +1066,83 @@ async def test_boq_elec_groups_interleaved_pending_items_without_duplicate_secti
     assert result.metadata["grand_total_thb"] == pytest.approx(3590.0)
 
 
+@pytest.mark.asyncio
+async def test_owner_summary_separates_pump_duty_from_project_price():
+    from copy import deepcopy
+
+    import pymupdf
+
+    from app.services.calculators.estimate_reference import regional_snapshot
+    from app.services.calculators.pump_duty import match_duty
+    from app.services.generators.base import GeneratorInput, required_generator_lineage
+    from app.services.generators.estimate_review import estimate_review
+    from app.services.generators.owner_summary_generator import OwnerSummaryGenerator
+
+    def compact(text):
+        return "".join(text.split())
+
+    old_reason = "รอรุ่นปั๊มที่ตรงกับโหลดและกราฟอัตราการไหลเทียบกับเฮด"
+    confirm = "มีรุ่นเบื้องต้น รอยืนยันราคาโครงการ สเปก กราฟ Q-H และโหลดวงจร"
+    for flow, design_w, cid, amps in ((60, 281.3, "C-07", 6), (75, 356.8, "C-23", 10), (None, 291.8, "C-09", 6)):
+        data = GeneratorInput(project_id=uuid4(), spec_id=uuid4(), project_name="Pump review",
+                              project_code="P", spec_version=1, **vars(sample()))
+        data.spec_json.update(regional_cost_reference=regional_snapshot(),
+                              architecture_geometry=required_generator_lineage(data))
+        basis = {"head_m": 20}
+        duty = match_duty(flow, 20) if flow else None
+        watts = duty["input_w"] if duty else design_w
+        circuit = dict(circuit_id=cid, type="pump", quantity=1, power_w=watts, load_va=amps * 230,
+                       breaker_a=amps, poles=1, ic_ka=6, rcd_type="RCBO 30mA", requires_rcd=True)
+        data.calc_results.update(electrical={"circuits": [circuit]},
+                                 sanitary={"pump_power_w": design_w, "pump_basis": basis})
+
+        def refs(*fields):
+            return [dict(source_table="bim.calc_results", source_field=f"electrical.circuits[{cid}].{field}")
+                    for field in fields]
+
+        # A matched breaker makes the regional table and its unmatched pump row visible.
+        register = data.spec_json["preliminary_boq_parameter_register"]
+        breaker = register[0]
+        breaker.update(section="branch_protection", status="PRELIMINARY", catalog_code=f"REQUIREMENT-{cid}-1P-{amps}A",
+                       required_protection=dict(type="RCBO 30mA", ic_ka=6, rating_a=amps, poles=1, requires_rcd=True),
+                       quantity_source_refs=refs("breaker_a", "ic_ka", "rcd_type"))
+        register.append(dict(kind="pump", section="connected_equipment", discipline="electrical", unit="each",
+                             catalog_code="ELEC-WATER-PUMP", quantity=1, quantity_evidence_id="pump",
+                             description=f"เครื่องสูบน้ำ {watts:g} วัตต์ วงจร {cid}", finding="รอยืนยันราคา",
+                             price_status="UNPRICED", status="PRELIMINARY", required_rating={"power_w": watts},
+                             quantity_source_refs=refs("quantity")))
+        data.calc_results["boq"]["items"][1:] = deepcopy(register)
+        frozen = estimate_review(data)
+        if duty:
+            basis.update(calculation_peak_flow_lpm=flow, duty=duty)
+        before = deepcopy(data)
+        review = estimate_review(data)
+        result = await OwnerSummaryGenerator().generate(data)
+        assert data == before and review["edition"] == frozen["edition"]
+        assert review["status"] == "PRELIMINARY" and review["pending_count"] == 2
+        assert review["priced_total_thb"] == result.metadata["estimated_cost_thb"] == 100
+        pump, = [p for p in review["pending"] if p["ref"] == "pump"]
+        assert pump["status"] == "UNPRICED" and pump["amount"] is None
+        with pymupdf.open(stream=result.content, filetype="pdf") as pdf:
+            text = compact(" ".join(page.get_text() for page in pdf))
+        assert compact(f"กำลังปั๊มคำนวณ ณ จุดออกแบบ: {design_w:.0f} W") in text
+        assert compact(f"เครื่องสูบน้ำ {watts:g} วัตต์ วงจร {cid}") in text
+        assert "อนุมัติติดตั้ง" not in text
+        if duty:
+            assert compact(f"ปั๊มรุ่นประมาณการ {duty['code']}") in text
+            assert compact(f"กำลังไฟฟ้าเข้าสูงสุด (P1 max) {watts} W") in text
+            assert compact("โหลดวงจร (VA)") in text
+            assert compact(f"ราคาเผื่อเฉพาะเครื่อง {duty['material_thb']:,} บาท (PROVISIONAL)") in text
+            assert compact("ไม่รวมค่าติดตั้ง") in text
+            assert compact(confirm) in text and compact(old_reason) not in text
+            mismatch = deepcopy(data)
+            mismatch.calc_results["sanitary"]["pump_basis"]["duty"]["input_w"] += 1
+            assert estimate_review(mismatch) == frozen
+        else:
+            assert compact(old_reason) in text and compact(confirm) not in text
+            assert "ปั๊มรุ่นประมาณการ" not in text and "P1max" not in text
+
+
 def test_review_only_pump_rate_preserves_the_frozen_edition_and_requires_matching_duty():
     from copy import deepcopy
     from app.services.calculators.estimate_reference import regional_snapshot
@@ -1122,7 +1199,34 @@ def test_wall_joint_allowance_matches_the_seed_and_never_extrapolates_to_other_r
     from app.services.calculators.estimate_reference import regional_snapshot, review_supplement
 
     seed = Path(__file__).resolve().parents[3] / "database/seeds/geometry_type_catalog_seed_v1.json"
-    joint, = json.loads(seed.read_bytes())["wall_head_joints"]
+    from app.services.calculators.boq_budget import _masonry_allowance
+    from app.services.calculators.public_price_reference import masonry_price_snapshot
+
+    catalog = json.loads(seed.read_bytes())
+    brick = masonry_price_snapshot()
+    wall, = [w for w in catalog["wall_types"] if w["code"] == brick["code"]]
+    assert wall["data"]["thickness_mm"] == brick["thickness_mm"]
+    reference = wall["preliminary_rate"]
+    for name, key in (("url", "source_url"), ("material", "material_thb"), ("labor", "labor_thb"),
+                      ("unit", "unit"), ("region", "region"), ("captured_date", "captured_date"),
+                      ("tax_basis", "vat_basis")):
+        assert brick[name] == reference[key]
+    solid = dict(id="wall", floor_id="floor", thickness_m=.15, is_structural=False)
+    snapshot = dict(wall_type={"value": "brick_plaster"}, masonry_price_reference=brick,
+                    architecture_geometry={"walls": [solid]})
+    volume = dict(ref="wall_volume.floor", unit="m3", source_ids=["wall"])
+    priced = _masonry_allowance(snapshot, volume, "central_bkk")
+    assert priced["material"] + priced["labor"] == pytest.approx(Decimal(848) / Decimal(".15"))
+    assert _masonry_allowance(snapshot, volume, "south") is None
+    assert _masonry_allowance(snapshot, dict(volume, unit="m2"), "central_bkk") is None
+    assert _masonry_allowance(snapshot, dict(volume, source_ids=[]), "central_bkk") is None
+    for change in (dict(thickness_m=.10), dict(is_structural=True), dict(wall_type_code="other")):
+        revised = dict(snapshot, architecture_geometry={"walls": [dict(solid, **change)]})
+        assert _masonry_allowance(revised, volume, "central_bkk") is None
+    with pytest.raises(ValueError, match="masonry price"):
+        _masonry_allowance(dict(snapshot, masonry_price_reference=dict(brick, material=0)), volume, "central_bkk")
+
+    joint, = catalog["wall_head_joints"]
     rate = joint["preliminary_rate"]
     source = dict(quantity_evidence_id="boq.wall_head_joint.w1", quantity_source_ids=["w1"],
                   quantity_source_status="derived_preliminary", discipline="architecture", section="wall_head_joint",
@@ -1504,12 +1608,28 @@ async def test_boq_protection_uses_one_exact_priced_sku_from_selected_table(test
 
     await add(books[1], spec, "200")
     await add(books[0], dict(spec, type="MCB"), "120")
+    await add(books[0], dict(spec, type="RCBO 10mA"), "210")
     await add(books[0], spec, "250", "set")
-    sku, row = await add(books[0], spec, "1175.75")
 
     async def resolve(**changes):
         return await _resolve_boq_catalog_price(db, boq_entry=dict(line, **changes), price_book_id=books[0].id)
 
+    # The selected book has only a 6 A match. A 10 A line must stay unpriced
+    # in either order, even if another book has a 10 A SKU.
+    six = dict(spec, rating_a=6)
+    small, _ = await add(books[0], six, "900")
+    six_line = dict(catalog_code="REQUIREMENT-C-01-1P-6A", required_protection=six,
+                    quantity_evidence_id="boq.electrical.breaker.C-01")
+    with pytest.raises(ValueError, match="no priced branch SKU"):
+        await resolve()
+    entry, rate, snapshot = await resolve(**six_line)
+    assert entry.id == small.id and rate == 900
+    assert _rating_mismatch(line, snapshot)
+    assert not _rating_mismatch(dict(line, **six_line), snapshot)
+    with pytest.raises(ValueError, match="no priced branch SKU"):
+        await resolve()
+
+    sku, row = await add(books[0], spec, "1175.75")
     entry, rate, frozen = await resolve()
     assert entry.id == sku.id and rate == 1175.75
     assert frozen["catalog_presentation"]["code"] == sku.code
