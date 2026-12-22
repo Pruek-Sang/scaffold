@@ -72,6 +72,21 @@
   overflow: hidden;
   background: linear-gradient(#c5dcef, #f3f6f5 55%, #e1e1d9);
 }
+.bim-frame-status {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: max-content;
+  max-width: 85%;
+  background: #ffffffed;
+  color: #234858;
+  border: 1px solid #ccdbde;
+  border-radius: 9px;
+  padding: 12px 18px;
+  text-align: center;
+  pointer-events: none;
+}
 .bim-tools {
   overflow: auto;
   padding: 16px 18px;
