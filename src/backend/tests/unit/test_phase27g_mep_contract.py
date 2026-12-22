@@ -1986,14 +1986,21 @@ async def test_sld_paginates_large_panels_without_dropping_circuits(pytestconfig
         schedule_pages = [page for page in actual if "SLD Circuit Detail Schedule" in page.get_text()]
         assert generated.metadata["diagram_sheet_count"] == len(diagram_pages)
         assert generated.metadata["schedule_sheet_count"] == len(schedule_pages)
-        if pytestconfig.getoption("xmlpath"):
+        # Wide Thai load tags in this fixture need three rows on A2 at 15 pt.
+        # Check the actual row breaks, continuations and order independently of metadata.
+        assert len(circuit_ids) == 28
+        assert len(diagram_pages) == 2
+        assert generated.metadata["diagram_row_count"] == 3
+        assert [len(page.search_for("LOAD C-")) for page in diagram_pages] == [20, 8]
+        assert "CONTINUED TO BELOW LEFT" in diagram_pages[0].get_text()
+        assert "FROM ABOVE RIGHT" in diagram_pages[0].get_text()
+        assert "CONTINUED TO E-SLD-2" in " ".join(diagram_pages[0].get_text().split())
+        assert "FROM E-SLD-1" in " ".join(diagram_pages[1].get_text().split())
+        assert len(schedule_pages) == 2
+        assert [sum(len(page.search_for(cid)) for cid in circuit_ids) for page in schedule_pages] == [14, 14]
+        if Path(pytestconfig.getoption("xmlpath") or "").name == "01-backend-fast.xml":
             folder = Path(pytestconfig.getoption("xmlpath")).resolve().parent
             (folder / "panel-large.pdf").write_bytes(generated.content)
-            (folder / "panel-large.json").write_text(json.dumps({
-                "ids": circuit_ids, "diagram": values["diagram_ids"], "row_count": generated.metadata["diagram_row_count"],
-                "page_count": len(diagram_pages), "rows": [len(p.search_for("LOAD C-")) for p in diagram_pages],
-            }))
-        assert len(diagram_pages) == (len(circuit_ids) + 27) // 28
         assert values["diagram_ids"] == circuit_ids
     assert len(reader.pages) == generated.metadata["sheet_count"]
     assert set(circuit_ids).issubset(extracted_text.split())
@@ -2303,13 +2310,11 @@ async def test_generated_mep_drawings_pass_objective_raster_oracles(
         )
         if evidence["verdict"] != "PASS"
     }
-    if pytestconfig.getoption("xmlpath"):
+    if Path(pytestconfig.getoption("xmlpath") or "").name == "01-backend-fast.xml":
         folder = Path(pytestconfig.getoption("xmlpath")).resolve().parent
         (folder / f"panel-raster-{panel_source_complete}.pdf").write_bytes(sld.content)
-        (folder / f"panel-raster-{panel_source_complete}.json").write_text(json.dumps(
-            [row for row in sld_evidence["assertions"] if not row["passed"]], default=str,
-        ))
     if not panel_source_complete:
+        assert sld_metadata["schedule_sheet_count"] == 1
         assert set(failed_documents) == {"SLD", "LOAD-SCHEDULE"}
         assert {row["name"] for row in failed_documents["SLD"]["assertions"]} == {
             "sld_source_status_explicit",
