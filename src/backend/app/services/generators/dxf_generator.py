@@ -165,6 +165,7 @@ from app.services.generators.sanitary_fixture_presentation import draw_fixture_c
 from app.services.generators.sanitary_schedule_presentation import (
     build_sanitary_schedule_presentation,
 )
+from app.services.generators.source_gap_evidence import ROUTE_TAKEOFF, review_source_gaps
 from app.services.generators.stair_presentation import draw_stair_plan
 from ezdxf import bbox
 from ezdxf.enums import TextEntityAlignment
@@ -2219,8 +2220,12 @@ class DXFGenerator(BaseGenerator):
             floors_override=floors,
         )
         drawing_set_payload = drawing_set_model.to_payload()
+        gap_review = review_source_gaps(input_data, drawing_set_payload)
+        route_takeoff = gap_review.get(ROUTE_TAKEOFF)
         sanitary_presentation = (
-            build_sanitary_schedule_presentation(drawing_set_payload)
+            build_sanitary_schedule_presentation(
+                drawing_set_payload, route_takeoff=route_takeoff.evidence if route_takeoff else None,
+            )
             if dxf_mode != "mode_2" and (
                 drawing_set_payload["composition"].get("fixtures")
                 or drawing_set_payload["composition"].get("routes")
@@ -2238,6 +2243,7 @@ class DXFGenerator(BaseGenerator):
                 "spec_version": str(input_data.spec_version),
             },
             sanitary_presentation=sanitary_presentation,
+            gap_review=gap_review,
         )
         cad_package_payload = cad_package_contract.to_payload()
         calculation_truth_audit = build_calculation_truth_audit(
@@ -2771,6 +2777,9 @@ class DXFGenerator(BaseGenerator):
                 "unsupported_capabilities": cad_package_payload[
                     "unsupported_capabilities"
                 ],
+                # A closed code moves here with its evidence and assumptions. It is never dropped silently.
+                **({"evidence_review": gap_review.to_payload()}
+                   if gap_review.resolved or gap_review.narrowed or gap_review.withheld else {}),
             }
             engineering_gaps_json = json.dumps(
                 engineering_gaps_payload,

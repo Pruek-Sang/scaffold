@@ -260,8 +260,22 @@ def _pages(base_id: str, kind: str, title: str, columns: Sequence[ScheduleColumn
     return [replace(page, page_count=len(pages)) for page in pages]
 
 
-def build_sanitary_schedule_presentation(payload: Mapping[str, Any]) -> SanitarySchedulePresentation:
+def _route_note(takeoff: Mapping[str, Any] | None) -> str:
+    if takeoff is None:
+        return ("Endpoint identities, plan / vertical / installed takeoff lengths and BOQ basis need source verification. "
+                "Do not measure pipe quantities from this NTS schedule or riser diagram.")
+    return (f"{takeoff['route_count']} XYZ centreline lengths, {takeoff['length_m']:.3f} m in total, reconcile with the "
+            "provisional BOQ rows. The rate ASSUMES a 10% material allowance. Order lengths and site levels are pending. "
+            "Do not measure pipe quantities from this NTS schedule or riser diagram.")
+
+
+def build_sanitary_schedule_presentation(
+    payload: Mapping[str, Any], *, route_takeoff: Mapping[str, Any] | None = None,
+) -> SanitarySchedulePresentation:
+    """`route_takeoff` is the evidence of a closed takeoff gap. Without it the original warning stays."""
     fixtures, routes = schedule_rows(payload)
+    if route_takeoff is not None and route_takeoff["route_count"] != len(routes):
+        raise ValueError("Sanitary takeoff evidence covers a different route inventory")
     catalog_pending = any(row.values[4] in {"Selection pending", "Selected; name pending"} for row in fixtures)
     room_pending = any(row.values[3] == "Room source pending" for row in fixtures)
     fixture_gaps = tuple(code for code, pending in (
@@ -271,7 +285,6 @@ def build_sanitary_schedule_presentation(payload: Mapping[str, Any]) -> Sanitary
                    "Each row is one source fixture instance. Pending catalog selections are not product or price approvals.",
                    fixture_gaps)
     pages.extend(_pages("P-602", "pipe_route_schedule", "PIPE ROUTE SCHEDULE", ROUTE_COLUMNS, routes,
-        "Endpoint identities, plan / vertical / installed takeoff lengths and BOQ basis need source verification. "
-        "Do not measure pipe quantities from this NTS schedule or riser diagram.",
-        ("SANITARY_ROUTE_TAKEOFF_SOURCE_GAP",) if routes else ()))
+        _route_note(route_takeoff),
+        ("SANITARY_ROUTE_TAKEOFF_SOURCE_GAP",) if routes and route_takeoff is None else ()))
     return SanitarySchedulePresentation(PROFILE, str(payload.get("model_hash") or ""), tuple(pages))

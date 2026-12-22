@@ -1222,6 +1222,23 @@ def with_sanitary_fixture_source_gaps(
     return replace(package, files=tuple(files))
 
 
+def with_gap_review(package: CadPackageContract, review: Any) -> CadPackageContract:
+    """Drop only codes answered by this Run's evidence. The caller keeps every closed code in the gap ledger."""
+    if review.run_id != package.lineage["design_run_id"]:
+        raise ValueError("Source gap review belongs to a different design run")
+    if not review.codes and not review.narrowed:
+        return package
+    files = []
+    for file in package.files:
+        gaps = tuple(replace(gap, message=review.narrowed.get(gap.code, gap.message))
+                     for gap in file.gaps if gap.code not in review.codes)
+        # Closing one code never upgrades the source status of a sheet or a discipline.
+        files.append(replace(file, gaps=gaps, sheets=tuple(
+            replace(sheet, gap_codes=tuple(code for code in sheet.gap_codes if code not in review.codes))
+            for sheet in file.sheets)))
+    return replace(package, files=tuple(files))
+
+
 def with_electrical_source_gaps(
     package: CadPackageContract,
     topology: Mapping[str, Any] | None,
@@ -2378,6 +2395,7 @@ def build_cad_package_contract(
     orientation_source_status: str | None = None,
     lineage_override: Mapping[str, object] | None = None,
     sanitary_presentation: Any = None,
+    gap_review: Any = None,
 ) -> CadPackageContract:
     """Build sheet obligations from available source models, never from quotas."""
 
@@ -2568,4 +2586,6 @@ def build_cad_package_contract(
     if sanitary_presentation is not None:
         package = with_sanitary_schedule_pages(package, sanitary_presentation)
     package = with_sanitary_fixture_source_gaps(package, composition)
+    if gap_review is not None:
+        package = with_gap_review(package, gap_review)
     return paginate_basis_notes(package)

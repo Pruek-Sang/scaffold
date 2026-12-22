@@ -370,6 +370,18 @@ def build_assumptions_and_gaps_pdf(
             draw_line(message.replace("_", " "))
     else:
         draw_line("ไม่มีรายการที่ระบุไว้ ยังต้องผ่านการตรวจของวิศวกร")
+    review = engineering_gaps.get("evidence_review")
+    closed = review.get("resolved") if isinstance(review, Mapping) else None
+    if closed:
+        y -= 5
+        draw_line("รายการที่มีหลักฐานเบื้องต้นแล้ว ไม่ใช่การรับรองแบบหรือราคา", bold=True, size=11)
+        for row in closed:
+            draw_line(f"{_GAP_TITLES.get(row['code'], 'ตรวจข้อมูลประกอบแบบ')} · {row['file_name']}", bold=True)
+            draw_line(row["basis"])
+            for item in row["assumptions"]:
+                draw_line(f"{item['status']} · {item['name'].replace('_', ' ')} = {item['value']:g} {item['unit']} · "
+                          f"{item['source']}")
+            draw_line("ยังเหลือ · " + row["remaining"])
 
     # Keep the exact, searchable evidence required by the existing CAD truth gate.
     canvas.showPage()
