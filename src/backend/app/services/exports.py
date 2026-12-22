@@ -2047,6 +2047,8 @@ class ExportService:
         self,
         db: AsyncSession,
         design_run_id: uuid.UUID,
+        *,
+        authorized_run: DesignRun | None = None,
     ) -> tuple[
         DesignRun,
         Any,
@@ -2063,16 +2065,22 @@ class ExportService:
         """
         from app.models.bim_core import Project, ProjectSpec
 
-        # Load design run
-        stmt = select(DesignRun).where(DesignRun.id == design_run_id).options(
-            load_only(
-                DesignRun.id, DesignRun.project_id, DesignRun.spec_id, DesignRun.status,
-                DesignRun.input_snapshot, DesignRun.created_at, DesignRun.finished_at,
-                raiseload=True,
+        # The BOQ endpoint already holds the frozen run from its scoped access check.
+        design_run: DesignRun | None
+        if authorized_run is not None:
+            if authorized_run.id != design_run_id:
+                raise ValueError("Mismatched design run")
+            design_run = authorized_run
+        else:
+            stmt = select(DesignRun).where(DesignRun.id == design_run_id).options(
+                load_only(
+                    DesignRun.id, DesignRun.project_id, DesignRun.spec_id, DesignRun.status,
+                    DesignRun.input_snapshot, DesignRun.created_at, DesignRun.finished_at,
+                    raiseload=True,
+                )
             )
-        )
-        result = await db.execute(stmt)
-        design_run = result.scalars().first()
+            result = await db.execute(stmt)
+            design_run = result.scalars().first()
         if design_run is None:
             raise ValueError(f"DesignRun {design_run_id} not found")
         if design_run.status != "completed":

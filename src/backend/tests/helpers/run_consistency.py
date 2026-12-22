@@ -130,6 +130,8 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             return response.json()
 
         records = await issued_exports(run_id, available, get=listed, start=issue)
+        # Refresh before binding IDs and metadata. Keep the exact verified rows alive for MEP parity.
+        session.expire_all()
         issued = await _load_export_map(session, UUID(run_id))
 
     for code in sorted(available, key=lambda value: value == "A-00"):
@@ -1669,8 +1671,10 @@ async def check_run_outputs(client, headers, config, session, project, run, case
 
         check("ROOF-PURLIN", roof_purlin_matches)
 
-    session.expire_all()
-    exports = issued if issued is not None else await _load_export_map(session, UUID(run_id))
+    if issued is None:
+        session.expire_all()
+        issued = await _load_export_map(session, UUID(run_id), codes={"SLD", "LOAD-SCHEDULE", "PIPE-LAYOUT"})
+    exports = issued
 
     def mep_documents():
         parity = build_document_parity(exports)

@@ -134,3 +134,18 @@ async def test_canvas_reuses_scoped_spec_and_only_reads_room_array(monkeypatch, 
     assert "bim.calc_results.output_data" in room_sql and " LIMIT " in room_sql
     params = db.execute.await_args.args[0].compile(dialect=postgresql.dialect()).params
     assert {"rooms", "architecture", run.id} <= set(params.values())
+
+
+async def test_boq_access_loads_one_snapshot_and_rejects_cross_run_reuse() -> None:
+    from app.services.exports import ExportService
+
+    user = SimpleNamespace(id=uuid4())
+    run = SimpleNamespace(id=uuid4(), project_id=uuid4())
+    db = _session(run, SimpleNamespace(owner_id=user.id, members=[]))
+    authorize = signature(design_runs.get_boq).parameters["run"].default.dependency
+    assert await authorize(design_run_id=run.id, db=db, current_user=user) is run
+    assert "input_snapshot" in _projection(db, 0)
+    assert "result_summary" not in _projection(db, 0)
+    with pytest.raises(ValueError, match="Mismatched design run"):
+        await ExportService()._load_generation_data(db, uuid4(), authorized_run=run)
+    assert db.execute.await_count == 2

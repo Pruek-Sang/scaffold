@@ -19,7 +19,7 @@ gh run view <run-id> --json headSha,status,conclusion,jobs
 gh run download <run-id> --name full-receipt-<attempt> --dir .tmp/review/<run-id>
 ```
 
-For a separately authorized Live Test or production change use the same dispatch with `mode=live` or `mode=deploy`. Do not launch a second deploy for a running release. Push and pull requests cannot select either mode. Full/live/deploy each run a complete gate. When retrying use **Re-run all jobs** to keep every artifact on one attempt. A superseded Fast run may be cancelled. A newer main revision blocks promotion of an older release.
+For a separately authorized Live Test or production change use the same dispatch with `mode=live` or `mode=deploy` and `-f confirm_production=true`. Do not launch a second deploy for a running release. Push and pull requests cannot select either mode. Full/live/deploy each run a complete gate. When retrying use **Re-run all jobs** to keep every artifact on one attempt. A superseded Fast run may be cancelled. A newer main revision blocks promotion of an older release.
 
 ## Parallel work and integration
 
@@ -51,3 +51,12 @@ The production environment allows only the main branch. Use `GCP_SA_KEY` and sep
 3. Public job output is limited to status and counts for live work. Logs, browser traces, raw failures and session data stay on the ephemeral runner. A compact release record is stored in the private evidence bucket under `scaffold-evidence/normal/github-actions/<run-id>-<attempt>/`. Review Cloud Run logs privately if a stage fails.
 
 GitHub standard hosted compute is currently free for public repositories under [GitHub's terms](https://docs.github.com/en/billing/concepts/product-billing/github-actions). Storage has separate limits. Cloud Run, registry, storage, database and AI usage are billed by their providers.
+
+
+### Database isolation and traffic
+
+Fast and Full run against a fresh local PostgreSQL service on each hosted runner. Full and ROUND use distinct databases. The backend test bootstrap accepts only loopback scaffold_ci or scaffold_test and rejects URL query overrides. Nightly uses disposable services. Its schema and default checks target the current migrations. The old revision-018 assertion and populated RAG corpus checks still require their own seeded fixture.
+
+Each Fast group records postgres-transfer.json for one complete three-revision journey. The counter is the host receive side of the PostgreSQL container interface and includes network overhead, background work and direct test reads. Nested request counters cover only HTTP handlers. They cannot be reconciled directly to billed Neon transfer. Push checks individual generation. PRs and manual Full also exercise batch generation for the first revision and reuse the two promotion batches. Document counts, API downloads, MEP parity and evidence checks remain mandatory.
+
+Production parity, live, deployment, RAG Golden Eval and Live Smoke Fast require an explicit confirm_production input. The anonymous probe still reads production readiness. None is part of manual Full. The production comparison only accepts a matching completed batch and stops on a transport error. A held or incomplete run is never a successful comparison.

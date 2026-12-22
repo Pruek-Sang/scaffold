@@ -146,7 +146,7 @@ def _viewer_response(scene: dict[str, Any], project_id: UUID) -> JSONResponse:
 @router.get("/projects/{project_id}/design-runs/{design_run_id}/bim/scene.json")
 async def get_bim_scene(
     project_id: UUID,
-    run: DesignRun = Depends(require_design_run_access(AccessPolicy.READ)),
+    run: DesignRun = Depends(require_design_run_access(AccessPolicy.READ, snapshot_only=True)),
     db: AsyncSession = Depends(get_db),
 ) -> JSONResponse:
     if project_id != run.project_id:
@@ -163,7 +163,7 @@ async def get_bim_scene(
     summary="Download pure-Python IFC4 3D model for Lapin",
 )
 async def download_lapin_ifc(
-    run: DesignRun = Depends(require_design_run_access(AccessPolicy.READ)),
+    run: DesignRun = Depends(require_design_run_access(AccessPolicy.READ, snapshot_only=True)),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ) -> Response:
@@ -185,7 +185,7 @@ async def download_lapin_ifc(
     summary="Download Lapin parametric centerline/grid intent recipe (JSON)",
 )
 async def download_lapin_intent(
-    run: DesignRun = Depends(require_design_run_access(AccessPolicy.READ)),
+    run: DesignRun = Depends(require_design_run_access(AccessPolicy.READ, snapshot_only=True)),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ) -> JSONResponse:
@@ -199,7 +199,7 @@ async def download_lapin_intent(
     summary="Download bundled Lapin 3D package (BIM-MODEL.ifc + LAPIN-INTENT.json + README)",
 )
 async def download_lapin_package(
-    run: DesignRun = Depends(require_design_run_access(AccessPolicy.READ)),
+    run: DesignRun = Depends(require_design_run_access(AccessPolicy.READ, snapshot_only=True)),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ) -> Response:

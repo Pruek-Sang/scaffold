@@ -1,6 +1,7 @@
 """Count PostgreSQL response bytes in an isolated GitHub runner, never SQL or payloads."""
 
 import json
+import os
 import re
 from collections import Counter
 from pathlib import Path
@@ -66,3 +67,24 @@ class TransferMeter:
             self.report.write_text(json.dumps(self.rows, sort_keys=True, indent=2) + "\n")
 
         item.addfinalizer(finish)
+
+
+if __name__ == "__main__":
+    index = int(os.environ["SCAFFOLD_NODE_INDEX"])
+    folder = Path("_cb_live_report/matrix/fast") / str(index)
+    report = json.loads((folder / "postgres-transfer.json").read_text())
+    (case, metrics), = report.items()
+    calls = metrics["calls"]
+    files = len(list(folder.glob("document-*")))
+    batches = os.environ.get("SCAFFOLD_TEST_BATCH") == "1"
+    if (not files or calls.get("download") != files or metrics["bytes"] <= 0
+            or calls.get("generate_one", 0) != (0 if batches else files)
+            or calls.get("generate_all", 0) != int(batches)):
+        raise RuntimeError("Missing transfer evidence or unexpected document regeneration")
+    with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf8") as out:
+        print(f"### PostgreSQL response traffic for {case}", file=out)
+        print(f"{metrics['bytes']:,} bytes for three revisions and {files} downloads.", file=out)
+        print("Disposable runner interface including overhead and direct test reads. No billing data.", file=out)
+        print("\n| Operation | Calls | Response bytes |\n|---|---:|---:|", file=out)
+        for key, size in sorted(metrics["by_route"].items(), key=lambda row: -row[1]):
+            print(f"| {key} | {calls[key]} | {size:,} |", file=out)
