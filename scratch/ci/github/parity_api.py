@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import math
 import os
 import re
@@ -9,6 +10,8 @@ import time
 from uuid import UUID, uuid4
 
 import httpx
+
+from export_batch import issued_exports
 
 API = "https://scaffold-gateway-rc5mtgajza-as.a.run.app"
 SEED_EMAIL = "e2e-live@scaffold-ci.example.com"
@@ -79,7 +82,6 @@ class LiveProject:
         self._token = ""
         self._expires = 0.0
         self._runs = set()
-        self.metadata = {}
         self._code = f"TEST-164-{uuid4().hex}"
         self._name = f"TEST parity {family} {hand} {self._code}"
 
@@ -203,17 +205,25 @@ class LiveProject:
     def _post(self, path, payload=None, *, status=200, timeout=300):
         return self._json(self._request("POST", path, body=payload, status=status, timeout=timeout))
 
-    def download(self, code, run):
-        self.stage = "export"
-        self._check(run in self._runs and re.fullmatch(r"[A-Z0-9-]{1,48}", code), "invalid_request")
-        self.stage = f"export_{code}"
-        row = self._post(f"/design-runs/{run}/exports/{code}")
-        self._check(row["document_code"] == code and row["status"] == "ok", "invalid_export")
+    def prepare_documents(self, run, codes):
+        self.stage = "export_batch"
+        self._check(run in self._runs and all(re.fullmatch(r"[A-Z0-9-]{1,48}", c) for c in codes),
+                    "invalid_request")
+
+        async def listed(path):
+            return self.get(path)
+
+        async def issue(path):
+            return self._post(path, status=202)
+
+        return asyncio.run(issued_exports(run, codes, get=listed, start=issue))
+
+    def download(self, code, row, extension):
+        self._check(row["document_code"] == code and row["file_format"] == extension, "invalid_export")
         export_id = str(UUID(row["id"]))
         self.stage = f"download_{code}"
         data = self._request("GET", f"/exports/{export_id}/download", timeout=180).content
         self._check(data and len(data) == row["file_size_bytes"], "invalid_size")
-        self.metadata[run, code] = row["metadata"]
         return data
 
     def _swap(self, source, source_run):

@@ -13,6 +13,11 @@ on:
     branches: [main]
   workflow_dispatch:
     inputs:
+      confirm_production:
+        type: boolean
+        description: I intend to use the production network quota for a live check or deployment
+        required: false
+        default: false
       mode:
         type: choice
         description: full rehearses, probe reads health, live tests production, deploy promotes then tests
@@ -115,12 +120,16 @@ jobs:
           persist-credentials: false
       - id: check
         env:
+          CONFIRM_PRODUCTION: ${{ inputs.confirm_production }}
           MODE: ${{ inputs.mode || 'fast' }}
           VISIBILITY: ${{ github.event.repository.visibility }}
         run: |
           test "$GITHUB_REPOSITORY" = Pruek-Sang/scaffold
           test "$VISIBILITY" = public
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          if [[ "$MODE" == live || "$MODE" == deploy ]]; then
+            test "$CONFIRM_PRODUCTION" = true
+          fi
           case "$MODE" in
             fast) echo full=false >> "$GITHUB_OUTPUT" ;;
             full|live|deploy)
@@ -258,6 +267,8 @@ jobs:
         run: echo 'RF05_VIEWER_EVIDENCE=1' >> "$GITHUB_ENV"
       - name: Run Fast
         env:
+          # Push tests single-document issuance. PR and Full also exercise the parity batch path.
+          SCAFFOLD_TEST_BATCH: ${{ github.event_name != 'push' && '1' || '0' }}
           POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
         run: |
           # Only read interface counters on the disposable runner. No packet capture.

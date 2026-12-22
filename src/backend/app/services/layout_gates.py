@@ -146,9 +146,9 @@ async def _calculation(db: AsyncSession, context: GateContext) -> list[str]:
 
 @register_gate("DOCUMENTS")
 async def _documents(db: AsyncSession, context: GateContext) -> list[str]:
-    from app.models.drawing_export import Export, ExportBatch
+    from app.models.drawing_export import ExportBatch
     from app.services.exports import DOCUMENT_GENERATORS
-    from app.services.package_bundles import _valid_export_content, get_export_document_code
+    from app.services.package_bundles import _load_export_index
 
     if context.run is None:
         return ["No design run exists for this draft"]
@@ -157,13 +157,7 @@ async def _documents(db: AsyncSession, context: GateContext) -> list[str]:
         return ["No document batch exists for this draft"]
     if batch.status not in {"completed", "failed"}:
         return [f"The document batch is {batch.status}"]
-    issued = {
-        get_export_document_code(row)
-        for row in (await db.execute(select(Export).where(
-            Export.design_run_id == context.run.id,
-            Export.export_metadata["batch_id"].astext == str(batch.batch_id)))).scalars()
-        if _valid_export_content(row) is not None
-    }
+    issued = await _load_export_index(db, context.run.id, batch_id=batch.batch_id)
     return [f"{code} was not issued" for code in DOCUMENT_GENERATORS
             if code not in issued and code not in RECORD_ONLY_DOCUMENTS]
 
@@ -230,9 +224,12 @@ async def _drawings(db: AsyncSession, context: GateContext) -> list[str]:
 
     if context.run is None:
         return ["No design run exists for this draft"]
-    issued = await _load_export_map(db, context.run.id)
+    issued = await _load_export_map(
+        db, context.run.id, codes={"SLD", "LOAD-SCHEDULE", "PIPE-LAYOUT", "FLR-PLAN-DXF"},
+    )
     parity = build_document_parity(issued)
-    packages = [issued.get("FLR-PLAN-DXF"), (await _load_export_map(db, context.source_run_id)).get("FLR-PLAN-DXF")]
+    previous = await _load_export_map(db, context.source_run_id, codes={"FLR-PLAN-DXF"})
+    packages = [issued.get("FLR-PLAN-DXF"), previous.get("FLR-PLAN-DXF")]
     pilot = ((context.run.input_snapshot or {}).get("brief_configuration") or {}).get("pilot_layout") or {}
     expected = MUJI_SHEETS if pilot.get("archetype_id") == "SC-1F-MUJI" else None
     sheets, source = (None if row is None else open_sheets(bytes(row.content or b""), expected=expected)
@@ -414,7 +411,7 @@ async def _viewer(db: AsyncSession, context: GateContext) -> list[str]:
     viewer = json.loads(bytes(response.body))
     if problems := viewer_problems(context, scene, viewer):
         return problems
-    preview = (await _load_export_map(db, context.run.id)).get("A-12")
+    preview = (await _load_export_map(db, context.run.id, codes={"A-12"})).get("A-12")
     if preview is None or preview.project_id != context.project_id or preview.design_run_id != context.run.id:
         return ["Missing A-12 preview for this draft"]
     return await run_in_threadpool(preview_problems, context, viewer, bytes(preview.content or b""),

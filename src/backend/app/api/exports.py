@@ -131,7 +131,7 @@ async def _generate_all_background(design_run_id: uuid.UUID, batch_id: uuid.UUID
 )
 async def generate_all_exports(
     background_tasks: BackgroundTasks,
-    run: DesignRun = Depends(require_design_run_access(AccessPolicy.READ)),
+    run: DesignRun = Depends(require_design_run_access(AccessPolicy.READ, metadata_only=True)),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ) -> dict:
@@ -161,7 +161,7 @@ async def generate_all_exports(
 )
 async def generate_single_export(
     doc_code: str,
-    run: DesignRun = Depends(require_design_run_access(AccessPolicy.READ)),
+    run: DesignRun = Depends(require_design_run_access(AccessPolicy.READ, metadata_only=True)),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ) -> dict:

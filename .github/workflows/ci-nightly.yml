@@ -1,6 +1,4 @@
-# CI Nightly — Neon live regression + NLP comprehensive tests + vulnerability scan
-# Temporarily disabled. Manual dispatch requires enabled=true.
-# Uses NEON_DATABASE_URL secret for real Neon connection.
+# Manual checks use fresh local PostgreSQL services with no external DB credentials.
 name: CI Nightly
 
 on:
@@ -23,51 +21,77 @@ permissions:
   contents: read
 
 jobs:
-  neon-live-regression:
+  isolated-regression:
     if: ${{ inputs.enabled == 'true' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_DB: scaffold_ci
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d scaffold_ci"
+          --health-interval 5s --health-timeout 5s --health-retries 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          python-version: "3.12"
-          cache: "pip"
-          cache-dependency-path: src/backend/requirements.txt
-      - name: Install dependencies
-        run: pip install -r src/backend/requirements.txt
-      - name: Run Neon live smoke tests (16 tests)
-        run: |
-          cd src/backend
-          RUN_WAVE1D=1 pytest tests/live/test_wave1d_smoke.py -v --tb=short
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Install test dependencies
+        run: python -m pip install -q -r src/backend/requirements.txt -r scratch/ci/requirements.txt
+      - name: Migrate a fresh test database and verify the schema and document workflow
         env:
-          DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
+          ENVIRONMENT: test
           RUN_WAVE1D: "1"
-          ENVIRONMENT: test
-      - name: Run Wave 2/3 live tests (if exists)
-        continue-on-error: true
-        run: |
-          cd src/backend
-          RUN_LIVE_WAVE23=1 pytest tests/live/test_wave_2_3_live.py -v --tb=short || echo "Wave 2/3 tests skipped or failed"
-        env:
-          DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
           RUN_LIVE_WAVE23: "1"
-          ENVIRONMENT: test
-          GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
+          DATABASE_URL: postgresql+asyncpg://postgres@127.0.0.1:5432/scaffold_ci
+        run: |
+          set -euo pipefail
+          python -u scratch/ci/regression.py hip
+          export PYTHONPATH="$PWD"
+          cd src/backend
+          # The revision-018 and populated RAG corpus checks require their historical fixture.
+          pytest -o addopts= -v --tb=short \
+            tests/live/test_wave1d_smoke.py::TestSchemaIntegrity::test_bim_schema_exists \
+            tests/live/test_wave1d_smoke.py::TestSchemaIntegrity::test_core_tables_exist \
+            tests/live/test_wave1d_smoke.py::TestSchemaIntegrity::test_export_content_bytea_column \
+            tests/live/test_wave1d_smoke.py::TestRAGCorpus::test_pgvector_extension \
+            tests/live/test_wave1d_smoke.py::TestDefaultValues \
+            tests/live/test_wave1d_smoke.py::TestNLPPipelineE2E \
+            tests/live/test_wave_2_3_live.py
 
   nlp-comprehensive:
     if: ${{ inputs.enabled == 'true' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_DB: scaffold_ci
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d scaffold_ci"
+          --health-interval 5s --health-timeout 5s --health-retries 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          python-version: "3.12"
-          cache: "pip"
-          cache-dependency-path: src/backend/requirements.txt
-      - name: Install dependencies
-        run: pip install -r src/backend/requirements.txt
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Install test dependencies
+        run: python -m pip install -q -r src/backend/requirements.txt -r scratch/ci/requirements.txt
       - name: Run all NLP tests (unit + integration + negative)
         run: |
           cd src/backend
@@ -109,7 +133,7 @@ jobs:
           sarif_file: trivy-results.sarif
 
   nightly-pass:
-    needs: [neon-live-regression, nlp-comprehensive, security-scan]
+    needs: [isolated-regression, nlp-comprehensive, security-scan]
     if: ${{ inputs.enabled == 'true' && always() }}
     runs-on: ubuntu-latest
     steps:

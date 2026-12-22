@@ -208,7 +208,7 @@ async def get_design_run_by_id(
     description="Return all calculation results for the given run.",
 )
 async def get_calc_results(
-    run: DesignRun = Depends(require_design_run_access(AccessPolicy.READ)),
+    run: DesignRun = Depends(require_design_run_access(AccessPolicy.READ, metadata_only=True)),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ) -> list[CalcResultResponse]:

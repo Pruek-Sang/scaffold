@@ -26,7 +26,6 @@ Provides:
 from __future__ import annotations
 
 import os
-import re
 import sys
 import uuid
 from pathlib import Path
@@ -54,7 +53,7 @@ from sqlalchemy.ext.asyncio import (
 )
 from sqlalchemy.pool import NullPool
 
-from shared.utils.db_url import normalize_database_url_for_asyncpg
+from .helpers.isolated_database import check_database_pin, pin_database, postgres_dsn
 
 
 class DeterministicUuidFactory:
@@ -103,33 +102,12 @@ MIGRATIONS_ROOT = PROJECT_ROOT / "src" / "database" / "migrations"
 # Database URL resolution
 # ---------------------------------------------------------------------------
 
-# Load .env from repo root if not already in environment.
-# When pytest runs from src/backend/, the root .env is not auto-loaded.
-_repo_root = str(Path(__file__).resolve().parents[3])
-_env_path = Path(_repo_root) / ".env"
-if _env_path.exists() and not os.environ.get("DATABASE_URL"):
-    try:
-        from dotenv import load_dotenv
-        load_dotenv(_env_path, override=False)
-    except ImportError:
-        pass
-
-_RAW_DATABASE_URL: str = os.environ.get(
-    "DATABASE_URL",
-    "postgresql+asyncpg://postgres:postgres@localhost:5432/scaffold_ci",
-)
-
-# Normalize for asyncpg — handles postgresql://, postgresql+psycopg2://,
-# sslmode=require, etc. coming from Neon secrets or CI env vars.
-_NORMALIZED_URL, _CONNECT_ARGS = normalize_database_url_for_asyncpg(
-    _RAW_DATABASE_URL
-)
-TEST_DATABASE_URL: str = _NORMALIZED_URL
-
-
-def _make_sync_url(async_url: str) -> str:
-    """Convert an asyncpg URL to a synchronous psycopg2 URL for Alembic."""
-    return re.sub(r"\+asyncpg", "", async_url)
+# Pin before test modules, nested conftests or app settings read DATABASE_URL.
+TEST_DATABASE_URL = pin_database(os.environ)
+if "app.core.config" in sys.modules:
+    check_database_pin(
+        os.environ, TEST_DATABASE_URL, sys.modules["app.core.config"].settings.DATABASE_URL
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -259,15 +237,13 @@ async def test_engine() -> AsyncIterator[AsyncEngine]:
     close() actually closes it. This eliminates stale-connection bugs when
     pytest-asyncio creates a new event loop per test.
 
-    Uses normalized DATABASE_URL + connect_args (SSL, etc.) from the
-    shared db_url helper so Neon-style URLs work correctly.
+    Only the pinned loopback database is reachable through this fixture.
     """
     engine = create_async_engine(
         TEST_DATABASE_URL,
         echo=False,
         future=True,
         poolclass=NullPool,  # No pooling — fresh connection each time
-        connect_args=_CONNECT_ARGS,  # SSL config for asyncpg/Neon
     )
     yield engine
     await engine.dispose()
@@ -307,15 +283,16 @@ async def auto_apply_migrations() -> AsyncIterator[None]:
     This fixture is a no-op when running against a database that already
     has all migrations applied (idempotent upgrade).
     """
-    sync_url = _make_sync_url(TEST_DATABASE_URL)
-
     import alembic.config
     from alembic import command
+    from app.core.config import settings
 
+    check_database_pin(os.environ, TEST_DATABASE_URL, settings.DATABASE_URL)
+    sync_url = postgres_dsn(TEST_DATABASE_URL)
     alembic_cfg_path = str(MIGRATIONS_ROOT / "alembic.ini")
     cfg = alembic.config.Config(alembic_cfg_path)
     cfg.set_main_option("script_location", str(MIGRATIONS_ROOT))
-    cfg.set_main_option("sqlalchemy.url", sync_url)
+    cfg.set_main_option("sqlalchemy.url", sync_url.replace("%", "%%"))
 
     # Upgrade to head (idempotent — no-op if already at head)
     command.upgrade(cfg, "head")

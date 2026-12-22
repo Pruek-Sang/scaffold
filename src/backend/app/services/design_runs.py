@@ -30,7 +30,7 @@ from typing import Any, cast
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import load_only, selectinload
 
 from app.core.money import line_total_thb, sum_thb
 from app.services.calculators.floor_plate_source import FLOOR_PLATE_RULE
@@ -747,15 +747,9 @@ async def execute_design_run(
 
     Returns the updated DesignRun.
     """
-    # ── 1. Load run with eager relationships ──────────────────────────────
-    stmt = (
-        select(DesignRun)
-        .where(DesignRun.id == design_run_id)
-        .options(
-            selectinload(DesignRun.calc_results),
-            selectinload(DesignRun.boq_items),
-        )
-    )
+    # The calculation uses its own newly built rows. Eager collections here
+    # would also reload all child payloads during the post-commit refresh.
+    stmt = select(DesignRun).where(DesignRun.id == design_run_id)
     result = await db.execute(stmt)
     run = result.scalars().first()
     if run is None:
@@ -2190,6 +2184,11 @@ async def list_design_runs(
     visible = (DesignRun.project_id == project_id, DesignRun.spec_id.not_in(open_draft_specs()))
     stmt = (
         select(DesignRun)
+        .options(load_only(
+            DesignRun.id, DesignRun.project_id, DesignRun.price_book_id, DesignRun.status,
+            DesignRun.input_snapshot, DesignRun.result_summary, DesignRun.started_at,
+            DesignRun.finished_at, DesignRun.created_at, raiseload=True,
+        ))
         .where(*visible)
         .order_by(DesignRun.created_at.desc())  # type: ignore[attr-defined]
         .limit(limit)
@@ -2220,9 +2219,18 @@ async def get_calc_results_for_run(
     db: AsyncSession,
     design_run_id: uuid.UUID,
 ) -> Sequence[CalcResult]:
-    """Get all calc results for a design run."""
+    """Read the calculation response fields shared by the API, exports and viewer.
+
+    Each discipline persists a copy of the complete HouseSpec in input_data.
+    Reading the results must not transfer those copies or lazy-load one per row.
+    """
     stmt = (
         select(CalcResult)
+        .options(load_only(
+            CalcResult.id, CalcResult.discipline, CalcResult.calculator_name,
+            CalcResult.output_data, CalcResult.warnings, CalcResult.duration_ms,
+            CalcResult.created_at, raiseload=True,
+        ))
         .where(CalcResult.design_run_id == design_run_id)
         .order_by(CalcResult.discipline)
     )

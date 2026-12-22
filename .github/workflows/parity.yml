@@ -3,6 +3,11 @@ run-name: Compare production · ${{ inputs.deployment }} · ${{ github.ref_name 
 on:
   workflow_dispatch:
     inputs:
+      confirm_production:
+        type: boolean
+        description: I intend to use the production network quota for a live check or deployment
+        required: false
+        default: false
       deployment:
         description: Successful SCAFFOLD main deploy run ID
         type: string
@@ -31,9 +36,11 @@ jobs:
       - id: bind
         env:
           GH_TOKEN: ${{ github.token }}
+          CONFIRM_PRODUCTION: ${{ inputs.confirm_production }}
           DEPLOYMENT: ${{ inputs.deployment }}
         run: |
           set -euo pipefail
+          test "$CONFIRM_PRODUCTION" = true
           [[ "$DEPLOYMENT" =~ ^[1-9][0-9]+$ ]]
           [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
           [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" == "$GITHUB_SHA" ]]

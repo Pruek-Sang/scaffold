@@ -45,7 +45,7 @@ from typing import Awaitable, Callable
 from fastapi import Depends, HTTPException, Path, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import joinedload, load_only
+from sqlalchemy.orm import contains_eager, joinedload, load_only
 
 from app.auth.dependencies import get_current_user
 from app.core.database import get_db
@@ -277,13 +277,18 @@ def require_export_access(
         db: AsyncSession = Depends(get_db),
         current_user: User = Depends(get_current_user),
     ) -> Export:
-        # Load Export + DesignRun + Project + ProjectMember in one query chain
+        # Authorize via the owning run before fetching any content or trace data.
         stmt = (
             select(Export)
             .join(DesignRun, DesignRun.id == Export.design_run_id)
             .join(Project, Project.id == DesignRun.project_id)
             .where(Export.id == export_id, Project.status != "archived")
-            .options(joinedload(Export.design_run))
+            .options(
+                load_only(Export.id, Export.design_run_id, raiseload=True),
+                contains_eager(Export.design_run).load_only(
+                    DesignRun.id, DesignRun.project_id, raiseload=True,
+                ),
+            )
         )
         result = await db.execute(stmt)
         export = result.unique().scalars().first()

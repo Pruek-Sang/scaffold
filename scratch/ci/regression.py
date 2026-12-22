@@ -59,6 +59,8 @@ def local_database(
     user = "postgres" + (":" + quote(password, safe="") if password else "")
     os.environ.update(
         DATABASE_URL=f"postgresql+asyncpg://{user}@127.0.0.1:{port}/{database}",
+        TEST_DATABASE_URL=f"postgresql+asyncpg://{user}@127.0.0.1:{port}/{database}",
+        SYNC_DB_URL=f"postgresql://{user}@127.0.0.1:{port}/{database}",
         DATABASE_SSL="false",
         SCAFFOLD_ALLOW_PROD_LIVE_TESTS="0",
         SCAFFOLD_SKIP_DB_SEED="0",

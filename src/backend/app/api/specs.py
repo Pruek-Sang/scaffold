@@ -21,6 +21,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from fastapi.responses import JSONResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import load_only
 
 from app.api.design_runs import execute_run_or_http_error
 from app.core.database import get_db
@@ -524,6 +525,14 @@ async def read_layout_promotion(
     db: AsyncSession = Depends(get_db),
 ) -> LayoutDraft | None:
     """Return how far a swapped revision got through its gates. Other revisions return null."""
-    return (await db.execute(select(LayoutDraft).where(
-        LayoutDraft.spec_id == spec_id, LayoutDraft.project_id == project.id,
-    ))).scalars().first()
+    # Polling needs the gate findings but never the draft's geometry tables.
+    stmt = (
+        select(LayoutDraft)
+        .where(LayoutDraft.spec_id == spec_id, LayoutDraft.project_id == project.id)
+        .options(load_only(
+            LayoutDraft.spec_id, LayoutDraft.source_spec_id, LayoutDraft.design_run_id,
+            LayoutDraft.status, LayoutDraft.gate_status, LayoutDraft.gates,
+            LayoutDraft.promoted_at, raiseload=True,
+        ))
+    )
+    return (await db.execute(stmt)).scalars().first()
