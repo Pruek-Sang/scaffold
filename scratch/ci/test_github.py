@@ -126,13 +126,26 @@ def test_worker_routes_are_disjoint_from_integration():
 def test_only_explicit_production_dispatch_may_use_secrets():
     config = workflow()
     jobs = config["jobs"]
-    assert set(config[True]["workflow_dispatch"]["inputs"]["mode"]["options"]) == {"fast", "full", "probe", "live", "deploy"}
+    assert set(config[True]["workflow_dispatch"]["inputs"]["mode"]["options"]) == {"fast", "full", "probe", "live", "deploy", "preview"}
     assert jobs["verify-source"]["if"] == f"inputs.mode != 'probe' && !({WORKER_PUSH})"
     assert "inputs.mode == 'probe'" in jobs["public-health"]["if"]
     assert "production" not in jobs["public-health"].get("environment", "")
     for name, job in jobs.items():
-        if name != "production":
+        if name not in {"production", "agy-preview"}:
             assert "secrets." not in str(job) and "environment" not in job
+    preview = jobs["agy-preview"]
+    assert preview["environment"] == "production"
+    assert set(preview["needs"]) == {"verify-source", "frontend-verify-and-build",
+                                     "backend-lint-and-fast-tests", "gateway-docker-and-ephemeral-audit"}
+    assert preview["env"]["DEPLOY_PRODUCTION"] == "false"
+    for guard in ("inputs.mode == 'preview'", "inputs.agy_test && inputs.confirm_production",
+                  "github.ref == 'refs/heads/main'", "github.event_name == 'workflow_dispatch'",
+                  "github.repository == 'Pruek-Sang/scaffold'", "needs.verify-source.outputs.full == 'true'"):
+        assert guard in preview["if"]
+    assert "full|live|deploy|preview)" in str(jobs["verify-source"]["steps"])
+    assert "secrets." not in str(preview["steps"][:-1])
+    assert "publish.sh" not in str(preview)
+    assert "SMOKE_SEED_PASSWORD" not in str(preview)
     job = jobs["production"]
     assert job["environment"] == "production" and job["needs"] == "master-red-ledger"
     for condition in ("github.event_name == 'workflow_dispatch'", "github.ref == 'refs/heads/main'",

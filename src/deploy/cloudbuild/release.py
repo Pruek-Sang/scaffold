@@ -306,9 +306,9 @@ def agy_test() -> bool:
     if flag == "true":
         require(
             os.environ.get("RELEASE_PROVIDER") == "github-actions"
-            and os.environ.get("RELEASE_MODE") == "deploy"
-            and os.environ.get("DEPLOY_PRODUCTION") == "true",
-            "AGY requires an explicit hosted deploy",
+            and (os.environ.get("RELEASE_MODE"), os.environ.get("DEPLOY_PRODUCTION"))
+            in {("deploy", "true"), ("preview", "false")},
+            "AGY requires an explicit hosted deploy or isolated preview",
         )
     return flag == "true"
 

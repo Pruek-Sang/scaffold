@@ -66,3 +66,13 @@ Production parity, live, deployment, RAG Golden Eval and Live Smoke Fast require
 Only an explicit main deploy with confirm_production and agy_test both true switches the existing URLs to test mode. This changes the whole site for the test window. Use synthetic data and a fresh browser profile. Confirm the AGY TEST title, then create a test account via /register. Use src/docs/outputs/PR170_BROWSER_REVIEW/00_START.md for the manual checks.
 
 The migration job and both backends pin the isolated database secret at version 1. A separate session key prevents cross-environment tokens. Test throttling uses instance memory without production Redis. Only the empty scaffold_agy_test database can bootstrap. The old gateway needs liveness during a switch away from a suspended database. Full readiness, canaries and post-release checks still apply to the new deployment. To restore production after its database is healthy, use a separately authorized normal deploy with agy_test false. A failed deployment can restore the old revision even if its database is still suspended. Check serving revisions and secret references before opening the site.
+
+## Quick browser preview
+
+Use this mode only during an existing AGY test window on the shared URL. Everyone visiting the site will see the preview. Dispatch from main with both confirmations.
+
+    gh workflow run scaffold.yml --ref main -f mode=preview -f agy_test=true -f confirm_production=true
+
+Start a single browser check when the agy-preview job turns green and its summary shows the current revision. Confirm the AGY TEST marker before entering synthetic data. This job waits for the frontend, backend and gateway audit. It builds Web, API and RAG concurrently and checks the service bindings, previous release, schema history and canaries. It cannot initialize a database, run migrations or switch from the original database. Use the regular isolated deploy for schema, reference data or initialization changes.
+
+Fast, Full, ROUND, room swap and Viewer continue independently. A preview is preliminary and cannot establish live acceptance. The normal deploy and live paths retain their existing checks. An unsuccessful canary leaves traffic alone and a failed promotion triggers traffic rollback. A later failure of a parallel suite leaves the isolated site available for diagnosis. Record that failure before any further use. Use the validated deploy path for release and clean up superseded images after verification.
