@@ -14,6 +14,7 @@ def test_production_comparison_is_manual_private_and_bound():
     assert config["permissions"] == {"actions": "read", "contents": "read"}
     assert "refs/heads/main" in config["jobs"]["verify"]["if"]
     job = config["jobs"]["production"]
+    assert job["strategy"]["max-parallel"] == 2
     assert job["needs"] == "verify" and job["environment"] == "production"
     assert job["env"]["RELEASE_MODE"] == "live"
     assert tuple(r["case"] for r in job["strategy"]["matrix"]["include"]) == parity.PARTS
@@ -48,3 +49,18 @@ def test_equal_triangle_counts_do_not_hide_moved_faces_or_material_changes():
     assert reference != parity.triangles({"frame": a+b})
     with pytest.raises(ValueError):
         parity.triangles({"glass": a[:-1]})
+
+@pytest.mark.parametrize("error,code", [
+    ("Reference price rows changed since the source run", "price_reference_changed"),
+    ("private detail", "incomplete_run"),
+])
+def test_failed_layout_commit_exposes_only_local_codes(monkeypatch, error, code):
+    project = LiveProject("muji", "left")
+    project._base = "/projects/test"
+    replies = iter([{"status": "FEASIBLE", "draft_id": "draft", "source_fingerprint": "fingerprint"},
+                    {"source_spec_id": "source", "run_status": "not_created", "run_error": error}])
+    monkeypatch.setattr(project, "_post", lambda *args, **kwargs: next(replies))
+    with pytest.raises(ParityError) as caught:
+        project._swap("source", "run")
+    assert caught.value.stage == "layout_commit" and caught.value.reason == code
+    assert error not in str(caught.value)

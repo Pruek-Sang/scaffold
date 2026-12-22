@@ -429,6 +429,61 @@ def _pilot_turn(hip, mirror):
 
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("auto_apply_migrations")
+@pytest.mark.parametrize("hip", [True, False], ids=["hip", "muji"])
+async def test_database_quote_freezes_resolved_panel_for_layout_replay(
+    hip, async_client, auth_headers_fixture, project_factory, test_session,
+):
+    """Reproduce live setup before V1, including the separate preliminary price table."""
+    from fastapi import HTTPException
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    from app.services.calculators.estimate_reference import THREE_PHASE_PANEL
+    from app.services.design_runs import create_design_run, execute_design_run
+    from app.services.mep_design_basis import build_mep_design_basis
+    from src.database.seeds.seed_catalog_price_v2 import seed_preliminary_price_book
+    from src.database.seeds.seed_standard_profiles import seed_standard_profiles
+
+    project = await project_factory(name="Database-priced automatic panel")
+    payload = _pilot_turn(hip, False)
+    payload["pilot_layout"].update(
+        frame_study="fixed-frame-1217-v1", footprint_width_m=10.5, footprint_depth_m=11.0 if hip else 10.5,
+    )
+    response = await async_client.post(
+        f"/api/v1/brief/projects/{project['id']}/turns", headers=auth_headers_fixture, json=payload,
+    )
+    assert response.status_code == 201, response.text
+    ids = dict(project_id=UUID(project["id"]), spec_id=UUID(response.json()["spec_id"]),
+               user_id=UUID(project["owner_id"]))
+    await seed_standard_profiles(test_session)
+    # The service commits its own session. Keep that inside an outer test transaction.
+    async with AsyncSession(bind=await test_session.connection(), expire_on_commit=False,
+                            join_transaction_mode="create_savepoint") as db:
+        await seed_preliminary_price_book(db)
+        pending = await create_design_run(db, **ids)
+        assert pending.input_snapshot["auto_panel"] is True
+        source = await execute_design_run(db, pending.id)
+        assert source.status == "completed"
+        frozen = source.input_snapshot
+        assert frozen["auto_panel"] is True
+        assert frozen["preliminary_price_origin"] == "database"
+        assert len(frozen["preliminary_price_rows"]) == 45
+        if hip:
+            assert frozen["preliminary_basis"]["panel_profile"] == THREE_PHASE_PANEL
+        basis = build_mep_design_basis(frozen)
+        assert basis["design_basis_hash"] == frozen["mep_design_basis"]["design_basis_hash"]
+        assert basis["design_basis_hash"] == source.result_summary["mep_design_basis_hash"]
+        # The layout API passes the payable book explicitly when replaying the source.
+        replay = dict(ids, price_book_id=source.price_book_id, standard_profile_id=source.standard_profile_id)
+        next_run = await create_design_run(db, **replay, inherit_from_snapshot=frozen)
+        assert next_run.input_snapshot["auto_panel"] is True
+        assert next_run.input_snapshot["preliminary_price_rows"] == frozen["preliminary_price_rows"]
+        with pytest.raises(HTTPException) as conflict:
+            await create_design_run(db, **replay, inherit_from_snapshot={**frozen, "preliminary_price_rows": {}})
+        assert conflict.value.status_code == 409 and "price rows changed" in conflict.value.detail
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("auto_apply_migrations")
 async def test_muji_low_vehicle_opening_is_a_design_conflict(
     async_client: AsyncClient, auth_headers_fixture, project_factory, test_session,
 ):

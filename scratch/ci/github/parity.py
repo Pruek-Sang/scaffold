@@ -119,6 +119,15 @@ def compare(row, baseline, out, report):
     review = row["boq"]["review"]
     snap = row["design"]["input_snapshot"]
     budget = snap["boq_budget"]
+    report["inputs"] = {
+        "panel_profile": (snap.get("preliminary_basis") or {}).get("panel_profile"),
+        "auto_panel": snap.get("auto_panel"),
+        "price_origin": snap.get("preliminary_price_origin"),
+        "reference_rows": len(snap.get("preliminary_price_rows") or {}),
+        "budget_origin": snap.get("budget_price_origin"),
+        "standard_profile": row["design"].get("standard_profile_id"),
+        "project_book": row["design"]["price_book_id"],
+    }
     electrical = row["calculations"]["electrical"]
     save(out / f"viewer-{case}.json", {k: row[k] for k in ("project", "spec", "run", "canvas", "scene", "promotion")})
     save(out / f"budget-{case}.json", budget)

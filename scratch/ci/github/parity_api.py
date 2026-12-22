@@ -189,7 +189,7 @@ class LiveProject:
     def authorize(self):
         if time.monotonic() >= self._expires:
             previous, self.stage = self.stage, "login"
-            auth = self._json(self._request("POST", "/auth/login", timeout=45, login=True,
+            auth = self._json(self._request("POST", "/auth/login", timeout=150, login=True,
                               body={"email": SEED_EMAIL, "password": os.environ["SMOKE_SEED_PASSWORD"]}))
             self._check(isinstance(auth.get("expires_in"), int) and bool(auth.get("access_token")), "token")
             self._token = auth["access_token"]
@@ -226,6 +226,8 @@ class LiveProject:
         draft = {k: preview[k] for k in ("draft_id", "source_fingerprint")}
         result = self._post(path + "/layout-commit", {**payload, **draft}, status=201, timeout=600)
         self._check(result["source_spec_id"] == source, "wrong_source")
+        if result.get("run_error") == "Reference price rows changed since the source run":
+            raise ParityError(self.stage, "price_reference_changed")
         self._check(result["run_status"] == "completed" and result.get("design_run_id"), "incomplete_run")
         spec, run = str(UUID(result["spec_id"])), str(UUID(result["design_run_id"]))
         self.stage = "layout_promotion"
