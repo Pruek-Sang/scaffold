@@ -1,8 +1,8 @@
 """WEB172-04: inspect actual PDF text, wall vectors, leaders and physical scale."""
 
 import os
-import re
 from collections import Counter
+from dataclasses import replace
 from pathlib import Path
 from uuid import NAMESPACE_URL, uuid5
 
@@ -190,7 +190,7 @@ async def test_muji_room_dimensions_clear_wall_faces_badges_and_captions():
 
 
 @pytest.mark.asyncio
-async def test_room_dimension_requires_its_own_edge_even_when_all_numbers_remain():
+async def test_room_dimension_requires_its_own_edge_even_when_all_numbers_remain(monkeypatch):
     floor = _floor(1, canonical_muji_spans(10.35, 10.35, 3.3, 5.8), muji=True)
     source = _source([floor])
     result = await FloorPlanPDFGenerator().generate(source)
@@ -198,21 +198,29 @@ async def test_room_dimension_requires_its_own_edge_even_when_all_numbers_remain
     check_floor_pdf(result.content, source)
     with pymupdf.open(stream=result.content, filetype="pdf") as pdf:
         page = pdf[0]
-        witnesses = [path for path in page.get_drawings() if path.get("width") == pytest.approx(0.32)]
+        witnesses = [
+            path for path in page.get_drawings()
+            if path.get("width") == pytest.approx(0.32)
+            and path.get("color") == pytest.approx((0.24, 0.32, 0.40), abs=0.001)
+        ]
         assert len(witnesses) == 2 * len(floor.rooms)
-        # Shift one leader origin without deleting or moving any number.
-        page.clean_contents()
-        stream, = page.get_contents()
-        content = pdf.xref_stream(stream)
-        damaged, count = re.subn(
-            rb"(?<![0-9])(0?\.32\s+w\b.*?)([\d.]+)(\s+[\d.]+\s+m\b)",
-            lambda hit: hit[1] + str(float(hit[2]) + 5).encode() + hit[3],
-            content, count=1, flags=re.DOTALL,
-        )
-        assert count == 1
-        pdf.update_stream(stream, damaged)
-        errors = verify_pdf_overall_dimensions(pdf.tobytes(), maps, ["1"], models)
-        assert any("PDF room dimension" in error and "missing" in error for error in errors)
+        numbers = _dimensions(page, floor)
+
+    # Corrupt one origin before printing, leaving the label and other lines intact.
+    layout = FloorPlanPDFGenerator._room_dimensions
+
+    def shifted(*args, **kwargs):
+        dimensions = layout(*args, **kwargs)
+        x, y = dimensions[0].measured_edge
+        dimensions[0] = replace(dimensions[0], measured_edge=(x + 5, y))
+        return dimensions
+
+    monkeypatch.setattr(FloorPlanPDFGenerator, "_room_dimensions", staticmethod(shifted))
+    damaged = await FloorPlanPDFGenerator().generate(source)
+    with pymupdf.open(stream=damaged.content, filetype="pdf") as pdf:
+        assert _dimensions(pdf[0], floor) == numbers
+    errors = verify_pdf_overall_dimensions(damaged.content, maps, ["1"], models)
+    assert any("PDF room dimension" in error and "missing" in error for error in errors)
 
 
 @pytest.mark.asyncio
