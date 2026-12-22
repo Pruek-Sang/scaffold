@@ -4,7 +4,7 @@
 
 **ปิดเพิ่ม #154, #153, #150, #152 และ #158** รวม #151 ที่ปิดก่อนหน้า ครบ 6/6 ในคิวนี้ [PR #164](https://github.com/Pruek-Sang/scaffold/pull/164) รวมเข้า main แล้ว [Full + ROUND 50887852382](https://github.com/Pruek-Sang/scaffold/actions/runs/50887852382) attempt 1 ที่ [b768876f](https://github.com/Pruek-Sang/scaffold/commit/b768876f687fa7fbfe7a5db0c7f6f308adae5337) ผ่าน Fast 589, Full 2,146, ROUND 45 ครบสี่กลุ่ม ไม่พบ regression ใหม่
 
-**PRELIMINARY / NOT FOR CONSTRUCTION** ปิดเฉพาะซอฟต์แวร์สำหรับแบบเบื้องต้น ผลตรวจเข้มยัง HOLD ทั้งราคาโครงการ แหล่งอ้างอิงงานหลังคา พิกัดรับน้ำและการอนุมัติแบบ ดู [หลักฐานแยกใบ](https://github.com/Pruek-Sang/scaffold/blob/main/src/docs/outputs/ACTIVE_RELAY_BOARD.md#pr157) ยังไม่มีการรับรองโดยวิศวกรหรืออนุมัติก่อสร้าง สถานะหลังปิดงานดู[ผล Deploy และการตรวจจริง](https://github.com/Pruek-Sang/scaffold/blob/main/src/docs/outputs/ACTIVE_RELAY_BOARD.md#live164)
+**PRELIMINARY / NOT FOR CONSTRUCTION** ปิดเฉพาะซอฟต์แวร์สำหรับแบบเบื้องต้น ผลตรวจเข้มยัง HOLD ทั้งราคาโครงการ แหล่งอ้างอิงงานหลังคา พิกัดรับน้ำและการอนุมัติแบบ ดู [หลักฐานแยกใบ](https://github.com/Pruek-Sang/scaffold/blob/main/src/docs/outputs/ACTIVE_RELAY_BOARD.md#pr157) ยังไม่มีการรับรองโดยวิศวกรหรืออนุมัติก่อสร้าง เริ่มงานที่ main โค้ด 8bc099d8 ปล่อยแล้ว Live 64 ผ่าน เทียบระบบจริงยังไม่ผ่าน ตรวจฐานข้อมูลก่อนทำซ้ำ ดู[ผล Deploy และการตรวจจริง](https://github.com/Pruek-Sang/scaffold/blob/main/src/docs/outputs/ACTIVE_RELAY_BOARD.md#live164)
 
 ### ขอบเขตที่ตรวจและข้อจำกัด
 
@@ -41,7 +41,7 @@
 
 - [push 50877604854](https://github.com/Pruek-Sang/scaffold/actions/runs/50877604854) ที่ 871443c2a4e733f823ebac1ffd1a986ef7141c2a และ [PR 50877612232](https://github.com/Pruek-Sang/scaffold/actions/runs/50877612232) ที่ merge ref a22df58353bcf99a0b8a5d90abf11ac2a39e85d9 จากนั้น [main 50887830456](https://github.com/Pruek-Sang/scaffold/actions/runs/50887830456) และ Full ใช้ tree `7813fc9537ad200ea2ea1795306f320e7bb3ab9b` ชุดเดียวกับ merge ref
 - [RED เอกสาร 50871212430](https://github.com/Pruek-Sang/scaffold/actions/runs/50871212430) และ [GREEN เอกสาร 50872038791](https://github.com/Pruek-Sang/scaffold/actions/runs/50872038791) เฉพาะ backend จับข้อความกำลังปั๊มเดิมได้ [RED ท่อ 50876792118](https://github.com/Pruek-Sang/scaffold/actions/runs/50876792118) จับผิด 35 จาก 40 กรณี อีก 5 ผ่านตามเดิม รอบรวมผ่าน 40/40 รวมการตรวจค่า 1:0 และท่อเฉียดแนวดิ่ง
-- source_sha256 `b12b912e49c75a6925a85598c1bb23b805356cef6f45ac500cdb7559b0f68363` ผลในใบรับแยกทั้งห้าใบครอบคลุมซอฟต์แวร์ ดู [หน้าเปิดงานในเครื่อง](S:/SCAFFOLD-Tools/PR157_CODEX_20261221_a46e6a42/50887852382/START.html), [ตารางหลักฐาน](S:/SCAFFOLD-Tools/PR157_CODEX_20261221_a46e6a42/50887852382/REVIEW.md) และ [ผลดิบแยกตาม Run](S:/SCAFFOLD-Tools/PR157_CODEX_20261221_a46e6a42/50887852382/strict-findings.csv)
+- source_sha256 `b12b912e49c75a6925a85598c1bb23b805356cef6f45ac500cdb7559b0f68363` ผลในใบรับแยกทั้งห้าใบครอบคลุมซอฟต์แวร์ ดู [ดัชนีหลักฐานส่วนตัว](https://github.com/Pruek-Sang/scaffold-evidence/blob/main/ARCHIVE.md), [ตารางหลักฐาน](S:/SCAFFOLD-Tools/PR157_CODEX_20261221_a46e6a42/50887852382/REVIEW.md) และ [ผลดิบแยกตาม Run](S:/SCAFFOLD-Tools/PR157_CODEX_20261221_a46e6a42/50887852382/strict-findings.csv)
 - การตรวจเข้มยังมี BOQ-CONC 12 ชุด, drainage 12 ชุด, DRAWINGS 8 ชุด และ promotion/GATE_INCOMPLETE 8 ชุด สาเหตุเกี่ยวกับการยืนยันราคา ข้อมูลรับน้ำ แหล่งอ้างอิงหลังคาและการเลื่อนสถานะแบบ ห้ามลบตัวเตือนหรือใช้ผลซอฟต์แวร์อนุมัติติดตั้ง
 
 ## ประวัติบน main · 2026-12-21 ICT · #159, #162, #163

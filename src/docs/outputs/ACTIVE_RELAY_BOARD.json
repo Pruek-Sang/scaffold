@@ -1,6 +1,6 @@
 {
   "schema": "scaffold.multi_agent_relay_board/2",
-  "updated_at_ict": "2026-12-22T06:06:38+07:00",
+  "updated_at_ict": "2026-12-22T10:03:21+07:00",
   "regression_checks": {
     "provider": "GitHub Actions",
     "fast": "all_main_PRs_and_nonmirror_pushes_except_scoped_workers",
@@ -1749,7 +1749,7 @@
     }
   ],
   "owner_handoff": {
-    "updated_at_ict": "2026-12-22T06:06:38+07:00",
+    "updated_at_ict": "2026-12-22T10:03:21+07:00",
     "developer_assignment": {
       "owner": "Codex",
       "pr": 164,
@@ -5189,9 +5189,10 @@
     "live": true,
     "probe": false,
     "release_checkpoint": {
-      "as_of_ict": "2026-12-22T06:06:38+07:00",
+      "as_of_ict": "2026-12-22T10:03:21+07:00",
       "owner": "Codex",
-      "main_at_check": "94b519f38837291fd41cc1901177210990c5bc8a",
+      "primary_branch": "main",
+      "main_at_check": "8bc099d8f643cf565147603ef5cff8897d7ccda6",
       "closed_in_batch": [
         154,
         153,
@@ -5218,49 +5219,68 @@
         141,
         142
       ],
+      "evidence": "https://github.com/Pruek-Sang/scaffold-evidence",
       "deploy": {
-        "id": 50899994125,
-        "sha": "fee72c3e313d734170b371cf939c8610356cd435",
+        "id": 50943206719,
+        "sha": "8bc099d8f643cf565147603ef5cff8897d7ccda6",
+        "attempt": 1,
         "status": "success",
+        "fast": 591,
+        "full": 2146,
+        "round": 45,
         "api": 6,
         "document_isolation": 51,
         "browser": 7
       },
+      "predeploy": {
+        "reference": 50887852382,
+        "cases": 12,
+        "totals_equal": 12,
+        "circuits": 198,
+        "images_exact": 195,
+        "images_total": 210,
+        "drawings_fail": 84
+      },
       "extended_live": {
-        "id": 50912493872,
+        "id": 50954937957,
         "status": "failure",
-        "complete_versions": [
-          "muji-left-v1"
+        "available": [
+          "hip-left-v1",
+          "hip-right-v1"
         ],
-        "document_signatures_equal": 23,
-        "documents": 31,
-        "images_exact": 0,
-        "images": 17,
-        "delta_thb": 4072.86,
-        "archived": 3
+        "cases_total": 12,
+        "documents_available": 52,
+        "extract_matches": 4,
+        "images_available": 0,
+        "delta_thb": [
+          -77483.43,
+          -75109.47
+        ],
+        "pending_archive": [
+          "hip-left",
+          "hip-right"
+        ],
+        "blocker": "DB_NETWORK_TRANSFER_QUOTA"
       },
       "panel": {
         "pr": 168,
-        "head": "df6bcf6c31c3ea9786b84a97181adc27f546dbbb",
         "red": 50914995426,
-        "push": 50915239950,
-        "pr_check": 50915279205,
-        "fast_pass": 591
+        "push": 50922889691,
+        "pr_check": 50922902197
       },
       "sld": {
         "pr": 167,
-        "head": "126f5e66d1d7c28c5165fb0ea239374d71356bc8",
-        "push": 50919727213,
-        "pr_check": 50919737549,
-        "backend": "success",
-        "pdf_visual": "in_progress"
+        "followup": 169,
+        "head": "8498b9726f4039aa719432af6303eca6ad90b715",
+        "push": 50935536664,
+        "pr_check": 50935555718,
+        "pdf_visual": "12_predeploy_2_live"
       },
       "next": [
-        "finish_both_checks",
-        "merge_verified_heads",
-        "main_full_round_deploy",
-        "live_3_levels",
-        "compare_all_versions"
+        "verify_db_availability",
+        "archive_only_two_test_projects",
+        "reconcile_inputs_prices",
+        "repeat_authorized_parity_when_ready"
       ],
       "strict": "HOLD",
       "construction_approved": false

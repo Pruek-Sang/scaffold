@@ -5,7 +5,30 @@
 
 <a id="live164"></a>
 
-## สถานะล่าสุด · 22 ธ.ค. 2569 เวลา 06:06 ICT
+## รุ่นใช้งานและจุดเริ่มงาน · 22 ธ.ค. 2569 ICT
+
+ทำงานต่อบน **main** ที่ `S:\Linux_Work\scaffold_151_main_20261221` เปิดด้วย `S:\SCAFFOLD - main.lnk` โฟลเดอร์เดิมในบันทึกด้านล่างเป็นประวัติ บางชุดย้ายออกจากเครื่องแล้ว ใช้ [ดัชนีผลทดสอบส่วนตัว](https://github.com/Pruek-Sang/scaffold-evidence/blob/main/ARCHIVE.md) ตามเลข Actions และ SHA-256 ห้ามใช้ไฟล์ .fetched เก่าเป็นหลักฐานว่าผลดาวน์โหลดครบ
+
+**ปิดงานซอฟต์แวร์ #164 ครบ 5/5 ใบ** #154 #153 #150 #152 #158 รวม #151 ก่อนหน้าเป็น 6/6 ส่วนอีก 17 ใบนอกคิวนี้ยังเปิด #42–48 #131–135 #138–142
+
+| รายการ | หลักฐาน |
+|---|---|
+| [Full เดิม 50887852382](https://github.com/Pruek-Sang/scaffold/actions/runs/50887852382) | 12 รุ่น Fast 589 · Full 2,146 · ROUND 45 |
+| [#167](https://github.com/Pruek-Sang/scaffold/pull/167) และ [#169](https://github.com/Pruek-Sang/scaffold/pull/169) | SLD สำหรับงานที่สร้างใหม่ทุกโครงการ ตัวหนังสือและช่องตามข้อมูลจริง แถวบนต่อแถวล่างและต่อหน้าได้ตามความกว้างชื่อโหลด แก้สองกรณีที่ [รอบ 50932579670](https://github.com/Pruek-Sang/scaffold/actions/runs/50932579670) หยุดก่อนปล่อย รวมการตรวจตู้ 28 วงจรและตาราง 19 วงจรใน Fast |
+| [#168](https://github.com/Pruek-Sang/scaffold/pull/168) | บันทึกฐานคำนวณหลังเลือกตู้และรักษาสถานะเลือกอัตโนมัติข้ามรุ่น ตอนนี้ HIP สองฝั่งส่งออก V1 ได้ การเลื่อนรุ่นยังขาดหลักฐาน |
+| [Deploy 50943206719](https://github.com/Pruek-Sang/scaffold/actions/runs/50943206719) รุ่น 8bc099d8 | ผ่าน Fast 591 · Full 2,146 · ROUND 45 · Live API 6 เอกสารและแยกสิทธิ์ 51 เบราว์เซอร์ 7 รวม 64 รายการ ทั้งสามบริการรับ traffic 100% ณ เวลาตรวจ |
+| [ตรวจแบบก่อนปล่อย](https://github.com/Pruek-Sang/scaffold-evidence/tree/main/review-50943206719) | งบรวม VAT ตรง 12/12 รุ่น เบรกเกอร์สอดคล้องกัน 198 วงจร ภาพตรงทุกไบต์ 195/210 ภาพ อีก 15 ภาพต่างบางพิกเซล แฮชไฟล์เอกสาร 360 ไฟล์ต่างจากรอบเดิมทั้งหมด มีการเปลี่ยนรหัส วันที่ และรูปแบบ SLD |
+| [เทียบระบบจริง 50954937957](https://github.com/Pruek-Sang/scaffold/actions/runs/50954937957) | **ไม่ผ่าน** ตรวจส่งออก HIP V1 ได้ 2/12 รุ่น เทียบชุดส่งออกตามลายเซ็นตรง 21/31 ต่อรุ่น เนื้อหาตรงตามเกณฑ์แยก 4/52 ไฟล์ที่ดึงได้ ไม่มีภาพระบบจริงสำหรับเทียบ MUJI เข้าระบบไม่ได้ พบข้อจำกัดโควตารับส่งข้อมูลฐานข้อมูลและ HTTP 500 |
+| [งบและ SLD ที่ได้จากระบบจริง](https://github.com/Pruek-Sang/scaffold-evidence/tree/main/live-50954937957) | HIP ซ้ายลด 77,483.43 บาท ขวาลด 75,109.47 บาท เทียบชุดเดิม แถวราคาเพิ่มจาก 79 เป็น 90 ต่อรุ่น ข้อมูลท่อ แสงสว่างและไฟฟ้าต่างด้วย คงข้อมูลต้นทางไว้เพื่อตรวจสอบ |
+
+**งานต่อเมื่อฐานข้อมูลกลับมา** Codex ตรวจความพร้อมก่อนทำ Live เก็บโครงการทดสอบ HIP เฉพาะสองรายการที่ archive_project ล้มเหลว อ้าง project ใน report ของ 50954937957 บนที่เก็บส่วนตัว ตรวจข้อมูลตู้ รุ่นบัญชีราคา และผังต้นทางก่อนเทียบซ้ำ 4 กรณี × 3 รุ่น ตรวจผลต่างกับชุดเก่า ห้ามเปลี่ยนราคาเพื่อให้ยอดตรงหรือผ่านการเลื่อนรุ่นข้ามสิทธิ์ Claude ใช้ชุด AFTERNOON_164 ที่แยกไว้ AGY ไม่มีงานแก้ซ้ำ ห้ามลบโฟลเดอร์งานค้างหรือข้อมูลที่เก็บไว้สำหรับกู้คืน
+
+**PRELIMINARY / NOT FOR CONSTRUCTION** ผลตรวจเข้มยัง HOLD แหล่งแบบเปิด 84 รายการใน 12 รุ่น ราคาและการรับรองทางวิศวกรรมยังไม่ครบ
+
+<details><summary>ประวัติก่อนปล่อยรอบล่าสุด</summary>
+
+
+## สถานะเดิม · 22 ธ.ค. 2569 เวลา 06:06 ICT
 
 **ปิดครบ 5/5 ใบในรอบ #164** รวม #151 ที่ปิดก่อนหน้าเป็น 6/6 สำหรับแบบเบื้องต้น ตรวจ GitHub ทั้งคลังยังเปิดอีก 17 ใบนอกชุดนี้ (#42–48, #131–135, #138–142)
 
@@ -21,9 +44,12 @@
 
 **ลำดับงานต่อ** Codex ดูแลทั้งสอง PR ขนานกัน รวมเฉพาะชุดที่ตรวจผ่าน ตรวจ main แล้ว Deploy ผ่าน GitHub Actions พร้อม Full + ROUND จากนั้นตรวจ Live API เอกสารและเบราว์เซอร์ แล้วเทียบทั้ง 4 กรณี × 3 รุ่นจากระบบจริง เก็บหน้าที่ต่างและรุ่นที่ถูกระงับแยกกัน ห้ามข้ามการตรวจเพื่อเลื่อนรุ่น Claude รับชุดงานบ่ายตามตารางด้านล่าง AGY ไม่มีงานแก้ซ้ำในสอง PR นี้
 
-[ผล Deploy รอบแรกในเครื่อง](S:/SCAFFOLD-Tools/PR164_AGY_CLAUDE_20261222/CLOSEOUT/PRODUCTION_50899994125.md) · [คู่ภาพและงบระบบจริง](S:/SCAFFOLD-Tools/PR164_AGY_CLAUDE_20261222/CLOSEOUT/LIVE_50912493872.md) · [ชุดอ้างอิง 12 รุ่น](S:/SCAFFOLD-Tools/PR157_CODEX_20261221_a46e6a42/50887852382/START.html)
+[ผล Deploy รอบแรกในเครื่อง](S:/SCAFFOLD-Tools/PR164_AGY_CLAUDE_20261222/CLOSEOUT/PRODUCTION_50899994125.md) · [คู่ภาพและงบระบบจริง](S:/SCAFFOLD-Tools/PR164_AGY_CLAUDE_20261222/CLOSEOUT/LIVE_50912493872.md) · [ชุดอ้างอิง 12 รุ่น](https://github.com/Pruek-Sang/scaffold-evidence/blob/main/ARCHIVE.md)
 
 **PRELIMINARY / NOT FOR CONSTRUCTION** ยังไม่มีการรับรองโดยวิศวกรหรืออนุมัติก่อสร้าง
+
+
+</details>
 
 <a id="pr157"></a>
 
@@ -31,7 +57,7 @@
 
 **ปิดเพิ่ม #154, #153, #150, #152 และ #158** รวม #151 ที่ปิดก่อนหน้า ครบ 6/6 ในคิวนี้ [PR #164](https://github.com/Pruek-Sang/scaffold/pull/164) รวมเข้า main แล้ว [Full + ROUND 50887852382](https://github.com/Pruek-Sang/scaffold/actions/runs/50887852382) attempt 1 ที่ [b768876f](https://github.com/Pruek-Sang/scaffold/commit/b768876f687fa7fbfe7a5db0c7f6f308adae5337) ผ่าน Fast 589, Full 2,146, ROUND 45 ครบสี่กลุ่ม ไม่พบ regression ใหม่
 
-**PRELIMINARY / NOT FOR CONSTRUCTION** ปิดเฉพาะซอฟต์แวร์สำหรับแบบเบื้องต้น ผลตรวจเข้มยัง HOLD ทั้งราคาโครงการ แหล่งอ้างอิงงานหลังคา พิกัดรับน้ำและการอนุมัติแบบ ดู [หลักฐานแยกใบ](https://github.com/Pruek-Sang/scaffold/blob/main/src/docs/outputs/ACTIVE_RELAY_BOARD.md#pr157) ยังไม่มีการรับรองโดยวิศวกรหรืออนุมัติก่อสร้าง สถานะหลังปิดงานดู[ผล Deploy และการตรวจจริง](https://github.com/Pruek-Sang/scaffold/blob/main/src/docs/outputs/ACTIVE_RELAY_BOARD.md#live164)
+**PRELIMINARY / NOT FOR CONSTRUCTION** ปิดเฉพาะซอฟต์แวร์สำหรับแบบเบื้องต้น ผลตรวจเข้มยัง HOLD ทั้งราคาโครงการ แหล่งอ้างอิงงานหลังคา พิกัดรับน้ำและการอนุมัติแบบ ดู [หลักฐานแยกใบ](https://github.com/Pruek-Sang/scaffold/blob/main/src/docs/outputs/ACTIVE_RELAY_BOARD.md#pr157) ยังไม่มีการรับรองโดยวิศวกรหรืออนุมัติก่อสร้าง เริ่มงานที่ main โค้ด 8bc099d8 ปล่อยแล้ว Live 64 ผ่าน เทียบระบบจริงยังไม่ผ่าน ตรวจฐานข้อมูลก่อนทำซ้ำ ดู[ผล Deploy และการตรวจจริง](https://github.com/Pruek-Sang/scaffold/blob/main/src/docs/outputs/ACTIVE_RELAY_BOARD.md#live164)
 
 <a id="parallel"></a>
 
@@ -95,7 +121,7 @@
 
 - [push 50877604854](https://github.com/Pruek-Sang/scaffold/actions/runs/50877604854) ที่ 871443c2a4e733f823ebac1ffd1a986ef7141c2a และ [PR 50877612232](https://github.com/Pruek-Sang/scaffold/actions/runs/50877612232) ที่ merge ref a22df58353bcf99a0b8a5d90abf11ac2a39e85d9 จากนั้น [main 50887830456](https://github.com/Pruek-Sang/scaffold/actions/runs/50887830456) และ Full ใช้ tree `7813fc9537ad200ea2ea1795306f320e7bb3ab9b` ชุดเดียวกับ merge ref
 - [RED เอกสาร 50871212430](https://github.com/Pruek-Sang/scaffold/actions/runs/50871212430) และ [GREEN เอกสาร 50872038791](https://github.com/Pruek-Sang/scaffold/actions/runs/50872038791) เฉพาะ backend จับข้อความกำลังปั๊มเดิมได้ [RED ท่อ 50876792118](https://github.com/Pruek-Sang/scaffold/actions/runs/50876792118) จับผิด 35 จาก 40 กรณี อีก 5 ผ่านตามเดิม รอบรวมผ่าน 40/40 รวมการตรวจค่า 1:0 และท่อเฉียดแนวดิ่ง
-- source_sha256 `b12b912e49c75a6925a85598c1bb23b805356cef6f45ac500cdb7559b0f68363` ผลในใบรับแยกทั้งห้าใบครอบคลุมซอฟต์แวร์ ดู [หน้าเปิดงานในเครื่อง](S:/SCAFFOLD-Tools/PR157_CODEX_20261221_a46e6a42/50887852382/START.html), [ตารางหลักฐาน](S:/SCAFFOLD-Tools/PR157_CODEX_20261221_a46e6a42/50887852382/REVIEW.md) และ [ผลดิบแยกตาม Run](S:/SCAFFOLD-Tools/PR157_CODEX_20261221_a46e6a42/50887852382/strict-findings.csv)
+- source_sha256 `b12b912e49c75a6925a85598c1bb23b805356cef6f45ac500cdb7559b0f68363` ผลในใบรับแยกทั้งห้าใบครอบคลุมซอฟต์แวร์ ดู [ดัชนีหลักฐานส่วนตัว](https://github.com/Pruek-Sang/scaffold-evidence/blob/main/ARCHIVE.md), [ตารางหลักฐาน](S:/SCAFFOLD-Tools/PR157_CODEX_20261221_a46e6a42/50887852382/REVIEW.md) และ [ผลดิบแยกตาม Run](S:/SCAFFOLD-Tools/PR157_CODEX_20261221_a46e6a42/50887852382/strict-findings.csv)
 - การตรวจเข้มยังมี BOQ-CONC 12 ชุด, drainage 12 ชุด, DRAWINGS 8 ชุด และ promotion/GATE_INCOMPLETE 8 ชุด สาเหตุเกี่ยวกับการยืนยันราคา ข้อมูลรับน้ำ แหล่งอ้างอิงหลังคาและการเลื่อนสถานะแบบ ห้ามลบตัวเตือนหรือใช้ผลซอฟต์แวร์อนุมัติติดตั้ง
 
 ### ประวัติการแก้ก่อนรวม #164 · เก็บที่มาและราคาฐานเดิม
