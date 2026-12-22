@@ -228,6 +228,18 @@ def test_lapin_3d_ifc4_and_intent_determinism_and_coordinate_parity() -> None:
     assert intent["counts"]["pedestals"] == len(scene["pedestals"])
     assert intent["counts"]["commands_total"] > 20
 
+    from datetime import datetime, timedelta, timezone
+
+    source_time = datetime(2026, 12, 23, 1, 53, 34, tzinfo=timezone(timedelta(hours=7)))
+    frozen = render_ifc4_step(scene, source_time=source_time)
+    assert "'2026-12-22T18:53:34+00:00'" in frozen
+    assert f".NOCHANGE.,$,$,$,{int(source_time.timestamp())})" in frozen
+    assert frozen == render_ifc4_step(scene, source_time=datetime(2026, 12, 22, 18, 53, 34))
+    assert frozen != render_ifc4_step(scene, source_time=source_time + timedelta(seconds=1))
+    with zipfile.ZipFile(io.BytesIO(build_lapin_package_zip(scene, source_time=source_time))) as timed:
+        assert timed.read("BIM-MODEL.ifc") == frozen.encode()
+        assert all(member.date_time == (2026, 12, 22, 18, 53, 34) for member in timed.infolist())
+
     zip_bytes = build_lapin_package_zip(scene)
     assert zip_bytes == build_lapin_package_zip(scene)
     with zipfile.ZipFile(io.BytesIO(zip_bytes), "r") as zf:

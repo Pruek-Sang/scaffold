@@ -32,6 +32,7 @@ from app.services.bim_lapin import (
 from app.services.bim_lapin.preview_renderer import _build_scene_mesh
 from app.services.bim_lapin.scene_compiler import coordination_layers
 from app.services.design_runs import get_calc_results_for_run
+from app.services.generators.artifact_render import design_run_source_time
 from app.services.house_source_ledger import _build_sanitary_ledger
 
 router = APIRouter(tags=["BIM Lapin 3D Bridge"])
@@ -168,7 +169,8 @@ async def download_lapin_ifc(
     current_user: User = Depends(get_current_user),
 ) -> Response:
     scene, project_code = await _build_scene_for_run(db, run)
-    ifc_bytes = render_ifc4_step(scene).encode("utf-8")
+    source_time = design_run_source_time(run.created_at, run.finished_at)
+    ifc_bytes = render_ifc4_step(scene, source_time=source_time).encode("utf-8")
     return Response(
         content=ifc_bytes,
         media_type="application/x-step",
@@ -204,7 +206,8 @@ async def download_lapin_package(
     current_user: User = Depends(get_current_user),
 ) -> Response:
     scene, project_code = await _build_scene_for_run(db, run)
-    zip_bytes = build_lapin_package_zip(scene)
+    source_time = design_run_source_time(run.created_at, run.finished_at)
+    zip_bytes = build_lapin_package_zip(scene, source_time=source_time)
     return Response(
         content=zip_bytes,
         media_type="application/zip",

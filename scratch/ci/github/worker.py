@@ -19,6 +19,8 @@ POLICY = (
 # Keep selectors static. No part of a branch or commit message becomes a test command.
 SCOPES = {
     "claude": (
+        "tests/unit/test_wave_2_3_contract_helpers.py::test_preview_accepts_partial_draft_but_never_an_empty_or_release_package",
+        "tests/unit/bim_lapin/test_bim_lapin_bridge.py::test_lapin_3d_ifc4_and_intent_determinism_and_coordinate_parity",
         "tests/unit/test_warning_register.py",
         "tests/unit/test_source_gap_evidence.py",
         "tests/unit/test_sanitary_route_design.py",

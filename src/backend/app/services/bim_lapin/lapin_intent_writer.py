@@ -13,9 +13,10 @@ import hashlib
 import io
 import json
 import zipfile
+from datetime import datetime
 from typing import Any
 
-from app.services.bim_lapin.ifc4_writer import render_ifc4_step
+from app.services.bim_lapin.ifc4_writer import ifc_source_utc, render_ifc4_step
 
 
 def build_lapin_intent_payload(scene: dict[str, Any]) -> dict[str, Any]:
@@ -309,9 +310,10 @@ def build_lapin_intent_payload(scene: dict[str, Any]) -> dict[str, Any]:
     return payload
 
 
-def build_lapin_package_zip(scene: dict[str, Any]) -> bytes:
+def build_lapin_package_zip(scene: dict[str, Any], *, source_time: datetime | None = None) -> bytes:
     """Create a deterministic ZIP bundle containing BIM-MODEL.ifc, LAPIN-INTENT.json, and README-LAPIN.md."""
-    ifc_bytes = render_ifc4_step(scene).encode("utf-8")
+    stamp = ifc_source_utc(source_time)
+    ifc_bytes = render_ifc4_step(scene, source_time=stamp).encode("utf-8")
     intent_payload = build_lapin_intent_payload(scene)
     intent_bytes = (json.dumps(intent_payload, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
 
@@ -341,7 +343,9 @@ def build_lapin_package_zip(scene: dict[str, Any]) -> bytes:
             ("LAPIN-INTENT.json", intent_bytes),
             ("README-LAPIN.md", readme_text),
         ):
-            info = zipfile.ZipInfo(fname, date_time=(2026, 12, 3, 0, 0, 0))
+            info = zipfile.ZipInfo(fname)
+            if stamp is not None and 1980 <= stamp.year <= 2107:
+                info.date_time = (stamp.year, stamp.month, stamp.day, stamp.hour, stamp.minute, stamp.second)
             info.compress_type = zipfile.ZIP_DEFLATED
             zf.writestr(info, data)
     return buf.getvalue()

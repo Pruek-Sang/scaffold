@@ -83,6 +83,7 @@ OPTIONAL_PACKAGE_DOCUMENT_CODES: dict[str, tuple[str, ...]] = {
         "A2", "A3", "A4", "A6", "A7", "A-11", "A-12", "A-24", "C4", "E3", "E4",
         "PIPE-LAYOUT", "SLD", "BOQ-ARCH", "BOQ-ELEC", "BOQ-SAN", "BOQ-CONC",
         "BOQ-DW", "LOAD-SCHEDULE", "FIXTURE-SCHEDULE", "REBAR-SCHEDULE",
+        "A-00", "C3", "PUMP-CALC", "STR-CALC", "X2", "X3", "AUTOLISP",
     ),
     "owner": ("BOQ-DW", "A2", "A3", "A4", "A6", "A7", "X3", "A-00", "A-11", "A-12", "BIM-MODEL"),
     "engineer": ("A2", "A3", "A4", "A6", "A7", "C3", "C4", "E3", "E4", "X2", "X3", "A-00", "A-11", "A-12", "A-24", "BIM-MODEL"),
@@ -331,7 +332,13 @@ async def build_project_package(
         if code not in required_codes
         and code in export_map
         and _valid_export_content(export_map[code]) is not None
-        and (not preview or export_map[code].format in {"pdf", "xlsx", "dxf", "zip", "ifc"})
+        and (not preview or (
+            export_map[code].design_run_id == design_run.id
+            and (
+                export_map[code].format == "lsp" if code == "AUTOLISP"
+                else export_map[code].format in {"pdf", "xlsx", "dxf", "zip", "ifc"}
+            )
+        ))
     )
     if preview and not optional_codes:
         raise PackageBundleError(409, "preview_empty", "Generate at least one preview document first")
@@ -508,12 +515,15 @@ async def build_project_package(
                 "construction_release": False,
                 "warning": PREVIEW_WARNING,
                 "unavailable_codes": unavailable,
+                "expected_document_count": len(OPTIONAL_PACKAGE_DOCUMENT_CODES["preview"]),
             })
             instructions = (
                 f"PRELIMINARY — {PREVIEW_WARNING}\n"
                 "FOR REVIEW AND EDITING ONLY. NOT FOR PERMIT OR CONSTRUCTION.\n\n"
                 f"โครงการ {project.code} · รอบ {design_run.id}\n"
+                f"ไฟล์พร้อมดาวน์โหลด {len(bundled_codes)}/{len(OPTIONAL_PACKAGE_DOCUMENT_CODES['preview'])} รายการ\n"
                 "ชุดนี้รวมเฉพาะไฟล์ที่สร้างเสร็จแล้วในรอบเดียวกัน อาจยังมีข้อมูลสมมติและเอกสารไม่ครบ\n"
+                "AUTOLISP.lsp เป็นสคริปต์สำหรับ CAD โปรดตรวจเนื้อหาก่อนเรียกใช้\n"
                 "เปิด PDF เพื่อดูแบบ แตกไฟล์ FLR-PLAN-DXF.zip ก่อนแก้แบบ CAD "
                 "นำเข้า IFC ในโปรแกรม BIM หรือแก้ปริมาณและราคาใน Excel ตามไฟล์ที่มี\n"
                 "ก่อนนำไปใช้งานจริง ให้ตรวจสภาพพื้นที่ ผลดิน แนวเขต ระดับท่อ และสเปกอุปกรณ์ "

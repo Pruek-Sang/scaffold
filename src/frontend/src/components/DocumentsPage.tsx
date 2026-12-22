@@ -150,8 +150,10 @@ const DocumentSession: FC<DocumentsPageProps> = ({
                 : "ดาวน์โหลดแบบตัวอย่าง (ZIP)"}
             </button>
             <p id="preview-pack-notice">
-              รวมเฉพาะไฟล์ที่พร้อมในรอบนี้ ดูแบบด้วย PDF หรือแก้ต่อด้วย CAD, IFC
-              และ Excel
+              รวมเฉพาะไฟล์ที่พร้อมในรอบนี้{" "}
+              {documents.filter((doc) => doc.status === "live").length}/
+              {documents.length} รายการ รวม PDF, Excel, CAD, IFC และ AutoLISP
+              เมื่อสร้างครบ
               <strong>ห้ามใช้ยื่นขออนุญาตก่อสร้างหรือใช้ก่อสร้าง</strong>
             </p>
           </div>

@@ -32,7 +32,7 @@ class BIMModelGenerator(BaseGenerator):
             civil_calc=civil if isinstance(civil, dict) else None,
             electrical_devices=electrical.get("coordination_devices") if isinstance(electrical, dict) else None,
         )
-        content = render_ifc4_step(scene).encode("utf-8")
+        content = render_ifc4_step(scene, source_time=input_data.design_source_time).encode("utf-8")
         return GeneratorResult(
             document_code=self.document_code(), document_name=self.document_name(),
             file_format=self.file_format(), content=content, file_size_bytes=len(content),
