@@ -36,7 +36,7 @@ class TransferMeter:
     def read(self):
         return int(self.counter.read_text().strip())
 
-    def pytest_runtest_setup(self, item):
+    def pytest_runtest_call(self, item):
         if not item.name.startswith("test_room_swap_recalculates_the_house_and_swaps_back["):
             return
         import httpx
