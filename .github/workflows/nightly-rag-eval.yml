@@ -19,6 +19,12 @@ name: RAG Golden Eval
 # Scheduled execution migrated to Google Cloud Build (ci-rag-golden-eval.yaml) + Cloud Scheduler.
 on:
   workflow_dispatch:
+    inputs:
+      confirm_production:
+        type: boolean
+        description: I intend to use the production network quota for a live check or deployment
+        required: false
+        default: false
 
 permissions:
   contents: read
@@ -33,6 +39,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
+      - name: Require explicit production network authorization
+        env:
+          CONFIRM_PRODUCTION: ${{ inputs.confirm_production }}
+        run: test "$CONFIRM_PRODUCTION" = true
       - name: Checkout repository
         uses: actions/checkout@v4
 

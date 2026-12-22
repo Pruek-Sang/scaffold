@@ -14,6 +14,11 @@ name: Live Smoke Fast
 on:
   workflow_dispatch:
     inputs:
+      confirm_production:
+        type: boolean
+        description: I intend to use the production network quota for a live check or deployment
+        required: false
+        default: false
       api_url:
         description: "Gateway URL"
         required: false
@@ -44,6 +49,10 @@ jobs:
       LIVE_FRONTEND_URL: ${{ inputs.frontend_url || vars.SCAFFOLD_WEB_PORTAL_URL || 'https://scaffold-web-portal-rc5mtgajza-as.a.run.app' }}
       LIVE_RAG_URL: ${{ inputs.rag_url || vars.SCAFFOLD_RAG_URL || 'https://scaffold-rag-rc5mtgajza-as.a.run.app' }}
     steps:
+      - name: Require explicit production network authorization
+        env:
+          CONFIRM_PRODUCTION: ${{ inputs.confirm_production }}
+        run: test "$CONFIRM_PRODUCTION" = true
       - name: Diagnose runner and resolved URLs
         shell: bash
         run: |

@@ -117,14 +117,38 @@ async def check_run_outputs(client, headers, config, session, project, run, case
     files, metadata = {}, {}
     keep = os.getenv("GITHUB_ACTIONS") == "true" and os.getenv("RF05_VIEWER_EVIDENCE") == "1"
     directory = Path(config.getoption("xmlpath")).resolve().parent if keep else None
+    issued = None
+    if os.getenv("SCAFFOLD_TEST_BATCH") == "1":
+        from scratch.ci.github.export_batch import issued_exports
+
+        async def listed(path):
+            return (await get(path)).json()
+
+        async def issue(path):
+            response = await client.post("/api/v1" + path, headers=headers)
+            assert response.status_code == 202
+            return response.json()
+
+        records = await issued_exports(run_id, available, get=listed, start=issue)
+        # Refresh before binding IDs and metadata. Keep the exact verified rows alive for MEP parity.
+        session.expire_all()
+        issued = await _load_export_map(session, UUID(run_id))
+
     for code in sorted(available, key=lambda value: value == "A-00"):
-        response = await client.post(f"/api/v1/design-runs/{run_id}/exports/{code}", headers=headers)
-        if response.status_code != 200:
-            ledger[code] = {"status": "NOT PRODUCED", "detail": response.text[:700]}
-            continue
-        record = response.json()
+        if issued is not None:
+            record = records[code]
+            assert str(issued[code].id) == record["id"]
+            metadata[code] = issued[code].export_metadata
+            assert metadata[code]["batch_id"] == record["batch_id"]
+        else:
+            response = await client.post(f"/api/v1/design-runs/{run_id}/exports/{code}", headers=headers)
+            if response.status_code != 200:
+                ledger[code] = {"status": "NOT PRODUCED", "detail": response.text[:700]}
+                continue
+            record = response.json()
+            metadata[code] = record["metadata"]
         files[code] = (await get(f"/exports/{record['id']}/download")).content
-        metadata[code] = record["metadata"]
+        assert len(files[code]) == record["file_size_bytes"]
         if directory:
             with (directory / f"document-{case}-{code}.{record['file_format']}").open("xb") as out:
                 out.write(files[code])
@@ -1647,8 +1671,10 @@ async def check_run_outputs(client, headers, config, session, project, run, case
 
         check("ROOF-PURLIN", roof_purlin_matches)
 
-    session.expire_all()
-    exports = await _load_export_map(session, UUID(run_id))
+    if issued is None:
+        session.expire_all()
+        issued = await _load_export_map(session, UUID(run_id), codes={"SLD", "LOAD-SCHEDULE", "PIPE-LAYOUT"})
+    exports = issued
 
     def mep_documents():
         parity = build_document_parity(exports)

@@ -1,8 +1,8 @@
-"""Wave 1D Live Smoke Tests - CI, RAG, Export, NLP against Neon.
+"""Wave 1D smoke tests - CI, RAG, Export, NLP against isolated PostgreSQL.
 
 Run:  set RUN_WAVE1D=1 && py -3 -m pytest src/backend/tests/live/test_wave1d_smoke.py -v
 
-These tests connect directly to the Neon database to verify:
+These tests connect directly to a seeded loopback database to verify:
 1. Schema integrity (migrations applied, tables exist)
 2. Default values count and key samples
 3. RAG corpus readiness (pgvector, chunks, sources)
@@ -19,16 +19,14 @@ import sys
 import pytest
 import pytest_asyncio
 
+from tests.helpers.isolated_database import pin_database, postgres_dsn
+
 # Ensure project root is importable
 _PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
 if _PROJECT_ROOT not in sys.path:
     sys.path.insert(0, _PROJECT_ROOT)
 
 RUN_WAVE1D = os.getenv("RUN_WAVE1D") == "1"
-DATABASE_URL = os.environ.get(
-    "DATABASE_URL",
-    "postgresql://postgres:postgres@localhost:5432/scaffold_ci",
-)
 
 pytestmark = pytest.mark.skipif(not RUN_WAVE1D, reason="Set RUN_WAVE1D=1 to run Wave 1D smoke tests.")
 
@@ -51,15 +49,13 @@ def event_loop():
 @pytest_asyncio.fixture
 async def conn():
     import asyncpg
-    import ssl
 
-    ssl_ctx = ssl.create_default_context()
-    ssl_ctx.check_hostname = False
-    ssl_ctx.verify_mode = ssl.CERT_NONE
-
-    c = await asyncpg.connect(DATABASE_URL, ssl=ssl_ctx)
-    yield c
-    await c.close()
+    dsn = postgres_dsn(pin_database(os.environ))
+    c = await asyncpg.connect(dsn)
+    try:
+        yield c
+    finally:
+        await c.close()
 
 
 # ─── 1. Schema Integrity ─────────────────────────────────────────────────

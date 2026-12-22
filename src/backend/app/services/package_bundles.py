@@ -7,8 +7,9 @@ import uuid
 from dataclasses import dataclass
 from zipfile import ZIP_DEFLATED, ZipFile
 
-from sqlalchemy import select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import load_only
 
 from app.models.bim_core import Floor, Project, ProjectSpec, Room
 from app.models.drawing_export import Export
@@ -289,7 +290,9 @@ async def build_project_package(
         )
 
     project = await _get_project_or_error(db, project_id)
-    design_run = await _get_latest_design_run_or_error(db, project_id)
+    design_run = await _get_latest_design_run_or_error(
+        db, project_id, include_snapshot=normalized_audience == "contractor",
+    )
 
     if normalized_audience == "contractor":
         try:
@@ -317,7 +320,10 @@ async def build_project_package(
             )
 
     required_codes = PACKAGE_DOCUMENT_CODES[normalized_audience]
-    export_map = await _load_export_map(db, design_run.id)
+    export_map = await _load_export_map(
+        db, design_run.id,
+        codes=set(required_codes + OPTIONAL_PACKAGE_DOCUMENT_CODES.get(normalized_audience, ())),
+    )
     preview = normalized_audience == "preview"
     optional_codes = tuple(
         code
@@ -568,15 +574,17 @@ async def list_project_schedule(
 ) -> dict[str, object]:
     project = await _get_project_or_error(db, project_id)
     design_run = await _get_latest_design_run_or_none(db, project_id)
-    export_map = await _load_export_map(db, design_run.id) if design_run else {}
+    export_map = await _load_export_index(db, design_run.id) if design_run else {}
 
     floors_result = await db.execute(
-        select(Floor).where(Floor.project_id == project_id).order_by(Floor.floor_number)
+        select(Floor).options(load_only(Floor.id, Floor.name, Floor.floor_number, raiseload=True))
+        .where(Floor.project_id == project_id).order_by(Floor.floor_number)
     )
     floors = {floor.id: floor for floor in floors_result.scalars().all()}
 
     rooms_result = await db.execute(
-        select(Room).where(Room.project_id == project_id).order_by(Room.sort_order)
+        select(Room).options(load_only(Room.id, Room.floor_id, Room.name, raiseload=True))
+        .where(Room.project_id == project_id).order_by(Room.sort_order)
     )
     rows: list[dict[str, object]] = []
     for room in rooms_result.scalars().all():
@@ -612,11 +620,13 @@ async def list_project_schedule(
 
 
 def get_export_document_code(export: Export) -> str:
-    metadata = export.export_metadata or {}
-    value = metadata.get("document_code")
+    return _document_code((export.export_metadata or {}).get("document_code"), export.file_path)
+
+
+def _document_code(value: object, file_path: str) -> str:
     if isinstance(value, str) and value:
         return value
-    return (export.file_path.rsplit("/", 1)[-1].split(".", 1)[0]).upper()
+    return (file_path.rsplit("/", 1)[-1].split(".", 1)[0]).upper()
 
 
 def _valid_export_content(export: Export) -> bytes | None:
@@ -642,9 +652,11 @@ async def _get_project_or_error(db: AsyncSession, project_id: uuid.UUID) -> Proj
 async def _get_latest_design_run_or_none(
     db: AsyncSession,
     project_id: uuid.UUID,
+    *,
+    include_snapshot: bool = False,
 ) -> DesignRun | None:
     spec_result = await db.execute(
-        select(ProjectSpec)
+        select(ProjectSpec).options(load_only(ProjectSpec.id, raiseload=True))
         .where(ProjectSpec.project_id == project_id)
         .where(ProjectSpec.is_latest.is_(True))
         .order_by(ProjectSpec.version.desc())
@@ -654,8 +666,13 @@ async def _get_latest_design_run_or_none(
     if latest_spec is None:
         return None
 
+    fields = (DesignRun.id, DesignRun.created_at, DesignRun.finished_at)
+    projection = (
+        load_only(*fields, DesignRun.input_snapshot, raiseload=True)
+        if include_snapshot else load_only(*fields, raiseload=True)
+    )
     result = await db.execute(
-        select(DesignRun)
+        select(DesignRun).options(projection)
         .where(DesignRun.project_id == project_id)
         .where(DesignRun.spec_id == latest_spec.id)
         .where(DesignRun.status == "completed")
@@ -668,8 +685,10 @@ async def _get_latest_design_run_or_none(
 async def _get_latest_design_run_or_error(
     db: AsyncSession,
     project_id: uuid.UUID,
+    *,
+    include_snapshot: bool = True,
 ) -> DesignRun:
-    design_run = await _get_latest_design_run_or_none(db, project_id)
+    design_run = await _get_latest_design_run_or_none(db, project_id, include_snapshot=include_snapshot)
     if design_run is None:
         raise PackageBundleError(
             409,
@@ -680,19 +699,55 @@ async def _get_latest_design_run_or_error(
     return design_run
 
 
+@dataclass(frozen=True)
+class _IssuedFile:
+    id: uuid.UUID
+    file_path: str
+
+
+async def _load_export_index(
+    db: AsyncSession,
+    design_run_id: uuid.UUID,
+    *,
+    batch_id: uuid.UUID | None = None,
+) -> dict[str, _IssuedFile]:
+    """Newest valid file per code. Check sizes in Postgres without fetching BYTEA."""
+    size = func.octet_length(Export.content)
+    stmt = select(
+        Export.id, Export.file_path, Export.export_metadata["document_code"].label("code"),
+    ).where(
+        Export.design_run_id == design_run_id,
+        size > MIN_PACKAGE_EXPORT_CONTENT_BYTES,
+        or_(Export.file_size_bytes.is_(None), Export.file_size_bytes == size),
+    ).order_by(Export.exported_at.desc(), Export.id.desc())
+    if batch_id is not None:
+        stmt = stmt.where(Export.export_metadata["batch_id"].astext == str(batch_id))
+    issued: dict[str, _IssuedFile] = {}
+    for row in await db.execute(stmt):
+        code = _document_code(row.code, row.file_path)
+        issued.setdefault(code, _IssuedFile(row.id, row.file_path))
+    return issued
+
+
 async def _load_export_map(
     db: AsyncSession,
     design_run_id: uuid.UUID,
+    *,
+    codes: set[str] | None = None,
 ) -> dict[str, Export]:
+    """Read content for selected winners only, never for superseded exports."""
+    issued = await _load_export_index(db, design_run_id)
+    selected = {file.id: code for code, file in issued.items() if codes is None or code in codes}
+    if not selected:
+        return {}
     result = await db.execute(
         select(Export)
-        .where(Export.design_run_id == design_run_id)
-        .order_by(Export.exported_at.desc())
+        .where(Export.design_run_id == design_run_id, Export.id.in_(list(selected)))
+        .order_by(Export.exported_at.desc(), Export.id.desc())
     )
     export_map: dict[str, Export] = {}
-    for export in result.scalars().all():
-        if _valid_export_content(export) is None:
-            continue
-        doc_code = get_export_document_code(export)
-        export_map.setdefault(doc_code, export)
+    for export in result.scalars():
+        code = get_export_document_code(export)
+        if selected.get(export.id) == code and _valid_export_content(export) is not None:
+            export_map[code] = export
     return export_map

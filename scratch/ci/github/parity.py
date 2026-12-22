@@ -204,16 +204,19 @@ def documents(client, row, baseline, out, result):
     paths = sorted((p for p in baseline.glob(prefix + "*") if p.suffix in (".pdf", ".xlsx", ".ifc", ".lsp")),
                    key=lambda p: (p.stem.endswith("-A-00"), p.name))
     require(len(paths) == 31, "baseline documents")
+    rows = client.prepare_documents(row["run"], [ref.stem.removeprefix(prefix) for ref in paths])
     for ref in paths:
         code = ref.stem.removeprefix(prefix)
         detail = result["documents"][code] = {"match": False}
         try:
-            data = client.download(code, row["run"])
+            data = client.download(code, rows[code], ref.suffix[1:])
             (out / ref.name).write_bytes(data)
             detail.update(sha256=sha256(data).hexdigest(), size=len(data))
             actual = doc_signature(code, data)
             expected = doc_signature(code, ref.read_bytes())
             detail.update(actual=actual, expected=expected, match=actual == expected)
+        except ParityError:
+            raise
         except Exception as exc:
             detail["error"] = reason(exc)
             detail["stage"] = client.stage
@@ -259,12 +262,16 @@ def main():
                         save(path, report)
                         try:
                             operation()
+                        except ParityError:
+                            raise
                         except Exception as exc:
                             report["errors"].append([label, reason(exc)])
                     report["stage"] = "advance"
                     save(path, report)
             except Exception as exc:
                 report["errors"].append([client.stage, reason(exc)])
+                if isinstance(exc, ParityError):
+                    raise
             if browser:
                 report["stage"] = "browser"
                 save(path, report)

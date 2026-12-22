@@ -33,10 +33,10 @@ from dataclasses import replace
 from datetime import timedelta
 from typing import Any
 
-from sqlalchemy import and_, func, or_, select, update
+from sqlalchemy import and_, func, literal, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import load_only, selectinload
 
 from app.models.bim_core import Project
 from app.models.drawing_export import Export, ExportBatch
@@ -229,24 +229,6 @@ def _export_content_integrity_error(
         file_size_bytes=file_size_bytes,
         generator_metadata=generator_metadata,
     )
-
-
-def _valid_export_content(
-    export: Export,
-    *,
-    doc_code: str | None = None,
-) -> bytes | None:
-    code = doc_code or str(export.export_metadata.get("document_code", export.format))
-    error = _export_content_integrity_error(
-        content=export.content,
-        doc_code=code,
-        export_id=export.id,
-        file_size_bytes=export.file_size_bytes,
-    )
-    if error:
-        logger.warning("Ignoring invalid export content: %s", error)
-        return None
-    return _export_content_bytes(export.content)
 
 
 # ── Document registry: all available generators ────────────────────────────
@@ -2065,6 +2047,8 @@ class ExportService:
         self,
         db: AsyncSession,
         design_run_id: uuid.UUID,
+        *,
+        authorized_run: DesignRun | None = None,
     ) -> tuple[
         DesignRun,
         Any,
@@ -2081,10 +2065,22 @@ class ExportService:
         """
         from app.models.bim_core import Project, ProjectSpec
 
-        # Load design run
-        stmt = select(DesignRun).where(DesignRun.id == design_run_id)
-        result = await db.execute(stmt)
-        design_run = result.scalars().first()
+        # The BOQ endpoint already holds the frozen run from its scoped access check.
+        design_run: DesignRun | None
+        if authorized_run is not None:
+            if authorized_run.id != design_run_id:
+                raise ValueError("Mismatched design run")
+            design_run = authorized_run
+        else:
+            stmt = select(DesignRun).where(DesignRun.id == design_run_id).options(
+                load_only(
+                    DesignRun.id, DesignRun.project_id, DesignRun.spec_id, DesignRun.status,
+                    DesignRun.input_snapshot, DesignRun.created_at, DesignRun.finished_at,
+                    raiseload=True,
+                )
+            )
+            result = await db.execute(stmt)
+            design_run = result.scalars().first()
         if design_run is None:
             raise ValueError(f"DesignRun {design_run_id} not found")
         if design_run.status != "completed":
@@ -2444,9 +2440,9 @@ class ExportService:
         )
 
         if doc_code == "A-00":
-            from app.services.package_bundles import _load_export_map
+            from app.services.package_bundles import _load_export_index
 
-            issued = await _load_export_map(db, design_run_id)
+            issued = await _load_export_index(db, design_run_id)
             generator_input.drawing_index_files = tuple(
                 (code, row.file_path.rsplit("/", 1)[-1]) for code, row in sorted(issued.items())
                 if code != "A-00"
@@ -2468,23 +2464,23 @@ class ExportService:
         )
         db.add(export)
         await db.commit()
-        await db.refresh(export)
+        await db.refresh(export, attribute_names=["exported_at"])
 
         logger.info(
             "Generated %s for run %s: %d bytes",
             doc_code,
             design_run_id,
-            export.file_size_bytes,
+            len(content_bytes),
         )
 
         return {
-            "id": str(export.id),
+            "id": str(export_id),
             "document_code": doc_code,
             "document_name": gen_result.document_name,
             "file_format": gen_result.file_format,
-            "file_size_bytes": export.file_size_bytes,
+            "file_size_bytes": len(content_bytes),
             "exported_at": export.exported_at.isoformat() if export.exported_at else "",
-            "metadata": export.export_metadata,
+            "metadata": metadata,
             "status": "ok",
         }
 
@@ -2501,7 +2497,17 @@ class ExportService:
                 Export.id,
                 Export.format,
                 Export.file_size_bytes,
-                Export.export_metadata,
+                # Polls need the three labels only. Preserve the defaults for
+                # absent legacy keys without fetching the full generator trace.
+                func.jsonb_build_object(
+                    "document_code", func.coalesce(
+                        Export.export_metadata["document_code"], func.to_jsonb(Export.format),
+                    ),
+                    "document_name", func.coalesce(
+                        Export.export_metadata["document_name"], func.to_jsonb(literal("")),
+                    ),
+                    "batch_id", Export.export_metadata["batch_id"],
+                ).label("export_metadata"),
                 Export.exported_at,
                 func.octet_length(Export.content).label("content_length"),
             )
@@ -2557,14 +2563,21 @@ class ExportService:
         Returns:
             Tuple of (content_bytes, filename, mime_type).
         """
-        stmt = select(Export).where(Export.id == export_id)
-        result = await db.execute(stmt)
-        export = result.scalars().first()
+        stmt = select(
+            Export.format, Export.file_size_bytes, Export.content,
+            Export.export_metadata["document_code"].astext.label("document_code"),
+        ).where(Export.id == export_id)
+        export = (await db.execute(stmt)).first()
         if export is None:
             raise ExportNotFoundError(f"Export {export_id} not found")
 
-        content = _valid_export_content(export)
-        if content is None:
+        content = _export_content_bytes(export.content)
+        error = _export_content_integrity_error(
+            content=content, doc_code=export.document_code or export.format,
+            export_id=export_id, file_size_bytes=export.file_size_bytes,
+        )
+        if error or content is None:
+            logger.warning("Ignoring invalid export content: %s", error)
             raise ExportNotFoundError(
                 f"Export {export_id} content not available, empty, or corrupt"
             )
@@ -2578,8 +2591,6 @@ class ExportService:
             "lsp": "text/plain",
         }
         mime = mime_map.get(export.format, "application/octet-stream")
-        filename = (
-            f"{export.export_metadata.get('document_code', 'export')}.{export.format}"
-        )
+        filename = f"{export.document_code or 'export'}.{export.format}"
 
         return content, filename, mime

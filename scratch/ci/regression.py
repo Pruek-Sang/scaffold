@@ -59,6 +59,8 @@ def local_database(
     user = "postgres" + (":" + quote(password, safe="") if password else "")
     os.environ.update(
         DATABASE_URL=f"postgresql+asyncpg://{user}@127.0.0.1:{port}/{database}",
+        TEST_DATABASE_URL=f"postgresql+asyncpg://{user}@127.0.0.1:{port}/{database}",
+        SYNC_DB_URL=f"postgresql://{user}@127.0.0.1:{port}/{database}",
         DATABASE_SSL="false",
         SCAFFOLD_ALLOW_PROD_LIVE_TESTS="0",
         SCAFFOLD_SKIP_DB_SEED="0",
@@ -265,6 +267,9 @@ def offline_worker(action: str, report: Path, part: int | None = None) -> int:
     else:
         files = suites[action]
     plugins = [SuiteProgress(report)]
+    if action == "fast" and os.environ.get("CI_POSTGRES_VETH"):
+        from db_transfer import TransferMeter
+        plugins.append(TransferMeter(os.environ["CI_POSTGRES_VETH"], report))
     if part is not None:
         from full_matrix import Execution
 

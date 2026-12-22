@@ -5,7 +5,7 @@ Project CRUD Routes — /api/v1/projects
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
@@ -99,22 +99,17 @@ async def list_projects(
             if column is not None:
                 stmt = stmt.where(column == value)
 
+    # Use the same access and search predicates for both queries. Transfer one
+    # count, not an unbounded list of project IDs to count in Python.
+    count_stmt = stmt.with_only_columns(func.count(Project.id))
+    total = (await db.execute(count_stmt)).scalar_one()
+
     # Sorting
     sort_column = getattr(Project, sort.sort_by, Project.created_at)
     if sort.order == "desc":
         stmt = stmt.order_by(sort_column.desc())
     else:
         stmt = stmt.order_by(sort_column.asc())
-
-    # Pagination — count
-    count_stmt = select(Project.id).where(owner_member_filter, active_project_filter)
-    if filter_dict:
-        for key, value in filter_dict.items():
-            column = getattr(Project, key, None)
-            if column is not None:
-                count_stmt = count_stmt.where(column == value)
-    count_result = await db.execute(count_stmt)
-    total = len(count_result.fetchall())
 
     stmt = stmt.offset(pagination.offset).limit(pagination.limit)
     result = await db.execute(stmt)

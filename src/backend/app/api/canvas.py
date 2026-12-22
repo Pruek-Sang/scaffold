@@ -21,6 +21,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select, desc
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import load_only
 
 from app.auth.dependencies import get_current_user
 from app.core.database import get_db
@@ -208,8 +209,14 @@ async def get_canvas_data(
     spec_version: int = 1
     selected_spec: ProjectSpec | None = None
 
+    # Both selection paths consume frozen geometry and intent, never the
+    # calculation summary or the run's other discipline outputs.
+    run_query = select(DesignRun).options(load_only(
+        DesignRun.id, DesignRun.spec_id, DesignRun.status, DesignRun.input_snapshot,
+        raiseload=True,
+    ))
     if run_id is not None:
-        run_stmt = select(DesignRun).where(
+        run_stmt = run_query.where(
             DesignRun.id == run_id,
             DesignRun.project_id == project_id,
         )
@@ -240,6 +247,7 @@ async def get_canvas_data(
                 status_code=status.HTTP_409_CONFLICT,
                 detail=f"DesignRun {run_id} has no resolvable project spec",
             )
+        spec_version = selected_spec.version
     else:
         # Get latest completed design run for the current latest spec.  A spec
         # revision must not leave Canvas showing a stale completed run.
@@ -256,7 +264,7 @@ async def get_canvas_data(
         if latest_spec is not None:
             spec_version = latest_spec.version
         latest_stmt = (
-            select(DesignRun)
+            run_query
             .where(DesignRun.project_id == project_id)
             .where(DesignRun.status == "completed")
             .order_by(desc(DesignRun.created_at))
@@ -339,31 +347,19 @@ async def get_canvas_data(
     calc_rooms: list[dict[str, Any]] = []
 
     if target_run is not None:
-        # Determine spec_version from the run's spec
-        spec_stmt = select(ProjectSpec).where(ProjectSpec.id == target_run.spec_id)
-        spec_result = await db.execute(spec_stmt)
-        spec_orm = spec_result.scalars().first()
-        if spec_orm is not None:
-            spec_version = spec_orm.version
-            selected_spec = spec_orm
-
+        # Reuse the project-scoped spec above and fetch only the room array.
         calc_stmt = (
-            select(CalcResult)
+            select(CalcResult.output_data["rooms"])
             .where(CalcResult.design_run_id == target_run.id)
             .where(CalcResult.discipline == "architecture")
+            .limit(1)
         )
-        calc_result = await db.execute(calc_stmt)
-        arch_calc = calc_result.scalars().first()
-
-        if arch_calc is not None:
-            output_data = arch_calc.output_data or {}
-            arch_rooms: list[dict[str, Any]] = output_data.get("rooms", [])
-            for r in arch_rooms:
-                rname = str(r.get("name", ""))
-                area = float(r.get("area_m2", 0.0))
-                if rname:
-                    calc_area_map[rname] = area
-            calc_rooms = arch_rooms
+        calc_rooms = (await db.execute(calc_stmt)).scalars().first() or []
+        for r in calc_rooms:
+            rname = str(r.get("name", ""))
+            area = float(r.get("area_m2", 0.0))
+            if rname:
+                calc_area_map[rname] = area
 
     # ── 6. Merge DB rooms with calc results and build floor layouts ──────
     boundary_rows: Sequence[RoomBoundaryVertex | SimpleNamespace]

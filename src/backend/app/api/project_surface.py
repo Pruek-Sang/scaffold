@@ -7,6 +7,7 @@ from typing import Any, Sequence
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import Select, desc, func, select
+from sqlalchemy.orm import defer
 from sqlalchemy.sql import Subquery
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -83,6 +84,7 @@ async def list_project_exports(
 
     stmt = (
         select(Export)
+        .options(defer(Export.content, raiseload=True))
         .where(Export.project_id == project.id)
         .order_by(desc(Export.exported_at))
     )

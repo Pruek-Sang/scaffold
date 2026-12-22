@@ -208,7 +208,7 @@ async def get_design_run_by_id(
     description="Return all calculation results for the given run.",
 )
 async def get_calc_results(
-    run: DesignRun = Depends(require_design_run_access(AccessPolicy.READ)),
+    run: DesignRun = Depends(require_design_run_access(AccessPolicy.READ, metadata_only=True)),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ) -> list[CalcResultResponse]:
@@ -230,7 +230,7 @@ async def get_calc_results(
     ),
 )
 async def get_boq(
-    run: DesignRun = Depends(require_design_run_access(AccessPolicy.READ)),
+    run: DesignRun = Depends(require_design_run_access(AccessPolicy.READ, snapshot_only=True)),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
     include_review: bool = False,
@@ -244,7 +244,7 @@ async def get_boq(
         from app.services.generators.estimate_review import estimate_review
 
         try:
-            loaded = await ExportService()._load_generation_data(db, run.id)
+            loaded = await ExportService()._load_generation_data(db, run.id, authorized_run=run)
             review = estimate_review(_build_generator_input(*loaded), include_supplement=True)
             items = loaded[4]
         except ValueError as exc:
