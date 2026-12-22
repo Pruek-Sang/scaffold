@@ -8,6 +8,9 @@ from typing import Any
 from ortools.sat.python import cp_model
 from shapely.affinity import rotate
 from shapely.geometry import Polygon, box
+from app.services.calculators.sanitary_wall_layout import (
+    RULE as WALL_LAYOUT_RULE, draft_body, draft_ports, layout_room,
+)
 from app.services.sanitary_fixture_profile import PROFILE_ID, PRELIMINARY_ENVELOPES, resolve_fixture_presentation
 
 
@@ -67,12 +70,51 @@ def _door_sectors(source: dict[str, Any]) -> dict[str, list[Polygon]]:
     return by_floor
 
 
+def _against_walls(owned: list[dict[str, Any]], source: dict[str, Any], polygon: Polygon, half_wall_m: float,
+                   doors: list[Polygon], mirror: bool, policy: dict[str, Any]) -> bool:
+    """Apply the frozen wall rule to one rectangular room. Leave every other room to the first rule."""
+    kinds = [row["fixture_type"] for row in owned]
+    if (len(set(kinds)) != len(kinds) or not polygon.equals(polygon.envelope)
+            or any(row.get(key) is not None for row in owned for key in ("x_m", "y_m", "presentation"))):
+        return False
+    x0, y0, x1, y1 = polygon.bounds
+    sizes: dict[str, dict[str, Any]] = {}
+    for kind in kinds:
+        width, depth = policy["footprints_mm"][kind]
+        sizes[kind] = deepcopy((source.get("fixture_reservations") or {}).get(kind)) or {
+            "width_mm": width, "depth_mm": depth, "profile_id": PROFILE_ID, "status": "derived_preliminary"}
+
+    def local(x: float, y: float) -> tuple[float, float]:
+        return ((x1 - x if mirror else x - x0) * 1000, (y - y0) * 1000)
+
+    solved = layout_room(sizes, (x1 - x0) * 1000, (y1 - y0) * 1000, half_wall_m * 1000,
+                         [Polygon([local(x, y) for x, y in door.exterior.coords]) for door in doors],
+                         policy["anchors"], source["layout_rule"])
+    if solved is None:
+        return False
+    for row in owned:
+        u, v = solved["centres"][row["fixture_type"]]
+        row["x_m"] = round((x1 - u / 1000) if mirror else x0 + u / 1000, 4)
+        row["y_m"] = round(y0 + v / 1000, 4)
+        row["presentation"] = resolve_fixture_presentation(row["fixture_type"], {"presentation": sizes[row["fixture_type"]]})
+        row["source_ref"] = {
+            **row.get("source_ref", {}), "placement_policy_id": source["layout_rule"]["rule_id"],
+            "placement_status": "derived_preliminary_not_installation_approval",
+            "placement_basis": "mirror_x" if mirror else "original", "layout_check": solved["check"],
+            "layout_body_m": draft_body(sizes[row["fixture_type"]], (row["x_m"], row["y_m"])),
+            "layout_ports": draft_ports(row["fixture_type"], (row["x_m"], row["y_m"]), row["presentation"],
+                                        (x0, y0, x1, y1), half_wall_m, source["layout_rule"])}
+    return True
+
+
 def place_sanitary_fixtures(fixtures: list[dict[str, Any]], source: dict[str, Any],
                             policy: dict[str, Any]) -> list[dict[str, Any]]:
     if source.get("schema") != "scaffold.sanitary_spatial_source/1" or source.get("coordinate_units") != "m":
         raise ValueError("NEEDS_ENGINEER_INPUT: sanitary placement source schema/units invalid")
     if policy != PLACEMENT_POLICY:
         raise ValueError("NEEDS_ENGINEER_INPUT: unsupported sanitary placement policy")
+    if "layout_rule" in source and source["layout_rule"] != WALL_LAYOUT_RULE:
+        raise ValueError("NEEDS_ENGINEER_INPUT: unsupported sanitary wall layout rule")
     pilot = source.get("pilot_layout") or {}
     if not isinstance(pilot, dict):
         raise ValueError("NEEDS_ENGINEER_INPUT: invalid sanitary pilot orientation")
@@ -106,6 +148,10 @@ def place_sanitary_fixtures(fixtures: list[dict[str, Any]], source: dict[str, An
         origin_tick = round(origin * 10000)
         owned = sorted((row for row in output if str(row["room_id"]) == room_id),
                        key=lambda row: (row["fixture_type"], row["fixture_id"]))
+        if "layout_rule" in source and _against_walls(
+                owned, source, polygon, max(_number(w, "thickness_m") for w in walls) / 2,
+                doors.get(str(room["floor_id"]), []), mirror, policy):
+            continue
         model = cp_model.CpModel()
         intervals_x, intervals_y, costs, choices, candidate_counts = [], [], [], [], []
         for index, row in enumerate(owned):

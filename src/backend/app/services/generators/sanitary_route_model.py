@@ -1006,7 +1006,7 @@ def _fixture_reaches_system_terminal(
             graph.setdefault(start, set()).add(end)
             graph.setdefault(end, set()).add(start)
 
-    start = _route_vertex(fixture.floor_number, (fixture.x_m, fixture.y_m))
+    start = _route_vertex(fixture.floor_number, service_point(fixture, system_class))
     targets = {
         _route_vertex(node.floor_number, (node.x_m, node.y_m))
         for node in nodes
@@ -1477,7 +1477,7 @@ def _synthesise_segments(
                     segment_id=f"{drain_system.upper()}-{index:02d}",
                     system_class=drain_system,
                     label=f"{fixture.label} DN{fixture.drain_diameter_mm} {fixture_slope} -> stack",
-                    points=_orthogonal_service_path(fixture, room, (stack_node.x_m, stack_node.y_m)),
+                    points=_orthogonal_service_path(fixture, room, (stack_node.x_m, stack_node.y_m), "drain"),
                     diameter_mm=fixture.drain_diameter_mm,
                     slope_label=fixture_slope,
                     direction_label="toward main stack",
@@ -1494,7 +1494,8 @@ def _synthesise_segments(
                     segment_id=f"SUPPLY-{index:02d}",
                     system_class="supply",
                     label=f"{fixture.label} DN{fixture.supply_diameter_mm} supply",
-                    points=list(reversed(_orthogonal_service_path(fixture, room, (supply_node.x_m, supply_node.y_m)))),
+                    points=list(reversed(_orthogonal_service_path(
+                        fixture, room, (supply_node.x_m, supply_node.y_m), "supply"))),
                     diameter_mm=fixture.supply_diameter_mm,
                     slope_label=None,
                     direction_label="to fixture",
@@ -1510,7 +1511,7 @@ def _synthesise_segments(
                 segment_id=f"VENT-{index:02d}",
                 system_class="vent",
                 label=f"{fixture.label} DN{fixture.vent_diameter_mm} vent to roof",
-                points=_orthogonal_service_path(fixture, room, (vent_node.x_m, vent_node.y_m)),
+                points=_orthogonal_service_path(fixture, room, (vent_node.x_m, vent_node.y_m), "vent"),
                 diameter_mm=fixture.vent_diameter_mm,
                 slope_label=None,
                 direction_label="vent to roof",
@@ -1586,22 +1587,31 @@ def _site_stack_outlet(
     )
 
 
+def service_point(fixture: SanitaryFixture, system_class: str) -> Point:
+    """Plan point where a pipe meets the fixture. Older layouts have only the symbol centre."""
+    ports = fixture.source_ref.get("layout_ports") or {}
+    point = ports.get("supply" if system_class == "supply" else "drain")
+    return (float(point[0]), float(point[1])) if point else (fixture.x_m, fixture.y_m)
+
+
 def _orthogonal_service_path(
     fixture: SanitaryFixture,
     room: SanitaryRoom | None,
     target: Point,
+    system_class: str,
 ) -> list[Point]:
     """Route along the nearest service wall before leaving the wet room."""
+    x, y = service_point(fixture, system_class)
     if room is None:
-        elbow = (fixture.x_m, target[1])
-        return _dedupe_points([(fixture.x_m, fixture.y_m), elbow, target])
+        elbow = (x, target[1])
+        return _dedupe_points([(x, y), elbow, target])
     left = _wet_service_x(room)
     right = room.x_m + room.width_m - min(0.20, room.width_m * 0.08)
     service_x = left if abs(target[0] - left) <= abs(target[0] - right) else right
     return _dedupe_points(
         [
-            (fixture.x_m, fixture.y_m),
-            (service_x, fixture.y_m),
+            (x, y),
+            (service_x, y),
             (service_x, target[1]),
             target,
         ]

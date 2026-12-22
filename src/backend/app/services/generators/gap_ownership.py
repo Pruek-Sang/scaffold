@@ -66,7 +66,7 @@ QUESTIONS: tuple[dict[str, Any], ...] = (
      "assumed": "ARCH-FASCIA-8 / ARCH-SOFFIT-V3", "unit": "", "source": "thai-preliminary-2026-q2.json",
      "reason": "ใช้รายการราคาอ้างอิงเพื่อประมาณการ ยังไม่ใช่สินค้าที่เลือก"},
     {"id": "sanitary_products", "path": None, "codes": _FIXTURE,
-     "question": "เลือกยี่ห้อ รุ่น และสีของโถสุขภัณฑ์ อ่างล้างหน้า ฝักบัว และซิงก์แล้วหรือยัง ถ้ามีโปรดแนบรหัสรุ่น",
+     "question": "เลือกยี่ห้อ รุ่น และสีของโถสุขภัณฑ์ อ่างล้างหน้า ฝักบัว ซิงก์ และตะแกรงน้ำทิ้งแล้วหรือยัง ถ้ามีโปรดแนบรหัสรุ่นและแบบติดตั้งของผู้ผลิต",
      "assumed": "ขนาดกรอบมาตรฐาน", "unit": "", "source": "SCAFFOLD-SAN-PRELIM-FOOTPRINT/1",
      "reason": "ใช้วางผังเท่านั้น ไม่ยืนยันจุดต่อและระยะติดตั้งของรุ่นจริง"},
     {"id": "stair_finish", "path": None, "codes": ("ARCH_STAIR_DETAIL_SOURCE_GAP",),

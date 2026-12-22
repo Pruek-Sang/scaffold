@@ -272,6 +272,22 @@ def _route_takeoff(data: Any, composition: Mapping[str, Any]) -> ResolvedGap | N
     )
 
 
+def _fixture_installation(run: str, composition: Mapping[str, Any]) -> list[ResolvedGap]:
+    """Close a code only when every fixture of the Run has its own complete product record."""
+    from app.services.generators.sanitary_installation_evidence import CODES, installation_points, pending
+
+    points = installation_points(composition, run)
+    if not points:
+        return []
+    evidence = {"fixtures": [{"fixture_id": p.fixture_id, "display_id": p.display_id, "room_id": p.room_id,
+                              "floor_number": p.floor_number, "model": p.model} for p in points]}
+    return [ResolvedGap(
+        code, "P-SANITARY.dxf", "drawing_set.composition.fixtures[*].installation_evidence",
+        "Each fixture has a selected product and a page-exact drawing that agree with the wall, pipes and room.",
+        evidence, (), "Engineer approval, slab openings, fixings, pipe sizes and site measurement.",
+    ) for code in CODES if not pending(points, code)]
+
+
 # ---------------------------------------------------------------- drafted roof and stair
 
 
@@ -345,6 +361,7 @@ def review_source_gaps(data: Any, drawing_set_payload: Mapping[str, Any]) -> Sou
         else:
             if found is not None:
                 resolved.append(found)
+    resolved.extend(_fixture_installation(run, composition))
     # The package contract already rejects a stored roof draft that differs from its source.
     narrowed = _drafted_roof(composition)
     labels = {FASCIA_PRICE: "Fascia takeoff and BOQ rate do not reconcile",

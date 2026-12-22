@@ -19,6 +19,7 @@ from typing import Any
 from urllib.parse import quote
 
 from app.services.generators.gap_ownership import OWNER_TH, brief_questions, gap_owner
+from app.services.generators.sanitary_installation_evidence import missing_th
 
 SCHEMA = "scaffold.warning_register/1"
 STATUS = "PRELIMINARY / NOT FOR CONSTRUCTION"
@@ -145,8 +146,9 @@ def _gaps(ledger: Mapping[str, Any]) -> Iterable[dict[str, Any]]:
         floor = "BLOCKING" if item.get("severity") == "blocking" else "WARNING"
         entry = _entry("engineering_gaps", str(item.get("discipline") or "drawing_set"), item,
                        f"engineering_gaps.gaps[{index}]", floor=floor, file_name=item.get("file_name"))
-        if item.get("roof_planes"):
-            entry["roof_planes"] = _plain(item["roof_planes"])
+        for key in ("roof_planes", "fixtures"):
+            if item.get(key):
+                entry[key] = _plain(item[key])
         yield entry
 
 
@@ -244,7 +246,9 @@ def build_warning_register(
             "origin", "category", "severity", "code", "raw", "entity_id", "file_name"))]).encode()).hexdigest()[:16]
         rows.append(entry)
     rows.sort(key=lambda row: (SEVERITIES.index(row["severity"]), row["category"], row["code"] or "~", row["text"], row["id"]))
-    codes = {row["code"] for row in rows if row["origin"] == "engineering_gaps"}
+    # A fixture row asks the customer only while a product is still to be selected.
+    codes = {row["code"] for row in rows if row["origin"] == "engineering_gaps" and (
+        "fixtures" not in row or any("product" in point["missing"] for point in row["fixtures"]))}
     return {
         "schema": SCHEMA, "run_id": run, "status": STATUS,
         "counts": {
@@ -268,11 +272,19 @@ def _text(value: Any) -> str:
 
 
 def _row(row: Mapping[str, Any]) -> str:
-    raw = row["raw"] if isinstance(row["raw"], str) else json.dumps(row["raw"], ensure_ascii=False, sort_keys=True)
+    # The entity column already shows each fixture. The JSON register keeps the complete record.
+    shown = {k: v for k, v in row["raw"].items() if k != "fixtures"} if isinstance(row["raw"], dict) else row["raw"]
+    raw = shown if isinstance(shown, str) else json.dumps(shown, ensure_ascii=False, sort_keys=True)
     sources = "<br>".join(_text(" · ".join(filter(None, (s["location"], s["source_path"])))) for s in row["sources"])
     entities = [_text(row["entity_id"])] if row["entity_id"] else []
     for plane in row.get("roof_planes") or ():
         entities.append(" · ".join(_text(value) for value in (plane.get("label"), plane.get("roof_plane_id")) if value))
+    for point in row.get("fixtures") or ():
+        floor = f"ชั้น {point['floor_number']}" if point.get("floor_number") is not None else None
+        model = f"รุ่น {point['model']}" if point.get("model") else None
+        lacking = "ขาด " + ", ".join(map(missing_th, point["missing"]))
+        entities.append(" · ".join(_text(value) for value in (
+            point["display_id"], point.get("room_name"), floor, model, lacking) if value))
     places, links = [], []
     for doc in row["documents"]:
         page = f"หน้า {doc['page']}" if type(doc["page"]) is int else f"หน้า {NO_DATA}"

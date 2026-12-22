@@ -1295,6 +1295,11 @@ async def execute_design_run(
                 if envelope:
                     reservations[fixture_kind] = envelope
             runtime_snapshot["fixture_reservations"] = reservations
+        if (architecture_snapshot.get("pilot_layout") or {}).get("frame_study") == "fixed-frame-1217-v1":
+            from app.services.calculators.sanitary_wall_layout import RULE as WALL_LAYOUT_RULE
+
+            # Freeze the layout rule in this Run. A Run without the key keeps its first layout.
+            runtime_snapshot["sanitary_layout_rule"] = WALL_LAYOUT_RULE["rule_id"]
         runtime_snapshot["mep_design_basis"] = build_mep_design_basis(runtime_snapshot)
         house_spec["electrical_spatial_source"] = deepcopy(
             runtime_snapshot["mep_design_basis"]["electrical_spatial_source"]

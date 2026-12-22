@@ -791,6 +791,7 @@ def _map_dxf_composition(
                 catalog_ref=getattr(fixture, "catalog_ref", None),
                 supply_type=getattr(fixture, "supply_type", None),
                 presentation=dict(properties.get("presentation") or {}),
+                installation_evidence=properties.get("installation_evidence"),
                 drain_size_mm=(
                     float(fixture.drain_size_mm)
                     if fixture.drain_size_mm is not None
