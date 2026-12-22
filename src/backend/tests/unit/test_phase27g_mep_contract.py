@@ -1910,7 +1910,7 @@ async def test_sld_renders_every_calculated_branch_for_larger_house(
 
 
 @pytest.mark.asyncio
-async def test_sld_paginates_large_panels_without_dropping_circuits() -> None:
+async def test_sld_paginates_large_panels_without_dropping_circuits(pytestconfig) -> None:
     rooms: list[dict[str, object]] = [
         {
             "id": f"room-{index}",
@@ -1986,6 +1986,13 @@ async def test_sld_paginates_large_panels_without_dropping_circuits() -> None:
         schedule_pages = [page for page in actual if "SLD Circuit Detail Schedule" in page.get_text()]
         assert generated.metadata["diagram_sheet_count"] == len(diagram_pages)
         assert generated.metadata["schedule_sheet_count"] == len(schedule_pages)
+        if pytestconfig.getoption("xmlpath"):
+            folder = Path(pytestconfig.getoption("xmlpath")).resolve().parent
+            (folder / "panel-large.pdf").write_bytes(generated.content)
+            (folder / "panel-large.json").write_text(json.dumps({
+                "ids": circuit_ids, "diagram": values["diagram_ids"], "row_count": generated.metadata["diagram_row_count"],
+                "page_count": len(diagram_pages), "rows": [len(p.search_for("LOAD C-")) for p in diagram_pages],
+            }))
         assert len(diagram_pages) == (len(circuit_ids) + 27) // 28
         assert values["diagram_ids"] == circuit_ids
     assert len(reader.pages) == generated.metadata["sheet_count"]
@@ -1995,6 +2002,7 @@ async def test_sld_paginates_large_panels_without_dropping_circuits() -> None:
 @pytest.mark.asyncio
 @pytest.mark.parametrize("panel_source_complete", [False, "legacy_conflict", True])
 async def test_generated_mep_drawings_pass_objective_raster_oracles(
+    pytestconfig,
     panel_source_complete: bool | Literal["legacy_conflict"],
     tmp_path: Path,
 ) -> None:
@@ -2295,6 +2303,12 @@ async def test_generated_mep_drawings_pass_objective_raster_oracles(
         )
         if evidence["verdict"] != "PASS"
     }
+    if pytestconfig.getoption("xmlpath"):
+        folder = Path(pytestconfig.getoption("xmlpath")).resolve().parent
+        (folder / f"panel-raster-{panel_source_complete}.pdf").write_bytes(sld.content)
+        (folder / f"panel-raster-{panel_source_complete}.json").write_text(json.dumps(
+            [row for row in sld_evidence["assertions"] if not row["passed"]], default=str,
+        ))
     if not panel_source_complete:
         assert set(failed_documents) == {"SLD", "LOAD-SCHEDULE"}
         assert {row["name"] for row in failed_documents["SLD"]["assertions"]} == {
