@@ -50,6 +50,7 @@ RULE: dict[str, Any] = {
     },
 }
 WALL_HUNG = ("water_closet", "lavatory")
+ASSUMED_TOILET_INLET_LATERAL_MM = 180.0
 
 
 def draft_ports(kind: str, centre_m: tuple[float, float], size: Mapping[str, Any], room_m: tuple[float, float, float, float],
@@ -70,11 +71,12 @@ def draft_ports(kind: str, centre_m: tuple[float, float], size: Mapping[str, Any
         return {key: [round(a, 4), round(b, 4)] for key, (a, b) in named.items()}
 
     if kind == "water_closet":
-        product = size.get("connection_reference")
-        if not product:
+        product = size.get("connection_reference") or size.get("product") or {}
+        if "soil_from_finished_wall_mm" not in product:
             return {}
-        return points((x, face - float(product["soil_from_finished_wall_mm"]) / 1000),
-                      (x - float(product["supply_lateral_mm"]) / 1000, face))
+        # Without a published inlet the offset is an assumption, like the basin offsets above.
+        lateral = float(product.get("supply_lateral_mm", ASSUMED_TOILET_INLET_LATERAL_MM))
+        return points((x, face - float(product["soil_from_finished_wall_mm"]) / 1000), (x - lateral / 1000, face))
     if kind == "lavatory":
         return points((x, drop), (x + float(ports["basin_supply_offset_mm"]) / 1000, face))
     if kind == "kitchen_sink":
@@ -87,13 +89,16 @@ def draft_ports(kind: str, centre_m: tuple[float, float], size: Mapping[str, Any
     return points((x, y), None)
 
 
-def draft_body(size: Mapping[str, Any], centre_m: tuple[float, float]) -> list[float]:
+def draft_body(kind: str, size: Mapping[str, Any], centre_m: tuple[float, float]) -> list[float]:
     """Return the world rectangle of the product, or of its reservation when no product body is known."""
     x, y = centre_m
     width, depth = float(size["width_mm"]) / 1000, float(size["depth_mm"]) / 1000
     back = y + depth / 2
     product = size.get("product") or {}
-    if product:
+    if product and kind == "floor_drain":
+        width, depth = float(product["width_mm"]) / 1000, float(product["depth_mm"]) / 1000
+        back = y + depth / 2  # A drain stays on the centre of its reservation.
+    elif product:
         width, rear = float(product["width_mm"]) / 1000, float(product["rear_mm"]) / 1000
         depth, back = float(product["depth_mm"]) / 1000, back - rear
     return [round(v, 4) for v in (x - width / 2, back - depth, x + width / 2, back)]

@@ -8,6 +8,7 @@ import type {
 } from "../../services/scaffoldApi";
 import type { UseBriefConversationReturn } from "./useBriefConversation";
 import { SitePad } from "./BriefSiteAccessPlan";
+import { SanitaryProductDetails } from "./SanitaryProductDetails";
 import "./briefConfigurator.css";
 
 type Props = Pick<
@@ -339,6 +340,11 @@ function Editor({
                           )}
                         </div>
                       )}
+                      {row.group === "สุขภัณฑ์" &&
+                        typeof value === "string" &&
+                        value.startsWith("SAN-PRODUCT-") && (
+                          <SanitaryProductDetails key={value} code={value} />
+                        )}
                     </div>
                   );
                 })}
@@ -463,6 +469,7 @@ const impacts: Record<string, string> = {
   บ้านและห้อง: "จำนวนห้อง พื้นที่ และกรอบงบ",
   ที่ดินและทิศ: "แนววางบ้าน ระยะร่น และทางเข้า",
   รูปแบบและการใช้งาน: "หลังคา การจัดห้อง และที่จอดรถ",
+  สุขภัณฑ์: "ผังห้องน้ำ จุดท่อ ภาพ 3 มิติ และรายการสุขภัณฑ์ ไม่เปลี่ยนราคาใน BOQ",
   ภูมิภาคและระบบ: "ราคาอ้างอิง ดินเบื้องต้น ภาระไฟ และโซลาร์",
   วิศวกรรมขั้นสูง: "ระดับ ผนัง และข้อมูลออกแบบระบบที่ต้องตรวจ",
 };

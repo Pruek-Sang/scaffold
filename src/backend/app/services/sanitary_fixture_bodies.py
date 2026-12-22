@@ -42,9 +42,17 @@ def fixture_tags(fixtures: Sequence[Mapping[str, Any]]) -> dict[str, str]:
     return tags
 
 
+def _chosen_height(model: str | None) -> float | None:
+    from app.services.sanitary_products import catalogue_rows
+
+    row = next((r for r in catalogue_rows() if model and r["model"] == model), None)
+    cell = row["data"]["values"].get("height_mm") if row else None
+    return float(cell["value"]) if cell else None
+
+
 def _heights(kind: str, model: str | None) -> tuple[float, float, str]:
     """Bottom and top above the finished floor in mm, and what they rest on."""
-    known = PRODUCT_HEIGHTS_MM.get(model or "")
+    known = PRODUCT_HEIGHTS_MM.get(model or "") or _chosen_height(model)
     if kind == "water_closet":
         return 0.0, known or ASSUMED_MM["toilet_height"], "PRODUCT_SIZE" if known else "ASSUMED_BOX"
     if kind == "lavatory":
@@ -53,7 +61,8 @@ def _heights(kind: str, model: str | None) -> tuple[float, float, str]:
         return rim - (known or ASSUMED_MM["basin_height"]), rim, "PRODUCT_SIZE_ASSUMED_LEVEL" if known else "ASSUMED_BOX"
     if kind == "kitchen_sink":
         return ASSUMED_MM["counter_top"], ASSUMED_MM["counter_top"] + ASSUMED_MM["sink_rim"], "ASSUMED_BOX"
-    return 0.0, ASSUMED_MM["floor_mark"], "ASSUMED_BOX"
+    # A floor drain with a chosen model has its real plan size. Its mark on the floor stays symbolic.
+    return 0.0, ASSUMED_MM["floor_mark"], "PRODUCT_SIZE_ASSUMED_LEVEL" if kind == "floor_drain" and model else "ASSUMED_BOX"
 
 
 def freeze_layout(fixtures: Sequence[Mapping[str, Any]], design_run_id: str) -> dict[str, Any] | None:

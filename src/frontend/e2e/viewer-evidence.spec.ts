@@ -344,6 +344,19 @@ if (input && output) {
       await capture("cutaway", "overview");
       expect(cameras.cutaway).toEqual(cameras.overview);
       expect(shots.cutaway).not.toBe(shots["roof-off"]);
+      await dialog.locator('[data-layer="sanitary"]').check();
+      await capture("sanitary", "overview");
+      const study = dialog.getByRole("combobox", { name: "ท่อน้ำร้อนร่าง" });
+      await expect(study).toHaveValue("");
+      for (const arrangement of ["multipoint", "central"]) {
+        await study.selectOption(arrangement);
+        await capture("hot-" + arrangement, "overview");
+      }
+      await study.selectOption("");
+      await stableFrame(shots.sanitary);
+      expect(new Set(Object.values(shots)).size).toBe(
+        Object.keys(shots).length,
+      );
       await expect(surface).toHaveCount(1);
       expect(errors).toEqual([]);
       await writeFile(

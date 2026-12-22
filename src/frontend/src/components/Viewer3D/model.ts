@@ -65,8 +65,9 @@ const colors: Record<string, string> = {
   lighting: "#ffcd28",
   power: "#ed3b41",
   sanitary: "#00b5d9",
+  hot_water: "#ff5a2b",
 };
-const mep = new Set(["lighting", "power", "sanitary"]);
+const mep = new Set(["lighting", "power", "sanitary", "hot_water"]);
 // Illustrative finishes only. Derive them from metre coordinates on existing
 // faces so toggling a finish cannot move an opening or change picking or BOQ.
 function displayFinish(
@@ -143,7 +144,7 @@ export function metricCylinder(a: XYZ, b: XYZ, r: number) {
     .applyQuaternion(q)
     .translate(mid.x, mid.y, mid.z);
 }
-export function buildModel(s: Scene) {
+export function buildModel(s: Scene, study = true) {
   const root = new THREE.Group();
   root.name = s.lineage.design_run_id;
   root.userData = {
@@ -229,6 +230,16 @@ export function buildModel(s: Scene) {
       if (start.some((v, j) => v !== end[j]))
         add(metricCylinder(start, end, r.dn_mm / 2000), "sanitary", r.id);
     });
+  // Study routes. They never enter the exported model, because no arrangement is chosen.
+  if (study)
+    for (const [arrangement, pipes] of Object.entries(s.layers.hot_water ?? {}))
+      for (const r of pipes)
+        r.points.slice(1).forEach((end, i) => {
+          const start = r.points[i]!;
+          if (!start.some((v, j) => v !== end[j])) return;
+          add(metricCylinder(start, end, r.dn_mm / 2000), "hot_water", r.id);
+          root.children.at(-1)!.userData.arrangement = arrangement;
+        });
   return root;
 }
 export function disposeModel(root: THREE.Group) {
@@ -249,6 +260,7 @@ export type Options = {
   roof: boolean;
   neutral?: boolean;
   foundation?: boolean;
+  hot?: string;
 };
 const clayColors: Record<string, string> = {
   wall_ext: "#ebe9e2",
@@ -297,7 +309,9 @@ export function applyView(root: THREE.Group, options: Options) {
       key === "foundation"
         ? (options.foundation ?? true)
         : overlay
-          ? options[key as "power" | "lighting" | "sanitary"]
+          ? key === "hot_water"
+            ? options.sanitary && options.hot === m.userData.arrangement
+            : options[key as "power" | "lighting" | "sanitary"]
           : isRoof
             ? options.roof
             : !(options.wall === "down" && isWall);
@@ -331,7 +345,7 @@ export async function exportModel(s: Scene) {
   const { GLTFExporter } =
     await import("three/examples/jsm/exporters/GLTFExporter.js");
   // Export the complete model independent of camera, clipping and layer visibility.
-  const g = buildModel(s);
+  const g = buildModel(s, false);
   try {
     g.rotation.x = -Math.PI / 2;
     g.updateMatrixWorld(true);

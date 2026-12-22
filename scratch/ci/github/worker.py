@@ -33,6 +33,8 @@ SCOPES = {
         "tests/unit/test_sanitary_installation_evidence.py",
         "tests/unit/test_sanitary_wall_layout.py",
         "tests/unit/test_sanitary_fixture_bodies.py",
+        "tests/unit/test_sanitary_products.py",
+        "tests/unit/test_hot_water_study.py",
         "tests/unit/bim_lapin/test_viewer_scene.py",
         "tests/unit/bim_lapin/test_sanitary_ifc.py",
         "tests/unit/test_phase1_coherence_gate.py",

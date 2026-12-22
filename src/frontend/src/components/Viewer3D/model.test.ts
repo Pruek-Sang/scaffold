@@ -348,6 +348,40 @@ describe("3D coordination", () => {
     s.layers.fixtures[0]!.body_m = [0, 0, 0, 0.374, 0.74, 0];
     expect(() => validateScene(s, "p", "r")).toThrow();
   });
+  it("shows only the hot-water study that the owner picks", () => {
+    const s = sample();
+    s.layers.hot_water = {
+      multipoint: [{ id: "HOT-A", dn_mm: 20, points: [[0, 0, 1], [1, 0, 1]] }],
+      central: [{ id: "HOT-B", dn_mm: 32, points: [[0, 0, 2], [1, 0, 2]] }],
+    };
+    const g = buildModel(validateScene(s, "p", "r"));
+    const shown = (hot: string, sanitary = true) => {
+      applyView(g, {
+        wall: "up",
+        section: false,
+        cut: 0,
+        level: 0,
+        roof: true,
+        power: false,
+        lighting: false,
+        sanitary,
+        hot,
+      });
+      return g.children
+        .filter((m) => m.name.startsWith("HOT-") && m.visible)
+        .map((m) => m.name);
+    };
+    expect(shown("")).toEqual([]);
+    expect(shown("central")).toEqual(["HOT-B"]);
+    expect(shown("multipoint")).toEqual(["HOT-A"]);
+    expect(shown("central", false)).toEqual([]);
+    disposeModel(g);
+    const exported = buildModel(s, false);
+    expect(exported.children.some((m) => m.name.startsWith("HOT-"))).toBe(
+      false,
+    );
+    disposeModel(exported);
+  });
   it("keeps clay tonal separation across wall, frame, and door", () => {
     const s = sample();
     s.surfaces.frame = [0, 0, 0, 0.1, 0, 0, 0.1, 0, 2];

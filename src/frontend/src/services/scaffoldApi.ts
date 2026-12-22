@@ -434,6 +434,42 @@ export async function fetchCatalogEntries(
   );
 }
 
+export type SanitaryProduct = {
+  name: string;
+  code: string;
+  model: string;
+  origin: "bim.catalog_entries" | "bundled_file";
+  boq_price_is_for_this_model: boolean;
+  data: {
+    values: Record<
+      string,
+      {
+        value: number | string | boolean | number[];
+        unit: string;
+        source: string | null;
+        status: "PUBLISHED" | "ASSUMED";
+      }
+    >;
+    conflicts: string[];
+    gaps: string[];
+    reference_price: {
+      amount_thb: number;
+      source: string;
+      read_from_copy_of: string;
+    } | null;
+    sources: Record<string, { url: string; title: string; publisher: string }>;
+  };
+};
+export async function fetchSanitaryProduct(
+  code: string,
+  signal?: AbortSignal,
+): Promise<SanitaryProduct> {
+  return apiRequest<SanitaryProduct>(
+    `/catalog/sanitary-products/${encodeURIComponent(code)}`,
+    { signal },
+  );
+}
+
 export async function fetchAiQuota(signal?: AbortSignal): Promise<AiQuota> {
   return apiRequest<AiQuota>("/ai/quota", { signal });
 }

@@ -159,8 +159,8 @@ def _against_walls(owned: list[dict[str, Any]], source: dict[str, Any], polygon:
             "placement_status": "derived_preliminary_not_installation_approval",
             "placement_basis": "mirror_x" if mirror else "original", "layout_check": solved["check"],
             "layout_room_m": [round(v, 4) for v in (x0 + finish, y0 + finish, x1 - finish, y1 - finish)],
-            "layout_body_m": draft_body(sizes[row["fixture_type"]], (row["x_m"], row["y_m"])),
-            "layout_ports": draft_ports(row["fixture_type"], (row["x_m"], row["y_m"]), row["presentation"],
+            "layout_body_m": draft_body(row["fixture_type"], sizes[row["fixture_type"]], (row["x_m"], row["y_m"])),
+            "layout_ports": draft_ports(row["fixture_type"], (row["x_m"], row["y_m"]), sizes[row["fixture_type"]],
                                         (x0, y0, x1, y1), half_wall_m, source["layout_rule"])}
         if row["fixture_type"] == "kitchen_sink":
             ref = row["source_ref"]

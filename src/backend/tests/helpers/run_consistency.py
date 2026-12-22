@@ -505,6 +505,36 @@ async def check_run_outputs(client, headers, config, session, project, run, case
 
     check("FURNITURE", furniture_matches)
 
+    def hot_water_comparison():
+        from openpyxl import load_workbook
+
+        snapshot = run["input_snapshot"]
+        assert snapshot["sanitary_products"]["water_closet"]["code"] == "SAN-PRODUCT-2531SC-WT-0"
+        assert snapshot["hot_water_study"] == "compare"
+        comparison = calculations["sanitary"]["hot_water_study"]
+        assert comparison["design_run_id"] == run_id and comparison["selection"] == "NONE_SELECTED"
+        options = comparison["arrangements"]
+        assert set(options) == {"point_of_use", "multipoint", "central"}
+        assert not options["point_of_use"]["routes"]
+        for name in ("multipoint", "central"):
+            option = options[name]
+            assert option["route_status"] == "DESIGNED_DRAFT", (name, option.get("route_finding"))
+            assert option["routes"] and option["routes"] == viewer["layers"]["hot_water"][name]
+            assert option["missing"]
+        book = load_workbook(io.BytesIO(files["FIXTURE-SCHEDULE"]), read_only=True, data_only=True)
+        try:
+            sheet = book["ศึกษาน้ำร้อน"]
+            assert run_id in sheet["A2"].value and "NOT FOR CONSTRUCTION" in sheet["A1"].value
+        finally:
+            book.close()
+        assert b"HOT-" not in files["BIM-MODEL"]
+        if directory:
+            (directory / f"study-{case}.json").write_text(json.dumps(comparison, ensure_ascii=False), encoding="utf8")
+        return "3 preliminary arrangements, 2 draft route layers, no heater selected"
+
+    if case.startswith(("hip", "muji")):
+        check("HOT-WATER", hot_water_comparison)
+
     def ifc_matches():
         text = files["BIM-MODEL"].decode("utf8")
         if case.startswith(("hip", "muji")):

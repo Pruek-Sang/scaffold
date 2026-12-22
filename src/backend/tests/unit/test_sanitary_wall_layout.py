@@ -242,7 +242,7 @@ def test_draft_connection_points_follow_the_product_and_the_wall(house):
                 assert set(ports) == {"drain"}
 
 
-def _designed(house, rule, monkeypatch):
+def _designed(house, rule, monkeypatch, **options):
     """Design the pipes of one house. The site outlet and roof opening do not depend on a fixture."""
     import app.services.pilot_stack_review as stack
     from app.services.generators.sanitary_route_model import build_sanitary_route_model
@@ -273,7 +273,7 @@ def _designed(house, rule, monkeypatch):
         nodes = [n for n in nodes if n is not top] + [
             replace(top, node_type="vent_riser", node_id=f"{top.node_id}-RISER"),
             replace(top, x_m=offset[-1][0], y_m=offset[-1][1])]
-    return sanitary, scene, design_routes(replace(model, segments=segments, nodes=nodes), scene, None)
+    return sanitary, scene, design_routes(replace(model, segments=segments, nodes=nodes), scene, None, **options)
 
 
 @pytest.mark.parametrize("house", HOUSES)

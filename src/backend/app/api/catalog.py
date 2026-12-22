@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import uuid
 
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
@@ -120,6 +120,27 @@ async def catalog_prices(
     from app.services.catalog_prices import prices_for_code
 
     return await prices_for_code(db, code, price_book_id)
+
+
+@router.get("/sanitary-products/{code}")
+async def sanitary_product(
+    code: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_role("Project Owner", "Design Engineer", "Contractor")),
+) -> dict[str, Any]:
+    """One checked product with its sources. The form asks for it only after the owner picks it."""
+    from app.services.sanitary_products import freeze_products, product_row
+
+    row = product_row(code)
+    if row is None:
+        raise HTTPException(status_code=404, detail="Product not in the checked file")
+    stored = (await db.execute(select(CatalogEntry).where(CatalogEntry.code == code))).scalars().all()
+    try:
+        frozen = freeze_products({row["data"]["category"]: code}, [
+            {"code": e.code, "kind": e.kind, "is_active": e.is_active, "data": e.data} for e in stored])
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail="Catalogue row differs from the checked product file") from exc
+    return {"name": row["name"], **frozen[row["data"]["category"]]}
 
 
 @router.get("/{entry_id}", response_model=CatalogEntryRead)

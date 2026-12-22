@@ -70,7 +70,8 @@ jobs:
       startsWith(github.ref, 'refs/heads/worker/agy/') ||
       startsWith(github.ref, 'refs/heads/worker/codex/'))
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    # The Claude lane includes the full MEP mapper and the sanitary and hot-water suites.
+    timeout-minutes: ${{ startsWith(github.ref, 'refs/heads/worker/claude/') && 45 || 20 }}
     services:
       postgres:
         image: pgvector/pgvector:pg16

@@ -261,6 +261,11 @@ function Orbit({
   return <primitive key="model" object={root} onClick={pickModel} />;
 }
 
+const hotNames: Record<string, string> = {
+  multipoint: "เครื่องแยกห้อง",
+  central: "ถังรวม",
+};
+
 function Plan({ s, id }: { s: Scene; id: string }) {
   const paths = s.layers.xy.filter((r) => r.floor_id === id);
   const fixtures = s.layers.fixtures.filter((f) => f.floor_id === id);
@@ -437,6 +442,7 @@ export default function Viewer({
   const [selected, pick] = useState<PickedElement | null>(null);
   const selectedFloor = s.storeys.find((f) => f.id === selected?.floor_id);
   const selectedFixture = describeFixture(s, selected?.id);
+  const [hot, setHot] = useState("");
   const [reset, setReset] = useState(0);
   const [progress, setProgress] = useState("");
   const [feed] = useState(createFeed);
@@ -459,8 +465,8 @@ export default function Viewer({
     (d) => d.z_m == null,
   ).length;
   const opts = useMemo(
-    () => ({ ...layers, wall, section, cut, level: floor.elevation_m }),
-    [layers, wall, section, cut, floor],
+    () => ({ ...layers, wall, section, cut, level: floor.elevation_m, hot }),
+    [layers, wall, section, cut, floor, hot],
   );
   // Any technical layer, cut or ghosting returns to the coordination model.
   const presented =
@@ -741,6 +747,23 @@ export default function Viewer({
               }
             </label>
           ))}
+          {layers.sanitary && s.layers.hot_water && (
+            <label>
+              ท่อน้ำร้อนร่าง
+              <select
+                aria-label="ท่อน้ำร้อนร่าง"
+                value={hot}
+                onChange={(e) => setHot(e.target.value)}
+              >
+                <option value="">ไม่แสดง</option>
+                {Object.keys(s.layers.hot_water).map((key) => (
+                  <option key={key} value={key}>
+                    {hotNames[key] ?? key}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           <div className="bim-warning">
             <b>แบบร่าง · ยังไม่ใช้ก่อสร้าง</b>
             <div>จุดท่อขาด Z {s.layers.missing_z} จุด</div>

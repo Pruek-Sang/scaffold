@@ -77,6 +77,8 @@ export interface Scene {
     fixtures: Fixture[];
     missing_z: number;
     schematic_ids: string[];
+    /** Draft hot pipes by arrangement. Present only when the run holds a hot-water study. */
+    hot_water?: Record<string, { id: string; dn_mm: number; points: XYZ[] }[]>;
     xyz: (Route & { points: XYZ[] })[];
     xy: (Route & { points: [number, number, number | null][] })[];
   };
@@ -97,6 +99,13 @@ export function validateScene(s: Scene, project: string, run: string) {
       (r) =>
         r.points.length < 2 ||
         r.points.some((p) => p.length !== 3 || !p.every(Number.isFinite)),
+    ) ||
+    Object.values(s.layers.hot_water ?? {}).some((pipes) =>
+      pipes.some(
+        (r) =>
+          r.points.length < 2 ||
+          r.points.some((p) => p.length !== 3 || !p.every(Number.isFinite)),
+      ),
     ) ||
     s.layers.fixtures.some(
       (f) =>

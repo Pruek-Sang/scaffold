@@ -13,6 +13,9 @@ from app.services.archetype_catalog import (
     resolve_reference_view,
     views_manifest_digest,
 )
+from app.services.sanitary_products import (
+    CHOICE_FIELDS, HOT_WATER_CHOICES, HOT_WATER_FIELD, choices as product_choices,
+)
 from src.ai.nlp.conversation_state import ConversationState
 from src.ai.rag.brief_contract import (
     ROOF_FIELD_ALIASES,
@@ -147,6 +150,12 @@ _group("ภูมิภาคและระบบ", [
     ("solar.panel_watt", "กำลังต่อแผง", "W", []),
     ("solar.ac_hours_per_day", "ชั่วโมงแอร์", "ชม./วัน", []),
     ("solar.ev_kwh_per_day", "ชาร์จรถ", "kWh/วัน", []),
+])
+_group("สุขภัณฑ์", [
+    (CHOICE_FIELDS["water_closet"], "โถสุขภัณฑ์", "", product_choices("water_closet")),
+    (CHOICE_FIELDS["lavatory"], "อ่างล้างหน้า", "", product_choices("lavatory")),
+    (CHOICE_FIELDS["floor_drain"], "ตะแกรงน้ำทิ้งพื้น", "", product_choices("floor_drain")),
+    (HOT_WATER_FIELD, "ศึกษาระบบน้ำร้อน", "", HOT_WATER_CHOICES),
 ])
 _group("วิศวกรรมขั้นสูง", [
     ("engineering.floor_to_floor_m", "พื้นถึงพื้น", "ม.", []),

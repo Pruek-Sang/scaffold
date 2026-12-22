@@ -1447,6 +1447,19 @@ class ScheduleGenerator(BaseGenerator):
             for line in range(1, sheet.max_row + 1):
                 sheet.row_dimensions[line].height = 35 if line in (3, 4) else 25
             sheet.freeze_panes = "A5"
+        hot_water = (input_data.calc_results.get("sanitary") or {}).get("hot_water_study")
+        if hot_water:
+            from app.services.hot_water_study import table
+
+            sheet = ws.parent.create_sheet("ศึกษาน้ำร้อน")
+            rows = table(hot_water)
+            for line, cells in enumerate(rows, 1):
+                for col, value in enumerate(cells, 1):
+                    _write_text_cell(sheet, line, col, str(value))
+            apply_xlsx_design_system(sheet, header_row=3, landscape=True)
+            for letter, span in zip("ABCDE", (26, 30, 30, 34, 60), strict=True):
+                sheet.column_dimensions[letter].width = span
+            sheet.freeze_panes = "A4"
         ws_meta.append(["fixture_ids_by_tag", json.dumps({fixture.display_id: fixture.fixture_id
                                                          for fixture in route_model.fixtures})])
         labels = {

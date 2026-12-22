@@ -1276,6 +1276,7 @@ async def execute_design_run(
         if (run.price_book_id is not None
                 and (architecture_snapshot.get("pilot_layout") or {}).get("frame_study") == "fixed-frame-1217-v1"):
             from app.services.sanitary_fixture_profile import FIXTURE_REFERENCES, fixture_reservation
+            from app.services.sanitary_products import freeze_products, product_envelope, selected_codes
 
             reservations = {}
             for fixture_kind in FIXTURE_REFERENCES:
@@ -1294,6 +1295,16 @@ async def execute_design_run(
                 envelope = fixture_reservation(fixture_kind, fixture_price[2])
                 if envelope:
                     reservations[fixture_kind] = envelope
+            chosen = selected_codes(runtime_snapshot.get("brief_configuration"))
+            if chosen:
+                rows = (await db.execute(select(CatalogEntry).where(CatalogEntry.code.in_(chosen.values())))).scalars()
+                products = freeze_products(chosen, [
+                    {"code": row.code, "kind": row.kind, "is_active": row.is_active, "data": row.data} for row in rows])
+                runtime_snapshot["sanitary_products"] = products
+                for fixture_kind, chosen_product in products.items():
+                    # The reference model keeps its measured connection points.
+                    if chosen_product["model"] != (reservations.get(fixture_kind) or {}).get("product", {}).get("model"):
+                        reservations[fixture_kind] = product_envelope(fixture_kind, chosen_product)
             runtime_snapshot["fixture_reservations"] = reservations
         if (architecture_snapshot.get("pilot_layout") or {}).get("frame_study") == "fixed-frame-1217-v1":
             from app.services.calculators.sanitary_wall_layout import RULE as WALL_LAYOUT_RULE
@@ -1454,7 +1465,12 @@ async def execute_design_run(
             # Every view of this Run draws these bodies instead of its own bathroom furniture.
             fixture_layout = freeze_layout(plumbing.get("fixtures") or [], str(run.id))
             if fixture_layout is not None:
+                from app.services.sanitary_products import hot_water_choice
+
                 runtime_snapshot["sanitary_layout"] = fixture_layout
+                hot_water = hot_water_choice(runtime_snapshot.get("brief_configuration"))
+                if hot_water is not None:
+                    runtime_snapshot["hot_water_study"] = hot_water
         if (pilot_layout.get("frame_study") == "fixed-frame-1217-v1"
                 and pilot_layout.get("archetype_id") in {"SC-1F-MUJI", "SC-2F-HIP"}
                 and not (architecture_snapshot.get("ancillary_geometry") or {}).get("riser_zones")
@@ -1776,6 +1792,10 @@ async def execute_design_run(
             if isinstance(boq_data, dict)
             else []
         )
+        if runtime_snapshot.get("sanitary_products"):
+            from app.services.sanitary_products import price_notes
+
+            boq_warnings.extend(price_notes(runtime_snapshot["sanitary_products"]))
         rooms_by_id = {str(room.id): room for room in rooms}
 
         # Price book selection is frozen on the design run. Legacy pending

@@ -1809,6 +1809,11 @@ async def test_room_swap_recalculates_the_house_and_swaps_back(
     payload = _pilot_turn(hip, mirror)
     payload["pilot_layout"].update(
         frame_study="fixed-frame-1217-v1", footprint_width_m=10.5, footprint_depth_m=11.0 if hip else 10.5)
+    # A comparison is an explicit test-house request. The ordinary brief keeps the option off.
+    payload["configuration"]["fields"].update({
+        "catalog.hot_water_study": "compare",
+        "catalog.water_closet_model": "SAN-PRODUCT-2531SC-WT-0",
+    })
 
     async def call(method, path, **kwargs):
         return await async_client.request(method, path, headers=auth_headers_fixture, **kwargs)

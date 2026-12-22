@@ -1192,6 +1192,8 @@ def coordination_layers(scene: dict[str, Any]) -> dict[str, Any]:
         layers["pipe_axis_review"] = scene["pipe_axis_review"]
     if "elevation_evidence" in san:
         layers["elevation_evidence"] = san["elevation_evidence"]
+    if "hot_water" in san:
+        layers["hot_water"] = san["hot_water"]
     return layers
 
 
@@ -2664,6 +2666,14 @@ def compile_bim_3d_scene(
         coordination.append(dict(item))
 
     sanitary = sanitary_coordination(arch, design_run_id, spec_id, sanitary_calc, sanitary_routes)
+    hot_water = (sanitary_calc or {}).get("hot_water_study")
+    if sanitary and hot_water:
+        if hot_water["design_run_id"] != design_run_id:
+            raise ValueError("Hot-water study belongs to another run")
+        # Draft routes for the viewer only. They stay out of the IFC, the BOQ and the measured pipe register.
+        drawn = {name: row["routes"] for name, row in hot_water["arrangements"].items() if row["routes"]}
+        if drawn:
+            sanitary["hot_water"] = drawn
     bodies = {row["fixture_id"]: row for row in layout_rows}
     for device in (sanitary or {}).get("fixtures", []):
         body = bodies.get(device["id"])

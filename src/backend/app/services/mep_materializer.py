@@ -557,7 +557,8 @@ async def _materialize_mep_results(
         if (sanitary.get("pipe_routes") or sanitary.get("route_measurements") or sanitary.get("riser_zones")
                 or (sanitary.get("route_constraints") or {}).get("wastewater_terminal")):
             raise ValueError("A draft route cannot replace existing pipe design inputs")
-        route_model = design_routes(route_model, scene, service_panel)
+        route_model = design_routes(
+            route_model, scene, service_panel, reserve_hot=bool(generator_input.spec_json.get("hot_water_study")))
     sanitary_model_hash = (
         str(route_model.to_payload()["model_hash"]) if route_model is not None else ""
     )
@@ -916,6 +917,16 @@ async def _materialize_mep_results(
                 sanitary["route_measurements"]["head_check"] = supply_head_check(
                     route_model.segments, floor_z, sanitary["pump_basis"],
                 )
+        if design_pipes and generator_input.spec_json.get("hot_water_study"):
+            from app.services.hot_water_study import study
+
+            check = sanitary["route_measurements"].get("head_check") or {}
+            sanitary["hot_water_study"] = study(
+                generator_input.spec_json["hot_water_study"], generator_input.spec_json["sanitary_layout"], route_model,
+                scene, electrical, {
+                    **sanitary["pump_basis"],
+                    "cold_loss_m": check["friction_m"] + check["local_loss_m"] if "friction_m" in check else None,
+                }, int(sanitary["demand_basis"]["occupants"]), service_panel)
         if generator_input.spec_json.get("sanitary_route_design_version") and any(
                 row["missing_z"] for row in route_measurements):
             sanitary["route_measurements"]["design_findings"] = [
