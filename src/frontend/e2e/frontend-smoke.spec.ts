@@ -942,6 +942,8 @@ test.describe("SCAFFOLD frontend smoke", () => {
     await expect(page.getByTestId("canvas-workbench")).toBeVisible();
     const documents = page.locator('a.nav-item[href*="/documents"]');
     await expect(documents).toHaveAttribute("href", root + "/documents?run_id=history-01");
+    await page.getByRole("button", { name: "Open project navigation" }).press("Enter");
+    await expect(documents).toBeVisible();
     await documents.focus();
     await documents.press("Enter");
     await expect(page.locator('[data-design-run-id="history-01"]')).toBeVisible();
