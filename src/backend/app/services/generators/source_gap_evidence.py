@@ -110,10 +110,17 @@ def _budget(data: Any) -> Mapping[str, Any] | None:
     return budget
 
 
+def _finite(value: object) -> float | None:
+    """Return a finite number. A bool, text, missing, NaN or infinite value is not one."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        return None
+    return float(value)
+
+
 def _provisional_price(row: Mapping[str, Any], unit: str) -> None:
-    price = row.get("unit_price_thb")
+    price = _finite(row.get("unit_price_thb"))
     if (row.get("status") != "PROVISIONAL" or row.get("unit") != unit or not row.get("source")
-            or not row.get("code") or type(price) not in (int, float) or not math.isfinite(price) or price <= 0):
+            or not row.get("code") or price is None or price <= 0):
         raise EvidenceMismatch(f"{row.get('ref')}: no usable provisional rate")
 
 
@@ -160,10 +167,10 @@ def _fascia_price(data: Any, composition: Mapping[str, Any]) -> ResolvedGap | No
 def _vertices(route: Mapping[str, Any]) -> list[Point3]:
     points: list[Point3] = []
     for vertex in _rows(route.get("vertices")):
-        values = [vertex.get(key) for key in ("x_mm", "y_mm", "z_mm")]
-        if any(type(v) not in (int, float) or not math.isfinite(v) for v in values):
+        x, y, z = _finite(vertex.get("x_mm")), _finite(vertex.get("y_mm")), _finite(vertex.get("z_mm"))
+        if x is None or y is None or z is None:
             raise EvidenceMismatch(f"{route.get('source_route_id')}: a vertex has no XYZ level")
-        points.append((float(values[0]), float(values[1]), float(values[2])))  # type: ignore[arg-type]
+        points.append((x, y, z))
     if len(points) < 2:
         raise EvidenceMismatch(f"{route.get('source_route_id')}: fewer than two vertices")
     return points

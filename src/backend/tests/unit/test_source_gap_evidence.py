@@ -133,6 +133,28 @@ def test_contradictory_pipe_evidence_keeps_the_warning_and_names_the_item(damage
     assert review.withheld[evidence.ROUTE_TAKEOFF][:60] in review.narrowed[evidence.ROUTE_TAKEOFF]
 
 
+_NOT_A_NUMBER = [True, None, "110.5", float("nan"), float("inf"), float("-inf")]
+
+
+@pytest.mark.parametrize("price", [*_NOT_A_NUMBER, 0, 0., -110.5])
+def test_a_pipe_rate_must_be_a_finite_positive_number(price):
+    data, payload = _case()
+    _pipe(data.spec_json["boq_budget"]["items"], "DRAIN-01")["unit_price_thb"] = price
+    review = evidence.review_source_gaps(data, payload)
+    assert evidence.ROUTE_TAKEOFF not in review.codes
+    assert "DRAIN-01: no usable provisional rate" in review.withheld[evidence.ROUTE_TAKEOFF]
+
+
+@pytest.mark.parametrize("axis", ["x_mm", "y_mm", "z_mm"])
+@pytest.mark.parametrize("value", _NOT_A_NUMBER)
+def test_a_pipe_vertex_needs_three_finite_numbers(axis, value):
+    data, payload = _case()
+    payload["composition"]["routes"][0]["vertices"][1][axis] = value
+    review = evidence.review_source_gaps(data, payload)
+    assert evidence.ROUTE_TAKEOFF not in review.codes
+    assert "DRAIN-01: a vertex has no XYZ level" in review.withheld[evidence.ROUTE_TAKEOFF]
+
+
 @pytest.mark.parametrize("damage", ["length", "other_roof", "edge"])
 def test_fascia_needs_the_same_roof_edge_length_and_rate(damage):
     data, payload = _case()
