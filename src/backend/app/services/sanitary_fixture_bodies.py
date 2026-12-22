@@ -87,7 +87,9 @@ def read_layout(layout: Any, design_run_id: str, sanitary: Mapping[str, Any] | N
         return []
     if not isinstance(layout, dict) or layout.get("schema") != SCHEMA:
         raise ValueError("Unknown sanitary layout record")
-    rows = layout["fixtures"]
+    rows = layout.get("fixtures")
+    if not isinstance(rows, list) or not rows or not all(isinstance(row, dict) for row in rows):
+        raise ValueError("Invalid sanitary layout fixtures")
     if layout["design_run_id"] != design_run_id:
         raise ValueError(f"Sanitary layout belongs to run {layout['design_run_id']}, not {design_run_id}")
     if layout["sha256"] != _digest(rows):
@@ -96,7 +98,7 @@ def read_layout(layout: Any, design_run_id: str, sanitary: Mapping[str, Any] | N
         placed = {f["fixture_id"]: (f["floor_number"], str(f["room_id"]), f["x_m"], f["y_m"],
                                     list((f.get("source_ref") or {}).get("layout_body_m") or [])) for f in sanitary["fixtures"]}
         drawn = {r["fixture_id"]: (r["floor_number"], r["room_id"], r["x_m"], r["y_m"], r["body_m"]) for r in rows}
-        if placed != drawn:
+        if len(drawn) != len(rows) or len(placed) != len(sanitary["fixtures"]) or placed != drawn:
             raise ValueError("Sanitary layout record does not match the calculated fixtures")
     if any(not all(math.isfinite(v) for v in r["body_m"]) or r["body_m"][2] <= r["body_m"][0]
            or r["body_m"][3] <= r["body_m"][1] or r["top_mm"] <= r["bottom_mm"] for r in rows):

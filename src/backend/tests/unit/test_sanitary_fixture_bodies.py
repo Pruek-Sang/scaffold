@@ -155,6 +155,9 @@ def _edited(change):
     (lambda layout: layout["fixtures"].pop(), "was changed"),
     (lambda layout: layout.update(design_run_id=DATA["hip-right"]["run_id"]), "belongs to run"),
     (lambda layout: layout.update(schema="other"), "Unknown sanitary layout"),
+    (lambda layout: layout.update(fixtures={}), "Invalid sanitary layout fixtures"),
+    (lambda layout: layout.update(fixtures=[None]), "Invalid sanitary layout fixtures"),
+    (lambda layout: layout.update(fixtures=[]), "Invalid sanitary layout fixtures"),
 ])
 def test_a_moved_resized_or_foreign_record_is_refused(change, message):
     with pytest.raises(ValueError, match=message):
@@ -170,6 +173,10 @@ def test_a_calculation_that_disagrees_with_the_record_is_refused():
         moved["fixtures"][0][key] = value
         with pytest.raises(ValueError, match="does not match"):
             read_layout(layout, run, moved)
+    duplicate = deepcopy(sanitary)
+    duplicate["fixtures"].append(duplicate["fixtures"][0])
+    with pytest.raises(ValueError, match="does not match"):
+        read_layout(layout, run, duplicate)
     assert len(read_layout(json.loads(json.dumps(layout)), run, sanitary)) == 13
 
 

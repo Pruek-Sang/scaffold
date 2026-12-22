@@ -39,7 +39,8 @@ SCOPES = {
         "tests/services/test_phase28_mep_dxf_mapper.py",
         "tests/calculators/test_phase28i_sanitary_fixture_placement.py",
         "tests/unit/test_phase28i_sanitary_spatial_basis.py",
-        "tests/api/test_brief_configuration.py",
+        # Fast runs the complete module, with the four long room swaps on separate runners.
+        "tests/api/test_brief_configuration.py::test_fixed_frame_readback",
         "tests/unit/test_phase28i_inclined_pipe_clearance.py",
         "tests/services/test_phase28i_pump_calc_soil_slope_row.py",
         "tests/unit/test_phase28i_coordination_closeout.py::test_vehicle_clearance_uses_full_width_ramp_and_unrounded_pipe_invert",
