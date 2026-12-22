@@ -35,7 +35,7 @@ def test_full_mode_commands_use_the_same_strict_main_selector():
     cfg = yaml.safe_load((matrix.ROOT / ticket_gate.WORKFLOW).read_text(encoding="utf8"))
     jobs = cfg["jobs"]
     selector, = [s["run"] for s in jobs["verify-source"]["steps"] if s.get("id") == "check"]
-    for guard in ('full|live|deploy)', 'test "$GITHUB_EVENT_NAME" = workflow_dispatch',
+    for guard in ('full|live|deploy|preview)', 'test "$GITHUB_EVENT_NAME" = workflow_dispatch',
                   'test "$GITHUB_REF" = refs/heads/main', "echo full=true"):
         assert guard in selector
     assert cfg[True]["workflow_dispatch"]["inputs"]["mode"]["default"] == "fast"

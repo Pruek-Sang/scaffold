@@ -370,6 +370,16 @@ def test_preview_denies_unapproved_contexts(preview_module, monkeypatch, key, va
         preview_module.check_dispatch()
 
 
+@pytest.mark.parametrize("field", ["agy_test", "confirm_production"])
+def test_preview_requires_both_dispatch_confirmations(preview_module, field):
+    event = Path(preview_module.os.environ["GITHUB_EVENT_PATH"])
+    data = json.loads(event.read_text())
+    data["inputs"][field] = "false"
+    event.write_text(json.dumps(data))
+    with pytest.raises(RuntimeError):
+        preview_module.check_dispatch()
+
+
 @pytest.mark.parametrize("fault", ["production", "schema", "marker", "none"])
 def test_preview_requires_isolated_site_and_stable_schema(preview_module, monkeypatch, fault):
     p = preview_module
