@@ -380,3 +380,39 @@ def test_vent_joint_does_not_hide_a_nearby_supply_line():
     assert router.blocked_by(path[::-1], .025, "vent", take_off=join) is None
     router.add(supply, "supply", [(1.6, 3.02, 2.), (2.4, 3.02, 2.)])
     assert router.blocked_by(path[::-1], .025, "vent", take_off=join) == f"pipe:{supply.segment_id}"
+
+
+@pytest.mark.parametrize("group", ["vent", "supply"])
+def test_a_header_starts_at_its_furthest_branch(group):
+    """A header first follows the fixture. Its branch may join further along and leave the start open."""
+    from types import SimpleNamespace
+
+    from app.services.sanitary_route_design import _trim_open_end
+
+    def pipe(key, points, kind=group):
+        return SimpleNamespace(segment=SimpleNamespace(segment_id=key), group=kind, points=list(points))
+
+    line = [(0., 0., 2.), (0., 1., 2.), (1., 1., 2.), (3., 1., 2.), (5., 1., 2.)]
+    end = line if group == "vent" else line[::-1]
+    far = pipe("B-01", [(0., 0., 0.), (1., 0., 2.), (1., 1., 2.)])
+    near = pipe("B-02", [(3., 0., 0.), (3., 1., 2.)])
+    # A drain that crosses the open end does not connect to this system.
+    drain = pipe("D-01", [(0., 0., 2.), (9., 9., 0.)], "drain")
+    router = SimpleNamespace(pipes=[pipe("MAIN", end), far, near, drain])
+    _trim_open_end(router, group, "MAIN")
+    expected = line[2:] if group == "vent" else line[2:][::-1]
+    assert router.pipes[0].points == expected
+    _trim_open_end(router, group, "MAIN")
+    assert router.pipes[0].points == expected
+    alone = SimpleNamespace(pipes=[pipe("MAIN", end)])
+    _trim_open_end(alone, group, "MAIN")
+    assert alone.pipes[0].points == end
+
+
+def test_every_designed_header_end_meets_a_branch_or_its_terminal(designed):
+    lines = {s.segment_id: [(x, y, z) for (x, y), z in zip(s.points, s.elevations_m, strict=True)]
+             for s in designed.segments}
+    for key, open_end in (("VENT-MAIN-01", 0), ("SUPPLY-MAIN-01", -1)):
+        ends = [end for other, line in lines.items() if other != key and other.split("-")[0] == key.split("-")[0]
+                for end in (line[0], line[-1])]
+        assert any(lines[key][open_end] == pytest.approx(end) for end in ends), key

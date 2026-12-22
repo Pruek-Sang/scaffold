@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -19,6 +20,16 @@ POLICY = (
 # Keep selectors static. No part of a branch or commit message becomes a test command.
 SCOPES = {
     "claude": (
+        "tests/unit/test_phase28i_roof_source_eligibility.py",
+        "tests/services/test_pdf_archival.py::test_actual_roof_notes_continue_without_losing_source_or_scale",
+        "tests/services/test_phase27_sanitary_route_model.py::test_pipe_plan_draws_source_geometry_and_bar_at_the_printed_scale",
+        "tests/test_generators.py::TestOwnerSummaryGenerator",
+        "tests/unit/test_w1_06_pdf_layout_polish.py::test_pipe_layout_callouts_avoid_overlapping_each_other",
+        "tests/unit/test_wave_2_3_contract_helpers.py::test_preview_accepts_partial_draft_but_never_an_empty_or_release_package",
+        "tests/unit/bim_lapin/test_bim_lapin_bridge.py::test_lapin_3d_ifc4_and_intent_determinism_and_coordinate_parity",
+        "tests/unit/test_warning_register.py",
+        "tests/unit/test_source_gap_evidence.py",
+        "tests/unit/test_sanitary_route_design.py",
         "tests/unit/test_phase28i_inclined_pipe_clearance.py",
         "tests/services/test_phase28i_pump_calc_soil_slope_row.py",
         "tests/unit/test_phase28i_coordination_closeout.py::test_vehicle_clearance_uses_full_width_ramp_and_unrounded_pipe_invert",
@@ -78,7 +89,9 @@ def main() -> None:
     cases = list(tree.iter("testcase"))
     unsuccessful = [c for c in cases if any(c.find(tag) is not None for tag in ("error", "failure", "skipped"))]
     for case in unsuccessful:
-        print("Unsuccessful test", case.get("classname"), case.get("name"))
+        # Only source locations, never captured output, payloads or exception messages.
+        locations = re.findall(r"(?m)^((?:tests|app)/[a-zA-Z0-9_/]+\.py:\d+):", case[0].text or "")
+        print("Unsuccessful test", case.get("classname"), case.get("name"), locations[-3:])
     if result.returncode or not cases or unsuccessful:
         raise RuntimeError(f"Worker check failed, {len(unsuccessful)} unsuccessful of {len(cases)} tests")
     # A green policy check cannot conceal a missing or entirely deselected module.
@@ -86,7 +99,11 @@ def main() -> None:
         path, _, name = selector.partition("::")
         present = any(
             Path(path).stem in c.get("classname", "").split(".")
-            and (not name or c.get("name", "").split("[", 1)[0] == name)
+            and (
+                not name
+                or c.get("name", "").split("[", 1)[0] == name
+                or c.get("classname", "").endswith(f".{Path(path).stem}.{name}")
+            )
             for c in cases
         )
         if not present:

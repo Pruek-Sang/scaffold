@@ -27,6 +27,7 @@ from reportlab.lib.enums import TA_LEFT
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
 from reportlab.platypus import (
+    CondPageBreak,
     PageBreak,
     Paragraph,
     SimpleDocTemplate,
@@ -591,7 +592,8 @@ class OwnerSummaryGenerator(BaseGenerator):
         # ── Solar readiness / installation ───────────────────────────────
         solar_intent, solar_system_type = _solar_contract(input_data)
         if solar_intent != "none":
-            story.append(PageBreak())
+            # A short site/parking continuation can share the solar page.
+            story.append(CondPageBreak(135 * mm))
             story.append(Paragraph("ระบบพลังงานแสงอาทิตย์เบื้องต้น (Solar PV System — Preliminary Basis)", styles["h1"]))
             story.append(Spacer(1, 3 * mm))
 
@@ -755,7 +757,7 @@ class OwnerSummaryGenerator(BaseGenerator):
         picks = public["matches"]
         rates = public["rates"]
         origin = "ฐานข้อมูล" if public["origin"] == "database" else "สำเนาตรวจแฮช"
-        story.append(PageBreak())
+        story.append(CondPageBreak(140 * mm))
         story.append(Paragraph("ราคาเทียบหน่วยงานรัฐ • ปีงบ 2570 และโครงการปี 2569", styles["section_label"]))
         story.append(Paragraph(
             f"เทียบได้อย่างน้อยบางส่วน {len(picks)}/{len(review['pending'])} รายการ · {origin} · {public['version']}"
@@ -798,7 +800,7 @@ class OwnerSummaryGenerator(BaseGenerator):
         missing = [row for row in pending if not row.get("regional_reference")]
         extra = len(comparison) - (len(pending) - len(missing))
         unmeasured = [r["name"] for r in review["scope"] if r["status"] == "UNMEASURED"]
-        story.append(PageBreak())
+        story.append(CondPageBreak(170 * mm))
         story.append(Paragraph("รายการรอยืนยันราคาและขอบเขตงาน", styles["section_label"]))
         story.append(Paragraph(
             f"ยอดที่มีราคาแล้ว {review['subtotal_thb']:,.2f} บาท จาก {review['priced_count']} รายการ"

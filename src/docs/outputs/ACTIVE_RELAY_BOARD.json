@@ -1,6 +1,6 @@
 {
   "schema": "scaffold.multi_agent_relay_board/2",
-  "updated_at_ict": "2026-12-22T18:15:55+07:00",
+  "updated_at_ict": "2026-12-23T04:19:44+07:00",
   "regression_checks": {
     "provider": "GitHub Actions",
     "fast": "all_main_PRs_and_nonmirror_pushes_except_scoped_workers",
@@ -1749,7 +1749,7 @@
     }
   ],
   "owner_handoff": {
-    "updated_at_ict": "2026-12-22T18:15:55+07:00",
+    "updated_at_ict": "2026-12-23T04:19:44+07:00",
     "developer_assignment": {
       "owner": "Codex",
       "pr": 164,
@@ -5284,6 +5284,100 @@
       ],
       "strict": "HOLD",
       "construction_approved": false
+    },
+    "web_176": {
+      "as_of_ict": "2026-12-23T04:19:44+07:00",
+      "site": "https://scaffold-web-portal-rc5mtgajza-as.a.run.app",
+      "test_only": true,
+      "db": "separate Neon Free AGY",
+      "live": {
+        "sha": "86acdd28888d78c18542732d95af63f91055d441",
+        "run": 51106905285,
+        "attempt": 1,
+        "predeploy": 1436,
+        "fast": 591,
+        "full": 2146,
+        "round": 45,
+        "L1": 6,
+        "L2": 51,
+        "L3": 7,
+        "verdict": "PASS"
+      },
+      "prior": {
+        "pr172": 51059813855,
+        "rollback": "L2 owner zip timed out. Mixed revision logout excluded.",
+        "pr173": 51076506464,
+        "pr174": "Independent contractor probe and longer owner read deadline",
+        "pr175": [
+          51088475971,
+          51088463237
+        ],
+        "preview": 51102304084,
+        "failures": "Room dimension references were lost after text moved. Fixed by plotted, source-verified leaders.",
+        "manual_run": "6045E52F",
+        "manual_pass": 8,
+        "manual_files": [
+          "FLR-PLAN-PDF",
+          "OWNER-SUMMARY"
+        ],
+        "new_issue": "WEB175-01",
+        "evidence": "https://github.com/Pruek-Sang/scaffold-evidence/releases/download/review-20261222/web-175-retest-51102304084-and-51106905285.zip",
+        "sha256": "03db65e0b3dc04aa1d25ef2b015a3d2256125f3f7712ff1a5071cc4eeb625985"
+      },
+      "viewer": {
+        "pr": 176,
+        "sha": "0a94981cae6b636c260d5f487058b756c4fcd290",
+        "push": 51116128592,
+        "pr_run": 51116188554,
+        "preview": 51126940477,
+        "preview_result": "ผ่าน",
+        "manual": "WEB175-01 MUJI left V1 PASS in 3.76 seconds and after tab switch",
+        "evidence": "https://github.com/Pruek-Sang/scaffold-evidence/releases/download/review-20261222/web-176-AGY-51126940477-1.zip",
+        "sha256": "710fc0066656afaaf92d0258bb2016636b6dc4727dd4560fdd759189ef8129ab",
+        "live_receipt_for_this_sha": false
+      },
+      "warnings": {
+        "source": "51106905285 FLR-PLAN-DXF.zip proofs/engineering_gaps.json",
+        "runs": 12,
+        "occurrences": 150,
+        "codes": 14,
+        "owner": "Claude",
+        "pr": 177,
+        "branch": "worker/claude/warnings-176",
+        "commit": "ff625705a6ba86ad05fb8d373db2bbfa84d4c842",
+        "worker": 51134888435,
+        "worker_tests_passed": 176,
+        "pr_checks": 51134903375,
+        "original_runs_closed": 0,
+        "initial_projection": 36,
+        "verified_new_runs_resolved": 24,
+        "verified_new_runs_open": 126,
+        "client_input": 36,
+        "engineer_or_survey": 78,
+        "status": "ตรวจรายชื่อเพิ่ม 3 เคสแล้ว รวมงานใน #177",
+        "branch_limit": 1
+      },
+      "assignments": {
+        "Claude": "Warnings and fixes",
+        "AGY": "Browser verification only",
+        "Codex": "Coordination, integration and deploy"
+      },
+      "cad_manual_complete": false,
+      "strict": "HOLD",
+      "construction_approved": false,
+      "document_review": {
+        "pr": 177,
+        "source_sha": "32b6f09e15264a6c85dbeba1d6629f6256288974",
+        "worker": 51161730695,
+        "worker_passed": 313,
+        "pr_fast": 51161749414,
+        "old_run": "c67af3e7",
+        "old_proof": "https://github.com/Pruek-Sang/scaffold-evidence/releases/download/review-20261222/web176-documents-c67af3e7.zip",
+        "old_proof_sha256": "d5952a944bf29ff21cb0ea5582387d02ef8dd5f62661e5d8788a3178cea4bc80",
+        "status": "PR checks passed. Verify fresh AGY run on merged revision",
+        "owner": "Codex",
+        "signed_off": false
+      }
     },
     "web_171": {
       "pr": 171,

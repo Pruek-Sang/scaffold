@@ -35,6 +35,7 @@ from app.services.generators.pdf_archival import finalize_archival_pdf
 
 logger = logging.getLogger("scaffold.generators.sld")
 
+PANEL_BG2 = colors.white
 TEXT_COLOR = colors.HexColor("#111827")
 TEXT_SOFT = colors.HexColor("#374151")
 LINE_COLOR = colors.HexColor("#D1D5DB")
@@ -706,7 +707,7 @@ class SLDGenerator(BaseGenerator):
         y_scale: float,
     ) -> None:
         c.setStrokeColor(colors.black)
-        c.setFillColor(colors.white)
+        c.setFillColor(PANEL_BG2)
         c.setLineWidth(0.8)
         for primitive in definition.primitives:
             c.setDash(2, 2) if primitive.dashed else c.setDash()
@@ -816,7 +817,7 @@ class SLDGenerator(BaseGenerator):
         title_sheet_index: int | None = None,
         total_circuit_count: int | None = None,
     ) -> None:
-        c.setFillColor(colors.white)
+        c.setFillColor(PANEL_BG2)
         c.rect(0, 0, w, h, fill=1, stroke=0)
         c.setStrokeColor(TEXT_SOFT)
         c.setLineWidth(0.8)
@@ -971,7 +972,7 @@ class SLDGenerator(BaseGenerator):
     ) -> None:
         x, y, w, h = box
         c.setStrokeColor(colors.black)
-        c.setFillColor(colors.white)
+        c.setFillColor(PANEL_BG2)
         c.rect(x, y, w, h, fill=1, stroke=1)
         c.setFillColor(TEXT_COLOR)
         c.setFont(get_pdf_font_name(bold=True), 15)
@@ -1017,7 +1018,7 @@ class SLDGenerator(BaseGenerator):
         xx = x
         c.setStrokeColor(TEXT_SOFT)
         c.setLineWidth(0.65)
-        c.setFillColor(HEADER_BG if header else colors.white)
+        c.setFillColor(HEADER_BG if header else PANEL_BG2)
         c.rect(x, y, sum(widths), row_h, fill=1, stroke=0)
         font_name = get_pdf_font_name(bold=header)
         c.setFillColor(TEXT_COLOR)

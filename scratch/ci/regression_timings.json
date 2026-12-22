@@ -5,6 +5,9 @@
       "count": 306,
       "inventory": "85d0e36352220e782b61775ba34c098de37f6d629868635a4d90156bb655cdce",
       "additions": [
+        "tests/unit/test_sanitary_route_design.py::test_a_header_starts_at_its_furthest_branch[vent]",
+        "tests/unit/test_sanitary_route_design.py::test_a_header_starts_at_its_furthest_branch[supply]",
+        "tests/unit/test_sanitary_route_design.py::test_every_designed_header_end_meets_a_branch_or_its_terminal",
         "tests/api/test_brief_configuration.py::test_database_quote_freezes_resolved_panel_for_layout_replay[hip]",
         "tests/api/test_brief_configuration.py::test_database_quote_freezes_resolved_panel_for_layout_replay[muji]",
         "tests/unit/test_electrical_placement_model.py::test_branch_takeoff_tracks_shared_legs_and_actual_floor_levels",

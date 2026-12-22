@@ -323,6 +323,12 @@ def fitted_structure_gap_codes(plane: dict[str, Any], codes: Iterable[str]) -> t
 
 def plane_roof_gap_codes(plane: dict[str, Any], codes: Iterable[str],
                          frame_report: dict[str, Any] | None = None) -> tuple[str, ...]:
+    return plane_roof_gap_assessment(plane, codes, frame_report)[0]
+
+
+def plane_roof_gap_assessment(
+    plane: dict[str, Any], codes: Iterable[str], frame_report: dict[str, Any] | None,
+) -> tuple[tuple[str, ...], RoofDrainageHydraulics | None]:
     if frame_report is not None and frame_report["roof_plane_id"] != str(plane["id"]):
         raise ValueError("ROOF_JOINT_ASSESSMENT: wrong roof report")
     if frame_report and ("multiport_reanalysis" in frame_report
@@ -336,10 +342,10 @@ def plane_roof_gap_codes(plane: dict[str, Any], codes: Iterable[str],
                 or frame_report["bearing_source_sha256"] != _digest(props.get("structure_bearings"))):
             raise ValueError("ROOF_JOINT_ASSESSMENT: assessment belongs to a different roof revision")
     codes = fitted_structure_gap_codes(plane, codes)
-    if "drainage_hydraulics" not in plane.get("properties", {}):
-        return effective_roof_gap_codes(codes, None, frame_report)
-    layout = validate_roof_drainage_layout(plane)
-    return effective_roof_gap_codes(codes, validate_roof_drainage_hydraulics(plane, layout), frame_report)
+    hydraulics = None
+    if "drainage_hydraulics" in plane.get("properties", {}):
+        hydraulics = validate_roof_drainage_hydraulics(plane, validate_roof_drainage_layout(plane))
+    return effective_roof_gap_codes(codes, hydraulics, frame_report), hydraulics
 
 
 def outlet_capacity_note_lines(report: RoofDrainageHydraulics) -> tuple[str, ...]:

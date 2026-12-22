@@ -163,12 +163,24 @@ class StructuralCalcGenerator(BaseGenerator):
         self._append_system(story, styles, resolved)
         story.append(PageBreak())
         self._append_load_basis(story, styles, resolved)
+        # Print the preliminary basis with the design loads, never alone after the register.
+        story.append(Spacer(1, 6 * mm))
+        story.append(Paragraph(self.get_disclaimer(), styles["small"]))
+        story.append(
+            Paragraph(
+                "PRELIMINARY ENGINEERING BASIS (ฐานข้อมูลการออกแบบเบื้องต้น): "
+                "ขนาดหน้าตัดชิ้นส่วนโครงสร้าง เหล็กเสริม กำลังรับน้ำหนักดิน แรงลมและแผ่นดินไหว "
+                "ต้องผ่านการตรวจสอบและลงนามรับรองโดยวิศวกรโยธาผู้มีใบอนุญาตก่อนนำไปก่อสร้างจริง",
+                styles["notice"],
+            )
+        )
         story.append(PageBreak())
         self._append_room_loads(story, styles, resolved)
         story.append(PageBreak())
         self._append_foundation_basis(story, styles, resolved, input_data)
-        story.append(PageBreak())
-        self._append_materials_and_seismic(story, styles, resolved)
+        materials: list[Any] = [Spacer(1, 5 * mm)]
+        self._append_materials_and_seismic(materials, styles, resolved)
+        story.append(KeepTogether(materials))
         if isinstance(resolved.get("civil_v2"), dict):
             story.append(PageBreak())
             geometry = runtime_snapshot.get("architecture_geometry") or {}
@@ -183,16 +195,6 @@ class StructuralCalcGenerator(BaseGenerator):
             self._append_roof_review(story, styles, roof_review)
         if roof_register is not None:
             self._append_roof_parameters(story, styles, roof_register)
-        story.append(Spacer(1, 6 * mm))
-        story.append(Paragraph(self.get_disclaimer(), styles["small"]))
-        story.append(
-            Paragraph(
-                "PRELIMINARY ENGINEERING BASIS (ฐานข้อมูลการออกแบบเบื้องต้น): "
-                "ขนาดหน้าตัดชิ้นส่วนโครงสร้าง เหล็กเสริม กำลังรับน้ำหนักดิน แรงลมและแผ่นดินไหว "
-                "ต้องผ่านการตรวจสอบและลงนามรับรองโดยวิศวกรโยธาผู้มีใบอนุญาตก่อนนำไปก่อสร้างจริง",
-                styles["notice"],
-            )
-        )
 
         doc.build(story, onFirstPage=decorator, onLaterPages=decorator)
         content = finalize_archival_pdf(buf.getvalue())

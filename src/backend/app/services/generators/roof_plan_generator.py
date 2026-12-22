@@ -1347,10 +1347,42 @@ class RoofPlanGenerator(BaseGenerator):
         y -= note_leading * 1.4
         first_page_capacity = max(0, math.floor((y - panel_y - 8 * mm) / note_leading) + 1)
         first_page_count = page_end(0, first_page_capacity)
+        # Short framing registers can share the unused end of the scale-bar
+        # strip. Preserve whole A-301 rows and reserve the dimension ticks
+        # below the lowest eave, even when the plan fills the viewport.
+        strip_top = origin_y - 14 * mm
+        strip_bottom = plan_y + 2 * mm
+        strip_lines = [line for group in check_groups for line in group]
+        strip_right = plan_x + plan_w_pt - 2 * mm
+        strip_rows = []
+        for index, line in enumerate(strip_lines):
+            baseline = strip_bottom + (len(strip_lines) - index - 1) * note_leading
+            occupied = 5000 / scale * mm + 3 * mm
+            for row, legend in enumerate(covering_legend):
+                if abs(baseline - (plan_y + (18.5 + 5 * row) * mm)) < note_leading:
+                    occupied = max(occupied, width(legend))
+            if baseline > strip_top or plan_x + occupied + 5 * mm + width(line) > strip_right:
+                break
+            strip_rows.append((baseline, line))
+        if strip_lines and first_page_count == len(note_lines) and len(strip_rows) == len(strip_lines):
+            c.setFont(_font(), note_size)
+            for baseline, line in strip_rows:
+                c.drawRightString(strip_right, baseline, line)
+            check_groups.clear()
         # Wide rows must never flow back into the narrow side panel.
         for group in check_groups:
             note_lines.extend(group)
             breakpoints.add(len(note_lines))
+        top, bottom = page_h - 34 * mm, 34 * mm
+        capacity = math.floor((top - bottom) / note_leading) + 1
+        # For a second roof or a wide register that cannot fit beside the
+        # bar, share a short overflow with the plan's text column.
+        overflow = len(note_lines) - first_page_count
+        if 0 < overflow < capacity // 2:
+            target = min(first_page_count, (len(note_lines) + 1) // 2)
+            balanced = page_end(0, target)
+            if balanced and len(note_lines) - balanced <= capacity:
+                first_page_count = balanced
         c.setFont(_font(), note_size)
         for note in note_lines[:first_page_count]:
             c.drawString(panel_x, y, note.replace("\N{NO-BREAK SPACE}", " "))
@@ -1374,25 +1406,51 @@ class RoofPlanGenerator(BaseGenerator):
         c.drawString(bar_x, plan_y + 2 * mm, f"m   SCALE 1:{scale}")
         c.restoreState()
 
-        top, bottom = page_h - 34 * mm, 34 * mm
-        capacity = math.floor((top - bottom) / note_leading) + 1
-        start = first_page_count
-        while start < len(note_lines):
-            stop = page_end(start, capacity)
-            if stop == start:
-                stop = min(start + capacity, len(note_lines))
+        # Find the register count, then distribute complete note groups across
+        # adjacent sheets so the last few notes do not get stranded.
+        cuts = [first_page_count]
+        while cuts[-1] < len(note_lines):
+            stop = page_end(cuts[-1], capacity)
+            cuts.append(stop if stop > cuts[-1] else min(cuts[-1] + capacity, len(note_lines)))
+        for index in range(len(cuts) - 2, 0, -1):
+            left, right = cuts[index - 1], cuts[index + 1]
+            choices = [point for point in breakpoints
+                       if left < point < right and max(point - left, right - point) <= capacity]
+            if choices:
+                cuts[index] = min(choices, key=lambda point: (abs(2 * point - left - right), -point))
+
+        # A pair of short registers for separate roofs can share one sheet
+        # when every source row still fits at the full 14 pt display size.
+        column_width = page_w / 2 - 21 * mm
+        registers = [note_lines[start:stop] for start, stop in zip(cuts[:-1], cuts[1:], strict=True)]
+        paired = (len(roofs) > 1 and len(registers) == 2
+                  and (max(map(len, registers)) - 1) * note_leading * 14.0 / note_size <= top - bottom
+                  and all(width(line) * 14.0 / note_size <= column_width
+                          for line in note_lines[first_page_count:]))
+        for columns in ([registers] if paired else [[register] for register in registers]):
+            row_count = max(map(len, columns))
+            leading = min((9.2 if paired else 7.6) * mm, (top - bottom) / max(1, row_count - 1))
+            widest = max(1.0, max(width(line) for entries in columns for line in entries))
+            printable_width = column_width if paired else page_w - 24 * mm
+            body_size = min(14.0, note_size * leading / note_leading,
+                            note_size * printable_width / widest)
             c.showPage()
             self._draw_sheet_background(c, page_size)
             c.setFillColor(INK_PRIMARY)
             c.setFont(_font(bold=True), typo.section_heading)
             c.drawString(12 * mm, page_h - 18 * mm, "A7 ROOF SOURCE NOTES - CONTINUATION")
+            if paired:
+                c.setLineWidth(.15 * mm)
+                c.line(page_w / 2, bottom, page_w / 2, top + 3 * mm)
+            c.setFont(_font(), max(note_size, body_size))
+            for column, entries in enumerate(columns):
+                for index, line in enumerate(entries):
+                    c.drawString(12 * mm + column * page_w / 2, top - index * leading,
+                                 line.replace("\N{NO-BREAK SPACE}", " "))
             c.setFont(_font(), note_size)
-            for index, line in enumerate(note_lines[start:stop]):
-                c.drawString(12 * mm, top - index * note_leading, line.replace("\N{NO-BREAK SPACE}", " "))
             c.drawString(12 * mm, 22 * mm,
                          f"A7 NOTE SHEET {c.getPageNumber()} / NTS / SPEC V{input_data.spec_version} / NOT FOR CONSTRUCTION")
             c.drawString(12 * mm, 16 * mm, f"{short_audit_ref(audit_tag)} / SOURCE: {source_status}")
-            start = stop
 
         if rain_groups:
             column = 2

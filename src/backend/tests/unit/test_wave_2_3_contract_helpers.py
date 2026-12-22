@@ -81,9 +81,41 @@ async def test_preview_accepts_partial_draft_but_never_an_empty_or_release_packa
         assert manifest["status"] == "PRELIMINARY" and manifest["construction_release"] is False
         assert manifest["design_run_id"] == str(run.id)
         assert "BIM-MODEL" in manifest["unavailable_codes"]
-        (entry,) = manifest["documents"]
+        assert manifest["expected_document_count"] == 32
+        assert len(manifest["unavailable_codes"]) == 30
+        entry, script = manifest["documents"]
+        assert script["doc_code"] == "AUTOLISP"
+        assert script["filename"].endswith("_AUTOLISP.lsp")
+        assert archive.read(script["filename"]) == exports["AUTOLISP"].content
         assert entry["filename"] == "preview/PRELIMINARY_01_BOQ-ARCH.xlsx"
         assert archive.read(entry["filename"]) == exports["BOQ-ARCH"].content
+
+    from app.services.exports import DOCUMENT_GENERATORS, ExportService
+
+    codes = bundles.OPTIONAL_PACKAGE_DOCUMENT_CODES["preview"]
+    assert len(codes) == 32 and set(codes) == set(DOCUMENT_GENERATORS)
+    for code in codes:
+        fmt = ("lsp" if code == "AUTOLISP" else "ifc" if code == "BIM-MODEL"
+               else "zip" if code == "FLR-PLAN-DXF" else "pdf")
+        exports[code] = SimpleNamespace(id=uuid4(), format=fmt, content=code.encode() * 110,
+                                        export_metadata={}, design_run_id=run.id,
+                                        file_size_bytes=len(code) * 110)
+    render_index = AsyncMock(return_value=b"%PDF" + b"0" * 200)
+    monkeypatch.setattr(ExportService, "render_package_index", render_index)
+    full = await bundles.build_project_package(*args)
+    with ZipFile(io.BytesIO(full.content)) as archive:
+        manifest = json.loads(archive.read("manifest.json"))
+        assert manifest["document_count"] == 32 and not manifest["unavailable_codes"]
+        assert {d["doc_code"] for d in manifest["documents"]} == set(codes)
+        assert all(d["design_run_id"] == str(run.id) for d in manifest["documents"])
+        assert not manifest["construction_release"]
+        assert len(render_index.await_args.args[-1]) == 32
+
+    exports["AUTOLISP"].design_run_id = uuid4()
+    exports["X2"].format = "lsp"
+    scoped = await bundles.build_project_package(*args)
+    with ZipFile(io.BytesIO(scoped.content)) as archive:
+        assert set(json.loads(archive.read("manifest.json"))["unavailable_codes"]) == {"X2", "AUTOLISP"}
 
 
 def test_normalize_audience_accepts_zip_suffix() -> None:

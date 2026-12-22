@@ -584,6 +584,25 @@ def test_pipe_plan_draws_source_geometry_and_bar_at_the_printed_scale() -> None:
         for actual, expected in zip(printed_room_sizes, expected_sizes, strict=True):
             assert actual == pytest.approx(expected, abs=.001)
 
+        # Enlarging a room view must also enlarge its two one-metre bars.
+        rooms = PipeLayoutGenerator._wet_rooms(model)
+        for index, scales in enumerate(result.metadata["drawing_scales"][1:]):
+            detail = pdf[index + 1]
+            paths = detail.get_drawings()
+            bars_mm = sorted(shape["rect"].width * 25.4 / 72 for shape in paths
+                             if shape["color"] == pytest.approx((0.05, 0.05, 0.05))
+                             and shape["rect"].height == pytest.approx(6, abs=.001)
+                             and len(shape["items"]) == 1 and shape["items"][0][0] == "re")
+            assert bars_mm == pytest.approx(sorted(1000 / s for s in scales for _ in range(2)), abs=.001)
+            boxes = [shape["rect"] for shape in paths if shape["color"] == pytest.approx((0.12, 0.12, 0.12))
+                     and shape["width"] == pytest.approx(1.2) and len(shape["items"]) == 1
+                     and shape["items"][0][0] == "re"]
+            for room, box, denominator in zip(rooms[index * 2:index * 2 + 2], boxes, scales, strict=True):
+                assert detail.search_for(f"SCALE 1:{denominator}")
+                assert detail.rect.contains(box)
+                assert box.width * 25.4 / 72 == pytest.approx(room.width_m * 1000 / denominator, abs=.001)
+                assert box.height * 25.4 / 72 == pytest.approx(room.length_m * 1000 / denominator, abs=.001)
+
 
 def test_human_references_keep_source_identity_through_reordering_and_room_crop() -> None:
     from app.services.generators.pipe_layout_generator import PipeLayoutGenerator

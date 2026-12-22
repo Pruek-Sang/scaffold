@@ -59,7 +59,8 @@ from app.services.generators.opening_assembly_geometry import (
 from app.services.generators.opening_assembly_geometry import (
     RECIPE_VERSION as OPENING_RECIPE_VERSION,
 )
-from app.services.generators.roof_drainage_model import plane_roof_gap_codes
+from app.services.generators.roof_drainage_model import plane_roof_gap_assessment
+from app.services.generators.roof_sheet_review import review_text, roof_sheet_review
 from app.services.generators.roof_material_presentation import (
     RECIPE_VERSION as ROOF_RECIPE_VERSION,
 )
@@ -437,20 +438,24 @@ def _draw_roof_source_gaps(
     msp: Modelspace, plane: dict[str, Any], solved: dict[str, Any], *,
     layout_name: str, marker: str, offset_x: float, offset_y: float, audit_tag: str,
     frame_report: dict[str, Any] | None = None,
+    structure: RoofStructureLayout | None = None,
 ) -> int:
     gaps = plane["properties"].get("gaps", [])
     if not isinstance(gaps, (list, tuple)) or any(not isinstance(code, str) or not code.strip() for code in gaps):
         raise ValueError("Roof source gap codes must be nonempty strings")
-    codes = plane_roof_gap_codes(plane, gaps, frame_report)
+    codes, hydraulics = plane_roof_gap_assessment(plane, gaps, frame_report)
+    review = roof_sheet_review(plane, hydraulics, structure)
+    draft_tags = (f"draft_sha256={review['draft_sha256']}",) if review else ()
     plane_id = str(plane.get("id", plane.get("label", "roof")))
     for code in codes:
-        note = msp.add_text(code.replace("_", " "), dxfattribs={"layer": "A-ANNO", "height": 150.0})
+        text = review_text(review, code, code.replace("_", " "))
+        note = msp.add_text(text, dxfattribs={"layer": "A-ANNO", "height": 150.0})
         note.set_placement(Vec2(offset_x, offset_y - 500.0))
         note.set_xdata(APPID_SCAFFOLD, xdata_strings(
             marker, f"sheet_layout={layout_name}", f"roof_plane_id={plane_id}",
             f"geometry_sha256={solved['geometry_sha256']}", f"gap_code={code}",
             "source_table=scaffold.roof_planes.properties.gaps", f"source_id={plane_id}",
-            "source_status=needs_engineer_input", audit_tag,
+            "source_status=needs_engineer_input", *draft_tags, audit_tag,
         ))
     return len(codes)
 
@@ -1033,6 +1038,7 @@ def draw_section_views(
                     entity_count += _draw_roof_source_gaps(
                         msp, plane, solved, layout_name=f"SECTION-{section.section_id}",
                         marker="SECTION_ROOF_SOURCE_GAP", offset_x=cursor_x, offset_y=base_y,
+                        structure=structure,
                         audit_tag=audit_tag, frame_report=(frame_reports or {}).get(str(plane["id"])),
                     )
                     source_refs.append(str(plane.get("id", plane.get("label", "roof"))))
@@ -1489,6 +1495,7 @@ def draw_elevation_views(
                 entity_count += _draw_roof_source_gaps(
                     msp, plane, solved, layout_name=f"ELEV-{direction}",
                     marker="ELEVATION_ROOF_SOURCE_GAP", offset_x=cursor_x, offset_y=offset_y,
+                    structure=structure,
                     audit_tag=audit_tag, frame_report=(frame_reports or {}).get(str(plane["id"])),
                 )
                 source_refs.append(str(plane.get("id", plane.get("label", "roof"))))

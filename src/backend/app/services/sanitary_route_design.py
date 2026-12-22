@@ -438,6 +438,19 @@ def _overhead(router: _Router, group: str, main: SanitarySegment, branches: list
             _mark_joint(router, take_off)
         else:
             router.add(segment, group, points[::-1], joint)
+    _trim_open_end(router, group, main.segment_id)
+
+
+def _trim_open_end(router: _Router, group: str, identity: str) -> None:
+    """Drop the header beyond its furthest branch. The first plan starts at a fixture, not at a joint."""
+    header, = [p for p in router.pipes if p.segment.segment_id == identity]
+    # A vent header ends at its terminal. A supply header starts there.
+    line = header.points if group == "vent" else header.points[::-1]
+    ends = [end for p in router.pipes if p is not header and p.group == group for end in (p.points[0], p.points[-1])]
+    first = next((i for i, point in enumerate(line) if any(math.dist(point, end) <= 1e-3 for end in ends)), 0)
+    if 0 < first < len(line) - 1:
+        line = line[first:]
+        header.points = line if group == "vent" else line[::-1]
 
 
 def _mark_joint(router: _Router, point: XYZ) -> None:

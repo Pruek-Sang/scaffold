@@ -3,6 +3,45 @@
 <a id="rf05-handoff"></a>
 <a id="muji-relay"></a>
 
+<a id="web176"></a>
+
+## เว็บทดสอบและงานที่แบ่งกัน · 2026-12-23T04:19:44+07:00 ICT
+
+[เว็บเดิม](https://scaffold-web-portal-rc5mtgajza-as.a.run.app/register) ใช้เฉพาะข้อมูลจำลองเมื่อมีป้าย AGY TEST และฐาน Neon แยก เปิดที่ main สถานะนี้แทนการส่งงานเก่าด้านล่าง
+
+| เจ้าของ | งานและหลักฐาน |
+|---|---|
+| Claude | แก้ต้นเหตุและแยกคำเตือนตาม Run ใช้พื้นที่ WARNINGS_176 เดียว ส่งเป็นชุดย่อย สถานะ ตรวจรายชื่อเพิ่ม 3 เคสแล้ว รวมงานใน #177 |
+| AGY | ตรวจจากเบราว์เซอร์จริงเท่านั้น [รอบก่อน](https://github.com/Pruek-Sang/scaffold-evidence/releases/download/review-20261222/web-175-retest-51102304084-and-51106905285.zip) MUJI ซ้าย V1 6045E52F ผ่าน 5 จุดการแสดงผลกับ 3 จุดเมนูและเซสชัน เปิดแปลนกับเอกสารเจ้าของ พบ WEB175-01 ภาพ 3D ว่าง ผลรอบ #176 อยู่ด้านล่าง |
+| Codex | ประสานงาน รวมโค้ด และ Deploy หลีกเลี่ยงการทำงานซ้ำ ห้ามเอาผล Live คนละรุ่นมารวมกัน |
+
+- [#176](https://github.com/Pruek-Sang/scaffold/pull/176) รุ่น 0a94981c เก็บภาพ WebGL ล่าสุด แสดงสถานะการวาด ตรวจพิกเซลก่อนขยับกล้อง [push](https://github.com/Pruek-Sang/scaffold/actions/runs/51116128592) และ [PR](https://github.com/Pruek-Sang/scaffold/actions/runs/51116188554) ผ่าน [Preview](https://github.com/Pruek-Sang/scaffold/actions/runs/51126940477) ผ่าน · [หลักฐาน AGY](https://github.com/Pruek-Sang/scaffold-evidence/releases/download/review-20261222/web-176-AGY-51126940477-1.zip) ผ่าน WEB175-01 ที่ MUJI ซ้าย V1 เห็นภาพใน 3.76 วินาทีและยังเห็นเมื่อกลับมาแท็บเดิม · ยังไม่มีผล Live L1–L3 เฉพาะ SHA นี้
+- [Live ที่ผ่านครบ](https://github.com/Pruek-Sang/scaffold/actions/runs/51106905285) รุ่น 86acdd28 ครั้งที่ 1 ผ่านก่อนปล่อย 1,436/1,436 และ Live L1 6 · L2 51 · L3 7 รวม 64/64 รอบเดียวกัน Fast 591 · Full 2,146 · ROUND 45 แยกชุด ห้ามบวกซ้ำ พิสูจน์ที่มาของมิติห้องด้วยเส้นชี้และทดสอบขยับต้นเส้นผิด
+- [#175](https://github.com/Pruek-Sang/scaffold/pull/175) แก้ตัวเลือก Brief ป้าย Canvas สรุปข้อมูลจริง ตำแหน่งมิติ และแถบ PDF [ภาพจาก CI](https://github.com/Pruek-Sang/scaffold-evidence/releases/download/review-20261222/web-175-51088463237-1.zip) รอบ Preview เปิดได้แต่ Full/ROUND จับปัญหาเลขมิติย้ายตำแหน่ง จึงยกเลิกงานที่เหลือแล้วแก้ใน 86acdd28
+- [#172](https://github.com/Pruek-Sang/scaffold/pull/172) แก้เมนูและ session การตรวจ L2 หมดเวลารอ Owner ZIP แล้วย้อนรุ่น จึงตัดผล logout ครั้งแรก [#173](https://github.com/Pruek-Sang/scaffold/pull/173) แยก Preview [#174](https://github.com/Pruek-Sang/scaffold/pull/174) ปรับเวลารออ่านเป็น 180 วินาทีและตรวจ Contractor แยก เวลาสร้าง ZIP ยังขึ้นกับโหลด
+
+### [PR #177](https://github.com/Pruek-Sang/scaffold/pull/177) · สิทธิ์ GitHub ของ Claude และงานแก้คำเตือน
+
+Claude ส่ง ff625705 เข้าสาขา worker/claude/warnings-176 สำเร็จ แก้ชนิดข้อมูลราคาและพิกัดท่อ เพิ่ม 27 เคส [Worker](https://github.com/Pruek-Sang/scaffold/actions/runs/51134888435) ผ่าน 176/176 ดู [Fast](https://github.com/Pruek-Sang/scaffold/actions/runs/51134903375) แยกกัน เก็บ 12 Run เดิม 150 รายการไว้ตามจริง เดิมคาดว่าจะปิดได้ 36 รายการ เมื่อคงฝ้าชายคาและกรอบหลังคาไว้ ได้ผล 24 รายการในชุดใหม่ เหลือ 126 รายการ รวมข้อมูลลูกค้าและงานวิศวกรหรือสำรวจ
+
+### เอกสาร 32 รายการ · Codex ตรวจด้วยเบราว์เซอร์
+
+- [ผลก่อนแก้และภาพทั้งชุด](https://github.com/Pruek-Sang/scaffold-evidence/releases/download/review-20261222/web176-documents-c67af3e7.zip) จากเว็บ #176 Run c67af3e7 เท่านั้น เปิด 32 การ์ด 19 PDF 66 หน้า พบ Excel ตัดเหลือ 30 แถว 12 คอลัมน์ ZIP มี 25 จาก 32 เอกสาร IFC ระบุวันที่ตายตัว แบบท่อแน่น OWNER และ A7 แบ่งหน้าไม่สมดุล ผลตรวจ CAD เข้มยังติด 7 แผ่นย่อย
+- [#177](https://github.com/Pruek-Sang/scaffold/pull/177) ใช้สาขาเดียว Codex รวม 32b6f09e1 หลังรับงาน Claude แก้การดูทุกชีต แพ็ก 32 รายการ วันที่อ้างอิง Run และหน้ากระดาษ เก็บหลักฐาน CAD ตามผืนหลังคาในแปลน รูปตัด และรูปด้าน กฎรับรองและพิกัดจุดรับน้ำยังใช้เกณฑ์เดิม
+- [Worker](https://github.com/Pruek-Sang/scaffold/actions/runs/51161730695) ผ่าน 313 เคส · [Fast PR](https://github.com/Pruek-Sang/scaffold/actions/runs/51161749414) ผ่าน หลังตรวจความต่างรายชื่อ 3 เคสกับผลจริงใน 51134903375 ผลจาก CAD ของ PR 12 ชุด P-602 อ่านตรงกันครบ ปิดเฉพาะราคาเชิงชายกับปริมาณแนวท่อตามหลักฐาน 12 × 2 รายการ การตรวจเข้มยังไม่ผ่าน 7 แผ่นต่อชุด ต้องตรวจ Full และ ROUND บน main และให้ Codex เปิดเว็บ AGY TEST จาก Run ใหม่ก่อนสรุปผล ทะเบียนต้องคงสถานะรอตรวจกรอบหลังคาและฝ้าชายคาแม้มีแบบร่าง ระบบรับพิกัดบ่อแยกผืน ข้อมูลที่ยังไม่มียังคง UNRATED การส่งหลักฐานเครื่องมือ CAD เฉพาะทางและการรับรองวิศวกรรมยังค้าง
+
+### ข้อที่ต้องคัดแยกจากหลักฐานจริง
+
+จากไฟล์ engineering_gaps.json ในชุด DXF ของ [12 Run](https://github.com/Pruek-Sang/scaffold/actions/runs/51106905285) พบ 14 รหัส 150 ครั้ง (MUJI 12 ต่อรุ่น × 6 และ HIP 13 ต่อรุ่น × 6) ตัวเลขนี้ครอบคลุมเฉพาะรายงานดังกล่าว
+
+- ตรวจหลักฐานที่มีอยู่ก่อน เช่น ท่อ XYZ กับยอด BOQ และเชิงชายกับรายการราคา ปิดเมื่อพิสูจน์ได้เท่านั้น
+- สมมติค่าเพื่อแบบร่างเมื่อมีฐานอ้างอิง เก็บที่มาและหน่วย ให้ข้อมูลจริงแทนได้ ถามลูกค้าเฉพาะความต้องการและตัวเลือกที่ขาดผ่าน Brief
+- แยกข้อมูลหน้างาน สเปกที่ยืนยัน และการตรวจโครงสร้าง ไฟฟ้า ระบายน้ำ บันได ออกจากค่าที่ลูกค้าเลือกได้ ยังค้างการตรวจ CAD ด้วยตาและเครื่องมือเฉพาะทาง
+
+**PRELIMINARY / NOT FOR CONSTRUCTION** · สถานะการรับรองทางวิศวกรรม HOLD
+
+## บันทึกย้อนหลัง · [สถานะล่าสุด](#web176)
+
 <a id="web171"></a>
 
 ## เว็บเดิมเปิดฐานทดสอบ · 22 ธ.ค. 2569 เวลา 18:15 ICT

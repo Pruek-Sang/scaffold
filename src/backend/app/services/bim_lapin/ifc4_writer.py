@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import math
 import uuid
+from datetime import datetime, timezone
 from typing import Any
 
 _IFC_B64 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_$"
@@ -467,20 +468,32 @@ def _validate_ceiling_hosts(scene: dict[str, Any]) -> None:
             raise ValueError(f"Ceiling part {key} has no supporting beam {part.get('beam_id')}")
 
 
-def render_ifc4_step(scene: dict[str, Any]) -> str:
+def ifc_source_utc(source_time: datetime | None) -> datetime | None:
+    """Normalize the immutable run timestamp. Standalone scenes may have no run clock."""
+    if source_time is None:
+        return None
+    if source_time.tzinfo is None:
+        return source_time.replace(tzinfo=timezone.utc)
+    return source_time.astimezone(timezone.utc)
+
+
+def render_ifc4_step(scene: dict[str, Any], *, source_time: datetime | None = None) -> str:
     """Serialize a compiled 3D scene graph into deterministic IFC4 STEP text."""
     _validate_ceiling_hosts(scene)
     lineage = scene["lineage"]
     run_id = str(lineage["design_run_id"])
     run_uuid = uuid.UUID(run_id)
     b = _StepBuilder(run_uuid)
+    stamp = ifc_source_utc(source_time)
+    file_time = stamp.isoformat(timespec="seconds") if stamp is not None else ""
+    created = int(stamp.timestamp()) if stamp is not None else 0
 
     # ── OwnerHistory, Units (SI meters), Geometric Context ────────────────
     person = b.add("IFCPERSON($,'SCAFFOLD','Engine',$,$,$,$,$)")
     org = b.add("IFCORGANIZATION($,'SCAFFOLD BIM Platform',$,$,$)")
     p_org = b.add(f"IFCPERSONANDORGANIZATION(#{person},#{org},$)")
     app = b.add(f"IFCAPPLICATION(#{org},'2.1','SCAFFOLD-Lapin-Bridge','SCAFFOLD')")
-    owner = b.add(f"IFCOWNERHISTORY(#{p_org},#{app},$,.NOCHANGE.,$,$,$,0)")
+    owner = b.add(f"IFCOWNERHISTORY(#{p_org},#{app},$,.NOCHANGE.,$,$,$,{created})")
 
     len_unit = b.add("IFCSIUNIT(*,.LENGTHUNIT.,$,.METRE.)")
     area_unit = b.add("IFCSIUNIT(*,.AREAUNIT.,$,.SQUARE_METRE.)")
@@ -1450,7 +1463,7 @@ def render_ifc4_step(scene: dict[str, Any]) -> str:
             "ISO-10303-21;",
             "HEADER;",
             "FILE_DESCRIPTION(('ViewDefinition [CoordinationView_V2.0]'),'2;1');",
-            f"FILE_NAME({_step_str(lineage['project_code'] + '.ifc')},'2026-12-03T00:00:00',('SCAFFOLD'),('SCAFFOLD'),'PurePython-IFC4-Bridge','SCAFFOLD','');",
+            f"FILE_NAME({_step_str(lineage['project_code'] + '.ifc')},{_step_str(file_time)},('SCAFFOLD'),('SCAFFOLD'),'PurePython-IFC4-Bridge','SCAFFOLD','');",
             "FILE_SCHEMA(('IFC4'));",
             "ENDSEC;",
             "DATA;",
