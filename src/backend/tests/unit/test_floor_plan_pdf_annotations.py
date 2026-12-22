@@ -144,7 +144,8 @@ async def test_muji_room_dimensions_clear_wall_faces_badges_and_captions():
         for rect in _plan_hits(page, "10350 mm"):
             # Stay inside the glyph area, excluding the font's leading.
             ink = box(rect.x0 + 2, rect.y0 + 2, rect.x1 - 2, rect.y1 - 2)
-            assert all(not line.intersects(ink) for line in cuts)
+            for line in cuts:
+                assert not line.intersects(ink), (line.bounds, ink.bounds)
         hallway, = [
             path["rect"] for path in paths if path.get("fill") == pytest.approx((0.9, 0.9, 0.93))
             and path["rect"].width == pytest.approx(7050 / 75 * mm, abs=0.02)

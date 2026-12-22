@@ -1160,8 +1160,11 @@ class FloorPlanPDFGenerator(BaseGenerator):
             # where it would cross an overall dimension or a room caption.
             stroke: BaseGeometry = LineString((start, end))
             for obstacle in dimensions:
-                if stroke.intersects(obstacle):
-                    stroke = stroke.difference(obstacle)
+                # Include the leading around the bold overall measurements
+                # and clearance for the end caps of the solid badge leaders.
+                protected = obstacle.buffer(4.0, join_style=2)
+                if stroke.intersects(protected):
+                    stroke = stroke.difference(protected)
             for segment in getattr(stroke, "geoms", (stroke,)):
                 if segment.geom_type == "LineString" and not segment.is_empty:
                     c.line(*segment.coords[0], *segment.coords[-1])
