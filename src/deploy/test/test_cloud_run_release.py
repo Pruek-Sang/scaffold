@@ -333,3 +333,92 @@ def test_agy_requires_deploy_and_rejects_mixed_bindings(monkeypatch):
     with pytest.raises(RuntimeError):
         r.verify_bindings(r.RAG, container(target))
     assert r.bindings(r.GATEWAY)["DATABASE_URL"] == "scaffold-database-url:1"
+
+
+@pytest.fixture
+def preview_module(monkeypatch, tmp_path):
+    import sys
+    monkeypatch.setitem(sys.modules, "release", r)
+    path = Path(__file__).resolve().parents[1] / "cloudbuild/preview.py"
+    preview_spec = importlib.util.spec_from_file_location("isolated_preview", path)
+    preview = importlib.util.module_from_spec(preview_spec)
+    preview_spec.loader.exec_module(preview)
+    event = tmp_path / "event.json"
+    event.write_text(json.dumps({"inputs": {"mode": "preview", "agy_test": "true", "confirm_production": "true"}}))
+    for key, value in {
+        "RELEASE_MODE": "preview", "RELEASE_PROVIDER": "github-actions", "DEPLOY_PRODUCTION": "false",
+        "AGY_TEST": "true", "SOURCE_SHA": SHA, "GITHUB_SHA": SHA, "GITHUB_EVENT_PATH": str(event),
+        "GITHUB_EVENT_NAME": "workflow_dispatch", "GITHUB_REF": "refs/heads/main",
+        "GITHUB_WORKFLOW_REF": f"{preview.REPO}/{preview.WORKFLOW}@refs/heads/main",
+        "GITHUB_REPOSITORY": preview.REPO, "RUNNER_ENVIRONMENT": "github-hosted",
+        "GITHUB_RUN_ID": "555", "GITHUB_RUN_ATTEMPT": "1", "RELEASE_BUILD": "555-1",
+        "GITHUB_STEP_SUMMARY": str(tmp_path / "summary.md"),
+    }.items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.setattr(preview, "read", lambda *args: SHA)
+    return preview
+
+
+@pytest.mark.parametrize("key,value", [
+    ("AGY_TEST", "false"), ("DEPLOY_PRODUCTION", "true"), ("GITHUB_EVENT_NAME", "push"),
+    ("GITHUB_REF", "refs/heads/topic"), ("SOURCE_SHA", "0" * 40), ("RUNNER_ENVIRONMENT", "self-hosted"),
+])
+def test_preview_denies_unapproved_contexts(preview_module, monkeypatch, key, value):
+    preview_module.check_dispatch()
+    monkeypatch.setenv(key, value)
+    with pytest.raises(RuntimeError):
+        preview_module.check_dispatch()
+
+
+@pytest.mark.parametrize("field", ["agy_test", "confirm_production"])
+def test_preview_requires_both_dispatch_confirmations(preview_module, field):
+    event = Path(preview_module.os.environ["GITHUB_EVENT_PATH"])
+    data = json.loads(event.read_text())
+    data["inputs"][field] = "false"
+    event.write_text(json.dumps(data))
+    with pytest.raises(RuntimeError):
+        preview_module.check_dispatch()
+
+
+@pytest.mark.parametrize("fault", ["production", "schema", "marker", "none"])
+def test_preview_requires_isolated_site_and_stable_schema(preview_module, monkeypatch, fault):
+    p = preview_module
+    old = {name: name + "-gh-333-1" for name in r.ORDER}
+    urls = {r.WEB: p.SITE, r.GATEWAY: r.API, r.RAG: "https://private.run.app"}
+
+    def service(name):
+        obj = resource(old[name])
+        obj["status"]["url"] = urls[name]
+        return obj
+
+    def read(*args):
+        if args[:2] == ("git", "diff"):
+            return "src/database/migrations/versions/change.py" if fault == "schema" else ""
+        if "attempts" in " ".join(args):
+            return json.dumps({"event": "workflow_dispatch", "path": p.WORKFLOW,
+                               "head_branch": "main", "head_sha": "b" * 40})
+        return SHA
+
+    entries = [{"name": name, "valueFrom": {"secretKeyRef": {"name": value.split(":")[0], "key": "1"}}}
+               for name, value in r.bindings(r.GATEWAY).items()]
+    if fault == "production":
+        entries[0]["valueFrom"]["secretKeyRef"]["name"] = "scaffold-database-url"
+    monkeypatch.setattr(p, "read", read)
+    monkeypatch.setattr(r, "service", service)
+    monkeypatch.setattr(r, "cloud", lambda *args: {"spec": {"containers": [{"env": entries}]}})
+    monkeypatch.setattr(r, "fetch", lambda url: b"normal" if fault == "marker" else b"<title>[AGY TEST] SCAFFOLD")
+    monkeypatch.setattr(r, "probe", Mock())
+    monkeypatch.setattr(r, "migrate", Mock(side_effect=AssertionError))
+    monkeypatch.setattr(r, "candidate", lambda name, ref, tag, prev: (name + "-" + tag, urls[name]))
+    monkeypatch.setattr(r, "promote", Mock())
+    monkeypatch.setattr(p, "publish", Mock(return_value="test-digest"))
+    if fault == "none":
+        p.main()
+        assert p.publish.call_count == 3
+        r.promote.assert_called_once_with(old, {n: n + "-qa-555-1" for n in r.ORDER}, urls)
+    else:
+        with pytest.raises(RuntimeError):
+            p.main()
+        p.publish.assert_not_called()
+        r.promote.assert_not_called()
+    r.migrate.assert_not_called()

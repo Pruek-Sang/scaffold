@@ -15,7 +15,7 @@ on:
     inputs:
       agy_test:
         type: boolean
-        description: Switch the existing website to the isolated AGY database during an explicit deploy
+        description: Use the isolated AGY database for deploy or require it for preview
         required: false
         default: false
       confirm_production:
@@ -25,10 +25,10 @@ on:
         default: false
       mode:
         type: choice
-        description: full rehearses, probe reads health, live tests production, deploy promotes then tests
+        description: preview updates an existing AGY site while Full runs. deploy promotes only after Full.
         required: true
         default: fast
-        options: [fast, full, probe, live, deploy]
+        options: [fast, full, probe, live, deploy, preview]
 
 permissions:
   contents: read
@@ -133,15 +133,17 @@ jobs:
           test "$GITHUB_REPOSITORY" = Pruek-Sang/scaffold
           test "$VISIBILITY" = public
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          if [[ "$AGY_REQUEST" == true ]]; then
+          if [[ "$MODE" == preview ]]; then
+            test "$AGY_REQUEST" = true
+          elif [[ "$AGY_REQUEST" == true ]]; then
             test "$MODE" = deploy
           fi
-          if [[ "$MODE" == live || "$MODE" == deploy ]]; then
+          if [[ "$MODE" == live || "$MODE" == deploy || "$MODE" == preview ]]; then
             test "$CONFIRM_PRODUCTION" = true
           fi
           case "$MODE" in
             fast) echo full=false >> "$GITHUB_OUTPUT" ;;
-            full|live|deploy)
+            full|live|deploy|preview)
               test "$GITHUB_EVENT_NAME" = workflow_dispatch
               test "$GITHUB_REF" = refs/heads/main
               echo full=true >> "$GITHUB_OUTPUT" ;;
@@ -499,6 +501,43 @@ jobs:
           for script in scratch/ci/github/*.sh; do bash -n "$script"; done
           test "$DEPLOY_PRODUCTION" = false
           test "$PUBLISH_VERIFIED_IMAGES" = false
+
+  # An already isolated site can receive a preview while the independent ledger runs.
+  # Never authorize schema changes, a switch of database or a production release here.
+  agy-preview:
+    needs: [verify-source, frontend-verify-and-build, backend-lint-and-fast-tests, gateway-docker-and-ephemeral-audit]
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
+      github.repository == 'Pruek-Sang/scaffold' && inputs.mode == 'preview' &&
+      inputs.agy_test && inputs.confirm_production && needs.verify-source.outputs.full == 'true'
+    runs-on: ubuntu-24.04
+    environment: production
+    timeout-minutes: 30
+    permissions:
+      actions: read
+      contents: read
+    env:
+      AGY_TEST: 'true'
+      RELEASE_PROVIDER: github-actions
+      RELEASE_MODE: preview
+      DEPLOY_PRODUCTION: 'false'
+      RELEASE_BUILD: ${{ github.run_id }}-${{ github.run_attempt }}
+      SOURCE_SHA: ${{ github.sha }}
+      GCP_PROJECT_ID: gen-lang-client-0658701327
+      GCP_REGION: asia-southeast1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Build the preview images concurrently without credentials
+        run: bash scratch/ci/github/preview.sh build
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db
+      - name: Verify existing isolation and switch only AGY traffic
+        env:
+          GCP_SA_KEY: ${{ secrets.GCP_SA_KEY }}
+          GH_TOKEN: ${{ github.token }}
+        run: bash scratch/ci/github/preview.sh publish
 
   production:
     needs: master-red-ledger
