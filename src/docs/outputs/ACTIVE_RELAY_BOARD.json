@@ -1,6 +1,6 @@
 {
   "schema": "scaffold.multi_agent_relay_board/2",
-  "updated_at_ict": "2026-12-22T10:03:21+07:00",
+  "updated_at_ict": "2026-12-22T15:51:21+07:00",
   "regression_checks": {
     "provider": "GitHub Actions",
     "fast": "all_main_PRs_and_nonmirror_pushes_except_scoped_workers",
@@ -1749,7 +1749,7 @@
     }
   ],
   "owner_handoff": {
-    "updated_at_ict": "2026-12-22T10:03:21+07:00",
+    "updated_at_ict": "2026-12-22T15:51:21+07:00",
     "developer_assignment": {
       "owner": "Codex",
       "pr": 164,
@@ -5031,7 +5031,7 @@
       }
     },
     "base": "f74dad61a4df07435119116e8d9f0c17e693ad58",
-    "main_revision": "b768876f687fa7fbfe7a5db0c7f6f308adae5337",
+    "main_revision": "20d3a352593fe624609cd1dbcff6285218ab27ad",
     "workflow_pr": 165,
     "workflow_ref": "Use the worker routes only when worker-scoped exists on the working revision.",
     "workers": {
@@ -5284,6 +5284,183 @@
       ],
       "strict": "HOLD",
       "construction_approved": false
+    },
+    "test_database": {
+      "pr": 170,
+      "owner": "Codex",
+      "branch": "main",
+      "revision": "20d3a352593fe624609cd1dbcff6285218ab27ad",
+      "workflow": 51006133994,
+      "attempt": 1,
+      "source_sha256": "23da7cb5e801d5dd5612967030128f7a76775097c6d1643b8ba57516cc5705d8",
+      "counts": {
+        "fast": 591,
+        "vitest": 231,
+        "smoke": 18,
+        "full": 2146,
+        "round": 45,
+        "regressions": 0,
+        "round_failures": 0
+      },
+      "hosted_ci": "SUCCESS",
+      "db": [
+        "scaffold_ci",
+        "scaffold_test"
+      ],
+      "production_used": false,
+      "production_parity": "HOLD",
+      "construction_approved": false,
+      "isolated_postgres_egress": [
+        {
+          "id": 50992940041,
+          "n": 4,
+          "bytes": 6632174875,
+          "files": 384,
+          "by_route": {
+            "boq": 476817982,
+            "calc-results": 223880336,
+            "canvas-data": 48005464,
+            "design-runs": 232926465,
+            "download": 591892884,
+            "export_status": 21048,
+            "generate_one": 3986118779,
+            "layout-commit": 753112346,
+            "layout-preview": 21368184,
+            "other": 8205704
+          },
+          "calls": {
+            "boq": 48,
+            "calc-results": 28,
+            "canvas-data": 24,
+            "design-runs": 52,
+            "download": 384,
+            "export_status": 12,
+            "generate_one": 384,
+            "layout-commit": 24,
+            "layout-preview": 24,
+            "other": 96
+          }
+        },
+        {
+          "id": 50996209463,
+          "n": 4,
+          "bytes": 2056219917,
+          "files": 384,
+          "by_route": {
+            "boq": 158726518,
+            "calc-results": 38981630,
+            "canvas-data": 30499994,
+            "design-runs": 102705169,
+            "download": 48153311,
+            "export_status": 21048,
+            "generate_one": 1270860054,
+            "layout-commit": 315210207,
+            "layout-preview": 21366776,
+            "other": 5035027
+          },
+          "calls": {
+            "boq": 48,
+            "calc-results": 28,
+            "canvas-data": 24,
+            "design-runs": 52,
+            "download": 384,
+            "export_status": 12,
+            "generate_one": 384,
+            "layout-commit": 24,
+            "layout-preview": 24,
+            "other": 96
+          }
+        },
+        {
+          "id": 50996218635,
+          "n": 4,
+          "bytes": 851375378,
+          "files": 384,
+          "by_route": {
+            "boq": 158743664,
+            "calc-results": 38982251,
+            "canvas-data": 30500456,
+            "design-runs": 102706662,
+            "download": 48152819,
+            "export_status": 267476,
+            "generate_all": 13645246,
+            "layout-commit": 315192769,
+            "layout-preview": 21367399,
+            "other": 5034270
+          },
+          "calls": {
+            "boq": 48,
+            "calc-results": 28,
+            "canvas-data": 24,
+            "design-runs": 52,
+            "download": 384,
+            "export_status": 48,
+            "generate_all": 4,
+            "layout-commit": 24,
+            "layout-preview": 24,
+            "other": 96
+          }
+        },
+        {
+          "id": 51006133994,
+          "n": 4,
+          "bytes": 851363676,
+          "files": 384,
+          "by_route": {
+            "boq": 158728598,
+            "calc-results": 38981133,
+            "canvas-data": 30500258,
+            "design-runs": 102693733,
+            "download": 48150327,
+            "export_status": 267476,
+            "generate_all": 13644402,
+            "layout-commit": 315197615,
+            "layout-preview": 21367828,
+            "other": 5034186
+          },
+          "calls": {
+            "boq": 48,
+            "calc-results": 28,
+            "canvas-data": 24,
+            "design-runs": 52,
+            "download": 384,
+            "export_status": 48,
+            "generate_all": 4,
+            "layout-commit": 24,
+            "layout-preview": 24,
+            "other": 96
+          }
+        }
+      ],
+      "artifact": "https://github.com/Pruek-Sang/scaffold-evidence/releases/download/review-20261222/full-51006133994.zip",
+      "artifact_sha256": "3679935ad98aa813b45235005bff2dd39aa3ba2e83b660b653945ec9c7a867d8",
+      "document_inventory": {
+        "n": 4,
+        "pages": 876,
+        "counts": {
+          "pdf": 228,
+          "xlsx": 120,
+          "lsp": 12,
+          "ifc": 12,
+          "zip": 12
+        },
+        "tiny": {},
+        "warn": {
+          "NOT FOR CONSTRUCTION": 564,
+          "PRELIMINARY": 690,
+          "PENDING": 132,
+          "UNRATED": 42,
+          "FAIL": 24,
+          "WARNING": 12
+        },
+        "status": {
+          "PASS": 618,
+          "PRICE_PENDING": 12
+        },
+        "clips": []
+      },
+      "manual_review": "Sampled HIP left SLD, Owner Summary and MUJI left SLD, pump and A7. See #test170 for follow-up. Zero FAIL and WARNING counts in 12 X2 summaries do not clear open engineering requirements.",
+      "as_of_ict": "2026-12-22T15:51:21+07:00"
     }
   }
 }
