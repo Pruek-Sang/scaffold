@@ -8,7 +8,7 @@ from typing import Any
 
 from reportlab.lib import colors
 from reportlab.lib.units import mm
-from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer
+from reportlab.platypus import KeepTogether, Paragraph, SimpleDocTemplate, Spacer
 
 from app.services.generators.base import (
     BaseGenerator,
@@ -332,8 +332,9 @@ class ValidationReportGenerator(BaseGenerator):
         story.append(Spacer(1, 5 * mm))
 
         # ── 5. Summary ───────────────────────────────────────────────────
-        story.append(Paragraph("5. สรุปผลการตรวจสอบ (Validation Summary)", styles["h1"]))
-        story.append(
+        # The five-row summary must travel with its heading.
+        summary = [
+            Paragraph("5. สรุปผลการตรวจสอบ (Validation Summary)", styles["h1"]),
             build_fullwidth_table(
                 ["สถานะ (Outcome)", "จำนวนรายการ (Count)"],
                 [
@@ -347,8 +348,9 @@ class ValidationReportGenerator(BaseGenerator):
                 alignments=["LEFT", "RIGHT"],
                 bold_last_row=True,
                 styles=styles,
-            )
-        )
+            ),
+        ]
+        story.append(KeepTogether(summary))
 
         decorator = make_report_page_decorator(
             doc_code="X2",

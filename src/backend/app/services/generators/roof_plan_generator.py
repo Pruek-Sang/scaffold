@@ -1286,7 +1286,12 @@ class RoofPlanGenerator(BaseGenerator):
             for gap in effective_roof_gap_codes(
                 (*roof.gaps, *solved["gaps"]), hydraulics, frame_reports.get(str(roof.roof_plane_id))
             ):
-                label = fascia_budget_note(input_data, gap) or humanize_warning(gap, exact=True)
+                rate_note = fascia_budget_note(input_data, gap)
+                if rate_note:
+                    # Keep the provisional evidence visible. The original code remains in the CAD source.
+                    gaps.append(f"{rate_note} · VERIFY PRICE / BOQ")
+                    continue
+                label = humanize_warning(gap, exact=True)
                 if (gap == "ROOF_DRAINAGE_NEEDS_ENGINEER_INPUT" and hydraulics is not None
                         and hydraulics.conveyance is not None):
                     label = "รางและท่อฝนเป็นแบบร่าง รอทวนฝนท้องถิ่น จุดยึด ทางล้น และกำลังรับน้ำปลายทาง"

@@ -116,6 +116,7 @@ def test_wet_entry_is_separate_from_fixture_clearances(house):
         assert check["meets_targets"]
         if house.startswith("muji"):
             assert check["dry_entry_widths_mm"] == [350.0]
+            assert check["dry_entry_target_mm"] == 600
             assert check["door_over_shower_m2"] == 0
             assert check["wet_zone_review"]
         elif name == "Bathroom 3":

@@ -15,6 +15,11 @@ export interface Fixture extends Position {
   tag?: string;
   model?: string | null;
   shape_status?: string;
+  clearances?: {
+    dry_entry_widths_mm?: number[];
+    dry_entry_target_mm?: number;
+    wet_zone_review?: boolean;
+  };
   /** Outside box in metres: x0, y0, z0, x1, y1, z1. Older runs do not have it. */
   body_m?: [number, number, number, number, number, number];
 }
@@ -129,19 +134,37 @@ export function validateScene(s: Scene, project: string, run: string) {
 const fixtureStatus: Record<string, string> = {
   PRODUCT_SIZE: "ขนาดตามรุ่น",
   PRODUCT_SIZE_ASSUMED_LEVEL: "ขนาดตามรุ่น ระดับติดตั้งสมมติ",
-  ASSUMED_BOX: "กล่องขนาดสมมติ ยังไม่เลือกรุ่น",
+  ASSUMED_BOX: "กล่องขนาดสมมติ",
 };
 /** Name a picked fixture as the drawings do, with its size and what the size rests on. */
 export function describeFixture(s: Scene, id: string | undefined) {
   const f = s.layers.fixtures.find((row) => row.id === id);
   if (!f?.body_m || !f.tag) return null;
   const [x0, y0, z0, x1, y1, z1] = f.body_m;
+  const check = f.clearances;
+  const widths = check?.dry_entry_widths_mm;
+  const target = check?.dry_entry_target_mm;
+  let warning = "";
+  if (check?.wet_zone_review) {
+    warning = "ทบทวนโซนเปียกและทางเข้าห้องน้ำ";
+    if (
+      Array.isArray(widths) &&
+      widths.length > 0 &&
+      widths.every(Number.isFinite) &&
+      typeof target === "number" &&
+      Number.isFinite(target)
+    ) {
+      const width = Math.min(...widths);
+      warning = `ทบทวนโซนเปียก ทางแห้ง ${width} มม. เป้าร่าง ${target} มม.`;
+    }
+  }
   const size = [x1 - x0, y1 - y0, z1 - z0].map((v) => Math.round(v * 1000));
   return [
     f.tag,
     f.model ?? "ยังไม่เลือกรุ่น",
     size.join("×") + " มม.",
     fixtureStatus[f.shape_status ?? ""] ?? f.shape_status,
+    warning,
   ]
     .filter(Boolean)
     .join(" · ");

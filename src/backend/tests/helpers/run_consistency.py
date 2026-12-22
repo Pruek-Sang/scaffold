@@ -161,6 +161,18 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                 text = " ".join(" ".join(page.get_text().split()) for page in document)
                 references = set(re.findall(r"REF: ([0-9A-F]{8})\b", text))
                 assert references <= {run_id[:8].upper()}, references
+                if code == "X2":
+                    summaries = [
+                        " ".join(page.get_text().split()) for page in document
+                        if "(Validation Summary)" in page.get_text()
+                    ]
+                    assert len(summaries) == 1 and "(Total Rules Checked)" in summaries[0], (
+                        "X2 split heading or missing outcome total", case
+                    )
+                if code == "STR-CALC" and "Civil Level 2 Preliminary Design" in text:
+                    assert text.count("6.1 Seismic and Site Data") == 1, case
+                    assert text.count("6.2 Civil Level 2 Preliminary Design") == 1, case
+                    assert "Section 6.2 below" in text and "Section 6 below" not in text, case
                 return f"{len(document)} page(s), run reference {'printed' if references else 'not printed'}"
         if content.startswith(b"PK"):
             from openpyxl import load_workbook
@@ -473,7 +485,22 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             assert drawn == fixtures.keys() == {row["fixture_id"] for row in layout["fixtures"]}
             assert all((row["x_m"], row["y_m"]) == (fixtures[row["fixture_id"]]["x_m"], fixtures[row["fixture_id"]]["y_m"])
                        for row in layout["fixtures"])
-            assert all(room["check"].get("meets_targets", True) for room in layout["fixtures"])
+            picked = {f["id"]: f for f in viewer["layers"]["fixtures"]}
+            assert picked.keys() == drawn
+            for row in layout["fixtures"]:
+                item = picked[row["fixture_id"]]
+                assert item["tag"] == row["tag"]
+                assert item["clearances"] == row["check"]
+                x0, y0, _, x1, y1, _ = item["body_m"]
+                assert [x0, y0, x1, y1] == pytest.approx(row["body_m"], abs=1e-4)
+                if row["kind"] == "kitchen_sink":
+                    continue
+                clearance = row["check"]
+                assert clearance["meets_targets"] is True, (case, row["tag"], clearance)
+                widths = clearance["dry_entry_widths_mm"]
+                review = (not widths or min(widths) < clearance["dry_entry_target_mm"]
+                          or clearance["door_over_shower_m2"] > 0)
+                assert clearance["wet_zone_review"] is review, (case, row["tag"], clearance)
         return dict(sorted(found.items()))
 
     check("FURNITURE", furniture_matches)
@@ -1635,9 +1662,13 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             assert {r["ref"] for r in fascia_rows} == {f"fascia.{key}" for key in planes}
             rate, = {r["unit_price_thb"] for r in fascia_rows}
             annotation = f"PROVISIONAL / ARCH-FASCIA-8 / {rate:g} THB/m"
-            assert annotation in " ".join(a7_pages.values())
             with _pdf(files["A6"]) as sections:
-                assert annotation in " ".join(" ".join(page.get_text().split()) for page in sections)
+                a6_text = " ".join(" ".join(page.get_text().split()) for page in sections)
+            for sheet, text in (("A6", a6_text), ("A7", " ".join(a7_pages.values()))):
+                assert annotation in text, (case, sheet)
+                assert "VERIFY PRICE / BOQ" in text, (case, sheet)
+                assert "FASCIA CATALOG PRICE AND BOQ ROUTING NEEDS REVIEW" not in text, (case, sheet)
+                assert "FASCIA MATERIAL FIXING NEEDS ENGINEER INPUT" in text, (case, sheet)
             assert metadata["STR-CALC"]["roof_purlin_check"] == purlin
             with _pdf(files["STR-CALC"]) as str_doc:
                 str_text = " ".join(" ".join(page.get_text().split()) for page in str_doc)

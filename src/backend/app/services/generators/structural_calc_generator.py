@@ -423,7 +423,7 @@ class StructuralCalcGenerator(BaseGenerator):
                 Paragraph(
                     "Note (Civil Level 2): "
                     "Section 3 above preserves the V1 room-area baseline for audit continuity."
-                    f"{sog_note} Authoritative Level 2 tributary load path, {civil['floor_count']}-storey framing, and per-pad foundation checks govern in Section 6 below.",
+                    f"{sog_note} Authoritative Level 2 tributary load path, {civil['floor_count']}-storey framing, and per-pad foundation checks govern in Section 6.2 below.",
                     styles["notice"],
                 )
             )
@@ -504,7 +504,10 @@ class StructuralCalcGenerator(BaseGenerator):
         self._append_table(story, material_rows, [62 * mm, 54 * mm, 46 * mm])
 
         story.append(Spacer(1, 7 * mm))
-        story.append(Paragraph("6. Seismic and Site Data", styles["h1"]))
+        story.append(Paragraph(
+            "6.1 Seismic and Site Data" if isinstance(civil.get("civil_v2"), dict) else "6. Seismic and Site Data",
+            styles["h1"],
+        ))
         seismic = civil["seismic_design"]
         if seismic.get("status") == "NEEDS_SITE_DATA":
             rows = [
@@ -755,7 +758,7 @@ class StructuralCalcGenerator(BaseGenerator):
         purlin = verified or civil_v2.get("roof_purlin_check") or {}
         takeoff = (civil_v2.get("rebar_takeoff") or {}).get("summary") or {}
 
-        story.append(Paragraph("6. Civil Level 2 Preliminary Design", styles["h1"]))
+        story.append(Paragraph("6.2 Civil Level 2 Preliminary Design", styles["h1"]))
         story.append(
             Paragraph(
                 f"Method: {escape(str(civil_v2.get('method_version', '')).replace('_', ' '))} | "

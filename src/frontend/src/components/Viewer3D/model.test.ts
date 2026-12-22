@@ -332,6 +332,16 @@ describe("3D coordination", () => {
     );
     // A run from before this record still opens and shows no invented size.
     expect(describeFixture(s, "FX-2")).toBeNull();
+    s.layers.fixtures[0]!.clearances = {
+      wet_zone_review: true,
+      dry_entry_widths_mm: [750, 350],
+      dry_entry_target_mm: 600,
+    };
+    expect(describeFixture(s, "FX-1")).toContain(
+      "ทบทวนโซนเปียก ทางแห้ง 350 มม. เป้าร่าง 600 มม.",
+    );
+    s.layers.fixtures[0]!.clearances = { wet_zone_review: true };
+    expect(describeFixture(s, "FX-1")).toContain("ทบทวนโซนเปียก");
     s.layers.fixtures[0]!.model = null;
     s.layers.fixtures[0]!.shape_status = "ASSUMED_BOX";
     expect(describeFixture(s, "FX-1")).toContain("กล่องขนาดสมมติ");

@@ -51,40 +51,6 @@ def _capture_hip_route_diagnostics(monkeypatch, pytestconfig):
 
     monkeypatch.setattr(runs, "execute_design_run", trace_design)
 
-    # The BOQ endpoint turns a failed readback into HTTP 409. Keep only the
-    # repository locations behind that response, never the estimate or request.
-    import traceback
-    from app.services.generators import estimate_review as review_module
-    from app.services import exports as export_module
-
-    def traced(reader):
-        def read(*args, **kwargs):
-            try:
-                return reader(*args, **kwargs)
-            except ValueError as exc:
-                frames = [(Path(row.filename).name, row.lineno)
-                          for row in traceback.extract_tb(exc.__traceback__)]
-                (directory / f"boq-findings-{uuid4()}.json").write_text(
-                    json.dumps({"frames": frames}), encoding="utf8")
-                raise
-        return read
-
-    load = export_module.ExportService._load_generation_data
-
-    async def trace_load(*args, **kwargs):
-        try:
-            return await load(*args, **kwargs)
-        except ValueError as exc:
-            frames = [(Path(row.filename).name, row.lineno)
-                      for row in traceback.extract_tb(exc.__traceback__)]
-            (directory / f"boq-findings-{uuid4()}.json").write_text(
-                json.dumps({"frames": frames}), encoding="utf8")
-            raise
-
-    monkeypatch.setattr(export_module.ExportService, "_load_generation_data", trace_load)
-    monkeypatch.setattr(review_module, "estimate_review", traced(review_module.estimate_review))
-    monkeypatch.setattr(export_module, "_build_generator_input", traced(export_module._build_generator_input))
-
     # A held promotion only reports the missing sheet. Keep the synthetic source
     # positions and the failing render site, never the full exception or payload.
     from app.services import exports

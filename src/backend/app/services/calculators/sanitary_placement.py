@@ -143,6 +143,7 @@ def _against_walls(owned: list[dict[str, Any]], source: dict[str, Any], polygon:
                 dry_widths.append(round(dry, 1))
         check = solved["check"]
         check["dry_entry_widths_mm"] = sorted(dry_widths)
+        check["dry_entry_target_mm"] = source["layout_rule"]["dry_entry_target_mm"]
         check["wet_zone_review"] = (
             not dry_widths or min(dry_widths) < source["layout_rule"]["dry_entry_target_mm"]
             or check["door_over_shower_m2"] > 0
