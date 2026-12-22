@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import CanvasViewport from "./CanvasViewport";
+import { planRoomLabels } from "./roomLabelLayout";
 import {
   clearCorner,
   freeLabelY,
@@ -17,13 +18,30 @@ vi.mock("react-konva", () => {
     function KonvaShim({
       children,
       text,
+      x,
+      y,
+      width,
+      height,
+      fontSize,
     }: {
       children?: ReactNode;
       text?: string;
+      x?: number;
+      y?: number;
+      width?: number;
+      height?: number;
+      fontSize?: number;
     }) {
       return createElement(
         "div",
-        { "data-konva-node": name },
+        {
+          "data-konva-node": name,
+          "data-x": x,
+          "data-y": y,
+          "data-width": width,
+          "data-height": height,
+          "data-font-size": fontSize,
+        },
         text ?? children,
       );
     };
@@ -170,6 +188,139 @@ describe("CanvasViewport architectural contract", () => {
     },
   );
   afterEach(cleanup);
+
+  it("separates persisted bounds, preliminary status, north arrow and calibrated bar", () => {
+    const floor = completeFloor();
+    floor.total_length = 10.35;
+    floor.total_width = 10.35;
+    const source = structuredClone(floor);
+    render(
+      <CanvasViewport
+        floor={floor}
+        selectedRoomId={null}
+        onSelectRoom={vi.fn()}
+      />,
+    );
+    const dimensions = screen.getByText("Room bounds · 10.35 × 10.35 m");
+    const status = screen.getByText(/PRELIMINARY BIM\s+derived_preliminary/);
+    const north = screen.getByText("N");
+    const right = (node: HTMLElement) =>
+      Number(node.dataset.x) + Number(node.dataset.width);
+    expect(right(dimensions)).toBeLessThan(Number(status.dataset.x));
+    expect(right(status) + 10).toBeLessThan(
+      Number(north.parentElement!.dataset.x) - 18,
+    );
+    expect(
+      Number(north.dataset.y) + Number(north.dataset.fontSize),
+    ).toBeLessThan(-18);
+    const bar = screen.getByText("2 m");
+    const frame = bar.parentElement!.querySelector<HTMLElement>(
+      '[data-konva-node="Rect"]',
+    )!;
+    expect(Number(bar.dataset.width)).toBe(2 * 40);
+    expect(right(bar)).toBeLessThan(right(frame));
+    expect(Number(bar.dataset.y) + Number(bar.dataset.fontSize)).toBeLessThan(
+      Number(frame.dataset.y) + Number(frame.dataset.height),
+    );
+    expect(floor).toEqual(source);
+  });
+
+  it.each([false, true])(
+    "keeps full net labels clear of corridor doors and narrow utility walls (mirrored=%s)",
+    (mirrored) => {
+      const sample = completeFloor().rooms[0]!;
+      const hall = {
+        ...sample,
+        room_id: "hall",
+        name: "Hallway Floor 1",
+        room_type: "hallway",
+        x: mirrored ? 0 : 3.3,
+        y: 2.15,
+        width: 7.05,
+        length: 1.2,
+        net_area_m2: 7.26,
+      };
+      const utility = {
+        ...sample,
+        room_id: "utility",
+        name: "Utility Room",
+        room_type: "utility",
+        x: mirrored ? 3.6 : 5.5,
+        y: 0,
+        width: 1.25,
+        length: 2.15,
+        net_area_m2: 2.2,
+      };
+      const doors = [30, 100, 165, 224].map((offset) => ({
+        x: hall.x * 40 + offset,
+        y: hall.y * 40,
+        width: 36,
+        height: 36,
+      }));
+      const plan = { x: 0, y: 0, width: 414, height: 414 };
+      const scale = 0.7;
+      const rooms = [hall, utility];
+      const result = planRoomLabels(rooms, doors, plan, scale, null);
+      for (const [i, room] of rooms.entries()) {
+        const placement = result[i]!;
+        const { box, size, mode } = placement.label!;
+        expect(mode).toBe("key");
+        expect(size * scale).toBeGreaterThanOrEqual(10);
+        expect(box.x).toBeGreaterThanOrEqual(room.x * 40 + 6);
+        expect(box.y).toBeGreaterThanOrEqual(room.y * 40 + 6);
+        expect(box.x + box.width).toBeLessThanOrEqual(
+          (room.x + room.width) * 40 - 6,
+        );
+        expect(box.y + box.height).toBeLessThanOrEqual(
+          (room.y + room.length) * 40 - 6,
+        );
+        for (const door of doors) {
+          expect(
+            box.x + box.width <= door.x ||
+              box.x >= door.x + door.width ||
+              box.y + box.height <= door.y ||
+              box.y >= door.y + door.height,
+          ).toBe(true);
+        }
+        const legend = placement.legend!;
+        expect(legend.rows.join(" ")).toBe(`${i + 1} · ${room.name}`);
+        expect(legend.showArea).toBe(true);
+        expect(legend.areaSize * scale).toBeGreaterThanOrEqual(9);
+      }
+    },
+  );
+
+  it("keeps exact net area in the navigator when a second-floor stair leaves no legend space", () => {
+    const floor = completeFloor();
+    floor.floor_number = 2;
+    floor.floor_name = "Upper Floor";
+    floor.layout_variant = "SC-2F-HIP:original";
+    floor.stair = {
+      rising: false,
+      shaft_id: "stair",
+      path_m: [],
+      landings_m: [],
+      treads_m: [],
+      void_m: [],
+    };
+    const room = floor.rooms[0]!;
+    room.width = 1.25;
+    room.name = "Utility Room";
+    room.net_area_m2 = 2.2;
+    floor.openings = [];
+    const select = vi.fn();
+    render(
+      <CanvasViewport
+        floor={floor}
+        selectedRoomId={null}
+        onSelectRoom={select}
+      />,
+    );
+    const button = screen.getByRole("button", { name: /Select Utility Room/ });
+    expect(button).toHaveTextContent("1 · Utility Room · 2.20 m² net");
+    fireEvent.click(button);
+    expect(select).toHaveBeenCalledWith(room.room_id);
+  });
 
   it("projects south frontage to the bottom without reversing doors or changing world geometry", () => {
     const floor = completeFloor();

@@ -40,6 +40,7 @@ const GROUP_ORDER: PropertyGroup[] = [
 interface PropertyPanelProps {
   properties: ExtractedProperty[];
   unresolvedFields: string[];
+  engineerReviewPending?: boolean;
   specGenerated: boolean;
   specId: string | null;
   isReady: boolean;
@@ -53,6 +54,7 @@ interface PropertyPanelProps {
 export const PropertyPanel: FC<PropertyPanelProps> = ({
   properties,
   unresolvedFields,
+  engineerReviewPending,
   specGenerated,
   specId,
   isReady,
@@ -103,6 +105,13 @@ export const PropertyPanel: FC<PropertyPanelProps> = ({
           <span className="brief-lod-badge muted">Preliminary</span>
         )}
       </header>
+
+      {engineerReviewPending && (
+        <section className="brief-warning-card" aria-label="Engineering review">
+          <AlertCircle aria-hidden="true" size={16} />
+          <strong>Engineering defaults pending engineer review</strong>
+        </section>
+      )}
 
       {unresolvedFields.length > 0 ? (
         <section className="brief-warning-card" aria-label="Missing inputs">
@@ -171,7 +180,7 @@ export const PropertyPanel: FC<PropertyPanelProps> = ({
           onClick={onConfirmAll}
         >
           <CheckCircle2 aria-hidden="true" size={16} />
-          {isReady ? "Confirmed" : "Confirm all values"}
+          {isReady ? "Draft generated" : "Confirm all values"}
         </button>
       </footer>
     </div>

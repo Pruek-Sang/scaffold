@@ -18,9 +18,9 @@ export default function ScaleBar({ x, y }: { x: number; y: number }) {
       {/* White background */}
       <Rect
         x={-6}
-        y={-6}
+        y={-9}
         width={scaleLengthPx + 12}
-        height={22}
+        height={38}
         fill="#FFFFFF"
         stroke="#9AA6AF"
         strokeWidth={1}
@@ -42,9 +42,11 @@ export default function ScaleBar({ x, y }: { x: number; y: number }) {
       {/* Label */}
       <Text
         x={0}
-        y={6}
-        text="2 m model distance"
-        fontSize={10}
+        y={8}
+        width={scaleLengthPx}
+        align="center"
+        text="2 m"
+        fontSize={15}
         fill="#52616E"
         fontFamily="JetBrains Mono, monospace"
       />

@@ -62,12 +62,13 @@ export const BriefColumnPicker: FC<BriefColumnPickerProps> = ({
     });
   };
 
+  const hasFloors = Number.isInteger(floorCount) && floorCount > 0;
   const handleApply = () => {
-    const ids = mode === "auto" ? ([] as ColumnGridId[]) : [...selected].sort();
-    const text =
-      mode === "auto"
-        ? "ใช้ตำแหน่งเสารับหลังคาแบบอัตโนมัติตามโครงสร้างเบื้องต้น (Level 2 auto column layout)"
-        : `เลือกตำแหน่งหัวเสารับหลังคา ${ids.length} ต้น ที่จุดกริด ${ids.join(", ")} (ระดับชั้นบนสุดของบ้าน ${Math.max(1, Math.round(floorCount || 2))} ชั้น)`;
+    const ids = [...selected].sort();
+    const level = hasFloors
+      ? ` (ระดับชั้นบนสุดของบ้าน ${floorCount} ชั้น)`
+      : "";
+    const text = `เลือกตำแหน่งหัวเสารับหลังคา ${ids.length} ต้น ที่จุดกริด ${ids.join(", ")}${level}`;
     onApplySelection(text, ids);
   };
 
@@ -168,7 +169,9 @@ export const BriefColumnPicker: FC<BriefColumnPickerProps> = ({
         </div>
       ) : (
         <small>
-          Automatic Level 2 column-head placement active (no manual override).
+          Automatic roof support placement
+          {hasFloors ? ` for a ${floorCount}-storey house` : ""} (no manual
+          override).
         </small>
       )}
     </section>

@@ -29,18 +29,6 @@ export const LiveStatsPanel: FC<LiveStatsPanelProps> = ({
       </div>
       <dl>
         <div>
-          <dt>Floors</dt>
-          <dd>{stats.floorCount || "-"}</dd>
-        </div>
-        <div>
-          <dt>Bedrooms</dt>
-          <dd>{stats.bedroomCount || "-"}</dd>
-        </div>
-        <div>
-          <dt>Bathrooms</dt>
-          <dd>{stats.bathroomCount || "-"}</dd>
-        </div>
-        <div>
           <dt>Land</dt>
           <dd>{stats.landAreaSqw ? `${stats.landAreaSqw} sq.wah` : "-"}</dd>
         </div>

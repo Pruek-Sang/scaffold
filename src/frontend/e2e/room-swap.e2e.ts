@@ -30,6 +30,55 @@ function plan(data: CanvasData): Record<string, number[]> {
     .map(r => [r.room_code, [r.x, r.y, r.width, r.length].map(v => Math.round(v * 1000))]));
 }
 
+// Capture the actual browser render of the same run used by the swap checks.
+async function checkDocumentPreview(page: Page, projectId: string, runId: string): Promise<void> {
+  await page.goto(`/projects/${projectId}/documents?run_id=${runId}`, { waitUntil: "networkidle" });
+  for (const code of ["FLR-PLAN-PDF", "OWNER-SUMMARY"]) {
+    const card = page.getByTestId("document-card").filter({ hasText: code });
+    await expect(card).toHaveCount(1);
+    const previewButton = card.getByRole("button", { name: "Preview", exact: true });
+    if (!(await previewButton.isVisible())) {
+      const generated = page.waitForResponse(r => r.request().method() === "POST"
+        && new URL(r.url()).pathname === `/api/v1/design-runs/${runId}/exports/${code}`, { timeout: 280_000 });
+      await card.getByRole("button", { name: "Generate", exact: true }).click();
+      expect((await generated).status()).toBe(200);
+    }
+    await previewButton.click();
+    const dialog = page.getByRole("dialog");
+    const canvas = dialog.getByTestId("pdf-preview-canvas");
+    await expect(canvas).toHaveAttribute("data-rendered", "true");
+    const paper = dialog.locator(".pdf-preview-canvas-wrap");
+    const toolbar = dialog.locator(".pdf-preview-toolbar");
+    const frame = async (name: string) => {
+      const [bar, view] = await Promise.all([toolbar.boundingBox(), paper.boundingBox()]);
+      expect(bar!.y + bar!.height).toBeLessThanOrEqual(view!.y);
+      expect(view!.height).toBeGreaterThan(100);
+      await page.screenshot({ path: test.info().outputPath(`left-${code}-${name}.png`) });
+    };
+    await frame("start");
+    if (code === "OWNER-SUMMARY") {
+      await paper.evaluate(el => { el.scrollTop = el.scrollHeight; });
+      await expect.poll(() => paper.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+      await frame("scrolled");
+      await dialog.getByRole("button", { name: "Next PDF page" }).click();
+      await expect(canvas).toHaveAttribute("aria-label", /PDF page 2 of/);
+      await expect(canvas).toHaveAttribute("data-rendered", "true");
+      await expect.poll(() => paper.evaluate(el => el.scrollTop)).toBe(0);
+      await frame("next");
+      await page.setViewportSize({ width: 390, height: 780 });
+      await expect(dialog).toBeInViewport({ ratio: 0.95 });
+      await frame("mobile");
+      await page.setViewportSize({ width: 1440, height: 1000 });
+    } else {
+      // The full sheet extends beyond the scroll viewport on short displays.
+      const sheet = await canvas.evaluate(el => (el as HTMLCanvasElement).toDataURL("image/png"));
+      await writeFile(test.info().outputPath("left-plan-detail.png"), Buffer.from(sheet.split(",")[1]!, "base64"));
+    }
+    await dialog.getByRole("button", { name: "Close", exact: true }).click();
+    await expect(dialog).toBeHidden();
+  }
+}
+
 async function preview(page: Page): Promise<void> {
   const panel = page.getByTestId("room-swap-panel");
   await panel.getByLabel("ห้องแรก").selectOption("LIV-01");
@@ -101,6 +150,7 @@ for (const [hand, choice] of [["left", "ใช้ผังทดลอง จอ
     await cards.getByLabel("ข้อความอิสระ").fill(brief);
     await cards.getByRole("button", { name: "ทวนผลกระทบ" }).click();
     await cards.getByLabel(choice).check();
+    if (hand === "left") await shot("brief-review");
     const turn = page.waitForResponse(r => r.url().endsWith(`/brief/projects/${projectId}/turns`)
       && r.request().method() === "POST", { timeout: 120_000 });
     await cards.getByRole("button", { name: "ยืนยันส่งร่าง" }).click();
@@ -110,6 +160,10 @@ for (const [hand, choice] of [["left", "ใช้ผังทดลอง จอ
 
     const calculated = page.waitForResponse(r => r.url().endsWith(`/projects/${projectId}/design-runs`)
       && r.request().method() === "POST", { timeout: 600_000 });
+    if (hand === "left") {
+      await expect(page.getByTestId("brief-run-design-model-button")).toBeEnabled();
+      await shot("brief-values");
+    }
     await page.getByTestId("brief-run-design-model-button").click();
     const run = await calculated;
     expect(run.status(), await run.text()).toBe(201);
@@ -117,6 +171,10 @@ for (const [hand, choice] of [["left", "ใช้ผังทดลอง จอ
     const first = await openCanvas(page, projectId);
     expect(first.run_id).toBe(((await run.json()) as { id: string }).id);
     await shot("V1");
+    if (hand === "left") {
+      await checkDocumentPreview(page, projectId, first.run_id);
+      expect((await openCanvas(page, projectId)).run_id).toBe(first.run_id);
+    }
     const second = await swap(page, projectId, first);
     const [before, after] = [plan(first), plan(second)];
     expect([after["LIV-01"], after["DIN-01"]]).toEqual([before["DIN-01"], before["LIV-01"]]);
@@ -133,6 +191,20 @@ for (const [hand, choice] of [["left", "ใช้ผังทดลอง จอ
     const third = await swap(page, projectId, await openCanvas(page, projectId));
     expect(plan(third)).toEqual(before);
     await shot("V3");
+    if (hand === "left") {
+      const logout = page.waitForResponse(r => r.url().endsWith("/auth/logout") && r.request().method() === "POST");
+      await page.getByRole("button", { name: "ออกจากระบบ", exact: true }).click();
+      expect((await logout).ok()).toBe(true);
+      await expect(page).toHaveURL(/\/login$/);
+      const refreshes: string[] = [];
+      page.on("request", r => {
+        if (r.url().endsWith("/auth/refresh") && r.method() === "POST") refreshes.push(r.method());
+      });
+      await page.goto("/projects/" + projectId + "/brief", { waitUntil: "networkidle" });
+      await expect(page).toHaveURL(/\/login$/);
+      await expect(page.getByTestId("brief-input")).toHaveCount(0);
+      expect(refreshes).toHaveLength(0);
+    }
     await writeFile(info.outputPath(`${hand}-journey.json`), JSON.stringify({
       source: process.env.GITHUB_SHA, workflow: process.env.GITHUB_RUN_ID, attempt: process.env.GITHUB_RUN_ATTEMPT,
       hand, project: projectId, runs: [first, second, third].map(v => [v.spec_version, v.run_id]),

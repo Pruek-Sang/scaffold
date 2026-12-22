@@ -449,7 +449,9 @@ test.describe("SCAFFOLD frontend smoke", () => {
         rows: [{ group: "รูปแบบและการใช้งาน", path: "program.parking_count", label: "ที่จอดรถ",
           unit: "คัน", required: true, options: [], saved: null, text: null, value: edited ?? null, conflict: false }],
         review: { required: 1, confirmed: [], draft: edited == null ? [] : ["ที่จอดรถ"], missing: edited == null ? ["ที่จอดรถ"] : [],
-          questions: [], effects: ["รูปแบบและการใช้งาน"], preliminary: false },
+          questions: [], effects: ["รูปแบบและการใช้งาน"], preliminary: false,
+          pilot: { archetype_id: "SC-1F-MUJI", catalog_version: "1.0.1",
+            frame_study: "fixed-frame-1217-v1", footprint_width_m: 10.5, footprint_depth_m: 10.5 } },
         area: null, conflicts: [], unresolved: [],
       });
     });
@@ -469,11 +471,36 @@ test.describe("SCAFFOLD frontend smoke", () => {
     await dialog.getByRole("button", { name: "ทวนผลกระทบ" }).click();
     await expect(dialog).toContainText("ร่าง 1 · ขาด 0");
     await expect(dialog).toContainText("หลังคา การจัดห้อง และที่จอดรถ");
+    const pilot = dialog.getByRole("group", { name: /SC-1F-MUJI/ });
+    const radios = pilot.getByRole("radio");
+    await expect(radios).toHaveCount(3);
+    for (const width of [375, 1440]) {
+      await page.setViewportSize({ width, height: width === 375 ? 812 : 900 });
+      await pilot.scrollIntoViewIfNeeded();
+      for (const radio of await radios.all()) {
+        const aligned = await radio.evaluate(input => {
+          const dot = input.getBoundingClientRect();
+          const text = input.nextElementSibling!.getBoundingClientRect();
+          const group = input.closest("fieldset")!;
+          return dot.width > 0 && dot.right < text.left &&
+            Math.abs(dot.top + dot.height / 2 - text.top - text.height / 2) < 2 &&
+            group.scrollWidth <= group.clientWidth + 1;
+        });
+        expect(aligned, `Pilot choice must fit beside its label at ${width}px`).toBe(true);
+      }
+      await pilot.getByText("ใช้ผังทดลอง จอดซ้าย", { exact: true }).click();
+      await expect(pilot.getByRole("radio", { name: /จอดซ้าย/ })).toBeChecked();
+      await pilot.getByRole("radio", { name: /จอดซ้าย/ }).press("ArrowDown");
+      await expect(pilot.getByRole("radio", { name: /จอดขวา/ })).toBeChecked();
+      await page.screenshot({ path: info.outputPath(`pilot-${width}.png`) });
+    }
+    await page.setViewportSize({ width: 390, height: 844 });
     await dialog.getByRole("button", { name: "กลับไปแก้" }).click();
     await expect(dialog.getByLabel("ที่จอดรถ · คัน")).toHaveValue("0");
     await dialog.getByRole("button", { name: "ทวนผลกระทบ" }).click();
     expect(calls.filter(call => call.endsWith("/turns"))).toHaveLength(0);
     await expect(dialog).toContainText("0 คัน");
+    await expect(pilot.getByRole("radio", { name: /อ้างอิงเท่านั้น/ })).toBeChecked();
     await expect(dialog).toContainText("ยังไม่อนุมัติการก่อสร้าง");
     expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBeTruthy();
     await page.screenshot({ path: info.outputPath("review.png") });
