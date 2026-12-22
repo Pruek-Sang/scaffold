@@ -7,6 +7,7 @@ docker run --rm -i --network=none --memory=1g --entrypoint=python scaffold-gatew
 
 if [ "$DEPLOY" = "true" ]; then
   docker build -f Docker/Dockerfile.frontend-cloudrun \
+    --build-arg VITE_AGY_TEST="${AGY_TEST:-false}" \
     --build-arg VITE_SCAFFOLD_API_BASE_URL="$WEB_API_BASE_URL" -t scaffold-web-live:local .
   docker build -f Docker/Dockerfile.rag --target production -t scaffold-rag-live:local .
   docker run --rm --network=none --memory=512m --entrypoint=python scaffold-rag-live:local -m pip check
@@ -69,6 +70,15 @@ docker run --rm --network "$NET_NAME" \
     python src/database/seeds/seed_roles.py
   '
 docker build -f src/deploy/cloudbuild/Dockerfile.migrate -t scaffold-migrate-live:local .
+if [[ "${AGY_TEST:-false}" == true ]]; then
+  docker exec "$PG_NAME" createdb -U postgres scaffold_agy_test
+  for pass in 1 2; do
+    docker run --rm --network "$NET_NAME" \
+      -e PGSSLMODE=disable -e SCAFFOLD_AGY_BOOTSTRAP=true -e SCAFFOLD_PREPARE_LIVE_TEST=true \
+      -e DATABASE_URL="postgresql+asyncpg://postgres:postgres@${PG_NAME}:5432/scaffold_agy_test" \
+      scaffold-migrate-live:local
+  done
+fi
 for pass in 1 2; do
   docker run --rm --network "$NET_NAME" \
     -e PGSSLMODE=disable \

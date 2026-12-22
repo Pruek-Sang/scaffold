@@ -178,7 +178,11 @@ function AuthPage({ mode }: { mode: "login" | "register" }) {
         <div className="auth-brand-row">
           <div className="brand-mark">SC</div>
           <div>
-            <p className="eyebrow">SCAFFOLD</p>
+            <p className="eyebrow">
+              {import.meta.env.VITE_AGY_TEST === "true"
+                ? "SCAFFOLD · AGY TEST · ใช้ข้อมูลจำลองเท่านั้น"
+                : "SCAFFOLD"}
+            </p>
             <h1 id="auth-title">
               {mode === "login"
                 ? "เข้าสู่ระบบ workspace"

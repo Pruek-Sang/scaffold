@@ -13,6 +13,11 @@ on:
     branches: [main]
   workflow_dispatch:
     inputs:
+      agy_test:
+        type: boolean
+        description: Switch the existing website to the isolated AGY database during an explicit deploy
+        required: false
+        default: false
       confirm_production:
         type: boolean
         description: I intend to use the production network quota for a live check or deployment
@@ -120,6 +125,7 @@ jobs:
           persist-credentials: false
       - id: check
         env:
+          AGY_REQUEST: ${{ inputs.agy_test }}
           CONFIRM_PRODUCTION: ${{ inputs.confirm_production }}
           MODE: ${{ inputs.mode || 'fast' }}
           VISIBILITY: ${{ github.event.repository.visibility }}
@@ -127,6 +133,9 @@ jobs:
           test "$GITHUB_REPOSITORY" = Pruek-Sang/scaffold
           test "$VISIBILITY" = public
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          if [[ "$AGY_REQUEST" == true ]]; then
+            test "$MODE" = deploy
+          fi
           if [[ "$MODE" == live || "$MODE" == deploy ]]; then
             test "$CONFIRM_PRODUCTION" = true
           fi
@@ -501,6 +510,7 @@ jobs:
     timeout-minutes: 150
     environment: production
     env:
+      AGY_TEST: ${{ inputs.agy_test && 'true' || 'false' }}
       RELEASE_PROVIDER: github-actions
       RELEASE_MODE: ${{ inputs.mode }}
       SOURCE_SHA: ${{ github.sha }}

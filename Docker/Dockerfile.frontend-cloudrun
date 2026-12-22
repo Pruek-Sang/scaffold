@@ -32,7 +32,8 @@ COPY src/frontend/ .
 RUN if [ -z "$VITE_SCAFFOLD_API_BASE_URL" ]; then \
       echo "ERROR: VITE_SCAFFOLD_API_BASE_URL must be set at build time" && exit 1; \
     fi
-RUN npm run build
+ARG VITE_AGY_TEST=false
+RUN npm run build && if [ "$VITE_AGY_TEST" = true ]; then sed -i 's|<title>SCAFFOLD|<title>[AGY TEST] SCAFFOLD|' dist/index.html; fi
 
 # ---------------------------------------------------------------------------
 # Stage 2: production — nginx serving static SPA
