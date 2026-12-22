@@ -51,6 +51,7 @@ from app.services.generators.rcp_control_geometry import (
 from app.services.generators.roof_material_presentation import (
     RECIPE_VERSION, make_roof_covering_hatch, roof_covering_note, roof_plan_material_visibility,
 )
+from app.services.generators.roof_sheet_review import review_text, roof_sheet_review
 from app.services.generators.roof_drainage_model import (
     effective_roof_gap_codes,
     HYDRAULICS_SOURCE_PATH,
@@ -1542,10 +1543,15 @@ def _draw_solved_roof_plane(
         ("ROOF_AREA", f"PLAN AREA {solved['plan_area_m2']:.2f}m2 / ROOF AREA {solved['surface_area_m2']:.2f}m2"),
     ]
     frozen_gaps = effective_roof_gap_codes((*plane["properties"].get("gaps", ()), *solved["gaps"]), hydraulics, frame_report)
-    if "ROOF_DRAINAGE_NEEDS_ENGINEER_INPUT" in frozen_gaps:
-        notes.append(("ROOF_DRAINAGE_NEEDS_DATA", "ROOF DRAINAGE: NEEDS ENGINEER INPUT"))
-    if "ROOF_STRUCTURE_NEEDS_ENGINEER_INPUT" in frozen_gaps:
-        notes.append(("ROOF_STRUCTURE_NEEDS_DATA", "ROOF STRUCTURE: NEEDS ENGINEER INPUT"))
+    review = roof_sheet_review(plane, hydraulics)
+    review_tags = {}
+    for discipline in ("DRAINAGE", "STRUCTURE"):
+        code = f"ROOF_{discipline}_NEEDS_ENGINEER_INPUT"
+        if code in frozen_gaps:
+            marker = f"ROOF_{discipline}_NEEDS_DATA"
+            notes.append((marker, review_text(review, code, f"ROOF {discipline}: NEEDS ENGINEER INPUT")))
+            if review:
+                review_tags[marker] = (f"draft_sha256={review['draft_sha256']}", f"gap_code={code}")
     notes.append(("ROOF_MATERIAL_NOTE", roof_covering_note(str(plane.get("material") or ""))))
     coverage = read_roof_storey_coverage(plane)
     cover_tags = () if coverage is None else (f"coverage_sha256={coverage['coverage_sha256']}",)
@@ -1560,7 +1566,8 @@ def _draw_solved_roof_plane(
         else:
             note_entity = msp.add_text(text, dxfattribs={"layer": "A-ANNO", "height": 150.0})
             note_entity.set_placement(Vec2(min_x, min_y-850.0-index*320.0))
-        note_entity.set_xdata(APPID_SCAFFOLD, tags(marker, *(cover_tags if marker == ROOF_COVERAGE_NOTE else ())))
+        extras = cover_tags if marker == ROOF_COVERAGE_NOTE else review_tags.get(marker, ())
+        note_entity.set_xdata(APPID_SCAFFOLD, tags(marker, *extras))
         count += 1
     if coverage is not None:
         for zone in coverage["zones"]:

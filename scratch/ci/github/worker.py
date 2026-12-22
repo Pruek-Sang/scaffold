@@ -19,6 +19,10 @@ POLICY = (
 # Keep selectors static. No part of a branch or commit message becomes a test command.
 SCOPES = {
     "claude": (
+        "tests/unit/test_phase28i_roof_source_eligibility.py",
+        "tests/services/test_pdf_archival.py::test_actual_roof_notes_continue_without_losing_source_or_scale",
+        "tests/services/test_phase27_sanitary_route_model.py::test_pipe_plan_draws_source_geometry_and_bar_at_the_printed_scale",
+        "tests/test_generators.py::TestOwnerSummaryGenerator",
         "tests/unit/test_wave_2_3_contract_helpers.py::test_preview_accepts_partial_draft_but_never_an_empty_or_release_package",
         "tests/unit/bim_lapin/test_bim_lapin_bridge.py::test_lapin_3d_ifc4_and_intent_determinism_and_coordinate_parity",
         "tests/unit/test_warning_register.py",
@@ -91,7 +95,11 @@ def main() -> None:
         path, _, name = selector.partition("::")
         present = any(
             Path(path).stem in c.get("classname", "").split(".")
-            and (not name or c.get("name", "").split("[", 1)[0] == name)
+            and (
+                not name
+                or c.get("name", "").split("[", 1)[0] == name
+                or c.get("classname", "").endswith(f".{Path(path).stem}.{name}")
+            )
             for c in cases
         )
         if not present:

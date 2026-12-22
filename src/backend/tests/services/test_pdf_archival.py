@@ -301,6 +301,7 @@ async def test_actual_roof_notes_continue_without_losing_source_or_scale(repeat,
         bars.sort()
         assert all(abs(left[0] + left[2] - right[0]) < 1e-4 and left[1] == right[1]
                    for left, right in zip(bars, bars[1:]))
+        continuation_rows = []
         for index, page in enumerate(document):
             spans = [span for block in page.get_text("dict")["blocks"] if block["type"] == 0
                      for line in block["lines"] for span in line["spans"] if span["text"].strip()]
@@ -312,6 +313,9 @@ async def test_actual_roof_notes_continue_without_losing_source_or_scale(repeat,
                 assert str(source.design_run_id) not in page.get_text()
                 body = sorted((pymupdf.Rect(span["bbox"]) for span in spans), key=lambda r: r.y0)
                 assert all(a.y1 < b.y0 for a, b in zip(body, body[1:])), "A7_CONTINUATION_TEXT_ROWS_OVERLAP"
+                continuation_rows.append(len(body) - 3)  # exclude heading and two footer lines
+        if len(continuation_rows) > 1:
+            assert continuation_rows[-1] >= continuation_rows[-2] / 2, "A7_SPARSE_LAST_NOTE_SHEET"
     assert asdict(source) == before and fixture.read_bytes() == raw
 
 

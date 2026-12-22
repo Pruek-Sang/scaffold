@@ -3926,16 +3926,117 @@ p {
   }
 }
 
+.document-preview-modal:has(.xlsx-preview) {
+  width: min(1640px, 100%);
+  height: min(1050px, calc(100dvh - 36px));
+  max-height: calc(100dvh - 36px);
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.document-preview-body:has(.xlsx-preview) {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.xlsx-preview {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  gap: 8px;
+  color: var(--text);
+  font-size: 15px;
+}
+
+.xlsx-toolbar,
+.xlsx-toolbar label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.xlsx-toolbar {
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+
+.xlsx-toolbar select {
+  min-width: 0;
+  max-width: min(55vw, 380px);
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  padding: 7px;
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+}
+
+.xlsx-toolbar input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--cyan);
+}
+
+.xlsx-info {
+  font-size: 14px;
+  color: var(--text-soft);
+}
+
 .xlsx-preview-table {
   overflow: auto;
+  min-height: 0;
   border: 1px solid var(--line);
   border-radius: 8px;
 }
 
 .xlsx-preview-table table {
-  width: 100%;
-  border-collapse: collapse;
+  min-width: 100%;
+  width: max-content;
+  border-collapse: separate;
+  border-spacing: 0;
   background: var(--panel);
+}
+
+.xlsx-preview-table td,
+.xlsx-preview-table th {
+  max-width: min(340px, 64vw);
+  border-right: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  padding: 8px 10px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+}
+
+.xlsx-preview-table th {
+  position: sticky;
+  z-index: 1;
+  background: var(--panel-3);
+  color: var(--text-soft);
+  font-family: var(--font-mono);
+  font-size: 14px;
+}
+
+.xlsx-preview-table thead th {
+  top: 0;
+  z-index: 2;
+}
+
+.xlsx-preview-table th:first-child {
+  left: 0;
+}
+
+.xlsx-preview-table thead th:first-child {
+  z-index: 3;
+}
+
+.xlsx-preview-table td:not(:empty) {
+  min-width: 66px;
+}
+
+.xlsx-preview-table tbody tr:hover {
+  background: var(--gold-soft);
 }
 
 /* ── Create Project Form ──────────────────────── */
@@ -3998,15 +4099,6 @@ p {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-}
-
-.xlsx-preview-table td {
-  min-width: 110px;
-  border: 1px solid var(--line);
-  color: var(--text-soft);
-  padding: 7px 9px;
-  font-family: var(--font-mono);
-  font-size: 11px;
 }
 
 @media (max-width: 1180px) {

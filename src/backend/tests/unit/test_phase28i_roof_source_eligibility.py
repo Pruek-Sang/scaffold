@@ -507,6 +507,52 @@ def test_scorecard_rejects_missing_frozen_roof_disclosure(member_package, layout
     assert after["local_verdict"] == "FAIL"
 
 
+def test_draft_roof_review_is_plane_bound_and_never_grants_approval():
+    from app.services.generators.drawing_sheet_scorecard import _check_frozen_roof_disclosures
+    from app.services.generators.dxf_section_elevation_views import _draw_roof_source_gaps
+    from app.services.generators.roof_drainage_model import plane_roof_gap_assessment
+    from app.services.generators.roof_sheet_review import roof_sheet_review
+    from tests.unit.civil.test_civil_v2_benchmarks import _asymmetric_one_storey_gable_with_canopy
+
+    geometry = _asymmetric_one_storey_gable_with_canopy()
+    planes = geometry["ancillary_geometry"]["roof_planes"]
+    document = ezdxf.new()
+    document.layers.new("A-ANNO")
+    document.appids.new("SCAFFOLD")
+    source = {}
+    for plane in planes:
+        plane["label"] = plane.pop("plane_label")
+        props = plane["properties"]
+        solved = props["solved_geometry"]
+        plane["vertices"] = [point[:2] for point in solved["boundary_mm"]]
+        props["gaps"] = ["ROOF_STRUCTURE_NEEDS_ENGINEER_INPUT", "ROOF_DRAINAGE_NEEDS_ENGINEER_INPUT"]
+        codes, hydraulics = plane_roof_gap_assessment(plane, props["gaps"], None)
+        assert set(codes) == set(props["gaps"])
+        review = roof_sheet_review(plane, hydraulics)
+        assert review["status"] == "PRELIMINARY" and review["construction_release"] is False
+        assert review["member_checks_passed"] == review["member_checks"] > 0
+        source[plane["id"]] = {**solved, "_draft_review": review, "_elevation_gaps": codes}
+        assert _draw_roof_source_gaps(
+            document.modelspace(), plane, solved, layout_name="SECTION-A-A",
+            marker="SECTION_ROOF_SOURCE_GAP", offset_x=0., offset_y=0., audit_tag="test=bound",
+        ) == 2
+    rows = list(document.modelspace())
+    assert {row.dxf.text.split(" / ")[0] for row in rows} == {"R1", "R2-CARPORT"}
+    assert all("source_status=needs_engineer_input" in tags(row) for row in rows)
+
+    def failures():
+        return _check_frozen_roof_disclosures(
+            document, rows, source, "SECTION-A-A", roof_plan=False, section=True)
+
+    assert not failures()
+    swapped = source[planes[1]["id"]]["_draft_review"]["draft_sha256"]
+    rows[0].set_xdata("SCAFFOLD", [(1000, f"draft_sha256={swapped}" if value.startswith("draft_sha256=")
+                                  else value) for value in tags(rows[0])])
+    assert len(failures()) == 1
+    rows[1].dxf.text = "APPROVED"
+    assert len(failures()) == 2
+
+
 def test_saved_roof_member_package_resolves_member_source_and_preserves_gap(member_package):
     manifest, bundle, plane = member_package
     _, score, criterion = roof_score(manifest, bundle)

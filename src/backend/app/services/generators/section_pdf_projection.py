@@ -328,6 +328,11 @@ def draw_canonical_section_pdf(
                 continue
             raw = str(row.dxf.text)
             if "SECTION_ROOF_SOURCE_GAP" in _tags(row):
+                # Keep the A6 disclosure and translation tied to the source code,
+                # independent of the more compact plane-specific CAD wording.
+                if any(tag.startswith("draft_sha256=") for tag in _tags(row)):
+                    code, = (tag.split("=", 1)[1] for tag in _tags(row) if tag.startswith("gap_code="))
+                    raw = code.replace("_", " ")
                 label = fascia_budget_note(source, raw) or humanize_warning(raw, exact=True)
                 if label != raw:
                     source_notes_list.append(label)

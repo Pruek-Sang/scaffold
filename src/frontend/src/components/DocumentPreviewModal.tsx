@@ -14,7 +14,6 @@ export interface PreviewState {
   objectUrl?: string;
   state: "loading" | "ready" | "error";
   textPreview?: string;
-  xlsxPreview?: string[][];
   dxfZipPreview?: DxfZipPreview;
   dxfZipPreviewError?: string;
 }
@@ -83,6 +82,7 @@ interface DocumentPreviewModalProps {
 }
 
 const PdfPreviewCanvas = lazy(() => import("./PdfPreviewCanvas"));
+const XlsxPreview = lazy(() => import("./XlsxPreview"));
 
 export const DocumentPreviewModal: FC<DocumentPreviewModalProps> = ({
   onClose,
@@ -141,13 +141,6 @@ export const DocumentPreviewModal: FC<DocumentPreviewModalProps> = ({
             nextPreview.dxfZipPreviewError =
               error instanceof Error ? error.message : String(error);
           }
-        }
-
-        if (document.format === "XLSX") {
-          nextPreview.xlsxPreview = await readXlsxPreview(
-            download.blob,
-            document.code,
-          );
         }
 
         objectUrl = URL.createObjectURL(download.blob);
@@ -267,29 +260,15 @@ function PreviewContent({ preview }: { preview: PreviewState }) {
     );
   }
 
-  if (preview.document.format === "XLSX") {
-    if (!preview.xlsxPreview?.length) {
-      return (
-        <div className="documents-preview-state">
-          XLSX file downloaded, but the browser could not extract a sheet
-          preview.
-        </div>
-      );
-    }
+  if (preview.document.format === "XLSX" && preview.download) {
     return (
-      <div className="xlsx-preview-table">
-        <table>
-          <tbody>
-            {preview.xlsxPreview.map((row, rowIndex) => (
-              <tr key={rowIndex}>
-                {row.map((cell, cellIndex) => (
-                  <td key={`${rowIndex}-${cellIndex}`}>{cell}</td>
-                ))}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      <Suspense fallback={<div role="status">กำลังเปิดสมุดงาน…</div>}>
+        <XlsxPreview
+          key={preview.document.export?.id}
+          blob={preview.download.blob}
+          code={preview.document.code}
+        />
+      </Suspense>
     );
   }
 
@@ -504,27 +483,6 @@ function PreviewContent({ preview }: { preview: PreviewState }) {
       Preview is available as a download for this file type.
     </div>
   );
-}
-
-async function readXlsxPreview(blob: Blob, code: string): Promise<string[][]> {
-  try {
-    const { default: readXlsxFile, readSheetNames } =
-      await import("read-excel-file");
-    const marketSheet = "แบบ ปร.4";
-    const sheet =
-      code.startsWith("BOQ-") &&
-      (await readSheetNames(blob)).includes(marketSheet)
-        ? marketSheet
-        : 1;
-    const rows = await readXlsxFile(blob, { sheet });
-    return rows
-      .slice(0, 30)
-      .map((row) =>
-        row.slice(0, 12).map((cell) => (cell === null ? "" : String(cell))),
-      );
-  } catch {
-    return [];
-  }
 }
 
 export async function readDxfZipPreview(

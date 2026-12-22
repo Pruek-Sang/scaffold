@@ -38,6 +38,7 @@ from app.services.generators.roof_drainage_model import (
     validate_roof_drainage_hydraulics,
     validate_roof_drainage_layout,
 )
+from app.services.generators.roof_sheet_review import review_text, roof_sheet_review
 from app.services.generators.roof_structure_model import (
     ROOF_MEMBER_AXIS,
     SOURCE_PATH as ROOF_STRUCTURE_SOURCE_PATH,
@@ -322,9 +323,25 @@ def _score_sheet(
     roof_evidence: dict[str, Any] = {}
     if model_kind == "roof_plan":
         roof_failures, roof_evidence = _check_roof_edge_inventory(document, entities, roof_source, layout_name)
-    if roof_source is not None and model_kind in {"roof_plan", "building_elevation"}:
-        roof_failures.extend(_check_frozen_roof_disclosures(document, entities, roof_source, layout_name,
-                                                         roof_plan=model_kind == "roof_plan"))
+    draft_reviews = []
+    if roof_source is not None and model_kind in {"roof_plan", "building_elevation", "building_section"}:
+        section = model_kind == "building_section"
+        view_source = roof_source
+        if section:
+            # A cut can miss a canopy. Use both the frozen view references and the actual
+            # profiles so deleting a disclosure or a profile cannot qualify a draft cut.
+            profiles = {value.split("=", 1)[1] for tags in entity_values
+                        if _marker(tags) == "SECTION_ROOF_PROFILE"
+                        for value in tags if value.startswith("roof_plane_id=")}
+            view_source = {pid: row for pid, row in roof_source.items()
+                           if row.get("_draft_review") and (pid in profiles or pid in source_refs)}
+            for pid in view_source:
+                if pid not in profiles or pid not in source_refs:
+                    roof_failures.append(f"roof_section_source_binding:{pid}")
+        if view_source:
+            roof_failures.extend(_check_frozen_roof_disclosures(
+                document, entities, view_source, layout_name, roof_plan=model_kind == "roof_plan", section=section))
+            draft_reviews = [row["_draft_review"] for row in view_source.values() if row.get("_draft_review")]
     for name, required_markers in engineering_contract:
         marker_pass = required_markers <= markers
         evidence: dict[str, Any] = {"required_markers": sorted(required_markers),
@@ -488,6 +505,7 @@ def _score_sheet(
         "category_scores": category_scores,
         "criteria": criteria,
         "marker_counts": marker_counts,
+        **({"roof_draft_reviews": draft_reviews} if draft_reviews else {}),
         "hard_failures": hard_failures,
         "local_verdict": "PASS" if local_pass else "FAIL",
     }
@@ -650,11 +668,8 @@ def _read_roof_edge_source(
             if frame_report is not None and props.get("frame_analysis_report") != frame_report:
                 raise ValueError(f"ROOF_FRAME_ANALYSIS:{identity}: missing source-bound saved frame report")
             hydraulics = validate_roof_drainage_hydraulics(plane, layout)
-            from app.services.calculators.roof_draft_design import read_draft_design
-
-            # Validate drafting inputs independently. They grant no engineering waiver.
-            read_draft_design(plane)
             source[identity] = {**solved, "gaps": effective_roof_gap_codes((*solved["gaps"], *gaps), hydraulics, frame_report),
+                                "_draft_review": roof_sheet_review(plane, hydraulics),
                                 "_drainage_layout": layout,
                                 "_hydraulics": hydraulics,
                                 "_structure_layout": structure,
@@ -675,7 +690,7 @@ _ROOF_PLAN_DISCLOSURES = {
 
 def _check_frozen_roof_disclosures(
     document: ezdxf.document.Drawing, entities: list[Any], source: dict[str, dict[str, Any]],
-    layout: str, *, roof_plan: bool,
+    layout: str, *, roof_plan: bool, section: bool = False,
 ) -> list[str]:
     """A missing warning is not evidence that a frozen gap was resolved."""
     viewports = ([] if layout not in document.layout_names() else
@@ -684,6 +699,7 @@ def _check_frozen_roof_disclosures(
     frozen = {name.casefold() for v in viewports for name in v.frozen_layers}
     notes: dict[tuple[str, str], list[tuple[Any, dict[str, str]]]] = {}
     marker_codes = {marker: code for code, (marker, _) in _ROOF_PLAN_DISCLOSURES.items()}
+    view_marker = "SECTION_ROOF_SOURCE_GAP" if section else "ELEVATION_ROOF_SOURCE_GAP"
     for entity in entities:
         tags = _xdata_values(entity)
         marker = _marker(tags)
@@ -692,7 +708,7 @@ def _check_frozen_roof_disclosures(
         if len(attributes) != len(pairs):
             continue
         code = (marker_codes.get(marker or "") if roof_plan else
-                attributes.get("gap_code") if marker == "ELEVATION_ROOF_SOURCE_GAP" else None)
+                attributes.get("gap_code") if marker == view_marker else None)
         owner = attributes.get("roof_plane_id")
         if owner is not None and code is not None:
             notes.setdefault((owner, code), []).append((entity, attributes))
@@ -702,13 +718,18 @@ def _check_frozen_roof_disclosures(
         expected = ([(code, _ROOF_PLAN_DISCLOSURES[code][1]) for code in plane["gaps"]
                      if code in _ROOF_PLAN_DISCLOSURES] if roof_plan else
                     [(code, code.replace("_", " ")) for code in plane["_elevation_gaps"]])
-        for code, text in expected:
+        review = plane.get("_draft_review")
+        for code, fallback in expected:
+            text = review_text(review, code, fallback)
             supplied = notes.get((identity, code), [])
             if len(supplied) == 1:
                 entity, attrs = supplied[0]
                 layer = document.layers.get(entity.dxf.layer) if entity.dxf.layer in document.layers else None
                 if (entity.dxftype() == "TEXT" and str(entity.dxf.text) == text
                         and attrs.get("geometry_sha256") == plane["geometry_sha256"]
+                        and (not review or (attrs.get("draft_sha256") == review["draft_sha256"]
+                                            and attrs.get("gap_code") == code
+                                            and (roof_plan or attrs.get("source_status") == "needs_engineer_input")))
                         and not entity.dxf.get("invisible", 0)
                         and layer is not None and layer.dxf.plot and not layer.is_off() and not layer.is_frozen()
                         and str(entity.dxf.layer).casefold() not in frozen):

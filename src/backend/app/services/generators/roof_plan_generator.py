@@ -1376,23 +1376,37 @@ class RoofPlanGenerator(BaseGenerator):
 
         top, bottom = page_h - 34 * mm, 34 * mm
         capacity = math.floor((top - bottom) / note_leading) + 1
-        start = first_page_count
-        while start < len(note_lines):
-            stop = page_end(start, capacity)
-            if stop == start:
-                stop = min(start + capacity, len(note_lines))
+        # Keep the sheet count, then distribute complete note groups across
+        # adjacent sheets so the last few notes do not get stranded.
+        cuts = [first_page_count]
+        while cuts[-1] < len(note_lines):
+            stop = page_end(cuts[-1], capacity)
+            cuts.append(stop if stop > cuts[-1] else min(cuts[-1] + capacity, len(note_lines)))
+        for index in range(len(cuts) - 2, 0, -1):
+            left, right = cuts[index - 1], cuts[index + 1]
+            choices = [point for point in breakpoints
+                       if left < point < right and max(point - left, right - point) <= capacity]
+            if choices:
+                cuts[index] = min(choices, key=lambda point: (abs(2 * point - left - right), -point))
+
+        for start, stop in zip(cuts, cuts[1:]):
+            lines = note_lines[start:stop]
+            leading = min(7.6 * mm, (top - bottom) / max(1, len(lines) - 1))
+            widest = max(1.0, max(map(width, lines)))
+            body_size = min(14.0, note_size * leading / note_leading,
+                            note_size * (page_w - 24 * mm) / widest)
             c.showPage()
             self._draw_sheet_background(c, page_size)
             c.setFillColor(INK_PRIMARY)
             c.setFont(_font(bold=True), typo.section_heading)
             c.drawString(12 * mm, page_h - 18 * mm, "A7 ROOF SOURCE NOTES - CONTINUATION")
+            c.setFont(_font(), max(note_size, body_size))
+            for index, line in enumerate(lines):
+                c.drawString(12 * mm, top - index * leading, line.replace("\N{NO-BREAK SPACE}", " "))
             c.setFont(_font(), note_size)
-            for index, line in enumerate(note_lines[start:stop]):
-                c.drawString(12 * mm, top - index * note_leading, line.replace("\N{NO-BREAK SPACE}", " "))
             c.drawString(12 * mm, 22 * mm,
                          f"A7 NOTE SHEET {c.getPageNumber()} / NTS / SPEC V{input_data.spec_version} / NOT FOR CONSTRUCTION")
             c.drawString(12 * mm, 16 * mm, f"{short_audit_ref(audit_tag)} / SOURCE: {source_status}")
-            start = stop
 
         if rain_groups:
             column = 2
