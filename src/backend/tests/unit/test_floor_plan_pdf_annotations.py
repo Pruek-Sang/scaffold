@@ -118,7 +118,7 @@ async def test_muji_room_dimensions_clear_wall_faces_badges_and_captions():
     floor = _floor(1, canonical_muji_spans(10.35, 10.35, 3.3, 5.8), muji=True)
     source = _source([floor])
     source.dxf_composition.section_lines.extend([
-        DXFSectionLineInput("B-B", 5175, -1000, 5175, 11350, "west"),
+        DXFSectionLineInput("B-B", 5175, -1000, 5175, 11150, "west"),
         DXFSectionLineInput("A-A", -1000, 5175, 11350, 5175, "south"),
     ])
     result = await FloorPlanPDFGenerator().generate(source)
@@ -136,7 +136,7 @@ async def test_muji_room_dimensions_clear_wall_faces_badges_and_captions():
         cuts = [
             LineString((tuple(item[1]), tuple(item[2])))
             for path in paths if path.get("width") == pytest.approx(0.65)
-            and "6" in (path.get("dashes") or "")
+            # Include solid leaders from shifted cut badges as well as dashed strokes.
             for item in path["items"] if item[0] == "l"
         ]
         assert any(abs(line.bounds[2] - line.bounds[0]) > 1 for line in cuts)

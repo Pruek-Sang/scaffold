@@ -191,6 +191,20 @@ for (const [hand, choice] of [["left", "ใช้ผังทดลอง จอ
     const third = await swap(page, projectId, await openCanvas(page, projectId));
     expect(plan(third)).toEqual(before);
     await shot("V3");
+    if (hand === "left") {
+      const logout = page.waitForResponse(r => r.url().endsWith("/auth/logout") && r.request().method() === "POST");
+      await page.getByRole("button", { name: "ออกจากระบบ", exact: true }).click();
+      expect((await logout).ok()).toBe(true);
+      await expect(page).toHaveURL(/\/login$/);
+      const refreshes: string[] = [];
+      page.on("request", r => {
+        if (r.url().endsWith("/auth/refresh") && r.method() === "POST") refreshes.push(r.method());
+      });
+      await page.goto("/projects/" + projectId + "/brief", { waitUntil: "networkidle" });
+      await expect(page).toHaveURL(/\/login$/);
+      await expect(page.getByTestId("brief-input")).toHaveCount(0);
+      expect(refreshes).toHaveLength(0);
+    }
     await writeFile(info.outputPath(`${hand}-journey.json`), JSON.stringify({
       source: process.env.GITHUB_SHA, workflow: process.env.GITHUB_RUN_ID, attempt: process.env.GITHUB_RUN_ATTEMPT,
       hand, project: projectId, runs: [first, second, third].map(v => [v.spec_version, v.run_id]),

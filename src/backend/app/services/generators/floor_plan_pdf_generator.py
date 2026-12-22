@@ -1154,6 +1154,18 @@ class FloorPlanPDFGenerator(BaseGenerator):
             return
         c.saveState()
         font_b = _pdf_font_name(bold=True)
+
+        def draw_visible_cut(start: tuple[float, float], end: tuple[float, float]) -> None:
+            # Keep the actual cut endpoints. Break only the printed stroke
+            # where it would cross an overall dimension or a room caption.
+            stroke: BaseGeometry = LineString((start, end))
+            for obstacle in dimensions:
+                if stroke.intersects(obstacle):
+                    stroke = stroke.difference(obstacle)
+            for segment in getattr(stroke, "geoms", (stroke,)):
+                if segment.geom_type == "LineString" and not segment.is_empty:
+                    c.line(*segment.coords[0], *segment.coords[-1])
+
         for sec in comp.section_lines:
             sid = str(getattr(sec, "section_id", None) or (sec.get("section_id") if isinstance(sec, dict) else "A"))
             sx = getattr(sec, "start_x_mm", None) if not isinstance(sec, dict) else sec.get("start_x_mm")
@@ -1193,15 +1205,7 @@ class FloorPlanPDFGenerator(BaseGenerator):
             c.setStrokeColor(ACCENT_NAVY)
             c.setLineWidth(0.65)
             c.setDash([6.0, 2.5, 1.5, 2.5])
-            # Keep the actual cut endpoints. Break only the printed stroke
-            # where it would cross an overall dimension or a room caption.
-            stroke: BaseGeometry = LineString(((x0, y0), (x1, y1)))
-            for obstacle in dimensions:
-                if stroke.intersects(obstacle):
-                    stroke = stroke.difference(obstacle)
-            for segment in getattr(stroke, "geoms", (stroke,)):
-                if segment.geom_type == "LineString" and not segment.is_empty:
-                    c.line(*segment.coords[0], *segment.coords[-1])
+            draw_visible_cut((x0, y0), (x1, y1))
             c.setDash()
             tag = sid.split("-")[0][:2].upper()
             for (mx, my), (other_x, other_y) in (((x0, y0), (x1, y1)), ((x1, y1), (x0, y0))):
@@ -1225,7 +1229,7 @@ class FloorPlanPDFGenerator(BaseGenerator):
                             break
                     c.setStrokeColor(ACCENT_NAVY)
                     if (mx, my) != original:
-                        c.line(*original, mx, my)
+                        draw_visible_cut(original, (mx, my))
                 if label_obstacles is not None:
                     label_obstacles.append(badge)
                 c.setFillColor(ACCENT_NAVY)
