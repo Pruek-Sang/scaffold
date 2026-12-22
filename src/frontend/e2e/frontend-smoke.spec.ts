@@ -489,11 +489,68 @@ test.describe("SCAFFOLD frontend smoke", () => {
     expect(runs).toEqual([]);
   });
 
+  test("desktop navigation closes on Escape, outside click and selection without blocking Brief", async ({ page }) => {
+    await mockScaffoldApi(page);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/projects/" + projectId + "/brief");
+    const menu = page.locator(".navigation-toggle");
+    const sidebar = page.getByRole("complementary", { name: "Project pages" });
+    const cards = page.getByRole("button", { name: "ปรับแบบด้วยการ์ด" });
+    await page.mouse.move(2, 210);
+    await expect(sidebar).toBeHidden();
+    await menu.click();
+    await expect(sidebar).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(menu).toBeFocused();
+    await expect(sidebar).toBeHidden();
+    await menu.click();
+    await page.locator(".global-search input").click();
+    await expect(sidebar).toBeHidden();
+    await menu.click();
+    await sidebar.getByRole("link", { name: "Brief Mode" }).click();
+    await expect(sidebar).toBeHidden();
+    await cards.click();
+    await expect(page.getByRole("dialog").getByLabel("ข้อความอิสระ")).toBeVisible();
+  });
+
+  for (const width of [768, 390]) {
+    test("inline menu leaves Brief usable at " + width, async ({ page }) => {
+      await mockScaffoldApi(page);
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto("/projects/" + projectId + "/brief");
+      await expect(page.locator(".navigation-toggle")).toBeHidden();
+      await expect(page.getByRole("complementary", { name: "Project pages" })).toBeVisible();
+      await page.getByRole("button", { name: "ปรับแบบด้วยการ์ด" }).click();
+      await expect(page.getByRole("dialog").getByLabel("ข้อความอิสระ")).toBeVisible();
+    });
+  }
+
+  test("logout then revisit does not refresh a deleted cookie", async ({ page }) => {
+    const calls = await mockScaffoldApi(page);
+    await page.route("**/api/v1/auth/logout", route => fulfillJson(route, { message: "ok" }));
+    await page.goto("/projects/" + projectId + "/brief");
+    await page.getByRole("button", { name: "ออกจากระบบ" }).click();
+    await expect(page).toHaveURL(/\/login$/);
+    await page.goto("/projects/" + projectId + "/brief");
+    await expect(page).toHaveURL(/\/login$/);
+    expect(calls.filter(call => call.endsWith("/auth/refresh"))).toHaveLength(1);
+  });
+
+  test("a real refresh quota error stays distinct from an expired session", async ({ page }) => {
+    await mockScaffoldApi(page);
+    await page.route("**/api/v1/auth/refresh", route => fulfillJson(route, { detail: "rate limited" }, 429));
+    await page.goto("/projects/" + projectId + "/brief");
+    await expect(page.getByRole("alert")).toContainText("ตรวจสอบเซสชันบ่อยเกินไป");
+    await expect(page).toHaveURL(/\/brief$/);
+  });
+
   test("gallery Back restores the exact workspace URL after a theme switch", async ({ page }) => {
     const calls = await mockScaffoldApi(page);
     await page.goto("/catalog?theme=day&q=cement#materials");
     const origin = page.url();
-    await page.getByRole("button", { name: "Open project navigation" }).focus();
+    const menu = page.getByRole("button", { name: "Open project navigation" });
+    await menu.focus();
+    await menu.press("Enter");
     await page.getByRole("link", { name: "คลังแบบบ้าน" }).click();
     await page.getByRole("button", { name: "Night CAD" }).click();
     await expect(page.locator(".house-gallery")).toHaveAttribute("data-theme", "night");
@@ -885,6 +942,8 @@ test.describe("SCAFFOLD frontend smoke", () => {
     await expect(page.getByTestId("canvas-workbench")).toBeVisible();
     const documents = page.locator('a.nav-item[href*="/documents"]');
     await expect(documents).toHaveAttribute("href", root + "/documents?run_id=history-01");
+    await page.getByRole("button", { name: "Open project navigation" }).press("Enter");
+    await expect(documents).toBeVisible();
     await documents.focus();
     await documents.press("Enter");
     await expect(page.locator('[data-design-run-id="history-01"]')).toBeVisible();

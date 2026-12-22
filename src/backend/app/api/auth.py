@@ -20,7 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth.dependencies import get_current_user
 from app.core.config import settings
 from app.core.database import get_db
-from app.middleware.rate_limit import limiter
+from app.middleware.rate_limit import client_ip, limiter
 from app.models.admin import User
 from app.schemas.auth import (
     LoginRequest,
@@ -58,20 +58,6 @@ async def _get_redis() -> Any:
             max_connections=4,
         )
     return _redis_pool
-
-
-# ── Helpers ─────────────────────────────────────────────────────────
-
-
-def _extract_client_ip(request: Request) -> str:
-    """Extract client IP from request, respecting X-Forwarded-For."""
-    forwarded = request.headers.get("X-Forwarded-For")
-    if forwarded:
-        return forwarded.split(",")[0].strip()
-    client = request.client
-    if client is not None:
-        return client.host
-    return "unknown"
 
 
 # ── Per-Email Failed Login Throttle (Redis-backed) ─────────────────
@@ -235,7 +221,7 @@ async def login(
     if throttle_response is not None:
         return throttle_response
 
-    ip_address = _extract_client_ip(request)
+    ip_address = client_ip(request)
     user_agent = request.headers.get("User-Agent", "")
 
     service = AuthService(db)
@@ -286,7 +272,7 @@ async def refresh(
         from app.auth.constants import E401004
         raise_unauthorized(E401004, "Refresh token missing")
 
-    ip_address = _extract_client_ip(request)
+    ip_address = client_ip(request)
     user_agent = request.headers.get("User-Agent", "")
 
     service = AuthService(db)

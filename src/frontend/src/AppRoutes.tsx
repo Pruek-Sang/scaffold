@@ -12,6 +12,8 @@ import {
   useNavigate,
 } from "react-router-dom";
 import {
+  ApiError,
+  explicitlySignedOut,
   fetchCurrentUser,
   loginUser,
   refreshSession,
@@ -87,8 +89,13 @@ function RequireAuth() {
   const setUser = useAuthStore((state) => state.setUser);
   const clearAuth = useAuthStore((state) => state.clearAuth);
 
+  const signedOut = !accessToken && explicitlySignedOut();
   const refreshQuery = useQuery({
-    enabled: !accessToken,
+    enabled: !accessToken && !signedOut,
+    gcTime: 0,
+    staleTime: 0,
+    refetchOnReconnect: false,
+    refetchOnWindowFocus: false,
     queryFn: refreshSession,
     queryKey: ["auth", "refresh"],
     retry: false,
@@ -100,10 +107,10 @@ function RequireAuth() {
   });
 
   useEffect(() => {
-    if (refreshQuery.data?.access_token) {
+    if (!signedOut && !accessToken && refreshQuery.data?.access_token) {
       setAccessToken(refreshQuery.data.access_token);
     }
-  }, [refreshQuery.data, setAccessToken]);
+  }, [accessToken, refreshQuery.data, setAccessToken, signedOut]);
 
   useEffect(() => {
     if (meQuery.data) {
@@ -117,11 +124,27 @@ function RequireAuth() {
     }
   }, [clearAuth, meQuery.isError]);
 
+  if (signedOut) return <Navigate to="/login" replace />;
+
   if (!accessToken && refreshQuery.isPending) {
     return <FullPageStatus label="กำลังตรวจ session" />;
   }
 
   if (!accessToken && refreshQuery.isError) {
+    if (
+      refreshQuery.error instanceof ApiError &&
+      refreshQuery.error.status === 429
+    ) {
+      return (
+        <main className="auth-shell">
+          <section className="auth-card" role="alert">
+            <h1>ตรวจสอบเซสชันบ่อยเกินไป</h1>
+            <p>กรุณารอสักครู่ก่อนโหลดหน้านี้ใหม่ หรือเข้าสู่ระบบอีกครั้ง</p>
+            <Link to="/login">เข้าสู่ระบบ</Link>
+          </section>
+        </main>
+      );
+    }
     return <Navigate to="/login" replace />;
   }
 

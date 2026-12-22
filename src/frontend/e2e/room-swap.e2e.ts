@@ -87,7 +87,12 @@ for (const [hand, choice] of [["left", "ใช้ผังทดลอง จอ
     await page.waitForURL(/\/projects\/[0-9a-f-]+\/brief$/);
     const projectId = new URL(page.url()).pathname.split("/")[2]!;
 
-    await page.goto("/houses");
+    await page.reload();
+    await expect(page.getByTestId("brief-input")).toBeVisible();
+    await expect(page).toHaveURL(new RegExp("/projects/" + projectId + "/brief$"));
+    await page.getByRole("button", { name: "Open project navigation" }).click();
+    await page.getByRole("link", { name: "คลังแบบบ้าน", exact: true }).click();
+    await page.waitForURL("**/houses");
     await page.locator('[data-house="SC-1F-MUJI"]').getByRole("button", { name: /เลือกภาพนี้สำหรับ Brief/ }).click();
     await page.getByTestId(`project-picker-item-${projectId}`).getByRole("button").first().click();
     await page.waitForURL(`**/projects/${projectId}/brief`);
