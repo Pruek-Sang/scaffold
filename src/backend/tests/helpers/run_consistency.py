@@ -598,11 +598,24 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                 assert axis_label in printed, axis_label
                 spans = [s for block in plan[page].get_text("dict")["blocks"]
                          for line in block.get("lines", []) for s in line["spans"]]
+                # The bottom register has three columns. Legend rows can share a
+                # baseline with WSFU without being part of the summary table.
+                heading, = [s for s in spans if "(System Summary)" in s["text"]]
+                right = min((s["origin"][0] for s in spans
+                             if "(Route Schedule)" in s["text"] and s["origin"][0] > heading["origin"][0] + 1),
+                            default=plan[page].rect.width)
+                value_x = None
                 for word in ("Fixtures", "DFU", "WSFU", "Segments", "Classes", "Status"):
                     label, = [s for s in spans if f"({word})" in s["text"]]
-                    candidates = [s for s in spans if s["origin"][0] > label["origin"][0]
+                    assert abs(label["origin"][0] - heading["origin"][0]) < .1
+                    candidates = [s for s in spans if label["origin"][0] < s["origin"][0] < right
                                   and abs(s["origin"][1] - label["origin"][1]) < .1]
+                    assert len(candidates) == 1, (word, candidates)
                     value, = candidates
+                    assert value["bbox"][2] <= right and value["text"].strip(), (word, value)
+                    if value_x is None:
+                        value_x = value["origin"][0]
+                    assert abs(value["origin"][0] - value_x) < .1, (word, value)
                     assert value["bbox"][0] - label["bbox"][2] >= 4, (word, label, value)
                     if word == "Segments":
                         visible = sum(
