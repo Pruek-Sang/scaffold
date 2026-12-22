@@ -265,6 +265,9 @@ def offline_worker(action: str, report: Path, part: int | None = None) -> int:
     else:
         files = suites[action]
     plugins = [SuiteProgress(report)]
+    if action == "fast" and os.environ.get("CI_POSTGRES_VETH"):
+        from db_transfer import TransferMeter
+        plugins.append(TransferMeter(os.environ["CI_POSTGRES_VETH"], report))
     if part is not None:
         from full_matrix import Execution
 
