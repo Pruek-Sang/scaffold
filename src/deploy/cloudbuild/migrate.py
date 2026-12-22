@@ -110,17 +110,53 @@ async def prepare_live_test_data() -> None:
     print(f"Reset CI AI quota rows: {reset_rows}", flush=True)
 
 
+async def seed_agy_reference_data() -> None:
+    from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
+    from src.database.seeds.seed_roles import seed_roles
+    from src.database.seeds.seed_standard_profiles import seed_standard_profiles
+    from src.database.seeds.seed_catalog_price_v2 import seed_catalog_price
+    from src.database.seeds.seed_geometry_type_catalog import seed_geometry_type_catalog
+
+    engine = create_async_engine(
+        make_url(os.environ["DATABASE_URL"]).set(drivername="postgresql+asyncpg"),
+        connect_args={"ssl": os.environ.get("PGSSLMODE", "require") != "disable"},
+    )
+    try:
+        async with AsyncSession(engine) as session:
+            await seed_roles(session)
+            await seed_standard_profiles(session)
+            await seed_catalog_price(session)
+            await seed_geometry_type_catalog(session)
+    finally:
+        await engine.dispose()
+
+
 def main() -> None:
     os.chdir(Path(__file__).resolve().parent / "src/database/migrations")
     config = Config("alembic.ini")
     scripts = ScriptDirectory.from_config(config)
     head = scripts.get_current_head()
     url = make_url(os.environ["DATABASE_URL"]).set(drivername="postgresql+psycopg2")
+    agy = os.environ.get("SCAFFOLD_AGY_BOOTSTRAP") == "true"
+    if agy != (url.database == "scaffold_agy_test"):
+        raise RuntimeError("Database target and bootstrap flag disagree")
     engine = create_engine(url, pool_pre_ping=True)
     with engine.connect() as db:
         if not db.scalar(text("select pg_try_advisory_lock(19650, 3201)")):
             raise RuntimeError("Concurrent migration")
         before = MigrationContext.configure(db).get_current_revision()
+        if agy and not before:
+            if db.scalar(text("""
+                select exists (
+                    select from pg_namespace where nspname in ('admin','bim')
+                ) or exists (
+                    select from pg_tables where schemaname = 'public'
+                )
+            """)):
+                raise RuntimeError("Refusing to initialize nonempty database")
+            db.commit()
+            command.upgrade(config, "head")
+            before = MigrationContext.configure(db).get_current_revision()
         if not head or not before or not scripts.get_revision(before):
             raise RuntimeError("Unknown database baseline")
         print(f"Alembic baseline={before} target={head}", flush=True)
@@ -137,6 +173,8 @@ def main() -> None:
         """)):
             raise RuntimeError("Export index verification failed")
         db.commit()
+        if agy:
+            asyncio.run(seed_agy_reference_data())
         asyncio.run(ensure_draft())
         if os.environ.get("SCAFFOLD_PREPARE_LIVE_TEST", "false").lower() == "true":
             asyncio.run(prepare_live_test_data())

@@ -304,3 +304,32 @@ def test_circleci_release_gate_requires_exact_main_sha_and_zero_receipts(
     monkeypatch.setenv("CIRCLE_BRANCH", "feature/test")
     with pytest.raises(RuntimeError, match="main branch"):
         r.gate(SHA, "5fdec17b-bcf9-49f4-ae68-39bd6e44521e")
+
+
+def test_agy_requires_deploy_and_rejects_mixed_bindings(monkeypatch):
+    monkeypatch.setenv("AGY_TEST", "true")
+    monkeypatch.setenv("RELEASE_PROVIDER", "github-actions")
+    monkeypatch.setenv("RELEASE_MODE", "live")
+    monkeypatch.setenv("DEPLOY_PRODUCTION", "false")
+    with pytest.raises(RuntimeError):
+        r.agy_test()
+    monkeypatch.setenv("RELEASE_MODE", "deploy")
+    monkeypatch.setenv("DEPLOY_PRODUCTION", "true")
+    target = {"DATABASE_URL": "scaffold-agy-database-url:1", "SECRET_KEY": "scaffold-agy-secret-key:1"}
+    assert r.bindings(r.GATEWAY) == r.bindings(r.RAG) == target
+
+    def container(mapping):
+        return {"env": [
+            {"name": k, "valueFrom": {"secretKeyRef": {"name": v.split(":")[0], "key": v.split(":")[1]}}}
+            for k, v in mapping.items()
+        ]}
+
+    r.verify_bindings(r.GATEWAY, container(target))
+    for key, bad in (("DATABASE_URL", "scaffold-database-url:1"), ("SECRET_KEY", "scaffold-secret-key:1"),
+                     ("REDIS_URL", "scaffold-redis-url:latest")):
+        with pytest.raises(RuntimeError):
+            r.verify_bindings(r.GATEWAY, container({**target, key: bad}))
+    monkeypatch.setenv("AGY_TEST", "false")
+    with pytest.raises(RuntimeError):
+        r.verify_bindings(r.RAG, container(target))
+    assert r.bindings(r.GATEWAY)["DATABASE_URL"] == "scaffold-database-url:1"

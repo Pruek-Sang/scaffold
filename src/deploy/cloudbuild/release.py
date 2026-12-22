@@ -187,6 +187,8 @@ def migration_env() -> str:
     flag = "--set-env-vars=SCAFFOLD_PREPARE_LIVE_TEST=true"
     if os.environ.get("RELEASE_PROVIDER") != "github-actions":
         return flag
+    if agy_test():
+        flag += ",SCAFFOLD_AGY_BOOTSTRAP=true"
     import base64
 
     from argon2 import PasswordHasher
@@ -298,6 +300,39 @@ def verify_rag_exclusive_iam() -> None:
     print("Verified exclusive Gateway->RAG IAM invoker policy", flush=True)
 
 
+def agy_test() -> bool:
+    flag = os.environ.get("AGY_TEST", "false")
+    require(flag in ("true", "false"), "Invalid database target")
+    if flag == "true":
+        require(
+            os.environ.get("RELEASE_PROVIDER") == "github-actions"
+            and os.environ.get("RELEASE_MODE") == "deploy"
+            and os.environ.get("DEPLOY_PRODUCTION") == "true",
+            "AGY requires an explicit hosted deploy",
+        )
+    return flag == "true"
+
+
+def bindings(name: str) -> dict[str, str]:
+    if agy_test():
+        return {"DATABASE_URL": "scaffold-agy-database-url:1", "SECRET_KEY": "scaffold-agy-secret-key:1"}
+    result = {"DATABASE_URL": "scaffold-database-url:1", "SECRET_KEY": "scaffold-secret-key:1"}
+    if name == GATEWAY:
+        result["REDIS_URL"] = "scaffold-redis-url:latest"
+    return result
+
+
+def verify_bindings(name: str, container: dict) -> None:
+    actual = {}
+    for item in container["env"]:
+        key = item["name"]
+        if key in ("DATABASE_URL", "SECRET_KEY", "REDIS_URL"):
+            ref = item["valueFrom"]["secretKeyRef"]
+            require(key not in actual, "Duplicate secret binding")
+            actual[key] = f"{ref['name']}:{ref['key']}"
+    require(actual == bindings(name), "Unexpected database, session key or Redis binding")
+
+
 def migrate(gateway: dict, image: str, tag: str) -> None:
     spec = gateway["spec"]["template"]["spec"]
     account = spec["serviceAccountName"]
@@ -310,6 +345,10 @@ def migrate(gateway: dict, image: str, tag: str) -> None:
         for e in spec["containers"][0]["env"]
         if e["name"] == "DATABASE_URL"
     ]
+    if os.environ.get("RELEASE_PROVIDER") == "github-actions":
+        # The service template may still describe an unpromoted or rolled back revision.
+        secret, version = bindings(GATEWAY)["DATABASE_URL"].split(":")
+        binding = {"name": secret, "key": version}
     # Single reusable Cloud Run Job resource; secret resolves strictly inside Cloud Run.
     print(f"Deploying and executing migration job {MIGRATE} (tag={tag})", flush=True)
     cloud(
@@ -473,6 +512,8 @@ def verify_revision(name: str, revision: str, digest: str) -> None:
     )
     require(data["status"]["imageDigest"] == digest, f"Wrong digest: {revision}")
     container = data["spec"]["containers"][0]
+    if name in (GATEWAY, RAG) and os.environ.get("RELEASE_PROVIDER") == "github-actions":
+        verify_bindings(name, container)
     if name == GATEWAY:
         require(
             container["resources"]["limits"]["memory"] in {"1Gi", "1024Mi"},
@@ -493,6 +534,8 @@ def candidate(name: str, image: str, tag: str, previous: str) -> tuple[str, str]
             "--startup-probe=httpGet.path=/health,httpGet.port=8080,timeoutSeconds=5,"
             "periodSeconds=10,failureThreshold=20"
         ]
+    if name in (GATEWAY, RAG) and os.environ.get("RELEASE_PROVIDER") == "github-actions":
+        extra.append("--set-secrets=" + ",".join(f"{k}={v}" for k, v in bindings(name).items()))
     cloud(
         "run",
         "deploy",
@@ -592,7 +635,12 @@ def release(sha: str, build_id: str) -> None:
     require(urls[GATEWAY] == API, "API target differs from deployed service")
     print("Rollback baseline", json.dumps(old), flush=True)
     for name in ORDER:
-        probe(name, urls[name])
+        if name == GATEWAY and agy_test():
+            # The old database can be suspended. It is not the migration target.
+            # Require gateway liveness here and full database checks on the new revision.
+            require(json.loads(fetch(urls[name] + "/health"))["status"] == "alive", "Gateway offline")
+        else:
+            probe(name, urls[name])
     verify_rag_exclusive_iam()
     migrate(baseline[GATEWAY], refs[MIGRATE], tag)
     staged: list[str] = []
@@ -607,6 +655,9 @@ def release(sha: str, build_id: str) -> None:
         for name, (revision, url) in canaries.items():
             verify_revision(name, revision, refs[name])
             probe(name, url)
+            if name == WEB and os.environ.get("RELEASE_PROVIDER") == "github-actions":
+                marked = b"<title>[AGY TEST] SCAFFOLD" in fetch(url + "/")
+                require(marked == agy_test(), "Website and database target disagree")
         gate(sha, build_id)
         new = {name: item[0] for name, item in canaries.items()}
         save_state(
