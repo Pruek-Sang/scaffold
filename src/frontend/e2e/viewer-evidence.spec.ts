@@ -354,6 +354,29 @@ if (input && output) {
       }
       await study.selectOption("");
       await stableFrame(shots.sanitary);
+      const storey = dialog.getByRole("combobox", {
+        name: "ชั้นสำหรับตัดและแปลน",
+      });
+      const inset = dialog.getByTestId("bim-inset");
+      for (const floor of (scene as Scene).storeys) {
+        await storey.selectOption(floor.id);
+        const expected = (scene as Scene).layers.fixtures.filter(
+          (fixture) => fixture.floor_id === floor.id,
+        );
+        const tags = inset.locator("svg rect title");
+        await expect(tags).toHaveCount(expected.length);
+        const titles = await tags.allTextContents();
+        for (const fixture of expected) {
+          expect(fixture.tag).toBeTruthy();
+          expect(titles.some((text) => text.startsWith(fixture.tag!))).toBe(true);
+          if (fixture.clearances?.wet_zone_review) {
+            expect(titles.some((text) =>
+              text.startsWith(fixture.tag!) && text.includes("ทบทวนโซนเปียก"),
+            )).toBe(true);
+          }
+        }
+        await capturePlan("sanitary-floor-" + floor.floor_number);
+      }
       expect(new Set(Object.values(shots)).size).toBe(
         Object.keys(shots).length,
       );

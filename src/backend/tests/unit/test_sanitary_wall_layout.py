@@ -300,6 +300,35 @@ def test_pipes_reach_the_new_places_without_a_clash(house, monkeypatch):
 
 
 @pytest.mark.parametrize("house", HOUSES)
+@pytest.mark.parametrize("reserve_hot", [False, True])
+def test_cold_drops_clear_basin_backs_with_their_outside_radius(house, reserve_hot, monkeypatch):
+    from app.services.sanitary_fixture_bodies import freeze_layout
+
+    sanitary, scene, model = _designed(house, RULE, monkeypatch, reserve_hot=reserve_hot)
+    layout = freeze_layout(sanitary["fixtures"], DATA[house]["run_id"])
+    levels = {s["floor_number"]: s["elevation_m"] for s in scene["storeys"]}
+    basins = [r for r in layout["fixtures"] if r["kind"] == "lavatory"]
+    assert len(basins) == (3 if house.startswith("hip") else 2)
+    for basin in basins:
+        base = levels[basin["floor_number"]]
+        low, high = (base + basin[key] / 1000 for key in ("bottom_mm", "top_mm"))
+        body = box(*basin["body_m"])
+        branches = [s for s in model.segments if s.system_class == "supply" and s.fixture_id == basin["fixture_id"]]
+        assert len(branches) == 1
+        assert branches[0].points[-1] == pytest.approx(basin["ports_m"]["supply"])
+        for pipe in model.segments:
+            if pipe.system_class != "supply":
+                continue
+            radius = pipe_size(pipe.material, pipe.diameter_mm).outside_mm / 2000
+            points = list(zip(pipe.points, pipe.elevations_m, strict=True))
+            for (a, za), (b, zb) in zip(points, points[1:]):
+                if max(za, zb) + radius <= low or min(za, zb) - radius >= high:
+                    continue
+                path = Point(a) if a == b else LineString([a, b])
+                assert path.distance(body) >= radius - 1e-6, (pipe.segment_id, basin["tag"])
+
+
+@pytest.mark.parametrize("house", HOUSES)
 def test_each_pipe_ends_at_the_connection_of_its_own_fixture(house, monkeypatch):
     sanitary, _, model = _designed(house, RULE, monkeypatch)
     ports = {f["fixture_id"]: f["source_ref"]["layout_ports"] for f in sanitary["fixtures"]}

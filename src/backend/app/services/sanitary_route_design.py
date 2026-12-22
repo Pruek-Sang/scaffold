@@ -104,6 +104,7 @@ class _Router:
         self.pipes: list[_Pipe] = []
         # Bodies that stand on a wall, by floor. Only a layout with its own connection points provides them.
         self.standing: dict[int, list[Polygon]] = {}
+        self.basin_inlets: set[str] = set()
         # The roof of one Run does not move while its pipes are designed.
         self._roof: dict[XY, float | None] = {}
 
@@ -437,8 +438,13 @@ def _overhead(router: _Router, group: str, main: SanitarySegment, branches: list
         route = None
         take_off = foot[0]
         standing = bool(router.standing.get(segment.floor_number or 0))
+        # The basin inlet is below the bowl. Keep it fixed, but carry the vertical
+        # beside the bowl and turn underneath it. There is no approved wall recess.
+        basin = group == "supply" and segment.fixture_id in router.basin_inlets
         for x, y in _wall_points(router, take_off[:2], rooms, floor=segment.floor_number, radius=radius,
-                                 on_wall=standing and group in ("supply", "hot")):
+                                 on_wall=standing and not basin and group in ("supply", "hot")):
+            if basin and y + radius > take_off[1] + 1e-6:
+                continue
             # The part on the lane is the same for every way to reach this wall point. Reject it once.
             overhead: list[tuple[XYZ, list[XY]]] | None = None
             for low in _plan_paths(take_off[:2], (x, y)):
@@ -582,6 +588,10 @@ def design_routes(
     floor = scene["storeys"][0]["elevation_m"]
     try:
         router = _Router(scene, panel, reserve_hot=reserve_hot)
+        router.basin_inlets = {
+            f.fixture_id for f in model.fixtures if f.fixture_type == "lavatory"
+            and f.source_ref.get("layout_body_m") and (f.source_ref.get("layout_ports") or {}).get("supply")
+        }
         pipes = _two_storeys(model, scene, router) if two else _design(model, scene, floor, router)
         pipes = [pipe for pipe in pipes if pipe.group != "hold"]
     except NoRoute as reason:

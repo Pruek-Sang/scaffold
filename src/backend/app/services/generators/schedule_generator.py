@@ -1457,8 +1457,19 @@ class ScheduleGenerator(BaseGenerator):
                 for col, value in enumerate(cells, 1):
                     _write_text_cell(sheet, line, col, str(value))
             apply_xlsx_design_system(sheet, header_row=3, landscape=True)
-            for letter, span in zip("ABCDE", (26, 30, 30, 34, 60), strict=True):
+            widths = (26, 30, 30, 38, 60)
+            for letter, span in zip("ABCDE", widths, strict=True):
                 sheet.column_dimensions[letter].width = span
+            for line in (1, 2):
+                sheet.merge_cells(start_row=line, end_row=line, start_column=1, end_column=5)
+                sheet.cell(line, 1).alignment = Alignment(vertical="center", wrap_text=True)
+                sheet.row_dimensions[line].height = 30
+            sheet.row_dimensions[3].height = 27
+            # Reserve space for wrapped review notes in previews that do not auto-fit rows.
+            for line, cells in enumerate(rows[3:], 4):
+                lines = max(1 + int(1.2 * len(str(text)) / width) for text, width in zip(cells, widths, strict=True))
+                sheet.row_dimensions[line].height = min(390, 19 * (lines + 1))
+            sheet.print_title_rows = "1:3"
             sheet.freeze_panes = "A4"
         ws_meta.append(["fixture_ids_by_tag", json.dumps({fixture.display_id: fixture.fixture_id
                                                          for fixture in route_model.fixtures})])

@@ -505,6 +505,30 @@ async def check_run_outputs(client, headers, config, session, project, run, case
 
     check("FURNITURE", furniture_matches)
 
+    def basin_clearance():
+        from shapely.geometry import LineString
+
+        layers = viewer["layers"]
+        basins = [f for f in layers["fixtures"] if f["kind"] == "lavatory"]
+        assert len(basins) == (3 if case.startswith("hip") else 2)
+        pipes = [p for p in layers["xyz"] if p["system"] == "supply"]
+        for basin in basins:
+            x0, y0, low, x1, y1, high = basin["body_m"]
+            body = box(x0, y0, x1, y1)
+            branch, = [p for p in pipes if p["fixture_id"] == basin["id"]]
+            assert branch["points"][-1][:2] == pytest.approx(basin["ports_m"]["supply"])
+            for pipe in pipes:
+                radius = pipe["outer_diameter_mm"] / 2000
+                for a, b in zip(pipe["points"], pipe["points"][1:]):
+                    if max(a[2], b[2]) + radius <= low or min(a[2], b[2]) - radius >= high:
+                        continue
+                    path = Point(a[:2]) if a[:2] == b[:2] else LineString((a[:2], b[:2]))
+                    assert path.distance(body) >= radius - 1e-6, (case, basin["tag"], pipe["id"], a, b)
+        return f"{len(basins)} basin bodies clear of cold pipes at outside diameter"
+
+    if case.startswith(("hip", "muji")):
+        check("BASIN-CLEARANCE", basin_clearance)
+
     def hot_water_comparison():
         from openpyxl import load_workbook
 
