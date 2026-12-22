@@ -1543,7 +1543,7 @@ def _draw_solved_roof_plane(
         ("ROOF_AREA", f"PLAN AREA {solved['plan_area_m2']:.2f}m2 / ROOF AREA {solved['surface_area_m2']:.2f}m2"),
     ]
     frozen_gaps = effective_roof_gap_codes((*plane["properties"].get("gaps", ()), *solved["gaps"]), hydraulics, frame_report)
-    review = roof_sheet_review(plane, hydraulics)
+    review = roof_sheet_review(plane, hydraulics, structure)
     review_tags = {}
     for discipline in ("DRAINAGE", "STRUCTURE"):
         code = f"ROOF_{discipline}_NEEDS_ENGINEER_INPUT"

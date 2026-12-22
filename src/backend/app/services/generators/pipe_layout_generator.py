@@ -20,7 +20,7 @@ from reportlab.lib.units import mm
 from reportlab.lib.utils import simpleSplit
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfgen import canvas as pdf_canvas
-from shapely.geometry import LineString, Point, Polygon, box
+from shapely.geometry import LineString, Polygon, box
 
 from app.services.cross_artifact_trace import build_sanitary_artifact_trace
 from app.services.generators.pipe_quantities import floor_span, route_quantities, takeoff_floor
@@ -84,7 +84,10 @@ class PipeLayoutGenerator(BaseGenerator):
         buf = io.BytesIO()
         min_x, min_y, max_x, max_y = self._model_bounds(route_model)
         sheet_orientation = choose_sheet_orientation(
-            (max_x - min_x) * 1000.0, (max_y - min_y) * 1000.0
+            # Square plans also benefit from the portrait title band and
+            # full-width route register when the nominal scale is 1:50.
+            (max_x - min_x) * 1000.0, (max_y - min_y) * 1000.0,
+            portrait_ratio_threshold=0.93,
         )
         page_size = paper_size_pt("A3", sheet_orientation)
         w, h = page_size
@@ -193,17 +196,20 @@ class PipeLayoutGenerator(BaseGenerator):
         floor_ids = {row["id"] for row in geometry.get("floors", ())
                      if row.get("floor_number") == floor_number and row.get("id")}
         walls = [row for row in geometry.get("walls", ()) if row.get("floor_id") in floor_ids]
-        margin = 0.35
-        model_bounds = self._model_bounds(model, margin_m=margin)
+        # The scale selector already reserves 5% around the source geometry.
+        # Keep the frame, heading and scale bar outside that padded viewport.
+        plot_bottom, plot_top = 33.0, 29.0
+        plot_h = plan_h * mm - plot_bottom - plot_top
+        model_bounds = self._model_bounds(model, margin_m=0.0)
         if walls:
             x0, y0, x1, y1 = model_bounds
             for wall in walls:
                 sx, sy = float(wall["start_x_m"]), float(wall["start_y_m"])
                 ex, ey = float(wall["end_x_m"]), float(wall["end_y_m"])
-                x0, y0 = min(x0, sx - margin, ex - margin), min(y0, sy - margin, ey - margin)
-                x1, y1 = max(x1, sx + margin, ex + margin), max(y1, sy + margin, ey + margin)
+                x0, y0 = min(x0, sx, ex), min(y0, sy, ey)
+                x1, y1 = max(x1, sx, ex), max(y1, sy, ey)
             model_bounds = x0, y0, x1, y1
-        scale = (self._view_scale(model_bounds, plan_w * mm - 24, plan_h * mm - 74)
+        scale = (self._view_scale(model_bounds, plan_w * mm - 24, plot_h)
                  if floor_number is not None else None)
         # Only a complete frozen XYZ register can supply a sheet quantity. Sum the same
         # rounded line items printed by BOQ-SAN, without treating this as a purchase length.
@@ -244,19 +250,37 @@ class PipeLayoutGenerator(BaseGenerator):
         headers = (("System", "Size", "Slope", "Qty", "XYZ (m)") if axis_total is not None
                    else ("System", "Size", "Slope", "Qty"))
         title = "ตารางแนวท่อ (Route Schedule)"
-        # Move the register below the drawing only if the complete table
-        # fits and the wider viewport buys a larger physical drawing scale.
-        strip_h, summary_w, legend_w = 218.0, 292.0, 182.0
+        # Show both ends on both plans. Only the lower schedule contributes the riser to BOQ-SAN.
+        riser_title = "ท่อดิ่ง (Risers) · นับความยาวที่ชั้นล่างครั้งเดียว"
+        riser_ratios = (1.15, .7, 1.15, 1.15, 1.05)
+        riser_rows = [
+            (seg.system_class.title(), seg.diameter_mm,
+             f"{min(z for z in seg.elevations_m if z is not None):.3f}",
+             f"{max(z for z in seg.elevations_m if z is not None):.3f}",
+             f"{saved[seg.segment_id]['length_m']:.3f}")
+            for seg in risers
+        ] if axis_total is not None else []
+        # A full-width plan can carry both complete registers across its foot.
+        # Leave space under the risers for the legend and north arrow.
+        strip_h, summary_w = (226.0 if riser_rows else 174.0), 262.0
+        legend_w = 274.0 if riser_rows else 190.0
         full_w = (plan_w + side_w + 4.0) * mm
-        table_w = full_w - summary_w - legend_w
+        table_w = full_w - summary_w - legend_w - 8.0
+        ratios = (1.15, 1.1, .95, .65, 1.15) if axis_total is not None else (1,) * len(headers)
         below = False
-        if scale is not None and scale > 50 and not risers:
+        if scale is not None and scale > 50:
             try:
-                wide_scale = self._view_scale(model_bounds, full_w - 24, plan_h * mm - 74 - strip_h)
-                if wide_scale < scale and fit_go_eng_panel_table_rows(
-                    rows, width=table_w, height=strip_h - 18, col_ratios=(1,) * len(headers),
-                    typo=SheetTypography.for_page((w, h)), section_title=title,
-                ) == len(rows):
+                wide_scale = self._view_scale(model_bounds, full_w - 24, plot_h - strip_h)
+                typography = SheetTypography.for_page((w, h))
+                schedule_fits = fit_go_eng_panel_table_rows(
+                    rows, width=table_w, height=strip_h - 14, col_ratios=ratios,
+                    typo=typography, section_title=title,
+                ) == len(rows)
+                risers_fit = not riser_rows or fit_go_eng_panel_table_rows(
+                    riser_rows, width=legend_w, height=strip_h - 128, col_ratios=riser_ratios,
+                    typo=typography, section_title=riser_title,
+                ) == len(riser_rows)
+                if wide_scale <= scale and schedule_fits and risers_fit:
                     below, scale = True, wide_scale
             except ValueError:
                 # A long unbreakable cell or tall plan still needs the sidebar.
@@ -268,11 +292,12 @@ class PipeLayoutGenerator(BaseGenerator):
         )
         x, y, width, height = plan
         right_x, right_y, right_w, right_h = sidebar
+        legend_x = x + width - legend_w
         if below:
-            self._draw_summary(c, model, x, y + strip_h - 22, axis_total)
-            self._draw_legend(c, x + width - legend_w + 12, y + strip_h - 22)
-            self._draw_north_arrow(c, x + width - 32, y + 28, 14)
-            table_x, table_top, table_bottom = x + summary_w, y + strip_h - 12, y + 6
+            self._draw_summary(c, model, x, y + strip_h - 16, axis_total, compact=not riser_rows)
+            self._draw_legend(c, legend_x, y + 110 if riser_rows else y + strip_h - 22)
+            self._draw_north_arrow(c, x + width - 22, y + 28, 14)
+            table_x, table_top, table_bottom = x + summary_w, y + strip_h - 8, y + 6
             y, height = y + strip_h, height - strip_h
         else:
             self._draw_summary(c, model, right_x, right_y + right_h - 18, axis_total)
@@ -283,28 +308,28 @@ class PipeLayoutGenerator(BaseGenerator):
         schedule_y = draw_go_eng_panel_table(
             c, table_x, table_top, table_w,
             section_title=title, headers=headers, rows=rows,
+            col_ratios=ratios if below else None,
             right_align_cols={3, 4} if axis_total is not None else {3},
             typo=typo, min_y=table_bottom, require_complete=True,
         )
-        if axis_total is not None and risers:
-            # Show both ends on both plans. Only the lower schedule contributes the riser to BOQ-SAN.
+        if riser_rows:
             draw_go_eng_panel_table(
-                c, right_x, schedule_y - 8, right_w,
-                section_title="ท่อดิ่ง (Risers) · นับความยาวที่ชั้นล่างครั้งเดียว",
+                c, legend_x if below else right_x, table_top if below else schedule_y - 8,
+                legend_w if below else right_w, section_title=riser_title,
                 headers=("System", "DN", "Z min (m)", "Z max (m)", "XYZ (m)"),
-                rows=[(seg.system_class.title(), seg.diameter_mm,
-                       f"{min(z for z in seg.elevations_m if z is not None):.3f}",
-                       f"{max(z for z in seg.elevations_m if z is not None):.3f}",
-                       f"{saved[seg.segment_id]['length_m']:.3f}") for seg in risers],
-                col_ratios=(1.15, .7, 1.15, 1.15, 1.05), right_align_cols={1, 2, 3, 4},
-                typo=typo, min_y=right_y + 154, require_complete=True,
+                rows=riser_rows, col_ratios=riser_ratios, right_align_cols={1, 2, 3, 4},
+                typo=typo, min_y=table_top - (strip_h - 128) if below else right_y + 154,
+                require_complete=True,
             )
         if scale is None:
             c.setFillColor(INK_PRIMARY)
             c.setFont(get_pdf_font_name(bold=True), 11.0)
             c.drawString(x + 8, y + height - 20, "Fixture positions required")
             return []
-        mapper, _ = self._build_mapper(model, x + 12, y + 36, width - 24, height - 74, drawing_scale=scale, model_bounds=model_bounds)
+        mapper, _ = self._build_mapper(
+            model, x + 12, y + plot_bottom, width - 24, height - plot_bottom - plot_top,
+            drawing_scale=scale, model_bounds=model_bounds,
+        )
         self._draw_panel_frame(c, x, y, width, height, f"Floor {floor_number} - wet rooms and risers", scale)
         c.saveState()
         c.setStrokeColorRGB(0.78, 0.78, 0.78)
@@ -451,6 +476,8 @@ class PipeLayoutGenerator(BaseGenerator):
         x: float,
         y: float,
         axis_total: float | None = None,
+        *,
+        compact: bool = False,
     ) -> None:
         total_dfu = sum(fixture.dfu for fixture in model.fixtures)
         total_wsfu = sum(fixture.wsfu for fixture in model.fixtures)
@@ -469,7 +496,7 @@ class PipeLayoutGenerator(BaseGenerator):
         c.setFont(get_pdf_font_name(bold=True), 14.0)
         c.drawString(x, y, "สรุประบบสุขาภิบาล (System Summary)")
         c.setFont(get_pdf_font_name(), 11.0)
-        cursor = y - 19
+        cursor = y - (16 if compact else 19)
         # Printed Thai glyphs can extend beyond their advance. Leave room
         # between the longest caption and every value in the same column.
         value_x = x + max(c.stringWidth(label, get_pdf_font_name(), 11.0) for label, _ in rows) + 4 * mm
@@ -478,14 +505,14 @@ class PipeLayoutGenerator(BaseGenerator):
             c.drawString(x, cursor, label)
             c.setFillColor(INK_PRIMARY)
             c.drawString(value_x, cursor, value[:32])
-            cursor -= 17
+            cursor -= 13 if compact else 17
 
         c.setFillColor(ACCENT_NAVY)
         c.setFont(get_pdf_font_name(bold=True), 14.0)
         c.drawString(x, cursor - 8, "ข้อกำหนดแนวท่อ (Route Notes)")
         c.setFont(get_pdf_font_name(), 10.0)
         c.setFillColor(INK_PRIMARY)
-        cursor -= 24
+        cursor -= 23 if compact else 24
         for row in (
             "• แยกสีท่อน้ำดี / น้ำทิ้ง / โสโครก / อากาศ",
             ("• Qty นับเฉพาะแนวที่ถอดในชั้นนี้ ยังไม่รวมข้อต่อและระยะเผื่อ" if axis_total is not None
@@ -494,7 +521,7 @@ class PipeLayoutGenerator(BaseGenerator):
              else "• แสดงท่อดิ่งหลัก ท่ออากาศ และช่องล้างท่อ"),
         ):
             c.drawString(x, cursor, row)
-            cursor -= 15
+            cursor -= 13 if compact else 15
         c.restoreState()
 
     def _draw_route_model(
@@ -526,6 +553,22 @@ class PipeLayoutGenerator(BaseGenerator):
         if show_annotations:
             self._draw_annotations(c, model, mapper)
 
+    @staticmethod
+    def _symbol_boxes(
+        model: SanitaryRouteModel,
+        mapper: Callable[[float, float], tuple[float, float]],
+    ) -> list[tuple[float, float, float, float]]:
+        """Reserve each printed symbol plus two points of label clearance."""
+        extents = []
+        for fixture in model.fixtures:
+            x, y = mapper(fixture.x_m, fixture.y_m)
+            half_w, half_h = (18, 14) if fixture.fixture_type == "shower" else (11, 9)
+            extents.append((x - half_w, y - half_h, x + half_w, y + half_h))
+        for node in model.nodes:
+            x, y = mapper(node.x_m, node.y_m)
+            extents.append((x - 8, y - 8, x + 8, y + 8))
+        return extents
+
     def _draw_rooms(
         self,
         c: pdf_canvas.Canvas,
@@ -541,8 +584,7 @@ class PipeLayoutGenerator(BaseGenerator):
             LineString([mapper(x, y) for x, y in segment.points])
             for segment in model.segments if len(segment.points) >= 2
         ]
-        symbol_points = [Point(mapper(node.x_m, node.y_m)) for node in model.nodes]
-        symbol_points.extend(Point(mapper(fixture.x_m, fixture.y_m)) for fixture in model.fixtures)
+        symbols = self._symbol_boxes(model, mapper)
         bold_font = get_pdf_font_name(bold=True)
         reg_font = get_pdf_font_name()
         for room in model.rooms:
@@ -578,14 +620,18 @@ class PipeLayoutGenerator(BaseGenerator):
                 (left - box_w - 4.0, bottom),
             ]
 
-            def obscured_content(corner: tuple[float, float]) -> tuple[int, int, int]:
+            def obscured_content(corner: tuple[float, float]) -> tuple[int, int, int, int, int]:
                 x, y = corner
                 extent = (x - 2.0, y - 2.0, x + box_w + 2.0, y + box_h + 2.0)
                 label_zone = box(*extent)
-                return (sum(label_zone.distance(point) <= 4.0 for point in symbol_points)
-                        + sum(self._boxes_intersect(extent, existing) for existing in label_boxes),
-                        int(corner in nearby),
-                        sum(line.intersects(label_zone) for line in route_lines))
+                # A covered anchor cannot send a leader out through its own label.
+                covered = sum(extent[0] <= (x0 + x1) / 2 <= extent[2]
+                              and extent[1] <= (y0 + y1) / 2 <= extent[3]
+                              for x0, y0, x1, y1 in symbols)
+                return (covered, sum(self._boxes_intersect(extent, existing) for existing in label_boxes),
+                        sum(self._boxes_intersect(extent, symbol) for symbol in symbols),
+                        sum(line.intersects(label_zone) for line in route_lines),
+                        int(corner in nearby))
 
             limits = (label_bounds[0] + 2, label_bounds[1] + 2,
                       label_bounds[2] - box_w - 2, label_bounds[3] - box_h - 2)
@@ -688,6 +734,7 @@ class PipeLayoutGenerator(BaseGenerator):
         bounds: tuple[float, float, float, float],
     ) -> list[tuple[float, float, str, LineString]]:
         anchors = []
+        occupied = room_labels + self._symbol_boxes(model, mapper)
         for fixture in model.fixtures:
             x, y = mapper(fixture.x_m, fixture.y_m)
             anchors.append((x, y, fixture.display_id or fixture.label[:18], 14.0,
@@ -697,8 +744,6 @@ class PipeLayoutGenerator(BaseGenerator):
             if node.node_id.replace("N-", "") not in fixture_ids:
                 x, y = mapper(node.x_m, node.y_m)
                 anchors.append((x, y, self._display_label(node.label)[:24], 9.0, 8.0))
-        occupied = list(room_labels)
-        occupied.extend((x - 8, y - 8, x + 8, y + 8) for x, y, _, _, _ in anchors)
         pipe_lines = [
             LineString([mapper(px, py) for px, py in segment.points])
             for segment in model.segments if len(segment.points) >= 2
@@ -711,18 +756,23 @@ class PipeLayoutGenerator(BaseGenerator):
             width = self._callout_box(text, 0, 0)[2] + 1
             x_lanes = (preferred_dx, -width - 9, 34.0, -width - 31.0, 56.0, -width - 54.0,
                        left + 2 - x, right - width - 2 - x, 0.0, -width / 2)
-            offsets: tuple[float, ...] = (preferred_dy, 16, -19, 32, -35, 48, -51, 64, -67)
+            offsets: tuple[float, ...] = (-1, preferred_dy, 16, -19, 32, -35, 48, -51, 64, -67)
             offsets += tuple(offset for distance in range(80, math.ceil(top - bottom), 16)
                              for offset in (distance, -distance))
-            placed = False
             # Search near the symbol in both axes before using distant edge
             # lanes. A free slot on the same row may be across the whole plan.
             positions = sorted(
                 ((dx, dy) for dy in offsets for dx in x_lanes),
                 key=lambda pos: math.hypot(pos[0] + width / 2, pos[1] + 1),
             )
+            best = None
             for avoid_pipes in (True, False):
                 for dx, dy in positions:
+                    # Prefer short, uncrossed leaders within the local group.
+                    # Keep a feasible crossing as a fallback for dense stacks.
+                    distance = math.hypot(dx + width / 2, dy + 1)
+                    if best is not None and distance >= best[0]:
+                        break
                     label_x, label_y = x + dx, y + dy
                     label = self._callout_box(text, label_x, label_y)
                     if label[0] < left or label[1] < bottom or label[2] > right or label[3] > top:
@@ -737,16 +787,18 @@ class PipeLayoutGenerator(BaseGenerator):
                     leader = self._clear_callout_leader((x, y), label, label_y + 1.0, text_zones)
                     if leader is None:
                         continue
-                    occupied.append(label)
-                    text_zones.append(label_zone)
-                    leaders.append(leader)
-                    callouts.append((label_x, label_y, text, leader))
-                    placed = True
+                    score = distance + 36 * sum(leader.crosses(line) for line in leaders)
+                    if best is None or score < best[0]:
+                        best = score, label, label_zone, label_x, label_y, leader
+                if best is not None:
                     break
-                if placed:
-                    break
-            if not placed:
+            if best is None:
                 raise ValueError(f"PIPE-LAYOUT cannot fit callout {text!r} in its drawing panel")
+            _, label, label_zone, label_x, label_y, leader = best
+            occupied.append(label)
+            text_zones.append(label_zone)
+            leaders.append(leader)
+            callouts.append((label_x, label_y, text, leader))
         return callouts
 
     @staticmethod

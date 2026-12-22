@@ -1325,6 +1325,7 @@ class TestStructuralCalcGenerator:
         assert result.metadata["renderer_calculation_policy"] == "display_only"
         assert result.metadata["source_model_hash"]
         text = _pdf_text(result.content)
+        assert text.index("PRELIMINARY ENGINEERING BASIS") < text.index("5. Material Basis")
         assert "Site data required" in text
         assert "NEEDS SITE DATA" not in text
         assert "TBC 2562" in text

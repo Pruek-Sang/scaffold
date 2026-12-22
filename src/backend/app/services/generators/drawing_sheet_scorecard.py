@@ -327,17 +327,14 @@ def _score_sheet(
     if roof_source is not None and model_kind in {"roof_plan", "building_elevation", "building_section"}:
         section = model_kind == "building_section"
         view_source = roof_source
-        if section:
-            # A cut can miss a canopy. Use both the frozen view references and the actual
-            # profiles so deleting a disclosure or a profile cannot qualify a draft cut.
-            profiles = {value.split("=", 1)[1] for tags in entity_values
-                        if _marker(tags) == "SECTION_ROOF_PROFILE"
-                        for value in tags if value.startswith("roof_plane_id=")}
-            view_source = {pid: row for pid, row in roof_source.items()
-                           if row.get("_draft_review") and (pid in profiles or pid in source_refs)}
-            for pid in view_source:
-                if pid not in profiles or pid not in source_refs:
-                    roof_failures.append(f"roof_section_source_binding:{pid}")
+        if model_kind != "roof_plan":
+            # The frozen cut and facade decide which planes a sheet must show. What the sheet
+            # still contains cannot decide it, or a plane lost with its notes would go unnoticed.
+            profile_failures, shown = _check_roof_profiles(entities, roof_source, layout_name, section=section)
+            roof_failures.extend(profile_failures)
+            if section:
+                view_source = {pid: roof_source[pid] for pid in shown}
+                roof_failures.extend(f"roof_section_source_binding:{pid}" for pid in shown if pid not in source_refs)
         if view_source:
             roof_failures.extend(_check_frozen_roof_disclosures(
                 document, entities, view_source, layout_name, roof_plan=model_kind == "roof_plan", section=section))
@@ -669,17 +666,87 @@ def _read_roof_edge_source(
                 raise ValueError(f"ROOF_FRAME_ANALYSIS:{identity}: missing source-bound saved frame report")
             hydraulics = validate_roof_drainage_hydraulics(plane, layout)
             source[identity] = {**solved, "gaps": effective_roof_gap_codes((*solved["gaps"], *gaps), hydraulics, frame_report),
-                                "_draft_review": roof_sheet_review(plane, hydraulics),
+                                "_draft_review": roof_sheet_review(plane, hydraulics, structure),
                                 "_drainage_layout": layout,
                                 "_hydraulics": hydraulics,
                                 "_structure_layout": structure,
                                 "_frame_report": frame_report,
                                 "_elevation_gaps": effective_roof_gap_codes(
                                     fitted_structure_gap_codes(plane, gaps), hydraulics, frame_report),
+                                "_views": {key: model["composition"].get(key) for key in ("section_lines", "floors")},
                                 "_structure_bearings": validate_roof_bearings(plane, structure, model["composition"])}
         return source, []
     except (KeyError, TypeError, ValueError, UnicodeError) as error:
         return None, [f"CAD_ROOF_SOURCE: {error}"]
+
+
+def _roof_profiles(plane: dict[str, Any], layout: str, *, section: bool) -> list[tuple[tuple[float, float], ...]]:
+    """Project one frozen roof onto its cut or facade. No segment means that the view misses the plane."""
+    from app.services.generators.architectural_plan_geometry import elevation_facades
+    from app.services.generators.base import DXFFloorInput
+    from app.services.generators.dxf_section_elevation_views import _roof_face_cuts
+    from app.services.generators.roof_material_presentation import roof_elevation_projection
+
+    views = plane["_views"]
+    edges: list[tuple[tuple[float, float], tuple[float, float]]]
+    if section:
+        cut, = [row for row in views["section_lines"] if f"SECTION-{row['section_id']}" == layout]
+        start, end = ((float(cut[f"{key}_x_mm"]), float(cut[f"{key}_y_mm"])) for key in ("start", "end"))
+        length = math.dist(start, end)
+        unit = ((end[0] - start[0]) / length, (end[1] - start[1]) / length)
+        edges = [span for face in plane["faces"] for span in _roof_face_cuts(face, start, unit, length)]
+    else:
+        facade, = [row for row in elevation_facades([DXFFloorInput.from_dict(floor) for floor in views["floors"]])
+                   if f"ELEV-{row.direction}" == layout]
+        edges, _ = roof_elevation_projection(plane, facade.direction, facade.project)
+    unique = {tuple(sorted(tuple(round(value, 6) for value in point) for point in edge)): edge
+              for edge in edges if math.dist(*edge) > 1e-7}
+    return [tuple(sorted(edge)) for edge in unique.values()]
+
+
+def _check_roof_profiles(
+    entities: list[Any], source: dict[str, dict[str, Any]], layout: str, *, section: bool,
+) -> tuple[list[str], list[str]]:
+    """Match every drawn roof line to its own plane, measured from the sheet datum."""
+    view = "SECTION" if section else "ELEVATION"
+    drawn: dict[str, list[tuple[Any, dict[str, str]]]] = {}
+    datums: list[Any] = []
+    for entity in entities:
+        tags = _xdata_values(entity)
+        if _marker(tags) == f"{view}_GROUND" and entity.dxftype() == "LINE":
+            datums.append(entity.dxf.start)
+        elif _marker(tags) == f"{view}_ROOF_PROFILE":
+            pairs = [value.split("=", 1) for value in tags if "=" in value]
+            attributes = dict(pairs)
+            if len(attributes) != len(pairs):
+                attributes = {}
+            drawn.setdefault(attributes.get("roof_plane_id", "<missing>"), []).append((entity, attributes))
+    try:
+        expected = {pid: _roof_profiles(plane, layout, section=section) for pid, plane in source.items()}
+    except (KeyError, TypeError, ValueError, ZeroDivisionError, AttributeError, IndexError) as error:
+        return [f"roof_profile_source:{layout}: {error}"], sorted(source)
+    shown = [pid for pid, edges in expected.items() if edges]
+    failures = [f"roof_profile_foreign:{pid}" for pid in sorted(drawn.keys() - set(shown))]
+    if shown and len(datums) != 1:
+        return [*failures, f"roof_profile_datum:{layout}"], shown
+    for pid in shown:
+        remaining = list(expected[pid])
+        matched = True
+        for entity, attributes in drawn.get(pid, []):
+            points: list[tuple[float, float]] = []
+            if (entity.dxftype() == "LWPOLYLINE" and not entity.dxf.get("invisible", 0)
+                    and not entity.has_arc and not entity.closed):
+                points = [(float(x) - datums[0].x, float(y) - datums[0].y) for x, y in entity.get_points("xy")]
+            hit = next((edge for edge in remaining if len(points) == 2 and any(
+                all(math.dist(a, b) <= 1.0 for a, b in zip(points, order, strict=True))
+                for order in (edge, edge[::-1]))), None)
+            if hit is None or attributes.get("geometry_sha256") != source[pid]["geometry_sha256"]:
+                matched = False
+            else:
+                remaining.remove(hit)
+        if remaining or not matched:
+            failures.append(f"roof_profile_mismatch:{pid}")
+    return failures, shown
 
 
 _ROOF_PLAN_DISCLOSURES = {

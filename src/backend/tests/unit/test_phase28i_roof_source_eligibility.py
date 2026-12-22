@@ -553,6 +553,124 @@ def test_draft_roof_review_is_plane_bound_and_never_grants_approval():
     assert len(failures()) == 2
 
 
+def test_hip_sheet_traces_actual_axes_and_unrated_pits_without_claiming_member_checks():
+    from dataclasses import replace
+    from app.services.calculators.civil_v2 import run_civil_v2_pipeline
+    from app.services.calculators.roof_draft_drainage import with_hip_gutters
+    from app.services.generators.roof_drainage_model import plane_roof_gap_assessment
+    from app.services.generators.roof_sheet_review import review_text, roof_sheet_review
+    from app.services.generators.roof_structure_model import validate_roof_structure_layout
+    from tests.unit.civil.test_civil_v2_benchmarks import _l_shaped_hip_two_storey_house
+
+    spec, geometry = _l_shaped_hip_two_storey_house()
+    result = run_civil_v2_pipeline(spec=spec, architecture_geometry=geometry, prepare_draft_frame=True)
+    snapshot = result["updated_geometry"]
+    ancillary = snapshot["ancillary_geometry"]
+    roof, = ancillary["roof_planes"]
+    boundary = roof["properties"]["solved_geometry"]["boundary_mm"]
+    ancillary["roof_plane_boundary_vertices"] = [
+        {"roof_plane_id": roof["id"], "vertex_order": i, "x_m": x/1000, "y_m": y/1000, "z_m": z/1000}
+        for i, (x, y, z) in enumerate(boundary, 1)
+    ]
+    plane, = with_hip_gutters(snapshot)["ancillary_geometry"]["roof_planes"]
+    plane["vertices"] = [point[:2] for point in boundary]
+    structure = validate_roof_structure_layout(plane)
+    drainage = "ROOF_DRAINAGE_NEEDS_ENGINEER_INPUT"
+    framing = "ROOF_STRUCTURE_NEEDS_ENGINEER_INPUT"
+    codes, hydraulics = plane_roof_gap_assessment(plane, [drainage, framing], None)
+    assert set(codes) == {drainage, framing}
+    assert roof_sheet_review(plane, hydraulics, None) is None
+    review = roof_sheet_review(plane, hydraulics, structure)
+    assert review["member_axes"] == len(structure.members) > 0
+    assert review["member_checks"] is None and review["construction_release"] is False
+    assert len(review["missing"]["receiver_ratings"]) == 6
+    assert "UNRATED RECEIVERS 6" in review_text(review, drainage, "")
+    assert "VERIFY FRAME" in review_text(review, framing, "")
+    with pytest.raises(ValueError, match="foreign structure"):
+        roof_sheet_review(plane, hydraulics, replace(structure, roof_plane_id="other"))
+
+
+@pytest.fixture(scope="module", params=[True, False], ids=["drafted", "undrafted"])
+def roof_pair_package(request, tmp_path_factory):
+    """Save one main roof and one carport. Cut A-A crosses both planes and cut B-B only the main roof."""
+    from app.services.generators.base import DXFSectionLineInput
+    from tests.generators.test_batch_b_source_dims import _make_auxiliary_input
+    from tests.helpers.declared_trace_sources import declared_trace_id, real_trace_export
+    from tests.unit.civil.test_civil_v2_benchmarks import _asymmetric_one_storey_gable_with_canopy
+
+    source = _make_auxiliary_input()
+    composition = source.dxf_composition
+    planes, ids = [], {}
+    for plane in _asymmetric_one_storey_gable_with_canopy()["ancillary_geometry"]["roof_planes"]:
+        props = plane["properties"]
+        solved = props["solved_geometry"]
+        if not request.param:
+            for key in ("draft_design", "structure_layout"):
+                del props[key]
+        props["gaps"] = sorted({*solved["gaps"], *props["edge_trim"]["gaps"]})
+        label = plane.pop("plane_label")
+        ids[label] = plane["id"]
+        planes.append({**plane, "label": label, "floor_id": str(composition.floors[-1].floor_id),
+            "material": "metal_sheet", "roof_type_code": f"{solved['roof_family']}_roof",
+            "vertices": [point[:2] for point in solved["boundary_mm"]], "overhang_mm": solved["inputs"]["overhang_mm"],
+            "slope_deg": solved["inputs"]["slope_deg"], "slope_direction_deg": solved["inputs"]["slope_direction_deg"],
+            "eave_elevation_mm": solved["eave_elevation_mm"], "ridge_elevation_mm": solved["ridge_elevation_mm"],
+            "source_status": "preliminary", "source_ref": {"source_table": "unit_roof", "source_id": plane["id"]}})
+    composition.roof.planes = planes
+    composition.section_lines = [DXFSectionLineInput(
+        name, *ends, view, "preliminary", {"source_table": "unit_cut", "source_id": str(declared_trace_id("roof", name))})
+        for name, ends, view in (("A-A", (-900., 1600., 11400., 1600.), "looking_north"),
+                                 ("B-B", (3000., -900., 3000., 6700.), "looking_east"))]
+    path = tmp_path_factory.mktemp("roof-pair") / "pair.zip"
+    path.write_bytes(real_trace_export(source, fresh=True))
+    with ZipFile(path) as archive:
+        bundle = {name: archive.read(name) for name in archive.namelist()}
+    return json.loads(bundle["manifest.json"]), bundle, ids["R1"], ids["R2-CARPORT"]
+
+
+@pytest.mark.parametrize(("layout", "damage", "lost"), [
+    ("SECTION-A-A", "plane", "carport"), ("SECTION-B-B", "plane", "main"), ("SECTION-B-B", "notes", "main"),
+    ("SECTION-A-A", "swap_profile", "both"), ("SECTION-A-A", "swap_notes", "both"), ("SECTION-A-A", "shift", "carport"),
+    ("ELEV-SOUTH", "profile", "carport"), ("ELEV-NORTH", "swap_profile", "both"), ("ELEV-WEST", "swap_notes", "both"),
+    ("ELEV-EAST", "shift", "main"),
+])
+def test_a_swapped_or_lost_roof_plane_is_named_on_its_own_sheet(roof_pair_package, layout, damage, lost):
+    old_manifest, old_bundle, main, carport = roof_pair_package
+    manifest, bundle = deepcopy(old_manifest), dict(old_bundle)
+    (floor, summary), = [(floor, row) for floor in manifest["floors"] for row in floor["auxiliary_sheets"]
+                         if row["layout_name"] == layout]
+    view = "SECTION" if layout.startswith("SECTION") else "ELEVATION"
+    profile, note = f"{view}_ROOF_PROFILE", f"{view}_ROOF_SOURCE_GAP"
+
+    def findings():
+        report = build_auxiliary_sheet_scorecards(manifest, bundle)
+        score, = [row for row in report["scorecards"] if row["layout_name"] == layout]
+        assert score["local_verdict"] == "FAIL"
+        return {identity for failure in score["hard_failures"] for identity in (main, carport)
+                if failure.startswith("roof_") and identity in failure.split(":")}
+
+    assert not findings()
+    document = ezdxf.read(io.StringIO(bundle[floor["dxf_file"]].decode()))
+    target = main if lost == "main" else carport
+    for row in [row for row in document.modelspace() if f"sheet_layout={layout}" in tags(row)]:
+        values = tags(row)
+        owned = f"roof_plane_id={target}" in values
+        if owned and (damage == "plane" or (damage == "notes" and note in values)
+                      or (damage == "profile" and profile in values)):
+            document.modelspace().delete_entity(row)
+            summary["entity_count"] -= 1
+        elif owned and damage == "shift" and profile in values:
+            row.set_points([(x, y + 50.) for x, y in row.get_points("xy")], format="xy")
+        elif (damage == "swap_profile" and profile in values) or (damage == "swap_notes" and note in values):
+            exchange = {f"roof_plane_id={main}": f"roof_plane_id={carport}",
+                        f"roof_plane_id={carport}": f"roof_plane_id={main}"}
+            row.set_xdata("SCAFFOLD", [(1000, exchange.get(value, value)) for value in values])
+    if damage == "plane":
+        summary["source_refs"] = [value for value in summary["source_refs"] if value != target]
+    bundle = saved(bundle, floor["dxf_file"], document)
+    assert findings() == ({main, carport} if lost == "both" else {target})
+
+
 def test_saved_roof_member_package_resolves_member_source_and_preserves_gap(member_package):
     manifest, bundle, plane = member_package
     _, score, criterion = roof_score(manifest, bundle)

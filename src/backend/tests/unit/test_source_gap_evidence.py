@@ -250,20 +250,32 @@ def test_the_contract_drops_only_closed_codes_and_never_upgrades_a_status(drawin
         build_cad_package_contract(drawing, gap_review=evidence.SourceGapReview("another", (closed,)))
 
 
-def test_the_route_schedule_prints_its_evidence_and_still_forbids_scaling(drawing):
-    count = len(drawing["composition"]["routes"])
-    original = build_sanitary_schedule_presentation(drawing)
-    proven = build_sanitary_schedule_presentation(drawing, route_takeoff={"route_count": count, "length_m": 12.3})
+def test_a_closed_takeoff_keeps_the_schedule_text_that_the_package_reader_requires(monkeypatch):
+    """The ledger may close a code. P-602 must still print the note that the saved package is checked against."""
+    from app.services.generators import dxf_generator
+    from app.services.generators.base import DXFRouteInput
+    from tests.generators.test_batch_b_source_dims import _make_auxiliary_input
+    from tests.helpers.declared_trace_sources import declared_trace_id, real_trace_export
 
-    def schedule(presentation):
-        pages = [p for p in presentation.pages if p.model_kind == "pipe_route_schedule"]
-        notes = {" ".join(c.lines) for p in pages for c in p.cells if c.field == "SCHEDULE_NOTE"}
-        return {code for p in pages for code in p.gap_codes}, " ".join(notes)
+    source = _make_auxiliary_input()
+    identity = str(declared_trace_id("batch-b", "route:drain"))
+    source.dxf_composition.routes = [DXFRouteInput.from_dict({
+        "route_id": identity, "route_type": "drainage", "floor_number": 1, "diameter_mm": 50., "material": "PVC",
+        "vertices": [{"x_mm": 1200., "y_mm": 1200., "z_mm": -100.}, {"x_mm": 3000., "y_mm": 1200., "z_mm": -120.}],
+        "source_status": "preliminary", "direction_label": "OUT",
+        "source_ref": {"source_table": "declared_unit_routes", "source_id": identity, "display_id": "L01-DR-01"}})]
 
-    codes, text = schedule(original)
-    assert codes == {evidence.ROUTE_TAKEOFF} and "need source verification" in text
-    codes, text = schedule(proven)
-    assert not codes and f"{count} XYZ centreline lengths" in text and "ASSUMES a 10%" in text
-    assert "Do not measure pipe quantities from this NTS schedule" in text
-    with pytest.raises(ValueError, match="different route inventory"):
-        build_sanitary_schedule_presentation(drawing, route_takeoff={"route_count": count + 1, "length_m": 1.})
+    def package(*closed):
+        monkeypatch.setattr(dxf_generator, "review_source_gaps", lambda _data, payload: evidence.SourceGapReview(
+            str(payload["lineage"]["design_run_id"]), closed))
+        with ZipFile(io.BytesIO(real_trace_export(source, fresh=True))) as archive:
+            ledger = json.loads(archive.read("proofs/engineering_gaps.json"))
+            truth = json.loads(archive.read("proofs/cad_discipline_truth.json"))
+        schedule = [row for row in truth["checks"] if "pipe_route_schedule" in row["check"]]
+        assert schedule
+        return {row["code"] for row in ledger["gaps"]}, all(row["pass"] for row in schedule)
+
+    assert evidence.ROUTE_TAKEOFF in package()[0]
+    codes, readable = package(evidence.ResolvedGap(
+        evidence.ROUTE_TAKEOFF, "P-SANITARY.dxf", "routes", "unit", {"route_count": 1, "length_m": 1.8}))
+    assert evidence.ROUTE_TAKEOFF not in codes and readable

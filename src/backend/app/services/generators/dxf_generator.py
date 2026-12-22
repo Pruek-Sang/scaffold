@@ -165,7 +165,7 @@ from app.services.generators.sanitary_fixture_presentation import draw_fixture_c
 from app.services.generators.sanitary_schedule_presentation import (
     build_sanitary_schedule_presentation,
 )
-from app.services.generators.source_gap_evidence import ROUTE_TAKEOFF, review_source_gaps
+from app.services.generators.source_gap_evidence import review_source_gaps
 from app.services.generators.stair_presentation import draw_stair_plan
 from ezdxf import bbox
 from ezdxf.enums import TextEntityAlignment
@@ -2221,11 +2221,8 @@ class DXFGenerator(BaseGenerator):
         )
         drawing_set_payload = drawing_set_model.to_payload()
         gap_review = review_source_gaps(input_data, drawing_set_payload)
-        route_takeoff = gap_review.get(ROUTE_TAKEOFF)
         sanitary_presentation = (
-            build_sanitary_schedule_presentation(
-                drawing_set_payload, route_takeoff=route_takeoff.evidence if route_takeoff else None,
-            )
+            build_sanitary_schedule_presentation(drawing_set_payload)
             if dxf_mode != "mode_2" and (
                 drawing_set_payload["composition"].get("fixtures")
                 or drawing_set_payload["composition"].get("routes")
