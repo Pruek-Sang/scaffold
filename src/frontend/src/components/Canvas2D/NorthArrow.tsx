@@ -23,10 +23,12 @@ export default function NorthArrow({ x, y }: { x: number; y: number }) {
       />
       {/* N label */}
       <Text
-        x={-4}
-        y={-size - 14}
+        x={-10}
+        y={-38}
+        width={20}
+        align="center"
         text="N"
-        fontSize={11}
+        fontSize={15}
         fill="#B45309"
         fontFamily="JetBrains Mono, monospace"
         fontStyle="bold"

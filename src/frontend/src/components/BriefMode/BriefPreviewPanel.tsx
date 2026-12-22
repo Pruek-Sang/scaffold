@@ -58,13 +58,28 @@ export const BriefPreviewPanel: FC<BriefPreviewPanelProps> = ({
 }) => {
   const canRunDesignModel = latestSpec.generated && Boolean(latestSpec.specId);
   const designModelHintId = "brief-design-model-hint";
+  // A generated preliminary spec clears the list of blocking questions.
+  // Its saved properties still record site unknowns and pending review.
+  const engineerReview = latestSpec.generated
+    ? properties.find(
+        (item) =>
+          item.group === "unresolved" &&
+          item.id === "engineer_default_confirmation",
+      )
+    : undefined;
+  const inputs = properties.filter((item) => item !== engineerReview);
+  const missingInputs = latestSpec.generated
+    ? inputs
+        .filter((item) => item.group === "unresolved")
+        .map((item) => item.label)
+    : latestUnresolvedLabels;
 
   return (
     <aside className="brief-preview-column" aria-label="Live BIM preview">
       <LiveStatsPanel
         stats={stats}
         latestSpec={latestSpec}
-        unresolvedCount={latestUnresolvedLabels.length}
+        unresolvedCount={missingInputs.length}
       />
       <MiniFloorPlan stats={stats} isPending={isPending} />
       <BriefColumnPicker
@@ -73,8 +88,9 @@ export const BriefPreviewPanel: FC<BriefPreviewPanelProps> = ({
         onApplySelection={onColumnSelectionApply}
       />
       <PropertyPanel
-        properties={properties}
-        unresolvedFields={latestUnresolvedLabels}
+        properties={inputs}
+        unresolvedFields={missingInputs}
+        engineerReviewPending={Boolean(engineerReview)}
         specGenerated={latestSpec.generated}
         specId={latestSpec.specId}
         isReady={latestSpec.generated}

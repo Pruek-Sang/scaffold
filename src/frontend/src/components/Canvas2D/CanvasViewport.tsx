@@ -6,6 +6,8 @@ import { Maximize2, ZoomIn, ZoomOut } from "lucide-react";
 import NorthArrow from "./NorthArrow";
 import OpeningShape from "./OpeningShape";
 import RoomShape from "./RoomShape";
+import { FittedLabel } from "./RoomLabel";
+import { planRoomLabels, roomArea } from "./roomLabelLayout";
 import { planProjection } from "./planSymbolPlacement";
 import { canRenderRoomPlanDetail } from "./roomPlanDetailKind";
 import ScaleBar, { METERS_TO_PX } from "./ScaleBar";
@@ -96,7 +98,7 @@ const DISCIPLINE_LABELS: Record<Exclude<DisciplineFilter, "all">, string> = {
   civil: "โครงสร้าง",
 };
 
-const VIEWPORT_PADDING_PX = 28;
+const VIEWPORT_PADDING_PX = 14;
 const PLAN_OFFSET_X_PX = 50;
 const PLAN_OFFSET_Y_PX = 70;
 const SHEET_RIGHT_MARGIN_PX = 60;
@@ -368,6 +370,34 @@ export default function CanvasViewport({
     () => planProjection(floor, originY, floorLength),
     [floor, originY, floorLength],
   );
+  const roomLabels = useMemo(
+    () =>
+      planRoomLabels(
+        projected.rooms,
+        projected.doorSweeps,
+        blueprint || floor?.stair
+          ? null
+          : {
+              x: originX * METERS_TO_PX,
+              y: originY * METERS_TO_PX,
+              width: floorWidth * METERS_TO_PX,
+              height: floorLength * METERS_TO_PX,
+            },
+        stageScale,
+        selectedRoomId,
+      ),
+    [
+      projected,
+      blueprint,
+      floor?.stair,
+      originX,
+      originY,
+      floorWidth,
+      floorLength,
+      stageScale,
+      selectedRoomId,
+    ],
+  );
   const wallsByRoom = useMemo(() => {
     const grouped = new Map<string, FloorLayoutDTO["wall_segments"]>();
     for (const wall of floor?.wall_segments ?? []) {
@@ -540,15 +570,22 @@ export default function CanvasViewport({
           aria-label="Rooms on current floor"
           role="group"
         >
-          {floor.rooms.map((room) => (
+          {floor.rooms.map((room, index) => (
             <button
               key={room.room_id}
               type="button"
               aria-label={`Select ${room.name}, ${room.area_m2.toFixed(1)} square meters`}
+              title={`${room.name} · ${roomArea(room)}`}
               aria-pressed={selectedRoomId === room.room_id}
               onClick={() => handleSelectRoom(room.room_id)}
             >
+              {roomLabels[index]?.key && (
+                <strong style={{ color: "#175589" }}>{index + 1} · </strong>
+              )}
               {room.name}
+              {roomLabels[index]?.key && !roomLabels[index]?.legend && (
+                <> · {roomArea(room)}</>
+              )}
             </button>
           ))}
         </div>
@@ -601,34 +638,39 @@ export default function CanvasViewport({
 
             <Text
               x={18}
-              y={14}
+              y={7}
+              width={drawingSize.sheetWidth - 278}
+              wrap="none"
+              ellipsis
               text={floor.floor_name}
-              fontSize={17}
+              fontSize={19}
               fontStyle="bold"
               fill="#17212B"
               fontFamily="IBM Plex Sans Thai, Sarabun, sans-serif"
             />
             <Text
               x={18}
-              y={38}
-              text={`${floor.rooms.length} rooms · ${floor.total_width}m × ${floor.total_length}m`}
-              fontSize={10}
+              y={30}
+              width={drawingSize.sheetWidth - 278}
+              text={`${floor.layout_source_status === "persisted_geometry" ? "Room bounds" : "Layout"} · ${floor.total_width} × ${floor.total_length} m`}
+              fontSize={14}
               fill="#52616E"
-              fontFamily="JetBrains Mono, monospace"
+              fontFamily="IBM Plex Sans Thai, Sarabun, sans-serif"
             />
             <Text
-              x={drawingSize.sheetWidth - 190}
-              y={16}
-              width={145}
+              x={drawingSize.sheetWidth - 253}
+              y={9}
+              width={188}
               align="right"
-              text={`PRELIMINARY BIM · ${geometryStatus}`}
-              fontSize={9}
+              text={`PRELIMINARY BIM\n${geometryStatus}`}
+              fontSize={14}
+              lineHeight={1.35}
               fill={
                 geometryStatus === "derived_preliminary" ? "#A15C07" : "#397057"
               }
               fontFamily="JetBrains Mono, monospace"
             />
-            <NorthArrow x={drawingSize.sheetWidth - 28} y={34} />
+            <NorthArrow x={drawingSize.sheetWidth - 33} y={42} />
 
             <Group
               x={PLAN_OFFSET_X_PX - originX * METERS_TO_PX}
@@ -684,7 +726,7 @@ export default function CanvasViewport({
                 </Group>
               )}
               <Group opacity={blueprint ? 0.64 : 1}>
-                {projected.rooms.map((room: RoomLayoutDTO) => (
+                {projected.rooms.map((room: RoomLayoutDTO, index) => (
                   <RoomShape
                     key={room.room_id}
                     room={room}
@@ -693,8 +735,20 @@ export default function CanvasViewport({
                     onSelect={handleSelectRoom}
                     showOutline={!completeRoomIds.has(room.room_id)}
                     viewportScale={stageScale}
+                    label={roomLabels[index]?.label}
                   />
                 ))}
+                {projected.rooms.map((room, index) => {
+                  const legend = roomLabels[index]?.legend;
+                  return legend ? (
+                    <FittedLabel
+                      key={room.room_id}
+                      label={legend}
+                      area={roomArea(room)}
+                      legend
+                    />
+                  ) : null;
+                })}
                 <Group {...projected.geometry}>
                   {floor.stair && <StairPlan stair={floor.stair} />}
                   {floor.wall_segments.map((wall) => (
@@ -719,22 +773,24 @@ export default function CanvasViewport({
               </Group>
             </Group>
 
-            <ScaleBar x={18} y={drawingSize.sheetHeight - 34} />
+            <ScaleBar x={22} y={drawingSize.sheetHeight - 40} />
             <Text
-              x={drawingSize.sheetWidth - 235}
-              y={drawingSize.sheetHeight - 42}
-              width={215}
+              x={123}
+              y={drawingSize.sheetHeight - 50}
+              width={drawingSize.sheetWidth - 141}
               align="right"
-              text={`${floor.wall_segments.length} WALLS · ${floor.openings.length} OPENINGS`}
-              fontSize={9}
+              text={`${floor.rooms.length} ROOMS · ${floor.wall_segments.length} WALLS · ${floor.openings.length} OPENINGS`}
+              fontSize={14}
               fill="#52616E"
               fontFamily="JetBrains Mono, monospace"
             />
             <Text
-              x={18}
-              y={drawingSize.sheetHeight - 52}
+              x={123}
+              y={drawingSize.sheetHeight - 28}
+              width={drawingSize.sheetWidth - 141}
+              align="right"
               text="PRELIMINARY SCHEMATIC ROOM-USE SYMBOLS"
-              fontSize={8}
+              fontSize={14}
               fill="#7A5A23"
               fontFamily="JetBrains Mono, monospace"
             />

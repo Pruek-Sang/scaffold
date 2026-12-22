@@ -3014,105 +3014,30 @@ p {
   white-space: nowrap;
 }
 
-.brief-mini-plan {
+.brief-house-totals {
   display: grid;
-  gap: 8px;
-  max-height: 360px;
-  overflow-y: auto;
+  grid-template-columns: repeat(auto-fit, minmax(min(132px, 100%), 1fr));
+  gap: 6px 16px;
+  margin: 8px 0;
 }
 
-.brief-floor-plate {
-  position: relative;
-  min-height: 155px;
-  overflow: hidden;
-  border: 1px solid var(--line-strong);
-  border-radius: 9px;
-  background: #08111a;
+.brief-house-totals div {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  padding-block: 5px;
+  border-bottom: 1px solid var(--line);
 }
 
-.app-shell[data-theme="day"] .brief-floor-plate {
-  background: #edf2f7;
+.brief-house-totals dt {
+  color: var(--muted);
 }
 
-.brief-plan-grid {
-  position: absolute;
-  inset: 0;
-  background-image:
-    linear-gradient(rgba(148, 163, 184, 0.13) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(148, 163, 184, 0.13) 1px, transparent 1px);
-  background-size: 18px 18px;
-}
-
-.brief-floor-label {
-  position: absolute;
-  top: 8px;
-  right: 8px;
-  z-index: 3;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: var(--panel);
-  color: var(--gold);
-  padding: 3px 7px;
+.brief-house-totals dd {
+  margin: 0;
+  color: var(--text);
   font-family: var(--font-mono);
-  font-size: 10px;
-  font-weight: 900;
-}
-
-.brief-room,
-.brief-stair {
-  position: absolute;
-  z-index: 2;
-  display: grid;
-  place-items: center;
-  border: 1px solid currentColor;
-  border-radius: 6px;
-  padding: 4px;
-  font-family: var(--font-mono);
-  font-size: 10px;
-  font-weight: 900;
-}
-
-.brief-room.living {
-  inset: 18% auto auto 9%;
-  width: 42%;
-  height: 38%;
-  background: rgba(74, 222, 128, 0.17);
-  color: var(--green);
-}
-
-.brief-room.sleep {
-  inset: 18% 10% auto auto;
-  width: 30%;
-  height: 34%;
-  background: rgba(74, 163, 255, 0.17);
-  color: var(--blue);
-}
-
-.brief-room.wet {
-  right: 10%;
-  bottom: 13%;
-  width: 24%;
-  height: 26%;
-  background: rgba(37, 199, 183, 0.17);
-  color: var(--cyan);
-}
-
-.brief-room.parking {
-  left: 9%;
-  bottom: 13%;
-  width: 32%;
-  height: 22%;
-  background: rgba(167, 139, 250, 0.17);
-  color: var(--purple);
-}
-
-.brief-stair {
-  left: 47%;
-  bottom: 16%;
-  width: 42px;
-  height: 42px;
-  background: rgba(216, 162, 58, 0.2);
-  color: var(--gold);
+  font-weight: 800;
 }
 
 .brief-warning-card {
@@ -3583,16 +3508,26 @@ p {
   text-align: center;
 }
 
+.document-preview-modal:has(.pdf-preview-shell) {
+  height: min(900px, calc(100dvh - 36px));
+  max-height: calc(100dvh - 36px);
+}
+
+.document-preview-body:has(.pdf-preview-shell) {
+  min-height: 0;
+  overflow: hidden;
+}
+
 .pdf-preview-shell {
-  display: grid;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
   min-width: 0;
   gap: 10px;
 }
 
 .pdf-preview-toolbar {
-  position: sticky;
-  top: 0;
-  z-index: 2;
+  flex: none;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -3630,7 +3565,8 @@ p {
 
 .pdf-preview-loading {
   display: flex;
-  min-height: 320px;
+  grid-area: 1 / 1;
+  min-height: 0;
   align-items: center;
   justify-content: center;
   gap: 8px;
@@ -3639,7 +3575,13 @@ p {
 
 .pdf-preview-canvas-wrap {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  flex: 1;
+  min-height: 0;
   min-width: 0;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable both-edges;
   justify-items: center;
   overflow: auto;
   border: 1px solid var(--line);
@@ -3648,8 +3590,13 @@ p {
   padding: 12px;
 }
 
+.pdf-preview-loading + canvas {
+  visibility: hidden;
+}
+
 .pdf-preview-canvas-wrap canvas {
   display: block;
+  grid-area: 1 / 1;
   max-width: 100%;
   height: auto !important;
   background: #ffffff;

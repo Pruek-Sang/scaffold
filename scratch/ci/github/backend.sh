@@ -88,6 +88,8 @@ PYTHONPATH="$REPO_ROOT" pytest -c pytest.ini -o addopts= \
   --deselect=tests/unit/test_phase28i_ceiling_finish_source.py::test_device_inventory_without_room_source_cannot_resolve_the_finish_gap \
   --deselect=tests/unit/test_phase28i_ceiling_finish_source.py::test_serialized_finish_schedule_truth_rejects_printed_mutations \
   tests/unit/test_phase28i_elevation_pdf_contours.py \
+  tests/unit/test_floor_plan_pdf_scale_bar.py \
+  tests/unit/test_floor_plan_pdf_annotations.py \
   tests/unit/test_pdf_ingetrazo_layout_quality.py \
   tests/unit/test_phase28i_site_runtime_packaging.py \
   tests/unit/test_preliminary_wall_catalog.py \

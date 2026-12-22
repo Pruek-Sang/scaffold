@@ -119,6 +119,11 @@ const PdfPreviewCanvas: FC<PdfPreviewCanvasProps> = ({ blob, title }) => {
         return;
       }
 
+      const scroller = canvas.parentElement;
+      if (scroller) {
+        scroller.scrollTop = 0;
+        scroller.scrollLeft = 0;
+      }
       canvas.removeAttribute("data-rendered");
       canvas.removeAttribute("data-pixel-coverage");
       setRenderState((current) => ({ ...current, rendered: false }));
@@ -289,13 +294,13 @@ const PdfPreviewCanvas: FC<PdfPreviewCanvasProps> = ({ blob, title }) => {
           <ChevronRight aria-hidden="true" size={17} />
         </button>
       </div>
-      {!renderState.rendered ? (
-        <div className="pdf-preview-loading">
-          <Loader2 aria-hidden="true" size={22} />
-          Rendering PDF page...
-        </div>
-      ) : null}
       <div className="pdf-preview-canvas-wrap">
+        {!renderState.rendered ? (
+          <div className="pdf-preview-loading">
+            <Loader2 aria-hidden="true" size={22} />
+            Rendering PDF page...
+          </div>
+        ) : null}
         <canvas
           ref={canvasRef}
           data-testid="pdf-preview-canvas"

@@ -175,7 +175,7 @@ function Editor({
           <>
             <Review data={data} />
             {current && data.review.pilot && (
-              <fieldset disabled={isPending}>
+              <fieldset className="config-pilot" disabled={isPending}>
                 <legend>ผังทดลอง {data.review.pilot.archetype_id}</legend>
                 <p>
                   {data.review.pilot.archetype_id === "SC-2F-HIP"
@@ -206,7 +206,7 @@ function Editor({
                       checked={pilotChoice === value}
                       onChange={() => setPilotChoice(value)}
                     />
-                    {label}
+                    <span>{label}</span>
                   </label>
                 ))}
               </fieldset>

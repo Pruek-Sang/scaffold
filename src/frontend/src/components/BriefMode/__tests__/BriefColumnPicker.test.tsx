@@ -7,6 +7,28 @@ import { BriefColumnPicker } from "../BriefColumnPicker";
 describe("BriefColumnPicker", () => {
   afterEach(cleanup);
 
+  it.each([0, 1, 2])(
+    "uses the known storey count only (%i)",
+    async (floorCount) => {
+      const apply = vi.fn();
+      render(
+        <BriefColumnPicker floorCount={floorCount} onApplySelection={apply} />,
+      );
+      const picker = screen.getByTestId("brief-column-picker");
+      expect(picker.textContent).not.toContain("Level 2");
+      if (floorCount)
+        expect(picker.textContent).toContain(`${floorCount}-storey`);
+      else expect(picker.textContent).not.toContain("storey");
+      await userEvent.click(
+        screen.getByTestId("brief-column-picker-mode-toggle"),
+      );
+      await userEvent.click(screen.getByTestId("brief-column-picker-apply"));
+      const instruction = apply.mock.calls[0]?.[0];
+      if (floorCount) expect(instruction).toContain(`บ้าน ${floorCount} ชั้น`);
+      else expect(instruction).not.toContain("ชั้น");
+    },
+  );
+
   it("defaults to auto preliminary placement without rendering grid buttons", () => {
     render(<BriefColumnPicker floorCount={2} onApplySelection={vi.fn()} />);
     expect(screen.getByTestId("brief-column-picker")).toBeTruthy();

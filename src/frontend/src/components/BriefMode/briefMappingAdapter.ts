@@ -36,7 +36,7 @@ export interface BriefStats {
   floorCount: number;
   landAreaSqw: number;
   orientation: string;
-  parkingCount: number;
+  parkingCount: number | null;
 }
 
 // ─── Guard helpers ─────────────────────────────────────────────
@@ -558,6 +558,8 @@ export function buildFallbackResponse(properties: ExtractedProperty[]): string {
 // ─── Stats ─────────────────────────────────────────────────────
 
 export function buildBriefStats(properties: ExtractedProperty[]): BriefStats {
+  // Zero is a valid choice for parking. A missing answer is distinct.
+  const parking = properties.find((item) => item.id === "parking_count");
   return {
     bathroomCount: findNumber(properties, ["bathroom_count", "bathrooms"]),
     bedroomCount: findNumber(properties, ["bedroom_count", "bedrooms"]),
@@ -566,7 +568,10 @@ export function buildBriefStats(properties: ExtractedProperty[]): BriefStats {
     landAreaSqw: findNumber(properties, ["land_area_sqw"]),
     orientation:
       findText(properties, ["front_orientation", "road_orientation"]) || "-",
-    parkingCount: findNumber(properties, ["parking_count"]),
+    parkingCount:
+      parking && /^\d+$/.test(parking.value.trim())
+        ? Number(parking.value)
+        : null,
   };
 }
 

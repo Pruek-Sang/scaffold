@@ -581,7 +581,16 @@ describe("BriefChat", () => {
     expect(within(shell).getByText("2.5M THB")).toBeInTheDocument();
     expect(within(shell).getAllByText(/Plot Width/i).length).toBeGreaterThan(0);
     expect(within(shell).getByText(/AI service spec/i)).toBeInTheDocument();
-    expect(within(shell).getAllByText("Living").length).toBeGreaterThan(0);
+    const summary = within(shell).getByRole("region", {
+      name: "Live model summary",
+    });
+    expect(
+      within(summary).getByText("Missing").nextElementSibling,
+    ).toHaveTextContent(/^3$/);
+    expect(
+      within(shell).getByText("Parking spaces").nextElementSibling,
+    ).toHaveTextContent(/^1$/);
+    expect(within(shell).queryByText("Living")).toBeNull();
   });
 
   it("keeps the conversation id across turns", async () => {
