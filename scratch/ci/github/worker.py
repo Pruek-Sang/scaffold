@@ -19,6 +19,9 @@ POLICY = (
 # Keep selectors static. No part of a branch or commit message becomes a test command.
 SCOPES = {
     "claude": (
+        "tests/unit/test_warning_register.py",
+        "tests/unit/test_source_gap_evidence.py",
+        "tests/unit/test_sanitary_route_design.py",
         "tests/unit/test_phase28i_inclined_pipe_clearance.py",
         "tests/services/test_phase28i_pump_calc_soil_slope_row.py",
         "tests/unit/test_phase28i_coordination_closeout.py::test_vehicle_clearance_uses_full_width_ramp_and_unrounded_pipe_invert",
