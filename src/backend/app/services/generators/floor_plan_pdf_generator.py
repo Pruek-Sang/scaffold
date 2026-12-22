@@ -7,7 +7,7 @@ import logging
 import math
 from collections import Counter
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from types import SimpleNamespace
 from typing import Any
 
@@ -131,6 +131,7 @@ class _PlanLabel:
     x: float
     y: float
     vertical: bool = False
+    measured_edge: tuple[float, float] | None = None
 
     def footprint(self, padding: float = ROOM_CAPTION_CLEARANCE_PT) -> Polygon:
         half = stringWidth(self.text, self.font, self.size) / 2 + padding
@@ -730,14 +731,23 @@ class FloorPlanPDFGenerator(BaseGenerator):
             c, input_data, origin_x, origin_y, min_x_m, min_y_m, paper_w, paper_h, scale,
             text_obstacles, label_obstacles, annotation_frame,
         )
-        # Draw after furniture, grids and section lines so none of their
-        # strokes runs through the name or area. Never mask source wall ink.
-        for caption in captions:
-            bounds = caption.footprint()
-            caption.draw(c, knockout=not any(bounds.intersects(wall) for wall in (*wall_ink, *door_clearances)))
         dimensions = self._room_dimensions(
             dimensioned_rooms, origin_x, origin_y, min_x_m, min_y_m, scale, label_obstacles, annotation_frame,
         )
+        # A moved number needs a visible witness to the exact edge it measures.
+        # Draw below the text backings so the leader never strikes the digits.
+        c.saveState()
+        c.setLineWidth(0.32)
+        c.setStrokeColorRGB(0.24, 0.32, 0.40)
+        for dimension in dimensions:
+            if dimension.measured_edge is None:
+                raise ValueError("Room dimension has no measured edge")
+            center = dimension.footprint().centroid
+            c.line(*dimension.measured_edge, center.x, center.y)
+        c.restoreState()
+        for caption in captions:
+            bounds = caption.footprint()
+            caption.draw(c, knockout=not any(bounds.intersects(wall) for wall in (*wall_ink, *door_clearances)))
         for dimension in dimensions:
             dimension.draw(c)
             bounds = dimension.footprint()
@@ -1349,9 +1359,9 @@ class FloorPlanPDFGenerator(BaseGenerator):
             left = origin_x + (float(room.x) - min_x_m) * 1000 / scale * mm
             bottom = origin_y + (float(room.y) - min_y_m) * 1000 / scale * mm
             width, height = width_mm / scale * mm, length_mm / scale * mm
-            for vertical, value, low, high, first, second in (
-                (False, width_mm, left, left + width, bottom + height, bottom),
-                (True, length_mm, bottom, bottom + height, left, left + width),
+            for vertical, value, low, high, first in (
+                (False, width_mm, left, left + width, bottom + height),
+                (True, length_mm, bottom, bottom + height, left),
             ):
                 text = f"{value:.0f} mm"
                 half_length = stringWidth(text, font, size) / 2 + ROOM_CAPTION_CLEARANCE_PT
@@ -1360,9 +1370,9 @@ class FloorPlanPDFGenerator(BaseGenerator):
                 shifts = [0.0]
                 for distance in range(4, math.ceil(travel) + 4, 4):
                     shifts.extend((min(distance, travel), -min(distance, travel)))
-                # Start on the conventional top/left side. Try both sides of
-                # the same edge, then its parallel opposite. Never slide the
-                # number past the endpoints of the measured interval.
+                # Stay on the measured top/left edge. A parallel opposite
+                # edge could belong to a different room with the same span.
+                anchor = (first, midpoint) if vertical else (midpoint, first)
                 outward = -1 if vertical else 1
                 index = STRtree(occupied)
                 chosen = None
@@ -1370,7 +1380,7 @@ class FloorPlanPDFGenerator(BaseGenerator):
                     along = midpoint + shift
                     for gap in (4.5, 6.5, 9.0):
                         offset = outward * (half_height + gap)
-                        for across in (first + offset, first - offset, second - offset, second + offset):
+                        for across in (first + offset, first - offset):
                             x, y = (across + baseline, along) if vertical else (along, across - baseline)
                             candidate = _PlanLabel(text, font, size, x, y, vertical)
                             footprint = candidate.footprint()
@@ -1386,7 +1396,6 @@ class FloorPlanPDFGenerator(BaseGenerator):
                     # Keep the number in line with its own span in the margin.
                     fx0, fy0, fx1, fy1 = frame.bounds
                     hw, hh = (half_height, half_length) if vertical else (half_length, half_height)
-                    anchor = (first, midpoint) if vertical else (midpoint, first)
                     lane = (box(fx0, midpoint - hh - travel - 0.1, fx1, midpoint + hh + travel + 0.1)
                             if vertical else
                             box(midpoint - hw - travel - 0.1, fy0, midpoint + hw + travel + 0.1, fy1))
@@ -1401,7 +1410,7 @@ class FloorPlanPDFGenerator(BaseGenerator):
                     x, y = position
                     chosen = _PlanLabel(text, font, size, x + baseline if vertical else x,
                                         y if vertical else y - baseline, vertical)
-                labels.append(chosen)
+                labels.append(replace(chosen, measured_edge=anchor))
                 occupied.append(chosen.footprint())
         return labels
 

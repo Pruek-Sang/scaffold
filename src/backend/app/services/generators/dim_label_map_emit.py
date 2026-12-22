@@ -83,13 +83,20 @@ def verify_pdf_overall_dimensions(
                 continue
 
             strokes: list[tuple[float, float, float, float]] = []
+            witnesses: list[tuple[float, float, float, float]] = []
             for drawing in page.get_drawings():
                 if "s" not in str(drawing.get("type", "")):
                     continue
                 for item in drawing.get("items", []):
                     if item[0] == "l":
                         first, last = item[1], item[2]
-                        strokes.append((first.x, first.y, last.x, last.y))
+                        segment = (first.x, first.y, last.x, last.y)
+                        color = drawing.get("color") or ()
+                        if (math.isclose(drawing.get("width") or 0, 0.32, abs_tol=0.001)
+                                and len(color) == 3 and math.dist(color, (0.24, 0.32, 0.40)) < 0.002):
+                            witnesses.append(segment)
+                        else:
+                            strokes.append(segment)
 
             labels: list[tuple[float, Any, tuple[float, float]]] = []
             for block in page.get_text("dict")["blocks"]:
@@ -161,7 +168,7 @@ def verify_pdf_overall_dimensions(
                     errors.extend(
                         _pdf_room_dimension_errors(
                             floor_number, floor_model, labels, matched_strokes, scale,
-                            by_id,
+                            by_id, witnesses,
                         )
                     )
     return errors
@@ -194,6 +201,7 @@ def _pdf_room_dimension_errors(
     strokes: dict[str, tuple[float, float, float, float]],
     scale: int,
     source_dimensions: dict[str, dict[str, Any]],
+    witnesses: list[tuple[float, float, float, float]],
 ) -> list[str]:
     rooms = floor_model.get("rooms") or []
     if not rooms:
@@ -217,6 +225,31 @@ def _pdf_room_dimension_errors(
     paper_left = min(width_stroke[0], width_stroke[2])
     paper_bottom = max(length_stroke[1], length_stroke[3])
     points_per_model_mm = 72 / 25.4 / scale
+    unused = set(range(len(witnesses)))
+    claimed: set[int] = set()
+
+    def linked(anchor_x: float, anchor_y: float, expected: float, *, vertical: bool) -> bool:
+        # Independently reconstruct the edge in PDF points from the frozen
+        # source. Require actual plotted ink to connect it to one unique label.
+        for index in sorted(unused):
+            sx, sy, ex, ey = witnesses[index]
+            if math.hypot(sx - anchor_x, sy - anchor_y) > 0.2:
+                continue
+            for number, (value, bbox, direction) in enumerate(labels):
+                if number in claimed or not math.isclose(value, expected, abs_tol=1):
+                    continue
+                if not (direction[1] < -0.98 if vertical else direction[0] > 0.98):
+                    continue
+                dx = abs((bbox[0] + bbox[2]) / 2 - ex)
+                dy = abs((bbox[1] + bbox[3]) / 2 - ey)
+                # PDF font ink and font leading differ along the short axis.
+                along, across = (dy, dx) if vertical else (dx, dy)
+                if along <= 0.5 and across <= 2.0:
+                    unused.remove(index)
+                    claimed.add(number)
+                    return True
+        return False
+
     for room, (left, bottom, right, top) in zip(rooms, room_bounds, strict=True):
         if walls and all(
             math.isclose(actual, expected, abs_tol=1)
@@ -231,26 +264,33 @@ def _pdf_room_dimension_errors(
         room_length = top - bottom
         expected_width_x = paper_x + room_width * points_per_model_mm / 2
         expected_length_y = paper_top + room_length * points_per_model_mm / 2
-        width_found = any(
-            direction[0] > 0.98
-            and math.isclose(value, room_width, abs_tol=1)
-            and abs((bbox[0] + bbox[2]) / 2 - expected_width_x) <= _PDF_ROOM_CENTER_TOLERANCE_PT
-            and abs(bbox[3] - paper_top) <= _PDF_ROOM_EDGE_TOLERANCE_PT
-            for value, bbox, direction in labels
-        )
-        length_found = any(
-            direction[1] < -0.98
-            and math.isclose(value, room_length, abs_tol=1)
-            and abs(bbox[2] - paper_x) <= _PDF_ROOM_EDGE_TOLERANCE_PT
-            and abs((bbox[1] + bbox[3]) / 2 - expected_length_y) <= _PDF_ROOM_CENTER_TOLERANCE_PT
-            for value, bbox, direction in labels
-        )
+        if witnesses:
+            width_found = linked(expected_width_x, paper_top, room_width, vertical=False)
+            length_found = linked(paper_x, expected_length_y, room_length, vertical=True)
+        else:
+            # Archived sheets without witness strokes use the original limits.
+            width_found = any(
+                direction[0] > 0.98
+                and math.isclose(value, room_width, abs_tol=1)
+                and abs((bbox[0] + bbox[2]) / 2 - expected_width_x) <= _PDF_ROOM_CENTER_TOLERANCE_PT
+                and abs(bbox[3] - paper_top) <= _PDF_ROOM_EDGE_TOLERANCE_PT
+                for value, bbox, direction in labels
+            )
+            length_found = any(
+                direction[1] < -0.98
+                and math.isclose(value, room_length, abs_tol=1)
+                and abs(bbox[2] - paper_x) <= _PDF_ROOM_EDGE_TOLERANCE_PT
+                and abs((bbox[1] + bbox[3]) / 2 - expected_length_y) <= _PDF_ROOM_CENTER_TOLERANCE_PT
+                for value, bbox, direction in labels
+            )
         for axis, found in (("width", width_found), ("length", length_found)):
             if not found:
                 errors.append(
                     f"Floor {floor_number}: PDF room dimension {axis} missing at "
                     f"source room {room.get('id') or room.get('name')}"
                 )
+    if unused:
+        errors.append(f"Floor {floor_number}: unmatched PDF room dimension leaders")
     return errors
 
 

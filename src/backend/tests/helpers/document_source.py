@@ -26,9 +26,10 @@ def floor_sources(source):
 
 def check_floor_pdf(content, source):
     maps, floors = floor_sources(source)
-    assert verify_pdf_overall_dimensions(
+    errors = verify_pdf_overall_dimensions(
         content, maps, sorted(floors, key=int), floors, expected_design_run_id=str(source.design_run_id)
-    ) == []
+    )
+    assert errors == [], errors
 
 
 def check_sections(content, source):

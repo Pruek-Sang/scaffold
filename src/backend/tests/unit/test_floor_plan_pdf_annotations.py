@@ -1,6 +1,7 @@
 """WEB172-04: inspect actual PDF text, wall vectors, leaders and physical scale."""
 
 import os
+import re
 from collections import Counter
 from pathlib import Path
 from uuid import NAMESPACE_URL, uuid5
@@ -13,6 +14,8 @@ from shapely.geometry import LineString, box
 from app.services.generators.base import DXFCompositionInput, DXFFloorInput, DXFSectionLineInput, GeneratorInput
 from app.services.generators.floor_plan_pdf_generator import FloorPlanPDFGenerator
 from app.services.pilot_layout import canonical_hip_spans, canonical_muji_spans
+from app.services.generators.dim_label_map_emit import verify_pdf_overall_dimensions
+from tests.helpers.document_source import check_floor_pdf, floor_sources
 
 
 def _floor(number, spans, *, muji=False):
@@ -123,6 +126,7 @@ async def test_muji_room_dimensions_clear_wall_faces_badges_and_captions():
     ])
     result = await FloorPlanPDFGenerator().generate(source)
     assert result.metadata["drawing_scales"] == [75]
+    check_floor_pdf(result.content, source)
     with pymupdf.open(stream=result.content, filetype="pdf") as pdf:
         _save_ci_preview(pdf, "MUJI")
         page = pdf[0]
@@ -186,13 +190,41 @@ async def test_muji_room_dimensions_clear_wall_faces_badges_and_captions():
 
 
 @pytest.mark.asyncio
+async def test_room_dimension_requires_its_own_edge_even_when_all_numbers_remain():
+    floor = _floor(1, canonical_muji_spans(10.35, 10.35, 3.3, 5.8), muji=True)
+    source = _source([floor])
+    result = await FloorPlanPDFGenerator().generate(source)
+    maps, models = floor_sources(source)
+    check_floor_pdf(result.content, source)
+    with pymupdf.open(stream=result.content, filetype="pdf") as pdf:
+        page = pdf[0]
+        witnesses = [path for path in page.get_drawings() if path.get("width") == pytest.approx(0.32)]
+        assert len(witnesses) == 2 * len(floor.rooms)
+        # Shift one leader origin without deleting or moving any number.
+        page.clean_contents()
+        stream, = page.get_contents()
+        content = pdf.xref_stream(stream)
+        damaged, count = re.subn(
+            rb"(?<![0-9])(0?\.32\s+w\b.*?)([\d.]+)(\s+[\d.]+\s+m\b)",
+            lambda hit: hit[1] + str(float(hit[2]) + 5).encode() + hit[3],
+            content, count=1, flags=re.DOTALL,
+        )
+        assert count == 1
+        pdf.update_stream(stream, damaged)
+        errors = verify_pdf_overall_dimensions(pdf.tobytes(), maps, ["1"], models)
+        assert any("PDF room dimension" in error and "missing" in error for error in errors)
+
+
+@pytest.mark.asyncio
 async def test_hip_both_floor_sheets_keep_all_room_dimensions():
     floors = [
         _floor(number, spans) for number, spans in enumerate(
             canonical_hip_spans(10.35, 10.85, 5.8, 5.8, (2.52, 4.24)), 1,
         )
     ]
-    result = await FloorPlanPDFGenerator().generate(_source(floors))
+    source = _source(floors)
+    result = await FloorPlanPDFGenerator().generate(source)
+    check_floor_pdf(result.content, source)
     with pymupdf.open(stream=result.content, filetype="pdf") as pdf:
         _save_ci_preview(pdf, "HIP")
         assert len(pdf) == 2
