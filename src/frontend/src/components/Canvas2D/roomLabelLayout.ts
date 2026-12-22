@@ -89,6 +89,7 @@ export function roomLabelLayout(
   const words = name.trim().split(/\s+/);
   const lines = [[name]];
   for (let i = 1; i < words.length; i++) {
+    if (words[i] === "·" || words[i - 1] === "·") continue;
     lines.push([words.slice(0, i).join(" "), words.slice(i).join(" ")]);
   }
   // Keep readable type at fit. Prefer a wrapped name or navigator key to

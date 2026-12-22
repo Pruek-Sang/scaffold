@@ -1193,7 +1193,15 @@ class FloorPlanPDFGenerator(BaseGenerator):
             c.setStrokeColor(ACCENT_NAVY)
             c.setLineWidth(0.65)
             c.setDash([6.0, 2.5, 1.5, 2.5])
-            c.line(x0, y0, x1, y1)
+            # Keep the actual cut endpoints. Break only the printed stroke
+            # where it would cross an overall dimension or a room caption.
+            stroke: BaseGeometry = LineString(((x0, y0), (x1, y1)))
+            for obstacle in dimensions:
+                if stroke.intersects(obstacle):
+                    stroke = stroke.difference(obstacle)
+            for segment in getattr(stroke, "geoms", (stroke,)):
+                if segment.geom_type == "LineString" and not segment.is_empty:
+                    c.line(*segment.coords[0], *segment.coords[-1])
             c.setDash()
             tag = sid.split("-")[0][:2].upper()
             for (mx, my), (other_x, other_y) in (((x0, y0), (x1, y1)), ((x1, y1), (x0, y0))):
@@ -1674,17 +1682,11 @@ class FloorPlanPDFGenerator(BaseGenerator):
             origin_x - offset,
             origin_y + paper_h,
         )
-        c.setFont(_pdf_font_name(bold=True), 11.0)
-        c.drawCentredString(
-            origin_x + paper_w / 2.0,
-            origin_y + paper_h + offset + 3.0,
-            f"{width_mm:.0f} mm",
-        )
-        c.saveState()
-        c.translate(origin_x - offset - 3.5, origin_y + paper_h / 2.0)
-        c.rotate(90)
-        c.drawCentredString(0.0, 0.0, f"{length_mm:.0f} mm")
-        c.restoreState()
+        font = _pdf_font_name(bold=True)
+        _PlanLabel(f"{width_mm:.0f} mm", font, 11.0, origin_x + paper_w / 2.0,
+                   origin_y + paper_h + offset + 4.0).draw(c)
+        _PlanLabel(f"{length_mm:.0f} mm", font, 11.0, origin_x - offset - 4.0,
+                   origin_y + paper_h / 2.0, vertical=True).draw(c)
 
     def _draw_north_arrow(self, c: pdf_canvas.Canvas, x: float, y: float, orientation: str,
                           *, site_boundary: DXFSiteBoundaryInput | None = None) -> None:

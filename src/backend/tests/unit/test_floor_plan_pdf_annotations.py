@@ -10,7 +10,7 @@ import pytest
 from reportlab.lib.units import mm
 from shapely.geometry import LineString, box
 
-from app.services.generators.base import DXFCompositionInput, DXFFloorInput, GeneratorInput
+from app.services.generators.base import DXFCompositionInput, DXFFloorInput, DXFSectionLineInput, GeneratorInput
 from app.services.generators.floor_plan_pdf_generator import FloorPlanPDFGenerator
 from app.services.pilot_layout import canonical_hip_spans, canonical_muji_spans
 
@@ -116,7 +116,12 @@ def _dimensions(page, floor):
 @pytest.mark.asyncio
 async def test_muji_room_dimensions_clear_wall_faces_badges_and_captions():
     floor = _floor(1, canonical_muji_spans(10.35, 10.35, 3.3, 5.8), muji=True)
-    result = await FloorPlanPDFGenerator().generate(_source([floor]))
+    source = _source([floor])
+    source.dxf_composition.section_lines.extend([
+        DXFSectionLineInput("B-B", 5175, -1000, 5175, 11350, "west"),
+        DXFSectionLineInput("A-A", -1000, 5175, 11350, 5175, "south"),
+    ])
+    result = await FloorPlanPDFGenerator().generate(source)
     assert result.metadata["drawing_scales"] == [75]
     with pymupdf.open(stream=result.content, filetype="pdf") as pdf:
         _save_ci_preview(pdf, "MUJI")
@@ -128,6 +133,18 @@ async def test_muji_room_dimensions_clear_wall_faces_badges_and_captions():
         assert len(_plan_hits(page, "W07")) == 3
         dimensions = _dimensions(page, floor)
         paths = page.get_drawings()
+        cuts = [
+            LineString((tuple(item[1]), tuple(item[2])))
+            for path in paths if path.get("width") == pytest.approx(0.65)
+            and "6" in (path.get("dashes") or "")
+            for item in path["items"] if item[0] == "l"
+        ]
+        assert any(abs(line.bounds[2] - line.bounds[0]) > 1 for line in cuts)
+        assert any(abs(line.bounds[3] - line.bounds[1]) > 1 for line in cuts)
+        for rect in _plan_hits(page, "10350 mm"):
+            # Stay inside the glyph area, excluding the font's leading.
+            ink = box(rect.x0 + 2, rect.y0 + 2, rect.x1 - 2, rect.y1 - 2)
+            assert all(not line.intersects(ink) for line in cuts)
         hallway, = [
             path["rect"] for path in paths if path.get("fill") == pytest.approx((0.9, 0.9, 0.93))
             and path["rect"].width == pytest.approx(7050 / 75 * mm, abs=0.02)

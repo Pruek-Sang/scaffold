@@ -70,7 +70,9 @@ async function checkDocumentPreview(page: Page, projectId: string, runId: string
       await frame("mobile");
       await page.setViewportSize({ width: 1440, height: 1000 });
     } else {
-      await canvas.screenshot({ path: test.info().outputPath("left-plan-detail.png") });
+      // The full sheet extends beyond the scroll viewport on short displays.
+      const sheet = await canvas.evaluate(el => (el as HTMLCanvasElement).toDataURL("image/png"));
+      await writeFile(test.info().outputPath("left-plan-detail.png"), Buffer.from(sheet.split(",")[1]!, "base64"));
     }
     await dialog.getByRole("button", { name: "Close", exact: true }).click();
     await expect(dialog).toBeHidden();
