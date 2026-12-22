@@ -126,20 +126,20 @@ def _wrapped(text: str, width_mm: float, size_mm: float = 2.5) -> list[str]:
     return lines
 
 
-def _roof_models(input_data: GeneratorInput) -> tuple[list[_RoofModel], list[str]]:
+def _roof_models(input_data: GeneratorInput) -> tuple[list[_RoofModel], dict[str, set[str]]]:
     from app.services.calculators.roof_fitted_joints import assessed_roofs
 
     roof = input_data.dxf_composition.roof if input_data.dxf_composition else None
     if roof is None or not roof.planes:
-        return [], ["ROOF_GEOMETRY_MISSING"]
+        return [], {"ROOF_GEOMETRY_MISSING": set()}
     models: list[_RoofModel] = []
-    gaps: list[str] = []
+    gap_planes: dict[str, set[str]] = {}
     reports = assessed_roofs(input_data.dxf_composition)
     for plane in roof.planes:
         properties = plane.get("properties", {})
         solved = properties.get("solved_geometry")
         if solved is None:
-            return [], ["ROOF_SOLVED_GEOMETRY_MISSING"]
+            return [], {"ROOF_SOLVED_GEOMETRY_MISSING": set()}
         solved = validate_frozen_roof_geometry(solved, plane["vertices"])
         models.append((plane, solved, validate_roof_structure_layout(plane)))
         source_gaps = properties.get("gaps", [])
@@ -147,7 +147,7 @@ def _roof_models(input_data: GeneratorInput) -> tuple[list[_RoofModel], list[str
             not isinstance(code, str) or not code.strip() for code in source_gaps
         ):
             raise ValueError("Roof source gap codes must be nonempty strings")
-        gaps.extend(plane_roof_gap_codes(plane, source_gaps, reports.get(str(plane.get("id")))))
+        gaps = list(plane_roof_gap_codes(plane, source_gaps, reports.get(str(plane.get("id")))))
         trim = properties.get("edge_trim")
         if trim is None:
             gaps.append("FASCIA_ASSEMBLY_MISSING")
@@ -157,7 +157,10 @@ def _roof_models(input_data: GeneratorInput) -> tuple[list[_RoofModel], list[str
             gaps.append("ROOF_EDGE_ASSEMBLY_PRELIMINARY")
         if roof_covering_recipe(str(plane.get("material") or "")) is None:
             gaps.append("ROOF_COVERING_PROFILE_MISSING")
-    return models, gaps
+        label = str(plane.get("label") or plane.get("plane_label") or plane.get("id") or "")
+        for code in gaps:
+            gap_planes.setdefault(code, set()).add(label)
+    return models, gap_planes
 
 
 class ElevationGenerator(BaseGenerator):
@@ -186,7 +189,8 @@ class ElevationGenerator(BaseGenerator):
         spans = elevation_opening_spans(floors)
         facades = elevation_facades(floors)
         wall_heights = elevation_wall_heights(floors)
-        roof_models, gaps = _roof_models(input_data)
+        roof_models, gap_planes = _roof_models(input_data)
+        gaps = list(gap_planes)
         parapets = frozen_parapet_solids(input_data)
         for facade in facades:
             _slabs, storey_gaps = elevation_storey_projection(facade, wall_heights)
@@ -236,9 +240,11 @@ class ElevationGenerator(BaseGenerator):
             if index > 1:
                 canvas.showPage()
             pages.append(self._draw_facade(canvas, input_data, floors, facade, spans,
-                                           roof_models, parapets, index, len(facades), source_status, gaps))
+                                           roof_models, parapets, index, len(facades), source_status, gaps,
+                                           gap_planes))
         if not facades:
-            self._sheet_frame(canvas, input_data, "NO ELEVATION", 1, 1, None, source_status, gaps)
+            self._sheet_frame(canvas, input_data, "NO ELEVATION", 1, 1, None, source_status, gaps,
+                              gap_planes=gap_planes)
             self._text(canvas, 25, 160, "FROZEN_FACADE_SOURCE_MISSING", 3)
             self._text(canvas, 25, 151, "Wall, opening host and FFL source required; no guessed placement.")
         canvas.save()
@@ -260,7 +266,7 @@ class ElevationGenerator(BaseGenerator):
 
     def _sheet_frame(self, canvas: pdf_canvas.Canvas, source: GeneratorInput, title: str,
                      index: int, count: int, scale: int | None, status: str, gaps: list[str],
-                     *, has_wall_heads: bool = False) -> None:
+                     *, gap_planes: dict[str, set[str]], has_wall_heads: bool = False) -> None:
         page_w, page_h = landscape(A3)
         inset = 10.0 * mm
         bar_h = 6.5 * mm
@@ -336,14 +342,17 @@ class ElevationGenerator(BaseGenerator):
             "ROOF_FOOTPRINT_ENVELOPE_NEEDS_ENGINEER_INPUT": "กรอบหลังคาและจุดรับน้ำหนัก: รอวิศวกรตรวจสอบ (Roof footprint/support)",
             "SOFFIT_ASSEMBLY_NEEDS_ENGINEER_INPUT": "ฝ้าชายคา: รอกำหนดรายละเอียดวัสดุฝ้าและโครงคร่าว (Soffit assembly)",
         }
-        seen_notes: set[str] = set()
+        # Merge matching translations only after collecting their source planes.
+        notes: dict[str, set[str]] = {}
         for gap in sorted(set(gaps)):
             if gap.startswith(("OPENING_HOST_MISSING:", "FLOOR_SLAB_", "STOREY_JUNCTION_")):
                 continue
             note_txt = fascia_budget_note(source, gap) or gap_labels.get(gap) or humanize_warning(gap)
-            if note_txt and note_txt not in seen_notes:
-                seen_notes.add(note_txt)
-                left.append(note_txt)
+            if note_txt:
+                notes.setdefault(note_txt, set()).update(gap_planes.get(gap, ()))
+        for note_txt, owners in notes.items():
+            planes = ", ".join(sorted(filter(None, owners)))
+            left.append(f"[{planes}] {note_txt}" if planes else note_txt)
         if any(gap.startswith("FLOOR_SLAB_SOURCE_MISSING:") for gap in gaps):
             left.append("พื้น ค.ส.ล.: รอข้อมูลความหนาแผ่นพื้น (Slab source missing)")
         if any(gap.startswith("FLOOR_SLAB_OUTLINE_MISSING:") for gap in gaps):
@@ -443,7 +452,8 @@ class ElevationGenerator(BaseGenerator):
     def _draw_facade(self, canvas: pdf_canvas.Canvas, source: GeneratorInput, floors: list[DXFFloorInput],
                      facade: ElevationFacade, spans: dict[str, Any],
                      roof_models: list[_RoofModel], parapets: list[ParapetSolid],
-                     index: int, count: int, status: str, gaps: list[str]) -> dict[str, Any]:
+                     index: int, count: int, status: str, gaps: list[str],
+                     gap_planes: dict[str, set[str]]) -> dict[str, Any]:
         walls = []
         for floor, wall in facade.walls:
             start, end, *_ = wall_geometry(wall)
@@ -494,7 +504,8 @@ class ElevationGenerator(BaseGenerator):
         orientation = extract_orientation(source.spec_json)
         frame = resolve_drawing_orientation(orientation, source.dxf_composition.site_boundary if source.dxf_composition else None)
         self._sheet_frame(canvas, source, facade.title(orientation, orientation_frame=frame),
-                          index, count, scale, status, gaps, has_wall_heads=bool(head_bounds))
+                          index, count, scale, status, gaps, gap_planes=gap_planes,
+                          has_wall_heads=bool(head_bounds))
         canvas.setStrokeGray(0.05)
         canvas.setLineWidth(.35 * mm)
         def draw_region(region: Any, *, fill: bool = False) -> None:

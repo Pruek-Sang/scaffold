@@ -179,6 +179,36 @@ def test_closed_gaps_are_listed_apart_with_the_assumed_value():
     assert "ASSUMED · allowance = 10 %" in page and "ไม่ใช่การรับรองแบบ" in page
 
 
+def test_roof_gap_register_preserves_plane_identity_once_per_open_code():
+    from app.services.generators.cad_package_contract import _architecture_contract
+
+    structure = "ROOF_STRUCTURE_NEEDS_ENGINEER_INPUT"
+    envelope = "ROOF_FOOTPRINT_ENVELOPE_NEEDS_ENGINEER_INPUT"
+    fascia = "FASCIA_MATERIAL_FIXING_NEEDS_ENGINEER_INPUT"
+    planes = [
+        {"id": "home", "label": "R1", "properties": {"gaps": [structure, envelope, structure]}},
+        {"id": "garage", "plane_label": "R2-CARPORT",
+         "properties": {"gaps": [structure, fascia], "edge_trim": {"gaps": [fascia]}}},
+    ]
+    source = {"roof": {"planes": list(reversed(planes))}}
+    before = deepcopy(source)
+    architecture = _architecture_contract(source, (1,))
+    gaps = [gap.to_payload() for gap in architecture.gaps]
+    assert source == before
+    assert all("roof_planes" not in gap for gap in gaps if gap["code"].startswith("ARCH_"))
+    ledger = {"gaps": [gap for gap in gaps if gap["code"] in (structure, envelope, fascia)]}
+    register = _build(engineering_gaps=ledger)
+    assert len(ledger["gaps"]) == register["counts"]["total"] == 3
+    rows = {row["code"]: row for row in json.loads(register_json(register))["warnings"]}
+    home = {"roof_plane_id": "home", "label": "R1"}
+    garage = {"roof_plane_id": "garage", "label": "R2-CARPORT"}
+    assert rows[structure]["roof_planes"] == [home, garage]
+    assert rows[envelope]["roof_planes"] == [home]
+    assert rows[fascia]["roof_planes"] == [garage]
+    assert all(row["severity"] == "BLOCKING" and row["raw"]["blocks_final"] for row in rows.values())
+    assert "R1 · home<br>R2-CARPORT · garage" in register_html(register).decode()
+
+
 def test_unknown_selectors_are_rejected_instead_of_ignored():
     for covers in ([{}], [{"name": "E4"}], ["PANEL"]):
         with pytest.raises(WarningRegisterError, match="selector"):

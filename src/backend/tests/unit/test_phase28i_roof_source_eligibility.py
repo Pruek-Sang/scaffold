@@ -553,6 +553,72 @@ def test_draft_roof_review_is_plane_bound_and_never_grants_approval():
     assert len(failures()) == 2
 
 
+def test_muji_supplied_receiver_ratings_preserve_both_drafts_and_replay_exact_routes():
+    from app.services.calculators.roof_draft_design import KEY as DESIGN, read_draft_design
+    from app.services.calculators.roof_draft_drainage import RULE
+    from app.services.calculators.roof_drainage_draft import (
+        KEY, freeze_eave_drainage, read_eave_hydraulic_evidence, without_verified_eave_drainage,
+    )
+    from app.services.muji_preliminary import with_draft_gutters
+    from tests.unit.civil.test_civil_v2_benchmarks import _asymmetric_one_storey_gable_with_canopy
+
+    draft = {"roof": {"rainwater": {"plan_rule": RULE, "draft_diameter_mm": 100}}}
+    unrated = _asymmetric_one_storey_gable_with_canopy()
+    bare = without_verified_eave_drainage(unrated)
+    assert with_draft_gutters(bare, draft) == unrated
+    assert "rated_drainage_sha256" not in unrated[DESIGN]
+    main, carport = [row["id"] for row in unrated["ancillary_geometry"]["roof_planes"]]
+    checks = read_eave_hydraulic_evidence(unrated)
+    declarations = deepcopy(unrated[KEY])
+    for pid, declaration in declarations.items():
+        declaration["hydraulics"]["conveyance"]["receiver_ratings"] = [
+            {"id": row["receiver_ref"], "capacity_lpm": row["required_lpm"] + 1.,
+             "capacity_ref": f"Test fixture {pid} / {row['receiver_ref']}"}
+            for row in checks[pid]["receiver_schedule"]
+        ]
+
+    def capture(data):
+        explicit = freeze_eave_drainage(bare, data)
+        original = deepcopy(explicit)
+        result = with_draft_gutters(explicit, draft)
+        assert explicit == original
+        assert with_draft_gutters(result, draft) is result
+        assert without_verified_eave_drainage(result) == bare
+        assert set(result[DESIGN]["rated_drainage_sha256"]) == set(data)
+        for old, new in zip(unrated["ancillary_geometry"]["roof_planes"],
+                            result["ancillary_geometry"]["roof_planes"], strict=True):
+            assert read_draft_design(new) == read_draft_design(old) is not None
+        return result
+
+    one = read_eave_hydraulic_evidence(capture({main: declarations[main]}))
+    assert one[main]["passes"] is True and one[carport] == checks[carport]
+    both = capture(declarations)
+    assert all(row["passes"] is True for row in read_eave_hydraulic_evidence(both).values())
+    partial = deepcopy(declarations)
+    rows = partial[main]["hydraulics"]["conveyance"]["receiver_ratings"]
+    absent = rows.pop()["id"]
+    rows[0]["capacity_lpm"] = 0.01
+    report = read_eave_hydraulic_evidence(capture(partial))[main]
+    assert report["missing"]["receiver_ratings"] == [absent]
+    assert report["shortfalls"]["receivers"] == [rows[0]["id"]] and report["passes"] is False
+
+    foreign = deepcopy(declarations)
+    foreign[main]["hydraulics"]["conveyance"]["receiver_ratings"] = (
+        declarations[carport]["hydraulics"]["conveyance"]["receiver_ratings"])
+    with pytest.raises(ValueError, match="unknown or duplicate terminal receiver"):
+        freeze_eave_drainage(bare, foreign)
+    changed = deepcopy(declarations)
+    changed[main]["hydraulics"]["basis_ref"] = "Different design basis"
+    with pytest.raises(ValueError, match="drainage basis differs"):
+        with_draft_gutters(freeze_eave_drainage(bare, changed), draft)
+    # Tampering with both copies of a rating must still break the saved design binding.
+    both[KEY][main]["hydraulics"]["conveyance"]["receiver_ratings"][0]["capacity_lpm"] += 1
+    props = both["ancillary_geometry"]["roof_planes"][0]["properties"]
+    props["drainage_hydraulics"]["conveyance"]["receiver_ratings"][0]["capacity_lpm"] += 1
+    with pytest.raises(ValueError, match="draft design differs"):
+        without_verified_eave_drainage(both)
+
+
 def test_hip_sheet_traces_actual_axes_and_unrated_pits_without_claiming_member_checks():
     from dataclasses import replace
     from app.services.calculators.civil_v2 import run_civil_v2_pipeline

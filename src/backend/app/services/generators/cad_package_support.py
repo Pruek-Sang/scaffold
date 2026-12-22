@@ -344,6 +344,7 @@ def build_assumptions_and_gaps_pdf(
     draw_line("รายการที่ต้องตรวจเพิ่มเติม", bold=True, size=11)
     gap_rows = engineering_gaps.get("gaps")
     references: list[tuple[int, str]] = []
+    roof_sources: set[tuple[str, str]] = set()
     if isinstance(gap_rows, list) and gap_rows:
         for index, gap in enumerate(gap_rows, 1):
             if not isinstance(gap, Mapping):
@@ -357,7 +358,13 @@ def build_assumptions_and_gaps_pdf(
             if y < 82:
                 canvas.showPage()
                 begin_page()
-            draw_line(f"{index}. {title} · {gap.get('file_name') or 'ทั้งชุด'} · {status}", bold=True)
+            planes = [str(plane.get("label") or plane.get("roof_plane_id"))
+                      for plane in gap.get("roof_planes") or () if plane.get("label") or plane.get("roof_plane_id")]
+            roof_sources.update((str(plane["label"]), str(plane["roof_plane_id"]))
+                                for plane in gap.get("roof_planes") or ()
+                                if plane.get("label") and plane.get("roof_plane_id"))
+            affected = " · ผืนหลังคา " + ", ".join(planes) if planes else ""
+            draw_line(f"{index}. {title}{affected} · {gap.get('file_name') or 'ทั้งชุด'} · {status}", bold=True)
             message = str(gap.get("message") or "รอรายละเอียดจากวิศวกร")
             for field, label in (
                 ("main_breaker_type", "main breaker type"),
@@ -391,6 +398,8 @@ def build_assumptions_and_gaps_pdf(
                        ("design_run_id", "รอบออกแบบ"), ("export_id", "ชุดส่งออก")):
         draw_line(f"{title} · {contract.lineage[key]}")
     draw_line(f"ลายนิ้วมือแบบ SHA-256 · {contract.drawing_model_hash}", size=9)
+    for label, plane_id in sorted(roof_sources):
+        draw_line(f"ผืนหลังคา {label} · {plane_id}", size=9)
     if references:
         draw_line("เลขรายการในรายงานและรหัสสำหรับเทียบทะเบียน", bold=True)
     for index, code in references:

@@ -275,8 +275,8 @@ def _route_takeoff(data: Any, composition: Mapping[str, Any]) -> ResolvedGap | N
 # ---------------------------------------------------------------- drafted roof and stair
 
 
-def _drafted_roof(composition: Mapping[str, Any]) -> tuple[list[ResolvedGap], dict[str, str]]:
-    """The draft solver lists what it answered. Fixings and member approval always stay open."""
+def _drafted_roof(composition: Mapping[str, Any]) -> dict[str, str]:
+    """Keep review items open even when a preliminary assembly has been drawn."""
     from app.services.calculators.roof_draft_design import read_draft_design
 
     planes = _rows(_map(composition.get("roof")).get("planes"))
@@ -290,32 +290,19 @@ def _drafted_roof(composition: Mapping[str, Any]) -> tuple[list[ResolvedGap], di
         found = [designs[key] for key in declared[code]]
         return [d for d in found if d] if found and all(d and topic in d["drafted"] for d in found) else []
 
-    resolved, narrowed = [], {}
-    if rows := answered(SOFFIT, "soffit"):
-        part = rows[0]["soffit"]
-        resolved.append(ResolvedGap(
-            SOFFIT, "A-ARCH.dxf", "drawing_set.composition.roof.planes[*].properties.draft_design.soffit",
-            "Each roof has a drafted board, frame depth and underside level rebuilt from its source.",
-            {"roofs": [{"roof_plane_id": key, **designs[key]["soffit"]} for key in declared[SOFFIT]]},  # type: ignore[index]
-            ({"name": "soffit_board", "status": "ASSUMED", "value": part["board_mm"], "unit": "mm",
-              "source": f"{part['code']} / roof_draft_design.BOARD",
-              "reason": "Draft board. The owner has not selected the soffit material.", "brief_path": None},),
-            "Soffit product data stays in ROOF_DRAFT_DESIGN_ENGINEER_REVIEW.",
-        ))
-    if rows := answered(FOOTPRINT, "footprint"):
-        resolved.append(ResolvedGap(
-            FOOTPRINT, "A-ARCH.dxf", "drawing_set.composition.roof.planes[*].properties.draft_design.footprint",
-            "All footprint corners sit on source columns inside the solved roof boundary.",
-            {"roofs": [{"roof_plane_id": key, "corners": len(designs[key]["footprint"]["corners_mm"])}  # type: ignore[index]
-                       for key in declared[FOOTPRINT]]},
-            (), "Overhang choice and survey setting out.",
-        ))
+    narrowed: dict[str, str] = {}
+    if answered(SOFFIT, "soffit"):
+        narrowed[SOFFIT] = (
+            "DRAFT soffit board, frame and underside are shown. Verify the product, fixings and installation.")
+    if answered(FOOTPRINT, "footprint"):
+        narrowed[FOOTPRINT] = (
+            "DRAFT roof envelope follows the model columns. Verify the surveyed boundary, corners and overhang.")
     if rows := answered(FASCIA_FIXING, "fascia"):
         part = rows[0]["fascia"]
         narrowed[FASCIA_FIXING] = (
             f"Fascia board {part['code']} {part['height_mm']:g} x {part['board_mm']:g} mm is drafted (PROVISIONAL); "
             "fixings and wind uplift need engineer input.")
-    return resolved, narrowed
+    return narrowed
 
 
 def _stair_headroom(data: Any, composition: Mapping[str, Any]) -> dict[str, str]:
@@ -359,7 +346,7 @@ def review_source_gaps(data: Any, drawing_set_payload: Mapping[str, Any]) -> Sou
             if found is not None:
                 resolved.append(found)
     # The package contract already rejects a stored roof draft that differs from its source.
-    drafted, narrowed = _drafted_roof(composition)
+    narrowed = _drafted_roof(composition)
     labels = {FASCIA_PRICE: "Fascia takeoff and BOQ rate do not reconcile",
               ROUTE_TAKEOFF: "Pipe axes, route register and BOQ do not reconcile; NTS is not takeoff"}
     narrowed.update({code: f"{labels[code]}. {reason[:160]}." for code, reason in withheld.items()})
@@ -367,4 +354,4 @@ def review_source_gaps(data: Any, drawing_set_payload: Mapping[str, Any]) -> Sou
         narrowed.update(_stair_headroom(data, composition))
     except (KeyError, TypeError, ValueError) as exc:
         withheld[STAIR_DETAIL] = f"stair clearance was not reproduced: {type(exc).__name__}"
-    return SourceGapReview(run, tuple(sorted([*resolved, *drafted], key=lambda r: r.code)), narrowed, withheld)
+    return SourceGapReview(run, tuple(sorted(resolved, key=lambda r: r.code)), narrowed, withheld)

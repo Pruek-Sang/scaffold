@@ -6,6 +6,7 @@ a weir at the outlet. The connection to the public drain is not designed here.
 
 from __future__ import annotations
 
+from copy import deepcopy
 import math
 from typing import Any
 
@@ -160,6 +161,43 @@ def with_hip_gutters(snapshot: dict[str, Any]) -> dict[str, Any]:
         return snapshot
     result = freeze_eave_drainage(snapshot, {roof["id"]: hip_declaration(roof)})
     result["hip_drainage_rule"] = HIP_RULE
+    return result
+
+
+def has_receiver_ratings(declaration: dict[str, Any]) -> bool:
+    """Older declarations contain only per-face outlets."""
+    hydraulics = declaration.get("hydraulics")
+    network = hydraulics.get("conveyance") if isinstance(hydraulics, dict) else None
+    return isinstance(network, dict) and "receiver_ratings" in network
+
+
+def with_receiver_ratings(expected: dict[str, Any], supplied: dict[str, Any]) -> dict[str, Any]:
+    """Accept only pit ratings on the exact recomputed MUJI route, including each upstream outlet."""
+    if supplied == expected:
+        return expected
+    other = deepcopy(supplied)
+    try:
+        ratings = other["hydraulics"]["conveyance"].pop("receiver_ratings")
+    except (KeyError, TypeError, AttributeError) as exc:
+        raise ValueError("Roof drainage basis differs from the source eave and columns") from exc
+    if other != expected:
+        raise ValueError("Roof drainage basis differs from the source eave and columns")
+    network = expected["hydraulics"]["conveyance"]
+    terminals = {row["receiver_ref"] for row in network["runs"] if "receiver_ref" in row}
+    if not isinstance(ratings, list) or not ratings:
+        raise ValueError("Expected a nonempty list of roof receiver ratings")
+    for row in ratings:
+        if not isinstance(row, dict) or set(row) != {"id", "capacity_lpm", "capacity_ref"}:
+            raise ValueError("Expected receiver id, capacity_lpm and capacity_ref")
+        identity, capacity, reference = row["id"], row["capacity_lpm"], row["capacity_ref"]
+        if not isinstance(identity, str) or identity not in terminals:
+            raise ValueError("Unknown or duplicate terminal receiver on this roof")
+        terminals.remove(identity)
+        if (type(capacity) not in (int, float) or not math.isfinite(capacity) or capacity <= 0
+                or not isinstance(reference, str) or not reference.strip()):
+            raise ValueError("Receiver rating requires positive finite capacity and a source reference")
+    result = deepcopy(expected)
+    result["hydraulics"]["conveyance"]["receiver_ratings"] = ratings
     return result
 
 

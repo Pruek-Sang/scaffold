@@ -143,8 +143,11 @@ def _drawing_set(report: Any) -> Iterable[dict[str, Any]]:
 def _gaps(ledger: Mapping[str, Any]) -> Iterable[dict[str, Any]]:
     for index, item in enumerate(ledger.get("gaps") or ()):
         floor = "BLOCKING" if item.get("severity") == "blocking" else "WARNING"
-        yield _entry("engineering_gaps", str(item.get("discipline") or "drawing_set"), item,
-                     f"engineering_gaps.gaps[{index}]", floor=floor, file_name=item.get("file_name"))
+        entry = _entry("engineering_gaps", str(item.get("discipline") or "drawing_set"), item,
+                       f"engineering_gaps.gaps[{index}]", floor=floor, file_name=item.get("file_name"))
+        if item.get("roof_planes"):
+            entry["roof_planes"] = _plain(item["roof_planes"])
+        yield entry
 
 
 def _merge(entries: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -267,6 +270,9 @@ def _text(value: Any) -> str:
 def _row(row: Mapping[str, Any]) -> str:
     raw = row["raw"] if isinstance(row["raw"], str) else json.dumps(row["raw"], ensure_ascii=False, sort_keys=True)
     sources = "<br>".join(_text(" · ".join(filter(None, (s["location"], s["source_path"])))) for s in row["sources"])
+    entities = [_text(row["entity_id"])] if row["entity_id"] else []
+    for plane in row.get("roof_planes") or ():
+        entities.append(" · ".join(_text(value) for value in (plane.get("label"), plane.get("roof_plane_id")) if value))
     places, links = [], []
     for doc in row["documents"]:
         page = f"หน้า {doc['page']}" if type(doc["page"]) is int else f"หน้า {NO_DATA}"
@@ -278,7 +284,7 @@ def _row(row: Mapping[str, Any]) -> str:
         _text(row["code"]), _text(_SEVERITY_TH[row["severity"]] + (f" ({', '.join(row['severity_stated'])})"
                                                                  if row["severity_stated"] else "")),
         _text(_CATEGORY_TH.get(row["category"], row["category"])), _text(row["description"] or "ยังไม่มีคำแปล"),
-        _text(raw), sources, _text(row["entity_id"]), "<br>".join(places) or NO_DATA, "<br>".join(links) or "ไม่มีลิงก์",
+        _text(raw), sources, "<br>".join(entities) or NO_DATA, "<br>".join(places) or NO_DATA, "<br>".join(links) or "ไม่มีลิงก์",
     )
     return f'<tr class="{row["severity"].lower()}">' + "".join(f"<td>{cell}</td>" for cell in cells) + "</tr>"
 

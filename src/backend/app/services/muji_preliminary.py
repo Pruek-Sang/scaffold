@@ -313,21 +313,41 @@ def with_draft_gutters(
     from shapely.geometry import LineString, Polygon
 
     from app.services.calculators.roof_draft_design import (
+        KEY as DESIGN_KEY,
         source_columns,
         with_draft_design,
     )
     from app.services.calculators.roof_draft_drainage import (
         RULE as DRAINAGE_RULE,
         eave_end_declaration,
+        has_receiver_ratings,
+        with_receiver_ratings,
     )
     from app.services.calculators.roof_drainage_draft import (
         KEY as DRAINAGE_KEY,
         freeze_eave_drainage,
+        without_verified_eave_drainage,
     )
 
     rain = draft["roof"]["rainwater"]
-    if DRAINAGE_KEY in snapshot or "plan_rule" not in rain:
+    if "plan_rule" not in rain:
         return snapshot
+    original = snapshot
+    supplied = snapshot.get(DRAINAGE_KEY, {})
+    if DRAINAGE_KEY in snapshot:
+        # The spec's explicit drainage is frozen before MUJI defaults. Replay it before
+        # combining site ratings with the independently rebuilt two-plane design.
+        if rain["plan_rule"] != DRAINAGE_RULE:
+            return snapshot
+        if not isinstance(supplied, dict) or any(not isinstance(row, dict) for row in supplied.values()):
+            raise ValueError("Invalid frozen roof drainage declaration")
+        if not any(has_receiver_ratings(row) for row in supplied.values()) and (
+            "rated_drainage_sha256" not in snapshot.get(DESIGN_KEY, {})
+        ):
+            return snapshot
+        snapshot = without_verified_eave_drainage(original)
+        if DESIGN_KEY in original:
+            return original
     roofs = snapshot["ancillary_geometry"]["roof_planes"]
     if any(
         roof.get("source") != "ai"
@@ -339,7 +359,7 @@ def with_draft_gutters(
             .intersection(roof["properties"]))
         for roof in roofs
     ):
-        return snapshot
+        return original
     if (
         rain["plan_rule"] not in ("muji_eave_midpoint_v1", DRAINAGE_RULE)
         or rain["draft_diameter_mm"] != 100
@@ -369,6 +389,10 @@ def with_draft_gutters(
                 source_columns(snapshot),
                 rain["draft_diameter_mm"],
             )
+            if roof["id"] in supplied:
+                declarations[roof["id"]] = with_receiver_ratings(
+                    declarations[roof["id"]], supplied[roof["id"]]
+                )
             continue
         edges = [LineString([v[:2] for v in edge]) for edge in geometry["eaves"]]
         outlets = {}

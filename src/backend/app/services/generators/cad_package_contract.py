@@ -72,6 +72,12 @@ def paper_source_status_label(raw: object) -> str:
 
 
 @dataclass(frozen=True)
+class RoofGapPlane:
+    roof_plane_id: str | None
+    label: str | None
+
+
+@dataclass(frozen=True)
 class EngineeringGap:
     code: str
     discipline: str
@@ -79,6 +85,16 @@ class EngineeringGap:
     message: str
     source_path: str | None = None
     blocks_final: bool = True
+    roof_planes: tuple[RoofGapPlane, ...] = ()
+
+    def to_payload(self) -> dict[str, Any]:
+        row = asdict(self)
+        planes = row.pop("roof_planes")
+        if planes:
+            # Snapshot order may follow UUIDs. Keep the same readable order
+            # in the contract, ledger, assumptions PDF and warning register.
+            row["roof_planes"] = sorted(planes, key=lambda plane: (plane["label"] or "", plane["roof_plane_id"] or ""))
+        return row
 
 
 @dataclass(frozen=True)
@@ -247,7 +263,7 @@ class CadPackageContract:
                     "file_name": item.file_name,
                     "sheets": [asdict(sheet) for sheet in item.sheets],
                     "standards": [standard.to_payload() for standard in item.standards],
-                    "gaps": [asdict(gap) for gap in item.gaps],
+                    "gaps": [gap.to_payload() for gap in item.gaps],
                     "final_status": item.final_status,
                 }
                 for item in self.files
@@ -662,25 +678,40 @@ def _architecture_contract(
     from app.services.calculators.roof_draft_design import read_draft_design
     from app.services.calculators.roof_frame_analysis import validate_roof_frame_analysis
 
-    roof_gap_codes: set[str] = set()
+    roof_gap_planes: dict[str, list[RoofGapPlane]] = {}
     roof_reviews: list[str] = []
+    review_planes: list[RoofGapPlane] = []
     for item in _rows(roof.get("planes")):
         plane = dict(item)
         props = _mapping(plane.get("properties"))
         analysis = _mapping(props.get("frame_analysis"))
         report = (validate_roof_frame_analysis(plane, dict(composition))
                   if {"joint_assessment", "multiport_qualification_catalog"} & analysis.keys() else None)
-        roof_gap_codes.update(plane_roof_gap_codes(plane, props.get("gaps") or (), report))
-        roof_gap_codes.update(str(code) for code in _mapping(props.get("edge_trim")).get("gaps") or ())
+        # Attribute only the codes still open on this plane after its own
+        # hydraulic and structural evidence has been applied.
+        source = RoofGapPlane(
+            str(plane.get("id") or plane.get("roof_plane_id") or "") or None,
+            str(plane.get("label") or plane.get("plane_label") or "") or None,
+        )
+        pending = set(plane_roof_gap_codes(plane, props.get("gaps") or (), report))
+        pending.update(str(code) for code in _mapping(props.get("edge_trim")).get("gaps") or ())
+        for code in pending:
+            sources = roof_gap_planes.setdefault(code, [])
+            if (source.roof_plane_id or source.label) and source not in sources:
+                sources.append(source)
         design = read_draft_design(plane)
-        if design is not None:
+        if design is not None and design["review"]:
             roof_reviews.extend(design["review"])
+            if (source.roof_plane_id or source.label) and source not in review_planes:
+                review_planes.append(source)
+    roof_gap_codes = set(roof_gap_planes)
     if roof_reviews:
         # The draft answers the drawing inputs. It does not answer these engineering reviews.
         gaps.append(EngineeringGap(
             code="ROOF_DRAFT_DESIGN_ENGINEER_REVIEW", discipline="structural", severity="warning",
             message="Preliminary roof design; engineer review: " + "; ".join(dict.fromkeys(roof_reviews)) + ".",
             source_path="drawing_set.composition.roof.planes[*].properties.draft_design",
+            roof_planes=tuple(review_planes),
         ))
     if len(_rows(roof.get("planes"))) > 1:
         # Multi-level sources retain every disclosure; enlarge their shared
@@ -708,6 +739,7 @@ def _architecture_contract(
             code=code, discipline="architecture", severity="blocking",
             message=known_messages.get(code, f"Roof source declares unresolved input: {code}"),
             source_path="drawing_set.composition.roof.planes[*].properties",
+            roof_planes=tuple(roof_gap_planes[code]),
         ) for code in sorted(roof_gap_codes))
         sheets = [replace(sheet, source_status="needs_engineer_input",
                           gap_codes=tuple(sorted(set(sheet.gap_codes) | roof_gap_codes)))

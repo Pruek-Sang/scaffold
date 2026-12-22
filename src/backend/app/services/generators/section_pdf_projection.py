@@ -314,6 +314,11 @@ def draw_canonical_section_pdf(
     sections = []
     overall_status = "preliminary"
     receiver_notes = _receiver_notes(source)
+    plane_labels = {
+        str(plane.get("id", plane.get("label", "roof"))):
+            str(plane.get("label") or plane.get("plane_label") or plane.get("id") or "roof")
+        for plane in composition.roof.planes
+    } if composition.roof else {}
     for index, view in enumerate(views, 1):
         if index > 1:
             canvas.showPage()
@@ -323,20 +328,24 @@ def draw_canonical_section_pdf(
         if status == "needs_engineer_input":
             overall_status = status
         source_notes_list: list[str] = []
+        roof_notes: dict[str, set[str]] = {}
         for row in entities:
-            if row.dxftype() != "TEXT" or not _SOURCE_NOTE_MARKERS.intersection(_tags(row)):
+            tags = _tags(row)
+            if row.dxftype() != "TEXT" or not _SOURCE_NOTE_MARKERS.intersection(tags):
                 continue
             raw = str(row.dxf.text)
-            if "SECTION_ROOF_SOURCE_GAP" in _tags(row):
+            if "SECTION_ROOF_SOURCE_GAP" in tags:
                 # Keep the A6 disclosure and translation tied to the source code,
                 # independent of the more compact plane-specific CAD wording.
-                if any(tag.startswith("draft_sha256=") for tag in _tags(row)):
-                    code, = (tag.split("=", 1)[1] for tag in _tags(row) if tag.startswith("gap_code="))
+                if any(tag.startswith("draft_sha256=") for tag in tags):
+                    code, = (tag.split("=", 1)[1] for tag in tags if tag.startswith("gap_code="))
                     raw = code.replace("_", " ")
+                plane_id, = (tag.split("=", 1)[1] for tag in tags if tag.startswith("roof_plane_id="))
                 label = fascia_budget_note(source, raw) or humanize_warning(raw, exact=True)
-                if label != raw:
-                    source_notes_list.append(label)
-            source_notes_list.append(raw)
+                for note in (label, raw):
+                    roof_notes.setdefault(note, set()).add(plane_labels[plane_id])
+            else:
+                source_notes_list.append(raw)
         if "SECTION_STAIR_COORDINATION_GAP" in gaps and source.spec_json.get("hip_stair_clearance") is not None:
             from app.services.hip_preliminary import read_stair_clearance
 
@@ -347,15 +356,33 @@ def draw_canonical_section_pdf(
                     f"{stair['lowest']['surface_id']} / {stair['lowest']['kind']} / min. {stair['minimum_mm']:g} mm",
                     f"Roof frame allowance {stair['frame_reservation_mm']:g} mm / services excluded",
                 ])
-        source_notes = (*dict.fromkeys(source_notes_list), *receiver_notes)
+        # Only the current cut supplies gap owners. Separate headings keep the
+        # complete translated and canonical strings at their original line widths.
+        groups: dict[tuple[str, ...], list[str]] = {}
+        for note, owners in roof_notes.items():
+            groups.setdefault(tuple(sorted(owners)), []).append(note)
+        source_notes = list(dict.fromkeys(source_notes_list))
+        headings: set[str] = set()
+        for planes, notes in groups.items():
+            heading = f"หลังคา / ROOF · {', '.join(planes)}"
+            headings.add(heading)
+            source_notes.extend([heading, *notes])
+        if receiver_notes:
+            # The hydraulic register covers the whole building, including planes
+            # outside this cut. Keep it distinct from cut-specific review items.
+            heading = "จุดรับน้ำทั้งอาคาร / ALL RECEIVERS"
+            headings.add(heading)
+            source_notes.extend([heading, *receiver_notes])
         drawing_entities = [
             row for row in entities
             if row.dxftype() != "TEXT" or not _SOURCE_NOTE_MARKERS.intersection(_tags(row))
         ]
         note_font = get_pdf_font_name()
+        heading_font = get_pdf_font_name(bold=True)
         note_size = 10.5
         note_panel_width = max(
-            86.0, max((stringWidth(note, note_font, note_size) / mm + 8.0 for note in source_notes), default=0.0),
+            86.0, max((stringWidth(note, heading_font if note in headings else note_font, note_size)
+                       / mm + 8.0 for note in source_notes), default=0.0),
         )
         note_panel_x = _PLOT[2] - note_panel_width
         plot = (_PLOT[0], _PLOT[1], note_panel_x - 8.0, _PLOT[3]) if source_notes else _PLOT
@@ -407,12 +434,12 @@ def draw_canonical_section_pdf(
             canvas.setFont(get_pdf_font_name(bold=True), 11.5)
             canvas.setFillColor(ACCENT_NAVY)
             canvas.drawString(note_x + 4 * mm, note_panel_top - 7 * mm, "ข้อมูลที่ต้องยืนยัน / SOURCE NOTES")
-            canvas.setFont(note_font, note_size)
-            canvas.setFillColor(INK_PRIMARY)
             baseline = note_panel_top - 15 * mm
             for note in source_notes:
                 if baseline < note_panel_bottom + 5 * mm:
                     raise ValueError("A6: source review notes exceed the page capacity")
+                canvas.setFont(heading_font if note in headings else note_font, note_size)
+                canvas.setFillColor(ACCENT_NAVY if note in headings else INK_PRIMARY)
                 canvas.drawString(note_x + 4 * mm, baseline, note)
                 baseline -= 5.2 * mm
 

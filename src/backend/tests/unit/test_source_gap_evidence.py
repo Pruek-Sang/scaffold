@@ -182,7 +182,7 @@ def test_evidence_never_crosses_runs_or_survives_an_invalid_drawing():
         evidence.review_source_gaps(data, payload)
 
 
-def test_a_roof_draft_closes_only_the_topics_it_drafted(monkeypatch):
+def test_a_roof_draft_refines_the_explanation_but_never_closes_review_items(monkeypatch):
     design = {
         "drafted": ["fascia", "footprint", "soffit"],
         "soffit": {"code": "ARCH-SOFFIT-V3", "board_mm": 4., "frame_mm": 25., "underside_mm": 2800.},
@@ -195,14 +195,20 @@ def test_a_roof_draft_closes_only_the_topics_it_drafted(monkeypatch):
     planes = payload["composition"]["roof"]["planes"]
     del data.spec_json["boq_budget"]
     review = evidence.review_source_gaps(data, payload)
-    assert review.codes == {evidence.SOFFIT, evidence.FOOTPRINT}
+    assert not review.codes
+    for code in (evidence.SOFFIT, evidence.FOOTPRINT):
+        assert "DRAFT" in review.narrowed[code] and "Verify" in review.narrowed[code]
+        assert not review.get(code)
     assert "fixings and wind uplift need engineer input" in review.narrowed[evidence.FASCIA_FIXING]
     assert "ROOF_STRUCTURE_NEEDS_ENGINEER_INPUT" not in {*review.codes, *review.narrowed}
     # The second roof declares the soffit gap but has no draft. One solved roof cannot answer for both.
     planes.append({"id": "roof-2", "properties": {"gaps": [evidence.SOFFIT]}})
-    assert evidence.review_source_gaps(data, payload).codes == {evidence.FOOTPRINT}
+    partial = evidence.review_source_gaps(data, payload)
+    assert not partial.codes
+    assert evidence.SOFFIT not in partial.narrowed and evidence.FOOTPRINT in partial.narrowed
     design["drafted"].remove("footprint")
-    assert not evidence.review_source_gaps(data, payload).codes
+    missing = evidence.review_source_gaps(data, payload)
+    assert not missing.codes and evidence.FOOTPRINT not in missing.narrowed
 
 
 def test_measured_headroom_shortens_the_stair_warning_without_closing_it(monkeypatch):

@@ -1040,6 +1040,14 @@ def with_draft_design(snapshot: dict[str, Any], roof_ids: Iterable[str]) -> dict
         props[PROPERTY] = deepcopy(design)
         props["structure_layout"] = structure_layout(identity, design)
     result[KEY] = {"schema": SCHEMA, "roof_plane_ids": wanted, "unresolved": unresolved}
+    # Preserve the legacy basis byte-for-byte when no site ratings were supplied.
+    from app.services.calculators.roof_draft_drainage import has_receiver_ratings
+    from app.services.calculators.roof_drainage_draft import KEY as DRAINAGE_KEY
+
+    rated = {pid: _digest([pid, declaration]) for pid, declaration in result.get(DRAINAGE_KEY, {}).items()
+             if has_receiver_ratings(declaration)}
+    if rated:
+        result[KEY]["rated_drainage_sha256"] = rated
     return result
 
 
@@ -1061,7 +1069,7 @@ def without_verified_draft_design(snapshot: dict[str, Any]) -> dict[str, Any]:
         if roof["id"] in basis["roof_plane_ids"]:
             roof["properties"].pop(PROPERTY, None)
             roof["properties"].pop("structure_layout", None)
-    from app.services.calculators.roof_draft_drainage import eave_end_declaration
+    from app.services.calculators.roof_draft_drainage import eave_end_declaration, with_receiver_ratings
     from app.services.calculators.roof_drainage_draft import KEY as DRAINAGE_KEY
 
     centres = {r["id"]: Polygon([p[:2] for p in r["properties"]["solved_geometry"]["boundary_mm"]]).centroid
@@ -1071,8 +1079,7 @@ def without_verified_draft_design(snapshot: dict[str, Any]) -> dict[str, Any]:
     for roof in roofs:
         other, = (c for key, c in centres.items() if key != roof["id"])
         rebuilt = eave_end_declaration(roof, (other.x, other.y), source_columns(source), 100)
-        if source[DRAINAGE_KEY][roof["id"]] != rebuilt:
-            raise ValueError("Roof drainage basis differs from the source eave and columns")
+        with_receiver_ratings(rebuilt, source[DRAINAGE_KEY][roof["id"]])
     if with_draft_design(source, basis["roof_plane_ids"]) != snapshot:
         raise ValueError("The frozen roof draft design differs from its source")
     return source
