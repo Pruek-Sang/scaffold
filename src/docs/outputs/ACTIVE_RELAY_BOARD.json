@@ -1,6 +1,6 @@
 {
   "schema": "scaffold.multi_agent_relay_board/2",
-  "updated_at_ict": "2026-12-22T15:51:21+07:00",
+  "updated_at_ict": "2026-12-22T18:15:55+07:00",
   "regression_checks": {
     "provider": "GitHub Actions",
     "fast": "all_main_PRs_and_nonmirror_pushes_except_scoped_workers",
@@ -1749,7 +1749,7 @@
     }
   ],
   "owner_handoff": {
-    "updated_at_ict": "2026-12-22T15:51:21+07:00",
+    "updated_at_ict": "2026-12-22T18:15:55+07:00",
     "developer_assignment": {
       "owner": "Codex",
       "pr": 164,
@@ -5283,6 +5283,59 @@
         "repeat_authorized_parity_when_ready"
       ],
       "strict": "HOLD",
+      "construction_approved": false
+    },
+    "web_171": {
+      "pr": 171,
+      "as_of_ict": "2026-12-22T18:15:55+07:00",
+      "revision": "0558f50179ea1af1ba86bf241f677204b68d7f45",
+      "push": 51029092884,
+      "workflow": 51029142551,
+      "attempt": 1,
+      "workflow_result": "failure",
+      "site": "https://scaffold-web-portal-rc5mtgajza-as.a.run.app",
+      "traffic_percent": 100,
+      "test_mode": "AGY TEST",
+      "db": "dedicated Neon Free project",
+      "production_db_migrated": false,
+      "predeploy": 1399,
+      "live": {
+        "L1": 6,
+        "L2": 51,
+        "L3": "FAILED_OR_INCOMPLETE",
+        "rollback": false
+      },
+      "manual": {
+        "status": "COMPLETED_WITH_P1_BLOCKERS",
+        "cases": 4,
+        "steps": 144,
+        "passed": 6,
+        "bug_steps": 5,
+        "blocked": 133,
+        "runs_created": 0,
+        "expected_runs": 12,
+        "files_reviewed": 0,
+        "files_blocked": 384,
+        "issues": {
+          "AGY-001": "P1 sidebar overlaps Brief",
+          "AGY-003": "P1 session lost on refresh with 429",
+          "AGY-002": "P2 refresh 429 after logout"
+        }
+      },
+      "evidence": "https://github.com/Pruek-Sang/scaffold-evidence/releases/download/review-20261222/web-171-51029142551-1.zip",
+      "sha256": "8f0c69863713df74212c5ddabed68230316a351885538ba0a4303367db35b354",
+      "next": [
+        "Claude fixes P1 sidebar and session failures",
+        "Codex checks and integrates",
+        "AGY retests only on a new build"
+      ],
+      "registry": {
+        "images_deleted": 125,
+        "active": 5,
+        "unique_layers_mib": 896.85,
+        "billed_size_verified": false
+      },
+      "parity": "HOLD",
       "construction_approved": false
     },
     "test_database": {
