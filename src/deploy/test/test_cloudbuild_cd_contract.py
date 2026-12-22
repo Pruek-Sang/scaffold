@@ -292,3 +292,50 @@ def test_audit_accepts_a_pending_price_only_where_no_rate_exists() -> None:
     assert not judge(amount, None)
     assert not judge("=ROUND(C9*E9,2)", PRICE_PENDING)
     assert not judge("='แบบ ปร.5'!E8", PRICE_PENDING, linked=200.0)
+
+
+def test_owner_package_waits_for_delivery_without_skipping_contractor_guard(monkeypatch):
+    import io
+    import zipfile
+
+    from src.deploy.cloudbuild import run_live_27_audit as audit
+
+    monkeypatch.setenv("SMOKE_ISOLATION_PASSWORD", "")
+    monkeypatch.setattr(audit, "_login_with_retry", lambda *args: (200, b'{"access_token":"test"}', {}))
+    contents = io.BytesIO()
+    with zipfile.ZipFile(contents, "w") as z:
+        z.writestr("manifest.json", "{}")
+        z.writestr("sample", b"x" * 256)
+
+    for scenario in ("slow", "timeout", "corrupt", "missing_manifest", "unlocked"):
+        calls = []
+
+        def request(method, path, *, token, timeout):
+            assert method == "GET"
+            calls.append(path)
+            if path.endswith("/owner.zip"):
+                assert 123 < timeout <= 180
+                if scenario == "timeout":
+                    raise TimeoutError("do not log the request")
+                if scenario == "corrupt":
+                    return 200, b"x" * 512, {}
+                if scenario == "missing_manifest":
+                    return 200, contents.getvalue().replace(b"manifest.json", b"not_here.json"), {}
+                return 200, contents.getvalue(), {}
+            if path.endswith("/contractor.zip"):
+                if scenario == "unlocked":
+                    return 200, contents.getvalue(), {}
+                return 409, b"contractor_pack_locked", {}
+            return (401 if len(calls) == 1 else 404), b"", {}
+
+        client = audit.HttpClient("https://example.invalid")
+        monkeypatch.setattr(client, "request", request)
+        checks, report = [], {"reds": []}
+        audit.run_rbac_security_controls(client, "project", "owner", checks, report)
+        assert len(calls) == len(checks) == 5
+        assert calls[-1].endswith("/contractor.zip")
+        assert all(c.passed for c in checks[:3])
+        assert checks[3].passed == (scenario in {"slow", "unlocked"})
+        assert checks[4].passed == (scenario != "unlocked")
+        assert len(report["reds"]) == int(scenario != "slow")
+        assert "do not log" not in str(report)

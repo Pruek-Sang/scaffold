@@ -566,11 +566,17 @@ def run_rbac_security_controls(
 
     # 4. Owner ZIP package downloads and contains valid manifest.json
     t0 = time.monotonic()
-    rc_own_zip, own_zip_bytes, _ = client.request(
-        "GET", f"/api/v1/projects/{project_id}/packages/owner.zip", token=owner_token, timeout=60
-    )
+    # Use the same bounded read timeout as individual document downloads.
+    # A timeout still fails this check. Continue to test the contractor lock.
     own_ok = False
-    own_msg = f"HTTP {rc_own_zip}, bytes={len(own_zip_bytes)}"
+    try:
+        rc_own_zip, own_zip_bytes, _ = client.request(
+            "GET", f"/api/v1/projects/{project_id}/packages/owner.zip", token=owner_token, timeout=180
+        )
+        own_msg = f"HTTP {rc_own_zip}, bytes={len(own_zip_bytes)}"
+    except (TimeoutError, urllib.error.URLError) as exc:
+        rc_own_zip, own_zip_bytes = 0, b""
+        own_msg = f"Owner ZIP download failed ({type(exc).__name__})"
     if rc_own_zip == 200 and len(own_zip_bytes) > 200:
         try:
             with zipfile.ZipFile(io.BytesIO(own_zip_bytes), "r") as zf:
