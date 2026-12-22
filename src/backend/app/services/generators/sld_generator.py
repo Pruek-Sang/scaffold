@@ -40,7 +40,8 @@ TEXT_SOFT = colors.HexColor("#374151")
 LINE_COLOR = colors.HexColor("#D1D5DB")
 HEADER_BG = colors.HexColor("#F3F4F6")
 MAX_BAYS_PER_ROW = 14
-MAX_SCHEDULE_CIRCUITS_PER_PAGE = 18
+# A1 holds at most 39 single-line rows. Measured height governs smaller sheets.
+MAX_SCHEDULE_CIRCUITS_PER_PAGE = 40
 SLD_TEXT_SIZE_PT = 14.0
 FEEDER_MIN_PT = 15.0
 FEEDER_MAX_PT = 26.0
@@ -112,6 +113,7 @@ class SLDGenerator(BaseGenerator):
         warning_lines = self._solar_warning_lines(c, topology, w - 52 * mm)
         schedule_height = h - 147 * mm - len(warning_lines) * SLD_TEXT_LEADING
         remaining_height = schedule_height
+        heights: dict[str, float] = {}
         for circuit in topology.circuits:
             row_height = self._row_height(
                 c, self._schedule_values(circuit), schedule_widths
@@ -127,10 +129,23 @@ class SLDGenerator(BaseGenerator):
                 raise ValueError(
                     f"SLD schedule row exceeds paper capacity: {circuit.circuit_id}"
                 )
+            heights[circuit.circuit_id] = row_height
             current.append(circuit)
             remaining_height -= row_height
         if current:
             schedule_chunks.append(current)
+        # Fill the fewest sheets first, then share rows with a sparse final sheet.
+        # Move only a contiguous suffix so sheet order and wrapped row heights survive.
+        for index in range(len(schedule_chunks) - 1, 0, -1):
+            previous, following = schedule_chunks[index - 1], schedule_chunks[index]
+            free = schedule_height - sum(heights[row.circuit_id] for row in following)
+            while len(previous) > len(following) + 1:
+                needed = heights[previous[-1].circuit_id]
+                if needed > free:
+                    break
+                following.insert(0, previous.pop())
+                free -= needed
+
         for page_index, circuits in enumerate(diagram_chunks, start=1):
             if page_index > 1:
                 c.showPage()
