@@ -51,6 +51,66 @@ class RenderGuard extends Component<{ children: ReactNode }> {
   }
 }
 
+type FrameState = "loading" | "ready" | "lost" | "slow";
+
+// The scene response and the camera settings both arrive before the first
+// GPU frame. Only mark the view ready after a model draw and a browser paint.
+function FrameSignal({ report }: { report: (state: FrameState) => void }) {
+  const { scene, gl, invalidate } = useThree();
+  useLayoutEffect(() => {
+    const canvas = gl.domElement;
+    const previous = scene.onAfterRender;
+    let pending = true;
+    let paint = 0;
+    const lost = () => {
+      cancelAnimationFrame(paint);
+      paint = 0;
+      pending = true;
+      report("lost");
+    };
+    const redraw = () => {
+      if (!gl.getContext().isContextLost()) {
+        gl.shadowMap.needsUpdate = true;
+        invalidate();
+      }
+    };
+    const restored = () => {
+      report("loading");
+      redraw();
+    };
+    scene.onAfterRender = function (...args) {
+      previous.apply(this, args);
+      if (
+        !pending ||
+        paint ||
+        gl.info.render.triangles === 0 ||
+        !canvas.width ||
+        !canvas.height ||
+        gl.getContext().isContextLost()
+      )
+        return;
+      paint = requestAnimationFrame(() => {
+        paint = 0;
+        if (gl.getContext().isContextLost()) return;
+        pending = false;
+        report("ready");
+      });
+    };
+    canvas.addEventListener("webglcontextlost", lost);
+    canvas.addEventListener("webglcontextrestored", restored);
+    document.addEventListener("visibilitychange", redraw);
+    redraw();
+    return () => {
+      cancelAnimationFrame(paint);
+      scene.onAfterRender = previous;
+      canvas.removeEventListener("webglcontextlost", lost);
+      canvas.removeEventListener("webglcontextrestored", restored);
+      document.removeEventListener("visibilitychange", redraw);
+    };
+  }, [gl, scene, report, invalidate]);
+  return null;
+}
+
 function Orbit({
   root,
   box,
@@ -358,6 +418,12 @@ export default function Viewer({
   const [reset, setReset] = useState(0);
   const [progress, setProgress] = useState("");
   const [feed] = useState(createFeed);
+  const [frameState, reportFrame] = useState<FrameState>("loading");
+  useEffect(() => {
+    if (frameState !== "loading") return;
+    const timeout = window.setTimeout(() => reportFrame("slow"), 15000);
+    return () => window.clearTimeout(timeout);
+  }, [frameState]);
   useEffect(() => {
     const el = dialog.current!;
     el.showModal();
@@ -445,10 +511,13 @@ export default function Viewer({
         frameloop="demand"
         shadows="soft"
         dpr={[1, 2]}
-        gl={{ antialias: true }}
+        // Keep the most recent on-demand frame available between paints,
+        // including when an embedded browser captures the WebGL surface.
+        gl={{ antialias: true, preserveDrawingBuffer: true }}
         camera={{ fov: 30, near: 0.03, far: 2000 }}
       >
         <Live feed={feed} />
+        <FrameSignal report={reportFrame} />
       </Canvas>
     ),
     [feed],
@@ -495,9 +564,27 @@ export default function Viewer({
             <X size={18} />
           </button>
         </header>
-        <div className="bim-stage" data-testid="bim-stage">
-          <RenderGuard>{canvas}</RenderGuard>
-          <div className="bim-note">
+        <div
+          className="bim-stage"
+          data-testid="bim-stage"
+          data-frame={frameState}
+        >
+          <RenderGuard>
+            {canvas}
+            {frameState !== "ready" && (
+              <div
+                className="bim-frame-status"
+                role={frameState === "loading" ? "status" : "alert"}
+              >
+                {frameState === "lost"
+                  ? "WebGL ขัดข้อง กำลังรอการเชื่อมต่อกับการ์ดจออีกครั้ง"
+                  : frameState === "slow"
+                    ? "ยังแสดงภาพ 3 มิติไม่ได้ โปรดตรวจ WebGL หรือปิดหน้าต่างนี้เพื่อดูแปลน 2 มิติ"
+                    : "กำลังวาดแบบ 3 มิติ…"}
+              </div>
+            )}
+          </RenderGuard>
+          <div className="bim-note" hidden={frameState !== "ready"}>
             {selected
               ? [
                   selected.category,

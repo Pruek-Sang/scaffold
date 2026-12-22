@@ -40,9 +40,8 @@ if (input && output) {
       );
       expect(paths).toHaveLength(1);
       const file = await readFile(join(input, paths[0]!));
-      const { source, workflow, attempt, canvas, scene, promotion } = JSON.parse(
-        file.toString(),
-      );
+      const { source, workflow, attempt, canvas, scene, promotion } =
+        JSON.parse(file.toString());
       expect(source).toBe(process.env.GITHUB_SHA);
       expect(workflow).toBe(process.env.GITHUB_RUN_ID);
       expect(attempt).toBe(process.env.GITHUB_RUN_ATTEMPT);
@@ -159,6 +158,32 @@ if (input && output) {
       const surface = dialog.getByTestId("bim-stage").locator("canvas");
       await expect(surface).toHaveCount(1);
       await expect(surface).toBeVisible();
+      // WEB175-01: a successful scene request and visible controls are
+      // insufficient. Read the first retained frame before moving the camera.
+      await expect(dialog.getByTestId("bim-stage")).toHaveAttribute(
+        "data-frame",
+        "ready",
+        { timeout: 45000 },
+      );
+      const opaquePixels = await surface.evaluate(async (node) => {
+        await new Promise<void>((done) => requestAnimationFrame(() => done()));
+        const copy = document.createElement("canvas");
+        copy.width = 96;
+        copy.height = 64;
+        const ctx = copy.getContext("2d")!;
+        ctx.drawImage(node as HTMLCanvasElement, 0, 0, copy.width, copy.height);
+        const data = ctx.getImageData(0, 0, copy.width, copy.height).data;
+        const shades = new Set<number>();
+        let pixels = 0;
+        for (let i = 0; i < data.length; i += 4) {
+          if (data[i + 3]! < 128) continue;
+          pixels++;
+          shades.add((data[i]! << 16) | (data[i + 1]! << 8) | data[i + 2]!);
+        }
+        return { pixels, shades: shades.size };
+      });
+      expect(opaquePixels.pixels).toBeGreaterThan(120);
+      expect(opaquePixels.shades).toBeGreaterThan(12);
       const originalCanvas = await surface.elementHandle();
       await expect(dialog).toContainText(run.slice(0, 8).toUpperCase());
       const settle = async (preset: string) => {
