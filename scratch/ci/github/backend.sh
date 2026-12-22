@@ -95,6 +95,7 @@ PYTHONPATH="$REPO_ROOT" pytest -c pytest.ini -o addopts= \
   tests/unit/test_phase1_coherence_gate.py \
   tests/unit/test_w1_06_pdf_layout_polish.py \
   tests/unit/test_isolated_database.py \
+  tests/middleware/test_refresh_clients.py \
   tests/unit/test_neon_read_budget.py \
   tests/unit/test_neon_export_budget.py \
   tests/unit/test_lighting_rcp_source_parity.py \

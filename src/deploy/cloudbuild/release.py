@@ -514,6 +514,9 @@ def verify_revision(name: str, revision: str, digest: str) -> None:
     container = data["spec"]["containers"][0]
     if name in (GATEWAY, RAG) and os.environ.get("RELEASE_PROVIDER") == "github-actions":
         verify_bindings(name, container)
+        if name == GATEWAY:
+            values = [e.get("value") for e in container["env"] if e["name"] == "TRUSTED_PROXY_IPS"]
+            require(values == ['["169.254.169.126"]'], "Unexpected trusted ingress")
     if name == GATEWAY:
         require(
             container["resources"]["limits"]["memory"] in {"1Gi", "1024Mi"},
@@ -534,6 +537,9 @@ def candidate(name: str, image: str, tag: str, previous: str) -> tuple[str, str]
             "--startup-probe=httpGet.path=/health,httpGet.port=8080,timeoutSeconds=5,"
             "periodSeconds=10,failureThreshold=20"
         ]
+    if name == GATEWAY and os.environ.get("RELEASE_PROVIDER") == "github-actions":
+        # Only the direct Cloud Run ingress peer observed on this service.
+        extra.append('--update-env-vars=TRUSTED_PROXY_IPS=["169.254.169.126"]')
     if name in (GATEWAY, RAG) and os.environ.get("RELEASE_PROVIDER") == "github-actions":
         extra.append("--set-secrets=" + ",".join(f"{k}={v}" for k, v in bindings(name).items()))
     cloud(

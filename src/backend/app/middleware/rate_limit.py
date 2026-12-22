@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import logging
 import os
+from ipaddress import ip_address
 
 from fastapi import Request
 from slowapi import Limiter
@@ -106,28 +107,23 @@ class FailOpenLimiter(Limiter):
         super()._check_request_limit(request, endpoint_func, in_middleware)
 
 
-def _keyfunc(request: Request) -> str:
-    """Extract client IP for rate limiting.
+def client_ip(request: Request) -> str:
+    """Use only the address appended by our directly connected, trusted proxy."""
+    peer = get_remote_address(request)
+    if not request.client or peer not in settings.TRUSTED_PROXY_IPS:
+        return peer
 
-    Only respects X-Forwarded-For when the direct peer (request.client.host)
-    is in the configured TRUSTED_PROXY_IPS list. Otherwise falls back to
-    request.client.host directly to prevent IP spoofing.
-
-    NOTE: Cloud Run's load balancer strips/replaces X-Forwarded-For before
-    it reaches the container, so trusting it when behind Cloud Run is safe
-    ONLY if TRUSTED_PROXY_IPS includes the Cloud Run internal proxy IP.
-    For single-instance Cloud Run deployments (current state), the default
-    direct IP is sufficient.
-    """
-    client_host = request.client.host if request.client else ""
-
-    if client_host in settings.TRUSTED_PROXY_IPS:
-        forwarded = request.headers.get("X-Forwarded-For")
-        if forwarded:
-            # Take the first IP in the chain (the original client)
-            return forwarded.split(",")[0].strip()
-
-    return get_remote_address(request)
+    # Multiple header fields form one chain. Never trust a caller-supplied prefix.
+    fields = request.headers.getlist("x-forwarded-for")
+    if not fields:
+        return peer
+    nearest = fields[-1].rsplit(",", 1)[-1].strip()
+    if "%" in nearest:
+        return peer
+    try:
+        return str(ip_address(nearest))
+    except ValueError:
+        return peer
 
 
 def _resolve_storage_uri() -> str:
@@ -199,7 +195,7 @@ if _storage_uri != "memory://":
     _storage_options = {"socket_connect_timeout": "3"}
 
 limiter = FailOpenLimiter(
-    key_func=_keyfunc,
+    key_func=client_ip,
     default_limits=[],
     storage_uri=_storage_uri,
     strategy="moving-window",

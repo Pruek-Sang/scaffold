@@ -300,16 +300,39 @@ export function configureAuthTokenProvider(provider: AuthTokenProvider) {
   authTokenProvider = provider;
 }
 
+// A negative hint prevents a post-logout visit from rotating a deleted cookie.
+// It never grants access. Only the server can authenticate a session.
+const signedOutKey = "scaffold.signedOut";
+
+export function explicitlySignedOut(): boolean {
+  try {
+    return localStorage.getItem(signedOutKey) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function markSignedOut(value: boolean) {
+  try {
+    if (value) localStorage.setItem(signedOutKey, "1");
+    else localStorage.removeItem(signedOutKey);
+  } catch {
+    // Storage may be disabled. Server cookie revocation still applies.
+  }
+}
+
 export async function loginUser(payload: {
   email: string;
   password: string;
   totp_code?: string;
 }): Promise<AuthTokenResponse> {
-  return apiRequest<AuthTokenResponse>("/auth/login", {
+  const result = await apiRequest<AuthTokenResponse>("/auth/login", {
     body: payload,
     method: "POST",
     token: null,
   });
+  markSignedOut(false);
+  return result;
 }
 
 export async function registerUser(payload: {
@@ -337,9 +360,13 @@ export async function refreshSession(): Promise<AuthTokenResponse> {
 }
 
 export async function logoutUser(): Promise<void> {
-  await apiRequest<{ message: string }>("/auth/logout", {
-    method: "POST",
-  });
+  try {
+    await apiRequest<{ message: string }>("/auth/logout", {
+      method: "POST",
+    });
+  } finally {
+    markSignedOut(true);
+  }
 }
 
 export async function fetchCurrentUser(): Promise<CurrentUser> {

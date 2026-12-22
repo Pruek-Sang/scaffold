@@ -1298,7 +1298,12 @@ test.describe("SCAFFOLD visual live gate", () => {
     await expect(page.locator('input[type="email"]')).toBeVisible({
       timeout: 60_000,
     });
-    await expect(page).toHaveTitle("SCAFFOLD | Residential BIM Workspace");
+    const agy = process.env.AGY_TEST === "true";
+    const title = "SCAFFOLD | Residential BIM Workspace";
+    await expect(page).toHaveTitle(agy ? "[AGY TEST] " + title : title);
+    if (agy) {
+      await expect(page.locator(".auth-card .eyebrow")).toContainText("AGY TEST");
+    }
     expect((await page.title()).toLowerCase()).not.toContain("mockup");
     await assertNoHorizontalOverflow(page);
 

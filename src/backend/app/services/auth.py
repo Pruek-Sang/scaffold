@@ -336,6 +336,9 @@ class AuthService:
         response.delete_cookie(
             key=settings.COOKIE_REFRESH_NAME,
             path=settings.COOKIE_PATH,
+            secure=settings.COOKIE_SECURE,
+            httponly=True,
+            samesite=settings.COOKIE_SAME_SITE,
         )
 
     # ------------------------------------------------------------------

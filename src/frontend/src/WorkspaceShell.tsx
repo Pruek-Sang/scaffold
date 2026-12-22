@@ -14,6 +14,7 @@ import {
   Sun,
   TerminalSquare,
   UserCircle,
+  X,
   type LucideIcon,
 } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -118,6 +119,8 @@ const navigation: NavItem[] = [
   { id: "documents", label: "Documents", path: "/documents", Icon: FileText },
 ];
 
+const openMenuLabel = "Open project navigation";
+const closeMenuLabel = "Close project navigation";
 const LAST_PROJECT_STORAGE_KEY = "scaffold.activeProjectId.v1";
 
 export function WorkspaceShell() {
@@ -132,9 +135,10 @@ export function WorkspaceShell() {
     [location.pathname],
   );
   const [theme, setTheme] = useState<ThemeMode>(getInitialTheme);
-  const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+  const [menuRoute, setMenuRoute] = useState<string | null>(null);
+  const isSidebarOpen = menuRoute === location.key;
   const [globalSearch, setGlobalSearch] = useState("");
-  const sidebarHideTimer = useRef<number | undefined>(undefined);
+  const menuButton = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     if (routeProjectId && typeof window !== "undefined") {
@@ -165,27 +169,31 @@ export function WorkspaceShell() {
     [activePage],
   );
 
-  const clearSidebarHideTimer = () => {
-    if (sidebarHideTimer.current !== undefined) {
-      window.clearTimeout(sidebarHideTimer.current);
-      sidebarHideTimer.current = undefined;
-    }
-  };
-
-  const openSidebar = () => {
-    clearSidebarHideTimer();
-    setIsSidebarOpen(true);
-  };
-
-  const scheduleSidebarClose = () => {
-    clearSidebarHideTimer();
-    sidebarHideTimer.current = window.setTimeout(() => {
-      setIsSidebarOpen(false);
-      sidebarHideTimer.current = undefined;
-    }, 3000);
-  };
-
-  useEffect(() => clearSidebarHideTimer, []);
+  useEffect(() => {
+    if (!isSidebarOpen) return;
+    const panel = document.getElementById("project-navigation");
+    panel?.querySelector("a")?.focus();
+    const dismiss = (event: Event) => {
+      const target = event.target;
+      if (!(target instanceof Node)) return;
+      if (panel?.contains(target)) return;
+      if (menuButton.current?.contains(target)) return;
+      setMenuRoute(null);
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      setMenuRoute(null);
+      menuButton.current?.focus();
+    };
+    document.addEventListener("pointerdown", dismiss);
+    document.addEventListener("focusin", dismiss);
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("pointerdown", dismiss);
+      document.removeEventListener("focusin", dismiss);
+      document.removeEventListener("keydown", escape);
+    };
+  }, [isSidebarOpen]);
 
   const handleThemeChange = (nextTheme: ThemeMode) => {
     setTheme(nextTheme);
@@ -220,6 +228,20 @@ export function WorkspaceShell() {
   return (
     <div className="app-shell" data-theme={theme}>
       <TopBar
+        menuButton={
+          <button
+            ref={menuButton}
+            type="button"
+            className="brand-mark navigation-toggle"
+            aria-label={isSidebarOpen ? closeMenuLabel : openMenuLabel}
+            title={isSidebarOpen ? "ปิดเมนูหลัก" : "เปิดเมนูหลัก"}
+            aria-controls="project-navigation"
+            aria-expanded={isSidebarOpen}
+            onClick={() => setMenuRoute(isSidebarOpen ? null : location.key)}
+          >
+            {isSidebarOpen ? <X size={20} /> : <PanelLeft size={20} />}
+          </button>
+        }
         activeLabel={activeNav.label}
         theme={theme}
         searchValue={globalSearch}
@@ -233,20 +255,10 @@ export function WorkspaceShell() {
         className="workspace-shell"
         data-sidebar-state={isSidebarOpen ? "open" : "closed"}
       >
-        <button
-          className="sidebar-hot-zone"
-          type="button"
-          aria-label="Open project navigation"
-          onClick={openSidebar}
-          onFocus={openSidebar}
-          onMouseEnter={openSidebar}
-          onMouseLeave={scheduleSidebarClose}
-        />
         <Sidebar
           activePage={activePage}
           activeProjectId={rememberedProjectId}
-          onMouseEnter={openSidebar}
-          onMouseLeave={scheduleSidebarClose}
+          onClose={() => setMenuRoute(null)}
         />
         <main className="main-surface" aria-labelledby="page-title">
           <PageHeader activePage={activePage} projectId={routeProjectId} />
@@ -270,6 +282,7 @@ export function FullPageStatus({ label }: { label: string }) {
 }
 
 function TopBar({
+  menuButton,
   activeLabel,
   user,
   theme,
@@ -279,6 +292,7 @@ function TopBar({
   onLogout,
   onThemeChange,
 }: {
+  menuButton: ReactNode;
   activeLabel: string;
   user: CurrentUser | null;
   theme: ThemeMode;
@@ -291,7 +305,8 @@ function TopBar({
   return (
     <header className="topbar">
       <div className="brand-lockup" aria-label="SCAFFOLD">
-        <div className="brand-mark">SC</div>
+        {menuButton}
+        <div className="brand-mark mobile-brand">SC</div>
         <div className="brand-copy">
           <span className="brand-name">SCAFFOLD</span>
           <span className="brand-context">Residential BIM Workspace</span>
@@ -357,13 +372,11 @@ function TopBar({
 function Sidebar({
   activePage,
   activeProjectId,
-  onMouseEnter,
-  onMouseLeave,
+  onClose,
 }: {
   activePage: ShellPage;
   activeProjectId: string | null;
-  onMouseEnter: () => void;
-  onMouseLeave: () => void;
+  onClose: () => void;
 }) {
   const { search } = useLocation();
   const { projectId } = useParams();
@@ -394,10 +407,8 @@ function Sidebar({
   return (
     <aside
       className="sidebar-shell"
+      id="project-navigation"
       aria-label="Project pages"
-      onFocus={onMouseEnter}
-      onMouseEnter={onMouseEnter}
-      onMouseLeave={onMouseLeave}
     >
       <div className="rail-title">
         <PanelLeft aria-hidden="true" size={15} />
@@ -414,6 +425,7 @@ function Sidebar({
             <NavLink
               key={item.id}
               to={resolvePath(item)}
+              onClick={onClose}
               className={isActive ? "nav-item active" : "nav-item"}
               aria-current={isActive ? "page" : undefined}
             >
@@ -425,6 +437,7 @@ function Sidebar({
         <NavLink
           className="nav-item"
           to="/houses"
+          onClick={onClose}
           state={{ fromWorkspace: true }}
         >
           <House aria-hidden="true" size={17} />
