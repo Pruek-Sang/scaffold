@@ -6,12 +6,13 @@ pilots use as their wet wall, and chooses positions that leave the clearances be
 `layout_rule` in its frozen spatial source. A Run without that key keeps the first rule and its coordinates.
 
 The clearances are design targets, not Thai law: 381 mm beside a toilet and 533 mm in front come from IPC 405.3.1.
+The smallest shower side of 762 mm comes from IPC 417.4.
 The 600 mm target in front is a comfort value. The 25 mm finish is a draft allowance until the site is measured.
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from itertools import product
 from typing import Any, NamedTuple
 
@@ -26,12 +27,18 @@ RULE: dict[str, Any] = {
     "side_clear_mm": 381,
     "side_basis": "IPC 405.3.1",
     "front_clear_mm": 600,
+    "dry_entry_target_mm": 600,  # Preliminary target for an open shower.
     "front_code_minimum_mm": 533,
     "basin_edge_mm": 50,
     "door_gap_mm": 20,
+    # A shower zone may shrink to this side so that a door does not swing over it.
+    "shower_min_side_mm": 762,
+    "shower_basis": "IPC 417.4",
     # Space beside the service wall for the soil stack and the vent riser of these pilots.
     "service_strip_mm": 250,
     "counter_depth_mm": 600,
+    # Clear floor inside a kitchen door, as the plan furniture keeps it.
+    "door_approach_mm": 650,
     # Draft connection points. The toilet values come from its product drawing. The rest are drafting assumptions.
     "ports": {
         "status": "ASSUMED",
@@ -92,6 +99,52 @@ def draft_body(size: Mapping[str, Any], centre_m: tuple[float, float]) -> list[f
     return [round(v, 4) for v in (x - width / 2, back - depth, x + width / 2, back)]
 
 
+def kitchen_counters(room_m: Sequence[float], sink_m: Sequence[float], zones: Sequence[Polygon],
+                     rule: Mapping[str, Any] = RULE) -> dict[str, Any]:
+    """Return the counter behind the sink, a return counter and the hob centre, all clear of the door zones."""
+    x0, y0, x1, y1 = room_m
+    depth, hob_reach = float(rule["counter_depth_mm"]) / 1000, 0.21
+    front = y1 - depth
+
+    def back(low: float, high: float) -> Polygon:
+        return box(low, front, high, y1)
+
+    def shorten(low: float, high: float, keep: float, axis: int, shape: Callable[[float, float], Polygon]) -> tuple[float, float]:
+        """Cut a counter to the part around `keep` that no zone crosses."""
+        for zone in zones:
+            cut = zone.intersection(shape(low, high))
+            if cut.is_empty or cut.area < 1e-6:
+                continue
+            start, end = cut.bounds[axis], cut.bounds[axis + 2]
+            if end <= keep:
+                low = max(low, end)
+            elif start >= keep:
+                high = min(high, start)
+            else:
+                return keep, keep
+        return low, high
+
+    left, right = shorten(x0, x1, (sink_m[0] + sink_m[2]) / 2, 0, back)
+    left, right = min(left, sink_m[0]), max(right, sink_m[2])
+    # The return counter takes the side wall farther from the sink.
+    a, b = (x0, x0 + depth) if sink_m[0] - x0 > x1 - sink_m[2] else (x1 - depth, x1)
+    side = hob = None
+    if left <= a + 1e-9 and right >= b - 1e-9:
+        low, high = shorten(y0, front, front, 1, lambda p, q: box(a, p, b, q))
+        if high - low >= 0.6:
+            side = [a, low, b, high]
+            hob = [a + depth / 2, high - 0.3]
+    if hob is None:
+        span = max((left, sink_m[0]), (sink_m[2], right), key=lambda s: s[1] - s[0])
+        if span[1] - span[0] >= 2 * hob_reach + 0.2:
+            hob = [(span[0] + span[1]) / 2, front + depth / 2]
+
+    def clean(values: Sequence[float] | None) -> list[float] | None:
+        return [round(v, 4) for v in values] if values else None
+
+    return {"back": clean([left, front, right, y1]), "side": clean(side), "hob": clean(hob)}
+
+
 class Rect(NamedTuple):
     """An axis-aligned plan rectangle in room-local mm. U follows the template hand and V follows +Y."""
 
@@ -129,8 +182,8 @@ def layout_room(
     """Return local centres and measured clearances, or None when the fixtures cannot stand in the room.
 
     `sizes` gives the drawn reservation of each kind and, where one is known, its product body. Door sweeps use
-    the same local axes. The order of preference is fixed: clearances, the template order of basin and toilet,
-    riser space, the door sweep over the open shower floor, then the distance to the template anchors.
+    the same local axes. For a kitchen they also hold the clear floor at each door. The order of preference is fixed: clearances, the template order of basin and toilet,
+    riser space, no door sweep over the shower floor, a full shower, then the distance to the template anchors.
     """
     finish = float(rule["wall_finish_mm"])
     room = Rect(half_wall_mm + finish, half_wall_mm + finish, width_mm - half_wall_mm - finish, depth_mm - half_wall_mm - finish)
@@ -151,7 +204,8 @@ def layout_room(
     if set(sizes) == {"kitchen_sink"}:
         w, d = reserve("kitchen_sink")
         v = room.v1 - float(rule["counter_depth_mm"]) / 2
-        spots = [u for u in _ticks(room.u0 + w / 2, room.u1 - w / 2, step) if swept(_around(u, v, w, d)) <= 1e-6]
+        spots = [u for u in _ticks(room.u0 + w / 2, room.u1 - w / 2, step)
+                 if swept(_around(u, v, w, float(rule["counter_depth_mm"]))) <= 1e-3]
         if not spots or v - d / 2 < room.v0:
             return None
         u = min(spots, key=lambda s: (abs(s - target("kitchen_sink")[0]), s))
@@ -175,10 +229,24 @@ def layout_room(
         return rows
 
     sw, sd = reserve("shower")
-    corners = [(u, v) for u in (room.u0 + sw / 2, room.u1 - sw / 2) for v in (room.v0 + sd / 2, room.v1 - sd / 2)]
     if sw > room.u1 - room.u0 + 1e-6 or sd > room.v1 - room.v0 + 1e-6:
         return None
-    showers = [(u, v, zone, swept(zone)) for u, v in corners for zone in (_around(u, v, sw, sd),)]
+    least = float(rule["shower_min_side_mm"])
+
+    def corner(right: bool, back: bool, w: float, d: float) -> Rect:
+        return Rect(room.u1 - w if right else room.u0, room.v1 - d if back else room.v0,
+                    room.u1 if right else room.u0 + w, room.v1 if back else room.v0 + d)
+
+    showers = []
+    for right, back in product((False, True), repeat=2):
+        zone = corner(right, back, sw, sd)
+        if swept(zone) > 1e-6:
+            # Keep the most floor that the door leaves free, but not less than the smallest shower.
+            shorter = [corner(right, back, sw, d) for d in _ticks(least, sd, 1.0)]
+            narrower = [corner(right, back, w, sd) for w in _ticks(least, sw, 1.0)]
+            clear = [z for z in (*shorter, *narrower) if swept(z) <= 1e-3]
+            zone = max(clear, key=lambda z: (z.u1 - z.u0) * (z.v1 - z.v0), default=zone)
+        showers.append(((zone.u0 + zone.u1) / 2, (zone.v0 + zone.v1) / 2, zone, swept(zone)))
     best: tuple[Any, ...] | None = None
     for toilet, basin, shower in product(standing("water_closet"), standing("lavatory"), showers):
         body, bowl, zone = toilet[3], basin[3], shower[2]
@@ -198,7 +266,9 @@ def layout_room(
         # Keep the basin on the service side, as the template draws it, so both hands and both floors match.
         turned = (toilet[0] > basin[0]) != (target("water_closet")[0] > target("lavatory")[0])
         far = sum(abs(p[0] - target(kind)[0]) for kind, p in (("water_closet", toilet), ("lavatory", basin)))
-        key = (round(short, 1), turned, round(strip, 1), round(shower[3]), round(far, 1), toilet[0], basin[0], shower[0], shower[1])
+        floor = (zone.u1 - zone.u0) * (zone.v1 - zone.v0)
+        key = (round(short, 1), turned, round(strip, 1), round(shower[3]), -round(floor), round(far, 1),
+               toilet[0], basin[0], shower[0], shower[1])
         if best is None or key < best[0]:
             best = key, toilet, basin, shower, facts
     if best is None:
@@ -207,14 +277,15 @@ def layout_room(
     gw, gd = reserve("floor_drain")
     gu, gv = target("floor_drain")
     grate = min((
-        (abs(u - gu) + abs(v - gv), u, v)
+        (round(swept(_around(u, v, gw, gd))), abs(u - gu) + abs(v - gv), u, v)
         for u in _ticks(room.u0 + gw / 2, room.u1 - gw / 2, step) for v in _ticks(room.v0 + gd / 2, room.v1 - gd / 2, step)
         if not any(_around(u, v, gw, gd).overlaps(o) for o in (toilet[2], basin[2], shower[2]))
     ), default=None)
     if grate is None:
         return None
     return {
-        "centres": {"water_closet": toilet[:2], "lavatory": basin[:2], "shower": shower[:2], "floor_drain": grate[1:]},
+        "centres": {"water_closet": toilet[:2], "lavatory": basin[:2], "shower": shower[:2], "floor_drain": grate[2:]},
+        "sizes": {"shower": (round(shower[2].u1 - shower[2].u0, 1), round(shower[2].v1 - shower[2].v0, 1))},
         "check": {**{key: round(value, 1) for key, value in facts.items()},
                   "door_over_shower_m2": round(shower[3] / 1e6, 4),
                   "meets_targets": best[0][0] == 0},

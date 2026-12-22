@@ -1197,6 +1197,8 @@ class ArchitecturalDetailContributor:
         rh: float,
         audit_tag: str,
         door_sweeps: tuple[BaseGeometry, ...] = (),
+        fixtures: tuple[dict[str, Any], ...] = (),
+        offset_mm: tuple[float, float] = (0.0, 0.0),
     ) -> int:
         normalized = room_type.casefold().replace("-", "_").replace(" ", "_")
         if min(rw, rh) < 900.0:
@@ -1211,6 +1213,22 @@ class ArchitecturalDetailContributor:
         )
         margin = min(max(min(rw, rh) * 0.08, 120.0), 320.0)
         count = 0
+        if fixtures:
+            # The plan shows the same frozen bodies as the 3D model of this Run.
+            from app.services.generators.arch_furniture_layout import build_room_furniture_layout
+
+            ox, oy = offset_mm
+            for piece in build_room_furniture_layout(
+                room_id=room_id, room_type=normalized, x_m=(rx - ox) / 1000, y_m=(ry - oy) / 1000,
+                width_m=rw / 1000, depth_m=rh / 1000, fixtures=fixtures,
+            ):
+                data = xdata if piece.presentation_fixture_type is None else [
+                    *xdata, (1000, f"presentation_fixture_type={piece.presentation_fixture_type}")]
+                x, y = piece.x_m * 1000 + ox, piece.y_m * 1000 + oy
+                w, d = piece.width_m * 1000, piece.depth_m * 1000
+                count += (self._circle(msp, (x + w / 2, y + d / 2), w / 2, data) if piece.shape == "circle"
+                          else self._rect(msp, x, y, w, d, data))
+            return count
 
         if "bed" in normalized:
             bed_w = min(max(rw * 0.50, 900.0), 1800.0)
@@ -2152,6 +2170,12 @@ class DXFGenerator(BaseGenerator):
 
     async def _generate_in_replay_scope(self, input_data: GeneratorInput) -> GeneratorResult:
         lineage = required_generator_lineage(input_data)
+        from app.services.sanitary_fixture_bodies import read_layout
+
+        fixtures_by_room: dict[str, list[dict[str, Any]]] = {}
+        for row in read_layout(input_data.spec_json.get("sanitary_layout"), str(input_data.design_run_id),
+                               input_data.calc_results.get("sanitary")):
+            fixtures_by_room.setdefault(_wall_key(row["room_id"]), []).append(row)
         if input_data.export_id is None:
             raise ValueError(
                 "GeneratorInput.export_id is required for verifiable DXF generation"
@@ -2344,6 +2368,7 @@ class DXFGenerator(BaseGenerator):
                     drawing_scale=drawing_scale,
                     grid_x_positions=(min_x, min_x + total_w / 2.0, max_x),
                     door_sweeps_by_room=door_sweeps,
+                    fixtures_by_room=fixtures_by_room,
                 )
             self._draw_floor_dimensions(
                 asm.msp,
@@ -2555,6 +2580,7 @@ class DXFGenerator(BaseGenerator):
                         draw_wall_outline=not floor.wall_segments,
                         drawing_scale=drawing_scale,
                         door_sweeps_by_room=door_sweeps,
+                        fixtures_by_room=fixtures_by_room,
                         grid_x_positions=(
                             offset_x,
                             offset_x + total_w / 2.0,
@@ -2968,6 +2994,7 @@ class DXFGenerator(BaseGenerator):
                             draw_wall_outline=not floor.wall_segments,
                             drawing_scale=drawing_scale,
                             door_sweeps_by_room=door_sweeps,
+                            fixtures_by_room=fixtures_by_room,
                             grid_x_positions=(
                                 min_x,
                                 min_x + total_w / 2.0,
@@ -3708,6 +3735,7 @@ class DXFGenerator(BaseGenerator):
         drawing_scale: int,
         grid_x_positions: tuple[float, ...],
         door_sweeps_by_room: dict[str, list[BaseGeometry]] | None = None,
+        fixtures_by_room: dict[str, list[dict[str, Any]]] | None = None,
     ) -> int:
         source_points = _room_boundary_points_mm(room)
         points = [
@@ -3840,6 +3868,8 @@ class DXFGenerator(BaseGenerator):
             rh=rh,
             audit_tag=audit_tag,
             door_sweeps=tuple((door_sweeps_by_room or {}).get(_wall_key(room_id), ())),
+            fixtures=tuple((fixtures_by_room or {}).get(_wall_key(room_id), ())),
+            offset_mm=(offset_x, offset_y),
         )
         self._draw_dimensions(
             msp,

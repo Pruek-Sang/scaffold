@@ -1448,6 +1448,13 @@ async def execute_design_run(
                     runtime_snapshot["hip_roof_framing"] = v2_out["roof_frame"]
         pilot_layout = architecture_snapshot.get("pilot_layout") or {}
         plumbing = calc_dict.get("sanitary") or {}
+        if runtime_snapshot.get("sanitary_layout_rule"):
+            from app.services.sanitary_fixture_bodies import freeze_layout
+
+            # Every view of this Run draws these bodies instead of its own bathroom furniture.
+            fixture_layout = freeze_layout(plumbing.get("fixtures") or [], str(run.id))
+            if fixture_layout is not None:
+                runtime_snapshot["sanitary_layout"] = fixture_layout
         if (pilot_layout.get("frame_study") == "fixed-frame-1217-v1"
                 and pilot_layout.get("archetype_id") in {"SC-1F-MUJI", "SC-2F-HIP"}
                 and not (architecture_snapshot.get("ancillary_geometry") or {}).get("riser_zones")

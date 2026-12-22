@@ -10,6 +10,14 @@ interface Position {
   x_m: number;
   y_m: number;
 }
+export interface Fixture extends Position {
+  kind?: string;
+  tag?: string;
+  model?: string | null;
+  shape_status?: string;
+  /** Outside box in metres: x0, y0, z0, x1, y1, z1. Older runs do not have it. */
+  body_m?: [number, number, number, number, number, number];
+}
 interface Device extends Position {
   z_m: number | null;
   label: string;
@@ -61,7 +69,7 @@ export interface Scene {
   layers: {
     lighting: Device[];
     power: Device[];
-    fixtures: Position[];
+    fixtures: Fixture[];
     missing_z: number;
     schematic_ids: string[];
     xyz: (Route & { points: XYZ[] })[];
@@ -84,6 +92,14 @@ export function validateScene(s: Scene, project: string, run: string) {
       (r) =>
         r.points.length < 2 ||
         r.points.some((p) => p.length !== 3 || !p.every(Number.isFinite)),
+    ) ||
+    s.layers.fixtures.some(
+      (f) =>
+        f.body_m != null &&
+        (f.body_m.length !== 6 ||
+          !f.body_m.every(Number.isFinite) ||
+          [0, 1, 2].some((i) => f.body_m![i + 3]! <= f.body_m![i]!) ||
+          !f.tag),
     ) ||
     (s.element_ranges != null &&
       Object.entries(s.element_ranges).some(([style, ranges]) => {
@@ -109,6 +125,26 @@ export function validateScene(s: Scene, project: string, run: string) {
   )
     throw new Error("ข้อมูลเรขาคณิตหรือรุ่นแบบไม่ตรงกับโครงการ");
   return s;
+}
+const fixtureStatus: Record<string, string> = {
+  PRODUCT_SIZE: "ขนาดตามรุ่น",
+  PRODUCT_SIZE_ASSUMED_LEVEL: "ขนาดตามรุ่น ระดับติดตั้งสมมติ",
+  ASSUMED_BOX: "กล่องขนาดสมมติ ยังไม่เลือกรุ่น",
+};
+/** Name a picked fixture as the drawings do, with its size and what the size rests on. */
+export function describeFixture(s: Scene, id: string | undefined) {
+  const f = s.layers.fixtures.find((row) => row.id === id);
+  if (!f?.body_m || !f.tag) return null;
+  const [x0, y0, z0, x1, y1, z1] = f.body_m;
+  const size = [x1 - x0, y1 - y0, z1 - z0].map((v) => Math.round(v * 1000));
+  return [
+    f.tag,
+    f.model ?? "ยังไม่เลือกรุ่น",
+    size.join("×") + " มม.",
+    fixtureStatus[f.shape_status ?? ""] ?? f.shape_status,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 }
 export async function fetchScene(
   project: string,

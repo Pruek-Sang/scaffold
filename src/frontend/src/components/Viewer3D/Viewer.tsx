@@ -32,7 +32,12 @@ import {
   skyLight,
   type CatalogHouse,
 } from "./catalog";
-import { filterSectionHits, type Scene, type WallMode } from "./scene";
+import {
+  describeFixture,
+  filterSectionHits,
+  type Scene,
+  type WallMode,
+} from "./scene";
 import "./viewer.css";
 
 class RenderGuard extends Component<{ children: ReactNode }> {
@@ -308,17 +313,33 @@ function Plan({ s, id }: { s: Scene; id: string }) {
             fill="none"
           />
         ))}
-        {fixtures.map((f) => (
-          <circle
-            key={f.id}
-            cx={f.x_m}
-            cy={f.y_m}
-            r=".155"
-            stroke="#113d55"
-            strokeWidth=".075"
-            fill="white"
-          />
-        ))}
+        {fixtures.map((f) =>
+          f.body_m ? (
+            <rect
+              key={f.id}
+              x={f.body_m[0]}
+              y={f.body_m[1]}
+              width={f.body_m[3] - f.body_m[0]}
+              height={f.body_m[4] - f.body_m[1]}
+              stroke="#113d55"
+              strokeWidth=".04"
+              fill="white"
+              fillOpacity=".8"
+            >
+              <title>{describeFixture(s, f.id)}</title>
+            </rect>
+          ) : (
+            <circle
+              key={f.id}
+              cx={f.x_m}
+              cy={f.y_m}
+              r=".155"
+              stroke="#113d55"
+              strokeWidth=".075"
+              fill="white"
+            />
+          ),
+        )}
       </svg>
       <small>สุขภัณฑ์ {fixtures.length} จุด · ผังประสานงาน</small>
     </aside>
@@ -415,6 +436,7 @@ export default function Viewer({
   });
   const [selected, pick] = useState<PickedElement | null>(null);
   const selectedFloor = s.storeys.find((f) => f.id === selected?.floor_id);
+  const selectedFixture = describeFixture(s, selected?.id);
   const [reset, setReset] = useState(0);
   const [progress, setProgress] = useState("");
   const [feed] = useState(createFeed);
@@ -587,9 +609,9 @@ export default function Viewer({
           <div className="bim-note" hidden={frameState !== "ready"}>
             {selected
               ? [
-                  selected.category,
+                  selectedFixture ?? selected.category,
                   selectedFloor && "ชั้น " + selectedFloor.floor_number,
-                  selected.id,
+                  !selectedFixture && selected.id,
                 ]
                   .filter(Boolean)
                   .join(" · ")

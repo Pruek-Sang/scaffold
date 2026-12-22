@@ -464,6 +464,16 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         needed = {code for code, r in rooms.items()
                   if r["room_type"] in {"bedroom", "living_room", "dining_room", "kitchen", "bathroom"}}
         assert needed <= found.keys(), sorted(needed - found.keys())
+        layout = run["input_snapshot"].get("sanitary_layout")
+        if case.startswith(("hip", "muji")):
+            # The bodies in 3D are the fixtures of this Run, at the places its pipes serve.
+            assert layout and layout["design_run_id"] == run_id
+            fixtures = {f["fixture_id"]: f for f in calculations["sanitary"]["fixtures"]}
+            drawn = {p["fixture_id"] for p in pieces if p.get("fixture_id")}
+            assert drawn == fixtures.keys() == {row["fixture_id"] for row in layout["fixtures"]}
+            assert all((row["x_m"], row["y_m"]) == (fixtures[row["fixture_id"]]["x_m"], fixtures[row["fixture_id"]]["y_m"])
+                       for row in layout["fixtures"])
+            assert all(room["check"].get("meets_targets", True) for room in layout["fixtures"])
         return dict(sorted(found.items()))
 
     check("FURNITURE", furniture_matches)

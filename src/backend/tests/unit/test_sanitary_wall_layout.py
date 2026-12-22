@@ -17,7 +17,7 @@ from app.services.bim_lapin.pipe_route_review import review_routes
 from app.services.calculators.disciplines.sanitary import _calc_sanitary
 from app.services.calculators.pipe_dimensions import pipe_size
 from app.services.calculators.sanitary_wall_layout import RULE, layout_room
-from app.services.sanitary_route_design import design_routes
+from app.services.sanitary_route_design import _port_scope, design_routes
 
 DATA = json.loads((Path(__file__).parents[1] / "fixtures/sanitary_pilot_rooms_20261223.json").read_text())["houses"]
 HOUSES = sorted(DATA)
@@ -101,6 +101,36 @@ def test_every_bathroom_has_its_clearances(house):
         for floor, sweep in _door_sweeps(source):
             if floor == floors[room_id]:
                 assert sweep.distance(toilet) >= 0.02 - 1e-6 and sweep.distance(basin) >= 0.02 - 1e-6
+                assert sweep.intersection(shower).area < 1e-6
+                assert sweep.intersection(_body(room["floor_drain"], None)).area < 1e-6
+        size = room["shower"]["presentation"]
+        assert min(size["width_mm"], size["depth_mm"]) >= 762
+
+
+@pytest.mark.parametrize("house", HOUSES)
+def test_wet_entry_is_separate_from_fixture_clearances(house):
+    for name, room in _rooms(house, _sanitary(house)).items():
+        if "water_closet" not in room:
+            continue
+        check = room["water_closet"]["source_ref"]["layout_check"]
+        assert check["meets_targets"]
+        if house.startswith("muji"):
+            assert check["dry_entry_widths_mm"] == [350.0]
+            assert check["door_over_shower_m2"] == 0
+            assert check["wet_zone_review"]
+        elif name == "Bathroom 3":
+            assert check["door_over_shower_m2"] == 0
+            assert room["shower"]["presentation"]["depth_mm"] == pytest.approx(774, abs=1)
+
+
+def test_missing_wc_reference_cannot_inherit_supply_scope_from_a_basin():
+    ports = {"basin": {"supply": [1, 2]}, "wc": {}}
+    supply = SimpleNamespace(fixture_id="basin", system_class="supply")
+    assert _port_scope(supply, {}) == {}
+    assert _port_scope(supply, ports)["port_scope"].startswith("DRAFT_XY")
+    for kind in ("supply", "soil"):
+        wc = SimpleNamespace(fixture_id="wc", system_class=kind)
+        assert _port_scope(wc, ports)["port_scope"] == "SYMBOL_CENTRE_ONLY_NOT_A_CORING_POINT"
 
 
 def test_hip_left_bathroom_1_moves_off_the_middle_of_the_room():
@@ -119,6 +149,23 @@ def test_kitchen_sink_is_in_a_600_mm_counter(house):
     sink = _rooms(house, _sanitary(house))["Kitchen"]["kitchen_sink"]
     _, _, _, wall = _clear(house, sink["room_id"])
     assert wall - sink["y_m"] == pytest.approx(0.3)
+
+
+@pytest.mark.parametrize("house", HOUSES)
+def test_kitchen_counters_leave_the_doors_free(house):
+    source = DATA[house]["sanitary_spatial_source"]
+    sink = _rooms(house, _sanitary(house))["Kitchen"]["kitchen_sink"]
+    counters = sink["source_ref"]["layout_counters_m"]
+    floor = next(r["floor_id"] for r in source["rooms"] if r["id"] == sink["room_id"])
+    x0, y0, x1, y1 = _clear(house, sink["room_id"])
+    back = box(*counters["back"])
+    assert back.buffer(1e-6).covers(_body(sink, None)) and counters["hob"]
+    assert counters["back"][2] - counters["back"][0] >= 1.6
+    for counter in (back, *([box(*counters["side"])] if counters["side"] else [])):
+        assert box(x0, y0, x1, y1).buffer(1e-6).covers(counter)
+        for door_floor, sweep in _door_sweeps(source):
+            if door_floor == floor:
+                assert sweep.intersection(counter).area < 1e-6
 
 
 @pytest.mark.parametrize("model", ["hip", "muji"])

@@ -610,7 +610,9 @@ def _build_scene_mesh(
     # ── Furniture (in cutaway mode & interior visibility) ──────────────────
     if show_furniture:
         for fn in scene.get("furniture") or []:
-            _set_meta(fn.get("id"), "furniture", fn.get("floor_id"))
+            # Every box of one fixture answers a pick with the fixture ID of the drawings.
+            _set_meta(fn.get("fixture_id") or fn.get("id"), "sanitary_fixture" if fn.get("fixture_id") else "furniture",
+                      fn.get("floor_id"))
             cz = _clip_z(float(fn["z_bottom_m"]), float(fn["height_m"]))
             if cz:
                 _emit(

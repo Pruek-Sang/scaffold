@@ -1176,6 +1176,16 @@ def _normalise_fixtures(raw_fixtures: Any, rooms: list[SanitaryRoom]) -> list[Sa
             )
         raw_source_ref = fixture.get("source_ref")
         source_ref: dict[str, Any] = raw_source_ref if isinstance(raw_source_ref, dict) else {}
+        # Exports use the placement row as their lineage. Preserve its frozen
+        # calculation points as well, or replay reconnects at the symbol centre.
+        properties = fixture.get("properties") or {}
+        saved = properties.get("source_ref") if isinstance(properties, dict) else None
+        if isinstance(saved, dict) and "layout_ports" in saved:
+            if "layout_ports" in source_ref and source_ref["layout_ports"] != saved["layout_ports"]:
+                raise SanitaryRouteModelError("Conflicting fixture connection points")
+            source_ref = {**source_ref, **{key: saved[key] for key in (
+                "layout_ports", "layout_body_m", "layout_check", "placement_policy_id",
+            ) if key in saved}}
         source_status = _source_status_from_ref(
             source_ref, default=_string(fixture.get("source_status") or "needs_data")
         )

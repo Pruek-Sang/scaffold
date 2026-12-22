@@ -522,6 +522,16 @@ def _standing_bodies(model: SanitaryRouteModel) -> dict[int, list[Polygon]]:
     return result
 
 
+def _port_scope(segment: SanitarySegment, by_fixture: dict[str, dict]) -> dict[str, str]:
+    """Classify each branch separately in runs with partial product data."""
+    if not by_fixture or not segment.fixture_id or segment.system_class == "vent":
+        return {}
+    key = "supply" if segment.system_class == "supply" else "drain"
+    point = by_fixture.get(segment.fixture_id, {}).get(key)
+    return {"port_scope": ("DRAFT_XY_FROM_ASSUMED_FINISH_NOT_A_CORING_POINT" if point
+                           else "SYMBOL_CENTRE_ONLY_NOT_A_CORING_POINT")}
+
+
 def design_routes(
     model: SanitaryRouteModel, scene: dict[str, Any], panel: dict[str, Any] | None = None,
 ) -> SanitaryRouteModel:
@@ -546,14 +556,16 @@ def design_routes(
             f.fixture_id: _inlet_height(f) for f in model.fixtures if f.supply_diameter_mm > 0}
         basis["fixture_connection_references"] = products
         basis["port_scope"] = "INLET_Z_ONLY_XY_AND_ROUGH_IN_REQUIRE_HOST_WALL"
-    if any(f.source_ref.get("layout_ports") for f in model.fixtures):
-        basis["port_scope"] = "DRAFT_XY_FROM_ASSUMED_FINISH_NOT_A_CORING_POINT"
+    ports = {f.fixture_id: f.source_ref["layout_ports"] for f in model.fixtures if "layout_ports" in f.source_ref}
+    if ports:
+        basis.pop("port_scope", None)
     if scene.get("pipe_dimension_profile"):
         basis["clearance_beyond_outside_radius_m"] = basis.pop("clearance_beyond_nominal_radius_m")
         basis["pipe_dimension_profile"] = scene["pipe_dimension_profile"]
     segments = [replace(
         pipe.segment, points=[p[:2] for p in pipe.points], elevations_m=[p[2] for p in pipe.points],
-        source_ref={**pipe.segment.source_ref, "route_design": {"version": HIP_VERSION if two else VERSION, **basis}},
+        source_ref={**pipe.segment.source_ref, "route_design": {
+            "version": HIP_VERSION if two else VERSION, **basis, **_port_scope(pipe.segment, ports)}},
     ) for pipe in pipes]
     vent = None if two else next((s for s in segments if s.segment_id == "VENT-MAIN-01"), None)
     terminals = [replace(n, x_m=vent.points[-1][0], y_m=vent.points[-1][1])

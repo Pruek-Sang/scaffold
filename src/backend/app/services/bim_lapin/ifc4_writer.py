@@ -1304,9 +1304,12 @@ def render_ifc4_step(scene: dict[str, Any], *, source_time: datetime | None = No
                 geom_ctx, float(item["width_m"]), float(item["depth_m"]), float(item["height_m"]),
                 style_key=item.get("style_key"),
             )
+        note = "Presentation furniture; excluded from BOQ takeoff"
+        if item.get("fixture_id"):
+            note = f"Body of fixture {item['fixture_id']}, {item['shape_status']}; excluded from BOQ takeoff"
         f_ent = b.add(
             f"IFCFURNISHINGELEMENT('{b.guid('furn:' + item['id'])}',#{owner},{_step_str(item['name'])},"
-            f"'Presentation furniture; excluded from BOQ takeoff',$,#{f_pl},#{f_shape},$)"
+            f"{_step_str(note)},$,#{f_pl},#{f_shape},$)"
         )
         storey_elements[sid].append(f_ent)
 
