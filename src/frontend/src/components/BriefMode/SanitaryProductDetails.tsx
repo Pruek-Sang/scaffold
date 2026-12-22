@@ -44,7 +44,8 @@ export function SanitaryProductDetails({ code }: { code: string }) {
             const source = cell.source ? sources[cell.source] : undefined;
             return (
               <li key={key}>
-                {label} {String(cell.value)} {cell.unit === "mm" ? "มม." : "กก."}{" "}
+                {label} {String(cell.value)}{" "}
+                {cell.unit === "mm" ? "มม." : "กก."}{" "}
                 {source ? (
                   <a href={source.url} target="_blank" rel="noreferrer">
                     {source.publisher}
@@ -58,8 +59,8 @@ export function SanitaryProductDetails({ code }: { code: string }) {
       </ul>
       {reference_price && (
         <p>
-          ราคาอ้างอิง {reference_price.amount_thb.toLocaleString("th-TH")} บาท
-          ณ {reference_price.read_from_copy_of} ยังไม่อนุมัติ
+          ราคาอ้างอิง {reference_price.amount_thb.toLocaleString("th-TH")} บาท ณ{" "}
+          {reference_price.read_from_copy_of} ยังไม่อนุมัติ
           {!product.boq_price_is_for_this_model &&
             " และ BOQ ยังใช้ราคาของรุ่นอ้างอิงเดิม"}
         </p>

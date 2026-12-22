@@ -37,9 +37,7 @@ const product: api.SanitaryProduct = {
 };
 
 it("shows the source of each size, the assumed ones and the unapproved price", async () => {
-  const load = vi
-    .spyOn(api, "fetchSanitaryProduct")
-    .mockResolvedValue(product);
+  const load = vi.spyOn(api, "fetchSanitaryProduct").mockResolvedValue(product);
   render(<SanitaryProductDetails code={product.code} />);
   expect(await screen.findByText(product.name)).toBeTruthy();
   expect(load).toHaveBeenCalledOnce();

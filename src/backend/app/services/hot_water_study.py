@@ -37,11 +37,11 @@ BORE_MM = {20: 13.2, 32: 21.2}  # PPR PN20 SDR6 wall 3.4 and 5.4 mm.
 HEIGHT_STEPS_M = (0.0, 0.1, -0.1, 0.2, -0.2)
 GRID_M, BEND_COST_M = 0.1, 0.25
 LANES = 6  # Levels tried for a main beside the cold main.
-ASSUMED = {
+PIPE_BASIS = "PPR PN20 SDR6, DN20 branches and DN32 central main"
+ASSUMED: dict[str, float] = {
     "inlet_c": 25.0, "shower_c": 40.0, "tank_c": 60.0, "shower_l_per_person": 60.0, "voltage_ln": 230.0,
     "hazen_williams_c": 140.0, "local_loss_share": 0.30, "heater_level_m": 1.90, "tank_outlet_level_m": 1.60,
     "existing_shower_heater_w": 3500.0,
-    "pipe": "PPR PN20 SDR6, DN20 branches and DN32 central main",
 }
 
 
@@ -336,7 +336,7 @@ def study(choice: str, layout: Mapping[str, Any], model: SanitaryRouteModel, sce
     ground = min(float(s["elevation_m"]) for s in scene["storeys"])
     result: dict[str, Any] = {
         "schema": SCHEMA, "design_run_id": layout["design_run_id"], "choice": choice,
-        "status": "PRELIMINARY / NOT FOR CONSTRUCTION", "selection": "NONE_SELECTED", "assumed": dict(ASSUMED),
+        "status": "PRELIMINARY / NOT FOR CONSTRUCTION", "selection": "NONE_SELECTED", "assumed": {**ASSUMED, "pipe": PIPE_BASIS},
         "panel": board, "pump": {"design_head_m": round(pump_head, 2), "reference_pump_head_m": curve_head,
                  "cold_loss_m": None if cold_loss is None else round(float(cold_loss), 2)},
         "outlets": {kind: sum(r["kind"] == kind for r in rows) for kind in HOT_KINDS}, "arrangements": {},

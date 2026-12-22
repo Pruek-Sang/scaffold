@@ -351,8 +351,26 @@ describe("3D coordination", () => {
   it("shows only the hot-water study that the owner picks", () => {
     const s = sample();
     s.layers.hot_water = {
-      multipoint: [{ id: "HOT-A", dn_mm: 20, points: [[0, 0, 1], [1, 0, 1]] }],
-      central: [{ id: "HOT-B", dn_mm: 32, points: [[0, 0, 2], [1, 0, 2]] }],
+      multipoint: [
+        {
+          id: "HOT-A",
+          dn_mm: 20,
+          points: [
+            [0, 0, 1],
+            [1, 0, 1],
+          ],
+        },
+      ],
+      central: [
+        {
+          id: "HOT-B",
+          dn_mm: 32,
+          points: [
+            [0, 0, 2],
+            [1, 0, 2],
+          ],
+        },
+      ],
     };
     const g = buildModel(validateScene(s, "p", "r"));
     const shown = (hot: string, sanitary = true) => {

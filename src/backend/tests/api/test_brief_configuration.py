@@ -103,12 +103,12 @@ def _capture_hip_route_diagnostics(monkeypatch, pytestconfig):
 
     monkeypatch.setattr(hip_preliminary, "coordinate", trace_coordination)
 
-    def observe(model, scene, panel=None):
+    def observe(model, scene, panel=None, **options):
         if scene.get("sanitary_route_design_version") != routing.HIP_VERSION:
-            return original(model, scene, panel)
+            return original(model, scene, panel, **options)
         filename = directory / f"route-findings-{uuid4()}.json"
         try:
-            result = original(model, scene, panel)
+            result = original(model, scene, panel, **options)
         except Exception as exc:
             import traceback
 
