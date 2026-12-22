@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -87,7 +88,9 @@ def main() -> None:
     cases = list(tree.iter("testcase"))
     unsuccessful = [c for c in cases if any(c.find(tag) is not None for tag in ("error", "failure", "skipped"))]
     for case in unsuccessful:
-        print("Unsuccessful test", case.get("classname"), case.get("name"))
+        # Only source locations, never captured output, payloads or exception messages.
+        locations = re.findall(r"(?m)^((?:tests|app)/[a-zA-Z0-9_/]+\.py:\d+):", case[0].text or "")
+        print("Unsuccessful test", case.get("classname"), case.get("name"), locations[-3:])
     if result.returncode or not cases or unsuccessful:
         raise RuntimeError(f"Worker check failed, {len(unsuccessful)} unsuccessful of {len(cases)} tests")
     # A green policy check cannot conceal a missing or entirely deselected module.
