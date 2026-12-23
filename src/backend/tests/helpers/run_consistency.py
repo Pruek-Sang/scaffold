@@ -1643,6 +1643,22 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                 report["below_target"])
             assert all(r["mean_lux"] >= r["minimum_sample_lux"] > 0 for r in report["zones"])
             with _pdf(files["E3"]) as rcp:
+                controls = [d for d in calculations["electrical"]["coordination_devices"] if d["type"] == "switch"]
+                lit = Counter(t for d in controls for t in d["controlled_device_ids"])
+                lamps = {d["id"] for d in calculations["electrical"]["coordination_devices"] if d["type"] == "light"}
+                assert set(lit) == lamps, case
+                plans = [" ".join(page.get_text().split()) for page in rcp if "LIGHTING FIXTURE & SWITCH" in page.get_text()]
+                assert len(plans) == len(geometry["floors"]) and not any("NO SWITCH" in text for text in plans)
+                assert all("not a conduit route (conduit: E-04)" in text for text in plans)
+                floors_by_id = {f["id"]: f["floor_number"] for f in geometry["floors"]}
+                for switch in controls:
+                    row = plans[floors_by_id[switch["floor_id"]] - 1].split(f"{switch['label']} ", 1)[1]
+                    named = re.match(r"[^>]*> ((?:L\d+ (?!L-|SW-))*)", row)
+                    here = [t for t in switch["controlled_device_ids"] if next(
+                        d for d in calculations["electrical"]["coordination_devices"] if d["id"] == t
+                    )["floor_id"] == switch["floor_id"]]
+                    assert named and len(named[1].split()) == len(here), (case, switch["label"], row[:60])
+                    assert ("2-WAY" in named[0]) is any(lit[t] > 1 for t in switch["controlled_device_ids"])
                 schedule = " ".join(rcp[-1].get_text().split())
                 assert "Direct floor light" in schedule and "IES DN065C" in schedule
                 assert "100x120 deg" in schedule and "lower 0/90 deg mean" in schedule

@@ -343,6 +343,36 @@ def test_placement_model_hash_is_stable_across_design_run_ids() -> None:
     assert first.model_hash == rerun.model_hash
 
 
+def _lamps(room: dict[str, object], count: int) -> list[tuple[float, float]]:
+    model = build_electrical_placement_model(
+        design_run_id=uuid.UUID("10000000-0000-0000-0000-000000000008"), rooms=[room], source_model_hash="source",
+        circuits=[{"circuit_id": "C-01", "type": "lighting", "device_counts_by_room": {str(room["id"]): count}}])
+    return [(item.x_m, item.y_m) for item in model.placements if item.device_type == "light"]
+
+
+def test_lamps_stand_in_equal_bays_along_the_room() -> None:
+    room = _room("room-a", x_m=0, width_m=3)
+    assert [p for lamp in _lamps(room, 3) for p in lamp] == pytest.approx([1.5, 4 / 6, 1.5, 2, 1.5, 20 / 6], abs=.001)
+    assert [p for lamp in _lamps(room, 4) for p in lamp] == pytest.approx([.75, 1, 2.25, 1, .75, 3, 2.25, 3], abs=.001)
+    # Open areas follow the slab beams or the eaves, so the plain layout stays out of them.
+    assert _lamps({**room, "type": "parking"}, 3) != _lamps(room, 3)
+    corners = [(0, 0), (3, 0), (3, 2), (1.5, 2), (1.5, 4), (0, 4)]
+    bent = {"id": "room-a", "boundary_points": [{"x_m": x, "y_m": y} for x, y in corners]}
+    assert all(x < 1.5 or y < 2 for x, y in _lamps(bent, 3))
+
+
+def test_lamp_bays_give_way_to_an_open_door_leaf() -> None:
+    from shapely.geometry import box
+
+    from app.services.electrical_placement_model import _even_lamp_points
+
+    hall = [(0., 0.), (6., 0.), (6., 1.5), (0., 1.5)]
+    assert _even_lamp_points(hall, 2, []) == [(1.5, .75), (4.5, .75)]
+    assert _even_lamp_points(hall, 2, [box(1000, 0, 1900, 900)]) == []
+    assert _even_lamp_points(hall, 1, []) == [] and _even_lamp_points(hall, 7, []) == [
+        pytest.approx((6 * (i + .5) / 7, .75)) for i in range(7)]
+
+
 def test_split_room_circuits_share_one_placement_inventory_without_overlap() -> None:
     circuits = [
         {"circuit_id": "C-01", "type": "lighting", "device_counts_by_room": {"room-a": 2}},
