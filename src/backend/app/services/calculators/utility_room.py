@@ -11,7 +11,6 @@ from shapely.geometry import LineString, Point, Polygon, box
 from shapely.ops import nearest_points, unary_union
 
 from app.services.calculators.terrace_deck import opening_line, room_rings, wall_line
-from app.services.generators.arch_furniture_layout import build_room_furniture_layout, furniture_opening_clearance
 
 Row = dict[str, Any]
 MACHINE_WIDTH = 600.0
@@ -81,6 +80,9 @@ def _machine(clear: Polygon, blocked: list[Any], solid: list[Any]) -> Row:
 
 def utility_rooms(geometry: Row, devices: list[Row], routes: list[Row]) -> list[Row]:
     """One row per utility or laundry room, from the frozen geometry, devices and pipe routes."""
+    # Loaded here because this package and the generators import each other.
+    from app.services.generators.arch_furniture_layout import build_room_furniture_layout, furniture_opening_clearance
+
     floors = {str(f["id"]): f for f in geometry.get("floors") or []}
     walls = {str(w["id"]): w for w in geometry.get("walls") or []}
     rings, found = room_rings(geometry), []

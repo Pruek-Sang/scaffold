@@ -51,7 +51,7 @@ OPEN_TEXT = {
 UNITS = {"L/min": "ล./นาที", "mm": "มม.", "m": "ม.", "m2": "ม²"}
 
 
-class _View:
+class DetailView:
     """Maps millimetres of the building to one scaled view and draws the few marks both sheets share."""
 
     def __init__(self, c: pdf_canvas.Canvas, typo: SheetTypography, origin: tuple[float, float],
@@ -125,12 +125,12 @@ class _View:
         self.c.restoreState()
 
 
-def _fit(width_mm: float, height_mm: float, room_w: float, room_h: float) -> int:
+def fit_scale(width_mm: float, height_mm: float, room_w: float, room_h: float) -> int:
     need = max(width_mm * mm / room_w, height_mm * mm / room_h)
     return next((s for s in SCALES if need <= s), math.ceil(need))
 
 
-def _level(value: float) -> str:
+def level_text(value: float) -> str:
     return f"{value / 1000:+.3f}"
 
 
@@ -146,7 +146,7 @@ def deck_notes(deck: Row) -> list[str]:
         notes += [
             f"ร่าง: ลาด 1:100 จากประตูไปขอบไกล {draft['fall_run_mm'] / 1000:.2f} ม. ลดลง {draft['fall_mm']:.0f} มม. "
             f"ตะแกรง DN{draft['outlet_dn_mm']:.0f} จำนวน {len(draft['outlets_mm'])} จุด วางพ้นคานและเสาในแบบ",
-            f"ร่าง: ช่องน้ำล้นที่ระดับ {_level(draft['overflow_mm'])} ต่ำกว่าพื้นใน {draft['step_mm']:.0f} มม.",
+            f"ร่าง: ช่องน้ำล้นที่ระดับ {level_text(draft['overflow_mm'])} ต่ำกว่าพื้นใน {draft['step_mm']:.0f} มม.",
             f"ถ้าใช้ร่างนี้ ท้องพื้นต้องลดประมาณ {draft['slab_drop_mm']:.0f} มม. ซึ่งเปลี่ยนพื้นและคานที่คำนวณไว้ "
             "อีกทางคือยกธรณีประตู ต้องให้วิศวกรและสถาปนิกเลือก"]
     notes.append(f"ราวสูง {GUARD_ABOVE_CURB:.0f} มม. เหนือขอบเป็นค่าที่ภาพ A-12 ใช้ ยังไม่ใช่ราวที่ออกแบบรับแรงแล้ว")
@@ -155,7 +155,7 @@ def deck_notes(deck: Row) -> list[str]:
     return notes
 
 
-def _deck_plan(view: _View, deck: Row) -> None:
+def _deck_plan(view: DetailView, deck: Row) -> None:
     c, size = view.c, view.size
     view.pen(WALL, 0.4)
     view.shape(deck["ring_mm"], PALE)
@@ -190,7 +190,7 @@ def _deck_plan(view: _View, deck: Row) -> None:
     view.dimension((x0, y0), (x1, y0), -13, f"{(x1 - x0) / 1000:.2f}")
     view.dimension((x0, y0), (x0, y1), -9, f"{(y1 - y0) / 1000:.2f}")
     middle = ((x0 + x1) / 2, (y0 + y1) / 2)
-    view.text(*middle, f"{deck['name']} {_level(deck['level_mm'])}", side="centre", shift=(0, size * 1.5))
+    view.text(*middle, f"{deck['name']} {level_text(deck['level_mm'])}", side="centre", shift=(0, size * 1.5))
     view.text(*middle, f"ในขอบ {deck['clear_m2']:.2f} ม²", side="centre")
     draft = deck["draft"]
     if not draft:
@@ -215,7 +215,7 @@ def _deck_plan(view: _View, deck: Row) -> None:
     view.text(*middle, "ลาด 1:100 (ร่าง)", colour=DRAFT, side="centre", shift=(0, -size * 2.6))
 
 
-def _edge_section(view: _View, deck: Row, edge: Row) -> None:
+def _edge_section(view: DetailView, deck: Row, edge: Row) -> None:
     """Cut through the curb. Outside is on the left, x = 0 is the wall centre and y = 0 the storey level."""
     half, curb, draft, slab = edge["wall_mm"] / 2, edge["curb_mm"], deck["draft"], deck["slab_mm"]
     beam, size, inner = edge["beam"], view.size, 700.0
@@ -236,12 +236,12 @@ def _edge_section(view: _View, deck: Row, edge: Row) -> None:
         centre = half + 150
         view.box(centre - OUTLET_BODY / 2, -slab - 260, centre + OUTLET_BODY / 2, low)
         view.c.setDash()
-        view.text(inner, low, f"ผิวร่าง {_level(draft['finish_at_outlet_mm'])}", colour=DRAFT, shift=(3, -size * 0.35))
+        view.text(inner, low, f"ผิวร่าง {level_text(draft['finish_at_outlet_mm'])}", colour=DRAFT, shift=(3, -size * 0.35))
         view.text(centre + OUTLET_BODY / 2, -slab - 200, f"ท่อลง DN{draft['outlet_dn_mm']:.0f} (ร่าง)", colour=DRAFT,
                   shift=(4, 0))
-    view.text(inner, 0, f"พื้นใน Run {_level(deck['level_mm'])}", shift=(3, 2))
-    view.text(half, curb, f"ขอบ {_level(deck['level_mm'] + curb)}", shift=(4, -1))
-    view.text(26, curb + GUARD_ABOVE_CURB, f"บนราว {_level(deck['level_mm'] + edge['guard_top_mm'])}", shift=(4, -size))
+    view.text(inner, 0, f"พื้นใน Run {level_text(deck['level_mm'])}", shift=(3, 2))
+    view.text(half, curb, f"ขอบ {level_text(deck['level_mm'] + curb)}", shift=(4, -1))
+    view.text(26, curb + GUARD_ABOVE_CURB, f"บนราว {level_text(deck['level_mm'] + edge['guard_top_mm'])}", shift=(4, -size))
     view.text(9, curb + GUARD_ABOVE_CURB / 2, "ราวกระจกตาม A-12", colour=ACCENT_NAVY, shift=(4, 0))
     view.text(9, curb + GUARD_ABOVE_CURB / 2, "รอออกแบบจุดยึด", colour=ACCENT_NAVY, shift=(4, -size * 1.4))
     left = -max(half, beam["width_mm"] / 2 if beam else 0)
@@ -253,7 +253,7 @@ def _edge_section(view: _View, deck: Row, edge: Row) -> None:
         view.text(0, -beam["depth_mm"], beam["code"], side="centre", shift=(0, -size * 1.2))
 
 
-def _door_section(view: _View, deck: Row, door: Row, curb: float) -> None:
+def _door_section(view: DetailView, deck: Row, door: Row, curb: float) -> None:
     """Cut through the terrace door. The room is on the left and the deck on the right."""
     half, slab, draft, size = door["wall_mm"] / 2, deck["slab_mm"], deck["draft"], view.size
     view.pen(INK_PRIMARY, 0.8)
@@ -266,8 +266,8 @@ def _door_section(view: _View, deck: Row, door: Row, curb: float) -> None:
     view.pen(WATER, 0.9, (5, 2))
     view.line((half, curb), (480, curb))
     view.c.setDash()
-    view.text(480, curb, f"น้ำขังถึงขอบ {_level(deck['level_mm'] + curb)}", colour=WATER, side="right", shift=(0, 3))
-    view.text(-420, 0, f"พื้นใน {_level(deck['level_mm'])}", shift=(0, 3))
+    view.text(480, curb, f"น้ำขังถึงขอบ {level_text(deck['level_mm'] + curb)}", colour=WATER, side="right", shift=(0, 3))
+    view.text(-420, 0, f"พื้นใน {level_text(deck['level_mm'])}", shift=(0, 3))
     view.text(0, 330, "บานประตู", side="centre", shift=(0, 3))
     view.text(480, 0, f"พื้นนอก ต่าง {door['sill_mm']:.0f} มม.", side="right", shift=(0, 3))
     if draft:
@@ -275,11 +275,11 @@ def _door_section(view: _View, deck: Row, door: Row, curb: float) -> None:
         view.line((half, -draft["step_mm"]), (480, -draft["step_mm"] - (480 - half) / 100))
         view.c.setDash()
         view.dimension((480, -draft["step_mm"]), (480, 0), 12, f"{draft['step_mm']:.0f}", DRAFT)
-        view.text(480, -slab, f"ร่างผิวนอก {_level(draft['finish_at_door_mm'])}", colour=DRAFT, side="right",
+        view.text(480, -slab, f"ร่างผิวนอก {level_text(draft['finish_at_door_mm'])}", colour=DRAFT, side="right",
                   shift=(0, -size * 1.2))
 
 
-def _utility_plan(view: _View, room: Row) -> None:
+def _utility_plan(view: DetailView, room: Row) -> None:
     size, c = view.size, view.c
     view.pen(INK_PRIMARY, 0.4)
     clear = room["clear_mm"]
@@ -336,7 +336,7 @@ def _utility_plan(view: _View, room: Row) -> None:
     view.dimension((x0 - 2 * wall, y0), (x0 - 2 * wall, y1), -9, f"{(y1 - y0) / 1000:.2f}")
 
 
-def _utility_wall(view: _View, room: Row) -> None:
+def _utility_wall(view: DetailView, room: Row) -> None:
     """Inside face of the wall behind the counter, seen from the room."""
     size = view.size
     x0, x1 = min(p[0] for p in room["clear_mm"]), max(p[0] for p in room["clear_mm"])
@@ -401,6 +401,30 @@ def utility_notes(room: Row) -> list[str]:
     return notes
 
 
+def detail_sheet(c: pdf_canvas.Canvas, size: tuple[float, float], audit_tag: str, page: int, titles: tuple[str, str],
+                 scale: str, project_name: str | None, project_code: str | None) -> Any:
+    """Start a new A-11 page. Returns the drawing area, the side panel and the type sizes."""
+    c.showPage()
+    return draw_go_eng_hybrid_sheet_chrome(
+        c, *size, project_name=project_name or project_code or "SCAFFOLD PROJECT", project_code=project_code or "-",
+        drawing_title_th=titles[0], drawing_title_en=titles[1], scale_text=scale, sheet_no=f"A-11/{page}",
+        sheet_tag="A3L", status_text="PRELIMINARY / REVIEW", short_ref=short_audit_ref(audit_tag),
+        plan_width_ratio=PLAN_RATIO, show_side_panel=True)
+
+
+def detail_panel(c: pdf_canvas.Canvas, area: Box, typo: SheetTypography, tables: list[Row], notes: list[str]) -> None:
+    """Tables and then notes in the side panel. Raises when they do not fit, so nothing is cut."""
+    x, y, width, height = area
+    top = y + height
+    for table in tables:
+        top = draw_go_eng_panel_table(c, x, top, width, typo=typo, font_size=typo.min_label, require_complete=True,
+                                      min_y=y, **table)
+    lines = sum(math.ceil(stringWidth(n, get_pdf_font_name(), typo.min_label) / (0.88 * width)) for n in notes)
+    if top - typo.section_heading * 1.4 - (lines + 1) * typo.min_label * 1.5 - 4 * len(notes) < y:
+        raise ValueError("Detail notes do not fit their sheet")
+    draw_go_eng_panel_notes(c, x, top, width, section_title="ข้อสังเกต", notes=notes, typo=typo, min_y=y)
+
+
 def draw_open_area_sheets(c: pdf_canvas.Canvas, size: tuple[float, float], audit_tag: str, decks: list[Row],
                           rooms: list[Row], *, project_name: str | None, project_code: str | None,
                           first_page: int, total: int) -> list[Row]:
@@ -409,30 +433,17 @@ def draw_open_area_sheets(c: pdf_canvas.Canvas, size: tuple[float, float], audit
     plan_w, plan_h, _, _ = adaptive_sheet_viewport_mm("A3", "landscape", plan_width_ratio=PLAN_RATIO)
 
     def sheet(titles: tuple[str, str], scale: str) -> Any:
-        c.showPage()
         page = first_page + len(pages)
-        return page, draw_go_eng_hybrid_sheet_chrome(
-            c, *size, project_name=project_name or project_code or "SCAFFOLD PROJECT", project_code=project_code or "-",
-            drawing_title_th=titles[0], drawing_title_en=titles[1], scale_text=scale, sheet_no=f"A-11/{page}",
-            sheet_tag="A3L", status_text="PRELIMINARY / REVIEW", short_ref=short_audit_ref(audit_tag),
-            plan_width_ratio=PLAN_RATIO, show_side_panel=True)
+        return page, detail_sheet(c, size, audit_tag, page, titles, scale, project_name, project_code)
 
     def panel(area: Box, typo: SheetTypography, tables: list[Row], notes: list[str]) -> None:
-        x, y, width, height = area
-        top = y + height
-        for table in tables:
-            top = draw_go_eng_panel_table(c, x, top, width, typo=typo, font_size=typo.min_label, require_complete=True,
-                                          min_y=y, **table)
-        lines = sum(math.ceil(stringWidth(n, get_pdf_font_name(), typo.min_label) / (0.88 * width)) for n in notes)
-        if top - typo.section_heading * 1.4 - (lines + 1) * typo.min_label * 1.5 - 4 * len(notes) < y:
-            raise ValueError("Open area notes do not fit their sheet")
-        draw_go_eng_panel_notes(c, x, top, width, section_title="ข้อสังเกต", notes=notes, typo=typo, min_y=y)
+        detail_panel(c, area, typo, tables, notes)
 
     for deck in decks:
         xs, ys = [p[0] for p in deck["ring_mm"]], [p[1] for p in deck["ring_mm"]]
         wide, deep = max(xs) - min(xs), max(ys) - min(ys)
         low_h = 105.0
-        scale = _fit(wide, deep, (plan_w - 44) * mm, (plan_h - low_h - 28) * mm)
+        scale = fit_scale(wide, deep, (plan_w - 44) * mm, (plan_h - low_h - 28) * mm)
         page, (area, side, typo) = sheet(("แบบขยายระเบียงและขอบกันตก", "TERRACE EDGE AND WATER DETAIL"),
                                          f"1:{scale} / 1:20 / 1:10")
         x, y, width, height = area
@@ -440,14 +451,14 @@ def draw_open_area_sheets(c: pdf_canvas.Canvas, size: tuple[float, float], audit
         draw_go_eng_view_title(c, x, y + height, f"ผังระเบียง ชั้น {deck['floor_number']}", "TERRACE PLAN", f"1:{scale}", typo,
                                max_width=width)
         unit = mm / scale
-        _deck_plan(_View(c, typo, (x + (width - wide * unit) / 2, y + (low_h + 12) * mm), (min(xs), min(ys)), scale), deck)
+        _deck_plan(DetailView(c, typo, (x + (width - wide * unit) / 2, y + (low_h + 12) * mm), (min(xs), min(ys)), scale), deck)
         edge = deck["edges"][0]
         names = [(x, "ตัดขอบ", "EDGE", "1:20"), (x + width * 0.52, "ตัดประตู", "DOOR SILL", "1:10")]
         for left, thai, english, ratio in names[:1 + bool(deck["doors"])]:
             draw_go_eng_view_title(c, left, y + low_h * mm, thai, english, ratio, typo, max_width=width * 0.46)
-        _edge_section(_View(c, typo, (x + 24 * mm, y + 33 * mm), (0, 0), 20), deck, edge)
+        _edge_section(DetailView(c, typo, (x + 24 * mm, y + 33 * mm), (0, 0), 20), deck, edge)
         if deck["doors"]:
-            cut = _View(c, typo, (x + width * 0.52 + 44 * mm, y + 45 * mm), (0, 0), 10)
+            cut = DetailView(c, typo, (x + width * 0.52 + 44 * mm, y + 45 * mm), (0, 0), 10)
             _door_section(cut, deck, deck["doors"][0], edge["curb_mm"])
         c.restoreState()
         rows = [(OPEN_TEXT[r["code"]][0], f"{round(r['value'], 2):g} {UNITS[r['unit']]}", OPEN_TEXT[r["code"]][1])
@@ -468,7 +479,7 @@ def draw_open_area_sheets(c: pdf_canvas.Canvas, size: tuple[float, float], audit
         xs, ys = [p[0] for p in room["ring_mm"]], [p[1] for p in room["ring_mm"]]
         wide, deep = max(xs) - min(xs), max(ys) - min(ys)
         half_w = plan_w / 2
-        scale = _fit(wide + 150, max(deep + 150, 2400), (half_w - 27) * mm, (plan_h - 44) * mm)
+        scale = fit_scale(wide + 150, max(deep + 150, 2400), (half_w - 27) * mm, (plan_h - 44) * mm)
         page, (area, side, typo) = sheet(("แบบขยายห้องซักล้าง", "UTILITY ROOM DETAIL"), f"1:{scale}")
         x, y, width, height = area
         unit = mm / scale
@@ -476,8 +487,8 @@ def draw_open_area_sheets(c: pdf_canvas.Canvas, size: tuple[float, float], audit
         base = y + height - 26 * mm - max(deep + 150, 2400) * unit
         for left, thai, english in ((x, "ผังห้อง", "PLAN"), (x + width / 2, "ผนังหลังเคาน์เตอร์", "WALL")):
             draw_go_eng_view_title(c, left, y + height, thai, english, f"1:{scale}", typo, max_width=width * 0.47)
-        _utility_plan(_View(c, typo, (x + 18 * mm, base), (min(xs), min(ys)), scale), room)
-        _utility_wall(_View(c, typo, (x + width / 2 + 16 * mm, base), (min(p[0] for p in room["clear_mm"]), 0), scale), room)
+        _utility_plan(DetailView(c, typo, (x + 18 * mm, base), (min(xs), min(ys)), scale), room)
+        _utility_wall(DetailView(c, typo, (x + width / 2 + 16 * mm, base), (min(p[0] for p in room["clear_mm"]), 0), scale), room)
         c.restoreState()
         kinds = {"light": "โคม", "switch": "สวิตช์", "receptacle": "เต้ารับ"}
         pipes = {"supply": "น้ำดี", "drain": "ระบาย"}

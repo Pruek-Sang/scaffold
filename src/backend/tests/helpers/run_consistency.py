@@ -2092,7 +2092,8 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         pages = metadata["A-11"]["open_area_details"]
         assert [p["kind"] for p in pages] == (["terrace", "utility"] if case.startswith("hip") else ["utility"])
         with _pdf(files["A-11"]) as doc:
-            assert len(doc) == metadata["A-11"]["sheet_count"] == pages[-1]["page"]
+            stairs = len(metadata["A-11"].get("stair_details", []))
+            assert len(doc) == metadata["A-11"]["sheet_count"] == pages[-1]["page"] + stairs
             texts = {p["kind"]: " ".join(doc[p["page"] - 1].get_text().split()) for p in pages}
         utility = pages[-1]
         room = next(r for r in geometry["rooms"] if str(r["id"]) == utility["room_id"])
@@ -2114,6 +2115,30 @@ async def check_run_outputs(client, headers, config, session, project, run, case
 
     if case.startswith(("hip", "muji")):
         check("A-11-OPEN-AREAS", open_areas_match)
+
+    def stair_detail_match():
+        """A-11 prints every step of the frozen stair with the headroom that the Run measured."""
+        shafts = geometry["ancillary_geometry"].get("stair_shafts") or []
+        if not case.startswith("hip"):
+            assert not shafts and "stair_details" not in metadata["A-11"]
+            return "single storey, no stair sheet"
+        (page,), (shaft,) = metadata["A-11"]["stair_details"], shafts
+        stair, clearance = shaft["properties"]["stair_geometry"], run["input_snapshot"]["hip_stair_clearance"]
+        assert page["shaft_id"] == str(shaft["id"]) and page["geometry_sha256"] == stair["geometry_sha256"]
+        heads = {s["surface_id"]: s["clear_mm"] for s in clearance["surfaces"]}
+        assert len(page["steps"]) == stair["riser_count"] and page["headroom"]["measured_mm"] == clearance["measured_mm"]
+        with _pdf(files["A-11"]) as doc:
+            text = " ".join(doc[page["page"] - 1].get_text().split())
+        for step in page["steps"]:
+            assert step["headroom_mm"] == heads[step["surface_id"]] and f"{step['level_mm'] / 1000:+.3f}" in text, step
+        assert page["steps"][-1]["level_mm"] == stair["top_level_mm"]
+        # The Run has no guard at this edge or in front of this window. Change this when the model gets one.
+        assert [e["at"] for e in page["edges"]] == ["LANDING-TOP"]
+        assert {"edge_guard", "window_guard", "rail_gap"} <= {r["code"] for r in page["open"]}
+        return f"{len(page['steps'])} steps, open edge {page['edges'][0]['length_mm']:.0f} mm"
+
+    if case.startswith(("hip", "muji")):
+        check("A-11-STAIR", stair_detail_match)
 
     if issued is None:
         session.expire_all()

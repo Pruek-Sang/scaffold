@@ -6,6 +6,7 @@ import io
 import math
 from typing import Any
 
+from app.services.calculators.stair_detail import stair_details
 from app.services.calculators.terrace_deck import terrace_decks
 from app.services.calculators.utility_room import utility_rooms
 from app.services.generators.base import BaseGenerator, GeneratorInput, GeneratorResult
@@ -37,6 +38,7 @@ from app.services.generators.pdf_design_system import (
     short_audit_ref,
 )
 from app.services.generators.pdf_fonts import get_pdf_font_name
+from app.services.generators.stair_detail_sheet import draw_stair_sheets
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A3, landscape
 from reportlab.lib.units import mm
@@ -149,16 +151,20 @@ class OpeningDetailSheetGenerator(BaseGenerator):
         cols, rows_n = 3, 2
         cards_per_page = cols * rows_n
         chunks = [groups[i : i + cards_per_page] for i in range(0, max(1, len(groups)), cards_per_page)]
-        # A frozen Run also gets its open decks and utility rooms. An input without floors keeps the cards only.
+        # A frozen Run also gets its open decks, utility rooms and stairs. An input without floors keeps the cards only.
         geometry = (input_data.spec_json or {}).get("architecture_geometry") or {}
         composition = input_data.dxf_composition
         decks: list[dict[str, Any]] = []
         utilities: list[dict[str, Any]] = []
+        stairs: list[dict[str, Any]] = []
         if composition is not None and geometry.get("floors"):
             decks = terrace_decks(geometry, frozenset(
                 str(f.room_id) for f in composition.fixtures if f.fixture_type == "floor_drain"))
             utilities = utility_rooms(geometry, [vars(d) for d in composition.devices], [vars(r) for r in composition.routes])
-        total_pages = len(chunks) + len(decks) + len(utilities)
+            from app.services.hip_preliminary import read_stair_clearance
+
+            stairs = stair_details(geometry, read_stair_clearance(input_data.spec_json or {}, input_data.design_run_id))
+        total_pages = len(chunks) + len(decks) + len(utilities) + len(stairs)
 
         for p_idx, chunk in enumerate(chunks, 1):
             if p_idx > 1:
@@ -233,7 +239,10 @@ class OpeningDetailSheetGenerator(BaseGenerator):
 
         details = draw_open_area_sheets(
             c, page_size, audit_tag, decks, utilities, project_name=input_data.project_name,
-            project_code=input_data.project_code, first_page=len(chunks) + 1, total=total_pages)
+            project_code=input_data.project_code, first_page=len(chunks) + 1, total=total_pages - len(stairs))
+        stair_pages = draw_stair_sheets(
+            c, page_size, audit_tag, stairs, project_name=input_data.project_name, project_code=input_data.project_code,
+            first_page=len(chunks) + len(details) + 1)
         c.save()
         content = finalize_archival_pdf(buf.getvalue())
         return GeneratorResult(
@@ -250,6 +259,7 @@ class OpeningDetailSheetGenerator(BaseGenerator):
                 "sheet_count": total_pages,
                 "opening_group_count": len(groups),
                 **({"open_area_details": details} if details else {}),
+                **({"stair_details": stair_pages} if stair_pages else {}),
                 "source_status": "preliminary",
                 "source_data_contract": {
                     "document_code": self.document_code(),
