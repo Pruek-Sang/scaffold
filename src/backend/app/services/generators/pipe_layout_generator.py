@@ -53,11 +53,17 @@ from app.services.generators.pdf_design_system import (
 )
 from app.services.generators.pdf_fonts import get_pdf_font_name
 from app.services.generators.pdf_archival import finalize_archival_pdf
+from app.services.generators.site_works_sheet import (
+    draw_site_profiles,
+    draw_site_system_views,
+    draw_site_works_sheet,
+)
 from app.services.generators.sanitary_route_model import (
     SanitaryRouteModel,
     SanitaryRoom,
     build_sanitary_route_model,
 )
+from app.services.sanitary_site_works import drafted_site_works
 
 logger = logging.getLogger("scaffold.generators.pipe_layout")
 _OVERVIEW_PLAN_RATIO = 0.59
@@ -80,6 +86,14 @@ class PipeLayoutGenerator(BaseGenerator):
         route_model = build_sanitary_route_model(input_data)
         model_payload = route_model.to_payload()
         artifact_trace = build_sanitary_artifact_trace(route_model)
+        register = ((input_data.calc_results or {}).get("sanitary") or {}).get("route_measurements") or {}
+        site_works = drafted_site_works(register)
+        entry = next((n for n in (site_works or {}).get("nodes", []) if n["kind"] == "house_entry"), None)
+        if entry:
+            # The draft symbol stood at the far end of the header. Show the supply where the pump feeds it.
+            route_model = replace(route_model, nodes=[
+                replace(node, x_m=entry["x_m"], y_m=entry["y_m"]) if node.node_type == "water_supply" else node
+                for node in route_model.nodes])
 
         buf = io.BytesIO()
         min_x, min_y, max_x, max_y = self._model_bounds(route_model)
@@ -136,6 +150,22 @@ class PipeLayoutGenerator(BaseGenerator):
                 is_prelim=is_prelim,
             )
             drawing_scales.append(scales)
+        if site_works:
+            c.showPage()
+            drawing_scales.append([draw_site_works_sheet(
+                self, c, w, h, input_data, site_works, header, is_prelim,
+                sheet_number=len(floor_views) + detail_sheets + 1,
+            )])
+            c.showPage()
+            draw_site_system_views(
+                self, c, w, h, input_data, site_works, route_model.segments, header, is_prelim,
+                sheet_number=len(floor_views) + detail_sheets + 2,
+            )
+            c.showPage()
+            draw_site_profiles(
+                self, c, w, h, input_data, site_works, header, is_prelim,
+                sheet_number=len(floor_views) + detail_sheets + 3,
+            )
 
         c.save()
         buf.seek(0)
@@ -170,10 +200,12 @@ class PipeLayoutGenerator(BaseGenerator):
                 "sheet_orientation": sheet_orientation,
                 "drawing_scales": drawing_scales,
                 "wet_room_count": len(wet_rooms),
-                "sheet_count": len(floor_views) + detail_sheets,
+                "sheet_count": len(floor_views) + detail_sheets + (3 if site_works else 0),
                 "overview_sheet_count": len(floor_views),
                 "detail_sheet_count": detail_sheets,
                 "sanitary_artifact_trace": artifact_trace,
+                **({"site_works": {key: register["site_works"].get(key) for key in ("status", "missing")}}
+                   if register.get("site_works") else {}),
             },
         )
 
@@ -252,9 +284,9 @@ class PipeLayoutGenerator(BaseGenerator):
         title = "ตารางแนวท่อ (Route Schedule)"
         # Show both ends on both plans. Only the lower schedule contributes the riser to BOQ-SAN.
         riser_title = "ท่อดิ่ง (Risers) · นับความยาวที่ชั้นล่างครั้งเดียว"
-        riser_ratios = (1.15, .7, 1.15, 1.15, 1.05)
+        riser_ratios = (79.5, 26, 57, 60, 51.5)
         riser_rows = [
-            (seg.system_class.title(), seg.diameter_mm,
+            (seg.display_id, seg.diameter_mm,
              f"{min(z for z in seg.elevations_m if z is not None):.3f}",
              f"{max(z for z in seg.elevations_m if z is not None):.3f}",
              f"{saved[seg.segment_id]['length_m']:.3f}")
@@ -316,7 +348,7 @@ class PipeLayoutGenerator(BaseGenerator):
             draw_go_eng_panel_table(
                 c, legend_x if below else right_x, table_top if below else schedule_y - 8,
                 legend_w if below else right_w, section_title=riser_title,
-                headers=("System", "DN", "Z min (m)", "Z max (m)", "XYZ (m)"),
+                headers=("ID", "DN", "Z min (m)", "Z max (m)", "XYZ (m)"),
                 rows=riser_rows, col_ratios=riser_ratios, right_align_cols={1, 2, 3, 4},
                 typo=typo, min_y=table_top - (strip_h - 128) if below else right_y + 154,
                 require_complete=True,

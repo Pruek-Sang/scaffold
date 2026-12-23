@@ -44,11 +44,13 @@ from app.services.generators.base import (
     GeneratorResult,
     required_generator_lineage,
 )
+from app.services.generators.site_works_sheet import site_works_sheet
 from app.services.generators.thai_boq_forms import (
     add_thai_boq_forms, estimate_room_label, pending_class, pending_reason,
 )
 from app.services.generators.xlsx_formula_cache import cache_formula_results
 from app.services.generators.workbook_serialization import write_workbook
+from app.services.sanitary_site_works import drafted_site_works
 
 logger = logging.getLogger("scaffold.generators.boq")
 
@@ -1223,6 +1225,9 @@ class BOQGenerator(BaseGenerator):
             register = (input_data.calc_results.get("sanitary") or {}).get("route_measurements") or {}
             _route_sheet(wb, register)
             _wall_review_sheet(wb, input_data, register)
+            site_works = drafted_site_works(register)
+            if site_works:
+                site_works_sheet(wb, site_works)
         ws.sheet_state = "hidden"
         if self._doc_code != "BOQ-ELEC":
             from app.services.generators.xlsx_design_system import apply_xlsx_design_system

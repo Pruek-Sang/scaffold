@@ -2007,6 +2007,11 @@ async def execute_design_run(
                 "แนวท่อมีระดับครบตามข้อมูลเบื้องต้น ต้องตรวจรายงานการชนของแบบรุ่นนี้  "
                 "วิศวกรต้องยืนยันระดับท้องท่อ ขนาดนอก ข้อต่อ ช่องลอดพื้น ฝ้า และหลังคาก่อนก่อสร้าง"
             )
+            site_works = route_register.get("site_works") or {}
+            if site_works.get("missing"):
+                all_warnings.append("ยังร่างท่อนอกบ้านไม่ครบ: " + " · ".join(sorted(set(site_works["missing"].values()))))
+            if site_works.get("meets_design_head") is False:
+                all_warnings.append("เฮดที่รวมท่อจากถังน้ำถึงบ้านเกินค่าออกแบบของปั๊ม ต้องทวนรุ่นปั๊มหรือขนาดท่อ")
         elif runtime_snapshot.get("pilot_pipe_study_version"):
             all_warnings.append(
                 "ระดับแกนท่อทดลองคำนวณจากแบบเพื่อคัดกรองการชน XYZ เท่านั้น "

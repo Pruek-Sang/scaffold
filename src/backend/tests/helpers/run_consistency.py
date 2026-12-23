@@ -681,6 +681,21 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         assert {(r[2], r[1], r[4], r[7]): (r[5], Decimal(str(r[6]))) for r in summary} == {
             k: (len(v), sum(v)) for k, v in groups.items()
         }
+        if case.startswith(("hip", "muji")):
+            works = register["site_works"]
+            assert works["status"] == "DRAFTED" and not works["missing"], works["missing"]
+            assert works["model_hash"] == register["model_hash"] and works["meets_design_head"], works
+            outside_book = {line[0]: line for line in sanitary_book["ระบบนอกบ้านรอตรวจ"].values}
+            for pipe in works["pipes"]:
+                measured = sum(math.dist(a, b) for a, b in zip(pipe["points"], pipe["points"][1:]))
+                assert pipe["length_m"] == pytest.approx(measured, abs=0.001) == outside_book[pipe["id"]][6]
+                assert pipe["id"] not in rows
+            with _pdf(files["PIPE-LAYOUT"]) as plan:
+                site_plan, site_views, profiles = (" ".join(plan[i].get_text().split()) for i in (-3, -2, -1))
+            for item in (*works["nodes"], *works["pipes"]):
+                assert item["id"] in outside_book and item["id"] in site_plan
+            assert all(site_views.count(node["id"]) == 2 for node in works["nodes"])
+            assert {"ST-01", "WT-01", "PU-01", "IN-01", "OUT-01"} <= set(profiles.split())
         with _pdf(files["PIPE-LAYOUT"]) as plan:
             for page, floor in enumerate(sorted(f["floor_number"] for f in geometry["floors"])):
                 total = sum(row["length_m"] for row in rows.values() if (row["floor"] or row["from_floor"]) == floor)
@@ -723,6 +738,9 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                 ), schedule
                 if case.startswith("hip"):
                     assert "Risers" in printed
+                    # Both floors name the same risers, so a branch can be followed down.
+                    codes = set(re.findall(r"R01-02-(?:CW|HW|DR|VT)-\d\d", printed))
+                    assert len(codes) == len(risers)
                     for riser in risers:
                         assert f"{riser['length_m']:.3f}" in printed
         with _pdf(files["A-12"]) as views:

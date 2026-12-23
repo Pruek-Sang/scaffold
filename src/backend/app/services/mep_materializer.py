@@ -943,6 +943,15 @@ async def _materialize_mep_results(
             sanitary["route_measurements"]["designed_terminal"] = {
                 "node_id": tank.node_id, "x_m": tank.x_m, "y_m": tank.y_m,
             }
+            from app.services.sanitary_site_works import design_site_works, feed_head
+
+            works = design_site_works(
+                (arch_geom.get("ancillary_geometry") or {}).get("site_boundary_vertices") or [],
+                scene, service_panel, route_model, sanitary, electrical)
+            sanitary["route_measurements"]["site_works"] = {
+                **works, **feed_head(works, sanitary["route_measurements"].get("head_check")),
+                "model_hash": sanitary_model_hash,
+            }
         if (arch_geom.get("pilot_layout") or {}).get("archetype_id") == "SC-2F-HIP":
             from app.services.pilot_stack_review import soil_riser_review
 
