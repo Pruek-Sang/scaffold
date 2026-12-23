@@ -1880,6 +1880,13 @@ async def test_budget_prices_missing_work_once_without_repricing_the_project(tes
     assert linked[4] is linked[6] is None and "PROVISIONAL" in linked[9]
     assert linked[10:] == (roof["unit_price_thb"], roof["total_price_thb"], roof["ref"])
     assert len(render(None)) == 10
+    partial = {**quote, "status": "INCOMPLETE", "unmatched": ["branch.missing"]}
+    assert render(partial)[10:] == linked[10:]
+    for changed in ({"payable": True}, {"run": "foreign"}, {"unmatched": []},
+                    {"unmatched": ["finish.roof.1"]}, {"unmatched": ["dup", "dup"]},
+                    {"unmatched": [""]}, {"status": "PROVISIONAL"}):
+        with pytest.raises(ValueError, match="source"):
+            render({**partial, **changed})
     for damage in (dict(unit="each"), dict(quantity=11)):
         with pytest.raises(ValueError, match="finish.roof.1"):
             render(quote, **damage)

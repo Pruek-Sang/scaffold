@@ -469,6 +469,35 @@ async def test_database_quote_freezes_resolved_panel_for_layout_replay(
         assert len(frozen["preliminary_price_rows"]) == 45
         if hip:
             assert frozen["preliminary_basis"]["panel_profile"] == THREE_PHASE_PANEL
+            # The live 3P load center has no approved DIN branch-rate substitution.
+            # A verified partial budget must still issue all five preliminary books.
+            from io import BytesIO
+            from uuid import uuid4
+
+            from openpyxl import load_workbook
+
+            from app.services.exports import ExportService, _build_generator_input, _render_export
+            from app.services.generators.thai_boq_forms import PR4, PR5
+
+            budget = frozen["boq_budget"]
+            assert budget["status"] == "INCOMPLETE" and len(budget["unmatched"]) == 21
+            assert not budget["payable"]
+            model = _build_generator_input(*await ExportService()._load_generation_data(db, source.id))
+            for code in ("BOQ-ARCH", "BOQ-ELEC", "BOQ-CONC", "BOQ-SAN", "BOQ-DW"):
+                _, raw, _ = await asyncio.to_thread(_render_export, model, code, uuid4())
+                book = load_workbook(BytesIO(raw), read_only=True)
+                for tab in (PR4, PR5):
+                    assert "INCOMPLETE" in book[tab]["A5"].value and "21" in book[tab]["A5"].value
+                if code == "BOQ-ARCH":
+                    assert "INCOMPLETE" in book["งบประมาณทั้งหลัง"]["A1"].value
+                    assert book["งบประมาณทั้งหลัง"]["D1"].value == budget["budget_total_thb"]
+                    pending = [row for row in book["ขอบเขตงาน"].values if row[1] == "รออัตราอ้างอิง"]
+                    assert len(pending) == len(budget["unmatched"])
+                if code == "BOQ-ELEC":
+                    gaps = [row for row in book[PR4].values if "รออัตราอ้างอิง" in str(row[9])]
+                    assert len(gaps) == 21
+                    assert all(row[4] is None and row[6] is None for row in gaps)
+                book.close()
         basis = build_mep_design_basis(frozen)
         assert basis["design_basis_hash"] == frozen["mep_design_basis"]["design_basis_hash"]
         assert basis["design_basis_hash"] == source.result_summary["mep_design_basis_hash"]
