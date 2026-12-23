@@ -73,6 +73,9 @@ class _Lot:
         nx, ny = -uy, ux
         if (inside.x - ax) * nx + (inside.y - ay) * ny < 0:
             nx, ny = -nx, -ny
+        # Left/right as seen from the road looking into the lot, independent
+        # of whether the recorded boundary runs clockwise or anticlockwise.
+        self.frontage_sign = 1 if ux * ny - uy * nx > 0 else -1
         self._matrix = [ux, uy, nx, ny, -(ax * ux + ay * uy), -(ax * nx + ay * ny)]
         self._axes = (ax, ay), (ux, uy), (nx, ny)
         shape = self.shape(Polygon(points))
@@ -251,7 +254,7 @@ class _Site:
         self.treatment = treatment
         self.drains += drains
         septic = sanitary["septic"]
-        return {"nodes": nodes, "pipes": pipes, "drain_side": "right" if wide > 0 else "left",
+        return {"nodes": nodes, "pipes": pipes, "drain_side": "right" if wide * lot.frontage_sign > 0 else "left",
                 "treatment": {
                     "occupants": (sanitary.get("demand_basis") or {}).get("occupants"),
                     "needed_l": septic.get("volume_l"), "litres": litres,
