@@ -154,7 +154,7 @@ from app.services.generators.electrical_models import (
 from app.services.generators.electrical_panel_presentation import (
     build_panel_presentation,
 )
-from app.services.generators.dxf_instance_attributes import DEVICE_ATTRS, add_properties, spec_revision
+from app.services.generators.dxf_instance_attributes import DEVICE_ATTRS, add_properties, define_properties, spec_revision
 from app.services.generators.electrical_symbol_registry import (
     DXF_SYMBOL_UNIT_MM,
     SYMBOL_REGISTRY,
@@ -714,6 +714,9 @@ class CompositeAssembler:
                     raise ValueError(
                         f"Unsupported DXF electrical primitive {primitive.kind!r}."
                     )
+            # The discipline template already contains this name when it imports
+            # a floor INSERT. Give it the same ATTDEFs and units before assembly.
+            define_properties(block, DEVICE_ATTRS, symbol_scale, symbol_scale)
 
         self._create_title_block_def()
 

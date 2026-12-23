@@ -17,15 +17,12 @@ def spec_revision(audit_tag: str) -> str:
     return before_run.rsplit(":", 1)[-1] if separator and audit_tag.startswith("SCAFFOLD-RUN:") else ""
 
 
-def add_properties(instance: Any, fields: Mapping[str, str], xdata: Sequence[tuple[int, Any]],
-                   width_mm: float, depth_mm: float) -> None:
-    block = instance.block()
-    if block is None:
-        raise ValueError(f"Missing symbol definition {instance.dxf.name}")
+def define_properties(block: Any, fields: Mapping[str, str], width_mm: float, depth_mm: float) -> None:
+    """Register the same metric property layout in the master and each discipline template."""
     definitions = list(block.attdefs())
     if not definitions:
         block.units = InsertUnits.Millimeters
-        pitch = min(5., depth_mm / (2 * len(fields)))
+        pitch = min(5., min(width_mm, depth_mm) / (2 * len(fields)))
         for index, (tag, field) in enumerate(fields.items()):
             # Keep the properties available in the attribute editor, with no second plotted label.
             at = (0., pitch * ((len(fields) - 1) / 2 - index))
@@ -33,8 +30,16 @@ def add_properties(instance: Any, fields: Mapping[str, str], xdata: Sequence[tup
                                          dxfattribs={"layer": "0", "flags": 1, "prompt": field})
             field_def.set_placement(at, align=TextEntityAlignment.MIDDLE_CENTER)
     elif block.units != InsertUnits.Millimeters or [a.dxf.tag for a in definitions] != list(fields):
-        raise ValueError(f"Incompatible attribute definition {instance.dxf.name}")
-    values = {}
+        raise ValueError(f"Incompatible attribute definition {block.name}")
+
+
+def add_properties(instance: Any, fields: Mapping[str, str], xdata: Sequence[tuple[int, Any]],
+                   width_mm: float, depth_mm: float) -> None:
+    block = instance.block()
+    if block is None:
+        raise ValueError(f"Missing symbol definition {instance.dxf.name}")
+    define_properties(block, fields, width_mm, depth_mm)
+    values: dict[str, str] = {}
     for code, raw in xdata:
         if code == 1000:
             key, separator, value = str(raw).partition("=")
