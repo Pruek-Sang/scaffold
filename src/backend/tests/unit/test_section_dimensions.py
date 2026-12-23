@@ -20,6 +20,7 @@ from app.services.generators.section_dimensions import (
     level_dimensions,
     section_dimension_grids,
     section_levels,
+    vehicle_clearance,
 )
 from app.services.generators.section_pdf_projection import _label
 
@@ -33,7 +34,7 @@ HOUSES: dict[str, dict[str, Any]] = {
         "levels": [0.0, 3200.0], "wall_height": 3100.0,
         "grids": {"X": {"A": 2.075, "B": 7.875, "C": 12.425}, "Y": {"1": 3.075, "2": 8.875, "3": 13.925}},
         "A-A": ((1075.0, 9150.0), (13425.0, 9150.0), "looking_north"),
-        "B-B": ((8535.0, 2075.0), (8535.0, 14925.0), "looking_east"),
+        "B-B": ((8535.0, 2075.0), (8535.0, 14925.0), "looking_west"),
         "expected": {"A-A": ["5.80", "4.55", "10.35", "3.20", "3.10"],
                      "B-B": ["5.80", "5.05", "10.85", "3.20", "3.10"]},
         "labels": {"WALL HEAD +6.30m"},
@@ -42,7 +43,7 @@ HOUSES: dict[str, dict[str, Any]] = {
         "levels": [500.0], "wall_height": 3200.0,
         "grids": {"X": {"A": 2.075, "B": 5.375, "C": 8.825, "D": 12.425}, "Y": {"1": 3.075, "2": 8.875, "3": 13.425}},
         "A-A": ((1975.0, 8250.0), (13025.0, 8250.0), "looking_north"),
-        "B-B": ((7250.0, 2475.0), (7250.0, 14025.0), "looking_east"),
+        "B-B": ((7250.0, 2475.0), (7250.0, 14025.0), "looking_west"),
         "expected": {"A-A": ["3.30", "3.45", "3.60", "10.35", "0.50", "3.20"],
                      "B-B": ["5.80", "4.55", "10.35", "0.50", "3.20"]},
         "labels": {"WALL HEAD +3.70m", "GL +0.00m"},
@@ -90,24 +91,50 @@ def add_ceiling(floor: DXFFloorInput, corners: tuple[float, float, float, float]
     return room_id
 
 
-def drawing(floors: list[DXFFloorInput], grids: list[dict[str, Any]] | None, lines: list[DXFSectionLineInput]) -> Any:
+def parking_bay() -> tuple[list[DXFFloorInput], list[dict[str, Any]], list[DXFSectionLineInput], list[dict[str, Any]]]:
+    """HIP section C-C: an open front, a closed rear wall, a terrace above and beams B2-01 and B2-03."""
+    floors, grids, _ = house("HIP")
+    lower, upper = floors
+    # The front has no wall. The rear wall is closed.
+    lower.wall_segments[:] = [{
+        "id": str(uuid.uuid5(uuid.NAMESPACE_DNS, "rear")), "source_status": "preliminary",
+        "start_x_mm": 2075.0, "start_y_mm": 8875.0, "end_x_mm": 7875.0, "end_y_mm": 8875.0,
+        "thickness_mm": 150.0, "height_mm": 3050.0,
+    }]
+    upper.wall_segments[:] = upper.wall_segments[:1]
+    upper.footprint.extend([(2075.0, 3075.0), (12425.0, 3075.0), (12425.0, 13925.0), (2075.0, 13925.0)])
+    for floor, name in ((lower, "Parking"), (upper, "Terrace")):
+        floor.rooms.append({"id": str(uuid.uuid5(uuid.NAMESPACE_DNS, name)), "name": name, "room_type": name.lower(),
+                            "boundary_vertices": [[2075.0, 3075.0], [7875.0, 3075.0], [7875.0, 8875.0], [2075.0, 8875.0]]})
+    beams = [{"id": code, "beam_code": code, "floor_id": str(upper.floor_id), "start_x_m": 2.075, "start_y_m": y,
+              "end_x_m": 7.875, "end_y_m": y, "width_m": .2, "depth_m": depth, "top_z_m": 3.2}
+             for code, y, depth in (("B2-01", 3.075, .55), ("B2-03", 8.875, .60))]
+    line = DXFSectionLineInput("C-C", 4975.0, 2075.0, 4975.0, 14925.0, "looking_west", "calculated")
+    return floors, grids, [line], beams
+
+
+def drawing(floors: list[DXFFloorInput], grids: list[dict[str, Any]] | None, lines: list[DXFSectionLineInput],
+            beams: list[dict[str, Any]] | None = None) -> Any:
     document = ezdxf.new()
     document.appids.new(APPID_SCAFFOLD)
     for layer in ("A-ELEV", "A-ANNO", "A-WALL", "A-WIND", "A-CEIL", "A-GRID", "C-FOOT"):
         document.layers.new(layer)
     draw_section_views(document.modelspace(), floors, None, None, lines, offset_x=2000, offset_y=1000,
-                       audit_tag="unit-dimensions", grid_sources=grids, dimension_grids=grids)
+                       audit_tag="unit-dimensions", grid_sources=grids, dimension_grids=grids, beam_sources=beams)
     return document
 
 
 def verify(document: Any, floors: list[DXFFloorInput], grids: list[dict[str, Any]] | None,
-           lines: list[DXFSectionLineInput]) -> tuple[list[dict[str, Any]], list[str]]:
+           lines: list[DXFSectionLineInput], beams: list[dict[str, Any]] | None = None,
+           ) -> tuple[list[dict[str, Any]], list[str]]:
     checks: list[dict[str, Any]] = []
     errors: list[str] = []
     payload = {
         "floors": [asdict(floor) for floor in floors], "section_lines": [asdict(line) for line in lines],
         "structural_v2": {"grids": [{"axis": row["axis_direction"], "label": row["axis_label"],
-                                     "position_mm": row["position_m"] * 1000} for row in grids or []]},
+                                     "position_mm": row["position_m"] * 1000} for row in grids or []],
+                          "beams": [{"code": row["beam_code"], **{f"{key}_mm": row[f"{key}_m"] * 1000 for key in (
+                              "start_x", "start_y", "end_x", "end_y", "width", "depth", "top_z")}} for row in beams or []]},
     }
     _verify_section_dimensions(document=document, file_name="A-ARCH.dxf", composition=payload,
                                tolerance_mm=.5, checks=checks, errors=errors)
@@ -214,6 +241,39 @@ def test_ceiling_height_and_lowered_strip_follow_the_room_finish() -> None:
                       (11221, 2571, 11221, 2700), (11350, 2571, 11350, 2700)}
     height.dxf.text = "CH 2.60"
     assert any("ceiling height" in error for error in verify(document, floors, grids, lines[:1])[1])
+
+
+def test_parking_cut_states_the_free_height_under_the_member_that_limits_it() -> None:
+    floors, grids, lines, beams = parking_bay()
+    document = drawing(floors, grids, lines, beams)
+    assert verify(document, floors, grids, lines, beams)[1] == []
+    assert {entity.dxf.text for entity in marked(document, "SECTION_ROOM_NAME")} == {"Parking", "Terrace"}
+    (note,) = marked(document, "SECTION_VEHICLE_CLEARANCE")
+    # The rear beam is lower than the front one, but it stands on a closed wall.
+    assert note.dxf.text == "CLEAR UNDER B2-01"
+    (value,) = marked(document, "SECTION_DIMENSION_LABEL", "dimension_kind=vehicle_clear")
+    assert value.dxf.text == "2.65"
+    changes: dict[str, Callable[[], Any]] = {
+        "clearance notes": lambda: note.dxf.set("text", "CLEAR UNDER B2-03"),
+        "value '2.75'": lambda: value.dxf.set("text", "2.75"),
+    }
+    for message, change in changes.items():
+        change()
+        assert any(message in error for error in verify(document, floors, grids, lines, beams)[1]), message
+    lower = [{**beams[0], "depth_m": .75}, beams[1]]
+    stale = drawing(floors, grids, lines, beams)
+    assert any("vehicle_clear" in error for error in verify(stale, floors, grids, lines, lower)[1])
+
+
+def test_vehicle_clearance_uses_the_wall_over_an_open_side_then_the_slab() -> None:
+    span, beam = (1000.0, 6800.0), ("B2-01", (900.0, 2650.0, 1100.0, 3200.0))
+    head, slab = (925.0, 2600.0, 1075.0, 3050.0), (925.0, 3050.0, 6875.0, 3200.0)
+    found = vehicle_clearance(span, 0.0, [beam], [head], [slab])
+    assert found is not None and (found.member, found.underside_mm) == ("OPENING HEAD", 2600.0)
+    found = vehicle_clearance(span, 0.0, [], [], [slab])
+    assert found is not None and (found.member, found.underside_mm, found.station_mm) == ("SLAB", 3050.0, 2450.0)
+    # A beam at the ground and a light roof give no value to print.
+    assert vehicle_clearance(span, 0.0, [("GB-01", (900.0, -600.0, 1100.0, -150.0))], [], []) is None
 
 
 def test_uneven_values_print_with_one_precision_and_close_levels_do_not_collide() -> None:

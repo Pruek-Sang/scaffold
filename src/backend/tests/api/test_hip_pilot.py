@@ -182,9 +182,22 @@ async def test_hip_pair(
     assert {o["floor_id"] for o in glass} == {fl["floor_id"] for fl in (lower, upper)}
     ancillary = frozen["ancillary_geometry"]
     assert [p["roof_type_code"] for p in ancillary["roof_planes"]] == ["hip_roof"]
-    assert {x["section_id"] for x in ancillary["section_lines"]} == {"A-A", "B-B"}
-    section = next(x for x in ancillary["section_lines"] if x["section_id"] == "B-B")
-    assert section["properties"]["stair_shaft_id"] == review["shaft_id"]
+    assert {x["section_id"] for x in ancillary["section_lines"]} == {"A-A", "B-B", "C-C"}
+    cuts = {x["section_id"]: x for x in ancillary["section_lines"]}
+    assert cuts["B-B"]["properties"]["stair_shaft_id"] == review["shaft_id"]
+    assert {key: cut["view_direction"] for key, cut in cuts.items()} == {
+        "A-A": "looking_north", "B-B": "looking_west", "C-C": "looking_west"}
+    # The third cut goes through the parking bay, and neither generic cut follows a wall lengthwise.
+    bay = next(room for room in lower["rooms"] if room["code"] == "PARK-01")
+    bay_x = [point["x_m"] for point in frozen["boundaries"] if point["room_id"] == bay["room_id"]]
+    assert min(bay_x) < float(cuts["C-C"]["start_x_m"]) < max(bay_x)
+    for cut in (cuts["A-A"], cuts["C-C"]):
+        along = 0 if cut["start_y_m"] == cut["end_y_m"] else 1
+        across = float(cut["start_y_m" if along == 0 else "start_x_m"])
+        for wall in frozen["walls"]:
+            ends = [(float(wall[f"{end}_x_m"]), float(wall[f"{end}_y_m"])) for end in ("start", "end")]
+            if ends[0][1 - along] == ends[1][1 - along]:
+                assert abs(across - ends[0][1 - along]) > float(wall["thickness_m"]) / 2, (cut["section_id"], wall["id"])
     assert any(
         c["room"] == "LAND-02" and c["connects_to"] == "LINK-02" for c in upper["cuts"]
     )

@@ -776,7 +776,11 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                 assert receiver["status"] == "UNRATED" and receiver["terminal_run_ids"]
                 assert 0 <= receiver["required_lpm"] - receiver["design_flow_lpm"] < .001001
             with _pdf(files["A6"]) as sections:
-                assert len(sections) == 2
+                assert len(sections) == (3 if case.startswith("hip") else 2)
+                if case.startswith("hip"):
+                    bay_text = " ".join(sections[2].get_text().split())
+                    assert "BUILDING SECTION C-C" in bay_text and "CLEAR UNDER OPENING HEAD" in bay_text
+                    assert "2.60" in bay_text
                 for page in sections:
                     section_text = " ".join(page.get_text().split())
                     assert "PVC DN100 / required L/min / rating" in section_text

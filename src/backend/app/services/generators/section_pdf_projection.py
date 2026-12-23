@@ -478,6 +478,8 @@ def draw_canonical_section_pdf(
             ceiling_key = (" · CH = ความสูงฝ้าจาก FFL (m)"
                            if any("SECTION_CEILING_HEIGHT" in _tags(row) for row in entities) else "")
             note_rows.append(f"Ground line follows the section datum (เส้นระดับดินอ้างอิงตามค่าระดับตัด){ceiling_key}")
+        if any("SECTION_VEHICLE_CLEARANCE" in _tags(row) for row in entities):
+            note_rows.append("CLEAR = ความสูงใต้ชิ้นส่วนที่แนวตัดผ่าน (m) ไม่รวมท่อ โคม และทางลาด")
         if any("SECTION_WALL_HEAD" in _tags(row) for row in entities):
             note_rows.append("Wall head joints: nonbearing / engineer review pending (รอยต่อหัวผนังรอวิศวกรตรวจสอบ)")
         canvas.setFont(get_pdf_font_name(), 10.5)

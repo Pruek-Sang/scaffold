@@ -44,7 +44,7 @@ from pydantic import BaseModel, Field
 from shapely import get_coordinates, union_all
 from shapely.geometry import LineString, Polygon, box
 from shapely.geometry.base import BaseGeometry
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.bim_core import (
@@ -934,12 +934,33 @@ async def _clear_section_cut(
     return clear_section_station(preferred_m, limits_m, walls, areas)
 
 
+async def _parking_areas(
+    db: AsyncSession, project_id: uuid.UUID, source_spec_id: uuid.UUID,
+) -> list[tuple[float, float, float, float]]:
+    """Return each drawn parking room as (min x, min y, max x, max y) in metres."""
+    rows = (await db.execute(
+        select(Room.id, RoomBoundaryVertex.x_m, RoomBoundaryVertex.y_m).join(
+            RoomBoundaryVertex, RoomBoundaryVertex.room_id == Room.id,
+        ).where(
+            Room.project_id == project_id, Room.room_type == "parking",
+            RoomBoundaryVertex.source_spec_id == source_spec_id, RoomBoundaryVertex.design_run_id.is_(None),
+        )
+    )).all()
+    points: dict[uuid.UUID, list[tuple[float, float]]] = {}
+    for room_id, x, y in rows:
+        points.setdefault(room_id, []).append((float(x), float(y)))
+    return sorted((min(x for x, _ in room), min(y for _, y in room),
+                   max(x for x, _ in room), max(y for _, y in room)) for room in points.values())
+
+
 async def _ensure_section_lines(
     db: AsyncSession,
     project: Project,
     project_spec: ProjectSpec,
     source_mapping_run_id: uuid.UUID | None,
     stairs: Sequence[StairShaft] = (),
+    *,
+    show_parking: bool = False,
 ) -> None:
     extent = await _project_wall_extent(
         db, project.id, project_spec.id
@@ -996,8 +1017,25 @@ async def _ensure_section_lines(
             cut_y,
             "looking_north",
         ),
-        ("B-B", cut_x, min_y, cut_x, max_y, "looking_east"),
+        # South is on the left of this cut, so the reader faces west.
+        ("B-B", cut_x, min_y, cut_x, max_y, "looking_west"),
     ]
+    # A house whose two cuts both miss the parking bay gets one more, along the way a car enters.
+    parking = await _parking_areas(db, project.id, project_spec.id) if show_parking else []
+    if parking and not any(x0 < cut_x < x1 or y0 < cut_y < y1 for x0, y0, x1, y1 in parking):
+        x0, _, x1, _ = parking[0]
+        middle["C-C"] = (x0 + x1) / 2
+        parking_x = await _clear_section_cut(db, project.id, project_spec.id, preferred_m=middle["C-C"],
+                                             limits_m=(x0, x1), horizontal=False)
+        if abs(parking_x - middle["C-C"]) > 1e-6:
+            moved["C-C"] = parking_x - middle["C-C"]
+        lines.append(("C-C", parking_x, min_y, parking_x, max_y, "looking_west"))
+    elif show_parking:
+        await db.execute(delete(SectionLineORM).where(
+            SectionLineORM.project_id == project.id, SectionLineORM.section_id == "C-C",
+            SectionLineORM.source == "ai", SectionLineORM.status == "preliminary",
+            SectionLineORM.design_run_id.is_(None),
+        ))
     for section_id, sx, sy, ex, ey, direction in lines:
         properties: dict[str, str | float | list[str]] = {
             "source_rule": "brief_materialization.wall_extent_section",
@@ -1025,6 +1063,8 @@ async def _ensure_section_lines(
                 sx, ex = lo, hi
             else:
                 sy, ey = lo, hi
+        if section_id == "C-C":
+            properties["source_rule"] = "brief_materialization.parking_section"
         if section_id in stair_cut:
             properties.update(source_rule="brief_materialization.stair_flight_section",
                               stair_shaft_id=stair_cut[section_id])
@@ -1976,7 +2016,8 @@ async def _materialize_brief_geometry(
     await _ensure_roof_plane(
         db, project, project_spec, floor_count, source_mapping_run_id, top_floor=top_floor,
     )
-    await _ensure_section_lines(db, project, project_spec, source_mapping_run_id, stairs)
+    await _ensure_section_lines(db, project, project_spec, source_mapping_run_id, stairs,
+                                show_parking=pilot_grid is not None)
     await _ensure_foundation_sources(db, project, project_spec, source_mapping_run_id, pilot_grid)
 
 

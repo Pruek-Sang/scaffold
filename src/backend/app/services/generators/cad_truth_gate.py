@@ -3917,6 +3917,70 @@ def _verify_section_foundations(
                       "drawn": sorted(codes), "issues": issues, "tolerance_mm": tolerance_mm})
 
 
+def _expected_vehicle_clearances(
+    section: Mapping[str, Any], floors: Sequence[Mapping[str, Any]], civil_v2: Mapping[str, Any],
+    owned: Sequence[tuple[Any, set[str], Mapping[str, str]]], origin: Any,
+) -> tuple[list[tuple[str, float, float]], list[str]]:
+    """Solve the free height over each cut parking floor from the model beams and the cut ink."""
+    start = (float(section["start_x_mm"]), float(section["start_y_mm"]))
+    end = (float(section["end_x_mm"]), float(section["end_y_mm"]))
+    cut = ShapeLine((start, end))
+
+    def along(shape: Any) -> list[tuple[float, float]]:
+        parts = [part for part in getattr(shape, "geoms", [shape])
+                 if part.geom_type == "LineString" and part.length > 1e-6]
+        return [(min(values), max(values)) for part in parts
+                for values in [[cut.project(ShapePoint(point)) for point in part.coords]]]
+
+    members: list[tuple[float, str, tuple[float, float]]] = []
+    for beam in _rows(civil_v2.get("beams")):
+        if beam.get("depth_mm") is None or beam.get("top_z_mm") is None:
+            continue
+        axis = ShapeLine(((float(beam["start_x_mm"]), float(beam["start_y_mm"])),
+                          (float(beam["end_x_mm"]), float(beam["end_y_mm"]))))
+        solid = axis.buffer(float(beam["width_mm"]) / 2, cap_style="flat")
+        underside = float(beam["top_z_mm"]) - float(beam["depth_mm"])
+        members.extend((underside, str(beam["code"]), span) for span in along(cut.intersection(solid)))
+    ink: dict[str, list[tuple[float, float, float, float, str]]] = {"SECTION_WALL": [], "SECTION_SLAB": []}
+    for entity, markers, data in owned:
+        for marker, rows in ink.items():
+            if marker in markers and entity.dxftype() == "LWPOLYLINE":
+                points = [(x - origin.x, y - origin.y) for x, y in entity.get_points("xy")]
+                rows.append((min(p[0] for p in points), min(p[1] for p in points),
+                             max(p[0] for p in points), max(p[1] for p in points), data.get("floor_id", "")))
+    wanted: list[tuple[str, float, float]] = []
+    notes: list[str] = []
+    for floor in floors:
+        level = float(floor["level_z_mm"])
+        walls = [row for row in ink["SECTION_WALL"] if row[4] == str(floor["floor_id"])]
+        closed = unary_union([shape_box(row[0], 0, row[2], 1) for row in walls if row[1] < level + 2000 < row[3]])
+        overhead = [*members, *((row[1], "OPENING HEAD", (row[0], row[2])) for row in walls if row[1] >= level + 2000),
+                    *((row[1], "SLAB", (row[0], row[2])) for row in ink["SECTION_SLAB"])]
+        for room in _rows(floor.get("rooms")):
+            if str(room.get("room_type") or "").casefold() != "parking" or room.get("ceiling_finish"):
+                continue
+            vertices = [(float(point["x_mm"]), float(point["y_mm"])) if isinstance(point, Mapping)
+                        else (float(point[0]), float(point[1])) for point in room.get("boundary_vertices") or []]
+            spans = [span for span in along(cut.intersection(ShapePolygon(vertices)))
+                     if span[1] - span[0] >= 1400] if len(vertices) >= 3 else []
+            if not spans:
+                continue
+            low, high = max(spans, key=lambda span: span[1] - span[0])
+            limits = []
+            for underside, name, (first, last) in overhead:
+                first, last = max(first, low), min(last, high)
+                if underside <= level + 1 or last <= first:
+                    continue
+                free = shape_box(first, 0, last, 1).difference(closed)
+                if max((part.area for part in getattr(free, "geoms", [free])), default=0) >= 49:
+                    limits.append((round(underside, 3), name == "SLAB", name))
+            if limits:
+                underside, _, name = min(limits)
+                wanted.append(("vehicle_clear", level, underside))
+                notes.append(f"CLEAR UNDER {name}")
+    return wanted, notes
+
+
 def _verify_section_dimensions(
     *, document: Any, file_name: str, composition: Mapping[str, Any],
     tolerance_mm: float, checks: list[dict[str, Any]], errors: list[str],
@@ -3977,6 +4041,12 @@ def _verify_section_dimensions(
                 levels.add(wall_head)
             steps = sorted(levels)
             wanted.extend(("level_step", low, high) for low, high in zip(steps, steps[1:], strict=False))
+            clear, notes = _expected_vehicle_clearances(section, floors, civil_v2, owned, origin)
+            wanted.extend(clear)
+            shown = sorted(str(entity.dxf.text) for entity, markers, _ in owned
+                           if "SECTION_VEHICLE_CLEARANCE" in markers and _section_entity_is_plotted(document, entity))
+            if shown != sorted(notes):
+                issues.append(f"vehicle clearance notes {shown} differ from the cut members {sorted(notes)}")
 
             values: dict[str, list[float]] = {}
             for entity, markers, data in owned:
@@ -3987,7 +4057,7 @@ def _verify_section_dimensions(
                     issues.append(f"{kind} {index}: dimension line is hidden or not editable")
                     continue
                 first, second = entity.dxf.start, entity.dxf.end
-                upright = kind == "level_step"
+                upright = kind in {"level_step", "vehicle_clear"}
                 low, high = sorted((first.y - origin.y, second.y - origin.y) if upright
                                    else (first.x - origin.x, second.x - origin.x))
                 if abs((first.x - second.x) if upright else (first.y - second.y)) > tolerance_mm:

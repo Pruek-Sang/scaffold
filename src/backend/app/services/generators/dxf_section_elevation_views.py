@@ -92,11 +92,14 @@ from app.services.generators.roof_structure_model import (
 )
 from app.services.generators.section_dimensions import (
     LEVEL_LABEL_GAP_MM,
+    UPRIGHT_KINDS,
     SectionDimension,
     grid_dimensions,
     grid_stations,
     level_dimensions,
     section_levels,
+    vehicle_clearance,
+    vehicle_dimension,
 )
 from app.services.generators.section_foundations import (
     SectionFoundation,
@@ -552,17 +555,18 @@ def _draw_section_grid(
 
 def _draw_section_dimensions(
     msp: Modelspace, rows: list[SectionDimension], section: DXFSectionLineInput,
-    *, x: float, y: float, lanes: dict[str, float], audit_tag: str,
+    *, x: float, y: float, lanes: dict[str, float], audit_tag: str, label_offset: float = 150.0,
 ) -> int:
     """Draw measured spans as editable lines with end ticks and a value in metres.
 
-    Grid spans run along the cut below the bubbles. Level steps run up the right side.
+    Grid spans run along the cut below the bubbles. Level steps run up the right side
+    and a vehicle clearance stands under the member that limits it.
     """
     count = 0
     tick = 90.0
     for index, row in enumerate(rows):
         lane = lanes[row.kind]
-        upright = row.kind == "level_step"
+        upright = row.kind in UPRIGHT_KINDS
         ends = [Vec2(lane, y + mark) if upright else Vec2(x + mark, lane) for mark in (row.first_mm, row.second_mm)]
         tags = (f"sheet_layout=SECTION-{section.section_id}", f"section_id={section.section_id}",
                 f"dimension_kind={row.kind}", f"dimension_index={index}",
@@ -575,7 +579,7 @@ def _draw_section_dimensions(
             line.set_xdata(APPID_SCAFFOLD, xdata_strings(marker, *tags))
         label = msp.add_text(row.text, dxfattribs={"layer": "A-ANNO", "height": 150.0})
         if upright:
-            label.set_placement(Vec2(lane + 150.0, y + row.middle_mm - 100.0), align=TextEntityAlignment.LEFT)
+            label.set_placement(Vec2(lane + label_offset, y + row.middle_mm - 100.0), align=TextEntityAlignment.LEFT)
         else:
             label.set_placement(Vec2(x + row.middle_mm, lane + 60.0), align=TextEntityAlignment.CENTER)
         label.set_xdata(APPID_SCAFFOLD, xdata_strings("SECTION_DIMENSION_LABEL", *tags))
@@ -593,6 +597,55 @@ def _draw_section_level_label(
         marker, f"sheet_layout=SECTION-{section.section_id}", f"section_id={section.section_id}",
         f"level_z_mm={level_mm:g}", audit_tag))
     return 1
+
+
+def _draw_section_open_room(
+    msp: Modelspace, room: dict[str, Any], floor: DXFFloorInput, section: DXFSectionLineInput,
+    *, cut_line: LineString, start: tuple[float, float], unit: tuple[float, float],
+    beams: list[tuple[dict[str, Any], tuple[float, float, float, float]]],
+    walls: list[tuple[float, float, float, float]], slabs: list[tuple[float, float, float, float]],
+    x: float, y: float, audit_tag: str,
+) -> int:
+    """Name a cut room that has no ceiling finish and measure the height left for a vehicle."""
+    points = _room_points(room)
+    if len(points) < 3:
+        return 0
+    spans = [part for part in get_parts(Polygon(points).intersection(cut_line))
+             if isinstance(part, LineString) and part.length >= 1400.0]
+    if not spans:
+        return 0
+    longest = max(spans, key=lambda span: span.length)
+    left, right = sorted(_projection_distance(point, start, unit)
+                         for point in (longest.coords[0], longest.coords[-1]))
+    tags = (f"sheet_layout=SECTION-{section.section_id}", f"section_id={section.section_id}",
+            f"floor_id={floor.floor_id}", f"room_id={room.get('id')}", audit_tag)
+    level_y = y + floor.level_z_mm
+    count = 0
+
+    def text(value: str, marker: str, height: float, *extra: str) -> None:
+        nonlocal count
+        label = msp.add_text(value, dxfattribs={"layer": "A-ANNO", "height": 150.0})
+        label.set_placement(Vec2(x + (left + right) / 2, level_y + height), align=TextEntityAlignment.CENTER)
+        label.set_xdata(APPID_SCAFFOLD, xdata_strings(marker, *tags, *extra))
+        count += 1
+
+    name = str(room.get("name") or "").strip()
+    if name and right - left >= max(1400.0, 190.0 * len(name)):
+        text(name, "SECTION_ROOM_NAME", 650.0)
+    if str(room.get("room_type") or "").casefold() != "parking":
+        return count
+    clearance = vehicle_clearance(
+        (left, right), floor.level_z_mm, [(str(beam["beam_code"]), bounds) for beam, bounds in beams], walls, slabs)
+    if clearance is None:
+        return count
+    count += _draw_section_dimensions(
+        msp, [vehicle_dimension(floor.level_z_mm, clearance)], section, x=x, y=y, audit_tag=audit_tag,
+        lanes={"vehicle_clear": x + clearance.station_mm},
+        label_offset=150.0 if clearance.station_mm <= (left + right) / 2 else -720.0,
+    )
+    text(f"CLEAR UNDER {clearance.member}", "SECTION_VEHICLE_CLEARANCE", 1350.0,
+         f"underside_z_mm={clearance.underside_mm:g}")
+    return count
 
 
 def _draw_section_foundations(
@@ -948,6 +1001,14 @@ def draw_section_views(
 
             for room in floor.rooms:
                 finish = read_ceiling_finish(room, floor.floor_id)
+                if finish is None and dimension_grids:
+                    entity_count += _draw_section_open_room(
+                        msp, room, floor, section, cut_line=cut_line, start=start, unit=unit, beams=beams,
+                        walls=[solid for wall in walls for solid in wall.solids],
+                        slabs=[bounds for upper in floors if upper.level_z_mm > floor.level_z_mm
+                               for bounds in section_slabs[(section.section_id, str(upper.floor_id))][0]],
+                        x=cursor_x, y=base_y, audit_tag=audit_tag,
+                    )
                 if finish is None or not room.get("boundary_vertices"):
                     continue
                 surface = finish_surface(finish, _room_points(room))

@@ -253,6 +253,7 @@ def _structural_v2_source(input_data: GeneratorInput) -> dict[str, Any] | None:
                 "code": str(row["beam_code"]),
                 "floor_number": int(row["floor_number"]),
                 **convert(row, ("start_x", "start_y", "end_x", "end_y", "width")),
+                **convert(row, [key for key in ("depth", "top_z") if row.get(f"{key}_m") is not None]),
             }
             for row in ancillary.get("beams_v2", ())
         ],

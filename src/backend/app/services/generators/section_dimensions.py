@@ -15,6 +15,13 @@ Point = tuple[float, float]
 SAME_LEVEL_MM = 1.0
 # Two level labels closer than this would print on top of each other.
 LEVEL_LABEL_GAP_MM = 500.0
+# Spans measured upwards. Every other kind runs along the cut.
+UPRIGHT_KINDS = frozenset({"level_step", "vehicle_clear"})
+# Wall material at this height closes the way for a vehicle.
+_VEHICLE_HEAD_MM = 2000.0
+_MIN_EXPOSED_MM = 50.0
+
+Bounds = tuple[float, float, float, float]
 
 
 @dataclass(frozen=True)
@@ -29,6 +36,56 @@ class SectionDimension:
     @property
     def middle_mm(self) -> float:
         return (self.first_mm + self.second_mm) / 2
+
+
+@dataclass(frozen=True)
+class VehicleClearance:
+    """Lowest cut member over a parking floor, and the station where it is open below."""
+
+    underside_mm: float
+    station_mm: float
+    member: str
+
+
+def vehicle_clearance(
+    span: tuple[float, float], floor_level: float, beams: Iterable[tuple[str, Bounds]],
+    walls: Iterable[Bounds], slabs: Iterable[Bounds],
+) -> VehicleClearance | None:
+    """Measure the free height over a parking floor on the cut.
+
+    The limit is a beam, the wall over an open vehicle side or the slab. A beam
+    that sits on a closed wall does not count. No value is given when none of
+    these is cut above, such as under a light roof.
+    """
+    walls = list(walls)
+    heads = [("OPENING HEAD", wall) for wall in walls if wall[1] >= floor_level + _VEHICLE_HEAD_MM]
+    closed = sorted((wall[0], wall[2]) for wall in walls
+                    if wall[1] < floor_level + _VEHICLE_HEAD_MM < wall[3])
+
+    def exposed(bounds: Bounds) -> tuple[float, float] | None:
+        cursor, right = max(span[0], bounds[0]), min(span[1], bounds[2])
+        free: list[tuple[float, float]] = []
+        for first, last in closed:
+            if last <= cursor or first >= right:
+                continue
+            free.append((cursor, first))
+            cursor = max(cursor, last)
+        free.append((cursor, right))
+        best = max(free, key=lambda item: item[1] - item[0])
+        return best if best[1] - best[0] >= _MIN_EXPOSED_MM - SAME_LEVEL_MM else None
+
+    found = []
+    for order, members in enumerate(([*beams, *heads], [("SLAB", bounds) for bounds in slabs])):
+        for name, bounds in members:
+            if bounds[1] <= floor_level + SAME_LEVEL_MM or (part := exposed(bounds)) is None:
+                continue
+            # Measure a beam below itself. A slab is measured away from the room name.
+            share = 0.5 if order == 0 else 0.25
+            found.append((round(bounds[1], 3), order, name, part[0] + share * (part[1] - part[0])))
+    if not found:
+        return None
+    underside, _, name, station = min(found)
+    return VehicleClearance(underside, station, name)
 
 
 def section_dimension_grids(spec: dict[str, Any]) -> list[dict[str, Any]] | None:
@@ -87,6 +144,11 @@ def section_levels(
     if shown and wall_head is not None:
         marks.append(wall_head)
     return sorted(marks), shown
+
+
+def vehicle_dimension(floor_level: float, clearance: VehicleClearance) -> SectionDimension:
+    (text,) = _metres([clearance.underside_mm - floor_level])
+    return SectionDimension("vehicle_clear", floor_level, clearance.underside_mm, text)
 
 
 def level_dimensions(marks: Sequence[float]) -> list[SectionDimension]:
