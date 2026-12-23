@@ -15,7 +15,11 @@ from app.services.generators.base import DXFFloorInput, DXFFootingInput, DXFSect
 from app.services.generators.cad_truth_gate import _verify_section_foundations
 from app.services.generators.drawing_conventions import APPID_SCAFFOLD
 from app.services.generators.dxf_section_elevation_views import draw_section_views
-from app.services.generators.section_foundations import section_foundation_sources, section_foundations
+from app.services.generators.section_foundations import (
+    NO_FOUNDATION_NOTE,
+    section_foundation_sources,
+    section_foundations,
+)
 
 # Grid positions, pad sizes and section marks of the two reviewed houses, in metres and millimetres.
 HOUSES: dict[str, dict[str, Any]] = {
@@ -178,6 +182,86 @@ def test_section_check_rejects_missing_swapped_duplicate_moved_resized_and_hidde
         assert verify(document, payload) == []
         change(document)
         assert any(message in error for error in verify(document, payload)), message
+
+
+def other_hand(name: str, section: str) -> tuple[list[DXFFloorInput], dict[str, list[dict[str, Any]]], list[DXFSectionLineInput]]:
+    """Mirror one house on a 14.5 m wide lot. The section keeps its south to north line."""
+    floors, source, lines = house(name)
+    for row in source["foundations"]:
+        row.update(x_m=14.5 - row["x_m"] - row["width_m"], center_x_m=14.5 - row["center_x_m"])
+    for row in source["columns"]:
+        row["x_m"] = 14.5 - row["x_m"]
+    (line,) = [row for row in lines if row.section_id == section]
+    line.start_x_mm, line.end_x_mm = 14500.0 - line.start_x_mm, 14500.0 - line.end_x_mm
+    return floors, source, [line]
+
+
+def test_missed_cut_shows_the_row_ahead_on_either_hand() -> None:
+    floors, source, _ = house("MUJI")
+    (start, end, _), left = HOUSES["MUJI"]["B-B"], {"F3", "F4", "F5"}
+    assert {row.code for row in section_foundations(source, floors, start, end, "looking_west")} == left
+    # Without a cardinal title the line decides: south on the left faces west.
+    assert {row.code for row in section_foundations(source, floors, start, end, "typical")} == left
+    assert {row.code for row in section_foundations(source, floors, start, end, "looking_east")} == {"F6", "F7"}
+    floors, source, lines = other_hand("MUJI", "B-B")
+    document = drawing(floors, source, lines)
+    assert {entity.dxf.text for entity in marked(document, "SECTION_FOOTING_LABEL")} == {"F6", "F7"}
+    assert verify(document, composition(floors, source, lines)) == []
+
+
+def test_projected_row_check_rejects_a_lost_footing_a_lost_row_and_the_row_behind() -> None:
+    floors, source, lines = house("MUJI")
+    lines = lines[1:]
+    payload = composition(floors, source, lines)
+
+    def drop(document: Any, *codes: str) -> None:
+        for code in codes:
+            for entity in [row for row in document.modelspace() if f"footing_id={code}" in tags(row)
+                           and "SECTION_NOTE" not in tags(row)]:
+                document.modelspace().delete_entity(entity)
+
+    good = drawing(floors, source, lines)
+    assert verify(good, payload) == []
+    for codes in (("F4",), ("F3", "F4", "F5")):
+        document = drawing(floors, source, lines)
+        # The outline goes with its label, so their numbers still agree.
+        drop(document, *codes)
+        assert any("projected footings differ" in error for error in verify(document, payload)), codes
+    turned = [DXFSectionLineInput("B-B", *HOUSES["MUJI"]["B-B"][0], *HOUSES["MUJI"]["B-B"][1], "looking_east", "calculated")]
+    assert any("expected ['F3', 'F4', 'F5'], drawn ['F6', 'F7']" in error
+               for error in verify(drawing(floors, source, turned), payload))
+
+
+def test_view_with_every_footing_behind_it_shows_none_and_says_so() -> None:
+    floors, source, lines = house("MUJI")
+    lines = lines[1:]
+    source["foundations"] = [row for row in source["foundations"] if row["center_x_m"] > 7.25]
+    payload = composition(floors, source, lines)
+    assert section_foundations(source, floors, *HOUSES["MUJI"]["B-B"]) == []
+    document = drawing(floors, source, lines)
+    assert marked(document, "SECTION_FOOTING") == []
+    (note,) = marked(document, "SECTION_NOTE", "projection_status=none")
+    assert note.dxf.text == NO_FOUNDATION_NOTE
+    assert verify(document, payload) == []
+    document.modelspace().delete_entity(note)
+    assert any("No foundation cut" in error for error in verify(document, payload))
+    # The earlier fallback drew the row behind the viewer.
+    turned = [DXFSectionLineInput("B-B", *HOUSES["MUJI"]["B-B"][0], *HOUSES["MUJI"]["B-B"][1], "looking_east", "calculated")]
+    assert any("projected footings differ: expected []" in error
+               for error in verify(drawing(floors, source, turned), payload))
+
+
+def test_hip_cut_at_its_current_place_meets_the_same_footings() -> None:
+    # New runs cut HIP at Y 9.150. Earlier runs keep Y 8.500, which the other tests use.
+    floors, source, _ = house("HIP")
+    expected = HOUSES["HIP"]["expected"]["A-A"][1]
+    lines = [DXFSectionLineInput("A-A", 1075.0, 9150.0, 13425.0, 9150.0, "looking_north", "calculated")]
+    rows = section_foundations(source, floors, (1075.0, 9150.0), (13425.0, 9150.0), "looking_north")
+    assert {row.code: (row.bounds[0], row.bounds[2]) for row in rows} == {
+        code: pytest.approx(span, abs=.01) for code, span in expected.items()}
+    # The cut passes 275 mm north of the columns, clear of their pedestals.
+    assert {(row.projection, *(item.projection for item in row.supports)) for row in rows} == {("cut", "projected")}
+    assert verify(drawing(floors, source, lines), composition(floors, source, lines)) == []
 
 
 def test_earlier_equal_pads_cannot_replace_civil_v2_foundations() -> None:

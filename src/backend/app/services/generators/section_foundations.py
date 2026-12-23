@@ -23,6 +23,7 @@ PILE_EMBED_MM = 100.0
 # Pile length needs a soil report, so a section shows a broken stub, never a length.
 PILE_STUB_MM = 700.0
 SAME_ROW_MM = 50.0
+NO_FOUNDATION_NOTE = "No foundation cut or ahead of this view / see foundation plan"
 _LOOKING: dict[str, Point] = {
     "north": (0.0, 1.0), "south": (0.0, -1.0), "east": (1.0, 0.0), "west": (-1.0, 0.0),
 }
@@ -97,13 +98,18 @@ def section_foundations(
     source: dict[str, list[dict[str, Any]]], floors: list[DXFFloorInput],
     start: Point, end: Point, view_direction: str,
 ) -> list[SectionFoundation]:
-    """Select cut foundations, or the nearest visible row when the cut misses them all."""
+    """Select cut foundations, or the nearest row ahead of the viewer when the cut misses them all.
+
+    A foundation behind the viewer is never returned. An empty list means that this
+    section has no foundation to show, and the drawing must say so.
+    """
     length = math.dist(start, end)
     unit = ((end[0] - start[0]) / length, (end[1] - start[1]) / length)
     cut = LineString((start, end))
     ground = min(floors, key=lambda floor: floor.floor_number)
     slab_mm = ground.slab_thickness_mm or DEFAULT_SLAB_MM
-    looking = _looking(view_direction)
+    # A title without a cardinal direction leaves the drawn line: its start is on the reader's left.
+    looking = _looking(view_direction) or (-unit[1], unit[0])
 
     def station(point: Point) -> float:
         return (point[0] - start[0]) * unit[0] + (point[1] - start[1]) * unit[1]
@@ -143,13 +149,12 @@ def section_foundations(
                 other_rows.append((row, code, shape, (left, right)))
 
     chosen, projection = cut_rows, "cut"
-    if not chosen and other_rows:
+    candidates = [item for item in other_rows if (
+        (item[2].centroid.x - start[0]) * looking[0]
+        + (item[2].centroid.y - start[1]) * looking[1]) > 0]
+    if not chosen and candidates:
         projection = "projected"
-        in_front = [item for item in other_rows if looking is None or (
-            (item[2].centroid.x - start[0]) * looking[0]
-            + (item[2].centroid.y - start[1]) * looking[1]) > 0]
-        candidates = in_front or other_rows
-        nearest = min(candidates, key=lambda item: (cut.distance(item[2]), item[3][0], item[1]))
+        nearest = min(candidates, key=lambda item: (round(cut.distance(item[2]), 3), round(item[3][0], 3), item[1]))
         row_offset = off_cut((nearest[2].centroid.x, nearest[2].centroid.y))
         chosen = [item for item in candidates
                   if abs(off_cut((item[2].centroid.x, item[2].centroid.y)) - row_offset) <= SAME_ROW_MM]

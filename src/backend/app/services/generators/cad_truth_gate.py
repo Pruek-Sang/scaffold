@@ -3826,7 +3826,8 @@ def _verify_section_foundations(
     """Compare section footings with the Civil V2 rows used by the plan and schedule.
 
     The crossing is solved here by clipping the cut against each rectangle, so
-    this does not reuse the drawing helper's selection.
+    this does not reuse the drawing helper's selection. A cut that misses every
+    footing must show the whole nearest row on the viewed side, and nothing behind it.
     """
     civil_v2 = composition.get("structural_v2")
     sources = _rows(civil_v2.get("footings")) if isinstance(civil_v2, Mapping) else []
@@ -3862,6 +3863,20 @@ def _verify_section_foundations(
             return (low, high) if min(high, length) - max(low, 0.0) > 1e-6 else None
 
         cuts = {code: span for code, row in rows.items() if (span := crossing(row)) is not None}
+        # Rotate to (station along the cut, distance ahead of the viewer).
+        facing = {"north": (0.0, 1.0), "south": (0.0, -1.0), "east": (1.0, 0.0), "west": (-1.0, 0.0)}.get(
+            re.split(r"[_\s]+", str(section.get("view_direction") or "").strip().casefold())[-1], (-uy, ux))
+        ahead: dict[str, tuple[float, float, str, float]] = {}
+        for code, row in rows.items():
+            x0, y0 = float(row["x_mm"]) - sx, float(row["y_mm"]) - sy
+            corners = [(px, py) for px in (x0, x0 + float(row["width_mm"])) for py in (y0, y0 + float(row["length_mm"]))]
+            along = [px * ux + py * uy for px, py in corners]
+            away = [px * facing[0] + py * facing[1] for px, py in corners]
+            if sum(away) > 0 and max(along) > 0 and min(along) < length:
+                ahead[code] = (round(min(away), 3), round(min(along), 3), code, sum(away) / 4)
+        front = min(ahead.values(), default=None)
+        visible: set[str] = set() if cuts or front is None else {
+            code for code, row_ahead in ahead.items() if abs(row_ahead[3] - front[3]) <= 50.0}
         owned = [entity for entity in entities
                  if _xdata_mapping(entity).get("sheet_layout") == f"SECTION-{identity}"]
         grounds = [entity for entity in owned if "SECTION_GROUND" in _xdata_markers(entity)]
@@ -3877,6 +3892,15 @@ def _verify_section_foundations(
             issues.append(f"footings are not in the structural plan: {sorted(set(codes) - set(rows))}")
         if cuts and set(codes) != set(cuts):
             issues.append(f"cut footings differ: expected {sorted(cuts)}, drawn {sorted(set(codes))}")
+        if not cuts and set(codes) != visible:
+            issues.append(f"projected footings differ: expected {sorted(visible)}, drawn {sorted(set(codes))}")
+        notes = [entity.dxf.text for entity in owned
+                 if "SECTION_NOTE" in _xdata_markers(entity) and entity.dxftype() == "TEXT"
+                 and _section_entity_is_plotted(document, entity)]
+        for text, needed in (("FOUNDATION IN PROJECTION", bool(visible)),
+                             ("No foundation cut or ahead of this view / see foundation plan", not cuts and not visible)):
+            if notes.count(text) != int(needed):
+                issues.append(f"note {text!r} is {'missing or repeated' if needed else 'not true for this section'}")
         wanted_status = "cut" if cuts else "projected"
         for entity, code in zip(actual, codes, strict=True):
             row = rows.get(code)
@@ -3914,7 +3938,7 @@ def _verify_section_foundations(
         _record_check(checks, errors, name=f"{file_name}:section_foundations:{identity}",
             passed=not issues, error=f"{file_name} {identity} section foundations: {'; '.join(issues)}",
             evidence={"policy": "scaffold.section_foundation_truth/1", "expected_cut": sorted(cuts),
-                      "drawn": sorted(codes), "issues": issues, "tolerance_mm": tolerance_mm})
+                      "expected_projected": sorted(visible), "drawn": sorted(codes), "issues": issues, "tolerance_mm": tolerance_mm})
 
 
 def _expected_vehicle_clearances(

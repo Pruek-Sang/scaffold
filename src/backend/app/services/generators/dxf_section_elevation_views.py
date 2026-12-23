@@ -102,6 +102,7 @@ from app.services.generators.section_dimensions import (
     vehicle_dimension,
 )
 from app.services.generators.section_foundations import (
+    NO_FOUNDATION_NOTE,
     SectionFoundation,
     section_foundations,
 )
@@ -699,8 +700,6 @@ def _draw_section_foundations(
     *, x: float, y: float, audit_tag: str,
 ) -> int:
     """Draw Civil V2 foundations with the codes used by the plan, schedule and IFC."""
-    if not rows:
-        return 0
     layout = f"sheet_layout=SECTION-{section.section_id}"
     owner = f"section_id={section.section_id}"
     count = 0
@@ -720,6 +719,9 @@ def _draw_section_foundations(
         entity.set_xdata(APPID_SCAFFOLD, xdata_strings("SECTION_NOTE", *tags, layout, owner, audit_tag))
         count += 1
 
+    if not rows:
+        note(NO_FOUNDATION_NOTE, "projection_status=none")
+        return count
     for row in rows:
         left, bottom, right, top = row.bounds
         identity = f"footing_id={row.code}"
@@ -1305,9 +1307,10 @@ def draw_section_views(
             ))
             entity_count += 2
 
-        entity_count += _draw_section_foundations(
-            msp, foundations, section, x=cursor_x, y=base_y, audit_tag=audit_tag,
-        )
+        if foundation_sources is not None:
+            entity_count += _draw_section_foundations(
+                msp, foundations, section, x=cursor_x, y=base_y, audit_tag=audit_tag,
+            )
         source_refs.extend(row.code for row in foundations)
 
         roof_cut_levels: list[tuple[float, float, str]] = []
