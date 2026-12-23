@@ -15,6 +15,7 @@ from reportlab.lib.utils import simpleSplit
 from reportlab.pdfgen import canvas as pdf_canvas
 from shapely.geometry import Polygon, box
 
+from app.services.electrical_route_review import routed_circuits
 from app.services.generators.base import (
     BaseGenerator,
     DXFDeviceInput,
@@ -57,6 +58,7 @@ from app.services.generators.pdf_design_system import (
 from app.services.generators.pdf_fonts import get_pdf_font_name
 from app.services.generators.panel_review_notes import panel_swing_warning
 from app.services.generators.power_annotation_layout import Bounds, ink_conflicts
+from app.services.wall_outlet_review import covered_devices
 
 logger = logging.getLogger("scaffold.generators.receptacle_plan_pdf")
 
@@ -240,7 +242,8 @@ class ReceptaclePlanGenerator(BaseGenerator):
             source_status = "preliminary"
 
         drawing_scales: list[int] = []
-        routes = route_pages(input_data) if comp_floors else []
+        covered = self._covered_devices(input_data) if comp_floors else []
+        routes = route_pages(input_data, covered) if comp_floors else []
         if not comp_floors and (composition is not None or not input_data.rooms):
             self._draw_empty_sheet(
                 c, page_size, input_data, audit_tag, is_prelim, source_status,
@@ -305,9 +308,22 @@ class ReceptaclePlanGenerator(BaseGenerator):
                 "drawing_scales": drawing_scales,
                 "drawing_scale": drawing_scales[0] if len(set(drawing_scales)) == 1 else None,
                 "source_status": source_status,
-                **({"conduit_route_sheets": [page["english"] for page in routes]} if routes else {}),
+                **({"conduit_route_sheets": [page["english"] for page in routes],
+                    "covered_wall_devices": covered} if routes else {}),
             },
         )
+
+    @staticmethod
+    def _covered_devices(input_data: GeneratorInput) -> list[dict[str, Any]]:
+        """Outlets and switches that the drawn furniture hides. Only Runs with drawn conduits have this review."""
+        electrical = (input_data.calc_results or {}).get("electrical") or {}
+        if not routed_circuits(electrical):
+            return []
+        from app.services.generators.floor_plan_pdf_generator import compile_plan_furniture
+
+        pieces = [piece for rows in (compile_plan_furniture(input_data) or {}).values() for piece in rows]
+        levels = {str(f["id"]): float(f["level_z_m"]) for f in input_data.spec_json["architecture_geometry"]["floors"]}
+        return covered_devices(electrical["coordination_devices"], pieces, levels)
 
     def _draw_empty_sheet(
         self,

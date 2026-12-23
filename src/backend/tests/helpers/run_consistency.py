@@ -1594,6 +1594,26 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                 assert any(key in text for text in plans) and key in summary, (case, key)
                 assert f"{route['conduit_m']:.2f}" in summary and f"{route['wire_m']:.2f}" in summary, (case, key)
             assert ("ER-1" in summary) is (len(ordered) > 1)
+            assert any("CONDUIT MEETINGS" in text for text in texts), case
+            book = load_workbook(io.BytesIO(files["BOQ-ELEC"]))["แนวท่อไฟรอตรวจ"]
+            listed = {(r[0], r[3]): r[7] for r in book.iter_rows(values_only=True) if r[8] in ("ราบ", "ตั้ง", "ราบและตั้ง")}
+            leg_ids = {f"{r[0]}:{r[1]}" for r in legs}
+            assert all(key[0] in leg_ids and gap <= 0 for key, gap in listed.items()), case
+            hidden = [r for r in metadata["E4"]["covered_wall_devices"] if r["type"] == "switch"]
+            assert not hidden, (case, hidden)
+            sinks = {r["room_id"] for r in run["input_snapshot"]["sanitary_layout"]["fixtures"] if r.get("counters_m")}
+            above = [d for d in devices if d["type"] == "receptacle" and d["room_id"] in sinks
+                     and d["mounting_height_m"] == pytest.approx(1.1)]
+            assert above, (case, "no outlet above the kitchen counter")
+            with _pdf(files["SLD"]) as sheets:
+                checks = " ".join(" ".join(p.get_text().split()) for p in sheets
+                                  if "SLD Installation / Supply Check" in p.get_text())
+                assert metadata["SLD"]["sheet_count"] == len(sheets)
+            assert all(key in checks for key in measured), case
+            worst = max(electrical["circuits"], key=lambda c: c["voltage_drop_pct"])
+            assert f"{worst['circuit_id']} {worst['voltage_drop_pct']:.3f}%" in checks, (case, worst["circuit_id"])
+            for heater in (c for c in electrical["circuits"] if c["type"] == "water_heater"):
+                assert f"{heater['circuit_id']} {heater['load_va']:g} VA {heater['current_a']:.2f} A" in checks, case
             with _pdf(files["A-12"]) as views:
                 xray, = [text for view in views if "A-12/5" in (text := " ".join(view.get_text().split()))]
             assert f"วงจรที่แสดงแนวท่อ {len(electrical['circuits'])}" in xray, case

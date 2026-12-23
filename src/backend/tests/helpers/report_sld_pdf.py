@@ -300,6 +300,8 @@ def verify_sld_values(document, topology: ElectricalTopologyModel, electrical: d
                 rows.append({"page": index+1, "circuit_id": circuit.circuit_id, "values": expected})
         elif "SLD Grounding / Protection Continuation" in content:
             assert "Note sheet " in content and f"Panel {topology.panel_id}" in content
+        elif "SLD Installation / Supply Check" in content:
+            assert all(page.rect.contains(pymupdf.Rect(span["bbox"])) for span in extracted), index + 1
         else:
             raise AssertionError(f"R16-SLD_PAGE_UNIDENTIFIED: {index+1}")
     expected_counts = Counter({identity: 1 for identity in source})

@@ -9,8 +9,6 @@ from __future__ import annotations
 from collections import defaultdict
 from typing import Any
 
-from shapely.geometry import LineString, Point
-
 from app.services.calculators.branch_route import RISER_ID, SCALE
 
 METHOD = "ceiling_run_one_riser"
@@ -106,38 +104,6 @@ def conduit_axes(electrical: dict[str, Any] | None) -> list[dict[str, Any]]:
              "layer": "lighting" if circuit["type"] == "lighting" else "power", "from": leg["from"], "to": leg["to"],
              "points": [[v / SCALE for v in p] for p in leg["path"]]}
             for circuit in routed_circuits(electrical) for leg in route_legs(circuit, electrical or {})]
-
-
-def beam_meets(circuit: dict[str, Any], geometry: dict[str, Any]) -> list[dict[str, Any]]:
-    """Concrete beams whose body contains part of the preliminary route. Each one needs a decision."""
-    found = []
-    for beam in (geometry.get("ancillary_geometry") or {}).get("beams_v2") or []:
-        axis = LineString([(beam["start_x_m"], beam["start_y_m"]), (beam["end_x_m"], beam["end_y_m"])])
-        body = axis.buffer(beam["width_m"] / 2, cap_style="flat")
-        top, bottom = float(beam["top_z_m"]), float(beam["top_z_m"]) - float(beam["depth_m"])
-        for row in circuit["branch_route"]["segments"]:
-            a, b = ([v / SCALE for v in row[k]] for k in ("from", "to"))
-            if a[2] >= top or b[2] <= bottom:
-                continue
-            line = Point(a[:2]) if a[:2] == b[:2] else LineString([a[:2], b[:2]])
-            if body.intersects(line) and not body.touches(line):
-                found.append({"circuit_id": circuit["circuit_id"], "beam_id": str(beam["id"]),
-                              "beam_code": beam.get("beam_code") or str(beam["id"]),
-                              "floor_number": int(beam["floor_number"]), "bottom_m": bottom, "top_m": top,
-                              "upright": a[:2] == b[:2]})
-    return found
-
-
-def beam_summary(circuits: list[dict[str, Any]], geometry: dict[str, Any]) -> list[dict[str, Any]]:
-    """One row per beam with the circuits that meet it."""
-    rows: dict[str, dict[str, Any]] = {}
-    for circuit in circuits:
-        for meet in beam_meets(circuit, geometry):
-            row = rows.setdefault(meet["beam_id"], {**meet, "circuits": set(), "upright": False})
-            row["circuits"].add(meet["circuit_id"])
-            row["upright"] = row["upright"] or meet["upright"]
-    return [{**row, "circuits": sorted(row["circuits"])}
-            for row in sorted(rows.values(), key=lambda r: (r["floor_number"], r["beam_code"], r["beam_id"]))]
 
 
 def route_holds(circuits: list[dict[str, Any]], electrical: dict[str, Any]) -> list[str]:

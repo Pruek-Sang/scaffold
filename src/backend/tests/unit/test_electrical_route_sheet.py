@@ -14,14 +14,17 @@ from reportlab.lib.pagesizes import A3, landscape, portrait
 from reportlab.pdfgen import canvas
 
 from app.services.calculators.branch_route import ceiling_run_levels, measure_branch, segment_totals, verify_branch_routes
-from app.services.electrical_route_review import beam_summary, conduit_axes, route_holds, route_legs, routed_circuits
+from app.services.electrical_clearance_review import conduit_meets, floor_openings, meet_limits, meet_summary, water_axes
+from app.services.electrical_route_review import conduit_axes, route_holds, route_legs, routed_circuits
 from app.services.generators.electrical_route_sheet import (
     SHEET_NAME,
+    _meet_sets,
     draw_route_page,
     electrical_route_book_sheet,
     route_pages,
 )
 
+NO_WATER: dict[str, Any] = {"pipes": [], "unchecked": [], "available": False}
 PANEL = {"panel_id": "LP-1", "floor_id": "a", "x_m": 0.0, "y_m": 0.0, "mounting_height_m": 1.5}
 FLOORS = [{"id": "a", "floor_number": 1, "level_z_m": 0.0, "slab_thickness_m": 0.15},
           {"id": "b", "floor_number": 2, "level_z_m": 3.2, "slab_thickness_m": 0.15}]
@@ -156,31 +159,80 @@ def test_broken_or_earlier_routes_are_not_drawn(source: SimpleNamespace) -> None
 
 def test_beams_in_the_way_are_listed_not_hidden(source: SimpleNamespace) -> None:
     electrical, geometry = _parts(source)
-    row, = beam_summary(electrical["circuits"], geometry)
-    assert (row["beam_code"], row["circuits"], row["upright"]) == ("B2-01", ["C-02", "C-03"], True)
-    assert row["bottom_m"] == pytest.approx(2.75)
+    row, = meet_summary(conduit_meets(electrical, geometry, NO_WATER))
+    assert (row["name"], row["circuits"], row["upright"], row["axis_inside"]) == ("B2-01", ["C-02", "C-03"], True, True)
+    assert row["bottom_m"] == pytest.approx(2.75) and row["clearance_mm"] == pytest.approx(-10)
+    slab, = floor_openings(electrical, geometry)
+    assert (slab["floor_number"], slab["circuits"], slab["conduits"]) == (2, ["C-02", "C-03"], [(20.0, 2)])
     assert any("ER-1" in text for text in route_holds(electrical["circuits"], electrical))
+
+
+def test_a_conduit_surface_counts_although_its_axis_is_clear(source: SimpleNamespace) -> None:
+    electrical, geometry = _parts(source)
+    lamps = {**electrical, "circuits": electrical["circuits"][:1]}  # The level run is at 2.700 with a 10 mm radius.
+
+    def meets(bottom: float) -> list[dict[str, Any]]:
+        beam = {**_beam("B2-03", (-1, 0), (8, 0)), "depth_m": 3.2 - bottom}
+        return conduit_meets(lamps, {**geometry, "ancillary_geometry": {"beams_v2": [beam]}}, NO_WATER)
+
+    assert meets(2.72) == []
+    touch, overlap, inside = (min(meets(z), key=lambda r: r["clearance_mm"]) for z in (2.71, 2.705, 2.6))
+    assert (touch["clearance_mm"], touch["axis_inside"]) == (pytest.approx(0, abs=0.05), False)
+    assert (overlap["clearance_mm"], overlap["axis_inside"]) == (pytest.approx(-5), False)
+    assert inside["axis_inside"] and overlap["leg_id"] in {row["id"] for row in conduit_axes(lamps)}
+
+
+def _pipe(uid: str, points: list[tuple[float, float, float]], size: float = 32.0, known: bool = True) -> dict[str, Any]:
+    return {"id": uid, "system": "supply", "outside_mm": size, "outside_known": known, "points": points, "site": False}
+
+
+def test_water_pipes_are_compared_in_three_dimensions(source: SimpleNamespace) -> None:
+    electrical, geometry = _parts(source)
+    clear = {**geometry, "ancillary_geometry": {"beams_v2": []}}
+    water = {"available": True, "unchecked": ["RISER-X"], "pipes": [
+        _pipe("CROSS-ABOVE", [(1.0, -1.0, 2.9), (1.0, 1.0, 2.9)]),  # Crosses in plan, 200 mm higher.
+        _pipe("CROSS-SKIN", [(1.0, -1.0, 2.725), (1.0, 1.0, 2.725)]),  # 25 mm between axes, 26 mm needed.
+        _pipe("UPRIGHT", [(4.0, 3.0, 5.0), (4.0, 3.0, 7.0)], known=False),
+    ]}
+    rows = {row["name"]: row for row in meet_summary(conduit_meets(electrical, clear, water))}
+    assert set(rows) == {"CROSS-SKIN", "UPRIGHT"}
+    assert rows["CROSS-SKIN"]["clearance_mm"] == pytest.approx(-1) and rows["CROSS-SKIN"]["circuits"] == ["C-01"]
+    assert rows["CROSS-SKIN"]["xyz_m"] == pytest.approx((1.0, 0.0, 2.7))
+    limits = " ".join(meet_limits(water))
+    assert "1 เส้น ยังไม่ได้เทียบ" in limits and "1 เส้นใช้ขนาดเรียก" in limits
+    missing = water_axes(SimpleNamespace(calc_results={"electrical": electrical}))
+    assert not missing["available"] and "ยังไม่ได้เทียบท่อน้ำ" in " ".join(meet_limits(missing))
 
 
 @pytest.mark.parametrize("size", [landscape(A3), portrait(A3)])
 def test_sheets_name_the_same_circuits_boxes_and_totals(source: SimpleNamespace, size: tuple[float, float]) -> None:
     pages = route_pages(source)
     assert [(p["kind"], [c["circuit_id"] for c in p["circuits"]]) for p in pages] == [
-        ("plan", ["C-01"]), ("plan", ["C-03"]), ("plan", ["C-02"]), ("riser", ["C-01", "C-02", "C-03"])]
+        ("plan", ["C-01"]), ("plan", ["C-03"]), ("plan", ["C-02"]), ("riser", ["C-01", "C-02", "C-03"]),
+        ("meets", ["C-01", "C-02", "C-03"])]
     buffer = io.BytesIO()
     c = canvas.Canvas(buffer, pagesize=size)
     scales = []
     for index, page in enumerate(pages, start=1):
-        scales.append(draw_route_page(c, size, source, page, audit_tag="AUDIT", is_prelim=True, sheet_no=f"E-04 ({index}/4)"))
+        scales.append(draw_route_page(c, size, source, page, audit_tag="AUDIT", is_prelim=True, sheet_no=f"E-04 ({index}/5)"))
         c.showPage()
     c.save()
-    assert all(scales[:3]) and scales[3] is None
+    assert all(scales[:3]) and scales[3:] == [None, None]
     with pymupdf.open(stream=buffer.getvalue(), filetype="pdf") as pdf:
         texts = [page.get_text() for page in pdf]
     assert "JB-01-1" in texts[0] and "LP-1" in texts[0]
     assert "JB-02-1" in texts[2] and "ER-1" in texts[2]
-    for value in ("23.00", "69.00", "8.50", "14.50", "B2-01", "+2.750"):
+    for value in ("23.00", "69.00", "8.50", "14.50", "2x20", "+3.200"):
         assert value in texts[3], value
+    for value in ("B2-01", "+2.750", "C-02 C-03", "-10.0"):
+        assert value in " ".join(texts[4].split()), value
+
+
+def test_many_meetings_share_sheets_without_losing_a_row() -> None:
+    rows = [{"kind": "beam", "name": f"B2-{n:02d}", "circuits": [f"C-{i:02d}" for i in range(1, 22)]} for n in range(12)]
+    sets = _meet_sets(rows)
+    assert len(sets) > 1 and [row for part in sets for row in part] == rows
+    assert _meet_sets([]) == [[]]
 
 
 def test_boq_sheet_lists_legs_outside_the_price(source: SimpleNamespace) -> None:
@@ -191,7 +243,9 @@ def test_boq_sheet_lists_legs_outside_the_price(source: SimpleNamespace) -> None
     legs = [r for r in rows if r[0] == "C-02" and r[12] in ("ร่วม", "เดี่ยว")]
     assert len(legs) == 6 and sum(r[6] for r in legs) == pytest.approx(23.0)
     assert any(r[:5] == ("JB-02-1", "C-02", 4.0, 0.0, 6.0) for r in rows)
-    assert any(r[:2] == ("C-03", "B2-01") for r in rows)
+    met = [r for r in rows if r[1] == "B2-01"]
+    assert {r[0].split(":")[0] for r in met} == {"C-02", "C-03"} and all(r[3] == "B2-01" and r[7] <= 0 for r in met)
+    assert any(r[:3] == ("ER-1", 2, 3.2) for r in rows)
     empty = Workbook()
     electrical_route_book_sheet(empty, {}, {})
     assert SHEET_NAME not in empty.sheetnames
