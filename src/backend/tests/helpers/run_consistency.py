@@ -1612,6 +1612,10 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             assert all(key in checks for key in measured), case
             worst = max(electrical["circuits"], key=lambda c: c["voltage_drop_pct"])
             assert f"{worst['circuit_id']} {worst['voltage_drop_pct']:.3f}%" in checks, (case, worst["circuit_id"])
+            over = [c["circuit_id"] for c in electrical["circuits"] if c["voltage_drop_pct"] > c["voltage_drop_limit_pct"]]
+            assert not over, (case, over)
+            count = len(electrical["circuits"])
+            assert f"มีค่า {count} จาก {count} วงจร ไม่พบวงจรที่เกินเกณฑ์" in checks, case
             for heater in (c for c in electrical["circuits"] if c["type"] == "water_heater"):
                 assert f"{heater['circuit_id']} {heater['load_va']:g} VA {heater['current_a']:.2f} A" in checks, case
             with _pdf(files["A-12"]) as views:

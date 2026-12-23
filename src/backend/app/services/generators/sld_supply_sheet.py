@@ -69,6 +69,14 @@ def protection_problems(topology: ElectricalTopologyModel) -> tuple[list[str], l
     return wrong, waiting
 
 
+def drop_problems(topology: ElectricalTopologyModel) -> tuple[list[str], list[str]]:
+    """Circuits over their own voltage drop limit, and circuits without a drop or a route length."""
+    over = [c.circuit_id for c in topology.circuits
+            if c.voltage_drop_pct is not None and c.voltage_drop_pct > c.voltage_drop_limit_pct]
+    waiting = [c.circuit_id for c in topology.circuits if c.voltage_drop_pct is None or c.route_length_m is None]
+    return over, waiting
+
+
 def supply_rows(electrical: dict[str, Any], topology: ElectricalTopologyModel) -> list[list[str]]:
     """Follow the supply from the meter to the last way. No missing rating is filled in here."""
     basis = topology.panel_basis
@@ -81,6 +89,9 @@ def supply_rows(electrical: dict[str, Any], topology: ElectricalTopologyModel) -
     bare = [c.circuit_id for c in topology.circuits if not c.requires_rcd]
     drops = [c for c in topology.circuits if c.voltage_drop_pct is not None]
     worst = max(drops, key=lambda c: c.voltage_drop_pct or 0.0, default=None)
+    over, unknown = drop_problems(topology)
+    # The largest value says nothing about the other circuits, so each one is held against its own limit.
+    drop_state = FIX if over else WAIT if unknown or not drops else KEEP
     phases = " ".join(f"{name} {value:.2f} A" for name, value in topology.phase_demand_currents_a.items() if value)
     ground = topology.grounding
     spare = main - load
@@ -109,10 +120,16 @@ def supply_rows(electrical: dict[str, Any], topology: ElectricalTopologyModel) -
         ["สายดินและหลักดิน", f"{ground['system']} / {ground['earth_electrode']} / ไม่เกิน {ground['earth_resistance_ohm']:g} ohm",
          WAIT, "รอขนาดสายหลักดิน จุดตอก และผลวัดดินหน้างาน"],
         ["แรงดันตกสูงสุด", "ไม่มีค่า" if worst is None else
-         f"{worst.circuit_id} {worst.voltage_drop_pct:.3f}% จากแนว {worst.route_length_m or 0.0:g} ม."
-         f" เกณฑ์ {worst.voltage_drop_limit_pct:g}%",
-         WAIT if worst is None else KEEP if (worst.voltage_drop_pct or 0) <= worst.voltage_drop_limit_pct else FIX,
-         "ยังไม่รวมสายป้อนจากมิเตอร์"],
+         f"{worst.circuit_id} {worst.voltage_drop_pct:.3f}% "
+         + ("ไม่มีระยะแนว" if worst.route_length_m is None else f"จากแนว {worst.route_length_m:g} ม.")
+         + f" เกณฑ์ {worst.voltage_drop_limit_pct:g}%",
+         WAIT if worst is None else FIX if worst.circuit_id in over else WAIT if worst.circuit_id in unknown else KEEP,
+         "ผลของวงจรนี้เท่านั้น ยังไม่รวมสายป้อนจากมิเตอร์"],
+        ["แรงดันตกเทียบเกณฑ์ ทุกวงจร",
+         f"มีค่า {len(drops)} จาก {len(topology.circuits)} วงจร"
+         + (f" เกินเกณฑ์ของวงจร {' '.join(over)}" if over else " ไม่พบวงจรที่เกินเกณฑ์" if drops else "")
+         + (f" ข้อมูลไม่ครบ {' '.join(unknown)}" if unknown else ""),
+         drop_state, "วัดถึงปลายทางที่ไกลสุดของวงจร ยังไม่รวมสายป้อนจากมิเตอร์"],
     ]
     lost = sorted((electrical.get("unresolved_terminals") or {}).keys())
     if lost:

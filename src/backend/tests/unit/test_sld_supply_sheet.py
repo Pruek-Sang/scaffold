@@ -11,7 +11,16 @@ import pytest
 from app.services.calculators.branch_route import ceiling_run_levels, measure_branch
 from app.services.generators.electrical_models import build_electrical_models
 from app.services.generators.sld_generator import SLDGenerator
-from app.services.generators.sld_supply_sheet import FIX, TITLE, WAIT, install_rows, protection_problems, supply_rows
+from app.services.generators.sld_supply_sheet import (
+    FIX,
+    KEEP,
+    TITLE,
+    WAIT,
+    drop_problems,
+    install_rows,
+    protection_problems,
+    supply_rows,
+)
 from tests.unit.test_sld_reference_layout import _project
 
 PANEL = {"panel_id": "DB-GARDEN", "floor_id": "a", "x_m": 0.0, "y_m": 0.0, "mounting_height_m": 1.5}
@@ -74,6 +83,29 @@ def test_supply_rows_wait_for_the_feeder_and_reject_a_wrong_order() -> None:
     assert protection_problems(unknown) == ([], [first.circuit_id])
     over = replace(topology, main_current_a=topology.main_breaker_a + 1)
     assert {r[0]: r for r in supply_rows(source.calc_results["electrical"], over)}["เมนกับโหลด"][2] == FIX
+
+
+@pytest.mark.parametrize(("changes", "over", "waiting", "largest", "every"), [
+    ([{}, {}, {}], [], [], KEEP, KEEP),
+    # C-02 has a smaller drop than C-01, but its own limit is lower.
+    ([{"voltage_drop_pct": 2.5}, {"voltage_drop_pct": 1.2, "voltage_drop_limit_pct": 1.0}, {}], ["C-02"], [], KEEP, FIX),
+    ([{"voltage_drop_pct": 2.5}, {"voltage_drop_pct": None}, {}], [], ["C-02"], KEEP, WAIT),
+    ([{"voltage_drop_pct": 2.5, "route_length_m": None}, {}, {}], [], ["C-01"], WAIT, WAIT),
+    ([{"voltage_drop_pct": 3.5}, {"voltage_drop_pct": None}, {}], ["C-01"], ["C-02"], FIX, FIX),
+    ([{"voltage_drop_pct": None}] * 3, [], ["C-01", "C-02", "C-03"], WAIT, WAIT),
+])
+def test_the_largest_voltage_drop_does_not_pass_the_other_circuits(
+    changes: list[dict[str, Any]], over: list[str], waiting: list[str], largest: str, every: str,
+) -> None:
+    source = _routed()
+    topology, _ = build_electrical_models(source)
+    topology = replace(topology, circuits=[replace(c, **change) for c, change in zip(topology.circuits, changes, strict=True)])
+    assert drop_problems(topology) == (over, waiting)
+    rows = {row[0]: row for row in supply_rows(source.calc_results["electrical"], topology)}
+    top, all_rows = rows["แรงดันตกสูงสุด"], rows["แรงดันตกเทียบเกณฑ์ ทุกวงจร"]
+    assert (top[2], all_rows[2]) == (largest, every)
+    assert all(cid in all_rows[1] for cid in over + waiting)
+    assert ("ไม่มีระยะแนว" in top[1]) == (changes[0].get("route_length_m", 1) is None)
 
 
 @pytest.mark.asyncio
