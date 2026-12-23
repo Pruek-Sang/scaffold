@@ -44,6 +44,7 @@ from app.services.generators.base import (
     GeneratorResult,
     required_generator_lineage,
 )
+from app.services.generators.electrical_route_sheet import electrical_route_book_sheet
 from app.services.generators.site_works_sheet import site_works_sheet
 from app.services.generators.thai_boq_forms import (
     add_thai_boq_forms, estimate_room_label, pending_class, pending_reason,
@@ -1228,6 +1229,10 @@ class BOQGenerator(BaseGenerator):
             site_works = drafted_site_works(register)
             if site_works:
                 site_works_sheet(wb, site_works)
+        if self._doc_code == "BOQ-ELEC":
+            electrical_route_book_sheet(
+                wb, input_data.calc_results.get("electrical") or {},
+                (input_data.spec_json or {}).get("architecture_geometry") or {})
         ws.sheet_state = "hidden"
         if self._doc_code != "BOQ-ELEC":
             from app.services.generators.xlsx_design_system import apply_xlsx_design_system

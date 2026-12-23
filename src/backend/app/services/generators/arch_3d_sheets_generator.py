@@ -74,6 +74,7 @@ class Arch3DSheetsGenerator(BaseGenerator):
         civil_calc = (input_data.calc_results or {}).get("civil")
         from app.services.bim_lapin.preview_renderer import COORDINATION_VIEWS, render_sanitary_plan, render_scene_preview_png
         from app.services.bim_lapin.scene_compiler import compile_bim_3d_scene, coordination_layers
+        from app.services.electrical_route_review import conduit_axes
 
         raw_arch = spec.get("architecture_geometry")
         arch_geo_0: dict[str, Any] = raw_arch if isinstance(raw_arch, dict) else {}
@@ -91,6 +92,7 @@ class Arch3DSheetsGenerator(BaseGenerator):
         electrical = (input_data.calc_results or {}).get("electrical") or {}
         scene = compile_bim_3d_scene(
             electrical_devices=electrical.get("coordination_devices"),
+            electrical_routes=conduit_axes(electrical),
             sanitary_calc=(input_data.calc_results or {}).get("sanitary"),
             sanitary_routes=((input_data.house_ledger or {}).get("sanitary") or {}).get("pipe_routes"),
             input_snapshot=spec,
@@ -490,6 +492,11 @@ class Arch3DSheetsGenerator(BaseGenerator):
                 notes = ["สี่เหลี่ยมแดงคือไฟฟ้ากำลัง วงกลมเหลืองคือโคมและสวิตช์",
                          "แสดงเฉพาะจุดที่มีความสูงติดตั้ง บวกกับระดับพื้นของชั้นนั้น",
                          "สัญลักษณ์ใช้ชี้ตำแหน่งอุปกรณ์ ไม่แสดงขนาดตัวเครื่องหรือแนวสาย"]
+                conduits = layers.get("conduits") or []
+                if conduits:
+                    rows.append(("วงจรที่แสดงแนวท่อ", str(len({row["circuit_id"] for row in conduits}))))
+                    notes[2] = "สัญลักษณ์ใช้ชี้ตำแหน่งอุปกรณ์ ไม่แสดงขนาดตัวเครื่อง"
+                    notes.append("เส้นแดงและเส้นน้ำตาลคือแกนท่อร้อยสายร่างจาก LP-1 ดูรหัสกล่องและระยะใน E4")
             cursor = draw_go_eng_panel_table(
                 c, sx, sy+sh, sw, section_title="ข้อมูลจากแบบร่าง", headers=("รายการ", "จำนวน"),
                 rows=rows, col_ratios=(.71, .29), typo=style, min_y=sy+55*mm,

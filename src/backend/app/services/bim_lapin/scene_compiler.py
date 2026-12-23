@@ -1189,6 +1189,8 @@ def coordination_layers(scene: dict[str, Any]) -> dict[str, Any]:
         height = device["mounting_height_m"]
         level = levels[device["floor_id"]]
         layers[key].append({**device, "z_m": None if height is None or level is None else level + height})
+    if scene.get("electrical_routes"):
+        layers["conduits"] = scene["electrical_routes"]
     if "pipe_axis_review" in scene:
         layers["pipe_axis_review"] = scene["pipe_axis_review"]
     if "elevation_evidence" in san:
@@ -1231,6 +1233,7 @@ def compile_bim_3d_scene(
     input_snapshot: dict[str, Any],
     civil_calc: dict[str, Any] | None = None,
     electrical_devices: list[dict[str, Any]] | None = None,
+    electrical_routes: list[dict[str, Any]] | None = None,
     sanitary_calc: dict[str, Any] | None = None,
     sanitary_routes: list[dict[str, Any]] | None = None,
     service_panel: dict[str, Any] | None = None,
@@ -2732,6 +2735,7 @@ def compile_bim_3d_scene(
         "spaces": spaces,
         "furniture": furniture,
         **({"electrical_devices": coordination} if coordination else {}),
+        **({"electrical_routes": electrical_routes} if coordination and electrical_routes else {}),
         "site_pad": site_pad,
         **({"civil_takeoff_summary": takeoff_summary} if takeoff_summary else {}),
     }

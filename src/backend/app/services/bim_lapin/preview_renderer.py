@@ -806,6 +806,7 @@ def _section_marks(
 
 COORDINATION_VIEWS = ("subgrade", "sanitary", "power", "lighting", "combined")
 _MEP_COLORS = {"power": "#d73838", "lighting": "#ffcf24", "sanitary": "#007b9b"}
+_CONDUIT_COLORS = {"power": "#a51f1f", "lighting": "#8a6500"}
 
 
 def _coordination_overlay(
@@ -843,6 +844,9 @@ def _coordination_overlay(
         label = f"XYZ {len(layers['xyz'])}    XY ONLY {len(layers['xy'])}    MISSING Z {layers['missing_z']}"
     else:
         count = missing = 0
+        for conduit in layers.get("conduits") or []:
+            if view in ("combined", conduit["layer"]):
+                draw.line([pixel(p) for p in conduit["points"]], _CONDUIT_COLORS[conduit["layer"]], unit, joint="curve")
         for key in (("power", "lighting") if view == "combined" else (view,)):
             for device in layers[key]:
                 if device["z_m"] is None:
@@ -1005,6 +1009,7 @@ def render_scene_preview_png(
             # Share the frame between electrical panels so positions can be compared.
             overlay_points = [[d["x_m"], d["y_m"], d["z_m"]] for key in ("power", "lighting")
                               for d in layers[key] if d["z_m"] is not None]
+            overlay_points += [point for row in layers.get("conduits") or [] for point in row["points"]]
     if not tris and not overlay_points:
         img = Image.fromarray((color_buf * 255).clip(0, 255).astype(np.uint8)).resize((width, height), Image.Resampling.LANCZOS)
         out = io.BytesIO()

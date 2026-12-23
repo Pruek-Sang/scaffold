@@ -1661,6 +1661,11 @@ async def execute_design_run(
                 if gaps:
                     electrical["unresolved_terminals"] = gaps
                     runtime_snapshot["unresolved_terminals"] = deepcopy(gaps)
+            from app.services.calculators.branch_route import ceiling_run_levels
+
+            run_levels = ceiling_run_levels(devices, electrical["service_panel_placement"], architecture["floors"])
+            if run_levels:
+                electrical["branch_run_levels"] = run_levels
             route_geometry.update(branch_devices=devices, floors=architecture["floors"])
         calc_dict = enrich_mep_calculations_with_geometry(
             calc_dict,

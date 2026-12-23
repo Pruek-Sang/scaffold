@@ -1495,9 +1495,26 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             devices = electrical["coordination_devices"]
             prices = {r["price_snapshot"]["quantity_evidence_id"]: float(r["quantity"]) for r in boq["items"]}
             measured = {}
+            runs = electrical["branch_run_levels"]
+            ordered = sorted(geometry["floors"], key=lambda f: f["level_z_m"])
+            assert set(runs) == {f["id"] for f in ordered}
+            for index, floor in enumerate(ordered):
+                lamp = max(d["mounting_height_m"] for d in devices if d["type"] == "light" and d["floor_id"] == floor["id"])
+                room = math.inf if floor is ordered[-1] else (
+                    ordered[index + 1]["level_z_m"] - floor["level_z_m"] - ordered[index + 1]["slab_thickness_m"] - .05)
+                assert runs[floor["id"]] == pytest.approx(min(lamp + .1, room), abs=.0011), (case, floor["floor_number"])
 
             def xyz(device):
                 return (device["x_m"], device["y_m"], levels[device["floor_id"]] + device["mounting_height_m"])
+
+            def hop(p, q):
+                # Up to the run of the storey, level along X and Y, down again. Other storeys only through the riser.
+                a, b = xyz(p), xyz(q)
+                za, zb = (levels[d["floor_id"]] + runs[d["floor_id"]] for d in (p, q))
+                flat = lambda u, v: abs(u[0] - v[0]) + abs(u[1] - v[1])  # noqa: E731
+                level = flat(a, b) if p["floor_id"] == q["floor_id"] else (
+                    flat(a, xyz(panel)) + abs(za - zb) + flat(xyz(panel), b))
+                return abs(a[2] - za) + level + abs(b[2] - zb)
 
             for circuit in electrical["circuits"]:
                 key = circuit["circuit_id"]
@@ -1510,10 +1527,11 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                     assert [v / 10000 for v in route["terminals"][uid]] == pytest.approx(xyz(device), abs=.000051)
                     if device["type"] == "switch":
                         continue
-                    switches = sorted(xyz(d) for d in members.values() if uid in (d.get("controlled_device_ids") or []))
-                    chain = [xyz(panel), *switches, xyz(device)]
-                    distance = sum(abs(a - b) for p, q in zip(chain, chain[1:]) for a, b in zip(p, q))
-                    assert route["path_lengths_m"][uid] == pytest.approx(distance, abs=.00011)
+                    switches = sorted((d for d in members.values() if uid in (d.get("controlled_device_ids") or [])),
+                                      key=xyz)
+                    chain = [panel, *switches, device]
+                    distance = sum(hop(p, q) for p, q in zip(chain, chain[1:]))
+                    assert route["path_lengths_m"][uid] == pytest.approx(distance, abs=.0005)
                     lengths.append(distance)
                 assert circuit["route_length_m"] == pytest.approx(max(lengths), abs=.00511)
                 pipe = cable = 0
@@ -1522,6 +1540,11 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                     pipe += length
                     cable += length * sum(seg["bundles"].values())
                 assert pipe / 10000 == route["conduit_m"] and cable / 10000 == route["wire_m"]
+                assert route["shared_m"] + route["individual_m"] == pytest.approx(route["conduit_m"], abs=.0001)
+                flats = {s["from"][2] for s in route["segments"] if s["from"][2] == s["to"][2]}
+                assert all(min(abs(z / 10000 - levels[f] - runs[f]) for f in runs) < .0002 for z in flats), (case, key)
+                upstairs = {d["floor_id"] for d in members.values()} - {panel["floor_id"]}
+                assert bool(route["riser"]) is bool(upstairs), (case, key)
                 assert prices[f"boq.electrical.conduit.{key}"] == round(pipe / 10000 * 1.1, 2)
                 assert prices[f"boq.electrical.cable.{key}"] == round(cable / 10000 * 1.1, 2)
                 if circuit.get("stair_lighting_group"):
@@ -1552,6 +1575,28 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                 measured[key] = {k: route[k] for k in ("longest_m", "conduit_m", "wire_m", "peak_conductors")}
             assert len(measured) == len(electrical["circuits"]) == (21 if case.startswith("hip") else 12)
             assert electrical["branch_route_version"] == 2
+            from openpyxl import load_workbook
+
+            with _pdf(files["E4"]) as sheets:
+                texts = [page.get_text() for page in sheets]
+            plans = [text for text in texts if re.search(r"CONDUIT L\d", text)]
+            summary, = [text for text in texts if "RISER AND CONDUIT LENGTHS" in text]
+            assert len(plans) == 2 * len(ordered), (case, len(plans))
+            legs = [r for r in load_workbook(io.BytesIO(files["BOQ-ELEC"]))["แนวท่อไฟรอตรวจ"].iter_rows(values_only=True)
+                    if r[12] in ("ร่วม", "เดี่ยว")]
+            labels = {d["id"]: d["label"] for d in devices}
+            for circuit in electrical["circuits"]:
+                key, route = circuit["circuit_id"], circuit["branch_route"]
+                own = [r for r in legs if r[0] == key]
+                assert sum(r[6] for r in own) == pytest.approx(route["conduit_m"], abs=.001)
+                reached = " ".join(f"{r[2]} {r[3]}" for r in own)
+                assert all(labels[uid] in reached for uid in route["terminals"]), (case, key)
+                assert any(key in text for text in plans) and key in summary, (case, key)
+                assert f"{route['conduit_m']:.2f}" in summary and f"{route['wire_m']:.2f}" in summary, (case, key)
+            assert ("ER-1" in summary) is (len(ordered) > 1)
+            with _pdf(files["A-12"]) as views:
+                xray, = [text for view in views if "A-12/5" in (text := " ".join(view.get_text().split()))]
+            assert f"วงจรที่แสดงแนวท่อ {len(electrical['circuits'])}" in xray, case
             power = {row["id"]: row for row in viewer["layers"]["power"]}
             ifc = files["BIM-MODEL"].decode("utf8")
             for d in devices:

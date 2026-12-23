@@ -1,0 +1,197 @@
+"""The conduit follows one run per storey and one riser, and every document reads the same legs."""
+from __future__ import annotations
+
+import io
+import uuid
+from copy import deepcopy
+from types import SimpleNamespace
+from typing import Any
+
+import pymupdf
+import pytest
+from openpyxl import Workbook
+from reportlab.lib.pagesizes import A3, landscape, portrait
+from reportlab.pdfgen import canvas
+
+from app.services.calculators.branch_route import ceiling_run_levels, measure_branch, segment_totals, verify_branch_routes
+from app.services.electrical_route_review import beam_summary, conduit_axes, route_holds, route_legs, routed_circuits
+from app.services.generators.electrical_route_sheet import (
+    SHEET_NAME,
+    draw_route_page,
+    electrical_route_book_sheet,
+    route_pages,
+)
+
+PANEL = {"panel_id": "LP-1", "floor_id": "a", "x_m": 0.0, "y_m": 0.0, "mounting_height_m": 1.5}
+FLOORS = [{"id": "a", "floor_number": 1, "level_z_m": 0.0, "slab_thickness_m": 0.15},
+          {"id": "b", "floor_number": 2, "level_z_m": 3.2, "slab_thickness_m": 0.15}]
+
+
+def _device(uid: str, kind: str, circuit: str, floor: str, x: float, y: float, z: float, **extra: Any) -> dict[str, Any]:
+    return {"id": uid, "label": uid, "type": kind, "circuit_id": circuit, "floor_id": floor,
+            "x_m": x, "y_m": y, "mounting_height_m": z, **extra}
+
+
+DEVICES = [
+    _device("SW-1", "switch", "C-01", "a", 2, 0, 1.2, controlled_device_ids=["L-1", "L-2"]),
+    _device("L-1", "light", "C-01", "a", 2, 2, 2.6),
+    _device("L-2", "light", "C-01", "a", 5, 2, 2.6),
+    _device("S-1", "receptacle", "C-02", "b", 4, 0, 0.3),
+    _device("S-2", "receptacle", "C-02", "b", 4, 3, 0.3),
+    _device("S-3", "receptacle", "C-02", "b", 8, 0, 0.3),
+    _device("SW-3", "switch", "C-03", "b", 1, 0, 1.2, controlled_device_ids=["L-3"]),
+    _device("L-3", "light", "C-03", "b", 1, 1, 2.7),
+]
+
+
+def _walls(floor: str) -> list[dict[str, Any]]:
+    corners = [(0.0, 0.0), (8.0, 0.0), (8.0, 4.0), (0.0, 4.0)]
+    return [{"floor_id": floor, "room_id": f"room-{floor}", "start_x_m": p[0], "start_y_m": p[1],
+             "end_x_m": q[0], "end_y_m": q[1], "thickness_m": 0.1}
+            for p, q in zip(corners, corners[1:] + corners[:1])]
+
+
+def _beam(code: str, start: tuple[float, float], end: tuple[float, float]) -> dict[str, Any]:
+    return {"id": code, "beam_code": code, "floor_number": 2, "start_x_m": start[0], "start_y_m": start[1],
+            "end_x_m": end[0], "end_y_m": end[1], "width_m": 0.2, "depth_m": 0.45, "top_z_m": 3.2}
+
+
+@pytest.fixture
+def source() -> SimpleNamespace:
+    runs = ceiling_run_levels(DEVICES, PANEL, FLOORS)
+    levels = {f["id"]: f["level_z_m"] for f in FLOORS}
+    circuits = []
+    for cid, kind, count in (("C-01", "lighting", 2), ("C-02", "receptacle", 3), ("C-03", "lighting", 1)):
+        circuit: dict[str, Any] = {"circuit_id": cid, "type": kind, "quantity": count, "conductor_count": 3,
+                                   "conduit_size_mm": 20}
+        circuit["branch_route"] = measure_branch(
+            circuit, PANEL, [d for d in DEVICES if d["circuit_id"] == cid], levels, runs)
+        circuit["route_length_m"] = round(circuit["branch_route"]["longest_m"], 2)
+        circuits.append(circuit)
+    electrical = {"service_panel_placement": PANEL, "coordination_devices": deepcopy(DEVICES), "circuits": circuits,
+                  "branch_run_levels": runs, "branch_route_version": 1}
+    geometry = {
+        "design_run_id": str(uuid.UUID(int=4)), "floors": FLOORS, "walls": _walls("a") + _walls("b"),
+        "rooms": [{"id": "room-a", "name": "Living Room"}, {"id": "room-b", "name": "Bedroom 1"}],
+        # The first beam stands over the panel. The second only crosses above the lower run.
+        "ancillary_geometry": {"beams_v2": [_beam("B2-01", (-1, 0), (8, 0)), _beam("B2-02", (4, 0.5), (4, 4))]},
+    }
+    return SimpleNamespace(calc_results={"electrical": electrical}, spec_json={"architecture_geometry": geometry},
+                           project_name="Demo", project_code="P-1")
+
+
+def _parts(source: SimpleNamespace) -> tuple[dict[str, Any], dict[str, Any]]:
+    return source.calc_results["electrical"], source.spec_json["architecture_geometry"]
+
+
+def test_run_level_stays_over_lamps_and_under_the_slab() -> None:
+    assert ceiling_run_levels(DEVICES, PANEL, FLOORS) == {"a": 2.7, "b": 2.8}
+    high = [{**d, "mounting_height_m": 2.98} if d["id"] == "L-1" else d for d in DEVICES]
+    assert ceiling_run_levels(high, PANEL, FLOORS)["a"] == 3.0
+    # A wired storey without a lamp level keeps the earlier layout for the whole Run.
+    assert ceiling_run_levels([d for d in DEVICES if d["circuit_id"] != "C-03"], PANEL, FLOORS) == {}
+
+
+def test_takeoff_counts_shared_conduit_once_and_every_conductor(source: SimpleNamespace) -> None:
+    electrical, geometry = _parts(source)
+    lamps, sockets, upper = (c["branch_route"] for c in electrical["circuits"])
+    assert sockets["path_lengths_m"] == pytest.approx({"S-1": 11.0, "S-2": 14.0, "S-3": 15.0})
+    assert (sockets["conduit_m"], sockets["wire_m"]) == pytest.approx((23.0, 69.0))
+    assert (sockets["shared_m"], sockets["individual_m"]) == pytest.approx((8.5, 14.5))
+    assert sockets["riser"] == {"id": "ER-1", "from_z": 27000, "to_z": 60000, "conductors": 3}
+    assert sockets["boxes"] == [[40000, 0, 60000]]
+    # The feed and the switched wires share the drop to the switch: one conduit with six wires.
+    assert lamps["path_lengths_m"] == pytest.approx({"L-1": 8.3, "L-2": 11.3})
+    assert (lamps["conduit_m"], lamps["wire_m"], lamps["peak_conductors"]) == (
+        pytest.approx(11.9), pytest.approx(40.2), 6)
+    assert lamps["riser"] is None and upper["riser"]["id"] == "ER-1"
+    for route in (lamps, sockets, upper):
+        assert segment_totals(route["segments"]) == (route["conduit_m"], route["wire_m"], route["peak_conductors"])
+        assert route["shared_m"] + route["individual_m"] == pytest.approx(route["conduit_m"])
+        # A level conduit exists only on the run of a storey, never at socket height through a doorway.
+        assert {s["from"][2] for s in route["segments"] if s["from"][2] == s["to"][2]} <= {27000, 60000}
+    verify_branch_routes(electrical, geometry)
+
+
+def test_replay_rejects_another_run_level(source: SimpleNamespace) -> None:
+    electrical, geometry = _parts(source)
+    for stale in ({"a": 2.6, "b": 2.8}, {}):
+        with pytest.raises(ValueError, match="run level"):
+            verify_branch_routes({**electrical, "branch_run_levels": stale}, geometry)
+    with pytest.raises(ValueError, match="stale branch route"):
+        verify_branch_routes({k: v for k, v in electrical.items() if k != "branch_run_levels"}, geometry)
+
+
+def test_legs_reach_every_device_from_the_panel(source: SimpleNamespace) -> None:
+    electrical, _ = _parts(source)
+    sockets = electrical["circuits"][1]
+    legs = route_legs(sockets, electrical)
+    assert [(leg["from"], leg["to"]) for leg in legs[:3]] == [
+        ("LP-1", "ER-1 ล่าง"), ("ER-1 ล่าง", "ER-1 บน"), ("ER-1 บน", "JB-02-1")]
+    assert [leg["length_m"] for leg in legs[:3]] == pytest.approx([1.2, 3.3, 4.0])
+    assert {leg["to"]: leg["length_m"] for leg in legs[3:]} == pytest.approx({"S-1": 2.5, "S-2": 5.5, "S-3": 6.5})
+    assert [leg["shared"] for leg in legs] == [True] * 3 + [False] * 3
+    for circuit in electrical["circuits"]:
+        rows = route_legs(circuit, electrical)
+        assert sum(leg["length_m"] for leg in rows) == pytest.approx(circuit["branch_route"]["conduit_m"])
+        reached = {name for leg in rows for name in (leg["from"], leg["to"])}
+        assert set(circuit["branch_route"]["terminals"]) <= reached
+    axes = conduit_axes(electrical)
+    assert {row["layer"] for row in axes} == {"lighting", "power"} and axes[0]["points"][0] == [0.0, 0.0, 1.5]
+
+
+def test_broken_or_earlier_routes_are_not_drawn(source: SimpleNamespace) -> None:
+    electrical, _ = _parts(source)
+    circuit = deepcopy(electrical["circuits"][1])
+    circuit["branch_route"]["boxes"] = []
+    with pytest.raises(ValueError, match="unnamed conduit end"):
+        route_legs(circuit, electrical)
+    levels = {f["id"]: f["level_z_m"] for f in FLOORS}
+    earlier = {**circuit, "branch_route": measure_branch(
+        circuit, PANEL, [d for d in DEVICES if d["circuit_id"] == "C-02"], levels)}
+    assert "boxes" not in earlier["branch_route"] and earlier["branch_route"]["method"] == "provisional_zxy"
+    source.calc_results["electrical"] = {**electrical, "circuits": [earlier]}
+    assert routed_circuits(source.calc_results["electrical"]) == [] and route_pages(source) == []
+
+
+def test_beams_in_the_way_are_listed_not_hidden(source: SimpleNamespace) -> None:
+    electrical, geometry = _parts(source)
+    row, = beam_summary(electrical["circuits"], geometry)
+    assert (row["beam_code"], row["circuits"], row["upright"]) == ("B2-01", ["C-02", "C-03"], True)
+    assert row["bottom_m"] == pytest.approx(2.75)
+    assert any("ER-1" in text for text in route_holds(electrical["circuits"], electrical))
+
+
+@pytest.mark.parametrize("size", [landscape(A3), portrait(A3)])
+def test_sheets_name_the_same_circuits_boxes_and_totals(source: SimpleNamespace, size: tuple[float, float]) -> None:
+    pages = route_pages(source)
+    assert [(p["kind"], [c["circuit_id"] for c in p["circuits"]]) for p in pages] == [
+        ("plan", ["C-01"]), ("plan", ["C-03"]), ("plan", ["C-02"]), ("riser", ["C-01", "C-02", "C-03"])]
+    buffer = io.BytesIO()
+    c = canvas.Canvas(buffer, pagesize=size)
+    scales = []
+    for index, page in enumerate(pages, start=1):
+        scales.append(draw_route_page(c, size, source, page, audit_tag="AUDIT", is_prelim=True, sheet_no=f"E-04 ({index}/4)"))
+        c.showPage()
+    c.save()
+    assert all(scales[:3]) and scales[3] is None
+    with pymupdf.open(stream=buffer.getvalue(), filetype="pdf") as pdf:
+        texts = [page.get_text() for page in pdf]
+    assert "JB-01-1" in texts[0] and "LP-1" in texts[0]
+    assert "JB-02-1" in texts[2] and "ER-1" in texts[2]
+    for value in ("23.00", "69.00", "8.50", "14.50", "B2-01", "+2.750"):
+        assert value in texts[3], value
+
+
+def test_boq_sheet_lists_legs_outside_the_price(source: SimpleNamespace) -> None:
+    electrical, geometry = _parts(source)
+    book = Workbook()
+    electrical_route_book_sheet(book, electrical, geometry)
+    rows = list(book[SHEET_NAME].iter_rows(values_only=True))
+    legs = [r for r in rows if r[0] == "C-02" and r[12] in ("ร่วม", "เดี่ยว")]
+    assert len(legs) == 6 and sum(r[6] for r in legs) == pytest.approx(23.0)
+    assert any(r[:5] == ("JB-02-1", "C-02", 4.0, 0.0, 6.0) for r in rows)
+    assert any(r[:2] == ("C-03", "B2-01") for r in rows)
+    empty = Workbook()
+    electrical_route_book_sheet(empty, {}, {})
+    assert SHEET_NAME not in empty.sheetnames
