@@ -696,6 +696,24 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                 assert item["id"] in outside_book and item["id"] in site_plan
             assert all(site_views.count(node["id"]) == 2 for node in works["nodes"])
             assert {"ST-01", "WT-01", "PU-01", "IN-01", "OUT-01"} <= set(profiles.split())
+            # Each bathroom has a plan and four walls that show the fixtures and connections of this Run.
+            fixtures = run["input_snapshot"]["sanitary_layout"]["fixtures"]
+            wet = list(dict.fromkeys(f["room_id"] for f in sorted(fixtures, key=lambda f: f["tag"])
+                                     if f["kind"] == "water_closet"))
+            assert len(wet) == (3 if case.startswith("hip") else 2)
+            ports = {(p["fixture_id"], p["system"]): p for p in register["fixture_ports"]}
+            with _pdf(files["PIPE-LAYOUT"]) as plan:
+                printed = [" ".join(plan[i].get_text().split()) for i in range(-3 - 2 * len(wet), -3)]
+            for index, room_id in enumerate(wet):
+                room_plan, room_walls = printed[2 * index: 2 * index + 2]
+                assert "BATHROOM PLAN AND CONNECTIONS" in room_plan and "BATHROOM WALL ELEVATIONS" in room_walls
+                for fixture in (f for f in fixtures if f["room_id"] == room_id):
+                    assert fixture["tag"] in room_plan
+                    assert fixture["kind"] == "floor_drain" or fixture["tag"] in room_walls
+                    supply = ports.get((fixture["fixture_id"], "supply_cold"))
+                    assert (fixture["fixture_id"], "drainage") in ports
+                    if supply:
+                        assert f"+{supply['above_floor_mm']:.0f}" in room_walls, (case, fixture["tag"])
         with _pdf(files["PIPE-LAYOUT"]) as plan:
             for page, floor in enumerate(sorted(f["floor_number"] for f in geometry["floors"])):
                 total = sum(row["length_m"] for row in rows.values() if (row["floor"] or row["from_floor"]) == floor)

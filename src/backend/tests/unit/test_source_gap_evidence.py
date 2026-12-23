@@ -29,7 +29,7 @@ def _plane():
 
 def _route(key, kind, points, dn, fixture=None):
     return {"source_route_id": key, "route_type": kind, "material": "PVC", "diameter_mm": dn, "fixture_id": fixture,
-            "vertices": [dict(zip(("x_mm", "y_mm", "z_mm"), p, strict=True)) for p in points],
+            "floor_number": 1, "vertices": [dict(zip(("x_mm", "y_mm", "z_mm"), p, strict=True)) for p in points],
             "source_ref": {"persisted_source_ref": {"source_model_hash": "m1"}}}
 
 
@@ -50,7 +50,8 @@ def _case():
              "missing_z": 0, "length_m": lengths[r["source_route_id"]]} for r in routes]
     data = SimpleNamespace(
         design_run_id=RUN, calc_results={"sanitary": {"route_measurements": {
-            "model_hash": "m1", "rows": rows, "designed_terminal": {"x_m": 6., "y_m": 0.}}}},
+            "model_hash": "m1", "rows": rows, "designed_terminal": {"x_m": 6., "y_m": 0.}, "fixture_ports": [
+                {"fixture_id": "FX-1", "system": "drainage", "floor_number": 1, "x_m": 0., "y_m": 0., "z_m": 0.}]}}},
         spec_json={"boq_budget": {"run": RUN, "items": items}, "architecture_geometry": {
             "design_run_id": RUN, "ancillary_geometry": {"roof_planes": [deepcopy(plane)]}}})
     payload = {"lineage": {"design_run_id": RUN}, "validation": {"errors": []}, "composition": {
@@ -98,7 +99,7 @@ def test_contradictory_pipe_evidence_keeps_the_warning_and_names_the_item(damage
     data, payload = _case()
     items = data.spec_json["boq_budget"]["items"]
     register = data.calc_results["sanitary"]["route_measurements"]
-    routes, fixtures = payload["composition"]["routes"], payload["composition"]["fixtures"]
+    routes = payload["composition"]["routes"]
     if damage == "boq_quantity":
         _pipe(items, "DRAIN-01")["quantity"] = 3.202
     elif damage == "boq_missing":
@@ -124,13 +125,108 @@ def test_contradictory_pipe_evidence_keeps_the_warning_and_names_the_item(damage
     elif damage == "terminal":
         del register["designed_terminal"]
     elif damage == "fixture":
-        fixtures[0]["x_mm"] = 500.
+        register["fixture_ports"][0]["x_m"] = .5
     else:
         register["rows"][0]["length_basis"] = "schematic_riser"
     review = evidence.review_source_gaps(data, payload)
     assert evidence.ROUTE_TAKEOFF not in review.codes and evidence.FASCIA_PRICE in review.codes
     assert reason in review.withheld[evidence.ROUTE_TAKEOFF]
     assert review.withheld[evidence.ROUTE_TAKEOFF][:60] in review.narrowed[evidence.ROUTE_TAKEOFF]
+
+
+def _with_water(data, payload):
+    """Add one cold branch from a header to the same sink, 550 mm above the floor."""
+    composition, register = payload["composition"], data.calc_results["sanitary"]["route_measurements"]
+    for key, points, dn, length, fixture in (
+            ("SUPPLY-MAIN-01", [(-9000., 50., 2400.), (100., 50., 2400.)], 25., 9.1, None),
+            ("SUPPLY-01", [(100., 50., 2400.), (100., 50., 550.)], 20., 1.85, "FX-1")):
+        composition["routes"].append(_route(key, "supply_cold", points, dn, fixture) | {"material": "PPR"})
+        register["rows"].append({"segment_id": key, "system": "supply", "material": "PPR", "diameter_mm": int(dn),
+                                 "length_basis": "source_xyz_centerline", "missing_z": 0, "length_m": length})
+    register["fixture_ports"].append(
+        {"fixture_id": "FX-1", "system": "supply_cold", "floor_number": 1, "x_m": .1, "y_m": .05, "z_m": .55})
+
+
+def _joints(data, payload):
+    composition, register = payload["composition"], data.calc_results["sanitary"]["route_measurements"]
+    axes = {r["source_route_id"]: evidence._vertices(r) for r in composition["routes"]}
+    routes = {r["source_route_id"]: r for r in composition["routes"]}
+    return evidence._check_endpoints(axes, routes, composition["fixtures"], register)
+
+
+def _loose(data, payload):
+    with pytest.raises(evidence.EvidenceMismatch) as caught:
+        _joints(data, payload)
+    return str(caught.value)
+
+
+def _case_with_water():
+    """The far end of the added header has no supply, so this case always holds one loose end."""
+    data, payload = _case()
+    _with_water(data, payload)
+    return data, payload
+
+
+def test_a_port_needs_its_own_fixture_system_and_level():
+    data, payload = _case_with_water()
+    message = _loose(data, payload)
+    assert message.startswith("1 loose pipe end. SUPPLY-MAIN-01: the start meets no pipe or terminal")
+    register = data.calc_results["sanitary"]["route_measurements"]
+    drain, water = register["fixture_ports"]
+    # Same place in plan, one storey higher.
+    water["z_m"] += 3.2
+    message = _loose(data, payload)
+    assert "SUPPLY-01: the end meets no port of its fixture [floor 1, supply_cold, at (100.0, 50.0, 550.0) mm" in message
+    assert "off by (0.0, 0.0, -3200.0) mm" in message
+    # A port recorded on another floor is another port, even at the same coordinates.
+    water.update(z_m=.55, floor_number=2)
+    assert "port FX-1 on floor 2" in _loose(data, payload)
+    # The right place with the wrong system or the wrong fixture.
+    water.update(floor_number=1, system="drainage", fixture_id="FX-2")
+    message = _loose(data, payload)
+    assert "SUPPLY-01: the end meets no port" in message and "FX-1 has no recorded XYZ" in message
+    assert "FX-2: no drainage pipe reaches this port" in message
+    assert drain["z_m"] == 0.
+
+
+@pytest.mark.parametrize("gap,meets", [(0., True), (.999, True), (1., True), (1.001, False), (1.5, False)])
+@pytest.mark.parametrize("axis", ["x_m", "y_m", "z_m"])
+def test_the_joining_distance_is_one_millimetre_in_each_direction(axis, gap, meets):
+    data, payload = _case()
+    data.calc_results["sanitary"]["route_measurements"]["fixture_ports"][0][axis] = gap / 1000
+    if meets:
+        assert _joints(data, payload) == {"fixture": 1, "pipe": 2, "terminal": 1}
+    else:
+        assert "DRAIN-01: the start meets no port" in _loose(data, payload)
+
+
+@pytest.mark.parametrize("level", [None, "0", float("nan"), True])
+def test_a_port_without_a_level_is_missing_and_never_zero(level):
+    data, payload = _case()
+    # The drain starts at level zero, so a silent zero would pass.
+    data.calc_results["sanitary"]["route_measurements"]["fixture_ports"][0]["z_m"] = level
+    review = evidence.review_source_gaps(data, payload)
+    assert evidence.ROUTE_TAKEOFF not in review.codes
+    assert "FX-1 has no recorded XYZ" in review.withheld[evidence.ROUTE_TAKEOFF]
+    del data.calc_results["sanitary"]["route_measurements"]["fixture_ports"]
+    assert "FX-1 has no recorded XYZ" in evidence.review_source_gaps(data, payload).withheld[evidence.ROUTE_TAKEOFF]
+
+
+def test_every_loose_end_is_reported_once_in_any_input_order():
+    data, payload = _case_with_water()
+    register, composition = data.calc_results["sanitary"]["route_measurements"], payload["composition"]
+    register["fixture_ports"][0]["x_m"] = .25
+    register["fixture_ports"][1]["z_m"] = .60
+    del register["designed_terminal"]
+    first = _loose(data, payload)
+    assert first.startswith("4 loose pipe ends. ")
+    places = [first.index(text) for text in (
+        "DRAIN-01: the start", "STACK-OUT-01: the end", "SUPPLY-01: the end", "SUPPLY-MAIN-01: the start")]
+    assert places == sorted(places)
+    assert "off by (-250.0, 0.0, 0.0) mm" in first and "off by (0.0, 0.0, -50.0) mm" in first
+    for rows in (composition["routes"], composition["fixtures"], register["fixture_ports"], register["rows"]):
+        rows.reverse()
+    assert _loose(data, payload) == first
 
 
 _NOT_A_NUMBER = [True, None, "110.5", float("nan"), float("inf"), float("-inf")]

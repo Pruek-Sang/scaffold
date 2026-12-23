@@ -11,7 +11,7 @@ Closing a drafting gap is not a purchase quantity, a project price or an enginee
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -34,11 +34,13 @@ _SYSTEMS = {
 }
 # A stack vent may join drainage. Water supply never joins either system.
 _JOINS = {"drainage": {"drainage"}, "vent": {"vent", "drainage"}, "supply_cold": {"supply_cold"}}
+# The end of a branch that belongs at its fixture: drains start there and water arrives there.
+_PORT_ENDS = {"drainage": 0, "supply_cold": -1}
 Point3 = tuple[float, float, float]
 
 
 class EvidenceMismatch(ValueError):
-    """Evidence exists but does not agree. The message names the first difference."""
+    """Evidence exists but does not agree. The message names the difference."""
 
 
 @dataclass(frozen=True)
@@ -183,34 +185,83 @@ def _distance(p: Point3, a: Point3, b: Point3) -> float:
     return math.dist(p, [a[i] + t * axis[i] for i in range(3)])
 
 
+def _meets(distance_mm: float) -> bool:
+    """Both sides are millimetres. The extra millionth only absorbs the change from metres."""
+    return distance_mm <= JOIN_MM + 1e-6
+
+
+def _declared_ports(register: Mapping[str, Any]) -> dict[tuple[str, str], tuple[Any, Point3 | None]]:
+    """Read the connection points of this Run by fixture and system. A missing level stays missing."""
+    ports: dict[tuple[str, str], tuple[Any, Point3 | None]] = {}
+    for row in _rows(register.get("fixture_ports")):
+        key = (str(row.get("fixture_id") or ""), str(row.get("system") or ""))
+        if not all(key) or key in ports:
+            raise EvidenceMismatch(f"fixture ports: missing or duplicate identity {' '.join(key).strip() or '-'}")
+        x, y, z = _finite(row.get("x_m")), _finite(row.get("y_m")), _finite(row.get("z_m"))
+        ports[key] = (row.get("floor_number"),
+                      None if x is None or y is None or z is None else (x * 1000.0, y * 1000.0, z * 1000.0))
+    return ports
+
+
 def _check_endpoints(
     axes: Mapping[str, list[Point3]], routes: Mapping[str, Mapping[str, Any]],
     fixtures: Sequence[Mapping[str, Any]], register: Mapping[str, Any],
 ) -> dict[str, int]:
-    """Each end must meet its own fixture, a pipe it may join, or a declared terminal."""
-    places = {str(f.get("fixture_id") or f.get("id")): (float(f["x_mm"]), float(f["y_mm"])) for f in fixtures}
+    """Each end must meet the port of its own fixture, a pipe it may join, or a declared terminal.
+
+    Every loose end is collected before the check fails, in the order of the pipe IDs.
+    """
+    known = {str(f.get("fixture_id") or f.get("id")) for f in fixtures}
+    ports = _declared_ports(register)
     terminals = {}
     for key, system in (("designed_terminal", "drainage"), ("designed_vent", "vent")):
         node = _map(register.get(key))
         if node:
             terminals[system] = (float(node["x_m"]) * 1000.0, float(node["y_m"]) * 1000.0)
     counts = {"fixture": 0, "pipe": 0, "terminal": 0}
-    for key, points in axes.items():
-        system = str(routes[key]["route_type"])
-        host = places.get(str(routes[key].get("fixture_id") or ""))
-        for index, point in ((0, points[0]), (-1, points[-1])):
-            if host is not None and math.dist(host, point[:2]) <= JOIN_MM:
+    loose: list[str] = []
+    served: set[tuple[str, str]] = set()
+
+    def at(point: Iterable[float]) -> str:
+        return "(" + ", ".join(f"{value:.1f}" for value in point) + ")"
+
+    for key in sorted(axes):
+        points, route = axes[key], routes[key]
+        system, floor = str(route["route_type"]), route.get("floor_number")
+        owner = str(route.get("fixture_id") or "")
+        ends = {0: points[0], -1: points[-1]}
+        # A vent branch leaves the drain of its fixture, so only drains and water have a port of their own.
+        if owner and system in _PORT_ENDS:
+            port_floor, spot = ports.get((owner, system), (None, None))
+            index = _PORT_ENDS[system]
+            if spot is not None and _meets(math.dist(ends[-1 - index], spot)):
+                index = -1 - index  # A supplied route may be listed from the other end.
+            point = ends.pop(index)
+            served.add((owner, system))
+            if spot is not None and owner in known and port_floor == floor and _meets(math.dist(point, spot)):
                 counts["fixture"] += 1
-            elif any(other != key and routes[other]["route_type"] in _JOINS.get(system, {system})
-                     and any(_distance(point, a, b) <= JOIN_MM for a, b in zip(line, line[1:], strict=False))
-                     for other, line in axes.items()):
+            else:
+                expected = "has no recorded XYZ"
+                if spot is not None:
+                    away = at(p - q for p, q in zip(point, spot, strict=True))
+                    expected = f"on floor {port_floor} at {at(spot)} mm, off by {away} mm"
+                loose.append(f"{key}: the {'start' if index == 0 else 'end'} meets no port of its fixture "
+                             f"[floor {floor}, {system}, at {at(point)} mm; port {owner} {expected}]")
+        for index, point in ends.items():
+            if any(other != key and routes[other]["route_type"] in _JOINS.get(system, {system})
+                   and any(_meets(_distance(point, a, b)) for a, b in zip(line, line[1:], strict=False))
+                   for other, line in axes.items()):
                 counts["pipe"] += 1
             # The sanitary model already checked this offset against its roof vent node.
             elif index == -1 and (key == "VENT-ROOF-OFFSET"
-                                  or system in terminals and math.dist(terminals[system], point[:2]) <= JOIN_MM):
+                                  or system in terminals and _meets(math.dist(terminals[system], point[:2]))):
                 counts["terminal"] += 1
             else:
-                raise EvidenceMismatch(f"{key}: the {'start' if index == 0 else 'end'} meets no fixture, pipe or terminal")
+                loose.append(f"{key}: the {'start' if index == 0 else 'end'} meets no pipe or terminal "
+                             f"[floor {floor}, {system}, at {at(point)} mm]")
+    loose.extend(f"{owner}: no {system} pipe reaches this port" for owner, system in sorted(ports.keys() - served))
+    if loose:
+        raise EvidenceMismatch(f"{len(loose)} loose pipe end{'s' if len(loose) > 1 else ''}. " + "; ".join(loose))
     return counts
 
 

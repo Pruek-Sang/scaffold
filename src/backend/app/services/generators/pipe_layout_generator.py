@@ -58,6 +58,11 @@ from app.services.generators.site_works_sheet import (
     draw_site_system_views,
     draw_site_works_sheet,
 )
+from app.services.generators.wet_room_sheet import (
+    draw_wet_room_elevations,
+    draw_wet_room_plan,
+    wet_room_views,
+)
 from app.services.generators.sanitary_route_model import (
     SanitaryRouteModel,
     SanitaryRoom,
@@ -150,21 +155,31 @@ class PipeLayoutGenerator(BaseGenerator):
                 is_prelim=is_prelim,
             )
             drawing_scales.append(scales)
+        bathrooms = wet_room_views(input_data, route_model)
+        for room_index, room_view in enumerate(bathrooms):
+            first = len(floor_views) + detail_sheets + 2 * room_index + 1
+            c.showPage()
+            drawing_scales.append([draw_wet_room_plan(
+                self, c, w, h, input_data, room_view, header, is_prelim, sheet_number=first)])
+            c.showPage()
+            drawing_scales.append([draw_wet_room_elevations(
+                self, c, w, h, input_data, room_view, header, is_prelim, sheet_number=first + 1)])
+        drawn_sheets = len(floor_views) + detail_sheets + 2 * len(bathrooms)
         if site_works:
             c.showPage()
             drawing_scales.append([draw_site_works_sheet(
                 self, c, w, h, input_data, site_works, header, is_prelim,
-                sheet_number=len(floor_views) + detail_sheets + 1,
+                sheet_number=drawn_sheets + 1,
             )])
             c.showPage()
             draw_site_system_views(
                 self, c, w, h, input_data, site_works, route_model.segments, header, is_prelim,
-                sheet_number=len(floor_views) + detail_sheets + 2,
+                sheet_number=drawn_sheets + 2,
             )
             c.showPage()
             draw_site_profiles(
                 self, c, w, h, input_data, site_works, header, is_prelim,
-                sheet_number=len(floor_views) + detail_sheets + 3,
+                sheet_number=drawn_sheets + 3,
             )
 
         c.save()
@@ -200,9 +215,12 @@ class PipeLayoutGenerator(BaseGenerator):
                 "sheet_orientation": sheet_orientation,
                 "drawing_scales": drawing_scales,
                 "wet_room_count": len(wet_rooms),
-                "sheet_count": len(floor_views) + detail_sheets + (3 if site_works else 0),
+                "sheet_count": drawn_sheets + (3 if site_works else 0),
                 "overview_sheet_count": len(floor_views),
                 "detail_sheet_count": detail_sheets,
+                **({"bathroom_sheet_count": 2 * len(bathrooms), "bathroom_findings": {
+                    room_view["name"]: room_view["findings"] for room_view in bathrooms if room_view["findings"]
+                }} if bathrooms else {}),
                 "sanitary_artifact_trace": artifact_trace,
                 **({"site_works": {key: register["site_works"].get(key) for key in ("status", "missing")}}
                    if register.get("site_works") else {}),

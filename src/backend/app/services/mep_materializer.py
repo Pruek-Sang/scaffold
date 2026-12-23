@@ -943,7 +943,10 @@ async def _materialize_mep_results(
             sanitary["route_measurements"]["designed_terminal"] = {
                 "node_id": tank.node_id, "x_m": tank.x_m, "y_m": tank.y_m,
             }
+            from app.services.sanitary_route_design import declared_ports
             from app.services.sanitary_site_works import design_site_works, feed_head
+
+            sanitary["route_measurements"]["fixture_ports"] = declared_ports(route_model, scene)
 
             works = design_site_works(
                 (arch_geom.get("ancillary_geometry") or {}).get("site_boundary_vertices") or [],
