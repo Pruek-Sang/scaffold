@@ -102,3 +102,51 @@ def test_internal_invert_uses_wall_of_the_exact_pipe_and_never_substitutes_level
     found = connections.fixture_connections(source, model)
     assert connections._rows(found)[0][6] == "–" and found[0]["ports"][0]["pipe"] is None
     assert "ขาดระดับจุดต่อ" in " ".join(connections.connection_notes(found))
+
+
+@pytest.mark.parametrize("house", ["hip-left", "hip-right"])
+def test_tight_bathroom_door_notes_use_the_frozen_swing_in_both_hands(house, monkeypatch):
+    from app.services.generators.wet_room_sheet import wet_room_views
+    from tests.unit.test_wet_room_sheet import _named, _source
+
+    rooms = _named(house, wet_room_views(*_source(house, monkeypatch)))
+    tight = rooms["Bathroom 3"]
+    notes = dict(zip((row["kind"] for row in tight["fixtures"]), service_notes(tight), strict=True))
+    for kind, distance in (("shower", 1), ("floor_drain", 3)):
+        assert f"ห่างวงเปิดประตู {distance} มม." in notes[kind]
+        assert "HOLD ทวนกรอบสมมติใกล้วงเปิด" in notes[kind]
+    assert "ทับหรือแตะวงเปิดประตู" in notes["lavatory"]
+    assert not any("ทวนกรอบสมมติ" in note for note in service_notes(rooms["Bathroom 1"]))
+
+
+def test_service_box_does_not_replace_or_invent_a_door_gap_warning(monkeypatch):
+    from app.services.generators import wet_room_details as details
+
+    item = dict(fixture_id="fd", kind="floor_drain", tag="FD", shape_status="ASSUMED_BOX",
+                body_m=[.003, .4, .203, .6])
+    door = {"kind": "door", "sweep_m": [(-1., 0.), (0., 0.), (0., 1.), (-1., 1.)]}
+    box = {"access_box_m": [.75, .1, 1., .6]}
+    room = dict(clear_m=(-1., 0., 1., 1.), openings=[door], fixtures=[item], detail={"services": {"fd": box}})
+    text, = service_notes(room)
+    assert "เขตซ่อม · ห่างวงเปิดประตู 750 มม." in text
+    assert "ขอบในผังห่างวงเปิด 3 มม." in text and "ทวนกรอบสมมติ" in text
+    item["shape_status"] = "PRODUCT_SIZE_ASSUMED_LEVEL"
+    assert "ทวนกรอบสมมติ" not in service_notes(room)[0]
+    item["shape_status"] = "ASSUMED_BOX"
+    monkeypatch.setitem(details.RULE, "door_gap_mm", 3)
+    assert "ทวนกรอบสมมติ" not in service_notes(room)[0]
+    monkeypatch.setitem(details.RULE, "door_gap_mm", 20)
+    room["openings"].append({"kind": "door", "sweep_m": None})
+    assert "รอวงเปิดประตู" in service_notes(room)[0] and "ทวนกรอบสมมติ" not in service_notes(room)[0]
+    # A missing second swing prevents a clearance claim, but cannot erase
+    # a contact observed at the first door. The access box is still clear.
+    item["body_m"][0] = 0.
+    assert "HOLD ขอบในผังทับหรือแตะวงเปิดประตู" in service_notes(room)[0]
+    room["openings"] = [door]
+    item["shape_status"] = "PRODUCT_SIZE_ASSUMED_LEVEL"
+    text, = service_notes(room)
+    assert "เขตซ่อม · ห่างวงเปิดประตู 750 มม." in text
+    assert "HOLD ขอบในผังทับหรือแตะวงเปิดประตู" in text
+    item["shape_status"] = "ASSUMED_BOX"
+    box.clear()
+    assert "ทับหรือแตะวงเปิดประตู" in service_notes(room)[0] and "ทวนกรอบสมมติ" not in service_notes(room)[0]

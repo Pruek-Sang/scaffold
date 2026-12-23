@@ -457,6 +457,9 @@ def _write_coordination_routes(
         tag = _step_str(uid)
         fields = {"SourceId": uid, "FloorId": sid, "DesignRunId": scene["lineage"]["design_run_id"],
                   "SourceStatus": "PRELIMINARY", "RouteKind": kind}
+        spec_id = scene["lineage"].get("spec_id")
+        if spec_id:
+            fields["SpecId"] = str(spec_id)
         lengths: dict[str, float] = {}
         if kind != "conduit":
             fields.update(SourceModelHash=scene["sanitary"]["model_hash"], System=row["system"],
@@ -469,6 +472,11 @@ def _write_coordination_routes(
             geometry = b.add(f"IFCGEOMETRICSET((#{point}))")
             rep = b.add(f"IFCSHAPEREPRESENTATION(#{context},'Reference','GeometricSet',(#{geometry}))")
             fields["AnchorKind"] = row["kind"]
+            fields["AnchorRole"] = "REFERENCE_ONLY"
+            if row.get("level_out_m") is not None:
+                lengths["OutletElevationWCS"] = row["level_out_m"]
+            if row.get("segment_id"):
+                fields["ConnectedSegmentId"] = row["segment_id"]
             cls, tail = "IFCANNOTATION", ""
         else:
             origin = (0., 0., 0.)
@@ -481,7 +489,10 @@ def _write_coordination_routes(
             lengths["NominalDiameter"] = row["dn_mm"] / 1000
             lengths["ConduitLength" if kind == "conduit" else "SitePipeLength"] = row["length_m"]
             if kind == "conduit":
-                fields.update(CircuitId=row["circuit_id"], System=row["layer"], Conductors=str(row["conductors"]))
+                fields.update(CircuitId=row["circuit_id"], System=row["layer"], Conductors=str(row["conductors"]),
+                              ConductorBasis="PEAK_ON_LEG")
+                if "shared" in row:
+                    fields["SharedLeg"] = "YES" if row["shared"] else "NO"
                 cls, tail = "IFCCABLECARRIERSEGMENT", f",{tag},.CONDUITSEGMENT."
             else:
                 cls, tail = "IFCPIPESEGMENT", f",{tag},.NOTDEFINED."

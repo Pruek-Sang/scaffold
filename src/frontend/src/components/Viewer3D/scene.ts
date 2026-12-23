@@ -35,6 +35,7 @@ interface Route {
 }
 export interface CoordinationRoute {
   id: string;
+  design_run_id?: string;
   floor_id: string;
   points: XYZ[];
   from: string;
@@ -44,6 +45,10 @@ export interface CoordinationRoute {
 }
 export interface SiteNode {
   id: string;
+  design_run_id?: string;
+  system?: "supply" | "drain";
+  level_out_m?: number | null;
+  segment_id?: string;
   name: string;
   floor_id: string;
   x_m: number;
@@ -100,6 +105,7 @@ export interface Scene {
       layer: "lighting" | "power";
       circuit_id: string;
       conductors: number;
+      shared?: boolean;
     })[];
     site_routes?: (CoordinationRoute & { system: "supply" | "drain" })[];
     site_nodes?: SiteNode[];
@@ -110,8 +116,19 @@ export interface Scene {
 }
 function invalidRoutes(s: Scene) {
   const seen = new Set<string>();
-  const validId = (r: { id: string; floor_id: string }) => {
-    if (!r.id || seen.has(r.id) || !s.storeys.some((f) => f.id === r.floor_id))
+  const validId = (r: {
+    id: string;
+    floor_id: string;
+    design_run_id?: string;
+  }) => {
+    if (
+      typeof r.id !== "string" ||
+      !r.id.trim() ||
+      seen.has(r.id) ||
+      (r.design_run_id !== undefined &&
+        r.design_run_id !== s.lineage.design_run_id) ||
+      !s.storeys.some((f) => f.id === r.floor_id)
+    )
       return false;
     seen.add(r.id);
     return true;
@@ -119,23 +136,47 @@ function invalidRoutes(s: Scene) {
   const nodes = s.layers.site_nodes ?? [];
   if (
     nodes.some(
-      (n) => !validId(n) || ![n.x_m, n.y_m, n.level_m].every(Number.isFinite),
+      (n) =>
+        !validId(n) ||
+        ![n.x_m, n.y_m, n.level_m].every(Number.isFinite) ||
+        (n.level_out_m != null && !Number.isFinite(n.level_out_m)),
     )
   )
     return true;
-  const anchors = new Set(nodes.map((n) => n.id));
-  if (
-    s.layers.site_routes?.some(
-      (r) => !anchors.has(r.from) || !anchors.has(r.to),
+  const anchors = new Map(nodes.map((n) => [n.id, n] as const));
+  for (const route of s.layers.site_routes ?? []) {
+    if (route.system !== "supply" && route.system !== "drain") return true;
+    for (const id of [route.from, route.to]) {
+      const anchor = anchors.get(id);
+      if (
+        !anchor ||
+        (anchor.system !== undefined && anchor.system !== route.system)
+      )
+        return true;
+    }
+  }
+  for (const leg of s.layers.conduits ?? []) {
+    if (
+      typeof leg.id !== "string" ||
+      typeof leg.circuit_id !== "string" ||
+      !leg.circuit_id.trim() ||
+      !leg.id.startsWith(leg.circuit_id + ":") ||
+      (leg.layer !== "lighting" && leg.layer !== "power") ||
+      !Number.isInteger(leg.conductors) ||
+      leg.conductors <= 0 ||
+      (leg.shared !== undefined && typeof leg.shared !== "boolean")
     )
-  )
-    return true;
+      return true;
+  }
   return [...(s.layers.conduits ?? []), ...(s.layers.site_routes ?? [])].some(
     (r) => {
       if (
         !validId(r) ||
-        !r.from ||
-        !r.to ||
+        typeof r.from !== "string" ||
+        !r.from.trim() ||
+        typeof r.to !== "string" ||
+        !r.to.trim() ||
+        !Array.isArray(r.points) ||
         !Number.isFinite(r.dn_mm) ||
         r.dn_mm <= 0 ||
         !Number.isFinite(r.length_m) ||
@@ -145,7 +186,8 @@ function invalidRoutes(s: Scene) {
         return true;
       let length = 0;
       for (const [i, p] of r.points.entries()) {
-        if (p.length !== 3 || !p.every(Number.isFinite)) return true;
+        if (!Array.isArray(p) || p.length !== 3 || !p.every(Number.isFinite))
+          return true;
         if (!i) continue;
         const q = r.points[i - 1]!;
         const d = Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);

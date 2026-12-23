@@ -25,7 +25,6 @@ from app.services.generators.pdf_fonts import get_pdf_font_name
 from app.services.generators.sanitary_route_model import SanitaryRouteModel, SanitarySegment
 from app.services.generators.wet_room_details import detail_for, floor_section, number, service_for
 from app.services.generators.wet_room_sheet import (
-    _PIPES,
     JOIN_M,
     SCALES,
     SIDES,
@@ -36,6 +35,8 @@ from app.services.generators.wet_room_sheet import (
     _drawable,
     _levels,
     _on_wall,
+    _port_end,
+    _validate_port_register,
     _wall_sides,
 )
 from app.services.sanitary_fixture_bodies import body_boxes, read_layout
@@ -63,7 +64,7 @@ def _first_run(path: list[Point3]) -> tuple[float, float] | None:
         flat = math.hypot(b[0] - a[0], b[1] - a[1])
         if flat > 0.005:
             fall = a[2] - b[2]
-            return a[2], flat / fall if fall > 1e-9 else math.inf
+            return a[2], flat / fall if abs(fall) > 1e-9 else math.inf
     return None
 
 
@@ -77,6 +78,7 @@ def fixture_connections(input_data: GeneratorInput, model: SanitaryRouteModel) -
     layout = read_layout(spec.get("sanitary_layout"), str(input_data.design_run_id), sanitary)
     if not layout or not ports or not isinstance(geometry, dict):
         return []
+    _validate_port_register(layout, ports, str(input_data.design_run_id))
     rooms = {f["fixture_id"]: tuple(float(v) for v in f["source_ref"]["layout_room_m"]) for f in sanitary["fixtures"]}
     names = {room.room_id: room.room_name for room in model.rooms}
     floors = {f["floor_number"]: f for f in geometry["floors"]}
@@ -89,17 +91,17 @@ def fixture_connections(input_data: GeneratorInput, model: SanitaryRouteModel) -
         detail = detail_for(register, str(input_data.design_run_id), row["room_id"], row["floor_number"])
         service = service_for(detail, row["fixture_id"])
         own = [s for s in model.segments if s.fixture_id == row["fixture_id"] and s.elevations_m
+               and len(s.points) == len(s.elevations_m) and len(s.points) >= 2
                and all(number(z) is not None for z in s.elevations_m)]
         lines = []
         for port in (p for p in ports if p["fixture_id"] == row["fixture_id"]):
-            z = number(port.get("z_m"))
-            ends = [(math.dist((port["x_m"], port["y_m"], z), end), s) for s in own if z is not None
-                    and s.system_class in _PIPES[port["system"]]
-                    for end in (_path(s)[0], _path(s)[-1])]
-            gap, pipe = min(ends, key=lambda e: (e[0], e[1].segment_id)) if ends else (math.inf, None)
-            if gap > JOIN_M:
-                pipe = None
-            run = _first_run(_path(pipe)) if pipe and port["system"] == "drainage" else None
+            pipe, end, gap, ambiguous = _port_end(port, own)
+            run = None
+            if pipe and port["system"] == "drainage":
+                path = _path(pipe)
+                if end == -1:
+                    path.reverse()
+                run = _first_run(path)
             outside = _outside_m(pipe) if pipe else None
             under = run[0] - outside / 2 if run and outside else None
             wall = number(service.get("drain_wall_mm"))
@@ -112,6 +114,8 @@ def fixture_connections(input_data: GeneratorInput, model: SanitaryRouteModel) -
                 "diameter_mm": pipe.diameter_mm if pipe else None, "run_axis_m": run[0] if run else None,
                 "slope": run[1] if run else None,
                 "run_under_m": under, "invert_m": invert,
+                "segment_id": pipe.segment_id if pipe else None, "gap_m": gap, "ambiguous": ambiguous,
+                "outside_mm": outside * MM_PER_M if outside is not None else None,
             })
         if row["kind"] == "shower":
             # The mixer names the wall of a shower. Its zone may touch two walls.
@@ -229,7 +233,8 @@ def _captions(fixture: dict[str, Any]) -> list[str]:
     for port in fixture["ports"]:
         height = number(port.get("above_floor_mm"))
         shown = f"{height:+.0f}" if height is not None else "–"
-        lines.append(f"{SYSTEMS[port['system']]} {port['pipe'] or 'ไม่พบท่อ'} {shown}")
+        ref = port["pipe"] or ("หลายจุด" if port.get("ambiguous") else "ไม่พบท่อ")
+        lines.append(f"{SYSTEMS[port['system']]} {ref} {shown}")
     vents = sorted(p.display_id or p.segment_id for p in fixture["pipes"] if p.system_class == "vent")
     if vents:
         lines.append(f"อากาศ {' '.join(vents)}")
@@ -253,12 +258,27 @@ def connection_notes(fixtures: list[dict[str, Any]]) -> list[str]:
     if pending:
         refs = "ทุกสาขาน้ำทิ้ง" if len(pending) == len(drains) else ", ".join(pending)
         notes.append(f"HOLD ท้องท่อใน {refs} ต้องมีทั้งแนวแกน ขนาดนอก และความหนาท่อของช่วงนั้น")
+    conflicts = [
+        f"{fixture['tag']} {SYSTEMS[port['system']]}"
+        for fixture in fixtures for port in fixture["ports"]
+        if (z := number(port.get("z_m"))) is not None
+        and (height := number(port.get("above_floor_mm"))) is not None
+        and abs(z - fixture["level_m"] - height / MM_PER_M) > JOIN_M
+    ]
+    if conflicts:
+        notes.append("HOLD ระดับ Z ไม่ตรงกับความสูงจากระดับชั้น " + ", ".join(conflicts))
+    reverse = [str(p["pipe"]) for p in drains if p.get("slope") is not None and p["slope"] < 0]
+    if reverse:
+        notes.append("HOLD ระดับช่วงแรกสูงขึ้นจากฝั่งสุขภัณฑ์ " + ", ".join(reverse))
+    ambiguous = [f"{f['tag']} {SYSTEMS[p['system']]}" for f in fixtures for p in f["ports"] if p.get("ambiguous")]
+    if ambiguous:
+        notes.insert(0, "HOLD พบหลายปลายท่อที่จุดต่อ " + ", ".join(ambiguous))
     missing_levels = [f"{f['tag']} {SYSTEMS[p['system']]}" for f in fixtures for p in f["ports"]
                       if number(p.get("z_m")) is None or number(p.get("above_floor_mm")) is None]
     if missing_levels:
         notes.insert(0, "ขาดระดับจุดต่อ " + ", ".join(missing_levels))
     missing = [f"{f['tag']} {SYSTEMS[p['system']]}" for f in fixtures for p in f["ports"]
-               if p["pipe"] is None and number(p.get("z_m")) is not None]
+               if p["pipe"] is None and not p.get("ambiguous") and number(p.get("z_m")) is not None]
     if missing:
         notes.insert(0, "ไม่มีปลายท่อที่จุดต่อ: " + ", ".join(missing))
     return notes
@@ -266,12 +286,16 @@ def connection_notes(fixtures: list[dict[str, Any]]) -> list[str]:
 
 def _rows(fixtures: list[dict[str, Any]]) -> list[tuple[Any, ...]]:
     def slope(value: float | None) -> str:
-        return "–" if value is None else "ราบ" if math.isinf(value) else f"1:{value:.0f}"
+        if value is None:
+            return "–"
+        if math.isinf(value):
+            return "ราบ"
+        return "ย้อน" if value < 0 else f"1:{value:.0f}"
 
     def level(value: float | None) -> str:
         return "–" if value is None else f"{value:+.3f}"
 
-    return [(f["tag"], SYSTEMS[p["system"]], p["pipe"] or "ไม่พบ", f"{p['diameter_mm']:.0f}" if p["diameter_mm"] else "–",
+    return [(f["tag"], SYSTEMS[p["system"]], p["pipe"] or ("หลายจุด" if p.get("ambiguous") else "ไม่พบ"), f"{p['diameter_mm']:.0f}" if p["diameter_mm"] else "–",
              f"{p['x_m']:.3f}", f"{p['y_m']:.3f}", level(number(p.get("z_m"))), level(p["run_axis_m"]), level(p["run_under_m"]),
              slope(p["slope"]), {"PRODUCT": "P", "ASSUMED": "A"}.get(p.get("level_basis"), "?"))
             for f in fixtures for p in f["ports"]]

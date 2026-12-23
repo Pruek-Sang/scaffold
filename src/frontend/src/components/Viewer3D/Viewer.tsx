@@ -37,6 +37,7 @@ import {
   filterSectionHits,
   type Scene,
   type WallMode,
+  type XYZ,
 } from "./scene";
 import "./viewer.css";
 
@@ -272,6 +273,82 @@ const hotNames: Record<string, string> = {
   central: "ถังรวม",
 };
 
+type ViewerRoute =
+  | NonNullable<Scene["layers"]["conduits"]>[number]
+  | NonNullable<Scene["layers"]["site_routes"]>[number];
+
+function RouteBreakdown({ s, route }: { s: Scene; route: ViewerRoute }) {
+  const floor = s.storeys.find((f) => f.id === route.floor_id);
+  let horizontal = 0;
+  let vertical = 0;
+  for (let i = 1; i < route.points.length; i++) {
+    const [x, y, z] = route.points[i]!;
+    const prev = route.points[i - 1]!;
+    horizontal += Math.hypot(x - prev[0], y - prev[1]);
+    vertical += Math.abs(z - prev[2]);
+  }
+  const split = (
+    <div>
+      ชั้นอ้างอิง {floor?.floor_number} · แนวฉายราบ {horizontal.toFixed(3)} ม.
+      {" · "}ขึ้นลงรวม {vertical.toFixed(3)} ม.
+    </div>
+  );
+  if ("circuit_id" in route) {
+    const legs = (s.layers.conduits ?? []).filter(
+      (leg) => leg.circuit_id === route.circuit_id,
+    );
+    const total = legs.reduce((sum, leg) => sum + leg.length_m, 0);
+    const peak = Math.max(...legs.map((leg) => leg.conductors));
+    return (
+      <div className="bim-route-review">
+        <strong>
+          {route.circuit_id} · ท่อรวม {total.toFixed(3)} ม. ({legs.length} ช่วง)
+        </strong>
+        {split}
+        <div>
+          ตัวนำสูงสุดในช่วงนี้ {route.conductors} เส้น
+          {route.shared === true && " · ช่วงร่วม"}
+        </div>
+        <div>
+          สูงสุดในวงจร {peak} เส้น ·{" "}
+          {legs
+            .filter((leg) => leg.conductors === peak)
+            .map((leg) => leg.id)
+            .join(", ")}
+        </div>
+        <small>ความยาวตามแกนท่อก่อนเผื่อ แยกจากยอดสายไฟใน BOQ</small>
+      </div>
+    );
+  }
+  function anchorOffset(id: string, point: XYZ, outlet: boolean) {
+    const node = s.layers.site_nodes?.find((n) => n.id === id);
+    if (!node) return null;
+    const level = outlet ? (node.level_out_m ?? node.level_m) : node.level_m;
+    const xy = Math.hypot(point[0] - node.x_m, point[1] - node.y_m);
+    const dz = point[2] - level;
+    return (
+      <div>
+        {id} · ห่างในผัง {(xy * 1000).toFixed(1)} มม. · ΔZ{" "}
+        {(dz * 1000).toFixed(1)} มม.
+        {outlet && node.level_out_m != null && " (เทียบระดับออก)"}
+        {node.segment_id && " · " + node.segment_id}
+      </div>
+    );
+  }
+  return (
+    <div className="bim-route-review">
+      <strong>ปลายท่อเทียบจุดอ้างอิง</strong>
+      {split}
+      {anchorOffset(route.from, route.points[0]!, true)}
+      {anchorOffset(route.to, route.points.at(-1)!, false)}
+      <small>
+        ΔZ = ระดับปลายท่อ − ระดับอ้างอิง
+        ระยะจากจุดกลางถังยังใช้ยืนยันการต่อท่อไม่ได้
+      </small>
+    </div>
+  );
+}
+
 function Plan({ s, id }: { s: Scene; id: string }) {
   const paths = s.layers.xy.filter((r) => r.floor_id === id);
   const fixtures = s.layers.fixtures.filter((f) => f.floor_id === id);
@@ -453,6 +530,8 @@ export default function Viewer({
     const box = houseFrame.clone();
     for (const r of s.layers.site_routes ?? [])
       for (const p of r.points) box.expandByPoint(new THREE.Vector3(...p));
+    for (const node of s.layers.site_nodes ?? [])
+      box.expandByPoint(new THREE.Vector3(node.x_m, node.y_m, node.level_m));
     return box;
   }, [houseFrame, layers.site, s]);
   const routeList = useMemo(
@@ -662,7 +741,7 @@ export default function Viewer({
                   "ขนาดระบุ " + selectedRoute.dn_mm + " มม.",
                   selectedRoute.length_m.toFixed(3) + " ม.",
                   "conductors" in selectedRoute
-                    ? selectedRoute.conductors + " ตัวนำ"
+                    ? "สูงสุดในช่วง " + selectedRoute.conductors + " ตัวนำ"
                     : "รอตรวจ",
                 ].join(" · ")
               : selectedNode
@@ -880,6 +959,7 @@ export default function Viewer({
                     .join(", ")}
                 </div>
               )}
+              {selectedRoute && <RouteBreakdown s={s} route={selectedRoute} />}
               <div>
                 แนวร่างและจุดอ้างอิง ขนาดระบุใช้แสดงผล ยังไม่ยืนยันระยะหลบ
               </div>

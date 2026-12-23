@@ -15,6 +15,7 @@ from reportlab.lib.units import mm
 from reportlab.lib.utils import simpleSplit
 from reportlab.pdfgen import canvas as pdf_canvas
 
+from app.services.calculators.pipe_dimensions import SIZES
 from app.services.generators.base import GeneratorInput
 from app.services.generators.drawing_conventions import MM_PER_M
 from app.services.generators.pdf_design_system import (
@@ -28,7 +29,7 @@ from app.services.generators.pdf_design_system import (
     short_audit_ref,
 )
 from app.services.generators.pdf_fonts import get_pdf_font_name
-from app.services.generators.sanitary_route_model import SanitaryRouteModel
+from app.services.generators.sanitary_route_model import SanitaryRouteModel, SanitarySegment
 from app.services.generators.site_works_sheet import _Labels
 from app.services.generators.wet_room_details import detail_for, drain_fall, floor_notes, number, service_notes
 from app.services.sanitary_fixture_bodies import body_boxes, read_layout
@@ -142,6 +143,56 @@ def _ceiling_line(finish: Any, clear: Rect, side: str) -> list[tuple[float, floa
     return parts
 
 
+def _validate_port_register(
+    layout: list[dict[str, Any]], ports: list[dict[str, Any]], run_id: str,
+) -> None:
+    """Keep both drawings on one fixture register. Never infer a port from its printed tag."""
+    fixtures = {row["fixture_id"]: row for row in layout}
+    if len(fixtures) != len(layout):
+        raise ValueError("Repeated fixture in the frozen layout")
+    seen: set[tuple[str, str]] = set()
+    for port in ports:
+        fixture_id, system = port["fixture_id"], port["system"]
+        fixture = fixtures.get(fixture_id)
+        if fixture is None or system not in _PIPES or (fixture_id, system) in seen:
+            raise ValueError(f"Unresolved or repeated fixture port {fixture_id} {system}")
+        seen.add((fixture_id, system))
+        if (port.get("design_run_id", run_id) != run_id
+                or port.get("floor_number", fixture["floor_number"]) != fixture["floor_number"]
+                or port.get("tag") != fixture["tag"]):
+            raise ValueError(f"Fixture port does not match its Run, floor or tag: {fixture_id} {system}")
+        if any(number(port.get(field)) is None for field in ("x_m", "y_m")):
+            raise ValueError(f"Invalid fixture port XY: {fixture_id} {system}")
+
+
+def _port_end(
+    port: dict[str, Any], segments: list[SanitarySegment],
+) -> tuple[SanitarySegment | None, int, float | None, bool]:
+    """Match a complete XYZ trace to one port. Never break a tie using display order."""
+    z = number(port.get("z_m"))
+    if z is None:
+        return None, 0, None, False
+    spot = (port["x_m"], port["y_m"], z)
+    candidates: list[tuple[float, SanitarySegment, int]] = []
+    for segment in segments:
+        if segment.fixture_id != port["fixture_id"] or segment.system_class not in _PIPES[port["system"]]:
+            continue
+        levels = segment.elevations_m
+        if (not levels or len(segment.points) < 2 or len(levels) != len(segment.points)
+                or any(number(level) is None for level in levels)):
+            continue
+        for index in (0, -1):
+            elevation = levels[index]
+            if elevation is not None:
+                distance = math.dist(spot, (*segment.points[index], elevation))
+                candidates.append((distance, segment, index))
+    if not candidates:
+        return None, 0, None, False
+    gap, pipe, end = min(candidates, key=lambda candidate: candidate[0])
+    ambiguous = sum(distance <= JOIN_M for distance, _, _ in candidates) > 1
+    return (None if ambiguous or gap > JOIN_M else pipe), end, gap, ambiguous
+
+
 def _ports(room: dict[str, Any], register: dict[str, Any], model: SanitaryRouteModel) -> list[dict[str, Any]]:
     """Join each declared connection point to the end of its own pipe."""
     tags = {row["fixture_id"]: row for row in room["fixtures"]}
@@ -151,15 +202,8 @@ def _ports(room: dict[str, Any], register: dict[str, Any], model: SanitaryRouteM
         if fixture is None:
             continue
         spot = (port["x_m"], port["y_m"])
-        z = number(port.get("z_m"))
-        ends = [
-            (math.dist((*spot, z), (*segment.points[i], elevation)), segment)
-            for segment in model.segments
-            if segment.fixture_id == port["fixture_id"] and segment.system_class in _PIPES[port["system"]]
-            and segment.elevations_m and z is not None
-            for i in (0, -1) if (elevation := segment.elevations_m[i]) is not None]
-        nearest = min(ends, key=lambda e: (e[0], e[1].segment_id)) if ends else None
-        gap, pipe = nearest if nearest else (None, None)
+        pipe, _, gap, ambiguous = _port_end(port, model.segments)
+        size = SIZES.get((pipe.material, pipe.diameter_mm)) if pipe else None
         hung = {side: _on_wall(room["clear_m"], side, spot[0], spot[1]) for side in SIDES}
         near = min(SIDES, key=lambda s: round(hung[s][1], 3))
         if fixture["kind"] in ("water_closet", "lavatory"):
@@ -169,7 +213,8 @@ def _ports(room: dict[str, Any], register: dict[str, Any], model: SanitaryRouteM
             "left_m": hung["A"][0], "back_m": hung["A"][1],
             "pipe": pipe.display_id or pipe.segment_id if pipe else None,
             "diameter_mm": pipe.diameter_mm if pipe else None, "gap_m": gap,
-            "joined": gap is not None and gap <= JOIN_M,
+            "joined": pipe is not None, "ambiguous": ambiguous,
+            "outside_mm": size.outside_mm if size else None,
         })
     return rows
 
@@ -196,7 +241,11 @@ def _findings(room: dict[str, Any]) -> list[str]:
         if number(port.get("above_floor_mm")) is None or number(port.get("z_m")) is None:
             found.append(f"{port['tag']} {SYSTEMS[port['system']]} ขาดระดับจุดต่อ")
             continue
-        if not port["joined"]:
+        if abs(port["z_m"] - room["level_m"] - port["above_floor_mm"] / MM_PER_M) > JOIN_M:
+            found.append(f"{port['tag']} {SYSTEMS[port['system']]} HOLD ระดับ Z ไม่ตรงกับความสูงจากระดับชั้น")
+        if port.get("ambiguous"):
+            found.append(f"{port['tag']} {SYSTEMS[port['system']]} HOLD พบหลายปลายท่อที่จุดต่อ")
+        elif not port["joined"]:
             found.append(f"{port['tag']} {SYSTEMS[port['system']]} ไม่มีปลายท่อที่จุดต่อ")
         for opening in room["openings"]:
             if (opening["side"] == port["side"] and port["out_m"] <= 0.06
@@ -215,6 +264,7 @@ def wet_room_views(input_data: GeneratorInput, model: SanitaryRouteModel) -> lis
     geometry = spec.get("architecture_geometry")
     if not layout or not register.get("fixture_ports") or not isinstance(geometry, dict):
         return []
+    _validate_port_register(layout, register["fixture_ports"], str(input_data.design_run_id))
     finished = {f["fixture_id"]: (f.get("source_ref") or {}).get("layout_room_m") for f in sanitary["fixtures"]}
     floors = {f["floor_number"]: f for f in geometry["floors"]}
     names = {room.room_id: room.room_name for room in model.rooms}
@@ -503,7 +553,8 @@ def _tables(c: pdf_canvas.Canvas, room: dict[str, Any], typo: Any, x: float, top
     top = draw_go_eng_panel_table(
         c, x, top, width, section_title="จุดต่อท่อ (มม. จากระดับชั้นและผิวผนังสำเร็จ)",
         headers=("สุขภัณฑ์", "ระบบ", "ท่อ", "DN", "สูง", "จากซ้าย", "จากหลัง", "ที่มาระดับ"),
-        rows=[(p["tag"], SYSTEMS[p["system"]], (p["pipe"] if p["joined"] else None) or "ไม่พบ", p["diameter_mm"] or "–",
+        rows=[(p["tag"], SYSTEMS[p["system"]], p["pipe"] or ("หลายจุด" if p.get("ambiguous") else "ไม่พบ"),
+               p["diameter_mm"] or "–",
                f"{height:.0f}" if (height := number(p.get("above_floor_mm"))) is not None else "–",
                cell(p["left_m"]), cell(p["back_m"]),
                {"PRODUCT": "ผลิตภัณฑ์", "ASSUMED": "สมมติ"}.get(p.get("level_basis"), "รอที่มา"))
@@ -602,10 +653,16 @@ def section_notes(room: dict[str, Any]) -> list[str]:
         body = next(r["body_m"] for r in room["fixtures"] if r["fixture_id"] == port["fixture_id"])
         rear = min(_on_wall(room["clear_m"], port["side"], *p)[1] for p in (body[:2], body[2:]))
         gap = (rear - port["out_m"]) * MM_PER_M
+        outside = number(port.get("outside_mm"))
+        if outside is not None and outside > 0:
+            # Projection only. A port has no fitting envelope or confirmed installation depth.
+            edge = gap - outside / 2
+            review = (f"OD {outside:g} มม. · ระยะผิวนอกถึงขอบหลังในผัง {edge:+.1f} มม. "
+                      "(- ล้ำ) · HOLD ทวนแนวฝังและข้อต่อ")
+        else:
+            review = (f"แกนล้ำขอบหลังในผัง {abs(gap):.0f} มม. " if gap < -.5 else "") + "รอขนาดนอกและข้อต่อ"
         notes.append(f"{port['tag']} แกนน้ำดีห่างผิวผนัง {port['side']} {port['out_m'] * MM_PER_M:.0f} มม. "
-                     f"· ขอบหลังอ่าง {rear * MM_PER_M:.0f} มม. · "
-                     + (f"แกนล้ำขอบหลังในผัง {abs(gap):.0f} มม. ทวนแนวฝังและข้อต่อ" if gap < -.5
-                        else "ทวนระยะผิวนอกท่อและข้อต่อ"))
+                     f"· ขอบหลังอ่าง {rear * MM_PER_M:.0f} มม. · {review}")
     return notes
 
 

@@ -1446,7 +1446,7 @@ def _verify_civil_v2_column_and_beam_outlines(
                 if valid and ref.dxftype() == "INSERT":
                     valid = (ref.mcount == 1 and not _annotation_ink_hidden(document, ref)
                              and not _annotation_ink_hidden(document, entity))
-                if valid:
+                if valid and entity is not None:
                     xy = [(float(p.x), float(p.y)) for p in entity.vertices_in_wcs()]
                     if collection == "columns":
                         cx, cy = float(row["x_mm"]), float(row["y_mm"])

@@ -112,7 +112,8 @@ def service_notes(room: dict[str, Any]) -> list[str]:
         record = service_for(room["detail"], fixture["fixture_id"])
         bounds = record.get("access_box_m")
         label = fixture["tag"]
-        if isinstance(bounds, list) and _bounds(bounds):
+        has_access_box = isinstance(bounds, list) and _bounds(bounds)
+        if has_access_box:
             area = box(*bounds)
             label += " เขตซ่อม"
         elif fixture["kind"] in ("water_closet", "lavatory"):
@@ -131,6 +132,23 @@ def service_notes(room: dict[str, Any]) -> list[str]:
             label += f" · ห่างวงเปิดประตู {gap * 1000:.0f} มม."
         else:
             label += " · รอวงเปิดประตู"
+        # The solver applies door_gap_mm to the WC and basin bodies only.
+        # Use that draft distance as a comparison, never as a clearance
+        # verdict for a symbolic drain or shower. A service box measures a
+        # different area and cannot establish the distance to the drawn edge.
+        if swings and fixture["kind"] in ("shower", "floor_drain"):
+            edge_gap = gap
+            if has_access_box:
+                body = box(*fixture["body_m"])
+                edge_gap = min(body.distance(sweep) for sweep in swings)
+                if edge_gap <= .0005:
+                    label += " · HOLD ขอบในผังทับหรือแตะวงเปิดประตู"
+            if known and fixture.get("shape_status") == "ASSUMED_BOX":
+                reference = float(RULE["door_gap_mm"])
+                if .0005 < edge_gap < reference / 1000:
+                    if has_access_box:
+                        label += f" · ขอบในผังห่างวงเปิด {edge_gap * 1000:.0f} มม."
+                    label += f" · HOLD ทวนกรอบสมมติใกล้วงเปิด (เทียบระยะร่างโถ/อ่าง {reference:g} มม.)"
         if not clear.buffer(.001).covers(area):
             label += " · ล้ำผนัง"
         for key, name in (("trap_xy_m", "ดักกลิ่น"), ("cleanout_xy_m", "จุดล้าง")):
