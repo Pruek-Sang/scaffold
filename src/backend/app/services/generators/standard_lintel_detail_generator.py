@@ -9,8 +9,10 @@ from reportlab.lib.pagesizes import A3, landscape
 from reportlab.lib.units import mm
 from reportlab.pdfgen import canvas as pdf_canvas
 
+from app.services.calculators.opening_detail import opening_details
 from app.services.generators.base import BaseGenerator, GeneratorInput, GeneratorResult
 from app.services.generators.drawing_conventions import CONVENTION_VERSION, build_audit_tag
+from app.services.generators.opening_detail_sheets import draw_lintel_sheets
 from app.services.generators.pdf_archival import finalize_archival_pdf
 from app.services.generators.pdf_design_system import (
     ACCENT_NAVY,
@@ -61,6 +63,9 @@ class StandardLintelDetailGenerator(BaseGenerator):
         c.setSubject(f"{CONVENTION_VERSION} {audit_tag}")
         reg = get_pdf_font_name(bold=False)
         bold = get_pdf_font_name(bold=True)
+        # A frozen Run also gets the lintel of each opening. An input without floors keeps the standard sheet only.
+        geometry = (input_data.spec_json or {}).get("architecture_geometry") or {}
+        openings = opening_details(geometry) if input_data.dxf_composition is not None and geometry.get("floors") else []
 
         plan, panel, typo = draw_go_eng_hybrid_sheet_chrome(
             c,
@@ -71,7 +76,7 @@ class StandardLintelDetailGenerator(BaseGenerator):
             drawing_title_th="เสาเอ็นและทับหลังผนังก่ออิฐ",
             drawing_title_en="STIFFENER & LINTEL DETAILS",
             scale_text="SEE DETAIL",
-            sheet_no="A-24",
+            sheet_no="A-24/1" if openings else "A-24",
             sheet_tag="A3L",
             short_ref=short_audit_ref(audit_tag),
             status_text="PRELIMINARY STANDARD DETAIL",
@@ -129,12 +134,15 @@ class StandardLintelDetailGenerator(BaseGenerator):
                 "2. ช่องเปิดประตู/หน้าต่าง ต้องมีเสาเอ็นขนาบ และทับหลังบน–ล่าง",
                 "3. เสียบเหล็กหนวดกุ้ง RB6 ลึก 75 มม. เข้าเสา ค.ส.ล. ทุก 40 ซม.",
                 "4. ขอบบนผนังเว้นร่อง 20–50 มม. อุดโฟมยืดหยุ่น (Preliminary)",
-                "5. RB9 งอฉาก 4 มุมแสดงตำแหน่งตามแบบเบื้องต้น รอวิศวกรยืนยันระยะและการยึด",
+                "5. RB9 งอฉากมุมช่อง (หน้าต่าง 4 ประตู 2) แสดงตำแหน่งตามแบบเบื้องต้น รอวิศวกรยืนยันระยะและการยึด",
             ],
             typo=typo,
             min_y=sy + 4 * mm,
         )
 
+        lintel_pages = draw_lintel_sheets(
+            c, page_size, audit_tag, openings, project_name=input_data.project_name, project_code=input_data.project_code,
+            first_page=2)
         c.save()
         content = finalize_archival_pdf(buf.getvalue())
         return GeneratorResult(
@@ -148,7 +156,8 @@ class StandardLintelDetailGenerator(BaseGenerator):
                 "convention_version": CONVENTION_VERSION,
                 "sheet_size": "A3",
                 "sheet_orientation": "landscape",
-                "sheet_count": 1,
+                "sheet_count": 1 + len(lintel_pages),
+                **({"opening_lintels": lintel_pages} if lintel_pages else {}),
                 "source_status": "preliminary",
                 "source_data_contract": {
                     "document_code": self.document_code(),
@@ -256,14 +265,14 @@ class StandardLintelDetailGenerator(BaseGenerator):
         c.setLineWidth(1.1)
         c.rect(op_x, op_y, op_w, op_h, fill=1, stroke=1)
 
-        # The two elevations are schematic. The four marks locate the
+        # The two elevations are schematic. The marks locate the
         # preliminary corner bars without implying bend or anchorage lengths.
         c.setStrokeColor(ACCENT_NAVY)
         c.setLineWidth(1.25)
         corner_offset = 1.2 * mm
         symbol_leg = 2.4 * mm
         for corner_x, outward_x in ((op_x, -1), (op_x + op_w, 1)):
-            for corner_y, outward_y in ((op_y, -1), (op_y + op_h, 1)):
+            for corner_y, outward_y in ((op_y, -1), (op_y + op_h, 1))[0 if is_window else 1:]:
                 bend_x = corner_x + outward_x * corner_offset
                 bend_y = corner_y + outward_y * corner_offset
                 mark = c.beginPath()
@@ -280,7 +289,8 @@ class StandardLintelDetailGenerator(BaseGenerator):
         c.drawCentredString(op_x + op_w / 2.0, op_y + op_h / 2.0 - 4.2 * mm, "(WINDOW OPENING)" if is_window else "(DOOR OPENING)")
         c.setFillColor(ACCENT_NAVY)
         c.setFont(bold, 8.6)
-        c.drawCentredString(op_x + op_w / 2.0, op_y + op_h / 2.0 - 9.3 * mm, "RB9 งอฉาก 4 มุม")
+        corners = "RB9 งอฉาก 4 มุม" if is_window else "RB9 งอฉาก 2 มุมบน"
+        c.drawCentredString(op_x + op_w / 2.0, op_y + op_h / 2.0 - 9.3 * mm, corners)
 
         # Crisp Thai engineering callouts
         c.setFont(bold, 7.6)

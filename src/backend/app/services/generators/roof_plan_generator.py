@@ -73,7 +73,8 @@ from reportlab.lib.units import mm
 from reportlab.pdfbase.pdfmetrics import stringWidth
 from reportlab.pdfgen import canvas as pdf_canvas
 from shapely import get_parts, union_all
-from shapely.geometry import LineString, Polygon, box
+from shapely.geometry import LineString, MultiPolygon, Polygon, box
+from shapely.ops import unary_union
 
 logger = logging.getLogger("scaffold.generators.roof_plan_pdf")
 
@@ -188,6 +189,35 @@ def _draw_overview_references(
 
 def _font(bold: bool = False) -> str:
     return get_pdf_font_name(bold=bold)
+
+
+def _open_to_sky(zones: Sequence[dict[str, Any]], solved: dict[str, Any]) -> list[MultiPolygon]:
+    """Coverage of every storey that the solved roof outline leaves without a roof."""
+    roof = Polygon([point[:2] for point in solved["boundary_mm"]])
+    rows = []
+    for zone in zones:
+        whole = unary_union([Polygon(region["exterior_mm"], region["holes_mm"]) for region in zone["regions"]])
+        rest = whole.difference(roof)
+        # Drop slivers that only come from rounded levels and corners.
+        rows.append(MultiPolygon([p for p in getattr(rest, "geoms", [rest]) if p.geom_type == "Polygon" and p.area >= 1e4]))
+    return rows
+
+
+def _hatch_open_area(c: pdf_canvas.Canvas, area: Any, on_paper: Callable[[Sequence[float]], tuple[float, float]]) -> None:
+    """Diagonal lines every 400 mm. The coverage outline below keeps its own line weight."""
+    if area.is_empty:
+        return
+    x0, y0, x1, y1 = area.bounds
+    c.saveState()
+    c.setStrokeColorRGB(.70, .30, .16)
+    c.setLineWidth(0.13 * mm)
+    for index in range(1, math.ceil((x1 - x0 + y1 - y0) / 400)):
+        start = x0 + index * 400
+        cut = LineString([(start, y0), (start - (y1 - y0), y1)]).intersection(area)
+        for part in getattr(cut, "geoms", [cut]):
+            if part.geom_type == "LineString" and part.length > 0:
+                c.line(*on_paper(part.coords[0]), *on_paper(part.coords[-1]))
+    c.restoreState()
 
 
 class RoofPlanGenerator(BaseGenerator):
@@ -312,6 +342,7 @@ class RoofPlanGenerator(BaseGenerator):
                     "coverage_sha256": coverage["coverage_sha256"],
                     "scope": coverage["scope"],
                     "floor_ids": [zone["floor_id"] for zone in coverage["zones"]],
+                    "open_to_sky_m2": [round(part.area / 1e6, 3) for part in _open_to_sky(coverage["zones"], solved)],
                     "page": c.getPageNumber(), "scale": scale,
                 })
             if coverage_sheets:
@@ -345,6 +376,11 @@ class RoofPlanGenerator(BaseGenerator):
                     )
             if sheets:
                 source_data_contract["roof_review"] = sheets
+            from app.services.generators.roof_support_sheets import draw_roof_support_sheets
+
+            supports = draw_roof_support_sheets(c, page_size, audit_tag, input_data)
+            if supports is not None:
+                source_data_contract["roof_supports"] = supports
         page_count = c.getPageNumber()
         c.save()
         buf.seek(0)
@@ -606,6 +642,7 @@ class RoofPlanGenerator(BaseGenerator):
             return origin_x + point[0] / scale * mm, origin_y + point[1] / scale * mm
 
         colors = ((.82,.88,.91), (.94,.86,.72), (.85,.91,.80), (.91,.84,.89))
+        uncovered = _open_to_sky(zones, solved)
         c.setStrokeColorRGB(.19, .22, .25)
         c.setLineWidth(.25*mm)
         for index, zone in enumerate(zones):
@@ -618,6 +655,8 @@ class RoofPlanGenerator(BaseGenerator):
                         path.lineTo(*point_on_paper(point))
                     path.close()
                 c.drawPath(path, stroke=1, fill=1, fillMode=0)
+                _hatch_open_area(c, uncovered[index].intersection(Polygon(region["exterior_mm"], region["holes_mm"])),
+                                 point_on_paper)
                 c.saveState()
                 c.clipPath(path, stroke=0, fill=0, fillMode=0)
                 c.setStrokeGray(0.48)
@@ -695,6 +734,8 @@ class RoofPlanGenerator(BaseGenerator):
             count = len(zone["regions"])
             c.drawString(panel_x + 9 * mm, y - 6 * mm,
                          f"{zone['area_m2']:.3f} m2  /  {count} {'region' if count == 1 else 'regions'}")
+            if uncovered[index].area > 0:
+                c.drawString(panel_x + 9 * mm, y - 12 * mm, f"HATCHED: OPEN TO SKY {uncovered[index].area / 1e6:.3f} m2")
         c.setStrokeColorRGB(.19, .22, .25)
         bar_y = bottom + 11 * mm
         c.line(left, bar_y, left + 5000 / scale * mm, bar_y)

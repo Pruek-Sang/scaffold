@@ -1,0 +1,156 @@
+"""Numbers, hands, swing room and lintels of the openings on A-3, A-11 and A-24 (BIM124 B11A)."""
+from __future__ import annotations
+
+import io
+from typing import Any
+
+import pymupdf
+import pytest
+from reportlab.lib.pagesizes import A3, landscape
+from reportlab.pdfgen import canvas as pdf_canvas
+
+from app.services.calculators.opening_detail import opening_details
+from app.services.generators.opening_detail_sheets import draw_lintel_sheets, draw_opening_plans, lintel_text, plan_notes
+from app.services.opening_register import door_hand, opening_numbers
+
+FACE = {"frame_face_mm": 50.0, "sash_face_mm": 30.0, "glazed": False}
+SECTION = {"frame_depth_mm": 100.0, "sash_depth_mm": 60.0, "infill_depth_mm": 35.0, "center_offset_mm": 10.0}
+
+
+def _wall(key: str, a: tuple[float, float], b: tuple[float, float]) -> dict[str, Any]:
+    return {"id": key, "floor_id": "f1", "start_x_m": a[0], "start_y_m": a[1], "end_x_m": b[0], "end_y_m": b[1],
+            "thickness_m": 0.15, "height_m": 3.05}
+
+
+def _opening(key: str, wall: str, kind: str, at: float, width: float, height: float, sill: float = 0.0,
+             **extra: Any) -> dict[str, Any]:
+    return {"id": key, "floor_id": "f1", "wall_segment_id": wall, "opening_type": kind, "opening_subtype": "single_swing",
+            "position_along_wall_m": at, "width_m": width, "height_m": height, "sill_height_m": sill, "room_id": "bed",
+            "connects_to_room_id": None, "swing_side": None, "swing_direction": None,
+            "properties": {"assembly_profile": FACE, "section_assembly_profile": SECTION}, **extra}
+
+
+def _house(hall_depth: float = 1.2) -> dict[str, Any]:
+    """A 4 x 3 m bedroom with a hall above it. Each room draws its own copy of the shared wall."""
+    top = 3 + hall_depth
+    rings = {"bed": [(0, 0), (4, 0), (4, 3), (0, 3)], "hall": [(0, 3), (4, 3), (4, top), (0, top)]}
+    walls = [_wall(f"{room}-{i}", ring[i], ring[(i + 1) % 4]) for room, ring in rings.items() for i in range(4)]
+    return {
+        "floors": [{"id": "f1", "floor_number": 1, "level_z_m": 0.0}, {"id": "f2", "floor_number": 2, "level_z_m": 3.2}],
+        "rooms": [{"id": "bed", "name": "Bedroom", "room_type": "bedroom"},
+                  {"id": "hall", "name": "Hall", "room_type": "hallway"}],
+        "boundaries": [{"room_id": room, "vertex_order": i, "x_m": x, "y_m": y}
+                       for room, ring in rings.items() for i, (x, y) in enumerate(ring)],
+        "walls": walls,
+        "openings": [
+            _opening("door", "hall-0", "door", 1.0, 0.9, 2.0, room_id="hall", connects_to_room_id="bed", swing_side="left",
+                     swing_direction="inward"),
+            _opening("window", "bed-0", "window", 0.3, 1.2, 1.2, 0.9, opening_subtype="sliding"),
+            _opening("low", "bed-0", "window", 1.7, 1.8, 2.0, 0.1, opening_subtype="sliding")],
+        "ancillary_geometry": {
+            "columns_v2": [{"id": "c", "floor_number": 1, "x_m": 0.0, "y_m": 0.0, "section_width_m": 0.2,
+                            "section_depth_m": 0.2}],
+            "beams_v2": [{"id": "b", "beam_code": "B2-01", "floor_number": 2, "start_x_m": 0.0, "start_y_m": 0.0, "end_x_m": 4.0,
+                          "end_y_m": 0.0, "width_m": 0.2, "depth_m": 0.4, "top_z_m": 3.2}]}}
+
+
+def _rows(geometry: dict[str, Any], **kwargs: Any) -> dict[str, dict[str, Any]]:
+    return {r["id"]: r for r in opening_details(geometry, **kwargs)}
+
+
+def test_numbers_follow_the_plan_and_differ_from_type_marks() -> None:
+    numbers = opening_numbers({
+        "c": ("door", 1, 0.0, 0.0), "a": ("door", 1, 0.0, 900.0), "b": ("door", 1, 500.0, 900.0),
+        "up": ("door", 2, 0.0, 0.0), "w": ("window", 1, 0.0, 0.0), "gap": ("opening", 1, 0.0, 0.0)})
+    assert numbers == {"a": "D101", "b": "D102", "c": "D103", "up": "D201", "w": "W101", "gap": "O101"}
+
+
+@pytest.mark.parametrize(("side", "direction", "hand"), [
+    ("left", "inward", "right"), ("right", "inward", "left"), ("left", "outward", "left"), ("right", "outward", "right")])
+def test_hand_is_read_from_the_side_the_leaf_opens_to(side: str, direction: str, hand: str) -> None:
+    geometry = _house()
+    geometry["openings"][0].update(swing_side=side, swing_direction=direction)
+    swing = _rows(geometry)["door"]["swing"]
+    assert swing["hand"] == door_hand(side, direction) == hand
+    assert swing["into"] == ("Hall" if direction == "inward" else "Bedroom")
+    # A viewer who faces the wall from the opening side has the hinge on that hand.
+    (hx, hy), (nx, ny) = swing["hinge_mm"], swing["normal"]
+    centre = (1450.0, 3000.0)
+    right = (hx - centre[0]) * -ny + (hy - centre[1]) * nx
+    assert (right > 0) == (hand == "right")
+
+
+def test_an_open_leaf_that_fills_the_hall_is_reported() -> None:
+    narrow, wide = _rows(_house())["door"], _rows(_house(hall_depth=2.0))["door"]
+    assert narrow["swing"]["past_leaf_mm"] == 1200 - 75 - 900 and narrow["checks"] == ["leaf_in_way"]
+    assert wide["swing"]["past_leaf_mm"] == 1025 and wide["checks"] == []
+    assert narrow["swing"]["clear_mm"] == 900 - 2 * 50 - 35
+
+
+def test_lintel_uses_the_wall_that_is_really_left() -> None:
+    rows = _rows(_house())
+    window, low = rows["window"], rows["low"]
+    # The column takes 100 mm of the 300 mm beside the window and the next window starts 200 mm away.
+    assert window["sides"] == [{"room_mm": 200, "to": "column"}, {"room_mm": 200, "to": "opening"}]
+    assert window["over"] == {"beam": "B2-01", "clear_mm": 700}
+    lintel = window["lintel"]
+    assert lintel["bearing_mm"] == [200, 200] and lintel["length_mm"] == 1600 and lintel["wall_above_mm"] == 700
+    assert lintel["checks"] == ["short_bearing", "tie_to_column"] and lintel["sill_beam"] and lintel["posts"] == 2
+    assert lintel["concrete_m3"] == pytest.approx((1.6 * (.015 + .01) + 2 * .01 * 3.05), abs=1e-4)
+    assert low["sides"] == [{"room_mm": 200, "to": "opening"}, {"room_mm": 500, "to": "wall_end"}]
+    assert low["checks"] == ["low_glass"] and window["checks"] == [] and not low["lintel"]["sill_beam"]
+    door = rows["door"]["lintel"]
+    assert door["checks"] == [] and door["length_mm"] == 1500 and not door["sill_beam"]
+
+
+@pytest.mark.parametrize(("height", "clear", "words"), [(1.85, 50, "ใช้ท้องคาน อุด 50"), (2.0, -100, "หัวช่องชนคาน 100")])
+def test_a_beam_close_to_the_head_replaces_the_lintel(height: float, clear: int, words: str) -> None:
+    geometry = _house()
+    geometry["openings"][1]["height_m"] = height
+    row = _rows(geometry)["window"]
+    assert row["over"]["clear_mm"] == clear and row["lintel"] is None and lintel_text(row) == words
+    assert ("head_in_beam" in row["checks"]) == (clear < 0)
+
+
+def test_door_conflicts_name_the_panel_and_the_other_door() -> None:
+    geometry = _house(hall_depth=2.0)
+    geometry["openings"].append(_opening("second", "hall-3", "door", 0.4, 0.9, 2.0, room_id="hall", swing_side="right",
+                                         swing_direction="inward"))
+    panel = {"panel_id": "LP-1", "floor_id": "f1", "working_xy_m": [(1.2, 3.1), (1.6, 3.1), (1.6, 3.5), (1.2, 3.5)],
+             "cabinet_xy_m": [(3.0, 4.8), (3.2, 4.8), (3.2, 4.9), (3.0, 4.9)]}
+    rows = _rows(geometry, panels=[panel])
+    door, second = rows["door"], rows["second"]
+    assert "panel:LP-1:working_space" in door["checks"] and "panel:LP-1:cabinet" not in door["checks"]
+    assert f"door:{second['number']}" not in door["checks"]
+    geometry["openings"][0].update(position_along_wall_m=0.5)
+    geometry["openings"][-1].update(position_along_wall_m=1.0)
+    rows = _rows(geometry, panels=[panel])
+    assert f"door:{rows['second']['number']}" in rows["door"]["checks"]
+    text = " ".join(plan_notes(list(rows.values())))
+    assert "พื้นที่ทำงานหน้าตู้ LP-1" in text and "วงเปิดชนกัน" in text
+
+
+def test_no_openings_gives_no_rows() -> None:
+    assert opening_details({"openings": []}) == []
+
+
+def test_sheets_print_every_number() -> None:
+    geometry = _house()
+    rows = opening_details(geometry)
+    buffer = io.BytesIO()
+    c = pdf_canvas.Canvas(buffer, pagesize=landscape(A3))
+    names = {"project_name": "House", "project_code": "P-1"}
+    plans = draw_opening_plans(c, landscape(A3), "ref", rows, geometry["walls"], **names, first_page=2)
+    lintels = draw_lintel_sheets(c, landscape(A3), "ref", rows, **names, first_page=4)
+    c.save()
+    assert [(p["page"], p["kind"]) for p in plans] == [(2, "plan"), (3, "frames")]
+    assert [p["page"] for p in lintels] == [4]
+    with pymupdf.open(stream=buffer.getvalue(), filetype="pdf") as doc:
+        assert len(doc) == 4
+        plan, table = doc[1].get_text(), doc[3].get_text()
+        for row in rows:
+            assert plan.count(row["number"]) >= 2 and row["number"] in table
+        assert "A-11/2" in plan and "A-24/4" in table
+    totals = lintels[0]["totals"]
+    assert totals["lintel_m"] == pytest.approx(sum(r["lintel"]["length_mm"] for r in rows) / 1000)
+    assert totals["posts"] == sum(r["lintel"]["posts"] for r in rows)

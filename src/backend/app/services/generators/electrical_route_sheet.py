@@ -11,10 +11,9 @@ from reportlab.pdfgen import canvas as pdf_canvas
 
 from app.services.calculators.branch_route import RISER_ID, SCALE
 from app.services.calculators.quantity_evidence import CABLE_WASTE_FACTOR
+from app.services.electrical_clearance_review import conduit_meets, floor_openings, meet_limits, meet_summary, water_axes
 from app.services.electrical_route_review import (
     KINDS,
-    beam_meets,
-    beam_summary,
     box_ids,
     route_holds,
     route_legs,
@@ -42,6 +41,8 @@ INKS = tuple(HexColor(v) for v in (
     "#B3261E", "#1B5FAA", "#1F7A3D", "#8A4B00", "#6A2C91", "#00707A", "#A0195B", "#4A5A00", "#3D3D8F", "#5B4636"))
 LANE = 1.9  # Paper points between circuits that share one line on the plan.
 SHEET_NAME = "แนวท่อไฟรอตรวจ"
+MEET_HEADERS = ("พบกับ", "ข้อมูลฝั่งนั้น", "วงจร", "จุดใกล้สุด X Y Z (ม.)", "ผิวถึงผิว (มม.)")
+MEET_ROOM = 460.0  # Points of table height that fit the smaller A3 plan area under its headings.
 
 
 def _geometry(input_data: GeneratorInput) -> dict[str, Any]:
@@ -50,7 +51,7 @@ def _geometry(input_data: GeneratorInput) -> dict[str, Any]:
     return geometry if isinstance(geometry, dict) else {}
 
 
-def route_pages(input_data: GeneratorInput) -> list[dict[str, Any]]:
+def route_pages(input_data: GeneratorInput, covered: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
     """One plan for each storey and use, then one sheet of the riser and the totals."""
     electrical = (input_data.calc_results or {}).get("electrical") or {}
     circuits, geometry = routed_circuits(electrical), _geometry(input_data)
@@ -73,7 +74,42 @@ def route_pages(input_data: GeneratorInput) -> list[dict[str, Any]]:
                               "english": f"{english} L{floor['floor_number']}"})
     pages.append({"kind": "riser", "circuits": circuits, "thai": "แนวขึ้นชั้นและระยะท่อรายวงจร",
                   "english": "RISER AND CONDUIT LENGTHS"})
+    water = water_axes(input_data)
+    sets = _meet_sets(meet_summary(conduit_meets(electrical, geometry, water)))
+    for index, rows in enumerate(sets, start=1):
+        tail = f" ({index}/{len(sets)})" if len(sets) > 1 else ""
+        pages.append({"kind": "meets", "rows": rows, "limits": meet_limits(water), "circuits": circuits, "covered": covered or [],
+                      "thai": f"จุดที่แนวท่อพบคานและท่อน้ำ{tail}", "english": f"CONDUIT MEETINGS{tail}"})
     return pages
+
+
+def _split(text: str, size: int) -> str:
+    """Let a long identity wrap inside its cell without losing a character."""
+    return " ".join(word[i:i + size] for word in text.split() for i in range(0, len(word), size))
+
+
+def meet_cells(row: dict[str, Any]) -> tuple[str, str, str, str, str]:
+    if row["kind"] == "beam":
+        facts = f"คานชั้น {row['floor_number']} ท้อง {row['bottom_m']:+.3f}"
+    else:
+        facts = f"{'ท่อนอกบ้าน' if row['site'] else 'ท่อน้ำ'} {'นอก' if row['outside_known'] else 'เรียก'} {row['outside_mm']:g}"
+    x, y, z = row["xyz_m"]
+    return (_split(row["name"], 11), facts, _split(" ".join(row["circuits"]), 14), f"{x:.3f} {y:.3f} {z:+.3f}",
+            f"{row['clearance_mm']:.1f}")
+
+
+def _meet_sets(rows: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
+    """Share the rows between sheets. A cell of circuits holds at least three names on a line."""
+    sets: list[list[dict[str, Any]]] = [[]]
+    used = 0.0
+    for row in rows:
+        need = TEXT * 1.55 + (max(3, math.ceil(len(row["circuits"]) / 3)) - 1) * TEXT * 1.2
+        if sets[-1] and used + need > MEET_ROOM:
+            sets.append([])
+            used = 0.0
+        sets[-1].append(row)
+        used += need
+    return sets
 
 
 def draw_route_page(
@@ -108,8 +144,10 @@ def draw_route_page(
     electrical = input_data.calc_results["electrical"]
     if scale:
         _draw_plan(c, (x, y, width, top - y), side, typo, page, electrical, geometry, bounds, scale)
-    else:
+    elif page["kind"] == "riser":
         _draw_riser(c, (x, y, width, top - y), side, typo, page, electrical, geometry)
+    else:
+        _draw_meets(c, (x, y, width, top - y), side, typo, page)
     return scale
 
 
@@ -320,19 +358,24 @@ def _draw_riser(
         c.restoreState()
     c.restoreState()
 
-    beams = beam_summary(circuits, geometry)
-    if beams:
-        draw_go_eng_panel_table(
-            c, x, y + height * 0.52 - 14, width - 6, section_title="แนวร่างที่พบตัวคาน ต้องแก้ก่อนใช้",
-            headers=("คาน", "ชั้น", "ท้องคาน (ม.)", "หลังคาน (ม.)", "จำนวนวงจร", "แนวที่พบ"),
-            rows=[(b["beam_code"], b["floor_number"], f"{b['bottom_m']:+.3f}", f"{b['top_m']:+.3f}", len(b["circuits"]),
-                   "ราบและตั้ง" if b["upright"] else "ราบ") for b in beams],
-            col_ratios=(70, 34, 74, 74, 68, 74), right_align_cols={1, 2, 3, 4}, font_size=TEXT, typo=typo, min_y=y,
-            require_complete=True)
+    slots = floor_openings(electrical, geometry)
+    if slots:
+        under = draw_go_eng_panel_table(
+            c, x, y + height * 0.52 - 14, width - 6, section_title="ช่องผ่านพื้นที่ต้องกำหนด",
+            headers=("ช่อง", "พื้นชั้น", "ระดับ (ม.)", "X (ม.)", "Y (ม.)", "พื้นหนา (ม.)", "ท่อ"),
+            rows=[(s["id"], s["floor_number"], f"{s['level_m']:+.3f}", f"{s['x_m']:.3f}", f"{s['y_m']:.3f}",
+                   "รอข้อมูล" if s["thickness_m"] is None else f"{float(s['thickness_m']):.3f}",
+                   " ".join(f"{n}x{size:g}" for size, n in s["conduits"])) for s in slots],
+            col_ratios=(44, 46, 58, 52, 52, 66, 90), right_align_cols={1, 2, 3, 4, 5}, font_size=TEXT, typo=typo,
+            min_y=y, require_complete=True)
+        draw_go_eng_panel_notes(
+            c, x, under - 6, width - 6, section_title="การอ่านช่องผ่านพื้น", typo=typo, min_y=y,
+            notes=["ท่อ เขียนเป็นจำนวนคูณขนาดเรียก มม. ทุกวงจรใช้แกนวัดเดียวกัน ตำแหน่งจริงต้องเรียงแยกท่อ",
+                   "ขนาดช่อง เหล็กเสริมรอบช่อง และวัสดุกันไฟลามรอวิศวกร", "คานและท่อน้ำที่แนวพบอยู่ในแผ่นถัดไป"])
     else:
         draw_go_eng_panel_notes(
-            c, x, y + height * 0.52 - 14, width - 6, section_title="แนวร่างกับตัวคาน", typo=typo, min_y=y,
-            notes=["ไม่พบแนวท่อผ่านตัวคานคอนกรีตที่มีในแบบจำลอง โครงหลังคาและโครงฝ้ายังไม่ได้ตรวจ"])
+            c, x, y + height * 0.52 - 14, width - 6, section_title="ช่องผ่านพื้น", typo=typo, min_y=y,
+            notes=["ไม่มีวงจรผ่านพื้น", "คานและท่อน้ำที่แนวพบอยู่ในแผ่นถัดไป"])
 
     sx, sy, sw, sh = side
     rows: list[tuple[Any, ...]] = [(circuit["circuit_id"], f"{r['shared_m']:.2f}", f"{r['individual_m']:.2f}", f"{r['conduit_m']:.2f}",
@@ -351,7 +394,37 @@ def _draw_riser(
                *route_holds(circuits, electrical)])
 
 
-def electrical_route_book_sheet(book: Any, electrical: dict[str, Any], geometry: dict[str, Any]) -> None:
+def _draw_meets(
+    c: pdf_canvas.Canvas, plan: tuple[float, float, float, float], side: tuple[float, float, float, float], typo: Any,
+    page: dict[str, Any],
+) -> None:
+    x, y, width, height = plan
+    if page["rows"]:
+        draw_go_eng_panel_table(
+            c, x, y + height - 8, width - 6, section_title="แนวร่างที่ผิวแตะหรือซ้อนกัน ต้องแก้ก่อนใช้",
+            headers=MEET_HEADERS, rows=[meet_cells(row) for row in page["rows"]], col_ratios=(72, 92, 96, 118, 66),
+            right_align_cols={4}, font_size=TEXT, typo=typo, min_y=y, require_complete=True)
+    else:
+        draw_go_eng_panel_notes(
+            c, x, y + height - 8, width - 6, section_title="ผลเทียบผิวท่อ", typo=typo, min_y=y,
+            notes=["ไม่พบแนวท่อแตะตัวคานคอนกรีตหรือท่อน้ำที่มีแกนครบ โครงหลังคาและโครงฝ้ายังไม่ได้ตรวจ"])
+    sx, sy, sw, sh = side
+    behind: dict[str, list[str]] = {}
+    for row in page["covered"]:
+        behind.setdefault(row["piece"], []).append(f"{row['label']} ({row['level_m']:.2f})")
+    cursor = draw_go_eng_panel_notes(
+        c, sx, sy + sh - 4, sw, section_title="เต้ารับและสวิตช์หลังเฟอร์นิเจอร์", typo=typo, min_y=sy + 4,
+        notes=[*(f"{piece}: {', '.join(names)}" for piece, names in sorted(behind.items())),
+               "ตัวเลขในวงเล็บคือความสูงจากพื้น (ม.) เฟอร์นิเจอร์เป็นผังแนะนำ ย้ายของหรือย้ายจุดก่อนติดตั้ง"]
+        if behind else ["ไม่พบในผังเฟอร์นิเจอร์แนะนำ"])
+    draw_go_eng_panel_notes(
+        c, sx, cursor - 6, sw, section_title="ข้อจำกัดของการเทียบ", typo=typo, min_y=sy + 4,
+        notes=[*page["limits"], f"ช่วงที่พบทุกช่วงอยู่ใน BOQ-ELEC แผ่น {SHEET_NAME}"])
+
+
+def electrical_route_book_sheet(
+    book: Any, electrical: dict[str, Any], geometry: dict[str, Any], water: dict[str, Any] | None = None,
+) -> None:
     """List every leg from the panel to each device. Nothing here enters a price."""
     circuits = routed_circuits(electrical)
     if not circuits:
@@ -387,18 +460,21 @@ def electrical_route_book_sheet(book: Any, electrical: dict[str, Any], geometry:
         for spot, name in box_ids(circuit).items():
             line((name, circuit["circuit_id"], *(v / SCALE for v in spot)))
     page.append(())
-    line(("วงจร", "คานที่แนวพบ", "ชั้น", "ท้องคาน (ม.)", "หลังคาน (ม.)", "แนว"), title=True)
-    for circuit in circuits:
-        seen = set()
-        for meet in beam_meets(circuit, geometry):
-            row = (meet["circuit_id"], meet["beam_code"], meet["floor_number"], meet["bottom_m"], meet["top_m"],
-                   "ตั้ง" if meet["upright"] else "ราบ")
-            if row not in seen:
-                seen.add(row)
-                line(row)
+    water = water or {"pipes": [], "unchecked": [], "available": False}
+    line(("ช่วง", "พบกับ", "ชนิด", "รหัส", "X (ม.)", "Y (ม.)", "Z (ม.)", "ผิวถึงผิว (มม.)", "แนว"), title=True)
+    for row in conduit_meets(electrical, geometry, water):
+        kind = f"คานชั้น {row['floor_number']}" if row["kind"] == "beam" else f"{row['system']} {row['outside_mm']:g} มม."
+        line((row["leg_id"], row["name"], kind, row["other_id"], *(float(v) for v in row["xyz_m"]),
+              float(row["clearance_mm"]), "ตั้ง" if row["upright"] and not row["level"] else "ราบ"
+              if row["level"] and not row["upright"] else "ราบและตั้ง"))
+    page.append(())
+    line(("ช่องพื้น", "ชั้น", "ระดับ (ม.)", "X (ม.)", "Y (ม.)", "ท่อ", "วงจร"), title=True)
+    for slot in floor_openings(electrical, geometry):
+        line((slot["id"], slot["floor_number"], slot["level_m"], slot["x_m"], slot["y_m"],
+              " ".join(f"{n}x{size:g}" for size, n in slot["conduits"]), " ".join(slot["circuits"])))
     page.append(())
     line(("งานที่รอ",), title=True)
-    for text in route_holds(circuits, electrical):
+    for text in (*route_holds(circuits, electrical), *meet_limits(water)):
         line((text,))
         page.merge_cells(start_row=page.max_row, end_row=page.max_row, start_column=1, end_column=13)
     page.merge_cells("A1:M1")

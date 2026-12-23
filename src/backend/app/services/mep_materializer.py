@@ -431,6 +431,11 @@ def plan_electrical_devices(
         placement_model = with_equipment_levels(
             placement_model, calc_results, ceiling_heights, room_floors, str(design_run.id),
         )
+    if locate_lights and spec.get("sanitary_layout"):
+        from app.services.wall_outlet_review import with_counter_outlets
+
+        placement_model = with_counter_outlets(
+            placement_model, spec["sanitary_layout"], snap_walls, snap_openings, room_floors)
     return placement_model, scene
 
 

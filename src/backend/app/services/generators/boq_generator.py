@@ -36,6 +36,8 @@ from app.core.money import line_total_thb, sum_thb
 from app.services.calculators.quantity_evidence import civil_v2_boq_export_measurements
 from app.services.calculators.structural_document import concrete_component_takeoff
 from app.services.calculators.wall_surface_takeoff import wall_surface_takeoff
+from app.services.electrical_clearance_review import water_axes
+from app.services.electrical_route_review import routed_circuits
 from app.services.generators.architectural_finish_takeoff import architectural_finish_takeoff
 from app.services.generators.artifact_render import render_source_date_label
 from app.services.generators.base import (
@@ -1230,9 +1232,14 @@ class BOQGenerator(BaseGenerator):
             if site_works:
                 site_works_sheet(wb, site_works)
         if self._doc_code == "BOQ-ELEC":
-            electrical_route_book_sheet(
-                wb, input_data.calc_results.get("electrical") or {},
-                (input_data.spec_json or {}).get("architecture_geometry") or {})
+            electrical = input_data.calc_results.get("electrical") or {}
+            if routed_circuits(electrical):
+                electrical_route_book_sheet(
+                    wb, electrical, input_data.spec_json["architecture_geometry"], water_axes(input_data))
+        if self._doc_code == "BOQ-CONC":
+            from app.services.generators.roof_support_sheets import roof_support_book_sheet
+
+            roof_support_book_sheet(wb, input_data)
         ws.sheet_state = "hidden"
         if self._doc_code != "BOQ-ELEC":
             from app.services.generators.xlsx_design_system import apply_xlsx_design_system

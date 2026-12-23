@@ -1,0 +1,333 @@
+"""Plans with opening numbers and frame sections for A-11, and the lintel schedule of each opening for A-24.
+
+Black lines are values of the Run. Dashed red lines are a draft for review. The sheets move no opening.
+"""
+from __future__ import annotations
+
+from typing import Any
+
+from reportlab.lib.colors import Color, white
+from reportlab.lib.units import mm
+from reportlab.pdfgen import canvas as pdf_canvas
+
+from app.services.calculators.opening_detail import BEARING, LINTEL, POST, SILL_BEAM, SPAN_REVIEW
+from app.services.generators.open_area_sheets import (
+    CONCRETE,
+    DRAFT,
+    PALE,
+    PLAN_RATIO,
+    WALL,
+    DetailView,
+    detail_panel,
+    detail_sheet,
+    fit_scale,
+)
+from app.services.generators.pdf_design_system import (
+    ACCENT_NAVY,
+    INK_PRIMARY,
+    INK_SECONDARY,
+    adaptive_sheet_viewport_mm,
+    draw_go_eng_panel_table,
+    draw_go_eng_view_title,
+)
+
+Row = dict[str, Any]
+HAND = {"left": "ซ้าย", "right": "ขวา"}
+FRAME = Color(0.36, 0.40, 0.46)
+SASH = Color(0.66, 0.70, 0.75)
+GLASS = Color(0.72, 0.86, 0.94)
+LINTEL_TEXT = {
+    "short_bearing": "ที่ฝากสั้น",
+    "tie_to_column": "เสียบเหล็กเข้าเสา",
+    "long_span": "ช่วงยาว คำนวณแยก",
+    "round": "หล่อกรอบรอบวงกลม",
+}
+
+
+def _names(rows: list[Row]) -> str:
+    return ", ".join(r["number"] for r in rows)
+
+
+def plan_notes(rows: list[Row]) -> list[str]:
+    """What a reader must settle before ordering the doors and windows of one floor."""
+    notes = ["เลขสามหลักคือเลขประจำบาน ตรงกับ A3 และ A4 · รหัสสองหลักคือชนิดบาน",
+             "มือบานดูจากด้านที่บานเปิดเข้าหาตัว บานพับอยู่ซ้ายหรือขวา"]
+    blocked = [r for r in rows if "leaf_in_way" in r["checks"]]
+    if blocked:
+        left = min(r["swing"]["past_leaf_mm"] for r in blocked)
+        notes.append(f"{_names(blocked)} เปิดขวางทางเดิน เหลือ {left} มม. ขณะบานเปิด ต้องเลือกกลับด้านเปิดหรือใช้บานเลื่อน")
+    for row in rows:
+        for check in row["checks"]:
+            if check.startswith("panel:"):
+                _, panel, part = check.split(":")
+                place = "ตัวตู้" if part == "cabinet" else "พื้นที่ทำงานหน้าตู้"
+                notes.append(f"{row['number']} เปิดทับ{place} {panel}")
+            elif check.startswith("door:") and row["number"] < check[5:]:
+                notes.append(f"{row['number']} กับ {check[5:]} วงเปิดชนกัน")
+    beam = [r for r in rows if "head_in_beam" in r["checks"]]
+    if beam:
+        notes.append(f"{_names(beam)} หัวช่องชนคานในภาพ 3 มิติ ดูตาราง A-24")
+    low = [r for r in rows if "low_glass" in r["checks"]]
+    if low:
+        notes.append(f"{_names(low)} กระจกต่ำกว่า 0.80 ม. ต้องระบุกระจกนิรภัย")
+    sill = [r for r in rows if "low_sill" in r["checks"]]
+    if sill:
+        notes.append(f"{_names(sill)} ขอบล่างต่ำกว่า 0.90 ม. บนชั้นบน ต้องตรวจกันตก")
+    return notes
+
+
+def _plan(view: DetailView, rows: list[Row], walls: list[Row], middle: tuple[float, float]) -> None:
+    view.c.setLineWidth(0.3)
+    for wall in walls:
+        ax, ay, bx, by = (1000 * float(wall[k]) for k in ("start_x_m", "start_y_m", "end_x_m", "end_y_m"))
+        half = 500 * float(wall["thickness_m"])
+        view.box(min(ax, bx) - half, min(ay, by) - half, max(ax, bx) + half, max(ay, by) + half, WALL, stroke=False)
+    for row in rows:
+        (ax, ay), (bx, by), half = row["a_mm"], row["b_mm"], row["wall_mm"] / 2 + 3
+        flat = abs(bx - ax) > abs(by - ay)
+        dx, dy = (0, half) if flat else (half, 0)
+        view.box(min(ax, bx) - dx, min(ay, by) - dy, max(ax, bx) + dx, max(ay, by) + dy, white, stroke=False)
+        view.pen(ACCENT_NAVY if row["type"] == "window" else INK_SECONDARY, 0.6, () if row["type"] == "window" else (2, 1.5))
+        if row["type"] != "door":
+            view.line(row["a_mm"], row["b_mm"])
+    for row in rows:
+        (ax, ay), (bx, by) = row["a_mm"], row["b_mm"]
+        cx, cy = (ax + bx) / 2, (ay + by) / 2
+        if row["swing"]:
+            hinge, normal, width = row["swing"]["hinge_mm"], row["swing"]["normal"], row["width_mm"]
+            view.pen(DRAFT if row["checks"] else INK_PRIMARY, 0.5)
+            view.line(*row["swing"]["sweep"][1:-1])
+            view.pen(DRAFT if row["checks"] else INK_PRIMARY, 1.1)
+            view.line(hinge, (hinge[0] + normal[0] * width, hinge[1] + normal[1] * width))
+            at = (cx + normal[0] * width * 0.42, cy + normal[1] * width * 0.42)
+        else:
+            flat = abs(bx - ax) > abs(by - ay)
+            sign = (1 if cy >= middle[1] else -1) if flat else (1 if cx >= middle[0] else -1)
+            away = 330 * sign if row["type"] == "window" else 0
+            at = (cx, cy + away) if flat else (cx + away * 1.5, cy)
+        view.text(*at, row["number"], side="centre", shift=(0, -3),
+                  colour=DRAFT if row["checks"] else ACCENT_NAVY if row["type"] == "window" else INK_PRIMARY)
+
+
+def _frame_cut(view: DetailView, row: Row, *, upright: bool) -> None:
+    """One cut through wall edge, frame, sash and infill. ``upright`` cuts the bottom edge, otherwise the jamb."""
+    face, depth, wall = row["face"], row["section"], row["wall_mm"]
+    frame, sash = float(face["frame_face_mm"]), float(face["sash_face_mm"])
+    centre = float(depth["center_offset_mm"])
+
+    def bar(start: float, end: float, thick: float, fill: Color) -> None:
+        low, high = centre - thick / 2, centre + thick / 2
+        view.box(*((low, start, high, end) if upright else (start, low, end, high)), fill)
+
+    def base(start: float, end: float, fill: Color) -> None:
+        view.box(*((-wall / 2, start, wall / 2, end) if upright else (start, -wall / 2, end, wall / 2)), fill)
+
+    view.pen()
+    door = row["type"] == "door"
+    base(-190, -POST if not (upright and door) else 0, CONCRETE if upright and door else PALE)
+    if not (upright and door):
+        base(-POST, 0, CONCRETE)
+    bar(0, frame, float(depth["frame_depth_mm"]), FRAME)
+    bar(frame, frame + sash, float(depth["sash_depth_mm"]), SASH)
+    bar(frame + sash, 190, float(depth["infill_depth_mm"]), GLASS if face["glazed"] else PALE)
+    view.pen(DRAFT, 0.8, (3, 2))
+    edge = float(depth["frame_depth_mm"]) / 2
+    if upright and not door:
+        view.line((-wall / 2 - 35, -22), (-wall / 2 - 35, -12), (centre - edge, 0))
+        view.line((-wall / 2 - 35, -22), (-wall / 2, -22))
+        view.text(-wall / 2 - 12, -52, "บัวหยดน้ำ (ร่าง)", side="right", colour=DRAFT)
+    elif not upright:
+        for side in (-1, 1):
+            view.c.circle(*view.at(0, centre + side * edge), 2.2, fill=0, stroke=1)
+        view.text(12, centre - edge - 30, "ยาแนวรอบวงกบ (ร่าง)", colour=DRAFT)
+    else:
+        view.box(centre - edge - 4, -1, centre + edge + 4, frame + 1)
+        view.text(centre - edge - 12, frame / 2 - 6, "ตัดกรอบล่างออก (ร่าง)", side="right", colour=DRAFT)
+    if upright and not door:
+        view.text(-wall / 2, 165, "ด้านนอก", side="right", colour=INK_SECONDARY, shift=(-3, 0))
+        view.text(wall / 2, 165, "ด้านใน", colour=INK_SECONDARY, shift=(3, 0))
+    if upright:
+        view.dimension((centre + edge, 0), (centre + edge, frame), 6 * mm, f"{frame:.0f}")
+        view.dimension((centre - edge, 190), (centre + edge, 190), 3 * mm, f"{2 * edge:.0f}")
+    else:
+        view.dimension((0, centre + edge), (frame, centre + edge), 6 * mm, f"{frame:.0f}")
+        view.dimension((-190, -wall / 2), (-190, wall / 2), -4 * mm, f"{wall:.0f}")
+
+
+def draw_opening_plans(c: pdf_canvas.Canvas, size: tuple[float, float], audit_tag: str, rows: list[Row], walls: list[Row],
+                       *, project_name: str | None, project_code: str | None, first_page: int) -> list[Row]:
+    """One numbered plan for each floor, then one page of frame sections when the Run holds the profiles."""
+    pages: list[Row] = []
+    plan_w, plan_h, _, _ = adaptive_sheet_viewport_mm("A3", "landscape", plan_width_ratio=PLAN_RATIO)
+    for floor in sorted({r["floor"] for r in rows}):
+        here = [r for r in rows if r["floor"] == floor]
+        ids = {r["floor_id"] for r in here}
+        lines = [w for w in walls if str(w["floor_id"]) in ids]
+        xs = [1000 * float(w[k]) for w in lines for k in ("start_x_m", "end_x_m")]
+        ys = [1000 * float(w[k]) for w in lines for k in ("start_y_m", "end_y_m")]
+        wide, deep = max(xs) - min(xs), max(ys) - min(ys)
+        scale = fit_scale(wide + 1600, deep + 1200, (plan_w - 8) * mm, (plan_h - 20) * mm)
+        page = first_page + len(pages)
+        area, side, typo = detail_sheet(c, size, audit_tag, page, ("ผังเลขประตู–หน้าต่าง", "DOOR AND WINDOW NUMBERS"),
+                                        f"1:{scale}", project_name, project_code)
+        x, y, full, height = area
+        c.saveState()
+        draw_go_eng_view_title(c, x, y + height, f"ชั้น {floor}", "OPENING NUMBERS", f"1:{scale}", typo, max_width=full)
+        unit = mm / scale
+        origin = (x + (full - wide * unit) / 2, y + (height - 14 * mm - deep * unit) / 2)
+        _plan(DetailView(c, typo, origin, (min(xs), min(ys)), scale), here, lines,
+              ((min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2))
+        c.restoreState()
+        doors = [r for r in here if r["type"] == "door"]
+        windows = [r for r in here if r["type"] == "window"]
+        tables = []
+        if doors:
+            tables.append({
+                "section_title": "ประตู", "headers": ("เลข", "ชนิด", "มือ", "เปิดเข้า", "ช่องเดิน"),
+                "col_ratios": (0.16, 0.14, 0.14, 0.38, 0.18),
+                "rows": [(r["number"], r["mark"], HAND[r["swing"]["hand"]] if r["swing"] else "-",
+                          r["swing"]["into"] if r["swing"] else "-",
+                          (r["swing"] or {}).get("clear_mm") or "-") for r in doors]})
+        if windows:
+            tables.append({
+                "section_title": "หน้าต่าง", "headers": ("เลข", "ชนิด", "กว้าง×สูง", "ขอบล่าง", "ห้อง"),
+                "col_ratios": (0.16, 0.14, 0.25, 0.15, 0.30),
+                "rows": [(r["number"], r["mark"], f"{r['width_mm']}×{r['height_mm']}", r["sill_mm"], r["room"])
+                         for r in windows]})
+        detail_panel(c, side, typo, tables, plan_notes(here))
+        pages.append({"page": page, "kind": "plan", "floor": floor, "scale": scale, "openings": [
+            {"id": r["id"], "number": r["number"], "mark": r["mark"], "checks": r["checks"],
+             "swing": {k: r["swing"][k] for k in ("hand", "into", "past_leaf_mm", "clear_mm")} if r["swing"] else None}
+            for r in here]})
+    kinds = []
+    for kind in ("window", "door"):
+        full_rows = [r for r in rows if r["type"] == kind and r["face"] and r["section"]]
+        if full_rows:
+            kinds.append(max(full_rows, key=lambda r: (r["width_mm"], r["number"])))
+    if kinds:
+        page = first_page + len(pages)
+        area, side, typo = detail_sheet(c, size, audit_tag, page, ("หน้าตัดวงกบ", "FRAME SECTIONS"), "1:5",
+                                        project_name, project_code)
+        x, y, full, height = area
+        c.saveState()
+        for i, row in enumerate(kinds):
+            top = y + height - i * height / 2
+            thai = "หน้าต่าง" if row["type"] == "window" else "ประตู"
+            for j, name in enumerate(("ข้างช่อง", "ขอบล่าง")):
+                left = x + j * full / 2
+                draw_go_eng_view_title(c, left, top, f"{thai} · {name}", "JAMB" if j == 0 else "BOTTOM", "1:5", typo,
+                                       max_width=full * 0.47)
+                origin = (left + full / 4, top - 62 * mm)
+                _frame_cut(DetailView(c, typo, origin, (0, 0), 5), row, upright=j == 1)
+        c.restoreState()
+        detail_panel(c, side, typo, [{
+            "section_title": "โปรไฟล์จาก Run (มม.)", "headers": ("บาน", "วงกบ", "กรอบบาน", "ลูกฟัก"),
+            "col_ratios": (0.28, 0.26, 0.26, 0.20),
+            "rows": [("หน้าต่าง" if r["type"] == "window" else "ประตู",
+                      f"{r['face']['frame_face_mm']:g}×{r['section']['frame_depth_mm']:g}",
+                      f"{r['face']['sash_face_mm']:g}×{r['section']['sash_depth_mm']:g}",
+                      f"{r['section']['infill_depth_mm']:g}") for r in kinds]}], [
+            "เส้นดำคือขนาดร่างใน Run ยังไม่ใช่โปรไฟล์ของผู้ผลิต",
+            "เส้นประแดงคือร่างกันน้ำ ต้องเลือกยาแนว บัว และวิธียึดวงกบ",
+            "ประตูใน Run มีกรอบล่างสูงเท่าวงกบ เป็นจุดสะดุด ให้ใช้วงกบสามด้าน ห้องน้ำทำธรณีตามระดับพื้นเปียก",
+            f"เสาเอ็นและทับหลังล่างกว้าง {POST} มม. ตาม A-24"])
+        pages.append({"page": page, "kind": "frames", "scale": 5, "openings": [r["id"] for r in kinds]})
+    return pages
+
+
+def lintel_text(row: Row) -> str:
+    """The action for one opening, in words."""
+    over, lintel = row["over"], row["lintel"]
+    if lintel is None:
+        if over and over["clear_mm"] < 0:
+            return f"หัวช่องชนคาน {-over['clear_mm']}"
+        if over:
+            return f"ใช้ท้องคาน อุด {over['clear_mm']}"
+        return "เปิดถึงหัวผนัง"
+    return " · ".join(LINTEL_TEXT[code] for code in lintel["checks"]) or "ตามแบบมาตรฐาน"
+
+
+def _bay(view: DetailView, row: Row) -> None:
+    """The real bay around one opening with its beam, lintel and posts."""
+    lintel, width, wall = row["lintel"], row["width_mm"], row["lintel"]["post_height_mm"]
+    rooms = [min(700, side["room_mm"]) for side in row["sides"]]
+    view.pen(INK_SECONDARY, 0.4)
+    view.box(-rooms[0], 0, width + rooms[1], wall, PALE)
+    for sign, side, edge in ((-1, row["sides"][0], -rooms[0]), (1, row["sides"][1], width + rooms[1])):
+        if side["to"] == "column" and side["room_mm"] <= 700:
+            view.box(edge, 0, edge + sign * 200, wall, CONCRETE)
+    if row["over"]:
+        soffit = row["head_mm"] + row["over"]["clear_mm"]
+        top = max(wall, soffit + 200)
+        view.box(-rooms[0], soffit, width + rooms[1], top, CONCRETE)
+        wall = min(wall, soffit)
+        view.text(width / 2, top - 190, row["over"]["beam"], side="centre")
+    view.pen(ACCENT_NAVY, 0.7)
+    head, sill = row["head_mm"], row["sill_mm"]
+    for edge, sign, side in ((0, -1, row["sides"][0]), (width, 1, row["sides"][1])):
+        if side["room_mm"] >= POST:
+            view.box(edge, 0, edge + sign * POST, wall, SASH)
+    view.box(-lintel["bearing_mm"][0], head, width + lintel["bearing_mm"][1], head + LINTEL[1], SASH)
+    if lintel["sill_beam"]:
+        view.box(-lintel["bearing_mm"][0], sill - SILL_BEAM[1], width + lintel["bearing_mm"][1], sill, SASH)
+    view.pen()
+    if row["subtype"] == "fixed_circular_infill":
+        view.box(0, sill, width, head, PALE)
+        view.c.setFillColor(white)
+        view.c.circle(*view.at(width / 2, (sill + head) / 2), width / 2 * view.unit, fill=1, stroke=1)
+    else:
+        view.box(0, sill, width, head, white)
+    view.dimension((0, 0), (width, 0), -5 * mm, f"{width}")
+    view.dimension((-lintel["bearing_mm"][0], head + LINTEL[1]), (width + lintel["bearing_mm"][1], head + LINTEL[1]),
+                   1.5 * mm, f"{lintel['length_mm']}", DRAFT if lintel["checks"] else ACCENT_NAVY)
+
+
+def draw_lintel_sheets(c: pdf_canvas.Canvas, size: tuple[float, float], audit_tag: str, rows: list[Row], *,
+                       project_name: str | None, project_code: str | None, first_page: int) -> list[Row]:
+    """One lintel and post schedule for each floor of A-24, with the bays that need a decision drawn above it."""
+    pages: list[Row] = []
+    for floor in sorted({r["floor"] for r in rows}):
+        here = [r for r in rows if r["floor"] == floor]
+        made = [r for r in here if r["lintel"]]
+        page = first_page + len(pages)
+        area, side, typo = detail_sheet(c, size, audit_tag, page, ("ทับหลังและเสาเอ็นรายช่อง", "LINTELS BY OPENING"), "1:50",
+                                        project_name, project_code, code="A-24")
+        x, y, full, height = area
+        shown = sorted(made, key=lambda r: (-len(r["lintel"]["checks"]), -r["width_mm"], r["number"]))[:2]
+        c.saveState()
+        for i, row in enumerate(shown):
+            left = x + i * full / 2
+            name = f"ช่อง {row['number']} · {row['mark'] or 'ช่องเปิด'}"
+            draw_go_eng_view_title(c, left, y + height, name, "BAY", "1:50", typo, max_width=full * 0.47)
+            origin = (left + full / 4 - row["width_mm"] / 2 * mm / 50, y + height - 82 * mm)
+            _bay(DetailView(c, typo, origin, (0, 0), 50), row)
+        c.restoreState()
+        draw_go_eng_panel_table(
+            c, x, y + height - 92 * mm, full, section_title=f"ชั้น {floor} · ระยะเป็นมิลลิเมตร", typo=typo,
+            font_size=typo.min_label,
+            headers=("เลข", "ชนิด", "กว้าง", "หัวช่อง", "คานบน", "เหลือซ้าย", "เหลือขวา", "ทับหลัง", "เสาเอ็น", "ต้องทำ"),
+            col_ratios=(0.065, 0.06, 0.065, 0.075, 0.075, 0.09, 0.09, 0.08, 0.075, 0.325),
+            rows=[(r["number"], r["mark"] or "-", r["width_mm"], r["head_mm"], r["over"]["beam"] if r["over"] else "-",
+                   r["sides"][0]["room_mm"], r["sides"][1]["room_mm"], r["lintel"]["length_mm"] if r["lintel"] else "-",
+                   r["lintel"]["posts"] if r["lintel"] else "-", lintel_text(r)) for r in here],
+            require_complete=True, min_y=y)
+        totals = {
+            "lintel_m": round(sum(r["lintel"]["length_mm"] for r in made) / 1000, 2),
+            "sill_m": round(sum(r["lintel"]["length_mm"] for r in made if r["lintel"]["sill_beam"]) / 1000, 2),
+            "posts": sum(r["lintel"]["posts"] for r in made),
+            "concrete_m3": round(sum(r["lintel"]["concrete_m3"] for r in made), 3)}
+        detail_panel(c, side, typo, [{
+            "section_title": "รวมตามแบบร่าง", "headers": ("รายการ", "จำนวน"), "col_ratios": (0.62, 0.38),
+            "rows": [("ทับหลังบน 100×150", f"{totals['lintel_m']:.2f} ม."), ("ทับหลังล่าง 100×100", f"{totals['sill_m']:.2f} ม."),
+                     ("เสาเอ็น 100×100", f"{totals['posts']} ต้น"), ("คอนกรีต", f"{totals['concrete_m3']:.3f} ม³")]}], [
+            "จำนวนนี้ยังไม่มีใน BOQ และยังไม่หักปริมาตรผนัง",
+            f"ที่ฝากทับหลังข้างละ {BEARING} มม. ถ้าเหลือน้อยกว่าใช้เท่าที่มีและต้องยึดเพิ่ม",
+            f"ช่วงเกิน {SPAN_REVIEW} มม. เป็นเกณฑ์ร่างให้วิศวกรคำนวณ ไม่ใช่ขีดกำลังรับแรง",
+            "ที่ฝากสั้น ให้ต่อเหล็กเข้าผนังขวาง หรือหล่อทับหลังยาวรวมกับบานข้างเคียง",
+            "คาน RB เป็นคานร่างในภาพ 3 มิติ ยังไม่ได้ออกแบบ",
+            "เหลือซ้ายและขวาอ่านตามแปลน ผนังแนวตั้งอ่านล่างและบน",
+            "ช่องที่อยู่ชิดกันนับเสาเอ็นแยกทุกช่อง"])
+        pages.append({"page": page, "floor": floor, "totals": totals, "openings": [
+            {"id": r["id"], "number": r["number"], "over": r["over"], "sides": r["sides"], "lintel": r["lintel"]}
+            for r in here]})
+    return pages

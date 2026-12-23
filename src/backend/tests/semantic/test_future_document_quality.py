@@ -221,7 +221,7 @@ async def test_architecture_door_and_window_schedules_match_brief() -> None:
         ]
         assert len(data_rows) == 1
         assert data_rows[0][5] == expected_width
-        assert data_rows[0][11] == expected_id
+        assert data_rows[0][11] == {"A3": "D01", "A4": "W01"}[document_code]
         assert result.metadata["opening_ids"] == [expected_id]
 
     source_openings[0]["width_mm"] = 1050

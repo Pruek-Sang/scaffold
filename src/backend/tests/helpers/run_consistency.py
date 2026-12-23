@@ -1610,7 +1610,8 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             from tests.helpers.electrical_quantity_readback import check_circuit_documents
 
             book = load_workbook(io.BytesIO(files["BOQ-ELEC"]))
-            legs = [r for r in book["แนวท่อไฟรอตรวจ"].iter_rows(values_only=True) if r[12] in ("ร่วม", "เดี่ยว")]
+            route_sheet = book["แนวท่อไฟรอตรวจ"]
+            legs = [r for r in route_sheet.iter_rows(values_only=True) if r[12] in ("ร่วม", "เดี่ยว")]
             with _pdf(files["SLD"]) as sld:
                 check_circuit_documents(electrical["circuits"], legs, prices, boq["items"], summary,
                                         book, load_workbook(io.BytesIO(files["LOAD-SCHEDULE"])), sld)
@@ -1627,6 +1628,30 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                 assert any(key in text for text in plans) and key in summary, (case, key)
                 assert f"{route['conduit_m']:.2f}" in summary and f"{route['wire_m']:.2f}" in summary, (case, key)
             assert ("ER-1" in summary) is (len(ordered) > 1)
+            assert any("CONDUIT MEETINGS" in text for text in texts), case
+            listed = {(r[0], r[3]): r[7] for r in route_sheet.iter_rows(values_only=True)
+                      if r[8] in ("ราบ", "ตั้ง", "ราบและตั้ง")}
+            leg_ids = {f"{r[0]}:{r[1]}" for r in legs}
+            assert all(key[0] in leg_ids and gap <= 0 for key, gap in listed.items()), case
+            hidden = [r for r in metadata["E4"]["covered_wall_devices"] if r["type"] == "switch"]
+            assert not hidden, (case, hidden)
+            sinks = {r["room_id"] for r in run["input_snapshot"]["sanitary_layout"]["fixtures"] if r.get("counters_m")}
+            above = [d for d in devices if d["type"] == "receptacle" and d["room_id"] in sinks
+                     and d["mounting_height_m"] == pytest.approx(1.1)]
+            assert above, (case, "no outlet above the kitchen counter")
+            with _pdf(files["SLD"]) as sheets:
+                checks = " ".join(" ".join(p.get_text().split()) for p in sheets
+                                  if "SLD Installation / Supply Check" in p.get_text())
+                assert metadata["SLD"]["sheet_count"] == len(sheets)
+            assert all(key in checks for key in measured), case
+            worst = max(electrical["circuits"], key=lambda c: c["voltage_drop_pct"])
+            assert f"{worst['circuit_id']} {worst['voltage_drop_pct']:.3f}%" in checks, (case, worst["circuit_id"])
+            over = [c["circuit_id"] for c in electrical["circuits"] if c["voltage_drop_pct"] > c["voltage_drop_limit_pct"]]
+            assert not over, (case, over)
+            count = len(electrical["circuits"])
+            assert f"มีค่า {count} จาก {count} วงจร ไม่พบวงจรที่เกินเกณฑ์" in checks, case
+            for heater in (c for c in electrical["circuits"] if c["type"] == "water_heater"):
+                assert f"{heater['circuit_id']} {heater['load_va']:g} VA {heater['current_a']:.2f} A" in checks, case
             with _pdf(files["A-12"]) as views:
                 xray, = [text for view in views if "A-12/5" in (text := " ".join(view.get_text().split()))]
             assert f"วงจรที่แสดงแนวท่อ {len(electrical['circuits'])}" in xray, case
@@ -1847,6 +1872,46 @@ async def check_run_outputs(client, headers, config, session, project, run, case
 
     check("FOUNDATION-PRESSURE", foundation_pressures)
 
+    def framing_sheets_match():
+        from app.services.calculators.civil_v2.framing_register import column_lines, floor_framing
+
+        v2, ancillary = calculations["civil"]["civil_v2"], geometry["ancillary_geometry"]
+        lines, floors = column_lines(geometry, v2), floor_framing(geometry, v2)
+        pages = {}
+        with _pdf(files["C4"]) as doc:
+            for page in doc:
+                text = " ".join(page.get_text().split())
+                sheet = re.search(r"\b([CS]-[A-Z0-9-]+) \(\d+/\d+\)", text)
+                assert sheet and sheet[1] not in pages, text[:200]
+                pages[sheet[1]] = text
+        table = " ".join(text for name, text in pages.items() if name.startswith("S-14-T")).split()
+        assert not [line["grid"] for line in lines if line["level_gaps_m"]]
+        for column in ancillary["columns_v2"]:
+            assert table.count(column["column_label"]) >= 1, column["column_label"]
+        for floor in floors:
+            plan, checks = pages[f"S-07-F{floor['number']}"], " ".join(
+                text for name, text in pages.items() if name.startswith(f"S-07-F{floor['number']}-T"))
+            assert all(beam["code"] in plan for beam in floor["beams"])
+            assert all(panel["code"] in checks for panel in floor["panels"])
+            assert f"{floor['beam_concrete_m3']:.3f}" in checks and f"{floor['slab_concrete_m3']:.3f}" in checks
+            if floor["undesigned_m2"] > 0:
+                assert f"{floor['undesigned_m2']:.2f}" in plan
+        issued = v2["rebar_takeoff"]["summary"]["concrete_by_category_m3"]
+        drawn = sum(floor[f"{kind}_concrete_m3"] for floor in floors for kind in ("beam", "slab"))
+        assert abs(drawn - sum(value for key, value in issued.items() if key not in {"footing", "column"})) < 0.002
+        bays = [bay for floor in floors for bay in floor["bays"]]
+        assert not [bay for bay in bays if bay["status"] == "short"], bays
+        with _pdf(files["STR-CALC"]) as doc:
+            report = "".join("".join(page.get_text().split()) for page in doc)
+        for slab in v2["slab_designs"]:
+            if slab["action_type"] != "slab_on_ground":
+                span = slab["design_span"]
+                assert f"DB{slab['bar_diameter_mm']}@{slab['bar_spacing_mm']}@{span['room_bar_spacing_mm']}" in report
+        review = [f"{bay['bay']} {bay['status']}" for bay in bays]
+        return f"{len(lines)} column lines, {len(ancillary['beams_v2'])} beams; bays {', '.join(review)}"
+
+    check("C4-FRAMING", framing_sheets_match)
+
     frame_register = run["input_snapshot"].get("hip_roof_framing")
     if "roof_draft_design_basis" in geometry or frame_register:
         def measured_spacing(axes):
@@ -1940,6 +2005,219 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             return f"{len(purlin['checks'])} purlin checks across {len(checked_planes)} roof planes match A7, STR-CALC and BOQ"
 
         check("ROOF-PURLIN", roof_purlin_matches)
+
+        def roof_supports_match():
+            """The bearings in A7, the ring beam of the model and the review sheet name the same parts."""
+            from openpyxl import load_workbook
+
+            from app.services.calculators.roof_support_register import roof_supports
+            from app.services.generators.roof_support_sheets import SHEET_NAME
+
+            roof = roof_supports(run["input_snapshot"])
+            shown = metadata["A7"]["source_data_contract"]["roof_supports"]
+            with _pdf(files["A7"]) as doc:
+                pages = {page.number + 1: " ".join(page.get_text().split()) for page in doc}
+            ties = {tie["code"]: tie for tie in roof["ties"]}
+            model = {beam["code"]: beam for beam in scene["roof_tie_beams"]}
+            assert ties.keys() == model.keys() and roof["ring"]["closed"] and not roof["ring"]["free_ends"]
+            for code, tie in ties.items():
+                beam = model[code]
+                assert beam["id"] == f"rb-{tie['beam_id']}"
+                assert (beam["width_m"], beam["depth_m"]) == (0.15, 0.30)
+                assert beam["top_z_m"] == pytest.approx(tie["top_m"], abs=.0002)
+                for side in ("start", "end"):
+                    assert [1000 * v for v in beam[f"{side}_m"]] == pytest.approx(tie[f"{side}_mm"], abs=.11)
+            heads = {o["id"]: o["z_bottom_m"] + o["height_m"] for o in scene["openings"]}
+            assert roof["openings"] and all(
+                heads[o["id"]] == pytest.approx(o["head_m"], abs=.0002) and o["clear_mm"] >= 0 for o in roof["openings"]
+            ), (case, roof["openings"])
+            views, = [s for s in shown["sheets"] if s["kind"] == "views"]
+            seen = {(s["kind"], s["roof"], s["name"]): s["count"] for s in views["sets"]}
+            assert seen["tie", "คอนกรีต", "คานรัดหัวเสา RB"] == len(ties)
+            assert sum(n for (kind, _, _), n in seen.items() if kind in {"support", "rafter", "purlin"}) == sum(
+                len(p["members"]) for p in roof["planes"])
+            assert all(v["lines"] == sum(seen.values()) for v in views["views"])
+            assert all(pages[views["page"]].count(c["code"]) >= 2 for c in roof["columns"])
+            if case.startswith("muji"):
+                joint, = views["joints"]
+                assert joint["upper"] == "R1" and joint["length_m"] == pytest.approx(6.0, abs=.01) and joint["step_mm"][0] > 0
+            ring_page, = [pages[s["page"]] for s in shown["sheets"] if s["kind"] == "ties"]
+            assert all(ring_page.count(code) >= 2 for code in ties) and f"{roof['ring']['concrete_m3']:.3f}" in ring_page
+            total = 0
+            for plane, record in zip(roof["planes"], shown["planes"], strict=True):
+                assert plane["plane_id"] == record["roof_plane_id"] and not record["not_held"], (case, record)
+                members = {m["id"]: m for m in plane["members"]}
+                assert len(members) == len(plane["members"]) == record["members"]
+                total += len(members)
+                drawn = {s["kind"]: s for s in shown["sheets"] if s["roof"] == plane["label"] and s["kind"] != "members"}
+                table = " ".join(pages[s["page"]] for s in shown["sheets"]
+                                 if s["roof"] == plane["label"] and s["kind"] == "members")
+                for member in members.values():
+                    layer = "purlin" if member["layer"] == "purlin" else "rafter"
+                    sheet = drawn[layer]
+                    text = pages[sheet["page"]].split()
+                    label = member["id"] if member["layer"] == "support" else member["id"].split("-", 1)[1]
+                    assert label in text or member["id"] in sheet["unlabelled"], (case, member["id"])
+                    for rest in member["rests"]:
+                        assert rest["kind"] != "tie_beam" or rest["on"] in ties
+                for group in plane["groups"]:
+                    assert group["section"] in table
+                assert len({m["id"] for m in members.values() if m["layer"] == "purlin"}) == sum(
+                    g["count"] for g in plane["groups"] if g["layer"] == "purlin")
+            book = load_workbook(io.BytesIO(files["BOQ-CONC"]), data_only=True)[SHEET_NAME]
+            cells = {str(row[0]): row for row in book.iter_rows(values_only=True) if row[0]}
+            for code, tie in ties.items():
+                assert cells[code][6] == pytest.approx(tie["concrete_m3"])
+            counts = Counter(item["code"] for plane in roof["planes"] for item in plane["open"])
+            if case.startswith("hip"):
+                assert counts["column_in_member"] == 6 and counts["post_without_beam"] == 4
+            return (f"{total} members on {len(roof['planes'])} roofs, {len(ties)} ring beams "
+                    f"{roof['ring']['concrete_m3']} m3; open {dict(counts)}")
+
+        check("A7-ROOF-SUPPORTS", roof_supports_match)
+
+        def roof_joints_match():
+            """Each roof has its joint cuts, and no eave gutter can spill back under the sheet."""
+            from app.services.calculators.roof_joint_sections import SHEET_MM
+            from app.services.calculators.roof_support_register import roof_supports
+
+            roof = roof_supports(run["input_snapshot"])
+            shown = metadata["A7"]["source_data_contract"]["roof_supports"]
+            details = [(s["page"], d) for s in shown["sheets"] if s["kind"] == "joints" for d in s["details"]]
+            assert [d["number"] for _, d in details] == [s["number"] for s in roof["sections"]]
+            kinds = Counter(s["kind"] for s in roof["sections"])
+            if case.startswith("hip"):
+                assert kinds == {"eave": 1, "ridge": 1, "hip": 1, "valley": 1}, (case, kinds)
+            elif case.startswith("muji"):
+                assert kinds == {"eave": 2, "ridge": 1, "step": 1}, (case, kinds)
+            with _pdf(files["A7"]) as doc:
+                for (page, detail), section in zip(details, roof["sections"], strict=True):
+                    text = " ".join(doc[page - 1].get_text().split())
+                    assert f"DETAIL {detail['number']} " in text and not detail["unlabelled"], (case, detail)
+                    if section["kind"] == "eave":
+                        assert section["gutter"]["lip_below_sheet_mm"] >= SHEET_MM - .1, (case, section["gutter"])
+            return f"{len(details)} joint details {dict(kinds)}"
+
+        check("A7-ROOF-JOINTS", roof_joints_match)
+
+    def ceiling_zones_match():
+        """E3 zones hold every room, lamp and billed ceiling once."""
+        report = metadata["E3"]["ceiling_zones"]
+        zones = [z for page in report["pages"] for z in page["zones"]]
+        rooms = {str(r["id"]) for r in geometry["rooms"]}
+        assert {z["id"] for z in zones} >= rooms and len({z["id"] for z in zones}) == len(zones)
+        assert not [z for z in zones if z["kind"] == "missing"]
+        assert not any(page["unlabelled"] for page in report["pages"])
+        lights = [d for d in calculations["electrical"]["coordination_devices"] if d["type"] == "light"]
+        assert Counter(k for z in zones for k in z["lamp_ids"]) == Counter(d["id"] for d in lights)
+        located = {k: z["id"] for z in zones for k in z["lamp_ids"]}
+        assert all(located[d["id"]] == str(d["room_id"]) for d in lights if d.get("room_id"))
+        finishes = {str(f["room_id"]): f for f in run["input_snapshot"]["architecture"]["ceiling_finishes"]}
+        billed = {i["quantity_evidence_id"]: float(i["quantity"]) for i in calculations["boq"]["items"]
+                  if i.get("kind") == "ceiling_finish"}
+        boards = {z["id"]: z for z in zones if z["kind"] not in {"slab", "sky", "void", "eave"}}
+        assert boards.keys() == finishes.keys()
+        for key, zone in boards.items():
+            assert zone["height_mm"] == pytest.approx(finishes[key]["height_above_floor_mm"])
+            assert zone["bill_m2"] == pytest.approx(billed[f"boq.ceiling.{finishes[key]['finish_id']}"], abs=.0006)
+            assert 0 < zone["clear_m2"] < zone["bill_m2"]
+        with _pdf(files["E3"]) as doc:
+            for page in report["pages"]:
+                assert "CEILING FLOOR" in doc[page["page"] - 1].get_text()
+            assert max(page["page"] for page in report["pages"]) == len(doc) - 1  # The register is still last.
+        return f"{len(boards)} ceilings, {len(lights)} lamps, {sum(z['bill_m2'] for z in boards.values()):.2f} m2 billed"
+
+    if case.startswith(("hip", "muji")):
+        check("E3-CEILING-ZONES", ceiling_zones_match)
+
+    def open_areas_match():
+        """A-11 details name the frozen terrace openings and the devices of the utility room."""
+        pages = metadata["A-11"]["open_area_details"]
+        assert [p["kind"] for p in pages] == (["terrace", "utility"] if case.startswith("hip") else ["utility"])
+        with _pdf(files["A-11"]) as doc:
+            later = len(metadata["A-11"].get("stair_details", [])) + len(metadata["A-11"]["opening_plans"])
+            assert len(doc) == metadata["A-11"]["sheet_count"] == pages[-1]["page"] + later
+            texts = {p["kind"]: " ".join(doc[p["page"] - 1].get_text().split()) for p in pages}
+        utility = pages[-1]
+        room = next(r for r in geometry["rooms"] if str(r["id"]) == utility["room_id"])
+        assert room["room_type"] == "utility" and "UTILITY ROOM DETAIL" in texts["utility"]
+        inside = [d for d in calculations["electrical"]["coordination_devices"] if str(d.get("room_id")) == utility["room_id"]]
+        assert inside and {d["id"] for d in inside} == set(utility["device_ids"]) >= set(utility["behind_counter"])
+        assert {p["system"] for p in utility["nearest_pipes"]} == {"supply", "drain"}
+        for option in utility["machine"].values():
+            assert option["fits"] == (option["short_mm"] == 0), option
+        if case.startswith("hip"):
+            deck = pages[0]
+            sides = {str(o["id"]) for o in geometry["openings"] if o["opening_subtype"] == "terrace_open_side"}
+            assert set(deck["opening_ids"]) == sides and len(sides) == 2 and deck["door_ids"]
+            assert 0 < deck["open_to_sky_m2"] and deck["flow_lpm"] == pytest.approx(
+                deck["open_to_sky_m2"] * deck["rain_mm_h"] / 60, abs=.06)
+            assert len(deck["draft"]["outlets_mm"]) == 2 and "TERRACE PLAN" in texts["terrace"]
+            assert {"no_outlet", "guard_not_designed", "not_in_bill"} <= {r["code"] for r in deck["open"]}
+        return f"{len(pages)} detail pages, machine fits {[m['fits'] for m in utility['machine'].values()]}"
+
+    if case.startswith(("hip", "muji")):
+        check("A-11-OPEN-AREAS", open_areas_match)
+
+    def stair_detail_match():
+        """A-11 prints every step of the frozen stair with the headroom that the Run measured."""
+        shafts = geometry["ancillary_geometry"].get("stair_shafts") or []
+        if not case.startswith("hip"):
+            assert not shafts and "stair_details" not in metadata["A-11"]
+            return "single storey, no stair sheet"
+        (page,), (shaft,) = metadata["A-11"]["stair_details"], shafts
+        stair, clearance = shaft["properties"]["stair_geometry"], run["input_snapshot"]["hip_stair_clearance"]
+        assert page["shaft_id"] == str(shaft["id"]) and page["geometry_sha256"] == stair["geometry_sha256"]
+        heads = {s["surface_id"]: s["clear_mm"] for s in clearance["surfaces"]}
+        assert len(page["steps"]) == stair["riser_count"] and page["headroom"]["measured_mm"] == clearance["measured_mm"]
+        with _pdf(files["A-11"]) as doc:
+            text = " ".join(doc[page["page"] - 1].get_text().split())
+        for step in page["steps"]:
+            assert step["headroom_mm"] == heads[step["surface_id"]] and f"{step['level_mm'] / 1000:+.3f}" in text, step
+        assert page["steps"][-1]["level_mm"] == stair["top_level_mm"]
+        # The Run has no guard at this edge or in front of this window. Change this when the model gets one.
+        assert [e["at"] for e in page["edges"]] == ["LANDING-TOP"]
+        assert {"edge_guard", "window_guard", "rail_gap"} <= {r["code"] for r in page["open"]}
+        return f"{len(page['steps'])} steps, open edge {page['edges'][0]['length_mm']:.0f} mm"
+
+    if case.startswith(("hip", "muji")):
+        check("A-11-STAIR", stair_detail_match)
+
+    def opening_numbers_match():
+        """A-3, A-4, the numbered plans of A-11 and the lintel table of A-24 use one number for each opening."""
+        from openpyxl import load_workbook
+
+        plans = [p for p in metadata["A-11"]["opening_plans"] if p["kind"] == "plan"]
+        named = {o["id"]: o for p in plans for o in p["openings"]}
+        assert named.keys() == openings.keys() and len({o["number"] for o in named.values()}) == len(named)
+        assert metadata["A-11"]["opening_plans"][-1]["kind"] == "frames"
+        lintels = {o["id"]: o for p in metadata["A-24"]["opening_lintels"] for o in p["openings"]}
+        assert {k: o["number"] for k, o in lintels.items()} == {k: o["number"] for k, o in named.items()}
+        for code, kind in (("A3", "door"), ("A4", "window")):
+            sheet = load_workbook(io.BytesIO(files[code])).worksheets[0]
+            ids = json.loads(_workbook_values(files[code])["opening_ids"])
+            for row, key in enumerate(ids, start=6):
+                assert openings[key]["opening_type"] == kind and sheet.cell(row, 1).value == named[key]["number"]
+                assert sheet.cell(row, 12).value == named[key]["mark"]
+                if kind == "door":
+                    swing = named[key]["swing"]
+                    assert sheet.cell(row, 13).value == swing["into"]
+                    assert sheet.cell(row, 14).value == {"left": "ซ้าย", "right": "ขวา"}[swing["hand"]]
+        for code, pages in (("A-11", plans), ("A-24", metadata["A-24"]["opening_lintels"])):
+            with _pdf(files[code]) as doc:
+                assert len(doc) == metadata[code]["sheet_count"]
+                for page in pages:
+                    text = doc[page["page"] - 1].get_text()
+                    assert all(o["number"] in text for o in page["openings"]), (code, page["page"])
+        clashes = {o["number"]: c for o in named.values() for c in o["checks"] if c.startswith(("panel:", "door:"))}
+        assert not clashes, clashes
+        blocked = sum("leaf_in_way" in o["checks"] for o in named.values())
+        # Four MUJI doors open into the 1.2 m hall. Change this when the owner has chosen another swing.
+        assert blocked == (0 if case.startswith("hip") else 4), blocked
+        return f"{len(named)} openings, {blocked} leaves in a walkway"
+
+    if case.startswith(("hip", "muji")):
+        check("OPENING-NUMBERS", opening_numbers_match)
 
     if issued is None:
         session.expire_all()

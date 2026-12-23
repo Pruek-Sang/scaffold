@@ -36,6 +36,7 @@ from app.services.generators.geometry_loader import (
     RoomBoundary,
     load_geometry,
 )
+from app.services.generators.ceiling_zone_sheets import ceiling_zones, draw_ceiling_zone_sheets, zone_totals
 from app.services.generators.electrical_symbol_registry import lighting_plan_device_kind
 from app.services.generators.ceiling_finish_model import exposure_label, read_ceiling_finish, validate_ceiling_finishes, finish_grid_segments
 from app.services.generators.pdf_fonts import get_pdf_font_name
@@ -589,6 +590,21 @@ class LightingRCPGenerator(BaseGenerator):
                           "room_ids": [str(room["id"]) for room in view.rooms],
                           "device_ids": [str(device.id) for device in view.devices]})
         scales = {page["drawing_scale"] for page in pages}
+        zone_report: dict[str, Any] | None = None
+        parameters = input_data.spec_json.get("preliminary_ceiling_parameter_register")
+        if finishes and parameters and input_data.dxf_composition is not None:
+            # The register stays the last page. Zone sheets stand between it and the lamp plans.
+            zones = ceiling_zones(input_data.dxf_composition, finishes, finish_tags, parameters, [
+                {"id": str(d.id), "floor_number": d.floor_number, "x_mm": d.x_mm, "y_mm": d.y_mm} for d in light_devices])
+            try:
+                zone_pages = draw_ceiling_zone_sheets(c, page_size, sheet_size, audit_tag, zones,
+                                                      project_name=input_data.project_name,
+                                                      project_code=input_data.project_code)
+            except ValueError as error:
+                raise RCPLayoutCapacityError(str(error)) from error
+            zone_report = {"pages": zone_pages, "totals": [
+                {**row, "bill_m2": round(row["bill_m2"], 4), "clear_m2": round(row["clear_m2"], 4)}
+                for row in zone_totals(zones)]}
         if finish_tags:
             self._draw_ceiling_material_register(
                 c, page_size, finish_tags, audit_tag, views=views, finishes=finishes, spec=input_data.spec_json,
@@ -613,6 +629,7 @@ class LightingRCPGenerator(BaseGenerator):
                 "pages": pages,
                 "ceiling_finish_ids": sorted(finish.finish_id for finish in finishes.values()),
                 "ceiling_finish_tags": finish_tags,
+                **({"ceiling_zones": zone_report} if zone_report else {}),
                 "source_status": source_status,
                 "fixture_count": len(light_devices),
                 "switch_count": len(switch_devices),

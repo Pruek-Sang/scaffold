@@ -40,6 +40,7 @@ from app.services.calculators.civil_v2.profile_v2 import (
 )
 from app.services.calculators.civil_v2.rc_slab_and_beam import design_rc_slab_panel
 from app.services.calculators.civil_v2.rebar_takeoff import build_canonical_rebar_and_concrete_takeoff
+from app.services.calculators.civil_v2.slab_bays import design_slabs_for_bays
 
 
 def _roof_gravity_basis(spec: dict[str, Any], geometry: dict[str, Any]) -> dict[str, Any] | None:
@@ -245,7 +246,8 @@ def run_civil_v2_pipeline(
     member_roof = roof_distribution["method"] == MEMBER_ROOF_METHOD
 
     # ── Slab & Beam RC checks ─────────────────────────────────────────────
-    slab_designs = [design_rc_slab_panel(p, profile) for p in framing["slab_panels"]]
+    slab_designs = design_slabs_for_bays(
+        [design_rc_slab_panel(p, profile) for p in framing["slab_panels"]], framing, updated_geometry, profile)
     beam_designs = framing["beam_designs"]
 
     # ── Per-support Foundation Selection (Isolated / Combined / Pile Cap) ─

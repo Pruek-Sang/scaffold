@@ -887,6 +887,7 @@ class StructuralCalcGenerator(BaseGenerator):
                 )
             )
 
+        self._append_civil_v2_floor_checks(story, styles, civil_v2)
         if sections:
             self._append_civil_v2_member_schedule(story, styles, sections)
         pile_caps = [fnd for fnd in foundations if fnd["foundation_type"] == "pile_cap"]
@@ -1050,6 +1051,45 @@ class StructuralCalcGenerator(BaseGenerator):
             story.append(Paragraph("Column grid for reference only. " + ", ".join(bays), styles["small"]))
         for reason in purlin["missing_evidence"]:
             story.append(Paragraph(escape(str(reason)), styles["small"]))
+
+    def _append_civil_v2_floor_checks(
+        self, story: list[Any], styles: dict[str, ParagraphStyle], civil_v2: dict[str, Any],
+    ) -> None:
+        """Show the span, demand and capacity behind each beam and slab on C4."""
+        beams, slabs = civil_v2.get("beam_designs") or [], civil_v2.get("slab_designs") or []
+        if beams:
+            rows: list[list[Any]] = [[
+                "Beam", "Clear span (m)", "wu (kN/m)", "Mu / phiMn (kNm)", "Vu / phiVn (kN)", "Defl / limit (mm)", "Result"]]
+            for row in beams:
+                if row.get("passed") is not True or "mu_knm" not in row:
+                    rows.append([row["beam_code"], f"{row['clear_span_m']:.3f}", *["-"] * 4, "REVIEW"])
+                    continue
+                rows.append([
+                    row["beam_code"], f"{row['clear_span_m']:.3f}", f"{row['factored_wu_kn_m']:.2f}",
+                    f"{row['mu_knm']:.2f} / {row['phi_mn_knm']:.2f}", f"{row['vu_kn']:.2f} / {row['phi_vn_kn']:.2f}",
+                    f"{row['deflection_mm']:.2f} / {row['deflection_limit_mm']:.2f}", "OK",
+                ])
+            story.append(Paragraph("Beam checks, simple span 1.4D + 1.7L", styles["h2"]))
+            self._append_table(story, rows, [width * mm for width in (18, 22, 20, 34, 34, 32, 18)])
+        spans = [row for row in slabs if row.get("design_span")]
+        if spans:
+            rows = [["Panel", "Beam bay", "Span (m)", "qu (kPa)", "M / phiMn (kNm/m)", "Issued bars", "Room only", "Note"]]
+            for row in spans:
+                basis = row["design_span"]
+                note = ("Opening" if basis["opening_m2"] > 0 else "" if basis["regular"] else "Shape")
+                rows.append([
+                    row["panel_id"], basis["bay"], f"{basis['short_m']:.2f} x {basis['long_m']:.2f}",
+                    f"{row['qu_kpa']:.2f}", f"{max(row['mu_pos_knm_m'], row['mu_neg_knm_m']):.2f} / {row['phi_mn_knm_m']:.2f}",
+                    f"DB{row['bar_diameter_mm']}@{row['bar_spacing_mm']}", f"@{basis['room_bar_spacing_mm']}",
+                    note if row["passed"] else "REVIEW",
+                ])
+            story.append(Paragraph("Suspended slab checks between real beams", styles["h2"]))
+            story.append(Paragraph(
+                "Room edges are not supports. Bars follow the governing beam bay. Openings and irregular bays keep this "
+                "as a lower limit and still need a trimmer design. Bar laps across rooms are not in the takeoff.",
+                styles["small"],
+            ))
+            self._append_table(story, rows, [width * mm for width in (30, 26, 24, 17, 30, 21, 17, 17)])
 
     def _append_civil_v2_member_schedule(
         self,

@@ -12,6 +12,8 @@ STORAGE_STEP_M = 0.001
 GRADE_BEAM_PAD_STEP_M = 0.05
 # Coordination assumption only. The founding depth needs a soil report and an engineer.
 FOOTING_TOP_BELOW_SLAB_M = 0.50
+# Smallest pedestal drawn between a footing and its column. Not a designed section.
+PEDESTAL_MIN_SIZE_M = 0.25
 
 
 def foundation_top_level_m(

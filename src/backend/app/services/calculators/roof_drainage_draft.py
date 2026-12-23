@@ -148,7 +148,7 @@ def without_verified_eave_drainage(snapshot: dict[str, Any]) -> dict[str, Any]:
         del snapshot["hip_frame_sha256"]
         del snapshot["ancillary_geometry"]["roof_planes"][0]["properties"]["structure_layout"]
     snapshot = without_verified_draft_design(snapshot)
-    from app.services.calculators.roof_draft_drainage import HIP_RULE, hip_declaration
+    from app.services.calculators.roof_draft_drainage import HIP_RULE, declared_lip, hip_declaration
 
     declarations = snapshot.get(KEY)
     hip_outlets = isinstance(declarations, dict) and any(
@@ -160,7 +160,8 @@ def without_verified_eave_drainage(snapshot: dict[str, Any]) -> dict[str, Any]:
 
         roof, = snapshot["ancillary_geometry"]["roof_planes"]
         if (snapshot.get("hip_drainage_rule") != HIP_RULE
-                or snapshot.get(KEY) != {roof["id"]: hip_declaration(roof)}):
+                or not isinstance(declarations, dict)
+                or declarations != {roof["id"]: hip_declaration(roof, declared_lip(roof, declarations.get(roof["id"])))}):
             raise ValueError("HIP gutter design differs from source faces or falls")
         snapshot = {key: value for key, value in snapshot.items() if key != "hip_drainage_rule"}
     if KEY not in snapshot:

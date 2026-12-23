@@ -104,7 +104,8 @@ def detail_ink(page: dict[str, Any]) -> list[Ink]:
         else:
             ground = row["ground"]
             label(61, y + 6, f"{row['action'].upper()}    H {h:g}    NOMINAL COVER {cover:g}")
-            label(174, y + 6, "MID-DEPTH MESH" if ground else "TOP + BOTTOM   /   VERIFY BBS")
+            label(174, y + 6, "MID-DEPTH MESH" if ground else
+                  f"TOP + BOTTOM  /  {'BAY ' + row['bay'] if 'bay' in row else 'VERIFY BBS'}")
             for j, axis in enumerate(("X", "Y")):
                 x = 4 + 158 * j
                 if j:
