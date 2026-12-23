@@ -46,9 +46,16 @@ def check_step(text, viewer):
         storey = refs(items[local])[0]
         return tuple(a+b for a, b in zip(origin(storey), origin(local), strict=True)), shape
     floors = {r["id"]: r["elevation_m"] for r in viewer["storeys"]}
+    properties = {}
+    for line in items.values():
+        if line.startswith("IFCRELDEFINESBYPROPERTIES("):
+            element, pset = refs(line)[-2:]
+            if "'ScaffoldRoute'" in items[pset]:
+                assert element not in properties
+                properties[element] = [items[k] for k in refs(items[pset])[1:]]
     axis_entities = {}
     anchors = {}
-    for line in items.values():
+    for entity, line in items.items():
         if line.startswith("IFCANNOTATION("):
             anchors[line.split("'")[3]] = line
         if not line.startswith(("IFCPIPESEGMENT(", "IFCCABLECARRIERSEGMENT(")):
@@ -56,11 +63,18 @@ def check_step(text, viewer):
         if "Preliminary centreline only." in line:
             key = line.split("'")[3]
             assert key not in axis_entities
-            axis_entities[key] = line
+            axis_entities[key] = (entity, line)
     assert len(axis_entities) == len(layers["conduits"]) + len(layers["site_routes"])
     for layer, kind in (("site_routes", "IFCPIPESEGMENT"), ("conduits", "IFCCABLECARRIERSEGMENT")):
         for r in layers[layer]:
-            line = axis_entities[r["id"]]
+            entity, line = axis_entities[r["id"]]
+            props = properties[entity]
+            length_key = "SitePipeLength" if layer == "site_routes" else "ConduitLength"
+            for key, value in ((length_key, r["length_m"]), ("NominalDiameter", r["dn_mm"] / 1000)):
+                matches = [p for p in props if p.startswith(f"IFCPROPERTYSINGLEVALUE('{key}',")]
+                assert len(matches) == 1, (r["id"], key)
+                assert float(matches[0].split("IFCLENGTHMEASURE(")[1].split(")")[0]) == pytest.approx(value, abs=1e-6)
+            assert any("'ClashReady',$,IFCBOOLEAN(.F.)" in p for p in props)
             assert line.startswith(kind+"(")
             zero, shape = placement(line)
             assert zero == pytest.approx((0, 0, floors[r["floor_id"]]), abs=.0001)

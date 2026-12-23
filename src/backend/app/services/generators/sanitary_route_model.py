@@ -171,6 +171,18 @@ BATHROOM_KEYS = ("bath", "toilet", "wc", "restroom", "sanitary")
 KITCHEN_KEYS = ("kitchen", "pantry", "sink")
 
 
+def with_riser_labels(model: SanitaryRouteModel) -> SanitaryRouteModel:
+    """Use the same two-storey reference on each plan without changing a frozen quantity or model hash."""
+    risers = [replace(seg, floor_number=None) for seg in model.segments if seg.is_interfloor_riser and seg.elevations_m]
+    if not risers:
+        return model
+    _, labelled = _assign_display_ids([], risers)
+    labels = {seg.segment_id: seg.display_id for seg in labelled}
+    return replace(model, segments=[
+        replace(seg, display_id=labels[seg.segment_id]) if seg.segment_id in labels else seg for seg in model.segments
+    ])
+
+
 def _assign_display_ids(
     fixtures: list[SanitaryFixture], segments: list[SanitarySegment]
 ) -> tuple[list[SanitaryFixture], list[SanitarySegment]]:

@@ -105,7 +105,9 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         try:
             detail, status = test(), "PASS"
         except Exception as exc:
-            detail, status = f"{type(exc).__name__}: {str(exc)[:700]}", "FAIL"
+            import traceback
+            frame = traceback.extract_tb(exc.__traceback__)[-1]
+            detail, status = f"{type(exc).__name__} at {frame.name}:{frame.lineno}: {str(exc)[:700]}", "FAIL"
         previous = ledger.get(output)
         if previous:
             status = "FAIL" if "FAIL" in (status, previous["status"]) else "PASS"

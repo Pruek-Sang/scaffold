@@ -477,7 +477,9 @@ def _write_coordination_routes(
             rep = b.add(f"IFCSHAPEREPRESENTATION(#{context},'Axis','Curve3D',(#{geometry}))")
             name = _step_str("Preliminary centreline only. Nominal size, not a clearance envelope.")
             fields.update(FromId=row["from"], ToId=row["to"], GeometryEvidence=row["basis"])
-            lengths.update(NominalDiameter=row["dn_mm"] / 1000, CentrelineLength=row["length_m"])
+            # CentrelineLength is the indoor sanitary register used by the existing takeoff.
+            lengths["NominalDiameter"] = row["dn_mm"] / 1000
+            lengths["ConduitLength" if kind == "conduit" else "SitePipeLength"] = row["length_m"]
             if kind == "conduit":
                 fields.update(CircuitId=row["circuit_id"], System=row["layer"], Conductors=str(row["conductors"]))
                 cls, tail = "IFCCABLECARRIERSEGMENT", f",{tag},.CONDUITSEGMENT."

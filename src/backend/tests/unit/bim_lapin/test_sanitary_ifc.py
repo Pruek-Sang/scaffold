@@ -404,6 +404,9 @@ def test_draft_routes_keep_world_axes_and_reference_points_separate_from_indoor_
     assert not viewer["layers"]["xyz"] and len(viewer["layers"]["xy"]) == 1
     text = render_ifc4_step(scene)
     check_step(text, viewer)
+    for field in ("ConduitLength", "SitePipeLength"):
+        with pytest.raises(AssertionError):
+            check_step(text.replace(field, "CentrelineLength"), viewer)
     shifted = copy.deepcopy(viewer)
     for point in shifted["layers"]["conduits"][0]["points"]:
         point[0] += .1
