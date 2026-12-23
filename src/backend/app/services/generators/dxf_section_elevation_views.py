@@ -37,6 +37,8 @@ from app.services.generators.base import (
     DXFSiteBoundaryInput,
 )
 from app.services.generators.ceiling_finish_model import (
+    CeilingFinish,
+    finish_levels,
     finish_surface,
     read_ceiling_finish,
 )
@@ -87,6 +89,14 @@ from app.services.generators.roof_structure_model import (
 )
 from app.services.generators.roof_structure_model import (
     SOURCE_PATH as ROOF_STRUCTURE_SOURCE_PATH,
+)
+from app.services.generators.section_dimensions import (
+    LEVEL_LABEL_GAP_MM,
+    SectionDimension,
+    grid_dimensions,
+    grid_stations,
+    level_dimensions,
+    section_levels,
 )
 from app.services.generators.section_foundations import (
     SectionFoundation,
@@ -540,6 +550,51 @@ def _draw_section_grid(
     return 3 * len(crossings)
 
 
+def _draw_section_dimensions(
+    msp: Modelspace, rows: list[SectionDimension], section: DXFSectionLineInput,
+    *, x: float, y: float, lanes: dict[str, float], audit_tag: str,
+) -> int:
+    """Draw measured spans as editable lines with end ticks and a value in metres.
+
+    Grid spans run along the cut below the bubbles. Level steps run up the right side.
+    """
+    count = 0
+    tick = 90.0
+    for index, row in enumerate(rows):
+        lane = lanes[row.kind]
+        upright = row.kind == "level_step"
+        ends = [Vec2(lane, y + mark) if upright else Vec2(x + mark, lane) for mark in (row.first_mm, row.second_mm)]
+        tags = (f"sheet_layout=SECTION-{section.section_id}", f"section_id={section.section_id}",
+                f"dimension_kind={row.kind}", f"dimension_index={index}",
+                f"first_mm={row.first_mm:g}", f"second_mm={row.second_mm:g}",
+                "source_status=derived_preliminary", audit_tag)
+        lines = [("SECTION_DIMENSION", ends[0], ends[1])]
+        lines.extend(("SECTION_DIMENSION_TICK", end - Vec2(tick, tick), end + Vec2(tick, tick)) for end in ends)
+        for marker, first, second in lines:
+            line = msp.add_line(first, second, dxfattribs={"layer": "A-ANNO"})
+            line.set_xdata(APPID_SCAFFOLD, xdata_strings(marker, *tags))
+        label = msp.add_text(row.text, dxfattribs={"layer": "A-ANNO", "height": 150.0})
+        if upright:
+            label.set_placement(Vec2(lane + 150.0, y + row.middle_mm - 100.0), align=TextEntityAlignment.LEFT)
+        else:
+            label.set_placement(Vec2(x + row.middle_mm, lane + 60.0), align=TextEntityAlignment.CENTER)
+        label.set_xdata(APPID_SCAFFOLD, xdata_strings("SECTION_DIMENSION_LABEL", *tags))
+        count += 4
+    return count
+
+
+def _draw_section_level_label(
+    msp: Modelspace, text: str, marker: str, section: DXFSectionLineInput,
+    *, x: float, y: float, level_mm: float, audit_tag: str,
+) -> int:
+    label = msp.add_text(text, dxfattribs={"layer": "A-ANNO", "height": 150.0})
+    label.set_placement(Vec2(x - 300.0, y), align=TextEntityAlignment.BOTTOM_RIGHT)
+    label.set_xdata(APPID_SCAFFOLD, xdata_strings(
+        marker, f"sheet_layout=SECTION-{section.section_id}", f"section_id={section.section_id}",
+        f"level_z_mm={level_mm:g}", audit_tag))
+    return 1
+
+
 def _draw_section_foundations(
     msp: Modelspace, rows: list[SectionFoundation], section: DXFSectionLineInput,
     *, x: float, y: float, audit_tag: str,
@@ -608,6 +663,27 @@ def _draw_section_foundations(
     return count
 
 
+def _section_ceiling_boards(
+    finish: CeilingFinish, points: list[tuple[float, float]], spans: list[LineString],
+    cut_line: LineString, start: tuple[float, float], unit: tuple[float, float],
+) -> list[tuple[float, float, float, tuple[str, ...]]]:
+    """Split a cut ceiling into its main board and the strips lowered under beams."""
+    def stations(span: LineString) -> tuple[float, float]:
+        first, last = sorted(_projection_distance(point, start, unit) for point in (span.coords[0], span.coords[-1]))
+        return first, last
+
+    if not finish.drops:
+        return [(*stations(span), finish.height_mm, ()) for span in spans]
+    boards: list[tuple[float, float, float, tuple[str, ...]]] = []
+    for area, height, drop in finish_levels(finish, points)[0]:
+        tags = () if drop is None else (f"drop_id={drop.drop_id}", f"drop_height_mm={height:g}")
+        for part in get_parts(area.intersection(cut_line)):
+            if (isinstance(part, LineString) and part.length > 1e-6
+                    and area.contains(part.interpolate(0.5, normalized=True))):
+                boards.append((*stations(part), height, tags))
+    return sorted(boards)
+
+
 def _section_beam_cuts(
     cut: LineString, rows: list[dict[str, Any]],
 ) -> list[tuple[dict[str, Any], tuple[float, float, float, float]]]:
@@ -648,6 +724,7 @@ def draw_section_views(
     grid_sources: list[dict[str, Any]] | None = None,
     parapet_solids: list[ParapetSolid] | None = None,
     foundation_sources: dict[str, list[dict[str, Any]]] | None = None,
+    dimension_grids: list[dict[str, Any]] | None = None,
 ) -> list[ArchitecturalSheetView]:
     """Project persisted section cuts through the canonical wall handoff."""
 
@@ -881,13 +958,19 @@ def draw_section_views(
                 section_tags = (f"sheet_layout=SECTION-{section.section_id}",
                                 f"section_id={section.section_id}", f"floor_id={floor.floor_id}",
                                 *finish.source_tags, audit_tag)
-                for span in spans:
-                    left, right = sorted(_projection_distance(point, start, unit)
-                                         for point in (span.coords[0], span.coords[-1]))
-                    line = msp.add_line((cursor_x+left, ceiling_y), (cursor_x+right, ceiling_y),
-                                        dxfattribs={"layer": "A-CEIL"})
-                    line.set_xdata(APPID_SCAFFOLD, xdata_strings("SECTION_CEILING_FINISH", *section_tags))
-                    entity_count += 1
+                for left, right, height, drop_tags in _section_ceiling_boards(
+                    finish, _room_points(room), spans, cut_line, start, unit,
+                ):
+                    board_y = level_y + height
+                    edges = [((cursor_x+left, board_y), (cursor_x+right, board_y))]
+                    if drop_tags:
+                        # A lowered strip closes against the main ceiling at each cut end.
+                        edges.extend(((cursor_x+end, board_y), (cursor_x+end, ceiling_y)) for end in (left, right))
+                    for first, second in edges:
+                        line = msp.add_line(first, second, dxfattribs={"layer": "A-CEIL"})
+                        line.set_xdata(APPID_SCAFFOLD, xdata_strings(
+                            "SECTION_CEILING_FINISH", *section_tags, *drop_tags))
+                        entity_count += 1
                 if spans:
                     room_name = str(room.get("name") or "").strip()
                     longest = max(spans, key=lambda span: span.length)
@@ -897,6 +980,14 @@ def draw_section_views(
                         label = msp.add_text(room_name, dxfattribs={"layer": "A-ANNO", "height": 150.})
                         label.set_placement(Vec2(cursor_x+station, level_y+650.), align=TextEntityAlignment.CENTER)
                         label.set_xdata(APPID_SCAFFOLD, xdata_strings("SECTION_ROOM_NAME", *section_tags))
+                        entity_count += 1
+                    if dimension_grids and longest.length >= 1400.:
+                        middle = longest.interpolate(0.5, normalized=True)
+                        station = _projection_distance((middle.x, middle.y), start, unit)
+                        label = msp.add_text(f"CH {finish.height_mm / 1000:.2f}",
+                                             dxfattribs={"layer": "A-ANNO", "height": 150.})
+                        label.set_placement(Vec2(cursor_x+station, level_y+1350.), align=TextEntityAlignment.CENTER)
+                        label.set_xdata(APPID_SCAFFOLD, xdata_strings("SECTION_CEILING_HEIGHT", *section_tags))
                         entity_count += 1
 
             for opening in openings:
@@ -1178,6 +1269,33 @@ def draw_section_views(
             datum.set_xdata(APPID_SCAFFOLD, tags)
             marker.set_xdata(APPID_SCAFFOLD, tags)
             entity_count += 2
+
+        if dimension_grids:
+            top_floor = max(floors, key=lambda floor: floor.floor_number)
+            wall_head = max((solid[3] for wall in section_walls[(section.section_id, str(top_floor.floor_id))][0]
+                             for solid in wall.solids), default=None)
+            marks, wall_head_shown = section_levels(
+                (floor.level_z_mm for floor in floors), wall_head,
+                max(roof_cut_levels)[0] if roof_cut_levels else None,
+            )
+            bubble_y = offset_y - 450.0
+            entity_count += _draw_section_dimensions(
+                msp, [*grid_dimensions(grid_stations(dimension_grids, start, unit, length)), *level_dimensions(marks)],
+                section, x=cursor_x, y=base_y, audit_tag=audit_tag,
+                lanes={"grid_bay": bubble_y - 700.0, "grid_total": bubble_y - 1400.0,
+                       "level_step": cursor_x + length + 550.0},
+            )
+            if wall_head is not None and wall_head_shown:
+                entity_count += _draw_section_level_label(
+                    msp, f"WALL HEAD {wall_head / 1000:+.2f}m", "SECTION_WALL_HEAD_LEVEL", section,
+                    x=cursor_x, y=base_y + wall_head + 120.0, level_mm=wall_head, audit_tag=audit_tag)
+            ground_level = min(floor.level_z_mm for floor in floors)
+            if abs(ground_level) >= 1e-6:
+                # The lowest floor is not at the ground line, so the ground needs its own label.
+                above = ground_level >= LEVEL_LABEL_GAP_MM or ground_level < 0
+                entity_count += _draw_section_level_label(
+                    msp, "GL +0.00m", "SECTION_GROUND_LEVEL", section, x=cursor_x,
+                    y=base_y + (120.0 if above else -420.0), level_mm=0.0, audit_tag=audit_tag)
 
         title = msp.add_text(
             f"SECTION {section.section_id} / {section.view_direction.replace('_', ' ')}",

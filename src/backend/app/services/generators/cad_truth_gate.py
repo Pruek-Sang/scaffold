@@ -3917,6 +3917,119 @@ def _verify_section_foundations(
                       "drawn": sorted(codes), "issues": issues, "tolerance_mm": tolerance_mm})
 
 
+def _verify_section_dimensions(
+    *, document: Any, file_name: str, composition: Mapping[str, Any],
+    tolerance_mm: float, checks: list[dict[str, Any]], errors: list[str],
+) -> None:
+    """Measure section dimensions against the frozen grid, floor levels and the drawn cut.
+
+    Grid crossings are solved here from the drawing-set model. Wall head and roof
+    levels are read from the cut ink, which has its own source checks.
+    """
+    civil_v2 = composition.get("structural_v2")
+    grids = _rows(civil_v2.get("grids")) if isinstance(civil_v2, Mapping) else []
+    if not grids:
+        return  # Earlier runs have no Civil V2 grid and keep their undimensioned sections.
+    floors = _rows(composition.get("floors"))
+    top_floor = max(floors, key=lambda floor: int(floor["floor_number"]))
+    ceilings = {str(room.get("id")): float(room["ceiling_finish"]["height_above_floor_mm"])
+                for floor in floors for room in _rows(floor.get("rooms")) if room.get("ceiling_finish")}
+    entities = list(document.modelspace())
+    for section in _rows(composition.get("section_lines")):
+        identity = str(section["section_id"])
+        sx, sy, ex, ey = (float(section[key]) for key in ("start_x_mm", "start_y_mm", "end_x_mm", "end_y_mm"))
+        length = math.hypot(ex - sx, ey - sy)
+        if length <= .01 or not math.isfinite(length):
+            raise ValueError("invalid section cut")
+        stations = set()
+        for grid in grids:
+            low, high = (sx, ex) if grid["axis"] == "X" else (sy, ey)
+            position = float(grid["position_mm"])
+            if abs(high - low) > 1e-6 and min(low, high) - 1e-3 <= position <= max(low, high) + 1e-3:
+                stations.add(round((position - low) / (high - low) * length, 3))
+        marks = sorted(stations)
+        wanted = [("grid_bay", low, high) for low, high in zip(marks, marks[1:], strict=False)]
+        if len(marks) > 2:
+            wanted.append(("grid_total", marks[0], marks[-1]))
+
+        owned = [(entity, _xdata_markers(entity), _xdata_mapping(entity)) for entity in entities
+                 if _xdata_mapping(entity).get("sheet_layout") == f"SECTION-{identity}"]
+        grounds = [entity for entity, markers, _ in owned if "SECTION_GROUND" in markers]
+        issues: list[str] = []
+        drawn: list[dict[str, Any]] = []
+        if len(grounds) != 1 or grounds[0].dxftype() != "LINE":
+            issues.append("section has no single ground datum")
+        else:
+            origin = grounds[0].dxf.start
+
+            def highest(marker: str, floor_id: str | None = None) -> float | None:
+                return max((point[1] - origin.y for entity, markers, data in owned
+                            if marker in markers and entity.dxftype() == "LWPOLYLINE"
+                            and (floor_id is None or data.get("floor_id") == floor_id)
+                            for point in entity.get_points("xy")), default=None)
+
+            levels = {0.0, *(float(floor["level_z_mm"]) for floor in floors)}
+            roof_cut = highest("SECTION_ROOF_PROFILE")
+            if roof_cut is not None and all(abs(roof_cut - level) > 1.0 for level in levels):
+                levels.add(roof_cut)
+            wall_head = highest("SECTION_WALL", str(top_floor["floor_id"]))
+            if wall_head is not None and all(abs(wall_head - level) >= 500.0 for level in levels):
+                levels.add(wall_head)
+            steps = sorted(levels)
+            wanted.extend(("level_step", low, high) for low, high in zip(steps, steps[1:], strict=False))
+
+            values: dict[str, list[float]] = {}
+            for entity, markers, data in owned:
+                if "SECTION_DIMENSION" not in markers:
+                    continue
+                kind, index = data.get("dimension_kind", ""), data.get("dimension_index")
+                if entity.dxftype() != "LINE" or not _section_entity_is_plotted(document, entity):
+                    issues.append(f"{kind} {index}: dimension line is hidden or not editable")
+                    continue
+                first, second = entity.dxf.start, entity.dxf.end
+                upright = kind == "level_step"
+                low, high = sorted((first.y - origin.y, second.y - origin.y) if upright
+                                   else (first.x - origin.x, second.x - origin.x))
+                if abs((first.x - second.x) if upright else (first.y - second.y)) > tolerance_mm:
+                    issues.append(f"{kind} {index}: dimension line is not straight along its chain")
+                match = next((row for row in wanted if row[0] == kind and abs(row[1] - low) <= tolerance_mm
+                              and abs(row[2] - high) <= tolerance_mm), None)
+                if match is None:
+                    issues.append(f"{kind} {index}: span {low:g} to {high:g} has no source")
+                    continue
+                wanted.remove(match)
+                labels = [label for label, tags, other in owned if "SECTION_DIMENSION_LABEL" in tags
+                          and other.get("dimension_kind") == kind and other.get("dimension_index") == index]
+                text = str(labels[0].dxf.text) if len(labels) == 1 and labels[0].dxftype() == "TEXT" else ""
+                # A printed value may only differ by its own rounding.
+                rounding = {2: 0.5, 3: 0.51}.get(len(text.partition(".")[2]))
+                if (rounding is None or not re.fullmatch(r"\d+\.\d+", text)
+                        or abs(float(text) * 1000 - (high - low)) > rounding + tolerance_mm
+                        or not _section_entity_is_plotted(document, labels[0])):
+                    issues.append(f"{kind} {index}: value {text!r} does not match {high - low:g} mm")
+                    continue
+                values.setdefault(kind, []).append(float(text))
+                drawn.append({"kind": kind, "from_mm": low, "to_mm": high, "text": text})
+            if wanted:
+                issues.append(f"missing dimensions: {wanted}")
+            label_count = sum("SECTION_DIMENSION_LABEL" in markers for _, markers, _ in owned)
+            line_count = sum("SECTION_DIMENSION" in markers for _, markers, _ in owned)
+            if label_count != line_count:
+                issues.append("dimension lines and values differ in number")
+            total = values.get("grid_total")
+            if total and abs(sum(values.get("grid_bay", [])) - total[0]) > 1e-3 * len(marks):
+                issues.append("grid bays do not add up to the printed total")
+            for entity, markers, data in owned:
+                if "SECTION_CEILING_HEIGHT" in markers:
+                    height = ceilings.get(data.get("room_id", ""))
+                    if height is None or str(entity.dxf.text) != f"CH {height / 1000:.2f}":
+                        issues.append(f"ceiling height {entity.dxf.text!r} differs from room {data.get('room_id')}")
+        _record_check(checks, errors, name=f"{file_name}:section_dimensions:{identity}",
+            passed=not issues, error=f"{file_name} {identity} section dimensions: {'; '.join(issues)}",
+            evidence={"policy": "scaffold.section_dimension_truth/1", "drawn": drawn,
+                      "issues": issues, "tolerance_mm": tolerance_mm})
+
+
 def _verify_section_host_projection(
     *, document: Any, file_name: str, composition: Mapping[str, Any],
     tolerance_mm: float, checks: list[dict[str, Any]], errors: list[str],
@@ -7538,6 +7651,14 @@ def build_discipline_cad_truth_report(
             except (KeyError, TypeError, ValueError, ZeroDivisionError) as exc:
                 _record_check(checks, errors, name=f"{file_name}:section_foundations:source",
                     passed=False, error=f"{file_name} section foundation source is invalid: {exc}")
+            try:
+                _verify_section_dimensions(
+                    document=document, file_name=file_name, composition=composition,
+                    tolerance_mm=tolerance_mm, checks=checks, errors=errors,
+                )
+            except (KeyError, TypeError, ValueError, ZeroDivisionError) as exc:
+                _record_check(checks, errors, name=f"{file_name}:section_dimensions:source",
+                    passed=False, error=f"{file_name} section dimension source is invalid: {exc}")
             _verify_section_cut_poche(document=document, file_name=file_name,
                 checks=checks, errors=errors)
             try:

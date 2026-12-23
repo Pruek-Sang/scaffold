@@ -96,6 +96,12 @@ from app.services.calculators.residential_site_program import (
     select_sketch_room_program,
 )
 from app.services.calculators.hallway_design_source import restore_hallway_design
+from app.services.calculators.section_station import (
+    RULE as SECTION_STATION_RULE,
+    CrossWall,
+    OpenArea,
+    clear_section_station,
+)
 from app.services.calculators.stair_geometry import (
     DEFAULT_GUARD_INTRUSION_ALLOWANCE_MM,
     DEFAULT_GUARD_POST_SETBACK_MM,
@@ -899,6 +905,35 @@ async def _ensure_site_boundary(
         )
 
 
+async def _clear_section_cut(
+    db: AsyncSession, project_id: uuid.UUID, source_spec_id: uuid.UUID, *,
+    preferred_m: float, limits_m: tuple[float, float], horizontal: bool,
+) -> float:
+    """Move a generic cut off any wall that runs along it, on every floor."""
+    rows = (await db.execute(
+        select(WallSegment, Room.room_type).join(Room, Room.id == WallSegment.room_id).where(
+            WallSegment.project_id == project_id,
+            WallSegment.source_spec_id == source_spec_id,
+            WallSegment.design_run_id.is_(None),
+        )
+    )).all()
+    walls: list[CrossWall] = []
+    open_rooms: dict[uuid.UUID, list[tuple[float, float]]] = {}
+    for wall, room_type in rows:
+        # (along the cut, across the cut)
+        ends = [(float(x), float(y)) if horizontal else (float(y), float(x))
+                for x, y in ((wall.start_x_m, wall.start_y_m), (wall.end_x_m, wall.end_y_m))]
+        if abs(ends[0][1] - ends[1][1]) <= 1e-6 < abs(ends[0][0] - ends[1][0]):
+            walls.append(CrossWall(ends[0][1], float(wall.thickness_m)))
+        if room_type in ("parking", "terrace", "balcony"):
+            open_rooms.setdefault(wall.room_id, []).extend(ends)
+    areas = []
+    for points in open_rooms.values():
+        along, across = [point[0] for point in points], [point[1] for point in points]
+        areas.append(OpenArea(min(across), max(across), max(along) - min(along)))
+    return clear_section_station(preferred_m, limits_m, walls, areas)
+
+
 async def _ensure_section_lines(
     db: AsyncSession,
     project: Project,
@@ -930,6 +965,16 @@ async def _ensure_section_lines(
             stair_cut["A-A"] = str(stair.id)
         if stair_cut:
             break
+    # The stair decides its own cut. The other cut must not follow a wall lengthwise.
+    middle = {"A-A": cut_y, "B-B": cut_x}
+    if "A-A" not in stair_cut:
+        cut_y = await _clear_section_cut(db, project.id, project_spec.id, preferred_m=cut_y,
+                                         limits_m=(min_y, max_y), horizontal=True)
+    if "B-B" not in stair_cut:
+        cut_x = await _clear_section_cut(db, project.id, project_spec.id, preferred_m=cut_x,
+                                         limits_m=(min_x, max_x), horizontal=False)
+    moved = {name: station - middle[name] for name, station in (("A-A", cut_y), ("B-B", cut_x))
+             if abs(station - middle[name]) > 1e-6}
     roofs = (await db.scalars(select(RoofPlane).where(
         RoofPlane.project_id == project.id,
         RoofPlane.source_spec_id == project_spec.id,
@@ -954,10 +999,13 @@ async def _ensure_section_lines(
         ("B-B", cut_x, min_y, cut_x, max_y, "looking_east"),
     ]
     for section_id, sx, sy, ex, ey, direction in lines:
-        properties: dict[str, str | list[str]] = {
+        properties: dict[str, str | float | list[str]] = {
             "source_rule": "brief_materialization.wall_extent_section",
             "source_status": "preliminary",
         }
+        if section_id in moved:
+            properties["station_rule"] = SECTION_STATION_RULE
+            properties["moved_from_middle_m"] = round(moved[section_id], 4)
         horizontal = sy == ey
         axis = 0 if horizontal else 1
         cut_roof_ids = []

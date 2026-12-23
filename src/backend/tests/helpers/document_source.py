@@ -40,6 +40,7 @@ def check_sections(content, source):
         draw_section_views, section_framing_sources, section_grid_sources,
     )
     from app.services.generators.roof_material_presentation import frozen_parapet_solids
+    from app.services.generators.section_dimensions import section_dimension_grids
     from app.services.generators.section_foundations import section_foundation_sources
     from app.services.generators.stair_presentation import section_stair_body_sources
     from tests.helpers.report_roof_views import verify_section_pdf_cut_ink
@@ -55,5 +56,6 @@ def check_sections(content, source):
         grid_sources=section_grid_sources(source.spec_json),
         parapet_solids=frozen_parapet_solids(source),
         foundation_sources=section_foundation_sources(source.spec_json),
+        dimension_grids=section_dimension_grids(source.spec_json),
     )
     return verify_section_pdf_cut_ink(content, view.msp.doc, composition.section_lines)

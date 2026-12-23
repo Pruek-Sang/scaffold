@@ -167,6 +167,9 @@ def _draw(canvas: pdf_canvas.Canvas, entities: Sequence[Any], labels: list[_Labe
             canvas.setLineWidth(.13*mm)
             if kind == "LINE":
                 canvas.setDash(2*mm, mm)
+        if markers & {"SECTION_DIMENSION", "SECTION_DIMENSION_TICK"}:
+            canvas.setStrokeGray(.45)
+            canvas.setLineWidth(.13*mm)
         if "SECTION_ROOF_PROFILE" in markers:
             canvas.setStrokeGray(.12)
         if "SECTION_CEILING_FINISH" in markers:
@@ -297,6 +300,7 @@ def draw_canonical_section_pdf(
         section_grid_sources,
     )
     from app.services.generators.roof_material_presentation import frozen_parapet_solids
+    from app.services.generators.section_dimensions import section_dimension_grids
     from app.services.generators.section_foundations import section_foundation_sources
     from app.services.generators.stair_presentation import section_stair_body_sources
 
@@ -308,6 +312,7 @@ def draw_canonical_section_pdf(
         stair_body_sources=section_stair_body_sources(source),
         grid_sources=section_grid_sources(source.spec_json),
         foundation_sources=section_foundation_sources(source.spec_json),
+        dimension_grids=section_dimension_grids(source.spec_json),
         parapet_solids=frozen_parapet_solids(source))
     if len(views) != len(composition.section_lines) or len({v.layout_name for v in views}) != len(views):
         raise ValueError("A6: incomplete or duplicate canonical section cuts")
@@ -470,7 +475,9 @@ def draw_canonical_section_pdf(
             f"สถานะ: {humanize_warning(status)} ({status_th})",
         ]
         if any(row.dxftype() == "LINE" and "SECTION_GROUND" in _tags(row) for row in entities):
-            note_rows.append("Ground line follows the section datum (เส้นระดับดินอ้างอิงตามค่าระดับตัด)")
+            ceiling_key = (" · CH = ความสูงฝ้าจาก FFL (m)"
+                           if any("SECTION_CEILING_HEIGHT" in _tags(row) for row in entities) else "")
+            note_rows.append(f"Ground line follows the section datum (เส้นระดับดินอ้างอิงตามค่าระดับตัด){ceiling_key}")
         if any("SECTION_WALL_HEAD" in _tags(row) for row in entities):
             note_rows.append("Wall head joints: nonbearing / engineer review pending (รอยต่อหัวผนังรอวิศวกรตรวจสอบ)")
         canvas.setFont(get_pdf_font_name(), 10.5)
