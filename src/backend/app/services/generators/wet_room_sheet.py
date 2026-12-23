@@ -671,7 +671,8 @@ def _elevation(
     right = left + size * unit
     ceiling = (room["ceiling_m"] or {}).get(side)
     labels = _Labels(c, cell)
-    labels.taken.append((left - 4, base - 28, right + 4, base - 2))
+    # Keep raised dimension numerals clear of drain centres at finished floor.
+    labels.taken.append((cell[0], base - 41, cell[2], base + 2))
     left_levels, right_levels = {0.0}, {0.0}
     stations: list[float] = []
     c.saveState()
@@ -745,13 +746,22 @@ def _elevation(
         spots.append((px, py, f"{port['pipe'] or port['tag']} {port['above_floor_mm']:+.0f}"))
         if port["kind"] == "shower":
             stations.append(port["along_m"])
+    # Reserve both strings of level ticks before placing the fixture callouts.
+    # Heights are staggered just as they are in _levels.
+    for edge, direction, heights in ((left, -1, left_levels), (right, 1, right_levels)):
+        last_y = -math.inf
+        for height_m in sorted(round(h, 3) for h in heights):
+            y = base + height_m * unit
+            last_y = max(y - 3.5, last_y + 11.0)
+            end = edge + direction * 39
+            labels.taken.append((min(edge, end) - 2, y - 7, max(edge, end) + 2, last_y + 11))
     for px, py, text in spots:
         labels.put(px, py, text)
     for px, py, text in tags:
         labels.put(px, py, text, 1.0)
     _levels(c, left, base, unit, left_levels, left=True)
     _levels(c, right, base, unit, right_levels, left=False)
-    _chain(c, base - 22, [(left + s * unit, s) for s in _stations(stations, size)])
+    _chain(c, base - 34, [(left + s * unit, s) for s in _stations(stations, size)])
     c.setFont(get_pdf_font_name(bold=True), 11.0)
     c.setFillColor(ACCENT_NAVY)
     c.drawCentredString((left + right) / 2, base + top_m * unit + 14, WALL_NAMES[side])

@@ -1602,9 +1602,14 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             plans = [text for text in texts if re.search(r"CONDUIT L\d", text)]
             summary, = [text for text in texts if "RISER AND CONDUIT LENGTHS" in text]
             assert len(plans) == 2 * len(ordered), (case, len(plans))
-            legs = [r for r in load_workbook(io.BytesIO(files["BOQ-ELEC"]))["แนวท่อไฟรอตรวจ"].iter_rows(values_only=True)
-                    if r[12] in ("ร่วม", "เดี่ยว")]
             from tests.helpers.coordination_readback import check_axes
+            from tests.helpers.electrical_quantity_readback import check_circuit_documents
+
+            book = load_workbook(io.BytesIO(files["BOQ-ELEC"]))
+            legs = [r for r in book["แนวท่อไฟรอตรวจ"].iter_rows(values_only=True) if r[12] in ("ร่วม", "เดี่ยว")]
+            with _pdf(files["SLD"]) as sld:
+                check_circuit_documents(electrical["circuits"], legs, prices, boq["items"], summary,
+                                        book, load_workbook(io.BytesIO(files["LOAD-SCHEDULE"])), sld)
 
             check_axes(files["BIM-MODEL"].decode("utf8"), viewer, electrical,
                        calculations["sanitary"]["route_measurements"]["site_works"], legs)

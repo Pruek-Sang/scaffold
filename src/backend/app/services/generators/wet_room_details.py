@@ -112,7 +112,7 @@ def service_notes(room: dict[str, Any]) -> list[str]:
         record = service_for(room["detail"], fixture["fixture_id"])
         bounds = record.get("access_box_m")
         label = fixture["tag"]
-        if _bounds(bounds):
+        if isinstance(bounds, list) and _bounds(bounds):
             area = box(*bounds)
             label += " เขตซ่อม"
         elif fixture["kind"] in ("water_closet", "lavatory"):

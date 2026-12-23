@@ -48,7 +48,7 @@ def test_duplicate_prices_and_equal_total_substitutions_are_rejected(fault):
         _stock(schedule, boq, takeoff)
 
 
-@pytest.mark.parametrize("target", ["run", "spec", "guid", "cad_floor", "ifc_xyz", "grid"])
+@pytest.mark.parametrize("target", ["run", "spec", "guid", "viewer_floor", "ifc_xyz", "grid"])
 def test_column_id_cannot_cross_a_run_floor_or_position(target):
     lineage = {"design_run_id": str(uuid.uuid4()), "spec_id": str(uuid.uuid4())}
     if target in {"run", "spec"}:
@@ -56,21 +56,21 @@ def test_column_id_cannot_cross_a_run_floor_or_position(target):
         with pytest.raises(AssertionError):
             _lineage({**lineage, key: str(uuid.uuid4())}, lineage)
         return
-    column = dict(id="member", column_label="C-A1", properties={"grid_ref": "A-1"}, floor_number=1,
+    column = dict(id="member", column_label="C-A1", properties={"grid_ref": "A-1"}, floor_number=1, floor_id="f1",
                   x_m=2., y_m=3., z_bottom_m=.5, section_width_m=.2, section_depth_m=.2, height_m=3.2)
-    cad = dict(column_id="member", label="C-A1", floor_number=1, grid_ref="A-1",
-               x_mm=2000, y_mm=3000, section_width_mm=200, section_depth_mm=200)
+    axes = {"X": {"A": 2.}, "Y": {"1": 3.}}
+    storey = dict(id="f1", floor_number=1, elevation_m=.5)
     run = lineage["design_run_id"]
     product = dict(identity=uuid.uuid5(uuid.UUID(run), "col:member").int, grid="A-1",
                    xyz=[2., 3., .5], dimensions=(.2, .2, 3.2))
-    _check_member(column, cad, product, run)
+    _check_member(column, axes, storey, product, run)
     if target == "guid":
         product["identity"] = uuid.uuid5(uuid.uuid4(), "col:member").int
-    if target == "cad_floor":
-        cad["floor_number"] = 2
+    if target == "viewer_floor":
+        storey["floor_number"] = 2
     if target == "ifc_xyz":
         product["xyz"][0] += .1
     if target == "grid":
-        cad["grid_ref"] = "A-2"
+        axes["Y"]["1"] += 1
     with pytest.raises(AssertionError):
-        _check_member(column, cad, product, run)
+        _check_member(column, axes, storey, product, run)

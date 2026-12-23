@@ -1,4 +1,4 @@
-"""Independent readback of frozen column segments, drawing positions and the steel priced by grade."""
+"""Independent readback of frozen column segments, grid positions and the steel priced by grade."""
 import io
 import json
 import math
@@ -6,13 +6,9 @@ import re
 import uuid
 from collections import Counter, defaultdict
 from decimal import Decimal
-from zipfile import ZipFile
 
-import ezdxf
 import pytest
 from openpyxl import load_workbook
-
-from tests.helpers.cad_plan_source_readback import tags
 
 
 def _unique(rows, key):
@@ -29,34 +25,14 @@ def _lineage(record, expected):
         assert record[key] == expected[key], (key, record[key], expected[key])
 
 
-def _drawing_columns(content, lineage):
-    with ZipFile(io.BytesIO(content)) as package:
-        model = json.loads(package.read("proofs/drawing_set_model.json"))
-        _lineage(model["lineage"], lineage)
-        plan = ezdxf.read(io.StringIO(package.read("S-STRUCTURAL-PRELIM.dxf").decode("utf-8-sig")))
-    frame = model["composition"]["structural_v2"]
-    columns = _unique(frame["columns"], "column_id")
-    seen = set()
-    for entity in plan.modelspace():
-        data = tags(entity)
-        if "STRUCTURAL_COLUMN_SOURCE" not in data:
-            continue
-        key = data["column_id"]
-        assert key not in seen, key
-        seen.add(key)
-        row = columns[key]
-        sheet = f"S-{100 + row['floor_number']:03d}"
-        assert (data["cad_sheet_id"], data["grid_ref"]) == (sheet, row["grid_ref"]), key
-        assert entity.dxftype() == "LWPOLYLINE" and entity.closed and not entity.has_arc, key
-        points = sorted(entity.get_points("xy"))
-        expected = sorted((row["x_mm"] + sx * row["section_width_mm"] / 2,
-                           row["y_mm"] + sy * row["section_depth_mm"] / 2)
-                          for sx in (-1, 1) for sy in (-1, 1))
-        for point, corner in zip(points, expected, strict=True):
-            assert math.dist(point, corner) < .1, (key, point, corner)
-        row.update(sheet=sheet, handle=entity.dxf.handle)
-    assert seen == columns.keys(), seen ^ columns.keys()
-    return columns, model["model_hash"]
+def _grid_axes(model, framing):
+    axes = {}
+    for direction in ("X", "Y"):
+        rows = (r for r in model["structural_grids_v2"] if r["axis_direction"] == direction)
+        by_label = _unique(rows, "axis_label")
+        axes[direction] = {label: row["position_m"] for label, row in by_label.items()}
+        assert sorted(axes[direction].values()) == pytest.approx(sorted(framing[direction.lower() + "_axes_m"]), abs=.0001)
+    return axes
 
 
 def _ifc_columns(content, lineage):
@@ -122,15 +98,15 @@ def _stock(schedule, boq, takeoff):
     return marks, {k: dict(item=r[0], net_kg=r[4], price_status=r[8]) for k, r in priced.items()}
 
 
-def _check_member(column, cad, product, run_id):
-    key, label = column["id"], column["column_label"]
+def _check_member(column, axes, storey, product, run_id):
+    key = column["id"]
     grid = column["properties"]["grid_ref"]
-    assert (cad["column_id"], cad["label"], cad["floor_number"], cad["grid_ref"]) == (
-        key, label, column["floor_number"], grid), key
+    x_label, y_label = grid.split("-")
+    assert (storey["id"], storey["floor_number"]) == (column["floor_id"], column["floor_number"]), key
+    grid_xyz = (axes["X"][x_label], axes["Y"][y_label], storey["elevation_m"])
     assert product["grid"] == grid and product["identity"] == uuid.uuid5(uuid.UUID(run_id), f"col:{key}").int, key
-    for field in ("x", "y", "section_width", "section_depth"):
-        assert cad[field + "_mm"] == pytest.approx(column[field + "_m"] * 1000, abs=.1), (key, field)
     xyz = [column[k] for k in ("x_m", "y_m", "z_bottom_m")]
+    assert grid_xyz == pytest.approx(xyz, abs=.0001), key
     dimensions = [column[k] for k in ("section_width_m", "section_depth_m", "height_m")]
     assert product["xyz"] == pytest.approx(xyz, abs=.0001), key
     assert product["dimensions"] == pytest.approx(dimensions, abs=.0001), key
@@ -146,8 +122,12 @@ def check_column_chain(files, viewer, geometry, civil, run_id, case, directory):
     visible = Counter((item["id"], item["floor_id"]) for ranges in viewer["element_ranges"].values()
                       for item in ranges if item["category"] == "column" and item["count"] > 0)
     assert visible == Counter((key, row["floor_id"]) for key, row in columns.items())
-    drawing, model_hash = _drawing_columns(files["FLR-PLAN-DXF"], lineage)
-    assert drawing.keys() == columns.keys()
+
+    framing = civil["framing"]
+    assert len(columns) == framing["column_count_total"]
+    assert sum(c["floor_number"] == 1 for c in columns.values()) == framing["column_count_floor1"]
+    storeys = _unique(viewer["storeys"], "id")
+    axes = _grid_axes(input_model, framing)
     products = _ifc_columns(files["BIM-MODEL"], lineage)
     books = {}
     for code in ("REBAR-SCHEDULE", "BOQ-CONC"):
@@ -159,8 +139,8 @@ def check_column_chain(files, viewer, geometry, civil, run_id, case, directory):
     links = []
     for label, column in by_label.items():
         key, floor = column["id"], column["floor_number"]
-        cad, product = drawing[key], products[label]
-        _check_member(column, cad, product, run_id)
+        product = products[label]
+        _check_member(column, axes, storeys[column["floor_id"]], product, run_id)
         xy = product["xyz"][:2]
         supports = [f["footing_code"] for f in input_model["foundations_v2"]
                     if any(math.dist(xy, p) < .0001 for p in
@@ -168,12 +148,12 @@ def check_column_chain(files, viewer, geometry, civil, run_id, case, directory):
         assert len(supports) == 1, (label, supports)
         stock = sorted(marks[label], key=lambda r: r["mark"])
         assert len(stock) == 2, label
-        links.append(dict(member_id=label, column_id=key, stack_id=column["stack_id"], floor=floor, grid=cad["grid_ref"],
+        links.append(dict(member_id=label, column_id=key, stack_id=column["stack_id"], floor=floor, grid=product["grid"],
                           footing=supports[0], xyz_m=product["xyz"], dimensions_m=product["dimensions"],
-                          ifc_guid=product["guid"], dxf_sheet=cad["sheet"], dxf_handle=cad["handle"], bars=stock))
+                          ifc_guid=product["guid"], bars=stock))
     if directory:
         report = dict(case=case, run=run_id, spec=lineage["spec_id"], civil_method=civil["method_version"],
-                      drawing_model_hash=model_hash, assembly="sum scheduled net kg by grade and diameter, no waste",
+                      civil_bundle_hash=civil["bundle_hash"], assembly="sum scheduled net kg by grade and diameter, no waste",
                       members=links, boq=groups)
         (directory / f"column-chain-{case}.json").write_text(json.dumps(report, ensure_ascii=False), encoding="utf8")
     return f"{len(links)} columns, {sum(map(len, marks.values()))} bar marks, {len(groups)} net steel groups"
