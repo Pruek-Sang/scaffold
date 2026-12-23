@@ -1,5 +1,13 @@
 # SCAFFOLD on GitHub Actions
 
+## AGY TEST recovery before migration
+
+On a cold start the baseline Gateway liveness check allows 60 seconds per request. A timeout, a dropped connection or HTTP 408, 429, 500, 502, 503 or 504 can trigger two more requests after 4 and 8 seconds. A redirect, invalid response or access denial fails the check.
+
+When the run summary says **AGY pre-migration retry available**, choose **Re-run failed jobs** on that deployment or use `gh run rerun RUN_ID --failed`. The successful ledger supplies the original attempt number. The retry downloads its original verdict and Full receipt and checks the current main SHA. It reads the private checkpoint from the immediately preceding attempt and verifies its workflow, target, region, baseline revisions, evidence hashes and four registry digests. It uses those same candidate images, then executes migration, canaries, promotion, L1, L3, L2 and rollback policy as usual.
+
+A missing checkpoint, different source, expired evidence, changed traffic or missing image blocks reuse. After migration has started, inspect release state, live counts and rollback before a fresh authorized dispatch. The shortcut applies only to isolated AGY deployments. A resumed deployment preserves the original test attempt and cannot mint a new closure receipt for a different attempt.
+
 Use [SCAFFOLD](https://github.com/Pruek-Sang/scaffold/actions/workflows/scaffold.yml) on standard GitHub-hosted Ubuntu. This replaces the CircleCI execution instructions. The Python release and report utilities retain their historic directory name. Google Cloud Build triggers stay disabled. Cloud Run hosts production.
 
 | Mode | Side effects | Entry point |

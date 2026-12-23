@@ -95,6 +95,88 @@ def resource(revision: str) -> dict:
     return {"status": {"url": r.API, "traffic": [{"revisionName": revision, "percent": 100}]}}
 
 
+def test_agy_cold_gateway_uses_bounded_retries(monkeypatch):
+    fetch = Mock(side_effect=[TimeoutError(), r.HTTPError(r.API, 503, "", {}, None), b'{"status":"alive"}'])
+    pause = Mock()
+    monkeypatch.setattr(r, "fetch", fetch)
+    monkeypatch.setattr(r.time, "sleep", pause)
+    r.agy_gateway_alive(r.API)
+    assert [call.args for call in pause.call_args_list] == [(4,), (8,)]
+    assert len(fetch.call_args_list) == 3
+    for call in fetch.call_args_list:
+        assert call.args == (r.API + "/health",) and call.kwargs == {"timeout": 60}
+
+
+@pytest.mark.parametrize("bad", [b'{"status":"offline"}', b"{", r.HTTPError(r.API, 403, "", {}, None)])
+def test_agy_does_not_retry_bad_payload_or_access(monkeypatch, bad):
+    fetch = Mock(side_effect=[bad])
+    monkeypatch.setattr(r, "fetch", fetch)
+    with pytest.raises((RuntimeError, ValueError, r.HTTPError)):
+        r.agy_gateway_alive(r.API)
+    assert fetch.call_count == 1
+
+
+@pytest.fixture
+def agy_attempt(tmp_path, monkeypatch):
+    for key, value in {
+        "RELEASE_PROVIDER": "github-actions", "RELEASE_MODE": "deploy", "AGY_TEST": "true",
+        "DEPLOY_PRODUCTION": "true", "GITHUB_RUN_ID": "555", "GITHUB_RUN_ATTEMPT": "1",
+        "EVIDENCE_ATTEMPT": "1",
+    }.items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.setattr(r, "REPORT", tmp_path)
+    for name in ("full-receipt.json", "master-summary.md", "stage1.exit", "stage2.exit", "stage4.exit"):
+        (tmp_path / name).write_text("0")
+    for name in (*r.ORDER, r.MIGRATE):
+        (tmp_path / f"{name}.digest").write_text(f"{r.REGISTRY}/{name}@sha256:" + "b" * 64)
+    monkeypatch.setattr(r, "service", lambda name: resource(name + "-old"))
+    monkeypatch.setattr(r, "gate", Mock())
+    monkeypatch.setattr(r, "probe", Mock())
+    monkeypatch.setattr(r, "verify_rag_exclusive_iam", Mock())
+    monkeypatch.setattr(r, "migrate", Mock(side_effect=TimeoutError("during migration")))
+    monkeypatch.setattr(r, "fetch", Mock(side_effect=TimeoutError("cold gateway")))
+    monkeypatch.setattr(r.time, "sleep", Mock())
+    monkeypatch.setattr(r.subprocess, "run", Mock())
+    return tmp_path
+
+
+@pytest.mark.parametrize("fault", ["none", "sha", "traffic", "receipt", "target", "attempt", "workflow", "image"])
+def test_failed_job_reuses_only_exact_pre_migration_candidate(agy_attempt, monkeypatch, fault):
+    with pytest.raises(TimeoutError, match="cold gateway"):
+        r.release(SHA, "555-1")
+    assert r.fetch.call_count == 3
+    r.migrate.assert_not_called()
+    record = agy_attempt / "retry.json"
+    previous = agy_attempt / "previous-retry.json"
+    record.rename(previous)
+    original = r.images()
+    for p in agy_attempt.glob("*.digest"):
+        p.unlink()
+    monkeypatch.setenv("GITHUB_RUN_ATTEMPT", "2")
+    monkeypatch.setattr(r, "fetch", Mock(return_value=b'{"status":"alive"}'))
+    if fault == "none":
+        with pytest.raises(TimeoutError, match="during migration"):
+            r.release(SHA, "555-2")
+        assert r.images() == original and r.subprocess.run.call_count == 4
+        r.migrate.assert_called_once()
+        assert not record.exists()
+        return
+    bad = json.loads(previous.read_text())
+    if fault == "receipt":
+        (agy_attempt / "full-receipt.json").write_text("other")
+    elif fault == "traffic":
+        monkeypatch.setattr(r, "service", lambda name: resource("other"))
+    elif fault == "image":
+        bad["images"][r.RAG] = original[r.GATEWAY]
+    else:
+        bad[fault] = "other"
+    previous.write_text(json.dumps(bad))
+    with pytest.raises(RuntimeError):
+        r.release(SHA, "555-2")
+    r.migrate.assert_not_called()
+    assert not record.exists()
+
+
 def test_reject_split_traffic() -> None:
     data = resource("old")
     data["status"]["traffic"][0]["percent"] = 90
