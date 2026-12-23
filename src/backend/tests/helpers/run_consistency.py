@@ -715,6 +715,7 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             assert tagged == {f["tag"]: f["fixture_id"] for f in fixtures}
             for level, detail in zip(levels, details, strict=True):
                 assert "FIXTURE CONNECTION DETAILS" in detail and "ไม่พบ" not in detail
+                assert all(mark in detail for mark in ("P/A", "PRODUCT", "ASSUMED")), (case, level)
                 for fixture in (f for f in fixtures if f["floor_number"] == level):
                     assert fixture["tag"] in detail
                     assert fixture["kind"] == "floor_drain" or (fixture["model"] or "") in detail
@@ -724,6 +725,9 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             for index, room_id in enumerate(wet):
                 room_plan, room_walls = printed[2 * index: 2 * index + 2]
                 assert "BATHROOM PLAN AND CONNECTIONS" in room_plan and "BATHROOM WALL ELEVATIONS" in room_walls
+                assert all(mark in room_plan for mark in ("เขตซ่อม", "ดักกลิ่น", "จุดล้าง")), (case, room_id)
+                assert all(mark in room_walls for mark in (
+                    "กลางประตูถึงตะแกรง", "ระดับชั้น", "แกนน้ำดีห่างผิวผนัง")), (case, room_id)
                 for fixture in (f for f in fixtures if f["room_id"] == room_id):
                     assert fixture["tag"] in room_plan
                     assert fixture["kind"] == "floor_drain" or fixture["tag"] in room_walls
@@ -905,6 +909,17 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         return facts
 
     check("PIPE-ROUTES", pipes_have_one_length)
+
+    def item_receipt():
+        from tests.helpers.bim_quantity_readback import check_items
+
+        receipt = check_items(files, viewer, calculations["sanitary"]["route_measurements"], run_id, _pdf)
+        if directory:
+            (directory / f"items-{case}.json").write_text(json.dumps(receipt, ensure_ascii=False), encoding="utf8")
+        return f"{len(receipt['items'])} routes and fixtures linked to issued workbook rows"
+
+    if case.startswith(("hip", "muji")):
+        check("BIM-QUANTITIES", item_receipt)
 
     def plan_matches():
         with _pdf(files["FLR-PLAN-PDF"]) as document:
@@ -1785,6 +1800,11 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                 f"{len(civil['foundations'])} foundations")
 
     check("ROOM-LOADS", loads_belong_to_this_plan)
+    if case.startswith(("hip", "muji")):
+        from tests.helpers.column_readback import check_column_chain
+
+        check("COLUMN-CHAIN", lambda: check_column_chain(
+            files, viewer, geometry, calculations["civil"]["civil_v2"], run_id, case, directory))
 
     def foundation_pressures():
         v2 = calculations["civil"]["civil_v2"]

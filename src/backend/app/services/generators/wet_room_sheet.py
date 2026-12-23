@@ -30,6 +30,7 @@ from app.services.generators.pdf_design_system import (
 from app.services.generators.pdf_fonts import get_pdf_font_name
 from app.services.generators.sanitary_route_model import SanitaryRouteModel
 from app.services.generators.site_works_sheet import _Labels
+from app.services.generators.wet_room_details import detail_for, drain_fall, floor_notes, number, service_notes
 from app.services.sanitary_fixture_bodies import body_boxes, read_layout
 
 TEXT = 10.5
@@ -149,12 +150,14 @@ def _ports(room: dict[str, Any], register: dict[str, Any], model: SanitaryRouteM
         fixture = tags.get(port["fixture_id"])
         if fixture is None:
             continue
-        spot = (port["x_m"], port["y_m"], port["z_m"])
+        spot = (port["x_m"], port["y_m"])
+        z = number(port.get("z_m"))
         ends = [
-            (math.dist(spot, (*segment.points[i], elevation)), segment)
+            (math.dist((*spot, z), (*segment.points[i], elevation)), segment)
             for segment in model.segments
             if segment.fixture_id == port["fixture_id"] and segment.system_class in _PIPES[port["system"]]
-            and segment.elevations_m for i in (0, -1) if (elevation := segment.elevations_m[i]) is not None]
+            and segment.elevations_m and z is not None
+            for i in (0, -1) if (elevation := segment.elevations_m[i]) is not None]
         nearest = min(ends, key=lambda e: (e[0], e[1].segment_id)) if ends else None
         gap, pipe = nearest if nearest else (None, None)
         hung = {side: _on_wall(room["clear_m"], side, spot[0], spot[1]) for side in SIDES}
@@ -190,6 +193,9 @@ def _findings(room: dict[str, Any]) -> list[str]:
             if across > 0.01 and up > 0.01:
                 found.append(f"{row['tag']} บังช่องเปิดผนัง {opening['side']}")
     for port in room["ports"]:
+        if number(port.get("above_floor_mm")) is None or number(port.get("z_m")) is None:
+            found.append(f"{port['tag']} {SYSTEMS[port['system']]} ขาดระดับจุดต่อ")
+            continue
         if not port["joined"]:
             found.append(f"{port['tag']} {SYSTEMS[port['system']]} ไม่มีปลายท่อที่จุดต่อ")
         for opening in room["openings"]:
@@ -241,6 +247,7 @@ def wet_room_views(input_data: GeneratorInput, model: SanitaryRouteModel) -> lis
             "openings": _openings(clear, geometry["openings"], hosts),
             "ceiling_m": {s: _ceiling_line(ceilings[room_id], clear, s) for s in SIDES} if room_id in ceilings else None,
         }
+        room["detail"] = detail_for(register, str(input_data.design_run_id), room_id, floor["floor_number"])
         room["ports"] = _ports(room, register, model)
         room["findings"] = _findings(room)
         views.append(room)
@@ -352,7 +359,7 @@ def draw_wet_room_plan(
     x0, y0, x1, y1 = room["clear_m"]
     rim = room["finish_m"] + max(room["wall_m"].values())
     free_w, free_h = _drawable(w, h)
-    space = (free_w, free_h * 0.54) if portrait else (free_w * 0.47, free_h)
+    space = (free_w, free_h * 0.52) if portrait else (free_w * 0.47, free_h)
     swing = [point for o in room["openings"] for point in o["sweep_m"] or ()]
     side = max([0.0, *(max(x0 - rim - px, px - x1 - rim) for px, _ in swing)])
     ahead = max([0.0, *(max(y0 - rim - py, py - y1 - rim) for _, py in swing)])
@@ -362,8 +369,8 @@ def draw_wet_room_plan(
     (x, y, width, height), typo = _begin(
         c, w, h, input_data, header, is_prelim, title_th="ผังขยายห้องน้ำและจุดต่อท่อ",
         title_en="BATHROOM PLAN AND CONNECTIONS", scale=f"1:{scale}", sheet_number=sheet_number)
-    box = (x, y + height * 0.46, width, height * 0.54) if portrait else (x, y, width * 0.47, height)
-    title = f"{room['name']} · L{room['floor_number']:02d} · ระดับพื้น {room['level_m']:+.3f}"
+    box = (x, y + height * 0.48, width, height * 0.52) if portrait else (x, y, width * 0.47, height)
+    title = f"{room['name']} · L{room['floor_number']:02d} · ระดับชั้น {room['level_m']:+.3f}"
     sheet._draw_panel_frame(c, *box, title, scale)
     unit = MM_PER_M * mm / scale
     left = box[0] + (box[2] - (x1 - x0) * unit) / 2
@@ -494,11 +501,13 @@ def _tables(c: pdf_canvas.Canvas, room: dict[str, Any], typo: Any, x: float, top
         return "–" if value is None else f"{value * MM_PER_M:.0f}"
 
     top = draw_go_eng_panel_table(
-        c, x, top, width, section_title="จุดต่อท่อ (มม. จากผิวพื้นและผิวผนังสำเร็จ)",
+        c, x, top, width, section_title="จุดต่อท่อ (มม. จากระดับชั้นและผิวผนังสำเร็จ)",
         headers=("สุขภัณฑ์", "ระบบ", "ท่อ", "DN", "สูง", "จากซ้าย", "จากหลัง", "ที่มาระดับ"),
         rows=[(p["tag"], SYSTEMS[p["system"]], (p["pipe"] if p["joined"] else None) or "ไม่พบ", p["diameter_mm"] or "–",
-               f"{p['above_floor_mm']:.0f}", cell(p["left_m"]), cell(p["back_m"]),
-               "ผลิตภัณฑ์" if p["level_basis"] == "PRODUCT" else "สมมติ") for p in room["ports"]],
+               f"{height:.0f}" if (height := number(p.get("above_floor_mm"))) is not None else "–",
+               cell(p["left_m"]), cell(p["back_m"]),
+               {"PRODUCT": "ผลิตภัณฑ์", "ASSUMED": "สมมติ"}.get(p.get("level_basis"), "รอที่มา"))
+              for p in room["ports"]],
         col_ratios=(74, 48, 74, 34, 44, 56, 56, 66), right_align_cols={3, 4, 5, 6}, font_size=TEXT, typo=typo, min_y=low,
         require_complete=True)
     wide = width > 700
@@ -534,7 +543,7 @@ def _tables(c: pdf_canvas.Canvas, room: dict[str, Any], typo: Any, x: float, top
 
 
 def _wet_area_notes(room: dict[str, Any]) -> list[str]:
-    """Compare the shower zone with the floor drain and the door. No floor fall is known."""
+    """Compare the actual drain position and door swing independently of fall evidence."""
     from shapely.geometry import Point, Polygon, box
 
     zones = [box(*r["body_m"]) for r in room["fixtures"] if r["kind"] == "shower"]
@@ -545,7 +554,7 @@ def _wet_area_notes(room: dict[str, Any]) -> list[str]:
         if row["kind"] == "floor_drain":
             gap = min(zone.distance(Point(row["x_m"], row["y_m"])) for zone in zones)
             place = "อยู่ในพื้นที่อาบน้ำ" if gap <= JOIN_M else f"อยู่นอกพื้นที่อาบน้ำ {gap * MM_PER_M:.0f} มม."
-            notes.append(f"{row['tag']} {place} ทิศลาดพื้นต้องกำหนดเพิ่ม")
+            notes.append(f"{row['tag']} {place} · ดูระดับและความลาดในแผ่นรูปผนัง")
     sweeps = [Polygon(o["sweep_m"]) for o in room["openings"] if o["sweep_m"]]
     if any(zone.intersection(sweep).area > 1e-4 for zone in zones for sweep in sweeps):
         notes.append("วงสวิงประตูทับพื้นที่อาบน้ำ ต้องทวนด้านเปิดหรือแนวกั้นน้ำ")
@@ -568,11 +577,35 @@ def room_notes(room: dict[str, Any]) -> list[str]:
     notes += _wet_area_notes(room)
     notes += [
         f"ผิวผนังสำเร็จหนา {room['finish_m'] * MM_PER_M:.0f} มม. เป็นค่าสมมติ จุดต่อใช้วางแนวเท่านั้น ห้ามใช้เจาะ",
-        "ท่อน้ำทิ้งเริ่มที่ผิวพื้น ยังไม่มีแบบที่ดักกลิ่น สะดืออ่าง และช่องเข้าซ่อม",
-        "ยังไม่มีค่าลดระดับพื้น ความลาดพื้น ฉากกั้น ราวจับ และกระจก จึงไม่แสดง เส้นประคือพื้นที่อาบน้ำ",
+        "เส้นประคือพื้นที่อาบน้ำ · HOLD ทวนฉากกั้น ราว กระจก ระยะซ่อมและตำแหน่งจุดล้างของท่อสาขา",
+        *service_notes(room),
     ]
     if room["ceiling_m"] is None:
         notes.append("ไม่มีข้อมูลระดับฝ้าใน Run นี้")
+    return notes
+
+
+def section_notes(room: dict[str, Any]) -> list[str]:
+    """Use the door centre as a check line, never as proof of a graded surface."""
+    notes = floor_notes(room)
+    doors = [o for o in room["openings"] if o["kind"] == "door"]
+    drains = [row for row in room["fixtures"] if row["kind"] == "floor_drain"]
+    if len(doors) == 1 and len(drains) == 1:
+        door = doors[0]
+        centre = _from_wall(room["clear_m"], door["side"], (door["t0"] + door["t1"]) / 2, 0.)
+        notes.append(drain_fall(room, drains[0], centre))
+    else:
+        notes.append("HOLD ระบุคู่ประตูและตะแกรงเพื่อทวนความลาดพื้น")
+    for port in room["ports"]:
+        if port["kind"] != "lavatory" or port["system"] != "supply_cold":
+            continue
+        body = next(r["body_m"] for r in room["fixtures"] if r["fixture_id"] == port["fixture_id"])
+        rear = min(_on_wall(room["clear_m"], port["side"], *p)[1] for p in (body[:2], body[2:]))
+        gap = (rear - port["out_m"]) * MM_PER_M
+        notes.append(f"{port['tag']} แกนน้ำดีห่างผิวผนัง {port['side']} {port['out_m'] * MM_PER_M:.0f} มม. "
+                     f"· ขอบหลังอ่าง {rear * MM_PER_M:.0f} มม. · "
+                     + (f"แกนล้ำขอบหลังในผัง {abs(gap):.0f} มม. ทวนแนวฝังและข้อต่อ" if gap < -.5
+                        else "ทวนระยะผิวนอกท่อและข้อต่อ"))
     return notes
 
 
@@ -586,24 +619,39 @@ def draw_wet_room_elevations(
                  *(o["top_m"] + 0.1 for o in room["openings"]), 2.0])
     sizes = {side: _length(room["clear_m"], side) for side in SIDES}
     room_w, room_h = _drawable(w, h)
+    font = get_pdf_font_name()
+    lines = [line for note in section_notes(room) for line in simpleSplit(note, font, TEXT, room_w - 24)]
+    footer = len(lines) * 13 + 16
 
     def fit(scale: int) -> tuple[tuple[str, ...], ...] | None:
         unit = MM_PER_M * mm / scale
         for rows in ((SIDES[:2], SIDES[2:]), (SIDES,)):
             if (all(sum(sizes[s] * unit + 2 * margin for s in row) <= room_w for row in rows)
-                    and len(rows) * (top_m * unit + above + under) + 24 <= room_h):
+                    and len(rows) * (top_m * unit + above + under) + 24 + footer <= room_h):
                 return rows
         return None
 
-    scale, rows = next(((s, found) for s in SCALES if (found := fit(s))), (SCALES[-1], (SIDES[:2], SIDES[2:])))
+    fitted = next(((s, found) for s in SCALES if (found := fit(s))), None)
+    if not fitted:
+        raise ValueError(f"Bathroom walls of {room['name']} do not fit with their level notes")
+    scale, rows = fitted
     unit = MM_PER_M * mm / scale
     (x, y, width, height), _ = _begin(
         c, w, h, input_data, header, is_prelim, title_th="รูปผนังภายในห้องน้ำ",
         title_en="BATHROOM WALL ELEVATIONS", scale=f"1:{scale}", sheet_number=sheet_number)
     sheet._draw_panel_frame(
         c, x, y, width, height,
-        f"{room['name']} · L{room['floor_number']:02d} · มองจากในห้อง · ความสูงเป็น มม. จากผิวพื้น {room['level_m']:+.3f}", scale)
-    band = (height - 24) / len(rows)
+        f"{room['name']} · L{room['floor_number']:02d} · มองจากในห้อง · ความสูงเป็น มม. จากระดับชั้น {room['level_m']:+.3f}", scale)
+    c.saveState()
+    c.setFont(font, TEXT)
+    c.setFillColor(INK_PRIMARY)
+    c.setStrokeColor(INK_SECONDARY)
+    c.setLineWidth(.5)
+    c.line(x + 10, y + footer, x + width - 10, y + footer)
+    for i, line in enumerate(lines, 1):
+        c.drawString(x + 10, y + footer - 3 - i * 13, line)
+    c.restoreState()
+    band = (height - 24 - footer) / len(rows)
     for index, row in enumerate(rows):
         base = y + height - 24 - band * (index + 1) + under + max(0.0, (band - top_m * unit - above - under) / 2)
         gap = (width - sum(sizes[s] * unit for s in row)) / len(row)
@@ -689,10 +737,12 @@ def _elevation(
              and not (p["kind"] == "shower" and p["system"] == "drainage")]
     spots = []
     for port in ports:
+        if number(port.get("above_floor_mm")) is None or number(port.get("z_m")) is None:
+            continue
         px, py = left + port["along_m"] * unit, base + port["above_floor_mm"] / MM_PER_M * unit
         _port_mark(sheet, c, port, px, py, unit)
         labels.hold(px, py, 5)
-        spots.append((px, py, f"{port['pipe'] or port['tag']} +{port['above_floor_mm']:.0f}"))
+        spots.append((px, py, f"{port['pipe'] or port['tag']} {port['above_floor_mm']:+.0f}"))
         if port["kind"] == "shower":
             stations.append(port["along_m"])
     for px, py, text in spots:

@@ -41,7 +41,9 @@ extra=(
   tests/unit/civil/test_civil_v2_benchmarks.py
   tests/unit/bim_lapin/test_bim_lapin_bridge.py
   tests/unit/bim_lapin/test_pilot_pipe_study.py
-  tests/unit/bim_lapin/test_sanitary_ifc.py
+  tests/unit/bim_lapin/test_bim_quantity_readback.py
+  tests/unit/civil/test_column_readback.py
+  tests/unit/test_wet_room_details.py
   tests/unit/test_sanitary_site_works.py
   tests/unit/test_fixture_connection_sheet.py
   tests/unit/test_wet_room_sheet.py

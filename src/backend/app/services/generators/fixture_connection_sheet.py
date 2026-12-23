@@ -23,6 +23,7 @@ from app.services.generators.drawing_conventions import MM_PER_M
 from app.services.generators.pdf_design_system import INK_PRIMARY, INK_SECONDARY, draw_go_eng_panel_table
 from app.services.generators.pdf_fonts import get_pdf_font_name
 from app.services.generators.sanitary_route_model import SanitaryRouteModel, SanitarySegment
+from app.services.generators.wet_room_details import detail_for, floor_section, number, service_for
 from app.services.generators.wet_room_sheet import (
     _PIPES,
     JOIN_M,
@@ -70,7 +71,8 @@ def fixture_connections(input_data: GeneratorInput, model: SanitaryRouteModel) -
     """Collect every fixture with its ports, its own pipes and the wall that carries it."""
     spec = input_data.spec_json if isinstance(input_data.spec_json, dict) else {}
     sanitary = (input_data.calc_results or {}).get("sanitary") or {}
-    ports = (sanitary.get("route_measurements") or {}).get("fixture_ports")
+    register = sanitary.get("route_measurements") or {}
+    ports = register.get("fixture_ports")
     geometry = spec.get("architecture_geometry")
     layout = read_layout(spec.get("sanitary_layout"), str(input_data.design_run_id), sanitary)
     if not layout or not ports or not isinstance(geometry, dict):
@@ -84,22 +86,32 @@ def fixture_connections(input_data: GeneratorInput, model: SanitaryRouteModel) -
         x_min, y_min, x_max, y_max = rooms[row["fixture_id"]]
         clear = (x_min, y_min, x_max, y_max)
         floor = floors[row["floor_number"]]
-        own = [s for s in model.segments if s.fixture_id == row["fixture_id"] and s.elevations_m]
+        detail = detail_for(register, str(input_data.design_run_id), row["room_id"], row["floor_number"])
+        service = service_for(detail, row["fixture_id"])
+        own = [s for s in model.segments if s.fixture_id == row["fixture_id"] and s.elevations_m
+               and all(number(z) is not None for z in s.elevations_m)]
         lines = []
         for port in (p for p in ports if p["fixture_id"] == row["fixture_id"]):
-            spot = (port["x_m"], port["y_m"], port["z_m"])
-            ends = [(math.dist(spot, end), s) for s in own if s.system_class in _PIPES[port["system"]]
+            z = number(port.get("z_m"))
+            ends = [(math.dist((port["x_m"], port["y_m"], z), end), s) for s in own if z is not None
+                    and s.system_class in _PIPES[port["system"]]
                     for end in (_path(s)[0], _path(s)[-1])]
             gap, pipe = min(ends, key=lambda e: (e[0], e[1].segment_id)) if ends else (math.inf, None)
             if gap > JOIN_M:
                 pipe = None
             run = _first_run(_path(pipe)) if pipe and port["system"] == "drainage" else None
             outside = _outside_m(pipe) if pipe else None
+            under = run[0] - outside / 2 if run and outside else None
+            wall = number(service.get("drain_wall_mm"))
+            invert = None
+            if (under is not None and outside and pipe and service.get("drain_segment_id") == pipe.segment_id
+                    and wall is not None and 0 < 2 * wall < outside * MM_PER_M):
+                invert = under + wall / MM_PER_M
             lines.append({
                 **port, "pipe": (pipe.display_id or pipe.segment_id) if pipe else None,
                 "diameter_mm": pipe.diameter_mm if pipe else None, "run_axis_m": run[0] if run else None,
                 "slope": run[1] if run else None,
-                "run_under_m": run[0] - outside / 2 if run and outside else None,
+                "run_under_m": under, "invert_m": invert,
             })
         if row["kind"] == "shower":
             # The mixer names the wall of a shower. Its zone may touch two walls.
@@ -115,6 +127,7 @@ def fixture_connections(input_data: GeneratorInput, model: SanitaryRouteModel) -
             **row, "room": names.get(row["room_id"]) or row["room_id"], "level_m": float(floor["level_z_m"]),
             "clear_m": clear, "side": side, "finish_m": finish, "wall_m": 2 * max(hosts, default=0.0),
             "ports": lines, "pipes": own,
+            "slab_drop_mm": floor_section(float(floor["level_z_m"]), detail)["drop_mm"],
         })
     return found
 
@@ -136,16 +149,20 @@ def _beside(a: Point3, b: Point3, centre: float) -> tuple[Point3, Point3] | None
 
 
 def _section(sheet: Any, c: pdf_canvas.Canvas, fixture: dict[str, Any], x: float, y: float, unit: float) -> None:
-    """Draw one side section. X and Y are the finished wall face at the finished floor."""
+    """Draw one side section. X and Y are the finished wall face at the storey datum."""
     clear, side, level = fixture["clear_m"], fixture["side"], fixture["level_m"]
 
     def turned(px: float, py: float, z: float) -> Point3:
         return (*_on_wall(clear, side, px, py), z - level)
 
-    ports = [(port, turned(port["x_m"], port["y_m"], port["z_m"])) for port in fixture["ports"]]
+    ports = [(port, turned(port["x_m"], port["y_m"], port["z_m"])) for port in fixture["ports"]
+             if number(port.get("z_m")) is not None]
     drain = next((spot for port, spot in ports if port["system"] == "drainage"), None)
     centre = drain[0] if drain else ports[0][1][0]
     slab = max((float(port.get("slab_mm") or 0) for port, _ in ports), default=0.0) / MM_PER_M
+    # Preserve the legacy section at datum until the slab offset is supplied.
+    drop_mm = fixture.get("slab_drop_mm")
+    drop = drop_mm / MM_PER_M if drop_mm is not None else 0.
     c.saveState()
     window = c.beginPath()
     window.rect(x - BEHIND * unit, y - BELOW * unit, (BEHIND + AHEAD) * unit, (BELOW + ABOVE) * unit)
@@ -154,7 +171,7 @@ def _section(sheet: Any, c: pdf_canvas.Canvas, fixture: dict[str, Any], x: float
     c.setLineWidth(0.8)
     c.setFillColor(HexColor("#C9CED4"))
     if slab:
-        c.rect(x - BEHIND * unit, y - slab * unit, (BEHIND + AHEAD) * unit, slab * unit, fill=1, stroke=1)
+        c.rect(x - BEHIND * unit, y - (slab + drop) * unit, (BEHIND + AHEAD) * unit, slab * unit, fill=1, stroke=1)
     if fixture["wall_m"]:
         c.rect(x - (fixture["finish_m"] + fixture["wall_m"]) * unit, y, fixture["wall_m"] * unit, ABOVE * unit, fill=1, stroke=1)
         c.setFillColor(white)
@@ -200,7 +217,8 @@ def _section(sheet: Any, c: pdf_canvas.Canvas, fixture: dict[str, Any], x: float
     supply = {spot[2] for port, spot in ports if port["system"] == "supply_cold"}
     _levels(c, x - BEHIND * unit, y, unit, {0.0, *supply}, left=True)
     tops = {v / MM_PER_M for v in (fixture["bottom_mm"], fixture["top_mm"]) if v > 50}
-    _levels(c, x + AHEAD * unit, y, unit, {v for v in tops if v <= ABOVE} | ({-slab} if slab else set()), left=False)
+    edges = {-slab - drop, -drop} if slab and drop else {-slab} if slab else set()
+    _levels(c, x + AHEAD * unit, y, unit, {v for v in tops | edges if -BELOW <= v <= ABOVE}, left=False)
     if drain and 0.005 < drain[1] < AHEAD:
         _chain(c, y - BELOW * unit - 14, [(x, 0.0), (x + drain[1] * unit, drain[1])])
 
@@ -209,7 +227,9 @@ def _captions(fixture: dict[str, Any]) -> list[str]:
     """Name the product and the pipes of one section. The list replaces labels inside a crowded drawing."""
     lines = [fixture["model"] or "ยังไม่เลือกรุ่น"]
     for port in fixture["ports"]:
-        lines.append(f"{SYSTEMS[port['system']]} {port['pipe'] or 'ไม่พบท่อ'} {port['above_floor_mm']:+.0f}")
+        height = number(port.get("above_floor_mm"))
+        shown = f"{height:+.0f}" if height is not None else "–"
+        lines.append(f"{SYSTEMS[port['system']]} {port['pipe'] or 'ไม่พบท่อ'} {shown}")
     vents = sorted(p.display_id or p.segment_id for p in fixture["pipes"] if p.system_class == "vent")
     if vents:
         lines.append(f"อากาศ {' '.join(vents)}")
@@ -220,12 +240,25 @@ def connection_notes(fixtures: list[dict[str, Any]]) -> list[str]:
     counts = Counter(f["kind"] for f in fixtures)
     listed = " · ".join(f"{KINDS[kind]} {counts[kind]}" for kind in KINDS if counts[kind])
     notes = [
-        f"จำนวนชั้นนี้: {listed} · ตะแกรงพื้นมีเฉพาะในตาราง",
+        f"จำนวนชั้นนี้: {listed} · ตะแกรงพื้นมีเฉพาะในตาราง · กรณีขาดค่าลดพื้น แสดงพื้น คสล. ที่ระดับชั้น",
         f"รูปตัดฉายท่อที่ห่างจากแกนน้ำทิ้งไม่เกิน {BESIDE * MM_PER_M:.0f} มม. วงกลมคือท่อที่วิ่งขนานผนัง",
-        "ใต้ท่อคือผิวล่างด้านนอก ยังคิดระดับท้องท่อด้านในไม่ได้เพราะยังไม่เลือกชั้นความหนาท่อ",
-        "HOLD ที่ดักกลิ่นและสะดือของสุขภัณฑ์ทุกจุด วาล์วแยก ช่องล้างท่อของสาขา และช่องเข้าซ่อม ไม่มีข้อมูลใน Run นี้",
+        "ที่มาระดับ Z · P = PRODUCT ตามรุ่น · A = ASSUMED สมมติ · ? รอที่มา · มิติรูปตัดวัดจากระดับชั้น",
+        "ใต้ท่อคือผิวนอกล่าง · HOLD ทวนสะดือและวาล์วแยก ดูตำแหน่งดักกลิ่น จุดล้างและเขตซ่อมในผังขยายห้องน้ำ",
     ]
-    missing = [f"{f['tag']} {SYSTEMS[p['system']]}" for f in fixtures for p in f["ports"] if p["pipe"] is None]
+    drains = [p for f in fixtures for p in f["ports"] if p["system"] == "drainage"]
+    inverts = [f"{p['pipe']} {p['invert_m']:+.3f}" for p in drains if p.get("invert_m") is not None]
+    if inverts:
+        notes.append("ท้องท่อใน (ม.) จากผิวนอกบวกความหนา " + " · ".join(inverts))
+    pending = [p["pipe"] or p["tag"] for p in drains if p.get("invert_m") is None]
+    if pending:
+        refs = "ทุกสาขาน้ำทิ้ง" if len(pending) == len(drains) else ", ".join(pending)
+        notes.append(f"HOLD ท้องท่อใน {refs} ต้องมีทั้งแนวแกน ขนาดนอก และความหนาท่อของช่วงนั้น")
+    missing_levels = [f"{f['tag']} {SYSTEMS[p['system']]}" for f in fixtures for p in f["ports"]
+                      if number(p.get("z_m")) is None or number(p.get("above_floor_mm")) is None]
+    if missing_levels:
+        notes.insert(0, "ขาดระดับจุดต่อ " + ", ".join(missing_levels))
+    missing = [f"{f['tag']} {SYSTEMS[p['system']]}" for f in fixtures for p in f["ports"]
+               if p["pipe"] is None and number(p.get("z_m")) is not None]
     if missing:
         notes.insert(0, "ไม่มีปลายท่อที่จุดต่อ: " + ", ".join(missing))
     return notes
@@ -239,8 +272,9 @@ def _rows(fixtures: list[dict[str, Any]]) -> list[tuple[Any, ...]]:
         return "–" if value is None else f"{value:+.3f}"
 
     return [(f["tag"], SYSTEMS[p["system"]], p["pipe"] or "ไม่พบ", f"{p['diameter_mm']:.0f}" if p["diameter_mm"] else "–",
-             f"{p['x_m']:.3f}", f"{p['y_m']:.3f}", level(p["z_m"]), level(p["run_axis_m"]), level(p["run_under_m"]),
-             slope(p["slope"])) for f in fixtures for p in f["ports"]]
+             f"{p['x_m']:.3f}", f"{p['y_m']:.3f}", level(number(p.get("z_m"))), level(p["run_axis_m"]), level(p["run_under_m"]),
+             slope(p["slope"]), {"PRODUCT": "P", "ASSUMED": "A"}.get(p.get("level_basis"), "?"))
+            for f in fixtures for p in f["ports"]]
 
 
 def draw_fixture_connections(
@@ -250,7 +284,8 @@ def draw_fixture_connections(
     """Draw the sections and the port table of one floor."""
     portrait = h > w
     free_w, free_h = _drawable(w, h)
-    shown = [f for f in fixtures if f["kind"] != "floor_drain" and f["ports"]]
+    shown = [f for f in fixtures if f["kind"] != "floor_drain"
+             and any(number(p.get("z_m")) is not None for p in f["ports"])]
     rows, notes, font = _rows(fixtures), connection_notes(fixtures), get_pdf_font_name()
     table_w = free_w if portrait else free_w * 0.52
     note_lines = [line for note in notes for line in simpleSplit(f"• {note}", font, TEXT, table_w - 4)]
@@ -260,7 +295,7 @@ def draw_fixture_connections(
     def fit(scale: int) -> tuple[int, float, float] | None:
         unit = MM_PER_M * mm / scale
         cell_w, cell_h = (BEHIND + AHEAD) * unit + 66, (BELOW + ABOVE) * unit + 102
-        columns = min(len(shown), int(space_w // cell_w))
+        columns = min(max(1, len(shown)), int(space_w // cell_w))
         if columns and math.ceil(len(shown) / columns) * cell_h <= space_h:
             return columns, cell_w, cell_h
         return None
@@ -293,8 +328,8 @@ def draw_fixture_connections(
     table_top = y + table_h - 4 if portrait else y + height - 2
     bottom = draw_go_eng_panel_table(
         c, table_x, table_top, table_w, section_title=f"จุดต่อชั้น {floor} · พิกัดและระดับเป็นเมตร",
-        headers=("สุขภัณฑ์", "ระบบ", "ท่อ", "DN", "X", "Y", "Z", "แกนต้นราบ", "ใต้ท่อ", "ลาด"), rows=rows,
-        col_ratios=(74, 44, 68, 32, 48, 48, 46, 58, 50, 40), right_align_cols={3, 4, 5, 6, 7, 8, 9}, font_size=TEXT,
+        headers=("สุขภัณฑ์", "ระบบ", "ท่อ", "DN", "X", "Y", "Z", "แกนราบ", "ใต้ท่อ", "ลาด", "P/A"), rows=rows,
+        col_ratios=(75, 44, 74, 32, 46, 46, 46, 50, 49, 39, 32), right_align_cols={3, 4, 5, 6, 7, 8, 9}, font_size=TEXT,
         typo=typo, min_y=y, require_complete=True)
     c.setFillColor(INK_PRIMARY)
     c.setFont(font, TEXT)
