@@ -35,6 +35,22 @@ def test_each_value_names_a_page_or_says_that_it_is_assumed():
         assert data["gaps"], "No product has a complete installation record yet"
 
 
+def test_grate_section_and_shower_point_keep_their_own_sources_and_limits():
+    drain = freeze_products({"floor_drain": ALTERNATIVE["floor_drain"]}, [])["floor_drain"]
+    data = drain["data"]
+    values = data["values"]
+    assert [values[k]["value"] for k in ("width_mm", "depth_mm", "body_below_grate_mm")] == [102, 102, 51]
+    drawing = data["sources"][values["body_below_grate_mm"]["source"]]
+    assert drawing["url"].endswith("#page=142") and drain["model"] in drawing["title"]
+    assert data["reference_price"]["source"] == "hp-143842"
+    assert not any("flow" in name for name in values)
+    kit = next(row for row in catalogue_rows() if row["model"] == "FFASB212-7T1500BT0")["data"]
+    assert kit["selectable"] is False and kit["reference_price"] is None
+    assert kit["values"]["flow_at_1_bar_l_min"]["value"] == 6.54
+    assert kit["values"]["recommended_pressure_bar"]["value"] == [1, 5]
+    assert any("curve" in gap for gap in kit["gaps"])
+
+
 def test_a_second_import_changes_nothing():
     assert [len(rows) for rows in import_plan([]).values()] == [len(catalogue_rows()), 0, 0, 0]
     plan = import_plan(_stored())
@@ -152,7 +168,8 @@ def test_other_models_change_the_layout_and_keep_the_clearances(house):
         x0, y0, x1, y1 = basin["source_ref"]["layout_body_m"]
         assert (round(x1 - x0, 3), round(y1 - y0, 3)) == (0.495, 0.43)
         x0, y0, x1, y1 = drain["source_ref"]["layout_body_m"]
-        assert (round(x1 - x0, 3), round((y0 + y1) / 2, 4)) == (0.1, drain["y_m"])
+        assert (round(x1 - x0, 3), round(y1 - y0, 3)) == (0.102, 0.102)
+        assert round((y0 + y1) / 2, 4) == drain["y_m"]
 
 
 @pytest.mark.parametrize("house", HOUSES)

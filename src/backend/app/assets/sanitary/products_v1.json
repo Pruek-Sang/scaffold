@@ -64,6 +64,20 @@
    "title": "STIEBEL ELTRON เครื่องทำน้ำร้อน 6000 วัตต์ รุ่น DDH 6 EC",
    "publisher": "Dohome",
    "page_copy": "2026-12-23"
+  },
+  "cotto-fittings-141": {
+   "url": "https://fahrenheitwellness.com/wp-content/uploads/2024/06/Master_Fittings_2022-2023-LR_compressed-1.pdf#page=142",
+   "title": "COTTO Sanitary Fittings Master Catalog 2022–2023, printed p. 141, CT640Z2P(HM)",
+   "publisher": "COTTO, hosted by Fahrenheit Wellness",
+   "page_copy": "2026-12-23",
+   "sha256": "2112bd2d8870a46e90a2b436f6fb5f32ecb0206cfd0cb3af46fff597bd7a788a"
+  },
+  "as-codie-7t1500bt0": {
+   "url": "https://americanstandard.box.com/shared/static/m1h81620ui5bz15nmyj2fl6hhc06o4t3.pdf",
+   "title": "Codie exposed shower mixer with handspray, FFASB212-7T1500BT0, p. 1",
+   "publisher": "American Standard Thailand",
+   "page_copy": "2026-12-23",
+   "sha256": "43aba3bd6faa5801b6001230e9953c6de018aea17dbed9ec059925fcb17a7ef1"
   }
  },
  "products": [
@@ -347,23 +361,24 @@
    "selectable": true,
    "values": {
     "width_mm": {
-     "value": 100,
+     "value": 102,
      "unit": "mm",
-     "source": "hp-143842",
+     "source": "cotto-fittings-141",
      "status": "PUBLISHED"
     },
     "depth_mm": {
-     "value": 100,
+     "value": 102,
      "unit": "mm",
-     "source": "hp-143842",
-     "status": "PUBLISHED"
+     "source": "cotto-fittings-141",
+     "status": "PUBLISHED",
+     "note": "Square flange, plan dimension."
     },
     "body_below_grate_mm": {
-     "value": 50,
+     "value": 51,
      "unit": "mm",
-     "source": "hp-143842",
+     "source": "cotto-fittings-141",
      "status": "PUBLISHED",
-     "note": "The page calls it depth. No drawing confirms where it is measured."
+     "note": "Top face to bottom of outlet. This dimension does not specify a slab penetration."
     },
     "pipe_in": {
      "value": [
@@ -371,16 +386,18 @@
       3
      ],
      "unit": "in",
-     "source": "hp-143842",
+     "source": "cotto-fittings-141",
      "status": "PUBLISHED"
     }
    },
    "conflicts": [
-    "AGY gives 19 L/min. The HomePro page gives no flow."
+    "HomePro lists 100 x 100 x 50 mm. Use the dimensioned section for this model and keep the retail price separate.",
+    "Do not transfer the 19 L/min estimate for CT6403Z2P(HM) to CT640Z2P(HM)."
    ],
    "gaps": [
     "flow and test head from the maker",
-    "drawing of the body below the grate"
+    "current installation detail, waterproofing and structural approval for recess or sleeve",
+    "check trap arrangement against the catalog warning about P-traps"
    ],
    "reference_price": {
     "amount_thb": 490,
@@ -672,6 +689,54 @@
     "vat": "UNKNOWN",
     "status": "REFERENCE_ONLY_NOT_APPROVED"
    }
+  },
+  {
+   "code": "SAN-PRODUCT-FFASB212-7T1500BT0",
+   "category": "shower_mixer",
+   "name": "ชุดก๊อกผสมยืนอาบพร้อมฝักบัว American Standard Codie",
+   "manufacturer": "American Standard",
+   "model": "FFASB212-7T1500BT0",
+   "selectable": false,
+   "values": {
+    "inlet_centres_mm": {
+     "value": 150,
+     "unit": "mm",
+     "source": "as-codie-7t1500bt0",
+     "status": "PUBLISHED"
+    },
+    "inlet_tolerance_mm": {
+     "value": 15,
+     "unit": "mm",
+     "source": "as-codie-7t1500bt0",
+     "status": "PUBLISHED",
+     "note": "Plus or minus, measured between the two inlet centres."
+    },
+    "recommended_pressure_bar": {
+     "value": [
+      1,
+      5
+     ],
+     "unit": "bar",
+     "source": "as-codie-7t1500bt0",
+     "status": "PUBLISHED"
+    },
+    "flow_at_1_bar_l_min": {
+     "value": 6.54,
+     "unit": "L/min",
+     "source": "as-codie-7t1500bt0",
+     "status": "PUBLISHED",
+     "note": "One published point for this kit. Do not extrapolate to the available pressure."
+    }
+   },
+   "conflicts": [
+    "Exclude valve-only model FFASB212-7T1501BT0 and unverified flow ranges."
+   ],
+   "gaps": [
+    "pressure versus flow curve for the kit",
+    "drain capacity at the permitted water head",
+    "installation detail and hot water source selection"
+   ],
+   "reference_price": null
   }
  ]
 }
