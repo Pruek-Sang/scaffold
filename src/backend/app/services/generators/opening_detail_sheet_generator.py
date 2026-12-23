@@ -6,11 +6,14 @@ import io
 import math
 from typing import Any
 
+from app.services.calculators.terrace_deck import terrace_decks
+from app.services.calculators.utility_room import utility_rooms
 from app.services.generators.base import BaseGenerator, GeneratorInput, GeneratorResult
 from app.services.generators.drawing_conventions import (
     CONVENTION_VERSION,
     build_audit_tag,
 )
+from app.services.generators.open_area_sheets import draw_open_area_sheets
 from app.services.generators.pdf_archival import finalize_archival_pdf
 from app.services.generators.pdf_design_system import (
     ACCENT_NAVY,
@@ -146,7 +149,16 @@ class OpeningDetailSheetGenerator(BaseGenerator):
         cols, rows_n = 3, 2
         cards_per_page = cols * rows_n
         chunks = [groups[i : i + cards_per_page] for i in range(0, max(1, len(groups)), cards_per_page)]
-        total_pages = len(chunks)
+        # A frozen Run also gets its open decks and utility rooms. An input without floors keeps the cards only.
+        geometry = (input_data.spec_json or {}).get("architecture_geometry") or {}
+        composition = input_data.dxf_composition
+        decks: list[dict[str, Any]] = []
+        utilities: list[dict[str, Any]] = []
+        if composition is not None and geometry.get("floors"):
+            decks = terrace_decks(geometry, frozenset(
+                str(f.room_id) for f in composition.fixtures if f.fixture_type == "floor_drain"))
+            utilities = utility_rooms(geometry, [vars(d) for d in composition.devices], [vars(r) for r in composition.routes])
+        total_pages = len(chunks) + len(decks) + len(utilities)
 
         for p_idx, chunk in enumerate(chunks, 1):
             if p_idx > 1:
@@ -219,6 +231,9 @@ class OpeningDetailSheetGenerator(BaseGenerator):
                 min_y=sy + 4 * mm,
             )
 
+        details = draw_open_area_sheets(
+            c, page_size, audit_tag, decks, utilities, project_name=input_data.project_name,
+            project_code=input_data.project_code, first_page=len(chunks) + 1, total=total_pages)
         c.save()
         content = finalize_archival_pdf(buf.getvalue())
         return GeneratorResult(
@@ -234,6 +249,7 @@ class OpeningDetailSheetGenerator(BaseGenerator):
                 "sheet_orientation": "landscape",
                 "sheet_count": total_pages,
                 "opening_group_count": len(groups),
+                **({"open_area_details": details} if details else {}),
                 "source_status": "preliminary",
                 "source_data_contract": {
                     "document_code": self.document_code(),

@@ -2087,6 +2087,34 @@ async def check_run_outputs(client, headers, config, session, project, run, case
     if case.startswith(("hip", "muji")):
         check("E3-CEILING-ZONES", ceiling_zones_match)
 
+    def open_areas_match():
+        """A-11 details name the frozen terrace openings and the devices of the utility room."""
+        pages = metadata["A-11"]["open_area_details"]
+        assert [p["kind"] for p in pages] == (["terrace", "utility"] if case.startswith("hip") else ["utility"])
+        with _pdf(files["A-11"]) as doc:
+            assert len(doc) == metadata["A-11"]["sheet_count"] == pages[-1]["page"]
+            texts = {p["kind"]: " ".join(doc[p["page"] - 1].get_text().split()) for p in pages}
+        utility = pages[-1]
+        room = next(r for r in geometry["rooms"] if str(r["id"]) == utility["room_id"])
+        assert room["room_type"] == "utility" and "UTILITY ROOM DETAIL" in texts["utility"]
+        inside = [d for d in calculations["electrical"]["coordination_devices"] if str(d.get("room_id")) == utility["room_id"]]
+        assert inside and {d["id"] for d in inside} == set(utility["device_ids"]) >= set(utility["behind_counter"])
+        assert {p["system"] for p in utility["nearest_pipes"]} == {"supply", "drain"}
+        for option in utility["machine"].values():
+            assert option["fits"] == (option["short_mm"] == 0), option
+        if case.startswith("hip"):
+            deck = pages[0]
+            sides = {str(o["id"]) for o in geometry["openings"] if o["opening_subtype"] == "terrace_open_side"}
+            assert set(deck["opening_ids"]) == sides and len(sides) == 2 and deck["door_ids"]
+            assert 0 < deck["open_to_sky_m2"] and deck["flow_lpm"] == pytest.approx(
+                deck["open_to_sky_m2"] * deck["rain_mm_h"] / 60, abs=.06)
+            assert len(deck["draft"]["outlets_mm"]) == 2 and "TERRACE PLAN" in texts["terrace"]
+            assert {"no_outlet", "guard_not_designed", "not_in_bill"} <= {r["code"] for r in deck["open"]}
+        return f"{len(pages)} detail pages, machine fits {[m['fits'] for m in utility['machine'].values()]}"
+
+    if case.startswith(("hip", "muji")):
+        check("A-11-OPEN-AREAS", open_areas_match)
+
     if issued is None:
         session.expire_all()
         issued = await _load_export_map(session, UUID(run_id), codes={"SLD", "LOAD-SCHEDULE", "PIPE-LAYOUT"})

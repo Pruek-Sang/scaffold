@@ -28,6 +28,7 @@ from app.services.bim_lapin.section_cut_mesh import (
     cut_faces,
     fill_cut,
 )
+from app.services.calculators.terrace_deck import GUARD_ABOVE_CURB, guard_bays
 
 RenderMode = Literal["cover_shaded", "technical_hidden_line", "clay_solid"]
 
@@ -524,7 +525,7 @@ def _build_scene_mesh(
             if op.get("opening_subtype") == "terrace_open_side" and float(op.get("sill_m", 1.1)) <= 0.35:
                 # Tempered glass balustrade + dark aluminum handrail + stanchions atop balcony curb.
                 _set_meta(op.get("id"), "opening", op.get("floor_id"))
-                guard_h = 0.90
+                guard_h = GUARD_ABOVE_CURB / 1000
                 cz_g = _clip_z(float(op["z_bottom_m"]), guard_h)
                 if cz_g:
                     gz0, gh = cz_g
@@ -540,7 +541,7 @@ def _build_scene_mesh(
                         _emit(_box_triangles(cx, cy, gz0 + shoe_h, ow + 0.12, 0.018, glass_h, ux, uy), "glass", alpha=0.52)
                         _emit(_box_triangles(cx, cy, gz0 + gh - rail_h, ow + 0.20, 0.052, rail_h, ux, uy), "frame")
                     # End & intermediate slim dark stanchion posts (~1.6 m spacing)
-                    n_bays = max(1, int(round(ow / 1.6)))
+                    n_bays = guard_bays(1000 * ow)
                     for i_p in range(n_bays + 1):
                         off = -ow / 2.0 + (ow * i_p / n_bays)
                         _emit(_box_triangles(cx + ux * off, cy + uy * off, gz0, 0.04, 0.04, gh, ux, uy), "frame")
