@@ -88,6 +88,10 @@ from app.services.generators.roof_structure_model import (
 from app.services.generators.roof_structure_model import (
     SOURCE_PATH as ROOF_STRUCTURE_SOURCE_PATH,
 )
+from app.services.generators.section_foundations import (
+    SectionFoundation,
+    section_foundations,
+)
 from app.services.generators.stair_presentation import (
     section_stair_body_cuts,
     section_stair_edges,
@@ -536,6 +540,74 @@ def _draw_section_grid(
     return 3 * len(crossings)
 
 
+def _draw_section_foundations(
+    msp: Modelspace, rows: list[SectionFoundation], section: DXFSectionLineInput,
+    *, x: float, y: float, audit_tag: str,
+) -> int:
+    """Draw Civil V2 foundations with the codes used by the plan, schedule and IFC."""
+    if not rows:
+        return 0
+    layout = f"sheet_layout=SECTION-{section.section_id}"
+    owner = f"section_id={section.section_id}"
+    count = 0
+
+    def outline(points: list[tuple[float, float]], projection: str, *tags: str) -> None:
+        nonlocal count
+        # C-FOOT is a HIDDEN layer: right for objects beyond the cut, wrong for cut concrete.
+        attributes = {"layer": "C-FOOT", **({"linetype": "CONTINUOUS"} if projection == "cut" else {})}
+        entity = msp.add_lwpolyline([(x + u, y + v) for u, v in points], close=True, dxfattribs=attributes)
+        entity.set_xdata(APPID_SCAFFOLD, xdata_strings(
+            *tags, layout, owner, f"projection_status={projection}", audit_tag))
+        count += 1
+
+    def note(text: str, *tags: str) -> None:
+        nonlocal count
+        entity = msp.add_text(text, dxfattribs={"layer": "A-ANNO", "height": 150.0})
+        entity.set_xdata(APPID_SCAFFOLD, xdata_strings("SECTION_NOTE", *tags, layout, owner, audit_tag))
+        count += 1
+
+    for row in rows:
+        left, bottom, right, top = row.bounds
+        identity = f"footing_id={row.code}"
+        level = "assumed_for_coordination" if row.level_assumed else "source_value"
+        outline(
+            [(left, bottom), (right, bottom), (right, top), (left, top)], row.projection,
+            "SECTION_FOOTING", identity, f"foundation_type={row.foundation_type}",
+            f"width_mm={row.width_mm:g}", f"length_mm={row.length_mm:g}", f"depth_mm={row.depth_mm:g}",
+            f"top_z_mm={top:g}", f"level_status={level}",
+            f"offset_from_cut_mm={row.offset_from_cut_mm:.1f}",
+            "source_table=civil_v2.foundations", "source_status=derived_preliminary",
+        )
+        label = msp.add_text(row.code, dxfattribs={"layer": "A-ANNO", "height": 150.0})
+        label.set_placement(Vec2(x + row.label_station(), y + bottom + min(140.0, row.depth_mm * 0.33)),
+                            align=TextEntityAlignment.CENTER)
+        label.set_xdata(APPID_SCAFFOLD, xdata_strings(
+            "SECTION_FOOTING_LABEL", identity, layout, owner, audit_tag))
+        count += 1
+        for item in row.supports:
+            low, base, high, head = item.bounds
+            if item.kind == "pedestal":
+                outline([(low, base), (high, base), (high, head), (low, head)], item.projection,
+                        "SECTION_PEDESTAL", identity, f"column_id={item.identity}",
+                        "source_status=derived_preliminary")
+                continue
+            wide = high - low
+            # The broken lower edge says that the pile continues for an unstated length.
+            outline([(low, head), (low, base), (low + .35 * wide, base), (low + .45 * wide, base + 80),
+                     (low + .55 * wide, base - 80), (low + .65 * wide, base), (high, base), (high, head)],
+                    item.projection, "SECTION_PILE", identity, f"pile_id={item.identity}",
+                    "length_status=requires_geotechnical_input", "source_status=derived_preliminary")
+    if rows[0].projection == "projected":
+        note("FOUNDATION IN PROJECTION", "projection_status=projected",
+             *(f"footing_id={row.code}" for row in rows))
+    for top in sorted({row.bounds[3] for row in rows if row.level_assumed}, reverse=True):
+        note(f"Footing top {top / 1000:+.3f} m assumed / soil and engineer review required",
+             f"top_z_mm={top:g}", "level_status=assumed_for_coordination")
+    if any(item.kind == "pile" for row in rows for item in row.supports):
+        note("Pile length not shown / soil report required", "length_status=requires_geotechnical_input")
+    return count
+
+
 def _section_beam_cuts(
     cut: LineString, rows: list[dict[str, Any]],
 ) -> list[tuple[dict[str, Any], tuple[float, float, float, float]]]:
@@ -575,6 +647,7 @@ def draw_section_views(
     stair_body_sources: dict[str, dict[str, Any]] | None = None,
     grid_sources: list[dict[str, Any]] | None = None,
     parapet_solids: list[ParapetSolid] | None = None,
+    foundation_sources: dict[str, list[dict[str, Any]]] | None = None,
 ) -> list[ArchitecturalSheetView]:
     """Project persisted section cuts through the canonical wall handoff."""
 
@@ -618,7 +691,9 @@ def draw_section_views(
     roof_levels = _roof_levels(roof)
     frozen_roofs = _frozen_roof_models(roof)
     structures = [validate_roof_structure_layout(plane) for plane, _ in frozen_roofs]
-    footing_rows = footings.footings if footings is not None else []
+    # Civil V2 owns the foundations when the run has it. The earlier equal-pad
+    # rows stay in the composition for comparison and must not be drawn as built.
+    footing_rows = footings.footings if footings is not None and foundation_sources is None else []
 
     # Match the drawing set's canonical section_id order in both PDF and CAD.
     # New physical row IDs after a room swap must not change the numbered cuts.
@@ -641,7 +716,11 @@ def draw_section_views(
             ),
             default=-500.0,
         )
-        lowest_foundation = min(lowest_foundation, min((bounds[1] for _, bounds in beams), default=0.0))
+        foundations = section_foundations(
+            foundation_sources, floors, start, end, section.view_direction,
+        ) if foundation_sources is not None else []
+        lowest_foundation = min(lowest_foundation, min((bounds[1] for _, bounds in beams), default=0.0),
+                                min((row.lowest_mm for row in foundations), default=0.0))
         max_wall_top = max(
             (
                 floor.level_z_mm + wall_heights[str(wall["id"])]
@@ -1022,6 +1101,11 @@ def draw_section_views(
                 f"footing_id={footing_id}", "projection_status=projected", audit_tag,
             ))
             entity_count += 2
+
+        entity_count += _draw_section_foundations(
+            msp, foundations, section, x=cursor_x, y=base_y, audit_tag=audit_tag,
+        )
+        source_refs.extend(row.code for row in foundations)
 
         roof_cut_levels: list[tuple[float, float, str]] = []
         if frozen_roofs:

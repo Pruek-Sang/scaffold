@@ -165,6 +165,7 @@ from app.services.generators.sanitary_fixture_presentation import draw_fixture_c
 from app.services.generators.sanitary_schedule_presentation import (
     build_sanitary_schedule_presentation,
 )
+from app.services.generators.section_foundations import section_foundation_sources
 from app.services.generators.source_gap_evidence import review_source_gaps
 from app.services.generators.stair_presentation import draw_stair_plan
 from ezdxf import bbox
@@ -4200,6 +4201,7 @@ class DXFGenerator(BaseGenerator):
                 stair_body_sources=section_stair_body_sources(input_data),
                 grid_sources=section_grid_sources(input_data.spec_json),
                 parapet_solids=parapets,
+                foundation_sources=section_foundation_sources(input_data.spec_json),
             )
             views.extend(section_views)
             if section_views:

@@ -38,6 +38,7 @@ from app.services.generators.sanitary_installation_evidence import (
     CODES as INSTALLATION_CODES, gap_fixtures, installation_points, pending,
 )
 from app.services.calculators.floor_plate_source import read_floor_plate_region_mm
+from app.services.calculators.foundation_source import FOOTING_TOP_BELOW_SLAB_M
 from app.services.generators.elevation_pdf_dimension_proof import (
     verify_elevation_pdf_dimension_ink as _verify_elevation_pdf_dimension_ink,
 )
@@ -3818,6 +3819,104 @@ def _verify_section_slab_projection(
                       "tolerance_mm": tolerance_mm})
 
 
+def _verify_section_foundations(
+    *, document: Any, file_name: str, composition: Mapping[str, Any],
+    tolerance_mm: float, checks: list[dict[str, Any]], errors: list[str],
+) -> None:
+    """Compare section footings with the Civil V2 rows used by the plan and schedule.
+
+    The crossing is solved here by clipping the cut against each rectangle, so
+    this does not reuse the drawing helper's selection.
+    """
+    civil_v2 = composition.get("structural_v2")
+    sources = _rows(civil_v2.get("footings")) if isinstance(civil_v2, Mapping) else []
+    if not sources:
+        return  # Earlier runs have no Civil V2 foundation to compare with.
+    rows = {str(row["id"]): row for row in sources}
+    if len(rows) != len(sources):
+        raise ValueError("duplicate Civil V2 footing codes")
+    ground_floor = min(_rows(composition.get("floors")), key=lambda floor: int(floor["floor_number"]))
+    default_top = (float(ground_floor["level_z_mm"]) - float(ground_floor.get("slab_thickness_mm") or 150.0)
+                   - FOOTING_TOP_BELOW_SLAB_M * 1000.0)
+    entities = list(document.modelspace())
+    for section in _rows(composition.get("section_lines")):
+        identity = str(section["section_id"])
+        sx, sy, ex, ey = (float(section[key]) for key in ("start_x_mm", "start_y_mm", "end_x_mm", "end_y_mm"))
+        length = math.hypot(ex - sx, ey - sy)
+        if length <= .01 or not math.isfinite(length):
+            raise ValueError("invalid section cut")
+        ux, uy = (ex - sx) / length, (ey - sy) / length
+
+        def crossing(row: Mapping[str, Any]) -> tuple[float, float] | None:
+            low, high = -math.inf, math.inf
+            for origin, step, near, size in (
+                (sx, ux, float(row["x_mm"]), float(row["width_mm"])),
+                (sy, uy, float(row["y_mm"]), float(row["length_mm"])),
+            ):
+                if abs(step) <= 1e-9:
+                    if not near < origin < near + size:
+                        return None
+                    continue
+                first, second = sorted(((near - origin) / step, (near + size - origin) / step))
+                low, high = max(low, first), min(high, second)
+            return (low, high) if min(high, length) - max(low, 0.0) > 1e-6 else None
+
+        cuts = {code: span for code, row in rows.items() if (span := crossing(row)) is not None}
+        owned = [entity for entity in entities
+                 if _xdata_mapping(entity).get("sheet_layout") == f"SECTION-{identity}"]
+        grounds = [entity for entity in owned if "SECTION_GROUND" in _xdata_markers(entity)]
+        actual = [entity for entity in owned if "SECTION_FOOTING" in _xdata_markers(entity)]
+        labels = [entity for entity in owned if "SECTION_FOOTING_LABEL" in _xdata_markers(entity)]
+        codes = [_xdata_mapping(entity).get("footing_id", "") for entity in actual]
+        issues = []
+        if len(grounds) != 1 or grounds[0].dxftype() != "LINE":
+            issues.append("section has no single ground datum")
+        if len(set(codes)) != len(codes):
+            issues.append("footing is drawn more than once")
+        if set(codes) - set(rows):
+            issues.append(f"footings are not in the structural plan: {sorted(set(codes) - set(rows))}")
+        if cuts and set(codes) != set(cuts):
+            issues.append(f"cut footings differ: expected {sorted(cuts)}, drawn {sorted(set(codes))}")
+        wanted_status = "cut" if cuts else "projected"
+        for entity, code in zip(actual, codes, strict=True):
+            row = rows.get(code)
+            if row is None or len(grounds) != 1 or grounds[0].dxftype() != "LINE":
+                continue
+            tags = _xdata_mapping(entity)
+            if tags.get("projection_status") != wanted_status:
+                issues.append(f"{code}: wrong cut or projected status")
+            if entity.dxftype() != "LWPOLYLINE" or not entity.closed or entity.has_arc:
+                issues.append(f"{code}: outline is not a closed straight contour")
+                continue
+            if not _section_entity_is_plotted(document, entity):
+                issues.append(f"{code}: outline is hidden or outside its sheet")
+            origin = grounds[0].dxf.start
+            local = [(x - origin.x, y - origin.y) for x, y in entity.get_points("xy")]
+            if code in cuts:
+                left, right = cuts[code]
+            else:
+                x, y = float(row["x_mm"]), float(row["y_mm"])
+                stations = [(px - sx) * ux + (py - sy) * uy
+                            for px in (x, x + float(row["width_mm"])) for py in (y, y + float(row["length_mm"]))]
+                left, right = min(stations), max(stations)
+            top = float(row["top_z_mm"]) if row.get("top_z_mm") is not None else default_top
+            expected = (left, top - float(row["depth_mm"]), right, top)
+            measured = (min(p[0] for p in local), min(p[1] for p in local),
+                        max(p[0] for p in local), max(p[1] for p in local))
+            if len(local) != 4 or any(abs(a - b) > tolerance_mm for a, b in zip(measured, expected, strict=True)):
+                issues.append(f"{code}: size, position or level differs: {measured} != {expected}")
+            named = [label for label in labels if _xdata_mapping(label).get("footing_id") == code]
+            if (len(named) != 1 or named[0].dxftype() != "TEXT" or named[0].dxf.text != code
+                    or not _section_entity_is_plotted(document, named[0])):
+                issues.append(f"{code}: footing label is missing, duplicated or wrong")
+        if len(labels) != len(actual):
+            issues.append("footing labels and outlines differ in number")
+        _record_check(checks, errors, name=f"{file_name}:section_foundations:{identity}",
+            passed=not issues, error=f"{file_name} {identity} section foundations: {'; '.join(issues)}",
+            evidence={"policy": "scaffold.section_foundation_truth/1", "expected_cut": sorted(cuts),
+                      "drawn": sorted(codes), "issues": issues, "tolerance_mm": tolerance_mm})
+
+
 def _verify_section_host_projection(
     *, document: Any, file_name: str, composition: Mapping[str, Any],
     tolerance_mm: float, checks: list[dict[str, Any]], errors: list[str],
@@ -7431,6 +7530,14 @@ def build_discipline_cad_truth_report(
             except (KeyError, TypeError, ValueError, ZeroDivisionError) as exc:
                 _record_check(checks, errors, name=f"{file_name}:section_slab_projection:source",
                     passed=False, error=f"{file_name} section slab source is invalid: {exc}")
+            try:
+                _verify_section_foundations(
+                    document=document, file_name=file_name, composition=composition,
+                    tolerance_mm=tolerance_mm, checks=checks, errors=errors,
+                )
+            except (KeyError, TypeError, ValueError, ZeroDivisionError) as exc:
+                _record_check(checks, errors, name=f"{file_name}:section_foundations:source",
+                    passed=False, error=f"{file_name} section foundation source is invalid: {exc}")
             _verify_section_cut_poche(document=document, file_name=file_name,
                 checks=checks, errors=errors)
             try:

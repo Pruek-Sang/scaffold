@@ -25,6 +25,7 @@ from typing import Any
 
 from app.services.bim_lapin.pipe_axis_review import screen_pipe_axes
 from app.services.bim_lapin.sanitary_coordination import sanitary_coordination
+from app.services.calculators.foundation_source import foundation_top_level_m
 from app.services.sanitary_fixture_bodies import read_layout
 from app.services.generators.arch_furniture_layout import (
     build_room_furniture_layout,
@@ -1494,10 +1495,10 @@ def compile_bim_3d_scene(
         cy = round(float(fnd.get("center_y_m", float(fnd.get("y_m", 0.0)) + l_m / 2.0)), 4)
         code = str(fnd.get("footing_code") or fnd.get("footing_type_code") or f"F{f_idx}")
         ftype = str(fnd.get("foundation_type") or fnd.get("footing_type") or "isolated")
-        top_z = round(
-            float(fnd.get("top_z_m", ground_storey["elevation_m"] - ground_storey["slab_thickness_m"] - 0.50)),
-            4,
-        )
+        top_z = round(foundation_top_level_m(
+            fnd, ground_elevation_m=ground_storey["elevation_m"],
+            slab_thickness_m=ground_storey["slab_thickness_m"],
+        )[0], 4)
         actions_kn = {}
         if raw_fnds_v2:
             calculated = calculated_pads.get(code, fnd)

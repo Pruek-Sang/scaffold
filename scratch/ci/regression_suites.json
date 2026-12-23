@@ -65,6 +65,7 @@
     "src/backend/tests/calculators/test_phase28i_stair_inventory_source.py",
     "src/backend/tests/unit/test_phase28i_stair_access_snapshot.py",
     "src/backend/tests/calculators/test_civil.py",
+    "src/backend/tests/unit/test_section_foundations.py",
     "src/backend/tests/unit/civil/test_civil_v2_benchmarks.py",
     "src/backend/tests/unit/civil/test_support_transfer.py",
     "src/backend/tests/semantic/test_xlsx_boq.py",

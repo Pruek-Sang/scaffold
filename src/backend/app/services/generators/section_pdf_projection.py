@@ -177,6 +177,10 @@ def _draw(canvas: pdf_canvas.Canvas, entities: Sequence[Any], labels: list[_Labe
             canvas.setLineWidth(.38 * mm)
         if "SECTION_BEAM" in markers:
             canvas.setLineWidth(.35 * mm)
+        if markers & {"SECTION_PEDESTAL", "SECTION_PILE"}:
+            canvas.setLineWidth(.18 * mm)
+            if "projection_status=projected" in markers:
+                canvas.setDash(1.2 * mm, .8 * mm)
         if "SECTION_PARAPET" in markers:
             canvas.setStrokeGray(.29)
             canvas.setLineWidth(.25*mm)
@@ -293,6 +297,7 @@ def draw_canonical_section_pdf(
         section_grid_sources,
     )
     from app.services.generators.roof_material_presentation import frozen_parapet_solids
+    from app.services.generators.section_foundations import section_foundation_sources
     from app.services.generators.stair_presentation import section_stair_body_sources
 
     assembler = CompositeAssembler()
@@ -302,6 +307,7 @@ def draw_canonical_section_pdf(
         beam_sources=section_framing_sources(source.spec_json),
         stair_body_sources=section_stair_body_sources(source),
         grid_sources=section_grid_sources(source.spec_json),
+        foundation_sources=section_foundation_sources(source.spec_json),
         parapet_solids=frozen_parapet_solids(source))
     if len(views) != len(composition.section_lines) or len({v.layout_name for v in views}) != len(views):
         raise ValueError("A6: incomplete or duplicate canonical section cuts")

@@ -231,7 +231,9 @@ def _structural_v2_source(input_data: GeneratorInput) -> dict[str, Any] | None:
             {
                 "id": str(row["footing_code"]),
                 "long_axis": row.get("long_axis"),
-                **convert(row, ("x", "y", "width", "length", "center_x", "center_y")),
+                "foundation_type": str(row.get("foundation_type") or "isolated"),
+                **convert(row, ("x", "y", "width", "length", "depth", "center_x", "center_y")),
+                **(convert(row, ("top_z",)) if row.get("top_z_m") is not None else {}),
             }
             for row in ancillary["foundations_v2"]
         ],

@@ -935,6 +935,7 @@ def draw_typical_footing_section(
     h_m: float,
     rebar_text: str,
     concrete_grade_ksc: float,
+    cover_mm: float | None = None,
 ) -> None:
     """Draw a crisp IngeTrazo-inspired vector Typical Footing Section diagram on C4 Sheet 1."""
     reg = get_pdf_font_name(bold=False)
@@ -997,7 +998,10 @@ def draw_typical_footing_section(
     c.drawString(call_x, pad_y + pad_h * 0.52, f"B={b_m:.2f} หนา {h_m:.2f} ม.")
     c.drawString(x + 4 * mm, y_bot + 22.0, f"เหล็กเสริม: {rebar_text}")
     c.drawString(x + 4 * mm, y_bot + 8.0,
-                 f"คอนกรีต fc' {concrete_grade_ksc:g} ksc")
+                 f"คอนกรีต fc' {concrete_grade_ksc:g} ksc"
+                 + (f" · ระยะหุ้ม {cover_mm:g} มม." if cover_mm is not None else ""))
+    # The run has no source for these site items, so the detail says so.
+    c.drawString(x + 4 * mm, y_bot + 36.0, "ระดับก้นฐาน ทราย คอนกรีตหยาบ: รอผลดิน/วิศวกร")
     c.restoreState()
 
 
