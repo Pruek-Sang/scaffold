@@ -81,7 +81,9 @@ def fixture_connections(input_data: GeneratorInput, model: SanitaryRouteModel) -
     finish = float(RULE["wall_finish_mm"]) / MM_PER_M
     found = []
     for row in sorted(layout, key=lambda r: r["tag"]):
-        clear, floor = rooms[row["fixture_id"]], floors[row["floor_number"]]
+        x_min, y_min, x_max, y_max = rooms[row["fixture_id"]]
+        clear = (x_min, y_min, x_max, y_max)
+        floor = floors[row["floor_number"]]
         own = [s for s in model.segments if s.fixture_id == row["fixture_id"] and s.elevations_m]
         lines = []
         for port in (p for p in ports if p["fixture_id"] == row["fixture_id"]):
@@ -102,8 +104,8 @@ def fixture_connections(input_data: GeneratorInput, model: SanitaryRouteModel) -
         if row["kind"] == "shower":
             # The mixer names the wall of a shower. Its zone may touch two walls.
             supply = next((p for p in lines if p["system"] == "supply_cold"), None)
-            spot = (supply["x_m"], supply["y_m"]) if supply else (row["x_m"], row["y_m"])
-            side = min(SIDES, key=lambda s: round(_on_wall(clear, s, *spot)[1], 3))
+            mixer_xy = (supply["x_m"], supply["y_m"]) if supply else (row["x_m"], row["y_m"])
+            side = min(SIDES, key=lambda s: round(_on_wall(clear, s, *mixer_xy)[1], 3))
         else:
             x0, y0, x1, y1 = row["body_m"]
             side = min(SIDES, key=lambda s: round(min(_on_wall(clear, s, x0, y0)[1], _on_wall(clear, s, x1, y1)[1]), 3))
@@ -189,11 +191,11 @@ def _section(sheet: Any, c: pdf_canvas.Canvas, fixture: dict[str, Any], x: float
     c.setStrokeColor(INK_PRIMARY)
     c.setLineWidth(1.4)
     c.line(x - (BEHIND if not fixture["wall_m"] else 0) * unit, y, x + AHEAD * unit, y)
-    for port, (_, out, z) in ports:
+    for port, (_, out, port_z) in ports:
         kind = "supply" if port["system"] == "supply_cold" else "soil" if fixture["kind"] == "water_closet" else "drain"
         c.setFillColor(sheet._system_color(kind))
         c.setLineWidth(0.6)
-        c.circle(x + out * unit, y + z * unit, 2.8, fill=1, stroke=1)
+        c.circle(x + out * unit, y + port_z * unit, 2.8, fill=1, stroke=1)
     c.restoreState()
     supply = {spot[2] for port, spot in ports if port["system"] == "supply_cold"}
     _levels(c, x - BEHIND * unit, y, unit, {0.0, *supply}, left=True)

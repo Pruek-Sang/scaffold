@@ -1145,11 +1145,11 @@ def draw_section_views(
                     entity_count += 1
 
         for shaft, source in stairs:
-            edges = section_stair_edges(source, start, end)
+            stair_edges = section_stair_edges(source, start, end)
             shaft_id = str(shaft["id"])
             scene_stair = (stair_body_sources or {}).get(shaft_id)
             body_cuts = section_stair_body_cuts(scene_stair, start, end) if scene_stair is not None else []
-            if not edges and not body_cuts:
+            if not stair_edges and not body_cuts:
                 continue
             source_refs.append(shaft_id)
             statuses.append("needs_data")
@@ -1168,17 +1168,17 @@ def draw_section_views(
                     outline.set_xdata(APPID_SCAFFOLD, tags)
                     entity_count += 1
                 entity_count += 1
-            for a, b, ids in edges:
+            for a, b, ids in stair_edges:
                 entity = msp.add_line((cursor_x+a[0], base_y+a[1]), (cursor_x+b[0], base_y+b[1]),
                                       dxfattribs={"layer": "A-STAIR"})
                 entity.set_xdata(APPID_SCAFFOLD, xdata_strings("SECTION_STAIR_SURFACE", *common,
                     *(f"surface_id={identity}" for identity in ids)))
                 entity_count += 1
             if dimension_grids:
-                for station, level, text in landing_level_marks(source, start, end):
+                for station, landing_z, text in landing_level_marks(source, start, end):
                     entity_count += _draw_section_mark(
-                        msp, text, "SECTION_STAIR_LEVEL", section, (cursor_x + station, base_y + level + 170.0),
-                        f"stair_id={shaft_id}", f"level_z_mm={level:g}", audit_tag)
+                        msp, text, "SECTION_STAIR_LEVEL", section, (cursor_x + station, base_y + landing_z + 170.0),
+                        f"stair_id={shaft_id}", f"level_z_mm={landing_z:g}", audit_tag)
             captions = ["Stair surfaces / proposed slab opening" if "upper_slab_opening" in source
                         else "Stair surfaces / slab opening not supplied",
                         "Verify headroom, guard, structure and BOQ"]

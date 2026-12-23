@@ -5,6 +5,7 @@ Both read the works frozen in the Run. Neither moves a pipe nor adds a quantity.
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 from itertools import pairwise
 from typing import Any
 
@@ -342,7 +343,7 @@ def _treatment_lines(c: pdf_canvas.Canvas, works: dict[str, Any], x: float, y: f
 def _profile_frame(
     c: pdf_canvas.Canvas, box: tuple[float, float, float, float], title: str,
     span: tuple[float, float, float, float], scales: tuple[tuple[int, int], ...],
-) -> tuple[Any, _Labels]:
+) -> tuple[Callable[[float, float], tuple[float, float]], _Labels]:
     """Return the transform of the first pair of horizontal and vertical scales that fits."""
     x, y, width, height = box
     s0, z0, s1, z1 = span

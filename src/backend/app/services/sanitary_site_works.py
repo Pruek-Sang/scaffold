@@ -94,7 +94,7 @@ class _Lot:
 
 def _body(litres: float) -> float:
     """Diameter and height of the assumed tank body, rounded up to 50 mm."""
-    return round(math.ceil((4 * litres / 1000 / math.pi) ** (1 / 3) * 1.1 / 0.05 - 1e-9) * 0.05, 2)
+    return float(round(math.ceil((4 * litres / 1000 / math.pi) ** (1 / 3) * 1.1 / 0.05 - 1e-9) * 0.05, 2))
 
 
 def _one_tank(row: Any, name: str) -> float:
@@ -307,7 +307,7 @@ class _Site:
 
     def _sleeves(self, key: str, points: list[XYZ]) -> list[dict[str, Any]]:
         """Middle of every wall that a level leg passes, with the thickness to cross."""
-        found = []
+        found: list[dict[str, Any]] = []
         for a, b in pairwise(points):
             crossed = LineString([self.lot.local(*a[:2]), self.lot.local(*b[:2])]).intersection(self.walls)
             for part in getattr(crossed, "geoms", [crossed]):
@@ -439,6 +439,8 @@ def feed_head(works: dict[str, Any], check: dict[str, Any] | None) -> dict[str, 
 def drafted_site_works(register: dict[str, Any]) -> dict[str, Any] | None:
     """Read the frozen works for a document. Reject rows that no longer agree with each other."""
     works = register.get("site_works")
+    if works is not None and not isinstance(works, dict):
+        raise ValueError("Invalid site works register")
     if not works or not works.get("pipes"):
         return None
     if works.get("schema") != SCHEMA or works.get("model_hash") != register.get("model_hash"):

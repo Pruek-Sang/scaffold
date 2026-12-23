@@ -864,11 +864,11 @@ export default function Viewer({
               </select>
               {layers.site && (
                 <div>
-                  น้ำเงิน · น้ำดี　เขียว · น้ำทิ้ง{" "}
+                  น้ำเงิน · น้ำดี / เขียว · น้ำทิ้ง{" "}
                   {s.layers.site_status === "PARTIAL" && " (ข้อมูลบางส่วน)"}
                 </div>
               )}
-              {layers.conduits && <div>ชมพู · ไฟกำลัง　ส้ม · แสงสว่าง</div>}
+              {layers.conduits && <div>ชมพู · ไฟกำลัง / ส้ม · แสงสว่าง</div>}
               {selectedRoute && (
                 <div data-testid="route-ends">
                   XYZ (ม.) ·{" "}

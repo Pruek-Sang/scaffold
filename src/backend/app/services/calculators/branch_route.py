@@ -158,7 +158,7 @@ def measure_branch(
         distance += connect(here, floor, targets[target], floor_of[target], bundle, base_count, target)
         lengths[target] = distance / SCALE
 
-    segments = []
+    segments: list[dict[str, Any]] = []
     users: list[int] = []
     for (axis, fixed_point), intervals in sorted(spans.items()):
         cuts = sorted({v for lo, hi, *_ in intervals for v in (lo, hi)})

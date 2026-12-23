@@ -107,7 +107,7 @@ def _ceilings(spec: dict[str, Any], geometry: dict[str, Any], spec_id: str) -> d
 
     if not isinstance(spec.get("architecture"), dict) or "ceiling_finishes" not in spec["architecture"]:
         return {}
-    floors = [{"floor_id": str(f["id"]), "rooms": [
+    floors: list[dict[str, Any]] = [{"floor_id": str(f["id"]), "rooms": [
         deepcopy(dict(r)) for r in geometry["rooms"] if str(r["floor_id"]) == str(f["id"])]} for f in geometry["floors"]]
     bind_spec_ceiling_finishes(floors, spec, spec_id=spec_id)
     return {str(room["id"]): finish for floor in floors for room in floor["rooms"]
@@ -151,10 +151,10 @@ def _ports(room: dict[str, Any], register: dict[str, Any], model: SanitaryRouteM
             continue
         spot = (port["x_m"], port["y_m"], port["z_m"])
         ends = [
-            (math.dist(spot, (*segment.points[i], segment.elevations_m[i])), segment)
+            (math.dist(spot, (*segment.points[i], elevation)), segment)
             for segment in model.segments
             if segment.fixture_id == port["fixture_id"] and segment.system_class in _PIPES[port["system"]]
-            and segment.elevations_m for i in (0, -1)]
+            and segment.elevations_m for i in (0, -1) if (elevation := segment.elevations_m[i]) is not None]
         nearest = min(ends, key=lambda e: (e[0], e[1].segment_id)) if ends else None
         gap, pipe = nearest if nearest else (None, None)
         hung = {side: _on_wall(room["clear_m"], side, spot[0], spot[1]) for side in SIDES}
@@ -554,7 +554,7 @@ def _wet_area_notes(room: dict[str, Any]) -> list[str]:
 
 def room_notes(room: dict[str, Any]) -> list[str]:
     """State the clearances that the layout measured and what the Run still lacks."""
-    check = next((r["check"] for r in room["fixtures"] if r["kind"] == "water_closet"), {})
+    check: dict[str, Any] = next((r["check"] for r in room["fixtures"] if r["kind"] == "water_closet"), {})
     notes = []
     if "toilet_side_mm" in check:
         notes.append(

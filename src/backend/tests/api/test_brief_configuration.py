@@ -64,6 +64,17 @@ def _capture_hip_route_diagnostics(monkeypatch, pytestconfig):
             import re
             import traceback
 
+            if doc_code == "PIPE-LAYOUT":
+                summary = {
+                    "exception": type(exc).__name__,
+                    "frames": [(Path(row.filename).name, row.lineno, row.name)
+                               for row in traceback.extract_tb(exc.__traceback__)],
+                    "codes": sorted(set(re.findall(r"\b(?:SW|ST|MH|WT|IC|GT|P|V)-\d+\b", str(exc)))),
+                    "capacity": [tag for tag in ("column width", "paper height", "do not fit", "does not fit",
+                                                 "No readable place", "cannot fit", "notes exceed")
+                                 if tag in str(exc)],
+                }
+                (directory / f"pipe-finding-{export_id}.json").write_text(json.dumps(summary), encoding="utf8")
             if doc_code == "E3":
                 lighting = (source.calc_results.get("electrical") or {}).get("coordination_devices") or []
                 summary = {

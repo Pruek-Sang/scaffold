@@ -3903,9 +3903,9 @@ def _verify_section_foundations(
                 issues.append(f"note {text!r} is {'missing or repeated' if needed else 'not true for this section'}")
         wanted_status = "cut" if cuts else "projected"
         for entity, code in zip(actual, codes, strict=True):
-            row = rows.get(code)
-            if row is None or len(grounds) != 1 or grounds[0].dxftype() != "LINE":
+            if code not in rows or len(grounds) != 1 or grounds[0].dxftype() != "LINE":
                 continue
+            row = rows[code]
             tags = _xdata_mapping(entity)
             if tags.get("projection_status") != wanted_status:
                 issues.append(f"{code}: wrong cut or projected status")
@@ -4016,7 +4016,7 @@ def _verify_section_dimensions(
     """
     civil_v2 = composition.get("structural_v2")
     grids = _rows(civil_v2.get("grids")) if isinstance(civil_v2, Mapping) else []
-    if not grids:
+    if not isinstance(civil_v2, Mapping) or not grids:
         return  # Earlier runs have no Civil V2 grid and keep their undimensioned sections.
     floors = _rows(composition.get("floors"))
     top_floor = max(floors, key=lambda floor: int(floor["floor_number"]))
