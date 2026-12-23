@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import io
 import json
+import math
 from dataclasses import dataclass
 from typing import Any
 
@@ -62,6 +63,8 @@ class _OpeningRow:
     position_along_wall_mm: float
     swing: str
     source_status: str
+    opens_into: str
+    hand: str
 
 
 class DoorWindowScheduleGenerator(BaseGenerator):
@@ -140,7 +143,13 @@ class DoorWindowScheduleGenerator(BaseGenerator):
                 f"{self._spec.document_code} requires dxf_composition opening geometry"
             )
 
-        from app.services.opening_register import classify_openings, opening_marks, opening_schedule_type
+        from app.services.opening_register import (
+            classify_openings,
+            door_hand,
+            opening_marks,
+            opening_numbers,
+            opening_schedule_type,
+        )
         collected: list[dict[str, Any]] = []
         for floor in composition.floors:
             rooms_by_id = {str(room.get("id")): room for room in floor.rooms}
@@ -148,6 +157,7 @@ class DoorWindowScheduleGenerator(BaseGenerator):
                 str(wall.get("id")): self._wall_label(floor.floor_number, wall, index)
                 for index, wall in enumerate(floor.wall_segments, start=1)
             }
+            walls = {str(wall.get("id")): wall for wall in floor.wall_segments}
             for opening in classify_openings(floor.openings, floor.rooms):
                 if str(opening.get("opening_type", "")).lower() != self._spec.opening_type:
                     continue
@@ -161,6 +171,9 @@ class DoorWindowScheduleGenerator(BaseGenerator):
                     continue
                 room = rooms_by_id.get(str(opening.get("room_id")))
                 host_wall_id = str(opening.get("host_wall_segment_id") or "")
+                side, direction = str(opening.get("swing_side") or ""), str(opening.get("swing_direction") or "")
+                hinged = side in {"left", "right"} and direction in {"inward", "outward"}
+                into = rooms_by_id.get(str(opening.get("connects_to_room_id"))) if direction == "outward" else room
                 collected.append(
                     {
                         "opening_id": opening_id,
@@ -182,31 +195,23 @@ class DoorWindowScheduleGenerator(BaseGenerator):
                         ),
                         "requested_tag": self._requested_tag(opening),
                         "type_key": key,
+                        "centre": self._centre(walls.get(host_wall_id) or {}, opening),
+                        "opens_into": str(into["name"]) if hinged and into and into.get("name") else "-",
+                        "hand": {"left": "ซ้าย", "right": "ขวา"}[door_hand(side, direction)] if hinged else "-",
                     }
                 )
 
-        collected.sort(
-            key=lambda item: (
-                int(item["floor_number"]),
-                str(item["host_wall"]),
-                float(item["position_along_wall_mm"]),
-                str(item["opening_id"]),
-            )
-        )
+        # The same numbers as the plans of A-11 and the lintel table of A-24.
+        numbers = opening_numbers({
+            item["opening_id"]: (self._spec.opening_type, int(item["floor_number"]), *item["centre"]) for item in collected})
+        collected.sort(key=lambda item: numbers[item["opening_id"]])
         marks = opening_marks([row["type_key"] for row in collected])
         requested_tags = [item["requested_tag"] for item in collected if item["requested_tag"]]
         if len(requested_tags) != len(set(requested_tags)):
             raise ValueError(f"{self._spec.document_code} contains duplicate schedule_tag values")
-        reserved_tags = set(requested_tags)
-        next_sequence = 1
         rows: list[_OpeningRow] = []
         for item in collected:
-            tag = item["requested_tag"]
-            if tag is None:
-                while f"{self._spec.tag_prefix}{next_sequence:02d}" in reserved_tags:
-                    next_sequence += 1
-                tag = f"{self._spec.tag_prefix}{next_sequence:02d}"
-                next_sequence += 1
+            tag = item["requested_tag"] or numbers[item["opening_id"]]
             rows.append(
                 _OpeningRow(
                     tag=str(tag),
@@ -222,6 +227,8 @@ class DoorWindowScheduleGenerator(BaseGenerator):
                     position_along_wall_mm=float(item["position_along_wall_mm"]),
                     swing=str(item["swing"]),
                     source_status=str(item["source_status"]),
+                    opens_into=str(item["opens_into"]),
+                    hand=str(item["hand"]),
                 )
             )
         return rows
@@ -232,7 +239,7 @@ class DoorWindowScheduleGenerator(BaseGenerator):
         rows: list[_OpeningRow],
         header: dict[str, Any],
     ) -> None:
-        worksheet.merge_cells("A1:L1")
+        worksheet.merge_cells("A1:N1")
         title = worksheet["A1"]
         title.value = self.document_name().upper()
         title.font = _TITLE_FONT
@@ -274,6 +281,8 @@ class DoorWindowScheduleGenerator(BaseGenerator):
             "Swing",
             "Source Status",
             "ชนิดตามแปลน",
+            "เปิดเข้าห้อง",
+            "มือบาน (มองจากด้านที่บานเปิดเข้าหา)",
         )
         for column, label in enumerate(columns, start=1):
             cell = worksheet.cell(row=5, column=column, value=label)
@@ -301,12 +310,14 @@ class DoorWindowScheduleGenerator(BaseGenerator):
                 row.swing,
                 row.source_status.replace("_", " ").title(),
                 row.type_mark,
+                row.opens_into,
+                row.hand,
             )
             for column, value in enumerate(values, start=1):
                 cell = worksheet.cell(row=row_number, column=column, value=value)
                 cell.font = _BODY_FONT
                 cell.border = _BORDER
-                cell.alignment = Alignment(vertical="center", wrap_text=column in {3, 5, 10, 11})
+                cell.alignment = Alignment(vertical="center", wrap_text=column in {3, 5, 10, 11, 13})
                 if column in {6, 7, 8, 9}:
                     cell.number_format = "#,##0"
 
@@ -328,8 +339,8 @@ class DoorWindowScheduleGenerator(BaseGenerator):
         total_count.alignment = Alignment(horizontal="center")
 
         worksheet.freeze_panes = "A6"
-        worksheet.auto_filter.ref = f"A5:L{5 + len(rows)}"
-        widths = (12, 9, 22, 14, 30, 13, 14, 12, 15, 15, 20, 18)
+        worksheet.auto_filter.ref = f"A5:N{5 + len(rows)}"
+        widths = (12, 9, 22, 14, 30, 13, 14, 12, 15, 15, 20, 18, 22, 24)
         for column, width in enumerate(widths, start=1):
             worksheet.column_dimensions[chr(64 + column)].width = width
         worksheet.sheet_view.showGridLines = False
@@ -388,7 +399,18 @@ class DoorWindowScheduleGenerator(BaseGenerator):
             wall_desc = "ผนังเบา"
         else:
             wall_desc = "ผนัง"
-        return f"ชั้น {floor_number} · {wall_desc} (W{segment_order:02d})"
+        return f"ชั้น {floor_number} · {wall_desc} ด้าน {segment_order}"
+
+    @staticmethod
+    def _centre(wall: dict[str, Any], opening: dict[str, Any]) -> tuple[float, float]:
+        """Centre of the opening in plan. A source without wall coordinates is ordered along its wall."""
+        middle = float(opening.get("position_along_wall_mm") or 0) + float(opening.get("width_mm") or 0) / 2
+        values = [wall.get(key) for key in ("start_x_mm", "start_y_mm", "end_x_mm", "end_y_mm")]
+        if any(value is None for value in values):
+            return middle, 0.0
+        ax, ay, bx, by = (float(value) for value in values if value is not None)
+        length = math.dist((ax, ay), (bx, by)) or 1.0
+        return ax + (bx - ax) * middle / length, ay + (by - ay) * middle / length
 
     @staticmethod
     def _swing_label(opening: dict[str, Any]) -> str:

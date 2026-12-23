@@ -402,12 +402,12 @@ def utility_notes(room: Row) -> list[str]:
 
 
 def detail_sheet(c: pdf_canvas.Canvas, size: tuple[float, float], audit_tag: str, page: int, titles: tuple[str, str],
-                 scale: str, project_name: str | None, project_code: str | None) -> Any:
-    """Start a new A-11 page. Returns the drawing area, the side panel and the type sizes."""
+                 scale: str, project_name: str | None, project_code: str | None, *, code: str = "A-11") -> Any:
+    """Start a new detail page. Returns the drawing area, the side panel and the type sizes."""
     c.showPage()
     return draw_go_eng_hybrid_sheet_chrome(
         c, *size, project_name=project_name or project_code or "SCAFFOLD PROJECT", project_code=project_code or "-",
-        drawing_title_th=titles[0], drawing_title_en=titles[1], scale_text=scale, sheet_no=f"A-11/{page}",
+        drawing_title_th=titles[0], drawing_title_en=titles[1], scale_text=scale, sheet_no=f"{code}/{page}",
         sheet_tag="A3L", status_text="PRELIMINARY / REVIEW", short_ref=short_audit_ref(audit_tag),
         plan_width_ratio=PLAN_RATIO, show_side_panel=True)
 

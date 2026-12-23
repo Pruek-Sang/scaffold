@@ -1,5 +1,5 @@
 """One type mark per opening specification, independent of instance IDs."""
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Any, NamedTuple
 
 
@@ -56,3 +56,27 @@ def opening_marks(types: Sequence[OpeningScheduleType]) -> dict[OpeningScheduleT
         counts[kind.kind] += 1
         result[kind] = f"{kind.kind[0].upper()}{counts[kind.kind]:02d}"
     return result
+
+
+def opening_numbers(places: Mapping[str, tuple[str, int, float, float]]) -> dict[str, str]:
+    """One number per opening, such as D203: floor 2, third door from the top left of the plan.
+
+    ``places`` gives the opening type, the floor and the centre in millimetres. The number has three digits, so
+    that it cannot be read as a type mark such as D02.
+    """
+    letters = {"door": "D", "window": "W"}
+    result, counts = {}, dict[tuple[str, int], int]()
+    # The shift keeps half millimetres from rounding differently in two documents.
+    for key, (kind, floor, _x, _y) in sorted(
+            places.items(), key=lambda item: (item[1][1], -round(item[1][3] + .2), round(item[1][2] + .2), item[0])):
+        group = (letters.get(kind.lower(), "O"), floor)
+        counts[group] = counts.get(group, 0) + 1
+        result[key] = f"{group[0]}{floor}{counts[group]:02d}"
+    return result
+
+
+def door_hand(side: str, direction: str) -> str:
+    """Hinge side seen from the side the leaf opens to. The Run stores the side along its host wall."""
+    if side not in {"left", "right"} or direction not in {"inward", "outward"}:
+        raise ValueError("A door hand needs a side and a direction")
+    return side if direction == "outward" else {"left": "right", "right": "left"}[side]

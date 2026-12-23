@@ -2092,8 +2092,8 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         pages = metadata["A-11"]["open_area_details"]
         assert [p["kind"] for p in pages] == (["terrace", "utility"] if case.startswith("hip") else ["utility"])
         with _pdf(files["A-11"]) as doc:
-            stairs = len(metadata["A-11"].get("stair_details", []))
-            assert len(doc) == metadata["A-11"]["sheet_count"] == pages[-1]["page"] + stairs
+            later = len(metadata["A-11"].get("stair_details", [])) + len(metadata["A-11"]["opening_plans"])
+            assert len(doc) == metadata["A-11"]["sheet_count"] == pages[-1]["page"] + later
             texts = {p["kind"]: " ".join(doc[p["page"] - 1].get_text().split()) for p in pages}
         utility = pages[-1]
         room = next(r for r in geometry["rooms"] if str(r["id"]) == utility["room_id"])
@@ -2139,6 +2139,42 @@ async def check_run_outputs(client, headers, config, session, project, run, case
 
     if case.startswith(("hip", "muji")):
         check("A-11-STAIR", stair_detail_match)
+
+    def opening_numbers_match():
+        """A-3, A-4, the numbered plans of A-11 and the lintel table of A-24 use one number for each opening."""
+        from openpyxl import load_workbook
+
+        plans = [p for p in metadata["A-11"]["opening_plans"] if p["kind"] == "plan"]
+        named = {o["id"]: o for p in plans for o in p["openings"]}
+        assert named.keys() == openings.keys() and len({o["number"] for o in named.values()}) == len(named)
+        assert metadata["A-11"]["opening_plans"][-1]["kind"] == "frames"
+        lintels = {o["id"]: o for p in metadata["A-24"]["opening_lintels"] for o in p["openings"]}
+        assert {k: o["number"] for k, o in lintels.items()} == {k: o["number"] for k, o in named.items()}
+        for code, kind in (("A3", "door"), ("A4", "window")):
+            sheet = load_workbook(io.BytesIO(files[code])).worksheets[0]
+            ids = json.loads(_workbook_values(files[code])["opening_ids"])
+            for row, key in enumerate(ids, start=6):
+                assert openings[key]["opening_type"] == kind and sheet.cell(row, 1).value == named[key]["number"]
+                assert sheet.cell(row, 12).value == named[key]["mark"]
+                if kind == "door":
+                    swing = named[key]["swing"]
+                    assert sheet.cell(row, 13).value == swing["into"]
+                    assert sheet.cell(row, 14).value == {"left": "ซ้าย", "right": "ขวา"}[swing["hand"]]
+        for code, pages in (("A-11", plans), ("A-24", metadata["A-24"]["opening_lintels"])):
+            with _pdf(files[code]) as doc:
+                assert len(doc) == metadata[code]["sheet_count"]
+                for page in pages:
+                    text = doc[page["page"] - 1].get_text()
+                    assert all(o["number"] in text for o in page["openings"]), (code, page["page"])
+        clashes = {o["number"]: c for o in named.values() for c in o["checks"] if c.startswith(("panel:", "door:"))}
+        assert not clashes, clashes
+        blocked = sum("leaf_in_way" in o["checks"] for o in named.values())
+        # Four MUJI doors open into the 1.2 m hall. Change this when the owner has chosen another swing.
+        assert blocked == (0 if case.startswith("hip") else 4), blocked
+        return f"{len(named)} openings, {blocked} leaves in a walkway"
+
+    if case.startswith(("hip", "muji")):
+        check("OPENING-NUMBERS", opening_numbers_match)
 
     if issued is None:
         session.expire_all()

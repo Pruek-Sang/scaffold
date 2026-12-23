@@ -72,6 +72,8 @@
     "src/backend/tests/unit/test_roof_joints_and_ceiling_zones.py",
     "src/backend/tests/unit/test_open_area_details.py",
     "src/backend/tests/unit/test_stair_details.py",
+    "src/backend/tests/unit/test_opening_details.py",
+    "src/backend/tests/generators/test_door_window_schedule_generator.py",
     "src/backend/tests/unit/test_section_dimensions.py",
     "src/backend/tests/unit/test_section_cut_model.py",
     "src/backend/tests/unit/test_sanitary_site_works.py",
