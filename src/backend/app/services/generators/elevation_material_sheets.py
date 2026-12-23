@@ -1,0 +1,666 @@
+"""Material and opening views that pair with the four line elevations of A2 (BIM124 B12).
+
+Walls, openings, slabs and roofs come from the same frozen composition as the
+line elevations. The entry and the gable closure walls exist only in the 3D
+scene, so they are read from that scene and marked when no quantity covers them.
+"""
+from __future__ import annotations
+
+import logging
+import math
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import dataclass
+from typing import Any
+
+from app.services.generators.architectural_plan_geometry import (
+    ElevationFacade,
+    ElevationSlabProfile,
+    opening_endpoints,
+    wall_geometry,
+)
+from app.services.generators.base import DXFFloorInput, GeneratorInput
+from app.services.generators.opening_assembly_geometry import opening_facade_detail
+from app.services.generators.pdf_design_system import (
+    ACCENT_NAVY,
+    BORDER_SUBTLE,
+    INK_PRIMARY,
+    INK_SECONDARY,
+    STATUS_PRELIM_FG,
+)
+from app.services.generators.pdf_fonts import get_pdf_font_name
+from app.services.opening_register import (
+    classify_openings,
+    opening_marks,
+    opening_numbers,
+    opening_schedule_type,
+)
+from reportlab.lib.colors import Color, HexColor, white
+from reportlab.lib.units import mm
+from reportlab.pdfbase.pdfmetrics import stringWidth
+from reportlab.pdfgen import canvas as pdf_canvas
+from shapely import get_parts
+from shapely.geometry import LineString, MultiPoint, Point, Polygon, box
+from shapely.geometry.base import BaseGeometry
+from shapely.ops import polylabel, unary_union
+
+logger = logging.getLogger(__name__)
+
+SCALES = (50, 75, 100, 150, 200, 250, 500)
+TEXT_MM = 2.6
+VOID = "void"
+# Drawing band of the sheet, in paper millimetres.
+_LEFT, _WIDTH, _GROUND_Y, _HEIGHT = 44.0, 262.0, 128.0, 135.0
+
+
+@dataclass(frozen=True)
+class Finish:
+    code: str
+    name: str
+    reference: str
+    tint: Color
+
+
+FINISHES: dict[str, Finish] = {
+    "roof": Finish("M1", "วัสดุมุงหลังคา", "A7", HexColor("#C9D3DE")),
+    "fascia": Finish("M2", "เชิงชาย 200 มม.", "ARCH-FASCIA-8", HexColor("#8C9BAA")),
+    "wall": Finish("M3", "ผนังฉาบเรียบ ทาสีภายนอก", "ARCH-PLAST-EXT", HexColor("#F6F1E6")),
+    "gable": Finish("M4", "ผนังปิดหน้าจั่ว", "ไม่มีใน BOQ", HexColor("#EADFC4")),
+    "edge": Finish("M5", "ขอบพื้นและคานชั้นล่าง คสล.", "งานโครงสร้าง", HexColor("#C8C8C4")),
+    "cladding": Finish("M6", "ไม้ตกแต่งผนัง (จากภาพ 3 มิติ)", "ไม่มีใน BOQ", HexColor("#D9AE7C")),
+    "porch": Finish("M7", "ฐานทางเข้าและขั้น (จากภาพ 3 มิติ)", "ไม่มีใน BOQ", HexColor("#B4B4AE")),
+    "canopy": Finish("M8", "เสา คาน กันสาดทางเข้า (จากภาพ 3 มิติ)", "ไม่มีใน BOQ", HexColor("#E3DACB")),
+    "window": Finish("M9", "หน้าต่างอะลูมิเนียม กระจก", "A4, A-11", HexColor("#D5E8F0")),
+    "door": Finish("M10", "ประตู", "A3, A-11", HexColor("#C79A6B")),
+}
+_PORCH_FINISH = {"concrete": "porch", "stair": "porch", "door_leaf": "cladding"}
+_ROOF_MATERIAL = {
+    "metal_sheet": ("เมทัลชีท", "ARCH-ROOF-MS40"), "metal_sheet_solar_ready": ("เมทัลชีท", "ARCH-ROOF-MS40"),
+    "concrete_tile": ("กระเบื้องคอนกรีต", "ARCH-ROOF-CPAC"),
+}
+
+
+@dataclass(frozen=True)
+class Surface:
+    """One finished face on the facade plane in millimetres. A larger depth is nearer to the viewer."""
+
+    finish: str
+    region: BaseGeometry
+    depth: float
+    source: str
+
+
+def model_scene(source: GeneratorInput) -> dict[str, Any] | None:
+    """Entry and gable closure as the 3D model of the same Run shows them."""
+    spec = source.spec_json if isinstance(source.spec_json, dict) else {}
+    geometry = spec.get("architecture_geometry")
+    if not isinstance(geometry, dict) or not geometry.get("floors"):
+        return None
+    from app.services.bim_lapin.scene_compiler import compile_bim_3d_scene
+
+    civil = (source.calc_results or {}).get("civil")
+    try:
+        return compile_bim_3d_scene(
+            input_snapshot=spec, civil_calc=civil if isinstance(civil, dict) else None,
+            design_run_id=str(source.design_run_id),
+            spec_id=str(geometry.get("spec_id") or source.spec_id or source.design_run_id),
+            project_name=source.project_name, project_code=source.project_code)
+    except (KeyError, TypeError, ValueError):
+        # The sheet states that the entry is missing instead of drawing a guess.
+        logger.exception("A2 material views have no 3D scene")
+        return None
+
+
+def numbered_openings(floors: Sequence[DXFFloorInput]) -> dict[str, tuple[str, str]]:
+    """Number and type mark of every opening, as printed on A3, A4 and A-11."""
+    places, types = {}, {}
+    for floor in floors:
+        walls = {str(wall["id"]): wall for wall in floor.wall_segments}
+        for opening in classify_openings(floor.openings, floor.rooms):
+            wall = walls.get(str(opening.get("host_wall_segment_id")))
+            if wall is None:
+                continue
+            (ax, ay), (bx, by) = opening_endpoints(wall, opening)
+            key = str(opening["id"])
+            places[key] = (str(opening.get("opening_type") or ""), floor.floor_number, (ax + bx) / 2, (ay + by) / 2)
+            types[key] = opening_schedule_type(opening)
+    marks = opening_marks([kind for kind in types.values() if kind is not None])
+    return {key: (number, marks[types[key]] if types[key] is not None else "-")
+            for key, number in opening_numbers(places).items()}
+
+
+def _toward(facade: ElevationFacade) -> float:
+    return 1.0 if facade.direction in {"NORTH", "EAST"} else -1.0
+
+
+def facade_surfaces(
+    facade: ElevationFacade, floors: Sequence[DXFFloorInput], spans: Mapping[str, Any],
+    slabs: Iterable[ElevationSlabProfile], roofs: Iterable[tuple[str, float, Iterable[Any], Iterable[Any]]],
+    parapets: Iterable[tuple[str, BaseGeometry]], geometry: Mapping[str, Any], scene: Mapping[str, Any] | None,
+) -> list[Surface]:
+    """``roofs`` gives the plane label, its depth, the covering polygons and the fascia polygons of each roof."""
+    toward, across = _toward(facade), 1 - facade.axis
+    faces: list[Surface] = []
+    front: dict[str, float] = {}
+    hosts: dict[str, float] = {}
+    for floor, wall in facade.walls:
+        start, end, *_ = wall_geometry(wall)
+        depth = max(toward * start[across], toward * end[across]) + float(wall.get("thickness_mm") or 0) / 2
+        key = str(wall["id"])
+        hosts[key] = depth
+        front[str(floor.floor_id)] = max(front.get(str(floor.floor_id), -math.inf), depth)
+        faces.append(Surface("wall", facade.wall_regions[key], depth, key))
+    for floor in floors:
+        for opening in floor.openings:
+            host = str(opening.get("host_wall_segment_id"))
+            if host not in hosts:
+                continue
+            first, second, bottom, top = spans[str(opening["id"])]
+            left, right = sorted((facade.project(first), facade.project(second)))
+            shape: BaseGeometry = box(left, bottom, right, top)
+            if opening.get("opening_subtype") == "fixed_circular_infill":
+                shape = Point((left + right) / 2, (bottom + top) / 2).buffer(min(right - left, top - bottom) / 2, 32)
+            kind = str(opening.get("opening_type") or "").lower()
+            faces.append(Surface(kind if kind in {"door", "window"} else VOID,
+                                 shape.intersection(facade.wall_regions[host]), hosts[host] + 1, str(opening["id"])))
+    for slab in slabs:
+        faces.append(Surface("edge", box(*slab.bounds), front.get(slab.floor_id, 0.0) + 2, f"slab:{slab.floor_id}"))
+    lowest = min((floor.floor_number for floor in floors), default=1)
+    for beam in (geometry.get("ancillary_geometry") or {}).get("beams_v2") or []:
+        if beam.get("floor_number") != lowest or not beam.get("depth_m") or beam.get("top_z_m") is None:
+            continue
+        ends = [(1000 * float(beam[f"{end}_x_m"]), 1000 * float(beam[f"{end}_y_m"])) for end in ("start", "end")]
+        left, right = sorted(facade.project(point) for point in ends)
+        top = 1000 * float(beam["top_z_m"])
+        if right - left > 500:
+            faces.append(Surface("edge", box(left, top - 1000 * float(beam["depth_m"]), right, top),
+                                 max(toward * point[across] for point in ends) + 500 * float(beam["width_m"]),
+                                 str(beam["id"])))
+    for label, depth, coverings, fascia in roofs:
+        faces.extend(Surface("roof", Polygon(ring).buffer(0), depth, label) for ring in coverings)
+        faces.extend(Surface("fascia", Polygon(ring).buffer(0), depth + 1, label) for ring in fascia)
+    nearest = max((face.depth for face in faces), default=0.0)
+    faces.extend(Surface("wall", patch, nearest + 1, f"parapet:{part}") for part, patch in parapets)
+    for wall in (scene or {}).get("gable_walls") or []:
+        (ax, ay), (bx, by) = ([1000 * float(value) for value in wall[key]] for key in ("start_m", "end_m"))
+        length = 1000 * float(wall["length_m"])
+        base = 1000 * float(wall["z_bottom_m"])
+        ring = [(facade.project((ax + (bx - ax) * 1000 * s / length, ay + (by - ay) * 1000 * s / length)), base + 1000 * z)
+                for s, z in wall["profile_sz_m"]]
+        ends_at = [toward * point[across] for point in ((ax, ay), (bx, by))]
+        faces.append(Surface("gable", Polygon(ring).buffer(0), max(ends_at) + 500 * float(wall["thickness_m"]),
+                             str(wall["id"])))
+    for part in (scene or {}).get("entry_porch") or []:
+        angle = math.radians(float(part["angle_deg"]))
+        ux, uy = math.cos(angle), math.sin(angle)
+        cx, cy = (1000 * float(value) for value in part["center_m"])
+        w, d = 500 * float(part["width_m"]), 500 * float(part["depth_m"])
+        corners = [(cx + ux * a * w - uy * b * d, cy + uy * a * w + ux * b * d) for a in (-1, 1) for b in (-1, 1)]
+        along = [facade.project(corner) for corner in corners]
+        base = 1000 * float(part["z_bottom_m"])
+        depth = max(toward * corner[across] for corner in corners)
+        region: BaseGeometry = box(min(along), base, max(along), base + 1000 * float(part["height_m"]))
+        if depth < nearest:
+            # Behind the house: only what stands past its ends shows, not the part under the floor.
+            region = region.difference(box(0, -1e6, facade.width_mm, min(floor.level_z_mm for floor in floors)))
+        faces.append(Surface(_PORCH_FINISH.get(str(part.get("style_key")), "canopy"), region, depth, str(part["id"])))
+    return [face for face in faces if face.region.area > 1]
+
+
+def ground_level(scene: Mapping[str, Any] | None) -> float:
+    """Site ground of the 3D model: the underside of the entry steps, otherwise the datum."""
+    return min([0.0, *(1000 * float(part["z_bottom_m"]) for part in (scene or {}).get("entry_porch") or [])])
+
+
+def visible_surfaces(faces: Iterable[Surface], ground_mm: float) -> list[Surface]:
+    """Cut away what the ground and nearer faces cover. The result has no overlaps."""
+    result: list[Surface] = []
+    covered: BaseGeometry = box(-1e6, -1e6, 1e6, ground_mm)
+    for face in sorted(faces, key=lambda row: (-row.depth, row.source)):
+        region = face.region.difference(covered)
+        if region.area > 1:
+            result.append(Surface(face.finish, region, face.depth, face.source))
+        covered = covered.union(face.region)
+    return result
+
+
+def finish_areas(faces: Iterable[Surface]) -> dict[str, float]:
+    areas: dict[str, float] = {}
+    for face in faces:
+        areas[face.finish] = areas.get(face.finish, 0.0) + face.region.area / 1e6
+    return {key: round(value, 3) for key, value in areas.items()}
+
+
+def opening_rows(
+    facade: ElevationFacade, floors: Sequence[DXFFloorInput], spans: Mapping[str, Any],
+    faces: Iterable[Surface], numbers: Mapping[str, tuple[str, str]],
+) -> list[dict[str, Any]]:
+    """Openings that one side shows, in number order, with levels from the datum and how much of the head is hidden."""
+    seen: dict[str, float] = {}
+    for face in faces:
+        if face.finish in {"door", "window", VOID}:
+            seen[face.source] = max(seen.get(face.source, -math.inf), face.region.bounds[3])
+    hosts = {str(wall["id"]) for _, wall in facade.walls}
+    rows = []
+    for floor in floors:
+        for opening in floor.openings:
+            key = str(opening["id"])
+            if str(opening.get("host_wall_segment_id")) not in hosts or key not in numbers or key not in seen:
+                continue
+            first, second, bottom, top = spans[key]
+            left, right = sorted((facade.project(first), facade.project(second)))
+            hinge = None
+            if str(opening.get("swing_side") or "") in {"left", "right"}:
+                hinge = facade.project(second if opening["swing_side"] == "right" else first)
+            rows.append({
+                "id": key, "number": numbers[key][0], "mark": numbers[key][1], "floor": floor.floor_number,
+                "type": str(opening.get("opening_type") or ""), "subtype": str(opening.get("opening_subtype") or ""),
+                "left_mm": left, "right_mm": right, "bottom_mm": bottom, "top_mm": top, "hinge_mm": hinge,
+                "head_hidden_mm": round(max(0.0, top - seen[key])),
+                "opening": opening})
+    return sorted(rows, key=lambda row: row["number"])
+
+
+def level_marks(
+    floors: Sequence[DXFFloorInput], roof_models: Iterable[tuple[Mapping[str, Any], Mapping[str, Any]]], ground_mm: float,
+) -> list[dict[str, Any]]:
+    """Ground, floors, fascia undersides, eaves and ridges. Equal levels share one mark."""
+    found: dict[tuple[str, int], list[str]] = {("ดินอ้างอิง", round(ground_mm)): []}
+    for floor in floors:
+        found[(f"พื้นชั้น {floor.floor_number}", round(floor.level_z_mm))] = []
+    for plane, solved in roof_models:
+        label = str(plane.get("label") or "R")
+        eave, ridge = (round(float(solved[key])) for key in ("eave_elevation_mm", "ridge_elevation_mm"))
+        drop = ((plane.get("properties") or {}).get("edge_trim") or {}).get("fascia_drop_mm")
+        for name, level in (("ท้องเชิงชาย", eave - round(float(drop)) if drop else None), ("ชายคา", eave), ("สัน", ridge)):
+            if level is not None:
+                found.setdefault((name, level), []).append(label)
+    return [{"name": f"{name} {', '.join(labels)}".strip(), "level_mm": level}
+            for (name, level), labels in sorted(found.items(), key=lambda item: item[0][1])]
+
+
+def grid_positions(source: GeneratorInput, facade: ElevationFacade) -> list[tuple[str, float]]:
+    spec = source.spec_json if isinstance(source.spec_json, dict) else {}
+    ancillary = (spec.get("architecture_geometry") or {}).get("ancillary_geometry") or {}
+    result = []
+    for grid in ancillary.get("structural_grids_v2") or ancillary.get("structural_grids") or []:
+        if str(grid.get("axis_direction") or "").upper() == "XY"[facade.axis] and grid.get("position_m") is not None:
+            at = 1000 * float(grid["position_m"])
+            if -500 <= facade.project((at, at)) <= facade.width_mm + 500:
+                result.append((str(grid.get("axis_label") or ""), facade.project((at, at))))
+    return sorted(result, key=lambda row: row[1])
+
+
+class _View:
+    def __init__(self, canvas: pdf_canvas.Canvas, origin: tuple[float, float], scale: int) -> None:
+        self.c, self.origin, self.scale = canvas, origin, scale
+        self.taken: list[BaseGeometry] = []
+
+    def at(self, u: float, z: float) -> tuple[float, float]:
+        return self.origin[0] + u / self.scale, self.origin[1] + z / self.scale
+
+    def model(self, x: float, y: float) -> tuple[float, float]:
+        return (x - self.origin[0]) * self.scale, (y - self.origin[1]) * self.scale
+
+    def line(self, *points: tuple[float, float]) -> None:
+        for (ax, ay), (bx, by) in zip(points, points[1:]):
+            self.c.line(ax * mm, ay * mm, bx * mm, by * mm)
+
+    def text(self, x: float, y: float, value: str, *, bold: bool = False, size: float = TEXT_MM, align: str = "left",
+             colour: Any = INK_PRIMARY) -> None:
+        self.c.setFont(get_pdf_font_name(bold=bold), size * mm)
+        self.c.setFillColor(colour)
+        draw = {"left": self.c.drawString, "right": self.c.drawRightString, "centre": self.c.drawCentredString}[align]
+        draw(x * mm, y * mm, value)
+
+    def region(self, region: BaseGeometry, tint: Any) -> None:
+        self.c.setFillColor(tint)
+        for part in get_parts(region):
+            if part.geom_type != "Polygon" or part.area <= 1:
+                continue
+            path = self.c.beginPath()
+            for ring in (part.exterior, *part.interiors):
+                points = [self.at(*point) for point in ring.coords]
+                path.moveTo(points[0][0] * mm, points[0][1] * mm)
+                for x, y in points[1:]:
+                    path.lineTo(x * mm, y * mm)
+                path.close()
+            self.c.drawPath(path, stroke=1, fill=1, fillMode=0)
+
+    def tag(self, x: float, y: float, value: str, *, sides: int = 0, radius: float = 3.4, colour: Any = INK_PRIMARY) -> None:
+        self.c.setFillColor(white)
+        self.c.setStrokeColor(colour)
+        self.c.setLineWidth(0.25 * mm)
+        if sides:
+            path = self.c.beginPath()
+            for i in range(sides):
+                px = (x + radius * math.cos(2 * math.pi * i / sides)) * mm
+                py = (y + radius * 0.86 * math.sin(2 * math.pi * i / sides)) * mm
+                (path.lineTo if i else path.moveTo)(px, py)
+            path.close()
+            self.c.drawPath(path, stroke=1, fill=1)
+        else:
+            self.c.circle(x * mm, y * mm, radius * mm, stroke=1, fill=1)
+        self.text(x, y - TEXT_MM * 0.33, value, bold=True, align="centre", colour=colour)
+        self.taken.append(box(x - radius, y - radius, x + radius, y + radius))
+
+
+def _joinery(view: _View, row: Mapping[str, Any], shown: BaseGeometry) -> None:
+    """Frame and panes, then how it opens: arrows for a slide, broken lines that meet at the hinge."""
+    c = view.c
+    left, bottom, right, top = (row[key] for key in ("left_mm", "bottom_mm", "right_mm", "top_mm"))
+    detail = opening_facade_detail(row["opening"], (left, bottom, right, top))
+    c.saveState()
+    c.setStrokeColor(INK_SECONDARY)
+    c.setLineWidth(0.13 * mm)
+    path = c.beginPath()
+    for part in get_parts(shown):
+        if part.geom_type == "Polygon":
+            points = [view.at(*point) for point in part.exterior.coords]
+            path.moveTo(points[0][0] * mm, points[0][1] * mm)
+            for x, y in points[1:]:
+                path.lineTo(x * mm, y * mm)
+            path.close()
+    c.clipPath(path, stroke=0, fill=0)
+    if row["subtype"] == "fixed_circular_infill":
+        if detail is not None:
+            radius = min(right - left, top - bottom) / 2 - float(detail.profile["frame_face_mm"])
+            x, y = view.at((left + right) / 2, (bottom + top) / 2)
+            c.circle(x * mm, y * mm, radius / view.scale * mm, stroke=1, fill=0)
+    elif detail is not None:
+        for marker, (x0, z0, x1, z1) in detail.contours:
+            (ax, ay), (bx, by) = view.at(x0, z0), view.at(x1, z1)
+            c.rect(ax * mm, ay * mm, (bx - ax) * mm, (by - ay) * mm, stroke=1, fill=0)
+            if marker == "ELEVATION_PANE" and "sliding" in row["subtype"] and bx - ax > 5:
+                middle, y = (ax + bx) / 2, ay + min(3.0, (by - ay) * 0.2)
+                view.line((middle - 2, y), (middle + 2, y))
+                tip = 2 if (x0 + x1) / 2 < (left + right) / 2 else -2
+                view.line((middle + tip * 0.5, y + 0.6), (middle + tip, y), (middle + tip * 0.5, y - 0.6))
+    if row["hinge_mm"] is not None:
+        latch = right if abs(row["hinge_mm"] - left) < abs(row["hinge_mm"] - right) else left
+        c.setDash(1.6 * mm, 0.9 * mm)
+        middle_z = (bottom + top) / 2
+        view.line(view.at(latch, top), view.at(row["hinge_mm"], middle_z), view.at(latch, bottom))
+    c.restoreState()
+
+
+def _string(view: _View, y: float, stops: Sequence[float], label: str, drop: float) -> list[float]:
+    """One dimension string in metres. Narrow parts carry their value under the line."""
+    points = sorted({round(stop) for stop in stops})
+    c = view.c
+    c.setStrokeColor(INK_SECONDARY)
+    c.setLineWidth(0.13 * mm)
+    xs = [view.at(point, 0)[0] for point in points]
+    view.line((xs[0], y), (xs[-1], y))
+    for x in xs:
+        view.line((x - 0.6, y - 0.6), (x + 0.6, y + 0.6))
+        view.line((x, y), (x, y + drop))
+    size, low = TEXT_MM, False
+    for a, b, x0, x1 in zip(points, points[1:], xs, xs[1:]):
+        value = f"{(b - a) / 1000:.2f}"
+        low = stringWidth(value, get_pdf_font_name(), size * mm) > (x1 - x0 - 0.6) * mm and not low
+        view.text((x0 + x1) / 2, y - 2.5 if low else y + 0.7, value, size=size, align="centre")
+    view.text(xs[0] - 4, y - 0.8, label, size=size, align="right", colour=INK_SECONDARY)
+    return [(b - a) / 1000 for a, b in zip(points, points[1:])]
+
+
+def _levels(view: _View, marks: Sequence[Mapping[str, Any]], edge: float) -> None:
+    c = view.c
+    last = -math.inf
+    for mark in marks:
+        y = view.at(0, mark["level_mm"])[1]
+        shown = max(y, last + 4.0)
+        last = shown
+        c.setStrokeColor(INK_SECONDARY)
+        c.setLineWidth(0.13 * mm)
+        view.line((edge + 2, y), (edge + 13, y), (edge + 16, shown), (edge + 18, shown))
+        view.text(edge + 19, shown - 0.9, f"{mark['name']}  {mark['level_mm'] / 1000:+.3f}")
+    names = ("ดิน", "พื้น", "ชายคา", "สัน")
+    main = sorted({mark["level_mm"] for mark in marks if mark["name"].startswith(names)})
+    kept: list[float] = []
+    for level in main:
+        # Two roofs with nearly equal levels leave no room for a value between them.
+        if not kept or level - kept[-1] >= 120:
+            kept.append(level)
+    x = edge + 8
+    ys = [view.at(0, level)[1] for level in kept]
+    if len(kept) < 2:
+        return
+    view.line((x, ys[0]), (x, ys[-1]))
+    for y in ys:
+        view.line((x - 0.6, y - 0.6), (x + 0.6, y + 0.6))
+    for low, high, y0, y1 in zip(kept, kept[1:], ys, ys[1:]):
+        if y1 - y0 < 8:
+            continue
+        c.saveState()
+        c.translate((x - 0.8) * mm, (y0 + y1) / 2 * mm)
+        c.rotate(90)
+        view.text(0, 0, f"{(high - low) / 1000:.3f}", align="centre")
+        c.restoreState()
+
+
+def _leader(view: _View, *points: tuple[float, float]) -> None:
+    view.c.setStrokeColor(ACCENT_NAVY)
+    view.c.setFillColor(ACCENT_NAVY)
+    view.c.setLineWidth(0.15 * mm)
+    view.line(*points)
+    view.c.circle(points[-1][0] * mm, points[-1][1] * mm, 0.5 * mm, stroke=0, fill=1)
+
+
+def _finish_tags(view: _View, faces: Sequence[Surface], left: float, right: float) -> dict[str, int]:
+    """Name each finish on its own face. A face too small for the tag gets a leader to the nearer margin."""
+    count: dict[str, int] = {}
+    queue: list[tuple[float, float, bool, str]] = []
+    radius = 3.4 * view.scale
+    for key, finish in FINISHES.items():
+        whole = unary_union([face.region for face in faces if face.finish == key])
+        parts = sorted((part for part in get_parts(whole) if part.geom_type == "Polygon" and part.area > 1),
+                       key=lambda part: -part.area)
+        if not parts:
+            continue
+        for part in parts[:1 if key in {"window", "door"} else 2]:
+            blocked = unary_union([box(*view.model(*area.bounds[:2]), *view.model(*area.bounds[2:])) for area in view.taken])
+            open_part = max((p for p in get_parts(part.difference(blocked)) if p.geom_type == "Polygon"),
+                            key=lambda p: p.area, default=None)
+            spot = polylabel(open_part, tolerance=20) if open_part is not None and open_part.area > radius**2 else None
+            if spot is not None and open_part is not None and open_part.boundary.distance(spot) > radius * 1.1:
+                view.tag(*view.at(spot.x, spot.y), finish.code)
+                count[key] = count.get(key, 0) + 1
+            elif key not in count and all(row[3] != key for row in queue):
+                x0, z0, x1, z1 = part.bounds
+                on_right = 2 * view.at((x0 + x1) / 2, 0)[0] > left + right
+                reach = 8 * view.scale
+                near = part.intersection(box(max(x0, x1 - reach) if on_right else x0, z0,
+                                             x1 if on_right else min(x1, x0 + reach), z1))
+                anchor = (near if near.area > 1 else part).representative_point()
+                queue.append((*view.at(anchor.x, anchor.y), on_right, key))
+    busy = unary_union([face.region for face in faces if face.finish in {"window", "door", VOID}])
+    base = view.at(0, min(face.region.bounds[1] for face in faces))[1] if faces else 0.0
+    margin: list[tuple[float, float, bool, str]] = []
+    for x, y, on_right, key in queue:
+        leader = LineString([(x, y), (right + 6 if on_right else left - 6, y)])
+        openings = LineString([view.model(*point) for point in leader.coords]).intersection(busy)
+        if key in {"window", "door"}:
+            openings = LineString()
+        crossed = any(area.intersects(leader) for area in view.taken) or openings.length > radius
+        # A leader that would run over an opening or a number stays short, beside the part itself.
+        spot_at = next((
+            (x + dx, y + dy) for dx, dy in (
+                (9, 5), (-9, 5), (9, -5), (-9, -5), (13, 8), (-13, 8), (0, 11), (0, -11), (0, 14), (0, -14))
+            if y + dy - 4 > base and not any(area.intersects(Point(x + dx, y + dy).buffer(4)) for area in view.taken)
+            and not Point(*view.model(x + dx, y + dy)).buffer(radius * 1.1).intersects(busy)), None) if crossed else None
+        if spot_at is None:
+            margin.append((x, y, on_right, key))
+            continue
+        _leader(view, spot_at, (x, y))
+        view.tag(*spot_at, FINISHES[key].code)
+        count[key] = 1
+    for on_right in (False, True):
+        edge, out = (right, 1) if on_right else (left, -1)
+        last = -math.inf
+        for x, y, _side, key in sorted((row for row in margin if row[2] == on_right), key=lambda row: row[1]):
+            shown = max(y, last + 7.4)
+            last = shown
+            _leader(view, (edge + 6 * out, shown), (edge + 3 * out, shown), (x, y))
+            view.tag(edge + 9.4 * out, shown, FINISHES[key].code)
+            count[key] = 1
+    return count
+
+
+def _tables(
+    canvas: pdf_canvas.Canvas, card: tuple[float, float, float, float], areas: Mapping[str, float],
+    roof_names: Sequence[str], roof_codes: Sequence[str], rows: Sequence[Mapping[str, Any]], notes: Sequence[str],
+) -> None:
+    """Finishes on the left, openings of this side on the right, in the space of the notes card."""
+    x0, y0, width, height = (value / mm for value in card)
+    view = _View(canvas, (0, 0), 1)
+    step, top = 4.45, y0 + height - 5
+    split = x0 + 128
+    used = [key for key in FINISHES if areas.get(key)]
+    view.text(x0 + 3, top, "วัสดุด้านนี้ (พื้นที่ที่เห็นในรูปด้าน ไม่ใช่ปริมาณสั่งของ)", bold=True, size=3.0, colour=ACCENT_NAVY)
+    for index, key in enumerate(used):
+        finish, y = FINISHES[key], top - step * (index + 1.15)
+        name, code = finish.name, finish.reference
+        if key == "roof":
+            name = f"หลังคา{' / '.join(roof_names)}" if roof_names else name
+            code = " / ".join(roof_codes) or code
+        canvas.setFillColor(finish.tint)
+        canvas.setStrokeColor(BORDER_SUBTLE)
+        canvas.setLineWidth(0.4)
+        canvas.rect((x0 + 3) * mm, (y - 0.7) * mm, 5 * mm, 3.1 * mm, stroke=1, fill=1)
+        view.text(x0 + 10, y, finish.code, bold=True)
+        view.text(x0 + 18, y, name)
+        view.text(x0 + 100, y, f"{areas[key]:.2f} ม²", align="right")
+        view.text(x0 + 103, y, code, colour=STATUS_PRELIM_FG if code == "ไม่มีใน BOQ" else INK_SECONDARY)
+    canvas.setStrokeColor(BORDER_SUBTLE)
+    canvas.line((split + 1) * mm, (y0 + 3) * mm, (split + 1) * mm, (y0 + height - 3) * mm)
+    view.text(split + 4, top, "ช่องเปิดด้านนี้ (ระดับเทียบ ±0.000 หน่วย ม.)", bold=True, size=3.0, colour=ACCENT_NAVY)
+    columns = ((4, "เลข", "left"), (18, "แบบ", "left"), (46, "กว้าง×สูง", "right"), (64, "ขอบล่าง", "right"),
+               (81, "หัวช่อง", "right"), (113, "ถูกบัง", "right"))
+    y = top - step * 1.15
+    for offset, title, align in columns:
+        view.text(split + offset, y, title, bold=True, align=align, colour=INK_SECONDARY)
+    room = int((y - y0 - 3 - step * len(notes)) / step)
+    shown = list(rows[:room if len(rows) <= room else room - 1])
+    for row in shown:
+        y -= step
+        hidden = f"หัวช่อง {row['head_hidden_mm'] / 1000:.2f}" if row["head_hidden_mm"] >= 5 else "-"
+        size = f"{(row['right_mm'] - row['left_mm']) / 1000:.2f}×{(row['top_mm'] - row['bottom_mm']) / 1000:.2f}"
+        for (offset, _title, align), value in zip(columns, (
+                row["number"], row["mark"], size, f"{row['bottom_mm'] / 1000:+.3f}", f"{row['top_mm'] / 1000:+.3f}", hidden),
+                strict=True):
+            view.text(split + offset, y, value, align=align)
+    if len(shown) < len(rows):
+        y -= step
+        view.text(split + 4, y, f"อีก {len(rows) - len(shown)} ช่อง ดูตาราง A3, A4 และ A-11")
+    for index, note in enumerate(reversed(notes)):
+        view.text(split + 4, y0 + 2.5 + step * index, note, colour=STATUS_PRELIM_FG)
+
+
+def draw_material_view(
+    canvas: pdf_canvas.Canvas, source: GeneratorInput, floors: Sequence[DXFFloorInput], facade: ElevationFacade,
+    shown: Sequence[Surface], rows: Sequence[Mapping[str, Any]],
+    roof_models: Sequence[tuple[Mapping[str, Any], Mapping[str, Any]]],
+    *, ground: float, has_scene: bool, frame: Callable[[int, Callable[[tuple[float, float, float, float]], None]], None],
+    grid_bubbles: Callable[[float, float, float, float, int], None],
+) -> dict[str, Any]:
+    """Draw the visible faces of one side. ``frame`` prints the sheet around it and hands the notes card to the tables."""
+    lowest = min(floor.level_z_mm for floor in floors)
+    bounds = [face.region.bounds for face in shown] or [(0.0, lowest, facade.width_mm, lowest + 1)]
+    low_x, high_x = min(0.0, *(b[0] for b in bounds)), max(facade.width_mm, *(b[2] for b in bounds))
+    high_z = max(b[3] for b in bounds)
+    scale = next((s for s in SCALES if (high_x - low_x) / s <= _WIDTH and (high_z - ground) / s <= _HEIGHT), None)
+    if scale is None:
+        raise ValueError("Material elevation exceeds the supported sheet scales")
+    view = _View(canvas, (_LEFT + (_WIDTH - (high_x - low_x) / scale) / 2 - low_x / scale,
+                          _GROUND_Y + (_HEIGHT - (high_z - ground) / scale) / 2 - ground / scale), scale)
+    areas = finish_areas(shown)
+    materials = [_ROOF_MATERIAL.get(str(plane.get("material") or "").strip().lower(), (str(plane.get("material") or "-"), "-"))
+                 for plane, _solved in roof_models]
+    # The slab runs a little past the beam at both ends, which is not a gap to close.
+    under = box(300, ground, facade.width_mm - 300, max(lowest, ground + 1)).difference(
+        unary_union([face.region for face in shown]))
+    open_mm = max((part.bounds[3] - part.bounds[1] for part in get_parts(under) if part.area > 1000), default=0.0)
+    gap_note = [f"ใต้คานชั้นล่างเปิดโล่งสูงสุด {open_mm / 1000:.2f} ม. ยังไม่มีแบบปิดข้าง"] if open_mm >= 10 else []
+    notes = [*gap_note, *([] if has_scene else ["ไม่มีข้อมูลทางเข้าและหน้าจั่วจากภาพ 3 มิติ"])]
+    if ground < -1:
+        notes.append(f"ภาพ 3 มิติวางดินที่ {ground / 1000:+.3f} แต่รูปตัดใช้ +0.000 รอค่าสำรวจ")
+    frame(scale, lambda card: _tables(canvas, card, areas, list(dict.fromkeys(m[0] for m in materials)),
+                                      list(dict.fromkeys(m[1] for m in materials)), rows, notes))
+    canvas.saveState()
+    left, right = view.at(low_x, 0)[0], view.at(high_x, 0)[0]
+    base = view.at(0, ground)[1]
+    canvas.setStrokeColor(INK_SECONDARY)
+    canvas.setLineWidth(0.35 * mm)
+    view.line((left - 8, base), (right + 4, base))
+    canvas.setLineWidth(0.11 * mm)
+    x = left - 6
+    while x < right + 4:
+        view.line((x, base), (x - 1.6, base - 1.8))
+        x += 3.2
+    canvas.setStrokeColor(INK_SECONDARY)
+    canvas.setLineWidth(0.18 * mm)
+    for finish in dict.fromkeys(face.finish for face in shown):
+        region = unary_union([face.region for face in shown if face.finish == finish])
+        view.region(region, HexColor("#FFFFFF") if finish == VOID else FINISHES[finish].tint)
+    by_source: dict[str, BaseGeometry] = {}
+    for face in shown:
+        if face.finish in {"door", "window", VOID}:
+            by_source[face.source] = by_source.get(face.source, Polygon()).union(face.region)
+    for row in rows:
+        region = by_source.get(row["id"])
+        if region is None:
+            continue
+        _joinery(view, row, region)
+        if row["type"] in {"door", "window"}:
+            continue
+        x0, z0, x1, z1 = region.bounds
+        canvas.setStrokeColor(BORDER_SUBTLE)
+        canvas.setLineWidth(0.13 * mm)
+        view.line(view.at(x0, z0), view.at(x1, z1))
+        view.line(view.at(x0, z1), view.at(x1, z0))
+    for row in rows:
+        region = by_source.get(row["id"])
+        if region is None:
+            continue
+        x0, z0, x1, z1 = region.bounds
+        (ax, ay), (bx, by) = view.at(x0, z0), view.at(x1, z1)
+        spots = [((ax + bx) / 2, (ay + by) / 2), ((ax + bx) / 2, ay - 5), ((ax + bx) / 2, by + 5), (ax - 5.4, (ay + by) / 2),
+                 (bx + 5.4, (ay + by) / 2)]
+        narrow = {"window": min(bx - ax, by - ay) < 14, "door": bx - ax < 10}
+        if narrow.get(row["type"], False):
+            spots = [*spots[1:], spots[0]]
+        x, y = next((s for s in spots if not any(area.intersects(box(s[0] - 4.6, s[1] - 4, s[0] + 4.6, s[1] + 4))
+                                                 for area in view.taken)), spots[0])
+        view.tag(x, y, row["number"], sides=6 if row["type"] == "window" else 0, radius=4.6,
+                 colour=ACCENT_NAVY if row["type"] == "window" else INK_PRIMARY)
+        if row["type"] not in {"door", "window"}:
+            view.text(x, y - 8, "โล่ง", align="centre", colour=INK_SECONDARY)
+            view.taken.append(box(x - 5, y - 9, x + 5, y - 5))
+    tags = _finish_tags(view, shown, left, right)
+    marks = level_marks(floors, roof_models, ground)
+    _levels(view, marks, right + 14)
+    strings: dict[str, list[float]] = {}
+    y = base - 8.0
+    drop = 1.5
+    grids = grid_positions(source, facade)
+    for floor in sorted({row["floor"] for row in rows}):
+        stops = [0.0, facade.width_mm]
+        for row in rows:
+            if row["floor"] == floor:
+                stops.extend((row["left_mm"], row["right_mm"]))
+        strings[f"floor_{floor}"] = _string(view, y, stops, f"ช่องเปิดชั้น {floor}", drop)
+        y -= 6.4
+    if len(grids) > 1:
+        strings["grid"] = _string(view, y, [at for _label, at in grids], "แนวเสา", drop)
+        y -= 6.4
+    strings["overall"] = _string(view, y, [low_x, 0.0, facade.width_mm, high_x], "รวมและส่วนยื่น", drop)
+    grid_bubbles(view.origin[0], view.origin[1], ground, high_z, scale)
+    canvas.restoreState()
+    return {
+        "direction": facade.direction, "scale_denominator": scale, "ground_mm": round(ground),
+        "visible_area_m2": areas, "finish_tags": tags, "levels": marks, "strings_m": strings,
+        "open_below_mm": round(open_mm),
+        "grid": [label for label, _at in grids],
+        "hull_mm": [round(value) for value in MultiPoint([(b[i], b[i + 1]) for b in bounds for i in (0, 2)]).bounds],
+        "openings": [{key: value for key, value in row.items() if key != "opening"} for row in rows],
+    }

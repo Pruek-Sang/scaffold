@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import math
+from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from typing import Any
 
@@ -37,6 +38,15 @@ from app.services.generators.drawing_conventions import (
     extract_orientation,
 )
 from app.services.generators.drawing_orientation import resolve_drawing_orientation
+from app.services.generators.elevation_material_sheets import (
+    draw_material_view,
+    facade_surfaces,
+    ground_level,
+    model_scene,
+    numbered_openings,
+    opening_rows,
+    visible_surfaces,
+)
 from app.services.generators.geometry_loader import validate_frozen_roof_geometry
 from app.services.generators.opening_assembly_geometry import (
     GLAZING_GRAY,
@@ -240,8 +250,17 @@ class ElevationGenerator(BaseGenerator):
             if index > 1:
                 canvas.showPage()
             pages.append(self._draw_facade(canvas, input_data, floors, facade, spans,
-                                           roof_models, parapets, index, len(facades), source_status, gaps,
+                                           roof_models, parapets, index, 2 * len(facades), source_status, gaps,
                                            gap_planes))
+        # One material view for each line elevation, in the same order.
+        scene = model_scene(input_data) if facades else None
+        numbers = numbered_openings(floors)
+        material_pages = []
+        for index, facade in enumerate(facades, start=len(facades) + 1):
+            canvas.showPage()
+            material_pages.append(self._draw_materials(
+                canvas, input_data, floors, facade, spans, roof_models, parapets, scene, numbers, index,
+                2 * len(facades), source_status, gaps, gap_planes))
         if not facades:
             self._sheet_frame(canvas, input_data, "NO ELEVATION", 1, 1, None, source_status, gaps,
                               gap_planes=gap_planes)
@@ -256,7 +275,44 @@ class ElevationGenerator(BaseGenerator):
                                          "source_status": source_status, "gaps": sorted(set(gaps)),
                                          "source_unframed_opening_ids": sorted(unframed_ids),
                                          "projection_source": "frozen_dxf_composition",
-                                         "pages": pages})
+                                         "pages": pages, "material_pages": material_pages})
+
+    def _draw_materials(self, canvas: pdf_canvas.Canvas, source: GeneratorInput, floors: list[DXFFloorInput],
+                        facade: ElevationFacade, spans: dict[str, Any], roof_models: list[_RoofModel],
+                        parapets: list[ParapetSolid], scene: dict[str, Any] | None,
+                        numbers: dict[str, tuple[str, str]], index: int, count: int, status: str, gaps: list[str],
+                        gap_planes: dict[str, set[str]]) -> dict[str, Any]:
+        slabs, _storey_gaps = elevation_storey_projection(facade, elevation_wall_heights(floors))
+        toward_viewer = 1. if facade.direction in {"NORTH", "EAST"} else -1.
+        roofs = []
+        for plane, solved, _structure in roof_models:
+            _edges, surfaces = roof_elevation_projection(solved, facade.direction, facade.project)
+            trim = plane.get("properties", {}).get("edge_trim")
+            fascia = [] if trim is None else roof_edge_trim_projection(trim, solved, facade.direction, facade.project)
+            depth = max(toward_viewer * vertex[1 - facade.axis] for face in solved["faces"] for vertex in face["vertices_mm"])
+            roofs.append((str(plane.get("label") or "R"), depth, [face["polygon"] for face in surfaces],
+                          [face["polygon"] for face in fascia]))
+        spec = source.spec_json if isinstance(source.spec_json, dict) else {}
+        ground = ground_level(scene)
+        shown = visible_surfaces(facade_surfaces(
+            facade, floors, spans, slabs, roofs, project_parapet_elevation(parapets, facade.project),
+            spec.get("architecture_geometry") or {}, scene), ground)
+        orientation = extract_orientation(source.spec_json)
+        composition = source.dxf_composition
+        orientation_frame = resolve_drawing_orientation(orientation, composition.site_boundary if composition else None)
+        title = f"{facade.title(orientation, orientation_frame=orientation_frame)} · วัสดุและเลขบาน"
+
+        def frame(scale: int, panel: Callable[[tuple[float, float, float, float]], None]) -> None:
+            self._sheet_frame(canvas, source, title, index, count, scale, status, gaps, gap_planes=gap_planes, panel=panel)
+            self._text(canvas, 306, 88, f"คู่กับรูปเส้น A2 ({index - count // 2} / {count})", 3.2)
+
+        def bubbles(origin_x: float, origin_z: float, low: float, high: float, scale: int) -> None:
+            self._draw_elevation_grid_bubbles(canvas, source, facade, origin_x, origin_z, low, high, scale)
+
+        return draw_material_view(
+            canvas, source, floors, facade, shown, opening_rows(facade, floors, spans, shown, numbers),
+            [(plane, solved) for plane, solved, _structure in roof_models], ground=ground,
+            has_scene=scene is not None, frame=frame, grid_bubbles=bubbles)
 
     @staticmethod
     def _text(canvas: pdf_canvas.Canvas, x: float, y: float, text: str, size_mm: float = 3.70) -> None:
@@ -266,7 +322,8 @@ class ElevationGenerator(BaseGenerator):
 
     def _sheet_frame(self, canvas: pdf_canvas.Canvas, source: GeneratorInput, title: str,
                      index: int, count: int, scale: int | None, status: str, gaps: list[str],
-                     *, gap_planes: dict[str, set[str]], has_wall_heads: bool = False) -> None:
+                     *, gap_planes: dict[str, set[str]], has_wall_heads: bool = False,
+                     panel: Callable[[tuple[float, float, float, float]], None] | None = None) -> None:
         page_w, page_h = landscape(A3)
         inset = 10.0 * mm
         bar_h = 6.5 * mm
@@ -319,6 +376,61 @@ class ElevationGenerator(BaseGenerator):
         canvas.setStrokeColor(BORDER_SUBTLE)
         canvas.setLineWidth(0.5)
         canvas.roundRect(card_x, card_y, card_w, card_h, 2.0 * mm, fill=1, stroke=1)
+        if panel is not None:
+            panel((card_x, card_y, card_w, card_h))
+        else:
+            self._notes(canvas, source, (card_x, card_y, card_w, card_h), gaps, gap_planes, has_wall_heads)
+
+        # Compact IngeTrazo 6-row Title Block at bottom-right (x = 266..406 mm, y = 14..78 mm)
+        tb_x, tb_y, tb_w, tb_h = 266 * mm, 14 * mm, 140 * mm, 64 * mm
+        canvas.setFillColorRGB(1.0, 1.0, 1.0)
+        canvas.setStrokeColor(SLATE_HEADER)
+        canvas.setLineWidth(0.8)
+        canvas.roundRect(tb_x, tb_y, tb_w, tb_h, 2.0 * mm, fill=1, stroke=1)
+        label_col_w = 34.0 * mm
+        tb_rows = [
+            ("โครงการ / PROJECT", source.project_name or source.project_code or "SCAFFOLD"),
+            ("แบบแสดง / DRAWING", f"รูปด้าน · {title}"),
+            ("แผ่นที่ / SHEET", f"A2 ({index} / {count})"),
+            ("มาตราส่วน / SCALE", f"SCALE 1:{scale}" if scale else "SCALE N/A"),
+            ("รุ่นแบบ / SPEC", f"SPEC VERSION {source.spec_version}"),
+            ("สถานะ / STATUS", paper_source_status_label(status)),
+        ]
+        row_h = tb_h / len(tb_rows)
+        canvas.setStrokeColor(BORDER_SUBTLE)
+        canvas.setLineWidth(0.5)
+        canvas.line(tb_x + label_col_w, tb_y, tb_x + label_col_w, tb_y + tb_h)
+        for idx, (lbl, val) in enumerate(tb_rows):
+            ry_top = tb_y + tb_h - idx * row_h
+            ry_bot = ry_top - row_h
+            if idx > 0:
+                canvas.setStrokeColor(BORDER_SUBTLE)
+                canvas.setLineWidth(0.45)
+                canvas.line(tb_x, ry_top, tb_x + tb_w, ry_top)
+            canvas.setFillColor(SURFACE_ZEBRA)
+            canvas.rect(tb_x + 0.5, ry_bot + 0.4, label_col_w - 0.8, row_h - 0.8, fill=1, stroke=0)
+            canvas.setFont(get_pdf_font_name(bold=True), 7.8)
+            canvas.setFillColor(INK_SECONDARY)
+            canvas.drawString(tb_x + 2.2 * mm, ry_bot + row_h * 0.34, lbl)
+            canvas.setFont(get_pdf_font_name(bold=(idx in (0, 1, 2))), 8.3)
+            canvas.setFillColor(INK_PRIMARY if idx != 5 else STATUS_PRELIM_FG)
+            disp_val = val if len(val) <= 38 else val[:37] + "…"
+            canvas.drawString(tb_x + label_col_w + 2.5 * mm, ry_bot + row_h * 0.34, disp_val)
+
+        # Discreet bottom-left footer outside border
+        canvas.setFont(get_pdf_font_name(), 7.5)
+        canvas.setFillColor(INK_MUTED)
+        canvas.drawString(
+            inset,
+            5.5 * mm,
+            f"จัดทำโดย SCAFFOLD (แบบเบื้องต้น รอสถาปนิก/วิศวกรผู้มีใบอนุญาตตรวจสอบและลงนาม) · {short_audit_ref(audit_tag)}",
+        )
+        canvas.restoreState()
+
+    @staticmethod
+    def _notes(canvas: pdf_canvas.Canvas, source: GeneratorInput, card: tuple[float, float, float, float],
+               gaps: list[str], gap_planes: dict[str, set[str]], has_wall_heads: bool) -> None:
+        card_x, card_y, card_w, card_h = card
         canvas.setFont(get_pdf_font_name(bold=True), 11.5)
         canvas.setFillColor(ACCENT_NAVY)
         canvas.drawString(card_x + 3.5 * mm, card_y + card_h - 5.5 * mm, "หมายเหตุรูปด้านและรายการตรวจสอบ (Elevation Notes & Review Items)")
@@ -402,52 +514,6 @@ class ElevationGenerator(BaseGenerator):
                     canvas.drawString(card_x + column_padding + column * column_pitch,
                                       first_y - row * line_step, line)
                     row += 1
-
-        # Compact IngeTrazo 6-row Title Block at bottom-right (x = 266..406 mm, y = 14..78 mm)
-        tb_x, tb_y, tb_w, tb_h = 266 * mm, 14 * mm, 140 * mm, 64 * mm
-        canvas.setFillColorRGB(1.0, 1.0, 1.0)
-        canvas.setStrokeColor(SLATE_HEADER)
-        canvas.setLineWidth(0.8)
-        canvas.roundRect(tb_x, tb_y, tb_w, tb_h, 2.0 * mm, fill=1, stroke=1)
-        label_col_w = 34.0 * mm
-        tb_rows = [
-            ("โครงการ / PROJECT", source.project_name or source.project_code or "SCAFFOLD"),
-            ("แบบแสดง / DRAWING", f"รูปด้าน · {title}"),
-            ("แผ่นที่ / SHEET", f"A2 ({index} / {count})"),
-            ("มาตราส่วน / SCALE", f"SCALE 1:{scale}" if scale else "SCALE N/A"),
-            ("รุ่นแบบ / SPEC", f"SPEC VERSION {source.spec_version}"),
-            ("สถานะ / STATUS", paper_source_status_label(status)),
-        ]
-        row_h = tb_h / len(tb_rows)
-        canvas.setStrokeColor(BORDER_SUBTLE)
-        canvas.setLineWidth(0.5)
-        canvas.line(tb_x + label_col_w, tb_y, tb_x + label_col_w, tb_y + tb_h)
-        for idx, (lbl, val) in enumerate(tb_rows):
-            ry_top = tb_y + tb_h - idx * row_h
-            ry_bot = ry_top - row_h
-            if idx > 0:
-                canvas.setStrokeColor(BORDER_SUBTLE)
-                canvas.setLineWidth(0.45)
-                canvas.line(tb_x, ry_top, tb_x + tb_w, ry_top)
-            canvas.setFillColor(SURFACE_ZEBRA)
-            canvas.rect(tb_x + 0.5, ry_bot + 0.4, label_col_w - 0.8, row_h - 0.8, fill=1, stroke=0)
-            canvas.setFont(get_pdf_font_name(bold=True), 7.8)
-            canvas.setFillColor(INK_SECONDARY)
-            canvas.drawString(tb_x + 2.2 * mm, ry_bot + row_h * 0.34, lbl)
-            canvas.setFont(get_pdf_font_name(bold=(idx in (0, 1, 2))), 8.3)
-            canvas.setFillColor(INK_PRIMARY if idx != 5 else STATUS_PRELIM_FG)
-            disp_val = val if len(val) <= 38 else val[:37] + "…"
-            canvas.drawString(tb_x + label_col_w + 2.5 * mm, ry_bot + row_h * 0.34, disp_val)
-
-        # Discreet bottom-left footer outside border
-        canvas.setFont(get_pdf_font_name(), 7.5)
-        canvas.setFillColor(INK_MUTED)
-        canvas.drawString(
-            inset,
-            5.5 * mm,
-            f"จัดทำโดย SCAFFOLD (แบบเบื้องต้น รอสถาปนิก/วิศวกรผู้มีใบอนุญาตตรวจสอบและลงนาม) · {short_audit_ref(audit_tag)}",
-        )
-        canvas.restoreState()
 
     def _draw_facade(self, canvas: pdf_canvas.Canvas, source: GeneratorInput, floors: list[DXFFloorInput],
                      facade: ElevationFacade, spans: dict[str, Any],
@@ -707,19 +773,26 @@ class ElevationGenerator(BaseGenerator):
             canvas.restoreState()
             self._text(canvas, floor_end + 6, y + 1, f"FFL L{floor.floor_number} {floor.level_z_mm / 1000:+.3f} m")
         if floors:
-            # Ground-line datum & subtle earth hatch beneath lowest floor (0.11 mm gray; preserves CAD strokes)
-            g_y = (origin_z + min(fl.level_z_mm for fl in floors) / scale) * mm
-            gx0 = (origin_x - 4.0) * mm
-            gx1 = (origin_x + facade.width_mm / scale + 4.0) * mm
+            # Ground line and earth hatch at the site datum (0.11 mm gray; preserves CAD strokes). A raised
+            # floor keeps its overall dimension at the same height, so its ground shows on both sides only.
+            lowest = min(fl.level_z_mm for fl in floors)
+            wall_end = origin_x + facade.width_mm / scale
+            g_y = (origin_z + min(lowest, 0.0) / scale) * mm
+            stretches = ([(origin_x - 4.0, wall_end + 4.0)] if lowest <= 0
+                         else [(origin_x - 22.0, origin_x - 5.0), (wall_end + 5.0, wall_end + 22.0)])
             canvas.saveState()
             canvas.setStrokeGray(0.45)
             canvas.setLineWidth(0.11 * mm)
-            canvas.line(gx0, g_y, gx1, g_y)
-            cur_gx = gx0 + 2.0 * mm
-            while cur_gx < gx1 - 1.5 * mm:
-                canvas.line(cur_gx, g_y, cur_gx - 1.8 * mm, g_y - 2.0 * mm)
-                cur_gx += 3.2 * mm
+            for start_mm, end_mm in stretches:
+                gx0, gx1 = start_mm * mm, end_mm * mm
+                canvas.line(gx0, g_y, gx1, g_y)
+                cur_gx = gx0 + 2.0 * mm
+                while cur_gx < gx1 - 1.5 * mm:
+                    canvas.line(cur_gx, g_y, cur_gx - 1.8 * mm, g_y - 2.0 * mm)
+                    cur_gx += 3.2 * mm
             canvas.restoreState()
+            if lowest > 0:
+                self._text(canvas, wall_end + 24.0, origin_z - 1.0, "GL +0.000 m", 3.2)
         # Subtle structural grid bubbles along projected facade axis (0.11 mm slate dash + circle,
         # distinct from CAD contour/dimension/roof strokes and >= 2.5 mm text height).
         self._draw_elevation_grid_bubbles(canvas, source, facade, origin_x, origin_z, min_z, max_z, scale)
@@ -778,6 +851,7 @@ class ElevationGenerator(BaseGenerator):
             x = bar_x + 1000 * tick / scale
             canvas.line(x * mm, (bar_y - 1) * mm, x * mm, (bar_y + 1) * mm)
         self._text(canvas, bar_x + bar_w + 4, bar_y - 1, f"5 m / 1:{scale}")
+        self._text(canvas, 306, 88, f"วัสดุ เลขบาน ระยะ ดู A2 ({index + count // 2} / {count})", 3.2)
         return {"direction": facade.direction, "scale_denominator": scale,
                 "opening_inventory": inventory,
                 "dimension_inventory": [row.proof_entry() for row in dimension_sources]}
