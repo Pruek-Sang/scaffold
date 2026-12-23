@@ -53,6 +53,12 @@
    "publisher": "HomePro",
    "page_copy": "2026-12-16"
   },
+  "ste-dhc-ste-flow": {
+   "url": "https://www.stiebel-eltron.co.th/en/home/products-solutions/domestic-hot-water/instantaneous-water-heater/compact-instantaneous-water-heater/dhc-ec/dhc-8-ec--ste-/technical-data.product.pdf#page=2",
+   "title": "DHC 6 EC (STE) 231279 and DHC 8 EC (STE) 231280, technical data, page 2",
+   "publisher": "Stiebel Eltron Thailand",
+   "page_copy": "2026-12-23"
+  },
   "ste-dhc": {
    "url": "https://www.stiebel-eltron.co.th/content/dam/ste/cdbassets/current/bedienungs-_u_installationsanleitungen/instructionandinstallationmanual_doc-00084213.pdf#page=16",
    "title": "Stiebel Eltron DHC instruction and installation manual, page 16",
@@ -534,11 +540,22 @@
      "unit": "mm",
      "source": "ste-dhc",
      "status": "PUBLISHED"
+    },
+    "starting_flow_lpm": {
+     "value": 1.5,
+     "unit": "L/min",
+     "source": "ste-dhc-ste-flow",
+     "status": "PUBLISHED"
+    },
+    "shutdown_flow_lpm": {
+     "value": 0.8,
+     "unit": "L/min",
+     "source": "ste-dhc-ste-flow",
+     "status": "PUBLISHED"
     }
    },
    "conflicts": [],
    "gaps": [
-    "switch-on flow",
     "pressure drop at flow",
     "breaker and cable for this exact model"
    ],
@@ -615,11 +632,22 @@
      "unit": "mm",
      "source": "ste-dhc",
      "status": "PUBLISHED"
+    },
+    "starting_flow_lpm": {
+     "value": 1.5,
+     "unit": "L/min",
+     "source": "ste-dhc-ste-flow",
+     "status": "PUBLISHED"
+    },
+    "shutdown_flow_lpm": {
+     "value": 0.8,
+     "unit": "L/min",
+     "source": "ste-dhc-ste-flow",
+     "status": "PUBLISHED"
     }
    },
    "conflicts": [],
    "gaps": [
-    "switch-on flow",
     "pressure drop at flow",
     "breaker and cable for this exact model"
    ],
