@@ -2,6 +2,14 @@
 set -euo pipefail
 [[ "$RELEASE_MODE" == deploy && "$DEPLOY_PRODUCTION" == true ]]
 python src/deploy/cloudbuild/release.py gate
+if [[ "$EVIDENCE_ATTEMPT" != "$GITHUB_RUN_ATTEMPT" ]]; then
+  # Only the immediately preceding, pre-migration failure can authorize a retry.
+  [[ "$AGY_TEST" == true && "$GITHUB_RUN_ATTEMPT" =~ ^[1-9][0-9]*$ ]]
+  previous="${GITHUB_RUN_ID}-$((GITHUB_RUN_ATTEMPT - 1))"
+  gcloud storage cp "gs://${EVIDENCE_BUCKET}/scaffold-evidence/normal/github-actions/${previous}/retry.json" \
+    _cb_live_report/previous-retry.json
+  exec python src/deploy/cloudbuild/release.py release
+fi
 gcloud auth configure-docker "${GCP_REGION}-docker.pkg.dev" --quiet
 export RELEASE_REGISTRY="${GCP_REGION}-docker.pkg.dev/${GCP_PROJECT_ID}/scaffold"
 items=(

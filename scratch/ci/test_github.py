@@ -14,6 +14,22 @@ def workflow():
     return yaml.safe_load((gate.ROOT / gate.WORKFLOW).read_text(encoding="utf8"))
 
 
+def test_agy_retry_keeps_ledger_and_all_live_checks():
+    jobs = workflow()["jobs"]
+    ledger = jobs["master-red-ledger"]
+    assert ledger["outputs"]["evidence_attempt"] == "${{ steps.evidence.outputs.attempt }}"
+    job = jobs["production"]
+    assert job["env"]["EVIDENCE_ATTEMPT"] == "${{ needs.master-red-ledger.outputs.evidence_attempt }}"
+    downloads = [s["with"]["name"] for s in job["steps"] if "download-artifact" in s.get("uses", "")]
+    assert downloads == ["verdict-${{ env.EVIDENCE_ATTEMPT }}", "full-receipt-${{ env.EVIDENCE_ATTEMPT }}"]
+    build, = [s for s in job["steps"] if "gateway.sh" in s.get("run", "")]
+    assert "env.EVIDENCE_ATTEMPT == github.run_attempt" in build["if"]
+    checks = [s for s in job["steps"] if any(f"/l{n}.sh" in s.get("run", "") for n in (1, 2, 3))]
+    assert len(checks) == 3 and all("EVIDENCE_ATTEMPT" not in s.get("if", "") for s in checks)
+    publish = (gate.ROOT / "scratch/ci/github/publish.sh").read_text()
+    assert publish.index("release.py gate") < publish.index("previous-retry.json") < publish.index("docker push")
+
+
 def test_hosted_push_and_full_contract():
     config = workflow()
     jobs = config["jobs"]

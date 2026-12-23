@@ -5,6 +5,7 @@ Legacy providers are retained for historical contract tests.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -173,8 +174,12 @@ def github_gate(sha: str, build_id: str, mode: str) -> None:
     )
     proof = json.loads((REPORT / "full-receipt.json").read_text(encoding="utf8"))
     validate_hosted(proof, sha, fingerprint(sha))
+    verified_attempt = env.get("EVIDENCE_ATTEMPT", attempt)
     require(proof["provider"] == "github-actions" and proof["workflow"] == run_id
-            and proof["attempt"] == attempt, "Full receipt belongs to another run")
+            and proof["attempt"] == verified_attempt, "Full receipt belongs to another run")
+    if verified_attempt != attempt:
+        require(deploying and agy_test() and re.fullmatch(r"[1-9][0-9]*", verified_attempt)
+                and int(verified_attempt) < int(attempt), "Only AGY can retry a prior passing ledger")
     for name in ("stage1.exit", "stage2.exit", "stage4.exit"):
         require((REPORT / name).read_text().strip() == "0", "Pre-deploy stage failed")
     require((REPORT / "master-summary.md").stat().st_size > 0, "Missing summary")
@@ -390,13 +395,35 @@ def migrate(gateway: dict, image: str, tag: str) -> None:
     print("Verified database job", result[0]["metadata"]["name"], flush=True)
 
 
-def fetch(url: str) -> bytes:
-    with urlopen(url, timeout=30) as response:
+def fetch(url: str, *, timeout: int = 30) -> bytes:
+    with urlopen(url, timeout=timeout) as response:
         require(
             response.status == 200 and response.geturl() == url,
             "Unexpected redirect/status",
         )
         return response.read(12_000_000)
+
+
+def transient_failure(exc: BaseException) -> bool:
+    if isinstance(exc, HTTPError):
+        return exc.code in (408, 429, 500, 502, 503, 504)
+    if isinstance(exc, URLError):
+        exc = exc.reason
+    return isinstance(exc, (TimeoutError, ConnectionError))
+
+
+def agy_gateway_alive(url: str) -> None:
+    """Allow a cold instance to start. Never retry a bad identity or payload."""
+    for attempt in range(3):
+        try:
+            data = fetch(url + "/health", timeout=60)
+        except (URLError, TimeoutError, ConnectionError) as exc:
+            if attempt == 2 or not transient_failure(exc):
+                raise
+            time.sleep(4 * (attempt + 1))
+        else:
+            require(json.loads(data).get("status") == "alive", "Gateway offline")
+            return
 
 
 def smoke(name: str, url: str) -> None:
@@ -627,6 +654,34 @@ def rollback_from_state() -> None:
     print("Post-live auto-rollback complete and verified:", old, flush=True)
 
 
+def retry_context(sha: str, previous: dict[str, str], attempt: int) -> dict:
+    """Bind the private checkpoint to the original, unmodified ledger and live baseline."""
+    require(agy_test() and os.environ["RELEASE_MODE"] == "deploy", "AGY deploy only")
+    evidence = ("full-receipt.json", "master-summary.md", "stage1.exit", "stage2.exit", "stage4.exit")
+    return {
+        "schema": 1, "stage": "pre_migration", "target": "agy_test",
+        "project": PROJECT, "region": REGION, "sha": sha, "old": previous,
+        "workflow": os.environ["GITHUB_RUN_ID"], "attempt": attempt,
+        "evidence_attempt": os.environ["EVIDENCE_ATTEMPT"],
+        "evidence": {name: hashlib.sha256((REPORT / name).read_bytes()).hexdigest() for name in evidence},
+    }
+
+
+def restore_candidate(sha: str, old: dict[str, str]) -> dict[str, str]:
+    saved = json.loads((REPORT / "previous-retry.json").read_text(encoding="utf8"))
+    refs = saved.pop("images")
+    require(saved == retry_context(sha, old, int(os.environ["GITHUB_RUN_ATTEMPT"]) - 1),
+            "AGY retry context changed")
+    require(set(refs) == {*ORDER, MIGRATE}, "Incomplete candidate")
+    for name in (*ORDER, MIGRATE):
+        require(re.fullmatch(re.escape(f"{REGISTRY}/{name}") + r"@sha256:[a-f0-9]{64}", refs[name]),
+                "Unexpected retry image")
+        subprocess.run(["gcloud", "artifacts", "docker", "images", "describe", refs[name],
+                        f"--project={PROJECT}", "--quiet"], check=True, timeout=60, stdout=subprocess.DEVNULL)
+        (REPORT / f"{name}.digest").write_text(refs[name] + "\n", encoding="utf8")
+    return images()
+
+
 def release(sha: str, build_id: str) -> None:
     gate(sha, build_id)
     provider = os.environ.get("RELEASE_PROVIDER", "cloudbuild").strip().lower()
@@ -634,19 +689,28 @@ def release(sha: str, build_id: str) -> None:
     tag = f"{'cc' if provider == 'circleci' else 'cb'}-{clean_id}"
     if provider == "github-actions":
         tag = f"gh-{build_id}"
-    refs = images()
     baseline = {name: service(name) for name in ORDER}
     old = {name: active(value) for name, value in baseline.items()}
     urls = {name: value["status"]["url"] for name, value in baseline.items()}
     require(urls[GATEWAY] == API, "API target differs from deployed service")
+    hosted_agy = provider == "github-actions" and agy_test()
+    resume = hosted_agy and os.environ["GITHUB_RUN_ATTEMPT"] != os.environ["EVIDENCE_ATTEMPT"]
+    refs = restore_candidate(sha, old) if resume else images()
     print("Rollback baseline", json.dumps(old), flush=True)
-    for name in ORDER:
-        if name == GATEWAY and agy_test():
-            # The old database can be suspended. It is not the migration target.
-            # Require gateway liveness here and full database checks on the new revision.
-            require(json.loads(fetch(urls[name] + "/health"))["status"] == "alive", "Gateway offline")
-        else:
-            probe(name, urls[name])
+    try:
+        for name in ORDER:
+            if name == GATEWAY and hosted_agy:
+                # Only liveness on the old database. All checks still run on the candidate.
+                agy_gateway_alive(urls[name])
+            else:
+                probe(name, urls[name])
+    except (URLError, TimeoutError, ConnectionError) as exc:
+        if hosted_agy and transient_failure(exc):
+            record = retry_context(sha, old, int(os.environ["GITHUB_RUN_ATTEMPT"]))
+            (REPORT / "retry.json").write_text(json.dumps({**record, "images": refs}), encoding="utf8")
+        raise
+    if hosted_agy:
+        gate(sha, build_id)
     verify_rag_exclusive_iam()
     migrate(baseline[GATEWAY], refs[MIGRATE], tag)
     staged: list[str] = []

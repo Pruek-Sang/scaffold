@@ -427,6 +427,8 @@ jobs:
           if-no-files-found: error
 
   master-red-ledger:
+    outputs:
+      evidence_attempt: ${{ steps.evidence.outputs.attempt }}
     needs: [verify-source, backend-lint-and-fast-tests, frontend-verify-and-build, gateway-docker-and-ephemeral-audit, fast-regression, full-regression, viewer-evidence, room-swap-journey]
     if: >-
       !cancelled() && needs.verify-source.result == 'success' &&
@@ -454,6 +456,8 @@ jobs:
           merge-multiple: true
           path: _cb_live_report
       - run: bash scratch/ci/github/ledger.sh
+      - id: evidence
+        run: echo "attempt=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
       - run: cat _cb_live_report/master-summary.md >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -553,6 +557,7 @@ jobs:
     timeout-minutes: 150
     environment: production
     env:
+      EVIDENCE_ATTEMPT: ${{ needs.master-red-ledger.outputs.evidence_attempt }}
       AGY_TEST: ${{ inputs.agy_test && 'true' || 'false' }}
       RELEASE_PROVIDER: github-actions
       RELEASE_MODE: ${{ inputs.mode }}
@@ -579,16 +584,16 @@ jobs:
           package-manager-cache: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: verdict-${{ github.run_attempt }}
+          name: verdict-${{ env.EVIDENCE_ATTEMPT }}
           path: _cb_live_report
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: full-receipt-${{ github.run_attempt }}
+          name: full-receipt-${{ env.EVIDENCE_ATTEMPT }}
           path: _cb_live_report
       - name: Verify same-run Full evidence
         run: PYTHONPATH="$PWD/scratch/ci" python src/deploy/cloudbuild/release.py verify-github
       - name: Build, migrate twice and audit the exact candidate images in isolation
-        if: inputs.mode == 'deploy'
+        if: inputs.mode == 'deploy' && env.EVIDENCE_ATTEMPT == github.run_attempt
         env:
           DEPLOY: 'true'
         run: bash scratch/ci/github/gateway.sh
