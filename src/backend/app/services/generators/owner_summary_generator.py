@@ -449,8 +449,9 @@ class OwnerSummaryGenerator(BaseGenerator):
                 raise ValueError("BOQ quantity and price decisions disagree with the frozen source")
             budget = review.get("boq_budget")
             if budget:
+                budget_label = "ยอดเฉพาะส่วนที่มีอัตรารวมภาษี" if budget["unmatched"] else "งบเบื้องต้นรวมภาษี"
                 story.append(Paragraph(
-                    f"งบเบื้องต้นรวมภาษี {budget['budget_total_thb']:,.2f} บาท · PROVISIONAL",
+                    f"{budget_label} {budget['budget_total_thb']:,.2f} บาท · {budget['status']}",
                     styles["section_label"],
                 ))
                 story.append(Paragraph(

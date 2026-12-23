@@ -1021,8 +1021,10 @@ def _budget_rows(workbook: Any, budget: dict[str, Any], *, structure: bool = Fal
     sheet.print_title_rows = "1:7"
     for col, width in enumerate((37, 23, 12, 11, 15, 15, 16, 17, 22, 45, 44, 34, 43), 1):
         sheet.column_dimensions[get_column_letter(col)].width = width
+    incomplete = bool(budget["unmatched"])
     top = (
-        ("งบประมาณเบื้องต้นรวมภาษี • PROVISIONAL", budget["budget_total_thb"]),
+        ("ยอดเฉพาะส่วนที่มีอัตรารวมภาษี • INCOMPLETE" if incomplete else "งบประมาณเบื้องต้นรวมภาษี • PROVISIONAL",
+         budget["budget_total_thb"]),
         ("ยอดโครงการเดิมรวมภาษี", budget["project_total_thb"]),
         ("ประมาณการเพิ่มตามตารางและค่าเผื่อ", budget["subtotal_thb"]),
         ("ภาษีเพิ่มเฉพาะส่วนที่ยังไม่รวมภาษี", budget["vat_thb"]),
@@ -1034,7 +1036,8 @@ def _budget_rows(workbook: Any, budget: dict[str, Any], *, structure: bool = Fal
             ("งบเพิ่มงานโครงสร้าง • PROVISIONAL (บาท)", sum_thb((measured, formwork))),
             ("ตามปริมาณ ปร.4 ที่ขาดราคาโครงการ", measured),
             ("แบบหล่อรายชิ้นเพิ่มเติม นอกยอด ปร.4", formwork),
-            ("งบทั้งหลังรวมภาษี รวมส่วนนี้แล้ว (บาท)", budget["budget_total_thb"]),
+            ("รวมเฉพาะส่วนที่มีอัตรา • INCOMPLETE" if incomplete else "งบทั้งหลังรวมภาษี รวมส่วนนี้แล้ว (บาท)",
+             budget["budget_total_thb"]),
         )
     for pos, (title, value) in enumerate(top, 1):
         sheet.merge_cells(start_row=pos, end_row=pos, start_column=1, end_column=3)
@@ -1174,6 +1177,7 @@ def attach_estimate_review(
     budget = review.get("boq_budget")
     provisional = {r["ref"]: r for r in budget["items"]} if budget else {}
     covered = {r["ref"]: r for r in budget["covered"]} if budget else {}
+    missing_rates = set(budget["unmatched"]) if budget else set()
     for title, rows, headers, widths in [
         ("ขอบเขตงาน", [*review["pending"], *review["scope"]],
          ("ลำดับ", "สถานะ", "รายการ", "ปริมาณ", "หน่วย", scope_note), (8, 20, 43, 14, 11, 66)),
@@ -1196,7 +1200,10 @@ def attach_estimate_review(
             status = states.get(entry["status"], "รอตรวจที่มา")
             tail = ([entry["rate"], entry["unit_label"], entry["region_label"], entry["date"], entry["supplier"]]
                     if "rate" in entry else [entry["quantity"], entry["unit_label"], entry["reason"]])
-            if "rate" not in entry and entry["ref"] in provisional:
+            if "rate" not in entry and entry["ref"] in missing_rates:
+                status = "รออัตราอ้างอิง"
+                tail[-1] = f"ยังไม่รวมในงบ · {entry['ref']} · {entry['reason']}"
+            elif "rate" not in entry and entry["ref"] in provisional:
                 priced = provisional[entry["ref"]]
                 status = "งบเบื้องต้น"
                 tail = [priced["quantity"], UNITS.get(priced["unit"], priced["unit"]),

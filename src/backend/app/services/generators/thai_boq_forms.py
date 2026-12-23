@@ -273,10 +273,19 @@ def add_thai_boq_forms(
     book.active = detail
     # The project columns stay editable. K and L reproduce the immutable Run budget.
     quotes: dict[str, dict[str, Any]] = {}
+    missing: set[str] = set()
     if budget is not None:
+        # estimate_review has already replayed the frozen rates against this Run.
+        # Unmatched rates leave blank cells. They never authorize a price.
+        gaps = budget.get("unmatched", [])
         if (budget.get("run") != str(header["run_id"]) or budget.get("payable") is not False
-                or budget.get("status") != "PROVISIONAL"):
+                or not isinstance(gaps, list) or any(not isinstance(k, str) or not k.strip() for k in gaps)
+                or len(gaps) != len(set(gaps))
+                or budget.get("status") != ("INCOMPLETE" if gaps else "PROVISIONAL")):
             raise ValueError("Invalid provisional BOQ source")
+        missing = set(gaps)
+        if missing.intersection(row["ref"] for row in [*budget["items"], *budget.get("covered", [])]):
+            raise ValueError("Invalid provisional BOQ source: unresolved rate already counted")
         for quote in budget["items"]:
             if quote["group"] != "measured":
                 continue
@@ -298,6 +307,10 @@ def add_thai_boq_forms(
         _text(detail, 7, 13, "quantity_evidence_id")
         detail.column_dimensions["M"].hidden = True
     _header(summary, title, header, 5)
+    if missing:
+        for sheet in (detail, summary):
+            _text(sheet, 5, 1, f"PRELIMINARY · INCOMPLETE · ทั้งโครงการขาดอัตรา {len(missing)} แถว · รวมเฉพาะส่วนที่มีราคา")
+            sheet.row_dimensions[5].height = 36
     for cell, label in enumerate((
         "ลำดับ (No.)", "รายการงานก่อสร้าง (Item Description)", "จำนวน (Quantity)", "หน่วย (Unit)",
         "ค่าวัสดุ/หน่วย (Material Unit Price)", "รวมค่าวัสดุ (Material Amount)",
@@ -370,6 +383,10 @@ def add_thai_boq_forms(
                     price_cell.number_format = MONEY
                     price_cell.fill = PatternFill("solid", fgColor="EAF4F2")
                 detail.cell(row, 13, ref).data_type = "s"
+            elif ref in missing:
+                if not pending:
+                    raise ValueError(f"Unresolved BOQ rate on a priced row {ref}")
+                remark += " · รออัตราอ้างอิง ยังไม่รวมในงบ ห้ามแทนด้วยศูนย์"
             elif pending and item.get("finding") and not central:
                 remark = f"{remark} · {pending_reason(item)}"
             elif central:
@@ -470,6 +487,9 @@ def add_thai_boq_forms(
     if whole_house:
         house = book.create_sheet(HOUSE)
         _header(house, "สรุปเฉพาะรายการที่มีราคาทุกหมวด", header, 5)
+        if missing:
+            _text(house, 5, 1, f"PRELIMINARY · INCOMPLETE · ขาดอัตรา {len(missing)} แถว · ดูชีตขอบเขตงาน")
+            house.row_dimensions[5].height = 36
         other: dict[str, list[tuple[float, float, float]]] = defaultdict(list)
         for item in all_items:
             discipline = item.get("discipline")
