@@ -15,6 +15,7 @@ from shapely.geometry import LineString, Point, Polygon, box
 from shapely.ops import polygonize, unary_union
 
 from app.services.calculators.civil_v2.cz_purlin_dsm import PURLIN_CATALOG
+from app.services.calculators.roof_joint_sections import roof_sections
 from app.services.opening_register import classify_openings, opening_marks, opening_schedule_type
 
 Row = dict[str, Any]
@@ -398,6 +399,7 @@ def roof_joints(roof_planes: list[Row]) -> list[Row]:
     joints = []
     for (name_a, sides_a), (name_b, sides_b) in combinations(sorted(edges.items()), 2):
         steps, length, gaps = [], 0.0, []
+        spots = []
         for line_a, ends_a in sides_a:
             for line_b, ends_b in sides_b:
                 shared = line_a.intersection(line_b.buffer(JOINT_MM, cap_style="flat"))
@@ -407,13 +409,15 @@ def roof_joints(roof_planes: list[Row]) -> list[Row]:
                 for spot in (Point(shared.coords[0]), Point(shared.coords[-1])):
                     gaps.append(line_b.distance(spot))
                     steps.append(level(line_a, ends_a, spot) - level(line_b, ends_b, spot))
+                    spots.append([round(spot.x, 1), round(spot.y, 1)])
         if not steps:
             continue
         swap = sum(steps) < 0
-        steps = sorted(-s if swap else s for s in steps)
+        ends = sorted((-s if swap else s, spot) for s, spot in zip(steps, spots, strict=True))
         joints.append({"upper": name_b if swap else name_a, "lower": name_a if swap else name_b,
                        "length_m": round(length / 1000, 3), "gap_mm": round(max(gaps), 1),
-                       "step_mm": [round(steps[0], 1), round(steps[-1], 1)]})
+                       "step_mm": [round(ends[0][0], 1), round(ends[-1][0], 1)],
+                       "low_end_mm": ends[0][1], "high_end_mm": ends[-1][1]})
     return joints
 
 
@@ -436,6 +440,8 @@ def roof_supports(spec: Row) -> Row | None:
             planes.append(plane_supports(plane, design, ties, columns))
     if not planes:
         return None
-    return {"ties": ties, "columns": columns, "ring": _ring(ties, columns), "planes": planes,
-            "joints": roof_joints(ancillary["roof_planes"]), "openings": openings_under_ring(geometry, ties),
+    joints = roof_joints(ancillary["roof_planes"])
+    return {"ties": ties, "columns": columns, "ring": _ring(ties, columns), "planes": planes, "joints": joints,
+            "sections": roof_sections(geometry, planes, ties, joints, 1000 * TIE_WIDTH_M),
+            "openings": openings_under_ring(geometry, ties),
             "grids": ancillary.get("structural_grids_v2") or []}

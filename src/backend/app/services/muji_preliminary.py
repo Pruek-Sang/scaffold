@@ -319,6 +319,7 @@ def with_draft_gutters(
     )
     from app.services.calculators.roof_draft_drainage import (
         RULE as DRAINAGE_RULE,
+        declared_lip,
         eave_end_declaration,
         has_receiver_ratings,
         with_receiver_ratings,
@@ -388,6 +389,7 @@ def with_draft_gutters(
                 (other.x, other.y),
                 source_columns(snapshot),
                 rain["draft_diameter_mm"],
+                lip_mm=declared_lip(roof, supplied.get(roof["id"])),
             )
             if roof["id"] in supplied:
                 declarations[roof["id"]] = with_receiver_ratings(

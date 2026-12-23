@@ -2033,6 +2033,60 @@ async def check_run_outputs(client, headers, config, session, project, run, case
 
         check("A7-ROOF-SUPPORTS", roof_supports_match)
 
+        def roof_joints_match():
+            """Each roof has its joint cuts, and no eave gutter can spill back under the sheet."""
+            from app.services.calculators.roof_joint_sections import SHEET_MM
+            from app.services.calculators.roof_support_register import roof_supports
+
+            roof = roof_supports(run["input_snapshot"])
+            shown = metadata["A7"]["source_data_contract"]["roof_supports"]
+            details = [(s["page"], d) for s in shown["sheets"] if s["kind"] == "joints" for d in s["details"]]
+            assert [d["number"] for _, d in details] == [s["number"] for s in roof["sections"]]
+            kinds = Counter(s["kind"] for s in roof["sections"])
+            if case.startswith("hip"):
+                assert kinds == {"eave": 1, "ridge": 1, "hip": 1, "valley": 1}, (case, kinds)
+            elif case.startswith("muji"):
+                assert kinds == {"eave": 2, "ridge": 1, "step": 1}, (case, kinds)
+            with _pdf(files["A7"]) as doc:
+                for (page, detail), section in zip(details, roof["sections"], strict=True):
+                    text = " ".join(doc[page - 1].get_text().split())
+                    assert f"DETAIL {detail['number']} " in text and not detail["unlabelled"], (case, detail)
+                    if section["kind"] == "eave":
+                        assert section["gutter"]["lip_below_sheet_mm"] >= SHEET_MM - .1, (case, section["gutter"])
+            return f"{len(details)} joint details {dict(kinds)}"
+
+        check("A7-ROOF-JOINTS", roof_joints_match)
+
+    def ceiling_zones_match():
+        """E3 zones hold every room, lamp and billed ceiling once."""
+        report = metadata["E3"]["ceiling_zones"]
+        zones = [z for page in report["pages"] for z in page["zones"]]
+        rooms = {str(r["id"]) for r in geometry["rooms"]}
+        assert {z["id"] for z in zones} >= rooms and len({z["id"] for z in zones}) == len(zones)
+        assert not [z for z in zones if z["kind"] == "missing"]
+        assert not any(page["unlabelled"] for page in report["pages"])
+        lights = [d for d in calculations["electrical"]["coordination_devices"] if d["type"] == "light"]
+        assert Counter(k for z in zones for k in z["lamp_ids"]) == Counter(d["id"] for d in lights)
+        located = {k: z["id"] for z in zones for k in z["lamp_ids"]}
+        assert all(located[d["id"]] == str(d["room_id"]) for d in lights if d.get("room_id"))
+        finishes = {str(f["room_id"]): f for f in run["input_snapshot"]["architecture"]["ceiling_finishes"]}
+        billed = {i["quantity_evidence_id"]: float(i["quantity"]) for i in calculations["boq"]["items"]
+                  if i.get("kind") == "ceiling_finish"}
+        boards = {z["id"]: z for z in zones if z["kind"] not in {"slab", "sky", "void", "eave"}}
+        assert boards.keys() == finishes.keys()
+        for key, zone in boards.items():
+            assert zone["height_mm"] == pytest.approx(finishes[key]["height_above_floor_mm"])
+            assert zone["bill_m2"] == pytest.approx(billed[f"boq.ceiling.{finishes[key]['finish_id']}"], abs=.0006)
+            assert 0 < zone["clear_m2"] < zone["bill_m2"]
+        with _pdf(files["E3"]) as doc:
+            for page in report["pages"]:
+                assert "CEILING FLOOR" in doc[page["page"] - 1].get_text()
+            assert max(page["page"] for page in report["pages"]) == len(doc) - 1  # The register is still last.
+        return f"{len(boards)} ceilings, {len(lights)} lamps, {sum(z['bill_m2'] for z in boards.values()):.2f} m2 billed"
+
+    if case.startswith(("hip", "muji")):
+        check("E3-CEILING-ZONES", ceiling_zones_match)
+
     if issued is None:
         session.expire_all()
         issued = await _load_export_map(session, UUID(run_id), codes={"SLD", "LOAD-SCHEDULE", "PIPE-LAYOUT"})

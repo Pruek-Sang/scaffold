@@ -1069,7 +1069,7 @@ def without_verified_draft_design(snapshot: dict[str, Any]) -> dict[str, Any]:
         if roof["id"] in basis["roof_plane_ids"]:
             roof["properties"].pop(PROPERTY, None)
             roof["properties"].pop("structure_layout", None)
-    from app.services.calculators.roof_draft_drainage import eave_end_declaration, with_receiver_ratings
+    from app.services.calculators.roof_draft_drainage import declared_lip, eave_end_declaration, with_receiver_ratings
     from app.services.calculators.roof_drainage_draft import KEY as DRAINAGE_KEY
 
     centres = {r["id"]: Polygon([p[:2] for p in r["properties"]["solved_geometry"]["boundary_mm"]]).centroid
@@ -1078,8 +1078,10 @@ def without_verified_draft_design(snapshot: dict[str, Any]) -> dict[str, Any]:
         raise ValueError("Incomplete draft roof drainage inventory")
     for roof in roofs:
         other, = (c for key, c in centres.items() if key != roof["id"])
-        rebuilt = eave_end_declaration(roof, (other.x, other.y), source_columns(source), 100)
-        with_receiver_ratings(rebuilt, source[DRAINAGE_KEY][roof["id"]])
+        frozen = source[DRAINAGE_KEY][roof["id"]]
+        rebuilt = eave_end_declaration(
+            roof, (other.x, other.y), source_columns(source), 100, lip_mm=declared_lip(roof, frozen))
+        with_receiver_ratings(rebuilt, frozen)
     if with_draft_design(source, basis["roof_plane_ids"]) != snapshot:
         raise ValueError("The frozen roof draft design differs from its source")
     return source

@@ -15,7 +15,10 @@ from app.services.calculators.roof_draft_design import BASIS, DraftRoofError
 RULE = "muji_eave_end_v2"
 GUTTER_WIDTH = 130.0
 GUTTER_OFFSET = GUTTER_WIDTH / 2
-LIP_ABOVE_EAVE = 60.0
+# The outer lip stays under the sheet, so water in a blocked gutter spills outwards and not under the roof.
+LIP_ABOVE_EAVE = -25.0
+# Runs frozen before 24 Dec 2026 hold the lip 60 mm above the eave. They still open with their own levels.
+FORMER_LIPS = (60.0,)
 INVERT_BELOW_LIP = 80.0
 FLOW_DEPTH = 50.0
 GUTTER_FALL = 1 / 250
@@ -126,7 +129,7 @@ def hip_span(solved: dict[str, Any], face: dict[str, Any]) -> tuple[list[float],
             [b[i] - direction[i] * last for i in (0, 1)] + [b[2]], low_first)
 
 
-def hip_declaration(roof: dict[str, Any]) -> dict[str, Any]:
+def hip_declaration(roof: dict[str, Any], lip_mm: float = LIP_ABOVE_EAVE) -> dict[str, Any]:
     """Route the leaders outside the occupied L and away from the open terrace."""
     from shapely.geometry import LineString, Polygon
 
@@ -134,7 +137,7 @@ def hip_declaration(roof: dict[str, Any]) -> dict[str, Any]:
     footprint = Polygon(solved["inputs"]["footprint_mm"])
     if not footprint.is_valid or len(solved["eaves"]) != 6:
         raise DraftRoofError("Invalid support polygon or eave count")
-    declaration = eave_end_declaration(roof, (0., 0.), [], 100., hip=True)
+    declaration = eave_end_declaration(roof, (0., 0.), [], 100., hip=True, lip_mm=lip_mm)
     net = declaration["hydraulics"]["conveyance"]
     paths = [LineString([p[:2] for p in run["points_mm"]]) for run in net["run_paths"]
              if run["id"].endswith("-B")]
@@ -162,6 +165,16 @@ def with_hip_gutters(snapshot: dict[str, Any]) -> dict[str, Any]:
     result = freeze_eave_drainage(snapshot, {roof["id"]: hip_declaration(roof)})
     result["hip_drainage_rule"] = HIP_RULE
     return result
+
+
+def declared_lip(roof: dict[str, Any], declaration: Any) -> float:
+    """Gutter lip above the eave line of a frozen declaration. Unknown levels return the present rule and fail its replay."""
+    try:
+        high = max(z for row in declaration["hydraulics"]["conveyance"]["gutter_grades"] for z in row["endpoint_z_mm"])
+        lip = high + INVERT_BELOW_LIP - roof["properties"]["solved_geometry"]["eave_elevation_mm"]
+    except (KeyError, TypeError, ValueError):
+        return LIP_ABOVE_EAVE
+    return next((former for former in FORMER_LIPS if abs(lip - former) < 0.01), LIP_ABOVE_EAVE)
 
 
 def has_receiver_ratings(declaration: dict[str, Any]) -> bool:
@@ -203,7 +216,7 @@ def with_receiver_ratings(expected: dict[str, Any], supplied: dict[str, Any]) ->
 
 def eave_end_declaration(
     roof: dict[str, Any], away_from: tuple[float, float], columns: list[dict[str, Any]], diameter_mm: float,
-    *, hip: bool = False,
+    *, hip: bool = False, lip_mm: float = LIP_ABOVE_EAVE,
 ) -> dict[str, Any]:
     """Select one outlet at the free end of every gutter and route it to a pit clear of the footing."""
     solved, trim = roof["properties"]["solved_geometry"], roof["properties"]["edge_trim"]
@@ -232,7 +245,7 @@ def eave_end_declaration(
         outlet = [round(near[0] + fx * GUTTER_OFFSET, 3), round(near[1] + fy * GUTTER_OFFSET, 3)]
         outlets[identity] = [outlet, diameter_mm, GUTTER_OFFSET]
         length = math.dist(near, far)
-        high = round(start[2] + LIP_ABOVE_EAVE - INVERT_BELOW_LIP, 3)
+        high = round(start[2] + lip_mm - INVERT_BELOW_LIP, 3)
         low = round(high - length * GUTTER_FALL - 0.1, 3)
         gid, oid = f"G-{identity}", f"DP-{identity}"
         drop, shoe, pit = f"RW-{identity}-A", f"RW-{identity}-B", f"RAIN-PIT-{roof['plane_label']}-{identity}"

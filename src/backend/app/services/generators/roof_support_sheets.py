@@ -30,6 +30,7 @@ from app.services.generators.pdf_design_system import (
 )
 from app.services.generators.pdf_fonts import get_pdf_font_name
 from app.services.generators.roof_frame_views import draw_frame_views
+from app.services.generators.roof_joint_sheets import SCALE as JOINT_SCALE, draw_joint_page, joint_pages
 
 Row = dict[str, Any]
 Size = tuple[float, float]
@@ -262,6 +263,9 @@ def draw_roof_support_sheets(c: pdf_canvas.Canvas, size: Size, audit_tag: str, d
         _draw_plan(c, size, roof, None, "ties", ("ผังคานรัดหัวเสารับหลังคา", "ROOF RING BEAM PLAN"), chrome)
     zone, panel, typo = chrome("views", ("มุมมองโครงหลังคาสองทิศ", "ROOF FRAME FROM TWO SIDES"), "NTS", True)
     sheets[-1].update(draw_frame_views(c, zone, panel, typo, roof, ROLES, _font()))
+    for sections in joint_pages(roof["sections"]):
+        zone, _, typo = chrome("joints", ("แบบขยายรอยต่อหลังคาและทางน้ำ", "ROOF JOINT DETAILS"), f"1:{JOINT_SCALE}")
+        sheets[-1]["details"] = draw_joint_page(c, zone, _body(size)[0], typo, sections, ROLES, (_font(), _font(True)))
     table("open", ("จุดรับหลังคาที่ต้องแก้หรือรอวิศวกร", "ROOF BEARINGS TO RESOLVE"), OPEN_HEADERS, OPEN_RATIOS, open_rows(roof))
     return {
         "sheets": sheets,

@@ -182,7 +182,8 @@ def test_joint_between_two_roofs_reports_the_step_along_the_shared_edge() -> Non
         corner[2] = 6400  # The verge rises 0.5 m for each metre of y.
     low = _roof("R2-CARPORT", 0, 3000, 1000, 5000, (3300, 3500))
     joint, = roof_joints([low, main])
-    assert joint == {"upper": "R1", "lower": "R2-CARPORT", "length_m": 4.0, "gap_mm": 0.0, "step_mm": [400.0, 2400.0]}
+    assert joint == {"upper": "R1", "lower": "R2-CARPORT", "length_m": 4.0, "gap_mm": 0.0, "step_mm": [400.0, 2400.0],
+                     "low_end_mm": [3000.0, 1000.0], "high_end_mm": [3000.0, 5000.0]}
     raised = _roof("R2-CARPORT", 0, 3000, 1000, 5000, (4200, 4400))
     assert roof_joints([raised, main])[0]["step_mm"] == [-500.0, 1500.0]
     assert roof_joints([_roof("R2-CARPORT", 0, 2500, 1000, 5000, (3300, 3500)), main]) == []
