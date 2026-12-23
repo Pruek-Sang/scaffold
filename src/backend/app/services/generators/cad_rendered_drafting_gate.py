@@ -302,7 +302,12 @@ def _pixel_metrics(content: bytes) -> dict[str, float | int]:
 
 def _entity_bounds(entity: Any) -> tuple[float, float, float, float] | None:
     try:
-        extents = bbox.extents([entity], fast=False)
+        # ezdxf includes even unplotted ATTRIB text in an INSERT bounding box.
+        if entity.dxftype() == "INSERT" and {"SANITARY_FIXTURE", "DEVICE"}.intersection(_xdata_values(entity)):
+            visible = [a for a in entity.attribs if not a.is_invisible]
+            extents = bbox.extents([*entity.virtual_entities(), *visible], fast=False)
+        else:
+            extents = bbox.extents([entity], fast=False)
     except (ezdxf.DXFError, AttributeError, TypeError, ValueError):
         return None
     if not extents.has_data:
@@ -729,7 +734,7 @@ def _paper_north_annotation_collisions(layout: Any) -> tuple[int, tuple[str, ...
                  if entity.dxftype() == "DIMENSION" else
                  list(entity.attribs) if entity.dxftype() == "INSERT" else [])
         for text in texts:
-            if text.dxf.get("invisible", 0):
+            if text.dxf.get("invisible", 0) or (isinstance(text, Attrib) and text.is_invisible):
                 continue
             projected = text.copy()
             projected.transform(matrix)
@@ -1225,6 +1230,8 @@ def _leader_text_clearance_errors(
                      if entity.dxftype() == "DIMENSION" else
                      list(entity.attribs) if entity.dxftype() == "INSERT" else [])
             for part in parts:
+                if isinstance(part, Attrib) and part.is_invisible:
+                    continue
                 bounds = _entity_bounds(part)
                 if bounds is None or part.dxf.get("invisible", 0) or not _entity_text(part).strip():
                     continue

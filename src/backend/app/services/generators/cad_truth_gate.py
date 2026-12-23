@@ -2104,20 +2104,71 @@ def _verify_connected_wet_openings(
                       "zone_applicability": "actual source threshold midpoint, not renderer availability"})
 
 
+def _sanitary_parts(document: Any, failures: list[str] | None = None) -> list[Any]:
+    """Read world contours for existing plan, crop and leader checks without exploding the file."""
+    from app.services.generators.sanitary_fixture_presentation import FIXTURE_ATTRS
+
+    result: list[Any] = []
+    for ref in document.modelspace():
+        if ref.dxftype() in {"TEXT", "MTEXT"} or "SANITARY_FIXTURE" not in _xdata_markers(ref):
+            continue
+        if ref.dxftype() != "INSERT":
+            result.append(ref)
+            continue
+        data = _xdata_mapping(ref)
+        sheet = data.get("cad_sheet_id", "")
+        label = f"{sheet}/{data.get('fixture_id', '?')}"
+        block = ref.block()
+        if block is None:
+            if failures is not None:
+                failures.append(f"{label}: missing fixture definition")
+            continue
+        if failures is not None:
+            defs = list(block.attdefs())
+            attrs = {a.dxf.tag: a.dxf.text for a in ref.attribs}
+            expected = {tag: data.get(field, "") for tag, field in FIXTURE_ATTRS.items()}
+            if (len(defs) != len(expected) or {d.dxf.tag for d in defs} != set(expected)
+                    or any(d.is_const for d in defs) or len(ref.attribs) != len(expected)
+                    or attrs != expected):
+                failures.append(f"{label}: fixture attributes differ from source")
+            if (ref.mcount != 1 or tuple(ref.dxf.extrusion) != (0, 0, 1)
+                    or any(not math.isclose(float(ref.dxf.get(axis, 1)), 1.0)
+                           for axis in ("xscale", "yscale", "zscale"))):
+                failures.append(f"{label}: unexpected fixture transform")
+            issue = _sanitary_part_plot_failure(document, ref, sheet)
+            if issue:
+                failures.append(f"{label}: {issue}")
+        tags = list(ref.get_xdata(APPID_SCAFFOLD))
+        parts = list(ref.virtual_entities())
+        if failures is not None and (not parts or len(parts) != len(block) - len(list(block.attdefs()))):
+            failures.append(f"{label}: incomplete fixture definition")
+        for part in parts:
+            local = _xdata_mapping(part)
+            if failures is not None:
+                if "fixture_id" in local or "source_id" in local:
+                    failures.append(f"{label}: shared symbol contains instance IDs")
+                if part.dxftype() == "CIRCLE" and part.dxf.center.distance(ref.dxf.insert) > 0.01:
+                    failures.append(f"{label}: displaced fixture insertion point")
+            if part.dxf.layer == "0":
+                part.dxf.layer = ref.dxf.layer
+            role = [(1000, "contour_role=" + local["contour_role"])] if "contour_role" in local else []
+            part.set_xdata(APPID_SCAFFOLD, [*tags, *role])
+            result.append(part)
+    return result
+
+
 def _verify_sanitary_contours(*, document: Any, file_name: str, fixtures: list[Mapping[str, Any]],
                               building_rotation_deg: float, checks: list[dict[str, Any]],
                               errors: list[str]) -> None:
     """Inspect native contours independently of recipe names/declared roles."""
     source = {str(row.get("fixture_id")): row for row in fixtures}
     groups: dict[tuple[str, str], list[Any]] = {}
-    for entity in document.modelspace():
+    failed: list[str] = []
+    for entity in _sanitary_parts(document, failed):
         data = _xdata_mapping(entity)
-        if "SANITARY_FIXTURE" not in _xdata_markers(entity) or entity.dxftype() in {"TEXT", "MTEXT"}:
-            continue
         fixture_id, sheet_id = data.get("fixture_id"), data.get("cad_sheet_id")
         if fixture_id and sheet_id:
             groups.setdefault((sheet_id, fixture_id), []).append(entity)
-    failed: list[str] = []
     for (sheet_id, fixture_id), entities in groups.items():
         def verify_plotted(entity: Any, part: str, sheet: str = sheet_id,
                            identifier: str = fixture_id) -> None:
@@ -2383,8 +2434,9 @@ def _verify_fixture_coordinates(
                 )
             )
     actual: dict[tuple[str, str], list[tuple[float, float]]] = {}
-    for entity in document.modelspace().query("CIRCLE"):
-        if "SANITARY_FIXTURE" not in _xdata_markers(entity):
+    parts = _sanitary_parts(document)
+    for entity in parts:
+        if entity.dxftype() != "CIRCLE":
             continue
         data = _xdata_mapping(entity)
         fixture_id = data.get("fixture_id")
@@ -2419,9 +2471,7 @@ def _verify_fixture_coordinates(
 
     sheet_by_id = {str(sheet["sheet_id"]): sheet for sheet in plan_sheets}
     groups: dict[tuple[str, str], list[Any]] = {}
-    for entity in document.modelspace():
-        if "SANITARY_FIXTURE" not in _xdata_markers(entity) or entity.dxftype() in {"TEXT", "MTEXT"}:
-            continue
+    for entity in parts:
         data = _xdata_mapping(entity)
         key = data.get("cad_sheet_id", ""), data.get("fixture_id", "")
         if key[0] in sheet_by_id and key[1] in source_by_id:
@@ -5329,9 +5379,11 @@ def _verify_sanitary_leader_targets(*, document: Any, file_name: str,
                                     checks: list[dict[str, Any]], errors: list[str]) -> None:
     """Compare actual paper vertices with independently projected native anchors."""
     anchors: dict[tuple[str, str], Any] = {}
-    for circle in document.modelspace().query("CIRCLE"):
+    for circle in _sanitary_parts(document):
+        if circle.dxftype() != "CIRCLE":
+            continue
         data = _xdata_mapping(circle)
-        if "SANITARY_FIXTURE" in _xdata_markers(circle) and data.get("fixture_id"):
+        if data.get("fixture_id"):
             anchors[(data.get("cad_sheet_id", ""), data["fixture_id"])] = circle.dxf.center
     inspected, failures = 0, []
     for layout in document.layouts:

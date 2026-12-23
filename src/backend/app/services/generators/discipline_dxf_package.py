@@ -483,10 +483,31 @@ def _rcp_text_style(document: Any) -> str:
     return apply_cad_font_style(document, "SCAFFOLD-RCP-REGULAR")
 
 
+def _is_fixture_insert(entity: Any) -> bool:
+    return "SANITARY_FIXTURE" in _xdata_values(entity) if entity.dxftype() == "INSERT" else False
+
+
+def _is_item_insert(entity: Any) -> bool:
+    return entity.dxftype() == "INSERT" and bool({"SANITARY_FIXTURE", "DEVICE"}.intersection(_xdata_values(entity)))
+
+
+def _plotted_geometry(entities: Sequence[Any]) -> Iterator[Any]:
+    for entity in entities:
+        if _is_item_insert(entity):
+            # bbox.extents normally includes even invisible ATTRIB strings.
+            # Measure the transformed ink for crops, scales and label clearance,
+            # leaving the editable INSERT intact in Model Space.
+            yield from entity.virtual_entities()
+            yield from (attr for attr in entity.attribs
+                        if not attr.is_invisible and not attr.dxf.get("invisible", 0))
+        else:
+            yield entity
+
+
 def _entity_bounds(entities: Sequence[Any], *, fast: bool = True) -> tuple[float, float, float, float]:
     if not entities:
         return (0.0, 0.0, 10_000.0, 7_000.0)
-    extents = bbox.extents(entities, fast=fast)
+    extents = bbox.extents(_plotted_geometry(entities), fast=fast)
     if not extents.has_data:
         return (0.0, 0.0, 10_000.0, 7_000.0)
     return (
@@ -740,6 +761,10 @@ def _restore_xdata(
                 f"discipline={discipline}",
                 f"source_layer={source_layer}",
                 f"target_base_layer={target_base_layer}",
+                # Floor master, overview, zones and details describe the same
+                # item. A view is never an extra quantity for the BOQ.
+                *(("quantity_source=false", f"view_role={sheet.model_kind}")
+                  if _is_item_insert(source_entity) else ()),
                 f"sheet_source_status={sheet.source_status}",
                 f"coordinate_frame={coordinate_frame}",
                 f"wcs_rotation_deg={wcs_rotation_deg:g}",
@@ -756,6 +781,32 @@ def _restore_xdata(
     )
 
 
+def _import_item_definition(importer: Importer, name: str) -> None:
+    """Share one metric definition across all sheets without sharing instance data."""
+    source = importer.source.blocks[name]
+    existing = name in importer.target.blocks
+    # Without this registration finalize() renames a reused symbol per group.
+    # Importer copies ATTDEFs and geometry, but drops block units and XDATA.
+    target = importer.target.blocks[importer.import_block(name, rename=False)]
+    if not existing:
+        target.units = source.units
+    if (target.block is None or source.block is None or target.units != source.units
+            or target.block.dxf.base_point != source.block.dxf.base_point):
+        raise ValueError(f"Conflicting item block coordinates for {name}")
+    for original, copy in zip(source, target, strict=True):
+        if original.dxftype() != copy.dxftype():
+            raise ValueError(f"Incompatible item block geometry for {name}")
+        if original.dxftype() == "ATTDEF" and (
+            original.dxf.tag != copy.dxf.tag or original.dxf.flags != copy.dxf.flags
+        ):
+            raise ValueError(f"Incompatible item attribute definition for {name}")
+        if not existing and original.has_xdata(APPID_SCAFFOLD):
+            # Only the generic contour role and recipe belong in this block.
+            copy.set_xdata(APPID_SCAFFOLD, original.get_xdata(APPID_SCAFFOLD))
+        if existing and _xdata_values(original) != _xdata_values(copy):
+            raise ValueError(f"Conflicting item contour recipe for {name}")
+
+
 def _project_group(
     target_document: Any,
     target_modelspace: Any,
@@ -767,6 +818,8 @@ def _project_group(
 ) -> tuple[list[Any], set[str]]:
     importer = Importer(group.document, target_document)
     importer.import_tables("*")
+    for name in dict.fromkeys(entity.dxf.name for entity in group.entities if _is_item_insert(entity)):
+        _import_item_definition(importer, name)
     projected: list[Any] = []
     active_layers: set[str] = set()
     translation = Matrix44.translate(group.translation[0], group.translation[1], 0.0)
@@ -816,6 +869,13 @@ def _project_group(
             target_layer,
         )
         target_entity.dxf.layer = target_layer
+        if _is_item_insert(source_entity):
+            # Importer copies each INSERT's attached ATTRIBs. Leave layer 0
+            # inherited and remap explicit floor layers, including the SEQEND.
+            # INSERT.transform below moves its own attributes exactly once.
+            for part in target_entity.all_sub_entities():
+                if part.dxf.layer == source_layer:
+                    part.dxf.layer = target_layer
         is_roof_covering = (source_entity.dxftype() == "HATCH"
                             and "ROOF_MATERIAL" in _xdata_values(source_entity))
         if group.translation != (0.0, 0.0):
@@ -3671,8 +3731,11 @@ def _detach_sanitary_paper_callouts(
         and _xdata_value(entity, "source_layer") == "S-TEXT"
         and (key := _callout_key(entity)) is not None
     }
-    callouts: list[_PaperSanitaryCallout] = []
-    to_remove: list[Any] = []
+    # A moved or cropped INSERT owns its paper anchor even when the original
+    # floor leader is elsewhere. Retain the leader path for legacy linework.
+    callouts = list(_wet_room_fixture_paper_callouts([e for e in entities if _is_fixture_insert(e)]))
+    block_keys = {(callout.kind, callout.source_id) for callout in callouts}
+    to_remove = [label for key, label in labels.items() if key in block_keys]
     for leader in entities:
         if leader.dxftype() != "LWPOLYLINE":
             continue
@@ -3692,7 +3755,7 @@ def _detach_sanitary_paper_callouts(
         to_remove.append(leader)
         if label is not None:
             to_remove.append(label)
-        if key[0] == "route" and not include_route_callouts:
+        if key in block_keys or (key[0] == "route" and not include_route_callouts):
             continue
         anchor = (float(points[0][0]), float(points[0][1]))
         callouts.append(
@@ -3807,10 +3870,10 @@ def _detach_sanitary_room_callouts(
 def _wet_room_fixture_paper_callouts(
     entities: Sequence[Any],
 ) -> tuple[_PaperSanitaryCallout, ...]:
-    """Build wet-room fixture callouts from projected geometry, never copied text.
+    """Build fixture callouts from projected geometry, never copied text.
 
     A detail sheet may crop a source room while original S-TEXT labels and
-    leaders live in a whole-floor annotation lane.  Rebuilding the four
+    leaders live in a whole-floor annotation lane.  Rebuilding the
     fixture callouts from the P-FIXT entities keeps the plotted detail tied to
     its source geometry without importing off-sheet annotations.
     """
@@ -3820,14 +3883,21 @@ def _wet_room_fixture_paper_callouts(
         if not str(entity.dxf.get("layer", "")).startswith("P-FIXT"):
             continue
         fixture_id = _xdata_value(entity, "fixture_id")
-        bounds = _entity_bounds((entity,)) if fixture_id else None
-        if not fixture_id or bounds is None or fixture_id in by_fixture_id:
+        if not fixture_id or fixture_id in by_fixture_id:
             continue
+        if _is_fixture_insert(entity):
+            # The connection reference is the insertion point. The centre of
+            # rotated, asymmetric fixture ink can be elsewhere.
+            point = entity.ocs().to_wcs(entity.dxf.insert)
+            anchor = (float(point.x), float(point.y))
+        else:
+            bounds = _entity_bounds((entity,))
+            anchor = ((bounds[0] + bounds[2]) / 2.0, (bounds[1] + bounds[3]) / 2.0)
         by_fixture_id[fixture_id] = _PaperSanitaryCallout(
             kind="fixture",
             source_id=fixture_id,
             display_id=_xdata_value(entity, "display_id") or "",
-            anchor=((bounds[0] + bounds[2]) / 2.0, (bounds[1] + bounds[3]) / 2.0),
+            anchor=anchor,
             fixture_type=_xdata_value(entity, "fixture_type") or "fixture",
             route_type="",
             room_id=_xdata_value(entity, "room_id") or "",
@@ -3970,7 +4040,8 @@ def _paper_annotation_text(layout: Any) -> tuple[DXFGraphic, ...]:
                  [part for part in entity.virtual_entities() if part.dxftype() in {"TEXT", "MTEXT"}]
                  if entity.dxftype() == "DIMENSION" else
                  list(entity.attribs) if entity.dxftype() == "INSERT" else [])
-        texts.extend(part for part in parts if not part.dxf.get("invisible", 0))
+        texts.extend(part for part in parts if not part.dxf.get("invisible", 0)
+                     and not (part.dxftype() == "ATTRIB" and part.is_invisible))
     return tuple(texts)
 
 
@@ -4856,7 +4927,7 @@ def _fit_paper_north_to_plotted_text(
                 or str(entity.dxf.layer).casefold() in {str(n).casefold() for n in viewport.frozen_layers}):
             continue
         if (entity.dxftype() in {"CIRCLE", "INSERT"}
-                and set(_xdata_values(entity)) & {"DEVICE", "RCP_LIGHT", "RCP_SWITCH"}):
+                and set(_xdata_values(entity)) & {"DEVICE", "RCP_LIGHT", "RCP_SWITCH", "SANITARY_FIXTURE"}):
             projected_target = entity.copy()
             projected_target.transform(matrix)
             bounds = _entity_bounds((projected_target,))

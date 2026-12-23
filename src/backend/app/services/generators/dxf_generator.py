@@ -154,6 +154,7 @@ from app.services.generators.electrical_models import (
 from app.services.generators.electrical_panel_presentation import (
     build_panel_presentation,
 )
+from app.services.generators.dxf_instance_attributes import DEVICE_ATTRS, add_properties, spec_revision
 from app.services.generators.electrical_symbol_registry import (
     DXF_SYMBOL_UNIT_MM,
     SYMBOL_REGISTRY,
@@ -1593,6 +1594,9 @@ class ElectricalContributor:
             xdata = xdata_strings(
                 "DEVICE",
                 f"device_id={dev_id}",
+                f"device_tag={dev_label or ''}",
+                f"floor_number={floor_number}",
+                f"rev={spec_revision(audit_tag)}",
                 f"type={dev_type}",
                 f"circuit_id={circuit_id}",
                 f"circuit_no={circuit_no if circuit_no is not None else ''}",
@@ -1664,6 +1668,7 @@ class ElectricalContributor:
                 [*xdata, (1000, f"semantic_type={semantic_type}")],
             )
 
+            add_properties(symbol, DEVICE_ATTRS, xdata, DXF_SYMBOL_UNIT_MM, DXF_SYMBOL_UNIT_MM)
             label_text = dev_label or circuit_id or dev_type.upper()[:4]
             lbl = msp.add_text(label_text, dxfattribs={"layer": layer, "height": 100})
             lbl.set_placement(Vec2(dx + 100, dy + 100))
@@ -1779,9 +1784,23 @@ class SanitaryContributor:
         presentation = dict(getattr(fixture, "presentation", {}) or {})
         if not presentation:
             raise ValueError(f"Fixture {fixture_id} has no source-resolved footprint")
-        half_width = float(presentation["width_mm"]) / 2.0
+        angle = math.radians(rotation)
+        half_width = (abs(math.cos(angle)) * float(presentation["width_mm"])
+                      + abs(math.sin(angle)) * float(presentation["depth_mm"])) / 2.0
+        # Match freeze_layout's model reference. A reservation is not an
+        # approved installation, and a catalog ID alone is not a model name.
+        model = (presentation.get("connection_reference") or {}).get("model")
+        profile = str(presentation["profile_id"])
+        if model is None and profile.startswith("SCAFFOLD-SAN-RESERVATION/"):
+            model = profile.rsplit("/", 1)[1]
+        floor_number = getattr(fixture, "floor_number", None)
+        # The audit tag carries the exported spec revision before the Run ID.
+        revision = spec_revision(audit_tag)
         xdata = xdata_strings(
             "SANITARY_FIXTURE",
+            f"model={model or ''}",
+            f"floor_number={floor_number if floor_number is not None else ''}",
+            f"rev={revision}",
             f"fixture_id={fixture_id}",
             f"display_id={source_ref.get('display_id', '')}",
             f"persisted_fixture_id={persisted_fixture_id}",
@@ -1807,7 +1826,7 @@ class SanitaryContributor:
         )
         draw_fixture_contours(
             msp, fixture_type=fixture_type, presentation=presentation,
-            center=(x, y), rotation_deg=rotation, layer="S-FIXT", xdata=xdata,
+            center=(x, y), rotation_deg=rotation, layer="S-FIXT", xdata=xdata, as_block=True,
         )
 
         label_parts = [fixture_type.upper()]
