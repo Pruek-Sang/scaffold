@@ -149,6 +149,23 @@ def test_a_run_without_the_frozen_records_gets_no_new_sheet(monkeypatch):
     assert wet_room_views(old, model) == []
 
 
+def test_the_wet_area_is_compared_with_the_floor_drain_and_the_door(monkeypatch):
+    source, model = _source("hip-left", monkeypatch)
+    room = wet_room_views(source, model)[0]
+    shower = next(r for r in room["fixtures"] if r["kind"] == "shower")
+    drain = next(r for r in room["fixtures"] if r["kind"] == "floor_drain")
+    door = next(o for o in room["openings"] if o["kind"] == "door")
+    x0, y0, x1, y1 = shower["body_m"]
+    drain.update(x_m=(x0 + x1) / 2, y_m=(y0 + y1) / 2)
+    door["sweep_m"] = [(x1 + .1, y0), (x1 + .9, y0), (x1 + .9, y1)]
+    notes = " ".join(room_notes(room))
+    assert f"{drain['tag']} อยู่ในพื้นที่อาบน้ำ" in notes and "วงสวิงประตูทับ" not in notes
+    drain.update(x_m=x1 + .25)
+    door["sweep_m"] = [(x1 - .1, y0), (x1 + .9, y0), (x1 + .9, y1)]
+    notes = " ".join(room_notes(room))
+    assert f"{drain['tag']} อยู่นอกพื้นที่อาบน้ำ 250 มม." in notes and "วงสวิงประตูทับ" in notes
+
+
 def _with_ceiling(source, room_id):
     geometry = source.spec_json["architecture_geometry"]
     geometry["spec_id"] = "22222222-2222-4222-8222-222222222222"

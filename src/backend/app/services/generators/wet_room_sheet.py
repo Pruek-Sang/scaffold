@@ -533,6 +533,25 @@ def _tables(c: pdf_canvas.Canvas, room: dict[str, Any], typo: Any, x: float, top
     c.restoreState()
 
 
+def _wet_area_notes(room: dict[str, Any]) -> list[str]:
+    """Compare the shower zone with the floor drain and the door. No floor fall is known."""
+    from shapely.geometry import Point, Polygon, box
+
+    zones = [box(*r["body_m"]) for r in room["fixtures"] if r["kind"] == "shower"]
+    if not zones:
+        return []
+    notes = []
+    for row in room["fixtures"]:
+        if row["kind"] == "floor_drain":
+            gap = min(zone.distance(Point(row["x_m"], row["y_m"])) for zone in zones)
+            place = "อยู่ในพื้นที่อาบน้ำ" if gap <= JOIN_M else f"อยู่นอกพื้นที่อาบน้ำ {gap * MM_PER_M:.0f} มม."
+            notes.append(f"{row['tag']} {place} ทิศลาดพื้นต้องกำหนดเพิ่ม")
+    sweeps = [Polygon(o["sweep_m"]) for o in room["openings"] if o["sweep_m"]]
+    if any(zone.intersection(sweep).area > 1e-4 for zone in zones for sweep in sweeps):
+        notes.append("วงสวิงประตูทับพื้นที่อาบน้ำ ต้องทวนด้านเปิดหรือแนวกั้นน้ำ")
+    return notes
+
+
 def room_notes(room: dict[str, Any]) -> list[str]:
     """State the clearances that the layout measured and what the Run still lacks."""
     check = next((r["check"] for r in room["fixtures"] if r["kind"] == "water_closet"), {})
@@ -546,6 +565,7 @@ def room_notes(room: dict[str, Any]) -> list[str]:
         widths = check.get("dry_entry_widths_mm") or []
         shown = f"{min(widths):.0f}" if widths else "ไม่มี"
         notes.append(f"ทางเข้าส่วนแห้ง {shown} มม. เทียบเป้า {check['dry_entry_target_mm']:.0f} มม. ต้องตรวจส่วนเปียกและส่วนแห้ง")
+    notes += _wet_area_notes(room)
     notes += [
         f"ผิวผนังสำเร็จหนา {room['finish_m'] * MM_PER_M:.0f} มม. เป็นค่าสมมติ จุดต่อใช้วางแนวเท่านั้น ห้ามใช้เจาะ",
         "ท่อน้ำทิ้งเริ่มที่ผิวพื้น ยังไม่มีแบบที่ดักกลิ่น สะดืออ่าง และช่องเข้าซ่อม",

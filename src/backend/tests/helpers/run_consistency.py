@@ -703,7 +703,22 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             assert len(wet) == (3 if case.startswith("hip") else 2)
             ports = {(p["fixture_id"], p["system"]): p for p in register["fixture_ports"]}
             with _pdf(files["PIPE-LAYOUT"]) as plan:
-                printed = [" ".join(plan[i].get_text().split()) for i in range(-3 - 2 * len(wet), -3)]
+                levels = sorted(f["floor_number"] for f in geometry["floors"])
+                details = [" ".join(plan[i].get_text().split()) for i in range(-3 - len(levels), -3)]
+                last = -3 - len(levels)
+                printed = [" ".join(plan[i].get_text().split()) for i in range(last - 2 * len(wet), last)]
+            # The schedule, the details and the frozen layout list the same fixtures with the same levels.
+            schedule_book = load_workbook(io.BytesIO(files["FIXTURE-SCHEDULE"]), data_only=True)
+            tagged = json.loads(dict(schedule_book["metadata"].values)["fixture_ids_by_tag"])
+            assert tagged == {f["tag"]: f["fixture_id"] for f in fixtures}
+            for level, detail in zip(levels, details, strict=True):
+                assert "FIXTURE CONNECTION DETAILS" in detail and "ไม่พบ" not in detail
+                for fixture in (f for f in fixtures if f["floor_number"] == level):
+                    assert fixture["tag"] in detail
+                    assert fixture["kind"] == "floor_drain" or (fixture["model"] or "") in detail
+                    for system in ("supply_cold", "drainage"):
+                        if port := ports.get((fixture["fixture_id"], system)):
+                            assert f"{port['x_m']:.3f} {port['y_m']:.3f} {port['z_m']:+.3f}" in detail, fixture["tag"]
             for index, room_id in enumerate(wet):
                 room_plan, room_walls = printed[2 * index: 2 * index + 2]
                 assert "BATHROOM PLAN AND CONNECTIONS" in room_plan and "BATHROOM WALL ELEVATIONS" in room_walls

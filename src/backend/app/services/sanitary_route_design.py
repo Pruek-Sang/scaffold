@@ -533,6 +533,7 @@ def declared_ports(model: SanitaryRouteModel, scene: dict[str, Any]) -> list[dic
     floor because the Run holds no trap or outlet drawing. These are drafting points, not coring points.
     """
     levels = {s["floor_number"]: float(s["elevation_m"]) for s in scene["storeys"]}
+    slabs = {s["floor_number"]: s.get("slab_thickness_m") for s in scene["storeys"]}
     rows = []
     for fixture in sorted(model.fixtures, key=lambda f: f.fixture_id):
         ports = fixture.source_ref.get("layout_ports") or {}
@@ -546,6 +547,7 @@ def declared_ports(model: SanitaryRouteModel, scene: dict[str, Any]) -> list[dic
                 "floor_number": fixture.floor_number, "x_m": float(ports[key][0]), "y_m": float(ports[key][1]),
                 "z_m": round(levels[fixture.floor_number] + height, 6), "above_floor_mm": round(height * 1000, 3),
                 "level_basis": "PRODUCT" if product else "ASSUMED",
+                "slab_mm": round(float(slabs[fixture.floor_number] or 0) * 1000, 3) or None,
             })
     return rows
 
