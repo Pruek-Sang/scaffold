@@ -24,6 +24,7 @@ export interface DocumentViewModel extends DocumentDefinition {
 }
 
 export const MIN_DOWNLOADABLE_EXPORT_BYTES = 100;
+const DOWNLOAD_OBJECT_URL_REVOKE_DELAY_MS = 60_000;
 
 export const DOCUMENTS: DocumentDefinition[] = [
   {
@@ -347,9 +348,16 @@ export function downloadBlob(blob: Blob, filename: string): void {
   anchor.download = filename;
   anchor.rel = "noopener";
   document.body.append(anchor);
-  anchor.click();
-  anchor.remove();
-  URL.revokeObjectURL(url);
+  try {
+    anchor.click();
+  } finally {
+    anchor.remove();
+    // A browser may resolve the blob after the click handler returns.
+    window.setTimeout(
+      () => URL.revokeObjectURL(url),
+      DOWNLOAD_OBJECT_URL_REVOKE_DELAY_MS,
+    );
+  }
 }
 
 export function hasDownloadableExport(exportRow: ExportRead | null): boolean {

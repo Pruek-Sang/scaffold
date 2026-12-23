@@ -12,7 +12,7 @@ import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as api from "../services/scaffoldApi";
-import { DOCUMENTS } from "./documentsCatalog";
+import { DOCUMENTS, downloadBlob } from "./documentsCatalog";
 import { DocumentsPage } from "./DocumentsPage";
 
 function createWrapper() {
@@ -71,10 +71,29 @@ describe("DocumentsPage", () => {
 
   afterEach(() => {
     cleanup();
+    vi.useRealTimers();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
     createObjectUrlMock.mockClear();
     revokeObjectUrlMock.mockClear();
+  });
+
+  it("allows the browser to start the download before revoking its URL", () => {
+    vi.useFakeTimers();
+    const click = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(() => undefined);
+
+    downloadBlob(
+      new Blob(["%PDF-test"], { type: "application/pdf" }),
+      "OWNER-SUMMARY.pdf",
+    );
+
+    expect(click).toHaveBeenCalledTimes(1);
+    expect(revokeObjectUrlMock).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(60_000);
+    expect(revokeObjectUrlMock).toHaveBeenCalledTimes(1);
+    expect(revokeObjectUrlMock).toHaveBeenCalledWith("blob:scaffold-preview");
   });
 
   it("keeps Generate all aligned with the backend canonical document set", () => {
