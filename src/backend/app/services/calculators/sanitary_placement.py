@@ -7,7 +7,10 @@ from typing import Any
 
 from ortools.sat.python import cp_model
 from shapely.affinity import rotate
-from shapely.geometry import Polygon, box
+from shapely.geometry import LineString, Polygon, box
+from app.services.calculators.sanitary_wall_layout import (
+    RULE as WALL_LAYOUT_RULE, draft_body, draft_ports, kitchen_counters, layout_room,
+)
 from app.services.sanitary_fixture_profile import PROFILE_ID, PRELIMINARY_ENVELOPES, resolve_fixture_presentation
 
 
@@ -32,7 +35,8 @@ def _number(row: dict[str, Any], key: str) -> float:
     return float(value)
 
 
-def _door_sectors(source: dict[str, Any]) -> dict[str, list[Polygon]]:
+def _door_sectors(source: dict[str, Any]) -> tuple[dict[str, list[Polygon]], dict[str, list[LineString]]]:
+    thresholds: dict[str, list[LineString]] = {}
     walls = {str(wall["id"]): wall for wall in source["walls"]}
     by_floor: dict[str, list[Polygon]] = {}
     for opening in source["openings"]:
@@ -64,7 +68,104 @@ def _door_sectors(source: dict[str, Any]) -> dict[str, list[Polygon]]:
         # a tiny collision with the actual circular sweep.
         sector = Polygon(points).buffer(width*(1-math.cos(abs(turn)/(2*count)))+1e-9)
         by_floor.setdefault(str(wall["floor_id"]), []).append(sector)
+        thresholds.setdefault(str(wall["floor_id"]), []).append(LineString([first, second]))
+    return by_floor, thresholds
+
+
+def _door_strips(source: dict[str, Any], depth_m: float) -> dict[str, list[Polygon]]:
+    """Clear floor on both sides of each door, measured from the wall face."""
+    walls = {str(wall["id"]): wall for wall in source["walls"]}
+    by_floor: dict[str, list[Polygon]] = {}
+    for door in (row for row in source["openings"] if row["opening_type"] == "door"):
+        wall = walls[str(door["wall_segment_id"])]
+        start = (_number(wall, "start_x_m"), _number(wall, "start_y_m"))
+        end = (_number(wall, "end_x_m"), _number(wall, "end_y_m"))
+        length = math.dist(start, end)
+        at = [tuple(a + (b - a) * offset / length for a, b in zip(start, end, strict=True))
+              for offset in (_number(door, "position_along_wall_m"), _number(door, "position_along_wall_m") + _number(door, "width_m"))]
+        by_floor.setdefault(str(wall["floor_id"]), []).append(
+            LineString(at).buffer(depth_m + _number(wall, "thickness_m") / 2, cap_style="flat"))
     return by_floor
+
+
+def _against_walls(owned: list[dict[str, Any]], source: dict[str, Any], polygon: Polygon, half_wall_m: float,
+                   doors: list[Polygon], mirror: bool, policy: dict[str, Any],
+                   thresholds: list[LineString]) -> bool:
+    """Apply the frozen wall rule to one rectangular room. Leave every other room to the first rule."""
+    kinds = [row["fixture_type"] for row in owned]
+    if (len(set(kinds)) != len(kinds) or not polygon.equals(polygon.envelope)
+            or any(row.get(key) is not None for row in owned for key in ("x_m", "y_m", "presentation"))):
+        return False
+    x0, y0, x1, y1 = polygon.bounds
+    sizes: dict[str, dict[str, Any]] = {}
+    for kind in kinds:
+        width, depth = policy["footprints_mm"][kind]
+        reservation = (source.get("fixture_reservations") or {}).get(kind)
+        sizes[kind] = deepcopy(reservation) if reservation else {
+            "width_mm": width, "depth_mm": depth, "profile_id": PROFILE_ID, "status": "derived_preliminary"}
+
+    def local(x: float, y: float) -> tuple[float, float]:
+        return ((x1 - x if mirror else x - x0) * 1000, (y - y0) * 1000)
+
+    solved = layout_room(sizes, (x1 - x0) * 1000, (y1 - y0) * 1000, half_wall_m * 1000,
+                         [Polygon([local(x, y) for x, y in door.exterior.coords]) for door in doors],
+                         policy["anchors"], source["layout_rule"])
+    if solved is None:
+        return False
+    for kind, (width, depth) in solved.get("sizes", {}).items():
+        sizes[kind] = {**sizes[kind], "width_mm": width, "depth_mm": depth}
+    if "shower" in sizes:
+        # Measure the opening at the inside face. The door can be hosted by the adjacent hall.
+        shower = sizes["shower"]
+        su, sv = solved["centres"]["shower"]
+        sw, sd = shower["width_mm"] / 2, shower["depth_mm"] / 2
+        margin = half_wall_m * 1000 + source["layout_rule"]["wall_finish_mm"]
+        dry_widths = []
+        for threshold in thresholds:
+            a, b = [local(x, y) for x, y in threshold.coords]
+            for axis, span, length, zone, across in (
+                (0, (x1 - x0) * 1000, (y1 - y0) * 1000, (su - sw, su + sw), (sv - sd, sv + sd)),
+                (1, (y1 - y0) * 1000, (x1 - x0) * 1000, (sv - sd, sv + sd), (su - sw, su + sw)),
+            ):
+                if abs(a[axis] - b[axis]) > 1e-5:
+                    continue
+                edge = a[axis]
+                if min(abs(edge), abs(span - edge)) > 1e-5:
+                    continue
+                lo, hi = sorted((a[1 - axis], b[1 - axis]))
+                lo, hi = max(lo, margin), min(hi, length - margin)
+                if hi <= lo:
+                    continue
+                face = margin if abs(edge) < 1e-5 else span - margin
+                dry = hi - lo
+                if zone[0] - 1e-5 <= face <= zone[1] + 1e-5:
+                    dry = max(0.0, min(hi, across[0]) - lo, hi - max(lo, across[1]))
+                dry_widths.append(round(dry, 1))
+        check = solved["check"]
+        check["dry_entry_widths_mm"] = sorted(dry_widths)
+        check["dry_entry_target_mm"] = source["layout_rule"]["dry_entry_target_mm"]
+        check["wet_zone_review"] = (
+            not dry_widths or min(dry_widths) < source["layout_rule"]["dry_entry_target_mm"]
+            or check["door_over_shower_m2"] > 0
+        )
+    finish = half_wall_m + float(source["layout_rule"]["wall_finish_mm"]) / 1000
+    for row in owned:
+        u, v = solved["centres"][row["fixture_type"]]
+        row["x_m"] = round((x1 - u / 1000) if mirror else x0 + u / 1000, 4)
+        row["y_m"] = round(y0 + v / 1000, 4)
+        row["presentation"] = resolve_fixture_presentation(row["fixture_type"], {"presentation": sizes[row["fixture_type"]]})
+        row["source_ref"] = {
+            **row.get("source_ref", {}), "placement_policy_id": source["layout_rule"]["rule_id"],
+            "placement_status": "derived_preliminary_not_installation_approval",
+            "placement_basis": "mirror_x" if mirror else "original", "layout_check": solved["check"],
+            "layout_room_m": [round(v, 4) for v in (x0 + finish, y0 + finish, x1 - finish, y1 - finish)],
+            "layout_body_m": draft_body(row["fixture_type"], sizes[row["fixture_type"]], (row["x_m"], row["y_m"])),
+            "layout_ports": draft_ports(row["fixture_type"], (row["x_m"], row["y_m"]), sizes[row["fixture_type"]],
+                                        (x0, y0, x1, y1), half_wall_m, source["layout_rule"])}
+        if row["fixture_type"] == "kitchen_sink":
+            ref = row["source_ref"]
+            ref["layout_counters_m"] = kitchen_counters(ref["layout_room_m"], ref["layout_body_m"], doors, source["layout_rule"])
+    return True
 
 
 def place_sanitary_fixtures(fixtures: list[dict[str, Any]], source: dict[str, Any],
@@ -73,6 +174,8 @@ def place_sanitary_fixtures(fixtures: list[dict[str, Any]], source: dict[str, An
         raise ValueError("NEEDS_ENGINEER_INPUT: sanitary placement source schema/units invalid")
     if policy != PLACEMENT_POLICY:
         raise ValueError("NEEDS_ENGINEER_INPUT: unsupported sanitary placement policy")
+    if "layout_rule" in source and source["layout_rule"] != WALL_LAYOUT_RULE:
+        raise ValueError("NEEDS_ENGINEER_INPUT: unsupported sanitary wall layout rule")
     pilot = source.get("pilot_layout") or {}
     if not isinstance(pilot, dict):
         raise ValueError("NEEDS_ENGINEER_INPUT: invalid sanitary pilot orientation")
@@ -81,7 +184,7 @@ def place_sanitary_fixtures(fixtures: list[dict[str, Any]], source: dict[str, An
             not isinstance(pilot.get("archetype_id"), str) or not pilot["archetype_id"].strip())):
         raise ValueError("NEEDS_ENGINEER_INPUT: invalid sanitary pilot orientation")
     rooms = {str(room["id"]): room for room in source["rooms"]}
-    doors = _door_sectors(source)
+    doors, thresholds = _door_sectors(source)
     output = deepcopy(fixtures)
     for room_id in sorted({str(row["room_id"]) for row in output}):
         room = rooms.get(room_id)
@@ -106,6 +209,13 @@ def place_sanitary_fixtures(fixtures: list[dict[str, Any]], source: dict[str, An
         origin_tick = round(origin * 10000)
         owned = sorted((row for row in output if str(row["room_id"]) == room_id),
                        key=lambda row: (row["fixture_type"], row["fixture_id"]))
+        if "layout_rule" in source:
+            zones = list(doors.get(str(room["floor_id"]), []))
+            if any(row["fixture_type"] == "kitchen_sink" for row in owned):
+                zones += _door_strips(source, source["layout_rule"]["door_approach_mm"] / 1000).get(str(room["floor_id"]), [])
+            if _against_walls(owned, source, polygon, max(_number(w, "thickness_m") for w in walls) / 2, zones, mirror, policy,
+                              thresholds.get(str(room["floor_id"]), [])):
+                continue
         model = cp_model.CpModel()
         intervals_x, intervals_y, costs, choices, candidate_counts = [], [], [], [], []
         for index, row in enumerate(owned):

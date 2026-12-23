@@ -1,0 +1,677 @@
+{
+ "schema": "scaffold.sanitary_products/1",
+ "edition": "2026-12-23",
+ "status": "REFERENCE_ONLY",
+ "sources": {
+  "hp-1098571": {
+   "url": "https://www.homepro.co.th/p/1098571",
+   "title": "สุขภัณฑ์ 1 ชิ้น 2531SC-WT-0 3/4.2L สีขาว",
+   "publisher": "HomePro",
+   "page_copy": "2026-10-03"
+  },
+  "as-catalogue-p62": {
+   "url": "https://prod-rebuild-assets.americanstandard-apac.com/th/American-Standard_Total-Bathroom-Collections_Catalogue_Vol.8_2023.pdf#page=62",
+   "title": "American Standard Catalogue Vol.8 2023, page 62",
+   "publisher": "American Standard",
+   "page_copy": null,
+   "note": "Values already held in FIXTURE_REFERENCES. This page was not opened again on 2026-12-23."
+  },
+  "hp-1093849": {
+   "url": "https://www.homepro.co.th/p/1093849",
+   "title": "สุขภัณฑ์ 2 ชิ้น COTTO C13440 3/4.5 ลิตร สีขาว",
+   "publisher": "HomePro",
+   "page_copy": "2026-12-22"
+  },
+  "hp-1172128": {
+   "url": "https://www.homepro.co.th/p/1172128",
+   "title": "อ่างล้างหน้า TOTO L710CDX2 สีขาว",
+   "publisher": "HomePro",
+   "page_copy": "2026-11-08"
+  },
+  "toto-l710cdx2": {
+   "url": "https://www.majestic-home.com/images/catalog_images/l710cdx2.pdf#page=1",
+   "title": "TOTO L710CDX2 dimension drawing, page 1",
+   "publisher": "TOTO, hosted by Majestic Home",
+   "page_copy": null,
+   "note": "Values already held in FIXTURE_REFERENCES or read by AGY. This page was not opened again on 2026-12-23."
+  },
+  "hp-254778": {
+   "url": "https://www.homepro.co.th/p/254778",
+   "title": "อ่างล้างหน้าแขวน AMERICAN STANDARD TF-0947-WT-0 สีขาว",
+   "publisher": "HomePro",
+   "page_copy": "2026-12-23"
+  },
+  "hp-143842": {
+   "url": "https://www.homepro.co.th/p/143842",
+   "title": "ตะแกรงกันกลิ่นเหลี่ยม COTTO CT640Z2P(HM) 4 นิ้ว",
+   "publisher": "HomePro",
+   "page_copy": "2026-11-29"
+  },
+  "hp-1189209": {
+   "url": "https://www.homepro.co.th/p/1189209",
+   "title": "ก๊อกอ่างล้างหน้าผสม COTTO CT2401AF สีโครม",
+   "publisher": "HomePro",
+   "page_copy": "2026-12-16"
+  },
+  "ste-dhc": {
+   "url": "https://www.stiebel-eltron.co.th/content/dam/ste/cdbassets/current/bedienungs-_u_installationsanleitungen/instructionandinstallationmanual_doc-00084213.pdf#page=16",
+   "title": "Stiebel Eltron DHC instruction and installation manual, page 16",
+   "publisher": "Stiebel Eltron Thailand",
+   "page_copy": "2026-12-22"
+  },
+  "dohome-ddh6": {
+   "url": "https://www.dohome.co.th/th/stiebel-eltron-hot-water-heater-6000w-no-ddh-6-ec-10285356.html",
+   "title": "STIEBEL ELTRON เครื่องทำน้ำร้อน 6000 วัตต์ รุ่น DDH 6 EC",
+   "publisher": "Dohome",
+   "page_copy": "2026-12-23"
+  }
+ },
+ "products": [
+  {
+   "code": "SAN-PRODUCT-2531SC-WT-0",
+   "category": "water_closet",
+   "name": "โถสุขภัณฑ์ชิ้นเดียว American Standard 2531SC-WT-0",
+   "manufacturer": "American Standard",
+   "model": "2531SC-WT-0",
+   "selectable": true,
+   "values": {
+    "width_mm": {
+     "value": 374,
+     "unit": "mm",
+     "source": "hp-1098571",
+     "status": "PUBLISHED"
+    },
+    "depth_mm": {
+     "value": 740,
+     "unit": "mm",
+     "source": "as-catalogue-p62",
+     "status": "PUBLISHED"
+    },
+    "height_mm": {
+     "value": 730,
+     "unit": "mm",
+     "source": "as-catalogue-p62",
+     "status": "PUBLISHED"
+    },
+    "rear_mm": {
+     "value": 20,
+     "unit": "mm",
+     "source": "as-catalogue-p62",
+     "status": "PUBLISHED"
+    },
+    "soil_from_finished_wall_mm": {
+     "value": 305,
+     "unit": "mm",
+     "source": "hp-1098571",
+     "status": "PUBLISHED"
+    },
+    "supply_above_floor_mm": {
+     "value": 180,
+     "unit": "mm",
+     "source": "as-catalogue-p62",
+     "status": "PUBLISHED"
+    },
+    "supply_lateral_mm": {
+     "value": 180,
+     "unit": "mm",
+     "source": "as-catalogue-p62",
+     "status": "PUBLISHED"
+    },
+    "weight_kg": {
+     "value": 48,
+     "unit": "kg",
+     "source": "hp-1098571",
+     "status": "PUBLISHED"
+    },
+    "flush_l": {
+     "value": [
+      3,
+      4.2
+     ],
+     "unit": "L",
+     "source": "hp-1098571",
+     "status": "PUBLISHED"
+    }
+   },
+   "conflicts": [
+    "HomePro lists depth 730 and height 740 mm. The maker's catalogue gives depth 740 and height 730 mm. The catalogue values are used.",
+    "HomePro also lists an S-trap of 190 mm beside 305 mm. Check the carton for the 305 mm version."
+   ],
+   "gaps": [
+    "floor bolt positions",
+    "side of the water inlet on the drawing"
+   ],
+   "reference_price": {
+    "amount_thb": 8540,
+    "regular_thb": 11700,
+    "source": "hp-1098571",
+    "read_from_copy_of": "2026-10-03",
+    "vat": "UNKNOWN",
+    "status": "REFERENCE_ONLY_NOT_APPROVED"
+   }
+  },
+  {
+   "code": "SAN-PRODUCT-C13440",
+   "category": "water_closet",
+   "name": "โถสุขภัณฑ์สองชิ้น COTTO C13440",
+   "manufacturer": "COTTO",
+   "model": "C13440",
+   "selectable": true,
+   "values": {
+    "width_mm": {
+     "value": 375,
+     "unit": "mm",
+     "source": "hp-1093849",
+     "status": "PUBLISHED"
+    },
+    "depth_mm": {
+     "value": 780,
+     "unit": "mm",
+     "source": "hp-1093849",
+     "status": "PUBLISHED"
+    },
+    "height_mm": {
+     "value": 785,
+     "unit": "mm",
+     "source": "hp-1093849",
+     "status": "PUBLISHED"
+    },
+    "rear_mm": {
+     "value": 0,
+     "unit": "mm",
+     "source": null,
+     "status": "ASSUMED"
+    },
+    "soil_from_finished_wall_mm": {
+     "value": 305,
+     "unit": "mm",
+     "source": "hp-1093849",
+     "status": "PUBLISHED"
+    },
+    "weight_kg": {
+     "value": 40,
+     "unit": "kg",
+     "source": "hp-1093849",
+     "status": "PUBLISHED"
+    },
+    "flush_l": {
+     "value": [
+      3,
+      4.5
+     ],
+     "unit": "L",
+     "source": "hp-1093849",
+     "status": "PUBLISHED"
+    }
+   },
+   "conflicts": [
+    "AGY gives depth 740 mm. HomePro gives 780 mm for this code. The larger depth is used until the maker's drawing is checked."
+   ],
+   "gaps": [
+    "water inlet height and side offset from the maker's drawing",
+    "gap behind the tank",
+    "floor bolt positions"
+   ],
+   "reference_price": {
+    "amount_thb": 3190,
+    "regular_thb": 3600,
+    "source": "hp-1093849",
+    "read_from_copy_of": "2026-12-22",
+    "vat": "UNKNOWN",
+    "status": "REFERENCE_ONLY_NOT_APPROVED"
+   }
+  },
+  {
+   "code": "SAN-PRODUCT-L710CDX2",
+   "category": "lavatory",
+   "name": "อ่างล้างหน้าแขวนผนัง TOTO L710CDX2",
+   "manufacturer": "TOTO",
+   "model": "L710CDX2",
+   "selectable": true,
+   "values": {
+    "width_mm": {
+     "value": 500,
+     "unit": "mm",
+     "source": "hp-1172128",
+     "status": "PUBLISHED"
+    },
+    "depth_mm": {
+     "value": 450,
+     "unit": "mm",
+     "source": "hp-1172128",
+     "status": "PUBLISHED"
+    },
+    "height_mm": {
+     "value": 182,
+     "unit": "mm",
+     "source": "toto-l710cdx2",
+     "status": "PUBLISHED"
+    },
+    "rear_mm": {
+     "value": 0,
+     "unit": "mm",
+     "source": "toto-l710cdx2",
+     "status": "PUBLISHED"
+    },
+    "weight_kg": {
+     "value": 16.65,
+     "unit": "kg",
+     "source": "hp-1172128",
+     "status": "PUBLISHED"
+    },
+    "tap_holes": {
+     "value": 1,
+     "unit": "each",
+     "source": "hp-1172128",
+     "status": "PUBLISHED"
+    }
+   },
+   "conflicts": [
+    "HomePro lists height 135 mm. The dimension drawing gives 182 mm. The drawing value is used."
+   ],
+   "gaps": [
+    "wall bracket spacing",
+    "waste and supply heights"
+   ],
+   "reference_price": {
+    "amount_thb": 3250,
+    "regular_thb": 7460,
+    "source": "hp-1172128",
+    "read_from_copy_of": "2026-11-08",
+    "vat": "UNKNOWN",
+    "status": "REFERENCE_ONLY_NOT_APPROVED"
+   }
+  },
+  {
+   "code": "SAN-PRODUCT-TF-0947-WT-0",
+   "category": "lavatory",
+   "name": "อ่างล้างหน้าแขวนผนัง American Standard TF-0947-WT-0",
+   "manufacturer": "American Standard",
+   "model": "TF-0947-WT-0",
+   "selectable": true,
+   "values": {
+    "width_mm": {
+     "value": 495,
+     "unit": "mm",
+     "source": "hp-254778",
+     "status": "PUBLISHED"
+    },
+    "depth_mm": {
+     "value": 430,
+     "unit": "mm",
+     "source": "hp-254778",
+     "status": "PUBLISHED"
+    },
+    "height_mm": {
+     "value": 190,
+     "unit": "mm",
+     "source": "hp-254778",
+     "status": "PUBLISHED"
+    },
+    "rear_mm": {
+     "value": 0,
+     "unit": "mm",
+     "source": null,
+     "status": "ASSUMED"
+    },
+    "tap_holes": {
+     "value": 1,
+     "unit": "each",
+     "source": "hp-254778",
+     "status": "PUBLISHED"
+    }
+   },
+   "conflicts": [
+    "AGY gives width 500 mm. HomePro gives 495 mm."
+   ],
+   "gaps": [
+    "weight",
+    "wall bracket spacing",
+    "waste and supply heights"
+   ],
+   "reference_price": {
+    "amount_thb": 1130,
+    "regular_thb": 1140,
+    "source": "hp-254778",
+    "read_from_copy_of": "2026-12-23",
+    "vat": "UNKNOWN",
+    "status": "REFERENCE_ONLY_NOT_APPROVED"
+   }
+  },
+  {
+   "code": "SAN-PRODUCT-CT640Z2P-HM",
+   "category": "floor_drain",
+   "name": "ตะแกรงกันกลิ่นเหลี่ยม COTTO CT640Z2P(HM) 4 นิ้ว",
+   "manufacturer": "COTTO",
+   "model": "CT640Z2P(HM)",
+   "selectable": true,
+   "values": {
+    "width_mm": {
+     "value": 100,
+     "unit": "mm",
+     "source": "hp-143842",
+     "status": "PUBLISHED"
+    },
+    "depth_mm": {
+     "value": 100,
+     "unit": "mm",
+     "source": "hp-143842",
+     "status": "PUBLISHED"
+    },
+    "body_below_grate_mm": {
+     "value": 50,
+     "unit": "mm",
+     "source": "hp-143842",
+     "status": "PUBLISHED",
+     "note": "The page calls it depth. No drawing confirms where it is measured."
+    },
+    "pipe_in": {
+     "value": [
+      1.5,
+      3
+     ],
+     "unit": "in",
+     "source": "hp-143842",
+     "status": "PUBLISHED"
+    }
+   },
+   "conflicts": [
+    "AGY gives 19 L/min. The HomePro page gives no flow."
+   ],
+   "gaps": [
+    "flow and test head from the maker",
+    "drawing of the body below the grate"
+   ],
+   "reference_price": {
+    "amount_thb": 490,
+    "regular_thb": null,
+    "source": "hp-143842",
+    "read_from_copy_of": "2026-11-29",
+    "vat": "UNKNOWN",
+    "status": "REFERENCE_ONLY_NOT_APPROVED"
+   }
+  },
+  {
+   "code": "SAN-PRODUCT-CT2401AF",
+   "category": "lavatory_mixer",
+   "name": "ก๊อกอ่างล้างหน้าผสม COTTO CT2401AF",
+   "manufacturer": "COTTO",
+   "model": "CT2401AF",
+   "selectable": false,
+   "values": {
+    "width_mm": {
+     "value": 42,
+     "unit": "mm",
+     "source": "hp-1189209",
+     "status": "PUBLISHED"
+    },
+    "depth_mm": {
+     "value": 144,
+     "unit": "mm",
+     "source": "hp-1189209",
+     "status": "PUBLISHED"
+    },
+    "height_mm": {
+     "value": 153.5,
+     "unit": "mm",
+     "source": "hp-1189209",
+     "status": "PUBLISHED"
+    },
+    "weight_kg": {
+     "value": 1.2,
+     "unit": "kg",
+     "source": "hp-1189209",
+     "status": "PUBLISHED"
+    },
+    "hot_and_cold": {
+     "value": true,
+     "unit": "",
+     "source": "hp-1189209",
+     "status": "PUBLISHED"
+    }
+   },
+   "conflicts": [
+    "AGY names CT2401A. The HomePro page found on 2026-12-23 is for CT2401AF."
+   ],
+   "gaps": [
+    "pressure and flow range",
+    "hose length and thread"
+   ],
+   "reference_price": {
+    "amount_thb": 2290,
+    "regular_thb": 2910,
+    "source": "hp-1189209",
+    "read_from_copy_of": "2026-12-16",
+    "vat": "UNKNOWN",
+    "status": "REFERENCE_ONLY_NOT_APPROVED"
+   }
+  },
+  {
+   "code": "SAN-PRODUCT-DHC-6-EC",
+   "category": "water_heater",
+   "name": "เครื่องทำน้ำร้อนหลายจุด Stiebel Eltron DHC 6 EC",
+   "manufacturer": "Stiebel Eltron",
+   "model": "DHC 6 EC",
+   "selectable": false,
+   "values": {
+    "power_w": {
+     "value": 6000,
+     "unit": "W",
+     "source": "ste-dhc",
+     "status": "PUBLISHED",
+     "at_v": 220
+    },
+    "power_w_230v": {
+     "value": 6600,
+     "unit": "W",
+     "source": "ste-dhc",
+     "status": "PUBLISHED",
+     "at_v": 230
+    },
+    "current_a": {
+     "value": 27.3,
+     "unit": "A",
+     "source": "ste-dhc",
+     "status": "PUBLISHED",
+     "at_v": 220
+    },
+    "current_a_230v": {
+     "value": 28.7,
+     "unit": "A",
+     "source": "ste-dhc",
+     "status": "PUBLISHED",
+     "at_v": 230
+    },
+    "min_pressure_bar": {
+     "value": 0.2,
+     "unit": "bar",
+     "source": "ste-dhc",
+     "status": "PUBLISHED"
+    },
+    "max_pressure_bar": {
+     "value": 10,
+     "unit": "bar",
+     "source": "ste-dhc",
+     "status": "PUBLISHED"
+    },
+    "outlet": {
+     "value": "closed",
+     "unit": "",
+     "source": "ste-dhc",
+     "status": "PUBLISHED"
+    },
+    "width_mm": {
+     "value": 200,
+     "unit": "mm",
+     "source": "ste-dhc",
+     "status": "PUBLISHED"
+    },
+    "depth_mm": {
+     "value": 110,
+     "unit": "mm",
+     "source": "ste-dhc",
+     "status": "PUBLISHED"
+    },
+    "height_mm": {
+     "value": 360,
+     "unit": "mm",
+     "source": "ste-dhc",
+     "status": "PUBLISHED"
+    }
+   },
+   "conflicts": [],
+   "gaps": [
+    "switch-on flow",
+    "pressure drop at flow",
+    "breaker and cable for this exact model"
+   ],
+   "reference_price": null
+  },
+  {
+   "code": "SAN-PRODUCT-DHC-8-EC",
+   "category": "water_heater",
+   "name": "เครื่องทำน้ำร้อนหลายจุด Stiebel Eltron DHC 8 EC",
+   "manufacturer": "Stiebel Eltron",
+   "model": "DHC 8 EC",
+   "selectable": false,
+   "values": {
+    "power_w": {
+     "value": 8000,
+     "unit": "W",
+     "source": "ste-dhc",
+     "status": "PUBLISHED",
+     "at_v": 220
+    },
+    "power_w_230v": {
+     "value": 8700,
+     "unit": "W",
+     "source": "ste-dhc",
+     "status": "PUBLISHED",
+     "at_v": 230
+    },
+    "current_a": {
+     "value": 36.4,
+     "unit": "A",
+     "source": "ste-dhc",
+     "status": "PUBLISHED",
+     "at_v": 220
+    },
+    "current_a_230v": {
+     "value": 37.8,
+     "unit": "A",
+     "source": "ste-dhc",
+     "status": "PUBLISHED",
+     "at_v": 230
+    },
+    "min_pressure_bar": {
+     "value": 0.2,
+     "unit": "bar",
+     "source": "ste-dhc",
+     "status": "PUBLISHED"
+    },
+    "max_pressure_bar": {
+     "value": 10,
+     "unit": "bar",
+     "source": "ste-dhc",
+     "status": "PUBLISHED"
+    },
+    "outlet": {
+     "value": "closed",
+     "unit": "",
+     "source": "ste-dhc",
+     "status": "PUBLISHED"
+    },
+    "width_mm": {
+     "value": 200,
+     "unit": "mm",
+     "source": "ste-dhc",
+     "status": "PUBLISHED"
+    },
+    "depth_mm": {
+     "value": 110,
+     "unit": "mm",
+     "source": "ste-dhc",
+     "status": "PUBLISHED"
+    },
+    "height_mm": {
+     "value": 360,
+     "unit": "mm",
+     "source": "ste-dhc",
+     "status": "PUBLISHED"
+    }
+   },
+   "conflicts": [],
+   "gaps": [
+    "switch-on flow",
+    "pressure drop at flow",
+    "breaker and cable for this exact model"
+   ],
+   "reference_price": null
+  },
+  {
+   "code": "SAN-PRODUCT-DDH-6-EC",
+   "category": "water_heater",
+   "name": "เครื่องทำน้ำร้อนหลายจุด Stiebel Eltron DDH 6 EC",
+   "manufacturer": "Stiebel Eltron",
+   "model": "DDH 6 EC",
+   "selectable": false,
+   "values": {
+    "power_w": {
+     "value": 6000,
+     "unit": "W",
+     "source": "dohome-ddh6",
+     "status": "PUBLISHED",
+     "at_v": 220
+    },
+    "min_pressure_bar": {
+     "value": 0.2,
+     "unit": "bar",
+     "source": "dohome-ddh6",
+     "status": "PUBLISHED"
+    },
+    "max_pressure_bar": {
+     "value": 10,
+     "unit": "bar",
+     "source": "dohome-ddh6",
+     "status": "PUBLISHED",
+     "note": "The page labels both limits as the minimum. 10 bar is read as the maximum."
+    },
+    "tank_l": {
+     "value": 0.32,
+     "unit": "L",
+     "source": "dohome-ddh6",
+     "status": "PUBLISHED"
+    },
+    "breaker_a": {
+     "value": 32,
+     "unit": "A",
+     "source": "dohome-ddh6",
+     "status": "PUBLISHED"
+    },
+    "cable_mm2": {
+     "value": [
+      4,
+      6
+     ],
+     "unit": "mm2",
+     "source": "dohome-ddh6",
+     "status": "PUBLISHED"
+    }
+   },
+   "conflicts": [],
+   "gaps": [
+    "switch-on flow",
+    "pressure drop at flow",
+    "body size"
+   ],
+   "reference_price": {
+    "amount_thb": 6390,
+    "regular_thb": 6690,
+    "source": "dohome-ddh6",
+    "read_from_copy_of": "2026-12-23",
+    "vat": "UNKNOWN",
+    "status": "REFERENCE_ONLY_NOT_APPROVED"
+   }
+  }
+ ]
+}

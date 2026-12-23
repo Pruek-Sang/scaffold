@@ -25,6 +25,7 @@ from typing import Any
 
 from app.services.bim_lapin.pipe_axis_review import screen_pipe_axes
 from app.services.bim_lapin.sanitary_coordination import sanitary_coordination
+from app.services.sanitary_fixture_bodies import read_layout
 from app.services.generators.arch_furniture_layout import (
     build_room_furniture_layout,
     furniture_opening_clearance,
@@ -1191,6 +1192,8 @@ def coordination_layers(scene: dict[str, Any]) -> dict[str, Any]:
         layers["pipe_axis_review"] = scene["pipe_axis_review"]
     if "elevation_evidence" in san:
         layers["elevation_evidence"] = san["elevation_evidence"]
+    if "hot_water" in san:
+        layers["hot_water"] = san["hot_water"]
     return layers
 
 
@@ -2559,6 +2562,12 @@ def compile_bim_3d_scene(
             clearance_by_floor[op["floor_id"]].append(
                 opening_approach_zone(center, op["width_m"], direction, op["wall_thickness_m"])
             )
+    layout_rows = read_layout(input_snapshot.get("sanitary_layout"), design_run_id, sanitary_calc)
+    fixtures_by_room: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for row in layout_rows:
+        fixtures_by_room[row["room_id"]].append(row)
+    if set(fixtures_by_room) - {sp["room_id"] for sp in spaces}:
+        raise ValueError("Sanitary layout names a room outside this model")
     for sp in spaces:
         poly_xy = sp["polygon_m"]
         xs = [p[0] for p in poly_xy]
@@ -2574,6 +2583,7 @@ def compile_bim_3d_scene(
             depth_m=rd,
             door_sweeps_m=clearance_by_floor.get(sp["floor_id"], ()),
             low_window_clearances_m=window_clearance_by_floor.get(sp["floor_id"], ()),
+            fixtures=fixtures_by_room.get(sp["room_id"], ()),
         )
         for piece in pieces:
             if not piece.emit_in_3d:
@@ -2594,6 +2604,8 @@ def compile_bim_3d_scene(
                 "height_m": piece.height_m,
                 "style_key": piece.style_key,
                 "shape": piece.shape,
+                **({"fixture_id": piece.fixture_id, "tag": piece.tag, "shape_status": piece.shape_status}
+                   if piece.fixture_id else {}),
             })
 
     # ── 16. Site Ground Pad (IfcSite parcel slab at Z = -0.15 m) ──────────
@@ -2654,6 +2666,25 @@ def compile_bim_3d_scene(
         coordination.append(dict(item))
 
     sanitary = sanitary_coordination(arch, design_run_id, spec_id, sanitary_calc, sanitary_routes)
+    hot_water = (sanitary_calc or {}).get("hot_water_study")
+    if sanitary and hot_water:
+        if hot_water["design_run_id"] != design_run_id:
+            raise ValueError("Hot-water study belongs to another run")
+        # Draft routes for the viewer only. They stay out of the IFC, the BOQ and the measured pipe register.
+        drawn = {name: row["routes"] for name, row in hot_water["arrangements"].items() if row["routes"]}
+        if drawn:
+            sanitary["hot_water"] = drawn
+    bodies = {row["fixture_id"]: row for row in layout_rows}
+    for device in (sanitary or {}).get("fixtures", []):
+        body = bodies.get(device["id"])
+        if body:
+            # The viewer shows these beside a picked fixture. Levels use the finished floor of the storey.
+            base = storey_by_id[device["floor_id"]]["elevation_m"]
+            device.update(
+                tag=body["tag"], model=body["model"], shape_status=body["shape_status"], ports_m=body["ports_m"],
+                clearances=body["check"],
+                body_m=[*body["body_m"][:2], round(base + body["bottom_mm"] / 1000, 4),
+                        *body["body_m"][2:], round(base + body["top_mm"] / 1000, 4)])
     scene: dict[str, Any] = {
         "schema": "scaffold.bim_3d_scene/1",
         **({"parking_side": "right" if pilot_cfg["mirror_x"] else "left",

@@ -161,6 +161,18 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                 text = " ".join(" ".join(page.get_text().split()) for page in document)
                 references = set(re.findall(r"REF: ([0-9A-F]{8})\b", text))
                 assert references <= {run_id[:8].upper()}, references
+                if code == "X2":
+                    summaries = [
+                        " ".join(page.get_text().split()) for page in document
+                        if "(Validation Summary)" in page.get_text()
+                    ]
+                    assert len(summaries) == 1 and "(Total Rules Checked)" in summaries[0], (
+                        "X2 split heading or missing outcome total", case
+                    )
+                if code == "STR-CALC" and "Civil Level 2 Preliminary Design" in text:
+                    assert text.count("6.1 Seismic and Site Data") == 1, case
+                    assert text.count("6.2 Civil Level 2 Preliminary Design") == 1, case
+                    assert "Section 6.2 below" in text and "Section 6 below" not in text, case
                 return f"{len(document)} page(s), run reference {'printed' if references else 'not printed'}"
         if content.startswith(b"PK"):
             from openpyxl import load_workbook
@@ -464,9 +476,88 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         needed = {code for code, r in rooms.items()
                   if r["room_type"] in {"bedroom", "living_room", "dining_room", "kitchen", "bathroom"}}
         assert needed <= found.keys(), sorted(needed - found.keys())
+        layout = run["input_snapshot"].get("sanitary_layout")
+        if case.startswith(("hip", "muji")):
+            # The bodies in 3D are the fixtures of this Run, at the places its pipes serve.
+            assert layout and layout["design_run_id"] == run_id
+            fixtures = {f["fixture_id"]: f for f in calculations["sanitary"]["fixtures"]}
+            drawn = {p["fixture_id"] for p in pieces if p.get("fixture_id")}
+            assert drawn == fixtures.keys() == {row["fixture_id"] for row in layout["fixtures"]}
+            assert all((row["x_m"], row["y_m"]) == (fixtures[row["fixture_id"]]["x_m"], fixtures[row["fixture_id"]]["y_m"])
+                       for row in layout["fixtures"])
+            picked = {f["id"]: f for f in viewer["layers"]["fixtures"]}
+            assert picked.keys() == drawn
+            for row in layout["fixtures"]:
+                item = picked[row["fixture_id"]]
+                assert item["tag"] == row["tag"]
+                assert item["clearances"] == row["check"]
+                x0, y0, _, x1, y1, _ = item["body_m"]
+                assert [x0, y0, x1, y1] == pytest.approx(row["body_m"], abs=1e-4)
+                if row["kind"] == "kitchen_sink":
+                    continue
+                clearance = row["check"]
+                assert clearance["meets_targets"] is True, (case, row["tag"], clearance)
+                widths = clearance["dry_entry_widths_mm"]
+                review = (not widths or min(widths) < clearance["dry_entry_target_mm"]
+                          or clearance["door_over_shower_m2"] > 0)
+                assert clearance["wet_zone_review"] is review, (case, row["tag"], clearance)
         return dict(sorted(found.items()))
 
     check("FURNITURE", furniture_matches)
+
+    def basin_clearance():
+        from shapely.geometry import LineString
+
+        layers = viewer["layers"]
+        basins = [f for f in layers["fixtures"] if f["kind"] == "lavatory"]
+        assert len(basins) == (3 if case.startswith("hip") else 2)
+        pipes = [p for p in layers["xyz"] if p["system"] == "supply"]
+        for basin in basins:
+            x0, y0, low, x1, y1, high = basin["body_m"]
+            body = box(x0, y0, x1, y1)
+            branch, = [p for p in pipes if p["fixture_id"] == basin["id"]]
+            assert branch["points"][-1][:2] == pytest.approx(basin["ports_m"]["supply"])
+            for pipe in pipes:
+                radius = pipe["outer_diameter_mm"] / 2000
+                for a, b in zip(pipe["points"], pipe["points"][1:]):
+                    if max(a[2], b[2]) + radius <= low or min(a[2], b[2]) - radius >= high:
+                        continue
+                    path = Point(a[:2]) if a[:2] == b[:2] else LineString((a[:2], b[:2]))
+                    assert path.distance(body) >= radius - 1e-6, (case, basin["tag"], pipe["id"], a, b)
+        return f"{len(basins)} basin bodies clear of cold pipes at outside diameter"
+
+    if case.startswith(("hip", "muji")):
+        check("BASIN-CLEARANCE", basin_clearance)
+
+    def hot_water_comparison():
+        from openpyxl import load_workbook
+
+        snapshot = run["input_snapshot"]
+        assert snapshot["sanitary_products"]["water_closet"]["code"] == "SAN-PRODUCT-2531SC-WT-0"
+        assert snapshot["hot_water_study"] == "compare"
+        comparison = calculations["sanitary"]["hot_water_study"]
+        assert comparison["design_run_id"] == run_id and comparison["selection"] == "NONE_SELECTED"
+        options = comparison["arrangements"]
+        assert set(options) == {"point_of_use", "multipoint", "central"}
+        assert not options["point_of_use"]["routes"]
+        for name in ("multipoint", "central"):
+            option = options[name]
+            assert option["route_status"] == "DESIGNED_DRAFT", (name, option.get("route_finding"))
+            assert option["routes"] and option["routes"] == viewer["layers"]["hot_water"][name]
+            assert option["missing"]
+        book = load_workbook(io.BytesIO(files["FIXTURE-SCHEDULE"]), read_only=True, data_only=True)
+        try:
+            sheet = book["ศึกษาน้ำร้อน"]
+            assert run_id in sheet["A2"].value and "NOT FOR CONSTRUCTION" in sheet["A1"].value
+        finally:
+            book.close()
+        assert b"HOT-" not in files["BIM-MODEL"]
+        if directory:
+            (directory / f"study-{case}.json").write_text(json.dumps(comparison, ensure_ascii=False), encoding="utf8")
+        return "3 preliminary arrangements, 2 draft route layers, no heater selected"
+
+    if case.startswith(("hip", "muji")):
+        check("HOT-WATER", hot_water_comparison)
 
     def ifc_matches():
         text = files["BIM-MODEL"].decode("utf8")
@@ -1625,9 +1716,13 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             assert {r["ref"] for r in fascia_rows} == {f"fascia.{key}" for key in planes}
             rate, = {r["unit_price_thb"] for r in fascia_rows}
             annotation = f"PROVISIONAL / ARCH-FASCIA-8 / {rate:g} THB/m"
-            assert annotation in " ".join(a7_pages.values())
             with _pdf(files["A6"]) as sections:
-                assert annotation in " ".join(" ".join(page.get_text().split()) for page in sections)
+                a6_text = " ".join(" ".join(page.get_text().split()) for page in sections)
+            for sheet, text in (("A6", a6_text), ("A7", " ".join(a7_pages.values()))):
+                assert annotation in text, (case, sheet)
+                assert "VERIFY PRICE / BOQ" in text, (case, sheet)
+                assert "FASCIA CATALOG PRICE AND BOQ ROUTING NEEDS REVIEW" not in text, (case, sheet)
+                assert "FASCIA MATERIAL FIXING NEEDS ENGINEER INPUT" in text, (case, sheet)
             assert metadata["STR-CALC"]["roof_purlin_check"] == purlin
             with _pdf(files["STR-CALC"]) as str_doc:
                 str_text = " ".join(" ".join(page.get_text().split()) for page in str_doc)

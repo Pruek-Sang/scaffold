@@ -32,7 +32,12 @@ import {
   skyLight,
   type CatalogHouse,
 } from "./catalog";
-import { filterSectionHits, type Scene, type WallMode } from "./scene";
+import {
+  describeFixture,
+  filterSectionHits,
+  type Scene,
+  type WallMode,
+} from "./scene";
 import "./viewer.css";
 
 class RenderGuard extends Component<{ children: ReactNode }> {
@@ -256,6 +261,11 @@ function Orbit({
   return <primitive key="model" object={root} onClick={pickModel} />;
 }
 
+const hotNames: Record<string, string> = {
+  multipoint: "เครื่องแยกห้อง",
+  central: "ถังรวม",
+};
+
 function Plan({ s, id }: { s: Scene; id: string }) {
   const paths = s.layers.xy.filter((r) => r.floor_id === id);
   const fixtures = s.layers.fixtures.filter((f) => f.floor_id === id);
@@ -308,17 +318,33 @@ function Plan({ s, id }: { s: Scene; id: string }) {
             fill="none"
           />
         ))}
-        {fixtures.map((f) => (
-          <circle
-            key={f.id}
-            cx={f.x_m}
-            cy={f.y_m}
-            r=".155"
-            stroke="#113d55"
-            strokeWidth=".075"
-            fill="white"
-          />
-        ))}
+        {fixtures.map((f) =>
+          f.body_m ? (
+            <rect
+              key={f.id}
+              x={f.body_m[0]}
+              y={f.body_m[1]}
+              width={f.body_m[3] - f.body_m[0]}
+              height={f.body_m[4] - f.body_m[1]}
+              stroke="#113d55"
+              strokeWidth=".04"
+              fill="white"
+              fillOpacity=".8"
+            >
+              <title>{describeFixture(s, f.id)}</title>
+            </rect>
+          ) : (
+            <circle
+              key={f.id}
+              cx={f.x_m}
+              cy={f.y_m}
+              r=".155"
+              stroke="#113d55"
+              strokeWidth=".075"
+              fill="white"
+            />
+          ),
+        )}
       </svg>
       <small>สุขภัณฑ์ {fixtures.length} จุด · ผังประสานงาน</small>
     </aside>
@@ -415,6 +441,8 @@ export default function Viewer({
   });
   const [selected, pick] = useState<PickedElement | null>(null);
   const selectedFloor = s.storeys.find((f) => f.id === selected?.floor_id);
+  const selectedFixture = describeFixture(s, selected?.id);
+  const [hot, setHot] = useState("");
   const [reset, setReset] = useState(0);
   const [progress, setProgress] = useState("");
   const [feed] = useState(createFeed);
@@ -437,8 +465,8 @@ export default function Viewer({
     (d) => d.z_m == null,
   ).length;
   const opts = useMemo(
-    () => ({ ...layers, wall, section, cut, level: floor.elevation_m }),
-    [layers, wall, section, cut, floor],
+    () => ({ ...layers, wall, section, cut, level: floor.elevation_m, hot }),
+    [layers, wall, section, cut, floor, hot],
   );
   // Any technical layer, cut or ghosting returns to the coordination model.
   const presented =
@@ -587,9 +615,9 @@ export default function Viewer({
           <div className="bim-note" hidden={frameState !== "ready"}>
             {selected
               ? [
-                  selected.category,
+                  selectedFixture ?? selected.category,
                   selectedFloor && "ชั้น " + selectedFloor.floor_number,
-                  selected.id,
+                  !selectedFixture && selected.id,
                 ]
                   .filter(Boolean)
                   .join(" · ")
@@ -719,6 +747,23 @@ export default function Viewer({
               }
             </label>
           ))}
+          {layers.sanitary && s.layers.hot_water && (
+            <label>
+              ท่อน้ำร้อนร่าง
+              <select
+                aria-label="ท่อน้ำร้อนร่าง"
+                value={hot}
+                onChange={(e) => setHot(e.target.value)}
+              >
+                <option value="">ไม่แสดง</option>
+                {Object.keys(s.layers.hot_water).map((key) => (
+                  <option key={key} value={key}>
+                    {hotNames[key] ?? key}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           <div className="bim-warning">
             <b>แบบร่าง · ยังไม่ใช้ก่อสร้าง</b>
             <div>จุดท่อขาด Z {s.layers.missing_z} จุด</div>

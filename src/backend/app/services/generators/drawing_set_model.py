@@ -1792,6 +1792,10 @@ def _canonical_composition_payload(composition: DXFCompositionInput) -> dict[str
             str(row.get("fixture_id") or row.get("id") or ""),
         ),
     )
+    for fixture in payload["fixtures"]:
+        # A fixture without a product record keeps the hash it had before this field existed.
+        if fixture.get("installation_evidence") is None:
+            fixture.pop("installation_evidence", None)
     payload["routes"] = sorted(
         payload.get("routes", []),
         key=lambda row: str(row.get("source_route_id") or row.get("route_id") or ""),

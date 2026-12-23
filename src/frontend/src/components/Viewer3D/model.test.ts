@@ -1,7 +1,12 @@
 import { describe, it, expect } from "vitest";
 import * as THREE from "three";
 import { exteriorBounds, houseCamera, views, type View } from "./camera";
-import { validateScene, filterSectionHits, type Scene } from "./scene";
+import {
+  describeFixture,
+  validateScene,
+  filterSectionHits,
+  type Scene,
+} from "./scene";
 import {
   metricBox,
   metricCylinder,
@@ -292,6 +297,108 @@ describe("3D coordination", () => {
       },
     };
     expect(() => validateScene(bad, "p", "r")).toThrow();
+  });
+  it("names a picked fixture with its tag, size and status", () => {
+    const s = sample();
+    // Two boxes of one toilet share one ID.
+    s.surfaces.furn_ceramic = [
+      ...[0, 0, 0, 1, 0, 0, 1, 1, 0],
+      ...[0, 1, 0, 1, 1, 0, 1, 1, 1],
+    ];
+    const part = { id: "FX-1", category: "sanitary_fixture", floor_id: "f" };
+    s.element_ranges = { furn_ceramic: [{ start: 0, count: 2, ...part }] };
+    s.layers.fixtures = [
+      {
+        id: "FX-1",
+        floor_id: "f",
+        x_m: 0.187,
+        y_m: 0.4,
+        tag: "L01-WC-01",
+        model: "2531SC-WT-0",
+        shape_status: "PRODUCT_SIZE",
+        body_m: [0, 0, 0, 0.374, 0.74, 0.73],
+      },
+      { id: "FX-2", floor_id: "f", x_m: 1, y_m: 1 },
+    ];
+    const g = buildModel(validateScene(s, "p", "r"));
+    const mesh = g.children.find((m) => m.name === "furn_ceramic")!;
+    for (const faceIndex of [0, 1])
+      expect(resolvePickedElement({ object: mesh, faceIndex })?.id).toBe(
+        "FX-1",
+      );
+    disposeModel(g);
+    expect(describeFixture(s, "FX-1")).toBe(
+      "L01-WC-01 · 2531SC-WT-0 · 374×740×730 มม. · ขนาดตามรุ่น",
+    );
+    // A run from before this record still opens and shows no invented size.
+    expect(describeFixture(s, "FX-2")).toBeNull();
+    s.layers.fixtures[0]!.clearances = {
+      wet_zone_review: true,
+      dry_entry_widths_mm: [750, 350],
+      dry_entry_target_mm: 600,
+    };
+    expect(describeFixture(s, "FX-1")).toContain(
+      "ทบทวนโซนเปียก ทางแห้ง 350 มม. เป้าร่าง 600 มม.",
+    );
+    s.layers.fixtures[0]!.clearances = { wet_zone_review: true };
+    expect(describeFixture(s, "FX-1")).toContain("ทบทวนโซนเปียก");
+    s.layers.fixtures[0]!.model = null;
+    s.layers.fixtures[0]!.shape_status = "ASSUMED_BOX";
+    expect(describeFixture(s, "FX-1")).toContain("กล่องขนาดสมมติ");
+    s.layers.fixtures[0]!.body_m = [0, 0, 0, 0.374, 0.74, 0];
+    expect(() => validateScene(s, "p", "r")).toThrow();
+  });
+  it("shows only the hot-water study that the owner picks", () => {
+    const s = sample();
+    s.layers.hot_water = {
+      multipoint: [
+        {
+          id: "HOT-A",
+          dn_mm: 20,
+          points: [
+            [0, 0, 1],
+            [1, 0, 1],
+          ],
+        },
+      ],
+      central: [
+        {
+          id: "HOT-B",
+          dn_mm: 32,
+          points: [
+            [0, 0, 2],
+            [1, 0, 2],
+          ],
+        },
+      ],
+    };
+    const g = buildModel(validateScene(s, "p", "r"));
+    const shown = (hot: string, sanitary = true) => {
+      applyView(g, {
+        wall: "up",
+        section: false,
+        cut: 0,
+        level: 0,
+        roof: true,
+        power: false,
+        lighting: false,
+        sanitary,
+        hot,
+      });
+      return g.children
+        .filter((m) => m.name.startsWith("HOT-") && m.visible)
+        .map((m) => m.name);
+    };
+    expect(shown("")).toEqual([]);
+    expect(shown("central")).toEqual(["HOT-B"]);
+    expect(shown("multipoint")).toEqual(["HOT-A"]);
+    expect(shown("central", false)).toEqual([]);
+    disposeModel(g);
+    const exported = buildModel(s, false);
+    expect(exported.children.some((m) => m.name.startsWith("HOT-"))).toBe(
+      false,
+    );
+    disposeModel(exported);
   });
   it("keeps clay tonal separation across wall, frame, and door", () => {
     const s = sample();

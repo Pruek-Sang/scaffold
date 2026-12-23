@@ -341,8 +341,12 @@ def draw_canonical_section_pdf(
                     code, = (tag.split("=", 1)[1] for tag in tags if tag.startswith("gap_code="))
                     raw = code.replace("_", " ")
                 plane_id, = (tag.split("=", 1)[1] for tag in tags if tag.startswith("roof_plane_id="))
-                label = fascia_budget_note(source, raw) or humanize_warning(raw, exact=True)
-                for note in (label, raw):
+                rate_note = fascia_budget_note(source, raw)
+                # Preserve both forms for every unresolved source item.
+                display_notes = (
+                    (f"{rate_note} · VERIFY PRICE / BOQ",) if rate_note else (humanize_warning(raw, exact=True), raw)
+                )
+                for note in display_notes:
                     roof_notes.setdefault(note, set()).add(plane_labels[plane_id])
             else:
                 source_notes_list.append(raw)

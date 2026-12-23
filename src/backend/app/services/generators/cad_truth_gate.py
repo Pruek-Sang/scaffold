@@ -34,6 +34,9 @@ from app.services.generators.drawing_conventions import (
     WET_ROOM_CONTEXT_MARGIN_MM,
 )
 from app.services.generators.drawing_set_model import drawing_set_semantic_hash
+from app.services.generators.sanitary_installation_evidence import (
+    CODES as INSTALLATION_CODES, gap_fixtures, installation_points, pending,
+)
 from app.services.calculators.floor_plate_source import read_floor_plate_region_mm
 from app.services.generators.elevation_pdf_dimension_proof import (
     verify_elevation_pdf_dimension_ink as _verify_elevation_pdf_dimension_ink,
@@ -6592,7 +6595,7 @@ def _verify_sheet_contracts(
         visible_text = "\n".join(_layout_text(layout)).upper()
         gaps = sheet.get("gap_codes") or []
         if discipline == "sanitary":
-            # Independently require current nominal-only model obligations;
+            # Recompute the obligations of each fixture from the frozen model;
             # a producer's empty gap list or verified label is not the source.
             fixtures = _rows(composition.get("fixtures"))
             floor_number = sheet.get("floor_number")
@@ -6600,22 +6603,29 @@ def _verify_sheet_contracts(
             detail = sheet.get("model_kind") == "wet_room_detail"
             if detail:
                 selected = [row for row in selected if str(row.get("room_id") or "") == sheet.get("viewport_crop_source_id")]
-            required = {"SANITARY_FIXTURE_HOST_SOURCE_GAP", "SANITARY_FIXTURE_OUTLET_SOURCE_GAP",
-                        "SANITARY_FIXTURE_INSTALLATION_CLEARANCE_GAP"} if selected or detail else set()
+            points = installation_points(composition, str(lineage.get("design_run_id")))
+            shown = {str(row.get("fixture_id") or row.get("id") or "") for row in selected}
+            on_sheet = [point for point in points if point.fixture_id in shown]
+            required = {code for code in INSTALLATION_CODES if pending(on_sheet, code)}
             missing = required - set(gaps)
             ledger = _rows(contract.get("gaps"))
             ledger_missing = {code for code in required if sum(
                 row.get("code") == code and row.get("blocks_final") is True
                 and row.get("severity") == "blocking" and row.get("discipline") == "sanitary"
                 for row in ledger) != 1}
+            # A row without a fixture list claims every fixture. That is true only while none has evidence.
+            wrong_fixtures = {str(row.get("code")) for row in ledger if row.get("code") in INSTALLATION_CODES
+                              and (row["fixtures"] != gap_fixtures(points, str(row["code"])) if "fixtures" in row
+                                   else len(pending(points, str(row["code"]))) != len(points))}
             _record_check(checks, errors,
                 name=f"{file_name}:{sheet_id}:fixture_installation_disclosure",
-                passed=(not missing and not ledger_missing and (not detail or bool(selected))
-                        and (not required or (sheet.get("source_status") == "needs_engineer_input"
+                passed=(not missing and not ledger_missing and not wrong_fixtures and (not detail or bool(selected))
+                        and (not selected or (sheet.get("source_status") == "needs_engineer_input"
                              and contract.get("final_status") == "NEEDS_ENGINEER_INPUT"))),
                 error=f"{file_name} {sheet_id} omits unresolved physical fixture installation source obligations",
                 evidence={"fixture_ids": sorted(str(row.get("fixture_id") or row.get("id")) for row in selected),
                           "missing_gap_codes": sorted(missing), "missing_blocking_ledger_codes": sorted(ledger_missing),
+                          "wrong_ledger_fixture_codes": sorted(wrong_fixtures),
                           "file_status": contract.get("final_status"), "sheet_status": sheet.get("source_status"),
                           "physical_installation_proven": False,
                           "scope": "source_inventory_not_manufactured_installation_approval"})

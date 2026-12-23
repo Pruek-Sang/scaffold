@@ -241,6 +241,8 @@ class DXFFixtureInput:
     source_ref: dict[str, Any] = field(default_factory=dict)
     fixture_id: str | None = None
     presentation: dict[str, Any] = field(default_factory=dict)
+    # Selected-product record of this exact point. See sanitary_installation_evidence.
+    installation_evidence: Any = None
 
     def __post_init__(self) -> None:
         from app.services.generators.sanitary_fixture_presentation import resolve_fixture_presentation
@@ -307,6 +309,7 @@ class DXFFixtureInput:
                 str(data["fixture_id"]) if data.get("fixture_id") is not None else None
             ),
             presentation=dict(data.get("presentation") or {}),
+            installation_evidence=data.get("installation_evidence"),
         )
 
 

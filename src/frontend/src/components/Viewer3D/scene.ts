@@ -10,6 +10,19 @@ interface Position {
   x_m: number;
   y_m: number;
 }
+export interface Fixture extends Position {
+  kind?: string;
+  tag?: string;
+  model?: string | null;
+  shape_status?: string;
+  clearances?: {
+    dry_entry_widths_mm?: number[];
+    dry_entry_target_mm?: number;
+    wet_zone_review?: boolean;
+  };
+  /** Outside box in metres: x0, y0, z0, x1, y1, z1. Older runs do not have it. */
+  body_m?: [number, number, number, number, number, number];
+}
 interface Device extends Position {
   z_m: number | null;
   label: string;
@@ -61,9 +74,11 @@ export interface Scene {
   layers: {
     lighting: Device[];
     power: Device[];
-    fixtures: Position[];
+    fixtures: Fixture[];
     missing_z: number;
     schematic_ids: string[];
+    /** Draft hot pipes by arrangement. Present only when the run holds a hot-water study. */
+    hot_water?: Record<string, { id: string; dn_mm: number; points: XYZ[] }[]>;
     xyz: (Route & { points: XYZ[] })[];
     xy: (Route & { points: [number, number, number | null][] })[];
   };
@@ -84,6 +99,21 @@ export function validateScene(s: Scene, project: string, run: string) {
       (r) =>
         r.points.length < 2 ||
         r.points.some((p) => p.length !== 3 || !p.every(Number.isFinite)),
+    ) ||
+    Object.values(s.layers.hot_water ?? {}).some((pipes) =>
+      pipes.some(
+        (r) =>
+          r.points.length < 2 ||
+          r.points.some((p) => p.length !== 3 || !p.every(Number.isFinite)),
+      ),
+    ) ||
+    s.layers.fixtures.some(
+      (f) =>
+        f.body_m != null &&
+        (f.body_m.length !== 6 ||
+          !f.body_m.every(Number.isFinite) ||
+          [0, 1, 2].some((i) => f.body_m![i + 3]! <= f.body_m![i]!) ||
+          !f.tag),
     ) ||
     (s.element_ranges != null &&
       Object.entries(s.element_ranges).some(([style, ranges]) => {
@@ -109,6 +139,44 @@ export function validateScene(s: Scene, project: string, run: string) {
   )
     throw new Error("ข้อมูลเรขาคณิตหรือรุ่นแบบไม่ตรงกับโครงการ");
   return s;
+}
+const fixtureStatus: Record<string, string> = {
+  PRODUCT_SIZE: "ขนาดตามรุ่น",
+  PRODUCT_SIZE_ASSUMED_LEVEL: "ขนาดตามรุ่น ระดับติดตั้งสมมติ",
+  ASSUMED_BOX: "กล่องขนาดสมมติ",
+};
+/** Name a picked fixture as the drawings do, with its size and what the size rests on. */
+export function describeFixture(s: Scene, id: string | undefined) {
+  const f = s.layers.fixtures.find((row) => row.id === id);
+  if (!f?.body_m || !f.tag) return null;
+  const [x0, y0, z0, x1, y1, z1] = f.body_m;
+  const check = f.clearances;
+  const widths = check?.dry_entry_widths_mm;
+  const target = check?.dry_entry_target_mm;
+  let warning = "";
+  if (check?.wet_zone_review) {
+    warning = "ทบทวนโซนเปียกและทางเข้าห้องน้ำ";
+    if (
+      Array.isArray(widths) &&
+      widths.length > 0 &&
+      widths.every(Number.isFinite) &&
+      typeof target === "number" &&
+      Number.isFinite(target)
+    ) {
+      const width = Math.min(...widths);
+      warning = `ทบทวนโซนเปียก ทางแห้ง ${width} มม. เป้าร่าง ${target} มม.`;
+    }
+  }
+  const size = [x1 - x0, y1 - y0, z1 - z0].map((v) => Math.round(v * 1000));
+  return [
+    f.tag,
+    f.model ?? "ยังไม่เลือกรุ่น",
+    size.join("×") + " มม.",
+    fixtureStatus[f.shape_status ?? ""] ?? f.shape_status,
+    warning,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 }
 export async function fetchScene(
   project: string,

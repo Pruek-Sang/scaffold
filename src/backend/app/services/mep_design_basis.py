@@ -280,6 +280,13 @@ def build_mep_design_basis(runtime_snapshot: dict[str, Any]) -> dict[str, Any]:
         }
         if runtime_snapshot.get("fixture_reservations"):
             basis["sanitary_spatial_source"]["fixture_reservations"] = deepcopy(runtime_snapshot["fixture_reservations"])
+        layout_rule = runtime_snapshot.get("sanitary_layout_rule")
+        if layout_rule is not None:
+            from app.services.calculators.sanitary_wall_layout import RULE
+
+            if layout_rule != RULE["rule_id"]:
+                raise ValueError("SANITARY_SPATIAL_SOURCE_INVALID: unknown wall layout rule")
+            basis["sanitary_spatial_source"]["layout_rule"] = deepcopy(RULE)
         pilot = architecture.get("pilot_layout") or {}
         if not isinstance(pilot, dict):
             raise ValueError("SANITARY_SPATIAL_SOURCE_INVALID: malformed pilot")

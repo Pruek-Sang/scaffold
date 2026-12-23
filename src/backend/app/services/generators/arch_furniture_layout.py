@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, replace
-from typing import Sequence
+from typing import Any, Mapping, Sequence
 
 from shapely import get_coordinates, union_all
 from shapely.geometry import LineString, MultiPoint, Point, Polygon, box
@@ -115,6 +115,54 @@ class FurniturePiece:
     shape: str = "rect"  # "rect" | "circle"
     emit_in_3d: bool = True
     presentation_fixture_type: str | None = None
+    # Set for a sanitary fixture of the Run, so that a picked part names the fixture of the drawings.
+    fixture_id: str | None = None
+    tag: str | None = None
+    shape_status: str | None = None
+
+
+def _fixture_pieces(room_type: str, fixtures: Sequence[Mapping[str, Any]]) -> list[FurniturePiece]:
+    from app.services.sanitary_fixture_bodies import NAMES, body_boxes
+
+    styles = {"floor_drain": "frame"}
+    return [
+        FurniturePiece(
+            item_id=f"{row['fixture_id']}:{part}", room_id=row["room_id"], room_type=room_type,
+            category="sanitary_fixture", name=f"{NAMES[row['kind']]} {row['tag']}",
+            x_m=x0, y_m=y0, width_m=round(x1 - x0, 4), depth_m=round(y1 - y0, 4),
+            z_base_m=round(low / 1000, 4), height_m=round((high - low) / 1000, 4),
+            style_key=styles.get(row["kind"], "furn_ceramic"), presentation_fixture_type=row["kind"],
+            fixture_id=row["fixture_id"], tag=row["tag"], shape_status=row["shape_status"],
+        )
+        for row in fixtures for part, (x0, y0, x1, y1), low, high in body_boxes(row)
+    ]
+
+
+def _kitchen_around_sink(
+    room_id: str, room_type: str, fixtures: Sequence[Mapping[str, Any]],
+) -> list[FurniturePiece]:
+    """Draw the frozen counters and hob of a kitchen, then its sink."""
+    from app.services.sanitary_fixture_bodies import ASSUMED_MM
+
+    counters = next(row for row in fixtures if row["kind"] == "kitchen_sink")["counters_m"]
+    top = ASSUMED_MM["counter_top"] / 1000
+
+    def piece(suffix: str, category: str, name: str, rect: Sequence[float], z0: float, height: float,
+              style: str, shape: str = "rect") -> FurniturePiece:
+        a, b, c, d = rect
+        return FurniturePiece(f"{room_id}:{suffix}", room_id, room_type, category, name, round(a, 4), round(b, 4),
+                              round(c - a, 4), round(d - b, 4), z0, height, style, shape)
+
+    items = [piece("counter-h", "kitchen_counter", "Kitchen Counter", counters["back"], 0.0, top, "furn_counter")]
+    if counters["side"]:
+        items.append(piece("counter-v", "kitchen_counter", "Kitchen Return Counter", counters["side"], 0.0, top, "furn_counter"))
+    if counters["hob"]:
+        ring = 0.09
+        for index, (dx, dy) in enumerate(((-1, -1), (1, -1), (-1, 1), (1, 1)), 1):
+            cx, cy = counters["hob"][0] + dx * ring * 1.3, counters["hob"][1] + dy * ring * 1.3
+            items.append(piece(f"burner-{index}", "cooktop", f"Burner {index}",
+                               (cx - ring, cy - ring, cx + ring, cy + ring), top, 0.02, "frame", "circle"))
+    return [*items, *_fixture_pieces(room_type, fixtures)]
 
 
 def _group_bounds(pieces: Sequence[FurniturePiece]) -> tuple[float, float, float, float]:
@@ -148,8 +196,12 @@ def build_room_furniture_layout(
     door_sweeps_m: Sequence[BaseGeometry] = (),
     passage_clearances_m: Sequence[BaseGeometry] = (),
     low_window_clearances_m: Sequence[BaseGeometry] = (),
+    fixtures: Sequence[Mapping[str, Any]] = (),
 ) -> list[FurniturePiece]:
-    """Compute canonical presentation furniture/fixtures inside a room in WCS meters."""
+    """Compute canonical presentation furniture/fixtures inside a room in WCS meters.
+
+    `fixtures` are the frozen sanitary fixtures of this room. When given, they replace the drawn ones.
+    """
     normalized = room_type.casefold().replace("-", "_").replace(" ", "_")
     if min(width_m, depth_m) < 0.90:
         return []
@@ -159,6 +211,10 @@ def build_room_furniture_layout(
     if any(role in normalized for role in ("bed", "living", "lounge", "dining")):
         blocked_zones = (*blocked_zones, *low_window_clearances_m)
     items: list[FurniturePiece] = []
+    if fixtures:
+        if any(row["kind"] == "kitchen_sink" for row in fixtures):
+            return _kitchen_around_sink(room_id, normalized, fixtures)
+        return _fixture_pieces(normalized, fixtures)
 
     def _clears_zones(px: float, py: float, pw: float, pd: float) -> bool:
         if not blocked_zones:

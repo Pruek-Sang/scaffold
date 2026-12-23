@@ -78,6 +78,18 @@ class RoofGapPlane:
 
 
 @dataclass(frozen=True)
+class FixtureGapPoint:
+    fixture_id: str
+    display_id: str
+    fixture_type: str
+    room_id: str
+    room_name: str
+    floor_number: int | None
+    model: str | None
+    missing: tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class EngineeringGap:
     code: str
     discipline: str
@@ -86,10 +98,14 @@ class EngineeringGap:
     source_path: str | None = None
     blocks_final: bool = True
     roof_planes: tuple[RoofGapPlane, ...] = ()
+    fixtures: tuple[FixtureGapPoint, ...] = ()
 
     def to_payload(self) -> dict[str, Any]:
         row = asdict(self)
         planes = row.pop("roof_planes")
+        fixtures = row.pop("fixtures")
+        if fixtures:
+            row["fixtures"] = [{**point, "missing": list(point["missing"])} for point in fixtures]
         if planes:
             # Snapshot order may follow UUIDs. Keep the same readable order
             # in the contract, ledger, assumptions PDF and warning register.
@@ -1216,10 +1232,13 @@ def with_sanitary_schedule_pages(package: CadPackageContract, presentation: Any)
 def with_sanitary_fixture_source_gaps(
     package: CadPackageContract, composition: Mapping[str, Any],
 ) -> CadPackageContract:
-    """Nominal fixture dimensions do not prove physical installation support."""
+    """Keep each code open for the fixtures that still lack evidence. Nominal dimensions never count."""
+    from app.services.generators.sanitary_installation_evidence import gap_fixtures, installation_points, pending
+
     fixtures = _rows(composition.get("fixtures"))
     if not fixtures:
         return package
+    points = installation_points(composition, package.lineage["design_run_id"])
     definitions = (
         ("SANITARY_FIXTURE_HOST_SOURCE_GAP",
          "Fixture symbols have nominal footprints; physical host/mounting selection requires engineer input.",
@@ -1231,9 +1250,16 @@ def with_sanitary_fixture_source_gaps(
          "Nominal placement does not approve installation clearances; verify selected products, door sweeps and shower zone/tray intent.",
          "drawing_set.composition.fixtures[*].presentation"),
     )
-    pending = tuple(EngineeringGap(code, "sanitary", "blocking", message, source_path)
-                    for code, message, source_path in definitions)
-    codes = {gap.code for gap in pending}
+    open_gaps = []
+    for code, message, source_path in definitions:
+        rows = gap_fixtures(points, code)
+        if not rows:
+            continue
+        if len(rows) < len(points):
+            # The sheet note has no room for reasons. The ledger row lists what each fixture lacks.
+            message += f" Open at {len(rows)} of {len(points)}: " + ", ".join(row["display_id"] for row in rows) + "."
+        open_gaps.append(EngineeringGap(code, "sanitary", "blocking", message, source_path, fixtures=tuple(
+            FixtureGapPoint(**{**row, "missing": tuple(row["missing"])}) for row in rows)))
     files = []
     for file in package.files:
         if file.discipline != "sanitary":
@@ -1245,11 +1271,15 @@ def with_sanitary_fixture_source_gaps(
                         or row.get("floor_number") == sheet.floor_number]
             if sheet.model_kind == "wet_room_detail":
                 selected = [row for row in selected if str(row.get("room_id") or "") == sheet.viewport_crop_source_id]
+            shown = {str(row.get("fixture_id") or row.get("id") or "") for row in selected}
+            on_sheet = [point for point in points if point.fixture_id in shown]
+            codes = {gap.code for gap in open_gaps if pending(on_sheet, gap.code)}
+            # Complete evidence is not an approval, so the status stays with the engineer.
             sheets.append(replace(sheet, source_status="needs_engineer_input",
                 gap_codes=tuple(sorted(set(sheet.gap_codes) | codes))) if selected else sheet)
         existing = {gap.code for gap in file.gaps}
         files.append(replace(file, sheets=tuple(sheets),
-            gaps=(*file.gaps, *(gap for gap in pending if gap.code not in existing)),
+            gaps=(*file.gaps, *(gap for gap in open_gaps if gap.code not in existing)),
             final_status="NEEDS_ENGINEER_INPUT"))
     return replace(package, files=tuple(files))
 
