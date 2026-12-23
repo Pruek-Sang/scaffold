@@ -1856,7 +1856,15 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         issued = v2["rebar_takeoff"]["summary"]["concrete_by_category_m3"]
         drawn = sum(floor[f"{kind}_concrete_m3"] for floor in floors for kind in ("beam", "slab"))
         assert abs(drawn - sum(value for key, value in issued.items() if key not in {"footing", "column"})) < 0.002
-        review = [f"{bay['bay']} {bay['status']}" for floor in floors for bay in floor["bays"]]
+        bays = [bay for floor in floors for bay in floor["bays"]]
+        assert not [bay for bay in bays if bay["status"] == "short"], bays
+        with _pdf(files["STR-CALC"]) as doc:
+            report = "".join("".join(page.get_text().split()) for page in doc)
+        for slab in v2["slab_designs"]:
+            if slab["action_type"] != "slab_on_ground":
+                span = slab["design_span"]
+                assert f"DB{slab['bar_diameter_mm']}@{slab['bar_spacing_mm']}@{span['room_bar_spacing_mm']}" in report
+        review = [f"{bay['bay']} {bay['status']}" for bay in bays]
         return f"{len(lines)} column lines, {len(ancillary['beams_v2'])} beams; bays {', '.join(review)}"
 
     check("C4-FRAMING", framing_sheets_match)

@@ -9,18 +9,17 @@ import math
 from typing import Any
 
 from shapely.geometry import LineString, MultiPolygon, Polygon, box
-from shapely.ops import polygonize, unary_union
+from shapely.ops import unary_union
 
 from app.services.calculators.foundation_source import PEDESTAL_MIN_SIZE_M, foundation_top_level_m
 
 from .framing_load_path import _room_polygon
-from .rc_slab_and_beam import design_rc_slab_panel
 from .rebar_takeoff import COLUMN_LAP_ALLOWANCE_M
+from .slab_bays import MIN_AREA_M2 as _MIN_AREA_M2, bay_name, bay_requirement, beam_cells
 from .support_transfer import _projected_intervals
 
 Row = dict[str, Any]
 _TOL_M = 0.001
-_MIN_AREA_M2 = 0.01
 WALL_STRIP_M = 0.10  # Plate strips narrower than twice this lie under the outer wall faces.
 
 
@@ -160,15 +159,8 @@ def _open_edges(beams: list[Row], shape: Polygon, axes: str) -> list[Row]:
 
 def _bays(beams: list[Row], panels: list[Row], voids: list[Polygon], grids: list[Row], profile: Row) -> list[Row]:
     """Closed cells between beam centre lines, each compared with the steel issued for the rooms in it."""
-    names = {axis: [(float(g["position_m"]), str(g["axis_label"])) for g in grids if g["axis_direction"] == axis]
-             for axis in ("X", "Y")}
-
-    def label(axis: str, value: float) -> str:
-        return next((name for position, name in names[axis] if abs(position - value) <= _TOL_M), f"{value:.2f}")
-
-    lines = [LineString([(b["start_x_m"], b["start_y_m"]), (b["end_x_m"], b["end_y_m"])]) for b in beams]
     result = []
-    for cell in sorted(polygonize(unary_union(lines)), key=lambda p: (p.bounds[1], p.bounds[0])):
+    for cell in beam_cells(beams):
         x0, y0, x1, y1 = cell.bounds
         inside = [(p, p["shape"].intersection(cell).area) for p in panels if p["shape"] is not None]
         inside = [(p, area) for p, area in inside if area > _MIN_AREA_M2]
@@ -176,7 +168,7 @@ def _bays(beams: list[Row], panels: list[Row], voids: list[Polygon], grids: list
         short, long = sorted((x1 - x0, y1 - y0))
         void = sum(cell.intersection(v).area for v in voids)
         row: Row = {
-            "bay": f"{label('X', x0)}-{label('X', x1)} / {label('Y', y0)}-{label('Y', y1)}",
+            "bay": bay_name(cell, grids),
             "short_m": round(short, 3), "long_m": round(long, 3), "void_m2": round(void, 3),
             "panels": [p["code"] for p, _ in inside],
         }
@@ -187,21 +179,7 @@ def _bays(beams: list[Row], panels: list[Row], voids: list[Polygon], grids: list
         issued = [p["design"] for p, _ in loaded]
         row["issued_spacing_mm"] = max(int(d["bar_spacing_mm"]) for d in issued)
         row["issued_thickness_mm"] = min(float(d["selected_thickness_mm"]) for d in issued)
-        if void > _MIN_AREA_M2:
-            row["status"] = "opening"
-            continue
-        if abs(cell.area - short * long) > _MIN_AREA_M2:
-            row["status"] = "shape"
-            continue
-        weight = sum(area for _, area in loaded)
-        dead, live = (sum(float(p["design"][key]) * area for p, area in loaded) / weight
-                      for key in ("qd_kpa", "ql_kpa"))
-        need = design_rc_slab_panel({
-            "panel_id": row["bay"], "room_code": row["bay"], "floor_number": loaded[0][0]["design"]["floor_number"],
-            "action_type": "one_way" if long / short > 2.0 else "two_way", "lx_m": short, "ly_m": long,
-            "thickness_m": row["issued_thickness_mm"] / 1000, "dead_kn": dead * short * long,
-            "live_kn": live * short * long,
-        }, profile)
+        need = bay_requirement(cell, [(p["design"], area) for p, area in loaded], row["bay"], profile)
         row.update(
             required_spacing_mm=int(need["bar_spacing_mm"]),
             required_thickness_mm=float(need["selected_thickness_mm"]),
@@ -210,7 +188,9 @@ def _bays(beams: list[Row], panels: list[Row], voids: list[Polygon], grids: list
         enough = (need["passed"] and row["required_thickness_mm"] <= row["issued_thickness_mm"] + 1e-6
                   and row["required_spacing_mm"] >= row["issued_spacing_mm"]
                   and all(int(d["bar_diameter_mm"]) >= int(need["bar_diameter_mm"]) for d in issued))
-        row["status"] = "enough" if enough else "short"
+        # The full bay is only a lower limit where an opening or an irregular cell needs its own design.
+        special = "opening" if void > _MIN_AREA_M2 else "shape" if abs(cell.area - short * long) > _MIN_AREA_M2 else ""
+        row["status"] = (special or "enough") if enough else "short"
     return result
 
 
