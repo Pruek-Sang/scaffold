@@ -56,6 +56,9 @@ class PumpCalculationModel:
     source_notes: list[str] = field(default_factory=list)
     duty: dict[str, Any] | None = None
     head_check: dict[str, Any] | None = None
+    # The same check with the pipes from the storage tank to the house. None means that this Run
+    # predates the site works, so nothing may be said about them.
+    site_head: dict[str, Any] | None = None
     # Soil drain slope from the same frozen rule as PIPE-LAYOUT. None means
     # a legacy source carries no soil rule; the PDF then prints NEEDS INPUT.
     soil_slope: str | None = None
@@ -66,6 +69,8 @@ class PumpCalculationModel:
             payload.pop("duty")
         if self.head_check is None:
             payload.pop("head_check")
+        if self.site_head is None:
+            payload.pop("site_head")
         if self.soil_slope is None:
             payload.pop("soil_slope")
         encoded = json.dumps(
@@ -370,6 +375,7 @@ def build_pump_calculation_model(
         notes = ["Preliminary curve comparison at design Q and H. Confirm site losses before installation."]
         if head_check and (head_check["flow_lpm"] != exact_flow_lpm or head_check["design_m"] != head_m):
             raise PumpCalculationModelError("Measured route does not match the pump operating point")
+    site_head = _site_head(sanitary.get("route_measurements") or {}, head_check, head_m)
     if pipe_sizes["supply"] is None:
         notes.append("MAIN SUPPLY NOMINAL SIZE NEEDS INPUT: absent from frozen calculation; branch is not a main.")
     if soil_slope is None:
@@ -415,8 +421,9 @@ def build_pump_calculation_model(
         engineer_review_required=bool(
             pump_basis.get("engineer_review_required", True)
         ) or pipe_sizes["supply"] is None or soil_slope is None
+        or bool(site_head and site_head["status"] != "WITHIN DESIGN")
         or bool(geometry_status and geometry_status not in {"engineer_verified", "verified"}),
-        source_notes=notes, duty=duty, head_check=head_check, soil_slope=soil_slope,
+        source_notes=notes, duty=duty, head_check=head_check, site_head=site_head, soil_slope=soil_slope,
     )
 
 
@@ -426,6 +433,27 @@ def _checked_slope(value: Any, field: str) -> str:
         raise PumpCalculationModelError(f"{field} must be a 1:N slope label")
     _positive_float(label[2:], field)
     return label
+
+
+def _site_head(register: dict[str, Any], head_check: dict[str, Any] | None, design_m: float) -> dict[str, Any] | None:
+    """Read the frozen head that includes the site pipes. Never infer a pass from the house pipes alone."""
+    works = register.get("site_works")
+    if works is None:
+        return None
+    if works.get("model_hash") != register.get("model_hash"):
+        raise PumpCalculationModelError("Site works belong to another sanitary model")
+    required = works.get("head_with_site_feed_m")
+    if required is None or head_check is None:
+        reasons = sorted(set((works.get("missing") or {}).values()))
+        return {"status": "NOT VERIFIED", "missing": reasons or ["ไม่มีค่าเฮดที่รวมท่อนอกบ้านใน Run นี้"]}
+    required = _positive_float(required, "site_works.head_with_site_feed_m")
+    within = works.get("meets_design_head")
+    # The frozen head is rounded to a millimetre, so its flag is only compared outside that rounding.
+    if (works.get("design_head_m") != design_m or type(within) is not bool
+            or required < head_check["required_m"] - 0.0006
+            or abs(required - design_m) > 0.0006 and within != (required < design_m)):
+        raise PumpCalculationModelError("The head with site pipes contradicts the pump operating point")
+    return {"status": "WITHIN DESIGN" if within else "EXCEEDS DESIGN", "required_m": required, "design_m": design_m}
 
 
 def _soil_slope(route_constraints: dict[str, Any]) -> str | None:

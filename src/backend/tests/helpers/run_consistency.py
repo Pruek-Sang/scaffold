@@ -757,8 +757,9 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                 if case.startswith("hip"):
                     assert "Risers" in printed
                     # Both floors name the same risers, so a branch can be followed down.
-                    codes = set(re.findall(r"R01-02-(?:CW|HW|DR|VT)-\d\d", printed))
-                    assert len(codes) == len(risers)
+                    codes = set(re.findall(r"R\d\d-\d\d-(?:CW|HW|DR|VT)-\d\d", printed))
+                    assert codes == {f"R01-02-{ {'soil': 'DR', 'supply': 'CW', 'vent': 'VT'}[r['system']]}-01"
+                                     for r in risers}, (floor, codes)
                     for riser in risers:
                         assert f"{riser['length_m']:.3f}" in printed
         with _pdf(files["A-12"]) as views:
@@ -1348,6 +1349,12 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                     assert len(pump_pdf) == 2 and "Hreq" in pump_pdf[0].get_text()
                     assert duty["code"] in pump_pdf[0].get_text()
                     assert duty["code"] in pump_pdf[1].get_text()
+                    # The page states the house pipes and the total with the site pipes of this Run apart.
+                    total = register["site_works"]["head_with_site_feed_m"]
+                    heads = re.findall(r"Hreq (\d+\.\d{3}) m · (WITHIN|EXCEEDS) DESIGN",
+                                       " ".join(pump_pdf[0].get_text().split()))
+                    assert heads == [(f"{proof['required_m']:.3f}", "WITHIN"), (f"{total:.3f}", "WITHIN")]
+                    assert proof["required_m"] - .001 <= total <= duty["head_m"]
             elif source.get("kind") == "wall_head_joint":
                 assert codes == ["RMUTT-PU"]
             elif source.get("kind") == "branch_breaker":

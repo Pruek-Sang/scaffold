@@ -48,6 +48,7 @@
     "src/backend/tests/unit/test_phase28i_site_alias_contract.py",
     "src/backend/tests/unit/test_phase28i_estimate_review.py",
     "src/backend/tests/services/test_phase28i_pump_calc_soil_slope_row.py",
+    "src/backend/tests/services/test_pump_calc_site_head.py",
     "src/backend/tests/unit/test_phase28i_inclined_pipe_clearance.py",
     "src/backend/tests/unit/test_phase28i_drawing_repeat_provenance.py",
     "src/backend/tests/unit/test_phase14_price_and_opening_consistency.py",
