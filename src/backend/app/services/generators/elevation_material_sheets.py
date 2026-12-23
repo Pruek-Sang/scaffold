@@ -48,6 +48,7 @@ logger = logging.getLogger(__name__)
 SCALES = (50, 75, 100, 150, 200, 250, 500)
 TEXT_MM = 2.6
 VOID = "void"
+SAME_PLANE_MM = 150.0
 # Drawing band of the sheet, in paper millimetres.
 _LEFT, _WIDTH, _GROUND_Y, _HEIGHT = 44.0, 262.0, 128.0, 135.0
 
@@ -71,6 +72,7 @@ FINISHES: dict[str, Finish] = {
     "canopy": Finish("M8", "เสา คาน กันสาดทางเข้า (จากภาพ 3 มิติ)", "ไม่มีใน BOQ", HexColor("#E3DACB")),
     "window": Finish("M9", "หน้าต่างอะลูมิเนียม กระจก", "A4, A-11", HexColor("#D5E8F0")),
     "door": Finish("M10", "ประตู", "A3, A-11", HexColor("#C79A6B")),
+    "recess": Finish("M11", "ผนังด้านในที่จอดรถหรือเฉลียง", "ARCH-PLAST-INT", HexColor("#DDD8CC")),
 }
 _PORCH_FINISH = {"concrete": "porch", "stair": "porch", "door_leaf": "cladding"}
 _ROOF_MATERIAL = {
@@ -132,8 +134,66 @@ def _toward(facade: ElevationFacade) -> float:
     return 1.0 if facade.direction in {"NORTH", "EAST"} else -1.0
 
 
+def _aperture(facade: ElevationFacade, floor: DXFFloorInput, wall: Mapping[str, Any],
+              opening: Mapping[str, Any]) -> tuple[float, float, float, float]:
+    ends = opening_endpoints(dict(wall), dict(opening))
+    left, right = sorted(facade.project(point) for point in ends)
+    bottom = floor.level_z_mm + float(opening.get("sill_height_mm") or 0)
+    return left, bottom, right, bottom + float(opening["height_mm"])
+
+
+@dataclass(frozen=True)
+class FacadeWall:
+    """A wall parallel to the side. ``inner`` is the part that shows only through an open area in front of it."""
+
+    wall_id: str
+    floor_id: str
+    depth: float
+    outer: BaseGeometry
+    inner: BaseGeometry
+
+
+def facade_walls(
+    facade: ElevationFacade, floors: Sequence[DXFFloorInput],
+) -> tuple[list[FacadeWall], dict[str, BaseGeometry]]:
+    """Walls of one side with their open areas cut out, and the outline of each open area."""
+    toward, across = _toward(facade), 1 - facade.axis
+    whole: list[tuple[str, str, float, BaseGeometry]] = []
+    voids: dict[str, BaseGeometry] = {}
+    depth_of: dict[str, float] = {}
+    host_of: dict[str, str] = {}
+    outside: set[str] = set()
+    for floor in floors:
+        hosts = {str(wall["id"]): wall for wall in floor.wall_segments}
+        for wall in floor.wall_segments:
+            start, end, *_ = wall_geometry(wall)
+            if abs(start[across] - end[across]) > 1 or not wall.get("height_mm"):
+                continue
+            key = str(wall["id"])
+            left, right = sorted((facade.project(start), facade.project(end)))
+            depth_of[key] = toward * start[across] + float(wall.get("thickness_mm") or 0) / 2
+            if wall.get("is_exterior"):
+                outside.add(key)
+            whole.append((key, str(floor.floor_id), depth_of[key],
+                          box(left, floor.level_z_mm, right, floor.level_z_mm + float(wall["height_mm"]))))
+        for opening in floor.openings:
+            host = str(opening.get("host_wall_segment_id"))
+            if host in depth_of and str(opening.get("opening_type") or "").lower() not in {"door", "window"}:
+                voids[str(opening["id"])] = box(*_aperture(facade, floor, hosts[host], opening))
+                host_of[str(opening["id"])] = host
+    result = []
+    for key, floor_id, depth, region in whole:
+        # Rooms on both sides draw their own copy of a shared wall, so an open area cuts every copy.
+        own = unary_union([void for name, void in voids.items() if abs(depth_of[host_of[name]] - depth) < SAME_PLANE_MM])
+        ahead = unary_union([void for name, void in voids.items()
+                             if host_of[name] in outside and depth_of[host_of[name]] - depth >= SAME_PLANE_MM])
+        outer = facade.wall_regions.get(key, Polygon()).difference(own)
+        result.append(FacadeWall(key, floor_id, depth, outer, region.intersection(ahead).difference(own).difference(outer)))
+    return result, voids
+
+
 def facade_surfaces(
-    facade: ElevationFacade, floors: Sequence[DXFFloorInput], spans: Mapping[str, Any],
+    facade: ElevationFacade, floors: Sequence[DXFFloorInput],
     slabs: Iterable[ElevationSlabProfile], roofs: Iterable[tuple[str, float, Iterable[Any], Iterable[Any]]],
     parapets: Iterable[tuple[str, BaseGeometry]], geometry: Mapping[str, Any], scene: Mapping[str, Any] | None,
 ) -> list[Surface]:
@@ -141,27 +201,30 @@ def facade_surfaces(
     toward, across = _toward(facade), 1 - facade.axis
     faces: list[Surface] = []
     front: dict[str, float] = {}
-    hosts: dict[str, float] = {}
-    for floor, wall in facade.walls:
-        start, end, *_ = wall_geometry(wall)
-        depth = max(toward * start[across], toward * end[across]) + float(wall.get("thickness_mm") or 0) / 2
-        key = str(wall["id"])
-        hosts[key] = depth
-        front[str(floor.floor_id)] = max(front.get(str(floor.floor_id), -math.inf), depth)
-        faces.append(Surface("wall", facade.wall_regions[key], depth, key))
+    walls, voids = facade_walls(facade, floors)
+    hosts = {wall.wall_id: wall for wall in walls}
+    for wall in walls:
+        if wall.outer.area > 1:
+            front[wall.floor_id] = max(front.get(wall.floor_id, -math.inf), wall.depth)
+        faces.append(Surface("wall", wall.outer, wall.depth, wall.wall_id))
+        faces.append(Surface("recess", wall.inner, wall.depth, wall.wall_id))
     for floor in floors:
+        sources = {str(wall["id"]): wall for wall in floor.wall_segments}
         for opening in floor.openings:
             host = str(opening.get("host_wall_segment_id"))
             if host not in hosts:
                 continue
-            first, second, bottom, top = spans[str(opening["id"])]
-            left, right = sorted((facade.project(first), facade.project(second)))
+            key = str(opening["id"])
+            if key in voids:
+                shown_in = facade.wall_regions.get(host, Polygon())
+                faces.append(Surface(VOID, voids[key].intersection(shown_in), hosts[host].depth + 1, key))
+                continue
+            left, bottom, right, top = _aperture(facade, floor, sources[host], opening)
             shape: BaseGeometry = box(left, bottom, right, top)
             if opening.get("opening_subtype") == "fixed_circular_infill":
                 shape = Point((left + right) / 2, (bottom + top) / 2).buffer(min(right - left, top - bottom) / 2, 32)
-            kind = str(opening.get("opening_type") or "").lower()
-            faces.append(Surface(kind if kind in {"door", "window"} else VOID,
-                                 shape.intersection(facade.wall_regions[host]), hosts[host] + 1, str(opening["id"])))
+            faces.append(Surface(str(opening["opening_type"]).lower(), shape.intersection(
+                unary_union([hosts[host].outer, hosts[host].inner])), hosts[host].depth + 1, key))
     for slab in slabs:
         faces.append(Surface("edge", box(*slab.bounds), front.get(slab.floor_id, 0.0) + 2, f"slab:{slab.floor_id}"))
     lowest = min((floor.floor_number for floor in floors), default=1)
@@ -212,14 +275,15 @@ def ground_level(scene: Mapping[str, Any] | None) -> float:
 
 
 def visible_surfaces(faces: Iterable[Surface], ground_mm: float) -> list[Surface]:
-    """Cut away what the ground and nearer faces cover. The result has no overlaps."""
+    """Cut away what the ground and nearer faces cover. Only an open area lets the faces behind it show."""
     result: list[Surface] = []
     covered: BaseGeometry = box(-1e6, -1e6, 1e6, ground_mm)
     for face in sorted(faces, key=lambda row: (-row.depth, row.source)):
         region = face.region.difference(covered)
         if region.area > 1:
             result.append(Surface(face.finish, region, face.depth, face.source))
-        covered = covered.union(face.region)
+        if face.finish != VOID:
+            covered = covered.union(face.region)
     return result
 
 
@@ -231,7 +295,7 @@ def finish_areas(faces: Iterable[Surface]) -> dict[str, float]:
 
 
 def opening_rows(
-    facade: ElevationFacade, floors: Sequence[DXFFloorInput], spans: Mapping[str, Any],
+    facade: ElevationFacade, floors: Sequence[DXFFloorInput],
     faces: Iterable[Surface], numbers: Mapping[str, tuple[str, str]],
 ) -> list[dict[str, Any]]:
     """Openings that one side shows, in number order, with levels from the datum and how much of the head is hidden."""
@@ -239,22 +303,24 @@ def opening_rows(
     for face in faces:
         if face.finish in {"door", "window", VOID}:
             seen[face.source] = max(seen.get(face.source, -math.inf), face.region.bounds[3])
-    hosts = {str(wall["id"]) for _, wall in facade.walls}
     rows = []
     for floor in floors:
+        walls = {str(wall["id"]): wall for wall in floor.wall_segments}
         for opening in floor.openings:
             key = str(opening["id"])
-            if str(opening.get("host_wall_segment_id")) not in hosts or key not in numbers or key not in seen:
+            if key not in numbers or key not in seen:
                 continue
-            first, second, bottom, top = spans[key]
-            left, right = sorted((facade.project(first), facade.project(second)))
+            wall = walls[str(opening["host_wall_segment_id"])]
+            left, bottom, right, top = _aperture(facade, floor, wall, opening)
             hinge = None
             if str(opening.get("swing_side") or "") in {"left", "right"}:
+                first, second = opening_endpoints(wall, opening)
                 hinge = facade.project(second if opening["swing_side"] == "right" else first)
             rows.append({
                 "id": key, "number": numbers[key][0], "mark": numbers[key][1], "floor": floor.floor_number,
                 "type": str(opening.get("opening_type") or ""), "subtype": str(opening.get("opening_subtype") or ""),
                 "left_mm": left, "right_mm": right, "bottom_mm": bottom, "top_mm": top, "hinge_mm": hinge,
+                "recessed": str(opening.get("host_wall_segment_id")) not in facade.wall_regions,
                 "head_hidden_mm": round(max(0.0, top - seen[key])),
                 "opening": opening})
     return sorted(rows, key=lambda row: row["number"])
@@ -300,6 +366,10 @@ class _View:
 
     def model(self, x: float, y: float) -> tuple[float, float]:
         return (x - self.origin[0]) * self.scale, (y - self.origin[1]) * self.scale
+
+    def blocked(self) -> BaseGeometry:
+        """Tags drawn so far, in facade millimetres."""
+        return unary_union([box(*self.model(*tag.bounds[:2]), *self.model(*tag.bounds[2:])) for tag in self.taken])
 
     def line(self, *points: tuple[float, float]) -> None:
         for (ax, ay), (bx, by) in zip(points, points[1:]):
@@ -458,7 +528,7 @@ def _finish_tags(view: _View, faces: Sequence[Surface], left: float, right: floa
         if not parts:
             continue
         for part in parts[:1 if key in {"window", "door"} else 2]:
-            blocked = unary_union([box(*view.model(*area.bounds[:2]), *view.model(*area.bounds[2:])) for area in view.taken])
+            blocked = view.blocked()
             open_part = max((p for p in get_parts(part.difference(blocked)) if p.geom_type == "Polygon"),
                             key=lambda p: p.area, default=None)
             spot = polylabel(open_part, tolerance=20) if open_part is not None and open_part.area > radius**2 else None
@@ -535,7 +605,7 @@ def _tables(
     canvas.line((split + 1) * mm, (y0 + 3) * mm, (split + 1) * mm, (y0 + height - 3) * mm)
     view.text(split + 4, top, "ช่องเปิดด้านนี้ (ระดับเทียบ ±0.000 หน่วย ม.)", bold=True, size=3.0, colour=ACCENT_NAVY)
     columns = ((4, "เลข", "left"), (18, "แบบ", "left"), (46, "กว้าง×สูง", "right"), (64, "ขอบล่าง", "right"),
-               (81, "หัวช่อง", "right"), (113, "ถูกบัง", "right"))
+               (81, "หัวช่อง", "right"), (113, "หมายเหตุ", "right"))
     y = top - step * 1.15
     for offset, title, align in columns:
         view.text(split + offset, y, title, bold=True, align=align, colour=INK_SECONDARY)
@@ -543,7 +613,7 @@ def _tables(
     shown = list(rows[:room if len(rows) <= room else room - 1])
     for row in shown:
         y -= step
-        hidden = f"หัวช่อง {row['head_hidden_mm'] / 1000:.2f}" if row["head_hidden_mm"] >= 5 else "-"
+        hidden = "อยู่ด้านใน" if row["recessed"] else f"ชายคาบัง {row['head_hidden_mm'] / 1000:.2f}" if row["head_hidden_mm"] >= 5 else "-"
         size = f"{(row['right_mm'] - row['left_mm']) / 1000:.2f}×{(row['top_mm'] - row['bottom_mm']) / 1000:.2f}"
         for (offset, _title, align), value in zip(columns, (
                 row["number"], row["mark"], size, f"{row['bottom_mm'] / 1000:+.3f}", f"{row['top_mm'] / 1000:+.3f}", hidden),
@@ -599,28 +669,40 @@ def draw_material_view(
         x += 3.2
     canvas.setStrokeColor(INK_SECONDARY)
     canvas.setLineWidth(0.18 * mm)
-    for finish in dict.fromkeys(face.finish for face in shown):
-        region = unary_union([face.region for face in shown if face.finish == finish])
-        view.region(region, HexColor("#FFFFFF") if finish == VOID else FINISHES[finish].tint)
+    for finish in dict.fromkeys(face.finish for face in shown if face.finish != VOID):
+        view.region(unary_union([face.region for face in shown if face.finish == finish]), FINISHES[finish].tint)
     by_source: dict[str, BaseGeometry] = {}
     for face in shown:
         if face.finish in {"door", "window", VOID}:
             by_source[face.source] = by_source.get(face.source, Polygon()).union(face.region)
+    inside = unary_union([face.region for face in shown if face.finish == "recess"]).buffer(-1)
     for row in rows:
         region = by_source.get(row["id"])
         if region is None:
             continue
         _joinery(view, row, region)
-        if row["type"] in {"door", "window"}:
+        if row["type"] in {"door", "window"} or region.intersects(inside):
             continue
+        # Nothing stands behind this area: one sees right through the house.
         x0, z0, x1, z1 = region.bounds
         canvas.setStrokeColor(BORDER_SUBTLE)
         canvas.setLineWidth(0.13 * mm)
         view.line(view.at(x0, z0), view.at(x1, z1))
         view.line(view.at(x0, z1), view.at(x1, z0))
-    for row in rows:
+    leaves = unary_union([face.region for face in shown if face.finish in {"door", "window"}])
+    for row in sorted(rows, key=lambda row: row["type"] not in {"door", "window"}):
         region = by_source.get(row["id"])
         if region is None:
+            continue
+        if row["type"] not in {"door", "window"}:
+            blocked = leaves.union(view.blocked())
+            clear = max((p for p in get_parts(region.difference(blocked)) if p.geom_type == "Polygon"),
+                        key=lambda p: p.area, default=None)
+            spot = polylabel(clear, tolerance=20) if clear is not None else region.representative_point()
+            x, y = view.at(spot.x, spot.y)
+            view.tag(x, y, row["number"], radius=4.6)
+            view.text(x, y - 8, "โล่ง", align="centre", colour=INK_SECONDARY)
+            view.taken.append(box(x - 5, y - 9, x + 5, y - 5))
             continue
         x0, z0, x1, z1 = region.bounds
         (ax, ay), (bx, by) = view.at(x0, z0), view.at(x1, z1)
@@ -633,9 +715,6 @@ def draw_material_view(
                                                  for area in view.taken)), spots[0])
         view.tag(x, y, row["number"], sides=6 if row["type"] == "window" else 0, radius=4.6,
                  colour=ACCENT_NAVY if row["type"] == "window" else INK_PRIMARY)
-        if row["type"] not in {"door", "window"}:
-            view.text(x, y - 8, "โล่ง", align="centre", colour=INK_SECONDARY)
-            view.taken.append(box(x - 5, y - 9, x + 5, y - 5))
     tags = _finish_tags(view, shown, left, right)
     marks = level_marks(floors, roof_models, ground)
     _levels(view, marks, right + 14)
@@ -643,9 +722,10 @@ def draw_material_view(
     y = base - 8.0
     drop = 1.5
     grids = grid_positions(source, facade)
-    for floor in sorted({row["floor"] for row in rows}):
+    fronts = [row for row in rows if not row["recessed"]]
+    for floor in sorted({row["floor"] for row in fronts}):
         stops = [0.0, facade.width_mm]
-        for row in rows:
+        for row in fronts:
             if row["floor"] == floor:
                 stops.extend((row["left_mm"], row["right_mm"]))
         strings[f"floor_{floor}"] = _string(view, y, stops, f"ช่องเปิดชั้น {floor}", drop)

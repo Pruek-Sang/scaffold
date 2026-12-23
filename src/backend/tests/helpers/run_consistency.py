@@ -1465,6 +1465,7 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                         for o in p["openings"]}
         exterior = {str(w["id"]) for w in geometry["walls"] if w.get("is_exterior")}
         named: dict[str, str] = {}
+        recessed: set[str] = set()
         with _pdf(files["A2"]) as pdf:
             assert len(pdf) == 8
             for index, view in enumerate(views, 4):
@@ -1472,6 +1473,8 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                 for row in view["openings"]:
                     source = openings[row["id"]]
                     named[row["id"]] = row["number"]
+                    if row["recessed"]:
+                        recessed.add(row["id"])
                     assert row["number"] in text and row["right_mm"] - row["left_mm"] == pytest.approx(
                         1000 * float(source["width_m"]), abs=1), row
                 for level in view["levels"]:
@@ -1479,8 +1482,14 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                 assert view["finish_tags"].keys() == {k for k in view["visible_area_m2"] if k != "void"}
                 assert view["strings_m"]["overall"] and sum(view["strings_m"]["grid"]) > 0
         # The stair passage stands behind the front rooms, so no side shows it.
-        assert named.keys() == {key for key, o in openings.items() if str(o["wall_segment_id"]) in exterior
-                                and o.get("opening_subtype") != "stair_passage"}
+        assert named.keys() - recessed == {key for key, o in openings.items() if str(o["wall_segment_id"]) in exterior
+                                           and o.get("opening_subtype") != "stair_passage"}
+        # Doors and windows that face the carport or the terrace show through the open side.
+        open_rooms = {str(r["id"]) for r in geometry["rooms"] if r["room_type"] in {"parking", "terrace"}}
+        toward_open = {key for key, o in openings.items() if str(o["wall_segment_id"]) not in exterior
+                       and o["opening_type"] in {"door", "window"}
+                       and {str(o.get("room_id")), str(o.get("connects_to_room_id"))} & open_rooms}
+        assert toward_open and recessed == toward_open, (recessed, toward_open)
         assert all(number == plan_numbers[key] for key, number in named.items())
         ground = 1000 * min([0.0, *(float(p["z_bottom_m"]) for p in scene["entry_porch"])])
         assert {v["ground_mm"] for v in views} == {round(ground)}
@@ -1488,7 +1497,7 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             assert any(part in v["visible_area_m2"] for v in views), part
         gable = {v["direction"]: v["visible_area_m2"].get("gable", 0) for v in views}
         assert (gable["WEST"] + gable["EAST"] + gable["SOUTH"] + gable["NORTH"] > 0) == bool(scene["gable_walls"])
-        return f"{len(named)} facade openings, ground {ground:+.0f} mm, gable {gable}"
+        return f"{len(named)} facade openings, {len(recessed)} behind open sides, ground {ground:+.0f} mm, gable {gable}"
 
     if case.startswith(("hip", "muji")):
         check("A2-MATERIALS", elevation_materials_match)

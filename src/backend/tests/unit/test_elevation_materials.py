@@ -13,7 +13,6 @@ from shapely.geometry import box
 from app.services.generators import elevation_material_sheets as sheets
 from app.services.generators.architectural_plan_geometry import (
     elevation_facades,
-    elevation_opening_spans,
     elevation_storey_projection,
     elevation_wall_heights,
 )
@@ -45,16 +44,15 @@ def _scene() -> dict[str, Any]:
 
 
 def _side(direction: str, floor: DXFFloorInput, scene: dict[str, Any] | None, roofs: Any = (),
-          geometry: dict[str, Any] | None = None) -> tuple[Any, list[sheets.Surface], Any]:
+          geometry: dict[str, Any] | None = None) -> tuple[Any, list[sheets.Surface]]:
     facade, = [f for f in elevation_facades([floor]) if f.direction == direction]
-    spans = elevation_opening_spans([floor])
     slabs, _gaps = elevation_storey_projection(facade, elevation_wall_heights([floor]))
-    faces = sheets.facade_surfaces(facade, [floor], spans, slabs, roofs, [], geometry or {}, scene)
-    return facade, sheets.visible_surfaces(faces, sheets.ground_level(scene)), spans
+    faces = sheets.facade_surfaces(facade, [floor], slabs, roofs, [], geometry or {}, scene)
+    return facade, sheets.visible_surfaces(faces, sheets.ground_level(scene))
 
 
 def test_visible_faces_do_not_overlap_and_keep_their_measured_area() -> None:
-    _facade, shown, _spans = _side("SOUTH", _floor(), _scene())
+    _facade, shown = _side("SOUTH", _floor(), _scene())
     areas = sheets.finish_areas(shown)
     assert areas["door"] == pytest.approx(0.9 * 2.1) and areas["window"] == pytest.approx(1.8 * 1.2)
     assert areas["wall"] == pytest.approx(8 * 3 - areas["door"] - areas["window"])
@@ -66,14 +64,14 @@ def test_visible_faces_do_not_overlap_and_keep_their_measured_area() -> None:
 
 def test_an_eave_in_front_hides_the_window_head_by_the_measured_amount() -> None:
     fascia = [[(-500, 2700), (8500, 2700), (8500, 2900), (-500, 2900)]]
-    facade, shown, spans = _side("SOUTH", _floor(), None, [("R1", 600.0, [], fascia)])
+    facade, shown = _side("SOUTH", _floor(), None, [("R1", 600.0, [], fascia)])
     rows = {r["id"]: r for r in sheets.opening_rows(
-        facade, [_floor()], spans, shown, {"entry": ("D101", "D01"), "window": ("W101", "W01")})}
+        facade, [_floor()], shown, {"entry": ("D101", "D01"), "window": ("W101", "W01")})}
     assert rows["window"]["head_hidden_mm"] == 200 and rows["entry"]["head_hidden_mm"] == 0
     assert (rows["window"]["bottom_mm"], rows["window"]["top_mm"]) == (1700, 2900)
     behind = _side("SOUTH", _floor(), None, [("R1", -9000.0, [], fascia)])
     assert all(r["head_hidden_mm"] == 0 for r in sheets.opening_rows(
-        behind[0], [_floor()], spans, behind[1], {"entry": ("D101", "D01"), "window": ("W101", "W01")}))
+        behind[0], [_floor()], behind[1], {"entry": ("D101", "D01"), "window": ("W101", "W01")}))
 
 
 def test_gable_closure_and_entry_show_only_on_the_sides_that_see_them() -> None:
@@ -94,8 +92,34 @@ def test_ground_follows_the_entry_steps_and_stays_at_the_datum_without_them() ->
 
 
 def test_hidden_openings_stay_out_of_the_table_of_that_side() -> None:
-    facade, shown, spans = _side("NORTH", _floor(), None)
-    assert sheets.opening_rows(facade, [_floor()], spans, shown, {"entry": ("D101", "D01"), "window": ("W101", "W01")}) == []
+    facade, shown = _side("NORTH", _floor(), None)
+    assert sheets.opening_rows(facade, [_floor()], shown, {"entry": ("D101", "D01"), "window": ("W101", "W01")}) == []
+
+
+def test_an_open_side_shows_the_wall_and_door_behind_it_but_not_the_rest_of_that_wall() -> None:
+    floor = _floor()
+    inner = [{**floor.wall_segments[0], "id": key, "start_y_mm": 3000.0, "end_y_mm": 3000.0, "is_exterior": False}
+             for key in ("car-side", "room-side")]  # Both rooms draw the shared wall.
+    floor.wall_segments.extend(inner)
+    base = {"room_id": "room", "properties": {}, "sill_height_mm": 0.0, "position_along_wall_mm": 1000.0}
+    floor.openings = [
+        {**base, "id": "car", "host_wall_segment_id": "front", "opening_type": "opening",
+         "opening_subtype": "vehicle_open_front", "width_mm": 5000.0, "height_mm": 2600.0},
+        {**base, "id": "door", "host_wall_segment_id": "car-side", "opening_type": "door", "opening_subtype": "single_swing",
+         "width_mm": 900.0, "height_mm": 2000.0, "position_along_wall_mm": 2000.0, "swing_side": "left"},
+        {**base, "id": "hidden", "host_wall_segment_id": "car-side", "opening_type": "door", "opening_subtype": "single_swing",
+         "width_mm": 900.0, "height_mm": 2000.0, "position_along_wall_mm": 6500.0}]
+    facade, shown = _side("SOUTH", floor, None)
+    areas = sheets.finish_areas(shown)
+    assert areas["void"] == pytest.approx(5.0 * 2.6) and areas["door"] == pytest.approx(0.9 * 2.0)
+    assert areas["recess"] == pytest.approx(areas["void"] - areas["door"])
+    assert areas["wall"] == pytest.approx(8 * 3 - areas["void"])
+    rows = sheets.opening_rows(facade, [floor], shown, {k: (k, "-") for k in ("car", "door", "hidden")})
+    assert {r["id"]: r["recessed"] for r in rows} == {"car": False, "door": True}
+    # With the same open area in the wall behind, one sees through to the back wall of the house.
+    floor.openings[1:] = [{**floor.openings[0], "id": "through", "host_wall_segment_id": "room-side"}]
+    through = _side("SOUTH", floor, None)[1]
+    assert {f.source for f in through if f.finish == "recess"} == {"back"}
 
 
 def test_equal_levels_share_one_mark_in_height_order() -> None:
@@ -111,8 +135,8 @@ def test_equal_levels_share_one_mark_in_height_order() -> None:
 @pytest.mark.parametrize("scene", [_scene(), None])
 def test_sheet_prints_numbers_levels_strings_and_missing_entry(scene: dict[str, Any] | None) -> None:
     floor = _floor()
-    facade, shown, spans = _side("SOUTH", floor, scene)
-    rows = sheets.opening_rows(facade, [floor], spans, shown, {"entry": ("D101", "D01"), "window": ("W101", "W01")})
+    facade, shown = _side("SOUTH", floor, scene)
+    rows = sheets.opening_rows(facade, [floor], shown, {"entry": ("D101", "D01"), "window": ("W101", "W01")})
     stream = io.BytesIO()
     page = pdf_canvas.Canvas(stream, pagesize=landscape(A3))
     source = GeneratorInput.__new__(GeneratorInput)

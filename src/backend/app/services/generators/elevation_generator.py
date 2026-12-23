@@ -259,7 +259,7 @@ class ElevationGenerator(BaseGenerator):
         for index, facade in enumerate(facades, start=len(facades) + 1):
             canvas.showPage()
             material_pages.append(self._draw_materials(
-                canvas, input_data, floors, facade, spans, roof_models, parapets, scene, numbers, index,
+                canvas, input_data, floors, facade, roof_models, parapets, scene, numbers, index,
                 2 * len(facades), source_status, gaps, gap_planes))
         if not facades:
             self._sheet_frame(canvas, input_data, "NO ELEVATION", 1, 1, None, source_status, gaps,
@@ -278,8 +278,8 @@ class ElevationGenerator(BaseGenerator):
                                          "pages": pages, "material_pages": material_pages})
 
     def _draw_materials(self, canvas: pdf_canvas.Canvas, source: GeneratorInput, floors: list[DXFFloorInput],
-                        facade: ElevationFacade, spans: dict[str, Any], roof_models: list[_RoofModel],
-                        parapets: list[ParapetSolid], scene: dict[str, Any] | None,
+                        facade: ElevationFacade, roof_models: list[_RoofModel], parapets: list[ParapetSolid],
+                        scene: dict[str, Any] | None,
                         numbers: dict[str, tuple[str, str]], index: int, count: int, status: str, gaps: list[str],
                         gap_planes: dict[str, set[str]]) -> dict[str, Any]:
         slabs, _storey_gaps = elevation_storey_projection(facade, elevation_wall_heights(floors))
@@ -295,7 +295,7 @@ class ElevationGenerator(BaseGenerator):
         spec = source.spec_json if isinstance(source.spec_json, dict) else {}
         ground = ground_level(scene)
         shown = visible_surfaces(facade_surfaces(
-            facade, floors, spans, slabs, roofs, project_parapet_elevation(parapets, facade.project),
+            facade, floors, slabs, roofs, project_parapet_elevation(parapets, facade.project),
             spec.get("architecture_geometry") or {}, scene), ground)
         orientation = extract_orientation(source.spec_json)
         composition = source.dxf_composition
@@ -310,7 +310,7 @@ class ElevationGenerator(BaseGenerator):
             self._draw_elevation_grid_bubbles(canvas, source, facade, origin_x, origin_z, low, high, scale)
 
         return draw_material_view(
-            canvas, source, floors, facade, shown, opening_rows(facade, floors, spans, shown, numbers),
+            canvas, source, floors, facade, shown, opening_rows(facade, floors, shown, numbers),
             [(plane, solved) for plane, solved, _structure in roof_models], ground=ground,
             has_scene=scene is not None, frame=frame, grid_bubbles=bubbles)
 
