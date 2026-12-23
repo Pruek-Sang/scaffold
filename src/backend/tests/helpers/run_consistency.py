@@ -1984,6 +1984,20 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                 assert beam["top_z_m"] == pytest.approx(tie["top_m"], abs=.0002)
                 for side in ("start", "end"):
                     assert [1000 * v for v in beam[f"{side}_m"]] == pytest.approx(tie[f"{side}_mm"], abs=.11)
+            heads = {o["id"]: o["z_bottom_m"] + o["height_m"] for o in scene["openings"]}
+            assert roof["openings"] and all(
+                heads[o["id"]] == pytest.approx(o["head_m"], abs=.0002) and o["clear_mm"] >= 0 for o in roof["openings"]
+            ), (case, roof["openings"])
+            views, = [s for s in shown["sheets"] if s["kind"] == "views"]
+            seen = {(s["kind"], s["roof"], s["name"]): s["count"] for s in views["sets"]}
+            assert seen["tie", "คอนกรีต", "คานรัดหัวเสา RB"] == len(ties)
+            assert sum(n for (kind, _, _), n in seen.items() if kind in {"support", "rafter", "purlin"}) == sum(
+                len(p["members"]) for p in roof["planes"])
+            assert all(v["lines"] == sum(seen.values()) for v in views["views"])
+            assert all(pages[views["page"]].count(c["code"]) >= 2 for c in roof["columns"])
+            if case.startswith("muji"):
+                joint, = views["joints"]
+                assert joint["upper"] == "R1" and joint["length_m"] == pytest.approx(6.0, abs=.01) and joint["step_mm"][0] > 0
             ring_page, = [pages[s["page"]] for s in shown["sheets"] if s["kind"] == "ties"]
             assert all(ring_page.count(code) >= 2 for code in ties) and f"{roof['ring']['concrete_m3']:.3f}" in ring_page
             total = 0

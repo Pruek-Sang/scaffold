@@ -176,10 +176,9 @@ async def test_hip_pair(
     ]
     assert len(leaves) == 2 and all(o["swing_direction"] == "outward" for o in leaves)
     glass = [o for o in frozen["openings"] if o["properties"].get("stairwell_window")]
-    assert len(glass) == 2 and all(
-        o["height_m"] == 1.5 and o["width_m"] == 1.8 for o in glass
-    )
-    assert {o["floor_id"] for o in glass} == {fl["floor_id"] for fl in (lower, upper)}
+    assert len(glass) == 2 and all(o["sill_height_m"] == 1.1 and o["width_m"] == 1.8 for o in glass)
+    # The upper head stays below the roof ring beam.
+    assert {o["floor_id"]: o["height_m"] for o in glass} == {lower["floor_id"]: 1.5, upper["floor_id"]: 1.2}
     ancillary = frozen["ancillary_geometry"]
     assert [p["roof_type_code"] for p in ancillary["roof_planes"]] == ["hip_roof"]
     assert {x["section_id"] for x in ancillary["section_lines"]} == {"A-A", "B-B", "C-C"}

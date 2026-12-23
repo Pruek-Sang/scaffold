@@ -14,9 +14,12 @@ from reportlab.lib.units import mm
 from reportlab.pdfgen import canvas as pdf_canvas
 
 from app.services.calculators.civil_v2 import run_civil_v2_pipeline
-from app.services.calculators.roof_support_register import plane_supports, roof_supports, roof_tie_beams, top_columns
+from app.services.calculators.roof_support_register import (
+    openings_under_ring, plane_supports, roof_joints, roof_supports, roof_tie_beams, top_columns,
+)
+from app.services.generators.roof_frame_views import AZIMUTHS, frame_sets, project
 from app.services.generators.roof_support_sheets import (
-    OPEN_TEXT, SHEET_NAME, draw_roof_support_sheets, id_ranges, member_rows, open_rows, roof_support_book_sheet,
+    OPEN_TEXT, ROLES, SHEET_NAME, draw_roof_support_sheets, id_ranges, member_rows, open_rows, roof_support_book_sheet,
 )
 from tests.unit.civil.test_civil_v2_benchmarks import (
     _asymmetric_one_storey_gable_with_canopy, _l_shaped_hip_two_storey_house,
@@ -166,6 +169,57 @@ def test_runs_without_the_review_or_the_column_register_stay_as_issued(houses: d
     assert roof_supports({}) is None
 
 
+def _roof(label: str, x0: float, x1: float, y0: float, y1: float, levels: tuple[float, float]) -> dict[str, Any]:
+    """One plane that rises along x from the first level to the second."""
+    corners = [[x0, y0, levels[0]], [x1, y0, levels[1]], [x1, y1, levels[1]], [x0, y1, levels[0]]]
+    return {"plane_label": label, "properties": {"solved_geometry": {"faces": [{"id": "F1", "vertices_mm": corners}]}}}
+
+
+def test_joint_between_two_roofs_reports_the_step_along_the_shared_edge() -> None:
+    main = _roof("R1", 3000, 9000, 0, 6000, (3400, 3400))
+    corners = main["properties"]["solved_geometry"]["faces"][0]["vertices_mm"]
+    for corner in corners[2:]:
+        corner[2] = 6400  # The verge rises 0.5 m for each metre of y.
+    low = _roof("R2-CARPORT", 0, 3000, 1000, 5000, (3300, 3500))
+    joint, = roof_joints([low, main])
+    assert joint == {"upper": "R1", "lower": "R2-CARPORT", "length_m": 4.0, "gap_mm": 0.0, "step_mm": [400.0, 2400.0]}
+    raised = _roof("R2-CARPORT", 0, 3000, 1000, 5000, (4200, 4400))
+    assert roof_joints([raised, main])[0]["step_mm"] == [-500.0, 1500.0]
+    assert roof_joints([_roof("R2-CARPORT", 0, 2500, 1000, 5000, (3300, 3500)), main]) == []
+
+
+@pytest.mark.parametrize("height,clear", [(1.2, 300.0), (1.6, -100.0)])
+def test_opening_heads_are_measured_against_the_ring_beam_above(height: float, clear: float) -> None:
+    geometry, _, _ = _lean_to()
+    geometry["floors"] = [{"id": "f1", "floor_number": 1, "level_z_m": 0.0}, {"id": "f2", "floor_number": 2, "level_z_m": 3.0}]
+    geometry["walls"] = [
+        {"id": "w1", "floor_id": "f2", "start_x_m": 0, "start_y_m": 0, "end_x_m": 4, "end_y_m": 0, "thickness_m": 0.15},
+        {"id": "w2", "floor_id": "f2", "start_x_m": 0, "start_y_m": 1.5, "end_x_m": 4, "end_y_m": 1.5, "thickness_m": 0.15}]
+    geometry["openings"] = [
+        {"id": f"o-{wall}-{floor}", "wall_segment_id": wall, "floor_id": floor, "opening_type": "window", "width_m": 1.0,
+         "position_along_wall_m": 1.0, "sill_height_m": 1.1, "height_m": height} for wall, floor in
+        (("w1", "f2"), ("w2", "f2"), ("w1", "f1"))]
+    row, = openings_under_ring(geometry, roof_tie_beams(geometry))
+    assert (row["id"], row["code"], row["beam"], row["clear_mm"]) == ("o-w1-f2", "W01", "RB-02", clear)
+
+
+def test_views_show_every_part_once_from_opposite_sides(houses: dict[str, dict[str, Any]]) -> None:
+    assert abs(AZIMUTHS[0] - AZIMUTHS[1]) == 180
+    # A viewer in the south-west sees east on the right, and the south-west corner in front.
+    east, north, origin = (project(p, 225.0) for p in ((1000, 0, 0), (0, 1000, 0), (0, 0, 0)))
+    assert east[0] > origin[0] > north[0] and origin[2] > max(east[2], north[2])
+    for spec in houses.values():
+        roof = roof_supports(spec)
+        sets = frame_sets(roof, ROLES)
+        assert [s["number"] for s in sets] == list(range(1, len(sets) + 1))
+        steel = Counter(i["id"] for s in sets if s["kind"] in {"support", "rafter", "purlin"} for i in s["items"])
+        assert steel == Counter(m["id"] for p in roof["planes"] for m in p["members"])
+        total = sum(s["total_m"] for s in sets if s["kind"] in {"support", "rafter", "purlin"})
+        assert total == pytest.approx(sum(g["total_m"] for p in roof["planes"] for g in p["groups"]), abs=0.05)
+        assert next(s for s in sets if s["kind"] == "tie")["count"] == len(roof["ties"])
+        assert next(s for s in sets if s["kind"] == "column")["count"] == len(roof["columns"])
+
+
 def test_equal_neighbours_share_a_row_and_no_number_is_lost(houses: dict[str, dict[str, Any]]) -> None:
     assert id_ranges(["HF-004", "HF-002", "HF-003", "HF-009"]) == "HF-002 ถึง HF-004, HF-009"
     assert id_ranges(["RF-H01", "RF-L01", "RF-L02"]) == "RF-H01, RF-L01 ถึง RF-L02"
@@ -199,6 +253,11 @@ def test_sheets_print_every_number_or_name_the_missing_one(
             sheet = sheets["purlin" if member["layer"] == "purlin" else "rafter"]
             label = member["id"] if member["layer"] == "support" else member["id"].split("-", 1)[1]
             assert label in words[sheet["page"]] or member["id"] in sheet["unlabelled"]
+    views, = [s for s in record["sheets"] if s["kind"] == "views"]
+    parts = sum(s["count"] for s in views["sets"])
+    assert [v["lines"] for v in views["views"]] == [parts, parts]
+    assert len({v["from_column"] for v in views["views"]}) == 2
+    assert all(words[views["page"]].count(c["code"]) >= 2 for c in roof["columns"])
     ring, = [s for s in record["sheets"] if s["kind"] == "ties"]
     assert all(words[ring["page"]].count(t["code"]) >= 2 for t in roof["ties"])
 

@@ -29,6 +29,7 @@ from app.services.generators.pdf_design_system import (
     short_audit_ref,
 )
 from app.services.generators.pdf_fonts import get_pdf_font_name
+from app.services.generators.roof_frame_views import draw_frame_views
 
 Row = dict[str, Any]
 Size = tuple[float, float]
@@ -65,6 +66,7 @@ OPEN_TEXT = {
     "no_tie_beam": ("จันทันสั้น ไม่ผ่านแนวคาน RB", "ตรวจแรงผ่านเชิงชาย และตะเข้"),
     "no_support": ("ไม่พบจุดรับครบ", "เพิ่มจุดรับก่อนใช้แบบ"),
     "column_short": ("หัวเสาต่ำกว่า หลังคาน RB", "ยืนยันระดับหัวเสา และรอยต่อเสากับคาน"),
+    "opening_in_beam": ("หัวช่องเปิดสูงล้ำ คาน RB", "ลดหัวช่องเปิด หรือปรับระดับคาน"),
     "untied_column": ("เสาไม่มีคาน RB มาเชื่อมสองทาง", "ตรวจการยึดหัวเสา"),
 }
 
@@ -165,6 +167,9 @@ def open_rows(roof: Row) -> list[tuple[str, ...]]:
     if short:
         names = sorted({name for name, _ in short})
         rows.append(("คาน RB", ", ".join(names), "หัวเสา", f"{max(v for _, v in short):.0f} มม.", *OPEN_TEXT["column_short"]))
+    for row in roof["openings"]:
+        if row["clear_mm"] < 0:
+            rows.append(("คาน RB", row["code"], row["beam"], f"{-row['clear_mm']:.0f} มม.", *OPEN_TEXT["opening_in_beam"]))
     if roof["ring"]["loose_columns"]:
         rows.append(("คาน RB", ", ".join(roof["ring"]["loose_columns"]), "หัวเสา", "–", *OPEN_TEXT["untied_column"]))
     return rows
@@ -187,6 +192,10 @@ def ring_notes(roof: Row) -> list[str]:
     longest = max(ties, key=lambda t: t["length_m"])
     notes.append(f"ช่วงยาวสุด {longest['code']} {longest['length_m']:.2f} ม. ช่วงต่อความลึก "
                  f"{longest['length_m'] / TIE_DEPTH_M:.1f} ต้องตรวจการแอ่นเมื่อรับจันทัน")
+    if roof["openings"]:
+        low = min(roof["openings"], key=lambda o: o["clear_mm"])
+        what = "ชนคาน RB ลึกสุด" if low["clear_mm"] < 0 else "ห่างท้องคาน RB น้อยสุด"
+        notes.append(f"หัวช่องเปิด{what} {abs(low['clear_mm']):.0f} มม. ที่ {low['code']} ใต้ {low['beam']}")
     if ring["free_ends"]:
         notes.append(f"คานที่ปลายไม่ถึงเสา: {', '.join(ring['free_ends'])}")
     return notes
@@ -251,11 +260,14 @@ def draw_roof_support_sheets(c: pdf_canvas.Canvas, size: Size, audit_tag: str, d
               MEMBER_HEADERS, MEMBER_RATIOS, member_rows(plane), plane["label"])
     if roof["ties"]:
         _draw_plan(c, size, roof, None, "ties", ("ผังคานรัดหัวเสารับหลังคา", "ROOF RING BEAM PLAN"), chrome)
+    zone, panel, typo = chrome("views", ("มุมมองโครงหลังคาสองทิศ", "ROOF FRAME FROM TWO SIDES"), "NTS", True)
+    sheets[-1].update(draw_frame_views(c, zone, panel, typo, roof, ROLES, _font()))
     table("open", ("จุดรับหลังคาที่ต้องแก้หรือรอวิศวกร", "ROOF BEARINGS TO RESOLVE"), OPEN_HEADERS, OPEN_RATIOS, open_rows(roof))
     return {
         "sheets": sheets,
-        "ring": roof["ring"], "ties": [{k: t[k] for k in ("code", "beam_id", "columns", "clear_m", "top_m", "bottom_m",
-                                                           "concrete_m3")} for t in roof["ties"]],
+        "ring": roof["ring"], "openings": roof["openings"],
+        "ties": [{k: t[k] for k in ("code", "beam_id", "columns", "clear_m", "top_m", "bottom_m", "concrete_m3")}
+                 for t in roof["ties"]],
         "planes": [{
             "roof_plane_id": p["plane_id"], "label": p["label"], "members": len(p["members"]),
             "not_held": [m["id"] for m in p["members"] if not m["held"]],

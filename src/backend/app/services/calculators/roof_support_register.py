@@ -7,12 +7,15 @@ of beams and columns in m, as in the stored sources.
 from __future__ import annotations
 
 import math
+from collections import Counter
+from itertools import combinations
 from typing import Any
 
 from shapely.geometry import LineString, Point, Polygon, box
 from shapely.ops import polygonize, unary_union
 
 from app.services.calculators.civil_v2.cz_purlin_dsm import PURLIN_CATALOG
+from app.services.opening_register import classify_openings, opening_marks, opening_schedule_type
 
 Row = dict[str, Any]
 Point2 = tuple[float, float]
@@ -25,6 +28,7 @@ SEAT_MM = 10.0       # A larger gap under a rafter needs a stub or packer.
 FRAMED_MM = 30.0     # An end cut beside a 50 mm flange stops this close to the axis of its carrier.
 HINGE_MM = 15.0      # Two rafters that meet at the ridge keep a 10 mm joint.
 BEAR_MM = 300.0      # A beam further below than its own depth is only crossed, not a bearing.
+JOINT_MM = 100.0     # Roof edges closer than this in plan form one joint.
 LAYERS = ("support", "rafter", "purlin")
 
 
@@ -352,6 +356,67 @@ def _ring(ties: list[Row], columns: list[Row]) -> Row:
             "weight_kn": round(sum(t["concrete_m3"] for t in ties) * CONCRETE_KN_M3, 2)}
 
 
+def openings_under_ring(geometry: Row, ties: list[Row]) -> list[Row]:
+    """Clear height between the head of each opening of the last storey and the ring beam over it."""
+    top = max(geometry["floors"], key=lambda f: int(f["floor_number"]))
+    walls = {str(w["id"]): w for w in geometry.get("walls") or []}
+    sources = classify_openings(geometry.get("openings") or [], geometry.get("rooms") or [])
+    types = [opening_schedule_type(o) for o in sources]
+    marks = opening_marks([t for t in types if t])
+    rows = []
+    for opening, kind in zip(sources, types, strict=True):
+        wall = walls.get(str(opening.get("wall_segment_id")))
+        if (wall is None or str(opening.get("floor_id")) != str(top["id"])
+                or opening.get("position_along_wall_m") is None or opening.get("height_m") is None):
+            continue
+        line = LineString([(1000 * float(wall[f"{end}_x_m"]), 1000 * float(wall[f"{end}_y_m"])) for end in ("start", "end")])
+        first = 1000 * float(opening["position_along_wall_m"])
+        gap = LineString([line.interpolate(first), line.interpolate(first + 1000 * float(opening["width_m"]))])
+        head = float(top["level_z_m"]) + float(opening.get("sill_height_m") or 0) + float(opening["height_m"])
+        reach = 1000 * (TIE_WIDTH_M + float(wall.get("thickness_m") or 0)) / 2
+        for tie in ties:
+            over = LineString([tie["start_mm"], tie["end_mm"]]).buffer(reach, cap_style="flat")
+            if gap.length and over.intersection(gap).length > gap.length / 2:
+                rows.append({"id": str(opening["id"]), "code": marks[kind] if kind else "ช่องเปิด", "beam": tie["code"],
+                             "head_m": round(head, 4), "clear_mm": round(1000 * (tie["bottom_m"] - head), 1)})
+    return sorted(rows, key=lambda r: (r["code"], r["beam"], r["id"]))
+
+
+def roof_joints(roof_planes: list[Row]) -> list[Row]:
+    """Edges where two roofs meet in plan, with the height of the upper roof above the lower one along the joint."""
+    edges: dict[str, list[tuple[LineString, Any]]] = {}
+    for plane in roof_planes:
+        faces = ((plane.get("properties") or {}).get("solved_geometry") or {}).get("faces") or []
+        sides = [(p, q) for f in faces for p, q in zip(f["vertices_mm"], [*f["vertices_mm"][1:], f["vertices_mm"][0]])]
+        count = Counter(frozenset((tuple(p), tuple(q))) for p, q in sides)
+        edges[str(plane.get("plane_label") or "R")] = [
+            (LineString([p[:2], q[:2]]), (p, q)) for p, q in sides if count[frozenset((tuple(p), tuple(q)))] == 1]
+
+    def level(line: LineString, ends: Any, spot: Point) -> float:
+        return float(ends[0][2] + (ends[1][2] - ends[0][2]) * line.project(spot, normalized=True))
+
+    joints = []
+    for (name_a, sides_a), (name_b, sides_b) in combinations(sorted(edges.items()), 2):
+        steps, length, gaps = [], 0.0, []
+        for line_a, ends_a in sides_a:
+            for line_b, ends_b in sides_b:
+                shared = line_a.intersection(line_b.buffer(JOINT_MM, cap_style="flat"))
+                if shared.geom_type != "LineString" or shared.length <= 3 * JOINT_MM:
+                    continue
+                length += shared.length
+                for spot in (Point(shared.coords[0]), Point(shared.coords[-1])):
+                    gaps.append(line_b.distance(spot))
+                    steps.append(level(line_a, ends_a, spot) - level(line_b, ends_b, spot))
+        if not steps:
+            continue
+        swap = sum(steps) < 0
+        steps = sorted(-s if swap else s for s in steps)
+        joints.append({"upper": name_b if swap else name_a, "lower": name_a if swap else name_b,
+                       "length_m": round(length / 1000, 3), "gap_mm": round(max(gaps), 1),
+                       "step_mm": [round(steps[0], 1), round(steps[-1], 1)]})
+    return joints
+
+
 def roof_supports(spec: Row) -> Row | None:
     """Read both roof families of one Run. Runs without frozen framing or column rows return None."""
     from app.services.calculators import hip_roof_frame
@@ -372,4 +437,5 @@ def roof_supports(spec: Row) -> Row | None:
     if not planes:
         return None
     return {"ties": ties, "columns": columns, "ring": _ring(ties, columns), "planes": planes,
+            "joints": roof_joints(ancillary["roof_planes"]), "openings": openings_under_ring(geometry, ties),
             "grids": ancillary.get("structural_grids_v2") or []}

@@ -3063,7 +3063,8 @@ async def _refresh_preliminary_floor_openings(
             selected_pilot and selected_pilot.archetype_id == HIP
             and abs(wy1 - wy0) < 1e-4 and "window" not in selections
         )
-        win_h = 1.50 if hip_glass else 1.20
+        # The roof ring beam runs above the upper panel, so its head stays under the beam.
+        win_h = 1.50 if hip_glass and floor.floor_number == 1 else 1.20
         win_sill = 1.10
         # Compare in millimetres to avoid dropping an exactly fitting 2.80 m panel.
         if round(float(wall.height_m) * 1000, 6) < round((win_sill + win_h + 0.20) * 1000, 6):
