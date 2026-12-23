@@ -84,6 +84,33 @@ async def test_a_conflict_writes_no_row():
 
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("auto_apply_migrations")
+async def test_isolated_catalogue_import_guards(test_session, monkeypatch):
+    from unittest.mock import AsyncMock
+
+    from sqlalchemy import text
+
+    from src.database.seeds.seed_sanitary_products import add_missing_agy_products, read_plan
+
+    monkeypatch.delenv("SCAFFOLD_AGY_BOOTSTRAP", raising=False)
+    with pytest.raises(RuntimeError, match="isolated AGY"):
+        await add_missing_agy_products(test_session)
+    monkeypatch.setenv("SCAFFOLD_AGY_BOOTSTRAP", "true")
+    with pytest.raises(RuntimeError, match="isolated AGY"):
+        await add_missing_agy_products(test_session)
+    async with test_session.begin_nested() as tx:
+        monkeypatch.setattr(test_session, "scalar", AsyncMock(return_value="scaffold_agy_test"))
+        expected = len((await read_plan(test_session))["add"])
+        assert await add_missing_agy_products(test_session) == expected
+        assert await add_missing_agy_products(test_session) == 0
+        await test_session.execute(text("UPDATE bim.catalog_entries SET name='changed' WHERE code=:code"),
+                                   {"code": catalogue_rows()[0]["code"]})
+        with pytest.raises(ValueError, match="manual review"):
+            await add_missing_agy_products(test_session)
+        await tx.rollback()
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("auto_apply_migrations")
 async def test_import_preview_and_replay_in_rollback_transaction(test_session):
     from sqlalchemy import text
 

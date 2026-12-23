@@ -100,6 +100,13 @@ def test_the_panel_check_uses_the_schedule_of_the_house(monkeypatch):
         6 * ASSUMED["shower_l_per_person"] * (40 - 25) / (60 - 25), abs=0.05)
     assert all(rows[name]["missing"] for name in ARRANGEMENTS)
     lines = table(result)
+    for model in ("DHC 6 EC", "DHC 8 EC", "DDH 6 EC"):
+        line = next(row for row in lines if model in row[0])
+        if model.startswith("DHC"):
+            assert "เริ่ม 1.5 / หยุด 0.8 ล./นาที" in line[2] and "switch-on flow" not in line[4]
+        else:
+            assert "เริ่ม 1.5" not in line[2] and "switch-on flow" in line[4]
+        assert "pressure drop" in line[4]
     assert "NOT FOR CONSTRUCTION" in lines[0][0] and len(lines) == 3 + 1 + 3 + 1
 
 

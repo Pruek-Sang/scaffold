@@ -409,12 +409,14 @@ def study(choice: str, layout: Mapping[str, Any], model: SanitaryRouteModel, sce
                         "flow_at_40c_lpm": round(flow_lpm(values["power_w"]["value"], rise), 2), "phase_a": phases,
                         "main_a": board["main_a"], "within_main": max(phases.values()) <= board["main_a"],
                         "units_at_once": at_once,
+                        "starting_flow_lpm": values.get("starting_flow_lpm", {}).get("value"),
+                        "shutdown_flow_lpm": values.get("shutdown_flow_lpm", {}).get("value"),
                         "min_inlet_bar": values["min_pressure_bar"]["value"],
                         "inlet_pressure_ok": None if cold_loss is None or not entry["rooms"] else all(
                             r["inlet_bar"] >= values["min_pressure_bar"]["value"] for r in entry["rooms"].values()),
                         "missing": list(heater["data"]["gaps"])})
                 entry["electricity"] = {"options": options, "simultaneous_use": "ALL_UNITS_ON", "basis": "reserved shower heaters removed"}
-                entry["missing"] = ["pressure drop through each heater", "switch-on flow", "cold branch to each heater",
+                entry["missing"] = ["pressure drop through each heater", "cold branch to each heater",
                                     "diversity of use accepted by an electrical engineer"]
             else:
                 pipes = _central(router, rows, floors, spaces, scene, ends, entry, boxes)
@@ -550,9 +552,11 @@ def table(result: Mapping[str, Any]) -> list[list[Any]]:
             pressures = [r["inlet_bar"] for r in row["rooms"].values()]
             low = min(pressures) if pressures and None not in pressures else None
             for option in power["options"]:
+                start, stop = option.get("starting_flow_lpm"), option.get("shutdown_flow_lpm")
+                limits = f" · เริ่ม {start:g} / หยุด {stop:g} ล./นาที" if start is not None and stop is not None else ""
                 verdict = "ไม่เกิน" if option["within_main"] else "เกิน"
                 rows.append([f"{names[name]} {option['model']} × {option['units']}", f"{row['pipe_length_m']:g} ม.",
-                             f"{option['flow_at_40c_lpm']:g} ล./นาที ที่ 40 °C · เข้าเครื่อง {pressure(low)}",
+                             f"{option['flow_at_40c_lpm']:g} ล./นาที ที่ 40 °C · เข้าเครื่อง {pressure(low)}{limits}",
                              f"เปิดพร้อมกัน {max(option['phase_a'].values()):g} A {verdict}เมน {option['main_a']:g} A · ไม่เกินเมนเมื่อเปิดพร้อมกันสูงสุด {option['units_at_once']} เครื่อง",
                              " · ".join([*option["missing"], *row["missing"]])])
         else:

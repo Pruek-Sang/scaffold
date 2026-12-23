@@ -62,6 +62,23 @@ async def apply_plan(session: AsyncSession, plan: dict[str, list[dict[str, Any]]
     return len(plan["add"]) + len(plan["change"])
 
 
+async def add_missing_agy_products(session: AsyncSession) -> int:
+    """Only bootstrap missing rows in the isolated AGY database. The caller owns the transaction."""
+    if os.environ.get("SCAFFOLD_AGY_BOOTSTRAP") != "true" or (
+        await session.scalar(text("SELECT current_database()"))
+    ) != "scaffold_agy_test":
+        raise RuntimeError("Sanitary bootstrap requires the isolated AGY database")
+    plan = await read_plan(session)
+    print("AGY sanitary dry run " + " ".join(f"{key}={len(rows)}" for key, rows in plan.items()), flush=True)
+    if plan["change"] or plan["conflict"]:
+        raise ValueError("AGY sanitary bootstrap requires manual review of existing rows")
+    written = await apply_plan(session, plan) if plan["add"] else 0
+    verified = await read_plan(session)
+    if written != len(plan["add"]) or len(verified["same"]) != len(catalogue_rows()):
+        raise RuntimeError("AGY sanitary readback mismatch")
+    return written
+
+
 def report(plan: dict[str, list[dict[str, Any]]]) -> str:
     lines = [f"{name}: {len(rows)}" for name, rows in plan.items()]
     lines += [f"  add      {row['code']}" for row in plan["add"]]

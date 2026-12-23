@@ -116,6 +116,7 @@ async def seed_agy_reference_data() -> None:
     from src.database.seeds.seed_standard_profiles import seed_standard_profiles
     from src.database.seeds.seed_catalog_price_v2 import seed_catalog_price
     from src.database.seeds.seed_geometry_type_catalog import seed_geometry_type_catalog
+    from src.database.seeds.seed_sanitary_products import add_missing_agy_products, read_plan
 
     engine = create_async_engine(
         make_url(os.environ["DATABASE_URL"]).set(drivername="postgresql+asyncpg"),
@@ -127,6 +128,13 @@ async def seed_agy_reference_data() -> None:
             await seed_standard_profiles(session)
             await seed_catalog_price(session)
             await seed_geometry_type_catalog(session)
+        async with AsyncSession(engine) as session, session.begin():
+            written = await add_missing_agy_products(session)
+        async with AsyncSession(engine) as session:
+            verified = await read_plan(session)
+            if verified["add"] or verified["change"] or verified["conflict"]:
+                raise RuntimeError("AGY sanitary committed rows differ from the checked catalogue")
+            print(f"AGY sanitary committed added={written} verified={len(verified['same'])}", flush=True)
     finally:
         await engine.dispose()
 

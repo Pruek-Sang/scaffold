@@ -70,7 +70,8 @@ docker run --rm --network "$NET_NAME" \
     python src/database/seeds/seed_roles.py
   '
 docker build -f src/deploy/cloudbuild/Dockerfile.migrate -t scaffold-migrate-live:local .
-if [[ "${AGY_TEST:-false}" == true ]]; then
+# Exercise the isolated seed and its replay before merging changes to the migration image.
+if [[ "${AGY_TEST:-false}" == true || "${GITHUB_EVENT_NAME:-}" == pull_request ]]; then
   docker exec "$PG_NAME" createdb -U postgres scaffold_agy_test
   for pass in 1 2; do
     docker run --rm --network "$NET_NAME" \
