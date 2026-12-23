@@ -782,6 +782,8 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             (sheet_text,) = [text for view in views if "A-12/4" in (text := " ".join(view.get_text().split()))]
             counts = re.findall(r"PLAN FROM XYZ (\d+)", sheet_text)
             assert len(counts) == len(geometry["floors"]) and sum(map(int, counts)) == len(rows)
+            if register.get("site_works", {}).get("pipes"):
+                assert f"SITE {len(register['site_works']['pipes'])}" in sheet_text
             assert "XY ONLY" not in sheet_text
             room_list = " ".join(views[0].get_text().split())
             assert not [space["name"] for space in scene["spaces"] if space["name"] not in room_list]
@@ -789,7 +791,8 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         # Include the separate rainwater inventory, never in sanitary quantity takeoff.
         details = scene.get("roof_details") or []
         rain = [part for part in details if part["kind"] in {"rain_gutter", "rain_pipe"}]
-        assert text.count("=IFCPIPESEGMENT(") + text.count("= IFCPIPESEGMENT(") == len(rows) + len(rain)
+        site_count = len((register.get("site_works") or {}).get("pipes", []))
+        assert text.count("=IFCPIPESEGMENT(") + text.count("= IFCPIPESEGMENT(") == len(rows) + len(rain) + site_count
         cylinders = {p["id"]: p for p in rain if p["kind"] == "rain_pipe"}
         if cylinders:
             entities = {line.split("=", 1)[0]: line for line in text.splitlines() if line.startswith("#")}
@@ -1584,6 +1587,10 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             assert len(plans) == 2 * len(ordered), (case, len(plans))
             legs = [r for r in load_workbook(io.BytesIO(files["BOQ-ELEC"]))["แนวท่อไฟรอตรวจ"].iter_rows(values_only=True)
                     if r[12] in ("ร่วม", "เดี่ยว")]
+            from tests.helpers.coordination_readback import check_axes
+
+            check_axes(files["BIM-MODEL"].decode("utf8"), viewer, electrical,
+                       calculations["sanitary"]["route_measurements"]["site_works"], legs)
             labels = {d["id"]: d["label"] for d in devices}
             for circuit in electrical["circuits"]:
                 key, route = circuit["circuit_id"], circuit["branch_route"]

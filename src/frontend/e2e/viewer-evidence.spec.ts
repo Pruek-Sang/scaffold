@@ -368,14 +368,44 @@ if (input && output) {
         const titles = await tags.allTextContents();
         for (const fixture of expected) {
           expect(fixture.tag).toBeTruthy();
-          expect(titles.some((text) => text.startsWith(fixture.tag!))).toBe(true);
+          expect(titles.some((text) => text.startsWith(fixture.tag!))).toBe(
+            true,
+          );
           if (fixture.clearances?.wet_zone_review) {
-            expect(titles.some((text) =>
-              text.startsWith(fixture.tag!) && text.includes("ทบทวนโซนเปียก"),
-            )).toBe(true);
+            expect(
+              titles.some(
+                (text) =>
+                  text.startsWith(fixture.tag!) &&
+                  text.includes("ทบทวนโซนเปียก"),
+              ),
+            ).toBe(true);
           }
         }
         await capturePlan("sanitary-floor-" + floor.floor_number);
+      }
+      await dialog.locator('[data-layer="sanitary"]').uncheck();
+      await dialog.locator('[data-mode="down"]').click();
+      const route = dialog.getByRole("combobox", { name: "เลือกช่วงท่อ" });
+      for (const key of ["conduits", "site"] as const) {
+        const toggle = dialog.locator(`[data-layer="${key}"]`);
+        await toggle.check();
+        const rows =
+          key === "site"
+            ? (scene as Scene).layers.site_routes!
+            : (scene as Scene).layers.conduits!;
+        expect(rows.length).toBeGreaterThan(0);
+        await expect(route.locator("option")).toHaveCount(rows.length + 1);
+        await capture(key, "overview");
+        const row =
+          rows.find((r) => r.id === "SW-04" || r.from.includes("ER-1")) ??
+          rows[0]!;
+        await route.selectOption(row.id);
+        await expect(dialog.locator(".bim-note")).toContainText(row.id);
+        await expect(dialog.getByTestId("route-ends")).toContainText(
+          row.points[0]!.map((v) => v.toFixed(3)).join(", "),
+        );
+        await toggle.uncheck();
+        await expect(route).toHaveCount(0);
       }
       expect(new Set(Object.values(shots)).size).toBe(
         Object.keys(shots).length,

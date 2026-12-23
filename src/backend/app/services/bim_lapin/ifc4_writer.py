@@ -446,6 +446,61 @@ def _write_sanitary(
              {"NominalDiameter": pipe["dn_mm"] / 1000, measure: pipe["length_m"]})
 
 
+def _write_coordination_routes(
+    b: _StepBuilder, scene: dict[str, Any], owner: int, context: int,
+    placements: dict[str, int], levels: dict[str, float], elements: dict[str, list[int]],
+) -> None:
+    """Only measured axes and labelled anchors. No invented pipe walls, equipment solids or fittings."""
+    def emit(row: dict[str, Any], kind: str) -> None:
+        uid, sid = row["id"], row["floor_id"]
+        key = f"coordination:{kind}:{uid}"
+        tag = _step_str(uid)
+        fields = {"SourceId": uid, "FloorId": sid, "DesignRunId": scene["lineage"]["design_run_id"],
+                  "SourceStatus": "PRELIMINARY", "RouteKind": kind}
+        lengths: dict[str, float] = {}
+        if kind != "conduit":
+            fields.update(SourceModelHash=scene["sanitary"]["model_hash"], System=row["system"],
+                          SiteStatus=scene["site_status"])
+        if kind == "anchor":
+            # A coordination point, not a product or an additional priced terminal.
+            name = _step_str(row["name"])
+            origin = (row["x_m"], row["y_m"], row["level_m"] - levels[sid])
+            point = b.pt3(0., 0., 0.)
+            geometry = b.add(f"IFCGEOMETRICSET((#{point}))")
+            rep = b.add(f"IFCSHAPEREPRESENTATION(#{context},'Reference','GeometricSet',(#{geometry}))")
+            fields["AnchorKind"] = row["kind"]
+            cls, tail = "IFCANNOTATION", ""
+        else:
+            origin = (0., 0., 0.)
+            ids = [b.pt3(x, y, z - levels[sid]) for x, y, z in row["points"]]
+            geometry = b.add("IFCPOLYLINE((" + ",".join(f"#{i}" for i in ids) + "))")
+            rep = b.add(f"IFCSHAPEREPRESENTATION(#{context},'Axis','Curve3D',(#{geometry}))")
+            name = _step_str("Preliminary centreline only. Nominal size, not a clearance envelope.")
+            fields.update(FromId=row["from"], ToId=row["to"], GeometryEvidence=row["basis"])
+            lengths.update(NominalDiameter=row["dn_mm"] / 1000, CentrelineLength=row["length_m"])
+            if kind == "conduit":
+                fields.update(CircuitId=row["circuit_id"], System=row["layer"], Conductors=str(row["conductors"]))
+                cls, tail = "IFCCABLECARRIERSEGMENT", f",{tag},.CONDUITSEGMENT."
+            else:
+                cls, tail = "IFCPIPESEGMENT", f",{tag},.NOTDEFINED."
+                if row.get("material"):
+                    fields["Material"] = row["material"]
+        placement = b.placement(origin, rel_to=placements[sid])
+        shape = b.add(f"IFCPRODUCTDEFINITIONSHAPE($,$,(#{rep}))")
+        entity = b.add(f"{cls}('{b.guid(key)}',#{owner},{tag},{name},$,#{placement},#{shape}{tail})")
+        elements[sid].append(entity)
+        props = [b.add(f"IFCPROPERTYSINGLEVALUE('{k}',$,IFCTEXT({_step_str(v)}),$)") for k, v in fields.items()]
+        props.extend(b.add(f"IFCPROPERTYSINGLEVALUE('{k}',$,IFCLENGTHMEASURE({v:.6f}),$)") for k, v in lengths.items())
+        props.append(b.add("IFCPROPERTYSINGLEVALUE('ClashReady',$,IFCBOOLEAN(.F.),$)"))
+        refs = ",".join(f"#{p}" for p in props)
+        pset = b.add(f"IFCPROPERTYSET('{b.guid(key + ':props')}',#{owner},'ScaffoldRoute',$,({refs}))")
+        b.add(f"IFCRELDEFINESBYPROPERTIES('{b.guid(key + ':rel')}',#{owner},$,$,(#{entity}),#{pset})")
+
+    for name, kind in (("electrical_routes", "conduit"), ("site_routes", "site"), ("site_nodes", "anchor")):
+        for row in scene.get(name, []):
+            emit(row, kind)
+
+
 def _validate_ceiling_hosts(scene: dict[str, Any]) -> None:
     """Reject broken bindings before assigning local placements to measured boards."""
     floors = {row["id"] for row in scene.get("storeys", [])}
@@ -1438,6 +1493,8 @@ def render_ifc4_step(scene: dict[str, Any], *, source_time: datetime | None = No
 
     _write_sanitary(b, scene.get("sanitary", {}), owner, geom_ctx,
                     storey_pl_by_id, storey_elev_by_id, storey_elements)
+
+    _write_coordination_routes(b, scene, owner, geom_ctx, storey_pl_by_id, storey_elev_by_id, storey_elements)
 
     # ── Spatial Containment per Storey + Space Aggregation + Lineage Pset ──
     for sid, elems in storey_elements.items():

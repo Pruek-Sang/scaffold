@@ -1191,6 +1191,8 @@ def coordination_layers(scene: dict[str, Any]) -> dict[str, Any]:
         layers[key].append({**device, "z_m": None if height is None or level is None else level + height})
     if scene.get("electrical_routes"):
         layers["conduits"] = scene["electrical_routes"]
+    if scene.get("site_routes"):
+        layers.update(site_routes=scene["site_routes"], site_nodes=scene["site_nodes"], site_status=scene["site_status"])
     if "pipe_axis_review" in scene:
         layers["pipe_axis_review"] = scene["pipe_axis_review"]
     if "elevation_evidence" in san:
@@ -2735,10 +2737,12 @@ def compile_bim_3d_scene(
         "spaces": spaces,
         "furniture": furniture,
         **({"electrical_devices": coordination} if coordination else {}),
-        **({"electrical_routes": electrical_routes} if coordination and electrical_routes else {}),
         "site_pad": site_pad,
         **({"civil_takeoff_summary": takeoff_summary} if takeoff_summary else {}),
     }
+    from .coordination_routes import bind_routes
+
+    bind_routes(scene, sanitary_calc, electrical_routes)
     if arch.get("roof_draft_design_basis") or arch.get("hip_drainage_rule"):
         from .roof_details import roof_details
 

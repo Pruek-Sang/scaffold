@@ -20,7 +20,10 @@ class BIMModelGenerator(BaseGenerator):
         electrical = input_data.calc_results.get("electrical")
         sanitary = input_data.calc_results.get("sanitary")
         ledger = input_data.house_ledger.get("sanitary") or {}
+        from app.services.electrical_route_review import conduit_axes
+
         scene = compile_bim_3d_scene(
+            electrical_routes=conduit_axes(electrical),
             sanitary_calc=sanitary if isinstance(sanitary, dict) else None,
             sanitary_routes=ledger.get("pipe_routes"),
             service_panel=electrical.get("service_panel_placement") if isinstance(electrical, dict) else None,

@@ -14,6 +14,7 @@ export function resolvePickedElement(hit: {
 }): PickedElement | null {
   const data = hit.object.userData as {
     layer?: string;
+    floor_id?: string;
     isMergedSurface?: boolean;
     elementRanges?: ElementRange[];
   };
@@ -36,7 +37,12 @@ export function resolvePickedElement(hit: {
     return null;
   }
   return hit.object.name
-    ? { id: hit.object.name, category: data.layer, style: data.layer }
+    ? {
+        id: hit.object.name,
+        category: data.layer,
+        style: data.layer,
+        ...(data.floor_id ? { floor_id: data.floor_id } : {}),
+      }
     : null;
 }
 
@@ -66,8 +72,17 @@ const colors: Record<string, string> = {
   power: "#ed3b41",
   sanitary: "#00b5d9",
   hot_water: "#ff5a2b",
+  conduits: "#c33273",
+  site: "#00866b",
 };
-const mep = new Set(["lighting", "power", "sanitary", "hot_water"]);
+const mep = new Set([
+  "lighting",
+  "power",
+  "sanitary",
+  "hot_water",
+  "site",
+  "conduits",
+]);
 // Illustrative finishes only. Derive them from metre coordinates on existing
 // faces so toggling a finish cannot move an opening or change picking or BOQ.
 function displayFinish(
@@ -183,6 +198,7 @@ export function buildModel(s: Scene, study = true) {
       m.renderOrder = 3;
     }
     root.add(m);
+    return m;
   }
   for (const [style, coords] of Object.entries(s.surfaces)) {
     const g = new THREE.BufferGeometry();
@@ -230,6 +246,48 @@ export function buildModel(s: Scene, study = true) {
       if (start.some((v, j) => v !== end[j]))
         add(metricCylinder(start, end, r.dn_mm / 2000), "sanitary", r.id);
     });
+  for (const layer of ["conduits", "site"] as const) {
+    const routes = layer === "site" ? s.layers.site_routes : s.layers.conduits;
+    for (const r of routes ?? []) {
+      const tint =
+        "system" in r
+          ? r.system === "supply"
+            ? "#1179cd"
+            : colors.site
+          : r.layer === "lighting"
+            ? "#bd7814"
+            : colors.conduits;
+      for (let i = 1; i < r.points.length; i++) {
+        const m = add(
+          metricCylinder(r.points[i - 1]!, r.points[i]!, r.dn_mm / 2000),
+          layer,
+          r.id,
+        );
+        Object.assign(m.userData, {
+          floor_id: r.floor_id,
+          from: r.from,
+          to: r.to,
+          length_m: r.length_m,
+          nominal_mm: r.dn_mm,
+          tint,
+        });
+        m.material.color.set(tint!);
+        m.material.emissive.set(tint!);
+      }
+    }
+  }
+  for (const node of s.layers.site_nodes ?? []) {
+    const m = add(
+      new THREE.SphereGeometry(0.08, 12, 8).translate(
+        node.x_m,
+        node.y_m,
+        node.level_m,
+      ),
+      "site",
+      node.id,
+    );
+    Object.assign(m.userData, { floor_id: node.floor_id, anchor: true });
+  }
   // Study routes. They never enter the exported model, because no arrangement is chosen.
   if (study)
     for (const [arrangement, pipes] of Object.entries(s.layers.hot_water ?? {}))
@@ -261,6 +319,9 @@ export type Options = {
   neutral?: boolean;
   foundation?: boolean;
   hot?: string;
+  site?: boolean;
+  conduits?: boolean;
+  focusRoute?: string;
 };
 const clayColors: Record<string, string> = {
   wall_ext: "#ebe9e2",
@@ -311,7 +372,9 @@ export function applyView(root: THREE.Group, options: Options) {
         : overlay
           ? key === "hot_water"
             ? options.sanitary && options.hot === m.userData.arrangement
-            : options[key as "power" | "lighting" | "sanitary"]
+            : !!options[
+                key as "power" | "lighting" | "sanitary" | "site" | "conduits"
+              ]
           : isRoof
             ? options.roof
             : !(options.wall === "down" && isWall);
@@ -321,7 +384,13 @@ export function applyView(root: THREE.Group, options: Options) {
     const tone = neutral
       ? (clayColors[style] ?? "#e5e3dc")
       : (colors[style] ?? "#b1bcc6");
-    mat.color.set(tone);
+    const route = key === "conduits" || key === "site";
+    const focused = route && m.name === options.focusRoute;
+    mat.color.set(focused ? "#ff7151" : (m.userData.tint ?? tone));
+    if (route) {
+      mat.emissive.copy(mat.color);
+      m.renderOrder = focused ? 6 : m.userData.anchor ? 5 : 4;
+    }
     const clayRough = style === "glass" ? 0.25 : 0.88;
     let matRough = 0.76;
     if (style === "roof") matRough = 0.43;
@@ -333,7 +402,7 @@ export function applyView(root: THREE.Group, options: Options) {
     let alpha = 1;
     if (ghost && !overlay) alpha = 0.2;
     else if (key === "glass" && !overlay) alpha = glassAlpha;
-    mat.opacity = alpha;
+    mat.opacity = route && options.focusRoute && !focused ? 0.16 : alpha;
     mat.transparent = mat.opacity < 1 || overlay;
     mat.depthTest = !overlay;
     mat.depthWrite = !mat.transparent;

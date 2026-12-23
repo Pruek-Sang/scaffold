@@ -1,0 +1,76 @@
+"""Read the saved STEP graph, independently of the scene and IFC writers."""
+import math
+import re
+from collections import Counter
+from itertools import pairwise
+
+import pytest
+
+
+def check_axes(text, viewer, electrical, works, legs):
+    layers = viewer["layers"]
+    conduits, site = layers["conduits"], layers["site_routes"]
+    assert Counter(p["id"] for p in site) == Counter(p["id"] for p in works["pipes"])
+    assert Counter(p["id"] for p in layers["site_nodes"]) == Counter(n["id"] for n in works["nodes"])
+    by_id = {p["id"]: p for p in site}
+    for p in works["pipes"]:
+        assert all(by_id[p["id"]][k] == p[k] for k in ("points", "from", "to", "system", "length_m"))
+        assert by_id[p["id"]]["dn_mm"] == p["diameter_mm"]
+    by_leg = {r["id"]: r for r in conduits}
+    assert len(legs) == len(conduits) == len(by_leg)
+    for row in legs:
+        route = by_leg[f"{row[0]}:{row[1]}"]
+        assert (route["from"], route["to"], route["conductors"], route["dn_mm"]) == (row[2], row[3], row[10], row[9])
+        assert route["length_m"] == pytest.approx(row[6], abs=.0001)
+    for circuit in electrical["circuits"]:
+        expected = Counter(tuple(sorted((tuple(seg["from"]), tuple(seg["to"]))))
+                           for seg in circuit["branch_route"]["segments"])
+        actual = Counter(tuple(sorted(tuple(round(v*10000) for v in p) for p in pair))
+                         for leg in conduits if leg["circuit_id"] == circuit["circuit_id"]
+                         for pair in pairwise(leg["points"]))
+        assert actual == expected, circuit["circuit_id"]
+    check_step(text, viewer)
+
+
+def check_step(text, viewer):
+    layers = viewer["layers"]
+    items = {key: row for key, row in (line.split("=", 1) for line in text.splitlines() if line.startswith("#"))}
+    def refs(line):
+        return re.findall(r"#\d+", line)
+    def point(key):
+        return tuple(map(float, items[key].split("((")[1].split("))")[0].split(",")))
+    def origin(key):
+        return point(refs(items[refs(items[key])[-1]])[0])
+    def placement(line):
+        local, shape = refs(line)[-2:]
+        storey = refs(items[local])[0]
+        return tuple(a+b for a, b in zip(origin(storey), origin(local), strict=True)), shape
+    floors = {r["id"]: r["elevation_m"] for r in viewer["storeys"]}
+    axis_entities = {}
+    anchors = {}
+    for line in items.values():
+        if line.startswith("IFCANNOTATION("):
+            anchors[line.split("'")[3]] = line
+        if not line.startswith(("IFCPIPESEGMENT(", "IFCCABLECARRIERSEGMENT(")):
+            continue
+        if "Preliminary centreline only." in line:
+            key = line.split("'")[3]
+            assert key not in axis_entities
+            axis_entities[key] = line
+    assert len(axis_entities) == len(layers["conduits"]) + len(layers["site_routes"])
+    for layer, kind in (("site_routes", "IFCPIPESEGMENT"), ("conduits", "IFCCABLECARRIERSEGMENT")):
+        for r in layers[layer]:
+            line = axis_entities[r["id"]]
+            assert line.startswith(kind+"(")
+            zero, shape = placement(line)
+            assert zero == pytest.approx((0, 0, floors[r["floor_id"]]), abs=.0001)
+            rep = items[refs(items[shape])[-1]]
+            assert "'Axis','Curve3D'" in rep
+            path = items[refs(rep)[-1]]
+            assert path.startswith("IFCPOLYLINE")
+            points = [tuple(a+b for a, b in zip(point(k), zero, strict=True)) for k in refs(path)]
+            for actual, expected in zip(points, r["points"], strict=True):
+                assert math.dist(actual, expected) < .0002, r["id"]
+    for node in layers["site_nodes"]:
+        xyz, _ = placement(anchors[node["id"]])
+        assert xyz == pytest.approx((node["x_m"], node["y_m"], node["level_m"]), abs=.0002)
