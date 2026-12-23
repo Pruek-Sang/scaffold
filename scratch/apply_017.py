@@ -1,16 +1,21 @@
 """Apply migration 017_export_content_bytea on Neon."""
 import asyncio
+import os
+
 import asyncpg
 
-DSN = (
-    "postgresql://neondb_owner:npg_L7rWaIox0tyc"
-    "@ep-winter-pond-ao1sneyw.c-2.ap-southeast-1.aws.neon.tech/neondb"
-    "?sslmode=require"
-)
+
+def database_dsn() -> str:
+    dsn = os.environ.get("NEON_DATABASE_URL") or os.environ.get("DATABASE_URL")
+    if not dsn:
+        raise RuntimeError("NEON_DATABASE_URL or DATABASE_URL must be set")
+    return dsn.replace("postgresql+asyncpg://", "postgresql://").replace(
+        "postgresql+psycopg2://", "postgresql://"
+    )
 
 
 async def main() -> None:
-    conn = await asyncpg.connect(DSN)
+    conn = await asyncpg.connect(database_dsn())
     try:
         # 1. Check current alembic version
         version = await conn.fetchval("SELECT version_num FROM alembic_version")

@@ -1,15 +1,20 @@
 """Quick Neon schema check."""
-import asyncio, asyncpg, ssl
+import asyncio
+import os
+
+import asyncpg
+
+
+def database_dsn() -> str:
+    dsn = os.environ.get("NEON_DATABASE_URL") or os.environ.get("DATABASE_URL")
+    if not dsn:
+        raise RuntimeError("NEON_DATABASE_URL or DATABASE_URL must be set")
+    return dsn.replace("postgresql+asyncpg://", "postgresql://").replace(
+        "postgresql+psycopg2://", "postgresql://"
+    )
 
 async def main():
-    ctx = ssl.create_default_context()
-    ctx.check_hostname = False
-    ctx.verify_mode = ssl.CERT_NONE
-    c = await asyncpg.connect(
-        "postgresql://neondb_owner:npg_L7rWaIox0tyc"
-        "@ep-winter-pond-ao1sneyw.c-2.ap-southeast-1.aws.neon.tech/neondb?sslmode=require",
-        ssl=ctx
-    )
+    c = await asyncpg.connect(database_dsn())
     # Disciplines
     d = await c.fetch("SELECT DISTINCT discipline FROM bim.default_values ORDER BY discipline")
     print("Disciplines:", [r["discipline"] for r in d])
