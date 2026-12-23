@@ -486,7 +486,8 @@ class Arch3DSheetsGenerator(BaseGenerator):
                          ("เส้นประยังขาดระดับ ใช้ตรวจชนหรือความลาดไม่ได้" if counts["pipes_xy"]
                           else "เส้นทึบฉายจากแนว XYZ ระยะตามผังไม่รวมความสูง")]
                 if site:
-                    notes[0] = "รวมแนวท่อนอกบ้านเบื้องต้น ดูจุดต่อและระดับใน PIPE-LAYOUT ไม่รวมในราคาซื้อ"
+                    scope = "ท่อนอกบ้านบางส่วน" if layers["site_status"] == "PARTIAL" else "ท่อนอกบ้านเบื้องต้น"
+                    notes[0] = f"{scope} ดูจุดต่อและระดับใน PIPE-LAYOUT ไม่รวมในราคาซื้อ"
             else:
                 view_box((x, y, left, h), "05   ไฟฟ้ารวม  /  COMBINED", render("combined"))
                 half = (h-gap)/2

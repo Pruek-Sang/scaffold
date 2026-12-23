@@ -41,6 +41,11 @@ extra=(
   tests/unit/civil/test_civil_v2_benchmarks.py
   tests/unit/bim_lapin/test_bim_lapin_bridge.py
   tests/unit/bim_lapin/test_pilot_pipe_study.py
+  tests/unit/bim_lapin/test_sanitary_ifc.py
+  tests/unit/test_sanitary_site_works.py
+  tests/unit/test_fixture_connection_sheet.py
+  tests/unit/test_wet_room_sheet.py
+  tests/unit/test_electrical_route_sheet.py
   tests/unit/test_phase28i_site_frontage.py
   tests/unit/test_phase28h_solar_boq_contract.py::test_boq_renderer_reports_quantity_trace_scope_from_frozen_run
   tests/unit/test_phase28i_estimate_review.py

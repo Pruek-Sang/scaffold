@@ -191,11 +191,11 @@ def _section(sheet: Any, c: pdf_canvas.Canvas, fixture: dict[str, Any], x: float
     c.setStrokeColor(INK_PRIMARY)
     c.setLineWidth(1.4)
     c.line(x - (BEHIND if not fixture["wall_m"] else 0) * unit, y, x + AHEAD * unit, y)
-    for port, (_, out, port_z) in ports:
+    for port, (_, depth, port_z) in ports:
         kind = "supply" if port["system"] == "supply_cold" else "soil" if fixture["kind"] == "water_closet" else "drain"
         c.setFillColor(sheet._system_color(kind))
         c.setLineWidth(0.6)
-        c.circle(x + out * unit, y + port_z * unit, 2.8, fill=1, stroke=1)
+        c.circle(x + depth * unit, y + port_z * unit, 2.8, fill=1, stroke=1)
     c.restoreState()
     supply = {spot[2] for port, spot in ports if port["system"] == "supply_cold"}
     _levels(c, x - BEHIND * unit, y, unit, {0.0, *supply}, left=True)

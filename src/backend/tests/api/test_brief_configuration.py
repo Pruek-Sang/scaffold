@@ -93,7 +93,23 @@ def _capture_hip_route_diagnostics(monkeypatch, pytestconfig):
 
     monkeypatch.setattr(exports, "_render_export", trace_render)
 
-    from app.services import hip_preliminary
+    from app.services import hip_preliminary, sanitary_site_works
+
+    design_site = sanitary_site_works.design_site_works
+
+    def trace_site(*args, **kwargs):
+        works = design_site(*args, **kwargs)
+        if works.get("missing"):
+            # Report only the synthetic draft type and the failing branch, without project data.
+            markers = ("ถังบำบัดชิด", "ท่อดิ่ง", "ไม่มีระยะ", "สวนกับทางออก", "แนวระบายนอกบ้านชน",
+                       "ไม่มีที่วางถัง", "ไม่มีทางผ่าน", "ปั๊มหนึ่งจุด", "จุดต่อน้ำประปา", "ลานข้างบ้าน")
+            report = {"status": works["status"],
+                      "missing": {k: [m for m in markers if m in v] for k, v in works["missing"].items()},
+                      "pipes": [p["id"] for p in works["pipes"]]}
+            (directory / f"site-finding-{uuid4()}.json").write_text(json.dumps(report), encoding="utf8")
+        return works
+
+    monkeypatch.setattr(sanitary_site_works, "design_site_works", trace_site)
 
     coordinate = hip_preliminary.coordinate
 

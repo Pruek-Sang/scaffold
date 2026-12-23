@@ -195,7 +195,7 @@ def _draw_pipes(sheet: Any, c: pdf_canvas.Canvas, works: dict[str, Any], at: Any
         c.setStrokeColor(colour)
         c.setFillColor(colour)
         c.setLineWidth(2.4 if pipe["system"] == "drain" else 1.8)
-        drawn = [(at(*a), at(*b)) for a, b in pairwise(pipe["points"])]
+        drawn = [(at(*a[:2]), at(*b[:2])) for a, b in pairwise(pipe["points"])]
         for a, b in drawn:
             c.line(*a, *b)
         a, b = max(drawn, key=lambda leg: math.dist(*leg))
