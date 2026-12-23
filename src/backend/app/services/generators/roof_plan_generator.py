@@ -345,6 +345,11 @@ class RoofPlanGenerator(BaseGenerator):
                     )
             if sheets:
                 source_data_contract["roof_review"] = sheets
+            from app.services.generators.roof_support_sheets import draw_roof_support_sheets
+
+            supports = draw_roof_support_sheets(c, page_size, audit_tag, input_data)
+            if supports is not None:
+                source_data_contract["roof_supports"] = supports
         page_count = c.getPageNumber()
         c.save()
         buf.seek(0)

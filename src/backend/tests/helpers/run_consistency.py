@@ -1963,6 +1963,62 @@ async def check_run_outputs(client, headers, config, session, project, run, case
 
         check("ROOF-PURLIN", roof_purlin_matches)
 
+        def roof_supports_match():
+            """The bearings in A7, the ring beam of the model and the review sheet name the same parts."""
+            from openpyxl import load_workbook
+
+            from app.services.calculators.roof_support_register import roof_supports
+            from app.services.generators.roof_support_sheets import SHEET_NAME
+
+            roof = roof_supports(run["input_snapshot"])
+            shown = metadata["A7"]["source_data_contract"]["roof_supports"]
+            with _pdf(files["A7"]) as doc:
+                pages = {page.number + 1: " ".join(page.get_text().split()) for page in doc}
+            ties = {tie["code"]: tie for tie in roof["ties"]}
+            model = {beam["code"]: beam for beam in scene["roof_tie_beams"]}
+            assert ties.keys() == model.keys() and roof["ring"]["closed"] and not roof["ring"]["free_ends"]
+            for code, tie in ties.items():
+                beam = model[code]
+                assert beam["id"] == f"rb-{tie['beam_id']}"
+                assert (beam["width_m"], beam["depth_m"]) == (0.15, 0.30)
+                assert beam["top_z_m"] == pytest.approx(tie["top_m"], abs=.0002)
+                for side in ("start", "end"):
+                    assert [1000 * v for v in beam[f"{side}_m"]] == pytest.approx(tie[f"{side}_mm"], abs=.11)
+            ring_page, = [pages[s["page"]] for s in shown["sheets"] if s["kind"] == "ties"]
+            assert all(ring_page.count(code) >= 2 for code in ties) and f"{roof['ring']['concrete_m3']:.3f}" in ring_page
+            total = 0
+            for plane, record in zip(roof["planes"], shown["planes"], strict=True):
+                assert plane["plane_id"] == record["roof_plane_id"] and not record["not_held"], (case, record)
+                members = {m["id"]: m for m in plane["members"]}
+                assert len(members) == len(plane["members"]) == record["members"]
+                total += len(members)
+                drawn = {s["kind"]: s for s in shown["sheets"] if s["roof"] == plane["label"] and s["kind"] != "members"}
+                table = " ".join(pages[s["page"]] for s in shown["sheets"]
+                                 if s["roof"] == plane["label"] and s["kind"] == "members")
+                for member in members.values():
+                    layer = "purlin" if member["layer"] == "purlin" else "rafter"
+                    sheet = drawn[layer]
+                    text = pages[sheet["page"]].split()
+                    label = member["id"] if member["layer"] == "support" else member["id"].split("-", 1)[1]
+                    assert label in text or member["id"] in sheet["unlabelled"], (case, member["id"])
+                    for rest in member["rests"]:
+                        assert rest["kind"] != "tie_beam" or rest["on"] in ties
+                for group in plane["groups"]:
+                    assert group["section"] in table
+                assert len({m["id"] for m in members.values() if m["layer"] == "purlin"}) == sum(
+                    g["count"] for g in plane["groups"] if g["layer"] == "purlin")
+            book = load_workbook(io.BytesIO(files["BOQ-CONC"]), data_only=True)[SHEET_NAME]
+            cells = {str(row[0]): row for row in book.iter_rows(values_only=True) if row[0]}
+            for code, tie in ties.items():
+                assert cells[code][6] == pytest.approx(tie["concrete_m3"])
+            counts = Counter(item["code"] for plane in roof["planes"] for item in plane["open"])
+            if case.startswith("hip"):
+                assert counts["column_in_member"] == 6 and counts["post_without_beam"] == 4
+            return (f"{total} members on {len(roof['planes'])} roofs, {len(ties)} ring beams "
+                    f"{roof['ring']['concrete_m3']} m3; open {dict(counts)}")
+
+        check("A7-ROOF-SUPPORTS", roof_supports_match)
+
     if issued is None:
         session.expire_all()
         issued = await _load_export_map(session, UUID(run_id), codes={"SLD", "LOAD-SCHEDULE", "PIPE-LAYOUT"})

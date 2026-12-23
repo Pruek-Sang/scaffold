@@ -1236,6 +1236,10 @@ class BOQGenerator(BaseGenerator):
             if routed_circuits(electrical):
                 electrical_route_book_sheet(
                     wb, electrical, input_data.spec_json["architecture_geometry"], water_axes(input_data))
+        if self._doc_code == "BOQ-CONC":
+            from app.services.generators.roof_support_sheets import roof_support_book_sheet
+
+            roof_support_book_sheet(wb, input_data)
         ws.sheet_state = "hidden"
         if self._doc_code != "BOQ-ELEC":
             from app.services.generators.xlsx_design_system import apply_xlsx_design_system
