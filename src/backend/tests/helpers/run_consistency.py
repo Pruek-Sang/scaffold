@@ -1829,6 +1829,38 @@ async def check_run_outputs(client, headers, config, session, project, run, case
 
     check("FOUNDATION-PRESSURE", foundation_pressures)
 
+    def framing_sheets_match():
+        from app.services.calculators.civil_v2.framing_register import column_lines, floor_framing
+
+        v2, ancillary = calculations["civil"]["civil_v2"], geometry["ancillary_geometry"]
+        lines, floors = column_lines(geometry, v2), floor_framing(geometry, v2)
+        pages = {}
+        with _pdf(files["C4"]) as doc:
+            for page in doc:
+                text = " ".join(page.get_text().split())
+                sheet = re.search(r"\b([CS]-[A-Z0-9-]+) \(\d+/\d+\)", text)
+                assert sheet and sheet[1] not in pages, text[:200]
+                pages[sheet[1]] = text
+        table = " ".join(text for name, text in pages.items() if name.startswith("S-14-T")).split()
+        assert not [line["grid"] for line in lines if line["level_gaps_m"]]
+        for column in ancillary["columns_v2"]:
+            assert table.count(column["column_label"]) >= 1, column["column_label"]
+        for floor in floors:
+            plan, checks = pages[f"S-07-F{floor['number']}"], " ".join(
+                text for name, text in pages.items() if name.startswith(f"S-07-F{floor['number']}-T"))
+            assert all(beam["code"] in plan for beam in floor["beams"])
+            assert all(panel["code"] in checks for panel in floor["panels"])
+            assert f"{floor['beam_concrete_m3']:.3f}" in checks and f"{floor['slab_concrete_m3']:.3f}" in checks
+            if floor["undesigned_m2"] > 0:
+                assert f"{floor['undesigned_m2']:.2f}" in plan
+        issued = v2["rebar_takeoff"]["summary"]["concrete_by_category_m3"]
+        drawn = sum(floor[f"{kind}_concrete_m3"] for floor in floors for kind in ("beam", "slab"))
+        assert abs(drawn - sum(value for key, value in issued.items() if key not in {"footing", "column"})) < 0.002
+        review = [f"{bay['bay']} {bay['status']}" for floor in floors for bay in floor["bays"]]
+        return f"{len(lines)} column lines, {len(ancillary['beams_v2'])} beams; bays {', '.join(review)}"
+
+    check("C4-FRAMING", framing_sheets_match)
+
     frame_register = run["input_snapshot"].get("hip_roof_framing")
     if "roof_draft_design_basis" in geometry or frame_register:
         def measured_spacing(axes):

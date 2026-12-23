@@ -57,6 +57,7 @@ from app.services.calculators.civil_v2.rebar_takeoff import rc_detail_pages
 from app.services.calculators.structural_document import footing_pressure_label, soil_basis_label
 from app.services.generators.pdf_archival import finalize_archival_pdf
 from app.services.generators.structural_detail_sheets import HEIGHT, WIDTH, detail_ink
+from app.services.generators.structural_framing_sheets import draw_framing_sheet, framing_metadata, framing_sheets
 
 logger = logging.getLogger("scaffold.generators.foundation_plan_pdf")
 
@@ -178,7 +179,8 @@ class FoundationPlanGenerator(BaseGenerator):
         has_schedule_page = bool(schedule_rows)
         total_sheets = 1 + math.ceil(len(schedule_rows) / FOUNDATION_SCHEDULE_ROWS_PER_PAGE)
         details = rc_detail_pages(civil_v2) if has_schedule_page and isinstance(civil_v2, dict) else []
-        total_sheets += len(details)
+        framing = framing_sheets(architecture, civil_v2) if has_schedule_page and isinstance(civil_v2, dict) else []
+        total_sheets += len(details) + len(framing)
 
         # Choose adaptive A3 Portrait/Landscape from actual structural foundation footprint
         all_fx = [v for f in geo.footings for v in (f.x_m, f.x_m + f.width_m)] + [col.x_m for col in geo.columns]
@@ -211,6 +213,9 @@ class FoundationPlanGenerator(BaseGenerator):
                 c, landscape(A3), civil_v2, audit_tag, input_data, source_status, total_sheets
             )
 
+        first_framing = total_sheets - len(details) - len(framing) + 1
+        for number, sheet in enumerate(framing, first_framing):
+            draw_framing_sheet(c, input_data, audit_tag, source_status, sheet, number, total_sheets)
         for number, detail in enumerate(details, total_sheets - len(details) + 1):
             self._draw_member_sheet(c, input_data, audit_tag, source_status, detail, number, total_sheets)
         c.save()
@@ -225,6 +230,7 @@ class FoundationPlanGenerator(BaseGenerator):
             metadata={
                 "footing_count": len(geo.footings),
                 "detail_sheets": [page["id"] for page in details],
+                **({"framing_register": framing_metadata(framing)} if framing else {}),
                 "grid_count": len(geo.structural_grids),
                 "audit_tag": audit_tag,
                 "convention_version": CONVENTION_VERSION,
