@@ -91,6 +91,7 @@ from app.services.generators.dim_label_map_emit import build_dim_label_map
 from app.services.generators.discipline_dxf_package import (
     _fit_elevation_presentation,
     _normalize_text_for_scale,
+    _schedule_display_id,
     _select_layout_entities,
     build_discipline_dxf_artifacts,
 )
@@ -154,7 +155,9 @@ from app.services.generators.electrical_models import (
 from app.services.generators.electrical_panel_presentation import (
     build_panel_presentation,
 )
-from app.services.generators.dxf_instance_attributes import DEVICE_ATTRS, add_properties, define_properties, spec_revision
+from app.services.generators.dxf_instance_attributes import (
+    DEVICE_ATTRS, OPENING_ATTRS, add_properties, define_properties, spec_revision,
+)
 from app.services.generators.electrical_symbol_registry import (
     DXF_SYMBOL_UNIT_MM,
     SYMBOL_REGISTRY,
@@ -1041,8 +1044,56 @@ def architectural_door_sweeps(
     return sweeps
 
 
+def _opening_schedule_tags(input_data: GeneratorInput) -> dict[str, tuple[str, str]]:
+    """Use A3 and A4 directly so source overrides and changes to numbering stay in sync."""
+    from app.services.generators.door_window_schedule_generator import DoorWindowScheduleGenerator
+
+    result: dict[str, tuple[str, str]] = {}
+    if input_data.dxf_composition is None:
+        return result
+    for code in ("A3", "A4"):
+        try:
+            rows = DoorWindowScheduleGenerator(code)._collect_rows(input_data)
+        except ValueError as exc:
+            # Historical runs may lack the information needed for a schedule.
+            # Retain the wall gap and identity without inventing purchase marks.
+            logger.warning("%s unavailable for DXF attributes: %s", code, exc)
+            continue
+        for row in rows:
+            result[row.opening_id] = (row.tag, row.type_mark)
+    return result
+
+
+def _opening_symbol(msp: Any, kind: str, width: float, thickness: float,
+                    swing: tuple[str, str] | None) -> str:
+    """Local +X follows the host wall. A hinged symbol rotates about its actual hinge."""
+    profile = {"door": "DR", "window": "WN", "opening": "OP"}.get(kind, "OTHER")
+    if kind == "door":
+        profile += "_" + ("_".join(swing).upper() if swing else "UNRESOLVED")
+    # The span may be a clipped source measurement. Never snap it to a schedule size.
+    name = f"SC_A_{profile}_{width:.6f}x{thickness:.6f}"
+    if name in msp.doc.blocks:
+        return name
+    block = msp.doc.blocks.new(name, base_point=(0., 0.))
+    x0 = (-width if swing and swing[0] == "right" else 0.) if kind == "door" else -width / 2
+    first, last = (x0, 0.), (x0 + width, 0.)
+    if kind == "door":
+        block.add_line(first, last)
+        if swing:
+            hinge, end, start_angle, end_angle = _door_swing_geometry(first, last, (0., 1.), width, swing)
+            block.add_line(hinge, end)
+            block.add_arc(hinge, radius=width, start_angle=start_angle, end_angle=end_angle)
+    elif kind == "opening":
+        for edge in (first[0], last[0]):
+            block.add_line((edge, -thickness / 2), (edge, thickness / 2))
+    else:
+        for offset in (-thickness / 3, 0., thickness / 3):
+            block.add_line((first[0], offset), (last[0], offset))
+    return name
+
+
 class OpeningContributor:
-    """Draw source-backed doors and windows on their persisted host walls."""
+    """Place reusable native symbols on the real host axes, preserving unverified swings."""
 
     def contribute(
         self,
@@ -1052,88 +1103,64 @@ class OpeningContributor:
         offset_x: float,
         offset_y: float,
         audit_tag: str,
+        *,
+        floor_number: int | None = None,
+        marks: dict[str, tuple[str, str]] | None = None,
     ) -> None:
         walls_by_id = {_wall_key(wall.get("id")): wall for wall in walls}
         for op in openings:
             host_id = _wall_key(op.get("host_wall_segment_id"))
             host = walls_by_id.get(host_id)
             if host is None:
-                logger.warning(
-                    "Skipping opening %s without persisted host wall %s",
-                    op.get("id"),
-                    host_id,
-                )
+                logger.warning("Skipping opening %s without persisted host wall %s", op.get("id"), host_id)
                 continue
             span_start, span_end = _opening_span(host, op)
-            if span_end - span_start <= MIN_RENDERABLE_OPENING_SPAN_MM:
+            width = span_end - span_start
+            if width <= MIN_RENDERABLE_OPENING_SPAN_MM:
                 logger.warning("Skipping zero-width opening %s", op.get("id"))
                 continue
             _start, _end, _length, ux, uy = _wall_geometry(host)
-            nx, ny = -uy, ux
-            first = _point_on_wall(host, span_start)
-            second = _point_on_wall(host, span_end)
-            first = (first[0] + offset_x, first[1] + offset_y)
-            second = (second[0] + offset_x, second[1] + offset_y)
-            op_type = str(op.get("opening_type", "opening")).lower()
-            swing = source_door_swing(op) if op_type == "door" else None
+            kind = str(op.get("opening_type", "opening")).lower()
+            swing = source_door_swing(op) if kind == "door" else None
+            thickness = max(float(host.get("thickness_mm") or 150.0), 20.0)
+            identity = str(op.get("id") or "")
+            tag, type_mark = (marks or {}).get(identity, ("", ""))
+            pos = (span_start + span_end) / 2
+            if kind == "door":
+                pos = span_end if swing and swing[0] == "right" else span_start
+            x, y = _point_on_wall(host, pos)
+            name = _opening_symbol(msp, kind, width, thickness, swing)
+            instance = msp.add_blockref(name, (x + offset_x, y + offset_y), dxfattribs={
+                "layer": "A-WIND" if kind == "window" else "A-DOOR",
+                "rotation": math.degrees(math.atan2(uy, ux)) % 360,
+            })
             source_tags = [
                 "OPENING",
-                f"opening_id={op.get('id')}",
+                f"opening_id={identity}",
                 f"host_wall_id={host_id}",
                 f"room_id={_wall_key(op.get('room_id'))}",
                 f"source_status={op.get('source_status') or op.get('status') or 'needs_data'}",
+                f"opening_type={kind}",
+                f"opening_subtype={op.get('opening_subtype') or ''}",
+                f"opening_tag={tag}",
+                f"cad_ref={_schedule_display_id(identity, prefix='OP')}",
+                f"type_mark={type_mark}",
+                f"floor_number={floor_number if floor_number is not None else ''}",
+                f"span_mm={width:g}",
+                f"rev={spec_revision(audit_tag)}",
             ]
-            if op_type == "opening":
-                source_tags.append("opening_type=opening")
-            if op_type == "door":
-                source_tags.append(
-                    f"swing_status={'source_backed' if swing else 'needs_engineer_input'}"
-                )
+            for field in ("width_mm", "height_mm", "sill_height_mm"):
+                value = op.get(field)
+                source_tags.append(f"{field}={value if value is not None else ''}")
+            if kind == "door":
+                source_tags.extend((
+                    f"swing_status={'source_backed' if swing else 'needs_engineer_input'}",
+                    f"hinge_along_wall={swing[0] if swing else ''}",
+                    f"swing_direction={swing[1] if swing else ''}",
+                ))
             xdata = xdata_strings(*source_tags, audit_tag)
-
-            if op_type == "door":
-                threshold = msp.add_line(first, second, dxfattribs={"layer": "A-DOOR"})
-                threshold.set_xdata(APPID_SCAFFOLD, xdata)
-                if swing is None:
-                    continue
-                hinge, leaf_end, start_angle, end_angle = _door_swing_geometry(
-                    first, second, (nx, ny), span_end - span_start, swing,
-                )
-                leaf = msp.add_line(hinge, leaf_end, dxfattribs={"layer": "A-DOOR"})
-                leaf.set_xdata(APPID_SCAFFOLD, xdata)
-                arc = msp.add_arc(
-                    hinge,
-                    radius=span_end - span_start,
-                    start_angle=start_angle,
-                    end_angle=end_angle,
-                    dxfattribs={"layer": "A-DOOR"},
-                )
-                arc.set_xdata(APPID_SCAFFOLD, xdata)
-                continue
-
-            layer = "A-WIND" if op_type == "window" else "A-DOOR"
-            thickness = max(float(host.get("thickness_mm", 150.0)), 20.0)
-            if op_type == "opening":
-                for point in (first, second):
-                    jamb = msp.add_line(
-                        (point[0]-nx*thickness/2, point[1]-ny*thickness/2),
-                        (point[0]+nx*thickness/2, point[1]+ny*thickness/2),
-                        dxfattribs={"layer": layer})
-                    jamb.set_xdata(APPID_SCAFFOLD, xdata)
-                continue
-            for normal_offset in (-thickness / 3.0, 0.0, thickness / 3.0):
-                line = msp.add_line(
-                    (
-                        first[0] + (nx * normal_offset),
-                        first[1] + (ny * normal_offset),
-                    ),
-                    (
-                        second[0] + (nx * normal_offset),
-                        second[1] + (ny * normal_offset),
-                    ),
-                    dxfattribs={"layer": layer},
-                )
-                line.set_xdata(APPID_SCAFFOLD, xdata)
+            instance.set_xdata(APPID_SCAFFOLD, xdata)
+            add_properties(instance, OPENING_ATTRS, xdata, width, thickness)
 
 
 class ArchitecturalDetailContributor:
@@ -1519,11 +1546,11 @@ class ElectricalContributor:
                 if hasattr(dev, "circuit_no")
                 else dev.get("circuit_no")
             )
-            phase = str(
+            phase = str((
                 getattr(dev, "phase", "")
                 if hasattr(dev, "phase")
                 else dev.get("phase", "")
-            )
+            ) or "")
             breaker_a = (
                 getattr(dev, "breaker_a", None)
                 if hasattr(dev, "breaker_a")
@@ -2268,6 +2295,7 @@ class DXFGenerator(BaseGenerator):
             floors_override=floors,
         )
         drawing_set_payload = drawing_set_model.to_payload()
+        opening_marks_by_id = _opening_schedule_tags(input_data)
         gap_review = review_source_gaps(input_data, drawing_set_payload)
         sanitary_presentation = (
             build_sanitary_schedule_presentation(drawing_set_payload)
@@ -2414,6 +2442,8 @@ class DXFGenerator(BaseGenerator):
                     0.0,
                     0.0,
                     audit_tag,
+                    floor_number=floor.floor_number,
+                    marks=opening_marks_by_id,
                 )
 
             # Draw electrical devices and sanitary routes if present
@@ -2631,6 +2661,8 @@ class DXFGenerator(BaseGenerator):
                         floor_offset_x,
                         floor_offset_y,
                         audit_tag,
+                        floor_number=floor.floor_number,
+                        marks=opening_marks_by_id,
                     )
 
                 if input_data.dxf_composition:
@@ -3090,6 +3122,8 @@ class DXFGenerator(BaseGenerator):
                             0.0,
                             0.0,
                             audit_tag,
+                            floor_number=floor.floor_number,
+                            marks=opening_marks_by_id,
                         )
 
                     if input_data.dxf_composition:

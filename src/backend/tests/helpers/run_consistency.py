@@ -963,6 +963,10 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         rows = [row for row in lines if row["discipline"] == "door_window"]
         assert sum(row["quantity"] for row in rows) == len(scheduled)
         assert sorted(i for row in rows for i in row["quantity_source_ids"]) == sorted(scheduled)
+        if case.startswith(("muji", "hip")):
+            from tests.helpers.opening_quantity_readback import check_opening_chain
+
+            check_opening_chain(files, scheduled, rows, viewer, run_id, case, directory)
         return f"{len(scheduled)} doors and windows counted once"
 
     check("BOQ-DW", opening_quantities)

@@ -35,7 +35,7 @@ def _grid_axes(model, framing):
     return axes
 
 
-def _ifc_columns(content, lineage):
+def _ifc_supports(content, lineage):
     text = content.decode("utf8")
     for field, key in (("DesignRunId", "design_run_id"), ("SpecId", "spec_id"),
                        ("CivilMethodVersion", "civil_method_version")):
@@ -50,12 +50,21 @@ def _ifc_columns(content, lineage):
         point = items[refs(axis)[0]]
         return tuple(map(float, point.split("((")[1].split("))")[0].split(",")))
 
-    result = {}
+    columns, footings, pedestals = {}, {}, {}
     alphabet = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_$"
     for line in items.values():
-        if not line.startswith("IFCCOLUMN("):
+        if line.startswith("IFCCOLUMN("):
+            result = columns
+            guid, name, grid = line.split("'")[1::2]
+        elif line.startswith("IFCFOOTING("):
+            result, grid = footings, None
+            guid, name = line.split("'")[1::2]
+        elif line.startswith("IFCMEMBER(") and line.endswith(".POST.);") and ",'PED-" in line:
+            # King posts are also IFCMEMBER.POST. A pedestal has its support code as Tag.
+            result = pedestals
+            guid, name, grid = line.split("'")[1::2]
+        else:
             continue
-        guid, name, grid = line.split("'")[1::2]
         assert name not in result, name
         local, shape = refs(line)[-2:]
         storey = refs(items[local])[0]
@@ -69,7 +78,7 @@ def _ifc_columns(content, lineage):
         # Decode the actual IFC GUID independently of the writer's compression function.
         identity = sum(alphabet.index(char) << (6 * i) for i, char in enumerate(reversed(guid)))
         result[name] = dict(guid=guid, identity=identity, grid=grid, xyz=xyz, dimensions=(width, depth, height))
-    return result
+    return columns, footings, pedestals
 
 
 def _stock(schedule, boq, takeoff):
@@ -87,7 +96,9 @@ def _stock(schedule, boq, takeoff):
         if bar["category"] == "column":
             assert row[1].startswith(bar["member_id"] + " Column "), no
             assert round(row[4] * row[3] * (row[2] ** 2 / 162), 2) == row[5], no
-            marks[bar["member_id"]].append(dict(mark=no, qty=row[4], diameter_mm=row[2], length_m=row[3],
+            role, designation = row[1].removeprefix(bar["member_id"] + " Column ").split()
+            assert role in ("Main", "Tie") and designation == f"({'DB' if role == 'Main' else 'RB'}{row[2]})", no
+            marks[bar["member_id"]].append(dict(mark=no, role=role, qty=row[4], diameter_mm=row[2], length_m=row[3],
                                                 weight_kg=row[5], grade=row[6], boq_ref=ref))
     priced = _unique((r for r in boq if str(r[10]).startswith("boq.civil_v2.rebar.")), 10)
     assert totals.keys() == priced.keys(), totals.keys() ^ priced.keys()
@@ -112,6 +123,88 @@ def _check_member(column, axes, storey, product, run_id):
     assert product["dimensions"] == pytest.approx(dimensions, abs=.0001), key
 
 
+def _cuts(stock, dimensions, materials):
+    """Independently replay the two current civil_v2/rebar_takeoff.py estimates, never a splice design."""
+    width, depth, height = dimensions
+    by_role = _unique(stock, "role")
+    assert by_role.keys() == {"Main", "Tie"}
+    main, tie = by_role["Main"], by_role["Tie"]
+    assert (main["qty"], main["diameter_mm"], main["grade"]) == (4, 12, materials["main_rebar_grade"])
+    assert (tie["qty"], tie["diameter_mm"], tie["grade"]) == (
+        max(6, math.ceil(height / .15) + 1), 9, materials["tie_rebar_grade"])
+    perimeter = 2 * ((width - .08) + (depth - .08))
+    assert main["length_m"] == round(height + .60, 3), main["mark"]
+    assert tie["length_m"] == round(perimeter + .15, 3), tie["mark"]
+    return dict(main_mark=main["mark"], height_m=height, main_cut_m=main["length_m"],
+                lap_allowance_m=.60, tie_mark=tie["mark"], tie_perimeter_m=round(perimeter, 4),
+                tie_allowance_m=.15, tie_cut_m=tie["length_m"], embedment_m=None,
+                status="HOLD", basis="Civil V2 takeoff only. Lap, hook, dowel and embedment await design.")
+
+
+def _stack_receipts(links, reactions, foundations, pads, pedestals, ground, run_id):
+    """Match a support by label AND position. Record the unresolved depth below the slab separately."""
+    from app.services.calculators.foundation_source import FOOTING_TOP_BELOW_SLAB_M
+
+    namespace = uuid.UUID(run_id)
+    by_stack = defaultdict(list)
+    for member in links:
+        by_stack[member["stack_id"]].append(member)
+    loads = _unique(reactions, "stack_id")
+    assert loads.keys() == by_stack.keys()
+    assert {m["footing"] for m in links} == foundations.keys() == pads.keys()
+    underside = ground["elevation_m"] - ground["slab_thickness_m"]
+    receipts = []
+    matched_posts = set()
+    for stack, rows in by_stack.items():
+        rows.sort(key=lambda m: m["floor"])
+        first, reaction = rows[0], loads[stack]
+        code, grid, label = first["footing"], first["grid"], first["member_id"]
+        assert stack == str(uuid.uuid5(namespace, f"v2-stack:{label}")), label
+        assert (reaction["floor1_column_id"], reaction["column_label"], reaction["grid_ref"]) == (
+            first["column_id"], label, grid), stack
+        xy = first["xyz_m"][:2]
+        assert xy == pytest.approx([reaction["x_m"], reaction["y_m"]], abs=.0001), label
+        pad, product = foundations[code], pads[code]
+        center = [pad["center_x_m"], pad["center_y_m"]]
+        owners = pad.get("member_column_labels") or [pad["column_label"]]
+        coords = pad.get("column_coords_m") or [center]
+        assert len(owners) == len(coords) and owners.count(label) == 1, (code, label)
+        assert coords[owners.index(label)] == pytest.approx(xy, abs=.0001), (code, label)
+        assert product["identity"] == uuid.uuid5(namespace, f"fnd:{code}").int, code
+        assumed = pad.get("top_z_m") is None
+        top = underside - FOOTING_TOP_BELOW_SLAB_M if assumed else pad["top_z_m"]
+        assert product["xyz"] == pytest.approx([*center, top - pad["depth_m"]], abs=.0001), code
+        assert product["dimensions"] == pytest.approx(
+            [pad["width_m"], pad["length_m"], pad["depth_m"]], abs=.0001), code
+        # The IFC post reaches the base of the column, while the C4 register
+        # measures only the clear distance to the underside of the ground slab.
+        rise = first["xyz_m"][2] - top
+        post = None
+        if rise > .01:
+            name = f"PED-{grid}"
+            matched_posts.add(name)
+            post = pedestals[name]
+            assert post["grid"] == code, name  # IFC Tag is the footing code on a post.
+            assert post["identity"] == uuid.uuid5(namespace, "ped:ped-" + first["column_id"]).int, name
+            assert post["xyz"] == pytest.approx([*xy, top], abs=.0001), name
+            assert post["dimensions"][2] == pytest.approx(rise, abs=.0001), name
+        previous = ground["elevation_m"]
+        for number, member in enumerate(rows, 1):
+            assert (member["floor"], member["grid"], member["footing"]) == (number, grid, code), stack
+            assert member["column_id"] == str(uuid.uuid5(namespace, f"v2-col:{label}:F{number}")), stack
+            assert member["xyz_m"] == pytest.approx([*xy, previous], abs=.0001), member["member_id"]
+            previous = member["xyz_m"][2] + member["dimensions_m"][2]
+        receipts.append(dict(stack_id=stack, grid=grid, footing=code, footing_ifc_guid=product["guid"],
+                             footing_top_m=round(top, 4), footing_top_assumed=assumed,
+                             slab_underside_m=round(underside, 4), gap_below_slab_m=round(underside - top, 4),
+                             pedestal_ifc_height_m=post["dimensions"][2] if post else None,
+                             pedestal_ifc_guid=post["guid"] if post else None,
+                             pedestal_detail="HOLD", members=[r["member_id"] for r in rows],
+                             top_m=round(previous, 4)))
+    assert matched_posts == pedestals.keys()
+    return receipts
+
+
 def check_column_chain(files, viewer, geometry, civil, run_id, case, directory):
     """Join by source ID and BBS mark, not row order. Keep each member's share separate from BOQ totals."""
     lineage = viewer["lineage"]
@@ -128,7 +221,7 @@ def check_column_chain(files, viewer, geometry, civil, run_id, case, directory):
     assert sum(c["floor_number"] == 1 for c in columns.values()) == framing["column_count_floor1"]
     storeys = _unique(viewer["storeys"], "id")
     axes = _grid_axes(input_model, framing)
-    products = _ifc_columns(files["BIM-MODEL"], lineage)
+    products, pads, pedestals = _ifc_supports(files["BIM-MODEL"], lineage)
     books = {}
     for code in ("REBAR-SCHEDULE", "BOQ-CONC"):
         book = load_workbook(io.BytesIO(files[code]), data_only=True)
@@ -150,10 +243,15 @@ def check_column_chain(files, viewer, geometry, civil, run_id, case, directory):
         assert len(stock) == 2, label
         links.append(dict(member_id=label, column_id=key, stack_id=column["stack_id"], floor=floor, grid=product["grid"],
                           footing=supports[0], xyz_m=product["xyz"], dimensions_m=product["dimensions"],
-                          ifc_guid=product["guid"], bars=stock))
+                          ifc_guid=product["guid"], bars=stock,
+                          cuts=_cuts(stock, product["dimensions"], civil["profile"]["materials"])))
+    foundations = _unique(input_model["foundations_v2"], "footing_code")
+    assert foundations == _unique(civil["foundations"], "footing_code")
+    ground, = [s for s in storeys.values() if s["floor_number"] == 1]
+    stacks = _stack_receipts(links, framing["column_reactions"], foundations, pads, pedestals, ground, run_id)
     if directory:
         report = dict(case=case, run=run_id, spec=lineage["spec_id"], civil_method=civil["method_version"],
                       civil_bundle_hash=civil["bundle_hash"], assembly="sum scheduled net kg by grade and diameter, no waste",
-                      members=links, boq=groups)
+                      members=links, stacks=stacks, boq=groups)
         (directory / f"column-chain-{case}.json").write_text(json.dumps(report, ensure_ascii=False), encoding="utf8")
-    return f"{len(links)} columns, {sum(map(len, marks.values()))} bar marks, {len(groups)} net steel groups"
+    return f"{len(stacks)} stacks, {len(links)} columns, {sum(map(len, marks.values()))} bar marks, {len(groups)} net steel groups"

@@ -29,6 +29,8 @@ from ezdxf.tools.text_layout import LayoutAlignment
 from app.services.generators.cad_truth_gate import (
     MINIMUM_DRAFTING_SCORE,
     CadDraftingSheetResult,
+    _PLAN_SYMBOL_MARKERS,
+    _plan_symbol_parts,
     expected_sheet_paper_contract,
 )
 from app.services.generators.cad_package_contract import (
@@ -303,7 +305,8 @@ def _pixel_metrics(content: bytes) -> dict[str, float | int]:
 def _entity_bounds(entity: Any) -> tuple[float, float, float, float] | None:
     try:
         # ezdxf includes even unplotted ATTRIB text in an INSERT bounding box.
-        if entity.dxftype() == "INSERT" and {"SANITARY_FIXTURE", "DEVICE"}.intersection(_xdata_values(entity)):
+        if (entity.dxftype() == "INSERT"
+                and {"SANITARY_FIXTURE", "DEVICE", *_PLAN_SYMBOL_MARKERS}.intersection(_xdata_values(entity))):
             visible = [a for a in entity.attribs if not a.is_invisible]
             extents = bbox.extents([*entity.virtual_entities(), *visible], fast=False)
         else:
@@ -458,6 +461,17 @@ def _plotted_model_entities(
     return plotted
 
 
+def _plotted_plan_parts(document: Any, viewport: Any) -> list[Any]:
+    """Read projected opening and column geometry after checking the parent plot state."""
+    parts = []
+    for entity in _plotted_model_entities(document, viewport, tuple(document.modelspace())):
+        if entity.dxftype() == "INSERT" and _PLAN_SYMBOL_MARKERS.intersection(_xdata_values(entity)):
+            parts.extend(_plotted_model_entities(document, viewport, _plan_symbol_parts(entity)))
+        else:
+            parts.append(entity)
+    return parts
+
+
 def _visible_viewport_entities(document: Any, viewport: Any | None) -> list[Any]:
     """Return plotted model entities that a human can see on this sheet.
 
@@ -470,7 +484,7 @@ def _visible_viewport_entities(document: Any, viewport: Any | None) -> list[Any]
     if viewport is None:
         return []
     visible: list[Any] = []
-    for entity in _plotted_model_entities(document, viewport, tuple(document.modelspace())):
+    for entity in _plotted_plan_parts(document, viewport):
         bounds = _entity_bounds(entity)
         if bounds is None or _entity_outside_viewport(bounds, viewport):
             continue
@@ -785,7 +799,7 @@ def _independent_power_bank_limits(document: Any, viewport: Any) -> tuple[float,
             cx+viewport.dxf.width/2, cy+viewport.dxf.height/2)
     matrix = viewport.get_transformation_matrix()
     intervals = []
-    for entity in _plotted_model_entities(document, viewport, tuple(document.modelspace())):
+    for entity in _plotted_plan_parts(document, viewport):
         source = _xdata_mapping(entity).get("source_layer") or str(entity.dxf.layer)
         parts = ([entity] if entity.dxftype() in _TEXT_ENTITY_TYPES else
                  [p for p in _dimension_graphics(entity)[0] if p.dxftype() in _TEXT_ENTITY_TYPES]

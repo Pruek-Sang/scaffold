@@ -4,6 +4,15 @@ from typing import Any
 
 from ezdxf.enums import InsertUnits, TextEntityAlignment
 
+OPENING_ATTRS = {
+    "ITEM_ID": "opening_id", "SOURCE_ID": "opening_id", "HOST": "host_wall_id",
+    "ROOM": "room_id", "TAG": "opening_tag", "CAD_REF": "cad_ref", "TYPE_MARK": "type_mark",
+    "TYPE": "opening_type", "SUBTYPE": "opening_subtype", "STATUS": "source_status",
+    "FLOOR": "floor_number", "REV": "rev", "WIDTH_MM": "width_mm", "HEIGHT_MM": "height_mm",
+    "SILL_MM": "sill_height_mm", "SPAN_MM": "span_mm", "HINGE_ALONG_WALL": "hinge_along_wall",
+    "DIRECTION": "swing_direction", "SWING_STATUS": "swing_status",
+}
+
 DEVICE_ATTRS = {
     "ITEM_ID": "device_id", "SOURCE_ID": "source_id", "TAG": "device_tag",
     "TYPE": "type", "CIRCUIT": "circuit_id", "PHASE": "phase", "FLOOR": "floor_number",
