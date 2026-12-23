@@ -1,5 +1,6 @@
 FROM scaffold-gateway-live:local
 COPY src/database/seeds/seed_roles.py src/database/seeds/seed_standard_profiles.py src/database/seeds/seed_geometry_type_catalog.py src/database/seeds/geometry_type_catalog_seed_v1.json /app/src/database/seeds/
+COPY src/database/seeds/seed_sanitary_products.py /app/src/database/seeds/seed_sanitary_products.py
 COPY src/database/migrations /app/src/database/migrations
 COPY src/database/seeds/seed_catalog_price_v2.py /app/src/database/seeds/seed_catalog_price_v2.py
 COPY src/database/seeds/seed_e2e_test_accounts.py /app/src/database/seeds/seed_e2e_test_accounts.py
