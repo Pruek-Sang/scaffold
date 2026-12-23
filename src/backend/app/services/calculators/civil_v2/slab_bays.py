@@ -69,13 +69,14 @@ def design_slabs_for_bays(slabs: list[Row], framing: Row, geometry: Row, profile
     ground = min(int(f["floor_number"]) for f in geometry["floors"])
     bays: dict[str, list[tuple[Polygon, list[tuple[Row, float]], Row]]] = {}
     for number in sorted({int(s["floor_number"]) for s in slabs}):
-        rows = [s for s in slabs if int(s["floor_number"]) == number and s["action_type"] != "slab_on_ground"
-                and shapes[str(s["panel_id"])] is not None]
+        rows = [(s, panel_shape) for s in slabs
+                if int(s["floor_number"]) == number and s["action_type"] != "slab_on_ground"
+                and (panel_shape := shapes[str(s["panel_id"])]) is not None]
         holes = [box(float(s["x_m"]), float(s["y_m"]), float(s["x_m"]) + float(s["width_m"]),
                      float(s["y_m"]) + float(s["length_m"])) for s in shafts
                  if int(s.get("bottom_floor_number", ground)) < number <= int(s.get("top_floor_number", number))]
         for cell in beam_cells([b for b in framing["beams"] if int(b["floor_number"]) == number]):
-            loaded = [(s, shapes[str(s["panel_id"])].intersection(cell).area) for s in rows]
+            loaded = [(s, shape.intersection(cell).area) for s, shape in rows]
             loaded = [(s, area) for s, area in loaded if area > MIN_AREA_M2]
             x0, y0, x1, y1 = cell.bounds
             short, long = sorted((x1 - x0, y1 - y0))

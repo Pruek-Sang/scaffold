@@ -120,7 +120,11 @@ def _frame_cut(view: DetailView, row: Row, *, upright: bool) -> None:
         view.box(*((low, start, high, end) if upright else (start, low, end, high)), fill)
 
     def base(start: float, end: float, fill: Color) -> None:
-        view.box(*((-wall / 2, start, wall / 2, end) if upright else (start, -wall / 2, end, wall / 2)), fill)
+        half = float(wall) / 2
+        if upright:
+            view.box(-half, start, half, end, fill)
+        else:
+            view.box(start, -half, end, half, fill)
 
     view.pen()
     door = row["type"] == "door"

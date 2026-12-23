@@ -86,7 +86,7 @@ def framing_sheets(geometry: Row, bundle: Row) -> list[Row]:
 def framing_metadata(sheets: list[Row]) -> Row:
     """Identities and open review items that a reader can compare with the frozen record."""
     floors = [s["floor"] for s in sheets if s["kind"] == "plan"]
-    lines = next((s["all_lines"] for s in sheets if s["kind"] == "columns"), [])
+    lines: list[Row] = next((s["all_lines"] for s in sheets if s["kind"] == "columns"), [])
     return {
         "sheets": [s["id"] for s in sheets],
         "column_lines": [{"grid": line["grid"], "footing": line["footing"],
@@ -398,7 +398,7 @@ def _draw_columns(
     rise = (head - base) / (high - low)
 
     def level(z: float) -> float:
-        return base + (z - low) * rise
+        return float(base + (z - low) * rise)
 
     marks: dict[float, str] = {}
     for line in every:

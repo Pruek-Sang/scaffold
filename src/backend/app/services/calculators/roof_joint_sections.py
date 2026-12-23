@@ -46,10 +46,10 @@ class _Cut:
         self.line = LineString(ends)
 
     def station(self, point: Any) -> float:
-        return (point[0] - self.origin[0]) * self.direction[0] + (point[1] - self.origin[1]) * self.direction[1]
+        return float((point[0] - self.origin[0]) * self.direction[0] + (point[1] - self.origin[1]) * self.direction[1])
 
     def aside(self, point: Any) -> float:
-        return (point[0] - self.origin[0]) * self.direction[1] - (point[1] - self.origin[1]) * self.direction[0]
+        return float((point[0] - self.origin[0]) * self.direction[1] - (point[1] - self.origin[1]) * self.direction[0])
 
     def crossing(self, a: Any, b: Any) -> tuple[float, float, float] | None:
         """Station, share along a-b and sine of the plan angle where a line passes through the cut."""
@@ -234,7 +234,7 @@ def roof_sections(geometry: Row, supports: list[Row], ties: list[Row], joints: l
         middle = Point((eave[0][0] + eave[1][0]) / 2, (eave[0][1] + eave[1][1]) / 2)
         owner = min(solved["faces"], key=lambda f: Polygon([p[:2] for p in f["vertices_mm"]]).distance(middle))
         fall = owner["fall_direction_xy"]
-        add("eave", label, _near(members, *eave, set()), (-fall[0], -fall[1]), eave[0][2])
+        add("eave", label, _near(members, eave[0], eave[1], set()), (-fall[0], -fall[1]), eave[0][2])
         lines = {"ridge": solved.get("ridges") or [], "hip": solved.get("hips") or [],
                  "valley": [m["axis_mm"] for m in members if m["role"] == "valley"]}
         for kind, edges in lines.items():
@@ -258,13 +258,13 @@ def roof_sections(geometry: Row, supports: list[Row], ties: list[Row], joints: l
         add("step", f"{joint['upper']} / {joint['lower']}", spot, toward, _plane_level(face["vertices_mm"], *spot), joint)
 
     sections: list[Row] = []
-    for kind, label, cut, joint in cuts:
+    for kind, label, cut, cut_joint in cuts:
         sheets = _sheets(cut, planes)
         parts = [*sheets, *_members(cut, supports, sheets), *_concrete_and_walls(cut, geometry, ties, tie_width_mm),
                  *_gutters(cut, planes), *_fascia(cut, planes)]
         shown = [{**{k: v for k, v in part.items() if k not in {"outline", "top"}}, "outlines": clipped}
                  for part in parts if (clipped := cut.clip(part["outline"]))]
-        measured = _measures(kind, cut, shown, sheets, joint)
+        measured = _measures(kind, cut, shown, sheets, cut_joint)
         sections.append({
             "number": len(sections) + 1, "kind": kind, "roof": label, "level_mm": round(cut.level, 1),
             "origin_mm": [round(v, 1) for v in cut.origin], "direction_xy": [round(v, 6) for v in cut.direction],

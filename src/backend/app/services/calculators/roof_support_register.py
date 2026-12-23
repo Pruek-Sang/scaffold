@@ -112,11 +112,11 @@ class _Bar:
         self.line = LineString([self.a[:2], self.b[:2]])
         if self.line.length < TOUCH_MM:
             raise ValueError(f"Roof member {self.id} has no plan length")
-        self.cos = self.line.length / math.dist(self.a, self.b)
+        self.cos = float(self.line.length) / math.dist(self.a, self.b)
 
     def axis_z(self, point: Point2) -> float:
-        share = self.line.project(Point(point)) / self.line.length
-        return self.a[2] + (self.b[2] - self.a[2]) * share
+        share = float(self.line.project(Point(point)) / self.line.length)
+        return float(self.a[2] + (self.b[2] - self.a[2]) * share)
 
     def under(self, point: Point2) -> float:
         return self.axis_z(point) - self.depth / 2 / self.cos
