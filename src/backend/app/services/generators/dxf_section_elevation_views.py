@@ -105,6 +105,11 @@ from app.services.generators.section_foundations import (
     SectionFoundation,
     section_foundations,
 )
+from app.services.generators.section_roof_closure import (
+    gable_closure_cuts,
+    landing_level_marks,
+    roof_slope_marks,
+)
 from app.services.generators.stair_presentation import (
     section_stair_body_cuts,
     section_stair_edges,
@@ -597,6 +602,47 @@ def _draw_section_level_label(
         marker, f"sheet_layout=SECTION-{section.section_id}", f"section_id={section.section_id}",
         f"level_z_mm={level_mm:g}", audit_tag))
     return 1
+
+
+def _draw_section_mark(
+    msp: Modelspace, text: str, marker: str, section: DXFSectionLineInput, position: tuple[float, float], *source: str,
+) -> int:
+    label = msp.add_text(text, dxfattribs={"layer": "A-ANNO", "height": 150.0})
+    label.set_placement(Vec2(position), align=TextEntityAlignment.CENTER)
+    label.set_xdata(APPID_SCAFFOLD, xdata_strings(
+        marker, f"sheet_layout=SECTION-{section.section_id}", f"section_id={section.section_id}", *source))
+    return 1
+
+
+def _draw_section_roof_closure(
+    msp: Modelspace, plane: dict[str, Any], solved: dict[str, Any], cuts: list[Any], section: DXFSectionLineInput,
+    *, x: float, y: float, audit_tag: str,
+) -> int:
+    """Close the cut gable walls up to the roof and print the slope of each cut roof face."""
+    plane_tag = f"roof_plane_id={plane.get('id', plane.get('label', 'roof'))}"
+    count = 0
+    for wall_id, contour in gable_closure_cuts(
+        plane, solved, (section.start_x_mm, section.start_y_mm), (section.end_x_mm, section.end_y_mm),
+    ):
+        points = [(x + station, y + z) for station, z in contour]
+        tags = (f"sheet_layout=SECTION-{section.section_id}", f"section_id={section.section_id}", plane_tag,
+                f"gable_wall_id={wall_id}", "source_status=derived_preliminary", audit_tag)
+        outline = msp.add_lwpolyline(points, close=True, dxfattribs={"layer": "A-WALL"})
+        outline.set_xdata(APPID_SCAFFOLD, xdata_strings("SECTION_GABLE_WALL", *tags))
+        if "A-WALL-HATCH" not in msp.doc.layers:
+            msp.doc.layers.new("A-WALL-HATCH", dxfattribs={"color": 7, "lineweight": 0})
+        fill = msp.add_hatch(color=256, dxfattribs={"layer": "A-WALL-HATCH"})
+        fill.paths.add_polyline_path(points, is_closed=True)
+        fill.set_xdata(APPID_SCAFFOLD, xdata_strings(
+            "SECTION_GABLE_WALL_POCHE", *tags, "graphic_recipe=generic_cut_poche/1"))
+        count += 2
+    slope = float(solved["inputs"]["slope_deg"])
+    for station, z, text in roof_slope_marks(cuts, slope):
+        # Clear the rising roof line at half the text width, at the largest supported print size.
+        rise = 120.0 + 110.0 * len(text) * math.tan(math.radians(slope))
+        count += _draw_section_mark(msp, text, "SECTION_ROOF_SLOPE", section, (x + station, y + z + rise),
+                                    plane_tag, f"station_mm={station:g}", f"slope_deg={slope:g}", audit_tag)
+    return count
 
 
 def _draw_section_open_room(
@@ -1126,6 +1172,11 @@ def draw_section_views(
                 entity.set_xdata(APPID_SCAFFOLD, xdata_strings("SECTION_STAIR_SURFACE", *common,
                     *(f"surface_id={identity}" for identity in ids)))
                 entity_count += 1
+            if dimension_grids:
+                for station, level, text in landing_level_marks(source, start, end):
+                    entity_count += _draw_section_mark(
+                        msp, text, "SECTION_STAIR_LEVEL", section, (cursor_x + station, base_y + level + 170.0),
+                        f"stair_id={shaft_id}", f"level_z_mm={level:g}", audit_tag)
             captions = ["Stair surfaces / proposed slab opening" if "upper_slab_opening" in source
                         else "Stair surfaces / slab opening not supplied",
                         "Verify headroom, guard, structure and BOQ"]
@@ -1269,6 +1320,9 @@ def draw_section_views(
                     marker="SECTION_ROOF_PROFILE", layout_name=f"SECTION-{section.section_id}",
                     audit_tag=audit_tag, extra="projection_status=cut",
                 )
+                if dimension_grids:
+                    entity_count += _draw_section_roof_closure(
+                        msp, plane, solved, cuts, section, x=cursor_x, y=base_y, audit_tag=audit_tag)
                 if cuts:
                     roof_cut_levels.extend((z, station, str(plane["id"])) for edge in cuts for station, z in edge)
                     entity_count += _draw_roof_source_gaps(

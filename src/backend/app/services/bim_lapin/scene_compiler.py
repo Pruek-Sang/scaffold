@@ -902,7 +902,7 @@ def _build_stairs_and_voids(
     return stairs, upper_voids
 
 
-def _build_gable_closure_walls(
+def build_gable_closure_walls(
     raw_roof_planes: list[dict[str, Any]],
     compiled_roof_planes: list[dict[str, Any]],
     storey_by_id: dict[str, dict[str, Any]],
@@ -2468,7 +2468,7 @@ def compile_bim_3d_scene(
         break
 
     # ── 13. Gable / Mono-Pitch End Closure Walls ──────────────────────────
-    gable_walls = _build_gable_closure_walls(raw_roof_planes, roof_planes, storey_by_id, top_storey)
+    gable_walls = build_gable_closure_walls(raw_roof_planes, roof_planes, storey_by_id, top_storey)
 
     rooms = arch.get("rooms") or []
     boundaries_by_room: dict[str, list[dict[str, Any]]] = defaultdict(list)

@@ -4100,6 +4100,142 @@ def _verify_section_dimensions(
                       "issues": issues, "tolerance_mm": tolerance_mm})
 
 
+def _expected_gable_cuts(
+    plane: Mapping[str, Any], start: tuple[float, float], end: tuple[float, float],
+) -> list[tuple[float, float, float, float]]:
+    """Solve the cut closure walls of one roof from its footprint edges and face planes."""
+    properties = plane.get("properties") or {}
+    solved = properties.get("solved_geometry") or {}
+    inputs = solved.get("inputs") or {}
+    family = str(solved.get("roof_family") or "").casefold()
+    overhang = float(inputs.get("overhang_mm") or 0.0)
+    if (family not in {"gable", "mono_pitch"} or properties.get("open_sided_canopy") is True
+            or properties.get("parapet") is True
+            or str(properties.get("roof_style") or "").casefold() in {"modern_parapet", "parapet", "hidden_roof"}
+            or (family == "mono_pitch" and overhang <= 50.0
+                and str(plane.get("label") or "").upper() != "R2-CARPORT")):
+        return []
+    faces = [(ShapePolygon([point[:2] for point in face["vertices_mm"]]), face["vertices_mm"][0], face["normal"])
+             for face in solved["faces"]]
+
+    def underside(x: float, y: float) -> float | None:
+        return min((float(z0) - (nx * (x - x0) + ny * (y - y0)) / nz
+                    for region, (x0, y0, z0), (nx, ny, nz) in faces
+                    if region.distance(ShapePoint(x, y)) <= 60.0), default=None)
+
+    provenance = (properties.get("input_provenance") or {}).get("eave_elevation_mm") or {}
+    base = float(solved["eave_elevation_mm"] if provenance.get("wall_top_mm") is None else provenance["wall_top_mm"])
+    length = math.dist(start, end)
+    ux, uy = (end[0] - start[0]) / length, (end[1] - start[1]) / length
+    footprint = [(float(point[0]), float(point[1])) for point in inputs.get("footprint_mm") or []]
+    cuts = []
+    for (ax, ay), (bx, by) in zip(footprint, footprint[1:] + footprint[:1], strict=True):
+        edge = math.hypot(bx - ax, by - ay)
+        if edge <= 100.0:
+            continue
+        ex, ey = (bx - ax) / edge, (by - ay) / edge
+        crossing = ux * ey - uy * ex
+        if abs(crossing) <= 1e-6:
+            continue
+        station = ((ax - start[0]) * ey - (ay - start[1]) * ex) / crossing
+        along = ((ax - start[0]) * uy - (ay - start[1]) * ux) / crossing
+        if not (0.0 <= station <= length and 0.0 <= along <= edge):
+            continue
+        ridge_marks = [(float(x) - ax) * ex + (float(y) - ay) * ey
+                       for ridge in solved.get("ridges") or [] for x, y, *_ in ridge]
+        heights = [underside(ax + ex * mark, ay + ey * mark)
+                   for mark in (0.0, edge / 2, edge, *(mark for mark in ridge_marks if 0 < mark < edge))]
+        top = underside(ax + ex * along, ay + ey * along)
+        if top is None or max((z for z in heights if z is not None), default=base) - base <= 150.0 or top - base <= 10.0:
+            continue
+        half = 75.0 / abs(crossing)
+        cuts.append((max(0.0, station - half), base, min(length, station + half), top))
+    return cuts
+
+
+def _verify_section_closure_marks(
+    *, document: Any, file_name: str, composition: Mapping[str, Any],
+    tolerance_mm: float, checks: list[dict[str, Any]], errors: list[str],
+) -> None:
+    """Measure gable closure walls, roof slope values and landing levels against the model source."""
+    from app.services.generators.stair_section_proof import expected_surface_cuts
+
+    civil_v2 = composition.get("structural_v2")
+    if not (_rows(civil_v2.get("grids")) if isinstance(civil_v2, Mapping) else []):
+        return  # Earlier runs keep their sections without these marks.
+    planes = [plane for plane in _rows((composition.get("roof") or {}).get("planes"))
+              if (plane.get("properties") or {}).get("solved_geometry")]
+    shafts = composition.get("stair_shafts") or ([composition["stair_shaft"]] if composition.get("stair_shaft") else [])
+    stairs = [source for shaft in shafts if (source := (shaft.get("properties") or {}).get("stair_geometry"))]
+    slopes = {str(plane.get("id", plane.get("label", "roof"))):
+              float(plane["properties"]["solved_geometry"]["inputs"]["slope_deg"]) for plane in planes}
+    allowance = max(tolerance_mm, 0.5)
+    entities = list(document.modelspace())
+    for section in _rows(composition.get("section_lines")):
+        identity = str(section["section_id"])
+        start = (float(section["start_x_mm"]), float(section["start_y_mm"]))
+        end = (float(section["end_x_mm"]), float(section["end_y_mm"]))
+        owned = [(entity, _xdata_markers(entity), _xdata_mapping(entity)) for entity in entities
+                 if _xdata_mapping(entity).get("sheet_layout") == f"SECTION-{identity}"]
+        grounds = [entity for entity, markers, _ in owned if "SECTION_GROUND" in markers]
+        if len(grounds) != 1 or grounds[0].dxftype() != "LINE":
+            raise ValueError(f"section {identity} has no single ground datum")
+        origin = grounds[0].dxf.start
+        issues = []
+
+        walls = sorted(cut for plane in planes for cut in _expected_gable_cuts(plane, start, end))
+        for marker, kind in (("SECTION_GABLE_WALL", "LWPOLYLINE"), ("SECTION_GABLE_WALL_POCHE", "HATCH")):
+            drawn = []
+            for entity, markers, _ in owned:
+                if marker not in markers:
+                    continue
+                if entity.dxftype() != kind or not _section_entity_is_plotted(document, entity):
+                    issues.append(f"{marker} is hidden or not editable")
+                    continue
+                points = (list(entity.get_points("xy")) if kind == "LWPOLYLINE"
+                          else [vertex[:2] for path in entity.paths for vertex in path.vertices])
+                xs, ys = [x - origin.x for x, _ in points], [y - origin.y for _, y in points]
+                drawn.append((min(xs), min(ys), max(xs), max(ys)))
+            drawn.sort()
+            if len(drawn) != len(walls) or any(
+                abs(a - b) > allowance for first, second in zip(drawn, walls, strict=False)
+                for a, b in zip(first, second, strict=True)
+            ):
+                issues.append(f"{marker} {drawn} differs from the roof source {walls}")
+
+        wanted = []
+        for entity, markers, data in owned:
+            if "SECTION_ROOF_PROFILE" in markers and entity.dxftype() == "LWPOLYLINE":
+                (x0, y0), (x1, y1) = list(entity.get_points("xy"))[:2]
+                slope = slopes.get(data.get("roof_plane_id", ""), 0.0)
+                if (abs(x1 - x0) >= 2400.0 and slope > 0
+                        and abs(math.degrees(math.atan2(abs(y1 - y0), abs(x1 - x0))) - slope) <= 0.05):
+                    wanted.append((f"SLOPE {slope:g}\N{DEGREE SIGN}", (x0 + x1) / 2, (y0 + y1) / 2))
+        for source in stairs:
+            cuts = expected_surface_cuts(source, start, end)
+            for landing in source["landings"]:
+                if landing.get("role") == "intermediate":
+                    for first, second in cuts.get(landing["id"], []):
+                        level = float(landing["level_mm"])
+                        wanted.append((f"{level / 1000:+.2f}", origin.x + (first[0] + second[0]) / 2, origin.y + level))
+        shown = [entity for entity, markers, _ in owned if markers & {"SECTION_ROOF_SLOPE", "SECTION_STAIR_LEVEL"}]
+        for text, x, y in wanted:
+            match = next((entity for entity in shown if entity.dxftype() == "TEXT" and entity.dxf.text == text
+                          and _section_entity_is_plotted(document, entity)
+                          and abs(entity.get_placement()[1].x - x) <= allowance
+                          and 0 < entity.get_placement()[1].y - y <= 1500.0), None)
+            if match is None:
+                issues.append(f"value {text} is missing at its cut")
+            else:
+                shown.remove(match)
+        if shown:
+            issues.append(f"values have no cut source: {[str(entity.dxf.get('text', '')) for entity in shown]}")
+        _record_check(checks, errors, name=f"{file_name}:section_closure_marks:{identity}",
+            passed=not issues, error=f"{file_name} {identity} roof closure and level marks: {'; '.join(issues)}",
+            evidence={"policy": "scaffold.section_closure_truth/1", "gable_walls": walls,
+                      "values": [row[0] for row in wanted], "issues": issues, "tolerance_mm": allowance})
+
+
 def _verify_section_host_projection(
     *, document: Any, file_name: str, composition: Mapping[str, Any],
     tolerance_mm: float, checks: list[dict[str, Any]], errors: list[str],
@@ -7729,6 +7865,14 @@ def build_discipline_cad_truth_report(
             except (KeyError, TypeError, ValueError, ZeroDivisionError) as exc:
                 _record_check(checks, errors, name=f"{file_name}:section_dimensions:source",
                     passed=False, error=f"{file_name} section dimension source is invalid: {exc}")
+            try:
+                _verify_section_closure_marks(
+                    document=document, file_name=file_name, composition=composition,
+                    tolerance_mm=tolerance_mm, checks=checks, errors=errors,
+                )
+            except (KeyError, TypeError, ValueError, ZeroDivisionError) as exc:
+                _record_check(checks, errors, name=f"{file_name}:section_closure_marks:source",
+                    passed=False, error=f"{file_name} section closure source is invalid: {exc}")
             _verify_section_cut_poche(document=document, file_name=file_name,
                 checks=checks, errors=errors)
             try:

@@ -7,6 +7,10 @@ import io
 import math
 from typing import Any
 
+from app.services.generators.arch_3d_section_sheet import (
+    draw_section_cut_sheets,
+    model_section_cuts,
+)
 from app.services.generators.base import BaseGenerator, GeneratorInput, GeneratorResult
 from app.services.generators.drawing_conventions import (
     CONVENTION_VERSION,
@@ -453,7 +457,7 @@ class Arch3DSheetsGenerator(BaseGenerator):
                 view_box((x2, y, right, h), "ฐานราก ตอม่อ และคานใต้พื้น  /  BELOW FLOOR",
                          render("subgrade", isolated=True))
                 rows = [("ฐานราก", str(counts["foundations"])), ("ตอม่อ", str(len(scene["pedestals"])))]
-                notes = ["สีฟ้าแสดงฐานรากและตอม่อตามแบบร่าง",
+                notes = ["สีฟ้าเข้มแสดงฐานรากและตอม่อ สีฟ้าอ่อนแสดงคานคอดินตามแบบร่าง",
                          "ภาพขวาซ่อนงานเหนือพื้น เพื่อให้เห็นตำแหน่งฐานราก",
                          "ตรวจรายงานดิน ระดับ และแบบโครงสร้างที่อนุมัติก่อนก่อสร้าง"]
             elif number == 4:
@@ -492,6 +496,25 @@ class Arch3DSheetsGenerator(BaseGenerator):
             )
             draw_go_eng_panel_notes(c, sx, cursor-4*mm, sw, section_title="การอ่านภาพ", notes=notes,
                                     typo=style, min_y=sy+4*mm)
+
+        # ── LAST PAGES: 3D cut on each section line of A6 ─────────────────
+        ancillary = arch_geo_0.get("ancillary_geometry") or {}
+
+        def open_sheet(number: int, th: str, en: str) -> tuple[Any, Any, Any]:
+            c.showPage()
+            return draw_go_eng_hybrid_sheet_chrome(
+                c, page_w, page_h, project_name=input_data.project_name, project_code=input_data.project_code,
+                drawing_title_th=th, drawing_title_en=en, scale_text="NTS", sheet_no=f"A-12/{number}",
+                sheet_tag="A3L", short_ref=short_audit_ref(audit_tag), status_text="PRELIMINARY 3D",
+                plan_width_ratio=.76,
+            )
+
+        section_views = draw_section_cut_sheets(
+            c, scene, model_section_cuts(ancillary, scene), ancillary.get("roof_planes") or [],
+            first_number=6, open_sheet=open_sheet,
+        )
+        section_sheets = list(dict.fromkeys(row["sheet"] for row in section_views))
+        page_count += len(section_sheets)
         c.save()
         content = finalize_archival_pdf(buf.getvalue())
         return GeneratorResult(
@@ -506,7 +529,9 @@ class Arch3DSheetsGenerator(BaseGenerator):
                 "sheet_size": "A3",
                 "sheet_orientation": "landscape",
                 "sheet_count": page_count,
-                "sheet_ids": ["A-12/1", *(["A-12/2"] if stairs else []), "A-12/3", "A-12/4", "A-12/5"],
+                "sheet_ids": ["A-12/1", *(["A-12/2"] if stairs else []), "A-12/3", "A-12/4", "A-12/5",
+                              *section_sheets],
+                "section_views": section_views,
                 "coordination_views": list(COORDINATION_VIEWS),
                 "coordination_counts": counts,
                 "preview_binding": {

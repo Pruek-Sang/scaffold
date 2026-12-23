@@ -460,19 +460,11 @@ def draw_canonical_section_pdf(
 
         # Bottom-left Section Notes card + exact 5m scale bar
         canvas.saveState()
-        card_x, card_y, card_w, card_h = 14 * mm, 30 * mm, 246 * mm, 34 * mm
-        canvas.setFillColor(SURFACE_ZEBRA)
-        canvas.setStrokeColor(BORDER_SUBTLE)
-        canvas.setLineWidth(0.5)
-        canvas.roundRect(card_x, card_y, card_w, card_h, 2.0 * mm, fill=1, stroke=1)
-        canvas.setFont(get_pdf_font_name(bold=True), 11.5)
-        canvas.setFillColor(ACCENT_NAVY)
-        canvas.drawString(card_x + 3.5 * mm, card_y + card_h - 5.2 * mm, "หมายเหตุรูปตัดอาคารและระดับอ้างอิง (Section Notes & Levels)")
-
         note_rows = [
             "PRELIMINARY - NOT FOR CONSTRUCTION · แบบเบื้องต้น รอสถาปนิก/วิศวกรผู้มีใบอนุญาตตรวจสอบและลงนาม",
             "SOURCE: CANONICAL FINITE SECTION · CAD source mm / section levels m",
-            f"สถานะ: {humanize_warning(status)} ({status_th})",
+            f"สถานะ: {humanize_warning(status)} ({status_th})"
+            + (" · บ้านชั้นเดียว ไม่มีบันได (single storey, no stair)" if len(composition.floors) == 1 else ""),
         ]
         if any(row.dxftype() == "LINE" and "SECTION_GROUND" in _tags(row) for row in entities):
             ceiling_key = (" · CH = ความสูงฝ้าจาก FFL (m)"
@@ -480,12 +472,25 @@ def draw_canonical_section_pdf(
             note_rows.append(f"Ground line follows the section datum (เส้นระดับดินอ้างอิงตามค่าระดับตัด){ceiling_key}")
         if any("SECTION_VEHICLE_CLEARANCE" in _tags(row) for row in entities):
             note_rows.append("CLEAR = ความสูงใต้ชิ้นส่วนที่แนวตัดผ่าน (m) ไม่รวมท่อ โคม และทางลาด")
+        if any("SECTION_GABLE_WALL" in _tags(row) for row in entities):
+            note_rows.append("ผนังปิดจั่วถึงใต้หลังคา ชนิดผนังและจุดยึดรอวิศวกรตรวจสอบ (Gable closure: engineer review pending)")
         if any("SECTION_WALL_HEAD" in _tags(row) for row in entities):
             note_rows.append("Wall head joints: nonbearing / engineer review pending (รอยต่อหัวผนังรอวิศวกรตรวจสอบ)")
+        # Six rows grow the card down to the scale bar. Any further row takes a tighter pitch.
+        card_h = 34 * mm if len(note_rows) <= 5 else 39.2 * mm
+        card_x, card_y, card_w = 14 * mm, 64 * mm - card_h, 246 * mm
+        pitch = min(5.2 * mm, (card_h - 12.5 * mm) / (len(note_rows) - 1))
+        canvas.setFillColor(SURFACE_ZEBRA)
+        canvas.setStrokeColor(BORDER_SUBTLE)
+        canvas.setLineWidth(0.5)
+        canvas.roundRect(card_x, card_y, card_w, card_h, 2.0 * mm, fill=1, stroke=1)
+        canvas.setFont(get_pdf_font_name(bold=True), 11.5)
+        canvas.setFillColor(ACCENT_NAVY)
+        canvas.drawString(card_x + 3.5 * mm, card_y + card_h - 5.2 * mm, "หมายเหตุรูปตัดอาคารและระดับอ้างอิง (Section Notes & Levels)")
         canvas.setFont(get_pdf_font_name(), 10.5)
         canvas.setFillColor(INK_PRIMARY)
         for r_i, line in enumerate(note_rows):
-            canvas.drawString(card_x + 3.5 * mm, card_y + card_h - (10.5 + r_i * 5.2) * mm, f"• {line}")
+            canvas.drawString(card_x + 3.5 * mm, card_y + card_h - 10.5 * mm - r_i * pitch, f"• {line}")
 
         # Exact 5 m physical scale bar below notes card
         canvas.setStrokeColor(INK_PRIMARY)

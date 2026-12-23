@@ -22,6 +22,13 @@ from shapely import constrained_delaunay_triangles, get_parts
 from shapely.geometry import Polygon, box
 from shapely.geometry.polygon import orient
 
+from app.services.bim_lapin.section_cut_mesh import (
+    CUT_PALETTE,
+    SectionCut,
+    cut_faces,
+    fill_cut,
+)
+
 RenderMode = Literal["cover_shaded", "technical_hidden_line", "clay_solid"]
 
 # Shaded RGB palette (0..1) aligned with ifc4_writer.py residential warm palette (P3-02)
@@ -721,6 +728,82 @@ def _build_scene_mesh(
     return tris, all_v
 
 
+# A pile without a surveyed length is shown as a short stub, as in the measured section.
+PILE_STUB_M = 0.70
+
+
+def _ground_beams(scene: dict[str, Any]) -> list[dict[str, Any]]:
+    ground = min((float(storey["elevation_m"]) for storey in scene.get("storeys") or []), default=0.0)
+    return [beam for beam in scene.get("beams") or [] if float(beam["top_z_m"]) < ground]
+
+
+def _beam_triangles(beam: dict[str, Any]) -> list[tuple[np.ndarray, np.ndarray, np.ndarray]]:
+    (x0, y0), (x1, y1) = beam["start_m"], beam["end_m"]
+    length = float(beam["length_m"])
+    return _box_triangles((x0 + x1) / 2, (y0 + y1) / 2, float(beam["top_z_m"]) - float(beam["depth_m"]), length,
+                          float(beam["width_m"]), float(beam["depth_m"]), (x1 - x0) / length, (y1 - y0) / length)
+
+
+def _structure_mesh(
+    scene: dict[str, Any], first_id: int,
+) -> tuple[list[tuple[np.ndarray, np.ndarray, np.ndarray, str, float, int]], dict[int, tuple[str, str]]]:
+    """Beams, foundations and ceilings that the outside views leave out, with (kind, drawing code) for each solid."""
+    solids: list[tuple[str, str, str, list[tuple[np.ndarray, np.ndarray, np.ndarray]]]] = []
+    for beam in scene.get("beams") or []:
+        solids.append(("beam", str(beam["code"]), "beam", _beam_triangles(beam)))
+    for pad in scene.get("foundations") or []:
+        x, y = pad["center_m"]
+        solids.append(("footing", str(pad["code"]), "footing", _box_triangles(
+            x, y, pad["top_z_m"] - pad["depth_m"], pad["width_m"], pad["length_m"], pad["depth_m"])))
+    for pier in scene.get("pedestals") or []:
+        solids.append(("pedestal", str(pier["label"]), "footing", _box_triangles(
+            pier["x_m"], pier["y_m"], pier["z_bottom_m"], pier["width_m"], pier["depth_m"], pier["height_m"])))
+    for pile in scene.get("piles") or []:
+        shown = PILE_STUB_M if pile.get("length_requires_geotechnical_input") else float(pile["length_m"])
+        solids.append(("pile", str(pile["id"]), "footing", _box_triangles(
+            pile["x_m"], pile["y_m"], pile["top_z_m"] - shown, pile["diameter_m"], pile["diameter_m"], shown)))
+    for board in scene.get("ceilings") or []:
+        thickness = float(board["thickness_m"])
+        solids.append(("ceiling", str(board["material_ref"]), "ceiling", _slab_triangles(
+            Polygon(board["exterior_m"], board.get("holes_m") or []), float(board["z_top_m"]) - thickness, thickness)))
+    triangles: list[tuple[np.ndarray, np.ndarray, np.ndarray, str, float, int]] = []
+    owners: dict[int, tuple[str, str]] = {}
+    for identity, (kind, code, style, faces) in enumerate(solids, first_id):
+        owners[identity] = (kind, code)
+        triangles.extend((a, b, c, style, 1.0, identity) for a, b, c in faces)
+    return triangles, owners
+
+
+def _section_marks(
+    image: Image.Image, cut: SectionCut, origin: np.ndarray, right: np.ndarray, up: np.ndarray,
+    scale: float, cx: float, cy: float, low_z: float,
+) -> Image.Image:
+    """Mark the grid lines and floor levels of the measured section on its coloured cut."""
+    from PIL import ImageDraw, ImageFont
+
+    width, height = image.size
+    draw = ImageDraw.Draw(image)
+    radius = max(11, round(width / 85))
+    font = ImageFont.load_default(size=round(radius * 1.25))
+    ink = "#1c3f63"
+
+    def pixel(station: float, z: float) -> tuple[float, float]:
+        rel = cut.world(station, z) - origin
+        return cx + float(rel @ right) * scale, cy - float(rel @ up) * scale
+
+    bubble_y = min(height - radius - 3.0, pixel(0.0, low_z)[1] + radius * 2.4)
+    for station, label in cut.grids:
+        x, foot = pixel(station, low_z)
+        draw.line((x, foot + 4, x, bubble_y - radius), fill=ink, width=2)
+        draw.ellipse((x - radius, bubble_y - radius, x + radius, bubble_y + radius), fill="white", outline=ink, width=2)
+        draw.text((x, bubble_y), label, fill=ink, font=font, anchor="mm")
+    for level in cut.levels:
+        y = pixel(0.0, level)[1]
+        draw.line((width - radius * 1.5, y, width - 4, y), fill=ink, width=2)
+        draw.text((width - 4, y - 3), f"{level:+.2f}", fill=ink, font=font, anchor="rd")
+    return image
+
+
 COORDINATION_VIEWS = ("subgrade", "sanitary", "power", "lighting", "combined")
 _MEP_COLORS = {"power": "#d73838", "lighting": "#ffcf24", "sanitary": "#007b9b"}
 
@@ -838,14 +921,21 @@ def render_scene_preview_png(
     supersample: int = 2,
     coordination_view: str | None = None,
     fit_bounds_m: tuple[tuple[float, float, float], tuple[float, float, float]] | None = None,
+    section: SectionCut | None = None,
+    section_report: dict[str, Any] | None = None,
 ) -> bytes:
-    """Render a compiled `scaffold.bim_3d_scene/1` scene to crisp PNG bytes (zero Blender)."""
+    """Render a compiled `scaffold.bim_3d_scene/1` scene to crisp PNG bytes (zero Blender).
+
+    With `section`, only the part beyond that vertical plane is shown, from the side
+    of the measured drawing. `section_report` receives the materials and member codes on the cut.
+    """
     ss = max(1, min(2, int(supersample)))
     W, H = width * ss, height * ss
     palette = _PALETTE_SHADED if mode == "cover_shaded" else _PALETTE_TECH
     if mode == "clay_solid":
         palette = {k: (0.84, 0.85, 0.86) if k != "glass" else (0.66, 0.75, 0.82) for k in _PALETTE_SHADED}
 
+    cut_elements: dict[int, dict[str, str | None]] | None = {} if section_report is not None else None
     tris, all_v = _build_scene_mesh(
         scene,
         mode=mode,
@@ -854,15 +944,39 @@ def render_scene_preview_png(
         only_stairs=only_stairs,
         show_roof=show_roof,
         show_site=show_site,
-        show_furniture=(cut_z_m is not None),
+        show_furniture=(cut_z_m is not None or section is not None),
+        element_meta_out=cut_elements,
     )
+    if section is not None:
+        extra, owners = _structure_mesh(scene, max((tri[5] for tri in tris), default=0) + 1)
+        solids = [*tris, *extra]
+        tris, faces = cut_faces(solids, section)
+        caps, materials = fill_cut(faces.values(), section, max((tri[5] for tri in solids), default=0) + 1)
+        tris.extend(caps)
+        all_v = np.array([v for t in tris for v in t[:3]], dtype=np.float64) if tris else np.zeros((1, 3))
+        palette = {**palette, **CUT_PALETTE, "footing": palette["concrete"], "beam": palette["concrete"]}
+        azimuth_deg = math.degrees(math.atan2(-section.view[1], -section.view[0]))
+        if section_report is not None:
+            codes: dict[str, set[str]] = {}
+            for identity in faces.keys() & owners.keys():
+                kind, code = owners[identity]
+                codes.setdefault(kind, set()).add(code)
+            elements: dict[str, set[str]] = {}
+            for identity in faces.keys() & (cut_elements or {}).keys():
+                meta = (cut_elements or {})[identity]
+                elements.setdefault(str(meta["category"]), set()).add(str(meta["id"]))
+            section_report.update(materials=materials, codes={kind: sorted(rows, key=lambda code: (len(code), code)) for kind, rows in codes.items()},
+                                  elements={kind: sorted(rows) for kind, rows in elements.items()})
 
     # Background canvas
     if coordination_view is not None:
         if coordination_view not in COORDINATION_VIEWS:
             raise ValueError("Unknown coordination view")
         if coordination_view == "subgrade":
-            palette = {**palette, "footing": (.10, .48, .59)}
+            palette = {**palette, "footing": (.10, .48, .59), "ground_beam": (.45, .72, .78)}
+            for idx, beam in enumerate(_ground_beams(scene), 1):
+                for a, b, c in _beam_triangles(beam):
+                    tris.append((a, b, c, "ground_beam", 1.0, -idx-20000))
             for idx, pier in enumerate(scene.get("pedestals") or [], 1):
                 for a, b, c in _box_triangles(pier["x_m"], pier["y_m"], pier["z_bottom_m"],
                                                pier["width_m"], pier["depth_m"], pier["height_m"]):
@@ -989,7 +1103,10 @@ def render_scene_preview_png(
                 continue
 
             base = np.array(palette.get(style, (0.85, 0.85, 0.85)), dtype=np.float32)
-            if mode in ("cover_shaded", "clay_solid"):
+            if style in CUT_PALETTE:
+                # A cut face keeps the colour of the legend from every direction.
+                col = base
+            elif mode in ("cover_shaded", "clay_solid"):
                 ndotl = max(0.0, float(np.dot(normal, sun)))
                 ndotf = max(0.0, float(np.dot(normal, fill)))
                 sky = 0.5 + 0.5 * float(normal[2])
@@ -1054,6 +1171,10 @@ def render_scene_preview_png(
             raw_img = Image.blend(raw_img, Image.new("RGB", raw_img.size, "white"), 0.61)
         raw_img = _coordination_overlay(raw_img, scene, coordination_view, center, right, up,
                                         scale/ss, cx_img/ss, cy_img/ss)
+
+    if section is not None:
+        raw_img = _section_marks(raw_img, section, center, right, up, scale/ss, cx_img/ss, cy_img/ss,
+                                 float(fit_v[:, 2].min()))
 
     out = io.BytesIO()
     raw_img.save(out, format="PNG", optimize=True)

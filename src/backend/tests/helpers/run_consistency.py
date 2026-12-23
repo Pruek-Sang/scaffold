@@ -726,7 +726,8 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                     for riser in risers:
                         assert f"{riser['length_m']:.3f}" in printed
         with _pdf(files["A-12"]) as views:
-            sheet_text = " ".join(views[-2].get_text().split())
+            # The sanitary sheet is found by its number. Section cuts follow it since Civil V2.
+            (sheet_text,) = [text for view in views if "A-12/4" in (text := " ".join(view.get_text().split()))]
             counts = re.findall(r"PLAN FROM XYZ (\d+)", sheet_text)
             assert len(counts) == len(geometry["floors"]) and sum(map(int, counts)) == len(rows)
             assert "XY ONLY" not in sheet_text
