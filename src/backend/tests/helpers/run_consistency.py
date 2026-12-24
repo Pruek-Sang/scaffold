@@ -974,8 +974,14 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                 (area_header,) = area_headers
                 header_text = page.get_text("text", clip=pymupdf.Rect(left, top, right, area_header.y1 + 0.1))
                 has_ceiling = "ฝ้า" in header_text
-                name_end = left + (right - left) * (0.42 if has_ceiling else 0.70)
-                area_start = left + (right - left) * (0.78 if has_ceiling else 0.70)
+                # The floor code stands between the name and the ceiling, so the name ends at its heading.
+                code_headers = [
+                    word for word in page.get_text("words", clip=pymupdf.Rect(left, top, right, area_header.y1 + 0.1))
+                    if word[4] == "พื้น"
+                ]
+                assert len(code_headers) == has_ceiling, (floor, header_text)
+                name_end = code_headers[0][0] - 1 if has_ceiling else left + (right - left) * 0.70
+                area_start = left + (right - left) * (0.80 if has_ceiling else 0.70)
                 previous = area_header.y1 + 0.1
                 printed = Counter()
                 for bottom in bottoms[:sum(expected.values())]:

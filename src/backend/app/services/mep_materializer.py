@@ -340,6 +340,7 @@ async def read_electrical_coordination(db: AsyncSession, design_run_id: uuid.UUI
 def plan_electrical_devices(
     design_run: DesignRun, rooms: Sequence[Room], vertices: Sequence[RoomBoundaryVertex],
     calc_results: dict[str, Any], *, include_pipe_scene: bool = False,
+    pipe_zones: dict[str, list[Any]] | None = None,
 ) -> tuple[ElectricalPlacementModel, dict[str, Any]]:
     """Place once before route sizing. Persist exactly these anchors after sizing."""
     spec = getattr(design_run, "input_snapshot", None) or {}
@@ -428,6 +429,7 @@ def plan_electrical_devices(
         service_panel_placement=service_panel,
         hip_roof_faces=terrace_faces, vehicle_lane=lane,
         resolve_landing_walls=spec.get("landing_switch_rule") == "wall_face/1", showers_by_room=showers,
+        pipe_zones_by_room=pipe_zones,
     )
     if locate_lights:
         from app.services.electrical_placement_model import with_light_levels
@@ -458,6 +460,46 @@ def branch_devices(model: ElectricalPlacementModel, rooms: Sequence[Room]) -> li
         "x_m": d.x_m, "y_m": d.y_m, "mounting_height_m": d.properties.get("mounting_height_m"),
         "controlled_device_ids": d.properties.get("controlled_device_ids", []),
     } for d in model.placements]
+
+
+def equipment_pipe_zones(
+    axes: Sequence[dict[str, Any]], rooms: Sequence[Room], floors: Sequence[dict[str, Any]],
+    run_levels: dict[str, float],
+) -> dict[str, list[Any]]:
+    """Plan areas where a conduit that comes down from the ceiling of a room would meet a water pipe."""
+    from itertools import pairwise
+
+    from shapely.geometry import LineString, Point
+
+    from app.services.calculators.conduit_detour import KEEP_OFF, TICKS_PER_MM
+
+    zones: dict[str, list[Any]] = {}
+    for floor in floors:
+        level, floor_id = float(floor["level_z_m"]), str(floor["id"])
+        if floor_id not in run_levels:
+            continue
+        found = []
+        for pipe in axes:
+            reach = (float(pipe["outside_mm"]) / 2 + KEEP_OFF / TICKS_PER_MM) / 1000
+            for a, b in pairwise(pipe["points"]):
+                # Pipes at the floor, or over the conduit run, never meet a conduit that ends in the room.
+                if max(a[2], b[2]) > level + 0.3 and min(a[2], b[2]) - reach < level + run_levels[floor_id]:
+                    plan = Point(a[:2]) if math.dist(a[:2], b[:2]) < 1e-6 else LineString([a[:2], b[:2]])
+                    found.append(plan.buffer(reach))
+        for room in rooms:
+            if str(room.floor_id) == floor_id:
+                zones[str(room.id)] = found
+    return zones
+
+
+def equipment_on_pipes(model: ElectricalPlacementModel, zones: dict[str, list[Any]]) -> list[str]:
+    """Names of the equipment points without a wall host that stand on a water pipe."""
+    from shapely.geometry import Point
+
+    return [device.label for device in model.placements
+            if device.properties.get("placement_profile_id") == "residential-room-dedicated-inventory/1"
+            and not device.properties.get("host_wall_segment_id")
+            and any(zone.covers(Point(device.x_m, device.y_m)) for zone in zones.get(str(device.room_id), ()))]
 
 
 @dataclass(frozen=True)

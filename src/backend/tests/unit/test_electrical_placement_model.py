@@ -663,3 +663,32 @@ def test_hip_terrace_intersects_real_eaves_before_assigning_control_paths():
     assert not _terrace_eave_points(room, [room], 6)
     assert not _terrace_eave_points(room, [eaves[0]], 6)
     assert not _terrace_eave_points(room, [eaves[0], [(0, 5.99), (6, 5.99), (6, 6), (0, 6)]], 6)
+
+
+def test_equipment_moves_off_a_water_pipe_and_stays_put_without_one() -> None:
+    from types import SimpleNamespace
+
+    from app.services.mep_materializer import equipment_on_pipes, equipment_pipe_zones
+
+    room = _room("bath", x_m=0., width_m=2.8)
+    kwargs = {
+        "design_run_id": uuid.UUID("10000000-0000-0000-0000-000000000034"), "rooms": [room], "source_model_hash": "bath",
+        "circuits": [{"circuit_id": "C-14", "type": "water_heater", "quantity": 1, "room_ids": ["bath"]}],
+    }
+    heater, = build_electrical_placement_model(**kwargs).placements
+    rooms = [SimpleNamespace(id="bath", floor_id="floor-1")]
+    floors = [{"id": "floor-1", "level_z_m": 0.}]
+    x, y = heater.x_m, heater.y_m
+
+    def zones(*points: tuple[float, float, float]) -> dict[str, list]:
+        return equipment_pipe_zones([{"id": "VENT", "outside_mm": 60., "points": points}], rooms, floors, {"floor-1": 2.6})
+
+    riser = zones((x + .03, y, -.2), (x + .03, y, 2.7))
+    assert equipment_on_pipes(build_electrical_placement_model(**kwargs), riser) == [heater.label]
+    moved = build_electrical_placement_model(**kwargs, pipe_zones_by_room=riser)
+    assert equipment_on_pipes(moved, riser) == []
+    assert (moved.placements[0].x_m, moved.placements[0].y_m) != (x, y) and moved.placements[0].id == heater.id
+    # A pipe under the floor or over the conduit run leaves the equipment where it was.
+    for level in (-.2, 2.9):
+        clear = zones((x, y - 1, level), (x, y + 1, level))
+        assert build_electrical_placement_model(**kwargs, pipe_zones_by_room=clear).placements == (heater,)

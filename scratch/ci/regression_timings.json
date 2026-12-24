@@ -15,6 +15,7 @@
         "tests/api/test_brief_configuration.py::test_database_quote_freezes_resolved_panel_for_layout_replay[hip]",
         "tests/api/test_brief_configuration.py::test_database_quote_freezes_resolved_panel_for_layout_replay[muji]",
         "tests/unit/test_electrical_placement_model.py::test_branch_takeoff_tracks_shared_legs_and_actual_floor_levels",
+        "tests/unit/test_electrical_placement_model.py::test_equipment_moves_off_a_water_pipe_and_stays_put_without_one",
         "tests/api/test_brief_configuration.py::test_hip_fixed_frame_states_its_draft_road_and_never_replaces_a_declared_one",
         "tests/unit/test_electrical_placement_model.py::test_a_pier_too_narrow_for_a_switch_plate_is_never_used[left]",
         "tests/unit/test_electrical_placement_model.py::test_a_pier_too_narrow_for_a_switch_plate_is_never_used[right]",

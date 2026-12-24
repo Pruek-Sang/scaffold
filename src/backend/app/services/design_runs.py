@@ -1648,7 +1648,12 @@ async def execute_design_run(
                             )
                 electrical["service_panel_placement"] = panel
 
-        from app.services.mep_materializer import branch_devices, plan_electrical_devices
+        from app.services.mep_materializer import (
+            branch_devices,
+            equipment_on_pipes,
+            equipment_pipe_zones,
+            plan_electrical_devices,
+        )
 
         prepared = None
         pipes = None
@@ -1676,6 +1681,13 @@ async def execute_design_run(
 
                 electrical["branch_run_levels"] = run_levels
                 pipes = draft_pipes(run, list(rooms), room_boundary_vertices, calc_dict, prepared[1])
+                if pipes:
+                    zones = equipment_pipe_zones(pipes.axes, list(rooms), architecture["floors"], run_levels)
+                    if equipment_on_pipes(prepared[0], zones):
+                        # The pipes do not depend on the devices, so the equipment is the part that moves.
+                        prepared = plan_electrical_devices(
+                            run, list(rooms), room_boundary_vertices, calc_dict, pipe_zones=zones)
+                        devices = branch_devices(prepared[0], list(rooms))
                 # The frame has already lowered the ceilings at its beams, so these are the final levels.
                 electrical["branch_obstacles"] = freeze_obstacles(
                     architecture, pipes.axes if pipes else [],

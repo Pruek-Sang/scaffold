@@ -113,6 +113,14 @@ def _interior_candidates(
     return [point for point in candidates if _point_in_polygon(point, polygon)]
 
 
+def _off_the_pipes(
+    points: Sequence[tuple[float, float]], zones: Sequence[BaseGeometry],
+) -> list[tuple[float, float]]:
+    from shapely.geometry import Point
+
+    return [point for point in points if not any(zone.covers(Point(point)) for zone in zones)]
+
+
 def _distributed_points(
     polygon: Sequence[tuple[float, float]],
     *,
@@ -1007,6 +1015,7 @@ def build_electrical_placement_model(
     vehicle_lane: dict[str, Any] | None = None,
     resolve_landing_walls: bool = False,
     showers_by_room: Mapping[str, Sequence[BaseGeometry]] | None = None,
+    pipe_zones_by_room: Mapping[str, Sequence[BaseGeometry]] | None = None,
 ) -> ElectricalPlacementModel:
     """Create editable preliminary placements without inventing circuit values."""
     showers = showers_by_room or {}
@@ -1528,6 +1537,8 @@ def build_electrical_placement_model(
                     if not available:
                         issues.append(f"{circuit_key}:{room_id}:PLACEMENT_CAPACITY_NEEDS_REVIEW")
                         break
+                    # The conduit comes down to the equipment here, so the point may not stand on a water pipe.
+                    available = _off_the_pipes(available, (pipe_zones_by_room or {}).get(room_id, ())) or available
                     if occupied:
                         placed_pt = max(available, key=lambda value: (min(math.dist(value, other) for other in occupied),
                                                                       -value[1], -value[0]))
