@@ -5,6 +5,10 @@
       "count": 306,
       "inventory": "85d0e36352220e782b61775ba34c098de37f6d629868635a4d90156bb655cdce",
       "additions": [
+        "tests/unit/test_sanitary_route_design.py::test_upper_drains_hide_over_the_lower_ceiling_unless_a_beam_is_there[3.45-True]",
+        "tests/unit/test_sanitary_route_design.py::test_upper_drains_hide_over_the_lower_ceiling_unless_a_beam_is_there[2.8-False]",
+        "tests/unit/test_sanitary_route_design.py::test_supply_header_starts_beside_the_beam_over_its_fixture[False]",
+        "tests/unit/test_sanitary_route_design.py::test_supply_header_starts_beside_the_beam_over_its_fixture[True]",
         "tests/unit/test_sanitary_route_design.py::test_a_header_starts_at_its_furthest_branch[vent]",
         "tests/unit/test_sanitary_route_design.py::test_a_header_starts_at_its_furthest_branch[supply]",
         "tests/unit/test_sanitary_route_design.py::test_every_designed_header_end_meets_a_branch_or_its_terminal",
