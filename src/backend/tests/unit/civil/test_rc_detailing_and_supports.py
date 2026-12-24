@@ -156,7 +156,7 @@ def test_stair_loads_reach_the_ground_through_real_supports(mirror: bool) -> Non
         assert post["z_bottom_m"] == beams[post["host_beam_id"]]["top_z_m"]
         assert post["z_top_m"] == beams[plan["landing_beam_id"]]["top_z_m"]
     # Statics of each strip: supports balance the load, and the live load is 3.0 kN/m2 on its plan area.
-    for strip, flight in zip(plan["designs"], plan["flights"], strict=True):
+    for strip, flight in zip(plan["designs"], plan["strips"], strict=True):
         assert strip["passed"] and strip["ql_kpa"] == 3.0
         assert strip["near_kn"][0] + strip["far_kn"][0] == pytest.approx(strip["dead_kn"])
         assert strip["near_kn"][1] + strip["far_kn"][1] == pytest.approx(strip["live_kn"])
