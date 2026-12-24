@@ -84,5 +84,9 @@ def test_carport_shows_cars_of_an_ordinary_size(width, cars):
     bay: Polygon = box(2.0, 3.0, 2.0 + width, 8.8)
     assert all(bay.contains(shape) for shape in boxes)
     if cars == 2:
-        # Three equal spaces share the 2.2 m that the two cars leave.
-        assert boxes[0].distance(boxes[1]) == pytest.approx(2.2 / 3)
+        # Round the two stored origins independently, not the gap between them.
+        gap = (width - 2 * 1.8) / 3
+        left_x = round(2.0 + gap, 4)
+        right_x = round(2.0 + width - gap - 1.8, 4)
+        assert sorted(p.x_m for p in pieces) == [left_x, right_x]
+        assert boxes[0].distance(boxes[1]) == pytest.approx(right_x - (left_x + 1.8))

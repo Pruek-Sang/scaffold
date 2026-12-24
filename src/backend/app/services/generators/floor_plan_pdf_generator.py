@@ -869,9 +869,9 @@ class FloorPlanPDFGenerator(BaseGenerator):
         section_names = [str(line.section_id) for line in getattr(composition, "section_lines", None) or []]
         index_lines = index_entries(section_names, floor_layout.rooms, elevations=bool(views), stairs=bool(
             stair_outlines(composition.stair_sources if composition is not None else (), floor_layout.floor_number)))
-        # The band below the notes holds the north arrow at the right. The reading list takes the rest of it.
+        # Leave the full north symbol (18 mm inset, 15 mm reach plus its N) clear in every orientation.
         if composition is not None and draw_sheet_index(
-            c, rp_x, rp_bot + 4.0 * mm, rp_w - 30.0 * mm, index_lines, views,
+            c, rp_x, rp_bot + 4.0 * mm, rp_w - 36.0 * mm, index_lines, views,
             (_pdf_font_name(), _pdf_font_name(bold=True)),
         ):
             outside.record["sheet_index"] = index_lines

@@ -148,6 +148,30 @@ async def test_sheet_prints_the_chains_and_keeps_the_checked_dimensions():
 async def test_entry_of_the_3d_model_is_drawn_on_the_lowest_floor(monkeypatch):
     source = _muji()
     without = await plan.FloorPlanPDFGenerator().generate(copy.deepcopy(source))
+    # The mocked scene also needs the DXF floor in metres for walk_clearance.
+    floor, = source.dxf_composition.floors
+    floor_id = str(floor.floor_id)
+    source.spec_json["architecture_geometry"].update({
+        "floors": [{"id": floor_id, "floor_number": floor.floor_number}],
+        "rooms": floor.rooms,
+        "boundaries": [
+            {"room_id": room["id"], "floor_id": floor_id, "vertex_order": i, "x_m": x / 1000, "y_m": y / 1000}
+            for room in floor.rooms for i, (x, y) in enumerate(room["boundary_vertices"])
+        ],
+        "walls": [
+            {"id": wall["id"], "floor_id": floor_id,
+             "start_x_m": wall["start_x_mm"] / 1000, "start_y_m": wall["start_y_mm"] / 1000,
+             "end_x_m": wall["end_x_mm"] / 1000, "end_y_m": wall["end_y_mm"] / 1000,
+             "thickness_m": wall["thickness_mm"] / 1000}
+            for wall in floor.wall_segments
+        ],
+        "openings": [
+            {"wall_segment_id": op["host_wall_segment_id"], "opening_type": op["opening_type"],
+             "opening_subtype": op["opening_subtype"], "width_m": op["width_mm"] / 1000,
+             "position_along_wall_m": op["position_along_wall_mm"] / 1000}
+            for op in floor.openings
+        ],
+    })
     porch = [{"id": f"porch-{name}", "center_m": centre, "angle_deg": 0, "width_m": width, "depth_m": depth}
              for name, centre, width, depth in (("slab-1", [5.2, .1], 3.6, .85), ("step-1-1", [5.2, -.475], 3.6, .3),
                                                 ("post-1", [6.78, -.1], .16, .16), ("portico-slab-1", [5.2, .1], 3.6, .85))]
