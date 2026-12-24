@@ -2028,6 +2028,35 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             leg_ids = {f"{r[0]}:{r[1]}" for r in legs}
             assert all(key[0] in leg_ids for key in listed), case
             assert not listed, (case, "a conduit still meets a beam or a pipe", listed)
+            # Read the final ceilings again and look for level conduit under them. The envelope is 32 mm.
+            snap = run["input_snapshot"]
+            boards = {row["finish_id"]: row["catalog_source"]["board_thickness_mm"]
+                      for row in snap["preliminary_ceiling_parameter_register"]}
+            zones = []
+            for finish in snap["architecture"]["ceiling_finishes"]:
+                floor_mm = levels[finish["floor_id"]] * 1000
+                room = Polygon([(v["x_m"] * 1000, v["y_m"] * 1000) for v in sorted(
+                    (v for v in geometry["boundaries"] if v["room_id"] == finish["room_id"]), key=lambda v: v["vertex_order"])])
+                for strip in finish.get("beam_drops") or []:
+                    shape = Polygon(strip["polygon_mm"])
+                    room = room.difference(shape)
+                    zones.append((shape, floor_mm, floor_mm + strip["height_above_floor_mm"] + boards[finish["finish_id"]]))
+                zones.append((room, floor_mm, floor_mm + finish["height_above_floor_mm"] + boards[finish["finish_id"]]))
+            under = set()
+            for circuit in electrical["circuits"]:
+                key, route = circuit["circuit_id"], circuit["branch_route"]
+                for seg in (s for s in route["segments"] if s["from"][2] == s["to"][2]):
+                    a, b = ([v / 10 for v in seg[k]] for k in ("from", "to"))
+                    body = box(min(a[0], b[0]) - 15.5, min(a[1], b[1]) - 15.5, max(a[0], b[0]) + 15.5, max(a[1], b[1]) + 15.5)
+                    if any(low < a[2] < top + 15.5 and shape.intersection(body).area > 1 for shape, low, top in zones):
+                        # Only a short step beside a pipe, over or at a device of the same circuit, may stay in a room.
+                        ends = [[v / 10 for v in spot] for spot in route["terminals"].values()]
+                        assert abs(a[0] - b[0]) + abs(a[1] - b[1]) < 100, (case, key, "conduit below the ceiling", a, b)
+                        assert any(abs(p[0] - e[0]) + abs(p[1] - e[1]) < .2 for p in (a, b) for e in ends), (case, key, a, b)
+                        under.add((key, round((a[0] + b[0]) / 2000, 3), round((a[1] + b[1]) / 2000, 3), round(a[2] / 1000, 3)))
+            waiting = {(r[1], round(r[4], 3), round(r[5], 3), round(r[6], 3))
+                       for r in route_sheet.iter_rows(values_only=True) if r[8] == "รอประสานงาน"}
+            assert waiting == under, (case, "ceiling list differs from the routes", waiting ^ under)
             clean = [text for text in texts if "CONDUIT MEETINGS" in text and "ไม่พบแนวท่อแตะตัวคานคอนกรีต" in text]
             assert len(clean) == 1 and "ยังไม่ได้เทียบท่อน้ำ" not in clean[0], case
             assert detoured or not case.startswith("hip"), (case, "the beams of this house need a detour")

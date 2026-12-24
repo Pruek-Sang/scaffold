@@ -14,10 +14,19 @@ from reportlab.lib.pagesizes import A3, landscape, portrait
 from reportlab.pdfgen import canvas
 
 from app.services.calculators.branch_route import ceiling_run_levels, measure_branch, segment_totals, verify_branch_routes
-from app.services.electrical_clearance_review import conduit_meets, floor_openings, meet_limits, meet_summary, water_axes
+from app.services.electrical_clearance_review import (
+    conduit_meets,
+    conduits_below_ceiling,
+    floor_openings,
+    meet_limits,
+    meet_summary,
+    plan_anchors,
+    water_axes,
+)
 from app.services.electrical_route_review import conduit_axes, route_holds, route_legs, routed_circuits
 from app.services.generators.electrical_route_sheet import (
     SHEET_NAME,
+    WAITING,
     _meet_sets,
     draw_route_page,
     electrical_route_book_sheet,
@@ -249,3 +258,43 @@ def test_boq_sheet_lists_legs_outside_the_price(source: SimpleNamespace) -> None
     empty = Workbook()
     electrical_route_book_sheet(empty, {}, {})
     assert SHEET_NAME not in empty.sheetnames
+
+
+@pytest.mark.parametrize("beams", [True, False], ids=["with-meetings", "clean"])
+def test_pieces_below_a_ceiling_wait_for_coordination(source: SimpleNamespace, beams: bool) -> None:
+    electrical, geometry = _parts(source)
+    if not beams:
+        geometry["ancillary_geometry"]["beams_v2"] = []
+    # The lower storey runs at 2.700 m. Half of its room has a ceiling above that level.
+    electrical["branch_obstacles"] = {"ceilings": [
+        {"id": "f:1", "room_id": "room-a", "beam_id": None, "board_mm": 9, "box": [30000, 0, 0, 80000, 40000, 28090]}]}
+    found = conduits_below_ceiling(electrical, geometry)
+    assert found and {r["room"] for r in found} == {"Living Room"} and all(r["xyz_m"][2] == 2.7 for r in found)
+    # The underside of the 32 mm envelope is 116 mm lower than the ceiling at 2.800 m.
+    assert {r["below_ceiling_mm"] for r in found} == {116.0}
+    geometry["walls"][0]["id"] = "wall-1"
+    electrical["coordination_devices"][3].update(host_wall_id="wall-1", y_m=0.14)
+    assert plan_anchors(electrical, geometry) == [("receptacle", 90, 1)]
+
+    pages = [page for page in route_pages(source) if page["kind"] == "meets"]
+    assert len(pages) == (2 if beams else 1)
+    buffer = io.BytesIO()
+    c = canvas.Canvas(buffer, pagesize=landscape(A3))
+    for page in pages:
+        draw_route_page(c, landscape(A3), source, page, audit_tag="AUDIT", is_prelim=True, sheet_no="E-04")
+        c.showPage()
+    c.save()
+    with pymupdf.open(stream=buffer.getvalue(), filetype="pdf") as pdf:
+        texts = [" ".join(page.get_text().split()) for page in pdf]
+    assert WAITING in texts[-1] and texts[-1].count("116.0") == len(found) and "90 มม." in texts[-1]
+    assert ("ไม่พบแนวท่อแตะตัวคานคอนกรีต" in " ".join(texts)) is not beams
+    book = Workbook()
+    electrical_route_book_sheet(book, electrical, geometry)
+    rows = [r for r in book[SHEET_NAME].iter_rows(values_only=True) if r[8] == WAITING]
+    assert [(r[0], r[2], r[7]) for r in rows] == [(r["leg_id"], r["room"], r["below_ceiling_mm"]) for r in found]
+
+
+def test_a_run_without_ceilings_says_they_were_not_compared(source: SimpleNamespace) -> None:
+    assert conduits_below_ceiling(*_parts(source)) is None
+    page, = [page for page in route_pages(source) if page["kind"] == "meets"]
+    assert any("ยังไม่ได้เทียบท่อกับผิวฝ้า" in text for text in page["limits"])
