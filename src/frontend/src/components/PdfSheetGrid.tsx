@@ -6,6 +6,7 @@ import { scaleLabel, sheetLabel, type SheetInfo } from "./pdfSheetInfo";
 
 interface PdfSheetGridProps {
   document: PDFDocumentProxy;
+  layers?: ReturnType<PDFDocumentProxy["getOptionalContentConfig"]>;
   onOpen: (page: number) => void;
   sheets: SheetInfo[];
 }
@@ -15,6 +16,7 @@ const SHEET_WIDTH_PX = 720;
 /** Every sheet of one file side by side, painted from the file itself. */
 export const PdfSheetGrid: FC<PdfSheetGridProps> = ({
   document,
+  layers,
   onOpen,
   sheets,
 }) => {
@@ -38,7 +40,12 @@ export const PdfSheetGrid: FC<PdfSheetGridProps> = ({
           });
           canvas.width = Math.floor(viewport.width);
           canvas.height = Math.floor(viewport.height);
-          task = page.render({ background: "#ffffff", canvas, viewport });
+          task = page.render({
+            background: "#ffffff",
+            canvas,
+            optionalContentConfigPromise: layers,
+            viewport,
+          });
           await task.promise;
           canvas.dataset.rendered = "true";
         } catch {
@@ -53,7 +60,7 @@ export const PdfSheetGrid: FC<PdfSheetGridProps> = ({
       active = false;
       task?.cancel();
     };
-  }, [document]);
+  }, [document, layers]);
 
   return (
     <div className="pdf-sheet-grid" data-testid="pdf-sheet-grid" ref={gridRef}>

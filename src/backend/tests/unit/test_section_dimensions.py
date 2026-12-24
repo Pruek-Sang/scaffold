@@ -188,6 +188,44 @@ def test_section_shows_each_bay_the_total_and_every_level_step(name: str, sectio
     labels = {entity.dxf.text for marker in ("SECTION_WALL_HEAD_LEVEL", "SECTION_GROUND_LEVEL")
               for entity in marked(document, marker, owned)}
     assert labels == HOUSES[name]["labels"]
+    _check_view_layers(document, owned)
+
+
+def _check_view_layers(document: Any, owned: str) -> None:
+    from io import BytesIO
+
+    import pymupdf
+    from pypdf import PdfReader
+    from reportlab.pdfgen.canvas import Canvas
+
+    from app.services.generators.pdf_archival import finalize_archival_pdf
+    from app.services.generators.section_pdf_projection import _VIEW_LAYERS, _draw
+
+    rows = [row for row in marked(document, owned)
+            if set(tags(row)) & {"SECTION_GRID", "SECTION_LEVEL", "SECTION_DIMENSION", "SECTION_DIMENSION_LABEL"}]
+    labels = [_label(row, 100) for row in rows if row.dxftype() == "TEXT"]
+    buffer = BytesIO()
+    canvas = Canvas(buffer)
+    for _ in range(2):
+        _draw(canvas, rows, labels, 100, (0, 0))
+        canvas.drawString(30, 30, "PRELIMINARY")
+        canvas.showPage()
+    canvas.save()
+    data = finalize_archival_pdf(buffer.getvalue(), layers=_VIEW_LAYERS)
+    with pymupdf.open(stream=data, filetype="pdf") as pdf:
+        groups = pdf.get_ocgs().values()
+        assert {group["name"] for group in groups} == {"แนวกริด", "เส้นมิติ", "ระดับพื้น"}
+        assert all(group["on"] for group in groups)
+    reader = PdfReader(BytesIO(data), strict=True)
+    assert len(reader.pages) == 2
+    for page in reader.pages:
+        properties = page["/Resources"]["/Properties"]
+        stream = page.get_contents().get_data()
+        for key, name in _VIEW_LAYERS.items():
+            assert properties["/" + key]["/Name"] == name
+            assert f"/OC /{key} BDC".encode() in stream
+        assert stream.count(b" BDC") == stream.count(b"EMC")
+
 
 
 def test_dimension_check_rejects_wrong_missing_moved_hidden_and_duplicated_values() -> None:

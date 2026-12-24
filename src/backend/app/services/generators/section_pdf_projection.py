@@ -51,6 +51,19 @@ def _tags(entity: Any) -> set[str]:
     return {str(tag.value) for tag in entity.get_xdata(APPID_SCAFFOLD) if tag.code == 1000}
 
 
+_VIEW_LAYERS = {"Grid": "แนวกริด", "Dimensions": "เส้นมิติ", "Levels": "ระดับพื้น"}
+
+
+def _layer(markers: set[str]) -> str | None:
+    if "SECTION_GRID" in markers:
+        return "Grid"
+    if markers & {"SECTION_DIMENSION", "SECTION_DIMENSION_TICK", "SECTION_DIMENSION_LABEL"}:
+        return "Dimensions"
+    if "SECTION_LEVEL" in markers:
+        return "Levels"
+    return None
+
+
 @dataclass(frozen=True)
 class _Label:
     text: str
@@ -58,6 +71,7 @@ class _Label:
     paper_height_mm: float
     start: Point2
     bounds: tuple[float, float, float, float]
+    layer: str | None
 
 
 def _humanize_section_text(raw: str) -> str:
@@ -102,7 +116,7 @@ def _label(entity: Any, scale: int) -> _Label:
     elif align == TextEntityAlignment.BOTTOM_RIGHT:
         x -= width_mm*scale
         y -= descent
-    return _Label(text, font, height, (x, y), (x, y+descent, x+width_mm*scale, y+ascent))
+    return _Label(text, font, height, (x, y), (x, y+descent, x+width_mm*scale, y+ascent), _layer(markers))
 
 
 def _fit(
@@ -153,6 +167,9 @@ def _draw(canvas: pdf_canvas.Canvas, entities: Sequence[Any], labels: list[_Labe
         markers = _tags(entity)
         if kind == "TEXT":
             continue
+        layer = _layer(markers)
+        if layer:
+            canvas.addLiteral(f"/OC /{layer} BDC")
         canvas.saveState()
         canvas.setStrokeGray(.08)
         canvas.setLineWidth(.25*mm)
@@ -255,10 +272,16 @@ def _draw(canvas: pdf_canvas.Canvas, entities: Sequence[Any], labels: list[_Labe
         else:
             raise ValueError(f"A6: unsupported section entity {kind}")
         canvas.restoreState()
+        if layer:
+            canvas.addLiteral("EMC")
     canvas.setFillGray(.06)
     for label in labels:
+        if label.layer:
+            canvas.addLiteral(f"/OC /{label.layer} BDC")
         canvas.setFont(label.font, label.paper_height_mm*mm)
         canvas.drawString(*project(*label.start), label.text)
+        if label.layer:
+            canvas.addLiteral("EMC")
 
 
 def _receiver_notes(source: GeneratorInput) -> list[str]:
@@ -548,4 +571,4 @@ def draw_canonical_section_pdf(
         canvas.restoreState()
         sections.append({"layout_name": view.layout_name, "scale": scale, "source_status": status, "gaps": gaps})
     canvas.save()
-    return finalize_archival_pdf(buffer.getvalue()), sections, overall_status
+    return finalize_archival_pdf(buffer.getvalue(), layers=_VIEW_LAYERS), sections, overall_status

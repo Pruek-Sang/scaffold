@@ -5,6 +5,7 @@ an identification packet alone is never a validation result.
 """
 from __future__ import annotations
 
+from collections.abc import Mapping
 from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
@@ -91,7 +92,35 @@ def _archival_metadata(reader: PdfReader) -> bytes:
     return encoded
 
 
-def finalize_archival_pdf(content: bytes) -> bytes:
+def _add_view_layers(writer: PdfWriter, layers: Mapping[str, str]) -> None:
+    """Bind marked content to document-wide PDF optional content groups, all visible by default."""
+    if "/OCProperties" in writer.root_object:
+        raise ValueError("PDF_ARCHIVAL: existing optional content cannot be replaced")
+    groups = DictionaryObject()
+    order = ArrayObject()
+    for key, title in layers.items():
+        ref = writer._add_object(DictionaryObject({
+            NameObject("/Type"): NameObject("/OCG"), NameObject("/Name"): TextStringObject(title),
+        }))
+        groups[NameObject("/" + key)] = ref
+        order.append(ref)
+    writer.root_object[NameObject("/OCProperties")] = DictionaryObject({
+        NameObject("/OCGs"): order,
+        NameObject("/D"): DictionaryObject({
+            NameObject("/Name"): TextStringObject("All drawing layers"),
+            NameObject("/Order"): order,
+            NameObject("/ON"): order,
+            NameObject("/BaseState"): NameObject("/ON"),
+        }),
+    })
+    for page in writer.pages:
+        resources = page["/Resources"]
+        if not isinstance(resources, DictionaryObject) or "/Properties" in resources:
+            raise ValueError("PDF_ARCHIVAL: expected fresh drawing resources")
+        resources[NameObject("/Properties")] = groups
+
+
+def finalize_archival_pdf(content: bytes, *, layers: Mapping[str, str] | None = None) -> bytes:
     """Preserve all page/vector/text streams; add archival metadata and colour basis."""
     reader = PdfReader(BytesIO(content), strict=True)
     if reader.is_encrypted:
@@ -145,6 +174,8 @@ def finalize_archival_pdf(content: bytes) -> bytes:
     writer = PdfWriter()
     writer.clone_document_from_reader(reader)
     writer.pdf_header = "%PDF-1.7"
+    if layers:
+        _add_view_layers(writer, layers)
     metadata = DecodedStreamObject()
     metadata.set_data(_archival_metadata(reader))
     metadata.update({NameObject("/Type"): NameObject("/Metadata"), NameObject("/Subtype"): NameObject("/XML")})
