@@ -2590,6 +2590,11 @@ def compile_bim_3d_scene(
             door_sweeps_m=clearance_by_floor.get(sp["floor_id"], ()),
             low_window_clearances_m=window_clearance_by_floor.get(sp["floor_id"], ()),
             fixtures=fixtures_by_room.get(sp["room_id"], ()),
+            columns_m=[
+                box(col["x_m"] - col["width_m"] / 2, col["y_m"] - col["depth_m"] / 2,
+                    col["x_m"] + col["width_m"] / 2, col["y_m"] + col["depth_m"] / 2)
+                for col in columns if col["floor_number"] == sp["floor_number"]
+            ],
         )
         for piece in pieces:
             if not piece.emit_in_3d:
