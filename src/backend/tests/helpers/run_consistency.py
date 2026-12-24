@@ -1602,7 +1602,8 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                 if case.startswith("muji"):
                     assert "ฝ้าหลัก 2.80 ม. เป้า 2.80 ม." in text and "เป้า 2.70 ม." not in text
                 elif case.startswith("hip"):
-                    assert "ฝ้าหลัก 2.60–2.70 ม. เป้า 2.60–2.70 ม." in text
+                    top = "2.80" if record["floor_number"] == 1 else "2.70"  # The ground living room aims higher.
+                    assert f"ฝ้าหลัก 2.60–{top} ม. เป้า 2.60–{top} ม." in text
                     if record["floor_number"] == 1:
                         assert "ใต้คาน" in text and "ต่ำกว่าเป้า" in text
                     else:

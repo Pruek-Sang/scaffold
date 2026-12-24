@@ -417,6 +417,28 @@ def test_upper_drains_hide_over_the_lower_ceiling_unless_a_beam_is_there(beam_bo
 
 
 @pytest.mark.parametrize("mirror", [False, True])
+def test_supply_header_starts_beside_the_beam_over_its_fixture(mirror):
+    """The connection stands on the wall face, under the edge beam that carries the wall."""
+    from app.services.sanitary_route_design import _overhead, _Router
+
+    house, draft, lane = _house(), _draft(), 2.7
+    wall_y, inner = (3.44, -1) if mirror else (1.06, 1)
+    edge = 3.5 if mirror else 1.0
+    house["beams"].append({"id": "EDGE", "start_m": (1.0, edge + inner * .05), "end_m": (7.0, edge + inner * .05),
+                           "width_m": 0.2, "depth_m": 0.4, "top_z_m": 2.9})
+    router = _Router(house, None)
+    supply = next(s for s in draft.segments if s.system_class == "supply")
+    top = (3.6, 2.4, lane)
+    router.add(replace(supply, segment_id="RISER"), "supply", [top, (3.6, 2.4, 3.0)])
+    _overhead(router, "supply", replace(supply, segment_id="MAIN"), [(supply, [(2.0, wall_y, 1.0)])], top, lane,
+              house["spaces"], at_riser=True)
+    main, branch = router.pipes[-2:]
+    assert main.points[0] == top and branch.points[-1] == (2.0, wall_y, 1.0)
+    level = [p for pipe in (main, branch) for p in pipe.points if p[2] == lane]
+    assert all((p[1] - edge) * inner >= .15 + branch.radius for p in level), level
+
+
+@pytest.mark.parametrize("mirror", [False, True])
 def test_upper_drain_bends_around_fixed_vent_stack(mirror):
     from app.services.sanitary_route_design import _Router, _drain_branches
 

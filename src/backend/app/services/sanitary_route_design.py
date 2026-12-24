@@ -42,6 +42,8 @@ MAIN_DEPTH_STEP_M, MAIN_DEPTH_STEPS = 0.01, 40
 MAIN_DEPTH_LIMIT_M = 1.50
 # Upper drains may be hidden between the lower ceilings and the upper slab. Spacing of the levels tried.
 CONCEALED_STEP_M = 0.02
+# A header may start this far off the wall face when the wall carries a beam.
+HEADER_INSETS_M = (0.05, 0.10, 0.15, 0.20)
 # A drain branch may be this much longer than its draft, which ran straight to the stack.
 DETOUR_M = 0.30
 # Connection heights above the finished floor. They are drafting assumptions, not product data.
@@ -314,14 +316,15 @@ def _drains(router: _Router, main: SanitarySegment, branches: list[SanitarySegme
 
 
 def _drain_branches(router: _Router, main: SanitarySegment, branches: list[SanitarySegment],
-                    floor: float, slab: float, *, upper_stack: XYZ | None = None) -> None:
+                    floor: float, slab: float, *, upper_stack: XYZ | None = None, vent_radius: float = 0.0) -> None:
     # A toilet branch never empties into a smaller pipe, and small branches join a DN100 pipe.
     stack = main.points[0]
     order = sorted(branches, key=lambda s: (-s.diameter_mm, round(math.dist(s.points[0], stack), 4), s.points[0]))
     for segment in order:
         radius, slope = router.radius(segment), _slope(segment.slope_label)
         anchor = segment.points[0]
-        ceiling = slab - radius - CLEARANCE_M
+        # The vent leaves the vertical part of its drain under the slab. The first bend stays below that joint.
+        ceiling = slab - radius - CLEARANCE_M - (2 * vent_radius + .0001 if vent_radius else 0.0)
         longest = _length(segment.points) + DETOUR_M
         route = None
         targets = _joints(router, "drain", anchor, minimum_dn=main.diameter_mm)
@@ -414,6 +417,12 @@ def _at_opening(scene: dict[str, Any], point: XY, floor_id: str | None = None) -
     return False
 
 
+def _toward(start: XY, terminal: XYZ, inset: float) -> XY:
+    """Move a plan point off its wall, toward the riser, by at most the distance to it on each axis."""
+    x, y = (round(p + max(-inset, min(inset, q - p)), 4) for p, q in zip(start, terminal[:2], strict=True))
+    return x, y
+
+
 def _overhead(router: _Router, group: str, main: SanitarySegment, branches: list[tuple[SanitarySegment, list[XYZ]]],
               terminal: XYZ, lane: float, rooms: list[dict[str, Any]], *, at_riser: bool = False) -> None:
     """Build a main on its floor and end each branch on a checked joint of that network."""
@@ -423,7 +432,10 @@ def _overhead(router: _Router, group: str, main: SanitarySegment, branches: list
     # If the furthest fixture projects onto another stack, try a shorter header. Every
     # fixture still needs its own branch to a verified vertex on that header or the stack.
     starts = [row[1][0][:2] for row in ordered]
-    if not at_riser:
+    if at_riser:
+        # A connection on the wall face can lie under the edge beam. Then the header starts beside the beam.
+        starts += [_toward(start, terminal, inset) for start in starts for inset in HEADER_INSETS_M]
+    else:
         starts = starts[:1]
     for plan in (path for start in starts if not at_riser or start != terminal[:2]
                  for path in _plan_paths(start, terminal[:2])):
@@ -823,8 +835,9 @@ def _two_storeys(
     def concealed() -> list[tuple[float, float, float]]:
         """Levels between the lower ceilings and the upper slab.
 
-        The first ones also pass under the vents, which leave each upper branch just below the slab. No beam is assumed to be passable. A house whose beams cross this space finds no
-        clear path here and keeps the corridor under the beams.
+        The first ones also pass under the vents, which leave each upper branch just below the slab.
+        Above those, the lowest level comes first. No beam is assumed to be passable. A house whose
+        beams cross this space finds no clear path here and keeps the corridor under the beams.
         """
         # Only the rooms the drafted pipes cross set the lanes. A path that leaves them meets the other boards as solids.
         crossed = MultiPoint([p for s in model.segments if s.fixture_id or s in stacks.values() for p in s.points]).envelope
@@ -835,12 +848,14 @@ def _two_storeys(
         vent = round(max(boards) + CLEARANCE_M + vent_radius + .005, 5)
         supply = round(vent + separation, 5)
         highest = round(slabs[2] - max(rises) - CLEARANCE_M - .001, 5)
-        room = highest - (supply + supply_radius + clearance)
+        lowest = round(supply + supply_radius + clearance + .0001, 5)
+        room = highest - lowest
         if room < 0:
             return []
         under_vents = highest - 2 * vent_radius - CLEARANCE_M
-        levels = [round(highest - i * CONCEALED_STEP_M, 5) for i in range(int(room / CONCEALED_STEP_M) + 1)]
-        return [(level, vent, supply) for level in sorted(levels, key=lambda z: (z > under_vents, -z))]
+        levels = {round(highest - i * CONCEALED_STEP_M, 5) for i in range(int(room / CONCEALED_STEP_M) + 1)} | {lowest}
+        return [(level, vent, supply) for level in sorted(
+            levels, key=lambda z: (z > under_vents, z if z > under_vents else -z))]
 
     ground()
     grounded = [replace(pipe, points=list(pipe.points)) for pipe in router.pipes]
@@ -874,7 +889,8 @@ def _two_storeys(
             router.add(riser, group, axis)
 
         # The three stack positions are fixed. Branches can turn, stacks cannot move aside.
-        _drain_branches(router, main, branches("drain", 2), upper, slabs[2], upper_stack=top)
+        _drain_branches(router, main, branches("drain", 2), upper, slabs[2], upper_stack=top,
+                        vent_radius=max((router.radius(s) for s in branches("vent", 2)), default=0.0))
 
         # Keep the source penetration chosen for this roof, including the complete outlet offset.
         target = outlet.points[-1]
