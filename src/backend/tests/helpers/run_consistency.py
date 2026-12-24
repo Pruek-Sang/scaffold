@@ -1547,6 +1547,33 @@ async def check_run_outputs(client, headers, config, session, project, run, case
     if case.startswith(("hip", "muji")):
         check("FLR-SETTING-OUT", plan_setting_out)
 
+    def plan_references():
+        """The plan sends the reader to the right page of A2 and A6 and repeats the ceilings of E3."""
+        sides = {"SOUTH": "bottom", "NORTH": "top", "WEST": "left", "EAST": "right"}
+        elevations = {sides[view["direction"]]: page for page, view in enumerate(metadata["A2"]["pages"], 1)}
+        zones = {zone["id"]: zone for page in metadata["E3"]["ceiling_zones"]["pages"] for zone in page["zones"]}
+        cuts = 0
+        with _pdf(files["FLR-PLAN-PDF"]) as plan, _pdf(files["A6"]) as sections:
+            for page, record in zip(plan, metadata["FLR-PLAN-PDF"]["setting_out"], strict=True):
+                text = " ".join(page.get_text().split())
+                assert record["elevation_pages"] == elevations and len(elevations) == 4
+                assert all(line in text for line in record["sheet_index"]), record["sheet_index"]
+                for line in record["sheet_index"]:
+                    if line.startswith("รูปตัด "):
+                        name, number = line.removeprefix("รูปตัด ").split(": A6 แผ่น ")
+                        assert f"SECTION {name}" in sections[int(number) - 1].get_text(), line
+                        cuts += 1
+                for key, ceiling in record["ceilings"].items():
+                    zone = zones[key]
+                    if zone["height_mm"] is not None:
+                        assert ceiling.startswith(f"{zone['tag']} {zone['height_mm'] / 1000:.2f}"), (ceiling, zone)
+                    assert ceiling != "ไม่มีข้อมูล" and ceiling in text, ceiling
+        assert cuts == 2 * len(metadata["FLR-PLAN-PDF"]["setting_out"])
+        return f"{len(zones)} zones, {cuts} section references"
+
+    if case.startswith(("hip", "muji")):
+        check("FLR-REFERENCES", plan_references)
+
     def receptacle_tags():
         from collections import Counter
 
@@ -2260,6 +2287,9 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                 for page in pages:
                     text = doc[page["page"] - 1].get_text()
                     assert all(o["number"] in text for o in page["openings"]), (code, page["page"])
+                    if code == "A-11":
+                        assert all(o["set_out_mm"] is not None and str(o["set_out_mm"]) in text for o in page["openings"]
+                                   if openings[o["id"]]["opening_type"] != "window")
         clashes = {o["number"]: c for o in named.values() for c in o["checks"] if c.startswith(("panel:", "door:"))}
         assert not clashes, clashes
         blocked = sum("leaf_in_way" in o["checks"] for o in named.values())

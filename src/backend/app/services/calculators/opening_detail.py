@@ -109,6 +109,31 @@ def _room_beside(frame: Row, walls: list[Row], frames: Mapping[str, Row], column
     return [{"room_mm": round(side["room_mm"]), "to": side["to"]} for side in order]
 
 
+def _set_out(frame: Row, walls: list[Row]) -> Row | None:
+    """The nearer jamb, measured from the centreline of the nearest wall that crosses the host wall."""
+    (ox, oy), (ux, uy) = frame["origin"], frame["u"]
+    found: list[tuple[float, float, tuple[float, float]]] = []
+    for wall in walls:
+        ends = [(_mm(wall[f"{e}_x_m"]) - ox, _mm(wall[f"{e}_y_m"]) - oy) for e in ("start", "end")]
+        stations = [x * ux + y * uy for x, y in ends]
+        across = sorted(y * ux - x * uy for x, y in ends)
+        reach = _mm(wall["thickness_m"]) / 2 + TOUCH
+        if abs(stations[0] - stations[1]) > TOUCH or across[0] > reach or across[1] < -reach:
+            continue
+        at = sum(stations) / 2
+        if at <= frame["first"] + TOUCH:
+            found.append((max(0.0, frame["first"] - at), at, frame["a"]))
+        elif at >= frame["last"] - TOUCH:
+            found.append((max(0.0, at - frame["last"]), at, frame["b"]))
+    if not found:
+        return None
+    offset, at, jamb = min(found, key=lambda item: (round(item[0], 1), item[1]))
+    datum = (ox + ux * at, oy + uy * at)
+    dx, dy = datum[0] - jamb[0], datum[1] - jamb[1]
+    side = ("left" if dx < 0 else "right") if abs(dx) >= abs(dy) else ("below" if dy < 0 else "above")
+    return {"offset_mm": round(offset), "from_mm": datum, "to_mm": jamb, "side": side}
+
+
 def _beams_over(geometry: Mapping[str, Any], frames: Mapping[str, Row], floors: Mapping[str, int]) -> dict[str, Row]:
     """The lowest beam above each opening and the height left between them. The last storey has the ring beam."""
     ancillary = geometry.get("ancillary_geometry") or {}
@@ -205,7 +230,8 @@ def opening_details(geometry: Mapping[str, Any], panels: Iterable[Mapping[str, A
             "floor_id": str(wall["floor_id"]),
             "room": str(rooms.get(str(o.get("room_id")), {}).get("name") or "-"),
             "a_mm": frame["a"], "b_mm": frame["b"], "wall_mm": round(_mm(wall["thickness_m"])), "width_mm": width,
-            "height_mm": height, "sill_mm": sill, "head_mm": sill + height, "sides": sides, "face": face, "section": section,
+            "height_mm": height, "sill_mm": sill, "head_mm": sill + height, "sides": sides,
+            "set_out": _set_out(frame, beside), "face": face, "section": section,
             "over": over.get(key), "swing": None, "checks": []}
         row["lintel"] = _lintel(row, _mm(wall["height_m"]), sides)
         if row["over"] and row["over"]["clear_mm"] < 0:
