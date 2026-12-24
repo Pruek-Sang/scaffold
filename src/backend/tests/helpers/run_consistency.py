@@ -1639,8 +1639,36 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         side = {"left": "หน้าซ้าย", "right": "หน้าขวา"}.get(scene.get("parking_side"))
         assert side is None or metadata["A-00"]["view_corners"][0] == side
 
+    def structural_documents_name_one_basis():
+        """C3, STR-CALC and X2 print the loads and materials the frozen member design used."""
+        from app.services.generators.structural_basis_register import (
+            floor_load_rows, material_rows, pending_rows, roof_load_rows,
+        )
+
+        v2 = calculations["civil"]["civil_v2"]
+        register = calculations["architecture"].get("roof_parameter_register")
+        text = {}
+        for code in ("C3", "STR-CALC", "X2"):
+            with _pdf(files[code]) as pdf:
+                text[code] = "".join("".join(page.get_text().split()) for page in pdf)
+        planes = roof_load_rows(v2)
+        used = {str(row["roof_plane_id"]): row["loads"] for row in v2["roof_purlin_check"]["checks"]}
+        assert len(planes) == len(used) == len(geometry["ancillary_geometry"]["roof_planes"])
+        assert sorted((float(row[1]), float(row[3]), float(row[5])) for row in planes) == sorted(
+            (loads["dead_kpa"], loads["live_kpa"], loads["wind_uplift_kpa"]) for loads in used.values())
+        for row in planes:
+            assert all("".join("".join(row).split()) in text[code] for code in ("C3", "STR-CALC")), row
+        assert sum(int(row[0].split("·")[1].split()[0]) for row in floor_load_rows(v2)) == len(geometry["rooms"])
+        for row in material_rows(v2, register):
+            assert "".join(row[1].split()) in text["STR-CALC"], row
+        for row in pending_rows(v2, register):
+            assert all("".join(row[0].split()) in text[code] for code in ("STR-CALC", "X2")), row
+        assert text["STR-CALC"].count("V1เทียบเท่านั้น") == 2
+        return f"{len(planes)} roof planes, {len(pending_rows(v2, register))} open items"
+
     if case.startswith(("hip", "muji")):
         check("A-00-INDEX", index_counts_the_issued_sheets)
+        check("STRUCTURAL-BASIS", structural_documents_name_one_basis)
 
     def receptacle_tags():
         from collections import Counter

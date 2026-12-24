@@ -107,6 +107,16 @@ def missing_note(files: Iterable[tuple[str, str]]) -> str | None:
     return f"ไม่มีในชุดนี้ {len(missing)} รายการ: {', '.join(missing)}" if missing else None
 
 
+def room_area_note(geometry: Mapping[str, Any]) -> str:
+    """Total of the room areas of this Run, with the parking and terrace share told apart."""
+    areas = [(str(room.get("room_type")), float(room.get("area_sqm") or 0)) for room in geometry.get("rooms") or []]
+    if not areas or any(area <= 0 for _kind, area in areas):
+        return ""
+    outside = sum(area for kind, area in areas if kind in {"parking", "carport", "garage", "terrace", "balcony"})
+    note = f"   |   พื้นที่ห้องรวม: {sum(area for _kind, area in areas):.2f} ตร.ม."
+    return note + (f" รวมที่จอดรถและระเบียง {outside:.2f}" if outside else "")
+
+
 def view_angles(scene: Mapping[str, Any], site: Any) -> list[tuple[str, float]]:
     """Camera bearings of the four corners, the corner of the parking first when it stands on the road side."""
     front = -90.0

@@ -17,6 +17,7 @@ from app.services.generators.cover_sheet_content import (
     index_layout,
     index_rows,
     missing_note,
+    room_area_note,
     paginate,
     view_angles,
     view_bounds,
@@ -299,7 +300,7 @@ class CoverIndexGenerator(BaseGenerator):
             py + 44.0 * mm,
             f"รหัสโครงการ: {input_data.project_code}   |   จำนวนชั้น: {floors_n} ชั้น   |   {beds_n} ห้องนอน  {baths_n} ห้องน้ำ",
         )
-        c.drawString(hero_x + 7.5 * mm, py + 36.5 * mm, f"ขนาดที่ดิน: {land_str}")
+        c.drawString(hero_x + 7.5 * mm, py + 36.5 * mm, f"ขนาดที่ดิน: {land_str}{room_area_note(arch_geo)}")
         c.drawString(hero_x + 7.5 * mm, py + 29.0 * mm, f"รูปแบบหลังคา: {roof_th}")
 
         note_w = hero_w - 12.0 * mm

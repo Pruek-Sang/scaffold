@@ -19,6 +19,7 @@ from app.services.generators.cover_sheet_content import (
     issued_sheets,
     missing_note,
     paginate,
+    room_area_note,
     view_angles,
     view_bounds,
 )
@@ -79,6 +80,14 @@ def test_pages_hold_every_row_once():
     assert [len(page) for page in paginate(rows, lambda left: min(3, len(left)))] == [3, 3, 1]
     with pytest.raises(ValueError, match="cannot fit"):
         paginate(rows, lambda left: 0)
+
+
+def test_room_area_is_told_apart_from_parking_and_terrace():
+    rooms = [{"room_type": "bedroom", "area_sqm": 15.02}, {"room_type": "parking", "area_sqm": 33.64},
+             {"room_type": "terrace", "area_sqm": 33.64}]
+    assert room_area_note({"rooms": rooms}).endswith("82.30 ตร.ม. รวมที่จอดรถและระเบียง 67.28")
+    assert room_area_note({"rooms": rooms[:1]}).endswith("15.02 ตร.ม.")
+    assert room_area_note({"rooms": [{"room_type": "bedroom"}]}) == "" == room_area_note({})
 
 
 def _space(kind, x0, x1):

@@ -1,0 +1,93 @@
+"""B15B: STR-CALC, C3 and X2 name the same materials, loads and open items of one Civil V2 result."""
+
+from __future__ import annotations
+
+import copy
+
+from app.services.calculators.civil_v2.profile_v2 import resolve_civil_v2_profile
+from app.services.generators.structural_basis_register import (
+    cover_rows,
+    floor_load_rows,
+    material_rows,
+    pending_rows,
+    roof_load_rows,
+    standard_role,
+)
+
+REGISTER = {"policy": {"rows": [{"source_field": "material_defaults.concrete_fck_mpa", "value": 25.0}]}}
+
+
+def _room(code: str, kind: str, live: float, path: str = "suspended_slab") -> dict:
+    return {"room_code": code, "room_type": kind, "dead_load_kn_m2": 5.1, "live_load_kn_m2": live, "support_path": path}
+
+
+def _check(plane: str, label: str, role: str, dead: float, live: float, equipment: float | None = None) -> dict:
+    loads = {"dead_kpa": dead, "live_kpa": live, "wind_down_kpa": 0.3, "wind_uplift_kpa": 0.9}
+    if equipment is not None:
+        loads["permanent_equipment_kpa"] = equipment
+    return {"roof_plane_id": plane, "plane_label": label, "roof_family": "gable", "role": role, "loads": loads,
+            "section_name": "C100x50x20x2.3", "material": {"fy_mpa": 245.0, "fu_mpa": 400.0}}
+
+
+def _bundle(rooms: list[dict], checks: list[dict]) -> dict:
+    return {"profile": resolve_civil_v2_profile({}), "framing": {"room_loads": rooms},
+            "roof_purlin_check": {"checks": checks}}
+
+
+HIP = _bundle(
+    [_room("Bedroom 1", "bedroom", 2.0), _room("Bedroom 2", "bedroom", 2.0), _room("Stair Hall", "hallway", 2.0),
+     _room("Landing", "hallway", 2.0), _room("Parking", "parking", 2.942, "slab_on_ground")],
+    [_check("p1", "R1", "purlin", 0.5, 1.0, 0.25)],
+)
+MUJI = _bundle(
+    [_room("Bedroom 1", "bedroom", 2.0)],
+    [_check("p2", "R2-CARPORT", "canopy_purlin", 0.25, 0.5), _check("p1", "R1", "purlin", 0.25, 0.5),
+     _check("p1", "R1", "purlin_verge", 0.25, 0.5)],
+)
+
+
+def test_materials_come_from_the_design_profile():
+    rows = {row[0]: row[1] for row in material_rows(HIP)}
+    assert rows["คอนกรีตโครงสร้าง คสล."] == "fc' 240 KSC ทรงกระบอก = 23.54 MPa"
+    assert rows["เหล็กเสริมหลัก"] == "SD40 fy 390 MPa" and rows["เหล็กปลอก"] == "SR24 fy 235 MPa"
+    assert rows["แปหลังคา R1"] == "C100x50x20x2.3 Fy 245 / Fu 400 MPa"
+    assert "แปหลังคา R2-CARPORT, R1" in {row[0] for row in material_rows(MUJI)}
+    assert [row[1] for row in cover_rows(HIP)] == ["75", "50", "40", "25"]
+
+
+def test_rooms_are_grouped_only_when_load_and_support_agree():
+    rows = floor_load_rows(HIP)
+    assert [(row[0].split(" · ")[1], *row[1:]) for row in rows] == [
+        ("2 ห้อง", "5.100", "2.000", "พื้นถ่ายลงคาน"), ("2 ห้อง", "5.100", "2.000", "พื้นถ่ายลงคาน"),
+        ("1 ห้อง", "5.100", "2.942", "พื้นวางบนดิน")]
+    changed = copy.deepcopy(HIP)
+    changed["framing"]["room_loads"][0]["live_load_kn_m2"] = 2.5
+    assert len(floor_load_rows(changed)) == 4
+
+
+def test_each_roof_plane_shows_the_loads_it_was_checked_with():
+    assert roof_load_rows(HIP) == [["R1", "0.50", "0.25", "1.00", "0.30", "0.90"]]
+    assert roof_load_rows(MUJI) == [["R1", "0.25", "0.00", "0.50", "0.30", "0.90"],
+                                    ["R2-CARPORT", "0.25", "0.00", "0.50", "0.30", "0.90"]]
+    assert roof_load_rows(None) == [] == roof_load_rows({"roof_purlin_check": None})
+
+
+def test_open_items_follow_the_result():
+    items = {row[0]: row[1] for row in pending_rows(HIP, REGISTER)}
+    assert items["กำลังรับน้ำหนักดิน"] == "80 kPa · ค่าสมมติ ยังไม่มีผลเจาะสำรวจ"
+    assert "25 MPa" in items["คอนกรีต จุดรองรับหลังคา"] and "23.54 MPa" in items["คอนกรีต จุดรองรับหลังคา"]
+    assert items["น้ำหนักจรโถงและชานบันได"].startswith("Landing, Stair Hall ")
+    muji = {row[0] for row in pending_rows(MUJI)}
+    assert not muji & {"คอนกรีต จุดรองรับหลังคา", "น้ำหนักจรโถงและชานบันได"} and "แผ่นดินไหว" in muji
+    known = copy.deepcopy(HIP)
+    known["profile"] = resolve_civil_v2_profile({"civil": {"soil_bearing_kpa": 120.0, "soil_report_verified": True}})
+    assert "กำลังรับน้ำหนักดิน" not in {row[0] for row in pending_rows(known)}
+    known["profile"]["materials"]["fc_mpa"] = 25.0
+    assert "คอนกรีต จุดรองรับหลังคา" not in {row[0] for row in pending_rows(known, REGISTER)}
+
+
+def test_a_standard_without_site_data_is_not_reported_as_used():
+    assert standard_role("DPT 1301/1302-61 (Seismic)", "NEEDS_SITE_DATA").startswith("ยังไม่ได้คำนวณ")
+    assert "Frozen Run Profile" in standard_role("DPT 1301/1302-61 (Seismic)", "SITE")
+    assert "ยังไม่ใช่แรงลมของที่ตั้งจริง" in standard_role("DPT 1311-50 (Wind Load Reference)", "SITE")
+    assert "Frozen Run Profile" in standard_role("ACI 318-19", "NEEDS_SITE_DATA")

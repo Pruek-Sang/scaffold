@@ -80,6 +80,7 @@
     "src/backend/tests/unit/test_site_setting_out.py",
     "src/backend/tests/unit/test_furniture_fit.py",
     "src/backend/tests/unit/test_cover_sheet_content.py",
+    "src/backend/tests/unit/test_structural_basis_register.py",
     "src/backend/tests/generators/test_door_window_schedule_generator.py",
     "src/backend/tests/unit/test_section_dimensions.py",
     "src/backend/tests/unit/test_section_cut_model.py",
