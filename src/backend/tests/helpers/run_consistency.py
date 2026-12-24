@@ -1693,6 +1693,118 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         check("FLR-WALK", furnished_plan_can_be_walked)
         check("X3-SETTING-OUT", site_setting_out_matches)
 
+    def index_counts_the_issued_sheets():
+        listed = metadata["A-00"]["index_sheets"]
+        assert set(listed) >= set(files)
+        for code, content in files.items():
+            if content.startswith(b"%PDF"):
+                with _pdf(content) as pdf:
+                    assert listed[code] == len(pdf), code
+        with _pdf(files["A-00"]) as pdf:
+            text = " ".join(pdf[-1].get_text().split())
+            assert "A-02" in text and len(metadata["A-00"]["view_corners"]) == 4
+            assert all(f"มองจากมุม{name}" in text for name in metadata["A-00"]["view_corners"])
+        # The cover shows the side of the parking.
+        side = {"left": "หน้าซ้าย", "right": "หน้าขวา"}.get(scene.get("parking_side"))
+        assert side is None or metadata["A-00"]["view_corners"][0] == side
+
+    def structural_documents_name_one_basis():
+        """C3, STR-CALC and X2 print the loads and materials the frozen member design used."""
+        from app.services.generators.structural_basis_register import (
+            floor_load_rows, material_rows, pending_rows, roof_load_rows,
+        )
+
+        v2 = calculations["civil"]["civil_v2"]
+        register = calculations["architecture"].get("roof_parameter_register")
+        text = {}
+        for code in ("C3", "STR-CALC", "X2"):
+            with _pdf(files[code]) as pdf:
+                text[code] = "".join("".join(page.get_text().split()) for page in pdf)
+        planes = roof_load_rows(v2)
+        used = {str(row["roof_plane_id"]): row["loads"] for row in v2["roof_purlin_check"]["checks"]}
+        assert len(planes) == len(used) == len(geometry["ancillary_geometry"]["roof_planes"])
+        assert sorted((float(row[1]), float(row[3]), float(row[5])) for row in planes) == sorted(
+            (loads["dead_kpa"], loads["live_kpa"], loads["wind_uplift_kpa"]) for loads in used.values())
+        for row in planes:
+            assert all("".join("".join(row).split()) in text[code] for code in ("C3", "STR-CALC")), row
+        assert sum(int(row[0].split("·")[1].split()[0]) for row in floor_load_rows(v2)) == len(geometry["rooms"])
+        for row in material_rows(v2, register):
+            assert "".join(row[1].split()) in text["STR-CALC"], row
+        for row in pending_rows(v2, register):
+            assert all("".join(row[0].split()) in text[code] for code in ("STR-CALC", "X2")), row
+        assert text["STR-CALC"].count("V1เทียบเท่านั้น") == 2
+        return f"{len(planes)} roof planes, {len(pending_rows(v2, register))} open items"
+
+    def every_sheet_can_be_named_on_screen():
+        """The viewer lists sheets by the title and Run printed in the file (pdfSheetInfo.ts)."""
+        titles = {}
+        for code, content in files.items():
+            if content[:5] != b"%PDF-":
+                continue
+            with _pdf(content) as pdf:
+                for page in pdf:
+                    wide = page.rect.width > page.rect.height
+                    band = page.rect.height * (0.09 if wide else 0.14)
+                    spans = [span for block in page.get_text("dict")["blocks"] for line in block.get("lines", ())
+                             for span in line["spans"]
+                             if span["text"].strip() not in ("", "SCAFFOLD") and span["origin"][1] <= band]
+                    assert spans, (code, page.number + 1, "no title")
+                    largest = max(span["size"] for span in spans)
+                    titles.setdefault(code, []).append(
+                        " ".join(span["text"] for span in spans if span["size"] >= largest - 0.3))
+                    assert run_id[:8].upper() in page.get_text().upper(), (code, page.number + 1, "no Run")
+        sides = ("FRONT", "REAR", "LEFT", "RIGHT")
+        for code, names in {"A2": sides + sides, "A6": ("SECTION A-A", "SECTION B-B")}.items():
+            assert len(titles[code]) >= len(names) and len(set(titles[code])) == len(titles[code]), titles[code]
+            assert all(name in title for name, title in zip(names, titles[code])), titles[code]
+        storeys = len({room["floor"] for room in drawn.values()})
+        assert [f"LEVEL {n}" in title for n, title in enumerate(titles["FLR-PLAN-PDF"][:storeys], 1)] == [True] * storeys
+        assert not any(f"LEVEL {storeys + 1}" in title for title in titles["FLR-PLAN-PDF"]), titles["FLR-PLAN-PDF"]
+        return f"{sum(map(len, titles.values()))} named sheets in {len(titles)} PDFs"
+
+    def every_pipe_mark_can_be_followed():
+        """One mark leads from the plan to the table, the workbook and the parts of BOQ-ARCH."""
+        from openpyxl import load_workbook
+
+        register = calculations["sanitary"]["route_measurements"]
+        rows, parts = register["rows"], register["accessories"]
+        book = load_workbook(io.BytesIO(files["BOQ-SAN"]), data_only=True)
+        listed = [row for row in book["รหัสแนวท่อ"].iter_rows(min_row=5, values_only=True) if type(row[0]) is int]
+        assert [(row[2], row[6], row[7]) for row in listed] == [
+            (row["segment_id"], row["diameter_mm"], row["length_m"]) for row in rows]
+        marks = {row[2]: row[1] for row in listed}
+        assert len(set(marks.values())) == len(rows)
+        assert sum(row[12] for row in listed) == sum(part["ref"] == "pipe_support" for part in parts)
+        assert sum(row[13] for row in listed) == sum(part["ref"] == "pipe_fitting" for part in parts)
+        detail = list(book["จุดอุปกรณ์ท่อ"].iter_rows(min_row=4, values_only=True))
+        assert {row[8]: row[7] for row in detail} == {
+            part["id"]: " · ".join(marks[key] for key in part["pipe_ids"]) for part in parts}
+        priced = load_workbook(io.BytesIO(files["BOQ-ARCH"]), data_only=True)["จุดติดตั้งอุปกรณ์ท่อ"]
+        assert sorted(row[0] for row in priced.iter_rows(min_row=2, values_only=True)) == sorted(row[8] for row in detail)
+        with _pdf(files["PIPE-LAYOUT"]) as plan:
+            pages = [page for page in plan if "PIPE LINE LIST" in page.get_text()]
+            assert len(pages) == metadata["PIPE-LAYOUT"]["line_sheet_count"] == 3 * len(geometry["floors"])
+            printed = [word[4] for page in pages for word in page.get_text("words")]
+            text = " ".join(" ".join(page.get_text().split()) for page in pages)
+        for row in listed:
+            # On the plan and in the table. A riser is also drawn on its upper floor and named in the note there.
+            assert printed.count(row[1]) == (4 if row[1].startswith("R") else 2), row[1]
+            assert f"{row[6]} {row[7]:.3f} {row[8]:.3f} {row[9]:.3f}" in text, row[1]
+        pipes = {pipe["id"]: pipe for pipe in register["site_works"]["pipes"]}
+        valves = {row[0]: row for row in book["รหัสแนวท่อ"].values if str(row[0]).startswith(("V-", "CV-"))}
+        assert valves.keys() == {"V-01", "V-02", "V-03", "V-04", "CV-01"} <= set(printed)
+        for mark, row in valves.items():
+            pipe = pipes[row[2]]
+            assert row[6] == pipe["diameter_mm"] and row[11] == f"{pipe['from']} ไป {pipe['to']}", mark
+            assert any(row[7:10] == pytest.approx(tuple(end)) for end in (pipe["points"][0], pipe["points"][-1])), mark
+        return f"{len(rows)} pipes, {len(parts)} parts, {len(valves)} valves"
+
+    if case.startswith(("hip", "muji")):
+        check("PIPE-LINES", every_pipe_mark_can_be_followed)
+        check("SHEET-TITLES", every_sheet_can_be_named_on_screen)
+        check("A-00-INDEX", index_counts_the_issued_sheets)
+        check("STRUCTURAL-BASIS", structural_documents_name_one_basis)
+
     def receptacle_tags():
         from collections import Counter
 

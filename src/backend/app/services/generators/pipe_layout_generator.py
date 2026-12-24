@@ -23,6 +23,8 @@ from reportlab.pdfgen import canvas as pdf_canvas
 from shapely.geometry import LineString, Polygon, box
 
 from app.services.cross_artifact_trace import build_sanitary_artifact_trace
+from app.services.generators.pipe_line_sheet import SHEETS as LINE_SHEETS
+from app.services.generators.pipe_line_sheet import draw_line_list, line_register, valve_rows
 from app.services.generators.pipe_quantities import floor_span, route_quantities, takeoff_floor
 from app.services.generators.base import (
     BaseGenerator,
@@ -161,16 +163,29 @@ class PipeLayoutGenerator(BaseGenerator):
                 is_prelim=is_prelim,
             )
             drawing_scales.append(scales)
+        lines = line_register(register, route_model)
+        valves = valve_rows(site_works)
+        line_sheets = [(floor, view) for floor in sorted({line["floor"] for line in lines}) for view in LINE_SHEETS
+                       if any(line["floor"] == floor and line["system"] in view[1] for line in lines)]
+        drawn_sheets = len(floor_views) + detail_sheets
+        for floor_number, view in line_sheets:
+            drawn_sheets += 1
+            c.showPage()
+            drawing_scales.append([draw_line_list(
+                self, c, input_data, route_model, register, lines, floor_number, view,
+                valves if floor_number == line_sheets[0][0] and "supply" in view[1] else [], header, is_prelim,
+                sheet_number=drawn_sheets)])
+        c.setPageSize(page_size)
         bathrooms = wet_room_views(input_data, route_model)
         for room_index, room_view in enumerate(bathrooms):
-            first = len(floor_views) + detail_sheets + 2 * room_index + 1
+            first = drawn_sheets + 2 * room_index + 1
             c.showPage()
             drawing_scales.append([draw_wet_room_plan(
                 self, c, w, h, input_data, room_view, header, is_prelim, sheet_number=first)])
             c.showPage()
             drawing_scales.append([draw_wet_room_elevations(
                 self, c, w, h, input_data, room_view, header, is_prelim, sheet_number=first + 1)])
-        drawn_sheets = len(floor_views) + detail_sheets + 2 * len(bathrooms)
+        drawn_sheets += 2 * len(bathrooms)
         connections = fixture_connections(input_data, route_model)
         connection_floors = sorted({fixture["floor_number"] for fixture in connections})
         for floor_number in connection_floors:
@@ -232,6 +247,7 @@ class PipeLayoutGenerator(BaseGenerator):
                 "sheet_count": drawn_sheets + (3 if site_works else 0),
                 "overview_sheet_count": len(floor_views),
                 "detail_sheet_count": detail_sheets,
+                **({"line_sheet_count": len(line_sheets)} if line_sheets else {}),
                 **({"bathroom_sheet_count": 2 * len(bathrooms), "bathroom_findings": {
                     room_view["name"]: room_view["findings"] for room_view in bathrooms if room_view["findings"]
                 }} if bathrooms else {}),

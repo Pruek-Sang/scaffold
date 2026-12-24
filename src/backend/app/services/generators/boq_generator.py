@@ -47,6 +47,8 @@ from app.services.generators.base import (
     required_generator_lineage,
 )
 from app.services.generators.electrical_route_sheet import electrical_route_book_sheet
+from app.services.generators.pipe_line_sheet import line_book_sheets, line_register, valve_rows
+from app.services.generators.sanitary_route_model import build_sanitary_route_model
 from app.services.generators.site_works_sheet import site_works_sheet
 from app.services.generators.thai_boq_forms import (
     add_thai_boq_forms, estimate_room_label, pending_class, pending_reason,
@@ -1229,6 +1231,9 @@ class BOQGenerator(BaseGenerator):
             _route_sheet(wb, register)
             _wall_review_sheet(wb, input_data, register)
             site_works = drafted_site_works(register)
+            if register.get("designed_terminal"):
+                if lines := line_register(register, build_sanitary_route_model(input_data)):
+                    line_book_sheets(wb, register, lines, valve_rows(site_works))
             if site_works:
                 site_works_sheet(wb, site_works)
         if self._doc_code == "BOQ-ELEC":

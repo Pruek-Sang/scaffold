@@ -15,6 +15,7 @@ from app.services.generators.base import (
     GeneratorInput,
     GeneratorResult,
 )
+from app.services.generators.cover_sheet_content import DISCIPLINES, DOCUMENTS
 from app.services.generators.pdf_archival import finalize_archival_pdf
 from app.services.generators.pdf_design_system import (
     INK_PRIMARY,
@@ -32,6 +33,7 @@ from app.services.generators.pdf_design_system import (
     make_report_page_decorator,
     short_audit_ref,
 )
+from app.services.generators.structural_basis_register import PENDING_HEADERS, pending_rows
 
 logger = logging.getLogger("scaffold.generators.validation_report")
 
@@ -55,6 +57,41 @@ _DISC_TH = {
     "SANITARY": "สุขาภิบาล (Sanitary)",
     "GENERAL": "ทั่วไป (General)",
     "RCD_COMPLIANCE": "ความปลอดภัยไฟฟ้า (RCD)",
+}
+
+
+_DOCUMENT_SCOPE = {
+    "A-00": "ปก สารบัญ สัญลักษณ์ และภาพสี่มุม",
+    "A-11": "ขนาดบาน การยึด และรายละเอียดบันได",
+    "A-12": "ภาพตัดจากแบบจำลองรอบนี้",
+    "A-24": "ระยะเสาเอ็นและทับหลังรอบช่องเปิด",
+    "A3": "ชนิด ขนาด และจำนวนประตู",
+    "A4": "ชนิด ขนาด และจำนวนหน้าต่าง",
+    "BOQ-ARCH": "ปริมาณและราคาสถาปัตยกรรม",
+    "BOQ-DW": "ปริมาณและราคาประตูหน้าต่าง",
+    "BOQ-CONC": "ปริมาณคอนกรีต เหล็ก และแบบหล่อ",
+    "BOQ-ELEC": "ปริมาณและราคาไฟฟ้า",
+    "BOQ-SAN": "ปริมาณและราคาสุขาภิบาล",
+    "STR-CALC": "วัสดุ น้ำหนัก ฐานราก และแปหลังคา",
+    "BIM-MODEL": "ชิ้นส่วนสามมิติและรหัสอ้างอิง",
+    "AUTOLISP": "คำสั่งเขียนแบบจาก DXF ชุดเดียวกัน",
+    "OWNER-SUMMARY": "สรุปโครงการ และงบประมาณ",
+    "FLR-PLAN-PDF": "ขนาดพื้นที่ห้อง มาตราส่วน และกริดเสา",
+    "FLR-PLAN-DXF": "เลเยอร์มาตรฐานและพิกัด WCS",
+    "A2": "ระดับพื้น FFL และความสูงหลังคา",
+    "A6": "หน้าตัดผนัง พื้น บันได และหลังคา",
+    "A7": "ความชัน พื้นที่ผืนหลังคา และชายคา",
+    "SLD": "เมนเบรกเกอร์ และโครงสร้างวงจรไฟฟ้า",
+    "LOAD-SCHEDULE": "วงจร เบรกเกอร์ ขนาดสาย และโหลด",
+    "E3": "ตำแหน่งโคมไฟและสวิตช์แยกห้อง",
+    "E4": "จุดปลั๊กไฟและวงจรกันดูด RCD",
+    "PIPE-LAYOUT": "ขนาดท่อ ท่อแนวดิ่ง และความลาดเอียง",
+    "FIXTURE-SCHEDULE": "รายการสุขภัณฑ์และหน่วย WSFU/DFU",
+    "PUMP-CALC": "ความต้องการใช้น้ำ ถังสำรอง และปั๊ม",
+    "C3": "ชุดแรงกฎกระทรวง พ.ศ. 2566 (S1-U6)",
+    "C4": "ขนาดฐานราก แรงดิน และเหล็กเสริม",
+    "REBAR-SCHEDULE": "รหัสชิ้นส่วนและน้ำหนักเหล็กเสริม",
+    "X3": "ขอบเขตที่ดิน ระยะร่น และทิศหน้าบ้าน",
 }
 
 
@@ -182,7 +219,7 @@ class ValidationReportGenerator(BaseGenerator):
             build_kpi_card_row(
                 [
                     ("รายการตรวจทั้งหมด", f"{len(rule_outcomes)} ข้อ", "ครอบคลุมทุกงานระบบ"),
-                    ("ผ่านเกณฑ์ (PASS)", f"{pass_count} ข้อ", "สอดคล้องข้อกำหนด"),
+                    ("ผ่านเกณฑ์ (PASS)", f"{pass_count} ข้อ", "มีผลคำนวณครบ"),
                     ("คำเตือน / รอข้อมูล", f"{warn_count + info_count} ข้อ", f"Warn {warn_count} · Info {info_count}"),
                     ("ไม่ผ่าน (FAIL)", f"{fail_count} ข้อ", "ต้องแก้ไขก่อนก่อสร้าง" if fail_count else "ไม่พบข้อผิดพลาดวิกฤต"),
                 ]
@@ -277,37 +314,42 @@ class ValidationReportGenerator(BaseGenerator):
         story.append(Spacer(1, 5 * mm))
 
         # ── 3. Document Coverage Cross-Check ─────────────────────────────
-        story.append(Paragraph("3. ความเชื่อมโยงชุดเอกสารทั้งหมด (Document Coverage Cross-Check)", styles["h1"]))
+        story.append(Paragraph("3. ทะเบียนเอกสารทั้งชุด (Document Register)", styles["h1"]))
         doc_coverage_rows: list[list[str]] = [
-            ["OWNER-SUMMARY", "รายงานสรุปเจ้าของบ้าน (Project Summary)", "TRACE-BOUND", "สรุปโครงการ และงบประมาณตรงทุกหมวด"],
-            ["FLR-PLAN-PDF", "แบบแปลนพื้น (Floor Plan PDF)", "TRACE-BOUND", "ขนาดพื้นที่ห้อง มาตราส่วน และกริดเสา"],
-            ["FLR-PLAN-DXF", "ไฟล์แบบ CAD (Floor Plan DXF)", "TRACE-BOUND", "เลเยอร์มาตรฐานและพิกัด WCS ตรงกัน"],
-            ["A2", "แบบรูปด้าน 4 ด้าน (Elevations)", "TRACE-BOUND", "ระดับพื้น FFL และความสูงหลังคา"],
-            ["A6", "แบบรูปตัดอาคาร (Building Sections)", "TRACE-BOUND", "หน้าตัดผนัง พื้น บันได และหลังคา"],
-            ["A7", "แบบแปลนหลังคา (Roof Plan)", "TRACE-BOUND", "ความชัน พื้นที่ผืนหลังคา และชายคา"],
-            ["SLD", "แผนผังไฟฟ้าเส้นเดี่ยว (Single Line Diagram)", "TRACE-BOUND", "เมนเบรกเกอร์ และโครงสร้างวงจรไฟฟ้า"],
-            ["LOAD-SCHEDULE", "ตารางโหลดไฟฟ้า (Load Schedule)", "TRACE-BOUND", "วงจร เบรกเกอร์ ขนาดสาย และโหลด"],
-            ["E3", "แปลนไฟฟ้าแสงสว่าง (Lighting RCP)", "TRACE-BOUND", "ตำแหน่งโคมไฟและสวิตช์แยกห้อง"],
-            ["E4", "แปลนเต้ารับ (Receptacle Plan)", "TRACE-BOUND", "จุดปลั๊กไฟและวงจรกันดูด RCD"],
-            ["PIPE-LAYOUT", "แปลนท่อประปา-สุขาภิบาล (Pipe Layout)", "TRACE-BOUND", "ขนาดท่อ ท่อแนวดิ่ง และความลาดเอียง"],
-            ["FIXTURE-SCHEDULE", "ตารางสุขภัณฑ์ (Fixture Schedule)", "TRACE-BOUND", "รายการสุขภัณฑ์และหน่วย WSFU/DFU"],
-            ["PUMP-CALC", "คำนวณปั๊มและถังน้ำ (Pump & Tank Calc)", "TRACE-BOUND", "ความต้องการใช้น้ำ ถังสำรอง และปั๊ม"],
-            ["C3", "ชุดแรงออกแบบ (Load Combinations)", "TRACE-BOUND", "ชุดแรงกฎกระทรวง พ.ศ. 2566 (S1-U6)"],
-            ["C4", "แปลนฐานราก (Foundation Plan)", "TRACE-BOUND", "ขนาดฐานราก แรงดิน และเหล็กเสริม"],
-            ["REBAR-SCHEDULE", "ตารางเหล็กเสริม (Rebar Schedule)", "TRACE-BOUND", "รหัสชิ้นส่วนและน้ำหนักเหล็กเสริม"],
-            ["X3", "ผังบริเวณ (Site Plan)", "TRACE-BOUND", "ขอบเขตที่ดิน ระยะร่น และทิศหน้าบ้าน"],
-            ["X2", "รายงานการตรวจสอบ (Validation Report)", "SELF", "เอกสารฉบับนี้"],
+            [code, title, DISCIPLINES[letter], "เอกสารฉบับนี้" if code == "X2" else _DOCUMENT_SCOPE.get(code, "-")]
+            for code, (letter, title) in DOCUMENTS.items()
         ]
         story.append(
             build_fullwidth_table(
-                ["รหัส (Code)", "เอกสาร (Document)", "สถานะ (Trace)", "ขอบเขตการตรวจสอบ (Cross-check)"],
+                ["รหัส (Code)", "เอกสาร (Document)", "หมวด (Discipline)", "ข้อมูลหลักในแผ่น (Content)"],
                 doc_coverage_rows,
                 col_ratios=[20, 32, 16, 32],
-                alignments=["LEFT", "LEFT", "CENTER", "LEFT"],
+                alignments=["LEFT", "LEFT", "LEFT", "LEFT"],
                 styles=styles,
             )
         )
         story.append(Spacer(1, 5 * mm))
+
+        story.append(Paragraph(
+            "ทุกแผ่นอ่านจาก Run เดียวกัน ใบนี้ไม่ได้เปรียบเทียบตัวเลขข้ามไฟล์ "
+            "และผ่านเกณฑ์หมายถึงมีผลคำนวณครบ ไม่ใช่การรับรองของวิศวกร",
+            styles["muted"],
+        ))
+        story.append(Spacer(1, 4 * mm))
+        civil_v2 = civil_data.get("civil_v2") if isinstance(civil_data, dict) else None
+        if isinstance(civil_v2, dict) and civil_v2.get("profile") and civil_v2.get("framing"):
+            register = arch_data.get("roof_parameter_register") if isinstance(arch_data, dict) else None
+            story.append(Paragraph("3.1 งานโครงสร้างที่ยังต้องยืนยัน (Open Structural Items)", styles["h1"]))
+            story.append(
+                build_fullwidth_table(
+                    PENDING_HEADERS,
+                    pending_rows(civil_v2, register),
+                    col_ratios=[26, 42, 32],
+                    alignments=["LEFT", "LEFT", "LEFT"],
+                    styles=styles,
+                )
+            )
+            story.append(Spacer(1, 5 * mm))
 
         # ── 4. Design Standards Cited ────────────────────────────────────
         story.append(Paragraph("4. มาตรฐานและกฎหมายอ้างอิง (Design Standards Cited)", styles["h1"]))
@@ -315,7 +357,7 @@ class ValidationReportGenerator(BaseGenerator):
             ["กฎกระทรวง 2566", "กฎกระทรวงกำหนดการรับน้ำหนักและความต้านทานของอาคาร", "โครงสร้าง (Civil)"],
             ["มยผ. 1301/1302-61", "มาตรฐานการออกแบบอาคาร ต้านทานการสั่นสะเทือนของแผ่นดินไหว", "โครงสร้าง (Civil)"],
             ["ACI 318-19 / วสท.", "มาตรฐานการออกแบบโครงสร้างคอนกรีตเสริมเหล็ก", "โครงสร้าง (Civil)"],
-            ["TIS 1301-2562 / มอก.24", "มาตรฐานเหล็กเส้นเสริมคอนกรีตและวิศวกรรมโยธา", "โครงสร้าง (Civil)"],
+            ["TIS 24-2559 / TIS 20-2559", "มอก. เหล็กข้ออ้อย และ มอก. เหล็กเส้นกลม สำหรับเสริมคอนกรีต", "โครงสร้าง (Civil)"],
             ["วสท. 2001-56 / IEC 60898", "มาตรฐานการติดตั้งทางไฟฟ้าสำหรับประเทศไทยและเบรกเกอร์", "ไฟฟ้า (Electrical)"],
             ["วสท. สุขาภิบาล", "มาตรฐานการติดตั้งระบบประปาและระบายน้ำภายในอาคาร", "สุขาภิบาล (Sanitary)"],
             ["ISO 216 (A3/A4)", "มาตรฐานขนาดกระดาษแบบก่อสร้าง A3 และรายงาน A4", "ทั่วไป (General)"],

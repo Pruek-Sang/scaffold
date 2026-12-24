@@ -76,6 +76,7 @@ from app.services.generators import (
 from app.services.generators.drawing_conventions import safe_float
 from app.services.generators.bim_model_generator import BIMModelGenerator
 from app.services.generators.base import source_feature_flag
+from app.services.generators.cover_sheet_content import issued_sheets
 from app.services.generators.artifact_render import artifact_render_scope, design_run_source_time
 from app.services.design_runs import get_calc_results_for_run
 from app.services.document_quality_contracts import (
@@ -1981,6 +1982,7 @@ def _render_export(
     metadata = {
         "document_code": doc_code,
         "document_name": result.document_name,
+        "issued_sheets": issued_sheets(content, result.file_format),
         **result.metadata,
         **_phase27_quality_metadata(
             generator_input=document,
@@ -2327,6 +2329,9 @@ class ExportService:
                     break
             if doc_code == "A-00":
                 source.drawing_index_files = tuple(issued_index_files) + (("A-00", "A-00.pdf"),)
+                source.drawing_index_sheets = {
+                    row["document_code"]: row["metadata"].get("issued_sheets") for row in export_summaries
+                }
             export_id = uuid.uuid4()
             started = loop.time()
             try:
@@ -2395,7 +2400,12 @@ class ExportService:
     ) -> bytes:
         """Issue the drawing index for these package members using the frozen Run."""
         source = _build_generator_input(*await self._load_generation_data(db, run_id))
+        from app.services.package_bundles import _load_export_index
+
         source.drawing_index_files = files
+        source.drawing_index_sheets = {
+            code: row.sheets for code, row in (await _load_export_index(db, run_id)).items()
+        }
         _, content, _ = await asyncio.get_running_loop().run_in_executor(
             _RENDER_EXECUTOR, _render_export, source, "A-00", export_id,
         )
@@ -2456,6 +2466,7 @@ class ExportService:
                 (code, row.file_path.rsplit("/", 1)[-1]) for code, row in sorted(issued.items())
                 if code != "A-00"
             ) + (("A-00", "A-00.pdf"),)
+            generator_input.drawing_index_sheets = {code: row.sheets for code, row in issued.items()}
 
         export_id = uuid.uuid4()
         gen_result, content_bytes, metadata = await asyncio.get_running_loop().run_in_executor(
