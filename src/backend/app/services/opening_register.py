@@ -1,4 +1,5 @@
 """One type mark per opening specification, independent of instance IDs."""
+import math
 from collections.abc import Mapping, Sequence
 from typing import Any, NamedTuple
 
@@ -73,6 +74,29 @@ def opening_numbers(places: Mapping[str, tuple[str, int, float, float]]) -> dict
         counts[group] = counts.get(group, 0) + 1
         result[key] = f"{group[0]}{floor}{counts[group]:02d}"
     return result
+
+
+def numbers_on_walls(geometry: Mapping[str, Any]) -> dict[str, str]:
+    """``opening_numbers`` of the frozen geometry of a Run: openings with a host wall and a place on it."""
+    def mm(value: Any) -> float:
+        return round(float(value or 0) * 1000, 3)
+
+    walls = {str(wall.get("id")): wall for wall in geometry.get("walls") or []}
+    levels = {str(floor["id"]): int(floor["floor_number"]) for floor in geometry["floors"]}
+    places = {}
+    for opening in geometry.get("openings") or []:
+        wall = walls.get(str(opening.get("wall_segment_id")))
+        if (wall is None or str(wall.get("floor_id")) not in levels
+                or any(opening.get(key) is None for key in ("position_along_wall_m", "width_m"))):
+            continue
+        ax, ay, bx, by = (mm(wall.get(key)) for key in ("start_x_m", "start_y_m", "end_x_m", "end_y_m"))
+        length = math.dist((ax, ay), (bx, by))
+        if length <= 0:
+            continue
+        middle = (mm(opening["position_along_wall_m"]) + mm(opening["width_m"]) / 2) / length
+        places[str(opening["id"])] = (str(opening.get("opening_type") or ""), levels[str(wall["floor_id"])],
+                                      ax + (bx - ax) * middle, ay + (by - ay) * middle)
+    return opening_numbers(places)
 
 
 def door_hand(side: str, direction: str) -> str:

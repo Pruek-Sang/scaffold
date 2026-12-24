@@ -3,6 +3,7 @@ import io
 import math
 from copy import deepcopy
 from itertools import pairwise
+from uuid import UUID
 
 import fitz
 import openpyxl
@@ -11,6 +12,8 @@ from reportlab.lib.pagesizes import A3
 from reportlab.pdfgen import canvas
 
 from app.services.calculators.pipe_accessories import takeoff
+from app.services.generators import mep_dxf_mapper
+from app.services.generators.base import DXFCompositionInput
 from app.services.generators.pipe_layout_generator import PipeLayoutGenerator
 from app.services.generators.pipe_line_sheet import (
     SHEETS,
@@ -75,10 +78,18 @@ def test_every_pipe_and_part_is_listed_once(house, monkeypatch):
 
 
 def test_a_riser_keeps_its_two_storey_mark(monkeypatch):
-    _, model = _source("hip-left", monkeypatch)
+    data, model = _source("hip-left", monkeypatch)
     marks = route_marks(model)
     assert {key: marks[key] for key in marks if "RISER" in key} == {
         "SOIL-RISER-F01-F02": "R01-02-DR-01", "SUPPLY-RISER-F01-F02": "R01-02-CW-01", "VENT-RISER-F01-F02": "R01-02-VT-01"}
+    # P-201 and its schedule print the marks of PIPE-LAYOUT and BOQ-SAN.
+    monkeypatch.setattr(mep_dxf_mapper, "build_sanitary_route_model", lambda _: model)
+    data.house_ledger = {}
+    data.dxf_composition = DXFCompositionInput(
+        building_id=UUID(int=1), profile="test", floor_count=2, stair_shaft=None, riser_zones=[],
+        source_status="user_provided")
+    drawn = mep_dxf_mapper.synchronize_dxf_composition_with_mep(data).routes
+    assert {route.source_route_id: route.source_ref["display_id"] for route in drawn} == marks
 
 
 def test_older_or_changed_registers_are_not_listed(monkeypatch):

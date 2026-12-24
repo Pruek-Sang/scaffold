@@ -441,7 +441,7 @@ def _write_sanitary(
         measure = "PlanLength" if pipe["basis"] == "plan_projection_only" else "CentrelineLength"
         emit(pipe, "IFCPIPESEGMENT", "NOTDEFINED", f"{evidence}. No physical envelope or clearance approval.",
              rep, {"System": pipe["system"], "Material": pipe["material"], "SourceSlopeLabel": pipe["slope"],
-                   "FixtureId": pipe["fixture_id"], "PersistedId": pipe["source_id"],
+                   "FixtureId": pipe["fixture_id"], "PersistedId": pipe["source_id"], "PrintedMark": pipe.get("mark"),
                    "LengthBasis": pipe["basis"], "MissingZCount": pipe["missing_z"], "GeometryEvidence": evidence},
              {"NominalDiameter": pipe["dn_mm"] / 1000, measure: pipe["length_m"]})
 
@@ -764,6 +764,7 @@ def render_ifc4_step(scene: dict[str, Any], *, source_time: datetime | None = No
 
         fill_pl = b.placement((0.0, 0.0, 0.0), rel_to=op_pl)
         frame_m = float(op.get("frame_face_m", 0.045 if kind == "window" else 0.05))
+        number = _step_str(op["number"]) if op.get("number") else "$"
         if kind == "window":
             panels = int(op.get("panel_count", 2))
             subtype = str(op.get("opening_subtype") or "")
@@ -776,7 +777,7 @@ def render_ifc4_step(scene: dict[str, Any], *, source_time: datetime | None = No
             part_enum = _window_partition_enum(panels)
             el_ent = b.add(
                 f"IFCWINDOW('{b.guid('win:' + op['id'])}',#{owner},{_step_str(op['code'])},"
-                f"$,{_step_str(subtype) if subtype else '$'},#{fill_pl},#{fill_shape},$,{float(op['height_m']):.4f},{float(op['width_m']):.4f},.WINDOW.,.{part_enum}.,$)"
+                f"$,{_step_str(subtype) if subtype else '$'},#{fill_pl},#{fill_shape},{number},{float(op['height_m']):.4f},{float(op['width_m']):.4f},.WINDOW.,.{part_enum}.,$)"
             )
         else:
             fill_shape = b.door_shape(
@@ -789,7 +790,7 @@ def render_ifc4_step(scene: dict[str, Any], *, source_time: datetime | None = No
             op_enum = _door_operation_enum(str(op.get("opening_subtype") or ""), str(op.get("swing_side") or ""))
             el_ent = b.add(
                 f"IFCDOOR('{b.guid('door:' + op['id'])}',#{owner},{_step_str(op['code'])},"
-                f"$,$,#{fill_pl},#{fill_shape},$,{float(op['height_m']):.4f},{float(op['width_m']):.4f},.DOOR.,.{op_enum}.,$)"
+                f"$,$,#{fill_pl},#{fill_shape},{number},{float(op['height_m']):.4f},{float(op['width_m']):.4f},.DOOR.,.{op_enum}.,$)"
             )
         b.add(f"IFCRELFILLSELEMENT('{b.guid('relfill:' + op['id'])}',#{owner},$,$,#{void_ent},#{el_ent})")
         storey_elements[sid].append(el_ent)

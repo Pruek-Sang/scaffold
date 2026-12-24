@@ -8,6 +8,7 @@ import pytest
 
 from app.services import house_traits
 from app.services.archetype_catalog import load_reference_catalog_v2
+from app.services.calculators.public_price_reference import bundled_snapshot, public_rates
 
 APP = Path(house_traits.__file__).resolve().parents[1]
 # Places that still name a house. Layout templates, saved versions and appearance belong here. Lower a number
@@ -44,3 +45,6 @@ def test_rules_do_not_gain_house_names() -> None:
              if (count := len(ids.findall(path.read_text(encoding="utf-8"))))}
     grown = {name: count for name, count in found.items() if count > NAMED.get(name, 0)}
     assert not grown, f"Ask house_traits instead of naming a house: {grown}"
+    named = [row for row in public_rates(bundled_snapshot()).values()
+             if re.search(r"HIP|MUJI|\bC-\d", f"{row['name']} {row['note']}")]
+    assert not named, "A price row is read by every house"

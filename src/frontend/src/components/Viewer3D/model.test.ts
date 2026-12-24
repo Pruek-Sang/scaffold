@@ -3,6 +3,7 @@ import * as THREE from "three";
 import { exteriorBounds, houseCamera, views, type View } from "./camera";
 import {
   describeFixture,
+  describePart,
   describePipe,
   validateScene,
   filterSectionHits,
@@ -175,7 +176,27 @@ describe("3D coordination", () => {
     const text = describePipe(s, pipe);
     for (const part of [pipe.id, "PVC", "1.500 ม.", "ลาด 1:50"])
       expect(text).toContain(part);
+    expect(describePipe(s, { ...pipe, mark: "R01-02-DR-01" })).toContain(
+      `R01-02-DR-01 (${pipe.id})`,
+    );
     disposeModel(root);
+  });
+  it("names a picked part as the drawings and the quantity books do", () => {
+    const s = {
+      part_marks: {
+        a: { mark: "D203", type: "D02" },
+        b: { mark: "C-A1" },
+      },
+    } as unknown as Scene;
+    expect(describePart(s, { id: "a", category: "door" })).toBe(
+      "ประตู D203 · แบบ D02 · ดูใน A-11, A-24, BOQ-DW",
+    );
+    expect(describePart(s, { id: "b", category: "column" })).toContain(
+      "เสา C-A1",
+    );
+    expect(describePart(s, { id: "b", category: "wall" })).toBeNull();
+    expect(describePart(s, { id: "c", category: "door" })).toBeNull();
+    expect(describePart({} as Scene, { id: "a" })).toBeNull();
   });
   it("frames all eight corners for either parking side and both viewport orientations", () => {
     const box = new THREE.Box3(

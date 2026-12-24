@@ -1045,10 +1045,13 @@ async def _materialize_mep_results(
             sanitary["route_measurements"]["designed_terminal"] = {
                 "node_id": tank.node_id, "x_m": tank.x_m, "y_m": tank.y_m,
             }
+            from app.services.generators.pipe_line_sheet import route_marks
             from app.services.sanitary_route_design import declared_ports
             from app.services.sanitary_site_works import feed_head
 
             sanitary["route_measurements"]["fixture_ports"] = declared_ports(route_model, scene)
+            # The marks of PIPE-LAYOUT and BOQ-SAN, for the 3D model and the IFC
+            sanitary["route_measurements"]["printed_marks"] = route_marks(route_model)
 
             works = _site_works(generator_input, route_model, scene)
             sanitary["route_measurements"]["site_works"] = {

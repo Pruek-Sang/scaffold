@@ -310,6 +310,7 @@ def _canonicalize_walls_and_openings(
                     or op.get("code")
                     or ("W1" if kind == "window" else ("OP1" if kind == "opening" else "D1"))
                 ),
+                "number": op.get("opening_number"),
                 "raw_cx": cx,
                 "raw_cy": cy,
                 "raw_dir": raw_dir,
@@ -523,6 +524,8 @@ def _canonicalize_walls_and_openings(
                 "swing_side": swing_side,
                 "swing_direction": swing_direction,
                 "code": po["code"],
+                # The number printed on A-11, A-24, the elevations and the schedules, such as D203
+                **({"number": po["number"]} if po["number"] else {}),
                 "center_m": [cx, cy],
                 "position_along_wall_m": pos_edge,
                 "offset_along_wall_m": round(pos_edge + width_m / 2.0, 4),
@@ -1292,13 +1295,20 @@ def compile_bim_3d_scene(
     ]
 
     # ── 3 & 4. Canonical Non-Overlapping Walls + Correctly Placed Openings ─
-    from app.services.opening_register import classify_openings, opening_marks, opening_schedule_type
+    from app.services.opening_register import (
+        classify_openings,
+        numbers_on_walls,
+        opening_marks,
+        opening_schedule_type,
+    )
     sources = classify_openings(arch.get("openings") or [], arch.get("rooms") or [])
     keys = [opening_schedule_type(op) for op in sources]
     marks = opening_marks([key for key in keys if key])
+    numbers = numbers_on_walls(arch)
     for op, key in zip(sources, keys, strict=True):
         if key:
             op["opening_code"] = marks[key]
+        op["opening_number"] = numbers.get(str(op.get("id")))
     walls, openings = _canonicalize_walls_and_openings(
         raw_walls=list(arch.get("walls") or []),
         raw_openings=sources,

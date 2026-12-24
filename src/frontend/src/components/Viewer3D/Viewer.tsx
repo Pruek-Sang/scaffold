@@ -34,6 +34,7 @@ import {
 } from "./catalog";
 import {
   describeFixture,
+  describePart,
   describePipe,
   filterSectionHits,
   type Scene,
@@ -559,7 +560,8 @@ export default function Viewer({
       : undefined;
   const focusRoute = selectedRoute?.id ?? selectedNode?.id ?? selectedPipe?.id;
   const selectedFloor = s.storeys.find((f) => f.id === selected?.floor_id);
-  const selectedFixture = describeFixture(s, selected?.id);
+  const selectedFixture =
+    describeFixture(s, selected?.id) ?? describePart(s, selected);
   const [hot, setHot] = useState("");
   const [reset, setReset] = useState(0);
   const [progress, setProgress] = useState("");
@@ -995,14 +997,15 @@ export default function Viewer({
                 <option value="">ดูท่อในบ้านทุกแนว</option>
                 {housePipes.map((r) => (
                   <option key={r.id} value={r.id}>
-                    {r.id} · DN {r.dn_mm}
+                    {r.mark ?? r.id} · DN {r.dn_mm}
                   </option>
                 ))}
               </select>
               {selectedPipe && (
                 <div data-testid="pipe-source">
-                  ค้นรหัส {selectedPipe.id} ในแผ่น “รหัสแนวท่อ” ของ BOQ-SAN
-                  เพื่อดูรหัสที่พิมพ์ใน PIPE-LAYOUT
+                  {selectedPipe.mark
+                    ? `รหัส ${selectedPipe.mark} ตรงกับ PIPE-LAYOUT และแผ่น “รหัสแนวท่อ” ของ BOQ-SAN`
+                    : `ค้นรหัส ${selectedPipe.id} ในแผ่น “รหัสแนวท่อ” ของ BOQ-SAN เพื่อดูรหัสที่พิมพ์ใน PIPE-LAYOUT`}
                 </div>
               )}
             </div>

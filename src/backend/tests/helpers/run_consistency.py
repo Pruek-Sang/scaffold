@@ -2682,6 +2682,54 @@ async def check_run_outputs(client, headers, config, session, project, run, case
     if case.startswith(("hip", "muji")):
         check("OPENING-NUMBERS", opening_numbers_match)
 
+    def one_code_for_each_part():
+        """The code of a part is the same in the 3D model, the IFC, the drawings, the schedules and the books."""
+        from openpyxl import load_workbook
+
+        def text(code):
+            if files[code][:4] == b"%PDF":
+                with _pdf(files[code]) as doc:
+                    return " ".join(page.get_text() for page in doc)
+            book = load_workbook(io.BytesIO(files[code]), read_only=True)
+            return " ".join(str(v) for sheet in book for row in sheet.iter_rows(values_only=True)
+                            for v in row if v is not None)
+
+        printed = {code: text(code) for code in (
+            "STR-CALC", "C4", "REBAR-SCHEDULE", "BOQ-CONC", "FIXTURE-SCHEDULE", "PIPE-LAYOUT", "BOQ-SAN", "E3", "E4",
+            "BOQ-ELEC")}
+        ifc = files["BIM-MODEL"].decode("utf8")
+        numbers = {o["id"]: o["number"] for p in metadata["A-11"]["opening_plans"] if p["kind"] == "plan"
+                   for o in p["openings"]}
+        assert {o["id"]: o.get("number") for o in scene["openings"]} == numbers
+        tags = Counter(re.findall(r"=(?:IFCDOOR|IFCWINDOW)\(.*?,#\d+,#\d+,'([^']*)',\d", ifc))
+        assert tags == Counter(numbers[key] for key, o in openings.items() if o["opening_type"] in {"door", "window"})
+        marks = calculations["sanitary"]["route_measurements"]["printed_marks"]
+        listed = {row[2]: row[1] for row in load_workbook(io.BytesIO(files["BOQ-SAN"]))["รหัสแนวท่อ"].iter_rows(
+            values_only=True) if isinstance(row[0], int)}
+        assert listed == marks == {pipe["id"]: pipe["mark"] for pipe in viewer["layers"]["xyz"]}
+        assert Counter(re.findall(r"'PrintedMark',\$,IFCTEXT\('([^']*)'\)", ifc)) == Counter(marks.values())
+        families = {
+            "column": ([c["label"] for c in scene["columns"]], ("STR-CALC", "C4", "REBAR-SCHEDULE", "BOQ-CONC")),
+            "footing": ([f["code"] for f in scene["foundations"]], ("STR-CALC", "C4", "REBAR-SCHEDULE", "BOQ-CONC")),
+            "beam": ([b["code"] for b in scene["beams"]], ("STR-CALC", "C4", "REBAR-SCHEDULE")),
+            "pipe": (list(marks.values()), ("PIPE-LAYOUT", "BOQ-SAN")),
+            "fixture": ([f["tag"] for f in viewer["layers"]["fixtures"]], ("FIXTURE-SCHEDULE", "PIPE-LAYOUT", "BOQ-SAN")),
+        }
+        broken = {}
+        for family, (codes, documents) in families.items():
+            assert codes and len(set(codes)) == len(codes), family
+            for code in documents:
+                lost = [c for c in codes if not re.search(rf"(?<![\w-]){re.escape(c)}(?![\w-])", printed[code])]
+                if lost:
+                    broken[f"{family} in {code}"] = lost
+        assert not broken, broken
+        shown = {key: row["mark"] for key, row in viewer["part_marks"].items()}
+        assert {**numbers, **{c["id"]: c["label"] for c in scene["columns"]}}.items() <= shown.items()
+        return ", ".join(f"{len(codes)} {family}s" for family, (codes, _) in families.items())
+
+    if case.startswith(("hip", "muji")):
+        check("ID-CHAIN", one_code_for_each_part)
+
     if issued is None:
         session.expire_all()
         issued = await _load_export_map(session, UUID(run_id), codes={"SLD", "LOAD-SCHEDULE", "PIPE-LAYOUT"})

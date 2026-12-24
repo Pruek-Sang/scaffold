@@ -40,6 +40,8 @@ export interface HousePipe extends Route {
   material?: string | null;
   slope?: string | null;
   fixture_id?: string | null;
+  /** The mark printed on PIPE-LAYOUT. Older runs have none. */
+  mark?: string;
 }
 export interface CoordinationRoute {
   id: string;
@@ -79,6 +81,8 @@ export interface Scene {
   lineage: { design_run_id: string; spec_id: string };
   surfaces: Record<string, number[]>;
   element_ranges?: Record<string, ElementRange[]>;
+  /** Codes printed in the drawings and quantity books, by part ID. */
+  part_marks?: Record<string, { mark: string; type?: string }>;
   storeys: { id: string; floor_number: number; elevation_m: number }[];
   walls: {
     id: string;
@@ -302,6 +306,30 @@ export function describeFixture(s: Scene, id: string | undefined) {
     .filter(Boolean)
     .join(" · ");
 }
+const partSheets: Record<string, [string, string]> = {
+  door: ["ประตู", "A-11, A-24, BOQ-DW"],
+  window: ["หน้าต่าง", "A-11, A-24, BOQ-DW"],
+  opening: ["ช่องเปิด", "A-11, A-24"],
+  column: ["เสา", "C4, STR-CALC, BOQ-CONC"],
+  foundation: ["ฐานราก", "C4, STR-CALC, BOQ-CONC"],
+};
+/** Name a picked part with its printed code and the documents that list it. */
+export function describePart(
+  s: Scene,
+  part: { id: string; category?: string } | null,
+) {
+  const code = part && s.part_marks?.[part.id];
+  const known = part && partSheets[part.category ?? ""];
+  if (!code || !known) return null;
+  const [name, sheets] = known;
+  return [
+    name + " " + code.mark,
+    code.type && "แบบ " + code.type,
+    "ดูใน " + sheets,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
 const pipeSystems: Record<string, string> = {
   supply: "น้ำดี",
   drain: "น้ำทิ้ง",
@@ -312,7 +340,7 @@ const pipeSystems: Record<string, string> = {
 export function describePipe(s: Scene, pipe: HousePipe) {
   const fixture = s.layers.fixtures.find((f) => f.id === pipe.fixture_id);
   return [
-    pipe.id,
+    pipe.mark ? pipe.mark + " (" + pipe.id + ")" : pipe.id,
     pipeSystems[pipe.system] ?? pipe.system,
     "DN " + pipe.dn_mm + " มม.",
     pipe.material,

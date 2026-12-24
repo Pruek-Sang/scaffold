@@ -85,6 +85,18 @@ async def _build_scene_for_run(db: AsyncSession, run: DesignRun) -> tuple[dict[s
     return scene, project_code
 
 
+def _part_marks(scene: dict[str, Any]) -> dict[str, dict[str, str]]:
+    """Codes that the drawings, schedules and quantity books print for the parts that can be picked in 3D."""
+    marks = {str(row["id"]): {"mark": str(row[key])}
+             for name, key in (("columns", "label"), ("pedestals", "label"), ("foundations", "code"))
+             for row in scene.get(name) or [] if row.get("id") and row.get(key)}
+    for row in scene.get("openings") or []:
+        if row.get("number"):
+            typed = str(row["opening_type"]) in {"door", "window"}
+            marks[str(row["id"])] = {"mark": str(row["number"]), **({"type": str(row["code"])} if typed else {})}
+    return marks
+
+
 def _viewer_response(scene: dict[str, Any], project_id: UUID) -> JSONResponse:
     """Reuse A-12's clipped openings and roof faces, without serializing the input snapshot."""
     # Fascia and gables share colours with window frames and exterior walls.
@@ -141,6 +153,7 @@ def _viewer_response(scene: dict[str, Any], project_id: UUID) -> JSONResponse:
             **{key: scene[key] for key in ("pipe_axis_study", "pipe_route_review") if key in scene},
             "surfaces": surfaces,
             "element_ranges": element_ranges,
+            "part_marks": _part_marks(scene),
             "layers": coordination_layers(scene),
         },
         headers={"Cache-Control": "private, no-store"},
