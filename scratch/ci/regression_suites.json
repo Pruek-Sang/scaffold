@@ -1,6 +1,7 @@
 {
   "fast": [
     "src/backend/tests/unit/test_archetype_catalog.py",
+    "src/backend/tests/unit/test_house_traits.py",
     "src/backend/tests/unit/test_bounded_relayout.py",
     "src/backend/tests/unit/test_layout_reviews.py",
     "src/backend/tests/unit/test_sanitary_route_design.py",

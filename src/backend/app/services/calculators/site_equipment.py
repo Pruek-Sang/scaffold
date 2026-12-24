@@ -7,6 +7,7 @@ from typing import Any
 from shapely import union_all
 from shapely.geometry import LineString, Point, Polygon
 
+from app.services.house_traits import has_template
 from app.services.electrical_review import provision
 
 
@@ -118,7 +119,7 @@ def site_equipment_locations(
                     if site.contains(point) and not exclusions.covers(point):
                         candidates.add((point.x, point.y))
     pilot = source.get("pilot_layout") or {}
-    template = pilot.get("archetype_id") in {"SC-2F-HIP", "SC-1F-MUJI"}
+    template = has_template(pilot)
     mirrored = template and pilot.get("mirror_x") is True
 
     def rank(point: tuple[float, float]) -> tuple[float, float, tuple[float, float]]:

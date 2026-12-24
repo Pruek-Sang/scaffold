@@ -16,6 +16,7 @@ from hashlib import sha256
 from typing import Any
 
 from app.services.calculators.stair_geometry import ENCLOSED_STOREYS_CIRCULATION_RULE
+from app.services.house_traits import has_template
 from app.services.generators.base import GeneratorInput
 from app.services.generators.sanitary_fixture_presentation import resolve_fixture_presentation
 
@@ -863,7 +864,7 @@ def _site_draft(input_data: GeneratorInput) -> bool:
     spec = input_data.spec_json
     sanitary = (input_data.calc_results or {}).get("sanitary") or {}
     pilot = (spec.get("architecture_geometry") or {}).get("pilot_layout") or {}
-    return bool(spec.get("sanitary_route_design_version") and pilot.get("archetype_id") in {"SC-2F-HIP", "SC-1F-MUJI"}
+    return bool(spec.get("sanitary_route_design_version") and has_template(pilot)
                 and not sanitary.get("route_measurements") and not sanitary.get("pipe_routes")
                 and not (sanitary.get("route_constraints") or {}).get("wastewater_terminal"))
 

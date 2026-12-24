@@ -31,6 +31,7 @@ from app.services.electrical_placement_model import (
     structural_columns_by_floor,
 )
 from app.services.generators.base import GeneratorInput
+from app.services.house_traits import has_template, is_multi_storey
 from app.services.mep_design_basis import sanitary_axis_digest, sanitary_elevation_evidence
 from app.services.generators.electrical_models import build_electrical_models
 from app.services.generators.sanitary_route_model import (
@@ -499,7 +500,7 @@ def _design_pipe_model(
     spec, calc = source.spec_json, source.calc_results or {}
     electrical, sanitary = calc.get("electrical"), calc.get("sanitary") or {}
     pilot = (spec.get("architecture_geometry") or {}).get("pilot_layout") or {}
-    version = HIP_VERSION if pilot.get("archetype_id") == "SC-2F-HIP" else ROUTE_DESIGN_VERSION
+    version = HIP_VERSION if has_template(pilot) and is_multi_storey(spec["architecture_geometry"]) else ROUTE_DESIGN_VERSION
     if spec["sanitary_route_design_version"] != version:
         raise ValueError("Unknown pipe route design revision")
     if (sanitary.get("pipe_routes") or sanitary.get("route_measurements") or sanitary.get("riser_zones")
@@ -994,14 +995,16 @@ async def _materialize_mep_results(
                 accessory_edition=parts_edition, accessories=takeoff(axes, floor_z), support_base_z_m=floor_z,
                 accessory_axis_binding="source_xyz/1",
             )
-            if (arch_geom.get("pilot_layout") or {}).get("archetype_id") == "SC-2F-HIP":
+            if has_template(arch_geom.get("pilot_layout")) and is_multi_storey(arch_geom):
                 from app.services.calculators.pipe_ceiling_review import pipe_ceiling_review
 
-                upper_branches = {s.segment_id for s in route_model.segments
-                                  if s.floor_number == 2 and s.system_class in {"soil", "drain"}
-                                  and not s.is_interfloor_riser}
                 finishes = (generator_input.spec_json.get("architecture") or {}).get("ceiling_finishes") or []
-                alerts = pipe_ceiling_review(arch_geom, finishes, axes, upper_branches)
+                alerts = []
+                for lower in sorted({int(f["floor_number"]) for f in arch_geom["floors"]})[:-1]:
+                    upper_branches = {s.segment_id for s in route_model.segments
+                                      if s.floor_number == lower + 1 and s.system_class in {"soil", "drain"}
+                                      and not s.is_interfloor_riser}
+                    alerts += pipe_ceiling_review(arch_geom, finishes, axes, upper_branches, floor_number=lower)
                 if alerts:
                     sanitary["route_measurements"]["ceiling_alerts"] = alerts
             if generator_input.spec_json.get("equipment_edition"):
@@ -1059,7 +1062,7 @@ async def _materialize_mep_results(
             axes = _pipe_axes(generator_input.spec_json, route_model, works)
             if pipe_rows(axes) != [row for row in obstacles["rows"] if row["kind"] == "pipe"]:
                 raise ValueError(f"The conduits of {design_run.id} were routed around other water pipes")
-        if (arch_geom.get("pilot_layout") or {}).get("archetype_id") == "SC-2F-HIP":
+        if has_template(arch_geom.get("pilot_layout")) and is_multi_storey(arch_geom):
             from app.services.pilot_stack_review import soil_riser_review
 
             reviews = {}

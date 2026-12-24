@@ -33,6 +33,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import load_only, selectinload
 
 from app.core.money import line_total_thb, sum_thb
+from app.services.house_traits import has_fixed_frame, is_multi_storey
 from app.services.calculators.floor_plate_source import FLOOR_PLATE_RULE
 from app.services.calculators.wall_datum_source import WALL_DATUM_RULE
 from app.services.calculators.foundation_source import (
@@ -1473,8 +1474,7 @@ async def execute_design_run(
                 hot_water = hot_water_choice(runtime_snapshot.get("brief_configuration"))
                 if hot_water is not None:
                     runtime_snapshot["hot_water_study"] = hot_water
-        if (pilot_layout.get("frame_study") == "fixed-frame-1217-v1"
-                and pilot_layout.get("archetype_id") in {"SC-1F-MUJI", "SC-2F-HIP"}
+        if (has_fixed_frame(pilot_layout)
                 and not (architecture_snapshot.get("ancillary_geometry") or {}).get("riser_zones")
                 and not any(plumbing.get(key) for key in ("riser_zones", "pipe_routes", "route_measurements"))
                 and not (plumbing.get("route_constraints") or {}).get("wastewater_terminal")):
@@ -1519,7 +1519,7 @@ async def execute_design_run(
             from app.services.sanitary_route_design import HIP_VERSION, VERSION as route_design_version
 
             runtime_snapshot["sanitary_route_design_version"] = (
-                HIP_VERSION if pilot_layout["archetype_id"] == "SC-2F-HIP" else route_design_version)
+                HIP_VERSION if is_multi_storey(runtime_snapshot[ARCHITECTURE_SNAPSHOT_KEY]) else route_design_version)
         if draft and "brief_parking_clearance" in runtime_snapshot:
             from app.services.muji_preliminary import review_carport_section
 
@@ -1980,8 +1980,7 @@ async def execute_design_run(
                     runtime_snapshot["preliminary_price_origin"] = initial_snapshot["preliminary_price_origin"]
                 if "preliminary_price_rows" in initial_snapshot:
                     runtime_snapshot["preliminary_price_rows"] = initial_snapshot["preliminary_price_rows"]
-        if (pilot_layout.get("archetype_id") in {"SC-1F-MUJI", "SC-2F-HIP"}
-                and pilot_layout.get("frame_study") == "fixed-frame-1217-v1"
+        if (has_fixed_frame(pilot_layout)
                 and runtime_snapshot.get("regional_cost_reference")):
             from app.services.calculators.public_price_reference import (
                 masonry_price_snapshot, resolve_public_snapshot, septic_price_snapshot,
