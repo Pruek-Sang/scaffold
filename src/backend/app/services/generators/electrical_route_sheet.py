@@ -8,6 +8,9 @@ from openpyxl.styles import Alignment, Font
 from reportlab.lib.colors import HexColor, white
 from reportlab.lib.units import mm
 from reportlab.pdfgen import canvas as pdf_canvas
+from shapely.geometry import LineString, box
+from shapely.geometry.base import BaseGeometry
+from shapely.ops import polygonize, unary_union
 
 from app.services.calculators.branch_route import RISER_ID, SCALE
 from app.services.calculators.quantity_evidence import CABLE_WASTE_FACTOR
@@ -214,6 +217,25 @@ def _device(c: pdf_canvas.Canvas, kind: str, x: float, y: float) -> None:
         c.drawPath(path, fill=1, stroke=1)
 
 
+def _name_spot(room: BaseGeometry, half: float, ink: BaseGeometry) -> tuple[float, float]:
+    """The spot for a room name nearest to the middle of the room that covers the least conduit and equipment."""
+    x0, y0, x1, y1 = room.bounds
+    cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+    best = (math.inf, cx, cy)
+    across, up = int((x1 - x0) / 2 // 8), int((y1 - y0) / 2 // 6)
+    steps = [(i * 8.0, j * 6.0) for i in range(-across, across + 1) for j in range(-up, up + 1)]
+    for dx, dy in sorted(steps, key=lambda step: (math.hypot(*step), step)):
+        area = box(cx + dx - half, cy + dy - 7, cx + dx + half, cy + dy + 8)
+        if (dx or dy) and not room.covers(area):
+            continue
+        covered = ink.intersection(area).length
+        if covered < best[0]:
+            best = covered, cx + dx, cy + dy
+        if best[0] == 0:
+            break
+    return best[1], best[2]
+
+
 def _draw_plan(
     c: pdf_canvas.Canvas, plan: tuple[float, float, float, float], side: tuple[float, float, float, float], typo: Any,
     page: dict[str, Any], electrical: dict[str, Any], geometry: dict[str, Any],
@@ -232,43 +254,54 @@ def _draw_plan(
 
     c.saveState()
     labels = _Labels(c, (x + 2, y + 2, x + width - 2, y + height - 2))
-    rooms: dict[str, list[tuple[float, float]]] = {}
+    rooms: dict[str, list[tuple[tuple[float, float], tuple[float, float]]]] = {}
     c.setStrokeColor(HexColor("#A9B2BA"))
     for wall in (r for r in geometry["walls"] if r["floor_id"] == floor["id"]):
         a, b = ((float(wall[f"{k}_x_m"]), float(wall[f"{k}_y_m"])) for k in ("start", "end"))
         c.setLineWidth(max(1.0, float(wall["thickness_m"]) * unit))
         c.line(*at(*a), *at(*b))
-        rooms.setdefault(str(wall["room_id"]), []).extend((a, b))
+        rooms.setdefault(str(wall["room_id"]), []).append((a, b))
+    devices = {d["id"]: d for d in electrical["coordination_devices"]}
+
+    def lane(p: Any, index: int) -> tuple[float, float]:
+        # Circuits keep their own conduits. Shift each one so that coincident lines stay readable.
+        shift = (index - (len(circuits) - 1) / 2) * LANE
+        px, py = at(p[0] / SCALE, p[1] / SCALE)
+        return px + shift, py + shift
+
+    ink: list[BaseGeometry] = []
+    for index, circuit in enumerate(circuits):
+        route = circuit["branch_route"]
+        ink += [LineString([lane(row["from"], index), lane(row["to"], index)]) for row in route["segments"]
+                if row["from"][2] == row["to"][2] and ground <= row["from"][2] <= level]
+        for uid, spot in route["terminals"].items():
+            if devices[uid]["floor_id"] == floor["id"]:
+                px, py = at(spot[0] / SCALE, spot[1] / SCALE)
+                ink.append(box(px - 4.6, py - 4.6, px + 4.6, py + 4.6))
+    busy = unary_union(ink)
     c.setFillColor(HexColor("#66727D"))
     c.setFont(get_pdf_font_name(bold=False), TEXT)
     for room in geometry["rooms"]:
-        spots = rooms.get(str(room["id"]))
-        if spots:
-            cx, cy = at((min(p[0] for p in spots) + max(p[0] for p in spots)) / 2,
-                        (min(p[1] for p in spots) + max(p[1] for p in spots)) / 2)
+        sides = rooms.get(str(room["id"]))
+        if sides:
+            outline = unary_union([LineString([at(*a), at(*b)]) for a, b in sides])
+            shape = max(polygonize(outline), key=lambda part: part.area, default=box(*outline.bounds))
             name = _short_room_caption(str(room["name"]))
             half = c.stringWidth(name, get_pdf_font_name(bold=False), TEXT) / 2
+            cx, cy = _name_spot(shape, half, busy)
             c.drawCentredString(cx, cy - 4, name)
             labels.taken.append((cx - half, cy - 7, cx + half, cy + 8))
 
-    devices = {d["id"]: d for d in electrical["coordination_devices"]}
     drawn: list[tuple[str, float, float]] = []
     marks: list[tuple[int, float, float, str]] = []
     for index, circuit in enumerate(circuits):
-        route, ink = circuit["branch_route"], INKS[index % len(INKS)]
-        # Circuits keep their own conduits. Shift each one so that coincident lines stay readable.
-        shift = (index - (len(circuits) - 1) / 2) * LANE
-
-        def lane(p: Any, shift: float = shift) -> tuple[float, float]:
-            px, py = at(p[0] / SCALE, p[1] / SCALE)
-            return px + shift, py + shift
-
-        c.setStrokeColor(ink)
+        route, colour = circuit["branch_route"], INKS[index % len(INKS)]
+        c.setStrokeColor(colour)
         longest: tuple[float, float, float] | None = None
         for row, loads in zip(route["segments"], route["segment_loads"], strict=True):
             if row["from"][2] != row["to"][2] or not ground <= row["from"][2] <= level:
                 continue
-            a, b = lane(row["from"]), lane(row["to"])
+            a, b = lane(row["from"], index), lane(row["to"], index)
             c.setLineWidth(1.5 if loads > 1 else 0.75)
             if row["from"][2] < level:  # Lowered under a beam or beside a pipe.
                 lowered = True
@@ -282,13 +315,13 @@ def _draw_plan(
         for uid, spot in route["terminals"].items():
             if devices[uid]["floor_id"] == floor["id"]:
                 true = at(spot[0] / SCALE, spot[1] / SCALE)
-                c.line(*lane(spot), *true)
+                c.line(*lane(spot, index), *true)
                 drawn.append((devices[uid]["type"], *true))
                 labels.hold(*true, 4.6)
-        c.setFillColor(ink)
+        c.setFillColor(colour)
         for spot, name in box_ids(circuit).items():
             if ground <= spot[2] <= level:
-                px, py = lane(spot)
+                px, py = lane(spot, index)
                 c.rect(px - 2.4, py - 2.4, 4.8, 4.8, fill=1, stroke=0)
                 marks.append((1, px, py, name))
         if longest:

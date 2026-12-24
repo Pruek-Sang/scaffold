@@ -625,7 +625,7 @@ class RoofPlanGenerator(BaseGenerator):
         orientation = "portrait" if page_size[1] > page_size[0] else "landscape"
         width, height, _, _ = adaptive_sheet_viewport_mm("A3", orientation)
         scale = select_plan_drawing_scale(
-            (vx, vy, ux, uy), viewport_width_mm=width - 8, viewport_height_mm=height - 28,
+            (vx, vy, ux, uy), viewport_width_mm=width - 24, viewport_height_mm=height - 32,
         )
         plan, panel, typo = draw_go_eng_hybrid_sheet_chrome(
             c, *page_size, project_name=input_data.project_name, project_code=input_data.project_code,
@@ -682,6 +682,11 @@ class RoofPlanGenerator(BaseGenerator):
                     half_h = size * 0.65 * scale / mm
                     if shape.covers(box(center.x-half_w, center.y-half_h, center.x+half_w, center.y+half_h)):
                         x, y = point_on_paper((center.x, center.y))
+                        # The open area is hatched, so the code needs its own ground.
+                        wide = stringWidth(label, font, size) + 3
+                        c.setFillColorRGB(*colors[index % len(colors)])
+                        c.rect(x - wide / 2, y - size * 0.55, wide, size * 1.15, stroke=0, fill=1)
+                        c.setFillGray(0.25)
                         c.drawCentredString(x, y - size * 0.32, label)
                 c.restoreState()
 
@@ -693,7 +698,7 @@ class RoofPlanGenerator(BaseGenerator):
             c.line(*point_on_paper(start), *point_on_paper(end))
         c.restoreState()
 
-        # Draw crisp overall bounding dimensions around the coverage footprint
+        # Overall dimensions of the footprint stand outside the eaves, with a witness line to each corner.
         p_bl = point_on_paper([min_x, min_y])
         p_br = point_on_paper([max_x, min_y])
         p_tl = point_on_paper([min_x, max_y])
@@ -702,12 +707,18 @@ class RoofPlanGenerator(BaseGenerator):
         c.setFillColorRGB(0.20, 0.25, 0.32)
         c.setLineWidth(0.2 * mm)
         c.setFont(get_pdf_font_name(bold=True), 7.5)
-        dim_y = p_bl[1] - 5.5 * mm
+        outer_x, outer_y = point_on_paper([vx, vy])
+        dim_x, dim_y = outer_x - 5.5 * mm, outer_y - 5.5 * mm
+        c.setLineWidth(0.1 * mm)
+        for px in (p_bl[0], p_br[0]):
+            c.line(px, p_bl[1] - 1 * mm, px, dim_y - 1.5 * mm)
+        for py in (p_bl[1], p_tl[1]):
+            c.line(p_bl[0] - 1 * mm, py, dim_x - 1.5 * mm, py)
+        c.setLineWidth(0.2 * mm)
         c.line(p_bl[0], dim_y, p_br[0], dim_y)
         c.line(p_bl[0], dim_y - 1.5 * mm, p_bl[0], dim_y + 1.5 * mm)
         c.line(p_br[0], dim_y - 1.5 * mm, p_br[0], dim_y + 1.5 * mm)
         c.drawCentredString((p_bl[0] + p_br[0]) / 2.0, dim_y - 3.2 * mm, f"{(max_x - min_x) / 1000:.2f} m")
-        dim_x = p_bl[0] - 5.5 * mm
         c.line(dim_x, p_bl[1], dim_x, p_tl[1])
         c.line(dim_x - 1.5 * mm, p_bl[1], dim_x + 1.5 * mm, p_bl[1])
         c.line(dim_x - 1.5 * mm, p_tl[1], dim_x + 1.5 * mm, p_tl[1])

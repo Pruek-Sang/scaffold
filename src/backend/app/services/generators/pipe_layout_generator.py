@@ -20,7 +20,8 @@ from reportlab.lib.units import mm
 from reportlab.lib.utils import simpleSplit
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfgen import canvas as pdf_canvas
-from shapely.geometry import LineString, Polygon, box
+from shapely.geometry import LineString, Point, Polygon, box
+from shapely.geometry.base import BaseGeometry
 
 from app.services.cross_artifact_trace import build_sanitary_artifact_trace
 from app.services.generators.pipe_line_sheet import SHEETS as LINE_SHEETS
@@ -333,7 +334,7 @@ class PipeLayoutGenerator(BaseGenerator):
         title = "ตารางแนวท่อ (Route Schedule)"
         # Show both ends on both plans. Only the lower schedule contributes the riser to BOQ-SAN.
         riser_title = "ท่อดิ่ง (Risers) · นับความยาวที่ชั้นล่างครั้งเดียว"
-        riser_ratios = (85.5, 26, 55, 56, 51.5)
+        riser_ratios = (85.5, 26, 55, 58.5, 49)
         riser_rows = [
             (seg.display_id, seg.diameter_mm,
              f"{min(z for z in seg.elevations_m if z is not None):.3f}",
@@ -760,6 +761,8 @@ class PipeLayoutGenerator(BaseGenerator):
                 (left, bottom - 2.0, right, bottom + 2.0),
                 (left, top - 2.0, right, top + 2.0),
             ])
+        labelled: list[tuple[str, float, float]] = []
+        pipes: list[BaseGeometry] = []
         for segment in model.segments:
             c.setStrokeColor(self._system_color(segment.system_class))
             c.setLineWidth(2.8 if segment.system_class in {"soil", "drain"} else 2.1)
@@ -771,6 +774,8 @@ class PipeLayoutGenerator(BaseGenerator):
             for start, end in zip(mapped_points, mapped_points[1:], strict=False):
                 c.line(start[0], start[1], end[0], end[1])
             c.setDash()
+            if len(mapped_points) >= 2:
+                pipes.append(LineString(mapped_points))
             label_key = (segment.system_class, segment.diameter_mm, segment.slope_label)
             if show_labels and len(mapped_points) >= 2 and label_key not in drawn_label_classes:
                 drawn_label_classes.add(label_key)
@@ -780,32 +785,56 @@ class PipeLayoutGenerator(BaseGenerator):
                     f"{segment.slope_label or segment.system_class}"
                     if segment.display_id else segment.label[:42]
                 )
-                c.setFillColorRGB(0.05, 0.05, 0.05)
-                c.setFont(get_pdf_font_name(), 10.0)
-                placement = self._place_route_label(
-                    label,
-                    lx,
-                    ly,
-                    occupied_label_boxes,
-                    bounds=label_bounds,
-                    leaders=leaders,
-                )
-                # The same route remains identified in the panel's notes.
-                if placement is None:
-                    continue
-                label_x, label_y, label_box = placement
-                if abs(label_y - ly) > 8:
-                    leader = self._clear_callout_leader((lx, ly), label_box, label_y + 2, text_zones)
-                    if leader is None:
-                        continue
-                    c.setStrokeColorRGB(0.35, 0.35, 0.35)
-                    c.setLineWidth(0.45)
-                    self._stroke_leader(c, leader)
-                    leaders.append(leader)
-                c.setFillColorRGB(0.05, 0.05, 0.05)
-                c.drawString(label_x, label_y, label)
-                occupied_label_boxes.append(label_box)
-                text_zones.append(box(*label_box))
+                labelled.append((label, lx, ly))
+        # Labels follow all the pipes, so a later pipe never runs through one.
+        symbols = [box(*extent) for extent in self._symbol_boxes(model, mapper)] if labelled else []
+        for label, lx, ly in labelled:
+            found = (self._route_label_spot(label, lx, ly, occupied_label_boxes, label_bounds, leaders, text_zones,
+                                            [*pipes, *symbols])
+                     or self._route_label_spot(label, lx, ly, occupied_label_boxes, label_bounds, leaders, text_zones, []))
+            # The same route remains identified in the panel's notes.
+            if found is None:
+                continue
+            (label_x, label_y, label_box), leader = found
+            if leader is not None:
+                c.setStrokeColorRGB(0.35, 0.35, 0.35)
+                c.setLineWidth(0.45)
+                self._stroke_leader(c, leader)
+                leaders.append(leader)
+            left, bottom, right, top = label_box
+            c.setFillColorRGB(1, 1, 1)
+            c.rect(left, bottom, right - left, top - bottom, stroke=0, fill=1)
+            c.setFillColorRGB(0.05, 0.05, 0.05)
+            c.setFont(get_pdf_font_name(), 10.0)
+            c.drawString(label_x, label_y, label)
+            occupied_label_boxes.append(label_box)
+            text_zones.append(box(*label_box))
+
+    def _route_label_spot(
+        self, label: str, x: float, y: float, occupied: list[tuple[float, float, float, float]],
+        bounds: tuple[float, float, float, float] | None, leaders: list[LineString], text_zones: list[Polygon],
+        keep_clear: list[BaseGeometry],
+    ) -> tuple[tuple[float, float, tuple[float, float, float, float]], LineString | None] | None:
+        """A free spot for one route label, with a leader when it does not stand beside its pipe."""
+        taken = [*occupied, *(shape.bounds for line in keep_clear for shape in self._straight_parts(line))]
+        for _ in range(24):
+            placement = self._place_route_label(label, x, y, taken, bounds=bounds, leaders=leaders)
+            if placement is None:
+                return None
+            if box(*placement[2]).distance(Point(x, y)) <= 8:
+                return placement, None
+            leader = self._clear_callout_leader((x, y), placement[2], placement[1] + 2, text_zones)
+            if leader is not None:
+                return placement, leader
+            taken.append(placement[2])
+        return None
+
+    @staticmethod
+    def _straight_parts(shape: BaseGeometry) -> list[BaseGeometry]:
+        """Pipes run square to the plan, so the box around each straight part is the part itself."""
+        if not isinstance(shape, LineString):
+            return [shape]
+        return [LineString(pair) for pair in zip(shape.coords, shape.coords[1:], strict=False)]
 
     def _place_callouts(
         self,

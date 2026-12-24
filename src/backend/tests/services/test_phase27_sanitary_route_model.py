@@ -552,6 +552,24 @@ def test_room_route_label_checks_alternate_lanes_when_its_anchor_is_congested() 
     ) is None
 
 
+def test_route_label_stays_off_the_pipes_and_is_led_to_its_own() -> None:
+    from shapely.geometry import LineString, box
+
+    from app.services.generators.pipe_layout_generator import PipeLayoutGenerator
+
+    bounds = (0.0, 0.0, 400.0, 300.0)
+    pipes = [LineString([(150, 20), (150, 280)]), LineString([(40, 130), (360, 130)]), LineString([(190, 20), (190, 280)])]
+    found = PipeLayoutGenerator()._route_label_spot("L01-VT-05 DN50 vent", 150.0, 130.0, [], bounds, [], [], pipes)
+    assert found is not None
+    (_, _, label), leader = found
+    assert all(box(*label).disjoint(pipe) for pipe in pipes) and box(*bounds).covers(box(*label))
+    assert (leader is None) == (box(*label).distance(LineString([(150, 130), (150, 130.01)])) <= 8)
+    # Without room beside the pipes the caller can still ask for a spot that only avoids other text.
+    crowd = [LineString([(0, y), (400, y)]) for y in range(0, 301, 8)]
+    assert PipeLayoutGenerator()._route_label_spot("L01-VT-05", 150.0, 130.0, [], bounds, [], [], crowd) is None
+    assert PipeLayoutGenerator()._route_label_spot("L01-VT-05", 150.0, 130.0, [], bounds, [], [], []) is not None
+
+
 def test_pipe_plan_draws_source_geometry_and_bar_at_the_printed_scale() -> None:
     import pymupdf
 

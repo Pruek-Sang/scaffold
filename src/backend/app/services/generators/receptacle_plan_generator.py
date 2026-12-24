@@ -13,7 +13,9 @@ from typing import Any
 from reportlab.lib.units import mm
 from reportlab.lib.utils import simpleSplit
 from reportlab.pdfgen import canvas as pdf_canvas
-from shapely.geometry import Polygon, box
+from shapely.geometry import LineString, Point, Polygon, box
+from shapely.geometry.base import BaseGeometry
+from shapely.ops import nearest_points, unary_union
 
 from app.services.electrical_route_review import routed_circuits
 from app.services.generators.base import (
@@ -39,7 +41,11 @@ from app.services.generators.geometry_loader import (
     WallSegment,
     load_geometry,
 )
-from app.services.generators.lighting_rcp_generator import _short_room_caption
+from app.services.generators.lighting_rcp_generator import (
+    RCPLayoutCapacityError,
+    _room_leader_anchor,
+    _short_room_caption,
+)
 from app.services.generators.pdf_archival import finalize_archival_pdf
 from app.services.generators.pdf_design_system import (
     ACCENT_NAVY,
@@ -103,6 +109,51 @@ def _place_short_tag(
             occupied.append(bounds)
             return tx, ty
     raise ValueError(f"E4 has no readable position for {tag} at the issued scale")
+
+
+def _name_outside(
+    c: pdf_canvas.Canvas, name: str, room: Polygon, house: BaseGeometry, font_size: float,
+    occupied: list[Bounds], wall_count: int, limits: Bounds,
+) -> bool:
+    """Name a room that is too narrow for its caption beside the plan, with a leader to a clear spot inside.
+
+    The first `wall_count` boxes in `occupied` are walls. Only the leader may cross them.
+    """
+    centre = room.centroid
+    try:
+        anchor = Point(_room_leader_anchor((centre.x, centre.y), list(room.exterior.coords)[:-1], occupied))
+    except RCPLayoutCapacityError:
+        return False
+    half_w, half_h = c.stringWidth(name, _font(bold=True), font_size) / 2 + 1, font_size * .62
+    marks = [box(*area) for area in occupied[wall_count:]]
+    left, bottom, right, top = limits
+    step = 2 * mm
+    spots = [(left + half_w + i * step, bottom + half_h + j * step)
+             for i in range(max(0, int((right - left - 2 * half_w) / step) + 1))
+             for j in range(max(0, int((top - bottom - 2 * half_h) / step) + 1))]
+    for x, y in sorted(spots, key=lambda spot: anchor.distance(box(
+            spot[0] - half_w, spot[1] - half_h, spot[0] + half_w, spot[1] + half_h))):
+        area = (x - half_w, y - half_h, x + half_w, y + half_h)
+        label = box(*area)
+        if label.distance(house) < 1.5 * mm or any(ink_conflicts(area, used, 0.5) for used in occupied):
+            continue
+        end = nearest_points(anchor, label)[1]
+        leader = LineString([anchor, end])
+        if any(leader.intersects(mark) for mark in marks):
+            continue
+        occupied.append(area)
+        c.saveState()
+        c.setStrokeColorRGB(.35, .35, .35)
+        c.setFillColorRGB(.35, .35, .35)
+        c.setLineWidth(.35)
+        c.line(anchor.x, anchor.y, end.x, end.y)
+        c.circle(anchor.x, anchor.y, .35 * mm, fill=1, stroke=0)
+        c.setFont(_font(bold=True), font_size)
+        c.setFillColor(INK_PRIMARY)
+        c.drawCentredString(x, y - font_size * .34, name)
+        c.restoreState()
+        return True
+    return False
 
 
 def _wall_length_m(w: WallSegment) -> float:
@@ -628,6 +679,9 @@ class ReceptaclePlanGenerator(BaseGenerator):
                 x2, y2 = _to_pdf(ex, ey)
                 occupied.append((min(x1, x2), min(y1, y2), max(x1, x2), max(y1, y2)))
 
+        wall_count = len(occupied)
+        unnamed_rooms: list[tuple[str, Polygon]] = []
+
         zones: list[Polygon] = []
         panel_pdf = None
         if screen and warning and panel_in_plan:
@@ -834,8 +888,9 @@ class ReceptaclePlanGenerator(BaseGenerator):
                     if label is not None:
                         break
                 if label is None:
-                    # The full room name remains in the schedule. Avoid dropping
-                    # an illegible caption across adjacent walls or symbols.
+                    # Never print a caption across a wall or symbol. The name goes beside the plan,
+                    # after the outlet tags have taken their places.
+                    unnamed_rooms.append((room_name, Polygon([_to_pdf(*point) for point in room_polygon])))
                     continue
                 cpx, cpy, room_caption = label
             c.setFont(_font(bold=True), rm_fs)
@@ -879,6 +934,13 @@ class ReceptaclePlanGenerator(BaseGenerator):
             c.setFont(_font(bold=True), typo.min_label)
             c.setFillColor(INK_PRIMARY)
             c.drawCentredString(tx, ty, tag)
+
+        house = unary_union([Polygon([_to_pdf(*point) for point in outline])
+                             for outline in room_polys_m.values() if len(outline) >= 3])
+        for name, room in unnamed_rooms:
+            if not _name_outside(c, name, room, house, typo.min_label, occupied, wall_count,
+                                 (draw_left, draw_bottom, draw_right, draw_top)):
+                logger.warning("E4 names %s in the schedule only", name)
 
         # Draw Right Panel with Full Untruncated Outlet & RCD Schedule + Legend (>= 10.5 pt!)
         self._draw_receptacle_schedule_panel(

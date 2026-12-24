@@ -12,6 +12,8 @@ import pytest
 from openpyxl import Workbook
 from reportlab.lib.pagesizes import A3, landscape, portrait
 from reportlab.pdfgen import canvas
+from shapely.geometry import LineString, Polygon, box
+from shapely.ops import unary_union
 
 from app.services.calculators.branch_route import ceiling_run_levels, measure_branch, segment_totals, verify_branch_routes
 from app.services.electrical_clearance_review import (
@@ -28,6 +30,7 @@ from app.services.generators.electrical_route_sheet import (
     SHEET_NAME,
     WAITING,
     _meet_sets,
+    _name_spot,
     draw_route_page,
     electrical_route_book_sheet,
     route_pages,
@@ -235,6 +238,21 @@ def test_sheets_name_the_same_circuits_boxes_and_totals(source: SimpleNamespace,
         assert value in texts[3], value
     for value in ("B2-01", "+2.750", "C-02 C-03", "-10.0"):
         assert value in " ".join(texts[4].split()), value
+
+
+def test_a_room_name_leaves_the_lamp_and_the_conduit_clear() -> None:
+    room = box(0, 0, 120, 80)
+    assert _name_spot(room, 20, LineString()) == (60, 40)
+    lamp = unary_union([box(55, 35, 65, 45), LineString([(60, 40), (60, 80)])])
+    x, y = _name_spot(room, 20, lamp)
+    name = box(x - 20, y - 7, x + 20, y + 8)
+    assert room.covers(name) and name.disjoint(lamp)
+    # An L-shaped room keeps its name inside its own walls.
+    corner = Polygon([(0, 0), (120, 0), (120, 80), (80, 80), (80, 30), (0, 30)])
+    x, y = _name_spot(corner, 15, box(55, 35, 65, 45))
+    assert corner.covers(box(x - 15, y - 7, x + 15, y + 8))
+    # A room without a clear spot still shows its name in the middle.
+    assert _name_spot(box(0, 0, 30, 12), 20, box(0, 0, 30, 12)) == (15, 6)
 
 
 def test_many_meetings_share_sheets_without_losing_a_row() -> None:
