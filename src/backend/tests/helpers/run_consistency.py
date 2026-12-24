@@ -1443,6 +1443,9 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                 with _pdf(files["PUMP-CALC"]) as pump_pdf:
                     assert len(pump_pdf) == 2 and "Hreq" in pump_pdf[0].get_text()
                     assert duty["code"] in pump_pdf[0].get_text()
+                    # The governing outlet carries the code of PIPE-LAYOUT, not a database number.
+                    assert re.search(r"L0\d-[A-Z]{2,3}-\d\d ·", pump_pdf[0].get_text())
+                    assert proof["fixture_id"] not in "".join(pump_pdf[0].get_text().split())
                     assert duty["code"] in pump_pdf[1].get_text()
                     # The page states the house pipes and the total with the site pipes of this Run apart.
                     total = register["site_works"]["head_with_site_feed_m"]

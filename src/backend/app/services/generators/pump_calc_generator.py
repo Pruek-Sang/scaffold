@@ -49,6 +49,18 @@ LINE_COLOR = LINE
 PANEL_BG2 = WHITE
 
 
+def _outlet_label(input_data: GeneratorInput, fixture_id: str) -> str:
+    """Name the outlet with the code PIPE-LAYOUT prints, or its record number when this Run has no such fixture."""
+    from app.services.generators.sanitary_route_model import SanitaryRouteModelError, build_sanitary_route_model
+
+    try:
+        fixtures = build_sanitary_route_model(input_data).fixtures
+    except SanitaryRouteModelError:
+        return fixture_id
+    return next((f"{item.display_id} · {item.room_name}" for item in fixtures
+                 if item.fixture_id == fixture_id and item.display_id), fixture_id)
+
+
 def _site_head_line(site: dict[str, Any] | None) -> str:
     """State the head from the storage tank to the last outlet, or why this Run cannot state it."""
     label = "รวมท่อจากถังน้ำถึงบ้าน"
@@ -131,7 +143,8 @@ class PumpCalcGenerator(BaseGenerator):
                     f"เฉพาะท่อในบ้าน Hreq {check['required_m']:.3f} m · {flag} · "
                     f"ยก {check['lift_m']:.3f} + ปลายทาง {check['residual_m']:.3f} "
                     f"+ เสียดทาน {check['friction_m']:.3f} + จุดต่อ {check['local_loss_m']:.3f} m"
-                    f"<br/>{check['assumptions']}<br/>{check['fixture_id']}", styles["muted"],
+                    f"<br/>{check['assumptions']}"
+                    f"<br/>จุดที่ต้องการเฮดมากที่สุด {_outlet_label(input_data, check['fixture_id'])}", styles["muted"],
                 ))
             if check or model.site_head:
                 story.append(Paragraph(_site_head_line(model.site_head), styles["muted"]))
