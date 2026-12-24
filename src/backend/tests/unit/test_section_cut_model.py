@@ -18,7 +18,7 @@ from app.services.bim_lapin.preview_renderer import _box_triangles, _ground_beam
 from app.services.bim_lapin.section_cut_mesh import SectionCut, cut_faces, fill_cut, section_cuts
 from app.services.calculators.roof_geometry import solve_rectangular_roof
 from app.services.calculators.stair_geometry import solve_u_stair
-from app.services.generators.arch_3d_section_sheet import cut_specifications
+from app.services.generators.arch_3d_section_sheet import cut_specifications, pipe_crossings
 from app.services.generators.arch_3d_sheets_generator import Arch3DSheetsGenerator
 from app.services.generators.base import DXFFloorInput, DXFRoofInput, DXFSectionLineInput, GeneratorInput
 from app.services.generators.cad_truth_gate import _verify_section_closure_marks
@@ -253,6 +253,16 @@ def test_section_cuts_follow_the_line_and_carry_grids_and_levels() -> None:
     assert (first.section_id, first.direction, first.place, first.grids) == ("A-A", "looking_north", "Y 9.150 m", ((1.0, "A"),))
     assert (second.section_id, second.direction, second.place, second.grids) == ("B-B", "looking_west", "X 8.535 m", ((1.0, "1"),))
     assert first.levels == (0.0, 3.2)
+    # A pipe is named where it passes through the cut, at its centre level there.
+    pipes = [{"id": name, "dn_mm": 100, "basis": basis, "points": points} for name, basis, points in (
+        ("SOIL-01", "source_xyz_centerline", [[5.0, 8.15, -.2], [5.0, 10.15, -.24]]),
+        ("SOIL-02", "source_xyz_centerline", [[3.0, 8.0, 0.0], [3.0, 9.15, 0.5], [3.0, 11.0, 1.0]]),
+        ("ALONG-01", "source_xyz_centerline", [[2.0, 9.15, 0.0], [6.0, 9.15, 0.0]]),
+        ("OUTSIDE-01", "source_xyz_centerline", [[20.0, 8.0, 0.0], [20.0, 10.0, 0.0]]),
+        ("NO-LEVEL-01", "plan_projection_only", [[5.0, 8.15], [5.0, 10.15]]))]
+    scene = {"sanitary": {"pipes": pipes}}
+    assert pipe_crossings(scene, first) == ["SOIL-02 DN100 +0.500", "SOIL-01 DN100 -0.220"]
+    assert pipe_crossings(scene, second) == [] == pipe_crossings({}, second)
     with pytest.raises(ValueError, match="no usable cut line"):
         section_cuts([{**rows[0], "end_y_m": 2.075}])
 

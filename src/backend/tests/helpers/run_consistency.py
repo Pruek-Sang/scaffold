@@ -2105,6 +2105,22 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                 assert f"{heater['circuit_id']} {heater['load_va']:g} VA {heater['current_a']:.2f} A" in checks, case
             with _pdf(files["A-12"]) as views:
                 xray, = [text for view in views if "A-12/5" in (text := " ".join(view.get_text().split()))]
+                whole = " ".join(" ".join(view.get_text().split()) for view in views)
+            # Each cut names the pipes that pass through it.
+            for cut in metadata["A-12"]["section_views"]:
+                axis, value = cut["place"].split()[:2]
+                index = 0 if axis == "X" else 1
+                listed = {text.split()[0] for text in cut["pipes"]}
+                along = [fixture[("y_m", "x_m")[index]] for fixture in viewer["layers"]["fixtures"]]
+                for pipe in [*viewer["layers"]["xyz"], *viewer["layers"].get("site_routes", [])]:
+                    low, high = min(p[index] for p in pipe["points"]), max(p[index] for p in pipe["points"])
+                    if not low - .002 < float(value) < high + .002:
+                        assert pipe["id"] not in listed, (case, cut["section_id"], pipe["id"])
+                    elif (low + .002 < float(value) < high - .002
+                          and all(min(along) <= p[1 - index] <= max(along) for p in pipe["points"])):
+                        # The cut may stop before a pipe outside the house, never before one among the fixtures.
+                        assert pipe["id"] in listed, (case, cut["section_id"], pipe["id"])
+                assert all(text.split()[0] in whole for text in cut["pipes"]), (case, cut["section_id"])
             assert f"วงจรที่แสดงแนวท่อ {len(electrical['circuits'])}" in xray, case
             power = {row["id"]: row for row in viewer["layers"]["power"]}
             ifc = files["BIM-MODEL"].decode("utf8")
