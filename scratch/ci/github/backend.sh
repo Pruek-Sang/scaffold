@@ -110,6 +110,7 @@ PYTHONPATH="$REPO_ROOT" pytest -c pytest.ini -o addopts= \
   tests/unit/test_pdf_run_reference.py \
   tests/unit/test_legacy_ceiling_section.py \
   tests/unit/test_floor_notes_fit.py \
+  tests/unit/test_floor_index_fit.py \
   tests/unit/test_a12_cutaway_projection.py \
   tests/unit/test_a12b_label_visibility.py \
   tests/unit/test_canvas_cased_opening_circulation.py \

@@ -8,6 +8,7 @@ from typing import Any
 
 from reportlab.lib.colors import white
 from reportlab.lib.units import mm
+from reportlab.lib.utils import simpleSplit
 from reportlab.pdfbase.pdfmetrics import stringWidth
 from reportlab.pdfgen import canvas as pdf_canvas
 from shapely.geometry import LineString, Polygon, box
@@ -86,42 +87,57 @@ def index_entries(sections: Sequence[str], rooms: Sequence[Any], *, stairs: bool
 def draw_sheet_index(c: pdf_canvas.Canvas, x: float, y: float, width: float, lines: Sequence[str],
                      pages: dict[str, int], fonts: tuple[str, str]) -> bool:
     """Elevation symbol and reading list in the free corner of the panel. Draws nothing when a line would be cut."""
-    # The schedules stop 34 mm above the panel base. The index starts 4 mm above it.
+    # The caller reserves 36 mm for north. Stay between 4 and 34 mm above the panel base.
     height = 30.0 * mm
     leading = 1.4 * INDEX_FONT_PT
     radius = 11.5 * mm
-    symbol = 2 * radius + 1.5 * mm if pages else 0.0
+    hub = 5.0 * mm
+    half_base = 4.6 * mm
+    gap = 1.5 * mm
+    symbol = 2 * radius + gap if pages else 0.0
     regular, bold = fonts
-    rows: list[str] = []
-    for line in lines:
-        row = ""
-        for word in line.split():
-            if stringWidth(word, regular, INDEX_FONT_PT) > width - symbol:
-                return False
-            joined = f"{row} {word}" if row else word
-            if row and stringWidth(joined, regular, INDEX_FONT_PT) > width - symbol:
-                rows.append(row)
-                row = word
-            else:
-                row = joined
-        rows.append(row)
-    if len(rows) * leading > height:
+    if not lines or width <= symbol or len(lines) * leading > height:
         return False
+
+    # The horizontal arrows occupy only the middle of the symbol. A wide outer
+    # row can start beside the vertical arrow, clear of its base and the hub.
+    rows = lines
+    offsets = [symbol] * len(lines)
+    for i, line in enumerate(lines):
+        extent = stringWidth(line, regular, INDEX_FONT_PT)
+        if extent <= width - symbol:
+            continue
+        centre = abs(i - (len(lines) - 1) / 2) * leading
+        corner = radius + half_base + gap
+        if pages and centre - leading / 2 >= hub + gap and extent <= width - corner:
+            offsets[i] = corner
+            continue
+        # For longer labels, wrap in the straight column. Recentring changes
+        # which rows are clear of the arrows, so discard the previous offsets.
+        available = width - symbol
+        rows = [part for label in lines for part in simpleSplit(label, regular, INDEX_FONT_PT, available)]
+        if len(rows) * leading > height or any(
+            stringWidth(part, regular, INDEX_FONT_PT) > available for part in rows
+        ):
+            return False
+        offsets = [symbol] * len(rows)
+        break
+
     c.saveState()
     if pages:
         cx, cy = x + radius, y + height / 2
         c.setStrokeColor(ACCENT_NAVY)
         c.setFillColor(white)
         c.setLineWidth(0.8)
-        c.circle(cx, cy, 5.0 * mm, fill=1, stroke=1)
+        c.circle(cx, cy, hub, fill=1, stroke=1)
         for side, page in pages.items():
             # Each arrow stands on the side it names and points at the house, the way that elevation is viewed.
             ox, oy = {"top": (0, 1), "bottom": (0, -1), "left": (-1, 0), "right": (1, 0)}[side]
-            tip, base = 5.0 * mm, radius
+            tip, base = hub, radius
             path = c.beginPath()
             path.moveTo(cx + ox * tip, cy + oy * tip)
-            path.lineTo(cx + ox * base - oy * 4.6 * mm, cy + oy * base + ox * 4.6 * mm)
-            path.lineTo(cx + ox * base + oy * 4.6 * mm, cy + oy * base - ox * 4.6 * mm)
+            path.lineTo(cx + ox * base - oy * half_base, cy + oy * base + ox * half_base)
+            path.lineTo(cx + ox * base + oy * half_base, cy + oy * base - ox * half_base)
             path.close()
             c.setFillColor(ACCENT_NAVY)
             c.drawPath(path, fill=1, stroke=0)
@@ -135,7 +151,7 @@ def draw_sheet_index(c: pdf_canvas.Canvas, x: float, y: float, width: float, lin
     c.setFont(regular, INDEX_FONT_PT)
     top = y + (height + len(rows) * leading) / 2
     for index, row in enumerate(rows):
-        c.drawString(x + symbol, top - (index + 0.75) * leading, row)
+        c.drawString(x + offsets[index], top - (index + 0.75) * leading, row)
     c.restoreState()
     return True
 
