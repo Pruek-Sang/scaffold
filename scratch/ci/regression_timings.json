@@ -319,7 +319,8 @@
         "tests/unit/test_cad_label_width.py::test_a_callout_keeps_its_place_and_records_its_width[RIGHT-200]",
         "tests/unit/test_cad_label_width.py::test_a_callout_keeps_its_place_and_records_its_width[RIGHT-90]",
         "tests/unit/test_cad_label_width.py::test_a_room_tag_keeps_only_its_own_line_breaks",
-        "tests/unit/test_cad_label_width.py::test_other_text_is_left_alone"
+        "tests/unit/test_cad_label_width.py::test_other_text_is_left_alone",
+        "tests/unit/test_design_checks.py::test_bathroom_outlets_are_listed_with_their_level_and_the_shower_distance"
       ],
       "seconds": {
         "tests/api/test_brief_configuration.py::test_canvas_rejects_mismatched_pilot_measurements": 0.011,

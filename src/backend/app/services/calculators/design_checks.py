@@ -28,6 +28,8 @@ CHECKS = {
                           "ตัดหัวผนังตามลาดหลังคา ยกหลังคา หรือทำเป็นผนังกันตกพร้อมครอบกันซึม"),
     "DRIVE_SLOPE": ("ความชันทางรถ", "ยืดทางรถ ลดระดับพื้นจอด หรือยืนยันระดับถนนและดิน"),
     "CLEAR_HEIGHT": ("ความสูงใต้ฝ้าและแถบใต้คานเทียบเป้าหมายห้อง", "ปรับแนวคานหรือระดับชั้นโดยวิศวกร หรือยอมรับแถบต่ำ"),
+    "WET_ROOM_OUTLET": ("เต้ารับในห้องน้ำ ความสูงและระยะจากฝักบัว",
+                        "ย้ายหรือยกเต้ารับ และกำหนดระดับกันน้ำโดยวิศวกรไฟฟ้า"),
     "DOORS_AND_FURNITURE": ("จำนวนประตูในห้องที่วางเครื่องเรือนหลักไม่ได้", "ลดหรือย้ายประตู หรือเปลี่ยนการใช้ห้อง"),
 }
 LIMIT_BASES = {
@@ -216,6 +218,27 @@ def _walls_through_roof(floor: Row, walls: Iterable[Row], faces: Sequence[Row]) 
     return count, rows
 
 
+def _wet_outlets(floor: Row, rooms: list[Row], devices: Sequence[Row], fixtures: Sequence[Row]) -> tuple[int, list[Row]]:
+    """Outlets in a bathroom, with the drawn level and the plan distance to the nearest shower. No limit is assumed."""
+    count, rows = 0, []
+    for room in rooms:
+        key = str(room["id"])
+        showers = [box(*(1000 * float(v) for v in f["body_m"])) for f in fixtures
+                   if str(f["room_id"]) == key and f["kind"] in {"shower", "bathtub"}]
+        if room["room_type"] != "bathroom" and not showers:
+            continue
+        for device in devices:
+            if device["type"] != "receptacle" or str(device.get("room_id")) != key or device.get("mounting_height_m") is None:
+                continue
+            count += 1
+            at = Point(1000 * float(device["x_m"]), 1000 * float(device["y_m"]))
+            note = (f"ห่างขอบฝักบัวในผัง {min(s.distance(at) for s in showers):.0f} มม." if showers
+                    else "ไม่มีตำแหน่งฝักบัวในข้อมูล")
+            rows.append(_row("WET_ROOM_OUTLET", floor, f"{room['name']} · {device['label']}", at,
+                             1000 * float(device["mounting_height_m"]), "มม.", ids=[device["id"]], note=note))
+    return count, rows
+
+
 def _doors_and_furniture(floor: Row, rooms: list[Row], openings: Sequence[Row], furniture: Sequence[Row],
                          rings: dict[str, Polygon]) -> tuple[int, list[Row]]:
     from app.services.generators.floor_plan_references import furniture_problems
@@ -234,7 +257,8 @@ def _doors_and_furniture(floor: Row, rooms: list[Row], openings: Sequence[Row], 
 
 def design_checks(geometry: Row, *, furniture: Sequence[Row] | None = None, finishes: Iterable[Row] = (),
                   targets: Iterable[Row] = (), drives: Sequence[Row] | None = None, footings: Sequence[Row] | None = None,
-                  plot: Any = None, roof: Sequence[Row] | None = None, bodies: Sequence[Row] = ()) -> Row:
+                  plot: Any = None, roof: Sequence[Row] | None = None, bodies: Sequence[Row] = (),
+                  devices: Sequence[Row] | None = None, fixtures: Sequence[Row] = ()) -> Row:
     """Rows for each rule, with the number of places measured. `None` input means that rule was not measured."""
     walls = {str(w["id"]): w for w in geometry["walls"]}
     rings = room_rings(geometry)
@@ -262,6 +286,8 @@ def design_checks(geometry: Row, *, furniture: Sequence[Row] | None = None, fini
         if roof:
             add("WALL_THROUGH_ROOF", _walls_through_roof(
                 floor, [w for w in bodies if int(w["floor_number"]) == int(floor["floor_number"])], roof))
+        if devices:
+            add("WET_ROOM_OUTLET", _wet_outlets(floor, rooms, devices, fixtures))
         if furniture is not None:
             add("DOORS_AND_FURNITURE", _doors_and_furniture(
                 floor, rooms, openings, [p for p in furniture if str(p["floor_id"]) == key], rings))
@@ -272,6 +298,8 @@ def design_checks(geometry: Row, *, furniture: Sequence[Row] | None = None, fini
         counts["FOOTING_PLACE"] = None
     if not roof:
         counts["WALL_THROUGH_ROOF"] = None
+    if not devices:
+        counts["WET_ROOM_OUTLET"] = None
     if furniture is None:
         counts["DOORS_AND_FURNITURE"] = None
     counts["DRIVE_SLOPE"] = None if drives is None else len(drives)
@@ -302,4 +330,6 @@ def run_design_checks(source: Any) -> Row | None:
         geometry, furniture=scene["furniture"], finishes=(spec.get("architecture") or {}).get("ceiling_finishes") or (),
         targets=spec.get("brief_ceiling_targets") or (), drives=None if site is None else site["drives"],
         roof=scene.get("roof_planes"), bodies=scene.get("walls") or (), footings=scene.get("foundations"),
+        devices=((source.calc_results or {}).get("electrical") or {}).get("coordination_devices"),
+        fixtures=(spec.get("sanitary_layout") or {}).get("fixtures") or (),
         plot=plot if plot is not None and plot.is_valid else None)

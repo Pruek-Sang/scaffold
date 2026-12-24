@@ -2817,6 +2817,7 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         rows = [row for c in found.values() for row in c["rows"]]
         assert all((row["limit"] is None) == (row["status"] == "NEEDS_LIMIT") and row["place"] for row in rows)
         assert not found["FOOTING_PLACE"]["rows"], found["FOOTING_PLACE"]["rows"]
+        assert found["WET_ROOM_OUTLET"]["rows"]
         if case.startswith("hip-"):
             assert found["OPEN_EDGE"]["rows"]
         if case.startswith("muji-"):

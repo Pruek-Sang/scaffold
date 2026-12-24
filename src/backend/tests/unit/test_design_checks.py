@@ -123,6 +123,24 @@ def test_a_wall_head_above_the_roof_underside_is_reported() -> None:
     assert counts["WALL_THROUGH_ROOF"] is None
 
 
+def test_bathroom_outlets_are_listed_with_their_level_and_the_shower_distance() -> None:
+    def outlet(key: str, room: str, x: float, **more: Any) -> dict[str, Any]:
+        return {"id": key, "label": f"R-{key}", "type": "receptacle", "room_id": room, "x_m": x, "y_m": 0.5,
+                "mounting_height_m": 0.3, **more}
+
+    house = _house(kind="bathroom")
+    shower = {"room_id": "hall", "kind": "shower", "body_m": [4.0, 0.0, 5.0, 1.0]}
+    devices = [outlet("a", "hall", 3.2), outlet("b", "room", 3.2), outlet("s", "hall", 1.0, type="switch")]
+    row, = _rows(house, "WET_ROOM_OUTLET", devices=devices, fixtures=[shower])
+    assert (row["place"], row["value"], row["status"], row["element_ids"]) == (
+        "Passage · R-a", 300.0, "NEEDS_LIMIT", ["a"])
+    assert row["note"].endswith("800 มม.")
+    row, = _rows(house, "WET_ROOM_OUTLET", devices=devices)
+    assert "ไม่มีตำแหน่งฝักบัว" in row["note"]
+    counts = {c["code"]: c["measured"] for c in design_checks(house)["checks"]}
+    assert counts["WET_ROOM_OUTLET"] is None
+
+
 def test_an_open_stair_landing_is_reported_and_a_closed_one_is_not() -> None:
     from tests.unit.test_stair_details import _house as stair_house
 
