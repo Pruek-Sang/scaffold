@@ -83,6 +83,10 @@ def test_open_items_follow_the_result():
     notes = {row[0]: row[1] for row in pending_rows(varied)}
     assert notes["น้ำหนักจรโถงและชานบันได"].startswith("L2 2.4, S1 3 kN/m²")
     assert notes["ประเภทการใช้งาน"].startswith("X ")
+    coded = _bundle([{**_room("FOYER-02", "hallway", 2.0), "room_name": "Stair Hall"},
+                     {**_room("LAND-02", "hallway", 2.0), "room_name": "Landing"},
+                     {**_room("HALL-02", "hallway", 2.0), "room_name": "Hallway Floor 2"}], [])
+    assert {r[0]: r[1] for r in pending_rows(coded)}["น้ำหนักจรโถงและชานบันได"].startswith("FOYER-02, LAND-02 2 ")
     muji = {row[0] for row in pending_rows(MUJI)}
     assert not muji & {"คอนกรีต จุดรองรับหลังคา", "น้ำหนักจรโถงและชานบันได"} and "แผ่นดินไหว" in muji
     known = copy.deepcopy(HIP)

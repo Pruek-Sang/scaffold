@@ -806,6 +806,7 @@ def build_multi_storey_framing_and_load_path(
             floor_number=fl_num,
             parking_slab_mode=parking_mode,
         )
+        occ["room_name"] = str(r.get("name") or "")
         wall_floor = wall_review.get(str(fl_num))
         if wall_floor is None:
             has_explicit_walls = any(b["wall_ids"] for b in beams_by_floor[fl_num])

@@ -79,6 +79,20 @@ def test_gable_closure_and_entry_show_only_on_the_sides_that_see_them() -> None:
     areas = {d: sheets.finish_areas(_side(d, _floor(), _scene())[1]) for d in ("SOUTH", "NORTH", "WEST", "EAST")}
     assert areas["EAST"]["gable"] == pytest.approx(0.5 * 6 * 1.5)
     assert "gable" not in areas["SOUTH"]
+    # Use A7's source and verify the elevation keeps the end face and clips a nearer fascia.
+    plane = {"properties": {"solved_geometry": {"faces": [{"vertices_mm": [
+        [0, 0, 3600], [8000, 0, 3600], [8000, 6000, 3600], [0, 6000, 3600]]}]}}}
+    beam = {"id": "b", "beam_code": "B1", "floor_number": 1, "start_x_m": 0, "start_y_m": 0,
+            "end_x_m": 8, "end_y_m": 0, "width_m": 0.2, "depth_m": 0.5, "top_z_m": 0}
+    geometry = {"floors": [{"floor_number": 1}], "ancillary_geometry": {"roof_planes": [plane], "beams_v2": [beam]}}
+    side = _side("SOUTH", _floor(), None, geometry=geometry)[1]
+    tie, = [f for f in side if f.finish == "roof_tie"]
+    assert tie.source == "RB-01" and tie.region.area == pytest.approx(8000 * 300)
+    end = _side("EAST", _floor(), None, geometry=geometry)[1]
+    assert sheets.finish_areas(end)["roof_tie"] == pytest.approx(0.045)
+    fascia = [(0, 3400), (8000, 3400), (8000, 3600), (0, 3600)]
+    masked = _side("SOUTH", _floor(), None, [("R", 10000, [], [fascia])], geometry)[1]
+    assert sheets.finish_areas(masked)["roof_tie"] == pytest.approx(0.8)
     assert "porch" not in areas["NORTH"] and areas["SOUTH"]["porch"] > 0
     assert areas["EAST"]["porch"] == pytest.approx(1.0 * 0.15)
 

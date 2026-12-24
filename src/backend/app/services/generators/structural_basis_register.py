@@ -121,8 +121,9 @@ def pending_rows(civil_v2: Mapping[str, Any], roof_register: Any = None) -> list
     stairs: dict[float, set[str]] = {}
     for room in civil_v2["framing"]["room_loads"]:
         code = str(room["room_code"])
+        identity = f"{code} {room.get('room_name') or ''}".lower()
         if (str(room["room_type"]).lower() in {"stair", "landing"}
-                or any(key in code.lower() for key in ("stair", "landing", "บันได", "ชานพัก"))):
+                or any(key in identity for key in ("stair", "landing", "บันได", "ชานพัก"))):
             stairs.setdefault(float(room["live_load_kn_m2"]), set()).add(code)
     if stairs:
         applied = ", ".join(f"{', '.join(sorted(names))} {load:g}" for load, names in sorted(stairs.items()))
