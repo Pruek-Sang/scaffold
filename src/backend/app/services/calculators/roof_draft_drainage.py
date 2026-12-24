@@ -98,6 +98,10 @@ def _face_eave(face: dict[str, Any], eaves: list[Any]) -> tuple[list[float], lis
 
 
 HIP_RULE = "hip_six_eaves/1"
+# These leaders carry on past the end of their gutter to the side wall instead of the wall below the eave.
+# F1 is the front eave over the entry: straight down it would run through the canopy, landing and steps.
+HIP_ALONG_GUTTER = ("F1", "F5", "F6")
+FORMER_HIP_ALONG_GUTTER = ("F5", "F6")
 
 
 def hip_span(solved: dict[str, Any], face: dict[str, Any]) -> tuple[list[float], list[float], bool]:
@@ -129,7 +133,9 @@ def hip_span(solved: dict[str, Any], face: dict[str, Any]) -> tuple[list[float],
             [b[i] - direction[i] * last for i in (0, 1)] + [b[2]], low_first)
 
 
-def hip_declaration(roof: dict[str, Any], lip_mm: float = LIP_ABOVE_EAVE) -> dict[str, Any]:
+def hip_declaration(
+    roof: dict[str, Any], lip_mm: float = LIP_ABOVE_EAVE, *, along_gutter: tuple[str, ...] = HIP_ALONG_GUTTER,
+) -> dict[str, Any]:
     """Route the leaders outside the occupied L and away from the open terrace."""
     from shapely.geometry import LineString, Polygon
 
@@ -137,7 +143,7 @@ def hip_declaration(roof: dict[str, Any], lip_mm: float = LIP_ABOVE_EAVE) -> dic
     footprint = Polygon(solved["inputs"]["footprint_mm"])
     if not footprint.is_valid or len(solved["eaves"]) != 6:
         raise DraftRoofError("Invalid support polygon or eave count")
-    declaration = eave_end_declaration(roof, (0., 0.), [], 100., hip=True, lip_mm=lip_mm)
+    declaration = eave_end_declaration(roof, (0., 0.), [], 100., hip=True, lip_mm=lip_mm, along_gutter=along_gutter)
     net = declaration["hydraulics"]["conveyance"]
     paths = [LineString([p[:2] for p in run["points_mm"]]) for run in net["run_paths"]
              if run["id"].endswith("-B")]
@@ -175,6 +181,13 @@ def declared_lip(roof: dict[str, Any], declaration: Any) -> float:
     except (KeyError, TypeError, ValueError):
         return LIP_ABOVE_EAVE
     return next((former for former in FORMER_LIPS if abs(lip - former) < 0.01), LIP_ABOVE_EAVE)
+
+
+def is_hip_declaration(roof: dict[str, Any], declaration: Any) -> bool:
+    """Whether the present rule, or the former F1 leader of older Runs, gives exactly this declaration."""
+    lip = declared_lip(roof, declaration)
+    return any(declaration == hip_declaration(roof, lip, along_gutter=along)
+               for along in (HIP_ALONG_GUTTER, FORMER_HIP_ALONG_GUTTER))
 
 
 def has_receiver_ratings(declaration: dict[str, Any]) -> bool:
@@ -216,7 +229,7 @@ def with_receiver_ratings(expected: dict[str, Any], supplied: dict[str, Any]) ->
 
 def eave_end_declaration(
     roof: dict[str, Any], away_from: tuple[float, float], columns: list[dict[str, Any]], diameter_mm: float,
-    *, hip: bool = False, lip_mm: float = LIP_ABOVE_EAVE,
+    *, hip: bool = False, lip_mm: float = LIP_ABOVE_EAVE, along_gutter: tuple[str, ...] = HIP_ALONG_GUTTER,
 ) -> dict[str, Any]:
     """Select one outlet at the free end of every gutter and route it to a pit clear of the footing."""
     solved, trim = roof["properties"]["solved_geometry"], roof["properties"]["edge_trim"]
@@ -254,7 +267,7 @@ def eave_end_declaration(
             # Wall support locations and shoes are proposals, never verified anchors.
             corner = min(solved["inputs"]["footprint_mm"], key=lambda p: math.dist(outlet, p))
             centre = (float(corner[0]), float(corner[1]))
-            if identity not in ("F5", "F6"):
+            if identity not in along_gutter:
                 along = [fx, fy]
             side = 250.0
         else:

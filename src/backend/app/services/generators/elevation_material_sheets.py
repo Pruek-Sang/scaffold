@@ -10,8 +10,10 @@ import logging
 import math
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from itertools import pairwise
 from typing import Any
 
+from app.services.calculators.roof_draft_drainage import GUTTER_WIDTH, INVERT_BELOW_LIP
 from app.services.generators.architectural_plan_geometry import (
     ElevationFacade,
     ElevationSlabProfile,
@@ -73,6 +75,8 @@ FINISHES: dict[str, Finish] = {
     "window": Finish("M9", "หน้าต่างอะลูมิเนียม กระจก", "A4, A-11", HexColor("#D5E8F0")),
     "door": Finish("M10", "ประตู", "A3, A-11", HexColor("#C79A6B")),
     "recess": Finish("M11", "ผนังด้านในที่จอดรถหรือเฉลียง", "ARCH-PLAST-INT", HexColor("#DDD8CC")),
+    "gutter": Finish("M12", "รางน้ำฝน กว้าง 130 มม.", "ยังไม่ตั้งราคา", HexColor("#A9BFC9")),
+    "rain_pipe": Finish("M13", "ท่อน้ำฝน พีวีซี", "SAN-PVC-4", HexColor("#7FA0B5")),
 }
 _PORCH_FINISH = {"concrete": "porch", "stair": "porch", "door_leaf": "cladding"}
 _ROOF_MATERIAL = {
@@ -253,11 +257,7 @@ def facade_surfaces(
         faces.append(Surface("gable", Polygon(ring).buffer(0), max(ends_at) + 500 * float(wall["thickness_m"]),
                              str(wall["id"])))
     for part in (scene or {}).get("entry_porch") or []:
-        angle = math.radians(float(part["angle_deg"]))
-        ux, uy = math.cos(angle), math.sin(angle)
-        cx, cy = (1000 * float(value) for value in part["center_m"])
-        w, d = 500 * float(part["width_m"]), 500 * float(part["depth_m"])
-        corners = [(cx + ux * a * w - uy * b * d, cy + uy * a * w + ux * b * d) for a in (-1, 1) for b in (-1, 1)]
+        corners = _porch_ring(part)
         along = [facade.project(corner) for corner in corners]
         base = 1000 * float(part["z_bottom_m"])
         depth = max(toward * corner[across] for corner in corners)
@@ -267,6 +267,102 @@ def facade_surfaces(
             region = region.difference(box(0, -1e6, facade.width_mm, min(floor.level_z_mm for floor in floors)))
         faces.append(Surface(_PORCH_FINISH.get(str(part.get("style_key")), "canopy"), region, depth, str(part["id"])))
     return [face for face in faces if face.region.area > 1]
+
+
+def _porch_ring(part: Mapping[str, Any]) -> list[tuple[float, float]]:
+    """Plan corners of one entry part, in order around it."""
+    angle = math.radians(float(part["angle_deg"]))
+    ux, uy = math.cos(angle), math.sin(angle)
+    cx, cy = (1000 * float(value) for value in part["center_m"])
+    w, d = 500 * float(part["width_m"]), 500 * float(part["depth_m"])
+    return [(cx + ux * a * w - uy * b * d, cy + uy * a * w + ux * b * d) for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+
+
+def _drainage(plane: Mapping[str, Any]) -> tuple[Mapping[str, Any], Mapping[str, Any]] | None:
+    """Gutter layout and pipe network of a roof, or nothing when either was not designed."""
+    properties = plane.get("properties") or {}
+    layout, hydraulics = properties.get("drainage_layout"), properties.get("drainage_hydraulics")
+    network = hydraulics.get("conveyance") if isinstance(hydraulics, Mapping) else None
+    if not isinstance(layout, Mapping) or not isinstance(network, Mapping) or not network.get("run_paths"):
+        return None
+    return layout, network
+
+
+def _pipe_segments(plane: Mapping[str, Any]) -> list[tuple[str, tuple[Any, Any], float]]:
+    """Leader name, 3D ends and bore radius of every straight rainwater pipe."""
+    drainage = _drainage(plane)
+    if drainage is None:
+        return []
+    layout, network = drainage
+    bore = {row["id"]: float(row["diameter_mm"]) / 2 for row in layout["outlets"]}
+    following = {row["id"]: row.get("next_run_id") for row in network["runs"]}
+    points = {row["id"]: row["points_mm"] for row in network["run_paths"]}
+    segments = []
+    for link in network["outlet_links"]:
+        name, run = str(link["outlet_id"]).replace("DP-", "RW-", 1), link["run_id"]
+        while run:
+            segments.extend((name, ends, bore[link["outlet_id"]]) for ends in pairwise(points[run]))
+            run = following[run]
+    return segments
+
+
+def drainage_surfaces(facade: ElevationFacade, plane: Mapping[str, Any], solved: Mapping[str, Any],
+                      depth: float) -> list[Surface]:
+    """Gutters and leaders of one roof whose own faces are drawn at ``depth``."""
+    drainage = _drainage(plane)
+    if drainage is None:
+        return []
+    layout, network = drainage
+    toward, across, label = _toward(facade), 1 - facade.axis, str(plane.get("label") or "R")
+    falls = {str(face["id"]): face["fall_direction_xy"] for face in solved["faces"]}
+    owner = {flow["gutter_id"]: str(flow["roof_face_id"]) for flow in layout["flow_paths"]}
+    levels = {row["id"]: row["endpoint_z_mm"] for row in network["gutter_grades"]}
+    faces = []
+    for gutter in layout["gutters"]:
+        (left, z_left), (right, z_right) = sorted(
+            (facade.project(point), float(z)) for point, z in zip(gutter["points_mm"], levels[gutter["id"]], strict=True))
+        ring: BaseGeometry = Polygon([(left, z_left), (right, z_right), (right, z_right + INVERT_BELOW_LIP),
+                                      (left, z_left + INVERT_BELOW_LIP)])
+        if right - left < GUTTER_WIDTH:
+            ring = box(left - GUTTER_WIDTH / 2, min(z_left, z_right), right + GUTTER_WIDTH / 2,
+                       max(z_left, z_right) + INVERT_BELOW_LIP)
+        # The roof is one layer here, so a gutter on its far side is the only one it hides.
+        away = toward * falls[owner[gutter["id"]]][across] < -0.5
+        behind = min(toward * point[across] for point in gutter["points_mm"])
+        faces.append(Surface("gutter", ring, behind if away else depth + 2, f"{label}:{gutter['id']}"))
+    for name, ends, radius in _pipe_segments(plane):
+        line = LineString([(facade.project(point), point[2]) for point in ends])
+        shape = line.buffer(radius, cap_style="flat") if line.length > 1 else Point(line.coords[0]).buffer(radius)
+        faces.append(Surface("rain_pipe", shape, max(toward * point[across] for point in ends) + radius, f"{label}:{name}"))
+    return faces
+
+
+def rain_pipe_clashes(planes: Iterable[Mapping[str, Any]], scene: Mapping[str, Any] | None) -> list[str]:
+    """Leaders that would pass through the entry canopy, its post, the landing or the steps."""
+    parts = [(Polygon(_porch_ring(part)), 1000 * float(part["z_bottom_m"]),
+              1000 * (float(part["z_bottom_m"]) + float(part["height_m"]))) for part in (scene or {}).get("entry_porch") or []]
+    found = set()
+    for plane in planes:
+        for name, (start, end), radius in _pipe_segments(plane):
+            for ring, low, high in parts:
+                z0, z1 = start[2], end[2]
+                if min(z0, z1) >= high or max(z0, z1) <= low:
+                    continue
+                cuts = [0.0, 1.0] if z0 == z1 else sorted(min(1.0, max(0.0, (z - z0) / (z1 - z0))) for z in (low, high))
+                run = LineString([[start[i] + (end[i] - start[i]) * t for i in (0, 1)] for t in cuts])
+                if run.distance(ring) < radius:
+                    found.add(f"{name} ({plane.get('label') or 'R'})")
+    return sorted(found)
+
+
+def _exposed_run_mm(planes: Iterable[Mapping[str, Any]], ground_mm: float) -> float:
+    """Longest plan length over which a leader's last run to its pit lies above the ground."""
+    longest = 0.0
+    last = {(id(plane), name): ends for plane in planes for name, ends, _radius in _pipe_segments(plane)}
+    for start, end in last.values():
+        share = min(1.0, max(0.0, (start[2] - ground_mm) / (start[2] - end[2]))) if start[2] > end[2] else 0.0
+        longest = max(longest, share * math.dist(start[:2], end[:2]))
+    return longest
 
 
 def ground_level(scene: Mapping[str, Any] | None) -> float:
@@ -576,6 +672,27 @@ def _finish_tags(view: _View, faces: Sequence[Surface], left: float, right: floa
     return count
 
 
+def _leader_names(view: _View, faces: Sequence[Surface], base: float, several_roofs: bool) -> list[str]:
+    """Name each rainwater leader whose foot shows, under the ground line. Neighbours share one line of text."""
+    feet: dict[str, tuple[float, float]] = {}
+    for face in faces:
+        low = face.region.bounds
+        if face.finish == "rain_pipe" and view.at(0, low[1])[1] - base < 300 / view.scale:
+            if face.source not in feet or low[1] < feet[face.source][0]:
+                feet[face.source] = low[1], view.at((low[0] + low[2]) / 2, 0)[0]
+    groups: list[tuple[float, list[str]]] = []
+    for source, (_low, x) in sorted(feet.items(), key=lambda row: row[1][1]):
+        roof, name = source.rsplit(":", 1)
+        text = f"{name} {roof.split('-')[0]}" if several_roofs else name
+        if groups and x - groups[-1][0] < 16:
+            groups[-1][1].append(text)
+        else:
+            groups.append((x, [text]))
+    for x, names in groups:
+        view.text(x, base - 5, ", ".join(names), align="centre", size=2.3, colour=ACCENT_NAVY)
+    return sorted(feet)
+
+
 def _tables(
     canvas: pdf_canvas.Canvas, card: tuple[float, float, float, float], areas: Mapping[str, float],
     roof_names: Sequence[str], roof_codes: Sequence[str], rows: Sequence[Mapping[str, Any]], notes: Sequence[str],
@@ -630,7 +747,8 @@ def draw_material_view(
     canvas: pdf_canvas.Canvas, source: GeneratorInput, floors: Sequence[DXFFloorInput], facade: ElevationFacade,
     shown: Sequence[Surface], rows: Sequence[Mapping[str, Any]],
     roof_models: Sequence[tuple[Mapping[str, Any], Mapping[str, Any]]],
-    *, ground: float, has_scene: bool, frame: Callable[[int, Callable[[tuple[float, float, float, float]], None]], None],
+    *, ground: float, scene: Mapping[str, Any] | None,
+    frame: Callable[[int, Callable[[tuple[float, float, float, float]], None]], None],
     grid_bubbles: Callable[[float, float, float, float, int], None],
 ) -> dict[str, Any]:
     """Draw the visible faces of one side. ``frame`` prints the sheet around it and hands the notes card to the tables."""
@@ -651,7 +769,16 @@ def draw_material_view(
         unary_union([face.region for face in shown]))
     open_mm = max((part.bounds[3] - part.bounds[1] for part in get_parts(under) if part.area > 1000), default=0.0)
     gap_note = [f"ใต้คานชั้นล่างเปิดโล่งสูงสุด {open_mm / 1000:.2f} ม. ยังไม่มีแบบปิดข้าง"] if open_mm >= 10 else []
-    notes = [*gap_note, *([] if has_scene else ["ไม่มีข้อมูลทางเข้าและหน้าจั่วจากภาพ 3 มิติ"])]
+    notes = [*gap_note, *([] if scene is not None else ["ไม่มีข้อมูลทางเข้าและหน้าจั่วจากภาพ 3 มิติ"])]
+    clashes = rain_pipe_clashes([plane for plane, _solved in roof_models], scene)
+    if clashes:
+        notes.append(f"ท่อน้ำฝน {', '.join(clashes)} ชนส่วนทางเข้า ต้องย้ายแนวก่อนใช้แบบ")
+    exposed = _exposed_run_mm([plane for plane, _solved in roof_models], ground)
+    if exposed >= 100:
+        notes.append(f"ท่อน้ำฝนช่วงลงบ่อยังลอยเหนือดินยาวถึง {exposed / 1000:.2f} ม. รอระดับดินก่อนวางแนวฝัง")
+    undrained = [str(plane.get("label") or "R") for plane, _solved in roof_models if _drainage(plane) is None]
+    if undrained:
+        notes.append(f"หลังคา {', '.join(undrained)} ยังไม่มีแนวรางและท่อน้ำฝน")
     if ground < -1:
         notes.append(f"ภาพ 3 มิติวางดินที่ {ground / 1000:+.3f} แต่รูปตัดใช้ +0.000 รอค่าสำรวจ")
     frame(scale, lambda card: _tables(canvas, card, areas, list(dict.fromkeys(m[0] for m in materials)),
@@ -719,7 +846,8 @@ def draw_material_view(
     marks = level_marks(floors, roof_models, ground)
     _levels(view, marks, right + 14)
     strings: dict[str, list[float]] = {}
-    y = base - 8.0
+    leaders = _leader_names(view, shown, base, len(roof_models) > 1)
+    y = base - (11.0 if leaders else 8.0)
     drop = 1.5
     grids = grid_positions(source, facade)
     fronts = [row for row in rows if not row["recessed"]]
@@ -733,13 +861,17 @@ def draw_material_view(
     if len(grids) > 1:
         strings["grid"] = _string(view, y, [at for _label, at in grids], "แนวเสา", drop)
         y -= 6.4
-    strings["overall"] = _string(view, y, [low_x, 0.0, facade.width_mm, high_x], "รวมและส่วนยื่น", drop)
+    # Overhangs are those of the house. Gutters and leaders reach further and are not part of them.
+    body = [face.region.bounds for face in shown if face.finish not in {"gutter", "rain_pipe"}]
+    reach = [min(0.0, *(b[0] for b in body)), max(facade.width_mm, *(b[2] for b in body))] if body else []
+    strings["overall"] = _string(view, y, [0.0, facade.width_mm, *reach], "รวมและส่วนยื่น", drop)
     grid_bubbles(view.origin[0], view.origin[1], ground, high_z, scale)
     canvas.restoreState()
     return {
         "direction": facade.direction, "scale_denominator": scale, "ground_mm": round(ground),
         "visible_area_m2": areas, "finish_tags": tags, "levels": marks, "strings_m": strings,
-        "open_below_mm": round(open_mm),
+        "open_below_mm": round(open_mm), "rain_leaders": leaders, "rain_pipe_clashes": clashes,
+        "rain_run_above_ground_mm": round(exposed),
         "grid": [label for label, _at in grids],
         "hull_mm": [round(value) for value in MultiPoint([(b[i], b[i + 1]) for b in bounds for i in (0, 2)]).bounds],
         "openings": [{key: value for key, value in row.items() if key != "opening"} for row in rows],

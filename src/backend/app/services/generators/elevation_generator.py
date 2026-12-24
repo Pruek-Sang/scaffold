@@ -39,6 +39,7 @@ from app.services.generators.drawing_conventions import (
 )
 from app.services.generators.drawing_orientation import resolve_drawing_orientation
 from app.services.generators.elevation_material_sheets import (
+    drainage_surfaces,
     draw_material_view,
     facade_surfaces,
     ground_level,
@@ -285,6 +286,7 @@ class ElevationGenerator(BaseGenerator):
         slabs, _storey_gaps = elevation_storey_projection(facade, elevation_wall_heights(floors))
         toward_viewer = 1. if facade.direction in {"NORTH", "EAST"} else -1.
         roofs = []
+        rain = []
         for plane, solved, _structure in roof_models:
             _edges, surfaces = roof_elevation_projection(solved, facade.direction, facade.project)
             trim = plane.get("properties", {}).get("edge_trim")
@@ -292,11 +294,12 @@ class ElevationGenerator(BaseGenerator):
             depth = max(toward_viewer * vertex[1 - facade.axis] for face in solved["faces"] for vertex in face["vertices_mm"])
             roofs.append((str(plane.get("label") or "R"), depth, [face["polygon"] for face in surfaces],
                           [face["polygon"] for face in fascia]))
+            rain.extend(drainage_surfaces(facade, plane, solved, depth))
         spec = source.spec_json if isinstance(source.spec_json, dict) else {}
         ground = ground_level(scene)
-        shown = visible_surfaces(facade_surfaces(
+        shown = visible_surfaces([*facade_surfaces(
             facade, floors, slabs, roofs, project_parapet_elevation(parapets, facade.project),
-            spec.get("architecture_geometry") or {}, scene), ground)
+            spec.get("architecture_geometry") or {}, scene), *rain], ground)
         orientation = extract_orientation(source.spec_json)
         composition = source.dxf_composition
         orientation_frame = resolve_drawing_orientation(orientation, composition.site_boundary if composition else None)
@@ -312,7 +315,7 @@ class ElevationGenerator(BaseGenerator):
         return draw_material_view(
             canvas, source, floors, facade, shown, opening_rows(facade, floors, shown, numbers),
             [(plane, solved) for plane, solved, _structure in roof_models], ground=ground,
-            has_scene=scene is not None, frame=frame, grid_bubbles=bubbles)
+            scene=scene, frame=frame, grid_bubbles=bubbles)
 
     @staticmethod
     def _text(canvas: pdf_canvas.Canvas, x: float, y: float, text: str, size_mm: float = 3.70) -> None:

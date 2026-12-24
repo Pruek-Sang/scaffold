@@ -1505,6 +1505,11 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                     assert f"{level['level_mm'] / 1000:+.3f}" in text, level
                 assert view["finish_tags"].keys() == {k for k in view["visible_area_m2"] if k != "void"}
                 assert view["strings_m"]["overall"] and sum(view["strings_m"]["grid"]) > 0
+                assert view["rain_pipe_clashes"] == [], view["rain_pipe_clashes"]
+                assert all(leader.rsplit(":", 1)[1] in text for leader in view["rain_leaders"])
+        planes = geometry["ancillary_geometry"]["roof_planes"]
+        outlets = [o["id"] for p in planes for o in (p["properties"].get("drainage_layout") or {}).get("outlets", [])]
+        assert outlets and len({leader for v in views for leader in v["rain_leaders"]}) == len(outlets)
         # The stair passage stands behind the front rooms, so no side shows it.
         assert named.keys() - recessed == {key for key, o in openings.items() if str(o["wall_segment_id"]) in exterior
                                            and o.get("opening_subtype") != "stair_passage"}
