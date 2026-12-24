@@ -56,6 +56,17 @@ def _half_panels(profile: dict[str, Any], action: str = "one_way") -> list[dict[
     return panels
 
 
+def test_short_columns_are_listed_as_work_outside_the_budget() -> None:
+    from app.services.generators.unbilled_work import unbilled_work
+
+    source, geometry, bundle = _house()
+    source.calc_results["civil"]["civil_v2"] = bundle
+    lines = [line for line in column_lines(geometry, bundle) if line["pedestal_volume_m3"] > 0]
+    row, = [r for r in unbilled_work(source) if r["ref"] == "unbilled.short_column"]
+    assert lines and row["quantity"] == round(sum(line["pedestal_volume_m3"] for line in lines), 3)
+    assert row["unit"] == "m3" and row["amount"] is None and len(row["source_ids"]) == len(lines)
+
+
 def test_column_lines_follow_each_grid_from_footing_to_top() -> None:
     _, geometry, bundle = _house()
     frozen = copy.deepcopy((geometry, bundle))

@@ -135,7 +135,7 @@ def setting_out_notes(result: Mapping[str, Any]) -> list[str]:
             notes.append("ตรวจ: ขั้นทางเข้าอยู่ในแนวทางรถ")
     if not result["drives"]:
         notes.append("ไม่มีช่องรถด้านหน้าใน Run นี้")
-    notes.append("ยังไม่มีแบบทางเท้าจากถนนถึงทางเข้า ทางรถและพื้นนอกบ้านยังไม่มีใน BOQ")
+    notes.append("ยังไม่มีแบบทางเท้าจากถนนถึงทางเข้า ทางรถและพื้นนอกบ้านยังไม่รวมในงบ")
     return notes
 
 

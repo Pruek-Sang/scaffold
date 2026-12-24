@@ -1256,6 +1256,11 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                 else:
                     assert quantity == pytest.approx(line["quantity"])
             assert not decisions
+            # Work that the model measures and no budget row prices keeps its quantity on the scope sheet.
+            unbilled = {r["ref"]: r for r in review["scope"] if r["ref"].startswith("unbilled.")}
+            assert unbilled.keys() == {"unbilled.drive", "unbilled.short_column"} | (
+                {"unbilled.gable_wall"} if case.startswith("muji") else set())
+            assert all(r["quantity"] > 0 and r["status"] == "EXCLUDED" for r in unbilled.values())
             parts = calculations["sanitary"]["route_measurements"]["accessories"]
             assert parts and not budget["unmatched"]
             supports = calculations["sanitary"]["route_measurements"]["support_check"]

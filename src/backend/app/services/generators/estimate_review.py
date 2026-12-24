@@ -397,6 +397,10 @@ def _scope(data: GeneratorInput, source: list[dict[str, Any]]) -> list[dict[str,
     for opening in geometry.get("openings") or []:
         if opening.get("opening_type") == "opening":
             add(str(opening.get("id") or ""), "ช่องทางผ่าน", "ไม่มีบาน ไม่รวมในรายการซื้อเฉพาะบาน", "EXCLUDED")
+    if data.spec_json.get("unbilled_work_version"):
+        from app.services.generators.unbilled_work import unbilled_work
+
+        rows.extend(unbilled_work(data))
     return rows
 
 

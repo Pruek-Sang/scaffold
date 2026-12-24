@@ -1527,6 +1527,9 @@ async def execute_design_run(
                 runtime_snapshot[ARCHITECTURE_SNAPSHOT_KEY], runtime_snapshot["muji_plan_review"], draft,
             )
         runtime_snapshot["takeoff_review_version"] = 1
+        from app.services.generators.unbilled_work import VERSION as unbilled_work_version
+
+        runtime_snapshot["unbilled_work_version"] = unbilled_work_version
 
         # Materialize the same geometry-enriched calculation snapshot that
         # document generators consume.  This prevents typed DB rows and export
