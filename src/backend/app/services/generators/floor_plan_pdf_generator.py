@@ -1337,7 +1337,7 @@ class FloorPlanPDFGenerator(BaseGenerator):
         c: pdf_canvas.Canvas, items: Sequence[str], across: tuple[float, float], band: tuple[float, float],
     ) -> bool:
         """Print the key in whole phrases, or nothing when it does not fit the band."""
-        font, size, leading = _pdf_font_name(), 9.0, 12.5
+        font, size, leading = _pdf_font_name(), 10.0, 12.5
         lines: list[str] = []
         for item in items:
             joined = f"{lines[-1]} · {item}" if lines else item
