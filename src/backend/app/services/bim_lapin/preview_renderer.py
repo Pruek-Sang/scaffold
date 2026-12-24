@@ -747,9 +747,9 @@ def _beam_triangles(beam: dict[str, Any]) -> list[tuple[np.ndarray, np.ndarray, 
 
 def _structure_mesh(
     scene: dict[str, Any], first_id: int,
-) -> tuple[list[tuple[np.ndarray, np.ndarray, np.ndarray, str, float, int]], dict[int, tuple[str, str]]]:
-    """Beams, foundations and ceilings that the outside views leave out, with (kind, drawing code) for each solid."""
-    solids: list[tuple[str, str, str, list[tuple[np.ndarray, np.ndarray, np.ndarray]]]] = []
+) -> tuple[list[tuple[np.ndarray, np.ndarray, np.ndarray, str, float, int]], dict[int, tuple[str, str | None]]]:
+    """Build section solids with their kind and source code, if specified."""
+    solids: list[tuple[str, str | None, str, list[tuple[np.ndarray, np.ndarray, np.ndarray]]]] = []
     for beam in scene.get("beams") or []:
         solids.append(("beam", str(beam["code"]), "beam", _beam_triangles(beam)))
     for pad in scene.get("foundations") or []:
@@ -765,10 +765,13 @@ def _structure_mesh(
             pile["x_m"], pile["y_m"], pile["top_z_m"] - shown, pile["diameter_m"], pile["diameter_m"], shown)))
     for board in scene.get("ceilings") or []:
         thickness = float(board["thickness_m"])
-        solids.append(("ceiling", str(board["material_ref"]), "ceiling", _slab_triangles(
+        # Historical roof closures supply the slab outline but no finish specification.
+        material = board.get("material_ref")
+        material_ref = (material.strip() or None) if isinstance(material, str) else None
+        solids.append(("ceiling", material_ref, "ceiling", _slab_triangles(
             Polygon(board["exterior_m"], board.get("holes_m") or []), float(board["z_top_m"]) - thickness, thickness)))
     triangles: list[tuple[np.ndarray, np.ndarray, np.ndarray, str, float, int]] = []
-    owners: dict[int, tuple[str, str]] = {}
+    owners: dict[int, tuple[str, str | None]] = {}
     for identity, (kind, code, style, faces) in enumerate(solids, first_id):
         owners[identity] = (kind, code)
         triangles.extend((a, b, c, style, 1.0, identity) for a, b, c in faces)
@@ -972,7 +975,11 @@ def render_scene_preview_png(
             codes: dict[str, set[str]] = {}
             for identity in faces.keys() & owners.keys():
                 kind, code = owners[identity]
-                codes.setdefault(kind, set()).add(code)
+                # A-12 reads its ceiling legend directly from the cut report.
+                if kind == "ceiling" and code is None:
+                    code = "ยังไม่ระบุวัสดุฝ้า"
+                if code is not None:
+                    codes.setdefault(kind, set()).add(code)
             elements: dict[str, set[str]] = {}
             for identity in faces.keys() & (cut_elements or {}).keys():
                 meta = (cut_elements or {})[identity]
