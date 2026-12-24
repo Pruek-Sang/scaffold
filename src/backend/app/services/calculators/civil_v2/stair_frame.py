@@ -51,6 +51,10 @@ class _Frame:
         self.turn_width = turn[c + 2] - turn[c]
         low = abs(self.turn[0] - self.r[0]) < abs(self.turn[1] - self.r[1])
         self.fold, self.far = (self.turn[1], self.r[0]) if low else (self.turn[0], self.r[1])
+        # A beam under a riser or a fold sits behind its line. On the line it would stand 100 mm into the lower tread.
+        half = POST_M / 2
+        self.top_beam = self.last + math.copysign(half, self.last - self.fold)
+        self.fold_beam = self.fold + math.copysign(half, self.far - self.fold)
         self.rect = rect
 
     def point(self, r: float, c: float) -> tuple[float, float]:
@@ -167,7 +171,7 @@ def _frame_one(
     for axis, station, span in sorted(missing, key=reach):
         add(high, axis, station, *span, "stair opening edge")
     if not _covered(beams_by_floor[high], frame.cross, frame.last, *frame.c):
-        add(high, frame.cross, frame.last, *frame.c, "top landing")
+        add(high, frame.cross, frame.top_beam, *frame.c, "top landing")
     # 2. The first riser rests on a beam of the lower floor.
     if not _covered(beams_by_floor[low], frame.cross, frame.first, *frame.c):
         add(low, frame.cross, frame.first, *frame.c, "first riser")
@@ -193,7 +197,7 @@ def _frame_one(
                  for e in ends(station) if e["column"] is None]
         return not _hits(band, level - 0.35, level, openings) and not any(_hits(p, bottom, level, openings) for p in posts)
 
-    options = [("wall", frame.far), ("fold", frame.fold)]
+    options = [("wall", frame.far), ("fold", frame.fold_beam)]
     chosen = next((row for row in options if clear(row[1])), None)
     if chosen is None:
         plan["gaps"].append("The landing beam crosses an opening on both lines")
@@ -234,9 +238,11 @@ def _frame_one(
             continue
         plan["strips"].append({
             "flight_id": str(flight["id"]), "width_m": strip[1] - strip[0], "centre_m": (strip[0] + strip[1]) / 2,
+            "lead_m": max(0.0, abs(_span(beam)[2] - frame.fold) - abs(station - frame.fold)),
             "flight_m": abs(station - frame.fold), "landing_m": frame.turn[1] - frame.turn[0],
             "landing_width_m": frame.turn_width / 2,
-            "support_m": abs(station - chosen[1]), "overhang_m": max(0.0, abs(station - frame.far) - abs(station - chosen[1])),
+            "support_m": abs(station - chosen[1]) + max(0.0, abs(_span(beam)[2] - frame.fold) - abs(station - frame.fold)),
+            "overhang_m": max(0.0, abs(station - frame.far) - abs(station - chosen[1])),
             "treads": len(flight["treads"]), "risers": len(flight["risers"]),
             "going_m": float(stair["net_going_mm"]) / 1000, "rise_m": float(stair["rise_mm"]) / 1000,
             "riser_beam_id": beam["id"], "landing_beam_id": landing["id"],
@@ -273,9 +279,11 @@ def design_strips(plan: Row, live_kpa: float, finish_kpa: float, profile: Row) -
             landing_dead = gamma * slab / 1000 + finish_kpa
             # Stations from the riser beam. The landing may reach past the landing beam.
             steps = 200
-            total = strip["flight_m"] + strip["landing_m"]
+            lead = strip["lead_m"]  # The floor slab carries the part between the riser and its beam.
+            total = lead + strip["flight_m"] + strip["landing_m"]
             dx = total / steps
-            cells = [((i + 0.5) * dx, (flight_dead * strip["width_m"], live_kpa * strip["width_m"]) if (i + 0.5) * dx < strip["flight_m"]
+            cells = [((i + 0.5) * dx, (0.0, 0.0) if (i + 0.5) * dx < lead else
+                      (flight_dead * strip["width_m"], live_kpa * strip["width_m"]) if (i + 0.5) * dx < lead + strip["flight_m"]
                       else (landing_dead * strip["landing_width_m"], live_kpa * strip["landing_width_m"])) for i in range(steps)]
             dead, live = (sum(w[k] for _, w in cells) * dx for k in (0, 1))
             far = [sum(w[k] * x for x, w in cells) * dx / span for k in (0, 1)]
@@ -318,7 +326,7 @@ def design_strips(plan: Row, live_kpa: float, finish_kpa: float, profile: Row) -
         pitch, area, strength = bars or (100, 0.0, 0.0)
         develop = tension_development_mm(12, material) / 1000
         across = math.ceil(strip["width_m"] * 1000 / pitch - 1e-9) + 1
-        inclined = strip["flight_m"] * slope
+        inclined = strip["lead_m"] + strip["flight_m"] * slope
         length = inclined + strip["landing_m"]
         distribution = min(300, 25 * math.floor(math.pi * 36 * 1000 / minimum / 25))
         rows.append({
