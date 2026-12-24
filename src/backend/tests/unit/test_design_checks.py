@@ -4,6 +4,7 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
+from shapely.geometry import box
 
 from app.services.calculators.design_checks import CHECKS, design_checks
 
@@ -93,6 +94,20 @@ def test_the_drive_slope_is_read_and_missing_inputs_are_not_a_pass() -> None:
     assert _rows(_house(), "DRIVE_SLOPE", drives=[{**drive, "rise_mm": 0.0, "slope_percent": 0.0}]) == []
     counts = {c["code"]: c["measured"] for c in design_checks(_house())["checks"]}
     assert counts["DRIVE_SLOPE"] is None and counts["DOORS_AND_FURNITURE"] is None
+
+
+def test_footings_that_share_ground_or_leave_the_plot_are_reported() -> None:
+    def pad(code: str, x: float, y: float) -> dict[str, Any]:
+        return {"code": code, "center_m": [x, y], "width_m": 2.0, "length_m": 2.0}
+
+    plot = box(0, 0, 10_000, 10_000)
+    assert _rows(_house(), "FOOTING_PLACE", footings=[pad("A", 1, 1), pad("B", 3, 1)], plot=plot) == []
+    shared, = _rows(_house(), "FOOTING_PLACE", footings=[pad("A", 2, 2), pad("B", 3.7, 2)], plot=plot)
+    assert (shared["element_ids"], shared["value"], shared["status"]) == (["A", "B"], 300.0, "OUTSIDE_LIMIT")
+    over, = _rows(_house(), "FOOTING_PLACE", footings=[pad("A", 0.85, 5)], plot=plot)
+    assert (over["element_ids"], over["value"]) == (["A"], 150.0)
+    counts = {c["code"]: c["measured"] for c in design_checks(_house())["checks"]}
+    assert counts["FOOTING_PLACE"] is None
 
 
 def test_an_open_stair_landing_is_reported_and_a_closed_one_is_not() -> None:

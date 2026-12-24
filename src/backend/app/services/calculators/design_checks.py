@@ -23,6 +23,7 @@ CHECKS = {
     "DOOR_LEAF_PASSAGE": ("ทางเดินที่เหลือข้างบานประตูที่เปิดอยู่", "กลับด้านเปิด ใช้บานเลื่อน หรือขยายทางเดิน"),
     "OPEN_EDGE": ("ขอบเปิดที่ยังไม่มีราวกันตกในข้อมูล", "เพิ่มราวพร้อมจุดยึด หรือปิดช่องด้วยผนัง"),
     "COLUMN_WALL_GAP": ("ช่องแคบระหว่างเสากับผนัง", "ปิดช่องให้ชนผนัง ขยับผนัง หรือให้วิศวกรทบทวนตำแหน่งเสา"),
+    "FOOTING_PLACE": ("ฐานรากที่ซ้อนกันหรือเลยแนวเขตที่ดิน", "ใช้ฐานร่วม ฐานตีนเป็ด หรือย้ายตำแหน่งโดยวิศวกร"),
     "DRIVE_SLOPE": ("ความชันทางรถ", "ยืดทางรถ ลดระดับพื้นจอด หรือยืนยันระดับถนนและดิน"),
     "CLEAR_HEIGHT": ("ความสูงใต้ฝ้าและแถบใต้คานเทียบเป้าหมายห้อง", "ปรับแนวคานหรือระดับชั้นโดยวิศวกร หรือยอมรับแถบต่ำ"),
     "DOORS_AND_FURNITURE": ("จำนวนประตูในห้องที่วางเครื่องเรือนหลักไม่ได้", "ลดหรือย้ายประตู หรือเปลี่ยนการใช้ห้อง"),
@@ -30,6 +31,7 @@ CHECKS = {
 LIMIT_BASES = {
     "OWNER_DRAFT": "เกณฑ์ร่างของเจ้าของสำหรับทางเดิน วิศวกรต้องยืนยัน",
     "ROOM_TARGET": "เป้าหมายความสูงของห้องในข้อมูลรุ่นนี้",
+    "MODEL_GEOMETRY": "ขนาดและตำแหน่งในแบบรุ่นนี้ ฐานสองตัวใช้ที่เดียวกันหรืออยู่นอกที่ดินไม่ได้",
 }
 
 
@@ -157,6 +159,30 @@ def _heights(floor: Row, rooms: list[Row], rings: dict[str, Polygon], finishes: 
     return count, rows
 
 
+def _footings(floor: Row, footings: Sequence[Row], plot: Any) -> tuple[int, list[Row]]:
+    """Bodies in plan. Footings at different depths still count: one would bear on or undermine the other."""
+    bodies = []
+    for footing in footings:
+        (x, y), w, d = footing["center_m"], 500 * float(footing["width_m"]), 500 * float(footing["length_m"])
+        bodies.append((str(footing["code"]), box(1000 * x - w, 1000 * y - d, 1000 * x + w, 1000 * y + d)))
+    rows = []
+
+    def add(place: str, ids: list[str], shape: Any, note: str) -> None:
+        x0, y0, x1, y1 = shape.bounds
+        rows.append(_row("FOOTING_PLACE", floor, place, shape.centroid, min(x1 - x0, y1 - y0), "มม.", ids=ids, limit=0.0,
+                         basis="MODEL_GEOMETRY", note=note))
+
+    for index, (code, body) in enumerate(bodies):
+        for other, there in bodies[index + 1:]:
+            shared = body.intersection(there)
+            if shared.area > TOUCH_MM * REACH_MM:
+                add(f"ฐานราก {code} กับ {other}", [code, other], shared, f"ซ้อนกัน {shared.area / 1e6:.2f} ตร.ม. ในผัง")
+        outside = body.difference(plot) if plot is not None else None
+        if outside is not None and outside.area > TOUCH_MM * REACH_MM:
+            add(f"ฐานราก {code}", [code], outside, "เลยแนวเขตที่ดิน")
+    return len(bodies), rows
+
+
 def _doors_and_furniture(floor: Row, rooms: list[Row], openings: Sequence[Row], furniture: Sequence[Row],
                          rings: dict[str, Polygon]) -> tuple[int, list[Row]]:
     from app.services.generators.floor_plan_references import furniture_problems
@@ -174,7 +200,8 @@ def _doors_and_furniture(floor: Row, rooms: list[Row], openings: Sequence[Row], 
 
 
 def design_checks(geometry: Row, *, furniture: Sequence[Row] | None = None, finishes: Iterable[Row] = (),
-                  targets: Iterable[Row] = (), drives: Sequence[Row] | None = None) -> Row:
+                  targets: Iterable[Row] = (), drives: Sequence[Row] | None = None, footings: Sequence[Row] | None = None,
+                  plot: Any = None) -> Row:
     """Rows for each rule, with the number of places measured. `None` input means that rule was not measured."""
     walls = {str(w["id"]): w for w in geometry["walls"]}
     rings = room_rings(geometry)
@@ -203,6 +230,10 @@ def design_checks(geometry: Row, *, furniture: Sequence[Row] | None = None, fini
             add("DOORS_AND_FURNITURE", _doors_and_furniture(
                 floor, rooms, openings, [p for p in furniture if str(p["floor_id"]) == key], rings))
     add("OPEN_EDGE", _open_edges(geometry, floors))
+    if footings:
+        add("FOOTING_PLACE", _footings(floors[0], footings, plot))
+    else:
+        counts["FOOTING_PLACE"] = None
     if furniture is None:
         counts["DOORS_AND_FURNITURE"] = None
     counts["DRIVE_SLOPE"] = None if drives is None else len(drives)
@@ -227,6 +258,9 @@ def run_design_checks(source: Any) -> Row | None:
     if not isinstance(geometry, dict) or scene is None:
         return None
     site = read_site_setting_out(source, scene)
+    boundary = source.dxf_composition.site_boundary if source.dxf_composition else None
+    plot = Polygon(boundary.vertices) if boundary is not None and len(boundary.vertices) > 2 else None
     return design_checks(
         geometry, furniture=scene["furniture"], finishes=(spec.get("architecture") or {}).get("ceiling_finishes") or (),
-        targets=spec.get("brief_ceiling_targets") or (), drives=None if site is None else site["drives"])
+        targets=spec.get("brief_ceiling_targets") or (), drives=None if site is None else site["drives"],
+        footings=scene.get("foundations"), plot=plot if plot is not None and plot.is_valid else None)
