@@ -1807,7 +1807,8 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             text = " ".join(" ".join(page.get_text().split()) for page in pages)
         alerts = register.get("ceiling_alerts", [])
         if case.startswith("hip"):
-            assert any(a["room_name"] == "Kitchen" and a["pipe_id"] == "SOIL-10" for a in alerts)
+            # No beam crosses the wet rooms, so every upper drain lies between the lower ceiling and the slab.
+            assert alerts == []
         for alert in alerts:
             assert str(alert["run_id"]) == str(run_id)
             assert alert["board_mm"] - alert["underside_mm"] == pytest.approx(alert["below_ceiling_mm"])
