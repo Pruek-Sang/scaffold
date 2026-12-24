@@ -339,8 +339,9 @@ def _combined_footing_scenario(axis: str, mode: str = "combined") -> tuple[dict[
                 for field in ("y_m", "start_y_m", "end_y_m", "width_m", "area_sqm"):
                     if field in row:
                         row[field] *= 0.47
+    # The bearing check includes the fill and pedestals above the pad, so these soils leave a pair that fits.
     qa_kpa, roof_dead_kn = (120.0, 0.0) if axis == "Y" else (
-        (45.0, 800.0) if mode == "combined" else (52.0, 1250.0)
+        (56.0, 1000.0) if mode == "combined" else (60.0, 1250.0)
     )
     result = run_civil_v2_pipeline(
         spec={"civil": {"soil_bearing_kpa": qa_kpa, "foundation_mode": mode}},
@@ -376,6 +377,17 @@ def test_combined_footing_loads_layout_and_takeoff_are_axis_aligned(axis: str, m
         rows = [row for row in bundle["rebar_takeoff"]["rebar_rows"] if row["member_id"] == footing["footing_code"]]
         assert len(rows) == 3
         assert sum(row["weight_kg"] for row in rows) == pytest.approx(footing["rebar"]["total_weight_kg"], abs=0.02)
+
+
+def test_overlapping_pads_that_cannot_be_combined_stay_a_reported_conflict() -> None:
+    bundle = run_civil_v2_pipeline(
+        spec={"civil": {"soil_bearing_kpa": 45.0, "foundation_mode": "combined"}},
+        architecture_geometry=_synthetic_two_storey_house(), roof_total_dead_kn=800.0,
+    )["civil_v2"]
+    pairs = [row["footing_codes"] for row in bundle["foundation_overlap_findings"]]
+    assert ["F3", "F7"] in pairs
+    assert [row["footing_codes"] for row in bundle["foundation_layout_conflicts"]] == pairs
+    assert not any(f["foundation_type"] == "combined" for f in bundle["foundations"])
 
 
 def test_isolated_combined_and_pile_cap_benchmarks() -> None:

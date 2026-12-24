@@ -1172,8 +1172,8 @@ async def _frame_readback(
             assert float(soffit_rows[0]["quantity"]) == pytest.approx(19.14, abs=1e-3)
             assert soffit_rows[0]["unit"] == "m2" and soffit_rows[0]["discipline"] == "architecture"
             assert soffit_rows[0]["quantity_evidence_id"] not in billed
-            assert run["result_summary"]["boq_item_count"] == 87
-            assert run["result_summary"]["boq_pending_rate_count"] == 36
+            assert run["result_summary"]["boq_item_count"] == 88  # Pedestal concrete has its own row.
+            assert run["result_summary"]["boq_pending_rate_count"] == 37
             assert Decimal(str(boq["grand_total_thb"])) == expected
             park_room_id = next(
                 r["id"] for r in snapshot["architecture_geometry"]["rooms"] if r["room_type"] == "parking"
@@ -1184,10 +1184,11 @@ async def _frame_readback(
             ]
             assert len(park_ceilings) == 1 and park_ceilings[0]["material_ref"] == "ARCH-SOFFIT-V3"
         else:
-            # Guard that Civil V2 retains all 24 floor beams (GB + B2) in equilibrium on HIP.
+            # Guard that Civil V2 retains all 24 floor beams (GB + B2) and the 6 stair beams in equilibrium on HIP.
             cv = results["civil"]["civil_v2"]
             framing = cv["framing"]
-            assert len(cv["beam_designs"]) == len(snapshot["architecture_geometry"]["ancillary_geometry"]["beams_v2"]) == 24
+            assert len(cv["beam_designs"]) == len(snapshot["architecture_geometry"]["ancillary_geometry"]["beams_v2"]) == 30
+            assert sum(bool(b.get("role")) for b in snapshot["architecture_geometry"]["ancillary_geometry"]["beams_v2"]) == 6
             assert framing["equilibrium"]["balanced"] is True
             assert framing["equilibrium"]["dead_error_kn"] <= 1e-6
             assert framing["equilibrium"]["live_error_kn"] <= 1e-6
@@ -2140,7 +2141,7 @@ async def _check_boq_table_prices(db, call, run, case, pytestconfig):
     assert not budget["payable"] and not budget["unmatched"], budget["unmatched"]
     lines = {line["ref"]: line for line in budget["items"]}
     assert len(lines) == len(budget["items"])
-    assert sum(row["group"] == "measured" for row in lines.values()) == (60 if case.startswith("hip") else 40)
+    assert sum(row["group"] == "measured" for row in lines.values()) == (62 if case.startswith("hip") else 41)
     assert not set(lines).intersection(row["price_snapshot"]["quantity_evidence_id"] for row in billed)
     assert all(row["unit_price_thb"] > 0 and row["total_price_thb"] > 0 and row["source"]
                for row in lines.values())

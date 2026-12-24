@@ -362,7 +362,9 @@ def test_calculated_run_reaches_section_model_scene_and_foundation_plan() -> Non
     assert model is not None
     assert {row["id"]: row["depth_mm"] for row in model["footings"]} == {
         row["footing_code"]: pytest.approx(row["depth_m"] * 1000) for row in civil["foundations"]}
-    assert not any("top_z_mm" in row for row in model["footings"])
+    assert {row["id"]: row["top_z_mm"] for row in model["footings"]} == {
+        row["footing_code"]: pytest.approx(row["top_z_m"] * 1000) for row in civil["foundations"]}
+    assert {row["top_level_status"] for row in civil["foundations"]} == {"ASSUMED"}
 
     geometry = source.spec_json["architecture_geometry"]
     floors = [DXFFloorInput(uuid.UUID(row["id"]), row["floor_number"], float(row["level_z_m"]) * 1000,

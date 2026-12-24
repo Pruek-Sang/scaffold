@@ -175,8 +175,16 @@ def test_floor_framing_reconciles_quantities_and_support_edges() -> None:
             assert sum(e["length_m"] for e in panel["open_edges"]) == pytest.approx(expected, abs=0.002), panel["code"]
             checked += 1
     assert checked == len(bundle["slab_designs"])
-    # Ground beams sit below their slab. Floor beams share the slab depth.
-    assert floors[0]["shared_concrete_m3"] == 0 < floors[1]["shared_concrete_m3"]
+    # Ground beams sit below their slab. Floor beams share the slab depth, and new Runs bill that part once.
+    assert bundle["rebar_takeoff"]["shared_concrete_deducted"] is True
+    assert floors[0]["shared_concrete_m3"] == floors[1]["shared_concrete_m3"] == 0
+    shared = [row["shared_m3"] for row in bundle["rebar_takeoff"]["concrete_rows"] if row["category"] == "suspended_slab"]
+    assert sum(shared) > 0
+    before = copy.deepcopy(bundle)
+    del before["rebar_takeoff"]["shared_concrete_deducted"]
+    old = floor_framing(geometry, before)
+    assert old[0]["shared_concrete_m3"] == 0 < old[1]["shared_concrete_m3"]
+    assert old[1]["shared_concrete_m3"] == pytest.approx(sum(shared), abs=0.02)
 
 
 def test_open_edge_names_the_side_without_a_beam() -> None:
