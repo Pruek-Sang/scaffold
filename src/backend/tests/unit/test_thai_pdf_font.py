@@ -19,9 +19,9 @@ def seed_roles() -> None:
     """These checks need no database."""
 
 
-def _page(text: str, font: str) -> pymupdf.Page:
+def _page(text: str, font: str, width: float = 400) -> pymupdf.Page:
     body = io.BytesIO()
-    canvas = Canvas(body, pagesize=(400, 100))
+    canvas = Canvas(body, pagesize=(width, 100))
     canvas.setFont(font, 20)
     canvas.drawString(20, 40, text)
     canvas.save()
@@ -48,7 +48,8 @@ def test_a_tone_mark_stands_above_the_upper_vowel(bold: bool) -> None:
 
 def test_the_text_behind_the_page_stays_as_typed() -> None:
     font = get_pdf_font_name()
-    page = _page(TEXT, font)
+    # Text past the edge of the page is not read back, so the page is wider than the line.
+    page = _page(TEXT, font, width=pdfmetrics.stringWidth(TEXT, font, 20) + 40)
     assert page.get_text().strip() == TEXT
     assert page.search_for("เบื้องต้น") and page.search_for("น้ำทิ้ง")
     shaped = pdfmetrics.getFont(font).shape(TEXT)

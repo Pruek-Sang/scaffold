@@ -1649,6 +1649,8 @@ async def check_run_outputs(client, headers, config, session, project, run, case
 
     def plan_references():
         """The plan sends the reader to the right page of A2 and A6 and repeats the ceilings of E3."""
+        from openpyxl import load_workbook
+
         sides = {"SOUTH": "bottom", "NORTH": "top", "WEST": "left", "EAST": "right"}
         elevations = {sides[view["direction"]]: page for page, view in enumerate(metadata["A2"]["pages"], 1)}
         zones = {zone["id"]: zone for page in metadata["E3"]["ceiling_zones"]["pages"] for zone in page["zones"]}
@@ -1669,6 +1671,15 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                         assert ceiling.startswith(f"{zone['tag']} {zone['height_mm'] / 1000:.2f}"), (ceiling, zone)
                     assert ceiling != "ไม่มีข้อมูล" and ceiling in text, ceiling
         assert cuts == len(metadata["A6"]["canonical_sections"]) * len(metadata["FLR-PLAN-PDF"]["setting_out"]) > 0
+        # The floor code of each room is the same on the plan and in BOQ-ARCH, and every room is billed once.
+        drawn = {key: code for record in metadata["FLR-PLAN-PDF"]["setting_out"] for key, code in record["floor_codes"].items()}
+        booked = {row["room_id"]: row for row in metadata["BOQ-ARCH"]["floor_codes"]}
+        assert drawn == {key: row["code"] for key, row in booked.items()} and None not in drawn.values(), drawn
+        assert drawn.keys() == {str(room["id"]) for room in geometry["rooms"]}
+        assert all(row["boq_m2"] and row["boq_m2"] > 0 for row in booked.values()), booked
+        page = load_workbook(io.BytesIO(files["BOQ-ARCH"]), data_only=True)["รหัสพื้นรายห้อง"]
+        listed = [row[2] for row in page.iter_rows(min_row=3, max_row=2 + len(booked), values_only=True)]
+        assert listed == [row["code"] for row in metadata["BOQ-ARCH"]["floor_codes"]], listed
         return f"{len(zones)} zones, {cuts} section references"
 
     if case.startswith(("hip", "muji")):
@@ -1712,6 +1723,9 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         with _pdf(files["X3"]) as pdf:
             assert len(pdf) == 2
             text = " ".join(pdf[1].get_text().split())
+        section, ramp = placed["drive_section"], placed["drives"][0]
+        assert (section["run_mm"], section["rise_mm"]) == (ramp["length_mm"], ramp["rise_mm"])
+        assert f"รูปตัดตามแนวทางรถ 1:{section['scale']}" in text and f"ชัน {ramp['slope_percent']:.1f}%" in text
         # The plot has no survey file, and the sheet says so.
         missing = [name for name, value, _origin in placed["sources"] if value == "–"]
         assert {"หมุดเขตและพิกัด", "ระดับดินจริง", "แผนที่และภาพถ่าย"} <= set(missing)

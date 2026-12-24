@@ -178,6 +178,8 @@ def test_a_wide_bay_takes_a_smaller_scale_and_stays_in_the_frame() -> None:
     assert bay_scale([r for r in rows if r["lintel"]]) == 50
     row = next(r for r in rows if r["lintel"])
     row.update(width_mm=6000)
+    assert bay_scale([row]) == 100
+    row.update(width_mm=5000)
     assert bay_scale([row]) == 75
     buffer = io.BytesIO()
     c = pdf_canvas.Canvas(buffer, pagesize=landscape(A3))

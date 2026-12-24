@@ -4,8 +4,10 @@ from types import SimpleNamespace
 
 import pymupdf
 import pytest
+from openpyxl import Workbook
 
 from app.services.generators.base import DXFSectionLineInput
+from app.services.generators.floor_finish_codes import floor_code, floor_code_note, floor_code_rows, floor_code_sheet
 from app.services.generators.floor_plan_pdf_generator import FloorPlanPDFGenerator
 from app.services.generators.floor_plan_references import index_entries, room_ceilings, section_view
 from app.services.generators.opening_detail_sheets import set_out_text
@@ -97,3 +99,29 @@ def test_set_out_reads_the_same_from_a_wall_drawn_the_other_way():
     geometry["openings"][0]["position_along_wall_m"] = 2.1
     place = _rows(geometry)["door"]["set_out"]
     assert (place["offset_mm"], place["side"], place["to_mm"]) == (1000, "left", (1000.0, 3000.0))
+
+
+def test_floor_codes_follow_the_use_of_the_room():
+    assert [floor_code(kind) for kind in ("bedroom", "Kitchen", "bathroom", "utility_room", "parking", "terrace", "", None)] == [
+        "FL1", "FL2", "FL2", "FL2", "FL3", "FL4", None, None]
+    assert floor_code_note(["parking", "bedroom", "bathroom"]) == "พื้น FL1 แห้ง FL2 ใช้น้ำ FL3 รถ ยังไม่เลือกวัสดุ"
+    assert floor_code_note([None, ""]) is None
+
+
+def test_floor_code_sheet_lists_each_room_once_with_the_billed_area():
+    rooms = [{"id": "b", "name": "Bathroom 1", "room_type": "bathroom", "floor_number": 1},
+             {"id": "a", "name": "Bedroom 1", "room_type": "bedroom", "floor_number": 1},
+             {"id": "c", "name": "Store", "floor_number": 2}]
+    items = [{"section": "floor_finish", "quantity_trace": {"a": 12.13}},
+             {"section": "floor_finish", "quantity_trace": {"b": 4.06}},
+             {"section": "ceiling_finish", "quantity_trace": {"a": 99}}]
+    rows = floor_code_rows(rooms, items)
+    assert [(row["room_id"], row["code"], row["boq_m2"]) for row in rows] == [
+        ("a", "FL1", 12.13), ("b", "FL2", 4.06), ("c", None, None)]
+    book = Workbook()
+    floor_code_sheet(book, rows, {"a": "ห้องนอน 1 (ชั้น 1)"})
+    values = list(book["รหัสพื้นรายห้อง"].iter_rows(min_row=3, values_only=True))
+    assert values[0][:4] == (1, "ห้องนอน 1 (ชั้น 1)", "FL1", 12.13) and "กันลื่น" in values[1][4]
+    # A room of unknown use keeps its row and asks for the use instead of getting a code.
+    assert values[2] == (3, "Store", "–", "–", "ชนิดการใช้ห้อง")
+    assert values[-2:] == [("", "ห้องแห้งในบ้าน", "FL1", 12.13, 1), ("", "ห้องที่ใช้น้ำ", "FL2", 4.06, 1)]

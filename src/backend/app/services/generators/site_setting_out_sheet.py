@@ -149,6 +149,75 @@ def _scale(lot: list[float]) -> int:
     raise ValueError("The lot does not fit an A3 sheet at a standard scale")
 
 
+def _drive_section(
+    c: pdf_canvas.Canvas, x: float, y_top: float, width: float, min_y: float, drive: Mapping[str, Any],
+    result: Mapping[str, Any], typo: Any,
+) -> dict[str, Any] | None:
+    """The drive cut along its length, lot line to house. None when the panel has no room for it."""
+    regular, bold = get_pdf_font_name(), get_pdf_font_name(bold=True)
+    size, head = typo.min_label, typo.section_heading
+    line = size * 1.4
+    rise, run = drive["rise_mm"], drive["length_mm"]
+    road, inside = 400.0, 600.0
+    scale = next((value for value in (50, 75, 100, 150) if (road + run + inside) / value * mm <= width - 2 * mm), None)
+    if scale is None:
+        return None
+    drop = abs(rise) / scale * mm
+    if y_top - (head * 1.3 + 6 + 2 * line + 2 * mm + drop + 9 * mm + line) < min_y:
+        return None
+
+    c.saveState()
+    c.setFont(bold, head)
+    c.setFillColor(ACCENT_NAVY)
+    c.drawString(x, y_top - head, f"รูปตัดตามแนวทางรถ 1:{scale}")
+    rule = y_top - head * 1.3
+    c.setStrokeColor(ACCENT_NAVY)
+    c.setLineWidth(1.0)
+    c.line(x, rule, x + width, rule)
+    first, second = rule - 6 - size, rule - 6 - size - line
+    high = second - 2 * mm
+    ground, floor = (high - drop, high) if rise >= 0 else (high, high - drop)
+    left = x + 1 * mm
+    lot, face, end = (left + value / scale * mm for value in (road, road + run, road + run + inside))
+    # The body under the drive is only a fill: no thickness has been designed.
+    body = c.beginPath()
+    body.moveTo(lot, ground)
+    for point in ((face, floor), (end, floor), (end, ground)):
+        body.lineTo(*point)
+    body.close()
+    c.setFillColor(HexColor("#E3E3DE"))
+    c.drawPath(body, fill=1, stroke=0)
+    c.setStrokeColor(INK_PRIMARY)
+    c.setLineWidth(1.3)
+    c.lines([(left, ground, lot, ground), (lot, ground, face, floor), (face, floor, end, floor)])
+    c.setLineWidth(0.5)
+    c.setDash(3, 2)
+    c.line(lot, ground, end, ground)
+    c.setStrokeColor(RED)
+    c.line(lot, ground, lot, second - 1.5)
+    c.setDash()
+    c.setStrokeColor(INK_PRIMARY)
+    row = min(ground, floor) - 5 * mm
+    c.line(lot, row, face, row)
+    for stop in (lot, face):
+        c.line(stop, min(ground, floor) - 1 * mm, stop, row - 3)
+        c.line(stop - 2.2, row - 2.2, stop + 2.2, row + 2.2)
+    text = _metres(run)
+    half = c.stringWidth(text, regular, size) / 2 + 1.5
+    c.setFillColor(white)
+    c.rect((lot + face) / 2 - half, row - size * 0.42, 2 * half, size * 1.05, fill=1, stroke=0)
+    c.setFillColor(INK_PRIMARY)
+    c.setFont(regular, size)
+    c.drawCentredString((lot + face) / 2, row - size * 0.3, text)
+    c.drawString(x, first, f"{'ยกขึ้น' if rise >= 0 else 'ลดลง'} {_metres(abs(rise))} ม. ชัน {abs(drive['slope_percent']):.1f}%")
+    c.drawRightString(end, second, f"พื้น {result['floor_level_mm'] / 1000:+.3f}")
+    c.drawString(x, row - 4 * mm - size, f"ดินร่าง {result['ground_level_mm'] / 1000:+.3f} ม. ไม่ใช่ระดับรังวัด")
+    c.setFillColor(RED)
+    c.drawString(x, second, "แนวเขต")
+    c.restoreState()
+    return {"opening_id": drive["opening_id"], "scale": scale, "run_mm": run, "rise_mm": rise}
+
+
 def draw_site_setting_out(
     c: pdf_canvas.Canvas, source: GeneratorInput, result: Mapping[str, Any], audit_tag: str, *, preliminary: bool,
 ) -> dict[str, Any]:
@@ -382,8 +451,10 @@ def draw_site_setting_out(
     notes = setting_out_notes(result)
     if sources and not beside:
         notes += [f"{name}: {value} {origin}" for name, value, origin in sources]
-    draw_go_eng_panel_notes(
+    y = draw_go_eng_panel_notes(
         c, rx, y, rw, section_title="ข้อตรวจและหมายเหตุ",
         notes=[*notes, "เส้นประน้ำตาล: ชายคาและหลังคาทางเข้า · เส้นประเทา: แนวร่นร่าง"],
         typo=typo, font_size=typo.min_label, min_y=ry + 4)
-    return {**record_site_setting_out(result, scale, notes), "sources": sources}
+    steepest = max(result["drives"], key=lambda drive: abs(drive["rise_mm"]), default=None)
+    section = None if steepest is None else _drive_section(c, rx, y - 2 * mm, rw, ry + 2, steepest, result, typo)
+    return {**record_site_setting_out(result, scale, notes), "sources": sources, "drive_section": section}

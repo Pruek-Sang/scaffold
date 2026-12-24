@@ -49,6 +49,7 @@ from app.services.generators.base import (
 from app.services.generators.electrical_route_sheet import electrical_route_book_sheet
 from app.services.generators.pipe_line_sheet import line_book_sheets, line_register, valve_rows
 from app.services.generators.sanitary_route_model import build_sanitary_route_model
+from app.services.generators.floor_finish_codes import floor_code_rows, floor_code_sheet
 from app.services.generators.site_works_sheet import site_works_sheet
 from app.services.generators.thai_boq_forms import (
     add_thai_boq_forms, estimate_room_label, pending_class, pending_reason,
@@ -1226,6 +1227,11 @@ class BOQGenerator(BaseGenerator):
             references=references,
             budget=(review or {}).get("boq_budget"),
         )
+        floor_codes: list[dict[str, Any]] = []
+        if self._doc_code == "BOQ-ARCH" and review is not None and input_data.spec_json.get("unbilled_work_version"):
+            floor_codes = floor_code_rows(input_data.rooms, input_data.boq_items)
+            floor_code_sheet(wb, floor_codes, {
+                str(room["id"]): estimate_room_label(room) for room in input_data.rooms if room.get("id")})
         if self._doc_code == "BOQ-SAN":
             register = (input_data.calc_results.get("sanitary") or {}).get("route_measurements") or {}
             _route_sheet(wb, register)
@@ -1289,6 +1295,7 @@ class BOQGenerator(BaseGenerator):
             **({"concrete_geometry_takeoff": concrete_takeoff} if concrete_takeoff else {}),
             **({"wall_surface_takeoff": wall_takeoff} if wall_takeoff else {}),
             **({"architectural_finish_takeoff": finish_takeoff} if finish_takeoff else {}),
+            **({"floor_codes": floor_codes} if floor_codes else {}),
         }
 
         return GeneratorResult(

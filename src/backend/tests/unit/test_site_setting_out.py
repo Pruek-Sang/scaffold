@@ -152,6 +152,10 @@ def test_sheet_prints_the_numbers_it_read():
     notes = setting_out_notes(result)
     assert any("ชัน 7.7%" in note for note in notes) and "ตรวจ: จุดต่อน้ำอยู่ในแนวทางรถ" in notes
     assert not {"walls", "roof", "entry"} & record.keys()
+    # The section along the drive repeats the length, rise and slope measured on the plan.
+    assert record["drive_section"] == {"opening_id": "car", "scale": 75, "run_mm": 3900, "rise_mm": 300}
+    for value in ("รูปตัดตามแนวทางรถ 1:75", "ยกขึ้น 0.30 ม. ชัน 7.7%", "พื้น +0.300", "ดินร่าง +0.000 ม."):
+        assert value in text, value
 
 
 @pytest.mark.parametrize("missing", ["composition", "boundary", "frontage"])
