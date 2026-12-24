@@ -16,6 +16,11 @@ from shapely.geometry import LineString, MultiPoint, Point, Polygon, box
 from shapely.geometry.base import BaseGeometry
 from shapely.ops import nearest_points
 
+from app.services.generators.furniture_fit import (
+    BEHIND_M, COFFEE_TABLE_M, SOFA_DEPTH_M, SOFA_TO_TABLE_M, WALL_FACE_M, WAYS_M, Rect, Room, fit_bed, fit_sofa,
+    fit_table, nightstand_rect, table_parts,
+)
+
 # Assumed ordinary car, body width by length. The owner's own car replaces it.
 CAR_SIZE_M = (1.80, 4.70)
 # The house catalogue asks for this clear width before it counts two cars.
@@ -178,18 +183,6 @@ def _group_bounds(pieces: Sequence[FurniturePiece]) -> tuple[float, float, float
     )
 
 
-def _turn_group(
-    group: Sequence[FurniturePiece], bounds: tuple[float, float, float, float],
-) -> list[FurniturePiece]:
-    x0, y0, x1, y1 = bounds
-    cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
-    return [
-        replace(piece, x_m=cx - (piece.y_m + piece.depth_m - cy), y_m=cy + (piece.x_m - cx),
-                width_m=piece.depth_m, depth_m=piece.width_m)
-        for piece in group
-    ]
-
-
 def build_room_furniture_layout(
     *,
     room_id: str,
@@ -201,10 +194,12 @@ def build_room_furniture_layout(
     door_sweeps_m: Sequence[BaseGeometry] = (),
     passage_clearances_m: Sequence[BaseGeometry] = (),
     low_window_clearances_m: Sequence[BaseGeometry] = (),
+    columns_m: Sequence[BaseGeometry] = (),
     fixtures: Sequence[Mapping[str, Any]] = (),
 ) -> list[FurniturePiece]:
     """Compute canonical presentation furniture/fixtures inside a room in WCS meters.
 
+    `columns_m` are column outlines that beds, sofas and tables stand clear of.
     `fixtures` are the frozen sanitary fixtures of this room. When given, they replace the drawn ones.
     """
     normalized = room_type.casefold().replace("-", "_").replace(" ", "_")
@@ -274,10 +269,6 @@ def build_room_furniture_layout(
                 continue
             bounds = _group_bounds(group)
             offset = _clear_position(room, box(*bounds), obstacles)
-            if offset is None and suffixes[0] == "bed":
-                group = _turn_group(group, bounds)
-                bounds = _group_bounds(group)
-                offset = _clear_position(room, box(*bounds), obstacles)
             if offset is None:
                 continue
             dx, dy = offset
@@ -287,39 +278,30 @@ def build_room_furniture_layout(
             obstacles.append(box(lx + dx, ly + dy, hx + dx, hy + dy))
         return placed
 
+    def put(suffix: str, category: str, name: str, rect: Rect, z0: float, hz: float, style: str) -> None:
+        x0, y0, x1, y1 = rect
+        add(suffix, category, name, x0, y0, x1 - x0, y1 - y0, z0, hz, style)
+
+    # The outline runs on wall centres, so the room knows where the wall faces are.
+    floor = Room((x_m, y_m, x_m + width_m, y_m + depth_m), (*blocked_zones, *columns_m),
+                 (*door_sweeps_m, *passage_clearances_m), columns_m)
     if "bed" in normalized:
-        bed_w = min(max(width_m * 0.50, 0.90), 1.80)
-        bed_d = min(max(depth_m * 0.56, 1.40), 2.10)
-        bx = x_m + (width_m - bed_w) / 2.0
-        by = y_m + (depth_m - bed_d) / 2.0
-        # Bed base + mattress
-        add("bed", "bed", "Bed", bx, by, bed_w, bed_d, 0.0, 0.48, "furn_bedding")
-        # Headboard against top edge of bed
-        hb_d = 0.08
-        add("headboard", "headboard", "Bed Headboard", bx, by + bed_d - hb_d, bed_w, hb_d, 0.0, 1.05, "furn_wood")
-        # Two pillows
-        pillow_gap = bed_w * 0.08
-        pillow_w = (bed_w - pillow_gap * 3.0) / 2.0
-        pillow_d = min(0.36, bed_d * 0.18)
-        add(
-            "pillow-1", "pillow", "Pillow 1",
-            bx + pillow_gap, by + bed_d - pillow_d - pillow_gap,
-            pillow_w, pillow_d, 0.48, 0.12, "furn_fabric",
-        )
-        add(
-            "pillow-2", "pillow", "Pillow 2",
-            bx + pillow_gap * 2.0 + pillow_w, by + bed_d - pillow_d - pillow_gap,
-            pillow_w, pillow_d, 0.48, 0.12, "furn_fabric",
-        )
-        # Compact bedside tables when horizontal space allows (skip any side blocking a door/passage)
-        side_gap = bx - x_m
-        if side_gap >= 0.55:
-            ns_w, ns_d = 0.42, 0.42
-            if _clears_zones(bx - ns_w - 0.08, by + bed_d - ns_d, ns_w, ns_d):
-                add("nightstand-l", "nightstand", "Nightstand L", bx - ns_w - 0.08, by + bed_d - ns_d, ns_w, ns_d, 0.0, 0.50, "furn_wood")
-            if _clears_zones(bx + bed_w + 0.08, by + bed_d - ns_d, ns_w, ns_d):
-                add("nightstand-r", "nightstand", "Nightstand R", bx + bed_w + 0.08, by + bed_d - ns_d, ns_w, ns_d, 0.0, 0.50, "furn_wood")
-        return place_groups(("bed", "headboard", "pillow-1", "pillow-2"), ("nightstand-l",), ("nightstand-r",))
+        bed = fit_bed(floor)
+        if bed is None:
+            return items
+        stand, bed_w, bed_l, tables = bed
+        put("bed", "bed", "Bed", stand.rect(-bed_w / 2, 0, bed_w, bed_l), 0.0, 0.48, "furn_bedding")
+        put("headboard", "headboard", "Bed Headboard", stand.rect(-bed_w / 2, 0, bed_w, 0.08), 0.0, 1.05, "furn_wood")
+        pillows = 2 if bed_w >= 1.5 else 1
+        pillow_w, gap = 0.60, (bed_w - 0.60 * pillows) / (pillows + 1)
+        for index in range(pillows):
+            at = -bed_w / 2 + gap + index * (pillow_w + gap)
+            put(f"pillow-{index + 1}", "pillow", f"Pillow {index + 1}",
+                stand.rect(at, 0.12, pillow_w, 0.36), 0.48, 0.12, "furn_fabric")
+        for which in tables:
+            put(f"nightstand-{which}", "nightstand", f"Nightstand {which.upper()}",
+                nightstand_rect(stand, bed_w, which), 0.0, 0.50, "furn_wood")
+        return items
 
     if any(token in normalized for token in ("bath", "toilet", "wc")):
         zone_w = max(width_m - margin * 2.0, 0.60)
@@ -436,60 +418,34 @@ def build_room_furniture_layout(
         return items
 
     if "living" in normalized or "lounge" in normalized:
-        sofa_w = min(max(width_m * 0.46, 1.20), 2.40)
-        sofa_d = min(max(depth_m * 0.16, 0.55), 0.85)
-        # Try front-left, front-right, rear-left, rear-right sofa placements to stay clear of doors/openings
-        sofa_candidates = [
-            (x_m + margin, y_m + margin, False),
-            (x_m + width_m - margin - sofa_w, y_m + margin, False),
-            (x_m + margin, y_m + depth_m - margin - sofa_d, True),
-            (x_m + width_m - margin - sofa_w, y_m + depth_m - margin - sofa_d, True),
-        ]
-        sx, sy, sofa_at_top = next(
-            (c for c in sofa_candidates if _clears_zones(c[0], c[1], sofa_w, sofa_d)),
-            sofa_candidates[0],
-        )
-        add("sofa", "sofa", "Sofa", sx, sy, sofa_w, sofa_d, 0.0, 0.44, "furn_fabric")
-        back_y = (sy + sofa_d - 0.18) if sofa_at_top else sy
-        add("sofa-back", "sofa_back", "Sofa Backrest", sx, back_y, sofa_w, 0.18, 0.44, 0.36, "furn_fabric")
-        tbl_w = min(max(width_m * 0.22, 0.60), 1.10)
-        tbl_d = min(max(depth_m * 0.16, 0.45), 0.80)
-        tx = x_m + (width_m - tbl_w) / 2.0
-        ty = y_m + (depth_m - tbl_d) / 2.0
-        if _clears_zones(tx, ty, tbl_w, tbl_d):
-            add("coffee-table", "coffee_table", "Coffee Table", tx, ty, tbl_w, tbl_d, 0.0, 0.42, "furn_wood")
-        # TV console opposite sofa only if it does not obstruct a door or cased_opening (P-05)
-        if depth_m >= 3.20:
-            tv_w = min(sofa_w * 0.85, 1.80)
-            tv_d = 0.42
-            tv_x = x_m + (width_m - tv_w) / 2.0
-            tv_y = (y_m + margin) if sofa_at_top else (y_m + depth_m - margin - tv_d)
-            if _clears_zones(tv_x, tv_y, tv_w, tv_d):
-                add("tv-console", "tv_console", "TV Console", tv_x, tv_y, tv_w, tv_d, 0.0, 0.48, "furn_wood")
-        return place_groups(("sofa", "sofa-back"), ("coffee-table",), ("tv-console",))
+        sofa = fit_sofa(floor)
+        if sofa is None:
+            return items
+        stand, sofa_w, with_table = sofa
+        bodies = [stand.rect(-sofa_w / 2, 0, sofa_w, SOFA_DEPTH_M)]
+        put("sofa", "sofa", "Sofa" if sofa_w > SOFA_DEPTH_M else "Armchair", bodies[0], 0.0, 0.44, "furn_fabric")
+        put("sofa-back", "sofa_back", "Sofa Backrest", stand.rect(-sofa_w / 2, 0, sofa_w, 0.18), 0.44, 0.36, "furn_fabric")
+        if with_table:
+            long, deep = COFFEE_TABLE_M
+            bodies.append(stand.rect(-long / 2, SOFA_DEPTH_M + SOFA_TO_TABLE_M, long, deep))
+            put("coffee-table", "coffee_table", "Coffee Table", bodies[1], 0.0, 0.42, "furn_wood")
+        # A TV console faces the sofa only where it blocks no door or passage (P-05).
+        span = (depth_m if stand.side in "BT" else width_m) - 2 * (WALL_FACE_M + BEHIND_M)
+        tv = stand.rect(-0.75, span - 0.42, 1.50, 0.42)
+        if span >= 3.0 and floor.fits(tv) and floor.reached([*bodies, tv], WAYS_M[0]) is not None:
+            put("tv-console", "tv_console", "TV Console", tv, 0.0, 0.48, "furn_wood")
+        return items
 
     if "dining" in normalized:
-        tbl_w = min(max(width_m * 0.42, 1.00), 1.80)
-        tbl_d = min(max(depth_m * 0.30, 0.70), 1.10)
-        tx = x_m + (width_m - tbl_w) / 2.0
-        ty = y_m + (depth_m - tbl_d) / 2.0
-        add("dining-table", "dining_table", "Dining Table", tx, ty, tbl_w, tbl_d, 0.0, 0.75, "furn_wood")
-        chair_r = max(min(tbl_d * 0.12, 0.13), 0.10)
-        chair_centers = (
-            (tx - margin * 0.45, ty + tbl_d / 2.0),
-            (tx + tbl_w + margin * 0.45, ty + tbl_d / 2.0),
-            (tx + tbl_w * 0.30, ty - margin * 0.45),
-            (tx + tbl_w * 0.70, ty - margin * 0.45),
-            (tx + tbl_w * 0.30, ty + tbl_d + margin * 0.45),
-            (tx + tbl_w * 0.70, ty + tbl_d + margin * 0.45),
-        )
-        for idx, (cx, cy) in enumerate(chair_centers, 1):
-            add(
-                f"chair-{idx}", "dining_chair", f"Dining Chair {idx}",
-                cx - chair_r, cy - chair_r, chair_r * 2.0, chair_r * 2.0, 0.0, 0.46, "furn_wood",
-                shape="circle",
-            )
-        return place_groups(("dining-table", *(f"chair-{index}" for index in range(1, 7))))
+        dining = fit_table(floor)
+        if dining is None:
+            return items
+        centre, turned, table = dining
+        top, *chairs = table_parts(centre, turned, table)
+        put("dining-table", "dining_table", "Dining Table", top, 0.0, 0.75, "furn_wood")
+        for index, chair in enumerate(chairs, 1):
+            put(f"chair-{index}", "dining_chair", f"Dining Chair {index}", chair, 0.0, 0.46, "furn_wood")
+        return items
 
     if any(token in normalized for token in ("parking", "garage", "car")):
         car_w = min(CAR_SIZE_M[0], width_m * 0.60)

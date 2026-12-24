@@ -1655,6 +1655,8 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         inside = {str(r["id"]) for r in geometry["rooms"]
                   if r["room_type"] not in {"parking", "terrace", "balcony", "stair", "staircase"}}
         assert {row["room_id"] for row in rows} == inside
+        beds = [sorted((p["width_m"], p["depth_m"])) for p in scene["furniture"] if p["category"] == "bed"]
+        assert beds and all(short >= 0.9 and long == pytest.approx(2.0) for short, long in beds), beds
         return f"narrowest {min(row['clear_mm'] for row in rows)} mm"
 
     def site_setting_out_matches():
@@ -1679,6 +1681,10 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         with _pdf(files["X3"]) as pdf:
             assert len(pdf) == 2
             text = " ".join(pdf[1].get_text().split())
+        # The plot has no survey file, and the sheet says so.
+        missing = [name for name, value, _origin in placed["sources"] if value == "–"]
+        assert {"หมุดเขตและพิกัด", "ระดับดินจริง", "แผนที่และภาพถ่าย"} <= set(missing)
+        assert all(name in text for name, _value, _origin in placed["sources"])
         assert all(f"{value / 1000:.3f}" in text for value in placed["checks_mm"].values())
         assert all(point["point"] in text and point["column"] in text for point in placed["points"])
         return f"{len(placed['points'])} points, drive {placed['drives'][0]['slope_percent']}%, {placed['over_rule']}"

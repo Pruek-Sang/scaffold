@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from reportlab.lib.colors import Color, HexColor, white
@@ -11,6 +11,7 @@ from reportlab.pdfgen import canvas as pdf_canvas
 from shapely.geometry import Polygon, box
 
 from app.services.calculators.site_setting_out import site_setting_out
+from app.services.generators.arch_furniture_layout import CAR_SIZE_M
 from app.services.generators.base import GeneratorInput
 from app.services.generators.drawing_conventions import paper_size_pt
 from app.services.generators.elevation_material_sheets import ground_level
@@ -33,6 +34,10 @@ SIDE_NAMES = {"front": "หน้า", "rear": "หลัง", "left": "ซ้�
 PART_NAMES = {"wall": "ผนัง", "eave": "ชายคา", "entry": "ทางเข้า"}
 SERVICE_NAMES = {"water": "น้ำ", "electrical": "ไฟ"}
 PLAN_RATIO = 0.68
+COMPASS_NAMES = {
+    "north": "เหนือ", "northeast": "ตะวันออกเฉียงเหนือ", "east": "ตะวันออก", "southeast": "ตะวันออกเฉียงใต้",
+    "south": "ใต้", "southwest": "ตะวันตกเฉียงใต้", "west": "ตะวันตก", "northwest": "ตะวันตกเฉียงเหนือ",
+}
 SCALES = (50, 75, 100, 150, 200, 250, 500)
 TEXT_PT = 10.0
 MARGIN_MM = (11.0, 9.0, 22.0, 8.0)  # left, right, bottom, top
@@ -68,6 +73,41 @@ def record_site_setting_out(result: Mapping[str, Any], scale: int, notes: list[s
     return {**plain, "scale": scale, "notes": notes}
 
 
+def _leaf(section: Any, key: str) -> tuple[Any, str]:
+    """A value of the Brief and where it came from. A bare value carries no origin."""
+    leaf = section.get(key) if isinstance(section, Mapping) else None
+    if isinstance(leaf, Mapping):
+        origin = {"user": "ผู้ใช้กรอก", "card": "ผู้ใช้กรอก", "engineer": "วิศวกรระบุ"}.get(str(leaf.get("source")), "ค่าร่าง")
+        return leaf.get("value"), origin
+    return leaf, "ไม่ระบุที่มา"
+
+
+def site_source_rows(spec: Mapping[str, Any], site: Any, lot: Sequence[float]) -> list[list[str]]:
+    """What is known of the plot, its value and its origin. Survey data is never made up."""
+    section = spec.get("site") or {}
+    rows = []
+    origins = {_leaf(section, key)[1] for key in ("plot_width_m", "plot_depth_m") if _leaf(section, key)[0] is not None}
+    if _leaf(section, "lot_dimension_status")[0] == "assumed_from_area":
+        origins = {"สมมติจากเนื้อที่"}
+    size = f"{_metres(lot[2] - lot[0])} × {_metres(lot[3] - lot[1])} ม."
+    rows.append(["แนวเขต", size, " / ".join(sorted(origins)) or "ค่าร่าง"])
+    facing, origin = _leaf(section, "front_orientation")
+    rows.append(["ทิศหน้าบ้าน", COMPASS_NAMES.get(str(facing).lower(), str(facing)), origin] if facing is not None
+                else ["ทิศหน้าบ้าน", "–", "ยังไม่มีข้อมูล"])
+    north, _origin = _leaf(section, "north_direction")
+    rows.append(["มุมทิศเหนือ", "–", "ยังไม่มีข้อมูล"] if north is None
+                else ["มุมทิศเหนือ", COMPASS_NAMES.get(str(north).lower(), f"{north}°"), "รับค่าแล้ว ยังไม่ใช้หมุนแบบ"])
+    road = next(iter(site.road_frontages or []), {})
+    if road.get("road_width_m"):
+        rows.append(["ถนนหน้าแปลง", f"{float(road['road_width_m']):.2f} ม.",
+                     "ผู้ใช้กรอก" if road.get("source_status") == "user_provided" else "ค่าสมมติ"])
+    else:
+        rows.append(["ถนนหน้าแปลง", "–", "ยังไม่มีข้อมูล"])
+    rows += [["หมุดเขตและพิกัด", "–", "ยังไม่มีผลรังวัด"], ["ระดับดินจริง", "–", "ยังไม่มีผลรังวัด"],
+             ["แผนที่และภาพถ่าย", "–", "ไม่มีไฟล์ วันที่ และระบบพิกัด"]]
+    return rows
+
+
 def setting_out_notes(result: Mapping[str, Any]) -> list[str]:
     notes = ["P1 คือมุมหน้าซ้ายของแปลงร่าง ใช้เป็น 0,0 ไม่ใช่พิกัดรังวัด ต้องวัดหมุดจริงก่อนวางผัง"]
     parts = {}
@@ -79,6 +119,8 @@ def setting_out_notes(result: Mapping[str, Any]) -> list[str]:
         rise = drive["rise_mm"]
         notes.append(f"ทางรถกว้าง {_metres(drive['width_mm'])} ยาว {_metres(drive['length_mm'])} ม. " + (
             f"ยกขึ้น {_metres(rise)} ม. ชัน {drive['slope_percent']:.1f}%" if rise > 0 else "เสมอระดับดินร่าง"))
+        if drive["length_mm"] < 1000 * CAR_SIZE_M[1]:
+            notes.append(f"ตรวจ: ทางรถสั้นกว่ารถสมมติ {CAR_SIZE_M[1]:.2f} ม. จอดหน้าโรงรถแล้วล้ำแนวเขต")
         if drive["services_in_lane"]:
             names = [name for key, name in SERVICE_NAMES.items() if any(key in item for item in drive["services_in_lane"])]
             notes.append(f"ตรวจ: จุดต่อ{'และ'.join(names) or 'สาธารณูปโภค'}อยู่ในแนวทางรถ")
@@ -86,7 +128,7 @@ def setting_out_notes(result: Mapping[str, Any]) -> list[str]:
             notes.append("ตรวจ: ขั้นทางเข้าอยู่ในแนวทางรถ")
     if not result["drives"]:
         notes.append("ไม่มีช่องรถด้านหน้าใน Run นี้")
-    notes.append("ทางรถ ทางเท้า และพื้นนอกบ้านยังไม่มีใน BOQ")
+    notes.append("ยังไม่มีแบบทางเท้าจากถนนถึงทางเข้า ทางรถและพื้นนอกบ้านยังไม่มีใน BOQ")
     return notes
 
 
@@ -292,6 +334,19 @@ def draw_site_setting_out(
         c.drawCentredString(left + 4 * mm + index * bar, bottom + 4 * mm, f"{index} ม." if index == 5 else str(index))
     c.restoreState()
 
+    # Origin of the plot data, on the free paper below the road.
+    sources = []
+    if source.dxf_composition is not None and source.dxf_composition.site_boundary is not None:
+        sources = site_source_rows(source.spec_json or {}, source.dxf_composition.site_boundary, lot)
+    table_top, table_foot = oy - 20 * mm, bottom + 13 * mm
+    # A deep plot leaves no band, so the origins stand in the notes instead.
+    beside = table_top - table_foot >= 56 * mm
+    if sources and beside:
+        draw_go_eng_panel_table(
+            c, left + 2 * mm, table_top, min(118 * mm, width * 0.72), section_title="ที่มาของข้อมูลแปลง",
+            headers=["ข้อมูล", "ค่า", "ที่มา"], rows=sources, typo=typo, col_ratios=[.29, .27, .44],
+            font_size=typo.min_label, min_y=table_foot, require_complete=True)
+
     # Side panel
     y = ry + rh
     rows = []
@@ -318,8 +373,10 @@ def draw_site_setting_out(
               ["แนว S1-S2 เทียบหน้าแปลง", "–" if result["turn_deg"] is None else f"{result['turn_deg']:.2f}°"]],
         typo=typo, col_ratios=[.68, .32], right_align_cols={1}, font_size=typo.min_label, min_y=ry, require_complete=True)
     notes = setting_out_notes(result)
+    if sources and not beside:
+        notes += [f"{name}: {value} {origin}" for name, value, origin in sources]
     draw_go_eng_panel_notes(
         c, rx, y, rw, section_title="ข้อตรวจและหมายเหตุ",
         notes=[*notes, "เส้นประน้ำตาล: ชายคาและหลังคาทางเข้า · เส้นประเทา: แนวร่นร่าง"],
         typo=typo, font_size=typo.min_label, min_y=ry + 4)
-    return record_site_setting_out(result, scale, notes)
+    return {**record_site_setting_out(result, scale, notes), "sources": sources}
