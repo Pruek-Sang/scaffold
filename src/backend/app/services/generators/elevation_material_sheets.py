@@ -130,8 +130,11 @@ def numbered_openings(floors: Sequence[DXFFloorInput]) -> dict[str, tuple[str, s
             places[key] = (str(opening.get("opening_type") or ""), floor.floor_number, (ax + bx) / 2, (ay + by) / 2)
             types[key] = opening_schedule_type(opening)
     marks = opening_marks([kind for kind in types.values() if kind is not None])
-    return {key: (number, marks[types[key]] if types[key] is not None else "-")
-            for key, number in opening_numbers(places).items()}
+    numbered = {}
+    for key, number in opening_numbers(places).items():
+        kind = types[key]
+        numbered[key] = (number, marks[kind] if kind is not None else "-")
+    return numbered
 
 
 def _toward(facade: ElevationFacade) -> float:
