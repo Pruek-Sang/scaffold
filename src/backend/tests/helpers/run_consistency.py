@@ -1805,6 +1805,18 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             assert len(pages) == metadata["PIPE-LAYOUT"]["line_sheet_count"] == 3 * len(geometry["floors"])
             printed = [word[4] for page in pages for word in page.get_text("words")]
             text = " ".join(" ".join(page.get_text().split()) for page in pages)
+        alerts = register.get("ceiling_alerts", [])
+        if case.startswith("hip"):
+            assert any(a["room_name"] == "Kitchen" and a["pipe_id"] == "SOIL-10" for a in alerts)
+        for alert in alerts:
+            assert str(alert["run_id"]) == str(run_id)
+            assert alert["board_mm"] - alert["underside_mm"] == pytest.approx(alert["below_ceiling_mm"])
+            assert alert["below_ceiling_mm"] > 0
+        for rid in {a["room_id"] for a in alerts}:
+            low = min((a for a in alerts if a["room_id"] == rid), key=lambda a: a["underside_mm"])
+            note = (f"{low['room_name']} ({marks[low['pipe_id']]}) "
+                    f"{low['underside_mm'] / 1000:.3f}/{low['board_mm'] / 1000:.3f}")
+            assert "ตรวจท่อต่ำกว่าฝ้า ชั้น 1" in text and note in text, note
         for row in listed:
             # On the plan and in the table. A riser is also drawn on its upper floor and named in the note there.
             assert printed.count(row[1]) == (4 if row[1].startswith("R") else 2), row[1]

@@ -2012,6 +2012,12 @@ async def execute_design_run(
                 "ยังไม่ได้รับอนุมัติให้ใช้แทนผังเดิมหรือใช้ก่อสร้าง"
             )
         route_register = (calc_dict.get("sanitary") or {}).get("route_measurements") or {}
+        for alert in route_register.get("ceiling_alerts", []):
+            all_warnings.append(
+                f"ชั้น 1 {alert['room_name']} · ท่อ {alert['pipe_id']} จากชั้นบน "
+                f"ท้องท่อ {alert['underside_mm'] / 1000:.3f} ม. เหนือพื้น "
+                f"ต่ำกว่าฝ้า {alert['below_ceiling_mm']:.0f} มม. ต้องทวนแนวท่อและช่องงานระบบ"
+            )
         if runtime_snapshot.get("sanitary_route_design_version") and route_register.get("missing_z_count") == 0 and route_register.get("rows"):
             all_warnings.append(
                 "แนวท่อมีระดับครบตามข้อมูลเบื้องต้น ต้องตรวจรายงานการชนของแบบรุ่นนี้  "

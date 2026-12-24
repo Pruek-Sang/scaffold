@@ -985,6 +985,16 @@ async def _materialize_mep_results(
                 accessory_edition=parts_edition, accessories=takeoff(axes, floor_z), support_base_z_m=floor_z,
                 accessory_axis_binding="source_xyz/1",
             )
+            if (arch_geom.get("pilot_layout") or {}).get("archetype_id") == "SC-2F-HIP":
+                from app.services.calculators.pipe_ceiling_review import pipe_ceiling_review
+
+                upper_branches = {s.segment_id for s in route_model.segments
+                                  if s.floor_number == 2 and s.system_class in {"soil", "drain"}
+                                  and not s.is_interfloor_riser}
+                finishes = (generator_input.spec_json.get("architecture") or {}).get("ceiling_finishes") or []
+                alerts = pipe_ceiling_review(arch_geom, finishes, axes, upper_branches)
+                if alerts:
+                    sanitary["route_measurements"]["ceiling_alerts"] = alerts
             if generator_input.spec_json.get("equipment_edition"):
                 reg = sanitary["route_measurements"]
                 reg["support_check"] = check_supports(axes, reg["accessories"], floor_z)

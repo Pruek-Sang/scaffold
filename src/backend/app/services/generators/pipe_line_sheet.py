@@ -295,6 +295,20 @@ def draw_line_list(
              f"{MISSING} · แบบเบื้องต้น ห้ามใช้สั่งซื้อหรือก่อสร้าง"]
     if guests := sorted({marks[seg.segment_id] for seg in present} - {line["mark"] for line in here}):
         notes.insert(0, f"{' และ '.join(guests)} ผ่านชั้นนี้ แต่นับความยาวและอุปกรณ์ที่ชั้นล่างแล้ว")
+    branch_ids = {row["segment_id"] for row in rows}
+    lowest: dict[str, dict[str, Any]] = {}
+    for alert in register.get("ceiling_alerts", []):
+        if str(alert["run_id"]) != str(geometry["design_run_id"]):
+            raise ValueError("Pipe ceiling advisory belongs to a different Run")
+        rid = alert["room_id"]
+        if alert["pipe_id"] in branch_ids and (
+                rid not in lowest or alert["underside_mm"] < lowest[rid]["underside_mm"]):
+            lowest[rid] = alert
+    if lowest:
+        notes.append("ตรวจท่อต่ำกว่าฝ้า ชั้น 1 · ท้องท่อต่ำสุด/ฝ้า (ม. เหนือพื้น) · " + " · ".join(
+            f"{a['room_name']} ({marks[a['pipe_id']]}) {a['underside_mm'] / 1000:.3f}/{a['board_mm'] / 1000:.3f}"
+            for a in lowest.values()
+        ))
     if totals:
         notes.insert(0, f"รวมทุกระบบชั้น {floor} {len(here)} แนว ยาว {math.fsum(line['length_m'] for line in here):.3f} ม. "
                         "ตรงกับ BOQ-SAN · จำนวนชิ้นนับแยกจากความยาว")

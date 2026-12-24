@@ -872,7 +872,8 @@
         "tests/unit/test_floor_notes_fit.py::test_floor_generator_preserves_every_record_note_and_index",
         "tests/unit/test_floor_notes_fit.py::test_no_space_cannot_silently_drop_a_record_note",
         "tests/unit/test_floor_notes_fit.py::test_wrapped_walk_and_entry_fit_the_measured_muji_sheet[0-189.57]",
-        "tests/unit/test_floor_notes_fit.py::test_wrapped_walk_and_entry_fit_the_measured_muji_sheet[7-198.46]"
+        "tests/unit/test_floor_notes_fit.py::test_wrapped_walk_and_entry_fit_the_measured_muji_sheet[7-198.46]",
+        "tests/unit/test_phase28i_inclined_pipe_clearance.py::test_upper_branch_clearance_uses_finished_floor_and_pipe_od"
       ],
       "seconds": {
         "tests/api/test_ai_governance.py": 5.59,
