@@ -217,6 +217,9 @@ def _device(c: pdf_canvas.Canvas, kind: str, x: float, y: float) -> None:
         c.drawPath(path, fill=1, stroke=1)
 
 
+LINE = 13.0  # Text height with Thai marks above and below.
+
+
 def _name_spot(room: BaseGeometry, half: float, ink: BaseGeometry) -> tuple[float, float]:
     """The spot for a room name nearest to the middle of the room that covers the least conduit and equipment."""
     x0, y0, x1, y1 = room.bounds
@@ -400,6 +403,7 @@ def _draw_riser(
     bold, regular = get_pdf_font_name(bold=True), get_pdf_font_name(bold=False)
     start, end = x + 122, x + width - 8
     c.saveState()
+    levels: list[tuple[float, str]] = []
     for floor in floors:
         level = float(floor["level_z_m"])
         for value, text, dash in ((level, f"พื้นชั้น {floor['floor_number']} {level:+.3f}", False),
@@ -409,9 +413,13 @@ def _draw_riser(
             c.setDash(*((5, 3) if dash else ()))
             c.line(start - 4, z(value), end, z(value))
             c.setDash()
-            c.setFillColor(INK_PRIMARY)
-            c.setFont(regular, TEXT)
-            c.drawString(x + 2, z(value) - 4, text)
+            levels.append((z(value) - 4, text))
+    c.setFillColor(INK_PRIMARY)
+    c.setFont(regular, TEXT)
+    below = -math.inf
+    for spot, text in sorted(levels):  # A run just under the next floor needs a line of its own.
+        below = max(spot, below + LINE)
+        c.drawString(x + 2, below, text)
     middle = base + float(panel["mounting_height_m"])
     c.setStrokeColor(INK_PRIMARY)
     c.setFillColor(HexColor("#E8EEF4"))
