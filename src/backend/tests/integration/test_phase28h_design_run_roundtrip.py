@@ -2882,7 +2882,10 @@ async def test_phase28i_report_actual_parking_depicted_portal_bound(
         elevation = await _generate_export(client, headers, run["id"], "A2")
         from pypdf import PdfReader
 
-        assert len(PdfReader(io.BytesIO(elevation["content"])).pages) == 4
+        assert len(PdfReader(io.BytesIO(elevation["content"])).pages) == 8
+        directions = [row["direction"] for row in elevation["metadata"]["pages"]]
+        assert len(set(directions)) == len(directions) == 4
+        assert [row["direction"] for row in elevation["metadata"]["material_pages"]] == directions
         assert portal_id in elevation["metadata"]["source_unframed_opening_ids"]
         assert "OPENING_ASSEMBLY_MISSING" not in elevation["metadata"]["gaps"]
         (tmp_path / "elevation.pdf").write_bytes(elevation["content"])
