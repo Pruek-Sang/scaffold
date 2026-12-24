@@ -17,6 +17,7 @@ from ezdxf.lldxf.tagwriter import TagWriter
 from ezdxf.tools.juliandate import juliandate
 
 from app.services.generators.base import GeneratorInput
+from app.services.generators.cad_label_width import hold_label_widths
 
 
 _DATE_HEADERS = frozenset(("$TDCREATE", "$TDUPDATE", "$TDUCREATE", "$TDUUPDATE"))
@@ -80,6 +81,7 @@ def serialize_cad_document(document: Drawing, input_data: GeneratorInput | None 
     observed = cad_snapshot_time(input_data)
     source_time = observed.isoformat() if observed is not None else "NOT PROVIDED"
     marker = f"{ezdxf.__version__}; SCAFFOLD snapshot_time={source_time}"
+    hold_label_widths(document)
     buffer = io.StringIO()
     document.write(buffer)
     library_handles: set[str] = set()

@@ -308,7 +308,18 @@
         "tests/unit/test_opening_marks.py::test_every_numbered_opening_prints_its_number_clear_of_other_text[True]",
         "tests/unit/test_opening_marks.py::test_the_number_follows_a_moved_symbol",
         "tests/unit/test_design_checks.py::test_footings_that_share_ground_or_leave_the_plot_are_reported",
-        "tests/unit/test_design_checks.py::test_a_wall_head_above_the_roof_underside_is_reported"
+        "tests/unit/test_design_checks.py::test_a_wall_head_above_the_roof_underside_is_reported",
+        "tests/unit/test_cad_label_width.py::test_a_callout_keeps_its_place_and_records_its_width[CENTER-0]",
+        "tests/unit/test_cad_label_width.py::test_a_callout_keeps_its_place_and_records_its_width[CENTER-200]",
+        "tests/unit/test_cad_label_width.py::test_a_callout_keeps_its_place_and_records_its_width[CENTER-90]",
+        "tests/unit/test_cad_label_width.py::test_a_callout_keeps_its_place_and_records_its_width[LEFT-0]",
+        "tests/unit/test_cad_label_width.py::test_a_callout_keeps_its_place_and_records_its_width[LEFT-200]",
+        "tests/unit/test_cad_label_width.py::test_a_callout_keeps_its_place_and_records_its_width[LEFT-90]",
+        "tests/unit/test_cad_label_width.py::test_a_callout_keeps_its_place_and_records_its_width[RIGHT-0]",
+        "tests/unit/test_cad_label_width.py::test_a_callout_keeps_its_place_and_records_its_width[RIGHT-200]",
+        "tests/unit/test_cad_label_width.py::test_a_callout_keeps_its_place_and_records_its_width[RIGHT-90]",
+        "tests/unit/test_cad_label_width.py::test_a_room_tag_keeps_only_its_own_line_breaks",
+        "tests/unit/test_cad_label_width.py::test_other_text_is_left_alone"
       ],
       "seconds": {
         "tests/api/test_brief_configuration.py::test_canvas_rejects_mismatched_pilot_measurements": 0.011,

@@ -60,8 +60,8 @@ def test_current_reader_rejects_forced_fixture_name_reference_overlap(actual_inp
     primary = document.entitydb[fixture["name_handle"]]
     secondary = document.entitydb[fixture["reference_handle"]]
     # Corrupt only an isolated real-output copy; never save/publish it as output.
-    alignment, position, _ = primary.get_placement()
-    secondary.set_placement(position, align=alignment)
+    alignment, position, end = primary.get_placement()
+    secondary.set_placement(position, end, alignment)
     forced = next(row for row in own_label_pairs(layout) if row["owner_id"] == fixture["owner_id"])
     assert forced["overlap_area_mm2"] > 0
     count, diagnostics = _paper_callout_text_collisions(layout)
