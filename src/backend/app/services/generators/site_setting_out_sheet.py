@@ -12,7 +12,7 @@ from shapely.geometry import Polygon, box
 
 from app.services.calculators.site_setting_out import site_setting_out
 from app.services.generators.arch_furniture_layout import CAR_SIZE_M
-from app.services.generators.base import GeneratorInput
+from app.services.generators.base import DXFSiteBoundaryInput, GeneratorInput
 from app.services.generators.drawing_conventions import paper_size_pt
 from app.services.generators.elevation_material_sheets import ground_level
 from app.services.generators.floor_plan_setting_out import entry_outlines
@@ -82,7 +82,11 @@ def _leaf(section: Any, key: str) -> tuple[Any, str]:
     return leaf, "ไม่ระบุที่มา"
 
 
-def site_source_rows(spec: Mapping[str, Any], site: Any, lot: Sequence[float]) -> list[list[str]]:
+def _front_road(site: DXFSiteBoundaryInput | None) -> Mapping[str, Any]:
+    return site.road_frontages[0] if site is not None and site.road_frontages else {}
+
+
+def site_source_rows(spec: Mapping[str, Any], site: DXFSiteBoundaryInput, lot: Sequence[float]) -> list[list[str]]:
     """What is known of the plot, its value and its origin. Survey data is never made up."""
     section = spec.get("site") or {}
     rows = []
@@ -97,7 +101,7 @@ def site_source_rows(spec: Mapping[str, Any], site: Any, lot: Sequence[float]) -
     north, _origin = _leaf(section, "north_direction")
     rows.append(["มุมทิศเหนือ", "–", "ยังไม่มีข้อมูล"] if north is None
                 else ["มุมทิศเหนือ", COMPASS_NAMES.get(str(north).lower(), f"{north}°"), "รับค่าแล้ว ยังไม่ใช้หมุนแบบ"])
-    road = next(iter(site.road_frontages or []), {})
+    road = _front_road(site)
     if road.get("road_width_m"):
         rows.append(["ถนนหน้าแปลง", f"{float(road['road_width_m']):.2f} ม.",
                      "ผู้ใช้กรอก" if road.get("source_status") == "user_provided" else "ค่าสมมติ"])
@@ -110,7 +114,7 @@ def site_source_rows(spec: Mapping[str, Any], site: Any, lot: Sequence[float]) -
 
 def setting_out_notes(result: Mapping[str, Any]) -> list[str]:
     notes = ["P1 คือมุมหน้าซ้ายของแปลงร่าง ใช้เป็น 0,0 ไม่ใช่พิกัดรังวัด ต้องวัดหมุดจริงก่อนวางผัง"]
-    parts = {}
+    parts: dict[str, list[str]] = {}
     for row in result["over_rule"]:
         parts.setdefault(row["part"], []).append(f"{SIDE_NAMES[row['side']]} {_metres(row['clear_mm'])}")
     for part, places in parts.items():
@@ -279,12 +283,14 @@ def draw_site_setting_out(
     c.setLineWidth(2.2)
     c.line(ox, oy, ox + lot_w, oy)
     c.restoreState()
-    road = next(iter(source.dxf_composition.site_boundary.road_frontages or []), {}) if source.dxf_composition else {}
+    composition = source.dxf_composition
+    site = composition.site_boundary if composition is not None else None
+    road = _front_road(site)
     wide = road.get("road_width_m")
     assumed = " (ค่าสมมติ)" if road.get("source_status") == "derived_preliminary" else ""
     label("ถนนหน้าแปลง " + (f"กว้าง {float(wide):.2f} ม.{assumed}" if wide else "รอความกว้าง"),
           ox + lot_w / 2, oy - 15 * mm, font=bold)
-    services = source.dxf_composition.site_boundary.utility_connections if source.dxf_composition else []
+    services = site.utility_connections if site is not None else []
     blocked = {item for drive in result["drives"] for item in drive["services_in_lane"]}
     for item in services or []:
         name = next((text for key, text in SERVICE_NAMES.items() if key in str(item.get("feature_type"))), None)
@@ -335,9 +341,7 @@ def draw_site_setting_out(
     c.restoreState()
 
     # Origin of the plot data, on the free paper below the road.
-    sources = []
-    if source.dxf_composition is not None and source.dxf_composition.site_boundary is not None:
-        sources = site_source_rows(source.spec_json or {}, source.dxf_composition.site_boundary, lot)
+    sources = site_source_rows(source.spec_json or {}, site, lot) if site is not None else []
     table_top, table_foot = oy - 20 * mm, bottom + 13 * mm
     # A deep plot leaves no band, so the origins stand in the notes instead.
     beside = table_top - table_foot >= 56 * mm

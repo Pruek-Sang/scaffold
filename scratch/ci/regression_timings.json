@@ -842,7 +842,10 @@
         "tests/unit/test_wet_room_sheet.py::test_openings_stand_on_the_walls_of_the_plan[muji-left]",
         "tests/unit/test_wet_room_sheet.py::test_openings_stand_on_the_walls_of_the_plan[muji-right]",
         "tests/unit/test_wet_room_sheet.py::test_the_ceiling_comes_from_the_finish_of_the_room",
-        "tests/unit/test_wet_room_sheet.py::test_the_wet_area_is_compared_with_the_floor_drain_and_the_door"
+        "tests/unit/test_wet_room_sheet.py::test_the_wet_area_is_compared_with_the_floor_drain_and_the_door",
+        "tests/unit/test_site_setting_out.py::test_sheet_does_not_invent_road_width_or_services[composition]",
+        "tests/unit/test_site_setting_out.py::test_sheet_does_not_invent_road_width_or_services[boundary]",
+        "tests/unit/test_site_setting_out.py::test_sheet_does_not_invent_road_width_or_services[frontage]"
       ],
       "seconds": {
         "tests/api/test_ai_governance.py": 5.59,
