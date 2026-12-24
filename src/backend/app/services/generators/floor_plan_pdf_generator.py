@@ -12,6 +12,7 @@ from types import SimpleNamespace
 from typing import Any
 
 from app.services.calculators.layout_engine import generate_layout
+from app.services.calculators.walk_clearance import walk_clearance
 from app.services.generators.arch_furniture_layout import (
     build_room_furniture_layout,
     furniture_opening_clearance,
@@ -60,11 +61,14 @@ from app.services.generators.drawing_conventions import (
     visible_audit_tag,
 )
 from app.services.generators.floor_plan_references import (
+    draw_furniture_gaps,
     draw_sheet_index,
     elevation_pages,
+    furniture_gaps,
     index_entries,
     room_ceilings,
     section_view,
+    walk_note,
 )
 from app.services.generators.floor_plan_setting_out import (
     CHAIN_FONT_PT,
@@ -335,6 +339,8 @@ class FloorPlanPDFGenerator(BaseGenerator):
 
         drawing_scales: list[int] = []
         setting_out: list[dict[str, Any]] = []
+        geometry = (input_data.spec_json or {}).get("architecture_geometry")
+        walks = walk_clearance(geometry, scene["furniture"]) if scene is not None and geometry else {}
         if not floor_layouts:
             self._draw_empty_sheet(c, page_size, input_data, audit_tag, orientation)
             drawing_scales.append(DEFAULT_DRAWING_SCALE)
@@ -358,6 +364,7 @@ class FloorPlanPDFGenerator(BaseGenerator):
                                    if furniture_by_floor is not None else None),
                         scene=scene,
                         setting_out=setting_out,
+                        walk=walks.get(floor_layout.floor_number, []),
                     )
                 )
 
@@ -586,6 +593,7 @@ class FloorPlanPDFGenerator(BaseGenerator):
         furniture: Sequence[dict[str, Any]] | None = None,
         scene: dict[str, Any] | None = None,
         setting_out: list[dict[str, Any]] | None = None,
+        walk: Sequence[dict[str, Any]] = (),
     ) -> int:
         page_w, page_h = page_size
         is_portrait = sheet_orientation == "portrait" or page_h > page_w
@@ -655,6 +663,9 @@ class FloorPlanPDFGenerator(BaseGenerator):
         paper_w = total_w_mm / scale * mm
         paper_h = total_h_mm / scale * mm
         outside = self._plan_outside(input_data, floor_layout, scale, scene, (drawing_w, drawing_h))
+        if (note := walk_note(walk)) is not None:
+            outside.notes.insert(0, note)
+        outside.record.update(notes=list(outside.notes), walk=list(walk))
         left, right, top, bottom = outside.margins
         origin_x = drawing_left + left + max(0.0, (drawing_w - left - right - paper_w) / 2.0)
         origin_y = plan_bottom + max(bottom, (drawing_h - top - paper_h + bottom) / 2.0)
@@ -725,6 +736,11 @@ class FloorPlanPDFGenerator(BaseGenerator):
             dimensioned_rooms, origin_x, origin_y, min_x_m, min_y_m, scale, label_obstacles, annotation_frame,
         )
         room_dim_obstacles = tuple(label.footprint() for label in proposed)
+        furniture_ink = tuple(
+            box(*paper((1000 * float(item["x_m"]), 1000 * float(item["y_m"]))),
+                *paper((1000 * (float(item["x_m"]) + item["width_m"]), 1000 * (float(item["y_m"]) + item["depth_m"]))))
+            for item in furniture or ()
+        )
         for room in floor_layout.rooms:
             self._draw_room(
                 c,
@@ -739,6 +755,7 @@ class FloorPlanPDFGenerator(BaseGenerator):
                 door_clearances=door_clearances,
                 wall_ink=(*wall_ink, *column_ink),
                 dim_obstacles=room_dim_obstacles,
+                furniture_ink=furniture_ink,
                 captions=captions,
             )
         text_obstacles: list[BaseGeometry] = [label.footprint() for label in captions]
@@ -775,6 +792,11 @@ class FloorPlanPDFGenerator(BaseGenerator):
         c.restoreState()
         if input_data.dxf_composition is not None:
             self._draw_source_stairs(c, input_data, floor_layout.floor_number, paper, scale, label_obstacles)
+        walk_labels = draw_furniture_gaps(
+            c, furniture_gaps(walk), paper, _pdf_font_name(bold=True), (*text_obstacles, *label_obstacles),
+        )
+        text_obstacles.extend(walk_labels)
+        label_obstacles.extend(walk_labels)
         # Structural Grid Lines & Bubbles + Section Cut Markers (P4-01 Thai BIM drafting)
         self._draw_structural_grid_bubbles(
             c, input_data, origin_x, origin_y, min_x_m, min_y_m, paper_w, paper_h, scale,
@@ -1021,6 +1043,7 @@ class FloorPlanPDFGenerator(BaseGenerator):
         door_clearances: tuple[Polygon, ...] = (),
         wall_ink: tuple[BaseGeometry, ...] = (),
         dim_obstacles: tuple[BaseGeometry, ...] = (),
+        furniture_ink: tuple[BaseGeometry, ...] = (),
         captions: list[_PlanLabel],
     ) -> None:
         rx_mm = float(room.x - min_x_m) * 1000.0
@@ -1119,7 +1142,7 @@ class FloorPlanPDFGenerator(BaseGenerator):
             def find_caption_position(
                 lines: list[str], offsets: tuple[float, ...], label_pt: float,
                 area_baseline: float, area_pt: float,
-                *, include_dims: bool = True,
+                *, include_dims: bool = True, clear_of_furniture: bool = False,
             ) -> tuple[float, float] | None:
                 half_width = max(
                     max(c.stringWidth(line, name_font, label_pt) for line in lines),
@@ -1132,6 +1155,8 @@ class FloorPlanPDFGenerator(BaseGenerator):
                 extra_ink: tuple[BaseGeometry, ...] = (
                     (*wall_ink, *dim_obstacles) if include_dims else wall_ink
                 )
+                if clear_of_furniture:
+                    extra_ink = (*extra_ink, *furniture_ink)
                 return _caption_center(
                     center,
                     (-half_width, bottom - ROOM_CAPTION_CLEARANCE_PT,
@@ -1139,7 +1164,22 @@ class FloorPlanPDFGenerator(BaseGenerator):
                     room_outline, door_clearances, extra_ink,
                 )
 
-            position = find_caption_position(name_lines, name_offsets, name_size, area_offset, area_size)
+            position = None
+            # The name keeps off the furniture where the room has the floor for it.
+            for lines, name_pt, area_pt in (
+                (name_lines, name_size, area_size), (wrapped_lines, name_size, area_size),
+                (name_lines, 12.0, 10.5), (wrapped_lines, 12.0, 10.5), (name_lines, 11.0, 10.0),
+            ) if furniture_ink else ():
+                if name_pt > name_size:
+                    continue
+                offsets, area_baseline = _layout_offsets(lines, name_pt, area_pt)
+                position = find_caption_position(lines, offsets, name_pt, area_baseline, area_pt, clear_of_furniture=True)
+                if position is not None:
+                    name_lines, name_offsets, name_size = lines, offsets, name_pt
+                    area_offset, area_size = area_baseline, area_pt
+                    break
+            if position is None:
+                position = find_caption_position(name_lines, name_offsets, name_size, area_offset, area_size)
             if position is not None:
                 center = position
             else:

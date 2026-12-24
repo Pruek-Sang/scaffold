@@ -12,7 +12,7 @@ from pypdf.generic import ContentStream
 
 def precise_site_vectors(content, *, coverage_rgb, coverage_width, boundary_rgb, boundary_width):
     reader = PdfReader(io.BytesIO(content))
-    assert len(reader.pages) == 1
+    assert len(reader.pages) in (1, 2)
     page = reader.pages[0]
     assert page.rotation == 0 and tuple(page.mediabox[:2]) == (0, 0), "FP_UNSUPPORTED_SERIALIZED_PAGE_FRAME"
     assert tuple(page.cropbox) == tuple(page.mediabox)

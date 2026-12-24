@@ -2071,6 +2071,9 @@ async def test_room_swap_recalculates_the_house_and_swaps_back(
         await record_viewer_input(
             async_client, auth_headers_fixture, pytestconfig, project["id"], run["id"], spec["id"], name, canvas.json())
     assert not (failed := {name: failures(ledger) for name, ledger in ledgers.items() if failures(ledger)}), failed
+    from tests.helpers.plan_versions import check_plan_versions
+
+    await check_plan_versions(test_session, [run["id"] for run in (first_run, second_run, third_run)])
 
     async def panel(run):
         results = (await call("GET", f"/api/v1/design-runs/{run['id']}/calc-results")).json()

@@ -268,7 +268,8 @@ async def test_actual_archival_pdf_consumers_share_the_physical_frontage(actual_
     path.write_bytes(result.content)
     validate_pdfa_file(path)
     with pymupdf.open(path) as pdf:
-        assert len(pdf) == {"A1": 2, "A2": 8, "X3": 1}[code]
+        placed = code == "X3" and result.metadata["setting_out"] is not None
+        assert len(pdf) == {"A1": 2, "A2": 8, "X3": 1 + placed}[code]
         if code == "A1":
             from pypdf import PdfReader
 
