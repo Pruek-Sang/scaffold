@@ -1243,7 +1243,8 @@ class FloorPlanPDFGenerator(BaseGenerator):
         composition = input_data.dxf_composition
         number = floor_layout.floor_number
         walls = list(getattr(floor_layout, "wall_segments", []) or [])
-        x0, y0 = 1000 * floor_layout.min_x, 1000 * floor_layout.min_y
+        # A layout made from room sizes alone has no stored origin.
+        x0, y0 = (1000 * safe_float(getattr(floor_layout, axis, 0.0), 0.0) for axis in ("min_x", "min_y"))
         x1, y1 = x0 + 1000 * floor_layout.total_width, y0 + 1000 * floor_layout.total_length
         shafts = stair_outlines(composition.stair_sources if composition is not None else (), number)
         chains = side_chains(

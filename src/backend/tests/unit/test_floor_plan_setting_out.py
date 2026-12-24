@@ -145,6 +145,22 @@ async def test_sheet_prints_the_chains_and_keeps_the_checked_dimensions():
 
 
 @pytest.mark.asyncio
+async def test_rooms_with_sizes_only_still_make_a_plan():
+    """An old project without saved coordinates gives a layout that has no stored origin."""
+    source = _source([])
+    source.dxf_composition = None
+    source.rooms = [
+        {"id": f"room-{i}", "name": name, "type": kind, "width_m": 5.0, "length_m": length, "area_m2": 5.0 * length,
+         "floor_id": "floor-1", "floor_name": "Floor 1", "floor_number": 1}
+        for i, (name, kind, length) in enumerate((("Living", "living_room", 6.0), ("Master", "master", 4.0)))
+    ]
+    result = await plan.FloorPlanPDFGenerator().generate(source)
+    with pymupdf.open(stream=result.content, filetype="pdf") as pdf:
+        text = " ".join(page.get_text() for page in pdf)
+    assert "Living" in text and "Master" in text
+
+
+@pytest.mark.asyncio
 async def test_entry_of_the_3d_model_is_drawn_on_the_lowest_floor(monkeypatch):
     source = _muji()
     without = await plan.FloorPlanPDFGenerator().generate(copy.deepcopy(source))

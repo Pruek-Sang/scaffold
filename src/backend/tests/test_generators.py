@@ -116,6 +116,20 @@ def _pdf_vector_operator_count(content: bytes) -> int:
     )
 
 
+def _drawn_parts(entities: Any) -> list[Any]:
+    """Open symbol blocks and give each drawn part the source data of its placement."""
+    parts: list[Any] = []
+    for entity in entities:
+        if entity.dxftype() != "INSERT":
+            parts.append(entity)
+            continue
+        for part in entity.virtual_entities():
+            local = list(part.get_xdata("SCAFFOLD")) if part.has_xdata("SCAFFOLD") else []
+            part.set_xdata("SCAFFOLD", [*entity.get_xdata("SCAFFOLD"), *local])
+            parts.append(part)
+    return parts
+
+
 def _read_primary_dxf(
     result: GeneratorResult,
 ) -> tuple[ezdxf.document.Drawing, dict[str, Any] | None]:
@@ -2196,7 +2210,7 @@ class TestDXFGenerator:
 
         result = await DXFGenerator().generate(sample_input)
         document, manifest = _read_primary_dxf(result)
-        fixture_entities = list(document.modelspace().query('*[layer=="S-FIXT"]'))
+        fixture_entities = _drawn_parts(document.modelspace().query('*[layer=="S-FIXT"]'))
         fixture_labels = [
             entity.dxf.text
             for entity in document.modelspace().query('TEXT[layer=="S-TEXT"]')
@@ -2766,8 +2780,8 @@ class TestDXFSourceGeometry:
             any(f"wall_id={wall_id}" in text for text in wall_xdata)
             for wall_id in wall_ids
         )
-        door_entities = list(modelspace.query('*[layer=="A-DOOR"]'))
-        window_entities = list(modelspace.query('*[layer=="A-WIND"]'))
+        door_entities = _drawn_parts(modelspace.query('*[layer=="A-DOOR"]'))
+        window_entities = _drawn_parts(modelspace.query('*[layer=="A-WIND"]'))
         assert len(door_entities) == 3
         assert len(window_entities) == 3
         assert all(
