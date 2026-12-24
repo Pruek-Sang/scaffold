@@ -625,6 +625,7 @@ class GeneratorInput:
     mep_design_basis: dict[str, Any] = field(default_factory=dict)
 
     drawing_index_files: tuple[tuple[str, str], ...] = ()
+    drawing_index_sheets: dict[str, int | None] = field(default_factory=dict)
     design_source_time: datetime | None = None
 
     @classmethod

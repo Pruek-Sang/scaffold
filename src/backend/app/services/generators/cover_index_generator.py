@@ -4,11 +4,23 @@ from __future__ import annotations
 
 import io
 import logging
-from collections import Counter
+from collections.abc import Sequence
 from typing import Any
 from xml.sax.saxutils import escape
 
 from app.services.generators.base import BaseGenerator, GeneratorInput, GeneratorResult
+from app.services.generators.cover_sheet_content import (
+    INDEX_HEADERS,
+    discipline_rows,
+    draw_symbols,
+    draw_views,
+    index_layout,
+    index_rows,
+    missing_note,
+    paginate,
+    view_angles,
+    view_bounds,
+)
 from app.services.generators.drawing_conventions import (
     CONVENTION_VERSION,
     build_audit_tag,
@@ -16,7 +28,6 @@ from app.services.generators.drawing_conventions import (
 from app.services.generators.pdf_archival import finalize_archival_pdf
 from app.services.generators.pdf_design_system import (
     ACCENT_NAVY,
-    BORDER_LIGHT,
     BORDER_SUBTLE,
     INK_MUTED,
     INK_PRIMARY,
@@ -24,7 +35,6 @@ from app.services.generators.pdf_design_system import (
     SLATE_HEADER,
     SURFACE_CARD,
     SURFACE_TINT_AMBER,
-    SURFACE_TINT_BLUE,
     SURFACE_ZEBRA,
     draw_go_eng_hybrid_sheet_chrome,
     draw_go_eng_panel_notes,
@@ -141,6 +151,7 @@ class CoverIndexGenerator(BaseGenerator):
         hero_png: bytes | None = None
         scene: dict[str, Any] = {}
         scene_stats: dict[str, int] = {}
+        corners: list[tuple[str, float]] = []
         raw_arch = spec.get("architecture_geometry")
         arch_geo_0: dict[str, Any] = raw_arch if isinstance(raw_arch, dict) else {}
         resolved_spec_id = str(
@@ -149,8 +160,9 @@ class CoverIndexGenerator(BaseGenerator):
             or spec.get("spec_id")
             or input_data.design_run_id
         )
+        from app.services.bim_lapin.preview_renderer import render_scene_preview_png
+
         try:
-            from app.services.bim_lapin.preview_renderer import render_scene_preview_png
             from app.services.bim_lapin.scene_compiler import compile_bim_3d_scene
 
             scene = compile_bim_3d_scene(
@@ -166,14 +178,17 @@ class CoverIndexGenerator(BaseGenerator):
                 "rooms": len(scene.get("spaces") or []),
                 "stairs": len(scene.get("stairs") or []),
             }
+            composition = input_data.dxf_composition
+            corners = view_angles(scene, composition.site_boundary if composition is not None else None)
             hero_png = render_scene_preview_png(
                 scene,
                 mode="cover_shaded",
                 width=1280,
                 height=820,
-                azimuth_deg=-42.0,
-                elevation_deg=24.0,
+                azimuth_deg=corners[0][1],
+                elevation_deg=26.0,
                 supersample=2,
+                fit_bounds_m=view_bounds(scene, [corners[0][1]], 26.0),
             )
         except Exception:
             logger.exception("Unable to render the project cover preview")
@@ -234,7 +249,7 @@ class CoverIndexGenerator(BaseGenerator):
 
         # Subtle caption strip on bottom-left of hero frame
         c.setFillColor(SLATE_HEADER)
-        hero_caption = "3D ARCHITECTURAL PERSPECTIVE (LOD 250)"
+        hero_caption = "ภาพจากแบบ 3 มิติของรอบนี้ · สีแทนชนิดวัสดุ"
         caption_w = c.stringWidth(hero_caption, bold, typo.body) + 7.0 * mm
         c.rect(hero_x, hero_y, caption_w, 8.0 * mm, fill=1, stroke=0)
         c.setFont(bold, typo.body)
@@ -303,89 +318,105 @@ class CoverIndexGenerator(BaseGenerator):
             c.drawString(hero_x + 10.5 * mm, py + 9.5 * mm + note_leading * (len(note_lines) - index - 1), line)
         c.restoreState()
 
-        # Right panel: Discipline Scope Checklist & BIM Metadata
+        # Right panel: what this set holds and what it may be used for
         index_files = input_data.drawing_index_files or (("A-00", "A-00.pdf"),)
-        disc_rows = [(ext.upper(), str(count)) for ext, count in
-                     sorted(Counter(name.rsplit(".", 1)[-1] for _, name in index_files).items())]
         cur_y = draw_go_eng_panel_table(
-            c,
-            sx,
-            sy + sh,
-            sw,
-            section_title="ขอบเขตชุดแบบ (SCOPE)",
-            headers=("ประเภทไฟล์", "จำนวนไฟล์"),
-            rows=disc_rows,
-            col_ratios=(0.65, 0.35),
-            typo=typo,
-            min_y=sy + 68 * mm,
+            c, sx, sy + sh, sw, section_title="หมวดแบบในชุดนี้ (DRAWING SET)",
+            headers=("หมวด", "งาน", "ไฟล์"), rows=discipline_rows(index_files), col_ratios=(0.15, 0.53, 0.32),
+            typo=typo, min_y=sy + 120 * mm,
         )
+        cur_y = draw_go_eng_panel_table(
+            c, sx, cur_y - 2 * mm, sw, section_title="สถานะการออกแบบ (ISSUE)",
+            headers=("ใช้สำหรับ", "สถานะ"),
+            rows=[("ทบทวนแบบเบื้องต้น", "ออกแล้ว"), ("ยื่นขออนุญาต", "ยังไม่ออก"), ("ประกวดราคา", "ยังไม่ออก"),
+                  ("ก่อสร้าง", "ห้ามใช้")],
+            col_ratios=(0.62, 0.38), typo=typo, min_y=sy + 70 * mm,
+        )
+        missing = missing_note(index_files)
         draw_go_eng_panel_notes(
-            c,
-            sx,
-            cur_y - 4 * mm,
-            sw,
-            section_title="ข้อกำหนดการอ่านแบบ (NOTES)",
+            c, sx, cur_y - 2 * mm, sw, section_title="ข้อกำหนดการอ่านแบบ (NOTES)",
             notes=[
-                "1. หน่วยวัดเป็นมิลลิเมตร (มม.) และระดับความสูงเป็นเมตร (ม.)",
-                "2. ห้ามวัดระยะจากภาพพิมพ์ ให้ยึดตัวเลขกำกับมิติในแบบ",
-                "3. ระยะร่นอาคารอ้างอิงตามขอบเขตที่ดินในโครงการ",
-                "4. แบบทุกระบบเป็นระดับเบื้องต้น รอวิศวกรตรวจสอบและลงนาม",
+                "ใช้หน่วยที่กำกับในแต่ละแผ่น ผังพื้นเป็น มม. ระดับและผังวางอาคารเป็น ม.",
+                "ห้ามวัดระยะจากภาพพิมพ์ ให้ยึดตัวเลขในแบบ",
+                "แนวเขตและระยะร่นเป็นค่าร่าง ยังไม่มีผลรังวัด",
+                "ทุกระบบรอวิศวกรตรวจสอบและลงนาม",
+                *([missing] if missing else []),
             ],
-            typo=typo,
-            min_y=sy + 4 * mm,
+            typo=typo, min_y=sy + 4 * mm,
         )
 
-        # ── PAGE 2: A-01 DRAWING INDEX & THAI ARCHITECTURAL SYMBOLS LEGEND ─
+        # The four corners of the house, drawn before the index so that it can count its own sheets.
+        views: list[tuple[str, ImageReader]] = []
+        if hero_png is not None:
+            frame = view_bounds(scene, [bearing for _name, bearing in corners], 30.0)
+            try:
+                for name, bearing in corners:
+                    views.append((name, _rgb_image_reader(render_scene_preview_png(
+                        scene, mode="cover_shaded", width=580, height=516, azimuth_deg=bearing, elevation_deg=30.0,
+                        supersample=2, fit_bounds_m=frame,
+                    ))))
+            except Exception:
+                logger.exception("Unable to render the views around the house")
+                views = []
+
+        # ── PAGE 2: A-01 DRAWING INDEX & SYMBOLS ───────────────────────────
         index_title = "สารบัญรายการแบบ | MASTER DRAWING LIST"
-        index_columns = (0.28, 0.72)
-        offset = 0
-        index_page = 1
-        while offset < len(index_files):
-            c.showPage()
-            plan2, panel2, typo2 = draw_go_eng_hybrid_sheet_chrome(
-                c,
-                page_w,
-                page_h,
-                project_name=input_data.project_name,
-                project_code=input_data.project_code,
-                drawing_title_th="สารบัญแบบและสัญลักษณ์",
-                drawing_title_en="DRAWING INDEX & SYMBOLS",
-                scale_text="NTS",
-                sheet_no="A-01" if index_page == 1 else f"A-01/{index_page}",
-                sheet_tag="A3L",
-                short_ref=short_audit_ref(audit_tag),
-                status_text="PRELIMINARY INDEX",
-                plan_width_ratio=0.60,
-            )
-            ix, iy, iw2, ih2 = plan2
-            lx, ly, lw2, lh2 = panel2
-            rows_this_page = fit_go_eng_panel_table_rows(
-                index_files[offset:], width=iw2 - 2.0 * mm, height=ih2 - 4.0 * mm,
-                col_ratios=index_columns, typo=typo2, section_title=index_title,
-            )
-            if rows_this_page == 0:
-                raise ValueError("A-01 index row cannot fit within the printable area")
-            page_rows = index_files[offset:offset + rows_this_page]
+        shown, index_columns = index_layout(index_files)
+        sheets = dict(input_data.drawing_index_sheets)
 
-            # Left 60%: Complete Drawing Index Table
-            draw_go_eng_panel_table(
-                c,
-                ix + 1.0 * mm,
-                iy + ih2,
-                iw2 - 2.0 * mm,
+        def index_pages() -> list[Sequence[Sequence[str]]]:
+            rows = [[row[at] for at in shown] for row in index_rows(index_files, sheets)]
+            return paginate(rows, lambda left: fit_go_eng_panel_table_rows(
+                left, width=pw_index - 2.0 * mm, height=ph_index - 4.0 * mm, col_ratios=index_columns, typo=typo,
                 section_title=index_title,
-                headers=("รหัสเอกสาร", "ไฟล์เอกสาร (A-01 อยู่ใน A-00)"),
-                rows=page_rows,
-                require_complete=True,
-                col_ratios=index_columns,
-                typo=typo2,
-                min_y=iy + 4 * mm,
+            ))
+
+        def open_sheet(number: str, title_th: str, title_en: str, status: str, ratio: float) -> Any:
+            c.showPage()
+            return draw_go_eng_hybrid_sheet_chrome(
+                c, page_w, page_h, project_name=input_data.project_name, project_code=input_data.project_code,
+                drawing_title_th=title_th, drawing_title_en=title_en, scale_text="NTS", sheet_no=number, sheet_tag="A3L",
+                short_ref=short_audit_ref(audit_tag), status_text=status, plan_width_ratio=ratio,
             )
 
-            # Right 40%: Vector-drawn Thai Architectural Symbols Legend
-            self._draw_symbols_legend(c, lx, ly, lw2, lh2, reg, bold)
-            offset += rows_this_page
-            index_page += 1
+        index_sheet = ("สารบัญแบบและสัญลักษณ์", "DRAWING INDEX & SYMBOLS", "PRELIMINARY INDEX", 0.64)
+        (ix, iy, pw_index, ph_index), (lx, ly, lw2, lh2), typo2 = open_sheet("A-01", *index_sheet)
+        sheets["A-00"] = 1 + len(index_pages()) + bool(views)
+        pages = index_pages()
+        for number, page_rows in enumerate(pages, 1):
+            if number > 1:
+                open_sheet(f"A-01/{number}", *index_sheet)
+            draw_go_eng_panel_table(
+                c, ix + 1.0 * mm, iy + ph_index, pw_index - 2.0 * mm, section_title=index_title,
+                headers=[INDEX_HEADERS[at] for at in shown], rows=page_rows, require_complete=True,
+                col_ratios=index_columns, typo=typo2, min_y=iy + 4 * mm,
+            )
+            # Every index sheet keeps the symbols beside the list.
+            c.setFont(bold, typo2.section_heading)
+            c.setFillColor(ACCENT_NAVY)
+            c.drawString(lx, ly + lh2 - typo2.section_heading, "สัญลักษณ์ที่ใช้ในชุดแบบ (SYMBOLS)")
+            draw_symbols(c, lx, ly + lh2 - 8 * mm, lw2, lh2 - 24 * mm, (reg, bold), typo2.min_label)
+            c.setFont(reg, typo2.min_label)
+            c.setFillColor(INK_SECONDARY)
+            c.drawString(lx, ly + 5 * mm, "สัญลักษณ์ไฟฟ้าและท่ออยู่ในแผ่น E3 E4 SLD PIPE-LAYOUT")
+
+        # ── LAST PAGE: A-02 VIEWS FROM THE FOUR CORNERS ────────────────────
+        if views:
+            (vx, vy, vw, vh), (nx, ny, nw, nh), typo3 = open_sheet(
+                "A-02", "มุมมองรอบบ้านสี่ด้าน", "VIEWS FROM FOUR CORNERS", "PRELIMINARY DESIGN", 0.80)
+            draw_views(c, (vx + 2 * mm, vy + 1 * mm, vw - 4 * mm, vh - 3 * mm), views, bold, typo3.body)
+            draw_go_eng_panel_notes(
+                c, nx, ny + nh, nw, section_title="การอ่านภาพ (NOTES)",
+                notes=[
+                    "ทั้งสี่ภาพใช้แบบจำลองเดียวกับ BIM-MODEL และย่อเท่ากัน",
+                    "ซ้ายและขวานับจากถนน มองเข้าหาบ้าน",
+                    "สีเป็นตัวแทนชนิดวัสดุ ชื่อและพื้นที่วัสดุอยู่ในรูปด้าน A2",
+                    "พื้นสีเขียวเป็นดินสมมติรอบบ้าน ไม่ใช่แนวเขตที่ดิน",
+                    "ไม่แสดงรถ ทางรถ รั้ว ต้นไม้ และอาคารข้างเคียง",
+                    "ภาพไม่มีมาตราส่วน ห้ามใช้วัดระยะ",
+                ],
+                typo=typo3, min_y=ny + 4 * mm,
+            )
 
         c.save()
         content = finalize_archival_pdf(buf.getvalue())
@@ -400,7 +431,9 @@ class CoverIndexGenerator(BaseGenerator):
                 "convention_version": CONVENTION_VERSION,
                 "sheet_size": "A3",
                 "sheet_orientation": "landscape",
-                "sheet_count": index_page,
+                "sheet_count": sheets["A-00"],
+                "view_corners": [name for name, _image in views],
+                "index_sheets": {code: sheets.get(code) for code, _name in index_files},
                 "has_3d_cover_render": hero_png is not None,
                 "source_status": "preliminary",
                 "source_data_contract": {
@@ -411,139 +444,3 @@ class CoverIndexGenerator(BaseGenerator):
                 },
             },
         )
-
-    def _draw_symbols_legend(
-        self,
-        c: pdf_canvas.Canvas,
-        x: float,
-        y: float,
-        w: float,
-        h: float,
-        reg: str,
-        bold: str,
-    ) -> None:
-        c.saveState()
-        # Section banner
-        bh = 9.0 * mm
-        top = y + h
-        c.setFillColor(SLATE_HEADER)
-        c.rect(x, top - bh, w, bh, fill=1, stroke=0)
-        c.setFont(bold, 10.0)
-        c.setFillColor(colors.white)
-        c.drawString(x + 4 * mm, top - bh + 2.8 * mm, "สัญลักษณ์มาตรฐาน | ARCHITECTURAL SYMBOLS")
-
-        items = [
-            ("grid", "แกนเสา / กริตไลน์", "Structural Grid Line & Bubble (A, B / 1, 2)"),
-            ("door", "สัญลักษณ์ประตู (D01)", "Door Tag — รหัสประตูอ้างอิงตาราง A-11"),
-            ("window", "สัญลักษณ์หน้าต่าง (W01)", "Window Tag — รหัสหน้าต่างอ้างอิงตาราง A-11"),
-            ("section", "แนวตัดรูปตัด (A-A)", "Section Cut Line & Viewing Direction"),
-            ("elev", "ระดับพื้นสำเร็จรูป (FFL)", "Finished Floor Level Datum (+0.00 m)"),
-            ("wall_ext", "ผนังก่ออิฐภายนอก", "Exterior Masonry Wall (thickness per plan)"),
-            ("wall_int", "ผนังกั้นห้องภายใน", "Interior Partition Wall (thickness per plan)"),
-            ("room", "ป้ายชื่อห้องและระดับ", "Room Name / Area / Finish & FFL Stamp"),
-        ]
-        row_h = min(22.0 * mm, (h - bh - 6 * mm) / len(items))
-        cur_top = top - bh - 3 * mm
-        sym_w = 24.0 * mm
-        for idx, (kind, title_th, desc) in enumerate(items):
-            ry = cur_top - row_h
-            if idx % 2 == 1:
-                c.setFillColor(SURFACE_ZEBRA)
-                c.rect(x, ry, w, row_h, fill=1, stroke=0)
-            c.setStrokeColor(BORDER_LIGHT)
-            c.setLineWidth(0.4)
-            c.line(x, ry, x + w, ry)
-
-            # Draw clean vector symbol in left box
-            cx_s = x + sym_w / 2.0
-            cy_s = ry + row_h / 2.0
-            c.saveState()
-            if kind == "grid":
-                c.setStrokeColor(ACCENT_NAVY)
-                c.setLineWidth(0.7)
-                c.setDash(3, 2)
-                c.line(x + 3 * mm, cy_s, cx_s - 4 * mm, cy_s)
-                c.setDash()
-                c.setFillColor(colors.white)
-                c.circle(cx_s + 2 * mm, cy_s, 4.2 * mm, fill=1, stroke=1)
-                c.setFont(bold, 9.0)
-                c.setFillColor(ACCENT_NAVY)
-                c.drawCentredString(cx_s + 2 * mm, cy_s - 1.4 * mm, "A")
-            elif kind == "door":
-                c.setStrokeColor(INK_PRIMARY)
-                c.setFillColor(SURFACE_TINT_AMBER)
-                c.setLineWidth(0.8)
-                c.circle(cx_s, cy_s, 4.4 * mm, fill=1, stroke=1)
-                c.setFont(bold, 8.2)
-                c.setFillColor(INK_PRIMARY)
-                c.drawCentredString(cx_s, cy_s - 1.3 * mm, "D01")
-            elif kind == "window":
-                c.setStrokeColor(ACCENT_NAVY)
-                c.setFillColor(SURFACE_TINT_BLUE)
-                c.setLineWidth(0.8)
-                r = 4.5 * mm
-                path = c.beginPath()
-                for k_i in range(6):
-                    ang = k_i * 3.14159265 / 3.0
-                    px_h = cx_s + r * (1.1 if k_i in (0, 3) else 0.95) * __import__("math").cos(ang)
-                    py_h = cy_s + r * 0.85 * __import__("math").sin(ang)
-                    if k_i == 0:
-                        path.moveTo(px_h, py_h)
-                    else:
-                        path.lineTo(px_h, py_h)
-                path.close()
-                c.drawPath(path, fill=1, stroke=1)
-                c.setFont(bold, 7.6)
-                c.setFillColor(INK_PRIMARY)
-                c.drawCentredString(cx_s, cy_s - 1.2 * mm, "W01")
-            elif kind == "section":
-                c.setStrokeColor(ACCENT_NAVY)
-                c.setLineWidth(1.2)
-                c.line(x + 3 * mm, cy_s, x + sym_w - 3 * mm, cy_s)
-                c.setFillColor(ACCENT_NAVY)
-                c.circle(x + 6 * mm, cy_s, 3.2 * mm, fill=1, stroke=0)
-                c.setFont(bold, 7.8)
-                c.setFillColor(colors.white)
-                c.drawCentredString(x + 6 * mm, cy_s - 1.1 * mm, "A")
-            elif kind == "elev":
-                c.setStrokeColor(INK_PRIMARY)
-                c.setLineWidth(0.8)
-                c.line(x + 4 * mm, cy_s, x + sym_w - 3 * mm, cy_s)
-                p = c.beginPath()
-                p.moveTo(cx_s - 3 * mm, cy_s + 4 * mm)
-                p.lineTo(cx_s + 3 * mm, cy_s + 4 * mm)
-                p.lineTo(cx_s, cy_s)
-                p.close()
-                c.setFillColor(INK_PRIMARY)
-                c.drawPath(p, fill=1, stroke=1)
-                c.setFont(bold, 7.5)
-                c.drawCentredString(cx_s, cy_s - 3.6 * mm, "+0.00")
-            elif kind == "wall_ext":
-                c.setFillColor(colors.Color(0.22, 0.25, 0.30))
-                c.setStrokeColor(INK_PRIMARY)
-                c.rect(x + 4 * mm, cy_s - 2.2 * mm, sym_w - 8 * mm, 4.4 * mm, fill=1, stroke=1)
-            elif kind == "wall_int":
-                c.setFillColor(colors.Color(0.75, 0.78, 0.82))
-                c.setStrokeColor(INK_PRIMARY)
-                c.rect(x + 4 * mm, cy_s - 1.5 * mm, sym_w - 8 * mm, 3.0 * mm, fill=1, stroke=1)
-            else:
-                c.setFillColor(colors.white)
-                c.setStrokeColor(BORDER_SUBTLE)
-                c.rect(x + 3.5 * mm, cy_s - 4.2 * mm, sym_w - 7 * mm, 8.4 * mm, fill=1, stroke=1)
-                c.setFont(bold, 6.8)
-                c.setFillColor(INK_PRIMARY)
-                c.drawCentredString(cx_s, cy_s + 0.8 * mm, "LIVING")
-                c.setFont(reg, 6.2)
-                c.setFillColor(INK_MUTED)
-                c.drawCentredString(cx_s, cy_s - 2.5 * mm, "+0.15 m")
-            c.restoreState()
-
-            # Label text
-            c.setFont(bold, 9.2)
-            c.setFillColor(INK_PRIMARY)
-            c.drawString(x + sym_w + 2 * mm, ry + row_h * 0.56, title_th)
-            c.setFont(reg, 8.2)
-            c.setFillColor(INK_SECONDARY)
-            c.drawString(x + sym_w + 2 * mm, ry + row_h * 0.22, desc)
-            cur_top = ry
-        c.restoreState()

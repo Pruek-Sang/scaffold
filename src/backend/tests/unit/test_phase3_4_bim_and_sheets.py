@@ -273,7 +273,7 @@ async def test_p4_04_four_sweet_spot_generators_produce_valid_pdfs() -> None:
         export_id=uuid.uuid5(uuid.NAMESPACE_DNS, "p34-exp-1"),
     )
     for gen, expected_pages, expected_token in (
-        (CoverIndexGenerator(), 2, "A-00"),
+        (CoverIndexGenerator(), 3, "A-00"),
         (OpeningDetailSheetGenerator(), 1, "D01"),
         (Arch3DSheetsGenerator(), 2, "A-12"),
         (StandardLintelDetailGenerator(), 1, "A-24"),

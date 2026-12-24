@@ -1624,6 +1624,24 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         check("FLR-WALK", furnished_plan_can_be_walked)
         check("X3-SETTING-OUT", site_setting_out_matches)
 
+    def index_counts_the_issued_sheets():
+        listed = metadata["A-00"]["index_sheets"]
+        assert set(listed) >= set(files)
+        for code, content in files.items():
+            if content.startswith(b"%PDF"):
+                with _pdf(content) as pdf:
+                    assert listed[code] == len(pdf), code
+        with _pdf(files["A-00"]) as pdf:
+            text = " ".join(pdf[-1].get_text().split())
+            assert "A-02" in text and len(metadata["A-00"]["view_corners"]) == 4
+            assert all(f"มองจากมุม{name}" in text for name in metadata["A-00"]["view_corners"])
+        # The cover shows the side of the parking.
+        side = {"left": "หน้าซ้าย", "right": "หน้าขวา"}.get(scene.get("parking_side"))
+        assert side is None or metadata["A-00"]["view_corners"][0] == side
+
+    if case.startswith(("hip", "muji")):
+        check("A-00-INDEX", index_counts_the_issued_sheets)
+
     def receptacle_tags():
         from collections import Counter
 

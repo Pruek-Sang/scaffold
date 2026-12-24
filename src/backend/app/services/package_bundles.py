@@ -713,6 +713,7 @@ async def _get_latest_design_run_or_error(
 class _IssuedFile:
     id: uuid.UUID
     file_path: str
+    sheets: int | None = None
 
 
 async def _load_export_index(
@@ -725,6 +726,7 @@ async def _load_export_index(
     size = func.octet_length(Export.content)
     stmt = select(
         Export.id, Export.file_path, Export.export_metadata["document_code"].label("code"),
+        Export.export_metadata["issued_sheets"].label("sheets"),
     ).where(
         Export.design_run_id == design_run_id,
         size > MIN_PACKAGE_EXPORT_CONTENT_BYTES,
@@ -735,7 +737,7 @@ async def _load_export_index(
     issued: dict[str, _IssuedFile] = {}
     for row in await db.execute(stmt):
         code = _document_code(row.code, row.file_path)
-        issued.setdefault(code, _IssuedFile(row.id, row.file_path))
+        issued.setdefault(code, _IssuedFile(row.id, row.file_path, getattr(row, "sheets", None)))
     return issued
 
 
