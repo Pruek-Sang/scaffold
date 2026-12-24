@@ -84,6 +84,8 @@ def _drive_cover(a: XYZ, b: XYZ, radius: float, site: Row | None) -> tuple[str, 
     for lane in site["drives"]:
         x0, x1 = (x / 1000 for x in lane["x_mm"])
         y0, y1 = (y / 1000 for y in lane["y_mm"])
+        if y1 <= y0 or x1 <= x0 or site.get("ground_level_mm") is None or lane.get("rise_mm") is None:
+            return "รอขอบเขตและระดับทางรถ", None
         area = box(x0, y0, x1, y1)
         clipped = line.intersection(area)
         if clipped.is_empty:
@@ -119,7 +121,7 @@ def leg_levels(a: XYZ, b: XYZ, profile: Row, ground: float | None, site: Row | N
             road, cover = _drive_cover(a, b, (od or 0) / 2000, site)
             if not od:
                 cover = None
-                road += " · รอ OD"
+                road = ("แกนนอก X3 · รอ OD ตรวจขอบ" if road == "นอกแนว X3" else road + " · รอ OD")
     return {"slope": slope, "under": under, "invert": invert, "soil": soil, "road": road, "cover": cover}
 
 
@@ -139,9 +141,15 @@ def pipe_rows(pipes: list[Row], spec: Row, register: Row, site: Row | None) -> l
         profile = pipe_profile(pipe["material"], pipe["diameter_mm"], given)
         target = _slope_percent(pipe.get("slope"))
         for leg, (a, b) in enumerate(pairwise(pipe["points"])):
-            buried = pipe["site"] and (pipe["system"] == "drain" or (ground is not None and max(a[2], b[2]) < ground))
+            buried = pipe["site"] and (pipe["system"] == "drain" or (ground is not None and min(a[2], b[2]) < ground))
             values = leg_levels(a, b, profile, ground if buried else None, site)
             notes = [profile["note"]]
+            if buried and values["slope"] is not None:
+                if any(v is not None and v < 0 for v in (values["soil"], values["cover"])):
+                    notes.append("หลังท่อสูงกว่าผิวร่าง")
+                if (site and site.get("ground_level_mm") is not None and ground is not None
+                        and abs(ground * 1000 - site["ground_level_mm"]) > 1):
+                    notes.append("ตรวจระดับดินต่างจาก X3")
             actual = values["slope"]
             if actual is not None and pipe["system"] in ("soil", "waste", "drain"):
                 if actual <= 0:
@@ -177,8 +185,10 @@ def _body_hits(points: list[XYZ], radius: float, bodies: list[_Prism]) -> list[t
             gap, p, _ = body_distance(a, b, body)
             if gap <= radius + 1e-9 and not inside:
                 found.append((body, p))
-            inside = (body.bottom - radius <= b[2] <= body.top + radius
-                      and body.footprint.distance(Point(b[:2])) <= radius)
+            # At a slab rim the XY and Z gaps can each be less than the radius
+            # yet the elbow clears the solid, so the next leg is a new hit.
+            dz = max(body.bottom - b[2], b[2] - body.top, 0.)
+            inside = math.hypot(body.footprint.distance(Point(b[:2])), dz) <= radius + 1e-9
     return found
 
 
@@ -210,7 +220,7 @@ def opening_rows(pipes: list[Row], spec: Row, electrical: Row, scene: Row, hits:
         ffl = levels.get(level) if level is not None else None
         given = requests.get(code, {})
         opening = given.get("opening_mm")
-        gap = (opening - od) / 2 if opening and od else None
+        gap = (opening - od) / 2 if opening is not None and od else None
         mismatch = any(k in given and abs(given[k] - v) > 0.001 for k, v in zip(
             ("x_m", "y_m", "z_m"), xyz, strict=True))
         notes = ["ห้ามเจาะ"]

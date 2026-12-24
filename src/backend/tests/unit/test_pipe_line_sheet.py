@@ -176,6 +176,8 @@ def test_p02_distinguishes_soil_from_the_part_under_the_drive_and_keeps_missing_
     assert pipe_profile("PVC", 100, {"dn_mm": 50, "wall_mm": 2})["wall"] is None
     assert pipe_profile("PVC", 100, {"material": "PPR", "wall_mm": 2})["wall"] is None
     assert pipe_profile(None, 25, {})["od"] is None
+    site["drives"][0]["y_mm"] = [0, 0]
+    assert leg_levels((0., 0., -.1), (2., 0., -.2), p, 0., site)["cover"] is None
 
 
 def test_s09_respects_slab_voids_distinguishes_er1_and_never_authorizes_holes():
@@ -200,6 +202,12 @@ def test_s09_respects_slab_voids_distinguishes_er1_and_never_authorizes_holes():
     updated, er = opening_rows(pipes, spec, electrical, scene, [])
     assert updated["gap"] == -2 and "XYZ" in updated["note"] and "ขนาดไม่พอ" in updated["note"]
     assert all("ห้ามเจาะ" in r["note"] for r in [slot, updated, er])
+    spec["professional_inputs"]["records"][0]["values"]["opening_mm"]["value"] = 0
+    assert opening_rows(pipes, spec, electrical, scene, [])[0]["gap"] == -57
+    # Radius 57 mm. The elbow is 50 mm above and 50 mm outside the slab.
+    # Its first leg clears the rim, but the following leg passes through it.
+    corner = {**pipes[0], "points": [(-1., 1., 3.25), (-.05, 1., 3.25), (.5, 1., 3.05)]}
+    assert opening_rows([corner], spec, {}, scene, [])[0]["mark"] == "P1"
 
 
 @pytest.mark.parametrize("house", HOUSES)
