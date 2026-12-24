@@ -119,6 +119,35 @@ from shapely.geometry.base import BaseGeometry
 
 logger = logging.getLogger("scaffold.generators.floor_plan_pdf")
 
+
+def _ceiling_note(targets: list[dict], ids: set[str]) -> str | None:
+    """Only summarize the rooms drawn on this sheet. Parking has its own note."""
+    rows = [r for r in targets if isinstance(r, dict) and str(r.get("room_id")) in ids
+            and r.get("room_type") != "parking"]
+
+    def valid(value: Any) -> bool:
+        return type(value) in (float, int) and math.isfinite(value) and value > 0
+
+    def span(values: list[float]) -> str:
+        lo, hi = f"{min(values):.2f}", f"{max(values):.2f}"
+        return lo if lo == hi else f"{lo}–{hi}"
+
+    main = [r["modeled_height_m"] for r in rows if valid(r.get("modeled_height_m"))]
+    if not main:
+        return None
+    note = f"ฝ้าหลัก {span(main)} ม."
+    goals = [r["target_m"] for r in rows if valid(r.get("target_m"))]
+    if len(goals) == len(rows):
+        note += f" เป้า {span(goals)} ม."
+    strips = [r["minimum_finish_height_m"] for r in rows if valid(r.get("minimum_finish_height_m"))
+              and valid(r.get("modeled_height_m")) and r["minimum_finish_height_m"] < r["modeled_height_m"]]
+    if strips:
+        note += f" ใต้คาน {min(strips):.3f} ม."
+    if any(r.get("status") == "MODELED_BELOW_TARGET" for r in rows):
+        note += " ต่ำกว่าเป้า"
+    return note
+
+
 def _pdf_font_name(*, bold: bool = False) -> str:
     """Return Sarabun font when available, otherwise explicit Helvetica fallback."""
     return str(get_pdf_font_name(bold=bold))
@@ -959,9 +988,9 @@ class FloorPlanPDFGenerator(BaseGenerator):
         spec_json = input_data.spec_json if isinstance(input_data.spec_json, dict) else {}
         ceiling_targets = spec_json.get("brief_ceiling_targets")
         if isinstance(ceiling_targets, list) and ceiling_targets:
-            hab = [r["modeled_height_m"] for r in ceiling_targets if r.get("room_type") != "parking" and r.get("modeled_height_m")]
-            if hab:
-                design_notes.append(f"ฝ้าห้องอยู่อาศัยที่จำลอง: {min(hab):.2f}–{max(hab):.2f} ม. (เป้า 2.70 ม.)")
+            ceiling_note = _ceiling_note(ceiling_targets, {str(r.room_id) for r in floor_layout.rooms})
+            if ceiling_note:
+                design_notes.append(ceiling_note)
         parking_cl = spec_json.get("brief_parking_clearance")
         if isinstance(parking_cl, dict) and parking_cl.get("ceiling_target_m"):
             low_m = parking_cl.get("lowest_modeled_opening_or_ceiling_m")

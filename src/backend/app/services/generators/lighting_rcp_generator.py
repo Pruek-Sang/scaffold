@@ -968,7 +968,8 @@ class LightingRCPGenerator(BaseGenerator):
                             strips.append([str(view.floor_number), room["name"], drop.beam_code or "-",
                                            f"{finish.height_mm:.0f}", f"{drop.height_mm:.0f}",
                                            f"{finish.height_mm - drop.height_mm:.0f}", drop.beam_id[:8]])
-                    below = f"{max(0., target - finish.height_mm):.0f}" if target is not None else "-"
+                    lowest_mm = min([finish.height_mm, *(drop.height_mm for drop in finish.drops)])
+                    below = f"{max(0., target - lowest_mm):.0f}" if target is not None else "-"
                 else:
                     label = exposure_label(room) or "REVIEW"
                     value = below = "-"
@@ -996,7 +997,7 @@ class LightingRCPGenerator(BaseGenerator):
                                f"minimum {vehicle['minimum_mm']:g} mm at {control} / {vehicle['status']}")
         for note in (
             *route_notes,
-            "Below = shortfall against target. Review beam soffits, headroom and services before approval.",
+            "Below = shortfall at lowest finish vs target. Check soffits, headroom and services.",
             "Board pair = main / lowest beam strip (mm). Parking slab target and vehicle clearance are separate.",
             "CF tags identify the allowance. Verify moisture resistance, suspension, board and fixing specification.",
         ):

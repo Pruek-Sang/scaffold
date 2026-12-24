@@ -290,8 +290,18 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                 assert route in " ".join(register.split())
                 expected = Counter()
                 levels = {str(f["id"]): f["floor_number"] for f in geometry["floors"]}
+                targets = {t["room_id"]: t for t in snap["brief_ceiling_targets"]}
+                params = {p["room_id"]: p for p in snap["preliminary_ceiling_parameter_register"]}
                 for row in changed:
                     main = row["height_above_floor_mm"]
+                    rid = row["room_id"]
+                    low = min(d["height_above_floor_mm"] for d in row["beam_drops"])
+                    target = targets[rid]["target_m"] * 1000
+                    assert targets[rid]["minimum_finish_height_m"] == pytest.approx(low / 1000)
+                    assert targets[rid]["status"] == ("MODELED_BELOW_TARGET" if low < target else "MODELED_TARGET_REACHED")
+                    assert params[rid]["target_met"] == (low >= target)
+                    pair = f"{target:.0f} {main:.0f}/{low:.0f} {max(0., target - low):.0f} "
+                    assert any(pair in line and source[rid]["name"] in line for line in rows), (case, rid, pair)
                     for drop in row["beam_drops"]:
                         strip = drop["height_above_floor_mm"]
                         expected[f"{levels[str(row['floor_id'])]} {source[row['room_id']]['name']} "
@@ -1588,6 +1598,14 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         with _pdf(files["FLR-PLAN-PDF"]) as pdf:
             for page, record in zip(pdf, records, strict=True):
                 text = " ".join(page.get_text().split())
+                if case.startswith("muji"):
+                    assert "ฝ้าหลัก 2.80 ม. เป้า 2.80 ม." in text and "เป้า 2.70 ม." not in text
+                elif case.startswith("hip"):
+                    assert "ฝ้าหลัก 2.60–2.70 ม. เป้า 2.60–2.70 ม." in text
+                    if record["floor_number"] == 1:
+                        assert "ใต้คาน" in text and "ต่ำกว่าเป้า" in text
+                    else:
+                        assert "ต่ำกว่าเป้า" not in text
                 assert all(note in text for note in record["notes"]), [n for n in record["notes"] if n not in text]
                 assert not record["unprinted"], record["unprinted"]
                 for side, chain in record["opening_chains"].items():

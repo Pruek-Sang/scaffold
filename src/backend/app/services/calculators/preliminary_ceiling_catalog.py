@@ -26,6 +26,26 @@ _DEFAULT_HEIGHT_M = 2.60
 _DRAFT_SERVICE_CLEARANCE_MM = 100.
 
 
+def ceiling_target_fields(finish: dict[str, Any] | None, target_m: float) -> dict[str, Any]:
+    """Compare the lowest modeled board with this room's brief, independently of code approval."""
+    main_mm = finish.get("height_above_floor_mm") if finish else None
+    strips = (finish or {}).get("beam_drops") or []
+    levels = [main_mm, *(s.get("height_above_floor_mm") for s in strips)]
+
+    def valid(value: Any) -> bool:
+        return type(value) in (float, int) and math.isfinite(value) and value > 0
+
+    minimum = min(levels) / 1000 if all(map(valid, levels)) else None
+    status = "NEEDS_EVIDENCE"
+    if minimum is not None and valid(target_m):
+        status = "MODELED_TARGET_REACHED" if minimum >= target_m else "MODELED_BELOW_TARGET"
+    return {
+        "modeled_height_m": main_mm / 1000 if valid(main_mm) else None,
+        "minimum_finish_height_m": minimum,
+        "status": status,
+    }
+
+
 def _roof_overhead(geometry: dict[str, Any]) -> list[tuple[BaseGeometry, dict[str, Any], dict[str, Any]]]:
     from app.services.generators.geometry_loader import validate_frozen_roof_geometry
 
@@ -334,7 +354,8 @@ def resolve_preliminary_ceiling_finishes(
                 else "Level 2 preliminary 2.60 m datum" if default_height else "architecture.ceiling_height_m"
             ),
             **({"target_height_above_floor_mm": target * 1000,
-                "target_met": height >= target} if target is not None else {}),
+                "target_met": ceiling_target_fields(results[-1], target)["status"] == "MODELED_TARGET_REACHED"}
+               if target is not None else {}),
             **({
                 "beam_soffit_z_mm": round(beam_soffit_mm, 1),
                 "actual_min_clear_under_beam_m": round(

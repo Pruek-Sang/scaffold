@@ -7,7 +7,8 @@ import pytest
 from reportlab.lib.units import mm
 from reportlab.pdfgen import canvas
 
-from app.services.generators.floor_plan_pdf_generator import FloorPlanPDFGenerator
+from app.services.calculators.preliminary_ceiling_catalog import ceiling_target_fields
+from app.services.generators.floor_plan_pdf_generator import FloorPlanPDFGenerator, _ceiling_note
 from tests.unit.test_floor_plan_setting_out import _muji
 
 NOTES = (
@@ -19,6 +20,26 @@ NOTES = (
     "ผิวพื้นทุกห้องเป็นรายการเดียวใน BOQ ยังไม่เลือกวัสดุ",
     "ขั้นทางเข้าอ่านจากแบบ 3 มิติ ยังไม่มีใน BOQ",
 )
+
+
+def test_ceiling_note_compares_each_room_with_its_lowest_finish():
+    finish = {"height_above_floor_mm": 2700, "beam_drops": [
+        {"height_above_floor_mm": 2601}, {"height_above_floor_mm": 2501},
+    ]}
+    living = {"room_id": "L", "room_type": "living_room", "target_m": 2.7,
+              **ceiling_target_fields(finish, 2.7)}
+    upper = {"room_id": "B", "room_type": "bedroom", "target_m": 2.8,
+             **ceiling_target_fields({"height_above_floor_mm": 2800}, 2.8)}
+    parking = {"room_id": "P", "room_type": "parking", "target_m": 3, "modeled_height_m": 3}
+    assert living["status"] == "MODELED_BELOW_TARGET" and living["minimum_finish_height_m"] == 2.501
+    assert upper["status"] == "MODELED_TARGET_REACHED"
+    assert _ceiling_note([living, parking, upper], {"L", "P"}) == "ฝ้าหลัก 2.70 ม. เป้า 2.70 ม. ใต้คาน 2.501 ม. ต่ำกว่าเป้า"
+    assert _ceiling_note([living, upper], {"B"}) == "ฝ้าหลัก 2.80 ม. เป้า 2.80 ม."
+    assert _ceiling_note([parking], {"P"}) is None
+    assert ceiling_target_fields(finish, 2.5)["status"] == "MODELED_TARGET_REACHED"
+    assert ceiling_target_fields(None, 2.7)["status"] == "NEEDS_EVIDENCE"
+    assert _ceiling_note([{**upper, "target_m": float("nan")}], {"B"}) == "ฝ้าหลัก 2.80 ม."
+    assert _ceiling_note([{**upper, "modeled_height_m": True}], {"B"}) is None
 
 
 @pytest.mark.parametrize(("extra_count", "table_edge_mm"), [(0, 189.57), (7, 198.46)])

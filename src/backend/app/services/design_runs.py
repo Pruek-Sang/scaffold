@@ -1139,6 +1139,8 @@ async def execute_design_run(
                 if insulation:
                     runtime_snapshot["architecture"]["above_ceiling_insulation"] = insulation
         if isinstance(ceiling_targets, dict):
+            from app.services.calculators.preliminary_ceiling_catalog import ceiling_target_fields
+
             finishes_by_room = {
                 row["room_id"]: row for row in runtime_snapshot.get("architecture", {}).get("ceiling_finishes", [])
             }
@@ -1148,14 +1150,11 @@ async def execute_design_run(
                 if type(target_m) not in (int, float):
                     continue
                 finish = finishes_by_room.get(room["id"])
-                finish_height_m = finish["height_above_floor_mm"] / 1000 if finish is not None else None
                 target_rows.append({
                     "room_id": room["id"], "room_type": room["room_type"], "target_m": target_m,
                     **({"target_source": ("draft_default" if room["room_type"] in runtime_snapshot["hip_ceiling_default_types"]
                                           else "brief")} if hip_rcp else {}),
-                    "modeled_height_m": finish_height_m,
-                    "status": "MODELED_TARGET_REACHED" if finish_height_m is not None and finish_height_m >= target_m
-                    else "NEEDS_EVIDENCE",
+                    **ceiling_target_fields(finish, target_m),
                 })
             runtime_snapshot["brief_ceiling_targets"] = target_rows
             parking_rooms = {row["room_id"] for row in target_rows if row["room_type"] == "parking"}
