@@ -38,6 +38,9 @@ def test_ceiling_note_compares_each_room_with_its_lowest_finish():
     assert _ceiling_note([parking], {"P"}) is None
     assert ceiling_target_fields(finish, 2.5)["status"] == "MODELED_TARGET_REACHED"
     assert ceiling_target_fields(None, 2.7)["status"] == "NEEDS_EVIDENCE"
+    assert ceiling_target_fields(finish, None)["status"] == "NEEDS_EVIDENCE"
+    incomplete = {**finish, "beam_drops": [{"height_above_floor_mm": None}]}
+    assert ceiling_target_fields(incomplete, 2.7)["status"] == "NEEDS_EVIDENCE"
     assert _ceiling_note([{**upper, "target_m": float("nan")}], {"B"}) == "ฝ้าหลัก 2.80 ม."
     assert _ceiling_note([{**upper, "modeled_height_m": True}], {"B"}) is None
 

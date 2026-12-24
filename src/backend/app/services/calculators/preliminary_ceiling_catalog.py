@@ -2,7 +2,7 @@
 
 from collections.abc import Sequence
 import math
-from typing import Any
+from typing import Any, TypeGuard
 import uuid
 
 from shapely.geometry import LineString, Polygon
@@ -26,16 +26,17 @@ _DEFAULT_HEIGHT_M = 2.60
 _DRAFT_SERVICE_CLEARANCE_MM = 100.
 
 
-def ceiling_target_fields(finish: dict[str, Any] | None, target_m: float) -> dict[str, Any]:
+def ceiling_target_fields(finish: dict[str, Any] | None, target_m: float | None) -> dict[str, Any]:
     """Compare the lowest modeled board with this room's brief, independently of code approval."""
     main_mm = finish.get("height_above_floor_mm") if finish else None
     strips = (finish or {}).get("beam_drops") or []
     levels = [main_mm, *(s.get("height_above_floor_mm") for s in strips)]
 
-    def valid(value: Any) -> bool:
+    def valid(value: Any) -> TypeGuard[float]:
         return type(value) in (float, int) and math.isfinite(value) and value > 0
 
-    minimum = min(levels) / 1000 if all(map(valid, levels)) else None
+    known = [value for value in levels if valid(value)]
+    minimum = min(known) / 1000 if len(known) == len(levels) else None
     status = "NEEDS_EVIDENCE"
     if minimum is not None and valid(target_m):
         status = "MODELED_TARGET_REACHED" if minimum >= target_m else "MODELED_BELOW_TARGET"
