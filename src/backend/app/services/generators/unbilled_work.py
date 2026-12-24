@@ -46,7 +46,7 @@ def unbilled_work(data: GeneratorInput) -> list[dict[str, Any]]:
     geometry = data.spec_json.get("architecture_geometry")
     if not isinstance(geometry, dict):
         return []
-    rows = []
+    rows: list[dict[str, Any]] = []
     for ref, name, unit, parts, missing in (
         ("unbilled.gable_wall", "ผนังปิดจั่วเหนือหัวผนัง", "m2", _gable_walls(data, geometry), "ชนิดและความหนาผนัง"),
         ("unbilled.short_column", "คอนกรีตตอม่อเหนือฐานราก", "m3", _short_columns(data, geometry),
