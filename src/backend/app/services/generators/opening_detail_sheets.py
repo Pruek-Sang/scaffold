@@ -32,6 +32,7 @@ from app.services.generators.pdf_design_system import (
 )
 
 Row = dict[str, Any]
+FROM_WALL = {"left": "ซ้าย", "right": "ขวา", "below": "ล่าง", "above": "บน"}
 HAND = {"left": "ซ้าย", "right": "ขวา"}
 FRAME = Color(0.36, 0.40, 0.46)
 SASH = Color(0.66, 0.70, 0.75)
@@ -51,6 +52,7 @@ def _names(rows: list[Row]) -> str:
 def plan_notes(rows: list[Row]) -> list[str]:
     """What a reader must settle before ordering the doors and windows of one floor."""
     notes = ["เลขสามหลักคือเลขประจำบาน ตรงกับ A3 และ A4 · รหัสสองหลักคือชนิดบาน",
+             "ตั้งบานและตั้งช่อง: จากกึ่งกลางผนังขวางที่ใกล้สุดถึงขอบช่อง (มม.)",
              "มือบานดูจากด้านที่บานเปิดเข้าหาตัว บานพับอยู่ซ้ายหรือขวา"]
     blocked = [r for r in rows if "leaf_in_way" in r["checks"]]
     if blocked:
@@ -74,6 +76,11 @@ def plan_notes(rows: list[Row]) -> list[str]:
     if sill:
         notes.append(f"{_names(sill)} ขอบล่างต่ำกว่า 0.90 ม. บนชั้นบน ต้องตรวจกันตก")
     return notes
+
+
+def set_out_text(row: Row) -> str:
+    place = row["set_out"]
+    return f"{FROM_WALL[place['side']]} {place['offset_mm']}" if place else "-"
 
 
 def _plan(view: DetailView, rows: list[Row], walls: list[Row], middle: tuple[float, float]) -> None:
@@ -107,6 +114,15 @@ def _plan(view: DetailView, rows: list[Row], walls: list[Row], middle: tuple[flo
             at = (cx, cy + away) if flat else (cx + away * 1.5, cy)
         view.text(*at, row["number"], side="centre", shift=(0, -3),
                   colour=DRAFT if row["checks"] else ACCENT_NAVY if row["type"] == "window" else INK_PRIMARY)
+        place = row["set_out"]
+        if place and place["offset_mm"] and row["swing"]:
+            # Stand on the side the leaf does not sweep, with the number clear of the wall.
+            flat = abs(bx - ax) > abs(by - ay)
+            side = -1 if row["swing"]["normal"][1 if flat else 0] > 0 else 1
+            number_room = view.size if (side < 0) == flat else 0.0
+            view.dimension(place["from_mm"], place["to_mm"],
+                           side * (row["wall_mm"] / 2 * view.unit + 2.4 * mm + number_room),
+                           str(place["offset_mm"]), INK_SECONDARY)
 
 
 def _frame_cut(view: DetailView, row: Row, *, upright: bool) -> None:
@@ -184,23 +200,30 @@ def draw_opening_plans(c: pdf_canvas.Canvas, size: tuple[float, float], audit_ta
         c.restoreState()
         doors = [r for r in here if r["type"] == "door"]
         windows = [r for r in here if r["type"] == "window"]
+        gaps = [r for r in here if r["type"] not in {"door", "window"}]
         tables = []
         if doors:
             tables.append({
-                "section_title": "ประตู", "headers": ("เลข", "ชนิด", "มือ", "เปิดเข้า", "ช่องเดิน"),
-                "col_ratios": (0.16, 0.14, 0.14, 0.38, 0.18),
+                "section_title": "ประตู", "headers": ("เลข", "ชนิด", "มือ", "เปิดเข้า", "ช่องเดิน", "ตั้งบาน"),
+                "col_ratios": (0.14, 0.12, 0.11, 0.29, 0.16, 0.18),
                 "rows": [(r["number"], r["mark"], HAND[r["swing"]["hand"]] if r["swing"] else "-",
                           r["swing"]["into"] if r["swing"] else "-",
-                          (r["swing"] or {}).get("clear_mm") or "-") for r in doors]})
+                          (r["swing"] or {}).get("clear_mm") or "-", set_out_text(r)) for r in doors]})
         if windows:
             tables.append({
                 "section_title": "หน้าต่าง", "headers": ("เลข", "ชนิด", "กว้าง×สูง", "ขอบล่าง", "ห้อง"),
                 "col_ratios": (0.16, 0.14, 0.25, 0.15, 0.30),
                 "rows": [(r["number"], r["mark"], f"{r['width_mm']}×{r['height_mm']}", r["sill_mm"], r["room"])
                          for r in windows]})
+        if gaps:
+            tables.append({
+                "section_title": "ช่องเปิดไม่มีบาน", "headers": ("เลข", "กว้าง×สูง", "ห้อง", "ตั้งช่อง"),
+                "col_ratios": (0.16, 0.27, 0.37, 0.20),
+                "rows": [(r["number"], f"{r['width_mm']}×{r['height_mm']}", r["room"], set_out_text(r)) for r in gaps]})
         detail_panel(c, side, typo, tables, plan_notes(here))
         pages.append({"page": page, "kind": "plan", "floor": floor, "scale": scale, "openings": [
             {"id": r["id"], "number": r["number"], "mark": r["mark"], "checks": r["checks"],
+             "set_out_mm": r["set_out"]["offset_mm"] if r["set_out"] else None,
              "swing": {k: r["swing"][k] for k in ("hand", "into", "past_leaf_mm", "clear_mm")} if r["swing"] else None}
             for r in here]})
     kinds = []

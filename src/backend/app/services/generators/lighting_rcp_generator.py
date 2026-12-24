@@ -38,7 +38,13 @@ from app.services.generators.geometry_loader import (
 )
 from app.services.generators.ceiling_zone_sheets import ceiling_zones, draw_ceiling_zone_sheets, zone_totals
 from app.services.generators.electrical_symbol_registry import lighting_plan_device_kind
-from app.services.generators.ceiling_finish_model import exposure_label, read_ceiling_finish, validate_ceiling_finishes, finish_grid_segments
+from app.services.generators.ceiling_finish_model import (
+    ceiling_tags,
+    exposure_label,
+    finish_grid_segments,
+    read_ceiling_finish,
+    validate_ceiling_finishes,
+)
 from app.services.generators.pdf_fonts import get_pdf_font_name
 from app.services.generators.pdf_archival import finalize_archival_pdf
 from app.services.generators.pdf_design_system import (
@@ -545,9 +551,7 @@ class LightingRCPGenerator(BaseGenerator):
             source_status = "needs_data"
         finishes = validate_ceiling_finishes(input_data.dxf_composition.floors, spec_id=input_data.spec_id,
                                             spec_json=input_data.spec_json) if input_data.dxf_composition else {}
-        finish_tags = {material: f"CF{number}" for number, material in enumerate(
-            sorted({finish.material_ref for finish in finishes.values()}), 1,
-        )}
+        finish_tags = ceiling_tags(finishes)
         if any(str(room["id"]) not in finishes and not exposure_label(room) for view in views for room in view.rooms):
             source_status = "needs_data"
         elif source_status == "verified":

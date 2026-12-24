@@ -59,6 +59,13 @@ from app.services.generators.drawing_conventions import (
     select_plan_drawing_scale,
     visible_audit_tag,
 )
+from app.services.generators.floor_plan_references import (
+    draw_sheet_index,
+    elevation_pages,
+    index_entries,
+    room_ceilings,
+    section_view,
+)
 from app.services.generators.floor_plan_setting_out import (
     CHAIN_FONT_PT,
     ROW_PT,
@@ -827,6 +834,22 @@ class FloorPlanPDFGenerator(BaseGenerator):
                 annotation_frame, typo.min_label, text_obstacles,
             )
 
+        composition = input_data.dxf_composition
+        views = elevation_pages(composition.floors) if composition is not None else {}
+        section_names = [str(line.section_id) for line in getattr(composition, "section_lines", None) or []]
+        index_lines = index_entries(section_names, floor_layout.rooms, elevations=bool(views), stairs=bool(
+            stair_outlines(composition.stair_sources if composition is not None else (), floor_layout.floor_number)))
+        # The band below the notes holds the north arrow at the right. The reading list takes the rest of it.
+        if composition is not None and draw_sheet_index(
+            c, rp_x, rp_bot + 4.0 * mm, rp_w - 30.0 * mm, index_lines, views,
+            (_pdf_font_name(), _pdf_font_name(bold=True)),
+        ):
+            outside.record["sheet_index"] = index_lines
+            outside.record["elevation_pages"] = views
+        else:
+            outside.notes.append("ดูต่อ: A2 รูปด้าน A6 รูปตัด A-11 บานและบันได")
+            outside.record["notes"] = list(outside.notes)
+
         # Compact North Arrow placed cleanly in open bottom-right corner of Right Panel (never touches walls or border)
         self._draw_north_arrow(
             c,
@@ -856,29 +879,33 @@ class FloorPlanPDFGenerator(BaseGenerator):
 
         # 2. Room Area Schedule
         room_rows: list[list[str]] = []
+        ceilings = room_ceilings(input_data)
+        outside.record["ceilings"] = {str(rm.room_id): ceilings.get(str(rm.room_id), "-") for rm in floor_layout.rooms}
         floor_total_area = 0.0
         for rm in floor_layout.rooms:
             area_v = float(getattr(rm, "area_m2", 0.0) or 0.0)
             floor_total_area += area_v
-            room_rows.append([str(rm.name), f"{area_v:.2f}"])
-        room_rows.append([f"รวมพื้นที่ ({len(floor_layout.rooms)} ห้อง)", f"{floor_total_area:.2f}"])
+            room_rows.append([str(rm.name), ceilings.get(str(rm.room_id), "-"), f"{area_v:.2f}"])
+        room_rows.append([f"รวมพื้นที่ ({len(floor_layout.rooms)} ห้อง)", "", f"{floor_total_area:.2f}"])
         open_rooms = [rm for rm in floor_layout.rooms if is_open_room(rm)]
         if open_rooms and len(open_rooms) < len(floor_layout.rooms):
             open_area = sum(float(getattr(rm, "area_m2", 0.0) or 0.0) for rm in open_rooms)
-            room_rows.append([f"· ห้องในบ้าน ({len(floor_layout.rooms) - len(open_rooms)} ห้อง)",
+            room_rows.append([f"· ห้องในบ้าน ({len(floor_layout.rooms) - len(open_rooms)} ห้อง)", "",
                               f"{floor_total_area - open_area:.2f}"])
-            room_rows.append([f"· พื้นที่เปิด ({', '.join(str(rm.name) for rm in open_rooms)})", f"{open_area:.2f}"])
+            room_rows.append([f"· พื้นที่เปิด ({', '.join(str(rm.name) for rm in open_rooms)})", "", f"{open_area:.2f}"])
+        if not ceilings:
+            room_rows = [[name, area] for name, _ceiling, area in room_rows]
         next_y = draw_go_eng_panel_table(
             c,
             rp_x,
             next_y,
             rp_w,
             section_title=f"ตารางพื้นที่ห้อง (ROOM AREA · ชั้น {floor_layout.floor_number})",
-            headers=["ห้อง (ROOM)", "ตร.ม. (m²)"],
+            headers=["ห้อง (ROOM)", "ฝ้า (ม.)", "ตร.ม. (m²)"] if ceilings else ["ห้อง (ROOM)", "ตร.ม. (m²)"],
             rows=room_rows,
             typo=typo,
-            col_ratios=[0.70, 0.30],
-            right_align_cols={1},
+            col_ratios=[0.42, 0.36, 0.22] if ceilings else [0.70, 0.30],
+            right_align_cols={2} if ceilings else {1},
             font_size=typo.min_label,
             min_y=rp_bot + 34.0 * mm,
             require_complete=True,
@@ -1233,6 +1260,8 @@ class FloorPlanPDFGenerator(BaseGenerator):
             notes.append(f"ตรวจ: เสา {label} ลอยใน {name} ห่างผนัง {gap:.0f} มม.")
         if level is not None:
             notes.append(f"พื้นชั้นนี้ {level / 1000:+.3f} ม. ห้องน้ำยังไม่กำหนดระดับลด")
+        if composition is not None:
+            notes.append("ผิวพื้นทุกห้องเป็นรายการเดียวใน BOQ ยังไม่เลือกวัสดุ")
         if any(result.entry.values()):
             notes.append("ขั้นทางเข้าอ่านจากแบบ 3 มิติ ยังไม่มีใน BOQ")
         elif any(entry.values()):
@@ -1250,7 +1279,6 @@ class FloorPlanPDFGenerator(BaseGenerator):
         result.legend.append("เลขมี mm วัดกึ่งกลางผนัง")
         if result.chains or result.grid_line:
             result.legend.append("เลขรอบนอกไม่มีหน่วย: มม. ถึงแนวเสาและขอบช่อง")
-        notes.append("ดูต่อ: A2 รูปด้าน A6 รูปตัด A-11 บานและบันได")
         result.notes.extend(notes)
         result.record.update({
             "floor_number": number,
@@ -1493,6 +1521,8 @@ class FloorPlanPDFGenerator(BaseGenerator):
             draw_visible_cut((x0, y0), (x1, y1))
             c.setDash()
             tag = sid.split("-")[0][:2].upper()
+            view_text = sec.get("view_direction") if isinstance(sec, dict) else getattr(sec, "view_direction", "")
+            look = section_view((x0, y0), (x1, y1), str(view_text or ""))
             for (mx, my), (other_x, other_y) in (((x0, y0), (x1, y1)), ((x1, y1), (x0, y0))):
                 original = (mx, my)
                 badge = box(mx - radius, my - radius, mx + radius, my + radius)
@@ -1515,9 +1545,19 @@ class FloorPlanPDFGenerator(BaseGenerator):
                     c.setStrokeColor(ACCENT_NAVY)
                     if (mx, my) != original:
                         draw_visible_cut(original, (mx, my))
+                # The arrow behind the letter points the way the section is viewed.
+                arrow = [(mx - look[1] * radius, my + look[0] * radius),
+                         (mx + look[1] * radius, my - look[0] * radius),
+                         (mx + look[0] * radius * 1.7, my + look[1] * radius * 1.7)]
                 if label_obstacles is not None:
-                    label_obstacles.append(badge)
+                    label_obstacles.append(badge.union(Polygon(arrow)))
                 c.setFillColor(ACCENT_NAVY)
+                path = c.beginPath()
+                path.moveTo(*arrow[0])
+                path.lineTo(*arrow[1])
+                path.lineTo(*arrow[2])
+                path.close()
+                c.drawPath(path, fill=1, stroke=0)
                 c.circle(mx, my, radius, fill=1, stroke=0)
                 c.setFillColorRGB(1.0, 1.0, 1.0)
                 c.setFont(font_b, 10.5)
