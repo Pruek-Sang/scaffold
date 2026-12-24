@@ -7,7 +7,7 @@ import logging
 import math
 from collections import Counter
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from types import SimpleNamespace
 from typing import Any
 
@@ -59,6 +59,21 @@ from app.services.generators.drawing_conventions import (
     select_plan_drawing_scale,
     visible_audit_tag,
 )
+from app.services.generators.floor_plan_setting_out import (
+    CHAIN_FONT_PT,
+    ROW_PT,
+    SIDES,
+    SideChain,
+    chain_labels,
+    columns_inside_rooms,
+    entry_outlines,
+    floor_columns,
+    grid_chain,
+    is_open_room,
+    row_count,
+    side_chains,
+    stair_outlines,
+)
 from app.services.generators.pdf_archival import finalize_archival_pdf
 from app.services.generators.pdf_design_system import (
     ACCENT_NAVY,
@@ -68,7 +83,6 @@ from app.services.generators.pdf_design_system import (
     SURFACE_ZEBRA,
     OpeningScheduleType,
     adaptive_sheet_viewport_mm,
-    draw_door_window_elevation_cards,
     draw_go_eng_hybrid_sheet_chrome,
     draw_go_eng_panel_notes,
     draw_go_eng_panel_table,
@@ -173,6 +187,24 @@ class _DoorSwing:
         return Polygon([self.hinge, *((x + radius * math.cos(a), y + radius * math.sin(a)) for a in angles)])
 
 
+@dataclass(frozen=True)
+class _PlanOutside:
+    """What stands around the plan on paper. Offsets are points from the plan edge."""
+
+    chains: dict[str, SideChain]
+    grid_lines: dict[str, tuple[float, ...]]
+    opening_line: dict[str, float]
+    grid_line: dict[str, float]
+    overall: dict[str, float]
+    bubble: dict[str, float]
+    margins: tuple[float, float, float, float]
+    columns: list[tuple[str, Polygon]]
+    entry: dict[str, list[list[tuple[float, float]]]]
+    notes: list[str] = field(default_factory=list)
+    legend: list[str] = field(default_factory=list)
+    record: dict[str, Any] = field(default_factory=dict)
+
+
 def _caption_center(
     center: tuple[float, float],
     text_bounds: tuple[float, float, float, float],
@@ -224,19 +256,29 @@ def _caption_center(
     return None
 
 
-def compile_plan_furniture(input_data: GeneratorInput) -> dict[int, list[dict[str, Any]]] | None:
-    """Read the shared model furniture grouped by finished floor."""
+def compile_plan_scene(input_data: GeneratorInput) -> dict[str, Any] | None:
+    """Compile the shared 3D model of this run, or nothing without a frozen geometry."""
     snapshot = input_data.spec_json
     geometry = snapshot.get("architecture_geometry") or snapshot.get("_architecture_geometry_snapshot")
     if not isinstance(geometry, dict) or not all(geometry.get(key) for key in ("floors", "rooms", "walls")):
         return None
     from app.services.bim_lapin.scene_compiler import compile_bim_3d_scene
 
-    scene = compile_bim_3d_scene(
+    return compile_bim_3d_scene(
         input_snapshot=snapshot, civil_calc=input_data.calc_results.get("civil"),
         design_run_id=str(input_data.design_run_id), spec_id=str(input_data.spec_id),
         project_name=input_data.project_name, project_code=input_data.project_code,
     )
+
+
+def compile_plan_furniture(
+    input_data: GeneratorInput, scene: dict[str, Any] | None = None,
+) -> dict[int, list[dict[str, Any]]] | None:
+    """Read the shared model furniture grouped by finished floor."""
+    if scene is None:
+        scene = compile_plan_scene(input_data)
+    if scene is None:
+        return None
     furniture_by_floor: dict[int, list[dict[str, Any]]] = {}
     for item in scene["furniture"]:
         furniture_by_floor.setdefault(item["floor_number"], []).append(item)
@@ -260,7 +302,8 @@ class FloorPlanPDFGenerator(BaseGenerator):
 
         buf = io.BytesIO()
         floor_layouts = self._build_floor_layouts(input_data)
-        furniture_by_floor = compile_plan_furniture(input_data) if floor_layouts else None
+        scene = compile_plan_scene(input_data) if floor_layouts else None
+        furniture_by_floor = compile_plan_furniture(input_data, scene) if scene is not None else None
         if floor_layouts:
             max_w_mm = max(float(fl.total_width) * 1000.0 for fl in floor_layouts)
             max_h_mm = max(float(fl.total_length) * 1000.0 for fl in floor_layouts)
@@ -284,6 +327,7 @@ class FloorPlanPDFGenerator(BaseGenerator):
         c.setKeywords(f"SCAFFOLD {CONVENTION_VERSION} {audit_tag}")
 
         drawing_scales: list[int] = []
+        setting_out: list[dict[str, Any]] = []
         if not floor_layouts:
             self._draw_empty_sheet(c, page_size, input_data, audit_tag, orientation)
             drawing_scales.append(DEFAULT_DRAWING_SCALE)
@@ -305,6 +349,8 @@ class FloorPlanPDFGenerator(BaseGenerator):
                         sheet_orientation=sheet_orientation,
                         furniture=(furniture_by_floor.get(floor_layout.floor_number, [])
                                    if furniture_by_floor is not None else None),
+                        scene=scene,
+                        setting_out=setting_out,
                     )
                 )
 
@@ -327,6 +373,7 @@ class FloorPlanPDFGenerator(BaseGenerator):
                 "sheet_size_mm": paper_size_mm("A3", sheet_orientation),
                 "scale": "per_floor",
                 "drawing_scales": drawing_scales,
+                "setting_out": setting_out,
                 "orientation": orientation,
                 "room_name_font_size_pt": ROOM_NAME_FONT_SIZE_PT,
                 "room_area_font_size_pt": ROOM_AREA_FONT_SIZE_PT,
@@ -530,6 +577,8 @@ class FloorPlanPDFGenerator(BaseGenerator):
         sheet_count: int,
         sheet_orientation: str = "landscape",
         furniture: Sequence[dict[str, Any]] | None = None,
+        scene: dict[str, Any] | None = None,
+        setting_out: list[dict[str, Any]] | None = None,
     ) -> int:
         page_w, page_h = page_size
         is_portrait = sheet_orientation == "portrait" or page_h > page_w
@@ -598,9 +647,10 @@ class FloorPlanPDFGenerator(BaseGenerator):
 
         paper_w = total_w_mm / scale * mm
         paper_h = total_h_mm / scale * mm
-        # Leave 14 mm left for vertical overall dimension and 12 mm top for horizontal overall dimension
-        origin_x = drawing_left + 14.0 * mm + max(0.0, (drawing_w - 16.0 * mm - paper_w) / 2.0)
-        origin_y = plan_bottom + max(3.0 * mm, (drawing_h - 14.0 * mm - paper_h) / 2.0)
+        outside = self._plan_outside(input_data, floor_layout, scale, scene, (drawing_w, drawing_h))
+        left, right, top, bottom = outside.margins
+        origin_x = drawing_left + left + max(0.0, (drawing_w - left - right - paper_w) / 2.0)
+        origin_y = plan_bottom + max(bottom, (drawing_h - top - paper_h + bottom) / 2.0)
 
         self._draw_grid(c, origin_x, origin_y, total_w_mm, total_h_mm, scale)
         source_walls = list(getattr(floor_layout, "wall_segments", []))
@@ -643,7 +693,8 @@ class FloorPlanPDFGenerator(BaseGenerator):
             for wall in source_walls
             for start, end, *_ in (wall_geometry(wall),)
         )
-        label_obstacles: list[BaseGeometry] = [*door_clearances, *wall_ink]
+        column_ink = tuple(Polygon([paper(point) for point in shape.exterior.coords]) for _label, shape in outside.columns)
+        label_obstacles: list[BaseGeometry] = [*door_clearances, *wall_ink, *column_ink]
         annotation_frame = box(drawing_left + 1.5 * mm, plan_bottom, drawing_left + drawing_w - 1.5 * mm, drawing_top)
         captions: list[_PlanLabel] = []
         dimensioned_rooms = [
@@ -679,7 +730,7 @@ class FloorPlanPDFGenerator(BaseGenerator):
                 draw_outline=not source_walls,
                 source_walls=source_walls,
                 door_clearances=door_clearances,
-                wall_ink=wall_ink,
+                wall_ink=(*wall_ink, *column_ink),
                 dim_obstacles=room_dim_obstacles,
                 captions=captions,
             )
@@ -699,6 +750,7 @@ class FloorPlanPDFGenerator(BaseGenerator):
                 source_walls=source_walls,
                 furniture=furniture,
             )
+        self._draw_entry(c, outside, paper)
         if source_walls:
             self._draw_source_walls_and_openings(
                 c,
@@ -708,13 +760,22 @@ class FloorPlanPDFGenerator(BaseGenerator):
                 wall_faces,
                 door_swings,
             )
+        c.saveState()
+        c.setFillColorRGB(0.12, 0.16, 0.22)
+        for shape in column_ink:
+            x0, y0, x1, y1 = shape.bounds
+            c.rect(x0, y0, x1 - x0, y1 - y0, fill=1, stroke=0)
+        c.restoreState()
         if input_data.dxf_composition is not None:
             self._draw_source_stairs(c, input_data, floor_layout.floor_number, paper, scale, label_obstacles)
         # Structural Grid Lines & Bubbles + Section Cut Markers (P4-01 Thai BIM drafting)
         self._draw_structural_grid_bubbles(
-            c, input_data, origin_x, origin_y, min_x_m, min_y_m, paper_w, paper_h, scale
+            c, input_data, origin_x, origin_y, min_x_m, min_y_m, paper_w, paper_h, scale,
+            pad_top=outside.bubble["top"], pad_left=outside.bubble["left"],
         )
-        overall_dimensions: list[BaseGeometry] = []
+        overall_dimensions: list[BaseGeometry] = self._draw_outside_chains(
+            c, outside, (origin_x, origin_y, origin_x + paper_w, origin_y + paper_h), scale,
+        )
         self._draw_overall_dimensions(
             c,
             origin_x,
@@ -724,6 +785,8 @@ class FloorPlanPDFGenerator(BaseGenerator):
             total_w_mm,
             total_h_mm,
             overall_dimensions,
+            offset_top=outside.overall["top"],
+            offset_left=outside.overall["left"],
         )
         label_obstacles.extend(overall_dimensions)
         text_obstacles.extend(overall_dimensions)
@@ -773,6 +836,15 @@ class FloorPlanPDFGenerator(BaseGenerator):
             site_boundary=input_data.dxf_composition.site_boundary if input_data.dxf_composition else None,
         )
 
+        # The reading key stands beside the scale bar. A narrow sheet keeps it in the panel.
+        legend_drawn = self._draw_plan_key(
+            c, outside.legend,
+            (drawing_left + 5.0 * mm + SCALE_BAR_MODEL_LENGTH_M * 1000.0 / scale * mm + stringWidth(
+                f"m   SCALE 1:{scale}", _pdf_font_name(bold=True), SCALE_BAR_FONT_SIZE_PT) + 5.0 * mm,
+             drawing_left + drawing_w - 2.0 * mm),
+            (drawing_bottom, plan_bottom),
+        )
+
         # Right Detail & Schedule Panel (GO-Engineering Extra-Large >= 10.5 pt!)
         rp_top = rp_bot + rp_h
         next_y = rp_top
@@ -790,6 +862,12 @@ class FloorPlanPDFGenerator(BaseGenerator):
             floor_total_area += area_v
             room_rows.append([str(rm.name), f"{area_v:.2f}"])
         room_rows.append([f"รวมพื้นที่ ({len(floor_layout.rooms)} ห้อง)", f"{floor_total_area:.2f}"])
+        open_rooms = [rm for rm in floor_layout.rooms if is_open_room(rm)]
+        if open_rooms and len(open_rooms) < len(floor_layout.rooms):
+            open_area = sum(float(getattr(rm, "area_m2", 0.0) or 0.0) for rm in open_rooms)
+            room_rows.append([f"· ห้องในบ้าน ({len(floor_layout.rooms) - len(open_rooms)} ห้อง)",
+                              f"{floor_total_area - open_area:.2f}"])
+            room_rows.append([f"· พื้นที่เปิด ({', '.join(str(rm.name) for rm in open_rooms)})", f"{open_area:.2f}"])
         next_y = draw_go_eng_panel_table(
             c,
             rp_x,
@@ -820,17 +898,11 @@ class FloorPlanPDFGenerator(BaseGenerator):
                 font_size=typo.min_label, min_y=rp_bot + 34.0 * mm, require_complete=True,
             )
 
-            next_y = draw_door_window_elevation_cards(
-                c, rp_x, next_y, rp_w, groups=opening_groups, typo=typo, min_y=rp_bot + 65 * mm,
-            )
-
         # 4. Wall Legend & Design Checks
         if next_y > rp_bot + 26.0 * mm:
             design_notes = [
-                "เส้นทึบหนา: แนวผนังก่ออิฐ/ผนังโครงสร้างตามแบบจำลองจริง",
-                "เส้นประเทา: ขอบเขตพื้นที่เปิดโล่งไม่มีผนังกั้น",
-                "ตรวจสอบแนวเสา ระยะร่น และระดับพื้นก่อนเริ่มก่อสร้าง",
-                "หน่วยความยาวเป็นมิลลิเมตร (mm) และพื้นที่เป็น ตร.ม. (m²)",
+                *outside.notes,
+                *([] if legend_drawn else outside.legend),
             ]
             spec_json = input_data.spec_json if isinstance(input_data.spec_json, dict) else {}
             ceiling_targets = spec_json.get("brief_ceiling_targets")
@@ -846,6 +918,7 @@ class FloorPlanPDFGenerator(BaseGenerator):
                 design_notes.append(
                     f"ที่จอดรถ · เป้าฝ้า {float(parking_cl['ceiling_target_m']):.2f} ม. · {label} {low_txt}"
                 )
+            design_notes.append("ตรวจสอบแนวเสา ระยะร่น และระดับพื้นก่อนเริ่มก่อสร้าง")
             draw_go_eng_panel_notes(
                 c,
                 rp_x,
@@ -866,6 +939,8 @@ class FloorPlanPDFGenerator(BaseGenerator):
             x=drawing_left + 2.0 * mm,
             y=drawing_bottom + 7.5 * mm,
         )
+        if setting_out is not None:
+            setting_out.append(outside.record)
         return scale
 
     def _draw_sheet_background(self, c: pdf_canvas.Canvas, page_size: tuple[float, float]) -> None:
@@ -1079,6 +1154,202 @@ class FloorPlanPDFGenerator(BaseGenerator):
         captions.append(_PlanLabel(area_text, area_font, area_size, cx_room, cy_room + area_offset))
 
     @staticmethod
+    def _plan_outside(
+        input_data: GeneratorInput, floor_layout: Any, scale: int, scene: dict[str, Any] | None,
+        room: tuple[float, float],
+    ) -> _PlanOutside:
+        """Choose the dimension lanes around the plan and keep the plain sheet when they do not fit."""
+        spec = input_data.spec_json if isinstance(input_data.spec_json, dict) else {}
+        ancillary = (spec.get("architecture_geometry") or {}).get("ancillary_geometry") or {}
+        grids = ancillary.get("structural_grids_v2") or ancillary.get("structural_grids") or []
+        composition = input_data.dxf_composition
+        number = floor_layout.floor_number
+        walls = list(getattr(floor_layout, "wall_segments", []) or [])
+        x0, y0 = 1000 * floor_layout.min_x, 1000 * floor_layout.min_y
+        x1, y1 = x0 + 1000 * floor_layout.total_width, y0 + 1000 * floor_layout.total_length
+        shafts = stair_outlines(composition.stair_sources if composition is not None else (), number)
+        chains = side_chains(
+            floor_layout.rooms, shafts, walls, list(getattr(floor_layout, "openings", []) or []) if walls else [],
+            grids, (x0, y0, x1, y1),
+        )
+        columns = floor_columns(ancillary, number)
+        lowest = composition is not None and number == min(floor.floor_number for floor in composition.floors)
+        entry = entry_outlines(scene if lowest else None)
+        per_mm = mm / scale
+        font = _pdf_font_name()
+        rows = {side: row_count(chain_labels(chain.points_mm, per_mm, font)) for side, chain in chains.items()}
+        lines = {"top": grid_chain(grids, "X", x0, x1), "left": grid_chain(grids, "Y", y0, y1)}
+        reach = {side: 0.0 for side in SIDES}
+        for ring in (ring for kind in ("floor", "post") for ring in entry[kind]):
+            for x, y in ring:
+                for side, value in (("left", x0 - x), ("right", x - x1), ("top", y - y1), ("bottom", y0 - y)):
+                    reach[side] = max(reach[side], value * per_mm)
+
+        def lanes(with_entry: bool, with_chains: bool) -> _PlanOutside:
+            beyond = reach if with_entry else dict.fromkeys(SIDES, 0.0)
+            opening_line, grid_line, overall, bubble, margin = {}, {}, {}, {}, {}
+            for side in SIDES:
+                edge = 9.0 * mm if beyond[side] <= 0 else max(9.0 * mm, beyond[side] + 3.0 * mm)
+                used = 0.0
+                if with_chains and side in chains:
+                    opening_line[side] = edge
+                    used = edge + rows[side] * ROW_PT + 1.0 * mm
+                if side in lines:
+                    if with_chains and len(lines[side]) > 2:
+                        grid_line[side] = max(used + 1.0 * mm, edge)
+                        used = grid_line[side] + ROW_PT + 1.0 * mm
+                    overall[side] = max(used + 1.0 * mm, 8.0 * mm if beyond[side] <= 0 else edge)
+                    bubble[side] = overall[side] + 9.0 * mm
+                    margin[side] = bubble[side] + 3.5 * mm
+                else:
+                    # Section badges stand outside the last chain.
+                    margin[side] = max(used, beyond[side]) + 7.0 * mm if used or beyond[side] else 2.0 * mm
+            return _PlanOutside(
+                chains=chains if with_chains else {}, grid_lines=lines if with_chains else {},
+                opening_line=opening_line, grid_line=grid_line, overall=overall, bubble=bubble,
+                margins=(margin["left"], margin["right"], margin["top"], margin["bottom"]),
+                columns=columns, entry=entry if with_entry else {"floor": [], "post": [], "above": []},
+            )
+
+        plan_w, plan_h = (x1 - x0) * per_mm, (y1 - y0) * per_mm
+        result = _PlanOutside(
+            chains={}, grid_lines={}, opening_line={}, grid_line={},
+            overall={"top": 8.0 * mm, "left": 8.0 * mm}, bubble={"top": 17.0 * mm, "left": 17.0 * mm},
+            margins=(14.0 * mm, 2.0 * mm, 14.0 * mm, 3.0 * mm), columns=columns,
+            entry={"floor": [], "post": [], "above": []},
+        )
+        for with_entry in (True, False):
+            candidate = lanes(with_entry, True)
+            left, right, top, bottom = candidate.margins
+            if plan_w + left + right <= room[0] and plan_h + top + bottom <= room[1]:
+                result = candidate
+                break
+        level = next((floor.level_z_mm for floor in composition.floors if floor.floor_number == number), None) \
+            if composition is not None else None
+        # The panel cuts the list where it runs out of height, so open questions come first.
+        notes = []
+        inside = columns_inside_rooms(columns, floor_layout.rooms, walls)
+        for label, name, gap in inside:
+            notes.append(f"ตรวจ: เสา {label} ลอยใน {name} ห่างผนัง {gap:.0f} มม.")
+        if level is not None:
+            notes.append(f"พื้นชั้นนี้ {level / 1000:+.3f} ม. ห้องน้ำยังไม่กำหนดระดับลด")
+        if any(result.entry.values()):
+            notes.append("ขั้นทางเข้าอ่านจากแบบ 3 มิติ ยังไม่มีใน BOQ")
+        elif any(entry.values()):
+            notes.append("ทางเข้ามีขั้นและฐาน ดูแผ่นวัสดุใน A2")
+        skipped = [key for chain in result.chains.values() for key in chain.skipped_ids]
+        if skipped:
+            notes.append(f"ช่องที่ซ้อนหลังช่องอื่น {len(skipped)} ช่อง ดูตำแหน่งใน A-11")
+        if shafts:
+            notes.append("ช่องบันได " + ", ".join(
+                f"{shape.bounds[2] - shape.bounds[0]:.0f} × {shape.bounds[3] - shape.bounds[1]:.0f} มม." for shape in shafts
+            ) + " ไม่รวมในตารางพื้นที่")
+        result.legend.extend(["เส้นทึบหนา: ผนัง", "เส้นประเทา: ขอบเขตพื้นที่เปิดโล่งไม่มีผนังกั้น"])
+        if columns:
+            result.legend.append("สี่เหลี่ยมทึบ: เสาโครงสร้าง")
+        result.legend.append("เลขมี mm วัดกึ่งกลางผนัง")
+        if result.chains or result.grid_line:
+            result.legend.append("เลขรอบนอกไม่มีหน่วย: มม. ถึงแนวเสาและขอบช่อง")
+        notes.append("ดูต่อ: A2 รูปด้าน A6 รูปตัด A-11 บานและบันได")
+        result.notes.extend(notes)
+        result.record.update({
+            "floor_number": number,
+            "opening_chains": {side: {"points_mm": list(chain.points_mm), "opening_ids": list(chain.opening_ids),
+                                      "skipped_ids": list(chain.skipped_ids)} for side, chain in result.chains.items()},
+            "grid_chains": {side: list(points) for side, points in result.grid_lines.items() if side in result.grid_line},
+            "columns": [label for label, _shape in columns],
+            "columns_inside_rooms": [{"column": label, "room": name, "gap_mm": round(gap, 1)} for label, name, gap in inside],
+            "notes": list(notes),
+            "entry_parts": sum(len(rings) for rings in result.entry.values()),
+        })
+        return result
+
+    @staticmethod
+    def _draw_plan_key(
+        c: pdf_canvas.Canvas, items: Sequence[str], across: tuple[float, float], band: tuple[float, float],
+    ) -> bool:
+        """Print the key in whole phrases, or nothing when it does not fit the band."""
+        font, size, leading = _pdf_font_name(), 9.0, 12.5
+        lines: list[str] = []
+        for item in items:
+            joined = f"{lines[-1]} · {item}" if lines else item
+            if lines and stringWidth(joined, font, size) <= across[1] - across[0]:
+                lines[-1] = joined
+            else:
+                lines.append(item)
+        if (len(lines) * leading > band[1] - band[0]
+                or any(stringWidth(line, font, size) > across[1] - across[0] for line in lines)):
+            return False
+        c.saveState()
+        c.setFillColor(INK_PRIMARY)
+        c.setFont(font, size)
+        top = (band[0] + band[1] + len(lines) * leading) / 2
+        for index, line in enumerate(lines):
+            c.drawString(across[0], top - (index + 0.75) * leading, line)
+        c.restoreState()
+        return True
+
+    @staticmethod
+    def _draw_entry(c: pdf_canvas.Canvas, outside: _PlanOutside, paper: Callable[[Point], Point]) -> None:
+        """Draw entry landing, steps, posts and the canopy edge above them."""
+        c.saveState()
+        c.setStrokeColorRGB(0.35, 0.40, 0.47)
+        c.setLineWidth(0.4)
+        for kind, rings in outside.entry.items():
+            c.setDash([3.0, 2.0] if kind == "above" else [])
+            c.setFillColorRGB(*((0.12, 0.16, 0.22) if kind == "post" else (0.96, 0.96, 0.97)))
+            for ring in rings:
+                path = c.beginPath()
+                path.moveTo(*paper(ring[0]))
+                for point in ring[1:]:
+                    path.lineTo(*paper(point))
+                path.close()
+                c.drawPath(path, fill=0 if kind == "above" else 1, stroke=1)
+        c.restoreState()
+
+    @staticmethod
+    def _draw_outside_chains(
+        c: pdf_canvas.Canvas, outside: _PlanOutside, plan: tuple[float, float, float, float], scale: int,
+    ) -> list[BaseGeometry]:
+        """Draw the column and opening chains outside the plan and return the ink to keep clear."""
+        font = _pdf_font_name()
+        per_mm = mm / scale
+        x0, y0, x1, y1 = plan
+        ink: list[BaseGeometry] = []
+        rows = [(side, chain.points_mm, outside.opening_line[side]) for side, chain in outside.chains.items()]
+        rows += [(side, outside.grid_lines[side], offset) for side, offset in outside.grid_line.items()]
+        c.saveState()
+        c.setStrokeColorRGB(0.30, 0.36, 0.44)
+        labels: list[_PlanLabel] = []
+        for side, points, offset in rows:
+            across = {"top": y1 + offset, "bottom": y0 - offset, "left": x0 - offset, "right": x1 + offset}[side]
+            outward = 1 if side in {"top", "right"} else -1
+            horizontal = side in {"top", "bottom"}
+            base = x0 if horizontal else y0
+            along = [base + (point - points[0]) * per_mm for point in points]
+            c.setLineWidth(0.35)
+            c.line(*((along[0], across, along[-1], across) if horizontal else (across, along[0], across, along[-1])))
+            for value in along:
+                c.setLineWidth(0.7)
+                c.line(*((value - 2, across - 2, value + 2, across + 2) if horizontal
+                         else (across - 2, value - 2, across + 2, value + 2)))
+            ascent, descent = getAscentDescent(font, CHAIN_FONT_PT)
+            baseline = (ascent + descent) / 2
+            for label in chain_labels(points, per_mm, font):
+                middle = across + outward * ((label.row + 0.5) * ROW_PT + 0.8)
+                centre = base - points[0] * per_mm + label.centre
+                drawn = (_PlanLabel(label.text, font, CHAIN_FONT_PT, centre, middle - baseline) if horizontal
+                         else _PlanLabel(label.text, font, CHAIN_FONT_PT, middle + baseline, centre, vertical=True))
+                labels.append(drawn)
+                ink.append(drawn.footprint(0.7))
+            ink.append(box(along[0], across - 2.5, along[-1], across + 2.5) if horizontal
+                       else box(across - 2.5, along[0], across + 2.5, along[-1]))
+        c.restoreState()
+        for label_ink in labels:
+            label_ink.draw(c, knockout=False)
+        return ink
+
+    @staticmethod
     def _draw_structural_grid_bubbles(
         c: pdf_canvas.Canvas,
         input_data: GeneratorInput,
@@ -1089,6 +1360,9 @@ class FloorPlanPDFGenerator(BaseGenerator):
         paper_w: float,
         paper_h: float,
         scale: int,
+        *,
+        pad_top: float = 17.0 * mm,
+        pad_left: float = 17.0 * mm,
     ) -> None:
         """Draw structural grid axes and numbered/lettered bubbles outside overall dimensions (P4-01)."""
         spec = input_data.spec_json if isinstance(input_data.spec_json, dict) else {}
@@ -1098,8 +1372,6 @@ class FloorPlanPDFGenerator(BaseGenerator):
             return
         c.saveState()
         r_bub = 3.0 * mm
-        pad_top = 15.0 * mm
-        pad_left = 15.0 * mm
         font_b = _pdf_font_name(bold=True)
         for g in raw_grids:
             direction = str(g.get("axis_direction") or "").upper()
@@ -1674,34 +1946,36 @@ class FloorPlanPDFGenerator(BaseGenerator):
         width_mm: float,
         length_mm: float,
         label_obstacles: list[BaseGeometry] | None = None,
+        *,
+        offset_top: float = 8.0 * mm,
+        offset_left: float = 8.0 * mm,
     ) -> None:
         """Draw explicit overall dimensions used by the cross-artifact oracle."""
         c.setStrokeColorRGB(0.15, 0.15, 0.15)
         c.setFillColorRGB(0.05, 0.05, 0.05)
         c.setLineWidth(0.4)
-        offset = 8.0 * mm
         if label_obstacles is not None:
             label_obstacles.extend((
-                box(origin_x - 1, origin_y + paper_h + offset - 1,
-                    origin_x + paper_w + 1, origin_y + paper_h + offset + 15),
-                box(origin_x - offset - 13, origin_y - 1, origin_x - offset + 1, origin_y + paper_h + 1),
+                box(origin_x - 1, origin_y + paper_h + offset_top - 1,
+                    origin_x + paper_w + 1, origin_y + paper_h + offset_top + 15),
+                box(origin_x - offset_left - 13, origin_y - 1, origin_x - offset_left + 1, origin_y + paper_h + 1),
             ))
         c.line(
             origin_x,
-            origin_y + paper_h + offset,
+            origin_y + paper_h + offset_top,
             origin_x + paper_w,
-            origin_y + paper_h + offset,
+            origin_y + paper_h + offset_top,
         )
         c.line(
-            origin_x - offset,
+            origin_x - offset_left,
             origin_y,
-            origin_x - offset,
+            origin_x - offset_left,
             origin_y + paper_h,
         )
         font = _pdf_font_name(bold=True)
         _PlanLabel(f"{width_mm:.0f} mm", font, 11.0, origin_x + paper_w / 2.0,
-                   origin_y + paper_h + offset + 4.0).draw(c)
-        _PlanLabel(f"{length_mm:.0f} mm", font, 11.0, origin_x - offset - 4.0,
+                   origin_y + paper_h + offset_top + 4.0).draw(c)
+        _PlanLabel(f"{length_mm:.0f} mm", font, 11.0, origin_x - offset_left - 4.0,
                    origin_y + paper_h / 2.0, vertical=True).draw(c)
 
     def _draw_north_arrow(self, c: pdf_canvas.Canvas, x: float, y: float, orientation: str,
