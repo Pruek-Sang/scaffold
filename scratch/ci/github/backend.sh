@@ -54,6 +54,8 @@ extra=(
   tests/unit/test_floor_plan_setting_out.py
   tests/unit/test_floor_plan_references.py
   tests/unit/test_walk_clearance.py
+  tests/unit/test_design_checks.py
+  tests/unit/test_professional_inputs.py
   tests/unit/test_site_setting_out.py
   tests/unit/test_furniture_fit.py
   tests/unit/test_cover_sheet_content.py
@@ -94,6 +96,7 @@ else
   # Catch the four HIP API failures early on ordinary pushes only.
   # Full owns these exact parameter IDs on all Full/Live/CD runs.
   python -u scratch/ci/regression.py hip || rc=1
+  (cd src/backend && PYTHONPATH="$REPO_ROOT" python -B ../../scratch/ci/inventory_check.py) || rc=1
 fi
 cd src/backend
 PYTHONPATH="$REPO_ROOT" pytest -c pytest.ini -o addopts= \

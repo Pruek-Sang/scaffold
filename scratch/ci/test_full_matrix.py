@@ -177,6 +177,21 @@ def test_larger_inventory_cannot_replace_a_baseline_parameter():
             matrix.verify_inventory("full", changed, history)
 
 
+def test_unregistered_tests_are_named_before_main():
+    import inventory_check as check
+
+    assert check.file_problems(check.modules(), check.named_by_ci(), json.loads(
+        check.UNLISTED.read_text(encoding="utf8"))) == []
+    new, = check.file_problems({"tests/a.py", "tests/b.py"}, {"tests/a.py"}, [])
+    assert new.startswith("tests/b.py runs in no CI list")
+    assert len(check.file_problems({"tests/a.py"}, {"tests/a.py"}, ["tests/a.py", "tests/gone.py"])) == 2
+    a, b, c = [f"tests/a.py::test_case[{key}]" for key in "abc"]
+    history = {"count": 1, "inventory": matrix.digest([matrix.case_name(a)]), "additions": [b]}
+    assert check.case_problem("full", [a, b], history) is None
+    assert "1 collected cases have no reviewed ID" in check.case_problem("full", [a, b, c], history)
+    assert b in check.case_problem("full", [a], history)
+
+
 def test_full_receipt_cannot_mix_or_omit_teams():
     proof = {
         "provider": "circleci", "workflow": "01234567-1234-1234-1234-123456789abc",
