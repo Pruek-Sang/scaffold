@@ -23,7 +23,7 @@ afterEach(() => {
 it("toggles the rendered PDF layer and resets it for a flat file", async () => {
   const group = { name: "แนวกริด", visible: true };
   const config = Object.assign(new Map([["G", group]]), {
-    setVisibility: vi.fn((id: string, visible: boolean) => {
+    setVisibility: vi.fn((_id: string, visible: boolean) => {
       group.visible = visible;
     }),
   });
