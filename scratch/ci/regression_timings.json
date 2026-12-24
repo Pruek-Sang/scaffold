@@ -292,7 +292,10 @@
         "tests/unit/civil/test_civil_v2_boq_parity.py::test_purlin_evidence_rejects_drift[column-width]",
         "tests/unit/civil/test_civil_v2_boq_parity.py::test_purlin_evidence_rejects_drift[drawn-axis]",
         "tests/unit/civil/test_civil_v2_boq_parity.py::test_purlin_evidence_rejects_drift[missing-version]",
-        "tests/unit/civil/test_civil_v2_boq_parity.py::test_purlin_replay_distinguishes_old_grid_records_from_missing_member_evidence"
+        "tests/unit/civil/test_civil_v2_boq_parity.py::test_purlin_replay_distinguishes_old_grid_records_from_missing_member_evidence",
+        "tests/unit/bim_lapin/test_sanitary_ifc.py::test_draft_routes_keep_world_axes_and_reference_points_separate_from_indoor_takeoff",
+        "tests/unit/test_electrical_placement_model.py::test_lamp_bays_give_way_to_an_open_door_leaf",
+        "tests/unit/test_electrical_placement_model.py::test_lamps_stand_in_equal_bays_along_the_room"
       ],
       "seconds": {
         "tests/api/test_brief_configuration.py::test_canvas_rejects_mismatched_pilot_measurements": 0.011,
