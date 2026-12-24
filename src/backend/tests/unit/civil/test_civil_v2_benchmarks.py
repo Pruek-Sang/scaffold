@@ -248,6 +248,18 @@ def test_thai_2566_parking_exact_48_543_kn_and_load_path_split() -> None:
     )
     assert susp["live_load_exact_kn"] == pytest.approx(48.543, rel=0, abs=1e-9)
     assert susp["support_path"] == "suspended_slab"
+    assert sog["minimum_kgf_m2"] == 300
+    for kind, selected, minimum, item in (
+        ("hallway", 2.0, 200, "6(1)"), ("landing", 2.0, 200, "6(2)"), ("stair", 3.0, 200, "6(2)"),
+        ("balcony", 2.5, 200, "6(2)"), ("roof", 0.5, 50, "7(5)"), ("canopy", 1.0, 100, "7(6)"),
+        ("roof_flat", 2.0, 200, "7(7)"), ("terrace", 2.0, 200, "7(7)"),
+    ):
+        row = resolve_room_occupancy_load(room_id="r", room_code="R", room_type=kind, area_m2=10, floor_number=2)
+        assert row["minimum_kgf_m2"] == minimum and row["live_load_exact_kn"] == pytest.approx(10 * selected)
+        assert selected >= minimum * 9.80665 / 1000 and f"Clause 11, {item}" in row["clause_ref"]
+    for kind in ("", "other", "corridor"):
+        row = resolve_room_occupancy_load(room_id="r", room_code="R", room_type=kind, area_m2=10, floor_number=2)
+        assert row["minimum_kgf_m2"] is None and "Verify" in row["clause_ref"]
 
 
 def test_water_tank_empty_full_no_double_1_3_factor() -> None:
@@ -581,6 +593,13 @@ def test_slab_mass_change_reaches_supports_at_the_correct_level() -> None:
     delta = 0.01 * area * before["profile"]["materials"]["concrete_unit_weight_kn_m3"]
     left, right = (v["framing"]["equilibrium"] for v in (before, after))
     assert delta > 0 and left["balanced"] and right["balanced"]
+    rooms = before["framing"]["room_loads"]
+    assert sum(r["applied_live_kn"] for r in rooms) == pytest.approx(left["applied_live_kn"])
+    for room in rooms:
+        expected_area = room["net_slab_area_m2"] if room["floor_number"] > 1 else room["area_m2"]
+        assert room["applied_live_area_m2"] == pytest.approx(expected_area, abs=0.000051)
+        assert room["applied_live_kn"] == pytest.approx(room["applied_live_area_m2"] * room["live_load_kn_m2"])
+
     # If the slab change also resizes a beam, its change in concrete volume
     # must reach the footings exactly once, independently of the slab mass.
     def beam_weight(bundle: dict[str, Any]) -> float:

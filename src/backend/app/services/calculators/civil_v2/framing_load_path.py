@@ -801,11 +801,12 @@ def build_multi_storey_framing_and_load_path(
         occ = resolve_room_occupancy_load(
             room_id=rid,
             room_code=str(r.get("room_code") or r.get("name") or rid[:8]),
-            room_type=str(r.get("room_type") or "living_room"),
+            room_type=str(r.get("room_type") or ""),
             area_m2=area_m2,
             floor_number=fl_num,
             parking_slab_mode=parking_mode,
         )
+        occ["room_name"] = str(r.get("name") or "")
         wall_floor = wall_review.get(str(fl_num))
         if wall_floor is None:
             has_explicit_walls = any(b["wall_ids"] for b in beams_by_floor[fl_num])
@@ -834,7 +835,11 @@ def build_multi_storey_framing_and_load_path(
             total_dl_kpa += allowance_kn / net_area_m2
         panel_dead_kn = net_area_m2 * total_dl_kpa
         # Occupancy live load uses statutory room area (or net walkable area after stair void)
-        panel_live_kn = (net_area_m2 if fl_num > 1 else area_m2) * occ["live_load_kn_m2"]
+        live_area = net_area_m2 if fl_num > 1 else area_m2
+        panel_live_kn = live_area * occ["live_load_kn_m2"]
+        # Retain gross live_load_exact_kn for geometry replay. Record the force actually applied separately.
+        occ["applied_live_area_m2"] = live_area
+        occ["applied_live_kn"] = panel_live_kn
 
         occ["dead_load_kn_m2"] = round(total_dl_kpa, 3)
         occ["dead_load_exact_kn"] = panel_dead_kn

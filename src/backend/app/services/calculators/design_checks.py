@@ -30,7 +30,7 @@ CHECKS = {
     "WALL_THROUGH_ROOF": ("หัวผนังที่สูงเลยท้องหลังคา",
                           "ตัดหัวผนังตามลาดหลังคา ยกหลังคา หรือทำเป็นผนังกันตกพร้อมครอบกันซึม"),
     "GABLE_WALL_TYPE": ("พื้นที่ผนังปิดจั่วที่ยังไม่มีชนิดวัสดุและยังไม่รวมในงบ",
-                        "เลือกผนังก่อฉาบ ผนังเบา หรือแผ่นปิด แล้วจึงเพิ่มในบัญชีงาน"),
+                        "เลือกผนังก่อฉาบ ผนังเบา หรือแผ่นปิด แล้วตรวจปริมาณและราคาใน BOQ"),
     "DRIVE_SLOPE": ("ความชันทางรถ", "ยืดทางรถ ลดระดับพื้นจอด หรือยืนยันระดับถนนและดิน"),
     "CLEAR_HEIGHT": ("ความสูงใต้ฝ้าและแถบใต้คานเทียบเป้าหมายห้อง", "ปรับแนวคานหรือระดับชั้นโดยวิศวกร หรือยอมรับแถบต่ำ"),
     "WET_ROOM_OUTLET": ("เต้ารับในห้องน้ำ ความสูงและระยะจากฝักบัว",
@@ -72,8 +72,45 @@ def _columns(geometry: Row, floor: Row) -> list[tuple[str, Polygon]]:
     return rows
 
 
+def _reverse_leaf(span: LineString, way: tuple[float, float], half: float, solid: Any,
+                  room_id: str, rings: dict[str, Polygon], fixtures: Sequence[Row]) -> str:
+    """Screen both opposite swings in plan, excluding the host wall thickness. Never edit the opening."""
+    if room_id not in rings or span.length <= half + TOUCH_MM:
+        return "รอรูปห้องฝั่งตรงข้าม"
+    # Clip a disk to the quadrant between the closed leaf and its reversed tip.
+    # Start at the inner wall face so the host itself cannot block both hands.
+    x, y = way
+    a, b = span.coords
+    near = half + TOUCH_MM
+    clip = Polygon([(a[0] - near * x, a[1] - near * y), (b[0] - near * x, b[1] - near * y),
+                    (b[0] - span.length * x, b[1] - span.length * y), (a[0] - span.length * x, a[1] - span.length * y)])
+    results = []
+    for hand, hinge in zip(("ซ้าย", "ขวา"), span.coords, strict=True):
+        sector = Point(hinge).buffer(span.length + 0.1, quad_segs=96).intersection(clip)
+        hits = set()
+        if not rings[room_id].buffer(TOUCH_MM).covers(sector):
+            hits.add("พ้นห้อง")
+        if solid.intersects(sector):
+            hits.add("ผนัง/เสา")
+        for fixture in fixtures:
+            if str(fixture.get("room_id")) != room_id:
+                continue
+            counters = fixture.get("counters_m") or {}
+            for part in ("side", "back"):
+                rect = counters.get(part)
+                if rect and sector.intersects(box(*(1000 * float(v) for v in rect))):
+                    hits.add("เคาน์เตอร์")
+            body = fixture.get("body_m")
+            if not body or len(body) != 4:
+                hits.add("ขาดขนาดสุขภัณฑ์")
+            elif sector.intersects(box(*(1000 * float(v) for v in body))):
+                hits.add({"shower": "ฝักบัว", "bathtub": "อ่างอาบน้ำ"}.get(str(fixture.get("kind")), "สุขภัณฑ์"))
+        results.append(hand + " " + ("/".join(sorted(hits)) if hits else "ไม่พบชนในข้อมูล"))
+    return "ลองกลับบาน " + " · ".join(results) + " ตรวจสุขภัณฑ์ เฟอร์นิเจอร์และทางเข้าก่อนเลือก"
+
+
 def _door_passages(floor: Row, rooms: list[Row], rings: dict[str, Polygon], walls: dict[str, Row],
-                   openings: Sequence[Row], solid: Any) -> tuple[int, list[Row]]:
+                   openings: Sequence[Row], solid: Any, fixtures: Sequence[Row]) -> tuple[int, list[Row]]:
     from app.services.bounded_relayout import THAI_MIN_CORRIDOR_CLEAR_WIDTH_M
     from app.services.generators.cad_package_contract import source_door_swing
     from app.services.generators.dxf_generator import _door_swing_geometry
@@ -88,6 +125,8 @@ def _door_passages(floor: Row, rooms: list[Row], rings: dict[str, Polygon], wall
         span, (start, end) = opening_line(wall, door), wall_line(wall).coords
         length = Point(start).distance(Point(end))
         normal = -(end[1] - start[1]) / length, (end[0] - start[0]) / length
+        if span.length <= TOUCH_MM:
+            continue
         first, second = span.coords
         hinge, tip, _, _ = _door_swing_geometry(
             (first[0], first[1]), (second[0], second[1]), normal, span.length, swing)
@@ -96,14 +135,22 @@ def _door_passages(floor: Row, rooms: list[Row], rings: dict[str, Polygon], wall
             continue
         count += 1
         way = (tip[0] - hinge[0]) / span.length, (tip[1] - hinge[1]) / span.length
-        ray = LineString([tip, (tip[0] + REACH_MM * way[0], tip[1] + REACH_MM * way[1])])
-        left = ray.intersection(solid).distance(Point(tip)) if ray.intersects(solid) else REACH_MM
+        half = 500 * float(wall["thickness_m"])
+        start_at = half + TOUCH_MM
+        ray = LineString([(hinge[0] + d * way[0], hinge[1] + d * way[1]) for d in (start_at, REACH_MM)])
+        if not ray.intersects(solid):
+            continue
+        # A leaf that reaches through a wall or column has zero clearance, even if its tip is beyond it.
+        depth = ray.intersection(solid).distance(Point(hinge))
+        left = max(0.0, depth - span.length)
         if left < limit - TOUCH_MM:
-            other = next((names[key] for key in (str(door.get("room_id")), str(door.get("connects_to_room_id")))
-                          if key in names and key != str(hall["id"])), "")
+            other_id = next((key for key in (str(door.get("room_id")), str(door.get("connects_to_room_id")))
+                             if key in names and key != str(hall["id"])), "")
+            other = names.get(other_id, "")
+            trial = _reverse_leaf(span, way, half, solid, other_id, rings, fixtures)
             rows.append(_row("DOOR_LEAF_PASSAGE", floor, f"{hall['name']} · ประตู {other}".strip(" ·"), Point(tip), left, "มม.",
                              ids=[door["id"], hall["id"]], limit=limit, basis="OWNER_DRAFT",
-                             note=f"บานกว้าง {span.length:.0f} มม. เปิดเข้าทางเดิน"))
+                             note=f"บาน {span.length:.0f} มม. ช่องแนวนี้เมื่อปิด {max(0.0, depth - half):.0f} มม. · {trial}"))
     return count, rows
 
 
@@ -319,7 +366,7 @@ def design_checks(geometry: Row, *, furniture: Sequence[Row] | None = None, fini
         columns = _columns(geometry, floor)
         solid = _solid(here.values(), openings)
         add("DOOR_LEAF_PASSAGE", _door_passages(
-            floor, rooms, rings, here, openings, unary_union([solid, *(shape for _, shape in columns)])))
+            floor, rooms, rings, here, openings, unary_union([solid, *(shape for _, shape in columns)]), fixtures))
         add("COLUMN_WALL_GAP", _column_gaps(floor, rooms, rings, columns, solid))
         add("CLEAR_HEIGHT", _heights(floor, rooms, rings, by_room, aims))
         if roof:
