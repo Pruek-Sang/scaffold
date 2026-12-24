@@ -323,8 +323,10 @@ def design_checks(geometry: Row, *, furniture: Sequence[Row] | None = None, fini
     for drive in drives or ():
         if abs(drive["rise_mm"]) > TOUCH_MM:
             at = Point(sum(drive["x_mm"]) / 2, sum(drive["y_mm"]) / 2)
+            area = abs((drive["x_mm"][1] - drive["x_mm"][0]) * (drive["y_mm"][1] - drive["y_mm"][0])) / 1e6
             rows.append(_row("DRIVE_SLOPE", floors[0], "ทางรถ", at, drive["slope_percent"], "%", ids=[drive["opening_id"]],
-                             note=f"สูงต่าง {drive['rise_mm']:.0f} มม. ในระยะ {drive['length_mm']:.0f} มม. ระดับดินเป็นค่าร่าง"))
+                             note=f"สูงต่าง {drive['rise_mm']:.0f} มม. ในระยะ {drive['length_mm']:.0f} มม. ระดับดินเป็นค่าร่าง "
+                                  f"พื้นที่ทางรถ {area:.2f} ตร.ม. ยังไม่มีในบัญชีงาน"))
     return {"schema": SCHEMA, "status": "PRELIMINARY_NOT_FOR_CONSTRUCTION", "limit_bases": LIMIT_BASES, "checks": [
         {"code": code, "title": title, "options": options, "measured": counts[code],
          "rows": [row for row in rows if row["code"] == code]} for code, (title, options) in CHECKS.items()]}

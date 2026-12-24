@@ -91,6 +91,7 @@ def test_the_drive_slope_is_read_and_missing_inputs_are_not_a_pass() -> None:
     drive = {"opening_id": "car", "x_mm": [0, 3000], "y_mm": [0, 4000], "rise_mm": 400.0, "length_mm": 4000.0, "slope_percent": 10.0}
     row, = _rows(_house(), "DRIVE_SLOPE", drives=[drive])
     assert (row["value"], row["unit"], row["status"]) == (10.0, "%", "NEEDS_LIMIT")
+    assert "12.00 ตร.ม. ยังไม่มีในบัญชีงาน" in row["note"]
     assert _rows(_house(), "DRIVE_SLOPE", drives=[{**drive, "rise_mm": 0.0, "slope_percent": 0.0}]) == []
     counts = {c["code"]: c["measured"] for c in design_checks(_house())["checks"]}
     assert counts["DRIVE_SLOPE"] is None and counts["DOORS_AND_FURNITURE"] is None
