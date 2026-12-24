@@ -20,6 +20,8 @@ import tempfile
 import zipfile
 from typing import Any
 
+import pytest
+
 from app.services.generators.base import (
     DXFCompositionInput,
     DXFFloorInput,
@@ -37,6 +39,11 @@ from app.services.generators.floor_plan_pdf_generator import (
     FloorPlanPDFGenerator,
 )
 from tests.helpers.declared_trace_sources import declared_trace_id, real_trace_export
+
+
+@pytest.fixture(autouse=True)
+def seed_roles() -> None:
+    """Keep this pure generator suite independent from the database fixture."""
 
 
 def _make_input() -> GeneratorInput:

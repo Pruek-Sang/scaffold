@@ -342,6 +342,102 @@ def test_hip_never_fills_in_missing_stacks_or_overwrites_provided_heights():
     assert design_routes(supplied, scene) is supplied
 
 
+def _two_floors(beam_bottom):
+    """The wet room twice, one above the other. A beam crosses the space over the lower ceiling."""
+    from app.services.sanitary_route_design import HIP_VERSION
+
+    house, draft, rise = _house(), _draft(), 3.2
+    floors = [("F1", 1, 0.5), ("F2", 2, 0.5 + rise)]
+    ring, room = house["slabs"][0]["exterior_m"], house["ceilings"][0]["exterior_m"]
+    house.update(
+        sanitary_route_design_version=HIP_VERSION,
+        storeys=[{"id": key, "floor_number": n, "elevation_m": z, "storey_height_m": rise} for key, n, z in floors],
+        slabs=[{"id": f"S{n}", "exterior_m": ring, "holes_m": [], "z_top_m": z, "thickness_m": 0.15}
+               for _, n, z in floors],
+        ceilings=[{"id": f"C{n}", "exterior_m": room, "holes_m": [], "z_top_m": z + 2.41, "thickness_m": 0.01}
+                  for _, n, z in floors],
+        spaces=[{"id": f"R{n}", "floor_id": key, "polygon_m": room} for key, n, _ in floors],
+        openings=[{**house["openings"][0], "id": f"D{n}", "floor_id": key, "opening_type": "door", "z_bottom_m": z}
+                  for key, n, z in floors])
+    house["beams"].append({"id": "B2", "start_m": (1.0, 2.35), "end_m": (7.0, 2.35), "width_m": 0.2,
+                           "depth_m": 3.7 - beam_bottom, "top_z_m": 3.7})
+    for key in ("roof_tie_beams", "king_posts"):
+        for row in house[key]:
+            for field in ("top_z_m", "z_bottom_m", "z_top_m"):
+                if field in row:
+                    row[field] += rise
+    roof = house["roof_planes"][0]
+    roof.update(vertices_wcs_m=[[x, y, z + rise] for x, y, z in roof["vertices_wcs_m"]],
+                eave_z_m=4.5 + rise, ridge_z_m=4.5 + rise)
+    ends = {"soil": (1.5, 2.8), "vent": (1.5, 3.2), "supply": (3.6, 3.2)}
+    fixtures, segments = [], []
+    for _, n, _z in floors:
+        fixtures += [replace(f, fixture_id=f"{f.fixture_id}{n}", floor_number=n) for f in draft.fixtures]
+        for row in draft.segments[:-1]:
+            here = next(f for f in draft.fixtures if f.fixture_id == row.fixture_id)
+            end = ends["soil" if row.system_class == "drain" else row.system_class]
+            path = [(here.x_m, here.y_m), (here.x_m, end[1]), end]
+            segments.append(replace(
+                row, segment_id=f"{row.segment_id}-F{n}", fixture_id=f"{row.fixture_id}{n}", floor_number=n,
+                points=path[::-1] if row.system_class == "supply" else path))
+    size = {"soil": 100, "vent": 50, "supply": 20}
+    segments += [replace(
+        draft.segments[-1], segment_id=f"{kind.upper()}-RISER", system_class=kind, points=[at, at], floor_number=None,
+        diameter_mm=size[kind], direction_label="vertical riser", start_floor_number=1, end_floor_number=2,
+    ) for kind, at in ends.items()]
+    segments += [replace(draft.segments[-1], points=[ends["soil"], (0.2, 2.8)]),
+                 replace(draft.segments[-1], segment_id="VENT-ROOF-OFFSET", system_class="vent", diameter_mm=50,
+                         slope_label=None, points=[ends["vent"], (2.2, 3.2)], floor_number=2)]
+    nodes = [replace(n, x_m=ends["supply"][0], y_m=ends["supply"][1]) if n.node_type == "water_supply" else n
+             for n in draft.nodes]
+    return house, replace(draft, fixtures=fixtures, nodes=nodes, segments=segments)
+
+
+@pytest.mark.parametrize("beam_bottom, hidden", [(3.45, True), (2.80, False)])
+def test_upper_drains_hide_over_the_lower_ceiling_unless_a_beam_is_there(beam_bottom, hidden):
+    from app.services.sanitary_route_design import _Router, _two_storeys
+
+    house, draft = _two_floors(beam_bottom)
+    pipes = _two_storeys(draft, house, _Router(house, None))
+    assert len({p.segment.segment_id for p in pipes}) == len(draft.segments) + 4  # Two headers on each floor.
+    lower = [(p, a, b) for p in pipes for a, b in zip(p.points, p.points[1:])
+             if a[:2] != b[:2] and 1.5 < min(a[2], b[2]) < 3.55]
+    assert {p.group for p, _, _ in lower} == {"drain", "vent", "supply"}
+    board, slab = 2.91, 3.55
+    for pipe, a, b in lower:
+        assert max(a[2], b[2]) + pipe.radius < slab
+        assert not hidden or min(a[2], b[2]) - pipe.radius > board, pipe.segment.segment_id
+        if pipe.group == "drain":
+            fall = (a[2] - b[2]) / (abs(a[0] - b[0]) + abs(a[1] - b[1]))
+            assert fall >= (0.01 if pipe.segment.diameter_mm == 100 else 0.02) - 1e-6
+    drains = [min(a[2], b[2]) + p.radius for p, a, b in lower if p.group == "drain"]
+    assert hidden or max(drains) < beam_bottom
+    designed = design_routes(draft, house)
+    assert all(s.elevations_m for s in designed.segments), designed.source_notes
+
+
+@pytest.mark.parametrize("mirror", [False, True])
+def test_supply_header_starts_beside_the_beam_over_its_fixture(mirror):
+    """The connection stands on the wall face, under the edge beam that carries the wall."""
+    from app.services.sanitary_route_design import _overhead, _Router
+
+    house, draft, lane = _house(), _draft(), 2.7
+    wall_y, inner = (3.44, -1) if mirror else (1.06, 1)
+    edge = 3.5 if mirror else 1.0
+    house["beams"].append({"id": "EDGE", "start_m": (1.0, edge + inner * .05), "end_m": (7.0, edge + inner * .05),
+                           "width_m": 0.2, "depth_m": 0.4, "top_z_m": 2.9})
+    router = _Router(house, None)
+    supply = next(s for s in draft.segments if s.system_class == "supply")
+    top = (3.6, 2.4, lane)
+    router.add(replace(supply, segment_id="RISER"), "supply", [top, (3.6, 2.4, 3.0)])
+    _overhead(router, "supply", replace(supply, segment_id="MAIN"), [(supply, [(2.0, wall_y, 1.0)])], top, lane,
+              house["spaces"], at_riser=True)
+    main, branch = router.pipes[-2:]
+    assert main.points[0] == top and branch.points[-1] == (2.0, wall_y, 1.0)
+    level = [p for pipe in (main, branch) for p in pipe.points if p[2] == lane]
+    assert all((p[1] - edge) * inner >= .15 + branch.radius for p in level), level
+
+
 @pytest.mark.parametrize("mirror", [False, True])
 def test_upper_drain_bends_around_fixed_vent_stack(mirror):
     from app.services.sanitary_route_design import _Router, _drain_branches

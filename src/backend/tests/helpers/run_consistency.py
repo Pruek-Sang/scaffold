@@ -253,7 +253,8 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             habitable = [i for i in required if source[i]["room_type"] in ("living_room", "bedroom")]
             assert len(habitable) == 5
             for i in habitable:
-                assert finishes[i]["height_above_floor_mm"] == 2700, (case, i, finishes[i])
+                main = 2800 if source[i]["room_type"] == "living_room" else 2700
+                assert finishes[i]["height_above_floor_mm"] == main, (case, i, finishes[i])
             parking = snap["brief_parking_clearance"]
             assert parking["ceiling_target_m"] == 3 and parking["exposed_slab_height_m"] >= 3
             vehicle = parking["vehicle_route"]
@@ -1601,7 +1602,8 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                 if case.startswith("muji"):
                     assert "ฝ้าหลัก 2.80 ม. เป้า 2.80 ม." in text and "เป้า 2.70 ม." not in text
                 elif case.startswith("hip"):
-                    assert "ฝ้าหลัก 2.60–2.70 ม. เป้า 2.60–2.70 ม." in text
+                    top = "2.80" if record["floor_number"] == 1 else "2.70"  # The ground living room aims higher.
+                    assert f"ฝ้าหลัก 2.60–{top} ม. เป้า 2.60–{top} ม." in text
                     if record["floor_number"] == 1:
                         assert "ใต้คาน" in text and "ต่ำกว่าเป้า" in text
                     else:
@@ -1807,7 +1809,8 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             text = " ".join(" ".join(page.get_text().split()) for page in pages)
         alerts = register.get("ceiling_alerts", [])
         if case.startswith("hip"):
-            assert any(a["room_name"] == "Kitchen" and a["pipe_id"] == "SOIL-10" for a in alerts)
+            # No beam crosses the wet rooms, so every upper drain lies between the lower ceiling and the slab.
+            assert alerts == []
         for alert in alerts:
             assert str(alert["run_id"]) == str(run_id)
             assert alert["board_mm"] - alert["underside_mm"] == pytest.approx(alert["below_ceiling_mm"])

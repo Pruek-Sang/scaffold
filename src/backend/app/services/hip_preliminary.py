@@ -15,6 +15,7 @@ REFERENCE = "SCAFFOLD_RF05_HIP_CAD.md"
 STOREY_PROFILE = "SCAFFOLD-HIP-VEHICLE-STOREY/1"
 # Purlins and rafters hang below the roof control surface.
 ROOF_FRAME_RESERVATION_MM = 320.
+GROUND_LIVING_CEILING_M = 2.80
 
 
 def _is_fixed_frame(pilot: Any) -> bool:
@@ -119,6 +120,16 @@ def ceilings() -> dict[str, dict[str, Any]]:
         "board_thickness_mm": 9, "code": "ARCH-CEIL-GYP9",
         **({"board": "MoistBloc"} if environment == "interior_humid" else {}),
     } for environment in ("interior_dry", "interior_humid")}
+
+
+def living_target(geometry: dict[str, Any], targets: dict[str, Any]) -> dict[str, float]:
+    """Aim the living room at the project's ground storey ceiling. Beam strips are still measured."""
+    ground = min(geometry["floors"], key=lambda f: f["floor_number"])["id"]
+    floors = {room["floor_id"] for room in geometry["rooms"] if room["room_type"] == "living_room"}
+    target = targets.get("living_room")
+    if floors != {ground} or (target is not None and not (type(target) in (int, float) and target < GROUND_LIVING_CEILING_M)):
+        return {}
+    return {"living_room": GROUND_LIVING_CEILING_M}
 
 
 def review(geometry: dict[str, Any], finishes: list[dict[str, Any]]) -> list[dict[str, Any]]:
