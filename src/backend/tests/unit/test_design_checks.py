@@ -120,7 +120,12 @@ def test_a_wall_head_above_the_roof_underside_is_reported() -> None:
     row, = _rows(_house(), "WALL_THROUGH_ROOF", roof=roof, bodies=[wall(0, 3.3), wall(2, 3.3), wall(4, 6.0)])
     assert (row["element_ids"], row["value"], row["status"]) == (["w0"], 200.0, "OUTSIDE_LIMIT")
     counts = {c["code"]: c["measured"] for c in design_checks(_house())["checks"]}
-    assert counts["WALL_THROUGH_ROOF"] is None
+    assert counts["WALL_THROUGH_ROOF"] is None and counts["GABLE_WALL_TYPE"] is None
+    # The triangle that closes a gable is measured, and its material stays an open question.
+    gable = {"id": "gable-1-e2", "floor_number": 1, "start_m": [4.0, 0.0], "end_m": [4.0, 6.0], "length_m": 6.0,
+             "z_bottom_m": 3.0, "max_height_m": 1.5, "profile_sz_m": [[0.0, 0.0], [6.0, 0.0], [3.0, 1.5]]}
+    row, = _rows(_house(), "GABLE_WALL_TYPE", roof=roof, gables=[gable])
+    assert (row["value"], row["unit"], row["at_mm"], row["status"]) == (4.5, "ตร.ม.", [4000, 3000], "NEEDS_LIMIT")
 
 
 def test_bathroom_outlets_are_listed_with_their_level_and_the_shower_distance() -> None:

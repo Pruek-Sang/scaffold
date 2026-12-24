@@ -26,6 +26,8 @@ CHECKS = {
     "FOOTING_PLACE": ("ฐานรากที่ซ้อนกันหรือเลยแนวเขตที่ดิน", "ใช้ฐานร่วม ฐานตีนเป็ด หรือย้ายตำแหน่งโดยวิศวกร"),
     "WALL_THROUGH_ROOF": ("หัวผนังหรือช่องเปิดที่สูงเลยท้องหลังคา",
                           "ตัดหัวผนังตามลาดหลังคา ยกหลังคา หรือทำเป็นผนังกันตกพร้อมครอบกันซึม"),
+    "GABLE_WALL_TYPE": ("พื้นที่ผนังปิดจั่วที่ยังไม่มีชนิดวัสดุและยังไม่มีในบัญชีงาน",
+                        "เลือกผนังก่อฉาบ ผนังเบา หรือแผ่นปิด แล้วจึงเพิ่มในบัญชีงาน"),
     "DRIVE_SLOPE": ("ความชันทางรถ", "ยืดทางรถ ลดระดับพื้นจอด หรือยืนยันระดับถนนและดิน"),
     "CLEAR_HEIGHT": ("ความสูงใต้ฝ้าและแถบใต้คานเทียบเป้าหมายห้อง", "ปรับแนวคานหรือระดับชั้นโดยวิศวกร หรือยอมรับแถบต่ำ"),
     "WET_ROOM_OUTLET": ("เต้ารับในห้องน้ำ ความสูงและระยะจากฝักบัว",
@@ -218,6 +220,19 @@ def _walls_through_roof(floor: Row, walls: Iterable[Row], faces: Sequence[Row]) 
     return count, rows
 
 
+def _gable_walls(floor: Row, gables: Sequence[Row]) -> tuple[int, list[Row]]:
+    """Closure walls that the model adds between the wall heads and a gable roof. The bill of quantities has none."""
+    rows = []
+    for wall in gables:
+        (x0, y0), (x1, y1) = wall["start_m"], wall["end_m"]
+        rows.append(_row(
+            "GABLE_WALL_TYPE", floor, "ผนังปิดจั่ว", Point(500 * (x0 + x1), 500 * (y0 + y1)),
+            Polygon(wall["profile_sz_m"]).area, "ตร.ม.", ids=[wall["id"]],
+            note=f"ยาว {float(wall['length_m']):.2f} ม. สูงสุด {float(wall['max_height_m']):.2f} ม. "
+                 f"เหนือ {float(wall['z_bottom_m']):+.3f} ม."))
+    return len(rows), rows
+
+
 def _wet_outlets(floor: Row, rooms: list[Row], devices: Sequence[Row], fixtures: Sequence[Row]) -> tuple[int, list[Row]]:
     """Outlets in a bathroom, with the drawn level and the plan distance to the nearest shower. No limit is assumed."""
     count, rows = 0, []
@@ -258,7 +273,7 @@ def _doors_and_furniture(floor: Row, rooms: list[Row], openings: Sequence[Row], 
 def design_checks(geometry: Row, *, furniture: Sequence[Row] | None = None, finishes: Iterable[Row] = (),
                   targets: Iterable[Row] = (), drives: Sequence[Row] | None = None, footings: Sequence[Row] | None = None,
                   plot: Any = None, roof: Sequence[Row] | None = None, bodies: Sequence[Row] = (),
-                  devices: Sequence[Row] | None = None, fixtures: Sequence[Row] = ()) -> Row:
+                  devices: Sequence[Row] | None = None, fixtures: Sequence[Row] = (), gables: Sequence[Row] = ()) -> Row:
     """Rows for each rule, with the number of places measured. `None` input means that rule was not measured."""
     walls = {str(w["id"]): w for w in geometry["walls"]}
     rings = room_rings(geometry)
@@ -286,6 +301,8 @@ def design_checks(geometry: Row, *, furniture: Sequence[Row] | None = None, fini
         if roof:
             add("WALL_THROUGH_ROOF", _walls_through_roof(
                 floor, [w for w in bodies if int(w["floor_number"]) == int(floor["floor_number"])], roof))
+            add("GABLE_WALL_TYPE", _gable_walls(
+                floor, [w for w in gables if int(w["floor_number"]) == int(floor["floor_number"])]))
         if devices:
             add("WET_ROOM_OUTLET", _wet_outlets(floor, rooms, devices, fixtures))
         if furniture is not None:
@@ -297,7 +314,7 @@ def design_checks(geometry: Row, *, furniture: Sequence[Row] | None = None, fini
     else:
         counts["FOOTING_PLACE"] = None
     if not roof:
-        counts["WALL_THROUGH_ROOF"] = None
+        counts["WALL_THROUGH_ROOF"] = counts["GABLE_WALL_TYPE"] = None
     if not devices:
         counts["WET_ROOM_OUTLET"] = None
     if furniture is None:
@@ -329,7 +346,8 @@ def run_design_checks(source: Any) -> Row | None:
     return design_checks(
         geometry, furniture=scene["furniture"], finishes=(spec.get("architecture") or {}).get("ceiling_finishes") or (),
         targets=spec.get("brief_ceiling_targets") or (), drives=None if site is None else site["drives"],
-        roof=scene.get("roof_planes"), bodies=scene.get("walls") or (), footings=scene.get("foundations"),
+        roof=scene.get("roof_planes"), bodies=scene.get("walls") or (), gables=scene.get("gable_walls") or (),
+        footings=scene.get("foundations"),
         devices=((source.calc_results or {}).get("electrical") or {}).get("coordination_devices"),
         fixtures=(spec.get("sanitary_layout") or {}).get("fixtures") or (),
         plot=plot if plot is not None and plot.is_valid else None)
