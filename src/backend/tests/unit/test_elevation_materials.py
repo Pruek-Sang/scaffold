@@ -27,7 +27,8 @@ def _floor(raised_mm: float = 0.0) -> DXFFloorInput:
               "height_mm": 3000.0, "is_exterior": True} for name, a, b in zip(NAMES, ring, ring[1:] + ring[:1], strict=True)]
     base = {"host_wall_segment_id": "front", "room_id": "room", "properties": {}}
     return DXFFloorInput(
-        floor_id="f1", floor_number=1, level_z_mm=raised_mm, footprint=ring, wall_segments=walls, slab_thickness_mm=150.0,
+        floor_id="f1", floor_number=1, level_z_mm=raised_mm, footprint=ring, rooms=[{"id": "room", "name": "Living", "type": "living", "floor_number": 1,
+                               "x_m": 0.0, "y_m": 0.0, "width": 8.0, "length": 6.0}], wall_segments=walls, slab_thickness_mm=150.0,
         openings=[
             {**base, "id": "entry", "opening_type": "door", "opening_subtype": "entry_single_swing", "width_mm": 900.0,
              "height_mm": 2100.0, "sill_height_mm": 0.0, "position_along_wall_mm": 1000.0, "swing_side": "right"},

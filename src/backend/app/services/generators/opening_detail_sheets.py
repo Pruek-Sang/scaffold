@@ -201,7 +201,7 @@ def draw_opening_plans(c: pdf_canvas.Canvas, size: tuple[float, float], audit_ta
         doors = [r for r in here if r["type"] == "door"]
         windows = [r for r in here if r["type"] == "window"]
         gaps = [r for r in here if r["type"] not in {"door", "window"}]
-        tables = []
+        tables: list[Row] = []
         if doors:
             tables.append({
                 "section_title": "ประตู", "headers": ("เลข", "ชนิด", "มือ", "เปิดเข้า", "ช่องเดิน", "ตั้งบาน"),

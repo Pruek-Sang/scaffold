@@ -300,7 +300,7 @@ def _pipe_segments(plane: Mapping[str, Any]) -> list[tuple[str, tuple[Any, Any],
     bore = {row["id"]: float(row["diameter_mm"]) / 2 for row in layout["outlets"]}
     following = {row["id"]: row.get("next_run_id") for row in network["runs"]}
     points = {row["id"]: row["points_mm"] for row in network["run_paths"]}
-    segments = []
+    segments: list[tuple[str, tuple[Any, Any], float]] = []
     for link in network["outlet_links"]:
         name, run = str(link["outlet_id"]).replace("DP-", "RW-", 1), link["run_id"]
         while run:
