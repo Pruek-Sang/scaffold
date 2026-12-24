@@ -21,10 +21,21 @@ XYZ = tuple[float, float, float]
 TOUCH_M = 1e-6
 
 
+def pipe_outside_mm(spec: dict[str, Any], material: Any, dn: float) -> tuple[float, bool]:
+    """Outside size from the pipe series of this Run, or the nominal size when there is none."""
+    from app.services.calculators.pipe_dimensions import PROFILE, pipe_size
+
+    if spec.get("pipe_dimension_profile") == PROFILE:
+        try:
+            return pipe_size(material, dn).outside_mm, True
+        except ValueError:
+            pass
+    return float(dn), False
+
+
 def water_axes(input_data: Any) -> dict[str, Any]:
     """Measured pipe axes of this Run, in the building and on the site, with the source of each size."""
     from app.services.bim_lapin.sanitary_coordination import sanitary_coordination
-    from app.services.calculators.pipe_dimensions import PROFILE, pipe_size
     from app.services.sanitary_site_works import drafted_site_works
 
     calc = (input_data.calc_results or {}).get("sanitary")
@@ -37,24 +48,16 @@ def water_axes(input_data: Any) -> dict[str, Any]:
     model = sanitary_coordination(
         geometry, str(input_data.design_run_id), str(geometry.get("spec_id") or input_data.spec_id),
         calc, ledger.get("pipe_routes"))
-    series = spec.get("pipe_dimension_profile") == PROFILE
-
-    def outside(material: Any, dn: float) -> tuple[float, bool]:
-        try:
-            return (pipe_size(material, dn).outside_mm, True) if series else (float(dn), False)
-        except ValueError:
-            return float(dn), False
-
     pipes, unchecked = [], sorted(model["schematic_ids"])
     for row in model["pipes"]:
         if row["basis"] != "source_xyz_centerline":
             unchecked.append(row["id"])
             continue
-        size, measured = outside(row["material"], row["dn_mm"])
+        size, measured = pipe_outside_mm(spec, row["material"], row["dn_mm"])
         pipes.append({"id": row["id"], "system": row["system"], "outside_mm": size, "outside_known": measured,
                       "points": [tuple(p) for p in row["points"]], "site": False})
     for row in (drafted_site_works(register) or {}).get("pipes", []):
-        size, measured = outside(row["material"], row["diameter_mm"])
+        size, measured = pipe_outside_mm(spec, row["material"], row["diameter_mm"])
         pipes.append({"id": row["id"], "system": row["system"], "outside_mm": size, "outside_known": measured,
                       "points": [tuple(p) for p in row["points"]], "site": True})
     return {"pipes": pipes, "unchecked": unchecked, "available": True}

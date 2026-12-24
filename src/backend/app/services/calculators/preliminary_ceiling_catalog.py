@@ -103,7 +103,7 @@ def resolve_preliminary_ceiling_finishes(
 
     With ``lower_at_beams`` a beam lowers only its own strip. The room keeps its main height.
     """
-    from app.services.calculators.clearance_geometry import beam_drop_rows, split_ceiling
+    from app.services.calculators.clearance_geometry import BEAM_LINING_GAP_MM, beam_drop_rows, split_ceiling
 
     supplied = declared.get("ceiling_finishes", [])
     if not isinstance(supplied, list) or any(not isinstance(row, dict) for row in supplied):
@@ -229,7 +229,7 @@ def resolve_preliminary_ceiling_finishes(
                         beam_soffit_mm = soffit
         beam_clear_height: float | None = None
         if beam_soffit_mm is not None:
-            clear_mm = beam_soffit_mm - level_by_floor[room["floor_id"]] - thickness - 20.0
+            clear_mm = beam_soffit_mm - level_by_floor[room["floor_id"]] - thickness - BEAM_LINING_GAP_MM
             if clear_mm >= 2100.0:
                 beam_clear_height = round(clear_mm / 1000.0, 3)
 

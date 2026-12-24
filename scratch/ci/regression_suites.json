@@ -93,6 +93,7 @@
     "src/backend/tests/unit/test_pipe_line_sheet.py",
     "src/backend/tests/unit/test_short_audit_ref.py",
     "src/backend/tests/unit/test_electrical_route_sheet.py",
+    "src/backend/tests/unit/test_conduit_detour.py",
     "src/backend/tests/unit/test_sld_supply_sheet.py",
     "src/backend/tests/unit/test_wall_outlet_review.py",
     "src/backend/tests/unit/civil/test_civil_v2_benchmarks.py",

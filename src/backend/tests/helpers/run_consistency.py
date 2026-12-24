@@ -1588,7 +1588,8 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         with _pdf(files["FLR-PLAN-PDF"]) as pdf:
             for page, record in zip(pdf, records, strict=True):
                 text = " ".join(page.get_text().split())
-                assert all(note in text for note in record["notes"]), record["notes"]
+                assert all(note in text for note in record["notes"]), [n for n in record["notes"] if n not in text]
+                assert not record["unprinted"], record["unprinted"]
                 for side, chain in record["opening_chains"].items():
                     axis = "x" if side in {"top", "bottom"} else "y"
                     assert not chain["skipped_ids"], (side, chain)
@@ -1879,8 +1880,14 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             def xyz(device):
                 return (device["x_m"], device["y_m"], levels[device["floor_id"]] + device["mounting_height_m"])
 
+            bodies = electrical["branch_obstacles"]
+            assert {r["kind"] for r in bodies["rows"]} >= {"beam", "column", "pipe"}, case
+            west, south, east, north = (v / 10000 for v in bodies["area"])
+            detoured = 0
+
             def hop(p, q):
                 # Up to the run of the storey, level along X and Y, down again. Other storeys only through the riser.
+                # A detour around a beam or a pipe may only add to this length.
                 a, b = xyz(p), xyz(q)
                 za, zb = (levels[d["floor_id"]] + runs[d["floor_id"]] for d in (p, q))
                 flat = lambda u, v: abs(u[0] - v[0]) + abs(u[1] - v[1])  # noqa: E731
@@ -1903,8 +1910,10 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                                       key=xyz)
                     chain = [panel, *switches, device]
                     distance = sum(hop(p, q) for p, q in zip(chain, chain[1:]))
-                    assert route["path_lengths_m"][uid] == pytest.approx(distance, abs=.0005)
-                    lengths.append(distance)
+                    extra = route["path_lengths_m"][uid] - distance
+                    assert -.0005 < extra < 6, (case, key, uid, extra)
+                    detoured += extra > .0005
+                    lengths.append(route["path_lengths_m"][uid])
                 assert circuit["route_length_m"] == pytest.approx(max(lengths), abs=.00511)
                 pipe = cable = 0
                 for seg in route["segments"]:
@@ -1913,8 +1922,15 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                     cable += length * sum(seg["bundles"].values())
                 assert pipe / 10000 == route["conduit_m"] and cable / 10000 == route["wire_m"]
                 assert route["shared_m"] + route["individual_m"] == pytest.approx(route["conduit_m"], abs=.0001)
-                flats = {s["from"][2] for s in route["segments"] if s["from"][2] == s["to"][2]}
-                assert all(min(abs(z / 10000 - levels[f] - runs[f]) for f in runs) < .0002 for z in flats), (case, key)
+                own = [xyz(d) for d in (*members.values(), panel)]
+                for seg in (s for s in route["segments"] if s["from"][2] == s["to"][2]):
+                    z = seg["from"][2] / 10000
+                    above = min((levels[f] + runs[f] for f in runs if levels[f] + runs[f] > z - .0002), default=None)
+                    assert above is not None and z > ordered[0]["level_z_m"] - .0002, (case, key, seg)
+                    for x, y in (seg["from"][:2], seg["to"][:2]):
+                        inside = west <= x / 10000 <= east and south <= y / 10000 <= north
+                        outdoor = any(not (west <= d[0] <= east and south <= d[1] <= north) for d in own)
+                        assert inside or outdoor, (case, key, seg)
                 upstairs = {d["floor_id"] for d in members.values()} - {panel["floor_id"]}
                 assert bool(route["riser"]) is bool(upstairs), (case, key)
                 assert prices[f"boq.electrical.conduit.{key}"] == round(pipe / 10000 * 1.1, 2)
@@ -1980,7 +1996,11 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             listed = {(r[0], r[3]): r[7] for r in route_sheet.iter_rows(values_only=True)
                       if r[8] in ("ราบ", "ตั้ง", "ราบและตั้ง")}
             leg_ids = {f"{r[0]}:{r[1]}" for r in legs}
-            assert all(key[0] in leg_ids and gap <= 0 for key, gap in listed.items()), case
+            assert all(key[0] in leg_ids for key in listed), case
+            assert not listed, (case, "a conduit still meets a beam or a pipe", listed)
+            clean = [text for text in texts if "CONDUIT MEETINGS" in text and "ไม่พบแนวท่อแตะตัวคานคอนกรีต" in text]
+            assert len(clean) == 1 and "ยังไม่ได้เทียบท่อน้ำ" not in clean[0], case
+            assert detoured or not case.startswith("hip"), (case, "the beams of this house need a detour")
             hidden = [r for r in metadata["E4"]["covered_wall_devices"] if r["type"] == "switch"]
             assert not hidden, (case, hidden)
             sinks = {r["room_id"] for r in run["input_snapshot"]["sanitary_layout"]["fixtures"] if r.get("counters_m")}

@@ -6,6 +6,8 @@ from collections import defaultdict
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
+from app.services.calculators.conduit_detour import clear_path, house_area, read_obstacles, structure_rows
+
 Point = tuple[int, int, int]
 SCALE = 10_000
 RISER_ID = "ER-1"
@@ -70,13 +72,14 @@ def _junctions(segments: list[dict[str, Any]], ends: set[Point]) -> list[list[in
 
 def measure_branch(
     circuit: dict[str, Any], panel: dict[str, Any], devices: list[dict[str, Any]], levels: dict[str, float],
-    run_levels: dict[str, float] | None = None,
+    run_levels: dict[str, float] | None = None, obstacles: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Measure an orthogonal preliminary layout. Each circuit has its own conduit.
 
     With run levels the conduit climbs to the run above the ceiling, moves along X then Y, and drops at
     the device. Every change of storey uses the one riser over the panel. Without them it follows the
-    earlier direct layout: rise or drop at the source, then X and Y. Within a circuit a common
+    earlier direct layout: rise or drop at the source, then X and Y. `obstacles` is the frozen record of
+    the bodies that the run has to dip under or step around. Within a circuit a common
     feed is one set of conductors. Separate switched legs retain their own
     conductors even if part of their path occupies the same conduit.
     """
@@ -115,6 +118,7 @@ def measure_branch(
         if missing:
             raise ValueError(f"{key}: missing conduit run level {sorted(missing)}")
         runs = {f: _ticks(levels[f]) + _ticks(_height(h)) for f, h in run_levels.items()}
+    bodies, area = read_obstacles(obstacles)
     spans: dict[tuple[int, Point], list[tuple[int, int, str, int, str]]] = defaultdict(list)
 
     def straight(a: Point, b: Point, bundle: str, count: int, load: str) -> int:
@@ -132,13 +136,15 @@ def measure_branch(
         return length
 
     def connect(a: Point, a_floor: str, b: Point, b_floor: str, bundle: str, count: int, load: str) -> int:
-        stops = [a]
-        if runs:
-            stops.append((a[0], a[1], runs[a_floor]))
-            if a_floor != b_floor:
-                stops += [(start[0], start[1], runs[a_floor]), (start[0], start[1], runs[b_floor])]
-            stops.append((b[0], b[1], runs[b_floor]))
-        stops.append(b)
+        stops: tuple[Point, ...]
+        if not runs:
+            stops = (a, b)
+        elif a_floor == b_floor:
+            stops = clear_path(a, b, runs[a_floor], bodies, area)
+        else:
+            foot, head = ((start[0], start[1], runs[f]) for f in (a_floor, b_floor))
+            stops = (*clear_path(a, foot, runs[a_floor], bodies, area),
+                     *clear_path(head, b, runs[b_floor], bodies, area))
         return sum(straight(p, q, bundle, count, load) for p, q in zip(stops, stops[1:]))
 
     lengths: dict[str, float] = {}
@@ -249,6 +255,10 @@ def verify_branch_routes(electrical: dict[str, Any], geometry: dict[str, Any]) -
     if runs is not None and (not runs or runs != ceiling_run_levels(
             electrical["coordination_devices"], panel, geometry["floors"])):
         raise ValueError("Stale conduit run levels")
+    obstacles = electrical.get("branch_obstacles")
+    if obstacles is not None and (obstacles["area"] != house_area(geometry) or structure_rows(geometry) != [
+            row for row in obstacles["rows"] if row["kind"] != "pipe"]):
+        raise ValueError("Stale structure in the conduit obstacles")
     unresolved = electrical.get("unresolved_terminals", {})
     if electrical.get("branch_route_version") == 2 and unresolved != unresolved_terminals(
             electrical["coordination_devices"]):
@@ -274,7 +284,7 @@ def verify_branch_routes(electrical: dict[str, Any], geometry: dict[str, Any]) -
                         or not source.get("source") or source.get("installation_verified") is not False):
                     raise ValueError(f"{geometry['design_run_id']}/{key}/{dev['id']}: stale equipment anchor")
         if not dedicated or electrical.get("branch_route_version") == 2:
-            route = measure_branch(circuit, panel, group, levels, runs)
+            route = measure_branch(circuit, panel, group, levels, runs, obstacles)
             if (route != circuit.get("branch_route")
                     or abs(route["longest_m"] - circuit["route_length_m"]) > .005001):
                 raise ValueError(f"{geometry['design_run_id']}/{key}: stale branch route")

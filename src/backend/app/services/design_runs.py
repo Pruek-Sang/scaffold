@@ -1646,6 +1646,7 @@ async def execute_design_run(
         from app.services.mep_materializer import branch_devices, plan_electrical_devices
 
         prepared = None
+        pipes = None
         route_geometry: dict[str, Any] = {"room_boundary_vertices": room_boundary_vertices}
         if (isinstance(electrical, dict) and electrical.get("circuits")
                 and (runtime_snapshot.get("muji_light_review_version") or runtime_snapshot.get("hip_placement_review_version"))
@@ -1665,7 +1666,12 @@ async def execute_design_run(
 
             run_levels = ceiling_run_levels(devices, electrical["service_panel_placement"], architecture["floors"])
             if run_levels:
+                from app.services.calculators.conduit_detour import freeze_obstacles
+                from app.services.mep_materializer import draft_pipes
+
                 electrical["branch_run_levels"] = run_levels
+                pipes = draft_pipes(run, list(rooms), room_boundary_vertices, calc_dict, prepared[1])
+                electrical["branch_obstacles"] = freeze_obstacles(architecture, pipes.axes if pipes else [])
             route_geometry.update(branch_devices=devices, floors=architecture["floors"])
         calc_dict = enrich_mep_calculations_with_geometry(
             calc_dict,
@@ -1685,7 +1691,7 @@ async def execute_design_run(
             room_boundary_vertices=room_boundary_vertices,
             calc_results=calc_dict,
             design_basis_hash=runtime_snapshot["mep_design_basis"]["design_basis_hash"],
-            prepared=prepared,
+            prepared=prepared, pipes=pipes,
         )
 
         if isinstance(electrical, dict):

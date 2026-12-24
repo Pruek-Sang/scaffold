@@ -1,0 +1,245 @@
+"""Move a drafted conduit clear of beams, columns, water pipes, stairs and the vehicle lane.
+
+A clear path is returned unchanged. Otherwise the path dips under a beam or steps beside a pipe and then
+goes back to its run level. No hole through a beam is ever assumed. When no clear way exists the drafted
+path stays, so the clearance review still reports it.
+"""
+from __future__ import annotations
+
+import heapq
+import math
+from bisect import bisect_left, bisect_right
+from collections.abc import Iterable, Mapping, Sequence
+from functools import lru_cache
+from itertools import pairwise
+from typing import Any
+
+SCHEMA = "scaffold.branch_obstacles/1"
+Point = tuple[int, int, int]
+Box = tuple[int, int, int, int, int, int]  # Low corner, then high corner, in ticks of 0.1 mm.
+Area = tuple[int, int, int, int]
+TICKS_PER_MM = 10
+
+# The conduit product is not selected. This envelope covers every nominal size up to 25 mm, so a later
+# change of wire or conduit size does not move the route.
+ENVELOPE_MM = 32.0
+GAP_MM = 8.0
+RADIUS = round(ENVELOPE_MM / 2 * TICKS_PER_MM)
+KEEP_OFF = RADIUS + round(GAP_MM * TICKS_PER_MM)
+# A level piece off the run height, or beside the drafted plan line, is only worth it to pass an obstacle.
+# It costs more the lower it lies, so a step stays in the ceiling lining and not at the device.
+LOW_COST, ASIDE_COST = 20, 4
+BEND_COST = 3000  # The same as 0.3 m of conduit.
+MAX_ROUNDS = 12
+LANDING_BODY_M, TREAD_BODY_M = 0.15, 0.35  # Reserved under each walking surface of a stair.
+
+
+def _hits(a: Point, b: Point, box: Box) -> bool:
+    """True when an axis-parallel leg passes through the open interior of the box."""
+    return all(min(a[i], b[i]) < box[i + 3] and max(a[i], b[i]) > box[i] for i in range(3))
+
+
+def drafted(a: Point, b: Point, run: int) -> tuple[Point, ...]:
+    """Up to the run, along X, along Y and down, without repeated points."""
+    stops = [a, (a[0], a[1], run), (b[0], a[1], run), (b[0], b[1], run), b]
+    return tuple(p for i, p in enumerate(stops) if i == 0 or p != stops[i - 1])
+
+
+def _search(a: Point, b: Point, run: int, boxes: Sequence[Box], area: Area | None) -> tuple[Point, ...] | None:
+    """The cheapest path on the lines of the ends and of the bodies that were met so far."""
+    # Never above the run or below both ends, and never outside the house unless an end stands there.
+    low = [min(a[0], b[0]), min(a[1], b[1]), min(a[2], b[2], run)]
+    high = [max(a[0], b[0]), max(a[1], b[1]), max(a[2], b[2], run)]
+    for i in range(2):
+        low[i] = min(low[i], area[i]) if area else -10**12
+        high[i] = max(high[i], area[i + 2]) if area else 10**12
+    lines = [sorted({a[i], b[i], *((run,) if i == 2 else ()),
+                     *(v for box in boxes for v in (box[i], box[i + 3]) if low[i] <= v <= high[i])}) for i in range(3)]
+
+    # Mark the legs inside each body once, as one run of bytes along Z for every X and Y.
+    deep, wide = len(lines[2]), len(lines[1])
+    shut = [bytearray(deep * wide * len(lines[0])) for _ in range(3)]
+    for box in boxes:
+        inner = [(bisect_right(lines[i], box[i]), bisect_left(lines[i], box[i + 3])) for i in range(3)]
+        for k in range(3):
+            # A leg starts on the line before the body too, because its far end is already inside.
+            first, stop = zip(*((max(lo - 1, 0), hi) if i == k else (lo, hi) for i, (lo, hi) in enumerate(inner)), strict=True)
+            if first[2] < stop[2]:
+                ink = b"\1" * (stop[2] - first[2])
+                for x in range(first[0], stop[0]):
+                    for y in range(first[1], stop[1]):
+                        at = (x * wide + y) * deep
+                        shut[k][at + first[2]:at + stop[2]] = ink
+
+    def spot(node: Sequence[int]) -> Point:
+        return lines[0][node[0]], lines[1][node[1]], lines[2][node[2]]
+
+    def ahead(p: Point, axis: int) -> int:
+        """The least cost from here: the open distance, the climb to the run and the bends still needed."""
+        level, rise = abs(p[0] - b[0]) + abs(p[1] - b[1]), abs(p[2] - b[2])
+        if level:
+            rise = min(rise + level * (LOW_COST - 1), abs(p[2] - run) + abs(b[2] - run))
+        turns = [i for i in range(3) if p[i] != b[i]]
+        return level + rise + BEND_COST * (len(turns) - (axis in turns))
+
+    start, goal = (tuple(lines[i].index(p[i]) for i in range(3)) for p in (a, b))
+    queue: list[tuple[int, int, int, int, Any, int]] = [(0, 0, 0, 0, start, -1)]
+    best: dict[Any, tuple[int, int]] = {(start, -1): (0, 0)}
+    came: dict[Any, Any] = {}
+    order = 0
+    while queue:
+        _, drift, cost, _, node, axis = heapq.heappop(queue)
+        state = (node, axis)
+        if best[state] != (cost, drift):
+            continue
+        if node == goal:
+            path = [spot(node)]
+            while state in came:
+                last, state = state[1], came[state]
+                if state[1] != last:
+                    path.append(spot(state[0]))
+            return tuple(reversed(path))
+        here = spot(node)
+        for k in range(3):
+            for step in (-1, 1):
+                at = node[k] + step
+                if not 0 <= at < len(lines[k]):
+                    continue
+                after = (*node[:k], at, *node[k + 1:])
+                there = spot(after)
+                x, y, z = node if step > 0 else after
+                if shut[k][(x * wide + y) * deep + z]:
+                    continue
+                size = abs(there[k] - here[k])
+                rate = (1 if k == 2 else LOW_COST + abs(here[2] - run) // 1000 if here[2] != run
+                        else 1 if here[1 - k] == (a[1] if k == 0 else b[0]) else ASIDE_COST)
+                # Among equal ways the X leg next to the source comes first, as in the drafted layout.
+                new = (cost + size * rate + (BEND_COST if axis not in (-1, k) else 0),
+                       drift + (size * abs(here[1] - a[1]) if k == 0 else 0))
+                key = (after, k)
+                if key not in best or new < best[key]:
+                    best[key] = new
+                    came[key] = state
+                    order += 1
+                    heapq.heappush(queue, (new[0] + ahead(there, k), new[1], new[0], order, *key))
+    return None
+
+
+@lru_cache(maxsize=4096)
+def clear_path(a: Point, b: Point, run: int, bodies: tuple[Box, ...], area: Area | None = None) -> tuple[Point, ...]:
+    """The drafted path, or a short one that keeps the envelope and gap away from every body."""
+    path = base = drafted(a, b, run)
+    boxes: list[Box] = []
+    for body in bodies:
+        # An end that already stands close to a body keeps the largest distance that still leaves it free.
+        for need in (KEEP_OFF, RADIUS, 0):
+            box = (body[0] - need, body[1] - need, body[2] - need, body[3] + need, body[4] + need, body[5] + need)
+            if not any(_hits(p, p, box) for p in (a, b)):
+                boxes.append(box)
+                break
+    known: list[Box] = []
+    for _ in range(MAX_ROUNDS):
+        new = [box for box in boxes if box not in known and any(_hits(p, q, box) for p, q in pairwise(path))]
+        if not new:
+            return path
+        known += new
+        found = _search(a, b, run, known, area)
+        if found is None:
+            break
+        path = found
+    return base
+
+
+def _ticks(metres: float) -> int:
+    return round(float(metres) * 1000 * TICKS_PER_MM)
+
+
+def _row(kind: str, key: Any, low: Sequence[float], high: Sequence[float]) -> dict[str, Any]:
+    return {"kind": kind, "id": str(key), "box": [*map(_ticks, low), *map(_ticks, high)]}
+
+
+def structure_rows(geometry: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """Boxes around every concrete beam and column, and the height kept free over stairs and the vehicle lane."""
+    from app.services.calculators.clearance_geometry import VEHICLE_CLEAR_MM, hip_vehicle_route
+
+    ancillary = geometry.get("ancillary_geometry") or {}
+    rows = []
+    for beam in ancillary.get("beams_v2") or []:
+        ends = [(float(beam[f"{k}_x_m"]), float(beam[f"{k}_y_m"])) for k in ("start", "end")]
+        (x0, y0), (x1, y1) = ends
+        length = math.hypot(x1 - x0, y1 - y0)
+        half, top = float(beam["width_m"]) / 2, float(beam["top_z_m"])
+        across = (half * abs(y1 - y0) / length, half * abs(x1 - x0) / length)
+        rows.append(_row("beam", beam["id"],
+                         (min(x0, x1) - across[0], min(y0, y1) - across[1], top - float(beam["depth_m"])),
+                         (max(x0, x1) + across[0], max(y0, y1) + across[1], top)))
+    sizes = ("x_m", "y_m", "z_bottom_m", "height_m", "section_width_m", "section_depth_m")
+    for column in ancillary.get("columns_v2") or []:
+        if any(column.get(k) is None for k in sizes):
+            continue  # An earlier column source without levels cannot be a body.
+        x, y, bottom = (float(column[k]) for k in ("x_m", "y_m", "z_bottom_m"))
+        w, d = float(column["section_width_m"]) / 2, float(column["section_depth_m"]) / 2
+        rows.append(_row("column", column["id"], (x - w, y - d, bottom),
+                         (x + w, y + d, bottom + float(column["height_m"]))))
+    for shaft in ancillary.get("stair_shafts") or []:
+        stair = (shaft.get("properties") or {}).get("stair_geometry")
+        if not stair:
+            continue
+        head = float(stair["headroom"]["minimum_mm"]) / 1000
+        walks = [(row, LANDING_BODY_M) for row in stair["landings"]]
+        walks += [(tread, TREAD_BODY_M) for flight in stair["flights"] for tread in flight["treads"]]
+        for walk, body in walks:
+            xs, ys, zs = ([p[i] / 1000 for p in walk["vertices_mm"]] for i in range(3))
+            rows.append(_row("stair", f"{shaft['id']}:{walk['id']}", (min(xs), min(ys), min(zs) - body),
+                             (max(xs), max(ys), max(zs) + head)))
+    lane = hip_vehicle_route(geometry) if geometry.get("rooms") and geometry.get("openings") else None
+    if lane:
+        level = next(float(f["level_z_m"]) for f in geometry["floors"] if f["id"] == lane["floor_id"])
+        for part in lane["segments"]:
+            xs, ys = ([p[i] / 1000 for p in part["polygon_mm"]] for i in (0, 1))
+            rows.append(_row("vehicle_lane", part["id"], (min(xs), min(ys), level),
+                             (max(xs), max(ys), level + VEHICLE_CLEAR_MM / 1000)))
+    return rows
+
+
+def pipe_rows(pipes: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """One box for each straight leg of a measured pipe, at its outside size."""
+    rows = []
+    for pipe in pipes:
+        radius = float(pipe["outside_mm"]) / 2000
+        for a, b in pairwise(pipe["points"]):
+            rows.append(_row("pipe", pipe["id"], [min(p, q) - radius for p, q in zip(a, b, strict=True)],
+                             [max(p, q) + radius for p, q in zip(a, b, strict=True)]))
+    return rows
+
+
+def house_area(geometry: Mapping[str, Any]) -> list[int] | None:
+    """The plan extent of the rooms. A detour never leaves it."""
+    corners = [(float(v["x_m"]), float(v["y_m"])) for v in geometry.get("boundaries") or []]
+    if not corners:
+        return None
+    xs, ys = zip(*corners, strict=True)
+    return [_ticks(v) for v in (min(xs), min(ys), max(xs), max(ys))]
+
+
+def freeze_obstacles(geometry: Mapping[str, Any], pipes: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
+    """What the conduits of one Run were routed around, kept with the routes for replay."""
+    return {"schema": SCHEMA, "ticks_per_mm": TICKS_PER_MM, "envelope_mm": ENVELOPE_MM, "gap_mm": GAP_MM,
+            "area": house_area(geometry), "rows": [*structure_rows(geometry), *pipe_rows(pipes)]}
+
+
+def read_obstacles(frozen: Mapping[str, Any] | None) -> tuple[tuple[Box, ...], Area | None]:
+    """The boxes for the router. A Run without the record keeps its drafted layout."""
+    if frozen is None:
+        return (), None
+    if (frozen.get("schema") != SCHEMA or frozen["ticks_per_mm"] != TICKS_PER_MM
+            or frozen["envelope_mm"] != ENVELOPE_MM or frozen["gap_mm"] != GAP_MM):
+        raise ValueError("Unknown conduit obstacle record")
+    boxes: list[Box] = []
+    for row in frozen["rows"]:
+        x0, y0, z0, x1, y1, z1 = row["box"]
+        if any(type(v) is not int for v in row["box"]) or not (x0 < x1 and y0 < y1 and z0 < z1):
+            raise ValueError(f"Invalid conduit obstacle {row['id']}")
+        boxes.append((x0, y0, z0, x1, y1, z1))
+    area = frozen["area"]
+    return tuple(boxes), (area[0], area[1], area[2], area[3]) if area else None
