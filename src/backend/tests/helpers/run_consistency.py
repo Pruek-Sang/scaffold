@@ -105,7 +105,9 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         try:
             detail, status = test(), "PASS"
         except Exception as exc:
-            detail, status = f"{type(exc).__name__}: {str(exc)[:700]}", "FAIL"
+            import traceback
+            frame = traceback.extract_tb(exc.__traceback__)[-1]
+            detail, status = f"{type(exc).__name__} at {frame.name}:{frame.lineno}: {str(exc)[:700]}", "FAIL"
         previous = ledger.get(output)
         if previous:
             status = "FAIL" if "FAIL" in (status, previous["status"]) else "PASS"
@@ -713,6 +715,7 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             assert tagged == {f["tag"]: f["fixture_id"] for f in fixtures}
             for level, detail in zip(levels, details, strict=True):
                 assert "FIXTURE CONNECTION DETAILS" in detail and "ไม่พบ" not in detail
+                assert all(mark in detail for mark in ("P/A", "PRODUCT", "ASSUMED")), (case, level)
                 for fixture in (f for f in fixtures if f["floor_number"] == level):
                     assert fixture["tag"] in detail
                     assert fixture["kind"] == "floor_drain" or (fixture["model"] or "") in detail
@@ -722,6 +725,9 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             for index, room_id in enumerate(wet):
                 room_plan, room_walls = printed[2 * index: 2 * index + 2]
                 assert "BATHROOM PLAN AND CONNECTIONS" in room_plan and "BATHROOM WALL ELEVATIONS" in room_walls
+                assert all(mark in room_plan for mark in ("เขตซ่อม", "ดักกลิ่น", "จุดล้าง")), (case, room_id)
+                assert all(mark in room_walls for mark in (
+                    "กลางประตูถึงตะแกรง", "ระดับชั้น", "แกนน้ำดีห่างผิวผนัง")), (case, room_id)
                 for fixture in (f for f in fixtures if f["room_id"] == room_id):
                     assert fixture["tag"] in room_plan
                     assert fixture["kind"] == "floor_drain" or fixture["tag"] in room_walls
@@ -782,6 +788,8 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             (sheet_text,) = [text for view in views if "A-12/4" in (text := " ".join(view.get_text().split()))]
             counts = re.findall(r"PLAN FROM XYZ (\d+)", sheet_text)
             assert len(counts) == len(geometry["floors"]) and sum(map(int, counts)) == len(rows)
+            if register.get("site_works", {}).get("pipes"):
+                assert f"SITE {len(register['site_works']['pipes'])}" in sheet_text
             assert "XY ONLY" not in sheet_text
             room_list = " ".join(views[0].get_text().split())
             assert not [space["name"] for space in scene["spaces"] if space["name"] not in room_list]
@@ -789,7 +797,8 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         # Include the separate rainwater inventory, never in sanitary quantity takeoff.
         details = scene.get("roof_details") or []
         rain = [part for part in details if part["kind"] in {"rain_gutter", "rain_pipe"}]
-        assert text.count("=IFCPIPESEGMENT(") + text.count("= IFCPIPESEGMENT(") == len(rows) + len(rain)
+        site_count = len((register.get("site_works") or {}).get("pipes", []))
+        assert text.count("=IFCPIPESEGMENT(") + text.count("= IFCPIPESEGMENT(") == len(rows) + len(rain) + site_count
         cylinders = {p["id"]: p for p in rain if p["kind"] == "rain_pipe"}
         if cylinders:
             entities = {line.split("=", 1)[0]: line for line in text.splitlines() if line.startswith("#")}
@@ -901,11 +910,67 @@ async def check_run_outputs(client, headers, config, session, project, run, case
 
     check("PIPE-ROUTES", pipes_have_one_length)
 
+    def item_receipt():
+        from tests.helpers.bim_quantity_readback import check_items
+
+        receipt = check_items(files, viewer, calculations["sanitary"]["route_measurements"], run_id, _pdf)
+        if directory:
+            (directory / f"items-{case}.json").write_text(json.dumps(receipt, ensure_ascii=False), encoding="utf8")
+        return f"{len(receipt['items'])} routes and fixtures linked to issued workbook rows"
+
+    if case.startswith(("hip", "muji")):
+        check("BIM-QUANTITIES", item_receipt)
+
     def plan_matches():
         with _pdf(files["FLR-PLAN-PDF"]) as document:
-            text = " ".join(" ".join(page.get_text().split()) for page in document)
-            for room in drawn.values():
-                assert f"{room['name']} {room['area_m2']:.2f}" in text, room["name"]
+            for floor in sorted({room["floor"] for room in drawn.values()}):
+                page = document[floor - 1]
+                expected = Counter(
+                    (room["name"], f"{room['area_m2']:.2f}")
+                    for room in drawn.values() if room["floor"] == floor
+                )
+                (heading,) = page.search_for("ROOM AREA")
+                # The table underline and row rules share the same panel width.
+                # Read physical cells, not the flattened page or ceiling values.
+                rules = []
+                for path in page.get_drawings():
+                    for item in path["items"]:
+                        if item[0] != "l":
+                            continue
+                        _, start, end = item
+                        if abs(start.y - end.y) < 0.1 and start.y > heading.y1:
+                            rules.append((min(start.x, end.x), max(start.x, end.x), start.y))
+                # Locate the schedule underline immediately below its heading.
+                left, right, top = min(
+                    (rule for rule in rules if rule[0] <= heading.x0 < rule[1]
+                     and rule[1] >= heading.x1),
+                    key=lambda rule: rule[2],
+                )
+                import pymupdf
+
+                bottoms = sorted({
+                    y for x0, x1, y in rules
+                    if abs(x0 - left) < 0.1 and abs(x1 - right) < 0.1 and y > top
+                })
+                # First interval includes the header. Its area heading gives
+                # the lower edge of the header text, before the first body row.
+                area_headers = [
+                    rect for rect in page.search_for("m²")
+                    if left < rect.x0 < right and top < rect.y0 < bottoms[0]
+                ]
+                (area_header,) = area_headers
+                header_text = page.get_text("text", clip=pymupdf.Rect(left, top, right, area_header.y1 + 0.1))
+                has_ceiling = "ฝ้า" in header_text
+                name_end = left + (right - left) * (0.42 if has_ceiling else 0.70)
+                area_start = left + (right - left) * (0.78 if has_ceiling else 0.70)
+                previous = area_header.y1 + 0.1
+                printed = Counter()
+                for bottom in bottoms[:sum(expected.values())]:
+                    name = " ".join(page.get_text("text", clip=pymupdf.Rect(left, previous, name_end, bottom)).split())
+                    area = " ".join(page.get_text("text", clip=pymupdf.Rect(area_start, previous, right, bottom)).split())
+                    printed[(name, area)] += 1
+                    previous = bottom
+                assert printed == expected, (floor, printed, expected)
             names = [rooms[code]["name"] for code in pair]
             first, second = (next(r for r in drawn.values() if r["name"] == name) for name in names)
             assert first["floor"] == second["floor"]
@@ -943,6 +1008,10 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         rows = [row for row in lines if row["discipline"] == "door_window"]
         assert sum(row["quantity"] for row in rows) == len(scheduled)
         assert sorted(i for row in rows for i in row["quantity_source_ids"]) == sorted(scheduled)
+        if case.startswith(("muji", "hip")):
+            from tests.helpers.opening_quantity_readback import check_opening_chain
+
+            check_opening_chain(files, scheduled, rows, viewer, run_id, case, directory)
         return f"{len(scheduled)} doors and windows counted once"
 
     check("BOQ-DW", opening_quantities)
@@ -1740,14 +1809,38 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         from collections import Counter
 
         total = 0
+        routes = metadata["E4"].get("conduit_route_sheets", [])
+        covered = metadata["E4"].get("covered_wall_devices", [])
+        expected_notes = Counter((d["label"], f"{d['level_m']:.2f}") for d in covered
+                                 if d["label"].startswith("R-C-"))
+        scheduled = set()
         with _pdf(files["E4"]) as pdf:
+            plan_count = len(pdf) - len(routes)
+            assert plan_count > 0, case
             for sheet in pdf:
+                text = sheet.get_text()
                 words = sheet.get_text("words")
                 tags = [w for w in words if re.fullmatch(r"R[1-9]\d*", w[4])]
                 counts = Counter(w[4] for w in tags)
-                if not counts:
-                    assert "R-C-" not in sheet.get_text()
+                if sheet.number >= plan_count:
+                    # Only the declared meeting sheets repeat device IDs in furniture warnings.
+                    title = routes[sheet.number - plan_count]
+                    assert title in text and not counts, (case, sheet.number, title, counts)
+                    if title.startswith("CONDUIT MEETINGS"):
+                        notes = Counter(re.findall(r"(R-C-\d+-\d+)\s+\((-?\d+\.\d{2})\)", text))
+                        assert notes == expected_notes, (case, sheet.number, notes, expected_notes)
+                        assert text.count("R-C-") == sum(notes.values()), (case, sheet.number)
+                        assert all(label in scheduled for label, _ in notes), (case, sheet.number, notes)
+                    else:
+                        assert "R-C-" not in text, (case, sheet.number)
                     continue
+                assert "RECEPTACLE PLAN" in text, (case, sheet.number)
+                if not counts:
+                    assert "R-C-" not in text, (case, sheet.number)
+                    continue
+                labels = re.findall(r"R-C-\d+-\d+", text)
+                assert len(labels) == len(counts) == text.count("R-C-"), (case, sheet.number, labels)
+                scheduled.update(labels)
                 assert counts == {f"R{i}": 2 for i in range(1, len(counts) + 1)}, counts
                 walls = [box(*p["rect"]).buffer(.28) for p in sheet.get_drawings()
                          if p["width"] == pytest.approx(.55)
@@ -1861,8 +1954,18 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             plans = [text for text in texts if re.search(r"CONDUIT L\d", text)]
             summary, = [text for text in texts if "RISER AND CONDUIT LENGTHS" in text]
             assert len(plans) == 2 * len(ordered), (case, len(plans))
-            legs = [r for r in load_workbook(io.BytesIO(files["BOQ-ELEC"]))["แนวท่อไฟรอตรวจ"].iter_rows(values_only=True)
-                    if r[12] in ("ร่วม", "เดี่ยว")]
+            from tests.helpers.coordination_readback import check_axes
+            from tests.helpers.electrical_quantity_readback import check_circuit_documents
+
+            book = load_workbook(io.BytesIO(files["BOQ-ELEC"]))
+            route_sheet = book["แนวท่อไฟรอตรวจ"]
+            legs = [r for r in route_sheet.iter_rows(values_only=True) if r[12] in ("ร่วม", "เดี่ยว")]
+            with _pdf(files["SLD"]) as sld:
+                check_circuit_documents(electrical["circuits"], legs, prices, boq["items"], summary,
+                                        book, load_workbook(io.BytesIO(files["LOAD-SCHEDULE"])), sld)
+
+            check_axes(files["BIM-MODEL"].decode("utf8"), viewer, electrical,
+                       calculations["sanitary"]["route_measurements"]["site_works"], legs)
             labels = {d["id"]: d["label"] for d in devices}
             for circuit in electrical["circuits"]:
                 key, route = circuit["circuit_id"], circuit["branch_route"]
@@ -1874,8 +1977,8 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                 assert f"{route['conduit_m']:.2f}" in summary and f"{route['wire_m']:.2f}" in summary, (case, key)
             assert ("ER-1" in summary) is (len(ordered) > 1)
             assert any("CONDUIT MEETINGS" in text for text in texts), case
-            book = load_workbook(io.BytesIO(files["BOQ-ELEC"]))["แนวท่อไฟรอตรวจ"]
-            listed = {(r[0], r[3]): r[7] for r in book.iter_rows(values_only=True) if r[8] in ("ราบ", "ตั้ง", "ราบและตั้ง")}
+            listed = {(r[0], r[3]): r[7] for r in route_sheet.iter_rows(values_only=True)
+                      if r[8] in ("ราบ", "ตั้ง", "ราบและตั้ง")}
             leg_ids = {f"{r[0]}:{r[1]}" for r in legs}
             assert all(key[0] in leg_ids and gap <= 0 for key, gap in listed.items()), case
             hidden = [r for r in metadata["E4"]["covered_wall_devices"] if r["type"] == "switch"]
@@ -2079,6 +2182,11 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                 f"{len(civil['foundations'])} foundations")
 
     check("ROOM-LOADS", loads_belong_to_this_plan)
+    if case.startswith(("hip", "muji")):
+        from tests.helpers.column_readback import check_column_chain
+
+        check("COLUMN-CHAIN", lambda: check_column_chain(
+            files, viewer, geometry, calculations["civil"]["civil_v2"], run_id, case, directory))
 
     def foundation_pressures():
         v2 = calculations["civil"]["civil_v2"]

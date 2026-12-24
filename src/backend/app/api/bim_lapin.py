@@ -65,7 +65,10 @@ async def _build_scene_for_run(db: AsyncSession, run: DesignRun) -> tuple[dict[s
             routes = _build_sanitary_ledger(by_discipline, snapshot, {"plumbing_segments": segments}).pipe_routes
             if len(routes) != len(segments):
                 raise ValueError("Duplicate or unbound sanitary segment")
+        from app.services.electrical_route_review import conduit_axes
+
         scene = compile_bim_3d_scene(
+            electrical_routes=conduit_axes(electrical_calc),
             sanitary_calc=sanitary,
             sanitary_routes=routes,
             design_run_id=str(run.id),

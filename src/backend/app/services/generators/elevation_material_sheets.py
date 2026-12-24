@@ -130,8 +130,11 @@ def numbered_openings(floors: Sequence[DXFFloorInput]) -> dict[str, tuple[str, s
             places[key] = (str(opening.get("opening_type") or ""), floor.floor_number, (ax + bx) / 2, (ay + by) / 2)
             types[key] = opening_schedule_type(opening)
     marks = opening_marks([kind for kind in types.values() if kind is not None])
-    return {key: (number, marks[types[key]] if types[key] is not None else "-")
-            for key, number in opening_numbers(places).items()}
+    numbered = {}
+    for key, number in opening_numbers(places).items():
+        kind = types[key]
+        numbered[key] = (number, marks[kind] if kind is not None else "-")
+    return numbered
 
 
 def _toward(facade: ElevationFacade) -> float:
@@ -297,7 +300,7 @@ def _pipe_segments(plane: Mapping[str, Any]) -> list[tuple[str, tuple[Any, Any],
     bore = {row["id"]: float(row["diameter_mm"]) / 2 for row in layout["outlets"]}
     following = {row["id"]: row.get("next_run_id") for row in network["runs"]}
     points = {row["id"]: row["points_mm"] for row in network["run_paths"]}
-    segments = []
+    segments: list[tuple[str, tuple[Any, Any], float]] = []
     for link in network["outlet_links"]:
         name, run = str(link["outlet_id"]).replace("DP-", "RW-", 1), link["run_id"]
         while run:

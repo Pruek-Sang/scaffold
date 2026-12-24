@@ -206,4 +206,4 @@ def ponding_minutes(depth_mm: float, deck: Row) -> float:
     """Time for the stated rain to fill the deck to a depth when no water leaves."""
     if deck["flow_lpm"] <= 0:
         return math.inf
-    return round(depth_mm * deck["clear_m2"] / deck["flow_lpm"], 1)
+    return round(depth_mm * float(deck["clear_m2"]) / float(deck["flow_lpm"]), 1)

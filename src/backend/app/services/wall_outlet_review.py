@@ -100,7 +100,8 @@ def _faces(device: Mapping[str, Any], piece: Mapping[str, Any]) -> bool:
     normal = device.get("inward_normal_xy")
     if not normal:
         return True
-    x, y, (nx, ny) = float(device["x_m"]), float(device["y_m"]), normal
+    x, y = float(device["x_m"]), float(device["y_m"])
+    nx, ny = map(float, normal)
     half = 0.06
     xs = [x - abs(ny) * half, x + abs(ny) * half, x + nx * REACH_M - abs(ny) * half, x + nx * REACH_M + abs(ny) * half]
     ys = [y - abs(nx) * half, y + abs(nx) * half, y + ny * REACH_M - abs(nx) * half, y + ny * REACH_M + abs(nx) * half]

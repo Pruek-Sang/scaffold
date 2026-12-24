@@ -37,6 +37,7 @@ import {
   filterSectionHits,
   type Scene,
   type WallMode,
+  type XYZ,
 } from "./scene";
 import "./viewer.css";
 
@@ -243,7 +244,7 @@ function Orbit({
   const pickModel = useCallback(
     (ev: ThreeEvent<MouseEvent>) => {
       if (ev.delta > 4) return;
-      const hit = ev.intersections.find(
+      const hits = ev.intersections.filter(
         (h) =>
           h.object.visible &&
           h.object instanceof THREE.Mesh &&
@@ -251,6 +252,12 @@ function Orbit({
             .length > 0,
       );
       ev.stopPropagation();
+      const hit =
+        hits.find(
+          (h) =>
+            h.object.userData.layer === "site" ||
+            h.object.userData.layer === "conduits",
+        ) ?? hits[0];
       pick(hit ? resolvePickedElement(hit) : null);
     },
     [pick],
@@ -265,6 +272,82 @@ const hotNames: Record<string, string> = {
   multipoint: "เครื่องแยกห้อง",
   central: "ถังรวม",
 };
+
+type ViewerRoute =
+  | NonNullable<Scene["layers"]["conduits"]>[number]
+  | NonNullable<Scene["layers"]["site_routes"]>[number];
+
+function RouteBreakdown({ s, route }: { s: Scene; route: ViewerRoute }) {
+  const floor = s.storeys.find((f) => f.id === route.floor_id);
+  let horizontal = 0;
+  let vertical = 0;
+  for (let i = 1; i < route.points.length; i++) {
+    const [x, y, z] = route.points[i]!;
+    const prev = route.points[i - 1]!;
+    horizontal += Math.hypot(x - prev[0], y - prev[1]);
+    vertical += Math.abs(z - prev[2]);
+  }
+  const split = (
+    <div>
+      ชั้นอ้างอิง {floor?.floor_number} · แนวฉายราบ {horizontal.toFixed(3)} ม.
+      {" · "}ขึ้นลงรวม {vertical.toFixed(3)} ม.
+    </div>
+  );
+  if ("circuit_id" in route) {
+    const legs = (s.layers.conduits ?? []).filter(
+      (leg) => leg.circuit_id === route.circuit_id,
+    );
+    const total = legs.reduce((sum, leg) => sum + leg.length_m, 0);
+    const peak = Math.max(...legs.map((leg) => leg.conductors));
+    return (
+      <div className="bim-route-review">
+        <strong>
+          {route.circuit_id} · ท่อรวม {total.toFixed(3)} ม. ({legs.length} ช่วง)
+        </strong>
+        {split}
+        <div>
+          ตัวนำสูงสุดในช่วงนี้ {route.conductors} เส้น
+          {route.shared === true && " · ช่วงร่วม"}
+        </div>
+        <div>
+          สูงสุดในวงจร {peak} เส้น ·{" "}
+          {legs
+            .filter((leg) => leg.conductors === peak)
+            .map((leg) => leg.id)
+            .join(", ")}
+        </div>
+        <small>ความยาวตามแกนท่อก่อนเผื่อ แยกจากยอดสายไฟใน BOQ</small>
+      </div>
+    );
+  }
+  function anchorOffset(id: string, point: XYZ, outlet: boolean) {
+    const node = s.layers.site_nodes?.find((n) => n.id === id);
+    if (!node) return null;
+    const level = outlet ? (node.level_out_m ?? node.level_m) : node.level_m;
+    const xy = Math.hypot(point[0] - node.x_m, point[1] - node.y_m);
+    const dz = point[2] - level;
+    return (
+      <div>
+        {id} · ห่างในผัง {(xy * 1000).toFixed(1)} มม. · ΔZ{" "}
+        {(dz * 1000).toFixed(1)} มม.
+        {outlet && node.level_out_m != null && " (เทียบระดับออก)"}
+        {node.segment_id && " · " + node.segment_id}
+      </div>
+    );
+  }
+  return (
+    <div className="bim-route-review">
+      <strong>ปลายท่อเทียบจุดอ้างอิง</strong>
+      {split}
+      {anchorOffset(route.from, route.points[0]!, true)}
+      {anchorOffset(route.to, route.points.at(-1)!, false)}
+      <small>
+        ΔZ = ระดับปลายท่อ − ระดับอ้างอิง
+        ระยะจากจุดกลางถังยังใช้ยืนยันการต่อท่อไม่ได้
+      </small>
+    </div>
+  );
+}
 
 function Plan({ s, id }: { s: Scene; id: string }) {
   const paths = s.layers.xy.filter((r) => r.floor_id === id);
@@ -398,7 +481,7 @@ export default function Viewer({
   );
   // Views frame the presentation house and the coordination model together, so
   // switching between them never moves the visitor.
-  const frame = useMemo(
+  const houseFrame = useMemo(
     () => (catalog ? bounds.clone().union(catalog.box) : bounds),
     [bounds, catalog],
   );
@@ -435,11 +518,39 @@ export default function Viewer({
     power: false,
     lighting: false,
     sanitary: false,
+    site: false,
+    conduits: false,
     foundation: false,
     neutral: false,
     look: true,
   });
   const [selected, pick] = useState<PickedElement | null>(null);
+  const frame = useMemo(() => {
+    if (!layers.site) return houseFrame;
+    const box = houseFrame.clone();
+    for (const r of s.layers.site_routes ?? [])
+      for (const p of r.points) box.expandByPoint(new THREE.Vector3(...p));
+    for (const node of s.layers.site_nodes ?? [])
+      box.expandByPoint(new THREE.Vector3(node.x_m, node.y_m, node.level_m));
+    return box;
+  }, [houseFrame, layers.site, s]);
+  const routeList = useMemo(
+    () => [
+      ...(layers.conduits ? (s.layers.conduits ?? []) : []),
+      ...(layers.site ? (s.layers.site_routes ?? []) : []),
+    ],
+    [s, layers.conduits, layers.site],
+  );
+  const selectedRoute = routeList.find(
+    (r) =>
+      r.id === selected?.id &&
+      (selected.category === "conduits" || selected.category === "site"),
+  );
+  const selectedNode =
+    selected?.category === "site"
+      ? s.layers.site_nodes?.find((n) => n.id === selected.id)
+      : undefined;
+  const focusRoute = selectedRoute?.id ?? selectedNode?.id;
   const selectedFloor = s.storeys.find((f) => f.id === selected?.floor_id);
   const selectedFixture = describeFixture(s, selected?.id);
   const [hot, setHot] = useState("");
@@ -465,8 +576,16 @@ export default function Viewer({
     (d) => d.z_m == null,
   ).length;
   const opts = useMemo(
-    () => ({ ...layers, wall, section, cut, level: floor.elevation_m, hot }),
-    [layers, wall, section, cut, floor, hot],
+    () => ({
+      ...layers,
+      wall,
+      section,
+      cut,
+      level: floor.elevation_m,
+      hot,
+      focusRoute,
+    }),
+    [layers, wall, section, cut, floor, hot, focusRoute],
   );
   // Any technical layer, cut or ghosting returns to the coordination model.
   const presented =
@@ -478,6 +597,8 @@ export default function Viewer({
     !layers.power &&
     !layers.lighting &&
     !layers.sanitary &&
+    !layers.conduits &&
+    !layers.site &&
     !layers.foundation;
   const light = presented && daylight ? daylight : sun;
   const content = (
@@ -613,15 +734,35 @@ export default function Viewer({
             )}
           </RenderGuard>
           <div className="bim-note" hidden={frameState !== "ready"}>
-            {selected
+            {selectedRoute
               ? [
-                  selectedFixture ?? selected.category,
-                  selectedFloor && "ชั้น " + selectedFloor.floor_number,
-                  !selectedFixture && selected.id,
-                ]
-                  .filter(Boolean)
-                  .join(" · ")
-              : "ลากเพื่อหมุน · เลื่อนเพื่อซูม · คลิกเพื่อดูชิ้นส่วน"}
+                  selectedRoute.id,
+                  selectedRoute.from + " → " + selectedRoute.to,
+                  "ขนาดระบุ " + selectedRoute.dn_mm + " มม.",
+                  selectedRoute.length_m.toFixed(3) + " ม.",
+                  "conductors" in selectedRoute
+                    ? "สูงสุดในช่วง " + selectedRoute.conductors + " ตัวนำ"
+                    : "รอตรวจ",
+                ].join(" · ")
+              : selectedNode
+                ? [
+                    selectedNode.id,
+                    selectedNode.name,
+                    "XYZ " +
+                      [selectedNode.x_m, selectedNode.y_m, selectedNode.level_m]
+                        .map((v) => v.toFixed(3))
+                        .join(", ") +
+                      " ม.",
+                  ].join(" · ")
+                : selected
+                  ? [
+                      selectedFixture ?? selected.category,
+                      selectedFloor && "ชั้น " + selectedFloor.floor_number,
+                      !selectedFixture && selected.id,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")
+                  : "ลากเพื่อหมุน · เลื่อนเพื่อซูม · คลิกเพื่อดูชิ้นส่วน"}
           </div>
           {layers.sanitary && <Plan s={s} id={floor.id} />}
         </div>
@@ -747,6 +888,83 @@ export default function Viewer({
               }
             </label>
           ))}
+          {(["conduits", "site"] as const).map((key) => {
+            const count = (
+              key === "site" ? s.layers.site_routes : s.layers.conduits
+            )?.length;
+            if (!count) return null;
+            return (
+              <label key={key}>
+                <input
+                  type="checkbox"
+                  data-layer={key}
+                  checked={layers[key]}
+                  onChange={() => {
+                    pick(null);
+                    set({ ...layers, [key]: !layers[key] });
+                  }}
+                />
+                <i
+                  style={{
+                    background:
+                      key === "site"
+                        ? "linear-gradient(90deg,#1179cd 50%,#00866b 50%)"
+                        : "linear-gradient(90deg,#c33273 50%,#bd7814 50%)",
+                  }}
+                />
+                {key === "site" ? "ท่อนอกบ้าน" : "ท่อร้อยสายไฟ"} · {count} ช่วง
+              </label>
+            );
+          })}
+          {routeList.length > 0 && (
+            <div className="bim-route-details">
+              <select
+                aria-label="เลือกช่วงท่อ"
+                value={selectedRoute?.id ?? ""}
+                onChange={(e) => {
+                  const r = routeList.find((row) => row.id === e.target.value);
+                  pick(
+                    r
+                      ? {
+                          id: r.id,
+                          category: "circuit_id" in r ? "conduits" : "site",
+                          floor_id: r.floor_id,
+                        }
+                      : null,
+                  );
+                }}
+              >
+                <option value="">ดูทุกช่วงท่อที่เปิด</option>
+                {routeList.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.id} · {r.from} → {r.to}
+                  </option>
+                ))}
+              </select>
+              {layers.site && (
+                <div>
+                  น้ำเงิน · น้ำดี / เขียว · น้ำทิ้ง{" "}
+                  {s.layers.site_status === "PARTIAL" && " (ข้อมูลบางส่วน)"}
+                </div>
+              )}
+              {layers.conduits && <div>ชมพู · ไฟกำลัง / ส้ม · แสงสว่าง</div>}
+              {selectedRoute && (
+                <div data-testid="route-ends">
+                  XYZ (ม.) ·{" "}
+                  {selectedRoute.points[0]!.map((v) => v.toFixed(3)).join(", ")}{" "}
+                  →{" "}
+                  {selectedRoute.points
+                    .at(-1)!
+                    .map((v) => v.toFixed(3))
+                    .join(", ")}
+                </div>
+              )}
+              {selectedRoute && <RouteBreakdown s={s} route={selectedRoute} />}
+              <div>
+                แนวร่างและจุดอ้างอิง ขนาดระบุใช้แสดงผล ยังไม่ยืนยันระยะหลบ
+              </div>
+            </div>
+          )}
           {layers.sanitary && s.layers.hot_water && (
             <label>
               ท่อน้ำร้อนร่าง

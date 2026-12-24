@@ -73,6 +73,7 @@ from app.services.generators.sanitary_route_model import (
     SanitaryRouteModel,
     SanitaryRoom,
     build_sanitary_route_model,
+    with_riser_labels,
 )
 from app.services.sanitary_site_works import drafted_site_works
 
@@ -97,6 +98,7 @@ class PipeLayoutGenerator(BaseGenerator):
         route_model = build_sanitary_route_model(input_data)
         model_payload = route_model.to_payload()
         artifact_trace = build_sanitary_artifact_trace(route_model)
+        route_model = with_riser_labels(route_model)
         register = ((input_data.calc_results or {}).get("sanitary") or {}).get("route_measurements") or {}
         site_works = drafted_site_works(register)
         entry = next((n for n in (site_works or {}).get("nodes", []) if n["kind"] == "house_entry"), None)
@@ -331,7 +333,7 @@ class PipeLayoutGenerator(BaseGenerator):
         title = "ตารางแนวท่อ (Route Schedule)"
         # Show both ends on both plans. Only the lower schedule contributes the riser to BOQ-SAN.
         riser_title = "ท่อดิ่ง (Risers) · นับความยาวที่ชั้นล่างครั้งเดียว"
-        riser_ratios = (79.5, 26, 57, 60, 51.5)
+        riser_ratios = (85.5, 26, 55, 56, 51.5)
         riser_rows = [
             (seg.display_id, seg.diameter_mm,
              f"{min(z for z in seg.elevations_m if z is not None):.3f}",

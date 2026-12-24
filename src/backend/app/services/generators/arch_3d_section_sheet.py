@@ -105,7 +105,7 @@ def _legend(
             c.drawString(x + swatch + 2.5 * mm, cursor - size - index * leading, line)
         cursor -= max(swatch + 1.5 * mm, len(lines) * leading + 1.2 * mm)
     c.restoreState()
-    return cursor - 2 * mm
+    return float(cursor - 2 * mm)
 
 
 def draw_section_cut_sheets(

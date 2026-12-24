@@ -161,7 +161,7 @@ def _area(value: float | None) -> str:
 
 
 def _room_rows(floor: Row) -> list[tuple[str, ...]]:
-    rows = []
+    rows: list[tuple[str, ...]] = []
     for zone in floor["zones"]:
         height = "-" if zone["height_mm"] is None else f"{zone['height_mm'] / 1000:.2f}"
         if zone["drops"]:

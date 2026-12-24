@@ -102,6 +102,8 @@ def conduit_axes(electrical: dict[str, Any] | None) -> list[dict[str, Any]]:
     """Axis of every leg in metres for the coordination views."""
     return [{"id": f"{leg['circuit_id']}:{leg['number']}", "circuit_id": leg["circuit_id"],
              "layer": "lighting" if circuit["type"] == "lighting" else "power", "from": leg["from"], "to": leg["to"],
+             "dn_mm": circuit["conduit_size_mm"], "length_m": leg["length_m"],
+             "conductors": leg["conductors"], "shared": leg["shared"],
              "points": [[v / SCALE for v in p] for p in leg["path"]]}
             for circuit in routed_circuits(electrical) for leg in route_legs(circuit, electrical or {})]
 

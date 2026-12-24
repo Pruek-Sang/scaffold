@@ -169,6 +169,32 @@
   width: 100%;
   height: min(23vh, 190px);
 }
+.bim-route-details {
+  grid-column: 1 / -1;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  color: #304d60;
+  margin-bottom: 8px;
+}
+.bim-route-review {
+  margin: 6px 0;
+  padding: 6px 0 6px 10px;
+  border-left: 3px solid #00866b;
+}
+.bim-route-review small {
+  display: block;
+  margin-top: 4px;
+  font-size: inherit;
+  color: #526676;
+}
+.bim-route-details select {
+  min-width: 0;
+  text-overflow: ellipsis;
+  margin-bottom: 6px;
+}
 .bim-warning {
   background: #fff5dc;
   border-radius: 8px;

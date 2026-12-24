@@ -298,6 +298,18 @@ async def a12(snapshot: dict[str, Any]) -> Any:
 @pytest.mark.asyncio
 async def test_a12_adds_one_sheet_with_both_cuts_and_their_members() -> None:
     snapshot = _sample_snapshot()
+    geometry = snapshot["architecture_geometry"]
+    # The sample has only one upper-storey wall, so its wall bounding box
+    # has zero depth. Use the existing upper room boundary as the slab source.
+    upper = next(floor for floor in geometry["floors"] if floor["floor_number"] == 2)
+    boundary = sorted(
+        (point for point in geometry["boundaries"] if point["floor_id"] == upper["id"]),
+        key=lambda point: point["vertex_order"],
+    )
+    upper["floor_plate_source"] = {"regions": [{
+        "exterior_m": [[point["x_m"], point["y_m"]] for point in boundary],
+        "holes_m": [],
+    }]}
     earlier = await a12(copy.deepcopy(snapshot))
     assert earlier.metadata["section_views"] == [] and "A-12/6" not in earlier.metadata["sheet_ids"]
     ancillary = snapshot["architecture_geometry"]["ancillary_geometry"]

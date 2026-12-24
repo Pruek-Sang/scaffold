@@ -217,7 +217,7 @@ def floor_framing(geometry: Row, bundle: Row) -> list[Row]:
     for floor in _floors(geometry):
         number = floor["number"]
         beams = [b for b in ancillary["beams_v2"] if int(b["floor_number"]) == number]
-        beam_rows = []
+        beam_rows: list[Row] = []
         for beam in beams:
             volume, mass = quantity(str(beam["beam_code"]))
             beam_rows.append({

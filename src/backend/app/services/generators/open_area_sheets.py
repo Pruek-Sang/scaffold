@@ -310,7 +310,8 @@ def _utility_plan(view: DetailView, room: Row) -> None:
     c.restoreState()
     for counter in room["counters"]:
         view.pen(INK_PRIMARY, 0.6)
-        view.box(*counter["box_mm"], PALE)
+        cx0, cy0, cx1, cy1 = counter["box_mm"]
+        view.box(cx0, cy0, cx1, cy1, PALE)
     for pipe in room["pipes"]:
         view.pen(WATER if pipe["system"] == "supply" else DRAIN, 1.1, (5, 2))
         view.line(*[(p[0], p[1]) for p in pipe["line_mm"]])

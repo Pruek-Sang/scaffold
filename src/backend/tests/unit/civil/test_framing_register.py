@@ -22,7 +22,7 @@ from app.services.calculators.civil_v2.slab_bays import design_slabs_for_bays
 from app.services.generators.foundation_plan_generator import FoundationPlanGenerator
 from app.services.generators.schedule_generator import ScheduleGenerator
 from app.services.generators.structural_calc_generator import StructuralCalcGenerator
-from tests.unit.civil.test_civil_v2_documents_readback import _make_v2_input
+from tests.unit.civil.test_civil_v2_documents_readback import _combined_footing_input, _make_v2_input
 
 
 def _house() -> tuple[Any, dict[str, Any], dict[str, Any]]:
@@ -243,7 +243,8 @@ def test_two_rooms_in_one_bay_get_the_same_bay_steel() -> None:
 
 @pytest.mark.asyncio
 async def test_calculation_report_lists_beam_and_slab_checks() -> None:
-    source, _, bundle = _house()
+    source, geometry, bundle = _house()
+    source = _combined_footing_input({"updated_geometry": geometry, "civil_v2": bundle})
     result = await StructuralCalcGenerator().generate(source)
     with pymupdf.open(stream=result.content, filetype="pdf") as document:
         text = " ".join(" ".join(page.get_text().split()) for page in document)

@@ -463,6 +463,7 @@ class Arch3DSheetsGenerator(BaseGenerator):
                          "ภาพขวาซ่อนงานเหนือพื้น เพื่อให้เห็นตำแหน่งฐานราก",
                          "ตรวจรายงานดิน ระดับ และแบบโครงสร้างที่อนุมัติก่อนก่อสร้าง"]
             elif number == 4:
+                site = layers.get("site_routes", [])
                 view_box((x, y, left, h), f"02   SANITARY   /   XYZ {counts['pipes_xyz']}   •   MISSING Z {counts['missing_z']}",
                          render("sanitary"))
                 step = (h+gap)/len(storeys)
@@ -472,6 +473,8 @@ class Arch3DSheetsGenerator(BaseGenerator):
                         count = sum(p["floor_id"] == st["id"] for p in layers[key])
                         if count:
                             labels.append(f"{label} {count}")
+                    if site and ix == 0:
+                        labels.append(f"SITE {len(site)}")
                     view_box((x2, y+h-step*(ix+1)+gap, right, step-gap),
                              f"ชั้น {st['floor_number']}   /   " + "   •   ".join(labels or ["ตำแหน่งสุขภัณฑ์"]),
                              render_sanitary_plan(scene, st["id"], 960, 880))
@@ -482,6 +485,9 @@ class Arch3DSheetsGenerator(BaseGenerator):
                          "ภาพขวาเป็นผัง XY วงกลมคือสุขภัณฑ์ ฟ้าคือน้ำดี เขียวคือน้ำทิ้ง น้ำตาลคือท่ออากาศ",
                          ("เส้นประยังขาดระดับ ใช้ตรวจชนหรือความลาดไม่ได้" if counts["pipes_xy"]
                           else "เส้นทึบฉายจากแนว XYZ ระยะตามผังไม่รวมความสูง")]
+                if site:
+                    scope = "ท่อนอกบ้านบางส่วน" if layers["site_status"] == "PARTIAL" else "ท่อนอกบ้านเบื้องต้น"
+                    notes[0] = f"{scope} ดูจุดต่อและระดับใน PIPE-LAYOUT ไม่รวมในราคาซื้อ"
             else:
                 view_box((x, y, left, h), "05   ไฟฟ้ารวม  /  COMBINED", render("combined"))
                 half = (h-gap)/2

@@ -1389,6 +1389,24 @@ def _verify_structural_footings(
         )
 
 
+_PLAN_SYMBOL_MARKERS = frozenset({"OPENING", "STRUCTURAL_COLUMN_SOURCE"})
+
+
+def _plan_symbol_parts(entity: Any) -> tuple[Any, ...]:
+    """Read opening or column ink in WCS without exploding or modifying shared block definitions."""
+    if entity.dxftype() != "INSERT" or _PLAN_SYMBOL_MARKERS.isdisjoint(_xdata_markers(entity)):
+        return (entity,)
+    if entity.block() is None:
+        return ()
+    tags = list(entity.get_xdata(APPID_SCAFFOLD))
+    parts = tuple(entity.virtual_entities())
+    for part in parts:
+        if part.dxf.layer == "0":
+            part.dxf.layer = entity.dxf.layer
+        part.set_xdata(APPID_SCAFFOLD, tags)
+    return parts
+
+
 def _verify_civil_v2_column_and_beam_outlines(
     *, document: Any, file_name: str, source: Mapping[str, Any],
     tolerance_mm: float, checks: list[dict[str, Any]], errors: list[str],
@@ -1412,18 +1430,24 @@ def _verify_civil_v2_column_and_beam_outlines(
             error = None
             valid = False
             if len(entities) == 1:
-                entity = entities[0]
+                ref = entities[0]
+                parts = _plan_symbol_parts(ref) if collection == "columns" else (ref,)
+                entity = parts[0] if len(parts) == 1 else None
                 floor = row.get("floor_number", source["ground_floor"])
                 is_upper = floor != source["ground_floor"]
                 expected_layer = f"{layer}-F{floor}" if is_upper else layer
                 expected_sheet = f"S-{100 + floor:03d}" if is_upper else "S-101"
-                tags = _xdata_mapping(entity)
-                valid = (entity.dxftype() == "LWPOLYLINE" and entity.dxf.layer == expected_layer
+                tags = _xdata_mapping(ref)
+                valid = (entity is not None and entity.dxftype() == "LWPOLYLINE"
                          and entity.closed and not entity.has_arc
+                         and ref.dxf.layer == entity.dxf.layer == expected_layer
                          and tags.get("cad_sheet_id") == expected_sheet
                          and (not is_upper or tags.get("floor_number") == str(floor)))
-                if valid:
-                    xy = [(float(x), float(y)) for x, y in entity.get_points("xy")]
+                if valid and ref.dxftype() == "INSERT":
+                    valid = (ref.mcount == 1 and not _annotation_ink_hidden(document, ref)
+                             and not _annotation_ink_hidden(document, entity))
+                if valid and entity is not None:
+                    xy = [(float(p.x), float(p.y)) for p in entity.vertices_in_wcs()]
                     if collection == "columns":
                         cx, cy = float(row["x_mm"]), float(row["y_mm"])
                         width, depth = float(row["section_width_mm"]), float(row["section_depth_mm"])
@@ -2023,7 +2047,7 @@ def _verify_connected_wet_openings(
             if room_id is not None and room_id not in {opening.get("room_id"), opening.get("connects_to_room_id")}:
                 continue
             identifier = str(opening.get("id") or "")
-            entities = groups.get((sheet_id, identifier), [])
+            references = groups.get((sheet_id, identifier), [])
             issues: list[str] = []
             try:
                 wall = walls[str(opening.get("host_wall_segment_id"))]
@@ -2046,6 +2070,7 @@ def _verify_connected_wet_openings(
                         outside.append(identifier)
                         continue
                 focused.append(identifier)
+                entities = [part for ref in references for part in _plan_symbol_parts(ref)]
                 side = str(opening.get("swing_side") or "").lower()
                 direction = str(opening.get("swing_direction") or "").lower()
                 direction = {"in": "inward", "out": "outward"}.get(direction, direction)
@@ -2086,7 +2111,9 @@ def _verify_connected_wet_openings(
                             or not (near(arc.start_point, a) and near(arc.end_point, b)
                                     or near(arc.start_point, b) and near(arc.end_point, a))):
                         issues.append("source swing centre/radius/endpoints/sweep differs")
-                for entity in entities:
+                # A visible child cannot override a hidden or frozen parent reference.
+                inserts = [ref for ref in references if ref.dxftype() == "INSERT"]
+                for entity in (*inserts, *entities):
                     failure = _sanitary_part_plot_failure(document, entity, sheet_id)
                     if failure:
                         issues.append(f"{entity.dxftype()} not plotted: {failure}")
@@ -2104,20 +2131,71 @@ def _verify_connected_wet_openings(
                       "zone_applicability": "actual source threshold midpoint, not renderer availability"})
 
 
+def _sanitary_parts(document: Any, failures: list[str] | None = None) -> list[Any]:
+    """Read world contours for existing plan, crop and leader checks without exploding the file."""
+    from app.services.generators.sanitary_fixture_presentation import FIXTURE_ATTRS
+
+    result: list[Any] = []
+    for ref in document.modelspace():
+        if ref.dxftype() in {"TEXT", "MTEXT"} or "SANITARY_FIXTURE" not in _xdata_markers(ref):
+            continue
+        if ref.dxftype() != "INSERT":
+            result.append(ref)
+            continue
+        data = _xdata_mapping(ref)
+        sheet = data.get("cad_sheet_id", "")
+        label = f"{sheet}/{data.get('fixture_id', '?')}"
+        block = ref.block()
+        if block is None:
+            if failures is not None:
+                failures.append(f"{label}: missing fixture definition")
+            continue
+        if failures is not None:
+            defs = list(block.attdefs())
+            attrs = {a.dxf.tag: a.dxf.text for a in ref.attribs}
+            expected = {tag: data.get(field, "") for tag, field in FIXTURE_ATTRS.items()}
+            if (len(defs) != len(expected) or {d.dxf.tag for d in defs} != set(expected)
+                    or any(d.is_const for d in defs) or len(ref.attribs) != len(expected)
+                    or attrs != expected):
+                failures.append(f"{label}: fixture attributes differ from source")
+            if (ref.mcount != 1 or tuple(ref.dxf.extrusion) != (0, 0, 1)
+                    or any(not math.isclose(float(ref.dxf.get(axis, 1)), 1.0)
+                           for axis in ("xscale", "yscale", "zscale"))):
+                failures.append(f"{label}: unexpected fixture transform")
+            issue = _sanitary_part_plot_failure(document, ref, sheet)
+            if issue:
+                failures.append(f"{label}: {issue}")
+        tags = list(ref.get_xdata(APPID_SCAFFOLD))
+        parts = list(ref.virtual_entities())
+        if failures is not None and (not parts or len(parts) != len(block) - len(list(block.attdefs()))):
+            failures.append(f"{label}: incomplete fixture definition")
+        for part in parts:
+            local = _xdata_mapping(part)
+            if failures is not None:
+                if "fixture_id" in local or "source_id" in local:
+                    failures.append(f"{label}: shared symbol contains instance IDs")
+                if part.dxftype() == "CIRCLE" and part.dxf.center.distance(ref.dxf.insert) > 0.01:
+                    failures.append(f"{label}: displaced fixture insertion point")
+            if part.dxf.layer == "0":
+                part.dxf.layer = ref.dxf.layer
+            role = [(1000, "contour_role=" + local["contour_role"])] if "contour_role" in local else []
+            part.set_xdata(APPID_SCAFFOLD, [*tags, *role])
+            result.append(part)
+    return result
+
+
 def _verify_sanitary_contours(*, document: Any, file_name: str, fixtures: list[Mapping[str, Any]],
                               building_rotation_deg: float, checks: list[dict[str, Any]],
                               errors: list[str]) -> None:
     """Inspect native contours independently of recipe names/declared roles."""
     source = {str(row.get("fixture_id")): row for row in fixtures}
     groups: dict[tuple[str, str], list[Any]] = {}
-    for entity in document.modelspace():
+    failed: list[str] = []
+    for entity in _sanitary_parts(document, failed):
         data = _xdata_mapping(entity)
-        if "SANITARY_FIXTURE" not in _xdata_markers(entity) or entity.dxftype() in {"TEXT", "MTEXT"}:
-            continue
         fixture_id, sheet_id = data.get("fixture_id"), data.get("cad_sheet_id")
         if fixture_id and sheet_id:
             groups.setdefault((sheet_id, fixture_id), []).append(entity)
-    failed: list[str] = []
     for (sheet_id, fixture_id), entities in groups.items():
         def verify_plotted(entity: Any, part: str, sheet: str = sheet_id,
                            identifier: str = fixture_id) -> None:
@@ -2383,8 +2461,9 @@ def _verify_fixture_coordinates(
                 )
             )
     actual: dict[tuple[str, str], list[tuple[float, float]]] = {}
-    for entity in document.modelspace().query("CIRCLE"):
-        if "SANITARY_FIXTURE" not in _xdata_markers(entity):
+    parts = _sanitary_parts(document)
+    for entity in parts:
+        if entity.dxftype() != "CIRCLE":
             continue
         data = _xdata_mapping(entity)
         fixture_id = data.get("fixture_id")
@@ -2419,9 +2498,7 @@ def _verify_fixture_coordinates(
 
     sheet_by_id = {str(sheet["sheet_id"]): sheet for sheet in plan_sheets}
     groups: dict[tuple[str, str], list[Any]] = {}
-    for entity in document.modelspace():
-        if "SANITARY_FIXTURE" not in _xdata_markers(entity) or entity.dxftype() in {"TEXT", "MTEXT"}:
-            continue
+    for entity in parts:
         data = _xdata_mapping(entity)
         key = data.get("cad_sheet_id", ""), data.get("fixture_id", "")
         if key[0] in sheet_by_id and key[1] in source_by_id:
@@ -2699,10 +2776,10 @@ def _plan_source_geometry(
         from app.services.generators.cad_rendered_drafting_gate import _plotted_model_entities
 
         entities = tuple(_plotted_model_entities(document, plotted_viewport, entities))
-    for entity in entities:
+    sheet_parts = (part for ref in entities if _xdata_mapping(ref).get("cad_sheet_id") == sheet_id
+                   for part in _plan_symbol_parts(ref))
+    for entity in sheet_parts:
         data = _xdata_mapping(entity)
-        if data.get("cad_sheet_id") != sheet_id:
-            continue
         identity = next(
             (
                 (key, data[key])
@@ -3903,9 +3980,9 @@ def _verify_section_foundations(
                 issues.append(f"note {text!r} is {'missing or repeated' if needed else 'not true for this section'}")
         wanted_status = "cut" if cuts else "projected"
         for entity, code in zip(actual, codes, strict=True):
-            row = rows.get(code)
-            if row is None or len(grounds) != 1 or grounds[0].dxftype() != "LINE":
+            if code not in rows or len(grounds) != 1 or grounds[0].dxftype() != "LINE":
                 continue
+            row = rows[code]
             tags = _xdata_mapping(entity)
             if tags.get("projection_status") != wanted_status:
                 issues.append(f"{code}: wrong cut or projected status")
@@ -4016,7 +4093,7 @@ def _verify_section_dimensions(
     """
     civil_v2 = composition.get("structural_v2")
     grids = _rows(civil_v2.get("grids")) if isinstance(civil_v2, Mapping) else []
-    if not grids:
+    if not isinstance(civil_v2, Mapping) or not grids:
         return  # Earlier runs have no Civil V2 grid and keep their undimensioned sections.
     floors = _rows(composition.get("floors"))
     top_floor = max(floors, key=lambda floor: int(floor["floor_number"]))
@@ -5204,15 +5281,30 @@ def _verify_plan_coordinate_parity(
                 max(b[3] for b in room_bounds) + WET_ROOM_CONTEXT_MARGIN_MM,
             )
             source_relevance = final_crop if final_crop_valid and final_crop is not None else crop
+
+            def in_frame(box: Sequence[float], frame: Sequence[float] = source_relevance) -> bool:
+                return not (box[2] < frame[0] or box[0] > frame[2] or box[3] < frame[1] or box[1] > frame[3])
+
+            # The viewport clips ink, but a retained opening INSERT still owns its
+            # complete definition. Derive required siblings from the parent only.
+            retained_parts = set()
+            for ref in sanitary.modelspace().query("INSERT"):
+                data = _xdata_mapping(ref)
+                if (data.get("cad_sheet_id") != parent_sheet or data.get("room_id") != room_id
+                        or "OPENING" not in _xdata_markers(ref)):
+                    continue
+                parts = [(part.dxftype(), data.get("source_layer"),
+                          (box.extmin.x, box.extmin.y, box.extmax.x, box.extmax.y))
+                         for part in _plan_symbol_parts(ref) if (box := bbox.extents([part], fast=True)).has_data]
+                if any(in_frame(item[2]) for item in parts):
+                    retained_parts.update(parts)
             source_room = {
                 key: relevant
                 for key, values in source_room.items()
                 if (relevant := [
                     bounds for bounds in values
-                    if key[1] not in {"A-WALL", "A-WALL-HATCH", "A-DOOR", "A-WIND"} or not (
-                        bounds[2] < source_relevance[0] or bounds[0] > source_relevance[2]
-                        or bounds[3] < source_relevance[1] or bounds[1] > source_relevance[3]
-                    )
+                    if key[1] not in {"A-WALL", "A-WALL-HATCH", "A-DOOR", "A-WIND"}
+                    or in_frame(bounds) or (key[0], key[1], bounds) in retained_parts
                 ])
             }
         # A detail is a subset of the verified plan, not a separately authored
@@ -5329,9 +5421,11 @@ def _verify_sanitary_leader_targets(*, document: Any, file_name: str,
                                     checks: list[dict[str, Any]], errors: list[str]) -> None:
     """Compare actual paper vertices with independently projected native anchors."""
     anchors: dict[tuple[str, str], Any] = {}
-    for circle in document.modelspace().query("CIRCLE"):
+    for circle in _sanitary_parts(document):
+        if circle.dxftype() != "CIRCLE":
+            continue
         data = _xdata_mapping(circle)
-        if "SANITARY_FIXTURE" in _xdata_markers(circle) and data.get("fixture_id"):
+        if data.get("fixture_id"):
             anchors[(data.get("cad_sheet_id", ""), data["fixture_id"])] = circle.dxf.center
     inspected, failures = 0, []
     for layout in document.layouts:
@@ -6053,13 +6147,14 @@ def _verify_rcp_room_annotations(
         expected_labels = {(room_id, field) for room_id in source_rooms for field in ("name", secondary_field)}
         from app.services.generators.cad_rendered_drafting_gate import _plotted_model_entities
 
-        protected_bounds = [bbox.extents((e,)) for e in _plotted_model_entities(
+        protected_bounds = [bbox.extents((part,)) for e in _plotted_model_entities(
                                 document, viewport, tuple(document.modelspace()))
                             if plan_rooms and _xdata_mapping(e).get("cad_sheet_id") == sheet_id
                             and e.dxftype() not in {"TEXT", "MTEXT"}
                             and (e.dxf.layer.startswith(("A-FIXT", "A-DOOR"))
                                  or power_plan and e.dxftype() == "INSERT"
-                                 and _xdata_mapping(e).get("device_id"))]
+                                 and _xdata_mapping(e).get("device_id"))
+                            for part in _plan_symbol_parts(e)]
         for room_id, room in source_rooms.items():
             name_rows = labels.get((room_id, "name"), [])
             if len(name_rows) != 1 or " ".join(name_rows[0].plain_text().split()) != " ".join(str(room.get("name", "")).split()):
@@ -6180,9 +6275,10 @@ def _verify_rcp_room_annotations(
         actual_labels = set(labels)
         inventory_ok = (bool(source_rooms) or power_zone) and actual_labels == expected_labels and all(len(rows) == 1 for rows in labels.values())
         label_bounds = [(label, bbox.extents((label,))) for rows in labels.values() for label in rows]
-        symbol_bounds = [bbox.extents((entity,)) for entity in document.modelspace()
-                         if _xdata_mapping(entity).get("cad_sheet_id") == sheet_id
-                         and ((entity.dxftype() in {"CIRCLE", "INSERT"}
+        symbol_bounds = [bbox.extents((entity,)) for ref in document.modelspace()
+                         if _xdata_mapping(ref).get("cad_sheet_id") == sheet_id
+                         for entity in _plan_symbol_parts(ref)
+                         if ((entity.dxftype() in {"CIRCLE", "INSERT"}
                                and _xdata_markers(entity) & {"RCP_LIGHT", "RCP_SWITCH"})
                               or (architecture and entity.dxf.layer.startswith("A-DOOR")
                                   and entity.dxftype() in {"LINE", "LWPOLYLINE", "ARC"})
@@ -6706,10 +6802,11 @@ def _verify_sheet_contracts(
         )
 
         sheet_entities = [
-            entity
+            part
             for entity in document.modelspace()
             if bool(getattr(entity, "is_alive", True))
             and _xdata_mapping(entity).get("cad_sheet_id") == sheet_id
+            for part in _plan_symbol_parts(entity)
         ]
         extents = bbox.extents(sheet_entities, fast=True)
         crop_mode = str(sheet.get("viewport_crop_mode") or "")

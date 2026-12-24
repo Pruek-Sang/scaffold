@@ -218,5 +218,3 @@ def fit_table(room: Room) -> tuple[tuple[float, float], bool, tuple[float, float
                 if room.reached([body], way) is not None:
                     return centre, turned, table
     return None
-
-

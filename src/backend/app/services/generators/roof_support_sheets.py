@@ -131,7 +131,7 @@ def member_rows(plane: Row) -> list[tuple[str, ...]]:
             return base
         return (*base, _bearing(member["rests"], member["role"] == "eave", names))
 
-    rows = []
+    rows: list[tuple[str, ...]] = []
     order = {"support": 0, "rafter": 1, "purlin": 2}
     members = sorted(plane["members"], key=lambda m: (order[m["layer"]], m["group"], m["role"], m["id"]))
     for _, run in groupby(members, key):
@@ -152,7 +152,7 @@ def member_rows(plane: Row) -> list[tuple[str, ...]]:
 
 
 def open_rows(roof: Row) -> list[tuple[str, ...]]:
-    rows = []
+    rows: list[tuple[str, ...]] = []
     for plane in roof["planes"]:
         groups: dict[tuple[str, str, float | None], list[str]] = {}
         for item in plane["open"]:
@@ -442,7 +442,9 @@ def _draw_plan(c: pdf_canvas.Canvas, size: Size, roof: Row, plane: Row | None, l
     if layer != "purlin":
         for tie in ties:
             seen = zone_mm.intersection(LineString([tie["start_mm"], tie["end_mm"]]))
-            if not place(tie["code"], along(*seen.coords, (9.0, -9.0, 0.0, 16.0, -16.0)), INK_PRIMARY, plane is None):
+            start, end = seen.coords
+            offsets = (9.0, -9.0, 0.0, 16.0, -16.0)
+            if not place(tie["code"], along(start, end, offsets), INK_PRIMARY, plane is None):
                 missing.append(tie["code"])
     if plane is None:
         for column in columns:

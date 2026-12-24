@@ -91,7 +91,7 @@ def section_labels(section: Row, roles: dict[str, str]) -> list[Row]:
         for part in section["parts"]:
             if part["kind"] == kind:
                 groups.setdefault((kind, part.get("role", "")), []).append(part)
-    labels = []
+    labels: list[Row] = []
     for (kind, role), parts in groups.items():
         names = ", ".join(sorted({p["id"] for p in parts}))
         if kind == "steel":

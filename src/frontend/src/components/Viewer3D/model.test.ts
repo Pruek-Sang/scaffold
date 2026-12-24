@@ -69,6 +69,79 @@ function sample(): Scene {
 }
 
 describe("3D coordination", () => {
+  it("isolates site pipes and conduit legs, keeps one ID through bends and rejects stale lengths", () => {
+    const s = sample();
+    s.layers.site_nodes = ["CW-01", "WM-01"].map((id, i) => ({
+      id,
+      name: id,
+      floor_id: "f",
+      x_m: 0,
+      y_m: i,
+      level_m: -0.3,
+    }));
+    s.layers.site_routes = [
+      {
+        id: "SW-01",
+        floor_id: "f",
+        system: "supply",
+        from: "CW-01",
+        to: "WM-01",
+        length_m: 1,
+        dn_mm: 25,
+        points: [
+          [0, 0, -0.3],
+          [0, 1, -0.3],
+        ],
+      },
+    ];
+    s.layers.conduits = [
+      {
+        id: "C-01:1",
+        floor_id: "f",
+        layer: "power",
+        circuit_id: "C-01",
+        conductors: 3,
+        from: "LP-1",
+        to: "JB-01-1",
+        length_m: 2,
+        dn_mm: 20,
+        points: [
+          [0, 0, 1],
+          [0, 0, 2],
+          [1, 0, 2],
+        ],
+      },
+    ];
+    const root = buildModel(validateScene(s, "p", "r"));
+    const opts = {
+      wall: "up" as const,
+      section: false,
+      level: 0,
+      cut: 0,
+      lighting: false,
+      power: false,
+      sanitary: false,
+      roof: true,
+    };
+    applyView(root, { ...opts, site: true });
+    const legs = root.children.filter((m) => m.name === "C-01:1");
+    expect(legs).toHaveLength(2);
+    expect(legs.every((m) => !m.visible)).toBe(true);
+    expect(root.getObjectByName("SW-01")?.visible).toBe(true);
+    applyView(root, { ...opts, conduits: true });
+    expect(root.getObjectByName("SW-01")?.visible).toBe(false);
+    for (const object of legs) {
+      expect(object.visible).toBe(true);
+      expect(resolvePickedElement({ object })).toMatchObject({
+        id: "C-01:1",
+        category: "conduits",
+        floor_id: "f",
+      });
+    }
+    disposeModel(root);
+    s.layers.site_routes[0]!.length_m = 3;
+    expect(() => validateScene(s, "p", "r")).toThrow();
+  });
   it("frames all eight corners for either parking side and both viewport orientations", () => {
     const box = new THREE.Box3(
       new THREE.Vector3(2, 3, -0.2),

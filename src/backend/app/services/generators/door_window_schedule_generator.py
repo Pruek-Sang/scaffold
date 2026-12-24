@@ -203,7 +203,8 @@ class DoorWindowScheduleGenerator(BaseGenerator):
 
         # The same numbers as the plans of A-11 and the lintel table of A-24.
         numbers = opening_numbers({
-            item["opening_id"]: (self._spec.opening_type, int(item["floor_number"]), *item["centre"]) for item in collected})
+            item["opening_id"]: (self._spec.opening_type, int(item["floor_number"]),
+                                 item["centre"][0], item["centre"][1]) for item in collected})
         collected.sort(key=lambda item: numbers[item["opening_id"]])
         marks = opening_marks([row["type_key"] for row in collected])
         requested_tags = [item["requested_tag"] for item in collected if item["requested_tag"]]

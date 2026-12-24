@@ -481,6 +481,30 @@ def _boxes_overlap_xy(left: Any, right: Any) -> bool:
             and min(left.extmax.y, right.extmax.y) > max(left.extmin.y, right.extmin.y))
 
 
+def _fixture_inserts(document: Any) -> list[Any]:
+    return [insert for insert in document.modelspace().query("INSERT")
+            if insert.has_xdata("SCAFFOLD") and _has_xdata_marker(insert, "SANITARY_FIXTURE")]
+
+
+def _fixture_center(insert: Any) -> Any:
+    # Read the actual transformed connection circle, independently of the insertion point.
+    circle, = [part for part in insert.virtual_entities() if part.dxftype() == "CIRCLE"]
+    return circle.dxf.center
+
+
+def _single_fixture_block(document: Any, sheet_id: str) -> Any:
+    """Keep sheet tags on model entities and edit real, serializable block children."""
+    insert, = _fixture_inserts(document)
+    for entity in document.modelspace():
+        tags = list(entity.get_xdata("SCAFFOLD"))
+        entity.set_xdata("SCAFFOLD", [*tags, (1000, f"cad_sheet_id={sheet_id}")])
+    return document.blocks.get(insert.dxf.name)
+
+
+def _fixture_parts(block: Any) -> list[Any]:
+    return [part for part in block if part.dxftype() != "ATTDEF"]
+
+
 def _prepare_sanitary_plot(document: Any, sheet_id: str) -> Any:
     if "S-FIXT" not in document.layers:
         document.layers.new("S-FIXT", dxfattribs={"color": 7, "lineweight": 25})
@@ -503,7 +527,8 @@ def test_sanitary_fixture_has_distinct_editable_shape_not_a_box_and_dot(fixture_
                       "profile_id": "test-explicit", "status": "explicit_design_input"},
     )
     SanitaryContributor()._draw_fixture(document.modelspace(), source, 0.0, 0.0, "TEST")
-    geometry = [entity for entity in document.modelspace() if entity.dxftype() not in {"TEXT", "MTEXT"}]
+    insert, = _fixture_inserts(document)
+    geometry = list(insert.virtual_entities())
     closed = [entity for entity in geometry if entity.dxftype() == "LWPOLYLINE" and entity.closed]
     curved = [entity for entity in closed if any(abs(point[4]) > 0.01 for point in entity.get_points())]
     if fixture_type == "water_closet":
@@ -533,9 +558,7 @@ def test_sanitary_native_shape_oracle_rejects_geometry_tamper(fixture_type: str,
         presentation=resolve_fixture_presentation(fixture_type, {}),
     )
     SanitaryContributor()._draw_fixture(document.modelspace(), source, 0, 0, "TEST")
-    for entity in document.modelspace():
-        tags = list(entity.get_xdata("SCAFFOLD"))
-        entity.set_xdata("SCAFFOLD", [*tags, (1000, "cad_sheet_id=P-701")])
+    _single_fixture_block(document, "P-701")
     _prepare_sanitary_plot(document, "P-701")
 
     def verdict() -> list[str]:
@@ -546,12 +569,11 @@ def test_sanitary_native_shape_oracle_rejects_geometry_tamper(fixture_type: str,
         return errors
 
     assert not verdict()
-    geometry = [entity for entity in document.modelspace() if entity.dxftype() not in {"TEXT", "MTEXT"}]
+    insert, = _fixture_inserts(document)
     # Size drift must fail while IDs, labels and contour metadata remain intact.
     transform = Matrix44.chain(Matrix44.translate(-2000, -3000, 0), Matrix44.scale(.7),
                                Matrix44.translate(2000, 3000, 0))
-    for entity in geometry:
-        entity.transform(transform)
+    insert.transform(transform)
     assert verdict(), "Native shape/scale checks may not trust footprint metadata"
 
 
@@ -576,13 +598,8 @@ def test_sanitary_oracle_identifies_missing_or_displaced_native_part(
         presentation=resolve_fixture_presentation(fixture_type, {}),
     )
     SanitaryContributor()._draw_fixture(document.modelspace(), source, 0, 0, "TEST")
-    target = None
-    for entity in document.modelspace():
-        tags = list(entity.get_xdata("SCAFFOLD"))
-        entity.set_xdata("SCAFFOLD", [*tags, (1000, "cad_sheet_id=P-701")])
-        if entity.dxftype() == "LINE" and any(tag.value == f"contour_role={part}" for tag in tags):
-            target = entity
-    assert target is not None
+    block = _single_fixture_block(document, "P-701")
+    target = next(entity for entity in block.query("LINE") if _xdata(entity).get("contour_role") == part)
     _prepare_sanitary_plot(document, "P-701")
 
     def verdict() -> tuple[list[dict[str, Any]], list[str]]:
@@ -593,15 +610,14 @@ def test_sanitary_oracle_identifies_missing_or_displaced_native_part(
 
     assert not verdict()[1]
     if mutation == "delete":
-        document.modelspace().delete_entity(target)
+        block.delete_entity(target)
     elif mutation == "move":
         target.translate(10, 10, 0)
     else:
         # Keep the count unchanged: replace this part with another line's geometry.
-        replacement = next((entity for entity in document.modelspace()
-                            if entity.dxftype() == "LINE" and entity is not target), None)
+        replacement = next((entity for entity in block.query("LINE") if entity is not target), None)
         if replacement is None:
-            document.modelspace().add_entity(target.copy())
+            block.add_entity(target.copy())
         else:
             target.dxf.start, target.dxf.end = replacement.dxf.start, replacement.dxf.end
     checks, errors = verdict()
@@ -640,14 +656,10 @@ def test_sanitary_curve_oracle_names_corrupted_part_after_dxf_readback(
         presentation=resolve_fixture_presentation(fixture_type, {}),
     )
     SanitaryContributor()._draw_fixture(document.modelspace(), source, 0, 0, "TEST")
-    target = None
+    block = _single_fixture_block(document, "P-702")
+    target = next(entity for entity in _fixture_parts(block) if _xdata(entity).get("contour_role") == part)
     for entity in document.modelspace():
-        tags = list(entity.get_xdata("SCAFFOLD"))
-        entity.set_xdata("SCAFFOLD", [*tags, (1000, "cad_sheet_id=P-702")])
-        if any(tag.value == f"contour_role={part}" for tag in tags):
-            target = entity
         entity.transform(Matrix44.z_rotate(math.radians(-90)))
-    assert target is not None
     _prepare_sanitary_plot(document, "P-702")
 
     def verdict() -> tuple[list[dict[str, Any]], list[str]]:
@@ -674,7 +686,7 @@ def test_sanitary_curve_oracle_names_corrupted_part_after_dxf_readback(
             points[index] = (x + 10, y, bulge)
         target.set_points(points, format="xyb")
     elif mutation == "duplicate":
-        document.modelspace().add_entity(target.copy())
+        block.add_entity(target.copy())
     elif mutation == "open_loop":
         target.closed = False
     elif mutation == "move_center":
@@ -707,10 +719,11 @@ def test_sanitary_curve_oracle_accepts_equivalent_vertex_order_without_role_tags
         presentation=resolve_fixture_presentation(fixture_type, {"width_mm": 650, "depth_mm": 420}),
     )
     SanitaryContributor()._draw_fixture(document.modelspace(), source, 0, 0, "TEST")
-    for entity in document.modelspace():
+    block = _single_fixture_block(document, "P-701")
+    for entity in _fixture_parts(block):
         tags = [tag for tag in entity.get_xdata("SCAFFOLD")
                 if not (tag.code == 1000 and str(tag.value).startswith("contour_role="))]
-        entity.set_xdata("SCAFFOLD", [*tags, (1000, "cad_sheet_id=P-701")])
+        entity.set_xdata("SCAFFOLD", tags)
         if entity.dxftype() == "LWPOLYLINE":
             points = list(entity.get_points("xyb"))
             shifted = points[3:]+points[:3]
@@ -753,12 +766,9 @@ def test_sanitary_shape_oracle_rejects_missing_inner_rim_with_metadata_intact() 
                              source_ref={}, source_status="derived_preliminary",
                              presentation=resolve_fixture_presentation("water_closet", {}))
     SanitaryContributor()._draw_fixture(document.modelspace(), source, 0, 0, "TEST")
-    for entity in list(document.modelspace()):
-        tags = list(entity.get_xdata("SCAFFOLD"))
-        if any(tag.value == "contour_role=seat_inner" for tag in tags):
-            document.modelspace().delete_entity(entity)
-        else:
-            entity.set_xdata("SCAFFOLD", [*tags, (1000, "cad_sheet_id=P-701")])
+    block = _single_fixture_block(document, "P-701")
+    block.delete_entity(next(entity for entity in _fixture_parts(block)
+                             if _xdata(entity).get("contour_role") == "seat_inner"))
     _prepare_sanitary_plot(document, "P-701")
     checks, errors = [], []
     _verify_sanitary_contours(document=document, file_name="P-SANITARY.dxf", fixtures=[vars(source)],
@@ -796,13 +806,8 @@ def test_sanitary_native_parts_must_be_visible_after_dxf_readback(
         presentation=resolve_fixture_presentation(fixture_type, {}),
     )
     SanitaryContributor()._draw_fixture(document.modelspace(), source, 0, 0, "TEST")
-    target = None
-    for entity in document.modelspace():
-        tags = list(entity.get_xdata("SCAFFOLD"))
-        entity.set_xdata("SCAFFOLD", [*tags, (1000, "cad_sheet_id=P-702")])
-        if any(tag.value == f"contour_role={part}" for tag in tags):
-            target = entity
-    assert target is not None
+    block = _single_fixture_block(document, "P-702")
+    target = next(entity for entity in _fixture_parts(block) if _xdata(entity).get("contour_role") == part)
     viewport = _prepare_sanitary_plot(document, "P-702")
     viewport.dxf.view_twist_angle = 90
 
@@ -4598,12 +4603,12 @@ async def test_discipline_plan_entities_apply_brief_bearing_to_wcs() -> None:
     source_fixture = input_data.dxf_composition.fixtures[0]
     fixture_entity = next(
         entity
-        for entity in sanitary.modelspace().query("CIRCLE")
+        for entity in _fixture_inserts(sanitary)
         if _xdata(entity).get("fixture_id") == source_fixture.fixture_id
         and _xdata(entity).get("cad_sheet_id")
         == f"P-20{source_fixture.floor_number}"
     )
-    fixture_center = fixture_entity.dxf.center
+    fixture_center = _fixture_center(fixture_entity)
     assert float(fixture_center.x) == pytest.approx(
         -float(source_fixture.y_mm), abs=1.0
     )
@@ -4626,13 +4631,14 @@ async def test_discipline_plan_entities_apply_brief_bearing_to_wcs() -> None:
         }
         actual = {
             _xdata(entity)["fixture_id"]: entity
-            for entity in sanitary.modelspace().query("CIRCLE")
+            for entity in _fixture_inserts(sanitary)
             if _xdata(entity).get("cad_sheet_id") == detail["sheet_id"]
             and _xdata(entity).get("fixture_id")
         }
         assert actual.keys() == expected.keys()
         for fixture_id, entity in actual.items():
-            assert (entity.dxf.center.x, entity.dxf.center.y) == pytest.approx(
+            center = _fixture_center(entity)
+            assert (center.x, center.y) == pytest.approx(
                 expected[fixture_id], abs=1.0
             ), "Wet-room details must retain the same WCS as their parent plan"
         viewport = next(vp for vp in sanitary.layout(detail["sheet_id"]).query("VIEWPORT")
@@ -4722,7 +4728,7 @@ async def test_discipline_plan_entities_apply_brief_bearing_to_wcs() -> None:
 
     # A correct plan copy must not hide a displaced detail copy of the fixture.
     sanitary = ezdxf.read(io.StringIO(bundle["P-SANITARY.dxf"].decode("utf-8")))
-    detail_fixture = next(entity for entity in sanitary.modelspace().query("CIRCLE")
+    detail_fixture = next(entity for entity in _fixture_inserts(sanitary)
                           if _xdata(entity).get("cad_sheet_id") == detail_sheets[0]["sheet_id"]
                           and _xdata(entity).get("fixture_id"))
     detail_fixture.translate(25.0, 0.0, 0.0)
@@ -6075,7 +6081,7 @@ def _assert_sanitary_context_omission_mutations_rejected(package: bytes, sheet_i
             for entity in selected:
                 entity.get_layout().delete_entity(entity)
         else:
-            fixture = next(e for e in document.modelspace().query("CIRCLE")
+            fixture = next(e for e in _fixture_inserts(document)
                            if _xdata(e).get("cad_sheet_id") == sheet_id and _xdata(e).get("fixture_id"))
             fixture_id = _xdata(fixture)["fixture_id"]
             for entity in document.modelspace():
@@ -6301,18 +6307,22 @@ async def test_live_scenario_b_room_program_fits_readable_sanitary_scales(tmp_pa
     for part, mutation in (("seat_inner", "invisible"), ("tap_handle", "layer_nonplot"),
                            ("shower_head", "viewport_frozen"), ("grating_frame", "transparent")):
         broken = ezdxf.read(io.StringIO(original_bundle["P-SANITARY.dxf"].decode("utf-8")))
-        target = next(entity for entity in broken.modelspace()
-                      if _xdata(entity).get("contour_role") == part
-                      and _xdata(entity).get("cad_sheet_id") in {row["sheet_id"] for row in details})
-        target_data = _xdata(target)
+        detail_ids = {row["sheet_id"] for row in details}
+        insert, target = next(
+            (instance, child) for instance in _fixture_inserts(broken)
+            if _xdata(instance).get("cad_sheet_id") in detail_ids
+            for child in _fixture_parts(broken.blocks.get(instance.dxf.name))
+            if _xdata(child).get("contour_role") == part
+        )
+        target_data = _xdata(insert)
         if mutation == "invisible":
             target.dxf.invisible = 1
         elif mutation == "layer_nonplot":
-            broken.layers.get(target.dxf.layer).dxf.plot = 0
+            broken.layers.get(insert.dxf.layer).dxf.plot = 0
         elif mutation == "viewport_frozen":
             layout = broken.layout(target_data["cad_sheet_id"])
             viewport = next(row for row in layout.query("VIEWPORT") if row.dxf.id > 1)
-            viewport.frozen_layers = [*viewport.frozen_layers, target.dxf.layer]
+            viewport.frozen_layers = [*viewport.frozen_layers, insert.dxf.layer]
         else:
             target.transparency = 1.0
         content = io.StringIO()

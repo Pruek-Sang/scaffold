@@ -1353,12 +1353,14 @@ def test_door_without_source_proven_swing_does_not_draw_invented_leaf_or_arc(
     door_entities = [
         entity for entity in document.modelspace() if entity.dxf.layer == "A-DOOR"
     ]
+    door, = door_entities
+    door_entities = list(door.virtual_entities())
     assert [entity.dxftype() for entity in door_entities] == ["LINE"]
     assert (door_entities[0].dxf.start.x, door_entities[0].dxf.end.x) == (
         1000.0,
         1900.0,
     )
-    assert (1000, "swing_status=needs_engineer_input") in door_entities[0].get_xdata(
+    assert (1000, "swing_status=needs_engineer_input") in door.get_xdata(
         APPID_SCAFFOLD
     )
 
@@ -2780,17 +2782,10 @@ async def test_section_and_elevation_sheets_are_editable_and_source_linked() -> 
         document,
         "opening_id=" + str(_stable_uuid("floor-1-door-east")),
     )
-    assert {entity.dxftype() for entity in floor_one_door_entities} >= {"ARC", "LINE"}
-    assert {
-        str(entity.dxf.layer)
-        for entity in floor_one_door_entities
-        if entity.dxftype() in {"ARC", "LINE"}
-    } == {"A-DOOR"}
-    assert all(
-        "source_status=calculated" in _xdata(entity)
-        for entity in floor_one_door_entities
-        if entity.dxftype() in {"ARC", "LINE"}
-    )
+    refs = [entity for entity in floor_one_door_entities if entity.dxftype() == "INSERT"]
+    assert {part.dxftype() for ref in refs for part in ref.virtual_entities()} >= {"ARC", "LINE"}
+    assert {str(ref.dxf.layer) for ref in refs} == {"A-DOOR"}
+    assert all("source_status=calculated" in _xdata(ref) for ref in refs)
     assert _entities_with_xdata(
         document, "footing_id=" + str(_stable_uuid("footing-1"))
     )

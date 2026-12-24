@@ -268,7 +268,7 @@ def test_civil_v2_structural_ink_uses_frozen_ifc_coordinates_and_detects_moved_c
     # Detail drawings reuse the member layers but are not additional WCS members.
     def plan_members(layer_prefix, marker):
         members = []
-        for entity in document.modelspace().query("LWPOLYLINE"):
+        for entity in document.modelspace().query("LWPOLYLINE INSERT"):
             if not entity.dxf.layer.startswith(layer_prefix):
                 continue
             source = entity.get_xdata(APPID_SCAFFOLD)[0].value

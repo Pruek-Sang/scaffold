@@ -315,7 +315,7 @@ def _draw_riser(
     foot, room = y + height * 0.52, height * 0.48 - 84
 
     def z(value: float) -> float:
-        return foot + (value - low) / (high - low) * room
+        return float(foot + (value - low) / (high - low) * room)
 
     bold, regular = get_pdf_font_name(bold=True), get_pdf_font_name(bold=False)
     start, end = x + 122, x + width - 8
@@ -378,7 +378,7 @@ def _draw_riser(
             notes=["ไม่มีวงจรผ่านพื้น", "คานและท่อน้ำที่แนวพบอยู่ในแผ่นถัดไป"])
 
     sx, sy, sw, sh = side
-    rows = [(circuit["circuit_id"], f"{r['shared_m']:.2f}", f"{r['individual_m']:.2f}", f"{r['conduit_m']:.2f}",
+    rows: list[tuple[Any, ...]] = [(circuit["circuit_id"], f"{r['shared_m']:.2f}", f"{r['individual_m']:.2f}", f"{r['conduit_m']:.2f}",
              f"{r['wire_m']:.2f}", len(r["boxes"])) for circuit in circuits for r in (circuit["branch_route"],)]
     totals = [math.fsum(circuit["branch_route"][k] for circuit in circuits)
               for k in ("shared_m", "individual_m", "conduit_m", "wire_m")]

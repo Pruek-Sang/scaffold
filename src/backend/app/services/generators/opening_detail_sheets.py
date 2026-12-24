@@ -136,7 +136,11 @@ def _frame_cut(view: DetailView, row: Row, *, upright: bool) -> None:
         view.box(*((low, start, high, end) if upright else (start, low, end, high)), fill)
 
     def base(start: float, end: float, fill: Color) -> None:
-        view.box(*((-wall / 2, start, wall / 2, end) if upright else (start, -wall / 2, end, wall / 2)), fill)
+        half = float(wall) / 2
+        if upright:
+            view.box(-half, start, half, end, fill)
+        else:
+            view.box(start, -half, end, half, fill)
 
     view.pen()
     door = row["type"] == "door"
@@ -197,7 +201,7 @@ def draw_opening_plans(c: pdf_canvas.Canvas, size: tuple[float, float], audit_ta
         doors = [r for r in here if r["type"] == "door"]
         windows = [r for r in here if r["type"] == "window"]
         gaps = [r for r in here if r["type"] not in {"door", "window"}]
-        tables = []
+        tables: list[Row] = []
         if doors:
             tables.append({
                 "section_title": "ประตู", "headers": ("เลข", "ชนิด", "มือ", "เปิดเข้า", "ช่องเดิน", "ตั้งบาน"),

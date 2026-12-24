@@ -2,18 +2,23 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   cleanup,
   render,
+  renderHook,
   screen,
   waitFor,
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { strToU8, zipSync } from "fflate";
-import type { ReactNode } from "react";
+import { StrictMode, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as api from "../services/scaffoldApi";
-import { DOCUMENTS } from "./documentsCatalog";
+import { DOCUMENTS, downloadBlob } from "./documentsCatalog";
 import { DocumentsPage } from "./DocumentsPage";
+import {
+  useDocumentsQuery,
+  waitForCanonicalExports,
+} from "./useDocumentsQuery";
 
 function createWrapper() {
   const queryClient = new QueryClient({
@@ -71,10 +76,30 @@ describe("DocumentsPage", () => {
 
   afterEach(() => {
     cleanup();
+    sessionStorage.removeItem("scaffold:documents:batch:proj-001:run-001");
+    vi.useRealTimers();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
     createObjectUrlMock.mockClear();
     revokeObjectUrlMock.mockClear();
+  });
+
+  it("allows the browser to start the download before revoking its URL", () => {
+    vi.useFakeTimers();
+    const click = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(() => undefined);
+
+    downloadBlob(
+      new Blob(["%PDF-test"], { type: "application/pdf" }),
+      "OWNER-SUMMARY.pdf",
+    );
+
+    expect(click).toHaveBeenCalledTimes(1);
+    expect(revokeObjectUrlMock).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(60_000);
+    expect(revokeObjectUrlMock).toHaveBeenCalledTimes(1);
+    expect(revokeObjectUrlMock).toHaveBeenCalledWith("blob:scaffold-preview");
   });
 
   it("keeps Generate all aligned with the backend canonical document set", () => {
@@ -497,6 +522,141 @@ describe("DocumentsPage", () => {
     expect(genOne).toHaveBeenCalledWith("run-001", "X2");
   });
 
+  it("continues the same batch when CAD takes more than six minutes", async () => {
+    vi.useFakeTimers();
+    const client = new QueryClient();
+    const files = DOCUMENTS.filter((doc) => doc.generateAll !== false).map(
+      (doc) => ({
+        id: doc.code,
+        batch_id: "slow",
+        document_code: doc.code,
+        document_name: doc.title,
+        file_format: doc.format.toLowerCase(),
+        file_size_bytes: 256,
+        exported_at: "2026-09-09T00:00:00Z",
+      }),
+    );
+    const fetchFiles = vi
+      .spyOn(api, "fetchDesignRunExports")
+      .mockResolvedValue(files.slice(0, 26));
+    vi.spyOn(api, "fetchExportBatchStatus").mockResolvedValue({
+      status: "processing",
+      failed_codes: [],
+    });
+    const progress = vi.fn();
+    const result = waitForCanonicalExports(
+      client,
+      "run-001",
+      new Set(),
+      { id: "slow", count: files.length },
+      progress,
+    );
+    await vi.advanceTimersByTimeAsync(7 * 60_000);
+    expect(progress).toHaveBeenLastCalledWith(26, 32);
+    fetchFiles.mockResolvedValue(files);
+    await vi.advanceTimersByTimeAsync(5_000);
+    await expect(result).resolves.toEqual(files);
+    expect(progress).toHaveBeenLastCalledWith(32, 32);
+    expect(fetchFiles).toHaveBeenLastCalledWith("run-001", undefined, "slow");
+    client.clear();
+  });
+
+  it("resumes an accepted batch after remount without a second POST", async () => {
+    vi.spyOn(api, "fetchProjectSchedule").mockResolvedValue(schedule);
+    const files = DOCUMENTS.map((doc) => ({
+      id: doc.code,
+      batch_id: "reload-batch",
+      document_code: doc.code,
+      document_name: doc.title,
+      file_format: doc.format.toLowerCase(),
+      file_size_bytes: 256,
+      exported_at: "2026-09-09T00:00:00Z",
+    }));
+    const fetchFiles = vi
+      .spyOn(api, "fetchDesignRunExports")
+      .mockResolvedValue(files.slice(0, 26));
+    const post = vi
+      .spyOn(api, "generateAllDesignRunExports")
+      .mockResolvedValue({
+        design_run_id: "run-001",
+        batch_id: "reload-batch",
+        document_count: files.length,
+        message: "Accepted",
+        status: "processing",
+      });
+    vi.spyOn(api, "fetchExportBatchStatus").mockResolvedValue({
+      status: "processing",
+      failed_codes: [],
+    });
+    const first = render(<DocumentsPage projectId="proj-001" />, {
+      wrapper: createWrapper(),
+    });
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Generate all" }),
+    );
+    await waitFor(() =>
+      expect(fetchFiles).toHaveBeenCalledWith(
+        "run-001",
+        expect.anything(),
+        "reload-batch",
+      ),
+    );
+    first.unmount();
+    expect(
+      sessionStorage.getItem("scaffold:documents:batch:proj-001:run-001"),
+    ).toContain("reload-batch");
+    fetchFiles.mockResolvedValue(files);
+    render(
+      <StrictMode>
+        <DocumentsPage projectId="proj-001" />
+      </StrictMode>,
+      { wrapper: createWrapper() },
+    );
+    await waitFor(() =>
+      expect(
+        sessionStorage.getItem("scaffold:documents:batch:proj-001:run-001"),
+      ).toBeNull(),
+    );
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(
+      await screen.findAllByRole("button", { name: "Preview" }),
+    ).toHaveLength(files.length);
+  });
+
+  it("stops polling the old run when the hook switches runs", async () => {
+    vi.spyOn(api, "fetchProjectSchedule").mockResolvedValue(schedule);
+    const fetchFiles = vi
+      .spyOn(api, "fetchDesignRunExports")
+      .mockResolvedValue([]);
+    const status = vi
+      .spyOn(api, "fetchExportBatchStatus")
+      .mockResolvedValue({ status: "processing", failed_codes: [] });
+    const post = vi.spyOn(api, "generateAllDesignRunExports");
+    sessionStorage.setItem(
+      "scaffold:documents:batch:proj-001:run-001",
+      JSON.stringify({ id: "old", count: 32 }),
+    );
+    const hook = renderHook(({ run }) => useDocumentsQuery("proj-001", run), {
+      initialProps: { run: "run-001" },
+      wrapper: createWrapper(),
+    });
+    await waitFor(() => expect(status).toHaveBeenCalledWith("run-001", "old"));
+    const oldSignal = fetchFiles.mock.calls.find(
+      (call) => call[2] === "old",
+    )?.[1];
+    hook.rerender({ run: "run-002" });
+    expect(oldSignal?.aborted).toBe(true);
+    await waitFor(() =>
+      expect(fetchFiles).toHaveBeenCalledWith("run-002", expect.anything()),
+    );
+    expect(hook.result.current.generateAllProgress).toBeNull();
+    expect(post).not.toHaveBeenCalled();
+    expect(
+      sessionStorage.getItem("scaffold:documents:batch:proj-001:run-001"),
+    ).not.toBeNull();
+    hook.unmount();
+  });
+
   it("reports the current batch failure while keeping older exports available", async () => {
     const previous = {
       id: "previous-summary",
@@ -536,7 +696,7 @@ describe("DocumentsPage", () => {
     ).toBeInTheDocument();
     expect(exportsRequest).toHaveBeenCalledWith(
       "run-001",
-      undefined,
+      expect.anything(),
       "current-batch",
     );
     expect(statusRequest).toHaveBeenCalledWith("run-001", "current-batch");

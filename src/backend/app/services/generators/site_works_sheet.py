@@ -5,6 +5,7 @@ Both read the works frozen in the Run. Neither moves a pipe nor adds a quantity.
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 from itertools import pairwise
 from typing import Any
 
@@ -90,7 +91,8 @@ def draw_site_works_sheet(
     portrait = h > w
     status, _, _ = humanize_status_label("preliminary" if is_prelim else "engineer_verified")
 
-    ratio = 0.68 if portrait else 0.56
+    # Keep OUT-01, signed elevations and material names readable even on A3 portrait.
+    ratio = 0.54
     plan_w, plan_h, _, _ = adaptive_sheet_viewport_mm(
         "A3", "portrait" if portrait else "landscape", plan_width_ratio=ratio)
     scale = select_plan_drawing_scale(
@@ -126,15 +128,16 @@ def draw_site_works_sheet(
     top = draw_go_eng_panel_table(
         c, side_x, side_y + side_h - 4, side_w, section_title="ระดับแกนท่อที่จุดต่อ",
         headers=("รหัส", "ตำแหน่ง", "เข้า (ม.)", "ออก (ม.)"),
-        rows=[(n["id"], n["name"], _level(n["level_m"]), _level(n.get("level_out_m"))) for n in works["nodes"]],
-        col_ratios=(36, 110, 46, 48), right_align_cols={2, 3}, font_size=TEXT, typo=typo, min_y=side_y,
+        rows=[(n["id"], "จุดต่อเมนน้ำดี" if n["kind"] == "house_entry" else n["name"],
+               _level(n["level_m"]), _level(n.get("level_out_m"))) for n in works["nodes"]],
+        col_ratios=(40, 122, 38, 40), right_align_cols={2, 3}, font_size=TEXT, typo=typo, min_y=side_y,
         require_complete=True)
     top = draw_go_eng_panel_table(
         c, side_x, top - 8, side_w, section_title="แนวท่อนอกบ้าน",
         headers=("รหัส", "จาก > ถึง", "DN", "ยาว (ม.)", "ลาด"),
         rows=[(p["id"], f"{p['from']} > {p['to']}", p["diameter_mm"], f"{p['length_m']:.3f}", p["slope"] or "–")
               for p in works["pipes"]],
-        col_ratios=(38, 80, 32, 50, 40), right_align_cols={2, 3}, font_size=TEXT, typo=typo, min_y=side_y,
+        col_ratios=(36, 90, 30, 44, 40), right_align_cols={2, 3}, font_size=TEXT, typo=typo, min_y=side_y,
         require_complete=True)
     top = draw_go_eng_panel_table(
         c, side_x, top - 8, side_w, section_title="รวมแยกระบบ ไม่รวมในราคา",
@@ -194,7 +197,7 @@ def _draw_pipes(sheet: Any, c: pdf_canvas.Canvas, works: dict[str, Any], at: Any
         c.setStrokeColor(colour)
         c.setFillColor(colour)
         c.setLineWidth(2.4 if pipe["system"] == "drain" else 1.8)
-        drawn = [(at(*a), at(*b)) for a, b in pairwise(pipe["points"])]
+        drawn = [(at(*a[:2]), at(*b[:2])) for a, b in pairwise(pipe["points"])]
         for a, b in drawn:
             c.line(*a, *b)
         a, b = max(drawn, key=lambda leg: math.dist(*leg))
@@ -342,7 +345,7 @@ def _treatment_lines(c: pdf_canvas.Canvas, works: dict[str, Any], x: float, y: f
 def _profile_frame(
     c: pdf_canvas.Canvas, box: tuple[float, float, float, float], title: str,
     span: tuple[float, float, float, float], scales: tuple[tuple[int, int], ...],
-) -> tuple[Any, _Labels]:
+) -> tuple[Callable[[float, float], tuple[float, float]], _Labels]:
     """Return the transform of the first pair of horizontal and vertical scales that fits."""
     x, y, width, height = box
     s0, z0, s1, z1 = span
@@ -499,6 +502,9 @@ def _draw_notes(c: pdf_canvas.Canvas, works: dict[str, Any], x: float, y: float,
     lines = [f"ระดับอ้างอิงดิน ±0.000 สมมติ · ฝังท่อประปา {works['assumptions']['incoming_axis_below_ground_m']:.2f} ม."]
     if works.get("shallowest_drain_cover_m") is not None:
         lines.append(f"ดินคลุมท่อระบายช่วงตื้นสุด {works['shallowest_drain_cover_m']:.3f} ม. ต้องตรวจ")
+    for node in works["nodes"]:
+        if node["kind"] == "house_entry":
+            lines.append(f"{node['id']} {node['name']}")
     if works.get("valves"):
         lines.append("ฐานถังน้ำและปั๊มสมมติเท่าระดับพื้นชั้นล่าง")
         lines.append(" · ".join(works["valves"]))

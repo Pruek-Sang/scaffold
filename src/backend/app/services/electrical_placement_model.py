@@ -274,7 +274,7 @@ def _even_lamp_points(
 
     def stretch(columns: int) -> float:
         bay, row = width / columns, depth / (count // columns)
-        return max(bay / row, row / bay)
+        return float(max(bay / row, row / bay))
 
     columns = min((n for n in range(1, count + 1) if count % n == 0), key=stretch)
     if stretch(columns) > 3:

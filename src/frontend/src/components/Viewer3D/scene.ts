@@ -33,6 +33,28 @@ interface Route {
   dn_mm: number;
   system: string;
 }
+export interface CoordinationRoute {
+  id: string;
+  design_run_id?: string;
+  floor_id: string;
+  points: XYZ[];
+  from: string;
+  to: string;
+  dn_mm: number;
+  length_m: number;
+}
+export interface SiteNode {
+  id: string;
+  design_run_id?: string;
+  system?: "supply" | "drain";
+  level_out_m?: number | null;
+  segment_id?: string;
+  name: string;
+  floor_id: string;
+  x_m: number;
+  y_m: number;
+  level_m: number;
+}
 export interface ElementRange {
   start: number;
   count: number;
@@ -79,9 +101,102 @@ export interface Scene {
     schematic_ids: string[];
     /** Draft hot pipes by arrangement. Present only when the run holds a hot-water study. */
     hot_water?: Record<string, { id: string; dn_mm: number; points: XYZ[] }[]>;
+    conduits?: (CoordinationRoute & {
+      layer: "lighting" | "power";
+      circuit_id: string;
+      conductors: number;
+      shared?: boolean;
+    })[];
+    site_routes?: (CoordinationRoute & { system: "supply" | "drain" })[];
+    site_nodes?: SiteNode[];
+    site_status?: string;
     xyz: (Route & { points: XYZ[] })[];
     xy: (Route & { points: [number, number, number | null][] })[];
   };
+}
+function invalidRoutes(s: Scene) {
+  const seen = new Set<string>();
+  const validId = (r: {
+    id: string;
+    floor_id: string;
+    design_run_id?: string;
+  }) => {
+    if (
+      typeof r.id !== "string" ||
+      !r.id.trim() ||
+      seen.has(r.id) ||
+      (r.design_run_id !== undefined &&
+        r.design_run_id !== s.lineage.design_run_id) ||
+      !s.storeys.some((f) => f.id === r.floor_id)
+    )
+      return false;
+    seen.add(r.id);
+    return true;
+  };
+  const nodes = s.layers.site_nodes ?? [];
+  if (
+    nodes.some(
+      (n) =>
+        !validId(n) ||
+        ![n.x_m, n.y_m, n.level_m].every(Number.isFinite) ||
+        (n.level_out_m != null && !Number.isFinite(n.level_out_m)),
+    )
+  )
+    return true;
+  const anchors = new Map(nodes.map((n) => [n.id, n] as const));
+  for (const route of s.layers.site_routes ?? []) {
+    if (route.system !== "supply" && route.system !== "drain") return true;
+    for (const id of [route.from, route.to]) {
+      const anchor = anchors.get(id);
+      if (
+        !anchor ||
+        (anchor.system !== undefined && anchor.system !== route.system)
+      )
+        return true;
+    }
+  }
+  for (const leg of s.layers.conduits ?? []) {
+    if (
+      typeof leg.id !== "string" ||
+      typeof leg.circuit_id !== "string" ||
+      !leg.circuit_id.trim() ||
+      !leg.id.startsWith(leg.circuit_id + ":") ||
+      (leg.layer !== "lighting" && leg.layer !== "power") ||
+      !Number.isInteger(leg.conductors) ||
+      leg.conductors <= 0 ||
+      (leg.shared !== undefined && typeof leg.shared !== "boolean")
+    )
+      return true;
+  }
+  return [...(s.layers.conduits ?? []), ...(s.layers.site_routes ?? [])].some(
+    (r) => {
+      if (
+        !validId(r) ||
+        typeof r.from !== "string" ||
+        !r.from.trim() ||
+        typeof r.to !== "string" ||
+        !r.to.trim() ||
+        !Array.isArray(r.points) ||
+        !Number.isFinite(r.dn_mm) ||
+        r.dn_mm <= 0 ||
+        !Number.isFinite(r.length_m) ||
+        r.length_m <= 0 ||
+        r.points.length < 2
+      )
+        return true;
+      let length = 0;
+      for (const [i, p] of r.points.entries()) {
+        if (!Array.isArray(p) || p.length !== 3 || !p.every(Number.isFinite))
+          return true;
+        if (!i) continue;
+        const q = r.points[i - 1]!;
+        const d = Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
+        if (d === 0) return true;
+        length += d;
+      }
+      return Math.abs(length - r.length_m) > 0.0006;
+    },
+  );
 }
 export function validateScene(s: Scene, project: string, run: string) {
   if (
@@ -91,6 +206,7 @@ export function validateScene(s: Scene, project: string, run: string) {
     s.lineage.design_run_id !== run ||
     !s.lineage.spec_id ||
     !s.storeys.length ||
+    invalidRoutes(s) ||
     !Object.keys(s.surfaces).length ||
     Object.values(s.surfaces).some(
       (a) => !a.length || a.length % 9 !== 0 || !a.every(Number.isFinite),

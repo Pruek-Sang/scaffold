@@ -16,10 +16,60 @@ from app.services.sanitary_fixture_profile import (
 )
 
 
+# XDATA remains the immutable export snapshot. These editable fields belong to
+# each INSERT. WIDTH_MM and DEPTH_MM describe the drawn reservation, not the SKU.
+FIXTURE_ATTRS = {
+    "ITEM_ID": "fixture_id", "SOURCE_ID": "source_id", "TAG": "display_id",
+    "TYPE": "fixture_type", "MODEL": "model", "FLOOR": "floor_number",
+    "ROOM": "room_id", "STATUS": "source_status", "REV": "rev",
+    "WIDTH_MM": "footprint_width_mm", "DEPTH_MM": "footprint_depth_mm",
+    "FOOTPRINT_STATUS": "footprint_status", "DRAIN_MM": "drain_size_mm",
+    "SUPPLY_MM": "supply_size_mm", "VENT_MM": "vent_size_mm",
+}
+_SYMBOLS = {"water_closet": "WC", "lavatory": "LAV", "kitchen_sink": "SINK",
+            "shower": "SHOWER", "floor_drain": "FD"}
+
+
+def fixture_block_name(fixture_type: str, presentation: Mapping[str, Any]) -> str:
+    """One native local shape per kind and exact metric footprint, independent of handedness."""
+    symbol = _SYMBOLS[canonical_fixture_type(fixture_type)]
+
+    def dimension(key: str) -> str:
+        value = float(presentation[key])
+        if not math.isfinite(value) or value <= 0:
+            raise ValueError(f"Invalid fixture footprint {key}")
+        # Keep distinct fractional reservations distinct even beyond six significant digits.
+        return str(value).removesuffix(".0")
+
+    return f"SC_P_{symbol}_{dimension('width_mm')}x{dimension('depth_mm')}"
+
+
+def _insert_fixture(space: Any, fixture_type: str, presentation: Mapping[str, Any],
+                    center: tuple[float, float], rotation_deg: float, layer: str,
+                    xdata: list[tuple[int, Any]]) -> Any:
+    from app.services.generators.dxf_instance_attributes import add_properties
+
+    name = fixture_block_name(fixture_type, presentation)
+    blocks = space.doc.blocks
+    block = blocks.get(name)
+    if block is None:
+        block = blocks.new(name, base_point=(0, 0))
+        # Layer zero, BYLAYER and a local origin let AutoCAD inherit the
+        # INSERT's plot properties. Never put room, sheet or item data here.
+        draw_fixture_contours(block, fixture_type=fixture_type, presentation=presentation,
+                              center=(0., 0.), rotation_deg=0., layer="0", xdata=[])
+    instance = space.add_blockref(name, center, dxfattribs={"layer": layer, "rotation": rotation_deg})
+    instance.set_xdata("SCAFFOLD", [*xdata, (1000, f"recipe_id={RECIPE_ID}")])
+    add_properties(instance, FIXTURE_ATTRS, xdata, float(presentation["width_mm"]), float(presentation["depth_mm"]))
+    return instance
+
+
 def draw_fixture_contours(space: Any, *, fixture_type: str, presentation: Mapping[str, Any],
                           center: tuple[float, float], rotation_deg: float,
-                          layer: str, xdata: list[tuple[int, Any]]) -> list[Any]:
-    """All vertices are fractions of the selected 1:1 footprint in model mm."""
+                          layer: str, xdata: list[tuple[int, Any]], as_block: bool = False) -> list[Any]:
+    """Draw the local contours or place one instance on a document-backed layout."""
+    if as_block and getattr(space, "doc", None) is not None:
+        return [_insert_fixture(space, fixture_type, presentation, center, rotation_deg, layer, xdata)]
     kind = canonical_fixture_type(fixture_type)
     width, depth = float(presentation["width_mm"]), float(presentation["depth_mm"])
     angle = math.radians(rotation_deg)

@@ -842,6 +842,10 @@ def _coordination_overlay(
             coords = [pixel(p) for p in pipe["points"]]
             draw.line(coords, "#15374a", 5 * unit, joint="curve")
             draw.line(coords, "#00afc9", 3 * unit, joint="curve")
+        for pipe in layers.get("site_routes", []):
+            coords = [pixel(p) for p in pipe["points"]]
+            draw.line(coords, "#ffffff", 5 * unit, joint="curve")
+            draw.line(coords, "#0874ca" if pipe["system"] == "supply" else "#008379", 3 * unit, joint="curve")
         label = f"XYZ {len(layers['xyz'])}    XY ONLY {len(layers['xy'])}    MISSING Z {layers['missing_z']}"
     else:
         count = missing = 0
@@ -866,7 +870,7 @@ def render_sanitary_plan(scene: dict[str, Any], floor_id: str, width: int, heigh
     from app.services.bim_lapin.scene_compiler import coordination_layers
 
     layers = coordination_layers(scene)
-    paths = [p for key in ("xyz", "xy") for p in layers[key]
+    paths = [p for key in ("xyz", "xy", "site_routes") for p in layers.get(key, [])
              if p["floor_id"] == floor_id and len(p["points"]) > 1]
     fixtures = [f for f in layers["fixtures"] if f["floor_id"] == floor_id]
     walls = [w for w in scene["walls"] if w["floor_id"] == floor_id]
@@ -1005,7 +1009,8 @@ def render_scene_preview_png(
         from app.services.bim_lapin.scene_compiler import coordination_layers
         layers = coordination_layers(scene)
         if coordination_view == "sanitary":
-            overlay_points = [point for pipe in layers["xyz"] for point in pipe["points"]]
+            overlay_points = [point for pipe in layers["xyz"] + layers.get("site_routes", [])
+                              for point in pipe["points"]]
         else:
             # Share the frame between electrical panels so positions can be compared.
             overlay_points = [[d["x_m"], d["y_m"], d["z_m"]] for key in ("power", "lighting")

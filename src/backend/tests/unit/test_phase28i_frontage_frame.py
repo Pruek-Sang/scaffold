@@ -269,7 +269,7 @@ async def test_actual_archival_pdf_consumers_share_the_physical_frontage(actual_
     validate_pdfa_file(path)
     with pymupdf.open(path) as pdf:
         placed = code == "X3" and result.metadata["setting_out"] is not None
-        assert len(pdf) == {"A1": 2, "A2": 4, "X3": 1 + placed}[code]
+        assert len(pdf) == {"A1": 2, "A2": 8, "X3": 1 + placed}[code]
         if code == "A1":
             from pypdf import PdfReader
 
@@ -293,7 +293,11 @@ async def test_actual_archival_pdf_consumers_share_the_physical_frontage(actual_
                 assert f"SCALE 1:{scale}" in page.get_text()
         if code == "A2":
             titles = record["controls"]["titles"]
-            for page, row in zip(pdf, result.metadata["pages"], strict=True):
+            line_views = result.metadata["pages"]
+            materials = result.metadata["material_pages"]
+            assert len(line_views) == len(materials) == 4
+            assert [row["direction"] for row in materials] == [row["direction"] for row in line_views]
+            for page, row in zip(pdf, [*line_views, *materials], strict=True):
                 assert titles[row["direction"]] in page.get_text()
         else:
             unit = 72. / 25.4
