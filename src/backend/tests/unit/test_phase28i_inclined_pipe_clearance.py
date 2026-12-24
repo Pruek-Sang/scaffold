@@ -17,6 +17,28 @@ from app.services.calculators.clearance_geometry import (
 )
 
 
+def test_upper_branch_clearance_uses_finished_floor_and_pipe_od(monkeypatch):
+    from app.services.calculators import pipe_ceiling_review as review
+
+    room = {"run_id": "R", "room_id": "K", "floor_id": "G", "regions": [{
+        "id": "main", "polygon_mm": [[0, 0], [4000, 0], [4000, 6000], [0, 6000]],
+        "holes_mm": [], "floor_z_mm": 500, "ceiling_z_mm": 3100,
+    }]}
+    monkeypatch.setattr(review, "ceiling_room_geometry", lambda geometry, finish: room)
+    geometry = {"design_run_id": "R", "rooms": [{"id": "K", "name": "Kitchen"}],
+                "walls": [{"floor_id": "G", "thickness_m": .15}],
+                "floors": [{"id": "G", "floor_number": 1, "level_z_m": .5}]}
+    pipe = {"id": "P", "dn_mm": 100, "material": "PVC",
+            "points": [[-1, 2, 3.0], [5, 2, 3.0], [5, 2, 2.9], [-1, 2, 2.9]]}
+    axes = [pipe, {**pipe, "id": "edge", "points": [[0, 0, 2.9], [4, 0, 2.9]]},
+            {**pipe, "id": "riser", "points": [[2, 2, 3.4], [2, 2, 2.7]]},
+            {**pipe, "id": "other"}, {**pipe, "id": "unknown", "points": [[0, 2, None], [4, 2, 2.9]]}]
+    found, = review.pipe_ceiling_review(geometry, [{"floor_id": "G"}], axes, {"P", "edge", "riser", "unknown"})
+    assert (found["room_id"], found["pipe_id"], found["leg_index"]) == ("K", "P", 2)
+    assert found["underside_mm"] == pytest.approx(2900 - 500 - 57)
+    assert found["below_ceiling_mm"] == pytest.approx(257)
+
+
 def _route():
     def patch(kind, y1, y2):
         return {"id": kind, "kind": kind, "polygon_mm": [[0, y1], [4000, y1], [4000, y2], [0, y2]],

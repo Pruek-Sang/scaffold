@@ -387,13 +387,18 @@ def verify_document_pairs(files: dict[str, bytes], snapshot: dict[str, Any]) -> 
             for page in pages:
                 if not page.get_drawings() or not re.search(r"SCALE\s+1:\d+", page.get_text(), re.I):
                     raise ValueError(f"{code} page {page.number + 1} lacks drawing or scale")
+                if code == "A2":
+                    # Each line view links to its material sheet four pages later and vice versa.
+                    paired = (page.number + count // 2) % count + 1
+                    if f"A2({paired}/{count})" not in "".join(page.get_text().split()):
+                        raise ValueError(f"A2 page {page.number + 1} lacks reference to sheet {paired}")
                 if code == "E4" and not re.search(r"R-C-[^\s/]+", page.get_text()):
                     raise ValueError(f"Missing E4 receptacle labels on floor {page.number + 1}")
             return len(pages)
 
     floors = len(snapshot["architecture_geometry"]["floors"])
     check_sheets("FLR-PLAN-PDF", floors)
-    check_sheets("A2", 4)
+    check_sheets("A2", 8)
     check_sheets("A6", 2)
     check_sheets("E4", floors)
     c3, structural = pdf_text("C3"), pdf_text("STR-CALC")
@@ -414,7 +419,7 @@ def verify_document_pairs(files: dict[str, bytes], snapshot: dict[str, Any]) -> 
             or not re.search(rf"{re.escape(system)} / modeled [\d.]+ ohm / design target ≤ {target:g} ohm", x2)):
         raise ValueError("SLD and X2 are inconsistent with the frozen earthing basis")
     return {
-        "sections_and_elevations": "2 sections, 4 elevations with scale and vector ink",
+        "sections_and_elevations": "2 sections, 4 paired line and material elevations with scale and vector ink",
         "plans_and_outlets": f"{floors} levels with plans and E4 labels",
         "C3_vs_STR_CALC": "gravity and wind reference agree",
         "SLD_vs_X2": f"{system}; earth target {target:g} ohm",

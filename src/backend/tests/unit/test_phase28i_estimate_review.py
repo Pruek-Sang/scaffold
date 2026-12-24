@@ -1471,6 +1471,10 @@ def test_hip_valley_drains_to_exterior_edges_and_rejects_altered_drops():
         assert without_verified_eave_drainage(frozen) == original
         props = frozen["ancillary_geometry"]["roof_planes"][0]["properties"]
         layout = props["drainage_layout"]
+        paths = {row["id"]: row["points_mm"] for row in props["drainage_hydraulics"]["conveyance"]["run_paths"]}
+        # The front leader turns to the side wall, clear of the entry canopy and steps below its own eave.
+        assert paths["RW-F1-B"][2][:2] == [hand*12675., 3075.] and paths["RW-F1-B"][3] == [hand*13825., 3075., -100.]
+        assert paths["RW-F6-B"][2][:2] == [hand*7875., 2825.]
         assert len(layout["outlets"]) == len(layout["gutters"]) == 6
         assert {flow["roof_face_id"] for flow in layout["flow_paths"]} == {f["id"] for f in roof["faces"]}
         cover = Polygon([p[:2] for p in roof["boundary_mm"]])

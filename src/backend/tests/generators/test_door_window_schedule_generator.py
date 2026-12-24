@@ -99,8 +99,8 @@ def _input_with_openings() -> tuple[GeneratorInput, dict[str, str]]:
 @pytest.mark.parametrize(
     ("document_code", "sheet_name", "expected_tag", "expected_id", "expected_width"),
     (
-        ("A3", "DOOR-SCHEDULE", "D01", "door", 800),
-        ("A4", "WINDOW-SCHEDULE", "W01", "window", 1200),
+        ("A3", "DOOR-SCHEDULE", "D101", "door", 800),
+        ("A4", "WINDOW-SCHEDULE", "W101", "window", 1200),
     ),
 )
 async def test_schedule_uses_only_matching_opening_geometry(
@@ -119,7 +119,9 @@ async def test_schedule_uses_only_matching_opening_geometry(
     assert worksheet.cell(row=6, column=1).value == expected_tag
     assert worksheet.cell(row=6, column=6).value == expected_width
     assert worksheet.cell(row=5, column=12).value == "ชนิดตามแปลน"
-    assert worksheet.cell(row=6, column=12).value == expected_tag
+    assert worksheet.cell(row=6, column=12).value == f"{expected_tag[0]}01"
+    assert [worksheet.cell(row=6, column=c).value for c in (13, 14)] == (
+        ["Bedroom 1", "ขวา"] if document_code == "A3" else ["-", "-"])
     metadata = dict(workbook["metadata"].values)
     assert workbook["metadata"].sheet_state == "hidden"
     assert json.loads(metadata["opening_ids"]) == [ids[expected_id]]

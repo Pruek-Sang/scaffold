@@ -3509,8 +3509,14 @@ p {
 }
 
 .document-preview-modal:has(.pdf-preview-shell) {
-  height: min(900px, calc(100dvh - 36px));
+  width: min(1600px, 100%);
+  height: calc(100dvh - 36px);
   max-height: calc(100dvh - 36px);
+}
+
+.document-preview-modal header .document-preview-run {
+  display: block;
+  margin-top: 2px;
 }
 
 .document-preview-body:has(.pdf-preview-shell) {
@@ -3529,6 +3535,7 @@ p {
 .pdf-preview-toolbar {
   flex: none;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: center;
   gap: 10px;
@@ -3561,6 +3568,87 @@ p {
   font-family: var(--font-mono);
   font-size: 12px;
   text-align: center;
+}
+
+.pdf-preview-toolbar span.pdf-preview-zoom {
+  min-width: 56px;
+}
+
+.pdf-preview-toolbar button[aria-pressed="true"] {
+  border-color: var(--text);
+}
+
+.pdf-preview-toolbar select {
+  min-width: 0;
+  max-width: min(420px, 100%);
+  height: 34px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--panel-2);
+  color: var(--text);
+  padding: 0 8px;
+  font-size: 13px;
+}
+
+.pdf-sheet-facts {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+  margin: 0;
+  color: var(--text-soft);
+  font-size: 12px;
+}
+
+.pdf-sheet-facts strong {
+  color: var(--text);
+}
+
+.pdf-sheet-facts [data-run-match="mismatch"] {
+  color: #d4483b;
+  font-weight: 800;
+}
+
+.pdf-sheet-grid {
+  display: grid;
+  flex: 1;
+  min-height: 0;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 520px), 1fr));
+  align-content: start;
+  gap: 12px;
+  overflow: auto;
+}
+
+.pdf-sheet-grid button {
+  display: grid;
+  min-width: 0;
+  align-content: start;
+  gap: 4px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--text);
+  padding: 8px;
+  text-align: left;
+}
+
+.pdf-sheet-grid button:hover,
+.pdf-sheet-grid button:focus-visible {
+  border-color: var(--text-soft);
+}
+
+.pdf-sheet-grid canvas {
+  width: 100%;
+  background: #ffffff;
+}
+
+.pdf-sheet-grid strong {
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+
+.pdf-sheet-grid small {
+  color: var(--text-soft);
 }
 
 .pdf-preview-loading {
@@ -3601,6 +3689,15 @@ p {
   height: auto !important;
   background: #ffffff;
   box-shadow: 0 4px 18px rgba(0, 0, 0, 0.22);
+}
+
+.pdf-preview-canvas-wrap[data-zoomed] {
+  grid-template-columns: max-content;
+  justify-items: start;
+}
+
+.pdf-preview-canvas-wrap[data-zoomed] canvas {
+  max-width: none;
 }
 
 .documents-inline-error button {

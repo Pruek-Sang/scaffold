@@ -262,6 +262,12 @@ def bind_exposed_areas(floors: Sequence[object], spec: Mapping[str, Any]) -> Non
                                     "source_status": "derived_preliminary"}
 
 
+def ceiling_tags(finishes: Mapping[str, CeilingFinish]) -> dict[str, str]:
+    """Short code of each ceiling material, the same on E3 and on the floor plan."""
+    return {material: f"CF{number}" for number, material in enumerate(
+        sorted({finish.material_ref for finish in finishes.values()}), 1)}
+
+
 def exposure_label(room: Mapping[str, Any]) -> str:
     item = room.get("ceiling_exposure")
     if item is None:

@@ -376,3 +376,46 @@ def test_invalid_elevation_does_not_create_a_real_zero(invalid):
 
     with pytest.raises(ValueError, match="elevation"):
         sanitary_elevation_evidence([{"z_m": invalid}], "engineer_verified")
+
+
+def test_draft_routes_keep_world_axes_and_reference_points_separate_from_indoor_takeoff():
+    from app.services.bim_lapin.scene_compiler import coordination_layers
+    from app.services.sanitary_site_works import SCHEMA
+    from tests.helpers.coordination_readback import check_step
+
+    spec, calc, pipes = sources()
+    spec["architecture_geometry"]["floors"][0]["level_z_m"] = .5
+    site = {"id": "SW-01", "from": "CW-01", "to": "WM-01", "diameter_mm": 25, "length_m": 1.,
+            "system": "supply", "points": [[0., 0., -.3], [0., 1., -.3]]}
+    calc["route_measurements"]["site_works"] = {
+        "model_hash": "a"*64, "schema": SCHEMA, "status": "PARTIAL", "pipes": [site],
+        "nodes": [{"id": key, "x_m": 0., "y_m": float(i), "level_m": -.3, "kind": "meter", "name": key,
+                   "system": "supply"} for i, key in enumerate(["CW-01", "WM-01"])]}
+    axis = {"id": "C-01:1", "circuit_id": "C-01", "from": "LP-1", "to": "S1", "layer": "lighting",
+            "dn_mm": 20, "length_m": 2., "conductors": 3, "points": [[1, 1, 1], [1, 1, 2], [2, 1, 2]]}
+    def compile_axes(axes):
+        return compile_bim_3d_scene(design_run_id=RUN, spec_id=SPEC, project_name="Test", project_code="P",
+            input_snapshot=spec, sanitary_calc=calc, sanitary_routes=pipes, electrical_routes=axes,
+            electrical_devices=[{"id":"S1","type":"switch","floor_id":"f1","mounting_height_m":1.5,"x_m":2.,"y_m":1.,
+                                 "source_status":"preliminary", "mounting":"wall", "label":"S1", "circuit_id":"C-01"}])
+    scene = compile_axes([axis])
+    viewer = {"storeys": scene["storeys"], "layers": coordination_layers(scene)}
+    assert viewer["layers"]["site_status"] == "PARTIAL"
+    assert not viewer["layers"]["xyz"] and len(viewer["layers"]["xy"]) == 1
+    text = render_ifc4_step(scene)
+    check_step(text, viewer)
+    for field in ("ConduitLength", "SitePipeLength"):
+        with pytest.raises(AssertionError):
+            check_step(text.replace(field, "CentrelineLength"), viewer)
+    shifted = copy.deepcopy(viewer)
+    for point in shifted["layers"]["conduits"][0]["points"]:
+        point[0] += .1
+    with pytest.raises(AssertionError):
+        check_step(text, shifted)
+    with pytest.raises(ValueError, match="duplicate"):
+        compile_axes([axis, axis])
+    with pytest.raises(ValueError, match="length"):
+        compile_axes([{**axis, "length_m": 99}])
+    calc["route_measurements"]["site_works"]["model_hash"] = "b"*64
+    with pytest.raises(ValueError, match="another sanitary model"):
+        compile_axes([axis])

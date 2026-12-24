@@ -6,7 +6,12 @@ from hashlib import sha256
 import io
 import math
 from typing import Any
+import unicodedata
 
+from app.services.generators.arch_3d_section_sheet import (
+    draw_section_cut_sheets,
+    model_section_cuts,
+)
 from app.services.generators.base import BaseGenerator, GeneratorInput, GeneratorResult
 from app.services.generators.drawing_conventions import (
     CONVENTION_VERSION,
@@ -22,6 +27,7 @@ from app.services.generators.pdf_design_system import (
     draw_go_eng_hybrid_sheet_chrome,
     draw_go_eng_panel_notes,
     draw_go_eng_panel_table,
+    fit_go_eng_panel_table_rows,
     short_audit_ref,
 )
 from app.services.generators.pdf_fonts import get_pdf_font_name
@@ -30,21 +36,148 @@ from reportlab.lib import colors
 from reportlab.lib.pagesizes import A3, landscape
 from reportlab.lib.units import mm
 from reportlab.lib.utils import ImageReader, simpleSplit
+from reportlab.pdfbase.pdfmetrics import getAscentDescent, getFont, stringWidth
 from reportlab.pdfgen import canvas as pdf_canvas
+from shapely.geometry import Polygon, box as label_rectangle
 
 
-def _rgb_reader(png_bytes: bytes) -> ImageReader:
+def _rgb_reader(png_bytes: bytes, *, crop_out: list[int] | None = None) -> ImageReader:
     img = Image.open(io.BytesIO(png_bytes)).convert("RGB")
     background = Image.new("RGB", img.size, img.getpixel((0, 0)))
     box = ImageChops.difference(img, background).getbbox()
     if box:
         margin = round(min(img.size) * 0.025)
-        img = img.crop((max(0, box[0] - margin), max(0, box[1] - margin),
-                        min(img.width, box[2] + margin), min(img.height, box[3] + margin)))
+        bounds = (max(0, box[0] - margin), max(0, box[1] - margin),
+                  min(img.width, box[2] + margin), min(img.height, box[3] + margin))
+        img = img.crop(bounds)
+    else:
+        bounds = (0, 0, img.width, img.height)
+    if crop_out is not None:
+        crop_out[:] = bounds
     out = io.BytesIO()
     img.save(out, format="JPEG", quality=93, optimize=True)
     out.seek(0)
     return ImageReader(out)
+
+
+def _project_cutaway_point(
+    point: tuple[float, float, float], projection: dict[str, Any],
+    crop: list[int], origin: tuple[float, float], factor: float,
+) -> tuple[float, float]:
+    """Map the actual renderer's output pixels through crop and PDF placement."""
+    rel = [value - centre for value, centre in zip(point, projection["center"], strict=True)]
+    u = projection["cx"] + projection["scale"] * sum(a * b for a, b in zip(rel, projection["right"], strict=True))
+    v = projection["cy"] - projection["scale"] * sum(a * b for a, b in zip(rel, projection["up"], strict=True))
+    return origin[0] + (u - crop[0]) * factor, origin[1] + (crop[3] - v) * factor
+
+
+def _label_pixels_clear(mask: Image.Image, bounds: tuple[float, float, float, float],
+                        crop: list[int], origin: tuple[float, float], factor: float) -> bool:
+    left, bottom, right, top = bounds
+    x0 = math.floor((left - origin[0]) / factor + crop[0])
+    x1 = math.ceil((right - origin[0]) / factor + crop[0])
+    y0 = math.floor(crop[3] - (top - origin[1]) / factor)
+    y1 = math.ceil(crop[3] - (bottom - origin[1]) / factor)
+    if not (crop[0] <= x0 < x1 <= crop[2] and crop[1] <= y0 < y1 <= crop[3]):
+        return False
+    return mask.crop((x0, y0, x1, y1)).getextrema() == (255, 255)
+
+
+def _cutaway_caption(
+    spec: dict[str, Any], storey: dict[str, Any], cut_z: float,
+) -> str:
+    """Only publish absolute levels backed by the same frozen floor as the scene."""
+    arch = spec.get("architecture_geometry") or spec.get("_architecture_geometry_snapshot")
+    floors = (arch.get("floors") or []) if isinstance(arch, dict) else []
+    matches = [
+        floor for floor in floors
+        if floor.get("id") is not None and str(floor["id"]) == storey.get("id")
+        and int(floor["floor_number"]) == storey["floor_number"]
+    ]
+    elevation = float(storey["elevation_m"])
+    height = cut_z - elevation
+    relative = f"ตัดสูง {height:.2f} ม. จาก FFL"
+    source = matches[0].get("level_z_m") if len(matches) == 1 else None
+    if source is None or not math.isfinite(elevation) or round(float(source), 4) != elevation:
+        return f"{relative} | ไม่มีระดับ FFL ยืนยัน"
+
+    def level(value: float) -> str:
+        whole, fraction = f"{value:+.4f}".split(".")
+        return whole + "." + fraction.rstrip("0").ljust(2, "0")
+
+    return f"FFL {level(elevation)} ม. | {relative} | ระดับตัด {level(cut_z)} ม."
+
+
+def _label_box(
+    room: Polygon, mask: Image.Image, crop: list[int], origin: tuple[float, float],
+    factor: float, width: float, height: float, occupied: list[Polygon],
+) -> Polygon | None:
+    """Try the interior point, then nearby measured boxes in the same projected room."""
+    if room.is_empty or not room.is_valid or min(width, height, factor) <= 0:
+        return None
+    half_w, half_h = width / 2, height / 2
+    x0, y0, x1, y1 = room.bounds
+    left = max(x0, origin[0]) + half_w
+    right = min(x1, origin[0] + (crop[2] - crop[0]) * factor) - half_w
+    bottom = max(y0, origin[1]) + half_h
+    top = min(y1, origin[1] + (crop[3] - crop[1]) * factor) - half_h
+    if left > right or bottom > top:
+        return None
+    anchor = room.representative_point()
+    # Derive the grid from label size and image resolution, never from a house type.
+    nx = max(1, math.ceil((right - left) / max(factor, width / 4)))
+    ny = max(1, math.ceil((top - bottom) / max(factor, height / 4)))
+    ax, ay = anchor.x, anchor.y
+    candidates = [
+        (left + (right - left) * i / nx, bottom + (top - bottom) * j / ny)
+        for i in range(nx + 1) for j in range(ny + 1)
+    ]
+    candidates.sort(key=lambda p: (p[0] - ax) ** 2 + (p[1] - ay) ** 2)
+    for x, y in [(ax, ay), *candidates]:
+        bounds = (x - half_w, y - half_h, x + half_w, y + half_h)
+        if not _label_pixels_clear(mask, bounds, crop, origin, factor):
+            continue
+        rect = label_rectangle(*bounds)
+        if room.covers(rect) and not any(rect.intersects(other) for other in occupied):
+            return rect
+    return None
+
+
+def _wrap_room_name(name: str, font: str, size: float, available: float) -> str:
+    """Break overlong runs only, keeping Thai vowel and tone marks with their base."""
+    lines: list[str] = []
+    for line in simpleSplit(name, font, size, available):
+        if stringWidth(line, font, size) <= available:
+            lines.append(line)
+            continue
+        clusters: list[str] = []
+        for char in line:
+            if clusters and unicodedata.category(char).startswith("M"):
+                clusters[-1] += char
+            else:
+                clusters.append(char)
+        run = ""
+        for cluster in clusters:
+            if run and stringWidth(run + cluster, font, size) > available:
+                lines.append(run)
+                run = ""
+            run += cluster
+        lines.append(run)
+    return "\n".join(lines)
+
+
+def _room_inventory(
+    spaces: list[dict[str, Any]], placed: set[tuple[str, str]],
+) -> tuple[list[tuple[str, str, str]], list[tuple[str, str, str]]]:
+    missing: list[tuple[str, str, str]] = []
+    labelled: list[tuple[str, str, str]] = []
+    for space in sorted(spaces, key=lambda sp: (int(sp["floor_number"]), str(sp["code"]))):
+        key = (str(space["floor_id"]), str(space["id"]))
+        rows = labelled if key in placed else missing
+        rows.append((
+            f"F{space['floor_number']}", str(space["name"]), f"{float(space['area_sqm']):.1f} ตร.ม.",
+        ))
+    return missing, labelled
 
 
 class Arch3DSheetsGenerator(BaseGenerator):
@@ -70,6 +203,7 @@ class Arch3DSheetsGenerator(BaseGenerator):
         civil_calc = (input_data.calc_results or {}).get("civil")
         from app.services.bim_lapin.preview_renderer import COORDINATION_VIEWS, render_sanitary_plan, render_scene_preview_png
         from app.services.bim_lapin.scene_compiler import compile_bim_3d_scene, coordination_layers
+        from app.services.electrical_route_review import conduit_axes
 
         raw_arch = spec.get("architecture_geometry")
         arch_geo_0: dict[str, Any] = raw_arch if isinstance(raw_arch, dict) else {}
@@ -87,6 +221,7 @@ class Arch3DSheetsGenerator(BaseGenerator):
         electrical = (input_data.calc_results or {}).get("electrical") or {}
         scene = compile_bim_3d_scene(
             electrical_devices=electrical.get("coordination_devices"),
+            electrical_routes=conduit_axes(electrical),
             sanitary_calc=(input_data.calc_results or {}).get("sanitary"),
             sanitary_routes=((input_data.house_ledger or {}).get("sanitary") or {}).get("pipe_routes"),
             input_snapshot=spec,
@@ -129,14 +264,17 @@ class Arch3DSheetsGenerator(BaseGenerator):
         px, py, pw, ph = plan
         sx, sy, sw, sh = panel
 
-        cut_storeys: list[dict[str, Any]] = storeys[:2] if storeys else [{"floor_number": 1, "name": "Floor 1", "elevation_m": 0.0}]
+        cut_storeys: list[dict[str, Any]] = storeys[:2]
+        if not cut_storeys:
+            raise ValueError("A-12 cutaway requires a source storey")
         n_views = len(cut_storeys)
         gap = 4.0 * mm
         cell_w = (pw - gap * (n_views - 1)) / n_views
 
+        placed_rooms: set[tuple[str, str]] = set()
         for idx, st in enumerate(cut_storeys):
-            fl_n = int(st.get("floor_number") or (idx + 1))
-            elev = float(st.get("elevation_m", 0.0))
+            fl_n = int(st["floor_number"])
+            elev = float(st["elevation_m"])
             cut_z = elev + 1.45
             # Keep the selected storey's structure and cut incoming stair
             # geometry at its finished floor so it cannot hang below the view.
@@ -150,8 +288,10 @@ class Arch3DSheetsGenerator(BaseGenerator):
                 "entry_porch": [pr for pr in scene.get("entry_porch") or [] if fl_n == 1],
                 "storey_trim_bands": [],
             }
+            projection: dict[str, Any] = {}
             png = render_scene_preview_png(
                 fl_scene,
+                projection_out=projection,
                 mode="technical_hidden_line",
                 width=960 if n_views == 2 else 1280,
                 height=820,
@@ -169,20 +309,58 @@ class Arch3DSheetsGenerator(BaseGenerator):
             c.setStrokeColor(BORDER_SUBTLE)
             c.setLineWidth(0.8)
             c.rect(vx, py, cell_w, ph, fill=1, stroke=1)
-            reader = _rgb_reader(png)
+            crop: list[int] = []
+            reader = _rgb_reader(png, crop_out=crop)
             iw, ih = reader.getSize()
             bar_h = 16.0 * mm
             avail_h = ph - bar_h - 4 * mm
             f_sc = min((cell_w - 4 * mm) / max(1, iw), avail_h / max(1, ih))
             dw, dh = iw * f_sc, ih * f_sc
+            image_origin = (vx + (cell_w - dw) / 2.0, py + bar_h + (avail_h - dh) / 2.0)
             c.drawImage(
                 reader,
-                vx + (cell_w - dw) / 2.0,
-                py + bar_h + (avail_h - dh) / 2.0,
+                *image_origin,
                 width=dw,
                 height=dh,
                 preserveAspectRatio=True,
             )
+            # A label may cover only a visible slab inside this projected source room.
+            occupied: list[Polygon] = []
+            mask = projection.get("label_safe")
+            if isinstance(mask, Image.Image):
+                size = typo.min_label
+                ascent, descent = getAscentDescent(bold, size)
+                # Include Thai marks above/below the baseline and a clear margin.
+                face_box = getattr(getFont(bold).face, "bbox", None)
+                if face_box is not None:
+                    ascent = max(ascent, face_box[3] * size / 1000)
+                    descent = min(descent, face_box[1] * size / 1000)
+                padding = size * 0.25
+                height = ascent - descent + 2 * padding
+                c.setFont(bold, size)
+                c.setFillColor(INK_PRIMARY)
+                for space in scene.get("spaces") or []:
+                    if space.get("floor_number") != fl_n or space.get("floor_id") != st["id"]:
+                        continue
+                    name = str(space.get("name") or "")
+                    if not name.strip() or space.get("z_bottom_m") != elev:
+                        continue
+                    polygon = Polygon([
+                        _project_cutaway_point(
+                            (float(x), float(y), elev), projection, crop, image_origin, f_sc,
+                        )
+                        for x, y in space["polygon_m"]
+                    ])
+                    rect = _label_box(
+                        polygon, mask, crop, image_origin, f_sc,
+                        c.stringWidth(name, bold, size) + 2 * padding, height, occupied,
+                    )
+                    if rect is None:
+                        continue
+                    left, bottom, right, _ = rect.bounds
+                    c.drawCentredString((left + right) / 2, bottom + padding - descent, name)
+                    occupied.append(rect)
+                    placed_rooms.add((str(space["floor_id"]), str(space["id"])))
             c.setFillColor(SLATE_HEADER)
             c.rect(vx, py, cell_w, bar_h, fill=1, stroke=0)
             c.setFont(bold, typo.body)
@@ -192,26 +370,38 @@ class Arch3DSheetsGenerator(BaseGenerator):
                 py + 9.0 * mm,
                 f"ภาพตัด 3 มิติ ชั้น {fl_n} (3D CUTAWAY FLOOR {fl_n})",
             )
-            c.drawString(vx + 3.5 * mm, py + 3.0 * mm, f"ตัดสูง {cut_z:+.2f} ม.")
+            c.drawString(vx + 3.5 * mm, py + 3.0 * mm, _cutaway_caption(spec, st, cut_z))
             c.restoreState()
 
-        # Right panel: Room inventory by storey
-        room_rows = [
-            (f"F{int(sp.get('floor_number') or 1)}", str(sp.get("name") or ""), f"{float(sp.get('area_sqm') or 0):.1f} ตร.ม.")
-            for sp in sorted(scene.get("spaces") or [], key=lambda r: (int(r.get("floor_number") or 1), str(r.get("code") or "")))
+        # Give rooms without an on-image label first claim on the panel.
+        missing, labelled = _room_inventory(scene.get("spaces") or [], placed_rooms)
+        ratios = (0.14, 0.58, 0.28)
+        cur_y = sy + sh
+        min_y = sy + 52 * mm
+        sections = [
+            ("ห้องที่ไม่ได้วางป้ายบนภาพ", missing),
+            ("พื้นที่ห้องรายชั้น (ROOMS)", labelled),
         ]
-        cur_y = draw_go_eng_panel_table(
-            c,
-            sx,
-            sy + sh,
-            sw,
-            section_title="พื้นที่ห้องรายชั้น (ROOMS)",
-            headers=("ชั้น", "ชื่อห้อง", "พื้นที่"),
-            rows=room_rows,
-            col_ratios=(0.14, 0.58, 0.28),
-            typo=typo,
-            min_y=sy + 52 * mm,
-        )
+        overflow = 0
+        name_width = sw * ratios[1] / sum(ratios) - 6.0
+        for title, group in sections:
+            if not group:
+                continue
+            room_rows = [
+                (floor, _wrap_room_name(name, reg, max(typo.body, typo.min_label), name_width), area)
+                for floor, name, area in group
+            ]
+            count = fit_go_eng_panel_table_rows(
+                room_rows, width=sw, height=cur_y - min_y, col_ratios=ratios,
+                typo=typo, section_title=title,
+            )
+            overflow += len(room_rows) - count
+            if count:
+                cur_y = draw_go_eng_panel_table(
+                    c, sx, cur_y, sw, section_title=title,
+                    headers=("ชั้น", "ชื่อห้อง", "พื้นที่"), rows=room_rows[:count],
+                    col_ratios=ratios, typo=typo, min_y=min_y, require_complete=True,
+                ) - 2 * mm
         draw_go_eng_panel_notes(
             c,
             sx,
@@ -219,6 +409,7 @@ class Arch3DSheetsGenerator(BaseGenerator):
             sw,
             section_title="หมายเหตุภาพตัด 3 มิติ (NOTES)",
             notes=[
+                *([f"ตารางแสดงไม่ครบ {overflow} รายการ โปรดตรวจแปลนพื้น"] if overflow else []),
                 "แสดงมุมมอง Isometric ตัดระดับ +1.45 ม. จากระดับพื้นแต่ละชั้น",
                 *(
                     ["ช่วงบันไดใต้พื้นชั้นบนดูได้จากรูปบันไดเต็ม A-12/2"]
@@ -453,10 +644,11 @@ class Arch3DSheetsGenerator(BaseGenerator):
                 view_box((x2, y, right, h), "ฐานราก ตอม่อ และคานใต้พื้น  /  BELOW FLOOR",
                          render("subgrade", isolated=True))
                 rows = [("ฐานราก", str(counts["foundations"])), ("ตอม่อ", str(len(scene["pedestals"])))]
-                notes = ["สีฟ้าแสดงฐานรากและตอม่อตามแบบร่าง",
+                notes = ["สีฟ้าเข้มแสดงฐานรากและตอม่อ สีฟ้าอ่อนแสดงคานคอดินตามแบบร่าง",
                          "ภาพขวาซ่อนงานเหนือพื้น เพื่อให้เห็นตำแหน่งฐานราก",
                          "ตรวจรายงานดิน ระดับ และแบบโครงสร้างที่อนุมัติก่อนก่อสร้าง"]
             elif number == 4:
+                site = layers.get("site_routes", [])
                 view_box((x, y, left, h), f"02   SANITARY   /   XYZ {counts['pipes_xyz']}   •   MISSING Z {counts['missing_z']}",
                          render("sanitary"))
                 step = (h+gap)/len(storeys)
@@ -466,6 +658,8 @@ class Arch3DSheetsGenerator(BaseGenerator):
                         count = sum(p["floor_id"] == st["id"] for p in layers[key])
                         if count:
                             labels.append(f"{label} {count}")
+                    if site and ix == 0:
+                        labels.append(f"SITE {len(site)}")
                     view_box((x2, y+h-step*(ix+1)+gap, right, step-gap),
                              f"ชั้น {st['floor_number']}   /   " + "   •   ".join(labels or ["ตำแหน่งสุขภัณฑ์"]),
                              render_sanitary_plan(scene, st["id"], 960, 880))
@@ -476,6 +670,9 @@ class Arch3DSheetsGenerator(BaseGenerator):
                          "ภาพขวาเป็นผัง XY วงกลมคือสุขภัณฑ์ ฟ้าคือน้ำดี เขียวคือน้ำทิ้ง น้ำตาลคือท่ออากาศ",
                          ("เส้นประยังขาดระดับ ใช้ตรวจชนหรือความลาดไม่ได้" if counts["pipes_xy"]
                           else "เส้นทึบฉายจากแนว XYZ ระยะตามผังไม่รวมความสูง")]
+                if site:
+                    scope = "ท่อนอกบ้านบางส่วน" if layers["site_status"] == "PARTIAL" else "ท่อนอกบ้านเบื้องต้น"
+                    notes[0] = f"{scope} ดูจุดต่อและระดับใน PIPE-LAYOUT ไม่รวมในราคาซื้อ"
             else:
                 view_box((x, y, left, h), "05   ไฟฟ้ารวม  /  COMBINED", render("combined"))
                 half = (h-gap)/2
@@ -486,12 +683,36 @@ class Arch3DSheetsGenerator(BaseGenerator):
                 notes = ["สี่เหลี่ยมแดงคือไฟฟ้ากำลัง วงกลมเหลืองคือโคมและสวิตช์",
                          "แสดงเฉพาะจุดที่มีความสูงติดตั้ง บวกกับระดับพื้นของชั้นนั้น",
                          "สัญลักษณ์ใช้ชี้ตำแหน่งอุปกรณ์ ไม่แสดงขนาดตัวเครื่องหรือแนวสาย"]
+                conduits = layers.get("conduits") or []
+                if conduits:
+                    rows.append(("วงจรที่แสดงแนวท่อ", str(len({row["circuit_id"] for row in conduits}))))
+                    notes[2] = "สัญลักษณ์ใช้ชี้ตำแหน่งอุปกรณ์ ไม่แสดงขนาดตัวเครื่อง"
+                    notes.append("เส้นแดงและเส้นน้ำตาลคือแกนท่อร้อยสายร่างจาก LP-1 ดูรหัสกล่องและระยะใน E4")
             cursor = draw_go_eng_panel_table(
                 c, sx, sy+sh, sw, section_title="ข้อมูลจากแบบร่าง", headers=("รายการ", "จำนวน"),
                 rows=rows, col_ratios=(.71, .29), typo=style, min_y=sy+55*mm,
             )
             draw_go_eng_panel_notes(c, sx, cursor-4*mm, sw, section_title="การอ่านภาพ", notes=notes,
                                     typo=style, min_y=sy+4*mm)
+
+        # ── LAST PAGES: 3D cut on each section line of A6 ─────────────────
+        ancillary = arch_geo_0.get("ancillary_geometry") or {}
+
+        def open_sheet(number: int, th: str, en: str) -> tuple[Any, Any, Any]:
+            c.showPage()
+            return draw_go_eng_hybrid_sheet_chrome(
+                c, page_w, page_h, project_name=input_data.project_name, project_code=input_data.project_code,
+                drawing_title_th=th, drawing_title_en=en, scale_text="NTS", sheet_no=f"A-12/{number}",
+                sheet_tag="A3L", short_ref=short_audit_ref(audit_tag), status_text="PRELIMINARY 3D",
+                plan_width_ratio=.76,
+            )
+
+        section_views = draw_section_cut_sheets(
+            c, scene, model_section_cuts(ancillary, scene), ancillary.get("roof_planes") or [],
+            first_number=6, open_sheet=open_sheet,
+        )
+        section_sheets = list(dict.fromkeys(row["sheet"] for row in section_views))
+        page_count += len(section_sheets)
         c.save()
         content = finalize_archival_pdf(buf.getvalue())
         return GeneratorResult(
@@ -506,7 +727,9 @@ class Arch3DSheetsGenerator(BaseGenerator):
                 "sheet_size": "A3",
                 "sheet_orientation": "landscape",
                 "sheet_count": page_count,
-                "sheet_ids": ["A-12/1", *(["A-12/2"] if stairs else []), "A-12/3", "A-12/4", "A-12/5"],
+                "sheet_ids": ["A-12/1", *(["A-12/2"] if stairs else []), "A-12/3", "A-12/4", "A-12/5",
+                              *section_sheets],
+                "section_views": section_views,
                 "coordination_views": list(COORDINATION_VIEWS),
                 "coordination_counts": counts,
                 "preview_binding": {

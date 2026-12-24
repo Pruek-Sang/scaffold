@@ -32,6 +32,7 @@ from app.services.generators.electrical_symbol_registry import (
 )
 from app.services.generators.pdf_fonts import get_pdf_font_name
 from app.services.generators.pdf_archival import finalize_archival_pdf
+from app.services.generators.sld_supply_sheet import draw_supply_page, supply_pages
 
 logger = logging.getLogger("scaffold.generators.sld")
 
@@ -194,6 +195,14 @@ class SLDGenerator(BaseGenerator):
                                    sheet_index=len(diagram_chunks) + len(schedule_chunks) + page_index)
             if is_prelim:
                 self._draw_preliminary(c, w, h)
+        checks = supply_pages(self, c, w, h, input_data, topology)
+        issued = len(diagram_chunks) + len(schedule_chunks) + len(grounding_chunks)
+        for page_index, tables in enumerate(checks, start=1):
+            c.showPage()
+            draw_supply_page(self, c, w, h, input_data, topology, tables,
+                             index=page_index, count=len(checks), sheet_index=issued + page_index)
+            if is_prelim:
+                self._draw_preliminary(c, w, h)
         c.save()
 
         buf.seek(0)
@@ -235,7 +244,8 @@ class SLDGenerator(BaseGenerator):
                 "diagram_layout": "distribution-bus-v2",
                 "schedule_sheet_count": len(schedule_chunks),
                 "grounding_sheet_count": len(grounding_chunks),
-                "sheet_count": len(diagram_chunks) + len(schedule_chunks) + len(grounding_chunks),
+                "supply_check_sheet_count": len(checks),
+                "sheet_count": issued + len(checks),
                 "paper_size_mm": [w / mm, h / mm],
                 "electrical_artifact_trace": artifact_trace,
             },
@@ -350,7 +360,7 @@ class SLDGenerator(BaseGenerator):
         c.drawRightString(w - 18 * mm, h - 25 * mm, "SCAFFOLD - SINGLE LINE DIAGRAM")
         c.setFont(get_pdf_font_name(), SLD_TEXT_SIZE_PT)
         c.drawRightString(w - 18 * mm, h - 34 * mm,
-                          f"แผนภาพเส้นเดียว     /     {topology.panel_id}     /     {sheet_index} of {sheet_count}")
+                          f"แผนภาพเส้นเดียว     /     {topology.panel_id}     /     แผ่นแผนภาพ {sheet_index} จาก {sheet_count}")
         if sheet_index > 1:
             c.setFont(get_pdf_font_name(bold=True), 18)
             c.drawString(24 * mm, h - 30 * mm, f"MAIN BUSBAR    /    PANEL {topology.panel_id} BUS    /    {topology.voltage_label}")

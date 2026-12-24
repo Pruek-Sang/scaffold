@@ -179,6 +179,29 @@ def test_rcp_layout_follows_drawing_positions_when_device_ids_change() -> None:
         assert a[0].get_drawings() == b[0].get_drawings()
 
 
+def test_rcp_schedule_names_the_lamps_of_each_switch() -> None:
+    source = _input(light_count=2)
+    text = " ".join(_text(asyncio.run(LightingRCPGenerator().generate(source)).content).split())
+    assert "Living Room > L1 L2" in text and "NO SWITCH" not in text
+    assert "2 lights" in text and "not a conduit route" in text and "E-04" not in text
+
+    composition = source.dxf_composition
+    assert composition is not None
+    first, second, switch = composition.devices
+    one = replace(switch, properties={**switch.properties, "controlled_device_ids": [str(first.id)]})
+    pair = _device("SW-LGT-02", device_type="switch", x_mm=5_600.0, y_mm=400.0, controlled_ids=[str(first.id)])
+
+    def render(devices: list[DXFDeviceInput], runs: dict[str, float] | None = None) -> str:
+        changed = replace(source, dxf_composition=replace(composition, devices=devices),
+                          calc_results={"electrical": {"branch_run_levels": runs}} if runs else {})
+        return " ".join(_text(asyncio.run(LightingRCPGenerator().generate(changed)).content).split())
+
+    # A lamp without a switch is reported. A lamp of two switches asks for two-way switches.
+    assert "NO SWITCH: L2" in render([first, second, one])
+    assert render([first, second, one, pair]).count("2-WAY > L1") == 2
+    assert "(conduit: E-04)" in render([first, second, switch], {"floor-1": 2.7})
+
+
 def test_lighting_rcp_uses_exact_source_device_inventory() -> None:
     result = asyncio.run(LightingRCPGenerator().generate(_input(light_count=2)))
     text = _text(result.content)

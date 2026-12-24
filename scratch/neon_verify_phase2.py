@@ -20,10 +20,10 @@ if _backend_root not in sys.path:
 
 from sqlalchemy import create_engine, text
 
-DATABASE_URL = os.environ.get(
-    "DATABASE_URL",
-    "postgresql+asyncpg://neondb_owner:npg_L7rWaIox0tyc@ep-winter-pond-ao1sneyw.c-2.ap-southeast-1.aws.neon.tech/neondb"
-)
+DATABASE_URL = os.environ.get("LIVE_DB_URL")
+if not DATABASE_URL:
+    print("ERROR: LIVE_DB_URL env var not set")
+    sys.exit(1)
 sync_url = re.sub(r"\+asyncpg", "", DATABASE_URL)
 
 passed = 0

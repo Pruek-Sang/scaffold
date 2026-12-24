@@ -171,6 +171,18 @@ BATHROOM_KEYS = ("bath", "toilet", "wc", "restroom", "sanitary")
 KITCHEN_KEYS = ("kitchen", "pantry", "sink")
 
 
+def with_riser_labels(model: SanitaryRouteModel) -> SanitaryRouteModel:
+    """Use the same two-storey reference on each plan without changing a frozen quantity or model hash."""
+    risers = [replace(seg, floor_number=None) for seg in model.segments if seg.is_interfloor_riser and seg.elevations_m]
+    if not risers:
+        return model
+    _, labelled = _assign_display_ids([], risers)
+    labels = {seg.segment_id: seg.display_id for seg in labelled}
+    return replace(model, segments=[
+        replace(seg, display_id=labels[seg.segment_id]) if seg.segment_id in labels else seg for seg in model.segments
+    ])
+
+
 def _assign_display_ids(
     fixtures: list[SanitaryFixture], segments: list[SanitarySegment]
 ) -> tuple[list[SanitaryFixture], list[SanitarySegment]]:
@@ -796,7 +808,15 @@ def _coordinate_site_drain(input_data: GeneratorInput, segment: SanitarySegment)
                           for offset in (-.01, .01))}
     y_lanes = {y1, y2, *(edge + offset for row in bounds for edge in (row[1], row[3])
                           for offset in (-.01, .01))}
+    rear = (segment.source_ref.get("draft_terminal") or {}).get("side") == "rear" and _site_draft(input_data)
+    # Include a lane in the open rear yard beyond the last footing. Its offset is
+    # derived from this plan, and every proposed segment still has to clear the plot.
+    rear_lanes = []
+    if rear and (edge := max(bound[3] for bound in bounds)) < y2:
+        lane = (edge + y2) / 2
+        rear_lanes = [(start, (x, y1), (x, lane), (x2, lane), end) for x in sorted(x_lanes)]
     candidates = (
+        *rear_lanes,
         *((start, (x, y1), (x, y2), end) for x in sorted(x_lanes)),
         *((start, (x1, y), (x2, y), end) for y in sorted(y_lanes)),
     )
@@ -820,6 +840,12 @@ def _coordinate_site_drain(input_data: GeneratorInput, segment: SanitarySegment)
             "status": "NEEDS_CLEAR_FOUNDATION_ROUTE", "checked_footings": len(footings),
             "blocked_endpoints": blocked_endpoints, "start_m": start, "tank_m": end,
         }})
+    # A side inlet facing back towards the discharge would run across the incoming
+    # pipe. Where possible approach a new rear tank from the house, retaining the
+    # footing checks and the grade-beam report for the actual legs.
+    if rear:
+        approach = [row for row in eligible if row[3][-2][0] == x2 and row[3][-2][1] < y2]
+        eligible = approach or eligible
     _, length, _, points, crossings = min(eligible)
     slope_label = segment.slope_label or ""
     rise, separator, run = slope_label.partition(":")
@@ -830,6 +856,16 @@ def _coordinate_site_drain(input_data: GeneratorInput, segment: SanitarySegment)
         "length_m": round(length, 4), "required_drop_m": round(drop, 4) if drop is not None else None,
         "required_review": ["ground_levels", "inverts", "grade_beam_and_services_clearance"],
     }})
+
+
+def _site_draft(input_data: GeneratorInput) -> bool:
+    """Only choose a tank location for new coordinated drafts, never a measured Run."""
+    spec = input_data.spec_json
+    sanitary = (input_data.calc_results or {}).get("sanitary") or {}
+    pilot = (spec.get("architecture_geometry") or {}).get("pilot_layout") or {}
+    return bool(spec.get("sanitary_route_design_version") and pilot.get("archetype_id") in {"SC-2F-HIP", "SC-1F-MUJI"}
+                and not sanitary.get("route_measurements") and not sanitary.get("pipe_routes")
+                and not (sanitary.get("route_constraints") or {}).get("wastewater_terminal"))
 
 
 def _draft_exterior_site_drain(input_data: GeneratorInput, segment: SanitarySegment) -> SanitarySegment | None:
@@ -851,6 +887,11 @@ def _draft_exterior_site_drain(input_data: GeneratorInput, segment: SanitarySegm
         coordinated = _coordinate_site_drain(input_data, candidate)
         check = coordinated.source_ref["field_coordination"]
         if check["status"] == "PLAN_CLEAR_NEEDS_INVERTS":
+            # Keep both side yards free for the service runs. A side-yard point at the
+            # middle of a lane may fit the terminal but leave no space for the tank and IC.
+            if (side == "rear" and _site_draft(input_data) and coordinated.points[-2][0] == end[0]
+                    and coordinated.points[-2][1] < end[1]):
+                return coordinated
             candidates.append((len(check["grade_beam_plan_crossings"]), check["length_m"], side, coordinated))
     return min(candidates, key=lambda row: row[:3])[3] if candidates else None
 

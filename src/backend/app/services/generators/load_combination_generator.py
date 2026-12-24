@@ -24,6 +24,12 @@ from app.services.generators.pdf_design_system import (
     make_report_page_decorator,
     short_audit_ref,
 )
+from app.services.generators.structural_basis_register import (
+    ROOF_LOAD_HEADERS,
+    floor_load_rows,
+    roof_load_rows,
+    standard_role,
+)
 
 # Legacy palette aliases kept for import compatibility
 GOLD = colors.HexColor("#0F4C81")
@@ -153,6 +159,25 @@ class LoadCombinationGenerator(BaseGenerator):
             ["Reference wind pressure", "W", self._fmt(wind_val), "kN/m2", f"แรงลมอ้างอิง · {wind_source}"],
             ["แรงแผ่นดินไหว (Seismic Load)", "E", seismic_val_display, "g / สถานะ" if combos_v2 is not None else "kN/m2", seismic_source_text],
         ]
+        roof_rows = roof_load_rows(civil_v2)
+        if (
+            isinstance(civil_v2, dict)
+            and isinstance(framing := civil_v2.get("framing"), dict)
+            and framing.get("room_loads")
+        ):
+            floor_rows = floor_load_rows(civil_v2)
+            used = ("จากน้ำหนักรายห้องใน STR-CALC ข้อ 5.3 รวมพื้นและวัสดุผิว ไม่รวมผนังและคาน",
+                    "จากน้ำหนักรายห้องใน STR-CALC ข้อ 5.3 ค่าสูงเป็นที่จอดรถ" if any("วางบนดิน" in row[3] for row in floor_rows)
+                    else "จากน้ำหนักรายห้องใน STR-CALC ข้อ 5.3")
+            for position, source_text in enumerate(used):
+                values = sorted(float(row[position + 1]) for row in floor_rows)
+                load_rows[position][2] = (f"{values[0]:.2f}" if values[0] == values[-1]
+                                          else f"{values[0]:.2f} ถึง {values[-1]:.2f}")
+                load_rows[position][4] = source_text
+        if roof_rows and roof_live_val is None:
+            load_rows[2][2], load_rows[2][4] = "ดูรายผืน", "ค่าที่ใช้ตรวจแป อยู่ในตารางถัดไป"
+        if roof_rows and wind_val is None:
+            load_rows[3][2], load_rows[3][4] = "ดูรายผืน", "ค่าสมมติรายผืน อยู่ในตารางถัดไป รอแรงลมของที่ตั้ง"
         story.append(Paragraph("1. น้ำหนักบรรทุกพื้นฐานในการออกแบบ (Design Load Basis)", styles["h1"]))
         story.append(
             build_fullwidth_table(
@@ -171,6 +196,21 @@ class LoadCombinationGenerator(BaseGenerator):
                     styles["muted"],
                 )
             )
+        if roof_rows:
+            story.append(Spacer(1, 3 * mm))
+            story.append(
+                build_fullwidth_table(
+                    ROOF_LOAD_HEADERS,
+                    roof_rows,
+                    col_ratios=[25, 15, 15, 15, 15, 15],
+                    alignments=["LEFT", "RIGHT", "RIGHT", "RIGHT", "RIGHT", "RIGHT"],
+                    styles=styles,
+                )
+            )
+            story.append(Spacer(1, 1 * mm))
+            story.append(Paragraph(
+                "แรงบนผืนหลังคาเป็น kN/m² ใช้ตรวจแปในรอบนี้ ค่าลมเป็นค่าสมมติเบื้องต้น", styles["muted"],
+            ))
         story.append(Spacer(1, 4 * mm))
 
         if combos_v2 is not None:
@@ -197,7 +237,7 @@ class LoadCombinationGenerator(BaseGenerator):
             story.append(CondPageBreak(45 * mm))  # Keep the heading with its first rows.
             story.append(Paragraph("3. มาตรฐานวิศวกรรมอ้างอิง (Standards)", styles["h1"]))
             standards = [
-                [str(st).replace("NEEDS_SITE_DATA", "Site data required"), "ใช้ในโปรไฟล์การคำนวณรอบนี้ (Frozen Run Profile)"]
+                [str(st).replace("NEEDS_SITE_DATA", "Site data required"), standard_role(str(st), seismic_status)]
                 for st in combos_v2.get("standards", [])
             ]
             story.append(
@@ -276,6 +316,8 @@ class LoadCombinationGenerator(BaseGenerator):
                     "ordinary_roof_live_kn_m2": self._number(roof_live_val),
                     "reference_wind_pressure_kn_m2": self._number(wind_val),
                     "wind_reference_status": wind_status,
+                    "roof_planes": [dict(zip(("roof", "dead", "equipment", "live", "wind_down", "wind_uplift"), row,
+                                             strict=True)) for row in roof_rows],
                 },
                 "standards": standards_meta,
             },

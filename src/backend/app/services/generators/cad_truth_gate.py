@@ -38,6 +38,7 @@ from app.services.generators.sanitary_installation_evidence import (
     CODES as INSTALLATION_CODES, gap_fixtures, installation_points, pending,
 )
 from app.services.calculators.floor_plate_source import read_floor_plate_region_mm
+from app.services.calculators.foundation_source import FOOTING_TOP_BELOW_SLAB_M
 from app.services.generators.elevation_pdf_dimension_proof import (
     verify_elevation_pdf_dimension_ink as _verify_elevation_pdf_dimension_ink,
 )
@@ -1388,6 +1389,24 @@ def _verify_structural_footings(
         )
 
 
+_PLAN_SYMBOL_MARKERS = frozenset({"OPENING", "STRUCTURAL_COLUMN_SOURCE"})
+
+
+def _plan_symbol_parts(entity: Any) -> tuple[Any, ...]:
+    """Read opening or column ink in WCS without exploding or modifying shared block definitions."""
+    if entity.dxftype() != "INSERT" or _PLAN_SYMBOL_MARKERS.isdisjoint(_xdata_markers(entity)):
+        return (entity,)
+    if entity.block() is None:
+        return ()
+    tags = list(entity.get_xdata(APPID_SCAFFOLD))
+    parts = tuple(entity.virtual_entities())
+    for part in parts:
+        if part.dxf.layer == "0":
+            part.dxf.layer = entity.dxf.layer
+        part.set_xdata(APPID_SCAFFOLD, tags)
+    return parts
+
+
 def _verify_civil_v2_column_and_beam_outlines(
     *, document: Any, file_name: str, source: Mapping[str, Any],
     tolerance_mm: float, checks: list[dict[str, Any]], errors: list[str],
@@ -1411,18 +1430,24 @@ def _verify_civil_v2_column_and_beam_outlines(
             error = None
             valid = False
             if len(entities) == 1:
-                entity = entities[0]
+                ref = entities[0]
+                parts = _plan_symbol_parts(ref) if collection == "columns" else (ref,)
+                entity = parts[0] if len(parts) == 1 else None
                 floor = row.get("floor_number", source["ground_floor"])
                 is_upper = floor != source["ground_floor"]
                 expected_layer = f"{layer}-F{floor}" if is_upper else layer
                 expected_sheet = f"S-{100 + floor:03d}" if is_upper else "S-101"
-                tags = _xdata_mapping(entity)
-                valid = (entity.dxftype() == "LWPOLYLINE" and entity.dxf.layer == expected_layer
+                tags = _xdata_mapping(ref)
+                valid = (entity is not None and entity.dxftype() == "LWPOLYLINE"
                          and entity.closed and not entity.has_arc
+                         and ref.dxf.layer == entity.dxf.layer == expected_layer
                          and tags.get("cad_sheet_id") == expected_sheet
                          and (not is_upper or tags.get("floor_number") == str(floor)))
-                if valid:
-                    xy = [(float(x), float(y)) for x, y in entity.get_points("xy")]
+                if valid and ref.dxftype() == "INSERT":
+                    valid = (ref.mcount == 1 and not _annotation_ink_hidden(document, ref)
+                             and not _annotation_ink_hidden(document, entity))
+                if valid and entity is not None:
+                    xy = [(float(p.x), float(p.y)) for p in entity.vertices_in_wcs()]
                     if collection == "columns":
                         cx, cy = float(row["x_mm"]), float(row["y_mm"])
                         width, depth = float(row["section_width_mm"]), float(row["section_depth_mm"])
@@ -2022,7 +2047,7 @@ def _verify_connected_wet_openings(
             if room_id is not None and room_id not in {opening.get("room_id"), opening.get("connects_to_room_id")}:
                 continue
             identifier = str(opening.get("id") or "")
-            entities = groups.get((sheet_id, identifier), [])
+            references = groups.get((sheet_id, identifier), [])
             issues: list[str] = []
             try:
                 wall = walls[str(opening.get("host_wall_segment_id"))]
@@ -2045,6 +2070,7 @@ def _verify_connected_wet_openings(
                         outside.append(identifier)
                         continue
                 focused.append(identifier)
+                entities = [part for ref in references for part in _plan_symbol_parts(ref)]
                 side = str(opening.get("swing_side") or "").lower()
                 direction = str(opening.get("swing_direction") or "").lower()
                 direction = {"in": "inward", "out": "outward"}.get(direction, direction)
@@ -2085,7 +2111,9 @@ def _verify_connected_wet_openings(
                             or not (near(arc.start_point, a) and near(arc.end_point, b)
                                     or near(arc.start_point, b) and near(arc.end_point, a))):
                         issues.append("source swing centre/radius/endpoints/sweep differs")
-                for entity in entities:
+                # A visible child cannot override a hidden or frozen parent reference.
+                inserts = [ref for ref in references if ref.dxftype() == "INSERT"]
+                for entity in (*inserts, *entities):
                     failure = _sanitary_part_plot_failure(document, entity, sheet_id)
                     if failure:
                         issues.append(f"{entity.dxftype()} not plotted: {failure}")
@@ -2103,20 +2131,71 @@ def _verify_connected_wet_openings(
                       "zone_applicability": "actual source threshold midpoint, not renderer availability"})
 
 
+def _sanitary_parts(document: Any, failures: list[str] | None = None) -> list[Any]:
+    """Read world contours for existing plan, crop and leader checks without exploding the file."""
+    from app.services.generators.sanitary_fixture_presentation import FIXTURE_ATTRS
+
+    result: list[Any] = []
+    for ref in document.modelspace():
+        if ref.dxftype() in {"TEXT", "MTEXT"} or "SANITARY_FIXTURE" not in _xdata_markers(ref):
+            continue
+        if ref.dxftype() != "INSERT":
+            result.append(ref)
+            continue
+        data = _xdata_mapping(ref)
+        sheet = data.get("cad_sheet_id", "")
+        label = f"{sheet}/{data.get('fixture_id', '?')}"
+        block = ref.block()
+        if block is None:
+            if failures is not None:
+                failures.append(f"{label}: missing fixture definition")
+            continue
+        if failures is not None:
+            defs = list(block.attdefs())
+            attrs = {a.dxf.tag: a.dxf.text for a in ref.attribs}
+            expected = {tag: data.get(field, "") for tag, field in FIXTURE_ATTRS.items()}
+            if (len(defs) != len(expected) or {d.dxf.tag for d in defs} != set(expected)
+                    or any(d.is_const for d in defs) or len(ref.attribs) != len(expected)
+                    or attrs != expected):
+                failures.append(f"{label}: fixture attributes differ from source")
+            if (ref.mcount != 1 or tuple(ref.dxf.extrusion) != (0, 0, 1)
+                    or any(not math.isclose(float(ref.dxf.get(axis, 1)), 1.0)
+                           for axis in ("xscale", "yscale", "zscale"))):
+                failures.append(f"{label}: unexpected fixture transform")
+            issue = _sanitary_part_plot_failure(document, ref, sheet)
+            if issue:
+                failures.append(f"{label}: {issue}")
+        tags = list(ref.get_xdata(APPID_SCAFFOLD))
+        parts = list(ref.virtual_entities())
+        if failures is not None and (not parts or len(parts) != len(block) - len(list(block.attdefs()))):
+            failures.append(f"{label}: incomplete fixture definition")
+        for part in parts:
+            local = _xdata_mapping(part)
+            if failures is not None:
+                if "fixture_id" in local or "source_id" in local:
+                    failures.append(f"{label}: shared symbol contains instance IDs")
+                if part.dxftype() == "CIRCLE" and part.dxf.center.distance(ref.dxf.insert) > 0.01:
+                    failures.append(f"{label}: displaced fixture insertion point")
+            if part.dxf.layer == "0":
+                part.dxf.layer = ref.dxf.layer
+            role = [(1000, "contour_role=" + local["contour_role"])] if "contour_role" in local else []
+            part.set_xdata(APPID_SCAFFOLD, [*tags, *role])
+            result.append(part)
+    return result
+
+
 def _verify_sanitary_contours(*, document: Any, file_name: str, fixtures: list[Mapping[str, Any]],
                               building_rotation_deg: float, checks: list[dict[str, Any]],
                               errors: list[str]) -> None:
     """Inspect native contours independently of recipe names/declared roles."""
     source = {str(row.get("fixture_id")): row for row in fixtures}
     groups: dict[tuple[str, str], list[Any]] = {}
-    for entity in document.modelspace():
+    failed: list[str] = []
+    for entity in _sanitary_parts(document, failed):
         data = _xdata_mapping(entity)
-        if "SANITARY_FIXTURE" not in _xdata_markers(entity) or entity.dxftype() in {"TEXT", "MTEXT"}:
-            continue
         fixture_id, sheet_id = data.get("fixture_id"), data.get("cad_sheet_id")
         if fixture_id and sheet_id:
             groups.setdefault((sheet_id, fixture_id), []).append(entity)
-    failed: list[str] = []
     for (sheet_id, fixture_id), entities in groups.items():
         def verify_plotted(entity: Any, part: str, sheet: str = sheet_id,
                            identifier: str = fixture_id) -> None:
@@ -2382,8 +2461,9 @@ def _verify_fixture_coordinates(
                 )
             )
     actual: dict[tuple[str, str], list[tuple[float, float]]] = {}
-    for entity in document.modelspace().query("CIRCLE"):
-        if "SANITARY_FIXTURE" not in _xdata_markers(entity):
+    parts = _sanitary_parts(document)
+    for entity in parts:
+        if entity.dxftype() != "CIRCLE":
             continue
         data = _xdata_mapping(entity)
         fixture_id = data.get("fixture_id")
@@ -2418,9 +2498,7 @@ def _verify_fixture_coordinates(
 
     sheet_by_id = {str(sheet["sheet_id"]): sheet for sheet in plan_sheets}
     groups: dict[tuple[str, str], list[Any]] = {}
-    for entity in document.modelspace():
-        if "SANITARY_FIXTURE" not in _xdata_markers(entity) or entity.dxftype() in {"TEXT", "MTEXT"}:
-            continue
+    for entity in parts:
         data = _xdata_mapping(entity)
         key = data.get("cad_sheet_id", ""), data.get("fixture_id", "")
         if key[0] in sheet_by_id and key[1] in source_by_id:
@@ -2698,10 +2776,10 @@ def _plan_source_geometry(
         from app.services.generators.cad_rendered_drafting_gate import _plotted_model_entities
 
         entities = tuple(_plotted_model_entities(document, plotted_viewport, entities))
-    for entity in entities:
+    sheet_parts = (part for ref in entities if _xdata_mapping(ref).get("cad_sheet_id") == sheet_id
+                   for part in _plan_symbol_parts(ref))
+    for entity in sheet_parts:
         data = _xdata_mapping(entity)
-        if data.get("cad_sheet_id") != sheet_id:
-            continue
         identity = next(
             (
                 (key, data[key])
@@ -3818,6 +3896,447 @@ def _verify_section_slab_projection(
                       "tolerance_mm": tolerance_mm})
 
 
+def _verify_section_foundations(
+    *, document: Any, file_name: str, composition: Mapping[str, Any],
+    tolerance_mm: float, checks: list[dict[str, Any]], errors: list[str],
+) -> None:
+    """Compare section footings with the Civil V2 rows used by the plan and schedule.
+
+    The crossing is solved here by clipping the cut against each rectangle, so
+    this does not reuse the drawing helper's selection. A cut that misses every
+    footing must show the whole nearest row on the viewed side, and nothing behind it.
+    """
+    civil_v2 = composition.get("structural_v2")
+    sources = _rows(civil_v2.get("footings")) if isinstance(civil_v2, Mapping) else []
+    if not sources:
+        return  # Earlier runs have no Civil V2 foundation to compare with.
+    rows = {str(row["id"]): row for row in sources}
+    if len(rows) != len(sources):
+        raise ValueError("duplicate Civil V2 footing codes")
+    ground_floor = min(_rows(composition.get("floors")), key=lambda floor: int(floor["floor_number"]))
+    default_top = (float(ground_floor["level_z_mm"]) - float(ground_floor.get("slab_thickness_mm") or 150.0)
+                   - FOOTING_TOP_BELOW_SLAB_M * 1000.0)
+    entities = list(document.modelspace())
+    for section in _rows(composition.get("section_lines")):
+        identity = str(section["section_id"])
+        sx, sy, ex, ey = (float(section[key]) for key in ("start_x_mm", "start_y_mm", "end_x_mm", "end_y_mm"))
+        length = math.hypot(ex - sx, ey - sy)
+        if length <= .01 or not math.isfinite(length):
+            raise ValueError("invalid section cut")
+        ux, uy = (ex - sx) / length, (ey - sy) / length
+
+        def crossing(row: Mapping[str, Any]) -> tuple[float, float] | None:
+            low, high = -math.inf, math.inf
+            for origin, step, near, size in (
+                (sx, ux, float(row["x_mm"]), float(row["width_mm"])),
+                (sy, uy, float(row["y_mm"]), float(row["length_mm"])),
+            ):
+                if abs(step) <= 1e-9:
+                    if not near < origin < near + size:
+                        return None
+                    continue
+                first, second = sorted(((near - origin) / step, (near + size - origin) / step))
+                low, high = max(low, first), min(high, second)
+            return (low, high) if min(high, length) - max(low, 0.0) > 1e-6 else None
+
+        cuts = {code: span for code, row in rows.items() if (span := crossing(row)) is not None}
+        # Rotate to (station along the cut, distance ahead of the viewer).
+        facing = {"north": (0.0, 1.0), "south": (0.0, -1.0), "east": (1.0, 0.0), "west": (-1.0, 0.0)}.get(
+            re.split(r"[_\s]+", str(section.get("view_direction") or "").strip().casefold())[-1], (-uy, ux))
+        ahead: dict[str, tuple[float, float, str, float]] = {}
+        for code, row in rows.items():
+            x0, y0 = float(row["x_mm"]) - sx, float(row["y_mm"]) - sy
+            corners = [(px, py) for px in (x0, x0 + float(row["width_mm"])) for py in (y0, y0 + float(row["length_mm"]))]
+            along = [px * ux + py * uy for px, py in corners]
+            away = [px * facing[0] + py * facing[1] for px, py in corners]
+            if sum(away) > 0 and max(along) > 0 and min(along) < length:
+                ahead[code] = (round(min(away), 3), round(min(along), 3), code, sum(away) / 4)
+        front = min(ahead.values(), default=None)
+        visible: set[str] = set() if cuts or front is None else {
+            code for code, row_ahead in ahead.items() if abs(row_ahead[3] - front[3]) <= 50.0}
+        owned = [entity for entity in entities
+                 if _xdata_mapping(entity).get("sheet_layout") == f"SECTION-{identity}"]
+        grounds = [entity for entity in owned if "SECTION_GROUND" in _xdata_markers(entity)]
+        actual = [entity for entity in owned if "SECTION_FOOTING" in _xdata_markers(entity)]
+        labels = [entity for entity in owned if "SECTION_FOOTING_LABEL" in _xdata_markers(entity)]
+        codes = [_xdata_mapping(entity).get("footing_id", "") for entity in actual]
+        issues = []
+        if len(grounds) != 1 or grounds[0].dxftype() != "LINE":
+            issues.append("section has no single ground datum")
+        if len(set(codes)) != len(codes):
+            issues.append("footing is drawn more than once")
+        if set(codes) - set(rows):
+            issues.append(f"footings are not in the structural plan: {sorted(set(codes) - set(rows))}")
+        if cuts and set(codes) != set(cuts):
+            issues.append(f"cut footings differ: expected {sorted(cuts)}, drawn {sorted(set(codes))}")
+        if not cuts and set(codes) != visible:
+            issues.append(f"projected footings differ: expected {sorted(visible)}, drawn {sorted(set(codes))}")
+        notes = [entity.dxf.text for entity in owned
+                 if "SECTION_NOTE" in _xdata_markers(entity) and entity.dxftype() == "TEXT"
+                 and _section_entity_is_plotted(document, entity)]
+        for text, needed in (("FOUNDATION IN PROJECTION", bool(visible)),
+                             ("No foundation cut or ahead of this view / see foundation plan", not cuts and not visible)):
+            if notes.count(text) != int(needed):
+                issues.append(f"note {text!r} is {'missing or repeated' if needed else 'not true for this section'}")
+        wanted_status = "cut" if cuts else "projected"
+        for entity, code in zip(actual, codes, strict=True):
+            if code not in rows or len(grounds) != 1 or grounds[0].dxftype() != "LINE":
+                continue
+            row = rows[code]
+            tags = _xdata_mapping(entity)
+            if tags.get("projection_status") != wanted_status:
+                issues.append(f"{code}: wrong cut or projected status")
+            if entity.dxftype() != "LWPOLYLINE" or not entity.closed or entity.has_arc:
+                issues.append(f"{code}: outline is not a closed straight contour")
+                continue
+            if not _section_entity_is_plotted(document, entity):
+                issues.append(f"{code}: outline is hidden or outside its sheet")
+            origin = grounds[0].dxf.start
+            local = [(x - origin.x, y - origin.y) for x, y in entity.get_points("xy")]
+            if code in cuts:
+                left, right = cuts[code]
+            else:
+                x, y = float(row["x_mm"]), float(row["y_mm"])
+                stations = [(px - sx) * ux + (py - sy) * uy
+                            for px in (x, x + float(row["width_mm"])) for py in (y, y + float(row["length_mm"]))]
+                left, right = min(stations), max(stations)
+            top = float(row["top_z_mm"]) if row.get("top_z_mm") is not None else default_top
+            expected = (left, top - float(row["depth_mm"]), right, top)
+            measured = (min(p[0] for p in local), min(p[1] for p in local),
+                        max(p[0] for p in local), max(p[1] for p in local))
+            if len(local) != 4 or any(abs(a - b) > tolerance_mm for a, b in zip(measured, expected, strict=True)):
+                issues.append(f"{code}: size, position or level differs: {measured} != {expected}")
+            named = [label for label in labels if _xdata_mapping(label).get("footing_id") == code]
+            if (len(named) != 1 or named[0].dxftype() != "TEXT" or named[0].dxf.text != code
+                    or not _section_entity_is_plotted(document, named[0])):
+                issues.append(f"{code}: footing label is missing, duplicated or wrong")
+        if len(labels) != len(actual):
+            issues.append("footing labels and outlines differ in number")
+        _record_check(checks, errors, name=f"{file_name}:section_foundations:{identity}",
+            passed=not issues, error=f"{file_name} {identity} section foundations: {'; '.join(issues)}",
+            evidence={"policy": "scaffold.section_foundation_truth/1", "expected_cut": sorted(cuts),
+                      "expected_projected": sorted(visible), "drawn": sorted(codes), "issues": issues, "tolerance_mm": tolerance_mm})
+
+
+def _expected_vehicle_clearances(
+    section: Mapping[str, Any], floors: Sequence[Mapping[str, Any]], civil_v2: Mapping[str, Any],
+    owned: Sequence[tuple[Any, set[str], Mapping[str, str]]], origin: Any,
+) -> tuple[list[tuple[str, float, float]], list[str]]:
+    """Solve the free height over each cut parking floor from the model beams and the cut ink."""
+    start = (float(section["start_x_mm"]), float(section["start_y_mm"]))
+    end = (float(section["end_x_mm"]), float(section["end_y_mm"]))
+    cut = ShapeLine((start, end))
+
+    def along(shape: Any) -> list[tuple[float, float]]:
+        parts = [part for part in getattr(shape, "geoms", [shape])
+                 if part.geom_type == "LineString" and part.length > 1e-6]
+        return [(min(values), max(values)) for part in parts
+                for values in [[cut.project(ShapePoint(point)) for point in part.coords]]]
+
+    members: list[tuple[float, str, tuple[float, float]]] = []
+    for beam in _rows(civil_v2.get("beams")):
+        if beam.get("depth_mm") is None or beam.get("top_z_mm") is None:
+            continue
+        axis = ShapeLine(((float(beam["start_x_mm"]), float(beam["start_y_mm"])),
+                          (float(beam["end_x_mm"]), float(beam["end_y_mm"]))))
+        solid = axis.buffer(float(beam["width_mm"]) / 2, cap_style="flat")
+        underside = float(beam["top_z_mm"]) - float(beam["depth_mm"])
+        members.extend((underside, str(beam["code"]), span) for span in along(cut.intersection(solid)))
+    ink: dict[str, list[tuple[float, float, float, float, str]]] = {"SECTION_WALL": [], "SECTION_SLAB": []}
+    for entity, markers, data in owned:
+        for marker, rows in ink.items():
+            if marker in markers and entity.dxftype() == "LWPOLYLINE":
+                points = [(x - origin.x, y - origin.y) for x, y in entity.get_points("xy")]
+                rows.append((min(p[0] for p in points), min(p[1] for p in points),
+                             max(p[0] for p in points), max(p[1] for p in points), data.get("floor_id", "")))
+    wanted: list[tuple[str, float, float]] = []
+    notes: list[str] = []
+    for floor in floors:
+        level = float(floor["level_z_mm"])
+        walls = [row for row in ink["SECTION_WALL"] if row[4] == str(floor["floor_id"])]
+        closed = unary_union([shape_box(row[0], 0, row[2], 1) for row in walls if row[1] < level + 2000 < row[3]])
+        overhead = [*members, *((row[1], "OPENING HEAD", (row[0], row[2])) for row in walls if row[1] >= level + 2000),
+                    *((row[1], "SLAB", (row[0], row[2])) for row in ink["SECTION_SLAB"])]
+        for room in _rows(floor.get("rooms")):
+            if str(room.get("room_type") or "").casefold() != "parking" or room.get("ceiling_finish"):
+                continue
+            vertices = [(float(point["x_mm"]), float(point["y_mm"])) if isinstance(point, Mapping)
+                        else (float(point[0]), float(point[1])) for point in room.get("boundary_vertices") or []]
+            spans = [span for span in along(cut.intersection(ShapePolygon(vertices)))
+                     if span[1] - span[0] >= 1400] if len(vertices) >= 3 else []
+            if not spans:
+                continue
+            low, high = max(spans, key=lambda span: span[1] - span[0])
+            limits = []
+            for underside, name, (first, last) in overhead:
+                first, last = max(first, low), min(last, high)
+                if underside <= level + 1 or last <= first:
+                    continue
+                free = shape_box(first, 0, last, 1).difference(closed)
+                if max((part.area for part in getattr(free, "geoms", [free])), default=0) >= 49:
+                    limits.append((round(underside, 3), name == "SLAB", name))
+            if limits:
+                underside, _, name = min(limits)
+                wanted.append(("vehicle_clear", level, underside))
+                notes.append(f"CLEAR UNDER {name}")
+    return wanted, notes
+
+
+def _verify_section_dimensions(
+    *, document: Any, file_name: str, composition: Mapping[str, Any],
+    tolerance_mm: float, checks: list[dict[str, Any]], errors: list[str],
+) -> None:
+    """Measure section dimensions against the frozen grid, floor levels and the drawn cut.
+
+    Grid crossings are solved here from the drawing-set model. Wall head and roof
+    levels are read from the cut ink, which has its own source checks.
+    """
+    civil_v2 = composition.get("structural_v2")
+    grids = _rows(civil_v2.get("grids")) if isinstance(civil_v2, Mapping) else []
+    if not isinstance(civil_v2, Mapping) or not grids:
+        return  # Earlier runs have no Civil V2 grid and keep their undimensioned sections.
+    floors = _rows(composition.get("floors"))
+    top_floor = max(floors, key=lambda floor: int(floor["floor_number"]))
+    ceilings = {str(room.get("id")): float(room["ceiling_finish"]["height_above_floor_mm"])
+                for floor in floors for room in _rows(floor.get("rooms")) if room.get("ceiling_finish")}
+    entities = list(document.modelspace())
+    for section in _rows(composition.get("section_lines")):
+        identity = str(section["section_id"])
+        sx, sy, ex, ey = (float(section[key]) for key in ("start_x_mm", "start_y_mm", "end_x_mm", "end_y_mm"))
+        length = math.hypot(ex - sx, ey - sy)
+        if length <= .01 or not math.isfinite(length):
+            raise ValueError("invalid section cut")
+        stations = set()
+        for grid in grids:
+            low, high = (sx, ex) if grid["axis"] == "X" else (sy, ey)
+            position = float(grid["position_mm"])
+            if abs(high - low) > 1e-6 and min(low, high) - 1e-3 <= position <= max(low, high) + 1e-3:
+                stations.add(round((position - low) / (high - low) * length, 3))
+        marks = sorted(stations)
+        wanted = [("grid_bay", low, high) for low, high in zip(marks, marks[1:], strict=False)]
+        if len(marks) > 2:
+            wanted.append(("grid_total", marks[0], marks[-1]))
+
+        owned = [(entity, _xdata_markers(entity), _xdata_mapping(entity)) for entity in entities
+                 if _xdata_mapping(entity).get("sheet_layout") == f"SECTION-{identity}"]
+        grounds = [entity for entity, markers, _ in owned if "SECTION_GROUND" in markers]
+        issues: list[str] = []
+        drawn: list[dict[str, Any]] = []
+        if len(grounds) != 1 or grounds[0].dxftype() != "LINE":
+            issues.append("section has no single ground datum")
+        else:
+            origin = grounds[0].dxf.start
+
+            def highest(marker: str, floor_id: str | None = None) -> float | None:
+                return max((point[1] - origin.y for entity, markers, data in owned
+                            if marker in markers and entity.dxftype() == "LWPOLYLINE"
+                            and (floor_id is None or data.get("floor_id") == floor_id)
+                            for point in entity.get_points("xy")), default=None)
+
+            levels = {0.0, *(float(floor["level_z_mm"]) for floor in floors)}
+            roof_cut = highest("SECTION_ROOF_PROFILE")
+            if roof_cut is not None and all(abs(roof_cut - level) > 1.0 for level in levels):
+                levels.add(roof_cut)
+            wall_head = highest("SECTION_WALL", str(top_floor["floor_id"]))
+            if wall_head is not None and all(abs(wall_head - level) >= 500.0 for level in levels):
+                levels.add(wall_head)
+            steps = sorted(levels)
+            wanted.extend(("level_step", low, high) for low, high in zip(steps, steps[1:], strict=False))
+            clear, notes = _expected_vehicle_clearances(section, floors, civil_v2, owned, origin)
+            wanted.extend(clear)
+            shown = sorted(str(entity.dxf.text) for entity, markers, _ in owned
+                           if "SECTION_VEHICLE_CLEARANCE" in markers and _section_entity_is_plotted(document, entity))
+            if shown != sorted(notes):
+                issues.append(f"vehicle clearance notes {shown} differ from the cut members {sorted(notes)}")
+
+            values: dict[str, list[float]] = {}
+            for entity, markers, data in owned:
+                if "SECTION_DIMENSION" not in markers:
+                    continue
+                kind, index = data.get("dimension_kind", ""), data.get("dimension_index")
+                if entity.dxftype() != "LINE" or not _section_entity_is_plotted(document, entity):
+                    issues.append(f"{kind} {index}: dimension line is hidden or not editable")
+                    continue
+                first, second = entity.dxf.start, entity.dxf.end
+                upright = kind in {"level_step", "vehicle_clear"}
+                low, high = sorted((first.y - origin.y, second.y - origin.y) if upright
+                                   else (first.x - origin.x, second.x - origin.x))
+                if abs((first.x - second.x) if upright else (first.y - second.y)) > tolerance_mm:
+                    issues.append(f"{kind} {index}: dimension line is not straight along its chain")
+                match = next((row for row in wanted if row[0] == kind and abs(row[1] - low) <= tolerance_mm
+                              and abs(row[2] - high) <= tolerance_mm), None)
+                if match is None:
+                    issues.append(f"{kind} {index}: span {low:g} to {high:g} has no source")
+                    continue
+                wanted.remove(match)
+                labels = [label for label, tags, other in owned if "SECTION_DIMENSION_LABEL" in tags
+                          and other.get("dimension_kind") == kind and other.get("dimension_index") == index]
+                text = str(labels[0].dxf.text) if len(labels) == 1 and labels[0].dxftype() == "TEXT" else ""
+                # A printed value may only differ by its own rounding.
+                rounding = {2: 0.5, 3: 0.51}.get(len(text.partition(".")[2]))
+                if (rounding is None or not re.fullmatch(r"\d+\.\d+", text)
+                        or abs(float(text) * 1000 - (high - low)) > rounding + tolerance_mm
+                        or not _section_entity_is_plotted(document, labels[0])):
+                    issues.append(f"{kind} {index}: value {text!r} does not match {high - low:g} mm")
+                    continue
+                values.setdefault(kind, []).append(float(text))
+                drawn.append({"kind": kind, "from_mm": low, "to_mm": high, "text": text})
+            if wanted:
+                issues.append(f"missing dimensions: {wanted}")
+            label_count = sum("SECTION_DIMENSION_LABEL" in markers for _, markers, _ in owned)
+            line_count = sum("SECTION_DIMENSION" in markers for _, markers, _ in owned)
+            if label_count != line_count:
+                issues.append("dimension lines and values differ in number")
+            total = values.get("grid_total")
+            if total and abs(sum(values.get("grid_bay", [])) - total[0]) > 1e-3 * len(marks):
+                issues.append("grid bays do not add up to the printed total")
+            for entity, markers, data in owned:
+                if "SECTION_CEILING_HEIGHT" in markers:
+                    height = ceilings.get(data.get("room_id", ""))
+                    if height is None or str(entity.dxf.text) != f"CH {height / 1000:.2f}":
+                        issues.append(f"ceiling height {entity.dxf.text!r} differs from room {data.get('room_id')}")
+        _record_check(checks, errors, name=f"{file_name}:section_dimensions:{identity}",
+            passed=not issues, error=f"{file_name} {identity} section dimensions: {'; '.join(issues)}",
+            evidence={"policy": "scaffold.section_dimension_truth/1", "drawn": drawn,
+                      "issues": issues, "tolerance_mm": tolerance_mm})
+
+
+def _expected_gable_cuts(
+    plane: Mapping[str, Any], start: tuple[float, float], end: tuple[float, float],
+) -> list[tuple[float, float, float, float]]:
+    """Solve the cut closure walls of one roof from its footprint edges and face planes."""
+    properties = plane.get("properties") or {}
+    solved = properties.get("solved_geometry") or {}
+    inputs = solved.get("inputs") or {}
+    family = str(solved.get("roof_family") or "").casefold()
+    overhang = float(inputs.get("overhang_mm") or 0.0)
+    if (family not in {"gable", "mono_pitch"} or properties.get("open_sided_canopy") is True
+            or properties.get("parapet") is True
+            or str(properties.get("roof_style") or "").casefold() in {"modern_parapet", "parapet", "hidden_roof"}
+            or (family == "mono_pitch" and overhang <= 50.0
+                and str(plane.get("label") or "").upper() != "R2-CARPORT")):
+        return []
+    faces = [(ShapePolygon([point[:2] for point in face["vertices_mm"]]), face["vertices_mm"][0], face["normal"])
+             for face in solved["faces"]]
+
+    def underside(x: float, y: float) -> float | None:
+        return min((float(z0) - (nx * (x - x0) + ny * (y - y0)) / nz
+                    for region, (x0, y0, z0), (nx, ny, nz) in faces
+                    if region.distance(ShapePoint(x, y)) <= 60.0), default=None)
+
+    provenance = (properties.get("input_provenance") or {}).get("eave_elevation_mm") or {}
+    base = float(solved["eave_elevation_mm"] if provenance.get("wall_top_mm") is None else provenance["wall_top_mm"])
+    length = math.dist(start, end)
+    ux, uy = (end[0] - start[0]) / length, (end[1] - start[1]) / length
+    footprint = [(float(point[0]), float(point[1])) for point in inputs.get("footprint_mm") or []]
+    cuts = []
+    for (ax, ay), (bx, by) in zip(footprint, footprint[1:] + footprint[:1], strict=True):
+        edge = math.hypot(bx - ax, by - ay)
+        if edge <= 100.0:
+            continue
+        ex, ey = (bx - ax) / edge, (by - ay) / edge
+        crossing = ux * ey - uy * ex
+        if abs(crossing) <= 1e-6:
+            continue
+        station = ((ax - start[0]) * ey - (ay - start[1]) * ex) / crossing
+        along = ((ax - start[0]) * uy - (ay - start[1]) * ux) / crossing
+        if not (0.0 <= station <= length and 0.0 <= along <= edge):
+            continue
+        ridge_marks = [(float(x) - ax) * ex + (float(y) - ay) * ey
+                       for ridge in solved.get("ridges") or [] for x, y, *_ in ridge]
+        heights = [underside(ax + ex * mark, ay + ey * mark)
+                   for mark in (0.0, edge / 2, edge, *(mark for mark in ridge_marks if 0 < mark < edge))]
+        top = underside(ax + ex * along, ay + ey * along)
+        if top is None or max((z for z in heights if z is not None), default=base) - base <= 150.0 or top - base <= 10.0:
+            continue
+        half = 75.0 / abs(crossing)
+        cuts.append((max(0.0, station - half), base, min(length, station + half), top))
+    return cuts
+
+
+def _verify_section_closure_marks(
+    *, document: Any, file_name: str, composition: Mapping[str, Any],
+    tolerance_mm: float, checks: list[dict[str, Any]], errors: list[str],
+) -> None:
+    """Measure gable closure walls, roof slope values and landing levels against the model source."""
+    from app.services.generators.stair_section_proof import expected_surface_cuts
+
+    civil_v2 = composition.get("structural_v2")
+    if not (_rows(civil_v2.get("grids")) if isinstance(civil_v2, Mapping) else []):
+        return  # Earlier runs keep their sections without these marks.
+    planes = [plane for plane in _rows((composition.get("roof") or {}).get("planes"))
+              if (plane.get("properties") or {}).get("solved_geometry")]
+    shafts = composition.get("stair_shafts") or ([composition["stair_shaft"]] if composition.get("stair_shaft") else [])
+    stairs = [source for shaft in shafts if (source := (shaft.get("properties") or {}).get("stair_geometry"))]
+    slopes = {str(plane.get("id", plane.get("label", "roof"))):
+              float(plane["properties"]["solved_geometry"]["inputs"]["slope_deg"]) for plane in planes}
+    allowance = max(tolerance_mm, 0.5)
+    entities = list(document.modelspace())
+    for section in _rows(composition.get("section_lines")):
+        identity = str(section["section_id"])
+        start = (float(section["start_x_mm"]), float(section["start_y_mm"]))
+        end = (float(section["end_x_mm"]), float(section["end_y_mm"]))
+        owned = [(entity, _xdata_markers(entity), _xdata_mapping(entity)) for entity in entities
+                 if _xdata_mapping(entity).get("sheet_layout") == f"SECTION-{identity}"]
+        grounds = [entity for entity, markers, _ in owned if "SECTION_GROUND" in markers]
+        if len(grounds) != 1 or grounds[0].dxftype() != "LINE":
+            raise ValueError(f"section {identity} has no single ground datum")
+        origin = grounds[0].dxf.start
+        issues = []
+
+        walls = sorted(cut for plane in planes for cut in _expected_gable_cuts(plane, start, end))
+        for marker, kind in (("SECTION_GABLE_WALL", "LWPOLYLINE"), ("SECTION_GABLE_WALL_POCHE", "HATCH")):
+            drawn = []
+            for entity, markers, _ in owned:
+                if marker not in markers:
+                    continue
+                if entity.dxftype() != kind or not _section_entity_is_plotted(document, entity):
+                    issues.append(f"{marker} is hidden or not editable")
+                    continue
+                points = (list(entity.get_points("xy")) if kind == "LWPOLYLINE"
+                          else [vertex[:2] for path in entity.paths for vertex in path.vertices])
+                xs, ys = [x - origin.x for x, _ in points], [y - origin.y for _, y in points]
+                drawn.append((min(xs), min(ys), max(xs), max(ys)))
+            drawn.sort()
+            if len(drawn) != len(walls) or any(
+                abs(a - b) > allowance for first, second in zip(drawn, walls, strict=False)
+                for a, b in zip(first, second, strict=True)
+            ):
+                issues.append(f"{marker} {drawn} differs from the roof source {walls}")
+
+        wanted = []
+        for entity, markers, data in owned:
+            if "SECTION_ROOF_PROFILE" in markers and entity.dxftype() == "LWPOLYLINE":
+                (x0, y0), (x1, y1) = list(entity.get_points("xy"))[:2]
+                slope = slopes.get(data.get("roof_plane_id", ""), 0.0)
+                if (abs(x1 - x0) >= 2400.0 and slope > 0
+                        and abs(math.degrees(math.atan2(abs(y1 - y0), abs(x1 - x0))) - slope) <= 0.05):
+                    wanted.append((f"SLOPE {slope:g}\N{DEGREE SIGN}", (x0 + x1) / 2, (y0 + y1) / 2))
+        for source in stairs:
+            cuts = expected_surface_cuts(source, start, end)
+            for landing in source["landings"]:
+                if landing.get("role") == "intermediate":
+                    for first, second in cuts.get(landing["id"], []):
+                        level = float(landing["level_mm"])
+                        wanted.append((f"{level / 1000:+.2f}", origin.x + (first[0] + second[0]) / 2, origin.y + level))
+        shown = [entity for entity, markers, _ in owned if markers & {"SECTION_ROOF_SLOPE", "SECTION_STAIR_LEVEL"}]
+        for text, x, y in wanted:
+            match = next((entity for entity in shown if entity.dxftype() == "TEXT" and entity.dxf.text == text
+                          and _section_entity_is_plotted(document, entity)
+                          and abs(entity.get_placement()[1].x - x) <= allowance
+                          and 0 < entity.get_placement()[1].y - y <= 1500.0), None)
+            if match is None:
+                issues.append(f"value {text} is missing at its cut")
+            else:
+                shown.remove(match)
+        if shown:
+            issues.append(f"values have no cut source: {[str(entity.dxf.get('text', '')) for entity in shown]}")
+        _record_check(checks, errors, name=f"{file_name}:section_closure_marks:{identity}",
+            passed=not issues, error=f"{file_name} {identity} roof closure and level marks: {'; '.join(issues)}",
+            evidence={"policy": "scaffold.section_closure_truth/1", "gable_walls": walls,
+                      "values": [row[0] for row in wanted], "issues": issues, "tolerance_mm": allowance})
+
+
 def _verify_section_host_projection(
     *, document: Any, file_name: str, composition: Mapping[str, Any],
     tolerance_mm: float, checks: list[dict[str, Any]], errors: list[str],
@@ -4762,15 +5281,30 @@ def _verify_plan_coordinate_parity(
                 max(b[3] for b in room_bounds) + WET_ROOM_CONTEXT_MARGIN_MM,
             )
             source_relevance = final_crop if final_crop_valid and final_crop is not None else crop
+
+            def in_frame(box: Sequence[float], frame: Sequence[float] = source_relevance) -> bool:
+                return not (box[2] < frame[0] or box[0] > frame[2] or box[3] < frame[1] or box[1] > frame[3])
+
+            # The viewport clips ink, but a retained opening INSERT still owns its
+            # complete definition. Derive required siblings from the parent only.
+            retained_parts = set()
+            for ref in sanitary.modelspace().query("INSERT"):
+                data = _xdata_mapping(ref)
+                if (data.get("cad_sheet_id") != parent_sheet or data.get("room_id") != room_id
+                        or "OPENING" not in _xdata_markers(ref)):
+                    continue
+                parts = [(part.dxftype(), data.get("source_layer"),
+                          (box.extmin.x, box.extmin.y, box.extmax.x, box.extmax.y))
+                         for part in _plan_symbol_parts(ref) if (box := bbox.extents([part], fast=True)).has_data]
+                if any(in_frame(item[2]) for item in parts):
+                    retained_parts.update(parts)
             source_room = {
                 key: relevant
                 for key, values in source_room.items()
                 if (relevant := [
                     bounds for bounds in values
-                    if key[1] not in {"A-WALL", "A-WALL-HATCH", "A-DOOR", "A-WIND"} or not (
-                        bounds[2] < source_relevance[0] or bounds[0] > source_relevance[2]
-                        or bounds[3] < source_relevance[1] or bounds[1] > source_relevance[3]
-                    )
+                    if key[1] not in {"A-WALL", "A-WALL-HATCH", "A-DOOR", "A-WIND"}
+                    or in_frame(bounds) or (key[0], key[1], bounds) in retained_parts
                 ])
             }
         # A detail is a subset of the verified plan, not a separately authored
@@ -4887,9 +5421,11 @@ def _verify_sanitary_leader_targets(*, document: Any, file_name: str,
                                     checks: list[dict[str, Any]], errors: list[str]) -> None:
     """Compare actual paper vertices with independently projected native anchors."""
     anchors: dict[tuple[str, str], Any] = {}
-    for circle in document.modelspace().query("CIRCLE"):
+    for circle in _sanitary_parts(document):
+        if circle.dxftype() != "CIRCLE":
+            continue
         data = _xdata_mapping(circle)
-        if "SANITARY_FIXTURE" in _xdata_markers(circle) and data.get("fixture_id"):
+        if data.get("fixture_id"):
             anchors[(data.get("cad_sheet_id", ""), data["fixture_id"])] = circle.dxf.center
     inspected, failures = 0, []
     for layout in document.layouts:
@@ -5611,13 +6147,14 @@ def _verify_rcp_room_annotations(
         expected_labels = {(room_id, field) for room_id in source_rooms for field in ("name", secondary_field)}
         from app.services.generators.cad_rendered_drafting_gate import _plotted_model_entities
 
-        protected_bounds = [bbox.extents((e,)) for e in _plotted_model_entities(
+        protected_bounds = [bbox.extents((part,)) for e in _plotted_model_entities(
                                 document, viewport, tuple(document.modelspace()))
                             if plan_rooms and _xdata_mapping(e).get("cad_sheet_id") == sheet_id
                             and e.dxftype() not in {"TEXT", "MTEXT"}
                             and (e.dxf.layer.startswith(("A-FIXT", "A-DOOR"))
                                  or power_plan and e.dxftype() == "INSERT"
-                                 and _xdata_mapping(e).get("device_id"))]
+                                 and _xdata_mapping(e).get("device_id"))
+                            for part in _plan_symbol_parts(e)]
         for room_id, room in source_rooms.items():
             name_rows = labels.get((room_id, "name"), [])
             if len(name_rows) != 1 or " ".join(name_rows[0].plain_text().split()) != " ".join(str(room.get("name", "")).split()):
@@ -5738,9 +6275,10 @@ def _verify_rcp_room_annotations(
         actual_labels = set(labels)
         inventory_ok = (bool(source_rooms) or power_zone) and actual_labels == expected_labels and all(len(rows) == 1 for rows in labels.values())
         label_bounds = [(label, bbox.extents((label,))) for rows in labels.values() for label in rows]
-        symbol_bounds = [bbox.extents((entity,)) for entity in document.modelspace()
-                         if _xdata_mapping(entity).get("cad_sheet_id") == sheet_id
-                         and ((entity.dxftype() in {"CIRCLE", "INSERT"}
+        symbol_bounds = [bbox.extents((entity,)) for ref in document.modelspace()
+                         if _xdata_mapping(ref).get("cad_sheet_id") == sheet_id
+                         for entity in _plan_symbol_parts(ref)
+                         if ((entity.dxftype() in {"CIRCLE", "INSERT"}
                                and _xdata_markers(entity) & {"RCP_LIGHT", "RCP_SWITCH"})
                               or (architecture and entity.dxf.layer.startswith("A-DOOR")
                                   and entity.dxftype() in {"LINE", "LWPOLYLINE", "ARC"})
@@ -6264,10 +6802,11 @@ def _verify_sheet_contracts(
         )
 
         sheet_entities = [
-            entity
+            part
             for entity in document.modelspace()
             if bool(getattr(entity, "is_alive", True))
             and _xdata_mapping(entity).get("cad_sheet_id") == sheet_id
+            for part in _plan_symbol_parts(entity)
         ]
         extents = bbox.extents(sheet_entities, fast=True)
         crop_mode = str(sheet.get("viewport_crop_mode") or "")
@@ -6701,7 +7240,8 @@ def verify_elevation_pdf_against_cad(pdf_bytes: bytes, package_bytes: bytes) -> 
     with zipfile.ZipFile(io.BytesIO(package_bytes)) as archive:
         document = ezdxf.read(io.StringIO(archive.read("A-ARCH.dxf").decode("utf-8")))
     with pymupdf.open(stream=pdf_bytes, filetype="pdf") as pdf:
-        check("facade_page_inventory", len(pdf) == 4, {"actual": len(pdf), "expected": 4})
+        # The four line views come first. A material and opening view may follow for each of them.
+        check("facade_page_inventory", len(pdf) in {4, 8}, {"actual": len(pdf), "expected": [4, 8]})
         audit = " ".join(str(value) for value in (pdf.metadata or {}).values())
         check("same_design_run", f"run-{cad['design_run_id']}" in audit, cad["design_run_id"])
         for index, direction in enumerate(("SOUTH", "NORTH", "WEST", "EAST")):
@@ -7431,6 +7971,30 @@ def build_discipline_cad_truth_report(
             except (KeyError, TypeError, ValueError, ZeroDivisionError) as exc:
                 _record_check(checks, errors, name=f"{file_name}:section_slab_projection:source",
                     passed=False, error=f"{file_name} section slab source is invalid: {exc}")
+            try:
+                _verify_section_foundations(
+                    document=document, file_name=file_name, composition=composition,
+                    tolerance_mm=tolerance_mm, checks=checks, errors=errors,
+                )
+            except (KeyError, TypeError, ValueError, ZeroDivisionError) as exc:
+                _record_check(checks, errors, name=f"{file_name}:section_foundations:source",
+                    passed=False, error=f"{file_name} section foundation source is invalid: {exc}")
+            try:
+                _verify_section_dimensions(
+                    document=document, file_name=file_name, composition=composition,
+                    tolerance_mm=tolerance_mm, checks=checks, errors=errors,
+                )
+            except (KeyError, TypeError, ValueError, ZeroDivisionError) as exc:
+                _record_check(checks, errors, name=f"{file_name}:section_dimensions:source",
+                    passed=False, error=f"{file_name} section dimension source is invalid: {exc}")
+            try:
+                _verify_section_closure_marks(
+                    document=document, file_name=file_name, composition=composition,
+                    tolerance_mm=tolerance_mm, checks=checks, errors=errors,
+                )
+            except (KeyError, TypeError, ValueError, ZeroDivisionError) as exc:
+                _record_check(checks, errors, name=f"{file_name}:section_closure_marks:source",
+                    passed=False, error=f"{file_name} section closure source is invalid: {exc}")
             _verify_section_cut_poche(document=document, file_name=file_name,
                 checks=checks, errors=errors)
             try:

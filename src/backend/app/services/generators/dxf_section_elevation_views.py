@@ -37,6 +37,8 @@ from app.services.generators.base import (
     DXFSiteBoundaryInput,
 )
 from app.services.generators.ceiling_finish_model import (
+    CeilingFinish,
+    finish_levels,
     finish_surface,
     read_ceiling_finish,
 )
@@ -87,6 +89,27 @@ from app.services.generators.roof_structure_model import (
 )
 from app.services.generators.roof_structure_model import (
     SOURCE_PATH as ROOF_STRUCTURE_SOURCE_PATH,
+)
+from app.services.generators.section_dimensions import (
+    LEVEL_LABEL_GAP_MM,
+    UPRIGHT_KINDS,
+    SectionDimension,
+    grid_dimensions,
+    grid_stations,
+    level_dimensions,
+    section_levels,
+    vehicle_clearance,
+    vehicle_dimension,
+)
+from app.services.generators.section_foundations import (
+    NO_FOUNDATION_NOTE,
+    SectionFoundation,
+    section_foundations,
+)
+from app.services.generators.section_roof_closure import (
+    gable_closure_cuts,
+    landing_level_marks,
+    roof_slope_marks,
 )
 from app.services.generators.stair_presentation import (
     section_stair_body_cuts,
@@ -536,6 +559,232 @@ def _draw_section_grid(
     return 3 * len(crossings)
 
 
+def _draw_section_dimensions(
+    msp: Modelspace, rows: list[SectionDimension], section: DXFSectionLineInput,
+    *, x: float, y: float, lanes: dict[str, float], audit_tag: str, label_offset: float = 150.0,
+) -> int:
+    """Draw measured spans as editable lines with end ticks and a value in metres.
+
+    Grid spans run along the cut below the bubbles. Level steps run up the right side
+    and a vehicle clearance stands under the member that limits it.
+    """
+    count = 0
+    tick = 90.0
+    for index, row in enumerate(rows):
+        lane = lanes[row.kind]
+        upright = row.kind in UPRIGHT_KINDS
+        ends = [Vec2(lane, y + mark) if upright else Vec2(x + mark, lane) for mark in (row.first_mm, row.second_mm)]
+        tags = (f"sheet_layout=SECTION-{section.section_id}", f"section_id={section.section_id}",
+                f"dimension_kind={row.kind}", f"dimension_index={index}",
+                f"first_mm={row.first_mm:g}", f"second_mm={row.second_mm:g}",
+                "source_status=derived_preliminary", audit_tag)
+        lines = [("SECTION_DIMENSION", ends[0], ends[1])]
+        lines.extend(("SECTION_DIMENSION_TICK", end - Vec2(tick, tick), end + Vec2(tick, tick)) for end in ends)
+        for marker, first, second in lines:
+            line = msp.add_line(first, second, dxfattribs={"layer": "A-ANNO"})
+            line.set_xdata(APPID_SCAFFOLD, xdata_strings(marker, *tags))
+        label = msp.add_text(row.text, dxfattribs={"layer": "A-ANNO", "height": 150.0})
+        if upright:
+            label.set_placement(Vec2(lane + label_offset, y + row.middle_mm - 100.0), align=TextEntityAlignment.LEFT)
+        else:
+            label.set_placement(Vec2(x + row.middle_mm, lane + 60.0), align=TextEntityAlignment.CENTER)
+        label.set_xdata(APPID_SCAFFOLD, xdata_strings("SECTION_DIMENSION_LABEL", *tags))
+        count += 4
+    return count
+
+
+def _draw_section_level_label(
+    msp: Modelspace, text: str, marker: str, section: DXFSectionLineInput,
+    *, x: float, y: float, level_mm: float, audit_tag: str,
+) -> int:
+    label = msp.add_text(text, dxfattribs={"layer": "A-ANNO", "height": 150.0})
+    label.set_placement(Vec2(x - 300.0, y), align=TextEntityAlignment.BOTTOM_RIGHT)
+    label.set_xdata(APPID_SCAFFOLD, xdata_strings(
+        marker, f"sheet_layout=SECTION-{section.section_id}", f"section_id={section.section_id}",
+        f"level_z_mm={level_mm:g}", audit_tag))
+    return 1
+
+
+def _draw_section_mark(
+    msp: Modelspace, text: str, marker: str, section: DXFSectionLineInput, position: tuple[float, float], *source: str,
+) -> int:
+    label = msp.add_text(text, dxfattribs={"layer": "A-ANNO", "height": 150.0})
+    label.set_placement(Vec2(position), align=TextEntityAlignment.CENTER)
+    label.set_xdata(APPID_SCAFFOLD, xdata_strings(
+        marker, f"sheet_layout=SECTION-{section.section_id}", f"section_id={section.section_id}", *source))
+    return 1
+
+
+def _draw_section_roof_closure(
+    msp: Modelspace, plane: dict[str, Any], solved: dict[str, Any], cuts: list[Any], section: DXFSectionLineInput,
+    *, x: float, y: float, audit_tag: str,
+) -> int:
+    """Close the cut gable walls up to the roof and print the slope of each cut roof face."""
+    plane_tag = f"roof_plane_id={plane.get('id', plane.get('label', 'roof'))}"
+    count = 0
+    for wall_id, contour in gable_closure_cuts(
+        plane, solved, (section.start_x_mm, section.start_y_mm), (section.end_x_mm, section.end_y_mm),
+    ):
+        points = [(x + station, y + z) for station, z in contour]
+        tags = (f"sheet_layout=SECTION-{section.section_id}", f"section_id={section.section_id}", plane_tag,
+                f"gable_wall_id={wall_id}", "source_status=derived_preliminary", audit_tag)
+        outline = msp.add_lwpolyline(points, close=True, dxfattribs={"layer": "A-WALL"})
+        outline.set_xdata(APPID_SCAFFOLD, xdata_strings("SECTION_GABLE_WALL", *tags))
+        if "A-WALL-HATCH" not in msp.doc.layers:
+            msp.doc.layers.new("A-WALL-HATCH", dxfattribs={"color": 7, "lineweight": 0})
+        fill = msp.add_hatch(color=256, dxfattribs={"layer": "A-WALL-HATCH"})
+        fill.paths.add_polyline_path(points, is_closed=True)
+        fill.set_xdata(APPID_SCAFFOLD, xdata_strings(
+            "SECTION_GABLE_WALL_POCHE", *tags, "graphic_recipe=generic_cut_poche/1"))
+        count += 2
+    slope = float(solved["inputs"]["slope_deg"])
+    for station, z, text in roof_slope_marks(cuts, slope):
+        # Clear the rising roof line at half the text width, at the largest supported print size.
+        rise = 120.0 + 110.0 * len(text) * math.tan(math.radians(slope))
+        count += _draw_section_mark(msp, text, "SECTION_ROOF_SLOPE", section, (x + station, y + z + rise),
+                                    plane_tag, f"station_mm={station:g}", f"slope_deg={slope:g}", audit_tag)
+    return count
+
+
+def _draw_section_open_room(
+    msp: Modelspace, room: dict[str, Any], floor: DXFFloorInput, section: DXFSectionLineInput,
+    *, cut_line: LineString, start: tuple[float, float], unit: tuple[float, float],
+    beams: list[tuple[dict[str, Any], tuple[float, float, float, float]]],
+    walls: list[tuple[float, float, float, float]], slabs: list[tuple[float, float, float, float]],
+    x: float, y: float, audit_tag: str,
+) -> int:
+    """Name a cut room that has no ceiling finish and measure the height left for a vehicle."""
+    points = _room_points(room)
+    if len(points) < 3:
+        return 0
+    spans = [part for part in get_parts(Polygon(points).intersection(cut_line))
+             if isinstance(part, LineString) and part.length >= 1400.0]
+    if not spans:
+        return 0
+    longest = max(spans, key=lambda span: span.length)
+    left, right = sorted(_projection_distance(point, start, unit)
+                         for point in (longest.coords[0], longest.coords[-1]))
+    tags = (f"sheet_layout=SECTION-{section.section_id}", f"section_id={section.section_id}",
+            f"floor_id={floor.floor_id}", f"room_id={room.get('id')}", audit_tag)
+    level_y = y + floor.level_z_mm
+    count = 0
+
+    def text(value: str, marker: str, height: float, *extra: str) -> None:
+        nonlocal count
+        label = msp.add_text(value, dxfattribs={"layer": "A-ANNO", "height": 150.0})
+        label.set_placement(Vec2(x + (left + right) / 2, level_y + height), align=TextEntityAlignment.CENTER)
+        label.set_xdata(APPID_SCAFFOLD, xdata_strings(marker, *tags, *extra))
+        count += 1
+
+    name = str(room.get("name") or "").strip()
+    if name and right - left >= max(1400.0, 190.0 * len(name)):
+        text(name, "SECTION_ROOM_NAME", 650.0)
+    if str(room.get("room_type") or "").casefold() != "parking":
+        return count
+    clearance = vehicle_clearance(
+        (left, right), floor.level_z_mm, [(str(beam["beam_code"]), bounds) for beam, bounds in beams], walls, slabs)
+    if clearance is None:
+        return count
+    count += _draw_section_dimensions(
+        msp, [vehicle_dimension(floor.level_z_mm, clearance)], section, x=x, y=y, audit_tag=audit_tag,
+        lanes={"vehicle_clear": x + clearance.station_mm},
+        label_offset=150.0 if clearance.station_mm <= (left + right) / 2 else -720.0,
+    )
+    text(f"CLEAR UNDER {clearance.member}", "SECTION_VEHICLE_CLEARANCE", 1350.0,
+         f"underside_z_mm={clearance.underside_mm:g}")
+    return count
+
+
+def _draw_section_foundations(
+    msp: Modelspace, rows: list[SectionFoundation], section: DXFSectionLineInput,
+    *, x: float, y: float, audit_tag: str,
+) -> int:
+    """Draw Civil V2 foundations with the codes used by the plan, schedule and IFC."""
+    layout = f"sheet_layout=SECTION-{section.section_id}"
+    owner = f"section_id={section.section_id}"
+    count = 0
+
+    def outline(points: list[tuple[float, float]], projection: str, *tags: str) -> None:
+        nonlocal count
+        # C-FOOT is a HIDDEN layer: right for objects beyond the cut, wrong for cut concrete.
+        attributes = {"layer": "C-FOOT", **({"linetype": "CONTINUOUS"} if projection == "cut" else {})}
+        entity = msp.add_lwpolyline([(x + u, y + v) for u, v in points], close=True, dxfattribs=attributes)
+        entity.set_xdata(APPID_SCAFFOLD, xdata_strings(
+            *tags, layout, owner, f"projection_status={projection}", audit_tag))
+        count += 1
+
+    def note(text: str, *tags: str) -> None:
+        nonlocal count
+        entity = msp.add_text(text, dxfattribs={"layer": "A-ANNO", "height": 150.0})
+        entity.set_xdata(APPID_SCAFFOLD, xdata_strings("SECTION_NOTE", *tags, layout, owner, audit_tag))
+        count += 1
+
+    if not rows:
+        note(NO_FOUNDATION_NOTE, "projection_status=none")
+        return count
+    for row in rows:
+        left, bottom, right, top = row.bounds
+        identity = f"footing_id={row.code}"
+        level = "assumed_for_coordination" if row.level_assumed else "source_value"
+        outline(
+            [(left, bottom), (right, bottom), (right, top), (left, top)], row.projection,
+            "SECTION_FOOTING", identity, f"foundation_type={row.foundation_type}",
+            f"width_mm={row.width_mm:g}", f"length_mm={row.length_mm:g}", f"depth_mm={row.depth_mm:g}",
+            f"top_z_mm={top:g}", f"level_status={level}",
+            f"offset_from_cut_mm={row.offset_from_cut_mm:.1f}",
+            "source_table=civil_v2.foundations", "source_status=derived_preliminary",
+        )
+        label = msp.add_text(row.code, dxfattribs={"layer": "A-ANNO", "height": 150.0})
+        label.set_placement(Vec2(x + row.label_station(), y + bottom + min(140.0, row.depth_mm * 0.33)),
+                            align=TextEntityAlignment.CENTER)
+        label.set_xdata(APPID_SCAFFOLD, xdata_strings(
+            "SECTION_FOOTING_LABEL", identity, layout, owner, audit_tag))
+        count += 1
+        for item in row.supports:
+            low, base, high, head = item.bounds
+            if item.kind == "pedestal":
+                outline([(low, base), (high, base), (high, head), (low, head)], item.projection,
+                        "SECTION_PEDESTAL", identity, f"column_id={item.identity}",
+                        "source_status=derived_preliminary")
+                continue
+            wide = high - low
+            # The broken lower edge says that the pile continues for an unstated length.
+            outline([(low, head), (low, base), (low + .35 * wide, base), (low + .45 * wide, base + 80),
+                     (low + .55 * wide, base - 80), (low + .65 * wide, base), (high, base), (high, head)],
+                    item.projection, "SECTION_PILE", identity, f"pile_id={item.identity}",
+                    "length_status=requires_geotechnical_input", "source_status=derived_preliminary")
+    if rows[0].projection == "projected":
+        note("FOUNDATION IN PROJECTION", "projection_status=projected",
+             *(f"footing_id={row.code}" for row in rows))
+    for top in sorted({row.bounds[3] for row in rows if row.level_assumed}, reverse=True):
+        note(f"Footing top {top / 1000:+.3f} m assumed / soil and engineer review required",
+             f"top_z_mm={top:g}", "level_status=assumed_for_coordination")
+    if any(item.kind == "pile" for row in rows for item in row.supports):
+        note("Pile length not shown / soil report required", "length_status=requires_geotechnical_input")
+    return count
+
+
+def _section_ceiling_boards(
+    finish: CeilingFinish, points: list[tuple[float, float]], spans: list[LineString],
+    cut_line: LineString, start: tuple[float, float], unit: tuple[float, float],
+) -> list[tuple[float, float, float, tuple[str, ...]]]:
+    """Split a cut ceiling into its main board and the strips lowered under beams."""
+    def stations(span: LineString) -> tuple[float, float]:
+        first, last = sorted(_projection_distance(point, start, unit) for point in (span.coords[0], span.coords[-1]))
+        return first, last
+
+    if not finish.drops:
+        return [(*stations(span), finish.height_mm, ()) for span in spans]
+    boards: list[tuple[float, float, float, tuple[str, ...]]] = []
+    for area, height, drop in finish_levels(finish, points)[0]:
+        tags = () if drop is None else (f"drop_id={drop.drop_id}", f"drop_height_mm={height:g}")
+        for part in get_parts(area.intersection(cut_line)):
+            if (isinstance(part, LineString) and part.length > 1e-6
+                    and area.contains(part.interpolate(0.5, normalized=True))):
+                boards.append((*stations(part), height, tags))
+    return sorted(boards)
+
+
 def _section_beam_cuts(
     cut: LineString, rows: list[dict[str, Any]],
 ) -> list[tuple[dict[str, Any], tuple[float, float, float, float]]]:
@@ -575,6 +824,8 @@ def draw_section_views(
     stair_body_sources: dict[str, dict[str, Any]] | None = None,
     grid_sources: list[dict[str, Any]] | None = None,
     parapet_solids: list[ParapetSolid] | None = None,
+    foundation_sources: dict[str, list[dict[str, Any]]] | None = None,
+    dimension_grids: list[dict[str, Any]] | None = None,
 ) -> list[ArchitecturalSheetView]:
     """Project persisted section cuts through the canonical wall handoff."""
 
@@ -618,7 +869,9 @@ def draw_section_views(
     roof_levels = _roof_levels(roof)
     frozen_roofs = _frozen_roof_models(roof)
     structures = [validate_roof_structure_layout(plane) for plane, _ in frozen_roofs]
-    footing_rows = footings.footings if footings is not None else []
+    # Civil V2 owns the foundations when the run has it. The earlier equal-pad
+    # rows stay in the composition for comparison and must not be drawn as built.
+    footing_rows = footings.footings if footings is not None and foundation_sources is None else []
 
     # Match the drawing set's canonical section_id order in both PDF and CAD.
     # New physical row IDs after a room swap must not change the numbered cuts.
@@ -641,7 +894,11 @@ def draw_section_views(
             ),
             default=-500.0,
         )
-        lowest_foundation = min(lowest_foundation, min((bounds[1] for _, bounds in beams), default=0.0))
+        foundations = section_foundations(
+            foundation_sources, floors, start, end, section.view_direction,
+        ) if foundation_sources is not None else []
+        lowest_foundation = min(lowest_foundation, min((bounds[1] for _, bounds in beams), default=0.0),
+                                min((row.lowest_mm for row in foundations), default=0.0))
         max_wall_top = max(
             (
                 floor.level_z_mm + wall_heights[str(wall["id"])]
@@ -792,6 +1049,14 @@ def draw_section_views(
 
             for room in floor.rooms:
                 finish = read_ceiling_finish(room, floor.floor_id)
+                if finish is None and dimension_grids:
+                    entity_count += _draw_section_open_room(
+                        msp, room, floor, section, cut_line=cut_line, start=start, unit=unit, beams=beams,
+                        walls=[solid for wall in walls for solid in wall.solids],
+                        slabs=[bounds for upper in floors if upper.level_z_mm > floor.level_z_mm
+                               for bounds in section_slabs[(section.section_id, str(upper.floor_id))][0]],
+                        x=cursor_x, y=base_y, audit_tag=audit_tag,
+                    )
                 if finish is None or not room.get("boundary_vertices"):
                     continue
                 surface = finish_surface(finish, _room_points(room))
@@ -802,13 +1067,19 @@ def draw_section_views(
                 section_tags = (f"sheet_layout=SECTION-{section.section_id}",
                                 f"section_id={section.section_id}", f"floor_id={floor.floor_id}",
                                 *finish.source_tags, audit_tag)
-                for span in spans:
-                    left, right = sorted(_projection_distance(point, start, unit)
-                                         for point in (span.coords[0], span.coords[-1]))
-                    line = msp.add_line((cursor_x+left, ceiling_y), (cursor_x+right, ceiling_y),
-                                        dxfattribs={"layer": "A-CEIL"})
-                    line.set_xdata(APPID_SCAFFOLD, xdata_strings("SECTION_CEILING_FINISH", *section_tags))
-                    entity_count += 1
+                for left, right, height, drop_tags in _section_ceiling_boards(
+                    finish, _room_points(room), spans, cut_line, start, unit,
+                ):
+                    board_y = level_y + height
+                    edges = [((cursor_x+left, board_y), (cursor_x+right, board_y))]
+                    if drop_tags:
+                        # A lowered strip closes against the main ceiling at each cut end.
+                        edges.extend(((cursor_x+end, board_y), (cursor_x+end, ceiling_y)) for end in (left, right))
+                    for first, second in edges:
+                        line = msp.add_line(first, second, dxfattribs={"layer": "A-CEIL"})
+                        line.set_xdata(APPID_SCAFFOLD, xdata_strings(
+                            "SECTION_CEILING_FINISH", *section_tags, *drop_tags))
+                        entity_count += 1
                 if spans:
                     room_name = str(room.get("name") or "").strip()
                     longest = max(spans, key=lambda span: span.length)
@@ -818,6 +1089,14 @@ def draw_section_views(
                         label = msp.add_text(room_name, dxfattribs={"layer": "A-ANNO", "height": 150.})
                         label.set_placement(Vec2(cursor_x+station, level_y+650.), align=TextEntityAlignment.CENTER)
                         label.set_xdata(APPID_SCAFFOLD, xdata_strings("SECTION_ROOM_NAME", *section_tags))
+                        entity_count += 1
+                    if dimension_grids and longest.length >= 1400.:
+                        middle = longest.interpolate(0.5, normalized=True)
+                        station = _projection_distance((middle.x, middle.y), start, unit)
+                        label = msp.add_text(f"CH {finish.height_mm / 1000:.2f}",
+                                             dxfattribs={"layer": "A-ANNO", "height": 150.})
+                        label.set_placement(Vec2(cursor_x+station, level_y+1350.), align=TextEntityAlignment.CENTER)
+                        label.set_xdata(APPID_SCAFFOLD, xdata_strings("SECTION_CEILING_HEIGHT", *section_tags))
                         entity_count += 1
 
             for opening in openings:
@@ -866,11 +1145,11 @@ def draw_section_views(
                     entity_count += 1
 
         for shaft, source in stairs:
-            edges = section_stair_edges(source, start, end)
+            stair_edges = section_stair_edges(source, start, end)
             shaft_id = str(shaft["id"])
             scene_stair = (stair_body_sources or {}).get(shaft_id)
             body_cuts = section_stair_body_cuts(scene_stair, start, end) if scene_stair is not None else []
-            if not edges and not body_cuts:
+            if not stair_edges and not body_cuts:
                 continue
             source_refs.append(shaft_id)
             statuses.append("needs_data")
@@ -889,12 +1168,17 @@ def draw_section_views(
                     outline.set_xdata(APPID_SCAFFOLD, tags)
                     entity_count += 1
                 entity_count += 1
-            for a, b, ids in edges:
+            for a, b, ids in stair_edges:
                 entity = msp.add_line((cursor_x+a[0], base_y+a[1]), (cursor_x+b[0], base_y+b[1]),
                                       dxfattribs={"layer": "A-STAIR"})
                 entity.set_xdata(APPID_SCAFFOLD, xdata_strings("SECTION_STAIR_SURFACE", *common,
                     *(f"surface_id={identity}" for identity in ids)))
                 entity_count += 1
+            if dimension_grids:
+                for station, landing_z, text in landing_level_marks(source, start, end):
+                    entity_count += _draw_section_mark(
+                        msp, text, "SECTION_STAIR_LEVEL", section, (cursor_x + station, base_y + landing_z + 170.0),
+                        f"stair_id={shaft_id}", f"level_z_mm={landing_z:g}", audit_tag)
             captions = ["Stair surfaces / proposed slab opening" if "upper_slab_opening" in source
                         else "Stair surfaces / slab opening not supplied",
                         "Verify headroom, guard, structure and BOQ"]
@@ -1023,6 +1307,12 @@ def draw_section_views(
             ))
             entity_count += 2
 
+        if foundation_sources is not None:
+            entity_count += _draw_section_foundations(
+                msp, foundations, section, x=cursor_x, y=base_y, audit_tag=audit_tag,
+            )
+        source_refs.extend(row.code for row in foundations)
+
         roof_cut_levels: list[tuple[float, float, str]] = []
         if frozen_roofs:
             has_member_cut = False
@@ -1033,6 +1323,9 @@ def draw_section_views(
                     marker="SECTION_ROOF_PROFILE", layout_name=f"SECTION-{section.section_id}",
                     audit_tag=audit_tag, extra="projection_status=cut",
                 )
+                if dimension_grids:
+                    entity_count += _draw_section_roof_closure(
+                        msp, plane, solved, cuts, section, x=cursor_x, y=base_y, audit_tag=audit_tag)
                 if cuts:
                     roof_cut_levels.extend((z, station, str(plane["id"])) for edge in cuts for station, z in edge)
                     entity_count += _draw_roof_source_gaps(
@@ -1094,6 +1387,33 @@ def draw_section_views(
             datum.set_xdata(APPID_SCAFFOLD, tags)
             marker.set_xdata(APPID_SCAFFOLD, tags)
             entity_count += 2
+
+        if dimension_grids:
+            top_floor = max(floors, key=lambda floor: floor.floor_number)
+            wall_head = max((solid[3] for wall in section_walls[(section.section_id, str(top_floor.floor_id))][0]
+                             for solid in wall.solids), default=None)
+            marks, wall_head_shown = section_levels(
+                (floor.level_z_mm for floor in floors), wall_head,
+                max(roof_cut_levels)[0] if roof_cut_levels else None,
+            )
+            bubble_y = offset_y - 450.0
+            entity_count += _draw_section_dimensions(
+                msp, [*grid_dimensions(grid_stations(dimension_grids, start, unit, length)), *level_dimensions(marks)],
+                section, x=cursor_x, y=base_y, audit_tag=audit_tag,
+                lanes={"grid_bay": bubble_y - 700.0, "grid_total": bubble_y - 1400.0,
+                       "level_step": cursor_x + length + 550.0},
+            )
+            if wall_head is not None and wall_head_shown:
+                entity_count += _draw_section_level_label(
+                    msp, f"WALL HEAD {wall_head / 1000:+.2f}m", "SECTION_WALL_HEAD_LEVEL", section,
+                    x=cursor_x, y=base_y + wall_head + 120.0, level_mm=wall_head, audit_tag=audit_tag)
+            ground_level = min(floor.level_z_mm for floor in floors)
+            if abs(ground_level) >= 1e-6:
+                # The lowest floor is not at the ground line, so the ground needs its own label.
+                above = ground_level >= LEVEL_LABEL_GAP_MM or ground_level < 0
+                entity_count += _draw_section_level_label(
+                    msp, "GL +0.00m", "SECTION_GROUND_LEVEL", section, x=cursor_x,
+                    y=base_y + (120.0 if above else -420.0), level_mm=0.0, audit_tag=audit_tag)
 
         title = msp.add_text(
             f"SECTION {section.section_id} / {section.view_direction.replace('_', ' ')}",

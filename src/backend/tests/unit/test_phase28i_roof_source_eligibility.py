@@ -857,8 +857,13 @@ def test_roof_member_elevation_cad_and_pdf_vectors_agree(member_projections):
     arch, pdf, composition, _, a, b = member_projections
     expected_directions = ("SOUTH", "NORTH", "WEST", "EAST")
     with fitz.open(pdf) as doc:
-        assert len(doc) == len(expected_directions)
-        for direction, page in zip(expected_directions, doc, strict=True):
+        # Member axes belong to the line views. Each links to its own finish view.
+        sides = len(expected_directions)
+        assert len(doc) == 2 * sides
+        for direction, page in zip(expected_directions, doc.pages(0, sides), strict=True):
+            material = doc[page.number + sides]
+            assert f"A2({page.number + 1}/{len(doc)})" in "".join(material.get_text().split())
+            assert f"A2({material.number + 1}/{len(doc)})" in "".join(page.get_text().split())
             model = [row for row in arch.modelspace() if f"sheet_layout=ELEV-{direction}" in tags(row)]
             rows = [row for row in model if "ELEVATION_ROOF_MEMBER_AXIS" in tags(row)]
             assert len(rows) == 1, ("CAD_ELEVATION_MEMBER_AXIS_MISSING", direction)

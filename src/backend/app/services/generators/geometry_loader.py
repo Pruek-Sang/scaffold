@@ -1012,7 +1012,7 @@ async def load_geometry_from_db(
 
     # ── 9. SectionLines ──────────────────────────────────────────────────────
     sl_result = await db.execute(
-        select(SectionLineORM).where(SectionLineORM.project_id == pid)
+        select(SectionLineORM).where(SectionLineORM.project_id == pid).order_by(SectionLineORM.section_id)
     )
     sl_rows = list(sl_result.scalars().all())
     _record_table_status(db_row_statuses, "section_lines", sl_rows)

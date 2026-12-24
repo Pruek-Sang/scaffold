@@ -201,7 +201,7 @@ async def test_elevation_pdf_draws_structural_grid_bubbles_above_facade() -> Non
     )
     res = await ElevationGenerator().generate(inp)
     with pymupdf.open(stream=res.content, filetype="pdf") as doc:
-        assert len(doc) == 4
+        assert len(doc) == 8
         # Front/Rear facades project X-axis grids (A, B, C); Side facades project Y-axis grids (G1, G2)
         all_grid_hits = set()
         for page in doc:

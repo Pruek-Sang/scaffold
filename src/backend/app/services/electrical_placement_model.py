@@ -258,6 +258,37 @@ def _coordinate_room_controls(
                 issues.append(f"{switch.circuit_key}:{room_id}:{light.label}:RCP_CONTROL_DOOR_CLEARANCE_NEEDS_REVIEW")
 
 
+def _even_lamp_points(
+    polygon: Sequence[tuple[float, float]], count: int, sweeps: Sequence[BaseGeometry],
+) -> list[tuple[float, float]]:
+    """Rows of equal bays with half a bay to each wall, or nothing when this plain layout does not suit the room."""
+    from shapely.geometry import Point, Polygon
+
+    from app.services.generators.rcp_control_geometry import DOOR_CONTROL_CLEARANCE_MM, RCP_LIGHT_RADIUS_MM
+
+    room = Polygon(polygon)
+    left, low, right, high = room.bounds
+    width, depth = right - left, high - low
+    if count < 2 or not room.is_valid or room.area < width * depth * (1 - 1e-6):
+        return []
+
+    def stretch(columns: int) -> float:
+        bay, row = width / columns, depth / (count // columns)
+        return float(max(bay / row, row / bay))
+
+    columns = min((n for n in range(1, count + 1) if count % n == 0), key=stretch)
+    if stretch(columns) > 3:
+        return []
+    rows = count // columns
+    points = [(left + width * (i + 0.5) / columns, low + depth * (j + 0.5) / rows)
+              for j in range(rows) for i in range(columns)]
+    # A lamp symbol over an open leaf would be moved later. Such a room keeps the earlier search.
+    reach = DOOR_CONTROL_CLEARANCE_MM + RCP_LIGHT_RADIUS_MM
+    if any(sweep.distance(Point(x * 1000, y * 1000)) < reach for x, y in points for sweep in sweeps):
+        return []
+    return points
+
+
 def _wall_device_candidates(
     room_id: str,
     polygon: Sequence[tuple[float, float]],
@@ -1065,6 +1096,12 @@ def build_electrical_placement_model(
                 under_eaves.add(rid)
     walls_by_id = {str(wall["id"]): wall for wall in walls if wall.get("id")}
     sweeps_by_room = _room_door_sweeps(walls, openings) if openings else {}
+    for (rid, kind), original in point_pools.items():
+        # The open parking and terrace follow the slab beams and the eaves instead.
+        use = room_by_id[rid].get("type") or room_by_id[rid].get("room_type")
+        if kind == "light" and rid not in under_eaves and use not in {"parking", "terrace"}:
+            even = _even_lamp_points(_room_polygon(room_by_id[rid]), len(original), sweeps_by_room.get(rid, ()))
+            point_pools[(rid, kind)] = even or original
     receptacle_hosts = {
         room_id: _receptacle_hosts(
             room_id, polygon, walls_by_room[room_id], walls_by_id, openings,

@@ -1,0 +1,127 @@
+"""B15A: names and sheet counts of the index, the corners the house is seen from and the frame of the pictures."""
+
+from __future__ import annotations
+
+import io
+import math
+from types import SimpleNamespace
+from zipfile import ZipFile
+
+import pytest
+from reportlab.pdfgen import canvas
+
+from app.services.exports import DOCUMENT_GENERATORS
+from app.services.generators.cover_sheet_content import (
+    DOCUMENTS,
+    discipline_rows,
+    index_layout,
+    index_rows,
+    issued_sheets,
+    missing_note,
+    paginate,
+    room_area_note,
+    view_angles,
+    view_bounds,
+)
+
+
+def _archive(*names: str) -> bytes:
+    out = io.BytesIO()
+    with ZipFile(out, "w") as archive:
+        for name in names:
+            archive.writestr(name, "x")
+    return out.getvalue()
+
+
+def test_every_document_of_a_run_has_a_name_in_the_index():
+    assert set(DOCUMENTS) == set(DOCUMENT_GENERATORS)
+
+
+def test_sheets_are_counted_from_the_issued_file():
+    out = io.BytesIO()
+    c = canvas.Canvas(out)
+    for _ in range(3):
+        c.drawString(10, 10, "x")
+        c.showPage()
+    c.save()
+    assert issued_sheets(out.getvalue(), "pdf") == 3
+    assert issued_sheets(_archive("xl/worksheets/sheet1.xml", "xl/worksheets/sheet2.xml",
+                                  "xl/worksheets/_rels/sheet1.xml.rels", "xl/styles.xml"), "xlsx") == 2
+    assert issued_sheets(_archive("A-ARCH.dxf", "dxf/floor-1.dxf", "proofs/a.json"), "zip") == 2
+    assert issued_sheets(b"ISO-10303-21;", "ifc") is None
+    assert issued_sheets(b"broken", "xlsx") is None
+
+
+def test_index_follows_the_disciplines_and_leaves_unknown_counts_open():
+    files = (("SLD", "SLD.pdf"), ("C4", "C4.pdf"), ("A2", "A2.pdf"), ("NEW", "NEW.pdf"), ("A-00", "A-00.pdf"))
+    rows = index_rows(files, {"A2": 8, "C4": 17, "A-00": 3})
+    assert [(row[0], row[1], row[3]) for row in rows] == [
+        ("A", "A-00", "3"), ("A", "A2", "8"), ("S", "C4", "17"), ("E", "SLD", "–"), ("-", "NEW", "–")]
+    assert index_layout(files)[0] == (0, 1, 2, 3, 4)
+
+
+def test_package_keeps_whole_paths_and_counts_each_dxf_once():
+    files = (("FLR-PLAN-DXF", "engineer/A-ARCH.dxf"), ("FLR-PLAN-DXF", "engineer/dxf/floor-1.dxf"))
+    rows = index_rows(files, {"FLR-PLAN-DXF": 6})
+    assert [(row[3], row[4]) for row in rows] == [("1", "engineer/A-ARCH.dxf"), ("1", "engineer/dxf/floor-1.dxf")]
+    shown, widths = index_layout(files)
+    assert 4 in shown and 1 not in shown and sum(widths) == pytest.approx(1) and len(widths) == len(shown)
+
+
+def test_cover_says_what_the_set_does_not_carry():
+    files = tuple((code, f"{code}.pdf") for code in DOCUMENTS if code not in {"SLD", "E3", "E4", "LOAD-SCHEDULE", "BOQ-ELEC"})
+    assert ("E", "ไฟฟ้า", "ไม่มีในชุดนี้") in discipline_rows(files)
+    assert missing_note(files) == "ไม่มีในชุดนี้ 5 รายการ: E3, E4, SLD, LOAD-SCHEDULE, BOQ-ELEC"
+    assert missing_note(tuple((code, code) for code in DOCUMENTS)) is None
+
+
+def test_pages_hold_every_row_once():
+    rows = [[str(at)] for at in range(7)]
+    assert [len(page) for page in paginate(rows, lambda left: min(3, len(left)))] == [3, 3, 1]
+    with pytest.raises(ValueError, match="cannot fit"):
+        paginate(rows, lambda left: 0)
+
+
+def test_room_area_is_told_apart_from_parking_and_terrace():
+    rooms = [{"room_type": "bedroom", "area_sqm": 15.02}, {"room_type": "parking", "area_sqm": 33.64},
+             {"room_type": "terrace", "area_sqm": 33.64}]
+    assert room_area_note({"rooms": rooms}).endswith("82.30 ตร.ม. รวมที่จอดรถและระเบียง 67.28")
+    assert room_area_note({"rooms": rooms[:1]}).endswith("15.02 ตร.ม.")
+    assert room_area_note({"rooms": [{"room_type": "bedroom"}]}) == "" == room_area_note({})
+
+
+def _space(kind, x0, x1):
+    return {"room_type": kind, "polygon_m": [[x0, 3], [x1, 3], [x1, 9], [x0, 9]]}
+
+
+ROAD_SOUTH = SimpleNamespace(vertices=[(0, 0), (16000, 0), (16000, 22000), (0, 22000)], road_frontage_edges=[(0, 1)])
+
+
+@pytest.mark.parametrize("parking,first,bearing", [((2, 8), "หน้าซ้าย", -138), ((8, 14), "หน้าขวา", -42)])
+def test_cover_looks_at_the_corner_of_the_parking(parking, first, bearing):
+    house = (8, 14) if parking == (2, 8) else (2, 8)
+    corners = view_angles({"spaces": [_space("parking", *parking), _space("living_room", *house)]}, ROAD_SOUTH)
+    assert corners[0] == (first, pytest.approx(bearing)) and len({name for name, _ in corners}) == 4
+
+
+def test_corners_turn_with_the_road():
+    # The road runs along the east side, so its left corner lies to the south east.
+    site = SimpleNamespace(vertices=ROAD_SOUTH.vertices, road_frontage_edges=[(1, 2)])
+    corners = dict(view_angles({}, site))
+    x, y = math.cos(math.radians(corners["หน้าซ้าย"])), math.sin(math.radians(corners["หน้าซ้าย"]))
+    assert x > 0 and y < 0
+    assert dict(view_angles({}, None)) == pytest.approx(dict(view_angles({}, ROAD_SOUTH)))
+
+
+def test_frame_holds_the_ground_and_the_ridge_from_every_corner():
+    scene = {"site_pad": {"z_top_m": -0.1, "thickness_m": 0.05, "polygon_m": [[0, 0], [10, 0], [10, 10], [0, 10]]},
+             "roof_planes": [{"vertices_wcs_m": [[1, 1, 3], [9, 1, 3], [5, 5, 12]]}]}
+    bearings, elevation = [-138, -42, 42, 138], 30.0
+    low, high = view_bounds(scene, bearings, elevation)
+    assert low == pytest.approx((0, 0, -0.15)) and high[:2] == pytest.approx((10, 10))
+    for bearing in bearings:
+        def up(x, y, z, turn=math.radians(bearing), tilt=math.radians(elevation)):
+            return z * math.cos(tilt) - (x * math.cos(turn) + y * math.sin(turn)) * math.sin(tilt)
+        frame = [up(x, y, z) for x in (0, 10) for y in (0, 10) for z in (low[2], high[2])]
+        assert min(frame) <= up(5, 5, 12) <= max(frame) + 1e-9
+    assert view_bounds({}, bearings, elevation) is None

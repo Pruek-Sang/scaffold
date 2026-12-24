@@ -49,6 +49,17 @@ LINE_COLOR = LINE
 PANEL_BG2 = WHITE
 
 
+def _site_head_line(site: dict[str, Any] | None) -> str:
+    """State the head from the storage tank to the last outlet, or why this Run cannot state it."""
+    label = "รวมท่อจากถังน้ำถึงบ้าน"
+    if site is None:
+        return f"{label} NOT IN THIS RUN · ค่าข้างต้นยังไม่รวมท่อนอกบ้าน"
+    if "required_m" not in site:
+        return f"{label} {site['status']} · ค่าข้างต้นยังไม่รวมท่อนอกบ้าน · {' · '.join(site['missing'])}"
+    review = "" if site["status"] == "WITHIN DESIGN" else " · ต้องทวนรุ่นปั๊มหรือขนาดท่อ"
+    return f"{label} Hreq {site['required_m']:.3f} m · {site['status']} · ค่าออกแบบ {site['design_m']:g} m{review}"
+
+
 class PumpCalcGenerator(BaseGenerator):
     """Render PUMP-CALC from a reconciled calculation model on unified A4 Portrait."""
 
@@ -117,11 +128,13 @@ class PumpCalcGenerator(BaseGenerator):
             if check:
                 flag = "WITHIN DESIGN" if check["meets_design_head"] else "EXCEEDS DESIGN"
                 story.append(Paragraph(
-                    f"Hreq {check['required_m']:.3f} m · {flag} · "
+                    f"เฉพาะท่อในบ้าน Hreq {check['required_m']:.3f} m · {flag} · "
                     f"ยก {check['lift_m']:.3f} + ปลายทาง {check['residual_m']:.3f} "
                     f"+ เสียดทาน {check['friction_m']:.3f} + จุดต่อ {check['local_loss_m']:.3f} m"
                     f"<br/>{check['assumptions']}<br/>{check['fixture_id']}", styles["muted"],
                 ))
+            if check or model.site_head:
+                story.append(Paragraph(_site_head_line(model.site_head), styles["muted"]))
         story.append(PageBreak())
         self._append_fixture_and_pump(story, styles, model)
         if duty:
@@ -192,6 +205,7 @@ class PumpCalcGenerator(BaseGenerator):
                 "fluid_density_kg_m3": model.fluid_density_kg_m3,
                 "gravity_m_s2": model.gravity_m_s2,
                 "pump_power_w": model.pump_power_w,
+                **({"site_head": model.site_head} if model.site_head else {}),
                 "pump_power_formula": model.pump_power_formula,
                 "pipe_sizes_mm": model.pipe_sizes_mm,
                 "minimum_slope": model.minimum_slope,

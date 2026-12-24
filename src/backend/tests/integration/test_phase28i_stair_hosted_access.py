@@ -76,11 +76,15 @@ async def test_actual_api_stair_passage_has_real_host_and_clear_saved_ink(reques
     crossing = LineString([(center.x-dy/length*half, center.y+dx/length*half),
         (center.x+dy/length*half, center.y-dx/length*half)])
     blocked = []
-    for entity in document.modelspace().query("LINE"):
+    for entity in document.modelspace():
         if str(entity.dxf.layer) not in {"A-WALL", "A-DOOR", "A-WIND"}:
             continue
-        line = LineString([(entity.dxf.start.x, entity.dxf.start.y), (entity.dxf.end.x, entity.dxf.end.y)])
-        if not line.intersection(crossing).is_empty:
-            blocked.append((entity.dxf.handle, str(entity.dxf.layer)))
+        primitives = entity.virtual_entities() if entity.dxftype() == "INSERT" else [entity]
+        for part in primitives:
+            if part.dxftype() != "LINE":
+                continue
+            line = LineString([(part.dxf.start.x, part.dxf.start.y), (part.dxf.end.x, part.dxf.end.y)])
+            if not line.intersection(crossing).is_empty:
+                blocked.append((entity.dxf.handle, str(entity.dxf.layer)))
     assert blocked == [], f"R16-STAIR_PASSAGE_INK_BLOCKS_CLEAR_APERTURE: {blocked}"
     assert json.dumps(asdict(source), sort_keys=True, default=str) == original

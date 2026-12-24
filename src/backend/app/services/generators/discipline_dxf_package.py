@@ -38,6 +38,7 @@ from app.services.generators.cad_package_contract import (
     wet_room_source_context,
 )
 from app.services.generators.cad_font_profile import apply_cad_font_style, canonical_cad_font, cad_callout_vertical_metrics
+from app.services.generators.dxf_instance_attributes import add_properties, spec_revision
 from app.services.generators.drawing_conventions import (
     APPID_SCAFFOLD,
     CAD_VIEWPORT_FIT_PADDING,
@@ -483,10 +484,41 @@ def _rcp_text_style(document: Any) -> str:
     return apply_cad_font_style(document, "SCAFFOLD-RCP-REGULAR")
 
 
+def _is_fixture_insert(entity: Any) -> bool:
+    return "SANITARY_FIXTURE" in _xdata_values(entity) if entity.dxftype() == "INSERT" else False
+
+
+def _is_item_insert(entity: Any) -> bool:
+    return entity.dxftype() == "INSERT" and bool(
+        {"SANITARY_FIXTURE", "DEVICE", "OPENING", "STRUCTURAL_COLUMN_SOURCE"}.intersection(_xdata_values(entity))
+    )
+
+
+def _opening_parts(entity: Any) -> Iterator[Any]:
+    """Measure individual jambs, leaves and swings in WCS without exploding the INSERT."""
+    if entity.dxftype() == "INSERT" and "OPENING" in _xdata_values(entity):
+        yield from entity.virtual_entities()
+    else:
+        yield entity
+
+
+def _plotted_geometry(entities: Sequence[Any]) -> Iterator[Any]:
+    for entity in entities:
+        if _is_item_insert(entity):
+            # bbox.extents normally includes even invisible ATTRIB strings.
+            # Measure the transformed ink for crops, scales and label clearance,
+            # leaving the editable INSERT intact in Model Space.
+            yield from entity.virtual_entities()
+            yield from (attr for attr in entity.attribs
+                        if not attr.is_invisible and not attr.dxf.get("invisible", 0))
+        else:
+            yield entity
+
+
 def _entity_bounds(entities: Sequence[Any], *, fast: bool = True) -> tuple[float, float, float, float]:
     if not entities:
         return (0.0, 0.0, 10_000.0, 7_000.0)
-    extents = bbox.extents(entities, fast=fast)
+    extents = bbox.extents(_plotted_geometry(entities), fast=fast)
     if not extents.has_data:
         return (0.0, 0.0, 10_000.0, 7_000.0)
     return (
@@ -740,6 +772,10 @@ def _restore_xdata(
                 f"discipline={discipline}",
                 f"source_layer={source_layer}",
                 f"target_base_layer={target_base_layer}",
+                # Floor master, overview, zones and details describe the same
+                # item. A view is never an extra quantity for the BOQ.
+                *(("quantity_source=false", f"view_role={sheet.model_kind}")
+                  if _is_item_insert(source_entity) else ()),
                 f"sheet_source_status={sheet.source_status}",
                 f"coordinate_frame={coordinate_frame}",
                 f"wcs_rotation_deg={wcs_rotation_deg:g}",
@@ -756,6 +792,32 @@ def _restore_xdata(
     )
 
 
+def _import_item_definition(importer: Importer, name: str) -> None:
+    """Share one metric definition across all sheets without sharing instance data."""
+    source = importer.source.blocks[name]
+    existing = name in importer.target.blocks
+    # Without this registration finalize() renames a reused symbol per group.
+    # Importer copies ATTDEFs and geometry, but drops block units and XDATA.
+    target = importer.target.blocks[importer.import_block(name, rename=False)]
+    if not existing:
+        target.units = source.units
+    if (target.block is None or source.block is None or target.units != source.units
+            or target.block.dxf.base_point != source.block.dxf.base_point):
+        raise ValueError(f"Conflicting item block coordinates for {name}")
+    for original, copy in zip(source, target, strict=True):
+        if original.dxftype() != copy.dxftype():
+            raise ValueError(f"Incompatible item block geometry for {name}")
+        if original.dxftype() == "ATTDEF" and (
+            original.dxf.tag != copy.dxf.tag or original.dxf.flags != copy.dxf.flags
+        ):
+            raise ValueError(f"Incompatible item attribute definition for {name}")
+        if not existing and original.has_xdata(APPID_SCAFFOLD):
+            # Only the generic contour role and recipe belong in this block.
+            copy.set_xdata(APPID_SCAFFOLD, original.get_xdata(APPID_SCAFFOLD))
+        if existing and _xdata_values(original) != _xdata_values(copy):
+            raise ValueError(f"Conflicting item contour recipe for {name}")
+
+
 def _project_group(
     target_document: Any,
     target_modelspace: Any,
@@ -767,6 +829,8 @@ def _project_group(
 ) -> tuple[list[Any], set[str]]:
     importer = Importer(group.document, target_document)
     importer.import_tables("*")
+    for name in dict.fromkeys(entity.dxf.name for entity in group.entities if _is_item_insert(entity)):
+        _import_item_definition(importer, name)
     projected: list[Any] = []
     active_layers: set[str] = set()
     translation = Matrix44.translate(group.translation[0], group.translation[1], 0.0)
@@ -816,6 +880,13 @@ def _project_group(
             target_layer,
         )
         target_entity.dxf.layer = target_layer
+        if _is_item_insert(source_entity):
+            # Importer copies each INSERT's attached ATTRIBs. Leave layer 0
+            # inherited and remap explicit floor layers, including the SEQEND.
+            # INSERT.transform below moves its own attributes exactly once.
+            for part in target_entity.all_sub_entities():
+                if part.dxf.layer == source_layer:
+                    part.dxf.layer = target_layer
         is_roof_covering = (source_entity.dxftype() == "HATCH"
                             and "ROOF_MATERIAL" in _xdata_values(source_entity))
         if group.translation != (0.0, 0.0):
@@ -1573,7 +1644,7 @@ def _sanitary_plan_zone_source(
     selected = [
         entity
         for entity in source_entities
-        if _bounds_overlap(_entity_bounds((entity,)), crop_bounds)
+        if _overlaps_crop(entity, crop_bounds)
         and not (
             (fixture_id := _xdata_value(entity, "fixture_id"))
             and (
@@ -1627,6 +1698,12 @@ def _bounds_overlap(
         or first[3] < second[1]
         or first[1] > second[3]
     )
+
+
+def _overlaps_crop(entity: Any, crop: Bounds) -> bool:
+    # A crop between two jambs can intersect the combined box but neither
+    # jamb. Keep the entire editable opening if any original part overlaps.
+    return any(_bounds_overlap(_entity_bounds((part,)), crop) for part in _opening_parts(entity))
 
 
 def _bounds_within(
@@ -1725,11 +1802,7 @@ def _wet_room_detail_source(
                 # ID remain preserved in geometry/XDATA.
                 return False
             if layer in {"A-DOOR", "A-WIND"}:
-                bounds = _entity_bounds((entity,))
-                return not (
-                    bounds[2] < context_bounds[0] or bounds[0] > context_bounds[2]
-                    or bounds[3] < context_bounds[1] or bounds[1] > context_bounds[3]
-                )
+                return _overlaps_crop(entity, context_bounds)
             return True
         if layer == "S-FIXT":
             return fixture_id in focus_fixture_ids
@@ -1819,8 +1892,8 @@ def _sheet_source_groups(
                 return (crop[0] <= bounds[0] and crop[1] <= bounds[1]
                         and bounds[2] <= crop[2] and bounds[3] <= crop[3])
 
-            complete_devices = {_xdata_value(entity, "device_id") for entity in entities
-                                if entity.dxftype() == "INSERT" and contained(entity)}
+            complete_devices = {identity for entity in entities if entity.dxftype() == "INSERT"
+                                and (identity := _xdata_value(entity, "device_id")) and contained(entity)}
             complete_rooms = {_xdata_value(entity, "room_id") for entity in entities
                               if entity.dxftype() == "LWPOLYLINE"
                               and str(entity.dxf.layer) == "A-ROOM" and contained(entity)}
@@ -1859,7 +1932,7 @@ def _sheet_source_groups(
                 return owner in complete_rooms
 
             entities = tuple(entity for entity in entities
-                             if _bounds_overlap(_entity_bounds((entity,)), crop)
+                             if _overlaps_crop(entity, crop)
                              and complete_dimension_owner(entity)
                              and (not _xdata_value(entity, "device_id")
                                   or _xdata_value(entity, "device_id") in complete_devices)
@@ -1906,7 +1979,7 @@ def _sheet_source_groups(
             entities = tuple(
                 entity
                 for entity in entities
-                if _bounds_overlap(_entity_bounds((entity,)), viewport_bounds)
+                if _overlaps_crop(entity, viewport_bounds)
                 and not (
                     (fixture_id := _xdata_value(entity, "fixture_id"))
                     and (str(entity.dxf.get("layer", "")) == "S-FIXT"
@@ -2072,7 +2145,7 @@ def _sheet_source_groups(
             }) if entity.dxftype() not in {"TEXT", "MTEXT", "ATTRIB", "ATTDEF", "DIMENSION"})
             if sheet.viewport_crop_mode == "source_rcp_room" and sheet.viewport_crop_bounds_mm:
                 host_entities = tuple(entity for entity in host_entities
-                                      if _bounds_overlap(_entity_bounds((entity,)), sheet.viewport_crop_bounds_mm))
+                                      if _overlaps_crop(entity, sheet.viewport_crop_bounds_mm))
             if host_entities:
                 groups.append(_SourceGroup(
                     source_floor, "Layout1", source_document, host_entities,
@@ -2493,7 +2566,7 @@ def _obstacle_segments(
     entities: Sequence[Any],
 ) -> tuple[tuple[tuple[float, float], tuple[float, float]], ...]:
     segments: list[tuple[tuple[float, float], tuple[float, float]]] = []
-    for entity in entities:
+    for entity in (part for source in entities for part in _opening_parts(source)):
         if entity.dxftype() == "ARC" or (entity.dxftype() == "LWPOLYLINE" and entity.has_arc):
             points = [(float(point.x), float(point.y)) for point in make_path(entity).flattening(.25)]
             segments.extend(zip(points, points[1:], strict=False))
@@ -3187,7 +3260,7 @@ def _reflow_room_annotations(
         for part in entity.virtual_entities() if part.dxftype() in {"TEXT", "MTEXT"}
     )
     occupied_bounds.extend(
-        _entity_bounds((entity,))
+        _entity_bounds((part,))
         for entity in entities
         if (
             (
@@ -3200,12 +3273,13 @@ def _reflow_room_annotations(
                 and _xdata_value(entity, "quantity_source") == "false"
             )
             or (architecture_plan and str(entity.dxf.get("layer", "")).startswith("A-DOOR")
-                and entity.dxftype() in {"ARC", "LINE", "LWPOLYLINE"})
+                and entity.dxftype() in {"ARC", "LINE", "LWPOLYLINE", "INSERT"})
             or (ceiling_plan and set(_xdata_values(entity)) & {"RCP_LIGHT", "RCP_SWITCH"})
             or (power_plan and entity.dxftype() == "INSERT"
                 and _xdata_value(entity, "device_id"))
         )
         and entity.dxftype() not in {"TEXT", "MTEXT"}
+        for part in _opening_parts(entity)
     )
     room_order = sorted(
         labels,
@@ -3671,8 +3745,11 @@ def _detach_sanitary_paper_callouts(
         and _xdata_value(entity, "source_layer") == "S-TEXT"
         and (key := _callout_key(entity)) is not None
     }
-    callouts: list[_PaperSanitaryCallout] = []
-    to_remove: list[Any] = []
+    # A moved or cropped INSERT owns its paper anchor even when the original
+    # floor leader is elsewhere. Retain the leader path for legacy linework.
+    callouts = list(_wet_room_fixture_paper_callouts([e for e in entities if _is_fixture_insert(e)]))
+    block_keys = {(callout.kind, callout.source_id) for callout in callouts}
+    to_remove = [label for key, label in labels.items() if key in block_keys]
     for leader in entities:
         if leader.dxftype() != "LWPOLYLINE":
             continue
@@ -3692,7 +3769,7 @@ def _detach_sanitary_paper_callouts(
         to_remove.append(leader)
         if label is not None:
             to_remove.append(label)
-        if key[0] == "route" and not include_route_callouts:
+        if key in block_keys or (key[0] == "route" and not include_route_callouts):
             continue
         anchor = (float(points[0][0]), float(points[0][1]))
         callouts.append(
@@ -3807,10 +3884,10 @@ def _detach_sanitary_room_callouts(
 def _wet_room_fixture_paper_callouts(
     entities: Sequence[Any],
 ) -> tuple[_PaperSanitaryCallout, ...]:
-    """Build wet-room fixture callouts from projected geometry, never copied text.
+    """Build fixture callouts from projected geometry, never copied text.
 
     A detail sheet may crop a source room while original S-TEXT labels and
-    leaders live in a whole-floor annotation lane.  Rebuilding the four
+    leaders live in a whole-floor annotation lane.  Rebuilding the
     fixture callouts from the P-FIXT entities keeps the plotted detail tied to
     its source geometry without importing off-sheet annotations.
     """
@@ -3820,14 +3897,21 @@ def _wet_room_fixture_paper_callouts(
         if not str(entity.dxf.get("layer", "")).startswith("P-FIXT"):
             continue
         fixture_id = _xdata_value(entity, "fixture_id")
-        bounds = _entity_bounds((entity,)) if fixture_id else None
-        if not fixture_id or bounds is None or fixture_id in by_fixture_id:
+        if not fixture_id or fixture_id in by_fixture_id:
             continue
+        if _is_fixture_insert(entity):
+            # The connection reference is the insertion point. The centre of
+            # rotated, asymmetric fixture ink can be elsewhere.
+            point = entity.ocs().to_wcs(entity.dxf.insert)
+            anchor = (float(point.x), float(point.y))
+        else:
+            bounds = _entity_bounds((entity,))
+            anchor = ((bounds[0] + bounds[2]) / 2.0, (bounds[1] + bounds[3]) / 2.0)
         by_fixture_id[fixture_id] = _PaperSanitaryCallout(
             kind="fixture",
             source_id=fixture_id,
             display_id=_xdata_value(entity, "display_id") or "",
-            anchor=((bounds[0] + bounds[2]) / 2.0, (bounds[1] + bounds[3]) / 2.0),
+            anchor=anchor,
             fixture_type=_xdata_value(entity, "fixture_type") or "fixture",
             route_type="",
             room_id=_xdata_value(entity, "room_id") or "",
@@ -3948,7 +4032,7 @@ def _local_power_bank_limits(layout: Any, sheet: CadSheetContract, viewport: Any
         parts = ([entity] if entity.dxftype() in {"TEXT", "MTEXT"} else
                  [p for p in entity.virtual_entities() if p.dxftype() in {"TEXT", "MTEXT"}]
                  if entity.dxftype() == "DIMENSION" else
-                 [entity] if source_layer.startswith(("A-WALL", "A-DOOR", "A-WIND", "A-STAIR", "A-FIXT"))
+                 list(_opening_parts(entity)) if source_layer.startswith(("A-WALL", "A-DOOR", "A-WIND", "A-STAIR", "A-FIXT"))
                  or "DEVICE" in _xdata_values(entity) else [])
         for part in parts:
             b = _entity_bounds((part,))
@@ -3970,7 +4054,8 @@ def _paper_annotation_text(layout: Any) -> tuple[DXFGraphic, ...]:
                  [part for part in entity.virtual_entities() if part.dxftype() in {"TEXT", "MTEXT"}]
                  if entity.dxftype() == "DIMENSION" else
                  list(entity.attribs) if entity.dxftype() == "INSERT" else [])
-        texts.extend(part for part in parts if not part.dxf.get("invisible", 0))
+        texts.extend(part for part in parts if not part.dxf.get("invisible", 0)
+                     and not (part.dxftype() == "ATTRIB" and part.is_invisible))
     return tuple(texts)
 
 
@@ -4016,7 +4101,8 @@ def _segment_ink_bounds(a: tuple[float, float], b: tuple[float, float]) -> Itera
 def _collect_callout_routing_ink(layout: Any, sheet: CadSheetContract, viewport: Any) -> _CalloutRoutingInk:
     """Project existing fixed ink once, before allocating any new paper labels."""
     device_plan = sheet.model_kind in {"lighting_rcp", "power_plan"}
-    text_boxes, architecture = [], []
+    text_boxes: list[tuple[float, float, float, float]] = []
+    architecture: list[tuple[float, float, float, float]] = []
     internal_leaders: list[tuple[float, float, float, float]] = []
     symbol_bounds: dict[str, tuple[float, float, float, float]] = {}
     symbol_circles: dict[str, CircularAnnotationObstacle] = {}
@@ -4059,7 +4145,7 @@ def _collect_callout_routing_ink(layout: Any, sheet: CadSheetContract, viewport:
                 or sheet.model_kind == "power_plan" and entity.dxftype() == "INSERT"
                 and _xdata_value(entity, "device_id")) and entity.dxftype() not in {"TEXT", "MTEXT"}
                 and _xdata_value(entity, "device_id") not in symbol_circles):
-            architecture.append(paper_bounds(entity))
+            architecture.extend(paper_bounds(part) for part in _opening_parts(entity))
         for text in texts:
             bounds = paper_bounds(text)
             if sheet.model_kind in {"sanitary_plan", "sanitary_plan_zone", "wet_room_detail"} or local_power:
@@ -4856,7 +4942,7 @@ def _fit_paper_north_to_plotted_text(
                 or str(entity.dxf.layer).casefold() in {str(n).casefold() for n in viewport.frozen_layers}):
             continue
         if (entity.dxftype() in {"CIRCLE", "INSERT"}
-                and set(_xdata_values(entity)) & {"DEVICE", "RCP_LIGHT", "RCP_SWITCH"}):
+                and set(_xdata_values(entity)) & {"DEVICE", "RCP_LIGHT", "RCP_SWITCH", "SANITARY_FIXTURE"}):
             projected_target = entity.copy()
             projected_target.transform(matrix)
             bounds = _entity_bounds((projected_target,))
@@ -6185,12 +6271,13 @@ def _reflow_power_annotations(
         if entity.dxftype() == "DIMENSION":
             boundaries.extend(_obstacle_segments(list(entity.virtual_entities())))
         elif source_layer.startswith(("A-WALL", "A-DOOR", "A-WIND", "A-STAIR", "A-GRID")):
-            if entity.dxftype() == "ARC":
-                points = [(float(point.x), float(point.y))
-                          for point in make_path(entity).flattening(1.0)]
-                boundaries.extend(zip(points, points[1:]))
-            else:
-                boundaries.extend(_obstacle_segments((entity,)))
+            for part in _opening_parts(entity):
+                if part.dxftype() == "ARC":
+                    points = [(float(point.x), float(point.y))
+                              for point in make_path(part).flattening(1.0)]
+                    boundaries.extend(zip(points, points[1:]))
+                else:
+                    boundaries.extend(_obstacle_segments((part,)))
     fixed_ink_bounds.extend(
         (min(a[0], b[0]) - 1.0, min(a[1], b[1]) - 1.0,
          max(a[0], b[0]) + 1.0, max(a[1], b[1]) + 1.0)
@@ -6752,8 +6839,16 @@ def _draw_member_details(
     return (0.0, -HEIGHT * scale, WIDTH * scale, 0.0), len(items), layers
 
 
+COLUMN_ATTRS = {
+    "ITEM_ID": "column_id", "SOURCE_ID": "source_id", "TAG": "column_label",
+    "GRID": "grid_ref", "FLOOR": "floor_number", "WIDTH_MM": "section_width_mm",
+    "DEPTH_MM": "section_depth_mm", "STATUS": "source_status", "REV": "rev",
+}
+
+
 def _draw_structural_v2(
     document: Any, modelspace: Any, *, sheet: CadSheetContract, source: Mapping[str, Any],
+    audit_tag: str = "",
 ) -> tuple[tuple[float, float, float, float], int, set[str]]:
     """Draw the same frozen model coordinates used by C4 and the IFC profile."""
     layers = {name: _direct_layer(document, name, sheet)
@@ -6806,10 +6901,30 @@ def _draw_structural_v2(
         if row.get("floor_number", ground) != floor:
             continue
         x, y, w, d = (float(row[key]) for key in ("x_mm", "y_mm", "section_width_mm", "section_depth_mm"))
-        column_tags: tuple[str, ...] = (f"column_id={row['column_id']}", f"grid_ref={row['grid_ref']}")
-        if floor != ground:
-            column_tags += (f"floor_number={floor}",)
-        rectangle("S-COLS", "STRUCTURAL_COLUMN_SOURCE", x - w / 2.0, y - d / 2.0, w, d, column_tags)
+        if not (math.isfinite(w) and math.isfinite(d) and w > 0 and d > 0):
+            raise ValueError(f"Invalid Civil V2 column section for {row['column_id']}")
+        # Use the exact frozen dimensions for reuse across levels. Each grid
+        # intersection is the insertion point, independent of the section size.
+        width_mm, depth_mm = str(w).removesuffix(".0"), str(d).removesuffix(".0")
+        name = f"SC_S_COL_{width_mm}x{depth_mm}"
+        if name not in document.blocks:
+            block = document.blocks.new(name, base_point=(0., 0.))
+            block.add_lwpolyline(
+                [(-w / 2, -d / 2), (w / 2, -d / 2), (w / 2, d / 2), (-w / 2, d / 2)],
+                close=True, dxfattribs={"layer": "0"},
+            )
+        column = modelspace.add_blockref(name, (x, y), dxfattribs={"layer": layers["S-COLS"]})
+        column_tags = (
+            "coordinate_frame=WCS", "civil_source=V2",
+            f"coordinate_basis={source.get('coordinate_basis') or ''}",
+            f"column_id={row['column_id']}", f"source_id={row['column_id']}",
+            f"column_label={row.get('label') or ''}", f"grid_ref={row['grid_ref']}",
+            f"floor_number={floor}", f"section_width_mm={width_mm}", f"section_depth_mm={depth_mm}",
+            f"source_status={sheet.source_status}", f"rev={spec_revision(audit_tag)}",
+        )
+        _tag_direct_entity(column, marker="STRUCTURAL_COLUMN_SOURCE", sheet=sheet,
+                           discipline="structural", source_layer="S-COLS", extra=column_tags)
+        add_properties(column, COLUMN_ATTRS, xdata_strings(*column_tags), w, d)
 
     left, bottom, right, top = _entity_bounds(list(modelspace)[start:])
     margin = 450.0
@@ -6900,7 +7015,8 @@ def _render_discipline(
         if direct is None and sheet.model_kind == "foundation_preliminary":
             structural_v2 = _mapping(_mapping(drawing_set_payload.get("composition")).get("structural_v2"))
             if structural_v2:
-                direct = _draw_structural_v2(document, modelspace, sheet=sheet, source=structural_v2)
+                direct = _draw_structural_v2(document, modelspace, sheet=sheet, source=structural_v2,
+                                             audit_tag=audit_tag)
             else:
                 direct = _draw_structural_preliminary(
                     document,
@@ -6914,7 +7030,8 @@ def _render_discipline(
             direct = _draw_member_details(document, modelspace, sheet, structural_v2)
         if direct is None and sheet.model_kind == "civil_v2_beam_plan":
             structural_v2 = _mapping(_mapping(drawing_set_payload.get("composition")).get("structural_v2"))
-            direct = _draw_structural_v2(document, modelspace, sheet=sheet, source=structural_v2)
+            direct = _draw_structural_v2(document, modelspace, sheet=sheet, source=structural_v2,
+                                         audit_tag=audit_tag)
 
         projected_entities: list[Any] = []
         active_layers: set[str] = set()

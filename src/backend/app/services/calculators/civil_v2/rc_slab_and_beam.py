@@ -179,6 +179,7 @@ def rc_section_data(row: dict[str, Any], covers: dict[str, Any]) -> dict[str, An
         raise ValueError("Slab leg or cut outside section")
     return dict(base, x=x, y=y, detail=detail,
                 height=thickness, ground=ground, action=action, dia=dia,
+                **({"bay": str(row["design_span"]["bay"])} if row.get("design_span") else {}),
                 pitch=_count(row["bar_spacing_mm"], "slab pitch"))
 
 

@@ -526,6 +526,32 @@ def _inlet_height(fixture: SanitaryFixture) -> float:
     return SUPPLY_HEIGHT_M[fixture.fixture_type]
 
 
+def declared_ports(model: SanitaryRouteModel, scene: dict[str, Any]) -> list[dict[str, Any]]:
+    """State where each fixture expects its drain and cold water, from the layout and the level rules alone.
+
+    No value comes from a designed pipe, so a pipe that ends elsewhere can be named. Drains use the finished
+    floor because the Run holds no trap or outlet drawing. These are drafting points, not coring points.
+    """
+    levels = {s["floor_number"]: float(s["elevation_m"]) for s in scene["storeys"]}
+    slabs = {s["floor_number"]: s.get("slab_thickness_m") for s in scene["storeys"]}
+    rows = []
+    for fixture in sorted(model.fixtures, key=lambda f: f.fixture_id):
+        ports = fixture.source_ref.get("layout_ports") or {}
+        for key, system in (("drain", "drainage"), ("supply", "supply_cold")):
+            if key not in ports:
+                continue
+            height = _inlet_height(fixture) if key == "supply" else 0.0
+            product = key == "supply" and bool(fixture.presentation.get("connection_reference"))
+            rows.append({
+                "fixture_id": fixture.fixture_id, "tag": fixture.display_id, "system": system,
+                "floor_number": fixture.floor_number, "x_m": float(ports[key][0]), "y_m": float(ports[key][1]),
+                "z_m": round(levels[fixture.floor_number] + height, 6), "above_floor_mm": round(height * 1000, 3),
+                "level_basis": "PRODUCT" if product else "ASSUMED",
+                "slab_mm": round(float(slabs[fixture.floor_number] or 0) * 1000, 3) or None,
+            })
+    return rows
+
+
 def _standing_bodies(model: SanitaryRouteModel) -> dict[int, list[Polygon]]:
     result: dict[int, list[Polygon]] = {}
     for fixture in model.fixtures:

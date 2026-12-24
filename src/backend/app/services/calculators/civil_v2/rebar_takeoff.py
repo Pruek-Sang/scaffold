@@ -14,7 +14,9 @@ import math
 from typing import Any
 
 
+# Preliminary allowances for the bar list. They are not a designed lap, hook or embedment length.
 BEAM_ANCHORAGE_ALLOWANCE_M = 0.60
+COLUMN_LAP_ALLOWANCE_M = 0.60
 
 
 def _bars_across(distance_mm: float, pitch_mm: float) -> int:
@@ -248,8 +250,8 @@ def build_canonical_rebar_and_concrete_takeoff(
                 "formwork_m2": fw,
             }
         )
-        # Standard residential 200x200 RC column: 4-DB12 main + RB9@150 ties (plus 0.60 m lap)
-        main_len = round(col_h + 0.60, 3)
+        # Standard residential 200x200 RC column: 4-DB12 main + RB9@150 ties (plus the lap allowance)
+        main_len = round(col_h + COLUMN_LAP_ALLOWANCE_M, 3)
         tie_perim = round(2.0 * ((col_b - 0.08) + (col_d - 0.08)) + 0.15, 3)
         tie_qty = max(6, math.ceil(col_h / 0.15) + 1)
         _add_rebar(
@@ -407,6 +409,9 @@ def build_canonical_rebar_and_concrete_takeoff(
             "concrete_by_category_m3": concrete_by_category,
             "total_formwork_m2": round(sum(formwork_by_category.values()), 4),
             "formwork_by_category_m2": formwork_by_category,
-            "deduplication_note": "Column heights stop at slab soffits and beams use net clear span between column faces; zero double counting.",
+            "deduplication_note": (
+                "Beams use the net clear span between column faces. Suspended slabs keep the full panel area "
+                "over floor beams and columns. That shared volume is not deducted."
+            ),
         },
     }

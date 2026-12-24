@@ -23,6 +23,8 @@ from reportlab.pdfgen import canvas as pdf_canvas
 from shapely.geometry import LineString, Polygon, box
 
 from app.services.cross_artifact_trace import build_sanitary_artifact_trace
+from app.services.generators.pipe_line_sheet import SHEETS as LINE_SHEETS
+from app.services.generators.pipe_line_sheet import draw_line_list, line_register, valve_rows
 from app.services.generators.pipe_quantities import floor_span, route_quantities, takeoff_floor
 from app.services.generators.base import (
     BaseGenerator,
@@ -53,11 +55,27 @@ from app.services.generators.pdf_design_system import (
 )
 from app.services.generators.pdf_fonts import get_pdf_font_name
 from app.services.generators.pdf_archival import finalize_archival_pdf
+from app.services.generators.site_works_sheet import (
+    draw_site_profiles,
+    draw_site_system_views,
+    draw_site_works_sheet,
+)
+from app.services.generators.fixture_connection_sheet import (
+    draw_fixture_connections,
+    fixture_connections,
+)
+from app.services.generators.wet_room_sheet import (
+    draw_wet_room_elevations,
+    draw_wet_room_plan,
+    wet_room_views,
+)
 from app.services.generators.sanitary_route_model import (
     SanitaryRouteModel,
     SanitaryRoom,
     build_sanitary_route_model,
+    with_riser_labels,
 )
+from app.services.sanitary_site_works import drafted_site_works
 
 logger = logging.getLogger("scaffold.generators.pipe_layout")
 _OVERVIEW_PLAN_RATIO = 0.59
@@ -80,6 +98,15 @@ class PipeLayoutGenerator(BaseGenerator):
         route_model = build_sanitary_route_model(input_data)
         model_payload = route_model.to_payload()
         artifact_trace = build_sanitary_artifact_trace(route_model)
+        route_model = with_riser_labels(route_model)
+        register = ((input_data.calc_results or {}).get("sanitary") or {}).get("route_measurements") or {}
+        site_works = drafted_site_works(register)
+        entry = next((n for n in (site_works or {}).get("nodes", []) if n["kind"] == "house_entry"), None)
+        if entry:
+            # The draft symbol stood at the far end of the header. Show the supply where the pump feeds it.
+            route_model = replace(route_model, nodes=[
+                replace(node, x_m=entry["x_m"], y_m=entry["y_m"]) if node.node_type == "water_supply" else node
+                for node in route_model.nodes])
 
         buf = io.BytesIO()
         min_x, min_y, max_x, max_y = self._model_bounds(route_model)
@@ -136,6 +163,53 @@ class PipeLayoutGenerator(BaseGenerator):
                 is_prelim=is_prelim,
             )
             drawing_scales.append(scales)
+        lines = line_register(register, route_model)
+        valves = valve_rows(site_works)
+        line_sheets = [(floor, view) for floor in sorted({line["floor"] for line in lines}) for view in LINE_SHEETS
+                       if any(line["floor"] == floor and line["system"] in view[1] for line in lines)]
+        drawn_sheets = len(floor_views) + detail_sheets
+        for floor_number, view in line_sheets:
+            drawn_sheets += 1
+            c.showPage()
+            drawing_scales.append([draw_line_list(
+                self, c, input_data, route_model, register, lines, floor_number, view,
+                valves if floor_number == line_sheets[0][0] and "supply" in view[1] else [], header, is_prelim,
+                sheet_number=drawn_sheets)])
+        c.setPageSize(page_size)
+        bathrooms = wet_room_views(input_data, route_model)
+        for room_index, room_view in enumerate(bathrooms):
+            first = drawn_sheets + 2 * room_index + 1
+            c.showPage()
+            drawing_scales.append([draw_wet_room_plan(
+                self, c, w, h, input_data, room_view, header, is_prelim, sheet_number=first)])
+            c.showPage()
+            drawing_scales.append([draw_wet_room_elevations(
+                self, c, w, h, input_data, room_view, header, is_prelim, sheet_number=first + 1)])
+        drawn_sheets += 2 * len(bathrooms)
+        connections = fixture_connections(input_data, route_model)
+        connection_floors = sorted({fixture["floor_number"] for fixture in connections})
+        for floor_number in connection_floors:
+            drawn_sheets += 1
+            c.showPage()
+            drawing_scales.append([draw_fixture_connections(
+                self, c, w, h, input_data, [f for f in connections if f["floor_number"] == floor_number],
+                header, is_prelim, sheet_number=drawn_sheets)])
+        if site_works:
+            c.showPage()
+            drawing_scales.append([draw_site_works_sheet(
+                self, c, w, h, input_data, site_works, header, is_prelim,
+                sheet_number=drawn_sheets + 1,
+            )])
+            c.showPage()
+            draw_site_system_views(
+                self, c, w, h, input_data, site_works, route_model.segments, header, is_prelim,
+                sheet_number=drawn_sheets + 2,
+            )
+            c.showPage()
+            draw_site_profiles(
+                self, c, w, h, input_data, site_works, header, is_prelim,
+                sheet_number=drawn_sheets + 3,
+            )
 
         c.save()
         buf.seek(0)
@@ -170,10 +244,17 @@ class PipeLayoutGenerator(BaseGenerator):
                 "sheet_orientation": sheet_orientation,
                 "drawing_scales": drawing_scales,
                 "wet_room_count": len(wet_rooms),
-                "sheet_count": len(floor_views) + detail_sheets,
+                "sheet_count": drawn_sheets + (3 if site_works else 0),
                 "overview_sheet_count": len(floor_views),
                 "detail_sheet_count": detail_sheets,
+                **({"line_sheet_count": len(line_sheets)} if line_sheets else {}),
+                **({"bathroom_sheet_count": 2 * len(bathrooms), "bathroom_findings": {
+                    room_view["name"]: room_view["findings"] for room_view in bathrooms if room_view["findings"]
+                }} if bathrooms else {}),
+                **({"connection_sheet_count": len(connection_floors)} if connection_floors else {}),
                 "sanitary_artifact_trace": artifact_trace,
+                **({"site_works": {key: register["site_works"].get(key) for key in ("status", "missing")}}
+                   if register.get("site_works") else {}),
             },
         )
 
@@ -252,9 +333,9 @@ class PipeLayoutGenerator(BaseGenerator):
         title = "ตารางแนวท่อ (Route Schedule)"
         # Show both ends on both plans. Only the lower schedule contributes the riser to BOQ-SAN.
         riser_title = "ท่อดิ่ง (Risers) · นับความยาวที่ชั้นล่างครั้งเดียว"
-        riser_ratios = (1.15, .7, 1.15, 1.15, 1.05)
+        riser_ratios = (85.5, 26, 55, 56, 51.5)
         riser_rows = [
-            (seg.system_class.title(), seg.diameter_mm,
+            (seg.display_id, seg.diameter_mm,
              f"{min(z for z in seg.elevations_m if z is not None):.3f}",
              f"{max(z for z in seg.elevations_m if z is not None):.3f}",
              f"{saved[seg.segment_id]['length_m']:.3f}")
@@ -316,7 +397,7 @@ class PipeLayoutGenerator(BaseGenerator):
             draw_go_eng_panel_table(
                 c, legend_x if below else right_x, table_top if below else schedule_y - 8,
                 legend_w if below else right_w, section_title=riser_title,
-                headers=("System", "DN", "Z min (m)", "Z max (m)", "XYZ (m)"),
+                headers=("ID", "DN", "Z min (m)", "Z max (m)", "XYZ (m)"),
                 rows=riser_rows, col_ratios=riser_ratios, right_align_cols={1, 2, 3, 4},
                 typo=typo, min_y=table_top - (strip_h - 128) if below else right_y + 154,
                 require_complete=True,

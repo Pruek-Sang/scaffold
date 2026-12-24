@@ -198,6 +198,17 @@ export const DocumentPreviewModal: FC<DocumentPreviewModalProps> = ({
             <p className="eyebrow">Preview</p>
             <h2 id="document-preview-title">{preview.document.title}</h2>
             <span>{preview.document.code}</span>
+            {preview.document.sourceContext?.design_run_id ? (
+              <span className="document-preview-run">
+                รุ่นแบบ{" "}
+                {preview.document.sourceContext.design_run_id
+                  .slice(0, 8)
+                  .toUpperCase()}
+                {preview.document.export?.exported_at
+                  ? ` · สร้างเมื่อ ${preview.document.export.exported_at.slice(0, 10)}`
+                  : ""}
+              </span>
+            ) : null}
           </div>
           <button type="button" onClick={onClose}>
             Close
@@ -254,6 +265,9 @@ function PreviewContent({ preview }: { preview: PreviewState }) {
       >
         <PdfPreviewCanvas
           blob={preview.download.blob}
+          designRunId={
+            preview.document.sourceContext?.design_run_id ?? undefined
+          }
           title={preview.document.title}
         />
       </Suspense>

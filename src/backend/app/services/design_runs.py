@@ -1139,6 +1139,8 @@ async def execute_design_run(
                 if insulation:
                     runtime_snapshot["architecture"]["above_ceiling_insulation"] = insulation
         if isinstance(ceiling_targets, dict):
+            from app.services.calculators.preliminary_ceiling_catalog import ceiling_target_fields
+
             finishes_by_room = {
                 row["room_id"]: row for row in runtime_snapshot.get("architecture", {}).get("ceiling_finishes", [])
             }
@@ -1148,14 +1150,11 @@ async def execute_design_run(
                 if type(target_m) not in (int, float):
                     continue
                 finish = finishes_by_room.get(room["id"])
-                finish_height_m = finish["height_above_floor_mm"] / 1000 if finish is not None else None
                 target_rows.append({
                     "room_id": room["id"], "room_type": room["room_type"], "target_m": target_m,
                     **({"target_source": ("draft_default" if room["room_type"] in runtime_snapshot["hip_ceiling_default_types"]
                                           else "brief")} if hip_rcp else {}),
-                    "modeled_height_m": finish_height_m,
-                    "status": "MODELED_TARGET_REACHED" if finish_height_m is not None and finish_height_m >= target_m
-                    else "NEEDS_EVIDENCE",
+                    **ceiling_target_fields(finish, target_m),
                 })
             runtime_snapshot["brief_ceiling_targets"] = target_rows
             parking_rooms = {row["room_id"] for row in target_rows if row["room_type"] == "parking"}
@@ -1646,6 +1645,7 @@ async def execute_design_run(
         from app.services.mep_materializer import branch_devices, plan_electrical_devices
 
         prepared = None
+        pipes = None
         route_geometry: dict[str, Any] = {"room_boundary_vertices": room_boundary_vertices}
         if (isinstance(electrical, dict) and electrical.get("circuits")
                 and (runtime_snapshot.get("muji_light_review_version") or runtime_snapshot.get("hip_placement_review_version"))
@@ -1661,6 +1661,20 @@ async def execute_design_run(
                 if gaps:
                     electrical["unresolved_terminals"] = gaps
                     runtime_snapshot["unresolved_terminals"] = deepcopy(gaps)
+            from app.services.calculators.branch_route import ceiling_run_levels
+
+            run_levels = ceiling_run_levels(devices, electrical["service_panel_placement"], architecture["floors"])
+            if run_levels:
+                from app.services.calculators.conduit_detour import freeze_obstacles
+                from app.services.mep_materializer import draft_pipes
+
+                electrical["branch_run_levels"] = run_levels
+                pipes = draft_pipes(run, list(rooms), room_boundary_vertices, calc_dict, prepared[1])
+                # The frame has already lowered the ceilings at its beams, so these are the final levels.
+                electrical["branch_obstacles"] = freeze_obstacles(
+                    architecture, pipes.axes if pipes else [],
+                    (runtime_snapshot.get("architecture") or {}).get("ceiling_finishes") or [],
+                    runtime_snapshot.get("preliminary_ceiling_parameter_register") or [])
             route_geometry.update(branch_devices=devices, floors=architecture["floors"])
         calc_dict = enrich_mep_calculations_with_geometry(
             calc_dict,
@@ -1680,7 +1694,7 @@ async def execute_design_run(
             room_boundary_vertices=room_boundary_vertices,
             calc_results=calc_dict,
             design_basis_hash=runtime_snapshot["mep_design_basis"]["design_basis_hash"],
-            prepared=prepared,
+            prepared=prepared, pipes=pipes,
         )
 
         if isinstance(electrical, dict):
@@ -1699,7 +1713,7 @@ async def execute_design_run(
         if prepared:
             from app.services.calculators.branch_route import verify_branch_routes
 
-            verify_branch_routes(calc_dict["electrical"], architecture)
+            verify_branch_routes(calc_dict["electrical"], architecture, runtime_snapshot)
 
         # ── 6. Persist CalcResult for each discipline ────────────────────
         all_warnings: list[str] = [*[row["statement"] for row in floor_assumptions], *wall_assumptions]
@@ -2002,11 +2016,22 @@ async def execute_design_run(
                 "ยังไม่ได้รับอนุมัติให้ใช้แทนผังเดิมหรือใช้ก่อสร้าง"
             )
         route_register = (calc_dict.get("sanitary") or {}).get("route_measurements") or {}
+        for alert in route_register.get("ceiling_alerts", []):
+            all_warnings.append(
+                f"ชั้น 1 {alert['room_name']} · ท่อ {alert['pipe_id']} จากชั้นบน "
+                f"ท้องท่อ {alert['underside_mm'] / 1000:.3f} ม. เหนือพื้น "
+                f"ต่ำกว่าฝ้า {alert['below_ceiling_mm']:.0f} มม. ต้องทวนแนวท่อและช่องงานระบบ"
+            )
         if runtime_snapshot.get("sanitary_route_design_version") and route_register.get("missing_z_count") == 0 and route_register.get("rows"):
             all_warnings.append(
                 "แนวท่อมีระดับครบตามข้อมูลเบื้องต้น ต้องตรวจรายงานการชนของแบบรุ่นนี้  "
                 "วิศวกรต้องยืนยันระดับท้องท่อ ขนาดนอก ข้อต่อ ช่องลอดพื้น ฝ้า และหลังคาก่อนก่อสร้าง"
             )
+            site_works = route_register.get("site_works") or {}
+            if site_works.get("missing"):
+                all_warnings.append("ยังร่างท่อนอกบ้านไม่ครบ: " + " · ".join(sorted(set(site_works["missing"].values()))))
+            if site_works.get("meets_design_head") is False:
+                all_warnings.append("เฮดที่รวมท่อจากถังน้ำถึงบ้านเกินค่าออกแบบของปั๊ม ต้องทวนรุ่นปั๊มหรือขนาดท่อ")
         elif runtime_snapshot.get("pilot_pipe_study_version"):
             all_warnings.append(
                 "ระดับแกนท่อทดลองคำนวณจากแบบเพื่อคัดกรองการชน XYZ เท่านั้น "

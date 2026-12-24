@@ -57,6 +57,7 @@ from app.services.calculators.civil_v2.rebar_takeoff import rc_detail_pages
 from app.services.calculators.structural_document import footing_pressure_label, soil_basis_label
 from app.services.generators.pdf_archival import finalize_archival_pdf
 from app.services.generators.structural_detail_sheets import HEIGHT, WIDTH, detail_ink
+from app.services.generators.structural_framing_sheets import draw_framing_sheet, framing_metadata, framing_sheets
 
 logger = logging.getLogger("scaffold.generators.foundation_plan_pdf")
 
@@ -178,7 +179,8 @@ class FoundationPlanGenerator(BaseGenerator):
         has_schedule_page = bool(schedule_rows)
         total_sheets = 1 + math.ceil(len(schedule_rows) / FOUNDATION_SCHEDULE_ROWS_PER_PAGE)
         details = rc_detail_pages(civil_v2) if has_schedule_page and isinstance(civil_v2, dict) else []
-        total_sheets += len(details)
+        framing = framing_sheets(architecture, civil_v2) if has_schedule_page and isinstance(civil_v2, dict) else []
+        total_sheets += len(details) + len(framing)
 
         # Choose adaptive A3 Portrait/Landscape from actual structural foundation footprint
         all_fx = [v for f in geo.footings for v in (f.x_m, f.x_m + f.width_m)] + [col.x_m for col in geo.columns]
@@ -211,6 +213,9 @@ class FoundationPlanGenerator(BaseGenerator):
                 c, landscape(A3), civil_v2, audit_tag, input_data, source_status, total_sheets
             )
 
+        first_framing = total_sheets - len(details) - len(framing) + 1
+        for number, sheet in enumerate(framing, first_framing):
+            draw_framing_sheet(c, input_data, audit_tag, source_status, sheet, number, total_sheets)
         for number, detail in enumerate(details, total_sheets - len(details) + 1):
             self._draw_member_sheet(c, input_data, audit_tag, source_status, detail, number, total_sheets)
         c.save()
@@ -225,6 +230,7 @@ class FoundationPlanGenerator(BaseGenerator):
             metadata={
                 "footing_count": len(geo.footings),
                 "detail_sheets": [page["id"] for page in details],
+                **({"framing_register": framing_metadata(framing)} if framing else {}),
                 "grid_count": len(geo.structural_grids),
                 "audit_tag": audit_tag,
                 "convention_version": CONVENTION_VERSION,
@@ -676,6 +682,7 @@ class FoundationPlanGenerator(BaseGenerator):
                 h_m=float(typical["depth_m"]),
                 rebar_text=str((typical.get("rebar") or {}).get("callout") or "รอรายละเอียดเหล็กเสริม"),
                 concrete_grade_ksc=float(civil_v2["profile"]["materials"]["concrete_grade_ksc"]),
+                cover_mm=(civil_v2["profile"].get("covers_mm") or {}).get("footing_earth"),
             )
         else:
             sec_y = rp_y + rp_h
@@ -683,6 +690,7 @@ class FoundationPlanGenerator(BaseGenerator):
         # 2) Compact Foundation Schedule Table below Typical Section
         next_y = sec_y - 4.0 * mm
         sched_rows: list[list[str]] = []
+        sched_codes: list[list[str]] = []
         notes_list: list[str] = []
         if v2_foundations:
             v2_soil = (civil_v2.get("profile") or {}).get("soil") or {} if isinstance(civil_v2, dict) else {}
@@ -698,24 +706,31 @@ class FoundationPlanGenerator(BaseGenerator):
                     callout,
                 )
                 grouped.setdefault(key, []).append(str(fnd["footing_code"]))
-            for (ftype, fw, fl, fd, callout), codes in list(grouped.items())[:5]:
+            for (ftype, fw, fl, fd, callout), codes in grouped.items():
                 code_str = ", ".join(codes[:3])
                 remaining = len(codes) - 3
                 if remaining > 0:
                     code_str += f" (+{remaining})"
                 sched_rows.append([code_str, f"{fw:.2f}×{fl:.2f}×{fd:.2f}", callout])
+                sched_codes.append(codes)
             notes_list = [
                 f"ฐานรากทั้งหมด {len(v2_foundations)} ฐาน บนกริดโครงสร้าง {len(geo.structural_grids)} แนว (Grid alignment)",
                 soil_basis_label(v2_soil),
                 "ดูตารางฐานรากฉบับเต็มพร้อมแรงปฏิกิริยา P_svc / P_u ในแผ่นที่ 2 (C-02)",
             ]
+            caps = [row for row in v2_foundations if row.get("foundation_type") == "pile_cap"]
+            if caps:
+                sizes = ", ".join(f"{size:g}" for size in sorted({float(row["pile_diameter_mm"]) for row in caps}))
+                notes_list.insert(0, f"เสาเข็ม {sum(int(row['pile_count']) for row in caps)} ต้น ขนาด {sizes} มม. "
+                                     "ความยาวเสาเข็มรอผลสำรวจดินและวิศวกร")
         elif has_foundation_data:
             pad_groups: dict[tuple[float, float, float], list[str]] = {}
             for ft in geo.footings:
                 k = (round(float(ft.width_m), 3), round(float(ft.length_m), 3), round(float(ft.depth_m), 3))
                 pad_groups.setdefault(k, []).append(str(ft.footing_type_code))
-            for (fw, fl, fd), codes in list(pad_groups.items())[:5]:
+            for (fw, fl, fd), codes in pad_groups.items():
                 sched_rows.append([", ".join(dict.fromkeys(codes)), f"{fw:.2f}×{fl:.2f}×{fd:.2f}", "รอคำนวณเหล็กเสริม"])
+                sched_codes.append(codes)
             first_footing = geo.footings[0]
             notes_list = [
                 f"กริดโครงสร้าง (Structural grid): {len(geo.structural_grids)} แนว",
@@ -733,20 +748,34 @@ class FoundationPlanGenerator(BaseGenerator):
             elevation = draft_grade_beams[0]["properties"]["design_basis"]["top_z_m"]
             notes_list.append(f"ระดับหลังคานคอดิน (GB top): {elevation:+.3f} ม. (แบบเบื้องต้น)")
 
-        next_y = draw_go_eng_panel_table(
-            c,
-            rp_x,
-            next_y,
-            rp_w,
-            section_title="ตารางสรุปฐานราก (FOUNDATION SCHEDULE)",
-            headers=["รหัส", "ขนาด (ม.)", "เหล็กเสริม"],
-            rows=sched_rows,
-            typo=typo,
-            col_ratios=[0.23, 0.29, 0.48],
-            font_size=typo.min_label,
-            require_complete=True,
-            min_y=rp_y + 34.0 * mm,
-        )
+        # Show every size when the panel holds them. Otherwise name the omitted
+        # codes, because a short list looks like the whole foundation.
+        for shown in range(len(sched_rows), 0, -1):
+            rows = sched_rows[:shown]
+            omitted = [code for codes in sched_codes[shown:] for code in dict.fromkeys(codes)]
+            if omitted:
+                where = "ดูแผ่นที่ 2 (C-02)" if v2_foundations else "ดูผังฐานราก"
+                rows = [*rows, [f"อีก {len(omitted)} รหัส", where, ", ".join(omitted)]]
+            try:
+                next_y = draw_go_eng_panel_table(
+                    c,
+                    rp_x,
+                    next_y,
+                    rp_w,
+                    section_title="ตารางสรุปฐานราก (FOUNDATION SCHEDULE)",
+                    headers=["รหัส", "ขนาด (ม.)", "เหล็กเสริม"],
+                    rows=rows,
+                    typo=typo,
+                    col_ratios=[0.23, 0.29, 0.48],
+                    font_size=typo.min_label,
+                    require_complete=True,
+                    min_y=rp_y + 34.0 * mm,
+                )
+                break
+            except ValueError:
+                # The table measures itself before it draws anything.
+                if shown == 1:
+                    raise
         draw_go_eng_panel_notes(
             c,
             rp_x,

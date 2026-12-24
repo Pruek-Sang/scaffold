@@ -58,6 +58,18 @@ from app.services.generators.pdf_design_system import (
     short_audit_ref,
 )
 from app.services.generators.pdf_fonts import get_pdf_font_name
+from app.services.generators.structural_basis_register import (
+    COVER_HEADERS,
+    FLOOR_LOAD_HEADERS,
+    MATERIAL_HEADERS,
+    PENDING_HEADERS,
+    ROOF_LOAD_HEADERS,
+    cover_rows,
+    floor_load_rows,
+    material_rows,
+    pending_rows,
+    roof_load_rows,
+)
 
 GOLD = colors.HexColor("#111827")
 PANEL_BG = colors.white
@@ -178,9 +190,16 @@ class StructuralCalcGenerator(BaseGenerator):
         self._append_room_loads(story, styles, resolved)
         story.append(PageBreak())
         self._append_foundation_basis(story, styles, resolved, input_data)
-        materials: list[Any] = [Spacer(1, 5 * mm)]
-        self._append_materials_and_seismic(materials, styles, resolved)
-        story.append(KeepTogether(materials))
+        if isinstance(resolved.get("civil_v2"), dict):
+            # The register of materials, loads and open items fills its own page.
+            story.append(PageBreak())
+            self._append_materials_and_seismic(
+                story, styles, resolved, roof_register=roof_register if isinstance(roof_register, dict) else None,
+            )
+        else:
+            materials: list[Any] = [Spacer(1, 5 * mm)]
+            self._append_materials_and_seismic(materials, styles, resolved)
+            story.append(KeepTogether(materials))
         if isinstance(resolved.get("civil_v2"), dict):
             story.append(PageBreak())
             geometry = runtime_snapshot.get("architecture_geometry") or {}
@@ -330,7 +349,13 @@ class StructuralCalcGenerator(BaseGenerator):
         styles: dict[str, ParagraphStyle],
         civil: dict[str, Any],
     ) -> None:
-        story.append(Paragraph("1. ฐานน้ำหนักบรรทุกคงที่ (Dead Load Basis)", styles["h1"]))
+        compared = " · V1 เทียบเท่านั้น" if isinstance(civil.get("civil_v2"), dict) else ""
+        if compared:
+            story.append(Paragraph(
+                "ค่าในข้อ 1 ถึง 4 เป็นการคำนวณแบบเดิมเก็บไว้เทียบ ค่าที่ใช้ออกแบบฐานราก คาน และพื้นอยู่ในข้อ 5 และ 6.2",
+                styles["notice"],
+            ))
+        story.append(Paragraph(f"1. ฐานน้ำหนักบรรทุกคงที่ (Dead Load Basis){compared}", styles["h1"]))
         dead_rows = [["องค์ประกอบ (Component)", "น้ำหนักบรรทุก (Load, kN/m²)", "แหล่งอ้างอิง (Authority)"]]
         for name, value in civil["dead_load_components_kn_m2"].items():
             dead_rows.append([name.replace("_", " ").title(), f"{value:.3f}", "Calculator profile"])
@@ -338,7 +363,7 @@ class StructuralCalcGenerator(BaseGenerator):
         self._append_table(story, dead_rows, [64 * mm, 42 * mm, 56 * mm])
 
         story.append(Spacer(1, 6 * mm))
-        story.append(Paragraph("2. ฐานน้ำหนักบรรทุกจร (Live Load Basis)", styles["h1"]))
+        story.append(Paragraph(f"2. ฐานน้ำหนักบรรทุกจร (Live Load Basis){compared}", styles["h1"]))
         live_rows = [["ประเภทห้อง (Room Type)", "น้ำหนักบรรทุกจร (Live Load, kN/m²)", "แหล่งอ้างอิง (Authority)"]]
         live_table = civil["calculation_profile"]["live_load_kn_m2"]
         for room_type in sorted(live_table):
@@ -355,7 +380,8 @@ class StructuralCalcGenerator(BaseGenerator):
             Paragraph(
                 "Frozen strength combinations: "
                 f"U1 = {dead_only['dead_factor']:g}D + {dead_only['live_factor']:g}L; "
-                f"U2 = {dead_live['dead_factor']:g}D + {dead_live['live_factor']:g}L.",
+                f"U2 = {dead_live['dead_factor']:g}D + {dead_live['live_factor']:g}L."
+                + (" ชุดแรงที่ใช้ออกแบบอยู่ในแผ่น C3" if compared else ""),
                 styles["ref"],
             )
         )
@@ -492,16 +518,22 @@ class StructuralCalcGenerator(BaseGenerator):
         story: list[Any],
         styles: dict[str, ParagraphStyle],
         civil: dict[str, Any],
+        *,
+        roof_register: dict[str, Any] | None = None,
     ) -> None:
         story.append(Paragraph("5. Material Basis", styles["h1"]))
-        materials = civil["materials"]
-        material_rows = [
-            ["Parameter", "Value", "Source"],
-            ["Structural system", materials["structural_system"], "StandardProfile"],
-            ["Specified concrete strength", f"{materials['concrete_grade_ksc']:g} KSC", "StandardProfile"],
-            ["Reinforcement grade", materials["steel_grade"], "StandardProfile"],
-        ]
-        self._append_table(story, material_rows, [62 * mm, 54 * mm, 46 * mm])
+        civil_v2 = civil.get("civil_v2")
+        if isinstance(civil_v2, dict):
+            self._append_basis_register(story, styles, civil_v2, roof_register)
+        else:
+            materials = civil["materials"]
+            material_rows = [
+                ["Parameter", "Value", "Source"],
+                ["Structural system", materials["structural_system"], "StandardProfile"],
+                ["Specified concrete strength", f"{materials['concrete_grade_ksc']:g} KSC", "StandardProfile"],
+                ["Reinforcement grade", materials["steel_grade"], "StandardProfile"],
+            ]
+            self._append_table(story, material_rows, [62 * mm, 54 * mm, 46 * mm])
 
         story.append(Spacer(1, 7 * mm))
         story.append(Paragraph(
@@ -522,6 +554,31 @@ class StructuralCalcGenerator(BaseGenerator):
             for key in sorted(seismic):
                 rows.append([key.replace("_", " ").title(), str(seismic[key])])
             self._append_table(story, rows, [82 * mm, 80 * mm])
+
+    def _append_basis_register(
+        self,
+        story: list[Any],
+        styles: dict[str, ParagraphStyle],
+        civil_v2: dict[str, Any],
+        roof_register: dict[str, Any] | None,
+    ) -> None:
+        """Print the materials, covers, loads and open items the member design was run with."""
+        parts: list[tuple[str, list[str], list[list[str]], list[float]]] = [
+            ("5.1 วัสดุและชั้นคุณภาพ", MATERIAL_HEADERS, material_rows(civil_v2, roof_register), [44, 54, 40, 40]),
+            ("5.2 ระยะหุ้มเหล็ก", COVER_HEADERS, cover_rows(civil_v2), [74, 40, 64]),
+            ("5.3 น้ำหนักบนพื้นที่ใช้ออกแบบ · D รวมน้ำหนักพื้น ไม่รวมผนังและคาน",
+             FLOOR_LOAD_HEADERS, floor_load_rows(civil_v2), [78, 30, 30, 40]),
+            ("5.4 แรงบนผืนหลังคาที่ใช้ตรวจแป (kN/m²)", ROOF_LOAD_HEADERS, roof_load_rows(civil_v2),
+             [48, 26, 26, 26, 26, 26]),
+            ("5.5 รายการที่ยังต้องยืนยันก่อนใช้แบบ", PENDING_HEADERS, pending_rows(civil_v2, roof_register), [46, 76, 56]),
+        ]
+        for title, headers, rows, widths in parts:
+            if not rows:
+                continue
+            block: list[Any] = [Paragraph(title, styles["ref"])]
+            self._append_table(block, [headers, *rows], widths)
+            block.append(Spacer(1, 3 * mm))
+            story.append(KeepTogether(block))
 
     def _append_table(
         self,
@@ -887,6 +944,7 @@ class StructuralCalcGenerator(BaseGenerator):
                 )
             )
 
+        self._append_civil_v2_floor_checks(story, styles, civil_v2)
         if sections:
             self._append_civil_v2_member_schedule(story, styles, sections)
         pile_caps = [fnd for fnd in foundations if fnd["foundation_type"] == "pile_cap"]
@@ -1050,6 +1108,46 @@ class StructuralCalcGenerator(BaseGenerator):
             story.append(Paragraph("Column grid for reference only. " + ", ".join(bays), styles["small"]))
         for reason in purlin["missing_evidence"]:
             story.append(Paragraph(escape(str(reason)), styles["small"]))
+
+    def _append_civil_v2_floor_checks(
+        self, story: list[Any], styles: dict[str, ParagraphStyle], civil_v2: dict[str, Any],
+    ) -> None:
+        """Show the span, demand and capacity behind each beam and slab on C4."""
+        beams, slabs = civil_v2.get("beam_designs") or [], civil_v2.get("slab_designs") or []
+        if beams:
+            rows: list[list[Any]] = [[
+                "Beam", "Clear span (m)", "wu (kN/m)", "Mu / phiMn (kNm)", "Vu / phiVn (kN)", "Defl / limit (mm)", "Result"]]
+            for row in beams:
+                if row.get("passed") is not True or "mu_knm" not in row:
+                    rows.append([row["beam_code"], f"{row['clear_span_m']:.3f}", *["-"] * 4, "REVIEW"])
+                    continue
+                rows.append([
+                    row["beam_code"], f"{row['clear_span_m']:.3f}", f"{row['factored_wu_kn_m']:.2f}",
+                    f"{row['mu_knm']:.2f} / {row['phi_mn_knm']:.2f}", f"{row['vu_kn']:.2f} / {row['phi_vn_kn']:.2f}",
+                    f"{row['deflection_mm']:.2f} / {row['deflection_limit_mm']:.2f}", "OK",
+                ])
+            story.append(Paragraph("Beam checks, simple span 1.4D + 1.7L", styles["h2"]))
+            self._append_table(story, rows, [width * mm for width in (18, 22, 20, 34, 34, 32, 18)])
+        spans = [row for row in slabs if row.get("design_span")]
+        if spans:
+            rows = [["Panel", "Beam bay", "Span (m)", "qu (kPa)", "M / phiMn (kNm/m)", "Issued bars", "Room only", "Note"]]
+            for row in spans:
+                basis = row["design_span"]
+                note = ("Opening" if basis["opening_m2"] > 0 else "" if basis["regular"] else "Shape")
+                rows.append([
+                    row["panel_id"], basis["bay"], f"{basis['short_m']:.2f} x {basis['long_m']:.2f}",
+                    f"{row['qu_kpa']:.2f}", f"{max(row['mu_pos_knm_m'], row['mu_neg_knm_m']):.2f} / {row['phi_mn_knm_m']:.2f}",
+                    f"DB{row['bar_diameter_mm']}@{row['bar_spacing_mm']}", f"@{basis['room_bar_spacing_mm']}",
+                    note if row["passed"] else "REVIEW",
+                ])
+            story.append(Paragraph("Suspended slab checks between real beams", styles["h2"]))
+            story.append(Paragraph(
+                "Room edges are not supports. Bars follow the governing beam bay. Openings and irregular bays keep this "
+                "as a lower limit and still need a trimmer design. Bar laps across rooms are not in the takeoff.",
+                styles["small"],
+            ))
+            # Keep issued bars (DB12@300) and Opening intact after the 6 pt padding on each side.
+            self._append_table(story, rows, [width * mm for width in (30, 21, 24, 16, 30, 25, 17, 19)])
 
     def _append_civil_v2_member_schedule(
         self,

@@ -2,7 +2,7 @@
 
 from collections.abc import Sequence
 import math
-from typing import Any
+from typing import Any, TypeGuard
 import uuid
 
 from shapely.geometry import LineString, Polygon
@@ -24,6 +24,27 @@ _FINISH_CODE = {
 }
 _DEFAULT_HEIGHT_M = 2.60
 _DRAFT_SERVICE_CLEARANCE_MM = 100.
+
+
+def ceiling_target_fields(finish: dict[str, Any] | None, target_m: float | None) -> dict[str, Any]:
+    """Compare the lowest modeled board with this room's brief, independently of code approval."""
+    main_mm = finish.get("height_above_floor_mm") if finish else None
+    strips = (finish or {}).get("beam_drops") or []
+    levels = [main_mm, *(s.get("height_above_floor_mm") for s in strips)]
+
+    def valid(value: Any) -> TypeGuard[float]:
+        return type(value) in (float, int) and math.isfinite(value) and value > 0
+
+    known = [value for value in levels if valid(value)]
+    minimum = min(known) / 1000 if len(known) == len(levels) else None
+    status = "NEEDS_EVIDENCE"
+    if minimum is not None and valid(target_m):
+        status = "MODELED_TARGET_REACHED" if minimum >= target_m else "MODELED_BELOW_TARGET"
+    return {
+        "modeled_height_m": main_mm / 1000 if valid(main_mm) else None,
+        "minimum_finish_height_m": minimum,
+        "status": status,
+    }
 
 
 def _roof_overhead(geometry: dict[str, Any]) -> list[tuple[BaseGeometry, dict[str, Any], dict[str, Any]]]:
@@ -103,7 +124,7 @@ def resolve_preliminary_ceiling_finishes(
 
     With ``lower_at_beams`` a beam lowers only its own strip. The room keeps its main height.
     """
-    from app.services.calculators.clearance_geometry import beam_drop_rows, split_ceiling
+    from app.services.calculators.clearance_geometry import BEAM_LINING_GAP_MM, beam_drop_rows, split_ceiling
 
     supplied = declared.get("ceiling_finishes", [])
     if not isinstance(supplied, list) or any(not isinstance(row, dict) for row in supplied):
@@ -229,7 +250,7 @@ def resolve_preliminary_ceiling_finishes(
                         beam_soffit_mm = soffit
         beam_clear_height: float | None = None
         if beam_soffit_mm is not None:
-            clear_mm = beam_soffit_mm - level_by_floor[room["floor_id"]] - thickness - 20.0
+            clear_mm = beam_soffit_mm - level_by_floor[room["floor_id"]] - thickness - BEAM_LINING_GAP_MM
             if clear_mm >= 2100.0:
                 beam_clear_height = round(clear_mm / 1000.0, 3)
 
@@ -334,7 +355,8 @@ def resolve_preliminary_ceiling_finishes(
                 else "Level 2 preliminary 2.60 m datum" if default_height else "architecture.ceiling_height_m"
             ),
             **({"target_height_above_floor_mm": target * 1000,
-                "target_met": height >= target} if target is not None else {}),
+                "target_met": ceiling_target_fields(results[-1], target)["status"] == "MODELED_TARGET_REACHED"}
+               if target is not None else {}),
             **({
                 "beam_soffit_z_mm": round(beam_soffit_mm, 1),
                 "actual_min_clear_under_beam_m": round(

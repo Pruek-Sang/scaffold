@@ -109,7 +109,9 @@ def enrich_mep_calculations_with_geometry(
             levels = {row["id"]: row["level_z_m"] for row in geom_data["floors"]}
             if not isinstance(panel, dict):
                 raise ValueError(f"{cid}: missing service panel")
-            route = measure_branch(circuit, panel, devices[circuit["circuit_id"]], levels)
+            route = measure_branch(
+                circuit, panel, devices[circuit["circuit_id"]], levels, electrical.get("branch_run_levels"),
+                electrical.get("branch_obstacles"))
             circuit["branch_route"] = route
             length = Decimal(str(route["longest_m"]))
             _size_route(

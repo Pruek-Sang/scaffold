@@ -111,7 +111,8 @@ def _electrical_symbol_geometry_errors(
         block = document.blocks.get(definition.dxf_block_name)
     except Exception:
         return [f"block {definition.dxf_block_name} is missing"]
-    entities = list(block)
+    # Attribute definitions carry device data and draw nothing, so only the ink is compared.
+    entities = [entity for entity in block if entity.dxftype() != "ATTDEF"]
     if len(entities) != len(definition.primitives):
         return [
             f"block {definition.dxf_block_name} primitive count "

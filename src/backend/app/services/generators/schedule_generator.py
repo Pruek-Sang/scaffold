@@ -23,6 +23,7 @@ from openpyxl.cell import Cell
 from openpyxl.utils import get_column_letter
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 
+from app.services.calculators.civil_v2.rebar_takeoff import BEAM_ANCHORAGE_ALLOWANCE_M, COLUMN_LAP_ALLOWANCE_M
 from app.services.cross_artifact_trace import build_electrical_artifact_trace
 from app.services.generators.base import (
     BaseGenerator,
@@ -1591,11 +1592,21 @@ class ScheduleGenerator(BaseGenerator):
             if separator and kind in labels:
                 ws.parent["metadata"].append([f"rebar_note:{_no}", _remark])
                 _remark = labels[kind] + separator + spacing
+            elif v2_rebar_rows and _remark == "vertical+lap":
+                ws.parent["metadata"].append([f"rebar_note:{_no}", _remark])
+                _remark = f"สูงช่วง + เผื่อทาบ {COLUMN_LAP_ALLOWANCE_M:.2f} ม. (ประมาณ)"
             _write_text_cell(ws, row, 8, _remark, font=BODY_FONT, border=THIN_BORDER)
             row += 1
 
+        if v2_rebar_rows:
+            ws.parent["metadata"].append(["rebar_length_basis", (
+                f"Column main = storey height + {COLUMN_LAP_ALLOWANCE_M:.2f} m lap allowance. "
+                f"Beam main = clear span + {BEAM_ANCHORAGE_ALLOWANCE_M:.2f} m end allowance. "
+                "Both are estimates. Lap, embedment, hook, starter bars and pedestals need an engineer."
+            )])
+
         # Column widths
-        for i, w in enumerate([6, 26, 10, 10, 8, 12, 8, 24], 1):
+        for i, w in enumerate([6, 26, 10, 10, 8, 12, 8, 36 if v2_rebar_rows else 24], 1):
             ws.column_dimensions[chr(64 + i)].width = w
 
 

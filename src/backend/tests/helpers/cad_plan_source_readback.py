@@ -308,18 +308,20 @@ def verify_opening_geometry(content: bytes, source: dict) -> dict:
                 assert (data.get("floor_scope") == f"F{view.floor['floor_number']}" and data.get("coordinate_frame") == "WCS"
                         and math.isclose(float(data["wcs_rotation_deg"]), view.rotation, abs_tol=1e-9)
                         and data.get("wcs_rotation_applied") == "true"), f"PLAN_OPENING_FRAME:{view.label}:{identity}"
-            if entity.dxftype() == "LINE":
-                assert abs(entity.dxf.start.z) <= TOL and abs(entity.dxf.end.z) <= TOL, f"PLAN_OPENING_Z:{view.label}:{identity}"
-                part = _line_key(view.source_point(entity.dxf.start), view.source_point(entity.dxf.end))
-            else:
-                assert entity.dxftype() == "ARC", f"PLAN_OPENING_ENTITY:{view.label}:{identity}"
-                assert abs(entity.dxf.center.z) <= TOL and entity.dxf.extrusion.isclose((0., 0., 1.)), f"PLAN_OPENING_Z:{view.label}:{identity}"
-                span = (entity.dxf.end_angle-entity.dxf.start_angle) % 360
-                center, radius = entity.dxf.center, float(entity.dxf.radius)
-                middle = math.radians(entity.dxf.start_angle+span/2)
-                midpoint = (center.x+radius*math.cos(middle), center.y+radius*math.sin(middle))
-                part = _arc_key(view.source_point(center), radius, view.source_point(entity.start_point), view.source_point(entity.end_point), view.source_point(midpoint))
-            actual[identity].append(part)
+            primitives = entity.virtual_entities() if entity.dxftype() == "INSERT" else [entity]
+            for primitive in primitives:
+                if primitive.dxftype() == "LINE":
+                    assert abs(primitive.dxf.start.z) <= TOL and abs(primitive.dxf.end.z) <= TOL, f"PLAN_OPENING_Z:{view.label}:{identity}"
+                    part = _line_key(view.source_point(primitive.dxf.start), view.source_point(primitive.dxf.end))
+                else:
+                    assert primitive.dxftype() == "ARC", f"PLAN_OPENING_ENTITY:{view.label}:{identity}"
+                    assert abs(primitive.dxf.center.z) <= TOL and primitive.dxf.extrusion.isclose((0., 0., 1.)), f"PLAN_OPENING_Z:{view.label}:{identity}"
+                    span = (primitive.dxf.end_angle-primitive.dxf.start_angle) % 360
+                    center, radius = primitive.dxf.center, float(primitive.dxf.radius)
+                    middle = math.radians(primitive.dxf.start_angle+span/2)
+                    midpoint = (center.x+radius*math.cos(middle), center.y+radius*math.sin(middle))
+                    part = _arc_key(view.source_point(center), radius, view.source_point(primitive.start_point), view.source_point(primitive.end_point), view.source_point(midpoint))
+                actual[identity].append(part)
         for identity, opening in openings.items():
             expected = _opening_parts(opening, walls)
             have = actual.get(identity, [])

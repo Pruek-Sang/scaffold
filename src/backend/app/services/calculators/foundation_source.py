@@ -10,6 +10,23 @@ FOUNDATION_RULE = "SCAFFOLD-NEW-RUN-PRELIMINARY-FOUNDATION/1"
 SUPPORT_METHOD = "unique_foundation_support_columns"
 STORAGE_STEP_M = 0.001
 GRADE_BEAM_PAD_STEP_M = 0.05
+# Coordination assumption only. The founding depth needs a soil report and an engineer.
+FOOTING_TOP_BELOW_SLAB_M = 0.50
+# Smallest pedestal drawn between a footing and its column. Not a designed section.
+PEDESTAL_MIN_SIZE_M = 0.25
+
+
+def foundation_top_level_m(
+    row: dict[str, Any], *, ground_elevation_m: float, slab_thickness_m: float,
+) -> tuple[float, bool]:
+    """Return one top level for the 3D scene, IFC and sections, and whether it is assumed."""
+    source = row.get("top_z_m")
+    if source is not None:
+        level = float(source)
+        if not math.isfinite(level):
+            raise ValueError(f"FOUNDATION_SOURCE: {row.get('footing_code') or row.get('id')}.top_z_m")
+        return level, False
+    return ground_elevation_m - slab_thickness_m - FOOTING_TOP_BELOW_SLAB_M, True
 
 
 def _require(condition: bool, detail: str) -> None:

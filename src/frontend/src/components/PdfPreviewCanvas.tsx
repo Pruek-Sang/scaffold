@@ -1,4 +1,12 @@
-import { ChevronLeft, ChevronRight, Loader2, RotateCcw } from "lucide-react";
+import {
+  ChevronLeft,
+  ChevronRight,
+  LayoutGrid,
+  Loader2,
+  RotateCcw,
+  ZoomIn,
+  ZoomOut,
+} from "lucide-react";
 import type { FC } from "react";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -10,10 +18,20 @@ import {
 } from "pdfjs-dist";
 import pdfWorkerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 
+import { PdfSheetGrid } from "./PdfSheetGrid";
+import {
+  matchRun,
+  readSheetInfo,
+  scaleLabel,
+  sheetLabel,
+  type SheetInfo,
+} from "./pdfSheetInfo";
+
 GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
 interface PdfPreviewCanvasProps {
   blob: Blob;
+  designRunId?: string;
   title: string;
 }
 
@@ -23,13 +41,39 @@ interface PdfRenderState {
   rendered: boolean;
 }
 
+const ZOOM_STEPS = [1, 1.5, 2, 3, 4];
+const MAX_CANVAS_PIXELS = 24_000_000;
+
+async function readSheet(
+  document: PDFDocumentProxy,
+  pageNumber: number,
+): Promise<SheetInfo> {
+  const page = await document.getPage(pageNumber);
+  const viewport = page.getViewport({ scale: 1 });
+  const { items } = await page.getTextContent();
+  return readSheetInfo(
+    items.flatMap((item) => {
+      if (!("str" in item)) return [];
+      const [, , c, d, e, f] = item.transform as number[];
+      const [x, y] = viewport.convertToViewportPoint(e!, f!) as number[];
+      return [{ size: Math.hypot(c!, d!), text: item.str, x: x!, y: y! }];
+    }),
+    viewport.width,
+    viewport.height,
+  );
+}
+
 const INITIAL_RENDER_STATE: PdfRenderState = {
   error: null,
   pageCount: 0,
   rendered: false,
 };
 
-const PdfPreviewCanvas: FC<PdfPreviewCanvasProps> = ({ blob, title }) => {
+const PdfPreviewCanvas: FC<PdfPreviewCanvasProps> = ({
+  blob,
+  designRunId,
+  title,
+}) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const shellRef = useRef<HTMLDivElement>(null);
   const [document, setDocument] = useState<PDFDocumentProxy | null>(null);
@@ -38,6 +82,10 @@ const PdfPreviewCanvas: FC<PdfPreviewCanvasProps> = ({ blob, title }) => {
     useState<PdfRenderState>(INITIAL_RENDER_STATE);
   const [loadRevision, setLoadRevision] = useState(0);
   const [renderRevision, setRenderRevision] = useState(0);
+  const [sheets, setSheets] = useState<SheetInfo[]>([]);
+  const [showAll, setShowAll] = useState(false);
+  const [zoom, setZoom] = useState(1);
+  const paintedPage = useRef<number | null>(null);
 
   useEffect(() => {
     const shell = shellRef.current;
@@ -63,6 +111,10 @@ const PdfPreviewCanvas: FC<PdfPreviewCanvasProps> = ({ blob, title }) => {
 
     setDocument(null);
     setPageNumber(1);
+    setSheets([]);
+    setShowAll(false);
+    setZoom(1);
+    paintedPage.current = null;
     setRenderState(INITIAL_RENDER_STATE);
 
     async function loadPdf() {
@@ -105,6 +157,26 @@ const PdfPreviewCanvas: FC<PdfPreviewCanvasProps> = ({ blob, title }) => {
   }, [blob, loadRevision]);
 
   useEffect(() => {
+    if (!document) return;
+    let active = true;
+    void (async () => {
+      const read: SheetInfo[] = [];
+      try {
+        for (let page = 1; page <= document.numPages; page += 1) {
+          read.push(await readSheet(document, page));
+          if (!active) return;
+        }
+        setSheets(read);
+      } catch {
+        // The drawing stays readable; its name and scale are simply not listed.
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [document]);
+
+  useEffect(() => {
     if (!document) {
       return;
     }
@@ -120,7 +192,17 @@ const PdfPreviewCanvas: FC<PdfPreviewCanvasProps> = ({ blob, title }) => {
       }
 
       const scroller = canvas.parentElement;
-      if (scroller) {
+      // Zooming keeps the detail in view; a new sheet starts at its top corner.
+      const centre =
+        scroller && paintedPage.current === pageNumber
+          ? [
+              (scroller.scrollLeft + scroller.clientWidth / 2) /
+                Math.max(scroller.scrollWidth, 1),
+              (scroller.scrollTop + scroller.clientHeight / 2) /
+                Math.max(scroller.scrollHeight, 1),
+            ]
+          : null;
+      if (scroller && !centre) {
         scroller.scrollTop = 0;
         scroller.scrollLeft = 0;
       }
@@ -136,13 +218,24 @@ const PdfPreviewCanvas: FC<PdfPreviewCanvasProps> = ({ blob, title }) => {
           1.7,
           Math.max(0.75, availableWidth / baseViewport.width),
         );
-        const viewport = page.getViewport({ scale: fitScale });
-        const outputScale = Math.min(window.devicePixelRatio || 1, 2);
+        const viewport = page.getViewport({ scale: fitScale * zoom });
+        const outputScale = Math.min(
+          window.devicePixelRatio || 1,
+          2,
+          Math.sqrt(MAX_CANVAS_PIXELS / (viewport.width * viewport.height)),
+        );
 
         canvas.width = Math.floor(viewport.width * outputScale);
         canvas.height = Math.floor(viewport.height * outputScale);
         canvas.style.width = `${Math.floor(viewport.width)}px`;
         canvas.style.height = `${Math.floor(viewport.height)}px`;
+        paintedPage.current = pageNumber;
+        if (scroller && centre) {
+          scroller.scrollLeft =
+            centre[0]! * scroller.scrollWidth - scroller.clientWidth / 2;
+          scroller.scrollTop =
+            centre[1]! * scroller.scrollHeight - scroller.clientHeight / 2;
+        }
 
         renderTask = page.render({
           background: "#ffffff",
@@ -241,7 +334,7 @@ const PdfPreviewCanvas: FC<PdfPreviewCanvasProps> = ({ blob, title }) => {
       active = false;
       renderTask?.cancel();
     };
-  }, [document, pageNumber, renderRevision]);
+  }, [document, pageNumber, renderRevision, zoom]);
 
   if (renderState.error) {
     return (
@@ -264,6 +357,10 @@ const PdfPreviewCanvas: FC<PdfPreviewCanvasProps> = ({ blob, title }) => {
       </div>
     );
   }
+
+  const sheet = sheets[pageNumber - 1];
+  const runMatch = matchRun(sheets, designRunId);
+  const zoomIndex = ZOOM_STEPS.indexOf(zoom);
 
   return (
     <div className="pdf-preview-shell" ref={shellRef}>
@@ -293,8 +390,99 @@ const PdfPreviewCanvas: FC<PdfPreviewCanvasProps> = ({ blob, title }) => {
         >
           <ChevronRight aria-hidden="true" size={17} />
         </button>
+        <select
+          aria-label="เลือกแผ่น"
+          value={pageNumber}
+          onChange={(event) => {
+            setPageNumber(Number(event.target.value));
+            setShowAll(false);
+          }}
+        >
+          {Array.from(
+            { length: Math.max(renderState.pageCount, 1) },
+            (_, index) => (
+              <option key={index} value={index + 1}>
+                {sheetLabel(sheets, index + 1)}
+              </option>
+            ),
+          )}
+        </select>
+        <button
+          type="button"
+          aria-label="ย่อแบบ"
+          disabled={showAll || zoomIndex <= 0}
+          onClick={() => setZoom(ZOOM_STEPS[zoomIndex - 1] ?? 1)}
+        >
+          <ZoomOut aria-hidden="true" size={17} />
+        </button>
+        <span className="pdf-preview-zoom">
+          {zoom === 1 ? "พอดีจอ" : `${zoom * 100}%`}
+        </span>
+        <button
+          type="button"
+          aria-label="ขยายแบบ"
+          disabled={showAll || zoomIndex >= ZOOM_STEPS.length - 1}
+          onClick={() => setZoom(ZOOM_STEPS[zoomIndex + 1] ?? zoom)}
+        >
+          <ZoomIn aria-hidden="true" size={17} />
+        </button>
+        {renderState.pageCount > 1 ? (
+          <button
+            type="button"
+            aria-label="ดูทุกแผ่น"
+            aria-pressed={showAll}
+            onClick={() => setShowAll((current) => !current)}
+          >
+            <LayoutGrid aria-hidden="true" size={17} />
+          </button>
+        ) : null}
       </div>
-      <div className="pdf-preview-canvas-wrap">
+      <p className="pdf-sheet-facts" data-testid="pdf-sheet-facts">
+        {sheet ? (
+          <>
+            <strong>
+              {showAll
+                ? `${title} · ทั้งหมด ${sheets.length} แผ่น`
+                : sheet.name || title}
+            </strong>
+            {showAll ? null : (
+              <>
+                <span>{scaleLabel(sheet)}</span>
+                <span>กระดาษ {sheet.paper}</span>
+              </>
+            )}
+          </>
+        ) : (
+          <span>กำลังอ่านชื่อแผ่น…</span>
+        )}
+        {sheets.length ? (
+          <span
+            data-run-match={runMatch}
+            role={runMatch === "mismatch" ? "alert" : undefined}
+          >
+            {runMatch === "match"
+              ? `เลขรุ่นในไฟล์ตรงกับรุ่นที่เลือก ${designRunId!.slice(0, 8).toUpperCase()}`
+              : runMatch === "mismatch"
+                ? "เลขรุ่นในไฟล์ไม่ตรงกับรุ่นที่เลือก กรุณาสร้างเอกสารใหม่"
+                : "เทียบเลขรุ่นกับไฟล์ไม่ได้"}
+          </span>
+        ) : null}
+      </p>
+      {showAll && document ? (
+        <PdfSheetGrid
+          document={document}
+          sheets={sheets}
+          onOpen={(page) => {
+            setPageNumber(page);
+            setShowAll(false);
+          }}
+        />
+      ) : null}
+      <div
+        className="pdf-preview-canvas-wrap"
+        data-zoomed={zoom > 1 || undefined}
+        style={showAll ? { display: "none" } : undefined}
+      >
         {!renderState.rendered ? (
           <div className="pdf-preview-loading">
             <Loader2 aria-hidden="true" size={22} />

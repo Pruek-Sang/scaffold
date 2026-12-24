@@ -1353,12 +1353,14 @@ def test_door_without_source_proven_swing_does_not_draw_invented_leaf_or_arc(
     door_entities = [
         entity for entity in document.modelspace() if entity.dxf.layer == "A-DOOR"
     ]
+    door, = door_entities
+    door_entities = list(door.virtual_entities())
     assert [entity.dxftype() for entity in door_entities] == ["LINE"]
     assert (door_entities[0].dxf.start.x, door_entities[0].dxf.end.x) == (
         1000.0,
         1900.0,
     )
-    assert (1000, "swing_status=needs_engineer_input") in door_entities[0].get_xdata(
+    assert (1000, "swing_status=needs_engineer_input") in door.get_xdata(
         APPID_SCAFFOLD
     )
 
@@ -1725,7 +1727,7 @@ async def test_elevation_pdf_projects_actual_host_spans_on_four_faces_and_two_le
     before = copy.deepcopy(source.dxf_composition)
     generated = await ElevationGenerator().generate(source)
     pdf = fitz.open(stream=generated.content, filetype="pdf")
-    assert len(pdf) == 4, "PDF ignored frozen facade source"
+    assert len(pdf) == 8, "PDF ignored frozen facade source"
     points_per_mm = 72 / 25.4
     # This fixture declares access on its local south edge. The front follows
     # the Brief bearing after rotation, while the four local faces keep their order.
@@ -1763,10 +1765,10 @@ async def test_elevation_pdf_never_repeats_openings_on_unrelated_faces_or_invent
     source.dxf_composition.roof = None
     generated = await ElevationGenerator().generate(source)
     pdf = fitz.open(stream=generated.content, filetype="pdf")
-    assert len(pdf) == 4
+    assert len(pdf) == 8
     points_per_mm = 72 / 25.4
     inventories = []
-    for page in pdf:
+    for page in pdf.pages(0, 4):
         rects = [item[1] for path in page.get_drawings() for item in path["items"] if item[0] == "re"]
         inventories.append(sum(abs(rect.width / points_per_mm - 1200 / 50) < .01
                                and abs(rect.height / points_per_mm - 1200 / 50) < .01 for rect in rects))
@@ -1884,12 +1886,12 @@ async def test_source_joinery_has_four_scaled_pdf_views(tmp_path):
     pdf = await ElevationGenerator().generate(source)
     (tmp_path / "joinery-elevations.pdf").write_bytes(pdf.content)
     with fitz.open(stream=pdf.content, filetype="pdf") as pages:
-        assert len(pages) == 4
+        assert len(pages) == 8
         assert "OPENING_ASSEMBLY_MISSING" not in pdf.metadata["gaps"]
         for page in pages:
             assert len(set(re.findall(r"SCALE 1:(\d+)", page.get_text()))) == 1
             assert page.get_drawings()
-        assert pdf.metadata["elevation_view_count"] == len(pages)
+        assert pdf.metadata["elevation_view_count"] == len(pdf.metadata["material_pages"]) == 4
 
 @pytest.mark.asyncio
 async def test_elevation_pdf_paints_roofs_and_walls_in_depth_order(pytestconfig):
@@ -2232,7 +2234,7 @@ async def test_elevation_missing_slab_is_an_explicit_cad_and_pdf_gap(thickness):
     assert "FLOOR_SLAB_SOURCE_MISSING:L2" in pdf.metadata["gaps"]
     assert pdf.metadata["source_status"] == "needs_engineer_input"
     with fitz.open(stream=pdf.content, filetype="pdf") as document:
-        assert all("Slab source missing" in page.get_text() for page in document)
+        assert all("Slab source missing" in page.get_text() for page in document.pages(0, 4))
 
 
 def test_elevations_retain_recessed_storey_on_each_source_facade():
@@ -2780,17 +2782,10 @@ async def test_section_and_elevation_sheets_are_editable_and_source_linked() -> 
         document,
         "opening_id=" + str(_stable_uuid("floor-1-door-east")),
     )
-    assert {entity.dxftype() for entity in floor_one_door_entities} >= {"ARC", "LINE"}
-    assert {
-        str(entity.dxf.layer)
-        for entity in floor_one_door_entities
-        if entity.dxftype() in {"ARC", "LINE"}
-    } == {"A-DOOR"}
-    assert all(
-        "source_status=calculated" in _xdata(entity)
-        for entity in floor_one_door_entities
-        if entity.dxftype() in {"ARC", "LINE"}
-    )
+    refs = [entity for entity in floor_one_door_entities if entity.dxftype() == "INSERT"]
+    assert {part.dxftype() for ref in refs for part in ref.virtual_entities()} >= {"ARC", "LINE"}
+    assert {str(ref.dxf.layer) for ref in refs} == {"A-DOOR"}
+    assert all("source_status=calculated" in _xdata(ref) for ref in refs)
     assert _entities_with_xdata(
         document, "footing_id=" + str(_stable_uuid("footing-1"))
     )

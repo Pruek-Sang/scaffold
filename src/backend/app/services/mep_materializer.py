@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import uuid
+from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any, Sequence
 
@@ -32,7 +33,11 @@ from app.services.electrical_placement_model import (
 from app.services.generators.base import GeneratorInput
 from app.services.mep_design_basis import sanitary_axis_digest, sanitary_elevation_evidence
 from app.services.generators.electrical_models import build_electrical_models
-from app.services.generators.sanitary_route_model import SanitarySegment, build_sanitary_route_model
+from app.services.generators.sanitary_route_model import (
+    SanitaryRouteModel,
+    SanitarySegment,
+    build_sanitary_route_model,
+)
 
 
 def _decimal(value: Any) -> Decimal | None:
@@ -431,6 +436,11 @@ def plan_electrical_devices(
         placement_model = with_equipment_levels(
             placement_model, calc_results, ceiling_heights, room_floors, str(design_run.id),
         )
+    if locate_lights and spec.get("sanitary_layout"):
+        from app.services.wall_outlet_review import with_counter_outlets
+
+        placement_model = with_counter_outlets(
+            placement_model, spec["sanitary_layout"], snap_walls, snap_openings, room_floors)
     return placement_model, scene
 
 
@@ -444,6 +454,98 @@ def branch_devices(model: ElectricalPlacementModel, rooms: Sequence[Room]) -> li
     } for d in model.placements]
 
 
+@dataclass(frozen=True)
+class DraftedPipes:
+    """Water pipes designed before the conduits, so that the conduits can keep clear of them."""
+
+    source_hash: str
+    model: SanitaryRouteModel
+    axes: list[dict[str, Any]]
+
+
+_WET_ROOM_TYPES = {"bathroom", "toilet", "wc", "restroom", "kitchen", "pantry"}
+
+
+def _mep_input(design_run: DesignRun, room_payload: list[dict[str, Any]], calc_results: dict[str, Any]) -> GeneratorInput:
+    electrical, sanitary = (calc_results.get(key, {}) for key in ("electrical", "sanitary"))
+    return GeneratorInput(
+        project_id=design_run.project_id,
+        project_name="",
+        project_code="",
+        design_run_id=design_run.id,
+        spec_version=1,
+        spec_json=getattr(design_run, "input_snapshot", None) or {},
+        rooms=room_payload,
+        calc_results=calc_results,
+        house_ledger={
+            "architecture": {"rooms": room_payload},
+            "electrical": electrical if isinstance(electrical, dict) else {},
+            "sanitary": sanitary if isinstance(sanitary, dict) else {},
+        },
+    )
+
+
+def _has_sanitary_source(sanitary: Any, rooms: Sequence[Room]) -> bool:
+    return bool(sanitary.get("fixtures") if isinstance(sanitary, dict) else None) or any(
+        str(room.room_type).lower() in _WET_ROOM_TYPES for room in rooms)
+
+
+def _design_pipe_model(
+    source: GeneratorInput, draft: SanitaryRouteModel, scene: dict[str, Any],
+) -> SanitaryRouteModel:
+    from app.services.sanitary_route_design import VERSION as ROUTE_DESIGN_VERSION
+    from app.services.sanitary_route_design import HIP_VERSION, design_routes
+
+    spec, calc = source.spec_json, source.calc_results or {}
+    electrical, sanitary = calc.get("electrical"), calc.get("sanitary") or {}
+    pilot = (spec.get("architecture_geometry") or {}).get("pilot_layout") or {}
+    version = HIP_VERSION if pilot.get("archetype_id") == "SC-2F-HIP" else ROUTE_DESIGN_VERSION
+    if spec["sanitary_route_design_version"] != version:
+        raise ValueError("Unknown pipe route design revision")
+    if (sanitary.get("pipe_routes") or sanitary.get("route_measurements") or sanitary.get("riser_zones")
+            or (sanitary.get("route_constraints") or {}).get("wastewater_terminal")):
+        raise ValueError("A draft route cannot replace existing pipe design inputs")
+    panel = electrical.get("service_panel_placement") if isinstance(electrical, dict) else None
+    return design_routes(draft, scene, panel, reserve_hot=bool(spec.get("hot_water_study")))
+
+
+def _site_works(source: GeneratorInput, model: SanitaryRouteModel, scene: dict[str, Any]) -> dict[str, Any]:
+    from app.services.sanitary_site_works import design_site_works
+
+    calc = source.calc_results or {}
+    ancillary = (source.spec_json.get("architecture_geometry") or {}).get("ancillary_geometry") or {}
+    return design_site_works(
+        ancillary.get("site_boundary_vertices") or [], scene, calc["electrical"].get("service_panel_placement"),
+        model, calc["sanitary"], calc["electrical"])
+
+
+def _pipe_axes(spec: dict[str, Any], model: SanitaryRouteModel, works: dict[str, Any]) -> list[dict[str, Any]]:
+    """Every pipe leg with a complete level, in the building and on the site."""
+    from app.services.electrical_clearance_review import pipe_outside_mm
+
+    rows = [(s.segment_id, s.material, s.diameter_mm, [(*p, z) for p, z in zip(s.points, s.elevations_m, strict=True)])
+            for s in model.segments if s.elevations_m and all(z is not None for z in s.elevations_m)]
+    rows += [(p["id"], p["material"], p["diameter_mm"], p["points"]) for p in works.get("pipes") or []]
+    return [{"id": key, "outside_mm": pipe_outside_mm(spec, material, dn)[0], "points": points}
+            for key, material, dn, points in rows]
+
+
+def draft_pipes(
+    design_run: DesignRun, rooms: Sequence[Room], vertices: Sequence[RoomBoundaryVertex],
+    calc_results: dict[str, Any], scene: dict[str, Any],
+) -> DraftedPipes | None:
+    """Design the water pipes from the same input that the materializer reads later."""
+    source = _mep_input(design_run, _room_payload(rooms, vertices), calc_results)
+    if (not source.spec_json.get("sanitary_route_design_version")
+            or not _has_sanitary_source(calc_results.get("sanitary"), rooms)):
+        return None
+    draft = build_sanitary_route_model(source)
+    model = _design_pipe_model(source, draft, scene)
+    designed = any(s.source_ref.get("route_design") for s in model.segments)
+    works = _site_works(source, model, scene) if designed else {}
+    return DraftedPipes(str(draft.to_payload()["model_hash"]), model, _pipe_axes(source.spec_json, model, works))
+
+
 async def materialize_mep_results(
     db: AsyncSession,
     *,
@@ -453,6 +555,7 @@ async def materialize_mep_results(
     calc_results: dict[str, Any],
     design_basis_hash: str,
     prepared: tuple[ElectricalPlacementModel, dict[str, Any]] | None = None,
+    pipes: DraftedPipes | None = None,
 ) -> dict[str, int]:
     """Atomically dual-write typed MEP rows from one immutable source snapshot."""
     async with db.begin_nested():
@@ -462,7 +565,7 @@ async def materialize_mep_results(
             rooms=rooms,
             room_boundary_vertices=room_boundary_vertices,
             calc_results=calc_results,
-            design_basis_hash=design_basis_hash, prepared=prepared,
+            design_basis_hash=design_basis_hash, prepared=prepared, pipes=pipes,
         )
 
 
@@ -475,6 +578,7 @@ async def _materialize_mep_results(
     calc_results: dict[str, Any],
     design_basis_hash: str,
     prepared: tuple[ElectricalPlacementModel, dict[str, Any]] | None = None,
+    pipes: DraftedPipes | None = None,
 ) -> dict[str, int]:
     room_payload = _room_payload(rooms, room_boundary_vertices)
     electrical = calc_results.get("electrical", {})
@@ -514,25 +618,7 @@ async def _materialize_mep_results(
             used_groups.add(identity)
             stair_scopes[str(row["circuit_id"])] = group
     fixtures = sanitary.get("fixtures", []) if isinstance(sanitary, dict) else []
-    wet_room_types = {"bathroom", "toilet", "wc", "restroom", "kitchen", "pantry"}
-    has_sanitary_source = bool(fixtures) or any(
-        str(room.room_type).lower() in wet_room_types for room in rooms
-    )
-    generator_input = GeneratorInput(
-        project_id=design_run.project_id,
-        project_name="",
-        project_code="",
-        design_run_id=design_run.id,
-        spec_version=1,
-        spec_json=getattr(design_run, "input_snapshot", None) or {},
-        rooms=room_payload,
-        calc_results=calc_results,
-        house_ledger={
-            "architecture": {"rooms": room_payload},
-            "electrical": electrical if isinstance(electrical, dict) else {},
-            "sanitary": sanitary if isinstance(sanitary, dict) else {},
-        },
-    )
+    generator_input = _mep_input(design_run, room_payload, calc_results)
     electrical_model_hash = ""
     if circuit_rows:
         topology_model, _panel_model = build_electrical_models(generator_input)
@@ -540,25 +626,16 @@ async def _materialize_mep_results(
     arch_geom = (getattr(design_run, "input_snapshot", None) or {}).get("architecture_geometry") or {}
     service_panel = electrical.get("service_panel_placement") if isinstance(electrical, dict) else None
     route_model = (
-        build_sanitary_route_model(generator_input) if has_sanitary_source else None
+        build_sanitary_route_model(generator_input) if _has_sanitary_source(sanitary, rooms) else None
     )
     design_pipes = route_model is not None and bool(generator_input.spec_json.get("sanitary_route_design_version"))
     placement_model, scene = prepared or plan_electrical_devices(
         design_run, rooms, room_boundary_vertices, calc_results, include_pipe_scene=design_pipes,
     )
     if design_pipes and route_model is not None:
-        from app.services.sanitary_route_design import VERSION as ROUTE_DESIGN_VERSION
-        from app.services.sanitary_route_design import HIP_VERSION, design_routes
-
-        pilot_code = (arch_geom.get("pilot_layout") or {}).get("archetype_id")
-        version = HIP_VERSION if pilot_code == "SC-2F-HIP" else ROUTE_DESIGN_VERSION
-        if generator_input.spec_json["sanitary_route_design_version"] != version:
-            raise ValueError("Unknown pipe route design revision")
-        if (sanitary.get("pipe_routes") or sanitary.get("route_measurements") or sanitary.get("riser_zones")
-                or (sanitary.get("route_constraints") or {}).get("wastewater_terminal")):
-            raise ValueError("A draft route cannot replace existing pipe design inputs")
-        route_model = design_routes(
-            route_model, scene, service_panel, reserve_hot=bool(generator_input.spec_json.get("hot_water_study")))
+        # The conduits were routed around these pipes. Keep them unless their source has changed since.
+        same = pipes is not None and pipes.source_hash == str(route_model.to_payload()["model_hash"])
+        route_model = pipes.model if pipes is not None and same else _design_pipe_model(generator_input, route_model, scene)
     sanitary_model_hash = (
         str(route_model.to_payload()["model_hash"]) if route_model is not None else ""
     )
@@ -908,6 +985,16 @@ async def _materialize_mep_results(
                 accessory_edition=parts_edition, accessories=takeoff(axes, floor_z), support_base_z_m=floor_z,
                 accessory_axis_binding="source_xyz/1",
             )
+            if (arch_geom.get("pilot_layout") or {}).get("archetype_id") == "SC-2F-HIP":
+                from app.services.calculators.pipe_ceiling_review import pipe_ceiling_review
+
+                upper_branches = {s.segment_id for s in route_model.segments
+                                  if s.floor_number == 2 and s.system_class in {"soil", "drain"}
+                                  and not s.is_interfloor_riser}
+                finishes = (generator_input.spec_json.get("architecture") or {}).get("ceiling_finishes") or []
+                alerts = pipe_ceiling_review(arch_geom, finishes, axes, upper_branches)
+                if alerts:
+                    sanitary["route_measurements"]["ceiling_alerts"] = alerts
             if generator_input.spec_json.get("equipment_edition"):
                 reg = sanitary["route_measurements"]
                 reg["support_check"] = check_supports(axes, reg["accessories"], floor_z)
@@ -932,7 +1019,10 @@ async def _materialize_mep_results(
             sanitary["route_measurements"]["design_findings"] = [
                 note for note in route_model.source_notes if note.startswith("Pipe levels are not designed:")
             ]
+        works: dict[str, Any] = {}
         if any(s.source_ref.get("route_design") for s in route_model.segments):
+            from app.services.sanitary_route_design import VERSION as ROUTE_DESIGN_VERSION
+
             tank, = (n for n in route_model.nodes if n.node_type == "septic_tank")
             if (generator_input.spec_json["sanitary_route_design_version"] == ROUTE_DESIGN_VERSION
                     and any(s.segment_id == "VENT-MAIN-01" for s in route_model.segments)):
@@ -943,6 +1033,23 @@ async def _materialize_mep_results(
             sanitary["route_measurements"]["designed_terminal"] = {
                 "node_id": tank.node_id, "x_m": tank.x_m, "y_m": tank.y_m,
             }
+            from app.services.sanitary_route_design import declared_ports
+            from app.services.sanitary_site_works import feed_head
+
+            sanitary["route_measurements"]["fixture_ports"] = declared_ports(route_model, scene)
+
+            works = _site_works(generator_input, route_model, scene)
+            sanitary["route_measurements"]["site_works"] = {
+                **works, **feed_head(works, sanitary["route_measurements"].get("head_check")),
+                "model_hash": sanitary_model_hash,
+            }
+        obstacles = electrical.get("branch_obstacles") if isinstance(electrical, dict) else None
+        if obstacles is not None:
+            from app.services.calculators.conduit_detour import pipe_rows
+
+            axes = _pipe_axes(generator_input.spec_json, route_model, works)
+            if pipe_rows(axes) != [row for row in obstacles["rows"] if row["kind"] == "pipe"]:
+                raise ValueError(f"The conduits of {design_run.id} were routed around other water pipes")
         if (arch_geom.get("pilot_layout") or {}).get("archetype_id") == "SC-2F-HIP":
             from app.services.pilot_stack_review import soil_riser_review
 

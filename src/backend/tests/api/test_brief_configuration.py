@@ -64,6 +64,17 @@ def _capture_hip_route_diagnostics(monkeypatch, pytestconfig):
             import re
             import traceback
 
+            if doc_code == "PIPE-LAYOUT":
+                summary = {
+                    "exception": type(exc).__name__,
+                    "frames": [(Path(row.filename).name, row.lineno, row.name)
+                               for row in traceback.extract_tb(exc.__traceback__)],
+                    "codes": sorted(set(re.findall(r"\b(?:SW|ST|MH|WT|IC|GT|P|V)-\d+\b", str(exc)))),
+                    "capacity": [tag for tag in ("column width", "paper height", "do not fit", "does not fit",
+                                                 "No readable place", "cannot fit", "notes exceed")
+                                 if tag in str(exc)],
+                }
+                (directory / f"pipe-finding-{export_id}.json").write_text(json.dumps(summary), encoding="utf8")
             if doc_code == "E3":
                 lighting = (source.calc_results.get("electrical") or {}).get("coordination_devices") or []
                 summary = {
@@ -82,7 +93,23 @@ def _capture_hip_route_diagnostics(monkeypatch, pytestconfig):
 
     monkeypatch.setattr(exports, "_render_export", trace_render)
 
-    from app.services import hip_preliminary
+    from app.services import hip_preliminary, sanitary_site_works
+
+    design_site = sanitary_site_works.design_site_works
+
+    def trace_site(*args, **kwargs):
+        works = design_site(*args, **kwargs)
+        if works.get("missing"):
+            # Report only the synthetic draft type and the failing branch, without project data.
+            markers = ("ถังบำบัดชิด", "ท่อดิ่ง", "ไม่มีระยะ", "สวนกับทางออก", "แนวระบายนอกบ้านชน",
+                       "ไม่มีที่วางถัง", "ไม่มีทางผ่าน", "ปั๊มหนึ่งจุด", "จุดต่อน้ำประปา", "ลานข้างบ้าน")
+            report = {"status": works["status"],
+                      "missing": {k: [m for m in markers if m in v] for k, v in works["missing"].items()},
+                      "pipes": [p["id"] for p in works["pipes"]]}
+            (directory / f"site-finding-{uuid4()}.json").write_text(json.dumps(report), encoding="utf8")
+        return works
+
+    monkeypatch.setattr(sanitary_site_works, "design_site_works", trace_site)
 
     coordinate = hip_preliminary.coordinate
 
@@ -2044,6 +2071,9 @@ async def test_room_swap_recalculates_the_house_and_swaps_back(
         await record_viewer_input(
             async_client, auth_headers_fixture, pytestconfig, project["id"], run["id"], spec["id"], name, canvas.json())
     assert not (failed := {name: failures(ledger) for name, ledger in ledgers.items() if failures(ledger)}), failed
+    from tests.helpers.plan_versions import check_plan_versions
+
+    await check_plan_versions(test_session, [run["id"] for run in (first_run, second_run, third_run)])
 
     async def panel(run):
         results = (await call("GET", f"/api/v1/design-runs/{run['id']}/calc-results")).json()

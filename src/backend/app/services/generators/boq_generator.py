@@ -36,6 +36,8 @@ from app.core.money import line_total_thb, sum_thb
 from app.services.calculators.quantity_evidence import civil_v2_boq_export_measurements
 from app.services.calculators.structural_document import concrete_component_takeoff
 from app.services.calculators.wall_surface_takeoff import wall_surface_takeoff
+from app.services.electrical_clearance_review import water_axes
+from app.services.electrical_route_review import routed_circuits
 from app.services.generators.architectural_finish_takeoff import architectural_finish_takeoff
 from app.services.generators.artifact_render import render_source_date_label
 from app.services.generators.base import (
@@ -44,11 +46,16 @@ from app.services.generators.base import (
     GeneratorResult,
     required_generator_lineage,
 )
+from app.services.generators.electrical_route_sheet import electrical_route_book_sheet
+from app.services.generators.pipe_line_sheet import line_book_sheets, line_register, valve_rows
+from app.services.generators.sanitary_route_model import build_sanitary_route_model
+from app.services.generators.site_works_sheet import site_works_sheet
 from app.services.generators.thai_boq_forms import (
     add_thai_boq_forms, estimate_room_label, pending_class, pending_reason,
 )
 from app.services.generators.xlsx_formula_cache import cache_formula_results
 from app.services.generators.workbook_serialization import write_workbook
+from app.services.sanitary_site_works import drafted_site_works
 
 logger = logging.getLogger("scaffold.generators.boq")
 
@@ -1223,6 +1230,21 @@ class BOQGenerator(BaseGenerator):
             register = (input_data.calc_results.get("sanitary") or {}).get("route_measurements") or {}
             _route_sheet(wb, register)
             _wall_review_sheet(wb, input_data, register)
+            site_works = drafted_site_works(register)
+            if register.get("designed_terminal"):
+                if lines := line_register(register, build_sanitary_route_model(input_data)):
+                    line_book_sheets(wb, register, lines, valve_rows(site_works))
+            if site_works:
+                site_works_sheet(wb, site_works)
+        if self._doc_code == "BOQ-ELEC":
+            electrical = input_data.calc_results.get("electrical") or {}
+            if routed_circuits(electrical):
+                electrical_route_book_sheet(
+                    wb, electrical, input_data.spec_json["architecture_geometry"], water_axes(input_data))
+        if self._doc_code == "BOQ-CONC":
+            from app.services.generators.roof_support_sheets import roof_support_book_sheet
+
+            roof_support_book_sheet(wb, input_data)
         ws.sheet_state = "hidden"
         if self._doc_code != "BOQ-ELEC":
             from app.services.generators.xlsx_design_system import apply_xlsx_design_system

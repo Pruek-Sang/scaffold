@@ -170,13 +170,23 @@ _VALIDATION_RULE_TH: dict[str, str] = {
 }
 
 _UUID_RE = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
+# Anchor to the generated suffix: a project code may itself contain a UUID.
+_AUDIT_RUN_RE = re.compile(
+    rf":v[0-9]+:run-(?P<run>{_UUID_RE.pattern})(?::exp-{_UUID_RE.pattern})?\Z",
+    re.IGNORECASE | re.ASCII,
+)
 
 
 def short_audit_ref(raw_ref: str | None) -> str:
-    """Compress verbose `SCAFFOLD-RUN:P-...:run-83afb600-...` strings into a clean short ref."""
+    """Print the design run from an audit tag or a standalone run reference."""
     text = str(raw_ref or "").strip()
     if not text:
         return "REF: SCAFFOLD"
+    if text.upper().startswith("SCAFFOLD-RUN:"):
+        audit = _AUDIT_RUN_RE.search(text)
+        if audit is None:
+            raise ValueError("Missing or invalid design run in PDF audit tag")
+        return f"REF: {audit.group('run')[:8].upper()}"
     m = _UUID_RE.search(text)
     if m:
         return f"REF: {m.group(0)[:8].upper()}"
@@ -935,6 +945,7 @@ def draw_typical_footing_section(
     h_m: float,
     rebar_text: str,
     concrete_grade_ksc: float,
+    cover_mm: float | None = None,
 ) -> None:
     """Draw a crisp IngeTrazo-inspired vector Typical Footing Section diagram on C4 Sheet 1."""
     reg = get_pdf_font_name(bold=False)
@@ -997,7 +1008,10 @@ def draw_typical_footing_section(
     c.drawString(call_x, pad_y + pad_h * 0.52, f"B={b_m:.2f} หนา {h_m:.2f} ม.")
     c.drawString(x + 4 * mm, y_bot + 22.0, f"เหล็กเสริม: {rebar_text}")
     c.drawString(x + 4 * mm, y_bot + 8.0,
-                 f"คอนกรีต fc' {concrete_grade_ksc:g} ksc")
+                 f"คอนกรีต fc' {concrete_grade_ksc:g} ksc"
+                 + (f" · ระยะหุ้ม {cover_mm:g} มม." if cover_mm is not None else ""))
+    # The run has no source for these site items, so the detail says so.
+    c.drawString(x + 4 * mm, y_bot + 36.0, "ระดับก้นฐาน ทราย คอนกรีตหยาบ: รอผลดิน/วิศวกร")
     c.restoreState()
 
 
@@ -1660,8 +1674,9 @@ def draw_go_eng_panel_notes(
     typo: SheetTypography,
     font_size: float | None = None,
     min_y: float = 20.0,
+    spill: list[str] | None = None,
 ) -> float:
-    """Draw Extra-Large (>=10*k pt) numbered/bulleted notes in the side panel."""
+    """Draw Extra-Large (>=10*k pt) numbered/bulleted notes in the side panel. Whole notes without room go to ``spill``."""
     reg = get_pdf_font_name(bold=False)
     bold = get_pdf_font_name(bold=True)
     fs = max(float(font_size) if font_size is not None else typo.min_label, typo.min_label)
@@ -1672,6 +1687,8 @@ def draw_go_eng_panel_notes(
     cur_y = y_top
     if cur_y - sec_fs * 2.0 < min_y:
         c.restoreState()
+        if spill is not None:
+            spill.extend(clean for note in notes if (clean := humanize_warning(note)))
         return cur_y
 
     c.setFont(bold, sec_fs)
@@ -1691,6 +1708,9 @@ def draw_go_eng_panel_notes(
         if not clean:
             continue
         lines = simpleSplit(f"• {clean}", reg, fs, max(max_w, 20.0))
+        if spill is not None and (spill or cur_y - (len(lines) - 1) * line_h < min_y):
+            spill.append(clean)
+            continue
         for ln in lines:
             if cur_y < min_y:
                 break

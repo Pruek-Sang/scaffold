@@ -6,11 +6,17 @@ import io
 import math
 from typing import Any
 
+from app.services.calculators.opening_detail import opening_details
+from app.services.calculators.stair_detail import stair_details
+from app.services.calculators.terrace_deck import terrace_decks
+from app.services.calculators.utility_room import utility_rooms
 from app.services.generators.base import BaseGenerator, GeneratorInput, GeneratorResult
 from app.services.generators.drawing_conventions import (
     CONVENTION_VERSION,
     build_audit_tag,
 )
+from app.services.generators.open_area_sheets import draw_open_area_sheets
+from app.services.generators.opening_detail_sheets import draw_opening_plans
 from app.services.generators.pdf_archival import finalize_archival_pdf
 from app.services.generators.pdf_design_system import (
     ACCENT_NAVY,
@@ -34,6 +40,7 @@ from app.services.generators.pdf_design_system import (
     short_audit_ref,
 )
 from app.services.generators.pdf_fonts import get_pdf_font_name
+from app.services.generators.stair_detail_sheet import draw_stair_sheets
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A3, landscape
 from reportlab.lib.units import mm
@@ -53,11 +60,12 @@ def _collect_opening_groups(input_data: GeneratorInput) -> list[dict[str, Any]]:
         for op in arch.get("openings") or []:
             raw_openings.append(dict(op))
 
-    from app.services.opening_register import classify_openings
+    from app.services.opening_register import classify_openings, wet_room_ids
     composition = input_data.dxf_composition
     rooms = ([room for floor in composition.floors for room in floor.rooms] if composition is not None
              else ((input_data.spec_json or {}).get("architecture_geometry") or {}).get("rooms"))
     raw_openings = classify_openings(raw_openings, rooms or input_data.rooms or [])
+    wet_rooms = wet_room_ids(rooms or input_data.rooms or [])
     groups: dict[OpeningScheduleType, dict[str, Any]] = {}
     for op in raw_openings:
         key = opening_schedule_type(op)
@@ -72,9 +80,13 @@ def _collect_opening_groups(input_data: GeneratorInput) -> list[dict[str, Any]]:
                 "height_mm": key.height_mm,
                 "sill_mm": key.sill_mm,
                 "count": 0,
+                "ids": [],
+                "wet_windows": 0,
                 "floors": set(),
             }
         groups[key]["count"] += 1
+        groups[key]["ids"].append(str(op.get("id") or ""))
+        groups[key]["wet_windows"] += key.kind == "window" and str(op.get("room_id")) in wet_rooms
         fl_n = op.get("_floor_number") or op.get("floor_number")
         if fl_n:
             groups[key]["floors"].add(int(fl_n))
@@ -108,6 +120,10 @@ def _collect_opening_groups(input_data: GeneratorInput) -> list[dict[str, Any]]:
             if is_sliding
             else ("หน้าต่างบานกระทุ้ง อะลูมิเนียมอบดำ + กระจกฝ้า 6 มม." if is_awning else "หน้าต่างบานเปิดเดี่ยว อะลูมิเนียมอบดำ + กระจก 6 มม.")
         )
+        if g["wet_windows"] == g["count"]:
+            spec_th = spec_th.split(" + กระจก")[0] + " + กระจกฝ้า 6 มม."
+        elif g["wet_windows"]:
+            spec_th += f" · {g['wet_windows']} ชุดในห้องน้ำใช้กระจกฝ้า"
         out.append({**g, "code": mark, "spec_th": spec_th, "is_sliding": is_sliding, "is_awning": is_awning, "is_round": is_round})
     return out
 
@@ -146,7 +162,32 @@ class OpeningDetailSheetGenerator(BaseGenerator):
         cols, rows_n = 3, 2
         cards_per_page = cols * rows_n
         chunks = [groups[i : i + cards_per_page] for i in range(0, max(1, len(groups)), cards_per_page)]
-        total_pages = len(chunks)
+        # A frozen Run also gets its open decks, utility rooms and stairs. An input without floors keeps the cards only.
+        geometry = (input_data.spec_json or {}).get("architecture_geometry") or {}
+        composition = input_data.dxf_composition
+        decks: list[dict[str, Any]] = []
+        utilities: list[dict[str, Any]] = []
+        stairs: list[dict[str, Any]] = []
+        numbered: list[dict[str, Any]] = []
+        if composition is not None and geometry.get("floors"):
+            decks = terrace_decks(geometry, frozenset(
+                str(f.room_id) for f in composition.fixtures if f.fixture_type == "floor_drain"))
+            utilities = utility_rooms(geometry, [vars(d) for d in composition.devices], [vars(r) for r in composition.routes])
+            from app.services.hip_preliminary import read_stair_clearance
+
+            stairs = stair_details(geometry, read_stair_clearance(input_data.spec_json or {}, input_data.design_run_id))
+            numbered = opening_details(geometry, [
+                d.properties["placement_review"] for d in composition.devices
+                if d.device_type == "distribution_panel" and (d.properties or {}).get("placement_review")])
+        hands = {r["id"]: r["swing"]["hand"] for r in numbered if r["swing"]}
+        for group in groups:
+            sides = [hands[key] for key in group["ids"] if key in hands]
+            if sides:
+                group["hands"] = f"มือบาน: ซ้าย {sides.count('left')} · ขวา {sides.count('right')}"
+        # The numbered plans come last, so the pages before them keep their numbers.
+        frames = any(r["type"] in {"door", "window"} and r["face"] and r["section"] for r in numbered)
+        total_pages = (len(chunks) + len(decks) + len(utilities) + len(stairs)
+                       + len({r["floor"] for r in numbered}) + int(frames))
 
         for p_idx, chunk in enumerate(chunks, 1):
             if p_idx > 1:
@@ -219,6 +260,15 @@ class OpeningDetailSheetGenerator(BaseGenerator):
                 min_y=sy + 4 * mm,
             )
 
+        details = draw_open_area_sheets(
+            c, page_size, audit_tag, decks, utilities, project_name=input_data.project_name,
+            project_code=input_data.project_code, first_page=len(chunks) + 1, total=len(chunks) + len(decks) + len(utilities))
+        stair_pages = draw_stair_sheets(
+            c, page_size, audit_tag, stairs, project_name=input_data.project_name, project_code=input_data.project_code,
+            first_page=len(chunks) + len(details) + 1)
+        plan_pages = draw_opening_plans(
+            c, page_size, audit_tag, numbered, geometry.get("walls") or [], project_name=input_data.project_name,
+            project_code=input_data.project_code, first_page=len(chunks) + len(details) + len(stair_pages) + 1)
         c.save()
         content = finalize_archival_pdf(buf.getvalue())
         return GeneratorResult(
@@ -234,6 +284,9 @@ class OpeningDetailSheetGenerator(BaseGenerator):
                 "sheet_orientation": "landscape",
                 "sheet_count": total_pages,
                 "opening_group_count": len(groups),
+                **({"open_area_details": details} if details else {}),
+                **({"stair_details": stair_pages} if stair_pages else {}),
+                **({"opening_plans": plan_pages} if plan_pages else {}),
                 "source_status": "preliminary",
                 "source_data_contract": {
                     "document_code": self.document_code(),
@@ -284,6 +337,8 @@ class OpeningDetailSheetGenerator(BaseGenerator):
         floors = sorted(item.get("floors") or [])
         floor_text = ", ".join(f"ชั้น {floor}" for floor in floors) if floors else "ตามแปลน"
         floor_lines = simpleSplit(f"ตำแหน่ง: {floor_text}", reg, typo.body, text_width)
+        if item.get("hands"):
+            floor_lines += simpleSplit(item["hands"], reg, typo.body, text_width)
         spec_h = 6.5 * mm + leading * (2 + len(spec_lines) + len(floor_lines))
         c.setFillColor(SURFACE_ZEBRA)
         c.rect(x + 0.5, y + 0.5, w - 1.0, spec_h, fill=1, stroke=0)
@@ -371,7 +426,8 @@ class OpeningDetailSheetGenerator(BaseGenerator):
             c.line(ox + frame_t, oy + frame_t, ox + ow_pt - frame_t, oy + oh_pt * 0.5)
             c.setDash()
             c.setFillColor(SLATE_HEADER)
-            c.circle(ox + ow_pt - frame_t - 2.2 * mm, oy + oh_pt * 0.48, 0.9 * mm, fill=1, stroke=0)
+            # The dashed lines meet at the hinge, so the handle is on the other edge.
+            c.circle(ox + frame_t + 2.2 * mm, oy + oh_pt * 0.48, 0.9 * mm, fill=1, stroke=0)
             if item.get("is_bath"):
                 # Bottom ventilation louver lines
                 c.setStrokeColor(INK_SECONDARY)

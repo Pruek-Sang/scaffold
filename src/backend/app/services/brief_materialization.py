@@ -44,7 +44,7 @@ from pydantic import BaseModel, Field
 from shapely import get_coordinates, union_all
 from shapely.geometry import LineString, Polygon, box
 from shapely.geometry.base import BaseGeometry
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.bim_core import (
@@ -96,6 +96,12 @@ from app.services.calculators.residential_site_program import (
     select_sketch_room_program,
 )
 from app.services.calculators.hallway_design_source import restore_hallway_design
+from app.services.calculators.section_station import (
+    RULE as SECTION_STATION_RULE,
+    CrossWall,
+    OpenArea,
+    clear_section_station,
+)
 from app.services.calculators.stair_geometry import (
     DEFAULT_GUARD_INTRUSION_ALLOWANCE_MM,
     DEFAULT_GUARD_POST_SETBACK_MM,
@@ -899,12 +905,62 @@ async def _ensure_site_boundary(
         )
 
 
+async def _clear_section_cut(
+    db: AsyncSession, project_id: uuid.UUID, source_spec_id: uuid.UUID, *,
+    preferred_m: float, limits_m: tuple[float, float], horizontal: bool,
+) -> float:
+    """Move a generic cut off any wall that runs along it, on every floor."""
+    rows = (await db.execute(
+        select(WallSegment, Room.room_type).join(Room, Room.id == WallSegment.room_id).where(
+            WallSegment.project_id == project_id,
+            WallSegment.source_spec_id == source_spec_id,
+            WallSegment.design_run_id.is_(None),
+        )
+    )).all()
+    walls: list[CrossWall] = []
+    open_rooms: dict[uuid.UUID, list[tuple[float, float]]] = {}
+    for wall, room_type in rows:
+        # (along the cut, across the cut)
+        ends = [(float(x), float(y)) if horizontal else (float(y), float(x))
+                for x, y in ((wall.start_x_m, wall.start_y_m), (wall.end_x_m, wall.end_y_m))]
+        if abs(ends[0][1] - ends[1][1]) <= 1e-6 < abs(ends[0][0] - ends[1][0]):
+            walls.append(CrossWall(ends[0][1], float(wall.thickness_m)))
+        if room_type in ("parking", "terrace", "balcony"):
+            open_rooms.setdefault(wall.room_id, []).extend(ends)
+    areas = []
+    for points in open_rooms.values():
+        along, across = [point[0] for point in points], [point[1] for point in points]
+        areas.append(OpenArea(min(across), max(across), max(along) - min(along)))
+    return clear_section_station(preferred_m, limits_m, walls, areas)
+
+
+async def _parking_areas(
+    db: AsyncSession, project_id: uuid.UUID, source_spec_id: uuid.UUID,
+) -> list[tuple[float, float, float, float]]:
+    """Return each drawn parking room as (min x, min y, max x, max y) in metres."""
+    rows = (await db.execute(
+        select(Room.id, RoomBoundaryVertex.x_m, RoomBoundaryVertex.y_m).join(
+            RoomBoundaryVertex, RoomBoundaryVertex.room_id == Room.id,
+        ).where(
+            Room.project_id == project_id, Room.room_type == "parking",
+            RoomBoundaryVertex.source_spec_id == source_spec_id, RoomBoundaryVertex.design_run_id.is_(None),
+        )
+    )).all()
+    points: dict[uuid.UUID, list[tuple[float, float]]] = {}
+    for room_id, x, y in rows:
+        points.setdefault(room_id, []).append((float(x), float(y)))
+    return sorted((min(x for x, _ in room), min(y for _, y in room),
+                   max(x for x, _ in room), max(y for _, y in room)) for room in points.values())
+
+
 async def _ensure_section_lines(
     db: AsyncSession,
     project: Project,
     project_spec: ProjectSpec,
     source_mapping_run_id: uuid.UUID | None,
     stairs: Sequence[StairShaft] = (),
+    *,
+    show_parking: bool = False,
 ) -> None:
     extent = await _project_wall_extent(
         db, project.id, project_spec.id
@@ -930,6 +986,16 @@ async def _ensure_section_lines(
             stair_cut["A-A"] = str(stair.id)
         if stair_cut:
             break
+    # The stair decides its own cut. The other cut must not follow a wall lengthwise.
+    middle = {"A-A": cut_y, "B-B": cut_x}
+    if "A-A" not in stair_cut:
+        cut_y = await _clear_section_cut(db, project.id, project_spec.id, preferred_m=cut_y,
+                                         limits_m=(min_y, max_y), horizontal=True)
+    if "B-B" not in stair_cut:
+        cut_x = await _clear_section_cut(db, project.id, project_spec.id, preferred_m=cut_x,
+                                         limits_m=(min_x, max_x), horizontal=False)
+    moved = {name: station - middle[name] for name, station in (("A-A", cut_y), ("B-B", cut_x))
+             if abs(station - middle[name]) > 1e-6}
     roofs = (await db.scalars(select(RoofPlane).where(
         RoofPlane.project_id == project.id,
         RoofPlane.source_spec_id == project_spec.id,
@@ -951,13 +1017,33 @@ async def _ensure_section_lines(
             cut_y,
             "looking_north",
         ),
-        ("B-B", cut_x, min_y, cut_x, max_y, "looking_east"),
+        # South is on the left of this cut, so the reader faces west.
+        ("B-B", cut_x, min_y, cut_x, max_y, "looking_west"),
     ]
+    # A house whose two cuts both miss the parking bay gets one more, along the way a car enters.
+    parking = await _parking_areas(db, project.id, project_spec.id) if show_parking else []
+    if parking and not any(x0 < cut_x < x1 or y0 < cut_y < y1 for x0, y0, x1, y1 in parking):
+        x0, _, x1, _ = parking[0]
+        middle["C-C"] = (x0 + x1) / 2
+        parking_x = await _clear_section_cut(db, project.id, project_spec.id, preferred_m=middle["C-C"],
+                                             limits_m=(x0, x1), horizontal=False)
+        if abs(parking_x - middle["C-C"]) > 1e-6:
+            moved["C-C"] = parking_x - middle["C-C"]
+        lines.append(("C-C", parking_x, min_y, parking_x, max_y, "looking_west"))
+    elif show_parking:
+        await db.execute(delete(SectionLineORM).where(
+            SectionLineORM.project_id == project.id, SectionLineORM.section_id == "C-C",
+            SectionLineORM.source == "ai", SectionLineORM.status == "preliminary",
+            SectionLineORM.design_run_id.is_(None),
+        ))
     for section_id, sx, sy, ex, ey, direction in lines:
-        properties: dict[str, str | list[str]] = {
+        properties: dict[str, str | float | list[str]] = {
             "source_rule": "brief_materialization.wall_extent_section",
             "source_status": "preliminary",
         }
+        if section_id in moved:
+            properties["station_rule"] = SECTION_STATION_RULE
+            properties["moved_from_middle_m"] = round(moved[section_id], 4)
         horizontal = sy == ey
         axis = 0 if horizontal else 1
         cut_roof_ids = []
@@ -977,6 +1063,8 @@ async def _ensure_section_lines(
                 sx, ex = lo, hi
             else:
                 sy, ey = lo, hi
+        if section_id == "C-C":
+            properties["source_rule"] = "brief_materialization.parking_section"
         if section_id in stair_cut:
             properties.update(source_rule="brief_materialization.stair_flight_section",
                               stair_shaft_id=stair_cut[section_id])
@@ -1928,7 +2016,8 @@ async def _materialize_brief_geometry(
     await _ensure_roof_plane(
         db, project, project_spec, floor_count, source_mapping_run_id, top_floor=top_floor,
     )
-    await _ensure_section_lines(db, project, project_spec, source_mapping_run_id, stairs)
+    await _ensure_section_lines(db, project, project_spec, source_mapping_run_id, stairs,
+                                show_parking=pilot_grid is not None)
     await _ensure_foundation_sources(db, project, project_spec, source_mapping_run_id, pilot_grid)
 
 
@@ -2974,7 +3063,8 @@ async def _refresh_preliminary_floor_openings(
             selected_pilot and selected_pilot.archetype_id == HIP
             and abs(wy1 - wy0) < 1e-4 and "window" not in selections
         )
-        win_h = 1.50 if hip_glass else 1.20
+        # The roof ring beam runs above the upper panel, so its head stays under the beam.
+        win_h = 1.50 if hip_glass and floor.floor_number == 1 else 1.20
         win_sill = 1.10
         # Compare in millimetres to avoid dropping an exactly fitting 2.80 m panel.
         if round(float(wall.height_m) * 1000, 6) < round((win_sill + win_h + 0.20) * 1000, 6):

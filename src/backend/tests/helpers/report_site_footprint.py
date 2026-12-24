@@ -80,7 +80,7 @@ def fill_geometry(row):
 def verify_pdf_coverage(content, architecture, *, require_notes=True):
     floor, owners, expected = expected_ground(architecture)
     with pymupdf.open(stream=content, filetype="pdf") as document:
-        assert len(document) == 1
+        assert len(document) in (1, 2)  # The setting-out sheet follows the coverage page.
         page = document[0]
         drawings = page.get_drawings()
         coverage_rgb = (226 / 255, 232 / 255, 240 / 255)

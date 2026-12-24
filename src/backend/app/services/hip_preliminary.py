@@ -205,7 +205,7 @@ def read_stair_clearance(spec: dict[str, Any], run_id: object) -> dict[str, Any]
 def coordinate(geometry: dict[str, Any], snapshot: dict[str, Any], declared: dict[str, Any]) -> None:
     """Repeat overhead checks once Civil V2 beam sizes and framing depths exist."""
     from app.services.calculators.preliminary_ceiling_catalog import (
-        resolve_preliminary_ceiling_finishes, resolve_preliminary_roof_insulation,
+        ceiling_target_fields, resolve_preliminary_ceiling_finishes, resolve_preliminary_roof_insulation,
     )
 
     from app.services.calculators.clearance_geometry import frame_obstacles, review_vehicle_route
@@ -228,12 +228,9 @@ def coordinate(geometry: dict[str, Any], snapshot: dict[str, Any], declared: dic
         architecture["above_ceiling_insulation"] = resolve_preliminary_roof_insulation(geometry, parameters)
     snapshot["preliminary_ceiling_parameter_register"] = parameters
     snapshot["hip_ceiling_review"] = review(geometry, finishes)
-    heights = {row["room_id"]: row["height_above_floor_mm"] / 1000 for row in finishes}
+    by_room = {row["room_id"]: row for row in finishes}
     for target in snapshot["brief_ceiling_targets"]:
-        height = heights.get(target["room_id"])
-        target["modeled_height_m"] = height
-        target["status"] = ("MODELED_TARGET_REACHED" if height is not None and height >= target["target_m"]
-                            else "NEEDS_EVIDENCE")
+        target.update(ceiling_target_fields(by_room.get(target["room_id"]), target["target_m"]))
     shafts = anc.get("stair_shafts") or []
     lower = min(geometry["floors"], key=lambda f: f["floor_number"])
     frame = frame_obstacles(geometry, lower["id"])

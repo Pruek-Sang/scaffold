@@ -1,0 +1,147 @@
+"""Line list of the house pipes, checked on the designed pipes of the four V1 houses."""
+import io
+import math
+from copy import deepcopy
+from itertools import pairwise
+
+import fitz
+import openpyxl
+import pytest
+from reportlab.lib.pagesizes import A3
+from reportlab.pdfgen import canvas
+
+from app.services.calculators.pipe_accessories import takeoff
+from app.services.generators.pipe_layout_generator import PipeLayoutGenerator
+from app.services.generators.pipe_line_sheet import (
+    SHEETS,
+    draw_line_list,
+    line_book_sheets,
+    line_register,
+    part_totals,
+    route_marks,
+    valve_rows,
+)
+from tests.unit.test_sanitary_wall_layout import HOUSES
+from tests.unit.test_wet_room_sheet import _source
+
+# Routes by floor and system in the frozen houses. A riser belongs to its lower floor.
+LINES = {
+    "hip": {(1, "waste"): 7, (1, "supply"): 6, (1, "vent"): 7, (2, "waste"): 8, (2, "supply"): 7, (2, "vent"): 10},
+    "muji": {(1, "waste"): 10, (1, "supply"): 8, (1, "vent"): 10},
+}
+WORKS = {
+    "valves": ["V-01 หลังมิเตอร์", "V-02 เข้าถังน้ำพร้อมลูกลอย", "V-03 ออกถังน้ำ", "V-04 และเช็ควาล์ว CV-01 หลังปั๊ม"],
+    "pipes": [
+        {"id": "SW-01", "from": "CW-01", "to": "WM-01", "diameter_mm": 25, "points": [[0, 0, -.6], [0, 1, -.6]]},
+        {"id": "SW-02", "from": "WM-01", "to": "WT-01", "diameter_mm": 25, "points": [[0, 1, -.6], [0, 5, .15]]},
+        {"id": "SW-03", "from": "WT-01", "to": "PU-01", "diameter_mm": 32, "points": [[0, 6, .15], [0, 7, .15]]},
+        {"id": "SW-04", "from": "PU-01", "to": "IN-01", "diameter_mm": 32, "points": [[0, 7, .5], [0, 7, 2.2]]},
+    ],
+}
+
+
+def _register(model):
+    axes = [{"id": s.segment_id, "material": s.material, "dn_mm": s.diameter_mm,
+             "points": [[*p, z] for p, z in zip(s.points, s.elevations_m, strict=True)]} for s in model.segments]
+    rows = [{
+        "segment_id": s.segment_id, "system": s.system_class, "material": s.material, "diameter_mm": s.diameter_mm,
+        "floor": s.floor_number, "from_floor": s.start_floor_number, "to_floor": s.end_floor_number, "slope": s.slope_label,
+        "length_basis": "source_xyz_centerline", "missing_z": 0,
+        "length_m": round(sum(math.dist(a, b) for a, b in pairwise(axis["points"])), 3),
+    } for s, axis in zip(model.segments, axes, strict=True)]
+    return {"designed_terminal": True, "model_hash": "m", "rows": rows, "accessories": takeoff(axes, 0.0)}
+
+
+@pytest.mark.parametrize("house", HOUSES)
+def test_every_pipe_and_part_is_listed_once(house, monkeypatch):
+    _, model = _source(house, monkeypatch)
+    register = _register(model)
+    lines = line_register(register, model)
+    group = {"soil": "waste", "drain": "waste"}
+    found = {}
+    for line in lines:
+        key = line["floor"], group.get(line["system"], line["system"])
+        found[key] = found.get(key, 0) + 1
+    assert found == LINES[house.split("-")[0]]
+    assert len({line["mark"] for line in lines}) == len(lines)
+    assert [line["length_m"] for line in lines] == [row["length_m"] for row in register["rows"]]
+    parts = register["accessories"]
+    for field, ref in (("supports", "pipe_support"), ("fittings", "pipe_fitting")):
+        assert sum(line[field] for line in lines) == sum(part["ref"] == ref for part in parts) > 0
+    # Pieces of all floors add up to the house, and stay apart from the lengths.
+    floors = sorted({line["floor"] for line in lines})
+    assert sum(count for floor in floors for _, count, _ in part_totals(register, lines, floor)) == len(parts)
+    assert sum(count for _, count, _ in part_totals(register, lines)) == len(parts)
+
+
+def test_a_riser_keeps_its_two_storey_mark(monkeypatch):
+    _, model = _source("hip-left", monkeypatch)
+    marks = route_marks(model)
+    assert {key: marks[key] for key in marks if "RISER" in key} == {
+        "SOIL-RISER-F01-F02": "R01-02-DR-01", "SUPPLY-RISER-F01-F02": "R01-02-CW-01", "VENT-RISER-F01-F02": "R01-02-VT-01"}
+
+
+def test_older_or_changed_registers_are_not_listed(monkeypatch):
+    _, model = _source("muji-left", monkeypatch)
+    register = _register(model)
+    for change in ({"designed_terminal": None}, {"rows": []}):
+        assert line_register({**register, **change}, model) == []
+    flat = deepcopy(register)
+    flat["rows"][3]["length_basis"] = "plan_projection_only"
+    assert line_register(flat, model) == []
+    with pytest.raises(ValueError, match="different routes"):
+        line_register({**register, "rows": register["rows"][1:]}, model)
+    # A Run without the parts register shows a gap, not a zero.
+    bare = {key: value for key, value in register.items() if key != "accessories"}
+    assert {(line["supports"], line["fittings"]) for line in line_register(bare, model)} == {(None, None)}
+
+
+def test_valves_take_size_place_and_direction_from_their_pipe():
+    rows = {row["mark"]: row for row in valve_rows(WORKS)}
+    assert {mark: (row["pipe"], row["dn_mm"], row["flow"], row["xyz_m"]) for mark, row in rows.items()} == {
+        "V-01": ("SW-02", 25, "WM-01 ไป WT-01", (0, 1, -.6)), "V-02": ("SW-02", 25, "WM-01 ไป WT-01", (0, 5, .15)),
+        "V-03": ("SW-03", 32, "WT-01 ไป PU-01", (0, 6, .15)), "V-04": ("SW-04", 32, "PU-01 ไป IN-01", (0, 7, .5)),
+        "CV-01": ("SW-04", 32, "PU-01 ไป IN-01", (0, 7, .5))}
+    assert valve_rows(None) == [] == valve_rows({"pipes": []})
+    with pytest.raises(ValueError, match="not in the valve table"):
+        valve_rows({**WORKS, "valves": [*WORKS["valves"], "V-05"]})
+
+
+@pytest.mark.parametrize("house", HOUSES)
+def test_the_same_marks_are_on_the_plan_in_the_table_and_in_the_book(house, monkeypatch):
+    source, model = _source(house, monkeypatch)
+    register = _register(model)
+    lines, valves = line_register(register, model), valve_rows(WORKS)
+    for floor in sorted({line["floor"] for line in lines}):
+        for view in SHEETS:
+            buffer = io.BytesIO()
+            c = canvas.Canvas(buffer, pagesize=A3)
+            scale = draw_line_list(PipeLayoutGenerator(), c, source, model, register, lines, floor, view,
+                                   valves if "supply" in view[1] else [], {"audit_tag": "audit"}, True, sheet_number=3)
+            c.save()
+            assert scale <= 50
+            here = [line for line in lines if line["floor"] == floor and line["system"] in view[1]]
+            with fitz.open(stream=buffer.getvalue(), filetype="pdf") as pdf:
+                page, = pdf
+                words = page.get_text("words")
+                text = " ".join(page.get_text().split())
+                for line in here:
+                    assert sum(word[4] == line["mark"] for word in words) == 2, line["mark"]
+                    assert f"{line['dn_mm']} {line['length_m']:.3f} {line['z_start_m']:.3f} {line['z_end_m']:.3f}" in text
+                assert f"รวม {len(here)} แนว {math.fsum(line['length_m'] for line in here):.3f}" in text
+                assert f"SCALE 1:{scale}" in text and "PIPE LINE LIST" in text
+                assert all(page.rect.contains(fitz.Rect(word[:4])) for word in words)
+                # The printed marks of the plan never cover each other.
+                marks = {line["mark"] for line in lines}
+                boxes = [fitz.Rect(word[:4]) for word in words if word[4] in marks]
+                assert not any(a.intersects(b) for i, a in enumerate(boxes) for b in boxes[i + 1:])
+    book = openpyxl.Workbook()
+    line_book_sheets(book, register, lines, valves)
+    rows = [row for row in book["รหัสแนวท่อ"].iter_rows(min_row=5, values_only=True) if type(row[0]) is int]
+    assert [(row[1], row[2], row[7]) for row in rows] == [(li["mark"], li["segment_id"], li["length_m"]) for li in lines]
+    total, = [row for row in book["รหัสแนวท่อ"].values if row[0] == "รวม"]
+    assert total[7] == pytest.approx(sum(row["length_m"] for row in register["rows"]))
+    assert total[12] + total[13] == len(register["accessories"])
+    detail = list(book["จุดอุปกรณ์ท่อ"].iter_rows(min_row=4, values_only=True))
+    assert [row[8] for row in detail] == [part["id"] for part in register["accessories"]]
+    assert {row[0] for row in detail} <= {line["mark"] for line in lines}

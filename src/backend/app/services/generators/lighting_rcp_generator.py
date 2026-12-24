@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import logging
 import math
+from collections import Counter
 from dataclasses import dataclass, replace
 from typing import Any
 
@@ -35,8 +36,15 @@ from app.services.generators.geometry_loader import (
     RoomBoundary,
     load_geometry,
 )
+from app.services.generators.ceiling_zone_sheets import ceiling_zones, draw_ceiling_zone_sheets, zone_totals
 from app.services.generators.electrical_symbol_registry import lighting_plan_device_kind
-from app.services.generators.ceiling_finish_model import exposure_label, read_ceiling_finish, validate_ceiling_finishes, finish_grid_segments
+from app.services.generators.ceiling_finish_model import (
+    ceiling_tags,
+    exposure_label,
+    finish_grid_segments,
+    read_ceiling_finish,
+    validate_ceiling_finishes,
+)
 from app.services.generators.pdf_fonts import get_pdf_font_name
 from app.services.generators.pdf_archival import finalize_archival_pdf
 from app.services.generators.pdf_design_system import (
@@ -543,9 +551,7 @@ class LightingRCPGenerator(BaseGenerator):
             source_status = "needs_data"
         finishes = validate_ceiling_finishes(input_data.dxf_composition.floors, spec_id=input_data.spec_id,
                                             spec_json=input_data.spec_json) if input_data.dxf_composition else {}
-        finish_tags = {material: f"CF{number}" for number, material in enumerate(
-            sorted({finish.material_ref for finish in finishes.values()}), 1,
-        )}
+        finish_tags = ceiling_tags(finishes)
         if any(str(room["id"]) not in finishes and not exposure_label(room) for view in views for room in view.rooms):
             source_status = "needs_data"
         elif source_status == "verified":
@@ -588,6 +594,21 @@ class LightingRCPGenerator(BaseGenerator):
                           "room_ids": [str(room["id"]) for room in view.rooms],
                           "device_ids": [str(device.id) for device in view.devices]})
         scales = {page["drawing_scale"] for page in pages}
+        zone_report: dict[str, Any] | None = None
+        parameters = input_data.spec_json.get("preliminary_ceiling_parameter_register")
+        if finishes and parameters and input_data.dxf_composition is not None:
+            # The register stays the last page. Zone sheets stand between it and the lamp plans.
+            zones = ceiling_zones(input_data.dxf_composition, finishes, finish_tags, parameters, [
+                {"id": str(d.id), "floor_number": d.floor_number, "x_mm": d.x_mm, "y_mm": d.y_mm} for d in light_devices])
+            try:
+                zone_pages = draw_ceiling_zone_sheets(c, page_size, sheet_size, audit_tag, zones,
+                                                      project_name=input_data.project_name,
+                                                      project_code=input_data.project_code)
+            except ValueError as error:
+                raise RCPLayoutCapacityError(str(error)) from error
+            zone_report = {"pages": zone_pages, "totals": [
+                {**row, "bill_m2": round(row["bill_m2"], 4), "clear_m2": round(row["clear_m2"], 4)}
+                for row in zone_totals(zones)]}
         if finish_tags:
             self._draw_ceiling_material_register(
                 c, page_size, finish_tags, audit_tag, views=views, finishes=finishes, spec=input_data.spec_json,
@@ -612,6 +633,7 @@ class LightingRCPGenerator(BaseGenerator):
                 "pages": pages,
                 "ceiling_finish_ids": sorted(finish.finish_id for finish in finishes.values()),
                 "ceiling_finish_tags": finish_tags,
+                **({"ceiling_zones": zone_report} if zone_report else {}),
                 "source_status": source_status,
                 "fixture_count": len(light_devices),
                 "switch_count": len(switch_devices),
@@ -946,7 +968,8 @@ class LightingRCPGenerator(BaseGenerator):
                             strips.append([str(view.floor_number), room["name"], drop.beam_code or "-",
                                            f"{finish.height_mm:.0f}", f"{drop.height_mm:.0f}",
                                            f"{finish.height_mm - drop.height_mm:.0f}", drop.beam_id[:8]])
-                    below = f"{max(0., target - finish.height_mm):.0f}" if target is not None else "-"
+                    lowest_mm = min([finish.height_mm, *(drop.height_mm for drop in finish.drops)])
+                    below = f"{max(0., target - lowest_mm):.0f}" if target is not None else "-"
                 else:
                     label = exposure_label(room) or "REVIEW"
                     value = below = "-"
@@ -974,7 +997,7 @@ class LightingRCPGenerator(BaseGenerator):
                                f"minimum {vehicle['minimum_mm']:g} mm at {control} / {vehicle['status']}")
         for note in (
             *route_notes,
-            "Below = shortfall against target. Review beam soffits, headroom and services before approval.",
+            "Below = shortfall at lowest finish vs target. Check soffits, headroom and services.",
             "Board pair = main / lowest beam strip (mm). Parking slab target and vehicle clearance are separate.",
             "CF tags identify the allowance. Verify moisture resistance, suspension, board and fixing specification.",
         ):
@@ -996,6 +1019,7 @@ class LightingRCPGenerator(BaseGenerator):
         finishes: dict[str, Any],
         room_by_id: dict[str, dict[str, Any]],
         switch_heights: dict[str, float | None],
+        control_notes: list[str],
         typo: SheetTypography,
     ) -> None:
         px, py_bot, pw, ph = panel_rect
@@ -1066,6 +1090,7 @@ class LightingRCPGenerator(BaseGenerator):
                 )
         notes = [
             "L# = Lighting fixture · S# = Switch",
+            *control_notes,
             ceiling_note,
             *room_notes,
             *mounting_notes,
@@ -1394,9 +1419,26 @@ class LightingRCPGenerator(BaseGenerator):
             path.moveTo(*points[0])
             for pt in points[1:]:
                 path.lineTo(*pt)
-            c.setDash(1, 2)
+            c.saveState()
+            c.setStrokeColorRGB(0.28, 0.28, 0.28)
+            c.setLineWidth(0.55)
+            c.setDash(2.4, 1.6)
             c.drawPath(path)
-            c.setDash()
+            c.restoreState()
+
+        sources = {str(d.id): d for d in (input_data.dxf_composition.devices if input_data.dxf_composition else devices)}
+        # A lamp of two switches needs two-way switches. The stair pair can stand on two floors.
+        operated = Counter(str(target) for device in sources.values() if _is_switch(device)
+                           for target in (device.properties or {}).get("controlled_device_ids") or [])
+
+        def control_group(switch: DXFDeviceInput) -> str:
+            """Lamps of one switch, by drawing tag, or by device ID when the lamp is on another floor."""
+            targets = [str(t) for t in (switch.properties or {}).get("controlled_device_ids") or []]
+            here = sorted((light_tag_by_id[t] for t in targets if t in light_tag_by_id), key=lambda tag: int(tag[1:]))
+            away = [f"{sources[t].label} / FLOOR {sources[t].floor_number}" for t in targets
+                    if t in sources and t not in light_tag_by_id]
+            ways = "2-WAY " if any(operated[t] > 1 for t in targets) else ""
+            return f"{ways}> {' + '.join(filter(None, [' '.join(here), *away]))}" if here or away else "> NO LIGHT"
 
         room_wall_segments: list[PaperSegment] = []
         for verts in room_verts.values():
@@ -1533,7 +1575,7 @@ class LightingRCPGenerator(BaseGenerator):
                 p.close()
                 c.drawPath(p, fill=1, stroke=1)
                 tag = switch_tag_by_id[str(switch.id)]
-                schedule_rows.append((tag, switch.label or "UNNAMED SOURCE", f"{rm_name} / Switch"))
+                schedule_rows.append((tag, switch.label or "UNNAMED SOURCE", f"{rm_name} {control_group(switch)}"))
                 self._draw_plan_label(
                     c,
                     lines=[tag],
@@ -1555,8 +1597,6 @@ class LightingRCPGenerator(BaseGenerator):
                     controlled = light_by_id.get(str(controlled_id))
                     if controlled is None:
                         continue
-                    c.setStrokeColorRGB(0.35, 0.35, 0.35)
-                    c.setLineWidth(0.25)
                     draw_control(str(switch.id), str(controlled.id))
 
         all_source_devices = (
@@ -1585,11 +1625,10 @@ class LightingRCPGenerator(BaseGenerator):
             lines = [tag]
             extra_note = "Stairwell"
             if _is_switch(device):
+                extra_note = f"Stairwell {control_group(device)}"
                 for target_id in device.properties.get("controlled_device_ids", []):
                     target = all_source_devices[str(target_id)]
-                    if target.floor_number != floor_number:
-                        extra_note = f"TO {target.label} / FLOOR {target.floor_number}"
-                    else:
+                    if target.floor_number == floor_number:
                         draw_control(str(device.id), str(target.id))
             schedule_rows.append((tag, device.label or "UNNAMED SOURCE", extra_note))
             self._draw_plan_label(
@@ -1651,6 +1690,7 @@ class LightingRCPGenerator(BaseGenerator):
                         if part.geom_type == "LineString" and part.length > 1e-8:
                             c.line(*part.coords[0], *part.coords[-1])
 
+        unswitched = [light_tag_by_id[str(d.id)] for d in light_devices if not operated[str(d.id)]]
         self._draw_rcp_schedule_and_notes(
             c,
             sched_rect,
@@ -1659,6 +1699,13 @@ class LightingRCPGenerator(BaseGenerator):
             finishes=finishes,
             room_by_id=room_by_id,
             switch_heights={switch_tag_by_id[str(device.id)]: device.mounting_height_mm for device in switch_devices},
+            control_notes=[
+                f"{len(light_devices)} lights · {len(switch_devices)} switches · S > L = switch controls light",
+                "Dashed curve = control only, not a conduit route" + (
+                    " (conduit: E-04)" if ((input_data.calc_results or {}).get("electrical") or {}).get(
+                        "branch_run_levels") else ""),
+                *([f"NO SWITCH: {' '.join(unswitched)}"] if unswitched else []),
+            ],
             typo=typo,
         )
         return drawing_scale

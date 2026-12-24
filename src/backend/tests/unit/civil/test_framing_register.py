@@ -1,0 +1,324 @@
+"""Column lines and floor framing of C4 against the frozen Civil V2 record (BIM124 B07A)."""
+from __future__ import annotations
+
+import copy
+import io
+import math
+import re
+from typing import Any
+
+import openpyxl
+import pymupdf
+import pytest
+from shapely.geometry import LineString, box
+from shapely.ops import unary_union
+
+from app.services.calculators.civil_v2 import resolve_civil_v2_profile
+from app.services.calculators.civil_v2.framing_register import (
+    _bays, _open_edges, column_lines, floor_framing, has_framing,
+)
+from app.services.calculators.civil_v2.rc_slab_and_beam import design_rc_slab_panel
+from app.services.calculators.civil_v2.slab_bays import design_slabs_for_bays
+from app.services.generators.foundation_plan_generator import FoundationPlanGenerator
+from app.services.generators.schedule_generator import ScheduleGenerator
+from app.services.generators.structural_calc_generator import StructuralCalcGenerator
+from tests.unit.civil.test_civil_v2_documents_readback import _combined_footing_input, _make_v2_input
+
+
+def _house() -> tuple[Any, dict[str, Any], dict[str, Any]]:
+    source, bundle = _make_v2_input()
+    return source, source.spec_json["architecture_geometry"], bundle
+
+
+def _beam(code: str, axis: str, x1: float, y1: float, x2: float, y2: float) -> dict[str, Any]:
+    return {"beam_code": code, "axis": axis, "start_x_m": x1, "start_y_m": y1,
+            "end_x_m": x2, "end_y_m": y2, "width_m": 0.20}
+
+
+def _ring() -> list[dict[str, Any]]:
+    """One 6 x 7 m bay with a beam on every side."""
+    return [_beam("B1", "X", 0, 0, 6, 0), _beam("B2", "X", 0, 7, 6, 7),
+            _beam("B3", "Y", 0, 0, 0, 7), _beam("B4", "Y", 6, 0, 6, 7)]
+
+
+GRIDS = [{"axis_direction": "X", "axis_label": "A", "position_m": 0}, {"axis_direction": "X", "axis_label": "B", "position_m": 6},
+         {"axis_direction": "Y", "axis_label": "1", "position_m": 0}, {"axis_direction": "Y", "axis_label": "2", "position_m": 7}]
+
+
+def _half_panels(profile: dict[str, Any], action: str = "one_way") -> list[dict[str, Any]]:
+    """Two 3 x 7 m rooms share the bay without a beam between them."""
+    panels = []
+    for index, x in enumerate((0, 3), start=1):
+        design = design_rc_slab_panel({
+            "panel_id": f"S2-{index}", "room_code": str(index), "floor_number": 2, "action_type": action,
+            "lx_m": 3, "ly_m": 7, "thickness_m": 0.15, "dead_kn": 5.5 * 21, "live_kn": 2.0 * 21}, profile)
+        panels.append({"code": f"S2-{index}", "action": action, "design": design, "shape": box(x, 0, x + 3, 7)})
+    return panels
+
+
+def test_column_lines_follow_each_grid_from_footing_to_top() -> None:
+    _, geometry, bundle = _house()
+    frozen = copy.deepcopy((geometry, bundle))
+    lines = column_lines(geometry, bundle)
+    assert (geometry, bundle) == frozen
+    columns = {c["column_label"]: c for c in geometry["ancillary_geometry"]["columns_v2"]}
+    segments = [s for line in lines for s in line["segments"]]
+    assert sorted(s["code"] for s in segments) == sorted(columns)
+    assert len({s["column_id"] for s in segments}) == len(columns)
+    assert len({line["grid"] for line in lines}) == len(lines)
+    assert any(len(line["segments"]) == 2 for line in lines)
+    footings = {f["footing_code"]: f for f in geometry["ancillary_geometry"]["foundations_v2"]}
+    for line in lines:
+        pad = footings[line["footing"]]
+        assert pad["x_m"] < line["x_m"] < pad["x_m"] + pad["width_m"]
+        assert pad["y_m"] < line["y_m"] < pad["y_m"] + pad["length_m"]
+        assert line["level_gaps_m"] == []
+        # Slab underside -0.15 m, footing top 0.50 m lower, 250 mm square pedestal.
+        assert line["footing_top_m"] == -0.65 and line["footing_top_assumed"] is True
+        assert line["pedestal_height_m"] == 0.5 and line["pedestal_volume_m3"] == 0.0312
+        for segment in line["segments"]:
+            source = columns[segment["code"]]
+            assert segment["cut_length_m"] == pytest.approx(source["height_m"] + 0.60, abs=0.001)
+            assert segment["embedment_m"] is None and segment["length_basis"] == "estimate"
+    mass = sum(s[key]["weight_kg"] for s in segments for key in ("main", "tie"))
+    assert mass == pytest.approx(sum(
+        r["weight_kg"] for r in bundle["rebar_takeoff"]["rebar_rows"] if r["category"] == "column"))
+
+
+@pytest.mark.parametrize(("change", "message"), [
+    ("duplicate", "Duplicate column"), ("moved", "moves between storeys"), ("cut", "cut length"),
+    ("footing", "needs one footing"), ("schedule", "bar schedule"),
+])
+def test_column_lines_reject_broken_identity_and_lengths(change: str, message: str) -> None:
+    _, geometry, bundle = _house()
+    ancillary = geometry["ancillary_geometry"]
+    upper = next(c for c in ancillary["columns_v2"] if c["floor_number"] == 2)
+    if change == "duplicate":
+        upper["column_label"] = next(c for c in ancillary["columns_v2"] if c["floor_number"] == 1)["column_label"]
+    elif change == "moved":
+        upper["x_m"] += 0.05
+    elif change == "footing":
+        ancillary["foundations_v2"].pop()
+    else:
+        rows = bundle["rebar_takeoff"]["rebar_rows"]
+        row = next(r for r in rows if "Column Main" in r["element"])
+        if change == "cut":
+            row["length_m"] += 0.10
+        else:
+            bundle["rebar_takeoff"]["rebar_rows"] = [r for r in rows if r["member_id"] != row["member_id"]]
+    with pytest.raises(ValueError, match=message):
+        column_lines(geometry, bundle)
+
+
+def test_a_storey_gap_is_reported_with_its_size() -> None:
+    _, geometry, bundle = _house()
+    column = next(c for c in geometry["ancillary_geometry"]["columns_v2"] if c["floor_number"] == 2)
+    column["z_bottom_m"] += 0.10
+    line = next(x for x in column_lines(geometry, bundle) if len(x["segments"]) == 2 and x["level_gaps_m"])
+    assert line["level_gaps_m"] == [0.10]
+    assert column["column_label"] in {s["code"] for s in line["segments"]}
+
+
+def test_floor_framing_reconciles_quantities_and_support_edges() -> None:
+    _, geometry, bundle = _house()
+    floors = floor_framing(geometry, bundle)
+    totals = bundle["rebar_takeoff"]["summary"]["concrete_by_category_m3"]
+    assert sum(f["beam_concrete_m3"] for f in floors) == pytest.approx(
+        totals["grade_beam"] + totals["floor_beam"], abs=0.001)
+    assert sum(f["slab_concrete_m3"] for f in floors) == pytest.approx(
+        totals["suspended_slab"] + totals["slab_on_ground"], abs=0.001)
+    codes = [p["code"] for f in floors for p in f["panels"]] + [b["code"] for f in floors for b in f["beams"]]
+    assert len(codes) == len(set(codes)) == len(bundle["slab_designs"]) + len(bundle["beam_designs"])
+    checked = 0
+    for floor in floors:
+        for panel in floor["panels"]:
+            x0, y0, x1, y1 = panel["shape"].bounds
+            expected = 0.0
+            for axis, ends in (("X", ((x0, y0, x1, y0), (x0, y1, x1, y1))), ("Y", ((x0, y0, x0, y1), (x1, y0, x1, y1)))):
+                if axis not in panel["bearing_axes"]:
+                    continue
+                strips = unary_union([
+                    LineString([b["start_m"], b["end_m"]]).buffer(b["width_mm"] / 2000 + 1e-6, cap_style="flat")
+                    for b in floor["beams"] if (b["start_m"][1] == b["end_m"][1]) == (axis == "X")])
+                expected += sum(LineString([(a, b), (c, d)]).difference(strips).length for a, b, c, d in ends)
+            assert sum(e["length_m"] for e in panel["open_edges"]) == pytest.approx(expected, abs=0.002), panel["code"]
+            checked += 1
+    assert checked == len(bundle["slab_designs"])
+    # Ground beams sit below their slab. Floor beams share the slab depth.
+    assert floors[0]["shared_concrete_m3"] == 0 < floors[1]["shared_concrete_m3"]
+
+
+def test_open_edge_names_the_side_without_a_beam() -> None:
+    edges = _open_edges(_ring(), box(0, 0, 3, 7), "XY")
+    assert [(e["side"], e["length_m"]) for e in edges] == [("right", 7.0)]
+    assert edges[0]["ends_m"] == ((3.0, 0.0), (3.0, 7.0))
+    # A beam that stops short leaves only its own gap.
+    short = [*_ring()[:3], _beam("B4", "Y", 6, 0, 6, 5)]
+    assert [(e["side"], e["length_m"]) for e in _open_edges(short, box(0, 0, 6, 7), "XY")] == [("right", 2.0)]
+
+
+def test_bay_check_compares_room_steel_with_the_span_between_beams() -> None:
+    profile = resolve_civil_v2_profile({})
+    panels = _half_panels(profile)
+    assert {p["design"]["bar_spacing_mm"] for p in panels} == {300}
+    bay, = _bays(_ring(), panels, [], GRIDS, profile)
+    assert bay["bay"] == "A-B / 1-2" and (bay["short_m"], bay["long_m"]) == (6, 7)
+    # qu = 1.4 x 5.5 + 1.7 x 2 = 11.1 kPa, coefficient 0.048 + 0.03 / 7, M = 20.89 kNm/m, As = 523 mm2/m.
+    assert bay["moment_knm_m"] == pytest.approx(20.89, abs=0.02)
+    assert bay["required_spacing_mm"] == 200 and bay["issued_spacing_mm"] == 300
+    assert bay["status"] == "short"
+    for panel in panels:
+        panel["design"]["bar_spacing_mm"] = 200
+    assert _bays(_ring(), panels, [], GRIDS, profile)[0]["status"] == "enough"
+    assert _bays(_ring(), panels, [box(1, 1, 2, 4)], GRIDS, profile)[0]["status"] == "opening"
+    assert _bays(_ring(), _half_panels(profile, "slab_on_ground"), [], GRIDS, profile)[0]["status"] == "ground"
+
+
+def test_new_runs_issue_slab_steel_for_the_beam_bay() -> None:
+    """Hand formulas for every bay under each suspended panel, with the frozen loads and materials."""
+    _, geometry, bundle = _house()
+    material = bundle["profile"]["materials"]
+    fc, fy, cover = float(material["fc_mpa"]), float(material["fy_main_mpa"]), float(bundle["profile"]["covers_mm"]["slab"])
+    rooms = {f"S{r['floor_number']}-{r['room_code']}": str(r["room_id"]) for r in bundle["framing"]["room_loads"]}
+    corners: dict[str, list[tuple[float, float]]] = {}
+    for vertex in geometry["boundaries"]:
+        corners.setdefault(str(vertex["room_id"]), []).append((vertex["x_m"], vertex["y_m"]))
+    changed = checked = 0
+    for design in bundle["slab_designs"]:
+        if design["action_type"] == "slab_on_ground":
+            assert "design_span" not in design
+            continue
+        points = corners[rooms[design["panel_id"]]]
+        room = box(min(p[0] for p in points), min(p[1] for p in points), max(p[0] for p in points), max(p[1] for p in points))
+        beams = [b for b in geometry["ancillary_geometry"]["beams_v2"] if b["floor_number"] == design["floor_number"]]
+        xs = sorted({b["start_x_m"] for b in beams} | {b["end_x_m"] for b in beams})
+        ys = sorted({b["start_y_m"] for b in beams} | {b["end_y_m"] for b in beams})
+        area = math.pi * design["bar_diameter_mm"] ** 2 / 4 * 1000 / design["bar_spacing_mm"]
+        depth = design["selected_thickness_mm"] - cover - design["bar_diameter_mm"] / 2
+        capacity = 0.9 * area * fy * (depth - area * fy / (0.85 * fc * 1000) / 2) / 1e6
+        assert design["phi_mn_knm_m"] == pytest.approx(capacity, abs=0.002)
+        basis = design["design_span"]
+        short, long = basis["short_m"], basis["long_m"]
+        assert any(abs(short - span) < 0.002 for axis in (xs, ys) for a in axis for span in [b - a for b in axis])
+        factor = 1 / 10 if long / short > 2 else 0.048 + 0.03 * (1 - short / long)
+        lightest = min(float(d["qu_kpa"]) for d in bundle["slab_designs"] if d["floor_number"] == design["floor_number"])
+        assert capacity >= factor * lightest * short ** 2 - 0.01, design["panel_id"]
+        assert design["utilization"] <= 1 and design["passed"]
+        assert design["bar_spacing_mm"] <= basis["room_bar_spacing_mm"]
+        # The room keeps its own size, so concrete quantities and room codes do not move.
+        assert sorted((design["lx_m"], design["ly_m"])) == pytest.approx(sorted((
+            room.bounds[2] - room.bounds[0], room.bounds[3] - room.bounds[1])), abs=0.001)
+        changed += basis["governs"]
+        checked += 1
+    assert checked and changed
+    assert "short" not in {bay["status"] for floor in floor_framing(geometry, bundle) for bay in floor["bays"]}
+
+
+def test_two_rooms_in_one_bay_get_the_same_bay_steel() -> None:
+    profile = resolve_civil_v2_profile({})
+    rooms = {"r1": (0, 3), "r2": (3, 6)}
+    boundaries = [{"room_id": room, "vertex_order": i, "x_m": x, "y_m": y}
+                  for room, (a, b) in rooms.items() for i, (x, y) in enumerate(((a, 0), (b, 0), (b, 7), (a, 7)))]
+    sources = [{"panel_id": f"S2-{i}", "room_id": room, "room_code": str(i), "floor_number": 2, "action_type": "one_way",
+                "lx_m": 3, "ly_m": 7, "thickness_m": 0.15, "dead_kn": 5.5 * 21, "live_kn": 2.0 * 21}
+               for i, room in enumerate(rooms, start=1)]
+    before = [design_rc_slab_panel(source, profile) for source in sources]
+    frozen = copy.deepcopy(before)
+    framing = {"slab_panels": sources, "grids": GRIDS, "beams": [dict(b, floor_number=2) for b in _ring()]}
+    geometry = {"floors": [{"floor_number": 1}, {"floor_number": 2}], "boundaries": boundaries}
+    after = design_slabs_for_bays(before, framing, geometry, profile)
+    assert before == frozen
+    assert [row["bar_spacing_mm"] for row in before] == [300, 300]
+    assert [row["bar_spacing_mm"] for row in after] == [200, 200]
+    assert all(row["design_span"]["bay"] == "A-B / 1-2" and row["design_span"]["governs"] for row in after)
+    assert all(row["mu_neg_knm_m"] == pytest.approx(20.89, abs=0.02) for row in after)
+    # A beam on the shared room edge brings back the room span.
+    framing["beams"].append(dict(_beam("B5", "Y", 3, 0, 3, 7), floor_number=2))
+    split = design_slabs_for_bays(before, framing, geometry, profile)
+    assert [row["bar_spacing_mm"] for row in split] == [300, 300]
+    assert not any(row["design_span"]["governs"] for row in split)
+    # A panel without a drawn boundary keeps its own design.
+    assert design_slabs_for_bays(before, framing, {**geometry, "boundaries": []}, profile) == before
+
+
+@pytest.mark.asyncio
+async def test_calculation_report_lists_beam_and_slab_checks() -> None:
+    source, geometry, bundle = _house()
+    source = _combined_footing_input({"updated_geometry": geometry, "civil_v2": bundle})
+    result = await StructuralCalcGenerator().generate(source)
+    with pymupdf.open(stream=result.content, filetype="pdf") as document:
+        text = " ".join(" ".join(page.get_text().split()) for page in document)
+    checks = text.split("Beam checks, simple span", 1)[1]
+    beams, slabs = checks.split("Suspended slab checks between real beams", 1)
+    for beam in bundle["beam_designs"]:
+        assert beam["beam_code"] in beams and f"{beam['mu_knm']:.2f} / {beam['phi_mn_knm']:.2f}" in beams
+    for slab in bundle["slab_designs"]:
+        if "design_span" in slab:
+            assert f"{max(slab['mu_pos_knm_m'], slab['mu_neg_knm_m']):.2f} / {slab['phi_mn_knm_m']:.2f}" in slabs
+            assert f"DB12@{slab['bar_spacing_mm']}" in slabs
+
+
+def test_stair_opening_is_cut_and_its_free_edges_are_listed() -> None:
+    _, geometry, bundle = _house()
+    geometry["ancillary_geometry"]["stair_shafts"] = [
+        {"x_m": 6.5, "y_m": 9.5, "width_m": 1.0, "length_m": 2.0, "bottom_floor_number": 1, "top_floor_number": 2}]
+    ground, upper = floor_framing(geometry, bundle)
+    assert ground["voids"] == []
+    void, = upper["voids"]
+    assert void["area_m2"] == 2.0
+    assert sum(e["length_m"] for e in void["open_edges"]) == pytest.approx(6.0)
+    hall = next(p for p in upper["panels"] if p["code"] == "S2-HALL-02")
+    assert hall["void_m2"] == 2.0
+    assert "opening" in {b["status"] for b in upper["bays"]}
+
+
+@pytest.mark.asyncio
+async def test_c4_prints_every_column_beam_and_panel_on_its_own_sheet() -> None:
+    source, geometry, bundle = _house()
+    result = await FoundationPlanGenerator().generate(source)
+    register = result.metadata["framing_register"]
+    pages: dict[str, str] = {}
+    with pymupdf.open(stream=result.content, filetype="pdf") as document:
+        for page in document:
+            text = " ".join(page.get_text().split())
+            found = re.search(r"\b([CS]-[A-Z0-9-]+) \((\d+)/(\d+)\)", text)
+            assert found, text[:200]
+            assert (int(found[2]), int(found[3])) == (page.number + 1, len(document))
+            assert found[1] not in pages
+            pages[found[1]] = text
+    assert set(register["sheets"]) <= set(pages) and set(result.metadata["detail_sheets"]) <= set(pages)
+    ancillary = geometry["ancillary_geometry"]
+    table = " ".join(text for name, text in pages.items() if name.startswith("S-14-T"))
+    drawing = " ".join(text for name, text in pages.items() if name.startswith("S-14-0"))
+    for column in ancillary["columns_v2"]:
+        assert column["column_label"] in table.split() and column["column_label"] in drawing.split()
+        assert f"{column['height_m'] + 0.60:.3f}" in table
+    assert "รอวิศวกร" in table
+    for beam in ancillary["beams_v2"]:
+        assert beam["beam_code"] in pages[f"S-07-F{beam['floor_number']}"]
+    for design in bundle["slab_designs"]:
+        checks = " ".join(t for name, t in pages.items() if name.startswith(f"S-07-F{design['floor_number']}-T"))
+        assert design["panel_id"] in checks
+    assert [c for line in register["column_lines"] for c in line["columns"]]
+
+
+@pytest.mark.asyncio
+async def test_rebar_schedule_states_that_the_column_lap_is_an_allowance() -> None:
+    source, _, bundle = _house()
+    result = await ScheduleGenerator(schedule_type="REBAR-SCHEDULE").generate(source)
+    book = openpyxl.load_workbook(io.BytesIO(result.content), data_only=True)
+    sheet = book.active
+    notes = {row[0]: row[7] for row in sheet.iter_rows(values_only=True) if isinstance(row[0], int)}
+    for row in bundle["rebar_takeoff"]["rebar_rows"]:
+        if row["category"] == "column" and row["size_mm"] == 12:
+            assert "เผื่อทาบ 0.60" in notes[row["no"]] and "ประมาณ" in notes[row["no"]]
+    basis = dict((row[0], row[1]) for row in book["metadata"].iter_rows(values_only=True))
+    assert "allowance" in basis["rebar_length_basis"]
+
+
+def test_older_runs_without_levels_keep_their_sheets() -> None:
+    _, geometry, bundle = _house()
+    assert has_framing(geometry, bundle)
+    for beam in geometry["ancillary_geometry"]["beams_v2"]:
+        beam.pop("top_z_m")
+    assert not has_framing(geometry, bundle)
