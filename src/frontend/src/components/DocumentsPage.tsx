@@ -326,6 +326,7 @@ const DocumentSession: FC<DocumentsPageProps> = ({
 
       {preview ? (
         <DocumentPreviewModal
+          documents={documents}
           preview={preview}
           onClose={() => setPreview(null)}
           onPreviewChange={setPreview}
