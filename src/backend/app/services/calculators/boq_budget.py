@@ -360,7 +360,8 @@ def build_budget(data: Any, review: dict[str, Any]) -> dict[str, Any]:
                    "tank", unit_rate, basis)
             if kind == "tank" and "valve" not in kinds:
                 record(dict(ref=f"valves.{index}", name="วาล์วเข้าและออกถัง", quantity=2, unit="each"),
-                       "allowance", rate("CMU-V"), "เผื่อวาล์วทางเข้าและออกอย่างละตัวต่อถัง")
+                       "allowance", rate("CMU-V"), "เผื่อวาล์วทางเข้าและออกอย่างละตัวต่อถัง"
+                       + (" ตรงกับ V-02 และ V-03 ในแบบ" if index == 1 and (register.get("site_works") or {}).get("valves") else ""))
 
     subtotal = sum_thb(row["total_price_thb"] for row in amounts)
     included = sum_thb(row["total_price_thb"] for row in amounts if row["vat_basis"] == "VAT_INCLUDED")

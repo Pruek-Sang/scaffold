@@ -1847,6 +1847,8 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             pipe = pipes[row[2]]
             assert row[6] == pipe["diameter_mm"] and row[11] == f"{pipe['from']} ไป {pipe['to']}", mark
             assert any(row[7:10] == pytest.approx(tuple(end)) for end in (pipe["points"][0], pipe["points"][-1])), mark
+        unpriced = {mark for mark, row in valves.items() if row[12] == "ยังไม่มีราคา"}
+        assert unpriced == {"V-01", "V-04", "CV-01"}, valves
         return f"{len(rows)} pipes, {len(parts)} parts, {len(valves)} valves"
 
     if case.startswith(("hip", "muji")):
