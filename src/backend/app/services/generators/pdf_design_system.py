@@ -1666,8 +1666,9 @@ def draw_go_eng_panel_notes(
     typo: SheetTypography,
     font_size: float | None = None,
     min_y: float = 20.0,
+    spill: list[str] | None = None,
 ) -> float:
-    """Draw Extra-Large (>=10*k pt) numbered/bulleted notes in the side panel."""
+    """Draw Extra-Large (>=10*k pt) numbered/bulleted notes in the side panel. Whole notes without room go to ``spill``."""
     reg = get_pdf_font_name(bold=False)
     bold = get_pdf_font_name(bold=True)
     fs = max(float(font_size) if font_size is not None else typo.min_label, typo.min_label)
@@ -1678,6 +1679,8 @@ def draw_go_eng_panel_notes(
     cur_y = y_top
     if cur_y - sec_fs * 2.0 < min_y:
         c.restoreState()
+        if spill is not None:
+            spill.extend(clean for note in notes if (clean := humanize_warning(note)))
         return cur_y
 
     c.setFont(bold, sec_fs)
@@ -1697,6 +1700,9 @@ def draw_go_eng_panel_notes(
         if not clean:
             continue
         lines = simpleSplit(f"• {clean}", reg, fs, max(max_w, 20.0))
+        if spill is not None and (spill or cur_y - (len(lines) - 1) * line_h < min_y):
+            spill.append(clean)
+            continue
         for ln in lines:
             if cur_y < min_y:
                 break

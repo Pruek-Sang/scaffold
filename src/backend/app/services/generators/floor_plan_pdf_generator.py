@@ -110,6 +110,7 @@ from app.services.generators.pdf_fonts import get_pdf_font_name
 from app.services.generators.stair_presentation import stair_plan_projection
 from app.services.stair_surface_source import validate_stair_surfaces
 from reportlab.lib.units import mm
+from reportlab.lib.utils import simpleSplit
 from reportlab.pdfbase.pdfmetrics import getAscentDescent, stringWidth
 from reportlab.pdfgen import canvas as pdf_canvas
 from reportlab.pdfgen.pathobject import PDFPathObject
@@ -145,6 +146,7 @@ ROOM_CAPTION_CLEARANCE_PT = 1.5
 ROOM_CAPTION_SEARCH_STEP_PT = 4.0
 ROOM_CAPTION_TOUCH_GAP_PT = 0.05
 SCALE_BAR_FONT_SIZE_PT = 10.5
+PLAN_KEY_FONT_PT, PLAN_KEY_LEADING_PT = 10.0, 12.5
 TITLE_BLOCK_ROW_COUNT = 6
 TITLE_BLOCK_FONT_SIZES_PT = (12.0, 11.0, 11.0, 11.0, 11.0, 10.5)
 
@@ -889,15 +891,6 @@ class FloorPlanPDFGenerator(BaseGenerator):
             site_boundary=input_data.dxf_composition.site_boundary if input_data.dxf_composition else None,
         )
 
-        # The reading key stands beside the scale bar. A narrow sheet keeps it in the panel.
-        legend_drawn = self._draw_plan_key(
-            c, outside.legend,
-            (drawing_left + 5.0 * mm + SCALE_BAR_MODEL_LENGTH_M * 1000.0 / scale * mm + stringWidth(
-                f"m   SCALE 1:{scale}", _pdf_font_name(bold=True), SCALE_BAR_FONT_SIZE_PT) + 5.0 * mm,
-             drawing_left + drawing_w - 2.0 * mm),
-            (drawing_bottom, plan_bottom),
-        )
-
         # Right Detail & Schedule Panel (GO-Engineering Extra-Large >= 10.5 pt!)
         rp_top = rp_bot + rp_h
         next_y = rp_top
@@ -956,11 +949,14 @@ class FloorPlanPDFGenerator(BaseGenerator):
             )
 
         # 4. Wall Legend & Design Checks
+        spill: list[str] = []
+        across = (drawing_left + 5.0 * mm + SCALE_BAR_MODEL_LENGTH_M * 1000.0 / scale * mm + stringWidth(
+            f"m   SCALE 1:{scale}", _pdf_font_name(bold=True), SCALE_BAR_FONT_SIZE_PT) + 5.0 * mm,
+            drawing_left + drawing_w - 2.0 * mm)
+        # The reading key stands beside the scale bar. A narrow sheet keeps it in the panel.
+        beside = not self._plan_key_lines(outside.legend, across[1] - across[0], scale_bar_band)[1]
         if next_y > rp_bot + 26.0 * mm:
-            design_notes = [
-                *outside.notes,
-                *([] if legend_drawn else outside.legend),
-            ]
+            design_notes = list(outside.notes)
             spec_json = input_data.spec_json if isinstance(input_data.spec_json, dict) else {}
             ceiling_targets = spec_json.get("brief_ceiling_targets")
             if isinstance(ceiling_targets, list) and ceiling_targets:
@@ -976,6 +972,8 @@ class FloorPlanPDFGenerator(BaseGenerator):
                     f"ที่จอดรถ · เป้าฝ้า {float(parking_cl['ceiling_target_m']):.2f} ม. · {label} {low_txt}"
                 )
             design_notes.append("ตรวจสอบแนวเสา ระยะร่น และระดับพื้นก่อนเริ่มก่อสร้าง")
+            if not beside:
+                design_notes += outside.legend
             draw_go_eng_panel_notes(
                 c,
                 rp_x,
@@ -986,7 +984,17 @@ class FloorPlanPDFGenerator(BaseGenerator):
                 typo=typo,
                 font_size=typo.min_label,
                 min_y=rp_bot + 34.0 * mm,
+                spill=spill,
             )
+        else:
+            spill.extend([*outside.notes, *([] if beside else outside.legend)])
+
+        # Notes without room in the panel stand beside the scale bar too, under the ink of the plan.
+        lowest = min([origin_y - bottom, *(shape.bounds[1] for shape in label_obstacles if not shape.is_empty)])
+        outside.record["unprinted"] = self._draw_plan_key(
+            c, [*spill, *(outside.legend if beside else [])], across,
+            (drawing_bottom, plan_bottom, max(plan_bottom, lowest)),
+        )
 
         # Exact Physical 5m Graphic Scale Bar at bottom-left of Plan Zone
         self._draw_scale_bar(
@@ -1341,29 +1349,51 @@ class FloorPlanPDFGenerator(BaseGenerator):
         return result
 
     @staticmethod
-    def _draw_plan_key(
-        c: pdf_canvas.Canvas, items: Sequence[str], across: tuple[float, float], band: tuple[float, float],
-    ) -> bool:
-        """Print the key in whole phrases, or nothing when it does not fit the band."""
-        font, size, leading = _pdf_font_name(), 10.0, 12.5
+    def _plan_key_lines(
+        items: Sequence[str], width: float, height: float, wrap: bool = False,
+    ) -> tuple[list[str], list[str]]:
+        """Join whole phrases into lines and return them with the phrases that have no room."""
         lines: list[str] = []
+        left: list[str] = []
+        ends: set[int] = set()  # Lines where a phrase ends, so another one may follow.
         for item in items:
-            joined = f"{lines[-1]} · {item}" if lines else item
-            if lines and stringWidth(joined, font, size) <= across[1] - across[0]:
-                lines[-1] = joined
+            joined = next((i for i in sorted(ends) if stringWidth(
+                f"{lines[i]} · {item}", _pdf_font_name(), PLAN_KEY_FONT_PT) <= width), None)
+            if joined is not None:
+                lines[joined] += f" · {item}"
+                continue
+            rows = simpleSplit(item, _pdf_font_name(), PLAN_KEY_FONT_PT, width) if wrap else [item]
+            if ((len(lines) + len(rows)) * PLAN_KEY_LEADING_PT <= height
+                    and all(stringWidth(row, _pdf_font_name(), PLAN_KEY_FONT_PT) <= width for row in rows)):
+                lines.extend(rows)
+                ends.add(len(lines) - 1)
             else:
-                lines.append(item)
-        if (len(lines) * leading > band[1] - band[0]
-                or any(stringWidth(line, font, size) > across[1] - across[0] for line in lines)):
-            return False
+                left.append(item)
+        return lines, left
+
+    @classmethod
+    def _draw_plan_key(
+        cls,
+        c: pdf_canvas.Canvas, items: Sequence[str], across: tuple[float, float], band: tuple[float, float, float],
+    ) -> list[str]:
+        """Print whole phrases from the low band up to its limit and return the phrases without room."""
+        leading = PLAN_KEY_LEADING_PT
+        width, height = across[1] - across[0], band[2] - band[0]
+        lines, left = cls._plan_key_lines(items, width, height, wrap=True)
+        if left:  # The widest phrases first leave fewer half-empty lines.
+            tight = sorted(items, key=lambda item: -stringWidth(item, _pdf_font_name(), PLAN_KEY_FONT_PT))
+            packed = cls._plan_key_lines(tight, width, height, wrap=True)
+            lines, left = min(((lines, left), packed), key=lambda found: len(found[1]))
+        if not lines:
+            return left
         c.saveState()
         c.setFillColor(INK_PRIMARY)
-        c.setFont(font, size)
-        top = (band[0] + band[1] + len(lines) * leading) / 2
+        c.setFont(_pdf_font_name(), PLAN_KEY_FONT_PT)
+        top = max(band[0] + len(lines) * leading, (band[0] + band[1] + len(lines) * leading) / 2)
         for index, line in enumerate(lines):
             c.drawString(across[0], top - (index + 0.75) * leading, line)
         c.restoreState()
-        return True
+        return left
 
     @staticmethod
     def _draw_entry(c: pdf_canvas.Canvas, outside: _PlanOutside, paper: Callable[[Point], Point]) -> None:
