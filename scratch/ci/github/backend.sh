@@ -59,6 +59,8 @@ extra=(
   tests/unit/test_cover_sheet_content.py
   tests/unit/test_structural_basis_register.py
   tests/unit/test_pipe_line_sheet.py
+  tests/unit/test_short_audit_ref.py
+  tests/unit/test_conduit_detour.py
   tests/generators/test_door_window_schedule_generator.py
   tests/unit/test_section_dimensions.py
   tests/unit/test_section_cut_model.py

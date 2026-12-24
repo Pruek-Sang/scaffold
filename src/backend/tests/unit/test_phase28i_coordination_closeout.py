@@ -628,13 +628,13 @@ def test_beam_drop_keeps_one_net_board_and_counts_only_exposed_returns():
         drops = beam_drop_rows(surface, [beam], spec_id="00000000-0000-0000-0000-000000000001",
                                room_id="room", floor_z_mm=0, ceiling_mm=2700, board_mm=9)
         drop, = drops
-        assert drop["beam_id"] == "B" and drop["height_above_floor_mm"] == 2571
+        assert drop["beam_id"] == "B" and drop["height_above_floor_mm"] == 2551
         low = Polygon(drop["polygon_mm"])
         main, returns = split_ceiling(surface, drops, 2700)
         assert low.intersection(main).area == 0
         assert (main.area + low.area) / 1e6 == 11.5
-        assert low.area == 129 * sides * 3000
-        assert returns == pytest.approx(sides * 3000 * 129, abs=.001)
+        assert low.area == 149 * sides * 3000
+        assert returns == pytest.approx(sides * 3000 * 149, abs=.001)
 
 
 def test_guard_profile_reaches_scene_ifc_and_closed_preview_solids():

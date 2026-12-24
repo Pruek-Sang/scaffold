@@ -185,6 +185,8 @@ def _draw_plan(
     left = x + (width - (bounds[2] - bounds[0]) * unit) / 2
     low = y + (height - (bounds[3] - bounds[1]) * unit) / 2
     floor, level, circuits = page["floor"], page["level"], page["circuits"]
+    ground = round(float(floor["level_z_m"]) * SCALE)
+    lowered = False
 
     def at(px: float, py: float) -> tuple[float, float]:
         return left + (px - bounds[0]) * unit, low + (py - bounds[1]) * unit
@@ -225,11 +227,15 @@ def _draw_plan(
         c.setStrokeColor(ink)
         longest: tuple[float, float, float] | None = None
         for row, loads in zip(route["segments"], route["segment_loads"], strict=True):
-            if not row["from"][2] == row["to"][2] == level:
+            if row["from"][2] != row["to"][2] or not ground <= row["from"][2] <= level:
                 continue
             a, b = lane(row["from"]), lane(row["to"])
             c.setLineWidth(1.5 if loads > 1 else 0.75)
+            if row["from"][2] < level:  # Lowered under a beam or beside a pipe.
+                lowered = True
+                c.setDash(2.4, 1.4)
             c.line(*a, *b)
+            c.setDash()
             size = math.dist(a, b)
             if longest is None or size > longest[0]:
                 longest = size, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2
@@ -242,7 +248,7 @@ def _draw_plan(
                 labels.hold(*true, 4.6)
         c.setFillColor(ink)
         for spot, name in box_ids(circuit).items():
-            if spot[2] == level:
+            if ground <= spot[2] <= level:
                 px, py = lane(spot)
                 c.rect(px - 2.4, py - 2.4, 4.8, 4.8, fill=1, stroke=0)
                 marks.append((1, px, py, name))
@@ -279,7 +285,7 @@ def _draw_plan(
         here = sum(1 for uid in route["terminals"] if devices[uid]["floor_id"] == floor["id"])
         rows.append((circuit["circuit_id"], KINDS.get(circuit["type"], circuit["type"]), f"{here}/{len(route['terminals'])}",
                      f"{circuit['conduit_size_mm']:g}", route["peak_conductors"],
-                     sum(1 for spot in route["boxes"] if spot[2] == level)))
+                     sum(1 for spot in route["boxes"] if ground <= spot[2] <= level)))
     cursor = draw_go_eng_panel_table(
         c, sx, sy + sh - 4, sw, section_title="วงจรในแผ่นนี้",
         headers=("วงจร", "งาน", "จุด", "ท่อ มม.", "สายสูงสุด", "กล่อง"), rows=rows,
@@ -296,6 +302,8 @@ def _draw_plan(
     ]
     if rising:
         notes.insert(1, f"ทุกวงจรข้ามชั้นที่ {RISER_ID} เหนือ {panel['panel_id']} จุดเดียว")
+    if lowered:
+        notes.insert(1, "เส้นประคือช่วงที่ลดระดับลอดใต้คานหรือหลบท่อน้ำ")
     if unnamed:
         notes.append("ไม่มีที่ว่างเขียนรหัส " + ", ".join(unnamed))
     draw_go_eng_panel_notes(c, sx, cursor - 6, sw, section_title="การอ่านแบบ", notes=notes, typo=typo, min_y=sy + 4)
@@ -407,7 +415,7 @@ def _draw_meets(
     else:
         draw_go_eng_panel_notes(
             c, x, y + height - 8, width - 6, section_title="ผลเทียบผิวท่อ", typo=typo, min_y=y,
-            notes=["ไม่พบแนวท่อแตะตัวคานคอนกรีตหรือท่อน้ำที่มีแกนครบ โครงหลังคาและโครงฝ้ายังไม่ได้ตรวจ"])
+            notes=["ไม่พบแนวท่อแตะตัวคานคอนกรีตหรือท่อน้ำที่มีแกนครบ เสา โครงหลังคาและโครงฝ้ายังไม่ได้ตรวจ"])
     sx, sy, sw, sh = side
     behind: dict[str, list[str]] = {}
     for row in page["covered"]:

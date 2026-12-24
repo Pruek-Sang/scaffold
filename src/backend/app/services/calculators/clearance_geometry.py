@@ -17,7 +17,8 @@ from shapely.ops import unary_union
 
 VEHICLE_CLEAR_MM = 2600.0
 VEHICLE_BEAM_RESERVATION_MM = 600.0
-BEAM_LINING_GAP_MM = 20.0
+# Room for one conduit between the beam and its board: the envelope and gap of conduit_detour.
+BEAM_LINING_GAP_MM = 40.0
 MINIMUM_DROP_HEIGHT_MM = 2100.0
 _AREA_TOLERANCE_MM2 = 1.0
 _LEVEL_TOLERANCE_MM = 1e-6

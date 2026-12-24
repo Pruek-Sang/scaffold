@@ -174,7 +174,7 @@ def walk_note(rows: Sequence[Mapping[str, Any]]) -> str | None:
     least = min(rows, key=lambda row: row["clear_mm"])
     place = " ".join(name for name in least["between"] if name != "ผนัง")
     return (f"เดินได้หลังวางเครื่องเรือน แคบสุด {least['clear_mm'] / 1000:.2f} ม. "
-            + (f"ข้าง{place}" if place else "ที่ช่องผนังหรือประตู"))
+            + (f"ข้าง {place}" if place else "ที่ช่องผนังหรือประตู"))
 
 
 def furniture_sizes(pieces: Sequence[Mapping[str, Any]]) -> str | None:
@@ -244,10 +244,10 @@ def draw_furniture_gaps(
     labels: list[Polygon] = []
     for row in gaps:
         (x0, y0), (x1, y1) = (paper((float(x), float(y))) for x, y in row["gap_mm"])
-        text, size = f"เดิน {row['clear_mm'] / 1000:.2f}", 9.0
+        text, size = f"เดิน {row['clear_mm'] / 1000:.2f}", 10.0
         half = c.stringWidth(text, font, size) / 2 + 1.0
         cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
-        places = [box(cx + dx - half, cy + dy - 3.5, cx + dx + half, cy + dy + 6.5)
+        places = [box(cx + dx - half, cy + dy - 3.5, cx + dx + half, cy + dy + 7.5)
                   for reach in (8, 14, 20, 28) for dx, dy in ((0, reach), (0, -reach - 3), (half + reach, 0), (-half - reach, 0))]
         spot = next((area for area in places if not any(area.intersects(other) for other in (*taken, *labels))), places[0])
         left, bottom, _right, _top = spot.bounds
@@ -259,7 +259,7 @@ def draw_furniture_gaps(
         for x, y in ((x0, y0), (x1, y1)):
             c.circle(x, y, 1.3, fill=1, stroke=0)
         c.setFillColorRGB(1, 1, 1)
-        c.rect(left, bottom, 2 * half, 10.0, fill=1, stroke=0)
+        c.rect(left, bottom, 2 * half, 11.0, fill=1, stroke=0)
         c.setFillColorRGB(0.72, 0.18, 0.12)
         c.setFont(font, size)
         c.drawString(left + 1.0, bottom + 2.8, text)

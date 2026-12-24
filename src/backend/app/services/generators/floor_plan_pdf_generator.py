@@ -983,7 +983,7 @@ class FloorPlanPDFGenerator(BaseGenerator):
             f"m   SCALE 1:{scale}", _pdf_font_name(bold=True), SCALE_BAR_FONT_SIZE_PT,
         )
         key_right = drawing_left + drawing_w - 2.0 * mm
-        self._draw_floor_notes(
+        outside.record["unprinted"] = self._draw_floor_notes(
             c, outside.notes, design_notes,
             panel=(rp_x, panel_bottom, rp_x + rp_w, next_y),
             below_plan=(drawing_left + 2.0 * mm, plan_bottom, key_right, clear_top),
@@ -1350,7 +1350,7 @@ class FloorPlanPDFGenerator(BaseGenerator):
         below_plan: tuple[float, float, float, float],
         beside_scale: tuple[float, float, float, float],
         font_size: float,
-    ) -> None:
+    ) -> list[str]:
         """Place complete notes in reading order. Each box is (left, bottom, right, top) in points."""
         font, bold = _pdf_font_name(), _pdf_font_name(bold=True)
         title = "ข้อกำหนดและสัญลักษณ์ (LEGEND & CHECKS)"
@@ -1411,6 +1411,7 @@ class FloorPlanPDFGenerator(BaseGenerator):
         for x, y, line in rows:
             c.drawString(x, y, line)
         c.restoreState()
+        return items[count:]
 
     @staticmethod
     def _draw_entry(c: pdf_canvas.Canvas, outside: _PlanOutside, paper: Callable[[Point], Point]) -> None:

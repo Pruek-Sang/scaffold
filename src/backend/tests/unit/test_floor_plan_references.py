@@ -45,6 +45,11 @@ def test_index_numbers_sections_in_a6_order_after_room_swap(sections, expected):
     assert sections == original
 
 
+def test_section_pages_follow_a6_when_the_run_holds_the_cuts_in_another_order():
+    assert index_entries(["B-B", "C-C", "A-A"], [], stairs=False, elevations=False)[:3] == [
+        "รูปตัด A-A: A6 แผ่น 1", "รูปตัด B-B: A6 แผ่น 2", "รูปตัด C-C: A6 แผ่น 3"]
+
+
 def test_ceiling_code_matches_the_register_of_e3():
     source = _source()
     rooms = [room for floor in source.dxf_composition.floors for room in floor.rooms]

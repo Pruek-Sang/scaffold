@@ -19,6 +19,9 @@ STEP_MM = 10
 WIDEST_MM = 1200
 # Flat items that a person walks over or that lie on other furniture.
 WALKED_OVER = {"shower_tray", "pillow", "floor_drain"}
+# The frozen fixtures of a Run mark the shower zone and the drain as thin plates of 10 mm.
+FLAT_M = 0.02
+FIXTURES = {"Water closet": "โถส้วม", "Basin": "อ่างล้างหน้า"}
 NAMES = {
     "bed": "เตียง", "nightstand": "โต๊ะข้างเตียง", "sofa": "โซฟา", "sofa_back": "โซฟา", "coffee_table": "โต๊ะกลาง",
     "dining_table": "โต๊ะอาหาร", "dining_chair": "เก้าอี้อาหาร", "kitchen_counter": "เคาน์เตอร์ครัว",
@@ -116,10 +119,11 @@ def floor_walk_clearance(
 
 def walk_clearance(geometry: Mapping[str, Any], furniture: Iterable[Mapping[str, Any]]) -> dict[int, list[dict[str, Any]]]:
     """Rooms of every floor, measured from the entry door or from the stair."""
-    pieces = [row for row in furniture if row.get("category") not in WALKED_OVER]
+    pieces = [row for row in furniture if row.get("category") not in WALKED_OVER
+              and (row.get("height_m") is None or float(row["height_m"]) > FLAT_M)]
     ancillary = geometry.get("ancillary_geometry") or {}
     result: dict[int, list[dict[str, Any]]] = {}
-    for floor in geometry["floors"]:
+    for floor in geometry.get("floors") or ():
         key, number = str(floor["id"]), int(floor["floor_number"])
         walls = [wall for wall in geometry["walls"] if str(wall["floor_id"]) == key]
         hosts = {str(wall["id"]): wall for wall in walls}
@@ -154,7 +158,10 @@ def walk_clearance(geometry: Mapping[str, Any], furniture: Iterable[Mapping[str,
                 body: Any = box(x, y, x + w, y + d)
                 if piece.get("shape") == "circle":
                     body = Point(x + w / 2, y + d / 2).buffer(math.sqrt(w * d) / 2)
-                bodies.append((NAMES.get(str(piece.get("category")), str(piece["name"])), body))
+                name = NAMES.get(str(piece.get("category")), str(piece["name"]))
+                for english, thai in FIXTURES.items():
+                    name = name.replace(english, thai) if name.startswith(english) else name
+                bodies.append((name, body))
         # The person stands outside the door, or on the stair, before the first step in.
         pad = _passage(begin[0], hosts[str(begin[0]["wall_segment_id"])], WIDEST_MM)
         outside = pad.difference(unary_union([*covered, *(shape for _, shape in rooms.values())]))
