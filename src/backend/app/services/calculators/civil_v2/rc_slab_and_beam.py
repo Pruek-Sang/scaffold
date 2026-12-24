@@ -316,6 +316,23 @@ def design_rc_slab_panel(
     }
 
 
+def _point_effects(span_m: float, loads: list[tuple[float, float]]) -> tuple[float, float, float]:
+    """Peak moment, peak end reaction and peak deflection x EI of point loads on a simple span."""
+    moment = curve = 0.0
+    for k in range(1, 40):
+        x = span_m * k / 40
+        m = d = 0.0
+        for a, p in loads:
+            b = span_m - a
+            m += p * (b * x if x <= a else a * (span_m - x)) / span_m
+            u, v = (x, b) if x <= a else (span_m - x, a)
+            d += p * v * u * (span_m ** 2 - v ** 2 - u ** 2) / (6 * span_m)
+        moment, curve = max(moment, m), max(curve, d)
+    ends = [sum(p * (span_m - a) for a, p in loads) / span_m, sum(p * a for a, p in loads) / span_m]
+    peak = max((sum(p * (min(x, a) * (span_m - max(x, a))) for a, p in loads) / span_m for x, _ in loads), default=0.0)
+    return max(moment, peak), max(ends), curve
+
+
 def design_rc_beam(
     beam: dict[str, Any],
     profile: dict[str, Any],
@@ -340,6 +357,13 @@ def design_rc_beam(
     w_slab_wall_d = (float(beam["tributary_slab_dead_kn"]) + float(beam["wall_dead_kn"])) / span_m
     w_live = float(beam["tributary_slab_live_kn"]) / span_m
 
+    # Reactions of the beams and posts that rest on this one, at their distance from the start support.
+    offset = (float(beam.get("center_length_m", span_m)) - span_m) / 2
+    points = [(min(span_m, max(0.0, float(p["at_m"]) - offset)), float(p["dead_kn"]), float(p["live_kn"]))
+              for p in beam.get("point_loads") or ()]
+    factored = _point_effects(span_m, [(a, 1.4 * d + 1.7 * v) for a, d, v in points]) if points else (0.0, 0.0, 0.0)
+    service = _point_effects(span_m, [(a, d + v) for a, d, v in points]) if points else (0.0, 0.0, 0.0)
+
     min_h_mm = max(350, int(50 * math.ceil((span_m * 1000.0 / 14.0) / 50.0)))
     chosen: dict[str, Any] | None = None
 
@@ -354,12 +378,16 @@ def design_rc_beam(
         # Simply supported conservative envelope for preliminary residential beam
         mu_knm = w_u * (span_m ** 2) / 8.0
         vu_kn = w_u * span_m / 2.0
+        # Peaks of the two load sets are added, which is safe when they lie at different stations.
+        mu_knm += factored[0]
+        vu_kn += factored[1]
 
         # Immediate gravity deflection using cracked Ie = 0.35 Ig (ACI 318-19 Table 6.6.3.1.1)
         ig_m4 = width_m * (h_m ** 3) / 12.0
         ie_m4 = 0.35 * ig_m4
         e_kpa = ec_mpa * 1000.0
         defl_mm = (5.0 * w_service * (span_m ** 4) / (384.0 * e_kpa * ie_m4)) * 1000.0
+        defl_mm += service[2] / (e_kpa * ie_m4) * 1000.0
         defl_limit_mm = (span_m * 1000.0) / 360.0
         if defl_mm > defl_limit_mm:
             continue
@@ -414,6 +442,9 @@ def design_rc_beam(
                             "service_dead_kn_m": round(w_d, 3),
                             "service_live_kn_m": round(w_live, 3),
                             "factored_wu_kn_m": round(w_u, 3),
+                            **({"point_loads": [{"from": p["from"], "at_m": round(p["at_m"], 3),
+                                                 "dead_kn": round(p["dead_kn"], 3), "live_kn": round(p["live_kn"], 3)}
+                                                for p in beam["point_loads"]]} if points else {}),
                             "mu_knm": round(mu_knm, 3),
                             "phi_mn_knm": round(phi_mn, 3),
                             "flexure_utilization": round(mu_knm / phi_mn, 3),

@@ -15,7 +15,7 @@ from app.services.calculators.foundation_source import foundation_top_level_m, p
 
 from .framing_load_path import _room_polygon
 from .rebar_takeoff import COLUMN_LAP_ALLOWANCE_M
-from .slab_bays import MIN_AREA_M2 as _MIN_AREA_M2, bay_name, bay_requirement, beam_cells
+from .slab_bays import MIN_AREA_M2 as _MIN_AREA_M2, bay_name, bay_requirement, beam_cells, in_floor
 from .support_transfer import _interval, _projected_intervals
 
 Row = dict[str, Any]
@@ -225,7 +225,7 @@ def floor_framing(geometry: Row, bundle: Row) -> list[Row]:
     result = []
     for floor in _floors(geometry):
         number = floor["number"]
-        beams = [b for b in ancillary["beams_v2"] if int(b["floor_number"]) == number]
+        beams = [b for b in ancillary["beams_v2"] if int(b["floor_number"]) == number and in_floor(b)]
         beam_rows: list[Row] = []
         for beam in beams:
             volume, mass = quantity(str(beam["beam_code"]))
@@ -257,7 +257,7 @@ def floor_framing(geometry: Row, bundle: Row) -> list[Row]:
             if int(design["floor_number"]) != number:
                 continue
             code = str(design["panel_id"])
-            shape = _room_polygon(room_of[code], boundaries)
+            shape = Polygon(design["vertices_m"]) if design.get("vertices_m") else _room_polygon(room_of[code], boundaries)
             volume, mass = quantity(code)
             action = str(design["action_type"])
             axes = ""
@@ -269,6 +269,7 @@ def floor_framing(geometry: Row, bundle: Row) -> list[Row]:
                 "beams": [str(b["beam_code"]) for b in beams if code in (b.get("slab_panel_ids") or [])],
                 "open_edges": _open_edges(beams, shape, axes) if shape is not None else [],
                 "void_m2": round(sum(shape.intersection(v).area for v in voids), 4) if shape is not None else 0.0,
+                "stair": bool(design.get("vertices_m")),
                 "concrete_m3": volume, "steel_kg": mass,
             })
         shapes = [p["shape"] for p in panels if p["shape"] is not None]

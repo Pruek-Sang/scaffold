@@ -334,14 +334,44 @@ def build_canonical_rebar_and_concrete_takeoff(
         ends = []
         number = int(beam["floor_number"])
         for stack in beam["support_stack_ids"]:
-            width = side_by_storey[str(stack), max(ground_number, number - 1)]
-            inner = any(other is not beam and other["axis"] == beam["axis"] and stack in other["support_stack_ids"]
+            width = side_by_storey[str(stack), max(ground_number, number - 1)] if stack else float(beam["width_m"])
+            inner = stack is not None and any(other is not beam and other["axis"] == beam["axis"] and stack in other["support_stack_ids"]
                         for other in framing["beams"] if int(other["floor_number"]) == number)
             lap = tension_lap_mm(dia, mat) / 1000
             embed = width / 2 + lap / 2 if inner else width - cover_mm / 1000 - 0.009
             ends.append({"kind": "lap" if inner else "hook", "embedment_m": round(embed, 3),
                          "added_m": round(embed + (0.0 if inner else hook_extension_m(dia)), 3)})
         return ends
+
+    # ── 2b. Stair flights, landings and landing posts ─────────────────────
+    for frame in framing.get("stair_frames") or ():
+        for strip in frame["designs"]:
+            code = str(strip["code"])
+            concrete_rows.append({"member_id": code, "category": "stair", "floor_number": int(frame["bottom_floor"]),
+                                  "net_volume_m3": strip["concrete_m3"], "formwork_m2": strip["formwork_m2"]})
+            for key, name, pitch in (("main", "Main", strip["bar_spacing_mm"]),
+                                     ("distribution", "Distribution", strip["distribution_spacing_mm"])):
+                _add_rebar(
+                    member_id=code, element_label=f"{code} Stair {name} (DB{strip['bar_diameter_mm']})", category="stair",
+                    diameter_mm=int(strip["bar_diameter_mm"]), cut_length_m=float(strip[key]["length_m"]),
+                    qty=int(strip[key]["qty"]), grade=main_grade, remark=f"both faces @{pitch}mm",
+                )
+        landing = next((b for b in framing["beams"] if b["id"] == frame.get("landing_beam_id")), None)
+        for post in frame["posts"]:
+            side, rise = float(post["side_m"]), post["z_top_m"] - post["z_bottom_m"]
+            clear_rise = rise - (float(landing["depth_m"]) if landing else 0.0)
+            concrete_rows.append({"member_id": post["code"], "category": "stair", "floor_number": int(frame["bottom_floor"]),
+                                  "net_volume_m3": round(side * side * clear_rise, 4), "formwork_m2": round(4 * side * clear_rise, 4)})
+            _add_rebar(
+                member_id=post["code"], element_label=f"{post['code']} Landing Post Main (DB12)", category="stair", diameter_mm=12,
+                cut_length_m=round(rise + 2 * hook_extension_m(12) + 0.30, 3), qty=4, grade=main_grade,
+                remark=f"hooked in {post['host_beam_code']}",
+            )
+            _add_rebar(
+                member_id=post["code"], element_label=f"{post['code']} Landing Post Tie (RB9)", category="stair", diameter_mm=9,
+                cut_length_m=round(4 * (side - 0.08) + 0.15, 3), qty=max(3, math.ceil(clear_rise / 0.15 - 1e-9) + 1), grade=tie_grade,
+                remark="stirrup @150mm",
+            )
 
     # ── 3. Grade Beams & Floor Beams (net clear span between column faces) ─
     for beam in framing["beams"]:

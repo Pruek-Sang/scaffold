@@ -24,8 +24,9 @@ from shapely.geometry import LineString, Point, Polygon, box
 from shapely.ops import unary_union
 
 from app.services.house_traits import has_fixed_frame, has_template
-from app.services.calculators.civil_v2.profile_v2 import resolve_room_occupancy_load
+from app.services.calculators.civil_v2.profile_v2 import THAI_2566_LIVE_LOADS_KN_M2, resolve_room_occupancy_load
 from app.services.calculators.civil_v2.rc_slab_and_beam import design_rc_beam
+from app.services.calculators.civil_v2.stair_frame import LIVE_CLASS, design_strips, plan_stair_frames
 from app.services.calculators.civil_v2.support_transfer import (
     edge_shares,
     legacy_edge_beam,
@@ -45,6 +46,13 @@ def _room_polygon(room_id: str, boundaries: list[dict[str, Any]]) -> Polygon | N
     verts.sort(key=lambda b: int(b.get("vertex_order", 0)))
     poly = Polygon([(float(b["x_m"]), float(b["y_m"])) for b in verts])
     return poly if poly.is_valid and poly.area > 1e-4 else None
+
+
+def panel_polygon(panel: dict[str, Any], boundaries: list[dict[str, Any]]) -> Polygon | None:
+    """Outline of a slab panel. A stair panel has no room, so it keeps its own corners."""
+    if panel.get("vertices_m"):
+        return Polygon(panel["vertices_m"])
+    return _room_polygon(str(panel["room_id"]), boundaries)
 
 
 def _subdivide_axis_coords(
@@ -767,6 +775,51 @@ def build_multi_storey_framing_and_load_path(
                 }
             )
 
+    # ── 3b. Beams, posts and slabs of the stairs ──────────────────────────
+    def secondary_beam(
+        number: int, code: str, axis: str, station: float, ends: list[float], role: str,
+        supports: list[dict[str, Any]], top_m: float | None = None,
+    ) -> dict[str, Any]:
+        """A beam that rests on other beams, posts or a column between the main grid lines."""
+        fl = floor_by_num[number]
+        fl_z = float(fl.get("level_z_m", (number - 1) * 3.0))
+        slab_t = float(fl.get("slab_thickness_m", framing_policy["default_slab_thickness_m"]))
+        prefix = "GB" if number == 1 else f"B{number}"
+        beam_code = f"{prefix}-{code}"
+        lo, hi = sorted(ends)
+        widths = [column_side(str(s["stack_id"]), max(min_fl_num, number - 1)) if s["kind"] == "column" else beam_b
+                  for s in supports]
+        (x1, y1), (x2, y2) = ((lo, station), (hi, station)) if axis == "X" else ((station, lo), (station, hi))
+        stacks = [str(s["stack_id"]) if s["kind"] == "column" else None for s in supports]
+        return {
+            "id": str(uuid.uuid5(run_uuid, f"v2-beam:{beam_code}:{role}")), "beam_code": beam_code,
+            "project_id": project_id, "floor_id": str(fl["id"]), "floor_number": number, "axis": axis, "role": role,
+            "supports": supports, "support_stack_ids": stacks,
+            "support_column_ids": [floor1_col_by_stack[sid]["id"] for sid in stacks if sid],
+            "storey_column_ids": [column_by_storey[number, sid] for sid in stacks if sid and (number, sid) in column_by_storey],
+            "start_x_m": x1, "start_y_m": y1, "end_x_m": x2, "end_y_m": y2,
+            "top_z_m": round(top_m if top_m is not None else fl_z - slab_t if number == 1 else fl_z, 4),
+            "center_length_m": round(hi - lo, 6), "clear_length_m": round(max(0.1, hi - lo - sum(widths) / 2), 6),
+            "width_m": beam_b, "depth_m": 0.40, "tributary_slab_dead_kn": 0.0, "tributary_slab_live_kn": 0.0,
+            "wall_dead_kn": 0.0, "wall_ids": [], "slab_panel_ids": [],
+        }
+
+    room_shapes: dict[int, list[Any]] = defaultdict(list)
+    for r in rooms:
+        if str(r["id"]) in room_polys:
+            room_shapes[int(floor_by_id.get(str(r.get("floor_id")), first_floor)["floor_number"])].append(room_polys[str(r["id"])])
+    stairs = plan_stair_frames(architecture_geometry, beams_by_floor, columns, secondary_beam, room_shapes)
+    # A half landing lies between two storeys. It carries no floor panel and no wall.
+    floor_beams_of = {number: [b for b in rows if b.get("role") != "half landing"] for number, rows in beams_by_floor.items()}
+    stair_rooms: dict[str, dict[str, Any]] = {}
+    for stair_plan in stairs:
+        for panel in stair_plan["panels"]:
+            number = panel["floor_number"]
+            rid = f"stair:{stair_plan['shaft_id']}:{panel['room_code']}"
+            stair_rooms[rid] = {"id": rid, "floor_id": floor_by_num[number]["id"], "room_code": panel["room_code"],
+                                "room_type": LIVE_CLASS, "name": panel["room_code"], "area_sqm": panel["shape"].area, "panel": panel}
+            room_polys[rid] = panel["shape"]
+
     # ── 4. Deduplicated masonry wall loads onto supporting beams ──────────
     projected_transfer = has_template(architecture_geometry.get("pilot_layout"))
     wall_review: dict[str, dict[str, Any]] = {}
@@ -775,18 +828,19 @@ def build_multi_storey_framing_and_load_path(
         fl_num = int(fl["floor_number"])
         fl_walls = [w for w in walls if str(w.get("floor_id")) == str(fl["id"])]
         if not projected_transfer:
-            transfer_legacy_walls(fl_walls, beams_by_floor[fl_num], masonry_gamma)
+            transfer_legacy_walls(fl_walls, floor_beams_of[fl_num], masonry_gamma)
             continue
         panel_ids = {
             str(r["id"]) for r in rooms
             if str(r.get("floor_id")) == str(fl["id"]) and str(r["id"]) in room_polys
         }
         wall_review[str(fl_num)] = transfer_wall_strips(
-            fl_walls, beams_by_floor[fl_num], masonry_gamma, panel_ids=panel_ids,
+            fl_walls, floor_beams_of[fl_num], masonry_gamma, panel_ids=panel_ids,
         )
 
     # ── 5. Room occupancy loads & slab panel tributary load transfer ──────
     room_loads: list[dict[str, Any]] = []
+    stair_loads: list[dict[str, Any]] = []
     slab_panels: list[dict[str, Any]] = []
     slab_on_ground_dead_kn = 0.0
     slab_on_ground_live_kn = 0.0
@@ -797,7 +851,7 @@ def build_multi_storey_framing_and_load_path(
     finish_and_mep_dl_kpa = float(superimposed["floor_finish"]) + float(superimposed["ceiling_mep"])
     partition_dl_kpa = float(superimposed["partition_allowance"])
 
-    for r in rooms:
+    for r in [*rooms, *stair_rooms.values()]:
         rid = str(r["id"])
         fl = floor_by_id.get(str(r.get("floor_id")), first_floor)
         fl_num = int(fl["floor_number"])
@@ -817,7 +871,7 @@ def build_multi_storey_framing_and_load_path(
         occ["room_name"] = str(r.get("name") or "")
         wall_floor = wall_review.get(str(fl_num))
         if wall_floor is None:
-            has_explicit_walls = any(b["wall_ids"] for b in beams_by_floor[fl_num])
+            has_explicit_walls = any(b["wall_ids"] for b in floor_beams_of[fl_num])
         else:
             has_explicit_walls = (wall_floor["applied_kn"] + wall_floor["preliminary_panel_allowance_kn"]) > 0
         sdl_kpa = finish_and_mep_dl_kpa + (0.0 if has_explicit_walls else partition_dl_kpa)
@@ -827,7 +881,7 @@ def build_multi_storey_framing_and_load_path(
         # Deduct upper stair void if any stair shaft intersects this Floor 2 room polygon
         poly = room_polys.get(rid)
         net_area_m2 = area_m2
-        if fl_num > 1 and poly is not None and stair_polys:
+        if fl_num > 1 and poly is not None and stair_polys and rid not in stair_rooms:
             for sp in stair_polys:
                 inter = poly.intersection(sp).area
                 if inter > 1e-4:
@@ -854,7 +908,7 @@ def build_multi_storey_framing_and_load_path(
         occ["dead_load_display_kn"] = round(panel_dead_kn, 3)
         occ["net_slab_area_m2"] = round(net_area_m2, 4)
         occ["partition_deduplicated"] = has_explicit_walls
-        room_loads.append(occ)
+        (stair_loads if rid in stair_rooms else room_loads).append(occ)
 
         total_applied_room_dead_kn += panel_dead_kn
         total_applied_room_live_kn += panel_live_kn
@@ -893,7 +947,8 @@ def build_multi_storey_framing_and_load_path(
 
         # Suspended slab: One-way (aspect > 2.0) vs Two-way (aspect <= 2.0)
         action_type = "one_way" if aspect > 2.0 else "two_way"
-        floor_beams = beams_by_floor[fl_num]
+        floor_beams = floor_beams_of[fl_num]
+        stair_panel = (stair_rooms.get(rid) or {}).get("panel") or {}
         if poly is not None:
             minx, miny, maxx, maxy = poly.bounds
         else:
@@ -929,6 +984,13 @@ def build_multi_storey_framing_and_load_path(
         y_share_each = (short_share if x_is_long else long_share) / 2.0
 
         transfers: list[tuple[dict[str, Any], float]] = []
+        if stair_panel.get("beams"):
+            # The top landing is open beside the flight, so it spans one way between its two beams.
+            transfers = [(b, 0.5) for b in floor_beams if b["id"] in stair_panel["beams"]]
+            spans_x = transfers[0][0]["axis"] == "Y"
+            lx, ly, action_type = (dx, dy, "one_way") if spans_x else (dy, dx, "one_way")
+            aspect = ly / lx
+            x_share_each = y_share_each = 0.0
         projection_gap = 0.0
         for axis, start, end, edge, weight in (
             ("X", minx, maxx, miny, x_share_each),
@@ -978,6 +1040,8 @@ def build_multi_storey_framing_and_load_path(
                 "dead_kn": panel_dead_kn,
                 "live_kn": panel_live_kn,
                 "supporting_beam_ids": supporting_ids,
+                **({"vertices_m": [[round(x, 4), round(y, 4)] for x, y in list(poly.exterior.coords)[:-1]]}
+                   if stair_panel and poly is not None else {}),
             }
         )
 
@@ -1000,34 +1064,90 @@ def build_multi_storey_framing_and_load_path(
     total_beam_self_weight_kn = 0.0
     total_wall_on_beams_kn = 0.0
 
-    for fl_num, fl_beams in sorted(beams_by_floor.items()):
-        for b in fl_beams:
-            # Keep the span estimate only for failed sections. The section search
-            # uses wall and slab loads and adds its own candidate self-weight.
-            prelim_depth = max(0.35, 0.05 * math.ceil((b["clear_length_m"] / 12.0) / 0.05))
-            b["depth_m"] = round(prelim_depth, 3)
-            section = design_rc_beam(b, profile)
-            beam_designs.append(section)
-            b["depth_m"] = section["depth_m"]
-            b["self_weight_basis"] = "selected_section" if section["passed"] else "span_estimate_unverified"
-            self_wt_kn = b["width_m"] * b["depth_m"] * b["clear_length_m"] * concrete_gamma
-            b["self_weight_kn"] = self_wt_kn
-            total_beam_self_weight_kn += self_wt_kn
-            total_wall_on_beams_kn += b["wall_dead_kn"]
+    # Flights and posts load their beams before any beam is sized.
+    stair_dead_kn = stair_live_kn = 0.0
+    beam_by_id = {b["id"]: b for rows in beams_by_floor.values() for b in rows}
 
-            total_b_dead = b["tributary_slab_dead_kn"] + b["wall_dead_kn"] + self_wt_kn
-            total_b_live = b["tributary_slab_live_kn"]
-            b["total_service_dead_kn"] = total_b_dead
-            b["total_service_live_kn"] = total_b_live
-            b["service_dead_kn_m"] = total_b_dead / b["clear_length_m"]
-            b["service_live_kn_m"] = total_b_live / b["clear_length_m"]
+    def rest_on(beam_id: str, origin: str, x: float, y: float, dead: float, live: float) -> None:
+        host = beam_by_id[beam_id]
+        at = math.hypot(x - host["start_x_m"], y - host["start_y_m"])
+        host.setdefault("point_loads", []).append({"from": origin, "at_m": at, "dead_kn": dead, "live_kn": live})
 
-            # Simply supported end reaction = 50% to each end column stack
-            b["end_reactions_kn"] = [{"dead": total_b_dead / 2.0, "live": total_b_live / 2.0} for _ in range(2)]
-            for sid, end in zip(b["support_stack_ids"], b["end_reactions_kn"], strict=True):
+    stair_live = float(THAI_2566_LIVE_LOADS_KN_M2[LIVE_CLASS]["live_load_kn_m2"])
+    for stair_plan in stairs:
+        stair_plan["designs"] = design_strips(stair_plan, stair_live, float(superimposed["floor_finish"]), profile)
+        for strip, design in zip(stair_plan["strips"], stair_plan["designs"], strict=True):
+            stair_dead_kn += design["dead_kn"]
+            stair_live_kn += design["live_kn"]
+            for key, (dead, live) in (("riser_beam_id", design["near_kn"]), ("landing_beam_id", design["far_kn"])):
+                host = beam_by_id[strip[key]]
+                centre = (strip["centre_m"], host["start_y_m"]) if host["axis"] == "X" else (host["start_x_m"], strip["centre_m"])
+                rest_on(strip[key], design["code"], *centre, dead, live)
+        for post in stair_plan["posts"]:
+            depth = post["z_top_m"] - post["z_bottom_m"]
+            weight = post["side_m"] ** 2 * depth * concrete_gamma
+            stair_dead_kn += weight
+            rest_on(post["host_beam_id"], post["code"], post["x_m"], post["y_m"], weight, 0.0)
+
+    # A beam is sized after every beam that rests on it.
+    pending = [b for _, rows in sorted(beams_by_floor.items()) for b in rows]
+    waiting = {b["id"]: 0 for b in pending}
+    for b in pending:
+        for support in b.get("supports") or ():
+            if support["kind"] != "column":
+                waiting[support["beam_id"]] += 1
+    order = []
+    while pending:
+        ready = [b for b in pending if not waiting[b["id"]]]
+        if not ready:
+            raise ValueError("NEEDS_ENGINEER_INPUT: stair beams support each other in a loop")
+        order.extend(ready)
+        pending = [b for b in pending if waiting[b["id"]]]
+        for b in ready:
+            for support in b.get("supports") or ():
+                if support["kind"] != "column":
+                    waiting[support["beam_id"]] -= 1
+
+    for b in order:
+        # Keep the span estimate only for failed sections. The section search
+        # uses wall and slab loads and adds its own candidate self-weight.
+        prelim_depth = max(0.35, 0.05 * math.ceil((b["clear_length_m"] / 12.0) / 0.05))
+        b["depth_m"] = round(prelim_depth, 3)
+        section = design_rc_beam(b, profile)
+        beam_designs.append(section)
+        b["depth_m"] = section["depth_m"]
+        b["self_weight_basis"] = "selected_section" if section["passed"] else "span_estimate_unverified"
+        self_wt_kn = b["width_m"] * b["depth_m"] * b["clear_length_m"] * concrete_gamma
+        b["self_weight_kn"] = self_wt_kn
+        total_beam_self_weight_kn += self_wt_kn
+        total_wall_on_beams_kn += b["wall_dead_kn"]
+
+        total_b_dead = b["tributary_slab_dead_kn"] + b["wall_dead_kn"] + self_wt_kn
+        total_b_live = b["tributary_slab_live_kn"]
+        b["total_service_dead_kn"] = total_b_dead
+        b["total_service_live_kn"] = total_b_live
+        b["service_dead_kn_m"] = total_b_dead / b["clear_length_m"]
+        b["service_live_kn_m"] = total_b_live / b["clear_length_m"]
+
+        # Simply supported end reaction = 50% to each end column stack
+        b["end_reactions_kn"] = [{"dead": total_b_dead / 2.0, "live": total_b_live / 2.0} for _ in range(2)]
+        for point in b.get("point_loads") or ():
+            far = min(1.0, max(0.0, point["at_m"] / b["center_length_m"]))
+            for end, share in zip(b["end_reactions_kn"], (1.0 - far, far), strict=True):
+                end["dead"] += point["dead_kn"] * share
+                end["live"] += point["live_kn"] * share
+        for index, end in enumerate(b["end_reactions_kn"]):
+            sid = b["support_stack_ids"][index]
+            if sid:
                 stack_loads[sid]["dead_slab_beam_wall_kn"] += end["dead"]
                 stack_loads[sid]["live_kn"] += end["live"]
-            all_beams.append(b)
+                continue
+            name = "start" if index == 0 else "end"
+            rest_on(b["supports"][index]["beam_id"], b["beam_code"], b[f"{name}_x_m"], b[f"{name}_y_m"], end["dead"], end["live"])
+    # Keep the storey order of the register.
+    rank = {b["id"]: n for n, b in enumerate(b for _, rows in sorted(beams_by_floor.items()) for b in rows)}
+    all_beams = sorted(order, key=lambda b: rank[b["id"]])
+    beam_designs.sort(key=lambda row: rank[row["beam_id"]])
 
     # Column self-weight per stack across all floors
     total_column_self_weight_kn = 0.0
@@ -1125,8 +1245,9 @@ def build_multi_storey_framing_and_load_path(
         + total_beam_self_weight_kn
         + total_column_self_weight_kn
         + total_roof_and_equip_dead_kn
+        + stair_dead_kn
     )
-    sum_applied_live = total_applied_room_live_kn
+    sum_applied_live = total_applied_room_live_kn + stair_live_kn
     dead_balance_err = abs((sum_footings_dead + slab_on_ground_dead_kn) - sum_applied_dead)
     live_balance_err = abs((sum_footings_live + slab_on_ground_live_kn) - sum_applied_live)
     if dead_balance_err > 1e-6 or live_balance_err > 1e-6:
@@ -1144,6 +1265,8 @@ def build_multi_storey_framing_and_load_path(
         "beam_designs": beam_designs,
         "slab_panels": slab_panels,
         "room_loads": room_loads,
+        "stair_frames": [{**plan, "panels": [{k: v for k, v in p.items() if k != "shape"} for p in plan["panels"]]} for plan in stairs],
+        "stair_loads": stair_loads,
         "column_reactions": column_reactions,
         "roof_distribution": roof_distribution,
         "slab_on_ground_totals_kn": {

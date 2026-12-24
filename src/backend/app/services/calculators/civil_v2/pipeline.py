@@ -277,6 +277,9 @@ def run_civil_v2_pipeline(
     # ── Slab & Beam RC checks ─────────────────────────────────────────────
     slab_designs = design_slabs_for_bays(
         [design_rc_slab_panel(p, profile) for p in framing["slab_panels"]], framing, updated_geometry, profile)
+    for slab, panel in zip(slab_designs, framing["slab_panels"], strict=True):
+        if panel.get("vertices_m"):
+            slab["vertices_m"] = panel["vertices_m"]
     beam_designs = framing["beam_designs"]
 
     # ── Per-support Foundation Selection (Isolated / Combined / Pile Cap) ─
@@ -420,6 +423,7 @@ def run_civil_v2_pipeline(
             "column_reactions": framing["column_reactions"],
             "roof_distribution": roof_distribution,
             "room_loads": framing["room_loads"],
+            **({"stair_frames": framing["stair_frames"], "stair_loads": framing["stair_loads"]} if framing["stair_frames"] else {}),
         },
         "slab_designs": slab_designs,
         "beam_designs": beam_designs,
