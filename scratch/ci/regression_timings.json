@@ -949,6 +949,9 @@
         "tests/unit/test_design_checks.py::test_footings_that_share_ground_or_leave_the_plot_are_reported",
         "tests/unit/test_design_checks.py::test_roof_check_distinguishes_terrace_curb_from_wall_and_lintel",
         "tests/unit/test_design_checks.py::test_roof_check_measures_the_outer_face_of_a_short_solid_return",
+        "tests/unit/test_opening_details.py::test_a_wide_bay_takes_a_smaller_scale_and_stays_in_the_frame",
+        "tests/unit/test_electrical_route_sheet.py::test_a_room_name_leaves_the_lamp_and_the_conduit_clear",
+        "tests/services/test_phase27_sanitary_route_model.py::test_route_label_stays_off_the_pipes_and_is_led_to_its_own",
         "tests/unit/test_design_checks.py::test_a_wall_head_above_the_roof_underside_is_reported",
         "tests/unit/test_design_checks.py::test_bathroom_outlets_are_listed_with_their_level_and_the_shower_distance"
       ],
