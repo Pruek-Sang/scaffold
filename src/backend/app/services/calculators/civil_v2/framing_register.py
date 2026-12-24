@@ -227,9 +227,11 @@ def floor_framing(geometry: Row, bundle: Row) -> list[Row]:
         number = floor["number"]
         beams = [b for b in ancillary["beams_v2"] if int(b["floor_number"]) == number and in_floor(b)]
         beam_rows: list[Row] = []
-        for beam in beams:
+        landing_rows: list[Row] = []
+        for beam in [b for b in ancillary["beams_v2"] if int(b["floor_number"]) == number]:
             volume, mass = quantity(str(beam["beam_code"]))
-            beam_rows.append({
+            # A half landing beam stands between two floors. It is listed here and stays out of the floor bays.
+            (beam_rows if in_floor(beam) else landing_rows).append({
                 "code": str(beam["beam_code"]), "beam_id": str(beam["id"]),
                 "start_m": (float(beam["start_x_m"]), float(beam["start_y_m"])),
                 "end_m": (float(beam["end_x_m"]), float(beam["end_y_m"])),
@@ -290,7 +292,8 @@ def floor_framing(geometry: Row, bundle: Row) -> list[Row]:
             shared = sum(p["shape"].intersection(solid).area * float(p["design"]["selected_thickness_mm"]) / 1000
                          for p in panels if p["shape"] is not None and p["action"] != "slab_on_ground")
         result.append({
-            "number": number, "level_m": floor["level_m"], "beams": beam_rows, "panels": panels,
+            "number": number, "level_m": floor["level_m"], "beams": beam_rows, "landing_beams": landing_rows,
+            "panels": panels,
             "columns": [{"code": str(c["column_label"]), "x_m": float(c["x_m"]), "y_m": float(c["y_m"]),
                          "width_m": float(c["section_width_m"]), "depth_m": float(c["section_depth_m"])}
                         for c in ancillary["columns_v2"] if int(c["floor_number"]) == number],
@@ -299,10 +302,11 @@ def floor_framing(geometry: Row, bundle: Row) -> list[Row]:
                       for v in voids],
             "undesigned": missing, "undesigned_m2": round(sum(p.area for p in missing), 3),
             "bays": _bays(beams, panels, voids, ancillary.get("structural_grids_v2") or [], bundle["profile"]),
-            "beam_concrete_m3": round(sum(b["concrete_m3"] for b in beam_rows), 4),
+            "beam_concrete_m3": round(sum(b["concrete_m3"] for b in [*beam_rows, *landing_rows]), 4),
             "slab_concrete_m3": round(sum(p["concrete_m3"] for p in panels), 4),
             # Older Runs billed this part twice. Newer ones already leave it out of the slab.
             "shared_concrete_m3": 0.0 if takeoff.get("shared_concrete_deducted") else round(shared, 4),
-            "steel_kg": round(sum(r["steel_kg"] for r in [*beam_rows, *panels]), 2),
+            "steel_kg": round(sum(r["steel_kg"] for r in [*beam_rows, *landing_rows, *panels]), 2),
+            "slab_laps_billed": bool(takeoff.get("bar_length_basis")),
         })
     return result

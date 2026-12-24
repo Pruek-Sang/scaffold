@@ -1610,6 +1610,9 @@ class ScheduleGenerator(BaseGenerator):
 
         if v2_rebar_rows:
             ws.parent["metadata"].append(["rebar_length_basis", (
+                "Lap, development and hook lengths follow ACI 318-19 25.4 and 25.5 for the bar size and concrete of this Run. "
+                "They are preliminary. An engineer confirms splice positions, bend shapes and congestion."
+                if any("lap_m" in row or "extension_m" in row for row in v2_rebar_rows) else
                 f"Column main = storey height + {COLUMN_LAP_ALLOWANCE_M:.2f} m lap allowance. "
                 f"Beam main = clear span + {BEAM_ANCHORAGE_ALLOWANCE_M:.2f} m end allowance. "
                 "Both are estimates. Lap, embedment, hook, starter bars and pedestals need an engineer."

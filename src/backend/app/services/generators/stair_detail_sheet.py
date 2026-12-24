@@ -1,7 +1,7 @@
 """Stair section, plan and level schedule, added behind the opening cards of A-11.
 
 Black lines are values of the Run. Dashed red lines are draft guards for places where the Run has none.
-The flight and landing thicknesses are those of the 3D model and are not designed.
+The flight and landing thicknesses come from Civil V2. An older Run shows those of the 3D model.
 """
 from __future__ import annotations
 
@@ -59,7 +59,7 @@ def _station(row: Row, point: Any) -> float:
 
 
 def stair_notes(row: Row) -> list[str]:
-    quantity, head = row["quantity"], row["headroom"]
+    quantity, head, design = row["quantity"], row["headroom"], row["design"]
     rises = [b["level_mm"] - a["level_mm"] for a, b in zip(row["steps"], row["steps"][1:])]
     notes = [f"ลูกตั้ง {len(row['steps'])} × {row['rise_mm']:.2f} มม. รวม {(row['top_mm'] - row['bottom_mm']) / 1000:.3f} ม. "
              f"ต่างกันระหว่างขั้นไม่เกิน {max(rises) - min(rises):.2f} มม. เป็นระดับโครงร่าง ยังไม่หักวัสดุปิดผิว"]
@@ -80,8 +80,11 @@ def stair_notes(row: Row) -> list[str]:
                      "ไม่รวมฝ้าหรืองานระบบที่ยังไม่มีในข้อมูล")
     notes.append(f"ใต้ชานพักสูง {row['under_landing_mm'] / 1000:.2f} ม. ต้องกั้นหรือปิดไม่ให้เดินเข้า")
     notes.append(f"ปริมาณตามแบบ ลูกนอน {quantity['tread_m2']:.2f} ลูกตั้ง {quantity['riser_m2']:.2f} "
-                 f"ชานพัก {quantity['landing_m2']:.2f} ม² ยังไม่อยู่ใน BOQ ท้องบันได {WAIST:.0f} และชาน {LANDING_SLAB:.0f} มม. "
-                 "เป็นค่าของภาพ 3 มิติ")
+                 f"ชานพัก {quantity['landing_m2']:.2f} ม² "
+                 + (f"คอนกรีตบันได {design['concrete_m3']:.2f} ม³ อยู่ใน BOQ แล้ว ท้องบันได {row['waist_mm']:.0f} และชาน "
+                    f"{row['landing_mm']:.0f} มม. เหล็ก {', '.join(design['bars'])} สองหน้า รับด้วยคาน {', '.join(design['beam_codes'])} "
+                    "เป็นผลคำนวณเบื้องต้น รอวิศวกรตรวจ" if design.get("passed") else
+                    f"ยังไม่อยู่ใน BOQ ท้องบันได {WAIST:.0f} และชาน {LANDING_SLAB:.0f} มม. เป็นค่าของภาพ 3 มิติ"))
     return notes
 
 
@@ -122,9 +125,9 @@ def _section(view: DetailView, row: Row, length: float) -> None:
     view.pen(INK_PRIMARY, 0.7)
     view.box(-150, bottom - FLOOR_SLAB, length + 150, bottom, CONCRETE)
     view.box(top_s[0], top - FLOOR_SLAB, top_s[2], top, CONCRETE)
-    view.box(turn_s[0], turn - LANDING_SLAB, turn_s[2], turn, CONCRETE)
+    view.box(turn_s[0], turn - row["landing_mm"], turn_s[2], turn, CONCRETE)
     slope = math.hypot(going, row["rise_mm"])
-    drop = WAIST * slope / going
+    drop = row["waist_mm"] * slope / going
     for index, flight in ((1, flights[1]), (0, flights[0])):
         points: list[tuple[float, float]] = []
         for riser in flight["risers"]:

@@ -303,7 +303,7 @@ def _draw_plan(
 
     px, py, pw, ph = panel
     rows = [[b["code"], _dimension(b), f"{b['top_m']:+.3f}", f"{b['clear_m']:.2f}",
-             f"{b['concrete_m3']:.3f}" + ("" if b["passed"] else " ไม่ผ่าน")] for b in floor["beams"]]
+             f"{b['concrete_m3']:.3f}" + ("" if b["passed"] else " ไม่ผ่าน")] for b in [*floor["beams"], *floor["landing_beams"]]]
     after = draw_go_eng_panel_table(
         c, px, py + ph, pw, section_title=f"คานชั้น {floor['number']} (BEAMS)",
         headers=["รหัส", "ขนาด (มม.)", "หลังคาน (ม.)", "ช่วงสุทธิ (ม.)", "คอนกรีต (ลบ.ม.)"], rows=rows, typo=typo,
@@ -314,6 +314,9 @@ def _draw_plan(
         f"ระดับพื้นชั้น {floor['number']} {floor['level_m']:+.3f} ม. · คาน {len(rows)} ตัว · แผงพื้น {len(floor['panels'])} แผง",
         "ลูกศรบอกทิศถ่ายแรงของแผง สองลูกศรคือพื้นสองทาง ไม่มีลูกศรคือพื้นวางบนดิน ป้าย # คือเลขแถวในแผ่นตรวจ",
     ]
+    if floor["landing_beams"]:
+        notes.append(f"คานชานพักกลาง {', '.join(b['code'] for b in floor['landing_beams'])} อยู่ระหว่างชั้น "
+                     "รับด้วยเสาบนคานคอดิน จึงไม่เขียนในผังชั้นนี้ ดูรูปตัดบันได")
     if open_length > 0:
         notes.append("เส้นประแดงคือขอบห้องหรือขอบช่องที่ไม่มีคาน พื้นจึงถ่ายแรงข้ามไปถึงคานถัดไป ดูช่วงคานและเหล็กที่แผ่นตรวจ")
     if floor["undesigned_m2"] > 0:
@@ -376,11 +379,14 @@ def _draw_panels(
         f"รวมชั้นนี้ คาน {floor['beam_concrete_m3']:.3f} ลบ.ม. พื้น {floor['slab_concrete_m3']:.3f} ลบ.ม. "
         f"เหล็กคานและพื้น {floor['steel_kg']:.2f} กก. ตรงกับ BOQ-CONC และ REBAR-SCHEDULE",
         "ขอบห้องไม่ใช่แนวรับ เหล็กพื้นใน Run ใหม่จึงคิดจากช่วงคานถึงคาน ช่องต้องการเป็นการคำนวณซ้ำเพื่อตรวจ ไม่ได้แก้ค่าใน Run",
-        "เหล็กที่ผ่านขอบห้องซึ่งไม่มีคานต้องต่อเนื่อง BBS แยกความยาวตามห้องและยังไม่รวมระยะทาบ รอวิศวกรกำหนดจุดต่อ",
+        "เหล็กที่ผ่านขอบห้องซึ่งไม่มีคานต้องต่อเนื่อง BBS แยกความยาวตามห้อง" + (
+            "และรวมระยะทาบหรือฝังปลายแล้ว รอวิศวกรยืนยันจุดต่อ" if floor["slab_laps_billed"] else
+            "และยังไม่รวมระยะทาบ รอวิศวกรกำหนดจุดต่อ"),
     ]
     if floor["voids"]:
         notes.append(f"ช่องบันได {sum(v['area_m2'] for v in floor['voids']):.2f} ตร.ม. หักจากแผ่นพื้นแล้ว "
-                     f"ขอบช่องที่ยังไม่มีคาน {openings:.2f} ม. รอวิศวกรออกแบบคานขอบ")
+                     + (f"ขอบช่องที่ยังไม่มีคาน {openings:.2f} ม. รอวิศวกรออกแบบคานขอบ" if openings > 0 else
+                        "ทุกขอบช่องมีคานรับ รอวิศวกรตรวจ"))
     if floor["undesigned_m2"] > 0:
         notes.append(f"พื้นในขอบแผ่นที่ยังไม่มีแผงออกแบบ {floor['undesigned_m2']:.2f} ตร.ม. ยังไม่อยู่ใน BOQ")
     if floor["shared_concrete_m3"] > 0:

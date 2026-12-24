@@ -732,7 +732,7 @@ def _build_stairs_and_voids(
                             if flight_w > 0.20 and (s_max - s_min) > 0.20:
                                 # Build sawtooth top profile in local (s from s_min, z from start_z)
                                 tread_t = 0.025
-                                waist_t = 0.14
+                                waist_t = float((s_props.get("stair_structure") or {}).get("waist_mm") or 140) / 1000
                                 saw_pts: list[list[float]] = []
                                 ordered_steps = sorted(
                                     steps_out,
@@ -1628,6 +1628,16 @@ def compile_bim_3d_scene(
                 }
             )
 
+    for shaft in anc.get("stair_shafts") or []:
+        structure = (shaft.get("properties") or {}).get("stair_structure") or {}
+        for post in structure.get("posts") or ():
+            pedestals.append({
+                "id": f"post-{shaft['id']}-{post['code']}", "label": post["code"], "floor_id": ground_storey["id"],
+                "floor_number": min_fl_num, "footing_code": post["host_beam_code"], "x_m": post["x_m"], "y_m": post["y_m"],
+                "z_bottom_m": post["z_bottom_m"], "z_top_m": post["z_top_m"],
+                "height_m": round(post["z_top_m"] - post["z_bottom_m"], 4), "width_m": post["side_m"], "depth_m": post["side_m"],
+            })
+
     # ── 11. Roof Planes & Ridge/Hip Cap Members ───────────────────────────
     top_col_tops = [c["z_bottom_m"] + c["height_m"] for c in columns if c["floor_number"] == top_storey["floor_number"]]
     default_roof_z = round(max(top_col_tops) if top_col_tops else top_storey["elevation_m"] + 2.80, 4)
@@ -1747,7 +1757,7 @@ def compile_bim_3d_scene(
     for rb_idx, bm in enumerate(top_fl_beams, start=1):
         raw_bm = raw_beam_by_id.get(bm["id"]) or {}
         storey_col_ids = {str(cid) for cid in (raw_bm.get("storey_column_ids") or [])}
-        if storey_col_ids & non_roof_col_ids:
+        if raw_bm.get("role") or storey_col_ids & non_roof_col_ids:
             continue
         mx_b = (bm["start_m"][0] + bm["end_m"][0]) / 2.0
         my_b = (bm["start_m"][1] + bm["end_m"][1]) / 2.0

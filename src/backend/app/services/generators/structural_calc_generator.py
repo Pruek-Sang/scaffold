@@ -1151,6 +1151,30 @@ class StructuralCalcGenerator(BaseGenerator):
                 styles["small"],
             ))
             self._append_table(story, rows, [width * mm for width in (12, 16, 18, 36, 21, 22, 17, 24, 16)])
+        frames = (civil_v2.get("framing") or {}).get("stair_frames") or []
+        flights = [(frame, strip) for frame in frames for strip in frame.get("designs") or ()]
+        if flights:
+            rows = [["Flight", "Span + overhang (m)", "Waist / landing", "q dead / live (kPa)", "Mu + / - / phiMn (kNm/m)", "Main bars", "Defl / limit (mm)", "Result"]]
+            for _, strip in flights:
+                rows.append([
+                    strip["code"], f"{strip['span_m']:.2f} + {strip['overhang_m']:.2f}", f"{strip['waist_mm']:g} / {strip['landing_mm']:g}",
+                    f"{strip['qd_flight_kpa']:.2f} / {strip['ql_kpa']:.2f}",
+                    f"{strip['mu_knm_m']:.2f} / {strip['mu_neg_knm_m']:.2f} / {strip['phi_mn_knm_m']:.2f}",
+                    f"DB{strip['bar_diameter_mm']}@{strip['bar_spacing_mm']} both faces",
+                    f"{strip['deflection_mm']:.2f} / {strip['deflection_limit_mm']:.2f}", "OK" if strip["passed"] else "REVIEW",
+                ])
+            story.append(Paragraph("Stair flights and landings", styles["h2"]))
+            for frame in frames:
+                line = frame.get("landing_line") or {}
+                text = f"{frame['code']}: beams {', '.join(frame['beams'])}"
+                if frame["posts"]:
+                    text += ", posts " + ", ".join(f"{p['code']} on {p['host_beam_code']}" for p in frame["posts"])
+                if line.get("rejected"):
+                    text += ". The landing beam moved to the fold because the wall line crosses an opening"
+                for gap in frame["gaps"]:
+                    text += f". Open: {gap}"
+                story.append(Paragraph(escape(text) + ".", styles["small"]))
+            self._append_table(story, rows, [width * mm for width in (28, 24, 22, 24, 34, 28, 22, 15)])
         detailing = civil_v2.get("detailing") or {}
         if detailing.get("bars"):
             rows = [["Bar", "Development", "Top bar", "Lap class B", "Top bar lap", "Compression", "Hook", "Hook leg", "Bend inside"]]

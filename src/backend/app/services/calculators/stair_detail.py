@@ -18,7 +18,7 @@ from app.services.calculators.terrace_deck import opening_line, wall_line
 Row = dict[str, Any]
 GUARD_DRAFT = 1100.0  # Draft height of a guard at an open edge, the same as the terrace guard top.
 GAP_DRAFT = 100.0  # Draft largest clear gap in a guard.
-WAIST, LANDING_SLAB = 140.0, 150.0  # The 3D model uses these thicknesses. They are not designed.
+WAIST, LANDING_SLAB = 140.0, 150.0  # Starting thicknesses of the 3D model. Civil V2 records the calculated ones.
 WALL_GAP = 120.0  # A landing edge this close to a wall face is closed by that wall.
 MIN_EDGE = 150.0
 
@@ -142,6 +142,9 @@ def stair_details(geometry: Row, clearance: Mapping[str, Any] | None = None) -> 
                                     "above_landing_mm": _level(sill - turn_level), "width_mm": _level(line.length),
                                     "slab_crosses": sill < turn_level and head > turn_level - LANDING_SLAB,
                                     "line_mm": _line(line)})
+        # The calculated thickness of this Run, or the one of the 3D model when the Run has none.
+        design = (shaft.get("properties") or {}).get("stair_structure") or {}
+        waist, slab = float(design.get("waist_mm") or WAIST), float(design.get("landing_mm") or LANDING_SLAB)
         profile = stair["profile"]
         going, rise = float(stair["net_going_mm"]), float(stair["rise_mm"])
         rails = [f[k] for f in stair["flights"] for k in ("outer_rail_centreline_mm", "inner_rail_centreline_mm") if f.get(k)]
@@ -158,11 +161,12 @@ def stair_details(geometry: Row, clearance: Mapping[str, Any] | None = None) -> 
             "rail": {"height_mm": float(profile["rail_centreline_height_mm"]), "count": len(rails),
                      "gap_mm": _level(going - 1000 * BALUSTER_M),
                      "length_m": round(sum(math.dist(a, b) for rail in rails for a, b in pairwise(rail)) / 1000, 2)},
-            "clear_width_mm": float(profile["clear_width_mm"]), "under_landing_mm": turn_level - LANDING_SLAB - bottom,
+            "clear_width_mm": float(profile["clear_width_mm"]), "under_landing_mm": turn_level - slab - bottom,
+            "design": design, "waist_mm": waist, "landing_mm": slab,
             "quantity": {"tread_m2": round(count * going * width / 1e6, 2),
                          "riser_m2": round(len(steps) * rise * width / 1e6, 2), "landing_m2": round(turn.area / 1e6, 2),
-                         "concrete_m3": round((width * count * (slope * WAIST + going * rise / 2)
-                                               + turn.area * LANDING_SLAB) / 1e9, 2)},
+                         "concrete_m3": round((width * count * (slope * waist + going * rise / 2)
+                                               + turn.area * slab) / 1e9, 2)},
         }
         row["walls"] = [w for w in walls if w["band"].distance(ring) <= WALL_GAP]
         row["open"] = _open(row)
@@ -180,6 +184,7 @@ def _open(row: Row) -> list[Row]:
               if p["clear_mm"] < row["clear_width_mm"] - 0.5]
     if row["headroom"]["measured_mm"] is None:
         found.append({"code": "headroom", "value": None, "unit": "mm"})
-    found.append({"code": "structure", "value": row["quantity"]["concrete_m3"], "unit": "m3"})
+    if not row["design"].get("passed"):
+        found.append({"code": "structure", "value": row["quantity"]["concrete_m3"], "unit": "m3"})
     found.append({"code": "not_in_bill", "value": row["rail"]["length_m"], "unit": "m"})
     return found

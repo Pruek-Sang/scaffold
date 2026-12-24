@@ -40,7 +40,12 @@ def check_bearing_from_reactions(v2, pad):
         assert round(sum(loads), 3) == pad[key]
     service = cases["SLS"][pad["governing_sls_id"]]
     area = pad["width_m"] * pad["length_m"]
-    pressure = sum(service) / area + pad["depth_m"] * v2["profile"]["materials"]["concrete_unit_weight_kn_m3"]
+    gamma = v2["profile"]["materials"]["concrete_unit_weight_kn_m3"]
+    # Gross pressure: column loads, the pad, and the fill and pedestals that stand on it up to the slab.
+    posts = pad.get("pedestals") or []
+    shafts = sum(p["side_m"] ** 2 * p["height_m"] for p in posts)
+    fill = area * posts[0]["height_m"] - shafts if posts else 0
+    pressure = (sum(service) + 18 * fill + gamma * shafts) / area + pad["depth_m"] * gamma
     if combined:
         along = 0 if pad["long_axis"] == "X" else 1
         length = pad["width_m"] if along == 0 else pad["length_m"]
@@ -1271,7 +1276,10 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             assert not decisions
             # Work that the model measures and no budget row prices keeps its quantity on the scope sheet.
             unbilled = {r["ref"]: r for r in review["scope"] if r["ref"].startswith("unbilled.")}
-            assert unbilled.keys() == {"unbilled.drive", "unbilled.short_column"} | (
+            # Civil V2 designs the pedestals, so their concrete and bars are priced rows of the bill.
+            assert sum(r["category"] == "pedestal" for r in calculations["civil"]["civil_v2"]["rebar_takeoff"][
+                "concrete_rows"]) == len(calculations["civil"]["civil_v2"]["framing"]["column_reactions"])
+            assert unbilled.keys() == {"unbilled.drive"} | (
                 {"unbilled.gable_wall"} if case.startswith("muji") else set())
             assert all(r["quantity"] > 0 and r["status"] == "EXCLUDED" for r in unbilled.values())
             parts = calculations["sanitary"]["route_measurements"]["accessories"]

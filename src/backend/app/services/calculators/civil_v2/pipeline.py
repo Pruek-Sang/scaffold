@@ -388,6 +388,18 @@ def run_civil_v2_pipeline(
     anc["beams_v2"] = framing["beams"]
     anc["foundations_v2"] = foundations
 
+    for plan in framing["stair_frames"]:
+        shaft = next(row for row in anc["stair_shafts"] if str(row["id"]) == plan["shaft_id"])
+        designs = plan["designs"]
+        shaft.setdefault("properties", {})["stair_structure"] = {
+            "status": plan["status"], "beam_codes": plan["beams"], "posts": plan["posts"], "gaps": plan["gaps"],
+            "waist_mm": max((d["waist_mm"] for d in designs), default=None),
+            "landing_mm": max((d["landing_mm"] for d in designs), default=None),
+            "bars": sorted({f"DB{d['bar_diameter_mm']}@{d['bar_spacing_mm']}" for d in designs}),
+            "concrete_m3": round(sum(d["concrete_m3"] for d in designs), 4),
+            "passed": bool(designs) and not plan["gaps"] and all(d["passed"] for d in designs),
+        }
+
     payload: dict[str, Any] = {
         "schema": "scaffold.civil_v2_bundle/1",
         "method_version": CIVIL_METHOD_VERSION_V2,

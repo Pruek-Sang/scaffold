@@ -76,14 +76,20 @@ def test_column_id_cannot_cross_a_run_floor_or_position(target):
         _check_member(column, axes, storey, product, run)
 
 
-@pytest.mark.parametrize("fault", ["same_role", "swap_cuts", "tie_count", "tie_grade", "main_diameter", "stub"])
+@pytest.mark.parametrize("fault", ["same_role", "swap_cuts", "tie_count", "tie_grade", "main_diameter", "stub", "failed", "size"])
 def test_column_takeoff_roles_are_not_interchangeable(fault):
     main = dict(role="Main", mark=3, qty=4, diameter_mm=12, grade="SD40", length_m=.8)
     tie = dict(role="Tie", mark=4, qty=6, diameter_mm=9, grade="SR24", length_m=.63)
-    materials = dict(main_rebar_grade="SD40", tie_rebar_grade="SR24")
-    cuts = _cuts([tie, main], (.2, .2, .2), materials)
-    assert cuts["status"] == "HOLD" and cuts["embedment_m"] is None
-    assert (cuts["lap_allowance_m"], cuts["tie_allowance_m"]) == (.6, .15)
+    materials = dict(main_rebar_grade="SD40", tie_rebar_grade="SR24", fc_mpa=23.5, fy_main_mpa=390)
+    design = dict(bar_count=4, bar_diameter_mm=12, width_mm=200, passed=True)
+    main["length_m"] = .76
+    cuts = _cuts([tie, main], (.2, .2, .2), materials, design, "stub")
+    assert cuts["status"] == "PRELIMINARY" and cuts["embedment_m"] is None
+    assert (cuts["lap_m"], cuts["tie_allowance_m"]) == (.6, .15)
+    if fault == "failed":
+        design["passed"] = False
+    if fault == "size":
+        design["width_mm"] = 250
     if fault == "same_role":
         tie["role"] = "Main"
     if fault == "swap_cuts":
@@ -97,7 +103,7 @@ def test_column_takeoff_roles_are_not_interchangeable(fault):
     if fault == "stub":
         main["length_m"] = 3.7
     with pytest.raises(AssertionError):
-        _cuts([main, tie], (.2, .2, .2), materials)
+        _cuts([main, tie], (.2, .2, .2), materials, design, "stub")
 
 
 @pytest.mark.parametrize("fault", ["gap", "overlap", "repeat", "upper_id", "reaction", "wrong_pad",

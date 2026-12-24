@@ -79,7 +79,8 @@ def roof_tie_beams(geometry: Row) -> list[Row]:
     for number, beam in enumerate(storey, start=1):
         start, end = ((float(beam[f"{side}_x_m"]), float(beam[f"{side}_y_m"])) for side in ("start", "end"))
         middle = Point((start[0] + end[0]) / 2, (start[1] + end[1]) / 2)
-        if stubs & {str(v) for v in beam.get("storey_column_ids") or []}:
+        # A stair beam rests on other beams, so no column carries a tie above it.
+        if beam.get("role") or stubs & {str(v) for v in beam.get("storey_column_ids") or []}:
             continue
         if not any(shape.buffer(0.06).contains(middle) for shape, _ in faces):
             continue
