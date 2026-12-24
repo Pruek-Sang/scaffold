@@ -1507,6 +1507,46 @@ async def check_run_outputs(client, headers, config, session, project, run, case
     if case.startswith(("hip", "muji")):
         check("A2-MATERIALS", elevation_materials_match)
 
+    def plan_setting_out():
+        """The outside chains of the plan locate the same doors and windows that the four sides of A2 show."""
+        records = metadata["FLR-PLAN-PDF"]["setting_out"]
+        assert [r["floor_number"] for r in records] == sorted(int(f["floor_number"]) for f in geometry["floors"])
+        hosts = {str(w["id"]): w for w in geometry["walls"]}
+        ancillary = geometry["ancillary_geometry"]
+        grids = {axis: [1000 * float(g["position_m"]) for g in ancillary["structural_grids_v2"]
+                        if g["axis_direction"].upper() == axis] for axis in "XY"}
+        located: list[str] = []
+        with _pdf(files["FLR-PLAN-PDF"]) as pdf:
+            for page, record in zip(pdf, records, strict=True):
+                text = " ".join(page.get_text().split())
+                assert all(note in text for note in record["notes"]), record["notes"]
+                for side, chain in record["opening_chains"].items():
+                    axis = "x" if side in {"top", "bottom"} else "y"
+                    assert not chain["skipped_ids"], (side, chain)
+                    for key in chain["opening_ids"]:
+                        wall, opening = hosts[str(openings[key]["wall_segment_id"])], openings[key]
+                        first, last = (1000 * float(wall[f"{end}_{axis}_m"]) for end in ("start", "end"))
+                        start = 1000 * float(opening["position_along_wall_m"])
+                        for distance in (start, start + 1000 * float(opening["width_m"])):
+                            edge = first + (distance if last > first else -distance)
+                            assert any(abs(edge - value) <= 1 for value in chain["points_mm"]), (side, key, edge)
+                        located.append(key)
+                    for value, following in zip(chain["points_mm"], chain["points_mm"][1:]):
+                        assert f"{following - value:.0f}" in text, (side, value, following)
+                for side, axis in (("top", "X"), ("left", "Y")):
+                    assert all(any(abs(line - value) <= 1 for value in record["grid_chains"][side]) for line in grids[axis])
+                assert set(record["columns"]) == {
+                    str(c["column_label"]) for c in ancillary["columns_v2"] if int(c["floor_number"]) == record["floor_number"]}
+        shown = {row["id"] for view in metadata["A2"]["material_pages"] for row in view["openings"]
+                 if openings[row["id"]]["opening_type"] in {"door", "window"}}
+        assert len(located) == len(set(located)) and set(located) == shown, set(located) ^ shown
+        assert records[0]["entry_parts"] == len(scene["entry_porch"])
+        inside = [row for record in records for row in record["columns_inside_rooms"]]
+        return f"{len(located)} openings located, columns off the walls {inside}"
+
+    if case.startswith(("hip", "muji")):
+        check("FLR-SETTING-OUT", plan_setting_out)
+
     def receptacle_tags():
         from collections import Counter
 
