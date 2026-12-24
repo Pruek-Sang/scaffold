@@ -1783,6 +1783,22 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         assert not any(f"LEVEL {storeys + 1}" in title for title in titles["FLR-PLAN-PDF"]), titles["FLR-PLAN-PDF"]
         return f"{sum(map(len, titles.values()))} named sheets in {len(titles)} PDFs"
 
+    def no_printed_word_covers_another():
+        """Every PDF of the Run, whatever house it shows."""
+        from tests.helpers.text_overlap import covered_words
+
+        faults, pages = {}, 0
+        for code, content in files.items():
+            if content[:5] == b"%PDF-":
+                with _pdf(content) as pdf:
+                    pages += len(pdf)
+                    if found := covered_words(pdf):
+                        faults[code] = found[:20]
+        assert not faults, faults
+        return f"{pages} pages"
+
+    check("TEXT-OVERLAP", no_printed_word_covers_another)
+
     def every_pipe_mark_can_be_followed():
         """One mark leads from the plan to the table, the workbook and the parts of BOQ-ARCH."""
         from openpyxl import load_workbook

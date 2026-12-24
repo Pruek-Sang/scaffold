@@ -933,7 +933,8 @@
         "tests/unit/test_design_checks.py::test_open_leaf_leaves_the_measured_passage[a]",
         "tests/unit/test_design_checks.py::test_open_leaf_leaves_the_measured_passage[b]",
         "tests/unit/test_design_checks.py::test_open_leaf_leaves_the_measured_passage[c]",
-        "tests/unit/test_design_checks.py::test_the_drive_slope_is_read_and_missing_inputs_are_not_a_pass"
+        "tests/unit/test_design_checks.py::test_the_drive_slope_is_read_and_missing_inputs_are_not_a_pass",
+        "tests/unit/test_opening_details.py::test_a_door_dimension_steps_past_the_number_of_a_window"
       ],
       "seconds": {
         "tests/api/test_ai_governance.py": 5.59,

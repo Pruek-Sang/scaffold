@@ -224,7 +224,9 @@ def _draw_view(
     c.setFont(get_pdf_font_name(), TEXT)
     for room in rooms:
         corner_x, corner_y = at(room.x_m, room.y_m)
-        if corner_x + 5 + c.stringWidth(room.room_name, get_pdf_font_name(), TEXT) <= area[2]:
+        # A room beyond this view is left out. A clipped name would stay in the file under the table below.
+        if (area[0] <= corner_x + 5 and corner_x + 5 + c.stringWidth(room.room_name, get_pdf_font_name(), TEXT) <= area[2]
+                and area[1] <= corner_y + 2 and corner_y + 5 + TEXT <= area[3]):
             c.drawString(corner_x + 5, corner_y + 5, room.room_name)
     c.restoreState()
     drawn = []

@@ -8,6 +8,7 @@ from typing import Any
 
 from reportlab.lib.colors import Color, white
 from reportlab.lib.units import mm
+from reportlab.pdfbase.pdfmetrics import stringWidth
 from reportlab.pdfgen import canvas as pdf_canvas
 
 from app.services.calculators.opening_detail import BEARING, LINTEL, POST, SILL_BEAM, SPAN_REVIEW
@@ -83,6 +84,20 @@ def set_out_text(row: Row) -> str:
     return f"{FROM_WALL[place['side']]} {place['offset_mm']}" if place else "-"
 
 
+def _meets(a: tuple[float, ...], b: tuple[float, ...]) -> bool:
+    return a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
+
+
+def _dimension_text(view: DetailView, place: Row, away: float) -> tuple[float, float, float, float]:
+    """The paper box that `DetailView.dimension` fills with the value."""
+    (ax, ay), (bx, by) = view.at(*place["from_mm"]), view.at(*place["to_mm"])
+    half = stringWidth(str(place["offset_mm"]), view.font, view.size) / 2 + 1
+    x, y = (ax + bx) / 2, (ay + by) / 2
+    if abs(ay - by) < 0.01:
+        return x - half, y + away + 1.2, x + half, y + away + 1.2 + view.size
+    return x + away - 1.2 - view.size, y - half, x + away - 1.2, y + half
+
+
 def _plan(view: DetailView, rows: list[Row], walls: list[Row], middle: tuple[float, float]) -> None:
     view.c.setLineWidth(0.3)
     for wall in walls:
@@ -97,6 +112,7 @@ def _plan(view: DetailView, rows: list[Row], walls: list[Row], middle: tuple[flo
         view.pen(ACCENT_NAVY if row["type"] == "window" else INK_SECONDARY, 0.6, () if row["type"] == "window" else (2, 1.5))
         if row["type"] != "door":
             view.line(row["a_mm"], row["b_mm"])
+    numbers = []
     for row in rows:
         (ax, ay), (bx, by) = row["a_mm"], row["b_mm"]
         cx, cy = (ax + bx) / 2, (ay + by) / 2
@@ -114,15 +130,22 @@ def _plan(view: DetailView, rows: list[Row], walls: list[Row], middle: tuple[flo
             at = (cx, cy + away) if flat else (cx + away * 1.5, cy)
         view.text(*at, row["number"], side="centre", shift=(0, -3),
                   colour=DRAFT if row["checks"] else ACCENT_NAVY if row["type"] == "window" else INK_PRIMARY)
+        px, py = view.at(*at)
+        half = stringWidth(row["number"], view.font, view.size) / 2 + 1
+        numbers.append((px - half, py - 3 - view.size * 0.28, px + half, py - 3 + view.size * 0.92))
+    for row in rows:
+        (ax, ay), (bx, by) = row["a_mm"], row["b_mm"]
         place = row["set_out"]
         if place and place["offset_mm"] and row["swing"]:
             # Stand on the side the leaf does not sweep, with the number clear of the wall.
             flat = abs(bx - ax) > abs(by - ay)
             side = -1 if row["swing"]["normal"][1 if flat else 0] > 0 else 1
             number_room = view.size if (side < 0) == flat else 0.0
-            view.dimension(place["from_mm"], place["to_mm"],
-                           side * (row["wall_mm"] / 2 * view.unit + 2.4 * mm + number_room),
-                           str(place["offset_mm"]), INK_SECONDARY)
+            away = row["wall_mm"] / 2 * view.unit + 2.4 * mm + number_room
+            # Step outward past the number of a neighbouring opening.
+            while any(_meets(_dimension_text(view, place, side * away), number) for number in numbers):
+                away += 1.0 * mm
+            view.dimension(place["from_mm"], place["to_mm"], side * away, str(place["offset_mm"]), INK_SECONDARY)
 
 
 def _frame_cut(view: DetailView, row: Row, *, upright: bool) -> None:
