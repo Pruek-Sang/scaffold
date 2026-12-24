@@ -109,6 +109,13 @@ DEFAULT_CIVIL_V2_PROFILE: dict[str, Any] = {
         "target_max_span_m": 5.5,
         "default_column_section_m": 0.20,
         "default_beam_width_m": 0.20,
+        # Owner's draft heights under a lined beam. They are not legal limits. A beam that hangs lower
+        # is tried wider and shallower, with its own strength and deflection check at every width.
+        "beam_headroom": {
+            "status": "OWNER_DRAFT_TARGET", "target_m": 2.70, "bedroom_target_m": 2.50,
+            "lining_m": 0.049, "max_width_m": 0.30, "width_step_m": 0.05,
+            "skip_room_types": ["parking", "terrace", "balcony", "stair", "stairwell"],
+        },
         "default_slab_thickness_m": 0.15,
         "parking_slab_mode": "slab_on_ground",
         "foundation_mode": "auto",  # auto | isolated | combined | pile_cap

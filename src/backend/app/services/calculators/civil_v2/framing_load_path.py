@@ -39,6 +39,48 @@ FRAMING_V2_RULE = "SCAFFOLD-CIVIL-V2-MULTI-STOREY-FRAMING/2"
 OPENING_GRID_SOURCE = "structure.preliminary_aperture_grid"
 
 
+def _beam_headroom(
+    beam: dict[str, Any], floor_by_num: dict[int, dict[str, Any]], rooms: list[dict[str, Any]],
+    room_polys: dict[str, Polygon], policy: dict[str, Any],
+) -> dict[str, Any] | None:
+    """The height wanted under a floor beam, from the rooms of the storey below that its strip crosses."""
+    rule = policy.get("beam_headroom")
+    below = floor_by_num.get(int(beam["floor_number"]) - 1)
+    if not rule or below is None or beam.get("role") == "half landing":
+        return None
+    strip = LineString([(beam["start_x_m"], beam["start_y_m"]), (beam["end_x_m"], beam["end_y_m"])]).buffer(
+        float(policy["default_beam_width_m"]) / 2, cap_style="flat")
+    under = [r for r in rooms if r.get("floor_id") == below["id"] and str(r["id"]) in room_polys
+             and r.get("room_type") not in rule["skip_room_types"]
+             and room_polys[str(r["id"])].intersection(strip).area > 0.01]
+    if not under:
+        return None
+    target = max(float(rule["bedroom_target_m" if "bedroom" in str(r.get("room_type")) else "target_m"]) for r in under)
+    return {"target_m": target, "target_status": rule["status"], "room_ids": sorted(str(r["id"]) for r in under),
+            "underside_from_m": round(float(beam["top_z_m"]) - float(below.get("level_z_m", 0.0)) - float(rule["lining_m"]), 4),
+            "max_width_m": float(rule["max_width_m"]), "width_step_m": float(rule["width_step_m"])}
+
+
+def _clearer_section(
+    beam: dict[str, Any], section: dict[str, Any], headroom: dict[str, Any], profile: dict[str, Any],
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The narrowest designed section that leaves the wanted height, or the shallowest one that was found."""
+    top = headroom["underside_from_m"]
+    tried = [section]
+    steps = round((headroom["max_width_m"] - beam["width_m"]) / headroom["width_step_m"])
+    for step in range(1, steps + 1):
+        if top - tried[-1]["depth_m"] >= headroom["target_m"] - 1e-9:
+            break
+        trial = design_rc_beam({**beam, "width_m": round(beam["width_m"] + step * headroom["width_step_m"], 3)}, profile)
+        if trial["passed"]:
+            tried.append(trial)
+    best = min(tried, key=lambda row: (row["depth_m"], row["width_m"]))
+    return best, {
+        "clear_m": round(top - best["depth_m"], 4), "target_met": top - best["depth_m"] >= headroom["target_m"] - 1e-9,
+        "trials": [{"width_m": t["width_m"], "depth_m": t["depth_m"], "clear_m": round(top - t["depth_m"], 4),
+                    "flexure_utilization": t["flexure_utilization"], "deflection_mm": t["deflection_mm"]} for t in tried]}
+
+
 def _room_polygon(room_id: str, boundaries: list[dict[str, Any]]) -> Polygon | None:
     verts = [b for b in boundaries if str(b.get("room_id")) == room_id]
     if len(verts) < 3:
@@ -1114,6 +1156,14 @@ def build_multi_storey_framing_and_load_path(
         prelim_depth = max(0.35, 0.05 * math.ceil((b["clear_length_m"] / 12.0) / 0.05))
         b["depth_m"] = round(prelim_depth, 3)
         section = design_rc_beam(b, profile)
+        headroom = _beam_headroom(b, floor_by_num, rooms, room_polys, framing_policy)
+        if headroom and section["passed"]:
+            section, tried = _clearer_section(b, section, headroom, profile)
+            headroom.update(tried)
+            b["width_m"] = section["width_m"]
+            if b["width_m"] > float(framing_policy["default_column_section_m"]) + 1e-9:
+                headroom["joint_note"] = "ENGINEER_VERIFY: outer bars pass beside a narrower column"
+            b["headroom"] = headroom
         beam_designs.append(section)
         b["depth_m"] = section["depth_m"]
         b["self_weight_basis"] = "selected_section" if section["passed"] else "span_estimate_unverified"

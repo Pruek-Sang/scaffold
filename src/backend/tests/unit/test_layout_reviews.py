@@ -180,6 +180,11 @@ def test_structure_review_separates_frame_from_loads():
     moved = deepcopy(source)
     moved["ancillary_geometry"]["columns_v2"][0]["x_m"] = 0.1
     assert frame_changes(source, moved) == ["columns C-A1"]
+    # A beam may grow wider for the rooms below it. Its line and level stay.
+    wider = deepcopy(source)
+    wider["ancillary_geometry"]["beams_v2"][0]["width_m"] = 0.25
+    assert frame_changes(source, wider) == []
+    assert member_changes(source, wider) == ["beams_v2 size GB-01"]
 
 
 @pytest.mark.parametrize("field, value", [

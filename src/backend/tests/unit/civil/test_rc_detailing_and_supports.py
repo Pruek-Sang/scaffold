@@ -5,6 +5,7 @@ import math
 from typing import Any
 
 import pytest
+from shapely.geometry import Polygon, box
 
 from app.services.calculators.civil_v2 import resolve_civil_v2_profile, run_civil_v2_pipeline
 from app.services.calculators.civil_v2.column_design import _check, _interaction
@@ -155,6 +156,20 @@ def test_stair_loads_reach_the_ground_through_real_supports(mirror: bool) -> Non
     for post in plan["posts"]:
         assert post["z_bottom_m"] == beams[post["host_beam_id"]]["top_z_m"]
         assert post["z_top_m"] == beams[plan["landing_beam_id"]]["top_z_m"]
+    # No stair beam stands above a tread in plan. A beam on the riser line would cut 100 mm into the tread below.
+    stair = model["stair_shafts"][0]["properties"]["stair_geometry"]
+    for beam in added:
+        low, high = beam["top_z_m"] - beam["depth_m"], beam["top_z_m"]
+        x, y = (sorted((beam[f"start_{k}_m"], beam[f"end_{k}_m"])) for k in "xy")
+        half = beam["width_m"] / 2
+        body = box(x[0] - half * (beam["axis"] == "Y"), y[0] - half * (beam["axis"] == "X"),
+                   x[1] + half * (beam["axis"] == "Y"), y[1] + half * (beam["axis"] == "X"))
+        for flight in stair["flights"]:
+            for tread in flight["treads"]:
+                level = tread["vertices_mm"][0][2] / 1000
+                if low < level < high - 1e-6:
+                    shape = Polygon([(p[0] / 1000, p[1] / 1000) for p in tread["vertices_mm"]])
+                    assert body.intersection(shape).area < 1e-6, (beam["beam_code"], flight["id"])
     # Statics of each strip: supports balance the load, and the live load is 3.0 kN/m2 on its plan area.
     for strip, flight in zip(plan["designs"], plan["strips"], strict=True):
         assert strip["passed"] and strip["ql_kpa"] == 3.0
@@ -178,3 +193,43 @@ def test_a_stair_without_solved_steps_reports_a_gap_and_adds_no_beam() -> None:
     assert not any(b.get("role") for b in model["beams_v2"])
     assert "stair" not in bundle["rebar_takeoff"]["summary"]["concrete_by_category_m3"]
     assert model["stair_shafts"][0]["properties"]["stair_structure"]["passed"] is False
+
+
+def test_a_beam_over_a_room_grows_wider_before_it_hangs_below_the_wanted_height() -> None:
+    bundle, model = _run(soil_bearing_kpa=80.0)
+    rule = bundle["profile"]["framing_policy"]["beam_headroom"]
+    designs = {d["beam_id"]: d for d in bundle["beam_designs"]}
+    checked = [b for b in model["beams_v2"] if b.get("headroom")]
+    assert checked and all(b["floor_number"] > 1 for b in checked)
+    for beam in checked:
+        head, design = beam["headroom"], designs[beam["id"]]
+        assert design["passed"] and design["width_m"] == beam["width_m"] and design["depth_m"] == beam["depth_m"]
+        assert head["clear_m"] == pytest.approx(3.0 - beam["depth_m"] - rule["lining_m"], abs=0.001)
+        assert head["target_met"] == (head["clear_m"] >= head["target_m"] - 1e-9)
+        # The kept section is the narrowest one that reaches the height, or the shallowest of all tried widths.
+        depths = {t["width_m"]: t["depth_m"] for t in head["trials"]}
+        if head["target_met"]:
+            assert all(t["clear_m"] < head["target_m"] for t in head["trials"] if t["width_m"] < beam["width_m"])
+        else:
+            assert beam["depth_m"] == min(depths.values())
+            assert max(depths) == rule["max_width_m"]
+
+
+def test_headroom_rule_skips_parking_and_uses_the_bedroom_height() -> None:
+    from shapely.geometry import box as area
+
+    from app.services.calculators.civil_v2.framing_load_path import _beam_headroom
+
+    policy = resolve_civil_v2_profile({})["framing_policy"]
+    floors = {1: {"id": "f1", "level_z_m": 0.0}}
+    beam = {"floor_number": 2, "start_x_m": 0.0, "end_x_m": 4.0, "start_y_m": 2.0, "end_y_m": 2.0, "top_z_m": 3.2}
+    shapes = {"r": area(0, 0, 4, 4)}
+
+    def head(room_type: str) -> dict[str, Any] | None:
+        return _beam_headroom(beam, floors, [{"id": "r", "floor_id": "f1", "room_type": room_type}], shapes, policy)
+
+    assert head("parking") is None
+    living, bedroom = head("living_room"), head("bedroom")
+    assert living is not None and bedroom is not None
+    assert (living["target_m"], bedroom["target_m"], living["underside_from_m"]) == (2.7, 2.5, 3.151)
+    assert _beam_headroom({**beam, "floor_number": 1}, floors, [], shapes, policy) is None

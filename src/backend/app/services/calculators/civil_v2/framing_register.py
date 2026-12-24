@@ -237,7 +237,7 @@ def floor_framing(geometry: Row, bundle: Row) -> list[Row]:
                 "end_m": (float(beam["end_x_m"]), float(beam["end_y_m"])),
                 "width_mm": 1000 * float(beam["width_m"]), "depth_mm": 1000 * float(beam["depth_m"]),
                 "top_m": float(beam["top_z_m"]), "clear_m": float(beam["clear_length_m"]),
-                "passed": beam_design[str(beam["id"])].get("passed") is True,
+                "passed": beam_design[str(beam["id"])].get("passed") is True, "headroom": beam.get("headroom"),
                 "concrete_m3": volume, "steel_kg": mass,
             })
         plate = None

@@ -391,8 +391,23 @@ def _draw_panels(
         notes.append(f"พื้นในขอบแผ่นที่ยังไม่มีแผงออกแบบ {floor['undesigned_m2']:.2f} ตร.ม. ยังไม่อยู่ใน BOQ")
     if floor["shared_concrete_m3"] > 0:
         notes.append(f"คอนกรีตพื้นที่ซ้อนกับคานและหัวเสา {floor['shared_concrete_m3']:.3f} ลบ.ม. ยังไม่หักจากปริมาณ")
+    notes.extend(_headroom_notes(floor["beams"]))
     draw_go_eng_panel_notes(c, x, top, w, section_title="หมายเหตุ (NOTES)", notes=notes, typo=typo,
                             font_size=typo.min_label, min_y=y + 2)
+
+
+def _headroom_notes(beams: list[Row]) -> list[str]:
+    checked = [b for b in beams if b.get("headroom")]
+    low = [b for b in checked if not b["headroom"]["target_met"]]
+    notes = []
+    if low:
+        listed = " ".join(f"{b['code']} {b['headroom']['clear_m']:.2f}/{b['headroom']['target_m']:.2f}" for b in low)
+        notes.append(f"ความสูงใต้คานต่ำกว่าเป้าร่าง (ได้/เป้า ม.) {listed} ขยายหน้าคานถึงขีดของแบบร่างแล้ว "
+                     "ห้ามลดความลึกโดยไม่คำนวณใหม่")
+    wide = [b["code"] for b in checked if b["headroom"].get("joint_note")]
+    if wide:
+        notes.append(f"คานกว้างกว่าเสา {' '.join(wide)} ให้วิศวกรตรวจเหล็กที่ผ่านข้างเสาและแรงเฉือนที่จุดต่อ")
+    return notes
 
 
 def _draw_columns(
