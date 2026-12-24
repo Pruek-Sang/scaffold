@@ -274,7 +274,7 @@ async def test_actual_normal_cad_and_pdf_keep_unframed_apertures_without_false_j
     assert "OPENING_ASSEMBLY_MISSING" not in pdf.metadata["gaps"]
     import pymupdf
     with pymupdf.open(stream=pdf.content, filetype="pdf") as pages:
-        assert len(pages) == 4 and not pages.is_repaired
+        assert len(pages) == 8 and not pages.is_repaired
         assert all("Opening assembly missing" not in page.get_text() for page in pages)
     assert asdict(source) == before
     assert sha256(SOURCE.read_bytes()).hexdigest() == SOURCE_SHA

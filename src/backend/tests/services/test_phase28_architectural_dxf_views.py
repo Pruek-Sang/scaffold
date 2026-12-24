@@ -1727,7 +1727,7 @@ async def test_elevation_pdf_projects_actual_host_spans_on_four_faces_and_two_le
     before = copy.deepcopy(source.dxf_composition)
     generated = await ElevationGenerator().generate(source)
     pdf = fitz.open(stream=generated.content, filetype="pdf")
-    assert len(pdf) == 4, "PDF ignored frozen facade source"
+    assert len(pdf) == 8, "PDF ignored frozen facade source"
     points_per_mm = 72 / 25.4
     # This fixture declares access on its local south edge. The front follows
     # the Brief bearing after rotation, while the four local faces keep their order.
@@ -1765,10 +1765,10 @@ async def test_elevation_pdf_never_repeats_openings_on_unrelated_faces_or_invent
     source.dxf_composition.roof = None
     generated = await ElevationGenerator().generate(source)
     pdf = fitz.open(stream=generated.content, filetype="pdf")
-    assert len(pdf) == 4
+    assert len(pdf) == 8
     points_per_mm = 72 / 25.4
     inventories = []
-    for page in pdf:
+    for page in pdf.pages(0, 4):
         rects = [item[1] for path in page.get_drawings() for item in path["items"] if item[0] == "re"]
         inventories.append(sum(abs(rect.width / points_per_mm - 1200 / 50) < .01
                                and abs(rect.height / points_per_mm - 1200 / 50) < .01 for rect in rects))
@@ -1886,12 +1886,12 @@ async def test_source_joinery_has_four_scaled_pdf_views(tmp_path):
     pdf = await ElevationGenerator().generate(source)
     (tmp_path / "joinery-elevations.pdf").write_bytes(pdf.content)
     with fitz.open(stream=pdf.content, filetype="pdf") as pages:
-        assert len(pages) == 4
+        assert len(pages) == 8
         assert "OPENING_ASSEMBLY_MISSING" not in pdf.metadata["gaps"]
         for page in pages:
             assert len(set(re.findall(r"SCALE 1:(\d+)", page.get_text()))) == 1
             assert page.get_drawings()
-        assert pdf.metadata["elevation_view_count"] == len(pages)
+        assert pdf.metadata["elevation_view_count"] == len(pdf.metadata["material_pages"]) == 4
 
 @pytest.mark.asyncio
 async def test_elevation_pdf_paints_roofs_and_walls_in_depth_order(pytestconfig):
@@ -2234,7 +2234,7 @@ async def test_elevation_missing_slab_is_an_explicit_cad_and_pdf_gap(thickness):
     assert "FLOOR_SLAB_SOURCE_MISSING:L2" in pdf.metadata["gaps"]
     assert pdf.metadata["source_status"] == "needs_engineer_input"
     with fitz.open(stream=pdf.content, filetype="pdf") as document:
-        assert all("Slab source missing" in page.get_text() for page in document)
+        assert all("Slab source missing" in page.get_text() for page in document.pages(0, 4))
 
 
 def test_elevations_retain_recessed_storey_on_each_source_facade():

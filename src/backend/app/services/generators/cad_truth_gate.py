@@ -7240,7 +7240,8 @@ def verify_elevation_pdf_against_cad(pdf_bytes: bytes, package_bytes: bytes) -> 
     with zipfile.ZipFile(io.BytesIO(package_bytes)) as archive:
         document = ezdxf.read(io.StringIO(archive.read("A-ARCH.dxf").decode("utf-8")))
     with pymupdf.open(stream=pdf_bytes, filetype="pdf") as pdf:
-        check("facade_page_inventory", len(pdf) == 4, {"actual": len(pdf), "expected": 4})
+        # The four line views come first. A material and opening view may follow for each of them.
+        check("facade_page_inventory", len(pdf) in {4, 8}, {"actual": len(pdf), "expected": [4, 8]})
         audit = " ".join(str(value) for value in (pdf.metadata or {}).values())
         check("same_design_run", f"run-{cad['design_run_id']}" in audit, cad["design_run_id"])
         for index, direction in enumerate(("SOUTH", "NORTH", "WEST", "EAST")):

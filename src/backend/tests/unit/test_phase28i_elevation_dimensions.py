@@ -61,8 +61,8 @@ async def test_actual_pdf_has_source_dimension_glyphs_on_every_face():
     output = await ElevationGenerator().generate(source)
     assert asdict(source) == before
     with pymupdf.open(stream=output.content, filetype="pdf") as document:
-        assert len(document) == 4
-        for page, width in zip(document, ("8500", "8500", "12660", "12660"), strict=True):
+        assert len(document) == 8
+        for page, width in zip(document.pages(0, 4), ("8500", "8500", "12660", "12660"), strict=True):
             tokens = {line.strip() for line in page.get_text().splitlines()}
             assert {width, "5800", "3000"} <= tokens, (page.number, tokens)
 

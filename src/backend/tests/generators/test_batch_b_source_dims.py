@@ -845,7 +845,7 @@ class TestBatchBPositive:
         composition.fixtures = []
         pdf = asyncio.run(ElevationGenerator().generate(source))
         with pymupdf.open(stream=pdf.content, filetype="pdf") as pages:
-            assert len(pages) == 4
+            assert len(pages) == 8  # Four line views, then the material view of each side.
             assert all(page.get_text().strip() and page.get_drawings() for page in pages)
         (tmp_path / "batch-b-elevation.pdf").write_bytes(pdf.content)
 
