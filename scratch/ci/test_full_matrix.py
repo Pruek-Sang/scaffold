@@ -185,6 +185,9 @@ def test_unregistered_tests_are_named_before_main():
     new, = check.file_problems({"tests/a.py", "tests/b.py"}, {"tests/a.py"}, [])
     assert new.startswith("tests/b.py runs in no CI list")
     assert len(check.file_problems({"tests/a.py"}, {"tests/a.py"}, ["tests/a.py", "tests/gone.py"])) == 2
+    suites = {"fast": ["src/backend/tests/a.py"], "full": ["src/backend/tests/b.py"]}
+    moved, = check.misplaced_cases(suites, {"fast": {"additions": ["tests/a.py::x", "tests/b.py::y"]}, "full": {}})
+    assert moved.startswith("fast: tests/b.py")
     a, b, c = [f"tests/a.py::test_case[{key}]" for key in "abc"]
     history = {"count": 1, "inventory": matrix.digest([matrix.case_name(a)]), "additions": [b]}
     assert check.case_problem("full", [a, b], history) is None

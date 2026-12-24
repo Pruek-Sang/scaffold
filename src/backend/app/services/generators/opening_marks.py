@@ -93,7 +93,7 @@ def print_opening_marks(entities: Sequence[Any]) -> None:
         for tree, (along, offset, turned) in [(tree, spot) for tree in (clear, readable) for spot in spots]:
             centre = entity.matrix44().transform((start + along, offset, 0.))
             # Read from the bottom or the right side of the sheet at any building bearing.
-            angle = (heading + (90 if turned else 0) + 89.99) % 180 - 89.99
+            angle = round((heading + (90 if turned else 0) + 89.99) % 180 - 89.99, 6)
             c, s = math.cos(math.radians(angle)), math.sin(math.radians(angle))
             half = LineString([(centre.x - c * width / 2, centre.y - s * width / 2),
                                (centre.x + c * width / 2, centre.y + s * width / 2)])

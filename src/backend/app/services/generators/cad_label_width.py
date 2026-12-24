@@ -32,6 +32,8 @@ def hold_label_widths(document: Drawing) -> None:
     """
     for layout in document.layouts:
         for text in layout.query("TEXT"):
+            if not isinstance(text, Text):
+                continue
             align, anchor, _ = text.get_placement()
             if (align not in _LEFT_OF_ANCHOR or not str(text.dxf.text).strip()
                     or not any(tag.endswith("_CALLOUT") for tag in _tags(text))):
@@ -43,5 +45,5 @@ def hold_label_widths(document: Drawing) -> None:
             text.set_placement(start, start + along * width, TextEntityAlignment.FIT)
         for label in layout.query("MTEXT"):
             # The lines are already broken to fit the room.
-            if any(tag.startswith("room_label_field=") for tag in _tags(label)):
+            if isinstance(label, MText) and any(tag.startswith("room_label_field=") for tag in _tags(label)):
                 label.dxf.width = 0.0
