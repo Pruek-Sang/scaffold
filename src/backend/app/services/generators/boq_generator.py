@@ -287,6 +287,7 @@ def _route_sheet(wb, register):
 
 
 def _wall_review_sheet(wb: Any, source: GeneratorInput, register: dict[str, Any]) -> None:
+    from app.services.generators.pipe_coordination_sheet import coordination_sheets
     from app.services.generators.pipe_quantities import wall_crossings
     from app.services.generators.sanitary_route_model import build_sanitary_route_model
 
@@ -329,6 +330,7 @@ def _wall_review_sheet(wb: Any, source: GeneratorInput, register: dict[str, Any]
         sheet.row_dimensions[i].height = max(30, 34 * len(hit["walls"]))
     sheet.freeze_panes = "C5"
     sheet.auto_filter.ref = f"A4:H{len(hits) + 4}"
+    coordination_sheets(wb, source, register, model, axes, hits)
 
 
 def _validated_boq_rows(
