@@ -1,0 +1,168 @@
+"""Section and bars of every column segment for its own axial load. ACI 318-19 Chapters 6, 10 and 22.
+
+The frame carries vertical load only here. Lateral load and sway need the whole-building analysis,
+so every result stays preliminary for the engineer.
+"""
+from __future__ import annotations
+
+import math
+from functools import lru_cache
+from typing import Any
+
+from .load_combinations import evaluate_member_combinations
+
+Row = dict[str, Any]
+SECTIONS_MM = (200, 250, 300, 350, 400)
+BARS = ((4, 12), (4, 16), (4, 20), (4, 25))  # Corner bars only, so one closed tie holds every bar.
+STEEL_RATIO = (0.01, 0.04)
+MAX_SECOND_ORDER = 1.4  # 6.2.5.3 limit on the total moment over the first-order moment.
+STATUS = "PRELIMINARY_ENGINEER_VERIFY"
+
+
+def _area(dia: float) -> float:
+    return math.pi * dia ** 2 / 4
+
+
+@lru_cache(maxsize=4096)
+def _interaction(side: int, count: int, dia: int, fc: float, fy: float, cover: float, tie: int) -> tuple[tuple[float, float], ...]:
+    """Design strength points (phi Pn kN, phi Mn kNm) of a square section, from strain compatibility."""
+    edge = cover + tie + dia / 2
+    layers = [(edge, count // 2), (side - edge, count // 2)]
+    steel = count * _area(dia)
+    beta = min(0.85, max(0.65, 0.85 - 0.05 * (fc - 28) / 7))
+    top = 0.65 * 0.80 * (0.85 * fc * (side ** 2 - steel) + fy * steel) / 1000
+    points = [(top, 0.0)]
+    for step in range(400, 9, -5):
+        c = side * step / 200
+        a = min(side, beta * c)
+        force = 0.85 * fc * a * side
+        moment = force * (side - a) / 2
+        tension = 0.0
+        for depth, bars in layers:
+            strain = 0.003 * (c - depth) / c
+            stress = max(-fy, min(fy, strain * 200_000))
+            if depth < a:
+                stress -= 0.85 * fc
+            force += stress * bars * _area(dia)
+            moment += stress * bars * _area(dia) * (side / 2 - depth)
+            tension = max(tension, -strain)
+        yield_strain = fy / 200_000
+        phi = 0.65 + 0.25 * min(1.0, max(0.0, (tension - yield_strain) / 0.003))
+        points.append((min(top, phi * force / 1000), phi * moment / 1e6))
+    points.append((-0.90 * steel * fy / 1000, 0.0))
+    return tuple(points)
+
+
+def _moment_strength(points: tuple[tuple[float, float], ...], axial: float) -> float:
+    """Largest design moment at one axial load, zero outside the axial range."""
+    best = 0.0
+    for (p1, m1), (p2, m2) in zip(points, points[1:], strict=False):
+        lo, hi = min(p1, p2), max(p1, p2)
+        if lo <= axial <= hi:
+            best = max(best, m1 if hi - lo < 1e-9 else m1 + (m2 - m1) * (axial - p1) / (p2 - p1))
+    return best
+
+
+def _check(side: int, count: int, dia: int, cases: list[Row], clear_mm: float, material: Row, cover: float, tie: int) -> Row:
+    fc, fy = float(material["fc_mpa"]), float(material["fy_main_mpa"])
+    points = _interaction(side, count, dia, fc, fy, cover, tie)
+    gross, steel = side ** 2, count * _area(dia)
+    nominal = (0.85 * fc * (gross - steel) + fy * steel) / 1000
+    inertia, elastic = side ** 4 / 12, 4700 * math.sqrt(fc)
+    slender = clear_mm / (0.3 * side)
+    worst: Row = {}
+    for case in cases:
+        axial = case["p_kn"]
+        first = max(axial, 0.0) * (15 + 0.03 * side) / 1000
+        sustained = min(1.0, max(0.0, case["sustained_kn"] / axial)) if axial > 0 else 0.0
+        share = 0.0 if axial <= 0 else (0.80 + 25 * steel / gross) * (1 - (15 + 0.03 * side) / side - 0.5 * axial / nominal)
+        stiffness = max(0.40, min(0.875, max(0.35, share))) * elastic * inertia / (1 + sustained)
+        critical = math.pi ** 2 * stiffness / clear_mm ** 2 / 1000
+        room = 1 - axial / (0.75 * critical)
+        magnifier = 1.0 if slender <= 22 or axial <= 0 else 1 / room if room > 0 else math.inf
+        demand = first * max(1.0, magnifier)
+        strength = _moment_strength(points, axial)
+        axial_use = axial / points[0][0] if axial > 0 else axial / points[-1][0]
+        moment_use = demand / strength if strength > 0 else 0.0 if demand == 0 and axial_use <= 1 else math.inf
+        use = max(axial_use, moment_use)
+        if not worst or use > worst["utilization"]:
+            worst = {"combo_id": case["combo_id"], "pu_kn": round(axial, 3), "mu_knm": round(demand, 3) if math.isfinite(demand) else None,
+                     "magnifier": round(magnifier, 3) if math.isfinite(magnifier) else None,
+                     "phi_pn_max_kn": round(points[0][0], 3), "phi_mn_knm": round(strength, 3), "utilization": use,
+                     "slenderness": round(slender, 2),
+                     "passed": use <= 1 and magnifier <= MAX_SECOND_ORDER}
+    worst["utilization"] = round(worst["utilization"], 4) if math.isfinite(worst["utilization"]) else None
+    return worst
+
+
+def segment_actions(framing: Row) -> dict[str, Row]:
+    """Unfactored load at the foot of each column segment, from the frozen beam reactions above it."""
+    ground = min(int(c["floor_number"]) for c in framing["columns"])
+    stacks = {str(r["stack_id"]): r["components"] for r in framing["column_reactions"]}
+    result = {}
+    for column in framing["columns"]:
+        number, stack = int(column["floor_number"]), str(column["stack_id"])
+        above = [b for b in framing["beams"] if int(b["floor_number"]) > number and stack in b["support_stack_ids"]]
+        roof = stacks[stack]
+        dead = sum(b["end_reactions_kn"][b["support_stack_ids"].index(stack)]["dead"] for b in above)
+        live = sum(b["end_reactions_kn"][b["support_stack_ids"].index(stack)]["live"] for b in above)
+        dead += sum(c["self_weight_kn"] for c in framing["columns"]
+                    if c["stack_id"] == stack and int(c["floor_number"]) >= number) + roof["dead_roof_equip_kn"]
+        depths = [float(b["depth_m"]) for b in above if int(b["floor_number"]) == number + 1]
+        result[str(column["id"])] = {
+            "dead_kn": dead, "live_kn": live, "roof_live_kn": roof["roof_live_kn"],
+            "wind_down_kn": roof["wind_down_kn"], "wind_uplift_kn": roof["wind_uplift_kn"],
+            "clear_m": float(column["height_m"]) - (min(depths) if depths else 0.0), "ground": number == ground,
+        }
+    return result
+
+
+def design_columns(framing: Row, combinations: Row, profile: Row) -> list[Row]:
+    """The smallest section, then the least steel, that carries each segment. Upper segments never grow."""
+    material = profile["materials"]
+    cover, tie = float(profile["covers_mm"]["beam_column"]), 9
+    actions = segment_actions(framing)
+    rows = []
+    stacks: dict[str, list[Row]] = {}
+    for column in framing["columns"]:
+        stacks.setdefault(str(column["stack_id"]), []).append(column)
+    for stack, columns in stacks.items():
+        minimum = 0
+        for column in sorted(columns, key=lambda c: -int(c["floor_number"])):
+            action, number = actions[str(column["id"])], int(column["floor_number"])
+            found = evaluate_member_combinations(
+                combinations_bundle=combinations, dead_kn=action["dead_kn"], live_kn=action["live_kn"],
+                roof_live_kn=action["roof_live_kn"], wind_down_kn=action["wind_down_kn"], wind_uplift_kn=action["wind_uplift_kn"])
+            factors = {c["id"]: c["factors"] for c in combinations["combinations"]}
+            cases = [{"combo_id": c["combo_id"], "p_kn": c["p_kn"], "sustained_kn": factors[c["combo_id"]]["D"] * action["dead_kn"]}
+                     for c in found["uls_cases"]]
+            start = max(minimum, round(1000 * float(column["section_width_m"])))
+            choice: Row = {}
+            # A curb stub carries only itself. It keeps the section of the policy.
+            stub = bool((column.get("properties") or {}).get("terrace_curb_stub"))
+            sides = [s for s in SECTIONS_MM if s >= start] or [start]
+            for side in sides[:1] if stub else sides:
+                for count, dia in BARS:
+                    ratio = count * _area(dia) / side ** 2
+                    if not STEEL_RATIO[0] <= ratio <= STEEL_RATIO[1]:
+                        continue
+                    checked = _check(side, count, dia, cases, 1000 * action["clear_m"], material, cover, tie)
+                    trial = {"side_mm": side, "bar_count": count, "bar_diameter_mm": dia, "steel_ratio": round(ratio, 5), **checked}
+                    if checked["passed"] or not choice or side > choice["side_mm"]:
+                        choice = trial  # Without a passing section the largest one stays, marked as failed.
+                    if checked["passed"]:
+                        break
+                if choice.get("passed"):
+                    break
+            minimum = choice["side_mm"]
+            dia = choice["bar_diameter_mm"]
+            rows.append({
+                "column_id": str(column["id"]), "column_label": str(column["column_label"]), "stack_id": stack,
+                "floor_number": number, "width_mm": choice.pop("side_mm"), **choice,
+                "tie_diameter_mm": tie, "tie_spacing_mm": min(150, 25 * math.floor(min(16 * dia, 48 * tie, minimum) / 25)),
+                "clear_height_m": round(action["clear_m"], 3),
+                "service_dead_kn": round(action["dead_kn"], 3), "service_live_kn": round(action["live_kn"], 3),
+                "standard_ref": "ACI 318-19 6.6.4, 10.6, 22.4", "status": STATUS,
+                "not_checked": ["lateral load and sway", "joint shear", "seismic ties"],
+            })
+    return sorted(rows, key=lambda r: (r["floor_number"], r["column_label"]))

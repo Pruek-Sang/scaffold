@@ -58,6 +58,35 @@ def bay_requirement(
     }, profile)
 
 
+def panel_areas(framing: Row, geometry: Row) -> dict[str, tuple[float, float]]:
+    """Net plan area of every suspended panel, and the part already counted in a floor beam or a column."""
+    from .framing_load_path import _room_polygon
+
+    boundaries = geometry.get("boundaries") or []
+    ground = min(int(f["floor_number"]) for f in geometry["floors"])
+    shafts = (geometry.get("ancillary_geometry") or {}).get("stair_shafts") or []
+    result = {}
+    for panel in framing["slab_panels"]:
+        number = int(panel["floor_number"])
+        shape = _room_polygon(str(panel["room_id"]), boundaries)
+        if panel["action_type"] == "slab_on_ground" or shape is None:
+            continue
+        holes = [box(float(s["x_m"]), float(s["y_m"]), float(s["x_m"]) + float(s["width_m"]),
+                     float(s["y_m"]) + float(s["length_m"])) for s in shafts
+                 if int(s.get("bottom_floor_number", ground)) < number <= int(s.get("top_floor_number", number))]
+        solids = []
+        if number > ground:
+            # The top of a grade beam lies under the ground slab. Only floor beams and columns share its depth.
+            solids += [LineString([(b["start_x_m"], b["start_y_m"]), (b["end_x_m"], b["end_y_m"])]).buffer(
+                float(b["width_m"]) / 2, cap_style="flat") for b in framing["beams"] if int(b["floor_number"]) == number]
+            solids += [box(c["x_m"] - c["section_width_m"] / 2, c["y_m"] - c["section_depth_m"] / 2,
+                           c["x_m"] + c["section_width_m"] / 2, c["y_m"] + c["section_depth_m"] / 2)
+                       for c in framing["columns"] if int(c["floor_number"]) == number - 1]
+        net = shape.difference(unary_union(holes)) if holes else shape
+        result[str(panel["panel_id"])] = (net.area, net.intersection(unary_union(solids)).area if solids else 0.0)
+    return result
+
+
 def design_slabs_for_bays(slabs: list[Row], framing: Row, geometry: Row, profile: Row) -> list[Row]:
     """Return new rows whose steel covers the worst beam bay of each suspended panel."""
     from .framing_load_path import _room_polygon

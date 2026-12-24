@@ -12,7 +12,7 @@ from typing import Any
 
 from shapely.geometry import LineString, box
 
-from app.services.calculators.foundation_source import PEDESTAL_MIN_SIZE_M, foundation_top_level_m
+from app.services.calculators.foundation_source import foundation_top_level_m, pedestal_size_m
 from app.services.generators.base import DXFFloorInput
 
 Point = tuple[float, float]
@@ -171,8 +171,9 @@ def section_foundations(
             min_x, min_y, max_x, max_y = shape.bounds
             if not (min_x <= cx <= max_x and min_y <= cy <= max_y):
                 continue
-            wide = max(_mm(column, "section_width_m", positive=True), PEDESTAL_MIN_SIZE_M * 1000)
-            deep = max(_mm(column, "section_depth_m", positive=True), PEDESTAL_MIN_SIZE_M * 1000)
+            wide, deep = (1000 * side for side in pedestal_size_m(
+                row, column, _mm(column, "section_width_m", positive=True) / 1000,
+                _mm(column, "section_depth_m", positive=True) / 1000))
             stub = box(cx - wide / 2, cy - deep / 2, cx + wide / 2, cy + deep / 2)
             under_slab = ground.level_z_mm - slab_mm
             if under_slab - top > 10.0:

@@ -19,10 +19,18 @@ from collections import defaultdict
 from copy import deepcopy
 from typing import Any
 
+from app.services.calculators.civil_v2.column_design import design_columns
 from app.services.calculators.civil_v2.combined_footing import design_combined_footing_aci318
 from app.services.calculators.civil_v2.footing_aci318 import (
     design_isolated_footing_aci318,
     detect_overlapping_isolated_pads,
+)
+from app.services.calculators.civil_v2.foundation_levels import (
+    LEVEL_STATUS,
+    default_top_m,
+    design_pedestal,
+    pedestal_side_m,
+    required_top_m,
 )
 from app.services.calculators.civil_v2.framing_load_path import (
     MEMBER_ROOF_METHOD,
@@ -38,9 +46,10 @@ from app.services.calculators.civil_v2.profile_v2 import (
     resolve_civil_v2_profile,
     resolve_equipment_loads,
 )
+from app.services.calculators.civil_v2.rc_detailing import BASIS as DETAILING_BASIS, detailing_schedule
 from app.services.calculators.civil_v2.rc_slab_and_beam import design_rc_slab_panel
 from app.services.calculators.civil_v2.rebar_takeoff import build_canonical_rebar_and_concrete_takeoff
-from app.services.calculators.civil_v2.slab_bays import design_slabs_for_bays
+from app.services.calculators.civil_v2.slab_bays import design_slabs_for_bays, panel_areas
 
 
 def _roof_gravity_basis(spec: dict[str, Any], geometry: dict[str, Any]) -> dict[str, Any] | None:
@@ -70,7 +79,10 @@ def _combine_foundations(
     overlaps: list[dict[str, Any]],
     *,
     force: bool,
-    column_section_m: float,
+    column_sections_m: dict[str, float],
+    tops_m: dict[str, float],
+    underside_m: float,
+    pedestals_m: dict[str, float],
     profile: dict[str, Any],
     column_evals: dict[str, dict[str, Any]],
 ) -> list[dict[str, Any]]:
@@ -107,6 +119,7 @@ def _combine_foundations(
                          key=lambda pair: pair[0]["p_kn"] + pair[1]["p_kn"])
         if min(sls1["p_kn"], sls2["p_kn"], uls1["p_kn"], uls2["p_kn"]) <= 0.0:
             continue
+        sides = [column_sections_m[pad["column_label"]] for pad in (p1, p2)]
         cf = design_combined_footing_aci318(
             footing_code=f"CF{len(merged) + 1}",
             col1_label=p1["column_label"],
@@ -116,10 +129,12 @@ def _combine_foundations(
             col2_service_p_kn=sls2["p_kn"],
             col1_factored_pu_kn=uls1["p_kn"],
             col2_factored_pu_kn=uls2["p_kn"],
-            col1_c_m=column_section_m,
-            col2_c_m=column_section_m,
+            col1_c_m=sides[0],
+            col2_c_m=sides[1],
             col1_position=p1["column_position"],
             col2_position=p2["column_position"],
+            cover_height_m=underside_m - min(tops_m[pad["column_label"]] for pad in (p1, p2)),
+            pedestal_m=max(pedestals_m[pad["column_label"]] for pad in (p1, p2)),
             profile=profile,
         )
         short_m, long_m = float(cf["width_m"]), float(cf["length_m"])
@@ -206,8 +221,8 @@ def run_civil_v2_pipeline(
         roof_total_dead_kn = roof_gravity["covering_dead_kn"] + roof_gravity["permanent_equipment_dead_kn"]
         roof_total_live_kn = roof_gravity["ordinary_live_kn"]
 
-    updated_geometry = deepcopy(architecture_geometry)
-    anc = updated_geometry.setdefault("ancillary_geometry", {})
+    updated_geometry: dict[str, Any] = {}
+    anc: dict[str, Any] = {}
 
     def prepare_roof(columns: list[dict[str, Any]]) -> dict[str, Any] | None:
         from app.services.calculators import hip_roof_frame
@@ -231,17 +246,31 @@ def run_civil_v2_pipeline(
         except RoofTransferError as exc:
             return {"gap": str(exc)}
 
-    framing = build_multi_storey_framing_and_load_path(
-        architecture_geometry=architecture_geometry,
-        profile=profile,
-        equipment_loads=equipment,
-        roof_total_dead_kn=roof_total_dead_kn,
-        roof_total_live_kn=roof_total_live_kn,
-        roof_wind_down_kn=roof_wind_down_kn,
-        roof_wind_uplift_kn=roof_wind_uplift_kn,
-        prepare_roof=prepare_roof if prepare_draft_frame else None,
-        roof_supports=roof_supports,
-    )
+    # A larger column shortens its beams and adds weight, so frame and columns settle together.
+    # A segment never shrinks between passes, which bounds the loop.
+    sections: dict[tuple[str, int], float] = {}
+    for _ in range(8):
+        updated_geometry = deepcopy(architecture_geometry)
+        anc = updated_geometry.setdefault("ancillary_geometry", {})
+        framing = build_multi_storey_framing_and_load_path(
+            architecture_geometry=architecture_geometry,
+            profile=profile,
+            equipment_loads=equipment,
+            roof_total_dead_kn=roof_total_dead_kn,
+            roof_total_live_kn=roof_total_live_kn,
+            roof_wind_down_kn=roof_wind_down_kn,
+            roof_wind_uplift_kn=roof_wind_uplift_kn,
+            prepare_roof=prepare_roof if prepare_draft_frame else None,
+            roof_supports=roof_supports,
+            column_sections_m=sections,
+        )
+        column_designs = design_columns(framing, combos, profile)
+        chosen = {(row["stack_id"], row["floor_number"]): row["width_mm"] / 1000 for row in column_designs}
+        if all(abs(chosen[c["stack_id"], c["floor_number"]] - c["section_width_m"]) < 1e-9 for c in framing["columns"]):
+            break
+        sections = chosen
+    else:
+        raise RuntimeError("Civil V2 column sections did not settle")
     roof_distribution = framing["roof_distribution"]
     member_roof = roof_distribution["method"] == MEMBER_ROOF_METHOD
 
@@ -254,14 +283,20 @@ def run_civil_v2_pipeline(
     soil_qa = float(profile["soil"]["allowable_bearing_kpa"])
     soft_clay_limit = float(profile["soil"]["soft_clay_pile_threshold_kpa"])
     fnd_mode = str(profile["framing_policy"]["foundation_mode"])
-    col_b = float(profile["framing_policy"]["default_column_section_m"])
+    ground = min(updated_geometry["floors"], key=lambda floor: int(floor["floor_number"]))
+    ground_number = int(ground["floor_number"])
+    base_columns = {str(c["column_label"]): c for c in framing["columns"] if c["floor_number"] == ground_number}
+    base_designs = {str(row["column_label"]): row for row in column_designs if row["floor_number"] == ground_number}
+    column_sides = {label: float(column["section_width_m"]) for label, column in base_columns.items()}
+    grade_beams = [b for b in framing["beams"] if b["floor_number"] == ground_number]
+    slab_m = ground.get("slab_thickness_m")
+    underside_m = float(ground.get("level_z_m", 0.0)) - float(
+        slab_m if slab_m is not None else profile["framing_policy"]["default_slab_thickness_m"])
 
     use_pile_cap = fnd_mode == "pile_cap" or (fnd_mode == "auto" and soil_qa < soft_clay_limit)
 
-    foundations: list[dict[str, Any]] = []
-    column_evals: dict[str, dict[str, Any]] = {}
-    for idx, rx in enumerate(framing["column_reactions"], start=1):
-        ev = evaluate_member_combinations(
+    column_evals = {
+        rx["column_label"]: evaluate_member_combinations(
             combinations_bundle=combos,
             dead_kn=rx["dead_kn"],
             live_kn=rx["live_kn"],
@@ -269,59 +304,63 @@ def run_civil_v2_pipeline(
             wind_down_kn=rx["wind_down_kn"],
             wind_uplift_kn=rx["wind_uplift_kn"],
         )
-        column_evals[rx["column_label"]] = ev
-        gov_sls = ev["governing_sls"]
-        gov_uls = ev["governing_uls"]
+        for rx in framing["column_reactions"]
+    }
 
-        if use_pile_cap:
-            cap = design_pile_cap_aci318(
-                cap_code=f"PC{idx}",
-                column_label=rx["column_label"],
-                grid_ref=rx["grid_ref"],
-                x_m=rx["x_m"],
-                y_m=rx["y_m"],
-                col_c1_m=col_b,
-                col_c2_m=col_b,
-                service_p_kn=gov_sls["p_kn"],
-                service_mx_knm=gov_sls["mx_knm"],
-                service_my_knm=gov_sls["my_knm"],
-                factored_pu_kn=gov_uls["p_kn"],
-                factored_mux_knm=gov_uls["mx_knm"],
-                factored_muy_knm=gov_uls["my_knm"],
-                profile=profile,
-            )
-            foundations.append(cap)
-        else:
-            pad = design_isolated_footing_aci318(
-                footing_code=f"F{idx}",
-                column_label=rx["column_label"],
-                grid_ref=rx["grid_ref"],
-                x_m=rx["x_m"],
-                y_m=rx["y_m"],
-                col_c1_m=col_b,
-                col_c2_m=col_b,
-                column_position=rx["position_role"],
-                service_p_kn=gov_sls["p_kn"],
-                service_mx_knm=gov_sls["mx_knm"],
-                service_my_knm=gov_sls["my_knm"],
-                factored_pu_kn=gov_uls["p_kn"],
-                factored_mux_knm=gov_uls["mx_knm"],
-                factored_muy_knm=gov_uls["my_knm"],
-                governing_sls_id=gov_sls["combo_id"],
-                governing_uls_id=gov_uls["combo_id"],
-                profile=profile,
-            )
-            foundations.append(pad)
+    pedestal_sides = {label: pedestal_side_m(
+        side, base_designs[label], column_evals[label]["governing_uls"]["p_kn"], profile["materials"],
+    ) for label, side in column_sides.items()}
 
-    # Auto-trigger Combined Footing if isolated pads overlap or mode == "combined"
-    overlap_findings: list[dict[str, Any]] = []
-    if not use_pile_cap:
-        overlap_findings = detect_overlapping_isolated_pads(foundations)
-        if fnd_mode == "combined" or (fnd_mode == "auto" and overlap_findings):
-            foundations = _combine_foundations(
-                foundations, overlap_findings, force=fnd_mode == "combined",
-                column_section_m=col_b, profile=profile, column_evals=column_evals,
+    def size_foundations(tops_m: dict[str, float]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        """Size every support for its own level, then combine the pads that overlap."""
+        pads: list[dict[str, Any]] = []
+        for idx, rx in enumerate(framing["column_reactions"], start=1):
+            label = rx["column_label"]
+            gov_sls, gov_uls = (column_evals[label][key] for key in ("governing_sls", "governing_uls"))
+            shared = {
+                "column_label": label, "grid_ref": rx["grid_ref"], "x_m": rx["x_m"], "y_m": rx["y_m"],
+                "col_c1_m": column_sides[label], "col_c2_m": column_sides[label],
+                "service_p_kn": gov_sls["p_kn"], "service_mx_knm": gov_sls["mx_knm"], "service_my_knm": gov_sls["my_knm"],
+                "factored_pu_kn": gov_uls["p_kn"], "factored_mux_knm": gov_uls["mx_knm"],
+                "factored_muy_knm": gov_uls["my_knm"], "profile": profile,
+                "cover_height_m": underside_m - tops_m[label], "pedestal_m": pedestal_sides[label],
+            }
+            pads.append(design_pile_cap_aci318(cap_code=f"PC{idx}", **shared) if use_pile_cap else
+                        design_isolated_footing_aci318(
+                            footing_code=f"F{idx}", column_position=rx["position_role"],
+                            governing_sls_id=gov_sls["combo_id"], governing_uls_id=gov_uls["combo_id"], **shared))
+        # Auto-trigger Combined Footing if isolated pads overlap or mode == "combined"
+        found = [] if use_pile_cap else detect_overlapping_isolated_pads(pads)
+        if not use_pile_cap and (fnd_mode == "combined" or (fnd_mode == "auto" and found)):
+            pads = _combine_foundations(
+                pads, found, force=fnd_mode == "combined", column_sections_m=column_sides, tops_m=tops_m,
+                underside_m=underside_m, pedestals_m=pedestal_sides, profile=profile, column_evals=column_evals,
             )
+        return pads, found
+
+    # A deeper pad carries more fill and may widen under another beam. Levels only go down, so this settles.
+    tops = {label: default_top_m(underside_m) for label in column_sides}
+    for _ in range(12):
+        foundations, overlap_findings = size_foundations(tops)
+        moved = False
+        for pad in foundations:
+            labels = pad.get("member_column_labels") or [pad["column_label"]]
+            need, beam = required_top_m(pad, grade_beams, underside_m)
+            top = min(need, *(tops[label] for label in labels))
+            moved = moved or any(top < tops[label] - 1e-9 for label in labels)
+            tops.update(dict.fromkeys(labels, top))
+            pad.update(top_z_m=top, top_level_status=LEVEL_STATUS,
+                       top_level_basis=f"below grade beam {beam['beam_code']}" if beam else "default founding depth")
+        if not moved:
+            break
+    else:
+        raise RuntimeError("Civil V2 founding levels did not settle")
+    for pad in foundations:
+        labels = pad.get("member_column_labels") or [pad["column_label"]]
+        pad["pedestals"] = [design_pedestal(
+            label=label, column=base_columns[label], design=base_designs[label], pad=pad, underside_m=underside_m,
+            side=pedestal_sides[label], factored_pu_kn=column_evals[label]["governing_uls"]["p_kn"],
+            factored_min_kn=column_evals[label]["governing_uls_uplift"]["p_kn"], material=profile["materials"], covers=profile["covers_mm"]) for label in labels]
 
     # ── Canonical Rebar & Net Concrete Takeoff ────────────────────────────
     if "reinforcement_details" in civil_spec:
@@ -336,6 +375,8 @@ def run_civil_v2_pipeline(
         beam_designs=beam_designs,
         foundations=foundations,
         profile=profile,
+        column_designs=column_designs,
+        panel_areas=panel_areas(framing, updated_geometry),
     )
 
     # ── Build updated copy of unlocked architecture_geometry for CAD/3D ──
@@ -382,6 +423,9 @@ def run_civil_v2_pipeline(
         },
         "slab_designs": slab_designs,
         "beam_designs": beam_designs,
+        "column_designs": column_designs,
+        "detailing": {"basis": DETAILING_BASIS, "bars": detailing_schedule(
+            profile["materials"], {int(r["size_mm"]) for r in takeoff["rebar_rows"] if r["grade"] == profile["materials"]["main_rebar_grade"]})},
         "foundations": foundations,
         "foundation_overlap_findings": overlap_findings,
         "foundation_layout_conflicts": detect_overlapping_isolated_pads(foundations) if not use_pile_cap else [],

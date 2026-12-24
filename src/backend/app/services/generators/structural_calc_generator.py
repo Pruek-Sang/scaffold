@@ -944,6 +944,7 @@ class StructuralCalcGenerator(BaseGenerator):
                 )
             )
 
+        self._append_civil_v2_support_checks(story, styles, civil_v2)
         self._append_civil_v2_floor_checks(story, styles, civil_v2)
         if sections:
             self._append_civil_v2_member_schedule(story, styles, sections)
@@ -1108,6 +1109,58 @@ class StructuralCalcGenerator(BaseGenerator):
             story.append(Paragraph("Column grid for reference only. " + ", ".join(bays), styles["small"]))
         for reason in purlin["missing_evidence"]:
             story.append(Paragraph(escape(str(reason)), styles["small"]))
+
+    def _append_civil_v2_support_checks(
+        self, story: list[Any], styles: dict[str, ParagraphStyle], civil_v2: dict[str, Any],
+    ) -> None:
+        """Show how the column sections, founding levels, pedestals and bar lengths were found."""
+        designs = civil_v2.get("column_designs") or []
+        if designs:
+            rows: list[list[Any]] = [[
+                "Column", "Size (mm)", "Bars", "Ties", "Pu (kN)", "Mu (kNm)", "Slender. klu/r", "Moment factor", "Use", "Result"]]
+            for row in designs:
+                rows.append([
+                    row["column_label"], f"{row['width_mm']} x {row['width_mm']}", f"{row['bar_count']}-DB{row['bar_diameter_mm']}",
+                    f"RB{row['tie_diameter_mm']}@{row['tie_spacing_mm']}", f"{row['pu_kn']:.2f}", f"{row['mu_knm']:.2f}",
+                    f"{row['slenderness']:.1f}", f"{row['magnifier']:.3f}", f"{row['utilization']:.3f}",
+                    "OK" if row["passed"] else "REVIEW",
+                ])
+            story.append(Paragraph("Column checks, axial load with minimum eccentricity", styles["h2"]))
+            story.append(Paragraph(
+                "Strain compatibility and the nonsway moment magnifier of ACI 318-19 6.6.4 and 22.4 with k = 1. "
+                "The section grows only where the load needs it. Sway, frame moments and seismic detailing still need an engineer.",
+                styles["small"],
+            ))
+            self._append_table(story, rows, [width * mm for width in (19, 20, 17, 19, 18, 18, 18, 18, 14, 17)])
+        posts = [(pad, post) for pad in civil_v2.get("foundations") or [] for post in pad.get("pedestals") or ()]
+        if posts:
+            rows = [["Pad", "Column", "Pad top (m)", "Level basis", "Fill + pedestal (kN)", "Pedestal (mm)", "Starter", "In pad / need (mm)", "Result"]]
+            for pad, post in posts:
+                weight = (pad.get("bearing") or {}).get("surcharge_kn")
+                rows.append([
+                    pad["footing_code"], post["column_label"], f"{pad['top_z_m']:+.3f}", pad["top_level_basis"],
+                    f"{weight:.2f}" if weight is not None else "-", f"{1000 * post['side_m']:g} x {1000 * post['height_m']:g}",
+                    f"{post['bar_count']}-DB{post['bar_diameter_mm']}", f"{post['embedment_mm']:g} / {post['compression_development_mm']:g}",
+                    "OK" if post["passed"] else "REVIEW",
+                ])
+            story.append(Paragraph("Founding level and pedestals", styles["h2"]))
+            story.append(Paragraph(
+                "The pad top lies 50 mm or more below every grade beam that crosses the pad. The allowable pressure is gross, "
+                "so the fill (18 kN/m3) and the pedestal over the pad count. Level, fill weight and soil capacity are assumed "
+                "until a soil report and an engineer confirm them.",
+                styles["small"],
+            ))
+            self._append_table(story, rows, [width * mm for width in (12, 16, 18, 36, 21, 22, 17, 24, 16)])
+        detailing = civil_v2.get("detailing") or {}
+        if detailing.get("bars"):
+            rows = [["Bar", "Development", "Top bar", "Lap class B", "Top bar lap", "Compression", "Hook", "Hook leg", "Bend inside"]]
+            rows.extend([
+                f"DB{bar['diameter_mm']}", *(f"{bar[key]:g}" for key in (
+                    "tension_mm", "tension_top_mm", "lap_mm", "lap_top_mm", "compression_mm", "hook_mm", "hook_leg_mm", "bend_inside_mm")),
+            ] for bar in detailing["bars"])
+            story.append(Paragraph("Bar lengths used in the schedule (mm)", styles["h2"]))
+            story.append(Paragraph(escape(str(detailing["basis"])), styles["small"]))
+            self._append_table(story, rows, [width * mm for width in (15, 22, 18, 21, 21, 22, 17, 20, 22)])
 
     def _append_civil_v2_floor_checks(
         self, story: list[Any], styles: dict[str, ParagraphStyle], civil_v2: dict[str, Any],

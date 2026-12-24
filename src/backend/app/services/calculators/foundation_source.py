@@ -12,7 +12,7 @@ STORAGE_STEP_M = 0.001
 GRADE_BEAM_PAD_STEP_M = 0.05
 # Coordination assumption only. The founding depth needs a soil report and an engineer.
 FOOTING_TOP_BELOW_SLAB_M = 0.50
-# Smallest pedestal drawn between a footing and its column. Not a designed section.
+# Smallest pedestal between a footing and its column. A new Run records its own designed size on the footing.
 PEDESTAL_MIN_SIZE_M = 0.25
 
 
@@ -25,8 +25,18 @@ def foundation_top_level_m(
         level = float(source)
         if not math.isfinite(level):
             raise ValueError(f"FOUNDATION_SOURCE: {row.get('footing_code') or row.get('id')}.top_z_m")
-        return level, False
+        # A level set by the Run from its own grade beams is as unconfirmed as the default one.
+        return level, row.get("top_level_status") == "ASSUMED"
     return ground_elevation_m - slab_thickness_m - FOOTING_TOP_BELOW_SLAB_M, True
+
+
+def pedestal_size_m(row: dict[str, Any], column: dict[str, Any], width_m: float, depth_m: float) -> tuple[float, float]:
+    """Plan size of the pedestal under one column, from the design where the Run has one."""
+    label = str(column.get("column_label") or column.get("label") or "")
+    for post in row.get("pedestals") or ():
+        if post["column_label"] == label:
+            return float(post["side_m"]), float(post["side_m"])
+    return max(width_m, PEDESTAL_MIN_SIZE_M), max(depth_m, PEDESTAL_MIN_SIZE_M)
 
 
 def _require(condition: bool, detail: str) -> None:

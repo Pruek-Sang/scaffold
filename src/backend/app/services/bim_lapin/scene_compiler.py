@@ -25,7 +25,7 @@ from typing import Any
 
 from app.services.bim_lapin.pipe_axis_review import screen_pipe_axes
 from app.services.bim_lapin.sanitary_coordination import sanitary_coordination
-from app.services.calculators.foundation_source import foundation_top_level_m
+from app.services.calculators.foundation_source import foundation_top_level_m, pedestal_size_m
 from app.services.house_traits import has_template, house_style
 from app.services.sanitary_fixture_bodies import read_layout
 from app.services.generators.arch_furniture_layout import (
@@ -1544,6 +1544,8 @@ def compile_bim_3d_scene(
                 "length_m": l_m,
                 "depth_m": d_m,
                 "top_z_m": top_z,
+                **({"pedestals": [{"column_label": p["column_label"], "side_m": p["side_m"]} for p in fnd["pedestals"]]}
+                   if fnd.get("pedestals") else {}),
                 **({"actions_kn": actions_kn} if actions_kn else {}),
                 **({"long_axis": fnd["long_axis"], "column_coords_m": fnd["column_coords_m"]}
                    if fnd.get("long_axis") and fnd.get("column_coords_m") else {}),
@@ -1607,8 +1609,7 @@ def compile_bim_3d_scene(
                 matched_fnd = nearest
         if matched_fnd is not None and col["z_bottom_m"] - matched_fnd["top_z_m"] > 0.01:
             ped_h = round(col["z_bottom_m"] - matched_fnd["top_z_m"], 4)
-            ped_w = round(max(col["width_m"], 0.25), 4)
-            ped_d = round(max(col["depth_m"], 0.25), 4)
+            ped_w, ped_d = (round(side, 4) for side in pedestal_size_m(matched_fnd, col, col["width_m"], col["depth_m"]))
             ped_tag = col["grid_ref"] or col["label"]
             pedestals.append(
                 {

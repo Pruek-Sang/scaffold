@@ -92,7 +92,7 @@ def framing_metadata(sheets: list[Row]) -> Row:
         "column_lines": [{"grid": line["grid"], "footing": line["footing"],
                           "columns": [s["code"] for s in line["segments"]],
                           "level_gaps_m": line["level_gaps_m"]} for line in lines],
-        "pedestal_volume_not_in_takeoff_m3": round(sum(line["pedestal_volume_m3"] for line in lines), 4),
+        "pedestal_volume_not_in_takeoff_m3": round(sum(line["pedestal_volume_m3"] for line in lines if not line["pedestal"]), 4),
         "floors": [{
             "floor_number": f["number"], "beams": [b["code"] for b in f["beams"]],
             "panels": [p["code"] for p in f["panels"]],
@@ -442,7 +442,19 @@ def _draw_columns(
         c.rect(cx - 6 * mm, pad_bottom, 12 * mm, pad_top - pad_bottom, fill=1, stroke=1)
         c.setFillColor(INK_PRIMARY)
         c.drawCentredString(cx, pad_bottom - size - 1, line["footing"])
-        if line["pedestal_height_m"] > 0:
+        post = line["pedestal"]
+        if line["pedestal_height_m"] > 0 and post:
+            top = level(line["segments"][0]["bottom_m"])
+            c.setStrokeColor(INK_PRIMARY if post["passed"] else RED)
+            c.setFillColorRGB(0.92, 0.93, 0.95)
+            c.rect(cx - 3.4 * mm, pad_top, 6.8 * mm, top - pad_top, fill=1, stroke=1)
+            c.setStrokeColorRGB(.67, .19, .065)
+            for side in (-1.5, 1.5):
+                c.line(cx + side * mm, pad_bottom + 2, cx + side * mm, top)
+            c.setFillColor(INK_PRIMARY)
+            c.setFont(_font(), size)
+            c.drawString(text, pad_top + 3, f"ตอม่อ {1000 * post['side_m']:g}")
+        elif line["pedestal_height_m"] > 0:
             c.setDash(3, 2)
             c.setStrokeColor(RED)
             c.rect(cx - 3.4 * mm, pad_top, 6.8 * mm, level(line["segments"][0]["bottom_m"]) - pad_top, fill=0, stroke=1)
@@ -472,7 +484,15 @@ def _draw_columns(
     c.restoreState()
     pedestals = [line for line in every if line["pedestal_height_m"] > 0]
     notes = ["ความสูงตามสัดส่วน ความกว้างไม่ตามมาตราส่วน ข้อความเต็มของทุกช่วงอยู่ในตารางแผ่นถัดไป"]
-    if pedestals:
+    designed = [line["pedestal"] for line in pedestals if line["pedestal"]]
+    if designed:
+        volume = sum(p["pedestal_volume_m3"] for p in pedestals)
+        failed = [post["column_label"] for post in designed if not post["passed"]]
+        notes.append(
+            f"ตอม่อ {len(designed)} จุด รวม {volume:.3f} ลบ.ม. อยู่ใน BOQ แล้ว เหล็กเดือยเท่าเหล็กเสาชั้นล่าง "
+            "หลังฐานเริ่มใต้ท้องคานคอดินที่พาดผ่าน ระดับยังเป็นค่าสมมติ รอผลสำรวจดินและวิศวกร"
+            + (f" ไม่ผ่านการตรวจ {', '.join(failed)}" if failed else ""))
+    elif pedestals:
         notes.append(
             f"กรอบประแดงคือตอม่อ {len(pedestals)} จุด รวม {sum(p['pedestal_volume_m3'] for p in pedestals):.3f} ลบ.ม. "
             "ขนาดและเหล็กยังไม่ออกแบบ ยังไม่อยู่ใน BOQ และเหล็กเสาในตารางเริ่มที่ระดับพื้นชั้นล่าง")
@@ -498,7 +518,9 @@ def _draw_column_table(
             line["grid"], segment["code"], segment["floor_number"], line["footing"], f"{segment['bottom_m']:+.3f}",
             f"{segment['top_m']:+.3f}", f"{segment['height_m']:.3f}", _dimension(segment),
             f"{main['qty']}-DB{main['size_mm']}", f"{tie['qty']}-RB{tie['size_mm']}{_pitch(tie)}",
-            f"{main['no']} / {tie['no']}", f"{segment['lap_allowance_m']:.2f}", "รอวิศวกร",
+            f"{main['no']} / {tie['no']}", f"{segment['lap_allowance_m']:.2f}",
+            "รอวิศวกร" if segment["length_basis"] == "estimate" else
+            f"{segment['embedment_m']:.3f}" if segment["embedment_m"] is not None else "-",
             f"{segment['cut_length_m']:.3f}", f"{main['weight_kg'] + tie['weight_kg']:.2f}",
         ])
     top = draw_go_eng_panel_table(
@@ -511,7 +533,11 @@ def _draw_column_table(
     lines = sheet["all_lines"]
     gaps = [f"{line['grid']} {gap:+.3f}" for line in lines for gap in line["level_gaps_m"]]
     stubs = [s["code"] for line in lines for s in line["segments"] if s["short_stub"]]
+    designed = all(s["length_basis"] != "estimate" for line in lines for s in line["segments"])
     notes = [
+        "ระยะทาบ class B และระยะฝังคำนวณตาม ACI 318-19 จากขนาดเหล็กและกำลังคอนกรีตของรอบนี้ ช่วงบนสุดหักระยะหุ้มหัวเสา",
+        "ระยะฝังคือส่วนเหล็กเดือยในฐาน ความยาวเหล็กเดือยอยู่ในตารางเหล็กหมวดตอม่อ วิศวกรต้องยืนยันตำแหน่งทาบและปลอกช่วงปลายเสา",
+    ] if designed else [
         "ยาวตัดเหล็กยืน = ความสูงช่วง + ค่าเผื่อทาบของระบบ เป็นค่าประมาณ ไม่ใช่ระยะทาบหรือระยะฝังที่ออกแบบแล้ว",
         "วิศวกรต้องยืนยันตำแหน่งและระยะทาบ ระยะฝังในฐาน เหล็กเดือยตอม่อ ขอปลาย และการถี่ปลอกช่วงปลายเสา",
     ]

@@ -13,6 +13,8 @@ from __future__ import annotations
 import math
 from typing import Any
 
+from .foundation_levels import surcharge
+
 from app.services.calculators.civil_v2.footing_aci318 import (
     PHI_FLEXURE,
     PHI_SHEAR,
@@ -62,6 +64,8 @@ def design_pile_cap_aci318(
     pile_safe_load_kn: float | None = None,
     pile_diameter_mm: float | None = None,
     forced_pile_count: int | None = None,
+    cover_height_m: float = 0.0,
+    pedestal_m: float = 0.0,
 ) -> dict[str, Any]:
     """Design an isolated 1- to 4-pile RC cap per ACI 318-19 / EIT."""
     mat = profile["materials"]
@@ -97,6 +101,8 @@ def design_pile_cap_aci318(
         l_m = max(l_m, round(col_c2_m + 0.5, 3))
         h_est = 0.50 if n == 1 else (0.60 if n <= 3 else 0.70)
         cap_self_kn = w_m * l_m * h_est * concrete_gamma
+        # The piles also carry the fill and the pedestal over the cap.
+        cap_self_kn += sum(surcharge(w_m * l_m, cover_height_m, pedestal_m, 1, concrete_gamma))
         p_gross = service_p_kn + cap_self_kn
 
         sum_x2 = sum(px ** 2 for px in xs)

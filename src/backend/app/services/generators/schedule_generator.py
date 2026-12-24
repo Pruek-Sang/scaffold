@@ -1595,6 +1595,16 @@ class ScheduleGenerator(BaseGenerator):
             elif v2_rebar_rows and _remark == "vertical+lap":
                 ws.parent["metadata"].append([f"rebar_note:{_no}", _remark])
                 _remark = f"สูงช่วง + เผื่อทาบ {COLUMN_LAP_ALLOWANCE_M:.2f} ม. (ประมาณ)"
+            elif v2_rebar_rows and _remark.startswith("vertical+lap "):
+                ws.parent["metadata"].append([f"rebar_note:{_no}", _remark])
+                _remark = f"สูงช่วง + ระยะทาบ {_remark.removeprefix('vertical+lap ').removesuffix('m')} ม."
+            elif v2_rebar_rows and _remark == "vertical, top cover":
+                ws.parent["metadata"].append([f"rebar_note:{_no}", _remark])
+                _remark = "สูงช่วง หักระยะหุ้มหัวเสา"
+            elif v2_rebar_rows and _remark.startswith("starter lap "):
+                ws.parent["metadata"].append([f"rebar_note:{_no}", _remark])
+                _lap, _, _pad = _remark.removeprefix("starter lap ").partition("m, hook in ")
+                _remark = f"เหล็กเดือยรูปตัว L ทาบ {_lap} ม. ขอฝังใน {_pad}"
             _write_text_cell(ws, row, 8, _remark, font=BODY_FONT, border=THIN_BORDER)
             row += 1
 

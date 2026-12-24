@@ -34,6 +34,7 @@ SECTION_NAMES = {
     "ceiling_finish": "งานฝ้าเพดาน", "floor_finish": "งานวัสดุปูพื้น",
     "plaster_paint": "งานฉาบและทาสีผนัง", "roof_covering": "งานวัสดุมุงหลังคา",
     "concrete": "งานคอนกรีตพื้น", "footing_concrete": "งานคอนกรีตฐานราก",
+    "pedestal_concrete": "งานคอนกรีตตอม่อ",
     "grade_beam_concrete": "งานคอนกรีตคานคอดิน", "grade_beam_formwork": "งานแบบหล่อคานคอดิน",
     "column_concrete": "งานคอนกรีตเสา", "doors": "งานประตู", "windows": "งานหน้าต่าง",
     "beam_concrete": "งานคอนกรีตคานพื้น", "rebar_round": "งานเหล็กเส้นกลม",
@@ -241,7 +242,7 @@ def _detail_name(item: dict[str, Any], rooms: dict[str, str]) -> tuple[str, str]
             if "ห้องน้ำ" in description:
                 name += " ห้องน้ำ บานกันชื้น UPVC/WPC รอยืนยันชนิด"
             name = f"{name} {tag[0]} ขนาด {dimensions[1]} × {dimensions[2]} มม."
-    if section in {"footing_concrete", "column_concrete", "grade_beam_concrete", "grade_beam_formwork", "masonry"}:
+    if section in {"footing_concrete", "pedestal_concrete", "column_concrete", "grade_beam_concrete", "grade_beam_formwork", "masonry"}:
         if description != name and name not in description:
             name = f"{name} · {description}"
     if str(item.get("quantity_evidence_id") or "").startswith("boq.civil_v2."):

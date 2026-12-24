@@ -16,6 +16,9 @@ from __future__ import annotations
 import math
 from typing import Any
 
+from .foundation_levels import surcharge
+from .rc_detailing import hook_development_mm, hook_extension_m, tension_development_mm
+
 PHI_FLEXURE = 0.90
 PHI_SHEAR = 0.75
 PAD_STEP_M = 0.05
@@ -99,6 +102,8 @@ def design_isolated_footing_aci318(
     governing_uls_id: str,
     profile: dict[str, Any],
     min_width_m: float = 1.0,
+    cover_height_m: float = 0.0,
+    pedestal_m: float = 0.0,
 ) -> dict[str, Any]:
     """Size and check a single isolated square RC footing using Fixed 2-Pass Convergence."""
     mat = profile["materials"]
@@ -108,6 +113,10 @@ def design_isolated_footing_aci318(
     concrete_gamma = float(mat["concrete_unit_weight_kn_m3"])
     cover_mm = float(profile["covers_mm"]["footing_earth"])
     qa_kpa = float(soil["allowable_bearing_kpa"])
+
+    def above(area_m2: float) -> float:
+        # The allowable pressure is gross at the founding level, so the fill and pedestal over the pad count.
+        return sum(surcharge(area_m2, cover_height_m, pedestal_m, 1, concrete_gamma))
 
     c1_mm = col_c1_m * 1000.0
     c2_mm = col_c2_m * 1000.0
@@ -143,7 +152,7 @@ def design_isolated_footing_aci318(
     for _ in range(60):
         area = selected_b_m * selected_b_m
         pad_self_kn = area * selected_h_m * concrete_gamma
-        p_gross = service_p_kn + pad_self_kn
+        p_gross = service_p_kn + pad_self_kn + above(area)
         s_sec = (selected_b_m ** 3) / 6.0
         q_avg = p_gross / area
         q_ecc = (abs(service_mx_knm) + abs(service_my_knm)) / s_sec
@@ -170,7 +179,7 @@ def design_isolated_footing_aci318(
         for _ in range(20):
             area = selected_b_m * selected_b_m
             pad_self_kn = area * selected_h_m * concrete_gamma
-            p_gross = service_p_kn + pad_self_kn
+            p_gross = service_p_kn + pad_self_kn + above(area)
             s_sec = (selected_b_m ** 3) / 6.0
             q_max_kpa = p_gross / area + (abs(service_mx_knm) + abs(service_my_knm)) / s_sec
             q_min_kpa = p_gross / area - (abs(service_mx_knm) + abs(service_my_knm)) / s_sec
@@ -252,11 +261,14 @@ def design_isolated_footing_aci318(
     a_mm = as_prov_mm2 * fy_mpa / (0.85 * fc_mpa * b_mm)
     phi_mn_knm = PHI_FLEXURE * as_prov_mm2 * fy_mpa * (d_mm - a_mm / 2.0) / 1e6
 
-    # Simplified ACI 318-19 §25.4.2.3 tension development length check
-    ld_req_mm = (fy_mpa / (1.7 * math.sqrt(fc_mpa))) * chosen_dia
+    # ACI 318-19 §25.4.2.3 straight development, or a §25.4.3 end hook where the pad is too short.
+    ld_req_mm = float(tension_development_mm(chosen_dia, mat))
     ld_avail_mm = cant_flex_m * 1000.0 - cover_mm
     hook_required = ld_avail_mm < ld_req_mm
-    cut_length_m = round(selected_b_m - 2.0 * (cover_mm / 1000.0) + (0.24 if hook_required else 0.0), 3)
+    hook_mm = hook_development_mm(chosen_dia, mat)
+    anchored = not hook_required or ld_avail_mm >= hook_mm
+    cut_length_m = round(
+        selected_b_m - 2.0 * (cover_mm / 1000.0) + (2 * hook_extension_m(chosen_dia) if hook_required else 0.0), 3)
     weight_per_dir_kg = round(chosen_count * cut_length_m * _bar_weight_kg_m(chosen_dia), 2)
 
     return {
@@ -289,6 +301,7 @@ def design_isolated_footing_aci318(
             "q_min_kpa": round(q_min_kpa, 3),
             "utilization": round(q_max_kpa / qa_kpa, 4),
             "partial_contact": partial_contact,
+            "surcharge_kn": round(above(selected_b_m ** 2), 3),
             "passed": q_max_kpa <= qa_kpa and not partial_contact,
         },
         "one_way_shear": one_way_check,
@@ -303,7 +316,9 @@ def design_isolated_footing_aci318(
             "ld_req_mm": round(ld_req_mm, 1),
             "ld_avail_mm": round(ld_avail_mm, 1),
             "hook_required": hook_required,
-            "passed": phi_mn_knm >= mu_knm,
+            "hook_development_mm": hook_mm,
+            "anchored": anchored,
+            "passed": phi_mn_knm >= mu_knm and anchored,
         },
         "rebar": {
             "grade": mat["main_rebar_grade"],
@@ -323,6 +338,7 @@ def design_isolated_footing_aci318(
             and one_way_check["passed"]
             and punching_check["passed"]
             and phi_mn_knm >= mu_knm
+            and anchored
         ),
     }
 

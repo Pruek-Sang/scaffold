@@ -29,7 +29,7 @@ def _short_columns(data: GeneratorInput, geometry: dict[str, Any]) -> list[tuple
     if not has_framing(geometry, bundle):
         return []
     return [(str(line["segments"][0]["column_id"]), line["pedestal_volume_m3"])
-            for line in column_lines(geometry, bundle) if line["pedestal_volume_m3"] > 0]
+            for line in column_lines(geometry, bundle) if line["pedestal_volume_m3"] > 0 and not line.get("pedestal")]
 
 
 def _drives(data: GeneratorInput, geometry: dict[str, Any]) -> list[tuple[str, float]]:
