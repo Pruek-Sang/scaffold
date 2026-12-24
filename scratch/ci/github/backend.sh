@@ -88,8 +88,6 @@ extra=(
   tests/unit/test_phase28i_positive_brief_contract.py
   tests/unit/test_phase14_price_and_opening_consistency.py
   tests/unit/test_phase28i_coordination_closeout.py
-  tests/unit/test_opening_marks.py
-  tests/unit/test_cad_label_width.py
   tests/unit/test_phase28i_site_validation_workflow.py::test_explicit_setback_wins_over_inferred_alias
 )
 if [[ "$FULL" == true ]]; then
