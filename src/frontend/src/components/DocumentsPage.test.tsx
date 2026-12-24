@@ -14,6 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "../services/scaffoldApi";
 import { DOCUMENTS, downloadBlob } from "./documentsCatalog";
 import { DocumentsPage } from "./DocumentsPage";
+import { waitForCanonicalExports } from "./useDocumentsQuery";
 
 function createWrapper() {
   const queryClient = new QueryClient({
@@ -514,6 +515,45 @@ describe("DocumentsPage", () => {
     await waitFor(() => expect(genOne).toHaveBeenCalledTimes(2));
     expect(genOne).toHaveBeenCalledWith("run-001", "OWNER-SUMMARY");
     expect(genOne).toHaveBeenCalledWith("run-001", "X2");
+  });
+
+  it("continues the same batch when CAD takes more than six minutes", async () => {
+    vi.useFakeTimers();
+    const client = new QueryClient();
+    const files = DOCUMENTS.filter((doc) => doc.generateAll !== false).map(
+      (doc) => ({
+        id: doc.code,
+        batch_id: "slow",
+        document_code: doc.code,
+        document_name: doc.title,
+        file_format: doc.format.toLowerCase(),
+        file_size_bytes: 256,
+        exported_at: "2026-09-09T00:00:00Z",
+      }),
+    );
+    const fetchFiles = vi
+      .spyOn(api, "fetchDesignRunExports")
+      .mockResolvedValue(files.slice(0, 26));
+    vi.spyOn(api, "fetchExportBatchStatus").mockResolvedValue({
+      status: "processing",
+      failed_codes: [],
+    });
+    const progress = vi.fn();
+    const result = waitForCanonicalExports(
+      client,
+      "run-001",
+      new Set(),
+      { id: "slow", count: files.length },
+      progress,
+    );
+    await vi.advanceTimersByTimeAsync(7 * 60_000);
+    expect(progress).toHaveBeenLastCalledWith(26, 32);
+    fetchFiles.mockResolvedValue(files);
+    await vi.advanceTimersByTimeAsync(5_000);
+    await expect(result).resolves.toEqual(files);
+    expect(progress).toHaveBeenLastCalledWith(32, 32);
+    expect(fetchFiles).toHaveBeenLastCalledWith("run-001", undefined, "slow");
+    client.clear();
   });
 
   it("reports the current batch failure while keeping older exports available", async () => {

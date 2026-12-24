@@ -27,7 +27,16 @@ import {
 
 const GENERATE_ALL_POLL_INTERVAL_MS = 2_000;
 const GENERATE_ALL_POLL_ATTEMPTS = 45;
-const GENERATE_BATCH_POLL_ATTEMPTS = 180;
+// Match the export service's 15-minute lease. Poll less often during CAD work.
+const BATCH_FAST_POLLS = 30;
+const BATCH_SLOW_INTERVAL_MS = 5_000;
+const GENERATE_BATCH_POLL_ATTEMPTS =
+  1 +
+  BATCH_FAST_POLLS +
+  Math.ceil(
+    (15 * 60_000 - BATCH_FAST_POLLS * GENERATE_ALL_POLL_INTERVAL_MS) /
+      BATCH_SLOW_INTERVAL_MS,
+  );
 
 function wait(ms: number): Promise<void> {
   return new Promise((resolve) => window.setTimeout(resolve, ms));
@@ -49,7 +58,7 @@ function hasEveryCanonicalExport(
   return GENERATE_ALL_CODES.every((code) => exportedCodes.has(code));
 }
 
-async function waitForCanonicalExports(
+export async function waitForCanonicalExports(
   queryClient: QueryClient,
   designRunId: string,
   previousExportIds: ReadonlySet<string>,
@@ -114,7 +123,7 @@ async function waitForCanonicalExports(
 
     if (batch) {
       const state = await fetchExportBatchStatus(designRunId, batch.id);
-      if (state.status === "failed" || state.status === "expired") {
+      if (["failed", "expired", "cancelled"].includes(state.status)) {
         const details = state.failed_codes.join(", ");
         throw new Error(
           details
@@ -125,7 +134,11 @@ async function waitForCanonicalExports(
     }
 
     if (attempt < attempts - 1) {
-      await wait(GENERATE_ALL_POLL_INTERVAL_MS);
+      await wait(
+        batch && attempt >= BATCH_FAST_POLLS
+          ? BATCH_SLOW_INTERVAL_MS
+          : GENERATE_ALL_POLL_INTERVAL_MS,
+      );
     }
   }
 

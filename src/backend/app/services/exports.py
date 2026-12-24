@@ -2285,6 +2285,10 @@ class ExportService:
             "E3",
             "E4",
             "AUTOLISP",
+            "A-11",
+            "A-12",
+            "A-24",
+            "BIM-MODEL",
             "FLR-PLAN-DXF",
         )
         ordered_codes = [code for code in priority_order if code in DOCUMENT_GENERATORS] + [
