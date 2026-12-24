@@ -109,7 +109,7 @@ async function pickWindows(surface, dialog, pose, canvas, scene, picks) {
     const point = new Box3().setFromArray(scene.surfaces.glass.slice(
       9 * pane.start, 9 * (pane.start + pane.count))).getCenter(new Vector3()).project(projection);
     await surface.click({ position: { x: (1 + point.x) * w / 2, y: (1 - point.y) * h / 2 } });
-    await expect(dialog.locator(".bim-note")).toContainText(opening.opening_id);
+    await expect(dialog.locator(".bim-note")).toHaveAttribute("data-element", opening.opening_id);
     picks.push({ id: opening.opening_id, wall: opening.wall_segment_id });
   }
 }

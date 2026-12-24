@@ -742,7 +742,11 @@ export default function Viewer({
               </div>
             )}
           </RenderGuard>
-          <div className="bim-note" hidden={frameState !== "ready"}>
+          <div
+            className="bim-note"
+            data-element={selected?.id}
+            hidden={frameState !== "ready"}
+          >
             {selectedRoute
               ? [
                   selectedRoute.id,

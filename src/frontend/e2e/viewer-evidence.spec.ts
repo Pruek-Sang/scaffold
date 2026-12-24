@@ -318,10 +318,14 @@ if (input && output) {
                 y: ((1 - point.y) * h) / 2,
               },
             });
-            await expect(dialog.locator(".bim-note")).toContainText(
+            // The note prints the drawing code. The exact part is on the element.
+            const note = dialog.locator(".bim-note");
+            await expect(note).toHaveAttribute(
+              "data-element",
               opening.opening_id,
               { timeout: 5000 },
             );
+            await expect(note).toContainText(/หน้าต่าง W\d+/);
             picks.push({
               id: opening.opening_id,
               wall: opening.wall_segment_id,
