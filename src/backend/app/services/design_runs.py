@@ -1095,8 +1095,9 @@ async def execute_design_run(
             hip_targets = {r["room_type"]: 2.60 for r in architecture_snapshot["rooms"]
                            if r["room_type"] not in ("terrace", "parking")}
             brief_targets = declared_architecture.get("ceiling_targets_m", {})
-            runtime_snapshot["hip_ceiling_default_types"] = sorted(set(hip_targets) - set(brief_targets))
-            hip_targets.update(brief_targets)
+            raised = hip_preliminary.living_target(architecture_snapshot, brief_targets)
+            runtime_snapshot["hip_ceiling_default_types"] = sorted((set(hip_targets) - set(brief_targets)) | set(raised))
+            hip_targets.update({**brief_targets, **raised})
             declared_architecture = {**declared_architecture, "parking_ceiling_mode": "exposed_slab",
                                      "ceiling_targets_m": hip_targets}
 

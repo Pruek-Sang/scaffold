@@ -107,6 +107,18 @@ async def test_floor_generator_preserves_every_record_note_and_index(monkeypatch
         assert "ROOM AREA" in text and "OPENING SCHEDULE" in text and "W07" in text
 
 
+def test_ground_living_room_aims_higher_and_leaves_other_rooms_alone():
+    from app.services.hip_preliminary import living_target
+
+    house = {"floors": [{"id": "G", "floor_number": 1}, {"id": "U", "floor_number": 2}],
+             "rooms": [{"floor_id": "G", "room_type": "living_room"}, {"floor_id": "U", "room_type": "bedroom"}]}
+    assert living_target(house, {"living_room": 2.70, "bedroom": 2.70}) == {"living_room": 2.80}
+    assert living_target(house, {}) == {"living_room": 2.80}
+    assert living_target(house, {"living_room": 2.90}) == {}
+    house["rooms"].append({"floor_id": "U", "room_type": "living_room"})
+    assert living_target(house, {"living_room": 2.70}) == {}
+
+
 def test_no_space_cannot_silently_drop_a_record_note():
     empty = (0.0, 0.0, 96 * mm, 0.0)
     with pytest.raises(ValueError, match="FLR-SETTING-OUT"):

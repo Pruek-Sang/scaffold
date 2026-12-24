@@ -881,6 +881,7 @@
         "tests/unit/test_floor_plan_setting_out.py::test_rooms_with_sizes_only_still_make_a_plan",
         "tests/unit/test_floor_notes_fit.py::test_ceiling_note_compares_each_room_with_its_lowest_finish",
         "tests/unit/test_floor_notes_fit.py::test_floor_generator_preserves_every_record_note_and_index",
+        "tests/unit/test_floor_notes_fit.py::test_ground_living_room_aims_higher_and_leaves_other_rooms_alone",
         "tests/unit/test_floor_notes_fit.py::test_no_space_cannot_silently_drop_a_record_note",
         "tests/unit/test_floor_notes_fit.py::test_wrapped_walk_and_entry_fit_the_measured_muji_sheet[0-189.57]",
         "tests/unit/test_floor_notes_fit.py::test_wrapped_walk_and_entry_fit_the_measured_muji_sheet[7-198.46]",

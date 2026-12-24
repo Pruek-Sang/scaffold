@@ -253,7 +253,8 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             habitable = [i for i in required if source[i]["room_type"] in ("living_room", "bedroom")]
             assert len(habitable) == 5
             for i in habitable:
-                assert finishes[i]["height_above_floor_mm"] == 2700, (case, i, finishes[i])
+                main = 2800 if source[i]["room_type"] == "living_room" else 2700
+                assert finishes[i]["height_above_floor_mm"] == main, (case, i, finishes[i])
             parking = snap["brief_parking_clearance"]
             assert parking["ceiling_target_m"] == 3 and parking["exposed_slab_height_m"] >= 3
             vehicle = parking["vehicle_route"]
