@@ -14,6 +14,7 @@ import {
   type PreviewState,
 } from "./DocumentPreviewModal";
 import { EstimateReviewPanel } from "./EstimateReviewPanel";
+import { DesignChecksPanel } from "./DesignChecksPanel";
 import { ProfessionalInputsPanel } from "./ProfessionalInputsPanel";
 import { DocumentRunSummary } from "./DocumentRunSummary";
 import { useDocumentsQuery } from "./useDocumentsQuery";
@@ -219,6 +220,9 @@ const DocumentSession: FC<DocumentsPageProps> = ({
         />
         {designRunId && (
           <EstimateReviewPanel key={designRunId} runId={designRunId} />
+        )}
+        {designRunId && (
+          <DesignChecksPanel key={`checks-${designRunId}`} runId={designRunId} />
         )}
         {designRunId && (
           <ProfessionalInputsPanel

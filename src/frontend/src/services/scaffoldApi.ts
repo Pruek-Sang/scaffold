@@ -783,6 +783,38 @@ export async function fetchRunSpecId(
   return spec_id;
 }
 
+export interface DesignChecks {
+  run_id: string;
+  limit_bases: Record<string, string>;
+  checks: {
+    code: string;
+    title: string;
+    options: string;
+    measured: number | null;
+    rows: {
+      floor_number: number;
+      place: string;
+      element_ids: string[];
+      at_mm: [number, number] | null;
+      value: number;
+      unit: string;
+      limit: number | null;
+      limit_basis: string | null;
+      note: string;
+    }[];
+  }[];
+}
+
+export async function fetchDesignChecks(
+  runId: string,
+  signal?: AbortSignal,
+): Promise<DesignChecks> {
+  return apiRequest<DesignChecks>(
+    `/design-runs/${encodeURIComponent(runId)}/design-checks`,
+    { signal },
+  );
+}
+
 export async function fetchProfessionalInputs(
   projectId: string,
   specId: string,

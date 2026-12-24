@@ -918,7 +918,19 @@
         "tests/unit/test_professional_inputs.py::test_received_wet_room_levels_reach_the_sheet_of_their_own_room",
         "tests/unit/test_roof_joints_and_ceiling_zones.py::test_lamp_distances_reach_the_wall_faces_and_not_the_centrelines",
         "tests/unit/test_roof_joints_and_ceiling_zones.py::test_lamp_sheet_tags_every_lamp_and_lists_four_distances[landscape]",
-        "tests/unit/test_roof_joints_and_ceiling_zones.py::test_lamp_sheet_tags_every_lamp_and_lists_four_distances[portrait]"
+        "tests/unit/test_roof_joints_and_ceiling_zones.py::test_lamp_sheet_tags_every_lamp_and_lists_four_distances[portrait]",
+        "tests/unit/test_design_checks.py::test_a_wide_hall_or_an_ordinary_room_is_not_reported",
+        "tests/unit/test_design_checks.py::test_an_open_stair_landing_is_reported_and_a_closed_one_is_not",
+        "tests/unit/test_design_checks.py::test_doors_are_counted_where_the_sofa_has_no_place",
+        "tests/unit/test_design_checks.py::test_each_ceiling_strip_is_compared_with_its_own_room_target",
+        "tests/unit/test_design_checks.py::test_only_a_slit_beside_a_column_is_reported[0.0-None]",
+        "tests/unit/test_design_checks.py::test_only_a_slit_beside_a_column_is_reported[0.125-125.0]",
+        "tests/unit/test_design_checks.py::test_only_a_slit_beside_a_column_is_reported[0.4-400.0]",
+        "tests/unit/test_design_checks.py::test_only_a_slit_beside_a_column_is_reported[1.3-None]",
+        "tests/unit/test_design_checks.py::test_open_leaf_leaves_the_measured_passage[a]",
+        "tests/unit/test_design_checks.py::test_open_leaf_leaves_the_measured_passage[b]",
+        "tests/unit/test_design_checks.py::test_open_leaf_leaves_the_measured_passage[c]",
+        "tests/unit/test_design_checks.py::test_the_drive_slope_is_read_and_missing_inputs_are_not_a_pass"
       ],
       "seconds": {
         "tests/api/test_ai_governance.py": 5.59,

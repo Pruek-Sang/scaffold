@@ -1,0 +1,232 @@
+"""Measure usability points of any planned house from its frozen Run.
+
+Every rule reads geometry only: no house name, no fixed coordinate and no change to the design. A row gives the
+place, the measured value and the limit with its source. Without a sourced limit the row says so and waits.
+"""
+from __future__ import annotations
+
+from collections.abc import Iterable, Mapping, Sequence
+from types import SimpleNamespace
+from typing import Any
+
+from shapely.geometry import LineString, Point, Polygon, box
+from shapely.ops import unary_union
+
+from app.services.calculators.terrace_deck import opening_line, room_rings, terrace_decks, wall_line
+
+Row = dict[str, Any]
+SCHEMA = "scaffold.design_checks/1"
+TOUCH_MM = 0.5
+REACH_MM = 50_000.0
+CIRCULATION = {"hallway", "corridor", "landing", "foyer"}
+CHECKS = {
+    "DOOR_LEAF_PASSAGE": ("ทางเดินที่เหลือข้างบานประตูที่เปิดอยู่", "กลับด้านเปิด ใช้บานเลื่อน หรือขยายทางเดิน"),
+    "OPEN_EDGE": ("ขอบเปิดที่ยังไม่มีราวกันตกในข้อมูล", "เพิ่มราวพร้อมจุดยึด หรือปิดช่องด้วยผนัง"),
+    "COLUMN_WALL_GAP": ("ช่องแคบระหว่างเสากับผนัง", "ปิดช่องให้ชนผนัง ขยับผนัง หรือให้วิศวกรทบทวนตำแหน่งเสา"),
+    "DRIVE_SLOPE": ("ความชันทางรถ", "ยืดทางรถ ลดระดับพื้นจอด หรือยืนยันระดับถนนและดิน"),
+    "CLEAR_HEIGHT": ("ความสูงใต้ฝ้าและแถบใต้คานเทียบเป้าหมายห้อง", "ปรับแนวคานหรือระดับชั้นโดยวิศวกร หรือยอมรับแถบต่ำ"),
+    "DOORS_AND_FURNITURE": ("จำนวนประตูในห้องที่วางเครื่องเรือนหลักไม่ได้", "ลดหรือย้ายประตู หรือเปลี่ยนการใช้ห้อง"),
+}
+LIMIT_BASES = {
+    "OWNER_DRAFT": "เกณฑ์ร่างของเจ้าของสำหรับทางเดิน วิศวกรต้องยืนยัน",
+    "ROOM_TARGET": "เป้าหมายความสูงของห้องในข้อมูลรุ่นนี้",
+}
+
+
+def _row(code: str, floor: Row, place: str, at: Any, value: float, unit: str, *, ids: Iterable[object],
+         limit: float | None = None, basis: str | None = None, note: str = "") -> Row:
+    return {"code": code, "floor_number": int(floor["floor_number"]), "place": place, "element_ids": [str(i) for i in ids],
+            "at_mm": None if at is None else [round(at.x), round(at.y)], "value": round(value, 1), "unit": unit,
+            "limit": limit, "limit_basis": basis, "status": "NEEDS_LIMIT" if limit is None else "OUTSIDE_LIMIT", "note": note}
+
+
+def _solid(walls: Iterable[Row], openings: Sequence[Row]) -> Any:
+    """Wall bodies of one floor. A cased or open side is a gap. A door or window still closes its wall."""
+    bodies = []
+    for wall in walls:
+        half = 500 * float(wall["thickness_m"])
+        gaps = [opening_line(wall, o).buffer(half + 1, cap_style="flat") for o in openings
+                if str(o["wall_segment_id"]) == str(wall["id"]) and o["opening_type"] not in {"door", "window"}]
+        bodies.append(wall_line(wall).buffer(half, cap_style="square").difference(unary_union(gaps)))
+    return unary_union(bodies)
+
+
+def _columns(geometry: Row, floor: Row) -> list[tuple[str, Polygon]]:
+    rows = []
+    for column in (geometry.get("ancillary_geometry") or {}).get("columns_v2") or []:
+        if int(column.get("floor_number") or 0) == int(floor["floor_number"]) and column.get("section_width_m"):
+            x, y = 1000 * float(column["x_m"]), 1000 * float(column["y_m"])
+            w, d = 500 * float(column["section_width_m"]), 500 * float(column["section_depth_m"])
+            rows.append((str(column.get("column_label") or column.get("id") or ""), box(x - w, y - d, x + w, y + d)))
+    return rows
+
+
+def _door_passages(floor: Row, rooms: list[Row], rings: dict[str, Polygon], walls: dict[str, Row],
+                   openings: Sequence[Row], solid: Any) -> tuple[int, list[Row]]:
+    from app.services.bounded_relayout import THAI_MIN_CORRIDOR_CLEAR_WIDTH_M
+    from app.services.generators.cad_package_contract import source_door_swing
+    from app.services.generators.dxf_generator import _door_swing_geometry
+
+    limit, count, rows = 1000 * THAI_MIN_CORRIDOR_CLEAR_WIDTH_M, 0, []
+    halls = [room for room in rooms if room["room_type"] in CIRCULATION]
+    names = {str(room["id"]): str(room["name"]) for room in rooms}
+    for door in openings:
+        wall, swing = walls.get(str(door["wall_segment_id"])), source_door_swing(door)
+        if door["opening_type"] != "door" or wall is None or swing is None:
+            continue
+        span, (start, end) = opening_line(wall, door), wall_line(wall).coords
+        length = Point(start).distance(Point(end))
+        normal = -(end[1] - start[1]) / length, (end[0] - start[0]) / length
+        first, second = span.coords
+        hinge, tip, _, _ = _door_swing_geometry(
+            (first[0], first[1]), (second[0], second[1]), normal, span.length, swing)
+        hall = next((room for room in halls if rings[str(room["id"])].contains(LineString([hinge, tip]).centroid)), None)
+        if hall is None:
+            continue
+        count += 1
+        way = (tip[0] - hinge[0]) / span.length, (tip[1] - hinge[1]) / span.length
+        ray = LineString([tip, (tip[0] + REACH_MM * way[0], tip[1] + REACH_MM * way[1])])
+        left = ray.intersection(solid).distance(Point(tip)) if ray.intersects(solid) else REACH_MM
+        if left < limit - TOUCH_MM:
+            other = next((names[key] for key in (str(door.get("room_id")), str(door.get("connects_to_room_id")))
+                          if key in names and key != str(hall["id"])), "")
+            rows.append(_row("DOOR_LEAF_PASSAGE", floor, f"{hall['name']} · ประตู {other}".strip(" ·"), Point(tip), left, "มม.",
+                             ids=[door["id"], hall["id"]], limit=limit, basis="OWNER_DRAFT",
+                             note=f"บานกว้าง {span.length:.0f} มม. เปิดเข้าทางเดิน"))
+    return count, rows
+
+
+def _open_edges(geometry: Row, floors: list[Row]) -> tuple[int, list[Row]]:
+    from app.services.calculators.stair_detail import stair_details
+
+    base, rows, count = min(1000 * float(f["level_z_m"]) for f in floors), [], 0
+    for stair in stair_details(geometry):
+        count += 1
+        for edge in stair["edges"]:
+            level = edge["level_mm"]
+            floor = max((f for f in floors if 1000 * float(f["level_z_m"]) <= level + 1), key=lambda f: f["level_z_m"])
+            rows.append(_row("OPEN_EDGE", floor, f"{stair['label']} · {'ชานบน' if edge['at'] == 'LANDING-TOP' else 'ชานพัก'}",
+                             LineString(edge["line_mm"]).centroid, edge["length_mm"], "มม.", ids=[stair["shaft_id"]],
+                             note=f"ตกได้สูง {edge['drop_mm']:.0f} มม."))
+    by_number = {int(f["floor_number"]): f for f in floors}
+    for deck in terrace_decks(geometry):
+        if deck["level_mm"] <= base + 1:
+            continue
+        count += 1
+        for side in deck["edges"]:
+            rows.append(_row("OPEN_EDGE", by_number[deck["floor_number"]], deck["name"], LineString(side["line_mm"]).centroid,
+                             side["opening_mm"], "มม.", ids=[side["opening_id"]],
+                             note=f"มีขอบทึบสูง {side['curb_mm']:.0f} มม. ยังไม่มีชนิดราวและจุดยึด"))
+    return count, rows
+
+
+def _column_gaps(floor: Row, rooms: list[Row], rings: dict[str, Polygon], columns: list[tuple[str, Polygon]],
+                 solid: Any) -> tuple[int, list[Row]]:
+    from app.services.bounded_relayout import THAI_MIN_CORRIDOR_CLEAR_WIDTH_M
+
+    rows = []
+    for label, shape in columns:
+        gap = shape.distance(solid) if not solid.is_empty else REACH_MM
+        # A gap wide enough to walk through is not a slit. A column that meets a wall has none.
+        if TOUCH_MM < gap < 1000 * THAI_MIN_CORRIDOR_CLEAR_WIDTH_M:
+            place = next((str(r["name"]) for r in rooms if rings[str(r["id"])].contains(shape.centroid)), "นอกห้อง")
+            rows.append(_row("COLUMN_WALL_GAP", floor, f"{place} · เสา {label}".strip(), shape.centroid, gap, "มม.", ids=[label]))
+    return len(columns), rows
+
+
+def _heights(floor: Row, rooms: list[Row], rings: dict[str, Polygon], finishes: Mapping[str, Row],
+             targets: Mapping[str, float]) -> tuple[int, list[Row]]:
+    count, rows = 0, []
+    for room in rooms:
+        key = str(room["id"])
+        finish = finishes.get(key)
+        if finish is None:
+            continue
+        target = targets.get(key)
+        strips = [(str(d.get("beam_code") or d["drop_id"]), float(d["height_above_floor_mm"]), Polygon(d["polygon_mm"]).centroid)
+                  for d in finish.get("beam_drops") or []]
+        main = [("", float(finish["height_above_floor_mm"]), rings[key].representative_point())] if finish.get(
+            "height_above_floor_mm") else []
+        for beam, height, at in [*main, *strips]:
+            count += 1
+            if (target is None and not beam) or (target is not None and height >= target - TOUCH_MM):
+                continue
+            rows.append(_row("CLEAR_HEIGHT", floor, f"{room['name']}{f' · ใต้คาน {beam}' if beam else ' · ฝ้าหลัก'}", at, height,
+                             "มม.", ids=[key, *([beam] if beam else [])], limit=target,
+                             basis=None if target is None else "ROOM_TARGET"))
+    return count, rows
+
+
+def _doors_and_furniture(floor: Row, rooms: list[Row], openings: Sequence[Row], furniture: Sequence[Row],
+                         rings: dict[str, Polygon]) -> tuple[int, list[Row]]:
+    from app.services.generators.floor_plan_references import furniture_problems
+
+    rows = []
+    for room in rooms:
+        key = str(room["id"])
+        found = furniture_problems([SimpleNamespace(room_id=key, room_type=room["room_type"], name=room["name"])], furniture)
+        doors = [o for o in openings if o["opening_type"] != "window"
+                 and key in {str(o.get("room_id")), str(o.get("connects_to_room_id"))}]
+        if found:
+            rows.append(_row("DOORS_AND_FURNITURE", floor, str(room["name"]), rings[key].representative_point(), len(doors),
+                             "ช่อง", ids=[key, *(o["id"] for o in doors)], note=found[0].removeprefix("ตรวจ: ")))
+    return len(rooms), rows
+
+
+def design_checks(geometry: Row, *, furniture: Sequence[Row] | None = None, finishes: Iterable[Row] = (),
+                  targets: Iterable[Row] = (), drives: Sequence[Row] | None = None) -> Row:
+    """Rows for each rule, with the number of places measured. `None` input means that rule was not measured."""
+    walls = {str(w["id"]): w for w in geometry["walls"]}
+    rings = room_rings(geometry)
+    floors = sorted(geometry["floors"], key=lambda f: int(f["floor_number"]))
+    by_room = {str(f["room_id"]): f for f in finishes}
+    aims = {str(t["room_id"]): 1000 * float(t["target_m"]) for t in targets if t.get("target_m")}
+    counts: dict[str, int | None] = dict.fromkeys(CHECKS, 0)
+    rows: list[Row] = []
+
+    def add(code: str, result: tuple[int, list[Row]]) -> None:
+        counts[code] = (counts[code] or 0) + result[0]
+        rows.extend(result[1])
+
+    for floor in floors:
+        key = str(floor["id"])
+        here = {i: w for i, w in walls.items() if str(w["floor_id"]) == key}
+        openings = [o for o in geometry["openings"] if str(o["wall_segment_id"]) in here]
+        rooms = [r for r in geometry["rooms"] if str(r["floor_id"]) == key and str(r["id"]) in rings]
+        columns = _columns(geometry, floor)
+        solid = _solid(here.values(), openings)
+        add("DOOR_LEAF_PASSAGE", _door_passages(
+            floor, rooms, rings, here, openings, unary_union([solid, *(shape for _, shape in columns)])))
+        add("COLUMN_WALL_GAP", _column_gaps(floor, rooms, rings, columns, solid))
+        add("CLEAR_HEIGHT", _heights(floor, rooms, rings, by_room, aims))
+        if furniture is not None:
+            add("DOORS_AND_FURNITURE", _doors_and_furniture(
+                floor, rooms, openings, [p for p in furniture if str(p["floor_id"]) == key], rings))
+    add("OPEN_EDGE", _open_edges(geometry, floors))
+    if furniture is None:
+        counts["DOORS_AND_FURNITURE"] = None
+    counts["DRIVE_SLOPE"] = None if drives is None else len(drives)
+    for drive in drives or ():
+        if abs(drive["rise_mm"]) > TOUCH_MM:
+            at = Point(sum(drive["x_mm"]) / 2, sum(drive["y_mm"]) / 2)
+            rows.append(_row("DRIVE_SLOPE", floors[0], "ทางรถ", at, drive["slope_percent"], "%", ids=[drive["opening_id"]],
+                             note=f"สูงต่าง {drive['rise_mm']:.0f} มม. ในระยะ {drive['length_mm']:.0f} มม. ระดับดินเป็นค่าร่าง"))
+    return {"schema": SCHEMA, "status": "PRELIMINARY_NOT_FOR_CONSTRUCTION", "limit_bases": LIMIT_BASES, "checks": [
+        {"code": code, "title": title, "options": options, "measured": counts[code],
+         "rows": [row for row in rows if row["code"] == code]} for code, (title, options) in CHECKS.items()]}
+
+
+def run_design_checks(source: Any) -> Row | None:
+    """Read one frozen Run through the same model that draws its sheets. None without frozen geometry."""
+    from app.services.generators.floor_plan_pdf_generator import compile_plan_scene
+    from app.services.generators.site_setting_out_sheet import read_site_setting_out
+
+    spec = source.spec_json or {}
+    geometry = spec.get("architecture_geometry")
+    scene = compile_plan_scene(source)
+    if not isinstance(geometry, dict) or scene is None:
+        return None
+    site = read_site_setting_out(source, scene)
+    return design_checks(
+        geometry, furniture=scene["furniture"], finishes=(spec.get("architecture") or {}).get("ceiling_finishes") or (),
+        targets=spec.get("brief_ceiling_targets") or (), drives=None if site is None else site["drives"])

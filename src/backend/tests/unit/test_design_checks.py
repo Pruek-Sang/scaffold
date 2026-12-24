@@ -1,0 +1,108 @@
+"""Usability measurements that must hold for a house of any size, position or name."""
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+
+from app.services.calculators.design_checks import CHECKS, design_checks
+
+
+def _house(*, hall: float = 1.2, leaf: float = 0.9, x0: float = 0.0, direction: str = "inward", target: float = 2.7,
+           strip: float = 2600.0, kind: str = "hallway") -> dict[str, Any]:
+    """A room above a hall. The door between them stands in the shared wall."""
+    def wall(key: str, a: tuple[float, float], b: tuple[float, float]) -> dict[str, Any]:
+        return {"id": key, "floor_id": "f", "start_x_m": x0 + a[0], "start_y_m": a[1], "end_x_m": x0 + b[0], "end_y_m": b[1],
+                "thickness_m": 0.15, "height_m": 3.0}
+
+    rings = {"hall": [(0, 0), (6, 0), (6, hall), (0, hall)], "room": [(0, hall), (6, hall), (6, hall + 4), (0, hall + 4)]}
+    return {
+        "floors": [{"id": "f", "floor_number": 1, "level_z_m": 0.0}],
+        "rooms": [{"id": "hall", "name": "Passage", "room_type": kind, "floor_id": "f"},
+                  {"id": "room", "name": "Sitting", "room_type": "living_room", "floor_id": "f"}],
+        "boundaries": [{"room_id": k, "vertex_order": i, "x_m": x0 + x, "y_m": y} for k, ring in rings.items()
+                       for i, (x, y) in enumerate(ring)],
+        "walls": [wall("south", (0, 0), (6, 0)), wall("shared", (0, hall), (6, hall)), wall("north", (0, hall + 4), (6, hall + 4)),
+                  wall("west", (0, 0), (0, hall + 4)), wall("east", (6, 0), (6, hall + 4))],
+        "openings": [{"id": "door", "wall_segment_id": "shared", "opening_type": "door", "opening_subtype": "single_swing",
+                      "position_along_wall_m": 2.0, "width_m": leaf, "height_m": 2.1, "sill_height_m": 0.0, "room_id": "room",
+                      "connects_to_room_id": "hall", "swing_side": "left", "swing_direction": direction}],
+        "ancillary_geometry": {},
+        "_finishes": [{"room_id": "room", "height_above_floor_mm": 2700.0, "beam_drops": [
+            {"drop_id": "d", "beam_code": "B1", "height_above_floor_mm": strip,
+             "polygon_mm": [[1000, 2000], [2000, 2000], [2000, 2300], [1000, 2300]]}]}],
+        "_targets": [{"room_id": "room", "target_m": target}],
+    }
+
+
+def _rows(house: dict[str, Any], code: str, **more: Any) -> list[dict[str, Any]]:
+    result = design_checks(house, finishes=house["_finishes"], targets=house["_targets"], **more)
+    assert [c["code"] for c in result["checks"]] == list(CHECKS)
+    return next(c["rows"] for c in result["checks"] if c["code"] == code)
+
+
+@pytest.mark.parametrize(("hall", "leaf", "x0"), [(1.2, 0.9, 0.0), (1.5, 0.8, 7.0), (1.35, 1.0, -3.0)], ids=["a", "b", "c"])
+def test_open_leaf_leaves_the_measured_passage(hall: float, leaf: float, x0: float) -> None:
+    found = [row for way in ("inward", "outward")
+             for row in _rows(_house(hall=hall, leaf=leaf, x0=x0, direction=way), "DOOR_LEAF_PASSAGE")]
+    # Only the swing toward the hall takes room from the way through.
+    row, = found
+    assert row["value"] == pytest.approx(1000 * (hall - leaf) - 75, abs=0.1)
+    assert (row["limit"], row["limit_basis"], row["status"]) == (1000.0, "OWNER_DRAFT", "OUTSIDE_LIMIT")
+    assert row["element_ids"] == ["door", "hall"] and "Sitting" in row["place"]
+
+
+def test_a_wide_hall_or_an_ordinary_room_is_not_reported() -> None:
+    for house in ({"hall": 2.2}, {"kind": "kitchen"}):
+        assert not [r for way in ("inward", "outward") for r in _rows(_house(direction=way, **house), "DOOR_LEAF_PASSAGE")]
+
+
+@pytest.mark.parametrize(("away", "expected"), [(0.0, None), (0.125, 125.0), (0.4, 400.0), (1.3, None)])
+def test_only_a_slit_beside_a_column_is_reported(away: float, expected: float | None) -> None:
+    house = _house()
+    house["ancillary_geometry"] = {"columns_v2": [{
+        "column_label": "C1", "floor_number": 1, "x_m": 0.075 + away + 0.1, "y_m": 3.2, "section_width_m": 0.2,
+        "section_depth_m": 0.2}]}
+    rows = _rows(house, "COLUMN_WALL_GAP")
+    assert [row["value"] for row in rows] == ([] if expected is None else [pytest.approx(expected, abs=0.1)])
+    # Nobody gave a limit for this gap, so the row asks for one instead of passing or failing.
+    assert all(row["status"] == "NEEDS_LIMIT" and row["limit"] is None for row in rows)
+
+
+def test_each_ceiling_strip_is_compared_with_its_own_room_target() -> None:
+    row, = _rows(_house(strip=2501.0), "CLEAR_HEIGHT")
+    assert (row["value"], row["limit"], row["limit_basis"]) == (2501.0, 2700.0, "ROOM_TARGET") and "B1" in row["place"]
+    assert _rows(_house(target=2.5), "CLEAR_HEIGHT") == []
+    house = _house()
+    house["_targets"] = []
+    assert [r["status"] for r in _rows(house, "CLEAR_HEIGHT")] == ["NEEDS_LIMIT"]
+
+
+def test_doors_are_counted_where_the_sofa_has_no_place() -> None:
+    row, = _rows(_house(), "DOORS_AND_FURNITURE", furniture=[])
+    assert row["value"] == 1 and row["element_ids"] == ["room", "door"]
+    sofa = {"floor_id": "f", "room_id": "room", "category": "sofa", "name": "Sofa", "width_m": 1.8, "depth_m": 0.8,
+            "x_m": 1.0, "y_m": 3.0}
+    assert _rows(_house(), "DOORS_AND_FURNITURE", furniture=[sofa]) == []
+
+
+def test_the_drive_slope_is_read_and_missing_inputs_are_not_a_pass() -> None:
+    drive = {"opening_id": "car", "x_mm": [0, 3000], "y_mm": [0, 4000], "rise_mm": 400.0, "length_mm": 4000.0, "slope_percent": 10.0}
+    row, = _rows(_house(), "DRIVE_SLOPE", drives=[drive])
+    assert (row["value"], row["unit"], row["status"]) == (10.0, "%", "NEEDS_LIMIT")
+    assert _rows(_house(), "DRIVE_SLOPE", drives=[{**drive, "rise_mm": 0.0, "slope_percent": 0.0}]) == []
+    counts = {c["code"]: c["measured"] for c in design_checks(_house())["checks"]}
+    assert counts["DRIVE_SLOPE"] is None and counts["DOORS_AND_FURNITURE"] is None
+
+
+def test_an_open_stair_landing_is_reported_and_a_closed_one_is_not() -> None:
+    from tests.unit.test_stair_details import _house as stair_house
+
+    def edges(**more: Any) -> list[dict[str, Any]]:
+        house = {**stair_house(**more), "rooms": [], "boundaries": []}
+        for opening in house["openings"]:
+            opening["opening_type"] = "window" if "window" in opening["opening_subtype"] else "opening"
+        return next(c["rows"] for c in design_checks(house)["checks"] if c["code"] == "OPEN_EDGE")
+
+    assert edges() and all(row["value"] > 150 and "3200" in row["note"] for row in edges())
+    assert edges(closed=True) == []

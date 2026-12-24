@@ -78,6 +78,7 @@
     "src/backend/tests/unit/test_floor_notes_fit.py",
     "src/backend/tests/unit/test_floor_plan_references.py",
     "src/backend/tests/unit/test_walk_clearance.py",
+    "src/backend/tests/unit/test_design_checks.py",
     "src/backend/tests/unit/test_site_setting_out.py",
     "src/backend/tests/unit/test_furniture_fit.py",
     "src/backend/tests/unit/test_cover_sheet_content.py",

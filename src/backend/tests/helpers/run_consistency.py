@@ -2740,6 +2740,22 @@ async def check_run_outputs(client, headers, config, session, project, run, case
 
     check("PLAN", plan_is_usable)
 
+    def design_points_are_measured():
+        """The review list gives every place with a value, and never a pass where a limit is missing."""
+        assert measured["run_id"] == run_id
+        found = {c["code"]: c for c in measured["checks"]}
+        assert all(c["measured"] is not None for c in found.values()), found
+        rows = [row for c in found.values() for row in c["rows"]]
+        assert all((row["limit"] is None) == (row["status"] == "NEEDS_LIMIT") and row["place"] for row in rows)
+        if case.startswith("hip-"):
+            assert found["OPEN_EDGE"]["rows"]
+        if case.startswith("muji-"):
+            assert found["DOOR_LEAF_PASSAGE"]["rows"] and found["DRIVE_SLOPE"]["rows"]
+        return "; ".join(f"{row['code']} {row['place']} {row['value']} {row['unit']}" for row in rows)[:3000]
+
+    measured = (await get(f"/design-runs/{run_id}/design-checks")).json()
+    check("DESIGN-CHECKS", design_points_are_measured)
+
     def calculated():
         assert {"architecture", "civil", "electrical", "sanitary", "boq"} <= calculations.keys()
         return ", ".join(sorted(calculations))

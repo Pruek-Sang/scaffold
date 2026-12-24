@@ -49,15 +49,15 @@ def _metres(value: float) -> str:
     return f"{value / 1000:.2f}" if round(value) % 10 == 0 else f"{value / 1000:.3f}"
 
 
-def read_site_setting_out(source: GeneratorInput) -> dict[str, Any] | None:
-    """Compile the Run once more for its entry steps, or None when this Run has no frozen geometry."""
+def read_site_setting_out(source: GeneratorInput, scene: dict[str, Any] | None = None) -> dict[str, Any] | None:
+    """Read the entry steps of the compiled Run, or None when this Run has no frozen geometry."""
     from app.services.generators.floor_plan_pdf_generator import compile_plan_scene
 
     composition = source.dxf_composition
     geometry = (source.spec_json or {}).get("architecture_geometry")
     if composition is None or composition.site_boundary is None or not isinstance(geometry, dict):
         return None
-    scene = compile_plan_scene(source)
+    scene = scene or compile_plan_scene(source)
     if scene is None:
         return None
     entry = [(kind, Polygon(ring)) for kind, rings in entry_outlines(scene).items() for ring in rings]
