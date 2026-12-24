@@ -24,6 +24,7 @@ from app.services.calculators.roof_support_register import roof_supports
 from app.services.generators.ceiling_finish_model import CeilingDrop, CeilingFinish
 from app.services.generators.ceiling_zone_sheets import ceiling_zones, draw_ceiling_zone_sheets, zone_notes, zone_totals
 from app.services.generators.drawing_conventions import paper_size_pt
+from app.services.generators.lamp_position_sheets import draw_lamp_position_sheets, lamp_positions
 from app.services.generators.pdf_design_system import SheetTypography
 from app.services.generators.pdf_fonts import get_pdf_font_name
 from app.services.generators.roof_joint_sheets import draw_joint_page, joint_pages, section_labels, section_notes
@@ -274,3 +275,51 @@ def test_ceiling_sheet_lists_every_zone(orientation: str) -> None:
         text = " ".join(doc[1].get_text().split())
     assert "CF1-M" in text and "Bath" in text and "Living" in text and "+2.40" in text
     assert "LIGHTING FIXTURE & SWITCH" not in text  # The lamp plan counter must not see this sheet.
+
+
+def _placed_lamps() -> tuple[SimpleNamespace, list[dict[str, Any]]]:
+    """The two rooms of the zone house with an inward door on the wall between them."""
+    composition, _, _, lamps = _house()
+    floor = composition.floors[0]
+    floor["wall_segments"] = [{**w, "id": f"w{i}"} for i, w in enumerate(floor["wall_segments"])]
+    host = next(w for w in floor["wall_segments"] if w["start_x_mm"] == w["end_x_mm"] == 2000.0)
+    floor["openings"] = [{"id": "d1", "opening_type": "door", "host_wall_segment_id": host["id"], "width_mm": 900.0,
+                          "offset_mm": 1000.0, "swing_side": "left", "swing_direction": "inward", "room_id": "bath"}]
+    rooms = {"l1": "bath", "l2": "living", "l3": None}
+    return composition, [{**lamp, "tag": f"L{i}", "label": f"L-C-01-{i}", "room_id": rooms[lamp["id"]]}
+                         for i, lamp in enumerate(lamps, start=1)]
+
+
+def test_lamp_distances_reach_the_wall_faces_and_not_the_centrelines() -> None:
+    composition, lamps = _placed_lamps()
+    floor, = lamp_positions(composition, lamps)
+    rows = {row["tag"]: row for row in floor["lamps"]}
+    # Walls are 100 mm thick, so each face is 50 mm in front of its centreline.
+    assert rows["L1"]["faces"] == {"left": 950.0, "right": 950.0, "down": 1450.0, "up": 1450.0}
+    assert rows["L2"]["faces"] == {"left": 1950.0, "right": 1950.0, "down": 1450.0, "up": 1450.0}
+    assert rows["L3"]["room"] == "ช่องบันได" and len(floor["sweeps"]) == 1
+    lamps[0]["x_mm"] = 1700.0
+    near = lamp_positions(composition, lamps)[0]["lamps"][0]
+    assert near["faces"]["right"] == 250.0
+    outside = lamp_positions(composition, [{**lamps[0], "x_mm": -900.0}])[0]["lamps"][0]
+    assert outside["faces"] == {"left": None, "right": 850.0, "down": None, "up": None}
+
+
+@pytest.mark.parametrize("orientation", ["landscape", "portrait"])
+def test_lamp_sheet_tags_every_lamp_and_lists_four_distances(orientation: str) -> None:
+    composition, lamps = _placed_lamps()
+    floors = lamp_positions(composition, lamps)
+    floors[0]["lamps"][0]["in_door_swing"] = True
+    size = paper_size_pt("A3", orientation)
+    buffer = io.BytesIO()
+    c = pdf_canvas.Canvas(buffer, pagesize=size)
+    c.drawString(50, 50, "LAMP PLAN")
+    page, = draw_lamp_position_sheets(c, size, "A3", "audit", floors, project_name="Unit house", project_code="U-1")
+    c.save()
+    assert page["page"] == 2 and [lamp["id"] for lamp in page["lamps"]] == ["l1", "l2", "l3"]
+    with pymupdf.open(stream=buffer.getvalue(), filetype="pdf") as doc:
+        words = Counter(word[4] for word in doc[1].get_text("words"))
+        text = " ".join(doc[1].get_text().split())
+    assert all(words[tag] >= 2 for tag in ("L1", "L2", "L3"))  # Once on the plan and once in the table.
+    assert "L1 L-C-01-1 Bath 950 950 1450 1450" in text and "LAMP POSITIONS FLOOR 1" in text
+    assert "LIGHTING FIXTURE & SWITCH" not in text

@@ -38,6 +38,7 @@ from app.services.generators.geometry_loader import (
 )
 from app.services.generators.ceiling_zone_sheets import ceiling_zones, draw_ceiling_zone_sheets, zone_totals
 from app.services.generators.electrical_symbol_registry import lighting_plan_device_kind
+from app.services.generators.lamp_position_sheets import draw_lamp_position_sheets, lamp_positions
 from app.services.generators.ceiling_finish_model import (
     ceiling_tags,
     exposure_label,
@@ -387,6 +388,11 @@ def _is_switch(device: DXFDeviceInput) -> bool:
     return lighting_plan_device_kind(device.device_type) == "switch"
 
 
+def _tagged_lights(devices: list[DXFDeviceInput]) -> list[DXFDeviceInput]:
+    """Lamp order of one floor. The position in this list is the L tag on every E3 sheet."""
+    return sorted(filter(_is_light, devices), key=lambda d: (round(d.x_mm, 2), round(d.y_mm, 2), d.label or ""))
+
+
 def _device_source_status(devices: list[DXFDeviceInput]) -> str:
     statuses = {(device.source_status or "needs_data").casefold() for device in devices}
     if not statuses or "needs_data" in statuses:
@@ -609,6 +615,17 @@ class LightingRCPGenerator(BaseGenerator):
             zone_report = {"pages": zone_pages, "totals": [
                 {**row, "bill_m2": round(row["bill_m2"], 4), "clear_m2": round(row["clear_m2"], 4)}
                 for row in zone_totals(zones)]}
+        lamp_pages: list[dict[str, Any]] = []
+        if finishes and parameters and input_data.dxf_composition is not None:
+            lamps = [{"id": str(d.id), "tag": f"L{index}", "label": d.label or "-", "room_id": d.room_id,
+                      "floor_number": view.floor_number, "x_mm": d.x_mm, "y_mm": d.y_mm}
+                     for view in views for index, d in enumerate(_tagged_lights(view.devices), start=1)]
+            try:
+                lamp_pages = draw_lamp_position_sheets(
+                    c, page_size, sheet_size, audit_tag, lamp_positions(input_data.dxf_composition, lamps),
+                    project_name=input_data.project_name, project_code=input_data.project_code)
+            except ValueError as error:
+                raise RCPLayoutCapacityError(str(error)) from error
         if finish_tags:
             self._draw_ceiling_material_register(
                 c, page_size, finish_tags, audit_tag, views=views, finishes=finishes, spec=input_data.spec_json,
@@ -634,6 +651,7 @@ class LightingRCPGenerator(BaseGenerator):
                 "ceiling_finish_ids": sorted(finish.finish_id for finish in finishes.values()),
                 "ceiling_finish_tags": finish_tags,
                 **({"ceiling_zones": zone_report} if zone_report else {}),
+                **({"lamp_positions": lamp_pages} if lamp_pages else {}),
                 "source_status": source_status,
                 "fixture_count": len(light_devices),
                 "switch_count": len(switch_devices),
@@ -1313,10 +1331,7 @@ class LightingRCPGenerator(BaseGenerator):
             if (finish := read_ceiling_finish(room, floor_ids.get(identity), spec_id=input_data.spec_id)) is not None
         }
 
-        light_devices = sorted(
-            [device for device in devices if _is_light(device)],
-            key=lambda d: (round(d.x_mm, 2), round(d.y_mm, 2), d.label or ""),
-        )
+        light_devices = _tagged_lights(devices)
         switch_devices = sorted(
             [device for device in devices if _is_switch(device)],
             key=lambda d: (round(d.x_mm, 2), round(d.y_mm, 2), d.label or ""),

@@ -915,7 +915,10 @@
         "tests/unit/test_professional_inputs.py::test_all_26_groups_are_asked_with_units_and_none_is_answered_for_the_owner",
         "tests/unit/test_professional_inputs.py::test_missing_answers_stay_named_and_a_reason_closes_a_group",
         "tests/unit/test_professional_inputs.py::test_one_place_has_one_answer",
-        "tests/unit/test_professional_inputs.py::test_received_wet_room_levels_reach_the_sheet_of_their_own_room"
+        "tests/unit/test_professional_inputs.py::test_received_wet_room_levels_reach_the_sheet_of_their_own_room",
+        "tests/unit/test_roof_joints_and_ceiling_zones.py::test_lamp_distances_reach_the_wall_faces_and_not_the_centrelines",
+        "tests/unit/test_roof_joints_and_ceiling_zones.py::test_lamp_sheet_tags_every_lamp_and_lists_four_distances[landscape]",
+        "tests/unit/test_roof_joints_and_ceiling_zones.py::test_lamp_sheet_tags_every_lamp_and_lists_four_distances[portrait]"
       ],
       "seconds": {
         "tests/api/test_ai_governance.py": 5.59,

@@ -2554,7 +2554,21 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         with _pdf(files["E3"]) as doc:
             for page in report["pages"]:
                 assert "CEILING FLOOR" in doc[page["page"] - 1].get_text()
-            assert max(page["page"] for page in report["pages"]) == len(doc) - 1  # The register is still last.
+            positions = metadata["E3"]["lamp_positions"]
+            # The lamp sheets stand between the zones and the register, which is still last.
+            assert [p["page"] for p in [*report["pages"], *positions]] == list(
+                range(len(doc) - len(report["pages"]) - len(positions), len(doc)))
+            assert Counter(p["id"] for page in positions for p in page["lamps"]) == Counter(d["id"] for d in lights)
+            plans = {page["floor_number"]: page for page in metadata["E3"]["pages"]}
+            for page in positions:
+                text = doc[page["page"] - 1].get_text()
+                assert f"LAMP POSITIONS FLOOR {page['floor_number']}" in text
+                plan = " ".join(doc[plans[page["floor_number"]]["sheet_index"] - 1].get_text().split())
+                labels = {d["id"]: d["label"] for d in lights}
+                for lamp in page["lamps"]:
+                    assert f"{lamp['tag']} {labels[lamp['id']]} " in plan, (case, lamp["tag"])
+                    assert any(value is not None for value in lamp["faces_mm"].values()), (case, lamp["tag"])
+                    assert all(f"{v:.0f}" in text for v in lamp["faces_mm"].values() if v is not None)
         return f"{len(boards)} ceilings, {len(lights)} lamps, {sum(z['bill_m2'] for z in boards.values()):.2f} m2 billed"
 
     if case.startswith(("hip", "muji")):
