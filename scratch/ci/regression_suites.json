@@ -88,6 +88,7 @@
     "src/backend/tests/unit/test_sanitary_site_works.py",
     "src/backend/tests/unit/test_wet_room_sheet.py",
     "src/backend/tests/unit/test_wet_room_details.py",
+    "src/backend/tests/unit/test_professional_inputs.py",
     "src/backend/tests/unit/bim_lapin/test_bim_quantity_readback.py",
     "src/backend/tests/unit/civil/test_column_readback.py",
     "src/backend/tests/unit/test_fixture_connection_sheet.py",

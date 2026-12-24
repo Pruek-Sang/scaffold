@@ -939,6 +939,8 @@ async def execute_design_run(
             runtime_snapshot["auto_panel"] = initial_snapshot["auto_panel"]
         if "brief_configuration" in spec.spec_json:
             runtime_snapshot["brief_configuration"] = deepcopy(spec.spec_json["brief_configuration"])
+        if "professional_inputs" in spec.spec_json:
+            runtime_snapshot["professional_inputs"] = deepcopy(spec.spec_json["professional_inputs"])
         ancillary_geometry = await load_architecture_ancillary_geometry(
             db,
             project_id=run.project_id,

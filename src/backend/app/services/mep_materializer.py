@@ -971,6 +971,15 @@ async def _materialize_mep_results(
             "schematic_riser_count": sum(row["length_basis"] == "schematic_riser" for row in route_measurements),
             "missing_z_count": sum(row["missing_z"] for row in route_measurements),
         }
+        received = generator_input.spec_json.get("professional_inputs")
+        frozen_layout = generator_input.spec_json.get("sanitary_layout")
+        if received and frozen_layout:
+            from app.services.professional_inputs import wet_room_records
+
+            details = wet_room_records(received, rooms, frozen_layout["fixtures"], run_id=str(design_run.id),
+                                       model_hash=sanitary_model_hash)
+            if details:
+                sanitary["route_measurements"]["wet_room_details"] = details
         if (generator_input.spec_json.get("pipe_dimension_profile") and design_pipes and route_measurements
                 and not sanitary["route_measurements"]["missing_z_count"]):
             from app.services.calculators.pipe_accessories import EDITION as parts_edition

@@ -27,7 +27,7 @@ from app.models.layout_draft import LayoutDraft
 from app.repositories.base import BaseRepository
 from app.constants.engineer_fields import is_engineer_only_field
 from app.security.project_access import SALES_PROPOSAL_ONLY_ROLES
-from app.services import layout_drafts
+from app.services import layout_drafts, professional_inputs
 from app.services.events import EventBus, SPEC_CREATED, SPEC_REVISED, SPEC_UPDATED, SPEC_FINALIZED
 from app.services.brief_materialization import materialize_brief_to_rooms
 from app.services.calculators.stair_geometry import StairGeometryInputError
@@ -212,6 +212,16 @@ def _reject_unsolved_layout_edits(
             )
 
 
+def _check_professional_inputs(spec_json: Any) -> None:
+    """Every way to write a Spec passes here, so a value without its unit or source cannot enter."""
+    if not isinstance(spec_json, dict) or professional_inputs.SPEC_KEY not in spec_json:
+        return
+    try:
+        spec_json[professional_inputs.SPEC_KEY] = professional_inputs.checked(spec_json[professional_inputs.SPEC_KEY])
+    except professional_inputs.InputError as error:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=error.detail) from error
+
+
 class SpecService:
     """Service layer for project spec operations.
 
@@ -268,6 +278,7 @@ class SpecService:
             previous_json=_previous_spec_json,
             allow_approved_layout=_allow_approved_layout,
         )
+        _check_professional_inputs(kwargs.get("spec_json"))
 
         for _attempt in range(2):
             # Step 2: Mark all existing versions as not latest (flush, no commit)
@@ -359,6 +370,7 @@ class SpecService:
                 previous_json=spec.spec_json,
                 allow_approved_layout=False,
             )
+            _check_professional_inputs(data["spec_json"])
             await self._check_signed_locks(spec.id)
             await self._check_engineer_fields(
                 data["spec_json"], current_user,

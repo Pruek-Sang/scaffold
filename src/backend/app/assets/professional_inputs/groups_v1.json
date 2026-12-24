@@ -1,0 +1,1142 @@
+{
+ "schema": "scaffold.professional_inputs/1",
+ "groups": [
+  {
+   "code": "G01",
+   "section": "ข้อมูลดิน",
+   "title": "ผลเจาะดินและฐานราก",
+   "provider": "วิศวกรปฐพี",
+   "scope": "mark",
+   "target_hint": "เลขหลุมเจาะ",
+   "fields": [
+    {
+     "key": "bearing_kpa",
+     "label": "ค่าแรงแบกทานยอมให้",
+     "unit": "kPa",
+     "low": 1.0,
+     "high": 5000.0
+    },
+    {
+     "key": "at_depth_m",
+     "label": "ที่ความลึกจากดินเดิม",
+     "unit": "ม.",
+     "low": 0.0,
+     "high": 80.0
+    },
+    {
+     "key": "groundwater_depth_m",
+     "label": "ระดับน้ำใต้ดินลึกจากดินเดิม",
+     "unit": "ม.",
+     "low": 0.0,
+     "high": 80.0
+    },
+    {
+     "key": "settlement_mm",
+     "label": "การทรุดตัวรวมที่ยอมรับ",
+     "unit": "มม.",
+     "low": 0.0,
+     "high": 500.0
+    },
+    {
+     "key": "foundation_type",
+     "label": "ชนิดฐานที่เสนอ"
+    }
+   ],
+   "used_by": null
+  },
+  {
+   "code": "G02",
+   "section": "ข้อมูลดิน",
+   "title": "ชนิดและกำลังเสาเข็ม",
+   "provider": "วิศวกรปฐพีและโครงสร้าง",
+   "scope": "mark",
+   "target_hint": "รหัสเข็มหรือฐาน",
+   "fields": [
+    {
+     "key": "pile_type",
+     "label": "ชนิดเข็ม"
+    },
+    {
+     "key": "pile_size_mm",
+     "label": "หน้าตัดเข็ม",
+     "unit": "มม.",
+     "low": 50.0,
+     "high": 2000.0
+    },
+    {
+     "key": "pile_length_m",
+     "label": "ความยาว",
+     "unit": "ม.",
+     "low": 1.0,
+     "high": 80.0
+    },
+    {
+     "key": "pile_capacity_kn",
+     "label": "แรงอัดใช้ได้ต่อต้น",
+     "unit": "kN",
+     "low": 1.0,
+     "high": 20000.0
+    },
+    {
+     "key": "pile_test",
+     "label": "วิธีทดสอบ"
+    }
+   ],
+   "used_by": null
+  },
+  {
+   "code": "S01",
+   "section": "โครงสร้าง",
+   "title": "ฐานกับคานคอดิน",
+   "provider": "วิศวกรโครงสร้าง",
+   "scope": "mark",
+   "target_hint": "รหัสฐานหรือคาน เช่น F8, GB-11",
+   "fields": [
+    {
+     "key": "width_mm",
+     "label": "กว้าง",
+     "unit": "มม.",
+     "low": 100.0,
+     "high": 10000.0
+    },
+    {
+     "key": "length_mm",
+     "label": "ยาว",
+     "unit": "มม.",
+     "low": 100.0,
+     "high": 20000.0
+    },
+    {
+     "key": "depth_mm",
+     "label": "หนาหรือลึก",
+     "unit": "มม.",
+     "low": 50.0,
+     "high": 3000.0
+    },
+    {
+     "key": "top_level_m",
+     "label": "ระดับหลัง",
+     "unit": "ม.",
+     "low": -20.0,
+     "high": 20.0
+    },
+    {
+     "key": "bottom_level_m",
+     "label": "ระดับล่าง",
+     "unit": "ม.",
+     "low": -30.0,
+     "high": 20.0
+    },
+    {
+     "key": "joint_note",
+     "label": "รายละเอียดต่อคานกับฐาน"
+    }
+   ],
+   "used_by": null
+  },
+  {
+   "code": "S02",
+   "section": "โครงสร้าง",
+   "title": "เกณฑ์คำนวณและวัสดุ",
+   "provider": "วิศวกรโครงสร้าง",
+   "scope": "project",
+   "target_hint": "",
+   "fields": [
+    {
+     "key": "design_standard",
+     "label": "มาตรฐานและปี"
+    },
+    {
+     "key": "concrete_mpa",
+     "label": "กำลังคอนกรีต (ทรงกระบอก)",
+     "unit": "MPa",
+     "low": 10.0,
+     "high": 100.0
+    },
+    {
+     "key": "rebar_mpa",
+     "label": "กำลังครากเหล็กเสริม",
+     "unit": "MPa",
+     "low": 200.0,
+     "high": 700.0
+    },
+    {
+     "key": "cover_mm",
+     "label": "ระยะหุ้ม",
+     "unit": "มม.",
+     "low": 10.0,
+     "high": 150.0
+    },
+    {
+     "key": "superimposed_dead_kn_m2",
+     "label": "น้ำหนักคงที่เพิ่ม",
+     "unit": "kN/m²",
+     "low": 0.0,
+     "high": 50.0
+    },
+    {
+     "key": "live_kn_m2",
+     "label": "น้ำหนักจร",
+     "unit": "kN/m²",
+     "low": 0.0,
+     "high": 50.0
+    }
+   ],
+   "used_by": null
+  },
+  {
+   "code": "S03",
+   "section": "โครงสร้าง",
+   "title": "โหลดบันไดและจุดรองรับชานพัก",
+   "provider": "วิศวกรโครงสร้าง",
+   "scope": "mark",
+   "target_hint": "บันไดหรือชานพัก",
+   "fields": [
+    {
+     "key": "live_kn_m2",
+     "label": "น้ำหนักจรที่ยืนยัน",
+     "unit": "kN/m²",
+     "low": 0.0,
+     "high": 20.0
+    },
+    {
+     "key": "waist_mm",
+     "label": "ความหนาท้องบันได",
+     "unit": "มม.",
+     "low": 50.0,
+     "high": 600.0
+    },
+    {
+     "key": "landing_support",
+     "label": "จุดรองรับชานพัก"
+    },
+    {
+     "key": "reinforcement",
+     "label": "เหล็กเสริม"
+    }
+   ],
+   "used_by": null
+  },
+  {
+   "code": "S04",
+   "section": "โครงสร้าง",
+   "title": "คานกับระยะฝ้า",
+   "provider": "วิศวกรโครงสร้าง",
+   "scope": "mark",
+   "target_hint": "รหัสคาน เช่น B2-04",
+   "fields": [
+    {
+     "key": "soffit_level_m",
+     "label": "ระดับท้องคาน",
+     "unit": "ม.",
+     "low": -5.0,
+     "high": 30.0
+    },
+    {
+     "key": "beam_width_mm",
+     "label": "กว้าง",
+     "unit": "มม.",
+     "low": 80.0,
+     "high": 2000.0
+    },
+    {
+     "key": "beam_depth_mm",
+     "label": "ลึก",
+     "unit": "มม.",
+     "low": 80.0,
+     "high": 3000.0
+    },
+    {
+     "key": "allowance_mm",
+     "label": "เผื่อแอ่นและติดตั้ง",
+     "unit": "มม.",
+     "low": 0.0,
+     "high": 300.0
+    },
+    {
+     "key": "no_pass_zone",
+     "label": "เขตห้ามผ่าน"
+    }
+   ],
+   "used_by": null
+  },
+  {
+   "code": "S05",
+   "section": "โครงสร้าง",
+   "title": "เหล็กเสริม",
+   "provider": "วิศวกรโครงสร้าง",
+   "scope": "mark",
+   "target_hint": "รหัสสมาชิกหรือเลขเหล็ก",
+   "fields": [
+    {
+     "key": "bar_mm",
+     "label": "ขนาดเหล็ก",
+     "unit": "มม.",
+     "low": 6.0,
+     "high": 50.0
+    },
+    {
+     "key": "spacing_mm",
+     "label": "ระยะเรียง",
+     "unit": "มม.",
+     "low": 25.0,
+     "high": 1000.0
+    },
+    {
+     "key": "lap_mm",
+     "label": "ระยะทาบ",
+     "unit": "มม.",
+     "low": 50.0,
+     "high": 5000.0
+    },
+    {
+     "key": "embed_mm",
+     "label": "ระยะฝัง",
+     "unit": "มม.",
+     "low": 20.0,
+     "high": 5000.0
+    },
+    {
+     "key": "bend_detail",
+     "label": "งอ ขอปลาย และเหล็กรอ"
+    }
+   ],
+   "used_by": null
+  },
+  {
+   "code": "S06",
+   "section": "โครงสร้าง",
+   "title": "ราวกันตกและขอบพื้น",
+   "provider": "วิศวกรโครงสร้างและสถาปนิก",
+   "scope": "mark",
+   "target_hint": "ตำแหน่งราว",
+   "fields": [
+    {
+     "key": "rail_height_mm",
+     "label": "ความสูงราว",
+     "unit": "มม.",
+     "low": 100.0,
+     "high": 3000.0
+    },
+    {
+     "key": "gap_mm",
+     "label": "ช่องว่างสูงสุด",
+     "unit": "มม.",
+     "low": 1.0,
+     "high": 1000.0
+    },
+    {
+     "key": "design_force_kn_m",
+     "label": "แรงออกแบบแนวราบ",
+     "unit": "kN/m",
+     "low": 0.0,
+     "high": 20.0
+    },
+    {
+     "key": "anchor",
+     "label": "ชนิด ระยะ และระยะฝังสมอ"
+    },
+    {
+     "key": "infill",
+     "label": "กระจกหรือวัสดุลูกกรง"
+    }
+   ],
+   "used_by": null
+  },
+  {
+   "code": "S07",
+   "section": "โครงสร้าง",
+   "title": "แนวเสาและทับหลัง",
+   "provider": "วิศวกรโครงสร้างและสถาปนิก",
+   "scope": "mark",
+   "target_hint": "รหัสเสาหรือช่องเปิด เช่น C-C2",
+   "fields": [
+    {
+     "key": "decision",
+     "label": "ทางเลือก",
+     "choices": [
+      "คงเสาเดิม",
+      "ปรับแนวผนัง",
+      "ออกแบบเสาใหม่"
+     ]
+    },
+    {
+     "key": "lintel_depth_mm",
+     "label": "ทับหลังลึก",
+     "unit": "มม.",
+     "low": 50.0,
+     "high": 1500.0
+    },
+    {
+     "key": "bearing_mm",
+     "label": "ระยะฝาก",
+     "unit": "มม.",
+     "low": 50.0,
+     "high": 1000.0
+    },
+    {
+     "key": "lintel_rebar",
+     "label": "เหล็กทับหลังและเสาเอ็น"
+    }
+   ],
+   "used_by": null
+  },
+  {
+   "code": "S08",
+   "section": "โครงสร้าง",
+   "title": "โครงหลังคา",
+   "provider": "วิศวกรโครงสร้าง",
+   "scope": "mark",
+   "target_hint": "รหัสสมาชิก เช่น RB, RN, RB-S01",
+   "fields": [
+    {
+     "key": "section",
+     "label": "หน้าตัดและเกรดเหล็ก"
+    },
+    {
+     "key": "support_level_m",
+     "label": "ระดับจุดรองรับ",
+     "unit": "ม.",
+     "low": -5.0,
+     "high": 40.0
+    },
+    {
+     "key": "wind_pressure_kpa",
+     "label": "แรงลมสุทธิ",
+     "unit": "kPa",
+     "low": -10.0,
+     "high": 10.0
+    },
+    {
+     "key": "uplift_kn",
+     "label": "แรงยกที่จุดยึด",
+     "unit": "kN",
+     "low": 0.0,
+     "high": 5000.0
+    },
+    {
+     "key": "connection",
+     "label": "แผ่นเหล็ก รอยเชื่อม และสมอ"
+    }
+   ],
+   "used_by": null
+  },
+  {
+   "code": "S09",
+   "section": "โครงสร้าง",
+   "title": "ช่องระบบและปลอก",
+   "provider": "โครงสร้างและวิศวกรระบบ",
+   "scope": "mark",
+   "target_hint": "รหัสช่อง เช่น ER-1",
+   "fields": [
+    {
+     "key": "x_m",
+     "label": "X จากจุดอ้างอิงแบบ",
+     "unit": "ม.",
+     "low": -500.0,
+     "high": 500.0
+    },
+    {
+     "key": "y_m",
+     "label": "Y จากจุดอ้างอิงแบบ",
+     "unit": "ม.",
+     "low": -500.0,
+     "high": 500.0
+    },
+    {
+     "key": "z_m",
+     "label": "ระดับกลางช่อง",
+     "unit": "ม.",
+     "low": -20.0,
+     "high": 50.0
+    },
+    {
+     "key": "opening_mm",
+     "label": "ขนาดช่องหรือปลอก",
+     "unit": "มม.",
+     "low": 10.0,
+     "high": 3000.0
+    },
+    {
+     "key": "fire_seal",
+     "label": "วัสดุอุดกันไฟและกันน้ำ"
+    },
+    {
+     "key": "trim_bars",
+     "label": "เหล็กเสริมรอบช่อง"
+    }
+   ],
+   "used_by": null
+  },
+  {
+   "code": "P01",
+   "section": "สุขาภิบาล",
+   "title": "จุดต่อน้ำดีและจุดระบาย",
+   "provider": "วิศวกรสุขาภิบาลและหน่วยงานพื้นที่",
+   "scope": "mark",
+   "target_hint": "จุดต่อ",
+   "fields": [
+    {
+     "key": "invert_m",
+     "label": "ระดับท้องท่อใน",
+     "unit": "ม.",
+     "low": -20.0,
+     "high": 50.0
+    },
+    {
+     "key": "cover_level_m",
+     "label": "ระดับฝาบ่อ",
+     "unit": "ม.",
+     "low": -20.0,
+     "high": 50.0
+    },
+    {
+     "key": "diameter_mm",
+     "label": "เส้นผ่านศูนย์กลาง",
+     "unit": "มม.",
+     "low": 10.0,
+     "high": 2000.0
+    },
+    {
+     "key": "min_pressure_kpa",
+     "label": "แรงดันต่ำสุด",
+     "unit": "kPa",
+     "low": 0.0,
+     "high": 2000.0
+    },
+    {
+     "key": "percolation",
+     "label": "ผลทดสอบการซึมพร้อมหน่วย"
+    }
+   ],
+   "used_by": null
+  },
+  {
+   "code": "P02",
+   "section": "สุขาภิบาล",
+   "title": "ขนาดและแนวท่อ",
+   "provider": "วิศวกรสุขาภิบาล",
+   "scope": "mark",
+   "target_hint": "รหัสท่อ",
+   "fields": [
+    {
+     "key": "material",
+     "label": "วัสดุและชั้นท่อ"
+    },
+    {
+     "key": "dn_mm",
+     "label": "DN",
+     "unit": "มม.",
+     "low": 10.0,
+     "high": 1000.0
+    },
+    {
+     "key": "wall_mm",
+     "label": "ความหนาผนังท่อ",
+     "unit": "มม.",
+     "low": 0.5,
+     "high": 60.0
+    },
+    {
+     "key": "slope_percent",
+     "label": "ความลาด",
+     "unit": "%",
+     "low": 0.0,
+     "high": 50.0
+    },
+    {
+     "key": "cover_mm",
+     "label": "ดินคลุม",
+     "unit": "มม.",
+     "low": 0.0,
+     "high": 10000.0
+    },
+    {
+     "key": "sleeve",
+     "label": "ปลอกและป้องกันรถทับ"
+    }
+   ],
+   "used_by": null
+  },
+  {
+   "code": "P03",
+   "section": "สุขาภิบาล",
+   "title": "ตารางอุปกรณ์",
+   "provider": "สุขาภิบาลและผู้ผลิต",
+   "scope": "mark",
+   "target_hint": "รหัส เช่น ST-01, SD-01, ปั๊ม",
+   "fields": [
+    {
+     "key": "model",
+     "label": "ยี่ห้อและรุ่น"
+    },
+    {
+     "key": "volume_l",
+     "label": "ความจุใช้งาน",
+     "unit": "ลิตร",
+     "low": 0.0,
+     "high": 1000000.0
+    },
+    {
+     "key": "flow_l_s",
+     "label": "อัตราไหล Q",
+     "unit": "L/s",
+     "low": 0.0,
+     "high": 500.0
+    },
+    {
+     "key": "head_m",
+     "label": "เฮด H",
+     "unit": "ม.",
+     "low": 0.0,
+     "high": 500.0
+    },
+    {
+     "key": "power_kw",
+     "label": "กำลัง",
+     "unit": "kW",
+     "low": 0.0,
+     "high": 500.0
+    },
+    {
+     "key": "operating_kg",
+     "label": "น้ำหนักใช้งาน",
+     "unit": "กก.",
+     "low": 0.0,
+     "high": 1000000.0
+    }
+   ],
+   "used_by": null
+  },
+  {
+   "code": "P04",
+   "section": "สุขาภิบาล",
+   "title": "พื้นเปียกและจุดรับน้ำ",
+   "provider": "สุขาภิบาลและสถาปนิก",
+   "scope": "room",
+   "target_hint": "",
+   "fields": [
+    {
+     "key": "slab_drop_mm",
+     "label": "ลดพื้นโครงสร้างจากระดับชั้น",
+     "unit": "มม.",
+     "low": 0.0,
+     "high": 600.0
+    },
+    {
+     "key": "layer1_material",
+     "label": "ชั้นที่ 1 วางบนพื้นโครงสร้าง"
+    },
+    {
+     "key": "layer1_mm",
+     "label": "ชั้นที่ 1 หนา",
+     "unit": "มม.",
+     "low": 0.0,
+     "high": 300.0
+    },
+    {
+     "key": "layer2_material",
+     "label": "ชั้นที่ 2"
+    },
+    {
+     "key": "layer2_mm",
+     "label": "ชั้นที่ 2 หนา",
+     "unit": "มม.",
+     "low": 0.0,
+     "high": 300.0
+    },
+    {
+     "key": "layer3_material",
+     "label": "ชั้นที่ 3"
+    },
+    {
+     "key": "layer3_mm",
+     "label": "ชั้นที่ 3 หนา",
+     "unit": "มม.",
+     "low": 0.0,
+     "high": 300.0
+    },
+    {
+     "key": "layer4_material",
+     "label": "ชั้นที่ 4 บนสุด"
+    },
+    {
+     "key": "layer4_mm",
+     "label": "ชั้นที่ 4 หนา",
+     "unit": "มม.",
+     "low": 0.0,
+     "high": 300.0
+    },
+    {
+     "key": "waterproof_layer",
+     "label": "ชั้นใดเป็นกันซึม",
+     "choices": [
+      "1",
+      "2",
+      "3",
+      "4"
+     ]
+    },
+    {
+     "key": "grate_level_m",
+     "label": "ระดับผิวตะแกรงเทียบ ±0.00 ของแบบ",
+     "unit": "ม.",
+     "low": -5.0,
+     "high": 50.0
+    },
+    {
+     "key": "upstand_mm",
+     "label": "กันซึมยกขอบผนัง",
+     "unit": "มม.",
+     "low": 0.0,
+     "high": 3000.0
+    }
+   ],
+   "used_by": "แผ่นห้องน้ำและจุดต่อสุขภัณฑ์ใน PIPE-LAYOUT"
+  },
+  {
+   "code": "P05",
+   "section": "สุขาภิบาล",
+   "title": "จุดต่อและซ่อมบำรุง",
+   "provider": "สุขาภิบาลและผู้ผลิต",
+   "scope": "mark",
+   "target_hint": "รหัสสุขภัณฑ์หรือวาล์ว เช่น V-01",
+   "fields": [
+    {
+     "key": "model",
+     "label": "ยี่ห้อและรุ่น"
+    },
+    {
+     "key": "port_mm",
+     "label": "ขนาดพอร์ต",
+     "unit": "มม.",
+     "low": 5.0,
+     "high": 300.0
+    },
+    {
+     "key": "port_height_mm",
+     "label": "สูงจากผิวพื้นสำเร็จ",
+     "unit": "มม.",
+     "low": -500.0,
+     "high": 5000.0
+    },
+    {
+     "key": "trap",
+     "label": "ดักกลิ่นและจุดล้างท่อ"
+    },
+    {
+     "key": "access",
+     "label": "ช่องซ่อม"
+    }
+   ],
+   "used_by": null
+  },
+  {
+   "code": "P06",
+   "section": "สุขาภิบาล",
+   "title": "ระบายน้ำฝน",
+   "provider": "วิศวกรสุขาภิบาลและสถาปนิก",
+   "scope": "project",
+   "target_hint": "",
+   "fields": [
+    {
+     "key": "rain_mm_h",
+     "label": "ความเข้มฝน",
+     "unit": "มม./ชม.",
+     "low": 1.0,
+     "high": 500.0
+    },
+    {
+     "key": "return_years",
+     "label": "คาบการเกิดซ้ำ",
+     "unit": "ปี",
+     "low": 1.0,
+     "high": 1000.0
+    },
+    {
+     "key": "duration_min",
+     "label": "ช่วงเวลาฝน",
+     "unit": "นาที",
+     "low": 1.0,
+     "high": 1440.0
+    },
+    {
+     "key": "downpipe_mm",
+     "label": "ท่อลง",
+     "unit": "มม.",
+     "low": 25.0,
+     "high": 500.0
+    },
+    {
+     "key": "outfall",
+     "label": "จุดปล่อยและทางน้ำล้น"
+    }
+   ],
+   "used_by": null
+  },
+  {
+   "code": "E01",
+   "section": "ไฟฟ้า",
+   "title": "แหล่งจ่ายและสายเมน",
+   "provider": "วิศวกรไฟฟ้าและการไฟฟ้า",
+   "scope": "project",
+   "target_hint": "",
+   "fields": [
+    {
+     "key": "phase",
+     "label": "จำนวนเฟส",
+     "choices": [
+      "1",
+      "3"
+     ]
+    },
+    {
+     "key": "voltage_v",
+     "label": "แรงดัน",
+     "unit": "V",
+     "low": 100.0,
+     "high": 1000.0
+    },
+    {
+     "key": "meter",
+     "label": "ขนาดมิเตอร์"
+    },
+    {
+     "key": "main_a",
+     "label": "เมน",
+     "unit": "A",
+     "low": 1.0,
+     "high": 2000.0
+    },
+    {
+     "key": "bus_a",
+     "label": "บัส",
+     "unit": "A",
+     "low": 1.0,
+     "high": 4000.0
+    },
+    {
+     "key": "fault_ka",
+     "label": "กระแสลัดวงจร ณ จุดติดตั้ง",
+     "unit": "kA",
+     "low": 0.0,
+     "high": 200.0
+    },
+    {
+     "key": "service_mm2",
+     "label": "สายเมน",
+     "unit": "ตร.มม.",
+     "low": 1.0,
+     "high": 1000.0
+    },
+    {
+     "key": "service_length_m",
+     "label": "ระยะจากมิเตอร์ถึงตู้",
+     "unit": "ม.",
+     "low": 0.0,
+     "high": 1000.0
+    }
+   ],
+   "used_by": null
+  },
+  {
+   "code": "E02",
+   "section": "ไฟฟ้า",
+   "title": "ระบบป้องกันและจุดเปียก",
+   "provider": "วิศวกรไฟฟ้า",
+   "scope": "mark",
+   "target_hint": "วงจรหรืออุปกรณ์ เช่น C-14",
+   "fields": [
+    {
+     "key": "earthing",
+     "label": "ระบบต่อลงดิน"
+    },
+    {
+     "key": "earth_ohm",
+     "label": "ค่าดินที่วัด",
+     "unit": "Ω",
+     "low": 0.0,
+     "high": 10000.0
+    },
+    {
+     "key": "rcd_ma",
+     "label": "กระแสรั่วตัดวงจร",
+     "unit": "mA",
+     "low": 1.0,
+     "high": 1000.0
+    },
+    {
+     "key": "ip_rating",
+     "label": "ระดับ IP"
+    },
+    {
+     "key": "mounting_mm",
+     "label": "ความสูงติดตั้ง",
+     "unit": "มม.",
+     "low": 0.0,
+     "high": 5000.0
+    },
+    {
+     "key": "equipment_w",
+     "label": "กำลังเครื่อง",
+     "unit": "W",
+     "low": 0.0,
+     "high": 100000.0
+    }
+   ],
+   "used_by": null
+  },
+  {
+   "code": "E03",
+   "section": "ไฟฟ้า",
+   "title": "ประสานแนวไฟกับฝ้า",
+   "provider": "วิศวกรไฟฟ้าและสถาปนิก",
+   "scope": "mark",
+   "target_hint": "วงจร กล่อง หรือโคม",
+   "fields": [
+    {
+     "key": "conduit_outside_mm",
+     "label": "ขนาดนอกท่อ",
+     "unit": "มม.",
+     "low": 5.0,
+     "high": 300.0
+    },
+    {
+     "key": "box_depth_mm",
+     "label": "ลึกกล่อง",
+     "unit": "มม.",
+     "low": 10.0,
+     "high": 300.0
+    },
+    {
+     "key": "wall_recess_mm",
+     "label": "ผนังฝังได้ลึก",
+     "unit": "มม.",
+     "low": 0.0,
+     "high": 500.0
+    },
+    {
+     "key": "support_spacing_mm",
+     "label": "ระยะยึด",
+     "unit": "มม.",
+     "low": 50.0,
+     "high": 5000.0
+    },
+    {
+     "key": "bend_mm",
+     "label": "เผื่อดัด",
+     "unit": "มม.",
+     "low": 0.0,
+     "high": 2000.0
+    }
+   ],
+   "used_by": null
+  },
+  {
+   "code": "A01",
+   "section": "ที่ดินและสถาปัตยกรรม",
+   "title": "ข้อมูลแปลง",
+   "provider": "ผู้รังวัดและสถาปนิก",
+   "scope": "project",
+   "target_hint": "",
+   "fields": [
+    {
+     "key": "survey",
+     "label": "เลขที่ผังรังวัดและระบบพิกัด"
+    },
+    {
+     "key": "ground_level_m",
+     "label": "ระดับดินเดิมเทียบ ±0.00 ของแบบ",
+     "unit": "ม.",
+     "low": -20.0,
+     "high": 50.0
+    },
+    {
+     "key": "road_level_m",
+     "label": "ระดับถนน",
+     "unit": "ม.",
+     "low": -20.0,
+     "high": 50.0
+    },
+    {
+     "key": "road_width_m",
+     "label": "ความกว้างถนน",
+     "unit": "ม.",
+     "low": 0.0,
+     "high": 100.0
+    },
+    {
+     "key": "north_deg",
+     "label": "ทิศเหนือตามเข็มจากแกน Y ของแบบ",
+     "unit": "องศา",
+     "low": 0.0,
+     "high": 360.0
+    },
+    {
+     "key": "setback_basis",
+     "label": "ข้อกำหนดระยะร่นที่ใช้"
+    }
+   ],
+   "used_by": null
+  },
+  {
+   "code": "A02",
+   "section": "ที่ดินและสถาปัตยกรรม",
+   "title": "ฝ้า ผนังและหลังคา",
+   "provider": "สถาปนิกและผู้ติดตั้ง",
+   "scope": "room",
+   "target_hint": "",
+   "fields": [
+    {
+     "key": "board_mm",
+     "label": "ความหนาแผ่นฝ้า",
+     "unit": "มม.",
+     "low": 1.0,
+     "high": 100.0
+    },
+    {
+     "key": "frame_mm",
+     "label": "ความลึกโครงคร่าวและแขวน",
+     "unit": "มม.",
+     "low": 0.0,
+     "high": 1500.0
+    },
+    {
+     "key": "finish_level_m",
+     "label": "ระดับผิวฝ้าจากพื้นสำเร็จ",
+     "unit": "ม.",
+     "low": 1.0,
+     "high": 10.0
+    },
+    {
+     "key": "access_mm",
+     "label": "เผื่อซ่อม",
+     "unit": "มม.",
+     "low": 0.0,
+     "high": 2000.0
+    },
+    {
+     "key": "detail",
+     "label": "แผ่นปิดจั่ว เชิงชาย และครอบรอยต่อ"
+    }
+   ],
+   "used_by": null
+  },
+  {
+   "code": "A03",
+   "section": "ที่ดินและสถาปัตยกรรม",
+   "title": "ผังใช้งานที่เลือก",
+   "provider": "เจ้าของและสถาปนิก",
+   "scope": "mark",
+   "target_hint": "รหัสประตูหรือห้อง เช่น D101",
+   "fields": [
+    {
+     "key": "choice",
+     "label": "ทางเลือกที่เจ้าของเลือก"
+    },
+    {
+     "key": "clear_mm",
+     "label": "ช่องเปิดสุทธิ",
+     "unit": "มม.",
+     "low": 300.0,
+     "high": 10000.0
+    },
+    {
+     "key": "glass",
+     "label": "ชนิดกระจก วงกบ และธรณี"
+    }
+   ],
+   "used_by": null
+  },
+  {
+   "code": "A04",
+   "section": "ที่ดินและสถาปัตยกรรม",
+   "title": "วัสดุและอุปกรณ์",
+   "provider": "เจ้าของและสถาปนิก",
+   "scope": "room",
+   "target_hint": "",
+   "fields": [
+    {
+     "key": "floor_finish",
+     "label": "วัสดุพื้น"
+    },
+    {
+     "key": "wall_finish",
+     "label": "วัสดุผนัง"
+    },
+    {
+     "key": "slip_rating",
+     "label": "ค่ากันลื่นพร้อมวิธีทดสอบ"
+    },
+    {
+     "key": "equipment",
+     "label": "ฉากกั้น กระจก ราว หรือเครื่องซักผ้า"
+    },
+    {
+     "key": "equipment_w",
+     "label": "กำลังเครื่อง",
+     "unit": "W",
+     "low": 0.0,
+     "high": 100000.0
+    }
+   ],
+   "used_by": null
+  },
+  {
+   "code": "Q01",
+   "section": "ราคาและปก",
+   "title": "ราคาที่ขาด",
+   "provider": "ผู้ถอดราคาและผู้ขาย",
+   "scope": "mark",
+   "target_hint": "รหัสวัสดุหรือแถว BOQ",
+   "fields": [
+    {
+     "key": "material_thb",
+     "label": "ค่าวัสดุต่อหน่วย",
+     "unit": "บาท",
+     "low": 0.0,
+     "high": 100000000.0
+    },
+    {
+     "key": "labour_thb",
+     "label": "ค่าแรงต่อหน่วย",
+     "unit": "บาท",
+     "low": 0.0,
+     "high": 100000000.0
+    },
+    {
+     "key": "unit",
+     "label": "หน่วยของราคา"
+    },
+    {
+     "key": "scope",
+     "label": "รวมอะไร ภาษี และค่าขนส่ง"
+    }
+   ],
+   "used_by": null
+  },
+  {
+   "code": "D01",
+   "section": "ราคาและปก",
+   "title": "ข้อมูลชื่อโครงการ",
+   "provider": "เจ้าของและผู้ออกแบบ",
+   "scope": "project",
+   "target_hint": "",
+   "fields": [
+    {
+     "key": "project_title",
+     "label": "ชื่อที่ให้พิมพ์"
+    },
+    {
+     "key": "location",
+     "label": "ที่ตั้งโครงการ"
+    },
+    {
+     "key": "responsible",
+     "label": "ผู้รับผิดชอบแต่ละสาขา"
+    }
+   ],
+   "used_by": null
+  }
+ ]
+}

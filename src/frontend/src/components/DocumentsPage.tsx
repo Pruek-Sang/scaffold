@@ -14,6 +14,7 @@ import {
   type PreviewState,
 } from "./DocumentPreviewModal";
 import { EstimateReviewPanel } from "./EstimateReviewPanel";
+import { ProfessionalInputsPanel } from "./ProfessionalInputsPanel";
 import { DocumentRunSummary } from "./DocumentRunSummary";
 import { useDocumentsQuery } from "./useDocumentsQuery";
 
@@ -218,6 +219,13 @@ const DocumentSession: FC<DocumentsPageProps> = ({
         />
         {designRunId && (
           <EstimateReviewPanel key={designRunId} runId={designRunId} />
+        )}
+        {designRunId && (
+          <ProfessionalInputsPanel
+            key={`inputs-${designRunId}`}
+            projectId={projectId}
+            runId={designRunId}
+          />
         )}
         {scheduleQuery.isError ? (
           <div className="documents-inline-error">

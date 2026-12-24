@@ -1,0 +1,64 @@
+.professional-inputs {
+  padding: 0.9rem 1.1rem;
+  border: 1px solid #8b9ca950;
+  border-radius: 12px;
+  margin: 0 0 1rem;
+  min-width: 0;
+}
+.professional-inputs summary {
+  cursor: pointer;
+  font-weight: 600;
+  padding: 0.5rem 0;
+}
+.professional-inputs p,
+.professional-inputs li {
+  font-size: 0.92rem;
+  line-height: 1.6;
+}
+.professional-inputs small {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.professional-inputs summary span {
+  font-weight: 400;
+}
+.professional-inputs summary span[data-status="MISSING"],
+.professional-inputs summary span[data-status="PARTIAL"] {
+  color: #a34a12;
+}
+.professional-inputs form,
+.professional-inputs fieldset {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: 0.7rem;
+}
+.professional-inputs fieldset {
+  grid-column: 1 / -1;
+  border: 1px solid #8b9ca940;
+  border-radius: 8px;
+}
+.professional-inputs label {
+  display: grid;
+  gap: 0.25rem;
+  font-size: 0.88rem;
+}
+.professional-inputs input,
+.professional-inputs select {
+  font: inherit;
+  width: 100%;
+  min-width: 0;
+  padding: 0.45rem;
+}
+.professional-inputs button {
+  background: #135e58;
+  color: white;
+  border: 0;
+  border-radius: 8px;
+  font: inherit;
+  cursor: pointer;
+  padding: 0.5rem 0.9rem;
+}
+.professional-inputs button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}

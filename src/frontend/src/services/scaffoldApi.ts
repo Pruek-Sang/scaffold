@@ -257,6 +257,7 @@ export type EngineerSignOffResponse = {
 
 export type DesignRunResponse = {
   id: string;
+  spec_id?: string | null;
   project_id: string;
   status: string;
   input_snapshot: Record<string, unknown>;
@@ -724,6 +725,84 @@ export async function fetchDesignRunIdentity(
     { signal },
   );
   return { id, project_id };
+}
+
+export type InputRecord = {
+  code: string;
+  target: { floor_number?: number; room_code?: string; mark?: string };
+  values?: Record<string, { value: string | number; unit?: string }>;
+  not_applicable?: string;
+  source: Record<string, string> & {
+    document: string;
+    issued_by: string;
+    issued_on: string;
+    basis: string;
+  };
+  missing?: string[];
+};
+
+export type InputGroup = {
+  code: string;
+  section: string;
+  title: string;
+  provider: string;
+  scope: "project" | "room" | "mark";
+  target_hint: string;
+  used_by: string | null;
+  status: "MISSING" | "PARTIAL" | "RECEIVED" | "NOT_APPLICABLE";
+  fields: {
+    key: string;
+    label: string;
+    unit?: string;
+    low?: number;
+    high?: number;
+    choices?: string[];
+  }[];
+  records: InputRecord[];
+};
+
+export type ProfessionalInputs = {
+  spec_id: string;
+  version: number;
+  is_latest: boolean;
+  bases: Record<string, string>;
+  groups: InputGroup[];
+  rooms: { floor_number: number; room_code: string; name: string }[];
+};
+
+/** The Spec version that one run was calculated from. */
+export async function fetchRunSpecId(
+  runId: string,
+  signal: AbortSignal,
+): Promise<string> {
+  const { spec_id } = await apiRequest<DesignRunResponse>(
+    `/design-runs/${encodeURIComponent(runId)}`,
+    { signal },
+  );
+  if (!spec_id) throw new Error("รุ่นแบบนี้ไม่มีรุ่นข้อมูลที่เชื่อมไว้");
+  return spec_id;
+}
+
+export async function fetchProfessionalInputs(
+  projectId: string,
+  specId: string,
+  signal?: AbortSignal,
+): Promise<ProfessionalInputs> {
+  return apiRequest<ProfessionalInputs>(
+    `/projects/${projectId}/specs/${specId}/professional-inputs`,
+    { signal },
+  );
+}
+
+export async function saveProfessionalInputs(
+  projectId: string,
+  specId: string,
+  records: InputRecord[],
+): Promise<ProjectSpecRead> {
+  return apiRequest<ProjectSpecRead>(
+    `/projects/${projectId}/specs/${specId}/professional-inputs`,
+    { body: { records }, method: "POST" },
+  );
 }
 
 export async function fetchProjectSchedule(
