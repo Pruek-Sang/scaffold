@@ -39,6 +39,16 @@ def file_problems(present: set[str], named: set[str], unlisted: list[str]) -> li
     return problems
 
 
+def misplaced_cases(suites: dict, tiers: dict) -> list[str]:
+    """Reviewed cases that no executor of their tier collects. The ledger on main would stop on them."""
+    problems = []
+    for tier, history in tiers.items():
+        own = {name.removeprefix("src/backend/") for name in suites.get(tier, [])}
+        for name in sorted({case.split("::")[0] for case in history.get("additions", [])} - own):
+            problems.append(f"{tier}: {name} has reviewed cases but is not in this suite")
+    return problems
+
+
 def case_problem(tier: str, nodes: list[str], history: dict) -> str | None:
     from full_matrix import verify_inventory
 
@@ -78,6 +88,7 @@ def main() -> int:
     suites = json.loads((HERE / "regression_suites.json").read_text(encoding="utf8"))
     timings = json.loads((HERE / "regression_timings.json").read_text(encoding="utf8"))["tiers"]
     scope = json.loads((HERE / "document_scope.json").read_text(encoding="utf8"))
+    problems += misplaced_cases(suites, timings)
     nodes = collected([name for tier in TIERS["full"] for name in suites[tier]])
     for tier in TIERS["full"]:
         own = {name.removeprefix("src/backend/") for name in suites[tier]}
