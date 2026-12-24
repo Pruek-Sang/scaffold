@@ -389,7 +389,7 @@ def run_civil_v2_pipeline(
     anc["foundations_v2"] = foundations
 
     for plan in framing["stair_frames"]:
-        shaft = next(row for row in anc["stair_shafts"] if str(row["id"]) == plan["shaft_id"])
+        shaft = anc["stair_shafts"][plan["shaft_index"]]
         designs = plan["designs"]
         shaft.setdefault("properties", {})["stair_structure"] = {
             "status": plan["status"], "beam_codes": plan["beams"], "posts": plan["posts"], "gaps": plan["gaps"],

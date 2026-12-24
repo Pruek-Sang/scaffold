@@ -25,7 +25,8 @@ LIVE_CLASS = "stair"
 
 
 def _bounds(points: list[Any]) -> tuple[float, float, float, float]:
-    return Polygon([(p[0] / 1000, p[1] / 1000) for p in points]).bounds
+    x0, y0, x1, y1 = Polygon([(p[0] / 1000, p[1] / 1000) for p in points]).bounds
+    return float(x0), float(y0), float(x1), float(y1)
 
 
 class _Frame:
@@ -122,10 +123,10 @@ def plan_stair_frames(
         stair = (shaft.get("properties") or {}).get("stair_geometry") or {}
         low = int(shaft.get("bottom_floor_number", min(floors)))
         high = int(shaft.get("top_floor_number", low + 1))
-        plan: Row = {"shaft_id": str(shaft["id"]), "code": f"ST{index}", "bottom_floor": low, "top_floor": high,
+        plan: Row = {"shaft_id": str(shaft.get("id") or ""), "shaft_index": index - 1, "code": f"ST{index}", "bottom_floor": low, "top_floor": high,
                      "beams": [], "posts": [], "panels": [], "strips": [], "gaps": [], "status": STATUS}
         result.append(plan)
-        if len(stair.get("flights") or []) != 2 or high != low + 1:
+        if not plan["shaft_id"] or len(stair.get("flights") or []) != 2 or high != low + 1:
             plan["gaps"].append("The stair has no solved half-turn geometry for one storey")
             continue
         if not beams_by_floor.get(low) or not beams_by_floor.get(high):
@@ -205,6 +206,7 @@ def _frame_one(
     plan["landing_line"] = {"at": chosen[0], "station_m": round(chosen[1], 4),
                             "rejected": [name for name, station in options if name != chosen[0] and not clear(station)]}
     supports: list[Row] = []
+    kept = len(plan["beams"])
     for end in ends(chosen[1]):
         if end["column"] is not None:
             supports.append({"kind": "column", "stack_id": str(end["column"]["stack_id"])})
@@ -214,11 +216,15 @@ def _frame_one(
         host = next((b for b in beams_by_floor[low] if b["axis"] == frame.run
                      and abs(_span(b)[2] - end["side"]) <= MATCH_M and _span(b)[0] - 0.01 <= chosen[1] <= _span(b)[1] + 0.01), None)
         if host is None:
+            # A single post holds nothing. Leave the whole landing open instead of drawing half of it.
             plan["gaps"].append("A landing post has no beam below")
+            unused = set(plan["beams"][kept:])
+            beams_by_floor[low] = [b for b in beams_by_floor[low] if b["beam_code"] not in unused]
+            plan.update(beams=plan["beams"][:kept], posts=[])
             return
         code = f"{plan['code']}-P{len(plan['posts']) + 1}"
         plan["posts"].append({"code": code, "x_m": round(end["x_m"], 4), "y_m": round(end["y_m"], 4), "side_m": POST_M,
-                              "z_bottom_m": float(host["top_z_m"]), "z_top_m": level, "host_beam_id": host["id"],
+                              "z_bottom_m": float(host["top_z_m"]), "z_top_m": round(level, 4), "host_beam_id": host["id"],
                               "host_beam_code": host["beam_code"]})
         supports.append({"kind": "post", "code": code, "beam_id": host["id"]})
     landing = make_beam(high, "L1", frame.cross, chosen[1], list(frame.c), "half landing", supports, level)

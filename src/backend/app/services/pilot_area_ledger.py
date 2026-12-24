@@ -16,6 +16,7 @@ from app.services.calculators.opening_layout import (
 from app.services.pilot_layout import HIP_UPPER_STAIR_ACCESS, reject
 
 EPS = 1e-7
+PASSAGE_HEADROOM_M = 2.10  # Same draft limit as the stair flights. The engineer confirms it.
 WALL_ORDER = "axis_thickness_id_v1"
 CATEGORIES = {
     "parking": "carport",
@@ -444,6 +445,7 @@ def verify_hip_plan(snapshot: dict[str, Any], ledger: dict[str, Any]) -> dict[st
     if clear.difference(bay).area > EPS or abs(y0 - float(shaft["y_m"])) > EPS:
         raise reject("HIP parking lacks the complete clear bay.")
     gaps: list[float] = []
+    passages: list[float] = []
     for f in actual:
         columns = [
             c for c in ancillary.get("columns_v2", []) if c["floor_id"] == f["floor_id"]
@@ -482,7 +484,16 @@ def verify_hip_plan(snapshot: dict[str, Any], ledger: dict[str, Any]) -> dict[st
                     <= EPS
                 ):
                     continue
-                gap = beam["top_z_m"] - beam["depth_m"] - cut["head_wcs_m"]
+                soffit = beam["top_z_m"] - beam["depth_m"]
+                gap = soffit - cut["head_wcs_m"]
+                if cut["subtype"] == "stair_passage" and gap < -EPS:
+                    # A frameless passage is as high as its wall, so the beam above is its real head.
+                    clear_height = round(soffit - cut["sill_wcs_m"], 6)
+                    if clear_height < PASSAGE_HEADROOM_M - EPS:
+                        raise reject("Beam leaves too little headroom in the HIP stair passage.",
+                                     opening_id=cut["opening_id"], beam=beam["beam_code"])
+                    passages.append(clear_height)
+                    continue
                 if gap < -EPS:
                     raise reject(
                         "Beam intrudes into a HIP opening.",
@@ -500,6 +511,7 @@ def verify_hip_plan(snapshot: dict[str, Any], ledger: dict[str, Any]) -> dict[st
         "measured_bay_m": list(clear.bounds),
         "vehicle_opening_id": front["opening_id"],
         "vehicle_head_to_beam_m": min(gaps, default=None),
+        "stair_passage_clear_m": min(passages, default=None),
         "headroom_status": geometry["headroom"]["status"],
         "stair_gaps": geometry["engineering_gaps"],
     }

@@ -46,6 +46,16 @@ def test_actual_spatial_source_changes_electrical_basis_hash(dependency: str) ->
     )
 
 
+def test_the_stair_design_result_does_not_change_the_frozen_electrical_basis() -> None:
+    snapshot = _snapshot()
+    before = build_mep_design_basis(snapshot)
+    shaft = snapshot["architecture_geometry"]["ancillary_geometry"]["stair_shafts"][0]
+    shaft["properties"]["stair_structure"] = {"waist_mm": 140, "passed": True}
+    after = build_mep_design_basis(snapshot)
+    assert after == before and after["design_basis_hash"] == before["design_basis_hash"]
+    assert shaft["properties"]["stair_structure"]["waist_mm"] == 140
+
+
 def test_actual_spatial_basis_json_roundtrip_is_deterministic_and_nonmutating() -> None:
     snapshot = _snapshot()
     before = deepcopy(snapshot)

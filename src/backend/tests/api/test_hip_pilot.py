@@ -130,6 +130,9 @@ async def test_hip_pair(
     ]
     assert ground["treads_m"] == top["treads_m"] == expected_treads
     assert review["vehicle_head_to_beam_m"] == pytest.approx(0.05)
+    # The frameless stair passage ends at the beam that carries the top landing.
+    beam, = (b for b in frozen["ancillary_geometry"]["beams_v2"] if b["beam_code"] == "B2-S1")
+    assert 2.10 <= review["stair_passage_clear_m"] <= beam["top_z_m"] - beam["depth_m"] < 3.0
     assert review["net_interior_m2"] == ledger["net_interior_m2"]
     expected = (59.6707, 58.1632) if minimum else (61.6757, 60.1532)
     assert review["net_interior_m2"] == pytest.approx(sum(expected))

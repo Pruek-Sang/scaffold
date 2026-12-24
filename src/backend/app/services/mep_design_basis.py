@@ -214,6 +214,10 @@ def _electrical_spatial_source(runtime_snapshot: dict[str, Any]) -> dict[str, An
         # units, IDs and status, without making identical replays hash differently.
         source[name] = [{key: deepcopy(value) for key, value in row.items()
                          if key != "design_run_id"} for row in rows]
+    # Civil V2 writes the stair design into the shaft after this basis is frozen. It is a result, not a source.
+    for shaft in source["stair_shafts"]:
+        if isinstance(shaft.get("properties"), dict):
+            shaft["properties"].pop("stair_structure", None)
     return source
 
 
