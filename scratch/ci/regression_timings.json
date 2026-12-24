@@ -866,7 +866,8 @@
         "tests/unit/test_short_audit_ref.py::test_the_run_is_printed_even_when_the_project_code_holds_a_uuid[None-RS-05ca1654-28ab-4271-bc63-b136e74b4b04]",
         "tests/unit/test_short_audit_ref.py::test_the_run_is_printed_even_when_the_project_code_holds_a_uuid[export1-P-27d437]",
         "tests/unit/test_short_audit_ref.py::test_the_run_is_printed_even_when_the_project_code_holds_a_uuid[export1-RS-05ca1654-28ab-4271-bc63-b136e74b4b04]",
-        "tests/unit/test_walk_clearance.py::test_shower_zone_of_a_frozen_run_is_open_floor_and_the_toilet_is_not"
+        "tests/unit/test_walk_clearance.py::test_shower_zone_of_a_frozen_run_is_open_floor_and_the_toilet_is_not",
+        "tests/unit/test_floor_plan_setting_out.py::test_rooms_with_sizes_only_still_make_a_plan"
       ],
       "seconds": {
         "tests/api/test_ai_governance.py": 5.59,
