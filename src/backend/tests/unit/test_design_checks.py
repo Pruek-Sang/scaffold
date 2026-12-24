@@ -110,6 +110,19 @@ def test_footings_that_share_ground_or_leave_the_plot_are_reported() -> None:
     assert counts["FOOTING_PLACE"] is None
 
 
+def test_a_wall_head_above_the_roof_underside_is_reported() -> None:
+    def wall(y: float, height: float) -> dict[str, Any]:
+        return {"id": f"w{y}", "floor_number": 1, "start_m": [0, y], "end_m": [4, y], "z_bottom_m": 0.0, "height_m": height,
+                "is_exterior": True}
+
+    # Rises from 3.0 m at y=-1 to 3.5 m at y=4. It ends on the centre line of the taller wall there.
+    roof = [{"vertices_wcs_m": [[-1, -1, 3.0], [5, -1, 3.0], [5, 4, 3.5], [-1, 4, 3.5]], "normal": [0, -0.1, 1]}]
+    row, = _rows(_house(), "WALL_THROUGH_ROOF", roof=roof, bodies=[wall(0, 3.3), wall(2, 3.3), wall(4, 6.0)])
+    assert (row["element_ids"], row["value"], row["status"]) == (["w0"], 200.0, "OUTSIDE_LIMIT")
+    counts = {c["code"]: c["measured"] for c in design_checks(_house())["checks"]}
+    assert counts["WALL_THROUGH_ROOF"] is None
+
+
 def test_an_open_stair_landing_is_reported_and_a_closed_one_is_not() -> None:
     from tests.unit.test_stair_details import _house as stair_house
 

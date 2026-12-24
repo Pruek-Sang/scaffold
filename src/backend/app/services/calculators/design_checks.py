@@ -24,6 +24,8 @@ CHECKS = {
     "OPEN_EDGE": ("ขอบเปิดที่ยังไม่มีราวกันตกในข้อมูล", "เพิ่มราวพร้อมจุดยึด หรือปิดช่องด้วยผนัง"),
     "COLUMN_WALL_GAP": ("ช่องแคบระหว่างเสากับผนัง", "ปิดช่องให้ชนผนัง ขยับผนัง หรือให้วิศวกรทบทวนตำแหน่งเสา"),
     "FOOTING_PLACE": ("ฐานรากที่ซ้อนกันหรือเลยแนวเขตที่ดิน", "ใช้ฐานร่วม ฐานตีนเป็ด หรือย้ายตำแหน่งโดยวิศวกร"),
+    "WALL_THROUGH_ROOF": ("หัวผนังหรือช่องเปิดที่สูงเลยท้องหลังคา",
+                          "ตัดหัวผนังตามลาดหลังคา ยกหลังคา หรือทำเป็นผนังกันตกพร้อมครอบกันซึม"),
     "DRIVE_SLOPE": ("ความชันทางรถ", "ยืดทางรถ ลดระดับพื้นจอด หรือยืนยันระดับถนนและดิน"),
     "CLEAR_HEIGHT": ("ความสูงใต้ฝ้าและแถบใต้คานเทียบเป้าหมายห้อง", "ปรับแนวคานหรือระดับชั้นโดยวิศวกร หรือยอมรับแถบต่ำ"),
     "DOORS_AND_FURNITURE": ("จำนวนประตูในห้องที่วางเครื่องเรือนหลักไม่ได้", "ลดหรือย้ายประตู หรือเปลี่ยนการใช้ห้อง"),
@@ -31,7 +33,7 @@ CHECKS = {
 LIMIT_BASES = {
     "OWNER_DRAFT": "เกณฑ์ร่างของเจ้าของสำหรับทางเดิน วิศวกรต้องยืนยัน",
     "ROOM_TARGET": "เป้าหมายความสูงของห้องในข้อมูลรุ่นนี้",
-    "MODEL_GEOMETRY": "ขนาดและตำแหน่งในแบบรุ่นนี้ ฐานสองตัวใช้ที่เดียวกันหรืออยู่นอกที่ดินไม่ได้",
+    "MODEL_GEOMETRY": "ขนาดและตำแหน่งในแบบรุ่นนี้ ชิ้นงานสองชิ้นใช้ที่เดียวกันหรืออยู่นอกที่ดินไม่ได้",
 }
 
 
@@ -183,6 +185,37 @@ def _footings(floor: Row, footings: Sequence[Row], plot: Any) -> tuple[int, list
     return len(bodies), rows
 
 
+def _walls_through_roof(floor: Row, walls: Iterable[Row], faces: Sequence[Row]) -> tuple[int, list[Row]]:
+    """Wall heads against the underside of the roof faces. A lower roof that only meets a wall from one side ends
+    at its centre line, so the line is not inside that face and the wall may rise past it."""
+    planes = []
+    for face in faces:
+        points, normal = face.get("vertices_wcs_m") or [], face.get("normal") or (0, 0, 0)
+        if len(points) > 2 and abs(float(normal[2])) > 1e-6:
+            planes.append((Polygon([(1000 * p[0], 1000 * p[1]) for p in points]).buffer(-1), points[0], normal))
+    count, rows = 0, []
+    for wall in walls:
+        line = LineString([(1000 * float(p[0]), 1000 * float(p[1])) for p in (wall["start_m"], wall["end_m"])])
+        base = float(wall["z_bottom_m"])
+        head, worst = base + float(wall["height_m"]), 0.0
+        at: Any = None
+        steps = max(2, round(line.length / 100))
+        for point in (line.interpolate(i * line.length / steps) for i in range(steps + 1)):
+            for shape, origin, normal in planes:
+                if not shape.contains(point):
+                    continue
+                fall = normal[0] * (point.x / 1000 - origin[0]) + normal[1] * (point.y / 1000 - origin[1])
+                under = origin[2] - fall / normal[2]
+                if under > base and 1000 * (head - under) > worst:
+                    worst, at = 1000 * (head - under), point
+        count += 1
+        if at is not None and worst > 5:
+            place = "ผนังภายนอก" if wall.get("is_exterior") else "ผนังภายใน"
+            rows.append(_row("WALL_THROUGH_ROOF", floor, place, at, worst, "มม.", ids=[wall["id"]], limit=0.0,
+                             basis="MODEL_GEOMETRY", note=f"หัวผนัง {head:+.3f} ม."))
+    return count, rows
+
+
 def _doors_and_furniture(floor: Row, rooms: list[Row], openings: Sequence[Row], furniture: Sequence[Row],
                          rings: dict[str, Polygon]) -> tuple[int, list[Row]]:
     from app.services.generators.floor_plan_references import furniture_problems
@@ -201,7 +234,7 @@ def _doors_and_furniture(floor: Row, rooms: list[Row], openings: Sequence[Row], 
 
 def design_checks(geometry: Row, *, furniture: Sequence[Row] | None = None, finishes: Iterable[Row] = (),
                   targets: Iterable[Row] = (), drives: Sequence[Row] | None = None, footings: Sequence[Row] | None = None,
-                  plot: Any = None) -> Row:
+                  plot: Any = None, roof: Sequence[Row] | None = None, bodies: Sequence[Row] = ()) -> Row:
     """Rows for each rule, with the number of places measured. `None` input means that rule was not measured."""
     walls = {str(w["id"]): w for w in geometry["walls"]}
     rings = room_rings(geometry)
@@ -226,6 +259,9 @@ def design_checks(geometry: Row, *, furniture: Sequence[Row] | None = None, fini
             floor, rooms, rings, here, openings, unary_union([solid, *(shape for _, shape in columns)])))
         add("COLUMN_WALL_GAP", _column_gaps(floor, rooms, rings, columns, solid))
         add("CLEAR_HEIGHT", _heights(floor, rooms, rings, by_room, aims))
+        if roof:
+            add("WALL_THROUGH_ROOF", _walls_through_roof(
+                floor, [w for w in bodies if int(w["floor_number"]) == int(floor["floor_number"])], roof))
         if furniture is not None:
             add("DOORS_AND_FURNITURE", _doors_and_furniture(
                 floor, rooms, openings, [p for p in furniture if str(p["floor_id"]) == key], rings))
@@ -234,6 +270,8 @@ def design_checks(geometry: Row, *, furniture: Sequence[Row] | None = None, fini
         add("FOOTING_PLACE", _footings(floors[0], footings, plot))
     else:
         counts["FOOTING_PLACE"] = None
+    if not roof:
+        counts["WALL_THROUGH_ROOF"] = None
     if furniture is None:
         counts["DOORS_AND_FURNITURE"] = None
     counts["DRIVE_SLOPE"] = None if drives is None else len(drives)
@@ -263,4 +301,5 @@ def run_design_checks(source: Any) -> Row | None:
     return design_checks(
         geometry, furniture=scene["furniture"], finishes=(spec.get("architecture") or {}).get("ceiling_finishes") or (),
         targets=spec.get("brief_ceiling_targets") or (), drives=None if site is None else site["drives"],
-        footings=scene.get("foundations"), plot=plot if plot is not None and plot.is_valid else None)
+        roof=scene.get("roof_planes"), bodies=scene.get("walls") or (), footings=scene.get("foundations"),
+        plot=plot if plot is not None and plot.is_valid else None)
