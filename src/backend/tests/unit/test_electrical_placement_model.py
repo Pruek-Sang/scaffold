@@ -511,6 +511,33 @@ def _front_room(hand: str) -> dict[str, object]:
     }
 
 
+@pytest.mark.parametrize("shower_x", [0.0, 1.9])
+@pytest.mark.parametrize("count", [1, 2])
+def test_wet_room_outlets_take_the_walls_away_from_the_shower(shower_x: float, count: int) -> None:
+    from shapely.geometry import Point, box
+
+    corners = [(0., 0.), (2.8, 0.), (2.8, 1.8), (0., 1.8)]
+    walls = [{"id": name, "room_id": "bath", "floor_id": "floor-1", "thickness_m": .15,
+              "start_x_m": a[0], "start_y_m": a[1], "end_x_m": b[0], "end_y_m": b[1]}
+             for name, a, b in zip(("front", "right", "back", "left"), corners, [*corners[1:], corners[0]], strict=True)]
+    shower = box(shower_x, 0, shower_x + .9, .9)
+    kwargs = {
+        "design_run_id": uuid.UUID("10000000-0000-0000-0000-000000000033"), "walls": walls,
+        "rooms": [{"id": "bath", "floor_id": "floor-1", "floor_number": 1, "room_code": "BATH-01", "name": "Bathroom",
+                   "boundary_points": corners}],
+        "source_model_hash": "bath", "outlet_mounting_height_m": .3, "switch_mounting_height_m": 1.2,
+        "circuits": [{"circuit_id": "C-01", "type": "lighting", "quantity": 1, "room_ids": ["bath"]},
+                     {"circuit_id": "C-03", "type": "receptacle", "quantity": count, "room_ids": ["bath"]}],
+    }
+    model = build_electrical_placement_model(**kwargs, showers_by_room={"bath": [shower]})
+    outlets = [row for row in model.placements if row.device_type == "receptacle"]
+    assert len(outlets) == count
+    assert all(row.properties["host_wall_segment_id"] for row in outlets)
+    # More than a metre stays clear in this room, whichever corner holds the shower.
+    assert min(shower.distance(Point(row.x_m, row.y_m)) for row in outlets) > 1.0
+    assert model == build_electrical_placement_model(**kwargs, showers_by_room={"bath": [shower]})
+
+
 @pytest.mark.parametrize("hand", ["left", "right"])
 def test_a_pier_too_narrow_for_a_switch_plate_is_never_used(hand: str) -> None:
     source = _front_room(hand)

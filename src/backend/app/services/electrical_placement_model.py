@@ -8,7 +8,7 @@ import math
 import uuid
 from dataclasses import dataclass, replace
 from decimal import Decimal, ROUND_HALF_UP
-from typing import TYPE_CHECKING, Any, Callable, Sequence
+from typing import TYPE_CHECKING, Any, Callable, Mapping, Sequence
 
 from app.services.electrical_review import provision
 
@@ -436,7 +436,10 @@ def _receptacle_hosts(
     reserved_host: dict[str, Any] | None = None,
     door_sweeps: Sequence[BaseGeometry] = (),
     clear_of: Sequence[tuple[float, float]] = (),
+    away_from: Sequence[BaseGeometry] = (),
 ) -> list[tuple[tuple[float, float], dict[str, Any]]]:
+    from shapely.geometry import Point
+
     candidates = [option for option in _wall_device_candidates(
         room_id, polygon, room_walls, walls_by_id, openings, column_coords, height_m,
         sample_spacing_m=sample_spacing_m, reserved_host=reserved_host, door_sweeps=door_sweeps,
@@ -448,7 +451,12 @@ def _receptacle_hosts(
         )
     if not candidates:
         return []
-    first = min(candidates, key=lambda candidate: (candidate[0][1], candidate[0][0]))
+
+    def dry(candidate: tuple[tuple[float, float], dict[str, Any]]) -> float:
+        """Plan distance to the nearest shower. It ranks the walls of a wet room and approves none of them."""
+        return round(min((body.distance(Point(candidate[0])) for body in away_from), default=0.0), 3)
+
+    first = min(candidates, key=lambda candidate: (-dry(candidate), candidate[0][1], candidate[0][0]))
     selected = [first]
     candidates.remove(first)
     while len(selected) < count and candidates:
@@ -456,9 +464,10 @@ def _receptacle_hosts(
             point, _properties = candidate
             return min(math.dist(point, item[0]) for item in selected), -point[0], -point[1]
 
-        chosen = max(candidates, key=spacing)
-        if spacing(chosen)[0] < 0.33:
+        apart = [candidate for candidate in candidates if spacing(candidate)[0] >= 0.33]
+        if not apart:
             break
+        chosen = max(apart, key=lambda candidate: (dry(candidate), *spacing(candidate)))
         selected.append(chosen)
         candidates.remove(chosen)
     return selected
@@ -997,8 +1006,10 @@ def build_electrical_placement_model(
     hip_roof_faces: Sequence[Sequence[tuple[float, float]]] = (),
     vehicle_lane: dict[str, Any] | None = None,
     resolve_landing_walls: bool = False,
+    showers_by_room: Mapping[str, Sequence[BaseGeometry]] | None = None,
 ) -> ElectricalPlacementModel:
     """Create editable preliminary placements without inventing circuit values."""
+    showers = showers_by_room or {}
     room_by_id = {str(room.get("id")): room for room in rooms if room.get("id")}
 
     def _room_order_key(rid: str) -> tuple[Any, ...]:
@@ -1107,7 +1118,7 @@ def build_electrical_placement_model(
             room_id, polygon, walls_by_room[room_id], walls_by_id, openings,
             local_columns(room_id), outlet_mounting_height_m, count,
             reserved_host=service_panel_placement,
-            door_sweeps=sweeps_by_room.get(room_id, ()),
+            door_sweeps=sweeps_by_room.get(room_id, ()), away_from=showers.get(room_id, ()),
         )
         for (room_id, kind), count in totals.items()
         if kind == "receptacle" and room_id in walls_by_room
@@ -1144,7 +1155,7 @@ def build_electrical_placement_model(
                 room_id, _room_polygon(room_by_id[room_id]), walls_by_room[room_id], walls_by_id, openings,
                 local_columns(room_id), outlet_mounting_height_m, totals[(room_id, "receptacle")],
                 reserved_host=service_panel_placement, door_sweeps=sweeps_by_room.get(room_id, ()),
-                clear_of=(point,),
+                clear_of=(point,), away_from=showers.get(room_id, ()),
             )
 
         reserved = _reserve_switch(

@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any, Sequence
 
+from shapely.geometry import box
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -408,6 +409,10 @@ def plan_electrical_devices(
         lane = hip_vehicle_route(arch_geom)
         if not lane or plate_spec != wall_plate_reservation(lane) or lane["run_id"] != str(design_run.id):
             raise ValueError(f"Parking wall device clearance source mismatch {design_run.id}")
+    showers: dict[str, list[Any]] = {}
+    for fixture in (spec.get("sanitary_layout") or {}).get("fixtures") or []:
+        if fixture["kind"] in {"shower", "bathtub"}:
+            showers.setdefault(str(fixture["room_id"]), []).append(box(*map(float, fixture["body_m"])))
     placement_model = build_electrical_placement_model(
         design_run_id=design_run.id,
         circuits=circuit_rows,
@@ -422,7 +427,7 @@ def plan_electrical_devices(
         ceiling_mounting_heights_m=ceiling_heights,
         service_panel_placement=service_panel,
         hip_roof_faces=terrace_faces, vehicle_lane=lane,
-        resolve_landing_walls=spec.get("landing_switch_rule") == "wall_face/1",
+        resolve_landing_walls=spec.get("landing_switch_rule") == "wall_face/1", showers_by_room=showers,
     )
     if locate_lights:
         from app.services.electrical_placement_model import with_light_levels
