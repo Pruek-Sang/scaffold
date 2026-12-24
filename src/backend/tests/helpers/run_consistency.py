@@ -1485,14 +1485,38 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         from collections import Counter
 
         total = 0
+        routes = metadata["E4"].get("conduit_route_sheets", [])
+        covered = metadata["E4"].get("covered_wall_devices", [])
+        expected_notes = Counter((d["label"], f"{d['level_m']:.2f}") for d in covered
+                                 if d["label"].startswith("R-C-"))
+        scheduled = set()
         with _pdf(files["E4"]) as pdf:
+            plan_count = len(pdf) - len(routes)
+            assert plan_count > 0, case
             for sheet in pdf:
+                text = sheet.get_text()
                 words = sheet.get_text("words")
                 tags = [w for w in words if re.fullmatch(r"R[1-9]\d*", w[4])]
                 counts = Counter(w[4] for w in tags)
-                if not counts:
-                    assert "R-C-" not in sheet.get_text()
+                if sheet.number >= plan_count:
+                    # Only the declared meeting sheets repeat device IDs in furniture warnings.
+                    title = routes[sheet.number - plan_count]
+                    assert title in text and not counts, (case, sheet.number, title, counts)
+                    if title.startswith("CONDUIT MEETINGS"):
+                        notes = Counter(re.findall(r"(R-C-\d+-\d+)\s+\((-?\d+\.\d{2})\)", text))
+                        assert notes == expected_notes, (case, sheet.number, notes, expected_notes)
+                        assert text.count("R-C-") == sum(notes.values()), (case, sheet.number)
+                        assert all(label in scheduled for label, _ in notes), (case, sheet.number, notes)
+                    else:
+                        assert "R-C-" not in text, (case, sheet.number)
                     continue
+                assert "RECEPTACLE PLAN" in text, (case, sheet.number)
+                if not counts:
+                    assert "R-C-" not in text, (case, sheet.number)
+                    continue
+                labels = re.findall(r"R-C-\d+-\d+", text)
+                assert len(labels) == len(counts) == text.count("R-C-"), (case, sheet.number, labels)
+                scheduled.update(labels)
                 assert counts == {f"R{i}": 2 for i in range(1, len(counts) + 1)}, counts
                 walls = [box(*p["rect"]).buffer(.28) for p in sheet.get_drawings()
                          if p["width"] == pytest.approx(.55)
