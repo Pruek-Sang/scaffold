@@ -38,7 +38,7 @@ from app.services.generators.cad_package_contract import (
     wet_room_source_context,
 )
 from app.services.generators.cad_font_profile import apply_cad_font_style, canonical_cad_font, cad_callout_vertical_metrics
-from app.services.generators.dxf_instance_attributes import add_properties, spec_revision
+from app.services.generators.dxf_instance_attributes import add_properties, show_tag, spec_revision
 from app.services.generators.drawing_conventions import (
     APPID_SCAFFOLD,
     CAD_VIEWPORT_FIT_PADDING,
@@ -6925,6 +6925,9 @@ def _draw_structural_v2(
         _tag_direct_entity(column, marker="STRUCTURAL_COLUMN_SOURCE", sheet=sheet,
                            discipline="structural", source_layer="S-COLS", extra=column_tags)
         add_properties(column, COLUMN_ATTRS, xdata_strings(*column_tags), w, d)
+        if row.get("label"):
+            # Beam and footing captions start at the upper right of the grid point, so this corner stays free.
+            show_tag(column, (-w / 2 - 50., -d / 2 - 50.), 155., layers["S-ANNO"])
 
     left, bottom, right, top = _entity_bounds(list(modelspace)[start:])
     margin = 450.0

@@ -285,6 +285,15 @@ def test_civil_v2_structural_ink_uses_frozen_ifc_coordinates_and_detects_moved_c
     assert len(all_columns) == civil["framing"]["column_count_total"]
     assert len(upper_columns) == civil["framing"]["column_count_total"] - len(columns)
     assert len(upper_columns) > 0
+    for column in all_columns:
+        # The printed column mark is part of the symbol, so a moved or turned column keeps it.
+        tag, (x, y, _) = column.get_attrib("TAG"), column.dxf.insert
+        assert tag.dxf.text and not tag.is_invisible and sum(not a.is_invisible for a in column.attribs) == 1
+        assert tag.dxf.align_point.x < x and tag.dxf.align_point.y < y
+        before = tag.dxf.align_point - column.dxf.insert
+        moved = column.copy()
+        moved.translate(500., 250., 0.)
+        assert (moved.get_attrib("TAG").dxf.align_point - moved.dxf.insert).isclose(before)
     beams = plan_members("S-BEAM", "STRUCTURAL_BEAM_SOURCE")
     assert len(beams) == civil["framing"]["beam_count"]
     beam_rows = {row["code"]: row for row in v2["beams"] if row["floor_number"] != v2["ground_floor"]}
