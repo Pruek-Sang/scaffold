@@ -75,6 +75,7 @@
     "src/backend/tests/unit/test_opening_details.py",
     "src/backend/tests/unit/test_elevation_materials.py",
     "src/backend/tests/unit/test_floor_plan_setting_out.py",
+    "src/backend/tests/unit/test_floor_notes_fit.py",
     "src/backend/tests/unit/test_floor_plan_references.py",
     "src/backend/tests/unit/test_walk_clearance.py",
     "src/backend/tests/unit/test_site_setting_out.py",
