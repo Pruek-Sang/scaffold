@@ -95,6 +95,11 @@ def _reverse_leaf(span: LineString, way: tuple[float, float], half: float, solid
         for fixture in fixtures:
             if str(fixture.get("room_id")) != room_id:
                 continue
+            counters = fixture.get("counters_m") or {}
+            for part in ("side", "back"):
+                rect = counters.get(part)
+                if rect and sector.intersects(box(*(1000 * float(v) for v in rect))):
+                    hits.add("เคาน์เตอร์")
             body = fixture.get("body_m")
             if not body or len(body) != 4:
                 hits.add("ขาดขนาดสุขภัณฑ์")
