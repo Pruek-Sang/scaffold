@@ -55,6 +55,7 @@ extra=(
   tests/unit/test_floor_plan_references.py
   tests/unit/test_walk_clearance.py
   tests/unit/test_site_setting_out.py
+  tests/unit/test_furniture_fit.py
   tests/generators/test_door_window_schedule_generator.py
   tests/unit/test_section_dimensions.py
   tests/unit/test_section_cut_model.py
