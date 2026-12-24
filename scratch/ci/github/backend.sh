@@ -41,6 +41,23 @@ extra=(
   tests/unit/civil/test_civil_v2_benchmarks.py
   tests/unit/bim_lapin/test_bim_lapin_bridge.py
   tests/unit/bim_lapin/test_pilot_pipe_study.py
+  # Exercise the new BIM124 unit cases on Fast before they enter the main-only Full matrix.
+  tests/services/test_pump_calc_site_head.py
+  tests/unit/test_section_foundations.py
+  tests/unit/civil/test_framing_register.py
+  tests/unit/test_roof_support_register.py
+  tests/unit/test_roof_joints_and_ceiling_zones.py
+  tests/unit/test_open_area_details.py
+  tests/unit/test_stair_details.py
+  tests/unit/test_opening_details.py
+  tests/unit/test_elevation_materials.py
+  tests/unit/test_floor_plan_setting_out.py
+  tests/unit/test_floor_plan_references.py
+  tests/generators/test_door_window_schedule_generator.py
+  tests/unit/test_section_dimensions.py
+  tests/unit/test_section_cut_model.py
+  tests/unit/test_sld_supply_sheet.py
+  tests/unit/test_wall_outlet_review.py
   tests/unit/bim_lapin/test_bim_quantity_readback.py
   tests/unit/civil/test_column_readback.py
   tests/unit/test_wet_room_details.py
@@ -97,6 +114,7 @@ PYTHONPATH="$REPO_ROOT" pytest -c pytest.ini -o addopts= \
   tests/unit/test_phase28i_elevation_pdf_contours.py \
   tests/unit/test_floor_plan_pdf_scale_bar.py \
   tests/unit/test_floor_plan_pdf_annotations.py \
+  tests/generators/test_wave_d_dim_traceability.py::TestD3PdfTrace \
   tests/unit/test_pdf_ingetrazo_layout_quality.py \
   tests/unit/test_phase28i_site_runtime_packaging.py \
   tests/unit/test_preliminary_wall_catalog.py \
