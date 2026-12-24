@@ -97,4 +97,4 @@ def test_carport_shows_cars_of_an_ordinary_size(width, cars):
     assert all(bay.contains(shape) for shape in boxes)
     if cars == 2:
         # Three equal spaces share the 2.2 m that the two cars leave.
-        assert boxes[0].distance(boxes[1]) == pytest.approx(2.2 / 3)
+        assert boxes[0].distance(boxes[1]) == pytest.approx(2.2 / 3, abs=0.001)

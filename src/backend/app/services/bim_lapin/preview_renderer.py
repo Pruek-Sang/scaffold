@@ -765,7 +765,7 @@ def _structure_mesh(
             pile["x_m"], pile["y_m"], pile["top_z_m"] - shown, pile["diameter_m"], pile["diameter_m"], shown)))
     for board in scene.get("ceilings") or []:
         thickness = float(board["thickness_m"])
-        solids.append(("ceiling", str(board["material_ref"]), "ceiling", _slab_triangles(
+        solids.append(("ceiling", str(board.get("material_ref") or "ยังไม่ระบุวัสดุฝ้า"), "ceiling", _slab_triangles(
             Polygon(board["exterior_m"], board.get("holes_m") or []), float(board["z_top_m"]) - thickness, thickness)))
     triangles: list[tuple[np.ndarray, np.ndarray, np.ndarray, str, float, int]] = []
     owners: dict[int, tuple[str, str]] = {}

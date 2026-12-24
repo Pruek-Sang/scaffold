@@ -76,7 +76,7 @@ def issued_sheets(content: bytes, file_format: str) -> int | None:
 INDEX_HEADERS = ("หมวด", "รหัส", "ชื่อแบบ", "แผ่น", "ไฟล์")
 
 
-def index_rows(files: Iterable[tuple[str, str]], sheets: Mapping[str, int | None]) -> list[tuple[str, ...]]:
+def index_rows(files: Iterable[tuple[str, str]], sheets: Mapping[str, int | None]) -> list[tuple[str, str, str, str, str]]:
     """Discipline, code, title, sheets and file. Files of one DXF archive are single drawings in a package."""
     order = {code: at for at, code in enumerate(DOCUMENTS)}
     rows = []

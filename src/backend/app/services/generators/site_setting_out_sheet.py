@@ -97,7 +97,7 @@ def site_source_rows(spec: Mapping[str, Any], site: Any, lot: Sequence[float]) -
     north, _origin = _leaf(section, "north_direction")
     rows.append(["มุมทิศเหนือ", "–", "ยังไม่มีข้อมูล"] if north is None
                 else ["มุมทิศเหนือ", COMPASS_NAMES.get(str(north).lower(), f"{north}°"), "รับค่าแล้ว ยังไม่ใช้หมุนแบบ"])
-    road = next(iter(site.road_frontages or []), {})
+    road: Mapping[str, Any] = next(iter(site.road_frontages or []), {})
     if road.get("road_width_m"):
         rows.append(["ถนนหน้าแปลง", f"{float(road['road_width_m']):.2f} ม.",
                      "ผู้ใช้กรอก" if road.get("source_status") == "user_provided" else "ค่าสมมติ"])
@@ -110,7 +110,7 @@ def site_source_rows(spec: Mapping[str, Any], site: Any, lot: Sequence[float]) -
 
 def setting_out_notes(result: Mapping[str, Any]) -> list[str]:
     notes = ["P1 คือมุมหน้าซ้ายของแปลงร่าง ใช้เป็น 0,0 ไม่ใช่พิกัดรังวัด ต้องวัดหมุดจริงก่อนวางผัง"]
-    parts = {}
+    parts: dict[str, list[str]] = {}
     for row in result["over_rule"]:
         parts.setdefault(row["part"], []).append(f"{SIDE_NAMES[row['side']]} {_metres(row['clear_mm'])}")
     for part, places in parts.items():
@@ -279,12 +279,13 @@ def draw_site_setting_out(
     c.setLineWidth(2.2)
     c.line(ox, oy, ox + lot_w, oy)
     c.restoreState()
-    road = next(iter(source.dxf_composition.site_boundary.road_frontages or []), {}) if source.dxf_composition else {}
+    site = source.dxf_composition.site_boundary if source.dxf_composition else None
+    road: Mapping[str, Any] = next(iter(site.road_frontages or []), {}) if site else {}
     wide = road.get("road_width_m")
     assumed = " (ค่าสมมติ)" if road.get("source_status") == "derived_preliminary" else ""
     label("ถนนหน้าแปลง " + (f"กว้าง {float(wide):.2f} ม.{assumed}" if wide else "รอความกว้าง"),
           ox + lot_w / 2, oy - 15 * mm, font=bold)
-    services = source.dxf_composition.site_boundary.utility_connections if source.dxf_composition else []
+    services = site.utility_connections if site else []
     blocked = {item for drive in result["drives"] for item in drive["services_in_lane"]}
     for item in services or []:
         name = next((text for key, text in SERVICE_NAMES.items() if key in str(item.get("feature_type"))), None)
@@ -336,8 +337,8 @@ def draw_site_setting_out(
 
     # Origin of the plot data, on the free paper below the road.
     sources = []
-    if source.dxf_composition is not None and source.dxf_composition.site_boundary is not None:
-        sources = site_source_rows(source.spec_json or {}, source.dxf_composition.site_boundary, lot)
+    if site is not None:
+        sources = site_source_rows(source.spec_json or {}, site, lot)
     table_top, table_foot = oy - 20 * mm, bottom + 13 * mm
     # A deep plot leaves no band, so the origins stand in the notes instead.
     beside = table_top - table_foot >= 56 * mm

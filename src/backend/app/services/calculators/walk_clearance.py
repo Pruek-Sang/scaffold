@@ -123,7 +123,7 @@ def walk_clearance(geometry: Mapping[str, Any], furniture: Iterable[Mapping[str,
               and (row.get("height_m") is None or float(row["height_m"]) > FLAT_M)]
     ancillary = geometry.get("ancillary_geometry") or {}
     result: dict[int, list[dict[str, Any]]] = {}
-    for floor in geometry["floors"]:
+    for floor in geometry.get("floors") or ():
         key, number = str(floor["id"]), int(floor["floor_number"])
         walls = [wall for wall in geometry["walls"] if str(wall["floor_id"]) == key]
         hosts = {str(wall["id"]): wall for wall in walls}

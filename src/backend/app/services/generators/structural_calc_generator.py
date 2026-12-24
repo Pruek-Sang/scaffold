@@ -1146,7 +1146,7 @@ class StructuralCalcGenerator(BaseGenerator):
                 "as a lower limit and still need a trimmer design. Bar laps across rooms are not in the takeoff.",
                 styles["small"],
             ))
-            self._append_table(story, rows, [width * mm for width in (30, 26, 24, 17, 30, 21, 17, 17)])
+            self._append_table(story, rows, [width * mm for width in (29, 23, 24, 17, 28, 25, 16, 20)])
 
     def _append_civil_v2_member_schedule(
         self,

@@ -95,7 +95,7 @@ def test_sheet_prints_the_numbers_it_read():
     site = _site()
     result = {**site_setting_out(_geometry(), ENTRY, 0.0, site), "entry": ENTRY}
     source = SimpleNamespace(
-        project_name="House", project_code="H-1", dxf_composition=SimpleNamespace(site_boundary=site))
+        project_name="House", project_code="H-1", spec_json={}, dxf_composition=SimpleNamespace(site_boundary=site))
     stream = io.BytesIO()
     page = canvas.Canvas(stream)
     record = draw_site_setting_out(page, source, result, "tag", preliminary=True)
