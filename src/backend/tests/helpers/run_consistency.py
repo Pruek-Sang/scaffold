@@ -923,9 +923,54 @@ async def check_run_outputs(client, headers, config, session, project, run, case
 
     def plan_matches():
         with _pdf(files["FLR-PLAN-PDF"]) as document:
-            text = " ".join(" ".join(page.get_text().split()) for page in document)
-            for room in drawn.values():
-                assert f"{room['name']} {room['area_m2']:.2f}" in text, room["name"]
+            for floor in sorted({room["floor"] for room in drawn.values()}):
+                page = document[floor - 1]
+                expected = Counter(
+                    (room["name"], f"{room['area_m2']:.2f}")
+                    for room in drawn.values() if room["floor"] == floor
+                )
+                (heading,) = page.search_for("ROOM AREA")
+                # The table underline and row rules share the same panel width.
+                # Read physical cells, not the flattened page or ceiling values.
+                rules = []
+                for path in page.get_drawings():
+                    for item in path["items"]:
+                        if item[0] != "l":
+                            continue
+                        _, start, end = item
+                        if abs(start.y - end.y) < 0.1 and start.y > heading.y1:
+                            rules.append((min(start.x, end.x), max(start.x, end.x), start.y))
+                # Locate the schedule underline immediately below its heading.
+                left, right, top = min(
+                    (rule for rule in rules if rule[0] <= heading.x0 < rule[1]
+                     and rule[1] >= heading.x1),
+                    key=lambda rule: rule[2],
+                )
+                import pymupdf
+
+                bottoms = sorted({
+                    y for x0, x1, y in rules
+                    if abs(x0 - left) < 0.1 and abs(x1 - right) < 0.1 and y > top
+                })
+                # First interval includes the header. Its area heading gives
+                # the lower edge of the header text, before the first body row.
+                area_headers = [
+                    rect for rect in page.search_for("m²")
+                    if left < rect.x0 < right and top < rect.y0 < bottoms[0]
+                ]
+                (area_header,) = area_headers
+                header_text = page.get_text("text", clip=pymupdf.Rect(left, top, right, area_header.y1 + 0.1))
+                has_ceiling = "ฝ้า" in header_text
+                name_end = left + (right - left) * (0.42 if has_ceiling else 0.70)
+                area_start = left + (right - left) * (0.78 if has_ceiling else 0.70)
+                previous = area_header.y1 + 0.1
+                printed = Counter()
+                for bottom in bottoms[:sum(expected.values())]:
+                    name = " ".join(page.get_text("text", clip=pymupdf.Rect(left, previous, name_end, bottom)).split())
+                    area = " ".join(page.get_text("text", clip=pymupdf.Rect(area_start, previous, right, bottom)).split())
+                    printed[(name, area)] += 1
+                    previous = bottom
+                assert printed == expected, (floor, printed, expected)
             names = [rooms[code]["name"] for code in pair]
             first, second = (next(r for r in drawn.values() if r["name"] == name) for name in names)
             assert first["floor"] == second["floor"]
