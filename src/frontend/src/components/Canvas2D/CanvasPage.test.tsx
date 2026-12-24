@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -8,7 +8,11 @@ import * as api from "../../services/scaffoldApi";
 import CanvasPage from "./CanvasPage";
 
 vi.mock("./CanvasViewport", () => ({
-  default: () => <div data-testid="canvas-viewport">Canvas viewport</div>,
+  default: ({ hidden }: { hidden?: ReadonlySet<string> }) => (
+    <div data-testid="canvas-viewport" data-hidden={[...(hidden ?? [])].join()}>
+      Canvas viewport
+    </div>
+  ),
 }));
 
 function createWrapper() {
@@ -63,6 +67,11 @@ describe("CanvasPage", () => {
 
     expect(await screen.findByText("Route Project")).toBeInTheDocument();
     expect(screen.getByTestId("canvas-viewport")).toBeInTheDocument();
+    const grid = screen.getByRole("checkbox", { name: "เส้นตาราง" });
+    fireEvent.click(grid);
+    expect(screen.getByTestId("canvas-viewport").dataset.hidden).toBe("grid");
+    fireEvent.click(grid);
+    expect(screen.getByTestId("canvas-viewport").dataset.hidden).toBe("");
     const activeTab = screen.getByRole("tab", { name: /Floor 1/ });
     const tabPanel = screen.getByRole("tabpanel");
     expect(tabPanel).toHaveClass("canvas-floor-panel");

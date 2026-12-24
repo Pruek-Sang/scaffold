@@ -130,6 +130,9 @@ export function getRoomColor(roomType: string): string {
   return ROOM_COLORS[roomType] ?? DEFAULT_ROOM_COLOR;
 }
 
+/** Drawing aids that can be hidden. They never change the saved design. */
+export type PlanDetail = "grid" | "labels" | "dimensions" | "furniture";
+
 export type DisciplineFilter =
   | "architecture"
   | "electrical"

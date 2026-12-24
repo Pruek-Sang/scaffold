@@ -11,7 +11,7 @@ import {
   planProjection,
   swingBoxes,
 } from "./planSymbolPlacement";
-import type { FloorLayoutDTO } from "./types";
+import type { FloorLayoutDTO, PlanDetail } from "./types";
 
 vi.mock("react-konva", () => {
   const shim = (name: string) =>
@@ -369,6 +369,31 @@ describe("CanvasViewport architectural contract", () => {
     );
     expect(screen.getByText("10.74 m² net")).toBeInTheDocument();
     expect(floor.rooms[0]!.area_m2).toBe(12);
+  });
+
+  it("hides room names, furniture and grid without changing the plan data", () => {
+    const count = (hidden?: ReadonlySet<PlanDetail>) => {
+      const { container, unmount } = render(
+        <CanvasViewport
+          floor={completeFloor()}
+          selectedRoomId={null}
+          onSelectRoom={vi.fn()}
+          hidden={hidden}
+        />,
+      );
+      const nodes = container.querySelectorAll("[data-konva-node]").length;
+      const rooms = screen
+        .getByTestId("canvas-viewport-fill")
+        .getAttribute("data-complete-room-count");
+      unmount();
+      return { nodes, rooms };
+    };
+    const all = count();
+    for (const detail of ["grid", "labels", "furniture"] as const) {
+      const part = count(new Set([detail]));
+      expect(part.nodes, detail).toBeLessThan(all.nodes);
+      expect(part.rooms).toBe(all.rooms);
+    }
   });
 
   it("marks complete source-driven geometry rendered and exposes zoom controls", () => {

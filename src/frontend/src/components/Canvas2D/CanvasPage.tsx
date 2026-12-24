@@ -14,11 +14,19 @@ import RoomSwapPanel from "./RoomSwapPanel";
 import type {
   CanvasDataDTO,
   DisciplineFilter,
+  PlanDetail,
   FloorLayoutDTO,
   RoomLayoutDTO,
 } from "./types";
 
 const Viewer = lazy(() => import("../Viewer3D/Viewer"));
+
+const PLAN_DETAILS: [PlanDetail, string][] = [
+  ["grid", "เส้นตาราง"],
+  ["labels", "ชื่อห้องและพื้นที่"],
+  ["dimensions", "ระยะของห้องที่เลือก"],
+  ["furniture", "เฟอร์นิเจอร์แนะนำ"],
+];
 
 export default function CanvasPage({ projectId }: { projectId: string }) {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -27,6 +35,7 @@ export default function CanvasPage({ projectId }: { projectId: string }) {
   const [selectedRoomId, setSelectedRoomId] = useState<string | null>(null);
   const [disciplineFilter, setDisciplineFilter] =
     useState<DisciplineFilter>("all");
+  const [hidden, setHidden] = useState<ReadonlySet<PlanDetail>>(new Set());
 
   const activeProjectId = projectId;
   const requestedRunId = searchParams.get("run_id") ?? undefined;
@@ -220,6 +229,24 @@ export default function CanvasPage({ projectId }: { projectId: string }) {
           />
         </div>
 
+        <fieldset className="canvas-tool-section">
+          <legend>แสดงบนผัง</legend>
+          {PLAN_DETAILS.map(([detail, label]) => (
+            <label key={detail}>
+              <input
+                type="checkbox"
+                checked={!hidden.has(detail)}
+                onChange={() => {
+                  const next = new Set(hidden);
+                  if (!next.delete(detail)) next.add(detail);
+                  setHidden(next);
+                }}
+              />{" "}
+              {label}
+            </label>
+          ))}
+        </fieldset>
+
         {activeFloor?.rooms[0]?.source_spec_id && (
           <LayoutGateNotice
             projectId={activeProjectId}
@@ -273,6 +300,7 @@ export default function CanvasPage({ projectId }: { projectId: string }) {
               selectedRoomId={selectedRoomId}
               onSelectRoom={handleSelectRoom}
               disciplineFilter={disciplineFilter}
+              hidden={hidden}
             />
           </div>
         </div>

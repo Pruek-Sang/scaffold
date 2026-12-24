@@ -17,7 +17,12 @@ import {
   calculateWheelTransform,
   stabilizeViewportSize,
 } from "./canvasViewportMath";
-import type { DisciplineFilter, FloorLayoutDTO, RoomLayoutDTO } from "./types";
+import type {
+  DisciplineFilter,
+  FloorLayoutDTO,
+  PlanDetail,
+  RoomLayoutDTO,
+} from "./types";
 import { DISCIPLINE_COLORS } from "./types";
 import type { Scene } from "../Viewer3D/scene";
 
@@ -89,6 +94,7 @@ interface CanvasViewportProps {
   selectedRoomId: string | null;
   onSelectRoom: (roomId: string | null) => void;
   disciplineFilter?: DisciplineFilter;
+  hidden?: ReadonlySet<PlanDetail>;
 }
 
 const DISCIPLINE_LABELS: Record<Exclude<DisciplineFilter, "all">, string> = {
@@ -190,6 +196,7 @@ export default function CanvasViewport({
   selectedRoomId,
   onSelectRoom,
   disciplineFilter = "all",
+  hidden,
   blueprint,
 }: CanvasViewportProps) {
   const [stageScale, setStageScale] = useState(0.9);
@@ -626,7 +633,7 @@ export default function CanvasViewport({
               shadowColor="rgba(0, 0, 0, 0.35)"
               shadowBlur={12}
             />
-            {gridLines.map((line, index) => (
+            {(hidden?.has("grid") ? [] : gridLines).map((line, index) => (
               <Line
                 key={`${line.x1}-${line.y1}-${index}`}
                 points={[line.x1, line.y1, line.x2, line.y2]}
@@ -736,10 +743,13 @@ export default function CanvasViewport({
                     showOutline={!completeRoomIds.has(room.room_id)}
                     viewportScale={stageScale}
                     label={roomLabels[index]?.label}
+                    hidden={hidden}
                   />
                 ))}
                 {projected.rooms.map((room, index) => {
-                  const legend = roomLabels[index]?.legend;
+                  const legend = hidden?.has("labels")
+                    ? undefined
+                    : roomLabels[index]?.legend;
                   return legend ? (
                     <FittedLabel
                       key={room.room_id}
