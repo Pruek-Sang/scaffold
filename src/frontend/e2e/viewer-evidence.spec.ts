@@ -378,6 +378,17 @@ if (input && output) {
         const expected = (scene as Scene).layers.fixtures.filter(
           (fixture) => fixture.floor_id === floor.id,
         );
+        const layers = (scene as Scene).layers;
+        const routes = [...layers.xyz, ...layers.xy, ...(layers.site_routes ?? [])]
+          .filter((route) => route.floor_id === floor.id && route.points.length > 1);
+        const paths = inset.locator("svg polyline");
+        await expect(paths).toHaveCount(routes.length);
+        const drawn = await paths.evaluateAll((lines) =>
+          lines.map((line) => line.getAttribute("points")).sort(),
+        );
+        expect(drawn).toEqual(routes.map((r) =>
+          r.points.map(([x, y]) => [x, y].join(",")).join(" "),
+        ).sort());
         const tags = inset.locator("svg rect title");
         await expect(tags).toHaveCount(expected.length);
         const titles = await tags.allTextContents();
