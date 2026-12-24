@@ -40,7 +40,9 @@ const cell = (text: string) => `"${text.replaceAll('"', '""')}"`;
 
 /** One row for each missing answer, so the owner can send the list to the right person. */
 export function missingCsv(data: ProfessionalInputs): string {
-  const rows = [["รหัส", "เรื่อง", "ผู้ให้ข้อมูล", "ตำแหน่ง", "ช่องที่ขาด", "หน่วย"]];
+  const rows = [
+    ["รหัส", "เรื่อง", "ผู้ให้ข้อมูล", "ตำแหน่ง", "ช่องที่ขาด", "หน่วย"],
+  ];
   for (const group of data.groups) {
     const unit = new Map(group.fields.map((f) => [f.label, f.unit ?? ""]));
     const add = (place: string, labels: string[]) => {

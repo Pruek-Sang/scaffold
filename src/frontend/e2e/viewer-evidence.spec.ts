@@ -354,6 +354,17 @@ if (input && output) {
       }
       await study.selectOption("");
       await stableFrame(shots.sanitary);
+      const pipes = dialog.getByRole("combobox", { name: "เลือกท่อในบ้าน" });
+      const housePipes = (scene as Scene).layers.xyz;
+      await expect(pipes.locator("option")).toHaveCount(housePipes.length + 1);
+      await pipes.selectOption(housePipes[0]!.id);
+      await expect(dialog.locator(".bim-note")).toContainText(
+        housePipes[0]!.id,
+      );
+      await expect(dialog.getByTestId("pipe-source")).toContainText("BOQ-SAN");
+      await capture("sanitary-pipe", "overview");
+      await pipes.selectOption("");
+      await stableFrame(shots.sanitary);
       const storey = dialog.getByRole("combobox", {
         name: "ชั้นสำหรับตัดและแปลน",
       });

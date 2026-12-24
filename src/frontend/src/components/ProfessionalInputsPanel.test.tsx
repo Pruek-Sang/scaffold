@@ -28,7 +28,13 @@ const data = (isLatest = true): api.ProfessionalInputs => ({
       status: "MISSING",
       records: [],
       fields: [
-        { key: "slab_drop_mm", label: "ลดพื้น", unit: "มม.", low: 0, high: 600 },
+        {
+          key: "slab_drop_mm",
+          label: "ลดพื้น",
+          unit: "มม.",
+          low: 0,
+          high: 600,
+        },
         { key: "layer1_material", label: "ชั้นที่ 1" },
       ],
     },
@@ -107,7 +113,10 @@ it("sends a value with its unit, room and source, then offers a new run", async 
   });
   expect(records[1]!.values).not.toHaveProperty("layer1_material");
   await user.click(
-    await screen.findByRole("button", { hidden: true, name: "คำนวณรุ่นแบบใหม่" }),
+    await screen.findByRole("button", {
+      hidden: true,
+      name: "คำนวณรุ่นแบบใหม่",
+    }),
   );
   expect(run).toHaveBeenCalledWith("p", "spec-2");
   const link = await screen.findByText("เปิดเอกสารรุ่นใหม่");

@@ -33,6 +33,14 @@ interface Route {
   dn_mm: number;
   system: string;
 }
+/** A sanitary route of the house. Its ID is the route code in BOQ-SAN. */
+export interface HousePipe extends Route {
+  points: XYZ[];
+  length_m?: number;
+  material?: string | null;
+  slope?: string | null;
+  fixture_id?: string | null;
+}
 export interface CoordinationRoute {
   id: string;
   design_run_id?: string;
@@ -110,7 +118,7 @@ export interface Scene {
     site_routes?: (CoordinationRoute & { system: "supply" | "drain" })[];
     site_nodes?: SiteNode[];
     site_status?: string;
-    xyz: (Route & { points: XYZ[] })[];
+    xyz: HousePipe[];
     xy: (Route & { points: [number, number, number | null][] })[];
   };
 }
@@ -290,6 +298,27 @@ export function describeFixture(s: Scene, id: string | undefined) {
     size.join("×") + " มม.",
     fixtureStatus[f.shape_status ?? ""] ?? f.shape_status,
     warning,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+const pipeSystems: Record<string, string> = {
+  supply: "น้ำดี",
+  drain: "น้ำทิ้ง",
+  soil: "น้ำโสโครก",
+  vent: "ท่ออากาศ",
+};
+/** Read a picked house pipe with the values that BOQ-SAN lists under the same ID. */
+export function describePipe(s: Scene, pipe: HousePipe) {
+  const fixture = s.layers.fixtures.find((f) => f.id === pipe.fixture_id);
+  return [
+    pipe.id,
+    pipeSystems[pipe.system] ?? pipe.system,
+    "DN " + pipe.dn_mm + " มม.",
+    pipe.material,
+    pipe.length_m != null && pipe.length_m.toFixed(3) + " ม.",
+    pipe.slope && "ลาด " + pipe.slope,
+    fixture?.tag && "ต่อกับ " + fixture.tag,
   ]
     .filter(Boolean)
     .join(" · ");
