@@ -1,0 +1,64 @@
+"""Door and window numbers on the CAD plan belong to their symbols."""
+import ezdxf
+import pytest
+from ezdxf import bbox
+
+from app.services.generators.drawing_conventions import APPID_SCAFFOLD, xdata_strings
+from app.services.generators.dxf_instance_attributes import OPENING_ATTRS, add_properties
+from app.services.generators.opening_marks import HEIGHT_MM, print_opening_marks
+
+
+def plan(crowded: bool = False):
+    document = ezdxf.new("R2010")
+    document.appids.add(APPID_SCAFFOLD)
+    space = document.modelspace()
+    block = document.blocks.new("WINDOW")
+    block.add_line((-450., 0.), (450., 0.), dxfattribs={"layer": "0"})
+    for y in (-75., 75.):
+        space.add_line((-3000., y), (3000., y))
+        space.add_line((4000. + y, -3000.), (4000. + y, 3000.))
+    # A dimension text sits where the first number would go.
+    space.add_text("1200", height=180.).set_placement((-200., -300.))
+    if crowded:
+        for step in range(-40, 41):
+            space.add_line((-6000., step * 100.), (6000., step * 100.))
+    for number, at, rotation in (("W101", (0., 0.), 0.), ("W102", (4000., 0.), 90.), ("", (2000., 0.), 0.)):
+        symbol = space.add_blockref("WINDOW", at, dxfattribs={"rotation": rotation, "layer": "A-WIND"})
+        data = xdata_strings("OPENING", f"opening_tag={number}", "span_mm=900", "opening_type=window")
+        symbol.set_xdata(APPID_SCAFFOLD, data)
+        add_properties(symbol, OPENING_ATTRS, data, 900., 150.)
+    return space
+
+
+def shown(space):
+    return [(symbol, tag) for symbol in space.query("INSERT") for tag in symbol.attribs if not tag.is_invisible]
+
+
+@pytest.mark.parametrize("crowded", [False, True])
+def test_every_numbered_opening_prints_its_number_clear_of_other_text(crowded):
+    space = plan(crowded)
+    print_opening_marks(list(space))
+    marks = shown(space)
+    assert [tag.dxf.text for _, tag in marks] == ["W101", "W102"]
+    boxes = [bbox.extents([entity]) for entity in [tag for _, tag in marks] + list(space.query("TEXT"))]
+    assert not any(a.has_intersection(b) for i, a in enumerate(boxes) for b in boxes[i + 1:])
+    if not crowded:
+        lines = [bbox.extents([line]) for line in space.query("LINE")]
+        assert not any(box.has_overlap(line) for box in boxes[:2] for line in lines)
+    assert all(tag.dxf.height == HEIGHT_MM and -90. <= tag.dxf.rotation <= 90. for _, tag in marks)
+
+
+def test_the_number_follows_a_moved_symbol():
+    space = plan()
+    print_opening_marks(list(space))
+    symbol, tag = shown(space)[0]
+    before = tag.dxf.align_point - symbol.dxf.insert
+    symbol.translate(500., 250., 0.)
+    assert (tag.dxf.align_point - symbol.dxf.insert).isclose(before)
+
+
+def test_a_plan_with_no_readable_place_is_refused():
+    space = plan()
+    space.add_text("X" * 40, height=6000.).set_placement((-20000., -3000.))
+    with pytest.raises(ValueError, match="No readable place for opening mark W101"):
+        print_opening_marks(list(space))

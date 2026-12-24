@@ -302,7 +302,11 @@
         "tests/unit/test_electrical_placement_model.py::test_lamps_stand_in_equal_bays_along_the_room",
         "tests/unit/test_house_traits.py::test_every_catalog_template_gets_the_shared_rules",
         "tests/unit/test_house_traits.py::test_rules_do_not_gain_house_names",
-        "tests/unit/test_house_traits.py::test_storeys_are_counted_from_the_plan"
+        "tests/unit/test_house_traits.py::test_storeys_are_counted_from_the_plan",
+        "tests/unit/test_opening_marks.py::test_a_plan_with_no_readable_place_is_refused",
+        "tests/unit/test_opening_marks.py::test_every_numbered_opening_prints_its_number_clear_of_other_text[False]",
+        "tests/unit/test_opening_marks.py::test_every_numbered_opening_prints_its_number_clear_of_other_text[True]",
+        "tests/unit/test_opening_marks.py::test_the_number_follows_a_moved_symbol"
       ],
       "seconds": {
         "tests/api/test_brief_configuration.py::test_canvas_rejects_mismatched_pilot_measurements": 0.011,
