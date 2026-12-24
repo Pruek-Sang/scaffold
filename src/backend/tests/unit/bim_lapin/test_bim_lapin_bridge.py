@@ -103,7 +103,11 @@ def test_lapin_ceiling_finish_geometry_uses_room_surfaces_on_both_storeys() -> N
         }
         for index, room in enumerate(chosen)
     ]
-    snapshot = {"architecture_geometry": geom, "architecture": {"ceiling_finishes": declared}}
+    # The board of a recorded system is modelled at its own thickness. A replaced material keeps the drawing value.
+    register = [{"finish_id": row["finish_id"], "catalog_code": code, "catalog_source": {"board_thickness_mm": 12}}
+                for row, code in zip(declared, ("ceiling_finish_test_type", "replaced"), strict=True)]
+    snapshot = {"architecture_geometry": geom, "architecture": {"ceiling_finishes": declared},
+                "preliminary_ceiling_parameter_register": register}
     scene = compile_bim_3d_scene(
         design_run_id=geom["design_run_id"], project_name="House", project_code="HOUSE",
         spec_id=geom["spec_id"], input_snapshot=snapshot,
@@ -112,6 +116,7 @@ def test_lapin_ceiling_finish_geometry_uses_room_surfaces_on_both_storeys() -> N
     assert [row["area_m2"] for row in scene["ceilings"]] == pytest.approx([
         chosen[0]["area_sqm"] - 0.25, chosen[1]["area_sqm"],
     ])
+    assert [row["thickness_m"] for row in scene["ceilings"]] == [0.012, 0.02]
     for row, storey, source in zip(scene["ceilings"], scene["storeys"], declared, strict=True):
         assert row["z_top_m"] - row["thickness_m"] == pytest.approx(storey["elevation_m"] + 2.45)
         assert row["id"] == source["finish_id"]

@@ -155,6 +155,9 @@ def test_open_edge_names_the_side_without_a_beam() -> None:
     # A beam that stops short leaves only its own gap.
     short = [*_ring()[:3], _beam("B4", "Y", 6, 0, 6, 5)]
     assert [(e["side"], e["length_m"]) for e in _open_edges(short, box(0, 0, 6, 7), "XY")] == [("right", 2.0)]
+    # A 0.60 m beam on another side does not lend its width to a 0.20 m beam that stands 0.15 m away.
+    apart = [{**_ring()[0], "width_m": 0.60}, *_ring()[1:3], _beam("B4", "Y", 6.15, 0, 6.15, 7)]
+    assert [(e["side"], e["length_m"]) for e in _open_edges(apart, box(0, 0, 6, 7), "XY")] == [("right", 7.0)]
 
 
 def test_bay_check_compares_room_steel_with_the_span_between_beams() -> None:

@@ -1030,8 +1030,10 @@ def _compile_room_ceilings(
         return [[x / 1000, y / 1000] for x, y in list(points)[:-1]]
 
     ceilings: list[dict[str, Any]] = []
-    # This extrusion thickness is for representation; the specified height
-    # anchors its underside independently of the selected material system.
+    # The board of the selected ceiling system, by finish and material. A Run without that record keeps the
+    # earlier drawing thickness. The specified height anchors the underside in both cases.
+    boards = {(str(row.get("finish_id")), row.get("catalog_code")): (row.get("catalog_source") or {}).get("board_thickness_mm")
+              for row in snapshot.get("preliminary_ceiling_parameter_register") or []}
     display_thickness_m = 0.02
     for storey in storeys:
         for room in sorted(rooms_by_floor[storey["id"]], key=lambda row: str(row["id"])):
@@ -1048,8 +1050,8 @@ def _compile_room_ceilings(
                 "name": f"Ceiling · {room.get('name') or room['id']}",
                 "floor_id": storey["id"], "floor_number": storey["floor_number"],
             }
-            # The coordinated HIP profile supplies a 9 mm board. Retain legacy scene thickness elsewhere.
-            thickness = .009 if finish.drops else display_thickness_m
+            board = boards.get((str(finish.finish_id), finish.material_ref))
+            thickness = float(board) / 1000 if board else .009 if finish.drops else display_thickness_m
             for index, (surface, height, drop) in enumerate(levels):
                 identity = drop.drop_id if drop else (finish.finish_id if not index else f"{finish.finish_id}:{index}")
                 ceilings.append({
