@@ -141,7 +141,7 @@ def walk_note(rows: Sequence[Mapping[str, Any]]) -> str | None:
     least = min(rows, key=lambda row: row["clear_mm"])
     place = " ".join(name for name in least["between"] if name != "ผนัง")
     return (f"เดินได้หลังวางเครื่องเรือน แคบสุด {least['clear_mm'] / 1000:.2f} ม. "
-            + (f"ข้าง {place}" if place else "ที่ช่องผนังหรือประตู"))
+            + (f"ข้าง{place}" if place else "ที่ช่องผนังหรือประตู"))
 
 
 def furniture_sizes(pieces: Sequence[Mapping[str, Any]]) -> str | None:

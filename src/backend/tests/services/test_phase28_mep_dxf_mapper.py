@@ -2660,9 +2660,10 @@ async def test_room_program_architectural_labels_and_dimensions_have_no_text_ove
             internal = next(entity for entity in broken.modelspace().query("MTEXT")
                             if _xdata(entity).get("cad_sheet_id") == sheet_id
                             and _xdata(entity).get("room_label_field") == "name")
-            door = next(entity for entity in broken.modelspace().query("ARC")
+            door = next(part for entity in broken.modelspace().query("INSERT")
                         if _xdata(entity).get("cad_sheet_id") == sheet_id
-                        and entity.dxf.layer.startswith("A-DOOR"))
+                        and entity.dxf.layer.startswith("A-DOOR")
+                        for part in entity.virtual_entities() if part.dxftype() == "ARC")
             bounds = bbox.extents((door,))
             internal.dxf.insert = ((bounds.extmin.x + bounds.extmax.x) / 2,
                                    (bounds.extmin.y + bounds.extmax.y) / 2, 0)

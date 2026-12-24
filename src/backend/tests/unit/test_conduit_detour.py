@@ -113,7 +113,7 @@ def _house(mirrored: bool) -> tuple[dict[str, Any], dict[str, Any], list[dict[st
     ]
     beam = {"id": "beam-1", "beam_code": "B2-01", "floor_number": 2, "start_x_m": x(4.0), "start_y_m": 0.0,
             "end_x_m": x(4.0), "end_y_m": 6.0, "width_m": 0.2, "depth_m": 0.55, "top_z_m": 3.2}
-    geometry = {"floors": FLOORS, "ancillary_geometry": {"beams_v2": [beam]}, "boundaries": [
+    geometry = {"design_run_id": "run-1", "floors": FLOORS, "ancillary_geometry": {"beams_v2": [beam]}, "boundaries": [
         {"x_m": a, "y_m": b} for a, b in ((0.0, 0.0), (8.0, 0.0), (8.0, 6.0), (0.0, 6.0))]}
     pipes = [{"id": "CW-1", "system": "supply", "outside_mm": 34.0, "outside_known": True, "site": False,
               "points": [(x(6.5), 1.0, 0.1), (x(6.5), 1.0, 3.1)]}]
