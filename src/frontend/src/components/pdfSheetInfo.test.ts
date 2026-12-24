@@ -93,6 +93,27 @@ describe("sheet facts read from the PDF itself", () => {
     expect(paperName(500, 500)).toBe("176 × 176 มม.");
   });
 
+  it("compares the printed REF even when the project code contains a UUID", () => {
+    const selected = "2222bbbb-0000-4000-8000-000000000002";
+    const plan = (ref: string) =>
+      readSheetInfo(
+        [
+          at("FLOOR PLAN - LEVEL 1", 40, 40, 18),
+          at("RS-1111aaaa-0000-4000-8000-000000000001", 995, 180, 10),
+          at("REF:", 1000, 798, 10.5),
+          at(ref, 1030, 798, 10.5),
+        ],
+        ...A3,
+      );
+    const current = plan("2222bbbb");
+    expect(current.run).toBe("2222BBBB");
+    expect(matchRun([current], selected)).toBe("match");
+    // A stale PDF with the project prefix must still warn, as must another run.
+    expect(matchRun([plan("1111AAAA")], selected)).toBe("mismatch");
+    expect(matchRun([plan("3333CCCC")], selected)).toBe("mismatch");
+    expect(matchRun([current, plan("3333CCCC")], selected)).toBe("mismatch");
+  });
+
   it("warns when any sheet carries another run", () => {
     const sheet = (run: string | null) => ({ run }) as SheetInfo;
     const selected = "01d7f93a-6ed2-4e7f-8a4d-d7060c6d189e";

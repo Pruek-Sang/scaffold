@@ -170,13 +170,23 @@ _VALIDATION_RULE_TH: dict[str, str] = {
 }
 
 _UUID_RE = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
+# Anchor to the generated suffix: a project code may itself contain a UUID.
+_AUDIT_RUN_RE = re.compile(
+    rf":v[0-9]+:run-(?P<run>{_UUID_RE.pattern})(?::exp-{_UUID_RE.pattern})?\Z",
+    re.IGNORECASE | re.ASCII,
+)
 
 
 def short_audit_ref(raw_ref: str | None) -> str:
-    """Compress verbose `SCAFFOLD-RUN:P-...:run-83afb600-...` strings into a clean short ref."""
+    """Print the design run from an audit tag or a standalone run reference."""
     text = str(raw_ref or "").strip()
     if not text:
         return "REF: SCAFFOLD"
+    if text.upper().startswith("SCAFFOLD-RUN:"):
+        audit = _AUDIT_RUN_RE.search(text)
+        if audit is None:
+            raise ValueError("Missing or invalid design run in PDF audit tag")
+        return f"REF: {audit.group('run')[:8].upper()}"
     m = _UUID_RE.search(text)
     if m:
         return f"REF: {m.group(0)[:8].upper()}"
