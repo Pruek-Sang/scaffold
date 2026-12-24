@@ -145,6 +145,31 @@ def meet_summary(meets: list[dict[str, Any]]) -> list[dict[str, Any]]:
             for rows in groups.values()]
 
 
+def wall_beside(at: tuple[float, float], room_id: str, geometry: dict[str, Any]) -> dict[str, Any] | None:
+    """The nearest wall of the same storey, the rooms it stands between and the distance to its face.
+
+    Zero means the axis is inside the wall. It names a place to look at and does not allow cutting that wall.
+    """
+    rooms = {str(room["id"]): room for room in geometry.get("rooms") or []}
+    floor = (rooms.get(room_id) or {}).get("floor_id")
+    walls = [wall for wall in geometry.get("walls") or [] if floor is None or wall.get("floor_id") == floor]
+    near: list[tuple[float, dict[str, Any]]] = []
+    for wall in walls:
+        (x0, y0), (x1, y1) = ((float(wall[f"{k}_x_m"]), float(wall[f"{k}_y_m"])) for k in ("start", "end"))
+        dx, dy = x1 - x0, y1 - y0
+        if not (dx or dy):
+            continue
+        t = min(1., max(0., ((at[0] - x0) * dx + (at[1] - y0) * dy) / (dx * dx + dy * dy)))
+        off = math.dist(at, (x0 + t * dx, y0 + t * dy)) - float(wall.get("thickness_m") or 0) / 2
+        near.append((round(max(0., off) * 1000, 1), wall))
+    if not near:
+        return None
+    gap = min(row[0] for row in near)
+    sides = {str(rooms[str(wall["room_id"])]["name"]) for off, wall in near
+             if off == gap and str(wall.get("room_id")) in rooms}
+    return {"rooms": sorted(sides), "gap_mm": gap}
+
+
 def conduits_below_ceiling(electrical: dict[str, Any], geometry: dict[str, Any]) -> list[dict[str, Any]] | None:
     """Level pieces that would be seen in a room under its finished ceiling. None when the Run froze no ceiling.
 
@@ -172,6 +197,8 @@ def conduits_below_ceiling(electrical: dict[str, Any], geometry: dict[str, Any])
                 under = home["box"][5] - home["board_mm"] * TICKS_PER_MM - (a[2] - RADIUS)
                 rows.append({
                     "leg_id": f"{leg['circuit_id']}:{leg['number']}", "circuit_id": leg["circuit_id"],
+                    "from": leg["from"], "to": leg["to"],
+                    "wall": wall_beside((middle[0] / SCALE, middle[1] / SCALE), str(home["room_id"]), geometry),
                     "room_id": home["room_id"], "room": names.get(str(home["room_id"]), str(home["room_id"])),
                     "xyz_m": (middle[0] / SCALE, middle[1] / SCALE, a[2] / SCALE),
                     "length_mm": round(math.dist(a, b) / TICKS_PER_MM, 1),

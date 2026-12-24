@@ -50,7 +50,14 @@ INKS = tuple(HexColor(v) for v in (
 LANE = 1.9  # Paper points between circuits that share one line on the plan.
 SHEET_NAME = "แนวท่อไฟรอตรวจ"
 MEET_HEADERS = ("พบกับ", "ข้อมูลฝั่งนั้น", "วงจร", "จุดใกล้สุด X Y Z (ม.)", "ผิวถึงผิว (มม.)")
-SHOWN_HEADERS = ("วงจร", "ห้อง", "กึ่งกลางช่วง X Y Z (ม.)", "ยาว (มม.)", "ใต้ฝ้า (มม.)")
+SHOWN_HEADERS = ("วงจร", "ห้อง · ผนังที่ใกล้สุด", "กึ่งกลางช่วง X Y Z (ม.)", "ยาว (มม.)", "ใต้ฝ้า (มม.)")
+
+
+def wall_note(wall: dict[str, Any] | None) -> str:
+    if wall is None:
+        return "ไม่มีข้อมูลผนัง"
+    name = "ผนัง " + (" / ".join(_short_room_caption(room) for room in wall["rooms"]) or "ไม่ทราบห้อง")
+    return name + (" แนวอยู่ในผนัง" if not wall["gap_mm"] else f" ห่างผิว {wall['gap_mm']:g} มม.")
 WAITING = "รอประสานงาน"
 MEET_ROOM = 460.0  # Points of table height that fit the smaller A3 plan area under its headings.
 
@@ -453,7 +460,7 @@ def _draw_meets(
         if page["shown"]:
             cursor = draw_go_eng_panel_table(
                 c, x, cursor, width - 6, section_title=f"ท่อแนวราบต่ำกว่าผิวฝ้า {WAITING}", headers=SHOWN_HEADERS,
-                rows=[(r["circuit_id"], r["room"], "{:.3f} {:.3f} {:+.3f}".format(*r["xyz_m"]), f"{r['length_mm']:.1f}",
+                rows=[(r["circuit_id"], f"{r['room']} · {wall_note(r['wall'])}", "{:.3f} {:.3f} {:+.3f}".format(*r["xyz_m"]), f"{r['length_mm']:.1f}",
                        f"{r['below_ceiling_mm']:.1f}") for r in page["shown"]],
                 col_ratios=(50, 118, 136, 66, 76), right_align_cols={3, 4}, font_size=TEXT, typo=typo, min_y=y,
                 require_complete=True) - 6
@@ -522,10 +529,11 @@ def electrical_route_book_sheet(
               if row["level"] and not row["upright"] else "ราบและตั้ง"))
     page.append(())
     shown = conduits_below_ceiling(electrical, geometry)
-    line(("ช่วงใต้ฝ้า", "วงจร", "ห้อง", "ยาว (มม.)", "X (ม.)", "Y (ม.)", "Z (ม.)", "ใต้ฝ้า (มม.)", "สถานะ"), title=True)
+    line(("ช่วงใต้ฝ้า", "วงจร", "ห้อง", "ยาว (มม.)", "X (ม.)", "Y (ม.)", "Z (ม.)", "ใต้ฝ้า (มม.)", "สถานะ", "จาก", "ถึง",
+          "ผนังที่ใกล้สุด"), title=True)
     for row in shown or []:
         line((row["leg_id"], row["circuit_id"], row["room"], float(row["length_mm"]), *(float(v) for v in row["xyz_m"]),
-              float(row["below_ceiling_mm"]), WAITING))
+              float(row["below_ceiling_mm"]), WAITING, row["from"], row["to"], wall_note(row["wall"])))
     page.append(())
     line(("ช่องพื้น", "ชั้น", "ระดับ (ม.)", "X (ม.)", "Y (ม.)", "ท่อ", "วงจร"), title=True)
     for slot in floor_openings(electrical, geometry):

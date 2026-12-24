@@ -272,6 +272,8 @@ def test_pieces_below_a_ceiling_wait_for_coordination(source: SimpleNamespace, b
     assert found and {r["room"] for r in found} == {"Living Room"} and all(r["xyz_m"][2] == 2.7 for r in found)
     # The underside of the 32 mm envelope is 116 mm lower than the ceiling at 2.800 m.
     assert {r["below_ceiling_mm"] for r in found} == {116.0}
+    # Each piece names both ends of its conduit and the nearest wall, so it can be found on site.
+    assert all(r["from"] and r["to"] and r["wall"]["gap_mm"] >= 0 for r in found)
     geometry["walls"][0]["id"] = "wall-1"
     electrical["coordination_devices"][3].update(host_wall_id="wall-1", y_m=0.14)
     assert plan_anchors(electrical, geometry) == [("receptacle", 90, 1)]
@@ -291,6 +293,7 @@ def test_pieces_below_a_ceiling_wait_for_coordination(source: SimpleNamespace, b
     book = Workbook()
     electrical_route_book_sheet(book, electrical, geometry)
     rows = [r for r in book[SHEET_NAME].iter_rows(values_only=True) if r[8] == WAITING]
+    assert all(str(r[11]).startswith("ผนัง ") for r in rows)
     assert [(r[0], r[2], r[7]) for r in rows] == [(r["leg_id"], r["room"], r["below_ceiling_mm"]) for r in found]
 
 
