@@ -96,6 +96,9 @@ def site_source_rows(spec: Mapping[str, Any], site: DXFSiteBoundaryInput, lot: S
     size = f"{_metres(lot[2] - lot[0])} × {_metres(lot[3] - lot[1])} ม."
     rows.append(["แนวเขต", size, " / ".join(sorted(origins)) or "ค่าร่าง"])
     facing, origin = _leaf(section, "front_orientation")
+    if facing is None and isinstance(spec.get("orientation"), str) and spec["orientation"]:
+        # The Brief names no side, so the Run drew the house with its default one.
+        facing, origin = spec["orientation"], "ค่าสมมติ"
     rows.append(["ทิศหน้าบ้าน", COMPASS_NAMES.get(str(facing).lower(), str(facing)), origin] if facing is not None
                 else ["ทิศหน้าบ้าน", "–", "ยังไม่มีข้อมูล"])
     north, _origin = _leaf(section, "north_direction")
