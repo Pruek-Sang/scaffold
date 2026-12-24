@@ -1,6 +1,7 @@
 {
   "fast": [
     "src/backend/tests/unit/test_archetype_catalog.py",
+    "src/backend/tests/unit/test_house_traits.py",
     "src/backend/tests/unit/test_bounded_relayout.py",
     "src/backend/tests/unit/test_layout_reviews.py",
     "src/backend/tests/unit/test_sanitary_route_design.py",
@@ -18,7 +19,9 @@
     "src/backend/tests/api/test_brief_run_replay.py",
     "src/backend/tests/unit/test_phase28i_site_source_regressions.py",
     "src/backend/tests/api/test_rbac.py",
-    "src/backend/tests/unit/civil/test_civil_v2_boq_parity.py"
+    "src/backend/tests/unit/civil/test_civil_v2_boq_parity.py",
+    "src/backend/tests/unit/test_opening_marks.py",
+    "src/backend/tests/unit/test_cad_label_width.py"
   ],
   "full": [
     "src/backend/tests/api/test_hip_pilot.py",
@@ -78,6 +81,7 @@
     "src/backend/tests/unit/test_floor_notes_fit.py",
     "src/backend/tests/unit/test_floor_plan_references.py",
     "src/backend/tests/unit/test_walk_clearance.py",
+    "src/backend/tests/unit/test_design_checks.py",
     "src/backend/tests/unit/test_site_setting_out.py",
     "src/backend/tests/unit/test_furniture_fit.py",
     "src/backend/tests/unit/test_cover_sheet_content.py",
@@ -88,6 +92,7 @@
     "src/backend/tests/unit/test_sanitary_site_works.py",
     "src/backend/tests/unit/test_wet_room_sheet.py",
     "src/backend/tests/unit/test_wet_room_details.py",
+    "src/backend/tests/unit/test_professional_inputs.py",
     "src/backend/tests/unit/bim_lapin/test_bim_quantity_readback.py",
     "src/backend/tests/unit/civil/test_column_readback.py",
     "src/backend/tests/unit/test_fixture_connection_sheet.py",

@@ -38,7 +38,8 @@ from app.services.generators.cad_package_contract import (
     wet_room_source_context,
 )
 from app.services.generators.cad_font_profile import apply_cad_font_style, canonical_cad_font, cad_callout_vertical_metrics
-from app.services.generators.dxf_instance_attributes import add_properties, spec_revision
+from app.services.generators.dxf_instance_attributes import add_properties, show_tag, spec_revision
+from app.services.generators.opening_marks import print_opening_marks
 from app.services.generators.drawing_conventions import (
     APPID_SCAFFOLD,
     CAD_VIEWPORT_FIT_PADDING,
@@ -4140,7 +4141,9 @@ def _collect_callout_routing_ink(layout: Any, sheet: CadSheetContract, viewport:
                         internal_leaders.extend(_segment_ink_bounds(a, b))
         texts = ([entity] if entity.dxftype() in {"TEXT", "MTEXT"} else
                  [row for row in entity.virtual_entities() if row.dxftype() in {"TEXT", "MTEXT"}]
-                 if entity.dxftype() == "DIMENSION" else [])
+                 if entity.dxftype() == "DIMENSION" else
+                 [row for row in entity.attribs if not row.is_invisible]
+                 if entity.dxftype() == "INSERT" else [])
         if ((str(entity.dxf.layer).startswith(("A-FIXT", "A-DOOR"))
                 or sheet.model_kind == "power_plan" and entity.dxftype() == "INSERT"
                 and _xdata_value(entity, "device_id")) and entity.dxftype() not in {"TEXT", "MTEXT"}
@@ -6925,6 +6928,9 @@ def _draw_structural_v2(
         _tag_direct_entity(column, marker="STRUCTURAL_COLUMN_SOURCE", sheet=sheet,
                            discipline="structural", source_layer="S-COLS", extra=column_tags)
         add_properties(column, COLUMN_ATTRS, xdata_strings(*column_tags), w, d)
+        if row.get("label"):
+            # Beam and footing captions start at the upper right of the grid point, so this corner stays free.
+            show_tag(column, (-w / 2 - 50., -d / 2 - 50.), 155., layers["S-ANNO"])
 
     left, bottom, right, top = _entity_bounds(list(modelspace)[start:])
     margin = 450.0
@@ -7132,6 +7138,8 @@ def _render_discipline(
             model_bounds, entity_count, active_layers = direct
 
         sheet_entities = list(modelspace)[sheet_entity_start:]
+        if sheet.model_kind == "floor_plan" and discipline_contract.discipline == "architecture":
+            print_opening_marks(sheet_entities)
         power_legends, power_detail_targets = _power_overview_catalog(
             sheet_entities, sheet, discipline_contract,
             package_contract.coordinate_system.building_rotation_deg)

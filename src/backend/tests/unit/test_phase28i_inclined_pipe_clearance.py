@@ -26,13 +26,19 @@ def test_upper_branch_clearance_uses_finished_floor_and_pipe_od(monkeypatch):
     }]}
     monkeypatch.setattr(review, "ceiling_room_geometry", lambda geometry, finish: room)
     geometry = {"design_run_id": "R", "rooms": [{"id": "K", "name": "Kitchen"}],
-                "walls": [{"floor_id": "G", "thickness_m": .15}],
+                "walls": [{"floor_id": "G", "thickness_m": t, "start_x_m": 0, "start_y_m": y, "end_x_m": 4, "end_y_m": y}
+                          for y, t in ((0, .3), (6, .1))],
                 "floors": [{"id": "G", "floor_number": 1, "level_z_m": .5}]}
     pipe = {"id": "P", "dn_mm": 100, "material": "PVC",
             "points": [[-1, 2, 3.0], [5, 2, 3.0], [5, 2, 2.9], [-1, 2, 2.9]]}
     axes = [pipe, {**pipe, "id": "edge", "points": [[0, 0, 2.9], [4, 0, 2.9]]},
             {**pipe, "id": "riser", "points": [[2, 2, 3.4], [2, 2, 2.7]]},
             {**pipe, "id": "other"}, {**pipe, "id": "unknown", "points": [[0, 2, None], [4, 2, 2.9]]}]
+    # 150 mm from the axis is inside the thick wall, but in the open room beside the thin one.
+    beside = [{**pipe, "id": f"beside-{y}", "points": [[1, y, 2.9], [3, y, 2.9]]} for y in (.15, 5.85)]
+    assert [h["pipe_id"] for h in review.pipe_ceiling_review(
+        geometry, [{"floor_id": "G"}], beside, {"beside-0.15", "beside-5.85"})] == ["beside-5.85"]
+    assert review.pipe_ceiling_review(geometry, [{"floor_id": "G"}], axes, {"P"}, floor_number=2) == []
     found, = review.pipe_ceiling_review(geometry, [{"floor_id": "G"}], axes, {"P", "edge", "riser", "unknown"})
     assert (found["room_id"], found["pipe_id"], found["leg_index"]) == ("K", "P", 2)
     assert found["underside_mm"] == pytest.approx(2900 - 500 - 57)

@@ -56,6 +56,17 @@ def _half_panels(profile: dict[str, Any], action: str = "one_way") -> list[dict[
     return panels
 
 
+def test_short_columns_are_listed_as_work_outside_the_budget() -> None:
+    from app.services.generators.unbilled_work import unbilled_work
+
+    source, geometry, bundle = _house()
+    source.calc_results["civil"]["civil_v2"] = bundle
+    lines = [line for line in column_lines(geometry, bundle) if line["pedestal_volume_m3"] > 0]
+    row, = [r for r in unbilled_work(source) if r["ref"] == "unbilled.short_column"]
+    assert lines and row["quantity"] == round(sum(line["pedestal_volume_m3"] for line in lines), 3)
+    assert row["unit"] == "m3" and row["amount"] is None and len(row["source_ids"]) == len(lines)
+
+
 def test_column_lines_follow_each_grid_from_footing_to_top() -> None:
     _, geometry, bundle = _house()
     frozen = copy.deepcopy((geometry, bundle))
@@ -155,6 +166,9 @@ def test_open_edge_names_the_side_without_a_beam() -> None:
     # A beam that stops short leaves only its own gap.
     short = [*_ring()[:3], _beam("B4", "Y", 6, 0, 6, 5)]
     assert [(e["side"], e["length_m"]) for e in _open_edges(short, box(0, 0, 6, 7), "XY")] == [("right", 2.0)]
+    # A 0.60 m beam on another side does not lend its width to a 0.20 m beam that stands 0.15 m away.
+    apart = [{**_ring()[0], "width_m": 0.60}, *_ring()[1:3], _beam("B4", "Y", 6.15, 0, 6.15, 7)]
+    assert [(e["side"], e["length_m"]) for e in _open_edges(apart, box(0, 0, 6, 7), "XY")] == [("right", 7.0)]
 
 
 def test_bay_check_compares_room_steel_with_the_span_between_beams() -> None:

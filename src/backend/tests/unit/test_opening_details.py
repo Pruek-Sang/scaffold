@@ -10,7 +10,13 @@ from reportlab.lib.pagesizes import A3, landscape
 from reportlab.pdfgen import canvas as pdf_canvas
 
 from app.services.calculators.opening_detail import opening_details
-from app.services.generators.opening_detail_sheets import draw_lintel_sheets, draw_opening_plans, lintel_text, plan_notes
+from app.services.generators.opening_detail_sheets import (
+    bay_scale,
+    draw_lintel_sheets,
+    draw_opening_plans,
+    lintel_text,
+    plan_notes,
+)
 from app.services.opening_register import door_hand, opening_numbers
 
 FACE = {"frame_face_mm": 50.0, "sash_face_mm": 30.0, "glazed": False}
@@ -132,6 +138,59 @@ def test_door_conflicts_name_the_panel_and_the_other_door() -> None:
 
 def test_no_openings_gives_no_rows() -> None:
     assert opening_details({"openings": []}) == []
+
+
+def test_a_door_dimension_steps_past_the_number_of_a_window() -> None:
+    from app.services.generators.open_area_sheets import DetailView
+    from app.services.generators.opening_detail_sheets import _dimension_text, _meets, _plan
+    from app.services.generators.pdf_design_system import SheetTypography
+    from tests.helpers.text_overlap import covered_words
+
+    def faults(step_out: bool) -> list[Any]:
+        geometry = _house()
+        geometry["openings"] = [
+            _opening("window", "bed-1", "window", 0.25, 0.5, 1.2, 0.9, opening_subtype="sliding"),
+            _opening("door", "bed-1", "door", 0.95, 0.8, 2.0, swing_side="left", swing_direction="inward")]
+        rows = opening_details(geometry)
+        buffer = io.BytesIO()
+        c = pdf_canvas.Canvas(buffer, pagesize=landscape(A3))
+        view = DetailView(c, SheetTypography.for_page(landscape(A3)), (300, 300), (0, 0), 75)
+        assert next(r for r in rows if r["id"] == "door")["swing"]["normal"][0] < 0
+        if step_out:
+            _plan(view, rows, geometry["walls"], (2000, 1500))
+        else:
+            view.text(4000 + 495, 500, "W101", side="centre", shift=(0, -3))
+            place = next(r["set_out"] for r in rows if r["id"] == "door")
+            assert place["offset_mm"] == 950
+            assert _meets(_dimension_text(view, place, 19), (*view.at(4400, 400), *view.at(4600, 600)))
+            view.dimension(place["from_mm"], place["to_mm"], 19, "950")
+        c.save()
+        with pymupdf.open(stream=buffer.getvalue(), filetype="pdf") as doc:
+            assert "950" in doc[0].get_text()
+            return covered_words(doc)
+
+    assert faults(step_out=False) == [(1, "W101", "950")]
+    assert faults(step_out=True) == []
+
+
+def test_a_wide_bay_takes_a_smaller_scale_and_stays_in_the_frame() -> None:
+    rows = opening_details(_house())
+    assert bay_scale([r for r in rows if r["lintel"]]) == 50
+    row = next(r for r in rows if r["lintel"])
+    row.update(width_mm=6000)
+    assert bay_scale([row]) == 100
+    row.update(width_mm=5000)
+    assert bay_scale([row]) == 75
+    buffer = io.BytesIO()
+    c = pdf_canvas.Canvas(buffer, pagesize=landscape(A3))
+    draw_lintel_sheets(c, landscape(A3), "ref", [row], project_name="House", project_code="P-1", first_page=4)
+    c.save()
+    with pymupdf.open(stream=buffer.getvalue(), filetype="pdf") as doc:
+        page = next(p for p in doc if "LINTELS BY OPENING" in p.get_text())
+        assert "1:75" in page.get_text() and "1:50" not in page.get_text()
+        boxes = [d["rect"] for d in page.get_drawings()]
+        frame = max((r for r in boxes if r.width < 0.99 * page.rect.width), key=lambda r: r.get_area())
+        assert all(r.x0 >= frame.x0 - 1 for r in boxes if r.width < 0.99 * page.rect.width)
 
 
 def test_sheets_print_every_number() -> None:

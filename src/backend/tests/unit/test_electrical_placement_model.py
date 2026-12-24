@@ -511,6 +511,33 @@ def _front_room(hand: str) -> dict[str, object]:
     }
 
 
+@pytest.mark.parametrize("shower_x", [0.0, 1.9])
+@pytest.mark.parametrize("count", [1, 2])
+def test_wet_room_outlets_take_the_walls_away_from_the_shower(shower_x: float, count: int) -> None:
+    from shapely.geometry import Point, box
+
+    corners = [(0., 0.), (2.8, 0.), (2.8, 1.8), (0., 1.8)]
+    walls = [{"id": name, "room_id": "bath", "floor_id": "floor-1", "thickness_m": .15,
+              "start_x_m": a[0], "start_y_m": a[1], "end_x_m": b[0], "end_y_m": b[1]}
+             for name, a, b in zip(("front", "right", "back", "left"), corners, [*corners[1:], corners[0]], strict=True)]
+    shower = box(shower_x, 0, shower_x + .9, .9)
+    kwargs = {
+        "design_run_id": uuid.UUID("10000000-0000-0000-0000-000000000033"), "walls": walls,
+        "rooms": [{"id": "bath", "floor_id": "floor-1", "floor_number": 1, "room_code": "BATH-01", "name": "Bathroom",
+                   "boundary_points": corners}],
+        "source_model_hash": "bath", "outlet_mounting_height_m": .3, "switch_mounting_height_m": 1.2,
+        "circuits": [{"circuit_id": "C-01", "type": "lighting", "quantity": 1, "room_ids": ["bath"]},
+                     {"circuit_id": "C-03", "type": "receptacle", "quantity": count, "room_ids": ["bath"]}],
+    }
+    model = build_electrical_placement_model(**kwargs, showers_by_room={"bath": [shower]})
+    outlets = [row for row in model.placements if row.device_type == "receptacle"]
+    assert len(outlets) == count
+    assert all(row.properties["host_wall_segment_id"] for row in outlets)
+    # More than a metre stays clear in this room, whichever corner holds the shower.
+    assert min(shower.distance(Point(row.x_m, row.y_m)) for row in outlets) > 1.0
+    assert model == build_electrical_placement_model(**kwargs, showers_by_room={"bath": [shower]})
+
+
 @pytest.mark.parametrize("hand", ["left", "right"])
 def test_a_pier_too_narrow_for_a_switch_plate_is_never_used(hand: str) -> None:
     source = _front_room(hand)
@@ -636,3 +663,32 @@ def test_hip_terrace_intersects_real_eaves_before_assigning_control_paths():
     assert not _terrace_eave_points(room, [room], 6)
     assert not _terrace_eave_points(room, [eaves[0]], 6)
     assert not _terrace_eave_points(room, [eaves[0], [(0, 5.99), (6, 5.99), (6, 6), (0, 6)]], 6)
+
+
+def test_equipment_moves_off_a_water_pipe_and_stays_put_without_one() -> None:
+    from types import SimpleNamespace
+
+    from app.services.mep_materializer import equipment_on_pipes, equipment_pipe_zones
+
+    room = _room("bath", x_m=0., width_m=2.8)
+    kwargs = {
+        "design_run_id": uuid.UUID("10000000-0000-0000-0000-000000000034"), "rooms": [room], "source_model_hash": "bath",
+        "circuits": [{"circuit_id": "C-14", "type": "water_heater", "quantity": 1, "room_ids": ["bath"]}],
+    }
+    heater, = build_electrical_placement_model(**kwargs).placements
+    rooms = [SimpleNamespace(id="bath", floor_id="floor-1")]
+    floors = [{"id": "floor-1", "level_z_m": 0.}]
+    x, y = heater.x_m, heater.y_m
+
+    def zones(*points: tuple[float, float, float]) -> dict[str, list]:
+        return equipment_pipe_zones([{"id": "VENT", "outside_mm": 60., "points": points}], rooms, floors, {"floor-1": 2.6})
+
+    riser = zones((x + .03, y, -.2), (x + .03, y, 2.7))
+    assert equipment_on_pipes(build_electrical_placement_model(**kwargs), riser) == [heater.label]
+    moved = build_electrical_placement_model(**kwargs, pipe_zones_by_room=riser)
+    assert equipment_on_pipes(moved, riser) == []
+    assert (moved.placements[0].x_m, moved.placements[0].y_m) != (x, y) and moved.placements[0].id == heater.id
+    # A pipe under the floor or over the conduit run leaves the equipment where it was.
+    for level in (-.2, 2.9):
+        clear = zones((x, y - 1, level), (x, y + 1, level))
+        assert build_electrical_placement_model(**kwargs, pipe_zones_by_room=clear).placements == (heater,)

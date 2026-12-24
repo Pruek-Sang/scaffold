@@ -244,3 +244,51 @@ class TestFinalizeSpec:
             headers=auth_headers_fixture,
         )
         assert resp.status_code == 409
+
+
+class TestProfessionalInputs:
+    """Values from the owner or an engineer make a new version and never change the old one."""
+
+    async def test_answers_are_saved_in_a_new_version_and_cannot_bypass_the_checks(
+        self, async_client, auth_headers_fixture, project_factory,
+    ) -> None:
+        project = await project_factory()
+        base = f"/api/v1/projects/{project['id']}/specs"
+        made = await async_client.post(base, headers=auth_headers_fixture, json={"status": "draft", "spec_json": {
+            "program": {"floor_count": 1, "bedroom_count": 2, "bathroom_count": 1, "parking_count": 0}}})
+        assert made.status_code == 201, made.text
+        first = made.json()
+        empty = await async_client.get(f"{base}/{first['id']}/professional-inputs", headers=auth_headers_fixture)
+        assert empty.status_code == 200, empty.text
+        assert {g["status"] for g in empty.json()["groups"]} == {"MISSING"}
+        record = {"code": "S02", "target": {}, "values": {"live_kn_m2": {"value": 2.0, "unit": "kN/m²"}}, "source": {
+            "document": "test basis", "issued_by": "test engineer", "issued_on": "2026-12-24", "basis": "DESIGN"}}
+
+        wrong = {**record, "values": {"live_kn_m2": {"value": 2.0, "unit": "psf"}}}
+        for method, path, body in (
+            ("POST", f"{base}/{first['id']}/professional-inputs", {"records": [wrong]}),
+            ("POST", f"{base}/{first['id']}/revise", {"edits": {"professional_inputs": {"records": [wrong]}}}),
+            ("PATCH", f"{base}/{first['id']}", {"spec_json": {**first["spec_json"], "professional_inputs": {
+                "records": [wrong]}}}),
+            ("POST", base, {"status": "draft", "spec_json": {"professional_inputs": {"records": [wrong]}}}),
+        ):
+            refused = await async_client.request(method, path, json=body, headers=auth_headers_fixture)
+            assert refused.status_code == 422, (method, path, refused.text)
+        lost = await async_client.post(f"{base}/{first['id']}/professional-inputs", headers=auth_headers_fixture, json={
+            "records": [{**record, "code": "P04", "target": {"floor_number": 9, "room_code": "NONE"},
+                         "values": {"slab_drop_mm": {"value": 50, "unit": "มม."}}}]})
+        assert lost.status_code == 422, lost.text
+
+        saved = await async_client.post(f"{base}/{first['id']}/professional-inputs", headers=auth_headers_fixture,
+                                        json={"records": [record]})
+        assert saved.status_code == 200, saved.text
+        second = saved.json()
+        assert second["version"] == first["version"] + 1 and second["is_latest"] is True
+        read = await async_client.get(f"{base}/{second['id']}/professional-inputs", headers=auth_headers_fixture)
+        group = next(g for g in read.json()["groups"] if g["code"] == "S02")
+        assert group["status"] == "PARTIAL" and group["records"][0]["values"]["live_kn_m2"]["value"] == 2.0
+        old = await async_client.get(f"{base}/{first['id']}", headers=auth_headers_fixture)
+        assert old.json()["spec_json"] == first["spec_json"] and old.json()["is_latest"] is False
+        stale = await async_client.post(f"{base}/{first['id']}/professional-inputs", headers=auth_headers_fixture,
+                                        json={"records": []})
+        assert stale.status_code == 409, stale.text

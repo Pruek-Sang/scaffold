@@ -244,7 +244,11 @@ export function buildModel(s: Scene, study = true) {
     r.points.slice(1).forEach((end, i) => {
       const start = r.points[i]!;
       if (start.some((v, j) => v !== end[j]))
-        add(metricCylinder(start, end, r.dn_mm / 2000), "sanitary", r.id);
+        add(
+          metricCylinder(start, end, r.dn_mm / 2000),
+          "sanitary",
+          r.id,
+        ).userData.floor_id = r.floor_id;
     });
   for (const layer of ["conduits", "site"] as const) {
     const routes = layer === "site" ? s.layers.site_routes : s.layers.conduits;
@@ -384,12 +388,13 @@ export function applyView(root: THREE.Group, options: Options) {
     const tone = neutral
       ? (clayColors[style] ?? "#e5e3dc")
       : (colors[style] ?? "#b1bcc6");
-    const route = key === "conduits" || key === "site";
+    const route = key === "conduits" || key === "site" || key === "sanitary";
     const focused = route && m.name === options.focusRoute;
     mat.color.set(focused ? "#ff7151" : (m.userData.tint ?? tone));
     if (route) {
       mat.emissive.copy(mat.color);
-      m.renderOrder = focused ? 6 : m.userData.anchor ? 5 : 4;
+      const order = key === "sanitary" ? 3 : 4;
+      m.renderOrder = focused ? 6 : m.userData.anchor ? 5 : order;
     }
     const clayRough = style === "glass" ? 0.25 : 0.88;
     let matRough = 0.76;

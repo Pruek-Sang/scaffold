@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any, Sequence
 
+from shapely.geometry import box
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -31,6 +32,7 @@ from app.services.electrical_placement_model import (
     structural_columns_by_floor,
 )
 from app.services.generators.base import GeneratorInput
+from app.services.house_traits import has_template, is_multi_storey
 from app.services.mep_design_basis import sanitary_axis_digest, sanitary_elevation_evidence
 from app.services.generators.electrical_models import build_electrical_models
 from app.services.generators.sanitary_route_model import (
@@ -338,6 +340,7 @@ async def read_electrical_coordination(db: AsyncSession, design_run_id: uuid.UUI
 def plan_electrical_devices(
     design_run: DesignRun, rooms: Sequence[Room], vertices: Sequence[RoomBoundaryVertex],
     calc_results: dict[str, Any], *, include_pipe_scene: bool = False,
+    pipe_zones: dict[str, list[Any]] | None = None,
 ) -> tuple[ElectricalPlacementModel, dict[str, Any]]:
     """Place once before route sizing. Persist exactly these anchors after sizing."""
     spec = getattr(design_run, "input_snapshot", None) or {}
@@ -407,6 +410,10 @@ def plan_electrical_devices(
         lane = hip_vehicle_route(arch_geom)
         if not lane or plate_spec != wall_plate_reservation(lane) or lane["run_id"] != str(design_run.id):
             raise ValueError(f"Parking wall device clearance source mismatch {design_run.id}")
+    showers: dict[str, list[Any]] = {}
+    for fixture in (spec.get("sanitary_layout") or {}).get("fixtures") or []:
+        if fixture["kind"] in {"shower", "bathtub"}:
+            showers.setdefault(str(fixture["room_id"]), []).append(box(*map(float, fixture["body_m"])))
     placement_model = build_electrical_placement_model(
         design_run_id=design_run.id,
         circuits=circuit_rows,
@@ -421,7 +428,8 @@ def plan_electrical_devices(
         ceiling_mounting_heights_m=ceiling_heights,
         service_panel_placement=service_panel,
         hip_roof_faces=terrace_faces, vehicle_lane=lane,
-        resolve_landing_walls=spec.get("landing_switch_rule") == "wall_face/1",
+        resolve_landing_walls=spec.get("landing_switch_rule") == "wall_face/1", showers_by_room=showers,
+        pipe_zones_by_room=pipe_zones,
     )
     if locate_lights:
         from app.services.electrical_placement_model import with_light_levels
@@ -452,6 +460,46 @@ def branch_devices(model: ElectricalPlacementModel, rooms: Sequence[Room]) -> li
         "x_m": d.x_m, "y_m": d.y_m, "mounting_height_m": d.properties.get("mounting_height_m"),
         "controlled_device_ids": d.properties.get("controlled_device_ids", []),
     } for d in model.placements]
+
+
+def equipment_pipe_zones(
+    axes: Sequence[dict[str, Any]], rooms: Sequence[Room], floors: Sequence[dict[str, Any]],
+    run_levels: dict[str, float],
+) -> dict[str, list[Any]]:
+    """Plan areas where a conduit that comes down from the ceiling of a room would meet a water pipe."""
+    from itertools import pairwise
+
+    from shapely.geometry import LineString, Point
+
+    from app.services.calculators.conduit_detour import KEEP_OFF, TICKS_PER_MM
+
+    zones: dict[str, list[Any]] = {}
+    for floor in floors:
+        level, floor_id = float(floor["level_z_m"]), str(floor["id"])
+        if floor_id not in run_levels:
+            continue
+        found = []
+        for pipe in axes:
+            reach = (float(pipe["outside_mm"]) / 2 + KEEP_OFF / TICKS_PER_MM) / 1000
+            for a, b in pairwise(pipe["points"]):
+                # Pipes at the floor, or over the conduit run, never meet a conduit that ends in the room.
+                if max(a[2], b[2]) > level + 0.3 and min(a[2], b[2]) - reach < level + run_levels[floor_id]:
+                    plan = Point(a[:2]) if math.dist(a[:2], b[:2]) < 1e-6 else LineString([a[:2], b[:2]])
+                    found.append(plan.buffer(reach))
+        for room in rooms:
+            if str(room.floor_id) == floor_id:
+                zones[str(room.id)] = found
+    return zones
+
+
+def equipment_on_pipes(model: ElectricalPlacementModel, zones: dict[str, list[Any]]) -> list[str]:
+    """Names of the equipment points without a wall host that stand on a water pipe."""
+    from shapely.geometry import Point
+
+    return [device.label for device in model.placements
+            if device.properties.get("placement_profile_id") == "residential-room-dedicated-inventory/1"
+            and not device.properties.get("host_wall_segment_id")
+            and any(zone.covers(Point(device.x_m, device.y_m)) for zone in zones.get(str(device.room_id), ()))]
 
 
 @dataclass(frozen=True)
@@ -499,7 +547,7 @@ def _design_pipe_model(
     spec, calc = source.spec_json, source.calc_results or {}
     electrical, sanitary = calc.get("electrical"), calc.get("sanitary") or {}
     pilot = (spec.get("architecture_geometry") or {}).get("pilot_layout") or {}
-    version = HIP_VERSION if pilot.get("archetype_id") == "SC-2F-HIP" else ROUTE_DESIGN_VERSION
+    version = HIP_VERSION if has_template(pilot) and is_multi_storey(spec["architecture_geometry"]) else ROUTE_DESIGN_VERSION
     if spec["sanitary_route_design_version"] != version:
         raise ValueError("Unknown pipe route design revision")
     if (sanitary.get("pipe_routes") or sanitary.get("route_measurements") or sanitary.get("riser_zones")
@@ -971,6 +1019,15 @@ async def _materialize_mep_results(
             "schematic_riser_count": sum(row["length_basis"] == "schematic_riser" for row in route_measurements),
             "missing_z_count": sum(row["missing_z"] for row in route_measurements),
         }
+        received = generator_input.spec_json.get("professional_inputs")
+        frozen_layout = generator_input.spec_json.get("sanitary_layout")
+        if received and frozen_layout:
+            from app.services.professional_inputs import wet_room_records
+
+            details = wet_room_records(received, rooms, frozen_layout["fixtures"], run_id=str(design_run.id),
+                                       model_hash=sanitary_model_hash)
+            if details:
+                sanitary["route_measurements"]["wet_room_details"] = details
         if (generator_input.spec_json.get("pipe_dimension_profile") and design_pipes and route_measurements
                 and not sanitary["route_measurements"]["missing_z_count"]):
             from app.services.calculators.pipe_accessories import EDITION as parts_edition
@@ -985,14 +1042,16 @@ async def _materialize_mep_results(
                 accessory_edition=parts_edition, accessories=takeoff(axes, floor_z), support_base_z_m=floor_z,
                 accessory_axis_binding="source_xyz/1",
             )
-            if (arch_geom.get("pilot_layout") or {}).get("archetype_id") == "SC-2F-HIP":
+            if has_template(arch_geom.get("pilot_layout")) and is_multi_storey(arch_geom):
                 from app.services.calculators.pipe_ceiling_review import pipe_ceiling_review
 
-                upper_branches = {s.segment_id for s in route_model.segments
-                                  if s.floor_number == 2 and s.system_class in {"soil", "drain"}
-                                  and not s.is_interfloor_riser}
                 finishes = (generator_input.spec_json.get("architecture") or {}).get("ceiling_finishes") or []
-                alerts = pipe_ceiling_review(arch_geom, finishes, axes, upper_branches)
+                alerts = []
+                for lower in sorted({int(f["floor_number"]) for f in arch_geom["floors"]})[:-1]:
+                    upper_branches = {s.segment_id for s in route_model.segments
+                                      if s.floor_number == lower + 1 and s.system_class in {"soil", "drain"}
+                                      and not s.is_interfloor_riser}
+                    alerts += pipe_ceiling_review(arch_geom, finishes, axes, upper_branches, floor_number=lower)
                 if alerts:
                     sanitary["route_measurements"]["ceiling_alerts"] = alerts
             if generator_input.spec_json.get("equipment_edition"):
@@ -1033,10 +1092,13 @@ async def _materialize_mep_results(
             sanitary["route_measurements"]["designed_terminal"] = {
                 "node_id": tank.node_id, "x_m": tank.x_m, "y_m": tank.y_m,
             }
+            from app.services.generators.pipe_line_sheet import route_marks
             from app.services.sanitary_route_design import declared_ports
             from app.services.sanitary_site_works import feed_head
 
             sanitary["route_measurements"]["fixture_ports"] = declared_ports(route_model, scene)
+            # The marks of PIPE-LAYOUT and BOQ-SAN, for the 3D model and the IFC
+            sanitary["route_measurements"]["printed_marks"] = route_marks(route_model)
 
             works = _site_works(generator_input, route_model, scene)
             sanitary["route_measurements"]["site_works"] = {
@@ -1050,7 +1112,7 @@ async def _materialize_mep_results(
             axes = _pipe_axes(generator_input.spec_json, route_model, works)
             if pipe_rows(axes) != [row for row in obstacles["rows"] if row["kind"] == "pipe"]:
                 raise ValueError(f"The conduits of {design_run.id} were routed around other water pipes")
-        if (arch_geom.get("pilot_layout") or {}).get("archetype_id") == "SC-2F-HIP":
+        if has_template(arch_geom.get("pilot_layout")) and is_multi_storey(arch_geom):
             from app.services.pilot_stack_review import soil_riser_review
 
             reviews = {}

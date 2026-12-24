@@ -8,6 +8,7 @@ from typing import Any
 
 from reportlab.lib.colors import Color, white
 from reportlab.lib.units import mm
+from reportlab.pdfbase.pdfmetrics import stringWidth
 from reportlab.pdfgen import canvas as pdf_canvas
 
 from app.services.calculators.opening_detail import BEARING, LINTEL, POST, SILL_BEAM, SPAN_REVIEW
@@ -36,6 +37,7 @@ FROM_WALL = {"left": "ซ้าย", "right": "ขวา", "below": "ล่า�
 HAND = {"left": "ซ้าย", "right": "ขวา"}
 FRAME = Color(0.36, 0.40, 0.46)
 SASH = Color(0.66, 0.70, 0.75)
+BAY_WALL, BAY_COLUMN = 700, 200  # The most wall and the column drawn on each side of a bay.
 GLASS = Color(0.72, 0.86, 0.94)
 LINTEL_TEXT = {
     "short_bearing": "ที่ฝากสั้น",
@@ -83,6 +85,20 @@ def set_out_text(row: Row) -> str:
     return f"{FROM_WALL[place['side']]} {place['offset_mm']}" if place else "-"
 
 
+def _meets(a: tuple[float, ...], b: tuple[float, ...]) -> bool:
+    return a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
+
+
+def _dimension_text(view: DetailView, place: Row, away: float) -> tuple[float, float, float, float]:
+    """The paper box that `DetailView.dimension` fills with the value."""
+    (ax, ay), (bx, by) = view.at(*place["from_mm"]), view.at(*place["to_mm"])
+    half = stringWidth(str(place["offset_mm"]), view.font, view.size) / 2 + 1
+    x, y = (ax + bx) / 2, (ay + by) / 2
+    if abs(ay - by) < 0.01:
+        return x - half, y + away + 1.2, x + half, y + away + 1.2 + view.size
+    return x + away - 1.2 - view.size, y - half, x + away - 1.2, y + half
+
+
 def _plan(view: DetailView, rows: list[Row], walls: list[Row], middle: tuple[float, float]) -> None:
     view.c.setLineWidth(0.3)
     for wall in walls:
@@ -97,6 +113,7 @@ def _plan(view: DetailView, rows: list[Row], walls: list[Row], middle: tuple[flo
         view.pen(ACCENT_NAVY if row["type"] == "window" else INK_SECONDARY, 0.6, () if row["type"] == "window" else (2, 1.5))
         if row["type"] != "door":
             view.line(row["a_mm"], row["b_mm"])
+    numbers = []
     for row in rows:
         (ax, ay), (bx, by) = row["a_mm"], row["b_mm"]
         cx, cy = (ax + bx) / 2, (ay + by) / 2
@@ -114,15 +131,22 @@ def _plan(view: DetailView, rows: list[Row], walls: list[Row], middle: tuple[flo
             at = (cx, cy + away) if flat else (cx + away * 1.5, cy)
         view.text(*at, row["number"], side="centre", shift=(0, -3),
                   colour=DRAFT if row["checks"] else ACCENT_NAVY if row["type"] == "window" else INK_PRIMARY)
+        px, py = view.at(*at)
+        half = stringWidth(row["number"], view.font, view.size) / 2 + 1
+        numbers.append((px - half, py - 3 - view.size * 0.28, px + half, py - 3 + view.size * 0.92))
+    for row in rows:
+        (ax, ay), (bx, by) = row["a_mm"], row["b_mm"]
         place = row["set_out"]
         if place and place["offset_mm"] and row["swing"]:
             # Stand on the side the leaf does not sweep, with the number clear of the wall.
             flat = abs(bx - ax) > abs(by - ay)
             side = -1 if row["swing"]["normal"][1 if flat else 0] > 0 else 1
             number_room = view.size if (side < 0) == flat else 0.0
-            view.dimension(place["from_mm"], place["to_mm"],
-                           side * (row["wall_mm"] / 2 * view.unit + 2.4 * mm + number_room),
-                           str(place["offset_mm"]), INK_SECONDARY)
+            away = row["wall_mm"] / 2 * view.unit + 2.4 * mm + number_room
+            # Step outward past the number of a neighbouring opening.
+            while any(_meets(_dimension_text(view, place, side * away), number) for number in numbers):
+                away += 1.0 * mm
+            view.dimension(place["from_mm"], place["to_mm"], side * away, str(place["offset_mm"]), INK_SECONDARY)
 
 
 def _frame_cut(view: DetailView, row: Row, *, upright: bool) -> None:
@@ -277,12 +301,12 @@ def lintel_text(row: Row) -> str:
 def _bay(view: DetailView, row: Row) -> None:
     """The real bay around one opening with its beam, lintel and posts."""
     lintel, width, wall = row["lintel"], row["width_mm"], row["lintel"]["post_height_mm"]
-    rooms = [min(700, side["room_mm"]) for side in row["sides"]]
+    rooms = [min(BAY_WALL, side["room_mm"]) for side in row["sides"]]
     view.pen(INK_SECONDARY, 0.4)
     view.box(-rooms[0], 0, width + rooms[1], wall, PALE)
     for sign, side, edge in ((-1, row["sides"][0], -rooms[0]), (1, row["sides"][1], width + rooms[1])):
-        if side["to"] == "column" and side["room_mm"] <= 700:
-            view.box(edge, 0, edge + sign * 200, wall, CONCRETE)
+        if side["to"] == "column" and side["room_mm"] <= BAY_WALL:
+            view.box(edge, 0, edge + sign * BAY_COLUMN, wall, CONCRETE)
     if row["over"]:
         soffit = row["head_mm"] + row["over"]["clear_mm"]
         top = max(wall, soffit + 200)
@@ -309,6 +333,13 @@ def _bay(view: DetailView, row: Row) -> None:
                    1.5 * mm, f"{lintel['length_mm']}", DRAFT if lintel["checks"] else ACCENT_NAVY)
 
 
+def bay_scale(rows: list[Row]) -> int:
+    """1:50, or the next scale at which the widest bay with its walls and columns stays in its half of the sheet."""
+    width, height, _, _ = adaptive_sheet_viewport_mm("A3", "landscape", plan_width_ratio=PLAN_RATIO)
+    widest = max((r["width_mm"] for r in rows), default=0) + 2 * (BAY_WALL + BAY_COLUMN)
+    return max(50, fit_scale(widest, 0, 0.47 * width * mm, height * mm))
+
+
 def draw_lintel_sheets(c: pdf_canvas.Canvas, size: tuple[float, float], audit_tag: str, rows: list[Row], *,
                        project_name: str | None, project_code: str | None, first_page: int) -> list[Row]:
     """One lintel and post schedule for each floor of A-24, with the bays that need a decision drawn above it."""
@@ -317,17 +348,18 @@ def draw_lintel_sheets(c: pdf_canvas.Canvas, size: tuple[float, float], audit_ta
         here = [r for r in rows if r["floor"] == floor]
         made = [r for r in here if r["lintel"]]
         page = first_page + len(pages)
-        area, side, typo = detail_sheet(c, size, audit_tag, page, ("ทับหลังและเสาเอ็นรายช่อง", "LINTELS BY OPENING"), "1:50",
+        shown = sorted(made, key=lambda r: (-len(r["lintel"]["checks"]), -r["width_mm"], r["number"]))[:2]
+        scale = bay_scale(shown)
+        area, side, typo = detail_sheet(c, size, audit_tag, page, ("ทับหลังและเสาเอ็นรายช่อง", "LINTELS BY OPENING"), f"1:{scale}",
                                         project_name, project_code, code="A-24")
         x, y, full, height = area
-        shown = sorted(made, key=lambda r: (-len(r["lintel"]["checks"]), -r["width_mm"], r["number"]))[:2]
         c.saveState()
         for i, row in enumerate(shown):
             left = x + i * full / 2
             name = f"ช่อง {row['number']} · {row['mark'] or 'ช่องเปิด'}"
-            draw_go_eng_view_title(c, left, y + height, name, "BAY", "1:50", typo, max_width=full * 0.47)
-            origin = (left + full / 4 - row["width_mm"] / 2 * mm / 50, y + height - 82 * mm)
-            _bay(DetailView(c, typo, origin, (0, 0), 50), row)
+            draw_go_eng_view_title(c, left, y + height, name, "BAY", f"1:{scale}", typo, max_width=full * 0.47)
+            origin = (left + full / 4 - row["width_mm"] / 2 * mm / scale, y + height - 82 * mm)
+            _bay(DetailView(c, typo, origin, (0, 0), scale), row)
         c.restoreState()
         draw_go_eng_panel_table(
             c, x, y + height - 92 * mm, full, section_title=f"ชั้น {floor} · ระยะเป็นมิลลิเมตร", typo=typo,

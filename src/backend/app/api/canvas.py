@@ -55,6 +55,7 @@ from app.services.architecture_snapshot import (
     ArchitectureGeometrySnapshot,
     load_architecture_geometry_snapshot,
 )
+from app.services.house_traits import has_template, is_multi_storey
 from app.services.geometry_selection import load_atomic_room_geometry
 
 logger = logging.getLogger("scaffold.api.canvas")
@@ -67,7 +68,7 @@ def _hip_stair(run: DesignRun | None, floor_id: uuid.UUID) -> StairPlanDTO | Non
         return None
     state = run.input_snapshot or {}
     frozen = state.get("architecture_geometry") or {}
-    if (frozen.get("pilot_layout") or {}).get("archetype_id") != "SC-2F-HIP":
+    if not (has_template(frozen.get("pilot_layout")) and is_multi_storey(frozen)):
         return None
     from app.services.calculators.stair_access import validate_stair_access_snapshot
 

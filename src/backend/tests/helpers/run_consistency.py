@@ -163,6 +163,8 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                 text = " ".join(" ".join(page.get_text().split()) for page in document)
                 references = set(re.findall(r"REF: ([0-9A-F]{8})\b", text))
                 assert references <= {run_id[:8].upper()}, references
+                cut = [line for page in document for line in page.get_text().splitlines() if "…" in line]
+                assert not cut, f"{code} prints shortened text: {cut[:3]}"
                 if code == "X2":
                     summaries = [
                         " ".join(page.get_text().split()) for page in document
@@ -972,14 +974,27 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                 (area_header,) = area_headers
                 header_text = page.get_text("text", clip=pymupdf.Rect(left, top, right, area_header.y1 + 0.1))
                 has_ceiling = "ฝ้า" in header_text
-                name_end = left + (right - left) * (0.42 if has_ceiling else 0.70)
-                area_start = left + (right - left) * (0.78 if has_ceiling else 0.70)
+                # The floor code stands between the name and the ceiling, so the name ends at its heading.
+                code_headers = [
+                    word for word in page.get_text("words", clip=pymupdf.Rect(left, top, right, area_header.y1 + 0.1))
+                    if word[4] == "พื้น"
+                ]
+                assert len(code_headers) == has_ceiling, (floor, header_text)
+                name_end = code_headers[0][0] - 1 if has_ceiling else left + (right - left) * 0.70
+                area_start = left + (right - left) * (0.80 if has_ceiling else 0.70)
                 previous = area_header.y1 + 0.1
                 printed = Counter()
+                # Each glyph belongs to the row of its baseline. A Thai tone mark of the next row reaches over the rule.
+                lines = [[char for span in line["spans"] for char in span["chars"]]
+                         for block in page.get_text("rawdict")["blocks"] for line in block.get("lines", ())]
+
+                def cell(x0, x1, y0, y1, lines=lines):
+                    parts = ("".join(char["c"] for char in line
+                                     if x0 <= char["origin"][0] < x1 and y0 < char["origin"][1] < y1) for line in lines)
+                    return " ".join(" ".join(parts).split())
+
                 for bottom in bottoms[:sum(expected.values())]:
-                    name = " ".join(page.get_text("text", clip=pymupdf.Rect(left, previous, name_end, bottom)).split())
-                    area = " ".join(page.get_text("text", clip=pymupdf.Rect(area_start, previous, right, bottom)).split())
-                    printed[(name, area)] += 1
+                    printed[(cell(left, name_end, previous, bottom), cell(area_start, right, previous, bottom))] += 1
                     previous = bottom
                 assert printed == expected, (floor, printed, expected)
             names = [rooms[code]["name"] for code in pair]
@@ -1254,6 +1269,11 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                 else:
                     assert quantity == pytest.approx(line["quantity"])
             assert not decisions
+            # Work that the model measures and no budget row prices keeps its quantity on the scope sheet.
+            unbilled = {r["ref"]: r for r in review["scope"] if r["ref"].startswith("unbilled.")}
+            assert unbilled.keys() == {"unbilled.drive", "unbilled.short_column"} | (
+                {"unbilled.gable_wall"} if case.startswith("muji") else set())
+            assert all(r["quantity"] > 0 and r["status"] == "EXCLUDED" for r in unbilled.values())
             parts = calculations["sanitary"]["route_measurements"]["accessories"]
             assert parts and not budget["unmatched"]
             supports = calculations["sanitary"]["route_measurements"]["support_check"]
@@ -1443,6 +1463,9 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                 with _pdf(files["PUMP-CALC"]) as pump_pdf:
                     assert len(pump_pdf) == 2 and "Hreq" in pump_pdf[0].get_text()
                     assert duty["code"] in pump_pdf[0].get_text()
+                    # The governing outlet carries the code of PIPE-LAYOUT, not a database number.
+                    assert re.search(r"L0\d-[A-Z]{2,3}-\d\d ·", pump_pdf[0].get_text())
+                    assert proof["fixture_id"] not in "".join(pump_pdf[0].get_text().split())
                     assert duty["code"] in pump_pdf[1].get_text()
                     # The page states the house pipes and the total with the site pipes of this Run apart.
                     total = register["site_works"]["head_with_site_feed_m"]
@@ -1639,6 +1662,8 @@ async def check_run_outputs(client, headers, config, session, project, run, case
 
     def plan_references():
         """The plan sends the reader to the right page of A2 and A6 and repeats the ceilings of E3."""
+        from openpyxl import load_workbook
+
         sides = {"SOUTH": "bottom", "NORTH": "top", "WEST": "left", "EAST": "right"}
         elevations = {sides[view["direction"]]: page for page, view in enumerate(metadata["A2"]["pages"], 1)}
         zones = {zone["id"]: zone for page in metadata["E3"]["ceiling_zones"]["pages"] for zone in page["zones"]}
@@ -1659,6 +1684,15 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                         assert ceiling.startswith(f"{zone['tag']} {zone['height_mm'] / 1000:.2f}"), (ceiling, zone)
                     assert ceiling != "ไม่มีข้อมูล" and ceiling in text, ceiling
         assert cuts == len(metadata["A6"]["canonical_sections"]) * len(metadata["FLR-PLAN-PDF"]["setting_out"]) > 0
+        # The floor code of each room is the same on the plan and in BOQ-ARCH, and every room is billed once.
+        drawn = {key: code for record in metadata["FLR-PLAN-PDF"]["setting_out"] for key, code in record["floor_codes"].items()}
+        booked = {row["room_id"]: row for row in metadata["BOQ-ARCH"]["floor_codes"]}
+        assert drawn == {key: row["code"] for key, row in booked.items()} and None not in drawn.values(), drawn
+        assert drawn.keys() == {str(room["id"]) for room in geometry["rooms"]}
+        assert all(row["boq_m2"] and row["boq_m2"] > 0 for row in booked.values()), booked
+        page = load_workbook(io.BytesIO(files["BOQ-ARCH"]), data_only=True)["รหัสพื้นรายห้อง"]
+        listed = [row[2] for row in page.iter_rows(min_row=3, max_row=2 + len(booked), values_only=True)]
+        assert listed == [row["code"] for row in metadata["BOQ-ARCH"]["floor_codes"]], listed
         return f"{len(zones)} zones, {cuts} section references"
 
     if case.startswith(("hip", "muji")):
@@ -1702,6 +1736,9 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         with _pdf(files["X3"]) as pdf:
             assert len(pdf) == 2
             text = " ".join(pdf[1].get_text().split())
+        section, ramp = placed["drive_section"], placed["drives"][0]
+        assert (section["run_mm"], section["rise_mm"]) == (ramp["length_mm"], ramp["rise_mm"])
+        assert f"รูปตัดตามแนวทางรถ 1:{section['scale']}" in text and f"ชัน {ramp['slope_percent']:.1f}%" in text
         # The plot has no survey file, and the sheet says so.
         missing = [name for name, value, _origin in placed["sources"] if value == "–"]
         assert {"หมุดเขตและพิกัด", "ระดับดินจริง", "แผนที่และภาพถ่าย"} <= set(missing)
@@ -1783,6 +1820,22 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         assert not any(f"LEVEL {storeys + 1}" in title for title in titles["FLR-PLAN-PDF"]), titles["FLR-PLAN-PDF"]
         return f"{sum(map(len, titles.values()))} named sheets in {len(titles)} PDFs"
 
+    def no_printed_word_covers_another():
+        """Every PDF of the Run, whatever house it shows."""
+        from tests.helpers.text_overlap import covered_words
+
+        faults, pages = {}, 0
+        for code, content in files.items():
+            if content[:5] == b"%PDF-":
+                with _pdf(content) as pdf:
+                    pages += len(pdf)
+                    if found := covered_words(pdf):
+                        faults[code] = found[:20]
+        assert not faults, faults
+        return f"{pages} pages"
+
+    check("TEXT-OVERLAP", no_printed_word_covers_another)
+
     def every_pipe_mark_can_be_followed():
         """One mark leads from the plan to the table, the workbook and the parts of BOQ-ARCH."""
         from openpyxl import load_workbook
@@ -1831,6 +1884,8 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             pipe = pipes[row[2]]
             assert row[6] == pipe["diameter_mm"] and row[11] == f"{pipe['from']} ไป {pipe['to']}", mark
             assert any(row[7:10] == pytest.approx(tuple(end)) for end in (pipe["points"][0], pipe["points"][-1])), mark
+        unpriced = {mark for mark, row in valves.items() if row[12] == "ยังไม่มีราคา"}
+        assert unpriced == {"V-01", "V-04", "CV-01"}, valves
         return f"{len(rows)} pipes, {len(parts)} parts, {len(valves)} valves"
 
     if case.startswith(("hip", "muji")):
@@ -2084,6 +2139,22 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                 assert f"{heater['circuit_id']} {heater['load_va']:g} VA {heater['current_a']:.2f} A" in checks, case
             with _pdf(files["A-12"]) as views:
                 xray, = [text for view in views if "A-12/5" in (text := " ".join(view.get_text().split()))]
+                whole = " ".join(" ".join(view.get_text().split()) for view in views)
+            # Each cut names the pipes that pass through it.
+            for cut in metadata["A-12"]["section_views"]:
+                axis, value = cut["place"].split()[:2]
+                index = 0 if axis == "X" else 1
+                listed = {text.split()[0] for text in cut["pipes"]}
+                along = [fixture[("y_m", "x_m")[index]] for fixture in viewer["layers"]["fixtures"]]
+                for pipe in [*viewer["layers"]["xyz"], *viewer["layers"].get("site_routes", [])]:
+                    low, high = min(p[index] for p in pipe["points"]), max(p[index] for p in pipe["points"])
+                    if not low - .002 < float(value) < high + .002:
+                        assert pipe["id"] not in listed, (case, cut["section_id"], pipe["id"])
+                    elif (low + .002 < float(value) < high - .002
+                          and all(min(along) <= p[1 - index] <= max(along) for p in pipe["points"])):
+                        # The cut may stop before a pipe outside the house, never before one among the fixtures.
+                        assert pipe["id"] in listed, (case, cut["section_id"], pipe["id"])
+                assert all(text.split()[0] in whole for text in cut["pipes"]), (case, cut["section_id"])
             assert f"วงจรที่แสดงแนวท่อ {len(electrical['circuits'])}" in xray, case
             power = {row["id"]: row for row in viewer["layers"]["power"]}
             ifc = files["BIM-MODEL"].decode("utf8")
@@ -2554,7 +2625,21 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         with _pdf(files["E3"]) as doc:
             for page in report["pages"]:
                 assert "CEILING FLOOR" in doc[page["page"] - 1].get_text()
-            assert max(page["page"] for page in report["pages"]) == len(doc) - 1  # The register is still last.
+            positions = metadata["E3"]["lamp_positions"]
+            # The lamp sheets stand between the zones and the register, which is still last.
+            assert [p["page"] for p in [*report["pages"], *positions]] == list(
+                range(len(doc) - len(report["pages"]) - len(positions), len(doc)))
+            assert Counter(p["id"] for page in positions for p in page["lamps"]) == Counter(d["id"] for d in lights)
+            plans = {page["floor_number"]: page for page in metadata["E3"]["pages"]}
+            for page in positions:
+                text = doc[page["page"] - 1].get_text()
+                assert f"LAMP POSITIONS FLOOR {page['floor_number']}" in text
+                plan = " ".join(doc[plans[page["floor_number"]]["sheet_index"] - 1].get_text().split())
+                labels = {d["id"]: d["label"] for d in lights}
+                for lamp in page["lamps"]:
+                    assert f"{lamp['tag']} {labels[lamp['id']]} " in plan, (case, lamp["tag"])
+                    assert any(value is not None for value in lamp["faces_mm"].values()), (case, lamp["tag"])
+                    assert all(f"{v:.0f}" in text for v in lamp["faces_mm"].values() if v is not None)
         return f"{len(boards)} ceilings, {len(lights)} lamps, {sum(z['bill_m2'] for z in boards.values()):.2f} m2 billed"
 
     if case.startswith(("hip", "muji")):
@@ -2652,6 +2737,54 @@ async def check_run_outputs(client, headers, config, session, project, run, case
     if case.startswith(("hip", "muji")):
         check("OPENING-NUMBERS", opening_numbers_match)
 
+    def one_code_for_each_part():
+        """The code of a part is the same in the 3D model, the IFC, the drawings, the schedules and the books."""
+        from openpyxl import load_workbook
+
+        def text(code):
+            if files[code][:4] == b"%PDF":
+                with _pdf(files[code]) as doc:
+                    return " ".join(page.get_text() for page in doc)
+            book = load_workbook(io.BytesIO(files[code]), read_only=True)
+            return " ".join(str(v) for sheet in book for row in sheet.iter_rows(values_only=True)
+                            for v in row if v is not None)
+
+        printed = {code: text(code) for code in (
+            "STR-CALC", "C4", "REBAR-SCHEDULE", "BOQ-CONC", "FIXTURE-SCHEDULE", "PIPE-LAYOUT", "BOQ-SAN", "E3", "E4",
+            "BOQ-ELEC")}
+        ifc = files["BIM-MODEL"].decode("utf8")
+        numbers = {o["id"]: o["number"] for p in metadata["A-11"]["opening_plans"] if p["kind"] == "plan"
+                   for o in p["openings"]}
+        assert {o["id"]: o.get("number") for o in scene["openings"]} == numbers
+        tags = Counter(re.findall(r"=(?:IFCDOOR|IFCWINDOW)\(.*?,#\d+,#\d+,'([^']*)',\d", ifc))
+        assert tags == Counter(numbers[key] for key, o in openings.items() if o["opening_type"] in {"door", "window"})
+        marks = calculations["sanitary"]["route_measurements"]["printed_marks"]
+        listed = {row[2]: row[1] for row in load_workbook(io.BytesIO(files["BOQ-SAN"]))["รหัสแนวท่อ"].iter_rows(
+            values_only=True) if isinstance(row[0], int)}
+        assert listed == marks == {pipe["id"]: pipe["mark"] for pipe in viewer["layers"]["xyz"]}
+        assert Counter(re.findall(r"'PrintedMark',\$,IFCTEXT\('([^']*)'\)", ifc)) == Counter(marks.values())
+        families = {
+            "column": ([c["label"] for c in scene["columns"]], ("STR-CALC", "C4", "REBAR-SCHEDULE", "BOQ-CONC")),
+            "footing": ([f["code"] for f in scene["foundations"]], ("STR-CALC", "C4", "REBAR-SCHEDULE", "BOQ-CONC")),
+            "beam": ([b["code"] for b in scene["beams"]], ("STR-CALC", "C4", "REBAR-SCHEDULE")),
+            "pipe": (list(marks.values()), ("PIPE-LAYOUT", "BOQ-SAN")),
+            "fixture": ([f["tag"] for f in viewer["layers"]["fixtures"]], ("FIXTURE-SCHEDULE", "PIPE-LAYOUT", "BOQ-SAN")),
+        }
+        broken = {}
+        for family, (codes, documents) in families.items():
+            assert codes and len(set(codes)) == len(codes), family
+            for code in documents:
+                lost = [c for c in codes if not re.search(rf"(?<![\w-]){re.escape(c)}(?![\w-])", printed[code])]
+                if lost:
+                    broken[f"{family} in {code}"] = lost
+        assert not broken, broken
+        shown = {key: row["mark"] for key, row in viewer["part_marks"].items()}
+        assert {**numbers, **{c["id"]: c["label"] for c in scene["columns"]}}.items() <= shown.items()
+        return ", ".join(f"{len(codes)} {family}s" for family, (codes, _) in families.items())
+
+    if case.startswith(("hip", "muji")):
+        check("ID-CHAIN", one_code_for_each_part)
+
     if issued is None:
         session.expire_all()
         issued = await _load_export_map(session, UUID(run_id), codes={"SLD", "LOAD-SCHEDULE", "PIPE-LAYOUT"})
@@ -2725,6 +2858,28 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         return f"{kinds['door']} door swings clear of walls and furniture, {len(halls)} corridors wide enough"
 
     check("PLAN", plan_is_usable)
+
+    def design_points_are_measured():
+        """The review list gives every place with a value, and never a pass where a limit is missing."""
+        assert measured["run_id"] == run_id
+        found = {c["code"]: c for c in measured["checks"]}
+        assert all(c["measured"] is not None for c in found.values()), found
+        rows = [row for c in found.values() for row in c["rows"]]
+        assert all((row["limit"] is None) == (row["status"] == "NEEDS_LIMIT") and row["place"] for row in rows)
+        assert not found["FOOTING_PLACE"]["rows"], found["FOOTING_PLACE"]["rows"]
+        assert found["WET_ROOM_OUTLET"]["rows"]
+        assert bool(found["GABLE_WALL_TYPE"]["rows"]) == case.startswith("muji")
+        if case.startswith("hip-"):
+            assert found["OPEN_EDGE"]["rows"]
+        if case.startswith("muji-"):
+            assert found["DOOR_LEAF_PASSAGE"]["rows"] and found["DRIVE_SLOPE"]["rows"]
+        return "; ".join(f"{row['code']} {row['place']} {row['value']} {row['unit']}" for row in rows)[:3000]
+
+    measured = (await get(f"/design-runs/{run_id}/design-checks")).json()
+    if directory:
+        # Keep the element IDs and contact coordinates even if the human-readable summary is truncated.
+        (directory / f"design-checks-{case}.json").write_text(json.dumps(measured, ensure_ascii=False), encoding="utf8")
+    check("DESIGN-CHECKS", design_points_are_measured)
 
     def calculated():
         assert {"architecture", "civil", "electrical", "sanitary", "boq"} <= calculations.keys()

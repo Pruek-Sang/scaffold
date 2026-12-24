@@ -1,5 +1,5 @@
 import { Group, Rect } from "react-konva";
-import type { RoomLayoutDTO } from "./types";
+import type { PlanDetail, RoomLayoutDTO } from "./types";
 import { getRoomColor } from "./types";
 import { METERS_TO_PX } from "./ScaleBar";
 import RoomLabel from "./RoomLabel";
@@ -16,6 +16,7 @@ interface RoomShapeProps {
   viewportScale?: number;
   doorSweeps?: Box[];
   label?: LabelLayout;
+  hidden?: ReadonlySet<PlanDetail>;
 }
 
 /**
@@ -30,6 +31,7 @@ export default function RoomShape({
   viewportScale = 1,
   doorSweeps,
   label,
+  hidden,
 }: RoomShapeProps) {
   const xPx = room.x * METERS_TO_PX;
   const yPx = room.y * METERS_TO_PX;
@@ -51,11 +53,17 @@ export default function RoomShape({
         onClick={() => onSelect(room.room_id)}
         onTap={() => onSelect(room.room_id)}
       />
-      <RoomPlanDetail room={room} doorSweeps={doorSweeps} />
+      {!hidden?.has("furniture") && (
+        <RoomPlanDetail room={room} doorSweeps={doorSweeps} />
+      )}
       {/* Room label */}
-      <RoomLabel room={room} viewportScale={viewportScale} label={label} />
+      {!hidden?.has("labels") && (
+        <RoomLabel room={room} viewportScale={viewportScale} label={label} />
+      )}
       {/* Interactive room dimensions stay clipped to the selected room. */}
-      {isSelected ? <DimensionLine room={room} /> : null}
+      {isSelected && !hidden?.has("dimensions") ? (
+        <DimensionLine room={room} />
+      ) : null}
     </Group>
   );
 }

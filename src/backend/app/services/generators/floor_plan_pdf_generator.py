@@ -60,6 +60,7 @@ from app.services.generators.drawing_conventions import (
     select_plan_drawing_scale,
     visible_audit_tag,
 )
+from app.services.generators.floor_finish_codes import floor_code, floor_code_note
 from app.services.generators.floor_plan_references import (
     car_space,
     draw_furniture_gaps,
@@ -934,31 +935,37 @@ class FloorPlanPDFGenerator(BaseGenerator):
         room_rows: list[list[str]] = []
         ceilings = room_ceilings(input_data)
         outside.record["ceilings"] = {str(rm.room_id): ceilings.get(str(rm.room_id), "-") for rm in floor_layout.rooms}
+        floors_by_room = {str(rm.room_id): floor_code(getattr(rm, "room_type", None)) for rm in floor_layout.rooms}
+        if ceilings:
+            outside.record["floor_codes"] = floors_by_room
         floor_total_area = 0.0
         for rm in floor_layout.rooms:
             area_v = float(getattr(rm, "area_m2", 0.0) or 0.0)
             floor_total_area += area_v
-            room_rows.append([str(rm.name), ceilings.get(str(rm.room_id), "-"), f"{area_v:.2f}"])
-        room_rows.append([f"รวมพื้นที่ ({len(floor_layout.rooms)} ห้อง)", "", f"{floor_total_area:.2f}"])
+            room_rows.append([str(rm.name), floors_by_room[str(rm.room_id)] or "-",
+                              ceilings.get(str(rm.room_id), "-"), f"{area_v:.2f}"])
+        room_rows.append([f"รวมพื้นที่ ({len(floor_layout.rooms)} ห้อง)", "", "", f"{floor_total_area:.2f}"])
         open_rooms = [rm for rm in floor_layout.rooms if is_open_room(rm)]
         if open_rooms and len(open_rooms) < len(floor_layout.rooms):
             open_area = sum(float(getattr(rm, "area_m2", 0.0) or 0.0) for rm in open_rooms)
-            room_rows.append([f"· ห้องในบ้าน ({len(floor_layout.rooms) - len(open_rooms)} ห้อง)", "",
+            room_rows.append([f"· ห้องในบ้าน ({len(floor_layout.rooms) - len(open_rooms)} ห้อง)", "", "",
                               f"{floor_total_area - open_area:.2f}"])
-            room_rows.append([f"· พื้นที่เปิด ({', '.join(str(rm.name) for rm in open_rooms)})", "", f"{open_area:.2f}"])
+            room_rows.append([f"· พื้นที่เปิด ({', '.join(str(rm.name) for rm in open_rooms)})", "", "", f"{open_area:.2f}"])
         if not ceilings:
-            room_rows = [[name, area] for name, _ceiling, area in room_rows]
+            room_rows = [[name, area] for name, _code, _ceiling, area in room_rows]
+        # The code is one word that cannot wrap, so its column never gets narrower than the word.
+        code_ratio = max(0.09, (stringWidth("FL1", _pdf_font_name(), typo.min_label) + 7.0) / rp_w)
         next_y = draw_go_eng_panel_table(
             c,
             rp_x,
             next_y,
             rp_w,
             section_title=f"ตารางพื้นที่ห้อง (ROOM AREA · ชั้น {floor_layout.floor_number})",
-            headers=["ห้อง (ROOM)", "ฝ้า (ม.)", "ตร.ม. (m²)"] if ceilings else ["ห้อง (ROOM)", "ตร.ม. (m²)"],
+            headers=["ห้อง (ROOM)", "พื้น", "ฝ้า (ม.)", "ตร.ม. (m²)"] if ceilings else ["ห้อง (ROOM)", "ตร.ม. (m²)"],
             rows=room_rows,
             typo=typo,
-            col_ratios=[0.42, 0.36, 0.22] if ceilings else [0.70, 0.30],
-            right_align_cols={2} if ceilings else {1},
+            col_ratios=[0.465 - code_ratio, code_ratio, 0.335, 0.20] if ceilings else [0.70, 0.30],
+            right_align_cols={3} if ceilings else {1},
             font_size=typo.min_label,
             min_y=panel_bottom,
             require_complete=True,
@@ -1342,7 +1349,9 @@ class FloorPlanPDFGenerator(BaseGenerator):
         if level is not None:
             notes.append(f"พื้นชั้นนี้ {level / 1000:+.3f} ม. ห้องน้ำยังไม่กำหนดระดับลด")
         if composition is not None:
-            notes.append("ผิวพื้นทุกห้องเป็นรายการเดียวใน BOQ ยังไม่เลือกวัสดุ")
+            codes = floor_code_note(getattr(rm, "room_type", None) for rm in floor_layout.rooms) \
+                if room_ceilings(input_data) else None
+            notes.append(codes or "ผิวพื้นทุกห้องเป็นรายการเดียวใน BOQ ยังไม่เลือกวัสดุ")
         if any(result.entry.values()):
             notes.append("ขั้นทางเข้าอ่านจากแบบ 3 มิติ ยังไม่มีใน BOQ")
         elif any(entry.values()):

@@ -62,6 +62,19 @@ def _site(vertices=((0, 0), (10000, 0), (10000, 20000), (0, 20000)), **marker) -
 ENTRY = [("floor", box(5000, 3000, 7000, 3900))]
 
 
+def test_the_drive_is_listed_as_work_outside_the_budget():
+    from app.services.generators.unbilled_work import unbilled_work
+
+    source = SimpleNamespace(spec_json={"architecture_geometry": _geometry()}, calc_results={},
+                             dxf_composition=SimpleNamespace(site_boundary=_site()))
+    row, = unbilled_work(source)
+    # 2.5 m wide from the lot line to the outer face of the front wall.
+    assert (row["ref"], row["quantity"], row["unit"]) == ("unbilled.drive", 9.75, "m2")
+    assert row["status"] == "EXCLUDED" and row["amount"] is None and "ยังไม่รวมในงบ" in row["reason"]
+    source.dxf_composition = None
+    assert unbilled_work(source) == []
+
+
 @pytest.mark.parametrize("reverse", [False, True])
 def test_distances_points_and_drive(reverse):
     result = site_setting_out(_geometry(reverse=reverse), ENTRY, 0.0, _site())
@@ -139,6 +152,10 @@ def test_sheet_prints_the_numbers_it_read():
     notes = setting_out_notes(result)
     assert any("ชัน 7.7%" in note for note in notes) and "ตรวจ: จุดต่อน้ำอยู่ในแนวทางรถ" in notes
     assert not {"walls", "roof", "entry"} & record.keys()
+    # The section along the drive repeats the length, rise and slope measured on the plan.
+    assert record["drive_section"] == {"opening_id": "car", "scale": 75, "run_mm": 3900, "rise_mm": 300}
+    for value in ("รูปตัดตามแนวทางรถ 1:75", "ยกขึ้น 0.30 ม. ชัน 7.7%", "พื้น +0.300", "ดินร่าง +0.000 ม."):
+        assert value in text, value
 
 
 @pytest.mark.parametrize("missing", ["composition", "boundary", "frontage"])

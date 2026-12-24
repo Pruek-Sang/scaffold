@@ -74,7 +74,7 @@ from app.services.generators.cad_package_contract import (
 from app.services.generators.cad_package_support import (
     build_assumptions_and_gaps_pdf,
     build_cad_cross_artifact_trace,
-    load_cad_support_assets,
+    CAD_README, CAD_README_MEMBER, load_cad_support_assets,
 )
 from app.services.generators.cad_standards_registry import (
     standards_registry_payload,
@@ -2970,6 +2970,7 @@ class DXFGenerator(BaseGenerator):
                 for package_path, asset_bytes in font_profile.package_assets().items():
                     zf.writestr(package_path, asset_bytes)
                 zf.writestr(PROFILE_MEMBER, font_profile_json)
+                zf.writestr(CAD_README_MEMBER, CAD_README.encode("utf-8-sig"))
                 zf.writestr(
                     drawing_set_proofs["validation"],
                     drawing_set_validation_json,

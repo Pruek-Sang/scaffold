@@ -7,6 +7,7 @@ import {
   type ExportDownload,
 } from "../services/scaffoldApi";
 import { downloadBlob, type DocumentViewModel } from "./documentsCatalog";
+import PdfCompare from "./PdfCompare";
 
 export interface PreviewState {
   document: DocumentViewModel;
@@ -76,6 +77,7 @@ interface DxfZipPreview {
 }
 
 interface DocumentPreviewModalProps {
+  documents?: DocumentViewModel[];
   onClose: () => void;
   onPreviewChange: (next: PreviewState | null) => void;
   preview: PreviewState;
@@ -85,6 +87,7 @@ const PdfPreviewCanvas = lazy(() => import("./PdfPreviewCanvas"));
 const XlsxPreview = lazy(() => import("./XlsxPreview"));
 
 export const DocumentPreviewModal: FC<DocumentPreviewModalProps> = ({
+  documents = [],
   onClose,
   onPreviewChange,
   preview,
@@ -229,7 +232,13 @@ export const DocumentPreviewModal: FC<DocumentPreviewModalProps> = ({
             </div>
           ) : null}
           {preview.state === "ready" ? (
-            <PreviewContent preview={preview} />
+            preview.document.format === "PDF" ? (
+              <PdfCompare current={preview.document} documents={documents}>
+                <PreviewContent preview={preview} />
+              </PdfCompare>
+            ) : (
+              <PreviewContent preview={preview} />
+            )
           ) : null}
         </div>
 

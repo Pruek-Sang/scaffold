@@ -33,6 +33,16 @@ interface Route {
   dn_mm: number;
   system: string;
 }
+/** A sanitary route of the house. Its ID is the route code in BOQ-SAN. */
+export interface HousePipe extends Route {
+  points: XYZ[];
+  length_m?: number;
+  material?: string | null;
+  slope?: string | null;
+  fixture_id?: string | null;
+  /** The mark printed on PIPE-LAYOUT. Older runs have none. */
+  mark?: string;
+}
 export interface CoordinationRoute {
   id: string;
   design_run_id?: string;
@@ -71,6 +81,8 @@ export interface Scene {
   lineage: { design_run_id: string; spec_id: string };
   surfaces: Record<string, number[]>;
   element_ranges?: Record<string, ElementRange[]>;
+  /** Codes printed in the drawings and quantity books, by part ID. */
+  part_marks?: Record<string, { mark: string; type?: string }>;
   storeys: { id: string; floor_number: number; elevation_m: number }[];
   walls: {
     id: string;
@@ -110,7 +122,7 @@ export interface Scene {
     site_routes?: (CoordinationRoute & { system: "supply" | "drain" })[];
     site_nodes?: SiteNode[];
     site_status?: string;
-    xyz: (Route & { points: XYZ[] })[];
+    xyz: HousePipe[];
     xy: (Route & { points: [number, number, number | null][] })[];
   };
 }
@@ -290,6 +302,51 @@ export function describeFixture(s: Scene, id: string | undefined) {
     size.join("×") + " มม.",
     fixtureStatus[f.shape_status ?? ""] ?? f.shape_status,
     warning,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+const partSheets: Record<string, [string, string]> = {
+  door: ["ประตู", "A-11, A-24, BOQ-DW"],
+  window: ["หน้าต่าง", "A-11, A-24, BOQ-DW"],
+  opening: ["ช่องเปิด", "A-11, A-24"],
+  column: ["เสา", "C4, STR-CALC, BOQ-CONC"],
+  foundation: ["ฐานราก", "C4, STR-CALC, BOQ-CONC"],
+};
+/** Name a picked part with its printed code and the documents that list it. */
+export function describePart(
+  s: Scene,
+  part: { id: string; category?: string } | null,
+) {
+  const code = part && s.part_marks?.[part.id];
+  const known = part && partSheets[part.category ?? ""];
+  if (!code || !known) return null;
+  const [name, sheets] = known;
+  return [
+    name + " " + code.mark,
+    code.type && "แบบ " + code.type,
+    "ดูใน " + sheets,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+const pipeSystems: Record<string, string> = {
+  supply: "น้ำดี",
+  drain: "น้ำทิ้ง",
+  soil: "น้ำโสโครก",
+  vent: "ท่ออากาศ",
+};
+/** Read a picked house pipe with the values that BOQ-SAN lists under the same ID. */
+export function describePipe(s: Scene, pipe: HousePipe) {
+  const fixture = s.layers.fixtures.find((f) => f.id === pipe.fixture_id);
+  return [
+    pipe.mark ? pipe.mark + " (" + pipe.id + ")" : pipe.id,
+    pipeSystems[pipe.system] ?? pipe.system,
+    "DN " + pipe.dn_mm + " มม.",
+    pipe.material,
+    pipe.length_m != null && pipe.length_m.toFixed(3) + " ม.",
+    pipe.slope && "ลาด " + pipe.slope,
+    fixture?.tag && "ต่อกับ " + fixture.tag,
   ]
     .filter(Boolean)
     .join(" · ");

@@ -14,6 +14,8 @@ import {
   type PreviewState,
 } from "./DocumentPreviewModal";
 import { EstimateReviewPanel } from "./EstimateReviewPanel";
+import { DesignChecksPanel } from "./DesignChecksPanel";
+import { ProfessionalInputsPanel } from "./ProfessionalInputsPanel";
 import { DocumentRunSummary } from "./DocumentRunSummary";
 import { useDocumentsQuery } from "./useDocumentsQuery";
 
@@ -219,6 +221,19 @@ const DocumentSession: FC<DocumentsPageProps> = ({
         {designRunId && (
           <EstimateReviewPanel key={designRunId} runId={designRunId} />
         )}
+        {designRunId && (
+          <DesignChecksPanel
+            key={`checks-${designRunId}`}
+            runId={designRunId}
+          />
+        )}
+        {designRunId && (
+          <ProfessionalInputsPanel
+            key={`inputs-${designRunId}`}
+            projectId={projectId}
+            runId={designRunId}
+          />
+        )}
         {scheduleQuery.isError ? (
           <div className="documents-inline-error">
             Could not load project schedule. Documents need the latest project
@@ -311,6 +326,7 @@ const DocumentSession: FC<DocumentsPageProps> = ({
 
       {preview ? (
         <DocumentPreviewModal
+          documents={documents}
           preview={preview}
           onClose={() => setPreview(null)}
           onPreviewChange={setPreview}

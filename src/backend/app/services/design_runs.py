@@ -33,6 +33,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import load_only, selectinload
 
 from app.core.money import line_total_thb, sum_thb
+from app.services.house_traits import has_fixed_frame, is_multi_storey
 from app.services.calculators.floor_plate_source import FLOOR_PLATE_RULE
 from app.services.calculators.wall_datum_source import WALL_DATUM_RULE
 from app.services.calculators.foundation_source import (
@@ -939,6 +940,8 @@ async def execute_design_run(
             runtime_snapshot["auto_panel"] = initial_snapshot["auto_panel"]
         if "brief_configuration" in spec.spec_json:
             runtime_snapshot["brief_configuration"] = deepcopy(spec.spec_json["brief_configuration"])
+        if "professional_inputs" in spec.spec_json:
+            runtime_snapshot["professional_inputs"] = deepcopy(spec.spec_json["professional_inputs"])
         ancillary_geometry = await load_architecture_ancillary_geometry(
             db,
             project_id=run.project_id,
@@ -1471,8 +1474,7 @@ async def execute_design_run(
                 hot_water = hot_water_choice(runtime_snapshot.get("brief_configuration"))
                 if hot_water is not None:
                     runtime_snapshot["hot_water_study"] = hot_water
-        if (pilot_layout.get("frame_study") == "fixed-frame-1217-v1"
-                and pilot_layout.get("archetype_id") in {"SC-1F-MUJI", "SC-2F-HIP"}
+        if (has_fixed_frame(pilot_layout)
                 and not (architecture_snapshot.get("ancillary_geometry") or {}).get("riser_zones")
                 and not any(plumbing.get(key) for key in ("riser_zones", "pipe_routes", "route_measurements"))
                 and not (plumbing.get("route_constraints") or {}).get("wastewater_terminal")):
@@ -1517,7 +1519,7 @@ async def execute_design_run(
             from app.services.sanitary_route_design import HIP_VERSION, VERSION as route_design_version
 
             runtime_snapshot["sanitary_route_design_version"] = (
-                HIP_VERSION if pilot_layout["archetype_id"] == "SC-2F-HIP" else route_design_version)
+                HIP_VERSION if is_multi_storey(runtime_snapshot[ARCHITECTURE_SNAPSHOT_KEY]) else route_design_version)
         if draft and "brief_parking_clearance" in runtime_snapshot:
             from app.services.muji_preliminary import review_carport_section
 
@@ -1525,6 +1527,9 @@ async def execute_design_run(
                 runtime_snapshot[ARCHITECTURE_SNAPSHOT_KEY], runtime_snapshot["muji_plan_review"], draft,
             )
         runtime_snapshot["takeoff_review_version"] = 1
+        from app.services.generators.unbilled_work import VERSION as unbilled_work_version
+
+        runtime_snapshot["unbilled_work_version"] = unbilled_work_version
 
         # Materialize the same geometry-enriched calculation snapshot that
         # document generators consume.  This prevents typed DB rows and export
@@ -1643,7 +1648,12 @@ async def execute_design_run(
                             )
                 electrical["service_panel_placement"] = panel
 
-        from app.services.mep_materializer import branch_devices, plan_electrical_devices
+        from app.services.mep_materializer import (
+            branch_devices,
+            equipment_on_pipes,
+            equipment_pipe_zones,
+            plan_electrical_devices,
+        )
 
         prepared = None
         pipes = None
@@ -1671,6 +1681,13 @@ async def execute_design_run(
 
                 electrical["branch_run_levels"] = run_levels
                 pipes = draft_pipes(run, list(rooms), room_boundary_vertices, calc_dict, prepared[1])
+                if pipes:
+                    zones = equipment_pipe_zones(pipes.axes, list(rooms), architecture["floors"], run_levels)
+                    if equipment_on_pipes(prepared[0], zones):
+                        # The pipes do not depend on the devices, so the equipment is the part that moves.
+                        prepared = plan_electrical_devices(
+                            run, list(rooms), room_boundary_vertices, calc_dict, pipe_zones=zones)
+                        devices = branch_devices(prepared[0], list(rooms))
                 # The frame has already lowered the ceilings at its beams, so these are the final levels.
                 electrical["branch_obstacles"] = freeze_obstacles(
                     architecture, pipes.axes if pipes else [],
@@ -1978,8 +1995,7 @@ async def execute_design_run(
                     runtime_snapshot["preliminary_price_origin"] = initial_snapshot["preliminary_price_origin"]
                 if "preliminary_price_rows" in initial_snapshot:
                     runtime_snapshot["preliminary_price_rows"] = initial_snapshot["preliminary_price_rows"]
-        if (pilot_layout.get("archetype_id") in {"SC-1F-MUJI", "SC-2F-HIP"}
-                and pilot_layout.get("frame_study") == "fixed-frame-1217-v1"
+        if (has_fixed_frame(pilot_layout)
                 and runtime_snapshot.get("regional_cost_reference")):
             from app.services.calculators.public_price_reference import (
                 masonry_price_snapshot, resolve_public_snapshot, septic_price_snapshot,
@@ -2243,8 +2259,8 @@ async def list_design_runs(
     stmt = (
         select(DesignRun)
         .options(load_only(
-            DesignRun.id, DesignRun.project_id, DesignRun.price_book_id, DesignRun.status,
-            DesignRun.input_snapshot, DesignRun.result_summary, DesignRun.started_at,
+            DesignRun.id, DesignRun.project_id, DesignRun.spec_id, DesignRun.price_book_id,
+            DesignRun.status, DesignRun.input_snapshot, DesignRun.result_summary, DesignRun.started_at,
             DesignRun.finished_at, DesignRun.created_at, raiseload=True,
         ))
         .where(*visible)

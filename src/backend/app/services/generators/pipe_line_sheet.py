@@ -121,6 +121,8 @@ def valve_rows(works: dict[str, Any] | None) -> list[dict[str, Any]]:
         if mark not in drafted or pipe is None:
             raise ValueError(f"Drafted valve {mark} has no pipe")
         rows.append({"mark": mark, "kind": kind, "system": "supply", "pipe": pipe_id, "dn_mm": pipe["diameter_mm"],
+                     # The budget allows one valve in and one out for each tank. The others have no price yet.
+                     "price": "อยู่ในงบเผื่อวาล์วถัง" if mark in {"V-02", "V-03"} else "ยังไม่มีราคา",
                      "flow": f"{pipe['from']} ไป {pipe['to']}", "xyz_m": tuple(pipe["points"][end])})
     if len(drafted) != len(rows):
         raise ValueError("A drafted valve is not in the valve table")
@@ -224,7 +226,9 @@ def _draw_view(
     c.setFont(get_pdf_font_name(), TEXT)
     for room in rooms:
         corner_x, corner_y = at(room.x_m, room.y_m)
-        if corner_x + 5 + c.stringWidth(room.room_name, get_pdf_font_name(), TEXT) <= area[2]:
+        # A room beyond this view is left out. A clipped name would stay in the file under the table below.
+        if (area[0] <= corner_x + 5 and corner_x + 5 + c.stringWidth(room.room_name, get_pdf_font_name(), TEXT) <= area[2]
+                and area[1] <= corner_y + 2 and corner_y + 5 + TEXT <= area[3]):
             c.drawString(corner_x + 5, corner_y + 5, room.room_name)
     c.restoreState()
     drawn = []
@@ -351,7 +355,8 @@ def draw_line_list(
             col_ratios=(1.1, .4, 2.6), right_align_cols={1}, font_size=TEXT, typo=typo, min_y=bottom, require_complete=True)
     if valves:
         draw_go_eng_panel_table(
-            c, x, bottom + valves_h - 2, width, section_title="วาล์วระบบน้ำดีนอกบ้าน",
+            c, x, bottom + valves_h - 2, width, section_title="วาล์วระบบน้ำดีนอกบ้าน · ยังไม่มีราคา "
+            + " ".join(row["mark"] for row in valves if row["price"] == "ยังไม่มีราคา"),
             headers=("รหัส", "หน้าที่", "DN", "บนท่อ", "ทิศน้ำไหล", "X (ม.)", "Y (ม.)", "Z (ม.)"),
             rows=[(row["mark"], row["kind"], row["dn_mm"], row["pipe"], row["flow"], *(f"{v:.3f}" for v in row["xyz_m"]))
                   for row in valves],
@@ -397,14 +402,14 @@ def line_book_sheets(
         _write(sheet, row, ["ชิ้น", name, count, sizes])
     if valves:
         row += 2
-        _write(sheet, row, ["วาล์วระบบน้ำดีนอกบ้าน ชนิดและรุ่นรอเลือก ไม่รวมในราคา"], bold=True)
+        _write(sheet, row, ["วาล์วระบบน้ำดีนอกบ้าน ชนิดและรุ่นรอเลือก"], bold=True)
         row += 1
         _write(sheet, row, ["รหัส", "หน้าที่", "บนท่อ", "ระบบ", None, None, "DN (มม.)", "X (ม.)", "Y (ม.)", "Z (ม.)", None,
-                            "ทิศน้ำไหล"], bold=True)
+                            "ทิศน้ำไหล", "ราคา"], bold=True)
         for valve in valves:
             row += 1
             _write(sheet, row, [valve["mark"], valve["kind"], valve["pipe"], SYSTEMS[valve["system"]], None, None,
-                                valve["dn_mm"], *valve["xyz_m"], None, valve["flow"]])
+                                valve["dn_mm"], *valve["xyz_m"], None, valve["flow"], valve["price"]])
     sheet.freeze_panes = "D5"
     sheet.auto_filter.ref = f"A4:N{last}"
     for col, size in enumerate((9, 26, 26, 24, 8, 12, 11, 12, 12, 12, 10, 24, 12, 10), 1):

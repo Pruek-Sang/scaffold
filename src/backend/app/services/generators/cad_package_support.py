@@ -30,6 +30,26 @@ _SUPPORT_ASSETS = {
     "plot-styles/SCAFFOLD-MONO.ctb": "SCAFFOLD-MONO.ctb",
 }
 
+CAD_README_MEMBER = "README-CAD.txt"
+CAD_README = (
+    "PRELIMINARY / NOT FOR CONSTRUCTION\n\n"
+    "ก่อนเปิดแบบ\n"
+    "1. แตกไฟล์ ZIP ทั้งชุดก่อน อย่าเปิดแบบจากใน ZIP\n"
+    "2. แบบใช้ฟอนต์ Sarabun ซึ่งอยู่ในโฟลเดอร์ fonts ถ้าโปรแกรม CAD ตั้งรายการค้นหาฟอนต์ได้ ให้เพิ่มโฟลเดอร์นี้\n"
+    "   บางโปรแกรม เช่น CADCraft ไม่อ่านฟอนต์ที่วางข้างไฟล์และใช้ฟอนต์ของตัวเองแทน\n"
+    "   ป้ายข้างผังและชื่อห้องล็อกความกว้างหรือบรรทัดไว้แล้ว จึงไม่ชนกัน แต่หน้าตาตัวอักษรจะต่างจาก PDF\n"
+    "3. พิมพ์ด้วย plot-styles/SCAFFOLD-MONO.ctb\n\n"
+    "เมื่อแก้แบบใน CAD\n"
+    "- เลขประตู หน้าต่าง และเสา เป็นส่วนหนึ่งของ Block จึงเลื่อนและหมุนตามกัน\n"
+    "- ป้ายที่มีเส้นนำ สายไฟ ท่อ ระยะ และช่องเปิดในผนัง ไม่เลื่อนตาม Block ต้องแก้เอง\n"
+    "- รหัสของแต่ละชิ้นอยู่ใน Properties ของ Block ช่อง TAG\n"
+    "- การแก้ในไฟล์ CAD ไม่ย้อนกลับไปที่โมเดล IFC หรือ BOQ ถ้าต้องการให้ทุกเอกสารตรงกัน ให้แก้ในเว็บแล้วสร้างเอกสารใหม่\n\n"
+    "Extract the whole ZIP first. The drawings use the Sarabun font in the fonts folder; add that folder to the\n"
+    "font search path if the CAD program has one. Some programs, CADCraft for example, ignore a font beside the\n"
+    "file and use their own; plan callouts and room names keep their width or line breaks. Door, window and column marks move with their blocks. Leader labels,\n"
+    "wires, pipes, dimensions and wall openings do not. CAD edits do not return to the model, the IFC or the BOQ.\n"
+)
+
 
 def load_cad_support_assets() -> tuple[dict[str, bytes], dict[str, Any]]:
     """Load versioned native CAD assets and return byte-level provenance."""

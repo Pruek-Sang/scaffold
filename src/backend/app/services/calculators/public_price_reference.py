@@ -103,6 +103,20 @@ async def resolve_public_snapshot(db: Any) -> dict[str, Any]:
     return _snapshot("database", rates)
 
 
+# The frozen edition was written beside two houses. Any house reads the same rows, so the wording is general here.
+_WORDING = {
+    "C2066": {"note": "เทียบกับวงจรปั๊มของบ้าน รอกราฟ Q–H"},
+    "C2067": {"note": "เทียบกับวงจรปั๊มของบ้าน รอกราฟ Q–H"},
+    "C2039": {"note": "ตรวจรุ่นและฐานรอง"},
+    "C2040": {"note": "ตรวจรุ่นและฐานรอง"},
+    "E1017": {"note": "รวมติดตั้ง เทียบเมื่อขนาดตรงกับแบบ"},
+    "A5014": {"note": "ใช้เมื่อแบบมีเหล็กขนาดนี้"},
+    "A5015": {"note": "ใช้เมื่อแบบมีเหล็กขนาดนี้"},
+    "B1065": {"note": "ไม่ยืนยันฉนวน PU หรือทรงหลังคาของแบบ"},
+    "B8006": {"name": "ปูกระเบื้องขั้นบันได"},
+}
+
+
 def public_rates(snapshot: dict[str, Any]) -> dict[str, dict[str, Any]]:
     """Reproduce a saved run without a new lookup or a change of source."""
     if (not isinstance(snapshot, dict) or snapshot.get("origin") not in ("database", "bundled")
@@ -116,7 +130,7 @@ def public_rates(snapshot: dict[str, Any]) -> dict[str, dict[str, Any]]:
             "material": rate["material_thb"], "labor": rate["labor_thb"], "basis": item["price_basis"],
             "vat": {"VAT_INCLUDED": "รวม VAT", "VAT_EXCLUDED": "แยก VAT", "UNCONFIRMED": "รอตรวจ VAT"}[item["vat_basis"]],
             "source": item["source_name_th"], "date": item["source_date"], "url": item["source_url"],
-            "note": item["note_th"],
+            "note": item["note_th"], **_WORDING.get(item["ref_key"], {}),
         }
     return rates
 

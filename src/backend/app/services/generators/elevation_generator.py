@@ -415,9 +415,12 @@ class ElevationGenerator(BaseGenerator):
             canvas.setFont(get_pdf_font_name(bold=True), 7.8)
             canvas.setFillColor(INK_SECONDARY)
             canvas.drawString(tb_x + 2.2 * mm, ry_bot + row_h * 0.34, lbl)
-            canvas.setFont(get_pdf_font_name(bold=(idx in (0, 1, 2))), 8.3)
+            value_font = get_pdf_font_name(bold=(idx in (0, 1, 2)))
+            canvas.setFont(value_font, 8.3)
             canvas.setFillColor(INK_PRIMARY if idx != 5 else STATUS_PRELIM_FG)
-            disp_val = val if len(val) <= 38 else val[:37] + "…"
+            disp_val, room = val, tb_w - label_col_w - 4.5 * mm
+            while len(disp_val) > 2 and canvas.stringWidth(disp_val, value_font, 8.3) > room:
+                disp_val = disp_val[:-2] + "…"
             canvas.drawString(tb_x + label_col_w + 2.5 * mm, ry_bot + row_h * 0.34, disp_val)
 
         # Discreet bottom-left footer outside border

@@ -46,6 +46,25 @@ def model_section_cuts(ancillary: Mapping[str, Any], scene: Mapping[str, Any]) -
                         [storey["elevation_m"] for storey in scene["storeys"]])
 
 
+def pipe_crossings(scene: Mapping[str, Any], cut: SectionCut) -> list[str]:
+    """Name each pipe that passes through the cut, with its size and centre level there."""
+    (x0, y0), (ax, ay), (vx, vy) = cut.start, cut.along, cut.view
+    rows = [pipe for pipe in (scene.get("sanitary") or {}).get("pipes", [])
+            if pipe["basis"] == "source_xyz_centerline"]
+    crossings = []
+    for pipe in [*rows, *(scene.get("site_routes") or [])]:
+        points = [((x - x0) * ax + (y - y0) * ay, (x - x0) * vx + (y - y0) * vy, z) for x, y, z in pipe["points"]]
+        for (s0, d0, z0), (s1, d1, z1) in zip(points, points[1:], strict=False):
+            # A pipe that ends on the plane counts once. A pipe that runs in the plane is not cut.
+            if (d0 < 0) == (d1 < 0):
+                continue
+            ratio = d0 / (d0 - d1)
+            station, level = s0 + ratio * (s1 - s0), z0 + ratio * (z1 - z0)
+            if -1e-6 <= station <= cut.length + 1e-6:
+                crossings.append((round(station, 4), f"{pipe['id']} DN{pipe['dn_mm']:g} {level:+.3f}"))
+    return [text for _, text in sorted(crossings)]
+
+
 def cut_specifications(
     scene: Mapping[str, Any], roof_rows: Sequence[Mapping[str, Any]], reports: Sequence[Mapping[str, Any]],
 ) -> dict[str, str]:
@@ -144,13 +163,17 @@ def draw_section_cut_sheets(
             c.drawImage(ImageReader(io.BytesIO(png)), x + 2 * mm, bottom + 2 * mm, width=picture_w,
                         height=picture_h, preserveAspectRatio=True, anchor="c")
             c.restoreState()
-            reports.append(report)
+            pipes = pipe_crossings(scene, cut)
+            reports.append({**report, "pipes": pipes})
             shown.append({"section_id": cut.section_id, "sheet": f"A-12/{number}", "place": cut.place,
-                          "view_direction": cut.direction, "materials": report["materials"], "codes": report["codes"]})
+                          "view_direction": cut.direction, "materials": report["materials"], "codes": report["codes"],
+                          "pipes": pipes})
         materials = {key for report in reports for key in report["materials"]}
         cursor = _legend(c, sx, sy + sh, sw, sorted(materials), cut_specifications(scene, roof_rows, reports), typo)
         rows = [(cut.section_id, label, ", ".join(report["codes"].get(kind) or ["ไม่ถูกตัด"]))
                 for cut, report in zip(group, reports, strict=True) for kind, label in _CODE_LABELS]
+        rows += [(cut.section_id, "ท่อ", ", ".join(report["pipes"]) or "ไม่ถูกตัด")
+                 for cut, report in zip(group, reports, strict=True)]
         cursor = draw_go_eng_panel_table(
             c, sx, cursor, sw, section_title="ชิ้นส่วนที่ถูกตัด (CUT MEMBERS)", headers=("รูปตัด", "ชิ้นส่วน", "รหัส"),
             rows=rows, col_ratios=(.19, .25, .56), typo=typo, min_y=sy + 2 * mm, require_complete=True,
@@ -159,6 +182,7 @@ def draw_section_cut_sheets(
             c, sx, cursor - 2 * mm, sw, section_title="การอ่านภาพ", typo=typo, min_y=sy + 2 * mm,
             notes=["ใช้แนวตัดและทิศมองเดียวกับ A6 ระยะและระดับให้ยึดตาม A6",
                    "เสาเข็มที่ยังไม่มีความยาวแสดงเพียงช่วงบน",
+                   "ท่อแสดงรหัส ขนาด และระดับแกนท่อที่แนวตัด (ม.)",
                    "แบบเบื้องต้น ห้ามใช้ก่อสร้าง รอวิศวกรตรวจสอบ"],
         )
     return shown

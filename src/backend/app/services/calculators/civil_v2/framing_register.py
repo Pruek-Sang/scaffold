@@ -16,7 +16,7 @@ from app.services.calculators.foundation_source import PEDESTAL_MIN_SIZE_M, foun
 from .framing_load_path import _room_polygon
 from .rebar_takeoff import COLUMN_LAP_ALLOWANCE_M
 from .slab_bays import MIN_AREA_M2 as _MIN_AREA_M2, bay_name, bay_requirement, beam_cells
-from .support_transfer import _projected_intervals
+from .support_transfer import _interval, _projected_intervals
 
 Row = dict[str, Any]
 _TOL_M = 0.001
@@ -142,7 +142,6 @@ def _parts(shape: Any) -> list[Polygon]:
 def _open_edges(beams: list[Row], shape: Polygon, axes: str) -> list[Row]:
     """Stretches of the bearing edges that no beam section passes under."""
     x0, y0, x1, y1 = shape.bounds
-    reach = max((float(b["width_m"]) for b in beams), default=0.0) / 2 + 1e-6
     result = []
     for side, axis, lo, hi, station in (
         ("bottom", "X", x0, x1, y0), ("top", "X", x0, x1, y1),
@@ -150,7 +149,10 @@ def _open_edges(beams: list[Row], shape: Polygon, axes: str) -> list[Row]:
     ):
         if axis not in axes:
             continue
-        for a, b, tied in _projected_intervals(beams, axis, lo, hi, station, capture_m=reach):
+        # Each beam reaches half of its own width. A wide beam elsewhere on the floor closes nothing here.
+        under = [b for b in beams if b["axis"] == axis
+                 and abs(station - _interval(b, axis)[2]) < float(b["width_m"]) / 2 + 1e-6]
+        for a, b, tied in _projected_intervals(under, axis, lo, hi, station, capture_m=math.inf):
             if not tied and b - a > _TOL_M:
                 ends = ((a, station), (b, station)) if axis == "X" else ((station, a), (station, b))
                 result.append({"side": side, "length_m": round(b - a, 4), "ends_m": ends})

@@ -36,6 +36,7 @@ from app.services.generators.sanitary_route_model import (
     SanitaryFixture,
     SanitarySegment,
     build_sanitary_route_model,
+    with_riser_labels,
 )
 
 
@@ -93,7 +94,7 @@ def synchronize_dxf_composition_with_mep(
         routes = _map_sanitary_routes(
             input_data,
             composition,
-            route_model.segments,
+            with_riser_labels(route_model).segments,  # The marks of PIPE-LAYOUT and BOQ-SAN
             route_model_hash,
         )
 

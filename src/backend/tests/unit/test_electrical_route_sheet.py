@@ -12,6 +12,8 @@ import pytest
 from openpyxl import Workbook
 from reportlab.lib.pagesizes import A3, landscape, portrait
 from reportlab.pdfgen import canvas
+from shapely.geometry import LineString, Polygon, box
+from shapely.ops import unary_union
 
 from app.services.calculators.branch_route import ceiling_run_levels, measure_branch, segment_totals, verify_branch_routes
 from app.services.electrical_clearance_review import (
@@ -28,6 +30,7 @@ from app.services.generators.electrical_route_sheet import (
     SHEET_NAME,
     WAITING,
     _meet_sets,
+    _name_spot,
     draw_route_page,
     electrical_route_book_sheet,
     route_pages,
@@ -237,6 +240,21 @@ def test_sheets_name_the_same_circuits_boxes_and_totals(source: SimpleNamespace,
         assert value in " ".join(texts[4].split()), value
 
 
+def test_a_room_name_leaves_the_lamp_and_the_conduit_clear() -> None:
+    room = box(0, 0, 120, 80)
+    assert _name_spot(room, 20, LineString()) == (60, 40)
+    lamp = unary_union([box(55, 35, 65, 45), LineString([(60, 40), (60, 80)])])
+    x, y = _name_spot(room, 20, lamp)
+    name = box(x - 20, y - 7, x + 20, y + 8)
+    assert room.covers(name) and name.disjoint(lamp)
+    # An L-shaped room keeps its name inside its own walls.
+    corner = Polygon([(0, 0), (120, 0), (120, 80), (80, 80), (80, 30), (0, 30)])
+    x, y = _name_spot(corner, 15, box(55, 35, 65, 45))
+    assert corner.covers(box(x - 15, y - 7, x + 15, y + 8))
+    # A room without a clear spot still shows its name in the middle.
+    assert _name_spot(box(0, 0, 30, 12), 20, box(0, 0, 30, 12)) == (15, 6)
+
+
 def test_many_meetings_share_sheets_without_losing_a_row() -> None:
     rows = [{"kind": "beam", "name": f"B2-{n:02d}", "circuits": [f"C-{i:02d}" for i in range(1, 22)]} for n in range(12)]
     sets = _meet_sets(rows)
@@ -272,6 +290,8 @@ def test_pieces_below_a_ceiling_wait_for_coordination(source: SimpleNamespace, b
     assert found and {r["room"] for r in found} == {"Living Room"} and all(r["xyz_m"][2] == 2.7 for r in found)
     # The underside of the 32 mm envelope is 116 mm lower than the ceiling at 2.800 m.
     assert {r["below_ceiling_mm"] for r in found} == {116.0}
+    # Each piece names both ends of its conduit and the nearest wall, so it can be found on site.
+    assert all(r["from"] and r["to"] and r["wall"]["gap_mm"] >= 0 for r in found)
     geometry["walls"][0]["id"] = "wall-1"
     electrical["coordination_devices"][3].update(host_wall_id="wall-1", y_m=0.14)
     assert plan_anchors(electrical, geometry) == [("receptacle", 90, 1)]
@@ -291,6 +311,7 @@ def test_pieces_below_a_ceiling_wait_for_coordination(source: SimpleNamespace, b
     book = Workbook()
     electrical_route_book_sheet(book, electrical, geometry)
     rows = [r for r in book[SHEET_NAME].iter_rows(values_only=True) if r[8] == WAITING]
+    assert all(str(r[11]).startswith("ผนัง ") for r in rows)
     assert [(r[0], r[2], r[7]) for r in rows] == [(r["leg_id"], r["room"], r["below_ceiling_mm"]) for r in found]
 
 

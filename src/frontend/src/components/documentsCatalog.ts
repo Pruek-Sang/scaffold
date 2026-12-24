@@ -110,7 +110,7 @@ export const DOCUMENTS: DocumentDefinition[] = [
     category: "CAD Set",
     code: "FLR-PLAN-DXF",
     description:
-      "A/E/P discipline DXFs and source-backed structural preliminary sheets.",
+      "A/E/P discipline DXFs and source-backed structural preliminary sheets. Install fonts/Sarabun-Regular.ttf from the ZIP before opening them in CAD, or labels may overlap.",
     format: "DXF",
     title: "Engineer CAD Package",
   },

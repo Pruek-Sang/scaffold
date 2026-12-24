@@ -26,6 +26,7 @@ from typing import Any
 from app.services.bim_lapin.pipe_axis_review import screen_pipe_axes
 from app.services.bim_lapin.sanitary_coordination import sanitary_coordination
 from app.services.calculators.foundation_source import foundation_top_level_m
+from app.services.house_traits import has_template, house_style
 from app.services.sanitary_fixture_bodies import read_layout
 from app.services.generators.arch_furniture_layout import (
     build_room_furniture_layout,
@@ -309,6 +310,7 @@ def _canonicalize_walls_and_openings(
                     or op.get("code")
                     or ("W1" if kind == "window" else ("OP1" if kind == "opening" else "D1"))
                 ),
+                "number": op.get("opening_number"),
                 "raw_cx": cx,
                 "raw_cy": cy,
                 "raw_dir": raw_dir,
@@ -522,6 +524,8 @@ def _canonicalize_walls_and_openings(
                 "swing_side": swing_side,
                 "swing_direction": swing_direction,
                 "code": po["code"],
+                # The number printed on A-11, A-24, the elevations and the schedules, such as D203
+                **({"number": po["number"]} if po["number"] else {}),
                 "center_m": [cx, cy],
                 "position_along_wall_m": pos_edge,
                 "offset_along_wall_m": round(pos_edge + width_m / 2.0, 4),
@@ -1029,8 +1033,10 @@ def _compile_room_ceilings(
         return [[x / 1000, y / 1000] for x, y in list(points)[:-1]]
 
     ceilings: list[dict[str, Any]] = []
-    # This extrusion thickness is for representation; the specified height
-    # anchors its underside independently of the selected material system.
+    # The board of the selected ceiling system, by finish and material. A Run without that record keeps the
+    # earlier drawing thickness. The specified height anchors the underside in both cases.
+    boards = {(str(row.get("finish_id")), row.get("catalog_code")): (row.get("catalog_source") or {}).get("board_thickness_mm")
+              for row in snapshot.get("preliminary_ceiling_parameter_register") or []}
     display_thickness_m = 0.02
     for storey in storeys:
         for room in sorted(rooms_by_floor[storey["id"]], key=lambda row: str(row["id"])):
@@ -1047,8 +1053,8 @@ def _compile_room_ceilings(
                 "name": f"Ceiling · {room.get('name') or room['id']}",
                 "floor_id": storey["id"], "floor_number": storey["floor_number"],
             }
-            # The coordinated HIP profile supplies a 9 mm board. Retain legacy scene thickness elsewhere.
-            thickness = .009 if finish.drops else display_thickness_m
+            board = boards.get((str(finish.finish_id), finish.material_ref))
+            thickness = float(board) / 1000 if board else .009 if finish.drops else display_thickness_m
             for index, (surface, height, drop) in enumerate(levels):
                 identity = drop.drop_id if drop else (finish.finish_id if not index else f"{finish.finish_id}:{index}")
                 ceilings.append({
@@ -1289,13 +1295,20 @@ def compile_bim_3d_scene(
     ]
 
     # ── 3 & 4. Canonical Non-Overlapping Walls + Correctly Placed Openings ─
-    from app.services.opening_register import classify_openings, opening_marks, opening_schedule_type
+    from app.services.opening_register import (
+        classify_openings,
+        numbers_on_walls,
+        opening_marks,
+        opening_schedule_type,
+    )
     sources = classify_openings(arch.get("openings") or [], arch.get("rooms") or [])
     keys = [opening_schedule_type(op) for op in sources]
     marks = opening_marks([key for key in keys if key])
+    numbers = numbers_on_walls(arch)
     for op, key in zip(sources, keys, strict=True):
         if key:
             op["opening_code"] = marks[key]
+        op["opening_number"] = numbers.get(str(op.get("id")))
     walls, openings = _canonicalize_walls_and_openings(
         raw_walls=list(arch.get("walls") or []),
         raw_openings=sources,
@@ -1784,6 +1797,7 @@ def compile_bim_3d_scene(
     brief_cfg = input_snapshot.get("brief_configuration")
     pilot_cfg = brief_cfg.get("pilot_layout") if isinstance(brief_cfg, dict) else None
     pilot_archetype = str(pilot_cfg.get("archetype_id") or "") if isinstance(pilot_cfg, dict) else ""
+    style = house_style(pilot_archetype)
     roof_fascia: list[dict[str, Any]] = []
     roof_soffit: list[dict[str, Any]] = []
     parapet_walls: list[dict[str, Any]] = []
@@ -1800,7 +1814,7 @@ def compile_bim_3d_scene(
         # MUJI flat-canopy carport portal frame: wrap the 3 free carport edges in a clean
         # plastered parapet beam with warm soffit underneath so no floating gap or dark edge shows.
         if (
-            pilot_archetype == "SC-1F-MUJI"
+            style.carport_parapet
             and str(rp.get("plane_label") or "").upper() == "R2-CARPORT"
             and len(fp_mm) >= 3
         ):
@@ -1934,9 +1948,7 @@ def compile_bim_3d_scene(
         eave_xy = [[round(float(p[0]) / 1000.0, 4), round(float(p[1]) / 1000.0, 4)] for p in bnd_mm]
         # Gable verges are sloped roof edges. A horizontal fascia at their base
         # would cut across the blank gable face instead of following an eave.
-        fascia_h = 0.14 if pilot_archetype == "SC-1F-MUJI" else 0.20
-        fascia_drop_m = 0.08 if pilot_archetype == "SC-1F-MUJI" else 0.12
-        soffit_drop_m = 0.075 if pilot_archetype == "SC-1F-MUJI" else 0.10
+        fascia_h, fascia_drop_m, soffit_drop_m = style.fascia_height_m, style.fascia_drop_m, style.soffit_drop_m
         for edge_i, (start, end) in enumerate(solved.get("eaves") or []):
             p0 = [round(float(value) / 1000.0, 4) for value in start[:2]]
             p1 = [round(float(value) / 1000.0, 4) for value in end[:2]]
@@ -2075,7 +2087,7 @@ def compile_bim_3d_scene(
     bldg_cx = (min(f1_xs) + max(f1_xs)) / 2.0 if f1_xs else 0.0
     bldg_cy = (min(f1_ys) + max(f1_ys)) / 2.0 if f1_ys else 0.0
     park_centroid: tuple[float, float] | None = None
-    if pilot_archetype == "SC-1F-MUJI":
+    if style.entry == "recessed":
         raw_bnds_by_rm: dict[str, list[dict[str, Any]]] = defaultdict(list)
         for bnd in arch.get("boundaries") or []:
             raw_bnds_by_rm[str(bnd.get("room_id") or "")].append(bnd)
@@ -2104,7 +2116,7 @@ def compile_bim_3d_scene(
         wt = float(op["wall_thickness_m"])
         g_elev = ground_storey["elevation_m"]
         ground_z = round(min(g_elev - 0.15, 0.0), 4)
-        if pilot_archetype == "SC-1F-MUJI" and park_centroid is not None:
+        if style.entry == "recessed" and park_centroid is not None:
             # MUJI recessed entrance sheltered by the main gable eave + warm wood alcove:
             # full-width grounded porch platform, two crisp concrete steps, slender porch post
             # on the far side of the timber entry door from the carport, and no protruding black awning.
@@ -2224,7 +2236,7 @@ def compile_bim_3d_scene(
                 "holes_m": [],
             })
             break
-        if pilot_archetype == "SC-2F-HIP":
+        if style.entry == "portico":
             # HIP integrated entry portico (grounded platform, 2 steps, plastered overhead
             # beam aligned to F2 slab fascia, outer corner post, and upper-wing timber cladding).
             wsx, wsy = host_w["start_m"]
@@ -2700,7 +2712,7 @@ def compile_bim_3d_scene(
         "schema": "scaffold.bim_3d_scene/1",
         **({"parking_side": "right" if pilot_cfg["mirror_x"] else "left",
             "archetype_id": pilot_archetype}
-           if isinstance(pilot_cfg, dict) and pilot_archetype in {"SC-1F-MUJI", "SC-2F-HIP"}
+           if isinstance(pilot_cfg, dict) and has_template(pilot_cfg)
            and isinstance(pilot_cfg.get("mirror_x"), bool) else {}),
         **({"sanitary": sanitary} if sanitary else {}),
         "units": "m",

@@ -34,6 +34,8 @@ import {
 } from "./catalog";
 import {
   describeFixture,
+  describePart,
+  describePipe,
   filterSectionHits,
   type Scene,
   type WallMode,
@@ -256,7 +258,8 @@ function Orbit({
         hits.find(
           (h) =>
             h.object.userData.layer === "site" ||
-            h.object.userData.layer === "conduits",
+            h.object.userData.layer === "conduits" ||
+            h.object.userData.layer === "sanitary",
         ) ?? hits[0];
       pick(hit ? resolvePickedElement(hit) : null);
     },
@@ -350,7 +353,11 @@ function RouteBreakdown({ s, route }: { s: Scene; route: ViewerRoute }) {
 }
 
 function Plan({ s, id }: { s: Scene; id: string }) {
-  const paths = s.layers.xy.filter((r) => r.floor_id === id);
+  const paths = [
+    ...s.layers.xyz,
+    ...s.layers.xy,
+    ...(s.layers.site_routes ?? []),
+  ].filter((r) => r.floor_id === id && r.points.length > 1);
   const fixtures = s.layers.fixtures.filter((f) => f.floor_id === id);
   const walls = s.walls.filter((w) => w.floor_id === id);
   const pts = [
@@ -397,6 +404,7 @@ function Plan({ s, id }: { s: Scene; id: string }) {
                   ? "#b46128"
                   : "#007965"
             }
+            strokeLinecap="round"
             strokeWidth=".095"
             fill="none"
           />
@@ -550,9 +558,15 @@ export default function Viewer({
     selected?.category === "site"
       ? s.layers.site_nodes?.find((n) => n.id === selected.id)
       : undefined;
-  const focusRoute = selectedRoute?.id ?? selectedNode?.id;
+  const housePipes = layers.sanitary ? s.layers.xyz : [];
+  const selectedPipe =
+    selected?.category === "sanitary"
+      ? housePipes.find((r) => r.id === selected.id)
+      : undefined;
+  const focusRoute = selectedRoute?.id ?? selectedNode?.id ?? selectedPipe?.id;
   const selectedFloor = s.storeys.find((f) => f.id === selected?.floor_id);
-  const selectedFixture = describeFixture(s, selected?.id);
+  const selectedFixture =
+    describeFixture(s, selected?.id) ?? describePart(s, selected);
   const [hot, setHot] = useState("");
   const [reset, setReset] = useState(0);
   const [progress, setProgress] = useState("");
@@ -733,7 +747,11 @@ export default function Viewer({
               </div>
             )}
           </RenderGuard>
-          <div className="bim-note" hidden={frameState !== "ready"}>
+          <div
+            className="bim-note"
+            data-element={selected?.id}
+            hidden={frameState !== "ready"}
+          >
             {selectedRoute
               ? [
                   selectedRoute.id,
@@ -754,15 +772,17 @@ export default function Viewer({
                         .join(", ") +
                       " ม.",
                   ].join(" · ")
-                : selected
-                  ? [
-                      selectedFixture ?? selected.category,
-                      selectedFloor && "ชั้น " + selectedFloor.floor_number,
-                      !selectedFixture && selected.id,
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")
-                  : "ลากเพื่อหมุน · เลื่อนเพื่อซูม · คลิกเพื่อดูชิ้นส่วน"}
+                : selectedPipe
+                  ? describePipe(s, selectedPipe)
+                  : selected
+                    ? [
+                        selectedFixture ?? selected.category,
+                        selectedFloor && "ชั้น " + selectedFloor.floor_number,
+                        !selectedFixture && selected.id,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")
+                    : "ลากเพื่อหมุน · เลื่อนเพื่อซูม · คลิกเพื่อดูชิ้นส่วน"}
           </div>
           {layers.sanitary && <Plan s={s} id={floor.id} />}
         </div>
@@ -965,6 +985,40 @@ export default function Viewer({
               </div>
             </div>
           )}
+          {housePipes.length > 0 && (
+            <div className="bim-route-details">
+              <select
+                aria-label="เลือกท่อในบ้าน"
+                value={selectedPipe?.id ?? ""}
+                onChange={(e) => {
+                  const pipe = housePipes.find((r) => r.id === e.target.value);
+                  pick(
+                    pipe
+                      ? {
+                          id: pipe.id,
+                          category: "sanitary",
+                          floor_id: pipe.floor_id,
+                        }
+                      : null,
+                  );
+                }}
+              >
+                <option value="">ดูท่อในบ้านทุกแนว</option>
+                {housePipes.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.mark ?? r.id} · DN {r.dn_mm}
+                  </option>
+                ))}
+              </select>
+              {selectedPipe && (
+                <div data-testid="pipe-source">
+                  {selectedPipe.mark
+                    ? `รหัส ${selectedPipe.mark} ตรงกับ PIPE-LAYOUT และแผ่น “รหัสแนวท่อ” ของ BOQ-SAN`
+                    : `ค้นรหัส ${selectedPipe.id} ในแผ่น “รหัสแนวท่อ” ของ BOQ-SAN เพื่อดูรหัสที่พิมพ์ใน PIPE-LAYOUT`}
+                </div>
+              )}
+            </div>
+          )}
           {layers.sanitary && s.layers.hot_water && (
             <label>
               ท่อน้ำร้อนร่าง
@@ -986,7 +1040,7 @@ export default function Viewer({
             <b>แบบร่าง · ยังไม่ใช้ก่อสร้าง</b>
             <div>จุดท่อขาด Z {s.layers.missing_z} จุด</div>
             <div>
-              ท่อ XYZ {s.layers.xyz.length} · ผัง XY {s.layers.xy.length} แนว
+              ท่อ XYZ {s.layers.xyz.length} · เฉพาะ XY {s.layers.xy.length} แนว
             </div>
             <div>แนวดิ่งเชิงผัง {s.layers.schematic_ids.length} แนว</div>
             <div>ไฟฟ้ารอระดับ {pending} จุด</div>

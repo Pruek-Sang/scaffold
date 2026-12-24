@@ -59,3 +59,18 @@ def add_properties(instance: Any, fields: Mapping[str, str], xdata: Sequence[tup
     for attribute in instance.attribs:
         available = width_mm / (2 * max(1, len(attribute.dxf.text)))
         attribute.dxf.height = min(attribute.dxf.height, available)
+
+
+def show_tag(instance: Any, at: tuple[float, float], height_mm: float, layer: str) -> None:
+    """Print the TAG property beside the symbol. It belongs to the INSERT, so it moves and turns with it.
+
+    ``at`` is the upper right corner of the text in block coordinates.
+    """
+    definition = next(d for d in instance.block().attdefs() if d.dxf.tag == "TAG")
+    attribute = instance.get_attrib("TAG")
+    for text, place in ((definition, at), (attribute, instance.matrix44().transform((*at, 0.)))):
+        text.is_invisible = False
+        text.dxf.height = height_mm
+        text.set_placement(place, align=TextEntityAlignment.TOP_RIGHT)
+    attribute.dxf.rotation = instance.dxf.rotation
+    attribute.dxf.layer = layer

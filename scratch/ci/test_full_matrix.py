@@ -49,6 +49,17 @@ def test_full_mode_commands_use_the_same_strict_main_selector():
         assert 'if [[ "$FULL" == true ]]; then\n  ' + command in body
 
 
+def test_backend_full_does_not_repeat_matrix_modules():
+    # Full clears extra; its regular JUnit must be disjoint from every matrix tier.
+    backend = (matrix.ROOT / "scratch/ci/github/backend.sh").read_text(encoding="utf8")
+    ordinary, full = backend.split("extra=()", 1)
+    regular = full.split("--junitxml=", 1)[0].split("pytest -c pytest.ini", 1)[1].split()
+    suites = json.loads(matrix.SUITES.read_text(encoding="utf8"))
+    registered = {path.removeprefix("src/backend/") for files in suites.values() for path in files}
+    assert not registered.intersection(regular)
+    assert "tests/unit/test_floor_notes_fit.py" in ordinary.split("extra=(", 1)[1].split()
+
+
 def test_full_workers_overlap_and_propagate_failure(tmp_path, monkeypatch):
     import threading
     import regression
@@ -175,6 +186,24 @@ def test_larger_inventory_cannot_replace_a_baseline_parameter():
     for changed in ([b, c, d], [b, a], [b, d, d, a]):
         with pytest.raises(ValueError):
             matrix.verify_inventory("full", changed, history)
+
+
+def test_unregistered_tests_are_named_before_main():
+    import inventory_check as check
+
+    assert check.file_problems(check.modules(), check.named_by_ci(), json.loads(
+        check.UNLISTED.read_text(encoding="utf8"))) == []
+    new, = check.file_problems({"tests/a.py", "tests/b.py"}, {"tests/a.py"}, [])
+    assert new.startswith("tests/b.py runs in no CI list")
+    assert len(check.file_problems({"tests/a.py"}, {"tests/a.py"}, ["tests/a.py", "tests/gone.py"])) == 2
+    suites = {"fast": ["src/backend/tests/a.py"], "full": ["src/backend/tests/b.py"]}
+    moved, = check.misplaced_cases(suites, {"fast": {"additions": ["tests/a.py::x", "tests/b.py::y"]}, "full": {}})
+    assert moved.startswith("fast: tests/b.py")
+    a, b, c = [f"tests/a.py::test_case[{key}]" for key in "abc"]
+    history = {"count": 1, "inventory": matrix.digest([matrix.case_name(a)]), "additions": [b]}
+    assert check.case_problem("full", [a, b], history) is None
+    assert "1 collected cases have no reviewed ID" in check.case_problem("full", [a, b, c], history)
+    assert b in check.case_problem("full", [a], history)
 
 
 def test_full_receipt_cannot_mix_or_omit_teams():

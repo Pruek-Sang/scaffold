@@ -668,7 +668,7 @@ class SLDGenerator(BaseGenerator):
             c.translate(x + 1 * mm, y + 7 * mm)
             c.rotate(90)
             for i, line in enumerate(lines):
-                c.drawString(0, (i - (len(lines) - 1) / 2) * 6.9 * mm, line)
+                c.drawString(0, ((len(lines) - 1) / 2 - i) * 6.9 * mm, line)
             c.restoreState()
         elif device.device_id == "PANEL-BUS":
             rating = topology.panel_basis.get("bus_rating_a", {}).get("value")

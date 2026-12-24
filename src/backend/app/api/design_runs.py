@@ -7,11 +7,13 @@ Endpoints:
   GET    /design-runs/{design_run_id}               — Get single design run
   GET    /design-runs/{design_run_id}/calc-results  — Get calc results for run
   GET    /design-runs/{design_run_id}/boq           — Get BOQ items for run
+  GET    /design-runs/{design_run_id}/design-checks — Measured usability points of the plan
 """
 
 from __future__ import annotations
 
 import uuid
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
@@ -215,6 +217,28 @@ async def get_calc_results(
     """Get all calc results for a design run."""
     results = await get_calc_results_for_run(db, run.id)
     return [CalcResultResponse.model_validate(r) for r in results]
+
+
+# ── GET /design-runs/{design_run_id}/design-checks ──────────────────────
+
+
+@router.get("/design-runs/{design_run_id}/design-checks", summary="Measured usability points of the plan")
+async def get_design_checks(
+    run: DesignRun = Depends(require_design_run_access(AccessPolicy.READ, snapshot_only=True)),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Places, measured values and limits for review. Nothing in the design changes."""
+    from app.services.calculators.design_checks import run_design_checks
+    from app.services.exports import ExportService, _build_generator_input
+
+    try:
+        loaded = await ExportService()._load_generation_data(db, run.id, authorized_run=run)
+        result = run_design_checks(_build_generator_input(*loaded))
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail="ตรวจผังของรุ่นแบบนี้ไม่ได้ ข้อมูลต้นทางไม่ครบ") from exc
+    if result is None:
+        raise HTTPException(status_code=409, detail="รุ่นแบบนี้ไม่มีผังที่บันทึกไว้ให้วัด")
+    return {"run_id": str(run.id), **result}
 
 
 # ── GET /design-runs/{design_run_id}/boq ────────────────────────────────

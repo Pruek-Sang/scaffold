@@ -3,6 +3,8 @@ import * as THREE from "three";
 import { exteriorBounds, houseCamera, views, type View } from "./camera";
 import {
   describeFixture,
+  describePart,
+  describePipe,
   validateScene,
   filterSectionHits,
   type Scene,
@@ -141,6 +143,60 @@ describe("3D coordination", () => {
     disposeModel(root);
     s.layers.site_routes[0]!.length_m = 3;
     expect(() => validateScene(s, "p", "r")).toThrow();
+  });
+  it("follows a house pipe from the model to the code in BOQ-SAN", () => {
+    const s = sample();
+    const pipe = s.layers.xyz[0]!;
+    Object.assign(pipe, { length_m: 1.5, material: "PVC", slope: "1:50" });
+    const root = buildModel(s);
+    const view = {
+      wall: "up" as const,
+      section: false,
+      level: 0,
+      cut: 0,
+      lighting: false,
+      power: false,
+      sanitary: true,
+      roof: true,
+    };
+    const mesh = root.children.find((m) => m.name === pipe.id) as THREE.Mesh;
+    const mat = mesh.material as THREE.MeshStandardMaterial;
+    applyView(root, view);
+    const plain = mat.color.getHexString();
+    expect(resolvePickedElement({ object: mesh })).toMatchObject({
+      id: pipe.id,
+      category: "sanitary",
+      floor_id: pipe.floor_id,
+    });
+    applyView(root, { ...view, focusRoute: pipe.id });
+    expect(mat.color.getHexString()).not.toBe(plain);
+    applyView(root, view);
+    expect(mat.color.getHexString()).toBe(plain);
+    expect(mat.opacity).toBe(1);
+    const text = describePipe(s, pipe);
+    for (const part of [pipe.id, "PVC", "1.500 ม.", "ลาด 1:50"])
+      expect(text).toContain(part);
+    expect(describePipe(s, { ...pipe, mark: "R01-02-DR-01" })).toContain(
+      `R01-02-DR-01 (${pipe.id})`,
+    );
+    disposeModel(root);
+  });
+  it("names a picked part as the drawings and the quantity books do", () => {
+    const s = {
+      part_marks: {
+        a: { mark: "D203", type: "D02" },
+        b: { mark: "C-A1" },
+      },
+    } as unknown as Scene;
+    expect(describePart(s, { id: "a", category: "door" })).toBe(
+      "ประตู D203 · แบบ D02 · ดูใน A-11, A-24, BOQ-DW",
+    );
+    expect(describePart(s, { id: "b", category: "column" })).toContain(
+      "เสา C-A1",
+    );
+    expect(describePart(s, { id: "b", category: "wall" })).toBeNull();
+    expect(describePart(s, { id: "c", category: "door" })).toBeNull();
+    expect(describePart({} as Scene, { id: "a" })).toBeNull();
   });
   it("frames all eight corners for either parking side and both viewport orientations", () => {
     const box = new THREE.Box3(

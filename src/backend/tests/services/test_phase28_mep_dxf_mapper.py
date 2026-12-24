@@ -3624,6 +3624,8 @@ async def test_discipline_package_projects_one_source_model_without_cross_discip
         standards_root = bundle.read("standards-report.json")
         standards_proof = bundle.read("proofs/standards_report.json")
         gap_pdf = bundle.read("assumptions-and-gaps.pdf")
+        readme = bundle.read("README-CAD.txt").decode("utf-8-sig")
+        assert "PRELIMINARY / NOT FOR CONSTRUCTION" in readme and "fonts/Sarabun-Regular.ttf" in bundle.namelist()
         dws = bundle.read("SCAFFOLD.dws")
         ctb = bundle.read("plot-styles/SCAFFOLD-MONO.ctb")
 

@@ -15,8 +15,8 @@ from app.services.calculators.roof_support_register import openings_under_ring, 
 from app.services.opening_register import (
     classify_openings,
     door_hand,
+    numbers_on_walls,
     opening_marks,
-    opening_numbers,
     opening_schedule_type,
 )
 
@@ -207,10 +207,7 @@ def opening_details(geometry: Mapping[str, Any], panels: Iterable[Mapping[str, A
         frames[str(o["id"])]["head"] = _mm(o.get("sill_height_m")) + _mm(o["height_m"])
     over = _beams_over(geometry, frames, floors)
     marks = opening_marks([t for t in types.values() if t is not None])
-    numbers = opening_numbers({
-        str(o["id"]): (str(o["opening_type"]), floors[str(o["id"])],
-                       (frames[str(o["id"])]["a"][0] + frames[str(o["id"])]["b"][0]) / 2,
-                       (frames[str(o["id"])]["a"][1] + frames[str(o["id"])]["b"][1]) / 2) for o in openings})
+    numbers = numbers_on_walls(geometry)
     zones = [(str(p.get("panel_id")), name, levels.get(str(p.get("floor_id"))),
               Polygon([(_mm(x), _mm(y)) for x, y in p[field]]))
              for p in panels for name, field in (("cabinet", "cabinet_xy_m"), ("working_space", "working_xy_m")) if p.get(field)]

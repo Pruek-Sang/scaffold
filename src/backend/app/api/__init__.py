@@ -24,6 +24,7 @@ def build_router() -> APIRouter:
     from app.api.exports import router as exports_router
     from app.api.floors import router as floors_router
     from app.api.me import router as me_router
+    from app.api.professional_inputs import router as professional_inputs_router
     from app.api.project_surface import router as project_surface_router
     from app.api.projects import router as projects_router
     from app.api.rag import router as rag_router
@@ -46,6 +47,7 @@ def build_router() -> APIRouter:
     router.include_router(rooms_router)
     router.include_router(elements_router)
     router.include_router(specs_router)
+    router.include_router(professional_inputs_router)
     router.include_router(assumptions_router)
     router.include_router(sign_offs_router)
     router.include_router(catalog_router)

@@ -80,6 +80,7 @@ def sanitary_coordination(
     if len(rooms) != len(arch.get("rooms", [])):
         raise ValueError("Ambiguous sanitary room identity")
     fixtures = _keyed(calc.get("fixtures", []), "fixture_id")
+    marks = register.get("printed_marks") or {}
     segments = _keyed(register.get("rows"), "segment_id")
     bound = "axis_binding" in register
     if (bound and register["axis_binding"] != "sha256/1") or (
@@ -185,6 +186,7 @@ def sanitary_coordination(
                       "missing_z": missing, "length_m": row["length_m"], "dn_mm": row["diameter_mm"],
                       "system": row.get("system"), "material": row.get("material"), "slope": row.get("slope"),
                       "fixture_id": fid_ref, "source_id": ref.get("source_id"),
+                      **({"mark": marks[key]} if key in marks else {}),
                       "status": ref.get("source_status") or "needs_data"})
     for field, count in (("missing_z_count", missing_count), ("plan_only_count", plan_count),
                          ("schematic_riser_count", len(schematic))):

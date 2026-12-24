@@ -3,7 +3,7 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 from reportlab.pdfbase import pdfmetrics
-from reportlab.pdfbase.ttfonts import TTFont
+from app.services.generators.thai_pdf_font import ThaiTTFont
 
 logger = logging.getLogger("scaffold.generators.pdf_fonts")
 
@@ -41,7 +41,7 @@ def register_font_once(font_name: str, candidates: tuple[Path, ...]) -> str | No
         if not font_path.exists():
             continue
         try:
-            pdfmetrics.registerFont(TTFont(font_name, str(font_path)))
+            pdfmetrics.registerFont(ThaiTTFont(font_name, str(font_path)))
             logger.info("registered_pdf_font", extra={"font": font_name, "path": str(font_path)})
             return font_name
         except Exception as exc:

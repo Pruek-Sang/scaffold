@@ -537,12 +537,10 @@ def _plan_dimensions(c: pdf_canvas.Canvas, room: dict[str, Any], at: Any, labels
     c.setFillColor(ACCENT_NAVY)
     for side in SIDES:
         px, py = at(*_from_wall(clear, side, _length(clear, side) * 0.5, -(room["finish_m"] + room["wall_m"][side] / 2)))
-        if not any(o["side"] == side and o["t0"] < _length(clear, side) * 0.5 < o["t1"] for o in room["openings"]):
-            c.drawCentredString(px, py - 4, side)
-        else:
-            t = 0.1
-            px, py = at(*_from_wall(clear, side, t, -(room["finish_m"] + room["wall_m"][side] / 2)))
-            c.drawCentredString(px, py - 4, side)
+        if any(o["side"] == side and o["t0"] < _length(clear, side) * 0.5 < o["t1"] for o in room["openings"]):
+            px, py = at(*_from_wall(clear, side, 0.1, -(room["finish_m"] + room["wall_m"][side] / 2)))
+        c.drawCentredString(px, py - 4, side)
+        labels.hold(px, py, 5.5)
     c.restoreState()
 
 

@@ -23,6 +23,7 @@ from typing import Any
 from shapely.geometry import LineString, Point, Polygon, box
 from shapely.ops import unary_union
 
+from app.services.house_traits import has_fixed_frame, has_template
 from app.services.calculators.civil_v2.profile_v2 import resolve_room_occupancy_load
 from app.services.calculators.civil_v2.rc_slab_and_beam import design_rc_beam
 from app.services.calculators.civil_v2.support_transfer import (
@@ -34,7 +35,6 @@ from app.services.calculators.civil_v2.support_transfer import (
 )
 
 FRAMING_V2_RULE = "SCAFFOLD-CIVIL-V2-MULTI-STOREY-FRAMING/2"
-_PILOT_ARCHETYPES = {"SC-1F-MUJI", "SC-2F-HIP"}
 OPENING_GRID_SOURCE = "structure.preliminary_aperture_grid"
 
 
@@ -373,7 +373,7 @@ def build_framing_grid(
     # The greedy selector walks from the low coordinate. Choose bays in
     # template space, then map axes back to world X without reflecting the site.
     pilot = architecture_geometry.get("pilot_layout") or {}
-    reflect = pilot.get("archetype_id") in _PILOT_ARCHETYPES and pilot.get("mirror_x") is True
+    reflect = has_template(pilot) and pilot.get("mirror_x") is True
     axis_sum = min(wall_xs) + max(wall_xs)
     if reflect:
         wall_xs = [round(axis_sum - x, 4) for x in wall_xs]
@@ -624,11 +624,7 @@ def build_multi_storey_framing_and_load_path(
             grid_node_lookup[(ix, iy)] = stack_id
 
     # Create per-floor column segments only where that storey actually exists (zero floating columns!)
-    pilot_meta = architecture_geometry.get("pilot_layout") or {}
-    hip_open_terrace = (
-        pilot_meta.get("archetype_id") == "SC-2F-HIP"
-        and pilot_meta.get("frame_study") == "fixed-frame-1217-v1"
-    )
+    hip_open_terrace = has_fixed_frame(architecture_geometry.get("pilot_layout"))
     enclosed_union_by_floor: dict[int, Any] = {}
     if hip_open_terrace:
         for fn in floor_by_num:
@@ -764,7 +760,7 @@ def build_multi_storey_framing_and_load_path(
             )
 
     # ── 4. Deduplicated masonry wall loads onto supporting beams ──────────
-    projected_transfer = (architecture_geometry.get("pilot_layout") or {}).get("archetype_id") in _PILOT_ARCHETYPES
+    projected_transfer = has_template(architecture_geometry.get("pilot_layout"))
     wall_review: dict[str, dict[str, Any]] = {}
     incomplete_panels: list[str] = []
     for fl in sorted_floors:

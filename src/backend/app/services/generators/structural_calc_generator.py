@@ -620,7 +620,7 @@ class StructuralCalcGenerator(BaseGenerator):
              ", ".join(sorted(carriers[row["stack_id"]]))]
             for row in framing["column_reactions"] if row["stack_id"] in carriers
         ]
-        self._append_table(story, rows, [14, 12, 18, 20, 20, 18, 60])
+        self._append_table(story, rows, [18, 12, 18, 20, 20, 18, 56])
 
     @staticmethod
     def _roof_review_source(snapshot: Any, report: Any) -> dict[str, Any] | None:
@@ -1147,7 +1147,7 @@ class StructuralCalcGenerator(BaseGenerator):
                 styles["small"],
             ))
             # Keep issued bars (DB12@300) and Opening intact after the 6 pt padding on each side.
-            self._append_table(story, rows, [width * mm for width in (30, 21, 24, 16, 30, 25, 17, 19)])
+            self._append_table(story, rows, [width * mm for width in (33, 20, 24, 15, 30, 25, 16, 19)])
 
     def _append_civil_v2_member_schedule(
         self,

@@ -9,6 +9,7 @@ from copy import deepcopy
 from typing import Any
 
 from src.shared.residential_defaults import PRELIMINARY_PUMP_HEAD_M
+from app.services.house_traits import has_template
 from app.services.calculators.constants import AMPACITY_TABLE, RESISTANCE_TABLE
 from app.services.calculators.sanitary import resolve_sanitary_profiles
 from app.services.calculators.voltage_drop import resolve_voltage_drop_profile
@@ -199,9 +200,9 @@ def _electrical_spatial_source(runtime_snapshot: dict[str, Any]) -> dict[str, An
     pilot = architecture.get("pilot_layout")
     # MUJI runs issued before this rule retain their original site-axis ranking.
     if isinstance(pilot, dict) and (
-        pilot.get("archetype_id") == "SC-2F-HIP"
-        or (pilot.get("archetype_id") == "SC-1F-MUJI"
-            and runtime_snapshot.get("electrical_site_anchor_rule") == "muji_template_axis/1")
+        has_template(pilot) and (
+            pilot.get("archetype_id") != "SC-1F-MUJI"
+            or runtime_snapshot.get("electrical_site_anchor_rule") == "muji_template_axis/1")
     ):
         source["pilot_layout"] = deepcopy(pilot)
     for name in ("floors", "rooms", "boundaries", "walls", "openings",

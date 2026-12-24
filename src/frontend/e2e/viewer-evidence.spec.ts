@@ -318,10 +318,14 @@ if (input && output) {
                 y: ((1 - point.y) * h) / 2,
               },
             });
-            await expect(dialog.locator(".bim-note")).toContainText(
+            // The note prints the drawing code. The exact part is on the element.
+            const note = dialog.locator(".bim-note");
+            await expect(note).toHaveAttribute(
+              "data-element",
               opening.opening_id,
               { timeout: 5000 },
             );
+            await expect(note).toContainText(/หน้าต่าง W\d+/);
             picks.push({
               id: opening.opening_id,
               wall: opening.wall_segment_id,
@@ -354,6 +358,17 @@ if (input && output) {
       }
       await study.selectOption("");
       await stableFrame(shots.sanitary);
+      const pipes = dialog.getByRole("combobox", { name: "เลือกท่อในบ้าน" });
+      const housePipes = (scene as Scene).layers.xyz;
+      await expect(pipes.locator("option")).toHaveCount(housePipes.length + 1);
+      await pipes.selectOption(housePipes[0]!.id);
+      await expect(dialog.locator(".bim-note")).toContainText(
+        housePipes[0]!.id,
+      );
+      await expect(dialog.getByTestId("pipe-source")).toContainText("BOQ-SAN");
+      await capture("sanitary-pipe", "overview");
+      await pipes.selectOption("");
+      await stableFrame(shots.sanitary);
       const storey = dialog.getByRole("combobox", {
         name: "ชั้นสำหรับตัดและแปลน",
       });
@@ -363,6 +378,17 @@ if (input && output) {
         const expected = (scene as Scene).layers.fixtures.filter(
           (fixture) => fixture.floor_id === floor.id,
         );
+        const layers = (scene as Scene).layers;
+        const routes = [...layers.xyz, ...layers.xy, ...(layers.site_routes ?? [])]
+          .filter((route) => route.floor_id === floor.id && route.points.length > 1);
+        const paths = inset.locator("svg polyline");
+        await expect(paths).toHaveCount(routes.length);
+        const drawn = await paths.evaluateAll((lines) =>
+          lines.map((line) => line.getAttribute("points")).sort(),
+        );
+        expect(drawn).toEqual(routes.map((r) =>
+          r.points.map(([x, y]) => [x, y].join(",")).join(" "),
+        ).sort());
         const tags = inset.locator("svg rect title");
         await expect(tags).toHaveCount(expected.length);
         const titles = await tags.allTextContents();
