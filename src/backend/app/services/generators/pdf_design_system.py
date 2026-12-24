@@ -609,13 +609,27 @@ def make_report_page_decorator(
         canvas.setFillColor(ACCENT_NAVY)
         canvas.rect(m, ph - 11.5 * mm, pw - 2 * m, 1.4 * mm, fill=1, stroke=0)
 
+        title = f"{doc_code} · {doc_title_th}"
+        project = f"{project_name} ({project_code})"
+        width = pw - 2 * m
+        gap = 4 * mm
+        title_w = stringWidth(title, bold, 8.5)
+        project_w = stringWidth(project, reg, 8.0)
+        status_w = stringWidth(status_label, reg, 7.5)
+
         canvas.setFont(bold, 8.5)
         canvas.setFillColor(INK_PRIMARY)
-        canvas.drawString(m, ph - 9.5 * mm, f"{doc_code} · {doc_title_th}")
+        canvas.drawString(m, ph - 9.5 * mm, title)
 
-        canvas.setFont(reg, 8.0)
+        # Reserve separate rows within the 22 mm header when the two labels meet.
         canvas.setFillColor(INK_MUTED)
-        canvas.drawRightString(pw - m, ph - 9.5 * mm, f"{project_name} ({project_code})")
+        canvas.setFont(reg, min(8.0, 8.0 * width / max(project_w, 1.0)))
+        if title_w + gap + project_w <= width:
+            canvas.drawRightString(pw - m, ph - 9.5 * mm, project)
+        elif project_w + gap + status_w <= width:
+            canvas.drawString(m, ph - 15.0 * mm, project)
+        else:
+            canvas.drawString(m, ph - 19.5 * mm, project)
 
         # Subtle right-aligned status pill under top accent (no giant diagonal watermark!)
         canvas.setFont(reg, 7.5)

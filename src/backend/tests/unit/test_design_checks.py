@@ -111,6 +111,36 @@ def test_footings_that_share_ground_or_leave_the_plot_are_reported() -> None:
     assert counts["FOOTING_PLACE"] is None
 
 
+def test_roof_check_distinguishes_terrace_curb_from_wall_and_lintel() -> None:
+    wall = {"id": "edge", "floor_number": 1, "start_m": [0, 0], "end_m": [4, 0], "z_bottom_m": 3.2,
+            "height_m": 3.1, "thickness_m": 0.15, "is_exterior": True}
+    opening = {"host_wall_id": "edge", "opening_type": "opening", "opening_subtype": "terrace_open_side",
+               "position_along_wall_m": 0.12, "width_m": 3.76, "sill_m": 0.2, "height_m": 2.9}
+    roof = [{"vertices_wcs_m": [[-1, -1, 6], [5, -1, 6], [5, 1, 6], [-1, 1, 6]], "normal": [0, 0, 1]}]
+
+    def clashes(op: dict[str, Any]) -> list[dict[str, Any]]:
+        return _rows(_house(), "WALL_THROUGH_ROOF", roof=roof, bodies=[wall], body_openings=[op])
+
+    assert clashes(opening) == []
+    # The same opening on another host cannot erase this wall.
+    assert clashes({**opening, "host_wall_id": "other"})[0]["value"] == 300.0
+    # A lintel below the roof remains solid even when the side returns are low.
+    assert clashes({**opening, "height_m": 2.4})[0]["value"] == 300.0
+
+
+def test_roof_check_measures_the_outer_face_of_a_short_solid_return() -> None:
+    wall = {"id": "return", "floor_number": 1, "start_m": [0, 0], "end_m": [4, 0], "z_bottom_m": 0,
+            "height_m": 3.0, "thickness_m": 0.2}
+    op = {"host_wall_id": "return", "opening_type": "opening", "position_along_wall_m": 0,
+          "width_m": 3.97, "sill_m": 0, "height_m": 3.0}
+    # A 30 mm strip remains. The axis clears the roof by 29 mm, but its outer face overlaps by 21 mm.
+    roof = [{"vertices_wcs_m": [[0, -1, 2.529], [5, -1, 2.529], [5, 1, 3.529], [0, 1, 3.529]],
+             "normal": [0, -0.5, 1]}]
+    row, = _rows(_house(), "WALL_THROUGH_ROOF", roof=roof, bodies=[wall], body_openings=[op])
+    assert row["value"] == 21.0 and row["at_mm"][1] == -100
+    assert 3970 <= row["at_mm"][0] <= 4000
+
+
 def test_a_wall_head_above_the_roof_underside_is_reported() -> None:
     def wall(y: float, height: float) -> dict[str, Any]:
         return {"id": f"w{y}", "floor_number": 1, "start_m": [0, y], "end_m": [4, y], "z_bottom_m": 0.0, "height_m": height,

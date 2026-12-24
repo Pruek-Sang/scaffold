@@ -29,6 +29,7 @@ from app.services.bim_lapin.section_cut_mesh import (
     fill_cut,
 )
 from app.services.calculators.terrace_deck import GUARD_ABOVE_CURB, guard_bays
+from app.services.wall_spans import openings_by_host, solid_wall_spans
 
 RenderMode = Literal["cover_shaded", "technical_hidden_line", "clay_solid"]
 
@@ -442,11 +443,7 @@ def _build_scene_mesh(
             _emit(_slab_triangles(footprint, *cz), str(sl.get("style_key") or "slab_interior"))
 
     # ── Walls with Punched Opening Spans (crisp windows & doors!) ─────────
-    ops_by_wall: dict[str, list[dict[str, Any]]] = {}
-    for op in scene.get("openings") or []:
-        host_wid = str(op.get("host_wall_id") or "")
-        if host_wid:
-            ops_by_wall.setdefault(host_wid, []).append(op)
+    ops_by_wall = openings_by_host(scene.get("openings") or ())
 
     for w in scene.get("walls") or []:
         _set_meta(w.get("id"), "wall", w.get("floor_id"))
@@ -464,59 +461,10 @@ def _build_scene_mesh(
         thick = float(w["thickness_m"])
         w_style = "wall_ext" if w.get("is_exterior") else "wall_int"
 
-        w_ops = sorted(ops_by_wall.get(str(w["id"]), []), key=lambda o: float(o.get("position_along_wall_m", 0.0)))
-        if not w_ops:
-            _emit(_box_triangles((sx + ex) / 2.0, (sy + ey) / 2.0, w_z0, wlen, thick, w_h, ux, uy), w_style)
-        else:
-            cursor = 0.0
-            for op in w_ops:
-                t0 = max(cursor, float(op.get("position_along_wall_m", 0.0)))
-                t1 = min(wlen, t0 + float(op["width_m"]))
-                is_open_terrace_band = (
-                    str(op.get("opening_type") or "").lower() == "opening"
-                    and op.get("opening_subtype") == "terrace_open_side"
-                    and float(op.get("sill_m", 1.1)) <= 0.35
-                )
-                if t0 - cursor > 0.01:
-                    seg_len = t0 - cursor
-                    tm = (cursor + t0) / 2.0
-                    seg_h = (
-                        min(w_h, max(0.05, st_z + float(op.get("sill_m", 0.2)) - w_z0))
-                        if is_open_terrace_band and seg_len <= 0.30
-                        else w_h
-                    )
-                    _emit(_box_triangles(sx + ux * tm, sy + uy * tm, w_z0, seg_len, thick, seg_h, ux, uy), w_style)
-                if t1 > t0 + 0.01:
-                    op_w = t1 - t0
-                    tm = (t0 + t1) / 2.0
-                    sill_z = st_z + float(op.get("sill_m", 0.0))
-                    head_z = sill_z + float(op["height_m"])
-                    # Sill wall beneath window
-                    if sill_z > w_z0 + 0.01:
-                        sh = min(sill_z, w_z0 + w_h) - w_z0
-                        if sh > 0.01:
-                            _emit(_box_triangles(sx + ux * tm, sy + uy * tm, w_z0, op_w, thick, sh, ux, uy), w_style)
-                    # Lintel wall above door/window (skip residual <= 15 mm tolerance strip)
-                    if head_z < w_z0 + w_h - 0.015:
-                        lh = (w_z0 + w_h) - max(head_z, w_z0)
-                        if lh > 0.015:
-                            _emit(_box_triangles(sx + ux * tm, sy + uy * tm, max(head_z, w_z0), op_w, thick, lh, ux, uy), w_style)
-                cursor = max(cursor, t1)
-            if wlen - cursor > 0.01:
-                seg_len = wlen - cursor
-                tm = (cursor + wlen) / 2.0
-                last_op = w_ops[-1]
-                last_is_terrace = (
-                    str(last_op.get("opening_type") or "").lower() == "opening"
-                    and last_op.get("opening_subtype") == "terrace_open_side"
-                    and float(last_op.get("sill_m", 1.1)) <= 0.35
-                )
-                seg_h = (
-                    min(w_h, max(0.05, st_z + float(last_op.get("sill_m", 0.2)) - w_z0))
-                    if last_is_terrace and seg_len <= 0.30
-                    else w_h
-                )
-                _emit(_box_triangles(sx + ux * tm, sy + uy * tm, w_z0, seg_len, thick, seg_h, ux, uy), w_style)
+        for span in solid_wall_spans(wlen, w_h, ops_by_wall.get(str(w["id"]), ())):
+            mid = (span.start + span.end) / 2.0
+            _emit(_box_triangles(sx + ux * mid, sy + uy * mid, w_z0 + span.bottom, span.end - span.start,
+                                 thick, span.height, ux, uy), w_style)
 
     # ── Doors & Windows (Anthracite Frame + Mullions + Sill + Translucent Glazing) ──
     for op in scene.get("openings") or []:

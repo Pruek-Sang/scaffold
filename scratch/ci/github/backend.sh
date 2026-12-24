@@ -52,6 +52,7 @@ extra=(
   tests/unit/test_opening_details.py
   tests/unit/test_elevation_materials.py
   tests/unit/test_floor_plan_setting_out.py
+  tests/unit/test_floor_notes_fit.py
   tests/unit/test_floor_plan_references.py
   tests/unit/test_walk_clearance.py
   tests/unit/test_design_checks.py
@@ -90,8 +91,6 @@ extra=(
   tests/unit/test_phase28i_positive_brief_contract.py
   tests/unit/test_phase14_price_and_opening_consistency.py
   tests/unit/test_phase28i_coordination_closeout.py
-  tests/unit/test_opening_marks.py
-  tests/unit/test_cad_label_width.py
   tests/unit/test_phase28i_site_validation_workflow.py::test_explicit_setback_wins_over_inferred_alias
 )
 if [[ "$FULL" == true ]]; then
@@ -118,7 +117,6 @@ PYTHONPATH="$REPO_ROOT" pytest -c pytest.ini -o addopts= \
   tests/calculators/test_wall_surface_takeoff.py \
   tests/unit/test_pdf_run_reference.py \
   tests/unit/test_legacy_ceiling_section.py \
-  tests/unit/test_floor_notes_fit.py \
   tests/unit/test_floor_index_fit.py \
   tests/unit/test_a12_cutaway_projection.py \
   tests/unit/test_a12b_label_visibility.py \

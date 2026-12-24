@@ -6,13 +6,16 @@ place, the measured value and the limit with its source. Without a sourced limit
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
+from math import hypot
 from types import SimpleNamespace
 from typing import Any
 
+from shapely import get_coordinates
 from shapely.geometry import LineString, Point, Polygon, box
 from shapely.ops import unary_union
 
 from app.services.calculators.terrace_deck import opening_line, room_rings, terrace_decks, wall_line
+from app.services.wall_spans import openings_by_host, solid_wall_spans
 
 Row = dict[str, Any]
 SCHEMA = "scaffold.design_checks/1"
@@ -24,7 +27,7 @@ CHECKS = {
     "OPEN_EDGE": ("ขอบเปิดที่ยังไม่มีราวกันตกในข้อมูล", "เพิ่มราวพร้อมจุดยึด หรือปิดช่องด้วยผนัง"),
     "COLUMN_WALL_GAP": ("ช่องแคบระหว่างเสากับผนัง", "ปิดช่องให้ชนผนัง ขยับผนัง หรือให้วิศวกรทบทวนตำแหน่งเสา"),
     "FOOTING_PLACE": ("ฐานรากที่ซ้อนกันหรือเลยแนวเขตที่ดิน", "ใช้ฐานร่วม ฐานตีนเป็ด หรือย้ายตำแหน่งโดยวิศวกร"),
-    "WALL_THROUGH_ROOF": ("หัวผนังหรือช่องเปิดที่สูงเลยท้องหลังคา",
+    "WALL_THROUGH_ROOF": ("หัวผนังที่สูงเลยท้องหลังคา",
                           "ตัดหัวผนังตามลาดหลังคา ยกหลังคา หรือทำเป็นผนังกันตกพร้อมครอบกันซึม"),
     "GABLE_WALL_TYPE": ("พื้นที่ผนังปิดจั่วที่ยังไม่มีชนิดวัสดุและยังไม่มีในบัญชีงาน",
                         "เลือกผนังก่อฉาบ ผนังเบา หรือแผ่นปิด แล้วจึงเพิ่มในบัญชีงาน"),
@@ -189,34 +192,53 @@ def _footings(floor: Row, footings: Sequence[Row], plot: Any) -> tuple[int, list
     return len(bodies), rows
 
 
-def _walls_through_roof(floor: Row, walls: Iterable[Row], faces: Sequence[Row]) -> tuple[int, list[Row]]:
-    """Wall heads against the underside of the roof faces. A lower roof that only meets a wall from one side ends
-    at its centre line, so the line is not inside that face and the wall may rise past it."""
+def _walls_through_roof(floor: Row, walls: Iterable[Row], faces: Sequence[Row],
+                        by_host: Mapping[str, Sequence[Row]]) -> tuple[int, list[Row]]:
+    """Intersect each solid wall span with the underside of each roof face in world metres."""
     planes = []
     for face in faces:
         points, normal = face.get("vertices_wcs_m") or [], face.get("normal") or (0, 0, 0)
         if len(points) > 2 and abs(float(normal[2])) > 1e-6:
-            planes.append((Polygon([(1000 * p[0], 1000 * p[1]) for p in points]).buffer(-1), points[0], normal))
+            planes.append((Polygon([(p[0], p[1]) for p in points]), points[0], normal))
+
     count, rows = 0, []
     for wall in walls:
-        line = LineString([(1000 * float(p[0]), 1000 * float(p[1])) for p in (wall["start_m"], wall["end_m"])])
-        base = float(wall["z_bottom_m"])
-        head, worst = base + float(wall["height_m"]), 0.0
-        at: Any = None
-        steps = max(2, round(line.length / 100))
-        for point in (line.interpolate(i * line.length / steps) for i in range(steps + 1)):
-            for shape, origin, normal in planes:
-                if not shape.contains(point):
-                    continue
-                fall = normal[0] * (point.x / 1000 - origin[0]) + normal[1] * (point.y / 1000 - origin[1])
-                under = origin[2] - fall / normal[2]
-                if under > base and 1000 * (head - under) > worst:
-                    worst, at = 1000 * (head - under), point
+        sx, sy = wall["start_m"][:2]
+        ex, ey = wall["end_m"][:2]
+        length = float(wall.get("length_m", hypot(ex - sx, ey - sy)))
+        if length < 0.02:
+            continue
+        ux, uy = (ex - sx) / length, (ey - sy) / length
+        half = float(wall.get("thickness_m", 0.0)) / 2
         count += 1
-        if at is not None and worst > 5:
+        worst, note = 5.0, ""
+        at: Point | None = None
+        for span in solid_wall_spans(length, float(wall["height_m"]), by_host.get(str(wall["id"]), ())):
+            base = float(wall["z_bottom_m"]) + span.bottom
+            head = base + span.height
+            axis = LineString([(sx + ux * t, sy + uy * t) for t in (span.start, span.end)])
+            footprint = axis.buffer(half, cap_style="flat") if half > 0 else axis
+            for shape, origin, normal in planes:
+                if not shape.intersects(footprint):
+                    continue
+                # An adjoining roof may terminate along the centre line of a taller wall.
+                if shape.touches(axis) and shape.intersection(axis).length > 0:
+                    continue
+                overlap = shape.intersection(footprint)
+                if (half > 0 and not overlap.area) or not overlap.length:
+                    continue
+                # A planar face reaches its lowest height at a vertex of the clipped footprint.
+                for x, y in get_coordinates(overlap):
+                    fall = normal[0] * (x - origin[0]) + normal[1] * (y - origin[1])
+                    under = origin[2] - fall / normal[2]
+                    delta = 1000 * (head - under)
+                    if under > base and delta > worst:
+                        worst, at = float(delta), Point(x * 1000, y * 1000)
+                        note = f"หัวผนัง {head:+.3f} ม. · ท้องหลังคา {under:+.3f} ม."
+        if at is not None:
             place = "ผนังภายนอก" if wall.get("is_exterior") else "ผนังภายใน"
             rows.append(_row("WALL_THROUGH_ROOF", floor, place, at, worst, "มม.", ids=[wall["id"]], limit=0.0,
-                             basis="MODEL_GEOMETRY", note=f"หัวผนัง {head:+.3f} ม."))
+                             basis="MODEL_GEOMETRY", note=note))
     return count, rows
 
 
@@ -273,6 +295,7 @@ def _doors_and_furniture(floor: Row, rooms: list[Row], openings: Sequence[Row], 
 def design_checks(geometry: Row, *, furniture: Sequence[Row] | None = None, finishes: Iterable[Row] = (),
                   targets: Iterable[Row] = (), drives: Sequence[Row] | None = None, footings: Sequence[Row] | None = None,
                   plot: Any = None, roof: Sequence[Row] | None = None, bodies: Sequence[Row] = (),
+                  body_openings: Sequence[Row] = (),
                   devices: Sequence[Row] | None = None, fixtures: Sequence[Row] = (), gables: Sequence[Row] = ()) -> Row:
     """Rows for each rule, with the number of places measured. `None` input means that rule was not measured."""
     walls = {str(w["id"]): w for w in geometry["walls"]}
@@ -280,6 +303,7 @@ def design_checks(geometry: Row, *, furniture: Sequence[Row] | None = None, fini
     floors = sorted(geometry["floors"], key=lambda f: int(f["floor_number"]))
     by_room = {str(f["room_id"]): f for f in finishes}
     aims = {str(t["room_id"]): 1000 * float(t["target_m"]) for t in targets if t.get("target_m")}
+    by_host = openings_by_host(body_openings)
     counts: dict[str, int | None] = dict.fromkeys(CHECKS, 0)
     rows: list[Row] = []
 
@@ -300,7 +324,7 @@ def design_checks(geometry: Row, *, furniture: Sequence[Row] | None = None, fini
         add("CLEAR_HEIGHT", _heights(floor, rooms, rings, by_room, aims))
         if roof:
             add("WALL_THROUGH_ROOF", _walls_through_roof(
-                floor, [w for w in bodies if int(w["floor_number"]) == int(floor["floor_number"])], roof))
+                floor, [w for w in bodies if int(w["floor_number"]) == int(floor["floor_number"])], roof, by_host))
             add("GABLE_WALL_TYPE", _gable_walls(
                 floor, [w for w in gables if int(w["floor_number"]) == int(floor["floor_number"])]))
         if devices:
@@ -348,7 +372,8 @@ def run_design_checks(source: Any) -> Row | None:
     return design_checks(
         geometry, furniture=scene["furniture"], finishes=(spec.get("architecture") or {}).get("ceiling_finishes") or (),
         targets=spec.get("brief_ceiling_targets") or (), drives=None if site is None else site["drives"],
-        roof=scene.get("roof_planes"), bodies=scene.get("walls") or (), gables=scene.get("gable_walls") or (),
+        roof=scene.get("roof_planes"), bodies=scene.get("walls") or (), body_openings=scene.get("openings") or (),
+        gables=scene.get("gable_walls") or (),
         footings=scene.get("foundations"),
         devices=((source.calc_results or {}).get("electrical") or {}).get("coordination_devices"),
         fixtures=(spec.get("sanitary_layout") or {}).get("fixtures") or (),

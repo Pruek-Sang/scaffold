@@ -49,6 +49,17 @@ def test_full_mode_commands_use_the_same_strict_main_selector():
         assert 'if [[ "$FULL" == true ]]; then\n  ' + command in body
 
 
+def test_backend_full_does_not_repeat_matrix_modules():
+    # Full clears extra; its regular JUnit must be disjoint from every matrix tier.
+    backend = (matrix.ROOT / "scratch/ci/github/backend.sh").read_text(encoding="utf8")
+    ordinary, full = backend.split("extra=()", 1)
+    regular = full.split("--junitxml=", 1)[0].split("pytest -c pytest.ini", 1)[1].split()
+    suites = json.loads(matrix.SUITES.read_text(encoding="utf8"))
+    registered = {path.removeprefix("src/backend/") for files in suites.values() for path in files}
+    assert not registered.intersection(regular)
+    assert "tests/unit/test_floor_notes_fit.py" in ordinary.split("extra=(", 1)[1].split()
+
+
 def test_full_workers_overlap_and_propagate_failure(tmp_path, monkeypatch):
     import threading
     import regression

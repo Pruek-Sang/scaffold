@@ -2844,6 +2844,9 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         return "; ".join(f"{row['code']} {row['place']} {row['value']} {row['unit']}" for row in rows)[:3000]
 
     measured = (await get(f"/design-runs/{run_id}/design-checks")).json()
+    if directory:
+        # Keep the element IDs and contact coordinates even if the human-readable summary is truncated.
+        (directory / f"design-checks-{case}.json").write_text(json.dumps(measured, ensure_ascii=False), encoding="utf8")
     check("DESIGN-CHECKS", design_points_are_measured)
 
     def calculated():

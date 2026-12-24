@@ -19,7 +19,9 @@
     "src/backend/tests/api/test_brief_run_replay.py",
     "src/backend/tests/unit/test_phase28i_site_source_regressions.py",
     "src/backend/tests/api/test_rbac.py",
-    "src/backend/tests/unit/civil/test_civil_v2_boq_parity.py"
+    "src/backend/tests/unit/civil/test_civil_v2_boq_parity.py",
+    "src/backend/tests/unit/test_opening_marks.py",
+    "src/backend/tests/unit/test_cad_label_width.py"
   ],
   "full": [
     "src/backend/tests/api/test_hip_pilot.py",

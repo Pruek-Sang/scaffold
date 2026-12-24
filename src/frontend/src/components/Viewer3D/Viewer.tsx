@@ -353,7 +353,11 @@ function RouteBreakdown({ s, route }: { s: Scene; route: ViewerRoute }) {
 }
 
 function Plan({ s, id }: { s: Scene; id: string }) {
-  const paths = s.layers.xy.filter((r) => r.floor_id === id);
+  const paths = [
+    ...s.layers.xyz,
+    ...s.layers.xy,
+    ...(s.layers.site_routes ?? []),
+  ].filter((r) => r.floor_id === id && r.points.length > 1);
   const fixtures = s.layers.fixtures.filter((f) => f.floor_id === id);
   const walls = s.walls.filter((w) => w.floor_id === id);
   const pts = [
@@ -400,6 +404,7 @@ function Plan({ s, id }: { s: Scene; id: string }) {
                   ? "#b46128"
                   : "#007965"
             }
+            strokeLinecap="round"
             strokeWidth=".095"
             fill="none"
           />
@@ -1035,7 +1040,7 @@ export default function Viewer({
             <b>แบบร่าง · ยังไม่ใช้ก่อสร้าง</b>
             <div>จุดท่อขาด Z {s.layers.missing_z} จุด</div>
             <div>
-              ท่อ XYZ {s.layers.xyz.length} · ผัง XY {s.layers.xy.length} แนว
+              ท่อ XYZ {s.layers.xyz.length} · เฉพาะ XY {s.layers.xy.length} แนว
             </div>
             <div>แนวดิ่งเชิงผัง {s.layers.schematic_ids.length} แนว</div>
             <div>ไฟฟ้ารอระดับ {pending} จุด</div>
