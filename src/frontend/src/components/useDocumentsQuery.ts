@@ -5,7 +5,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import {
   downloadLapin3dPackage,
@@ -38,8 +38,73 @@ const GENERATE_BATCH_POLL_ATTEMPTS =
       BATCH_SLOW_INTERVAL_MS,
   );
 
-function wait(ms: number): Promise<void> {
-  return new Promise((resolve) => window.setTimeout(resolve, ms));
+type TrackedBatch = { id: string; count: number };
+class TerminalBatchError extends Error {}
+
+function batchKey(projectId: string, runId: string): string {
+  return `scaffold:documents:batch:${encodeURIComponent(projectId)}:${encodeURIComponent(runId)}`;
+}
+
+function readBatch(key: string): TrackedBatch | undefined {
+  try {
+    const raw = window.sessionStorage.getItem(key);
+    if (!raw) return undefined;
+    const value = JSON.parse(raw) as TrackedBatch;
+    if (
+      value &&
+      typeof value.id === "string" &&
+      value.id &&
+      Number.isInteger(value.count) &&
+      value.count > 0
+    ) {
+      return { id: value.id, count: value.count };
+    }
+  } catch {
+    /* Storage unavailable or invalid. */
+  }
+  return undefined;
+}
+
+function saveBatch(key: string, batch: TrackedBatch): void {
+  try {
+    window.sessionStorage.setItem(
+      key,
+      JSON.stringify({ id: batch.id, count: batch.count }),
+    );
+  } catch {
+    /* Continue tracking in memory. */
+  }
+}
+
+function clearBatch(key: string, id: string): void {
+  try {
+    if (readBatch(key)?.id === id) window.sessionStorage.removeItem(key);
+  } catch {
+    /* Storage unavailable. */
+  }
+}
+
+function checkActive(signal?: AbortSignal): void {
+  if (signal?.aborted)
+    throw new DOMException("Tracking cancelled", "AbortError");
+}
+
+function wait(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new DOMException("Tracking cancelled", "AbortError"));
+      return;
+    }
+    const abort = () => {
+      window.clearTimeout(timer);
+      reject(new DOMException("Tracking cancelled", "AbortError"));
+    };
+    const timer = window.setTimeout(() => {
+      signal?.removeEventListener("abort", abort);
+      resolve();
+    }, ms);
+    signal?.addEventListener("abort", abort, { once: true });
+  });
 }
 
 function hasEveryCanonicalExport(
@@ -64,6 +129,7 @@ export async function waitForCanonicalExports(
   previousExportIds: ReadonlySet<string>,
   batch?: { id: string; count: number },
   onProgress?: (done: number, total: number) => void,
+  signal?: AbortSignal,
 ): Promise<ExportRead[]> {
   let latestExports: ExportRead[] = [];
 
@@ -75,15 +141,17 @@ export async function waitForCanonicalExports(
     // A POST 202 means the server accepted the job, not that the Documents
     // view can already preview its output. Fetch a fresh response rather than
     // reading the cache invalidation race from the previous render.
+    checkActive(signal);
     latestExports = await queryClient.fetchQuery({
       queryFn: () =>
         batch
-          ? fetchDesignRunExports(designRunId, undefined, batch.id)
-          : fetchDesignRunExports(designRunId),
+          ? fetchDesignRunExports(designRunId, signal, batch.id)
+          : fetchDesignRunExports(designRunId, signal),
       queryKey: runExportsKey(designRunId, batch?.id),
       staleTime: 0,
     });
 
+    checkActive(signal);
     const readyInBatch = latestExports.filter(
       (item) =>
         hasDownloadableExport(item) &&
@@ -123,9 +191,10 @@ export async function waitForCanonicalExports(
 
     if (batch) {
       const state = await fetchExportBatchStatus(designRunId, batch.id);
+      checkActive(signal);
       if (["failed", "expired", "cancelled"].includes(state.status)) {
         const details = state.failed_codes.join(", ");
-        throw new Error(
+        throw new TerminalBatchError(
           details
             ? `Document generation failed: ${details}.`
             : "Document generation stopped. Try again.",
@@ -138,6 +207,7 @@ export async function waitForCanonicalExports(
         batch && attempt >= BATCH_FAST_POLLS
           ? BATCH_SLOW_INTERVAL_MS
           : GENERATE_ALL_POLL_INTERVAL_MS,
+        signal,
       );
     }
   }
@@ -201,37 +271,67 @@ export function useDocumentsQuery(
     },
   });
 
+  const tracking = useRef<{
+    controller: AbortController;
+    busy: boolean;
+  } | null>(null);
   const generateAllMutation = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (resume: TrackedBatch | void) => {
       const targetRunId = designRunId;
       if (!targetRunId) {
         throw new Error("No design run selected for batch export.");
       }
-      setGenerateAllProgress({ done: 0, total: GENERATE_ALL_CODES.length });
-      const previousExports = await queryClient.fetchQuery({
-        queryFn: () => fetchDesignRunExports(targetRunId),
-        queryKey: runExportsKey(targetRunId),
-        staleTime: 0,
-      });
-      const batch = await generateAllDesignRunExports(targetRunId);
-      const batchInfo = batch.batch_id
-        ? { id: batch.batch_id, count: batch.document_count }
-        : undefined;
-      setGenerateAllProgress({
-        done: 0,
-        total: batchInfo?.count ?? GENERATE_ALL_CODES.length,
-      });
-      const exports = await waitForCanonicalExports(
-        queryClient,
-        targetRunId,
-        new Set(previousExports.map((item) => item.id)),
-        batchInfo,
-        (done, total) => setGenerateAllProgress({ done, total }),
-      );
-      return { exports, targetRunId };
-    },
-    onSettled: () => {
-      setGenerateAllProgress(null);
+      const scope = tracking.current;
+      if (!scope || scope.busy)
+        throw new Error("Document tracking already active or unavailable.");
+      scope.busy = true;
+      const signal = scope.controller.signal;
+      const key = batchKey(projectId, targetRunId);
+      // Recovery must stay read-only even if storage disappears before the mutation starts.
+      let batchInfo = resume || readBatch(key);
+      const previousIds = new Set<string>();
+      try {
+        checkActive(signal);
+        setGenerateAllProgress({
+          done: 0,
+          total: batchInfo?.count ?? GENERATE_ALL_CODES.length,
+        });
+        if (!batchInfo) {
+          const previous = await queryClient.fetchQuery({
+            queryFn: () => fetchDesignRunExports(targetRunId, signal),
+            queryKey: runExportsKey(targetRunId),
+            staleTime: 0,
+          });
+          checkActive(signal);
+          for (const item of previous) previousIds.add(item.id);
+          const batch = await generateAllDesignRunExports(targetRunId);
+          batchInfo = batch.batch_id
+            ? { id: batch.batch_id, count: batch.document_count }
+            : undefined;
+          // Preserve an accepted batch even if navigation happened during POST.
+          if (batchInfo) saveBatch(key, batchInfo);
+        }
+        checkActive(signal);
+        const exports = await waitForCanonicalExports(
+          queryClient,
+          targetRunId,
+          previousIds,
+          batchInfo,
+          (done, total) => {
+            if (!signal.aborted) setGenerateAllProgress({ done, total });
+          },
+          signal,
+        );
+        if (batchInfo) clearBatch(key, batchInfo.id);
+        return { exports, targetRunId };
+      } catch (error) {
+        if (batchInfo && error instanceof TerminalBatchError)
+          clearBatch(key, batchInfo.id);
+        throw error;
+      } finally {
+        scope.busy = false;
+        if (!signal.aborted) setGenerateAllProgress(null);
+      }
     },
     onSuccess: async ({ targetRunId }) => {
       await Promise.all([
@@ -244,6 +344,28 @@ export function useDocumentsQuery(
       ]);
     },
   });
+
+  const { mutate: resumeBatch, reset: resetBatch } = generateAllMutation;
+  useEffect(() => {
+    resetBatch();
+    setGenerateAllProgress(null);
+    if (!designRunId) return;
+    const scope = { controller: new AbortController(), busy: false };
+    tracking.current = scope;
+    const key = batchKey(projectId, designRunId);
+    // Defer recovery so Strict Mode's setup/cleanup probe cannot start a poll.
+    const timer = window.setTimeout(() => {
+      const accepted = readBatch(key);
+      if (!scope.controller.signal.aborted && !scope.busy && accepted) {
+        resumeBatch(accepted);
+      }
+    }, 0);
+    return () => {
+      window.clearTimeout(timer);
+      scope.controller.abort();
+      if (tracking.current === scope) tracking.current = null;
+    };
+  }, [projectId, designRunId, resumeBatch, resetBatch]);
 
   const generateCategoryMutation = useMutation({
     mutationFn: async (codes: string[]) => {
