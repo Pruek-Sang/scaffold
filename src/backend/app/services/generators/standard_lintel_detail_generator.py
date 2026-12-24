@@ -292,10 +292,20 @@ class StandardLintelDetailGenerator(BaseGenerator):
         corners = "RB9 งอฉาก 4 มุม" if is_window else "RB9 งอฉาก 2 มุมบน"
         c.drawCentredString(op_x + op_w / 2.0, op_y + op_h / 2.0 - 9.3 * mm, corners)
 
+        def note(baseline: float, text: str, font: str, size: float) -> None:
+            """A wall note on its own ground, so a stiffener behind it does not cross the letters."""
+            c.setFont(font, size)
+            ink = c.stringWidth(text, font, size)
+            c.saveState()
+            c.setFillColor(SURFACE_ZEBRA)
+            c.rect(wx0 + 1.5 * mm, baseline - .25 * size, ink + 1 * mm, 1.25 * size, fill=1, stroke=0)
+            c.restoreState()
+            c.drawString(wx0 + 2 * mm, baseline, text)
+
         # Crisp Thai engineering callouts
         c.setFont(bold, 7.6)
         c.setFillColor(ACCENT_NAVY)
-        c.drawString(wx0 + 2 * mm, op_y + op_h + lintel_h + 1.5 * mm, "คานทับหลัง ค.ส.ล. 100×150 มม. (2-DB12)")
+        note(op_y + op_h + lintel_h + 1.5 * mm, "คานทับหลัง ค.ส.ล. 100×150 มม. (2-DB12)", bold, 7.6)
         label_left = op_x + op_w + stiff_w
         label_right = wx0 + ww
         label_center = (label_left + label_right) / 2
@@ -308,10 +318,10 @@ class StandardLintelDetailGenerator(BaseGenerator):
         for index, label in enumerate(labels, start=1):
             c.drawCentredString(label_center, label_bottom + label_band * (1 - index / 5), label)
         if is_window:
-            c.drawString(wx0 + 2 * mm, op_y - 8.5 * mm, "ทับหลังล่าง 100×100 มม. + ร่องหยดน้ำ")
+            note(op_y - 8.5 * mm, "ทับหลังล่าง 100×100 มม. + ร่องหยดน้ำ", bold, 7.6)
         c.setFont(reg, 7.2)
         c.setFillColor(INK_SECONDARY)
-        c.drawString(wx0 + 2 * mm, wy0 + 3.0 * mm, "เหล็กหนวดกุ้ง RB6 @ 0.40 ม.")
+        note(wy0 + 3.0 * mm, "เหล็กหนวดกุ้ง RB6 @ 0.40 ม.", reg, 7.2)
         c.drawRightString(wx0 + ww - 2 * mm, wy0 - 3.8 * mm, "พื้น ค.ส.ล. (RC SLAB)")
         c.restoreState()
 

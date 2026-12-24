@@ -333,7 +333,7 @@ class PipeLayoutGenerator(BaseGenerator):
         title = "ตารางแนวท่อ (Route Schedule)"
         # Show both ends on both plans. Only the lower schedule contributes the riser to BOQ-SAN.
         riser_title = "ท่อดิ่ง (Risers) · นับความยาวที่ชั้นล่างครั้งเดียว"
-        riser_ratios = (85.5, 26, 55, 56, 51.5)
+        riser_ratios = (85.5, 26, 55, 58.5, 49)
         riser_rows = [
             (seg.display_id, seg.diameter_mm,
              f"{min(z for z in seg.elevations_m if z is not None):.3f}",

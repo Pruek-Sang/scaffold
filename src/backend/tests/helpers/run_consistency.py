@@ -163,6 +163,8 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                 text = " ".join(" ".join(page.get_text().split()) for page in document)
                 references = set(re.findall(r"REF: ([0-9A-F]{8})\b", text))
                 assert references <= {run_id[:8].upper()}, references
+                cut = [line for page in document for line in page.get_text().splitlines() if "…" in line]
+                assert not cut, f"{code} prints shortened text: {cut[:3]}"
                 if code == "X2":
                     summaries = [
                         " ".join(page.get_text().split()) for page in document
