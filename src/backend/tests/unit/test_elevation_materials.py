@@ -96,6 +96,47 @@ def test_hidden_openings_stay_out_of_the_table_of_that_side() -> None:
     assert sheets.opening_rows(facade, [_floor()], shown, {"entry": ("D101", "D01"), "window": ("W101", "W01")}) == []
 
 
+def _drained_roof(foot: tuple[float, float]) -> tuple[dict[str, Any], dict[str, Any]]:
+    """One front eave with a level gutter 8 m long and a leader straight down at ``foot``."""
+    x, y = foot
+    plane = {"label": "R1", "properties": {
+        "drainage_layout": {
+            "gutters": [{"id": "G-F1", "points_mm": [[0.0, -600.0], [8000.0, -600.0]]}],
+            "outlets": [{"id": "DP-F1", "gutter_id": "G-F1", "position_mm": [x, y], "diameter_mm": 100.0}],
+            "flow_paths": [{"id": "FLOW-F1", "roof_face_id": "F1", "gutter_id": "G-F1", "outlet_id": "DP-F1"}]},
+        "drainage_hydraulics": {"conveyance": {
+            "gutter_grades": [{"id": "G-F1", "endpoint_z_mm": [2900.0, 2900.0]}],
+            "outlet_links": [{"outlet_id": "DP-F1", "run_id": "RW-F1-A"}],
+            "runs": [{"id": "RW-F1-A", "next_run_id": "RW-F1-B"}, {"id": "RW-F1-B", "receiver_ref": "PIT"}],
+            "run_paths": [{"id": "RW-F1-A", "points_mm": [[x, y, 2900.0], [x, y, 100.0]]},
+                          {"id": "RW-F1-B", "points_mm": [[x, y, 100.0], [x, y - 1000.0, -100.0]]}]}}}}
+    return plane, {"faces": [{"id": "F1", "fall_direction_xy": [0.0, -1.0]}]}
+
+
+def test_gutter_and_leader_show_at_their_designed_size_on_the_near_side_only() -> None:
+    plane, solved = _drained_roof((7000.0, -600.0))
+    south, east = (next(f for f in elevation_facades([_floor()]) if f.direction == d) for d in ("SOUTH", "EAST"))
+    gutter, drop, shoe = sheets.drainage_surfaces(south, plane, solved, 500.0)
+    assert gutter.region.area == pytest.approx(8000 * 80) and gutter.depth > 500
+    assert drop.region.area == pytest.approx(100 * 2800) and drop.source == shoe.source == "R1:RW-F1"
+    north = next(f for f in elevation_facades([_floor()]) if f.direction == "NORTH")
+    assert sheets.drainage_surfaces(north, plane, solved, 500.0)[0].depth == -600  # Behind the house from there.
+    end_on = sheets.drainage_surfaces(east, plane, solved, 500.0)[0].region.bounds
+    assert end_on[2] - end_on[0] == pytest.approx(130) and end_on[3] - end_on[1] == pytest.approx(80)
+    assert sheets.drainage_surfaces(south, {"label": "R1", "properties": {}}, solved, 500.0) == []
+
+
+def test_a_leader_through_the_entry_and_a_run_above_ground_are_reported() -> None:
+    clear, through = _drained_roof((7000.0, -600.0))[0], _drained_roof((1500.0, -600.0))[0]
+    # The landing of the scene spans x 450 to 2450 and y -1100 to -100, from -150 up to 0.
+    assert sheets.rain_pipe_clashes([clear], _scene()) == []
+    assert sheets.rain_pipe_clashes([through], _scene()) == ["RW-F1 (R1)"]
+    assert sheets.rain_pipe_clashes([through], None) == []
+    # The last run falls 200 mm over 1000 mm of plan, so half of it lies above the datum.
+    assert sheets._exposed_run_mm([clear], 0.0) == pytest.approx(500)
+    assert sheets._exposed_run_mm([clear], -150.0) == pytest.approx(1000)
+
+
 def test_an_open_side_shows_the_wall_and_door_behind_it_but_not_the_rest_of_that_wall() -> None:
     floor = _floor()
     inner = [{**floor.wall_segments[0], "id": key, "start_y_mm": 3000.0, "end_y_mm": 3000.0, "is_exterior": False}
@@ -145,7 +186,7 @@ def test_sheet_prints_numbers_levels_strings_and_missing_entry(scene: dict[str, 
         {"axis_label": "B", "axis_direction": "X", "position_m": 8.0},
         {"axis_label": "1", "axis_direction": "Y", "position_m": 0.0}]}}}
     view = sheets.draw_material_view(
-        page, source, [floor], facade, shown, rows, [], ground=sheets.ground_level(scene), has_scene=scene is not None,
+        page, source, [floor], facade, shown, rows, [], ground=sheets.ground_level(scene), scene=scene,
         frame=lambda _scale, panel: panel((40.0, 40.0, 697.0, 181.0)), grid_bubbles=lambda *_args: None)
     page.save()
     with pymupdf.open(stream=stream.getvalue(), filetype="pdf") as document:

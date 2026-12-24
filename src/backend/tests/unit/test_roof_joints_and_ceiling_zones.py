@@ -15,7 +15,8 @@ from shapely.geometry import Polygon
 
 from app.services.calculators.roof_draft_design import source_columns, with_draft_design
 from app.services.calculators.roof_draft_drainage import (
-    INVERT_BELOW_LIP, LIP_ABOVE_EAVE, declared_lip, eave_end_declaration, hip_declaration,
+    FORMER_HIP_ALONG_GUTTER, INVERT_BELOW_LIP, LIP_ABOVE_EAVE, declared_lip, eave_end_declaration, hip_declaration,
+    is_hip_declaration,
 )
 from app.services.calculators.roof_drainage_draft import freeze_eave_drainage, without_verified_eave_drainage
 from app.services.calculators.roof_joint_sections import SHEET_MM, roof_sections
@@ -174,6 +175,9 @@ def test_new_gutters_stay_under_the_sheet_and_old_runs_still_replay() -> None:
         rule = hip_declaration(roof, lip)
         levels = [z for g in rule["hydraulics"]["conveyance"]["gutter_grades"] for z in g["endpoint_z_mm"]]
         assert max(levels) == pytest.approx(eave + lip - INVERT_BELOW_LIP, abs=.001) and declared_lip(roof, rule) == lip
+        former = hip_declaration(roof, lip, along_gutter=FORMER_HIP_ALONG_GUTTER)
+        assert former != rule and is_hip_declaration(roof, rule) and is_hip_declaration(roof, former)
+        assert not is_hip_declaration(roof, hip_declaration(roof, lip, along_gutter=("F1", "F6")))
     assert declared_lip(roof, None) == declared_lip(roof, {"hydraulics": {}}) == LIP_ABOVE_EAVE
 
 
