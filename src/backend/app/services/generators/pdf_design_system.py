@@ -170,6 +170,7 @@ _VALIDATION_RULE_TH: dict[str, str] = {
 }
 
 _UUID_RE = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
+_RUN_UUID_RE = re.compile(r"(?<=:run-)" + _UUID_RE.pattern)
 
 
 def short_audit_ref(raw_ref: str | None) -> str:
@@ -177,7 +178,8 @@ def short_audit_ref(raw_ref: str | None) -> str:
     text = str(raw_ref or "").strip()
     if not text:
         return "REF: SCAFFOLD"
-    m = _UUID_RE.search(text)
+    # A project code may itself hold a UUID, so the one after `run-` comes first.
+    m = _RUN_UUID_RE.search(text) or _UUID_RE.search(text)
     if m:
         return f"REF: {m.group(0)[:8].upper()}"
     return f"REF: {text[:16]}"

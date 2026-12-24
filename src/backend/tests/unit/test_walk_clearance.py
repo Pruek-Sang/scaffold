@@ -67,6 +67,18 @@ def test_blocked_room_is_named_and_flat_items_do_not_block():
     assert _widths(_house(), _piece("shower_tray", *wall_to_wall)) == {"a": 1000, "b": 900}
 
 
+def test_shower_zone_of_a_frozen_run_is_open_floor_and_the_toilet_is_not():
+    def fixture(name: str, height: float, y: float, depth: float) -> dict:
+        return {**_piece("sanitary_fixture", 1.0, y, 0.5, depth), "name": name, "height_m": height}
+
+    zone = fixture("Shower zone L01-SHR-01", 0.01, 0.0, 3.0)
+    assert _widths(_house(), zone) == {"a": 1000, "b": 900}
+    # Toilet edge at 2.20 m and wall face at 2.95 m.
+    rows = walk_clearance(_house(), [zone, fixture("Water closet L01-WC-01", 0.73, 0.0, 2.2)])[1]
+    assert {row["room_id"]: row["clear_mm"] for row in rows} == {"a": 1000, "b": 750}
+    assert walk_note(rows) == "เดินได้หลังวางเครื่องเรือน แคบสุด 0.75 ม. ข้างโถส้วม L01-WC-01"
+
+
 def test_carport_is_crossed_but_not_listed_and_no_entry_gives_no_result():
     assert _widths(_house("parking")) == {"a": 1000}
     house = _house()
