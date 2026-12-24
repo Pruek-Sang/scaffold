@@ -8,6 +8,7 @@ from typing import Any
 
 from reportlab.lib.colors import white
 from reportlab.lib.units import mm
+from reportlab.lib.utils import simpleSplit
 from reportlab.pdfbase.pdfmetrics import stringWidth
 from reportlab.pdfgen import canvas as pdf_canvas
 from shapely.geometry import LineString, Polygon, box
@@ -72,8 +73,9 @@ def section_view(start: Point, end: Point, view_direction: str) -> Point:
 
 
 def index_entries(sections: Sequence[str], rooms: Sequence[Any], *, stairs: bool, elevations: bool) -> list[str]:
-    # A6 issues its sheets by section name. The Run may hold the cuts in any order.
-    lines = [f"รูปตัด {name}: A6 แผ่น {page}" for page, name in enumerate(sorted(sections), 1)]
+    # Match draw_section_views even when a room swap changes the input order.
+    ordered_sections = sorted(sections, key=lambda name: str(name or ""))
+    lines = [f"รูปตัด {name}: A6 แผ่น {page}" for page, name in enumerate(ordered_sections, 1)]
     if elevations:
         lines.append("รูปด้าน: A2 แผ่นตามเลข")
     lines.append("ระยะตั้งบาน" + (" บันได" if stairs else "") + ": A-11")
@@ -85,40 +87,71 @@ def index_entries(sections: Sequence[str], rooms: Sequence[Any], *, stairs: bool
 def draw_sheet_index(c: pdf_canvas.Canvas, x: float, y: float, width: float, lines: Sequence[str],
                      pages: dict[str, int], fonts: tuple[str, str]) -> bool:
     """Elevation symbol and reading list in the free corner of the panel. Draws nothing when a line would be cut."""
-    radius = 11.0 * mm
-    symbol = 2 * radius + 3.0 * mm if pages else 0.0
+    # The caller reserves 36 mm for north. Stay between 4 and 34 mm above the panel base.
+    height = 30.0 * mm
+    leading = 1.4 * INDEX_FONT_PT
+    radius = 11.5 * mm
+    hub = 5.0 * mm
+    half_base = 4.6 * mm
+    gap = 1.5 * mm
+    symbol = 2 * radius + gap if pages else 0.0
     regular, bold = fonts
-    if any(stringWidth(line, regular, INDEX_FONT_PT) > width - symbol for line in lines):
+    if not lines or width <= symbol or len(lines) * leading > height:
         return False
+
+    # The horizontal arrows occupy only the middle of the symbol. A wide outer
+    # row can start beside the vertical arrow, clear of its base and the hub.
+    rows = lines
+    offsets = [symbol] * len(lines)
+    for i, line in enumerate(lines):
+        extent = stringWidth(line, regular, INDEX_FONT_PT)
+        if extent <= width - symbol:
+            continue
+        centre = abs(i - (len(lines) - 1) / 2) * leading
+        corner = radius + half_base + gap
+        if pages and centre - leading / 2 >= hub + gap and extent <= width - corner:
+            offsets[i] = corner
+            continue
+        # For longer labels, wrap in the straight column. Recentring changes
+        # which rows are clear of the arrows, so discard the previous offsets.
+        available = width - symbol
+        rows = [part for label in lines for part in simpleSplit(label, regular, INDEX_FONT_PT, available)]
+        if len(rows) * leading > height or any(
+            stringWidth(part, regular, INDEX_FONT_PT) > available for part in rows
+        ):
+            return False
+        offsets = [symbol] * len(rows)
+        break
+
     c.saveState()
     if pages:
-        cx, cy = x + radius, y + radius
+        cx, cy = x + radius, y + height / 2
         c.setStrokeColor(ACCENT_NAVY)
         c.setFillColor(white)
         c.setLineWidth(0.8)
-        c.circle(cx, cy, 5.0 * mm, fill=1, stroke=1)
+        c.circle(cx, cy, hub, fill=1, stroke=1)
         for side, page in pages.items():
             # Each arrow stands on the side it names and points at the house, the way that elevation is viewed.
             ox, oy = {"top": (0, 1), "bottom": (0, -1), "left": (-1, 0), "right": (1, 0)}[side]
-            tip, base = 5.0 * mm, 10.5 * mm
+            tip, base = hub, radius
             path = c.beginPath()
             path.moveTo(cx + ox * tip, cy + oy * tip)
-            path.lineTo(cx + ox * base - oy * 4.2 * mm, cy + oy * base + ox * 4.2 * mm)
-            path.lineTo(cx + ox * base + oy * 4.2 * mm, cy + oy * base - ox * 4.2 * mm)
+            path.lineTo(cx + ox * base - oy * half_base, cy + oy * base + ox * half_base)
+            path.lineTo(cx + ox * base + oy * half_base, cy + oy * base - ox * half_base)
             path.close()
             c.setFillColor(ACCENT_NAVY)
             c.drawPath(path, fill=1, stroke=0)
             c.setFillColor(white)
             c.setFont(bold, INDEX_FONT_PT)
-            c.drawCentredString(cx + ox * 8.7 * mm, cy + oy * 8.7 * mm - INDEX_FONT_PT * 0.36, str(page))
+            c.drawCentredString(cx + ox * 9.4 * mm, cy + oy * 9.4 * mm - INDEX_FONT_PT * 0.36, str(page))
         c.setFillColor(ACCENT_NAVY)
         c.setFont(bold, INDEX_FONT_PT)
         c.drawCentredString(cx, cy - INDEX_FONT_PT * 0.36, "A2")
     c.setFillColor(INK_PRIMARY)
     c.setFont(regular, INDEX_FONT_PT)
-    top = y + radius + len(lines) * INDEX_FONT_PT * 0.75
-    for index, line in enumerate(lines):
-        c.drawString(x + symbol, top - (index + 0.75) * INDEX_FONT_PT * 1.5, line)
+    top = y + (height + len(rows) * leading) / 2
+    for index, row in enumerate(rows):
+        c.drawString(x + offsets[index], top - (index + 0.75) * leading, row)
     c.restoreState()
     return True
 

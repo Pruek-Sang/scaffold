@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import io
 from types import SimpleNamespace
+from typing import Any
+from uuid import UUID
 
 import pymupdf
 import pytest
@@ -11,7 +13,12 @@ from reportlab.pdfgen import canvas
 from shapely.geometry import Point, box
 
 from app.services.calculators.site_setting_out import align_site_access, site_setting_out
-from app.services.generators.site_setting_out_sheet import draw_site_setting_out, setting_out_notes
+from app.services.generators.base import DXFCompositionInput, DXFSiteBoundaryInput, GeneratorInput
+from app.services.generators.site_setting_out_sheet import (
+    draw_site_setting_out,
+    read_site_setting_out,
+    setting_out_notes,
+)
 
 
 def _wall(key: str, a: tuple[float, float], b: tuple[float, float]) -> dict:
@@ -38,8 +45,8 @@ def _geometry(*, reverse: bool = False) -> dict:
     }
 
 
-def _site(vertices=((0, 0), (10000, 0), (10000, 20000), (0, 20000)), **marker) -> SimpleNamespace:
-    return SimpleNamespace(
+def _site(vertices=((0, 0), (10000, 0), (10000, 20000), (0, 20000)), **marker) -> DXFSiteBoundaryInput:
+    return DXFSiteBoundaryInput(
         vertices=[(float(x), float(y)) for x, y in vertices], road_frontage_edges=[(0, 1)],
         road_frontages=[{"start_vertex_index": 0, "end_vertex_index": 1, "road_width_m": 6.0,
                          "source_status": "derived_preliminary"}],
@@ -91,11 +98,22 @@ def test_other_lot_shapes_are_left_out():
     assert site_setting_out(_geometry(), ENTRY, 0.0, side_road) is None
 
 
-def test_sheet_prints_the_numbers_it_read():
-    site = _site()
-    result = {**site_setting_out(_geometry(), ENTRY, 0.0, site), "entry": ENTRY}
-    source = SimpleNamespace(
-        project_name="House", project_code="H-1", spec_json={}, dxf_composition=SimpleNamespace(site_boundary=site))
+def _sheet_source(site: DXFSiteBoundaryInput | None) -> GeneratorInput:
+    return GeneratorInput(
+        project_id=UUID(int=1), project_name="House", project_code="H-1",
+        design_run_id=UUID(int=2), spec_version=1,
+        spec_json={
+            "architecture_geometry": _geometry(),
+            "site": {"front_orientation": {"value": "east", "source": "user"}},
+        },
+        dxf_composition=DXFCompositionInput(
+            building_id=UUID(int=3), profile="test", floor_count=1, stair_shaft=None,
+            riser_zones=[], source_status="needs_data", site_boundary=site,
+        ),
+    )
+
+
+def _render_sheet(source: GeneratorInput, result: dict[str, Any]) -> tuple[dict[str, Any], str]:
     stream = io.BytesIO()
     page = canvas.Canvas(stream)
     record = draw_site_setting_out(page, source, result, "tag", preliminary=True)
@@ -103,12 +121,47 @@ def test_sheet_prints_the_numbers_it_read():
     with pymupdf.open(stream=stream.getvalue(), filetype="pdf") as pdf:
         text = " ".join(pdf[0].get_text().split())
         assert len(pdf) == 1
+    return record, text
+
+
+def test_sheet_prints_the_numbers_it_read():
+    site = _site()
+    source = _sheet_source(site)
+    result = site_setting_out(source.spec_json["architecture_geometry"], ENTRY, 0.0, site)
+    assert result is not None
+    result["entry"] = ENTRY
+    record, text = _render_sheet(source, result)
+    assert ["ทิศหน้าบ้าน", "ตะวันออก", "ผู้ใช้กรอก"] in record["sources"]
+    assert ["ถนนหน้าแปลง", "6.00 ม.", "ค่าสมมติ"] in record["sources"]
     assert record["scale"] == 75 and "SCALE 1:75" in text and "X-01 (2/2)" in text
     for value in ("P1", "P4", "S4", "C-B2", "10.00 ม.", "20.00 ม.", "2.50 × 3.90 ม.", "+0.300 ม.", "3.90", "7.90"):
         assert value in text, value
     notes = setting_out_notes(result)
     assert any("ชัน 7.7%" in note for note in notes) and "ตรวจ: จุดต่อน้ำอยู่ในแนวทางรถ" in notes
     assert not {"walls", "roof", "entry"} & record.keys()
+
+
+@pytest.mark.parametrize("missing", ["composition", "boundary", "frontage"])
+def test_sheet_does_not_invent_road_width_or_services(missing):
+    site = _site()
+    site.road_frontages = []
+    site.utility_connections = []
+    source = _sheet_source(site if missing == "frontage" else None)
+    if missing == "composition":
+        source.dxf_composition = None
+    # An existing placement can still be drawn when its optional source data is unavailable.
+    result = site_setting_out(source.spec_json["architecture_geometry"], ENTRY, 0.0, site)
+    assert result is not None
+    result["entry"] = ENTRY
+    record, text = _render_sheet(source, result)
+    labels = "".join(text.split())
+    assert "ถนนหน้าแปลงรอความกว้าง" in labels
+    assert "จุดต่อน้ำ" not in labels and "จุดต่อไฟ" not in labels
+    if missing == "frontage":
+        assert ["ถนนหน้าแปลง", "–", "ยังไม่มีข้อมูล"] in record["sources"]
+    else:
+        assert record["sources"] == []
+        assert read_site_setting_out(source) is None
 
 
 def _floor(**opening) -> SimpleNamespace:

@@ -74,12 +74,13 @@ def issued_sheets(content: bytes, file_format: str) -> int | None:
 
 
 INDEX_HEADERS = ("หมวด", "รหัส", "ชื่อแบบ", "แผ่น", "ไฟล์")
+IndexRow = tuple[str, str, str, str, str]
 
 
-def index_rows(files: Iterable[tuple[str, str]], sheets: Mapping[str, int | None]) -> list[tuple[str, str, str, str, str]]:
+def index_rows(files: Iterable[tuple[str, str]], sheets: Mapping[str, int | None]) -> list[IndexRow]:
     """Discipline, code, title, sheets and file. Files of one DXF archive are single drawings in a package."""
     order = {code: at for at, code in enumerate(DOCUMENTS)}
-    rows = []
+    rows: list[IndexRow] = []
     for code, name in sorted(files, key=lambda file: order.get(file[0], len(order))):
         letter, title = DOCUMENTS.get(code, ("-", "-"))
         count = 1 if name.lower().endswith(".dxf") else sheets.get(code)

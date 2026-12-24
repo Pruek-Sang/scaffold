@@ -310,6 +310,18 @@ async def test_a12_adds_one_sheet_with_both_cuts_and_their_members() -> None:
         "exterior_m": [[point["x_m"], point["y_m"]] for point in boundary],
         "holes_m": [],
     }]}
+    # Supply the same room-owned finishes to both runs, before adding the section lines.
+    snapshot.setdefault("architecture", {})["ceiling_finishes"] = [
+        {
+            "schema": "scaffold.ceiling_finish/1",
+            "finish_id": str(uuid.uuid5(uuid.UUID(room["id"]), "ceiling")),
+            "room_id": room["id"], "floor_id": room["floor_id"],
+            "height_above_floor_mm": 2700.0, "material_ref": "UNIT-GYPSUM-PAINTED",
+            "pattern": {"kind": "plain"}, "source_status": "explicit_design_input",
+            "source_ref": {"source_id": snapshot["spec_id"], "source_path": f"architecture.ceiling_finishes[{i}]"},
+        }
+        for i, room in enumerate(geometry["rooms"])
+    ]
     earlier = await a12(copy.deepcopy(snapshot))
     assert earlier.metadata["section_views"] == [] and "A-12/6" not in earlier.metadata["sheet_ids"]
     ancillary = snapshot["architecture_geometry"]["ancillary_geometry"]

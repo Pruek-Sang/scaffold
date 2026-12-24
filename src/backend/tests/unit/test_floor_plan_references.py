@@ -32,6 +32,19 @@ def test_index_names_only_sheets_the_floor_needs():
     assert index_entries([], [bed], stairs=False, elevations=False) == ["ระยะตั้งบาน: A-11"]
 
 
+@pytest.mark.parametrize(("sections", "expected"), [
+    (["B-B", "A-A"], ["รูปตัด A-A: A6 แผ่น 1", "รูปตัด B-B: A6 แผ่น 2"]),
+    (["C-C", "A-A", "B-B"], [
+        "รูปตัด A-A: A6 แผ่น 1", "รูปตัด B-B: A6 แผ่น 2", "รูปตัด C-C: A6 แผ่น 3",
+    ]),
+    (["C-C", "A-A"], ["รูปตัด A-A: A6 แผ่น 1", "รูปตัด C-C: A6 แผ่น 2"]),
+], ids=["reversed", "three-sections", "non-contiguous"])
+def test_index_numbers_sections_in_a6_order_after_room_swap(sections, expected):
+    original = sections.copy()
+    assert index_entries(sections, [], stairs=False, elevations=False) == [*expected, "ระยะตั้งบาน: A-11"]
+    assert sections == original
+
+
 def test_section_pages_follow_a6_when_the_run_holds_the_cuts_in_another_order():
     assert index_entries(["B-B", "C-C", "A-A"], [], stairs=False, elevations=False)[:3] == [
         "รูปตัด A-A: A6 แผ่น 1", "รูปตัด B-B: A6 แผ่น 2", "รูปตัด C-C: A6 แผ่น 3"]

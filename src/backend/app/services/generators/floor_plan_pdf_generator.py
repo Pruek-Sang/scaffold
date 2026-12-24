@@ -98,7 +98,6 @@ from app.services.generators.pdf_design_system import (
     OpeningScheduleType,
     adaptive_sheet_viewport_mm,
     draw_go_eng_hybrid_sheet_chrome,
-    draw_go_eng_panel_notes,
     draw_go_eng_panel_table,
     draw_go_eng_view_title,
     humanize_status_label,
@@ -146,7 +145,6 @@ ROOM_CAPTION_CLEARANCE_PT = 1.5
 ROOM_CAPTION_SEARCH_STEP_PT = 4.0
 ROOM_CAPTION_TOUCH_GAP_PT = 0.05
 SCALE_BAR_FONT_SIZE_PT = 10.5
-PLAN_KEY_FONT_PT, PLAN_KEY_LEADING_PT = 10.0, 12.5
 TITLE_BLOCK_ROW_COUNT = 6
 TITLE_BLOCK_FONT_SIZES_PT = (12.0, 11.0, 11.0, 11.0, 11.0, 10.5)
 
@@ -871,16 +869,16 @@ class FloorPlanPDFGenerator(BaseGenerator):
         section_names = [str(line.section_id) for line in getattr(composition, "section_lines", None) or []]
         index_lines = index_entries(section_names, floor_layout.rooms, elevations=bool(views), stairs=bool(
             stair_outlines(composition.stair_sources if composition is not None else (), floor_layout.floor_number)))
-        # The band below the notes holds the north arrow at the right. The reading list takes the rest of it.
+        # Leave the full north symbol (18 mm inset, 15 mm reach plus its N) clear in every orientation.
         if composition is not None and draw_sheet_index(
-            c, rp_x, rp_bot + 4.0 * mm, rp_w - 30.0 * mm, index_lines, views,
+            c, rp_x, rp_bot + 4.0 * mm, rp_w - 36.0 * mm, index_lines, views,
             (_pdf_font_name(), _pdf_font_name(bold=True)),
         ):
             outside.record["sheet_index"] = index_lines
             outside.record["elevation_pages"] = views
         else:
             outside.notes.append("ดูต่อ: A2 รูปด้าน A6 รูปตัด A-11 บานและบันได")
-            outside.record["notes"] = list(outside.notes)
+        outside.record["notes"] = list(outside.notes)
 
         # Compact North Arrow placed cleanly in open bottom-right corner of Right Panel (never touches walls or border)
         self._draw_north_arrow(
@@ -890,6 +888,9 @@ class FloorPlanPDFGenerator(BaseGenerator):
             orientation,
             site_boundary=input_data.dxf_composition.site_boundary if input_data.dxf_composition else None,
         )
+
+        # The index occupies the bottom 34 mm. The rotated N can extend above it.
+        panel_bottom = rp_bot + 37.0 * mm
 
         # Right Detail & Schedule Panel (GO-Engineering Extra-Large >= 10.5 pt!)
         rp_top = rp_bot + rp_h
@@ -930,7 +931,7 @@ class FloorPlanPDFGenerator(BaseGenerator):
             col_ratios=[0.42, 0.36, 0.22] if ceilings else [0.70, 0.30],
             right_align_cols={2} if ceilings else {1},
             font_size=typo.min_label,
-            min_y=rp_bot + 34.0 * mm,
+            min_y=panel_bottom,
             require_complete=True,
         )
 
@@ -941,59 +942,53 @@ class FloorPlanPDFGenerator(BaseGenerator):
                  f"{width/1000:.3f} × {height/1000:.3f}" if width and height else "NEEDS DATA", str(qty)]
                 for mark, _, subtype, width, height, qty in opening_groups
             ]
+            # Use spare dimension-column width for long subtypes only if every size still fits.
+            ratios = [0.14, 0.27, 0.40, 0.19]
+            if (all(stringWidth(row[2], _pdf_font_name(), typo.min_label) <= rp_w * 0.31 - 6.0 for row in op_rows)
+                    and any(stringWidth(row[1], _pdf_font_name(), typo.min_label) > rp_w * 0.27 - 6.0 for row in op_rows)):
+                ratios = [0.14, 0.36, 0.31, 0.19]
             next_y = draw_go_eng_panel_table(
                 c, rp_x, next_y, rp_w, section_title="ตารางประตู-หน้าต่าง (OPENING SCHEDULE)",
                 headers=["รหัส", "ชนิด", "ก×ส (ม.)", "จำนวน"], rows=op_rows, typo=typo,
-                col_ratios=[0.14, 0.27, 0.40, 0.19], right_align_cols={3},
-                font_size=typo.min_label, min_y=rp_bot + 34.0 * mm, require_complete=True,
+                col_ratios=ratios, right_align_cols={3},
+                font_size=typo.min_label, min_y=panel_bottom, require_complete=True,
             )
 
         # 4. Wall Legend & Design Checks
-        spill: list[str] = []
-        across = (drawing_left + 5.0 * mm + SCALE_BAR_MODEL_LENGTH_M * 1000.0 / scale * mm + stringWidth(
-            f"m   SCALE 1:{scale}", _pdf_font_name(bold=True), SCALE_BAR_FONT_SIZE_PT) + 5.0 * mm,
-            drawing_left + drawing_w - 2.0 * mm)
-        # The reading key stands beside the scale bar. A narrow sheet keeps it in the panel.
-        beside = not self._plan_key_lines(outside.legend, across[1] - across[0], scale_bar_band)[1]
-        if next_y > rp_bot + 26.0 * mm:
-            design_notes = list(outside.notes)
-            spec_json = input_data.spec_json if isinstance(input_data.spec_json, dict) else {}
-            ceiling_targets = spec_json.get("brief_ceiling_targets")
-            if isinstance(ceiling_targets, list) and ceiling_targets:
-                hab = [r["modeled_height_m"] for r in ceiling_targets if r.get("room_type") != "parking" and r.get("modeled_height_m")]
-                if hab:
-                    design_notes.append(f"ฝ้าห้องอยู่อาศัยที่จำลอง: {min(hab):.2f}–{max(hab):.2f} ม. (เป้า 2.70 ม.)")
-            parking_cl = spec_json.get("brief_parking_clearance")
-            if isinstance(parking_cl, dict) and parking_cl.get("ceiling_target_m"):
-                low_m = parking_cl.get("lowest_modeled_opening_or_ceiling_m")
-                low_txt = f"{float(low_m):.2f} ม." if isinstance(low_m, (int, float)) else "รอตรวจ"
-                label = "ระยะลอดโครงสร้าง" if parking_cl.get("vehicle_route") else "ช่องเปิดต่ำสุด"
-                design_notes.append(
-                    f"ที่จอดรถ · เป้าฝ้า {float(parking_cl['ceiling_target_m']):.2f} ม. · {label} {low_txt}"
-                )
-            design_notes.append("ตรวจสอบแนวเสา ระยะร่น และระดับพื้นก่อนเริ่มก่อสร้าง")
-            if not beside:
-                design_notes += outside.legend
-            draw_go_eng_panel_notes(
-                c,
-                rp_x,
-                next_y,
-                rp_w,
-                section_title="ข้อกำหนดและสัญลักษณ์ (LEGEND & CHECKS)",
-                notes=design_notes,
-                typo=typo,
-                font_size=typo.min_label,
-                min_y=rp_bot + 34.0 * mm,
-                spill=spill,
+        design_notes = list(outside.legend)
+        spec_json = input_data.spec_json if isinstance(input_data.spec_json, dict) else {}
+        ceiling_targets = spec_json.get("brief_ceiling_targets")
+        if isinstance(ceiling_targets, list) and ceiling_targets:
+            hab = [r["modeled_height_m"] for r in ceiling_targets if r.get("room_type") != "parking" and r.get("modeled_height_m")]
+            if hab:
+                design_notes.append(f"ฝ้าห้องอยู่อาศัยที่จำลอง: {min(hab):.2f}–{max(hab):.2f} ม. (เป้า 2.70 ม.)")
+        parking_cl = spec_json.get("brief_parking_clearance")
+        if isinstance(parking_cl, dict) and parking_cl.get("ceiling_target_m"):
+            low_m = parking_cl.get("lowest_modeled_opening_or_ceiling_m")
+            low_txt = f"{float(low_m):.2f} ม." if isinstance(low_m, (int, float)) else "รอตรวจ"
+            label = "ระยะลอดโครงสร้าง" if parking_cl.get("vehicle_route") else "ช่องเปิดต่ำสุด"
+            design_notes.append(
+                f"ที่จอดรถ · เป้าฝ้า {float(parking_cl['ceiling_target_m']):.2f} ม. · {label} {low_txt}"
             )
-        else:
-            spill.extend([*outside.notes, *([] if beside else outside.legend)])
+        design_notes.append("ตรวจสอบแนวเสา ระยะร่น และระดับพื้นก่อนเริ่มก่อสร้าง")
 
-        # Notes without room in the panel stand beside the scale bar too, under the ink of the plan.
-        lowest = min([origin_y - bottom, *(shape.bounds[1] for shape in label_obstacles if not shape.is_empty)])
-        outside.record["unprinted"] = self._draw_plan_key(
-            c, [*spill, *(outside.legend if beside else [])], across,
-            (drawing_bottom, plan_bottom, max(plan_bottom, lowest)),
+        # Stay below the dimension lanes, entry, section badges and any displaced labels.
+        clear_top = min([
+            origin_y - max(bottom, 6.0 * mm),
+            *(shape.bounds[1] for shape in label_obstacles if not shape.is_empty),
+            *(paper(point)[1] for rings in outside.entry.values() for ring in rings for point in ring),
+        ]) - mm
+        scale_end = drawing_left + 2.0 * mm + SCALE_BAR_MODEL_LENGTH_M * 1000.0 / scale * mm
+        key_left = scale_end + 7.0 * mm + stringWidth(
+            f"m   SCALE 1:{scale}", _pdf_font_name(bold=True), SCALE_BAR_FONT_SIZE_PT,
+        )
+        key_right = drawing_left + drawing_w - 2.0 * mm
+        outside.record["unprinted"] = self._draw_floor_notes(
+            c, outside.notes, design_notes,
+            panel=(rp_x, panel_bottom, rp_x + rp_w, next_y),
+            below_plan=(drawing_left + 2.0 * mm, plan_bottom, key_right, clear_top),
+            beside_scale=(key_left, drawing_bottom, key_right, min(plan_bottom, clear_top)),
+            font_size=typo.min_label,
         )
 
         # Exact Physical 5m Graphic Scale Bar at bottom-left of Plan Zone
@@ -1309,7 +1304,7 @@ class FloorPlanPDFGenerator(BaseGenerator):
                 break
         level = next((floor.level_z_mm for floor in composition.floors if floor.floor_number == number), None) \
             if composition is not None else None
-        # The panel cuts the list where it runs out of height, so open questions come first.
+        # Setting-out notes take priority over supplementary legend and design text.
         notes = []
         inside = columns_inside_rooms(columns, floor_layout.rooms, walls)
         for label, name, gap in inside:
@@ -1349,51 +1344,74 @@ class FloorPlanPDFGenerator(BaseGenerator):
         return result
 
     @staticmethod
-    def _plan_key_lines(
-        items: Sequence[str], width: float, height: float, wrap: bool = False,
-    ) -> tuple[list[str], list[str]]:
-        """Join whole phrases into lines and return them with the phrases that have no room."""
-        lines: list[str] = []
-        left: list[str] = []
-        ends: set[int] = set()  # Lines where a phrase ends, so another one may follow.
-        for item in items:
-            joined = next((i for i in sorted(ends) if stringWidth(
-                f"{lines[i]} · {item}", _pdf_font_name(), PLAN_KEY_FONT_PT) <= width), None)
-            if joined is not None:
-                lines[joined] += f" · {item}"
-                continue
-            rows = simpleSplit(item, _pdf_font_name(), PLAN_KEY_FONT_PT, width) if wrap else [item]
-            if ((len(lines) + len(rows)) * PLAN_KEY_LEADING_PT <= height
-                    and all(stringWidth(row, _pdf_font_name(), PLAN_KEY_FONT_PT) <= width for row in rows)):
-                lines.extend(rows)
-                ends.add(len(lines) - 1)
-            else:
-                left.append(item)
-        return lines, left
-
-    @classmethod
-    def _draw_plan_key(
-        cls,
-        c: pdf_canvas.Canvas, items: Sequence[str], across: tuple[float, float], band: tuple[float, float, float],
+    def _draw_floor_notes(
+        c: pdf_canvas.Canvas, notes: Sequence[str], extra: Sequence[str], *,
+        panel: tuple[float, float, float, float],
+        below_plan: tuple[float, float, float, float],
+        beside_scale: tuple[float, float, float, float],
+        font_size: float,
     ) -> list[str]:
-        """Print whole phrases from the low band up to its limit and return the phrases without room."""
-        leading = PLAN_KEY_LEADING_PT
-        width, height = across[1] - across[0], band[2] - band[0]
-        lines, left = cls._plan_key_lines(items, width, height, wrap=True)
-        if left:  # The widest phrases first leave fewer half-empty lines.
-            tight = sorted(items, key=lambda item: -stringWidth(item, _pdf_font_name(), PLAN_KEY_FONT_PT))
-            packed = cls._plan_key_lines(tight, width, height, wrap=True)
-            lines, left = min(((lines, left), packed), key=lambda found: len(found[1]))
-        if not lines:
-            return left
+        """Place complete notes in reading order. Each box is (left, bottom, right, top) in points."""
+        font, bold = _pdf_font_name(), _pdf_font_name(bold=True)
+        title = "ข้อกำหนดและสัญลักษณ์ (LEGEND & CHECKS)"
+        left, bottom, right, top = panel
+        heading = min(12.5, (right - left) / stringWidth(title, bold, 1.0))
+        rule = top - 1.40 * heading
+        body = (left + 2.0, bottom, right - 2.0, rule - 1.5)
+        items = [*notes, *extra]
+
+        def fit(size: float) -> tuple[int, list[tuple[float, float, str]]]:
+            # Sarabun spans about 1.30 em including the Thai marks and descenders.
+            leading = 1.36 * size
+            placed: list[tuple[float, float, str]] = []
+            count = 0
+            for band in (body, below_plan, beside_scale):
+                x, low, end, high = band
+                width = end - x
+                if width <= 0 or high - low < leading or (band is body and heading < 10.0):
+                    continue
+                lines: list[str] = []
+                for item in items[count:]:
+                    label = f"• {item}"
+                    # Share long rows below the drawing, but keep a wrapped note in one box.
+                    if (lines and band is not body
+                            and stringWidth(f"{lines[-1]}   {label}", font, size) <= width):
+                        lines[-1] += f"   {label}"
+                    else:
+                        wrapped = simpleSplit(label, font, size, width)
+                        if ((len(lines) + len(wrapped)) * leading > high - low
+                                or any(stringWidth(line, font, size) > width for line in wrapped)):
+                            break
+                        lines.extend(wrapped)
+                    count += 1
+                placed.extend((x, high - 1.10 * size - i * leading, line) for i, line in enumerate(lines))
+            return count, placed
+
+        size = max(10.0, font_size)
+        count, rows = fit(size)
+        if count < len(items) and size > 10.0:
+            compact_count, compact_rows = fit(10.0)
+            if compact_count > count:
+                size, count, rows = 10.0, compact_count, compact_rows
+        if count < len(notes):
+            raise ValueError(f"FLR-SETTING-OUT: only {count} of {len(notes)} notes fit at readable size")
+        if count < len(items):
+            logger.warning("Floor plan has no space for %d supplementary items", len(items) - count)
+
         c.saveState()
+        if rows and rows[0][0] == body[0]:
+            c.setFillColor(ACCENT_NAVY)
+            c.setFont(bold, heading)
+            c.drawString(left, top - 1.08 * heading, title)
+            c.setStrokeColor(ACCENT_NAVY)
+            c.setLineWidth(1.0)
+            c.line(left, rule, right, rule)
         c.setFillColor(INK_PRIMARY)
-        c.setFont(_pdf_font_name(), PLAN_KEY_FONT_PT)
-        top = max(band[0] + len(lines) * leading, (band[0] + band[1] + len(lines) * leading) / 2)
-        for index, line in enumerate(lines):
-            c.drawString(across[0], top - (index + 0.75) * leading, line)
+        c.setFont(font, size)
+        for x, y, line in rows:
+            c.drawString(x, y, line)
         c.restoreState()
-        return left
+        return items[count:]
 
     @staticmethod
     def _draw_entry(c: pdf_canvas.Canvas, outside: _PlanOutside, paper: Callable[[Point], Point]) -> None:

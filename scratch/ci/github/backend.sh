@@ -59,6 +59,8 @@ extra=(
   tests/unit/test_cover_sheet_content.py
   tests/unit/test_structural_basis_register.py
   tests/unit/test_pipe_line_sheet.py
+  tests/unit/test_short_audit_ref.py
+  tests/unit/test_conduit_detour.py
   tests/generators/test_door_window_schedule_generator.py
   tests/unit/test_section_dimensions.py
   tests/unit/test_section_cut_model.py
@@ -107,6 +109,12 @@ PYTHONPATH="$REPO_ROOT" pytest -c pytest.ini -o addopts= \
   ../deploy/test/test_cloudbuild_cd_contract.py \
   tests/db/test_ci_test_data_maintenance.py \
   tests/calculators/test_wall_surface_takeoff.py \
+  tests/unit/test_pdf_run_reference.py \
+  tests/unit/test_legacy_ceiling_section.py \
+  tests/unit/test_floor_notes_fit.py \
+  tests/unit/test_floor_index_fit.py \
+  tests/unit/test_a12_cutaway_projection.py \
+  tests/unit/test_a12b_label_visibility.py \
   tests/unit/test_canvas_cased_opening_circulation.py \
   tests/unit/civil/test_civil_v2_documents_readback.py \
   tests/unit/test_phase28i_ceiling_finish_source.py \

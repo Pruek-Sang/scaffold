@@ -160,8 +160,11 @@ class LoadCombinationGenerator(BaseGenerator):
             ["แรงแผ่นดินไหว (Seismic Load)", "E", seismic_val_display, "g / สถานะ" if combos_v2 is not None else "kN/m2", seismic_source_text],
         ]
         roof_rows = roof_load_rows(civil_v2)
-        framing = civil_v2.get("framing") if isinstance(civil_v2, dict) else None
-        if isinstance(civil_v2, dict) and isinstance(framing, dict) and framing.get("room_loads"):
+        if (
+            isinstance(civil_v2, dict)
+            and isinstance(framing := civil_v2.get("framing"), dict)
+            and framing.get("room_loads")
+        ):
             floor_rows = floor_load_rows(civil_v2)
             used = ("จากน้ำหนักรายห้องใน STR-CALC ข้อ 5.3 รวมพื้นและวัสดุผิว ไม่รวมผนังและคาน",
                     "จากน้ำหนักรายห้องใน STR-CALC ข้อ 5.3 ค่าสูงเป็นที่จอดรถ" if any("วางบนดิน" in row[3] for row in floor_rows)

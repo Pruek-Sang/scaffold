@@ -747,9 +747,9 @@ def _beam_triangles(beam: dict[str, Any]) -> list[tuple[np.ndarray, np.ndarray, 
 
 def _structure_mesh(
     scene: dict[str, Any], first_id: int,
-) -> tuple[list[tuple[np.ndarray, np.ndarray, np.ndarray, str, float, int]], dict[int, tuple[str, str]]]:
-    """Beams, foundations and ceilings that the outside views leave out, with (kind, drawing code) for each solid."""
-    solids: list[tuple[str, str, str, list[tuple[np.ndarray, np.ndarray, np.ndarray]]]] = []
+) -> tuple[list[tuple[np.ndarray, np.ndarray, np.ndarray, str, float, int]], dict[int, tuple[str, str | None]]]:
+    """Build section solids with their kind and source code, if specified."""
+    solids: list[tuple[str, str | None, str, list[tuple[np.ndarray, np.ndarray, np.ndarray]]]] = []
     for beam in scene.get("beams") or []:
         solids.append(("beam", str(beam["code"]), "beam", _beam_triangles(beam)))
     for pad in scene.get("foundations") or []:
@@ -765,10 +765,13 @@ def _structure_mesh(
             pile["x_m"], pile["y_m"], pile["top_z_m"] - shown, pile["diameter_m"], pile["diameter_m"], shown)))
     for board in scene.get("ceilings") or []:
         thickness = float(board["thickness_m"])
-        solids.append(("ceiling", str(board.get("material_ref") or "ยังไม่ระบุวัสดุฝ้า"), "ceiling", _slab_triangles(
+        # Historical roof closures supply the slab outline but no finish specification.
+        material = board.get("material_ref")
+        material_ref = (material.strip() or None) if isinstance(material, str) else None
+        solids.append(("ceiling", material_ref, "ceiling", _slab_triangles(
             Polygon(board["exterior_m"], board.get("holes_m") or []), float(board["z_top_m"]) - thickness, thickness)))
     triangles: list[tuple[np.ndarray, np.ndarray, np.ndarray, str, float, int]] = []
-    owners: dict[int, tuple[str, str]] = {}
+    owners: dict[int, tuple[str, str | None]] = {}
     for identity, (kind, code, style, faces) in enumerate(solids, first_id):
         owners[identity] = (kind, code)
         triangles.extend((a, b, c, style, 1.0, identity) for a, b, c in faces)
@@ -932,19 +935,22 @@ def render_scene_preview_png(
     fit_bounds_m: tuple[tuple[float, float, float], tuple[float, float, float]] | None = None,
     section: SectionCut | None = None,
     section_report: dict[str, Any] | None = None,
+    projection_out: dict[str, Any] | None = None,
 ) -> bytes:
     """Render a compiled `scaffold.bim_3d_scene/1` scene to crisp PNG bytes (zero Blender).
 
     With `section`, only the part beyond that vertical plane is shown, from the side
     of the measured drawing. `section_report` receives the materials and member codes on the cut.
     """
+    if projection_out is not None:
+        projection_out.clear()
     ss = max(1, min(2, int(supersample)))
     W, H = width * ss, height * ss
     palette = _PALETTE_SHADED if mode == "cover_shaded" else _PALETTE_TECH
     if mode == "clay_solid":
         palette = {k: (0.84, 0.85, 0.86) if k != "glass" else (0.66, 0.75, 0.82) for k in _PALETTE_SHADED}
 
-    cut_elements: dict[int, dict[str, str | None]] | None = {} if section_report is not None else None
+    cut_elements: dict[int, dict[str, str | None]] | None = {} if section_report is not None or projection_out is not None else None
     tris, all_v = _build_scene_mesh(
         scene,
         mode=mode,
@@ -969,7 +975,11 @@ def render_scene_preview_png(
             codes: dict[str, set[str]] = {}
             for identity in faces.keys() & owners.keys():
                 kind, code = owners[identity]
-                codes.setdefault(kind, set()).add(code)
+                # A-12 reads its ceiling legend directly from the cut report.
+                if kind == "ceiling" and code is None:
+                    code = "ยังไม่ระบุวัสดุฝ้า"
+                if code is not None:
+                    codes.setdefault(kind, set()).add(code)
             elements: dict[str, set[str]] = {}
             for identity in faces.keys() & (cut_elements or {}).keys():
                 meta = (cut_elements or {})[identity]
@@ -1058,6 +1068,10 @@ def render_scene_preview_png(
     cx_img = W / 2.0 - float((px_fit.max() + px_fit.min()) / 2.0) * scale
     cy_img = H / 2.0 + float((py_fit.max() + py_fit.min()) / 2.0) * scale
 
+    if projection_out is not None:
+        projection_out.update(center=center.tolist(), right=right.tolist(), up=up.tolist(),
+                              scale=scale / ss, cx=cx_img / ss, cy=cy_img / ss)
+
     z_buf = np.full((H, W), -1e18, dtype=np.float64)
     n_buf = np.zeros((H, W, 3), dtype=np.float32)
     id_buf = np.zeros((H, W), dtype=np.int32)
@@ -1068,6 +1082,7 @@ def render_scene_preview_png(
     fill = np.array([-0.50, 0.60, 0.62], dtype=np.float64)
     fill /= float(np.linalg.norm(fill))
 
+    glass_mask = np.zeros((H, W), dtype=bool) if projection_out is not None else None
     opaque = [t for t in tris if t[4] >= 0.99]
     translucent = [t for t in tris if t[4] < 0.99]
 
@@ -1134,6 +1149,8 @@ def render_scene_preview_png(
 
             sub_col = color_buf[min_y : max_y + 1, min_x : max_x + 1]
             if is_glass:
+                if glass_mask is not None:
+                    glass_mask[min_y : max_y + 1, min_x : max_x + 1][vis] = True
                 sub_col[vis] = sub_col[vis] * (1.0 - alpha) + col * alpha
             else:
                 sub_z[vis] = depth[vis]
@@ -1171,6 +1188,16 @@ def render_scene_preview_png(
         edge_mask = depth_edge | normal_edge | id_edge
         ink_tech = np.array([0.10, 0.12, 0.15], dtype=np.float32)
         color_buf[edge_mask] = ink_tech
+
+    if projection_out is not None:
+        slab_ids = [oid for oid, meta in (cut_elements or {}).items() if meta['category'] == 'slab']
+        safe = np.isin(id_buf, slab_ids) & (n_buf[:, :, 2] > 0.99)
+        safe &= ~(depth_edge | normal_edge | id_edge)
+        if glass_mask is not None:
+            safe &= ~glass_mask
+        # All supersamples must be clear; expand obstacles for resampling/sharpening.
+        safe = safe.reshape(height, ss, width, ss).all(axis=(1, 3))
+        projection_out['label_safe'] = Image.fromarray(safe.astype(np.uint8) * 255).filter(ImageFilter.MinFilter(7))
 
     raw_img = Image.fromarray((color_buf * 255.0).clip(0, 255).astype(np.uint8), mode="RGB")
     if ss > 1:
