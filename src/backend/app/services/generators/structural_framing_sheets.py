@@ -251,6 +251,23 @@ def _draw_plan(
             return True
         return False
 
+    # A slab can span across a beam. Draw its arrows first so that no code is crossed.
+    for item in floor["panels"]:
+        if item["shape"] is None:
+            continue
+        a, b, d, e = item["shape"].bounds
+        cx, cy = at((a + d) / 2, (b + e) / 2)
+        c.setStrokeColor(ACCENT_NAVY)
+        c.setLineWidth(0.7)
+        spans = {"one_way": ("X",) if d - a < e - b else ("Y",), "two_way": ("X", "Y")}.get(item["action"], ())
+        for axis in spans:
+            half = 0.42 * unit * ((d - a) if axis == "X" else (e - b))
+            ends = [(cx - half, cy), (cx + half, cy)] if axis == "X" else [(cx, cy - half), (cx, cy + half)]
+            c.line(*ends[0], *ends[1])
+            for (tx, ty), way in zip(ends, (1, -1), strict=True):
+                for spread in (-1, 1):
+                    c.line(tx, ty, *((tx + way * 5, ty + spread * 2.5) if axis == "X"
+                                     else (tx + spread * 2.5, ty + way * 5)))
     for beam in floor["beams"]:
         (ax, ay), (bx, by) = beam["start_m"], beam["end_m"]
         spots = [(*at(ax + (bx - ax) * f, ay + (by - ay) * f), 90 if abs(bx - ax) < abs(by - ay) else 0)
@@ -271,17 +288,6 @@ def _draw_plan(
             continue
         a, b, d, e = item["shape"].bounds
         cx, cy = at((a + d) / 2, (b + e) / 2)
-        c.setStrokeColor(ACCENT_NAVY)
-        c.setLineWidth(0.7)
-        spans = {"one_way": ("X",) if d - a < e - b else ("Y",), "two_way": ("X", "Y")}.get(item["action"], ())
-        for axis in spans:
-            half = 0.42 * unit * ((d - a) if axis == "X" else (e - b))
-            ends = [(cx - half, cy), (cx + half, cy)] if axis == "X" else [(cx, cy - half), (cx, cy + half)]
-            c.line(*ends[0], *ends[1])
-            for (tx, ty), way in zip(ends, (1, -1), strict=True):
-                for spread in (-1, 1):
-                    c.line(tx, ty, *((tx + way * 5, ty + spread * 2.5) if axis == "X"
-                                     else (tx + spread * 2.5, ty + way * 5)))
         text = [item["code"], f"หนา {float(item['design']['selected_thickness_mm']):g}"]
         spots = [(cx + fx * (d - a) * unit, cy + fy * (e - b) * unit, turn)
                  for turn in ((0, 90) if d - a >= e - b else (90, 0))

@@ -10,7 +10,13 @@ from reportlab.lib.pagesizes import A3, landscape
 from reportlab.pdfgen import canvas as pdf_canvas
 
 from app.services.calculators.opening_detail import opening_details
-from app.services.generators.opening_detail_sheets import draw_lintel_sheets, draw_opening_plans, lintel_text, plan_notes
+from app.services.generators.opening_detail_sheets import (
+    bay_scale,
+    draw_lintel_sheets,
+    draw_opening_plans,
+    lintel_text,
+    plan_notes,
+)
 from app.services.opening_register import door_hand, opening_numbers
 
 FACE = {"frame_face_mm": 50.0, "sash_face_mm": 30.0, "glazed": False}
@@ -165,6 +171,24 @@ def test_a_door_dimension_steps_past_the_number_of_a_window() -> None:
 
     assert faults(step_out=False) == [(1, "W101", "950")]
     assert faults(step_out=True) == []
+
+
+def test_a_wide_bay_takes_a_smaller_scale_and_stays_in_the_frame() -> None:
+    rows = opening_details(_house())
+    assert bay_scale([r for r in rows if r["lintel"]]) == 50
+    row = next(r for r in rows if r["lintel"])
+    row.update(width_mm=6000)
+    assert bay_scale([row]) == 75
+    buffer = io.BytesIO()
+    c = pdf_canvas.Canvas(buffer, pagesize=landscape(A3))
+    draw_lintel_sheets(c, landscape(A3), "ref", [row], project_name="House", project_code="P-1", first_page=4)
+    c.save()
+    with pymupdf.open(stream=buffer.getvalue(), filetype="pdf") as doc:
+        page = next(p for p in doc if "LINTELS BY OPENING" in p.get_text())
+        assert "1:75" in page.get_text() and "1:50" not in page.get_text()
+        boxes = [d["rect"] for d in page.get_drawings()]
+        frame = max((r for r in boxes if r.width < 0.99 * page.rect.width), key=lambda r: r.get_area())
+        assert all(r.x0 >= frame.x0 - 1 for r in boxes if r.width < 0.99 * page.rect.width)
 
 
 def test_sheets_print_every_number() -> None:
