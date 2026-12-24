@@ -2712,7 +2712,7 @@ def compile_bim_3d_scene(
         "schema": "scaffold.bim_3d_scene/1",
         **({"parking_side": "right" if pilot_cfg["mirror_x"] else "left",
             "archetype_id": pilot_archetype}
-           if has_template(pilot_cfg)
+           if isinstance(pilot_cfg, dict) and has_template(pilot_cfg)
            and isinstance(pilot_cfg.get("mirror_x"), bool) else {}),
         **({"sanitary": sanitary} if sanitary else {}),
         "units": "m",

@@ -48,10 +48,10 @@ def _text(value: Any, path: str, *, required: bool = False) -> str:
         value = ""
     if not isinstance(value, str) or len(value) > MAX_TEXT:
         raise InputError(f"ข้อความต้องไม่เกิน {MAX_TEXT} ตัวอักษร", path)
-    value = value.strip()
-    if required and not value:
+    text: str = value.strip()
+    if required and not text:
         raise InputError("ต้องกรอกช่องนี้", path)
-    return value
+    return text
 
 
 def _value(field: Mapping[str, Any], raw: Any, path: str) -> dict[str, Any] | None:

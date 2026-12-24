@@ -2244,8 +2244,8 @@ async def list_design_runs(
     stmt = (
         select(DesignRun)
         .options(load_only(
-            DesignRun.id, DesignRun.project_id, DesignRun.price_book_id, DesignRun.status,
-            DesignRun.input_snapshot, DesignRun.result_summary, DesignRun.started_at,
+            DesignRun.id, DesignRun.project_id, DesignRun.spec_id, DesignRun.price_book_id,
+            DesignRun.status, DesignRun.input_snapshot, DesignRun.result_summary, DesignRun.started_at,
             DesignRun.finished_at, DesignRun.created_at, raiseload=True,
         ))
         .where(*visible)
