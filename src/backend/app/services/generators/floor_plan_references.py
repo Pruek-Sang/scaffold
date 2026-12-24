@@ -72,7 +72,8 @@ def section_view(start: Point, end: Point, view_direction: str) -> Point:
 
 
 def index_entries(sections: Sequence[str], rooms: Sequence[Any], *, stairs: bool, elevations: bool) -> list[str]:
-    lines = [f"รูปตัด {name}: A6 แผ่น {page}" for page, name in enumerate(sections, 1)]
+    # A6 issues its sheets by section name. The Run may hold the cuts in any order.
+    lines = [f"รูปตัด {name}: A6 แผ่น {page}" for page, name in enumerate(sorted(sections), 1)]
     if elevations:
         lines.append("รูปด้าน: A2 แผ่นตามเลข")
     lines.append("ระยะตั้งบาน" + (" บันได" if stairs else "") + ": A-11")
