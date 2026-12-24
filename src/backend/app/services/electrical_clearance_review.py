@@ -19,6 +19,7 @@ from app.services.electrical_route_review import route_legs, routed_circuits
 
 XYZ = tuple[float, float, float]
 TOUCH_M = 1e-6
+PLATE_FACE_MM = 15.0  # A wall plate stands this close to its wall. A plan mark stands farther out.
 
 
 def pipe_outside_mm(spec: dict[str, Any], material: Any, dn: float) -> tuple[float, bool]:
@@ -142,6 +143,59 @@ def meet_summary(meets: list[dict[str, Any]]) -> list[dict[str, Any]]:
              "circuits": sorted({r["circuit_id"] for r in rows}), "legs": sorted({r["leg_id"] for r in rows}),
              "upright": any(r["upright"] for r in rows), "level": any(r["level"] for r in rows)}
             for rows in groups.values()]
+
+
+def conduits_below_ceiling(electrical: dict[str, Any], geometry: dict[str, Any]) -> list[dict[str, Any]] | None:
+    """Level pieces that would be seen in a room under its finished ceiling. None when the Run froze no ceiling.
+
+    The router leaves such a piece only where a pipe, a beam or the device itself closes every covered way. A wall
+    recess or a surface conduit is a decision for site coordination, so the row asks for it and proposes nothing.
+    """
+    from app.services.calculators.conduit_detour import RADIUS, TICKS_PER_MM, read_rooms, shown
+
+    ceilings = (electrical.get("branch_obstacles") or {}).get("ceilings")
+    if ceilings is None:
+        return None
+    zones = list(zip(ceilings, read_rooms(electrical["branch_obstacles"]), strict=True))
+    names = {str(room["id"]): str(room["name"]) for room in geometry.get("rooms") or []}
+    rows = []
+    for circuit in routed_circuits(electrical):
+        for leg in route_legs(circuit, electrical):
+            for a, b in pairwise(leg["path"]):
+                met = [ceiling for ceiling, zone in zones if shown(a, b, zone)]
+                if not met:
+                    continue
+                middle = [(p + q) / 2 for p, q in zip(a, b, strict=True)]
+                # The room of the piece itself, before a neighbour that only touches its envelope.
+                home = min(met, key=lambda r: (not all(r["box"][i] <= middle[i] <= r["box"][i + 3] for i in (0, 1)),
+                                               -r["box"][5]))
+                under = home["box"][5] - home["board_mm"] * TICKS_PER_MM - (a[2] - RADIUS)
+                rows.append({
+                    "leg_id": f"{leg['circuit_id']}:{leg['number']}", "circuit_id": leg["circuit_id"],
+                    "room_id": home["room_id"], "room": names.get(str(home["room_id"]), str(home["room_id"])),
+                    "xyz_m": (middle[0] / SCALE, middle[1] / SCALE, a[2] / SCALE),
+                    "length_mm": round(math.dist(a, b) / TICKS_PER_MM, 1),
+                    "below_ceiling_mm": round(under / TICKS_PER_MM, 1)})
+    return sorted(rows, key=lambda r: (r["circuit_id"], r["xyz_m"]))
+
+
+def plan_anchors(electrical: dict[str, Any], geometry: dict[str, Any]) -> list[tuple[str, float, int]]:
+    """Wall devices whose conduit ends at the plan mark in front of the wall: type, distance to the face, count.
+
+    The mark keeps the plan readable. It is neither a box in the wall nor proof that the wall may be cut.
+    """
+    walls = {str(wall["id"]): wall for wall in geometry.get("walls") or [] if wall.get("id")}
+    count: dict[tuple[str, float], int] = defaultdict(int)
+    for device in electrical.get("coordination_devices") or []:
+        wall = walls.get(str(device.get("host_wall_id")))
+        if wall is None or device["type"] not in {"receptacle", "switch"}:
+            continue
+        (x0, y0), (x1, y1) = ((float(wall[f"{k}_x_m"]), float(wall[f"{k}_y_m"])) for k in ("start", "end"))
+        across = abs((x1 - x0) * (float(device["y_m"]) - y0) - (y1 - y0) * (float(device["x_m"]) - x0))
+        gap = (across / math.dist((x0, y0), (x1, y1)) - float(wall["thickness_m"]) / 2) * 1000
+        if gap > PLATE_FACE_MM:
+            count[device["type"], round(gap)] += 1
+    return [(kind, gap, n) for (kind, gap), n in sorted(count.items())]
 
 
 def floor_openings(electrical: dict[str, Any], geometry: dict[str, Any]) -> list[dict[str, Any]]:

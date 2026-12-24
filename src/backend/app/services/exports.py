@@ -1827,7 +1827,7 @@ def _build_generator_input(
                 and (calc_results_dict["electrical"].get("branch_route_version") != 2 or
                      calc_results_dict["electrical"].get("unresolved_terminals") != spec_json.get("unresolved_terminals"))):
             raise ValueError("Missing complete branch inventory")
-        verify_branch_routes(calc_results_dict["electrical"], spec_json["architecture_geometry"])
+        verify_branch_routes(calc_results_dict["electrical"], spec_json["architecture_geometry"], spec_json)
     design_source_time = design_run_source_time(
         getattr(design_run, "created_at", None), getattr(design_run, "finished_at", None),
     )

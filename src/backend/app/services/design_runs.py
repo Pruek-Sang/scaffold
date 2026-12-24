@@ -1670,7 +1670,11 @@ async def execute_design_run(
 
                 electrical["branch_run_levels"] = run_levels
                 pipes = draft_pipes(run, list(rooms), room_boundary_vertices, calc_dict, prepared[1])
-                electrical["branch_obstacles"] = freeze_obstacles(architecture, pipes.axes if pipes else [])
+                # The frame has already lowered the ceilings at its beams, so these are the final levels.
+                electrical["branch_obstacles"] = freeze_obstacles(
+                    architecture, pipes.axes if pipes else [],
+                    (runtime_snapshot.get("architecture") or {}).get("ceiling_finishes") or [],
+                    runtime_snapshot.get("preliminary_ceiling_parameter_register") or [])
             route_geometry.update(branch_devices=devices, floors=architecture["floors"])
         calc_dict = enrich_mep_calculations_with_geometry(
             calc_dict,
@@ -1709,7 +1713,7 @@ async def execute_design_run(
         if prepared:
             from app.services.calculators.branch_route import verify_branch_routes
 
-            verify_branch_routes(calc_dict["electrical"], architecture)
+            verify_branch_routes(calc_dict["electrical"], architecture, runtime_snapshot)
 
         # ── 6. Persist CalcResult for each discipline ────────────────────
         all_warnings: list[str] = [*[row["statement"] for row in floor_assumptions], *wall_assumptions]

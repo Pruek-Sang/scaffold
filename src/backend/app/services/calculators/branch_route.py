@@ -6,7 +6,7 @@ from collections import defaultdict
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
-from app.services.calculators.conduit_detour import clear_path, house_area, read_obstacles, structure_rows
+from app.services.calculators.conduit_detour import ceiling_rows, clear_path, house_area, read_obstacles, read_rooms, structure_rows
 
 Point = tuple[int, int, int]
 SCALE = 10_000
@@ -79,7 +79,7 @@ def measure_branch(
     With run levels the conduit climbs to the run above the ceiling, moves along X then Y, and drops at
     the device. Every change of storey uses the one riser over the panel. Without them it follows the
     earlier direct layout: rise or drop at the source, then X and Y. `obstacles` is the frozen record of
-    the bodies that the run has to dip under or step around. Within a circuit a common
+    the bodies that the run has to dip under or step around, and of the ceilings it stays over. Within a circuit a common
     feed is one set of conductors. Separate switched legs retain their own
     conductors even if part of their path occupies the same conduit.
     """
@@ -119,6 +119,7 @@ def measure_branch(
             raise ValueError(f"{key}: missing conduit run level {sorted(missing)}")
         runs = {f: _ticks(levels[f]) + _ticks(_height(h)) for f, h in run_levels.items()}
     bodies, area = read_obstacles(obstacles)
+    rooms = read_rooms(obstacles)
     spans: dict[tuple[int, Point], list[tuple[int, int, str, int, str]]] = defaultdict(list)
 
     def straight(a: Point, b: Point, bundle: str, count: int, load: str) -> int:
@@ -140,11 +141,11 @@ def measure_branch(
         if not runs:
             stops = (a, b)
         elif a_floor == b_floor:
-            stops = clear_path(a, b, runs[a_floor], bodies, area)
+            stops = clear_path(a, b, runs[a_floor], bodies, area, rooms)
         else:
             foot, head = ((start[0], start[1], runs[f]) for f in (a_floor, b_floor))
-            stops = (*clear_path(a, foot, runs[a_floor], bodies, area),
-                     *clear_path(head, b, runs[b_floor], bodies, area))
+            stops = (*clear_path(a, foot, runs[a_floor], bodies, area, rooms),
+                     *clear_path(head, b, runs[b_floor], bodies, area, rooms))
         return sum(straight(p, q, bundle, count, load) for p, q in zip(stops, stops[1:]))
 
     lengths: dict[str, float] = {}
@@ -238,8 +239,13 @@ def unresolved_terminals(devices: list[dict[str, Any]]) -> dict[str, list[str]]:
     return {key: sorted(ids) for key, ids in sorted(missing.items())}
 
 
-def verify_branch_routes(electrical: dict[str, Any], geometry: dict[str, Any]) -> None:
-    """Reject a mismatched persisted device, route or sizing length on replay."""
+def verify_branch_routes(
+    electrical: dict[str, Any], geometry: dict[str, Any], snapshot: dict[str, Any] | None = None,
+) -> None:
+    """Reject a mismatched persisted device, route or sizing length on replay.
+
+    With the Run snapshot, the ceilings that the routes stay over must also be the ceilings of that Run.
+    """
     levels = {f["id"]: f["level_z_m"] for f in geometry["floors"]}
     panel = electrical["service_panel_placement"]
     inventory: dict[str, list[dict[str, Any]]] = defaultdict(list)
@@ -259,6 +265,10 @@ def verify_branch_routes(electrical: dict[str, Any], geometry: dict[str, Any]) -
     if obstacles is not None and (obstacles["area"] != house_area(geometry) or structure_rows(geometry) != [
             row for row in obstacles["rows"] if row["kind"] != "pipe"]):
         raise ValueError("Stale structure in the conduit obstacles")
+    if obstacles is not None and "ceilings" in obstacles and snapshot is not None and obstacles["ceilings"] != ceiling_rows(
+            geometry, (snapshot.get("architecture") or {}).get("ceiling_finishes") or [],
+            snapshot.get("preliminary_ceiling_parameter_register") or []):
+        raise ValueError("Stale ceilings in the conduit obstacles")
     unresolved = electrical.get("unresolved_terminals", {})
     if electrical.get("branch_route_version") == 2 and unresolved != unresolved_terminals(
             electrical["coordination_devices"]):
