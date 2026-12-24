@@ -107,6 +107,8 @@ PYTHONPATH="$REPO_ROOT" pytest -c pytest.ini -o addopts= \
   ../deploy/test/test_cloudbuild_cd_contract.py \
   tests/db/test_ci_test_data_maintenance.py \
   tests/calculators/test_wall_surface_takeoff.py \
+  tests/unit/test_a12_cutaway_projection.py \
+  tests/unit/test_a12b_label_visibility.py \
   tests/unit/test_canvas_cased_opening_circulation.py \
   tests/unit/civil/test_civil_v2_documents_readback.py \
   tests/unit/test_phase28i_ceiling_finish_source.py \
