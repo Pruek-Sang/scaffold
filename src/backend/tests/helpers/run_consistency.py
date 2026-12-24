@@ -1568,7 +1568,7 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                     if zone["height_mm"] is not None:
                         assert ceiling.startswith(f"{zone['tag']} {zone['height_mm'] / 1000:.2f}"), (ceiling, zone)
                     assert ceiling != "ไม่มีข้อมูล" and ceiling in text, ceiling
-        assert cuts == 2 * len(metadata["FLR-PLAN-PDF"]["setting_out"])
+        assert cuts == len(metadata["A6"]["canonical_sections"]) * len(metadata["FLR-PLAN-PDF"]["setting_out"]) > 0
         return f"{len(zones)} zones, {cuts} section references"
 
     if case.startswith(("hip", "muji")):

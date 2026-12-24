@@ -17,6 +17,7 @@ from tests.unit.test_phase28i_ceiling_finish_source import _source
     ((0, 0), (10, 0), "looking_north", (0, 1)),
     ((0, 0), (10, 0), "looking_south", (0, -1)),
     ((5, 0), (5, 10), "looking_east", (1, 0)),
+    ((5, 0), (5, 10), "looking_west", (-1, 0)),
     ((5, 0), (5, 10), "", (-1, 0)),
 ])
 def test_section_arrow_points_the_way_the_section_is_viewed(start, end, words, look):
