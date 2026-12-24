@@ -93,6 +93,7 @@ from app.services.house_source_ledger import (
 from app.services.architecture_snapshot import (
     load_architecture_geometry_snapshot,
 )
+from app.services.calculators.site_setting_out import align_site_access
 from app.services.calculators.wire_sizer import select_protective_conductor_size
 
 logger = logging.getLogger("scaffold.services.exports")
@@ -391,6 +392,8 @@ def _normalise_site_features(
                         "source_id": feature_id,
                     },
                 }
+                if category == "access" and row.get("requested_side_from_road"):
+                    feature["requested_side_from_road"] = str(row["requested_side_from_road"])
                 point = _site_point_mm(row)
                 if point is not None:
                     feature["x_mm"], feature["y_mm"] = point
@@ -1286,6 +1289,7 @@ def _map_dxf_composition(
     # The CAD floor carries the slab profile, ordered boundaries and open terrace edges.
     # The shared finish reader also serves room-only quantities without this geometry.
     bind_exposed_areas(floors_input, spec_json)
+    align_site_access(site_boundary, floors_input)
 
     return DXFCompositionInput(
         building_id=building_id,

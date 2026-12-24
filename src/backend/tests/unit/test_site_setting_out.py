@@ -1,0 +1,139 @@
+"""B14A: distances to the lot line, set-out points, the drive and the drafted access marker of X3 and A1."""
+
+from __future__ import annotations
+
+import io
+from types import SimpleNamespace
+
+import pymupdf
+import pytest
+from reportlab.pdfgen import canvas
+from shapely.geometry import Point, box
+
+from app.services.calculators.site_setting_out import align_site_access, site_setting_out
+from app.services.generators.site_setting_out_sheet import draw_site_setting_out, setting_out_notes
+
+
+def _wall(key: str, a: tuple[float, float], b: tuple[float, float]) -> dict:
+    return {"id": key, "floor_id": "f1", "start_x_m": a[0], "start_y_m": a[1], "end_x_m": b[0], "end_y_m": b[1],
+            "thickness_m": 0.2}
+
+
+def _geometry(*, reverse: bool = False) -> dict:
+    """A 6 x 8 m frame at (2, 4) with a 2.5 m car opening from x = 2.5 to 5.0 m in the front wall."""
+    front = _wall("front", (8, 4), (2, 4)) if reverse else _wall("front", (2, 4), (8, 4))
+    return {
+        "floors": [{"id": "f1", "floor_number": 1, "level_z_m": 0.3}],
+        "walls": [front, _wall("back", (2, 12), (8, 12)), _wall("west", (2, 4), (2, 12)), _wall("east", (8, 4), (8, 12))],
+        "openings": [{"id": "car", "wall_segment_id": "front", "opening_type": "opening",
+                      "opening_subtype": "vehicle_open_front", "position_along_wall_m": 3.0 if reverse else 0.5,
+                      "width_m": 2.5}],
+        "ancillary_geometry": {
+            "columns_v2": [{"column_label": name, "floor_number": 1, "x_m": x, "y_m": y}
+                           for name, x, y in (("C-A1", 2, 4), ("C-B1", 8, 4), ("C-A2", 2, 12), ("C-B2", 8, 12), ("C-M", 5, 8))],
+            "roof_planes": [{"id": "r", "properties": {}}],
+            "roof_plane_boundary_vertices": [
+                {"roof_plane_id": "r", "vertex_order": i, "x_m": x, "y_m": y}
+                for i, (x, y) in enumerate([(1.5, 3.5), (8.5, 3.5), (8.5, 12.5), (1.5, 12.5)])]},
+    }
+
+
+def _site(vertices=((0, 0), (10000, 0), (10000, 20000), (0, 20000)), **marker) -> SimpleNamespace:
+    return SimpleNamespace(
+        vertices=[(float(x), float(y)) for x, y in vertices], road_frontage_edges=[(0, 1)],
+        road_frontages=[{"start_vertex_index": 0, "end_vertex_index": 1, "road_width_m": 6.0,
+                         "source_status": "derived_preliminary"}],
+        setback_rules={"front_m": 3.0, "rear_m": 2.0, "left_m": 2.0, "right_m": 2.0},
+        utility_connections=[
+            {"feature_id": "utility-water-candidate", "feature_type": "water_service_candidate", "x_mm": 3000.0, "y_mm": 0.0},
+            {"feature_id": "utility-electrical-candidate", "feature_type": "electrical_service_candidate", "x_mm": 9000.0,
+             "y_mm": 0.0}],
+        access_points=[{"feature_id": "frontage-access-candidate", "feature_type": "driveway_candidate", "x_mm": 5000.0,
+                        "y_mm": 0.0, "source_status": "derived_preliminary", **marker}])
+
+
+ENTRY = [("floor", box(5000, 3000, 7000, 3900))]
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_distances_points_and_drive(reverse):
+    result = site_setting_out(_geometry(reverse=reverse), ENTRY, 0.0, _site())
+    assert result["clear_mm"] == {
+        "wall": {"front": 3900, "rear": 7900, "left": 1900, "right": 1900},
+        "eave": {"front": 3500, "rear": 7500, "left": 1500, "right": 1500}, "entry": {"front": 3000}}
+    assert {(row["part"], row["side"]) for row in result["over_rule"]} == {
+        ("wall", "left"), ("wall", "right"), ("eave", "left"), ("eave", "right")}
+    assert [(p["point"], p["column"], p["x_mm"], p["y_mm"]) for p in result["points"]] == [
+        ("S1", "C-A1", 2000, 4000), ("S2", "C-B1", 8000, 4000), ("S3", "C-B2", 8000, 12000), ("S4", "C-A2", 2000, 12000)]
+    assert result["checks_mm"] == {
+        "S1-S2": 6000, "S1-S3": 10000, "S1-S4": 8000, "S2-S3": 8000, "S2-S4": 10000, "S3-S4": 6000}
+    assert result["turn_deg"] == 0
+    drive, = result["drives"]
+    assert (drive["x_mm"], drive["width_mm"], drive["length_mm"], drive["rise_mm"]) == ([2500, 5000], 2500, 3900, 300)
+    assert drive["slope_percent"] == 7.7 and drive["entry_overlap"] is False
+    assert drive["services_in_lane"] == ["utility-water-candidate"]
+    # The car opening is a gap in the drawn wall. The rest of the front wall stays.
+    assert not result["walls"].covers(Point(3750, 4000)) and result["walls"].covers(Point(6500, 4000))
+
+
+def test_points_are_measured_from_the_lot_corner():
+    moved = _site([(1000, 500), (11000, 500), (11000, 20500), (1000, 20500)])
+    result = site_setting_out(_geometry(), [], 0.0, moved)
+    assert (result["points"][0]["x_mm"], result["points"][0]["y_mm"]) == (1000, 3500)
+    assert result["clear_mm"]["wall"] == {"front": 3400, "rear": 8400, "left": 900, "right": 2900}
+    assert "entry" not in result["clear_mm"]
+
+
+def test_other_lot_shapes_are_left_out():
+    assert site_setting_out(_geometry(), ENTRY, 0.0, _site([(0, 0), (10000, 0), (9000, 20000), (0, 20000)])) is None
+    side_road = _site()
+    side_road.road_frontages, side_road.road_frontage_edges = [], [(1, 2)]
+    assert site_setting_out(_geometry(), ENTRY, 0.0, side_road) is None
+
+
+def test_sheet_prints_the_numbers_it_read():
+    site = _site()
+    result = {**site_setting_out(_geometry(), ENTRY, 0.0, site), "entry": ENTRY}
+    source = SimpleNamespace(
+        project_name="House", project_code="H-1", dxf_composition=SimpleNamespace(site_boundary=site))
+    stream = io.BytesIO()
+    page = canvas.Canvas(stream)
+    record = draw_site_setting_out(page, source, result, "tag", preliminary=True)
+    page.save()
+    with pymupdf.open(stream=stream.getvalue(), filetype="pdf") as pdf:
+        text = " ".join(pdf[0].get_text().split())
+        assert len(pdf) == 1
+    assert record["scale"] == 75 and "SCALE 1:75" in text and "X-01 (2/2)" in text
+    for value in ("P1", "P4", "S4", "C-B2", "10.00 ม.", "20.00 ม.", "2.50 × 3.90 ม.", "+0.300 ม.", "3.90", "7.90"):
+        assert value in text, value
+    notes = setting_out_notes(result)
+    assert any("ชัน 7.7%" in note for note in notes) and "ตรวจ: จุดต่อน้ำอยู่ในแนวทางรถ" in notes
+    assert not {"walls", "roof", "entry"} & record.keys()
+
+
+def _floor(**opening) -> SimpleNamespace:
+    return SimpleNamespace(
+        floor_number=1,
+        wall_segments=[{"id": "front", "start_x_mm": 8000, "start_y_mm": 4000, "end_x_mm": 2000, "end_y_mm": 4000}],
+        openings=[{"id": "car", "opening_subtype": "vehicle_open_front", "host_wall_segment_id": "front",
+                   "position_along_wall_mm": 3000, "width_mm": 2500, **opening}])
+
+
+def test_drafted_access_marker_moves_in_front_of_the_car_opening():
+    site = _site()
+    align_site_access(site, [_floor()])
+    marker, = site.access_points
+    assert (marker["x_mm"], marker["y_mm"]) == (3750, 0)
+    assert marker["source_ref"]["aligned_to_opening_id"] == "car"
+
+
+@pytest.mark.parametrize(("marker", "opening"), [
+    ({"source_status": "user_provided"}, {}),
+    ({"requested_side_from_road": "right"}, {}),
+    ({}, {"opening_subtype": "single_swing"}),
+    ({}, {"host_wall_segment_id": "missing"}),
+])
+def test_access_marker_stays_where_someone_put_it(marker, opening):
+    site = _site(**marker)
+    align_site_access(site, [_floor(**opening)])
+    assert site.access_points[0]["x_mm"] == 5000 and "source_ref" not in site.access_points[0]

@@ -24,6 +24,7 @@ from app.services.generators.drawing_conventions import (
     extract_orientation,
     paper_size_pt,
 )
+from app.services.generators.drawing_orientation import resolve_drawing_orientation
 from app.services.generators.geometry_loader import GeometryData, load_geometry
 from app.services.generators.pdf_design_system import (
     ARCH_FOOTING_FILL,
@@ -46,6 +47,7 @@ from app.services.generators.pdf_archival import finalize_archival_pdf
 from app.services.generators.site_footprint import (
     FootprintSourceError, SiteFootprintModel, simple_region,
 )
+from app.services.generators.site_setting_out_sheet import draw_site_setting_out, read_site_setting_out
 
 logger = logging.getLogger("scaffold.generators.site_plan_pdf")
 
@@ -158,6 +160,7 @@ class SitePlanGenerator(BaseGenerator):
         if footprint.gaps:
             source_status = "needs_data"
 
+        placement = read_site_setting_out(input_data)
         self._draw_site_sheet(
             c=c,
             page_size=page_size,
@@ -168,7 +171,16 @@ class SitePlanGenerator(BaseGenerator):
             geo=geo,
             footprint=footprint,
             drawing_scale=drawing_scale,
+            sheet_count=1 if placement is None else 2,
         )
+        setting_out = None
+        if placement is not None and input_data.dxf_composition is not None:
+            c.showPage()
+            setting_out = draw_site_setting_out(c, input_data, placement, audit_tag, preliminary=is_prelim)
+            frame = resolve_drawing_orientation(
+                extract_orientation(input_data.spec_json), input_data.dxf_composition.site_boundary)
+            page_width = paper_size_pt("A3", "portrait")[0]
+            self._draw_north_arrow(c, right=page_width * 0.62, top=105 * mm, rotation=frame.north_arrow_deg)
 
         c.save()
         buf.seek(0)
@@ -189,6 +201,7 @@ class SitePlanGenerator(BaseGenerator):
                 "drawing_scale": drawing_scale,
                 "source_status": source_status,
                 "site_footprint_source": asdict(footprint),
+                "setting_out": setting_out,
             },
         )
 
@@ -210,6 +223,7 @@ class SitePlanGenerator(BaseGenerator):
         geo: GeometryData,
         footprint: SiteFootprintModel,
         drawing_scale: int = 100,
+        sheet_count: int = 1,
     ) -> None:
         page_w, page_h = page_size
         is_portrait = page_h > page_w
@@ -225,7 +239,7 @@ class SitePlanGenerator(BaseGenerator):
             drawing_title_th="ผังบริเวณและระยะร่นอาคาร",
             drawing_title_en="SITE PLAN",
             scale_text=f"1:{drawing_scale}",
-            sheet_no="X-01 (1/1)",
+            sheet_no=f"X-01 (1/{sheet_count})",
             sheet_tag=sheet_tag,
             status_text=status_text,
             short_ref=short_audit_ref(audit_tag),
@@ -440,7 +454,6 @@ class SitePlanGenerator(BaseGenerator):
             c.drawCentredString(cx_site, cy_site + 2.0 * mm, "Site Boundary & Setback: ระยะร่นหน้า/หลัง/ข้างจะแสดงเมื่อมีขอบเขตที่ดิน")
 
         # ── North arrow ───────────────────────────────────────────────────
-        from app.services.generators.drawing_orientation import resolve_drawing_orientation
         orientation = extract_orientation(input_data.spec_json)
         frame = resolve_drawing_orientation(
             orientation,

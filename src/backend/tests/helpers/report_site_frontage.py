@@ -12,7 +12,8 @@ _SITE_INK_RGB = (30, 36, 44)
 
 def pdf_road_readback(content, geo):
     with pymupdf.open(stream=content, filetype="pdf") as document:
-        assert len(document) == 1, "FRONTAGE_PDF_PAGES"
+        # Page 1 is the lot and its setbacks. A Run with a frame adds the setting-out sheet.
+        assert len(document) in (1, 2), "FRONTAGE_PDF_PAGES"
         page = document[0]
         scale = _declared_scale(page)
         drawings = [row for row in page.get_drawings() if row.get("color") is not None
@@ -32,7 +33,7 @@ def pdf_road_readback(content, geo):
         assert all(math.isclose(a, b, abs_tol=.001) for a, b in zip(sorted(lengths), sorted(expected), strict=True)), (
             "FRONTAGE_PDF_SCALE", lengths, expected)
         return {"road_paths": len(lengths), "paper_lengths_mm": lengths,
-                "expected_paper_lengths_mm": expected, "scale": f"1:{scale}", "pages": 1,
+                "expected_paper_lengths_mm": expected, "scale": f"1:{scale}", "pages": len(document),
                 "scope": "ACTUAL_PDF_VECTOR_NOT_NATIVE_PLOTTED_OR_FULL_GEOMETRY_ACCEPTANCE"}
 
 

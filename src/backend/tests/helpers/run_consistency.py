@@ -1574,6 +1574,50 @@ async def check_run_outputs(client, headers, config, session, project, run, case
     if case.startswith(("hip", "muji")):
         check("FLR-REFERENCES", plan_references)
 
+    def furnished_plan_can_be_walked():
+        """Each room is reached with the furniture in place, and the narrowest way is written on its sheet."""
+        rows = []
+        with _pdf(files["FLR-PLAN-PDF"]) as pdf:
+            for page, record in zip(pdf, metadata["FLR-PLAN-PDF"]["setting_out"], strict=True):
+                assert record["walk"] and all(row["clear_mm"] > 0 for row in record["walk"]), record["walk"]
+                least = min(row["clear_mm"] for row in record["walk"])
+                assert f"แคบสุด {least / 1000:.2f} ม." in " ".join(page.get_text().split()), least
+                rows += record["walk"]
+        inside = {str(r["id"]) for r in geometry["rooms"]
+                  if r["room_type"] not in {"parking", "terrace", "balcony", "stair", "staircase"}}
+        assert {row["room_id"] for row in rows} == inside
+        return f"narrowest {min(row['clear_mm'] for row in rows)} mm"
+
+    def site_setting_out_matches():
+        """X3 page 2 measures the same walls, columns and car opening as the frozen geometry."""
+        placed = metadata["X3"]["setting_out"]
+        x0, y0, x1, y1 = placed["lot_mm"]
+        ends = [(1000 * float(w[f"{end}_{axis}_m"]) + sign * 500 * float(w["thickness_m"]), axis)
+                for w in geometry["walls"] for end in ("start", "end") for axis in "xy" for sign in (-1, 1)]
+        faces = {axis: [value for value, key in ends if key == axis] for axis in "xy"}
+        expected = {"front": min(faces["y"]) - y0, "rear": y1 - max(faces["y"]),
+                    "left": min(faces["x"]) - x0, "right": x1 - max(faces["x"])}
+        assert all(abs(placed["clear_mm"]["wall"][side] - value) <= 1 for side, value in expected.items()), expected
+        columns = {str(c["column_label"]): (1000 * float(c["x_m"]), 1000 * float(c["y_m"]))
+                   for c in geometry["ancillary_geometry"]["columns_v2"] if int(c["floor_number"]) == 1}
+        for point in placed["points"]:
+            x, y = columns[point["column"]]
+            assert abs(point["x_mm"] + x0 - x) <= 1 and abs(point["y_mm"] + y0 - y) <= 1, point
+        bays = [o for o in openings.values() if o["opening_subtype"] == "vehicle_open_front"]
+        assert sorted(d["opening_id"] for d in placed["drives"]) == sorted(str(o["id"]) for o in bays) and bays
+        for drive in placed["drives"]:
+            assert abs(drive["width_mm"] - 1000 * float(openings[drive["opening_id"]]["width_m"])) <= 1, drive
+        with _pdf(files["X3"]) as pdf:
+            assert len(pdf) == 2
+            text = " ".join(pdf[1].get_text().split())
+        assert all(f"{value / 1000:.3f}" in text for value in placed["checks_mm"].values())
+        assert all(point["point"] in text and point["column"] in text for point in placed["points"])
+        return f"{len(placed['points'])} points, drive {placed['drives'][0]['slope_percent']}%, {placed['over_rule']}"
+
+    if case.startswith(("hip", "muji")):
+        check("FLR-WALK", furnished_plan_can_be_walked)
+        check("X3-SETTING-OUT", site_setting_out_matches)
+
     def receptacle_tags():
         from collections import Counter
 

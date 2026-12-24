@@ -16,6 +16,11 @@ from shapely.geometry import LineString, MultiPoint, Point, Polygon, box
 from shapely.geometry.base import BaseGeometry
 from shapely.ops import nearest_points
 
+# Assumed ordinary car, body width by length. The owner's own car replaces it.
+CAR_SIZE_M = (1.80, 4.70)
+# The house catalogue asks for this clear width before it counts two cars.
+TWO_CAR_BAY_M = 5.5
+
 
 def opening_approach_zone(
     center: tuple[float, float], width: float, direction_xy: tuple[float, float],
@@ -487,12 +492,15 @@ def build_room_furniture_layout(
         return place_groups(("dining-table", *(f"chair-{index}" for index in range(1, 7))))
 
     if any(token in normalized for token in ("parking", "garage", "car")):
-        car_w = min(max(width_m * 0.52, 1.70), 2.40)
-        car_d = min(max(depth_m * 0.62, 3.20), 4.80)
-        cx = x_m + (width_m - car_w) / 2.0
+        car_w = min(CAR_SIZE_M[0], width_m * 0.60)
+        car_d = min(CAR_SIZE_M[1], depth_m * 0.90)
+        cars = 2 if width_m >= TWO_CAR_BAY_M else 1
+        gap = (width_m - cars * car_w) / (cars + 1)
         cy = y_m + (depth_m - car_d) / 2.0
         # Reference car outline for 2D CAD/PDF only; keep 3D parking clearance unobstructed
-        add("car-outline", "car_outline", "Vehicle Reference Envelope", cx, cy, car_w, car_d, 0.0, 0.02, "frame", emit_in_3d=False)
+        for index in range(cars):
+            add("car-outline" if not index else f"car-outline-{index + 1}", "car_outline", "Vehicle Reference Envelope",
+                x_m + gap + index * (car_w + gap), cy, car_w, car_d, 0.0, 0.02, "frame", emit_in_3d=False)
         return items
 
     if any(token in normalized for token in ("utility", "laundry")):
