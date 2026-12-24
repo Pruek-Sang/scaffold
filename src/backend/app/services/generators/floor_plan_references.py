@@ -72,7 +72,9 @@ def section_view(start: Point, end: Point, view_direction: str) -> Point:
 
 
 def index_entries(sections: Sequence[str], rooms: Sequence[Any], *, stairs: bool, elevations: bool) -> list[str]:
-    lines = [f"รูปตัด {name}: A6 แผ่น {page}" for page, name in enumerate(sections, 1)]
+    # Match draw_section_views even when a room swap changes the input order.
+    ordered_sections = sorted(sections, key=lambda name: str(name or ""))
+    lines = [f"รูปตัด {name}: A6 แผ่น {page}" for page, name in enumerate(ordered_sections, 1)]
     if elevations:
         lines.append("รูปด้าน: A2 แผ่นตามเลข")
     lines.append("ระยะตั้งบาน" + (" บันได" if stairs else "") + ": A-11")

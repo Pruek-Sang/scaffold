@@ -845,7 +845,10 @@
         "tests/unit/test_wet_room_sheet.py::test_the_wet_area_is_compared_with_the_floor_drain_and_the_door",
         "tests/unit/test_site_setting_out.py::test_sheet_does_not_invent_road_width_or_services[composition]",
         "tests/unit/test_site_setting_out.py::test_sheet_does_not_invent_road_width_or_services[boundary]",
-        "tests/unit/test_site_setting_out.py::test_sheet_does_not_invent_road_width_or_services[frontage]"
+        "tests/unit/test_site_setting_out.py::test_sheet_does_not_invent_road_width_or_services[frontage]",
+        "tests/unit/test_floor_plan_references.py::test_index_numbers_sections_in_a6_order_after_room_swap[reversed]",
+        "tests/unit/test_floor_plan_references.py::test_index_numbers_sections_in_a6_order_after_room_swap[three-sections]",
+        "tests/unit/test_floor_plan_references.py::test_index_numbers_sections_in_a6_order_after_room_swap[non-contiguous]"
       ],
       "seconds": {
         "tests/api/test_ai_governance.py": 5.59,
