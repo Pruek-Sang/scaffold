@@ -87,6 +87,7 @@
     "src/backend/tests/unit/test_sanitary_site_works.py",
     "src/backend/tests/unit/test_wet_room_sheet.py",
     "src/backend/tests/unit/test_fixture_connection_sheet.py",
+    "src/backend/tests/unit/test_pipe_line_sheet.py",
     "src/backend/tests/unit/test_electrical_route_sheet.py",
     "src/backend/tests/unit/test_sld_supply_sheet.py",
     "src/backend/tests/unit/test_wall_outlet_review.py",

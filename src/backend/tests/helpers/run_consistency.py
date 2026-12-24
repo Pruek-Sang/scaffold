@@ -1693,7 +1693,45 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         assert not any(f"LEVEL {storeys + 1}" in title for title in titles["FLR-PLAN-PDF"]), titles["FLR-PLAN-PDF"]
         return f"{sum(map(len, titles.values()))} named sheets in {len(titles)} PDFs"
 
+    def every_pipe_mark_can_be_followed():
+        """One mark leads from the plan to the table, the workbook and the parts of BOQ-ARCH."""
+        from openpyxl import load_workbook
+
+        register = calculations["sanitary"]["route_measurements"]
+        rows, parts = register["rows"], register["accessories"]
+        book = load_workbook(io.BytesIO(files["BOQ-SAN"]), data_only=True)
+        listed = [row for row in book["รหัสแนวท่อ"].iter_rows(min_row=5, values_only=True) if type(row[0]) is int]
+        assert [(row[2], row[6], row[7]) for row in listed] == [
+            (row["segment_id"], row["diameter_mm"], row["length_m"]) for row in rows]
+        marks = {row[2]: row[1] for row in listed}
+        assert len(set(marks.values())) == len(rows)
+        assert sum(row[12] for row in listed) == sum(part["ref"] == "pipe_support" for part in parts)
+        assert sum(row[13] for row in listed) == sum(part["ref"] == "pipe_fitting" for part in parts)
+        detail = list(book["จุดอุปกรณ์ท่อ"].iter_rows(min_row=4, values_only=True))
+        assert {row[8]: row[7] for row in detail} == {
+            part["id"]: " · ".join(marks[key] for key in part["pipe_ids"]) for part in parts}
+        priced = load_workbook(io.BytesIO(files["BOQ-ARCH"]), data_only=True)["จุดติดตั้งอุปกรณ์ท่อ"]
+        assert sorted(row[0] for row in priced.iter_rows(min_row=2, values_only=True)) == sorted(row[8] for row in detail)
+        with _pdf(files["PIPE-LAYOUT"]) as plan:
+            pages = [page for page in plan if "PIPE LINE LIST" in page.get_text()]
+            assert len(pages) == metadata["PIPE-LAYOUT"]["line_sheet_count"] == 3 * len(geometry["floors"])
+            printed = [word[4] for page in pages for word in page.get_text("words")]
+            text = " ".join(" ".join(page.get_text().split()) for page in pages)
+        for row in listed:
+            # On the plan and in the table. A riser is also drawn on its upper floor and named in the note there.
+            assert printed.count(row[1]) == (4 if row[1].startswith("R") else 2), row[1]
+            assert f"{row[6]} {row[7]:.3f} {row[8]:.3f} {row[9]:.3f}" in text, row[1]
+        pipes = {pipe["id"]: pipe for pipe in register["site_works"]["pipes"]}
+        valves = {row[0]: row for row in book["รหัสแนวท่อ"].values if str(row[0]).startswith(("V-", "CV-"))}
+        assert valves.keys() == {"V-01", "V-02", "V-03", "V-04", "CV-01"} <= set(printed)
+        for mark, row in valves.items():
+            pipe = pipes[row[2]]
+            assert row[6] == pipe["diameter_mm"] and row[11] == f"{pipe['from']} ไป {pipe['to']}", mark
+            assert any(row[7:10] == pytest.approx(tuple(end)) for end in (pipe["points"][0], pipe["points"][-1])), mark
+        return f"{len(rows)} pipes, {len(parts)} parts, {len(valves)} valves"
+
     if case.startswith(("hip", "muji")):
+        check("PIPE-LINES", every_pipe_mark_can_be_followed)
         check("SHEET-TITLES", every_sheet_can_be_named_on_screen)
         check("A-00-INDEX", index_counts_the_issued_sheets)
         check("STRUCTURAL-BASIS", structural_documents_name_one_basis)
