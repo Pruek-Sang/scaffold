@@ -61,10 +61,13 @@ from app.services.generators.drawing_conventions import (
     visible_audit_tag,
 )
 from app.services.generators.floor_plan_references import (
+    car_space,
     draw_furniture_gaps,
     draw_sheet_index,
     elevation_pages,
     furniture_gaps,
+    furniture_problems,
+    furniture_sizes,
     index_entries,
     room_ceilings,
     section_view,
@@ -665,6 +668,11 @@ class FloorPlanPDFGenerator(BaseGenerator):
         outside = self._plan_outside(input_data, floor_layout, scale, scene, (drawing_w, drawing_h))
         if (note := walk_note(walk)) is not None:
             outside.notes.insert(0, note)
+        if furniture is not None:
+            cars = car_space(floor_layout.rooms, list(getattr(floor_layout, "wall_segments", []) or []), outside.columns)
+            outside.notes[1:1] = [*furniture_problems(floor_layout.rooms, furniture, outside.columns), *([cars] if cars else [])]
+            if (sizes := furniture_sizes(furniture)) is not None:
+                outside.legend.append(sizes)
         outside.record.update(notes=list(outside.notes), walk=list(walk))
         left, right, top, bottom = outside.margins
         origin_x = drawing_left + left + max(0.0, (drawing_w - left - right - paper_w) / 2.0)

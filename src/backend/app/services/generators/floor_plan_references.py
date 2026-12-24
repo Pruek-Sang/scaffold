@@ -10,9 +10,10 @@ from reportlab.lib.colors import white
 from reportlab.lib.units import mm
 from reportlab.pdfbase.pdfmetrics import stringWidth
 from reportlab.pdfgen import canvas as pdf_canvas
-from shapely.geometry import Polygon, box
+from shapely.geometry import LineString, Polygon, box
 from shapely.geometry.base import BaseGeometry
 
+from app.services.generators.arch_furniture_layout import CAR_SIZE_M, build_room_furniture_layout
 from app.services.generators.architectural_plan_geometry import elevation_facades
 from app.services.generators.base import GeneratorInput
 from app.services.generators.ceiling_finish_model import ceiling_tags, exposure_label, read_ceiling_finish
@@ -140,6 +141,65 @@ def walk_note(rows: Sequence[Mapping[str, Any]]) -> str | None:
     place = " ".join(name for name in least["between"] if name != "ผนัง")
     return (f"เดินได้หลังวางเครื่องเรือน แคบสุด {least['clear_mm'] / 1000:.2f} ม. "
             + (f"ข้าง{place}" if place else "ที่ช่องผนังหรือประตู"))
+
+
+def furniture_sizes(pieces: Sequence[Mapping[str, Any]]) -> str | None:
+    """The assumed sizes of the furniture drawn on this floor, for the reading key."""
+    names = {"Bed": "เตียง", "Sofa": "โซฟา", "Armchair": "เก้าอี้เดี่ยว", "Dining Table": "โต๊ะอาหาร"}
+    texts = []
+    for drawn, name in names.items():
+        sizes = {tuple(sorted((piece["width_m"], piece["depth_m"]))) for piece in pieces if piece["name"] == drawn}
+        texts += [f"{name} {' และ '.join(f'{a:.2f}×{b:.2f}' for a, b in sorted(sizes))}"] if sizes else []
+    return f"เครื่องเรือนขนาดสมมติ (ม.): {' '.join(texts)}" if texts else None
+
+
+def furniture_problems(
+    rooms: Sequence[Any], pieces: Sequence[Mapping[str, Any]], columns: Sequence[tuple[str, BaseGeometry]] = (),
+) -> list[str]:
+    """Rooms that ordinary furniture does not fit once the doors and the way through stay clear."""
+    needed = {"bed": ("bed", 0.0, "เตียง 0.90 ม."), "living": ("sofa", 1.5, "โซฟา 1.50 ม."),
+              "dining": ("dining_table", 0.0, "โต๊ะอาหาร 0.80 ม.")}
+    problems = []
+    for room in rooms:
+        for role, (category, least, text) in needed.items():
+            if role not in str(room.room_type).lower():
+                continue
+            sizes = [max(piece["width_m"], piece["depth_m"]) for piece in pieces
+                     if piece["category"] == category and str(piece["room_id"]) == str(room.room_id)]
+            if not sizes or max(sizes) < least:
+                problems.append(f"ตรวจ: {room.name} วาง{text} ไม่ได้โดยไม่ขวางทาง")
+    for label, shape in columns:
+        hit = [str(piece["name"]) for piece in pieces if box(*(1000 * value for value in (
+            piece["x_m"], piece["y_m"], piece["x_m"] + piece["width_m"], piece["y_m"] + piece["depth_m"],
+        ))).intersection(shape).area > 100]
+        if hit:
+            problems.append(f"ตรวจ: {hit[0]} ในแบบ 3 มิติซ้อนเสา {label}")
+    return problems
+
+
+def car_space(
+    rooms: Sequence[Any], walls: Sequence[Mapping[str, Any]], columns: Sequence[tuple[str, BaseGeometry]],
+) -> str | None:
+    """Free width beside the assumed cars of a carport, to a wall or column and between two cars."""
+    solids = [LineString([(float(wall[f"{end}_x_mm"]), float(wall[f"{end}_y_mm"])) for end in ("start", "end")])
+              .buffer(float(wall.get("thickness_mm") or 0) / 2, cap_style="flat") for wall in walls]
+    solids += [shape for _label, shape in columns]
+    for room in rooms:
+        cars = [box(*(1000 * value for value in (
+                    piece.x_m, piece.y_m, piece.x_m + piece.width_m, piece.y_m + piece.depth_m)))
+                for piece in build_room_furniture_layout(
+                    room_id=str(room.room_id), room_type=str(room.room_type), x_m=float(room.x), y_m=float(room.y),
+                    width_m=float(room.width), depth_m=float(room.length)) if piece.category == "car_outline"]
+        if not cars:
+            continue
+        beside = min((car.distance(shape) for car in cars for shape in solids), default=None)
+        text = f"รถสมมติ {CAR_SIZE_M[0]:.2f}×{CAR_SIZE_M[1]:.2f} ม."
+        if beside is not None:
+            text += f" ห่างผนังหรือเสา {beside / 1000:.2f} ม."
+        if len(cars) > 1:
+            text += f" ระหว่างรถ {cars[0].distance(cars[1]) / 1000:.2f} ม."
+        return text
+    return None
 
 
 def draw_furniture_gaps(
