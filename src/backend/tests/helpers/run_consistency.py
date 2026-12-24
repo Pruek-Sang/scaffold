@@ -1666,7 +1666,35 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         assert text["STR-CALC"].count("V1เทียบเท่านั้น") == 2
         return f"{len(planes)} roof planes, {len(pending_rows(v2, register))} open items"
 
+    def every_sheet_can_be_named_on_screen():
+        """The viewer lists sheets by the title and Run printed in the file (pdfSheetInfo.ts)."""
+        titles = {}
+        for code, content in files.items():
+            if content[:5] != b"%PDF-":
+                continue
+            with _pdf(content) as pdf:
+                for page in pdf:
+                    wide = page.rect.width > page.rect.height
+                    band = page.rect.height * (0.09 if wide else 0.14)
+                    spans = [span for block in page.get_text("dict")["blocks"] for line in block.get("lines", ())
+                             for span in line["spans"]
+                             if span["text"].strip() not in ("", "SCAFFOLD") and span["origin"][1] <= band]
+                    assert spans, (code, page.number + 1, "no title")
+                    largest = max(span["size"] for span in spans)
+                    titles.setdefault(code, []).append(
+                        " ".join(span["text"] for span in spans if span["size"] >= largest - 0.3))
+                    assert run_id[:8].upper() in page.get_text().upper(), (code, page.number + 1, "no Run")
+        sides = ("FRONT", "REAR", "LEFT", "RIGHT")
+        for code, names in {"A2": sides + sides, "A6": ("SECTION A-A", "SECTION B-B")}.items():
+            assert len(titles[code]) >= len(names) and len(set(titles[code])) == len(titles[code]), titles[code]
+            assert all(name in title for name, title in zip(names, titles[code])), titles[code]
+        storeys = len({room["floor"] for room in drawn.values()})
+        assert [f"LEVEL {n}" in title for n, title in enumerate(titles["FLR-PLAN-PDF"][:storeys], 1)] == [True] * storeys
+        assert not any(f"LEVEL {storeys + 1}" in title for title in titles["FLR-PLAN-PDF"]), titles["FLR-PLAN-PDF"]
+        return f"{sum(map(len, titles.values()))} named sheets in {len(titles)} PDFs"
+
     if case.startswith(("hip", "muji")):
+        check("SHEET-TITLES", every_sheet_can_be_named_on_screen)
         check("A-00-INDEX", index_counts_the_issued_sheets)
         check("STRUCTURAL-BASIS", structural_documents_name_one_basis)
 

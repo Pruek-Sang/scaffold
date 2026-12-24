@@ -33,8 +33,13 @@ function plan(data: CanvasData): Record<string, number[]> {
 // Capture the actual browser render of the same run used by the swap checks.
 async function checkDocumentPreview(page: Page, projectId: string, runId: string): Promise<void> {
   await page.goto(`/projects/${projectId}/documents?run_id=${runId}`, { waitUntil: "networkidle" });
-  for (const code of ["FLR-PLAN-PDF", "OWNER-SUMMARY"]) {
-    const card = page.getByTestId("document-card").filter({ hasText: code });
+  // Four line elevations, then the same four with materials.
+  const sides = ["FRONT", "REAR", "LEFT", "RIGHT"].map(side => new RegExp(`${side} ELEVATION`));
+  const sets: Record<string, RegExp[]> = { A2: [...sides, ...sides], A6: [/SECTION A-A/, /SECTION B-B/] };
+  for (const code of ["FLR-PLAN-PDF", "OWNER-SUMMARY", "A2", "A6"]) {
+    // A code such as A2 also occurs inside other titles, so match the code line itself.
+    const card = page.getByTestId("document-card")
+      .filter({ has: page.locator(".document-code").getByText(code, { exact: true }) });
     await expect(card).toHaveCount(1);
     const previewButton = card.getByRole("button", { name: "Preview", exact: true });
     if (!(await previewButton.isVisible())) {
@@ -55,8 +60,29 @@ async function checkDocumentPreview(page: Page, projectId: string, runId: string
       expect(view!.height).toBeGreaterThan(100);
       await page.screenshot({ path: test.info().outputPath(`left-${code}-${name}.png`) });
     };
+    const facts = dialog.getByTestId("pdf-sheet-facts");
+    await expect(facts.locator("[data-run-match]")).toHaveAttribute("data-run-match", "match");
+    await expect(dialog.locator(".document-preview-run")).toContainText(runId.slice(0, 8).toUpperCase());
     await frame("start");
-    if (code === "OWNER-SUMMARY") {
+    if (sets[code]) {
+      const names = sets[code]!;
+      await expect(dialog.getByLabel("เลือกแผ่น").locator("option")).toHaveText(names);
+      await expect(facts).toContainText(/มาตราส่วน 1:\d+/);
+      await dialog.getByRole("button", { name: "ดูทุกแผ่น" }).click();
+      const tiles = dialog.getByTestId("pdf-sheet-tile");
+      await expect(tiles).toHaveCount(names.length);
+      await expect(tiles.locator('canvas[data-rendered="true"]')).toHaveCount(names.length);
+      await page.screenshot({ path: test.info().outputPath(`left-${code}-all.png`) });
+      await tiles.last().click();
+      await expect(canvas).toHaveAttribute("aria-label", new RegExp(`PDF page ${names.length} of`));
+      await expect(canvas).toHaveAttribute("data-rendered", "true");
+      await expect(facts).toContainText(names.at(-1)!);
+      const fitted = (await canvas.boundingBox())!.width;
+      await dialog.getByRole("button", { name: "ขยายแบบ" }).click();
+      await expect.poll(async () => (await canvas.boundingBox())!.width).toBeGreaterThan(fitted * 1.4);
+      await expect(canvas).toHaveAttribute("data-rendered", "true");
+      await frame("zoomed");
+    } else if (code === "OWNER-SUMMARY") {
       await paper.evaluate(el => { el.scrollTop = el.scrollHeight; });
       await expect.poll(() => paper.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
       await frame("scrolled");
