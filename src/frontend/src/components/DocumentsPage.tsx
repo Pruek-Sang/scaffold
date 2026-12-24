@@ -222,7 +222,10 @@ const DocumentSession: FC<DocumentsPageProps> = ({
           <EstimateReviewPanel key={designRunId} runId={designRunId} />
         )}
         {designRunId && (
-          <DesignChecksPanel key={`checks-${designRunId}`} runId={designRunId} />
+          <DesignChecksPanel
+            key={`checks-${designRunId}`}
+            runId={designRunId}
+          />
         )}
         {designRunId && (
           <ProfessionalInputsPanel
