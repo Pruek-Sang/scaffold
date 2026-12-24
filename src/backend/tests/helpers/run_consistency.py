@@ -984,10 +984,17 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                 area_start = left + (right - left) * (0.80 if has_ceiling else 0.70)
                 previous = area_header.y1 + 0.1
                 printed = Counter()
+                # Each glyph belongs to the row of its baseline. A Thai tone mark of the next row reaches over the rule.
+                lines = [[char for span in line["spans"] for char in span["chars"]]
+                         for block in page.get_text("rawdict")["blocks"] for line in block.get("lines", ())]
+
+                def cell(x0, x1, y0, y1, lines=lines):
+                    parts = ("".join(char["c"] for char in line
+                                     if x0 <= char["origin"][0] < x1 and y0 < char["origin"][1] < y1) for line in lines)
+                    return " ".join(" ".join(parts).split())
+
                 for bottom in bottoms[:sum(expected.values())]:
-                    name = " ".join(page.get_text("text", clip=pymupdf.Rect(left, previous, name_end, bottom)).split())
-                    area = " ".join(page.get_text("text", clip=pymupdf.Rect(area_start, previous, right, bottom)).split())
-                    printed[(name, area)] += 1
+                    printed[(cell(left, name_end, previous, bottom), cell(area_start, right, previous, bottom))] += 1
                     previous = bottom
                 assert printed == expected, (floor, printed, expected)
             names = [rooms[code]["name"] for code in pair]
