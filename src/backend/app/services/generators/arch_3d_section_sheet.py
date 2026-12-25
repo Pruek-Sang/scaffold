@@ -31,6 +31,10 @@ SECTIONS_PER_SHEET = 2
 _IMAGE_PX = 1500
 _CODE_LABELS = (("footing", "ฐานราก"), ("pedestal", "ตอม่อ"), ("beam", "คาน"))
 _UNKNOWN_WALL = "wall_unspecified"
+_WALL_TYPES = {
+    "wall_brick_150_nonbearing": "ผนังก่ออิฐไม่รับน้ำหนัก", "wall_brick_100": "ผนังก่ออิฐ",
+    "stairwell_exterior_enclosure": "ผนังปิดโถงบันได",
+}
 _ROOF_MATERIALS = {"metal_sheet": "เมทัลชีท", "metal_sheet_solar_ready": "เมทัลชีท"}
 
 Rect = tuple[float, float, float, float]
@@ -76,7 +80,8 @@ def cut_specifications(
     if slabs:
         notes["cut_concrete"] = [f"พื้นหนา {'/'.join(map(str, slabs))} มม."]
     walls = [row for row in scene["walls"] if str(row["id"]) in cut["wall"]]
-    types = sorted({f"{row['wall_type_code']} หนา {round(float(row['thickness_m']) * 1000)} มม." for row in walls
+    types = sorted({f"{_WALL_TYPES.get(row['wall_type_code'], row['wall_type_code'])} "
+                    f"หนา {round(float(row['thickness_m']) * 1000)} มม." for row in walls
                     if row["wall_type_code"] != _UNKNOWN_WALL})
     untyped = any(row["wall_type_code"] == _UNKNOWN_WALL for row in walls) or bool(cut["gable_wall"])
     if walls or untyped:

@@ -409,6 +409,40 @@ def build_assumptions_and_gaps_pdf(
                 draw_line(f"{item['status']} · {item['name'].replace('_', ' ')} = {item['value']:g} {item['unit']} · "
                           f"{item['source']}")
             draw_line("ยังเหลือ · " + row["remaining"])
+    products = review.get("products") if isinstance(review, Mapping) else None
+    if products:
+        y -= 5
+        draw_line("สินค้าอ้างอิงสำหรับแบบร่าง ยังไม่ใช่สินค้าที่เลือก และไม่ปิดรายการข้างต้น", bold=True, size=11)
+        for row in products:
+            draw_line(f"{row['name']} · {row['code']}", bold=True)
+            for model in row["models"]:
+                length = f" ยาว {model['length_m']:g} ม." if "length_m" in model else ""
+                draw_line(f"รหัส {model['sku']}{length} · {model['price_thb']:,.2f} บาทต่อ{model['unit']} "
+                          f"เฉพาะวัสดุ · {model['price_source']} · อ่านเมื่อ {model['checked']}")
+            for line in row["installation"]:
+                draw_line(line)
+            draw_line("ที่มา · " + row["guide"])
+            draw_line("ยังเหลือ · " + row["remaining"])
+    rain = review.get("rain") if isinstance(review, Mapping) else None
+    if rain:
+        y -= 5
+        draw_line(f"ตรวจรางและท่อน้ำฝนกับฝน{rain[0]['place']} เป็นพื้นที่อ้างอิง ยังไม่ใช่ที่ดินที่สำรวจ", bold=True, size=11)
+        for number, row in enumerate(rain, 1):
+            draw_line(f"หลังคา {row.get('roof') or number} · แบบร่างใช้ {row['design_mm_h']:g} มม./ชม. · "
+                      f"จุดที่รับน้อยที่สุด {row['weakest']} รับได้ถึง {row['limit_mm_h']:.0f} มม./ชม.", bold=True)
+            for storm in row["storms"]:
+                draw_line(f"ฝน {row['minutes']:g} นาที คาบ {storm['years']} ปี {storm['mm_h']:.0f} มม./ชม. · "
+                          + ("รับได้" if storm["passes"] else "ไม่พอ"))
+            draw_line(f"ฝนสูงสุดที่บันทึก {row['record_years']} {row['record_mm_h']:.0f} มม./ชม. · "
+                      + ("รับได้" if row["record_passes"] else "ไม่พอ"))
+            draw_line(f"ฝน 5 นาที คาบ {row['storms'][-1]['years']} ปี {row['short_mm_h']:.0f} มม./ชม. "
+                      "คำนวณนอกช่วงข้อมูลของสูตร · " + ("รับได้" if row["short_passes"] else "ไม่พอ"))
+            for item in row["receivers"]:
+                draw_line(f"{item['receiver_ref']} ต้องรับ {item['flow_lpm']:.0f} ลิตร/นาที ที่ "
+                          f"{row['receiver_mm_h']:.0f} มม./ชม."
+                          + ("" if item["rated"] else " · ยังไม่มีค่ากำลังรับ"))
+        draw_line("ที่มา · " + rain[0]["source"])
+        draw_line("ยังเหลือ · " + rain[0]["remaining"])
 
     # Keep the exact, searchable evidence required by the existing CAD truth gate.
     canvas.showPage()

@@ -486,8 +486,8 @@ def normalize_orientation(value: Any) -> str:
     return ORIENTATION_ALIASES.get(text, text if text in NORTH_ARROW_ROTATION_DEG else "north")
 
 
-def extract_orientation(spec_json: dict[str, Any]) -> str:
-    """Extract front/site orientation from known spec snapshots."""
+def orientation_source(spec_json: Mapping[str, Any]) -> Any:
+    """Return the first stored front direction as it was written, or None when the spec names no side."""
 
     candidates: list[Any] = [
         spec_json.get("orientation"),
@@ -508,11 +508,13 @@ def extract_orientation(spec_json: dict[str, Any]) -> str:
     if isinstance(brief, dict):
         candidates.extend([brief.get("orientation"), brief.get("front_orientation")])
 
-    for candidate in candidates:
-        orientation = normalize_orientation(candidate)
-        if orientation != "north" or candidate is not None:
-            return orientation
-    return "north"
+    return next((candidate for candidate in candidates if candidate is not None), None)
+
+
+def extract_orientation(spec_json: dict[str, Any]) -> str:
+    """Extract front/site orientation from known spec snapshots."""
+
+    return normalize_orientation(orientation_source(spec_json))
 
 
 def north_arrow_rotation_deg(orientation: str) -> float:
