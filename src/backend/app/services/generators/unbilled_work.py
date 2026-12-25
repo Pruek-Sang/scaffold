@@ -42,6 +42,12 @@ def _drives(data: GeneratorInput, geometry: dict[str, Any]) -> list[tuple[str, f
             for d in (result or {}).get("drives", [])]
 
 
+def _guards(geometry: dict[str, Any], infill: str) -> list[tuple[str, float]]:
+    """Guard lengths of the model. The bill has no rate for this post, plate and infill as one set."""
+    return [(str(g["id"]), float(g["length_m"])) for g in (geometry.get("ancillary_geometry") or {}).get("guards_v2") or []
+            if g["infill"]["kind"] == infill]
+
+
 def unbilled_work(data: GeneratorInput) -> list[dict[str, Any]]:
     geometry = data.spec_json.get("architecture_geometry")
     if not isinstance(geometry, dict):
@@ -51,6 +57,10 @@ def unbilled_work(data: GeneratorInput) -> list[dict[str, Any]]:
         ("unbilled.gable_wall", "ผนังปิดจั่วเหนือหัวผนัง", "m2", _gable_walls(data, geometry), "ชนิดและความหนาผนัง"),
         ("unbilled.short_column", "คอนกรีตตอม่อเหนือฐานราก", "m3", _short_columns(data, geometry),
          "ขนาด เหล็กเสริม และระดับฐานจากวิศวกร"),
+        ("unbilled.guard_bars", "ราวกันตกและราวบันไดสเตนเลสแบบซี่ตั้ง", "m", _guards(geometry, "bars"),
+         "ราคาชุดราวพร้อมเสา แผ่นฐาน และสมอ ราคากลางที่มีเป็นราวเดี่ยว"),
+        ("unbilled.guard_glass", "ราวกันตกกระจกลามิเนตพร้อมเสาสเตนเลส", "m", _guards(geometry, "glass"),
+         "ราคาชุดราวพร้อมกระจก แผ่นฐาน และสมอ"),
         ("unbilled.drive", "ทางรถจากแนวเขตถึงหน้าโรงรถ", "m2", _drives(data, geometry), "ชนิดผิว ความหนา และระดับดินจริง"),
     ):
         quantity = round(math.fsum(value for _identity, value in parts), 3)

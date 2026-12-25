@@ -10,6 +10,7 @@ from shapely.geometry import Polygon, box
 from app.services.calculators.civil_v2 import resolve_civil_v2_profile, run_civil_v2_pipeline
 from app.services.calculators.civil_v2.column_design import _check, _interaction
 from app.services.calculators.civil_v2.foundation_levels import required_top_m
+from app.services.calculators.civil_v2.guard_design import _anchor, _bars, _choose, _post, guard_parts, plan_guards
 from app.services.calculators.civil_v2.rc_detailing import (
     compression_development_mm,
     hook_development_mm,
@@ -182,8 +183,10 @@ def test_stair_loads_reach_the_ground_through_real_supports(mirror: bool) -> Non
     totals = bundle["rebar_takeoff"]["summary"]["concrete_by_category_m3"]
     posts = sum(p["side_m"] ** 2 * (p["z_top_m"] - p["z_bottom_m"]) for p in plan["posts"])
     assert totals["stair"] == pytest.approx(sum(d["concrete_m3"] for d in plan["designs"]) + posts, abs=0.03)
-    kept = next(s for s in model["stair_shafts"])["properties"]["stair_structure"]
-    assert kept["passed"] and kept["waist_mm"] == plan["designs"][0]["waist_mm"]
+    kept, = model["stair_structures_v2"]
+    # The solved shaft is a frozen source. Floor plates and the electrical basis hash it, so no result goes in it.
+    assert model["stair_shafts"] == _stair_house(mirror)["ancillary_geometry"]["stair_shafts"]
+    assert kept["shaft_id"] == str(model["stair_shafts"][0]["id"]) and kept["passed"] and kept["waist_mm"] == plan["designs"][0]["waist_mm"]
 
 
 def test_a_stair_without_solved_steps_reports_a_gap_and_adds_no_beam() -> None:
@@ -192,7 +195,7 @@ def test_a_stair_without_solved_steps_reports_a_gap_and_adds_no_beam() -> None:
     assert plan["gaps"] and plan["beams"] == []
     assert not any(b.get("role") for b in model["beams_v2"])
     assert "stair" not in bundle["rebar_takeoff"]["summary"]["concrete_by_category_m3"]
-    assert model["stair_shafts"][0]["properties"]["stair_structure"]["passed"] is False
+    assert model["stair_structures_v2"][0]["passed"] is False
 
 
 def test_a_beam_over_a_room_grows_wider_before_it_hangs_below_the_wanted_height() -> None:
@@ -233,3 +236,50 @@ def test_headroom_rule_skips_parking_and_uses_the_bedroom_height() -> None:
     assert living is not None and bedroom is not None
     assert (living["target_m"], bedroom["target_m"], living["underside_from_m"]) == (2.7, 2.5, 3.151)
     assert _beam_headroom({**beam, "floor_number": 1}, floors, [], shapes, policy) is None
+
+
+def test_guard_post_matches_a_hand_calculation_and_a_weak_size_fails() -> None:
+    # 0.89 kN on 1.1 m is 0.979 kNm. SHS 50x50x3 has Z = (50^4 - 44^4) / (6 x 50) = 8339.7 mm3.
+    post = _post(774.0, 1, 1100.0, 0.0, False, 0.0, 50.0, 3.0)
+    assert post["moment_kn_m"] == pytest.approx(0.979, abs=0.001)
+    assert post["stress_mpa"] == pytest.approx(0.979e6 / 8339.7, abs=0.2) and post["passed"]
+    second = 8339.7 * 25
+    move = 890 * 1100**3 / (3 * 193000 * second) + 890 * 774**3 / (48 * 193000 * second)
+    assert post["movement_mm"] == pytest.approx(move, abs=0.1)
+    assert post["ultimate_moment_kn_m"] == pytest.approx(1.7 * 0.979, abs=0.002)
+    assert not _post(774.0, 1, 1100.0, 0.0, False, 0.0, 40.0, 3.0)["passed"]
+    # Wind on glass: 0.75 (L + W) and W alone are both tried. A strong wind must change the choice.
+    calm, storm = (_choose(5560.0, 1100.0, 200.0, True, wind) for wind in (0.6, 2.4))
+    assert calm["passed"] and storm["steel_kg"] > calm["steel_kg"]
+
+
+def test_guard_bars_leave_no_gap_over_100_mm_and_a_thin_host_fails() -> None:
+    for run in (90.0, 101.0, 674.0, 724.0, 1750.0, 5000.0):
+        infill = _bars(run, 1100.0)
+        assert infill["clear_gap_mm"] <= 100.0
+        assert infill["count"] * 20 + (infill["count"] + 1) * infill["clear_gap_mm"] == pytest.approx(run, abs=2.5)
+    post = _post(774.0, 1, 1100.0, 0.0, False, 0.0, 50.0, 3.0)
+    deep = _anchor(post, {"code": "B", "depth_mm": 450.0}, MATERIAL)
+    # Two DB12 at 100 mm: 1.664 / 0.1 = 16.6 kN from 2 x 0.9 x 113.1 x 390 = 79.4 kN.
+    assert deep["passed"] and (deep["pull_kn"], deep["pull_capacity_kn"]) == pytest.approx((16.64, 79.4), abs=0.05)
+    assert _anchor(post, {"code": "S", "depth_mm": 150.0}, MATERIAL)["passed"] is False
+    assert _anchor(post, None, MATERIAL)["passed"] is False
+
+
+def test_every_open_edge_of_a_stair_gets_a_guard_and_a_house_without_a_drop_gets_none() -> None:
+    for mirror in (False, True):
+        house = {**_stair_house(mirror), "openings": []}
+        out = run_civil_v2_pipeline(spec={"civil": {"soil_bearing_kpa": 80.0}}, architecture_geometry=house)
+        geometry = out["updated_geometry"]
+        rows = geometry["ancillary_geometry"]["guards_v2"]
+        assert rows == out["civil_v2"]["guards"]["rows"]
+        assert "stair_rail" in {row["kind"] for row in rows}
+        for row in rows:
+            assert row["status"].endswith("ENGINEER_VERIFY") and row["infill"]["clear_gap_mm"] <= 100
+            # A guard is accepted only when a real beam holds every post.
+            assert row["passed"] == all(anchor["passed"] for anchor in row["anchors"])
+            if row["kind"] != "stair_rail":
+                parts = guard_parts(row)
+                top = max(part["origin_m"][2] + max(z for _, z in part["profile_sz_m"]) for part in parts)
+                assert top == pytest.approx(row["base_z_m"] + row["height_m"])
+    assert plan_guards({"floors": [], "walls": [], "openings": []}, 0.6, MATERIAL) == []

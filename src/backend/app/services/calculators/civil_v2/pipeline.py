@@ -36,6 +36,7 @@ from app.services.calculators.civil_v2.framing_load_path import (
     MEMBER_ROOF_METHOD,
     build_multi_storey_framing_and_load_path,
 )
+from app.services.calculators.civil_v2.guard_design import BASIS as GUARD_BASIS, plan_guards
 from app.services.calculators.civil_v2.load_combinations import (
     build_load_combinations_v2,
     evaluate_member_combinations,
@@ -388,17 +389,24 @@ def run_civil_v2_pipeline(
     anc["beams_v2"] = framing["beams"]
     anc["foundations_v2"] = foundations
 
+    # A result stays outside the shaft. The frozen floor plates and the electrical basis hash that source row.
+    stair_rows = []
     for plan in framing["stair_frames"]:
-        shaft = anc["stair_shafts"][plan["shaft_index"]]
         designs = plan["designs"]
-        shaft.setdefault("properties", {})["stair_structure"] = {
+        stair_rows.append({
+            "shaft_id": str(anc["stair_shafts"][plan["shaft_index"]].get("id")),
             "status": plan["status"], "beam_codes": plan["beams"], "posts": plan["posts"], "gaps": plan["gaps"],
             "waist_mm": max((d["waist_mm"] for d in designs), default=None),
             "landing_mm": max((d["landing_mm"] for d in designs), default=None),
             "bars": sorted({f"DB{d['bar_diameter_mm']}@{d['bar_spacing_mm']}" for d in designs}),
             "concrete_m3": round(sum(d["concrete_m3"] for d in designs), 4),
             "passed": bool(designs) and not plan["gaps"] and all(d["passed"] for d in designs),
-        }
+        })
+    if stair_rows:
+        anc["stair_structures_v2"] = stair_rows
+    guards = plan_guards(updated_geometry, float(roof_wind_pressure_kn_m2 or 0.0), profile["materials"])
+    if guards:
+        anc["guards_v2"] = guards
 
     payload: dict[str, Any] = {
         "schema": "scaffold.civil_v2_bundle/1",
@@ -442,6 +450,7 @@ def run_civil_v2_pipeline(
         "column_designs": column_designs,
         "detailing": {"basis": DETAILING_BASIS, "bars": detailing_schedule(
             profile["materials"], {int(r["size_mm"]) for r in takeoff["rebar_rows"] if r["grade"] == profile["materials"]["main_rebar_grade"]})},
+        **({"guards": {"basis": GUARD_BASIS, "rows": guards}} if guards else {}),
         "foundations": foundations,
         "foundation_overlap_findings": overlap_findings,
         "foundation_layout_conflicts": detect_overlapping_isolated_pads(foundations) if not use_pile_cap else [],

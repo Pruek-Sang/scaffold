@@ -94,6 +94,8 @@ def stair_details(geometry: Row, clearance: Mapping[str, Any] | None = None) -> 
     from app.services.bim_lapin.stair_guard import BALUSTER_M
 
     walls = _walls(geometry, {str(f["id"]): f for f in geometry["floors"]})
+    guards = {str(g["source_id"]): g for g in geometry["ancillary_geometry"].get("guards_v2") or []}
+    structures = {str(s["shaft_id"]): s for s in geometry["ancillary_geometry"].get("stair_structures_v2") or []}
     rows = []
     for shaft in shafts:
         stair = (shaft.get("properties") or {}).get("stair_geometry") or {}
@@ -119,6 +121,9 @@ def stair_details(geometry: Row, clearance: Mapping[str, Any] | None = None) -> 
                   "line_mm": _line(part)}
                  for name, shape, level in (("LANDING-TOP", ring, top), ("LANDING-TURN", turn, turn_level))
                  for part in _open_edges(shape, level, stair, walls)]
+        for part, edge in enumerate(edges, 1):
+            if guard := guards.get(f"{shaft['id']}:{edge['at']}:{part}"):
+                edge["guard"] = guard
         windows, passages = [], []
         by_wall = {w["id"]: w for w in walls}
         for opening in geometry["openings"]:
@@ -141,12 +146,14 @@ def stair_details(geometry: Row, clearance: Mapping[str, Any] | None = None) -> 
                     windows.append({"opening_id": str(opening["id"]), "sill_mm": sill, "head_mm": head,
                                     "above_landing_mm": _level(sill - turn_level), "width_mm": _level(line.length),
                                     "slab_crosses": sill < turn_level and head > turn_level - LANDING_SLAB,
-                                    "line_mm": _line(line)})
+                                    "line_mm": _line(line),
+                                    **({"guard": guards[str(opening["id"])]} if str(opening["id"]) in guards else {})})
         # The calculated thickness of this Run, or the one of the 3D model when the Run has none.
-        design = (shaft.get("properties") or {}).get("stair_structure") or {}
+        design = structures.get(str(shaft["id"]), {})
         waist, slab = float(design.get("waist_mm") or WAIST), float(design.get("landing_mm") or LANDING_SLAB)
         profile = stair["profile"]
         going, rise = float(stair["net_going_mm"]), float(stair["rise_mm"])
+        rail_guard = guards.get(str(shaft["id"]))
         rails = [f[k] for f in stair["flights"] for k in ("outer_rail_centreline_mm", "inner_rail_centreline_mm") if f.get(k)]
         width = sum(math.dist(*f["risers"][0]["vertices_mm"][:2]) for f in stair["flights"]) / 2
         slope = math.hypot(going, rise)
@@ -159,7 +166,8 @@ def stair_details(geometry: Row, clearance: Mapping[str, Any] | None = None) -> 
             "headroom": {"measured_mm": known.get("measured_mm"), "minimum_mm": known.get("minimum_mm"),
                          "status": known.get("status", "NEEDS_DATA"), "lowest": known.get("lowest")},
             "rail": {"height_mm": float(profile["rail_centreline_height_mm"]), "count": len(rails),
-                     "gap_mm": _level(going - 1000 * BALUSTER_M),
+                     "gap_mm": rail_guard["infill"]["clear_gap_mm"] if rail_guard else _level(going - 1000 * BALUSTER_M),
+                     **({"guard": rail_guard} if rail_guard else {}),
                      "length_m": round(sum(math.dist(a, b) for rail in rails for a, b in pairwise(rail)) / 1000, 2)},
             "clear_width_mm": float(profile["clear_width_mm"]), "under_landing_mm": turn_level - slab - bottom,
             "design": design, "waist_mm": waist, "landing_mm": slab,
@@ -175,9 +183,13 @@ def stair_details(geometry: Row, clearance: Mapping[str, Any] | None = None) -> 
 
 
 def _open(row: Row) -> list[Row]:
-    found: list[Row] = [{"code": "edge_guard", "value": e["length_mm"] / 1000, "unit": "m"} for e in row["edges"]]
+    found: list[Row] = [{"code": "edge_guard", "value": e["length_mm"] / 1000, "unit": "m"} for e in row["edges"]
+                        if "guard" not in e]
     found += [{"code": "window_guard", "value": w["above_landing_mm"], "unit": "mm"} for w in row["windows"]
-              if w["above_landing_mm"] < GUARD_DRAFT]
+              if w["above_landing_mm"] < GUARD_DRAFT and "guard" not in w]
+    designed = sum("guard" in part for part in (*row["edges"], *row["windows"], row["rail"]))
+    if designed:
+        found.append({"code": "guard_review", "value": designed, "unit": "place"})
     if row["rail"]["gap_mm"] > GAP_DRAFT:
         found.append({"code": "rail_gap", "value": row["rail"]["gap_mm"], "unit": "mm"})
     found += [{"code": "narrow_access", "value": p["clear_mm"], "unit": "mm"} for p in row["passages"]
@@ -186,5 +198,5 @@ def _open(row: Row) -> list[Row]:
         found.append({"code": "headroom", "value": None, "unit": "mm"})
     if not row["design"].get("passed"):
         found.append({"code": "structure", "value": row["quantity"]["concrete_m3"], "unit": "m3"})
-    found.append({"code": "not_in_bill", "value": row["rail"]["length_m"], "unit": "m"})
+    found.append({"code": "guard_price" if designed else "not_in_bill", "value": row["rail"]["length_m"], "unit": "m"})
     return found

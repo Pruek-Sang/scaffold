@@ -613,7 +613,12 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             shaft, = geometry["ancillary_geometry"]["stair_shafts"]
             model = shaft["properties"]["stair_geometry"]
             assert stair["id"] == shaft["id"] and len(stair["railings"]) == 4
-            assert text.count("IFCRAILING(") == len(stair["railings"])
+            guards = geometry["ancillary_geometry"]["guards_v2"]
+            edge_guards = [g for g in guards if g["kind"] != "stair_rail"]
+            assert {g["id"] for g in scene["guards"]} == {g["id"] for g in edge_guards} and len(edge_guards) == 4
+            assert text.count("IFCRAILING(") == len(stair["railings"]) + len(edge_guards)
+            assert all(g["passed"] and g["infill"].get("clear_gap_mm", 0) <= 100 for g in guards), guards
+            assert all(text.count(f"'{g['id']}',.GUARDRAIL.") == 1 for g in edge_guards)
             assert len(stair["flights"]) == 2 and len(stair["landings"]) == 1
             for flight in model["flights"]:
                 pair = []
@@ -1078,6 +1083,17 @@ async def check_run_outputs(client, headers, config, session, project, run, case
 
     review = (await get(f"/design-runs/{run_id}/boq", params={"include_review": True})).json()["review"]
 
+    def civil_v2_refs():
+        """Every concrete part and bar size that this Run designed, plus the grade beam forms."""
+        takeoff = calculations["civil"]["civil_v2"]["rebar_takeoff"]
+        issued = set(takeoff["summary"]["concrete_by_category_m3"])
+        parts = {"footing", "pedestal", "column", "grade_beam", "suspended_slab", "slab_on_ground"} | (
+            {"floor_beam", "stair"} if case.startswith("hip") else set())
+        assert issued == parts, issued
+        bars = {f"{row['grade']}.{row['size_mm']}" for row in takeoff["rebar_rows"]}
+        return {"boq.civil_v2.formwork.grade_beam", *(f"boq.civil_v2.concrete.{part}" for part in parts),
+                *(f"boq.civil_v2.rebar.{bar}" for bar in bars)}
+
     def price_decisions():
         from app.services.price_review import price_problems
 
@@ -1095,7 +1111,7 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                     assert row["price_class"] == "CENTRAL_REFERENCE" and row["amount"] is None
                     assert row["regional_reference"]["code"] == expected_code
                     assert row["regional_reference"]["unit"] == row["unit"]
-            assert len([key for key in civil_refs if ".concrete." in key]) == (6 if case.startswith("hip") else 5)
+            assert set(civil_refs) == civil_v2_refs()
             assert "boq.civil_v2.formwork.grade_beam" in civil_refs
         if case.startswith("muji"):
             cover, = [r for r in review["scope"] if r["ref"] == "roof_net"]
@@ -1191,7 +1207,7 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                                          *(ref["totals"][k] for k in regions)))
                 actual = [(row[1], row[2], *row[4:12]) for row in book["ราคากลาง 6 ภาค"].values
                           if str(row[1]).startswith("STR-")]
-                assert len(expected) == (11 if case.startswith("hip") else 10) and sorted(actual) == sorted(expected)
+                assert len(expected) == len(civil_v2_refs()) and sorted(actual) == sorted(expected)
             for row in book[PR4].values:
                 if type(row[0]) is not int:
                     continue
@@ -1280,7 +1296,7 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             assert sum(r["category"] == "pedestal" for r in calculations["civil"]["civil_v2"]["rebar_takeoff"][
                 "concrete_rows"]) == len(calculations["civil"]["civil_v2"]["framing"]["column_reactions"])
             assert unbilled.keys() == {"unbilled.drive"} | (
-                {"unbilled.gable_wall"} if case.startswith("muji") else set())
+                {"unbilled.gable_wall"} if case.startswith("muji") else {"unbilled.guard_bars", "unbilled.guard_glass"})
             assert all(r["quantity"] > 0 and r["status"] == "EXCLUDED" for r in unbilled.values())
             parts = calculations["sanitary"]["route_measurements"]["accessories"]
             assert parts and not budget["unmatched"]
@@ -1423,7 +1439,7 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         structural = load_workbook(io.BytesIO(files["BOQ-CONC"]), data_only=True)
         structural_rows = [row for item, row in zip(review["pending"], links, strict=True)
                            if item["discipline"] in ("civil", "structural")]
-        assert len(structural_rows) == (11 if case.startswith("hip") else 10)
+        assert len(structural_rows) == len(civil_v2_refs())
         assert list(structural["เทียบแถว 2570"].values)[4:] == structural_rows
         structural_codes = {key for row in structural_rows for key in row[3].splitlines()}
         assert {row[0]: row for row in list(structural["อัตรารัฐ 2570"].values)[4:]} == {
@@ -2407,7 +2423,8 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                 assert f"{floor['undesigned_m2']:.2f}" in plan
         issued = v2["rebar_takeoff"]["summary"]["concrete_by_category_m3"]
         drawn = sum(floor[f"{kind}_concrete_m3"] for floor in floors for kind in ("beam", "slab"))
-        assert abs(drawn - sum(value for key, value in issued.items() if key not in {"footing", "column"})) < 0.002
+        assert abs(drawn - sum(value for key, value in issued.items() 
+                               if key in {"grade_beam", "floor_beam", "suspended_slab", "slab_on_ground"})) < 0.002
         bays = [bay for floor in floors for bay in floor["bays"]]
         assert not [bay for bay in bays if bay["status"] == "short"], bays
         with _pdf(files["STR-CALC"]) as doc:
@@ -2676,7 +2693,7 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             assert 0 < deck["open_to_sky_m2"] and deck["flow_lpm"] == pytest.approx(
                 deck["open_to_sky_m2"] * deck["rain_mm_h"] / 60, abs=.06)
             assert len(deck["draft"]["outlets_mm"]) == 2 and "TERRACE PLAN" in texts["terrace"]
-            assert {"no_outlet", "guard_not_designed", "not_in_bill"} <= {r["code"] for r in deck["open"]}
+            assert {"no_outlet", "guard_review", "not_in_bill"} <= {r["code"] for r in deck["open"]}
         return f"{len(pages)} detail pages, machine fits {[m['fits'] for m in utility['machine'].values()]}"
 
     if case.startswith(("hip", "muji")):
@@ -2698,9 +2715,10 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         for step in page["steps"]:
             assert step["headroom_mm"] == heads[step["surface_id"]] and f"{step['level_mm'] / 1000:+.3f}" in text, step
         assert page["steps"][-1]["level_mm"] == stair["top_level_mm"]
-        # The Run has no guard at this edge or in front of this window. Change this when the model gets one.
         assert [e["at"] for e in page["edges"]] == ["LANDING-TOP"]
-        assert {"edge_guard", "window_guard", "rail_gap"} <= {r["code"] for r in page["open"]}
+        codes = {r["code"] for r in page["open"]}
+        assert {"guard_review", "guard_price"} <= codes and not codes & {"edge_guard", "window_guard", "rail_gap"}
+        assert page["edges"][0]["guard"]["passed"] and page["rail"]["gap_mm"] <= 100
         return f"{len(page['steps'])} steps, open edge {page['edges'][0]['length_mm']:.0f} mm"
 
     if case.startswith(("hip", "muji")):
@@ -2878,7 +2896,8 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         assert found["WET_ROOM_OUTLET"]["rows"]
         assert bool(found["GABLE_WALL_TYPE"]["rows"]) == case.startswith("muji")
         if case.startswith("hip-"):
-            assert found["OPEN_EDGE"]["rows"]
+            # Both terrace sides, the upper landing and the low window have a designed guard in this Run.
+            assert found["OPEN_EDGE"]["measured"] and not found["OPEN_EDGE"]["rows"]
         if case.startswith("muji-"):
             assert found["DOOR_LEAF_PASSAGE"]["rows"] and found["DRIVE_SLOPE"]["rows"]
         return "; ".join(f"{row['code']} {row['place']} {row['value']} {row['unit']}" for row in rows)[:3000]

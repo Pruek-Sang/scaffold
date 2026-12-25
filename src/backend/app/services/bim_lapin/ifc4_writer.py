@@ -1280,6 +1280,17 @@ def render_ifc4_step(scene: dict[str, Any], *, source_time: datetime | None = No
             )
         storey_elements[sid].append(stair_ent)
 
+    # ── Guards at open floor edges, low windows and terraces ─────────────
+    for guard in scene.get("guards") or []:
+        sid = guard["floor_id"] if guard["floor_id"] in storey_pl_by_id else ground_sid
+        solids = [b.extruded_profile_solid(part, storey_elev_by_id[sid], part["style"]) for part in guard["parts"]]
+        gd_pl = b.placement((0.0, 0.0, 0.0), rel_to=storey_pl_by_id[sid])
+        gd_shape = b.multi_solid_shape(geom_ctx, solids)
+        storey_elements[sid].append(b.add(
+            f"IFCRAILING('{b.guid(guard['id'])}',#{owner},{_step_str(guard['code'])},"
+            f"{_step_str(guard['post']['section'] + ' ENGINEER_VERIFY')},$,#{gd_pl},#{gd_shape},{_step_str(guard['id'])},.GUARDRAIL.)"
+        ))
+
     # ── Ceiling Coverings (IfcCovering .CEILING.) ────────────────────────
     for cl in scene.get("ceilings") or []:
         sid = cl["floor_id"] if cl["floor_id"] in storey_pl_by_id else top_sid

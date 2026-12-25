@@ -657,6 +657,8 @@ def _build_stairs_and_voids(
     stair_shafts: list[dict[str, Any]],
     storeys: list[dict[str, Any]],
     storey_by_id: dict[str, dict[str, Any]],
+    rail_bars: dict[str, int] | None = None,
+    structures: dict[str, dict[str, Any]] | None = None,
 ) -> tuple[list[dict[str, Any]], list[tuple[int, Polygon]]]:
     """Compile full 3D stair flights, landings, railings, and upper-floor slab void polygons."""
     stairs: list[dict[str, Any]] = []
@@ -732,7 +734,7 @@ def _build_stairs_and_voids(
                             if flight_w > 0.20 and (s_max - s_min) > 0.20:
                                 # Build sawtooth top profile in local (s from s_min, z from start_z)
                                 tread_t = 0.025
-                                waist_t = float((s_props.get("stair_structure") or {}).get("waist_mm") or 140) / 1000
+                                waist_t = float((structures or {}).get(stair_id, {}).get("waist_mm") or 140) / 1000
                                 saw_pts: list[list[float]] = []
                                 ordered_steps = sorted(
                                     steps_out,
@@ -827,6 +829,7 @@ def _build_stairs_and_voids(
                             "height_m": float((sg.get("profile") or {}).get(
                                 "rail_centreline_height_mm", 900.)) / 1000.,
                             "seated": bool((sg.get("profile") or {}).get("guard_post_setback_mm")),
+                            **({"bars_between": rail_bars[stair_id]} if stair_id in (rail_bars or {}) else {}),
                         }
                     )
 
@@ -1319,11 +1322,21 @@ def compile_bim_3d_scene(
     )
 
     # ── 5. 3D Staircases & Upper-Storey Stairwell Void Polygons ───────────
+    guard_rows = list(anc.get("guards_v2") or [])
+    stair_structures = {str(row["shaft_id"]): row for row in anc.get("stair_structures_v2") or []}
     stairs, upper_stair_voids = _build_stairs_and_voids(
         stair_shafts=list(anc.get("stair_shafts") or []),
         storeys=storeys,
         storey_by_id=storey_by_id,
+        structures=stair_structures,
+        rail_bars={str(g["source_id"]): int(g["infill"]["between"]) for g in guard_rows if g["kind"] == "stair_rail"},
     )
+    edge_guards: list[dict[str, Any]] = []
+    if guard_rows:
+        from app.services.calculators.civil_v2.guard_design import guard_parts
+
+        edge_guards = [{**{k: g[k] for k in ("id", "code", "kind", "source_id", "floor_id", "floor_number", "post", "status")},
+                        "parts": guard_parts(g)} for g in guard_rows if g["kind"] != "stair_rail"]
 
     # ── 6. Floor Slabs (from floor_plate_source + auto stair void subtraction) ──
     slabs: list[dict[str, Any]] = []
@@ -1629,8 +1642,7 @@ def compile_bim_3d_scene(
             )
 
     for shaft in anc.get("stair_shafts") or []:
-        structure = (shaft.get("properties") or {}).get("stair_structure") or {}
-        for post in structure.get("posts") or ():
+        for post in stair_structures.get(str(shaft.get("id")), {}).get("posts") or ():
             pedestals.append({
                 "id": f"post-{shaft['id']}-{post['code']}", "label": post["code"], "floor_id": ground_storey["id"],
                 "floor_number": min_fl_num, "footing_code": post["host_beam_code"], "x_m": post["x_m"], "y_m": post["y_m"],
@@ -2760,6 +2772,7 @@ def compile_bim_3d_scene(
         "entry_porch": entry_porch,
         "gable_walls": gable_walls,
         "stairs": stairs,
+        **({"guards": edge_guards} if edge_guards else {}),
         "ceilings": ceilings,
         **({"insulation": insulation} if insulation else {}),
         "spaces": spaces,

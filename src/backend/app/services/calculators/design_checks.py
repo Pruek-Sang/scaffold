@@ -161,6 +161,8 @@ def _open_edges(geometry: Row, floors: list[Row]) -> tuple[int, list[Row]]:
     for stair in stair_details(geometry):
         count += 1
         for edge in stair["edges"]:
+            if (edge.get("guard") or {}).get("passed"):
+                continue
             level = edge["level_mm"]
             floor = max((f for f in floors if 1000 * float(f["level_z_m"]) <= level + 1), key=lambda f: f["level_z_m"])
             rows.append(_row("OPEN_EDGE", floor, f"{stair['label']} · {'ชานบน' if edge['at'] == 'LANDING-TOP' else 'ชานพัก'}",
@@ -172,6 +174,8 @@ def _open_edges(geometry: Row, floors: list[Row]) -> tuple[int, list[Row]]:
             continue
         count += 1
         for side in deck["edges"]:
+            if (side.get("guard") or {}).get("passed"):
+                continue
             rows.append(_row("OPEN_EDGE", by_number[deck["floor_number"]], deck["name"], LineString(side["line_mm"]).centroid,
                              side["opening_mm"], "มม.", ids=[side["opening_id"]],
                              note=f"มีขอบทึบสูง {side['curb_mm']:.0f} มม. ยังไม่มีชนิดราวและจุดยึด"))

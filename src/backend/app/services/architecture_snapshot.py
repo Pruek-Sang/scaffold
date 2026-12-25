@@ -659,7 +659,7 @@ def load_architecture_geometry_snapshot(
         civil_v2_keys = {"structural_grids_v2", "columns_v2", "beams_v2", "foundations_v2"}
         if (
             input_snapshot.get("civil_method_version") != CIVIL_METHOD_VERSION_V2
-            or extension_keys != civil_v2_keys
+            or extension_keys - {"guards_v2", "stair_structures_v2"} != civil_v2_keys
             or any(not isinstance(ancillary_rows[key], list) for key in extension_keys)
         ):
             raise ValueError("Architecture snapshot Civil V2 ancillary collections are malformed")
