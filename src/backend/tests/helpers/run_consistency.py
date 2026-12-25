@@ -2631,6 +2631,8 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             assert counts.keys() <= {"no_tie_beam"}, (case, counts)
             for row in [*structure["tie_beams"], *structure["posts"]]:
                 assert row["code"] in ring_page, (case, row["code"])
+            with _pdf(files["A-24"]) as lintels:
+                assert "A7" in "".join(page.get_text() for page in lintels), case  # The note names the ring beam table.
             design = {str(cell) for row in load_workbook(io.BytesIO(files["BOQ-CONC"]), data_only=True)[
                 DESIGN_SHEET].iter_rows(values_only=True) for cell in row[:1]}
             assert {row["code"] for key in ("ring_beams", "tie_beams", "posts", "seats") for row in structure[key]} <= design

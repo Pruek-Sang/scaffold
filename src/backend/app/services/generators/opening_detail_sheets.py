@@ -342,7 +342,8 @@ def bay_scale(rows: list[Row]) -> int:
 
 
 def draw_lintel_sheets(c: pdf_canvas.Canvas, size: tuple[float, float], audit_tag: str, rows: list[Row], *,
-                       project_name: str | None, project_code: str | None, first_page: int) -> list[Row]:
+                       project_name: str | None, project_code: str | None, first_page: int,
+                       roof_designed: bool = False) -> list[Row]:
     """One lintel and post schedule for each floor of A-24, with the bays that need a decision drawn above it."""
     pages: list[Row] = []
     for floor in sorted({r["floor"] for r in rows}):
@@ -398,7 +399,8 @@ def draw_lintel_sheets(c: pdf_canvas.Canvas, size: tuple[float, float], audit_ta
             "ปริมาณนี้แจ้งในงบเป็นรายการที่ยังไม่มีราคา และยังไม่หักปริมาตรผนัง",
             f"ที่ฝากทับหลังข้างละ {BEARING} มม. ถ้าเหลือน้อยกว่าใช้เท่าที่มีและต้องยึดเพิ่ม",
             "ที่ฝากสั้น ให้ต่อเหล็กเข้าผนังขวาง หรือหล่อทับหลังยาวรวมกับบานข้างเคียง",
-            "คาน RB เป็นคานร่างในภาพ 3 มิติ ยังไม่ได้ออกแบบ",
+            ("ขนาดและเหล็กคาน RB อยู่ในตาราง A7" if roof_designed
+             else "คาน RB เป็นคานร่างในภาพ 3 มิติ ยังไม่ได้ออกแบบ"),
             "เหลือซ้ายและขวาอ่านตามแปลน ผนังแนวตั้งอ่านล่างและบน",
             "ช่องที่อยู่ชิดกันนับเสาเอ็นแยกทุกช่อง"])
         pages.append({"page": page, "floor": floor, "totals": totals, "openings": [

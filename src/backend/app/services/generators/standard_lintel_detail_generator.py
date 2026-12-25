@@ -143,7 +143,7 @@ class StandardLintelDetailGenerator(BaseGenerator):
 
         lintel_pages = draw_lintel_sheets(
             c, page_size, audit_tag, openings, project_name=input_data.project_name, project_code=input_data.project_code,
-            first_page=2)
+            first_page=2, roof_designed=bool((geometry.get("ancillary_geometry") or {}).get("roof_structure_v2")))
         c.save()
         content = finalize_archival_pdf(buf.getvalue())
         return GeneratorResult(
