@@ -91,6 +91,7 @@ def main(family, hand, out):
     watch = Watch(os.getenv("PY_SPY"))
     watch.start()
     result = {"case": f"{family}-{hand}", "versions": []}
+    Path(out).mkdir(parents=True, exist_ok=True)
     try:
         with LocalProject(family, hand) as house:
             codes = ("FLR-PLAN-DXF", "FLR-PLAN-PDF", "A-12", "A-00")
@@ -101,6 +102,10 @@ def main(family, hand, out):
                     "case": row["case"], "documents": len(issued), "seconds": round(time.monotonic() - started),
                     "promotion": promotion.get("status"), "gate_status": promotion.get("gate_status"),
                     "open": {g["code"]: g["problems"] for g in promotion.get("gates", []) if g["status"] != "PASS"}})
+                # The reviewed drawings of each version explain a held swap.
+                drawings = issued["FLR-PLAN-DXF"]
+                (Path(out) / f"{row['case']}-FLR-PLAN-DXF.zip").write_bytes(
+                    house.download("FLR-PLAN-DXF", drawings, drawings["file_format"]))
     except ParityError as exc:
         result["stopped"] = str(exc)
     except Exception as exc:  # Only the type is safe on a public log.
@@ -108,7 +113,6 @@ def main(family, hand, out):
     watch.done.set()
     watch.join(20)
     result["memory"] = watch.report()
-    Path(out).mkdir(parents=True, exist_ok=True)
     (Path(out) / "samples.json").write_text(json.dumps(watch.samples), encoding="utf8")
     (Path(out) / "result.json").write_text(json.dumps(result, indent=1), encoding="utf8")
     print(json.dumps(result, indent=1))

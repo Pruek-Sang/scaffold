@@ -63,6 +63,33 @@ def test_a_new_gap_is_never_inherited(changed):
     assert inherited_gaps(package({**SOURCE, **changed}), package(SOURCE)) == []
 
 
+def diagram(label, *, owner="MAIN-BREAKER"):
+    """A single line diagram whose open entity is a symbol. The words are on a separate label."""
+    def entity(kind, handle, device, words=""):
+        text = f"  1\n{words}\n" if words else "  2\nBREAKER\n"
+        return (f"  0\n{kind}\n  5\n{handle}\n{text}1001\nSCAFFOLD\n1000\nE_SLD\n"
+                f"1000\nsheet_layout=E-SLD\n1000\nsource_id={device}\n")
+
+    card = {"layout_name": "E-SLD", "dxf_file": "floor.dxf", "semantic_presence_verdict": "FAIL",
+            "criteria": [{"name": "no_unresolved_source_markers", "pass": False, "evidence": {
+                "source_status": "needs_data", "missing_data_markers": [],
+                "unresolved_entities": [{"handle": "A1", "marker": "E_SLD", "source_status": "needs_data"}]}}]}
+    data = io.BytesIO()
+    with ZipFile(data, "w") as archive:
+        archive.writestr("proofs/drawing_sheet_scorecards.json", json.dumps({"scorecards": [card]}))
+        archive.writestr("floor.dxf", entity("INSERT", "A1", "MAIN-BREAKER") + entity("MTEXT", "A2", owner, label)
+                         + entity("MTEXT", "A3", "PANEL-BUS", "PANEL LP-1") + "  0\nEOF\n")
+    return data.getvalue()
+
+
+def test_an_open_symbol_is_named_by_its_own_label():
+    kind = "MAIN BREAKER 50 A (TYPE NEEDS ENGINEER INPUT)"
+    assert inherited_gaps(diagram(kind), diagram(kind)) == [f"{kind} (E-SLD)"]
+    assert inherited_gaps(diagram("MAIN BREAKER 63 A (TYPE NEEDS ENGINEER INPUT)"), diagram(kind)) == []
+    # A symbol without a label of its own does not say what is missing.
+    assert inherited_gaps(diagram(kind, owner="METER"), diagram(kind, owner="METER")) == []
+
+
 def test_a_sheet_that_fails_for_another_reason_is_never_inherited():
     broken = package(SOURCE, criterion="manifest_entity_count_matches")
     assert inherited_gaps(broken, broken) == []

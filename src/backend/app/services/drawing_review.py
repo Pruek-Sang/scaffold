@@ -48,15 +48,15 @@ def open_sheets(package: bytes, *, expected: set[str] | dict[str, str] | None = 
 
 
 def _notes(dxf: str) -> list[tuple[str, set[str], str]]:
-    """Read the handle, XDATA strings and printed words of every text entity, without building the drawing."""
+    """Read the handle, XDATA strings and printed words of every tagged entity, without building the drawing."""
     lines = dxf.split("\n")
     notes, kind, handle, words = [], "", "", ""
     strings: set[str] = set()
     for code, value in [*zip(lines[::2], lines[1::2]), ("0", "")]:
         code, value = code.strip(), value.strip()
         if code == "0":
-            if kind in {"TEXT", "MTEXT"} and strings and words:
-                notes.append((handle, strings, words))
+            if strings:
+                notes.append((handle, strings, words if kind in {"TEXT", "MTEXT"} else ""))
             kind, handle, words, strings = value, "", "", set()
         elif code == "5":
             handle = value
@@ -65,6 +65,14 @@ def _notes(dxf: str) -> list[tuple[str, set[str], str]]:
         elif code == "1000":
             strings.add(value)
     return notes
+
+
+def _label(strings: set[str], notes: list[tuple[str, set[str], str]]) -> str:
+    """A symbol prints nothing itself. Its label carries the same source identity on the same sheet."""
+    identity = {value for value in strings if value.startswith(("sheet_layout=", "source_id="))}
+    if len(identity) != 2:
+        return ""
+    return " / ".join(sorted({words for _, found, words in notes if words and identity <= found}))
 
 
 def missing_source_data(package: bytes) -> dict[str, set[str]] | None:
@@ -86,10 +94,13 @@ def missing_source_data(package: bytes) -> dict[str, set[str]] | None:
             handles = {str(row["handle"]) for row in entities}
             # Several sheets can share a marker, so an entity handle decides before the marker does.
             markers = set(evidence.get("missing_data_markers") or []) - {row["marker"] for row in entities}
-            by_handle = {handle: words for handle, _, words in files[name] if handle in handles}
-            by_marker = {marker: {words for _, found, words in files[name] if marker in found} for marker in markers}
+            by_handle = {handle: words or _label(found, files[name])
+                         for handle, found, words in files[name] if handle in handles}
+            by_marker = {marker: {words for _, found, words in files[name] if words and marker in found}
+                         for marker in markers}
             # A gap without words does not say what is missing, so it proves nothing.
-            if not (handles or markers) or by_handle.keys() != handles or not all(by_marker.values()):
+            if not (handles or markers) or by_handle.keys() != handles \
+                    or not all(by_handle.values()) or not all(by_marker.values()):
                 return None
             waiting[str(card["layout_name"])] = set(by_handle.values()).union(*by_marker.values())
     return waiting
