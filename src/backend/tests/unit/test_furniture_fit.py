@@ -110,6 +110,12 @@ def test_plot_data_names_its_origin_and_never_invents_a_survey():
     assumed = {name: (value, origin) for name, value, origin in site_source_rows(
         {"orientation": "south"}, site, [0, 0, 16000, 22000])}
     assert assumed["ทิศหน้าบ้าน"] == ("ใต้", "ค่าสมมติ") and assumed["มุมทิศเหนือ"][0] == "–"
+    # A Run may keep the side as a record, or under another name that page 1 already reads.
+    for spec, origin in (({"orientation": {"value": "south", "source": "system_default"}}, "ค่าสมมติ"),
+                         ({"site": {"orientation": "South-facing"}}, "ค่าสมมติ"),
+                         ({"brief": {"orientation": {"value": "south", "source": "user"}}}, "ผู้ใช้กรอก")):
+        rows = {name: (value, told) for name, value, told in site_source_rows(spec, site, [0, 0, 16000, 22000])}
+        assert rows["ทิศหน้าบ้าน"] == ("ใต้", origin)
     empty = {name: value for name, value, _ in site_source_rows({}, SimpleNamespace(road_frontages=[]), [0, 0, 1, 1])}
     assert [name for name, value in empty.items() if value == "–"] == [
         "ทิศหน้าบ้าน", "มุมทิศเหนือ", "ถนนหน้าแปลง", "หมุดเขตและพิกัด", "ระดับดินจริง", "แผนที่และภาพถ่าย"]
