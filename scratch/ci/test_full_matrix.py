@@ -15,6 +15,7 @@ def test_parallel_contract():
     independent = {
         "fast-regression", "full-regression", "backend-lint-and-fast-tests",
         "frontend-verify-and-build", "gateway-docker-and-ephemeral-audit", "room-swap-journey",
+        "web-limits",
     }
     for name in independent:
         assert jobs[name]["needs"] == "verify-source"

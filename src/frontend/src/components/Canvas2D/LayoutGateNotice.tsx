@@ -26,11 +26,25 @@ export default function LayoutGateNotice({
       </p>
     );
   const open = gateNames(data, "OPEN");
+  const waiting = data.gates
+    .filter((gate) => gate.status === "OPEN")
+    .flatMap((gate) => gate.problems);
   const unchecked = gateNames(data, "NOT_REGISTERED");
   return (
     <div role="note" data-testid="layout-gate-notice">
       <strong>ตรวจยังไม่ครบ (GATE_INCOMPLETE)</strong>
+      <p>PRELIMINARY / NOT FOR CONSTRUCTION</p>
       {open.length > 0 && <p>ตรวจแล้ว ยังรอข้อมูล: {open.join(", ")}</p>}
+      {waiting.length > 0 && (
+        <details>
+          <summary>รายการที่ยังขาด ({waiting.length})</summary>
+          <ul>
+            {waiting.map((item) => (
+              <li key={item}>{item}</li>
+            ))}
+          </ul>
+        </details>
+      )}
       {unchecked.length > 0 && (
         <p>ยังไม่มีผลตรวจอัตโนมัติ: {unchecked.join(", ")}</p>
       )}
