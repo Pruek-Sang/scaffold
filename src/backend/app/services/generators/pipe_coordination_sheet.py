@@ -9,7 +9,10 @@ from app.services.generators.floor_plan_pdf_generator import compile_plan_scene
 from app.services.generators.pipe_line_sheet import route_marks
 from app.services.generators.sanitary_route_model import SanitaryRouteModel
 from app.services.generators.site_setting_out_sheet import read_site_setting_out
+from app.services.calculators.pipe_design import DEFLECTION_PERCENT, SHALLOW_M, SOURCES
+from app.services.calculators.slab_openings import BASIS
 from app.services.pipe_coordination import alternatives, opening_rows, pipe_rows
+from app.services.pipe_engineering import pipe_design_rows, slab_opening_rows, wall_sleeve_rows, with_ground
 from app.services.sanitary_site_works import drafted_site_works
 
 Row = dict[str, Any]
@@ -90,6 +93,51 @@ def write_review(book: Any, legs: list[Row], slots: list[Row]) -> None:
         sheet.auto_filter.ref = f"A3:{sheet.cell(3, sheet.max_column).column_letter}{sheet.max_row}"
 
 
+def write_design(book: Any, pipes: list[Row], openings: list[Row], sleeves: list[Row]) -> None:
+    """Calculated proposals. Quantities are printed here without a price."""
+    slabs = [r["slab"] for r in pipes if r["slab"]]
+    page = _page(book, "P02 คำนวณ",
+                 f"{SOURCES['pipe']} · {SOURCES['ring']} · {SOURCES['wheel']} · {SOURCES['flow']} · {SOURCES['assumed']} · "
+                 f"ใต้ล้อต้องลึกอย่างน้อย {SHALLOW_M:g} ม. หรือมีแผ่นคร่อม · แผ่นคร่อม {len(slabs)} จุด "
+                 f"{sum(s['concrete_m3'] for s in slabs):.3f} ม.3 ไม่รวมราคา · ENGINEER_VERIFY",
+                 ("รายการ", "ช่วง", "DN", "ชั้นที่เสนอ", "OD มม.", "หนา มม.", "ยาว ม.", "ใต้ท่อนอก ม.", "ท้องท่อใน ม.",
+                  "ดินคลุมคิด ม.", "น้ำหนักบน", "ดิน + จร kPa", f"ยุบ % (≤{DEFLECTION_PERCENT:g})", "เทียบชั้น %",
+                  "ไหล / ความจุครึ่งท่อ ล./วิ", "ความเร็ว ม./วิ", "ป้องกัน", "สถานะ", "หมายเหตุ"))
+    for r in pipes:
+        check, flow, slab = r["check"], r.get("flow"), r["slab"]
+        _line(page, r["mark"], r["leg"], r["dn"], f"PVC {r['class']}" + (" ASSUMED" if r["proposed"] else ""), r["od_mm"],
+              r["wall_mm"], r["length_m"], r["outside_m"], r["invert_m"], r["cover_m"],
+              ("ล้อรถ" if r["wheel"] else "คนเดิน") if check and r["cover_m"] is not None else "–",
+              f"{check['soil_kpa']:g} + {check['live_kpa']:g}" if check and r["cover_m"] is not None else "–",
+              check["deflection_percent"] if check and r["cover_m"] is not None else None,
+              " · ".join(f"{k}: {v:g}" for k, v in r["others"].items()) if r["cover_m"] is not None else "–",
+              f"{flow['flow_l_s']:g} / {flow['capacity_l_s']:g}" if flow else "–", flow["velocity_m_s"] if flow else None,
+              f"คสล. {slab['width_m']:g}x{slab['depth_m']:g}x{slab['length_m']:g} ม. {slab['bars']}" if slab else "–",
+              r["status"], r["note"])
+    steel = sum(r.get("trim_kg") or 0 for r in openings)
+    page = _page(book, "S09 ออกแบบพื้น",
+                 f"{BASIS} · เหล็กเสริมรอบช่องรวม {steel:.3f} กก. ไม่รวมราคา · เสนอเพื่อให้วิศวกรตรวจ ห้ามเจาะคานและเสา",
+                 ("รายการ S09", "แนว", "ชั้น", "ห้อง", "แนวเสา มม.", "X ม.", "Y ม.", "Z ม.", "ช่อง / ปลอก", "ห่างข้าง มม.",
+                  "กลุ่ม", "ห่างคานหรือเสา มม.", "ใกล้", "เหล็กพื้น", "เหล็กเสริมรอบช่อง", "เฉือน", "อุดช่อง", "สถานะ", "หมายเหตุ"))
+    for r in openings:
+        group = f"{r['group']} {r['group_mm'][0]}x{r['group_mm'][1]}" if r.get("group") else "–"
+        _line(page, r["code"], r["mark"], r["floor"], r["room"] or "–", r["grid"], r["x_m"], r["y_m"], r["z_m"],
+              r.get("opening") or "–", r.get("gap_mm"), group, r.get("edge_mm"), r.get("near"), r.get("bars") or "–",
+              r.get("trim_text") or "–", r.get("shear_ratio"), r["seal"], r["status"],
+              " / ".join(n for n in ("ห้ามเจาะก่อนวิศวกรอนุมัติ", r["note"]) if n))
+    page = _page(book, "S09 ปลอกผนัง",
+                 "ผนังก่อไม่รับโครงสร้าง ปลอกเผื่อรอบท่ออย่างน้อย 9 มม. · ท่อที่วิ่งในผนังฝังได้ไม่เกิน 1/3 ของความหนา ASSUMED · "
+                 "ผนังที่วิศวกรกำหนดให้กันไฟต้องใช้วัสดุอุดกันไฟ · ไม่รวมราคา",
+                 ("รายการ S09", "แนว", "ชั้น", "แนวเสา มม.", "X ม.", "Y ม.", "Z ม.", "OD มม.", "ผนัง มม.", "ลักษณะ",
+                  "ช่อง / ปลอก", "อุดช่อง", "สถานะ", "หมายเหตุ"))
+    for r in sleeves:
+        _line(page, r["code"], r["mark"], r["floor"], r["grid"], *r["xyz"], r["od_mm"], r["wall_mm"],
+              "ตัดผนัง" if r["kind"] == "wall" else "วิ่งในผนัง", r["opening"] or "–", r["seal"] or "–", r["status"],
+              " / ".join(n for n in ("ห้ามเจาะก่อนวิศวกรอนุมัติ", r["note"]) if n))
+    for sheet in book.worksheets[-3:]:
+        sheet.auto_filter.ref = f"A3:{sheet.cell(3, sheet.max_column).column_letter}{sheet.max_row}"
+
+
 def coordination_sheets(book: Any, source: GeneratorInput, register: Row, model: SanitaryRouteModel,
                         axes: Row, hits: list[Row]) -> None:
     spec = source.spec_json
@@ -107,4 +155,13 @@ def coordination_sheets(book: Any, source: GeneratorInput, register: Row, model:
     pipes += [{**p, "mark": p["id"], "site": True, "points": [tuple(pt) for pt in p["points"]]}
               for p in works.get("pipes", [])]
     electrical = (source.calc_results or {}).get("electrical") or {}
-    write_review(book, pipe_rows(pipes, spec, register, site), opening_rows(pipes, spec, electrical, scene, hits))
+    legs, slots = pipe_rows(pipes, spec, register, site), opening_rows(pipes, spec, electrical, scene, hits)
+    write_review(book, legs, slots)
+    civil = ((source.calc_results or {}).get("civil") or {}).get("civil_v2") or {}
+    geometry = spec["architecture_geometry"]
+    write_design(
+        book,
+        pipe_design_rows(with_ground(legs, register),
+                         [{"id": f.fixture_id, "type": f.fixture_type, "dn": f.drain_diameter_mm} for f in model.fixtures],
+                         {s.segment_id: s.fixture_id for s in model.segments}),
+        slab_opening_rows(slots, electrical, geometry, civil), wall_sleeve_rows(slots, geometry, electrical))

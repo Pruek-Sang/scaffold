@@ -293,8 +293,97 @@ def test_p02_s09_append_unpriced_sheets_without_changing_a_house(house, monkeypa
     monkeypatch.setattr(review, "compile_plan_scene", lambda _: DATA[house]["scene"])
     review.coordination_sheets(book, source, register, model, axes, [])
     assert original == (register, axes)
-    assert len(book.worksheets) == 5 and book.active["A1"].value == 123
+    assert len(book.worksheets) == 8 and book.active["A1"].value == 123
+    design = list(book["P02 คำนวณ"].iter_rows(min_row=4, values_only=True))
+    assert design and all(row[3] == "PVC 8.5" and row[17] == "PRELIMINARY_CALCULATED" for row in design)
+    assert {row[0] for row in design} <= {row[0] for row in book["P02 ระดับท่อ"].iter_rows(min_row=4, values_only=True)}
+    for name in ("S09 ออกแบบพื้น", "S09 ปลอกผนัง"):
+        assert all("ห้ามเจาะ" in row[-1] for row in book[name].iter_rows(min_row=4, values_only=True))
     assert book["P02 เทียบขนาด"].max_row > 3
     assert book["P02 ระดับท่อ"].max_row - 3 == sum(len(points) - 1 for points in axes.values())
     assert all(row[5].value > 0 for row in book["P02 ระดับท่อ"].iter_rows(min_row=4))
     assert all("ห้ามเจาะ" in row[-1].value for row in book["S09 จุดตรวจช่อง"].iter_rows(min_row=4))
+
+
+def test_p02_class_follows_the_wheel_and_the_depth_of_the_pipe():
+    from app.services.calculators.pipe_design import choose_class, drain_flow, relief_slab, ring_check
+
+    # 1.3 x 13.35 / (0.114 + 1.15 x 0.231)^2 = 120.4 kPa. 2 x 2750 / 3 x (5.2 / 108.8)^3 = 0.200 MPa.
+    shallow = ring_check(114, 5.2, .231, True)
+    assert shallow["live_kpa"] == pytest.approx(120.4, abs=.05)
+    assert shallow["deflection_percent"] == pytest.approx(100 * .1 * (1.5 * .004158 + .1204) / (.2002 + .0854), abs=.02)
+    assert not shallow["passed"] and not shallow["deep_enough"]  # 4.4 % passes, but the wheel is too close.
+    assert choose_class(100, pressure=False, cover=.231, wheel=True)["slab"]
+    walked = choose_class(100, pressure=False, cover=.231, wheel=False)
+    assert walked["class"] == "8.5" and not walked["slab"] and walked["check"]["live_kpa"] == 5
+    deep = choose_class(100, pressure=False, cover=.35, wheel=True)
+    assert deep["class"] == "8.5" and deep["check"]["passed"] and not deep["checks"]["5"]["passed"]
+    assert choose_class(25, pressure=True, cover=.333, wheel=True)["class"] == "13.5"
+    assert choose_class(32, pressure=True, cover=1., wheel=False) is None
+    # R = 25.9 mm and 1:100 give 0.796 m/s and 3.35 l/s in the lower half of the bore.
+    flow = drain_flow(103.6, 1., 14., 2.)
+    assert flow["velocity_m_s"] == .8
+    assert flow["capacity_l_s"] == pytest.approx(3.35, abs=.02) and flow["flow_l_s"] == 2. and flow["passed"]
+    assert not drain_flow(103.6, 0., 14., 2.)["passed"]
+    slab = relief_slab(3., 114)
+    assert slab["passed"] and slab["concrete_m3"] == pytest.approx(slab["width_m"] * .15 * 3.6, abs=.001)
+
+
+def test_s09_replaces_cut_bars_groups_near_holes_and_moves_the_slot_off_a_beam():
+    from shapely.geometry import box
+
+    from app.services.calculators.civil_v2.rc_detailing import tension_development_mm
+    from app.services.calculators.slab_openings import conduit_slot, design_slab_openings, place_slot, sleeve
+
+    material = {"fc_mpa": 23.5, "fy_main_mpa": 390.}
+    slab = {"code": "S", "floor": 2, "polygon": box(0, 0, 4, 3), "bar_mm": 12, "pitch_mm": 200, "effective_mm": 119,
+            "thickness_mm": 150, "qu_kpa": 10., "short_m": 3.}
+    beam = {"code": "B1", "floor": 2, "polygon": box(-.1, 0, .1, 3)}
+
+    def design(*holes):
+        return design_slab_openings([{"code": str(i), "floor": 2, "x_m": x, "y_m": y, "od_mm": od}
+                                     for i, (x, y, od) in enumerate(holes)], [slab], [beam], [], material)
+
+    assert [sleeve(od)["dn"] for od in (60, 114)] == [80, 125] and sleeve(200) is None
+    small, = design((2., 1.5, 60.))
+    assert small["cut"] == {"x": 0, "y": 0} and small["trim_kg"] == 0  # 89 + 50 mm fits between the bars.
+    large, = design((2., 1.5, 114.))
+    # 140 + 50 mm is wider than the 188 mm between two bars. One bar each way goes to both sides, top and bottom.
+    length = 140 + 2 * tension_development_mm(12, material)
+    assert large["cut"] == {"x": 1, "y": 1}
+    assert large["trim_kg"] == pytest.approx(8 * length / 1000 * 144 * .006165, abs=.001)
+    near, other = design((2., 1.5, 114.), (2.3, 1.5, 60.))
+    assert near["group"] == other["group"] and near["group_mm"][0] == round(300 + 70 + 44.5)
+    apart = design((1., 1.5, 60.), (3., 1.5, 60.))
+    assert apart[0]["group"] != apart[1]["group"]
+    hit, = design((.12, 1.5, 114.))
+    assert hit["status"] == "FAILED" and "B1" in hit["note"]
+    unknown, = design((2., 1.5, None))
+    assert unknown["status"] == "NEEDS_DATA"
+
+    slot = conduit_slot([(16., 9), (20., 3)])
+    assert (slot["along_mm"], slot["across_mm"], slot["rows"], slot["count"]) == (340., 130., 2, 12)
+    assert conduit_slot([(32., 1)]) is None
+    place = place_slot(.14, 1.5, slot, [beam])
+    assert place["x_m"] == pytest.approx(.1 + (65 + 25) / 1000) and place["size_mm"] == (130., 340.)
+    assert place["moved_mm"] == 50 and place_slot(1., 1.5, slot, [beam])["moved_mm"] == 0
+
+
+def test_buried_water_without_a_material_gets_a_marked_proposal_and_an_unknown_ground_waits():
+    from app.services.pipe_engineering import pipe_design_rows
+
+    leg = {"id": "SW-02", "mark": "SW-02", "leg": 1, "dn": 25, "system": "supply", "material": None, "slope": 0.,
+           "start": (2., 0., -.35), "end": (2., 3., -.35), "road": "ตัดทางรถ · รอแบบป้องกัน · รอ OD", "cover": None,
+           "soil": None, "ground": 0.}
+    row, = pipe_design_rows([leg], [], {})
+    assert row["proposed"] and row["class"] == "13.5" and row["wheel"] and row["cover_m"] == pytest.approx(.333)
+    assert row["status"] == "PRELIMINARY_CALCULATED"
+    held, = pipe_design_rows([{**leg, "ground": None}], [], {})
+    assert held["status"] == "NEEDS_DATA" and held["cover_m"] is None
+    drain = {**leg, "id": "SD-01", "system": "drain", "material": "PVC", "dn": 100, "start": (2., 0., -.288),
+             "end": (2., 3., -.318), "slope": 1., "cover": .231, "soil": .231}
+    crossed, = pipe_design_rows([drain], [{"id": "f", "type": "water_closet", "dn": 100}], {"SD-01": None})
+    assert crossed["slab"] and "แผ่นพื้นคร่อมท่อ" in crossed["note"] and crossed["flow"]["passed"]
+    raised, = pipe_design_rows([{**drain, "cover": None, "soil": -.01, "road": "นอกแนว X3"}],
+                               [{"id": "f", "type": "water_closet", "dn": 100}], {})
+    assert raised["status"] == "FAILED"
