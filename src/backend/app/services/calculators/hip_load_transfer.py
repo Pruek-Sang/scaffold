@@ -289,19 +289,19 @@ def hip_load_transfer(
                     if spot is not None:
                         stations[seam.locate(spot)[0]] = spot
                         on_beam[round(spot[0], 3), round(spot[1], 3)] = pair
-            order = sorted(stations)
+            stops = sorted(stations)
             if trace is not None:
                 trace.setdefault("carriers", {})[seam.id] = {
-                    "length_mm": seam.length, "supports_mm": tuple(order), "loads": list(seam.loads)}
-            if len(order) == 2:
+                    "length_mm": seam.length, "supports_mm": tuple(stops), "loads": list(seam.loads)}
+            if len(stops) == 2:
                 for point, actions in zip((seam.start, seam.end), _pair(seam.loads, 0.0, seam.length), strict=True):
                     onto_node(point, seam.id, actions)
                 continue
-            held = [_dead_action(0.0) for _ in order]
+            held = [_dead_action(0.0) for _ in stops]
             for along, actions in seam.loads:
-                for total, share in zip(held, _distribute_point_to_stations(along, order, 1.0), strict=True):
+                for total, share in zip(held, _distribute_point_to_stations(along, stops, 1.0), strict=True):
                     _accumulate(total, actions, share)
-            for along, actions in zip(order, held, strict=True):
+            for along, actions in zip(stops, held, strict=True):
                 onto_node(stations[along], seam.id, actions)
             continue
         tip, upper_at, upper_point = (0.0, seam.length, seam.end) if free[0] else (seam.length, 0.0, seam.start)

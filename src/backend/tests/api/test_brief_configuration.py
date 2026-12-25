@@ -73,6 +73,10 @@ def _capture_hip_route_diagnostics(monkeypatch, pytestconfig):
             import re
             import traceback
 
+            if doc_code not in {"PIPE-LAYOUT", "E3"}:
+                frames = [(Path(row.filename).name, row.lineno) for row in traceback.extract_tb(exc.__traceback__)]
+                (directory / f"render-finding-{doc_code}-{export_id}.json").write_text(
+                    json.dumps({"exception": type(exc).__name__, "frames": frames}), encoding="utf8")
             if doc_code == "PIPE-LAYOUT":
                 summary = {
                     "exception": type(exc).__name__,
@@ -189,7 +193,7 @@ def test_only_a_pictured_selection_adds_provenance() -> None:
 async def test_reference_contract(async_client: AsyncClient, auth_headers_fixture, project_factory, test_session):
     from unittest.mock import patch
 
-    from app.services import brief_materialization as brief
+    from app.api import brief
     from app.models.bim_core import Message, ProjectSpec
 
     project = await project_factory(name="Gallery selection")
@@ -1599,7 +1603,7 @@ async def test_kaze_k1_multiview_reference_preview_turns_spec_and_negative_guard
     from sqlalchemy import func, select
     from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-    from app.services import brief_materialization as brief
+    from app.api import brief
     from app.auth.password import hash_password
     from app.models.admin import Role, User, UserRole
     from app.models.bim_core import BriefMappingRun, Floor, Message, ProjectMember, ProjectSpec

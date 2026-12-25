@@ -54,7 +54,7 @@ def test_a_column_beside_the_parking_bay_grows_along_the_wall_only() -> None:
     # The narrow side governs, and the longer side adds strength for both ways of bending.
     case = {"combo_id": "U1", "p_kn": 695.0, "sustained_kn": 450.0}
     narrow, wide = (_check(h, 4, 20, [case], 2650, MATERIAL, 40.0, 9, b) for h, b in ((200, 350), (350, 200)))
-    assert narrow["passed"] and wide["passed"] and narrow["utilization"] > wide["utilization"]
+    assert narrow["passed"] and wide["passed"] and narrow["phi_mn_knm"] < wide["phi_mn_knm"]
     assert narrow["phi_pn_max_kn"] == wide["phi_pn_max_kn"]
     assert not _check(200, 4, 20, [case], 2650, MATERIAL, 40.0, 9)["passed"]
 

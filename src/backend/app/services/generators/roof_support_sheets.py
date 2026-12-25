@@ -492,7 +492,7 @@ def _draw_plan(c: pdf_canvas.Canvas, size: Size, roof: Row, plane: Row | None, l
 
     if plane is None:
         x, y, w, h = panel
-        rows = [(t["code"], " ถึง ".join(name or "ไม่มีเสา" for name in t["columns"]), f"{t['clear_m']:.2f}",
+        rows: list[tuple[str, ...]] = [(t["code"], " ถึง ".join(name or "ไม่มีเสา" for name in t["columns"]), f"{t['clear_m']:.2f}",
                  f"{t['length_m'] / t['depth_m']:.1f}", f"{t['concrete_m3']:.3f}") for t in roof["ties"]]
         headers, ratios = TIE_HEADERS, TIE_RATIOS
         if roof["structure"]:

@@ -294,7 +294,7 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                 assert rows[f"1 Parking EXPOSED SLAB 3000 {slab:.0f} 0 Brief"] == 1, (case, rows)
                 lowest = vehicle["lowest"]
                 route = (f"Vehicle route (frame only) / required {vehicle['required_mm']:g} mm / "
-                         f"minimum {vehicle['minimum_mm']:g} mm at {lowest['code']}")
+                         f"minimum {vehicle['minimum_mm']:g} mm at {lowest['code'] or 'opening ' + lowest['obstacle_id'][:8]}")
                 assert route in " ".join(register.split())
                 expected = Counter()
                 levels = {str(f["id"]): f["floor_number"] for f in geometry["floors"]}

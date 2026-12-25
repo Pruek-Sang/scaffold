@@ -3951,9 +3951,11 @@ async def materialize_brief_to_rooms(
 
     selected_grid = base_grid
     if coordinate_openings:
+        # A moved axis can also take the place of the front door. The unmoved axis then gets its turn.
+        blocked = _OpeningCirculationConflict if base_grid.unmoved is None else OpeningAssemblyInputError
         try:
             await refresh_openings(base_grid, validate_only=True)
-        except _OpeningCirculationConflict as original_conflict:
+        except blocked as original_conflict:
             # A door comes before a column on its wall line, so the axis may return to where the span rule put it.
             bases = [base_grid.unmoved, base_grid] if base_grid.unmoved is not None else [base_grid]
             options = ((base, candidate) for base in bases for candidate in (
@@ -3961,7 +3963,7 @@ async def materialize_brief_to_rooms(
             for base, candidate in options:
                 try:
                     await refresh_openings(candidate, validate_only=True)
-                except _OpeningCirculationConflict:
+                except blocked:
                     continue
                 base_grid, selected_grid = base, candidate
                 break

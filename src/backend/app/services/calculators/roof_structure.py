@@ -338,9 +338,9 @@ def _traces(geometry: Row, frame: Row | None, gravity: Row | None) -> list[tuple
         design = (plane.get("properties") or {}).get("draft_design")
         if design:
             trace = merge(draft_load_trace(plane, gravity), draft_load_trace(plane, light))
-            moved, less = draft_load_transfer(plane, gravity), draft_load_transfer(plane, light)
-            if moved and less:
-                spare = {r["column_id"]: r["actions_kn"]["dead_kn"] for r in less["column_reactions"]}
+            moved, spared = draft_load_transfer(plane, gravity), draft_load_transfer(plane, light)
+            if moved and spared:
+                spare = {r["column_id"]: r["actions_kn"]["dead_kn"] for r in spared["column_reactions"]}
                 trace["columns"] = [{**r, "actions_kn": {**r["actions_kn"], "light_dead_kn": spare[r["column_id"]]}}
                                     for r in moved["column_reactions"]]
             rows.append((plane, design, trace))
@@ -548,7 +548,7 @@ def plan_roof_structure(geometry: Row, frame: Row | None, gravity: Row | None, p
                     continue
                 span, across, left, right = min(ways)
                 design_row = _h_design(span, [(spot[across] - left[0], node["actions_kn"])])
-                ends = [tuple(v if axis == across else spot[1 - across] for axis in (0, 1)) for v in (left[0], right[0])]
+                ends: list[Point2] = [(v, spot[1]) if across == 0 else (spot[0], v) for v in (left[0], right[0])]
                 tie = {"code": f"TB-{len(ties) + 1:02d}", "post": node["id"], "start_mm": ends[0], "end_mm": ends[1], "length_mm": span,
                        "rings": [left[1], right[1]], "top_mm": float(ring_top), "design": design_row}
                 share = (spot[across] - left[0]) / span
@@ -564,16 +564,16 @@ def plan_roof_structure(geometry: Row, frame: Row | None, gravity: Row | None, p
             posts.append({**post, "on": code, "bottom_mm": bottom, "design": _post_design(post["top_mm"] - bottom, node["actions_kn"])})
         # The steel beam beside a gable ridge stands on posts over the inner columns.
         for stand in design.get("posts") or []:
-            column = next((c for c in columns.values() if math.dist((c["x_mm"], c["y_mm"]), (stand["x_mm"], stand["y_mm"])) <= 1), None)
+            under = next((c for c in columns.values() if math.dist((c["x_mm"], c["y_mm"]), (stand["x_mm"], stand["y_mm"])) <= 1), None)
             beam = next(m for m in design["members"] if m["role"] == "ridge_side_beam")
             load = next((r for r in trace.get("columns", []) if r["column_id"] == stand["column_id"]), None)
-            if column is None or load is None:
+            if under is None or load is None:
                 gaps.append(f"{beam['id']} has a post without a column")
                 continue
-            bottom, top = tops.get(column["id"], float(ring_top)), float(stand["top_mm"]) - PACKER
-            posts.append({"code": f"SP-{len(posts) + 1:02d}", "x_mm": column["x_mm"], "y_mm": column["y_mm"], "top_mm": round(top, 1),
-                          "members": [beam["id"]], "actions_kn": load["actions_kn"], "kind": "column", "on": column["code"],
-                          "column_id": column["id"], "bottom_mm": bottom, "design": _post_design(top - bottom, load["actions_kn"])})
+            bottom, top = tops.get(under["id"], float(ring_top)), float(stand["top_mm"]) - PACKER
+            posts.append({"code": f"SP-{len(posts) + 1:02d}", "x_mm": under["x_mm"], "y_mm": under["y_mm"], "top_mm": round(top, 1),
+                          "members": [beam["id"]], "actions_kn": load["actions_kn"], "kind": "column", "on": under["code"],
+                          "column_id": under["id"], "bottom_mm": bottom, "design": _post_design(top - bottom, load["actions_kn"])})
 
     # Beam sizes, limited by the openings below them.
     openings = _heads(geometry, top_floor, lines)

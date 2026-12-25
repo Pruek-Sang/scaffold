@@ -25,7 +25,7 @@ def ring_panel_rows(ties: Iterable[Row]) -> list[Cells]:
 
 
 def ring_rows(structure: Row) -> list[Cells]:
-    rows = []
+    rows: list[Cells] = []
     for ring in structure["ring_beams"]:
         d = ring["design"]
         rows.append((ring["code"], f"{d['width_mm']}×{d['depth_mm']}", d["callout"],
@@ -36,7 +36,7 @@ def ring_rows(structure: Row) -> list[Cells]:
 
 def steel_rows(structure: Row) -> list[Cells]:
     """Tie beams, posts and the drawn carriers with their intermediate posts."""
-    rows = []
+    rows: list[Cells] = []
     for tie in structure["tie_beams"]:
         d = tie["design"]
         rows.append((tie["code"], "คานขื่อ", d["section"], f"{tie['length_mm'] / 1000:.2f}",
@@ -72,7 +72,7 @@ def seat_rows(structure: Row) -> list[Cells]:
 
 
 def gable_rows(structure: Row) -> list[Cells]:
-    rows = []
+    rows: list[Cells] = []
     for g in structure["gables"]:
         post = g["post"]
         rows.append((f"เหนือ {g['ring']}", f"{g['area_m2']:.2f} ตร.ม.",
@@ -90,11 +90,11 @@ def structure_tables(structure: Row) -> Iterator[tuple[tuple[str, str], Cells, t
     for titles, headers, ratios, rows in (
         (("ออกแบบคานรัดหัวเสา RB เบื้องต้น", "RING BEAM DESIGN"),
          ("รหัส", "หน้าตัด (มม.)", "เหล็กเสริม", "ระดับหลัง/ท้อง (ม.)", "โมเมนต์ / กำลัง", "แรงเฉือน / กำลัง",
-          "แอ่น / ยอมให้ (มม.)", "ใช้กำลัง"), (0.08, 0.10, 0.22, 0.13, 0.15, 0.14, 0.10, 0.08), ring_rows(structure)),
-        (("ออกแบบคานขื่อ เสาตั้ง และเหล็กรับหลังคา", "ROOF TIE BEAM, POST AND CARRIER DESIGN"),
+          "แอ่น / ยอมให้ (มม.)", "ใช้กำลัง"), (0.07, 0.10, 0.20, 0.13, 0.145, 0.135, 0.14, 0.08), ring_rows(structure)),
+        (("ออกแบบคานขื่อ เสาตั้ง และเหล็กรับหลังคา", "ROOF TIES AND POSTS"),
          ("รหัส", "ชนิด", "หน้าตัด", "ยาว (ม.)", "จุดรับ", "แรง / กำลัง", "ใช้กำลัง"),
          (0.09, 0.18, 0.15, 0.11, 0.20, 0.18, 0.09), steel_rows(structure)),
-        (("แผ่นเหล็ก สลัก และรอยเชื่อมจุดรับหลังคา", "ROOF SEAT PLATES, BOLTS AND WELDS"),
+        (("แผ่นเหล็ก สลัก และรอยเชื่อมจุดรับหลังคา", "ROOF SEATS AND WELDS"),
          ("รหัส", "ตำแหน่ง", "จำนวน", "แผ่นเหล็ก (มม.)", "สลัก", "รอยเชื่อม", "แรงมากสุด (kN)", "ใช้กำลัง"),
          (0.06, 0.23, 0.07, 0.12, 0.16, 0.13, 0.15, 0.08), seat_rows(structure)),
         (("ผนังจั่วและค้ำยันหลังคา", "GABLE WALL AND ROOF BRACING"),

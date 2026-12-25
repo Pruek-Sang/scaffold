@@ -168,8 +168,8 @@ def design_columns(framing: Row, combinations: Row, profile: Row, geometry: Row 
             factors = {c["id"]: c["factors"] for c in combinations["combinations"]}
             cases = [{"combo_id": c["combo_id"], "p_kn": c["p_kn"], "sustained_kn": factors[c["combo_id"]]["D"] * action["dead_kn"]}
                      for c in found["uls_cases"]]
-            start = tuple(max(least, round(1000 * float(column[key])))
-                          for least, key in zip(minimum, ("section_width_m", "section_depth_m"), strict=True))
+            start = (max(minimum[0], round(1000 * float(column["section_width_m"]))),
+                     max(minimum[1], round(1000 * float(column["section_depth_m"]))))
             bays, x, y = zones.get(str(column["floor_id"]), []), float(column["x_m"]), float(column["y_m"])
 
             def taken(pair: tuple[int, int], bays: list[Any] = bays, x: float = x, y: float = y) -> float:

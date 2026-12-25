@@ -1113,8 +1113,15 @@ def test_roof_member_load_path_separates_actual_bearings_lever_arms_and_equipmen
     )
     expected_plan = sum(float(p["properties"]["solved_geometry"]["plan_area_m2"]) for p in planes)
     applied = dist_left["applied_kn"]
+    # Every 150 x 300 mm ring beam and the 150 mm gable masonry also reach the columns.
+    structure = out_left["updated_geometry"]["ancillary_geometry"]["roof_structure_v2"]
+    expected_ring_kn = sum(
+        (math.dist(r["start_mm"], r["end_mm"]) / 1000 - 0.20) * 0.15 * 0.30 * 24 for r in structure["ring_beams"]
+    ) + 0.15 * 18 * sum(g["area_m2"] for g in structure["gables"])
+    ring_kn = sum(r["dead_kn"] for r in structure["ring_beams"])
+    assert ring_kn == pytest.approx(expected_ring_kn, abs=0.01)
     # Ground-pad tank (1000 L) and ground-bracket CDU (60 kg) transfer directly to ground, NOT building columns
-    assert applied["dead_roof_equip_kn"] == pytest.approx(expected_cov_dead + expected_steel_kn, rel=0, abs=1e-6)
+    assert applied["dead_roof_equip_kn"] == pytest.approx(expected_cov_dead + expected_steel_kn + ring_kn, rel=0, abs=1e-5)
     assert applied["roof_live_kn"] == pytest.approx(0.50 * expected_plan, rel=0, abs=1e-6)
     assert applied["wind_down_kn"] == pytest.approx(0.30 * expected_plan, rel=0, abs=1e-6)
     assert applied["wind_uplift_kn"] == pytest.approx(0.90 * expected_plan, rel=0, abs=1e-6)
@@ -1165,9 +1172,14 @@ def test_roof_member_load_path_separates_actual_bearings_lever_arms_and_equipmen
         + 0.25 * float(hip_solved["plan_area_m2"])
         + hip_steel_kn
     )
+    ring = hip_out["updated_geometry"]["ancillary_geometry"]["roof_structure_v2"]
+    hip_ring_kn = sum(
+        (math.dist(r["start_mm"], r["end_mm"]) / 1000 - 0.20) * r["design"]["width_mm"] * r["design"]["depth_mm"] * 24e-6
+        for r in ring["ring_beams"]
+    ) + sum(t["length_mm"] * t["design"]["mass_kg_m"] * 9.80665e-6 for t in ring["tie_beams"])
     hip_applied = hip_cv["framing"]["roof_distribution"]["applied_kn"]
     assert hip_cv["load_path_scope"]["roof_member_reactions"] == "VERIFIED_PRELIMINARY"
-    assert hip_applied["dead_roof_equip_kn"] == pytest.approx(hip_expected_dead, rel=0, abs=1e-6)
+    assert hip_applied["dead_roof_equip_kn"] == pytest.approx(hip_expected_dead + hip_ring_kn, rel=0, abs=0.01)
     assert hip_applied["roof_live_kn"] == pytest.approx(1.00 * float(hip_solved["plan_area_m2"]), rel=0, abs=1e-6)
     assert hip_applied["wind_down_kn"] == pytest.approx(0.30 * float(hip_solved["plan_area_m2"]), rel=0, abs=1e-6)
     assert hip_applied["wind_uplift_kn"] == pytest.approx(0.90 * float(hip_solved["plan_area_m2"]), rel=0, abs=1e-6)

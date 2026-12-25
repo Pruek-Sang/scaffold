@@ -230,8 +230,9 @@ def run_civil_v2_pipeline(
         from app.services.calculators import hip_roof_frame
 
         anc["columns_v2"] = columns
-        hip_frame["frame"] = hip_roof_frame.attach(updated_geometry)
-        return hip_frame["frame"]
+        frame: dict[str, Any] | None = hip_roof_frame.attach(updated_geometry)
+        hip_frame["frame"] = frame
+        return frame
 
     def roof_supports(columns: list[dict[str, Any]]) -> dict[str, Any]:
         from app.services.calculators.roof_draft_design import RoofTransferError

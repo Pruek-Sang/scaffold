@@ -138,8 +138,8 @@ def _cuts(stock, dimensions, materials, design, place):
     main, tie = by_role["Main"], by_role["Tie"]
     assert (main["qty"], main["diameter_mm"], main["grade"]) == (
         design["bar_count"], design["bar_diameter_mm"], materials["main_rebar_grade"])
-    assert design["passed"] and design["width_mm"] / 1000 == pytest.approx(width) == pytest.approx(depth)
-    ratio = design["bar_count"] * math.pi * design["bar_diameter_mm"] ** 2 / 4 / design["width_mm"] ** 2
+    assert design["passed"] and (design["width_mm"] / 1000, design["depth_mm"] / 1000) == pytest.approx((width, depth))
+    ratio = design["bar_count"] * math.pi * design["bar_diameter_mm"] ** 2 / 4 / (design["width_mm"] * design["depth_mm"])
     assert .01 <= ratio <= .04
     assert (tie["qty"], tie["diameter_mm"], tie["grade"]) == (
         max(6, math.ceil(height / .15) + 1), 9, materials["tie_rebar_grade"])
