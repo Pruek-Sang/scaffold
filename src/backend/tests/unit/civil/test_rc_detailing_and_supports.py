@@ -303,6 +303,27 @@ def test_a_run_stores_no_negative_zero() -> None:
     assert not re.search(r"-0\.0(?![0-9])", text)
 
 
+def test_a_moved_axis_keeps_the_beam_in_front_of_a_recess() -> None:
+    """The room behind the recess keeps its front beam when a column line moves to the side wall of the recess."""
+    from dataclasses import replace
+
+    from shapely.geometry import box as area
+
+    from app.services.calculators.civil_v2.framing_load_path import FramingGrid, _beam_spans
+
+    house = area(0, 0, 8, 6).difference(area(5.6, 0, 7.9, 0.6))
+    before = FramingGrid(x_axes=[0.0, 3.0, 8.0], y_axes=[0.0, 6.0], room_polys={"r": house}, floor_unions={1: house},
+                         protected_zones=[], stair_polys=[], stair_polys_by_floor={})
+    front = ("X", (1, 0), (2, 0))
+    assert front in _beam_spans(before, 1)
+    moved = replace(before, x_axes=[0.0, 5.6, 8.0])
+    assert front not in _beam_spans(moved, 1)
+    assert front in _beam_spans(replace(moved, unmoved=before), 1)
+    # A line that had no beam before the move gets none after it.
+    bare = replace(before, x_axes=[0.0, 5.6, 8.0], unmoved=replace(before, x_axes=[0.0, 5.7, 8.0]))
+    assert front not in _beam_spans(bare, 1)
+
+
 def test_guard_post_matches_a_hand_calculation_and_a_weak_size_fails() -> None:
     # 0.89 kN on 1.1 m is 0.979 kNm. SHS 50x50x3 has Z = (50^4 - 44^4) / (6 x 50) = 8339.7 mm3.
     post = _post(774.0, 1, 1100.0, 0.0, False, 0.0, 50.0, 3.0)

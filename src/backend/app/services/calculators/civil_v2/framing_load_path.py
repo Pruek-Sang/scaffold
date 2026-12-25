@@ -226,12 +226,17 @@ def _beam_spans(
             for i in range(len(grid.x_axes))]
     voids = [p.buffer(-0.08) for p in grid.stair_polys_by_floor.get(floor, ())
              if floor > min(grid.floor_unions)]
+    # A moved axis splits a beam. Each part stays, also the one in front of a recess, or its bay loses an edge.
+    kept = [] if grid.unmoved is None else [
+        LineString([(grid.unmoved.x_axes[i], grid.unmoved.y_axes[j]) for i, j in (a, b)])
+        for _, a, b in _beam_spans(grid.unmoved, floor)]
     spans = []
     for axis, lines in (("X", rows), ("Y", cols)):
         for line in lines:
             for a, b in pairwise(line):
                 segment = LineString([(grid.x_axes[i], grid.y_axes[j]) for i, j in (a, b)])
-                if grid.floor_unions[floor].distance(segment.centroid) > 0.35:
+                if grid.floor_unions[floor].distance(segment.centroid) > 0.35 and not any(
+                        segment.difference(old.buffer(1e-6)).length < 1e-5 for old in kept):
                     continue
                 if any(segment.intersects(void) for void in voids if not void.is_empty):
                     continue
