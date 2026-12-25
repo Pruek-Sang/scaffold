@@ -2020,16 +2020,29 @@ async def check_run_outputs(client, headers, config, session, project, run, case
 
             beams = [[v / 10000 for v in r["box"]] for r in bodies["rows"] if r["kind"] == "beam"]
 
+            lanes = [[v / 10000 for v in r["box"]] for r in bodies["rows"] if r["kind"] == "vehicle_lane"]
+            gap = (bodies["envelope_mm"] / 2 + bodies["gap_mm"]) / 1000
+
+            def past_lane(low, u, v):
+                # The free height of the parked car can start above the soffit of the beam beside it. Then nothing
+                # fits between them, and the conduit walks to the end of the lane and back on the other side.
+                for k, lane in ((k, lane) for k in (0, 1) for lane in lanes):
+                    across = u[1 - k]
+                    if (across == v[1 - k] and lane[1 - k] < across < lane[4 - k] and low[2] - gap < lane[5] + gap
+                            and any(lane[k] < end[k] < lane[k + 3] for end in (u, v))
+                            and min(abs(lane[k + 3] - low[k]), abs(low[k + 3] - lane[k])) < gap):
+                        return 2 * min(across - lane[1 - k], lane[4 - k] - across)
+                return 0
+
             def dips(p, q):
                 # Down and up again under every beam across the drafted line, with the gap of the obstacle record.
                 a, b = xyz(p), xyz(q)
-                gap = (bodies["envelope_mm"] / 2 + bodies["gap_mm"]) / 1000
                 stops = [(p, a, b)] if p["floor_id"] == q["floor_id"] else [(p, a, xyz(panel)), (q, xyz(panel), b)]
                 total = 0
                 for device, s, t in stops:
                     run_z = levels[device["floor_id"]] + runs[device["floor_id"]]
                     for u, v in ((s, (t[0], s[1])), ((t[0], s[1]), t)):
-                        total += sum(2 * (run_z - low[2] + gap) for low in beams
+                        total += sum(2 * (run_z - low[2] + gap) + past_lane(low, u, v) for low in beams
                                      if low[2] - gap < run_z < low[5] and all(
                                          min(u[i], v[i]) < low[i + 3] and max(u[i], v[i]) > low[i] for i in (0, 1)))
                 return total
@@ -2050,7 +2063,8 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                     chain = [panel, *switches, device]
                     distance = sum(hop(p, q) for p, q in zip(chain, chain[1:]))
                     extra = route["path_lengths_m"][uid] - distance
-                    # The way around stairs, pipes and the lane stays below 6 m. Each beam adds only its own depth.
+                    # The way around stairs, pipes and the lane stays below 6 m. Each beam adds only its own depth,
+                    # and the walk around the parked car where that beam hangs into its free height.
                     under = sum(dips(p, q) for p, q in zip(chain, chain[1:]))
                     assert -.0005 < extra < 6 + under, (case, key, uid, extra, under)
                     detoured += extra > .0005
