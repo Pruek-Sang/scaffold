@@ -370,7 +370,7 @@ class FoundationPlanGenerator(BaseGenerator):
                 )
                 values = (
                     row["footing_code"],
-                    row["foundation_type"],
+                    str(row["foundation_type"]).replace("_", " "),
                     row.get("grid_ref") or ",".join(row.get("columns", ())),
                     " x ".join(f"{float(row[key]):.3f}" for key in ("width_m", "length_m", "depth_m")),
                     row.get("long_axis", "—"),

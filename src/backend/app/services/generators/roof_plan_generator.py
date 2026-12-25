@@ -16,6 +16,7 @@ from app.services.generators.base import (
     GeneratorInput,
     GeneratorResult,
 )
+from app.services.generators.cad_package_contract import paper_source_status_label
 from app.services.generators.drawing_conventions import (
     CONVENTION_VERSION,
     DEFAULT_DRAWING_SCALE,
@@ -1507,7 +1508,7 @@ class RoofPlanGenerator(BaseGenerator):
             c.setFont(_font(), note_size)
             c.drawString(12 * mm, 22 * mm,
                          f"A7 NOTE SHEET {c.getPageNumber()} / NTS / SPEC V{input_data.spec_version} / NOT FOR CONSTRUCTION")
-            c.drawString(12 * mm, 16 * mm, f"{short_audit_ref(audit_tag)} / SOURCE: {source_status}")
+            c.drawString(12 * mm, 16 * mm, f"{short_audit_ref(audit_tag)} / SOURCE: {paper_source_status_label(source_status)}")
 
         if rain_groups:
             column = 2
@@ -1527,7 +1528,7 @@ class RoofPlanGenerator(BaseGenerator):
                     c.setFont(_font(), note_size)
                     c.drawString(12 * mm, 22 * mm,
                                  f"A7 / NTS / SPEC V{input_data.spec_version} / NOT FOR CONSTRUCTION")
-                    c.drawString(12 * mm, 16 * mm, f"{short_audit_ref(audit_tag)} / SOURCE: {source_status}")
+                    c.drawString(12 * mm, 16 * mm, f"{short_audit_ref(audit_tag)} / SOURCE: {paper_source_status_label(source_status)}")
                     column, row_index = 0, 0
                 for line in group:
                     c.drawString(12 * mm + column * page_w / 2, top - row_index * note_leading, line)

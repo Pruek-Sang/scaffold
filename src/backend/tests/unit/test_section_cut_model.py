@@ -296,6 +296,8 @@ def test_cut_legend_names_known_types_and_admits_missing_ones() -> None:
         "cut_roof": "R1 เมทัลชีท 26\N{DEGREE SIGN}", "cut_board": "ARCH-CEIL-GYP9"}
     report = {"elements": {**elements, "wall": ["W2"]}, "codes": {}}
     assert cut_specifications(scene, planes, [report])["cut_masonry"] == "ยังไม่ระบุชนิดผนัง"
+    scene["walls"][1]["wall_type_code"] = "wall_brick_150_nonbearing"
+    assert cut_specifications(scene, planes, [report])["cut_masonry"] == "ผนังก่ออิฐไม่รับน้ำหนัก หนา 150 มม."
 
 
 async def a12(snapshot: dict[str, Any]) -> Any:
