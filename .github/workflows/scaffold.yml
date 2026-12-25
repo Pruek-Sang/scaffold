@@ -431,6 +431,10 @@ jobs:
           python-version: '3.12'
       - name: Install test dependencies
         run: python -m pip install -q -r src/backend/requirements.txt -r scratch/ci/requirements.txt py-spy==0.4.1
+      - name: Install the spreadsheet program for the BOQ recalculation
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends libreoffice-calc > /dev/null
       - run: bash scratch/ci/github/web_limits.sh ${{ matrix.house }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()

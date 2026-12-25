@@ -41,3 +41,6 @@ python -u scratch/ci/github/web_limits.py "$family" "$hand" "$out" || {
   docker logs --tail 60 web-limits-gateway 2>&1 | grep -E 'File "|Error|Exception|Killed' | tail -20
   exit 1
 }
+
+# The workbooks of the first version, recalculated by LibreOffice. The gateway is no longer needed.
+python -u scratch/ci/github/boq_recalc.py "$out/$family-$hand" "$out/boq-recalc"
