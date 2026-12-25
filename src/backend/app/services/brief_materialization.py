@@ -180,6 +180,10 @@ def _preliminary_wall_height_m(spec_json: Mapping[str, Any] | None) -> Decimal:
     return Decimal(f"{needed:.2f}")
 
 
+# Depth kept for the 200 mm floor beam over the stair window, measured down from the upper floor level.
+STAIR_WINDOW_BEAM_M = 0.45
+
+
 def _preliminary_vehicle_opening_height_m(
     spec_json: Mapping[str, Any] | None,
     wall_height_m: Decimal,
@@ -3066,6 +3070,10 @@ async def _refresh_preliminary_floor_openings(
         # The roof ring beam runs above the upper panel, so its head stays under the beam.
         win_h = 1.50 if hip_glass and floor.floor_number == 1 else 1.20
         win_sill = 1.10
+        if hip_glass and floor.floor_number == 1:
+            # The floor beam above carries the stair beam and cannot be wider without hanging over the half landing.
+            storey = _extract_float(project_spec.spec_json, "engineering", "floor_to_floor_m", default=3.0) or 3.0
+            win_h = round(min(win_h, storey - STAIR_WINDOW_BEAM_M - win_sill), 3)
         # Compare in millimetres to avoid dropping an exactly fitting 2.80 m panel.
         if round(float(wall.height_m) * 1000, 6) < round((win_sill + win_h + 0.20) * 1000, 6):
             continue
