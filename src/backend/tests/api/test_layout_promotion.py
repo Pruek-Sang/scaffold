@@ -147,7 +147,10 @@ async def test_failed_swap_leaves_the_active_design_unchanged(case, house, monke
         assert any(row["code"] == "VIEWER" and row["status"] == "FAIL" for row in state["gates"])
     listed, = (await house.call("GET", house.base + "/specs/layout-drafts")).json()
     assert (listed["spec_id"], listed["version"], listed["status"]) == (result["spec_id"], 2, "held")
-    assert listed["design_run_id"] == result["design_run_id"]
+    # A draft keeps only a run that finished its calculation. A failed run has nothing to open.
+    calculated = case not in {"run-not-created", "run-fails", "discipline-fails-midway"}
+    assert (listed["design_run_id"], listed["run_status"]) == (
+        (result["design_run_id"], "completed") if calculated else (None, None))
     if case == "document-missing":
         await _open_draft_by_run(house, result["design_run_id"])
     # The source can still be previewed, and the same request finishes the same draft.
