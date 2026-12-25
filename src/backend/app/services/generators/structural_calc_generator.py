@@ -1223,23 +1223,26 @@ class StructuralCalcGenerator(BaseGenerator):
             self._append_table(story, rows, [width * mm for width in (19, 20, 17, 19, 18, 18, 18, 18, 14, 17)])
         posts = [(pad, post) for pad in civil_v2.get("foundations") or [] for post in pad.get("pedestals") or ()]
         if posts:
-            rows = [["Pad", "Column", "Pad top (m)", "Level basis", "Fill + pedestal (kN)", "Pedestal (mm)", "Starter", "In pad / need (mm)", "Result"]]
+            rows = [["Pad", "Column", "Pad top (m)", "Level basis", "Fill + pedestal (kN)", "Pedestal (mm)", "Starter", "Cover / need (mm)", "In pad / need (mm)", "Result"]]
             for pad, post in posts:
                 weight = (pad.get("bearing") or {}).get("surcharge_kn")
                 rows.append([
                     pad["footing_code"], post["column_label"], f"{pad['top_z_m']:+.3f}", pad["top_level_basis"],
                     f"{weight:.2f}" if weight is not None else "-", f"{1000 * post['side_m']:g} x {1000 * post['height_m']:g}",
-                    f"{post['bar_count']}-DB{post['bar_diameter_mm']}", f"{post['embedment_mm']:g} / {post['compression_development_mm']:g}",
+                    f"{post['bar_count']}-DB{post['bar_diameter_mm']}",
+                    f"{post['earth_cover_mm']:g} / {post['earth_cover_required_mm']:g}" if "earth_cover_mm" in post else "-",
+                    f"{post['embedment_mm']:g} / {post['compression_development_mm']:g}",
                     "OK" if post["passed"] else "REVIEW",
                 ])
             story.append(Paragraph("Founding level and pedestals", styles["h2"]))
             story.append(Paragraph(
                 "The pad top lies 50 mm or more below every grade beam that crosses the pad. The allowable pressure is gross, "
-                "so the fill (18 kN/m3) and the pedestal over the pad count. Level, fill weight and soil capacity are assumed "
+                "so the fill (18 kN/m3) and the pedestal over the pad count. A starter bar over 16 mm needs 50 mm of cover against "
+                "the soil and a smaller one 40 mm (DPT 1101-64 table 13). Level, fill weight and soil capacity are assumed "
                 "until a soil report and an engineer confirm them.",
                 styles["small"],
             ))
-            self._append_table(story, rows, [width * mm for width in (12, 16, 18, 36, 21, 22, 17, 24, 16)])
+            self._append_table(story, rows, [width * mm for width in (11, 15, 16, 32, 20, 20, 16, 17, 20, 15)])
         frames = (civil_v2.get("framing") or {}).get("stair_frames") or []
         flights = [(frame, strip) for frame in frames for strip in frame.get("designs") or ()]
         if flights:

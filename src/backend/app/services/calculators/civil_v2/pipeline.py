@@ -335,7 +335,7 @@ def run_civil_v2_pipeline(
     }
 
     pedestal_sides = {label: pedestal_side_m(
-        side, base_designs[label], column_evals[label]["governing_uls"]["p_kn"], profile["materials"],
+        side, base_designs[label], column_evals[label]["governing_uls"]["p_kn"], profile["materials"], profile["covers_mm"],
     ) for label, side in column_sides.items()}
 
     def size_foundations(tops_m: dict[str, float]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
