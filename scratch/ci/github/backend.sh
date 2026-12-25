@@ -42,6 +42,8 @@ extra=(
   tests/unit/bim_lapin/test_bim_lapin_bridge.py
   tests/unit/bim_lapin/test_pilot_pipe_study.py
   # Exercise the new BIM124 unit cases on Fast before they enter the main-only Full matrix.
+  # Cover both MUJI hands, including the persisted columns and footings after mirroring.
+  tests/services/test_brief_materialization.py::test_sc_muji_pilot
   tests/services/test_pump_calc_site_head.py
   tests/unit/test_section_foundations.py
   tests/unit/civil/test_framing_register.py

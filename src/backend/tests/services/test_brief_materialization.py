@@ -2236,10 +2236,19 @@ async def test_sc_muji_pilot(test_session, test_project, test_spec_1floor, mirro
         (x, y) for x in grid.x_axes for y in grid.y_axes if grid.supports(x, y, 1)
     }
     assert {(c["x_m"], c["y_m"]) for c in scene["columns"]} == expected
-    # The bedroom wall carries axis C, so no column stands in the dining room and one more stands at the front corner.
+    # This fixture uses the default 1.50 m side setback plus half a 150 mm wall.
+    # The 10.35 m frame mirrors about X=6.75 m. Its wet and bedroom partitions
+    # are 3.60 m and 3.30 m from the bedroom-side perimeter, respectively.
     assert len(expected) == 11
-    assert grid.axis_moves == ({"axis": "X", "from_m": 5.675 if mirror else 8.825, "to_m": 5.375 if mirror else 9.125,
-                                "columns_off_wall": [1, 0]},)
+    wet_x, bedroom_x = (5.175, 4.875) if mirror else (8.325, 8.625)
+    assert grid.axis_moves == (
+        {"axis": "X", "from_m": wet_x, "to_m": bedroom_x, "columns_off_wall": [1, 0]},
+    )
+    dining_id = next(r["id"] for r in snapshot["rooms"] if r["room_code"] == "DIN-01")
+    dining = grid.room_polys[dining_id]
+    assert dining.bounds[0 if mirror else 2] == bedroom_x
+    assert (bedroom_x, 3.075) in expected
+    assert not any(dining.contains(Point(x, y)) for x, y in expected)
     assert len(scene["openings"]) == 20
     assert spec.spec_json["site"]["front_orientation"]["value"] == "south"
     fixed = next(
@@ -2330,7 +2339,8 @@ async def test_sc_muji_pilot(test_session, test_project, test_spec_1floor, mirro
         }
 
     originals = await supports()
-    assert len(originals) == 10
+    assert len(originals) == len(expected)
+    assert {(x, y) for x, y, _, _ in originals.values()} == expected
     before = await coordinates()
     assert before
     for hand in (not mirror, mirror):
