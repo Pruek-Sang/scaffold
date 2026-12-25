@@ -50,15 +50,24 @@ def _beam_headroom(
         return None
     strip = LineString([(beam["start_x_m"], beam["start_y_m"]), (beam["end_x_m"], beam["end_y_m"])]).buffer(
         float(policy["default_beam_width_m"]) / 2, cap_style="flat")
-    under = [r for r in rooms if r.get("floor_id") == below["id"] and str(r["id"]) in room_polys
-             and r.get("room_type") not in rule["skip_room_types"]
-             and room_polys[str(r["id"])].intersection(strip).area > 0.01]
+
+    def crossed(level: dict[str, Any]) -> list[dict[str, Any]]:
+        return [r for r in rooms if r.get("floor_id") == level["id"] and str(r["id"]) in room_polys
+                and room_polys[str(r["id"])].intersection(strip).area > 0.01]
+
+    under = [r for r in crossed(below) if r.get("room_type") not in rule["skip_room_types"]]
     if not under:
         return None
     target = max(float(rule["bedroom_target_m" if "bedroom" in str(r.get("room_type")) else "target_m"]) for r in under)
+    own = floor_by_num.get(int(beam["floor_number"]))
+    drained = sorted(str(r["id"]) for r in (crossed(own) if own else [])
+                     if r.get("room_type") in rule.get("narrow_beside_room_types", ())
+                     and max(abs(float(beam[f"{end}_y_m"]) - room_polys[str(r["id"])].bounds[3])
+                             for end in ("start", "end")) < 0.05)
     return {"target_m": target, "target_status": rule["status"], "room_ids": sorted(str(r["id"]) for r in under),
             "underside_from_m": round(float(beam["top_z_m"]) - float(below.get("level_z_m", 0.0)) - float(rule["lining_m"]), 4),
-            "max_width_m": float(rule["max_width_m"]), "width_step_m": float(rule["width_step_m"])}
+            "max_width_m": float(beam["width_m"] if drained else rule["max_width_m"]),
+            "width_step_m": float(rule["width_step_m"]), **({"kept_narrow_for_room_ids": drained} if drained else {})}
 
 
 def _clearer_section(

@@ -416,6 +416,17 @@ def test_upper_drains_hide_over_the_lower_ceiling_unless_a_beam_is_there(beam_bo
     assert all(s.elevations_m for s in designed.segments), designed.source_notes
 
 
+def test_a_half_landing_beam_is_an_obstacle_and_not_the_soffit():
+    from app.services.sanitary_route_design import _Router, _two_storeys
+
+    house, draft = _two_floors(2.80)
+    before = _two_storeys(draft, house, _Router(house, None))
+    house["beams"].append({"id": "LANDING", "start_m": (5.5, 4.6), "end_m": (7.0, 4.6), "width_m": 0.2,
+                           "depth_m": 0.35, "top_z_m": 2.1})
+    after = _two_storeys(draft, house, _Router(house, None))
+    assert [(p.segment.segment_id, p.points) for p in after] == [(p.segment.segment_id, p.points) for p in before]
+
+
 @pytest.mark.parametrize("mirror", [False, True])
 def test_supply_header_starts_beside_the_beam_over_its_fixture(mirror):
     """The connection stands on the wall face, under the edge beam that carries the wall."""

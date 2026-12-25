@@ -115,6 +115,9 @@ DEFAULT_CIVIL_V2_PROFILE: dict[str, Any] = {
             "status": "OWNER_DRAFT_TARGET", "target_m": 2.70, "bedroom_target_m": 2.50,
             "lining_m": 0.049, "max_width_m": 0.30, "width_step_m": 0.05,
             "skip_room_types": ["parking", "terrace", "balcony", "stair", "stairwell"],
+            # The fixture layout rule stands toilets, basins and sinks on the high Y wall of these rooms. Their
+            # outlets go down through the slab beside that wall, so a wider beam there would stand in their way.
+            "narrow_beside_room_types": ["bathroom", "toilet", "wc", "restroom", "kitchen", "pantry", "laundry"],
         },
         "default_slab_thickness_m": 0.15,
         "parking_slab_mode": "slab_on_ground",

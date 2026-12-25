@@ -407,6 +407,10 @@ def _headroom_notes(beams: list[Row]) -> list[str]:
         listed = " ".join(f"{b['code']} {b['headroom']['clear_m']:.2f}/{b['headroom']['target_m']:.2f}" for b in low)
         notes.append(f"ความสูงใต้คานต่ำกว่าเป้าร่าง (ได้/เป้า ม.) {listed} ขยายหน้าคานถึงขีดของแบบร่างแล้ว "
                      "ห้ามลดความลึกโดยไม่คำนวณใหม่")
+    narrow = [b["code"] for b in low if b["headroom"].get("kept_narrow_for_room_ids")]
+    if narrow:
+        notes.append(f"คาน {' '.join(narrow)} ติดห้องน้ำหรือครัวชั้นบน คงหน้าคานเดิมไว้เพื่อให้ท่อน้ำทิ้งลงข้างคานได้ "
+                     "ถ้าต้องการสูงกว่านี้ให้ย้ายจุดท่อก่อน")
     wide = [b["code"] for b in checked if b["headroom"].get("joint_note")]
     if wide:
         notes.append(f"คานกว้างกว่าเสา {' '.join(wide)} ให้วิศวกรตรวจเหล็กที่ผ่านข้างเสาและแรงเฉือนที่จุดต่อ")

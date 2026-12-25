@@ -242,14 +242,21 @@ def test_draft_connection_points_follow_the_product_and_the_wall(house):
                 assert set(ports) == {"drain"}
 
 
-def _designed(house, rule, monkeypatch, **options):
-    """Design the pipes of one house. The site outlet and roof opening do not depend on a fixture."""
+def _designed(house, rule, monkeypatch, *, moved=None, **options):
+    """Design the pipes of one house. The site outlet and roof opening do not depend on a fixture.
+
+    `moved` is the preferred Y of a soil stack that stepped aside for a footing, its new Y and its site outlet.
+    """
     import app.services.pilot_stack_review as stack
     from app.services.generators.sanitary_route_model import build_sanitary_route_model
 
     row = deepcopy(DATA[house])
     sanitary = _sanitary(house, rule)
     axis = None
+    if moved:
+        preferred, row["soil_axis"]["y_m"], row["site_outlet_m"] = moved
+        row["soil_axis"]["vent_y_m"] = row["soil_axis"]["y_m"] + 1.0
+        row["roof_offset_m"][0][1] = row["soil_axis"]["y_m"] + 1.0
     if "soil_axis" in row:
         sanitary["route_constraints"]["riser_supply_diameter_mm"] = 32
         point = row["soil_axis"]
@@ -258,6 +265,9 @@ def _designed(house, rule, monkeypatch, **options):
     monkeypatch.setattr(stack, "common_wc_axis", lambda *args, **kwargs: axis)
     scene = row["scene"]
     spec = {"sanitary_route_design_version": scene["sanitary_route_design_version"], **({"pilot_wc_axis": axis} if axis else {})}
+    if moved:
+        axis["moved_for_footings"] = {"preferred_y_m": preferred, "footing_codes": ["F9"]}
+        spec["site_drain_lane_version"] = 1
     model = build_sanitary_route_model(SimpleNamespace(
         house_ledger={"architecture": {"rooms": row["rooms"]}, "sanitary": sanitary}, calc_results={"sanitary": sanitary},
         rooms=row["rooms"], dxf_composition=None, spec_json=spec, design_run_id=row["run_id"]))
@@ -274,6 +284,19 @@ def _designed(house, rule, monkeypatch, **options):
             replace(top, node_type="vent_riser", node_id=f"{top.node_id}-RISER"),
             replace(top, x_m=offset[-1][0], y_m=offset[-1][1])]
     return sanitary, scene, design_routes(replace(model, segments=segments, nodes=nodes), scene, None, **options)
+
+
+def test_upper_pipes_stay_hidden_when_the_soil_stack_steps_aside(monkeypatch):
+    """The first branch order finds no path here. Another order does, so no pipe hangs in the rooms below."""
+    outlet = [[12.255, 12.625], [8.227, 12.625], [8.227, 16.759], [7.25, 16.759], [7.25, 18.0]]
+    _, scene, model = _designed("hip-right", RULE, monkeypatch, moved=(12.825, 12.625, outlet))
+    assert "clear of the modelled structure" in model.source_notes[-1], model.source_notes[-1]
+    water = next(n for n in model.nodes if n.node_type == "water_supply")
+    assert water.y_m == pytest.approx(12.825 + 0.65)  # The water riser does not follow the soil stack.
+    boards = max(c["z_top_m"] for c in scene["ceilings"] if c["z_top_m"] < 3)
+    for segment in (s for s in model.segments if s.floor_number == 2 and s.system_class in ("soil", "drain")):
+        levels = [z for z in segment.elevations_m if z < 3.2]
+        assert min(levels) > boards, segment.segment_id
 
 
 @pytest.mark.parametrize("house", HOUSES)

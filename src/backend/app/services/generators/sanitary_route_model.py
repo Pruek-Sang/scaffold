@@ -509,6 +509,11 @@ def build_sanitary_route_model(input_data: GeneratorInput) -> SanitaryRouteModel
         floor_number=ground_stack.floor_number,
         source_status="derived_preliminary",
     )
+    # A soil stack that steps aside for a footing does not take the water riser with it.
+    water_step = 0.0
+    moved = (draft_axis or {}).get("moved_for_footings")
+    if moved and input_data.spec_json.get("site_drain_lane_version"):
+        water_step = float(moved["preferred_y_m"]) - ground_stack.y_m
     supply_nodes = [
         SanitaryNode(
             node_id=f"SUPPLY-F{stack.floor_number:02d}",
@@ -519,7 +524,7 @@ def build_sanitary_route_model(input_data: GeneratorInput) -> SanitaryRouteModel
                 else "Supply riser"
             ),
             x_m=stack.x_m + handedness * 3.0,
-            y_m=stack.y_m + 0.65,
+            y_m=round(stack.y_m + 0.65 + water_step, 4) if water_step else stack.y_m + 0.65,
             floor_number=stack.floor_number,
             source_status="derived_preliminary",
         )

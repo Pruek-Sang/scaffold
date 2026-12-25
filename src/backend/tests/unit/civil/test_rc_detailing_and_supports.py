@@ -215,7 +215,7 @@ def test_a_beam_over_a_room_grows_wider_before_it_hangs_below_the_wanted_height(
             assert all(t["clear_m"] < head["target_m"] for t in head["trials"] if t["width_m"] < beam["width_m"])
         else:
             assert beam["depth_m"] == min(depths.values())
-            assert max(depths) == rule["max_width_m"]
+            assert max(depths) == head["max_width_m"] <= rule["max_width_m"]
 
 
 def test_headroom_rule_skips_parking_and_uses_the_bedroom_height() -> None:
@@ -225,7 +225,8 @@ def test_headroom_rule_skips_parking_and_uses_the_bedroom_height() -> None:
 
     policy = resolve_civil_v2_profile({})["framing_policy"]
     floors = {1: {"id": "f1", "level_z_m": 0.0}}
-    beam = {"floor_number": 2, "start_x_m": 0.0, "end_x_m": 4.0, "start_y_m": 2.0, "end_y_m": 2.0, "top_z_m": 3.2}
+    beam = {"floor_number": 2, "start_x_m": 0.0, "end_x_m": 4.0, "start_y_m": 2.0, "end_y_m": 2.0,
+            "top_z_m": 3.2, "width_m": 0.2}
     shapes = {"r": area(0, 0, 4, 4)}
 
     def head(room_type: str) -> dict[str, Any] | None:
@@ -236,6 +237,18 @@ def test_headroom_rule_skips_parking_and_uses_the_bedroom_height() -> None:
     assert living is not None and bedroom is not None
     assert (living["target_m"], bedroom["target_m"], living["underside_from_m"]) == (2.7, 2.5, 3.151)
     assert _beam_headroom({**beam, "floor_number": 1}, floors, [], shapes, policy) is None
+
+    # Upstairs, basins stand on the high Y wall of a bathroom and drain beside the beam of that wall.
+    floors[2] = {"id": "f2", "level_z_m": 3.2}
+    shapes["bath"] = area(0, 0, 4, 2)
+    rooms = [{"id": "r", "floor_id": "f1", "room_type": "living_room"},
+             {"id": "bath", "floor_id": "f2", "room_type": "bathroom"}]
+    behind = _beam_headroom(beam, floors, rooms, shapes, policy)
+    front = _beam_headroom({**beam, "start_y_m": 0.0, "end_y_m": 0.0}, floors, rooms, shapes, policy)
+    side = _beam_headroom({**beam, "end_x_m": 0.0, "start_y_m": 0.0}, floors, rooms, shapes, policy)
+    assert behind is not None and front is not None and side is not None
+    assert behind["max_width_m"] == 0.2 and behind["kept_narrow_for_room_ids"] == ["bath"]
+    assert front["max_width_m"] == side["max_width_m"] == 0.3
 
 
 def test_guard_post_matches_a_hand_calculation_and_a_weak_size_fails() -> None:
