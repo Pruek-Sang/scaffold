@@ -2145,6 +2145,9 @@ async def execute_design_run(
             }, runtime_snapshot)
 
             # Use the workbook's quantity and conflict checks before freezing a separate draft subtotal.
+            if budget_enabled:
+                # Older runs omitted the scope sheet whenever a measured rate was missing.
+                runtime_snapshot["measured_gap_trace_version"] = 1
             takeoff = GeneratorInput(
                 project_id=run.project_id, project_name=project.name, project_code=project.code,
                 design_run_id=run.id, spec_id=run.spec_id, spec_version=runtime_snapshot["version"],

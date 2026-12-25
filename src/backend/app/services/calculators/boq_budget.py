@@ -379,7 +379,12 @@ def build_budget(data: Any, review: dict[str, Any]) -> dict[str, Any]:
         "subtotal_thb": subtotal, "vat_included_base_thb": included, "vat_thb": vat,
         "budget_total_thb": sum_thb((review["priced_total_thb"], subtotal, vat)),
     }
-    if spec.get("equipment_edition") and not unmatched:
+    # A measured quantity awaiting a rate is still a decision we can trace. Other
+    # gaps (e.g. missing sizing data) cannot be reconciled from the register.
+    traceable = spec.get("measured_gap_trace_version") == 1 and set(unmatched) <= {
+        row["ref"] for row in review["pending"]
+    }
+    if spec.get("equipment_edition") and (not unmatched or traceable):
         budget["scope_resolution"] = resolve_scope(review, budget)
     return budget
 
@@ -390,17 +395,20 @@ def resolve_scope(review: dict[str, Any], budget: dict[str, Any]) -> list[dict[s
     scheduled = {r["ref"]: r for r in budget["items"]}
     covered = {r["ref"]: r["basis"] for r in budget["covered"]}
     primary = {r["ref"]: r for r in review["prices"]}
+    missing = set(budget.get("unmatched", []))
     lines = [*review["pending"], *review["scope"]]
     if (len({r["ref"] for r in lines}) != len(lines) or len(scheduled) != len(budget["items"])
+            or len(missing) != len(budget.get("unmatched", []))
+            or missing & (scheduled.keys() | covered.keys() | primary.keys())
             or len(covered) != len(budget["covered"]) or len(primary) != len(review["prices"])
             or scheduled.keys() & covered.keys() or primary.keys() & (scheduled.keys() | covered.keys())):
         raise ValueError(f"{run}: duplicate BOQ coverage")
     pending = {r["ref"] for r in review["pending"]}
-    if pending != {k for k, v in scheduled.items() if v["group"] == "measured"}:
+    if pending != {k for k, v in scheduled.items() if v["group"] == "measured"} | missing:
         raise ValueError(f"{run}: measured budget reference mismatch")
     required = {r["ref"] for r in lines if r["status"] in {"REVIEW", "UNMEASURED", "UNPRICED"}}
     actual = {k for k, v in scheduled.items() if v["group"] not in {"device", "tank"}
-              and not k.startswith("valves.")} | covered.keys()
+              and not k.startswith("valves.")} | covered.keys() | missing
     if required != actual:
         raise ValueError(f"{run}: unmatched budget scope {sorted(required ^ actual)}")
     grade = "boq.civil_v2.formwork.grade_beam"
@@ -427,6 +435,11 @@ def resolve_scope(review: dict[str, Any], budget: dict[str, Any]) -> list[dict[s
                     or not quote["source"] or not quote["version"] or not quote["vat_basis"]):
                 raise ValueError(f"{run}/{key}: budget measurement or rate differs")
             status, basis = quote["status"], quote["code"]
+        elif key in missing:
+            if (row["status"] != "UNPRICED" or row.get("amount") is not None or not row.get("reason")
+                    or not unit or not qty or not Decimal(str(qty)).is_finite() or qty <= 0):
+                raise ValueError(f"{run}/{key}: invalid unpriced measurement")
+            status, basis = "UNPRICED", row["reason"]
         elif key in covered:
             status, basis = "INCLUDED", covered[key]
             if key == "roof_net":

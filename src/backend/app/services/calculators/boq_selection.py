@@ -55,8 +55,8 @@ def panel_selection(electrical: Mapping[str, Any]) -> Selection:
     phases = electrical.get("phase_count")
     amps = electrical.get("main_breaker_a")
     if (type(phases) is not int or phases not in (1, 3)
-            or type(amps) not in (int, float) or not math.isfinite(amps)
-            or amps <= 0 or not float(amps).is_integer()):
+            or isinstance(amps, bool) or not isinstance(amps, (int, float)) or amps <= 0
+            or (isinstance(amps, float) and (not math.isfinite(amps) or not amps.is_integer()))):
         return {
             "description": "ตู้เมนไฟฟ้าพร้อมอุปกรณ์ป้องกันหลัก",
             "catalog_code": "REQUIREMENT-MDB-UNKNOWN",
