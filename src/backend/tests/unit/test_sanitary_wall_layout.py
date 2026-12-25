@@ -199,9 +199,30 @@ def test_the_basis_takes_only_the_known_rule():
     before = build_mep_design_basis(snapshot)
     assert "layout_rule" not in before["sanitary_spatial_source"]
     after = build_mep_design_basis({**snapshot, "sanitary_layout_rule": RULE["rule_id"]})
-    assert after["sanitary_spatial_source"] == {**before["sanitary_spatial_source"], "layout_rule": RULE}
+    columns = snapshot["architecture_geometry"]["ancillary_geometry"]["columns"]
+    source = dict(after["sanitary_spatial_source"])
+    assert [(c["id"], c["x_m"], c["y_m"]) for c in source.pop("columns")] == [(c["id"], c["x_m"], c["y_m"]) for c in columns]
+    assert source == {**before["sanitary_spatial_source"], "layout_rule": RULE}
     with pytest.raises(ValueError, match="unknown wall layout rule"):
         build_mep_design_basis({**snapshot, "sanitary_layout_rule": "other"})
+
+
+def test_a_basin_steps_aside_for_a_column_behind_its_inlet():
+    """The inner column line of the right MUJI stands behind the first basin. Its cold water needs a free wall."""
+    column = {"id": "C-B3", "floor_id": None, "x_m": 5.375, "y_m": 13.425, "section_width_m": 0.2, "section_depth_m": 0.2}
+
+    def inlet(change=None):
+        room = _rooms("muji-right", _sanitary("muji-right", change=change))["Bathroom 1"]
+        return room["lavatory"], room["lavatory"]["source_ref"]["layout_ports"]["supply"][0], room["water_closet"]
+
+    before, x, toilet = inlet()
+    assert 5.375 - x == pytest.approx(0.1)  # The inlet is at the side of the column. No pipe body fits there.
+    after, x, same = inlet(lambda source: source.update(columns=[column]))
+    assert 5.375 - 0.1 - x >= 0.0225  # DN20 PPR has a 25 mm body, and 10 mm stays free beside it.
+    assert before["x_m"] - after["x_m"] == pytest.approx(0.025) and same["x_m"] == toilet["x_m"]
+    assert after["source_ref"]["layout_check"]["meets_targets"]
+    far, _, _ = inlet(lambda source: source.update(columns=[{**column, "y_m": 8.875}]))
+    assert far["x_m"] == before["x_m"]
 
 
 def test_a_room_that_is_too_small_gets_no_wall_layout():
