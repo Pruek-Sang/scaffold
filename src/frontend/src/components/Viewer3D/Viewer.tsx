@@ -23,6 +23,7 @@ import {
   type Options,
 } from "./model";
 import { exteriorBounds, houseCamera, views, type View } from "./camera";
+import { RoutePicker, type ViewerRoute } from "./RoutePicker";
 import {
   applyClay,
   buildCatalog,
@@ -275,10 +276,6 @@ const hotNames: Record<string, string> = {
   multipoint: "เครื่องแยกห้อง",
   central: "ถังรวม",
 };
-
-type ViewerRoute =
-  | NonNullable<Scene["layers"]["conduits"]>[number]
-  | NonNullable<Scene["layers"]["site_routes"]>[number];
 
 function RouteBreakdown({ s, route }: { s: Scene; route: ViewerRoute }) {
   const floor = s.storeys.find((f) => f.id === route.floor_id);
@@ -938,29 +935,12 @@ export default function Viewer({
           })}
           {routeList.length > 0 && (
             <div className="bim-route-details">
-              <select
-                aria-label="เลือกช่วงท่อ"
-                value={selectedRoute?.id ?? ""}
-                onChange={(e) => {
-                  const r = routeList.find((row) => row.id === e.target.value);
-                  pick(
-                    r
-                      ? {
-                          id: r.id,
-                          category: "circuit_id" in r ? "conduits" : "site",
-                          floor_id: r.floor_id,
-                        }
-                      : null,
-                  );
-                }}
-              >
-                <option value="">ดูทุกช่วงท่อที่เปิด</option>
-                {routeList.map((r) => (
-                  <option key={r.id} value={r.id}>
-                    {r.id} · {r.from} → {r.to}
-                  </option>
-                ))}
-              </select>
+              <RoutePicker
+                key={`${s.lineage.design_run_id}:${reset}:${layers.conduits}:${layers.site}`}
+                routes={routeList}
+                selected={selectedRoute}
+                pick={pick}
+              />
               {layers.site && (
                 <div>
                   น้ำเงิน · น้ำดี / เขียว · น้ำทิ้ง{" "}

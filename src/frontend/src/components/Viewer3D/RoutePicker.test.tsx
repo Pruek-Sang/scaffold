@@ -1,0 +1,117 @@
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, expect, it, vi } from "vitest";
+import { RoutePicker, type ViewerRoute } from "./RoutePicker";
+
+afterEach(cleanup);
+
+const site: ViewerRoute = {
+  id: "SW-04",
+  from: "SW-A",
+  to: "SW-B",
+  system: "supply",
+  floor_id: "ground",
+  length_m: 1,
+  dn_mm: 25,
+  points: [
+    [0, 0, 0],
+    [1, 0, 0],
+  ],
+};
+
+function leg(circuit: string, number = 1, length = 1): ViewerRoute {
+  return {
+    id: `${circuit}:${number}`,
+    circuit_id: circuit,
+    floor_id: "floor-2",
+    layer: "power",
+    conductors: 3,
+    shared: number === 2,
+    from: "LP-1",
+    to: `E-${number}`,
+    dn_mm: 20,
+    length_m: length,
+    points: [
+      [0, 0, 0],
+      [0, length, 0],
+    ],
+  };
+}
+
+const circuitList = () =>
+  screen.getByRole("combobox", { name: "กรองช่วงท่อตามวงจร" });
+const segmentList = () =>
+  screen.getByRole<HTMLSelectElement>("combobox", { name: "เลือกช่วงท่อ" });
+const ids = () => Array.from(segmentList().options, (option) => option.value);
+
+it("keeps all 251 legs accessible and orders circuits numerically without sorting the model", () => {
+  const routes = [
+    leg("C-14"),
+    ...Array.from({ length: 248 }, (_, i) => leg("C-2", i + 1)),
+    leg("C-13"),
+    leg("C-08"),
+  ];
+  const original = routes.map((route) => route.id);
+  render(<RoutePicker routes={routes} pick={vi.fn()} />);
+  expect(routes.map((route) => route.id)).toEqual(original);
+  expect(ids()).toHaveLength(252);
+  expect(ids().slice(-3)).toEqual(["C-08:1", "C-13:1", "C-14:1"]);
+  expect(new Set(ids().slice(1))).toEqual(new Set(original));
+  expect(circuitList()).toHaveDisplayValue("ทั้งหมด · 4 วงจร");
+});
+
+it("groups by exact circuit ID, counts shared legs once and preserves the picked floor", async () => {
+  const user = userEvent.setup();
+  const pick = vi.fn();
+  const routes = [leg("C-08", 2, 1.25), leg("C-08:1"), leg("C-08", 1, 0.5)];
+  render(<RoutePicker routes={routes} pick={pick} />);
+  await user.selectOptions(circuitList(), "C-08 · 2 ช่วง · 1.750 ม.");
+  expect(ids()).toEqual(["", "C-08:2", "C-08:1"]);
+  expect(pick).not.toHaveBeenCalled();
+  await user.selectOptions(segmentList(), "C-08:1");
+  expect(pick).toHaveBeenCalledWith({
+    id: "C-08:1",
+    category: "conduits",
+    floor_id: "floor-2",
+  });
+});
+
+it("clears a previous pick when changing group and restores the mixed list", () => {
+  const pick = vi.fn();
+  const routes = [leg("C-13"), leg("C-14"), site];
+  const { rerender } = render(
+    <RoutePicker routes={routes} selected={routes[0]} pick={pick} />,
+  );
+  fireEvent.change(circuitList(), { target: { value: "site" } });
+  expect(pick).toHaveBeenCalledWith(null);
+  rerender(<RoutePicker routes={routes} pick={pick} />);
+  expect(ids()).toEqual(["", "SW-04"]);
+  fireEvent.change(segmentList(), { target: { value: "SW-04" } });
+  expect(pick).toHaveBeenLastCalledWith({
+    id: "SW-04",
+    category: "site",
+    floor_id: "ground",
+  });
+  fireEvent.change(circuitList(), { target: { value: "" } });
+  expect(ids()).toEqual(["", "C-13:1", "C-14:1", "SW-04"]);
+});
+
+it("shows a 3D pick from another circuit even after narrowing the list", () => {
+  const pick = vi.fn();
+  const routes = [leg("C-01"), leg("C-14")];
+  const { rerender } = render(<RoutePicker routes={routes} pick={pick} />);
+  fireEvent.change(circuitList(), { target: { value: "circuit:C-01" } });
+  expect(ids()).toEqual(["", "C-01:1"]);
+  rerender(<RoutePicker routes={routes} selected={routes[1]} pick={pick} />);
+  expect(circuitList()).toHaveValue("circuit:C-14");
+  expect(segmentList()).toHaveValue("C-14:1");
+  fireEvent.change(segmentList(), { target: { value: "" } });
+  expect(pick).toHaveBeenCalledWith(null);
+});
+
+it("keeps the existing single segment chooser for site routes alone", () => {
+  render(<RoutePicker routes={[site]} pick={vi.fn()} />);
+  expect(screen.getAllByRole("combobox")).toHaveLength(1);
+  expect(ids()).toEqual(["", "SW-04"]);
+  expect(segmentList()).toHaveDisplayValue("ดูทุกช่วงท่อที่เปิด");
+});
