@@ -1698,10 +1698,14 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                 elif case.startswith("hip"):
                     top = "2.80" if record["floor_number"] == 1 else "2.70"  # The ground living room aims higher.
                     assert f"ฝ้าหลัก 2.60–{top} ม. เป้า 2.60–{top} ม." in text
-                    if record["floor_number"] == 1:
-                        assert "ใต้คาน" in text and "ต่ำกว่าเป้า" in text
-                    else:
-                        assert "ต่ำกว่าเป้า" not in text
+                if case.startswith(("hip", "muji")):
+                    # The plan names the lowest box of its own floor, and says that it stays below the target.
+                    level = next(str(f["id"]) for f in geometry["floors"]
+                                 if int(f["floor_number"]) == record["floor_number"])
+                    lowest = min(d["height_above_floor_mm"]
+                                 for finish in run["input_snapshot"]["architecture"]["ceiling_finishes"]
+                                 if str(finish["floor_id"]) == level for d in finish.get("beam_drops") or [])
+                    assert f"ใต้คาน {lowest / 1000:.3f} ม. ต่ำกว่าเป้า" in text, (record["floor_number"], lowest)
                 assert all(note in text for note in record["notes"]), [n for n in record["notes"] if n not in text]
                 assert not record["unprinted"], record["unprinted"]
                 for side, chain in record["opening_chains"].items():
@@ -2999,7 +3003,7 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         overhead = {b["id"] for b in roof_beam_bodies(snap["architecture_geometry"])}
         boxed = Counter(r["room_type"] for r in snap["architecture_geometry"]["rooms"] for f in boards
                         if f["room_id"] == r["id"] and any(d["beam_id"] in overhead for d in f.get("beam_drops") or []))
-        assert boxed == Counter({"bedroom": 3, "bathroom": 2, "hallway": 3} if case.startswith("hip-") else {
+        assert boxed == Counter({"bedroom": 3, "bathroom": 2, "hallway": 3} if case.startswith("hip") else {
             "bedroom": 1, "bathroom": 1, "hallway": 1, "dining_room": 1}), boxed
         assert bool(found["GABLE_WALL_TYPE"]["rows"]) == case.startswith("muji")
         if case.startswith("hip-"):
