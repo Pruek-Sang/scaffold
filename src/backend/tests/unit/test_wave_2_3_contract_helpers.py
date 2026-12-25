@@ -118,6 +118,54 @@ async def test_preview_accepts_partial_draft_but_never_an_empty_or_release_packa
         assert set(json.loads(archive.read("manifest.json"))["unavailable_codes"]) == {"X2", "AUTOLISP"}
 
 
+@pytest.mark.asyncio
+async def test_owner_package_names_the_documents_it_does_not_hold_yet(monkeypatch):
+    import io
+    import json
+    from datetime import datetime, timezone
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+    from uuid import uuid4
+    from zipfile import ZipFile
+
+    import pymupdf
+
+    from app.services import package_bundles as bundles
+    from app.services.exports import ExportService
+    from app.services.generators.cover_sheet_content import DOCUMENTS
+
+    project = SimpleNamespace(id=uuid4(), code="DRAFT", name="Example")
+    run = SimpleNamespace(id=uuid4(), created_at=datetime.now(timezone.utc), input_snapshot={})
+    required = bundles.PACKAGE_DOCUMENT_CODES["owner"]
+    expected = {*required, *bundles.OPTIONAL_PACKAGE_DOCUMENT_CODES["owner"]}
+    exports = {code: SimpleNamespace(id=uuid4(), format="pdf", content=b"x" * 200, export_metadata={},
+                                     design_run_id=run.id, file_size_bytes=200)
+               for code in expected - {"A-00", "A-12"}}
+    monkeypatch.setattr(bundles, "_get_project_or_error", AsyncMock(return_value=project))
+    monkeypatch.setattr(bundles, "_get_latest_design_run_or_error", AsyncMock(return_value=run))
+    monkeypatch.setattr(bundles, "_load_export_map", AsyncMock(return_value=exports))
+    monkeypatch.setattr(ExportService, "render_package_index", AsyncMock(return_value=b"%PDF" + b"0" * 200))
+
+    async def package():
+        bundle = await bundles.build_project_package(AsyncMock(), project.id, "owner", {"Project Owner"})
+        with ZipFile(io.BytesIO(bundle.content)) as archive:
+            with pymupdf.open(stream=archive.read("cover.pdf"), filetype="pdf") as cover:
+                assert len(cover) == 1
+                return json.loads(archive.read("manifest.json")), cover[0].get_text()
+
+    manifest, cover = await package()
+    assert set(manifest["unavailable_codes"]) == {"A-00", "A-12"}
+    assert manifest["expected_document_count"] == len(expected) == manifest["document_count"] + 2
+    assert all(code in cover and DOCUMENTS[code][1] in cover for code in ("A-00", "A-12"))
+
+    for code in ("A-00", "A-12"):
+        exports[code] = SimpleNamespace(id=uuid4(), format="pdf", content=b"x" * 200, export_metadata={},
+                                        design_run_id=run.id, file_size_bytes=200)
+    manifest, cover = await package()
+    assert manifest["unavailable_codes"] == [] and manifest["document_count"] == len(expected)
+    assert "ยังไม่มีในชุดนี้" not in cover
+
+
 def test_normalize_audience_accepts_zip_suffix() -> None:
     assert normalize_audience("engineer.zip") == "engineer"
     with pytest.raises(SignoffServiceError):

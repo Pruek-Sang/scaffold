@@ -26,6 +26,7 @@ SCOPES = {
         "tests/test_generators.py::TestOwnerSummaryGenerator",
         "tests/unit/test_w1_06_pdf_layout_polish.py::test_pipe_layout_callouts_avoid_overlapping_each_other",
         "tests/unit/test_wave_2_3_contract_helpers.py::test_preview_accepts_partial_draft_but_never_an_empty_or_release_package",
+        "tests/unit/test_wave_2_3_contract_helpers.py::test_owner_package_names_the_documents_it_does_not_hold_yet",
         "tests/unit/bim_lapin/test_bim_lapin_bridge.py::test_lapin_3d_ifc4_and_intent_determinism_and_coordinate_parity",
         "tests/unit/test_warning_register.py",
         "tests/unit/test_source_gap_evidence.py",
