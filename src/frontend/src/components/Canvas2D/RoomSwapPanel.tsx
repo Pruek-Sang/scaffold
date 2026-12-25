@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import {
   ApiError,
@@ -7,6 +7,7 @@ import {
   fetchLayoutPromotion,
   previewBoundedLayout,
 } from "../../services/scaffoldApi";
+import { layoutDraftsKey } from "../../services/projectQueryKeys";
 import { gateNames } from "./layoutGates";
 import type { RoomLayoutDTO } from "./types";
 
@@ -37,6 +38,7 @@ export default function RoomSwapPanel({
   rooms: RoomLayoutDTO[];
   onCommitted: (runId: string) => void;
 }) {
+  const queryClient = useQueryClient();
   const [first, setFirst] = useState("");
   const [second, setSecond] = useState("");
   const choices = rooms.filter((room): room is SwapRoom =>
@@ -56,6 +58,10 @@ export default function RoomSwapPanel({
         ...request,
         draft_id: preview.data!.draft_id,
         source_fingerprint: preview.data!.source_fingerprint,
+      }),
+    onSuccess: () =>
+      void queryClient.invalidateQueries({
+        queryKey: layoutDraftsKey(projectId),
       }),
   });
   const saved = commit.data;

@@ -180,6 +180,10 @@ def _preliminary_wall_height_m(spec_json: Mapping[str, Any] | None) -> Decimal:
     return Decimal(f"{needed:.2f}")
 
 
+# Depth kept for the 200 mm floor beam over the stair window, measured down from the upper floor level.
+STAIR_WINDOW_BEAM_M = 0.45
+
+
 def _preliminary_vehicle_opening_height_m(
     spec_json: Mapping[str, Any] | None,
     wall_height_m: Decimal,
@@ -3066,6 +3070,10 @@ async def _refresh_preliminary_floor_openings(
         # The roof ring beam runs above the upper panel, so its head stays under the beam.
         win_h = 1.50 if hip_glass and floor.floor_number == 1 else 1.20
         win_sill = 1.10
+        if hip_glass and floor.floor_number == 1:
+            # The floor beam above carries the stair beam and cannot be wider without hanging over the half landing.
+            storey = _extract_float(project_spec.spec_json, "engineering", "floor_to_floor_m", default=3.0) or 3.0
+            win_h = round(min(win_h, storey - STAIR_WINDOW_BEAM_M - win_sill), 3)
         # Compare in millimetres to avoid dropping an exactly fitting 2.80 m panel.
         if round(float(wall.height_m) * 1000, 6) < round((win_sill + win_h + 0.20) * 1000, 6):
             continue
@@ -3905,7 +3913,7 @@ async def materialize_brief_to_rooms(
         "rooms": room_rows,
         "boundaries": [{"room_id": vertex.room_id, "vertex_order": vertex.vertex_order,
                         "x_m": vertex.x_m, "y_m": vertex.y_m} for vertex in vertices],
-        "walls": [{key: getattr(wall, key) for key in ("start_x_m", "start_y_m", "end_x_m", "end_y_m")}
+        "walls": [{key: getattr(wall, key) for key in ("id", "start_x_m", "start_y_m", "end_x_m", "end_y_m")}
                   for wall in walls],
         "ancillary_geometry": {"stair_shafts": [
             {key: getattr(stair, key) for key in
@@ -3951,15 +3959,21 @@ async def materialize_brief_to_rooms(
 
     selected_grid = base_grid
     if coordinate_openings:
+        # A moved axis can also take the place of the front door. The unmoved axis then gets its turn.
+        blocked = _OpeningCirculationConflict if base_grid.unmoved is None else OpeningAssemblyInputError
         try:
             await refresh_openings(base_grid, validate_only=True)
-        except _OpeningCirculationConflict as original_conflict:
-            for candidate in opening_clearance_grid_candidates(base_grid, room_rows, policy):
+        except blocked as original_conflict:
+            # A door comes before a column on its wall line, so the axis may return to where the span rule put it.
+            bases = [base_grid.unmoved, base_grid] if base_grid.unmoved is not None else [base_grid]
+            options = ((base, candidate) for base in bases for candidate in (
+                *([base] if base is not base_grid else []), *opening_clearance_grid_candidates(base, room_rows, policy)))
+            for base, candidate in options:
                 try:
                     await refresh_openings(candidate, validate_only=True)
-                except _OpeningCirculationConflict:
+                except blocked:
                     continue
-                selected_grid = candidate
+                base_grid, selected_grid = base, candidate
                 break
             else:
                 raise original_conflict

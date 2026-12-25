@@ -51,6 +51,23 @@ def test_open_leaf_leaves_the_measured_passage(hall: float, leaf: float, x0: flo
     assert row["value"] == pytest.approx(1000 * (hall - leaf) - 75, abs=0.1)
     assert (row["limit"], row["limit_basis"], row["status"]) == (1000.0, "OWNER_DRAFT", "OUTSIDE_LIMIT")
     assert row["element_ids"] == ["door", "hall"] and "Sitting" in row["place"]
+    assert f"เมื่อปิด {1000 * hall - 150:.0f} มม." in row["note"]
+    assert row["note"].count("ไม่พบชนในข้อมูล") == 2
+    fixtures = [{"kind": "shower", "room_id": "room", "body_m": [x0, hall + 0.2, x0 + 6, hall + 0.4]}]
+    blocked, = [r for way in ("inward", "outward")
+                for r in _rows(_house(hall=hall, leaf=leaf, x0=x0, direction=way),
+                               "DOOR_LEAF_PASSAGE", fixtures=fixtures)]
+    assert blocked["note"].count("ฝักบัว") == 2 and blocked["value"] == row["value"]
+    # A return counter overlaps only the hinge on the first end of this wall.
+    counter = {"kind": "kitchen_sink", "room_id": "room", "body_m": [x0, hall + 2, x0 + 1, hall + 3],
+               "counters_m": {"side": [x0 + 2, hall + 0.65, x0 + 2.05, hall + 2]}}
+    kitchen, = [r for way in ("inward", "outward")
+                for r in _rows(_house(hall=hall, leaf=leaf, x0=x0, direction=way),
+                               "DOOR_LEAF_PASSAGE", fixtures=[counter])]
+    assert "ซ้าย เคาน์เตอร์" in kitchen["note"] and "ขวา ไม่พบชน" in kitchen["note"]
+    clipped, = [r for way in ("inward", "outward")
+                for r in _rows(_house(hall=0.8, leaf=1.0, direction=way), "DOOR_LEAF_PASSAGE")]
+    assert clipped["value"] == 0
 
 
 def test_a_wide_hall_or_an_ordinary_room_is_not_reported() -> None:

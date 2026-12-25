@@ -112,19 +112,30 @@ def pending_rows(civil_v2: Mapping[str, Any], roof_register: Any = None) -> list
     if str(profile["seismic"].get("status")) in {"NEEDS_SITE_DATA", "PENDING", "None"}:
         rows.append(["แผ่นดินไหว", "ยังไม่ได้คำนวณ รอจังหวัดและชั้นดิน", "C3 ชุด U5 U6, STR-CALC ข้อ 6.1"])
     if _roof_checks(civil_v2):
-        rows.append(["แรงลมบนหลังคา", "ค่าสมมติ รอที่ตั้งและสภาพโดยรอบ", "A7, C3, STR-CALC ข้อ 6.2"])
+        sited = any("Wind: " in str(check["loads"].get("load_source")) for check in _roof_checks(civil_v2))
+        rows.append(["แรงลมบนหลังคา", "คำนวณจากจังหวัดอ้างอิง รอที่ตั้งจริงและสภาพโดยรอบ" if sited
+                     else "ค่าสมมติ รอที่ตั้งและสภาพโดยรอบ", "A7, C3, STR-CALC ข้อ 6.2"])
     strength = _register_values(roof_register).get("material_defaults.concrete_fck_mpa")
     if strength is not None and abs(float(strength) - float(material["fc_mpa"])) > 0.01:
         rows.append(["คอนกรีต จุดรองรับหลังคา",
                      f"ข้อ 7 ใช้ {float(strength):g} MPa แต่เสาและคานใช้ {float(material['fc_mpa']):.2f} MPa",
                      "STR-CALC ข้อ 7, A7"])
-    stairs = sorted({str(room["room_code"]) for room in civil_v2["framing"]["room_loads"]
-                     if ("stair" in str(room["room_code"]).lower() or "landing" in str(room["room_code"]).lower())
-                     and str(room["room_type"]) != "stair" and float(room["live_load_kn_m2"]) < 3.0})
+    stairs: dict[float, set[str]] = {}
+    for room in civil_v2["framing"]["room_loads"]:
+        code = str(room["room_code"])
+        identity = f"{code} {room.get('room_name') or ''}".lower()
+        if (str(room["room_type"]).lower() in {"stair", "landing"}
+                or any(key in identity for key in ("stair", "landing", "บันได", "ชานพัก"))):
+            stairs.setdefault(float(room["live_load_kn_m2"]), set()).add(code)
     if stairs:
+        applied = ", ".join(f"{', '.join(sorted(names))} {load:g}" for load, names in sorted(stairs.items()))
         rows.append(["น้ำหนักจรโถงและชานบันได",
-                     f"{', '.join(stairs)} ใช้ค่าทางเดินในบ้าน 2.0 kN/m² ส่วนบันไดในเกณฑ์เดียวกันคือ 3.0",
+                     f"{applied} kN/m² · ยืนยันการใช้งานและจุดรองรับ กฎกระทรวง 2566 ข้อ 11 "
+                     "กลุ่ม 6 บ้านพักอาศัย บันไดขั้นต่ำ 200 กก./ตร.ม.",
                      "C4, STR-CALC ข้อ 6.2"])
+    for room in civil_v2["framing"]["room_loads"]:
+        if "minimum_kgf_m2" in room and room["minimum_kgf_m2"] is None:
+            rows.append(["ประเภทการใช้งาน", f"{room['room_code']} รอยืนยันกลุ่มตามข้อ 11", "C4, STR-CALC ข้อ 6.2"])
     rows += [
         ["ระยะทาบ ฝัง งอ และเหล็กเดือย", "ยังไม่มีในแบบ", "C4, REBAR-SCHEDULE"],
         ["ส่วนผสม การทดสอบ การบ่ม และอายุถอดแบบ", "ยังไม่มีในแบบ วิศวกรกำหนด", "STR-CALC, BOQ-CONC"],

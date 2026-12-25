@@ -14,12 +14,13 @@ from reportlab.lib.units import mm
 from reportlab.pdfgen import canvas as pdf_canvas
 
 from app.services.calculators.civil_v2 import run_civil_v2_pipeline
+from app.services.calculators.roof_structure import _ring_design
 from app.services.calculators.roof_support_register import (
     openings_under_ring, plane_supports, roof_joints, roof_supports, roof_tie_beams, top_columns,
 )
 from app.services.generators.roof_frame_views import AZIMUTHS, frame_sets, project
 from app.services.generators.roof_support_sheets import (
-    OPEN_TEXT, ROLES, SHEET_NAME, draw_roof_support_sheets, id_ranges, member_rows, open_rows, roof_support_book_sheet,
+    DESIGN_SHEET, OPEN_TEXT, ROLES, SHEET_NAME, draw_roof_support_sheets, id_ranges, member_rows, open_rows, roof_support_book_sheet,
 )
 from tests.unit.civil.test_civil_v2_benchmarks import (
     _asymmetric_one_storey_gable_with_canopy, _l_shaped_hip_two_storey_house,
@@ -160,6 +161,50 @@ def test_both_roof_families_have_a_bearing_at_every_member(houses: dict[str, dic
     assert {ids[r["on"]] for m in hip["members"] for r in m["rests"] if r["kind"] == "column"} <= bearing
 
 
+def test_the_drafted_hip_roof_stands_on_designed_beams_and_posts(houses: dict[str, dict[str, Any]]) -> None:
+    geometry = houses["hip"]["architecture_geometry"]
+    structure = geometry["ancillary_geometry"]["roof_structure_v2"]
+    roof = roof_supports(houses["hip"])
+    assert structure["passed"] and not structure["gaps"] and roof["structure"] == structure
+    assert {o["code"] for p in roof["planes"] for o in p["open"]} <= {"no_tie_beam"}
+    rings = {r["code"]: r for r in structure["ring_beams"]}
+    steel = {t["code"]: t for t in structure["tie_beams"]}
+    assert {t["code"]: (t["width_m"], t["depth_m"]) for t in roof["ties"]} == {
+        code: (r["design"]["width_mm"] / 1000, r["design"]["depth_mm"] / 1000) for code, r in rings.items()}
+    for post in structure["posts"]:
+        # Each ridge node stands on a named beam and its load reaches the ring beams.
+        assert post["on"] in rings or post["on"] in steel
+        assert post["bottom_mm"] < post["top_mm"] and post["design"]["passed"]
+    for tie in steel.values():
+        push = next(p["actions_kn"]["dead_kn"] for p in structure["posts"] if p["on"] == tie["code"])
+        own = tie["design"]["mass_kg_m"] * tie["length_mm"] * 9.80665e-6
+        assert sum(p["actions_kn"]["dead_kn"] for code in tie["rings"] for p in rings[code]["points"]
+                   if p["source"] == tie["code"]) == pytest.approx(push + own, abs=1e-3)
+    # Column heads end at the ring top, and the weight of every ring beam goes on into the columns.
+    heads = {c["id"]: c["z_bottom_m"] + c["height_m"] for c in geometry["ancillary_geometry"]["columns_v2"]}
+    assert all(heads[key] == pytest.approx(level, abs=1e-3) for key, level in structure["column_tops_m"].items())
+    assert sum(structure["column_dead_kn"].values()) == pytest.approx(sum(r["dead_kn"] for r in rings.values()), abs=1e-3)
+
+
+def test_a_ring_beam_over_an_open_room_is_the_shallowest_that_passes(houses: dict[str, dict[str, Any]]) -> None:
+    structure = houses["hip"]["architecture_geometry"]["ancillary_geometry"]["roof_structure_v2"]
+    material = {"fc_mpa": 23.5, "fy_main_mpa": 390.0, "fy_tie_mpa": 235.0, "concrete_unit_weight_kn_m3": 24.0}
+    load = [{"at_mm": 2275.0, "actions_kn": {"dead_kn": 6.0, "light_dead_kn": 4.0, "roof_live_kn": 6.0,
+                                             "wind_down_kn": 2.0, "wind_uplift_kn": 6.0}}]
+    plain = _ring_design(4350.0, 100.0, load, [], material, 40.0, 600.0)
+    slim = _ring_design(4350.0, 100.0, load, [], material, 40.0, 600.0, 0.0)
+    kept = _ring_design(4350.0, 100.0, load, [], material, 40.0, 600.0, 0.0, 300.0)
+    # Less depth is never taken without strength, shear and deflection of its own.
+    assert plain["passed"] and slim["passed"] and slim["depth_mm"] < plain["depth_mm"] <= kept["depth_mm"]
+    assert max(slim["moment_kn_m"] / slim["moment_capacity_kn_m"], slim["shear_kn"] / slim["shear_capacity_kn"],
+               slim["deflection_mm"] / slim["deflection_limit_mm"]) <= 1
+    for ring in structure["ring_beams"]:
+        room = ring.get("headroom")
+        if room:
+            assert room["target_met"] == (room["clear_m"] >= room["target_m"] - 1e-9)
+        assert ring["bottom_mm"] == ring["top_mm"] - ring["design"]["depth_mm"]
+
+
 def test_runs_without_the_review_or_the_column_register_stay_as_issued(houses: dict[str, dict[str, Any]]) -> None:
     spec = houses["gable"]
     assert roof_supports({**spec, "roof_review_version": 0}) is None
@@ -213,6 +258,7 @@ def test_views_show_every_part_once_from_opposite_sides(houses: dict[str, dict[s
         roof = roof_supports(spec)
         sets = frame_sets(roof, ROLES)
         assert [s["number"] for s in sets] == list(range(1, len(sets) + 1))
+        assert len({(s["kind"], s["roof"], s["name"]) for s in sets}) == len(sets)  # No two rows of the key read the same.
         steel = Counter(i["id"] for s in sets if s["kind"] in {"support", "rafter", "purlin"} for i in s["items"])
         assert steel == Counter(m["id"] for p in roof["planes"] for m in p["members"])
         total = sum(s["total_m"] for s in sets if s["kind"] in {"support", "rafter", "purlin"})
@@ -275,6 +321,12 @@ def test_workbook_sheet_lists_quantities_apart_from_prices(houses: dict[str, dic
         assert sum(row[6] for row in rows if row[0] == "น้ำหนักเหล็กสุทธิ (กก.)") == pytest.approx(
             sum(p["steel_kg"] for p in roof["planes"]))
         assert len([row for row in rows if row[5] in {text[1] for text in OPEN_TEXT.values()}]) == len(open_rows(roof))
+        structure = roof.get("structure")
+        assert (DESIGN_SHEET in book.sheetnames) == bool(structure)
+        if structure:
+            printed = {str(value) for row in book[DESIGN_SHEET].iter_rows(values_only=True) for value in row if value}
+            assert {r["code"] for key in ("ring_beams", "tie_beams", "posts") for r in structure[key]} <= {
+                word for text in printed for word in text.replace(",", " ").split()}
         empty = openpyxl.Workbook()
         roof_support_book_sheet(empty, SimpleNamespace(spec_json={}))  # type: ignore[arg-type]
         assert SHEET_NAME not in empty.sheetnames

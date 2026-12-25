@@ -13,8 +13,10 @@ from __future__ import annotations
 import math
 from typing import Any
 
+from .rc_detailing import hook_extension_m, tension_lap_mm
 
-# Preliminary allowances for the bar list. They are not a designed lap, hook or embedment length.
+
+# Allowances of Runs frozen before the bar lengths were designed. New rows carry their own lengths.
 BEAM_ANCHORAGE_ALLOWANCE_M = 0.60
 COLUMN_LAP_ALLOWANCE_M = 0.60
 
@@ -64,7 +66,8 @@ def rc_detail_pages(bundle: dict[str, Any]) -> list[dict[str, Any]]:
                 if beam:
                     if (first["qty"] != card["top"] + card["bot"]
                             or first["remark"] != f"top {card['top']} / bot {card['bot']}"
-                            or abs((first["length_m"] - BEAM_ANCHORAGE_ALLOWANCE_M) * 1000 - card["span"]) > 0.6
+                            or abs((first["length_m"] - first.get("extension_m", BEAM_ANCHORAGE_ALLOWANCE_M)) * 1000
+                                   - card["span"]) > 0.6
                             or second["qty"] != len(card["stations"])):
                         raise ValueError(f"Inconsistent beam schedule for {code}")
                     if detail:
@@ -74,6 +77,8 @@ def rc_detail_pages(bundle: dict[str, Any]) -> list[dict[str, Any]]:
                                 or abs(extra["length_m"] * 1000 - detail["cut_mm"][0]) > 0.001):
                             raise ValueError(f"Inconsistent beam extras for {code}")
                     card.update(link_count=second["qty"], cut=first["length_m"] * 1000)
+                    if first.get("ends"):
+                        card["ends"] = first["ends"]
                 else:
                     layers = 1 if card["ground"] else 2
                     revised = bundle["rebar_takeoff"].get("slab_layer_basis") == "design_faces/1"
@@ -84,7 +89,7 @@ def rc_detail_pages(bundle: dict[str, Any]) -> list[dict[str, Any]]:
                         qty = (_bars_across(transverse, card["pitch"]) * layers if revised
                                else max(2, math.ceil((transverse / 1000) / (card["pitch"] / 1000)) + 1))
                         idx = 0 if axis == "x" else 1
-                        cut_mm = detail["cut_mm"][idx] if detail else card[axis]
+                        cut_mm = detail["cut_mm"][idx] if detail else card[axis] + 1000 * entry.get("extension_m", 0.0)
                         bend = f" bend {detail['bend_per_end_mm'][idx]}mm/end" if detail else ""
                         note = f"{card['action']} @{card['pitch']}mm" + (f" x{layers}" if revised else "") + bend
                         if (f" {axis.upper()} (" not in entry["element"]
@@ -102,7 +107,7 @@ def rc_detail_pages(bundle: dict[str, Any]) -> list[dict[str, Any]]:
     return pages
 
 
-def _bar_kg_per_m(dia_mm: int) -> float:
+def bar_kg_per_m(dia_mm: int) -> float:
     return (dia_mm ** 2) / 162.0
 
 
@@ -113,12 +118,16 @@ def build_canonical_rebar_and_concrete_takeoff(
     beam_designs: list[dict[str, Any]],
     foundations: list[dict[str, Any]],
     profile: dict[str, Any],
+    column_designs: list[dict[str, Any]] | None = None,
+    panel_areas: dict[str, tuple[float, float]] | None = None,
 ) -> dict[str, Any]:
     """Assemble deterministic per-member rebar rows and net concrete/formwork quantities."""
     mat = profile["materials"]
     main_grade = str(mat["main_rebar_grade"])
     tie_grade = str(mat["tie_rebar_grade"])
     beam_design_by_id = {str(b["beam_id"]): b for b in beam_designs}
+    column_design_by_id = {str(row["column_id"]): row for row in column_designs or []}
+    covers = profile["covers_mm"]
 
     rebar_rows: list[dict[str, Any]] = []
     concrete_rows: list[dict[str, Any]] = []
@@ -134,10 +143,11 @@ def build_canonical_rebar_and_concrete_takeoff(
         qty: int,
         grade: str,
         remark: str,
+        **detailing: Any,
     ) -> None:
         nonlocal idx
         idx += 1
-        weight_kg = round(qty * cut_length_m * _bar_kg_per_m(diameter_mm), 2)
+        weight_kg = round(qty * cut_length_m * bar_kg_per_m(diameter_mm), 2)
         rebar_rows.append(
             {
                 "no": idx,
@@ -150,6 +160,7 @@ def build_canonical_rebar_and_concrete_takeoff(
                 "weight_kg": weight_kg,
                 "grade": grade,
                 "remark": remark,
+                **detailing,
             }
         )
 
@@ -191,7 +202,22 @@ def build_canonical_rebar_and_concrete_takeoff(
                 grade=main_grade,
                 remark=f"bot-Y @{rb['spacing_mm']}mm",
             )
-        elif ftype == "pile_cap":
+        elif ftype == "pile_cap" and rb.get("bar_sets"):
+            sets = {(int(row["qty"]), float(row["cut_length_m"])) for row in rb["bar_sets"]}
+            both_ways = len(sets) == 1
+            for bar_set in rb["bar_sets"][:1] if both_ways else rb["bar_sets"]:
+                dia, direction = int(bar_set["diameter_mm"]), "B.W." if both_ways else str(bar_set["direction"])
+                _add_rebar(
+                    member_id=code,
+                    element_label=f"{code} Pile Cap Bottom {direction} (DB{dia})",
+                    category="footing",
+                    diameter_mm=dia,
+                    cut_length_m=float(bar_set["cut_length_m"]),
+                    qty=int(bar_set["qty"]) * (2 if both_ways else 1),
+                    grade=main_grade,
+                    remark=f"{fnd['pile_count']}-pile cap",
+                )
+        elif ftype == "pile_cap":  # A frozen Run from before the two directions were separate.
             dia = int(rb["diameter_mm"])
             cut_l = float(rb["cut_length_m"])
             n_dir = int(rb["bars_per_direction"])
@@ -228,12 +254,43 @@ def build_canonical_rebar_and_concrete_takeoff(
                 category="footing",
                 diameter_mm=16,
                 cut_length_m=cut_l,
-                qty=max(8, int(round(float(rb["total_weight_kg"]) / max(0.1, cut_l * _bar_kg_per_m(16))))),
+                qty=max(8, int(round(float(rb["total_weight_kg"]) / max(0.1, cut_l * bar_kg_per_m(16))))),
                 grade=main_grade,
                 remark="combined top+bot+trans",
             )
 
+    # ── 1b. Pedestals between the pads and the ground slab, with the starter bars of the columns ──
+    for fnd in foundations:
+        for post in fnd.get("pedestals") or ():
+            code, side, rise = str(post["pedestal_code"]), float(post["side_m"]), float(post["height_m"])
+            concrete_rows.append({
+                "member_id": code, "category": "pedestal", "footing_code": str(fnd["footing_code"]),
+                "net_volume_m3": round(side * side * rise, 4), "formwork_m2": round(4 * side * rise, 4),
+            })
+            dia, tie_dia = int(post["bar_diameter_mm"]), int(post["tie_diameter_mm"])
+            _add_rebar(
+                member_id=code, element_label=f"{code} Pedestal Starter (DB{dia})", category="pedestal",
+                diameter_mm=dia, cut_length_m=float(post["cut_length_m"]), qty=int(post["bar_count"]), grade=main_grade,
+                remark=f"starter lap {post['lap_m']:.2f}m, hook in {fnd['footing_code']}", lap_m=post["lap_m"],
+                embedment_m=round(post["embedment_mm"] / 1000, 3), shape="L",
+            )
+            cage = side - 2 * float(covers["beam_column"]) / 1000
+            _add_rebar(
+                member_id=code, element_label=f"{code} Pedestal Tie (RB{tie_dia})", category="pedestal",
+                diameter_mm=tie_dia, cut_length_m=round(4 * cage + 0.15, 3),
+                qty=max(3, math.ceil(rise * 1000 / post["tie_spacing_mm"] - 1e-9) + 1) + 2, grade=tie_grade,
+                remark=f"stirrup @{post['tie_spacing_mm']}mm",
+            )
+
     # ── 2. Multi-storey Columns (separate from footing & beam net volume) ─
+    storeys_by_stack: dict[str, list[dict[str, Any]]] = {}
+    for col in framing["columns"]:
+        storeys_by_stack.setdefault(str(col["stack_id"]), []).append(col)
+    top_cover = float(covers["beam_column"]) / 1000
+
+    def _is_stub(column: dict[str, Any] | None) -> bool:
+        return bool(((column or {}).get("properties") or {}).get("terrace_curb_stub"))
+
     for col in framing["columns"]:
         col_label = str(col["column_label"])
         col_b = float(col["section_width_m"])
@@ -250,30 +307,87 @@ def build_canonical_rebar_and_concrete_takeoff(
                 "formwork_m2": fw,
             }
         )
-        # Standard residential 200x200 RC column: 4-DB12 main + RB9@150 ties (plus the lap allowance)
-        main_len = round(col_h + COLUMN_LAP_ALLOWANCE_M, 3)
+        design = column_design_by_id.get(str(col["id"]), {})
+        bar_dia, bar_count = int(design.get("bar_diameter_mm", 12)), int(design.get("bar_count", 4))
+        tie_dia, tie_pitch = int(design.get("tie_diameter_mm", 9)), int(design.get("tie_spacing_mm", 150))
+        above = min((c for c in storeys_by_stack[str(col["stack_id"])] if c["floor_number"] > col["floor_number"]),
+                    key=lambda c: int(c["floor_number"]), default=None)
+        # Bars rise from the splice above each floor. A curb stub hangs its bars one splice below instead.
+        splice = tension_lap_mm(bar_dia, mat) / 1000
+        lap = splice if _is_stub(col) or (above is not None and not _is_stub(above)) else 0.0
+        extension = round(lap - (top_cover if above is None or _is_stub(above) else 0.0), 3)
         tie_perim = round(2.0 * ((col_b - 0.08) + (col_d - 0.08)) + 0.15, 3)
-        tie_qty = max(6, math.ceil(col_h / 0.15) + 1)
+        tie_qty = max(6, math.ceil(col_h * 1000 / tie_pitch - 1e-9) + 1)
         _add_rebar(
             member_id=col_label,
-            element_label=f"{col_label} Column Main (DB12)",
+            element_label=f"{col_label} Column Main (DB{bar_dia})",
             category="column",
-            diameter_mm=12,
-            cut_length_m=main_len,
-            qty=4,
+            diameter_mm=bar_dia,
+            cut_length_m=round(col_h + extension, 3),
+            qty=bar_count,
             grade=main_grade,
-            remark="vertical+lap",
+            remark=f"vertical+lap {lap:.2f}m" if lap else "vertical, top cover",
+            lap_m=lap,
+            extension_m=extension,
         )
         _add_rebar(
             member_id=col_label,
-            element_label=f"{col_label} Column Tie (RB9)",
+            element_label=f"{col_label} Column Tie (RB{tie_dia})",
             category="column",
-            diameter_mm=9,
+            diameter_mm=tie_dia,
             cut_length_m=tie_perim,
             qty=tie_qty,
             grade=tie_grade,
-            remark="stirrup @150mm",
+            remark=f"stirrup @{tie_pitch}mm",
         )
+
+    side_by_storey = {(str(c["stack_id"]), int(c["floor_number"])): (float(c["section_width_m"]), float(c["section_depth_m"]))
+                      for c in framing["columns"]}
+    ground_number = min(int(c["floor_number"]) for c in framing["columns"])
+
+    def _beam_ends(beam: dict[str, Any], dia: int, cover_mm: float) -> list[dict[str, Any]]:
+        """Bars run half a splice past the centre of an inner support, or hook at the far face of an outer one."""
+        ends = []
+        number = int(beam["floor_number"])
+        for stack in beam["support_stack_ids"]:
+            width = side_by_storey[str(stack), max(ground_number, number - 1)][beam["axis"] == "Y"] if stack else float(beam["width_m"])
+            inner = stack is not None and any(other is not beam and other["axis"] == beam["axis"] and stack in other["support_stack_ids"]
+                        for other in framing["beams"] if int(other["floor_number"]) == number)
+            lap = tension_lap_mm(dia, mat) / 1000
+            embed = width / 2 + lap / 2 if inner else width - cover_mm / 1000 - 0.009
+            ends.append({"kind": "lap" if inner else "hook", "embedment_m": round(embed, 3),
+                         "added_m": round(embed + (0.0 if inner else hook_extension_m(dia)), 3)})
+        return ends
+
+    # ── 2b. Stair flights, landings and landing posts ─────────────────────
+    for frame in framing.get("stair_frames") or ():
+        for strip in frame["designs"]:
+            code = str(strip["code"])
+            concrete_rows.append({"member_id": code, "category": "stair", "floor_number": int(frame["bottom_floor"]),
+                                  "net_volume_m3": strip["concrete_m3"], "formwork_m2": strip["formwork_m2"]})
+            for key, name, pitch in (("main", "Main", strip["bar_spacing_mm"]),
+                                     ("distribution", "Distribution", strip["distribution_spacing_mm"])):
+                _add_rebar(
+                    member_id=code, element_label=f"{code} Stair {name} (DB{strip['bar_diameter_mm']})", category="stair",
+                    diameter_mm=int(strip["bar_diameter_mm"]), cut_length_m=float(strip[key]["length_m"]),
+                    qty=int(strip[key]["qty"]), grade=main_grade, remark=f"both faces @{pitch}mm",
+                )
+        landing = next((b for b in framing["beams"] if b["id"] == frame.get("landing_beam_id")), None)
+        for post in frame["posts"]:
+            side, rise = float(post["side_m"]), post["z_top_m"] - post["z_bottom_m"]
+            clear_rise = rise - (float(landing["depth_m"]) if landing else 0.0)
+            concrete_rows.append({"member_id": post["code"], "category": "stair", "floor_number": int(frame["bottom_floor"]),
+                                  "net_volume_m3": round(side * side * clear_rise, 4), "formwork_m2": round(4 * side * clear_rise, 4)})
+            _add_rebar(
+                member_id=post["code"], element_label=f"{post['code']} Landing Post Main (DB12)", category="stair", diameter_mm=12,
+                cut_length_m=round(rise + 2 * hook_extension_m(12) + 0.30, 3), qty=4, grade=main_grade,
+                remark=f"hooked in {post['host_beam_code']}",
+            )
+            _add_rebar(
+                member_id=post["code"], element_label=f"{post['code']} Landing Post Tie (RB9)", category="stair", diameter_mm=9,
+                cut_length_m=round(4 * (side - 0.08) + 0.15, 3), qty=max(3, math.ceil(clear_rise / 0.15 - 1e-9) + 1), grade=tie_grade,
+                remark="stirrup @150mm",
+            )
 
     # ── 3. Grade Beams & Floor Beams (net clear span between column faces) ─
     for beam in framing["beams"]:
@@ -299,18 +413,23 @@ def build_canonical_rebar_and_concrete_takeoff(
         link_dia = int(bd.get("stirrup_diameter_mm", 9))
         pitch_mm = int(bd.get("stirrup_pitch_mm", 150))
 
-        main_cut_m = round(clear_l + BEAM_ANCHORAGE_ALLOWANCE_M, 3)
+        beam_cover = float(covers["grade_beam_formed" if fl_num == ground_number else "beam_column"])
+        ends = _beam_ends(beam, bar_dia, beam_cover)
+        extension = round(sum(end["added_m"] for end in ends), 3)
         _add_rebar(
             member_id=bcode,
             element_label=f"{bcode} Beam Main Top+Bot (DB{bar_dia})",
             category=cat,
             diameter_mm=bar_dia,
-            cut_length_m=main_cut_m,
+            cut_length_m=round(clear_l + extension, 3),
             qty=n_top + n_bot,
             grade=main_grade,
             remark=f"top {n_top} / bot {n_bot}",
+            extension_m=extension,
+            ends=ends,
         )
-        link_perim = round(2.0 * (max(0.10, bw - 0.08) + max(0.20, bh - 0.08)) + 0.15, 3)
+        sides = 2 * beam_cover / 1000
+        link_perim = round(2.0 * (max(0.10, bw - sides) + max(0.20, bh - sides)) + 0.15, 3)
         from .rc_slab_and_beam import link_layout
         stations, link_note = link_layout(bd if bd.get("passed") else {
             "clear_span_m": clear_l, "stirrup_pitch_mm": pitch_mm,
@@ -340,14 +459,18 @@ def build_canonical_rebar_and_concrete_takeoff(
         lx = float(sd["lx_m"])
         ly = float(sd["ly_m"])
         thk_m = float(sd["selected_thickness_mm"]) / 1000.0
-        area_m2 = lx * ly
+        ground_slab = sd["action_type"] == "slab_on_ground"
+        # Openings are not slab. The part inside a floor beam or a column is billed with that member.
+        net_m2, shared_m2 = (panel_areas or {}).get(pid, (lx * ly, 0.0))
+        area_m2 = net_m2 - shared_m2
         concrete_rows.append(
             {
                 "member_id": pid,
                 "category": "slab_on_ground" if sd["action_type"] == "slab_on_ground" else "suspended_slab",
                 "floor_number": int(sd["floor_number"]),
                 "net_volume_m3": round(area_m2 * thk_m, 4),
-                "formwork_m2": round(0.0 if sd["action_type"] == "slab_on_ground" else area_m2, 4),
+                "formwork_m2": round(0.0 if ground_slab else area_m2, 4),
+                "shared_m3": round(shared_m2 * thk_m, 4),
             }
         )
         dia = int(sd["bar_diameter_mm"])
@@ -357,7 +480,10 @@ def build_canonical_rebar_and_concrete_takeoff(
         n_y = _bars_across(lx * 1000, pitch) * faces
         grade = tie_grade if dia <= 9 else main_grade
         detail = sd.get("detail")
-        lengths = [round(lx, 3), round(ly, 3)]
+        # Both faces continue half a splice into the next panel, or hook 150 mm inside the outer beam.
+        extension = 0.0 if ground_slab else round(
+            2 * max(tension_lap_mm(dia, mat) / 2000, 0.15 + hook_extension_m(dia)), 3)
+        lengths = [round(lx + extension, 3), round(ly + extension, 3)]
         notes = [f"{sd['action_type']} @{sd['bar_spacing_mm']}mm x{faces}"] * 2
         if detail:
             lengths = [mm / 1000 for mm in detail["cut_mm"]]
@@ -372,6 +498,7 @@ def build_canonical_rebar_and_concrete_takeoff(
             qty=n_x,
             grade=grade,
             remark=notes[0],
+            **({"extension_m": extension} if extension and not detail else {}),
         )
         _add_rebar(
             member_id=pid,
@@ -382,6 +509,7 @@ def build_canonical_rebar_and_concrete_takeoff(
             qty=n_y,
             grade=grade,
             remark=notes[1],
+            **({"extension_m": extension} if extension and not detail else {}),
         )
 
     total_rebar_kg = round(sum(r["weight_kg"] for r in rebar_rows), 2)
@@ -400,6 +528,8 @@ def build_canonical_rebar_and_concrete_takeoff(
     return {
         "schema": "scaffold.civil_v2_rebar_takeoff/1",
         "slab_layer_basis": "design_faces/1",
+        "bar_length_basis": "aci318-19/1",
+        "shared_concrete_deducted": bool(panel_areas),
         "rebar_rows": rebar_rows,
         "concrete_rows": concrete_rows,
         "summary": {
@@ -410,8 +540,8 @@ def build_canonical_rebar_and_concrete_takeoff(
             "total_formwork_m2": round(sum(formwork_by_category.values()), 4),
             "formwork_by_category_m2": formwork_by_category,
             "deduplication_note": (
-                "Beams use the net clear span between column faces. Suspended slabs keep the full panel area "
-                "over floor beams and columns. That shared volume is not deducted."
+                "Beams use the net clear span between column faces. Suspended slabs leave out openings and the "
+                "part inside floor beams and columns. Pedestals run from the pad to the ground slab."
             ),
         },
     }

@@ -2236,7 +2236,10 @@ async def test_sc_muji_pilot(test_session, test_project, test_spec_1floor, mirro
         (x, y) for x in grid.x_axes for y in grid.y_axes if grid.supports(x, y, 1)
     }
     assert {(c["x_m"], c["y_m"]) for c in scene["columns"]} == expected
-    assert len(expected) == 10
+    # The bedroom wall carries axis C, so no column stands in the dining room and one more stands at the front corner.
+    assert len(expected) == 11
+    assert grid.axis_moves == ({"axis": "X", "from_m": 5.675 if mirror else 8.825, "to_m": 5.375 if mirror else 9.125,
+                                "columns_off_wall": [1, 0]},)
     assert len(scene["openings"]) == 20
     assert spec.spec_json["site"]["front_orientation"]["value"] == "south"
     fixed = next(

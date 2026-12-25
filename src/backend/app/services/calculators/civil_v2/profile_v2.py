@@ -26,68 +26,35 @@ CIVIL_V2_PROFILE_SCHEMA = "scaffold.civil_v2_profile/2"
 # so 16.50 m² * 2.942 kN/m² = 48.543 kN exact.
 PASSENGER_PARKING_LL_KN_M2 = 2.942
 
-# Thai Ministerial Regulation B.E. 2566 Clauses 9–14 (kN/m², SI)
+
+# Royal Gazette 140, part 54 A, 6 Sep 2566, clause 11, groups 6 and 7.
+# https://boringlaws.com/?reg_download=18510#page=10
+# Check actual use and heavier loads separately (clauses 11 and 12).
+# The selected SI load may exceed the tabulated minimum.
+def _occupancy(selected: float, item: str, use: str, minimum: int) -> dict[str, Any]:
+    return {
+        "live_load_kn_m2": selected,
+        "minimum_kgf_m2": minimum,
+        "clause": (f"Ministerial Reg. B.E. 2566 Clause 11, {item} ({use}, minimum {minimum} kgf/m²). "
+                   f"Project selection {selected:g} kN/m²"),
+    }
+
+
 THAI_2566_LIVE_LOADS_KN_M2: dict[str, dict[str, Any]] = {
-    "bedroom": {
-        "live_load_kn_m2": 2.0,
-        "clause": "Ministerial Reg. B.E. 2566 Clause 9 (Residential dwelling rooms, 200 kgf/m²)",
-    },
-    "living_room": {
-        "live_load_kn_m2": 2.0,
-        "clause": "Ministerial Reg. B.E. 2566 Clause 9 (Residential living/dining, 200 kgf/m²)",
-    },
-    "dining_room": {
-        "live_load_kn_m2": 2.0,
-        "clause": "Ministerial Reg. B.E. 2566 Clause 9 (Residential living/dining, 200 kgf/m²)",
-    },
-    "bathroom": {
-        "live_load_kn_m2": 2.0,
-        "clause": "Ministerial Reg. B.E. 2566 Clause 9 (Residential sanitary room, 200 kgf/m²)",
-    },
-    "kitchen": {
-        "live_load_kn_m2": 2.0,
-        "clause": "Ministerial Reg. B.E. 2566 Clause 9 (Residential kitchen, 200 kgf/m²)",
-    },
-    "utility": {
-        "live_load_kn_m2": 2.0,
-        "clause": "Ministerial Reg. B.E. 2566 Clause 9 (Residential utility/laundry, 200 kgf/m²)",
-    },
-    "hallway": {
-        "live_load_kn_m2": 2.0,
-        "clause": "Ministerial Reg. B.E. 2566 Clause 9 (Private residential hallway, 200 kgf/m²)",
-    },
+    **{kind: _occupancy(2.0, "6(1)", "Private dwelling rooms", 200)
+       for kind in ("bedroom", "living_room", "dining_room", "bathroom", "kitchen", "utility", "hallway")},
     "corridor": {
         "live_load_kn_m2": 3.0,
-        "clause": "Ministerial Reg. B.E. 2566 Clause 10 (Public/shared corridor, 300 kgf/m²)",
+        "clause": "Project assumption. Verify occupancy group and actual use under B.E. 2566 Clause 11",
     },
-    "stair": {
-        "live_load_kn_m2": 3.0,
-        "clause": "Ministerial Reg. B.E. 2566 Clause 10 (Residential stair/landing, 300 kgf/m²)",
-    },
-    "balcony": {
-        "live_load_kn_m2": 2.5,
-        "clause": "Ministerial Reg. B.E. 2566 Clause 10 (Residential balcony, 250 kgf/m²)",
-    },
-    "parking": {
-        "live_load_kn_m2": PASSENGER_PARKING_LL_KN_M2,
-        "clause": "Ministerial Reg. B.E. 2566 Clause 11 (Passenger car parking, 300 kgf/m² = 2.942 kN/m²)",
-    },
-    "roof": {
-        "live_load_kn_m2": 0.5,
-        "clause": "Ministerial Reg. B.E. 2566 Clause 12 (Inaccessible pitched roof, 50 kgf/m²)",
-    },
-    "roof_flat": {
-        "live_load_kn_m2": 1.0,
-        "clause": "Ministerial Reg. B.E. 2566 Clause 12 (Accessible/flat roof slab, 100 kgf/m²)",
-    },
-    "canopy": {
-        "live_load_kn_m2": 1.0,
-        "clause": "Ministerial Reg. B.E. 2566 Clause 12 (Canopy/awning, 100 kgf/m²)",
-    },
-    "terrace": {
-        "live_load_kn_m2": 2.0,
-        "clause": "Ministerial Reg. B.E. 2566 Clause 12 (Usable roof deck/terrace, 200 kgf/m²)",
-    },
+    "stair": _occupancy(3.0, "6(2)", "Private dwelling stair", 200),
+    "landing": _occupancy(2.0, "6(2)", "Private stair landing, assumed stair use", 200),
+    "balcony": _occupancy(2.5, "6(2)", "Private dwelling balcony", 200),
+    "parking": _occupancy(PASSENGER_PARKING_LL_KN_M2, "7(1)", "Passenger cars up to seven seats", 300),
+    "roof": _occupancy(0.5, "7(5)", "Roof", 50),
+    "roof_flat": _occupancy(2.0, "7(7)", "Accessible roof deck", 200),
+    "canopy": _occupancy(1.0, "7(6)", "Assumed concrete canopy", 100),
+    "terrace": _occupancy(2.0, "7(7)", "Assumed usable roof deck", 200),
 }
 
 DEFAULT_CIVIL_V2_PROFILE: dict[str, Any] = {
@@ -142,6 +109,16 @@ DEFAULT_CIVIL_V2_PROFILE: dict[str, Any] = {
         "target_max_span_m": 5.5,
         "default_column_section_m": 0.20,
         "default_beam_width_m": 0.20,
+        # Owner's draft heights under a lined beam. They are not legal limits. A beam that hangs lower
+        # is tried wider and shallower, with its own strength and deflection check at every width.
+        "beam_headroom": {
+            "status": "OWNER_DRAFT_TARGET", "target_m": 2.70, "bedroom_target_m": 2.50,
+            "lining_m": 0.049, "max_width_m": 0.30, "width_step_m": 0.05,
+            "skip_room_types": ["parking", "terrace", "balcony", "stair", "stairwell"],
+            # The fixture layout rule stands toilets, basins and sinks on the high Y wall of these rooms. Their
+            # outlets go down through the slab beside that wall, so a wider beam there would stand in their way.
+            "narrow_beside_room_types": ["bathroom", "toilet", "wc", "restroom", "kitchen", "pantry", "laundry"],
+        },
         "default_slab_thickness_m": 0.15,
         "parking_slab_mode": "slab_on_ground",
         "foundation_mode": "auto",  # auto | isolated | combined | pile_cap
@@ -297,15 +274,15 @@ def resolve_room_occupancy_load(
     floor_number: int,
     parking_slab_mode: str = "slab_on_ground",
 ) -> dict[str, Any]:
-    """Compute unrounded service live load with full statutory provenance."""
+    """Separate assumed occupancy and selected load from the applicable minimum."""
     if area_m2 < 0 or not math.isfinite(area_m2):
         raise ValueError(f"Room {room_id} area must be non-negative finite float.")
-    normalized = str(room_type or "living_room").strip().lower()
+    normalized = str(room_type or "").strip().lower()
     entry = THAI_2566_LIVE_LOADS_KN_M2.get(
         normalized,
         {
             "live_load_kn_m2": 2.0,
-            "clause": "Ministerial Reg. B.E. 2566 Clause 9 (Default residential room, 200 kgf/m²)",
+            "clause": "Residential fallback. Verify actual use under B.E. 2566 Clause 11",
         },
     )
     ll_kpa = float(entry["live_load_kn_m2"])
@@ -319,7 +296,7 @@ def resolve_room_occupancy_load(
     return {
         "room_id": room_id,
         "room_code": room_code,
-        "room_type": normalized,
+        "room_type": normalized or "living_room",
         "floor_number": floor_number,
         "area_m2": area_m2,
         "live_load_kn_m2": ll_kpa,
@@ -327,6 +304,7 @@ def resolve_room_occupancy_load(
         "live_load_display_kn": round(ll_exact_kn, 3),
         "support_path": support_path,
         "clause_ref": str(entry["clause"]),
+        "minimum_kgf_m2": entry.get("minimum_kgf_m2"),
         "unit": "kN",
     }
 

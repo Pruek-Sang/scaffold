@@ -1,6 +1,7 @@
 """RF03 opt-in contract. Exercise the same catalog and compiler as a real Brief."""
 
 import asyncio
+import math
 from uuid import UUID
 
 import pytest
@@ -28,15 +29,23 @@ def _capture_hip_route_diagnostics(monkeypatch, pytestconfig):
     from app.api import design_runs as runs
 
     original = routing.design_routes
-    execute = runs.execute_design_run
+    from app.services import brief_materialization as brief
+
+    execute, materialize = runs.execute_design_run, brief.materialize_brief_to_rooms
     directory = Path(pytestconfig.getoption("xmlpath")).resolve().parent
 
     async def trace_design(*args, **kwargs):
+        return await trace(execute, *args, **kwargs)
+
+    async def trace_materialize(*args, **kwargs):
+        return await trace(materialize, *args, **kwargs)
+
+    async def trace(step, *args, **kwargs):
         # HTTP failure envelopes hide the calculation site. Never copy payloads or locals.
         import traceback
 
         try:
-            return await execute(*args, **kwargs)
+            return await step(*args, **kwargs)
         except Exception as exc:
             frames = [(Path(row.filename).name, row.lineno) for row in traceback.extract_tb(exc.__traceback__)]
             cause = exc.__cause__
@@ -50,6 +59,7 @@ def _capture_hip_route_diagnostics(monkeypatch, pytestconfig):
             raise
 
     monkeypatch.setattr(runs, "execute_design_run", trace_design)
+    monkeypatch.setattr(brief, "materialize_brief_to_rooms", trace_materialize)
 
     # A held promotion only reports the missing sheet. Keep the synthetic source
     # positions and the failing render site, never the full exception or payload.
@@ -64,6 +74,10 @@ def _capture_hip_route_diagnostics(monkeypatch, pytestconfig):
             import re
             import traceback
 
+            if doc_code not in {"PIPE-LAYOUT", "E3"}:
+                frames = [(Path(row.filename).name, row.lineno) for row in traceback.extract_tb(exc.__traceback__)]
+                (directory / f"render-finding-{doc_code}-{export_id}.json").write_text(
+                    json.dumps({"exception": type(exc).__name__, "frames": frames}), encoding="utf8")
             if doc_code == "PIPE-LAYOUT":
                 summary = {
                     "exception": type(exc).__name__,
@@ -736,7 +750,7 @@ async def test_muji_review_is_explicit_and_records_measured_area(
     with pytest.raises(SiteInputError, match="wall order"):
         verify_muji_plan(source, {**ledger, "wall_order": "unknown"})
     assert set(review_plan["opening_ids"]) == {o["id"] for o in source["openings"]}
-    assert len(review_plan["column_ids"]) == 10
+    assert len(review_plan["column_ids"]) == 11
     assert review_plan["vehicle_front_width_m"] == 3.1
     assert review_plan["checked_bay_bounds_m"] == (
         [9.275, 3.15, 12.275, 8.65] if mirror else [2.225, 3.15, 5.225, 8.65]
@@ -1053,7 +1067,15 @@ def _assert_fixed_frame(hip, mirror, ledger, geometry):
         curb_stubs = [c for c in f2_cols if (c.get("properties") or {}).get("terrace_curb_stub")]
         assert len(curb_stubs) == 1 and curb_stubs[0]["height_m"] == pytest.approx(0.20)
         assert len(f2_cols) - len(curb_stubs) == 8
-        assert all(c["height_m"] == pytest.approx(column_height) for c in f2_cols if c not in curb_stubs)
+        # The upper columns carry the ring beams, which stay under the drawn hips. The wall goes on to the roof.
+        rings = geometry["ancillary_geometry"]["roof_structure_v2"]["ring_beams"]
+        for column in (c for c in f2_cols if c not in curb_stubs):
+            at = 1000 * column["x_m"], 1000 * column["y_m"]
+            tops = {r["top_mm"] for r in rings if min(math.dist(at, r[f"{end}_mm"][:2]) for end in ("start", "end")) < 2}
+            assert len(tops) == 1, (column["column_label"], tops)
+            top, = tops
+            assert 1000 * (column["z_bottom_m"] + column["height_m"]) == pytest.approx(top, abs=0.2)
+            assert column_height - 0.6 < column["height_m"] < column_height
     else:
         assert rooms["LIV-01"]["net_m2"] == rooms["DIN-01"]["net_m2"] == pytest.approx(10.98)
         assert rooms["BED-01"]["net_m2"] == rooms["BED-02"]["net_m2"] == pytest.approx(10.5525)
@@ -1172,7 +1194,7 @@ async def _frame_readback(
             assert float(soffit_rows[0]["quantity"]) == pytest.approx(19.14, abs=1e-3)
             assert soffit_rows[0]["unit"] == "m2" and soffit_rows[0]["discipline"] == "architecture"
             assert soffit_rows[0]["quantity_evidence_id"] not in billed
-            assert run["result_summary"]["boq_item_count"] == 87
+            assert run["result_summary"]["boq_item_count"] == 87  # No beam needs DB20 since every column stands on a wall line.
             assert run["result_summary"]["boq_pending_rate_count"] == 36
             assert Decimal(str(boq["grand_total_thb"])) == expected
             park_room_id = next(
@@ -1184,10 +1206,11 @@ async def _frame_readback(
             ]
             assert len(park_ceilings) == 1 and park_ceilings[0]["material_ref"] == "ARCH-SOFFIT-V3"
         else:
-            # Guard that Civil V2 retains all 24 floor beams (GB + B2) in equilibrium on HIP.
+            # Guard that Civil V2 retains all 24 floor beams (GB + B2) and the 6 stair beams in equilibrium on HIP.
             cv = results["civil"]["civil_v2"]
             framing = cv["framing"]
-            assert len(cv["beam_designs"]) == len(snapshot["architecture_geometry"]["ancillary_geometry"]["beams_v2"]) == 24
+            assert len(cv["beam_designs"]) == len(snapshot["architecture_geometry"]["ancillary_geometry"]["beams_v2"]) == 30
+            assert sum(bool(b.get("role")) for b in snapshot["architecture_geometry"]["ancillary_geometry"]["beams_v2"]) == 6
             assert framing["equilibrium"]["balanced"] is True
             assert framing["equilibrium"]["dead_error_kn"] <= 1e-6
             assert framing["equilibrium"]["live_error_kn"] <= 1e-6
@@ -2140,7 +2163,7 @@ async def _check_boq_table_prices(db, call, run, case, pytestconfig):
     assert not budget["payable"] and not budget["unmatched"], budget["unmatched"]
     lines = {line["ref"]: line for line in budget["items"]}
     assert len(lines) == len(budget["items"])
-    assert sum(row["group"] == "measured" for row in lines.values()) == (60 if case.startswith("hip") else 40)
+    assert sum(row["group"] == "measured" for row in lines.values()) == (62 if case.startswith("hip") else 40)
     assert not set(lines).intersection(row["price_snapshot"]["quantity_evidence_id"] for row in billed)
     assert all(row["unit_price_thb"] > 0 and row["total_price_thb"] > 0 and row["source"]
                for row in lines.values())

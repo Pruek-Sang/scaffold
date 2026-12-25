@@ -307,7 +307,7 @@ def opening_references(
 
 
 def with_draft_gutters(
-    snapshot: dict[str, Any], draft: dict[str, Any]
+    snapshot: dict[str, Any], draft: dict[str, Any], site: Any = None
 ) -> dict[str, Any]:
     """Route each rectangular MUJI face to its low eave for plan review only."""
     from shapely.geometry import LineString, Polygon
@@ -410,7 +410,9 @@ def with_draft_gutters(
     # The first rule infers no rainfall, capacity or ground route. The second one states its assumptions.
     result = freeze_eave_drainage(snapshot, declarations)
     if rain["plan_rule"] == DRAINAGE_RULE:
-        return with_draft_design(result, [roof["id"] for roof in roofs])
+        from app.services.calculators.roof_site_wind import site_wind
+
+        return with_draft_design(result, [roof["id"] for roof in roofs], site_wind(site))
     return result
 
 

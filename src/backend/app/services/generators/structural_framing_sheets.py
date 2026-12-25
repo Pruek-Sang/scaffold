@@ -60,7 +60,7 @@ def framing_sheets(geometry: Row, bundle: Row) -> list[Row]:
     sheets: list[Row] = []
     for floor in floor_framing(geometry, bundle):
         base = f"S-07-F{floor['number']}"
-        sheets.append({"id": base, "kind": "plan", "floor": floor})
+        sheets.append({"id": base, "kind": "plan", "floor": floor, "axis_moves": bundle["framing"].get("axis_moves") or []})
         panels = floor["panels"]
         chunks = [panels[i:i + PANELS_PER_TABLE] for i in range(0, len(panels), PANELS_PER_TABLE)] or [[]]
         apart = len(chunks[-1]) + len(floor["bays"]) > ROWS_WITH_BAYS
@@ -92,7 +92,7 @@ def framing_metadata(sheets: list[Row]) -> Row:
         "column_lines": [{"grid": line["grid"], "footing": line["footing"],
                           "columns": [s["code"] for s in line["segments"]],
                           "level_gaps_m": line["level_gaps_m"]} for line in lines],
-        "pedestal_volume_not_in_takeoff_m3": round(sum(line["pedestal_volume_m3"] for line in lines), 4),
+        "pedestal_volume_not_in_takeoff_m3": round(sum(line["pedestal_volume_m3"] for line in lines if not line["pedestal"]), 4),
         "floors": [{
             "floor_number": f["number"], "beams": [b["code"] for b in f["beams"]],
             "panels": [p["code"] for p in f["panels"]],
@@ -303,7 +303,7 @@ def _draw_plan(
 
     px, py, pw, ph = panel
     rows = [[b["code"], _dimension(b), f"{b['top_m']:+.3f}", f"{b['clear_m']:.2f}",
-             f"{b['concrete_m3']:.3f}" + ("" if b["passed"] else " ไม่ผ่าน")] for b in floor["beams"]]
+             f"{b['concrete_m3']:.3f}" + ("" if b["passed"] else " ไม่ผ่าน")] for b in [*floor["beams"], *floor["landing_beams"]]]
     after = draw_go_eng_panel_table(
         c, px, py + ph, pw, section_title=f"คานชั้น {floor['number']} (BEAMS)",
         headers=["รหัส", "ขนาด (มม.)", "หลังคาน (ม.)", "ช่วงสุทธิ (ม.)", "คอนกรีต (ลบ.ม.)"], rows=rows, typo=typo,
@@ -314,6 +314,12 @@ def _draw_plan(
         f"ระดับพื้นชั้น {floor['number']} {floor['level_m']:+.3f} ม. · คาน {len(rows)} ตัว · แผงพื้น {len(floor['panels'])} แผง",
         "ลูกศรบอกทิศถ่ายแรงของแผง สองลูกศรคือพื้นสองทาง ไม่มีลูกศรคือพื้นวางบนดิน ป้าย # คือเลขแถวในแผ่นตรวจ",
     ]
+    if floor["landing_beams"]:
+        notes.append(f"คานชานพักกลาง {', '.join(b['code'] for b in floor['landing_beams'])} อยู่ระหว่างชั้น "
+                     "รับด้วยเสาบนคานคอดิน จึงไม่เขียนในผังชั้นนี้ ดูรูปตัดบันได")
+    for move in sheet.get("axis_moves") or ():
+        notes.append(f"แนวเสา {move['axis']} ใช้ผนังที่ {move['to_m']:.3f} ม. แทน {move['from_m']:.3f} ม. "
+                     f"เสาที่ลอยพ้นผนังลดจาก {move['columns_off_wall'][0]} เหลือ {move['columns_off_wall'][1]} ต้น")
     if open_length > 0:
         notes.append("เส้นประแดงคือขอบห้องหรือขอบช่องที่ไม่มีคาน พื้นจึงถ่ายแรงข้ามไปถึงคานถัดไป ดูช่วงคานและเหล็กที่แผ่นตรวจ")
     if floor["undesigned_m2"] > 0:
@@ -376,17 +382,39 @@ def _draw_panels(
         f"รวมชั้นนี้ คาน {floor['beam_concrete_m3']:.3f} ลบ.ม. พื้น {floor['slab_concrete_m3']:.3f} ลบ.ม. "
         f"เหล็กคานและพื้น {floor['steel_kg']:.2f} กก. ตรงกับ BOQ-CONC และ REBAR-SCHEDULE",
         "ขอบห้องไม่ใช่แนวรับ เหล็กพื้นใน Run ใหม่จึงคิดจากช่วงคานถึงคาน ช่องต้องการเป็นการคำนวณซ้ำเพื่อตรวจ ไม่ได้แก้ค่าใน Run",
-        "เหล็กที่ผ่านขอบห้องซึ่งไม่มีคานต้องต่อเนื่อง BBS แยกความยาวตามห้องและยังไม่รวมระยะทาบ รอวิศวกรกำหนดจุดต่อ",
+        "เหล็กที่ผ่านขอบห้องซึ่งไม่มีคานต้องต่อเนื่อง BBS แยกความยาวตามห้อง" + (
+            "และรวมระยะทาบหรือฝังปลายแล้ว รอวิศวกรยืนยันจุดต่อ" if floor["slab_laps_billed"] else
+            "และยังไม่รวมระยะทาบ รอวิศวกรกำหนดจุดต่อ"),
     ]
     if floor["voids"]:
         notes.append(f"ช่องบันได {sum(v['area_m2'] for v in floor['voids']):.2f} ตร.ม. หักจากแผ่นพื้นแล้ว "
-                     f"ขอบช่องที่ยังไม่มีคาน {openings:.2f} ม. รอวิศวกรออกแบบคานขอบ")
+                     + (f"ขอบช่องที่ยังไม่มีคาน {openings:.2f} ม. รอวิศวกรออกแบบคานขอบ" if openings > 0 else
+                        "ทุกขอบช่องมีคานรับ รอวิศวกรตรวจ"))
     if floor["undesigned_m2"] > 0:
         notes.append(f"พื้นในขอบแผ่นที่ยังไม่มีแผงออกแบบ {floor['undesigned_m2']:.2f} ตร.ม. ยังไม่อยู่ใน BOQ")
     if floor["shared_concrete_m3"] > 0:
         notes.append(f"คอนกรีตพื้นที่ซ้อนกับคานและหัวเสา {floor['shared_concrete_m3']:.3f} ลบ.ม. ยังไม่หักจากปริมาณ")
+    notes.extend(_headroom_notes(floor["beams"]))
     draw_go_eng_panel_notes(c, x, top, w, section_title="หมายเหตุ (NOTES)", notes=notes, typo=typo,
                             font_size=typo.min_label, min_y=y + 2)
+
+
+def _headroom_notes(beams: list[Row]) -> list[str]:
+    checked = [b for b in beams if b.get("headroom")]
+    low = [b for b in checked if not b["headroom"]["target_met"]]
+    notes = []
+    if low:
+        listed = " ".join(f"{b['code']} {b['headroom']['clear_m']:.2f}/{b['headroom']['target_m']:.2f}" for b in low)
+        notes.append(f"ความสูงใต้คานต่ำกว่าเป้าร่าง (ได้/เป้า ม.) {listed} ขยายหน้าคานถึงขีดของแบบร่างแล้ว "
+                     "ห้ามลดความลึกโดยไม่คำนวณใหม่")
+    narrow = [b["code"] for b in low if b["headroom"].get("kept_narrow_for_room_ids")]
+    if narrow:
+        notes.append(f"คาน {' '.join(narrow)} ติดห้องน้ำหรือครัวชั้นบน คงหน้าคานเดิมไว้เพื่อให้ท่อน้ำทิ้งลงข้างคานได้ "
+                     "ถ้าต้องการสูงกว่านี้ให้ย้ายจุดท่อก่อน")
+    wide = [b["code"] for b in checked if b["headroom"].get("joint_note")]
+    if wide:
+        notes.append(f"คานกว้างกว่าเสา {' '.join(wide)} ให้วิศวกรตรวจเหล็กที่ผ่านข้างเสาและแรงเฉือนที่จุดต่อ")
+    return notes
 
 
 def _draw_columns(
@@ -442,7 +470,19 @@ def _draw_columns(
         c.rect(cx - 6 * mm, pad_bottom, 12 * mm, pad_top - pad_bottom, fill=1, stroke=1)
         c.setFillColor(INK_PRIMARY)
         c.drawCentredString(cx, pad_bottom - size - 1, line["footing"])
-        if line["pedestal_height_m"] > 0:
+        post = line["pedestal"]
+        if line["pedestal_height_m"] > 0 and post:
+            top = level(line["segments"][0]["bottom_m"])
+            c.setStrokeColor(INK_PRIMARY if post["passed"] else RED)
+            c.setFillColorRGB(0.92, 0.93, 0.95)
+            c.rect(cx - 3.4 * mm, pad_top, 6.8 * mm, top - pad_top, fill=1, stroke=1)
+            c.setStrokeColorRGB(.67, .19, .065)
+            for side in (-1.5, 1.5):
+                c.line(cx + side * mm, pad_bottom + 2, cx + side * mm, top)
+            c.setFillColor(INK_PRIMARY)
+            c.setFont(_font(), size)
+            c.drawString(text, pad_top + 3, f"ตอม่อ {1000 * post['side_m']:g}")
+        elif line["pedestal_height_m"] > 0:
             c.setDash(3, 2)
             c.setStrokeColor(RED)
             c.rect(cx - 3.4 * mm, pad_top, 6.8 * mm, level(line["segments"][0]["bottom_m"]) - pad_top, fill=0, stroke=1)
@@ -472,7 +512,15 @@ def _draw_columns(
     c.restoreState()
     pedestals = [line for line in every if line["pedestal_height_m"] > 0]
     notes = ["ความสูงตามสัดส่วน ความกว้างไม่ตามมาตราส่วน ข้อความเต็มของทุกช่วงอยู่ในตารางแผ่นถัดไป"]
-    if pedestals:
+    designed = [line["pedestal"] for line in pedestals if line["pedestal"]]
+    if designed:
+        volume = sum(p["pedestal_volume_m3"] for p in pedestals)
+        failed = [post["column_label"] for post in designed if not post["passed"]]
+        notes.append(
+            f"ตอม่อ {len(designed)} จุด รวม {volume:.3f} ลบ.ม. อยู่ใน BOQ แล้ว เหล็กเดือยเท่าเหล็กเสาชั้นล่าง "
+            "หลังฐานเริ่มใต้ท้องคานคอดินที่พาดผ่าน ระดับยังเป็นค่าสมมติ รอผลสำรวจดินและวิศวกร"
+            + (f" ไม่ผ่านการตรวจ {', '.join(failed)}" if failed else ""))
+    elif pedestals:
         notes.append(
             f"กรอบประแดงคือตอม่อ {len(pedestals)} จุด รวม {sum(p['pedestal_volume_m3'] for p in pedestals):.3f} ลบ.ม. "
             "ขนาดและเหล็กยังไม่ออกแบบ ยังไม่อยู่ใน BOQ และเหล็กเสาในตารางเริ่มที่ระดับพื้นชั้นล่าง")
@@ -498,7 +546,9 @@ def _draw_column_table(
             line["grid"], segment["code"], segment["floor_number"], line["footing"], f"{segment['bottom_m']:+.3f}",
             f"{segment['top_m']:+.3f}", f"{segment['height_m']:.3f}", _dimension(segment),
             f"{main['qty']}-DB{main['size_mm']}", f"{tie['qty']}-RB{tie['size_mm']}{_pitch(tie)}",
-            f"{main['no']} / {tie['no']}", f"{segment['lap_allowance_m']:.2f}", "รอวิศวกร",
+            f"{main['no']} / {tie['no']}", f"{segment['lap_allowance_m']:.2f}",
+            "รอวิศวกร" if segment["length_basis"] == "estimate" else
+            f"{segment['embedment_m']:.3f}" if segment["embedment_m"] is not None else "-",
             f"{segment['cut_length_m']:.3f}", f"{main['weight_kg'] + tie['weight_kg']:.2f}",
         ])
     top = draw_go_eng_panel_table(
@@ -511,7 +561,11 @@ def _draw_column_table(
     lines = sheet["all_lines"]
     gaps = [f"{line['grid']} {gap:+.3f}" for line in lines for gap in line["level_gaps_m"]]
     stubs = [s["code"] for line in lines for s in line["segments"] if s["short_stub"]]
+    designed = all(s["length_basis"] != "estimate" for line in lines for s in line["segments"])
     notes = [
+        "ระยะทาบ class B และระยะฝังคำนวณตาม ACI 318-19 จากขนาดเหล็กและกำลังคอนกรีตของรอบนี้ ช่วงบนสุดหักระยะหุ้มหัวเสา",
+        "ระยะฝังคือส่วนเหล็กเดือยในฐาน ความยาวเหล็กเดือยอยู่ในตารางเหล็กหมวดตอม่อ วิศวกรต้องยืนยันตำแหน่งทาบและปลอกช่วงปลายเสา",
+    ] if designed else [
         "ยาวตัดเหล็กยืน = ความสูงช่วง + ค่าเผื่อทาบของระบบ เป็นค่าประมาณ ไม่ใช่ระยะทาบหรือระยะฝังที่ออกแบบแล้ว",
         "วิศวกรต้องยืนยันตำแหน่งและระยะทาบ ระยะฝังในฐาน เหล็กเดือยตอม่อ ขอปลาย และการถี่ปลอกช่วงปลายเสา",
     ]

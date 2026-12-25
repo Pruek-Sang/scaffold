@@ -4,6 +4,7 @@ from __future__ import annotations
 import io
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from functools import partial
 from typing import Any
 
 from app.services.generators.base import DXFCompositionInput, GeneratorInput
@@ -29,6 +30,7 @@ from app.services.generators.pdf_design_system import (
 )
 from app.services.generators.pdf_fonts import get_pdf_font_name
 from app.services.generators.roof_structure_model import SECTION_AXIS_MARKER
+from app.services.generators.section_foundations import fit_footing_labels
 from ezdxf import bbox
 from ezdxf.entities.boundary_paths import PolylinePath
 from ezdxf.enums import TextEntityAlignment
@@ -39,6 +41,7 @@ from reportlab.pdfgen import canvas as pdf_canvas
 
 Point2 = tuple[float, float]
 _PLOT = (22., 82., 398., 266.)
+CAPITAL_RATIO = .73  # Capital height of the sheet font for a text size of 1.
 _SOURCE_NOTE_MARKERS = {
     "SECTION_ROOF_SOURCE_GAP", "SECTION_STAIR_COORDINATION_GAP",
     "SECTION_OPENING_ASSEMBLY_GAP",
@@ -51,6 +54,19 @@ def _tags(entity: Any) -> set[str]:
     return {str(tag.value) for tag in entity.get_xdata(APPID_SCAFFOLD) if tag.code == 1000}
 
 
+_VIEW_LAYERS = {"Grid": "แนวกริด", "Dimensions": "เส้นมิติ", "Levels": "ระดับพื้น"}
+
+
+def _layer(markers: set[str]) -> str | None:
+    if "SECTION_GRID" in markers:
+        return "Grid"
+    if markers & {"SECTION_DIMENSION", "SECTION_DIMENSION_TICK", "SECTION_DIMENSION_LABEL"}:
+        return "Dimensions"
+    if "SECTION_LEVEL" in markers:
+        return "Levels"
+    return None
+
+
 @dataclass(frozen=True)
 class _Label:
     text: str
@@ -58,6 +74,7 @@ class _Label:
     paper_height_mm: float
     start: Point2
     bounds: tuple[float, float, float, float]
+    layer: str | None
 
 
 def _humanize_section_text(raw: str) -> str:
@@ -83,6 +100,15 @@ def _humanize_section_text(raw: str) -> str:
     return text
 
 
+def _paper_height(entity: Any, scale: int) -> float:
+    return max(3.70, float(entity.dxf.height)/scale)
+
+
+def _printed_size(size_mm: float, text: str) -> tuple[float, float]:
+    """Width and capital height of a plain text in model mm."""
+    return stringWidth(text, get_pdf_font_name(), size_mm), CAPITAL_RATIO*size_mm
+
+
 def _label(entity: Any, scale: int) -> _Label:
     align, at, _ = entity.get_placement()
     if align not in {TextEntityAlignment.LEFT, TextEntityAlignment.CENTER, TextEntityAlignment.BOTTOM_RIGHT}:
@@ -93,7 +119,7 @@ def _label(entity: Any, scale: int) -> _Label:
     raw_text = str(entity.dxf.text)
     text = _humanize_section_text(raw_text)
     font = get_pdf_font_name(bold="SECTION_TITLE" in markers)
-    height = max(3.70, float(entity.dxf.height)/scale)
+    height = _paper_height(entity, scale)
     width_mm = stringWidth(text, font, height*mm)/mm
     ascent, descent = (value/mm*scale for value in getAscentDescent(font, height*mm))
     x, y = float(at.x), float(at.y)
@@ -102,7 +128,7 @@ def _label(entity: Any, scale: int) -> _Label:
     elif align == TextEntityAlignment.BOTTOM_RIGHT:
         x -= width_mm*scale
         y -= descent
-    return _Label(text, font, height, (x, y), (x, y+descent, x+width_mm*scale, y+ascent))
+    return _Label(text, font, height, (x, y), (x, y+descent, x+width_mm*scale, y+ascent), _layer(markers))
 
 
 def _fit(
@@ -117,8 +143,12 @@ def _fit(
     if not extents.has_data:
         raise ValueError("A6: section has no plot geometry")
     x0, y0, x1, y1 = plot
+    codes = [entity for entity in entities if "SECTION_FOOTING_LABEL" in _tags(entity)]
     for scale in PLAN_DRAWING_SCALES:
         fit_section_gap_notes(entities, float(scale))
+        # The codes share one text size, so one measure serves all of them.
+        size = max((_paper_height(row, scale) for row in codes), default=3.70)*scale
+        fit_footing_labels(entities, partial(_printed_size, size))
         labels = [_label(entity, scale) for entity in entities if entity.dxftype() == "TEXT"]
         left = min([extents.extmin.x, *(label.bounds[0] for label in labels)])
         bottom = min([extents.extmin.y, *(label.bounds[1] for label in labels)])
@@ -153,6 +183,9 @@ def _draw(canvas: pdf_canvas.Canvas, entities: Sequence[Any], labels: list[_Labe
         markers = _tags(entity)
         if kind == "TEXT":
             continue
+        layer = _layer(markers)
+        if layer:
+            canvas.addLiteral(f"/OC /{layer} BDC")
         canvas.saveState()
         canvas.setStrokeGray(.08)
         canvas.setLineWidth(.25*mm)
@@ -255,10 +288,16 @@ def _draw(canvas: pdf_canvas.Canvas, entities: Sequence[Any], labels: list[_Labe
         else:
             raise ValueError(f"A6: unsupported section entity {kind}")
         canvas.restoreState()
+        if layer:
+            canvas.addLiteral("EMC")
     canvas.setFillGray(.06)
     for label in labels:
+        if label.layer:
+            canvas.addLiteral(f"/OC /{label.layer} BDC")
         canvas.setFont(label.font, label.paper_height_mm*mm)
         canvas.drawString(*project(*label.start), label.text)
+        if label.layer:
+            canvas.addLiteral("EMC")
 
 
 def _receiver_notes(source: GeneratorInput) -> list[str]:
@@ -548,4 +587,4 @@ def draw_canonical_section_pdf(
         canvas.restoreState()
         sections.append({"layout_name": view.layout_name, "scale": scale, "source_status": status, "gaps": gaps})
     canvas.save()
-    return finalize_archival_pdf(buffer.getvalue()), sections, overall_status
+    return finalize_archival_pdf(buffer.getvalue(), layers=_VIEW_LAYERS), sections, overall_status

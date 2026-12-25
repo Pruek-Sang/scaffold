@@ -81,6 +81,15 @@ def roof_member_supports(geometry: dict[str, Any], gravity: dict[str, float] | N
                 "roof_plane_id": plane_id, "column_id": identity, "stack_id": str(column["stack_id"]),
                 "source_carrier_ids": list(row["source_carrier_ids"]), "actions_kn": dict(row["actions_kn"]),
             })
+    # Weight of the designed ring beams, tie beams and gable masonry. Older Runs have no such register.
+    from app.services.calculators.roof_structure import KEY as STRUCTURE, structure_supports
+
+    for row in structure_supports(ancillary[STRUCTURE]) if ancillary.get(STRUCTURE) else []:
+        if row["column_id"] not in by_id:
+            raise ValueError("The roof structure belongs to other columns")
+        supports.append({**row, "stack_id": str(by_id[row["column_id"]]["stack_id"])})
+        for case in ROOF_ACTION_CASES:
+            totals[case].append(row["actions_kn"][case])
     return {"supports": supports, "applied_kn": {case: math.fsum(values) for case, values in totals.items()}}
 
 

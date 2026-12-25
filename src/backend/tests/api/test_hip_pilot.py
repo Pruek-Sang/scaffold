@@ -130,6 +130,9 @@ async def test_hip_pair(
     ]
     assert ground["treads_m"] == top["treads_m"] == expected_treads
     assert review["vehicle_head_to_beam_m"] == pytest.approx(0.05)
+    # The frameless stair passage ends at the beam that carries the top landing.
+    beam, = (b for b in frozen["ancillary_geometry"]["beams_v2"] if b["beam_code"] == "B2-S1")
+    assert 2.10 <= review["stair_passage_clear_m"] <= beam["top_z_m"] - beam["depth_m"] < 3.0
     assert review["net_interior_m2"] == ledger["net_interior_m2"]
     expected = (59.6707, 58.1632) if minimum else (61.6757, 60.1532)
     assert review["net_interior_m2"] == pytest.approx(sum(expected))
@@ -177,8 +180,8 @@ async def test_hip_pair(
     assert len(leaves) == 2 and all(o["swing_direction"] == "outward" for o in leaves)
     glass = [o for o in frozen["openings"] if o["properties"].get("stairwell_window")]
     assert len(glass) == 2 and all(o["sill_height_m"] == 1.1 and o["width_m"] == 1.8 for o in glass)
-    # The upper head stays below the roof ring beam.
-    assert {o["floor_id"]: o["height_m"] for o in glass} == {lower["floor_id"]: 1.5, upper["floor_id"]: 1.2}
+    # The upper head stays below the roof ring beam, and the lower head below the 450 mm floor beam of a 3.0 m storey.
+    assert {o["floor_id"]: o["height_m"] for o in glass} == {lower["floor_id"]: 1.45, upper["floor_id"]: 1.2}
     ancillary = frozen["ancillary_geometry"]
     assert [p["roof_type_code"] for p in ancillary["roof_planes"]] == ["hip_roof"]
     assert {x["section_id"] for x in ancillary["section_lines"]} == {"A-A", "B-B", "C-C"}

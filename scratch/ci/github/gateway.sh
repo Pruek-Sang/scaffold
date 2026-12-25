@@ -159,5 +159,10 @@ raise SystemExit(not 0 < peak <= 1024**3)
 fi
 cat "$REPO_ROOT/_cb_live_report/gateway-memory.txt"
 sudo chown -R "$(id -u):$(id -g)" "$HOME/.cache/verapdf" "$REPO_ROOT/_cb_live_report" 2>/dev/null || true
+if [ "$live_rc" -ne 0 ]; then
+  # Code locations only. Messages, requests and session data stay off the public log.
+  echo "=== Gateway code locations before the failure ==="
+  docker logs "$GW_NAME" 2>&1 | grep -oE '(app|src)/[A-Za-z0-9_/]+\.py\\?", line [0-9]+' | tail -n 40 || true
+fi
 printf '%s\n' "$live_rc" > "$REPO_ROOT/_cb_live_report/stage4.exit"
 exit "$live_rc"

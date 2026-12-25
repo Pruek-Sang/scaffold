@@ -466,10 +466,20 @@ def _build_scene_mesh(
             _emit(_box_triangles(sx + ux * mid, sy + uy * mid, w_z0 + span.bottom, span.end - span.start,
                                  thick, span.height, ux, uy), w_style)
 
+    guarded = {str(g["source_id"]) for g in scene.get("guards") or []}
+    for guard in scene.get("guards") or []:
+        _set_meta(guard["id"], "opening", guard["floor_id"])
+        for part in guard["parts"]:
+            _emit(_clipped_profile_sz_triangles(
+                part["profile_sz_m"], part["origin_m"], part["run_dir_xy"], part["width_m"], cut_z_m, None,
+            ), part["style"], alpha=0.52 if part["style"] == "glass" else 1.0)
+
     # ── Doors & Windows (Anthracite Frame + Mullions + Sill + Translucent Glazing) ──
     for op in scene.get("openings") or []:
         kind = str(op.get("opening_type") or "").lower()
         if kind == "opening":
+            if str(op.get("id")) in guarded:
+                continue
             if op.get("opening_subtype") == "terrace_open_side" and float(op.get("sill_m", 1.1)) <= 0.35:
                 # Tempered glass balustrade + dark aluminum handrail + stanchions atop balcony curb.
                 _set_meta(op.get("id"), "opening", op.get("floor_id"))

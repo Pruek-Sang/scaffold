@@ -100,6 +100,7 @@ if (input && output) {
         if (path.endsWith("/scene.json") || path.endsWith("/canvas-data"))
           return route.abort();
         if (path.endsWith("/layout-promotion")) return send(promotion ?? null);
+        if (path.endsWith("/layout-drafts")) return send([]);
         return send({ items: [], total: 0, limit: 20, offset: 0 });
       });
       const shots: Record<string, string> = {};
@@ -136,6 +137,52 @@ if (input && output) {
       );
       await expect(page.getByTestId("room-swap-panel")).toBeVisible();
       await capturePlan("plan-2d");
+      // FIND-05: the 2D plan shows the fixtures of the 3D view, in every wet room.
+      const checkFixtures = async (index: number) => {
+        const floor = (canvas as CanvasDataDTO).floors[index]!;
+        const placed = (scene as Scene).layers.fixtures.filter(
+          (fixture) => fixture.floor_id === floor.floor_id,
+        );
+        const marks = floor.fixtures!;
+        expect(marks.map((mark) => mark.fixture_id).sort()).toEqual(
+          placed.map((fixture) => fixture.id).sort(),
+        );
+        for (const mark of marks) {
+          const fixture = placed.find((row) => row.id === mark.fixture_id)!;
+          const [x0, y0, , x1, y1] = fixture.body_m!;
+          const parts = Object.values(mark.parts_m);
+          expect(mark.tag).toBe(fixture.tag);
+          expect(Math.min(...parts.map((p) => p[0]))).toBeCloseTo(x0, 6);
+          expect(Math.min(...parts.map((p) => p[1]))).toBeCloseTo(y0, 6);
+          expect(Math.max(...parts.map((p) => p[2]))).toBeCloseTo(x1, 6);
+          expect(Math.max(...parts.map((p) => p[3]))).toBeCloseTo(y1, 6);
+        }
+        for (const room of floor.rooms.filter(
+          (row) => row.room_type === "bathroom",
+        )) {
+          const kinds = marks
+            .filter((mark) => mark.room_id === room.room_id)
+            .map((mark) => mark.kind);
+          expect(kinds, room.name).toEqual(
+            expect.arrayContaining(["water_closet", "shower", "floor_drain"]),
+          );
+        }
+        await page
+          .getByRole("button", { name: "สุขาภิบาล (Sanitary)", exact: true })
+          .click();
+        // Counted in the drawn Konva stage, not in the response.
+        await expect(plan).toHaveAttribute(
+          "data-rendered-fixture-count",
+          String(marks.length),
+        );
+        const list = page.getByRole("region", { name: "สุขภัณฑ์บนผัง" });
+        for (const mark of marks) await expect(list).toContainText(mark.tag);
+        await capturePlan(`plan-2d-sanitary-${index + 1}`);
+        await page
+          .getByRole("button", { name: "แสดงทั้งหมด (All)", exact: true })
+          .click();
+      };
+      await checkFixtures(0);
       const floors = page.getByRole("tablist").getByRole("tab");
       for (let index = 1; index < (await floors.count()); index += 1) {
         await floors.nth(index).click();
@@ -150,6 +197,7 @@ if (input && output) {
             ),
         );
         await capturePlan(`plan-2d-floor-${index + 1}`);
+        await checkFixtures(index);
       }
       await page
         .getByRole("button", { name: "ตรวจแบบ 3 มิติ", exact: true })

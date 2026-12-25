@@ -11,11 +11,11 @@ from typing import Any
 from shapely.geometry import LineString, MultiPolygon, Polygon, box
 from shapely.ops import unary_union
 
-from app.services.calculators.foundation_source import PEDESTAL_MIN_SIZE_M, foundation_top_level_m
+from app.services.calculators.foundation_source import foundation_top_level_m, pedestal_size_m
 
 from .framing_load_path import _room_polygon
 from .rebar_takeoff import COLUMN_LAP_ALLOWANCE_M
-from .slab_bays import MIN_AREA_M2 as _MIN_AREA_M2, bay_name, bay_requirement, beam_cells
+from .slab_bays import MIN_AREA_M2 as _MIN_AREA_M2, bay_name, bay_requirement, beam_cells, in_floor
 from .support_transfer import _interval, _projected_intervals
 
 Row = dict[str, Any]
@@ -96,6 +96,8 @@ def column_lines(geometry: Row, bundle: Row) -> list[Row]:
         footing = _footing_below(x, y, ancillary["foundations_v2"])
         footing_top, assumed = foundation_top_level_m(
             footing, ground_elevation_m=ground["level_m"], slab_thickness_m=ground_slab)
+        starters = {str(post["column_label"]): {**post, "embedment_m": round(float(post["embedment_mm"]) / 1000, 3)}
+                    for post in footing.get("pedestals") or ()}
         segments: list[Row] = []
         for column in columns:
             code = str(column["column_label"])
@@ -104,20 +106,24 @@ def column_lines(geometry: Row, bundle: Row) -> list[Row]:
                 raise ValueError(f"Column {code} needs one main and one tie bar set")
             main, tie = stock
             bottom, height = float(column["z_bottom_m"]), float(column["height_m"])
-            # The schedule adds one allowance to the storey height. Nothing else is designed yet.
-            lap = round(float(main["length_m"]) - height, 3)
-            if abs(lap - COLUMN_LAP_ALLOWANCE_M) > _TOL_M:
+            # Older Runs add one allowance to the storey height. Newer rows state their designed splice.
+            designed = "extension_m" in main
+            added = float(main.get("extension_m", COLUMN_LAP_ALLOWANCE_M))
+            if abs(float(main["length_m"]) - height - added) > _TOL_M:
                 raise ValueError(f"Column {code} cut length differs from height plus lap allowance")
+            lap = float(main["lap_m"]) if designed else added
             segments.append({
                 "column_id": str(column["id"]), "code": code, "floor_number": int(column["floor_number"]),
                 "bottom_m": bottom, "height_m": height, "top_m": round(bottom + height, 4),
                 "width_mm": 1000 * float(column["section_width_m"]),
                 "depth_mm": 1000 * float(column["section_depth_m"]),
-                "main": main, "tie": tie, "lap_allowance_m": lap, "embedment_m": None,
-                "cut_length_m": float(main["length_m"]), "length_basis": "estimate",
+                "main": main, "tie": tie, "lap_allowance_m": lap,
+                "embedment_m": starters.get(code, {}).get("embedment_m"),
+                "cut_length_m": float(main["length_m"]), "length_basis": "aci318-19" if designed else "estimate",
                 "short_stub": height < lap,
             })
-        size = [max(first[f"section_{side}_m"], PEDESTAL_MIN_SIZE_M) for side in ("width", "depth")]
+        size = pedestal_size_m(footing, first, float(first["section_width_m"]), float(first["section_depth_m"]))
+        post = starters.get(str(first["column_label"]))
         clear = round(segments[0]["bottom_m"] - ground_slab - footing_top, 4)
         lines.append({
             "stack_id": stack_id, "grid": grid, "x_m": x, "y_m": y, "segments": segments,
@@ -125,6 +131,7 @@ def column_lines(geometry: Row, bundle: Row) -> list[Row]:
             "footing_top_m": round(footing_top, 4), "footing_top_assumed": assumed,
             "pedestal_height_m": max(0.0, clear), "pedestal_size_mm": [1000 * v for v in size],
             "pedestal_volume_m3": round(max(0.0, clear) * size[0] * size[1], 4),
+            "pedestal": post,
             "level_gaps_m": [round(b["bottom_m"] - a["top_m"], 4) for a, b in zip(segments, segments[1:])
                              if abs(b["bottom_m"] - a["top_m"]) > _TOL_M],
         })
@@ -218,17 +225,19 @@ def floor_framing(geometry: Row, bundle: Row) -> list[Row]:
     result = []
     for floor in _floors(geometry):
         number = floor["number"]
-        beams = [b for b in ancillary["beams_v2"] if int(b["floor_number"]) == number]
+        beams = [b for b in ancillary["beams_v2"] if int(b["floor_number"]) == number and in_floor(b)]
         beam_rows: list[Row] = []
-        for beam in beams:
+        landing_rows: list[Row] = []
+        for beam in [b for b in ancillary["beams_v2"] if int(b["floor_number"]) == number]:
             volume, mass = quantity(str(beam["beam_code"]))
-            beam_rows.append({
+            # A half landing beam stands between two floors. It is listed here and stays out of the floor bays.
+            (beam_rows if in_floor(beam) else landing_rows).append({
                 "code": str(beam["beam_code"]), "beam_id": str(beam["id"]),
                 "start_m": (float(beam["start_x_m"]), float(beam["start_y_m"])),
                 "end_m": (float(beam["end_x_m"]), float(beam["end_y_m"])),
                 "width_mm": 1000 * float(beam["width_m"]), "depth_mm": 1000 * float(beam["depth_m"]),
                 "top_m": float(beam["top_z_m"]), "clear_m": float(beam["clear_length_m"]),
-                "passed": beam_design[str(beam["id"])].get("passed") is True,
+                "passed": beam_design[str(beam["id"])].get("passed") is True, "headroom": beam.get("headroom"),
                 "concrete_m3": volume, "steel_kg": mass,
             })
         plate = None
@@ -250,7 +259,7 @@ def floor_framing(geometry: Row, bundle: Row) -> list[Row]:
             if int(design["floor_number"]) != number:
                 continue
             code = str(design["panel_id"])
-            shape = _room_polygon(room_of[code], boundaries)
+            shape = Polygon(design["vertices_m"]) if design.get("vertices_m") else _room_polygon(room_of[code], boundaries)
             volume, mass = quantity(code)
             action = str(design["action_type"])
             axes = ""
@@ -262,6 +271,7 @@ def floor_framing(geometry: Row, bundle: Row) -> list[Row]:
                 "beams": [str(b["beam_code"]) for b in beams if code in (b.get("slab_panel_ids") or [])],
                 "open_edges": _open_edges(beams, shape, axes) if shape is not None else [],
                 "void_m2": round(sum(shape.intersection(v).area for v in voids), 4) if shape is not None else 0.0,
+                "stair": bool(design.get("vertices_m")),
                 "concrete_m3": volume, "steel_kg": mass,
             })
         shapes = [p["shape"] for p in panels if p["shape"] is not None]
@@ -282,7 +292,8 @@ def floor_framing(geometry: Row, bundle: Row) -> list[Row]:
             shared = sum(p["shape"].intersection(solid).area * float(p["design"]["selected_thickness_mm"]) / 1000
                          for p in panels if p["shape"] is not None and p["action"] != "slab_on_ground")
         result.append({
-            "number": number, "level_m": floor["level_m"], "beams": beam_rows, "panels": panels,
+            "number": number, "level_m": floor["level_m"], "beams": beam_rows, "landing_beams": landing_rows,
+            "panels": panels,
             "columns": [{"code": str(c["column_label"]), "x_m": float(c["x_m"]), "y_m": float(c["y_m"]),
                          "width_m": float(c["section_width_m"]), "depth_m": float(c["section_depth_m"])}
                         for c in ancillary["columns_v2"] if int(c["floor_number"]) == number],
@@ -291,9 +302,11 @@ def floor_framing(geometry: Row, bundle: Row) -> list[Row]:
                       for v in voids],
             "undesigned": missing, "undesigned_m2": round(sum(p.area for p in missing), 3),
             "bays": _bays(beams, panels, voids, ancillary.get("structural_grids_v2") or [], bundle["profile"]),
-            "beam_concrete_m3": round(sum(b["concrete_m3"] for b in beam_rows), 4),
+            "beam_concrete_m3": round(sum(b["concrete_m3"] for b in [*beam_rows, *landing_rows]), 4),
             "slab_concrete_m3": round(sum(p["concrete_m3"] for p in panels), 4),
-            "shared_concrete_m3": round(shared, 4),
-            "steel_kg": round(sum(r["steel_kg"] for r in [*beam_rows, *panels]), 2),
+            # Older Runs billed this part twice. Newer ones already leave it out of the slab.
+            "shared_concrete_m3": 0.0 if takeoff.get("shared_concrete_deducted") else round(shared, 4),
+            "steel_kg": round(sum(r["steel_kg"] for r in [*beam_rows, *landing_rows, *panels]), 2),
+            "slab_laps_billed": bool(takeoff.get("bar_length_basis")),
         })
     return result

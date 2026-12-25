@@ -42,6 +42,11 @@ def guard_members(rail: dict[str, Any]) -> tuple[list[dict[str, Any]], list[dict
             })
         # Long legacy segments have no intervening nosings. Preserve their
         # interpolated infill. Solved flights already provide a post on each step.
+        for j in range(1, int(rail.get("bars_between") or 0) + 1):
+            # Each extra bar stands on the lower of the two treads it is between.
+            f, foot = j / (int(rail["bars_between"]) + 1), min(a[2], b[2]) - height
+            posts.append({"origin_m": (a[0] + dx * f, a[1] + dy * f, foot),
+                          "width_m": BALUSTER_M, "height_m": a[2] + dz * f - foot})
         if not rail.get("seated"):
             divisions = max(1, int(round(math.hypot(run, dz) / .25)))
             for j in range(1, divisions):

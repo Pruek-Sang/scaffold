@@ -51,6 +51,8 @@ RULE: dict[str, Any] = {
 }
 WALL_HUNG = ("water_closet", "lavatory")
 ASSUMED_TOILET_INLET_LATERAL_MM = 180.0
+# Free distance from a pipe axis in the wet wall to the side of a column. It covers the pipe body and 10 mm.
+COLUMN_KEEP_MM = {"supply": 25.0, "drain": 40.0}
 
 
 def draft_ports(kind: str, centre_m: tuple[float, float], size: Mapping[str, Any], room_m: tuple[float, float, float, float],
@@ -87,6 +89,30 @@ def draft_ports(kind: str, centre_m: tuple[float, float], size: Mapping[str, Any
         west = x - x0 <= x1 - x
         return points((x, y), (x0 + half_wall_m + finish, y + offset) if west else (x1 - half_wall_m - finish, y - offset))
     return points((x, y), None)
+
+
+def beside_columns(kind: str, size: Mapping[str, Any], columns_m: Sequence[tuple[float, float, float, float]],
+                   room_m: tuple[float, float, float, float], half_wall_m: float,
+                   rule: Mapping[str, Any] = RULE) -> list[tuple[float, float]]:
+    """World X ranges of a fixture centre that put one of its wall connections in front of a column.
+
+    `columns_m` gives the plan bounds of each column. Only columns at the back wall of the room count. A mixer also
+    needs the place of its hot connection, the mirror of the cold one.
+    """
+    if kind not in {*WALL_HUNG, "kitchen_sink"}:
+        return []
+    face = room_m[3] - half_wall_m - float(rule["wall_finish_mm"]) / 1000
+    blocked = []
+    ports = [(name, x, y) for name, (x, y) in draft_ports(kind, (0.0, 0.0), size, room_m, half_wall_m, rule).items()]
+    if kind != "water_closet":
+        ports += [(name, -x, y) for name, x, y in ports if name == "supply"]
+    for name, x, y in ports:
+        if kind == "water_closet" and name == "drain":
+            continue  # The soil outlet stands on the floor in front of the wall.
+        keep = COLUMN_KEEP_MM[name] / 1000
+        blocked += [(x0 - keep - x, x1 + keep - x) for x0, y0, x1, y1 in columns_m
+                    if y0 - keep < min(y, face) + 1e-6 and y1 > face and x1 > room_m[0] and x0 < room_m[2]]
+    return blocked
 
 
 def draft_body(kind: str, size: Mapping[str, Any], centre_m: tuple[float, float]) -> list[float]:
@@ -183,11 +209,13 @@ def _front(body: Rect, obstacles: Sequence[Rect], room: Rect) -> float:
 def layout_room(
     sizes: Mapping[str, Mapping[str, Any]], width_mm: float, depth_mm: float, half_wall_mm: float,
     doors: Sequence[Polygon], anchors: Mapping[str, Sequence[float]], rule: Mapping[str, Any] = RULE,
+    blocked: Mapping[str, Sequence[tuple[float, float]]] | None = None,
 ) -> dict[str, Any] | None:
     """Return local centres and measured clearances, or None when the fixtures cannot stand in the room.
 
     `sizes` gives the drawn reservation of each kind and, where one is known, its product body. Door sweeps use
-    the same local axes. For a kitchen they also hold the clear floor at each door. The order of preference is fixed: clearances, the template order of basin and toilet,
+    the same local axes. For a kitchen they also hold the clear floor at each door. `blocked` gives the centre positions whose
+    pipes would meet a column. The order of preference is fixed: clearances, the template order of basin and toilet, no pipe at a column,
     riser space, no door sweep over the shower floor, a full shower, then the distance to the template anchors.
     """
     finish = float(rule["wall_finish_mm"])
@@ -202,6 +230,9 @@ def layout_room(
         u, v = anchors[kind]
         return u * width_mm, v * depth_mm
 
+    def at_column(kind: str, u: float) -> bool:
+        return any(low + 1e-6 < u < high - 1e-6 for low, high in (blocked or {}).get(kind, ()))
+
     def swept(rect: Rect) -> float:
         shape = box(*rect)
         return max((door.intersection(shape).area for door in doors), default=0.0)
@@ -213,7 +244,7 @@ def layout_room(
                  if swept(_around(u, v, w, float(rule["counter_depth_mm"]))) <= 1e-3]
         if not spots or v - d / 2 < room.v0:
             return None
-        u = min(spots, key=lambda s: (abs(s - target("kitchen_sink")[0]), s))
+        u = min(spots, key=lambda s: (at_column("kitchen_sink", s), abs(s - target("kitchen_sink")[0]), s))
         return {"centres": {"kitchen_sink": (u, v)}, "check": {
             "counter_depth_mm": rule["counter_depth_mm"], "front_mm": round(v - float(rule["counter_depth_mm"]) / 2 - room.v0, 1)}}
     if set(sizes) != {*WALL_HUNG, "shower", "floor_drain"}:
@@ -272,7 +303,8 @@ def layout_room(
         turned = (toilet[0] > basin[0]) != (target("water_closet")[0] > target("lavatory")[0])
         far = sum(abs(p[0] - target(kind)[0]) for kind, p in (("water_closet", toilet), ("lavatory", basin)))
         floor = (zone.u1 - zone.u0) * (zone.v1 - zone.v0)
-        key = (round(short, 1), turned, round(strip, 1), round(shower[3]), -round(floor), round(far, 1),
+        columns = at_column("water_closet", toilet[0]) + at_column("lavatory", basin[0])
+        key = (round(short, 1), turned, columns, round(strip, 1), round(shower[3]), -round(floor), round(far, 1),
                toilet[0], basin[0], shower[0], shower[1])
         if best is None or key < best[0]:
             best = key, toilet, basin, shower, facts

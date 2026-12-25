@@ -162,7 +162,7 @@ def _stair_review(
     upper = next(f for f in geometry["floors"] if f["floor_number"] == shaft["top_floor_number"])
     plate = upper.get("floor_plate_source") or {}
     top = upper["level_z_m"] * 1000
-    rows: list[dict[str, Any]] = [{**r, "top_z_mm": top} for r in frame if r["kind"] in {"beam", "slab"}]
+    rows: list[dict[str, Any]] = [{"top_z_mm": top, **r} for r in frame if r["kind"] in {"beam", "slab"}]
     gaps = []
     if not any(r["kind"] == "beam" for r in rows):
         gaps.append("STAIR_BEAMS_MISSING")

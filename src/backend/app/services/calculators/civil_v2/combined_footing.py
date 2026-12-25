@@ -14,6 +14,7 @@ from __future__ import annotations
 import math
 from typing import Any
 
+from app.services.calculators.civil_v2.foundation_levels import SOIL_UNIT_WEIGHT_KN_M3, surcharge
 from app.services.calculators.civil_v2.footing_aci318 import (
     PHI_FLEXURE,
     PHI_SHEAR,
@@ -82,6 +83,8 @@ def design_combined_footing_aci318(
     col1_position: str = "edge",
     col2_position: str = "interior",
     left_overhang_limit_m: float | None = None,
+    cover_height_m: float = 0.0,
+    pedestal_m: float = 0.0,
     profile: dict[str, Any],
 ) -> dict[str, Any]:
     """Design a two-column rectangular rigid combined footing per ACI 318-19."""
@@ -94,6 +97,9 @@ def design_combined_footing_aci318(
     concrete_gamma = float(mat["concrete_unit_weight_kn_m3"])
     cover_mm = float(profile["covers_mm"]["footing_earth"])
     qa_kpa = float(soil["allowable_bearing_kpa"])
+    # Fill over the whole pad, plus the heavier concrete of the two pedestals spread along it.
+    fill_kpa = surcharge(1.0, cover_height_m, 0.0, 0, concrete_gamma)[0]
+    pedestal_kn = 2 * pedestal_m ** 2 * cover_height_m * (concrete_gamma - SOIL_UNIT_WEIGHT_KN_M3)
 
     p_tot_service = col1_service_p_kn + col2_service_p_kn
     pu_tot = col1_factored_pu_kn + col2_factored_pu_kn
@@ -137,17 +143,19 @@ def design_combined_footing_aci318(
 
     for h_mm in range(350, 1101, 50):
         h_m = h_mm / 1000.0
-        available_kpa = qa_kpa - concrete_gamma * h_m
+        own_kpa = concrete_gamma * h_m + fill_kpa
+        line_kn_m = max(svc_left, svc_right) + pedestal_kn / length_m
+        available_kpa = qa_kpa - own_kpa
         min_width_m = max(1.0, max(col1_c_m, col2_c_m) + 0.3)
         width_m = min_width_m
         if available_kpa > 0.0:
-            width_m = round(0.05 * math.ceil(max(min_width_m, max(svc_left, svc_right) / available_kpa) / 0.05), 3)
+            width_m = round(0.05 * math.ceil(max(min_width_m, line_kn_m / available_kpa) / 0.05), 3)
             # Rounding can leave the exact pressure a hair above the limit. One step clears it,
             # and any remaining excess fails the bearing check below.
-            if max(svc_left, svc_right) / width_m + concrete_gamma * h_m > qa_kpa:
+            if line_kn_m / width_m + own_kpa > qa_kpa:
                 width_m = round(width_m + 0.05, 3)
-        q_gross_kpa = max(svc_left, svc_right) / width_m + concrete_gamma * h_m
-        q_min_kpa = min(svc_left, svc_right) / width_m + concrete_gamma * h_m
+        q_gross_kpa = line_kn_m / width_m + own_kpa
+        q_min_kpa = min(svc_left, svc_right) / width_m + own_kpa
         d_mm = h_mm - cover_mm - 24.0
         d_m = d_mm / 1000.0
         sections = tuple(max(0.0, min(length_m, x + sign * (size / 2.0 + d_m)))
@@ -223,6 +231,7 @@ def design_combined_footing_aci318(
             "q_max_kpa": round(q_gross_kpa, 3),
             "q_min_kpa": round(q_min_kpa, 3),
             "utilization": round(q_gross_kpa / qa_kpa, 4),
+            "surcharge_kn": round(fill_kpa * width_m * length_m + pedestal_kn, 3),
             "passed": bearing_ok,
         },
         "equilibrium": {

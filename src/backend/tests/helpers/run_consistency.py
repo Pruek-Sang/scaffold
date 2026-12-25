@@ -40,7 +40,12 @@ def check_bearing_from_reactions(v2, pad):
         assert round(sum(loads), 3) == pad[key]
     service = cases["SLS"][pad["governing_sls_id"]]
     area = pad["width_m"] * pad["length_m"]
-    pressure = sum(service) / area + pad["depth_m"] * v2["profile"]["materials"]["concrete_unit_weight_kn_m3"]
+    gamma = v2["profile"]["materials"]["concrete_unit_weight_kn_m3"]
+    # Gross pressure: column loads, the pad, and the fill and pedestals that stand on it up to the slab.
+    posts = pad.get("pedestals") or []
+    shafts = sum(p["side_m"] ** 2 * p["height_m"] for p in posts)
+    fill = area * posts[0]["height_m"] - shafts if posts else 0
+    pressure = (sum(service) + 18 * fill + gamma * shafts) / area + pad["depth_m"] * gamma
     if combined:
         along = 0 if pad["long_axis"] == "X" else 1
         length = pad["width_m"] if along == 0 else pad["length_m"]
@@ -202,9 +207,38 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         assert report["verdict"] == "PASS" and report["floor_count"] == len(geometry["floors"]), report["errors"]
         return f"Plan dimensions only, {report['floor_count']} floor(s), PDF SHA256 {report['pdf_sha256']}"
 
+    def plan_axes_are_the_column_lines():
+        from zipfile import ZipFile
+
+        import ezdxf
+
+        frame = {(row["axis_direction"], row["axis_label"]): 1000 * float(row["position_m"])
+                 for row in geometry["ancillary_geometry"].get("structural_grids_v2") or []}
+        if not frame:
+            return "No column lines in this run"
+        plans = 0
+        with ZipFile(io.BytesIO(files["FLR-PLAN-DXF"])) as package:
+            for name in (n for n in package.namelist() if n.endswith(".dxf")):
+                drawn = {}
+                drawing = ezdxf.read(io.StringIO(package.read(name).decode("utf8")))
+                for line in drawing.modelspace().query("LINE"):
+                    tags = [str(tag.value) for tag in line.get_xdata("SCAFFOLD")] if line.has_xdata("SCAFFOLD") else []
+                    if "GRID" not in tags:
+                        continue
+                    direction = "X" if abs(line.dxf.start.x - line.dxf.end.x) < 1 else "Y"
+                    label = next(tag[5:] for tag in tags if tag.startswith("axis="))
+                    drawn.setdefault((direction, label), set()).add(
+                        round(line.dxf.start.x if direction == "X" else line.dxf.start.y))
+                if drawn:
+                    plans += 1
+                    assert drawn == {key: {round(value)} for key, value in frame.items()}, (name, drawn, frame)
+        assert plans
+        return f"{len(frame)} column lines have the same name and position in {plans} plan drawings"
+
     # Supplemental evidence on the existing record-only CAD row. This does not assess other views.
     if directory and "FLR-PLAN-DXF" in files:
         check("FLR-PLAN-DXF", floor_plan_dimensions)
+        check("FLR-PLAN-DXF", plan_axes_are_the_column_lines)
 
     def one_basis():
         basis = {code: row.get("design_basis_hash") for code, row in metadata.items()}
@@ -289,7 +323,7 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                 assert rows[f"1 Parking EXPOSED SLAB 3000 {slab:.0f} 0 Brief"] == 1, (case, rows)
                 lowest = vehicle["lowest"]
                 route = (f"Vehicle route (frame only) / required {vehicle['required_mm']:g} mm / "
-                         f"minimum {vehicle['minimum_mm']:g} mm at {lowest['code']}")
+                         f"minimum {vehicle['minimum_mm']:g} mm at {lowest['code'] or 'opening ' + lowest['obstacle_id'][:8]}")
                 assert route in " ".join(register.split())
                 expected = Counter()
                 levels = {str(f["id"]): f["floor_number"] for f in geometry["floors"]}
@@ -608,7 +642,12 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             shaft, = geometry["ancillary_geometry"]["stair_shafts"]
             model = shaft["properties"]["stair_geometry"]
             assert stair["id"] == shaft["id"] and len(stair["railings"]) == 4
-            assert text.count("IFCRAILING(") == len(stair["railings"])
+            guards = geometry["ancillary_geometry"]["guards_v2"]
+            edge_guards = [g for g in guards if g["kind"] != "stair_rail"]
+            assert {g["id"] for g in scene["guards"]} == {g["id"] for g in edge_guards} and len(edge_guards) == 4
+            assert text.count("IFCRAILING(") == len(stair["railings"]) + len(edge_guards)
+            assert all(g["passed"] and g["infill"].get("clear_gap_mm", 0) <= 100 for g in guards), guards
+            assert all(text.count(f"'{g['id']}',.GUARDRAIL.") == 1 for g in edge_guards)
             assert len(stair["flights"]) == 2 and len(stair["landings"]) == 1
             for flight in model["flights"]:
                 pair = []
@@ -906,7 +945,11 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         if "roof_draft_design_basis" in geometry:
             from app.services.bim_lapin.ifc4_writer import _step_str
 
-            assert {part["kind"] for part in details} == {"roof_member", "rain_gutter", "rain_pipe", "rain_pit"}
+            structure = geometry["ancillary_geometry"]["roof_structure_v2"]
+            supports = {f"roof_structure_v2:{row['code']}" for row in [*structure["tie_beams"], *structure["posts"]]}
+            assert supports == {part["id"] for part in details if part["kind"] == "roof_support"}
+            assert {part["kind"] for part in details} - {"roof_support"} == {
+                "roof_member", "rain_gutter", "rain_pipe", "rain_pit"}
             members = {f"{plane['id']}:{row['id']}" for plane in geometry["ancillary_geometry"]["roof_planes"]
                        for row in plane["properties"]["structure_layout"]["members"]}
             assert members == {part["id"] for part in details if part["kind"] == "roof_member"}
@@ -1073,6 +1116,17 @@ async def check_run_outputs(client, headers, config, session, project, run, case
 
     review = (await get(f"/design-runs/{run_id}/boq", params={"include_review": True})).json()["review"]
 
+    def civil_v2_refs():
+        """Every concrete part and bar size that this Run designed, plus the grade beam forms."""
+        takeoff = calculations["civil"]["civil_v2"]["rebar_takeoff"]
+        issued = set(takeoff["summary"]["concrete_by_category_m3"])
+        parts = {"footing", "pedestal", "column", "grade_beam", "suspended_slab", "slab_on_ground"} | (
+            {"floor_beam", "stair"} if case.startswith("hip") else set())
+        assert issued == parts, issued
+        bars = {f"{row['grade']}.{row['size_mm']}" for row in takeoff["rebar_rows"]}
+        return {"boq.civil_v2.formwork.grade_beam", *(f"boq.civil_v2.concrete.{part}" for part in parts),
+                *(f"boq.civil_v2.rebar.{bar}" for bar in bars)}
+
     def price_decisions():
         from app.services.price_review import price_problems
 
@@ -1090,7 +1144,7 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                     assert row["price_class"] == "CENTRAL_REFERENCE" and row["amount"] is None
                     assert row["regional_reference"]["code"] == expected_code
                     assert row["regional_reference"]["unit"] == row["unit"]
-            assert len([key for key in civil_refs if ".concrete." in key]) == (6 if case.startswith("hip") else 5)
+            assert set(civil_refs) == civil_v2_refs()
             assert "boq.civil_v2.formwork.grade_beam" in civil_refs
         if case.startswith("muji"):
             cover, = [r for r in review["scope"] if r["ref"] == "roof_net"]
@@ -1186,7 +1240,7 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                                          *(ref["totals"][k] for k in regions)))
                 actual = [(row[1], row[2], *row[4:12]) for row in book["ราคากลาง 6 ภาค"].values
                           if str(row[1]).startswith("STR-")]
-                assert len(expected) == (11 if case.startswith("hip") else 10) and sorted(actual) == sorted(expected)
+                assert len(expected) == len(civil_v2_refs()) and sorted(actual) == sorted(expected)
             for row in book[PR4].values:
                 if type(row[0]) is not int:
                     continue
@@ -1271,9 +1325,18 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             assert not decisions
             # Work that the model measures and no budget row prices keeps its quantity on the scope sheet.
             unbilled = {r["ref"]: r for r in review["scope"] if r["ref"].startswith("unbilled.")}
-            assert unbilled.keys() == {"unbilled.drive", "unbilled.short_column"} | (
-                {"unbilled.gable_wall"} if case.startswith("muji") else set())
+            # Civil V2 designs the pedestals, so their concrete and bars are priced rows of the bill.
+            assert sum(r["category"] == "pedestal" for r in calculations["civil"]["civil_v2"]["rebar_takeoff"][
+                "concrete_rows"]) == len(calculations["civil"]["civil_v2"]["framing"]["column_reactions"])
+            assert unbilled.keys() == {"unbilled.drive", "unbilled.lintel", "unbilled.ring_concrete", "unbilled.ring_forms",
+                                       "unbilled.ring_bars", "unbilled.roof_steel"} | (
+                {"unbilled.gable_wall"} if case.startswith("muji") else {"unbilled.guard_bars", "unbilled.guard_glass"})
             assert all(r["quantity"] > 0 and r["status"] == "EXCLUDED" for r in unbilled.values())
+            roof_structure = geometry["ancillary_geometry"]["roof_structure_v2"]
+            assert unbilled["unbilled.roof_steel"]["quantity"] == pytest.approx(roof_structure["steel_kg"], abs=.001)
+            assert unbilled["unbilled.ring_concrete"]["quantity"] == pytest.approx(
+                sum(r["clear_mm"] * r["design"]["width_mm"] * r["design"]["depth_mm"] for r in roof_structure["ring_beams"]) / 1e9
+                + sum(g["concrete_m3"] for g in roof_structure["gables"]), abs=.001)
             parts = calculations["sanitary"]["route_measurements"]["accessories"]
             assert parts and not budget["unmatched"]
             supports = calculations["sanitary"]["route_measurements"]["support_check"]
@@ -1415,7 +1478,7 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         structural = load_workbook(io.BytesIO(files["BOQ-CONC"]), data_only=True)
         structural_rows = [row for item, row in zip(review["pending"], links, strict=True)
                            if item["discipline"] in ("civil", "structural")]
-        assert len(structural_rows) == (11 if case.startswith("hip") else 10)
+        assert len(structural_rows) == len(civil_v2_refs())
         assert list(structural["เทียบแถว 2570"].values)[4:] == structural_rows
         structural_codes = {key for row in structural_rows for key in row[3].splitlines()}
         assert {row[0]: row for row in list(structural["อัตรารัฐ 2570"].values)[4:]} == {
@@ -1655,6 +1718,7 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         assert len(located) == len(set(located)) and set(located) == shown, set(located) ^ shown
         assert records[0]["entry_parts"] == len(scene["entry_porch"])
         inside = [row for record in records for row in record["columns_inside_rooms"]]
+        assert not inside, inside
         return f"{len(located)} openings located, columns off the walls {inside}"
 
     if case.startswith(("hip", "muji")):
@@ -1983,6 +2047,35 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                     flat(a, xyz(panel)) + abs(za - zb) + flat(xyz(panel), b))
                 return abs(a[2] - za) + level + abs(b[2] - zb)
 
+            beams = [[v / 10000 for v in r["box"]] for r in bodies["rows"] if r["kind"] == "beam"]
+
+            lanes = [[v / 10000 for v in r["box"]] for r in bodies["rows"] if r["kind"] == "vehicle_lane"]
+            gap = (bodies["envelope_mm"] / 2 + bodies["gap_mm"]) / 1000
+
+            def past_lane(low, u, v):
+                # The free height of the parked car can start above the soffit of the beam beside it. Then nothing
+                # fits between them, and the conduit walks to the end of the lane and back on the other side.
+                for k, lane in ((k, lane) for k in (0, 1) for lane in lanes):
+                    across = u[1 - k]
+                    if (across == v[1 - k] and lane[1 - k] < across < lane[4 - k] and low[2] - gap < lane[5] + gap
+                            and any(lane[k] < end[k] < lane[k + 3] for end in (u, v))
+                            and min(abs(lane[k + 3] - low[k]), abs(low[k + 3] - lane[k])) < gap):
+                        return 2 * min(across - lane[1 - k], lane[4 - k] - across)
+                return 0
+
+            def dips(p, q):
+                # Down and up again under every beam across the drafted line, with the gap of the obstacle record.
+                a, b = xyz(p), xyz(q)
+                stops = [(p, a, b)] if p["floor_id"] == q["floor_id"] else [(p, a, xyz(panel)), (q, xyz(panel), b)]
+                total = 0
+                for device, s, t in stops:
+                    run_z = levels[device["floor_id"]] + runs[device["floor_id"]]
+                    for u, v in ((s, (t[0], s[1])), ((t[0], s[1]), t)):
+                        total += sum(2 * (run_z - low[2] + gap) + past_lane(low, u, v) for low in beams
+                                     if low[2] - gap < run_z < low[5] and all(
+                                         min(u[i], v[i]) < low[i + 3] and max(u[i], v[i]) > low[i] for i in (0, 1)))
+                return total
+
             for circuit in electrical["circuits"]:
                 key = circuit["circuit_id"]
                 route = circuit["branch_route"]
@@ -1999,7 +2092,10 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                     chain = [panel, *switches, device]
                     distance = sum(hop(p, q) for p, q in zip(chain, chain[1:]))
                     extra = route["path_lengths_m"][uid] - distance
-                    assert -.0005 < extra < 6, (case, key, uid, extra)
+                    # The way around stairs, pipes and the lane stays below 6 m. Each beam adds only its own depth,
+                    # and the walk around the parked car where that beam hangs into its free height.
+                    under = sum(dips(p, q) for p, q in zip(chain, chain[1:]))
+                    assert -.0005 < extra < 6 + under, (case, key, uid, extra, under)
                     detoured += extra > .0005
                     lengths.append(route["path_lengths_m"][uid])
                 assert circuit["route_length_m"] == pytest.approx(max(lengths), abs=.00511)
@@ -2399,7 +2495,8 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                 assert f"{floor['undesigned_m2']:.2f}" in plan
         issued = v2["rebar_takeoff"]["summary"]["concrete_by_category_m3"]
         drawn = sum(floor[f"{kind}_concrete_m3"] for floor in floors for kind in ("beam", "slab"))
-        assert abs(drawn - sum(value for key, value in issued.items() if key not in {"footing", "column"})) < 0.002
+        assert abs(drawn - sum(value for key, value in issued.items() 
+                               if key in {"grade_beam", "floor_beam", "suspended_slab", "slab_on_ground"})) < 0.002
         bays = [bay for floor in floors for bay in floor["bays"]]
         assert not [bay for bay in bays if bay["status"] == "short"], bays
         with _pdf(files["STR-CALC"]) as doc:
@@ -2512,7 +2609,7 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             from openpyxl import load_workbook
 
             from app.services.calculators.roof_support_register import roof_supports
-            from app.services.generators.roof_support_sheets import SHEET_NAME
+            from app.services.generators.roof_support_sheets import DESIGN_SHEET, SHEET_NAME
 
             roof = roof_supports(run["input_snapshot"])
             shown = metadata["A7"]["source_data_contract"]["roof_supports"]
@@ -2524,7 +2621,8 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             for code, tie in ties.items():
                 beam = model[code]
                 assert beam["id"] == f"rb-{tie['beam_id']}"
-                assert (beam["width_m"], beam["depth_m"]) == (0.15, 0.30)
+                assert (beam["width_m"], beam["depth_m"]) == (tie["width_m"], tie["depth_m"])
+                assert tie["design"]["passed"], (case, tie)
                 assert beam["top_z_m"] == pytest.approx(tie["top_m"], abs=.0002)
                 for side in ("start", "end"):
                     assert [1000 * v for v in beam[f"{side}_m"]] == pytest.approx(tie[f"{side}_mm"], abs=.11)
@@ -2570,8 +2668,17 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             for code, tie in ties.items():
                 assert cells[code][6] == pytest.approx(tie["concrete_m3"])
             counts = Counter(item["code"] for plane in roof["planes"] for item in plane["open"])
-            if case.startswith("hip"):
-                assert counts["column_in_member"] == 6 and counts["post_without_beam"] == 4
+            structure = roof["structure"]
+            assert structure["passed"] and not structure["gaps"], (case, structure["gaps"])
+            # Every seat, post and beam under the roof is designed, so only the short jack rafters stay open.
+            assert counts.keys() <= {"no_tie_beam"}, (case, counts)
+            for row in [*structure["tie_beams"], *structure["posts"]]:
+                assert row["code"] in ring_page, (case, row["code"])
+            with _pdf(files["A-24"]) as lintels:
+                assert "A7" in "".join(page.get_text() for page in lintels), case  # The note names the ring beam table.
+            design = {str(cell) for row in load_workbook(io.BytesIO(files["BOQ-CONC"]), data_only=True)[
+                DESIGN_SHEET].iter_rows(values_only=True) for cell in row[:1]}
+            assert {row["code"] for key in ("ring_beams", "tie_beams", "posts", "seats") for row in structure[key]} <= design
             return (f"{total} members on {len(roof['planes'])} roofs, {len(ties)} ring beams "
                     f"{roof['ring']['concrete_m3']} m3; open {dict(counts)}")
 
@@ -2668,7 +2775,7 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             assert 0 < deck["open_to_sky_m2"] and deck["flow_lpm"] == pytest.approx(
                 deck["open_to_sky_m2"] * deck["rain_mm_h"] / 60, abs=.06)
             assert len(deck["draft"]["outlets_mm"]) == 2 and "TERRACE PLAN" in texts["terrace"]
-            assert {"no_outlet", "guard_not_designed", "not_in_bill"} <= {r["code"] for r in deck["open"]}
+            assert {"no_outlet", "guard_review", "not_in_bill"} <= {r["code"] for r in deck["open"]}
         return f"{len(pages)} detail pages, machine fits {[m['fits'] for m in utility['machine'].values()]}"
 
     if case.startswith(("hip", "muji")):
@@ -2690,9 +2797,10 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         for step in page["steps"]:
             assert step["headroom_mm"] == heads[step["surface_id"]] and f"{step['level_mm'] / 1000:+.3f}" in text, step
         assert page["steps"][-1]["level_mm"] == stair["top_level_mm"]
-        # The Run has no guard at this edge or in front of this window. Change this when the model gets one.
         assert [e["at"] for e in page["edges"]] == ["LANDING-TOP"]
-        assert {"edge_guard", "window_guard", "rail_gap"} <= {r["code"] for r in page["open"]}
+        codes = {r["code"] for r in page["open"]}
+        assert {"guard_review", "guard_price"} <= codes and not codes & {"edge_guard", "window_guard", "rail_gap"}
+        assert page["edges"][0]["guard"]["passed"] and page["rail"]["gap_mm"] <= 100
         return f"{len(page['steps'])} steps, open edge {page['edges'][0]['length_mm']:.0f} mm"
 
     if case.startswith(("hip", "muji")):
@@ -2870,7 +2978,8 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         assert found["WET_ROOM_OUTLET"]["rows"]
         assert bool(found["GABLE_WALL_TYPE"]["rows"]) == case.startswith("muji")
         if case.startswith("hip-"):
-            assert found["OPEN_EDGE"]["rows"]
+            # Both terrace sides, the upper landing and the low window have a designed guard in this Run.
+            assert found["OPEN_EDGE"]["measured"] and not found["OPEN_EDGE"]["rows"]
         if case.startswith("muji-"):
             assert found["DOOR_LEAF_PASSAGE"]["rows"] and found["DRIVE_SLOPE"]["rows"]
         return "; ".join(f"{row['code']} {row['place']} {row['value']} {row['unit']}" for row in rows)[:3000]

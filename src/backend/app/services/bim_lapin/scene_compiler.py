@@ -25,7 +25,8 @@ from typing import Any
 
 from app.services.bim_lapin.pipe_axis_review import screen_pipe_axes
 from app.services.bim_lapin.sanitary_coordination import sanitary_coordination
-from app.services.calculators.foundation_source import foundation_top_level_m
+from app.services.calculators.foundation_source import foundation_top_level_m, pedestal_size_m
+from app.services.calculators.roof_structure import KEY as ROOF_STRUCTURE
 from app.services.house_traits import has_template, house_style
 from app.services.sanitary_fixture_bodies import read_layout
 from app.services.generators.arch_furniture_layout import (
@@ -657,6 +658,8 @@ def _build_stairs_and_voids(
     stair_shafts: list[dict[str, Any]],
     storeys: list[dict[str, Any]],
     storey_by_id: dict[str, dict[str, Any]],
+    rail_bars: dict[str, int] | None = None,
+    structures: dict[str, dict[str, Any]] | None = None,
 ) -> tuple[list[dict[str, Any]], list[tuple[int, Polygon]]]:
     """Compile full 3D stair flights, landings, railings, and upper-floor slab void polygons."""
     stairs: list[dict[str, Any]] = []
@@ -732,7 +735,7 @@ def _build_stairs_and_voids(
                             if flight_w > 0.20 and (s_max - s_min) > 0.20:
                                 # Build sawtooth top profile in local (s from s_min, z from start_z)
                                 tread_t = 0.025
-                                waist_t = 0.14
+                                waist_t = float((structures or {}).get(stair_id, {}).get("waist_mm") or 140) / 1000
                                 saw_pts: list[list[float]] = []
                                 ordered_steps = sorted(
                                     steps_out,
@@ -827,6 +830,7 @@ def _build_stairs_and_voids(
                             "height_m": float((sg.get("profile") or {}).get(
                                 "rail_centreline_height_mm", 900.)) / 1000.,
                             "seated": bool((sg.get("profile") or {}).get("guard_post_setback_mm")),
+                            **({"bars_between": rail_bars[stair_id]} if rail_bars and stair_id in rail_bars else {}),
                         }
                     )
 
@@ -1319,11 +1323,21 @@ def compile_bim_3d_scene(
     )
 
     # ── 5. 3D Staircases & Upper-Storey Stairwell Void Polygons ───────────
+    guard_rows = list(anc.get("guards_v2") or [])
+    stair_structures = {str(row["shaft_id"]): row for row in anc.get("stair_structures_v2") or []}
     stairs, upper_stair_voids = _build_stairs_and_voids(
         stair_shafts=list(anc.get("stair_shafts") or []),
         storeys=storeys,
         storey_by_id=storey_by_id,
+        structures=stair_structures,
+        rail_bars={str(g["source_id"]): int(g["infill"]["between"]) for g in guard_rows if g["kind"] == "stair_rail"},
     )
+    edge_guards: list[dict[str, Any]] = []
+    if guard_rows:
+        from app.services.calculators.civil_v2.guard_design import guard_parts
+
+        edge_guards = [{**{k: g[k] for k in ("id", "code", "kind", "source_id", "floor_id", "floor_number", "post", "status")},
+                        "parts": guard_parts(g)} for g in guard_rows if g["kind"] != "stair_rail"]
 
     # ── 6. Floor Slabs (from floor_plate_source + auto stair void subtraction) ──
     slabs: list[dict[str, Any]] = []
@@ -1544,6 +1558,8 @@ def compile_bim_3d_scene(
                 "length_m": l_m,
                 "depth_m": d_m,
                 "top_z_m": top_z,
+                **({"pedestals": [{"column_label": p["column_label"], "side_m": p["side_m"]} for p in fnd["pedestals"]]}
+                   if fnd.get("pedestals") else {}),
                 **({"actions_kn": actions_kn} if actions_kn else {}),
                 **({"long_axis": fnd["long_axis"], "column_coords_m": fnd["column_coords_m"]}
                    if fnd.get("long_axis") and fnd.get("column_coords_m") else {}),
@@ -1607,8 +1623,7 @@ def compile_bim_3d_scene(
                 matched_fnd = nearest
         if matched_fnd is not None and col["z_bottom_m"] - matched_fnd["top_z_m"] > 0.01:
             ped_h = round(col["z_bottom_m"] - matched_fnd["top_z_m"], 4)
-            ped_w = round(max(col["width_m"], 0.25), 4)
-            ped_d = round(max(col["depth_m"], 0.25), 4)
+            ped_w, ped_d = (round(side, 4) for side in pedestal_size_m(matched_fnd, col, col["width_m"], col["depth_m"]))
             ped_tag = col["grid_ref"] or col["label"]
             pedestals.append(
                 {
@@ -1626,6 +1641,15 @@ def compile_bim_3d_scene(
                     "depth_m": ped_d,
                 }
             )
+
+    for shaft in anc.get("stair_shafts") or []:
+        for post in stair_structures.get(str(shaft.get("id")), {}).get("posts") or ():
+            pedestals.append({
+                "id": f"post-{shaft['id']}-{post['code']}", "label": post["code"], "floor_id": ground_storey["id"],
+                "floor_number": min_fl_num, "footing_code": post["host_beam_code"], "x_m": post["x_m"], "y_m": post["y_m"],
+                "z_bottom_m": post["z_bottom_m"], "z_top_m": post["z_top_m"],
+                "height_m": round(post["z_top_m"] - post["z_bottom_m"], 4), "width_m": post["side_m"], "depth_m": post["side_m"],
+            })
 
     # ── 11. Roof Planes & Ridge/Hip Cap Members ───────────────────────────
     top_col_tops = [c["z_bottom_m"] + c["height_m"] for c in columns if c["floor_number"] == top_storey["floor_number"]]
@@ -1742,11 +1766,29 @@ def compile_bim_3d_scene(
     }
     raw_beam_by_id = {str(b["id"]): b for b in raw_beams}
     roof_tie_beams: list[dict[str, Any]] = []
-    top_fl_beams = [b for b in beams if b["floor_number"] == top_storey["floor_number"]]
+    designed = (arch.get("ancillary_geometry") or {}).get(ROOF_STRUCTURE)
+    # A Run with a designed roof structure stores its own ring beams and steel posts.
+    for ring in (designed or {}).get("ring_beams") or []:
+        roof_tie_beams.append(
+            {
+                "id": f"rb-{ring['beam_id'] or ring['code']}",
+                "code": ring["code"],
+                "floor_id": top_storey["id"],
+                "floor_number": top_storey["floor_number"],
+                "start_m": [v / 1000 for v in ring["start_mm"]],
+                "end_m": [v / 1000 for v in ring["end_mm"]],
+                "length_m": ring["length_mm"] / 1000,
+                "width_m": ring["design"]["width_mm"] / 1000,
+                "depth_m": ring["design"]["depth_mm"] / 1000,
+                "top_z_m": ring["top_mm"] / 1000,
+                "source_status": "calculated_preliminary_ring_beam",
+            }
+        )
+    top_fl_beams = [] if designed else [b for b in beams if b["floor_number"] == top_storey["floor_number"]]
     for rb_idx, bm in enumerate(top_fl_beams, start=1):
         raw_bm = raw_beam_by_id.get(bm["id"]) or {}
         storey_col_ids = {str(cid) for cid in (raw_bm.get("storey_column_ids") or [])}
-        if storey_col_ids & non_roof_col_ids:
+        if raw_bm.get("role") or storey_col_ids & non_roof_col_ids:
             continue
         mx_b = (bm["start_m"][0] + bm["end_m"][0]) / 2.0
         my_b = (bm["start_m"][1] + bm["end_m"][1]) / 2.0
@@ -1770,7 +1812,7 @@ def compile_bim_3d_scene(
 
     king_posts: list[dict[str, Any]] = []
     for col in columns:
-        if col["floor_number"] != top_storey["floor_number"]:
+        if designed or col["floor_number"] != top_storey["floor_number"]:
             continue
         col_top = round(col["z_bottom_m"] + col["height_m"], 4)
         z_roof = _roof_elevation_at_xy(col["x_m"], col["y_m"], roof_planes)
@@ -2749,6 +2791,7 @@ def compile_bim_3d_scene(
         "entry_porch": entry_porch,
         "gable_walls": gable_walls,
         "stairs": stairs,
+        **({"guards": edge_guards} if edge_guards else {}),
         "ceilings": ceilings,
         **({"insulation": insulation} if insulation else {}),
         "spaces": spaces,

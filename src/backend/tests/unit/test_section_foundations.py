@@ -17,6 +17,7 @@ from app.services.generators.drawing_conventions import APPID_SCAFFOLD
 from app.services.generators.dxf_section_elevation_views import draw_section_views
 from app.services.generators.section_foundations import (
     NO_FOUNDATION_NOTE,
+    fit_footing_labels,
     section_foundation_sources,
     section_foundations,
 )
@@ -317,6 +318,51 @@ def test_combined_footing_is_one_pad_with_two_columns() -> None:
     assert combined.supports[0].bounds[2] < combined.label_station() < combined.supports[1].bounds[0]
 
 
+def test_code_of_a_narrow_cap_stands_beside_it() -> None:
+    """A two-pile cap 0.70 m wide is too narrow for its code. The text must not cross the outline."""
+    floors, source, lines = house("HIP")
+    pad = next(row for row in source["foundations"] if row["footing_code"] == "F5")
+    pad.update(footing_code="PC5", width_m=.70, x_m=pad["center_x_m"] - .35)
+    cap = next(row for row in section_foundations(source, floors, *HOUSES["HIP"]["A-A"]) if row.code == "PC5")
+    left, low, right, top = cap.bounds
+    text = 108.0 * len(cap.code)
+    assert cap.label_station(text) - text / 2 > right
+    # A foundation close to the right side moves the code to the left side, and the other way round.
+    assert cap.label_station(text, ((right + 100, low, right + 900, top),)) + text / 2 < left
+    assert cap.label_station(text, ((left - 900, low, left - 100, top),)) - text / 2 > right
+    document = drawing(floors, source, lines)
+    label, = marked(document, "SECTION_FOOTING_LABEL", "footing_id=PC5", "section_id=A-A")
+    outline, = marked(document, "SECTION_FOOTING", "footing_id=PC5", "section_id=A-A")
+    xs = [point[0] for point in outline.get_points("xy")]
+    middle = label.dxf.align_point.x
+    assert middle - text / 2 > max(xs) or middle + text / 2 < min(xs)
+
+
+@pytest.mark.parametrize("scale", [50, 75, 100])
+@pytest.mark.parametrize("name", ["HIP", "MUJI"])
+def test_printed_foundation_code_stays_clear_of_the_outline(name: str, scale: int) -> None:
+    """The PDF keeps a minimum text size, so the code takes more of the pad on a small scale."""
+    floors, source, lines = house(name)
+    narrow = source["foundations"][0]
+    narrow.update(footing_code="PC1", width_m=.70, length_m=.70,
+                  x_m=narrow["center_x_m"] - .35, y_m=narrow["center_y_m"] - .35)
+    document = drawing(floors, source, lines)
+    size = 3.70 * scale
+    for section in ("A-A", "B-B"):
+        entities = [row for row in document.modelspace() if f"section_id={section}" in tags(row)]
+        fit_footing_labels(entities, lambda text: (.55 * len(text) * size, .73 * size))
+        labels = marked(document, "SECTION_FOOTING_LABEL", f"section_id={section}")
+        assert labels
+        for label in labels:
+            outline, = marked(document, "SECTION_FOOTING", f"footing_id={label.dxf.text}", f"section_id={section}")
+            xs, ys = zip(*outline.get_points("xy"))
+            middle, base = label.dxf.align_point.x, label.dxf.align_point.y
+            half = .55 * len(label.dxf.text) * size / 2
+            inside = min(xs) < middle - half and middle + half < max(xs)
+            assert inside or middle - half > max(xs) or middle + half < min(xs)
+            assert min(ys) < base and base + .73 * size < max(ys)
+
+
 @pytest.mark.parametrize("change", ["duplicate", "missing_code", "nan_width", "zero_depth"])
 def test_invalid_foundation_source_stops_the_section(change: str) -> None:
     floors, source, _ = house("MUJI")
@@ -362,7 +408,9 @@ def test_calculated_run_reaches_section_model_scene_and_foundation_plan() -> Non
     assert model is not None
     assert {row["id"]: row["depth_mm"] for row in model["footings"]} == {
         row["footing_code"]: pytest.approx(row["depth_m"] * 1000) for row in civil["foundations"]}
-    assert not any("top_z_mm" in row for row in model["footings"])
+    assert {row["id"]: row["top_z_mm"] for row in model["footings"]} == {
+        row["footing_code"]: pytest.approx(row["top_z_m"] * 1000) for row in civil["foundations"]}
+    assert {row["top_level_status"] for row in civil["foundations"]} == {"ASSUMED"}
 
     geometry = source.spec_json["architecture_geometry"]
     floors = [DXFFloorInput(uuid.UUID(row["id"]), row["floor_number"], float(row["level_z_m"]) * 1000,

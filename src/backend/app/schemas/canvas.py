@@ -114,6 +114,19 @@ class StairPlanDTO(BaseModel):
     void_m: list[tuple[float, float]]
 
 
+class FixturePlanDTO(BaseModel):
+    """One frozen sanitary fixture in project metres. The 3D view and the SN sheets draw the same record."""
+
+    fixture_id: str
+    room_id: uuid.UUID
+    tag: str
+    kind: str
+    shape_status: str
+    parts_m: dict[str, tuple[float, float, float, float]] = Field(
+        ..., description="Plan rectangle of each part: x0, y0, x1, y1"
+    )
+
+
 class FloorLayoutDTO(BaseModel):
     """A floor containing positioned rooms."""
 
@@ -131,6 +144,11 @@ class FloorLayoutDTO(BaseModel):
     )
     openings: list[OpeningLayoutDTO] = Field(
         default_factory=list, description="Persisted doors and windows on this floor"
+    )
+    fixtures: list[FixturePlanDTO] | None = Field(
+        default=None,
+        exclude_if=lambda v: v is None,
+        description="Sanitary fixtures of the run. Absent when the run holds no fixture record",
     )
     total_width: float = Field(
         ..., description="Total floor width in meters (bounding box)"

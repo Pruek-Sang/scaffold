@@ -371,6 +371,125 @@ describe("CanvasViewport architectural contract", () => {
     expect(floor.rooms[0]!.area_m2).toBe(12);
   });
 
+  it.each([
+    ["original", 1],
+    ["mirror_x", 5],
+  ] as const)(
+    "draws the run fixtures of a narrow bathroom at their real place (%s)",
+    (hand, x) => {
+      const floor = completeFloor();
+      const room = floor.rooms[0]!;
+      // Narrower than the 2.10 m that the schematic symbols need.
+      Object.assign(room, {
+        room_type: "bathroom",
+        name: "Bathroom 3",
+        x,
+        y: 0,
+        width: 1.54,
+        length: 3,
+        net_area_m2: 4.1,
+      });
+      Object.assign(floor, { origin_x: x, origin_y: 0, total_width: 1.54 });
+      floor.layout_variant = `SC-2F-HIP:${hand}`;
+      const base = {
+        room_id: room.room_id,
+        shape_status: "PRODUCT_SIZE",
+      };
+      floor.fixtures = [
+        {
+          ...base,
+          fixture_id: "fd",
+          tag: "L02-FD-02",
+          kind: "floor_drain",
+          parts_m: { body: [x + 0.4, 0.4, x + 0.5, 0.5] },
+        },
+        {
+          ...base,
+          fixture_id: "shr",
+          tag: "L02-SHR-02",
+          kind: "shower",
+          parts_m: { body: [x + 0.1, 0.1, x + 1, 1] },
+        },
+        {
+          ...base,
+          fixture_id: "wc",
+          tag: "L02-WC-02",
+          kind: "water_closet",
+          parts_m: {
+            bowl: [x + 0.1, 2, x + 0.5, 2.5],
+            tank: [x + 0.1, 2.5, x + 0.5, 2.7],
+          },
+        },
+      ];
+      const source = structuredClone(floor);
+      const marks = planProjection(floor, 0, 3).fixtures!;
+      // North is up: the tank at high world Y is above the bowl on the sheet.
+      const { bowl, tank } = marks[2]!.parts;
+      expect(tank!.x).toBeCloseTo((x + 0.1) * 40);
+      expect(tank!.y).toBeCloseTo(0.3 * 40);
+      expect(bowl!.y).toBeCloseTo(0.5 * 40);
+      const { container } = render(
+        <CanvasViewport
+          floor={floor}
+          selectedRoomId={null}
+          onSelectRoom={vi.fn()}
+          disciplineFilter="sanitary"
+        />,
+      );
+      const view = screen.getByTestId("canvas-viewport-fill");
+      expect(view).toHaveAttribute("data-rendered-fixture-count", "3");
+      expect(view).toHaveAttribute(
+        "data-fixture-tags",
+        "L02-FD-02 L02-SHR-02 L02-WC-02",
+      );
+      const rects = [
+        ...container.querySelectorAll<HTMLElement>('[data-konva-node="Rect"]'),
+      ];
+      const index = (box: { x: number; y: number }) =>
+        rects.findIndex(
+          (node) =>
+            Math.abs(Number(node.dataset.x) - box.x) < 0.01 &&
+            Math.abs(Number(node.dataset.y) - box.y) < 0.01,
+        );
+      const drain = index(marks[0]!.parts.body!);
+      const shower = index(marks[1]!.parts.body!);
+      expect(index(bowl!)).toBeGreaterThan(-1);
+      expect(index(tank!)).toBeGreaterThan(-1);
+      // The drain stays visible on top of the shower floor.
+      expect(shower).toBeGreaterThan(-1);
+      expect(drain).toBeGreaterThan(shower);
+      expect(floor).toEqual(source);
+    },
+  );
+
+  it("never adds example fixtures to a room whose fixtures the run knows", () => {
+    const count = (fixtures?: FloorLayoutDTO["fixtures"]) => {
+      const floor = completeFloor();
+      floor.rooms[0]!.room_type = "bathroom";
+      floor.fixtures = fixtures;
+      const { container, unmount } = render(
+        <CanvasViewport
+          floor={floor}
+          selectedRoomId={null}
+          onSelectRoom={vi.fn()}
+        />,
+      );
+      const view = screen.getByTestId("canvas-viewport-fill");
+      const result = {
+        source: view.getAttribute("data-fixture-source"),
+        rects: container.querySelectorAll('[data-konva-node="Rect"]').length,
+      };
+      unmount();
+      return result;
+    };
+    const older = count();
+    const empty = count([]);
+    expect(older.source).toBe("none");
+    expect(empty.source).toBe("run_sanitary_layout");
+    // The schematic toilet, basin and shower are three rectangles.
+    expect(older.rects - empty.rects).toBe(3);
+  });
+
   it("hides room names, furniture and grid without changing the plan data", () => {
     const count = (hidden?: ReadonlySet<PlanDetail>) => {
       const { container, unmount } = render(

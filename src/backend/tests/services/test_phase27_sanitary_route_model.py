@@ -75,6 +75,32 @@ def test_draft_site_drain_detours_without_inventing_inverts(legacy_grade_beam: b
     assert route.elevations_m == []
 
 
+def test_draft_site_drain_keeps_the_outside_of_the_pipe_clear_of_a_pad() -> None:
+    """A lane that clears a pad by the nominal radius only is a crossing for the pipe router."""
+    from shapely.geometry import LineString, box
+
+    data = _generator_input(bathrooms=1, include_kitchen=False)
+    data.dxf_composition = DXFCompositionInput(
+        building_id=uuid.uuid4(), profile="test", floor_count=1, stair_shaft=None, riser_zones=[],
+        source_status="derived_preliminary",
+        site_boundary=DXFSiteBoundaryInput(vertices=[(0, 0), (8000, 0), (8000, 6000), (0, 6000)]),
+    )
+    data.spec_json["architecture_geometry"] = {"ancillary_geometry": {
+        "foundations_v2": [{"x_m": 3, "y_m": 2, "width_m": 1, "length_m": 2}]}}
+    original = SanitarySegment(
+        segment_id="STACK-OUT-01", system_class="soil", label="To tank", points=[(1., 3.), (7., 3.)],
+        diameter_mm=100, slope_label="1:100", direction_label="to tank", material="PVC", fixture_id=None,
+        source_status="derived_preliminary",
+    )
+    pad, outside, gap = box(3, 2, 4, 4), 0.114 / 2, 0.010
+    issued = _coordinate_site_drain(data, original)
+    assert LineString(issued.points).distance(pad) < outside + gap
+    data.spec_json["site_drain_lane_version"] = 1
+    route = _coordinate_site_drain(data, original)
+    assert route.source_ref["field_coordination"]["status"] == "PLAN_CLEAR_NEEDS_INVERTS"
+    assert LineString(route.points).distance(pad) >= outside + gap
+
+
 @pytest.mark.parametrize("encoding", ["metres", "millimetres", "tuple", "endpoints"])
 def test_source_route_preserves_xyz_through_model_and_mapper(encoding: str) -> None:
     from app.services.generators.mep_dxf_mapper import _map_sanitary_routes

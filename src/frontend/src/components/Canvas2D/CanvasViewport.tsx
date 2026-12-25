@@ -6,10 +6,11 @@ import { Maximize2, ZoomIn, ZoomOut } from "lucide-react";
 import NorthArrow from "./NorthArrow";
 import OpeningShape from "./OpeningShape";
 import RoomShape from "./RoomShape";
+import RunFixtures from "./RunFixtures";
 import { FittedLabel } from "./RoomLabel";
 import { planRoomLabels, roomArea } from "./roomLabelLayout";
 import { planProjection } from "./planSymbolPlacement";
-import { canRenderRoomPlanDetail } from "./roomPlanDetailKind";
+import { canRenderRoomPlanDetail, hasRunFixtures } from "./roomPlanDetailKind";
 import ScaleBar, { METERS_TO_PX } from "./ScaleBar";
 import WallShape from "./WallShape";
 import {
@@ -205,6 +206,7 @@ export default function CanvasViewport({
   const stageRef = useRef<Konva.Stage | null>(null);
   const [size, setSize] = useState({ width: 800, height: 600 });
   const [renderedPlanDetailCount, setRenderedPlanDetailCount] = useState(0);
+  const [renderedFixtureCount, setRenderedFixtureCount] = useState(0);
 
   useEffect(() => {
     const element = containerRef.current;
@@ -392,6 +394,7 @@ export default function CanvasViewport({
             },
         stageScale,
         selectedRoomId,
+        projected.fixtures,
       ),
     [
       projected,
@@ -470,21 +473,31 @@ export default function CanvasViewport({
       ).length,
     [floor],
   );
+  const fixtureCount = projected.fixtures?.length ?? 0;
   useEffect(() => {
     const stage = stageRef.current;
     if (!stage || typeof stage.find !== "function") {
       // The DOM test shim has no Konva scene graph. Production always uses
       // Stage.find(), while the fallback keeps component tests deterministic.
       setRenderedPlanDetailCount(expectedPlanDetailCount);
+      setRenderedFixtureCount(fixtureCount);
       return;
     }
     const frame = window.requestAnimationFrame(() => {
-      // Clear the provisional 800 × 600 frame after the initial fit and resize.
+      // Clear the provisional 800 × 600 frame after the initial fit and resize,
+      // and again after a layer change, which can show that frame once more.
       stage.batchDraw();
       setRenderedPlanDetailCount(stage.find(".room-plan-detail").length);
+      setRenderedFixtureCount(stage.find(".run-fixture").length);
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [expectedPlanDetailCount, floor?.floor_id, size]);
+  }, [
+    expectedPlanDetailCount,
+    fixtureCount,
+    floor?.floor_id,
+    size,
+    disciplineFilter,
+  ]);
 
   const fitRatio = floorBounds
     ? Math.max(
@@ -512,6 +525,9 @@ export default function CanvasViewport({
       data-opening-count={floor?.openings.length ?? 0}
       data-rendered-plan-detail-count={renderedPlanDetailCount}
       data-plan-detail-source="room_type_schematic_intent"
+      data-fixture-source={floor?.fixtures ? "run_sanitary_layout" : "none"}
+      data-fixture-tags={floor?.fixtures?.map((f) => f.tag).join(" ")}
+      data-rendered-fixture-count={renderedFixtureCount}
       data-invalid-opening-count={invalidOpeningCount}
       data-complete-room-count={completeRoomIds.size}
       data-geometry-source-status={geometryStatus}
@@ -716,7 +732,7 @@ export default function CanvasViewport({
                         strokeWidth={3}
                       />
                     ))}
-                  {blueprint.layers.fixtures
+                  {(floor.fixtures ? [] : blueprint.layers.fixtures)
                     .filter((f) => f.floor_id === floor.floor_id)
                     .map((f) => (
                       <Rect
@@ -744,8 +760,13 @@ export default function CanvasViewport({
                     viewportScale={stageScale}
                     label={roomLabels[index]?.label}
                     hidden={hidden}
+                    runFixtures={hasRunFixtures(room, floor.fixtures)}
                   />
                 ))}
+                <RunFixtures
+                  fixtures={projected.fixtures ?? []}
+                  strong={disciplineFilter === "sanitary"}
+                />
                 {projected.rooms.map((room, index) => {
                   const legend = hidden?.has("labels")
                     ? undefined
@@ -799,7 +820,11 @@ export default function CanvasViewport({
               y={drawingSize.sheetHeight - 28}
               width={drawingSize.sheetWidth - 141}
               align="right"
-              text="PRELIMINARY SCHEMATIC ROOM-USE SYMBOLS"
+              text={
+                floor.fixtures
+                  ? "PRELIMINARY · SCHEMATIC FURNITURE"
+                  : "PRELIMINARY SCHEMATIC ROOM-USE SYMBOLS"
+              }
               fontSize={14}
               fill="#7A5A23"
               fontFamily="JetBrains Mono, monospace"

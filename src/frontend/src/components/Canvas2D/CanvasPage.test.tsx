@@ -6,6 +6,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import * as api from "../../services/scaffoldApi";
 import CanvasPage from "./CanvasPage";
+import FixtureList from "./FixtureList";
+import type { FloorLayoutDTO } from "./types";
 
 vi.mock("./CanvasViewport", () => ({
   default: ({ hidden }: { hidden?: ReadonlySet<string> }) => (
@@ -137,6 +139,28 @@ describe("CanvasPage", () => {
       "run-verified",
       expect.any(AbortSignal),
     );
+  });
+
+  it("lists the drawn fixture codes by room and says when a run has none", () => {
+    const floor = {
+      rooms: [
+        { room_id: "b3", name: "Bathroom 3" },
+        { room_id: "bed", name: "Bedroom" },
+      ],
+      fixtures: [
+        { fixture_id: "1", room_id: "b3", tag: "L02-WC-02" },
+        { fixture_id: "2", room_id: "b3", tag: "L02-SHR-02" },
+      ],
+    } as FloorLayoutDTO;
+    const { rerender } = render(<FixtureList floor={floor} />);
+    expect(screen.getAllByRole("listitem")).toHaveLength(1);
+    expect(screen.getByRole("listitem")).toHaveTextContent(
+      "Bathroom 3: L02-WC-02, L02-SHR-02",
+    );
+    rerender(<FixtureList floor={{ ...floor, fixtures: [] }} />);
+    expect(screen.getByText("ชั้นนี้ไม่มีสุขภัณฑ์")).toBeInTheDocument();
+    rerender(<FixtureList floor={{ ...floor, fixtures: undefined }} />);
+    expect(screen.getByText(/ไม่มีบันทึกตำแหน่งสุขภัณฑ์/)).toBeInTheDocument();
   });
 
   it("shows a guided brief action when the project has no canvas model", async () => {

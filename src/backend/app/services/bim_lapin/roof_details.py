@@ -8,6 +8,28 @@ from typing import Any
 from app.services.calculators.roof_draft_design import KEY, read_draft_design
 from app.services.calculators.roof_draft_drainage import GUTTER_WIDTH, INVERT_BELOW_LIP, PIT_DEPTH, PIT_SIZE
 from app.services.calculators.roof_drainage_draft import without_verified_eave_drainage
+from app.services.calculators.roof_structure import KEY as STRUCTURE
+
+
+def _supports(structure: dict[str, Any], floor_id: str) -> list[dict[str, Any]]:
+    """Steel tie beams and posts between the ring beams and the roof, as envelopes of their sections."""
+    rows = []
+    for tie in structure.get("tie_beams") or []:
+        a, b, length = tie["start_mm"], tie["end_mm"], tie["length_mm"]
+        ux, uy = ((q - p) / length for p, q in zip(a, b, strict=True))
+        rows.append((tie["code"], tie["design"], a, (ux, uy), length, tie["design"]["width_mm"],
+                     tie["top_mm"] - tie["design"]["depth_mm"], tie["top_mm"]))
+    for post in structure.get("posts") or []:
+        if post["design"]:
+            side = post["design"]["side_mm"]
+            rows.append((post["code"], post["design"], (post["x_mm"] - side / 2, post["y_mm"]), (1.0, 0.0), side, side,
+                         post["bottom_mm"], post["top_mm"]))
+    return [{"id": f"{STRUCTURE}:{code}", "source_id": code, "plane_id": STRUCTURE, "floor_id": floor_id,
+             "kind": "roof_support", "section": design["section"],
+             "origin_m": [(x - uy * width / 2) / 1000, (y + ux * width / 2) / 1000, 0.0], "direction_xy": [ux, uy],
+             "width_m": width / 1000, "profile_sz_m": [[s / 1000, z / 1000] for s, z in (
+                 (0, low), (length, low), (length, high), (0, high))]}
+            for code, design, (x, y), (ux, uy), length, width, low, high in rows]
 
 
 def roof_details(geometry: dict[str, Any], *, rain_profile: str | None = None) -> list[dict[str, Any]]:
@@ -84,6 +106,7 @@ def roof_details(geometry: dict[str, Any], *, rain_profile: str | None = None) -
                 direction_xy=[1.0, 0.0], width_m=PIT_SIZE / 1000,
                 profile_sz_m=[[s / 1000, h / 1000] for s, h in
                               ((0, z - PIT_DEPTH), (PIT_SIZE, z - PIT_DEPTH), (PIT_SIZE, z), (0, z))])
+    parts.extend(_supports(geometry["ancillary_geometry"].get(STRUCTURE) or {}, str(top["id"])))
     if len({part["id"] for part in parts}) != len(parts):
         raise ValueError("Duplicate roof component")
     return parts

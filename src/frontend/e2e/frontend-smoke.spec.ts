@@ -215,6 +215,11 @@ async function mockScaffoldApi(page: Page): Promise<ApiCall[]> {
       return;
     }
 
+    if (request.method() === "GET" && url.pathname.endsWith("/specs/layout-drafts")) {
+      await fulfillJson(route, []);
+      return;
+    }
+
     if (
       request.method() === "GET"
       && url.pathname === `/api/v1/projects/${projectId}/canvas-data`
@@ -1004,7 +1009,7 @@ test.describe("SCAFFOLD frontend smoke", () => {
     const requested: string[] = [];
     const downloads: string[] = [];
     page.on("download", (item) => downloads.push(item.suggestedFilename()));
-    await page.route("**/packages/*.zip", async (route) => {
+    await page.route(/\/packages\/\w+\.zip\?run_id=/, async (route) => {
       const file = new URL(route.request().url()).pathname.split("/").pop()!;
       requested.push(file);
       if (file === "contractor.zip") {

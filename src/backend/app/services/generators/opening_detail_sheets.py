@@ -11,7 +11,7 @@ from reportlab.lib.units import mm
 from reportlab.pdfbase.pdfmetrics import stringWidth
 from reportlab.pdfgen import canvas as pdf_canvas
 
-from app.services.calculators.opening_detail import BEARING, LINTEL, POST, SILL_BEAM, SPAN_REVIEW
+from app.services.calculators.opening_detail import BEARING, POST, SILL_DEPTH
 from app.services.generators.open_area_sheets import (
     CONCRETE,
     DRAFT,
@@ -42,7 +42,7 @@ GLASS = Color(0.72, 0.86, 0.94)
 LINTEL_TEXT = {
     "short_bearing": "ที่ฝากสั้น",
     "tie_to_column": "เสียบเหล็กเข้าเสา",
-    "long_span": "ช่วงยาว คำนวณแยก",
+    "strength": "ไม่ผ่านกำลัง ให้วิศวกรกำหนด",
     "round": "หล่อกรอบรอบวงกลม",
 }
 
@@ -281,7 +281,7 @@ def draw_opening_plans(c: pdf_canvas.Canvas, size: tuple[float, float], audit_ta
             "เส้นดำคือขนาดร่างใน Run ยังไม่ใช่โปรไฟล์ของผู้ผลิต",
             "เส้นประแดงคือร่างกันน้ำ ต้องเลือกยาแนว บัว และวิธียึดวงกบ",
             "ประตูใน Run มีกรอบล่างสูงเท่าวงกบ เป็นจุดสะดุด ให้ใช้วงกบสามด้าน ห้องน้ำทำธรณีตามระดับพื้นเปียก",
-            f"เสาเอ็นและทับหลังล่างกว้าง {POST} มม. ตาม A-24"])
+            f"รูปตัดเขียนเสาเอ็นและทับหลังล่าง {POST} มม. ขนาดจริงรายช่องอยู่ใน A-24"])
         pages.append({"page": page, "kind": "frames", "scale": 5, "openings": [r["id"] for r in kinds]})
     return pages
 
@@ -312,15 +312,16 @@ def _bay(view: DetailView, row: Row) -> None:
         top = max(wall, soffit + 200)
         view.box(-rooms[0], soffit, width + rooms[1], top, CONCRETE)
         wall = min(wall, soffit)
-        view.text(width / 2, top - 190, row["over"]["beam"], side="centre")
+        view.text(width / 2, top + 140, row["over"]["beam"], side="centre")
     view.pen(ACCENT_NAVY, 0.7)
-    head, sill = row["head_mm"], row["sill_mm"]
+    head, sill, deep = row["head_mm"], row["sill_mm"], lintel["design"]["section_mm"][1]
+    post = lintel["post"]["section_mm"][0] if lintel["post"] else POST
     for edge, sign, side in ((0, -1, row["sides"][0]), (width, 1, row["sides"][1])):
-        if side["room_mm"] >= POST:
-            view.box(edge, 0, edge + sign * POST, wall, SASH)
-    view.box(-lintel["bearing_mm"][0], head, width + lintel["bearing_mm"][1], head + LINTEL[1], SASH)
+        if lintel["post"] and side["room_mm"] >= post:
+            view.box(edge, 0, edge + sign * post, wall, SASH)
+    view.box(-lintel["bearing_mm"][0], head, width + lintel["bearing_mm"][1], head + deep, SASH)
     if lintel["sill_beam"]:
-        view.box(-lintel["bearing_mm"][0], sill - SILL_BEAM[1], width + lintel["bearing_mm"][1], sill, SASH)
+        view.box(-lintel["bearing_mm"][0], sill - SILL_DEPTH, width + lintel["bearing_mm"][1], sill, SASH)
     view.pen()
     if row["subtype"] == "fixed_circular_infill":
         view.box(0, sill, width, head, PALE)
@@ -329,7 +330,7 @@ def _bay(view: DetailView, row: Row) -> None:
     else:
         view.box(0, sill, width, head, white)
     view.dimension((0, 0), (width, 0), -5 * mm, f"{width}")
-    view.dimension((-lintel["bearing_mm"][0], head + LINTEL[1]), (width + lintel["bearing_mm"][1], head + LINTEL[1]),
+    view.dimension((-lintel["bearing_mm"][0], head + deep), (width + lintel["bearing_mm"][1], head + deep),
                    1.5 * mm, f"{lintel['length_mm']}", DRAFT if lintel["checks"] else ACCENT_NAVY)
 
 
@@ -341,7 +342,8 @@ def bay_scale(rows: list[Row]) -> int:
 
 
 def draw_lintel_sheets(c: pdf_canvas.Canvas, size: tuple[float, float], audit_tag: str, rows: list[Row], *,
-                       project_name: str | None, project_code: str | None, first_page: int) -> list[Row]:
+                       project_name: str | None, project_code: str | None, first_page: int,
+                       roof_designed: bool = False) -> list[Row]:
     """One lintel and post schedule for each floor of A-24, with the bays that need a decision drawn above it."""
     pages: list[Row] = []
     for floor in sorted({r["floor"] for r in rows}):
@@ -367,23 +369,38 @@ def draw_lintel_sheets(c: pdf_canvas.Canvas, size: tuple[float, float], audit_ta
             headers=("เลข", "ชนิด", "กว้าง", "หัวช่อง", "คานบน", "เหลือซ้าย", "เหลือขวา", "ทับหลัง", "เสาเอ็น", "ต้องทำ"),
             col_ratios=(0.065, 0.06, 0.065, 0.075, 0.075, 0.09, 0.09, 0.08, 0.075, 0.325),
             rows=[(r["number"], r["mark"] or "-", r["width_mm"], r["head_mm"], r["over"]["beam"] if r["over"] else "-",
-                   r["sides"][0]["room_mm"], r["sides"][1]["room_mm"], r["lintel"]["length_mm"] if r["lintel"] else "-",
-                   r["lintel"]["posts"] if r["lintel"] else "-", lintel_text(r)) for r in here],
+                   r["sides"][0]["room_mm"], r["sides"][1]["room_mm"], f"{r['lintel']['design']['code']} {r['lintel']['length_mm']}" if r["lintel"] else "-",
+                   f"{r['lintel']['post']['code']} × {r['lintel']['posts']}" if r["lintel"] and r["lintel"]["post"] else "-",
+                   lintel_text(r)) for r in here],
             require_complete=True, min_y=y)
         totals = {
             "lintel_m": round(sum(r["lintel"]["length_mm"] for r in made) / 1000, 2),
             "sill_m": round(sum(r["lintel"]["length_mm"] for r in made if r["lintel"]["sill_beam"]) / 1000, 2),
             "posts": sum(r["lintel"]["posts"] for r in made),
-            "concrete_m3": round(sum(r["lintel"]["concrete_m3"] for r in made), 3)}
+            "concrete_m3": round(sum(r["lintel"]["concrete_m3"] for r in made), 3),
+            "steel_kg": round(sum(r["lintel"]["steel_kg"] for r in made), 1)}
+        kinds: dict[str, tuple[Row, list[Row]]] = {}
+        for r in made:
+            for part in (r["lintel"]["design"], r["lintel"]["post"]):
+                if part:
+                    kinds.setdefault(part["code"], (part, []))[1].append(part)
         detail_panel(c, side, typo, [{
+            "section_title": "หน้าตัด (L ทับหลัง P เสาเอ็น)", "headers": ("รหัส", "มม.", "เหล็ก", "ใช้กำลัง"),
+            "col_ratios": (0.15, 0.25, 0.38, 0.22),
+            "rows": [(code, "×".join(str(v) for v in part["section_mm"]), f"{part['bars']} {part['links']}" if part["bars"] else "รอวิศวกร",
+                      f"{max(p['ratio'] for p in parts) * 100:.0f}%" if part["bars"] else "-")
+                     for code, (part, parts) in sorted(kinds.items())]}, {
             "section_title": "รวมตามแบบร่าง", "headers": ("รายการ", "จำนวน"), "col_ratios": (0.62, 0.38),
-            "rows": [("ทับหลังบน 100×150", f"{totals['lintel_m']:.2f} ม."), ("ทับหลังล่าง 100×100", f"{totals['sill_m']:.2f} ม."),
-                     ("เสาเอ็น 100×100", f"{totals['posts']} ต้น"), ("คอนกรีต", f"{totals['concrete_m3']:.3f} ม³")]}], [
-            "จำนวนนี้ยังไม่มีใน BOQ และยังไม่หักปริมาตรผนัง",
+            "rows": [("ทับหลังบน", f"{totals['lintel_m']:.2f} ม."), (f"ทับหลังล่างสูง {SILL_DEPTH}", f"{totals['sill_m']:.2f} ม."),
+                     ("เสาเอ็น", f"{totals['posts']} ต้น"), ("คอนกรีต", f"{totals['concrete_m3']:.3f} ม³"),
+                     ("เหล็กเสริม", f"{totals['steel_kg']:.1f} กก.")]}], [
+            "เหล็กทับหลังที่บอกคือเหล็กล่าง เหล็กบน 2-RB9 ทุกตัว · คอนกรีต 180 ksc",
+            "คิดน้ำหนักผนังเหนือช่องเต็มความสูง และลมนอกบ้าน 0.60 ในบ้าน 0.25 kN/m² ให้วิศวกรยืนยัน",
+            "ปริมาณนี้แจ้งในงบเป็นรายการที่ยังไม่มีราคา และยังไม่หักปริมาตรผนัง",
             f"ที่ฝากทับหลังข้างละ {BEARING} มม. ถ้าเหลือน้อยกว่าใช้เท่าที่มีและต้องยึดเพิ่ม",
-            f"ช่วงเกิน {SPAN_REVIEW} มม. เป็นเกณฑ์ร่างให้วิศวกรคำนวณ ไม่ใช่ขีดกำลังรับแรง",
             "ที่ฝากสั้น ให้ต่อเหล็กเข้าผนังขวาง หรือหล่อทับหลังยาวรวมกับบานข้างเคียง",
-            "คาน RB เป็นคานร่างในภาพ 3 มิติ ยังไม่ได้ออกแบบ",
+            ("ขนาดและเหล็กคาน RB อยู่ในตาราง A7" if roof_designed
+             else "คาน RB เป็นคานร่างในภาพ 3 มิติ ยังไม่ได้ออกแบบ"),
             "เหลือซ้ายและขวาอ่านตามแปลน ผนังแนวตั้งอ่านล่างและบน",
             "ช่องที่อยู่ชิดกันนับเสาเอ็นแยกทุกช่อง"])
         pages.append({"page": page, "floor": floor, "totals": totals, "openings": [

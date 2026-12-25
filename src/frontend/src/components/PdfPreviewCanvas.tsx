@@ -85,6 +85,10 @@ const PdfPreviewCanvas: FC<PdfPreviewCanvasProps> = ({
   const [sheets, setSheets] = useState<SheetInfo[]>([]);
   const [showAll, setShowAll] = useState(false);
   const [zoom, setZoom] = useState(1);
+  const [layers, setLayers] = useState<{
+    config: Awaited<ReturnType<PDFDocumentProxy["getOptionalContentConfig"]>>;
+    promise: ReturnType<PDFDocumentProxy["getOptionalContentConfig"]>;
+  } | null>(null);
   const paintedPage = useRef<number | null>(null);
 
   useEffect(() => {
@@ -110,6 +114,7 @@ const PdfPreviewCanvas: FC<PdfPreviewCanvasProps> = ({
     let loadingTask: PDFDocumentLoadingTask | null = null;
 
     setDocument(null);
+    setLayers(null);
     setPageNumber(1);
     setSheets([]);
     setShowAll(false);
@@ -125,6 +130,11 @@ const PdfPreviewCanvas: FC<PdfPreviewCanvasProps> = ({
         if (!active) {
           await nextDocument.destroy();
           return;
+        }
+        const config = await nextDocument.getOptionalContentConfig();
+        if (!active) return;
+        if ([...config].length > 0) {
+          setLayers({ config, promise: Promise.resolve(config) });
         }
         setDocument(nextDocument);
         setRenderState({
@@ -238,6 +248,7 @@ const PdfPreviewCanvas: FC<PdfPreviewCanvasProps> = ({
         }
 
         renderTask = page.render({
+          optionalContentConfigPromise: layers?.promise,
           background: "#ffffff",
           canvas,
           transform:
@@ -334,7 +345,7 @@ const PdfPreviewCanvas: FC<PdfPreviewCanvasProps> = ({
       active = false;
       renderTask?.cancel();
     };
-  }, [document, pageNumber, renderRevision, zoom]);
+  }, [document, layers, pageNumber, renderRevision, zoom]);
 
   if (renderState.error) {
     return (
@@ -365,6 +376,25 @@ const PdfPreviewCanvas: FC<PdfPreviewCanvasProps> = ({
   return (
     <div className="pdf-preview-shell" ref={shellRef}>
       <div className="pdf-preview-toolbar">
+        {layers && (
+          <fieldset className="pdf-layer-controls">
+            <legend>ชั้นข้อมูล PDF</legend>
+            {[...layers.config].map(([id, group]) => (
+              <label key={id}>
+                <input
+                  type="checkbox"
+                  checked={group.visible}
+                  onChange={(event) => {
+                    const { config } = layers;
+                    config.setVisibility(id, event.target.checked);
+                    setLayers({ config, promise: Promise.resolve(config) });
+                  }}
+                />
+                {group.name}
+              </label>
+            ))}
+          </fieldset>
+        )}
         <button
           type="button"
           aria-label="Previous PDF page"
@@ -471,6 +501,7 @@ const PdfPreviewCanvas: FC<PdfPreviewCanvasProps> = ({
       {showAll && document ? (
         <PdfSheetGrid
           document={document}
+          layers={layers?.promise}
           sheets={sheets}
           onOpen={(page) => {
             setPageNumber(page);

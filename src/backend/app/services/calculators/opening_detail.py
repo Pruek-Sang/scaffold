@@ -1,7 +1,7 @@
 """What each door and window of a frozen Run needs on site: its number, hand, swing room, lintel and posts.
 
-Every value comes from the opening, its host wall and the rooms, walls and columns beside it. The lintel and post
-sizes are those of A-24. Nothing here moves an opening or enters a bill.
+Every value comes from the opening, its host wall and the rooms, walls and columns beside it. ``lintel_design`` sizes
+the lintel and the posts from the wall that is left above and the wind. Nothing here moves an opening.
 """
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ from typing import Any
 
 from shapely.geometry import LineString, Polygon
 
+from app.services.calculators.lintel_design import bars_kg, design_lintel, design_post
 from app.services.calculators.roof_support_register import openings_under_ring, roof_tie_beams
 from app.services.opening_register import (
     classify_openings,
@@ -23,13 +24,13 @@ from app.services.opening_register import (
 Row = dict[str, Any]
 BEARING = 300
 POST = 100
-LINTEL = (100, 150)
-SILL_BEAM = (100, 100)
-SPAN_REVIEW = 2000
+LINTEL_DEPTH = 150
+SILL_DEPTH = 100
 WAY_REVIEW = 600
 GLASS_REVIEW = 800
 UPPER_SILL_REVIEW = 900
 WALKWAYS = frozenset({"hallway", "corridor", "foyer"})
+OPEN_ROOMS = frozenset({"parking", "carport", "terrace", "balcony"})
 TOUCH = 10.0
 
 
@@ -161,28 +162,42 @@ def _beams_over(geometry: Mapping[str, Any], frames: Mapping[str, Row], floors: 
     return result
 
 
-def _lintel(row: Row, wall_height: float, sides: list[Row]) -> Row | None:
+def _lintel(row: Row, wall_height: float, sides: list[Row], exterior: bool) -> Row | None:
     above = round(min(wall_height - row["head_mm"], row["over"]["clear_mm"] if row["over"] else math.inf))
-    if above < LINTEL[1]:
+    if above < LINTEL_DEPTH:
         return None
     bearing = [min(BEARING, side["room_mm"]) for side in sides]
-    # A side that ends at a column within the bearing length is tied to that column instead of a post.
-    posts = sum(side["room_mm"] >= POST for side in sides)
     length = row["width_mm"] + sum(bearing)
     checks = []
     if any(side["to"] != "column" and side["room_mm"] < BEARING for side in sides):
         checks.append("short_bearing")
     if any(side["to"] == "column" and side["room_mm"] < BEARING for side in sides):
         checks.append("tie_to_column")
-    if row["width_mm"] > SPAN_REVIEW:
-        checks.append("long_span")
+    design = design_lintel(width_mm=row["width_mm"], height_mm=row["height_mm"], above_mm=above, wall_mm=row["wall_mm"],
+                           bearing_mm=bearing, exterior=exterior, filled=row["type"] != "opening")
+    stand = row["head_mm"] + above
+    beside = max(side["room_mm"] for side in sides)
+    post = design_post(width_mm=row["width_mm"], beside_mm=beside, height_mm=stand, wall_mm=row["wall_mm"],
+                       exterior=exterior) if beside >= POST else None
+    # A side that ends at a column before the post fits is tied to that column instead.
+    posts = sum(side["room_mm"] >= post["section_mm"][0] for side in sides) if post else 0
+    post = post if posts else None
+    if not design["passed"] or (post and not post["passed"]):
+        checks.append("strength")
     if row["subtype"] == "fixed_circular_infill":
         checks.append("round")
     sill = row["sill_mm"] > POST
-    volume = (length * LINTEL[0] * LINTEL[1] + (length * SILL_BEAM[0] * SILL_BEAM[1] if sill else 0)
-              + posts * POST * POST * wall_height) / 1e9
-    return {"wall_above_mm": above, "bearing_mm": bearing, "length_mm": round(length), "sill_beam": sill, "posts": posts,
-            "post_height_mm": round(wall_height), "concrete_m3": round(volume, 4), "checks": checks}
+    b, h = design["section_mm"]
+    volume = length * b * (h + (SILL_DEPTH if sill else 0))
+    steel = bars_kg(design, length, 2, bearing) + (bars_kg({**design, "bar_mm": 10, "section_mm": [b, SILL_DEPTH],
+                                                           "link_spacing_mm": 200}, length, 2) if sill else 0.0)
+    if post:
+        volume += posts * post["section_mm"][0] * post["section_mm"][1] * stand
+        steel += posts * bars_kg(post, stand, 4)
+    volume /= 1e9
+    return {"design": design, "post": post, "steel_kg": round(steel, 2),
+            "wall_above_mm": above, "bearing_mm": bearing, "length_mm": round(length), "sill_beam": sill, "posts": posts,
+            "post_height_mm": round(stand), "concrete_m3": round(volume, 4), "checks": checks}
 
 
 def opening_details(geometry: Mapping[str, Any], panels: Iterable[Mapping[str, Any]] = ()) -> list[Row]:
@@ -230,7 +245,10 @@ def opening_details(geometry: Mapping[str, Any], panels: Iterable[Mapping[str, A
             "height_mm": height, "sill_mm": sill, "head_mm": sill + height, "sides": sides,
             "set_out": _set_out(frame, beside), "face": face, "section": section,
             "over": over.get(key), "swing": None, "checks": []}
-        row["lintel"] = _lintel(row, _mm(wall["height_m"]), sides)
+        # A window, and a wall beside the carport or the terrace, meets the weather although a room stands behind it.
+        beyond = {str(rooms.get(str(o.get(k)), {}).get("room_type")) for k in ("room_id", "connects_to_room_id")}
+        outside = bool(wall.get("is_exterior")) or row["type"] == "window" or bool(beyond & OPEN_ROOMS)
+        row["lintel"] = _lintel(row, _mm(wall["height_m"]), sides, outside)
         if row["over"] and row["over"]["clear_mm"] < 0:
             row["checks"].append("head_in_beam")
         side, direction = str(o.get("swing_side") or ""), str(o.get("swing_direction") or "")
@@ -260,6 +278,11 @@ def opening_details(geometry: Mapping[str, Any], panels: Iterable[Mapping[str, A
             elif floor > 1 and sill < UPPER_SILL_REVIEW:
                 row["checks"].append("low_sill")
         rows.append(row)
+    for prefix, part in (("L", "design"), ("P", "post")):
+        made = [r["lintel"][part] for r in rows if r["lintel"] and r["lintel"][part]]
+        kinds = sorted({(*d["section_mm"], d["bars"] or "", d["links"] or "") for d in made})
+        for d in made:
+            d["code"] = f"{prefix}{kinds.index((*d['section_mm'], d['bars'] or '', d['links'] or '')) + 1}"
     doors = [(r, Polygon(r["swing"]["sweep"])) for r in rows if r["swing"]]
     for i, (row, sweep) in enumerate(doors):
         for other, area in doors[i + 1:]:

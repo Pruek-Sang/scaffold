@@ -9,7 +9,7 @@ from ortools.sat.python import cp_model
 from shapely.affinity import rotate
 from shapely.geometry import LineString, Polygon, box
 from app.services.calculators.sanitary_wall_layout import (
-    RULE as WALL_LAYOUT_RULE, draft_body, draft_ports, kitchen_counters, layout_room,
+    RULE as WALL_LAYOUT_RULE, beside_columns, draft_body, draft_ports, kitchen_counters, layout_room,
 )
 from app.services.sanitary_fixture_profile import PROFILE_ID, PRELIMINARY_ENVELOPES, resolve_fixture_presentation
 
@@ -107,9 +107,19 @@ def _against_walls(owned: list[dict[str, Any]], source: dict[str, Any], polygon:
     def local(x: float, y: float) -> tuple[float, float]:
         return ((x1 - x if mirror else x - x0) * 1000, (y - y0) * 1000)
 
+    floors = {str(room["id"]): room.get("floor_id") for room in source["rooms"]}
+    here = floors.get(str(owned[0]["room_id"]))
+    columns = [(c["x_m"] - c["section_width_m"] / 2, c["y_m"] - c["section_depth_m"] / 2,
+                c["x_m"] + c["section_width_m"] / 2, c["y_m"] + c["section_depth_m"] / 2)
+               for c in source.get("columns") or [] if c.get("floor_id") in (None, here)]
+    blocked: dict[str, list[tuple[float, float]]] = {}
+    for kind in kinds:
+        for low, high in beside_columns(kind, sizes[kind], columns, (x0, y0, x1, y1), half_wall_m, source["layout_rule"]):
+            ends = local(low, y0)[0], local(high, y0)[0]
+            blocked.setdefault(kind, []).append((min(ends), max(ends)))
     solved = layout_room(sizes, (x1 - x0) * 1000, (y1 - y0) * 1000, half_wall_m * 1000,
                          [Polygon([local(x, y) for x, y in door.exterior.coords]) for door in doors],
-                         policy["anchors"], source["layout_rule"])
+                         policy["anchors"], source["layout_rule"], blocked)
     if solved is None:
         return False
     for kind, (width, depth) in solved.get("sizes", {}).items():
