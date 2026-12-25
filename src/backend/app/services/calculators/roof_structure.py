@@ -13,6 +13,7 @@ from itertools import pairwise
 from typing import Any
 
 from shapely.geometry import LineString, Point, Polygon, box
+from shapely.ops import unary_union
 
 from app.services.calculators.civil_v2.cz_purlin_dsm import PURLIN_CATALOG
 from app.services.calculators.civil_v2.rc_detailing import hook_development_mm, hook_extension_m
@@ -29,6 +30,7 @@ FY, FU, BOLT_FU, WELD_FU = 245.0, 400.0, 400.0, 480.0
 PACKER = 5.0  # Grout or shim between the concrete and the steel seat.
 GABLE_WALL_M, GABLE_WIND = 0.15, 0.60
 RING_WIDTHS, RING_DEPTHS = (150, 200), (300, 350, 400, 450, 500, 550, 600)
+SLIM_WIDTHS, SLIM_DEPTHS = (150, 200, 250, 300), (200, 250)  # Only for a beam that people walk under.
 LINK, LINK_STEPS = 6, (150, 125, 100, 75)
 DEFLECTION = 360.0
 LAPPED = 450.0
@@ -105,12 +107,18 @@ def _effects(length: float, supports: tuple[float, float], loads: list[tuple[flo
 
 
 def _ring_design(clear: float, half: float, points: list[Row], patches: list[Row], material: Row, cover: float,
-                 deepest: float) -> Row:
-    """Smallest ring beam. Equal bars above and below carry gravity, uplift and the ends."""
+                 deepest: float, wanted: float | None = None, least: float = 0.0) -> Row:
+    """Smallest ring beam. Equal bars above and below carry gravity, uplift and the ends.
+
+    With a wanted depth, over an open room, every passing size counts: the least concrete within that depth, or
+    the shallowest beam when none is that shallow.
+    """
     fc, fy, fy_link = (float(material[k]) for k in ("fc_mpa", "fy_main_mpa", "fy_tie_mpa"))
     unit = float(material["concrete_unit_weight_kn_m3"])
     last: Row = {}
-    options = [(b, h, dia, n) for b in RING_WIDTHS for h in RING_DEPTHS if h <= deepest + 0.5 for dia in (12, 16) for n in (2, 3)]
+    widths, depths = (RING_WIDTHS, RING_DEPTHS) if wanted is None else (SLIM_WIDTHS, (*SLIM_DEPTHS, *RING_DEPTHS))
+    options = [(b, h, dia, n) for b in widths for h in depths if least <= h <= deepest + 0.5 for dia in (12, 16) for n in (2, 3)]
+    passing = []
     for b, h, dia, count in options:
         if b - 2 * (cover + LINK) < count * dia + (count - 1) * max(25, dia):
             continue
@@ -151,9 +159,40 @@ def _ring_design(clear: float, half: float, points: list[Row], patches: list[Row
                 "moment_kn_m": round(moment, 3), "uplift_moment_kn_m": round(lift, 3), "moment_capacity_kn_m": round(strong, 3),
                 "shear_kn": round(shear, 3), "shear_capacity_kn": round(resist, 3), "deflection_mm": round(sag, 2),
                 "deflection_limit_mm": round(limit, 2), "self_kn_m": round(own, 4), "ratio": round(use, 3), "passed": use <= 1}
-        if use <= 1:
+        if use <= 1 and wanted is None:
             return last
-    return last
+        if use <= 1:
+            passing.append(last)
+    if wanted is None or not passing:
+        return last
+    slim = [row for row in passing if row["depth_mm"] <= wanted + 0.5]
+
+    def steel_mm2(row: Row) -> float:
+        return float(row["bars_each_face"] * row["bar_mm"] ** 2)
+
+    return min(slim, key=lambda r: (r["width_mm"] * r["depth_mm"], r["width_mm"], steel_mm2(r))) if slim else min(
+        passing, key=lambda r: (r["depth_mm"], r["width_mm"], steel_mm2(r)))
+
+
+def _open_rooms(geometry: Row, floor: Row, lines: dict[str, LineString], rule: Row) -> dict[str, Row]:
+    """The height wanted under each ring beam that crosses an open room of the last storey away from its walls."""
+    walls = unary_union([LineString([(1000 * float(w[f"{e}_x_m"]), 1000 * float(w[f"{e}_y_m"])) for e in ("start", "end")]).buffer(
+        500 * float(w.get("thickness_m") or 0.15) + 35) for w in geometry.get("walls") or [] if str(w.get("floor_id")) == str(floor["id"])])
+    found: dict[str, Row] = {}
+    for room in geometry.get("rooms") or []:
+        if str(room.get("floor_id")) != str(floor["id"]) or room.get("room_type") in rule["skip_room_types"]:
+            continue
+        ring = [(1000 * float(v["x_m"]), 1000 * float(v["y_m"])) for v in sorted(
+            (v for v in geometry.get("boundaries") or [] if v["room_id"] == room["id"]), key=lambda v: int(v["vertex_order"]))]
+        if len(ring) < 3:
+            continue
+        target = float(rule["bedroom_target_m" if "bedroom" in str(room.get("room_type")) else "target_m"])
+        for code, line in lines.items():
+            if line.difference(walls).intersection(Polygon(ring)).length > 300:
+                row = found.setdefault(code, {"target_m": target, "room_ids": []})
+                row["target_m"] = max(row["target_m"], target)
+                row["room_ids"].append(str(room["id"]))
+    return found
 
 
 def _h_design(length: float, points: list[tuple[float, Row]]) -> Row:
@@ -346,6 +385,11 @@ def _gable_patch(plane: Row, start: Point2, end: Point2, head: float) -> Row | N
     return {"marks_mm": [round(m, 1) for m in marks], "heights_mm": [round(h, 1) for h in heights]}
 
 
+def _head(column: Row) -> Polygon:
+    return box(column["x_mm"] - column["width_mm"] / 2, column["y_mm"] - column["depth_mm"] / 2,
+               column["x_mm"] + column["width_mm"] / 2, column["y_mm"] + column["depth_mm"] / 2)
+
+
 def plan_roof_structure(geometry: Row, frame: Row | None, gravity: Row | None, profile: Row) -> Row | None:
     """Design the structure under the roof of one Run. A roof without a drafted frame returns None."""
     from app.services.calculators.roof_support_register import _Bar, _cross, layer_of, top_columns
@@ -399,6 +443,15 @@ def plan_roof_structure(geometry: Row, frame: Row | None, gravity: Row | None, p
             if spot is not None:
                 levels.append(min(bar.under(p) for p in bar.around(spot, RING_WIDTHS[0] / 2)))
     eave = min(float(plane["properties"]["solved_geometry"]["eave_elevation_mm"]) for plane, _, _ in main)
+    # A hip or valley also lies over the corners of a column head, a little lower than over its middle.
+    for plane, bar in bars:
+        if id(plane) not in main_ids or bar.role not in {"hip", "valley"}:
+            continue
+        for column in columns.values():
+            half = PURLIN_CATALOG[bar.row["section"]].flange_mm * int(bar.row["plies"]) / 2
+            over = bar.line.buffer(half, cap_style="flat").intersection(_head(column))
+            if over.area > 1:
+                levels.append(min(bar.under((x, y)) for x, y in over.exterior.coords))
     # Only the seats beside the eave count. A rafter high above an inner beam reaches the ridge, not that beam.
     seats = [z for z in levels if z <= eave + 300]
     ring_top = math.floor(min(seats) - PACKER) if seats else eave
@@ -420,8 +473,7 @@ def plan_roof_structure(geometry: Row, frame: Row | None, gravity: Row | None, p
         if "canopy" not in bar.role or layer_of(bar.role) == "purlin":
             continue
         for key, column in columns.items():
-            head = box(column["x_mm"] - column["width_mm"] / 2, column["y_mm"] - column["depth_mm"] / 2,
-                       column["x_mm"] + column["width_mm"] / 2, column["y_mm"] + column["depth_mm"] / 2)
+            head = _head(column)
             for spot in bar.ends:
                 if head.distance(Point(spot)) <= 5 and not head.contains(Point(spot)):
                     limit = headroom(head, {bar.id})
@@ -525,11 +577,22 @@ def plan_roof_structure(geometry: Row, frame: Row | None, gravity: Row | None, p
 
     # Beam sizes, limited by the openings below them.
     openings = _heads(geometry, top_floor, lines)
+    rule = (profile.get("framing_policy") or {}).get("beam_headroom")
+    rooms = _open_rooms(geometry, top_floor, lines, rule) if rule else {}
     dead: dict[str, float] = {key: 0.0 for key in columns}
     for ring in rings:
         clear = ring["length_mm"] - 2 * ring["half_mm"]
         room = ring["top_mm"] - max([base + 2000.0, *(h for code, h in openings if code == ring["code"])])
-        design_row = _ring_design(clear, ring["half_mm"], ring["points"], ring["walls"], material, cover, room)
+        over = rooms.get(ring["code"])
+        wanted = ring["top_mm"] - base - 1000 * (float(rule["lining_m"]) + over["target_m"]) if over and rule else None
+        # The side plate of a tie beam is 200 mm high and needs concrete above and below it.
+        framed = any(ring["code"] in tie["rings"] for tie in ties)
+        design_row = _ring_design(clear, ring["half_mm"], ring["points"], ring["walls"], material, cover, room, wanted,
+                                  SLIM_DEPTHS[1] if framed else 0.0)
+        if over and rule:
+            clear_m = (ring["top_mm"] - base - design_row.get("depth_mm", RING_DEPTHS[0])) / 1000 - float(rule["lining_m"])
+            ring["headroom"] = {**over, "clear_m": round(clear_m, 4), "target_met": clear_m >= over["target_m"] - 1e-9,
+                                "target_status": rule["status"]}
         ring.update(clear_mm=round(clear, 1), room_mm=round(room, 1), design=design_row,
                     bottom_mm=ring["top_mm"] - (design_row.get("depth_mm") or RING_DEPTHS[0]))
         weights = [(ring["length_mm"] / 2, design_row.get("self_kn_m", 0.0) * clear / 1000)]
@@ -679,16 +742,16 @@ def _seats(structure: Row, rafters: list[Row], faces: list[Row], traces: list[tu
     add("S3", "โคนเสาตั้งใต้สัน", [p["actions_kn"] for p in nodes], len(nodes), (150, 150, 9), (4, 12), 120, 300, 4)
     add("S4", "หัวเสาตั้งใต้สัน", [p["actions_kn"] for p in nodes], len(nodes), (150, 150, 6), (4, 12), 0, 300, 4, through=True)
     tied = [p["actions_kn"] for r in structure["ring_beams"] for p in r["points"] if p["source"].startswith("TB-")]
-    add("S5", "ปลายคานขื่อเข้าข้างคาน RB", tied, len(tied), (150, 200, 9), (4, 16), 0, 300, 5, side=True, through=True)
+    add("S5", "ปลายคานขื่อ เข้าข้างคาน RB", tied, len(tied), (150, 200, 9), (4, 16), 0, 300, 5, side=True, through=True)
     stands = [p for p in structure["posts"] if p["kind"] == "column" and p["design"]]
-    add("S6", "โคนและหัวเสาเหล็กบนหัวเสาคอนกรีต", [p["actions_kn"] for p in stands], 2 * len(stands), (200, 200, 9), (4, 12), LAPPED, 300, 4)
-    for role, code, name in (("canopy_side_rafter", "S7", "จันทันริมโรงรถเข้าหน้าเสา"), ("canopy_edge_beam", "S8", "คานริมโรงรถเข้าหน้าเสา")):
+    add("S6", "โคนและหัวเสาเหล็ก บนหัวเสาคอนกรีต", [p["actions_kn"] for p in stands], 2 * len(stands), (200, 200, 9), (4, 12), LAPPED, 300, 4)
+    for role, code, name in (("canopy_side_rafter", "S7", "จันทันริมโรงรถ เข้าหน้าเสา"), ("canopy_edge_beam", "S8", "คานริมโรงรถ เข้าหน้าเสา")):
         held = [f for f in faces if f["role"] == role]
         loads = [r["actions_kn"] for _, _, trace in traces for r in trace.get("columns", [])
                  if any(f["member"] in r["source_carrier_ids"] for f in held)]
         add(code, name, loads, len(held), (100, 150, 9), (4, 12), 120, 250, 4, side=True)
     ledger = [p for r in structure["ring_beams"] for p in r["points"] if p["source"] == r.get("ledger")]
-    add("S9", "คานเกาะโรงรถเข้าข้างคาน RB", [p["actions_kn"] for p in ledger], len(ledger), (100, 100, 6), (2, 12), 0, 200, 3,
+    add("S9", "คานเกาะโรงรถ เข้าข้างคาน RB", [p["actions_kn"] for p in ledger], len(ledger), (100, 100, 6), (2, 12), 0, 200, 3,
         side=True, through=True)
     return rows
 

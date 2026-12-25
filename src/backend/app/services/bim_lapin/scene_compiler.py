@@ -26,6 +26,7 @@ from typing import Any
 from app.services.bim_lapin.pipe_axis_review import screen_pipe_axes
 from app.services.bim_lapin.sanitary_coordination import sanitary_coordination
 from app.services.calculators.foundation_source import foundation_top_level_m, pedestal_size_m
+from app.services.calculators.roof_structure import KEY as ROOF_STRUCTURE
 from app.services.house_traits import has_template, house_style
 from app.services.sanitary_fixture_bodies import read_layout
 from app.services.generators.arch_furniture_layout import (
@@ -1765,7 +1766,25 @@ def compile_bim_3d_scene(
     }
     raw_beam_by_id = {str(b["id"]): b for b in raw_beams}
     roof_tie_beams: list[dict[str, Any]] = []
-    top_fl_beams = [b for b in beams if b["floor_number"] == top_storey["floor_number"]]
+    designed = (arch.get("ancillary_geometry") or {}).get(ROOF_STRUCTURE)
+    # A Run with a designed roof structure stores its own ring beams and steel posts.
+    for ring in (designed or {}).get("ring_beams") or []:
+        roof_tie_beams.append(
+            {
+                "id": f"rb-{ring['beam_id'] or ring['code']}",
+                "code": ring["code"],
+                "floor_id": top_storey["id"],
+                "floor_number": top_storey["floor_number"],
+                "start_m": [v / 1000 for v in ring["start_mm"]],
+                "end_m": [v / 1000 for v in ring["end_mm"]],
+                "length_m": ring["length_mm"] / 1000,
+                "width_m": ring["design"]["width_mm"] / 1000,
+                "depth_m": ring["design"]["depth_mm"] / 1000,
+                "top_z_m": ring["top_mm"] / 1000,
+                "source_status": "calculated_preliminary_ring_beam",
+            }
+        )
+    top_fl_beams = [] if designed else [b for b in beams if b["floor_number"] == top_storey["floor_number"]]
     for rb_idx, bm in enumerate(top_fl_beams, start=1):
         raw_bm = raw_beam_by_id.get(bm["id"]) or {}
         storey_col_ids = {str(cid) for cid in (raw_bm.get("storey_column_ids") or [])}
@@ -1793,7 +1812,7 @@ def compile_bim_3d_scene(
 
     king_posts: list[dict[str, Any]] = []
     for col in columns:
-        if col["floor_number"] != top_storey["floor_number"]:
+        if designed or col["floor_number"] != top_storey["floor_number"]:
             continue
         col_top = round(col["z_bottom_m"] + col["height_m"], 4)
         z_roof = _roof_elevation_at_xy(col["x_m"], col["y_m"], roof_planes)

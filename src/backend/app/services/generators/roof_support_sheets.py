@@ -12,7 +12,7 @@ from reportlab.lib.units import mm
 from reportlab.pdfgen import canvas as pdf_canvas
 from shapely.geometry import LineString, Point, box
 
-from app.services.calculators.roof_support_register import TIE_DEPTH_M, TIE_WIDTH_M, roof_supports
+from app.services.calculators.roof_support_register import roof_supports
 from app.services.generators.base import GeneratorInput
 from app.services.generators.pdf_design_system import (
     ACCENT_NAVY,
@@ -31,10 +31,14 @@ from app.services.generators.pdf_design_system import (
 from app.services.generators.pdf_fonts import get_pdf_font_name
 from app.services.generators.roof_frame_views import draw_frame_views
 from app.services.generators.roof_joint_sheets import SCALE as JOINT_SCALE, draw_joint_page, joint_pages
+from app.services.generators.roof_structure_tables import (
+    RING_PANEL_HEADERS, RING_PANEL_RATIOS, ring_panel_rows, structure_notes, structure_tables,
+)
 
 Row = dict[str, Any]
 Size = tuple[float, float]
 SHEET_NAME = "โครงหลังคารอตรวจ"
+DESIGN_SHEET = "ออกแบบคานรับหลังคา"
 SCALES = (50, 75, 100, 150, 200, 250)
 PLAN_RATIO = 0.58
 MARGIN_MM = 19.0
@@ -180,8 +184,10 @@ def ring_notes(roof: Row) -> list[str]:
     ring, ties = roof["ring"], roof["ties"]
     if not ties:
         return ["แบบนี้ไม่มีคานรัดหัวเสา จันทันจึงยังไม่มีที่รับในคอนกรีต"]
+    if roof["structure"]:
+        return structure_notes(roof)
     notes = [
-        f"คาน RB ขนาดร่าง {TIE_WIDTH_M * 1000:.0f}×{TIE_DEPTH_M * 1000:.0f} มม. "
+        f"คาน RB ขนาดร่าง {ties[0]['width_m'] * 1000:.0f}×{ties[0]['depth_m'] * 1000:.0f} มม. "
         f"ระดับท้อง {ties[0]['bottom_m']:+.3f} หลัง {ties[0]['top_m']:+.3f} ม. ตรงกับโมเดลสามมิติ "
         + ("ต่อเนื่องครบวง" if ring["closed"] else "ยังไม่ครบวง ต้องแก้ก่อนใช้"),
         f"คอนกรีต {ring['concrete_m3']:.3f} ลบ.ม. แบบหล่อ {ring['formwork_m2']:.2f} ตร.ม. วัดระหว่างหน้าเสา "
@@ -192,7 +198,7 @@ def ring_notes(roof: Row) -> list[str]:
     ]
     longest = max(ties, key=lambda t: t["length_m"])
     notes.append(f"ช่วงยาวสุด {longest['code']} {longest['length_m']:.2f} ม. ช่วงต่อความลึก "
-                 f"{longest['length_m'] / TIE_DEPTH_M:.1f} ต้องตรวจการแอ่นเมื่อรับจันทัน")
+                 f"{longest['length_m'] / longest['depth_m']:.1f} ต้องตรวจการแอ่นเมื่อรับจันทัน")
     if roof["openings"]:
         low = min(roof["openings"], key=lambda o: o["clear_mm"])
         what = "ชนคาน RB ลึกสุด" if low["clear_mm"] < 0 else "ห่างท้องคาน RB น้อยสุด"
@@ -260,7 +266,10 @@ def draw_roof_support_sheets(c: pdf_canvas.Canvas, size: Size, audit_tag: str, d
         table("members", ("ตารางโครงหลังคาและจุดรับ", "ROOF MEMBER AND BEARING SCHEDULE"),
               MEMBER_HEADERS, MEMBER_RATIOS, member_rows(plane), plane["label"])
     if roof["ties"]:
-        _draw_plan(c, size, roof, None, "ties", ("ผังคานรัดหัวเสารับหลังคา", "ROOF RING BEAM PLAN"), chrome)
+        missing = _draw_plan(c, size, roof, None, "ties", ("ผังคานรัดหัวเสารับหลังคา", "ROOF RING BEAM PLAN"), chrome)
+        sheets[-1]["unlabelled"] = missing
+    for titles, headers, ratios, rows in structure_tables(roof["structure"]) if roof["structure"] else ():
+        table("structure", titles, headers, ratios, rows)
     zone, panel, typo = chrome("views", ("มุมมองโครงหลังคาสองทิศ", "ROOF FRAME FROM TWO SIDES"), "NTS", True)
     sheets[-1].update(draw_frame_views(c, zone, panel, typo, roof, ROLES, _font()))
     for sections in joint_pages(roof["sections"]):
@@ -360,6 +369,7 @@ def _draw_plan(c: pdf_canvas.Canvas, size: Size, roof: Row, plane: Row | None, l
             c.line(*at(p[0], p[1]), *at(q[0], q[1]))
     c.setDash()
     zone_mm = box(x0 - 300, y0 - 300, x1 + 300, y1 + 300)
+    structure = roof["structure"] or {"tie_beams": [], "posts": []}
     columns = [q for q in roof["columns"] if zone_mm.intersects(Point(q["x_mm"], q["y_mm"]))]
     ties = [t for t in roof["ties"] if zone_mm.intersection(LineString([t["start_mm"], t["end_mm"]])).length > 600]
     if layer != "purlin":
@@ -372,9 +382,13 @@ def _draw_plan(c: pdf_canvas.Canvas, size: Size, roof: Row, plane: Row | None, l
         for tie in ties:
             (ax, ay), (bx, by) = tie["start_mm"], tie["end_mm"]
             length = math.dist((ax, ay), (bx, by))
-            nx, ny = (ay - by) / length * TIE_WIDTH_M * 500, (bx - ax) / length * TIE_WIDTH_M * 500
+            nx, ny = (ay - by) / length * tie["width_m"] * 500, (bx - ax) / length * tie["width_m"] * 500
             for way in (-1, 1):
                 c.line(*at(ax + way * nx, ay + way * ny), *at(bx + way * nx, by + way * ny))
+        c.setStrokeColor(ACCENT_NAVY)
+        c.setLineWidth(1.4)
+        for beam in structure["tie_beams"]:
+            c.line(*at(*beam["start_mm"]), *at(*beam["end_mm"]))
         c.restoreState()
     members = plane["members"] if plane else []
     styles = {"support": (ACCENT_NAVY, 1.5), "rafter": (RAFTER_INK, 0.8), "purlin": (PURLIN_INK, 0.8)}
@@ -401,9 +415,20 @@ def _draw_plan(c: pdf_canvas.Canvas, size: Size, roof: Row, plane: Row | None, l
                 c.circle(*at(column["x_mm"], column["y_mm"]), 2.9 * mm, fill=0, stroke=1)
         for post in plane["posts"]:
             px, py = at(post["x_mm"], post["y_mm"])
+            if post["beam"]:
+                continue
             c.line(px - 5, py - 5, px + 5, py + 5)
             c.line(px - 5, py + 5, px + 5, py - 5)
             place(post["id"], [(px + sx, py + sy, 0) for sy in (12, -12, 22, -22) for sx in (0, 20, -20)], RED, True)
+
+    stands = [p for p in structure["posts"] if layer != "purlin" and zone_mm.contains(Point(p["x_mm"], p["y_mm"]))]
+    for post in stands:
+        px, py = at(post["x_mm"], post["y_mm"])
+        c.setStrokeColor(ACCENT_NAVY if post["design"] else RED)
+        c.setFillColorRGB(1, 1, 1)
+        c.setLineWidth(1.1)
+        c.rect(px - 3, py - 3, 6, 6, fill=1, stroke=1)
+        occupied.append(box(px - 4, py - 4, px + 4, py + 4))
 
     def along(a: tuple[float, float], b: tuple[float, float], offsets: tuple[float, ...]) -> list[tuple[float, float, float]]:
         """Label places beside a line, read from the bottom or the right of the sheet."""
@@ -446,6 +471,19 @@ def _draw_plan(c: pdf_canvas.Canvas, size: Size, roof: Row, plane: Row | None, l
             offsets = (9.0, -9.0, 0.0, 16.0, -16.0)
             if not place(tie["code"], along(start, end, offsets), INK_PRIMARY, plane is None):
                 missing.append(tie["code"])
+        for beam in structure["tie_beams"]:
+            if not place(beam["code"], along(beam["start_mm"], beam["end_mm"], (8.0, -8.0, 16.0, -16.0)), ACCENT_NAVY, True):
+                missing.append(beam["code"])
+        for post in stands:
+            px, py = at(post["x_mm"], post["y_mm"])
+            # Two posts close together take their names on opposite sides.
+            near = [q["y_mm"] - post["y_mm"] for q in stands if 0 < math.dist(
+                (q["x_mm"], q["y_mm"]), (post["x_mm"], post["y_mm"])) * unit < 30]
+            sides = (12, 22, 32, -12, -22, -32) if near and max(near) <= 0 else (
+                -12, -22, -32, 12, 22, 32) if near else (12, -12, 22, -22, 32, -32)
+            if not place(post["code"], [(px + sx, py + sy, 0) for sy in sides for sx in (0, 20, -20)],
+                         ACCENT_NAVY, True):
+                missing.append(post["code"])
     if plane is None:
         for column in columns:
             px, py = at(column["x_mm"], column["y_mm"])
@@ -455,17 +493,23 @@ def _draw_plan(c: pdf_canvas.Canvas, size: Size, roof: Row, plane: Row | None, l
     if plane is None:
         x, y, w, h = panel
         rows = [(t["code"], " ถึง ".join(name or "ไม่มีเสา" for name in t["columns"]), f"{t['clear_m']:.2f}",
-                 f"{t['length_m'] / TIE_DEPTH_M:.1f}", f"{t['concrete_m3']:.3f}") for t in roof["ties"]]
+                 f"{t['length_m'] / t['depth_m']:.1f}", f"{t['concrete_m3']:.3f}") for t in roof["ties"]]
+        headers, ratios = TIE_HEADERS, TIE_RATIOS
+        if roof["structure"]:
+            rows, headers, ratios = ring_panel_rows(roof["ties"]), RING_PANEL_HEADERS, RING_PANEL_RATIOS
         after = draw_go_eng_panel_table(
-            c, x, y + h, w, section_title="คานรัดหัวเสา (RING BEAM)", headers=TIE_HEADERS, rows=rows, typo=typo,
-            col_ratios=TIE_RATIOS, font_size=typo.min_label, require_complete=True, min_y=y + 4)
+            c, x, y + h, w, section_title="คานรัดหัวเสา (RING BEAM)", headers=headers, rows=rows, typo=typo,
+            col_ratios=ratios, font_size=typo.min_label, require_complete=True, min_y=y + 4)
         draw_go_eng_panel_notes(c, x, after, w, section_title="หมายเหตุ (NOTES)", notes=ring_notes(roof), typo=typo,
                                 font_size=typo.min_label, min_y=y + 4)
         return missing
     if layer == "rafter":
         notes = ["ตัวเลขปลายจันทันคือรหัสท้าย ดูรหัสเต็มและจุดรับในตาราง เส้นคู่สีเทา RB คือคานคอนกรีตรัดหัวเสา",
                  "วงกลมแดงคือหัวเสาที่สูงชนโครงเหล็ก กากบาทแดง RN คือเสาตั้งใต้สันที่ยังไม่มีคานรับ"]
-        if any(m["role"] == "ridge_side_beam" for m in members):
+        if roof["structure"]:
+            notes[1] = ("สี่เหลี่ยมน้ำเงินคือเสาเหล็กรับหลังคา TB คือคานขื่อเหล็กที่รับเสาตั้งใต้สัน "
+                        "ขนาดและแรงอยู่ในตารางออกแบบ")
+        elif any(m["role"] == "ridge_side_beam" for m in members):
             notes[1] = "RB-S01 คือคานเหล็กข้างสัน คนละชนิดกับคานคอนกรีต RB ต้องมีเสาตั้งจากหัวเสาขึ้นไปรับ"
         elif not plane["posts"]:
             notes.pop()
@@ -519,5 +563,17 @@ def roof_support_book_sheet(book: Any, data: GeneratorInput) -> None:
     line(OPEN_HEADERS, title=True)
     for row in open_rows(roof):
         line(row)
-    for column, width in zip("ABCDEFGH", (34, 22, 20, 24, 28, 30, 26, 20), strict=True):
-        page.column_dimensions[column].width = width
+    pages = [page]
+    if roof["structure"]:
+        page = book.create_sheet(DESIGN_SHEET)
+        pages.append(page)
+        line(("ผลคำนวณเบื้องต้น วิศวกรต้องยืนยัน ห้ามใช้สั่งซื้อหรือก่อสร้าง",), title=True)
+        for titles, headers, _, rows in structure_tables(roof["structure"]):
+            line()
+            line((titles[0],), title=True)
+            line(headers, title=True)
+            for cells in rows:
+                line(cells)
+    for page in pages:
+        for column, width in zip("ABCDEFGH", (34, 22, 20, 24, 28, 30, 26, 20), strict=True):
+            page.column_dimensions[column].width = width

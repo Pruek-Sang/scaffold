@@ -130,12 +130,12 @@ def _members(cut: _Cut, supports: list[Row], sheets: list[Row]) -> list[Row]:
     return rows
 
 
-def _concrete_and_walls(cut: _Cut, geometry: Row, ties: list[Row], tie_width_mm: float) -> list[Row]:
+def _concrete_and_walls(cut: _Cut, geometry: Row, ties: list[Row]) -> list[Row]:
     rows = []
     for tie in ties:
         spot = cut.crossing(tie["start_mm"], tie["end_mm"])
         if spot:
-            half = tie_width_mm / 2 / spot[2]
+            half = 500 * tie["width_m"] / spot[2]
             rows.append({"kind": "ring_beam", "id": tie["code"], "outline": [
                 (spot[0] - half, 1000 * tie["bottom_m"]), (spot[0] + half, 1000 * tie["bottom_m"]),
                 (spot[0] + half, 1000 * tie["top_m"]), (spot[0] - half, 1000 * tie["top_m"])]})
@@ -216,7 +216,7 @@ def _near(members: list[Row], a: Any, b: Any, faces: set[str]) -> Point2:
     return spot.x, spot.y
 
 
-def roof_sections(geometry: Row, supports: list[Row], ties: list[Row], joints: list[Row], tie_width_mm: float) -> list[Row]:
+def roof_sections(geometry: Row, supports: list[Row], ties: list[Row], joints: list[Row]) -> list[Row]:
     """One cut for every kind of edge that exists on each roof."""
     planes = geometry["ancillary_geometry"]["roof_planes"]
     drawn = {p["label"]: p for p in supports}
@@ -260,7 +260,7 @@ def roof_sections(geometry: Row, supports: list[Row], ties: list[Row], joints: l
     sections: list[Row] = []
     for kind, label, cut, cut_joint in cuts:
         sheets = _sheets(cut, planes)
-        parts = [*sheets, *_members(cut, supports, sheets), *_concrete_and_walls(cut, geometry, ties, tie_width_mm),
+        parts = [*sheets, *_members(cut, supports, sheets), *_concrete_and_walls(cut, geometry, ties),
                  *_gutters(cut, planes), *_fascia(cut, planes)]
         shown = [{**{k: v for k, v in part.items() if k not in {"outline", "top"}}, "outlines": clipped}
                  for part in parts if (clipped := cut.clip(part["outline"]))]

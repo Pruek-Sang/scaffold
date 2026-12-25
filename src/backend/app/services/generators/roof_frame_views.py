@@ -26,7 +26,8 @@ ELEVATION = 28.0
 COLUMN_SHOWN_MM = 900.0
 RED = Color(0.78, 0.13, 0.10)
 INKS = {"support": (ACCENT_NAVY, 1.5), "rafter": (Color(0.10, 0.36, 0.62), 0.9), "purlin": (Color(0.20, 0.47, 0.30), 0.6),
-        "tie": (Color(0.45, 0.45, 0.45), 2.4), "column": (INK_SECONDARY, 2.4), "post": (RED, 1.0)}
+        "tie": (Color(0.45, 0.45, 0.45), 2.4), "column": (INK_SECONDARY, 2.4), "post": (RED, 1.0),
+        "seat": (ACCENT_NAVY, 1.9), "stand": (ACCENT_NAVY, 1.9)}
 KEY_HEADERS = ("เลข", "หลังคา", "ชนิด", "จำนวน", "รวม (ม.)")
 KEY_RATIOS = (0.10, 0.25, 0.33, 0.14, 0.18)
 
@@ -49,7 +50,7 @@ def frame_sets(roof: Row, roles: dict[str, str]) -> list[Row]:
         if items:
             length = sum(math.dist(i["a"], i["b"]) for i in items) * plies / 1000
             sets.append({"number": len(sets) + 1, "kind": kind, "roof": label, "name": name, "count": len(items),
-                         "total_m": None if kind in {"column", "post"} else round(length, 2), "items": items})
+                         "total_m": None if kind in {"column", "post", "stand"} else round(length, 2), "items": items})
 
     for plane in roof["planes"]:
         kinds = dict.fromkeys((m["layer"], m["role"], m["plies"]) for m in plane["members"])
@@ -74,6 +75,12 @@ def frame_sets(roof: Row, roles: dict[str, str]) -> list[Row]:
                 missing.append({"id": f"{item['id']} / {q['code']}", "a": (q["x_mm"], q["y_mm"], q["top_m"] * 1000),
                                 "b": (q["x_mm"], q["y_mm"], item["level_m"] * 1000)})
     add("post", "ต้องออกแบบ", "เสาตั้งที่ยังขาด", missing)
+    structure = roof.get("structure") or {"tie_beams": [], "posts": []}
+    add("seat", "เหล็ก", "คานขื่อ TB", [
+        {"id": t["code"], "a": (*t["start_mm"], t["top_mm"]), "b": (*t["end_mm"], t["top_mm"])} for t in structure["tie_beams"]])
+    add("stand", "เหล็ก", "เสาตั้งรับหลังคา", [
+        {"id": p["code"], "a": (p["x_mm"], p["y_mm"], p["bottom_mm"]), "b": (p["x_mm"], p["y_mm"], p["top_mm"])}
+        for p in structure["posts"] if p["design"]])
     return sets
 
 

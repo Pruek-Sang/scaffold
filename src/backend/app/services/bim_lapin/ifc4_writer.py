@@ -1013,7 +1013,8 @@ def render_ifc4_step(scene: dict[str, Any], *, source_time: datetime | None = No
             ux, uy = part["direction_xy"]
             pl = b.placement(origin, rel_to=storey_pl_by_id[sid], x_dir=(ux, uy, 0.), z_dir=(uy, -ux, 0.))
             shape = b.extruded_polygon_shape(geom_ctx, part["profile_sz_m"], part["width_m"], style_key="frame")
-            cls, typ = {"roof_member": ("IFCMEMBER", "NOTDEFINED"), "rain_gutter": ("IFCPIPESEGMENT", "GUTTER"),
+            cls, typ = {"roof_member": ("IFCMEMBER", "NOTDEFINED"), "roof_support": ("IFCMEMBER", "NOTDEFINED"),
+                        "rain_gutter": ("IFCPIPESEGMENT", "GUTTER"),
                         "rain_pit": ("IFCDISTRIBUTIONCHAMBERELEMENT", "INSPECTIONCHAMBER")}[part["kind"]]
         desc = "Preliminary envelope / " + part["kind"] + " / " + part.get("section", "outfall unverified")
         element = b.add(

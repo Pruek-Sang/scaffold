@@ -14,7 +14,7 @@ from itertools import pairwise
 from typing import Any
 
 from app.services.calculators.roof_draft_drainage import GUTTER_WIDTH, INVERT_BELOW_LIP
-from app.services.calculators.roof_support_register import TIE_WIDTH_M, roof_tie_beams
+from app.services.calculators.roof_support_register import roof_tie_beams
 from app.services.generators.architectural_plan_geometry import (
     ElevationFacade,
     ElevationSlabProfile,
@@ -251,7 +251,7 @@ def facade_surfaces(
     if geometry.get("floors") and geometry.get("ancillary_geometry"):
         for tie in roof_tie_beams(dict(geometry)):
             start, end = tie["start_mm"], tie["end_mm"]
-            footprint = LineString([start, end]).buffer(500 * TIE_WIDTH_M, cap_style="flat")
+            footprint = LineString([start, end]).buffer(500 * tie["width_m"], cap_style="flat")
             if footprint.is_empty:
                 continue
             corners = list(footprint.exterior.coords)
