@@ -156,3 +156,80 @@ def test_the_same_marks_are_on_the_plan_in_the_table_and_in_the_book(house, monk
     detail = list(book["จุดอุปกรณ์ท่อ"].iter_rows(min_row=4, values_only=True))
     assert [row[8] for row in detail] == [part["id"] for part in register["accessories"]]
     assert {row[0] for row in detail} <= {line["mark"] for line in lines}
+
+
+def test_p02_distinguishes_soil_from_the_part_under_the_drive_and_keeps_missing_dimensions_unknown():
+    from app.services.pipe_coordination import leg_levels, pipe_profile
+
+    site = {"ground_level_mm": 0, "drives": [{"x_mm": [1000, 3000], "y_mm": [0, 4000], "rise_mm": 200}]}
+    p = pipe_profile("PVC", 100, {"wall_mm": 5.2, "dn_mm": 100, "material": "PVC 8.5"})
+    row = leg_levels((0., 2., -.288), (4., 2., -.328), p, 0., site)
+    assert row["slope"] == pytest.approx(1.)
+    assert row["soil"] == pytest.approx(.231)
+    assert row["cover"] == pytest.approx(.341)
+    assert row["under"] == pytest.approx((-.345, -.385))
+    assert row["invert"] == pytest.approx((-.3398, -.3798))
+    assert leg_levels((0., 5., -.288), (4., 5., -.328), p, 0., site)["cover"] is None
+    assert leg_levels((0., 5., 0.), (0., 5., -1.), p, 0., site)["slope"] is None
+    assert pipe_profile("PVC", 50, {})["od"] == 60
+    assert pipe_profile("PVC", 100, {"wall_mm": 60})["wall"] is None
+    assert pipe_profile("PVC", 100, {"dn_mm": 50, "wall_mm": 2})["wall"] is None
+    assert pipe_profile("PVC", 100, {"material": "PPR", "wall_mm": 2})["wall"] is None
+    assert pipe_profile(None, 25, {})["od"] is None
+    site["drives"][0]["y_mm"] = [0, 0]
+    assert leg_levels((0., 0., -.1), (2., 0., -.2), p, 0., site)["cover"] is None
+
+
+def test_s09_respects_slab_voids_distinguishes_er1_and_never_authorizes_holes():
+    from app.services.electrical_route_review import METHOD
+    from app.services.pipe_coordination import opening_rows
+
+    geometry = {"floors": [{"floor_number": 2, "id": "F2", "level_z_m": 3.2, "slab_thickness_m": .2}],
+                "walls": []}
+    electrical = {"circuits": [{"circuit_id": "C-01", "conduit_size_mm": 20, "branch_route": {
+        "method": METHOD, "riser": {"from_z": 27000, "to_z": 60000}, "panel": [10000, 20000, 14000], "segments": []}}]}
+    scene = {"slabs": [{"id": "SL2", "exterior_m": [(0, 0), (5, 0), (5, 5), (0, 5)],
+                        "holes_m": [[(2, 2), (3, 2), (3, 3), (2, 3)]], "z_top_m": 3.2, "thickness_m": .2}]}
+    pipes = [{"id": mark, "mark": mark, "points": [(x, 2.5, 2.), (x, 2.5, 3.1), (x, 2.5, 4.)],
+              "site": False, "diameter_mm": 100, "material": "PVC"} for x, mark in [(1., "P1"), (2.5, "P2")]]
+    spec = {"architecture_geometry": geometry}
+    slot, er = opening_rows(pipes, spec, electrical, scene, [])
+    assert slot["mark"] == "P1" and slot["od"] == 114
+    assert er["mark"] == "ER-1" and er["xyz"] == pytest.approx((1., 2., 3.1))
+    assert er["od"] is None and "C-01" in er["detail"]
+    spec["professional_inputs"] = {"records": [{"code": "S09", "target": {"mark": slot["code"]},
+                                               "values": {"opening_mm": {"value": 110}, "x_m": {"value": 2.}}}]}
+    updated, er = opening_rows(pipes, spec, electrical, scene, [])
+    assert updated["gap"] == -2 and "XYZ" in updated["note"] and "ขนาดไม่พอ" in updated["note"]
+    assert all("ห้ามเจาะ" in r["note"] for r in [slot, updated, er])
+    spec["professional_inputs"]["records"][0]["values"]["opening_mm"]["value"] = 0
+    assert opening_rows(pipes, spec, electrical, scene, [])[0]["gap"] == -57
+    # Radius 57 mm. The elbow is 50 mm above and 50 mm outside the slab.
+    # Its first leg clears the rim, but the following leg passes through it.
+    corner = {**pipes[0], "points": [(-1., 1., 3.25), (-.05, 1., 3.25), (.5, 1., 3.05)]}
+    assert opening_rows([corner], spec, {}, scene, [])[0]["mark"] == "P1"
+
+
+@pytest.mark.parametrize("house", HOUSES)
+def test_p02_s09_append_unpriced_sheets_without_changing_a_house(house, monkeypatch):
+    from app.services.calculators.pipe_dimensions import PROFILE
+    from app.services.generators import pipe_coordination_sheet as review
+    from tests.unit.test_sanitary_wall_layout import DATA
+
+    source, model = _source(house, monkeypatch)
+    register = _register(model)
+    axes = {s.segment_id: [(*xy, z) for xy, z in zip(s.points, s.elevations_m, strict=True)] for s in model.segments}
+    original = deepcopy((register, axes))
+    book = openpyxl.Workbook()
+    book.active["A1"] = 123
+    review.coordination_sheets(book, source, register, model, axes, [])
+    assert len(book.worksheets) == 1
+    source.spec_json["pipe_dimension_profile"] = PROFILE
+    monkeypatch.setattr(review, "compile_plan_scene", lambda _: DATA[house]["scene"])
+    review.coordination_sheets(book, source, register, model, axes, [])
+    assert original == (register, axes)
+    assert len(book.worksheets) == 5 and book.active["A1"].value == 123
+    assert book["P02 เทียบขนาด"].max_row > 3
+    assert book["P02 ระดับท่อ"].max_row - 3 == sum(len(points) - 1 for points in axes.values())
+    assert all(row[5].value > 0 for row in book["P02 ระดับท่อ"].iter_rows(min_row=4))
+    assert all("ห้ามเจาะ" in row[-1].value for row in book["S09 จุดตรวจช่อง"].iter_rows(min_row=4))
