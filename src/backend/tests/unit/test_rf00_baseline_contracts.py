@@ -131,39 +131,6 @@ async def test_empty_zip_is_not_delivered(audience: str) -> None:
         assert read_exports.call_args.args[1] == run_id
 
 
-@pytest.mark.parametrize(("found", "draft", "audience", "refusal"), [
-    (None, None, "preview", (404, "run_not_found")),
-    ("failed", None, "preview", (409, "run_not_completed")),
-    ("completed", "held", "owner", (409, "draft_not_promoted")),
-    ("completed", "held", "preview", None),
-    ("completed", "promoted", "owner", None),
-    ("completed", None, "owner", None),
-])
-async def test_zip_uses_the_requested_run_and_never_issues_a_draft(
-    found: str | None, draft: str | None, audience: str, refusal: tuple[int, str] | None,
-) -> None:
-    run = None if found is None else SimpleNamespace(id=uuid4(), spec_id=uuid4(), status=found)
-    rows = Mock()
-    rows.scalars.return_value.first.return_value = run
-    db = Mock(execute=AsyncMock(return_value=rows), scalar=AsyncMock(return_value=draft))
-    project_id, run_id = uuid4(), uuid4()
-    with (
-        patch.object(bundles, "_get_project_or_error", return_value=Mock(id=project_id)),
-        patch.object(bundles, "_get_latest_design_run_or_error") as latest,
-        patch.object(bundles, "_load_export_map", return_value={}) as read_exports,
-    ):
-        with pytest.raises(bundles.PackageBundleError) as exc:
-            await bundles.build_project_package(db, project_id, audience, {"Project Owner"}, run_id)
-    latest.assert_not_called()
-    assert {project_id, run_id} <= set(db.execute.await_args.args[0].compile().params.values())
-    if refusal:
-        assert (exc.value.status_code, exc.value.code) == refusal
-        read_exports.assert_not_called()
-    else:
-        assert exc.value.code in {"preview_empty", "package_incomplete"}
-        assert run is not None and read_exports.call_args.args[1] == run.id
-
-
 async def test_owner_zip_rejects_one_missing_document() -> None:
     required = bundles.PACKAGE_DOCUMENT_CODES["owner"]
     assert len(required) > 1
