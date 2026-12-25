@@ -70,6 +70,8 @@ class SourceGapReview:
     withheld: Mapping[str, str] = field(default_factory=dict)
     # Market products for boards that are still open. They answer nothing by themselves.
     products: tuple[Mapping[str, Any], ...] = ()
+    # Published rain at the region of this Run against each drafted route.
+    rain: tuple[Mapping[str, Any], ...] = ()
 
     @property
     def codes(self) -> frozenset[str]:
@@ -83,6 +85,7 @@ class SourceGapReview:
             "run_id": self.run_id, "resolved": [row.to_payload() for row in self.resolved],
             "narrowed": dict(sorted(self.narrowed.items())), "withheld": dict(sorted(self.withheld.items())),
             **({"products": [dict(row) for row in self.products]} if self.products else {}),
+            **({"rain": [dict(row) for row in self.rain]} if self.rain else {}),
         }
 
 
@@ -400,6 +403,27 @@ def eave_products(data: Any, composition: Mapping[str, Any]) -> tuple[Mapping[st
     return tuple(found)
 
 
+def roof_rain(data: Any, composition: Mapping[str, Any]) -> tuple[Mapping[str, Any], ...]:
+    """Test the drafted gutters and pipes with published rain when the Run names a region that has it."""
+    from app.services.calculators.rainfall_reference import rain_check
+    from app.services.generators.roof_drainage_model import (
+        validate_roof_drainage_hydraulics, validate_roof_drainage_layout,
+    )
+
+    basis = _map(_map(getattr(data, "spec_json", None)).get("preliminary_basis"))
+    region = str(_map(basis.get("region")).get("region_code") or "")
+    found = []
+    for plane in _rows(_map(composition.get("roof")).get("planes")):
+        if "drainage_hydraulics" not in _map(plane.get("properties")):
+            continue
+        source = dict(plane)
+        report = validate_roof_drainage_hydraulics(source, validate_roof_drainage_layout(source))
+        check = rain_check(report, region) if report is not None else None
+        if check is not None:
+            found.append(check)
+    return tuple(found)
+
+
 def _stair_headroom(data: Any, composition: Mapping[str, Any]) -> dict[str, str]:
     from app.services.hip_preliminary import read_stair_clearance
 
@@ -454,4 +478,5 @@ def review_source_gaps(data: Any, drawing_set_payload: Mapping[str, Any]) -> Sou
         products = eave_products(data, composition)
     except EvidenceMismatch:
         products = ()  # The price check above already reports a budget of another Run.
-    return SourceGapReview(run, tuple(sorted(resolved, key=lambda r: r.code)), narrowed, withheld, products)
+    return SourceGapReview(run, tuple(sorted(resolved, key=lambda r: r.code)), narrowed, withheld, products,
+                           roof_rain(data, composition))
