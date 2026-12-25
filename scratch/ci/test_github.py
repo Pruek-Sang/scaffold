@@ -83,6 +83,7 @@ def test_only_exact_main_dispatch_artifact_can_be_imported(monkeypatch):
     jobs = [dict(name=k, conclusion="success") for k in (
         "verify-source", "backend-lint-and-fast-tests", "frontend-verify-and-build",
         "gateway-docker-and-ephemeral-audit", "viewer-evidence", "room-swap-journey", "master-red-ledger",
+        "web-limits (hip right)", "web-limits (muji right)",
         *(f"{t}-regression ({i})" for t in ("fast", "full") for i in range(4)))]
     archive = BytesIO()
     with ZipFile(archive, "w") as z:
