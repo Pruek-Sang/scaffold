@@ -7,6 +7,7 @@
       "additions": [
         "tests/unit/test_sanitary_route_design.py::test_upper_drains_hide_over_the_lower_ceiling_unless_a_beam_is_there[3.45-True]",
         "tests/unit/test_sanitary_route_design.py::test_upper_drains_hide_over_the_lower_ceiling_unless_a_beam_is_there[2.8-False]",
+        "tests/unit/test_sanitary_route_design.py::test_a_half_landing_beam_is_an_obstacle_and_not_the_soffit",
         "tests/unit/test_sanitary_route_design.py::test_supply_header_starts_beside_the_beam_over_its_fixture[False]",
         "tests/unit/test_sanitary_route_design.py::test_supply_header_starts_beside_the_beam_over_its_fixture[True]",
         "tests/unit/test_sanitary_route_design.py::test_a_header_starts_at_its_furthest_branch[vent]",
