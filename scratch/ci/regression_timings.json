@@ -626,6 +626,7 @@
         "tests/unit/test_fixture_connection_sheet.py::test_the_sheet_prints_every_port_and_the_true_toilet_profile[muji-right-size0]",
         "tests/unit/test_fixture_connection_sheet.py::test_the_sheet_prints_every_port_and_the_true_toilet_profile[muji-right-size1]",
         "tests/unit/test_fixture_connection_sheet.py::test_the_slab_comes_from_the_storey_of_the_run",
+        "tests/unit/test_floor_plan_references.py::test_a_section_badge_keeps_clear_of_the_grid_bubbles",
         "tests/unit/test_floor_plan_references.py::test_ceiling_code_matches_the_register_of_e3",
         "tests/unit/test_floor_plan_references.py::test_floor_code_sheet_lists_each_room_once_with_the_billed_area",
         "tests/unit/test_floor_plan_references.py::test_floor_codes_follow_the_use_of_the_room",

@@ -836,7 +836,7 @@ class FloorPlanPDFGenerator(BaseGenerator):
         text_obstacles.extend(walk_labels)
         label_obstacles.extend(walk_labels)
         # Structural Grid Lines & Bubbles + Section Cut Markers (P4-01 Thai BIM drafting)
-        self._draw_structural_grid_bubbles(
+        grid_bubbles = self._draw_structural_grid_bubbles(
             c, input_data, origin_x, origin_y, min_x_m, min_y_m, paper_w, paper_h, scale,
             pad_top=outside.bubble["top"], pad_left=outside.bubble["left"],
         )
@@ -859,7 +859,7 @@ class FloorPlanPDFGenerator(BaseGenerator):
         text_obstacles.extend(overall_dimensions)
         self._draw_section_cut_markers(
             c, input_data, origin_x, origin_y, min_x_m, min_y_m, paper_w, paper_h, scale,
-            text_obstacles, label_obstacles, annotation_frame,
+            [*text_obstacles, *grid_bubbles], label_obstacles, annotation_frame,
         )
         dimensions = self._room_dimensions(
             dimensioned_rooms, origin_x, origin_y, min_x_m, min_y_m, scale, label_obstacles, annotation_frame,
@@ -1526,15 +1526,20 @@ class FloorPlanPDFGenerator(BaseGenerator):
         *,
         pad_top: float = 17.0 * mm,
         pad_left: float = 17.0 * mm,
-    ) -> None:
-        """Draw structural grid axes and numbered/lettered bubbles outside overall dimensions (P4-01)."""
+    ) -> list[BaseGeometry]:
+        """Draw structural grid axes and their bubbles outside overall dimensions (P4-01).
+
+        Return the room each bubble needs, so that a section badge keeps clear of its number.
+        """
         spec = input_data.spec_json if isinstance(input_data.spec_json, dict) else {}
         anc = (spec.get("architecture_geometry") or {}).get("ancillary_geometry") or {}
         raw_grids = anc.get("structural_grids_v2") or anc.get("structural_grids") or []
         if not raw_grids:
-            return
+            return []
         c.saveState()
         r_bub = 3.0 * mm
+        clear = r_bub + 1.0 * mm
+        bubbles: list[BaseGeometry] = []
         font_b = _pdf_font_name(bold=True)
         for g in raw_grids:
             direction = str(g.get("axis_direction") or "").upper()
@@ -1556,6 +1561,7 @@ class FloorPlanPDFGenerator(BaseGenerator):
                 c.setStrokeColor(ACCENT_NAVY)
                 c.setLineWidth(0.7)
                 c.circle(gx, by, r_bub, fill=1, stroke=1)
+                bubbles.append(box(gx - clear, by - clear, gx + clear, by + clear))
                 c.setFillColor(ACCENT_NAVY)
                 c.setFont(font_b, 7.2)
                 c.drawCentredString(gx, by - 2.3, label[:3])
@@ -1573,10 +1579,12 @@ class FloorPlanPDFGenerator(BaseGenerator):
                 c.setStrokeColor(ACCENT_NAVY)
                 c.setLineWidth(0.7)
                 c.circle(bx, gy, r_bub, fill=1, stroke=1)
+                bubbles.append(box(bx - clear, gy - clear, bx + clear, gy + clear))
                 c.setFillColor(ACCENT_NAVY)
                 c.setFont(font_b, 7.2)
                 c.drawCentredString(bx, gy - 2.3, label[:3])
         c.restoreState()
+        return bubbles
 
     @staticmethod
     def _draw_section_cut_markers(
