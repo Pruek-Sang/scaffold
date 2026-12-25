@@ -1708,37 +1708,9 @@ p {
   justify-items: start;
 }
 
-.auth-brand-row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
 .auth-card h1,
 .auth-card p {
   margin: 0;
-}
-
-.auth-form {
-  display: grid;
-  gap: 12px;
-}
-
-.auth-form label {
-  display: grid;
-  gap: 6px;
-  color: var(--text-soft);
-  font-size: 12px;
-  font-weight: 800;
-}
-
-.auth-form input {
-  min-height: 42px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--panel);
-  color: var(--text);
-  padding: 0 11px;
 }
 
 .auth-error {
@@ -1749,16 +1721,6 @@ p {
   padding: 9px 10px;
   font-size: 12px;
   font-weight: 700;
-}
-
-.auth-switch {
-  color: var(--muted);
-  font-size: 12px;
-}
-
-.auth-switch a {
-  color: var(--gold);
-  font-weight: 800;
 }
 
 .primary-action,
