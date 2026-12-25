@@ -17,6 +17,7 @@ interface RoomShapeProps {
   doorSweeps?: Box[];
   label?: LabelLayout;
   hidden?: ReadonlySet<PlanDetail>;
+  runFixtures?: boolean;
 }
 
 /**
@@ -32,6 +33,7 @@ export default function RoomShape({
   doorSweeps,
   label,
   hidden,
+  runFixtures,
 }: RoomShapeProps) {
   const xPx = room.x * METERS_TO_PX;
   const yPx = room.y * METERS_TO_PX;
@@ -54,7 +56,11 @@ export default function RoomShape({
         onTap={() => onSelect(room.room_id)}
       />
       {!hidden?.has("furniture") && (
-        <RoomPlanDetail room={room} doorSweeps={doorSweeps} />
+        <RoomPlanDetail
+          room={room}
+          doorSweeps={doorSweeps}
+          runFixtures={runFixtures}
+        />
       )}
       {/* Room label */}
       {!hidden?.has("labels") && (

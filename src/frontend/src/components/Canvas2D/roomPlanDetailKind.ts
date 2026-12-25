@@ -39,6 +39,20 @@ export function getRoomPlanDetailKind(roomType: string): RoomPlanDetailKind {
   return ROOM_DETAIL_ALIASES[roomType.trim().toLowerCase()] ?? "none";
 }
 
+/** The run knows where the fixtures of this room stand, so no example may be drawn. */
+export function hasRunFixtures(
+  room: { room_id: string; room_type: string },
+  fixtures: { room_id: string }[] | undefined,
+): boolean {
+  if (!fixtures) return false;
+  const kind = getRoomPlanDetailKind(room.room_type);
+  return (
+    kind === "bathroom" ||
+    kind === "kitchen" ||
+    fixtures.some((fixture) => fixture.room_id === room.room_id)
+  );
+}
+
 export function canRenderRoomPlanDetail(
   roomType: string,
   widthPx: number,

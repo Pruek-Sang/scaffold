@@ -35,6 +35,7 @@ from app.security.project_access import (
 )
 from app.schemas.canvas import (
     CanvasDataDTO,
+    FixturePlanDTO,
     FloorLayoutDTO,
     OpeningLayoutDTO,
     RoomLayoutDTO,
@@ -56,6 +57,7 @@ from app.services.architecture_snapshot import (
     load_architecture_geometry_snapshot,
 )
 from app.services.house_traits import has_template, is_multi_storey
+from app.services.sanitary_fixture_bodies import body_boxes, read_layout
 from app.services.geometry_selection import load_atomic_room_geometry
 
 logger = logging.getLogger("scaffold.api.canvas")
@@ -96,6 +98,33 @@ def _hip_stair(run: DesignRun | None, floor_id: uuid.UUID) -> StairPlanDTO | Non
         )
     except (ValueError, TypeError, IndexError, KeyError, OverflowError) as exc:
         raise HTTPException(status_code=409, detail="HIP stair disagrees with frozen run") from exc
+
+
+def _run_fixtures(
+    run: DesignRun | None,
+    floors: Sequence[Floor | SimpleNamespace],
+    rooms: Sequence[Room | SimpleNamespace],
+) -> dict[str, list[FixturePlanDTO]] | None:
+    """Fixtures by floor ID from the run's own record, or None when the run has no such record."""
+    layout = (run.input_snapshot or {}).get("sanitary_layout") if run is not None else None
+    if run is None or layout is None:
+        return None
+    numbers = {str(floor.id): floor.floor_number for floor in floors}
+    room_floor = {str(room.id): str(room.floor_id) for room in rooms}
+    placed: dict[str, list[FixturePlanDTO]] = {floor_id: [] for floor_id in numbers}
+    try:
+        for row in read_layout(layout, str(run.id), None):
+            floor_id = room_floor[row["room_id"]]
+            if numbers[floor_id] != row["floor_number"]:
+                raise ValueError("fixture is on another floor than its room")
+            placed[floor_id].append(FixturePlanDTO(
+                fixture_id=row["fixture_id"], room_id=row["room_id"], tag=row["tag"], kind=row["kind"],
+                shape_status=row["shape_status"],
+                parts_m={part: (x0, y0, x1, y1) for part, (x0, y0, x1, y1), _low, _high in body_boxes(row)},
+            ))
+    except (ValueError, TypeError, KeyError) as exc:
+        raise HTTPException(status_code=409, detail="Sanitary fixtures disagree with the frozen run") from exc
+    return placed
 
 
 def _measured_pilot(
@@ -405,6 +434,7 @@ async def get_canvas_data(
     )
 
     measured = _measured_pilot(target_run, rooms)
+    fixtures_by_floor = _run_fixtures(target_run, floors, rooms)
     floor_layouts: list[FloorLayoutDTO] = []
 
     # Build a lookup: floor_id → list of room dicts
@@ -683,6 +713,7 @@ async def get_canvas_data(
                 total_length=floor_layout.total_length,
                 origin_x=round(origin_x, 4),
                 origin_y=round(origin_y, 4),
+                fixtures=fixtures_by_floor[str(floor.id)] if fixtures_by_floor is not None else None,
                 stair=_hip_stair(target_run, floor_layout.floor_id) if measured else None,
                 layout_variant=measured[0] if measured else floor_layout.layout_variant,
                 layout_source_status=floor_layout.source_status,
