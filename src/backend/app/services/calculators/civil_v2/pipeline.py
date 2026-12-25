@@ -434,6 +434,7 @@ def run_civil_v2_pipeline(
             "rule": framing["rule"],
             "x_axes_m": framing["x_axes_m"],
             "y_axes_m": framing["y_axes_m"],
+            **({"axis_moves": framing["axis_moves"]} if framing.get("axis_moves") else {}),
             "column_count_floor1": sum(1 for c in framing["columns"] if c["floor_number"] == 1),
             "column_count_total": len(framing["columns"]),
             "beam_count": len(framing["beams"]),

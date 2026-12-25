@@ -283,3 +283,47 @@ def test_every_open_edge_of_a_stair_gets_a_guard_and_a_house_without_a_drop_gets
                 top = max(part["origin_m"][2] + max(z for _, z in part["profile_sz_m"]) for part in parts)
                 assert top == pytest.approx(row["base_z_m"] + row["height_m"])
     assert plan_guards({"floors": [], "walls": [], "openings": []}, 0.6, MATERIAL) == []
+
+
+def _house_with_a_short_wall(mirror: bool) -> dict[str, Any]:
+    """The wall nearest the ideal bay stops at the bathroom. The bedroom wall 0.30 m away meets every support."""
+    rooms = [("PARK", "parking", 0, 0, 3.3, 5.8), ("LIV", "living_room", 3.3, .6, 7.05, 3.8),
+             ("DIN", "dining_room", 3.3, 3.8, 7.05, 7.0), ("HALL", "hallway", 3.3, 7.0, 10.35, 8.2),
+             ("BED1", "bedroom", 7.05, 0, 10.35, 3.5), ("BED2", "bedroom", 7.05, 3.5, 10.35, 7.0),
+             ("KIT", "kitchen", 3.3, 8.2, 6.75, 10.35), ("BATH", "bathroom", 6.75, 8.2, 10.35, 10.35)]
+    house: dict[str, Any] = {"floors": [{"id": "f1", "floor_number": 1, "level_z_m": 0.0}], "rooms": [], "boundaries": [],
+                             "walls": [], "openings": [], "ancillary_geometry": {}}
+    for code, kind, x0, y0, x1, y1 in rooms:
+        if mirror:
+            x0, x1 = round(10.35 - x1, 4), round(10.35 - x0, 4)
+        house["rooms"].append({"id": code, "floor_id": "f1", "room_type": kind})
+        ring = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+        for order, (x, y) in enumerate(ring):
+            house["boundaries"].append({"room_id": code, "vertex_order": order, "x_m": x, "y_m": y})
+            end = ring[(order + 1) % 4]
+            house["walls"].append({"id": f"{code}-{order}", "floor_id": "f1", "start_x_m": x, "start_y_m": y,
+                                   "end_x_m": end[0], "end_y_m": end[1], "thickness_m": .15})
+    if mirror:
+        house["pilot_layout"] = {"archetype_id": "SC-1F-MUJI", "mirror_x": True}
+    return house
+
+
+@pytest.mark.parametrize("mirror", [False, True])
+def test_a_column_line_moves_to_the_wall_that_carries_every_column(mirror: bool) -> None:
+    from app.services.calculators.civil_v2.framing_load_path import build_framing_grid
+
+    policy = resolve_civil_v2_profile({})["framing_policy"]
+    house = _house_with_a_short_wall(mirror)
+    grid = build_framing_grid(house, policy)
+    start, end = (3.6, 3.3) if mirror else (6.75, 7.05)
+    assert grid.x_axes == pytest.approx([0, end, 7.05, 10.35] if mirror else [0, 3.3, end, 10.35])
+    move, = grid.axis_moves
+    assert (move["from_m"], move["to_m"], move["columns_off_wall"]) == (start, end, [1, 0])
+    # A door already in that wall keeps the old line, because a column may not stand in an opening.
+    host = next(w for w in house["walls"] if w["start_x_m"] == w["end_x_m"] == end and
+                min(w["start_y_m"], w["end_y_m"]) <= 5.0 and max(w["start_y_m"], w["end_y_m"]) >= 6.5)
+    sign = 1 if host["end_y_m"] > host["start_y_m"] else -1
+    house["openings"] = [{"wall_segment_id": host["id"], "opening_type": "door", "width_m": .9,
+                          "position_along_wall_m": (5.4 - host["start_y_m"]) * sign - (0 if sign > 0 else .9)}]
+    kept = build_framing_grid(house, policy)
+    assert kept.axis_moves == () and start in kept.x_axes

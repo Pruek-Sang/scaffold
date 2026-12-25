@@ -1295,7 +1295,7 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             # Civil V2 designs the pedestals, so their concrete and bars are priced rows of the bill.
             assert sum(r["category"] == "pedestal" for r in calculations["civil"]["civil_v2"]["rebar_takeoff"][
                 "concrete_rows"]) == len(calculations["civil"]["civil_v2"]["framing"]["column_reactions"])
-            assert unbilled.keys() == {"unbilled.drive"} | (
+            assert unbilled.keys() == {"unbilled.drive", "unbilled.lintel"} | (
                 {"unbilled.gable_wall"} if case.startswith("muji") else {"unbilled.guard_bars", "unbilled.guard_glass"})
             assert all(r["quantity"] > 0 and r["status"] == "EXCLUDED" for r in unbilled.values())
             parts = calculations["sanitary"]["route_measurements"]["accessories"]
@@ -1679,6 +1679,7 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         assert len(located) == len(set(located)) and set(located) == shown, set(located) ^ shown
         assert records[0]["entry_parts"] == len(scene["entry_porch"])
         inside = [row for record in records for row in record["columns_inside_rooms"]]
+        assert not inside, inside
         return f"{len(located)} openings located, columns off the walls {inside}"
 
     if case.startswith(("hip", "muji")):

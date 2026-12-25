@@ -48,6 +48,15 @@ def _guards(geometry: dict[str, Any], infill: str) -> list[tuple[str, float]]:
             if g["infill"]["kind"] == infill]
 
 
+def _lintels(geometry: dict[str, Any]) -> list[tuple[str, float]]:
+    """Lintels, sill beams and posts of A-24."""
+    from app.services.calculators.opening_detail import opening_details
+
+    if not geometry.get("floors"):
+        return []
+    return [(r["id"], r["lintel"]["concrete_m3"]) for r in opening_details(geometry) if r["lintel"]]
+
+
 def unbilled_work(data: GeneratorInput) -> list[dict[str, Any]]:
     geometry = data.spec_json.get("architecture_geometry")
     if not isinstance(geometry, dict):
@@ -57,6 +66,8 @@ def unbilled_work(data: GeneratorInput) -> list[dict[str, Any]]:
         ("unbilled.gable_wall", "ผนังปิดจั่วเหนือหัวผนัง", "m2", _gable_walls(data, geometry), "ชนิดและความหนาผนัง"),
         ("unbilled.short_column", "คอนกรีตตอม่อเหนือฐานราก", "m3", _short_columns(data, geometry),
          "ขนาด เหล็กเสริม และระดับฐานจากวิศวกร"),
+        ("unbilled.lintel", "คอนกรีตทับหลังและเสาเอ็นรอบช่องเปิด", "m3", _lintels(geometry),
+         "วิศวกรยืนยันหน้าตัดและเหล็กใน A-24"),
         ("unbilled.guard_bars", "ราวกันตกและราวบันไดสเตนเลสแบบซี่ตั้ง", "m", _guards(geometry, "bars"),
          "ราคาชุดราวพร้อมเสา แผ่นฐาน และสมอ ราคากลางที่มีเป็นราวเดี่ยว"),
         ("unbilled.guard_glass", "ราวกันตกกระจกลามิเนตพร้อมเสาสเตนเลส", "m", _guards(geometry, "glass"),

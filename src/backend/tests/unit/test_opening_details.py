@@ -102,11 +102,34 @@ def test_lintel_uses_the_wall_that_is_really_left() -> None:
     lintel = window["lintel"]
     assert lintel["bearing_mm"] == [200, 200] and lintel["length_mm"] == 1600 and lintel["wall_above_mm"] == 700
     assert lintel["checks"] == ["short_bearing", "tie_to_column"] and lintel["sill_beam"] and lintel["posts"] == 2
-    assert lintel["concrete_m3"] == pytest.approx((1.6 * (.015 + .01) + 2 * .01 * 3.05), abs=1e-4)
+    (b, h), (post, wall) = lintel["design"]["section_mm"], lintel["post"]["section_mm"]
+    assert (b, h, post, wall) == (150, 150, 150, 150) and lintel["post_height_mm"] == 2800
+    assert lintel["concrete_m3"] == pytest.approx((1.6 * .15 * (.15 + .1) + 2 * .15 * .15 * 2.8), abs=1e-4)
     assert low["sides"] == [{"room_mm": 200, "to": "opening"}, {"room_mm": 500, "to": "wall_end"}]
     assert low["checks"] == ["low_glass"] and window["checks"] == [] and not low["lintel"]["sill_beam"]
     door = rows["door"]["lintel"]
     assert door["checks"] == [] and door["length_mm"] == 1500 and not door["sill_beam"]
+
+
+def test_a_lintel_is_sized_for_its_own_wall_and_span() -> None:
+    from app.services.calculators.lintel_design import design_lintel, design_post
+
+    bearing: dict[str, Any] = {"wall_mm": 150, "bearing_mm": [300, 300]}
+    door = design_lintel(width_mm=900, height_mm=2000, above_mm=1200, exterior=False, **bearing)
+    # By hand: 1050 mm span, 0.36 kN/m of concrete and 1.05 m of 150 mm wall at 18 kN/m3.
+    load = 24 * .1 * .15 + 18 * .15 * 1.05
+    assert door["section_mm"] == [100, 150] and door["bars"] == "2-DB10" and door["passed"]
+    assert door["load_kn_m"] == pytest.approx(load, abs=1e-3)
+    assert door["moment_kn_m"] == pytest.approx(1.4 * load * 1.05**2 / 8, abs=1e-3)
+    # 157 mm2 at d 119 mm: a = 157.1 * 390 / (0.85 * 17.65 * 100) = 40.8 mm.
+    assert door["moment_capacity_kn_m"] < 0.9 * 157.1 * 390 * (119 - 40.8 / 2) / 1e6
+    wide = design_lintel(width_mm=3100, height_mm=2800, above_mm=600, exterior=True, filled=False, **bearing)
+    assert wide["passed"] and wide["section_mm"][0] == 150 and wide["section_mm"][1] > 150
+    assert not design_lintel(width_mm=9000, height_mm=2800, above_mm=200, exterior=True, filled=False, **bearing)["passed"]
+    # Two bars do not fit in 100 mm with outdoor cover, so an outside wall takes the full wall width.
+    assert design_lintel(width_mm=900, height_mm=1200, above_mm=600, exterior=True, **bearing)["section_mm"][0] == 150
+    post = design_post(width_mm=1800, beside_mm=600, height_mm=2650, wall_mm=150, exterior=True)
+    assert post["moment_kn_m"] == pytest.approx(1.6 * .6 * 1.2 * 2.65**2 / 8, abs=1e-3) and post["passed"]
 
 
 @pytest.mark.parametrize(("height", "clear", "words"), [(1.85, 50, "ใช้ท้องคาน อุด 50"), (2.0, -100, "หัวช่องชนคาน 100")])

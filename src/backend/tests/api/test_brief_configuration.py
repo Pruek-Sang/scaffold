@@ -736,7 +736,7 @@ async def test_muji_review_is_explicit_and_records_measured_area(
     with pytest.raises(SiteInputError, match="wall order"):
         verify_muji_plan(source, {**ledger, "wall_order": "unknown"})
     assert set(review_plan["opening_ids"]) == {o["id"] for o in source["openings"]}
-    assert len(review_plan["column_ids"]) == 10
+    assert len(review_plan["column_ids"]) == 11
     assert review_plan["vehicle_front_width_m"] == 3.1
     assert review_plan["checked_bay_bounds_m"] == (
         [9.275, 3.15, 12.275, 8.65] if mirror else [2.225, 3.15, 5.225, 8.65]

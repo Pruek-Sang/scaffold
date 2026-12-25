@@ -60,7 +60,7 @@ def framing_sheets(geometry: Row, bundle: Row) -> list[Row]:
     sheets: list[Row] = []
     for floor in floor_framing(geometry, bundle):
         base = f"S-07-F{floor['number']}"
-        sheets.append({"id": base, "kind": "plan", "floor": floor})
+        sheets.append({"id": base, "kind": "plan", "floor": floor, "axis_moves": bundle["framing"].get("axis_moves") or []})
         panels = floor["panels"]
         chunks = [panels[i:i + PANELS_PER_TABLE] for i in range(0, len(panels), PANELS_PER_TABLE)] or [[]]
         apart = len(chunks[-1]) + len(floor["bays"]) > ROWS_WITH_BAYS
@@ -317,6 +317,9 @@ def _draw_plan(
     if floor["landing_beams"]:
         notes.append(f"คานชานพักกลาง {', '.join(b['code'] for b in floor['landing_beams'])} อยู่ระหว่างชั้น "
                      "รับด้วยเสาบนคานคอดิน จึงไม่เขียนในผังชั้นนี้ ดูรูปตัดบันได")
+    for move in sheet.get("axis_moves") or ():
+        notes.append(f"แนวเสา {move['axis']} ใช้ผนังที่ {move['to_m']:.3f} ม. แทน {move['from_m']:.3f} ม. "
+                     f"เสาที่ลอยพ้นผนังลดจาก {move['columns_off_wall'][0]} เหลือ {move['columns_off_wall'][1]} ต้น")
     if open_length > 0:
         notes.append("เส้นประแดงคือขอบห้องหรือขอบช่องที่ไม่มีคาน พื้นจึงถ่ายแรงข้ามไปถึงคานถัดไป ดูช่วงคานและเหล็กที่แผ่นตรวจ")
     if floor["undesigned_m2"] > 0:

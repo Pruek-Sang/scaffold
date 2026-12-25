@@ -182,6 +182,7 @@ class FramingGrid:
     protected_zones: list[Polygon]
     stair_polys: list[Polygon]
     stair_polys_by_floor: dict[int, list[Polygon]]
+    axis_moves: tuple[dict[str, Any], ...] = ()
 
     def supports(self, x_m: float, y_m: float, floor_number: int) -> bool:
         point = Point(x_m, y_m)
@@ -273,6 +274,77 @@ def _recover_offset_storey_grid(base: FramingGrid, policy: dict[str, Any]) -> Fr
             continue
         return candidate
     return base
+
+
+def _keep_supports_on_walls(
+    base: FramingGrid, walls: list[dict[str, Any]], openings: list[dict[str, Any]], policy: dict[str, Any], *,
+    reflect: bool = False,
+) -> FramingGrid:
+    """Move an interior axis to a nearby wall line when its columns would stand in open floor.
+
+    The span rule picks the wall coordinate nearest the ideal bay. That wall can stop before the axis reaches the
+    next support, which leaves a free column in a room. Another wall line within the same span limits is used only
+    when fewer columns miss a wall. Walls and openings never move.
+    """
+    half = float(policy["default_column_section_m"]) / 2
+    minimum, maximum = float(policy["target_min_span_m"]), float(policy["target_max_span_m"])
+    lines = {str(w.get("id")): LineString([(float(w[f"{e}_x_m"]), float(w[f"{e}_y_m"])) for e in ("start", "end")])
+             for w in walls}
+    if not lines:
+        return base
+    network = unary_union(list(lines.values()))
+    holes = []
+    for item in openings:
+        line = lines.get(str(item.get("wall_segment_id")))
+        if line is not None and item.get("position_along_wall_m") is not None and item.get("opening_type") != "opening":
+            first = float(item["position_along_wall_m"])
+            holes.append(LineString([line.interpolate(first), line.interpolate(first + float(item["width_m"]))]))
+
+    def points(grid: FramingGrid) -> list[tuple[int, float, float]]:
+        return [(fn, x, y) for fn in sorted(grid.floor_unions) for x in grid.x_axes for y in grid.y_axes
+                if grid.supports(x, y, fn)]
+
+    def off_wall(grid: FramingGrid) -> int:
+        return sum(network.distance(Point(x, y)) > half + 1e-6 for _, x, y in points(grid))
+
+    def longest(grid: FramingGrid) -> tuple[bool, float]:
+        """Both directions framed on every floor, and the longest supported beam."""
+        spans = {fn: _beam_spans(grid, fn) for fn in grid.floor_unions}
+        return all({axis for axis, _, _ in rows} == {"X", "Y"} for rows in spans.values()), max(
+            (math.hypot(grid.x_axes[k] - grid.x_axes[i], grid.y_axes[m] - grid.y_axes[j])
+             for rows in spans.values() for _, (i, j), (k, m) in rows), default=0.0)
+
+    result = base
+    for offset, name in enumerate(("x_axes", "y_axes")):
+        for index in range(1, len(getattr(base, name)) - 1):
+            values = getattr(result, name)
+            missed, now = off_wall(result), values[index]
+            if not missed:
+                return result
+            reach = max(longest(result)[1], maximum)
+            edges = sorted({round(poly.bounds[k], 4) for poly in result.room_polys.values() for k in (offset, offset + 2)})
+            ranked = []
+            for edge in edges:
+                spans = edge - values[index - 1], values[index + 1] - edge
+                if edge == now or min(spans) < minimum - 1e-6 or max(spans) > maximum + 1e-6:
+                    continue
+                axes = values[:index] + [edge] + values[index + 1:]
+                candidate = replace(result, y_axes=axes) if offset else replace(result, x_axes=axes)
+                framed, span = longest(candidate)
+                left = off_wall(candidate)
+                known = {(x, y) for _, x, y in points(result)}
+                bodies = [box(x - half, y - half, x + half, y + half) for _, x, y in points(candidate) if (x, y) not in known]
+                if left >= missed or not framed or span > reach + 1e-6 or any(
+                        body.intersects(item) for body in bodies for item in holes) or any(
+                        zone.buffer(-half - 1e-6).intersects(body) for body in bodies for zone in result.protected_zones):
+                    continue
+                ranked.append((left, round(abs(edge - now), 4), round(max(spans), 4), -edge if reflect else edge, candidate))
+            if ranked:
+                left, *_, chosen = min(ranked, key=lambda row: row[:4])
+                move = {"axis": name[0].upper(), "from_m": now, "to_m": getattr(chosen, name)[index],
+                        "columns_off_wall": [missed, left]}
+                result = replace(chosen, axis_moves=(*result.axis_moves, move))
+    return result
 
 
 def opening_clearance_grid_candidates(
@@ -452,11 +524,17 @@ def build_framing_grid(
 
     result = FramingGrid(x_axes, y_axes, room_polys, floor_unions, protected_zones, stair_polys, stair_polys_by_floor)
     result = _recover_offset_storey_grid(result, framing_policy)
+    before = result
+    result = _keep_supports_on_walls(
+        result, walls, architecture_geometry.get("openings") or [], framing_policy, reflect=reflect)
     coordinated = architecture_geometry.get("opening_framing_coordination")
     if coordinated is not None:
-        if coordinated.get("base_x_axes_m") != x_axes or coordinated.get("base_y_axes_m") != y_axes:
+        # A plan saved before the wall rule keeps the grid that its openings were placed for.
+        saved = (coordinated.get("base_x_axes_m"), coordinated.get("base_y_axes_m"))
+        known = [grid for grid, axes in ((result, (result.x_axes, result.y_axes)), (before, (x_axes, y_axes))) if axes == saved]
+        if not known:
             raise ValueError("NEEDS_ENGINEER_RECONFIRMATION: opening coordination grid base changed")
-        for candidate in opening_clearance_grid_candidates(result, rooms, framing_policy):
+        for candidate in opening_clearance_grid_candidates(known[0], rooms, framing_policy):
             if (candidate.x_axes == coordinated.get("x_axes_m")
                     and candidate.y_axes == coordinated.get("y_axes_m")):
                 return candidate
@@ -1309,6 +1387,7 @@ def build_multi_storey_framing_and_load_path(
         "rule": FRAMING_V2_RULE,
         "x_axes_m": x_axes,
         "y_axes_m": y_axes,
+        **({"axis_moves": list(grid.axis_moves)} if grid.axis_moves else {}),
         "grids": grids,
         "columns": columns,
         "beams": all_beams,
