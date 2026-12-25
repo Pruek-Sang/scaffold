@@ -86,6 +86,8 @@ def test_an_open_symbol_is_named_by_its_own_label():
     kind = "MAIN BREAKER 50 A (TYPE NEEDS ENGINEER INPUT)"
     assert inherited_gaps(diagram(kind), diagram(kind)) == [f"{kind} (E-SLD)"]
     assert inherited_gaps(diagram("MAIN BREAKER 63 A (TYPE NEEDS ENGINEER INPUT)"), diagram(kind)) == []
+    assert inherited_gaps(diagram(r"MAIN BREAKER\P(TYPE)"), diagram(r"MAIN BREAKER\P(TYPE)")) == [
+        "MAIN BREAKER (TYPE) (E-SLD)"]
     # A symbol without a label of its own does not say what is missing.
     assert inherited_gaps(diagram(kind, owner="METER"), diagram(kind, owner="METER")) == []
 

@@ -114,7 +114,8 @@ def inherited_gaps(package: bytes, source: bytes) -> list[str]:
     now, before = missing_source_data(package), missing_source_data(source)
     if not now or before is None or any(words - before.get(sheet, set()) for sheet, words in now.items()):
         return []
-    return [f"{word} ({', '.join(sorted(sheet for sheet, words in now.items() if word in words))})"
+    # The drawing breaks lines with \\P. A person reads this list on the web.
+    return [f"{word.replace(chr(92) + 'P', ' ')} ({', '.join(sorted(s for s, words in now.items() if word in words))})"
             for word in sorted(set().union(*now.values()))]
 
 
