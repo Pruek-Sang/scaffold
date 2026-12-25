@@ -19,7 +19,7 @@ from typing import Any
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from fastapi.responses import JSONResponse
-from sqlalchemy import select
+from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import load_only
 
@@ -126,10 +126,14 @@ async def list_layout_drafts(
     db: AsyncSession = Depends(get_db),
 ) -> list[LayoutDraftRead]:
     """List the newest swapped layouts that are not the active design, so each can be opened by its run."""
+    # A draft whose server stopped is held once its promotion is read. Say so here without a write.
+    stopped = LayoutDraft.status.in_(("calculating", "checking")) & (LayoutDraft.lease_expires_at <= func.now())
     rows = await db.execute(
         select(
             LayoutDraft.spec_id, ProjectSpec.version, LayoutDraft.source_spec_id, LayoutDraft.design_run_id,
-            DesignRun.status.label("run_status"), LayoutDraft.status, LayoutDraft.gate_status,
+            DesignRun.status.label("run_status"),
+            case((stopped, "held"), else_=LayoutDraft.status).label("status"),
+            case((stopped, "GATE_FAILED"), else_=LayoutDraft.gate_status).label("gate_status"),
             LayoutDraft.created_at,
         )
         .join(ProjectSpec, ProjectSpec.id == LayoutDraft.spec_id)
