@@ -409,6 +409,20 @@ def build_assumptions_and_gaps_pdf(
                 draw_line(f"{item['status']} · {item['name'].replace('_', ' ')} = {item['value']:g} {item['unit']} · "
                           f"{item['source']}")
             draw_line("ยังเหลือ · " + row["remaining"])
+    products = review.get("products") if isinstance(review, Mapping) else None
+    if products:
+        y -= 5
+        draw_line("สินค้าอ้างอิงสำหรับแบบร่าง ยังไม่ใช่สินค้าที่เลือก และไม่ปิดรายการข้างต้น", bold=True, size=11)
+        for row in products:
+            draw_line(f"{row['name']} · {row['code']}", bold=True)
+            for model in row["models"]:
+                length = f" ยาว {model['length_m']:g} ม." if "length_m" in model else ""
+                draw_line(f"รหัส {model['sku']}{length} · {model['price_thb']:,.2f} บาทต่อ{model['unit']} "
+                          f"เฉพาะวัสดุ · {model['price_source']} · อ่านเมื่อ {model['checked']}")
+            for line in row["installation"]:
+                draw_line(line)
+            draw_line("ที่มา · " + row["guide"])
+            draw_line("ยังเหลือ · " + row["remaining"])
 
     # Keep the exact, searchable evidence required by the existing CAD truth gate.
     canvas.showPage()
