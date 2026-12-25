@@ -100,6 +100,7 @@ if (input && output) {
         if (path.endsWith("/scene.json") || path.endsWith("/canvas-data"))
           return route.abort();
         if (path.endsWith("/layout-promotion")) return send(promotion ?? null);
+        if (path.endsWith("/layout-drafts")) return send([]);
         return send({ items: [], total: 0, limit: 20, offset: 0 });
       });
       const shots: Record<string, string> = {};

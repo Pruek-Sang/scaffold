@@ -76,6 +76,14 @@ async def test_layout_poll_keeps_all_gate_fields_without_geometry() -> None:
     assert "bim.layout_drafts.project_id =" in _sql(db, 0)
 
 
+async def test_draft_list_never_reads_geometry_or_promoted_rows() -> None:
+    db = SimpleNamespace(execute=AsyncMock(return_value=[]))
+    assert await specs.list_layout_drafts(SimpleNamespace(id=uuid4()), db) == []
+    sql = _sql(db, 0)
+    assert "geometry" not in sql and "bim.layout_drafts.gates" not in sql
+    assert "bim.layout_drafts.project_id =" in sql and "bim.layout_drafts.status !=" in sql
+
+
 async def test_project_total_is_one_aggregate_with_the_same_visibility_and_filter() -> None:
     db = _session(17, [])
     result = await projects.list_projects(

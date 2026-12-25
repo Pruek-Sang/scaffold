@@ -217,13 +217,14 @@ async def export_batch_status(
 )
 async def download_project_package(
     audience: str,
+    run_id: uuid.UUID | None = None,
     project: Project = Depends(require_project_access(AccessPolicy.READ)),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ) -> Response:
     role_names = await _get_user_role_names(db, current_user)
     try:
-        package = await build_project_package(db, project.id, audience, role_names)
+        package = await build_project_package(db, project.id, audience, role_names, run_id)
     except PackageBundleError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.to_detail()) from exc
 

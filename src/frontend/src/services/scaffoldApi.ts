@@ -285,6 +285,7 @@ export class ApiError extends Error {
     status: number,
     code: string | null = null,
     readonly lockReason?: string,
+    readonly retryAfterSeconds?: number,
   ) {
     super(message);
     this.name = "ApiError";
@@ -678,6 +679,28 @@ export interface LayoutCommitResponse {
   run_status: string;
   run_error?: unknown;
   promotion: LayoutPromotion;
+}
+
+/** A swapped layout that is not the active design. */
+export interface LayoutDraftSummary {
+  spec_id: string;
+  version: number;
+  source_spec_id: string;
+  design_run_id: string | null;
+  run_status: string | null;
+  status: "calculating" | "checking" | "held" | "superseded";
+  gate_status: LayoutPromotion["gate_status"];
+  created_at: string;
+}
+
+export async function fetchLayoutDrafts(
+  projectId: string,
+  signal?: AbortSignal,
+): Promise<LayoutDraftSummary[]> {
+  return apiRequest<LayoutDraftSummary[]>(
+    `/projects/${projectId}/specs/layout-drafts`,
+    { signal },
+  );
 }
 
 export async function fetchLayoutPromotion(
@@ -1140,11 +1163,11 @@ export async function downloadProjectPackage(
   audience: PackageAudience,
   runId: string,
 ): Promise<Blob> {
-  return apiBlobRequest(`/projects/${projectId}/packages/${audience}.zip`, {
-    projectId,
-    audience,
-    runId,
-  });
+  // Name the open run. Without it the server sends the active design instead.
+  return apiBlobRequest(
+    `/projects/${projectId}/packages/${audience}.zip?run_id=${encodeURIComponent(runId)}`,
+    { projectId, audience, runId },
+  );
 }
 
 export async function downloadLapin3dPackage(
@@ -1394,6 +1417,12 @@ export function packageDownloadError(error: unknown): string {
           return "รอบนี้ใช้ค่าร่าง จึงออกชุดผู้รับเหมาไม่ได้แม้ลงนามครบแล้ว กรุณาใช้ข้อมูลที่ยืนยันแล้วคำนวณรอบใหม่ในโครงการเดิม แล้วให้วิศวกรตรวจและลงนามครบทุกสาขา";
         }
         return "ยังดาวน์โหลดชุดผู้รับเหมาไม่ได้ กรุณาตรวจผลและเอกสารรอบล่าสุดให้ครบ แล้วให้วิศวกรลงนามครบทุกสาขา";
+      case "draft_not_promoted":
+        return "รุ่นนี้ยังเป็นผังร่าง จึงดาวน์โหลดได้เฉพาะแบบตัวอย่าง (ZIP) ชุดอื่นต้องเปิดจากแบบหลัก";
+      case "run_not_found":
+        return "ไม่พบรุ่นแบบนี้ในโครงการ กรุณาเปิดเอกสารจากโครงการอีกครั้ง";
+      case "run_not_completed":
+        return "รุ่นแบบนี้ยังคำนวณไม่เสร็จ จึงยังไม่มีชุดเอกสาร";
       case "preview_empty":
         return "ยังไม่มีไฟล์ตัวอย่าง กด Generate all หรือสร้างแปลน PDF ก่อน แล้วดาวน์โหลดได้ทันทีเมื่อมีไฟล์พร้อม";
       case "package_incomplete":
@@ -1566,6 +1595,8 @@ function parseContentDispositionFilename(value: string | null): string | null {
 }
 
 async function toApiError(response: Response): Promise<ApiError> {
+  const seconds = Number(response.headers.get("Retry-After"));
+  const retryAfter = seconds > 0 ? seconds : undefined;
   try {
     const payload = (await response.json()) as {
       detail?:
@@ -1579,10 +1610,17 @@ async function toApiError(response: Response): Promise<ApiError> {
         response.status,
         payload.detail.code ?? null,
         payload.detail.lock_reason,
+        retryAfter,
       );
     }
     if (typeof payload.detail === "string") {
-      return new ApiError(payload.detail, response.status);
+      return new ApiError(
+        payload.detail,
+        response.status,
+        null,
+        undefined,
+        retryAfter,
+      );
     }
   } catch {
     return new ApiError(
