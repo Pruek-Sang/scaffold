@@ -484,13 +484,20 @@ export default function CanvasViewport({
       return;
     }
     const frame = window.requestAnimationFrame(() => {
-      // Clear the provisional 800 × 600 frame after the initial fit and resize.
+      // Clear the provisional 800 × 600 frame after the initial fit and resize,
+      // and again after a layer change, which can show that frame once more.
       stage.batchDraw();
       setRenderedPlanDetailCount(stage.find(".room-plan-detail").length);
       setRenderedFixtureCount(stage.find(".run-fixture").length);
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [expectedPlanDetailCount, fixtureCount, floor?.floor_id, size]);
+  }, [
+    expectedPlanDetailCount,
+    fixtureCount,
+    floor?.floor_id,
+    size,
+    disciplineFilter,
+  ]);
 
   const fitRatio = floorBounds
     ? Math.max(
@@ -815,7 +822,7 @@ export default function CanvasViewport({
               align="right"
               text={
                 floor.fixtures
-                  ? "PRELIMINARY · RUN FIXTURES · SCHEMATIC FURNITURE"
+                  ? "PRELIMINARY · SCHEMATIC FURNITURE"
                   : "PRELIMINARY SCHEMATIC ROOM-USE SYMBOLS"
               }
               fontSize={14}
