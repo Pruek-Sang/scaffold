@@ -12,8 +12,7 @@ const GATE_NAMES: Record<string, string> = {
   DRAWINGS: "แบบและโมเดลอาคาร",
   VIEWER: "ภาพ 3 มิติ",
   PROMOTION: "การเปลี่ยนแบบหลัก",
-  INTERRUPTED:
-    "การทำเอกสาร เพราะเซิร์ฟเวอร์หยุดกลางทาง กรุณากดคำนวณอีกครั้ง",
+  INTERRUPTED: "การทำเอกสาร เพราะเซิร์ฟเวอร์หยุดกลางทาง กรุณากดคำนวณอีกครั้ง",
 };
 
 /** Name the gates of one status in Thai. An unknown code stays visible. */
