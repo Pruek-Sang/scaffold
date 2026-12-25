@@ -159,7 +159,7 @@ def test_the_same_marks_are_on_the_plan_in_the_table_and_in_the_book(house, monk
 
 
 def test_p02_distinguishes_soil_from_the_part_under_the_drive_and_keeps_missing_dimensions_unknown():
-    from app.services.pipe_coordination import leg_levels, pipe_profile
+    from app.services.pipe_coordination import leg_levels, pipe_profile, pipe_rows
 
     site = {"ground_level_mm": 0, "drives": [{"x_mm": [1000, 3000], "y_mm": [0, 4000], "rise_mm": 200}]}
     p = pipe_profile("PVC", 100, {"wall_mm": 5.2, "dn_mm": 100, "material": "PVC 8.5"})
@@ -176,8 +176,73 @@ def test_p02_distinguishes_soil_from_the_part_under_the_drive_and_keeps_missing_
     assert pipe_profile("PVC", 100, {"dn_mm": 50, "wall_mm": 2})["wall"] is None
     assert pipe_profile("PVC", 100, {"material": "PPR", "wall_mm": 2})["wall"] is None
     assert pipe_profile(None, 25, {})["od"] is None
+    assert pipe_profile("PVC", 25, {"wall_mm": 2.})["od"] is None
+    assert pipe_profile("PVC", 25, {"wall_mm": 2.})["wall"] is None
     site["drives"][0]["y_mm"] = [0, 0]
     assert leg_levels((0., 0., -.1), (2., 0., -.2), p, 0., site)["cover"] is None
+
+    # Zero soil/drive cover is preserved as 0.0 and warned (never a silent pass).
+    flat = {"ground_level_mm": 0, "drives": [{"x_mm": [1000, 3000], "y_mm": [0, 4000], "rise_mm": 0}]}
+    zero = leg_levels((0., 2., -.057), (4., 2., -.057), p, 0., flat)
+    assert zero["soil"] == 0. and zero["cover"] == 0.
+    assert leg_levels((0., 2., .043), (4., 2., .043), p, .1,
+                      {"ground_level_mm": 100, "drives": flat["drives"]})["soil"] == 0.
+    reg = {"site_works": {"assumptions": {"ground_datum_m": 0.}}}
+    drain_zero = {"id": "SD-01", "mark": "SD-01", "site": True, "system": "drain", "material": "PVC",
+                  "diameter_mm": 100, "slope": "1:100", "points": [(1., 2., -.057), (3., 2., -.077)]}
+    zrow, = pipe_rows([drain_zero], {}, reg, flat)
+    assert zrow["soil"] == 0. and zrow["cover"] == 0. and "ไม่มีดินคลุม" in zrow["note"]
+
+    # Incoming SW-01/SW-02 buried legs stay distinct from SW-02 riser/tank stub and exposed SW-03/SW-04.
+    site_pipes = [
+        {"id": "SW-01", "mark": "SW-01", "site": True, "system": "supply", "from": "CW-01", "to": "WM-01",
+         "material": None, "diameter_mm": 25, "points": [(0., 0., -.35), (0., .5, -.35)]},
+        {"id": "SW-02", "mark": "SW-02", "site": True, "system": "supply", "from": "WM-01", "to": "WT-01",
+         "material": None, "diameter_mm": 25,
+         "points": [(0., .5, -.35), (2., .5, -.35), (2., .5, 1.45), (2.2, .5, 1.45)]},
+        {"id": "SW-03", "mark": "SW-03", "site": True, "system": "supply", "from": "WT-01", "to": "PU-01",
+         "material": "PPR", "diameter_mm": 32, "points": [(2., 2., .15), (3., 2., .15)]},
+        {"id": "SW-04", "mark": "SW-04", "site": True, "system": "supply", "from": "PU-01", "to": "IN-01",
+         "material": "PPR", "diameter_mm": 32, "points": [(3., 2., .5), (3., 2., 2.4), (3., 4., 2.4)]},
+    ]
+    by_leg = {(r["id"], r["leg"]): r for r in pipe_rows(site_pipes, {}, reg, flat)}
+    assert by_leg["SW-01", 1]["od"] is None and by_leg["SW-01", 1]["soil"] is None
+    assert by_leg["SW-01", 1]["road"] == "แกนนอก X3 · รอ OD ตรวจขอบ"
+    assert "หลังท่อสูงกว่าผิวร่าง" not in by_leg["SW-01", 1]["note"]
+    assert by_leg["SW-02", 1]["road"] == "ตัดทางรถ · รอแบบป้องกัน · รอ OD"
+    assert by_leg["SW-02", 1]["cover"] is None and "หลังท่อสูงกว่าผิวร่าง" not in by_leg["SW-02", 1]["note"]
+    assert by_leg["SW-02", 2]["slope"] is None and by_leg["SW-02", 2]["road"] == "–"
+    assert by_leg["SW-02", 3]["road"] == "–" and by_leg["SW-02", 3]["soil"] is None
+    assert "หลังท่อสูงกว่าผิวร่าง" not in by_leg["SW-02", 3]["note"]
+    for key in (("SW-03", 1), ("SW-04", 1), ("SW-04", 2)):
+        assert by_leg[key]["road"] == "–" and by_leg[key]["soil"] is None
+        assert "หลังท่อสูงกว่าผิวร่าง" not in by_leg[key]["note"]
+
+    # Centerline at grade and surface crossing warn even with unknown OD, without marking exposed SW-03 buried.
+    edge_pipes = [
+        {**site_pipes[0], "points": [(0., 2., 0.), (4., 2., 0.)]},
+        {**site_pipes[1], "points": [(0., 1., -.6), (0., 5., .15)]},
+        {**site_pipes[2], "points": [(2., 2., 0.), (3., 2., 0.)]},
+    ]
+    edge = {r["id"]: r for r in pipe_rows(edge_pipes, {}, reg, flat)}
+    for key in ("SW-01", "SW-02"):
+        assert edge[key]["od"] is None and edge[key]["soil"] is None and edge[key]["cover"] is None
+        assert "หลังท่อสูงกว่าผิวร่าง" in edge[key]["note"]
+    assert edge["SW-03"]["road"] == "–" and "หลังท่อสูงกว่าผิวร่าง" not in edge["SW-03"]["note"]
+
+    # Missing or inconsistent grade never passes silently and never trusts a mismatched X3 cover.
+    missing = {(r["id"], r["leg"]): r for r in pipe_rows([drain_zero, *site_pipes], {}, {}, flat)}
+    for key in (("SD-01", 1), ("SW-01", 1), ("SW-02", 1)):
+        assert missing[key]["soil"] is None and missing[key]["cover"] is None
+        assert "รอระดับดินร่าง" in missing[key]["road"] and "รอระดับดินร่าง" in missing[key]["note"]
+    for key in (("SW-02", 2), ("SW-02", 3), ("SW-03", 1), ("SW-04", 1), ("SW-04", 2)):
+        assert missing[key]["road"] == "–" and "รอระดับดินร่าง" not in missing[key]["note"]
+    deep_drain = {**drain_zero, "points": [(0., 2., -.35), (4., 2., -.39)]}
+    mismatch, = pipe_rows([deep_drain], {}, reg, {"ground_level_mm": 200, "drives": flat["drives"]})
+    assert mismatch["soil"] == pytest.approx(.293) and mismatch["cover"] is None
+    assert "ตรวจระดับดินต่างจาก X3" in mismatch["road"] and "ตรวจระดับดินต่างจาก X3" in mismatch["note"]
+    no_x3_grade, = pipe_rows([deep_drain], {}, reg, {"ground_level_mm": None, "drives": flat["drives"]})
+    assert no_x3_grade["cover"] is None and "รอขอบเขตและระดับทางรถ" in no_x3_grade["note"]
 
 
 def test_s09_respects_slab_voids_distinguishes_er1_and_never_authorizes_holes():

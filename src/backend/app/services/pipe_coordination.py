@@ -74,6 +74,13 @@ def pipe_profile(material: str | None, dn: int, given: Row) -> Row:
             "note": " / ".join(notes), "requested": given}
 
 
+_EPS = 1e-9
+
+
+def _zero(value: float) -> float:
+    return 0.0 if abs(value) <= _EPS else value
+
+
 def _drive_cover(a: XYZ, b: XYZ, radius: float, site: Row | None) -> tuple[str, float | None]:
     """Clip the axis to each X3 lane. Surface and axis are linear within the clipped leg."""
     if not site or not site.get("drives"):
@@ -82,9 +89,14 @@ def _drive_cover(a: XYZ, b: XYZ, radius: float, site: Row | None) -> tuple[str, 
     covers: list[float] = []
     edge = False
     for lane in site["drives"]:
-        x0, x1 = (x / 1000 for x in lane["x_mm"])
-        y0, y1 = (y / 1000 for y in lane["y_mm"])
-        if y1 <= y0 or x1 <= x0 or site.get("ground_level_mm") is None or lane.get("rise_mm") is None:
+        xs, ys = lane.get("x_mm"), lane.get("y_mm")
+        if (not xs or not ys or len(xs) != 2 or len(ys) != 2
+                or any(v is None for v in (*xs, *ys))
+                or site.get("ground_level_mm") is None or lane.get("rise_mm") is None):
+            return "รอขอบเขตและระดับทางรถ", None
+        x0, x1 = (x / 1000 for x in xs)
+        y0, y1 = (y / 1000 for y in ys)
+        if y1 <= y0 or x1 <= x0:
             return "รอขอบเขตและระดับทางรถ", None
         area = box(x0, y0, x1, y1)
         clipped = line.intersection(area)
@@ -96,16 +108,52 @@ def _drive_cover(a: XYZ, b: XYZ, radius: float, site: Row | None) -> tuple[str, 
             surface = (site["ground_level_mm"] + lane["rise_mm"] * (xy[1] - y0) / (y1 - y0)) / 1000
             covers.append(surface - (a[2] + t * (b[2] - a[2])) - radius)
     if covers:
-        return "ตัดทางรถ · รอแบบป้องกัน", min(covers)
+        return "ตัดทางรถ · รอแบบป้องกัน", _zero(min(covers))
     return ("ชิดขอบทางรถ" if edge else "นอกแนว X3"), None
 
 
-def leg_levels(a: XYZ, b: XYZ, profile: Row, ground: float | None, site: Row | None) -> Row:
+def _buried_legs(pipe: Row, ground: float | None) -> list[bool]:
+    """Keep buried drains and incoming SW-01/SW-02 legs distinct from risers and exposed runs."""
+    legs = list(pairwise(pipe["points"]))
+    if not pipe.get("site"):
+        return [False] * len(legs)
+    system, key = pipe.get("system"), pipe.get("id")
+    start_node, end_node = pipe.get("from"), pipe.get("to")
+    is_drain = system == "drain"
+    is_sw01 = system == "supply" and (key == "SW-01" or (start_node == "CW-01" and end_node == "WM-01"))
+    is_sw02 = system == "supply" and (key == "SW-02" or (start_node == "WM-01" and end_node == "WT-01"))
+    riser_idx: int | None = None
+    if is_sw02:
+        for i, (a, b) in enumerate(legs):
+            if math.dist(a[:2], b[:2]) == 0 and b[2] > a[2] + _EPS and (ground is None or b[2] > ground + _EPS):
+                riser_idx = i
+                break
+    buried: list[bool] = []
+    for i, (a, b) in enumerate(legs):
+        if math.dist(a[:2], b[:2]) == 0:
+            buried.append(False)
+            continue
+        low = min(a[2], b[2])
+        if is_drain or is_sw01:
+            buried.append(True)
+        elif is_sw02:
+            if riser_idx is not None:
+                buried.append(i < riser_idx or (ground is not None and low <= ground + _EPS))
+            else:
+                buried.append(ground is None or low <= ground + _EPS)
+        else:
+            buried.append(ground is not None and low < ground - _EPS)
+    return buried
+
+
+def _leg_levels(a: XYZ, b: XYZ, profile: Row, ground: float | None, site: Row | None,
+                buried: bool) -> tuple[Row, float | None]:
     run = math.dist(a[:2], b[:2])
     slope = 100 * (a[2] - b[2]) / run if run else None
     od, wall = profile["od"], profile["wall"]
     road = "–"
     cover: float | None = None
+    raw_cover: float | None = None
     under: tuple[float | None, float | None] = (None, None)
     invert: tuple[float | None, float | None] = (None, None)
     soil: float | None = None
@@ -115,14 +163,26 @@ def leg_levels(a: XYZ, b: XYZ, profile: Row, ground: float | None, site: Row | N
             under = (a[2] - radius, b[2] - radius)
             if wall is not None:
                 invert = (a[2] - radius + wall / 1000, b[2] - radius + wall / 1000)
-            if ground is not None:
-                soil = ground - max(a[2], b[2]) - radius
-        if ground is not None:
-            road, cover = _drive_cover(a, b, (od or 0) / 2000, site)
+            if buried and ground is not None:
+                soil = _zero(ground - max(a[2], b[2]) - radius)
+        if buried:
+            road, raw_cover = _drive_cover(a, b, (od or 0) / 2000, site)
+            cover = raw_cover
             if not od:
                 cover = None
                 road = ("แกนนอก X3 · รอ OD ตรวจขอบ" if road == "นอกแนว X3" else road + " · รอ OD")
-    return {"slope": slope, "under": under, "invert": invert, "soil": soil, "road": road, "cover": cover}
+            if ground is None:
+                cover = None
+                road += " · รอระดับดินร่าง"
+            elif (site and site.get("ground_level_mm") is not None
+                  and abs(ground * 1000 - site["ground_level_mm"]) > 1):
+                cover = None
+                road += " · ตรวจระดับดินต่างจาก X3"
+    return {"slope": slope, "under": under, "invert": invert, "soil": soil, "road": road, "cover": cover}, raw_cover
+
+
+def leg_levels(a: XYZ, b: XYZ, profile: Row, ground: float | None, site: Row | None) -> Row:
+    return _leg_levels(a, b, profile, ground, site, ground is not None)[0]
 
 
 def pipe_rows(pipes: list[Row], spec: Row, register: Row, site: Row | None) -> list[Row]:
@@ -140,16 +200,40 @@ def pipe_rows(pipes: list[Row], spec: Row, register: Row, site: Row | None) -> l
         given = requested.get(key, requested.get(mark, {}))
         profile = pipe_profile(pipe["material"], pipe["diameter_mm"], given)
         target = _slope_percent(pipe.get("slope"))
-        for leg, (a, b) in enumerate(pairwise(pipe["points"])):
-            buried = pipe["site"] and (pipe["system"] == "drain" or (ground is not None and min(a[2], b[2]) < ground))
-            values = leg_levels(a, b, profile, ground if buried else None, site)
+        for leg, ((a, b), buried) in enumerate(zip(pairwise(pipe["points"]), _buried_legs(pipe, ground), strict=True)):
+            values, raw_cover = _leg_levels(a, b, profile, ground, site, buried)
             notes = [profile["note"]]
             if buried and values["slope"] is not None:
-                if any(v is not None and v < 0 for v in (values["soil"], values["cover"])):
+                grade_mismatch = (site is not None and site.get("ground_level_mm") is not None
+                                  and ground is not None and abs(ground * 1000 - site["ground_level_mm"]) > 1)
+                known_covers = [v for v in (values["soil"], values["cover"]) if v is not None]
+                if any(v < -_EPS for v in known_covers):
                     notes.append("หลังท่อสูงกว่าผิวร่าง")
-                if (site and site.get("ground_level_mm") is not None and ground is not None
-                        and abs(ground * 1000 - site["ground_level_mm"]) > 1):
+                elif profile["od"] is None and (
+                    (ground is not None and max(a[2], b[2]) >= ground - _EPS)
+                    or (raw_cover is not None and raw_cover <= _EPS)
+                ):
+                    notes.append("หลังท่อสูงกว่าผิวร่าง")
+                elif raw_cover is not None and raw_cover < -_EPS:
+                    notes.append("หลังท่อสูงกว่าผิวร่าง")
+                elif any(v <= _EPS for v in known_covers) or (raw_cover is not None and raw_cover <= _EPS):
+                    notes.append("ไม่มีดินคลุม")
+                if ground is None:
+                    notes.append("รอระดับดินร่าง")
+                elif grade_mismatch:
                     notes.append("ตรวจระดับดินต่างจาก X3")
+                if values["road"].startswith("รอขอบเขตและระดับทางรถ"):
+                    notes.append("รอขอบเขตและระดับทางรถ")
+                req_cover = given.get("cover_mm")
+                if req_cover is not None:
+                    if any(v is not None and v * 1000 < req_cover - 1e-6 for v in (values["soil"], values["cover"])):
+                        notes.append("คลุมน้อยกว่าค่าระบุ")
+                    elif profile["od"] is None and (
+                        (ground is not None and (ground - max(a[2], b[2])) * 1000 <= req_cover + 1e-6)
+                        or (raw_cover is not None and ground is not None and not grade_mismatch
+                            and raw_cover * 1000 <= req_cover + 1e-6)
+                    ):
+                        notes.append("คลุมน้อยกว่าค่าระบุ")
             actual = values["slope"]
             if actual is not None and pipe["system"] in ("soil", "waste", "drain"):
                 if actual <= 0:
@@ -159,8 +243,6 @@ def pipe_rows(pipes: list[Row], spec: Row, register: Row, site: Row | None) -> l
                     if required is not None and abs(actual - required) * math.dist(a[:2], b[:2]) > 0.100001:
                         notes.append("ลาดต่างจากค่าระบุ")
                         break
-            if values["soil"] is not None and "cover_mm" in given and values["soil"] * 1000 < given["cover_mm"]:
-                notes.append("คลุมน้อยกว่าค่าระบุ")
             parts = support[key, leg]
             rows.append({**values, **profile, "id": key, "mark": mark, "system": pipe["system"],
                          "material": pipe["material"], "dn": pipe["diameter_mm"], "leg": leg + 1,
