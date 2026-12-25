@@ -68,6 +68,10 @@ class SourceGapReview:
     # The code stays open with a sentence that no longer repeats an answered part.
     narrowed: Mapping[str, str] = field(default_factory=dict)
     withheld: Mapping[str, str] = field(default_factory=dict)
+    # Market products for boards that are still open. They answer nothing by themselves.
+    products: tuple[Mapping[str, Any], ...] = ()
+    # Published rain at the region of this Run against each drafted route.
+    rain: tuple[Mapping[str, Any], ...] = ()
 
     @property
     def codes(self) -> frozenset[str]:
@@ -80,6 +84,8 @@ class SourceGapReview:
         return {
             "run_id": self.run_id, "resolved": [row.to_payload() for row in self.resolved],
             "narrowed": dict(sorted(self.narrowed.items())), "withheld": dict(sorted(self.withheld.items())),
+            **({"products": [dict(row) for row in self.products]} if self.products else {}),
+            **({"rain": [dict(row) for row in self.rain]} if self.rain else {}),
         }
 
 
@@ -372,6 +378,52 @@ def _drafted_roof(composition: Mapping[str, Any]) -> dict[str, str]:
     return narrowed
 
 
+def eave_products(data: Any, composition: Mapping[str, Any]) -> tuple[Mapping[str, Any], ...]:
+    """List one market product for each eave board that this Run draws and prices."""
+    from app.services.calculators.eave_product_reference import eave_product
+
+    budget = _budget(data)
+    trims = [_map(_map(p.get("properties")).get("edge_trim"))
+             for p in _rows(_map(composition.get("roof")).get("planes"))]
+    if budget is None or not trims or not all(trims):
+        return ()
+    codes = {part: {str(row.get("code")) for row in _rows(budget.get("items"))
+                    if str(row.get("ref")).startswith(part + ".") and row.get("status") == "PROVISIONAL"}
+             for part in ("fascia", "soffit")}
+    heights = {_finite(trim.get("fascia_drop_mm")) for trim in trims}
+    found = []
+    for part, rows in codes.items():
+        if len(rows) != 1 or part == "fascia" and len(heights) != 1:
+            continue
+        height = next(iter(heights))
+        size = {"height": height} if part == "fascia" and height is not None else {}
+        product = eave_product(next(iter(rows)), size)
+        if product and product["part"] == part:
+            found.append(product)
+    return tuple(found)
+
+
+def roof_rain(data: Any, composition: Mapping[str, Any]) -> tuple[Mapping[str, Any], ...]:
+    """Test the drafted gutters and pipes with published rain when the Run names a region that has it."""
+    from app.services.calculators.rainfall_reference import rain_check
+    from app.services.generators.roof_drainage_model import (
+        validate_roof_drainage_hydraulics, validate_roof_drainage_layout,
+    )
+
+    basis = _map(_map(getattr(data, "spec_json", None)).get("preliminary_basis"))
+    region = str(_map(basis.get("region")).get("region_code") or "")
+    found = []
+    for plane in _rows(_map(composition.get("roof")).get("planes")):
+        if "drainage_hydraulics" not in _map(plane.get("properties")):
+            continue
+        source = dict(plane)
+        report = validate_roof_drainage_hydraulics(source, validate_roof_drainage_layout(source))
+        check = rain_check(report, region) if report is not None else None
+        if check is not None:
+            found.append({**check, "roof": str(plane.get("label") or "")})
+    return tuple(found)
+
+
 def _stair_headroom(data: Any, composition: Mapping[str, Any]) -> dict[str, str]:
     from app.services.hip_preliminary import read_stair_clearance
 
@@ -422,4 +474,9 @@ def review_source_gaps(data: Any, drawing_set_payload: Mapping[str, Any]) -> Sou
         narrowed.update(_stair_headroom(data, composition))
     except (KeyError, TypeError, ValueError) as exc:
         withheld[STAIR_DETAIL] = f"stair clearance was not reproduced: {type(exc).__name__}"
-    return SourceGapReview(run, tuple(sorted(resolved, key=lambda r: r.code)), narrowed, withheld)
+    try:
+        products = eave_products(data, composition)
+    except EvidenceMismatch:
+        products = ()  # The price check above already reports a budget of another Run.
+    return SourceGapReview(run, tuple(sorted(resolved, key=lambda r: r.code)), narrowed, withheld, products,
+                           roof_rain(data, composition))

@@ -13,7 +13,7 @@ from shapely.geometry import Polygon, box
 from app.services.calculators.site_setting_out import site_setting_out
 from app.services.generators.arch_furniture_layout import CAR_SIZE_M
 from app.services.generators.base import DXFSiteBoundaryInput, GeneratorInput
-from app.services.generators.drawing_conventions import paper_size_pt
+from app.services.generators.drawing_conventions import normalize_orientation, orientation_source, paper_size_pt
 from app.services.generators.elevation_material_sheets import ground_level
 from app.services.generators.floor_plan_setting_out import entry_outlines
 from app.services.generators.pdf_design_system import (
@@ -96,9 +96,12 @@ def site_source_rows(spec: Mapping[str, Any], site: DXFSiteBoundaryInput, lot: S
     size = f"{_metres(lot[2] - lot[0])} × {_metres(lot[3] - lot[1])} ม."
     rows.append(["แนวเขต", size, " / ".join(sorted(origins)) or "ค่าร่าง"])
     facing, origin = _leaf(section, "front_orientation")
-    if facing is None and isinstance(spec.get("orientation"), str) and spec["orientation"]:
-        # The Brief names no side, so the Run drew the house with its default one.
-        facing, origin = spec["orientation"], "ค่าสมมติ"
+    if facing is None and (stored := orientation_source(spec)):
+        # The Brief names no side, so show the side that every other sheet of the Run was drawn with.
+        given = isinstance(stored, Mapping) and stored.get("source") in ("user", "card", "engineer")
+        if not isinstance(stored, Mapping) or stored.get("value") or stored.get("label"):
+            facing = normalize_orientation(stored)
+            origin = _leaf({"side": stored}, "side")[1] if given else "ค่าสมมติ"
     rows.append(["ทิศหน้าบ้าน", COMPASS_NAMES.get(str(facing).lower(), str(facing)), origin] if facing is not None
                 else ["ทิศหน้าบ้าน", "–", "ยังไม่มีข้อมูล"])
     north, _origin = _leaf(section, "north_direction")
