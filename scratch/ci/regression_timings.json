@@ -841,6 +841,8 @@
         "tests/unit/test_stair_details.py::test_sheet_prints_all_levels_and_the_missing_guards",
         "tests/unit/test_stair_details.py::test_single_storey_house_has_no_stair_sheet",
         "tests/unit/test_structural_basis_register.py::test_a_standard_without_site_data_is_not_reported_as_used",
+        "tests/unit/test_structural_basis_register.py::test_a_table_column_keeps_its_longest_word_whole",
+        "tests/unit/test_structural_basis_register.py::test_bar_lengths_are_open_only_while_the_takeoff_leaves_them_out",
         "tests/unit/test_structural_basis_register.py::test_each_roof_plane_shows_the_loads_it_was_checked_with",
         "tests/unit/test_structural_basis_register.py::test_materials_come_from_the_design_profile",
         "tests/unit/test_structural_basis_register.py::test_open_items_follow_the_result",
