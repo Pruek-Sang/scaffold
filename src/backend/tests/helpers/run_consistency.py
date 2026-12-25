@@ -2039,6 +2039,9 @@ async def check_run_outputs(client, headers, config, session, project, run, case
 
             bodies = electrical["branch_obstacles"]
             assert {r["kind"] for r in bodies["rows"]} >= {"beam", "column", "pipe"}, case
+            from app.services.electrical_clearance_review import conduits_in_open_air
+
+            assert conduits_in_open_air(electrical, geometry) == [], case
             west, south, east, north = (v / 10000 for v in bodies["area"])
             detoured = 0
 

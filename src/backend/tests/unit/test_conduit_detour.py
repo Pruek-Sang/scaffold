@@ -17,14 +17,23 @@ from app.services.calculators.conduit_detour import (
     GAP_MM,
     KEEP_OFF,
     RADIUS,
+    SECOND_SCHEMA,
     ceiling_rows,
     clear_path,
     freeze_obstacles,
+    open_air_rows,
     read_obstacles,
+    read_open_air,
     read_rooms,
     shown,
 )
-from app.services.electrical_clearance_review import conduit_meets, conduits_below_ceiling, meet_summary
+from app.services.electrical_clearance_review import (
+    conduit_meets,
+    conduits_below_ceiling,
+    conduits_in_open_air,
+    meet_summary,
+    open_air_note,
+)
 from app.services.electrical_route_review import route_holds, route_legs
 
 RUN = 27000
@@ -286,6 +295,53 @@ def test_replay_needs_the_same_structure_and_keeps_earlier_runs() -> None:
             verify_branch_routes({**after, "branch_obstacles": record}, geometry)
 
 
+def _terrace(mirrored: bool) -> tuple[dict[str, Any], dict[str, Any], list[dict[str, Any]]]:
+    """The upper light stands behind a terrace that the drafted line crosses."""
+    electrical, geometry, pipes = _house(mirrored)
+    switch, = [d for d in electrical["coordination_devices"] if d["id"] == "SW-3"]
+    switch["y_m"] = 4.0
+    corners = {"room-a": ("a", "living", (0, 0, 8, 6)), "terrace": ("b", "terrace", (3, 0, 8, 2.5)),
+               "hall": ("b", "hallway", (0, 0, 3, 2.5)), "bed": ("b", "bedroom", (0, 2.5, 8, 6))}
+    rooms, boundaries = [], []
+    for key, (floor, kind, (x0, y0, x1, y1)) in corners.items():
+        rooms.append({"id": key, "name": key, "floor_id": floor, "room_type": kind})
+        for order, (x, y) in enumerate(((x0, y0), (x1, y0), (x1, y1), (x0, y1))):
+            boundaries.append({"room_id": key, "vertex_order": order, "x_m": 8.0 - x if mirrored else float(x), "y_m": float(y)})
+    return electrical, {**geometry, "rooms": rooms, "boundaries": boundaries}, pipes
+
+
+@pytest.mark.parametrize("mirrored", [False, True], ids=["left", "right"])
+def test_a_conduit_goes_around_a_terrace_without_a_roof(mirrored: bool) -> None:
+    electrical, geometry, pipes = _terrace(mirrored)
+    frozen = freeze_obstacles(geometry, pipes)
+    second = {**{k: v for k, v in frozen.items() if k != "open_air"}, "schema": SECOND_SCHEMA}
+    before, after = _route(electrical, second), _route(electrical, frozen)
+    crossed, = conduits_in_open_air(before, geometry)
+    assert (crossed["circuit_id"], crossed["room_id"], crossed["length_mm"]) == ("C-03", "terrace", 4500.0)
+    assert "C-03" in open_air_note(before, geometry)[0]
+    assert conduits_in_open_air(after, geometry) == [] and open_air_note(after, geometry) == []
+    # The way through the house is as long as the drafted one, and other circuits keep theirs.
+    assert before["circuits"][2]["branch_route"]["path_lengths_m"] == after["circuits"][2]["branch_route"]["path_lengths_m"]
+    assert [c["branch_route"] for c in before["circuits"][:2]] == [c["branch_route"] for c in after["circuits"][:2]]
+    for run in (before, after):
+        verify_branch_routes(run, geometry)
+    # A roof over the terrace covers the conduits, so nothing has to move.
+    face = [[-500, -500, 6500], [8500, -500, 6500], [8500, 6500, 6500], [-500, 6500, 6500]]
+    roofed = deepcopy(geometry)
+    roofed["ancillary_geometry"]["roof_planes"] = [{"properties": {"solved_geometry": {"faces": [{"vertices_mm": face}]}}}]
+    assert open_air_rows(roofed) == [] and conduits_in_open_air(before, roofed) == []
+    with pytest.raises(ValueError, match="Stale open rooms"):
+        verify_branch_routes(after, roofed)
+
+
+def test_a_light_on_the_terrace_still_gets_its_conduit() -> None:
+    electrical, geometry, pipes = _terrace(False)
+    lamp, = [d for d in electrical["coordination_devices"] if d["id"] == "L-3"]
+    lamp["y_m"] = 2.0
+    row, = conduits_in_open_air(_route(electrical, freeze_obstacles(geometry, pipes)), geometry)
+    assert row["length_mm"] == 500.0  # Straight in from the wall beside the lamp.
+
+
 def test_a_damaged_record_is_refused() -> None:
     _, geometry, pipes = _house(False)
     frozen = freeze_obstacles(geometry, pipes)
@@ -299,7 +355,7 @@ def test_a_damaged_record_is_refused() -> None:
 def test_ceilings_belong_to_the_run_and_earlier_records_keep_their_routes() -> None:
     electrical, geometry, pipes = _house(False)
     frozen = freeze_obstacles(geometry, pipes)
-    earlier = {k: v for k, v in frozen.items() if k not in ("ceilings", "rooms_without_ceiling_rows")}
+    earlier = {k: v for k, v in frozen.items() if k not in ("ceilings", "open_air", "rooms_without_ceiling_rows")}
     earlier["schema"] = FIRST_SCHEMA
     old, new = _route(electrical, earlier), _route(electrical, frozen)
     assert [c["branch_route"] for c in old["circuits"]] == [c["branch_route"] for c in new["circuits"]]
@@ -311,7 +367,10 @@ def test_ceilings_belong_to_the_run_and_earlier_records_keep_their_routes() -> N
         verify_branch_routes(_route(electrical, {**frozen, "ceilings": [row]}), geometry, {})
     with pytest.raises(ValueError, match="Invalid ceiling"):
         read_rooms({"ceilings": [{**row, "box": [0, 0, 0, 0, 1, 1]}]})
+    with pytest.raises(ValueError, match="Invalid open room"):
+        read_open_air({"open_air": [{"id": "x", "room_id": "r", "box": [0, 0, 0, 0, 1, 1]}]})
     # Either schema with the wrong content is refused.
-    for damaged in ({**frozen, "schema": FIRST_SCHEMA}, {**earlier, "schema": frozen["schema"]}):
+    for damaged in ({**frozen, "schema": FIRST_SCHEMA}, {**frozen, "schema": SECOND_SCHEMA},
+                    {**earlier, "schema": frozen["schema"]}):
         with pytest.raises(ValueError, match="Unknown conduit obstacle record"):
             read_obstacles(damaged)

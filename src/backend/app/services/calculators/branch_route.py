@@ -6,7 +6,16 @@ from collections import defaultdict
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
-from app.services.calculators.conduit_detour import ceiling_rows, clear_path, house_area, read_obstacles, read_rooms, structure_rows
+from app.services.calculators.conduit_detour import (
+    ceiling_rows,
+    clear_path,
+    house_area,
+    open_air_rows,
+    read_obstacles,
+    read_open_air,
+    read_rooms,
+    structure_rows,
+)
 
 Point = tuple[int, int, int]
 SCALE = 10_000
@@ -119,7 +128,7 @@ def measure_branch(
             raise ValueError(f"{key}: missing conduit run level {sorted(missing)}")
         runs = {f: _ticks(levels[f]) + _ticks(_height(h)) for f, h in run_levels.items()}
     bodies, area = read_obstacles(obstacles)
-    rooms = read_rooms(obstacles)
+    rooms = (*read_rooms(obstacles), *read_open_air(obstacles))
     spans: dict[tuple[int, Point], list[tuple[int, int, str, int, str]]] = defaultdict(list)
 
     def straight(a: Point, b: Point, bundle: str, count: int, load: str) -> int:
@@ -265,6 +274,8 @@ def verify_branch_routes(
     if obstacles is not None and (obstacles["area"] != house_area(geometry) or structure_rows(geometry) != [
             row for row in obstacles["rows"] if row["kind"] != "pipe"]):
         raise ValueError("Stale structure in the conduit obstacles")
+    if obstacles is not None and "open_air" in obstacles and obstacles["open_air"] != open_air_rows(geometry):
+        raise ValueError("Stale open rooms in the conduit obstacles")
     if obstacles is not None and "ceilings" in obstacles and snapshot is not None and obstacles["ceilings"] != ceiling_rows(
             geometry, (snapshot.get("architecture") or {}).get("ceiling_finishes") or [],
             snapshot.get("preliminary_ceiling_parameter_register") or []):
