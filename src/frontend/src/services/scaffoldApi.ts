@@ -1485,6 +1485,8 @@ export function packageDownloadError(error: unknown): string {
   if (error instanceof ApiError) {
     if (error.status === 403) return "ไม่มีสิทธิ์ดาวน์โหลดเอกสารชุดนี้";
     switch (error.code) {
+      case "server_busy":
+        return "ระบบกำลังทำเอกสารชุดอื่นอยู่ กรุณารอสักครู่แล้วกดดาวน์โหลดอีกครั้ง";
       case "contractor_pack_locked":
         if (error.status === 409 && error.lockReason === "preliminary_basis") {
           return "รอบนี้ใช้ค่าร่าง จึงออกชุดผู้รับเหมาไม่ได้แม้ลงนามครบแล้ว กรุณาใช้ข้อมูลที่ยืนยันแล้วคำนวณรอบใหม่ในโครงการเดิม แล้วให้วิศวกรตรวจและลงนามครบทุกสาขา";

@@ -285,6 +285,25 @@ describe("scaffoldApi Wave 2/3 endpoint contracts", () => {
     });
   });
 
+  it("asks the reader to wait when the server is busy", async () => {
+    mockFetch(
+      new Response(
+        JSON.stringify({
+          detail: { code: "server_busy", message: "internal detail" },
+        }),
+        { status: 503, headers: { "Retry-After": "10" } },
+      ),
+    );
+    const result = downloadProjectPackage("project-1", "owner", "run-1");
+    await expect(result).rejects.toMatchObject({
+      status: 503,
+      retryAfterSeconds: 10,
+    });
+    const message = await result.catch(packageDownloadError);
+    expect(message).toContain("รอสักครู่");
+    expect(message).not.toContain("internal detail");
+  });
+
   it.each([
     [409, "preliminary_basis", "คำนวณรอบใหม่"],
     [403, "preliminary_basis", "ไม่มีสิทธิ์"],

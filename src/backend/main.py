@@ -19,6 +19,7 @@ from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.exceptions import RequestValidationError
 from slowapi.errors import RateLimitExceeded
 from slowapi.middleware import SlowAPIMiddleware
+from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.core.config import settings
@@ -26,6 +27,7 @@ from app.api import build_router
 from app.api.health import router as health_router
 from app.errors.handlers import (
     http_exception_handler,
+    pool_timeout_handler,
     validation_exception_handler,
 )
 from app.middleware.rate_limit import limiter, rate_limit_exceeded_handler
@@ -107,7 +109,7 @@ def create_application() -> FastAPI:
         allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "DELETE", "PATCH"],
         allow_headers=["*"],
-        expose_headers=["Content-Disposition", "Content-Length"],
+        expose_headers=["Content-Disposition", "Content-Length", "Retry-After"],
     )
     app.add_middleware(
         TrustedHostMiddleware,
@@ -133,6 +135,10 @@ def create_application() -> FastAPI:
     app.add_exception_handler(
         RequestValidationError,
         validation_exception_handler,  # type: ignore[arg-type]
+    )
+    app.add_exception_handler(
+        PoolTimeoutError,
+        pool_timeout_handler,  # type: ignore[arg-type]
     )
 
     # === Health Check Endpoints (K8s Probes) ===
