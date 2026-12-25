@@ -1056,7 +1056,11 @@ def test_hip_upper_column_load_follows_the_coordinated_wall_head() -> None:
                     top.append(h)
             key = col["stack_id"]
             expected[key] = expected.get(key, 0) + h * col["section_width_m"] * col["section_depth_m"] * gamma
-        assert len(top) == 8 and set(top) == {height if height is not None else 2.8}
+        # The designed ring beam meets the drawn roof below the wall head, and every column stops at its top.
+        roof = out["updated_geometry"]["ancillary_geometry"]["roof_structure_v2"]
+        level, = {ring["top_mm"] / 1000 for ring in roof["ring_beams"]}
+        assert len(top) == 8 and set(top) == {round(level - 3.0, 4)}
+        assert level - 3.0 == pytest.approx((height or 2.85) - .335)
         reactions = cv["framing"]["column_reactions"]
         assert {r["stack_id"]: r["components"]["dead_column_self_kn"] for r in reactions} == pytest.approx(expected)
         assert pads and len(pads) == len(cv["foundations"])
@@ -1064,7 +1068,7 @@ def test_hip_upper_column_load_follows_the_coordinated_wall_head() -> None:
 
     original = design(None)
     low, high = design(2.85), design(3.13)
-    assert high[0] > low[0] > original[0]
+    assert high[0] > low[0] and original == pytest.approx(low)  # The undeclared house has 2.85 m walls.
     assert high[1] > low[1] and design(2.85) == pytest.approx(low)
     spec, geometry = _l_shaped_hip_two_storey_house(upper_m=3.13)
     upper_id = geometry["floors"][1]["id"]

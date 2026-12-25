@@ -3954,12 +3954,16 @@ async def materialize_brief_to_rooms(
         try:
             await refresh_openings(base_grid, validate_only=True)
         except _OpeningCirculationConflict as original_conflict:
-            for candidate in opening_clearance_grid_candidates(base_grid, room_rows, policy):
+            # A door comes before a column on its wall line, so the axis may return to where the span rule put it.
+            bases = [base_grid.unmoved, base_grid] if base_grid.unmoved is not None else [base_grid]
+            options = ((base, candidate) for base in bases for candidate in (
+                *([base] if base is not base_grid else []), *opening_clearance_grid_candidates(base, room_rows, policy)))
+            for base, candidate in options:
                 try:
                     await refresh_openings(candidate, validate_only=True)
                 except _OpeningCirculationConflict:
                     continue
-                selected_grid = candidate
+                base_grid, selected_grid = base, candidate
                 break
             else:
                 raise original_conflict

@@ -192,6 +192,7 @@ class FramingGrid:
     stair_polys: list[Polygon]
     stair_polys_by_floor: dict[int, list[Polygon]]
     axis_moves: tuple[dict[str, Any], ...] = ()
+    unmoved: FramingGrid | None = None  # The same grid before an axis moved to a wall line.
 
     def supports(self, x_m: float, y_m: float, floor_number: int) -> bool:
         point = Point(x_m, y_m)
@@ -543,11 +544,14 @@ def build_framing_grid(
         if move["from_m"] in places and move["to_m"] not in places:
             result = before
             break
+    if result.axis_moves:
+        result = replace(result, unmoved=before)
     coordinated = architecture_geometry.get("opening_framing_coordination")
     if coordinated is not None:
         # A plan saved before the wall rule keeps the grid that its openings were placed for.
         saved = (coordinated.get("base_x_axes_m"), coordinated.get("base_y_axes_m"))
-        known = [grid for grid, axes in ((result, (result.x_axes, result.y_axes)), (before, (x_axes, y_axes))) if axes == saved]
+        known = [grid for grid, axes in ((result, (result.x_axes, result.y_axes)), (before, (before.x_axes, before.y_axes)),
+                                         (before, (x_axes, y_axes))) if axes == saved]
         if not known:
             raise ValueError("NEEDS_ENGINEER_RECONFIRMATION: opening coordination grid base changed")
         for candidate in opening_clearance_grid_candidates(known[0], rooms, framing_policy):

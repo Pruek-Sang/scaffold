@@ -28,15 +28,23 @@ def _capture_hip_route_diagnostics(monkeypatch, pytestconfig):
     from app.api import design_runs as runs
 
     original = routing.design_routes
-    execute = runs.execute_design_run
+    from app.services import brief_materialization as brief
+
+    execute, materialize = runs.execute_design_run, brief.materialize_brief_to_rooms
     directory = Path(pytestconfig.getoption("xmlpath")).resolve().parent
 
     async def trace_design(*args, **kwargs):
+        return await trace(execute, *args, **kwargs)
+
+    async def trace_materialize(*args, **kwargs):
+        return await trace(materialize, *args, **kwargs)
+
+    async def trace(step, *args, **kwargs):
         # HTTP failure envelopes hide the calculation site. Never copy payloads or locals.
         import traceback
 
         try:
-            return await execute(*args, **kwargs)
+            return await step(*args, **kwargs)
         except Exception as exc:
             frames = [(Path(row.filename).name, row.lineno) for row in traceback.extract_tb(exc.__traceback__)]
             cause = exc.__cause__
@@ -50,6 +58,7 @@ def _capture_hip_route_diagnostics(monkeypatch, pytestconfig):
             raise
 
     monkeypatch.setattr(runs, "execute_design_run", trace_design)
+    monkeypatch.setattr(brief, "materialize_brief_to_rooms", trace_materialize)
 
     # A held promotion only reports the missing sheet. Keep the synthetic source
     # positions and the failing render site, never the full exception or payload.
@@ -180,7 +189,7 @@ def test_only_a_pictured_selection_adds_provenance() -> None:
 async def test_reference_contract(async_client: AsyncClient, auth_headers_fixture, project_factory, test_session):
     from unittest.mock import patch
 
-    from app.api import brief
+    from app.services import brief_materialization as brief
     from app.models.bim_core import Message, ProjectSpec
 
     project = await project_factory(name="Gallery selection")
@@ -1590,7 +1599,7 @@ async def test_kaze_k1_multiview_reference_preview_turns_spec_and_negative_guard
     from sqlalchemy import func, select
     from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-    from app.api import brief
+    from app.services import brief_materialization as brief
     from app.auth.password import hash_password
     from app.models.admin import Role, User, UserRole
     from app.models.bim_core import BriefMappingRun, Floor, Message, ProjectMember, ProjectSpec
