@@ -7,13 +7,17 @@ Runs without Civil V2 keep the earlier ``composition.footings`` path.
 from __future__ import annotations
 
 import math
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import Any
 
+from ezdxf.enums import TextEntityAlignment
+from ezdxf.math import Vec2
 from shapely.geometry import LineString, box
 
 from app.services.calculators.foundation_source import foundation_top_level_m, pedestal_size_m
 from app.services.generators.base import DXFFloorInput
+from app.services.generators.drawing_conventions import APPID_SCAFFOLD
 
 Point = tuple[float, float]
 Bounds = tuple[float, float, float, float]
@@ -60,26 +64,67 @@ class SectionFoundation:
         return min(self.bounds[1], *(item.bounds[1] for item in self.supports))
 
     def label_station(self, text_mm: float = 0.0, others: tuple[Bounds, ...] = ()) -> float:
-        """Middle of the widest part of the pad that no pedestal or grid axis crosses.
+        """Station for the code of this foundation, see ``footing_label_station``."""
+        return footing_label_station(
+            self.bounds, [item.bounds for item in self.supports if item.kind == "pedestal"], text_mm, others)
 
-        A code wider than that part stands beside the pad, on the side away from the other foundations.
-        """
-        left, _, right, _ = self.bounds
-        axes = sorted((item.bounds[0] + item.bounds[2]) / 2 for item in self.supports
-                      if item.kind == "pedestal")
-        stops = [left, *(axis for axis in axes if left < axis < right), right]
-        if len(stops) == 2:
-            stops.insert(1, (left + right) / 2)
-        start, end = max(zip(stops, stops[1:]), key=lambda pair: pair[1] - pair[0])
-        if end - start >= text_mm + 2 * LABEL_GAP_MM or not text_mm:
-            return (start + end) / 2
-        away = text_mm / 2 + 3 * LABEL_GAP_MM
 
-        def room(station: float) -> float:
-            return min((max(low - station, station - high) for low, _, high, _ in others), default=math.inf)
+def footing_label_station(
+    pad: Bounds, pedestals: Iterable[Bounds], text_mm: float = 0.0, others: Iterable[Bounds] = (),
+) -> float:
+    """Middle of the widest part of the pad that no pedestal or grid axis crosses.
 
-        # The right side comes first when both sides are free.
-        return max((right + away, left - away), key=lambda station: min(room(station), away))
+    A code wider than that part stands beside the pad, on the side away from the other foundations.
+    """
+    left, _, right, _ = pad
+    axes = sorted((low + high) / 2 for low, _, high, _ in pedestals)
+    stops = [left, *(axis for axis in axes if left < axis < right), right]
+    if len(stops) == 2:
+        stops.insert(1, (left + right) / 2)
+    start, end = max(zip(stops, stops[1:]), key=lambda pair: pair[1] - pair[0])
+    if end - start >= text_mm + 2 * LABEL_GAP_MM or not text_mm:
+        return (start + end) / 2
+    away = text_mm / 2 + 3 * LABEL_GAP_MM
+    rest = tuple(others)
+
+    def room(station: float) -> float:
+        return min((max(low - station, station - high) for low, _, high, _ in rest), default=math.inf)
+
+    # The right side comes first when both sides are free.
+    return max((right + away, left - away), key=lambda station: min(room(station), away))
+
+
+def fit_footing_labels(entities: Iterable[Any], measure: Callable[[str], tuple[float, float]]) -> None:
+    """Place the foundation codes for the text size of one paper scale.
+
+    ``measure`` gives the printed width and capital height of a text in model mm. A PDF keeps a
+    minimum text size, so a code takes more of the pad on a small scale than it does in the CAD file.
+    """
+    pads: dict[str, Bounds] = {}
+    pedestals: dict[str, list[Bounds]] = {}
+    labels: dict[str, Any] = {}
+    for entity in entities:
+        tags = {str(tag.value) for tag in entity.get_xdata(APPID_SCAFFOLD) if tag.code == 1000} \
+            if entity.has_xdata(APPID_SCAFFOLD) else set()
+        code = next((tag.partition("=")[2] for tag in tags if tag.startswith("footing_id=")), None)
+        if code is None:
+            continue
+        if "SECTION_FOOTING_LABEL" in tags:
+            labels[code] = entity
+        elif tags & {"SECTION_FOOTING", "SECTION_PEDESTAL"}:
+            points = list(entity.get_points("xy"))
+            xs, ys = [point[0] for point in points], [point[1] for point in points]
+            bounds = (min(xs), min(ys), max(xs), max(ys))
+            if "SECTION_FOOTING" in tags:
+                pads[code] = bounds
+            else:
+                pedestals.setdefault(code, []).append(bounds)
+    for code, label in labels.items():
+        pad = pads[code]
+        width, capital = measure(str(label.dxf.text))
+        station = footing_label_station(
+            pad, pedestals.get(code, ()), width, [other for key, other in pads.items() if key != code])
+        label.set_placement(Vec2(station, (pad[1] + pad[3] - capital) / 2), align=TextEntityAlignment.CENTER)
 
 
 def section_foundation_sources(spec: dict[str, Any]) -> dict[str, list[dict[str, Any]]] | None:

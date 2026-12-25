@@ -17,6 +17,7 @@ from app.services.generators.drawing_conventions import APPID_SCAFFOLD
 from app.services.generators.dxf_section_elevation_views import draw_section_views
 from app.services.generators.section_foundations import (
     NO_FOUNDATION_NOTE,
+    fit_footing_labels,
     section_foundation_sources,
     section_foundations,
 )
@@ -335,6 +336,31 @@ def test_code_of_a_narrow_cap_stands_beside_it() -> None:
     xs = [point[0] for point in outline.get_points("xy")]
     middle = label.dxf.align_point.x
     assert middle - text / 2 > max(xs) or middle + text / 2 < min(xs)
+
+
+@pytest.mark.parametrize("scale", [50, 75, 100])
+@pytest.mark.parametrize("name", ["HIP", "MUJI"])
+def test_printed_foundation_code_stays_clear_of_the_outline(name: str, scale: int) -> None:
+    """The PDF keeps a minimum text size, so the code takes more of the pad on a small scale."""
+    floors, source, lines = house(name)
+    narrow = source["foundations"][0]
+    narrow.update(footing_code="PC1", width_m=.70, length_m=.70,
+                  x_m=narrow["center_x_m"] - .35, y_m=narrow["center_y_m"] - .35)
+    document = drawing(floors, source, lines)
+    size = 3.70 * scale
+    for section in ("A-A", "B-B"):
+        entities = [row for row in document.modelspace() if f"section_id={section}" in tags(row)]
+        fit_footing_labels(entities, lambda text: (.55 * len(text) * size, .73 * size))
+        labels = marked(document, "SECTION_FOOTING_LABEL", f"section_id={section}")
+        assert labels
+        for label in labels:
+            outline, = marked(document, "SECTION_FOOTING", f"footing_id={label.dxf.text}", f"section_id={section}")
+            xs, ys = zip(*outline.get_points("xy"))
+            middle, base = label.dxf.align_point.x, label.dxf.align_point.y
+            half = .55 * len(label.dxf.text) * size / 2
+            inside = min(xs) < middle - half and middle + half < max(xs)
+            assert inside or middle - half > max(xs) or middle + half < min(xs)
+            assert min(ys) < base and base + .73 * size < max(ys)
 
 
 @pytest.mark.parametrize("change", ["duplicate", "missing_code", "nan_width", "zero_depth"])
