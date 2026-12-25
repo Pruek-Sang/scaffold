@@ -386,11 +386,16 @@ def ground_level(scene: Mapping[str, Any] | None) -> float:
     return min([0.0, *(1000 * float(part["z_bottom_m"]) for part in (scene or {}).get("entry_porch") or [])])
 
 
+def _nearest_first(face: Surface) -> tuple[float, bool, str]:
+    """A ring beam is cast in the wall below it, so it shows where both faces are flush. Ids must not decide that."""
+    return -round(face.depth, 1), face.finish != "roof_tie", face.source
+
+
 def visible_surfaces(faces: Iterable[Surface], ground_mm: float) -> list[Surface]:
     """Cut away what the ground and nearer faces cover. Only an open area lets the faces behind it show."""
     result: list[Surface] = []
     covered: BaseGeometry = box(-1e6, -1e6, 1e6, ground_mm)
-    for face in sorted(faces, key=lambda row: (-row.depth, row.source)):
+    for face in sorted(faces, key=_nearest_first):
         region = face.region.difference(covered)
         if region.area > 1:
             result.append(Surface(face.finish, region, face.depth, face.source))

@@ -593,6 +593,8 @@
         "tests/unit/test_electrical_route_sheet.py::test_a_run_without_ceilings_says_they_were_not_compared",
         "tests/unit/test_electrical_route_sheet.py::test_pieces_below_a_ceiling_wait_for_coordination[clean]",
         "tests/unit/test_electrical_route_sheet.py::test_pieces_below_a_ceiling_wait_for_coordination[with-meetings]",
+        "tests/unit/test_elevation_materials.py::test_a_flush_ring_beam_shows_whatever_the_id_of_its_wall[0a5c]",
+        "tests/unit/test_elevation_materials.py::test_a_flush_ring_beam_shows_whatever_the_id_of_its_wall[f3b1]",
         "tests/unit/test_elevation_materials.py::test_a_leader_through_the_entry_and_a_run_above_ground_are_reported",
         "tests/unit/test_elevation_materials.py::test_an_eave_in_front_hides_the_window_head_by_the_measured_amount",
         "tests/unit/test_elevation_materials.py::test_an_open_side_shows_the_wall_and_door_behind_it_but_not_the_rest_of_that_wall",
