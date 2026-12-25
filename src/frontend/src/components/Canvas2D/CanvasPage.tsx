@@ -7,6 +7,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { fetchCanvasData } from "../../services/scaffoldApi";
 import CanvasViewport from "./CanvasViewport";
 import DisciplineFilterControl from "./DisciplineFilter";
+import FixtureList from "./FixtureList";
 import FloorTabBar from "./FloorTabBar";
 import PropertyPanel from "./PropertyPanel";
 import LayoutDraftLinks from "./LayoutDraftLinks";
@@ -229,6 +230,9 @@ export default function CanvasPage({ projectId }: { projectId: string }) {
             onFilterChange={setDisciplineFilter}
           />
         </div>
+        {disciplineFilter === "sanitary" && activeFloor && (
+          <FixtureList floor={activeFloor} />
+        )}
 
         <fieldset className="canvas-tool-section">
           <legend>แสดงบนผัง</legend>

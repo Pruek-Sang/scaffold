@@ -1,8 +1,13 @@
 import { getDoorSwingGeometry, getOpeningSpan } from "./architecturalGeometry";
-import type { FloorLayoutDTO } from "./types";
+import type { FixturePlanDTO, FloorLayoutDTO } from "./types";
 import { METERS_TO_PX } from "./ScaleBar";
 
 export type Box = { x: number; y: number; width: number; height: number };
+
+/** A run fixture on the sheet. Its size never depends on the size of the room. */
+export type FixtureMark = Omit<FixturePlanDTO, "parts_m"> & {
+  parts: Record<string, Box>;
+};
 
 /** World +Y is north. Konva's +Y is down. Keep source IDs and coordinates intact. */
 export function planProjection(
@@ -24,6 +29,22 @@ export function planProjection(
     ),
     doorSweeps: swingBoxes(floor).map((box) =>
       northUp ? { ...box, y: sumY * METERS_TO_PX - box.y - box.height } : box,
+    ),
+    fixtures: floor?.fixtures?.map(
+      ({ parts_m, ...fixture }): FixtureMark => ({
+        ...fixture,
+        parts: Object.fromEntries(
+          Object.entries(parts_m).map(([part, [x0, y0, x1, y1]]) => [
+            part,
+            {
+              x: x0 * METERS_TO_PX,
+              y: (northUp ? sumY - y1 : y0) * METERS_TO_PX,
+              width: (x1 - x0) * METERS_TO_PX,
+              height: (y1 - y0) * METERS_TO_PX,
+            },
+          ]),
+        ),
+      }),
     ),
   };
 }

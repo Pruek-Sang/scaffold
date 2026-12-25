@@ -1,5 +1,9 @@
-import { detailPlacement, type Box } from "./planSymbolPlacement";
-import { canRenderRoomPlanDetail } from "./roomPlanDetailKind";
+import {
+  detailPlacement,
+  type Box,
+  type FixtureMark,
+} from "./planSymbolPlacement";
+import { canRenderRoomPlanDetail, hasRunFixtures } from "./roomPlanDetailKind";
 import { METERS_TO_PX } from "./ScaleBar";
 import type { RoomLayoutDTO } from "./types";
 
@@ -129,7 +133,14 @@ export function planRoomLabels(
   plan: Box | null,
   scale: number,
   selected: string | null,
+  fixtures?: FixtureMark[],
 ) {
+  const bodies = (floorMarks: boolean) =>
+    (fixtures ?? [])
+      .filter(
+        ({ kind }) => floorMarks || !["shower", "floor_drain"].includes(kind),
+      )
+      .flatMap(({ parts }) => Object.values(parts));
   const boxes = rooms.map((room) => ({
     x: room.x * METERS_TO_PX,
     y: room.y * METERS_TO_PX,
@@ -147,7 +158,10 @@ export function planRoomLabels(
     const box = boxes[i]!;
     const obstacles = [...sweeps];
     const { width, height, x, y } = box;
-    if (canRenderRoomPlanDetail(room.room_type, width, height)) {
+    if (
+      canRenderRoomPlanDetail(room.room_type, width, height) &&
+      !hasRunFixtures(room, fixtures)
+    ) {
       const { corner, detailWidth, detailHeight } = detailPlacement(
         box,
         sweeps,
@@ -166,7 +180,13 @@ export function planRoomLabels(
     }
     const key = String(i + 1);
     const area = roomArea(room);
-    const label = roomLabelLayout(box, room.name, area, key, scale, obstacles);
+    // In a tight wet room the text may cross the shower floor, then a fixture.
+    const place = (marks: Box[]) =>
+      roomLabelLayout(box, room.name, area, key, scale, [
+        ...obstacles,
+        ...marks,
+      ]);
+    const label = place(bodies(true)) ?? place(bodies(false)) ?? place([]);
     if (label?.mode === "full") return { label, legend: null, key: null };
     const legend =
       plan && label

@@ -67,8 +67,21 @@ export interface StairPlanDTO {
   void_m: [number, number][];
 }
 
+/** A sanitary fixture of the run. Its ID and tag match the 3D view and the SN sheets. */
+export interface FixturePlanDTO {
+  fixture_id: string;
+  room_id: string;
+  tag: string;
+  kind: string;
+  shape_status: string;
+  /** Plan rectangle of each part in metres: x0, y0, x1, y1. */
+  parts_m: Record<string, [number, number, number, number]>;
+}
+
 export interface FloorLayoutDTO {
   stair?: StairPlanDTO;
+  /** Absent when the run holds no fixture record. */
+  fixtures?: FixturePlanDTO[];
   floor_id: string;
   floor_name: string;
   floor_number: number;
