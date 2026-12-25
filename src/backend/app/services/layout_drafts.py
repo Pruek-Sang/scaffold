@@ -159,7 +159,7 @@ async def start_checking(db: AsyncSession, draft_row_id: uuid.UUID, run_id: uuid
     await _set(db, draft_row_id, status="checking", design_run_id=run_id, lease_expires_at=func.now() + LEASE)
 
 
-async def release_interrupted(db: AsyncSession, project_id: uuid.UUID, spec_id: uuid.UUID) -> None:
+async def release_interrupted(db: AsyncSession, project_id: uuid.UUID, spec_id: uuid.UUID) -> bool:
     """Hold a draft whose worker is gone, so its reader sees why it stopped and can start it again."""
     released = await db.scalar(update(LayoutDraft).where(
         LayoutDraft.project_id == project_id, LayoutDraft.spec_id == spec_id,
@@ -169,6 +169,7 @@ async def release_interrupted(db: AsyncSession, project_id: uuid.UUID, spec_id: 
     ])]).returning(LayoutDraft.id).execution_options(synchronize_session=False))
     if released is not None:
         await db.commit()
+    return released is not None
 
 
 async def promote(db: AsyncSession, draft_row_id: uuid.UUID, *, expected_run: uuid.UUID,
