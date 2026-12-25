@@ -733,4 +733,5 @@ async def get_canvas_data(
         floors=floor_layouts,
         spec_version=spec_version,
         run_id=target_run.id if target_run else None,
+        is_latest=selected_spec.is_latest,
     )
