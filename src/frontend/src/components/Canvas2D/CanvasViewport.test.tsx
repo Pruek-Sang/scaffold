@@ -451,12 +451,13 @@ describe("CanvasViewport architectural contract", () => {
             Math.abs(Number(node.dataset.x) - box.x) < 0.01 &&
             Math.abs(Number(node.dataset.y) - box.y) < 0.01,
         );
-      const [drain, shower] = marks.map((mark) => index(mark.parts.body!));
+      const drain = index(marks[0]!.parts.body!);
+      const shower = index(marks[1]!.parts.body!);
       expect(index(bowl!)).toBeGreaterThan(-1);
       expect(index(tank!)).toBeGreaterThan(-1);
       // The drain stays visible on top of the shower floor.
       expect(shower).toBeGreaterThan(-1);
-      expect(drain).toBeGreaterThan(shower!);
+      expect(drain).toBeGreaterThan(shower);
       expect(floor).toEqual(source);
     },
   );
