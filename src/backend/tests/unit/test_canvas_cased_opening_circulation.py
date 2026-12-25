@@ -5,12 +5,59 @@ from __future__ import annotations
 import uuid
 from types import SimpleNamespace
 
+import pytest
+from fastapi import HTTPException
+
+from app.api.canvas import _run_fixtures
 from app.services.calculators.opening_layout import (
     evaluate_circulation_connections,
     evaluate_public_circulation_connections,
     is_room_passage,
 )
 from app.services.generators.dxf_generator import _floor_circulation_evidence
+from app.services.sanitary_fixture_bodies import freeze_layout
+from tests.unit.test_sanitary_fixture_bodies import _scene
+from tests.unit.test_sanitary_wall_layout import DATA, HOUSES, _sanitary
+
+
+def _house_run(house):
+    source = DATA[house]["sanitary_spatial_source"]
+    run_id = DATA[house]["run_id"]
+    layout = freeze_layout(_sanitary(house)["fixtures"], run_id)
+    run = SimpleNamespace(id=run_id, input_snapshot={"sanitary_layout": layout})
+    return run, [SimpleNamespace(**f) for f in source["floors"]], [SimpleNamespace(**r) for r in source["rooms"]]
+
+
+@pytest.mark.parametrize("house", HOUSES)
+def test_canvas_shows_every_fixture_of_the_3d_view_at_the_same_place(house) -> None:
+    drawn = _run_fixtures(*_house_run(house))
+    expected = {f["id"]: f for f in _scene(house)["sanitary"]["fixtures"]}
+    rows = [(floor_id, row) for floor_id, found in drawn.items() for row in found]
+    assert len(rows) == len(expected) and {row.fixture_id for _, row in rows} == expected.keys()
+    for floor_id, row in rows:
+        fixture = expected[row.fixture_id]
+        assert (row.tag, row.kind, str(row.room_id), floor_id) == (
+            fixture["tag"], fixture["kind"], str(fixture["room_id"]), fixture["floor_id"])
+        x0, y0, _z0, x1, y1, _z1 = fixture["body_m"]
+        parts = list(row.parts_m.values())
+        assert [min(p[0] for p in parts), min(p[1] for p in parts),
+                max(p[2] for p in parts), max(p[3] for p in parts)] == pytest.approx([x0, y0, x1, y1])
+
+
+def test_canvas_keeps_older_runs_and_refuses_a_changed_fixture_record() -> None:
+    run, floors, rooms = _house_run(HOUSES[0])
+    assert _run_fixtures(None, floors, rooms) is None
+    assert _run_fixtures(SimpleNamespace(id=run.id, input_snapshot={}), floors, rooms) is None
+    for floor in floors:
+        floor.floor_number += 1
+    with pytest.raises(HTTPException) as wrong_floor:
+        _run_fixtures(run, floors, rooms)
+    assert wrong_floor.value.status_code == 409
+    run, floors, rooms = _house_run(HOUSES[0])
+    run.input_snapshot["sanitary_layout"]["fixtures"][0]["body_m"][0] -= 0.1
+    with pytest.raises(HTTPException) as changed:
+        _run_fixtures(run, floors, rooms)
+    assert changed.value.status_code == 409
 
 
 def test_cased_opening_completes_ground_and_upper_floor_circulation() -> None:

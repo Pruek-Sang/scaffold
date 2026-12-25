@@ -102,6 +102,21 @@ class LayoutPromotionRead(BaseModel):
     promoted_at: Optional[datetime]
 
 
+class LayoutDraftRead(BaseModel):
+    """One swapped layout that is not the active design. Open it with ``design_run_id``."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    spec_id: uuid.UUID
+    version: int
+    source_spec_id: uuid.UUID
+    design_run_id: Optional[uuid.UUID]
+    run_status: Optional[str]
+    status: Literal["calculating", "checking", "held", "superseded"]
+    gate_status: Optional[Literal["GATE_FAILED", "GATE_INCOMPLETE", "GATE_COMPLETE"]]
+    created_at: datetime
+
+
 class SpecLayoutCommitResponse(BaseModel):
     """The draft revision of this request. The source stays active until it is promoted."""
 

@@ -1,5 +1,11 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, expect, it, vi } from "vitest";
 import App from "./App";
@@ -91,3 +97,55 @@ it("preserves legacy page selection, including the root dashboard and Night CAD"
   }
   expect(getActivePage("/projects/one/engineer/review")).toBe("engineerReview");
 });
+
+it.each([
+  [429, true],
+  [401, false],
+])(
+  "returns to the open run after signing in again (%s)",
+  async (status, limited) => {
+    const target = "/projects/p1/documents?run_id=draft-4#boq";
+    vi.spyOn(api, "refreshSession").mockRejectedValue(
+      new api.ApiError("refused", status, null, undefined, 2739),
+    );
+    vi.spyOn(api, "loginUser").mockResolvedValue({
+      access_token: "fresh",
+      expires_in: 900,
+      token_type: "bearer",
+    });
+    vi.spyOn(api, "fetchCurrentUser").mockResolvedValue({
+      id: "owner",
+      display_name: "Owner",
+      email: "user@example.test",
+      is_active: true,
+      is_superuser: false,
+      roles: [],
+    });
+    render(
+      <QueryClientProvider
+        client={
+          new QueryClient({ defaultOptions: { queries: { retry: false } } })
+        }
+      >
+        <MemoryRouter initialEntries={[target]}>
+          <App />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    if (limited) {
+      // The server said 2,739 seconds, so the card must not claim a full hour.
+      expect(await screen.findByRole("alert")).toHaveTextContent("46 นาที");
+      fireEvent.click(screen.getByRole("link", { name: "เข้าสู่ระบบ" }));
+    }
+    fireEvent.change(await screen.findByLabelText("อีเมล"), {
+      target: { value: "user@example.test" },
+    });
+    fireEvent.change(screen.getByLabelText("รหัสผ่าน"), {
+      target: { value: "synthetic-pass" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "เข้าสู่ระบบ" }));
+    await waitFor(() =>
+      expect(screen.getByRole("status").textContent).toBe(target),
+    );
+  },
+);

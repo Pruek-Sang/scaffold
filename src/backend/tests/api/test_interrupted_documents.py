@@ -24,10 +24,15 @@ async def test_a_stopped_draft_says_so_and_can_be_finished(house, monkeypatch, t
     path = f"{house.base}/specs/{started.json()['spec_id']}/layout-promotion"
     # A live claim is never taken away.
     assert (await house.call("GET", path)).json()["status"] == "checking"
+    drafts = f"{house.base}/specs/layout-drafts"
+    assert [row["status"] for row in (await house.call("GET", drafts)).json()] == ["checking"]
     await test_session.execute(text(
         "UPDATE bim.layout_drafts SET lease_expires_at = now() - interval '1 second' "
         "WHERE spec_id = CAST(:spec AS uuid)"), {"spec": started.json()["spec_id"]})
     await test_session.commit()
+    # The list says so before anyone reads the promotion.
+    assert [(row["status"], row["gate_status"]) for row in (await house.call("GET", drafts)).json()] == [
+        ("held", "GATE_FAILED")]
     state = (await house.call("GET", path)).json()
     assert (state["status"], state["gate_status"]) == ("held", "GATE_FAILED"), state
     assert [row["code"] for row in state["gates"]] == ["INTERRUPTED"]

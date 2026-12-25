@@ -89,9 +89,12 @@ function FloorPattern({
 export default function RoomPlanDetail({
   room,
   doorSweeps = [],
+  runFixtures = false,
 }: {
   room: RoomLayoutDTO;
   doorSweeps?: Box[];
+  /** The run draws this room's fixtures. Keep only the floor pattern here. */
+  runFixtures?: boolean;
 }) {
   const kind = getRoomPlanDetailKind(room.room_type);
   const x = room.x * METERS_TO_PX;
@@ -176,7 +179,7 @@ export default function RoomPlanDetail({
     >
       <FloorPattern height={height} kind={kind} width={width} x={x} y={y} />
 
-      {corner && (
+      {corner && !runFixtures && (
         <Group>
           {kind === "bedroom" && (
             <Group>
