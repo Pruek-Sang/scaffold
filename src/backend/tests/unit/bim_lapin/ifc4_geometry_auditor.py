@@ -254,7 +254,15 @@ def audit_scene_3d_invariants(scene: dict[str, Any], ifc_text: str) -> dict[str,
 
     # Exact primary structural parity: IFCCOLUMN/IFCBEAM/IFCFOOTING match scene counts 1:1
     assert sum(1 for et, _ in entities.values() if et == "IFCCOLUMN") == len(scene["columns"])
-    assert sum(1 for et, _ in entities.values() if et == "IFCBEAM") == len(scene["beams"])
+    beams = [args.rsplit(",", 1)[-1] for et, args in entities.values() if et == "IFCBEAM"]
+    lintels = [part for part in scene["lintels"] if part["kind"] != "lintel_post"]
+    assert sorted(beams) == [".BEAM."] * len(scene["beams"]) + [".LINTEL."] * len(lintels)
+    # Each lintel, sill beam and post keeps the code and opening number of A-24.
+    for part in scene["lintels"]:
+        kind = "IFCMEMBER" if part["kind"] == "lintel_post" else "IFCBEAM"
+        named = f",'{part['code']} {part['number']}','PRELIMINARY / {part['kind']}',"
+        wanted = sum(p["kind"] == part["kind"] and p["opening_id"] == part["opening_id"] for p in scene["lintels"])
+        assert sum(et == kind and named in args for et, args in entities.values()) == wanted
     assert sum(1 for et, _ in entities.values() if et == "IFCFOOTING") == len(scene["foundations"])
 
     # 3. Pedestal continuity: every Floor-1 column above a footing has a flush pedestal

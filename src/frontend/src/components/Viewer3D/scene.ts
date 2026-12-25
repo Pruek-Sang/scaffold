@@ -105,6 +105,18 @@ export interface Scene {
     depth_m: number;
     height_m: number;
   })[];
+  /** Lintels, sill beams and posts of A-24. They stand inside the walls. */
+  lintels?: {
+    id: string;
+    kind: "lintel" | "sill_beam" | "lintel_post";
+    floor_id: string;
+    start_m: XY;
+    end_m: XY;
+    length_m: number;
+    width_m: number;
+    height_m: number;
+    z_bottom_m: number;
+  }[];
   layers: {
     lighting: Device[];
     power: Device[];
@@ -312,6 +324,9 @@ const partSheets: Record<string, [string, string]> = {
   opening: ["ช่องเปิด", "A-11, A-24"],
   column: ["เสา", "C4, STR-CALC, BOQ-CONC"],
   foundation: ["ฐานราก", "C4, STR-CALC, BOQ-CONC"],
+  lintel: ["ทับหลัง", "A-24"],
+  sill_beam: ["ทับหลังล่าง", "A-24"],
+  lintel_post: ["เสาเอ็น", "A-24"],
 };
 /** Name a picked part with its printed code and the documents that list it. */
 export function describePart(

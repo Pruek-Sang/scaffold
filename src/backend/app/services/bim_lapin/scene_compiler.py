@@ -26,6 +26,7 @@ from typing import Any
 from app.services.bim_lapin.pipe_axis_review import screen_pipe_axes
 from app.services.bim_lapin.sanitary_coordination import sanitary_coordination
 from app.services.calculators.foundation_source import foundation_top_level_m, pedestal_size_m
+from app.services.calculators.opening_detail import lintel_members
 from app.services.calculators.roof_beam_boxes import roof_beam_bodies
 from app.services.calculators.roof_structure import KEY as ROOF_STRUCTURE
 from app.services.house_traits import has_template, house_style
@@ -2783,6 +2784,7 @@ def compile_bim_3d_scene(
         "pedestals": pedestals,
         "beams": beams,
         "roof_tie_beams": roof_tie_beams,
+        "lintels": lintel_members(arch),
         # A ceiling box under the roof names its beam by an ID of its own. The ring beam repeats its floor beam's ID.
         "ceiling_roof_beams": [{"id": b["id"], "code": b["beam_code"]}
                                for b in (roof_beam_bodies(arch) if roof_hosts else []) if b["id"] in roof_hosts],

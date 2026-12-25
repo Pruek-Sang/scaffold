@@ -876,6 +876,26 @@ def render_ifc4_step(scene: dict[str, Any], *, source_time: datetime | None = No
         )
         storey_elements[sid].append(rb_ent)
 
+    # Lintels, sill beams and stiffener posts of A-24. They stand inside the wall, as the columns do.
+    for part in scene.get("lintels") or []:
+        sid = part["floor_id"] if part["floor_id"] in storey_pl_by_id else ground_sid
+        (sx, sy), (ex, ey) = part["start_m"], part["end_m"]
+        l_pl = b.placement(((sx + ex) / 2.0, (sy + ey) / 2.0, part["z_bottom_m"] - storey_elev_by_id[sid]),
+                           rel_to=storey_pl_by_id[sid],
+                           x_dir=((ex - sx) / part["length_m"], (ey - sy) / part["length_m"], 0.0))
+        l_shape = b.extruded_rect_shape(geom_ctx, part["length_m"], part["width_m"], part["height_m"], style_key="concrete")
+        entity, role = ("IFCMEMBER", "POST") if part["kind"] == "lintel_post" else ("IFCBEAM", "LINTEL")
+        l_ent = b.add(
+            f"{entity}('{b.guid(part['id'])}',#{owner},{_step_str(part['code'] + ' ' + part['number'])},"
+            f"{_step_str('PRELIMINARY / ' + part['kind'])},$,#{l_pl},#{l_shape},{_step_str(part['number'])},.{role}.)"
+        )
+        storey_elements[sid].append(l_ent)
+        refs = ",".join(f"#{b.add(f'IFCPROPERTYSINGLEVALUE({_step_str(name)},$,IFCLABEL({_step_str(str(value))}),$)')}"
+                        for name, value in (("Opening", part["number"]), ("Bars", part["bars"] or "-"),
+                                            ("Links", part["links"] or "-"), ("Review", ", ".join(part["checks"]) or "-")))
+        l_set = b.add(f"IFCPROPERTYSET('{b.guid('pset:' + part['id'])}',#{owner},'SCAFFOLD_Lintel',$,({refs}))")
+        b.add(f"IFCRELDEFINESBYPROPERTIES('{b.guid('pset-rel:' + part['id'])}',#{owner},$,$,(#{l_ent}),#{l_set})")
+
     # ── Foundations & Piles (Driven Square vs Bored Circular) ─────────────
     ground_elev = storey_elev_by_id[ground_sid]
     force_unit = b.add("IFCSIUNIT(*,.FORCEUNIT.,.KILO.,.NEWTON.)") if any(
