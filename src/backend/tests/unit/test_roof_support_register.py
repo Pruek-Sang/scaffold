@@ -258,6 +258,7 @@ def test_views_show_every_part_once_from_opposite_sides(houses: dict[str, dict[s
         roof = roof_supports(spec)
         sets = frame_sets(roof, ROLES)
         assert [s["number"] for s in sets] == list(range(1, len(sets) + 1))
+        assert len({(s["kind"], s["roof"], s["name"]) for s in sets}) == len(sets)  # No two rows of the key read the same.
         steel = Counter(i["id"] for s in sets if s["kind"] in {"support", "rafter", "purlin"} for i in s["items"])
         assert steel == Counter(m["id"] for p in roof["planes"] for m in p["members"])
         total = sum(s["total_m"] for s in sets if s["kind"] in {"support", "rafter", "purlin"})

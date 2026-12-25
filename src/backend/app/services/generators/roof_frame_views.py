@@ -55,7 +55,9 @@ def frame_sets(roof: Row, roles: dict[str, str]) -> list[Row]:
     for plane in roof["planes"]:
         kinds = dict.fromkeys((m["layer"], m["role"], m["plies"]) for m in plane["members"])
         for layer, role, plies in kinds:
-            add(layer, plane["label"], roles[role], [
+            # Verge rafters can have more channels than the inner ones. The key then names the count.
+            built = f" {plies} ชั้น" if sum(kind[:2] == (layer, role) for kind in kinds) > 1 else ""
+            add(layer, plane["label"], f"{roles[role]}{built}", [
                 {"id": m["id"], "a": tuple(m["axis_mm"][0]), "b": tuple(m["axis_mm"][1])} for m in plane["members"]
                 if (m["layer"], m["role"], m["plies"]) == (layer, role, plies)], plies)
     add("tie", "คอนกรีต", "คานรัดหัวเสา RB", [
