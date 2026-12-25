@@ -510,9 +510,10 @@ def _draw_meets(
                 c, x, cursor, width - 6, section_title="ท่อกับผิวฝ้าและจุดติดตั้ง", typo=typo, min_y=y,
                 notes=ceiling_notes(page["shown"], page["anchors"]))
     sx, sy, sw, sh = side
-    behind: dict[str, list[str]] = {}
+    # A piece drawn in two parts, such as a toilet, covers the same outlet twice.
+    behind: dict[str, dict[str, None]] = {}
     for row in page["covered"]:
-        behind.setdefault(row["piece"], []).append(f"{row['label']} ({row['level_m']:.2f})")
+        behind.setdefault(row["piece"], {})[f"{row['label']} ({row['level_m']:.2f})"] = None
     cursor = draw_go_eng_panel_notes(
         c, sx, sy + sh - 4, sw, section_title="เต้ารับและสวิตช์หลังเฟอร์นิเจอร์", typo=typo, min_y=sy + 4,
         notes=[*(f"{piece}: {', '.join(names)}" for piece, names in sorted(behind.items())),
