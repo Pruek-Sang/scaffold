@@ -634,6 +634,16 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                 expected_walls.update((w["name"], kind) for w in scene.get(category) or [])
             exported = re.findall(r"IFCWALL\('[^']+',#\d+,'([^']+)',[^;\n]+,\.([A-Z]+)\.\)", text)
             assert Counter(exported) == expected_walls
+            # A count can agree while one part is gone or two parts stand in each other's place.
+            from tests.helpers.ifc_parts import broken_files, part_faults
+
+            faults = part_faults(scene, text)
+            assert not faults, faults[:6]
+            broken_parts = broken_files(text)
+            assert {"IFCWALL without a body", "IFCWINDOW without a body", "two IFCWINDOW exchanged",
+                    "IFCBEAM without a body", "a drain of another type", "two drains exchanged"} <= broken_parts.keys()
+            for name, content in broken_parts.items():
+                assert content != text and part_faults(scene, content), f"The part check misses: {name}"
             lamps = [d for d in scene["electrical_devices"] if d["type"] == "light"]
             assert text.count("IFCLIGHTFIXTURE(") == len(lamps)
             hosts = re.findall(r"IFCPROPERTYSINGLEVALUE\('LightHostId',\$,IFCTEXT\('([^']+)'\)", text)
