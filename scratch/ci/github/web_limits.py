@@ -102,10 +102,12 @@ def main(family, hand, out):
                     "case": row["case"], "documents": len(issued), "seconds": round(time.monotonic() - started),
                     "promotion": promotion.get("status"), "gate_status": promotion.get("gate_status"),
                     "open": {g["code"]: g["problems"] for g in promotion.get("gates", []) if g["status"] != "PASS"}})
-                # The reviewed drawings of each version explain a held swap.
-                drawings = issued["FLR-PLAN-DXF"]
-                (Path(out) / f"{row['case']}-FLR-PLAN-DXF.zip").write_bytes(
-                    house.download("FLR-PLAN-DXF", drawings, drawings["file_format"]))
+                # These use the web's soil, panel and price tables, which the other CI houses do not.
+                folder = Path(out) / row["case"]
+                folder.mkdir()
+                for code, record in issued.items():
+                    extension = record["file_format"]
+                    (folder / f"{code}.{extension}").write_bytes(house.download(code, record, extension))
     except ParityError as exc:
         result["stopped"] = str(exc)
     except Exception as exc:  # Only the type is safe on a public log.
