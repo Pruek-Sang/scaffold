@@ -146,6 +146,7 @@ def without_verified_eave_drainage(snapshot: dict[str, Any]) -> dict[str, Any]:
         hip_roof_frame.verify(snapshot)
         snapshot = deepcopy(snapshot)
         del snapshot["hip_frame_sha256"]
+        snapshot.pop(hip_roof_frame.WIND_KEY, None)
         del snapshot["ancillary_geometry"]["roof_planes"][0]["properties"]["structure_layout"]
     snapshot = without_verified_draft_design(snapshot)
     from app.services.calculators.roof_draft_drainage import HIP_RULE, is_hip_declaration

@@ -517,7 +517,8 @@ class RoofPlanGenerator(BaseGenerator):
             )
         notes.extend([f'Screened members  /  max ratio {use:.3f}',
                       "Check section strength and deflection" if not all(r["passes"] for r in frame["checks"])
-                      else "Section screen only", f'Assumed uplift {basis["wind_uplift_kpa"]:.2f} kPa'])
+                      else "Section screen only", f'Assumed uplift {basis["wind_uplift_kpa"]:.2f} kPa',
+                      *([f'Wind {basis["wind"]["source"]}'] if basis.get("wind") else [])])
         draw_go_eng_panel_notes(c, px, py+ph, pw, section_title="MEMBERS", notes=notes, typo=typo, min_y=py)
         plan_page = c.getPageNumber()
         c.showPage()
@@ -590,6 +591,8 @@ class RoofPlanGenerator(BaseGenerator):
         draw_go_eng_panel_notes(
             c, px, py+ph, pw, section_title="DESIGN BASIS",
             notes=[f'Assumed wind uplift {basis["wind_uplift_kpa"]:.2f} kPa',
+                   *([f'Wind {basis["wind"]["source"]}. Purlins at the roof corner '
+                      f'{basis["wind"]["purlin_kpa"][1]:.2f} kPa'] if basis.get("wind") else []),
                    "Negative values indicate uplift at the screened supports.", *seat_notes,
                    "Reactions exclude unanalysed joints. Anchor selection pending site wind and substrate.",
                    f"Q = C i A / 60   C = {coeff:g}", f"Draft rainfall {intensity:g} mm/h. 200 mm/h sensitivity only.",

@@ -18,7 +18,7 @@ from shapely.ops import unary_union
 from app.services.calculators.civil_v2.cz_purlin_dsm import PURLIN_CATALOG
 from app.services.calculators.civil_v2.rc_detailing import hook_development_mm, hook_extension_m
 from app.services.calculators.roof_draft_design import (
-    ROOF_ACTION_CASES, STEEL_E_MPA, RoofTransferError, _capacity, draft_load_trace, draft_load_transfer,
+    ROOF_ACTION_CASES, STEEL_E_MPA, RoofTransferError, _capacity, basis_site, draft_load_trace, draft_load_transfer, roof_wind,
 )
 
 Row = dict[str, Any]
@@ -323,13 +323,20 @@ def _traces(geometry: Row, frame: Row | None, gravity: Row | None) -> list[tuple
 
     if frame is not None:
         plane, = planes
-        both = []
-        for policy in (gravity, light):
+        solved = plane["properties"]["solved_geometry"]
+        wind = roof_wind(basis_site(frame["basis"]), solved)
+
+        def replay(policy: Row | None, local: bool = False) -> tuple[Row, Row]:
             trace: Row = {}
-            result = hip_load_transfer(plane["properties"]["solved_geometry"], frame["members"], frame["upper_grid_mm"],
-                                       policy or {}, ridge_on_beams=True, trace=trace)
-            both.append((trace, result))
-        (full, result), (less, other) = both
+            return trace, hip_load_transfer(solved, frame["members"], frame["upper_grid_mm"], policy or {}, ridge_on_beams=True,
+                                            trace=trace, wind=wind, member_wind=local)
+
+        (full, result), (less, other) = replay(gravity), replay(light)
+        if wind:
+            # Rafters and their seats see the local wind. Hips, ridges and concrete see the wind of the main members.
+            own, own_light = replay(gravity, True)[0], replay(light, True)[0]
+            full["rafters"], less["rafters"] = own["rafters"], own_light["rafters"]
+            full["seat_points"] = merge({"beam_points": own["beam_points"]}, {"beam_points": own_light["beam_points"]})["beam_points"]
         nodes = [{**n, "actions_kn": {**n["actions_kn"], "light_dead_kn": m["actions_kn"]["dead_kn"]}}
                  for n, m in zip(result["node_posts"], other["node_posts"], strict=True)]
         return [(plane, {"members": frame["members"]}, {**merge(full, less), "nodes": nodes})]
@@ -338,6 +345,9 @@ def _traces(geometry: Row, frame: Row | None, gravity: Row | None) -> list[tuple
         design = (plane.get("properties") or {}).get("draft_design")
         if design:
             trace = merge(draft_load_trace(plane, gravity), draft_load_trace(plane, light))
+            if basis_site(design["basis"]) and plane["properties"]["solved_geometry"]["roof_family"] == "gable":
+                own = merge(draft_load_trace(plane, gravity, member_wind=True), draft_load_trace(plane, light, member_wind=True))
+                trace["seat_points"] = own["beam_points"]
             moved, spared = draft_load_transfer(plane, gravity), draft_load_transfer(plane, light)
             if moved and spared:
                 spare = {r["column_id"]: r["actions_kn"]["dead_kn"] for r in spared["column_reactions"]}
@@ -504,7 +514,7 @@ def plan_roof_structure(geometry: Row, frame: Row | None, gravity: Row | None, p
             code = onto(point["at_mm"], point["source"], point["actions_kn"])
             if code is None:
                 gaps.append(f"{point['source']} has no ring beam under it")
-        seat_rows += trace.get("beam_points", [])
+        seat_rows += trace.get("seat_points", trace.get("beam_points", []))
     heads = {str(w["id"]): base + 1000 * float(w["height_m"]) for w in geometry.get("walls") or []
              if str(w.get("floor_id")) == str(top_floor["id"]) and w.get("height_m") is not None}
     head = max(heads.values(), default=float(ring_top))
@@ -701,12 +711,14 @@ def _bracing(plane: Row, design: Row, gables: list[Row]) -> Row:
 
 def _seats(structure: Row, rafters: list[Row], faces: list[Row], traces: list[tuple[Row, Row, Row]], fc: float) -> list[Row]:
     """Plates, bolts and welds at each kind of support for its largest push and pull."""
+    # Each kind of seat starts at its smallest bolts. Bolts that are too weak take the next size, and no depth means a through bolt.
     ring = structure["ring_beams"][0]["design"]
     half = float(ring.get("width_mm") or RING_WIDTHS[0]) / 2
     rows: list[Row] = []
 
     def add(code: str, name: str, loads: list[Row], count: int, plate: tuple[int, int, int], bolts: tuple[int, int], embed: float,
-            weld_mm: float, weld_leg: float, *, side: bool = False, through: bool = False) -> None:
+            weld_mm: float, weld_leg: float, *, side: bool = False, through: bool = False,
+            larger: tuple[tuple[tuple[int, int], float], ...] = ()) -> None:
         if not loads or not count:
             return
         push = max(max(_sum(p, f) for f in CASES.values()) for p in loads)
@@ -732,9 +744,17 @@ def _seats(structure: Row, rafters: list[Row], faces: list[Row], traces: list[tu
                      "tension_capacity_kn": round(tension, 2), "shear_capacity_kn": round(shear, 2), "weld_capacity_kn": round(weld, 2),
                      "bearing_capacity_kn": round(bearing, 2), "plate_kg": round(math.prod(plate) * 7.85e-6, 3),
                      "ratio": round(ratio, 3), "passed": ratio <= 1})
+        if ratio > 1 and larger:
+            rows.pop()
+            add(code, name, loads, count, plate, larger[0][0], larger[0][1], weld_mm, weld_leg, side=side,
+                through=not larger[0][1], larger=larger[1:])
 
     wide = int(2 * half)
-    add("S1", "จันทันบนคาน RB", [p["actions_kn"] for p in rafters], len(rafters), (100, min(wide, 150), 6), (2, 12), 120, 200, 3)
+    # A plate wider than the thickest rafter leaves room for the bolts beside it.
+    across = max((int(m["plies"]) * int(PURLIN_CATALOG[m["section"]].flange_mm) for _, design, _ in traces for m in design["members"]
+                  if m["role"] == "rafter"), default=100)
+    add("S1", "จันทันบนคาน RB", [p["actions_kn"] for p in rafters], len(rafters),
+        (100 if across <= 100 else across + 100, min(wide, 150), 6), (2, 12), 120, 200, 3, larger=(((4, 12), 150), ((4, 16), 150), ((4, 16), 200)))
     carriers = [row for _, _, trace in traces for row in trace.get("carriers", {}).values() if "column_actions_kn" in row]
     add("S2", "ตะเข้บนหัวเสา", [{**row["column_actions_kn"], "light_dead_kn": 0.8 * row["column_actions_kn"]["dead_kn"]} for row in carriers],
         len(carriers), (150, 150, 9), (4, 12), 150, 300, 4)
@@ -749,7 +769,8 @@ def _seats(structure: Row, rafters: list[Row], faces: list[Row], traces: list[tu
         held = [f for f in faces if f["role"] == role]
         loads = [r["actions_kn"] for _, _, trace in traces for r in trace.get("columns", [])
                  if any(f["member"] in r["source_carrier_ids"] for f in held)]
-        add(code, name, loads, len(held), (100, 150, 9), (4, 12), 120, 250, 4, side=True)
+        add(code, name, loads, len(held), (100, 150, 9), (4, 12), 120, 250, 4, side=True,
+            larger=(((4, 16), 120), ((4, 16), 150), ((4, 16), 0)))
     ledger = [p for r in structure["ring_beams"] for p in r["points"] if p["source"] == r.get("ledger")]
     add("S9", "คานเกาะโรงรถ เข้าข้างคาน RB", [p["actions_kn"] for p in ledger], len(ledger), (100, 100, 6), (2, 12), 0, 200, 3,
         side=True, through=True)

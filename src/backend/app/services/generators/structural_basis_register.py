@@ -112,7 +112,9 @@ def pending_rows(civil_v2: Mapping[str, Any], roof_register: Any = None) -> list
     if str(profile["seismic"].get("status")) in {"NEEDS_SITE_DATA", "PENDING", "None"}:
         rows.append(["แผ่นดินไหว", "ยังไม่ได้คำนวณ รอจังหวัดและชั้นดิน", "C3 ชุด U5 U6, STR-CALC ข้อ 6.1"])
     if _roof_checks(civil_v2):
-        rows.append(["แรงลมบนหลังคา", "ค่าสมมติ รอที่ตั้งและสภาพโดยรอบ", "A7, C3, STR-CALC ข้อ 6.2"])
+        sited = any("Wind: " in str(check["loads"].get("load_source")) for check in _roof_checks(civil_v2))
+        rows.append(["แรงลมบนหลังคา", "คำนวณจากจังหวัดอ้างอิง รอที่ตั้งจริงและสภาพโดยรอบ" if sited
+                     else "ค่าสมมติ รอที่ตั้งและสภาพโดยรอบ", "A7, C3, STR-CALC ข้อ 6.2"])
     strength = _register_values(roof_register).get("material_defaults.concrete_fck_mpa")
     if strength is not None and abs(float(strength) - float(material["fc_mpa"])) > 0.01:
         rows.append(["คอนกรีต จุดรองรับหลังคา",

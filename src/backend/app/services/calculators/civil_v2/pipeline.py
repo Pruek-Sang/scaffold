@@ -237,9 +237,10 @@ def run_civil_v2_pipeline(
 
     def prepare_roof(columns: list[dict[str, Any]]) -> dict[str, Any] | None:
         from app.services.calculators import hip_roof_frame
+        from app.services.calculators.roof_site_wind import site_wind
 
         anc["columns_v2"] = columns
-        frame: dict[str, Any] | None = hip_roof_frame.attach(updated_geometry)
+        frame: dict[str, Any] | None = hip_roof_frame.attach(updated_geometry, site_wind(spec.get("site")))
         hip_frame["frame"] = frame
         return frame
 

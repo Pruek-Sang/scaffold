@@ -1018,7 +1018,7 @@ async def execute_design_run(
             runtime_snapshot["muji_plan_review"] = verify_muji_plan(
                 architecture_snapshot, pilot_config["pilot_area_ledger"]
             )
-            architecture_snapshot = with_draft_gutters(architecture_snapshot, draft)
+            architecture_snapshot = with_draft_gutters(architecture_snapshot, draft, spec.spec_json.get("site"))
         elif hip_fixed:
             from app.services.calculators.roof_draft_drainage import with_hip_gutters
 
@@ -1445,7 +1445,8 @@ async def execute_design_run(
                 )
                 v2_out = await asyncio.to_thread(
                     run_civil_v2_pipeline,
-                    spec=house_spec,
+                    # The calculator payload has no site section. The roof wind reads the province from it.
+                    spec={**house_spec, "site": spec.spec_json.get("site")},
                     architecture_geometry=v2_geometry_src,
                     water_tank_volume_l=tank_vol_l,
                     solar_panel_count=sol_panels,

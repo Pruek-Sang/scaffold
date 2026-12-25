@@ -13,6 +13,7 @@ from app.services.archetype_catalog import (
     resolve_reference_view,
     views_manifest_digest,
 )
+from app.services.calculators.roof_site_wind import PROVINCE_CHOICES
 from app.services.sanitary_products import (
     CHOICE_FIELDS, HOT_WATER_CHOICES, HOT_WATER_FIELD, choices as product_choices,
 )
@@ -109,6 +110,7 @@ _group("บ้านและห้อง", [
     ("program.economical_design_requested", "เน้นประหยัด", "", YES_NO),
 ])
 _group("ที่ดินและทิศ", [
+    ("site.province", "จังหวัด", "", PROVINCE_CHOICES),
     ("site.plot_width_m", "หน้ากว้าง", "ม.", []),
     ("site.plot_depth_m", "ความลึก", "ม.", []),
     ("site.land_area_sqw", "เนื้อที่ตามเอกสาร", "ตร.ว.", []),

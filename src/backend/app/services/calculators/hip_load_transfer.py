@@ -15,6 +15,7 @@ from typing import Any
 
 from shapely.geometry import LineString, Polygon, box
 
+from app.services.calculators.roof_site_wind import RoofWind
 from app.services.calculators.roof_draft_design import (
     ROOF_ACTION_CASES,
     RoofTransferError,
@@ -124,15 +125,17 @@ def _pair(loads: list[tuple[float, Actions]], first: float, second: float) -> tu
 
 def hip_load_transfer(
     solved: dict[str, Any], members: list[dict[str, Any]], columns: list[list[Any]], gravity: dict[str, float],
-    *, ridge_on_beams: bool = False, trace: dict[str, Any] | None = None,
+    *, ridge_on_beams: bool = False, trace: dict[str, Any] | None = None, wind: RoofWind | None = None,
+    member_wind: bool = False,
 ) -> dict[str, Any]:
     """Trace the drawn HIP members to the eligible upper columns, given as ID, x and y in mm.
 
     Runs stored before the ridge stood on the column-line beams replay without ``ridge_on_beams``.
 
     A given trace receives every point load on the column-line beams and the full loading of each carrier.
+    ``member_wind`` takes the local wind of the rafters in place of the wind of the main members.
     """
-    loads = roof_surface_loads(gravity)
+    loads = roof_surface_loads(gravity, wind)
     position = {str(row[0]): (float(row[1]), float(row[2])) for row in columns}
     reactions = {key: _dead_action(0.0) for key in position}
     carriers: dict[str, set[str]] = {key: set() for key in position}
@@ -198,6 +201,9 @@ def hip_load_transfer(
                     if part.geom_type != "Polygon" or part.is_empty:
                         continue
                     # All faces share one slope, so the stored roof areas divide in plan proportion.
+                    if wind is not None and member_wind:
+                        down, up = wind.at(*face.xy(part.centroid.x, part.centroid.y))
+                        loads = {**loads, "wind_down_kpa": down, "wind_uplift_kpa": up}
                     onto_rafters(face, part.centroid.x, part.centroid.y,
                                  surface_actions(loads, surface_m2 * part.area / cover, plan_m2 * part.area / cover))
         for member, start, stop in purlins:
@@ -333,6 +339,7 @@ def hip_load_transfer(
     record = transfer_record(
         loads=loads, surface_m2=surface_m2, plan_m2=plan_m2, steel_kn=math.fsum(weight.values()),
         points=points, columns=position, reactions=reactions, carriers=carriers, moment_limit_kn_m=MOMENT_LIMIT_KN_M,
+        member_wind=wind is not None and member_wind,
     )
     return {
         "schema": record.pop("schema"),
