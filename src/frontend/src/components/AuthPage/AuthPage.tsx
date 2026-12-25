@@ -1,13 +1,19 @@
 import { ArrowRight, Minus, Plus } from "lucide-react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { type FormEvent, lazy, Suspense, useState } from "react";
+import {
+  type ComponentType,
+  type FormEvent,
+  lazy,
+  Suspense,
+  useState,
+} from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { ApiError, loginUser, registerUser } from "../../services/scaffoldApi";
 import { useAuthStore } from "../../stores/authStore";
 import "./AuthPage.css";
 
 // The form must work before the drawing arrives, and without it.
-const HouseShowcase = lazy(() =>
+const HouseShowcase = lazy<ComponentType>(() =>
   import("./HouseShowcase").catch(() => ({ default: () => null })),
 );
 
