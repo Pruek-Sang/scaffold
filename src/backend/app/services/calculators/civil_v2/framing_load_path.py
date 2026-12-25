@@ -297,8 +297,8 @@ def _keep_supports_on_walls(
     """
     half = float(policy["default_column_section_m"]) / 2
     minimum, maximum = float(policy["target_min_span_m"]), float(policy["target_max_span_m"])
-    lines = {str(w.get("id")): LineString([(float(w[f"{e}_x_m"]), float(w[f"{e}_y_m"])) for e in ("start", "end")])
-             for w in walls}
+    lines = {str(w.get("id") or f"wall-{i}"): LineString([(float(w[f"{e}_x_m"]), float(w[f"{e}_y_m"])) for e in ("start", "end")])
+             for i, w in enumerate(walls)}
     if not lines:
         return base
     network = unary_union(list(lines.values()))
@@ -536,6 +536,13 @@ def build_framing_grid(
     before = result
     result = _keep_supports_on_walls(
         result, walls, architecture_geometry.get("openings") or [], framing_policy, reflect=reflect)
+    # The roof of a saved plan stands on its stored columns. Only a plan placed on the moved axis may use it.
+    stored = (architecture_geometry.get("ancillary_geometry") or {}).get("columns") or []
+    for move in result.axis_moves:
+        places = {round(float(c[f"{str(move['axis']).lower()}_m"]), 4) for c in stored}
+        if move["from_m"] in places and move["to_m"] not in places:
+            result = before
+            break
     coordinated = architecture_geometry.get("opening_framing_coordination")
     if coordinated is not None:
         # A plan saved before the wall rule keeps the grid that its openings were placed for.

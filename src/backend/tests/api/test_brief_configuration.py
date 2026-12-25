@@ -1172,7 +1172,7 @@ async def _frame_readback(
             assert float(soffit_rows[0]["quantity"]) == pytest.approx(19.14, abs=1e-3)
             assert soffit_rows[0]["unit"] == "m2" and soffit_rows[0]["discipline"] == "architecture"
             assert soffit_rows[0]["quantity_evidence_id"] not in billed
-            assert run["result_summary"]["boq_item_count"] == 88  # Pedestal concrete has its own row.
+            assert run["result_summary"]["boq_item_count"] == 87  # No beam needs DB20 since every column stands on a wall line.
             assert run["result_summary"]["boq_pending_rate_count"] == 37
             assert Decimal(str(boq["grand_total_thb"])) == expected
             park_room_id = next(

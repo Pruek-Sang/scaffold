@@ -340,3 +340,20 @@ def test_a_column_line_moves_to_the_wall_that_carries_every_column(mirror: bool)
                           "position_along_wall_m": (5.4 - host["start_y_m"]) * sign - (0 if sign > 0 else .9)}]
     kept = build_framing_grid(house, policy)
     assert kept.axis_moves == () and start in kept.x_axes
+
+
+@pytest.mark.parametrize("mirror", [False, True])
+def test_a_new_plan_and_its_frame_choose_the_same_column_line(mirror: bool) -> None:
+    from app.services.calculators.civil_v2.framing_load_path import build_framing_grid
+
+    policy = resolve_civil_v2_profile({})["framing_policy"]
+    house = _house_with_a_short_wall(mirror)
+    grid = build_framing_grid(house, policy)
+    # Walls that have no database number yet are still separate walls.
+    unnamed = {**house, "walls": [{k: v for k, v in w.items() if k != "id"} for w in house["walls"]]}
+    assert build_framing_grid(unnamed, policy).x_axes == grid.x_axes
+    # The roof of a saved plan stands on its stored columns, so the frame stays under them.
+    move, = grid.axis_moves
+    for x, moved in ((move["from_m"], ()), (move["to_m"], grid.axis_moves)):
+        house["ancillary_geometry"] = {"columns": [{"x_m": x, "y_m": 0.0}]}
+        assert build_framing_grid(house, policy).axis_moves == moved

@@ -3905,7 +3905,7 @@ async def materialize_brief_to_rooms(
         "rooms": room_rows,
         "boundaries": [{"room_id": vertex.room_id, "vertex_order": vertex.vertex_order,
                         "x_m": vertex.x_m, "y_m": vertex.y_m} for vertex in vertices],
-        "walls": [{key: getattr(wall, key) for key in ("start_x_m", "start_y_m", "end_x_m", "end_y_m")}
+        "walls": [{key: getattr(wall, key) for key in ("id", "start_x_m", "start_y_m", "end_x_m", "end_y_m")}
                   for wall in walls],
         "ancillary_geometry": {"stair_shafts": [
             {key: getattr(stair, key) for key in
