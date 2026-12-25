@@ -19,7 +19,7 @@ from typing import Any
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from fastapi.responses import JSONResponse
-from sqlalchemy import select
+from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import load_only
 
@@ -32,6 +32,7 @@ from app.models.run_results import DesignRun
 from app.repositories.base import BaseRepository
 from app.schemas.common import PaginationParams, PaginatedResponse
 from app.schemas.spec import (
+    LayoutDraftRead,
     LayoutPromotionRead,
     ProjectSpecCreate,
     ProjectSpecRead,
@@ -116,6 +117,32 @@ async def list_specs(
         items=items, total=total,  # type: ignore[arg-type]
         offset=pagination.offset, limit=pagination.limit,
     )
+
+
+# This fixed path must stay above "/{spec_id}".
+@router.get("/layout-drafts", response_model=list[LayoutDraftRead])
+async def list_layout_drafts(
+    project: Project = Depends(require_project_access(AccessPolicy.READ)),
+    db: AsyncSession = Depends(get_db),
+) -> list[LayoutDraftRead]:
+    """List the newest swapped layouts that are not the active design, so each can be opened by its run."""
+    # A draft whose server stopped is held once its promotion is read. Say so here without a write.
+    stopped = LayoutDraft.status.in_(("calculating", "checking")) & (LayoutDraft.lease_expires_at <= func.now())
+    rows = await db.execute(
+        select(
+            LayoutDraft.spec_id, ProjectSpec.version, LayoutDraft.source_spec_id, LayoutDraft.design_run_id,
+            DesignRun.status.label("run_status"),
+            case((stopped, "held"), else_=LayoutDraft.status).label("status"),
+            case((stopped, "GATE_FAILED"), else_=LayoutDraft.gate_status).label("gate_status"),
+            LayoutDraft.created_at,
+        )
+        .join(ProjectSpec, ProjectSpec.id == LayoutDraft.spec_id)
+        .outerjoin(DesignRun, DesignRun.id == LayoutDraft.design_run_id)
+        .where(LayoutDraft.project_id == project.id, LayoutDraft.status != "promoted")
+        .order_by(LayoutDraft.created_at.desc(), LayoutDraft.id.desc())
+        .limit(20)
+    )
+    return [LayoutDraftRead.model_validate(row) for row in rows]
 
 
 @router.get("/{spec_id}", response_model=ProjectSpecRead)
