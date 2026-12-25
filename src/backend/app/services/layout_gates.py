@@ -111,7 +111,7 @@ def can_promote(gates: list[dict[str, Any]], *, preliminary: bool = False) -> bo
 
 
 async def evaluate_gates(db: AsyncSession, context: GateContext) -> list[dict[str, Any]]:
-    rows = []
+    rows: list[dict[str, Any]] = []
     for code in REQUIRED_GATES:
         checker = _CHECKERS.get(code)
         if checker is None:
