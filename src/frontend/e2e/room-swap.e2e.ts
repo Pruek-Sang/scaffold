@@ -210,8 +210,10 @@ for (const [hand, choice] of [["left", "ใช้ผังทดลอง จอ
 
     // The old version stays readable, and it cannot start another change.
     expect(plan(await openCanvas(page, projectId, first.run_id))).toEqual(before);
-    await preview(page);
-    await expect(page.getByTestId("room-swap-panel").getByRole("alert")).toContainText("ไม่ใช่รุ่นล่าสุด");
+    const old = page.getByTestId("room-swap-panel");
+    await expect(old.getByRole("note")).toContainText("ดูได้อย่างเดียว");
+    await expect(old.getByRole("combobox")).toHaveCount(0);
+    await expect(old.getByRole("button")).toHaveCount(0);
     await shot("V1-again");
 
     const third = await swap(page, projectId, await openCanvas(page, projectId));
