@@ -120,13 +120,35 @@ def test_panel_price_is_specific_to_both_final_ratings(phases: int, amps: int) -
 
 
 @pytest.mark.parametrize("phases, amps", [(None, 40), (True, 40), (2, 40), (3, None), (1, 0),
-                                         (3, True), (1, float("nan")), (1, 40.5)])
+                                         (3, True), (1, float("nan")), (1, 40.5), (3, "40"), (1, float("inf"))])
 def test_incomplete_panel_cannot_pick_a_generic_price(phases, amps) -> None:
     from app.services.calculators.boq_selection import panel_selection
 
     panel = panel_selection({"phase_count": phases, "main_breaker_a": amps})
     assert panel["pricing_hold"] and "required_rating" not in panel
     assert panel["catalog_code"].startswith("REQUIREMENT-")
+
+
+def test_budget_preserves_unpriced_measurement_until_a_real_rate_is_present() -> None:
+    from app.services.calculators.boq_budget import resolve_scope
+
+    key = "boq.floor_finish.a"
+    hold = dict(ref=key, name="FL1", quantity=10.5, unit="m2", amount=None, status="UNPRICED", reason="SKU pending")
+    review = dict(pending=[hold], scope=[], prices=[])
+    budget = dict(run="r", items=[], covered=[], unmatched=[key])
+    decision, = resolve_scope(review, budget)
+    assert decision == dict(ref=key, name="FL1", quantity=10.5, unit="m2", project_state="UNPRICED",
+                            budget_state="UNPRICED", basis="SKU pending")
+    quote = dict(ref=key, group="measured", status="PROVISIONAL", code="test", quantity=10.5, unit="m2",
+                 total_price_thb=105, source="test", version="1", vat_basis="VAT_EXCLUDED")
+    for invalid in (dict(unmatched=[]), dict(unmatched=[key, key]), dict(unmatched=["other"]), dict(items=[quote])):
+        with pytest.raises(ValueError):
+            resolve_scope(review, {**budget, **invalid})
+    for invalid in (dict(amount=0), dict(reason=""), dict(quantity=0)):
+        with pytest.raises(ValueError, match="invalid unpriced measurement"):
+            resolve_scope({**review, "pending": [{**hold, **invalid}]}, budget)
+    priced, = resolve_scope(review, {**budget, "items": [quote], "unmatched": []})
+    assert priced["budget_state"] == "PROVISIONAL" and priced["basis"] == "test"
 
 
 def test_floor_selections_survive_quantity_rebuild_and_pending_export() -> None:

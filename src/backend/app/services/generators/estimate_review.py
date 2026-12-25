@@ -985,7 +985,7 @@ def _attach_budget(workbook: Any, budget: dict[str, Any]) -> None:
         trace.page_setup.fitToHeight = 0
         trace.print_title_rows = "1:3"
         trace.merge_cells("A1:G1")
-        trace["A1"] = "ตรวจความครบถ้วนของงบเบื้องต้น • PROVISIONAL • ไม่บวกซ้ำกับงบทั้งหลัง"
+        trace["A1"] = f"ตรวจความครบถ้วนของงบเบื้องต้น • {budget['status']} • ไม่บวกซ้ำกับงบทั้งหลัง"
         trace.merge_cells("A2:G2")
         trace["A2"] = f"Run {budget['run']} • สถานะโครงการและการตั้งงบแยกกัน • INCLUDED รวมในแถวที่ระบุแล้ว"
         trace.append(["รหัสปริมาณ", "รายการ", "ปริมาณ", "หน่วย", "สถานะโครงการ", "การตั้งงบ", "รหัสหรือเหตุผล"])
