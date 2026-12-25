@@ -54,6 +54,7 @@ from app.services.generators.pdf_design_system import (
 from app.services.generators.pdf_fonts import get_pdf_font_name
 from app.services.calculators.civil_v2.framing_load_path import verify_roof_distribution
 from app.services.calculators.civil_v2.rebar_takeoff import rc_detail_pages
+from app.services.calculators.civil_v2.profile_v2 import ASSUMED_PILE_SAFE_LOAD_KN
 from app.services.calculators.structural_document import (
     footing_pressure_label, foundation_failures, pile_load_label, soil_basis_label,
 )
@@ -400,8 +401,10 @@ class FoundationPlanGenerator(BaseGenerator):
                     f"{code} {', '.join(reasons)}" for code, reasons in failures.items()))
             capacities = sorted({float(row["pile_safe_load_kn"]) for row in rows if row.get("pile_safe_load_kn")})
             if capacities:
-                notes.append(f"กำลังเสาเข็มที่ใช้คำนวณ {', '.join(f'{value:g}' for value in capacities)} kN ต่อต้น "
-                             "เป็นค่าตั้งต้นของแบบร่าง ต้องยืนยันจากผลสำรวจดิน (u = แรงต่อกำลังเข็ม)")
+                source = (" (ASSUMED ค่าบนของช่วง 15–20 ตัน เข็ม I-22 ยาว 21 ม.)"
+                          if capacities == [ASSUMED_PILE_SAFE_LOAD_KN] else "")
+                notes.append(f"กำลังเสาเข็มที่ใช้คำนวณ {', '.join(f'{value:g}' for value in capacities)} kN ต่อต้น{source} "
+                             "ต้องยืนยันจากผลสำรวจดินและตารางเข็มของวิศวกร (u = แรงต่อกำลังเข็ม)")
             if takeoff:
                 notes.append(
                     f"คอนกรีตสุทธิ (Net Concrete): {takeoff.get('total_net_concrete_m3', 0):.3f} ลบ.ม.  |  "

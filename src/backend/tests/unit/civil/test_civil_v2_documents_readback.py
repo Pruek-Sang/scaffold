@@ -279,7 +279,7 @@ def test_str_calc_prints_frozen_member_sections_and_discloses_unknown_pile_lengt
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("capacity", (200.0, 20.0))
+@pytest.mark.parametrize("capacity", (196.1, 20.0))
 async def test_a_failed_pile_cap_is_stated_in_every_document(capacity: float) -> None:
     """The same house with a usable pile and with a pile that no cap of the largest size can use."""
     from app.services.calculators.structural_document import foundation_failures
@@ -312,6 +312,8 @@ async def test_a_failed_pile_cap_is_stated_in_every_document(capacity: float) ->
         for name in failed:
             assert f"{name} " in text and "Pile load" in text, (code, name)
         assert ("Pile load" in text) is bool(failed), code
+        if code == "C4":
+            assert ("ASSUMED" in text) is (capacity == 196.1)
         if code == "X2":
             assert f"(Foundation Design) {'FAIL' if failed else 'PASS'}" in text
 

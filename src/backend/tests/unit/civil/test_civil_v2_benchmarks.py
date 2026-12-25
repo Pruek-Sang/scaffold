@@ -460,10 +460,10 @@ def test_pile_cap_bars_fit_the_side_they_run_along(piles: int) -> None:
 
 
 def test_pile_cap_adds_piles_until_every_pile_carries_its_share() -> None:
-    """HIP column B-2 on 50 kPa soil needs a fifth pile of 200 kN. A load beyond the largest cap must say that it fails."""
+    """HIP column B-2 on 50 kPa soil needs a fifth pile of 20 t. A load beyond the largest cap must say that it fails."""
     from app.services.calculators.structural_document import foundation_failures
 
-    def cap(p_kn: float, moment: float = 0.0, capacity: float = 200.0) -> dict[str, Any]:
+    def cap(p_kn: float, moment: float = 0.0, capacity: float = 196.1) -> dict[str, Any]:
         return design_pile_cap_aci318(
             cap_code="PC5", column_label="C-B2", grid_ref="B-2", x_m=5.0, y_m=8.0, col_c1_m=0.20, col_c2_m=0.35,
             service_p_kn=p_kn, service_mx_knm=moment, service_my_knm=moment, factored_pu_kn=1.41 * p_kn,
@@ -474,7 +474,7 @@ def test_pile_cap_adds_piles_until_every_pile_carries_its_share() -> None:
     hip = cap(776.318)
     assert hip["pile_count"] == 5 and hip["passed"] and hip["pile_utilization"] <= 1.0
     counts = []
-    for p_kn in range(100, 1551, 50):
+    for p_kn in range(100, 1501, 50):
         for moment in (0.0, 20.0):
             row = cap(float(p_kn), moment)
             assert row["passed"], (p_kn, moment, foundation_failures({"foundations": [row]}))
