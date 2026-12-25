@@ -690,7 +690,9 @@ def _draw_section_open_room(
         lanes={"vehicle_clear": x + clearance.station_mm},
         label_offset=150.0 if clearance.station_mm <= (left + right) / 2 else -720.0,
     )
-    text(f"CLEAR UNDER {clearance.member}", "SECTION_VEHICLE_CLEARANCE", 1350.0,
+    # The measured number stands at half the clear height, so the note keeps a row above it.
+    text(f"CLEAR UNDER {clearance.member}", "SECTION_VEHICLE_CLEARANCE",
+         max(1350.0, (clearance.underside_mm - floor.level_z_mm) / 2 + 400.0),
          f"underside_z_mm={clearance.underside_mm:g}")
     return count
 
