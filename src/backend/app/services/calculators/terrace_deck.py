@@ -43,6 +43,32 @@ def room_rings(geometry: Row) -> dict[str, Polygon]:
     return {key: Polygon([(x, y) for _, x, y in sorted(rows)]) for key, rows in points.items() if len(rows) > 2}
 
 
+def open_to_sky(geometry: Row) -> list[Row]:
+    """Outdoor rooms with no storey and no whole roof above: the room below the sky, and the part no eave covers."""
+    from app.services.calculators.opening_detail import OPEN_ROOMS
+
+    levels = {str(f["id"]): 1000 * float(f["level_z_m"]) for f in geometry.get("floors") or []}
+    rooms = [r for r in geometry.get("rooms") or [] if str(r.get("room_type") or "").lower() in OPEN_ROOMS]
+    if not rooms:
+        return []
+    rings = room_rings(geometry)
+    storey = {str(r["id"]): levels[str(r["floor_id"])] for r in geometry["rooms"] if str(r.get("floor_id")) in levels}
+    found = []
+    for room in rooms:
+        key = str(room["id"])
+        if key not in rings or key not in storey:
+            continue
+        level = storey[key]
+        faces = [face["vertices_mm"] for plane in (geometry.get("ancillary_geometry") or {}).get("roof_planes") or []
+                 for face in ((plane.get("properties") or {}).get("solved_geometry") or {}).get("faces") or []]
+        roof = unary_union([Polygon([p[:2] for p in face]) for face in faces if max(p[2] for p in face) > level])
+        below_sky = rings[key].difference(unary_union([rings[k] for k, z in storey.items() if z > level and k in rings]))
+        bare = below_sky.difference(roof)
+        if bare.area > 0.01 * rings[key].area:
+            found.append({"room_id": key, "floor_id": str(room["floor_id"]), "level_mm": level, "room": below_sky, "bare": bare})
+    return found
+
+
 def guard_bays(length_mm: float) -> int:
     return max(1, round(length_mm / POST_SPACING))
 

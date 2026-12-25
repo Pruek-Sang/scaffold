@@ -26,6 +26,7 @@ PLAN_SIDE = {"SOUTH": "bottom", "NORTH": "top", "WEST": "left", "EAST": "right"}
 EXPOSED = {"EXPOSED SLAB": "ท้องพื้นเปลือย", "OPEN TERRACE": "เปิดโล่ง"}
 WET_ROOMS = frozenset({"bathroom", "toilet", "shower"})
 INDEX_FONT_PT = 10.0
+SYMBOL_MM, HUB_MM, HALF_BASE_MM = 11.5, 5.0, 4.6  # Reach, hub and half arrow width of the elevation symbol.
 
 
 def room_ceilings(source: GeneratorInput) -> dict[str, str]:
@@ -84,15 +85,39 @@ def index_entries(sections: Sequence[str], rooms: Sequence[Any], *, stairs: bool
     return lines
 
 
+def draw_elevation_symbol(c: pdf_canvas.Canvas, cx: float, cy: float, pages: dict[str, int], bold: str) -> None:
+    """The A2 page of each side around one hub, with every arrow pointing at the house."""
+    radius, hub, half_base = SYMBOL_MM * mm, HUB_MM * mm, HALF_BASE_MM * mm
+    c.setStrokeColor(ACCENT_NAVY)
+    c.setFillColor(white)
+    c.setLineWidth(0.8)
+    c.circle(cx, cy, hub, fill=1, stroke=1)
+    for side, page in pages.items():
+        # Each arrow stands on the side it names and points at the house, the way that elevation is viewed.
+        ox, oy = {"top": (0, 1), "bottom": (0, -1), "left": (-1, 0), "right": (1, 0)}[side]
+        tip, base = hub, radius
+        path = c.beginPath()
+        path.moveTo(cx + ox * tip, cy + oy * tip)
+        path.lineTo(cx + ox * base - oy * half_base, cy + oy * base + ox * half_base)
+        path.lineTo(cx + ox * base + oy * half_base, cy + oy * base - ox * half_base)
+        path.close()
+        c.setFillColor(ACCENT_NAVY)
+        c.drawPath(path, fill=1, stroke=0)
+        c.setFillColor(white)
+        c.setFont(bold, INDEX_FONT_PT)
+        c.drawCentredString(cx + ox * 9.4 * mm, cy + oy * 9.4 * mm - INDEX_FONT_PT * 0.36, str(page))
+    c.setFillColor(ACCENT_NAVY)
+    c.setFont(bold, INDEX_FONT_PT)
+    c.drawCentredString(cx, cy - INDEX_FONT_PT * 0.36, "A2")
+
+
 def draw_sheet_index(c: pdf_canvas.Canvas, x: float, y: float, width: float, lines: Sequence[str],
                      pages: dict[str, int], fonts: tuple[str, str]) -> bool:
     """Elevation symbol and reading list in the free corner of the panel. Draws nothing when a line would be cut."""
     # The caller reserves 36 mm for north. Stay between 4 and 34 mm above the panel base.
     height = 30.0 * mm
     leading = 1.4 * INDEX_FONT_PT
-    radius = 11.5 * mm
-    hub = 5.0 * mm
-    half_base = 4.6 * mm
+    radius, hub, half_base = SYMBOL_MM * mm, HUB_MM * mm, HALF_BASE_MM * mm
     gap = 1.5 * mm
     symbol = 2 * radius + gap if pages else 0.0
     regular, bold = fonts
@@ -125,28 +150,7 @@ def draw_sheet_index(c: pdf_canvas.Canvas, x: float, y: float, width: float, lin
 
     c.saveState()
     if pages:
-        cx, cy = x + radius, y + height / 2
-        c.setStrokeColor(ACCENT_NAVY)
-        c.setFillColor(white)
-        c.setLineWidth(0.8)
-        c.circle(cx, cy, hub, fill=1, stroke=1)
-        for side, page in pages.items():
-            # Each arrow stands on the side it names and points at the house, the way that elevation is viewed.
-            ox, oy = {"top": (0, 1), "bottom": (0, -1), "left": (-1, 0), "right": (1, 0)}[side]
-            tip, base = hub, radius
-            path = c.beginPath()
-            path.moveTo(cx + ox * tip, cy + oy * tip)
-            path.lineTo(cx + ox * base - oy * half_base, cy + oy * base + ox * half_base)
-            path.lineTo(cx + ox * base + oy * half_base, cy + oy * base - ox * half_base)
-            path.close()
-            c.setFillColor(ACCENT_NAVY)
-            c.drawPath(path, fill=1, stroke=0)
-            c.setFillColor(white)
-            c.setFont(bold, INDEX_FONT_PT)
-            c.drawCentredString(cx + ox * 9.4 * mm, cy + oy * 9.4 * mm - INDEX_FONT_PT * 0.36, str(page))
-        c.setFillColor(ACCENT_NAVY)
-        c.setFont(bold, INDEX_FONT_PT)
-        c.drawCentredString(cx, cy - INDEX_FONT_PT * 0.36, "A2")
+        draw_elevation_symbol(c, x + radius, y + height / 2, pages, bold)
     c.setFillColor(INK_PRIMARY)
     c.setFont(regular, INDEX_FONT_PT)
     top = y + (height + len(rows) * leading) / 2

@@ -20,6 +20,7 @@ from app.services.electrical_clearance_review import (
     floor_openings,
     meet_limits,
     meet_summary,
+    open_air_note,
     plan_anchors,
     water_axes,
 )
@@ -98,7 +99,7 @@ def route_pages(input_data: GeneratorInput, covered: list[dict[str, Any]] | None
     sets = _meet_sets(meet_summary(conduit_meets(electrical, geometry, water)))
     met = bool(sets[0])
     shown = conduits_below_ceiling(electrical, geometry)
-    limits = meet_limits(water)
+    limits = [*open_air_note(electrical, geometry), *meet_limits(water)]
     if shown is None:
         limits += ceiling_notes(None, [])
     elif met:
@@ -583,7 +584,7 @@ def electrical_route_book_sheet(
               " ".join(f"{n}x{size:g}" for size, n in slot["conduits"]), " ".join(slot["circuits"])))
     page.append(())
     line(("งานที่รอ",), title=True)
-    for text in (*route_holds(circuits, electrical), *meet_limits(water),
+    for text in (*open_air_note(electrical, geometry), *route_holds(circuits, electrical), *meet_limits(water),
                  *ceiling_notes(shown, plan_anchors(electrical, geometry))):
         line((text,))
         page.merge_cells(start_row=page.max_row, end_row=page.max_row, start_column=1, end_column=13)

@@ -9,7 +9,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import Any
 from zipfile import BadZipFile, ZipFile
 
-from app.services.generators.floor_plan_references import draw_sheet_index
+from app.services.generators.floor_plan_references import draw_elevation_symbol
 from app.services.generators.pdf_design_system import ACCENT_NAVY, BORDER_LIGHT, INK_PRIMARY, INK_SECONDARY, SURFACE_ZEBRA
 from pypdf import PdfReader
 from pypdf.errors import PyPdfError
@@ -262,7 +262,7 @@ def _symbol(c: pdf_canvas.Canvas, kind: str, x: float, y: float, fonts: tuple[st
     elif kind == "elevation":
         c.translate(x, y)
         c.scale(0.8, 0.8)
-        draw_sheet_index(c, -11 * mm, -11 * mm, 30 * mm, [], {"bottom": 1, "top": 2, "left": 3, "right": 4}, fonts)
+        draw_elevation_symbol(c, 0, 0, {"bottom": 1, "top": 2, "left": 3, "right": 4}, bold)
     elif kind == "level":
         c.setStrokeColor(INK_PRIMARY)
         c.setFillColor(INK_PRIMARY)

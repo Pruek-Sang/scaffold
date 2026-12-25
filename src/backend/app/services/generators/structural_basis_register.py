@@ -101,6 +101,11 @@ def roof_load_rows(civil_v2: Mapping[str, Any] | None) -> list[Row]:
     return sorted(rows.values())
 
 
+def laps_billed(civil_v2: Mapping[str, Any]) -> bool:
+    """Whether the bar takeoff of this Run already holds the lap and development lengths."""
+    return bool((civil_v2.get("rebar_takeoff") or {}).get("bar_length_basis"))
+
+
 def pending_rows(civil_v2: Mapping[str, Any], roof_register: Any = None) -> list[Row]:
     profile = civil_v2["profile"]
     soil, material = profile["soil"], profile["materials"]
@@ -137,7 +142,9 @@ def pending_rows(civil_v2: Mapping[str, Any], roof_register: Any = None) -> list
         if "minimum_kgf_m2" in room and room["minimum_kgf_m2"] is None:
             rows.append(["ประเภทการใช้งาน", f"{room['room_code']} รอยืนยันกลุ่มตามข้อ 11", "C4, STR-CALC ข้อ 6.2"])
     rows += [
-        ["ระยะทาบ ฝัง งอ และเหล็กเดือย", "ยังไม่มีในแบบ", "C4, REBAR-SCHEDULE"],
+        ["ระยะทาบ ฝัง งอ และเหล็กเดือย",
+         "คำนวณตาม ACI 318-19 ใน STR-CALC ข้อ 6.2 แล้ว รอวิศวกรยืนยันตำแหน่งทาบและรูปงอ" if laps_billed(civil_v2)
+         else "ยังไม่มีในแบบ", "C4, REBAR-SCHEDULE"],
         ["ส่วนผสม การทดสอบ การบ่ม และอายุถอดแบบ", "ยังไม่มีในแบบ วิศวกรกำหนด", "STR-CALC, BOQ-CONC"],
         ["เลขฉบับมาตรฐานทั้งหมด", "ตามที่ตั้งไว้ในโปรแกรม ยังไม่ได้เทียบกับตัวเล่ม", "C3, STR-CALC, X2"],
     ]

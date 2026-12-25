@@ -171,6 +171,13 @@ def test_utility_room_lists_its_own_devices_and_pipes_only() -> None:
     assert "R-1 อยู่หลังเคาน์เตอร์" in notes and "ด้านบนเป็นหน้าต่าง" in notes and "R-2" not in notes
 
 
+@pytest.mark.parametrize(("main", "branch"), [("a1", "b2"), ("b2", "a1")])
+def test_largest_of_the_pipes_in_a_room_is_named_whatever_its_id(main: str, branch: str) -> None:
+    routes = [{**ROUTES[0], "route_id": branch}, {**ROUTES[0], "route_id": main, "diameter_mm": 32.0}]
+    (room,) = utility_rooms(_utility_house(side_doors=True), DEVICES, routes)
+    assert [(p["route_id"], p["dn_mm"], p["distance_mm"]) for p in room["nearest_pipes"]] == [(main, 32.0, 0.0)]
+
+
 def _draw(decks: list[dict[str, Any]], rooms: list[dict[str, Any]], total: int) -> tuple[list[dict[str, Any]], list[str]]:
     buffer = io.BytesIO()
     c = pdf_canvas.Canvas(buffer, pagesize=landscape(A3))

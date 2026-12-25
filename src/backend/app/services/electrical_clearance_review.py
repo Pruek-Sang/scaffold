@@ -206,6 +206,32 @@ def conduits_below_ceiling(electrical: dict[str, Any], geometry: dict[str, Any])
     return sorted(rows, key=lambda r: (r["circuit_id"], r["xyz_m"]))
 
 
+def conduits_in_open_air(electrical: dict[str, Any], geometry: dict[str, Any]) -> list[dict[str, Any]]:
+    """Level pieces over an outdoor room where neither a storey nor an eave covers them."""
+    from app.services.calculators.conduit_detour import TICKS_PER_MM
+    from app.services.calculators.terrace_deck import open_to_sky
+
+    rows = []
+    for room in open_to_sky(geometry):
+        for circuit in routed_circuits(electrical):
+            level = [LineString([[v / TICKS_PER_MM for v in p[:2]] for p in (a, b)])
+                     for leg in route_legs(circuit, electrical) for a, b in pairwise(leg["path"])
+                     if a[2] == b[2] and a[2] / TICKS_PER_MM > room["level_mm"]]
+            length = math.fsum(line.intersection(room["bare"]).length for line in level)
+            if length > 10:
+                rows.append({"circuit_id": circuit["circuit_id"], "room_id": room["room_id"], "length_mm": round(length, 1)})
+    return rows
+
+
+def open_air_note(electrical: dict[str, Any], geometry: dict[str, Any]) -> list[str]:
+    rows = conduits_in_open_air(electrical, geometry)
+    if not rows:
+        return []
+    circuits = ", ".join(dict.fromkeys(row["circuit_id"] for row in rows))
+    return [f"วงจร {circuits} มีท่อแนวราบผ่านเหนือพื้นที่เปิดโล่งไม่มีหลังคา "
+            f"รวม {math.fsum(row['length_mm'] for row in rows) / 1000:.2f} ม. ต้องย้ายแนวก่อนใช้"]
+
+
 def plan_anchors(electrical: dict[str, Any], geometry: dict[str, Any]) -> list[tuple[str, float, int]]:
     """Wall devices whose conduit ends at the plan mark in front of the wall: type, distance to the face, count.
 

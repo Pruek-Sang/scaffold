@@ -2,8 +2,9 @@
 
 A clear path is returned unchanged. Otherwise the path dips under a beam or steps beside a pipe and then
 goes back to its run level. It stays over the finished ceiling of each room wherever that can be done, so a
-lowered strip hides only what runs over that strip. No hole through a beam is ever assumed. When no clear way
-exists the drafted path stays, so the clearance review still reports it.
+lowered strip hides only what runs over that strip. It goes around a room under the open sky in the same way, and
+enters it only for a device there. No hole through a beam is ever assumed. When no clear way exists the drafted
+path stays, so the clearance review still reports it.
 """
 from __future__ import annotations
 
@@ -15,8 +16,11 @@ from functools import lru_cache
 from itertools import pairwise
 from typing import Any
 
-SCHEMA = "scaffold.branch_obstacles/2"
-FIRST_SCHEMA = "scaffold.branch_obstacles/1"  # Earlier Runs were routed without the ceilings.
+SCHEMA = "scaffold.branch_obstacles/3"
+SECOND_SCHEMA = "scaffold.branch_obstacles/2"  # Earlier Runs crossed a terrace in the open air.
+FIRST_SCHEMA = "scaffold.branch_obstacles/1"  # The first Runs were routed without the ceilings too.
+COVERS: dict[str, set[str]] = {SCHEMA: {"ceilings", "open_air"}, SECOND_SCHEMA: {"ceilings"}, FIRST_SCHEMA: set()}
+SKY_MM = 10_000.0  # Nothing stands over an open room, so its box reaches above every run level.
 Point = tuple[int, int, int]
 Box = tuple[int, int, int, int, int, int]  # Low corner, then high corner, in ticks of 0.1 mm.
 Area = tuple[int, int, int, int]
@@ -248,6 +252,43 @@ def house_area(geometry: Mapping[str, Any]) -> list[int] | None:
     return [_ticks(v) for v in (min(xs), min(ys), max(xs), max(ys))]
 
 
+def _rectangles(shape: Any) -> list[Area]:
+    """A plan shape with square corners, in millimetres, as rectangles in ticks."""
+    from shapely.geometry import box
+
+    rings = [ring for part in getattr(shape, "geoms", [shape]) for ring in (part.exterior, *part.interiors)]
+    xs, ys = (sorted({round(p[i] * TICKS_PER_MM) for ring in rings for p in ring.coords}) for i in (0, 1))
+    found: list[Area] = []
+    for y0, y1 in pairwise(ys):
+        start = None
+        for x0, x1 in pairwise(xs):
+            middle = box(x0 / TICKS_PER_MM, y0 / TICKS_PER_MM, x1 / TICKS_PER_MM, y1 / TICKS_PER_MM).centroid
+            inside = shape.contains(middle)
+            if inside and start is None:
+                start = x0
+            if start is not None and (not inside or x1 == xs[-1]):
+                found.append((start, y0, x1 if inside else x0, y1))
+                start = None
+    return found
+
+
+def open_air_rows(geometry: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """The space over every room under the open sky, with the walls around it."""
+    from app.services.calculators.terrace_deck import open_to_sky, wall_line
+
+    rows = []
+    for room in open_to_sky(dict(geometry)):
+        around = [500 * float(w.get("thickness_m") or 0) for w in geometry.get("walls") or []
+                  if str(w.get("floor_id")) == room["floor_id"]
+                  and wall_line(w).intersection(room["room"].boundary.buffer(1)).length > 100]
+        # A conduit beside the terrace stays inside the house, not in the wall between them.
+        shape = room["room"].buffer(max(around, default=0.0) + KEEP_OFF / TICKS_PER_MM, join_style="mitre")
+        low, high = (round(v * TICKS_PER_MM) for v in (room["level_mm"], room["level_mm"] + SKY_MM))
+        rows += [{"id": f"{room['room_id']}:{n}", "room_id": room["room_id"], "box": [x0, y0, low, x1, y1, high]}
+                 for n, (x0, y0, x1, y1) in enumerate(_rectangles(shape), start=1)]
+    return rows
+
+
 def ceiling_rows(geometry: Mapping[str, Any], finishes: Iterable[Mapping[str, Any]],
                  parameters: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
     """The open room under every ceiling level, from the floor to the top of the board.
@@ -255,7 +296,7 @@ def ceiling_rows(geometry: Mapping[str, Any], finishes: Iterable[Mapping[str, An
     A room comes in rectangles because the router works along X and Y. A ceiling without a board thickness or
     with a slanted edge has no row, and `rooms_without_ceiling_rows` names it.
     """
-    from shapely.geometry import Polygon, box
+    from shapely.geometry import Polygon
 
     from app.services.calculators.clearance_geometry import ceiling_room_geometry
 
@@ -272,19 +313,9 @@ def ceiling_rows(geometry: Mapping[str, Any], finishes: Iterable[Mapping[str, An
             rings = [shape.exterior, *shape.interiors]
             if any(min(abs(p[0] - q[0]), abs(p[1] - q[1])) > 0.05 for ring in rings for p, q in pairwise(ring.coords)):
                 break
-            xs, ys = (sorted({round(p[i] * TICKS_PER_MM) for ring in rings for p in ring.coords}) for i in (0, 1))
             low, high = (round(v * TICKS_PER_MM) for v in (region["floor_z_mm"], region["ceiling_z_mm"] + board))
-            for y0, y1 in pairwise(ys):
-                start = None
-                for x0, x1 in pairwise(xs):
-                    middle = box(x0 / TICKS_PER_MM, y0 / TICKS_PER_MM, x1 / TICKS_PER_MM, y1 / TICKS_PER_MM).centroid
-                    inside = shape.contains(middle)
-                    if inside and start is None:
-                        start = x0
-                    if start is not None and (not inside or x1 == xs[-1]):
-                        found.append({"id": region["id"], "room_id": room["room_id"], "beam_id": region["beam_id"],
-                                      "board_mm": board, "box": [start, y0, low, x1 if inside else x0, y1, high]})
-                        start = None
+            found += [{"id": region["id"], "room_id": room["room_id"], "beam_id": region["beam_id"],
+                       "board_mm": board, "box": [x0, y0, low, x1, y1, high]} for x0, y0, x1, y1 in _rectangles(shape)]
         else:
             rows += found
     return rows
@@ -301,6 +332,7 @@ def freeze_obstacles(geometry: Mapping[str, Any], pipes: Iterable[Mapping[str, A
     held = {row["room_id"] for row in ceilings}
     return {"schema": SCHEMA, "ticks_per_mm": TICKS_PER_MM, "envelope_mm": ENVELOPE_MM, "gap_mm": GAP_MM,
             "area": house_area(geometry), "rows": [*structure_rows(geometry), *pipe_rows(pipes)], "ceilings": ceilings,
+            "open_air": open_air_rows(geometry),
             "rooms_without_ceiling_rows": sorted({str(f.get("room_id")) for f in finishes} - held)}
 
 
@@ -316,11 +348,22 @@ def read_rooms(frozen: Mapping[str, Any] | None) -> tuple[Box, ...]:
     return tuple(boxes)
 
 
+def read_open_air(frozen: Mapping[str, Any] | None) -> tuple[Box, ...]:
+    """The boxes over the rooms under the open sky. They already hold the walls and the envelope."""
+    boxes: list[Box] = []
+    for row in (frozen or {}).get("open_air") or []:
+        x0, y0, z0, x1, y1, z1 = row["box"]
+        if any(type(v) is not int for v in row["box"]) or not (x0 < x1 and y0 < y1 and z0 < z1):
+            raise ValueError(f"Invalid open room of the conduit record {row['id']}")
+        boxes.append((x0, y0, z0, x1, y1, z1))
+    return tuple(boxes)
+
+
 def read_obstacles(frozen: Mapping[str, Any] | None) -> tuple[tuple[Box, ...], Area | None]:
     """The boxes for the router. A Run without the record keeps its drafted layout."""
     if frozen is None:
         return (), None
-    if (frozen.get("schema") not in (SCHEMA, FIRST_SCHEMA) or ("ceilings" in frozen) != (frozen["schema"] == SCHEMA)
+    if (COVERS.get(str(frozen.get("schema"))) != {"ceilings", "open_air"} & frozen.keys()
             or frozen["ticks_per_mm"] != TICKS_PER_MM
             or frozen["envelope_mm"] != ENVELOPE_MM or frozen["gap_mm"] != GAP_MM):
         raise ValueError("Unknown conduit obstacle record")

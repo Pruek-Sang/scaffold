@@ -10,6 +10,8 @@ excluded from this formatting suite per owner scope lock.
 
 from __future__ import annotations
 
+import dataclasses
+import re
 import statistics
 import uuid
 from typing import Any
@@ -191,6 +193,31 @@ def _inspect_pdf(pdf_bytes: bytes) -> dict[str, Any]:
 
 
 @pytest.mark.asyncio
+async def test_no_section_heading_of_the_validation_report_ends_a_page() -> None:
+    inp = await _sample_generator_input()
+    seen = set()
+    # Each added finding moves the later headings down one row, so some of them meet the end of a page.
+    for extra in range(0, 30, 2):
+        calc = {**inp.calc_results, "layout_probe": {"warnings": [f"Layout probe {n}" for n in range(extra)]}}
+        result = await ValidationReportGenerator().generate(dataclasses.replace(inp, calc_results=calc))
+        doc = pymupdf.open(stream=result.content, filetype="pdf")
+        for page in doc:
+            lines = [
+                (line["bbox"][1], "".join(span["text"] for span in line["spans"]).strip())
+                for block in page.get_text("dict")["blocks"] for line in block.get("lines", [])
+            ]
+            for top, text in lines:
+                section = re.match(r"([2-4](?:\.1)?)\. \S|(3\.1) \S", text)
+                if section is None:
+                    continue
+                seen.add(section[1] or section[2])
+                below = [t for y, t in lines if t and top + 12 < y < page.rect.height - 60]
+                assert below, (extra, page.number + 1, text)
+        doc.close()
+    assert {"2", "3", "4"} <= seen
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     "generator_cls",
     [
@@ -248,8 +275,6 @@ async def test_a3_drawing_sheets_meet_ingetrazo_layout_and_font_standards(genera
 @pytest.mark.asyncio
 async def test_narrow_north_house_uses_a3_portrait_true_scale_and_extra_large_typography() -> None:
     """North 50 sq.w. narrow-deep house (5.4 x 14.5 m) must pick A3 Portrait @ 1:50 with >= 10pt text."""
-    import re
-
     proj_id = uuid.UUID("22222222-2222-3333-4444-555555555555")
     run_id = uuid.UUID("93afb600-074e-4d5a-9b1f-1234567890ab")
     spec_id = uuid.UUID("bbbbbbbb-bbbb-cccc-dddd-eeeeeeeeeeee")
