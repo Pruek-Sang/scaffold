@@ -21,14 +21,19 @@ python src/database/seeds/seed_standard_profiles.py
 python src/database/seeds/seed_catalog_price_v2.py
 python src/database/seeds/seed_geometry_type_catalog.py
 
+(cd src/backend && python -m pytest -c pytest.ini -o addopts= -q tests/unit/test_pilot_promotion.py)
+
 docker build -q -f Docker/Dockerfile.backend --target production -t scaffold-gateway-limits:local .
 docker run -d --name web-limits-gateway --network host --restart unless-stopped \
   --memory=1g --memory-swap=1g --cpus=2 \
   -e ENVIRONMENT=staging -e DEBUG=false -e DATABASE_SSL=false -e DATABASE_URL="$DATABASE_URL" \
-  -e SECRET_KEY="$(openssl rand -hex 32)" \
+  -e SECRET_KEY="$(openssl rand -hex 32)" -e JWT_ALGORITHM=HS256 \
   scaffold-gateway-limits:local uvicorn main:app --host 127.0.0.1 --port 8000 --no-access-log > /dev/null
 trap 'docker rm -f web-limits-gateway > /dev/null' EXIT
 curl -sf --retry 60 --retry-delay 1 --retry-all-errors http://127.0.0.1:8000/health/startup > /dev/null
 
 export PY_SPY="$(command -v py-spy || true)"
-python -u scratch/ci/github/web_limits.py "$family" "$hand" "$out"
+python -u scratch/ci/github/web_limits.py "$family" "$hand" "$out" || {
+  docker logs --tail 60 web-limits-gateway 2>&1 | grep -E 'File "|Error|Exception|Killed' | tail -20
+  exit 1
+}

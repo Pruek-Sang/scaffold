@@ -1,8 +1,9 @@
 """The register of checks a layout draft must pass before it becomes the active design.
 
 Every checkpoint adds its own checker with ``register_gate``. A gate that has no checker yet
-always holds the draft. Only development pilots can promote with explicitly named OPEN gaps.
-The deployed system requires a complete register, including a verified preview.
+always holds the draft. The deployed system promotes a complete register. A preliminary pilot
+house may also promote when no check failed and the draft only lacks source data that its source
+run lacked too. Those gaps stay named on the promoted revision.
 """
 
 from __future__ import annotations
@@ -37,11 +38,16 @@ class GateContext:
 
 
 class OpenGap(Exception):
-    """The swap broke nothing, but these gaps of the source design are still open."""
+    """The swap broke nothing, but these gaps of the source design are still open.
 
-    def __init__(self, gaps: list[str]) -> None:
+    ``inherited`` is proof, not a label. Set it only after reading that the source run lacks the
+    same source data. A failed check, an undecided contact or a missing file is never inherited.
+    """
+
+    def __init__(self, gaps: list[str], *, inherited: bool = False) -> None:
         super().__init__("; ".join(gaps))
         self.gaps = gaps
+        self.inherited = inherited
 
 
 # A checker returns its problems. An empty list is a pass.
@@ -85,19 +91,23 @@ def gate_status(gates: list[dict[str, Any]]) -> str:
 
 
 def can_promote(gates: list[dict[str, Any]], *, preliminary: bool = False) -> bool:
-    """The temporary v2 exception applies only to pilot work in development and tests."""
+    """Owner rule of 25 Dec 2026: a pilot swap may carry on only the gaps its source run already had.
+
+    Development and tests also accept a named gap without that proof.
+    """
     from app.core.config import settings
 
     status = gate_status(gates)
     if status == "GATE_COMPLETE":
         return True
-    if (not preliminary or status != "GATE_INCOMPLETE"
-            or settings.ENVIRONMENT not in {"development", "test"}):
+    if not preliminary or status != "GATE_INCOMPLETE":
         return False
+    proof = settings.ENVIRONMENT not in {"development", "test"}
+    allowed = {"DRAWINGS", "ELECTRICAL"} if proof else {"DRAWINGS", "PIPES", "ELECTRICAL", "STRUCTURE"}
     return (len(gates) == len(REQUIRED_GATES) and {r["code"] for r in gates} == set(REQUIRED_GATES)
             and all(r["status"] == "PASS" or (
-                r["code"] in {"DRAWINGS", "PIPES", "ELECTRICAL", "STRUCTURE"} and r["status"] == "OPEN"
-                and bool(r["problems"])) for r in gates))
+                r["code"] in allowed and r["status"] == "OPEN" and bool(r["problems"])
+                and (not proof or r.get("inherited") is True)) for r in gates))
 
 
 async def evaluate_gates(db: AsyncSession, context: GateContext) -> list[dict[str, Any]]:
@@ -110,7 +120,7 @@ async def evaluate_gates(db: AsyncSession, context: GateContext) -> list[dict[st
         try:
             rows.append(gate(code, await checker(db, context)))
         except OpenGap as gap:
-            rows.append({"code": code, "status": "OPEN", "problems": gap.gaps})
+            rows.append({"code": code, "status": "OPEN", "problems": gap.gaps, "inherited": gap.inherited})
         except Exception as exc:
             # A checker that cannot finish has not proved anything.
             rows.append(gate(code, [f"{type(exc).__name__}: {exc}"]))
@@ -219,7 +229,7 @@ async def _pipes(db: AsyncSession, context: GateContext) -> list[str]:
 @register_gate("DRAWINGS")
 async def _drawings(db: AsyncSession, context: GateContext) -> list[str]:
     from app.services.cross_artifact_trace import build_document_parity
-    from app.services.drawing_review import MUJI_SHEETS, drawing_problems, open_sheets
+    from app.services.drawing_review import MUJI_SHEETS, drawing_problems, inherited_gaps, open_sheets
     from app.services.package_bundles import _load_export_map
 
     if context.run is None:
@@ -236,7 +246,9 @@ async def _drawings(db: AsyncSession, context: GateContext) -> list[str]:
                       for row in packages)
     problems, gaps = drawing_problems(sheets, source, parity)
     if gaps and not problems:
-        raise OpenGap(gaps)
+        files = [bytes(row.content or b"") for row in packages if row is not None]
+        known = inherited_gaps(*files) if len(files) == 2 else []
+        raise OpenGap(known or gaps, inherited=bool(known))
     return problems
 
 
@@ -296,7 +308,8 @@ async def _electrical(db: AsyncSession, context: GateContext) -> list[str]:
 
     problems, gaps = electrical_problems(*await _outputs(db, context, "electrical"))
     if gaps and not problems:
-        raise OpenGap(gaps)
+        # A height that the source run did not lack is already a problem above.
+        raise OpenGap(gaps, inherited=True)
     return problems
 
 

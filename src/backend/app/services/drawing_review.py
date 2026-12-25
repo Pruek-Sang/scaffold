@@ -47,6 +47,66 @@ def open_sheets(package: bytes, *, expected: set[str] | dict[str, str] | None = 
     }
 
 
+def _notes(dxf: str) -> list[tuple[str, set[str], str]]:
+    """Read the handle, XDATA strings and printed words of every text entity, without building the drawing."""
+    lines = dxf.split("\n")
+    notes, kind, handle, words = [], "", "", ""
+    strings: set[str] = set()
+    for code, value in [*zip(lines[::2], lines[1::2]), ("0", "")]:
+        code, value = code.strip(), value.strip()
+        if code == "0":
+            if kind in {"TEXT", "MTEXT"} and strings and words:
+                notes.append((handle, strings, words))
+            kind, handle, words, strings = value, "", "", set()
+        elif code == "5":
+            handle = value
+        elif code in {"1", "3"}:
+            words += value
+        elif code == "1000":
+            strings.add(value)
+    return notes
+
+
+def missing_source_data(package: bytes) -> dict[str, set[str]] | None:
+    """Name the source data each open sheet waits for. None means a sheet fails for another reason."""
+    waiting: dict[str, set[str]] = {}
+    files: dict[str, list[tuple[str, set[str], str]]] = {}
+    with ZipFile(io.BytesIO(package)) as archive:
+        for card in json.loads(archive.read(SCORECARDS))["scorecards"]:
+            if card["semantic_presence_verdict"] == "PASS":
+                continue
+            failing = [row for row in card["criteria"] if row["pass"] is not True]
+            if [row["name"] for row in failing] != ["no_unresolved_source_markers"]:
+                return None
+            name = card["dxf_file"]
+            if name not in files:
+                files[name] = _notes(archive.read(name).decode("utf-8"))
+            evidence = failing[0]["evidence"]
+            entities = evidence.get("unresolved_entities") or []
+            handles = {str(row["handle"]) for row in entities}
+            # Several sheets can share a marker, so an entity handle decides before the marker does.
+            markers = set(evidence.get("missing_data_markers") or []) - {row["marker"] for row in entities}
+            by_handle = {handle: words for handle, _, words in files[name] if handle in handles}
+            by_marker = {marker: {words for _, found, words in files[name] if marker in found} for marker in markers}
+            # A gap without words does not say what is missing, so it proves nothing.
+            if not (handles or markers) or by_handle.keys() != handles or not all(by_marker.values()):
+                return None
+            waiting[str(card["layout_name"])] = set(by_handle.values()).union(*by_marker.values())
+    return waiting
+
+
+def inherited_gaps(package: bytes, source: bytes) -> list[str]:
+    """List what the open sheets wait for, when the source run printed the same words on the same sheet.
+
+    An empty list means that at least one gap is new or could not be read.
+    """
+    now, before = missing_source_data(package), missing_source_data(source)
+    if not now or before is None or any(words - before.get(sheet, set()) for sheet, words in now.items()):
+        return []
+    return [f"{word} ({', '.join(sorted(sheet for sheet, words in now.items() if word in words))})"
+            for word in sorted(set().union(*now.values()))]
+
+
 def drawing_problems(
     sheets: dict[str, list[str]] | None, source: dict[str, list[str]] | None, parity: dict[str, Any],
 ) -> tuple[list[str], list[str]]:
