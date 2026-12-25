@@ -8,7 +8,7 @@ import pytest
 from shapely.geometry import Polygon, box
 
 from app.services.calculators.civil_v2 import resolve_civil_v2_profile, run_civil_v2_pipeline
-from app.services.calculators.civil_v2.column_design import _check, _interaction
+from app.services.calculators.civil_v2.column_design import _check, _interaction, _sections
 from app.services.calculators.civil_v2.foundation_levels import required_top_m
 from app.services.calculators.civil_v2.guard_design import _anchor, _bars, _choose, _post, guard_parts, plan_guards
 from app.services.calculators.civil_v2.rc_detailing import (
@@ -36,7 +36,7 @@ def test_column_strength_matches_a_hand_balance() -> None:
     """200 mm square, 4-DB12, 40 mm cover: 0.65 x 0.80 x (0.85 fc (Ag - As) + fy As)."""
     steel = 4 * math.pi * 36
     top = 0.65 * 0.80 * (0.85 * 23.5 * (40000 - steel) + 390 * steel) / 1000
-    points = _interaction(200, 4, 12, 23.5, 390.0, 40.0, 9)
+    points = _interaction(200, 4, 12, 23.5, 390.0, 40.0, 9, 200)
     assert points[0] == (pytest.approx(top), 0.0)
     assert points[-1][0] == pytest.approx(-0.9 * 390 * steel / 1000)
     assert 500 < top < 510
@@ -44,6 +44,19 @@ def test_column_strength_matches_a_hand_balance() -> None:
     assert not _check(200, 4, 12, [case], 2650, MATERIAL, 40.0, 9)["passed"]
     larger = _check(250, 4, 16, [case], 2650, MATERIAL, 40.0, 9)
     assert larger["passed"] and larger["utilization"] < 1
+
+
+def test_a_column_beside_the_parking_bay_grows_along_the_wall_only() -> None:
+    # The bay starts at the face of a 200 mm wide column, so any extra width would stand in the lane.
+    assert _sections((200, 200), lambda pair: max(0, pair[0] - 200)) == [
+        (200, 200), (200, 250), (200, 300), (200, 350), (200, 400)]
+    assert _sections((200, 200), lambda pair: 0)[:3] == [(200, 200), (250, 250), (300, 300)]
+    # The narrow side governs, and the longer side adds strength for both ways of bending.
+    case = {"combo_id": "U1", "p_kn": 695.0, "sustained_kn": 450.0}
+    narrow, wide = (_check(h, 4, 20, [case], 2650, MATERIAL, 40.0, 9, b) for h, b in ((200, 350), (350, 200)))
+    assert narrow["passed"] and wide["passed"] and narrow["utilization"] > wide["utilization"]
+    assert narrow["phi_pn_max_kn"] == wide["phi_pn_max_kn"]
+    assert not _check(200, 4, 20, [case], 2650, MATERIAL, 40.0, 9)["passed"]
 
 
 def test_pad_top_goes_below_the_deepest_crossing_beam() -> None:
@@ -114,7 +127,7 @@ def test_every_column_carries_its_own_load() -> None:
     for row in designs:
         assert row["passed"], row["column_label"]
         steel = row["bar_count"] * math.pi * row["bar_diameter_mm"] ** 2 / 4
-        top = 0.52 * (0.85 * 23.5 * (row["width_mm"] ** 2 - steel) + 390 * steel) / 1000
+        top = 0.52 * (0.85 * 23.5 * (row["width_mm"] * row["depth_mm"] - steel) + 390 * steel) / 1000
         assert row["phi_pn_max_kn"] == pytest.approx(top, rel=0.01)
         assert row["pu_kn"] <= top + 0.001
         if row["floor_number"] == 1:

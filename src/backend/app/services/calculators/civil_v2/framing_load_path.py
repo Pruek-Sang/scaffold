@@ -657,7 +657,7 @@ def build_multi_storey_framing_and_load_path(
     roof_wind_uplift_kn: float = 0.0,
     prepare_roof: Callable[[list[dict[str, Any]]], dict[str, Any] | None] | None = None,
     roof_supports: Callable[[list[dict[str, Any]]], dict[str, Any]] | None = None,
-    column_sections_m: dict[tuple[str, int], float] | None = None,
+    column_sections_m: dict[tuple[str, int], tuple[float, float]] | None = None,
 ) -> dict[str, Any]:
     """Synthesize realistic multi-storey grid, column stacks, beams, and tributary load path.
 
@@ -693,9 +693,9 @@ def build_multi_storey_framing_and_load_path(
     masonry_gamma = float(mat["masonry_unit_weight_kn_m3"])
     default_col_b = float(framing_policy["default_column_section_m"])
 
-    def column_side(stack: str, number: int) -> float:
-        """Designed section of one storey segment. The policy section is only the starting size."""
-        return (column_sections_m or {}).get((stack, number), default_col_b)
+    def column_side(stack: str, number: int, axis: str) -> float:
+        """Designed section of one storey segment along an axis. The policy section is only the starting size."""
+        return (column_sections_m or {}).get((stack, number), (default_col_b, default_col_b))[axis == "Y"]
 
     beam_b = float(framing_policy["default_beam_width_m"])
     parking_mode = str(framing_policy["parking_slab_mode"])
@@ -830,8 +830,8 @@ def build_multi_storey_framing_and_load_path(
                 "y_m": node["y_m"],
                 "z_bottom_m": round(z_bot, 4),
                 "height_m": round(col_h, 4),
-                "section_width_m": column_side(stack_id, fl_num),
-                "section_depth_m": column_side(stack_id, fl_num),
+                "section_width_m": column_side(stack_id, fl_num, "X"),
+                "section_depth_m": column_side(stack_id, fl_num, "Y"),
                 "section_type": "rectangular",
                 "material": "reinforced_concrete",
                 "position_role": node["position_role"],
@@ -882,7 +882,7 @@ def build_multi_storey_framing_and_load_path(
             center_len = math.hypot(x2 - x1, y2 - y1)
             # A floor beam rests on the storey below. A grade beam meets the ground storey.
             bearing_floor = max(min_fl_num, fl_num - 1)
-            clear_len = max(0.1, center_len - sum(column_side(sid, bearing_floor) for sid in (s_a, s_b)) / 2)
+            clear_len = max(0.1, center_len - sum(column_side(sid, bearing_floor, axis) for sid in (s_a, s_b)) / 2)
             beam_code = f"{prefix}-{idx:02d}"
             beam_id = str(uuid.uuid5(run_uuid, f"v2-beam:{beam_code}:{s_a}:{s_b}"))
             beams_by_floor[fl_num].append(
@@ -928,7 +928,7 @@ def build_multi_storey_framing_and_load_path(
         prefix = "GB" if number == 1 else f"B{number}"
         beam_code = f"{prefix}-{code}"
         lo, hi = sorted(ends)
-        widths = [column_side(str(s["stack_id"]), max(min_fl_num, number - 1)) if s["kind"] == "column" else beam_b
+        widths = [column_side(str(s["stack_id"]), max(min_fl_num, number - 1), axis) if s["kind"] == "column" else beam_b
                   for s in supports]
         (x1, y1), (x2, y2) = ((lo, station), (hi, station)) if axis == "X" else ((station, lo), (station, hi))
         stacks = [str(s["stack_id"]) if s["kind"] == "column" else None for s in supports]

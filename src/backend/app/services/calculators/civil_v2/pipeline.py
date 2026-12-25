@@ -258,7 +258,7 @@ def run_civil_v2_pipeline(
 
     # A larger column shortens its beams and adds weight, so frame and columns settle together.
     # A segment never shrinks between passes, which bounds the loop.
-    sections: dict[tuple[str, int], float] = {}
+    sections: dict[tuple[str, int], tuple[float, float]] = {}
     for _ in range(8):
         updated_geometry = deepcopy(architecture_geometry)
         anc = updated_geometry.setdefault("ancillary_geometry", {})
@@ -275,9 +275,10 @@ def run_civil_v2_pipeline(
             roof_supports=roof_supports,
             column_sections_m=sections,
         )
-        column_designs = design_columns(framing, combos, profile)
-        chosen = {(row["stack_id"], row["floor_number"]): row["width_mm"] / 1000 for row in column_designs}
-        if all(abs(chosen[c["stack_id"], c["floor_number"]] - c["section_width_m"]) < 1e-9 for c in framing["columns"]):
+        column_designs = design_columns(framing, combos, profile, architecture_geometry)
+        chosen = {(row["stack_id"], row["floor_number"]): (row["width_mm"] / 1000, row["depth_mm"] / 1000)
+                  for row in column_designs}
+        if all(chosen[c["stack_id"], c["floor_number"]] == (c["section_width_m"], c["section_depth_m"]) for c in framing["columns"]):
             break
         sections = chosen
     else:
@@ -301,7 +302,8 @@ def run_civil_v2_pipeline(
     ground_number = int(ground["floor_number"])
     base_columns = {str(c["column_label"]): c for c in framing["columns"] if c["floor_number"] == ground_number}
     base_designs = {str(row["column_label"]): row for row in column_designs if row["floor_number"] == ground_number}
-    column_sides = {label: float(column["section_width_m"]) for label, column in base_columns.items()}
+    column_sides = {label: max(float(column["section_width_m"]), float(column["section_depth_m"]))
+                    for label, column in base_columns.items()}
     grade_beams = [b for b in framing["beams"] if b["floor_number"] == ground_number]
     slab_m = ground.get("slab_thickness_m")
     underside_m = float(ground.get("level_z_m", 0.0)) - float(
@@ -333,7 +335,7 @@ def run_civil_v2_pipeline(
             gov_sls, gov_uls = (column_evals[label][key] for key in ("governing_sls", "governing_uls"))
             shared = {
                 "column_label": label, "grid_ref": rx["grid_ref"], "x_m": rx["x_m"], "y_m": rx["y_m"],
-                "col_c1_m": column_sides[label], "col_c2_m": column_sides[label],
+                "col_c1_m": float(base_columns[label]["section_width_m"]), "col_c2_m": float(base_columns[label]["section_depth_m"]),
                 "service_p_kn": gov_sls["p_kn"], "service_mx_knm": gov_sls["mx_knm"], "service_my_knm": gov_sls["my_knm"],
                 "factored_pu_kn": gov_uls["p_kn"], "factored_mux_knm": gov_uls["mx_knm"],
                 "factored_muy_knm": gov_uls["my_knm"], "profile": profile,

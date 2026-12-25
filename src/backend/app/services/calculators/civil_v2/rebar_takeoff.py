@@ -107,7 +107,7 @@ def rc_detail_pages(bundle: dict[str, Any]) -> list[dict[str, Any]]:
     return pages
 
 
-def _bar_kg_per_m(dia_mm: int) -> float:
+def bar_kg_per_m(dia_mm: int) -> float:
     return (dia_mm ** 2) / 162.0
 
 
@@ -147,7 +147,7 @@ def build_canonical_rebar_and_concrete_takeoff(
     ) -> None:
         nonlocal idx
         idx += 1
-        weight_kg = round(qty * cut_length_m * _bar_kg_per_m(diameter_mm), 2)
+        weight_kg = round(qty * cut_length_m * bar_kg_per_m(diameter_mm), 2)
         rebar_rows.append(
             {
                 "no": idx,
@@ -239,7 +239,7 @@ def build_canonical_rebar_and_concrete_takeoff(
                 category="footing",
                 diameter_mm=16,
                 cut_length_m=cut_l,
-                qty=max(8, int(round(float(rb["total_weight_kg"]) / max(0.1, cut_l * _bar_kg_per_m(16))))),
+                qty=max(8, int(round(float(rb["total_weight_kg"]) / max(0.1, cut_l * bar_kg_per_m(16))))),
                 grade=main_grade,
                 remark="combined top+bot+trans",
             )
@@ -326,7 +326,8 @@ def build_canonical_rebar_and_concrete_takeoff(
             remark=f"stirrup @{tie_pitch}mm",
         )
 
-    side_by_storey = {(str(c["stack_id"]), int(c["floor_number"])): float(c["section_width_m"]) for c in framing["columns"]}
+    side_by_storey = {(str(c["stack_id"]), int(c["floor_number"])): (float(c["section_width_m"]), float(c["section_depth_m"]))
+                      for c in framing["columns"]}
     ground_number = min(int(c["floor_number"]) for c in framing["columns"])
 
     def _beam_ends(beam: dict[str, Any], dia: int, cover_mm: float) -> list[dict[str, Any]]:
@@ -334,7 +335,7 @@ def build_canonical_rebar_and_concrete_takeoff(
         ends = []
         number = int(beam["floor_number"])
         for stack in beam["support_stack_ids"]:
-            width = side_by_storey[str(stack), max(ground_number, number - 1)] if stack else float(beam["width_m"])
+            width = side_by_storey[str(stack), max(ground_number, number - 1)][beam["axis"] == "Y"] if stack else float(beam["width_m"])
             inner = stack is not None and any(other is not beam and other["axis"] == beam["axis"] and stack in other["support_stack_ids"]
                         for other in framing["beams"] if int(other["floor_number"]) == number)
             lap = tension_lap_mm(dia, mat) / 1000

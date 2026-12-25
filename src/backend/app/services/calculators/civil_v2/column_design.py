@@ -9,6 +9,8 @@ import math
 from functools import lru_cache
 from typing import Any
 
+from shapely.geometry import Polygon, box
+
 from .load_combinations import evaluate_member_combinations
 
 Row = dict[str, Any]
@@ -24,18 +26,18 @@ def _area(dia: float) -> float:
 
 
 @lru_cache(maxsize=4096)
-def _interaction(side: int, count: int, dia: int, fc: float, fy: float, cover: float, tie: int) -> tuple[tuple[float, float], ...]:
-    """Design strength points (phi Pn kN, phi Mn kNm) of a square section, from strain compatibility."""
+def _interaction(side: int, count: int, dia: int, fc: float, fy: float, cover: float, tie: int, breadth: int) -> tuple[tuple[float, float], ...]:
+    """Design strength points (phi Pn kN, phi Mn kNm) of a section bent over its side, from strain compatibility."""
     edge = cover + tie + dia / 2
     layers = [(edge, count // 2), (side - edge, count // 2)]
     steel = count * _area(dia)
     beta = min(0.85, max(0.65, 0.85 - 0.05 * (fc - 28) / 7))
-    top = 0.65 * 0.80 * (0.85 * fc * (side ** 2 - steel) + fy * steel) / 1000
+    top = 0.65 * 0.80 * (0.85 * fc * (side * breadth - steel) + fy * steel) / 1000
     points = [(top, 0.0)]
     for step in range(400, 9, -5):
         c = side * step / 200
         a = min(side, beta * c)
-        force = 0.85 * fc * a * side
+        force = 0.85 * fc * a * breadth
         moment = force * (side - a) / 2
         tension = 0.0
         for depth, bars in layers:
@@ -63,12 +65,15 @@ def _moment_strength(points: tuple[tuple[float, float], ...], axial: float) -> f
     return best
 
 
-def _check(side: int, count: int, dia: int, cases: list[Row], clear_mm: float, material: Row, cover: float, tie: int) -> Row:
+def _check(side: int, count: int, dia: int, cases: list[Row], clear_mm: float, material: Row, cover: float, tie: int,
+           breadth: int | None = None) -> Row:
+    """Worst load case for bending over one side. A square section has the same answer both ways."""
+    breadth = breadth or side
     fc, fy = float(material["fc_mpa"]), float(material["fy_main_mpa"])
-    points = _interaction(side, count, dia, fc, fy, cover, tie)
-    gross, steel = side ** 2, count * _area(dia)
+    points = _interaction(side, count, dia, fc, fy, cover, tie, breadth)
+    gross, steel = side * breadth, count * _area(dia)
     nominal = (0.85 * fc * (gross - steel) + fy * steel) / 1000
-    inertia, elastic = side ** 4 / 12, 4700 * math.sqrt(fc)
+    inertia, elastic = breadth * side ** 3 / 12, 4700 * math.sqrt(fc)
     slender = clear_mm / (0.3 * side)
     worst: Row = {}
     for case in cases:
@@ -117,17 +122,44 @@ def segment_actions(framing: Row) -> dict[str, Row]:
     return result
 
 
-def design_columns(framing: Row, combinations: Row, profile: Row) -> list[Row]:
+def _parking_zones(geometry: Row) -> dict[str, list[Any]]:
+    """Clear parking floor inside the wall faces, by floor. A column that grows may not take any of it."""
+    zones: dict[str, list[Any]] = {}
+    for room in geometry.get("rooms") or ():
+        if str(room.get("room_type") or "").lower() != "parking":
+            continue
+        ring = [(float(v["x_m"]), float(v["y_m"])) for v in sorted(
+            (v for v in geometry.get("boundaries") or () if v["room_id"] == room["id"]), key=lambda v: int(v["vertex_order"]))]
+        if len(ring) >= 3:
+            zones.setdefault(str(room["floor_id"]), []).append(Polygon(ring))
+    return zones
+
+
+def _sections(start: tuple[int, int], taken: Any) -> list[tuple[int, int]]:
+    """Square sections first. Where a square would stand in the parking bay, only one side grows."""
+    base = taken(start)
+    result = []
+    for side in (s for s in SECTIONS_MM if s > min(start)):
+        square = (max(side, start[0]), max(side, start[1]))
+        options = [square] if taken(square) <= base + 1e-6 else [
+            pair for pair in ((start[0], square[1]), (square[0], start[1])) if pair != start and taken(pair) <= base + 1e-6]
+        result += [pair for pair in options if pair not in result]
+    return [start, *result]
+
+
+def design_columns(framing: Row, combinations: Row, profile: Row, geometry: Row | None = None) -> list[Row]:
     """The smallest section, then the least steel, that carries each segment. Upper segments never grow."""
+    zones = _parking_zones(geometry or {})
     material = profile["materials"]
     cover, tie = float(profile["covers_mm"]["beam_column"]), 9
+    inset = float(profile["framing_policy"]["default_column_section_m"]) / 2
     actions = segment_actions(framing)
     rows = []
     stacks: dict[str, list[Row]] = {}
     for column in framing["columns"]:
         stacks.setdefault(str(column["stack_id"]), []).append(column)
     for stack, columns in stacks.items():
-        minimum = 0
+        minimum = (0, 0)
         for column in sorted(columns, key=lambda c: -int(c["floor_number"])):
             action, number = actions[str(column["id"])], int(column["floor_number"])
             found = evaluate_member_combinations(
@@ -136,19 +168,28 @@ def design_columns(framing: Row, combinations: Row, profile: Row) -> list[Row]:
             factors = {c["id"]: c["factors"] for c in combinations["combinations"]}
             cases = [{"combo_id": c["combo_id"], "p_kn": c["p_kn"], "sustained_kn": factors[c["combo_id"]]["D"] * action["dead_kn"]}
                      for c in found["uls_cases"]]
-            start = max(minimum, round(1000 * float(column["section_width_m"])))
+            start = tuple(max(least, round(1000 * float(column[key])))
+                          for least, key in zip(minimum, ("section_width_m", "section_depth_m"), strict=True))
+            bays, x, y = zones.get(str(column["floor_id"]), []), float(column["x_m"]), float(column["y_m"])
+
+            def taken(pair: tuple[int, int], bays: list[Any] = bays, x: float = x, y: float = y) -> float:
+                body = box(x - pair[0] / 2000, y - pair[1] / 2000, x + pair[0] / 2000, y + pair[1] / 2000)
+                # Half the policy section already belongs to the wall line around the bay.
+                return sum(body.intersection(bay.buffer(-inset, join_style="mitre")).area for bay in bays)
+
             choice: Row = {}
             # A curb stub carries only itself. It keeps the section of the policy.
             stub = bool((column.get("properties") or {}).get("terrace_curb_stub"))
-            sides = [s for s in SECTIONS_MM if s >= start] or [start]
-            for side in sides[:1] if stub else sides:
+            for width, depth in [start] if stub else _sections(start, taken):
                 for count, dia in BARS:
-                    ratio = count * _area(dia) / side ** 2
+                    ratio = count * _area(dia) / (width * depth)
                     if not STEEL_RATIO[0] <= ratio <= STEEL_RATIO[1]:
                         continue
-                    checked = _check(side, count, dia, cases, 1000 * action["clear_m"], material, cover, tie)
-                    trial = {"side_mm": side, "bar_count": count, "bar_diameter_mm": dia, "steel_ratio": round(ratio, 5), **checked}
-                    if checked["passed"] or not choice or side > choice["side_mm"]:
+                    ways = [_check(h, count, dia, cases, 1000 * action["clear_m"], material, cover, tie, b)
+                            for h, b in dict.fromkeys(((width, depth), (depth, width)))]
+                    checked = max(ways, key=lambda way: (not way["passed"], way["utilization"] or math.inf))
+                    trial = {"side_mm": (width, depth), "bar_count": count, "bar_diameter_mm": dia, "steel_ratio": round(ratio, 5), **checked}
+                    if checked["passed"] or not choice or width * depth > math.prod(choice["side_mm"]):
                         choice = trial  # Without a passing section the largest one stays, marked as failed.
                     if checked["passed"]:
                         break
@@ -158,8 +199,9 @@ def design_columns(framing: Row, combinations: Row, profile: Row) -> list[Row]:
             dia = choice["bar_diameter_mm"]
             rows.append({
                 "column_id": str(column["id"]), "column_label": str(column["column_label"]), "stack_id": stack,
-                "floor_number": number, "width_mm": choice.pop("side_mm"), **choice,
-                "tie_diameter_mm": tie, "tie_spacing_mm": min(150, 25 * math.floor(min(16 * dia, 48 * tie, minimum) / 25)),
+                "floor_number": number, "width_mm": minimum[0], "depth_mm": minimum[1],
+                **{key: value for key, value in choice.items() if key != "side_mm"},
+                "tie_diameter_mm": tie, "tie_spacing_mm": min(150, 25 * math.floor(min(16 * dia, 48 * tie, *minimum) / 25)),
                 "clear_height_m": round(action["clear_m"], 3),
                 "service_dead_kn": round(action["dead_kn"], 3), "service_live_kn": round(action["live_kn"], 3),
                 "standard_ref": "ACI 318-19 6.6.4, 10.6, 22.4", "status": STATUS,
