@@ -13,7 +13,7 @@ from app.services.calculators.section_station import CrossWall, OpenArea, clear_
 from app.services.generators.base import DXFFloorInput, DXFSectionLineInput
 from app.services.generators.cad_truth_gate import _verify_section_dimensions
 from app.services.generators.drawing_conventions import APPID_SCAFFOLD
-from app.services.generators.dxf_section_elevation_views import draw_section_views
+from app.services.generators.dxf_section_elevation_views import draw_section_views, section_framing_sources
 from app.services.generators.section_dimensions import (
     grid_dimensions,
     grid_stations,
@@ -298,6 +298,21 @@ def test_parking_cut_states_the_free_height_under_the_member_that_limits_it() ->
     for message, change in changes.items():
         change()
         assert any(message in error for error in verify(document, floors, grids, lines, beams)[1]), message
+    # The designed ring beams of a Run are cut over their walls and leave the vehicle height alone.
+    ring = {"code": "RB-03", "start_mm": [2075.0, 8875.0], "end_mm": [7875.0, 8875.0], "top_mm": 5983.0,
+            "design": {"width_mm": 150, "depth_mm": 400}}
+    spec: dict[str, Any] = {"architecture_geometry": {"ancillary_geometry": {"beams_v2": beams}}}
+    assert section_framing_sources(spec) == beams
+    spec["architecture_geometry"]["ancillary_geometry"]["roof_structure_v2"] = {"ring_beams": [ring]}
+    framed = drawing(floors, grids, lines, section_framing_sources(spec))
+    assert verify(framed, floors, grids, lines, beams)[1] == []
+    (cut,) = marked(framed, "SECTION_BEAM", "beam_code=RB-03")
+    xs, ys = zip(*cut.get_points("xy"), strict=True)
+    # The cut starts at y 2.075 m, so the 150 mm beam on y 8.875 m lies at 6.725 to 6.875 m along it.
+    assert (min(xs) - 2000, max(xs) - 2000) == pytest.approx((6725.0, 6875.0))
+    assert max(ys) - min(ys) == pytest.approx(400.0)
+    order = [tags(entity)[0] for entity in framed.modelspace() if tags(entity)]
+    assert order.index("SECTION_WALL") < max(i for i, name in enumerate(order) if name == "SECTION_BEAM")
     lower = [{**beams[0], "depth_m": .75}, beams[1]]
     stale = drawing(floors, grids, lines, beams)
     assert any("vehicle_clear" in error for error in verify(stale, floors, grids, lines, lower)[1])

@@ -517,7 +517,15 @@ def _draw_roof_member_legend(msp: Modelspace, layout: str, audit_tag: str, *, se
 
 def section_framing_sources(spec: dict[str, Any]) -> list[dict[str, Any]]:
     architecture = spec.get("architecture_geometry") or spec.get("_architecture_geometry_snapshot") or {}
-    return (architecture.get("ancillary_geometry") or {}).get("beams_v2") or []
+    ancillary = architecture.get("ancillary_geometry") or {}
+    # A Run without a designed roof frame has no ring beam to cut, so its section stays as it was.
+    rings = (ancillary.get("roof_structure_v2") or {}).get("ring_beams") or []
+    return [*(ancillary.get("beams_v2") or []), *({
+        "id": f"roof_structure_v2:{ring['code']}", "beam_code": ring["code"], "over_walls": True,
+        **{f"{end}_{axis}_m": ring[f"{end}_mm"][index] / 1000 for end in ("start", "end") for index, axis in enumerate("xy")},
+        "width_m": ring["design"]["width_mm"] / 1000, "depth_m": ring["design"]["depth_mm"] / 1000,
+        "top_z_m": ring["top_mm"] / 1000,
+    } for ring in rings)]
 
 
 def section_grid_sources(spec: dict[str, Any]) -> list[dict[str, Any]]:
@@ -810,6 +818,22 @@ def _section_beam_cuts(
     return projected
 
 
+def _draw_section_beams(
+    msp: Modelspace, cuts: list[tuple[dict[str, Any], tuple[float, float, float, float]]],
+    section: DXFSectionLineInput, *, x: float, y: float, audit_tag: str,
+) -> int:
+    for beam, (left, bottom, right, top) in cuts:
+        _add_rectangle(
+            msp, (x + left, y + bottom, x + right, y + top), layer="A-WALL",
+            xdata=xdata_strings(
+                "SECTION_BEAM", f"sheet_layout=SECTION-{section.section_id}", f"section_id={section.section_id}",
+                *([f"floor_id={beam['floor_id']}"] if beam.get("floor_id") else []),
+                f"beam_id={beam['id']}", f"beam_code={beam['beam_code']}",
+                f"top_z_mm={top:g}", f"underside_z_mm={bottom:g}", "source_status=derived_preliminary", audit_tag),
+        )
+    return 2 * len(cuts)
+
+
 def draw_section_views(
     msp: Modelspace,
     floors: list[DXFFloorInput],
@@ -886,7 +910,9 @@ def draw_section_views(
             continue
         unit = ((end[0] - start[0]) / length, (end[1] - start[1]) / length)
         cut_line = LineString((start, end))
-        beams = _section_beam_cuts(cut_line, beam_sources or [])
+        beam_cuts = _section_beam_cuts(cut_line, beam_sources or [])
+        beams = [cut for cut in beam_cuts if not cut[0].get("over_walls")]
+        ring_beams = [cut for cut in beam_cuts if cut[0].get("over_walls")]
         parapet_cuts = cut_parapet_section(parapet_solids or [], cut_line)
         lowest_foundation = min(
             (
@@ -943,19 +969,8 @@ def draw_section_views(
             offset_x=cursor_x, ground_y=base_y, bubble_y=offset_y - 450.0, audit_tag=audit_tag,
         )
 
-        for beam, (left, bottom, right, top) in beams:
-            _add_rectangle(
-                msp, (cursor_x + left, base_y + bottom, cursor_x + right, base_y + top),
-                layer="A-WALL",
-                xdata=xdata_strings("SECTION_BEAM", f"sheet_layout=SECTION-{section.section_id}",
-                    f"section_id={section.section_id}", f"floor_id={beam['floor_id']}",
-                    f"beam_id={beam['id']}", f"beam_code={beam['beam_code']}",
-                    f"top_z_mm={top:g}", f"underside_z_mm={bottom:g}",
-                    "source_status=derived_preliminary", audit_tag),
-            )
-            source_refs.append(str(beam["id"]))
-            entity_count += 2
-
+        source_refs.extend(str(beam["id"]) for beam, _ in beam_cuts)
+        entity_count += _draw_section_beams(msp, beams, section, x=cursor_x, y=base_y, audit_tag=audit_tag)
         for floor in floors:
             level_y = base_y + floor.level_z_mm
             floor_xdata = xdata_strings(
@@ -1146,6 +1161,8 @@ def draw_section_views(
                             f"source_status={detail.depth_profile['source_status']}", audit_tag))
                     entity_count += 1
 
+        # A ring beam lies in the wall that goes on to the roof, so its cut is drawn over the wall.
+        entity_count += _draw_section_beams(msp, ring_beams, section, x=cursor_x, y=base_y, audit_tag=audit_tag)
         for shaft, source in stairs:
             stair_edges = section_stair_edges(source, start, end)
             shaft_id = str(shaft["id"])
