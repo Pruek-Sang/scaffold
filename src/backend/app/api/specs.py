@@ -535,4 +535,8 @@ async def read_layout_promotion(
             LayoutDraft.promoted_at, raiseload=True,
         ))
     )
-    return (await db.execute(stmt)).scalars().first()
+    draft = (await db.execute(stmt)).scalars().first()
+    if (draft is not None and draft.status in ("calculating", "checking")
+            and await layout_drafts.release_interrupted(db, project.id, spec_id)):
+        draft = (await db.execute(stmt.execution_options(populate_existing=True))).scalars().first()
+    return draft
