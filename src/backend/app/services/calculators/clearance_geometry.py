@@ -10,7 +10,7 @@ import math
 from typing import Any
 import uuid
 
-from shapely import get_coordinates, get_parts
+from shapely import get_coordinates, get_parts, set_precision
 from shapely.geometry import LineString, Polygon, box
 from shapely.geometry.base import BaseGeometry
 from shapely.ops import unary_union
@@ -628,20 +628,29 @@ def installed_vehicle_clearance(
 
 def beam_drop_rows(
     outline: Polygon, beams: Iterable[Mapping[str, Any]], *, spec_id: str, room_id: str,
-    floor_z_mm: float, ceiling_mm: float, board_mm: float,
+    floor_z_mm: float, ceiling_mm: float, board_mm: float, hidden: BaseGeometry | None = None,
 ) -> list[dict[str, Any]] | None:
-    """Lower the board only below the beams that reach into the main ceiling."""
+    """Lower the board only below the beams that reach into the main ceiling.
+
+    ``hidden`` is the plan area inside walls. With it, a beam or a strip that nobody can see gets no board, and
+    neither does a beam that stops above the main board.
+    """
+    def unseen(shape: BaseGeometry) -> bool:
+        return hidden is not None and shape.difference(hidden).area <= _AREA_TOLERANCE_MM2
+
     strips = []
     for beam in beams:
         identity = str(beam.get("id") or "")
         soffit = (_number(beam["top_z_m"], "beam top") - _number(beam["depth_m"], "beam depth")) * 1000
         height = round(soffit - floor_z_mm - board_mm - BEAM_LINING_GAP_MM, 3)
-        if height >= ceiling_mm - _LEVEL_TOLERANCE_MM:
+        if height >= ceiling_mm - _LEVEL_TOLERANCE_MM or (
+                hidden is not None and soffit - floor_z_mm >= ceiling_mm + board_mm - _LEVEL_TOLERANCE_MM):
             continue
         axis = LineString([(beam["start_x_m"] * 1000, beam["start_y_m"] * 1000),
                            (beam["end_x_m"] * 1000, beam["end_y_m"] * 1000)])
         half = _number(beam["width_m"], "beam width") * 500
-        if outline.intersection(axis.buffer(half, cap_style="flat")).area <= _AREA_TOLERANCE_MM2:
+        body = outline.intersection(axis.buffer(half, cap_style="flat"))
+        if body.area <= _AREA_TOLERANCE_MM2 or unseen(body):
             continue
         if not identity:
             raise ClearanceSourceError("CLEARANCE_SOURCE: a lowered ceiling needs a beam ID")
@@ -649,30 +658,45 @@ def beam_drop_rows(
             return None
         strips.append((height, identity, str(beam.get("beam_code") or ""), soffit,
                        axis.buffer(half + board_mm + BEAM_LINING_GAP_MM, cap_style="flat")))
-    rows: list[dict[str, Any]] = []
+    found: list[tuple[float, str, str, float, int, Polygon]] = []
     taken: BaseGeometry = Polygon()
     for height, identity, code, soffit, strip in sorted(strips, key=lambda row: row[:2]):
         region = outline.intersection(strip).difference(taken)
         taken = taken.union(strip)
         parts = [p for p in getattr(region, "geoms", [region])
-                 if p.geom_type == "Polygon" and p.area > 50.0]
-        for index, part in enumerate(sorted(parts, key=lambda p: p.bounds), 1):
-            if part.interiors:
-                raise ClearanceSourceError("CLEARANCE_SOURCE: one beam cannot enclose a ceiling")
-            rows.append({
-                "drop_id": str(uuid.uuid5(uuid.UUID(spec_id), f"ceiling-drop:{room_id}:{identity}:{index}")),
-                "beam_id": identity, "beam_code": code, "beam_soffit_z_mm": round(soffit, 3),
-                "height_above_floor_mm": height,
-                "polygon_mm": [[round(x, 3), round(y, 3)] for x, y in _ring(part)],
-            })
+                 if p.geom_type == "Polygon" and p.area > 50.0 and not unseen(p)]
+        found += [(height, identity, code, soffit, index, part)
+                  for index, part in enumerate(sorted(parts, key=lambda p: p.bounds), 1)]
+    if hidden is not None and found:
+        # A remainder of the main board that lies wholly inside a wall joins the box beside it.
+        for scrap in get_parts(outline.difference(unary_union([row[5] for row in found]))):
+            if scrap.geom_type != "Polygon" or not unseen(scrap):
+                continue
+            index = max(range(len(found)), key=lambda i: found[i][5].boundary.intersection(scrap.boundary).length)
+            joined = unary_union([found[index][5], scrap])
+            if isinstance(joined, Polygon) and not joined.interiors:
+                found[index] = (*found[index][:5], joined)
+    rows: list[dict[str, Any]] = []
+    for height, identity, code, soffit, index, part in found:
+        if part.interiors:
+            raise ClearanceSourceError("CLEARANCE_SOURCE: one beam cannot enclose a ceiling")
+        rows.append({
+            "drop_id": str(uuid.uuid5(uuid.UUID(spec_id), f"ceiling-drop:{room_id}:{identity}:{index}")),
+            "beam_id": identity, "beam_code": code, "beam_soffit_z_mm": round(soffit, 3),
+            "height_above_floor_mm": height,
+            "polygon_mm": [[round(x, 3), round(y, 3)] for x, y in _ring(part)],
+        })
     return rows
 
 
 def ceiling_parts(surface: Polygon, drops: Sequence[Mapping[str, Any]], ceiling_mm: float,
                   ) -> tuple[BaseGeometry, list[tuple[str, LineString, float, float]]]:
     """Each shared edge has one vertical return, owned by the lower board."""
-    shapes = [(_polygon(d["polygon_mm"], f"ceiling drop {d.get('drop_id')}"), float(d["height_above_floor_mm"]))
-              for d in drops]
+    # Metres times 1000 can miss the stored millimetre by one binary step. That leaves a zero-width edge of the main
+    # board along the wall, which would count as a vertical face. Both sides use the 0.001 mm of the stored outlines.
+    surface = set_precision(surface, 0.001)
+    shapes = [(set_precision(_polygon(d["polygon_mm"], f"ceiling drop {d.get('drop_id')}"), 0.001),
+               float(d["height_above_floor_mm"])) for d in drops]
     main = surface.difference(unary_union([shape for shape, _ in shapes])) if shapes else surface
     faces: list[tuple[str, LineString, float, float]] = []
     for index, (shape, height) in enumerate(shapes):

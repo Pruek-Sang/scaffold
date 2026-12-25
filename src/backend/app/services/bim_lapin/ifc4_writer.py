@@ -518,7 +518,7 @@ def _validate_ceiling_hosts(scene: dict[str, Any]) -> None:
     """Reject broken bindings before assigning local placements to measured boards."""
     floors = {row["id"] for row in scene.get("storeys", [])}
     rooms = {row["room_id"]: row["floor_id"] for row in scene.get("spaces", []) if "room_id" in row}
-    beams = {row["id"] for row in scene.get("beams", [])}
+    beams = {row["id"] for key in ("beams", "ceiling_roof_beams") for row in scene.get(key) or []}
     seen: set[str] = set()
     owners: dict[str, tuple[str, str]] = {}
     for part in scene.get("ceilings") or []:

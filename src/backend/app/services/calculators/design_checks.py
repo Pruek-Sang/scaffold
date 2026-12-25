@@ -14,6 +14,7 @@ from shapely import get_coordinates
 from shapely.geometry import LineString, Point, Polygon, box
 from shapely.ops import unary_union
 
+from app.services.calculators.roof_beam_boxes import beams_through_ceilings
 from app.services.calculators.terrace_deck import opening_line, room_rings, terrace_decks, wall_line
 from app.services.wall_spans import openings_by_host, solid_wall_spans
 
@@ -197,7 +198,7 @@ def _column_gaps(floor: Row, rooms: list[Row], rings: dict[str, Polygon], column
 
 
 def _heights(floor: Row, rooms: list[Row], rings: dict[str, Polygon], finishes: Mapping[str, Row],
-             targets: Mapping[str, float]) -> tuple[int, list[Row]]:
+             targets: Mapping[str, float], beams: Sequence[Row] = ()) -> tuple[int, list[Row]]:
     count, rows = 0, []
     for room in rooms:
         key = str(room["id"])
@@ -216,6 +217,12 @@ def _heights(floor: Row, rooms: list[Row], rings: dict[str, Polygon], finishes: 
             rows.append(_row("CLEAR_HEIGHT", floor, f"{room['name']}{f' · ใต้คาน {beam}' if beam else ' · ฝ้าหลัก'}", at, height,
                              "มม.", ids=[key, *([beam] if beam else [])], limit=target,
                              basis=None if target is None else "ROOM_TARGET"))
+        for through in (b for b in beams if b["room_id"] == key):
+            # The board cannot be built where a beam passes through it, whatever the target of the room.
+            count += 1
+            rows.append(_row("CLEAR_HEIGHT", floor, f"{room['name']} · คาน {through['beam_code']} ต่ำกว่าฝ้า", Point(through["at_mm"]),
+                             through["height_mm"], "มม.", ids=[key, through["beam_code"]],
+                             limit=float(finish["height_above_floor_mm"]), basis="MODEL_GEOMETRY", note="ยังไม่มีกล่องหุ้มคาน"))
     return count, rows
 
 
@@ -354,6 +361,7 @@ def design_checks(geometry: Row, *, furniture: Sequence[Row] | None = None, fini
     floors = sorted(geometry["floors"], key=lambda f: int(f["floor_number"]))
     by_room = {str(f["room_id"]): f for f in finishes}
     aims = {str(t["room_id"]): 1000 * float(t["target_m"]) for t in targets if t.get("target_m")}
+    pierced = beams_through_ceilings(geometry, by_room.values())
     by_host = openings_by_host(body_openings)
     counts: dict[str, int | None] = dict.fromkeys(CHECKS, 0)
     rows: list[Row] = []
@@ -372,7 +380,7 @@ def design_checks(geometry: Row, *, furniture: Sequence[Row] | None = None, fini
         add("DOOR_LEAF_PASSAGE", _door_passages(
             floor, rooms, rings, here, openings, unary_union([solid, *(shape for _, shape in columns)]), fixtures))
         add("COLUMN_WALL_GAP", _column_gaps(floor, rooms, rings, columns, solid))
-        add("CLEAR_HEIGHT", _heights(floor, rooms, rings, by_room, aims))
+        add("CLEAR_HEIGHT", _heights(floor, rooms, rings, by_room, aims, pierced))
         if roof:
             add("WALL_THROUGH_ROOF", _walls_through_roof(
                 floor, [w for w in bodies if int(w["floor_number"]) == int(floor["floor_number"])], roof, by_host))

@@ -586,3 +586,52 @@ def test_rcp_material_register_retains_catalog_key_and_thai_description():
         assert f"CF1 {material}" in register
         assert CATALOG_TH[material] in register
         assert register.count("CUSTOM-CEILING") == 1
+
+
+@pytest.mark.parametrize(("sheet", "portrait"), [("A3", True), ("A2", True), ("A2", False)])
+def test_rcp_register_runs_on_to_another_page_and_loses_no_beam_strip(sheet, portrait):
+    from io import BytesIO
+    from types import SimpleNamespace
+
+    import pymupdf
+    from reportlab.pdfgen.canvas import Canvas
+    from app.services.generators.lighting_rcp_generator import (LightingRCPGenerator, RCPLayoutCapacityError,
+                                                                paper_size_pt)
+
+    rooms = [{"id": f"room-{n:02d}", "name": f"Room {n:02d}"} for n in range(24)]
+    finishes = {room["id"]: SimpleNamespace(material_ref="CUSTOM", height_mm=2700.0, drops=[
+        SimpleNamespace(height_mm=2500.0 + n, beam_code=f"TB-{i:02d}{n}", drop_id=f"{i}{n}", beam_id=f"beam{i:02d}{n}xx")
+        for n in range(2)]) for i, room in enumerate(rooms)}
+    spec = {
+        "hip_ceiling_review_version": 1,
+        "brief_ceiling_targets": [{"room_id": r["id"], "target_m": 2.7, "target_source": "brief"} for r in rooms],
+        "preliminary_ceiling_parameter_register": [
+            {"room_id": r["id"], "catalog_source": {"environment": "interior_dry"}} for r in rooms],
+    }
+    stream = BytesIO()
+    size = paper_size_pt(sheet, "portrait" if portrait else "landscape")
+    canvas = Canvas(stream, pagesize=size)
+
+    def draw():
+        LightingRCPGenerator()._draw_ceiling_material_register(
+            canvas, size, {"CUSTOM": "CF1"}, "QA-RUN-ON", views=[SimpleNamespace(floor_number=1, rooms=rooms)],
+            finishes=finishes, spec=spec)
+
+    if sheet == "A3":
+        # The next sheet size comes first.
+        with pytest.raises(RCPLayoutCapacityError, match="paper height"):
+            draw()
+        return
+    draw()
+    canvas.save()
+    with pymupdf.open(stream=stream.getvalue(), filetype="pdf") as document:
+        pages = [page.get_text() for page in document if page.get_text().strip()]
+        assert len(pages) > 1
+        assert all("CEILING MATERIAL REGISTER" in text and "NOT FOR CONSTRUCTION" in text for text in pages)
+        assert all("(CONTINUED)" in text for text in pages[1:]) and "(CONTINUED)" not in pages[0]
+        whole = " ".join(pages)
+        assert all(whole.count(drop.beam_code) == 1 for finish in finishes.values() for drop in finish.drops)
+        assert all("Beam ID" in text or "Below = shortfall" in text for text in pages[1:])
+        assert whole.count("CF tags identify the allowance") == 1
+        for page in document:
+            assert all(page.rect.contains(pymupdf.Rect(word[:4])) for word in page.get_text("words"))

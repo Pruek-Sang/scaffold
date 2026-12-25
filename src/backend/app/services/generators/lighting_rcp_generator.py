@@ -869,6 +869,29 @@ class LightingRCPGenerator(BaseGenerator):
         code_col = left + 36.0 * k * mm
         row_pitch = size * 1.55
         y = 0.0
+
+        def open_page(title: str = "E3 · CEILING MATERIAL REGISTER") -> None:
+            nonlocal y
+            c.showPage()
+            self._draw_sheet_background(c, page_size)
+            y = height - left - 10.0 * k * mm
+            c.setFillColor(INK_PRIMARY)
+            c.setFont(bold, head_size)
+            c.drawString(left, y, title)
+            c.setFont(font, size)
+            c.drawRightString(width - left, y, f"{short_audit_ref(audit_tag)} · หน้า {c.getPageNumber()}")
+            y -= head_size * 1.55
+            c.setFont(bold, size)
+            c.setFillColor(INK_SECONDARY)
+            c.drawString(left, y, "PRELIMINARY · NOT FOR CONSTRUCTION")
+            y -= row_pitch * 1.2
+
+        def continue_page(reason: str) -> None:
+            # A crowded A3 register still asks for the next sheet size first. From A2 up it runs on to another page.
+            if _sheet_name_from_page_size(page_size)[0] == "A3":
+                raise RCPLayoutCapacityError(reason)
+            open_page("E3 · CEILING MATERIAL REGISTER (CONTINUED)")
+
         from app.services.generators.thai_boq_forms import CATALOG_TH
         for material, tag in finish_tags.items():
             # Keep the source key visible for a lossless E3-to-BOQ join.
@@ -876,19 +899,7 @@ class LightingRCPGenerator(BaseGenerator):
             label = f"{material} · {description}" if description and description != material else material
             lines = simpleSplit(label, font, size, max(width - left - code_col, 40.0))
             if y - len(lines) * row_pitch < left + 10.0 * mm:
-                c.showPage()
-                self._draw_sheet_background(c, page_size)
-                y = height - left - 10.0 * k * mm
-                c.setFillColor(INK_PRIMARY)
-                c.setFont(bold, head_size)
-                c.drawString(left, y, "E3 · CEILING MATERIAL REGISTER")
-                c.setFont(font, size)
-                c.drawRightString(width - left, y, f"{short_audit_ref(audit_tag)} · หน้า {c.getPageNumber()}")
-                y -= head_size * 1.55
-                c.setFont(bold, size)
-                c.setFillColor(INK_SECONDARY)
-                c.drawString(left, y, "PRELIMINARY · NOT FOR CONSTRUCTION")
-                y -= row_pitch * 1.2
+                open_page()
                 c.setFillColor(INK_PRIMARY)
                 c.drawString(left, y, "Plan tag")
                 c.drawString(code_col, y, "Specified material reference")
@@ -904,11 +915,17 @@ class LightingRCPGenerator(BaseGenerator):
                 y -= row_pitch
 
         columns = [0., .07, .32, .51, .63, .74, .84]
+        headings: list[str] = []
 
         def draw_row(fields: list[str], *, heading: bool = False, shade: bool = False) -> None:
             nonlocal y
-            if y < left + row_pitch:
-                raise RCPLayoutCapacityError("E3 ceiling register exceeds paper height")
+            if heading:
+                headings[:] = fields
+            # A heading never stays alone at the foot of a page.
+            if y < left + row_pitch * (3 if heading and _sheet_name_from_page_size(page_size)[0] != "A3" else 1):
+                continue_page("E3 ceiling register exceeds paper height")
+                if not heading:
+                    draw_row(list(headings), heading=True)
             if shade:
                 c.setFillColor(SURFACE_ZEBRA)
                 c.rect(left, y - size * .37, width - 2 * left, row_pitch, fill=1, stroke=0)
@@ -961,7 +978,9 @@ class LightingRCPGenerator(BaseGenerator):
                          f"zones without fixtures {len(lighting['unlit_zones'])}."):
                 for ln in simpleSplit(note, font, size, width - 2 * left):
                     if y < left:
-                        raise RCPLayoutCapacityError("E3 illuminance register exceeds paper height")
+                        continue_page("E3 illuminance register exceeds paper height")
+                        c.setFont(font, size)
+                        c.setFillColor(INK_SECONDARY)
                     c.drawString(left, y, ln)
                     y -= row_pitch
 
@@ -1031,7 +1050,9 @@ class LightingRCPGenerator(BaseGenerator):
         ):
             for part in simpleSplit(note, font, size, width - 2 * left):
                 if y < left:
-                    raise RCPLayoutCapacityError("E3 register notes exceed paper height")
+                    continue_page("E3 register notes exceed paper height")
+                    c.setFont(font, size)
+                    c.setFillColor(INK_SECONDARY)
                 c.drawString(left, y, part)
                 y -= row_pitch
 

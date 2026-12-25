@@ -216,10 +216,11 @@ def read_stair_clearance(spec: dict[str, Any], run_id: object) -> dict[str, Any]
 def coordinate(geometry: dict[str, Any], snapshot: dict[str, Any], declared: dict[str, Any]) -> None:
     """Repeat overhead checks once Civil V2 beam sizes and framing depths exist."""
     from app.services.calculators.preliminary_ceiling_catalog import (
-        ceiling_target_fields, resolve_preliminary_ceiling_finishes, resolve_preliminary_roof_insulation,
+        resolve_preliminary_ceiling_finishes, resolve_preliminary_roof_insulation,
     )
 
     from app.services.calculators.clearance_geometry import frame_obstacles, review_vehicle_route
+    from app.services.calculators.roof_beam_boxes import box_roof_beams
 
     anc = geometry["ancillary_geometry"]
     # Civil V2 owns the final frame. Its beams replace the earlier grid sketch.
@@ -235,13 +236,12 @@ def coordinate(geometry: dict[str, Any], snapshot: dict[str, Any], declared: dic
     )
     architecture = snapshot["architecture"]
     architecture["ceiling_finishes"] = finishes
+    snapshot["preliminary_ceiling_parameter_register"] = parameters
+    # The roof frame hangs over the upper rooms, which have no floor beam above them.
+    box_roof_beams(geometry, snapshot)
     if "above_ceiling_insulation" in architecture:
         architecture["above_ceiling_insulation"] = resolve_preliminary_roof_insulation(geometry, parameters)
-    snapshot["preliminary_ceiling_parameter_register"] = parameters
     snapshot["hip_ceiling_review"] = review(geometry, finishes)
-    by_room = {row["room_id"]: row for row in finishes}
-    for target in snapshot["brief_ceiling_targets"]:
-        target.update(ceiling_target_fields(by_room.get(target["room_id"]), target["target_m"]))
     shafts = anc.get("stair_shafts") or []
     lower = min(geometry["floors"], key=lambda f: f["floor_number"])
     frame = frame_obstacles(geometry, lower["id"])

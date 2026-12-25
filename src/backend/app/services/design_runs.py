@@ -1502,16 +1502,24 @@ async def execute_design_run(
                 and pilot_layout.get("frame_study") == "fixed-frame-1217-v1"):
             runtime_snapshot["muji_quantity_review_version"] = 1
             runtime_snapshot["muji_light_review_version"] = 1
+        roof_boxed = False
         if (pilot_layout.get("archetype_id") == "SC-2F-HIP"
                 and pilot_layout.get("frame_study") == "fixed-frame-1217-v1"):
             hip_geometry = runtime_snapshot[ARCHITECTURE_SNAPSHOT_KEY]
             if hip_rcp:
                 hip_preliminary.coordinate(hip_geometry, runtime_snapshot, declared_architecture)
+                roof_boxed = True
             runtime_snapshot["hip_quantity_review_version"] = 1
             runtime_snapshot["hip_placement_review_version"] = 1
             runtime_snapshot["hip_envelope_takeoff_version"] = 1
             runtime_snapshot["hip_terrace_review_version"] = 1
             runtime_snapshot["hip_pump_review_version"] = 1
+        if not roof_boxed and runtime_snapshot.get("civil_method_version") and isinstance(
+                runtime_snapshot.get(ARCHITECTURE_SNAPSHOT_KEY), dict):
+            from app.services.calculators.roof_beam_boxes import box_roof_beams
+
+            # Every other house: the roof frame exists only now, after its ceilings were set.
+            box_roof_beams(runtime_snapshot[ARCHITECTURE_SNAPSHOT_KEY], runtime_snapshot)
         if runtime_snapshot.get("hip_roof_framing") or (draft and architecture_snapshot.get("roof_draft_design_basis")):
             runtime_snapshot["roof_review_version"] = 1
         if runtime_snapshot.get("pipe_dimension_profile"):

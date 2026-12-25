@@ -75,6 +75,13 @@ def _pdf(content):
     return pymupdf.open(stream=content, filetype="pdf")
 
 
+def _register_pages(rcp):
+    """The ceiling register of E3: one page or more, always at the end."""
+    held = [page.number for page in rcp if "CEILING MATERIAL REGISTER" in page.get_text()]
+    assert held == list(range(len(rcp) - len(held), len(rcp))) and held, held
+    return [rcp[number] for number in held]
+
+
 async def check_run_outputs(client, headers, config, session, project, run, case, rooms, pair):
     """Return the run's output ledger. `rooms` is the current or historical room list by code."""
     from app.api.bim_lapin import _build_scene_for_run
@@ -315,10 +322,11 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             with _pdf(files["E3"]) as rcp:
                 labels = " ".join(page.get_text() for page in rcp)
                 assert "EXPOSED SLAB" in labels and "OPEN TERRACE" in labels
-                register = rcp[-1].get_text()
+                pages = _register_pages(rcp)
+                register = " ".join(page.get_text() for page in pages)
                 assert "CEILING COORDINATION" in register and "Default" in register and "Brief" in register
                 assert all(r["name"] in register for r in source.values())
-                rows = Counter(" ".join(block[4].split()) for block in rcp[-1].get_text("blocks"))
+                rows = Counter(" ".join(block[4].split()) for page in pages for block in page.get_text("blocks"))
                 slab = parking["exposed_slab_height_m"] * 1000
                 assert rows[f"1 Parking EXPOSED SLAB 3000 {slab:.0f} 0 Brief"] == 1, (case, rows)
                 lowest = vehicle["lowest"]
@@ -1690,10 +1698,14 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                 elif case.startswith("hip"):
                     top = "2.80" if record["floor_number"] == 1 else "2.70"  # The ground living room aims higher.
                     assert f"ฝ้าหลัก 2.60–{top} ม. เป้า 2.60–{top} ม." in text
-                    if record["floor_number"] == 1:
-                        assert "ใต้คาน" in text and "ต่ำกว่าเป้า" in text
-                    else:
-                        assert "ต่ำกว่าเป้า" not in text
+                if case.startswith(("hip", "muji")):
+                    # The plan names the lowest box of its own floor, and says that it stays below the target.
+                    level = next(str(f["id"]) for f in geometry["floors"]
+                                 if int(f["floor_number"]) == record["floor_number"])
+                    lowest = min(d["height_above_floor_mm"]
+                                 for finish in run["input_snapshot"]["architecture"]["ceiling_finishes"]
+                                 if str(finish["floor_id"]) == level for d in finish.get("beam_drops") or [])
+                    assert f"ใต้คาน {lowest / 1000:.3f} ม. ต่ำกว่าเป้า" in text, (record["floor_number"], lowest)
                 assert all(note in text for note in record["notes"]), [n for n in record["notes"] if n not in text]
                 assert not record["unprinted"], record["unprinted"]
                 for side, chain in record["opening_chains"].items():
@@ -2319,7 +2331,7 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                     )["floor_id"] == switch["floor_id"]]
                     assert named and len(named[1].split()) == len(here), (case, switch["label"], row[:60])
                     assert ("2-WAY" in named[0]) is any(lit[t] > 1 for t in switch["controlled_device_ids"])
-                schedule = " ".join(rcp[-1].get_text().split())
+                schedule = " ".join(" ".join(page.get_text() for page in _register_pages(rcp)).split())
                 assert "Direct floor light" in schedule and "IES DN065C" in schedule
                 assert "100x120 deg" in schedule and "lower 0/90 deg mean" in schedule
                 assert f"Below target {len(report['below_target'])}" in schedule
@@ -2739,8 +2751,9 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                 assert "CEILING FLOOR" in doc[page["page"] - 1].get_text()
             positions = metadata["E3"]["lamp_positions"]
             # The lamp sheets stand between the zones and the register, which is still last.
+            last = len(doc) - len(_register_pages(doc)) + 1
             assert [p["page"] for p in [*report["pages"], *positions]] == list(
-                range(len(doc) - len(report["pages"]) - len(positions), len(doc)))
+                range(last - len(report["pages"]) - len(positions), last))
             assert Counter(p["id"] for page in positions for p in page["lamps"]) == Counter(d["id"] for d in lights)
             plans = {page["floor_number"]: page for page in metadata["E3"]["pages"]}
             for page in positions:
@@ -2981,6 +2994,19 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         assert all((row["limit"] is None) == (row["status"] == "NEEDS_LIMIT") and row["place"] for row in rows)
         assert not found["FOOTING_PLACE"]["rows"], found["FOOTING_PLACE"]["rows"]
         assert found["WET_ROOM_OUTLET"]["rows"]
+        from app.services.calculators.roof_beam_boxes import beams_through_ceilings, roof_beam_bodies
+
+        # No beam passes through a board: each one stands in a wall or in its own box.
+        snap = run["input_snapshot"]
+        boards = snap["architecture"]["ceiling_finishes"]
+        assert beams_through_ceilings(snap["architecture_geometry"], boards) == []
+        overhead = {b["id"] for b in roof_beam_bodies(snap["architecture_geometry"])}
+        boxed = Counter(r["room_type"] for r in snap["architecture_geometry"]["rooms"] for f in boards
+                        if f["room_id"] == r["id"] and any(d["beam_id"] in overhead for d in f.get("beam_drops") or []))
+        # The beam stays where it is. In the swapped MUJI the living room lies under it, not the dining room.
+        under = "living_room" if case.startswith("mujiswap") else "dining_room"
+        assert boxed == Counter({"bedroom": 3, "bathroom": 2, "hallway": 3} if case.startswith("hip") else {
+            "bedroom": 1, "bathroom": 1, "hallway": 1, under: 1}), boxed
         assert bool(found["GABLE_WALL_TYPE"]["rows"]) == case.startswith("muji")
         if case.startswith("hip-"):
             # Both terrace sides, the upper landing and the low window have a designed guard in this Run.
