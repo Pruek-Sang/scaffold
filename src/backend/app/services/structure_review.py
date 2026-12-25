@@ -7,11 +7,12 @@ from typing import Any
 
 FRAME_FIELDS: dict[str, tuple[str, tuple[str, ...]]] = {
     "columns_v2": ("column_label", ("x_m", "y_m", "z_bottom_m", "height_m", "section_width_m", "section_depth_m")),
-    "beams_v2": ("beam_code", ("start_x_m", "start_y_m", "end_x_m", "end_y_m", "top_z_m", "width_m")),
+    "beams_v2": ("beam_code", ("start_x_m", "start_y_m", "end_x_m", "end_y_m", "top_z_m")),
 }
 # Sizes and loads that follow the rooms. They may change after a swap and must return with it.
 SIZED_FIELDS: dict[str, tuple[str, tuple[str, ...]]] = {
-    "beams_v2": ("beam_code", ("depth_m", "service_dead_kn_m", "service_live_kn_m")),
+    # The width follows the headroom of the rooms below. The depth follows the loads.
+    "beams_v2": ("beam_code", ("width_m", "depth_m", "service_dead_kn_m", "service_live_kn_m")),
     "foundations_v2": ("footing_code", (
         "x_m", "y_m", "width_m", "length_m", "depth_m", "service_p_kn", "factored_pu_kn",
     )),

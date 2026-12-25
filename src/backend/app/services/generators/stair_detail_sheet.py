@@ -1,7 +1,7 @@
 """Stair section, plan and level schedule, added behind the opening cards of A-11.
 
 Black lines are values of the Run. Dashed red lines are draft guards for places where the Run has none.
-The flight and landing thicknesses are those of the 3D model and are not designed.
+The flight and landing thicknesses come from Civil V2. An older Run shows those of the 3D model.
 """
 from __future__ import annotations
 
@@ -45,12 +45,18 @@ OPEN_TEXT = {
     "headroom": ("ระยะศีรษะ ยังไม่มีผลวัด", "วัดจากคาน และหลังคา"),
     "structure": ("คอนกรีตบันได ยังไม่ได้ออกแบบ", "วิศวกรออกแบบ ท้อง ชาน คานรับ"),
     "not_in_bill": ("ราวบันได ไม่มีใน BOQ", "เลือกวัสดุ แล้วถอดราคา"),
+    "guard_review": ("ราวกันตก คำนวณเบื้องต้น", "วิศวกรตรวจแรง จุดยึด รอยเชื่อม"),
+    "guard_price": ("ราวบันได วัดแล้ว ยังไม่มีราคา", "เลือกสินค้า แล้วใส่ราคา"),
 }
-UNITS = {"m": "ม.", "mm": "มม.", "m3": "ม³"}
+UNITS = {"m": "ม.", "mm": "มม.", "m3": "ม³", "place": "จุด"}
 
 
 def _plan_points(row: Row, vertices: list[Any]) -> Any:
     return local_shape(row, Polygon([p[:2] for p in vertices]))
+
+
+def _guard_line(guard: Row) -> list[list[float]]:
+    return [[1000 * value for value in point] for point in guard["line_m"]]
 
 
 def _station(row: Row, point: Any) -> float:
@@ -59,29 +65,40 @@ def _station(row: Row, point: Any) -> float:
 
 
 def stair_notes(row: Row) -> list[str]:
-    quantity, head = row["quantity"], row["headroom"]
+    quantity, head, design = row["quantity"], row["headroom"], row["design"]
     rises = [b["level_mm"] - a["level_mm"] for a, b in zip(row["steps"], row["steps"][1:])]
     notes = [f"ลูกตั้ง {len(row['steps'])} × {row['rise_mm']:.2f} มม. รวม {(row['top_mm'] - row['bottom_mm']) / 1000:.3f} ม. "
              f"ต่างกันระหว่างขั้นไม่เกิน {max(rises) - min(rises):.2f} มม. เป็นระดับโครงร่าง ยังไม่หักวัสดุปิดผิว"]
     if row["edges"]:
         notes.append("ชานบนมีด้านเปิดลงช่องบันได " + ", ".join(
             f"ยาว {e['length_mm'] / 1000:.2f} ม. สูง {e['drop_mm'] / 1000:.2f} ม." for e in row["edges"])
-            + f" แบบเดิมไม่มีราว เส้นแดงคือร่างราวสูง {GUARD_DRAFT:.0f} มม.")
+            + (f" มีราว {row['edges'][0]['guard']['code']} สูง {row['edges'][0]['guard']['top_above_floor_mm']:.0f} มม."
+               if "guard" in row["edges"][0] else f" แบบเดิมไม่มีราว เส้นแดงคือร่างราวสูง {GUARD_DRAFT:.0f} มม."))
     for window in row["windows"]:
         if window["above_landing_mm"] < GUARD_DRAFT:
             side = "ต่ำกว่า" if window["above_landing_mm"] < 0 else "สูงกว่า"
             notes.append(f"หน้าต่างหลังชานพักมีขอบล่าง{side}ชาน {abs(window['above_landing_mm']):.0f} มม. "
                          + ("แผ่นชานตัดผ่านหน้าช่องกระจก " if window["slab_crosses"] else "")
-                         + "ต้องเลือกราวหน้ากระจกพร้อมกระจกนิรภัย หรือแบ่งช่องหน้าต่าง")
-    notes.append(f"ราวสูง {row['rail']['height_mm']:.0f} มม. จากจมูกขั้น ลูกกรงขั้นละต้น เว้น {row['rail']['gap_mm']:.0f} มม. "
-                 "และราวไม่ต่อกันที่ชานพัก ยังไม่มีชนิดเหล็ก แผ่นฐาน หรือสมอ")
+                         + (f"มีราว {window['guard']['code']} หน้ากระจก ช่องกระจกต้องเป็นกระจกนิรภัย ยึดปลายราวกับเสาเอ็นข้างช่อง"
+                            if "guard" in window else "ต้องเลือกราวหน้ากระจกพร้อมกระจกนิรภัย หรือแบ่งช่องหน้าต่าง"))
+    rail = row["rail"].get("guard")
+    notes.append(f"ราวสูง {row['rail']['height_mm']:.0f} มม. จากจมูกขั้น "
+                 + (f"ซี่ขั้นละ {rail['infill']['between'] + 1} ต้น เว้น {row['rail']['gap_mm']:.0f} มม. เสาปลาย {rail['post']['section']} "
+                    f"สเตนเลส 304 หน่วยแรง {rail['post']['stress_mpa']:.0f} จากที่ยอมให้ {rail['post']['allowable_mpa']:.0f} MPa "
+                    "แผ่นฐานยึดข้างท้องบันได เพราะเสาห่างขอบขั้นเพียง 25 มม." if rail else
+                    f"ลูกกรงขั้นละต้น เว้น {row['rail']['gap_mm']:.0f} มม. และราวไม่ต่อกันที่ชานพัก ยังไม่มีชนิดเหล็ก แผ่นฐาน หรือสมอ"))
+    if rail:
+        notes.append("แรงที่ราว 0.89 kN หรือ 0.73 kN/m ตาม ASCE 7 เพราะกฎกระทรวง 2566 ไม่ได้กำหนดค่านี้ รอวิศวกรยืนยัน")
     if head["measured_mm"] is not None:
         notes.append(f"ระยะศีรษะต่ำสุด {head['measured_mm']:.0f} มม. เทียบเกณฑ์ในแบบ {head['minimum_mm']:.0f} มม. "
                      "ไม่รวมฝ้าหรืองานระบบที่ยังไม่มีในข้อมูล")
     notes.append(f"ใต้ชานพักสูง {row['under_landing_mm'] / 1000:.2f} ม. ต้องกั้นหรือปิดไม่ให้เดินเข้า")
     notes.append(f"ปริมาณตามแบบ ลูกนอน {quantity['tread_m2']:.2f} ลูกตั้ง {quantity['riser_m2']:.2f} "
-                 f"ชานพัก {quantity['landing_m2']:.2f} ม² ยังไม่อยู่ใน BOQ ท้องบันได {WAIST:.0f} และชาน {LANDING_SLAB:.0f} มม. "
-                 "เป็นค่าของภาพ 3 มิติ")
+                 f"ชานพัก {quantity['landing_m2']:.2f} ม² "
+                 + (f"คอนกรีตบันได {design['concrete_m3']:.2f} ม³ อยู่ใน BOQ แล้ว ท้องบันได {row['waist_mm']:.0f} และชาน "
+                    f"{row['landing_mm']:.0f} มม. เหล็ก {', '.join(design['bars'])} สองหน้า รับด้วยคาน {', '.join(design['beam_codes'])} "
+                    "เป็นผลคำนวณเบื้องต้น รอวิศวกรตรวจ" if design.get("passed") else
+                    f"ยังไม่อยู่ใน BOQ ท้องบันได {WAIST:.0f} และชาน {LANDING_SLAB:.0f} มม. เป็นค่าของภาพ 3 มิติ"))
     return notes
 
 
@@ -122,9 +139,9 @@ def _section(view: DetailView, row: Row, length: float) -> None:
     view.pen(INK_PRIMARY, 0.7)
     view.box(-150, bottom - FLOOR_SLAB, length + 150, bottom, CONCRETE)
     view.box(top_s[0], top - FLOOR_SLAB, top_s[2], top, CONCRETE)
-    view.box(turn_s[0], turn - LANDING_SLAB, turn_s[2], turn, CONCRETE)
+    view.box(turn_s[0], turn - row["landing_mm"], turn_s[2], turn, CONCRETE)
     slope = math.hypot(going, row["rise_mm"])
-    drop = WAIST * slope / going
+    drop = row["waist_mm"] * slope / going
     for index, flight in ((1, flights[1]), (0, flights[0])):
         points: list[tuple[float, float]] = []
         for riser in flight["risers"]:
@@ -148,17 +165,23 @@ def _section(view: DetailView, row: Row, length: float) -> None:
             forward = 1 if index == 0 else -1
             view.text(s + forward * going / 2, step["level_mm"], str(step["number"]), side="centre", shift=(0, 2.6))
     # Draft guards: seen along the open edge of the top landing, and in front of a low window.
-    view.pen(DRAFT, 0.8, (3, 2))
     for edge in row["edges"]:
-        (a, _), (b, _) = local_shape(row, LineString(edge["line_mm"])).coords
+        guard = edge.get("guard")
+        ink, dash, name = (ACCENT_NAVY, (), f"{guard['code']} ") if guard else (DRAFT, (3, 2), "ราว ")
+        points = [(p[0], p[1]) for p in _guard_line(guard)] if guard else edge["line_mm"]
+        (a, _), (b, _) = local_shape(row, LineString(points)).coords
         base = edge["level_mm"]
+        view.pen(ink, 0.8, dash)
         view.line((a, base), (a, base + GUARD_DRAFT), (b, base + GUARD_DRAFT), (b, base))
-        view.text((a + b) / 2, base + GUARD_DRAFT / 2, f"ราว {GUARD_DRAFT:.0f}", colour=DRAFT, side="centre")
-        view.pen(DRAFT, 0.8, (3, 2))
-    if any(w["above_landing_mm"] < GUARD_DRAFT for w in row["windows"]):
-        s = turn_s[2] - 60
+        view.text((a + b) / 2, base + GUARD_DRAFT / 2, f"{name}{GUARD_DRAFT:.0f}", colour=ink, side="centre")
+    low = [w for w in row["windows"] if w["above_landing_mm"] < GUARD_DRAFT]
+    if low:
+        guard = low[0].get("guard")
+        ink, dash, name = (ACCENT_NAVY, (), f"{guard['code']} ") if guard else (DRAFT, (3, 2), "ราว ")
+        s = _station(row, _guard_line(guard)[0]) if guard else turn_s[2] - 60
+        view.pen(ink, 0.8, dash)
         view.line((s, turn), (s, turn + GUARD_DRAFT))
-        view.text(s, turn + GUARD_DRAFT, f"ราว {GUARD_DRAFT:.0f}", colour=DRAFT, side="right", shift=(4, 4))
+        view.text(s, turn + GUARD_DRAFT, f"{name}{GUARD_DRAFT:.0f}", colour=ink, side="right", shift=(4, 4))
     lowest = row["headroom"]["lowest"]
     if lowest:
         z = next((x["level_mm"] for x in row["steps"] if x["surface_id"] == lowest["surface_id"]), bottom)
@@ -215,9 +238,15 @@ def _plan(view: DetailView, row: Row, length: float, width: float) -> None:
         middle = _plan_points(row, landing["vertices_mm"]).centroid
         view.text(middle.x, middle.y, text, side="centre", shift=(0, 2))
         view.text(middle.x, middle.y, level_text(landing["level_mm"]), side="centre", shift=(0, -view.size))
-    view.pen(DRAFT, 1.4, (3, 2))
-    for edge in row["edges"]:
-        view.line(*local_shape(row, LineString(edge["line_mm"])).coords)
+    for edge in (*row["edges"], *(w for w in row["windows"] if "guard" in w)):
+        guard = edge.get("guard")
+        view.pen(ACCENT_NAVY if guard else DRAFT, 1.4, () if guard else (3, 2))
+        shape = local_shape(row, LineString([p[:2] for p in _guard_line(guard)] if guard else edge["line_mm"]))
+        view.line(*shape.coords)
+        if guard:
+            # A window guard is long, so its code goes to the end, clear of the landing text.
+            low = min(y for _, y in shape.coords) if "sill_mm" in edge else shape.centroid.y
+            view.text(shape.centroid.x, low, guard["code"], colour=ACCENT_NAVY, side="right", shift=(-3, 3 if "sill_mm" in edge else -2))
     view.c.setDash()
     view.dimension((0, width + 75), (length, width + 75), 11, f"{length:.0f}")
     view.dimension((-75, 0), (-75, width), -11, f"{width:.0f}")
@@ -225,19 +254,34 @@ def _plan(view: DetailView, row: Row, length: float, width: float) -> None:
 
 def _rail_foot(view: DetailView, row: Row) -> None:
     """Two treads with the seated posts of the model. The fixing is shown as missing, not as a design."""
-    going, rise, height = row["going_mm"], row["rise_mm"], 420.0
+    going, rise, height, rail = row["going_mm"], row["rise_mm"], 420.0, row["rail"].get("guard")
     view.pen(INK_PRIMARY, 0.7)
     view.shape([(0, 0), (0, rise), (going, rise), (going, 2 * rise), (2 * going, 2 * rise), (2 * going, rise * .6),
                 (going * .5, -rise * .5), (0, -rise * .5)], CONCRETE)
     for index in (0, 1):
         x, z = index * going + 25, (index + 1) * rise
-        view.box(x - 10, z, x + 10, z + height, ACCENT_NAVY)
+        for extra in range((rail["infill"]["between"] if rail else 0) + 1):
+            at = x + extra * going / (rail["infill"]["between"] + 1 if rail else 1)
+            view.box(at - 10, z, at + 10, z + height, ACCENT_NAVY)
+        if rail:
+            continue
         view.pen(DRAFT, 0.7, (2, 1.5))
         view.box(x - 25, z - 90, x + 25, z)
         view.pen(INK_PRIMARY, 0.7)
-    view.dimension((35, rise + height), (going + 15, rise + height), 6, f"{row['rail']['gap_mm']:.0f}")
+    pitch = going / (rail["infill"]["between"] + 1) if rail else going
+    view.dimension((35, rise + height), (pitch + 15, rise + height), 6, f"{row['rail']['gap_mm']:.0f}")
+    if rail:
+        view.pen(ACCENT_NAVY, 0.7)
+        view.box(-50, -20, 100, 130, white)
+        for px, pz in ((-25, 5), (75, 5), (-25, 105), (75, 105)):
+            view.box(px - 6, pz - 6, px + 6, pz + 6, ACCENT_NAVY)
     view.dimension((0, 0), (0, rise), -8, f"{rise:.1f}")
-    view.text(0, -rise * .5, "ฐานยึด ยังไม่ออกแบบ", colour=DRAFT, shift=(0, -12))
+    if rail:
+        view.text(0, -rise * .5, f"แผ่นข้าง {rail['anchors'][0]['plate_mm']:.0f}x{rail['anchors'][0]['plate_mm']:.0f}", colour=ACCENT_NAVY, shift=(0, -12))
+        view.text(0, -rise * .5, f"{rail['anchors'][0]['bars']} ฝัง {rail['anchors'][0]['embedment_needed_mm']:.0f}", colour=ACCENT_NAVY,
+                  shift=(0, -12 - view.size * 1.2))
+    else:
+        view.text(0, -rise * .5, "ฐานยึด ยังไม่ออกแบบ", colour=DRAFT, shift=(0, -12))
 
 
 def _level_rows(steps: list[Row]) -> list[tuple[str, ...]]:

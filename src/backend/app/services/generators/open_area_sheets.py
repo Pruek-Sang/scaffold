@@ -45,6 +45,7 @@ OPEN_TEXT = {
     "water_over_sill": ("น้ำขังได้สูงกว่า พื้นหน้าประตู", "ทำช่องน้ำล้น และลดระดับพื้น"),
     "no_step": ("พื้นนอกเสมอพื้นใน", "ลดระดับหรือยกธรณี"),
     "guard_not_designed": ("ราวกันตก ยังไม่มีผลิตภัณฑ์ และจุดยึด", "วิศวกรออกแบบราว และฐานยึด"),
+    "guard_review": ("ราวกันตก คำนวณเบื้องต้น", "วิศวกรตรวจแรง จุดยึด กระจก"),
     "slab_drop": ("ท้องพื้นต้อง ลดระดับตามร่าง", "วิศวกรตรวจพื้น และคานรอบ"),
     "not_in_bill": ("กันซึมยังไม่มีใน BOQ", "เพิ่มหลังเลือกระบบ"),
 }
@@ -149,7 +150,19 @@ def deck_notes(deck: Row) -> list[str]:
             f"ร่าง: ช่องน้ำล้นที่ระดับ {level_text(draft['overflow_mm'])} ต่ำกว่าพื้นใน {draft['step_mm']:.0f} มม.",
             f"ถ้าใช้ร่างนี้ ท้องพื้นต้องลดประมาณ {draft['slab_drop_mm']:.0f} มม. ซึ่งเปลี่ยนพื้นและคานที่คำนวณไว้ "
             "อีกทางคือยกธรณีประตู ต้องให้วิศวกรและสถาปนิกเลือก"]
-    notes.append(f"ราวสูง {GUARD_ABOVE_CURB:.0f} มม. เหนือขอบเป็นค่าที่ภาพ A-12 ใช้ ยังไม่ใช่ราวที่ออกแบบรับแรงแล้ว")
+    guards = [e["guard"] for e in deck["edges"] if "guard" in e]
+    if guards:
+        guard = max(guards, key=lambda g: g["post"]["stress_mpa"])
+        post, anchor = guard["post"], guard["anchors"][0]
+        notes += [
+            f"ราว {' '.join(g['code'] for g in guards)} เสา {post['section']} สเตนเลส 304 ทุก {post['spacing_mm']:.0f} มม. "
+            f"หน่วยแรง {post['stress_mpa']:.0f} จาก {post['allowable_mpa']:.0f} MPa เอน {post['movement_mm']:.0f} มม. "
+            f"กระจกลามิเนต {guard['infill']['glass']}",
+            f"แผ่นฐาน {anchor['plate_mm']:.0f}x{anchor['plate_mm']:.0f} {anchor['bars']} หล่อฝังในคาน {anchor['embedment_needed_mm']:.0f} มม. "
+            f"แรงดึง {anchor['pull_kn']:.0f} จาก {anchor['pull_capacity_kn']:.0f} kN เสาทะลุขอบก่อลงถึงคาน ห้ามยึดกับขอบก่อ",
+            "แรงที่ราวใช้ ASCE 7 เพราะกฎกระทรวง 2566 ไม่ได้กำหนดค่านี้ ผลเป็นเบื้องต้น รอวิศวกรยืนยัน"]
+    else:
+        notes.append(f"ราวสูง {GUARD_ABOVE_CURB:.0f} มม. เหนือขอบเป็นค่าที่ภาพ A-12 ใช้ ยังไม่ใช่ราวที่ออกแบบรับแรงแล้ว")
     if deck.get("below"):
         notes.append(f"ท่อลงจะผ่าน {', '.join(deck['below'])} ชั้นล่าง ยังไม่มีแนวท่อในข้อมูล")
     return notes
@@ -224,7 +237,14 @@ def _edge_section(view: DetailView, deck: Row, edge: Row) -> None:
     if beam:
         view.box(-beam["width_mm"] / 2, -beam["depth_mm"], beam["width_mm"] / 2, 0, CONCRETE)
     view.box(-half, 0, half, curb, WALL)
-    view.pen(ACCENT_NAVY, 0.7, (4, 1.5))
+    guard = edge.get("guard")
+    view.pen(ACCENT_NAVY, 0.7, () if guard else (4, 1.5))
+    if guard:
+        wide, plate, deep = guard["post"]["side_mm"] / 2, guard["anchors"][0]["plate_mm"] / 2, guard["anchors"][0]["embedment_needed_mm"]
+        view.box(-wide, 0, wide, curb + GUARD_ABOVE_CURB - 45)
+        view.box(-plate, -10, plate, 0, ACCENT_NAVY)
+        for bar in (-1, 1):
+            view.line((bar * 50, 0), (bar * 50, -deep), (bar * 50 - bar * 90, -deep))
     view.box(-24, curb, 24, curb + 40)
     view.box(-9, curb + 40, 9, curb + GUARD_ABOVE_CURB - 45)
     view.box(-26, curb + GUARD_ABOVE_CURB - 45, 26, curb + GUARD_ABOVE_CURB)
@@ -242,8 +262,10 @@ def _edge_section(view: DetailView, deck: Row, edge: Row) -> None:
     view.text(inner, 0, f"พื้นใน Run {level_text(deck['level_mm'])}", shift=(3, 2))
     view.text(half, curb, f"ขอบ {level_text(deck['level_mm'] + curb)}", shift=(4, -1))
     view.text(26, curb + GUARD_ABOVE_CURB, f"บนราว {level_text(deck['level_mm'] + edge['guard_top_mm'])}", shift=(4, -size))
-    view.text(9, curb + GUARD_ABOVE_CURB / 2, "ราวกระจกตาม A-12", colour=ACCENT_NAVY, shift=(4, 0))
-    view.text(9, curb + GUARD_ABOVE_CURB / 2, "รอออกแบบจุดยึด", colour=ACCENT_NAVY, shift=(4, -size * 1.4))
+    first, second = ((f"{guard['code']} {guard['post']['section']}", f"กระจก {guard['infill']['glass']}") if guard
+                     else ("ราวกระจกตาม A-12", "รอออกแบบจุดยึด"))
+    view.text(30 if guard else 9, curb + GUARD_ABOVE_CURB / 2, first, colour=ACCENT_NAVY, shift=(4, 0))
+    view.text(30 if guard else 9, curb + GUARD_ABOVE_CURB / 2, second, colour=ACCENT_NAVY, shift=(4, -size * 1.4))
     left = -max(half, beam["width_mm"] / 2 if beam else 0)
     view.dimension((left, 0), (left, curb), -10, f"{curb:.0f}")
     view.dimension((left, curb), (left, curb + GUARD_ABOVE_CURB), -10, f"{GUARD_ABOVE_CURB:.0f}")

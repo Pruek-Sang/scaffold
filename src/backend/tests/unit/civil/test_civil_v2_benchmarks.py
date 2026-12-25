@@ -248,6 +248,18 @@ def test_thai_2566_parking_exact_48_543_kn_and_load_path_split() -> None:
     )
     assert susp["live_load_exact_kn"] == pytest.approx(48.543, rel=0, abs=1e-9)
     assert susp["support_path"] == "suspended_slab"
+    assert sog["minimum_kgf_m2"] == 300
+    for kind, selected, minimum, item in (
+        ("hallway", 2.0, 200, "6(1)"), ("landing", 2.0, 200, "6(2)"), ("stair", 3.0, 200, "6(2)"),
+        ("balcony", 2.5, 200, "6(2)"), ("roof", 0.5, 50, "7(5)"), ("canopy", 1.0, 100, "7(6)"),
+        ("roof_flat", 2.0, 200, "7(7)"), ("terrace", 2.0, 200, "7(7)"),
+    ):
+        row = resolve_room_occupancy_load(room_id="r", room_code="R", room_type=kind, area_m2=10, floor_number=2)
+        assert row["minimum_kgf_m2"] == minimum and row["live_load_exact_kn"] == pytest.approx(10 * selected)
+        assert selected >= minimum * 9.80665 / 1000 and f"Clause 11, {item}" in row["clause_ref"]
+    for kind in ("", "other", "corridor"):
+        row = resolve_room_occupancy_load(room_id="r", room_code="R", room_type=kind, area_m2=10, floor_number=2)
+        assert row["minimum_kgf_m2"] is None and "Verify" in row["clause_ref"]
 
 
 def test_water_tank_empty_full_no_double_1_3_factor() -> None:
@@ -327,8 +339,9 @@ def _combined_footing_scenario(axis: str, mode: str = "combined") -> tuple[dict[
                 for field in ("y_m", "start_y_m", "end_y_m", "width_m", "area_sqm"):
                     if field in row:
                         row[field] *= 0.47
+    # The bearing check includes the fill and pedestals above the pad, so these soils leave a pair that fits.
     qa_kpa, roof_dead_kn = (120.0, 0.0) if axis == "Y" else (
-        (45.0, 800.0) if mode == "combined" else (52.0, 1250.0)
+        (56.0, 1000.0) if mode == "combined" else (60.0, 1250.0)
     )
     result = run_civil_v2_pipeline(
         spec={"civil": {"soil_bearing_kpa": qa_kpa, "foundation_mode": mode}},
@@ -364,6 +377,17 @@ def test_combined_footing_loads_layout_and_takeoff_are_axis_aligned(axis: str, m
         rows = [row for row in bundle["rebar_takeoff"]["rebar_rows"] if row["member_id"] == footing["footing_code"]]
         assert len(rows) == 3
         assert sum(row["weight_kg"] for row in rows) == pytest.approx(footing["rebar"]["total_weight_kg"], abs=0.02)
+
+
+def test_overlapping_pads_that_cannot_be_combined_stay_a_reported_conflict() -> None:
+    bundle = run_civil_v2_pipeline(
+        spec={"civil": {"soil_bearing_kpa": 45.0, "foundation_mode": "combined"}},
+        architecture_geometry=_synthetic_two_storey_house(), roof_total_dead_kn=800.0,
+    )["civil_v2"]
+    pairs = [row["footing_codes"] for row in bundle["foundation_overlap_findings"]]
+    assert ["F3", "F7"] in pairs
+    assert [row["footing_codes"] for row in bundle["foundation_layout_conflicts"]] == pairs
+    assert not any(f["foundation_type"] == "combined" for f in bundle["foundations"])
 
 
 def test_isolated_combined_and_pile_cap_benchmarks() -> None:
@@ -406,6 +430,33 @@ def test_isolated_combined_and_pile_cap_benchmarks() -> None:
     assert pc["passed"] is True
     assert max(pc["pile_reactions_service_kn"]) <= 200.0 + 1e-6
     assert pc["pile_uplift_detected"] is False
+
+
+@pytest.mark.parametrize("piles", (1, 2, 3, 4))
+def test_pile_cap_bars_fit_the_side_they_run_along(piles: int) -> None:
+    from app.services.calculators.civil_v2.rebar_takeoff import bar_kg_per_m
+
+    cap = design_pile_cap_aci318(
+        cap_code="PC1", column_label="C-B2", grid_ref="B-2", x_m=5.0, y_m=8.0, col_c1_m=0.20, col_c2_m=0.20,
+        service_p_kn=90.0 * piles, service_mx_knm=0.0, service_my_knm=0.0,
+        factored_pu_kn=135.0 * piles, factored_mux_knm=0.0, factored_muy_knm=0.0,
+        profile=resolve_civil_v2_profile({"soil_bearing_kpa": 35.0, "pile_capacity_kn": 200.0}),
+        forced_pile_count=piles,
+    )
+    sides = {"X": (cap["width_m"], cap["length_m"]), "Y": (cap["length_m"], cap["width_m"])}
+    assert [row["direction"] for row in cap["rebar"]["bar_sets"]] == ["X", "Y"]
+    for row in cap["rebar"]["bar_sets"]:
+        along, across = sides[row["direction"]]
+        hooks = row["cut_length_m"] - (along - 2 * 0.075)
+        assert hooks == pytest.approx(0.30, abs=0.001), row
+        area = row["qty"] * math.pi * row["diameter_mm"] ** 2 / 4
+        assert area >= 0.0018 * across * cap["depth_m"] * 1e6, row
+    weight = sum(row["qty"] * row["cut_length_m"] * bar_kg_per_m(16) for row in cap["rebar"]["bar_sets"])
+    assert cap["rebar"]["weight_kg"] == pytest.approx(weight, abs=0.05)
+    if piles == 2:
+        assert cap["width_m"] > cap["length_m"]
+        assert cap["rebar"]["bar_sets"][0]["cut_length_m"] > cap["rebar"]["bar_sets"][1]["cut_length_m"]
+        assert "B.W." not in cap["rebar"]["callout"]
 
 
 def test_cz_purlin_dsm_and_ec3_checks() -> None:
@@ -581,6 +632,13 @@ def test_slab_mass_change_reaches_supports_at_the_correct_level() -> None:
     delta = 0.01 * area * before["profile"]["materials"]["concrete_unit_weight_kn_m3"]
     left, right = (v["framing"]["equilibrium"] for v in (before, after))
     assert delta > 0 and left["balanced"] and right["balanced"]
+    rooms = before["framing"]["room_loads"]
+    assert sum(r["applied_live_kn"] for r in rooms) == pytest.approx(left["applied_live_kn"])
+    for room in rooms:
+        expected_area = room["net_slab_area_m2"] if room["floor_number"] > 1 else room["area_m2"]
+        assert room["applied_live_area_m2"] == pytest.approx(expected_area, abs=0.000051)
+        assert room["applied_live_kn"] == pytest.approx(room["applied_live_area_m2"] * room["live_load_kn_m2"])
+
     # If the slab change also resizes a beam, its change in concrete volume
     # must reach the footings exactly once, independently of the slab mass.
     def beam_weight(bundle: dict[str, Any]) -> float:
@@ -1025,7 +1083,11 @@ def test_hip_upper_column_load_follows_the_coordinated_wall_head() -> None:
                     top.append(h)
             key = col["stack_id"]
             expected[key] = expected.get(key, 0) + h * col["section_width_m"] * col["section_depth_m"] * gamma
-        assert len(top) == 8 and set(top) == {height if height is not None else 2.8}
+        # The designed ring beam meets the drawn roof below the wall head, and every column stops at its top.
+        roof = out["updated_geometry"]["ancillary_geometry"]["roof_structure_v2"]
+        level, = {ring["top_mm"] / 1000 for ring in roof["ring_beams"]}
+        assert len(top) == 8 and set(top) == {round(level - 3.0, 4)}
+        assert level - 3.0 == pytest.approx((height or 2.85) - .335)
         reactions = cv["framing"]["column_reactions"]
         assert {r["stack_id"]: r["components"]["dead_column_self_kn"] for r in reactions} == pytest.approx(expected)
         assert pads and len(pads) == len(cv["foundations"])
@@ -1033,7 +1095,7 @@ def test_hip_upper_column_load_follows_the_coordinated_wall_head() -> None:
 
     original = design(None)
     low, high = design(2.85), design(3.13)
-    assert high[0] > low[0] > original[0]
+    assert high[0] > low[0] and original == pytest.approx(low)  # The undeclared house has 2.85 m walls.
     assert high[1] > low[1] and design(2.85) == pytest.approx(low)
     spec, geometry = _l_shaped_hip_two_storey_house(upper_m=3.13)
     upper_id = geometry["floors"][1]["id"]
@@ -1078,8 +1140,15 @@ def test_roof_member_load_path_separates_actual_bearings_lever_arms_and_equipmen
     )
     expected_plan = sum(float(p["properties"]["solved_geometry"]["plan_area_m2"]) for p in planes)
     applied = dist_left["applied_kn"]
+    # Every 150 x 300 mm ring beam and the 150 mm gable masonry also reach the columns.
+    structure = out_left["updated_geometry"]["ancillary_geometry"]["roof_structure_v2"]
+    expected_ring_kn = sum(
+        (math.dist(r["start_mm"], r["end_mm"]) / 1000 - 0.20) * 0.15 * 0.30 * 24 for r in structure["ring_beams"]
+    ) + 0.15 * 18 * sum(g["area_m2"] for g in structure["gables"])
+    ring_kn = sum(r["dead_kn"] for r in structure["ring_beams"])
+    assert ring_kn == pytest.approx(expected_ring_kn, abs=0.01)
     # Ground-pad tank (1000 L) and ground-bracket CDU (60 kg) transfer directly to ground, NOT building columns
-    assert applied["dead_roof_equip_kn"] == pytest.approx(expected_cov_dead + expected_steel_kn, rel=0, abs=1e-6)
+    assert applied["dead_roof_equip_kn"] == pytest.approx(expected_cov_dead + expected_steel_kn + ring_kn, rel=0, abs=1e-5)
     assert applied["roof_live_kn"] == pytest.approx(0.50 * expected_plan, rel=0, abs=1e-6)
     assert applied["wind_down_kn"] == pytest.approx(0.30 * expected_plan, rel=0, abs=1e-6)
     assert applied["wind_uplift_kn"] == pytest.approx(0.90 * expected_plan, rel=0, abs=1e-6)
@@ -1130,12 +1199,20 @@ def test_roof_member_load_path_separates_actual_bearings_lever_arms_and_equipmen
         + 0.25 * float(hip_solved["plan_area_m2"])
         + hip_steel_kn
     )
+    ring = hip_out["updated_geometry"]["ancillary_geometry"]["roof_structure_v2"]
+    hip_ring_kn = sum(
+        (math.dist(r["start_mm"], r["end_mm"]) / 1000 - 0.20) * r["design"]["width_mm"] * r["design"]["depth_mm"] * 24e-6
+        for r in ring["ring_beams"]
+    ) + sum(t["length_mm"] * t["design"]["mass_kg_m"] * 9.80665e-6 for t in ring["tie_beams"])
     hip_applied = hip_cv["framing"]["roof_distribution"]["applied_kn"]
     assert hip_cv["load_path_scope"]["roof_member_reactions"] == "VERIFIED_PRELIMINARY"
-    assert hip_applied["dead_roof_equip_kn"] == pytest.approx(hip_expected_dead, rel=0, abs=1e-6)
+    assert hip_applied["dead_roof_equip_kn"] == pytest.approx(hip_expected_dead + hip_ring_kn, rel=0, abs=0.01)
     assert hip_applied["roof_live_kn"] == pytest.approx(1.00 * float(hip_solved["plan_area_m2"]), rel=0, abs=1e-6)
-    assert hip_applied["wind_down_kn"] == pytest.approx(0.30 * float(hip_solved["plan_area_m2"]), rel=0, abs=1e-6)
-    assert hip_applied["wind_uplift_kn"] == pytest.approx(0.90 * float(hip_solved["plan_area_m2"]), rel=0, abs=1e-6)
+    # The main members take the site wind and never less than the earlier house policy.
+    for case, floor in (("wind_down", 0.30), ("wind_uplift", 0.90)):
+        pressure = hip_frame["basis"][f"{case}_kpa"]
+        assert floor <= pressure < 1.1 * floor + 0.01
+        assert hip_applied[f"{case}_kn"] == pytest.approx(pressure * float(hip_solved["plan_area_m2"]), rel=0, abs=1e-6)
 
 
 def test_roof_load_path_and_pre_rounding_bearing_reject_tamper() -> None:

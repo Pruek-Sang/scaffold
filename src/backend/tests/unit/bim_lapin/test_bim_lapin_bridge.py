@@ -466,12 +466,12 @@ def test_calculated_combined_footings_keep_both_pedestals_seated_in_ifc() -> Non
 
     rectangular_axes = set()
     square_axes = set()
-    for axis, roof in (("X", None), ("Y", None), ("X", 760.0)):
+    for axis, roof in (("X", None), ("Y", None), ("X", 1250.0)):
         geom, result = _combined_footing_scenario(axis)
         if roof is not None:
             # Retain a rectangular X benchmark alongside the equal-sided case.
             result = run_civil_v2_pipeline(
-                spec={"civil": {"soil_bearing_kpa": 45.0, "foundation_mode": "combined"}},
+                spec={"civil": {"soil_bearing_kpa": 60.0, "foundation_mode": "combined"}},
                 architecture_geometry=geom, roof_total_dead_kn=roof,
             )
         scene = compile_bim_3d_scene(

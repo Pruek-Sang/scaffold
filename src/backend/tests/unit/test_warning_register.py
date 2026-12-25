@@ -219,7 +219,13 @@ def test_brief_asks_only_for_missing_answers_and_a_customer_value_wins():
     codes = {"ROOF_DRAFT_DESIGN_ENGINEER_REVIEW"}
     asked = {row["id"]: row for row in brief_questions(codes, {})}
     assert asked["roof_covering"]["assumption"]["status"] == "ASSUMED" and asked["roof_covering"]["brief_path"] == "roof.material"
-    assert asked["province"]["assumption"]["status"] == "NO_DEFAULT" and asked["province"]["brief_status"] == "FIELD_MISSING"
+    # The owner chose Bangkok as the reference location of the roof wind. It is still an open question.
+    assert asked["province"]["assumption"]["status"] == "ASSUMED" and asked["province"]["brief_path"] == "site.province"
+    assert asked["province"]["assumption"]["value"] == "กรุงเทพมหานคร" and asked["province"]["brief_status"] == "FIELD_EXISTS"
+    supplied = {"site": {"province": {"value": "เชียงใหม่", "source": "user"}}}
+    assert "province" not in {row["id"] for row in brief_questions(codes, supplied)}
+    stair, = (row for row in brief_questions({"ARCH_STAIR_DETAIL_SOURCE_GAP"}, {}) if row["id"] == "stair_finish")
+    assert stair["assumption"]["status"] == "NO_DEFAULT" and stair["brief_status"] == "FIELD_MISSING"
     assert "sanitary_products" not in asked
     for answer in ({"brief_configuration": {"fields": {"roof.material": {"value": "clay_tile", "source": "card"}}}},
                    {"roof": {"material": {"value": "clay_tile", "source": "user"}}}):

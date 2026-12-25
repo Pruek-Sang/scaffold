@@ -1595,11 +1595,24 @@ class ScheduleGenerator(BaseGenerator):
             elif v2_rebar_rows and _remark == "vertical+lap":
                 ws.parent["metadata"].append([f"rebar_note:{_no}", _remark])
                 _remark = f"สูงช่วง + เผื่อทาบ {COLUMN_LAP_ALLOWANCE_M:.2f} ม. (ประมาณ)"
+            elif v2_rebar_rows and _remark.startswith("vertical+lap "):
+                ws.parent["metadata"].append([f"rebar_note:{_no}", _remark])
+                _remark = f"สูงช่วง + ระยะทาบ {_remark.removeprefix('vertical+lap ').removesuffix('m')} ม."
+            elif v2_rebar_rows and _remark == "vertical, top cover":
+                ws.parent["metadata"].append([f"rebar_note:{_no}", _remark])
+                _remark = "สูงช่วง หักระยะหุ้มหัวเสา"
+            elif v2_rebar_rows and _remark.startswith("starter lap "):
+                ws.parent["metadata"].append([f"rebar_note:{_no}", _remark])
+                _lap, _, _pad = _remark.removeprefix("starter lap ").partition("m, hook in ")
+                _remark = f"เหล็กเดือยรูปตัว L ทาบ {_lap} ม. ขอฝังใน {_pad}"
             _write_text_cell(ws, row, 8, _remark, font=BODY_FONT, border=THIN_BORDER)
             row += 1
 
         if v2_rebar_rows:
             ws.parent["metadata"].append(["rebar_length_basis", (
+                "Lap, development and hook lengths follow ACI 318-19 25.4 and 25.5 for the bar size and concrete of this Run. "
+                "They are preliminary. An engineer confirms splice positions, bend shapes and congestion."
+                if any("lap_m" in row or "extension_m" in row for row in v2_rebar_rows) else
                 f"Column main = storey height + {COLUMN_LAP_ALLOWANCE_M:.2f} m lap allowance. "
                 f"Beam main = clear span + {BEAM_ANCHORAGE_ALLOWANCE_M:.2f} m end allowance. "
                 "Both are estimates. Lap, embedment, hook, starter bars and pedestals need an engineer."

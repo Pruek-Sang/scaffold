@@ -55,12 +55,15 @@ def test_only_a_region_with_a_published_formula_is_checked(monkeypatch):
     composition = {"roof": {"planes": [{"id": "roof-1", "label": "R1", "properties": {"drainage_hydraulics": {}}},
                                        {"id": "roof-2", "properties": {}}]}}
 
-    def data(code):
+    def data(code, **site):
         return SimpleNamespace(design_run_id=RUN, calc_results={},
-                               spec_json={"preliminary_basis": {"region": {"region_code": code}}})
+                               spec_json={"preliminary_basis": {"region": {"region_code": code}}, "site": site})
 
     assert len(evidence.roof_rain(data("central_bkk"), composition)) == 1
     assert evidence.roof_rain(data("north"), composition) == ()
+    # The wind of the roof follows the province of the Brief, so Bangkok rain must not judge a house elsewhere.
+    assert len(evidence.roof_rain(data("central_bkk", province="กทม."), composition)) == 1
+    assert evidence.roof_rain(data("central_bkk", province="เชียงใหม่"), composition) == ()
     assert evidence.roof_rain(SimpleNamespace(spec_json={}), composition) == ()
     review = evidence.review_source_gaps(data("central_bkk"), {
         "lineage": {"design_run_id": RUN}, "validation": {"errors": []}, "composition": composition})

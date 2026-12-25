@@ -1020,7 +1020,7 @@ class LightingRCPGenerator(BaseGenerator):
         route_notes = []
         if vehicle.get("minimum_mm") is not None and vehicle.get("lowest"):
             lowest = vehicle["lowest"]
-            control = lowest.get("code") or str(lowest["obstacle_id"])[:8]
+            control = lowest.get("code") or f"opening {str(lowest['obstacle_id'])[:8]}"
             route_notes.append(f"Vehicle route (frame only) / required {vehicle['required_mm']:g} mm / "
                                f"minimum {vehicle['minimum_mm']:g} mm at {control} / {vehicle['status']}")
         for note in (

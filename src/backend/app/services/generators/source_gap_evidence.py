@@ -405,13 +405,17 @@ def eave_products(data: Any, composition: Mapping[str, Any]) -> tuple[Mapping[st
 
 def roof_rain(data: Any, composition: Mapping[str, Any]) -> tuple[Mapping[str, Any], ...]:
     """Test the drafted gutters and pipes with published rain when the Run names a region that has it."""
-    from app.services.calculators.rainfall_reference import rain_check
+    from app.services.calculators.rainfall_reference import RAIN_REFERENCES, rain_check
+    from app.services.calculators.roof_site_wind import site_wind
     from app.services.generators.roof_drainage_model import (
         validate_roof_drainage_hydraulics, validate_roof_drainage_layout,
     )
 
-    basis = _map(_map(getattr(data, "spec_json", None)).get("preliminary_basis"))
-    region = str(_map(basis.get("region")).get("region_code") or "")
+    spec = _map(getattr(data, "spec_json", None))
+    region = str(_map(_map(spec.get("preliminary_basis")).get("region")).get("region_code") or "")
+    site = site_wind(spec.get("site"))
+    if site["status"] != "ASSUMED_REFERENCE_LOCATION" and site["province"] != RAIN_REFERENCES.get(region, {}).get("place"):
+        return ()  # The Brief names a province that this formula does not describe.
     found = []
     for plane in _rows(_map(composition.get("roof")).get("planes")):
         if "drainage_hydraulics" not in _map(plane.get("properties")):

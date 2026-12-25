@@ -77,6 +77,16 @@ def test_open_items_follow_the_result():
     assert items["กำลังรับน้ำหนักดิน"] == "80 kPa · ค่าสมมติ ยังไม่มีผลเจาะสำรวจ"
     assert "25 MPa" in items["คอนกรีต จุดรองรับหลังคา"] and "23.54 MPa" in items["คอนกรีต จุดรองรับหลังคา"]
     assert items["น้ำหนักจรโถงและชานบันได"].startswith("Landing, Stair Hall ")
+    assert "ข้อ 11" in items["น้ำหนักจรโถงและชานบันได"] and "3.0" not in items["น้ำหนักจรโถงและชานบันได"]
+    varied = _bundle([_room("L2", "landing", 2.4), _room("S1", "stair", 3.0),
+                      {**_room("X", "unknown", 2.0), "minimum_kgf_m2": None}], [])
+    notes = {row[0]: row[1] for row in pending_rows(varied)}
+    assert notes["น้ำหนักจรโถงและชานบันได"].startswith("L2 2.4, S1 3 kN/m²")
+    assert notes["ประเภทการใช้งาน"].startswith("X ")
+    coded = _bundle([{**_room("FOYER-02", "hallway", 2.0), "room_name": "Stair Hall"},
+                     {**_room("LAND-02", "hallway", 2.0), "room_name": "Landing"},
+                     {**_room("HALL-02", "hallway", 2.0), "room_name": "Hallway Floor 2"}], [])
+    assert {r[0]: r[1] for r in pending_rows(coded)}["น้ำหนักจรโถงและชานบันได"].startswith("FOYER-02, LAND-02 2 ")
     muji = {row[0] for row in pending_rows(MUJI)}
     assert not muji & {"คอนกรีต จุดรองรับหลังคา", "น้ำหนักจรโถงและชานบันได"} and "แผ่นดินไหว" in muji
     known = copy.deepcopy(HIP)

@@ -381,7 +381,10 @@ def frame_obstacles(geometry: Mapping[str, Any], floor_id: str) -> list[dict[str
                                 beam["width_m"] * 500, cap_style="flat")
         rows.append({"id": beam["id"], "code": beam.get("beam_code"), "kind": "beam",
                      "run_id": beam.get("design_run_id", run_id), "polygon_mm": _ring(strip),
-                     "bottom_z_mm": (beam["top_z_m"] - beam["depth_m"]) * 1000})
+                     "bottom_z_mm": (beam["top_z_m"] - beam["depth_m"]) * 1000,
+                     # A half landing beam ends at its landing, below the floor above. People walk over it.
+                     **({"top_z_mm": beam["top_z_m"] * 1000} if beam["top_z_m"] < above["level_z_m"] - above["slab_thickness_m"]
+                        else {})})
     for column in ancillary.get("columns_v2") or []:
         if column["floor_id"] != floor_id:
             continue

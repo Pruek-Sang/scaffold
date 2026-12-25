@@ -209,7 +209,8 @@ class LoadCombinationGenerator(BaseGenerator):
             )
             story.append(Spacer(1, 1 * mm))
             story.append(Paragraph(
-                "แรงบนผืนหลังคาเป็น kN/m² ใช้ตรวจแปในรอบนี้ ค่าลมเป็นค่าสมมติเบื้องต้น", styles["muted"],
+                "แรงบนผืนหลังคาเป็น kN/m² ใช้ตรวจแปในรอบนี้ ค่าลมเป็นค่าสมมติเบื้องต้น "
+                "ถ้าคำนวณตามจังหวัด ค่านี้คือแรงเฉพาะที่มุมหลังคา จันทันและคานใช้แรงตามโซนของตัวเอง", styles["muted"],
             ))
         story.append(Spacer(1, 4 * mm))
 

@@ -22,6 +22,7 @@ from app.services.calculators.civil_v2.slab_bays import design_slabs_for_bays
 from app.services.generators.foundation_plan_generator import FoundationPlanGenerator
 from app.services.generators.schedule_generator import ScheduleGenerator
 from app.services.generators.structural_calc_generator import StructuralCalcGenerator
+from tests.helpers.column_readback import splice_m
 from tests.unit.civil.test_civil_v2_documents_readback import _combined_footing_input, _make_v2_input
 
 
@@ -56,11 +57,16 @@ def _half_panels(profile: dict[str, Any], action: str = "one_way") -> list[dict[
     return panels
 
 
-def test_short_columns_are_listed_as_work_outside_the_budget() -> None:
+def test_only_undesigned_short_columns_are_listed_as_work_outside_the_budget() -> None:
     from app.services.generators.unbilled_work import unbilled_work
 
     source, geometry, bundle = _house()
     source.calc_results["civil"]["civil_v2"] = bundle
+    # A new Run designs and bills its pedestals. An older one has only the measured volume.
+    assert not any(r["ref"] == "unbilled.short_column" for r in unbilled_work(source))
+    assert bundle["rebar_takeoff"]["summary"]["concrete_by_category_m3"]["pedestal"] > 0
+    for pad in geometry["ancillary_geometry"]["foundations_v2"]:
+        pad.pop("pedestals")
     lines = [line for line in column_lines(geometry, bundle) if line["pedestal_volume_m3"] > 0]
     row, = [r for r in unbilled_work(source) if r["ref"] == "unbilled.short_column"]
     assert lines and row["quantity"] == round(sum(line["pedestal_volume_m3"] for line in lines), 3)
@@ -84,13 +90,27 @@ def test_column_lines_follow_each_grid_from_footing_to_top() -> None:
         assert pad["x_m"] < line["x_m"] < pad["x_m"] + pad["width_m"]
         assert pad["y_m"] < line["y_m"] < pad["y_m"] + pad["length_m"]
         assert line["level_gaps_m"] == []
-        # Slab underside -0.15 m, footing top 0.50 m lower, 250 mm square pedestal.
-        assert line["footing_top_m"] == -0.65 and line["footing_top_assumed"] is True
-        assert line["pedestal_height_m"] == 0.5 and line["pedestal_volume_m3"] == 0.0312
-        for segment in line["segments"]:
+        # Slab underside -0.15 m. The pad top lies 0.50 m lower, or 50 mm below the deepest beam that crosses it.
+        soffits = [b["top_z_m"] - b["depth_m"] for b in geometry["ancillary_geometry"]["beams_v2"]
+                   if b["floor_number"] == 1
+                   and box(min(b["start_x_m"], b["end_x_m"]) - (.1 if b["axis"] == "Y" else 0),
+                           min(b["start_y_m"], b["end_y_m"]) - (.1 if b["axis"] == "X" else 0),
+                           max(b["start_x_m"], b["end_x_m"]) + (.1 if b["axis"] == "Y" else 0),
+                           max(b["start_y_m"], b["end_y_m"]) + (.1 if b["axis"] == "X" else 0)).intersection(
+                               box(pad["x_m"], pad["y_m"], pad["x_m"] + pad["width_m"], pad["y_m"] + pad["length_m"])).area > 1e-6]
+        assert soffits and line["footing_top_m"] <= min(soffits) - 0.05 + 1e-6
+        assert line["footing_top_m"] == -0.65 or line["footing_top_m"] > min(soffits) - 0.10 - 1e-6
+        assert line["footing_top_assumed"] is True
+        assert line["pedestal_height_m"] == pytest.approx(-0.15 - line["footing_top_m"])
+        side = line["pedestal"]["side_m"]
+        assert side >= 0.25 and line["pedestal"]["passed"]
+        assert line["pedestal_volume_m3"] == pytest.approx(side ** 2 * line["pedestal_height_m"], abs=0.0001)
+        for number, segment in enumerate(line["segments"]):
             source = columns[segment["code"]]
-            assert segment["cut_length_m"] == pytest.approx(source["height_m"] + 0.60, abs=0.001)
-            assert segment["embedment_m"] is None and segment["length_basis"] == "estimate"
+            last = number == len(line["segments"]) - 1
+            lap = 0 if last else splice_m(segment["main"]["size_mm"], bundle["profile"]["materials"])
+            assert segment["cut_length_m"] == pytest.approx(source["height_m"] + (-0.04 if last else lap), abs=0.001)
+            assert (segment["embedment_m"] is None) is (number > 0) and segment["length_basis"] == "aci318-19"
     mass = sum(s[key]["weight_kg"] for s in segments for key in ("main", "tie"))
     assert mass == pytest.approx(sum(
         r["weight_kg"] for r in bundle["rebar_takeoff"]["rebar_rows"] if r["category"] == "column"))
@@ -155,8 +175,16 @@ def test_floor_framing_reconciles_quantities_and_support_edges() -> None:
             assert sum(e["length_m"] for e in panel["open_edges"]) == pytest.approx(expected, abs=0.002), panel["code"]
             checked += 1
     assert checked == len(bundle["slab_designs"])
-    # Ground beams sit below their slab. Floor beams share the slab depth.
-    assert floors[0]["shared_concrete_m3"] == 0 < floors[1]["shared_concrete_m3"]
+    # Ground beams sit below their slab. Floor beams share the slab depth, and new Runs bill that part once.
+    assert bundle["rebar_takeoff"]["shared_concrete_deducted"] is True
+    assert floors[0]["shared_concrete_m3"] == floors[1]["shared_concrete_m3"] == 0
+    shared = [row["shared_m3"] for row in bundle["rebar_takeoff"]["concrete_rows"] if row["category"] == "suspended_slab"]
+    assert sum(shared) > 0
+    before = copy.deepcopy(bundle)
+    del before["rebar_takeoff"]["shared_concrete_deducted"]
+    old = floor_framing(geometry, before)
+    assert old[0]["shared_concrete_m3"] == 0 < old[1]["shared_concrete_m3"]
+    assert old[1]["shared_concrete_m3"] == pytest.approx(sum(shared), abs=0.02)
 
 
 def test_open_edge_names_the_side_without_a_beam() -> None:
@@ -306,8 +334,10 @@ async def test_c4_prints_every_column_beam_and_panel_on_its_own_sheet() -> None:
     drawing = " ".join(text for name, text in pages.items() if name.startswith("S-14-0"))
     for column in ancillary["columns_v2"]:
         assert column["column_label"] in table.split() and column["column_label"] in drawing.split()
-        assert f"{column['height_m'] + 0.60:.3f}" in table
-    assert "รอวิศวกร" in table
+    for row in bundle["rebar_takeoff"]["rebar_rows"]:
+        if row["category"] == "column":
+            assert f"{row['length_m']:.3f}" in table or row["size_mm"] == 9
+    assert "วิศวกร" in table
     for beam in ancillary["beams_v2"]:
         assert beam["beam_code"] in pages[f"S-07-F{beam['floor_number']}"]
     for design in bundle["slab_designs"]:
@@ -317,17 +347,18 @@ async def test_c4_prints_every_column_beam_and_panel_on_its_own_sheet() -> None:
 
 
 @pytest.mark.asyncio
-async def test_rebar_schedule_states_that_the_column_lap_is_an_allowance() -> None:
+async def test_rebar_schedule_states_the_designed_column_lap() -> None:
     source, _, bundle = _house()
     result = await ScheduleGenerator(schedule_type="REBAR-SCHEDULE").generate(source)
     book = openpyxl.load_workbook(io.BytesIO(result.content), data_only=True)
     sheet = book.active
     notes = {row[0]: row[7] for row in sheet.iter_rows(values_only=True) if isinstance(row[0], int)}
     for row in bundle["rebar_takeoff"]["rebar_rows"]:
-        if row["category"] == "column" and row["size_mm"] == 12:
-            assert "เผื่อทาบ 0.60" in notes[row["no"]] and "ประมาณ" in notes[row["no"]]
+        if row["category"] == "column" and row["size_mm"] != 9 and row["lap_m"]:
+            assert row["lap_m"] == splice_m(row["size_mm"], bundle["profile"]["materials"])
+            assert f"{row['lap_m']:.2f}" in notes[row["no"]] and "ประมาณ" not in notes[row["no"]]
     basis = dict((row[0], row[1]) for row in book["metadata"].iter_rows(values_only=True))
-    assert "allowance" in basis["rebar_length_basis"]
+    assert "318" in basis["rebar_length_basis"]
 
 
 def test_older_runs_without_levels_keep_their_sheets() -> None:

@@ -33,6 +33,8 @@ CIVIL_V2_FORMWORK_FORMULA = "scaffold.boq.civil-v2-grade-beam-formwork/1"
 CIVIL_V2_QUANTITY_PREFIX = "boq.civil_v2."
 _CIVIL_V2_CONCRETE_SECTIONS = {
     "footing": ("footing_concrete", "คอนกรีตฐานราก"),
+    "pedestal": ("pedestal_concrete", "คอนกรีตตอม่อ"),
+    "stair": ("stair_concrete", "คอนกรีตบันไดและเสารับชานพัก"),
     "column": ("column_concrete", "คอนกรีตเสา"),
     "grade_beam": ("grade_beam_concrete", "คอนกรีตคานคอดิน"),
     "floor_beam": ("beam_concrete", "คอนกรีตคานพื้น"),

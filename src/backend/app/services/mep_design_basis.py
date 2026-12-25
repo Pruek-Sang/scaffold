@@ -288,6 +288,12 @@ def build_mep_design_basis(runtime_snapshot: dict[str, Any]) -> dict[str, Any]:
             if layout_rule != RULE["rule_id"]:
                 raise ValueError("SANITARY_SPATIAL_SOURCE_INVALID: unknown wall layout rule")
             basis["sanitary_spatial_source"]["layout_rule"] = deepcopy(RULE)
+            # A column flush with the wet wall leaves no room for a pipe or valve behind the fixture.
+            columns = [{key: deepcopy(row.get(key)) for key in (
+                "id", "floor_id", "x_m", "y_m", "section_width_m", "section_depth_m")}
+                for row in (architecture.get("ancillary_geometry") or {}).get("columns") or []]
+            if columns:
+                basis["sanitary_spatial_source"]["columns"] = columns
         pilot = architecture.get("pilot_layout") or {}
         if not isinstance(pilot, dict):
             raise ValueError("SANITARY_SPATIAL_SOURCE_INVALID: malformed pilot")

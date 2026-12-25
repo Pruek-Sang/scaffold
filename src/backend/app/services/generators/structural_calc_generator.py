@@ -944,7 +944,9 @@ class StructuralCalcGenerator(BaseGenerator):
                 )
             )
 
+        self._append_civil_v2_support_checks(story, styles, civil_v2)
         self._append_civil_v2_floor_checks(story, styles, civil_v2)
+        self._append_roof_structure_and_guards(story, styles, (architecture_geometry or {}).get("ancillary_geometry") or {})
         if sections:
             self._append_civil_v2_member_schedule(story, styles, sections)
         pile_caps = [fnd for fnd in foundations if fnd["foundation_type"] == "pile_cap"]
@@ -1108,6 +1110,142 @@ class StructuralCalcGenerator(BaseGenerator):
             story.append(Paragraph("Column grid for reference only. " + ", ".join(bays), styles["small"]))
         for reason in purlin["missing_evidence"]:
             story.append(Paragraph(escape(str(reason)), styles["small"]))
+
+    def _append_roof_structure_and_guards(
+        self, story: list[Any], styles: dict[str, ParagraphStyle], ancillary: dict[str, Any],
+    ) -> None:
+        """Ring beams, steel under the roof and guards that the drawings show, each with its own demand and capacity."""
+        from app.services.calculators.roof_structure import KEY
+
+        structure = ancillary.get(KEY)
+        if structure:
+            rows: list[list[Any]] = [[
+                "Beam", "Columns", "Size (mm)", "Bars each face", "Links", "Mu / phiMn (kNm)", "Vu / phiVn (kN)", "Defl / limit (mm)", "Use", "Result"]]
+            for ring in structure["ring_beams"]:
+                d = ring["design"]
+                rows.append([
+                    ring["code"], ", ".join(ring["columns"]), f"{d['width_mm']} x {d['depth_mm']}", f"{d['bars_each_face']}-DB{d['bar_mm']}",
+                    f"RB{d['link_mm']}@{d['link_pitch_mm']}", f"{d['moment_kn_m']:.2f} / {d['moment_capacity_kn_m']:.2f}",
+                    f"{d['shear_kn']:.2f} / {d['shear_capacity_kn']:.2f}", f"{d['deflection_mm']:.1f} / {d['deflection_limit_mm']:.1f}",
+                    f"{d['ratio']:.2f}", "OK" if d["passed"] else "REVIEW"])
+            story.append(Paragraph("Ring beams under the roof", styles["h2"]))
+            story.append(Paragraph(escape(". ".join(str(v) for v in structure["basis"].values()) + "."), styles["small"]))
+            self._append_table(story, rows, [width * mm for width in (17, 20, 17, 17, 21, 24, 24, 19, 14, 17)])
+            rows = [["Code", "Section", "Length (m)", "Demand / capacity", "Use", "Result"]]
+            for tie in structure["tie_beams"]:
+                d = tie["design"]
+                rows.append([tie["code"], d["section"], f"{tie['length_mm'] / 1000:.2f}",
+                             f"{d['moment_kn_m']:.2f} / {d['moment_capacity_kn_m']:.2f} kNm", f"{d['ratio']:.3f}", "OK" if d["passed"] else "REVIEW"])
+            for post in structure["posts"]:
+                if d := post["design"]:
+                    rows.append([post["code"], d["section"], f"{(post['top_mm'] - post['bottom_mm']) / 1000:.2f}",
+                                 f"{max(d['push_kn'], d['pull_kn']):.2f} / {d['capacity_kn']:.2f} kN", f"{d['ratio']:.3f}",
+                                 "OK" if d["passed"] else "REVIEW"])
+            for seat in structure["seats"]:
+                rows.append([seat["code"], f"plate {' x '.join(str(v) for v in seat['plate_mm'])}, {seat['bolts']}", "-",
+                             f"up {seat['pull_kn']:.2f} / {seat['tension_capacity_kn']:.2f} kN", f"{seat['ratio']:.3f}",
+                             "OK" if seat["passed"] else "REVIEW"])
+            if len(rows) > 1:
+                story.append(Paragraph("Tie beams, posts and seats under the roof", styles["h2"]))
+                self._append_table(story, rows, [width * mm for width in (18, 60, 20, 48, 18, 20)])
+            for gap in structure["gaps"]:
+                story.append(Paragraph(escape(f"Open: {gap}"), styles["small"]))
+        guards = ancillary.get("guards_v2") or []
+        if guards:
+            rows = [["Guard", "Post", "Post spacing (mm)", "Stress / allowed (MPa)", "Movement (mm)", "Clear gap (mm)", "Anchor pull / capacity (kN)", "Result"]]
+            for guard in guards:
+                post, infill = guard["post"], guard["infill"]
+                held = [a for a in guard["anchors"] if a.get("pull_kn") is not None]
+                pull = max(held, key=lambda a: a["pull_kn"] / a["pull_capacity_kn"]) if held else None
+                rows.append([
+                    guard["code"], post["section"], f"{post['spacing_mm']:.0f}", f"{post['stress_mpa']:.1f} / {post['allowable_mpa']:.1f}",
+                    f"{post['movement_mm']:.1f}", f"{infill['clear_gap_mm']:.1f}" if infill.get("clear_gap_mm") is not None else "glass",
+                    f"{pull['pull_kn']:.2f} / {pull['pull_capacity_kn']:.2f}" if pull else "engineer to confirm",
+                    "OK" if guard["passed"] else "REVIEW"])
+            story.append(Paragraph("Guards and stair rail", styles["h2"]))
+            story.append(Paragraph(
+                "Loads of ASCE 7-16 4.5.1: 0.89 kN at one point or 0.73 kN/m on the top rail, and 0.22 kN on the infill. "
+                "The engineer confirms the load, the anchors and the glass before use.", styles["small"]))
+            self._append_table(story, rows, [width * mm for width in (16, 28, 22, 30, 20, 20, 34, 16)])
+            for guard in guards:
+                for gap in guard["gaps"]:
+                    story.append(Paragraph(escape(f"{guard['code']} open: {gap}."), styles["small"]))
+
+    def _append_civil_v2_support_checks(
+        self, story: list[Any], styles: dict[str, ParagraphStyle], civil_v2: dict[str, Any],
+    ) -> None:
+        """Show how the column sections, founding levels, pedestals and bar lengths were found."""
+        designs = civil_v2.get("column_designs") or []
+        if designs:
+            rows: list[list[Any]] = [[
+                "Column", "Size (mm)", "Bars", "Ties", "Pu (kN)", "Mu (kNm)", "Slender. klu/r", "Moment factor", "Use", "Result"]]
+            for row in designs:
+                rows.append([
+                    row["column_label"], f"{row['width_mm']} x {row.get('depth_mm', row['width_mm'])}", f"{row['bar_count']}-DB{row['bar_diameter_mm']}",
+                    f"RB{row['tie_diameter_mm']}@{row['tie_spacing_mm']}", f"{row['pu_kn']:.2f}", f"{row['mu_knm']:.2f}",
+                    f"{row['slenderness']:.1f}", f"{row['magnifier']:.3f}", f"{row['utilization']:.3f}",
+                    "OK" if row["passed"] else "REVIEW",
+                ])
+            story.append(Paragraph("Column checks, axial load with minimum eccentricity", styles["h2"]))
+            story.append(Paragraph(
+                "Strain compatibility and the nonsway moment magnifier of ACI 318-19 6.6.4 and 22.4 with k = 1. "
+                "The section grows only where the load needs it. Sway, frame moments and seismic detailing still need an engineer.",
+                styles["small"],
+            ))
+            self._append_table(story, rows, [width * mm for width in (19, 20, 17, 19, 18, 18, 18, 18, 14, 17)])
+        posts = [(pad, post) for pad in civil_v2.get("foundations") or [] for post in pad.get("pedestals") or ()]
+        if posts:
+            rows = [["Pad", "Column", "Pad top (m)", "Level basis", "Fill + pedestal (kN)", "Pedestal (mm)", "Starter", "In pad / need (mm)", "Result"]]
+            for pad, post in posts:
+                weight = (pad.get("bearing") or {}).get("surcharge_kn")
+                rows.append([
+                    pad["footing_code"], post["column_label"], f"{pad['top_z_m']:+.3f}", pad["top_level_basis"],
+                    f"{weight:.2f}" if weight is not None else "-", f"{1000 * post['side_m']:g} x {1000 * post['height_m']:g}",
+                    f"{post['bar_count']}-DB{post['bar_diameter_mm']}", f"{post['embedment_mm']:g} / {post['compression_development_mm']:g}",
+                    "OK" if post["passed"] else "REVIEW",
+                ])
+            story.append(Paragraph("Founding level and pedestals", styles["h2"]))
+            story.append(Paragraph(
+                "The pad top lies 50 mm or more below every grade beam that crosses the pad. The allowable pressure is gross, "
+                "so the fill (18 kN/m3) and the pedestal over the pad count. Level, fill weight and soil capacity are assumed "
+                "until a soil report and an engineer confirm them.",
+                styles["small"],
+            ))
+            self._append_table(story, rows, [width * mm for width in (12, 16, 18, 36, 21, 22, 17, 24, 16)])
+        frames = (civil_v2.get("framing") or {}).get("stair_frames") or []
+        flights = [(frame, strip) for frame in frames for strip in frame.get("designs") or ()]
+        if flights:
+            rows = [["Flight", "Span + overhang (m)", "Waist / landing", "q dead / live (kPa)", "Mu + / - / phiMn (kNm/m)", "Main bars", "Defl / limit (mm)", "Result"]]
+            for _, strip in flights:
+                rows.append([
+                    strip["code"], f"{strip['span_m']:.2f} + {strip['overhang_m']:.2f}", f"{strip['waist_mm']:g} / {strip['landing_mm']:g}",
+                    f"{strip['qd_flight_kpa']:.2f} / {strip['ql_kpa']:.2f}",
+                    f"{strip['mu_knm_m']:.2f} / {strip['mu_neg_knm_m']:.2f} / {strip['phi_mn_knm_m']:.2f}",
+                    f"DB{strip['bar_diameter_mm']}@{strip['bar_spacing_mm']} both faces",
+                    f"{strip['deflection_mm']:.2f} / {strip['deflection_limit_mm']:.2f}", "OK" if strip["passed"] else "REVIEW",
+                ])
+            story.append(Paragraph("Stair flights and landings", styles["h2"]))
+            for frame in frames:
+                line = frame.get("landing_line") or {}
+                text = f"{frame['code']}: beams {', '.join(frame['beams'])}"
+                if frame["posts"]:
+                    text += ", posts " + ", ".join(f"{p['code']} on {p['host_beam_code']}" for p in frame["posts"])
+                if line.get("rejected"):
+                    text += ". The landing beam moved to the fold because the wall line crosses an opening"
+                for gap in frame["gaps"]:
+                    text += f". Open: {gap}"
+                story.append(Paragraph(escape(text) + ".", styles["small"]))
+            self._append_table(story, rows, [width * mm for width in (28, 24, 22, 24, 34, 28, 22, 15)])
+        detailing = civil_v2.get("detailing") or {}
+        if detailing.get("bars"):
+            rows = [["Bar", "Development", "Top bar", "Lap class B", "Top bar lap", "Compression", "Hook", "Hook leg", "Bend inside"]]
+            rows.extend([
+                f"DB{bar['diameter_mm']}", *(f"{bar[key]:g}" for key in (
+                    "tension_mm", "tension_top_mm", "lap_mm", "lap_top_mm", "compression_mm", "hook_mm", "hook_leg_mm", "bend_inside_mm")),
+            ] for bar in detailing["bars"])
+            story.append(Paragraph("Bar lengths used in the schedule (mm)", styles["h2"]))
+            story.append(Paragraph(escape(str(detailing["basis"])), styles["small"]))
+            self._append_table(story, rows, [width * mm for width in (15, 22, 18, 21, 21, 22, 17, 20, 22)])
 
     def _append_civil_v2_floor_checks(
         self, story: list[Any], styles: dict[str, ParagraphStyle], civil_v2: dict[str, Any],

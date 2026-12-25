@@ -18,6 +18,7 @@ from typing import Any
 from shapely.geometry import Point, Polygon
 
 from app.services.calculators.civil_v2.cz_purlin_dsm import PURLIN_CATALOG, check_cz_purlin_dsm_and_ec3
+from app.services.calculators.roof_site_wind import RoofWind, tent_cells, tributary_mm
 
 KEY = "roof_draft_design_basis"
 PROPERTY = "draft_design"
@@ -61,6 +62,8 @@ RAIL = 50.0  # Flange width shared by every section used in this draft.
 SOFFIT_FRAME = 25.0
 BOARD = {"fascia": ("ARCH-FASCIA-8", 16.0, 200.0), "soffit": ("ARCH-SOFFIT-V3", 4.0)}
 _SECTIONS = ("C100x50x20x2.3", "C125x50x20x2.3", "C150x50x20x2.3", "C150x50x20x3.2")
+_WIND_BEAMS = ("C200x75x20x2.3", "C200x75x20x3.2")
+_WIND_SECTIONS = ("C100x50x20x2.3", "C125x50x20x2.3", "C125x50x20x3.2", "C150x50x20x2.3", "C150x50x20x3.2")
 
 
 class DraftRoofError(ValueError):
@@ -75,14 +78,20 @@ class RoofTransferError(ValueError):
     """The drawn members do not form a complete and balanced load path to the columns."""
 
 
-def roof_surface_loads(gravity: dict[str, float] | None = None) -> dict[str, float]:
+def roof_wind(site: dict[str, Any] | None, solved: dict[str, Any]) -> RoofWind | None:
+    """Wind of one roof plane. Runs stored before the site wind keep the fixed values of BASIS."""
+    return RoofWind(site, solved, (BASIS["wind_down_kpa"], BASIS["wind_uplift_kpa"])) if site else None
+
+
+def roof_surface_loads(gravity: dict[str, float] | None = None, wind: RoofWind | None = None) -> dict[str, float]:
     """Unfactored loads. The cover is per sloping m², every other action is per plan m²."""
+    down, up = wind.main if wind else (float(BASIS["wind_down_kpa"]), float(BASIS["wind_uplift_kpa"]))
     return {
         "covering_dead_kpa": float(gravity["covering_dead"] if gravity else BASIS["dead_kpa"]),
         "equipment_dead_kpa": float(gravity["permanent_equipment"]) if gravity else 0.0,
         "roof_live_kpa": float(gravity["ordinary_roof_live"] if gravity else BASIS["live_kpa"]),
-        "wind_down_kpa": float(BASIS["wind_down_kpa"]),
-        "wind_uplift_kpa": float(BASIS["wind_uplift_kpa"]),
+        "wind_down_kpa": down,
+        "wind_uplift_kpa": up,
     }
 
 
@@ -120,12 +129,17 @@ def transfer_record(
     carriers: dict[str, set[str]],
     face_offsets: Iterable[tuple[float, float, dict[str, float]]] = (),
     moment_limit_kn_m: float = 1e-6,
+    member_wind: bool = False,
 ) -> dict[str, Any]:
     """Check force and moment balance about both plan axes, then freeze the column reactions."""
     covering = loads["covering_dead_kpa"] * surface_m2
     equipment = loads["equipment_dead_kpa"] * plan_m2
     applied = surface_actions(loads, surface_m2, plan_m2)
     applied["dead_kn"] += steel_kn
+    if member_wind:
+        # The zones of the secondary members give no single surface pressure. Their sum is the applied wind.
+        for case in ("wind_down_kn", "wind_uplift_kn"):
+            applied[case] = math.fsum(row[case] for _, _, row in points)
     force_error = moment_error = 0.0
     for case in ROOF_ACTION_CASES:
         force_error = max(force_error, abs(math.fsum(row[case] for row in reactions.values()) - applied[case]))
@@ -224,8 +238,12 @@ def _capacity(section: str, unbraced_mm: float, fy_mpa: float, fu_mpa: float) ->
             row["phi_vn_kn"])
 
 
+@lru_cache(maxsize=4096)
 def _beam(length: float, supports: tuple[float, float], load: float, tip: float = 0.0) -> dict[str, float]:
-    """Statically determinate beam in mm and N/mm with two supports and an optional load at its end."""
+    """Statically determinate beam in mm and N/mm with two supports and an optional load at its end.
+
+    Many options share one member, so results are kept. Callers only read them.
+    """
     a, b = supports
     total = load * length
     right = (total * (length / 2 - a) + tip * (length - a)) / (b - a)
@@ -260,7 +278,7 @@ def _beam(length: float, supports: tuple[float, float], load: float, tip: float 
 
 def _check(role: str, section: str, plies: int, length: float, supports: tuple[float, float], width: float,
            brace: float, slope: float, tip_width: float = 0.0, extra_kn_m: float = 0.0,
-           *, gravity: dict[str, float] | None = None) -> dict[str, Any]:
+           *, gravity: dict[str, float] | None = None, wind: tuple[float, float] | None = None) -> dict[str, Any]:
     """Check one member for a tributary width, all in the direction normal to the roof."""
     item = PURLIN_CATALOG[section]
     cos = math.cos(math.radians(slope))
@@ -276,7 +294,7 @@ def _check(role: str, section: str, plies: int, length: float, supports: tuple[f
         dead = ((gravity["covering_dead"] + gravity["permanent_equipment"] * cos) * width / 1000 + own) * cos
         live = gravity["ordinary_roof_live"] * width / 1000 * cos * cos
         stabilizing = min(stabilizing, (BASIS["dead_kpa"] * width / 1000 + own - extra_kn_m) * cos)
-    down, up = (BASIS[key] * width / 1000 for key in ("wind_down_kpa", "wind_uplift_kpa"))
+    down, up = (value * width / 1000 for value in wind or (BASIS["wind_down_kpa"], BASIS["wind_uplift_kpa"]))
     tip_dead, tip_live, tip_down, tip_up = (
         value * tip_width / width if width else 0.0 for value in (dead, live, down, up))
     cases = {
@@ -302,6 +320,7 @@ def _check(role: str, section: str, plies: int, length: float, supports: tuple[f
             "support_stations_mm": [round(value, 3) for value in supports], "tributary_width_mm": round(width, 3),
             "brace_spacing_mm": round(brace, 3), "utilization": utilization, "support_reactions_kn": reactions,
             "deflection_mm": round(deflection, 3), "deflection_limit_mm": round(limit, 3),
+            **({"wind_kpa": list(wind)} if wind else {}),
             "passes": max(utilization.values()) <= 1.0 and deflection <= limit}
 
 
@@ -369,7 +388,8 @@ def _plumb(line_v: tuple[float, float], top: Any, depth: float) -> list[list[flo
     return [[a, top(a) - depth], [b, top(b) - depth], [b, top(b)], [a, top(a)]]
 
 
-def _gable(solved: dict[str, Any], columns: list[dict[str, Any]], drop: float) -> dict[str, Any]:
+def _gable(solved: dict[str, Any], columns: list[dict[str, Any]], drop: float,
+           wind: RoofWind | None = None) -> dict[str, Any]:
     """Purlins over rafters. The slope beside the inner column row carries the ridge hinge on its cantilever."""
     ring = solved["boundary_mm"]
     ridge, = solved["ridges"]
@@ -411,30 +431,56 @@ def _gable(solved: dict[str, Any], columns: list[dict[str, Any]], drop: float) -
     for count in range(math.ceil((last - first) / 1500), math.ceil((last - first) / 500) + 1):
         us = _stations(first, last, (last - first) / count, blocks)
         gap = max(b - a for a, b in zip(us, us[1:]))
+        strips = _rafter_strips(frame, us, (u0, u1), {side: (v0 if side == "low" else v1, peak, outer[side]) for side in outer},
+                                wind) if wind else None
         for plies in (1, 2):
-            for name in _SECTIONS[:2]:
-                design = _gable_option(
-                    frame, name, plies, us, gap, pitch, (u0, u1, v0, v1, peak), outer, middle, carrier, surface,
-                    column_lines, rows, soffit_z, eave_z)
-                if design is not None:
-                    options.append((design["steel_kg"], count, plies, name, design))
-    options = [row for row in options if all(check["passes"] for check in row[4]["checks"])]
+            # With site wind the two verge rafters are checked for the overhang they carry and may have more channels.
+            for edge_plies in (range(plies, 5) if wind else (plies,)):
+                for name in (_WIND_SECTIONS if wind else _SECTIONS[:2]):
+                    design = _gable_option(
+                        frame, name, plies, us, gap, pitch, (u0, u1, v0, v1, peak), outer, middle, carrier, surface,
+                        column_lines, rows, soffit_z, eave_z, edge_plies, strips, wind)
+                    if design is not None:
+                        # Four channels side by side are hard to join, so they are used only when nothing else passes.
+                        options.append((edge_plies > 3, design["steel_kg"], count, plies, name, design))
+    options = [row for row in options if all(check["passes"] for check in row[5]["checks"])]
     if not options:
         raise DraftRoofError("No listed light channel carries this gable")
-    return {**min(options, key=lambda row: row[:4])[4], "fall_axis": "y" if frame.across_x else "x",
+    return {**min(options, key=lambda row: row[:5])[5], "fall_axis": "y" if frame.across_x else "x",
             "soffit_z_mm": round(eave_z - drop, 3), "sin": round(sin, 9), "cos": round(cos, 9)}
+
+
+def _rafter_strips(frame: _Frame, us: list[float], sides: tuple[float, float], slopes: dict[str, tuple[float, float, float]],
+                   wind: RoofWind) -> dict[str, tuple[float, tuple[float, float]]]:
+    """Tributary width and wind of the verge rafters and of the strongest rafter between them.
+
+    The wind is the uniform pressure that bends a rafter between its wall and the ridge as much as its zones do.
+    """
+    last, rows = len(us) - 1, []
+    # Between the verges the zones repeat, so the first inner rafters and the middle one show the largest wind.
+    for index in sorted({0, 1, 2, last // 2, last - 2, last - 1, last} & set(range(len(us)))):
+        found = []
+        for eave, peak, wall in slopes.values():
+            cells = tent_cells(us, index, sides, (eave, peak), frame.xy)
+            found.append((tributary_mm(cells, (eave, peak)),
+                          wind.bending(cells, lambda x, y: frame.uv(x, y)[1], (wall, peak))))
+        rows.append((max(row[0] for row in found), (max(row[1][0] for row in found), max(row[1][1] for row in found))))
+    result = {"edge": max((rows[0], rows[-1]), key=lambda row: row[0] * row[1][1])}
+    inner = rows[1:-1] or [rows[0]]
+    result["inner"] = (max(row[0] for row in inner), (max(row[1][0] for row in inner), max(row[1][1] for row in inner)))
+    return result
 
 
 def _gable_option(
     frame: _Frame, name: str, plies: int, us: list[float], gap: float, pitch: float,
     bounds: tuple[float, float, float, float, float], outer: dict[str, float], middle: float, carrier: float,
     surface: Callable[[float], float], column_lines: list[tuple[float, float]], rows: dict[float, list[dict[str, Any]]],
-    soffit_z: float, eave_z: float,
+    soffit_z: float, eave_z: float, edge_plies: int, strips: dict[str, tuple[float, tuple[float, float]]] | None,
+    wind: RoofWind | None,
 ) -> dict[str, Any] | None:
     u0, u1, v0, v1, peak = bounds
     section, purlin = PURLIN_CATALOG[name], PURLIN_CATALOG[_SECTIONS[0]]
     cos, sin = math.cos(math.radians(pitch)), math.sin(math.radians(pitch))
-    width = plies * section.flange_mm
     top_drop, full_drop = purlin.depth_mm / cos, (purlin.depth_mm + section.depth_mm) / cos
     half_beam = 75.0
     seats = {side: min(surface(v - half_beam), surface(v + half_beam)) - full_drop for side, v in outer.items()}
@@ -455,8 +501,9 @@ def _gable_option(
             profile.insert(1, [level, soffit_z])
         for i, u in enumerate(us, 1):
             centre = (top_drop + full_drop) / 2
+            count = edge_plies if i in (1, len(us)) else plies
             members.append(frame.solid_along_fall(
-                f"RF-{side[0].upper()}{i:02d}", "rafter", name, plies, u=u, profile=profile, width=width,
+                f"RF-{side[0].upper()}{i:02d}", "rafter", name, count, u=u, profile=profile, width=count * section.flange_mm,
                 axis=[[a, surface(a) - centre], [b, surface(b) - centre]], length=abs(b - a) / cos))
     # Purlin lines from the ridge to the eave, kept off the column heads.
     lines = {}
@@ -479,26 +526,45 @@ def _gable_option(
         return None
     # Purlins: the inner span as a simple span, the verge as a cantilever.
     end = max(us[0] - u0, u1 - us[-1])
-    checks.append(_check("purlin", purlin.name, 1, gap, (0.0, gap), pitch_line, gap, pitch))
-    checks.append(_check("purlin_verge", purlin.name, 1, gap + end, (0.0, gap), pitch_line, max(gap, end), pitch))
+    local = wind.corner() if wind else None
+    checks.append(_check("purlin", purlin.name, 1, gap, (0.0, gap), pitch_line, gap, pitch, wind=local))
+    checks.append(_check("purlin_verge", purlin.name, 1, gap + end, (0.0, gap), pitch_line, max(gap, end), pitch, wind=local))
     # The link slope is a simple span between its beam and the ridge hinge.
     link, carry = ("low", "high") if carrier > 0 else ("high", "low")
     tail = {side: abs(outer[side] - slopes[side][0]) / cos for side in outer}
     link_length = abs(peak - slopes[link][0]) / cos
     brace = min(2 * pitch_line, link_length)
-    first = _check("rafter_link", name, plies, link_length, (tail[link], link_length), gap, brace, pitch)
+    strip, blow = strips["inner"] if strips else (gap, None)
+    first = _check("rafter_link", name, plies, link_length, (tail[link], link_length), strip, brace, pitch, wind=blow)
     checks.append(first)
+    if not first["passes"]:
+        return None  # An option with one failing member is never used.
     carry_length = abs(peak - slopes[carry][0]) / cos
     reach = abs(middle - slopes[carry][0]) / cos
     tip = (link_length / 2 - tail[link]) / (link_length - tail[link]) * link_length
-    second = _check("rafter_carrier", name, plies, carry_length, (tail[carry], reach), gap, brace, pitch, tip / 1000 * gap)
+    second = _check("rafter_carrier", name, plies, carry_length, (tail[carry], reach), strip, brace, pitch,
+                    tip / 1000 * strip, wind=blow)
     checks.append(second)
+    if not second["passes"]:
+        return None
+    if strips:
+        side_width, side_blow = strips["edge"]
+        checks += [
+            _check("rafter_link_verge", name, edge_plies, link_length, (tail[link], link_length), side_width, brace, pitch,
+                   wind=side_blow),
+            _check("rafter_carrier_verge", name, edge_plies, carry_length, (tail[carry], reach), side_width, brace, pitch,
+                   tip / 1000 * side_width, wind=side_blow)]
+        if not all(check["passes"] for check in checks):
+            return None
     # Doubled beam on posts at the inner row, under the carrier rafters.
     spans = [b["u"] - a["u"] for a, b in zip(rows[middle], rows[middle][1:])]
     reaction = max(abs(second["support_reactions_kn"][case][1]) for case in second["support_reactions_kn"])
-    area_load = {case: second["support_reactions_kn"][case][1] / (gap / 1000) for case in second["support_reactions_kn"]}
+    # The ridge beam carries both slopes, so it takes the wind of the main members.
+    whole = _check("rafter_carrier", name, plies, carry_length, (tail[carry], reach), gap, brace, pitch,
+                   tip / 1000 * gap, wind=wind.main) if wind else second
+    area_load = {case: whole["support_reactions_kn"][case][1] / (gap / 1000) for case in whole["support_reactions_kn"]}
     beam = None
-    for beam_plies, beam_name in ((2, s) for s in (*_SECTIONS[1:], "C150x65x20x2.3", "C200x75x20x2.3")):
+    for beam_plies, beam_name in ((2, s) for s in (*_SECTIONS[1:], "C150x65x20x2.3", *(_WIND_BEAMS if wind else _WIND_BEAMS[:1]))):
         row = _line_beam("ridge_side_beam", beam_name, beam_plies, max(spans), area_load, gap, pitch)
         if row["passes"]:
             beam = row
@@ -518,7 +584,7 @@ def _gable_option(
     if beam_bottom <= max(c["top_mm"] for c in rows[middle]) + CLEAR:
         return None
     steel = sum(m["length_mm"] / 1000 * m["plies"] * PURLIN_CATALOG[m["section"]].weight_kg_m for m in members)
-    outer_load = {side: {case: round(value[0 if side == link else 0] / (gap / 1000), 3)
+    outer_load = {side: {case: round(value[0 if side == link else 0] / (strip / 1000), 3)
                          for case, value in (first if side == link else second)["support_reactions_kn"].items()}
                   for side in outer}
     return {
@@ -537,6 +603,24 @@ def _gable_option(
     }
 
 
+_NO_WIND = {"wind_down_kpa": 0.0, "wind_uplift_kpa": 0.0}
+
+
+def _wind_cells(wind: RoofWind, frame: _Frame, across: tuple[float, float],
+                along: tuple[float, float]) -> list[tuple[float, float, dict[str, float]]]:
+    """Local wind of the secondary members as small forces over one slope."""
+    count, rows = (math.ceil(abs(b - a) / 250.0) for a, b in (across, along))
+    du, dv = (across[1] - across[0]) / count, (along[1] - along[0]) / rows
+    area = abs(du * dv) / 1e6
+    cells = []
+    for i in range(count):
+        for j in range(rows):
+            u, v = across[0] + (i + 0.5) * du, along[0] + (j + 0.5) * dv
+            down, up = wind.at(*frame.xy(u, v))
+            cells.append((u, v, {**_dead_action(0.0), "wind_down_kn": down * area, "wind_uplift_kn": up * area}))
+    return cells
+
+
 def _gable_load_transfer(
     loads: dict[str, float],
     *,
@@ -553,6 +637,8 @@ def _gable_load_transfer(
     beam_ends: tuple[float, float],
     members: list[dict[str, Any]],
     cos: float,
+    trace: dict[str, Any] | None = None,
+    wind: RoofWind | None = None,
 ) -> dict[str, Any]:
     """Trace sheet and purlins to rafters, the ridge hinge, the beams and the bearing columns."""
     u0, u1, _, _, peak = bounds
@@ -575,7 +661,10 @@ def _gable_load_transfer(
         plan += half_plan
         surface += half_plan / cos
         centre = (eave + top) / 2
-        spread(side, u0, u1, centre, surface_actions(loads, half_plan / cos, half_plan))
+        spread(side, u0, u1, centre, surface_actions({**loads, **_NO_WIND} if wind else loads, half_plan / cos, half_plan))
+        if wind:
+            for u, v, actions in _wind_cells(wind, frame, (u0, u1), (eave, top)):
+                spread(side, u, u, v, actions)
         tag = side[0].upper()
         purlins = [m for m in members if m["role"] == "purlin" and str(m["id"]).startswith(f"PL-{tag}")]
         for v, member in zip(lines[side], purlins, strict=True):
@@ -609,6 +698,12 @@ def _gable_load_transfer(
 
     beam_member, = [m for m in members if m["role"] == "ridge_side_beam"]
     bearing_rows = {"low": rows[outer["low"]], "high": rows[outer["high"]], "middle": rows[middle]}
+    if trace is not None:
+        for name, v in (("low", outer["low"]), ("high", outer["high"]), ("middle", middle)):
+            kind = "steel_points" if name == "middle" else "beam_points"
+            trace.setdefault(kind, []).extend(
+                {"source": f"RF-{(carry if name == 'middle' else name)[0].upper()}{i:02d}", "at_mm": tuple(frame.xy(u, v)),
+                 "actions_kn": actions} for i, (u, actions) in enumerate(seats[name], 1))
     columns: dict[str, tuple[float, float]] = {}
     reactions: dict[str, dict[str, float]] = {}
     carriers: dict[str, set[str]] = {}
@@ -630,7 +725,7 @@ def _gable_load_transfer(
                 _accumulate(reactions[str(column["id"])], own, share)
     return transfer_record(
         loads=loads, surface_m2=surface, plan_m2=plan, steel_kn=math.fsum(weight.values()),
-        points=points, columns=columns, reactions=reactions, carriers=carriers,
+        points=points, columns=columns, reactions=reactions, carriers=carriers, member_wind=wind is not None,
     )
 
 
@@ -657,7 +752,8 @@ def _line_beam(role: str, section: str, plies: int, span: float, line: dict[str,
             "passes": max(utilization.values()) <= 1.0 and deflection <= limit}
 
 
-def _canopy(solved: dict[str, Any], columns: list[dict[str, Any]], drop: float) -> dict[str, Any]:
+def _canopy(solved: dict[str, Any], columns: list[dict[str, Any]], drop: float,
+            wind: RoofWind | None = None) -> dict[str, Any]:
     """Level purlins framed between rafters, an edge beam at the low columns and a ledger on the house beam."""
     (face,) = solved["faces"]
     fall = face["fall_direction_xy"]
@@ -696,13 +792,19 @@ def _canopy(solved: dict[str, Any], columns: list[dict[str, Any]], drop: float) 
         gap = max(b - a for a, b in zip([ua, *us], [*us, ub]))
         length = abs(high - low) - 10.0
         tail = abs(near - low) - 5.0
-        main = _check("canopy_rafter", rafter.name, 1, length, (tail, tail + span), gap, 1000.0, pitch)
+        blow = side_blow = None
+        if wind:
+            lines = [ua, *us, ub]
+            strips = [wind.mean(tent_cells(lines, i, (u0, max(p[0] for p in ends)), (low, high), frame.xy)) for i in range(len(lines))]
+            blow = max(row[0] for row in strips[1:-1]), max(row[1] for row in strips[1:-1])
+            side_blow = max(strips[0][0], strips[-1][0]), max(strips[0][1], strips[-1][1])
+        main = _check("canopy_rafter", rafter.name, 1, length, (tail, tail + span), gap, 1000.0, pitch, wind=blow)
         rail = _check("canopy_side_rafter", rafter.name, 1, abs(far - near) - 2 * half, (0.0, abs(far - near) - 2 * half),
-                      (us[0] - ua) / 2 + ua - u0, 1000.0, pitch)
+                      (us[0] - ua) / 2 + ua - u0, 1000.0, pitch, wind=side_blow)
         if not main["passes"] or not rail["passes"]:
             continue
         line = {case: value[0] / (gap / 1000) for case, value in main["support_reactions_kn"].items()}
-        for name in (*_SECTIONS[1:], "C150x65x20x2.3"):
+        for name in (*_SECTIONS[1:], "C150x65x20x2.3", *(_WIND_BEAMS if wind else ())):
             edge = _line_beam("canopy_edge_beam", name, 2, ub - ua - 2 * half, line, gap, pitch)
             if edge["passes"]:
                 break
@@ -753,7 +855,8 @@ def _canopy(solved: dict[str, Any], columns: list[dict[str, Any]], drop: float) 
                 f"PL-C{j:02d}{i:02d}", "canopy_purlin", rafter.name, 1, u=(start, stop), axis=(v, top - depth / 2),
                 profile=[[v - RAIL / 2, top - depth], [v + RAIL / 2, top - depth], [v + RAIL / 2, top], [v - RAIL / 2, top]]))
     strip = max(b - a for a, b in zip(vs, vs[1:]))
-    checks = [_check("canopy_purlin", rafter.name, 1, gap, (0.0, gap), strip, gap, pitch), main, rail, edge]
+    checks = [_check("canopy_purlin", rafter.name, 1, gap, (0.0, gap), strip, gap, pitch,
+                     wind=wind.corner() if wind else None), main, rail, edge]
     steel = sum(m["length_mm"] / 1000 * m["plies"] * PURLIN_CATALOG[m["section"]].weight_kg_m for m in members)
     reaction = {case: round(value[1] / (gap / 1000), 3) for case, value in main["support_reactions_kn"].items()}
     return {
@@ -787,6 +890,7 @@ def _canopy_load_transfer(
     us: list[float],
     rows: dict[float, list[dict[str, Any]]],
     members: list[dict[str, Any]],
+    trace: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Trace the canopy purlins to its rafters, the edge beam, the house ledger and four columns."""
     u0, u1, v0, v1 = bounds
@@ -856,6 +960,9 @@ def _canopy_load_transfer(
         shares = _distribute_point_to_stations(u, ends, 1.0)
         carry(rows[near], str(edge["id"]), shares, at_edge)
         carry(rows[far], str(ledger["id"]), shares, at_house)
+        if trace is not None:
+            trace.setdefault("face_points", []).append(
+                {"source": str(ledger["id"]), "at_mm": tuple(frame.xy(u, far)), "actions_kn": at_house})
         _accumulate(ledger_total, at_house)
     for member, row, v in ((edge, rows[near], near), (ledger, rows[far], ledger_v)):
         (start, _), (stop, _) = axis(member)
@@ -873,7 +980,22 @@ def _canopy_load_transfer(
     )
 
 
-def build_draft_design(solved: dict[str, Any], trim: dict[str, Any], columns: list[dict[str, Any]]) -> dict[str, Any]:
+def design_basis(wind: RoofWind | None) -> dict[str, Any]:
+    """The stated assumptions, with the wind of the main members and its source when the site is known."""
+    basis = deepcopy(BASIS)
+    if wind is not None:
+        basis.update(wind_down_kpa=wind.main[0], wind_uplift_kpa=wind.main[1], wind=wind.record())
+    return basis
+
+
+def basis_site(basis: dict[str, Any]) -> dict[str, Any] | None:
+    """The site a stored design used, or nothing for a Run stored before the site wind."""
+    site: dict[str, Any] | None = (basis.get("wind") or {}).get("site")
+    return site
+
+
+def build_draft_design(solved: dict[str, Any], trim: dict[str, Any], columns: list[dict[str, Any]],
+                       site: dict[str, Any] | None = None) -> dict[str, Any]:
     """Solve one roof plane. Equal inputs always give an equal result."""
     from app.services.calculators.roof_geometry import validate_roof_edge_trim
 
@@ -883,7 +1005,8 @@ def build_draft_design(solved: dict[str, Any], trim: dict[str, Any], columns: li
     family = solved["roof_family"]
     if family not in ("gable", "mono_pitch"):
         raise DraftRoofError(f"No draft framing method for a {family} roof")
-    frame = (_gable if family == "gable" else _canopy)(solved, columns, trim["fascia_drop_mm"])
+    wind = roof_wind(site, solved)
+    frame = _framed(solved, columns, trim["fascia_drop_mm"], site)
     # The load path is replayed on demand. Runs stored before it existed keep the same design and checksum.
     frame.pop("load_transfer")
     boundary = Polygon([p[:2] for p in solved["boundary_mm"]]).buffer(1e-6)
@@ -899,7 +1022,7 @@ def build_draft_design(solved: dict[str, Any], trim: dict[str, Any], columns: li
     result = {
         "schema": SCHEMA, "status": "PRELIMINARY", "construction_release": False, "note": NOTE,
         "roof_geometry_sha256": solved["geometry_sha256"], "edge_trim_checksum": trim["checksum"],
-        "basis": deepcopy(BASIS), "columns": deepcopy(columns), **frame,
+        "basis": design_basis(wind), "columns": deepcopy(columns), **frame,
         "fascia": {"code": code, "board_mm": thickness, "height_mm": height,
                    "length_m": trim["quantities"]["fascia_length_m"],
                    "fixing": "Two screws at every purlin end, rafter tail or side rafter, 600 mm at most between them"},
@@ -923,7 +1046,8 @@ def read_draft_design(plane: dict[str, Any]) -> dict[str, Any] | None:
         return None
     stored = props[PROPERTY]
     try:
-        expected = _rebuild(json.dumps([props["solved_geometry"], props["edge_trim"], stored["columns"]], sort_keys=True))
+        expected = _rebuild(json.dumps([props["solved_geometry"], props["edge_trim"], stored["columns"],
+                                        basis_site(stored["basis"])], sort_keys=True))
     except (KeyError, TypeError) as exc:
         raise ValueError(f"ROOF_DRAFT_DESIGN:{plane.get('id')}: incomplete source") from exc
     if stored != expected:
@@ -943,21 +1067,54 @@ def draft_load_transfer(
         return None
     solved = plane["properties"]["solved_geometry"]
     drop = plane["properties"]["edge_trim"]["fascia_drop_mm"]
-    return deepcopy(_rebuild_transfer(json.dumps([solved, drop, design["columns"], gravity], sort_keys=True)))
+    return deepcopy(_rebuild_transfer(json.dumps(
+        [solved, drop, design["columns"], gravity, basis_site(design["basis"])], sort_keys=True)))
+
+
+def draft_load_trace(plane: dict[str, Any], gravity: dict[str, float] | None = None, *,
+                     member_wind: bool = False) -> dict[str, Any]:
+    """Point loads that one verified draft roof puts on the beams of the column lines.
+
+    ``member_wind`` takes the local wind of the rafters, for their own seats, in place of the wind of the main members.
+    """
+    design = read_draft_design(plane)
+    if design is None:
+        return {}
+    solved = plane["properties"]["solved_geometry"]
+    drop = plane["properties"]["edge_trim"]["fascia_drop_mm"]
+    site = basis_site(design["basis"])
+    wind = roof_wind(site, solved)
+    gable = solved["roof_family"] == "gable"
+    frame = _framed(solved, design["columns"], drop, site)
+    trace: dict[str, Any] = {}
+    frame["load_transfer"](roof_surface_loads(gravity, wind), trace=trace,
+                           **({"wind": wind} if member_wind and gable else {}))
+    return trace
+
+
+def _framed(solved: dict[str, Any], columns: list[dict[str, Any]], drop: float, site: dict[str, Any] | None) -> dict[str, Any]:
+    """Solve the framing once for each source. The caller gets its own top level and must not change the members."""
+    return dict(_solve_frame(json.dumps([solved, columns, drop, site], sort_keys=True)))
+
+
+@lru_cache(maxsize=16)
+def _solve_frame(source: str) -> dict[str, Any]:
+    solved, columns, drop, site = json.loads(source)
+    return (_gable if solved["roof_family"] == "gable" else _canopy)(solved, columns, drop, roof_wind(site, solved))
 
 
 @lru_cache(maxsize=16)
 def _rebuild_transfer(source: str) -> dict[str, Any]:
-    solved, drop, columns, gravity = json.loads(source)
-    frame = (_gable if solved["roof_family"] == "gable" else _canopy)(solved, columns, drop)
-    transfer: dict[str, Any] = frame["load_transfer"](roof_surface_loads(gravity))
+    solved, drop, columns, gravity, site = json.loads(source)
+    frame = _framed(solved, columns, drop, site)
+    transfer: dict[str, Any] = frame["load_transfer"](roof_surface_loads(gravity, roof_wind(site, solved)))
     return {**transfer, "fall_axis": frame["fall_axis"]}
 
 
 @lru_cache(maxsize=16)
 def _rebuild(source: str) -> dict[str, Any]:
-    solved, trim, columns = json.loads(source)
-    design: dict[str, Any] = json.loads(json.dumps(build_draft_design(solved, trim, columns)))
+    solved, trim, columns, site = json.loads(source)
+    design: dict[str, Any] = json.loads(json.dumps(build_draft_design(solved, trim, columns, site)))
     return design
 
 
@@ -983,12 +1140,15 @@ def draft_note_lines(design: dict[str, Any]) -> list[str]:
         key = (member["role"], member["section"], member["plies"])
         rows[key] = rows.get(key, 0) + 1
     worst = max(max(check["utilization"].values()) for check in design["checks"])
+    basis = design["basis"]
+    source = (basis.get("wind") or {}).get("source")
     return [
         f"ROOF FRAMING: {NOTE}",
         *(f"{role.replace('_', ' ').upper()}: {plies}x{section} ({count} NOS)"
           for (role, section, plies), count in sorted(rows.items())),
-        f"HIGHEST MEMBER UTILIZATION {worst:.2f} / ASSUMED D {BASIS['dead_kpa']:.2f} Lr {BASIS['live_kpa']:.2f} "
-        f"W +{BASIS['wind_down_kpa']:.2f} -{BASIS['wind_uplift_kpa']:.2f} kPa",
+        f"HIGHEST MEMBER UTILIZATION {worst:.2f} / ASSUMED D {basis['dead_kpa']:.2f} Lr {basis['live_kpa']:.2f} "
+        f"W +{basis['wind_down_kpa']:.2f} -{basis['wind_uplift_kpa']:.2f} kPa",
+        *([f"WIND: {source}"] if source else []),
         f"FASCIA {design['fascia']['code']} {design['fascia']['board_mm']:g} mm / SOFFIT {design['soffit']['code']} "
         f"{design['soffit']['board_mm']:g} mm",
     ]
@@ -1014,8 +1174,11 @@ def _plane_columns(solved: dict[str, Any], columns: list[dict[str, Any]]) -> lis
     return [row for row in columns if cover.covers(Point(row["x_mm"], row["y_mm"]))]
 
 
-def with_draft_design(snapshot: dict[str, Any], roof_ids: Iterable[str]) -> dict[str, Any]:
-    """Add a draft design to each named roof plane of a new run, or the reason why there is none."""
+def with_draft_design(snapshot: dict[str, Any], roof_ids: Iterable[str], site: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Add a draft design to each named roof plane of a new run, or the reason why there is none.
+
+    ``site`` is the record of roof_site_wind. Without it the wind stays at the fixed values of BASIS.
+    """
     if KEY in snapshot:
         raise ValueError("The roof draft design is already frozen")
     result = deepcopy(snapshot)
@@ -1032,14 +1195,15 @@ def with_draft_design(snapshot: dict[str, Any], roof_ids: Iterable[str]) -> dict
         solved = props["solved_geometry"]
         chosen = _plane_columns(solved, columns)
         try:
-            design = _rebuild(json.dumps([solved, props["edge_trim"], chosen], sort_keys=True))
+            design = _rebuild(json.dumps([solved, props["edge_trim"], chosen, site], sort_keys=True))
         except DraftRoofError as exc:
             # Keep the open engineering codes on the roof. A missing design is never filled with a guess.
             unresolved[identity] = str(exc)
             continue
         props[PROPERTY] = deepcopy(design)
         props["structure_layout"] = structure_layout(identity, design)
-    result[KEY] = {"schema": SCHEMA, "roof_plane_ids": wanted, "unresolved": unresolved}
+    result[KEY] = {"schema": SCHEMA, "roof_plane_ids": wanted, "unresolved": unresolved,
+                   **({"site_wind": deepcopy(site)} if site else {})}
     # Preserve the legacy basis byte-for-byte when no site ratings were supplied.
     from app.services.calculators.roof_draft_drainage import has_receiver_ratings
     from app.services.calculators.roof_drainage_draft import KEY as DRAINAGE_KEY
@@ -1082,7 +1246,7 @@ def without_verified_draft_design(snapshot: dict[str, Any]) -> dict[str, Any]:
         rebuilt = eave_end_declaration(
             roof, (other.x, other.y), source_columns(source), 100, lip_mm=declared_lip(roof, frozen))
         with_receiver_ratings(rebuilt, frozen)
-    if with_draft_design(source, basis["roof_plane_ids"]) != snapshot:
+    if with_draft_design(source, basis["roof_plane_ids"], basis.get("site_wind")) != snapshot:
         raise ValueError("The frozen roof draft design differs from its source")
     return source
 
@@ -1144,6 +1308,9 @@ def _purlin_rows(plane: dict[str, Any], design: dict[str, Any]) -> list[dict[str
         if abs(span - gap) > 0.0011 or abs(overhang - expected_tail) > 0.0011:
             raise ValueError(f"ROOF_PURLIN_CHECK:{pid}:{role}: support geometry mismatch")
         governing = max(check["utilization"], key=check["utilization"].__getitem__)
+        blown = dict(zip(("wind_down_kpa", "wind_uplift_kpa"), check.get("wind_kpa", ()), strict=False))
+        if blown:
+            blown["load_source"] = f"{loads['load_source']} Wind: {basis['wind']['source']}, corner zone of a small area."
         rows.append({
             "roof_plane_id": pid, "role": role, "plane_label": plane.get("plane_label"),
             "roof_family": solved["roof_family"], "slope_deg": solved["inputs"]["slope_deg"],
@@ -1152,7 +1319,7 @@ def _purlin_rows(plane: dict[str, Any], design: dict[str, Any]) -> list[dict[str
             "section_name": section, "plies": plies,
             "material": {"steel": basis["steel"], "fy_mpa": basis["fy_mpa"],
                          "fu_mpa": basis["fu_mpa"], "e_mpa": STEEL_E_MPA},
-            "loads": loads,
+            "loads": {**loads, **blown},
             **({"face_spans_mm": face_gaps} if face_gaps else {}),
             "checked_length_mm": check["length_mm"], "support_stations_mm": check["support_stations_mm"],
             "support_span_mm": span, "cantilever_mm": overhang,

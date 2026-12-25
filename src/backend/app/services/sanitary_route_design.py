@@ -11,7 +11,7 @@ project supplies are never changed, and a house without a complete solution keep
 from __future__ import annotations
 
 import math
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
 from itertools import pairwise
 from typing import Any
@@ -62,6 +62,12 @@ ASSUMPTIONS = {
 
 class NoRoute(Exception):
     """No path on the searched lanes clears the structure and the other pipes."""
+
+
+class NoBranch(NoRoute):
+    def __init__(self, segment_id: str) -> None:
+        super().__init__(f"{segment_id} has no clear drain path")
+        self.segment_id = segment_id
 
 
 @dataclass
@@ -316,10 +322,12 @@ def _drains(router: _Router, main: SanitarySegment, branches: list[SanitarySegme
 
 
 def _drain_branches(router: _Router, main: SanitarySegment, branches: list[SanitarySegment],
-                    floor: float, slab: float, *, upper_stack: XYZ | None = None, vent_radius: float = 0.0) -> None:
+                    floor: float, slab: float, *, upper_stack: XYZ | None = None, vent_radius: float = 0.0,
+                    first: Sequence[str] = ()) -> None:
     # A toilet branch never empties into a smaller pipe, and small branches join a DN100 pipe.
     stack = main.points[0]
     order = sorted(branches, key=lambda s: (-s.diameter_mm, round(math.dist(s.points[0], stack), 4), s.points[0]))
+    order.sort(key=lambda s: first.index(s.segment_id) if s.segment_id in first else len(first))
     for segment in order:
         radius, slope = router.radius(segment), _slope(segment.slope_label)
         anchor = segment.points[0]
@@ -362,7 +370,7 @@ def _drain_branches(router: _Router, main: SanitarySegment, branches: list[Sanit
             if route:
                 break
         if route is None:
-            raise NoRoute(f"{segment.segment_id} has no clear drain path")
+            raise NoBranch(segment.segment_id)
         router.add(segment, "drain", *route)
 
 
@@ -786,10 +794,11 @@ def _two_storeys(
     for f in floors:
         number, level = f["floor_number"], f["elevation_m"]
         slab = [body.bottom for body in router.solids if body.category == "slabs" and abs(body.top - level) < .25]
-        caps = [body.bottom for body in router.solids if body.category in {"beams", "roof_tie_beams", "ceilings", "slabs"}
-                and level < body.bottom <= level + f["storey_height_m"]]
         doors = [o["z_bottom_m"] + o["height_m"] for o in scene["openings"]
                  if o["floor_id"] == f["id"] and o["opening_type"] == "door"]
+        # A member that ends below the door heads, such as a half landing beam, is an obstacle and not the soffit.
+        caps = [body.bottom for body in router.solids if body.category in {"beams", "roof_tie_beams", "ceilings", "slabs"}
+                and level < body.bottom <= level + f["storey_height_m"] and body.top > max(doors, default=level)]
         if not slab or not caps or not doors:
             raise NoRoute(f"Floor {number} lacks a slab, head or overhead level")
         slabs[number], heads[number], soffits[number] = min(slab), max(doors), min(caps)
@@ -860,7 +869,23 @@ def _two_storeys(
     ground()
     grounded = [replace(pipe, points=list(pipe.points)) for pipe in router.pipes]
 
-    def finish(level: float, lower_vent: float, lower_supply: float) -> list[_Pipe]:
+    def upper_drains(top: XYZ, retry: bool) -> None:
+        """Route the upper drains. With `retry`, a branch that finds no path goes first in a new attempt."""
+        held = router.pipes
+        first: list[str] = []
+        vent_radius = max((router.radius(s) for s in branches("vent", 2)), default=0.0)
+        while True:
+            router.pipes = [replace(pipe, points=list(pipe.points)) for pipe in held]
+            try:
+                _drain_branches(router, main, branches("drain", 2), upper, slabs[2], upper_stack=top,
+                                vent_radius=vent_radius, first=first)
+                return
+            except NoBranch as reason:
+                if not retry or reason.segment_id in first:
+                    raise
+                first.insert(0, reason.segment_id)
+
+    def finish(level: float, lower_vent: float, lower_supply: float, retry: bool = False) -> list[_Pipe]:
         router.pipes = [replace(pipe, points=list(pipe.points)) for pipe in grounded]
         foot = router.pipes[0].points[0]
         top = (*foot[:2], level)
@@ -889,8 +914,7 @@ def _two_storeys(
             router.add(riser, group, axis)
 
         # The three stack positions are fixed. Branches can turn, stacks cannot move aside.
-        _drain_branches(router, main, branches("drain", 2), upper, slabs[2], upper_stack=top,
-                        vent_radius=max((router.radius(s) for s in branches("vent", 2)), default=0.0))
+        upper_drains(top, retry)
 
         # Keep the source penetration chosen for this roof, including the complete outlet offset.
         target = outlet.points[-1]
@@ -934,9 +958,11 @@ def _two_storeys(
             raise NoRoute("A two-storey source route lost its identity")
         return router.pipes
 
-    for levels in concealed():
-        try:
-            return finish(*levels)
-        except NoRoute:
-            continue
+    # Pipes that hang in the rooms are the last choice. Try every hidden level in another order first.
+    for retry in (False, True):
+        for levels in concealed():
+            try:
+                return finish(*levels, retry=retry)
+            except NoRoute:
+                continue
     return finish(*visible())

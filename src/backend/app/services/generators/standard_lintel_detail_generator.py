@@ -130,6 +130,7 @@ class StandardLintelDetailGenerator(BaseGenerator):
             sw,
             section_title="ข้อกำหนดงานก่ออิฐ (NOTES)",
             notes=[
+                *(["ขนาดและเหล็กของแต่ละช่องให้ใช้ตาราง A-24/2 เป็นต้นไป แผ่นนี้แสดงวิธีทำเท่านั้น"] if openings else []),
                 "1. ผนังยาวเกิน 3.0 ม. หรือพื้นที่เกิน 9 ตร.ม. ต้องมีเสาเอ็น–ทับหลัง",
                 "2. ช่องเปิดประตู/หน้าต่าง ต้องมีเสาเอ็นขนาบ และทับหลังบน–ล่าง",
                 "3. เสียบเหล็กหนวดกุ้ง RB6 ลึก 75 มม. เข้าเสา ค.ส.ล. ทุก 40 ซม.",
@@ -142,7 +143,7 @@ class StandardLintelDetailGenerator(BaseGenerator):
 
         lintel_pages = draw_lintel_sheets(
             c, page_size, audit_tag, openings, project_name=input_data.project_name, project_code=input_data.project_code,
-            first_page=2)
+            first_page=2, roof_designed=bool((geometry.get("ancillary_geometry") or {}).get("roof_structure_v2")))
         c.save()
         content = finalize_archival_pdf(buf.getvalue())
         return GeneratorResult(

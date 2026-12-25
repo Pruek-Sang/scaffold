@@ -69,13 +69,13 @@ def _mono(
     return geometry, [{"label": "R1", "members": [rafter]}]
 
 
-TIE = {"code": "RB-01", "start_mm": [0.0, 600.0], "end_mm": [4000.0, 600.0], "top_m": 2.9, "bottom_m": 2.6}
+TIE = {"code": "RB-01", "start_mm": [0.0, 600.0], "end_mm": [4000.0, 600.0], "width_m": 0.15, "top_m": 2.9, "bottom_m": 2.6}
 
 
 def test_eave_cut_measures_the_gutter_against_the_sheet() -> None:
     geometry, supports = _mono()
     before = copy.deepcopy((geometry, supports))
-    cut, = roof_sections(geometry, supports, [TIE], [], 150.0)
+    cut, = roof_sections(geometry, supports, [TIE], [])
     assert (geometry, supports) == before
     assert (cut["kind"], cut["origin_mm"], cut["direction_xy"], cut["level_mm"]) == (
         "eave", [1900.0, 0.0], [0.0, 1.0], 3000.0)
@@ -96,7 +96,7 @@ def test_a_wrong_eave_is_reported_on_the_sheet(change: str) -> None:
     geometry, supports = _mono((level, level), 3.4 if change == "tall_wall" else 2.9)
     if change == "no_gutter":
         geometry["ancillary_geometry"]["roof_planes"][0]["properties"]["drainage_layout"]["gutters"] = []
-    cut, = roof_sections(geometry, supports, [TIE], [], 150.0)
+    cut, = roof_sections(geometry, supports, [TIE], [])
     notes = " ".join(section_notes(cut))
     if change == "high_lip":
         assert cut["gutter"]["lip_below_sheet_mm"] == -60.0 and "น้ำล้นอาจย้อนเข้าใต้หลังคา" in notes

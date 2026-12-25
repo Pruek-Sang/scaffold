@@ -3,7 +3,8 @@
 Every step is statically determinate, so force and moment balance are checked without a frame analysis:
 cover and purlins -> rafters -> perimeter beam on the column line, or the hip, valley and ridge lines ->
 the column under each hip or valley, or a ridge node -> a post on the beams of one column bay -> four columns.
-The node posts, the bay beams and every connection are assumptions for engineer review. They are not sized here.
+A ridge that crosses a beam between two columns also stands on a post there, which shortens its span.
+The posts, their beams and every connection are sized by roof_structure from the same loads, not here.
 """
 
 from __future__ import annotations
@@ -14,6 +15,7 @@ from typing import Any
 
 from shapely.geometry import LineString, Polygon, box
 
+from app.services.calculators.roof_site_wind import RoofWind
 from app.services.calculators.roof_draft_design import (
     ROOF_ACTION_CASES,
     RoofTransferError,
@@ -123,9 +125,17 @@ def _pair(loads: list[tuple[float, Actions]], first: float, second: float) -> tu
 
 def hip_load_transfer(
     solved: dict[str, Any], members: list[dict[str, Any]], columns: list[list[Any]], gravity: dict[str, float],
+    *, ridge_on_beams: bool = False, trace: dict[str, Any] | None = None, wind: RoofWind | None = None,
+    member_wind: bool = False,
 ) -> dict[str, Any]:
-    """Trace the drawn HIP members to the eligible upper columns, given as ID, x and y in mm."""
-    loads = roof_surface_loads(gravity)
+    """Trace the drawn HIP members to the eligible upper columns, given as ID, x and y in mm.
+
+    Runs stored before the ridge stood on the column-line beams replay without ``ridge_on_beams``.
+
+    A given trace receives every point load on the column-line beams and the full loading of each carrier.
+    ``member_wind`` takes the local wind of the rafters in place of the wind of the main members.
+    """
+    loads = roof_surface_loads(gravity, wind)
     position = {str(row[0]): (float(row[1]), float(row[2])) for row in columns}
     reactions = {key: _dead_action(0.0) for key in position}
     carriers: dict[str, set[str]] = {key: set() for key in position}
@@ -191,6 +201,9 @@ def hip_load_transfer(
                     if part.geom_type != "Polygon" or part.is_empty:
                         continue
                     # All faces share one slope, so the stored roof areas divide in plan proportion.
+                    if wind is not None and member_wind:
+                        down, up = wind.at(*face.xy(part.centroid.x, part.centroid.y))
+                        loads = {**loads, "wind_down_kpa": down, "wind_uplift_kpa": up}
                     onto_rafters(face, part.centroid.x, part.centroid.y,
                                  surface_actions(loads, surface_m2 * part.area / cover, plan_m2 * part.area / cover))
         for member, start, stop in purlins:
@@ -222,6 +235,8 @@ def hip_load_transfer(
             if rafter.low <= ON_LINE_MM and rafter.high >= 2 * beam_v:
                 continue
             lower, upper = _pair(rafter.loads, rafter.low, rafter.high)
+            if trace is not None:
+                trace.setdefault("rafters", {})[rafter.id] = _rafter_row(rafter, (rafter.low, rafter.high))
             onto_line(face, rafter.high_point, upper)
             if rafter.low <= ON_LINE_MM:
                 eave.loads.append((eave.locate(rafter.low_point)[0], lower))
@@ -243,14 +258,21 @@ def hip_load_transfer(
             rafter.loads.append((0.0, actions))
         for rafter in bearing:
             lower, upper = _pair(rafter.loads, beam_v, rafter.high)
+            if trace is not None:
+                trace.setdefault("rafters", {})[rafter.id] = _rafter_row(rafter, (beam_v, rafter.high))
             onto_line(face, rafter.high_point, upper)
             shares = _distribute_point_to_stations(rafter.u, [u for u, _ in beam], 1.0)
             for (_, key), share in zip(beam, shares, strict=True):
                 if share:
                     bear(key, f"roof_beam:{face.id}", lower, share)
+            if trace is not None:
+                trace.setdefault("beam_points", []).append(
+                    {"source": rafter.id, "at_mm": face.xy(rafter.u, beam_v), "actions_kn": lower})
 
     tips = {(round(p[0], 3), round(p[1], 3)) for seam in eaves.values() for p in (seam.start, seam.end)}
     nodes: dict[Point2, tuple[Point2, Actions, set[str]]] = {}
+    beam_lines = _beam_lines(position) if ridge_on_beams else []
+    on_beam: dict[Point2, tuple[str, str]] = {}
 
     def onto_node(point: Point2, carrier: str, actions: Actions) -> None:
         key = (round(point[0], 3), round(point[1], 3))
@@ -266,8 +288,27 @@ def hip_load_transfer(
         if all(free):
             raise RoofTransferError(f"{seam.id} has no upper support")
         if not any(free):
-            for point, actions in zip((seam.start, seam.end), _pair(seam.loads, 0.0, seam.length), strict=True):
-                onto_node(point, seam.id, actions)
+            spots: dict[float, Point2] = {0.0: seam.start, seam.length: seam.end}
+            if seam.role == "ridge":
+                for pair in beam_lines:
+                    spot = _crossing(seam, position[pair[0]], position[pair[1]])
+                    if spot is not None:
+                        spots[seam.locate(spot)[0]] = spot
+                        on_beam[round(spot[0], 3), round(spot[1], 3)] = pair
+            stops = sorted(spots)
+            if trace is not None:
+                trace.setdefault("carriers", {})[seam.id] = {
+                    "length_mm": seam.length, "supports_mm": tuple(stops), "loads": list(seam.loads)}
+            if len(stops) == 2:
+                for point, actions in zip((seam.start, seam.end), _pair(seam.loads, 0.0, seam.length), strict=True):
+                    onto_node(point, seam.id, actions)
+                continue
+            held = [_dead_action(0.0) for _ in stops]
+            for along, actions in seam.loads:
+                for total, share in zip(held, _distribute_point_to_stations(along, stops, 1.0), strict=True):
+                    _accumulate(total, actions, share)
+            for along, actions in zip(stops, held, strict=True):
+                onto_node(spots[along], seam.id, actions)
             continue
         tip, upper_at, upper_point = (0.0, seam.length, seam.end) if free[0] else (seam.length, 0.0, seam.start)
         under = sorted((abs(seam.locate(point)[0] - tip), key) for key, point in position.items()
@@ -276,13 +317,17 @@ def hip_load_transfer(
             raise RoofTransferError(f"{seam.id} has no column under its line")
         column = under[0][1]
         lower, upper = _pair(seam.loads, seam.locate(position[column])[0], upper_at)
+        if trace is not None:
+            trace.setdefault("carriers", {})[seam.id] = {
+                "length_mm": seam.length, "supports_mm": (seam.locate(position[column])[0], upper_at),
+                "loads": list(seam.loads), "column_id": column, "column_actions_kn": lower}
         bear(column, seam.id, lower)
         onto_node(upper_point, seam.id, upper)
 
     posts = []
     for number, spot in enumerate(sorted(nodes), 1):
         point, actions, owners = nodes[spot]
-        bay = _bay_shares(point, position)
+        bay = _line_shares(point, position, on_beam[spot]) if spot in on_beam else _bay_shares(point, position)
         posts.append({"id": f"RN-{number:02}", "x_mm": spot[0], "y_mm": spot[1], "source_member_ids": sorted(owners),
                       "column_ids": sorted(bay),
                       "actions_kn": {case: round(actions[case], 9) + 0.0 for case in ROOF_ACTION_CASES}})
@@ -294,6 +339,7 @@ def hip_load_transfer(
     record = transfer_record(
         loads=loads, surface_m2=surface_m2, plan_m2=plan_m2, steel_kn=math.fsum(weight.values()),
         points=points, columns=position, reactions=reactions, carriers=carriers, moment_limit_kn_m=MOMENT_LIMIT_KN_M,
+        member_wind=wind is not None and member_wind,
     )
     return {
         "schema": record.pop("schema"),
@@ -301,9 +347,45 @@ def hip_load_transfer(
         "bearing_upper_column_ids": record.pop("bearing_column_ids"),
         **record,
         "node_posts": posts,
-        "assumption": "Each ridge node stands on a post carried by the beams of one column bay. "
-                      "The posts, bay beams and connections are not sized here.",
+        "assumption": (
+            "Each ridge node stands on a post on a tie beam across one column bay. A ridge over a column-line beam "
+            "has one more post there. roof_structure sizes the posts, beams and connections." if ridge_on_beams else
+            "Each ridge node stands on a post carried by the beams of one column bay. "
+            "The posts, bay beams and connections are not sized here."),
     }
+
+
+def _rafter_row(rafter: _Rafter, supports: tuple[float, float]) -> dict[str, Any]:
+    return {"length_mm": rafter.high - rafter.low, "supports_mm": tuple(v - rafter.low for v in supports),
+            "loads": [(v - rafter.low, actions) for v, actions in rafter.loads]}
+
+
+def _beam_lines(position: dict[str, Point2]) -> list[tuple[str, str]]:
+    """Neighbouring columns on one grid line."""
+    pairs = []
+    for axis in (0, 1):
+        rows: dict[float, list[tuple[float, str]]] = {}
+        for key, point in position.items():
+            rows.setdefault(round(point[1 - axis], 1), []).append((point[axis], key))
+        for row in rows.values():
+            order = [key for _, key in sorted(row)]
+            pairs += list(zip(order, order[1:]))
+    return sorted(pairs)
+
+
+def _crossing(seam: _Seam, first: Point2, second: Point2) -> Point2 | None:
+    """The inner point where a ridge passes over one beam line."""
+    hit = LineString([seam.start, seam.end]).intersection(LineString([first, second]))
+    if hit.geom_type != "Point":
+        return None
+    along = seam.locate((hit.x, hit.y))[0]
+    return (hit.x, hit.y) if 500.0 < along < seam.length - 500.0 else None
+
+
+def _line_shares(point: Point2, position: dict[str, Point2], pair: tuple[str, str]) -> dict[str, float]:
+    first, second = position[pair[0]], position[pair[1]]
+    along = math.dist(first, point) / math.dist(first, second)
+    return {pair[0]: 1.0 - along, pair[1]: along}
 
 
 def _bay_shares(point: Point2, position: dict[str, Point2]) -> dict[str, float]:

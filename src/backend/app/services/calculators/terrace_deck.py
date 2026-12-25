@@ -85,6 +85,7 @@ def terrace_decks(geometry: Row, drained_rooms: frozenset[str] = frozenset()) ->
     rings, ancillary = room_rings(geometry), geometry.get("ancillary_geometry") or {}
     openings = [o for o in geometry.get("openings") or [] if o.get("position_along_wall_m") is not None]
     roof, rain, basis = _roof(geometry)
+    guards = {str(g["source_id"]): g for g in ancillary.get("guards_v2") or []}
     decks = []
     for room in geometry.get("rooms") or []:
         key = str(room["id"])
@@ -112,12 +113,14 @@ def terrace_decks(geometry: Row, drained_rooms: frozenset[str] = frozenset()) ->
             mid = line.interpolate(0.5, normalized=True)
             beam = next((b for b in beams if b["axis"].distance(mid) <= b["width_mm"] / 2 + 1), None)
             curb = 1000 * float(opening.get("sill_height_m") or 0)
-            bays = guard_bays(line.length)
+            guard = guards.get(str(opening["id"]))
+            bays = guard["post"]["bays"] if guard else guard_bays(line.length)
             sides.append({
                 "opening_id": str(opening["id"]), "wall_id": str(wall["id"]), "line_mm": [list(p) for p in line.coords],
                 "wall_mm": 1000 * float(wall.get("thickness_m") or 0), "curb_mm": round(curb, 1),
                 "opening_mm": round(line.length, 1), "bays": bays, "post_spacing_mm": round(line.length / bays, 1),
                 "guard_top_mm": round(curb + GUARD_ABOVE_CURB, 1),
+                **({"guard": guard} if guard else {}),
                 "beam": beam and {k: beam[k] for k in ("code", "width_mm", "depth_mm", "top_mm")}})
         doors = []
         for opening in openings:
@@ -194,7 +197,8 @@ def _open(deck: Row, drained: bool) -> list[Row]:
                          "unit": "mm"})
         if door["sill_mm"] < STEP_AT_DOOR:
             rows.append({"code": "no_step", "id": door["opening_id"], "value": door["sill_mm"], "unit": "mm"})
-    rows.append({"code": "guard_not_designed", "value": deck["guard_m"], "unit": "m"})
+    designed = all("guard" in e for e in deck["edges"])
+    rows.append({"code": "guard_review" if designed else "guard_not_designed", "value": deck["guard_m"], "unit": "m"})
     if deck["draft"]:
         rows.append({"code": "slab_drop", "value": deck["draft"]["slab_drop_mm"], "unit": "mm"})
     rows.append({"code": "not_in_bill", "value": deck["draft"]["waterproof_m2"] if deck["draft"] else deck["clear_m2"],

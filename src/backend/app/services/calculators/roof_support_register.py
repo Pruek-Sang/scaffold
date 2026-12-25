@@ -16,6 +16,7 @@ from shapely.ops import polygonize, unary_union
 
 from app.services.calculators.civil_v2.cz_purlin_dsm import PURLIN_CATALOG
 from app.services.calculators.roof_joint_sections import roof_sections
+from app.services.calculators.roof_structure import KEY as STRUCTURE
 from app.services.opening_register import classify_openings, opening_marks, opening_schedule_type
 
 Row = dict[str, Any]
@@ -26,6 +27,7 @@ TIE_WIDTH_M, TIE_DEPTH_M = 0.15, 0.30
 CONCRETE_KN_M3 = 24.0
 TOUCH_MM = 1.0
 SEAT_MM = 10.0       # A larger gap under a rafter needs a stub or packer.
+PACKED_MM = 30.0     # Plate, levelling nuts and grout of a designed seat fill up to this.
 FRAMED_MM = 30.0     # An end cut beside a 50 mm flange stops this close to the axis of its carrier.
 HINGE_MM = 15.0      # Two rafters that meet at the ridge keep a 10 mm joint.
 BEAR_MM = 300.0      # A beam further below than its own depth is only crossed, not a bearing.
@@ -63,6 +65,8 @@ def top_columns(geometry: Row) -> list[Row]:
 def roof_tie_beams(geometry: Row) -> list[Row]:
     """Repeat the ring-beam rule of the 3D model with its RB codes, and name the column at each end."""
     ancillary = geometry["ancillary_geometry"]
+    if ancillary.get(STRUCTURE):
+        return _designed_ties(ancillary[STRUCTURE], top_columns(geometry))
     planes = ancillary.get("roof_planes") or []
     main = [p for p in planes if str(p.get("plane_label") or "").upper() != "R2-CARPORT"] or planes
     faces = _faces(main)
@@ -79,7 +83,8 @@ def roof_tie_beams(geometry: Row) -> list[Row]:
     for number, beam in enumerate(storey, start=1):
         start, end = ((float(beam[f"{side}_x_m"]), float(beam[f"{side}_y_m"])) for side in ("start", "end"))
         middle = Point((start[0] + end[0]) / 2, (start[1] + end[1]) / 2)
-        if stubs & {str(v) for v in beam.get("storey_column_ids") or []}:
+        # A stair beam rests on other beams, so no column carries a tie above it.
+        if beam.get("role") or stubs & {str(v) for v in beam.get("storey_column_ids") or []}:
             continue
         if not any(shape.buffer(0.06).contains(middle) for shape, _ in faces):
             continue
@@ -94,12 +99,31 @@ def roof_tie_beams(geometry: Row) -> list[Row]:
             "code": f"RB-{number:02d}", "beam_id": str(beam["id"]), "floor_beam": str(beam["beam_code"]),
             "start_mm": (start[0] * 1000, start[1] * 1000), "end_mm": (end[0] * 1000, end[1] * 1000),
             "length_m": round(length, 4), "clear_m": round(clear, 4), "top_m": top_m,
+            "width_m": TIE_WIDTH_M, "depth_m": TIE_DEPTH_M,
             "bottom_m": round(top_m - TIE_DEPTH_M, 4), "columns": [c["code"] if c else None for c in ends],
             # A column that stops under the beam top has to be raised to receive it.
             "column_short_mm": [round(1000 * (top_m - c["top_m"]), 1) if c and c["top_m"] < top_m else 0.0 for c in ends],
             "concrete_m3": round(clear * TIE_WIDTH_M * TIE_DEPTH_M, 4),
         })
     return result
+
+
+def _designed_ties(structure: Row, columns: list[Row]) -> list[Row]:
+    """The same rows from the designed ring beams of a Run that froze its roof structure."""
+    heads = {c["id"]: c["top_m"] for c in columns}
+    rows = []
+    for ring in structure["ring_beams"]:
+        design, top_m = ring["design"], round(ring["top_mm"] / 1000, 4)
+        width, depth, clear = design["width_mm"] / 1000, design["depth_mm"] / 1000, ring["clear_mm"] / 1000
+        rows.append({
+            "code": ring["code"], "beam_id": ring["beam_id"] or ring["code"], "floor_beam": ring["floor_beam"],
+            "start_mm": tuple(ring["start_mm"]), "end_mm": tuple(ring["end_mm"]), "length_m": round(ring["length_mm"] / 1000, 4),
+            "clear_m": round(clear, 4), "top_m": top_m, "width_m": width, "depth_m": depth, "bottom_m": round(top_m - depth, 4),
+            "columns": list(ring["columns"]),
+            "column_short_mm": [round(max(0.0, 1000 * (top_m - heads[key])), 1) for key in ring["column_ids"]],
+            "concrete_m3": round(clear * width * depth, 4), "design": design, "dead_kn": ring["dead_kn"],
+        })
+    return rows
 
 
 class _Bar:
@@ -168,8 +192,10 @@ def _spans(bar: _Bar, rests: list[Row]) -> tuple[list[float], list[float]]:
             [round(max(0.0, stations[0]), 1), round(max(0.0, length - stations[-1]), 1)])
 
 
-def plane_supports(plane: Row, design: Row, ties: list[Row], columns: list[Row]) -> Row:
-    """Bind every end of one roof plane to what it meets."""
+def plane_supports(plane: Row, design: Row, ties: list[Row], columns: list[Row], structure: Row | None = None) -> Row:
+    """Bind every end of one roof plane to what it meets. ``structure`` holds the designed posts of a new Run."""
+    held = {p["code"]: p for p in (structure or {}).get("posts") or [] if p["on"]}
+    on_column = {(key, p["on"]) for p in held.values() if p["kind"] == "column" for key in p["members"]}
     bars = [_Bar(m, float(PURLIN_CATALOG[m["section"]].depth_mm), _group(m)) for m in design["members"]]
     if len({b.id for b in bars}) != len(bars):
         raise ValueError("Roof member numbers repeat")
@@ -181,14 +207,14 @@ def plane_supports(plane: Row, design: Row, ties: list[Row], columns: list[Row])
     nodes = (design.get("load_transfer") or {}).get("node_posts") or []
     steep = float(plane["properties"]["solved_geometry"]["inputs"]["slope_deg"])
     normal = math.cos(math.radians(steep))
-    half_tie = 1000 * TIE_WIDTH_M / 2
+    half_ties = {t["code"]: 500 * t["width_m"] for t in ties}
 
     def on_ties(bar: _Bar) -> list[Row]:
         rows = []
         for tie in ties:
             spot = _cross(bar.line, tie_lines[tie["code"]])
             if spot is not None:
-                under = min(bar.under(p) for p in bar.around(spot, half_tie))
+                under = min(bar.under(p) for p in bar.around(spot, half_ties[tie["code"]]))
                 gap = under - 1000 * tie["top_m"]
                 if gap <= BEAR_MM:
                     rows.append(_rest("tie_beam", tie["code"], spot, gap, under))
@@ -240,7 +266,7 @@ def plane_supports(plane: Row, design: Row, ties: list[Row], columns: list[Row])
         if "ledger" in bar.role:
             for tie in ties:
                 side = tie_lines[tie["code"]]
-                if side.distance(bar.line) <= half_tie + FRAMED_MM and side.length > bar.line.length:
+                if side.distance(bar.line) <= half_ties[tie["code"]] + FRAMED_MM and side.length > bar.line.length:
                     middle = bar.line.interpolate(0.5, normalized=True)
                     spot = (middle.x, middle.y)
                     # Height of the ledger that has no concrete behind it.
@@ -263,6 +289,7 @@ def plane_supports(plane: Row, design: Row, ties: list[Row], columns: list[Row])
                 rows += [_rest("member", carrier.id, p, None) for p in near]
         rests[bar.id] = rows
 
+    seat = PACKED_MM if structure else SEAT_MM
     members, open_items = [], []
     for bar in bars:
         found = rests[bar.id]
@@ -289,15 +316,15 @@ def plane_supports(plane: Row, design: Row, ties: list[Row], columns: list[Row])
         if not member["held"]:
             open_items.append({"code": "no_support", "id": member["id"], "on": "", "value_mm": None, "level_m": None})
         for rest in member["rests"]:
-            if rest["kind"] == "tie_beam" and rest["gap_mm"] > SEAT_MM:
+            if rest["kind"] == "tie_beam" and rest["gap_mm"] > seat:
                 code = "stub_needed"
             elif rest["kind"] == "tie_beam" and rest["gap_mm"] < -TOUCH_MM:
                 code = "beam_in_member"
             elif rest["kind"] == "column_face" and rest["gap_mm"] > 0:
                 code = "above_column"
-            elif rest["kind"] == "beam_face" and rest["gap_mm"] > 0:
+            elif rest["kind"] == "beam_face" and rest["gap_mm"] > TOUCH_MM:
                 code = "ledger_above_beam"
-            elif rest["kind"] == "column" and rest["gap_mm"] > SEAT_MM:
+            elif rest["kind"] == "column" and rest["gap_mm"] > seat and (member["id"], rest["on"]) not in on_column:
                 code = "post_needed"
             else:
                 continue
@@ -309,7 +336,8 @@ def plane_supports(plane: Row, design: Row, ties: list[Row], columns: list[Row])
     posts = []
     for node in nodes:
         spot = Point(node["x_mm"], node["y_mm"])
-        under_beam = [t["code"] for t in ties if tie_lines[t["code"]].distance(spot) <= half_tie]
+        under_beam = [held[node["id"]]["on"]] if node["id"] in held else [
+            t["code"] for t in ties if tie_lines[t["code"]].distance(spot) <= half_ties[t["code"]]]
         meets = [b for b in by_layer["support"] if b.id in node["source_member_ids"]]
         low = min(b.under((spot.x, spot.y)) for b in meets)
         posts.append({"id": node["id"], "x_mm": node["x_mm"], "y_mm": node["y_mm"], "members": node["source_member_ids"],
@@ -353,7 +381,7 @@ def _ring(ties: list[Row], columns: list[Row]) -> Row:
             "free_ends": [t["code"] for t in ties if None in t["columns"]],
             "loose_columns": [code for code, beams in touching.items() if len(beams) < 2],
             "column_weight_kn": weights, "concrete_m3": round(sum(t["concrete_m3"] for t in ties), 4),
-            "formwork_m2": round(sum(t["clear_m"] * (TIE_WIDTH_M + 2 * TIE_DEPTH_M) for t in ties), 3),
+            "formwork_m2": round(sum(t["clear_m"] * (t["width_m"] + 2 * t["depth_m"]) for t in ties), 3),
             "weight_kn": round(sum(t["concrete_m3"] for t in ties) * CONCRETE_KN_M3, 2)}
 
 
@@ -374,8 +402,8 @@ def openings_under_ring(geometry: Row, ties: list[Row]) -> list[Row]:
         first = 1000 * float(opening["position_along_wall_m"])
         gap = LineString([line.interpolate(first), line.interpolate(first + 1000 * float(opening["width_m"]))])
         head = float(top["level_z_m"]) + float(opening.get("sill_height_m") or 0) + float(opening["height_m"])
-        reach = 1000 * (TIE_WIDTH_M + float(wall.get("thickness_m") or 0)) / 2
         for tie in ties:
+            reach = 1000 * (tie["width_m"] + float(wall.get("thickness_m") or 0)) / 2
             over = LineString([tie["start_mm"], tie["end_mm"]]).buffer(reach, cap_style="flat")
             if gap.length and over.intersection(gap).length > gap.length / 2:
                 rows.append({"id": str(opening["id"]), "code": marks[kind] if kind else "ช่องเปิด", "beam": tie["code"],
@@ -431,17 +459,17 @@ def roof_supports(spec: Row) -> Row | None:
     if (spec.get("roof_review_version") != 1 or not ancillary.get("beams_v2") or not columns_v2
             or any("column_label" not in c or "z_bottom_m" not in c for c in columns_v2)):
         return None
-    ties, columns = roof_tie_beams(geometry), top_columns(geometry)
+    ties, columns, structure = roof_tie_beams(geometry), top_columns(geometry), ancillary.get(STRUCTURE)
     planes = []
     for plane in ancillary.get("roof_planes") or []:
         design = (hip_roof_frame.read(spec) if spec.get("hip_roof_framing")
                   else (plane.get("properties") or {}).get("draft_design"))
         if design:
-            planes.append(plane_supports(plane, design, ties, columns))
+            planes.append(plane_supports(plane, design, ties, columns, structure))
     if not planes:
         return None
     joints = roof_joints(ancillary["roof_planes"])
     return {"ties": ties, "columns": columns, "ring": _ring(ties, columns), "planes": planes, "joints": joints,
-            "sections": roof_sections(geometry, planes, ties, joints, 1000 * TIE_WIDTH_M),
-            "openings": openings_under_ring(geometry, ties),
+            "sections": roof_sections(geometry, planes, ties, joints),
+            "openings": openings_under_ring(geometry, ties), "structure": structure,
             "grids": ancillary.get("structural_grids_v2") or []}

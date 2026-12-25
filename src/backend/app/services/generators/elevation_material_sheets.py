@@ -14,6 +14,7 @@ from itertools import pairwise
 from typing import Any
 
 from app.services.calculators.roof_draft_drainage import GUTTER_WIDTH, INVERT_BELOW_LIP
+from app.services.calculators.roof_support_register import roof_tie_beams
 from app.services.generators.architectural_plan_geometry import (
     ElevationFacade,
     ElevationSlabProfile,
@@ -67,7 +68,7 @@ FINISHES: dict[str, Finish] = {
     "roof": Finish("M1", "วัสดุมุงหลังคา", "A7", HexColor("#C9D3DE")),
     "fascia": Finish("M2", "เชิงชาย 200 มม.", "ARCH-FASCIA-8", HexColor("#8C9BAA")),
     "wall": Finish("M3", "ผนังฉาบเรียบ ทาสีภายนอก", "ARCH-PLAST-EXT", HexColor("#F6F1E6")),
-    "gable": Finish("M4", "ผนังปิดหน้าจั่ว", "ไม่มีใน BOQ", HexColor("#EADFC4")),
+    "gable": Finish("M4", "ผนังปิดหน้าจั่ว", "รอยืนยันราคา", HexColor("#EADFC4")),
     "edge": Finish("M5", "ขอบพื้นและคานชั้นล่าง คสล.", "งานโครงสร้าง", HexColor("#C8C8C4")),
     "cladding": Finish("M6", "ไม้ตกแต่งผนัง (จากภาพ 3 มิติ)", "ไม่มีใน BOQ", HexColor("#D9AE7C")),
     "porch": Finish("M7", "ฐานทางเข้าและขั้น (จากภาพ 3 มิติ)", "ไม่มีใน BOQ", HexColor("#B4B4AE")),
@@ -77,6 +78,7 @@ FINISHES: dict[str, Finish] = {
     "recess": Finish("M11", "ผนังด้านในที่จอดรถหรือเฉลียง", "ARCH-PLAST-INT", HexColor("#DDD8CC")),
     "gutter": Finish("M12", "รางน้ำฝน กว้าง 130 มม.", "ยังไม่ตั้งราคา", HexColor("#A9BFC9")),
     "rain_pipe": Finish("M13", "ท่อน้ำฝน พีวีซี", "SAN-PVC-4", HexColor("#7FA0B5")),
+    "roof_tie": Finish("M14", "คานรัดหัวเสา RB (รอวิศวกร)", "A7", HexColor("#AAB6AF")),
 }
 _PORCH_FINISH = {"concrete": "porch", "stair": "porch", "door_leaf": "cladding"}
 _ROOF_MATERIAL = {
@@ -245,6 +247,17 @@ def facade_surfaces(
             faces.append(Surface("edge", box(left, top - 1000 * float(beam["depth_m"]), right, top),
                                  max(toward * point[across] for point in ends) + 500 * float(beam["width_m"]),
                                  str(beam["id"])))
+    # A7 and the 3D model derive a separate ring at the eaves, not at the storey beam elevation.
+    if geometry.get("floors") and geometry.get("ancillary_geometry"):
+        for tie in roof_tie_beams(dict(geometry)):
+            start, end = tie["start_mm"], tie["end_mm"]
+            footprint = LineString([start, end]).buffer(500 * tie["width_m"], cap_style="flat")
+            if footprint.is_empty:
+                continue
+            corners = list(footprint.exterior.coords)
+            stations = [facade.project((x, y)) for x, y in corners]
+            face = box(min(stations), 1000 * tie["bottom_m"], max(stations), 1000 * tie["top_m"])
+            faces.append(Surface("roof_tie", face, max(toward * p[across] for p in corners), tie["code"]))
     for label, depth, coverings, fascia in roofs:
         faces.extend(Surface("roof", Polygon(ring).buffer(0), depth, label) for ring in coverings)
         faces.extend(Surface("fascia", Polygon(ring).buffer(0), depth + 1, label) for ring in fascia)
@@ -707,8 +720,9 @@ def _tables(
     split = x0 + 128
     used = [key for key in FINISHES if areas.get(key)]
     view.text(x0 + 3, top, "วัสดุด้านนี้ (พื้นที่ที่เห็นในรูปด้าน ไม่ใช่ปริมาณสั่งของ)", bold=True, size=3.0, colour=ACCENT_NAVY)
+    material_step = min(step, (height - 8) / (len(used) + 0.15))
     for index, key in enumerate(used):
-        finish, y = FINISHES[key], top - step * (index + 1.15)
+        finish, y = FINISHES[key], top - material_step * (index + 1.15)
         name, code = finish.name, finish.reference
         if key == "roof":
             name = f"หลังคา{' / '.join(roof_names)}" if roof_names else name
@@ -873,6 +887,7 @@ def draw_material_view(
     return {
         "direction": facade.direction, "scale_denominator": scale, "ground_mm": round(ground),
         "visible_area_m2": areas, "finish_tags": tags, "levels": marks, "strings_m": strings,
+        "visible_roof_ties": sorted({face.source for face in shown if face.finish == "roof_tie"}),
         "open_below_mm": round(open_mm), "rain_leaders": leaders, "rain_pipe_clashes": clashes,
         "rain_run_above_ground_mm": round(exposed),
         "grid": [label for label, _at in grids],

@@ -123,22 +123,35 @@ def _check_member(column, axes, storey, product, run_id):
     assert product["dimensions"] == pytest.approx(dimensions, abs=.0001), key
 
 
-def _cuts(stock, dimensions, materials):
-    """Independently replay the two current civil_v2/rebar_takeoff.py estimates, never a splice design."""
+def splice_m(diameter, materials):
+    """Class B tension splice of ACI 318-19 Table 25.4.2.3 and 25.5.2.1, in 10 mm steps, at least 300 mm."""
+    factor = 2.1 if diameter <= 19 else 1.7
+    length = 1.3 * materials["fy_main_mpa"] / (factor * math.sqrt(materials["fc_mpa"])) * diameter
+    return max(300, 10 * math.ceil(length / 10 - 1e-9)) / 1000
+
+
+def _cuts(stock, dimensions, materials, design, place):
+    """Replay the scheduled column lengths. `place` is "through", "top", "below_stub" or "stub"."""
     width, depth, height = dimensions
     by_role = _unique(stock, "role")
     assert by_role.keys() == {"Main", "Tie"}
     main, tie = by_role["Main"], by_role["Tie"]
-    assert (main["qty"], main["diameter_mm"], main["grade"]) == (4, 12, materials["main_rebar_grade"])
+    assert (main["qty"], main["diameter_mm"], main["grade"]) == (
+        design["bar_count"], design["bar_diameter_mm"], materials["main_rebar_grade"])
+    assert design["passed"] and (design["width_mm"] / 1000, design["depth_mm"] / 1000) == pytest.approx((width, depth))
+    ratio = design["bar_count"] * math.pi * design["bar_diameter_mm"] ** 2 / 4 / (design["width_mm"] * design["depth_mm"])
+    assert .01 <= ratio <= .04
     assert (tie["qty"], tie["diameter_mm"], tie["grade"]) == (
         max(6, math.ceil(height / .15) + 1), 9, materials["tie_rebar_grade"])
     perimeter = 2 * ((width - .08) + (depth - .08))
-    assert main["length_m"] == round(height + .60, 3), main["mark"]
+    lap = splice_m(main["diameter_mm"], materials) if place in ("through", "stub") else 0
+    cover = .04 if place != "through" else 0  # A bar without a column above stops one cover below the head.
+    assert main["length_m"] == pytest.approx(height + lap - cover, abs=.0006), main["mark"]
     assert tie["length_m"] == round(perimeter + .15, 3), tie["mark"]
     return dict(main_mark=main["mark"], height_m=height, main_cut_m=main["length_m"],
-                lap_allowance_m=.60, tie_mark=tie["mark"], tie_perimeter_m=round(perimeter, 4),
+                lap_m=lap, tie_mark=tie["mark"], tie_perimeter_m=round(perimeter, 4),
                 tie_allowance_m=.15, tie_cut_m=tie["length_m"], embedment_m=None,
-                status="HOLD", basis="Civil V2 takeoff only. Lap, hook, dowel and embedment await design.")
+                status="PRELIMINARY", basis="ACI 318-19 class B splice. The engineer confirms the splice position.")
 
 
 def _stack_receipts(links, reactions, foundations, pads, pedestals, ground, run_id):
@@ -171,8 +184,8 @@ def _stack_receipts(links, reactions, foundations, pads, pedestals, ground, run_
         assert len(owners) == len(coords) and owners.count(label) == 1, (code, label)
         assert coords[owners.index(label)] == pytest.approx(xy, abs=.0001), (code, label)
         assert product["identity"] == uuid.uuid5(namespace, f"fnd:{code}").int, code
-        assumed = pad.get("top_z_m") is None
-        top = underside - FOOTING_TOP_BELOW_SLAB_M if assumed else pad["top_z_m"]
+        assumed = pad.get("top_z_m") is None or pad.get("top_level_status") == "ASSUMED"
+        top = underside - FOOTING_TOP_BELOW_SLAB_M if pad.get("top_z_m") is None else pad["top_z_m"]
         assert product["xyz"] == pytest.approx([*center, top - pad["depth_m"]], abs=.0001), code
         assert product["dimensions"] == pytest.approx(
             [pad["width_m"], pad["length_m"], pad["depth_m"]], abs=.0001), code
@@ -199,7 +212,7 @@ def _stack_receipts(links, reactions, foundations, pads, pedestals, ground, run_
                              slab_underside_m=round(underside, 4), gap_below_slab_m=round(underside - top, 4),
                              pedestal_ifc_height_m=post["dimensions"][2] if post else None,
                              pedestal_ifc_guid=post["guid"] if post else None,
-                             pedestal_detail="HOLD", members=[r["member_id"] for r in rows],
+                             pedestal_detail="PRELIMINARY" if pad.get("pedestals") else "HOLD", members=[r["member_id"] for r in rows],
                              top_m=round(previous, 4)))
     assert matched_posts == pedestals.keys()
     return receipts
@@ -230,7 +243,16 @@ def check_column_chain(files, viewer, geometry, civil, run_id, case, directory):
     marks, groups = _stock(books["REBAR-SCHEDULE"], books["BOQ-CONC"], civil["rebar_takeoff"])
     assert marks.keys() == by_label.keys() == products.keys() and marks
     links = []
+    designs = _unique(civil["column_designs"], "column_label")
+    assert designs.keys() == by_label.keys()
+    upper = {(c["stack_id"], c["floor_number"]): c for c in columns.values()}
+
+    def stub(row):
+        return bool(row and row["properties"].get("terrace_curb_stub"))
+
     for label, column in by_label.items():
+        above = upper.get((column["stack_id"], column["floor_number"] + 1))
+        place = "stub" if stub(column) else "below_stub" if stub(above) else "through" if above else "top"
         key, floor = column["id"], column["floor_number"]
         product = products[label]
         _check_member(column, axes, storeys[column["floor_id"]], product, run_id)
@@ -244,7 +266,7 @@ def check_column_chain(files, viewer, geometry, civil, run_id, case, directory):
         links.append(dict(member_id=label, column_id=key, stack_id=column["stack_id"], floor=floor, grid=product["grid"],
                           footing=supports[0], xyz_m=product["xyz"], dimensions_m=product["dimensions"],
                           ifc_guid=product["guid"], bars=stock,
-                          cuts=_cuts(stock, product["dimensions"], civil["profile"]["materials"])))
+                          cuts=_cuts(stock, product["dimensions"], civil["profile"]["materials"], designs[label], place)))
     foundations = _unique(input_model["foundations_v2"], "footing_code")
     assert foundations == _unique(civil["foundations"], "footing_code")
     ground, = [s for s in storeys.values() if s["floor_number"] == 1]

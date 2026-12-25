@@ -13,7 +13,8 @@ from app.services.calculators.section_station import CrossWall, OpenArea, clear_
 from app.services.generators.base import DXFFloorInput, DXFSectionLineInput
 from app.services.generators.cad_truth_gate import _verify_section_dimensions
 from app.services.generators.drawing_conventions import APPID_SCAFFOLD
-from app.services.generators.dxf_section_elevation_views import draw_section_views
+from app.services.generators.dxf_generator import DXFGenerator, _plan_grid_axes
+from app.services.generators.dxf_section_elevation_views import draw_section_views, section_framing_sources
 from app.services.generators.section_dimensions import (
     grid_dimensions,
     grid_stations,
@@ -188,6 +189,44 @@ def test_section_shows_each_bay_the_total_and_every_level_step(name: str, sectio
     labels = {entity.dxf.text for marker in ("SECTION_WALL_HEAD_LEVEL", "SECTION_GROUND_LEVEL")
               for entity in marked(document, marker, owned)}
     assert labels == HOUSES[name]["labels"]
+    _check_view_layers(document, owned)
+
+
+def _check_view_layers(document: Any, owned: str) -> None:
+    from io import BytesIO
+
+    import pymupdf
+    from pypdf import PdfReader
+    from reportlab.pdfgen.canvas import Canvas
+
+    from app.services.generators.pdf_archival import finalize_archival_pdf
+    from app.services.generators.section_pdf_projection import _VIEW_LAYERS, _draw
+
+    rows = [row for row in marked(document, owned)
+            if set(tags(row)) & {"SECTION_GRID", "SECTION_LEVEL", "SECTION_DIMENSION", "SECTION_DIMENSION_LABEL"}]
+    labels = [_label(row, 100) for row in rows if row.dxftype() == "TEXT"]
+    buffer = BytesIO()
+    canvas = Canvas(buffer)
+    for _ in range(2):
+        _draw(canvas, rows, labels, 100, (0, 0))
+        canvas.drawString(30, 30, "PRELIMINARY")
+        canvas.showPage()
+    canvas.save()
+    data = finalize_archival_pdf(buffer.getvalue(), layers=_VIEW_LAYERS)
+    with pymupdf.open(stream=data, filetype="pdf") as pdf:
+        groups = pdf.get_ocgs().values()
+        assert {group["name"] for group in groups} == {"แนวกริด", "เส้นมิติ", "ระดับพื้น"}
+        assert all(group["on"] for group in groups)
+    reader = PdfReader(BytesIO(data), strict=True)
+    assert len(reader.pages) == 2
+    for page in reader.pages:
+        properties = page["/Resources"]["/Properties"]
+        stream = page.get_contents().get_data()
+        for key, name in _VIEW_LAYERS.items():
+            assert properties["/" + key]["/Name"] == name
+            assert f"/OC /{key} BDC".encode() in stream
+        assert stream.count(b" BDC") == stream.count(b"EMC")
+
 
 
 def test_dimension_check_rejects_wrong_missing_moved_hidden_and_duplicated_values() -> None:
@@ -260,6 +299,21 @@ def test_parking_cut_states_the_free_height_under_the_member_that_limits_it() ->
     for message, change in changes.items():
         change()
         assert any(message in error for error in verify(document, floors, grids, lines, beams)[1]), message
+    # The designed ring beams of a Run are cut over their walls and leave the vehicle height alone.
+    ring = {"code": "RB-03", "start_mm": [2075.0, 8875.0], "end_mm": [7875.0, 8875.0], "top_mm": 5983.0,
+            "design": {"width_mm": 150, "depth_mm": 400}}
+    spec: dict[str, Any] = {"architecture_geometry": {"ancillary_geometry": {"beams_v2": beams}}}
+    assert section_framing_sources(spec) == beams
+    spec["architecture_geometry"]["ancillary_geometry"]["roof_structure_v2"] = {"ring_beams": [ring]}
+    framed = drawing(floors, grids, lines, section_framing_sources(spec))
+    assert verify(framed, floors, grids, lines, beams)[1] == []
+    (cut,) = marked(framed, "SECTION_BEAM", "beam_code=RB-03")
+    xs, ys = zip(*cut.get_points("xy"), strict=True)
+    # The cut starts at y 2.075 m, so the 150 mm beam on y 8.875 m lies at 6.725 to 6.875 m along it.
+    assert (min(xs) - 2000, max(xs) - 2000) == pytest.approx((6725.0, 6875.0))
+    assert max(ys) - min(ys) == pytest.approx(400.0)
+    order = [tags(entity)[0] for entity in framed.modelspace() if tags(entity)]
+    assert order.index("SECTION_WALL") < max(i for i, name in enumerate(order) if name == "SECTION_BEAM")
     lower = [{**beams[0], "depth_m": .75}, beams[1]]
     stale = drawing(floors, grids, lines, beams)
     assert any("vehicle_clear" in error for error in verify(stale, floors, grids, lines, lower)[1])
@@ -305,3 +359,28 @@ def test_section_texts_stay_apart_at_the_printed_size(name: str, scale: int) -> 
             for second in rows[index + 1:]:
                 a, b = first.bounds, second.bounds
                 assert a[2] <= b[0] or b[2] <= a[0] or a[3] <= b[1] or b[3] <= a[1], (first.text, second.text)
+
+
+@pytest.mark.parametrize("offset", [(2075.0, 3075.0), (20000.0, 0.0)])
+def test_plan_axes_carry_the_names_and_positions_of_the_column_lines(offset: tuple[float, float]) -> None:
+    """MUJI has four lines across. Three even axes would put the name B on another line."""
+    bounds = (2075.0, 3075.0, 12425.0, 13425.0)
+    across = {"A": 2.075, "B": 5.375, "C": 9.125, "D": 12.425}
+    along = {"1": 3.075, "2": 8.875, "3": 13.425}
+    rows = [{"axis_direction": direction, "axis_label": label, "position_m": position}
+            for direction, lines in (("Y", along), ("X", across)) for label, position in lines.items()]
+    rows.append({"axis_direction": "X", "axis_label": "E", "position_m": 15.0})
+
+    axes = _plan_grid_axes(rows, bounds)
+    assert axes[0] == tuple((label, 1000 * value) for label, value in across.items())
+    assert axes[1] == tuple((label, 1000 * value) for label, value in along.items())
+    assert [x for _name, x in _plan_grid_axes([], bounds)[0]] == [2075.0, 7250.0, 12425.0]
+
+    space = ezdxf.new("R2010", setup=True)
+    space.appids.add(APPID_SCAFFOLD)
+    model = space.modelspace()
+    DXFGenerator()._draw_grid(model, axes, 10350.0, 10350.0, *offset, "audit", source_origin=bounds[:2])
+    names = {round(text.dxf.align_point.x - offset[0] + bounds[0]): text.dxf.text
+             for text in model.query("TEXT") if text.dxf.text.isalpha()}
+    assert names == {round(1000 * value): label for label, value in across.items()}
+    assert len(model.query("LINE")) == len(model.query("CIRCLE")) == 7
