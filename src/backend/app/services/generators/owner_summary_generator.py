@@ -548,7 +548,7 @@ class OwnerSummaryGenerator(BaseGenerator):
         if soil.get("source_status") == "profile_assumed":
             story.append(Paragraph(
                 f"กำลังรับน้ำหนักดินสมมติ {soil['allowable_bearing_kpa']:g} kPa "
-                f"({soil['basis']} · ยังไม่มีผลเจาะสำรวจ) ใช้ประมาณฐานรากเบื้องต้น "
+                f"({soil['basis']} · {soil['source_status']} ยังไม่มีผลเจาะสำรวจ) ใช้ประมาณฐานรากเบื้องต้น "
                 "ต้องตรวจดินจริงก่อนนำไปก่อสร้าง", styles["muted"],
             ))
 
