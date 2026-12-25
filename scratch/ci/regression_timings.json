@@ -722,6 +722,7 @@
         "tests/unit/test_roof_support_register.py::test_sheets_print_every_number_or_name_the_missing_one[size0-hip]",
         "tests/unit/test_roof_support_register.py::test_sheets_print_every_number_or_name_the_missing_one[size1-gable]",
         "tests/unit/test_roof_support_register.py::test_sheets_print_every_number_or_name_the_missing_one[size1-hip]",
+        "tests/unit/test_roof_support_register.py::test_the_ring_beam_note_names_every_column_head_at_another_level",
         "tests/unit/test_roof_support_register.py::test_views_show_every_part_once_from_opposite_sides",
         "tests/unit/test_roof_support_register.py::test_workbook_sheet_lists_quantities_apart_from_prices",
         "tests/unit/test_sanitary_site_works.py::test_buried_water_keeps_its_height_over_every_drain[drawn]",

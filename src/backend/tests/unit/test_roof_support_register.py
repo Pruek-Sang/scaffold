@@ -19,6 +19,7 @@ from app.services.calculators.roof_support_register import (
     openings_under_ring, plane_supports, roof_joints, roof_supports, roof_tie_beams, top_columns,
 )
 from app.services.generators.roof_frame_views import AZIMUTHS, frame_sets, project
+from app.services.generators.roof_structure_tables import other_column_heads, structure_notes
 from app.services.generators.roof_support_sheets import (
     DESIGN_SHEET, OPEN_TEXT, ROLES, SHEET_NAME, draw_roof_support_sheets, id_ranges, member_rows, open_rows, roof_support_book_sheet,
 )
@@ -247,6 +248,28 @@ def test_opening_heads_are_measured_against_the_ring_beam_above(height: float, c
         (("w1", "f2"), ("w2", "f2"), ("w1", "f1"))]
     row, = openings_under_ring(geometry, roof_tie_beams(geometry))
     assert (row["id"], row["code"], row["beam"], row["clear_mm"]) == ("o-w1-f2", "W01", "RB-02", clear)
+
+
+def test_the_ring_beam_note_names_every_column_head_at_another_level(houses: dict[str, dict[str, Any]]) -> None:
+    for name, spec in houses.items():
+        roof = roof_supports(spec)
+        structure = roof["structure"]
+        codes = {c["id"]: c["code"] for c in roof["columns"]}
+        rings = structure["ring_beams"]
+        note = next(n for n in structure_notes(roof) if "หัวเสาคอนกรีตหยุด" in n)
+        listed = note.partition("ยกเว้น")[2]
+        for key, top in structure["column_tops_m"].items():
+            at_ring = any(key in r["column_ids"] and abs(r["top_mm"] / 1000 - top) <= 0.001 for r in rings)
+            assert (codes[key] in listed.split()) == (not at_ring), (name, codes[key], note)
+            assert at_ring or f"{top:+.3f}" in listed
+        # One head above its ring beam is named even where the design has none.
+        raised = copy.deepcopy(roof)
+        key = rings[0]["column_ids"][0]
+        raised["structure"]["column_tops_m"][key] = 9.876
+        assert f"{codes[key]} +9.876 ม." in other_column_heads(raised)
+        # A run issued before the column heads were stored keeps its note.
+        del raised["structure"]["column_tops_m"]
+        assert other_column_heads(raised) == "" and "ยกเว้น" not in " ".join(structure_notes(raised))
 
 
 def test_views_show_every_part_once_from_opposite_sides(houses: dict[str, dict[str, Any]]) -> None:

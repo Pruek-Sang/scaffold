@@ -105,15 +105,29 @@ def structure_tables(structure: Row) -> Iterator[tuple[tuple[str, str], Cells, t
             yield titles, headers, ratios, rows
 
 
+def other_column_heads(roof: Row) -> str:
+    """Concrete column heads that do not stop at the top of a ring beam they carry."""
+    structure = roof["structure"]
+    codes = {c["id"]: c["code"] for c in roof["columns"]}
+    levels: dict[float, list[str]] = {}
+    for key, top in structure.get("column_tops_m", {}).items():
+        rings = [r["top_mm"] / 1000 for r in structure["ring_beams"] if key in r["column_ids"]]
+        if key in codes and not any(abs(top - level) <= 0.001 for level in rings):
+            levels.setdefault(round(top, 3), []).append(codes[key])
+    return ", ".join(f"{' '.join(sorted(names))} {top:+.3f} ม." for top, names in sorted(levels.items(), reverse=True))
+
+
 def structure_notes(roof: Row) -> list[str]:
     """What was designed and what an engineer still has to confirm."""
     ring, structure = roof["ring"], roof["structure"]
     worst = max(structure["ring_beams"], key=lambda r: r["design"]["ratio"])
     tops = sorted({r["top_mm"] / 1000 for r in structure["ring_beams"]})
+    heads = other_column_heads(roof)
     notes = [
         "คาน RB คำนวณเบื้องต้นจากแรงจันทันชุดเดียวกับแรงลงฐานราก รวมแรงยกของลม "
         + ("ต่อเนื่องครบวง" if ring["closed"] else "ยังไม่ครบวง ต้องแก้ก่อนใช้"),
-        f"ระดับหลังคาน {' และ '.join(f'{t:+.3f}' for t in tops)} ม. หัวเสาคอนกรีตหยุดที่ระดับหลังคาน",
+        f"ระดับหลังคาน {' และ '.join(f'{t:+.3f}' for t in tops)} ม. หัวเสาคอนกรีตหยุดที่ระดับหลังคาน"
+        + (f" ยกเว้น {heads}" if heads else ""),
         f"คอนกรีต {ring['concrete_m3']:.3f} ลบ.ม. แบบหล่อ {ring['formwork_m2']:.2f} ตร.ม. เหล็กรับหลังคาเพิ่ม "
         f"{structure['steel_kg']:.2f} กก. แยกจากคานพื้น และยังไม่อยู่ในราคา",
         f"น้ำหนักคาน RB {ring['weight_kn']:.2f} kN รวมในแรงลงฐานรากแล้ว",
