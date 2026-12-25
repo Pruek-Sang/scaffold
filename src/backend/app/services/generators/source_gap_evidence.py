@@ -420,7 +420,7 @@ def roof_rain(data: Any, composition: Mapping[str, Any]) -> tuple[Mapping[str, A
         report = validate_roof_drainage_hydraulics(source, validate_roof_drainage_layout(source))
         check = rain_check(report, region) if report is not None else None
         if check is not None:
-            found.append(check)
+            found.append({**check, "roof": str(plane.get("label") or "")})
     return tuple(found)
 
 

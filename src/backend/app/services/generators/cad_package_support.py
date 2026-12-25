@@ -428,8 +428,8 @@ def build_assumptions_and_gaps_pdf(
         y -= 5
         draw_line(f"ตรวจรางและท่อน้ำฝนกับฝน{rain[0]['place']} เป็นพื้นที่อ้างอิง ยังไม่ใช่ที่ดินที่สำรวจ", bold=True, size=11)
         for number, row in enumerate(rain, 1):
-            draw_line(f"หลังคา {number} · แบบร่างใช้ {row['design_mm_h']:g} มม./ชม. · จุดที่รับน้อยที่สุด {row['weakest']} "
-                      f"รับได้ถึง {row['limit_mm_h']:.0f} มม./ชม.", bold=True)
+            draw_line(f"หลังคา {row.get('roof') or number} · แบบร่างใช้ {row['design_mm_h']:g} มม./ชม. · "
+                      f"จุดที่รับน้อยที่สุด {row['weakest']} รับได้ถึง {row['limit_mm_h']:.0f} มม./ชม.", bold=True)
             for storm in row["storms"]:
                 draw_line(f"ฝน {row['minutes']:g} นาที คาบ {storm['years']} ปี {storm['mm_h']:.0f} มม./ชม. · "
                           + ("รับได้" if storm["passes"] else "ไม่พอ"))

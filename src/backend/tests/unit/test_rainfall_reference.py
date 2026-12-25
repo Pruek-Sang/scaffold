@@ -52,7 +52,7 @@ def test_only_a_region_with_a_published_formula_is_checked(monkeypatch):
     monkeypatch.setattr(model, "validate_roof_drainage_layout", lambda plane: None)
     monkeypatch.setattr(model, "validate_roof_drainage_hydraulics", lambda plane, layout: report())
     monkeypatch.setattr("app.services.calculators.roof_draft_design.read_draft_design", lambda plane: None)
-    composition = {"roof": {"planes": [{"id": "roof-1", "properties": {"drainage_hydraulics": {}}},
+    composition = {"roof": {"planes": [{"id": "roof-1", "label": "R1", "properties": {"drainage_hydraulics": {}}},
                                        {"id": "roof-2", "properties": {}}]}}
 
     def data(code):
@@ -64,7 +64,8 @@ def test_only_a_region_with_a_published_formula_is_checked(monkeypatch):
     assert evidence.roof_rain(SimpleNamespace(spec_json={}), composition) == ()
     review = evidence.review_source_gaps(data("central_bkk"), {
         "lineage": {"design_run_id": RUN}, "validation": {"errors": []}, "composition": composition})
-    assert review.to_payload()["rain"][0]["weakest"] == "G-1"
+    row = review.to_payload()["rain"][0]
+    assert (row["roof"], row["weakest"]) == ("R1", "G-1")
     assert "ROOF_DRAINAGE_NEEDS_ENGINEER_INPUT" not in review.codes
 
 
