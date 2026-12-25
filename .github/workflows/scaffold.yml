@@ -401,6 +401,45 @@ jobs:
           if-no-files-found: error
           retention-days: 5
 
+  web-limits:
+    name: web-limits (${{ matrix.house }})
+    needs: verify-source
+    runs-on: ubuntu-24.04
+    # One house calculates three versions and issues every document of each.
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        house: [hip right, muji right]
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_DB: scaffold_ci
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d scaffold_ci"
+          --health-interval 5s --health-timeout 5s --health-retries 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Install test dependencies
+        run: python -m pip install -q -r src/backend/requirements.txt -r scratch/ci/requirements.txt py-spy==0.4.1
+      - run: bash scratch/ci/github/web_limits.sh ${{ matrix.house }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: web-limits-${{ github.run_attempt }}-${{ strategy.job-index }}
+          path: _cb_live_report
+          if-no-files-found: error
+          retention-days: 5
+
   viewer-evidence:
     needs: fast-regression
     runs-on: ubuntu-24.04
