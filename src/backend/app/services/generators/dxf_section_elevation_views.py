@@ -745,7 +745,9 @@ def _draw_section_foundations(
             "source_table=civil_v2.foundations", "source_status=derived_preliminary",
         )
         label = msp.add_text(row.code, dxfattribs={"layer": "A-ANNO", "height": 150.0})
-        label.set_placement(Vec2(x + row.label_station(), y + bottom + min(140.0, row.depth_mm * 0.33)),
+        station = row.label_station(
+            108.0 * len(row.code), tuple(other.bounds for other in rows if other is not row))
+        label.set_placement(Vec2(x + station, y + bottom + min(140.0, row.depth_mm * 0.33)),
                             align=TextEntityAlignment.CENTER)
         label.set_xdata(APPID_SCAFFOLD, xdata_strings(
             "SECTION_FOOTING_LABEL", identity, layout, owner, audit_tag))

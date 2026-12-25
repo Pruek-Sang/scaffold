@@ -317,6 +317,26 @@ def test_combined_footing_is_one_pad_with_two_columns() -> None:
     assert combined.supports[0].bounds[2] < combined.label_station() < combined.supports[1].bounds[0]
 
 
+def test_code_of_a_narrow_cap_stands_beside_it() -> None:
+    """A two-pile cap 0.70 m wide is too narrow for its code. The text must not cross the outline."""
+    floors, source, lines = house("HIP")
+    pad = next(row for row in source["foundations"] if row["footing_code"] == "F5")
+    pad.update(footing_code="PC5", width_m=.70, x_m=pad["center_x_m"] - .35)
+    cap = next(row for row in section_foundations(source, floors, *HOUSES["HIP"]["A-A"]) if row.code == "PC5")
+    left, low, right, top = cap.bounds
+    text = 108.0 * len(cap.code)
+    assert cap.label_station(text) - text / 2 > right
+    # A foundation close to the right side moves the code to the left side, and the other way round.
+    assert cap.label_station(text, ((right + 100, low, right + 900, top),)) + text / 2 < left
+    assert cap.label_station(text, ((left - 900, low, left - 100, top),)) - text / 2 > right
+    document = drawing(floors, source, lines)
+    label, = marked(document, "SECTION_FOOTING_LABEL", "footing_id=PC5", "section_id=A-A")
+    outline, = marked(document, "SECTION_FOOTING", "footing_id=PC5", "section_id=A-A")
+    xs = [point[0] for point in outline.get_points("xy")]
+    middle = label.dxf.align_point.x
+    assert middle - text / 2 > max(xs) or middle + text / 2 < min(xs)
+
+
 @pytest.mark.parametrize("change", ["duplicate", "missing_code", "nan_width", "zero_depth"])
 def test_invalid_foundation_source_stops_the_section(change: str) -> None:
     floors, source, _ = house("MUJI")

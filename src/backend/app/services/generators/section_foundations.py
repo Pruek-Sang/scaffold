@@ -29,6 +29,9 @@ _LOOKING: dict[str, Point] = {
 }
 
 
+LABEL_GAP_MM = 20.0  # Free space on each side of a foundation code.
+
+
 @dataclass(frozen=True)
 class SectionSupport:
     """A pedestal or pile in section coordinates (station, level) in mm."""
@@ -56,8 +59,11 @@ class SectionFoundation:
     def lowest_mm(self) -> float:
         return min(self.bounds[1], *(item.bounds[1] for item in self.supports))
 
-    def label_station(self) -> float:
-        """Middle of the widest part of the pad that no pedestal or grid axis crosses."""
+    def label_station(self, text_mm: float = 0.0, others: tuple[Bounds, ...] = ()) -> float:
+        """Middle of the widest part of the pad that no pedestal or grid axis crosses.
+
+        A code wider than that part stands beside the pad, on the side away from the other foundations.
+        """
         left, _, right, _ = self.bounds
         axes = sorted((item.bounds[0] + item.bounds[2]) / 2 for item in self.supports
                       if item.kind == "pedestal")
@@ -65,7 +71,15 @@ class SectionFoundation:
         if len(stops) == 2:
             stops.insert(1, (left + right) / 2)
         start, end = max(zip(stops, stops[1:]), key=lambda pair: pair[1] - pair[0])
-        return (start + end) / 2
+        if end - start >= text_mm + 2 * LABEL_GAP_MM or not text_mm:
+            return (start + end) / 2
+        away = text_mm / 2 + 3 * LABEL_GAP_MM
+
+        def room(station: float) -> float:
+            return min((max(low - station, station - high) for low, _, high, _ in others), default=math.inf)
+
+        # The right side comes first when both sides are free.
+        return max((right + away, left - away), key=lambda station: min(room(station), away))
 
 
 def section_foundation_sources(spec: dict[str, Any]) -> dict[str, list[dict[str, Any]]] | None:
