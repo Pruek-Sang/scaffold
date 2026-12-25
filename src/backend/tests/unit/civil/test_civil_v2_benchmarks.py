@@ -432,6 +432,33 @@ def test_isolated_combined_and_pile_cap_benchmarks() -> None:
     assert pc["pile_uplift_detected"] is False
 
 
+@pytest.mark.parametrize("piles", (1, 2, 3, 4))
+def test_pile_cap_bars_fit_the_side_they_run_along(piles: int) -> None:
+    from app.services.calculators.civil_v2.rebar_takeoff import bar_kg_per_m
+
+    cap = design_pile_cap_aci318(
+        cap_code="PC1", column_label="C-B2", grid_ref="B-2", x_m=5.0, y_m=8.0, col_c1_m=0.20, col_c2_m=0.20,
+        service_p_kn=90.0 * piles, service_mx_knm=0.0, service_my_knm=0.0,
+        factored_pu_kn=135.0 * piles, factored_mux_knm=0.0, factored_muy_knm=0.0,
+        profile=resolve_civil_v2_profile({"soil_bearing_kpa": 35.0, "pile_capacity_kn": 200.0}),
+        forced_pile_count=piles,
+    )
+    sides = {"X": (cap["width_m"], cap["length_m"]), "Y": (cap["length_m"], cap["width_m"])}
+    assert [row["direction"] for row in cap["rebar"]["bar_sets"]] == ["X", "Y"]
+    for row in cap["rebar"]["bar_sets"]:
+        along, across = sides[row["direction"]]
+        hooks = row["cut_length_m"] - (along - 2 * 0.075)
+        assert hooks == pytest.approx(0.30, abs=0.001), row
+        area = row["qty"] * math.pi * row["diameter_mm"] ** 2 / 4
+        assert area >= 0.0018 * across * cap["depth_m"] * 1e6, row
+    weight = sum(row["qty"] * row["cut_length_m"] * bar_kg_per_m(16) for row in cap["rebar"]["bar_sets"])
+    assert cap["rebar"]["weight_kg"] == pytest.approx(weight, abs=0.05)
+    if piles == 2:
+        assert cap["width_m"] > cap["length_m"]
+        assert cap["rebar"]["bar_sets"][0]["cut_length_m"] > cap["rebar"]["bar_sets"][1]["cut_length_m"]
+        assert "B.W." not in cap["rebar"]["callout"]
+
+
 def test_cz_purlin_dsm_and_ec3_checks() -> None:
     res = check_cz_purlin_dsm_and_ec3(
         section_name="Z200x75x20x2.3",
@@ -1181,8 +1208,11 @@ def test_roof_member_load_path_separates_actual_bearings_lever_arms_and_equipmen
     assert hip_cv["load_path_scope"]["roof_member_reactions"] == "VERIFIED_PRELIMINARY"
     assert hip_applied["dead_roof_equip_kn"] == pytest.approx(hip_expected_dead + hip_ring_kn, rel=0, abs=0.01)
     assert hip_applied["roof_live_kn"] == pytest.approx(1.00 * float(hip_solved["plan_area_m2"]), rel=0, abs=1e-6)
-    assert hip_applied["wind_down_kn"] == pytest.approx(0.30 * float(hip_solved["plan_area_m2"]), rel=0, abs=1e-6)
-    assert hip_applied["wind_uplift_kn"] == pytest.approx(0.90 * float(hip_solved["plan_area_m2"]), rel=0, abs=1e-6)
+    # The main members take the site wind and never less than the earlier house policy.
+    for case, floor in (("wind_down", 0.30), ("wind_uplift", 0.90)):
+        pressure = hip_frame["basis"][f"{case}_kpa"]
+        assert floor <= pressure < 1.1 * floor + 0.01
+        assert hip_applied[f"{case}_kn"] == pytest.approx(pressure * float(hip_solved["plan_area_m2"]), rel=0, abs=1e-6)
 
 
 def test_roof_load_path_and_pre_rounding_bearing_reject_tamper() -> None:

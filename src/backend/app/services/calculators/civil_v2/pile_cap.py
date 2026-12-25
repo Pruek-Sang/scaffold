@@ -30,6 +30,24 @@ def _bar_weight_kg_m(dia_mm: int) -> float:
     return (dia_mm ** 2) / 162.0
 
 
+def _flexure(mu_knm: float, width_m: float, depth_m: float, d_mm: float, dia: int,
+             fc_mpa: float, fy_mpa: float) -> dict[str, Any]:
+    """Bars of one direction, over the cap width they are spread across. Minimum steel 0.0018bh."""
+    b_mm = width_m * 1000.0
+    rn = (mu_knm * 1e6) / (PHI_FLEXURE * b_mm * (d_mm ** 2)) if mu_knm > 0 else 0.0
+    disc = max(0.0, 1.0 - (2.0 * rn) / (0.85 * fc_mpa))
+    rho_req = (0.85 * fc_mpa / fy_mpa) * (1.0 - math.sqrt(disc))
+    as_req = max(rho_req * b_mm * d_mm, 0.0018 * b_mm * depth_m * 1000.0)
+    bars = max(4, math.ceil(as_req / _bar_area_mm2(dia)))
+    as_prov = bars * _bar_area_mm2(dia)
+    a_mm = as_prov * fy_mpa / (0.85 * fc_mpa * b_mm)
+    phi_mn = PHI_FLEXURE * as_prov * fy_mpa * (d_mm - a_mm / 2.0) / 1e6
+    return {
+        "mu_knm": round(mu_knm, 3), "phi_mn_knm": round(phi_mn, 3), "as_req_mm2": round(as_req, 1),
+        "as_prov_mm2": round(as_prov, 1), "width_m": width_m, "bars": bars, "passed": phi_mn >= mu_knm,
+    }
+
+
 def _pile_layout(n_piles: int, spacing_m: float) -> list[tuple[float, float]]:
     s = spacing_m
     if n_piles == 1:
@@ -170,7 +188,8 @@ def design_pile_cap_aci318(
         if one_way_ok and punch_col["passed"] and punch_pile["passed"]:
             break
 
-    # Flexural moment at column face (max of X and Y directions)
+    # Flexure at the column face. Bars along one side are spread over the other side, so each
+    # direction has its own moment, width, minimum steel and cut length.
     mu_x = sum(
         rf * max(0.0, px - col_c1_m / 2.0)
         for (px, _), rf in zip(coords, factored_reactions, strict=True)
@@ -181,22 +200,21 @@ def design_pile_cap_aci318(
         for (_, py), rf in zip(coords, factored_reactions, strict=True)
         if py > col_c2_m / 2.0
     )
-    mu_gov = max(mu_x, mu_y)
-    b_mm = min(cap_w_m, cap_l_m) * 1000.0
-    h_mm = cap_h_m * 1000.0
-    rn = (mu_gov * 1e6) / (PHI_FLEXURE * b_mm * (d_mm ** 2)) if mu_gov > 0 else 0.0
-    disc = max(0.0, 1.0 - (2.0 * rn) / (0.85 * fc_mpa))
-    rho_req = (0.85 * fc_mpa / fy_mpa) * (1.0 - math.sqrt(disc))
-    as_req = max(rho_req * b_mm * d_mm, 0.0018 * b_mm * h_mm)
-
     dia = 16
-    n_bars = max(4, math.ceil(as_req / _bar_area_mm2(dia)))
-    as_prov = n_bars * _bar_area_mm2(dia)
-    a_mm = as_prov * fy_mpa / (0.85 * fc_mpa * b_mm)
-    phi_mn = PHI_FLEXURE * as_prov * fy_mpa * (d_mm - a_mm / 2.0) / 1e6
-
-    cut_len_m = round(max(cap_w_m, cap_l_m) - 2.0 * cover_mm / 1000.0 + 0.30, 3)
-    rebar_weight_kg = round(n_bars * 2 * cut_len_m * _bar_weight_kg_m(dia), 2)
+    flexure_x = _flexure(mu_x, cap_l_m, cap_h_m, d_mm, dia, fc_mpa, fy_mpa)
+    flexure_y = _flexure(mu_y, cap_w_m, cap_h_m, d_mm, dia, fc_mpa, fy_mpa)
+    governing = max((flexure_x, flexure_y), key=lambda row: float(row["mu_knm"]) / float(row["phi_mn_knm"]))
+    bar_sets: list[dict[str, Any]] = [
+        {"direction": direction, "qty": int(row["bars"]), "diameter_mm": dia,
+         "cut_length_m": round(side_m - 2.0 * cover_mm / 1000.0 + 0.30, 3)}
+        for direction, row, side_m in (("X", flexure_x, cap_w_m), ("Y", flexure_y, cap_l_m))
+    ]
+    rebar_weight_kg = round(sum(row["qty"] * row["cut_length_m"] for row in bar_sets) * _bar_weight_kg_m(dia), 2)
+    bars_x, bars_y = bar_sets
+    if bars_x["qty"] == bars_y["qty"] and bars_x["cut_length_m"] == bars_y["cut_length_m"]:
+        bar_text = f"{bars_x['qty']}-DB{dia} B.W. (L={bars_x['cut_length_m']:.2f}m, "
+    else:
+        bar_text = ", ".join(f"{row['direction']} {row['qty']}-DB{dia} L={row['cut_length_m']:.2f}m" for row in bar_sets) + " ("
 
     return {
         "foundation_type": "pile_cap",
@@ -229,20 +247,13 @@ def design_pile_cap_aci318(
             "passed": one_way_ok,
         },
         "punching_shear": {"column": punch_col, "corner_pile": punch_pile},
-        "flexure": {
-            "mu_knm": round(mu_gov, 3),
-            "phi_mn_knm": round(phi_mn, 3),
-            "as_req_mm2": round(as_req, 1),
-            "as_prov_mm2": round(as_prov, 1),
-            "passed": phi_mn >= mu_gov,
-        },
+        "flexure": {**governing, "directions": {"X": flexure_x, "Y": flexure_y}},
         "rebar": {
             "grade": mat["main_rebar_grade"],
             "diameter_mm": dia,
-            "bars_per_direction": n_bars,
-            "cut_length_m": cut_len_m,
+            "bar_sets": bar_sets,
             "weight_kg": rebar_weight_kg,
-            "callout": f"{n_bars}-DB{dia} B.W. (L={cut_len_m:.2f}m, {selected_n}x Ø{int(d_pile_mm)}mm piles)",
+            "callout": f"{bar_text}{selected_n}x Ø{int(d_pile_mm)}mm piles)",
         },
         "concrete_volume_m3": round(cap_w_m * cap_l_m * cap_h_m, 4),
         "formwork_area_m2": round(2.0 * (cap_w_m + cap_l_m) * cap_h_m, 4),
@@ -253,6 +264,7 @@ def design_pile_cap_aci318(
             and one_way_ok
             and punch_col["passed"]
             and punch_pile["passed"]
-            and phi_mn >= mu_gov
+            and flexure_x["passed"]
+            and flexure_y["passed"]
         ),
     }

@@ -202,7 +202,22 @@ def build_canonical_rebar_and_concrete_takeoff(
                 grade=main_grade,
                 remark=f"bot-Y @{rb['spacing_mm']}mm",
             )
-        elif ftype == "pile_cap":
+        elif ftype == "pile_cap" and rb.get("bar_sets"):
+            sets = {(int(row["qty"]), float(row["cut_length_m"])) for row in rb["bar_sets"]}
+            both_ways = len(sets) == 1
+            for bar_set in rb["bar_sets"][:1] if both_ways else rb["bar_sets"]:
+                dia, direction = int(bar_set["diameter_mm"]), "B.W." if both_ways else str(bar_set["direction"])
+                _add_rebar(
+                    member_id=code,
+                    element_label=f"{code} Pile Cap Bottom {direction} (DB{dia})",
+                    category="footing",
+                    diameter_mm=dia,
+                    cut_length_m=float(bar_set["cut_length_m"]),
+                    qty=int(bar_set["qty"]) * (2 if both_ways else 1),
+                    grade=main_grade,
+                    remark=f"{fnd['pile_count']}-pile cap",
+                )
+        elif ftype == "pile_cap":  # A frozen Run from before the two directions were separate.
             dia = int(rb["diameter_mm"])
             cut_l = float(rb["cut_length_m"])
             n_dir = int(rb["bars_per_direction"])
