@@ -10,7 +10,7 @@ import math
 from typing import Any
 import uuid
 
-from shapely import get_coordinates, get_parts
+from shapely import get_coordinates, get_parts, set_precision
 from shapely.geometry import LineString, Polygon, box
 from shapely.geometry.base import BaseGeometry
 from shapely.ops import unary_union
@@ -632,7 +632,8 @@ def beam_drop_rows(
 ) -> list[dict[str, Any]] | None:
     """Lower the board only below the beams that reach into the main ceiling.
 
-    ``hidden`` is the plan area inside walls. With it, a beam or a strip that nobody can see gets no board.
+    ``hidden`` is the plan area inside walls. With it, a beam or a strip that nobody can see gets no board, and
+    neither does a beam that stops above the main board.
     """
     def unseen(shape: BaseGeometry) -> bool:
         return hidden is not None and shape.difference(hidden).area <= _AREA_TOLERANCE_MM2
@@ -642,7 +643,8 @@ def beam_drop_rows(
         identity = str(beam.get("id") or "")
         soffit = (_number(beam["top_z_m"], "beam top") - _number(beam["depth_m"], "beam depth")) * 1000
         height = round(soffit - floor_z_mm - board_mm - BEAM_LINING_GAP_MM, 3)
-        if height >= ceiling_mm - _LEVEL_TOLERANCE_MM:
+        if height >= ceiling_mm - _LEVEL_TOLERANCE_MM or (
+                hidden is not None and soffit - floor_z_mm >= ceiling_mm + board_mm - _LEVEL_TOLERANCE_MM):
             continue
         axis = LineString([(beam["start_x_m"] * 1000, beam["start_y_m"] * 1000),
                            (beam["end_x_m"] * 1000, beam["end_y_m"] * 1000)])
@@ -690,8 +692,11 @@ def beam_drop_rows(
 def ceiling_parts(surface: Polygon, drops: Sequence[Mapping[str, Any]], ceiling_mm: float,
                   ) -> tuple[BaseGeometry, list[tuple[str, LineString, float, float]]]:
     """Each shared edge has one vertical return, owned by the lower board."""
-    shapes = [(_polygon(d["polygon_mm"], f"ceiling drop {d.get('drop_id')}"), float(d["height_above_floor_mm"]))
-              for d in drops]
+    # Metres times 1000 can miss the stored millimetre by one binary step. That leaves a zero-width edge of the main
+    # board along the wall, which would count as a vertical face. Both sides use the 0.001 mm of the stored outlines.
+    surface = set_precision(surface, 0.001)
+    shapes = [(set_precision(_polygon(d["polygon_mm"], f"ceiling drop {d.get('drop_id')}"), 0.001),
+               float(d["height_above_floor_mm"])) for d in drops]
     main = surface.difference(unary_union([shape for shape, _ in shapes])) if shapes else surface
     faces: list[tuple[str, LineString, float, float]] = []
     for index, (shape, height) in enumerate(shapes):

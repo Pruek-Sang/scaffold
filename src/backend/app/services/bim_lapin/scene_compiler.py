@@ -26,6 +26,7 @@ from typing import Any
 from app.services.bim_lapin.pipe_axis_review import screen_pipe_axes
 from app.services.bim_lapin.sanitary_coordination import sanitary_coordination
 from app.services.calculators.foundation_source import foundation_top_level_m, pedestal_size_m
+from app.services.calculators.roof_beam_boxes import roof_beam_bodies
 from app.services.calculators.roof_structure import KEY as ROOF_STRUCTURE
 from app.services.house_traits import has_template, house_style
 from app.services.sanitary_fixture_bodies import read_layout
@@ -1071,6 +1072,8 @@ def _compile_room_ceilings(
                 })
             by_drop = {drop.drop_id: drop for drop in finish.drops}
             for index, (owner, edge, low, high) in enumerate(edges):
+                if high - low <= thickness * 1000:
+                    continue  # The edge of the lower board already covers a step this small.
                 # The return lies inside the lowered strip. Its measured area is the vertical face.
                 host = Polygon(by_drop[owner].outline_mm)
                 strip = edge.buffer(thickness * 1000, cap_style="flat").intersection(host)
@@ -2779,6 +2782,9 @@ def compile_bim_3d_scene(
         "pedestals": pedestals,
         "beams": beams,
         "roof_tie_beams": roof_tie_beams,
+        # A ceiling box under the roof names its beam by an ID of its own. The ring beam repeats its floor beam's ID.
+        "ceiling_roof_beams": [{"id": b["id"], "code": b["beam_code"]} for b in roof_beam_bodies(arch)
+                               if b["id"] in {c.get("beam_id") for c in ceilings}],
         "king_posts": king_posts,
         "foundations": foundations,
         "piles": piles,

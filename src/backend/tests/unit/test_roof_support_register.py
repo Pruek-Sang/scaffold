@@ -18,7 +18,7 @@ from shapely.geometry import Polygon, box
 from shapely.ops import unary_union
 
 from app.services.calculators.civil_v2 import run_civil_v2_pipeline
-from app.services.calculators.clearance_geometry import beam_drop_rows
+from app.services.calculators.clearance_geometry import beam_drop_rows, split_ceiling
 from app.services.calculators.roof_beam_boxes import beams_through_ceilings, box_roof_beams, roof_beam_bodies
 from app.services.calculators.roof_structure import _ring_design
 from app.services.calculators.roof_support_register import (
@@ -275,11 +275,26 @@ def test_a_beam_inside_a_wall_needs_no_box_and_leaves_no_scrap_of_board() -> Non
         assert rows is not None
         return rows
 
+    # A beam 10 mm above the board leaves it flat. Only the lining gap of a floor beam would lower it.
+    high = {**near, "depth_m": 0.281}
+    assert beam_drop_rows(room, [high], spec_id=str(uuid.uuid4()), room_id="room", floor_z_mm=0.0, ceiling_mm=2700.0,
+                          board_mm=9.0, hidden=walls) == []
     # Floor beams keep their earlier rule: both edges are lowered, and a 26 mm scrap stays beside the second.
     assert [d["beam_code"] for d in sorted(drops(None), key=lambda d: d["beam_code"])] == ["RB-01", "TB-01"]
     only, = drops(walls)
     assert (only["beam_code"], only["height_above_floor_mm"]) == ("TB-01", 2551.0)
     assert Polygon(only["polygon_mm"]).bounds == (0.0, 2726.0, 4000.0, 3000.0)
+
+
+@pytest.mark.parametrize("x0", [2.075, 8.065, 6.435, 7.875], ids=str)
+def test_a_box_from_wall_to_wall_has_one_vertical_face_in_any_position(x0: float) -> None:
+    corners = [(x0, 11.275), (x0 + 4.36, 11.275), (x0 + 4.36, 13.925), (x0, 13.925)]
+    room = Polygon([(x * 1000, y * 1000) for x, y in corners])
+    left, right = round(x0 * 1000, 3), round((x0 + 4.36) * 1000, 3)
+    row = {"drop_id": "d", "height_above_floor_mm": 2584.0,
+           "polygon_mm": [[left, 11275.0], [right, 11275.0], [right, 11486.5], [left, 11486.5]]}
+    main, face = split_ceiling(room, [row], 2700.0)
+    assert face == pytest.approx(4360 * 116, abs=1) and main.area == pytest.approx(4360 * (2650 - 211.5), abs=1)
 
 
 def test_runs_without_the_review_or_the_column_register_stay_as_issued(houses: dict[str, dict[str, Any]]) -> None:
