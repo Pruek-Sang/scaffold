@@ -754,7 +754,13 @@ class LightingRCPGenerator(BaseGenerator):
         fallback_allowed: PaperBounds | None = None,
         wall_segments: list[PaperSegment] | None = None,
         label_obstacles: list[PaperSegment] | None = None,
+        other_rooms: list[list[PaperPoint]] | None = None,
     ) -> None:
+        from shapely.geometry import Polygon, box
+        from shapely.ops import unary_union
+
+        # A name printed inside another room reads as the name of that room, even with a leader.
+        elsewhere = unary_union([Polygon(outline).buffer(0) for outline in other_rooms or []])
         font = _font(bold=room_label)
         size = _paper_font_size(font, height_mm)
         max_width = min(75.0 * mm, allowed[2] - allowed[0] - 4.0 * mm)
@@ -789,8 +795,10 @@ class LightingRCPGenerator(BaseGenerator):
                 candidates.extend(fallback)
         # When placing fallback labels outside tight rooms, prefer positions
         # that do not cross room boundary wall lines first.
-        candidate_passes: list[bool] = [True, False] if wall_segments else [False]
-        for avoid_walls in candidate_passes:
+        candidate_passes = [(False, True), (False, False)] if wall_segments else [(False, False)]
+        if not elsewhere.is_empty:
+            candidate_passes.insert(0, (True, bool(wall_segments)))
+        for avoid_rooms, avoid_walls in candidate_passes:
             for x, y in candidates:
                 bounds = (x - width / 2, y - height / 2, x + width / 2, y + height / 2)
                 if not (allowed[0] + mm <= bounds[0] and allowed[1] + mm <= bounds[1]
@@ -808,6 +816,8 @@ class LightingRCPGenerator(BaseGenerator):
                 if avoid_walls and wall_segments and any(
                     _segment_crosses_bounds(wseg, expanded) for wseg in wall_segments
                 ):
+                    continue
+                if avoid_rooms and elsewhere.intersects(box(*expanded)):
                     continue
                 leader = [] if room_label and not room_label_leader else _label_leader(anchor, bounds, occupied, segments)
                 if leader is None:
@@ -835,7 +845,7 @@ class LightingRCPGenerator(BaseGenerator):
                 c, lines=lines, anchor=anchor, allowed=fallback_allowed, height_mm=height_mm,
                 occupied=occupied, segments=segments, room_label=room_label, wall_segments=wall_segments,
                 room_label_leader=room_label_leader,
-                label_obstacles=label_obstacles,
+                label_obstacles=label_obstacles, other_rooms=other_rooms,
             )
         raise RCPLayoutCapacityError(
             "RCP labels cannot fit readably; source needs a detail/continuation view: "
@@ -1535,6 +1545,8 @@ class LightingRCPGenerator(BaseGenerator):
                     height_mm=tag_text_mm, occupied=occupied, segments=control_segments,
                     room_label=True, room_label_leader=True, wall_segments=room_wall_segments,
                     label_obstacles=door_ink,
+                    other_rooms=[[_to_pdf(v.x_m, v.y_m) for v in outline] for other, outline in room_verts.items()
+                                 if other != rid and len(outline) >= 3],
                 )
                 if finish_label:
                     room_notes.append(f"{room_name} / {finish_label}")
