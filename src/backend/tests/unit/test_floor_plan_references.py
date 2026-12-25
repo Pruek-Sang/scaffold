@@ -11,6 +11,7 @@ from app.services.generators.floor_finish_codes import floor_code, floor_code_no
 from app.services.generators.floor_plan_pdf_generator import FloorPlanPDFGenerator
 from app.services.generators.floor_plan_references import index_entries, room_ceilings, section_view
 from app.services.generators.opening_detail_sheets import set_out_text
+from tests.helpers.floor_plan_marks import badge_gaps_mm
 from tests.unit.test_opening_details import _house, _rows
 from tests.unit.test_phase28i_ceiling_finish_source import _source
 
@@ -79,6 +80,24 @@ async def test_plan_prints_ceilings_and_the_index():
             text = " ".join(page.get_text().split())
             assert "CF1 2.70" in text and "รูปตัด A-A: A6 แผ่น 1" in record["sheet_index"]
             assert all(line in text for line in record["sheet_index"] + record["notes"])
+
+
+@pytest.mark.asyncio
+async def test_a_section_badge_keeps_clear_of_the_grid_bubbles():
+    for offset in (-200, 0, 200, 600):  # A cut near a grid line used to print its badge on the bubble.
+        source = _source()
+        source.dxf_composition.section_lines = [DXFSectionLineInput(
+            section_id="A-A", start_x_mm=-1000, start_y_mm=1500, end_x_mm=20000, end_y_mm=1500,
+            view_direction="looking_north")]
+        ancillary = source.spec_json.setdefault("architecture_geometry", {}).setdefault("ancillary_geometry", {})
+        ancillary["structural_grids_v2"] = [
+            {"axis_direction": "Y", "axis_label": label, "position_m": y}
+            for label, y in (("1", 0.0), ("2", (1500 + offset) / 1000), ("3", 3.0))]
+        result = await FloorPlanPDFGenerator().generate(source)
+        with pymupdf.open(stream=result.content, filetype="pdf") as pdf:
+            for page in pdf:
+                bubbles, badges, gap = badge_gaps_mm(page)
+                assert (bubbles, badges) == (3, 2) and gap >= 1.0, (offset, bubbles, badges, gap)
 
 
 def test_set_out_is_the_nearer_jamb_from_a_wall_centreline():

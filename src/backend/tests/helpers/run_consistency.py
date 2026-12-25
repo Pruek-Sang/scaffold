@@ -1740,6 +1740,8 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         """The plan sends the reader to the right page of A2 and A6 and repeats the ceilings of E3."""
         from openpyxl import load_workbook
 
+        from tests.helpers.floor_plan_marks import badge_gaps_mm
+
         sides = {"SOUTH": "bottom", "NORTH": "top", "WEST": "left", "EAST": "right"}
         elevations = {sides[view["direction"]]: page for page, view in enumerate(metadata["A2"]["pages"], 1)}
         zones = {zone["id"]: zone for page in metadata["E3"]["ceiling_zones"]["pages"] for zone in page["zones"]}
@@ -1748,6 +1750,9 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             for page, record in zip(plan, metadata["FLR-PLAN-PDF"]["setting_out"], strict=True):
                 text = " ".join(page.get_text().split())
                 assert record["elevation_pages"] == elevations and len(elevations) == 4
+                bubbles, badges, gap = badge_gaps_mm(page)
+                assert bubbles == len(geometry["ancillary_geometry"]["structural_grids_v2"])
+                assert badges == 2 * len(metadata["A6"]["canonical_sections"]) and gap >= 1.0, (badges, gap)
                 assert all(line in text for line in record["sheet_index"]), record["sheet_index"]
                 for line in record["sheet_index"]:
                     if line.startswith("รูปตัด "):
