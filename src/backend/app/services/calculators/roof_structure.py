@@ -508,13 +508,13 @@ def plan_roof_structure(geometry: Row, frame: Row | None, gravity: Row | None, p
         return str(ring["code"])
 
     gaps: list[str] = []
-    seat_rows = []
+    seat_rows: list[Row] = []
     for _, _, trace in traces:
         for point in [*trace.get("beam_points", []), *trace.get("face_points", [])]:
             code = onto(point["at_mm"], point["source"], point["actions_kn"])
             if code is None:
                 gaps.append(f"{point['source']} has no ring beam under it")
-        seat_rows += trace.get("seat_points", trace.get("beam_points", []))
+        seat_rows += trace["seat_points"] if "seat_points" in trace else trace.get("beam_points", [])
     heads = {str(w["id"]): base + 1000 * float(w["height_m"]) for w in geometry.get("walls") or []
              if str(w.get("floor_id")) == str(top_floor["id"]) and w.get("height_m") is not None}
     head = max(heads.values(), default=float(ring_top))
