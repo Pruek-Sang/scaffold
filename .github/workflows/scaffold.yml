@@ -468,14 +468,14 @@ jobs:
   master-red-ledger:
     outputs:
       evidence_attempt: ${{ steps.evidence.outputs.attempt }}
-    needs: [verify-source, backend-lint-and-fast-tests, frontend-verify-and-build, gateway-docker-and-ephemeral-audit, fast-regression, full-regression, viewer-evidence, room-swap-journey]
+    needs: [verify-source, backend-lint-and-fast-tests, frontend-verify-and-build, gateway-docker-and-ephemeral-audit, fast-regression, full-regression, viewer-evidence, room-swap-journey, web-limits]
     if: >-
       !cancelled() && needs.verify-source.result == 'success' &&
       needs.backend-lint-and-fast-tests.result == 'success' &&
       needs.frontend-verify-and-build.result == 'success' &&
       needs.gateway-docker-and-ephemeral-audit.result == 'success' &&
       needs.fast-regression.result == 'success' && needs.viewer-evidence.result == 'success' &&
-      needs.room-swap-journey.result == 'success' &&
+      needs.room-swap-journey.result == 'success' && needs.web-limits.result == 'success' &&
       ((needs.verify-source.outputs.full == 'true' && needs.full-regression.result == 'success') ||
        (needs.verify-source.outputs.full == 'false' && needs.full-regression.result == 'skipped'))
     runs-on: ubuntu-24.04
