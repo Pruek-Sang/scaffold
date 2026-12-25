@@ -96,13 +96,17 @@ def beside_columns(kind: str, size: Mapping[str, Any], columns_m: Sequence[tuple
                    rule: Mapping[str, Any] = RULE) -> list[tuple[float, float]]:
     """World X ranges of a fixture centre that put one of its wall connections in front of a column.
 
-    `columns_m` gives the plan bounds of each column. Only columns at the back wall of the room count.
+    `columns_m` gives the plan bounds of each column. Only columns at the back wall of the room count. A mixer also
+    needs the place of its hot connection, the mirror of the cold one.
     """
     if kind not in {*WALL_HUNG, "kitchen_sink"}:
         return []
     face = room_m[3] - half_wall_m - float(rule["wall_finish_mm"]) / 1000
     blocked = []
-    for name, (x, y) in draft_ports(kind, (0.0, 0.0), size, room_m, half_wall_m, rule).items():
+    ports = [(name, x, y) for name, (x, y) in draft_ports(kind, (0.0, 0.0), size, room_m, half_wall_m, rule).items()]
+    if kind != "water_closet":
+        ports += [(name, -x, y) for name, x, y in ports if name == "supply"]
+    for name, x, y in ports:
         if kind == "water_closet" and name == "drain":
             continue  # The soil outlet stands on the floor in front of the wall.
         keep = COLUMN_KEEP_MM[name] / 1000

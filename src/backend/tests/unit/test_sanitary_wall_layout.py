@@ -225,6 +225,22 @@ def test_a_basin_steps_aside_for_a_column_behind_its_inlet():
     assert far["x_m"] == before["x_m"]
 
 
+def test_a_basin_steps_aside_for_a_column_behind_its_hot_inlet():
+    """The left MUJI has the column at the other side of the basin, where the hot pipe comes out of the wall."""
+    column = {"id": "C-C3", "floor_id": None, "x_m": 9.125, "y_m": 13.425, "section_width_m": 0.2, "section_depth_m": 0.2}
+
+    def basin(change=None):
+        return _rooms("muji-left", _sanitary("muji-left", change=change))["Bathroom 1"]["lavatory"]
+
+    def hot(row):
+        return 2 * row["x_m"] - row["source_ref"]["layout_ports"]["supply"][0]
+
+    before, after = basin(), basin(lambda source: source.update(columns=[column]))
+    assert hot(before) - 9.225 < 0.0225 <= hot(after) - 9.225
+    assert after["x_m"] - before["x_m"] == pytest.approx(0.025)
+    assert after["source_ref"]["layout_check"]["meets_targets"]
+
+
 def test_a_room_that_is_too_small_gets_no_wall_layout():
     sizes = {"water_closet": {"width_mm": 500, "depth_mm": 760}, "lavatory": {"width_mm": 500, "depth_mm": 450},
              "shower": {"width_mm": 900, "depth_mm": 900}, "floor_drain": {"width_mm": 200, "depth_mm": 200}}
