@@ -1964,8 +1964,13 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         total = 0
         routes = metadata["E4"].get("conduit_route_sheets", [])
         covered = metadata["E4"].get("covered_wall_devices", [])
-        expected_notes = Counter((d["label"], f"{d['level_m']:.2f}") for d in covered
-                                 if d["label"].startswith("R-C-"))
+        # A tank and bowl can both cover one outlet. E4 lists it once per named piece.
+        # Keep distinct device IDs and pieces so a missing note still fails the PDF check.
+        covered_outlets = {
+            (d["id"], d["piece"], d["label"], f"{d['level_m']:.2f}")
+            for d in covered if d["label"].startswith("R-C-")
+        }
+        expected_notes = Counter((label, level) for _, _, label, level in covered_outlets)
         scheduled = set()
         with _pdf(files["E4"]) as pdf:
             plan_count = len(pdf) - len(routes)

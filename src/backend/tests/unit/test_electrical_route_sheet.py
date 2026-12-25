@@ -298,6 +298,9 @@ def test_pieces_below_a_ceiling_wait_for_coordination(source: SimpleNamespace, b
 
     pages = [page for page in route_pages(source) if page["kind"] == "meets"]
     assert len(pages) == (2 if beams else 1)
+    # A toilet is drawn as a tank and a bowl. The outlet behind both of them is one outlet.
+    behind = [{"piece": "Water closet WC-1", "label": label, "level_m": 0.3} for label in ("R-C-07-1", "R-C-07-1", "R-C-07-2")]
+    pages[-1]["covered"] = behind
     buffer = io.BytesIO()
     c = canvas.Canvas(buffer, pagesize=landscape(A3))
     for page in pages:
@@ -307,6 +310,7 @@ def test_pieces_below_a_ceiling_wait_for_coordination(source: SimpleNamespace, b
     with pymupdf.open(stream=buffer.getvalue(), filetype="pdf") as pdf:
         texts = [" ".join(page.get_text().split()) for page in pdf]
     assert WAITING in texts[-1] and texts[-1].count("116.0") == len(found) and "90 มม." in texts[-1]
+    assert [texts[-1].count(label) for label in ("R-C-07-1 (0.30)", "R-C-07-2 (0.30)")] == [1, 1]
     assert ("ไม่พบแนวท่อแตะตัวคานคอนกรีต" in " ".join(texts)) is not beams
     book = Workbook()
     electrical_route_book_sheet(book, electrical, geometry)
