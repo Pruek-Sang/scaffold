@@ -1,0 +1,126 @@
+"""Walk one pilot house through V1, V2 and V3 on a server with the limits of the test web."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+from uuid import uuid4
+
+import httpx
+
+from parity_api import LiveProject, ParityError
+
+API = "http://127.0.0.1:8000"
+CONTAINER = "web-limits-gateway"
+FRAME = re.compile(r"^\s+(\S+) \((?:.*/)?((?:app|ezdxf|pymupdf|matplotlib|shapely|reportlab)[^)]*:\d+)\)")
+
+
+class LocalProject(LiveProject):
+    """The same requests as the live check, on a disposable database with a throwaway account."""
+
+    def __enter__(self):
+        self._check(os.getenv("GITHUB_ACTIONS") == "true", "invalid_context")
+        self._login = {"email": f"limits-{uuid4()}@scaffold-ci.example.com", "password": f"{uuid4()}!aA9"}
+        self._client = httpx.Client(base_url=API, trust_env=False, follow_redirects=False)
+        response = self._client.post("/api/v1/auth/register", json={**self._login, "display_name": "Web limits"})
+        self._check(response.status_code == 201, f"register_{response.status_code}")
+        self._owner = self.get("/me")["id"]
+        created = self._post("/projects", {"owner_id": self._owner, "code": self._code, "name": self._name},
+                             status=201, timeout=60)
+        self.project, self._base = created["id"], f"/projects/{created['id']}"
+        return self
+
+    def __exit__(self, *_):
+        self._close()
+
+    def authorize(self):
+        if time.monotonic() >= self._expires:
+            auth = self._json(self._request("POST", "/auth/login", login=True, body=self._login))
+            self._token, self._expires = auth["access_token"], time.monotonic() + max(1, auth["expires_in"] - 90)
+        return self._token
+
+
+class Watch(threading.Thread):
+    """Sample the server's memory. Keep code locations and numbers only."""
+
+    def __init__(self, stacks):
+        super().__init__(daemon=True)
+        self.stacks, self.done, self.samples = stacks, threading.Event(), []
+
+    def run(self):
+        start = time.monotonic()
+        while not self.done.wait(1.5):
+            state = subprocess.run(
+                ["docker", "inspect", CONTAINER, "--format", "{{.State.Pid}} {{.RestartCount}}"],
+                capture_output=True, text=True, check=False).stdout.split()
+            try:
+                status = Path(f"/proc/{state[0]}/status").read_text()
+                memory = int(re.search(r"VmRSS:\s+(\d+)", status)[1]) // 1024
+            except (OSError, IndexError, TypeError):
+                memory = None
+            row = {"s": round(time.monotonic() - start, 1), "mib": memory, "restarts": state[1:] and int(state[1])}
+            if self.stacks and memory:
+                dump = subprocess.run(["sudo", self.stacks, "dump", "--nonblocking", "--pid", state[0]],
+                                      capture_output=True, text=True, check=False).stdout
+                block = next((b for b in dump.split("\nThread ") if "export-render" in b[:200]), "")
+                found = [FRAME.match(line) for line in block.splitlines()]
+                row["at"] = [f"{m[1]} {m[2]}" for m in found if m][:14]
+            self.samples.append(row)
+
+    def report(self):
+        """The highest sample of each generator and every sample just before a restart."""
+        peaks, before = {}, []
+        for index, row in enumerate(self.samples):
+            owner = next((f for f in reversed(row.get("at", [])) if "/generators/" in f), "outside a generator")
+            if row["mib"] and row["mib"] > peaks.get(owner, {"mib": 0})["mib"]:
+                peaks[owner] = row
+            if index and row["restarts"] != self.samples[index - 1]["restarts"]:
+                before.append(self.samples[max(0, index - 12):index + 1])
+        return {"restarts": self.samples[-1]["restarts"] if self.samples else None,
+                "peak_mib": max((r["mib"] or 0 for r in self.samples), default=0),
+                "peaks": sorted(peaks.values(), key=lambda r: -r["mib"])[:12], "before_restart": before}
+
+
+def main(family, hand, out):
+    watch = Watch(os.getenv("PY_SPY"))
+    watch.start()
+    result = {"case": f"{family}-{hand}", "versions": []}
+    Path(out).mkdir(parents=True, exist_ok=True)
+    try:
+        with LocalProject(family, hand) as house:
+            codes = ("FLR-PLAN-DXF", "FLR-PLAN-PDF", "A-12", "A-00")
+            for row in house.versions():
+                started, promotion = time.monotonic(), row["promotion"] or {}
+                issued = house.prepare_documents(row["run"], codes)
+                result["versions"].append({
+                    "case": row["case"], "documents": len(issued), "seconds": round(time.monotonic() - started),
+                    "promotion": promotion.get("status"), "gate_status": promotion.get("gate_status"),
+                    "open": {g["code"]: g["problems"] for g in promotion.get("gates", []) if g["status"] != "PASS"}})
+                # These use the web's soil, panel and price tables, which the other CI houses do not.
+                folder = Path(out) / row["case"]
+                folder.mkdir()
+                for code, record in issued.items():
+                    extension = record["file_format"]
+                    (folder / f"{code}.{extension}").write_bytes(house.download(code, record, extension))
+    except ParityError as exc:
+        result["stopped"] = str(exc)
+    except Exception as exc:  # Only the type is safe on a public log.
+        result["stopped"] = type(exc).__name__
+    watch.done.set()
+    watch.join(20)
+    result["memory"] = watch.report()
+    (Path(out) / "samples.json").write_text(json.dumps(watch.samples), encoding="utf8")
+    (Path(out) / "result.json").write_text(json.dumps(result, indent=1), encoding="utf8")
+    print(json.dumps(result, indent=1))
+    promoted = [v["promotion"] for v in result["versions"]] == [None, "promoted", "promoted"]
+    return 0 if promoted and "stopped" not in result and result["memory"]["restarts"] == 0 else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(*sys.argv[1:4]))

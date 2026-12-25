@@ -40,7 +40,10 @@ describe("LayoutGateNotice", () => {
     show(promoted);
     const notice = await screen.findByTestId("layout-gate-notice");
     expect(notice).toHaveTextContent("GATE_INCOMPLETE");
+    expect(notice).toHaveTextContent("PRELIMINARY / NOT FOR CONSTRUCTION");
     expect(notice).toHaveTextContent("ยังรอข้อมูล: ปริมาณและราคา");
+    expect(notice).toHaveTextContent("รายการที่ยังขาด (1)");
+    expect(notice).toHaveTextContent("10 lines");
     expect(notice).toHaveTextContent("ยังไม่มีผลตรวจอัตโนมัติ: ภาพ 3 มิติ");
     expect(notice).not.toHaveTextContent("การคำนวณทุกสาขา");
   });
