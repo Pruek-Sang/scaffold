@@ -1,7 +1,9 @@
 """Bar lengths, columns, founding levels, pedestals and stair frames, checked with separate hand formulas."""
 from __future__ import annotations
 
+import json
 import math
+import re
 from typing import Any
 
 import pytest
@@ -262,6 +264,43 @@ def test_headroom_rule_skips_parking_and_uses_the_bedroom_height() -> None:
     assert behind is not None and front is not None and side is not None
     assert behind["max_width_m"] == 0.2 and behind["kept_narrow_for_room_ids"] == ["bath"]
     assert front["max_width_m"] == side["max_width_m"] == 0.3
+
+
+def test_a_beam_beside_the_flights_is_not_widened_over_the_treads() -> None:
+    """The treads start 110 mm from the shaft line. A 300 mm beam on that line would hang 40 mm over them."""
+    from shapely.geometry import box as area
+
+    from app.services.calculators.civil_v2.framing_load_path import _beam_headroom
+
+    policy = resolve_civil_v2_profile({})["framing_policy"]
+    floors, shapes = {1: {"id": "f1", "level_z_m": 0.0}}, {"r": area(-4, 0, 0, 8)}
+    rooms = [{"id": "r", "floor_id": "f1", "room_type": "living_room"}]
+    shaft = area(0, 1, 2.5, 5.2)  # The flights run along Y.
+
+    def widest(start: tuple[float, float], end: tuple[float, float], **extra: Any) -> float:
+        beam = {"floor_number": 2, "axis": "Y" if start[0] == end[0] else "X", "start_x_m": start[0], "start_y_m": start[1],
+                "end_x_m": end[0], "end_y_m": end[1], "top_z_m": 3.2, "width_m": 0.2, **extra}
+        head = _beam_headroom(beam, floors, rooms, shapes, policy, [shaft])
+        assert head is not None
+        return float(head["max_width_m"])
+
+    assert widest((0, 0), (0, 6)) == 0.2
+    assert widest((-3, 0), (-3, 6)) == 0.3
+    # The stair beam across the first step has the full storey height below it.
+    assert widest((-2, 5.2), (2.5, 5.2), role="stair opening edge") == 0.3
+    assert widest((-2, 1), (2.5, 1)) == 0.2
+
+
+def test_a_run_stores_no_negative_zero() -> None:
+    """PostgreSQL JSONB returns -0.0 as 0.0, so the hash of the saved evidence would differ from the issued one."""
+    from app.services.calculators.civil_v2.pipeline import plain_zeros
+
+    source = {"a": -0.0, "b": [1.5, (-0.0, 0)], "c": {"d": -2.0, "e": None, "f": False}}
+    stored = plain_zeros(source)
+    assert json.dumps(stored) == '{"a": 0.0, "b": [1.5, [0.0, 0]], "c": {"d": -2.0, "e": null, "f": false}}'
+    out = run_civil_v2_pipeline(spec={"civil": {"soil_bearing_kpa": 80.0}}, architecture_geometry=_stair_house(False))
+    text = json.dumps([out["civil_v2"], out["updated_geometry"]], default=str)
+    assert not re.search(r"-0\.0(?![0-9])", text)
 
 
 def test_guard_post_matches_a_hand_calculation_and_a_weak_size_fails() -> None:

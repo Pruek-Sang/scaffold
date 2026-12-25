@@ -15,7 +15,7 @@ from __future__ import annotations
 import math
 import uuid
 from collections import defaultdict
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from itertools import combinations, pairwise
 from typing import Any
@@ -41,15 +41,23 @@ OPENING_GRID_SOURCE = "structure.preliminary_aperture_grid"
 
 def _beam_headroom(
     beam: dict[str, Any], floor_by_num: dict[int, dict[str, Any]], rooms: list[dict[str, Any]],
-    room_polys: dict[str, Polygon], policy: dict[str, Any],
+    room_polys: dict[str, Polygon], policy: dict[str, Any], shafts: Sequence[Polygon] = (),
 ) -> dict[str, Any] | None:
     """The height wanted under a floor beam, from the rooms of the storey below that its strip crosses."""
     rule = policy.get("beam_headroom")
     below = floor_by_num.get(int(beam["floor_number"]) - 1)
     if not rule or below is None or beam.get("role") == "half landing":
         return None
-    strip = LineString([(beam["start_x_m"], beam["start_y_m"]), (beam["end_x_m"], beam["end_y_m"])]).buffer(
-        float(policy["default_beam_width_m"]) / 2, cap_style="flat")
+    line = LineString([(beam["start_x_m"], beam["start_y_m"]), (beam["end_x_m"], beam["end_y_m"])])
+    strip = line.buffer(float(policy["default_beam_width_m"]) / 2, cap_style="flat")
+
+    def over_walk(shaft: Polygon) -> bool:
+        """A beam on a shaft side hangs beside the flights. Only the stair beam across the first step has full height."""
+        x0, y0, x1, y1 = shaft.bounds
+        across_flights = beam["axis"] == ("X" if y1 - y0 > x1 - x0 else "Y")
+        return shaft.exterior.intersection(line).length > 0.3 and not (across_flights and beam.get("role"))
+
+    by_stair = any(over_walk(shaft) for shaft in shafts)
 
     def crossed(level: dict[str, Any]) -> list[dict[str, Any]]:
         return [r for r in rooms if r.get("floor_id") == level["id"] and str(r["id"]) in room_polys
@@ -66,8 +74,9 @@ def _beam_headroom(
                              for end in ("start", "end")) < 0.05)
     return {"target_m": target, "target_status": rule["status"], "room_ids": sorted(str(r["id"]) for r in under),
             "underside_from_m": round(float(beam["top_z_m"]) - float(below.get("level_z_m", 0.0)) - float(rule["lining_m"]), 4),
-            "max_width_m": float(beam["width_m"] if drained else rule["max_width_m"]),
-            "width_step_m": float(rule["width_step_m"]), **({"kept_narrow_for_room_ids": drained} if drained else {})}
+            "max_width_m": float(beam["width_m"] if drained or by_stair else rule["max_width_m"]),
+            "width_step_m": float(rule["width_step_m"]), **({"kept_narrow_for_room_ids": drained} if drained else {}),
+            **({"kept_narrow_for_stair": True} if by_stair else {})}
 
 
 def _clearer_section(
@@ -1259,7 +1268,8 @@ def build_multi_storey_framing_and_load_path(
         prelim_depth = max(0.35, 0.05 * math.ceil((b["clear_length_m"] / 12.0) / 0.05))
         b["depth_m"] = round(prelim_depth, 3)
         section = design_rc_beam(b, profile)
-        headroom = _beam_headroom(b, floor_by_num, rooms, room_polys, framing_policy)
+        headroom = _beam_headroom(b, floor_by_num, rooms, room_polys, framing_policy,
+                                  grid.stair_polys_by_floor.get(int(b["floor_number"])) or ())
         if headroom and section["passed"]:
             section, tried = _clearer_section(b, section, headroom, profile)
             headroom.update(tried)

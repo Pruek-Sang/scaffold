@@ -108,7 +108,8 @@ def _room_at(geometry: Row, floor: int, x_m: float, y_m: float) -> Row | None:
 
     levels = {str(f["id"]): int(f["floor_number"]) for f in geometry["floors"]}
     here = Point(x_m, y_m)
-    for room in geometry.get("rooms") or []:
+    rooms: list[Row] = geometry.get("rooms") or []
+    for room in rooms:
         shape = panel_polygon({"room_id": str(room["id"])}, geometry["boundaries"])
         if levels.get(str(room["floor_id"])) == floor and shape is not None and shape.buffer(0.08).covers(here):
             return room

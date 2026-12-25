@@ -53,6 +53,15 @@ from app.services.calculators.civil_v2.rebar_takeoff import build_canonical_reba
 from app.services.calculators.civil_v2.slab_bays import design_slabs_for_bays, panel_areas
 
 
+def plain_zeros(value: Any) -> Any:
+    """Store -0.0 as 0.0. PostgreSQL JSONB drops the sign, and a hash made before the save would not match."""
+    if isinstance(value, dict):
+        return {key: plain_zeros(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return type(value)(plain_zeros(item) for item in value)
+    return 0.0 if isinstance(value, float) and value == 0 else value
+
+
 def _roof_gravity_basis(spec: dict[str, Any], geometry: dict[str, Any]) -> dict[str, Any] | None:
     policy = (spec.get("residential_roof_design_inputs") or {}).get("gravity_defaults_kn_m2") or {}
     if not all(key in policy for key in ("covering_dead", "permanent_equipment", "ordinary_roof_live")):
@@ -493,11 +502,13 @@ def run_civil_v2_pipeline(
         payload["roof_frame_sha256"] = framing["roof_frame"]["sha256"]
     payload["roof_purlin_check_version"] = 2
     payload["roof_purlin_check"] = build_roof_purlin_check(payload, updated_geometry)
+    payload = plain_zeros(payload)
     encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str).encode("utf-8")
     payload["bundle_hash"] = hashlib.sha256(encoded).hexdigest()
 
-    return {
+    result: dict[str, Any] = plain_zeros({
         "civil_v2": payload,
         "updated_geometry": updated_geometry,
         "roof_frame": framing.get("roof_frame"),
-    }
+    })
+    return result

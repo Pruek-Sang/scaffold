@@ -996,6 +996,8 @@
         "tests/unit/civil/test_rc_detailing_and_supports.py::test_no_pad_shares_space_with_a_grade_beam_and_volumes_count_once",
         "tests/unit/civil/test_rc_detailing_and_supports.py::test_pad_top_goes_below_the_deepest_crossing_beam",
         "tests/unit/civil/test_rc_detailing_and_supports.py::test_stair_loads_reach_the_ground_through_real_supports[False]",
+        "tests/unit/civil/test_rc_detailing_and_supports.py::test_a_beam_beside_the_flights_is_not_widened_over_the_treads",
+        "tests/unit/civil/test_rc_detailing_and_supports.py::test_a_run_stores_no_negative_zero",
         "tests/unit/civil/test_rc_detailing_and_supports.py::test_stair_loads_reach_the_ground_through_real_supports[True]",
         "tests/unit/test_opening_details.py::test_a_lintel_is_sized_for_its_own_wall_and_span",
         "tests/unit/test_roof_support_register.py::test_a_ring_beam_over_an_open_room_is_the_shallowest_that_passes",

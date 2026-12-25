@@ -1,6 +1,7 @@
 """RF03 opt-in contract. Exercise the same catalog and compiler as a real Brief."""
 
 import asyncio
+import math
 from uuid import UUID
 
 import pytest
@@ -1066,7 +1067,15 @@ def _assert_fixed_frame(hip, mirror, ledger, geometry):
         curb_stubs = [c for c in f2_cols if (c.get("properties") or {}).get("terrace_curb_stub")]
         assert len(curb_stubs) == 1 and curb_stubs[0]["height_m"] == pytest.approx(0.20)
         assert len(f2_cols) - len(curb_stubs) == 8
-        assert all(c["height_m"] == pytest.approx(column_height) for c in f2_cols if c not in curb_stubs)
+        # The upper columns carry the ring beams, which stay under the drawn hips. The wall goes on to the roof.
+        rings = geometry["ancillary_geometry"]["roof_structure_v2"]["ring_beams"]
+        for column in (c for c in f2_cols if c not in curb_stubs):
+            at = 1000 * column["x_m"], 1000 * column["y_m"]
+            tops = {r["top_mm"] for r in rings if min(math.dist(at, r[f"{end}_mm"][:2]) for end in ("start", "end")) < 2}
+            assert len(tops) == 1, (column["column_label"], tops)
+            top, = tops
+            assert 1000 * (column["z_bottom_m"] + column["height_m"]) == pytest.approx(top, abs=0.2)
+            assert column_height - 0.6 < column["height_m"] < column_height
     else:
         assert rooms["LIV-01"]["net_m2"] == rooms["DIN-01"]["net_m2"] == pytest.approx(10.98)
         assert rooms["BED-01"]["net_m2"] == rooms["BED-02"]["net_m2"] == pytest.approx(10.5525)

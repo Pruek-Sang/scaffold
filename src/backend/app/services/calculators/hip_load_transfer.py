@@ -282,14 +282,14 @@ def hip_load_transfer(
         if all(free):
             raise RoofTransferError(f"{seam.id} has no upper support")
         if not any(free):
-            stations = {0.0: seam.start, seam.length: seam.end}
+            spots: dict[float, Point2] = {0.0: seam.start, seam.length: seam.end}
             if seam.role == "ridge":
                 for pair in beam_lines:
                     spot = _crossing(seam, position[pair[0]], position[pair[1]])
                     if spot is not None:
-                        stations[seam.locate(spot)[0]] = spot
+                        spots[seam.locate(spot)[0]] = spot
                         on_beam[round(spot[0], 3), round(spot[1], 3)] = pair
-            stops = sorted(stations)
+            stops = sorted(spots)
             if trace is not None:
                 trace.setdefault("carriers", {})[seam.id] = {
                     "length_mm": seam.length, "supports_mm": tuple(stops), "loads": list(seam.loads)}
@@ -302,7 +302,7 @@ def hip_load_transfer(
                 for total, share in zip(held, _distribute_point_to_stations(along, stops, 1.0), strict=True):
                     _accumulate(total, actions, share)
             for along, actions in zip(stops, held, strict=True):
-                onto_node(stations[along], seam.id, actions)
+                onto_node(spots[along], seam.id, actions)
             continue
         tip, upper_at, upper_point = (0.0, seam.length, seam.end) if free[0] else (seam.length, 0.0, seam.start)
         under = sorted((abs(seam.locate(point)[0] - tip), key) for key, point in position.items()

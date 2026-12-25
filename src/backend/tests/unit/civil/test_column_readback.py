@@ -81,7 +81,7 @@ def test_column_takeoff_roles_are_not_interchangeable(fault):
     main = dict(role="Main", mark=3, qty=4, diameter_mm=12, grade="SD40", length_m=.8)
     tie = dict(role="Tie", mark=4, qty=6, diameter_mm=9, grade="SR24", length_m=.63)
     materials = dict(main_rebar_grade="SD40", tie_rebar_grade="SR24", fc_mpa=23.5, fy_main_mpa=390)
-    design = dict(bar_count=4, bar_diameter_mm=12, width_mm=200, passed=True)
+    design = dict(bar_count=4, bar_diameter_mm=12, width_mm=200, depth_mm=200, passed=True)
     main["length_m"] = .76
     cuts = _cuts([tie, main], (.2, .2, .2), materials, design, "stub")
     assert cuts["status"] == "PRELIMINARY" and cuts["embedment_m"] is None
