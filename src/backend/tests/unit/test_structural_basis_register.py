@@ -4,15 +4,20 @@ from __future__ import annotations
 
 import copy
 
+from reportlab.pdfbase.pdfmetrics import stringWidth
+
 from app.services.calculators.civil_v2.profile_v2 import resolve_civil_v2_profile
+from app.services.generators.pdf_design_system import build_report_styles
 from app.services.generators.structural_basis_register import (
     cover_rows,
     floor_load_rows,
+    laps_billed,
     material_rows,
     pending_rows,
     roof_load_rows,
     standard_role,
 )
+from app.services.generators.structural_calc_generator import fit_column_words
 
 REGISTER = {"policy": {"rows": [{"source_field": "material_defaults.concrete_fck_mpa", "value": 25.0}]}}
 
@@ -101,3 +106,24 @@ def test_a_standard_without_site_data_is_not_reported_as_used():
     assert "Frozen Run Profile" in standard_role("DPT 1301/1302-61 (Seismic)", "SITE")
     assert "ยังไม่ใช่แรงลมของที่ตั้งจริง" in standard_role("DPT 1311-50 (Wind Load Reference)", "SITE")
     assert "Frozen Run Profile" in standard_role("ACI 318-19", "NEEDS_SITE_DATA")
+
+
+def test_bar_lengths_are_open_only_while_the_takeoff_leaves_them_out():
+    issued = {**HIP, "rebar_takeoff": {"bar_length_basis": "aci318-19/1"}}
+    old, new = ({row[0]: row[1] for row in pending_rows(run)}["ระยะทาบ ฝัง งอ และเหล็กเดือย"] for run in (HIP, issued))
+    assert old == "ยังไม่มีในแบบ" and not laps_billed(HIP)
+    assert "ACI 318-19" in new and "รอวิศวกรยืนยัน" in new and laps_billed(issued)
+
+
+def test_a_table_column_keeps_its_longest_word_whole():
+    styles = build_report_styles()
+    rows = [["Pad", "Column", "Level basis", "Result"], ["PC10", "C-D1", "below grade beam GB-13", "REVIEW"]]
+    widths = [26.0, 34.0, 200.0, 30.0]
+    fitted = fit_column_words(widths, rows, styles["th"], styles["td"])
+    assert abs(sum(fitted) - sum(widths)) < 1e-6
+    for column, width in enumerate(fitted):
+        for row, style in zip(rows, (styles["th"], styles["td"]), strict=True):
+            assert all(stringWidth(word, style.fontName, style.fontSize) + 12 <= width for word in row[column].split())
+    # A table with room for every word keeps its widths, and one without room for all is left alone.
+    assert fit_column_words([90.0] * 4, rows, styles["th"], styles["td"]) == [90.0] * 4
+    assert fit_column_words([20.0] * 4, rows, styles["th"], styles["td"]) == [20.0] * 4

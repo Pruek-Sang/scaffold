@@ -302,6 +302,74 @@ export function configureAuthTokenProvider(provider: AuthTokenProvider) {
   authTokenProvider = provider;
 }
 
+/** Stores the new token. False when the session changed while it was fetched. */
+type AuthTokenRenewal = (expired: string, renewed: string) => boolean;
+let storeRenewedToken: AuthTokenRenewal | null = null;
+type TokenRenewal = { expired: string; token: Promise<string | null> };
+let renewal: TokenRenewal | null = null;
+
+export function configureAuthTokenRenewal(store: AuthTokenRenewal | null) {
+  storeRenewedToken = store;
+  renewal = null;
+}
+
+/**
+ * Renews an expired token once, however many requests found it expired.
+ * The server limits renewals and ends every session when a cookie is reused.
+ */
+function renewToken(expired: string): Promise<string | null> {
+  if (renewal?.expired === expired) return renewal.token;
+  const store = storeRenewedToken;
+  if (!store || authTokenProvider() !== expired || explicitlySignedOut()) {
+    return Promise.resolve(null);
+  }
+  const attempt: TokenRenewal = {
+    expired,
+    token: refreshSession().then(
+      ({ access_token }) =>
+        store(expired, access_token) ? access_token : null,
+      (error: unknown) => {
+        // A lost connection may be tried again. A refusal is final.
+        if (!(error instanceof ApiError) && renewal === attempt) renewal = null;
+        return null;
+      },
+    ),
+  };
+  renewal = attempt;
+  return attempt.token;
+}
+
+async function reportsExpiredToken(response: Response): Promise<boolean> {
+  if (response.status !== 401) return false;
+  return (await toApiError(response.clone())).code === "E401001";
+}
+
+/** Sends a request, and repeats it once after renewing an expired token. */
+async function sendRequest(
+  path: string,
+  init: RequestInit & { headers: Headers },
+  explicitToken?: string | null,
+): Promise<Response> {
+  const token =
+    explicitToken === undefined ? authTokenProvider() : explicitToken;
+  if (token) init.headers.set("Authorization", `Bearer ${token}`);
+  const url = `${API_BASE_URL}/api/v1${path}`;
+  const response = await fetch(url, init);
+  if (
+    explicitToken !== undefined ||
+    !token ||
+    !(await reportsExpiredToken(response))
+  ) {
+    return response;
+  }
+  const renewed = await renewToken(token);
+  if (!renewed || authTokenProvider() !== renewed) return response;
+  // The server refused the token before it did any work, so nothing runs twice.
+  const headers = new Headers(init.headers);
+  headers.set("Authorization", `Bearer ${renewed}`);
+  return fetch(url, { ...init, headers });
+}
+
 // A negative hint prevents a post-logout visit from rotating a deleted cookie.
 // It never grants access. Only the server can authenticate a session.
 const signedOutKey = "scaffold.signedOut";
@@ -355,10 +423,15 @@ export async function registerUser(payload: {
 }
 
 export async function refreshSession(): Promise<AuthTokenResponse> {
-  return apiRequest<AuthTokenResponse>("/auth/refresh", {
-    method: "POST",
-    token: null,
-  });
+  const refresh = () =>
+    apiRequest<AuthTokenResponse>("/auth/refresh", {
+      method: "POST",
+      token: null,
+    });
+  // Tabs share one cookie, so they take turns to rotate it.
+  return "locks" in navigator
+    ? navigator.locks.request("scaffold.session", refresh)
+    : refresh();
 }
 
 export async function logoutUser(): Promise<void> {
@@ -1372,8 +1445,6 @@ export async function apiRequest<T>(
   path: string,
   options: ApiRequestOptions = {},
 ): Promise<T> {
-  const token =
-    options.token === undefined ? authTokenProvider() : options.token;
   const headers = new Headers({
     Accept: "application/json",
   });
@@ -1381,17 +1452,19 @@ export async function apiRequest<T>(
   if (options.body !== undefined) {
     headers.set("Content-Type", "application/json");
   }
-  if (token) {
-    headers.set("Authorization", `Bearer ${token}`);
-  }
 
-  const response = await fetch(`${API_BASE_URL}/api/v1${path}`, {
-    body: options.body === undefined ? undefined : JSON.stringify(options.body),
-    credentials: "include",
-    headers,
-    method: options.method ?? "GET",
-    signal: options.signal,
-  });
+  const response = await sendRequest(
+    path,
+    {
+      body:
+        options.body === undefined ? undefined : JSON.stringify(options.body),
+      credentials: "include",
+      headers,
+      method: options.method ?? "GET",
+      signal: options.signal,
+    },
+    options.token,
+  );
 
   if (!response.ok) {
     throw await toApiError(response);
@@ -1441,9 +1514,7 @@ async function apiBlobRequest(
   scope: PackageScope,
 ): Promise<Blob> {
   const headers = new Headers({ Accept: "application/zip" });
-  const token = authTokenProvider();
-  if (token) headers.set("Authorization", `Bearer ${token}`);
-  const response = await fetch(`${API_BASE_URL}/api/v1${path}`, {
+  const response = await sendRequest(path, {
     credentials: "include",
     headers,
     method: "GET",
@@ -1545,19 +1616,16 @@ async function apiBinaryRequest(
   accept: string,
   options: ApiRequestOptions = {},
 ): Promise<ExportDownload> {
-  const token =
-    options.token === undefined ? authTokenProvider() : options.token;
-  const headers = new Headers({ Accept: accept });
-  if (token) {
-    headers.set("Authorization", `Bearer ${token}`);
-  }
-
-  const response = await fetch(`${API_BASE_URL}/api/v1${path}`, {
-    credentials: "include",
-    headers,
-    method: options.method ?? "GET",
-    signal: options.signal,
-  });
+  const response = await sendRequest(
+    path,
+    {
+      credentials: "include",
+      headers: new Headers({ Accept: accept }),
+      method: options.method ?? "GET",
+      signal: options.signal,
+    },
+    options.token,
+  );
 
   if (!response.ok) {
     throw await toApiError(response);

@@ -30,6 +30,10 @@ def _points(route: Row) -> list[tuple[float, float]]:
     return [p for i, p in enumerate(points) if i == 0 or p != points[i - 1]]
 
 
+def _tap_order(pipe: Row) -> tuple[float, float, str]:
+    return pipe["distance_mm"], -pipe["dn_mm"], pipe["route_id"]
+
+
 def _pipes(ring: Polygon, floor_number: int, routes: list[Row]) -> tuple[list[Row], list[Row]]:
     """Closest cold supply and drain on this storey, and the runs that cross the room."""
     nearest: dict[str, Row] = {}
@@ -44,7 +48,8 @@ def _pipes(ring: Polygon, floor_number: int, routes: list[Row]) -> tuple[list[Ro
         row = {"system": system, "route_id": str(route["route_id"]), "dn_mm": float(route["diameter_mm"]),
                "distance_mm": round(gap, 1), "point_mm": [round(v, 1) for v in nearest_points(shape, ring)[0].coords[0]]}
         kept = nearest.get(system)
-        if kept is None or (row["distance_mm"], row["route_id"]) < (kept["distance_mm"], kept["route_id"]):
+        # Several pipes may cross the room. The largest is the one to tap, whatever the ids of this Run are.
+        if kept is None or _tap_order(row) < _tap_order(kept):
             nearest[system] = row
         inside = shape.intersection(ring)
         for part in getattr(inside, "geoms", [inside]):

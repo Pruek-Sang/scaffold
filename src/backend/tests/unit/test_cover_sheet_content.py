@@ -7,13 +7,17 @@ import math
 from types import SimpleNamespace
 from zipfile import ZipFile
 
+import pymupdf
 import pytest
+from reportlab.lib.units import mm
 from reportlab.pdfgen import canvas
 
 from app.services.exports import DOCUMENT_GENERATORS
 from app.services.generators.cover_sheet_content import (
     DOCUMENTS,
+    SYMBOLS,
     discipline_rows,
+    draw_symbols,
     index_layout,
     index_rows,
     issued_sheets,
@@ -35,6 +39,24 @@ def _archive(*names: str) -> bytes:
 
 def test_every_document_of_a_run_has_a_name_in_the_index():
     assert set(DOCUMENTS) == set(DOCUMENT_GENERATORS)
+
+
+def test_every_symbol_of_the_list_is_drawn():
+    out = io.BytesIO()
+    sheet = canvas.Canvas(out, pagesize=(120 * mm, 240 * mm))
+    draw_symbols(sheet, 10 * mm, 230 * mm, 100 * mm, 220 * mm, ("Helvetica", "Helvetica-Bold"), 9.0)
+    sheet.save()
+    page = pymupdf.open(stream=out.getvalue(), filetype="pdf")[0]
+    ink = page.get_drawings()
+    words = page.get_text("words")
+    for index, (kind, _title, _meaning) in enumerate(SYMBOLS):
+        # The symbol column of this row, without the band and the line behind it.
+        cell = pymupdf.Rect(11 * mm, (10 + 20 * index) * mm, 36 * mm, (30 + 20 * index) * mm)
+        shapes = [d for d in ink if d["rect"] in cell]
+        text = {word[4] for word in words if pymupdf.Rect(word[:4]) in cell}
+        assert shapes or text, kind
+        if kind == "elevation":
+            assert text == {"A2", "1", "2", "3", "4"} and len(shapes) == 5
 
 
 def test_sheets_are_counted_from_the_issued_file():

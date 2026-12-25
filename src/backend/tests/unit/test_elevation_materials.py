@@ -97,6 +97,14 @@ def test_gable_closure_and_entry_show_only_on_the_sides_that_see_them() -> None:
     assert areas["EAST"]["porch"] == pytest.approx(1.0 * 0.15)
 
 
+@pytest.mark.parametrize("wall_id", ["0a5c", "f3b1"])
+def test_a_flush_ring_beam_shows_whatever_the_id_of_its_wall(wall_id: str) -> None:
+    wall = sheets.Surface("wall", box(0, 0, 4000, 3000), 100.0, wall_id)
+    tie = sheets.Surface("roof_tie", box(0, 2800, 4000, 3000), 100.0 - 1e-9, "RB-01")
+    shown = sheets.visible_surfaces([wall, tie], 0.0)
+    assert sheets.finish_areas(shown) == {"roof_tie": 0.8, "wall": 11.2}
+
+
 def test_ground_follows_the_entry_steps_and_stays_at_the_datum_without_them() -> None:
     assert sheets.ground_level(_scene()) == -150 and sheets.ground_level(None) == 0
     beam = {"ancillary_geometry": {"beams_v2": [

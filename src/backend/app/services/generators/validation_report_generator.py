@@ -8,7 +8,7 @@ from typing import Any
 
 from reportlab.lib import colors
 from reportlab.lib.units import mm
-from reportlab.platypus import KeepTogether, Paragraph, SimpleDocTemplate, Spacer
+from reportlab.platypus import CondPageBreak, KeepTogether, Paragraph, SimpleDocTemplate, Spacer
 
 from app.services.generators.base import (
     BaseGenerator,
@@ -93,6 +93,8 @@ _DOCUMENT_SCOPE = {
     "REBAR-SCHEDULE": "รหัสชิ้นส่วนและน้ำหนักเหล็กเสริม",
     "X3": "ขอบเขตที่ดิน ระยะร่น และทิศหน้าบ้าน",
 }
+
+HEADING_ROOM = 45 * mm  # A section heading starts a new page unless the head and first row of its table fit too.
 
 
 class ValidationReportGenerator(BaseGenerator):
@@ -297,6 +299,7 @@ class ValidationReportGenerator(BaseGenerator):
         story.append(Spacer(1, 5 * mm))
 
         # ── 2. Validation Rules Checked ──────────────────────────────────
+        story.append(CondPageBreak(HEADING_ROOM))
         story.append(Paragraph("2. รายการตรวจสอบตามเกณฑ์วิศวกรรม (Validation Rules Checked)", styles["h1"]))
         formatted_rules = [
             [_DISC_TH.get(d.upper(), d), r, o]
@@ -314,6 +317,7 @@ class ValidationReportGenerator(BaseGenerator):
         story.append(Spacer(1, 5 * mm))
 
         # ── 3. Document Coverage Cross-Check ─────────────────────────────
+        story.append(CondPageBreak(HEADING_ROOM))
         story.append(Paragraph("3. ทะเบียนเอกสารทั้งชุด (Document Register)", styles["h1"]))
         doc_coverage_rows: list[list[str]] = [
             [code, title, DISCIPLINES[letter], "เอกสารฉบับนี้" if code == "X2" else _DOCUMENT_SCOPE.get(code, "-")]
@@ -339,6 +343,7 @@ class ValidationReportGenerator(BaseGenerator):
         civil_v2 = civil_data.get("civil_v2") if isinstance(civil_data, dict) else None
         if isinstance(civil_v2, dict) and civil_v2.get("profile") and civil_v2.get("framing"):
             register = arch_data.get("roof_parameter_register") if isinstance(arch_data, dict) else None
+            story.append(CondPageBreak(HEADING_ROOM))
             story.append(Paragraph("3.1 งานโครงสร้างที่ยังต้องยืนยัน (Open Structural Items)", styles["h1"]))
             story.append(
                 build_fullwidth_table(
@@ -352,6 +357,7 @@ class ValidationReportGenerator(BaseGenerator):
             story.append(Spacer(1, 5 * mm))
 
         # ── 4. Design Standards Cited ────────────────────────────────────
+        story.append(CondPageBreak(HEADING_ROOM))
         story.append(Paragraph("4. มาตรฐานและกฎหมายอ้างอิง (Design Standards Cited)", styles["h1"]))
         standards_rows: list[list[str]] = [
             ["กฎกระทรวง 2566", "กฎกระทรวงกำหนดการรับน้ำหนักและความต้านทานของอาคาร", "โครงสร้าง (Civil)"],

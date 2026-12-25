@@ -11,6 +11,7 @@ from xml.sax.saxutils import escape
 from reportlab.lib import colors
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
+from reportlab.pdfbase.pdfmetrics import stringWidth
 from reportlab.platypus import (
     KeepTogether,
     PageBreak,
@@ -66,6 +67,7 @@ from app.services.generators.structural_basis_register import (
     ROOF_LOAD_HEADERS,
     cover_rows,
     floor_load_rows,
+    laps_billed,
     material_rows,
     pending_rows,
     roof_load_rows,
@@ -78,6 +80,32 @@ TEXT_COLOR = colors.HexColor("#111827")
 TEXT_SOFT = colors.HexColor("#374151")
 LINE_COLOR = colors.HexColor("#D1D5DB")
 HEADER_BG = colors.HexColor("#F3F4F6")
+
+
+def fit_column_words(
+    widths: list[float], rows: list[list[Any]], header: ParagraphStyle, body: ParagraphStyle, padding: float = 6.0,
+) -> list[float]:
+    """Widen the columns that would split a word, and take the width from columns with room to spare."""
+    words: list[float] = []
+    lines: list[float] = []
+    for column in range(len(widths)):
+        cells = [(str(row[column]), body if index else header) for index, row in enumerate(rows)
+                 if not isinstance(row[column], Paragraph)]
+        # Thai has no spaces between words, so its own line breaking applies.
+        words.append(2 * padding + 0.5 + max((stringWidth(word, style.fontName, style.fontSize)
+                                              for text, style in cells for word in text.split() if word.isascii()), default=0.0))
+        lines.append(2 * padding + 0.5 + max((stringWidth(text, style.fontName, style.fontSize) for text, style in cells), default=0.0))
+    if sum(words) > sum(widths):
+        return widths
+    fitted = [max(pair) for pair in zip(widths, words, strict=True)]
+    # Columns that hold their longest text on one line give first. Text that already wraps gives last.
+    for floors in ([max(word, line) for word, line in zip(words, lines, strict=True)], words):
+        spare = [max(0.0, width - floor) for width, floor in zip(fitted, floors, strict=True)]
+        excess = sum(fitted) - sum(widths)
+        if excess > 0 and sum(spare) > 0:
+            share = min(1.0, excess / sum(spare))
+            fitted = [width - share * room for width, room in zip(fitted, spare, strict=True)]
+    return fitted
 
 
 class StructuralCalcGenerator(BaseGenerator):
@@ -601,7 +629,7 @@ class StructuralCalcGenerator(BaseGenerator):
                     cell if isinstance(cell, Paragraph) else Paragraph(escape(str(cell)), st["td"])
                     for cell in row
                 ])
-        table = Table(wrapped, colWidths=scaled_widths, repeatRows=1, hAlign="LEFT")
+        table = Table(wrapped, colWidths=fit_column_words(scaled_widths, rows, st["th"], st["td"]), repeatRows=1, hAlign="LEFT")
         table.setStyle(self._table_style(row_count=len(wrapped)))
         story.append(table)
 
@@ -1281,7 +1309,9 @@ class StructuralCalcGenerator(BaseGenerator):
             story.append(Paragraph("Suspended slab checks between real beams", styles["h2"]))
             story.append(Paragraph(
                 "Room edges are not supports. Bars follow the governing beam bay. Openings and irregular bays keep this "
-                "as a lower limit and still need a trimmer design. Bar laps across rooms are not in the takeoff.",
+                "as a lower limit and still need a trimmer design. "
+                + ("The takeoff counts a lap or an anchorage at each room edge. An engineer confirms the splice positions."
+                   if laps_billed(civil_v2) else "Bar laps across rooms are not in the takeoff."),
                 styles["small"],
             ))
             # Keep issued bars (DB12@300) and Opening intact after the 6 pt padding on each side.
