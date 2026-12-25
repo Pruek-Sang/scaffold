@@ -568,6 +568,7 @@
         "tests/unit/civil/test_framing_register.py::test_stair_opening_is_cut_and_its_free_edges_are_listed",
         "tests/unit/civil/test_framing_register.py::test_two_rooms_in_one_bay_get_the_same_bay_steel",
         "tests/unit/test_cover_sheet_content.py::test_corners_turn_with_the_road",
+        "tests/unit/test_cover_sheet_content.py::test_every_symbol_of_the_list_is_drawn",
         "tests/unit/test_cover_sheet_content.py::test_cover_looks_at_the_corner_of_the_parking[parking0-\\u0e2b\\u0e19\\u0e49\\u0e32\\u0e0b\\u0e49\\u0e32\\u0e22--138]",
         "tests/unit/test_cover_sheet_content.py::test_cover_looks_at_the_corner_of_the_parking[parking1-\\u0e2b\\u0e19\\u0e49\\u0e32\\u0e02\\u0e27\\u0e32--42]",
         "tests/unit/test_cover_sheet_content.py::test_cover_says_what_the_set_does_not_carry",
