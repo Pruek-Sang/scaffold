@@ -32,6 +32,8 @@ from app.services.calculators.roof_parameter_register import (
 from app.services.calculators.structural_document import (
     StructuralCalculationEvidenceError,
     footing_pressure_label,
+    foundation_failures,
+    pile_load_label,
     resolve_structural_document_source,
     soil_basis_label,
     verify_structural_evidence_manifest,
@@ -918,8 +920,10 @@ class StructuralCalcGenerator(BaseGenerator):
                 sh_str = f"1W:{fnd['one_way_shear']['utilization']:.2f} / 2W:{fnd['punching_shear']['utilization']:.2f}"
                 rb_str = str((fnd.get("rebar") or {}).get("callout", ""))
             elif ftype == "pile_cap":
-                b_util = f"{fnd['pile_count']} piles (u={fnd['pile_utilization']:.2f})"
-                sh_str = f"1W:{'OK' if fnd['one_way_shear']['passed'] else 'NG'}"
+                b_util = pile_load_label(fnd)
+                punches = [part for part in fnd["punching_shear"].values() if isinstance(part, dict)]
+                sh_str = (f"1W:{'OK' if fnd['one_way_shear']['passed'] else 'NG'} / "
+                          f"2W:{'OK' if all(part['passed'] for part in punches) else 'NG'}")
                 rb_str = str((fnd.get("rebar") or {}).get("callout", ""))
             else:
                 b_util = footing_pressure_label(fnd, soil)
@@ -951,6 +955,8 @@ class StructuralCalcGenerator(BaseGenerator):
         fnd_style.add("VALIGN", (0, 1), (-1, -1), "TOP")
         t_fnd.setStyle(fnd_style)
         story.append(t_fnd)
+        for code, reasons in foundation_failures(civil_v2).items():
+            story.append(Paragraph(f"<b>ฐานราก {escape(code)} ไม่ผ่าน (FAIL)</b>: {escape(', '.join(reasons))}", styles["small"]))
         story.append(Spacer(1, 3 * mm))
 
         if purlin:
@@ -981,15 +987,16 @@ class StructuralCalcGenerator(BaseGenerator):
         if pile_caps:
             story.append(Paragraph("Pile cap schedule", styles["h2"]))
             pile_rows: list[list[Any]] = [[
-                "Cap", "Pile count", "Section size (mm)", "Pile length (m)",
+                "Cap", "Pile count", "Section size (mm)", "Draft capacity (kN)", "Pile length (m)",
             ]]
             for fnd in pile_caps:
                 length = fnd.get("pile_length_m")
                 pile_rows.append([
                     fnd["footing_code"], fnd["pile_count"], f"{fnd['pile_diameter_mm']:g}",
+                    f"{fnd['pile_safe_load_kn']:g}" if fnd.get("pile_safe_load_kn") else "NEEDS EVIDENCE",
                     f"{length:.3f}" if length is not None else "NEEDS EVIDENCE",
                 ])
-            self._append_table(story, pile_rows, [25, 25, 45, 55])
+            self._append_table(story, pile_rows, [20, 22, 36, 38, 44])
 
     def _append_civil_v2_purlin_summary(
         self,

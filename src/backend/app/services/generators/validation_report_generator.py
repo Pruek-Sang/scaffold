@@ -10,6 +10,7 @@ from reportlab.lib import colors
 from reportlab.lib.units import mm
 from reportlab.platypus import CondPageBreak, KeepTogether, Paragraph, SimpleDocTemplate, Spacer
 
+from app.services.calculators.structural_document import foundation_failures
 from app.services.generators.base import (
     BaseGenerator,
     GeneratorInput,
@@ -178,10 +179,12 @@ class ValidationReportGenerator(BaseGenerator):
             )
         civil_data = input_data.calc_results.get("civil", {})
         if isinstance(civil_data, dict):
+            failures = foundation_failures(civil_data.get("civil_v2") or {})
             rule_outcomes.extend(
                 [
                     ["Civil", humanize_validation_rule("Dead load defined"), "PASS" if civil_data.get("slab_dead_load_kn_m2", 0) > 0 else "WARNING"],
-                    ["Civil", humanize_validation_rule("Footing design present"), "PASS" if civil_data.get("footing", {}) else "WARNING"],
+                    ["Civil", humanize_validation_rule("Footing design present"), "FAIL" if failures else "PASS" if civil_data.get("footing", {}) else "WARNING"],
+                    *(["Civil", f"ฐานราก {code} ไม่ผ่าน: {', '.join(reasons)}", "FAIL"] for code, reasons in failures.items()),
                 ]
             )
         sanitary_data = input_data.calc_results.get("sanitary", {})

@@ -417,7 +417,7 @@ def test_isolated_combined_and_pile_cap_benchmarks() -> None:
     assert cf["bearing"]["q_gross_kpa"] <= 80.0 + 1e-6
     assert cf["length_m"] > 3.6
 
-    # 3. Pile cap (1 to 4 piles under P + Mx + My)
+    # 3. Pile cap under P + Mx + My
     prof_soft = resolve_civil_v2_profile({"soil_bearing_kpa": 35.0, "pile_capacity_kn": 200.0})
     pc = design_pile_cap_aci318(
         cap_code="PC1", column_label="C-B2", grid_ref="B-2", x_m=5.0, y_m=8.0,
@@ -432,7 +432,7 @@ def test_isolated_combined_and_pile_cap_benchmarks() -> None:
     assert pc["pile_uplift_detected"] is False
 
 
-@pytest.mark.parametrize("piles", (1, 2, 3, 4))
+@pytest.mark.parametrize("piles", range(1, 10))
 def test_pile_cap_bars_fit_the_side_they_run_along(piles: int) -> None:
     from app.services.calculators.civil_v2.rebar_takeoff import bar_kg_per_m
 
@@ -457,6 +457,44 @@ def test_pile_cap_bars_fit_the_side_they_run_along(piles: int) -> None:
         assert cap["width_m"] > cap["length_m"]
         assert cap["rebar"]["bar_sets"][0]["cut_length_m"] > cap["rebar"]["bar_sets"][1]["cut_length_m"]
         assert "B.W." not in cap["rebar"]["callout"]
+
+
+def test_pile_cap_adds_piles_until_every_pile_carries_its_share() -> None:
+    """HIP column B-2 on 50 kPa soil needs a fifth pile of 200 kN. A load beyond the largest cap must say that it fails."""
+    from app.services.calculators.structural_document import foundation_failures
+
+    def cap(p_kn: float, moment: float = 0.0, capacity: float = 200.0) -> dict[str, Any]:
+        return design_pile_cap_aci318(
+            cap_code="PC5", column_label="C-B2", grid_ref="B-2", x_m=5.0, y_m=8.0, col_c1_m=0.20, col_c2_m=0.35,
+            service_p_kn=p_kn, service_mx_knm=moment, service_my_knm=moment, factored_pu_kn=1.41 * p_kn,
+            factored_mux_knm=1.41 * moment, factored_muy_knm=1.41 * moment, cover_height_m=0.70, pedestal_m=0.40,
+            profile=resolve_civil_v2_profile({"soil_bearing_kpa": 50.0, "pile_capacity_kn": capacity}),
+        )
+
+    hip = cap(776.318)
+    assert hip["pile_count"] == 5 and hip["passed"] and hip["pile_utilization"] <= 1.0
+    counts = []
+    for p_kn in range(100, 1551, 50):
+        for moment in (0.0, 20.0):
+            row = cap(float(p_kn), moment)
+            assert row["passed"], (p_kn, moment, foundation_failures({"foundations": [row]}))
+            piles = row["pile_coordinates_local_m"]
+            assert len(piles) == row["pile_count"]
+            assert all(math.dist(a, b) >= row["pile_spacing_m"] - 0.001 for i, a in enumerate(piles) for b in piles[:i])
+            assert all(abs(math.fsum(p[axis] for p in piles)) < 0.001 for axis in (0, 1))
+            # The edge of the cap stays clear of every pile, and the piles carry the column, the cap and the fill over it.
+            for axis, side in ((0, row["width_m"]), (1, row["length_m"])):
+                assert side / 2 - max(abs(p[axis]) for p in piles) >= 0.30 - 0.001 or row["pile_count"] == 3
+            area = row["width_m"] * row["length_m"]
+            weight = area * row["depth_m"] * 24.0 + 0.70 * (18.0 * (area - 0.16) + 24.0 * 0.16)
+            assert math.fsum(row["pile_reactions_service_kn"]) == pytest.approx(p_kn + weight, abs=0.05)
+            if not moment:
+                counts.append(row["pile_count"])
+    assert counts == sorted(counts) and counts[0] == 1 and counts[-1] == 9
+    failed = cap(2400.0)
+    assert failed["pile_count"] == 9 and failed["passed"] is False
+    assert any("Pile load" in text for text in foundation_failures({"foundations": [failed]})["PC5"])
+    assert foundation_failures({"foundations": [hip]}) == {}
 
 
 def test_cz_purlin_dsm_and_ec3_checks() -> None:

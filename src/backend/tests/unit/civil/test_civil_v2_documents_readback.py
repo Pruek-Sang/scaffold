@@ -279,6 +279,44 @@ def test_str_calc_prints_frozen_member_sections_and_discloses_unknown_pile_lengt
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("capacity", (200.0, 20.0))
+async def test_a_failed_pile_cap_is_stated_in_every_document(capacity: float) -> None:
+    """The same house with a usable pile and with a pile that no cap of the largest size can use."""
+    from app.services.calculators.structural_document import foundation_failures
+    from app.services.generators.unbilled_work import unbilled_work
+    from app.services.generators.validation_report_generator import ValidationReportGenerator
+    from app.services.structure_review import failed_members
+    from tests.unit.civil.test_civil_v2_benchmarks import _synthetic_two_storey_house
+
+    result = run_civil_v2_pipeline(
+        spec={"civil": {"soil_bearing_kpa": 50.0, "foundation_mode": "pile_cap", "pile_capacity_kn": capacity}},
+        architecture_geometry=_synthetic_two_storey_house(),
+    )
+    source = _combined_footing_input(result)
+    caps = result["civil_v2"]["foundations"]
+    failed = set(foundation_failures(result["civil_v2"]))
+    assert failed == {row["footing_code"] for row in caps if not row["passed"]}
+    assert bool(failed) is (capacity == 20.0)
+    assert {name for name in failed_members(result) if name.startswith("Foundation")} == {f"Foundation {c}" for c in failed}
+    piles, = [row for row in unbilled_work(source) if row["ref"] == "unbilled.pile"]
+    assert piles["quantity"] == sum(row["pile_count"] for row in caps) and piles["amount"] is None
+    for code, generator in (("STR-CALC", StructuralCalcGenerator()), ("C4", FoundationPlanGenerator()),
+                            ("X2", ValidationReportGenerator())):
+        text = " ".join(_extract_pdf_text((await generator.generate(source)).content).split())
+        for row in caps:
+            if code != "X2":
+                flag = " CHECK" if row["footing_code"] in failed else ""
+                assert f"{row['pile_count']} piles (u={row['pile_utilization']:.2f}){flag}" in text, (code, row)
+        if code != "X2":
+            assert (") CHECK" in text) is bool(failed), code
+        for name in failed:
+            assert f"{name} " in text and "Pile load" in text, (code, name)
+        assert ("Pile load" in text) is bool(failed), code
+        if code == "X2":
+            assert f"(Foundation Design) {'FAIL' if failed else 'PASS'}" in text
+
+
+@pytest.mark.asyncio
 async def test_combined_footing_axes_and_reactions_are_printed_on_both_pdfs(pytestconfig) -> None:
     from tests.helpers.run_consistency import check_bearing_from_reactions
     from tests.unit.civil.test_civil_v2_benchmarks import _combined_footing_scenario

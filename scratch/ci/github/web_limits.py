@@ -87,6 +87,43 @@ class Watch(threading.Thread):
                 "peaks": sorted(peaks.values(), key=lambda r: -r["mib"])[:12], "before_restart": before}
 
 
+def foundation_findings(folder):
+    """What the issued documents say about the foundations. The web uses soft soil and piles."""
+    import pymupdf
+
+    text = {}
+    for code in ("STR-CALC", "C4", "X2"):
+        with pymupdf.open(folder / f"{code}.pdf") as document:
+            text[code] = " ".join(" ".join(page.get_text().split()) for page in document)
+    found = [f"{code} has no pile cap" for code in ("STR-CALC", "C4") if "piles (u=" not in text[code]]
+    found += [f"{code} marks a pile cap" for code in ("STR-CALC", "C4") if re.search(r"piles \(u=[\d.]+\) CHECK", text[code])]
+    found += [f"{code} pile use {use}" for code in ("STR-CALC", "C4")
+              for use in re.findall(r"piles \(u=([\d.]+)\)", text[code]) if float(use) > 1]
+    if "(Foundation Design) PASS" not in text["X2"]:
+        found.append("X2 foundation check did not pass")
+    return found
+
+
+def panel_findings(folder):
+    """The main panel needs its own floor space, clear of every door that swings."""
+    import zipfile
+
+    with zipfile.ZipFile(folder / "FLR-PLAN-DXF.zip") as archive:
+        pending, panels = [json.loads(archive.read("proofs/drawing_set_model.json"))], []
+        while pending:
+            row = pending.pop()
+            if isinstance(row, dict):
+                panels += [row] if isinstance(row.get("placement_review"), dict) else []
+                pending.extend(row.values())
+            elif isinstance(row, list):
+                pending.extend(row)
+    if not panels:
+        return ["No reviewed panel in the drawing set"]
+    return sorted({f"{panel.get('panel_id')} {panel['placement_review']['status']} "
+                   f"{panel['placement_review'].get('obstacles')}" for panel in panels
+                   if panel["placement_review"]["status"] != "plan_screened"})
+
+
 def main(family, hand, out):
     watch = Watch(os.getenv("PY_SPY"))
     watch.start()
@@ -108,6 +145,7 @@ def main(family, hand, out):
                 for code, record in issued.items():
                     extension = record["file_format"]
                     (folder / f"{code}.{extension}").write_bytes(house.download(code, record, extension))
+                result["versions"][-1].update(foundations=foundation_findings(folder), panel=panel_findings(folder))
     except ParityError as exc:
         result["stopped"] = str(exc)
     except Exception as exc:  # Only the type is safe on a public log.
@@ -119,7 +157,8 @@ def main(family, hand, out):
     (Path(out) / "result.json").write_text(json.dumps(result, indent=1), encoding="utf8")
     print(json.dumps(result, indent=1))
     promoted = [v["promotion"] for v in result["versions"]] == [None, "promoted", "promoted"]
-    return 0 if promoted and "stopped" not in result and result["memory"]["restarts"] == 0 else 1
+    sound = all(v.get("foundations") == [] == v.get("panel") for v in result["versions"])
+    return 0 if promoted and sound and "stopped" not in result and result["memory"]["restarts"] == 0 else 1
 
 
 if __name__ == "__main__":
