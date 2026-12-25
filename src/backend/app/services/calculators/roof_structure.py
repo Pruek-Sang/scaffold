@@ -564,16 +564,16 @@ def plan_roof_structure(geometry: Row, frame: Row | None, gravity: Row | None, p
             posts.append({**post, "on": code, "bottom_mm": bottom, "design": _post_design(post["top_mm"] - bottom, node["actions_kn"])})
         # The steel beam beside a gable ridge stands on posts over the inner columns.
         for stand in design.get("posts") or []:
-            under = next((c for c in columns.values() if math.dist((c["x_mm"], c["y_mm"]), (stand["x_mm"], stand["y_mm"])) <= 1), None)
+            foot = next((c for c in columns.values() if math.dist((c["x_mm"], c["y_mm"]), (stand["x_mm"], stand["y_mm"])) <= 1), None)
             beam = next(m for m in design["members"] if m["role"] == "ridge_side_beam")
             pressed = next((r for r in trace.get("columns", []) if r["column_id"] == stand["column_id"]), None)
-            if under is None or pressed is None:
+            if foot is None or pressed is None:
                 gaps.append(f"{beam['id']} has a post without a column")
                 continue
-            bottom, top = tops.get(under["id"], float(ring_top)), float(stand["top_mm"]) - PACKER
-            posts.append({"code": f"SP-{len(posts) + 1:02d}", "x_mm": under["x_mm"], "y_mm": under["y_mm"], "top_mm": round(top, 1),
-                          "members": [beam["id"]], "actions_kn": pressed["actions_kn"], "kind": "column", "on": under["code"],
-                          "column_id": under["id"], "bottom_mm": bottom, "design": _post_design(top - bottom, pressed["actions_kn"])})
+            bottom, top = tops.get(foot["id"], float(ring_top)), float(stand["top_mm"]) - PACKER
+            posts.append({"code": f"SP-{len(posts) + 1:02d}", "x_mm": foot["x_mm"], "y_mm": foot["y_mm"], "top_mm": round(top, 1),
+                          "members": [beam["id"]], "actions_kn": pressed["actions_kn"], "kind": "column", "on": foot["code"],
+                          "column_id": foot["id"], "bottom_mm": bottom, "design": _post_design(top - bottom, pressed["actions_kn"])})
 
     # Beam sizes, limited by the openings below them.
     openings = _heads(geometry, top_floor, lines)
