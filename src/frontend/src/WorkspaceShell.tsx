@@ -59,6 +59,9 @@ import {
 
 const LazyCanvasPage = lazy(() => import("./components/Canvas2D/CanvasPage"));
 const LazyBriefChat = lazy(() => import("./components/BriefMode/BriefChat"));
+const LayoutDraftLinks = lazy(
+  () => import("./components/Canvas2D/LayoutDraftLinks"),
+);
 const LazyDocumentsPage = lazy(() => import("./components/DocumentsPage"));
 const ProjectPickerPage = lazy(() =>
   import("./components/ProjectPickerPage").then((m) => ({
@@ -619,6 +622,11 @@ function PageContent({ activePage }: { activePage: ShellPage }) {
       }
       return (
         <Suspense fallback={<FullPageStatus label="Loading Documents" />}>
+          <LayoutDraftLinks
+            projectId={projectId}
+            page="documents"
+            openRunId={runs[0]}
+          />
           <LazyDocumentsPage projectId={projectId} designRunId={runs[0]} />
         </Suspense>
       );

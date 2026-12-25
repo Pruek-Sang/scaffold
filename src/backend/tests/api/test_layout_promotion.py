@@ -1,6 +1,9 @@
 """A room swap may replace the active design only once, and only when every gate passes."""
 
 import asyncio
+import io
+import json
+import zipfile
 from types import SimpleNamespace
 from uuid import UUID, uuid4
 
@@ -142,12 +145,43 @@ async def test_failed_swap_leaves_the_active_design_unchanged(case, house, monke
     assert [row["code"] for row in state["gates"] if row["status"] == "FAIL"], state
     if case == "preview-from-another-run":
         assert any(row["code"] == "VIEWER" and row["status"] == "FAIL" for row in state["gates"])
+    listed, = (await house.call("GET", house.base + "/specs/layout-drafts")).json()
+    assert (listed["spec_id"], listed["version"], listed["status"]) == (result["spec_id"], 2, "held")
+    # A draft keeps only a run that finished its calculation. A failed run has nothing to open.
+    calculated = case not in {"run-not-created", "run-fails", "discipline-fails-midway"}
+    assert (listed["design_run_id"], listed["run_status"]) == (
+        (result["design_run_id"], "completed") if calculated else (None, None))
+    if case == "document-missing":
+        await _open_draft_by_run(house, result["design_run_id"])
     # The source can still be previewed, and the same request finishes the same draft.
     assert await house.draft() == body
     if case in {"run-not-created", "document-missing"}:
         retried = await house.commit(body)
         assert retried.status_code == 201 and retried.json()["spec_id"] == result["spec_id"], retried.text
         assert await house.revisions() == {1: (house.spec_id, False), 2: (result["spec_id"], True)}
+        assert (await house.call("GET", house.base + "/specs/layout-drafts")).json() == []
+
+
+async def _open_draft_by_run(house, draft_run):
+    """Every page and file of an open draft must come from its own run."""
+    async def package(audience, run_id=None):
+        return await house.call(
+            "GET", f"{house.base}/packages/{audience}.zip", params={"run_id": run_id} if run_id else None)
+
+    canvas = await house.call("GET", house.base + "/canvas-data", params={"run_id": draft_run})
+    assert canvas.status_code == 200 and canvas.json()["run_id"] == draft_run, canvas.text[:300]
+    preview = await package("preview", draft_run)
+    assert preview.status_code == 200, preview.text
+    with zipfile.ZipFile(io.BytesIO(preview.content)) as files:
+        assert json.loads(files.read("manifest.json"))["design_run_id"] == draft_run
+    issued = await package("owner", draft_run)
+    assert (issued.status_code, issued.json()["detail"]["code"]) == (409, "draft_not_promoted")
+    # The source has no files yet. Neither spelling may fall back to the files of the draft.
+    for run_id in (None, house.run["id"]):
+        source = await package("preview", run_id)
+        assert (source.status_code, source.json()["detail"]["code"]) == (409, "preview_empty")
+    unknown = await package("preview", str(uuid4()))
+    assert (unknown.status_code, unknown.json()["detail"]["code"]) == (404, "run_not_found")
 
 
 @pytest.mark.asyncio

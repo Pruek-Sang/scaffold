@@ -83,7 +83,12 @@ function LegacyCanvasRedirect() {
   return <Navigate to={{ pathname: "/canvas", search, hash }} replace />;
 }
 
+/** Where the reader was going before sign-in. Only the router sets this, so it stays in the app. */
+type ReturnState = { returnTo?: string } | null;
+
 function RequireAuth() {
+  const { pathname, search, hash } = useLocation();
+  const returnState: ReturnState = { returnTo: pathname + search + hash };
   const accessToken = useAuthStore((state) => state.accessToken);
   const setAccessToken = useAuthStore((state) => state.setAccessToken);
   const setUser = useAuthStore((state) => state.setUser);
@@ -135,17 +140,24 @@ function RequireAuth() {
       refreshQuery.error instanceof ApiError &&
       refreshQuery.error.status === 429
     ) {
+      const wait = refreshQuery.error.retryAfterSeconds;
       return (
         <main className="auth-shell">
           <section className="auth-card" role="alert">
             <h1>ตรวจสอบเซสชันบ่อยเกินไป</h1>
-            <p>กรุณารอสักครู่ก่อนโหลดหน้านี้ใหม่ หรือเข้าสู่ระบบอีกครั้ง</p>
-            <Link to="/login">เข้าสู่ระบบ</Link>
+            <p>
+              {wait
+                ? `โหลดหน้านี้ใหม่ได้ในอีกประมาณ ${Math.ceil(wait / 60)} นาที หรือเข้าสู่ระบบอีกครั้งเพื่อกลับมาหน้านี้`
+                : "กรุณารอสักครู่ก่อนโหลดหน้านี้ใหม่ หรือเข้าสู่ระบบอีกครั้ง"}
+            </p>
+            <Link to="/login" state={returnState}>
+              เข้าสู่ระบบ
+            </Link>
           </section>
         </main>
       );
     }
-    return <Navigate to="/login" replace />;
+    return <Navigate to="/login" replace state={returnState} />;
   }
 
   if (accessToken && meQuery.isPending) {
@@ -153,7 +165,7 @@ function RequireAuth() {
   }
 
   if (accessToken && meQuery.isError) {
-    return <Navigate to="/login" replace />;
+    return <Navigate to="/login" replace state={returnState} />;
   }
 
   return <Outlet />;
@@ -161,6 +173,7 @@ function RequireAuth() {
 
 function AuthPage({ mode }: { mode: "login" | "register" }) {
   const navigate = useNavigate();
+  const returnState = useLocation().state as ReturnState;
   const queryClient = useQueryClient();
   const setAccessToken = useAuthStore((state) => state.setAccessToken);
   const [displayName, setDisplayName] = useState("");
@@ -186,7 +199,7 @@ function AuthPage({ mode }: { mode: "login" | "register" }) {
     onSuccess: async (response) => {
       setAccessToken(response.access_token);
       await queryClient.invalidateQueries({ queryKey: ["me"] });
-      navigate("/", { replace: true });
+      navigate(returnState?.returnTo ?? "/", { replace: true });
     },
   });
 
@@ -283,7 +296,10 @@ function AuthPage({ mode }: { mode: "login" | "register" }) {
         </form>
         <p className="auth-switch">
           {mode === "login" ? "ยังไม่มีบัญชี?" : "มีบัญชีแล้ว?"}{" "}
-          <Link to={mode === "login" ? "/register" : "/login"}>
+          <Link
+            to={mode === "login" ? "/register" : "/login"}
+            state={returnState}
+          >
             {mode === "login" ? "สร้างบัญชี" : "เข้าสู่ระบบ"}
           </Link>
         </p>

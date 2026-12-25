@@ -5,7 +5,7 @@ from __future__ import annotations
 from inspect import signature
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import uuid4
 
 import pytest
@@ -20,6 +20,7 @@ from app.schemas.design_runs import CalcResultResponse, DesignRunResponse
 from app.schemas.filters import ProjectFilterParams, ProjectSortParams
 from app.schemas.spec import LayoutPromotionRead
 from app.services import design_runs as service
+from app.services import package_bundles as bundles
 
 pytestmark = pytest.mark.asyncio
 
@@ -74,6 +75,14 @@ async def test_layout_poll_keeps_all_gate_fields_without_geometry() -> None:
     assert _projection(db, 0) == {"id", *LayoutPromotionRead.model_fields}
     assert "bim.layout_drafts.spec_id =" in _sql(db, 0)
     assert "bim.layout_drafts.project_id =" in _sql(db, 0)
+
+
+async def test_draft_list_never_reads_geometry_or_promoted_rows() -> None:
+    db = SimpleNamespace(execute=AsyncMock(return_value=[]))
+    assert await specs.list_layout_drafts(SimpleNamespace(id=uuid4()), db) == []
+    sql = _sql(db, 0)
+    assert "geometry" not in sql and "bim.layout_drafts.gates" not in sql
+    assert "bim.layout_drafts.project_id =" in sql and "bim.layout_drafts.status !=" in sql
 
 
 async def test_project_total_is_one_aggregate_with_the_same_visibility_and_filter() -> None:
@@ -149,3 +158,36 @@ async def test_boq_access_loads_one_snapshot_and_rejects_cross_run_reuse() -> No
     with pytest.raises(ValueError, match="Mismatched design run"):
         await ExportService()._load_generation_data(db, uuid4(), authorized_run=run)
     assert db.execute.await_count == 2
+
+
+@pytest.mark.parametrize(("found", "draft", "audience", "refusal"), [
+    (None, None, "preview", (404, "run_not_found")),
+    ("failed", None, "preview", (409, "run_not_completed")),
+    ("completed", "held", "owner", (409, "draft_not_promoted")),
+    ("completed", "held", "preview", None),
+    ("completed", "promoted", "owner", None),
+    ("completed", None, "owner", None),
+])
+async def test_zip_uses_the_requested_run_and_never_issues_a_draft(
+    found: str | None, draft: str | None, audience: str, refusal: tuple[int, str] | None,
+) -> None:
+    run = None if found is None else SimpleNamespace(id=uuid4(), spec_id=uuid4(), status=found)
+    rows = MagicMock()
+    rows.scalars.return_value.first.return_value = run
+    db = MagicMock(execute=AsyncMock(return_value=rows), scalar=AsyncMock(return_value=draft))
+    project_id, run_id = uuid4(), uuid4()
+    with (
+        patch.object(bundles, "_get_project_or_error", return_value=MagicMock(id=project_id)),
+        patch.object(bundles, "_get_latest_design_run_or_error") as latest,
+        patch.object(bundles, "_load_export_map", return_value={}) as read_exports,
+    ):
+        with pytest.raises(bundles.PackageBundleError) as exc:
+            await bundles.build_project_package(db, project_id, audience, {"Project Owner"}, run_id)
+    latest.assert_not_called()
+    assert {project_id, run_id} <= set(db.execute.await_args.args[0].compile().params.values())
+    if refusal:
+        assert (exc.value.status_code, exc.value.code) == refusal
+        read_exports.assert_not_called()
+    else:
+        assert exc.value.code in {"preview_empty", "package_incomplete"}
+        assert run is not None and read_exports.call_args.args[1] == run.id

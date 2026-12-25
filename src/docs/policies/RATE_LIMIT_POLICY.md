@@ -12,6 +12,8 @@ SCAFFOLD uses **slowapi** with `InMemoryStorage` for rate limiting. Redis is exp
 | Login (`POST /api/v1/auth/login`) | 5 attempts | 15 minutes | E429002 |
 | Token refresh (`POST /api/v1/auth/refresh`) | 20 attempts | 1 hour | E429002 |
 
+Every full page load rotates the refresh cookie once, so ordinary page loads count towards the refresh limit. `Retry-After` on a 429 is the time until the oldest counted request leaves the moving window. If the counter cannot be read, it is the whole window.
+
 ## Implementation
 
 Rate limiting is applied via slowapi's `@Limiter.limit()` decorator on individual routes and `Limiter` middleware for global limits. The limiter is initialized in the FastAPI app lifespan with:

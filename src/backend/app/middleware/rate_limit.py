@@ -31,7 +31,9 @@ Usage in routes:
 from __future__ import annotations
 
 import logging
+import math
 import os
+import time
 from ipaddress import ip_address
 
 from fastapi import Request
@@ -216,12 +218,11 @@ async def rate_limit_exceeded_handler(
 
     Returns a machine-readable 429 with:
     - Content-Type: application/json
-    - Retry-After header derived from the exceeded limit window
+    - Retry-After header: seconds until the oldest counted request leaves the window
     - Structured error body with the original detail string
 
-    Retry-After derivation:
-    - Parse the limit string (e.g., "5 per 1 minute", "20 per 1 hour")
-    - Default to 60 seconds if parsing fails
+    If the counter cannot be read, Retry-After is the whole window of the limit
+    string (e.g., "20 per 1 hour"), or 60 seconds if that cannot be parsed.
     """
     logger.warning(
         "Rate limit exceeded: client=%s path=%s detail=%s",
@@ -230,14 +231,29 @@ async def rate_limit_exceeded_handler(
         exc.detail,
     )
 
-    # Derive Retry-After from the limit detail string
-    retry_seconds = _parse_retry_after_from_detail(str(exc.detail))
+    retry_seconds = _seconds_until_allowed(request)
+    if retry_seconds is None:
+        retry_seconds = _parse_retry_after_from_detail(str(exc.detail))
 
     return JSONResponse(
         status_code=429,
         content={"detail": str(exc.detail)},
         headers={"Retry-After": str(retry_seconds)},
     )
+
+
+def _seconds_until_allowed(request: Request) -> int | None:
+    """Read when the exceeded moving window frees its next slot. Reading does not count a request."""
+    exceeded = getattr(request.state, "view_rate_limit", None)
+    if not exceeded:
+        return None
+    try:
+        item, identifiers = exceeded
+        reset_time = request.app.state.limiter.limiter.get_window_stats(item, *identifiers).reset_time
+        return min(max(1, math.ceil(reset_time - time.time())), item.get_expiry())
+    except Exception as exc:
+        logger.warning("Rate limiter: could not read the window reset time: %s", exc)
+        return None
 
 
 def _parse_retry_after_from_detail(detail: str) -> int:

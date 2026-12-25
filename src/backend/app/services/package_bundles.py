@@ -13,6 +13,7 @@ from sqlalchemy.orm import load_only
 
 from app.models.bim_core import Floor, Project, ProjectSpec, Room
 from app.models.drawing_export import Export
+from app.models.layout_draft import LayoutDraft
 from app.models.run_results import DesignRun
 from app.services.cross_artifact_trace import build_engineer_package_parity
 from app.services.engineer_signoff import SignoffServiceError, has_complete_project_signoff, has_preliminary_basis
@@ -280,7 +281,9 @@ async def build_project_package(
     project_id: uuid.UUID,
     audience: str,
     role_names: set[str],
+    run_id: uuid.UUID | None = None,
 ) -> PackageBundle:
+    """Bundle the files of ``run_id``. Without it, use the latest run of the active revision."""
     normalized_audience = normalize_audience(audience)
 
     if not user_can_download_package(normalized_audience, role_names):
@@ -291,9 +294,13 @@ async def build_project_package(
         )
 
     project = await _get_project_or_error(db, project_id)
-    design_run = await _get_latest_design_run_or_error(
-        db, project_id, include_snapshot=normalized_audience == "contractor",
-    )
+    include_snapshot = normalized_audience == "contractor"
+    if run_id is None:
+        design_run = await _get_latest_design_run_or_error(db, project_id, include_snapshot=include_snapshot)
+    else:
+        design_run = await _get_requested_design_run_or_error(
+            db, project_id, run_id, normalized_audience, include_snapshot=include_snapshot,
+        )
 
     if normalized_audience == "contractor":
         try:
@@ -706,6 +713,42 @@ async def _get_latest_design_run_or_error(
             "No design run is available for package assembly",
             missing_codes=list(PACKAGE_DOCUMENT_CODES["owner"]),
         )
+    return design_run
+
+
+async def _get_requested_design_run_or_error(
+    db: AsyncSession,
+    project_id: uuid.UUID,
+    run_id: uuid.UUID,
+    audience: str,
+    *,
+    include_snapshot: bool,
+) -> DesignRun:
+    """The run the reader has open. Another run is never used in its place."""
+    fields = (DesignRun.id, DesignRun.spec_id, DesignRun.status, DesignRun.created_at, DesignRun.finished_at)
+    projection = (
+        load_only(*fields, DesignRun.input_snapshot, raiseload=True)
+        if include_snapshot else load_only(*fields, raiseload=True)
+    )
+    design_run = (await db.execute(
+        select(DesignRun).options(projection)
+        .where(DesignRun.id == run_id, DesignRun.project_id == project_id)
+    )).scalars().first()
+    if design_run is None:
+        raise PackageBundleError(404, "run_not_found", "This design run is not in the project")
+    if design_run.status != "completed":
+        raise PackageBundleError(409, "run_not_completed", "This design run has not completed")
+    if audience != "preview":
+        # A draft that never became the active design can be reviewed but not issued.
+        draft_status = await db.scalar(
+            select(LayoutDraft.status).where(
+                LayoutDraft.project_id == project_id, LayoutDraft.spec_id == design_run.spec_id)
+        )
+        if draft_status is not None and draft_status != "promoted":
+            raise PackageBundleError(
+                409, "draft_not_promoted",
+                "This layout is a draft. Only its preliminary preview package can be downloaded",
+            )
     return design_run
 
 

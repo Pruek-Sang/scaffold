@@ -422,7 +422,9 @@ describe("scaffoldApi Wave 2/3 endpoint contracts", () => {
     const { init, url } = firstRequest(fetchMock);
     const headers = headersOf(init);
 
-    expect(url).toBe("/api/v1/projects/project-1/packages/engineer.zip");
+    expect(url).toBe(
+      "/api/v1/projects/project-1/packages/engineer.zip?run_id=run-1",
+    );
     expect(init.method).toBe("GET");
     expect(init.credentials).toBe("include");
     expect(headers.get("Accept")).toBe("application/zip");
