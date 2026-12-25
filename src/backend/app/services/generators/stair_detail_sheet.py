@@ -168,7 +168,7 @@ def _section(view: DetailView, row: Row, length: float) -> None:
     for edge in row["edges"]:
         guard = edge.get("guard")
         ink, dash, name = (ACCENT_NAVY, (), f"{guard['code']} ") if guard else (DRAFT, (3, 2), "ราว ")
-        points = [p[:2] for p in _guard_line(guard)] if guard else edge["line_mm"]
+        points = [(p[0], p[1]) for p in _guard_line(guard)] if guard else edge["line_mm"]
         (a, _), (b, _) = local_shape(row, LineString(points)).coords
         base = edge["level_mm"]
         view.pen(ink, 0.8, dash)

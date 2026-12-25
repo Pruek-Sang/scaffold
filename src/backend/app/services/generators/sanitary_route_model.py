@@ -771,6 +771,13 @@ def _coordinate_site_drain(input_data: GeneratorInput, segment: SanitarySegment)
             "status": "NEEDS_SITE_AND_FOUNDATION_SOURCE",
         }})
     radius_m = segment.diameter_mm / 2000
+    if input_data.spec_json.get("site_drain_lane_version"):
+        # Runs without this mark keep their issued lanes. The pipe router measures from the outside of the pipe. A lane that is only clear by the nominal
+        # radius counts as a crossing there, and the whole main then drops below the founding level.
+        from app.services.calculators.pipe_dimensions import pipe_size
+        from app.services.sanitary_route_design import CLEARANCE_M
+
+        radius_m = pipe_size(segment.material, segment.diameter_mm).outside_mm / 2000 + CLEARANCE_M
     plot = Polygon(points)
     corridor = plot.buffer(-radius_m)
     footings = []

@@ -42,14 +42,29 @@ def _check_structure(ancillary, cv):
         assert design["effective_depth_mm"] == round(depth, 1)
         service = weight + beam["wall_dead_kn"] + beam["tributary_slab_dead_kn"]
         assert beam["total_service_dead_kn"] == pytest.approx(service)
-        assert len(set(beam["support_stack_ids"])) == 2
-        for stack, base, storey in zip(
-            beam["support_stack_ids"], beam["support_column_ids"], beam["storey_column_ids"], strict=True
-        ):
+        # Statics again from the listed point loads. A stair beam may rest on another beam or on a post.
+        length = beam["center_length_m"]
+        points = beam.get("point_loads") or []
+        assert all(0 <= p["at_m"] <= length + 1e-6 for p in points)
+        far = service / 2 + sum(p["dead_kn"] * p["at_m"] for p in points) / length
+        ends = (service + sum(p["dead_kn"] for p in points) - far, far)
+        stacks = [stack for stack in beam["support_stack_ids"] if stack]
+        assert len(set(stacks)) == len(stacks)
+        assert len(stacks) == len(beam["support_column_ids"]) == len(beam["storey_column_ids"])
+        for stack, base, storey in zip(stacks, beam["support_column_ids"], beam["storey_column_ids"], strict=True):
             assert columns[base]["stack_id"] == columns[storey]["stack_id"] == stack
             assert columns[base]["floor_number"] == 1
             assert columns[storey]["floor_number"] == beam["floor_number"]
-            reactions[stack] += service / 2
+        for index, stack in enumerate(beam["support_stack_ids"]):
+            if stack:
+                reactions[stack] += ends[index]
+                continue
+            support = beam["supports"][index]
+            held = [p for b in ancillary["beams_v2"] if b["id"] == support["beam_id"] for p in b.get("point_loads") or []
+                    if p["from"] == beam["beam_code"] or p["from"] == support.get("code")]
+            # A post adds its own weight below the beam that it holds.
+            assert any(p["dead_kn"] == pytest.approx(ends[index], abs=1e-6) or (
+                support["kind"] == "post" and 0 < p["dead_kn"] - ends[index] < 5) for p in held), beam["beam_code"]
     for row in framing["column_reactions"]:
         assert row["components"]["dead_slab_beam_wall_kn"] == pytest.approx(reactions.pop(row["stack_id"], 0))
     assert not reactions

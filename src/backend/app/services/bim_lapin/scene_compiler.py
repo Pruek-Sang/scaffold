@@ -829,7 +829,7 @@ def _build_stairs_and_voids(
                             "height_m": float((sg.get("profile") or {}).get(
                                 "rail_centreline_height_mm", 900.)) / 1000.,
                             "seated": bool((sg.get("profile") or {}).get("guard_post_setback_mm")),
-                            **({"bars_between": rail_bars[stair_id]} if stair_id in (rail_bars or {}) else {}),
+                            **({"bars_between": rail_bars[stair_id]} if rail_bars and stair_id in rail_bars else {}),
                         }
                     )
 
