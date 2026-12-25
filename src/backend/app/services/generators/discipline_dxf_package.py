@@ -3273,7 +3273,8 @@ def _reflow_room_annotations(
                 and str(entity.dxf.get("layer", "")).startswith("A-FIXT")
                 and _xdata_value(entity, "quantity_source") == "false"
             )
-            or (architecture_plan and str(entity.dxf.get("layer", "")).startswith("A-DOOR")
+            or ((architecture_plan or ceiling_plan)
+                and str(entity.dxf.get("layer", "")).startswith("A-DOOR")
                 and entity.dxftype() in {"ARC", "LINE", "LWPOLYLINE", "INSERT"})
             or (ceiling_plan and set(_xdata_values(entity)) & {"RCP_LIGHT", "RCP_SWITCH"})
             or (power_plan and entity.dxftype() == "INSERT"
