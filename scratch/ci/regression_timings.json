@@ -770,6 +770,8 @@
         "tests/unit/test_section_dimensions.py::test_dimension_check_rejects_wrong_missing_moved_hidden_and_duplicated_values",
         "tests/unit/test_section_dimensions.py::test_hip_cut_leaves_the_wall_it_followed_and_muji_cuts_stay",
         "tests/unit/test_section_dimensions.py::test_parking_cut_states_the_free_height_under_the_member_that_limits_it",
+        "tests/unit/test_section_dimensions.py::test_plan_axes_carry_the_names_and_positions_of_the_column_lines[offset0]",
+        "tests/unit/test_section_dimensions.py::test_plan_axes_carry_the_names_and_positions_of_the_column_lines[offset1]",
         "tests/unit/test_section_dimensions.py::test_run_without_the_civil_v2_grid_keeps_its_earlier_section",
         "tests/unit/test_section_dimensions.py::test_section_shows_each_bay_the_total_and_every_level_step[HIP-A-A]",
         "tests/unit/test_section_dimensions.py::test_section_shows_each_bay_the_total_and_every_level_step[HIP-B-B]",

@@ -13,6 +13,7 @@ from app.services.calculators.section_station import CrossWall, OpenArea, clear_
 from app.services.generators.base import DXFFloorInput, DXFSectionLineInput
 from app.services.generators.cad_truth_gate import _verify_section_dimensions
 from app.services.generators.drawing_conventions import APPID_SCAFFOLD
+from app.services.generators.dxf_generator import DXFGenerator, _plan_grid_axes
 from app.services.generators.dxf_section_elevation_views import draw_section_views, section_framing_sources
 from app.services.generators.section_dimensions import (
     grid_dimensions,
@@ -358,3 +359,28 @@ def test_section_texts_stay_apart_at_the_printed_size(name: str, scale: int) -> 
             for second in rows[index + 1:]:
                 a, b = first.bounds, second.bounds
                 assert a[2] <= b[0] or b[2] <= a[0] or a[3] <= b[1] or b[3] <= a[1], (first.text, second.text)
+
+
+@pytest.mark.parametrize("offset", [(2075.0, 3075.0), (20000.0, 0.0)])
+def test_plan_axes_carry_the_names_and_positions_of_the_column_lines(offset: tuple[float, float]) -> None:
+    """MUJI has four lines across. Three even axes would put the name B on another line."""
+    bounds = (2075.0, 3075.0, 12425.0, 13425.0)
+    across = {"A": 2.075, "B": 5.375, "C": 9.125, "D": 12.425}
+    along = {"1": 3.075, "2": 8.875, "3": 13.425}
+    rows = [{"axis_direction": direction, "axis_label": label, "position_m": position}
+            for direction, lines in (("Y", along), ("X", across)) for label, position in lines.items()]
+    rows.append({"axis_direction": "X", "axis_label": "E", "position_m": 15.0})
+
+    axes = _plan_grid_axes(rows, bounds)
+    assert axes[0] == tuple((label, 1000 * value) for label, value in across.items())
+    assert axes[1] == tuple((label, 1000 * value) for label, value in along.items())
+    assert [x for _name, x in _plan_grid_axes([], bounds)[0]] == [2075.0, 7250.0, 12425.0]
+
+    space = ezdxf.new("R2010", setup=True)
+    space.appids.add(APPID_SCAFFOLD)
+    model = space.modelspace()
+    DXFGenerator()._draw_grid(model, axes, 10350.0, 10350.0, *offset, "audit", source_origin=bounds[:2])
+    names = {round(text.dxf.align_point.x - offset[0] + bounds[0]): text.dxf.text
+             for text in model.query("TEXT") if text.dxf.text.isalpha()}
+    assert names == {round(1000 * value): label for label, value in across.items()}
+    assert len(model.query("LINE")) == len(model.query("CIRCLE")) == 7

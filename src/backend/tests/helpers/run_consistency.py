@@ -207,9 +207,38 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         assert report["verdict"] == "PASS" and report["floor_count"] == len(geometry["floors"]), report["errors"]
         return f"Plan dimensions only, {report['floor_count']} floor(s), PDF SHA256 {report['pdf_sha256']}"
 
+    def plan_axes_are_the_column_lines():
+        from zipfile import ZipFile
+
+        import ezdxf
+
+        frame = {(row["axis_direction"], row["axis_label"]): 1000 * float(row["position_m"])
+                 for row in geometry["ancillary_geometry"].get("structural_grids_v2") or []}
+        if not frame:
+            return "No column lines in this run"
+        plans = 0
+        with ZipFile(io.BytesIO(files["FLR-PLAN-DXF"])) as package:
+            for name in (n for n in package.namelist() if n.endswith(".dxf")):
+                drawn = {}
+                drawing = ezdxf.read(io.StringIO(package.read(name).decode("utf8")))
+                for line in drawing.modelspace().query("LINE"):
+                    tags = [str(tag.value) for tag in line.get_xdata("SCAFFOLD")] if line.has_xdata("SCAFFOLD") else []
+                    if "GRID" not in tags:
+                        continue
+                    direction = "X" if abs(line.dxf.start.x - line.dxf.end.x) < 1 else "Y"
+                    label = next(tag[5:] for tag in tags if tag.startswith("axis="))
+                    drawn.setdefault((direction, label), set()).add(
+                        round(line.dxf.start.x if direction == "X" else line.dxf.start.y))
+                if drawn:
+                    plans += 1
+                    assert drawn == {key: {round(value)} for key, value in frame.items()}, (name, drawn, frame)
+        assert plans
+        return f"{len(frame)} column lines have the same name and position in {plans} plan drawings"
+
     # Supplemental evidence on the existing record-only CAD row. This does not assess other views.
     if directory and "FLR-PLAN-DXF" in files:
         check("FLR-PLAN-DXF", floor_plan_dimensions)
+        check("FLR-PLAN-DXF", plan_axes_are_the_column_lines)
 
     def one_basis():
         basis = {code: row.get("design_basis_hash") for code, row in metadata.items()}

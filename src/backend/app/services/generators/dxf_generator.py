@@ -9,6 +9,7 @@ import logging
 import math
 import uuid
 import zipfile
+from collections.abc import Mapping, Sequence
 from dataclasses import asdict, replace
 from typing import Any, cast
 
@@ -867,6 +868,32 @@ def _room_annotation_x(
         return violation_count, abs(candidate - left), -nearest_clearance
 
     return min((left, right), key=rank)
+
+
+PlanAxes = tuple[tuple[str, float], ...]
+
+
+def _plan_grid_axes(
+    grids: Sequence[Mapping[str, Any]], bounds: tuple[float, float, float, float],
+) -> tuple[PlanAxes, PlanAxes]:
+    """Named column lines crossing one floor, or three even reference axes when no frame exists yet."""
+    min_x, min_y, max_x, max_y = bounds
+    if not grids:
+        middle_x, middle_y = min_x + (max_x - min_x) / 2.0, min_y + (max_y - min_y) / 2.0
+        return (("A", min_x), ("B", middle_x), ("C", max_x)), (("1", min_y), ("2", middle_y), ("3", max_y))
+
+    def lines(direction: str, low: float, high: float) -> PlanAxes:
+        found: dict[str, float] = {}
+        for row in grids:
+            label = str(row.get("axis_label") or "").strip()
+            if str(row.get("axis_direction") or "").upper() != direction or not label or row.get("position_m") is None:
+                continue
+            position = round(1000.0 * float(row["position_m"]), 3)
+            if low - 1.0 <= position <= high + 1.0:
+                found.setdefault(label, position)
+        return tuple(sorted(found.items(), key=lambda item: item[1]))
+
+    return lines("X", min_x, max_x), lines("Y", min_y, max_y)
 
 
 def _floor_bounds_mm(floor: Any) -> tuple[float, float, float, float]:
@@ -2386,7 +2413,10 @@ class DXFGenerator(BaseGenerator):
             )
             paper_bounds = _sheet_model_bounds(source_bounds, drawing_scale)
 
-            self._draw_grid(asm.msp, total_w, total_h, min_x, min_y, audit_tag)
+            grid_axes = _plan_grid_axes(section_grid_sources(input_data.spec_json), source_bounds)
+            self._draw_grid(
+                asm.msp, grid_axes, total_w, total_h, min_x, min_y, audit_tag, source_origin=(min_x, min_y),
+            )
             self._draw_floor_plan_label(
                 asm.msp,
                 floor.floor_number,
@@ -2418,7 +2448,7 @@ class DXFGenerator(BaseGenerator):
                     audit_tag,
                     draw_wall_outline=not floor.wall_segments,
                     drawing_scale=drawing_scale,
-                    grid_x_positions=(min_x, min_x + total_w / 2.0, max_x),
+                    grid_x_positions=tuple(x for _name, x in grid_axes[0]),
                     door_sweeps_by_room=door_sweeps,
                     fixtures_by_room=fixtures_by_room,
                 )
@@ -2592,13 +2622,9 @@ class DXFGenerator(BaseGenerator):
                 floor_offset_x = offset_x - min_x
                 floor_offset_y = -min_y
 
+                grid_axes = _plan_grid_axes(section_grid_sources(input_data.spec_json), floor_bounds)
                 self._draw_grid(
-                    asm.msp,
-                    total_w,
-                    total_h,
-                    offset_x,
-                    0.0,
-                    audit_tag,
+                    asm.msp, grid_axes, total_w, total_h, offset_x, 0.0, audit_tag, source_origin=(min_x, min_y),
                 )
                 self._draw_floor_plan_label(
                     asm.msp,
@@ -2635,11 +2661,7 @@ class DXFGenerator(BaseGenerator):
                         drawing_scale=drawing_scale,
                         door_sweeps_by_room=door_sweeps,
                         fixtures_by_room=fixtures_by_room,
-                        grid_x_positions=(
-                            offset_x,
-                            offset_x + total_w / 2.0,
-                            offset_x + total_w,
-                        ),
+                        grid_x_positions=tuple(x + floor_offset_x for _name, x in grid_axes[0]),
                     )
                 self._draw_floor_dimensions(
                     asm.msp,
@@ -3009,13 +3031,9 @@ class DXFGenerator(BaseGenerator):
                     )
                     normalized_status = _normalize_source_status(raw_status)
 
+                    grid_axes = _plan_grid_axes(section_grid_sources(input_data.spec_json), source_bounds)
                     self._draw_grid(
-                        asm.msp,
-                        total_w,
-                        total_h,
-                        min_x,
-                        min_y,
-                        audit_tag,
+                        asm.msp, grid_axes, total_w, total_h, min_x, min_y, audit_tag, source_origin=(min_x, min_y),
                     )
                     self._draw_floor_plan_label(
                         asm.msp,
@@ -3052,11 +3070,7 @@ class DXFGenerator(BaseGenerator):
                             drawing_scale=drawing_scale,
                             door_sweeps_by_room=door_sweeps,
                             fixtures_by_room=fixtures_by_room,
-                            grid_x_positions=(
-                                min_x,
-                                min_x + total_w / 2.0,
-                                max_x,
-                            ),
+                            grid_x_positions=tuple(x for _name, x in grid_axes[0]),
                         )
                         # Build dim_source_map entry using same object_counter as _draw_dimensions
                         room_name = str(_item_value(room, "name", "")).strip()
@@ -3692,62 +3706,36 @@ class DXFGenerator(BaseGenerator):
     def _draw_grid(
         self,
         msp: Any,
+        axes: tuple[PlanAxes, PlanAxes],
         total_w: float,
         total_h: float,
         offset_x: float,
         offset_y: float,
         audit_tag: str,
+        *,
+        source_origin: tuple[float, float],
     ) -> None:
-        """Draw three structural reference axes per direction, not a 1 m mesh."""
+        """Draw the named reference axes of one floor, not a 1 m mesh."""
         # Separate the horizontal and vertical axis bubbles at each corner.
         # A 100 mm tail made the A/3 bubbles overlap after projection to paper.
         extension = PLAN_GRID_EXTENSION_MM
-        x_positions = (0.0, total_w / 2.0, total_w)
-        y_positions = (0.0, total_h / 2.0, total_h)
-        for index, gx in enumerate(x_positions):
-            axis = chr(ord("A") + index)
-            x = offset_x + gx
-            line = msp.add_line(
-                (x, offset_y - extension),
-                (x, offset_y + total_h + extension),
-                dxfattribs={"layer": "A-GRID"},
-            )
-            xdata = xdata_strings("GRID", f"axis={axis}", audit_tag)
+        shift = (offset_x - source_origin[0], offset_y - source_origin[1])
+        rows = [
+            (name, (x + shift[0], offset_y - extension), (x + shift[0], offset_y + total_h + extension), True)
+            for name, x in axes[0]
+        ] + [
+            (name, (offset_x - extension, y + shift[1]), (offset_x + total_w + extension, y + shift[1]), False)
+            for name, y in axes[1]
+        ]
+        for name, start, end, vertical in rows:
+            line = msp.add_line(start, end, dxfattribs={"layer": "A-GRID"})
+            xdata = xdata_strings("GRID", f"axis={name}", audit_tag)
             line.set_xdata(APPID_SCAFFOLD, xdata)
-            bubble = msp.add_circle(
-                (x, offset_y + total_h + extension),
-                radius=120.0,
-                dxfattribs={"layer": "A-GRID"},
-            )
+            centre = end if vertical else start
+            bubble = msp.add_circle(centre, radius=120.0, dxfattribs={"layer": "A-GRID"})
             bubble.set_xdata(APPID_SCAFFOLD, xdata)
-            label = msp.add_text(axis, dxfattribs={"layer": "A-GRID", "height": 150})
-            label.set_placement(
-                Vec2(x, offset_y + total_h + extension),
-                align=TextEntityAlignment.MIDDLE_CENTER,
-            )
-            label.set_xdata(APPID_SCAFFOLD, xdata)
-        for index, gy in enumerate(y_positions, start=1):
-            y = offset_y + gy
-            line = msp.add_line(
-                (offset_x - extension, y),
-                (offset_x + total_w + extension, y),
-                dxfattribs={"layer": "A-GRID"},
-            )
-            xdata = xdata_strings("GRID", f"axis={index}", audit_tag)
-            line.set_xdata(APPID_SCAFFOLD, xdata)
-            bubble = msp.add_circle(
-                (offset_x - extension, y),
-                radius=120.0,
-                dxfattribs={"layer": "A-GRID"},
-            )
-            bubble.set_xdata(APPID_SCAFFOLD, xdata)
-            label = msp.add_text(
-                str(index), dxfattribs={"layer": "A-GRID", "height": 150}
-            )
-            label.set_placement(
-                Vec2(offset_x - extension, y),
-                align=TextEntityAlignment.MIDDLE_CENTER,
-            )
+            label = msp.add_text(name, dxfattribs={"layer": "A-GRID", "height": 150})
+            label.set_placement(Vec2(centre), align=TextEntityAlignment.MIDDLE_CENTER)
             label.set_xdata(APPID_SCAFFOLD, xdata)
 
     def _draw_floor_plan_label(
