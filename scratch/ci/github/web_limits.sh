@@ -21,7 +21,8 @@ python src/database/seeds/seed_standard_profiles.py
 python src/database/seeds/seed_catalog_price_v2.py
 python src/database/seeds/seed_geometry_type_catalog.py
 
-(cd src/backend && python -m pytest -c pytest.ini -o addopts= -q tests/unit/test_pilot_promotion.py)
+(cd src/backend && python -m pytest -c pytest.ini -o addopts= -q \
+  tests/unit/test_pilot_promotion.py tests/api/test_interrupted_documents.py)
 
 docker build -q -f Docker/Dockerfile.backend --target production -t scaffold-gateway-limits:local .
 docker run -d --name web-limits-gateway --network host --restart unless-stopped \

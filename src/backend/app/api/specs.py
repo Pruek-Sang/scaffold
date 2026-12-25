@@ -525,6 +525,7 @@ async def read_layout_promotion(
     db: AsyncSession = Depends(get_db),
 ) -> LayoutDraft | None:
     """Return how far a swapped revision got through its gates. Other revisions return null."""
+    await layout_drafts.release_interrupted(db, project.id, spec_id)
     # Polling needs the gate findings but never the draft's geometry tables.
     stmt = (
         select(LayoutDraft)

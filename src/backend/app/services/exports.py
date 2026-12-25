@@ -30,7 +30,6 @@ from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from dataclasses import replace
-from datetime import timedelta
 from typing import Any
 
 from sqlalchemy import and_, func, literal, or_, select, update
@@ -42,6 +41,7 @@ from app.models.bim_core import Project
 from app.models.drawing_export import Export, ExportBatch
 from app.models.run_results import BOQItem, CalcResult, DesignRun
 from app.services.spec_version import verified_spec_version
+from app.services.worker_lease import WORKER_LEASE, renewed
 from app.services.generators import (
     GeneratorInput,
     generate_arch_boq,
@@ -1952,7 +1952,7 @@ def _phase27_quality_metadata(
 # CAD/PDF generators use process-wide fonts and replay caches. A single lane also
 # prevents a burst of individual requests from running alongside a full batch.
 _RENDER_EXECUTOR = ThreadPoolExecutor(max_workers=1, thread_name_prefix="export-render")
-_EXPORT_LEASE = timedelta(minutes=15)
+_EXPORT_LEASE = WORKER_LEASE
 
 
 def _render_export(
@@ -2247,6 +2247,23 @@ class ExportService:
         release_read_transaction: bool = False,
     ) -> list[dict[str, Any]]:
         """Render a run off the API event loop and persist one coherent batch."""
+        batch_id = batch_id or uuid.uuid4()
+        # A server that dies here stops renewing, and the batch can be started again soon after.
+        async with renewed(update(ExportBatch).where(
+            ExportBatch.design_run_id == design_run_id, ExportBatch.batch_id == batch_id,
+            ExportBatch.status == "processing",
+        ).values(expires_at=func.now() + _EXPORT_LEASE)):
+            return await self._render_batch(
+                db, design_run_id, batch_id=batch_id, release_read_transaction=release_read_transaction)
+
+    async def _render_batch(
+        self,
+        db: AsyncSession,
+        design_run_id: uuid.UUID,
+        *,
+        batch_id: uuid.UUID,
+        release_read_transaction: bool,
+    ) -> list[dict[str, Any]]:
         mark = asyncio.get_running_loop().time()
         loaded = await self._load_generation_data(db, design_run_id)
         load_seconds = asyncio.get_running_loop().time() - mark
@@ -2256,7 +2273,6 @@ class ExportService:
             # The background entrypoint owns this read-only transaction.
             await db.rollback()
 
-        batch_id = batch_id or uuid.uuid4()
         loop = asyncio.get_running_loop()
         errors: list[dict[str, Any]] = []
         exports: list[Export] = []
