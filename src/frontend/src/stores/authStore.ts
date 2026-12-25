@@ -33,3 +33,32 @@ export const useAuthStore = create<AuthState>((set) => ({
       session: state.session + Number(state.user?.id !== user?.id),
     })),
 }));
+
+function tokenSubject(token: string): unknown {
+  try {
+    const payload = token.split(".")[1] ?? "";
+    return JSON.parse(atob(payload.replace(/-/g, "+").replace(/_/g, "/"))).sub;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Replaces an expired token without ending the session on screen.
+ * Another tab may have signed in with a different account since. Its cookie
+ * answers for that account, so the page starts again instead of mixing both.
+ */
+export function storeRenewedToken(
+  expired: string,
+  renewed: string,
+  restart: () => void = () => window.location.reload(),
+): boolean {
+  if (useAuthStore.getState().accessToken !== expired) return false;
+  const subject = tokenSubject(expired);
+  if (subject === undefined || subject !== tokenSubject(renewed)) {
+    restart();
+    return false;
+  }
+  useAuthStore.setState({ accessToken: renewed });
+  return true;
+}

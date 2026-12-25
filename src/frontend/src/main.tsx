@@ -4,9 +4,12 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter } from "react-router-dom";
 
 import App from "./App";
-import { configureAuthTokenProvider } from "./services/scaffoldApi";
+import {
+  configureAuthTokenProvider,
+  configureAuthTokenRenewal,
+} from "./services/scaffoldApi";
 import "./styles.css";
-import { useAuthStore } from "./stores/authStore";
+import { storeRenewedToken, useAuthStore } from "./stores/authStore";
 
 const rootElement = document.getElementById("root");
 
@@ -15,6 +18,9 @@ if (!rootElement) {
 }
 
 configureAuthTokenProvider(() => useAuthStore.getState().accessToken);
+configureAuthTokenRenewal((expired, renewed) =>
+  storeRenewedToken(expired, renewed),
+);
 
 const queryClient = new QueryClient({
   defaultOptions: {
