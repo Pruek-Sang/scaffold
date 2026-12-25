@@ -52,7 +52,9 @@ def _lintels(geometry: dict[str, Any]) -> list[tuple[str, float]]:
     """Lintels, sill beams and posts of A-24."""
     from app.services.calculators.opening_detail import opening_details
 
-    if not geometry.get("floors"):
+    # A plan sketch without wall and opening heights has no lintel to measure yet.
+    if not geometry.get("floors") or any(row.get("height_m") is None for key in ("walls", "openings")
+                                         for row in geometry.get(key) or []):
         return []
     return [(r["id"], r["lintel"]["concrete_m3"]) for r in opening_details(geometry) if r["lintel"]]
 

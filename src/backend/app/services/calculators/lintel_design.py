@@ -146,4 +146,4 @@ def bars_kg(design: Row, length_mm: float, count: int, bearing_mm: list[float] |
     b, h = design["section_mm"]
     link = 2 * (b + h - 4 * design["cover_mm"]) + 2 * 75
     links = (math.ceil(length_mm / design["link_spacing_mm"]) + 1) * link * UNIT_KG_M[LINK]
-    return (main + hangers + links) / 1000
+    return float(main + hangers + links) / 1000
