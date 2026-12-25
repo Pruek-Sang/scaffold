@@ -1,7 +1,6 @@
 """One floor code per use of a room, shared by the floor plan and BOQ-ARCH.
 
-A code groups the rooms whose floor must meet the same demands. It never names a material:
-the owner still has to choose one for each code.
+The use code identifies a group of rooms. Only the BOQ can identify a selected material.
 """
 
 from __future__ import annotations
@@ -11,32 +10,18 @@ from typing import Any
 
 from openpyxl.styles import Alignment, Font
 
-FLOOR_USES = {
-    "FL1": ("แห้ง", "ห้องแห้งในบ้าน", "วัสดุและบัวเชิงผนัง"),
-    "FL2": ("ใช้น้ำ", "ห้องที่ใช้น้ำ", "วัสดุ ค่ากันลื่น ระดับลดพื้น และกันซึม"),
-    "FL3": ("รถ", "ที่จอดรถ", "ผิวรับล้อรถ ค่ากันลื่น และความลาด"),
-    "FL4": ("โล่ง", "ระเบียงและเฉลียง", "วัสดุ ค่ากันลื่น ความลาด และกันซึม"),
-}
-_SPECIAL = {
-    **dict.fromkeys(("bathroom", "toilet", "shower", "powder_room", "kitchen", "laundry", "utility", "utility_room"), "FL2"),
-    **dict.fromkeys(("parking", "garage", "carport"), "FL3"),
-    **dict.fromkeys(("terrace", "balcony", "porch", "veranda"), "FL4"),
-}
+from app.services.calculators.boq_selection import FLOOR_USES, floor_code
+
 SHEET = "รหัสพื้นรายห้อง"
 
 
-def floor_code(room_type: Any) -> str | None:
-    """None when the room does not say what it is used for."""
-    kind = str(room_type or "").strip().lower()
-    return _SPECIAL.get(kind, "FL1") if kind else None
-
-
-def floor_code_note(room_types: Iterable[Any]) -> str | None:
+def floor_code_note(room_types: Iterable[Any], *, has_selection: bool = False) -> str | None:
     """Explain the codes used on one plan."""
     codes = sorted({code for kind in room_types if (code := floor_code(kind))})
     if not codes:
         return None
-    return "พื้น " + " ".join(f"{code} {FLOOR_USES[code][0]}" for code in codes) + " ยังไม่เลือกวัสดุ"
+    note = " ดูวัสดุใน BOQ-ARCH" if has_selection else " ยังไม่เลือกวัสดุ"
+    return "พื้น " + " ".join(f"{code} {FLOOR_USES[code][0]}" for code in codes) + note
 
 
 def floor_code_rows(rooms: Iterable[Mapping[str, Any]], items: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
@@ -68,7 +53,7 @@ def floor_code_sheet(book: Any, rows: list[dict[str, Any]], labels: Mapping[str,
             if isinstance(cell.value, float):
                 cell.number_format = "0.00"
 
-    line(("รหัสพื้นตรงกับผังพื้น ราคาในตารางยังเป็นรายการกลางรายการเดียวจนกว่าจะเลือกวัสดุ",), title=True)
+    line(("รหัสพื้นแสดงการใช้ห้อง ดูวัสดุและสถานะราคาในรายการ BOQ-ARCH ปริมาณรวมส่วนที่รอราคา",), title=True)
     page.merge_cells("A1:E1")
     line(("ลำดับ", "ห้อง", "รหัสพื้น", "ปริมาณใน BOQ (ตร.ม.)", "ต้องเลือกหรือยืนยัน"), title=True)
     for number, row in enumerate(rows, 1):

@@ -96,6 +96,86 @@ def test_quantities_come_from_room_area_slab_and_route_sources() -> None:
     ) == []
 
 
+@pytest.mark.parametrize("phases, amps", [(1, 80), (3, 40), (1, 40), (3, 80)])
+def test_panel_price_is_specific_to_both_final_ratings(phases: int, amps: int) -> None:
+    from app.services.calculators.disciplines.boq import _calc_boq
+    from app.services.calculators.house_result import HouseCalculationResult
+    from app.services.design_runs import _rating_mismatch
+
+    house = HouseCalculationResult()
+    house.electrical = {
+        "phase_count": phases, "main_breaker_a": float(amps),
+        "circuits": [{"circuit_id": "C-01", "poles": 1, "breaker_a": 10, "rcd_type": "MCB"}],
+    }
+    spec = {"rooms": [{"id": "a", "area_m2": 10, "type": "bedroom"}]}
+    rows = _calc_boq(spec, house)["items"]
+    panel, = [row for row in rows if row["kind"] == "distribution_panel"]
+    assert panel["catalog_code"] == f"ELEC-MDB-{phases}PH-{amps}A"
+    assert panel["quantity"] == 1 and panel["unit"] == "set"
+    assert panel["required_rating"] == {"phase_count": phases, "main_breaker_a": amps}
+    assert not _rating_mismatch(panel, {"catalog_presentation": {"data": panel["required_rating"]}})
+    for wrong in ({}, {"phase_count": 4 - phases, "main_breaker_a": amps},
+                  {"phase_count": phases, "main_breaker_a": amps + 1}):
+        assert _rating_mismatch(panel, {"catalog_presentation": {"data": wrong}})
+
+
+@pytest.mark.parametrize("phases, amps", [(None, 40), (True, 40), (2, 40), (3, None), (1, 0),
+                                         (3, True), (1, float("nan")), (1, 40.5)])
+def test_incomplete_panel_cannot_pick_a_generic_price(phases, amps) -> None:
+    from app.services.calculators.boq_selection import panel_selection
+
+    panel = panel_selection({"phase_count": phases, "main_breaker_a": amps})
+    assert panel["pricing_hold"] and "required_rating" not in panel
+    assert panel["catalog_code"].startswith("REQUIREMENT-")
+
+
+def test_floor_selections_survive_quantity_rebuild_and_pending_export() -> None:
+    from app.services.calculators.disciplines.architecture import _calc_architecture
+    from app.services.calculators.disciplines.boq import _calc_boq
+    from app.services.calculators.house_result import HouseCalculationResult
+    from app.services.design_runs import _pending_quantity
+    from app.services.generators.estimate_scope import pending_items
+    from app.services.generators.floor_finish_codes import floor_code_rows
+
+    rooms = [{"id": key, "room_type": use, "area_m2": area, "floor_number": 1}
+             for key, use, area in (("a", "bedroom", 20), ("b", "bathroom", 4),
+                                    ("c", "parking", 10), ("d", "terrace", 6))]
+    spec = {"rooms": rooms, "architecture": {"floor_material_by_use": {
+        "FL1": "TEST-DRY", "FL2": "TEST-WET", "FL3": "ARCH-FLOOR-FINISH-GENERIC",
+    }}}
+    original = deepcopy(spec)
+    house = HouseCalculationResult()
+    house.architecture = _calc_architecture(spec)
+    house.boq = _calc_boq(spec, house)
+    rebuilt = resolve_quantity_evidence(house.to_dict(), spec)
+    assert spec == original
+    assert verify_quantity_evidence_manifest(rebuilt["quantity_evidence_manifest"]) == []
+    for source in (house.boq, rebuilt):
+        finishes = [row for row in source["items"] if row["kind"] == "floor_finish"]
+        assert [row["catalog_code"] for row in finishes] == [
+            "TEST-DRY", "TEST-WET", "REQUIREMENT-FLOOR-FL3", "REQUIREMENT-FLOOR-FL4",
+        ]
+        assert [bool(row.get("pricing_hold")) for row in finishes] == [False, False, True, True]
+
+    floors = [row for row in rebuilt["items"] if row["kind"] == "floor_finish"]
+    held = [_pending_quantity(row, row.get("pricing_hold", "NO_PRICE_SOURCE: TEST-WET")) for row in floors[1:]]
+    pending = pending_items({"preliminary_boq_parameter_register": held}, "architecture", floors)
+    assert len(pending) == 3 and all(row["total_price_thb"] is None for row in pending)
+    assert [row["catalog_code"] for row in pending] == [row["catalog_code"] for row in floors[1:]]
+    sheet = floor_code_rows(rooms, [floors[0], *pending])
+    assert {row["room_id"]: row["boq_m2"] for row in sheet} == {"a": 21, "b": 4.2, "c": 10.5, "d": 6.3}
+    with pytest.raises(ValueError, match="Missing measured quantity"):
+        _pending_quantity({**floors[1], "section": "wall"}, "missing")
+    with pytest.raises(ValueError, match="Missing measured quantity"):
+        _pending_quantity({**floors[1], "quantity_trace": {"a": 4.2}}, "missing")
+
+    evidence = deepcopy(rebuilt["quantity_evidence_manifest"])
+    wet = next(row for row in evidence["items"] if row["quantity_evidence_id"] == "boq.floor_finish.b")
+    wet["catalog_code"] = "TEST-DRY"
+    _rehash(evidence)
+    assert any("floor catalog code differs" in error for error in verify_quantity_evidence_manifest(evidence))
+
+
 def test_cable_quantity_changes_with_geometry_route_length() -> None:
     short = resolve_quantity_evidence(
         _calc_results(route_length_m=8.0),

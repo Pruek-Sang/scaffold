@@ -358,14 +358,28 @@ def _pending_electrical(entry: dict[str, Any], reason: str) -> dict[str, Any]:
     return _pending_quantity(entry, reason)
 
 
+def _measured_floor(entry: dict[str, Any]) -> bool:
+    trace = entry.get("quantity_trace")
+    if not isinstance(trace, dict) or len(trace) != 1:
+        return False
+    room, measured = next(iter(trace.items()))
+    return (entry.get("discipline") == "architecture" and entry.get("section") == "floor_finish"
+            and entry.get("kind") == "floor_finish" and entry.get("unit") == "m2"
+            and bool(room) and measured == entry.get("quantity") and bool(entry.get("catalog_code"))
+            and entry.get("quantity_evidence_id") == f"boq.floor_finish.{room}")
+
+
 def _pending_quantity(entry: dict[str, Any], reason: str) -> dict[str, Any]:
-    if not entry.get("quantity_evidence_id") or entry.get("discipline") not in {"electrical", "door_window"}:
+    if not entry.get("quantity_evidence_id") or (
+        entry.get("discipline") not in {"electrical", "door_window"} and not _measured_floor(entry)
+    ):
         raise ValueError("Missing measured quantity evidence for a deferred price")
     return {
         **{key: entry[key] for key in (
             "quantity_evidence_id", "discipline", "section", "kind", "quantity", "unit", "description",
             "quantity_trace", "required_rating", "required_protection", "quantity_source_refs",
         ) if key in entry},
+        **({"catalog_code": entry["catalog_code"]} if _measured_floor(entry) else {}),
         "source_ids": entry.get("quantity_source_ids") or [],
         "status": "PRELIMINARY", "price_status": "UNPRICED", "finding": reason,
         "review_status": "ENGINEER REVIEW REQUIRED",
@@ -1198,6 +1212,10 @@ async def execute_design_run(
         wall_basis = build_brief_wall_thickness_basis(spec.spec_json, architecture_snapshot)
         if wall_basis is not None:
             runtime_snapshot["brief_wall_thickness_basis"] = wall_basis
+        if "floor_material_by_use" in declared_architecture:
+            choices = declared_architecture["floor_material_by_use"]
+            runtime_snapshot.setdefault("architecture", {})["floor_material_by_use"] = deepcopy(choices)
+            house_spec.setdefault("architecture", {})["floor_material_by_use"] = deepcopy(choices)
         from app.services.calculators.roof_design_first import resolve_residential_inputs
 
         residential_inputs=resolve_residential_inputs(
@@ -1887,9 +1905,15 @@ async def execute_design_run(
                     price_cache[cache_key] = error
             resolved_price = price_cache[cache_key]
             if isinstance(resolved_price, ValueError):
-                if (branch or boq_entry.get("required_rating")) and str(resolved_price).startswith((
+                if not str(resolved_price).startswith((
                     "NEEDS_CATALOG_SOURCE:", "NO_PRICE_SOURCE:", "CATALOG_UNIT_MISMATCH:",
                 )):
+                    raise resolved_price
+                if _measured_floor(boq_entry):
+                    preliminary_boq_register.append(_pending_quantity(boq_entry, str(resolved_price)))
+                    boq_warnings.append(str(resolved_price))
+                    continue
+                if branch or boq_entry.get("required_rating"):
                     reason = "ยังไม่มีราคาที่ตรงกับขนาดและหน่วยในบัญชีกลาง"
                     if branch:
                         reason = ("พบสินค้าตรงสเปกมากกว่าหนึ่งรุ่นในสมุดราคา" if "ambiguous" in str(resolved_price)
@@ -1897,9 +1921,7 @@ async def execute_design_run(
                     preliminary_boq_register.append(_pending_electrical(boq_entry, reason))
                     boq_warnings.append(f"{description} · {reason}")
                     continue
-                if parameter is None or not str(resolved_price).startswith((
-                    "NEEDS_CATALOG_SOURCE:", "NO_PRICE_SOURCE:", "CATALOG_UNIT_MISMATCH:",
-                )):
+                if parameter is None:
                     raise resolved_price
                 preliminary_boq_register.append({**parameter, "price_status": "UNPRICED", "finding": str(resolved_price)})
                 boq_warnings.append(str(resolved_price))

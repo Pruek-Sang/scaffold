@@ -1231,7 +1231,7 @@ class BOQGenerator(BaseGenerator):
         )
         floor_codes: list[dict[str, Any]] = []
         if self._doc_code == "BOQ-ARCH" and review is not None and input_data.spec_json.get("unbilled_work_version"):
-            floor_codes = floor_code_rows(input_data.rooms, input_data.boq_items)
+            floor_codes = floor_code_rows(input_data.rooms, [*input_data.boq_items, *pending])
             floor_code_sheet(wb, floor_codes, {
                 str(room["id"]): estimate_room_label(room) for room in input_data.rooms if room.get("id")})
         if self._doc_code == "BOQ-SAN":
