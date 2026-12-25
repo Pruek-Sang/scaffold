@@ -553,6 +553,7 @@ def _gable_load_transfer(
     beam_ends: tuple[float, float],
     members: list[dict[str, Any]],
     cos: float,
+    trace: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Trace sheet and purlins to rafters, the ridge hinge, the beams and the bearing columns."""
     u0, u1, _, _, peak = bounds
@@ -609,6 +610,12 @@ def _gable_load_transfer(
 
     beam_member, = [m for m in members if m["role"] == "ridge_side_beam"]
     bearing_rows = {"low": rows[outer["low"]], "high": rows[outer["high"]], "middle": rows[middle]}
+    if trace is not None:
+        for name, v in (("low", outer["low"]), ("high", outer["high"]), ("middle", middle)):
+            kind = "steel_points" if name == "middle" else "beam_points"
+            trace.setdefault(kind, []).extend(
+                {"source": f"RF-{(carry if name == 'middle' else name)[0].upper()}{i:02d}", "at_mm": tuple(frame.xy(u, v)),
+                 "actions_kn": actions} for i, (u, actions) in enumerate(seats[name], 1))
     columns: dict[str, tuple[float, float]] = {}
     reactions: dict[str, dict[str, float]] = {}
     carriers: dict[str, set[str]] = {}
@@ -787,6 +794,7 @@ def _canopy_load_transfer(
     us: list[float],
     rows: dict[float, list[dict[str, Any]]],
     members: list[dict[str, Any]],
+    trace: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Trace the canopy purlins to its rafters, the edge beam, the house ledger and four columns."""
     u0, u1, v0, v1 = bounds
@@ -856,6 +864,9 @@ def _canopy_load_transfer(
         shares = _distribute_point_to_stations(u, ends, 1.0)
         carry(rows[near], str(edge["id"]), shares, at_edge)
         carry(rows[far], str(ledger["id"]), shares, at_house)
+        if trace is not None:
+            trace.setdefault("face_points", []).append(
+                {"source": str(ledger["id"]), "at_mm": tuple(frame.xy(u, far)), "actions_kn": at_house})
         _accumulate(ledger_total, at_house)
     for member, row, v in ((edge, rows[near], near), (ledger, rows[far], ledger_v)):
         (start, _), (stop, _) = axis(member)
@@ -944,6 +955,19 @@ def draft_load_transfer(
     solved = plane["properties"]["solved_geometry"]
     drop = plane["properties"]["edge_trim"]["fascia_drop_mm"]
     return deepcopy(_rebuild_transfer(json.dumps([solved, drop, design["columns"], gravity], sort_keys=True)))
+
+
+def draft_load_trace(plane: dict[str, Any], gravity: dict[str, float] | None = None) -> dict[str, Any]:
+    """Point loads that one verified draft roof puts on the beams of the column lines."""
+    design = read_draft_design(plane)
+    if design is None:
+        return {}
+    solved = plane["properties"]["solved_geometry"]
+    drop = plane["properties"]["edge_trim"]["fascia_drop_mm"]
+    frame = (_gable if solved["roof_family"] == "gable" else _canopy)(solved, design["columns"], drop)
+    trace: dict[str, Any] = {}
+    frame["load_transfer"](roof_surface_loads(gravity), trace=trace)
+    return trace
 
 
 @lru_cache(maxsize=16)

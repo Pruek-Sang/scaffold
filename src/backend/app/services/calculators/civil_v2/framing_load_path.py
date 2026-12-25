@@ -849,6 +849,11 @@ def build_multi_storey_framing_and_load_path(
     # Freeze the roof against the actual storey IDs before any load is allocated.
     roof_frame = prepare_roof(columns) if prepare_roof is not None else None
     member_roof = roof_supports(columns) if roof_supports is not None else {}
+    # The head of a roof column stops where its designed ring beam or steel seat starts.
+    heads = member_roof.pop("column_tops_m", {})
+    for column in columns:
+        if column["id"] in heads:
+            column["height_m"] = round(heads[column["id"]] - column["z_bottom_m"], 4)
 
     # ── 3. Build structural beam lines along X and Y grid axes per floor ──
     # Connects adjacent active columns on each floor, omitting floating beams outside

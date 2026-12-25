@@ -25,8 +25,9 @@ KEY = "hip_roof_framing"
 Point3 = tuple[float, float, float]
 
 
-def _build(roof: dict[str, Any], columns: list[dict[str, Any]], *, before_transfer: bool = False) -> dict[str, Any]:
-    """Rebuild the frame. Runs stored before the load transfer keep their original register."""
+def _build(roof: dict[str, Any], columns: list[dict[str, Any]], *, before_transfer: bool = False,
+           ridge_on_beams: bool = True) -> dict[str, Any]:
+    """Rebuild the frame. Runs stored before the load transfer or the middle ridge posts keep their register."""
     solved = roof["properties"]["solved_geometry"]
     slope = float(solved["inputs"]["slope_deg"])
     cos = math.cos(math.radians(slope))
@@ -123,11 +124,13 @@ def _build(roof: dict[str, Any], columns: list[dict[str, Any]], *, before_transf
     transfer: dict[str, Any] = {}
     if not before_transfer:
         try:
-            transfer = {"load_transfer": hip_load_transfer(solved, members, grid, gravity)}
+            transfer = {"load_transfer": hip_load_transfer(
+                solved, members, grid, gravity, ridge_on_beams=ridge_on_beams)}
         except RoofTransferError as exc:
             # Keep the drawn frame and name the gap. The civil load path then stays NEEDS_EVIDENCE.
             transfer = {"load_transfer": None, "load_transfer_gap": str(exc)}
     carrier_review = ("Primary carriers, restraint, posts and load transfer to upper grid" if before_transfer
+                      else "Restraint of the primary carriers and the sized posts, tie beams and seats" if ridge_on_beams
                       else "Primary carrier sections, restraint, node posts and their beams on the upper grid")
     result: dict[str, Any] = {
         "schema": RULE, "roof_id": roof["id"], "geometry_sha256": solved["geometry_sha256"],
@@ -180,8 +183,8 @@ def attach(snapshot: dict[str, Any]) -> dict[str, Any] | None:
 def verify(geometry: dict[str, Any]) -> dict[str, Any]:
     anc = geometry["ancillary_geometry"]
     roof, = anc["roof_planes"]
-    for before_transfer in (False, True):
-        frame = _build(roof, anc.get("columns_v2", []), before_transfer=before_transfer)
+    for variant in ({}, {"ridge_on_beams": False}, {"before_transfer": True}):
+        frame = _build(roof, anc.get("columns_v2", []), **variant)
         if (geometry.get("hip_drainage_rule") == HIP_RULE and geometry.get("hip_frame_sha256") == frame["sha256"]
                 and roof["properties"].get("structure_layout") == _layout(frame)):
             return frame

@@ -224,16 +224,19 @@ def run_civil_v2_pipeline(
 
     updated_geometry: dict[str, Any] = {}
     anc: dict[str, Any] = {}
+    hip_frame: dict[str, Any] = {}
 
     def prepare_roof(columns: list[dict[str, Any]]) -> dict[str, Any] | None:
         from app.services.calculators import hip_roof_frame
 
         anc["columns_v2"] = columns
-        return hip_roof_frame.attach(updated_geometry)
+        hip_frame["frame"] = hip_roof_frame.attach(updated_geometry)
+        return hip_frame["frame"]
 
     def roof_supports(columns: list[dict[str, Any]]) -> dict[str, Any]:
         from app.services.calculators.roof_draft_design import RoofTransferError
         from app.services.calculators.roof_member_support import roof_member_supports
+        from app.services.calculators.roof_structure import KEY as ROOF_STRUCTURE, plan_roof_structure
 
         if declared_roof_totals:
             return {"gap": "The caller declared total roof actions without member reactions"}
@@ -243,7 +246,13 @@ def run_civil_v2_pipeline(
             if roof_gravity is not None else None
         )
         try:
-            return {**roof_member_supports(updated_geometry, policy), "gravity_policy_kn_m2": policy}
+            roof_member_supports(updated_geometry, policy)
+            # The concrete and steel below the drawn roof get their size, their weight and the column heads here.
+            structure = plan_roof_structure(updated_geometry, hip_frame.get("frame"), policy, profile)
+            if structure:
+                anc[ROOF_STRUCTURE] = structure
+            return {**roof_member_supports(updated_geometry, policy), "gravity_policy_kn_m2": policy,
+                    **({"column_tops_m": structure["column_tops_m"]} if structure else {})}
         except RoofTransferError as exc:
             return {"gap": str(exc)}
 
@@ -253,6 +262,7 @@ def run_civil_v2_pipeline(
     for _ in range(8):
         updated_geometry = deepcopy(architecture_geometry)
         anc = updated_geometry.setdefault("ancillary_geometry", {})
+        hip_frame.clear()
         framing = build_multi_storey_framing_and_load_path(
             architecture_geometry=architecture_geometry,
             profile=profile,
@@ -388,6 +398,15 @@ def run_civil_v2_pipeline(
     anc["columns_v2"] = framing["columns"]
     anc["beams_v2"] = framing["beams"]
     anc["foundations_v2"] = foundations
+    if anc.get("roof_structure_v2"):
+        # The ring beams take the numbers of the floor beams below them, which exist only now.
+        from app.services.calculators.roof_structure import plan_roof_structure
+
+        numbered = plan_roof_structure(
+            updated_geometry, hip_frame.get("frame"), roof_distribution["gravity_policy_kn_m2"], profile)
+        if numbered is None or numbered["column_dead_kn"] != anc["roof_structure_v2"]["column_dead_kn"]:
+            raise RuntimeError("Civil V2 roof structure did not settle")
+        anc["roof_structure_v2"] = numbered
 
     # A result stays outside the shaft. The frozen floor plates and the electrical basis hash that source row.
     stair_rows = []
