@@ -21,13 +21,17 @@ Usage:
 from __future__ import annotations
 
 import asyncio
+import ctypes
+import gc
 import hashlib
 import json
 import logging
 import math
+import sys
 import uuid
 from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import suppress
 from copy import deepcopy
 from dataclasses import replace
 from typing import Any
@@ -1955,7 +1959,28 @@ _RENDER_EXECUTOR = ThreadPoolExecutor(max_workers=1, thread_name_prefix="export-
 _EXPORT_LEASE = WORKER_LEASE
 
 
+def _return_memory() -> None:
+    """Give the memory of a finished document back, so the next one starts from a low level.
+
+    Drawing files are cyclic objects and the C allocator keeps freed blocks. Both wait for a
+    cleanup that may come only after the server passed its memory limit.
+    """
+    gc.collect()
+    if sys.platform == "linux":
+        with suppress(OSError, AttributeError):
+            ctypes.CDLL(None).malloc_trim(0)
+
+
 def _render_export(
+    source: GeneratorInput, doc_code: str, export_id: uuid.UUID,
+) -> tuple[Any, bytes, dict[str, Any]]:
+    try:
+        return _render_document(source, doc_code, export_id)
+    finally:
+        _return_memory()
+
+
+def _render_document(
     source: GeneratorInput, doc_code: str, export_id: uuid.UUID,
 ) -> tuple[Any, bytes, dict[str, Any]]:
     generator = DOCUMENT_GENERATORS[doc_code]()

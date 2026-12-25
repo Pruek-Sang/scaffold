@@ -1020,9 +1020,7 @@ def render_scene_preview_png(
         projection_out.update(center=center.tolist(), right=right.tolist(), up=up.tolist(),
                               scale=scale / ss, cx=cx_img / ss, cy=cy_img / ss)
 
-    z_buf = np.full((H, W), -1e18, dtype=np.float64)
-    n_buf = np.zeros((H, W, 3), dtype=np.float32)
-    id_buf = np.zeros((H, W), dtype=np.int32)
+    from app.services.bim_lapin.banded_raster import Band, Face, paint
 
     # Thai afternoon sun + sky fill directional vectors
     sun = np.array([0.55, -0.45, 0.70], dtype=np.float64)
@@ -1030,11 +1028,11 @@ def render_scene_preview_png(
     fill = np.array([-0.50, 0.60, 0.62], dtype=np.float64)
     fill /= float(np.linalg.norm(fill))
 
-    glass_mask = np.zeros((H, W), dtype=bool) if projection_out is not None else None
     opaque = [t for t in tris if t[4] >= 0.99]
     translucent = [t for t in tris if t[4] < 0.99]
 
-    def _rasterize(tri_list: list[tuple[np.ndarray, np.ndarray, np.ndarray, str, float, int]], is_glass: bool) -> None:
+    def _project(tri_list: list[tuple[np.ndarray, np.ndarray, np.ndarray, str, float, int]], is_glass: bool) -> list[Face]:
+        faces: list[Face] = []
         for v0, v1, v2, style, alpha, oid in tri_list:
             normal = np.cross(v1 - v0, v2 - v0)
             nlen = float(np.linalg.norm(normal))
@@ -1061,21 +1059,6 @@ def render_scene_preview_png(
             if abs(denom) < 1e-6:
                 continue
 
-            xs = np.arange(min_x, max_x + 1, dtype=np.float64)[None, :] + 0.5
-            ys = np.arange(min_y, max_y + 1, dtype=np.float64)[:, None] + 0.5
-            w0 = ((y1 - y2) * (xs - x2) + (x2 - x1) * (ys - y2)) / denom
-            w1 = ((y2 - y0) * (xs - x2) + (x0 - x2) * (ys - y2)) / denom
-            w2 = 1.0 - w0 - w1
-            inside = (w0 >= -1e-5) & (w1 >= -1e-5) & (w2 >= -1e-5)
-            if not np.any(inside):
-                continue
-
-            depth = w0 * d0 + w1 * d1 + w2 * d2
-            sub_z = z_buf[min_y : max_y + 1, min_x : max_x + 1]
-            vis = inside & (depth > sub_z + (1e-4 if is_glass else 0.0))
-            if not np.any(vis):
-                continue
-
             base = np.array(palette.get(style, (0.85, 0.85, 0.85)), dtype=np.float32)
             if style in CUT_PALETTE:
                 # A cut face keeps the colour of the legend from every direction.
@@ -1095,59 +1078,38 @@ def render_scene_preview_png(
                 shade = 0.84 + 0.16 * ndotl
                 col = np.clip(base * shade, 0.0, 1.0)
 
-            sub_col = color_buf[min_y : max_y + 1, min_x : max_x + 1]
-            if is_glass:
-                if glass_mask is not None:
-                    glass_mask[min_y : max_y + 1, min_x : max_x + 1][vis] = True
-                sub_col[vis] = sub_col[vis] * (1.0 - alpha) + col * alpha
-            else:
-                sub_z[vis] = depth[vis]
-                sub_col[vis] = col
-                n_buf[min_y : max_y + 1, min_x : max_x + 1][vis] = normal.astype(np.float32)
-                id_buf[min_y : max_y + 1, min_x : max_x + 1][vis] = oid
-
-    _rasterize(opaque, is_glass=False)
-    _rasterize(translucent, is_glass=True)
+            faces.append(Face((x0, y0, x1, y1, x2, y2), (d0, d1, d2), (min_x, max_x), (min_y, max_y), denom,
+                              col, normal.astype(np.float32), oid, alpha, is_glass))
+        return faces
 
     # ── Crisp Architectural Silhouette & Crease Edge Detection (Revit/BIM look) ──
-    valid = id_buf > 0
-    z_clean = np.where(valid, z_buf, 0.0)
-    # Depth discontinuity edges
-    dz_x = np.abs(np.diff(z_clean, axis=1, prepend=z_clean[:, :1]))
-    dz_y = np.abs(np.diff(z_clean, axis=0, prepend=z_clean[:1, :]))
-    depth_edge = (dz_x > 0.18) | (dz_y > 0.18)
-    # Normal crease edges (corners of walls, roof ridges, steps, windows)
-    dn_x = np.linalg.norm(np.diff(n_buf, axis=1, prepend=n_buf[:, :1, :]), axis=2)
-    dn_y = np.linalg.norm(np.diff(n_buf, axis=0, prepend=n_buf[:1, :, :]), axis=2)
-    normal_edge = (dn_x > 0.35) | (dn_y > 0.35)
-    # Object boundary edges (frames, trim bands, tread caps)
-    id_edge = (id_buf != np.roll(id_buf, 1, axis=1)) | (id_buf != np.roll(id_buf, 1, axis=0))
-    id_edge[:, 0] = False
-    id_edge[0, :] = False
+    pixels = np.empty((H, W, 3), dtype=np.uint8)
+    safe = np.zeros((H, W), dtype=bool) if projection_out is not None else None
+    slab_ids = [oid for oid, meta in (cut_elements or {}).items() if meta['category'] == 'slab']
 
-    if mode == "cover_shaded":
-        strong_edge = depth_edge | normal_edge
-        subtle_edge = id_edge & ~strong_edge
-        ink_strong = np.array([0.14, 0.16, 0.20], dtype=np.float32)
-        ink_subtle = np.array([0.26, 0.29, 0.34], dtype=np.float32)
-        color_buf[strong_edge] = color_buf[strong_edge] * 0.35 + ink_strong * 0.65
-        color_buf[subtle_edge] = color_buf[subtle_edge] * 0.68 + ink_subtle * 0.32
-    else:
-        edge_mask = depth_edge | normal_edge | id_edge
-        ink_tech = np.array([0.10, 0.12, 0.15], dtype=np.float32)
-        color_buf[edge_mask] = ink_tech
+    def _finish(start: int, end: int, band: Band) -> None:
+        strong_edge, id_edge = band.strong_edge, band.owner_edge
+        if mode == "cover_shaded":
+            subtle_edge = id_edge & ~strong_edge
+            ink_strong = np.array([0.14, 0.16, 0.20], dtype=np.float32)
+            ink_subtle = np.array([0.26, 0.29, 0.34], dtype=np.float32)
+            band.colour[strong_edge] = band.colour[strong_edge] * 0.35 + ink_strong * 0.65
+            band.colour[subtle_edge] = band.colour[subtle_edge] * 0.68 + ink_subtle * 0.32
+        else:
+            band.colour[strong_edge | id_edge] = np.array([0.10, 0.12, 0.15], dtype=np.float32)
+        pixels[start:end] = (band.colour * 255.0).clip(0, 255).astype(np.uint8)
+        if safe is not None:
+            safe[start:end] = (np.isin(band.owner, slab_ids) & (band.normal[:, :, 2] > 0.99)
+                               & ~(strong_edge | id_edge | band.glass))
 
-    if projection_out is not None:
-        slab_ids = [oid for oid, meta in (cut_elements or {}).items() if meta['category'] == 'slab']
-        safe = np.isin(id_buf, slab_ids) & (n_buf[:, :, 2] > 0.99)
-        safe &= ~(depth_edge | normal_edge | id_edge)
-        if glass_mask is not None:
-            safe &= ~glass_mask
+    paint([*_project(opaque, is_glass=False), *_project(translucent, is_glass=True)], color_buf, _finish)
+
+    if projection_out is not None and safe is not None:
         # All supersamples must be clear; expand obstacles for resampling/sharpening.
-        safe = safe.reshape(height, ss, width, ss).all(axis=(1, 3))
-        projection_out['label_safe'] = Image.fromarray(safe.astype(np.uint8) * 255).filter(ImageFilter.MinFilter(7))
+        clear = safe.reshape(height, ss, width, ss).all(axis=(1, 3))
+        projection_out['label_safe'] = Image.fromarray(clear.astype(np.uint8) * 255).filter(ImageFilter.MinFilter(7))
 
-    raw_img = Image.fromarray((color_buf * 255.0).clip(0, 255).astype(np.uint8), mode="RGB")
+    raw_img = Image.fromarray(pixels, mode="RGB")
     if ss > 1:
         raw_img = raw_img.resize((width, height), Image.Resampling.LANCZOS)
     if mode == "technical_hidden_line":
