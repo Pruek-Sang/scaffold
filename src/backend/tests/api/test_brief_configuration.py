@@ -1173,7 +1173,7 @@ async def _frame_readback(
             assert soffit_rows[0]["unit"] == "m2" and soffit_rows[0]["discipline"] == "architecture"
             assert soffit_rows[0]["quantity_evidence_id"] not in billed
             assert run["result_summary"]["boq_item_count"] == 87  # No beam needs DB20 since every column stands on a wall line.
-            assert run["result_summary"]["boq_pending_rate_count"] == 37
+            assert run["result_summary"]["boq_pending_rate_count"] == 36
             assert Decimal(str(boq["grand_total_thb"])) == expected
             park_room_id = next(
                 r["id"] for r in snapshot["architecture_geometry"]["rooms"] if r["room_type"] == "parking"
@@ -2141,7 +2141,7 @@ async def _check_boq_table_prices(db, call, run, case, pytestconfig):
     assert not budget["payable"] and not budget["unmatched"], budget["unmatched"]
     lines = {line["ref"]: line for line in budget["items"]}
     assert len(lines) == len(budget["items"])
-    assert sum(row["group"] == "measured" for row in lines.values()) == (62 if case.startswith("hip") else 41)
+    assert sum(row["group"] == "measured" for row in lines.values()) == (62 if case.startswith("hip") else 40)
     assert not set(lines).intersection(row["price_snapshot"]["quantity_evidence_id"] for row in billed)
     assert all(row["unit_price_thb"] > 0 and row["total_price_thb"] > 0 and row["source"]
                for row in lines.values())
