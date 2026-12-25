@@ -96,6 +96,20 @@ def test_each_ceiling_strip_is_compared_with_its_own_room_target() -> None:
     assert [r["status"] for r in _rows(house, "CLEAR_HEIGHT")] == ["NEEDS_LIMIT"]
 
 
+def test_a_beam_through_the_board_is_reported_until_a_box_covers_it() -> None:
+    house = _house(strip=2500.0, target=2.4)
+    beam = {"beam_code": "B2-01", "floor_number": 2, "start_x_m": 1.5, "end_x_m": 1.5, "width_m": 0.2, "depth_m": 0.45, "top_z_m": 3.0}
+    crossing = {**beam, "id": "crossing", "start_y_m": 1.2, "end_y_m": 5.2}
+    in_wall = {**beam, "id": "in-wall", "beam_code": "B2-02", "start_x_m": 0.0, "end_x_m": 6.0, "start_y_m": 5.2, "end_y_m": 5.2,
+               "width_m": 0.15}
+    house["ancillary_geometry"] = {"beams": [crossing, in_wall]}
+    # The room meets its own target of 2.40 m, yet its 2.70 m board cannot pass a beam at 2.55 m.
+    row, = _rows(house, "CLEAR_HEIGHT")
+    assert (row["value"], row["limit"], row["status"], row["element_ids"]) == (2550.0, 2700.0, "OUTSIDE_LIMIT", ["room", "B2-01"])
+    house["_finishes"][0]["beam_drops"][0]["polygon_mm"] = [[1350, 1200], [1650, 1200], [1650, 5200], [1350, 5200]]
+    assert _rows(house, "CLEAR_HEIGHT") == []
+
+
 def test_doors_are_counted_where_the_sofa_has_no_place() -> None:
     row, = _rows(_house(), "DOORS_AND_FURNITURE", furniture=[])
     assert row["value"] == 1 and row["element_ids"] == ["room", "door"]

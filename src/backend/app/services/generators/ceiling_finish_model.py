@@ -366,9 +366,16 @@ def finish_height_at(finish: CeilingFinish, point: Point) -> tuple[float, str]:
 
 
 def validate_beam_drops(finishes: Mapping[str, CeilingFinish], geometry: Mapping[str, Any]) -> None:
-    """Every lowered strip must follow the actual beam over that floor in this run."""
+    """Every lowered strip must follow the actual floor or roof beam over that floor in this run."""
+    from app.services.calculators.roof_beam_boxes import roof_beam_bodies, wall_footprint
+
     ancillary = geometry.get("ancillary_geometry") or {}
     beams = {str(b["id"]): b for b in (ancillary.get("beams_v2") or ancillary.get("beams") or [])}
+    roof: set[str] = set()
+    if any(drop.beam_id not in beams for finish in finishes.values() for drop in finish.drops):
+        bodies = {b["id"]: b for b in roof_beam_bodies(geometry)}
+        roof = set(bodies)
+        beams.update(bodies)
     floors = {str(f["id"]): f for f in geometry.get("floors") or []}
     for finish in finishes.values():
         for drop in finish.drops:
@@ -382,6 +389,9 @@ def validate_beam_drops(finishes: Mapping[str, CeilingFinish], geometry: Mapping
                                (beam["end_x_m"] * 1000, beam["end_y_m"] * 1000)])
             # Board and fixing gap never take more than 60 mm on each side of the beam.
             strip = axis.buffer(beam["width_m"] * 500 + 60., cap_style="flat")
+            if drop.beam_id in roof:
+                # The box of a roof beam may run on inside a wall, where nobody sees it.
+                strip = strip.union(wall_footprint(geometry, finish.floor_id))
             if (not 0 < soffit - drop.height_mm <= 60.
                     or Polygon(drop.outline_mm).difference(strip).area > 10.):
                 raise _error("DROP_BEAM", finish.room_id)

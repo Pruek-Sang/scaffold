@@ -2981,6 +2981,17 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         assert all((row["limit"] is None) == (row["status"] == "NEEDS_LIMIT") and row["place"] for row in rows)
         assert not found["FOOTING_PLACE"]["rows"], found["FOOTING_PLACE"]["rows"]
         assert found["WET_ROOM_OUTLET"]["rows"]
+        from app.services.calculators.roof_beam_boxes import beams_through_ceilings, roof_beam_bodies
+
+        # No beam passes through a board: each one stands in a wall or in its own box.
+        snap = run["input_snapshot"]
+        boards = snap["architecture"]["ceiling_finishes"]
+        assert beams_through_ceilings(snap["architecture_geometry"], boards) == []
+        overhead = {b["id"] for b in roof_beam_bodies(snap["architecture_geometry"])}
+        boxed = Counter(r["room_type"] for r in snap["architecture_geometry"]["rooms"] for f in boards
+                        if f["room_id"] == r["id"] and any(d["beam_id"] in overhead for d in f.get("beam_drops") or []))
+        assert boxed == Counter({"bedroom": 3, "bathroom": 2, "hallway": 3} if case.startswith("hip-") else {
+            "bedroom": 1, "bathroom": 1, "hallway": 1, "dining_room": 1}), boxed
         assert bool(found["GABLE_WALL_TYPE"]["rows"]) == case.startswith("muji")
         if case.startswith("hip-"):
             # Both terrace sides, the upper landing and the low window have a designed guard in this Run.

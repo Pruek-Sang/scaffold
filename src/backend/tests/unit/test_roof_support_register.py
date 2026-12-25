@@ -3,7 +3,9 @@ from __future__ import annotations
 
 import copy
 import io
+import uuid
 from collections import Counter
+from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
 
@@ -12,8 +14,12 @@ import pymupdf
 import pytest
 from reportlab.lib.units import mm
 from reportlab.pdfgen import canvas as pdf_canvas
+from shapely.geometry import Polygon, box
+from shapely.ops import unary_union
 
 from app.services.calculators.civil_v2 import run_civil_v2_pipeline
+from app.services.calculators.clearance_geometry import beam_drop_rows
+from app.services.calculators.roof_beam_boxes import beams_through_ceilings, box_roof_beams, roof_beam_bodies
 from app.services.calculators.roof_structure import _ring_design
 from app.services.calculators.roof_support_register import (
     openings_under_ring, plane_supports, roof_joints, roof_supports, roof_tie_beams, top_columns,
@@ -203,6 +209,77 @@ def test_a_ring_beam_over_an_open_room_is_the_shallowest_that_passes(houses: dic
         if room:
             assert room["target_met"] == (room["clear_m"] >= room["target_m"] - 1e-9)
         assert ring["bottom_mm"] == ring["top_mm"] - ring["design"]["depth_mm"]
+
+
+@pytest.mark.parametrize(("name", "height"), [("gable", 2900.0), ("hip", 2500.0)])
+def test_every_roof_beam_below_a_ceiling_gets_a_box(houses: dict[str, dict[str, Any]], name: str, height: float) -> None:
+    from app.services.generators.ceiling_finish_model import read_ceiling_finish, validate_beam_drops
+
+    geometry = houses[name]["architecture_geometry"]
+    top = max(geometry["floors"], key=lambda f: f["floor_number"])
+    rooms = {r["id"]: r for r in geometry["rooms"] if r["floor_id"] == top["id"]}
+    finishes = [{
+        "schema": "scaffold.ceiling_finish/1", "finish_id": str(uuid.uuid5(uuid.NAMESPACE_DNS, key)), "room_id": key,
+        "floor_id": top["id"], "height_above_floor_mm": height, "material_ref": "BOARD", "source_status": "derived_preliminary",
+        "pattern": {"kind": "plain"},
+        "source_ref": {"source_id": geometry["spec_id"], "source_path": f"architecture.ceiling_finishes[{i}]"},
+    } for i, key in enumerate(rooms)]
+    declared = {"architecture": {"ceiling_finishes": copy.deepcopy(finishes)}, "brief_ceiling_targets": [
+        {"room_id": key, "target_m": height / 1000} for key in rooms]}
+    snapshot = {**copy.deepcopy(declared), "preliminary_ceiling_parameter_register": [
+        {"room_id": key, "catalog_source": {"board_thickness_mm": 9}, "target_height_above_floor_mm": height, "target_met": True}
+        for key in rooms]}
+    pierced = {r["room_id"] for r in beams_through_ceilings(geometry, finishes)}
+    # Every ring beam of the gable house stands in a wall. The hip house has steel and concrete across its rooms.
+    assert bool(pierced) == (name == "hip")
+
+    # A ceiling that the owner declared keeps its form, and its register names the beam in the way.
+    box_roof_beams(geometry, declared)
+    assert declared["architecture"]["ceiling_finishes"] == finishes
+    assert {t["room_id"] for t in declared["brief_ceiling_targets"] if t["status"] == "MODELED_BELOW_TARGET"} == pierced
+    assert all(("exposed_beam_height_m" in t) == (t["room_id"] in pierced) for t in declared["brief_ceiling_targets"])
+
+    box_roof_beams(geometry, snapshot)
+    done = snapshot["architecture"]["ceiling_finishes"]
+    assert beams_through_ceilings(geometry, done) == []
+    soffits = {b["id"]: 1000 * (b["top_z_m"] - b["depth_m"] - top["level_z_m"]) for b in roof_beam_bodies(geometry)}
+    assert pierced <= {f["room_id"] for f in done if f.get("beam_drops")}
+    for finish, parameter, target in zip(done, snapshot["preliminary_ceiling_parameter_register"],
+                                         snapshot["brief_ceiling_targets"], strict=True):
+        assert finish["height_above_floor_mm"] == height
+        drops = finish.get("beam_drops") or []
+        assert parameter["target_met"] == (not drops)
+        assert target["status"] == ("MODELED_BELOW_TARGET" if drops else "MODELED_TARGET_REACHED")
+        # 9 mm of board and 40 mm of lining gap stand between the beam and the room.
+        assert all(d["height_above_floor_mm"] == pytest.approx(soffits[d["beam_id"]] - 49, abs=0.01) for d in drops)
+        bound = read_ceiling_finish({**rooms[finish["room_id"]], "ceiling_finish": finish}, top["id"], spec_id=geometry["spec_id"])
+        assert bound is not None
+        validate_beam_drops({bound.room_id: bound}, geometry)
+        if drops:
+            assert parameter["drop_face_area_m2"] > 0
+            wrong = replace(bound, drops=(replace(bound.drops[0], height_mm=bound.drops[0].height_mm - 100),))
+            with pytest.raises(ValueError, match="DROP_BEAM"):
+                validate_beam_drops({bound.room_id: wrong}, geometry)
+
+
+def test_a_beam_inside_a_wall_needs_no_box_and_leaves_no_scrap_of_board() -> None:
+    room = box(0, 0, 4000, 3000)
+    walls = unary_union([box(-75, -75, 75, 3075), box(3925, -75, 4075, 3075), box(-75, -75, 4075, 75), box(-75, 2925, 4075, 3075)])
+    beam = {"beam_code": "RB-01", "start_x_m": 0.0, "end_x_m": 4.0, "width_m": 0.15, "depth_m": 0.4, "top_z_m": 3.0}
+    edge = {**beam, "id": str(uuid.uuid4()), "start_y_m": 0.0, "end_y_m": 0.0}
+    near = {**beam, "id": str(uuid.uuid4()), "beam_code": "TB-01", "start_y_m": 2.85, "end_y_m": 2.85}
+
+    def drops(hidden: Any) -> list[dict[str, Any]]:
+        rows = beam_drop_rows(room, [edge, near], spec_id=str(uuid.uuid4()), room_id="room", floor_z_mm=0.0, ceiling_mm=2700.0,
+                              board_mm=9.0, hidden=hidden)
+        assert rows is not None
+        return rows
+
+    # Floor beams keep their earlier rule: both edges are lowered, and a 26 mm scrap stays beside the second.
+    assert [d["beam_code"] for d in sorted(drops(None), key=lambda d: d["beam_code"])] == ["RB-01", "TB-01"]
+    only, = drops(walls)
+    assert (only["beam_code"], only["height_above_floor_mm"]) == ("TB-01", 2551.0)
+    assert Polygon(only["polygon_mm"]).bounds == (0.0, 2726.0, 4000.0, 3000.0)
 
 
 def test_runs_without_the_review_or_the_column_register_stay_as_issued(houses: dict[str, dict[str, Any]]) -> None:

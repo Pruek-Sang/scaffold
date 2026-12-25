@@ -686,11 +686,16 @@ async def test_muji_review_is_explicit_and_records_measured_area(
     assert len(finishes) == 10 and {r["room_id"] for r in finishes} == ids
     for finish in finishes:
         room_type = by_room[finish["room_id"]]
-        assert finish["height_above_floor_mm"] == 2800 and finish["target_met"]
+        # Four rooms lie under an inner ring beam. Its box is lower than the 2.80 m board.
+        boxed = finish.get("beam_drops") or []
+        assert finish["height_above_floor_mm"] == 2800 and finish["target_met"] == (not boxed)
+        assert all(2500 < d["height_above_floor_mm"] < 2800 for d in boxed), boxed
         assert finish["catalog_code"] == ("ARCH-SOFFIT-V3" if room_type == "parking" else "ARCH-CEIL-GYP9")
         assert finish["catalog_entry_id"] is None
         if room_type == "bathroom":
             assert finish["catalog_source"]["board"] == "MoistBloc"
+    assert sorted(by_room[f["room_id"]] for f in finishes if f.get("beam_drops")) == [
+        "bathroom", "bedroom", "dining_room", "hallway"]
     references = frozen["muji_opening_references"]
     assert references.keys() == {o["id"] for o in source["openings"] if o["opening_type"] != "opening"}
     assert sum(r["code"] == "ARCH-DOOR-D03" for r in references.values()) == 2
