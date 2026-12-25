@@ -217,11 +217,11 @@ def _heights(floor: Row, rooms: list[Row], rings: dict[str, Polygon], finishes: 
             rows.append(_row("CLEAR_HEIGHT", floor, f"{room['name']}{f' · ใต้คาน {beam}' if beam else ' · ฝ้าหลัก'}", at, height,
                              "มม.", ids=[key, *([beam] if beam else [])], limit=target,
                              basis=None if target is None else "ROOM_TARGET"))
-        for beam in (b for b in beams if b["room_id"] == key):
+        for through in (b for b in beams if b["room_id"] == key):
             # The board cannot be built where a beam passes through it, whatever the target of the room.
             count += 1
-            rows.append(_row("CLEAR_HEIGHT", floor, f"{room['name']} · คาน {beam['beam_code']} ต่ำกว่าฝ้า", Point(beam["at_mm"]),
-                             beam["height_mm"], "มม.", ids=[key, beam["beam_code"]],
+            rows.append(_row("CLEAR_HEIGHT", floor, f"{room['name']} · คาน {through['beam_code']} ต่ำกว่าฝ้า", Point(through["at_mm"]),
+                             through["height_mm"], "มม.", ids=[key, through["beam_code"]],
                              limit=float(finish["height_above_floor_mm"]), basis="MODEL_GEOMETRY", note="ยังไม่มีกล่องหุ้มคาน"))
     return count, rows
 

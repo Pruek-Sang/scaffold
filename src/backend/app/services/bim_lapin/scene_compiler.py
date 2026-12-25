@@ -2538,6 +2538,7 @@ def compile_bim_3d_scene(
         boundaries_by_room[str(bnd.get("room_id") or "")].append(bnd)
 
     ceilings = _compile_room_ceilings(input_snapshot, rooms, boundaries_by_room, storeys, spec_id)
+    roof_hosts = {c["beam_id"] for c in ceilings or [] if c.get("beam_id")} - {b["id"] for b in beams}
     if ceilings is None:
         # Historical snapshots without finish sources retain their roof closure.
         ceilings = [
@@ -2783,8 +2784,8 @@ def compile_bim_3d_scene(
         "beams": beams,
         "roof_tie_beams": roof_tie_beams,
         # A ceiling box under the roof names its beam by an ID of its own. The ring beam repeats its floor beam's ID.
-        "ceiling_roof_beams": [{"id": b["id"], "code": b["beam_code"]} for b in roof_beam_bodies(arch)
-                               if b["id"] in {c.get("beam_id") for c in ceilings}],
+        "ceiling_roof_beams": [{"id": b["id"], "code": b["beam_code"]}
+                               for b in (roof_beam_bodies(arch) if roof_hosts else []) if b["id"] in roof_hosts],
         "king_posts": king_posts,
         "foundations": foundations,
         "piles": piles,

@@ -82,7 +82,8 @@ def box_roof_beams(geometry: Mapping[str, Any], snapshot: Row) -> None:
                     finish, parameter["target_height_above_floor_mm"] / 1000)["status"] == "MODELED_TARGET_REACHED"
     pierced: dict[str, float] = {}
     for row in beams_through_ceilings(geometry, finishes.values()) if finishes else []:
-        pierced[row["room_id"]] = min(row["height_mm"], pierced.get(row["room_id"], row["height_mm"]))
+        height_mm = float(row["height_mm"])
+        pierced[row["room_id"]] = min(height_mm, pierced.get(row["room_id"], height_mm))
     for target in snapshot.get("brief_ceiling_targets") or []:
         room_id, aim = target["room_id"], target["target_m"]
         target.update(ceiling_target_fields(finishes.get(room_id), aim))
