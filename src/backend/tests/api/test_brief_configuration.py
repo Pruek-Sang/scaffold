@@ -1223,7 +1223,7 @@ async def _frame_readback(
             assert float(soffit_rows[0]["quantity"]) == pytest.approx(19.14, abs=1e-3)
             assert soffit_rows[0]["unit"] == "m2" and soffit_rows[0]["discipline"] == "architecture"
             assert soffit_rows[0]["quantity_evidence_id"] not in billed
-            assert run["result_summary"]["boq_item_count"] == 89  # Two rows wire the fan circuit. No beam needs DB20 since every column stands on a wall line.
+            assert run["result_summary"]["boq_item_count"] == 91  # Four rows are the fan circuit. No beam needs DB20 since every column stands on a wall line.
             assert run["result_summary"]["boq_pending_rate_count"] == 38 + len(held)  # The fans and their breaker are the last two.
             assert Decimal(str(boq["grand_total_thb"])) == expected
             park_room_id = next(

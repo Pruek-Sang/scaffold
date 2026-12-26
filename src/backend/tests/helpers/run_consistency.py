@@ -1605,6 +1605,15 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                     assert price["use"] == floor_code(room["room_type"])
                 else:
                     assert source["required_rating"] == {k: price[k] for k in ("phase_count", "main_breaker_a")}
+            elif source.get("kind") == "ventilation_fan":
+                # The public table holds no wall fan. The budget uses the frozen shop price of the drawn model.
+                shop = run["input_snapshot"]["fan_price_reference"]
+                quote, = [r for r in review["boq_budget"]["items"] if r["ref"] == item["ref"]]
+                assert not codes and quote["status"] == "PROVISIONAL" and quote["quantity"] == item["quantity"]
+                assert [quote[k] for k in ("code", "source", "url", "version", "vat_basis")] == [
+                    shop[k] for k in ("code", "source", "url", "version", "vat_basis")]
+                assert Decimal(str(quote["total_price_thb"])) == Decimal(str(item["quantity"])) * (
+                    shop["material"] + shop["labor"])
             elif source.get("kind") == "branch_breaker":
                 assert codes == (["ALRO-16"] if source["required_protection"]["rating_a"] == 16 else [])
             else:
@@ -2378,7 +2387,7 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             outside = {w["id"] for w in geometry["walls"] if w["is_exterior"]}
             assert fans and Counter(d["room_id"] for d in fans) == {
                 r["room_id"]: r["fan_count"] for r in hvac["exhaust_fans"]}, case
-            assert all(d["host_wall_segment_id"] in outside for d in fans), (case, fans)
+            assert all(d["host_wall_id"] in outside for d in fans), (case, fans)
             for room in hvac["ventilation"]["rooms"]:
                 if room["room_type"] in {"bathroom", "kitchen"} and room["status"] != "NATURAL":
                     given, = (r for r in hvac["exhaust_fans"] if r["room_id"] == room["room_id"])
