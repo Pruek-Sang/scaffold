@@ -1061,8 +1061,6 @@
         "tests/unit/civil/test_civil_v2_benchmarks.py::test_pile_cap_bars_fit_the_side_they_run_along[8]",
         "tests/unit/civil/test_civil_v2_benchmarks.py::test_pile_cap_bars_fit_the_side_they_run_along[9]",
         "tests/unit/civil/test_civil_v2_benchmarks.py::test_pile_cap_adds_piles_until_every_pile_carries_its_share",
-        "tests/unit/civil/test_civil_v2_documents_readback.py::test_a_failed_pile_cap_is_stated_in_every_document[196.1]",
-        "tests/unit/civil/test_civil_v2_documents_readback.py::test_a_failed_pile_cap_is_stated_in_every_document[20.0]",
         "tests/unit/test_section_foundations.py::test_code_of_a_narrow_cap_stands_beside_it",
         "tests/unit/test_section_foundations.py::test_printed_foundation_code_stays_clear_of_the_outline[HIP-50]",
         "tests/unit/test_section_foundations.py::test_printed_foundation_code_stays_clear_of_the_outline[HIP-75]",

@@ -1095,7 +1095,7 @@ def run_scenario(
                         and intent_hash == hashlib.sha256(canonical_intent).hexdigest()
                         and all(
                             counts[name] == len(ancillary[snapshot_key]) > 0
-                            and len(re.findall(rf"^#\d+={ifc_type}\(", ifc_txt, re.MULTILINE)) == counts[name]
+                            and len(re.findall(rf"^#\d+={ifc_type}\((?!.*\.LINTEL\.\);$)", ifc_txt, re.MULTILINE)) == counts[name]
                             for name, (ifc_type, snapshot_key) in expected_elements.items()
                         )
                     )

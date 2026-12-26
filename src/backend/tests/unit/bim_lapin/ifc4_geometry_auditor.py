@@ -76,8 +76,8 @@ def parse_ifc4_step(ifc_text: str) -> dict[int, tuple[str, str]]:
             hex_payload = m_x2.group(1)
             assert len(hex_payload) % 4 == 0, f"Invalid UTF-16BE hex length in #{eid}={etype}: {hex_payload}"
             bytes.fromhex(hex_payload).decode("utf-16-be")
-        # Check unique 22-char IFC-GUIDs on rooted entities
-        m_guid = _GUID_RE.match(args)
+        # Check unique 22-char IFC-GUIDs on rooted entities. A property has a name there, and a name may have 22 letters.
+        m_guid = None if etype == "IFCPROPERTYSINGLEVALUE" else _GUID_RE.match(args)
         if m_guid is not None:
             g = m_guid.group(1)
             assert g not in guids_seen, f"Duplicate IFC-GUID {g} on #{eid}={etype}"
