@@ -325,14 +325,6 @@
   background: var(--login-key);
 }
 
-.login-transport input {
-  flex: 1;
-  width: 60px;
-  min-width: 30px;
-  height: 32px;
-  accent-color: var(--login-key);
-}
-
 .login-art[data-playing="true"] .house-flow {
   animation: house-flow 1.65s linear infinite;
 }

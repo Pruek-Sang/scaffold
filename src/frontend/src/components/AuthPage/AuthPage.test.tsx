@@ -17,8 +17,8 @@ vi.mock("./HouseShowcase", () => {
   throw new Error("the drawing failed to load");
 });
 
-const TOTP_TOGGLE = "ใช้รหัสยืนยันสองขั้นตอน (TOTP)";
-const TOTP_FIELD = "รหัสยืนยัน 6 หลัก";
+const TOTP_TOGGLE = "Use two-factor code (TOTP)";
+const TOTP_FIELD = "6-digit verification code";
 const session = {
   access_token: "fresh",
   expires_in: 900,
@@ -53,9 +53,9 @@ function type(label: string, value: string) {
 }
 
 function signIn() {
-  type("อีเมล", "user@example.test");
-  type("รหัสผ่าน", "synthetic-pass");
-  fireEvent.click(screen.getByRole("button", { name: "เข้าสู่ระบบ" }));
+  type("Email", "user@example.test");
+  type("Password", "synthetic-pass");
+  fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
 }
 
 beforeEach(() => {
@@ -65,23 +65,54 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   useAuthStore.getState().clearAuth();
+  vi.unstubAllEnvs();
   vi.restoreAllMocks();
+});
+
+for (const path of ["/login", "/register"] as const) {
+  it(`keeps the test warning off the main site at ${path}`, () => {
+    vi.stubEnv("VITE_AGY_TEST", "false");
+    open(path);
+    expect(screen.queryByText(/AGY TEST/i)).toBeNull();
+    expect(screen.getByRole("main")).toHaveAttribute("lang", "en");
+    expect(screen.getByRole("main")).not.toHaveTextContent(/[ก-๛]/);
+  });
+
+  it(`marks the test environment at ${path}`, () => {
+    vi.stubEnv("VITE_AGY_TEST", "true");
+    open(path);
+    expect(screen.getByText("AGY TEST · Synthetic data only")).toBeVisible();
+  });
+}
+
+it("keeps sign-in feedback in English when the API returns Thai", async () => {
+  vi.spyOn(api, "loginUser").mockRejectedValueOnce(
+    new api.ApiError("ต้องใช้รหัสยืนยัน", 401, "E401005"),
+  );
+  open("/login");
+  signIn();
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "Enter a valid verification code.",
+  );
+  expect(screen.getByLabelText(TOTP_FIELD)).toBeVisible();
 });
 
 it("opens the code field when the account needs one and sends the code", async () => {
   const login = vi
     .spyOn(api, "loginUser")
     .mockRejectedValueOnce(
-      new api.ApiError("ต้องใช้รหัสยืนยัน", 401, "E401005"),
+      new api.ApiError("Verification code required", 401, "E401005"),
     )
     .mockResolvedValueOnce(session);
   open("/login", "/projects/p1/canvas?run_id=r2#level");
   expect(screen.queryByLabelText(TOTP_FIELD)).toBeNull();
   signIn();
   expect(await screen.findByLabelText(TOTP_FIELD)).toBeVisible();
-  expect(screen.getByRole("alert")).toHaveTextContent("ต้องใช้รหัสยืนยัน");
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "Verification code required",
+  );
   type(TOTP_FIELD, "123456");
-  fireEvent.click(screen.getByRole("button", { name: "เข้าสู่ระบบ" }));
+  fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
   await waitFor(() =>
     expect(screen.getByRole("status")).toHaveTextContent(
       "/projects/p1/canvas?run_id=r2#level",
@@ -116,7 +147,7 @@ it("does not send a code that was typed and then hidden", async () => {
 it("keeps the reader's destination and drops the old error on the way to register", async () => {
   vi.spyOn(api, "loginUser")
     .mockRejectedValueOnce(
-      new api.ApiError("อีเมลหรือรหัสผ่านไม่ถูกต้อง", 401, "E401001"),
+      new api.ApiError("Invalid email or password", 401, "E401001"),
     )
     .mockResolvedValueOnce(session);
   const register = vi
@@ -125,19 +156,19 @@ it("keeps the reader's destination and drops the old error on the way to registe
   open("/login", "/catalog");
   signIn();
   expect(await screen.findByRole("alert")).toHaveTextContent(
-    "อีเมลหรือรหัสผ่านไม่ถูกต้อง",
+    "Invalid email or password",
   );
   expect(screen.queryByLabelText(TOTP_FIELD)).toBeNull();
-  fireEvent.click(screen.getByRole("link", { name: "สร้างบัญชี" }));
+  fireEvent.click(screen.getByRole("link", { name: "Create account" }));
   expect(
-    await screen.findByRole("heading", { name: "สร้างบัญชี" }),
+    await screen.findByRole("heading", { name: "Create account" }),
   ).toBeVisible();
   expect(screen.queryByRole("alert")).toBeNull();
-  type("ชื่อที่แสดง", "Somchai");
-  type("อีเมล", "user@example.test");
-  type("รหัสผ่าน", "synthetic-pass");
+  type("Display name", "Somchai");
+  type("Email", "user@example.test");
+  type("Password", "synthetic-pass");
   fireEvent.click(
-    screen.getByRole("button", { name: "สร้างบัญชีและเข้าใช้งาน" }),
+    screen.getByRole("button", { name: "Create account & sign in" }),
   );
   await waitFor(() =>
     expect(screen.getByRole("status")).toHaveTextContent("/catalog"),
