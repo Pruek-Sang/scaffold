@@ -21,8 +21,12 @@ LAYOUT = {"units": [
 
 
 def _scene(layout):
+    spec = sources()[0]
+    spec["architecture_geometry"]["boundaries"] = [
+        {"room_id": "r1", "vertex_order": index, "x_m": x, "y_m": y}
+        for index, (x, y) in enumerate([(0, 0), (4, 0), (4, 4), (0, 4)])]
     return compile_bim_3d_scene(design_run_id=RUN, spec_id=SPEC, project_name="Test", project_code="P",
-                                input_snapshot=sources()[0], cooling=layout)
+                                input_snapshot=spec, cooling=layout)
 
 
 def test_placed_units_reach_the_viewer_and_the_ifc_and_a_gap_is_not_drawn():
@@ -43,13 +47,13 @@ def test_a_run_without_outdoor_units_keeps_its_model():
         assert "cooling_units" not in layers and "cooling_routes" not in layers
 
 
-@pytest.mark.parametrize("change", [
-    lambda unit: unit.update(room_id="another house"),
-    lambda unit: unit["refrigerant"].update(length_m=9),
-    lambda unit: unit["condensate"].update(points=[[2, 3, 2.28]]),
+@pytest.mark.parametrize("change, message", [
+    (lambda unit: unit.update(room_id="another house"), "CU-01 does not belong to this house"),
+    (lambda unit: unit["refrigerant"].update(length_m=9), "Invalid refrigerant pipe of CU-01"),
+    (lambda unit: unit["condensate"].update(points=[[2, 3, 2.28]]), "Invalid condensate pipe of CU-01"),
 ])
-def test_a_unit_that_does_not_fit_the_run_is_refused(change):
+def test_a_unit_that_does_not_fit_the_run_is_refused(change, message):
     layout = copy.deepcopy(LAYOUT)
     change(layout["units"][0])
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match=message):
         _scene(layout)

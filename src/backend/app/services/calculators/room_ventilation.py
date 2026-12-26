@@ -118,10 +118,10 @@ def _explain_inner_rooms(rows: list[Row], openings: list[Row]) -> None:
     by_id = {r["room_id"]: r for r in rows}
     linked: dict[str, set[str]] = defaultdict(set)
     for op in openings:
-        ends = op["room_id"], op.get("connects_to_room_id")
-        if op.get("opening_subtype") == "cased_opening" and all(end in by_id for end in ends):
-            linked[ends[0]].add(ends[1])
-            linked[ends[1]].add(ends[0])
+        one, other = op["room_id"], op.get("connects_to_room_id")
+        if op.get("opening_subtype") == "cased_opening" and other is not None and {one, other} <= by_id.keys():
+            linked[one].add(other)
+            linked[other].add(one)
     for row in rows:
         if row["status"] != "HOLD" or row["reason"] != "REVIEW_COMPARABLE_USE" or row["upper_open_m2"] != 0:
             continue

@@ -18,7 +18,6 @@ from app.services.generators.drawing_conventions import MM_PER_M, select_plan_dr
 from app.services.generators.electrical_route_sheet import _name_spot
 from app.services.generators.lighting_rcp_generator import _short_room_caption
 from app.services.generators.pdf_design_system import (
-    INK_PRIMARY,
     adaptive_sheet_viewport_mm,
     draw_go_eng_hybrid_sheet_chrome,
     draw_go_eng_panel_notes,
