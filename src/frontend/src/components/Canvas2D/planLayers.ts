@@ -24,6 +24,7 @@ export type LayerId =
   | "soil"
   | "vent"
   | "site"
+  | "cooling"
   | "pipeMarks"
   | "axes"
   | "columns"
@@ -77,6 +78,11 @@ export const LAYER_GROUPS: LayerGroup[] = [
     ],
   },
   {
+    id: "mechanical",
+    label: "ปรับอากาศ",
+    layers: [{ id: "cooling", label: "คอยล์ร้อนและท่อแอร์", ink: "#6D28D9" }],
+  },
+  {
     id: "structure",
     label: "โครงสร้าง",
     layers: [
@@ -109,6 +115,7 @@ export const LAYER_DASH: Partial<Record<LayerId, number[]>> = {
   soil: [9, 3, 2, 3],
   vent: [3, 3],
   site: [18, 5],
+  cooling: [10, 3, 2, 3],
   conduits: [6, 3],
   axes: [16, 4, 2, 4],
   beams: [7, 3],
@@ -141,6 +148,7 @@ export const SYSTEM_LAYERS = [
   "circuits",
   ...PIPE_LAYERS,
   "site",
+  "cooling",
   "pipeMarks",
   "axes",
   "columns",
@@ -231,7 +239,7 @@ export async function fetchPlan(
 }
 
 type DeviceLayer = "lights" | "switches" | "outlets" | "equipment";
-export type RouteLayer = PipeLayer | "conduits" | "site";
+export type RouteLayer = PipeLayer | "conduits" | "site" | "cooling";
 
 export interface PlanDevice {
   id: string;
@@ -392,6 +400,21 @@ export function floorSystems(
         mark: row.id,
       }),
     ),
+    ...(layers.cooling_routes ?? []).map(
+      (row): Source => ({ ...row, layer: "cooling", mark: row.id }),
+    ),
+    // The outdoor unit is drawn as its own outline.
+    ...(layers.cooling_units ?? []).map(
+      (unit): Source => ({
+        id: unit.id,
+        layer: "cooling",
+        mark: unit.id,
+        floor_id: unit.floor_id,
+        points: [...unit.footprint_m, unit.footprint_m[0]!].map(
+          ([x, y]): Point => [x, y, unit.z_m],
+        ),
+      }),
+    ),
   ];
   const routes = sources.flatMap((row): PlanRoute[] => {
     const { id, layer, mark, points } = row;
@@ -402,7 +425,9 @@ export function floorSystems(
       return path.length ? [{ id, layer, mark, path: [], risers: path }] : [];
     }
     // Another floor's route shows here only where it really passes this floor.
-    const risers = level === undefined ? [] : crossings(points, level);
+    // A pipe of an upper air conditioner comes down past the ground floor to its unit.
+    const at = level ?? (layer === "cooling" ? levels[0] : undefined);
+    const risers = at === undefined ? [] : crossings(points, at);
     return risers.length ? [{ id, layer, mark, path: [], risers }] : [];
   });
 
@@ -420,7 +445,7 @@ export function floorSystems(
     const rows = devices.filter((row) => row.layer === layer);
     status[layer] = { count: here(rows).length, total: rows.length };
   }
-  for (const layer of [...PIPE_LAYERS, "conduits", "site"] as const)
+  for (const layer of [...PIPE_LAYERS, "conduits", "site", "cooling"] as const)
     status[layer] = {
       count: routes.filter((row) => row.layer === layer).length,
       total: sources.filter((row) => row.layer === layer).length,

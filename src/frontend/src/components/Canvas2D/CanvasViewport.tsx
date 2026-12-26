@@ -222,6 +222,7 @@ export default function CanvasViewport({
   }, []);
 
   const showSite = visible.has("site");
+  const showCooling = visible.has("cooling");
   // Off-building drainage legs are still part of the drawing. Fit them without
   // changing the labelled building size or the relative floor coordinates.
   const [originX, originY, floorWidth, floorLength] = useMemo(() => {
@@ -232,6 +233,7 @@ export default function CanvasViewport({
     if (!floor || !systems) return [x, y, w, h] as const;
     const points = systems.routes
       .filter((r) => r.layer !== "site" || showSite)
+      .filter((r) => r.layer !== "cooling" || showCooling)
       .flatMap((r) => [...r.path, ...r.risers]);
     const xs = points.map((p) => p[0]),
       ys = points.map((p) => p[1]);
@@ -243,7 +245,7 @@ export default function CanvasViewport({
       Math.max(x + w, ...xs) - left,
       Math.max(y + h, ...ys) - top,
     ] as const;
-  }, [floor, systems, showSite]);
+  }, [floor, systems, showSite, showCooling]);
   const drawingSize = useMemo(() => {
     if (floorWidth <= 0 || floorLength <= 0) {
       return { planHeight: 0, planWidth: 0, sheetHeight: 0, sheetWidth: 0 };

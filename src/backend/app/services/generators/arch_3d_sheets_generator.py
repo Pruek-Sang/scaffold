@@ -230,6 +230,7 @@ class Arch3DSheetsGenerator(BaseGenerator):
             spec_id=resolved_spec_id,
             project_name=input_data.project_name,
             project_code=input_data.project_code,
+            cooling=((input_data.calc_results or {}).get("hvac") or {}).get("split_layout"),
         )
 
         storeys = sorted(scene.get("storeys") or [], key=lambda s: int(s.get("floor_number") or 1))

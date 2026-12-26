@@ -23,7 +23,7 @@ import {
   type Options,
 } from "./model";
 import { exteriorBounds, houseCamera, views, type View } from "./camera";
-import { RoutePicker, type ViewerRoute } from "./RoutePicker";
+import { RoutePicker, routeCategory, type ViewerRoute } from "./RoutePicker";
 import {
   applyClay,
   buildCatalog,
@@ -260,6 +260,7 @@ function Orbit({
           (h) =>
             h.object.userData.layer === "site" ||
             h.object.userData.layer === "conduits" ||
+            h.object.userData.layer === "cooling" ||
             h.object.userData.layer === "sanitary",
         ) ?? hits[0];
       pick(hit ? resolvePickedElement(hit) : null);
@@ -320,6 +321,21 @@ function RouteBreakdown({ s, route }: { s: Scene; route: ViewerRoute }) {
       </div>
     );
   }
+  if ("unit_id" in route)
+    return (
+      <div className="bim-route-review">
+        <strong>
+          {route.unit_id} · {route.length_m.toFixed(3)} ม.
+        </strong>
+        {split}
+        <div>
+          {route.system === "refrigerant"
+            ? `ท่อน้ำยา ${route.liquid_mm} / ${route.dn_mm} มม.`
+            : `ท่อน้ำทิ้งแอร์ DN ${route.dn_mm}`}
+        </div>
+        <small>แนวร่าง ยืนยันรุ่นที่ซื้อและจุดเจาะผนังที่หน้างาน</small>
+      </div>
+    );
   function anchorOffset(id: string, point: XYZ, outlet: boolean) {
     const node = s.layers.site_nodes?.find((n) => n.id === id);
     if (!node) return null;
@@ -525,31 +541,34 @@ export default function Viewer({
     sanitary: false,
     site: false,
     conduits: false,
+    cooling: false,
     foundation: false,
     neutral: false,
     look: true,
   });
   const [selected, pick] = useState<PickedElement | null>(null);
   const frame = useMemo(() => {
-    if (!layers.site) return houseFrame;
+    if (!layers.site && !layers.cooling) return houseFrame;
     const box = houseFrame.clone();
-    for (const r of s.layers.site_routes ?? [])
+    for (const r of [
+      ...(layers.site ? (s.layers.site_routes ?? []) : []),
+      ...(layers.cooling ? (s.layers.cooling_routes ?? []) : []),
+    ])
       for (const p of r.points) box.expandByPoint(new THREE.Vector3(...p));
-    for (const node of s.layers.site_nodes ?? [])
+    for (const node of layers.site ? (s.layers.site_nodes ?? []) : [])
       box.expandByPoint(new THREE.Vector3(node.x_m, node.y_m, node.level_m));
     return box;
-  }, [houseFrame, layers.site, s]);
+  }, [houseFrame, layers.site, layers.cooling, s]);
   const routeList = useMemo(
     () => [
       ...(layers.conduits ? (s.layers.conduits ?? []) : []),
       ...(layers.site ? (s.layers.site_routes ?? []) : []),
+      ...(layers.cooling ? (s.layers.cooling_routes ?? []) : []),
     ],
-    [s, layers.conduits, layers.site],
+    [s, layers.conduits, layers.site, layers.cooling],
   );
   const selectedRoute = routeList.find(
-    (r) =>
-      r.id === selected?.id &&
-      (selected.category === "conduits" || selected.category === "site"),
+    (r) => r.id === selected?.id && selected.category === routeCategory(r),
   );
   const selectedNode =
     selected?.category === "site"
@@ -905,10 +924,20 @@ export default function Viewer({
               }
             </label>
           ))}
-          {(["conduits", "site"] as const).map((key) => {
-            const count = (
-              key === "site" ? s.layers.site_routes : s.layers.conduits
-            )?.length;
+          {(
+            [
+              ["conduits", "ท่อร้อยสายไฟ", s.layers.conduits, "#c33273", "#bd7814"],
+              ["site", "ท่อนอกบ้าน", s.layers.site_routes, "#1179cd", "#00866b"],
+              [
+                "cooling",
+                "คอยล์ร้อนและท่อแอร์",
+                s.layers.cooling_routes,
+                "#7257d6",
+                "#3f9dc4",
+              ],
+            ] as const
+          ).map(([key, name, rows, first, second]) => {
+            const count = rows?.length;
             if (!count) return null;
             return (
               <label key={key}>
@@ -923,20 +952,17 @@ export default function Viewer({
                 />
                 <i
                   style={{
-                    background:
-                      key === "site"
-                        ? "linear-gradient(90deg,#1179cd 50%,#00866b 50%)"
-                        : "linear-gradient(90deg,#c33273 50%,#bd7814 50%)",
+                    background: `linear-gradient(90deg,${first} 50%,${second} 50%)`,
                   }}
                 />
-                {key === "site" ? "ท่อนอกบ้าน" : "ท่อร้อยสายไฟ"} · {count} ช่วง
+                {name} · {count} ช่วง
               </label>
             );
           })}
           {routeList.length > 0 && (
             <div className="bim-route-details">
               <RoutePicker
-                key={`${s.lineage.design_run_id}:${reset}:${layers.conduits}:${layers.site}`}
+                key={`${s.lineage.design_run_id}:${reset}:${layers.conduits}:${layers.site}:${layers.cooling}`}
                 routes={routeList}
                 selected={selectedRoute}
                 pick={pick}
@@ -946,6 +972,9 @@ export default function Viewer({
                   น้ำเงิน · น้ำดี / เขียว · น้ำทิ้ง{" "}
                   {s.layers.site_status === "PARTIAL" && " (ข้อมูลบางส่วน)"}
                 </div>
+              )}
+              {layers.cooling && (
+                <div>ม่วง · คอยล์ร้อนและท่อน้ำยา / ฟ้า · น้ำทิ้งแอร์</div>
               )}
               {layers.conduits && <div>ชมพู · ไฟกำลัง / ส้ม · แสงสว่าง</div>}
               {selectedRoute && (

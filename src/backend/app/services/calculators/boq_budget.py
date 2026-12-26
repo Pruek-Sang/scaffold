@@ -8,7 +8,8 @@ from app.core.money import sum_thb
 from app.services.calculators.estimate_reference import preliminary_price_data
 from app.services.calculators.pipe_dimensions import SIZES
 from app.services.calculators.public_price_reference import (
-    fan_price_snapshot, floor_price_snapshot, masonry_price_snapshot, panel_price_snapshot, public_rates, septic_price_snapshot, wet_door_price_snapshot,
+    equipment_price_snapshot, fan_price_snapshot, floor_price_snapshot, masonry_price_snapshot, panel_price_snapshot,
+    public_rates, septic_price_snapshot, wet_door_price_snapshot,
 )
 from app.services.generators.estimate_scope import additional_vat
 
@@ -140,6 +141,65 @@ def _fan_rates(
         and (circuit := drawn.get(refs[0].get("source_field"))) is not None
         and row.get("quantity") == circuit.get("quantity") and circuit.get("unit_power_w") == price["power_w"]
     }
+
+
+def _equipment_lines(
+    spec: dict[str, Any], calc: dict[str, Any], valves: list[dict[str, Any]],
+) -> tuple[list[tuple[dict[str, Any], dict[str, Any], str]], list[str]]:
+    """Site valves, heater installation and air conditioning extras of this Run, and the ones without a price."""
+    if "equipment_price_reference" not in spec:
+        return [], []
+    book = spec["equipment_price_reference"]
+    if book != equipment_price_snapshot():
+        raise ValueError("Invalid equipment price reference")
+    lines: list[tuple[dict[str, Any], dict[str, Any], str]] = []
+    gaps: list[str] = []
+
+    def price(code: str, item: dict[str, Any], material: Decimal, labor: Decimal) -> dict[str, Any]:
+        note = " · ".join(part for part in (book["note"], item.get("note")) if part)
+        return dict(code=code, source=item["source"], url=item["url"], version=book["version"], origin="bundled",
+                    vat_basis=book["vat_basis"], note=note, material=material, labor=labor)
+
+    for valve in valves:
+        key, item = f"site_valve.{valve['mark']}", book["valves"].get(valve["mark"])
+        if valve["tank_allowance"]:
+            continue
+        if item is None or item["dn_mm"] != valve["dn_mm"]:
+            gaps.append(key)
+            continue
+        material = Decimal(item["material"])
+        lines.append((dict(ref=key, name=f"{valve['kind']} {valve['mark']} DN{valve['dn_mm']}", quantity=1, unit="each"),
+                      price(valve["mark"], item, material, material * Decimal("0.30")), f"หนึ่งตัวบนท่อ {valve['pipe']}"))
+    heater = book["heater_install"]
+    for circuit in (calc.get("electrical") or {}).get("circuits") or []:
+        if circuit.get("load_type") != "water_heater":
+            continue
+        key = f"heater_install.{circuit['circuit_id']}"
+        if circuit.get("unit_power_w") != heater["power_w"]:
+            gaps.append(key)
+            continue
+        lines.append((dict(ref=key, name=f"ติดตั้งเครื่องทำน้ำอุ่น วงจร {circuit['circuit_id']}",
+                           quantity=circuit["quantity"], unit="each"),
+                      price("HEATER-INSTALL", heater, Decimal(heater["amount"]), Decimal(0)),
+                      "ค่าบริการติดตั้งต่อเครื่อง แยกจากราคาเครื่อง"))
+    cooling, hvac = book["cooling"], calc.get("hvac") or {}
+    sizes = {str(r["room_id"]): (r.get("ac_size") or {}).get("recommended_btu") for r in hvac.get("ac_rooms") or []}
+    for unit in (hvac.get("split_layout") or {}).get("units") or []:
+        rate = cooling["pipe_per_m"].get(f"{sizes.get(str(unit['room_id'])) or 0:g}")
+        if unit["status"] != "derived_preliminary" or rate is None:
+            gaps.append(f"cooling.{unit['id']}")
+            continue
+        length = Decimal(str(unit["refrigerant"]["length_m"]))
+        extra = length - Decimal(str(cooling["included_pipe_m"]))
+        lines.append((dict(ref=f"cooling.base.{unit['id']}", name=f"ชุดขารองคอยล์ร้อน {unit['mark']}", quantity=1,
+                           unit="set"),
+                      price("AC-BASE", cooling, Decimal(cooling["base"]), Decimal(0)), "หนึ่งชุดต่อคอยล์ร้อน"))
+        if extra > 0:
+            lines.append((dict(ref=f"cooling.pipe.{unit['id']}", name=f"ท่อน้ำยาแอร์ส่วนเกิน {unit['mark']}",
+                               quantity=float(extra), unit="m"),
+                          price("AC-PIPE", cooling, Decimal(rate), Decimal(0)),
+                          f"แนวท่อ {length:.2f} ม. หัก {cooling['included_pipe_m']:g} ม. ที่รวมในชุดติดตั้ง"))
+    return lines, gaps
 
 
 def _floor_rates(spec: dict[str, Any], measured: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
@@ -471,6 +531,13 @@ def build_budget(data: Any, review: dict[str, Any]) -> dict[str, Any]:
                        "allowance", rate("CMU-V"), "เผื่อวาล์วทางเข้าและออกอย่างละตัวต่อถัง"
                        + (" ตรงกับ V-02 และ V-03 ในแบบ" if index == 1 and (register.get("site_works") or {}).get("valves") else ""))
 
+    from app.services.generators.pipe_line_sheet import valve_rows
+    from app.services.sanitary_site_works import drafted_site_works
+
+    lines, gaps = _equipment_lines(spec, data.calc_results, valve_rows(drafted_site_works(register)))
+    for row, price, basis in lines:
+        record(row, "equipment", price, basis)
+
     subtotal = sum_thb(row["total_price_thb"] for row in amounts)
     included = sum_thb(row["total_price_thb"] for row in amounts if row["vat_basis"] == "VAT_INCLUDED")
     # Round tax once on the combined taxable base, then remove VAT already posted to the project.
@@ -483,6 +550,7 @@ def build_budget(data: Any, review: dict[str, Any]) -> dict[str, Any]:
         "regional_sha256": regional["sha256"], "public_sha256": public["sha256"],
         "items": amounts, "covered": covered, "unmatched": unmatched,
         **({"pipe_accessories": parts} if parts else {}),
+        **({"equipment_gaps": gaps} if gaps else {}),
         "project_subtotal_thb": review.get("subtotal_thb"), "project_total_thb": review["priced_total_thb"],
         "subtotal_thb": subtotal, "vat_included_base_thb": included, "vat_thb": vat,
         "budget_total_thb": sum_thb((review["priced_total_thb"], subtotal, vat)),
@@ -515,7 +583,7 @@ def resolve_scope(review: dict[str, Any], budget: dict[str, Any]) -> list[dict[s
     if pending != {k for k, v in scheduled.items() if v["group"] == "measured"} | missing:
         raise ValueError(f"{run}: measured budget reference mismatch")
     required = {r["ref"] for r in lines if r["status"] in {"REVIEW", "UNMEASURED", "UNPRICED"}}
-    actual = {k for k, v in scheduled.items() if v["group"] not in {"device", "tank"}
+    actual = {k for k, v in scheduled.items() if v["group"] not in {"device", "tank", "equipment"}
               and not k.startswith("valves.")} | covered.keys() | missing
     if required != actual:
         raise ValueError(f"{run}: unmatched budget scope {sorted(required ^ actual)}")

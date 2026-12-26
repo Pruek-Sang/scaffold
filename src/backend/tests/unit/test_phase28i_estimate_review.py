@@ -565,6 +565,41 @@ def test_fan_price_needs_the_model_that_the_bill_and_the_circuit_name():
         _fan_rates(spec, [row], [circuit])
 
 
+def test_equipment_lines_follow_the_run_and_leave_other_sizes_without_a_price():
+    from app.services.calculators.boq_budget import _equipment_lines
+    from app.services.calculators.public_price_reference import equipment_price_snapshot
+
+    spec = {"equipment_price_reference": equipment_price_snapshot()}
+    valves = [
+        {"mark": "V-01", "kind": "วาล์ว", "dn_mm": 25, "pipe": "SW-02", "tank_allowance": False},
+        {"mark": "V-02", "kind": "วาล์ว", "dn_mm": 25, "pipe": "SW-02", "tank_allowance": True},
+        {"mark": "V-04", "kind": "วาล์ว", "dn_mm": 40, "pipe": "SW-04", "tank_allowance": False},
+    ]
+    unit = {"id": "CDU-a", "mark": "CU-01", "room_id": "a", "status": "derived_preliminary",
+            "refrigerant": {"length_m": 6.5}}
+    calc = {
+        "electrical": {"circuits": [
+            {"circuit_id": "C-09", "load_type": "water_heater", "unit_power_w": 3500, "quantity": 2},
+            {"circuit_id": "C-10", "load_type": "water_heater", "unit_power_w": 6500, "quantity": 1},
+            {"circuit_id": "C-11", "load_type": "lighting", "unit_power_w": 3500, "quantity": 1}]},
+        "hvac": {"ac_rooms": [{"room_id": "a", "ac_size": {"recommended_btu": 12000.0}},
+                              {"room_id": "b", "ac_size": {"recommended_btu": 9000}}],
+                 "split_layout": {"units": [unit, {**unit, "id": "CDU-b", "mark": "CU-02", "room_id": "b",
+                                                   "refrigerant": {"length_m": 3.2}},
+                                            {"id": "CDU-c", "room_id": "c", "status": "needs_data"}]}},
+    }
+    lines, gaps = _equipment_lines(spec, calc, valves)
+    assert {row["ref"]: (row["quantity"], float(price["material"] + price["labor"])) for row, price, _ in lines} == {
+        "site_valve.V-01": (1, 266.5), "heater_install.C-09": (2, 1140), "cooling.base.CDU-a": (1, 600),
+        "cooling.pipe.CDU-a": (2.5, 900), "cooling.base.CDU-b": (1, 600)}
+    # The tank allowance already pays for V-02.
+    assert gaps == ["site_valve.V-04", "heater_install.C-10", "cooling.CDU-c"]
+    assert _equipment_lines({}, calc, valves) == ([], [])
+    spec["equipment_price_reference"]["cooling"]["base"] = 1
+    with pytest.raises(ValueError):
+        _equipment_lines(spec, calc, valves)
+
+
 def test_each_floor_use_has_its_own_dated_material_and_only_a_selected_one_is_priced():
     from app.services.calculators.boq_budget import _floor_rates
     from app.services.calculators.boq_selection import FLOOR_DEFAULTS, floor_selection

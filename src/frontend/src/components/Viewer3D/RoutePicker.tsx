@@ -1,12 +1,19 @@
 import { useMemo, useState } from "react";
 import type { PickedElement } from "./model";
-import type { Scene } from "./scene";
+import type { CoolingRoute, Scene } from "./scene";
 
 export type ViewerRoute =
   | NonNullable<Scene["layers"]["conduits"]>[number]
-  | NonNullable<Scene["layers"]["site_routes"]>[number];
+  | NonNullable<Scene["layers"]["site_routes"]>[number]
+  | CoolingRoute;
+
+export function routeCategory(route: ViewerRoute) {
+  if ("unit_id" in route) return "cooling";
+  return "circuit_id" in route ? "conduits" : "site";
+}
 
 function groupKey(route: ViewerRoute) {
+  if ("unit_id" in route) return "cooling:" + route.unit_id;
   return "circuit_id" in route ? "circuit:" + route.circuit_id : "site";
 }
 
@@ -21,7 +28,8 @@ function groupRoutes(routes: ViewerRoute[]) {
   // Preserve the model's order within each circuit, including shared legs.
   return Array.from(groups, ([key, legs]) => {
     const first = legs[0]!;
-    const name = "circuit_id" in first ? first.circuit_id : "ท่อนอกบ้าน";
+    const other = "unit_id" in first ? "ท่อแอร์ " + first.unit_id : "ท่อนอกบ้าน";
+    const name = "circuit_id" in first ? first.circuit_id : other;
     const length = legs.reduce((sum, leg) => sum + leg.length_m, 0);
     return {
       key,
@@ -45,7 +53,7 @@ export function RoutePicker({
   // A pick on the 3D model always takes precedence over the last list filter.
   const current = selected ? groupKey(selected) : filter;
   const group = groups.find((g) => g.key === current);
-  const circuits = groups.filter((g) => g.key !== "site").length;
+  const circuits = groups.filter((g) => g.key.startsWith("circuit:")).length;
   const visible = group ? [group] : groups;
   return (
     <>
@@ -60,7 +68,8 @@ export function RoutePicker({
         >
           <option value="">
             ทั้งหมด · {circuits} วงจร
-            {groups.length > circuits && " และท่อนอกบ้าน"}
+            {groups.some((g) => g.key === "site") && " และท่อนอกบ้าน"}
+            {groups.some((g) => g.key.startsWith("cooling:")) && " และท่อแอร์"}
           </option>
           {groups.map((g) => (
             <option key={g.key} value={g.key}>
@@ -79,7 +88,7 @@ export function RoutePicker({
             route
               ? {
                   id: route.id,
-                  category: "circuit_id" in route ? "conduits" : "site",
+                  category: routeCategory(route),
                   floor_id: route.floor_id,
                 }
               : null,

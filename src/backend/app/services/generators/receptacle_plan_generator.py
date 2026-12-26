@@ -46,6 +46,7 @@ from app.services.generators.lighting_rcp_generator import (
     _room_leader_anchor,
     _short_room_caption,
 )
+from app.services.generators.mechanical_sheet import draw_mechanical_page, mechanical_pages
 from app.services.generators.pdf_archival import finalize_archival_pdf
 from app.services.generators.pdf_design_system import (
     ACCENT_NAVY,
@@ -294,7 +295,7 @@ class ReceptaclePlanGenerator(BaseGenerator):
 
         drawing_scales: list[int] = []
         covered = self._covered_devices(input_data) if comp_floors else []
-        routes = route_pages(input_data, covered) if comp_floors else []
+        routes = [*route_pages(input_data, covered), *mechanical_pages(input_data)] if comp_floors else []
         if not comp_floors and (composition is not None or not input_data.rooms):
             self._draw_empty_sheet(
                 c, page_size, input_data, audit_tag, is_prelim, source_status,
@@ -323,7 +324,8 @@ class ReceptaclePlanGenerator(BaseGenerator):
                 drawing_scales.append(scale)
             for number, page in enumerate(routes, start=len(comp_floors) + 1):
                 c.showPage()
-                route_scale = draw_route_page(
+                draw_page = draw_mechanical_page if page["kind"] == "mechanical" else draw_route_page
+                route_scale = draw_page(
                     c, page_size, input_data, page, audit_tag=audit_tag, is_prelim=is_prelim,
                     sheet_no=f"E-04 ({number}/{sheet_count})",
                 )

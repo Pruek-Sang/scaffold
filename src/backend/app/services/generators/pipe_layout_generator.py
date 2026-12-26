@@ -165,7 +165,7 @@ class PipeLayoutGenerator(BaseGenerator):
             )
             drawing_scales.append(scales)
         lines = line_register(register, route_model)
-        valves = valve_rows(site_works)
+        valves = valve_rows(site_works, input_data.spec_json.get("boq_budget"))
         line_sheets = [(floor, view) for floor in sorted({line["floor"] for line in lines}) for view in LINE_SHEETS
                        if any(line["floor"] == floor and line["system"] in view[1] for line in lines)]
         drawn_sheets = len(floor_views) + detail_sheets

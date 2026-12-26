@@ -55,6 +55,22 @@ export interface CoordinationRoute {
   dn_mm: number;
   length_m: number;
 }
+/** A pipe between an indoor unit and its outdoor unit, or its water drain. */
+export type CoolingRoute = CoordinationRoute & {
+  unit_id: string;
+  system: "refrigerant" | "condensate";
+  liquid_mm?: number;
+};
+export interface CoolingUnit extends Position {
+  id: string;
+  design_run_id?: string;
+  floor_id: string;
+  room_id: string;
+  model: string;
+  z_m: number;
+  height_m: number;
+  footprint_m: XY[];
+}
 export interface SiteNode {
   id: string;
   design_run_id?: string;
@@ -136,12 +152,14 @@ export interface Scene {
     })[];
     site_routes?: (CoordinationRoute & { system: "supply" | "drain" })[];
     site_nodes?: SiteNode[];
+    cooling_units?: CoolingUnit[];
+    cooling_routes?: CoolingRoute[];
     site_status?: string;
     xyz: HousePipe[];
     xy: (Route & { points: [number, number, number | null][] })[];
   };
 }
-/** True when a conduit or site route is malformed, repeated or from another run. */
+/** True when a conduit, site or cooling route is malformed, repeated or from another run. */
 export function invalidRoutes(
   s: Pick<Scene, "layers" | "lineage" | "storeys">,
 ) {
@@ -185,6 +203,25 @@ export function invalidRoutes(
         return true;
     }
   }
+  const units = s.layers.cooling_units ?? [];
+  if (
+    units.some(
+      (u) =>
+        !validId(u) ||
+        !(u.height_m > 0) ||
+        !Array.isArray(u.footprint_m) ||
+        u.footprint_m.length < 3 ||
+        ![u.x_m, u.y_m, u.z_m, u.height_m, ...u.footprint_m.flat()].every(
+          Number.isFinite,
+        ),
+    ) ||
+    (s.layers.cooling_routes ?? []).some(
+      (r) =>
+        (r.system !== "refrigerant" && r.system !== "condensate") ||
+        !units.some((u) => u.id === r.unit_id),
+    )
+  )
+    return true;
   for (const leg of s.layers.conduits ?? []) {
     if (
       typeof leg.id !== "string" ||
@@ -198,7 +235,11 @@ export function invalidRoutes(
     )
       return true;
   }
-  return [...(s.layers.conduits ?? []), ...(s.layers.site_routes ?? [])].some(
+  return [
+    ...(s.layers.conduits ?? []),
+    ...(s.layers.site_routes ?? []),
+    ...(s.layers.cooling_routes ?? []),
+  ].some(
     (r) => {
       if (
         !validId(r) ||

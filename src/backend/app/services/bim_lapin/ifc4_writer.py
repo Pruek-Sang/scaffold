@@ -450,7 +450,7 @@ def _write_coordination_routes(
     b: _StepBuilder, scene: dict[str, Any], owner: int, context: int,
     placements: dict[str, int], levels: dict[str, float], elements: dict[str, list[int]],
 ) -> None:
-    """Only measured axes and labelled anchors. No invented pipe walls, equipment solids or fittings."""
+    """Only measured axes, labelled anchors and outdoor units of catalogue size. No invented pipe walls or fittings."""
     def emit(row: dict[str, Any], kind: str) -> None:
         uid, sid = row["id"], row["floor_id"]
         key = f"coordination:{kind}:{uid}"
@@ -461,7 +461,9 @@ def _write_coordination_routes(
         if spec_id:
             fields["SpecId"] = str(spec_id)
         lengths: dict[str, float] = {}
-        if kind != "conduit":
+        if kind == "cooling":
+            fields.update(System=row["system"], OutdoorUnit=row["unit_id"])
+        elif kind != "conduit":
             fields.update(SourceModelHash=scene["sanitary"]["model_hash"], System=row["system"],
                           SiteStatus=scene["site_status"])
         if kind == "anchor":
@@ -487,7 +489,9 @@ def _write_coordination_routes(
             fields.update(FromId=row["from"], ToId=row["to"], GeometryEvidence=row["basis"])
             # CentrelineLength is the indoor sanitary register used by the existing takeoff.
             lengths["NominalDiameter"] = row["dn_mm"] / 1000
-            lengths["ConduitLength" if kind == "conduit" else "SitePipeLength"] = row["length_m"]
+            lengths[{"conduit": "ConduitLength", "cooling": "CoolingPipeLength"}.get(kind, "SitePipeLength")] = row["length_m"]
+            if "liquid_mm" in row:
+                lengths["LiquidLineDiameter"] = row["liquid_mm"] / 1000
             if kind == "conduit":
                 fields.update(CircuitId=row["circuit_id"], System=row["layer"], Conductors=str(row["conductors"]),
                               ConductorBasis="PEAK_ON_LEG")
@@ -509,9 +513,25 @@ def _write_coordination_routes(
         pset = b.add(f"IFCPROPERTYSET('{b.guid(key + ':props')}',#{owner},'ScaffoldRoute',$,({refs}))")
         b.add(f"IFCRELDEFINESBYPROPERTIES('{b.guid(key + ':rel')}',#{owner},$,$,(#{entity}),#{pset})")
 
-    for name, kind in (("electrical_routes", "conduit"), ("site_routes", "site"), ("site_nodes", "anchor")):
+    for name, kind in (("electrical_routes", "conduit"), ("site_routes", "site"), ("site_nodes", "anchor"),
+                       ("cooling_routes", "cooling")):
         for row in scene.get(name, []):
             emit(row, kind)
+    for unit in scene.get("cooling_units", []):
+        sid, key = unit["floor_id"], f"cooling:{unit['id']}"
+        placement = b.placement((0., 0., unit["z_m"] - levels[sid]), rel_to=placements[sid])
+        body = b.extruded_polygon_shape(context, unit["footprint_m"], unit["height_m"])
+        entity = b.add(
+            f"IFCCONDENSER('{b.guid(key)}',#{owner},{_step_str(unit['id'])},"
+            f"{_step_str('Outdoor unit of a split air conditioner. Catalogue size, preliminary place.')},"
+            f"{_step_str(unit['model'])},#{placement},#{body},{_step_str(unit['id'])},.AIRCOOLED.)")
+        elements[sid].append(entity)
+        details = {"SourceId": unit["id"], "RoomId": unit["room_id"], "EquipmentModel": unit["model"],
+                   "DesignRunId": unit["design_run_id"], "SourceStatus": unit["status"]}
+        props = [b.add(f"IFCPROPERTYSINGLEVALUE('{k}',$,IFCTEXT({_step_str(v)}),$)") for k, v in details.items()]
+        refs = ",".join(f"#{p}" for p in props)
+        pset = b.add(f"IFCPROPERTYSET('{b.guid(key + ':props')}',#{owner},'ScaffoldCooling',$,({refs}))")
+        b.add(f"IFCRELDEFINESBYPROPERTIES('{b.guid(key + ':rel')}',#{owner},$,$,(#{entity}),#{pset})")
 
 
 def _validate_ceiling_hosts(scene: dict[str, Any]) -> None:

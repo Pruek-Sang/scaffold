@@ -22,7 +22,7 @@ const labelNeeds: Partial<Record<LayerId, [LayerId[], string]>> = {
     "เปิดชั้นอุปกรณ์ไฟฟ้าเพื่อดูป้าย",
   ],
   pipeMarks: [
-    ["supply", "drain", "soil", "vent", "site"],
+    ["supply", "drain", "soil", "vent", "site", "cooling"],
     "เปิดชั้นท่อเพื่อดูรหัส",
   ],
 };

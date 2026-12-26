@@ -34,6 +34,7 @@ class BIMModelGenerator(BaseGenerator):
             input_snapshot=input_data.spec_json,
             civil_calc=civil if isinstance(civil, dict) else None,
             electrical_devices=electrical.get("coordination_devices") if isinstance(electrical, dict) else None,
+            cooling=(input_data.calc_results.get("hvac") or {}).get("split_layout"),
         )
         content = render_ifc4_step(scene, source_time=input_data.design_source_time).encode("utf-8")
         return GeneratorResult(

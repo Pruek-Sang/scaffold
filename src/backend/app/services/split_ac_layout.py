@@ -205,7 +205,7 @@ def place_outdoor_units(
         taken.append(spot["envelope"])
         drain = _condensate_route(unit, upper, level, base_z)
         result.append({
-            **row, "status": "derived_preliminary", "x_m": round(spot["centre"][0], 4),
+            **row, "status": "derived_preliminary", "mark": f"CU-{len(result) + 1:02d}", "x_m": round(spot["centre"][0], 4),
             "y_m": round(spot["centre"][1], 4), "z_m": round(base_z + PAD_M, 4),
             "normal": [round(v, 6) for v in spot["normal"]], "size_mm": list(product["size_mm"]),
             "footprint": [[round(x, 4), round(y, 4)] for x, y in list(spot["body"].exterior.coords)[:-1]],
@@ -270,7 +270,7 @@ def _refrigerant_route(unit: Mapping[str, Any], outline: _Outline, level: float,
     low = base_z + PAD_M + 0.15
     outside = outline.walk(start, end)
     path: list[XYZ] = [(x, y, high) for x, y in [*inside, *outside]]
-    path += [(*outside[-1], low), (*spot["at"], low), (*spot["centre"], low)]
+    path += [(float(x), float(y), low) for x, y in (outside[-1], spot["at"], spot["centre"])]
     return _clean(path)
 
 

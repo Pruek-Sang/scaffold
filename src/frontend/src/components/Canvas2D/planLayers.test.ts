@@ -18,7 +18,17 @@ describe("plan layers", () => {
       ["p1", "equipment", 1, 2],
     ]);
     const routes = new Map(floor.routes.map((row) => [row.id, row]));
-    expect([...routes.keys()]).toEqual(["cold", "soil", "flat", "C-01:1"]);
+    expect([...routes.keys()]).toEqual([
+      "cold",
+      "soil",
+      "flat",
+      "C-01:1",
+      "CU-01:RF",
+      "CU-01",
+    ]);
+    // The pipe from the air conditioner upstairs passes here on its way to its unit.
+    expect(routes.get("CU-01:RF")).toMatchObject({ path: [], risers: [[4, 1]] });
+    expect(routes.get("CU-01")!.path).toHaveLength(5);
     // The vertical part of the cold pipe is a mark, not a second line.
     expect(routes.get("cold")!.path).toEqual([
       [1, 1],
@@ -42,6 +52,16 @@ describe("plan layers", () => {
         mark: "M-cold",
         path: [],
         risers: [[1, 1]],
+      },
+      {
+        id: "CU-01:RF",
+        layer: "cooling",
+        mark: "CU-01:RF",
+        path: [
+          [0, 1],
+          [4, 1],
+        ],
+        risers: [[4, 1]],
       },
     ]);
     expect(upper.footings).toEqual([]);
@@ -81,6 +101,10 @@ describe("plan layers", () => {
     [
       "a repeated conduit",
       (p: PlanModel) => p.layers.conduits!.push(p.layers.conduits![0]!),
+    ],
+    [
+      "a cooling pipe without its unit",
+      (p: PlanModel) => (p.layers.cooling_units = []),
     ],
   ])("refuses %s", (_, spoil) => {
     const plan = samplePlan();
