@@ -297,7 +297,13 @@ def _heaters() -> list[dict[str, Any]]:
 def _panel_basis(electrical: Mapping[str, Any]) -> dict[str, Any]:
     """Demand of each phase without the shower heaters that the load schedule reserves today."""
     currents = {str(k): float(v) for k, v in electrical["phase_demand_currents_a"].items()}
-    volts = ASSUMED["voltage_ln"]
+    volts = float(electrical.get("voltage_ln") or ASSUMED["voltage_ln"])
+    connected_va = electrical.get("phase_totals_va") or {}
+    connected = None
+    if volts > 0 and currents and set(connected_va) == set(currents) and all(
+        isinstance(x, (int, float)) and math.isfinite(x) and x >= 0 for x in connected_va.values()
+    ):
+        connected = {k: round(float(connected_va[k]) / volts, 2) for k in currents}
     heaters: dict[str, float] = dict.fromkeys(currents, 0.0)
     for row in electrical["circuits"]:
         if row.get("load_type") == "water_heater":
@@ -306,6 +312,7 @@ def _panel_basis(electrical: Mapping[str, Any]) -> dict[str, Any]:
             for phase in phases:
                 heaters[phase] += amps / len(phases)
     return {"main_a": float(electrical["main_breaker_a"]), "demand_a": currents,
+            "connected_a": connected, "voltage_ln": volts,
             "reserved_heaters_a": {k: round(v, 2) for k, v in heaters.items()},
             "without_heaters_a": {k: round(currents[k] - heaters[k], 2) for k in currents}}
 
@@ -576,7 +583,7 @@ def table(result: Mapping[str, Any]) -> list[list[Any]]:
         if name == "point_of_use":
             # Old frozen studies lack these fields. Do not retrofit a model to them.
             flow = f"{row['flow_at_40c_lpm']:g} ล./นาที ที่ 40 °C"
-            load = f"ใช้วงจรเดิม สูงสุด {max(power['phase_a'].values()):g} จากเมน {power['main_a']:g} A"
+            load = f"โหลดตามความต้องการสูงสุด {max(power['phase_a'].values()):g} จากเมน {power['main_a']:g} A"
             ref = row.get("reference")
             if ref:
                 low, high = ref["inlet_range_kpa"]
@@ -590,7 +597,15 @@ def table(result: Mapping[str, Any]) -> list[list[Any]]:
                 margins = power["phase_margin_a"]
                 margin = min(margins.values())
                 load += f" · ต่างจากพิกัด {margin:+.2f} A · ป้าย {ref['rated_voltage_v']} V"
-                load += f" / แบบ {result['assumed']['voltage_ln']:g} V"
+                load += f" / แบบ {result['panel']['voltage_ln']:g} V"
+                connected = result["panel"].get("connected_a")
+                if connected:
+                    peak = max(connected.values())
+                    load += f" · โหลดติดตั้งพร้อมกันสูงสุด {peak:g} A"
+                    if peak > power["main_a"]:
+                        load += " เกินพิกัด · ทวนการใช้พร้อมกัน"
+                else:
+                    load += " · รอโหลดติดตั้งรายเฟส"
             rows.append([names[name], "ไม่ต้องเดินท่อน้ำร้อน ใช้กับก๊อกผสมไม่ได้", flow, load, missing])
         elif name == "multipoint":
             pressures = [r["inlet_bar"] for r in row["rooms"].values()]

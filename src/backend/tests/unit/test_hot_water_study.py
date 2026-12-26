@@ -80,6 +80,13 @@ def test_hot_pipes_reach_every_mixer_without_a_clash(house, monkeypatch):
 
 def test_the_flow_follows_from_the_power():
     # 6 kW warms 5.73 L/min by 15 K, because water takes 4186 J per litre and kelvin.
+    from app.services.hot_water_study import _panel_basis
+
+    panel = {**_panel("hip-left"), "phase_totals_va": {"A": 9511.76, "B": 9276.47, "C": 9285.88}}
+    demand = _panel_basis(panel)
+    assert max(demand["demand_a"].values()) < demand["main_a"] < max(demand["connected_a"].values())
+    assert demand["connected_a"]["A"] == 41.36
+    assert _panel_basis({**panel, "phase_totals_va": {"A": 9511.76}})["connected_a"] is None
     assert flow_lpm(6000, 15) == pytest.approx(6000 * 60 / (4186 * 15))
     assert flow_lpm(6000, 30) == pytest.approx(flow_lpm(6000, 15) / 2)
 
