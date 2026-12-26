@@ -419,6 +419,14 @@ class TestDesignRunAccess:
             headers=headers,
         )
         assert resp.status_code == 404, f"Expected 404, got {resp.status_code}: {resp.text[:200]}"
+        run_id = str(owned_resources["design_run_id"])
+        resp = await async_client.post(
+            f"/api/v1/design-runs/{run_id}/boq/optional?workbook=true",
+            json={"run_id": run_id, "project_id": str(uuid.uuid4()), "spec_id": str(uuid.uuid4()),
+                  "edition": "frozen", "rows": []},
+            headers=headers,
+        )
+        assert resp.status_code == 404
 
 
 class TestExportAccess:
