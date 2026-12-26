@@ -13,6 +13,7 @@ Key assertions:
 
 from __future__ import annotations
 
+from decimal import Decimal, ROUND_HALF_UP
 from io import BytesIO
 from typing import Any
 
@@ -281,7 +282,8 @@ class TestXLSXCellTypeIntegrity:
         This is a regression test for TD-016: the read-excel-file npm
         library fails on cells with t="inlineStr". Numeric cells must
         be proper Excel number cells (data_type='n'). Phase 28H requires the
-        Amount column to remain a formula with a cached numeric result.
+        Amount column to retain the numeric cache on priced rows. Measured
+        rows pending a quote must retain the conditional formula and its label.
         """
         content = await _download_boq_export(
             async_client=async_client,
@@ -310,6 +312,8 @@ class TestXLSXCellTypeIntegrity:
         # is the locked satang-rounded Quantity x Unit Price formula for that row.
         numeric_violations: list[str] = []
         formula_violations: list[str] = []
+        cached = load_workbook(BytesIO(content), data_only=True)["BOQ-ARCH"]
+        checked_rows = 0
         for row_idx in range(header_row_idx + 1, ws.max_row + 1):
             cell_no = ws.cell(row=row_idx, column=1)
             # A BOQ item row is identified by its numeric sequence number.
@@ -327,7 +331,21 @@ class TestXLSXCellTypeIntegrity:
                     )
 
             amount_cell = ws.cell(row=row_idx, column=8)
-            expected_formula = f"=ROUND(E{row_idx}*G{row_idx},2)"
+            checked_rows += 1
+            qty = ws.cell(row_idx, 5).value
+            price = ws.cell(row_idx, 7).value
+            total = cached.cell(row_idx, 8).value
+            assert type(qty) in (int, float) and qty > 0
+            if ws.cell(row_idx, 9).value == "UNPRICED":
+                assert price is None and total == "รอราคา"
+                assert ws.cell(row_idx, 10).value and ws.cell(row_idx, 11).value
+                expected_formula = f'=IF(ISNUMBER(G{row_idx}),ROUND(E{row_idx}*G{row_idx},2),"รอราคา")'
+            else:
+                assert type(price) in (int, float) and type(total) in (int, float)
+                assert Decimal(str(total)) == (Decimal(str(qty)) * Decimal(str(price))).quantize(
+                    Decimal("0.01"), rounding=ROUND_HALF_UP
+                )
+                expected_formula = f"=ROUND(E{row_idx}*G{row_idx},2)"
             if (
                 amount_cell.data_type != "f"
                 or str(amount_cell.value).upper() != expected_formula.upper()
@@ -342,6 +360,7 @@ class TestXLSXCellTypeIntegrity:
             "TD-016 regression: Found non-numeric cells in BOQ-ARCH "
             "numeric columns:\n" + "\n".join(numeric_violations[:10])
         )
+        assert checked_rows > 0
         assert len(formula_violations) == 0, (
             "Phase 28H regression: BOQ-ARCH Amount cells must use the exact "
             "satang-rounded Quantity x Unit Price formula:\n"

@@ -469,10 +469,19 @@ def _semantic_result_hash(
     boq: dict[str, Any],
 ) -> str:
     """Hash engineering values while excluding persistence identifiers."""
-    from app.services.calculators.electrical_document import verify_electrical_evidence_manifest
-
     electrical = deepcopy(calculations["electrical"])
     _bind_coordination_devices(electrical["coordination_devices"], run_id)
+    return _engineering_values_hash(electrical, calculations["solar"], boq)
+
+
+def _engineering_values_hash(
+    electrical: dict[str, Any],
+    solar: dict[str, Any],
+    boq: dict[str, Any],
+) -> str:
+    """Consume an electrical working copy after the caller checks device lineage."""
+    from app.services.calculators.electrical_document import verify_electrical_evidence_manifest
+
     manifest = electrical["calculation_evidence_manifest"]
     assert verify_electrical_evidence_manifest(manifest) == [], "SEMANTIC_EVIDENCE_INVALID"
     # Own-run basis/profile/evidence linkage is checked separately before a
@@ -500,7 +509,7 @@ def _semantic_result_hash(
     )
     payload = {
         "electrical": electrical,
-        "solar": calculations["solar"],
+        "solar": solar,
         "boq_rows": boq_rows,
         "boq_total": boq["grand_total_thb"],
     }
