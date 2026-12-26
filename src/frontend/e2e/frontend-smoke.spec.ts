@@ -1125,7 +1125,6 @@ test.describe("SCAFFOLD frontend smoke", () => {
       await page.setViewportSize({ width, height });
       const start = new Date("2026-12-27T00:00:00Z");
       await page.clock.install({ time: start });
-      await page.clock.pauseAt(new Date(start.getTime() + 60000));
       await page.goto("/login");
       const show = page.getByTestId("house-showcase");
       await expect(show.locator(".house-building")).toHaveCount(3);
@@ -1137,6 +1136,9 @@ test.describe("SCAFFOLD frontend smoke", () => {
       await expect(show.getByRole("slider")).toHaveCount(0);
       await page.getByRole("button", { name: "Use two-factor code (TOTP)" }).click();
       await expect(page.getByLabel("6-digit verification code")).toBeFocused();
+      // Let React resolve the lazy drawing and focus the form before
+      // controlling the animation frames.
+      await page.clock.pauseAt(new Date(start.getTime() + 120000));
       for (const house of ["บ้านจั่วดินเผา", "บ้านสวนลอยฟ้า", "บ้านจั่วคู่"]) {
         await show.getByRole("button", { name: house, exact: true }).click();
         await expect(show.locator(".login-art-name")).toHaveText(house);
@@ -1162,6 +1164,7 @@ test.describe("SCAFFOLD frontend smoke", () => {
         await show.getByRole("button", { name: house, exact: true }).click();
       }
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      await page.clock.resume();
       const name = `login-${width}.png`;
       await page.screenshot({ fullPage: true, path: process.env.CI ? `../../_cb_live_report/${name}` : info.outputPath(name) });
       await page.getByRole("link", { name: "Create account" }).click();
