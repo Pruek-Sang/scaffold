@@ -171,6 +171,7 @@ def test_canonical_packet_replays_and_rejects_missing_artifacts(tmp_path):
     )
     packet = build_review_packet(tmp_path / "first", fixture)
     replay = build_review_packet(tmp_path / "second", fixture)
+    assert packet.read_text(encoding="utf-8").count("Live acceptance contract") == 2
     for name in ("REVIEW_PACKET.md", "fingerprint.json", "lineage.json", "verdict.json"):
         assert (packet.parent / name).read_bytes() == (replay.parent / name).read_bytes()
     fingerprint = json.loads((packet.parent / "fingerprint.json").read_bytes())
@@ -202,7 +203,9 @@ def test_canonical_packet_replays_and_rejects_missing_artifacts(tmp_path):
         saved = path.read_bytes()
         path.unlink()
         failed = validate()
-        assert failed.returncode == 1 and name.split("/")[-1] in failed.stdout, failed.stdout + failed.stderr
+        assert failed.returncode == 1 and name.split("/")[-1] in failed.stdout, (
+            name, failed.stdout, failed.stderr
+        )
         path.write_bytes(saved)
     for name, invalid in (
         ("isolation_proof/cross_access_attempts.json", [{"route": "/fixture", "status": 200}]),

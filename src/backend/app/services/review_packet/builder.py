@@ -106,12 +106,17 @@ def _render_requirement_row(
 ) -> str:
     """Render a single requirement table row with R-numbered ID.
 
-    Uses R{index+1} as the requirement ID. If *labels* is provided and
-    contains the index, appends the descriptive label after an em-dash.
+    Keep the actual requirement visible even when a short label is supplied.
+    Strict validation infers which artifacts are required from this text.
     """
     req_id = f"R{index + 1}"
-    label = labels.get(index) if labels else None
-    display_id = f"{req_id} \u2014 {label}" if label else req_id
+    parts = [req_id]
+    for value in ((labels or {}).get(index), result.requirement):
+        if value:
+            cell = " ".join(value.splitlines()).strip().replace("|", "&#124;")
+            if cell and cell not in parts:
+                parts.append(cell)
+    display_id = " \u2014 ".join(parts)
     return (
         f"| {display_id} | {result.level} | {result.evidence} "
         f"| {result.verification} | {result.status} | {result.gap} |"
