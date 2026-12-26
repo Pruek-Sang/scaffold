@@ -538,7 +538,7 @@ def _floor_power_errors(
     expected = {(k, role) for k in panels for role in ("INSERT", "TEXT", "LINE")}
     for key_id, device in rows.items():
         wall_props = device.get("properties")
-        if (device.get("device_type") in ("receptacle", "outlet", "air_conditioner")
+        if (device.get("device_type") in ("receptacle", "outlet", "air_conditioner", "ventilation_fan")
                 and not device.get("topology_device_id") and isinstance(wall_props, dict)
                 and wall_props.get("render_scope") != "electrical_sld"
                 and device_inward_normal(wall_props) is not None):

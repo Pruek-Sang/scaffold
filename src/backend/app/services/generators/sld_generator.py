@@ -54,7 +54,8 @@ SLD_TEXT_LEADING = 6.8 * mm
 
 def _load_type_label(value: str) -> str:
     labels = {"air_conditioner": "Air conditioner", "water_heater": "Water heater",
-              "ev_charger": "EV charger", "water_pump": "Water pump"}
+              "ev_charger": "EV charger", "water_pump": "Water pump",
+              "ventilation_fan": "Exhaust fan"}
     return labels.get(value, value.replace("_", " "))
 
 

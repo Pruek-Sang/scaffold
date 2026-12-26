@@ -320,7 +320,7 @@ def preliminary_rail_review(loads: list[tuple[str, str]]) -> dict[str, Any]:
     for circuit_id, load in loads:
         if load in ("lighting", "receptacle"):
             upper += 2
-        elif load in ("air_conditioner", "pump"):
+        elif load in ("air_conditioner", "pump", "ventilation_fan"):
             lower += 2
         else:
             unknown.append(circuit_id)

@@ -79,15 +79,26 @@ def rail_layout(
             "ways": ways, "circuit_slots": slots}
 
 
-def layout() -> dict[str, Any]:
+def circuit_types(circuits: list[dict[str, Any]]) -> dict[str, str] | None:
+    """The fixed circuits, then fan circuits in the ways that are still free. Anything else is another panel."""
+    fans = [f"C-{n:02}" for n in range(len(CIRCUITS) + 1, len(circuits) + 1)]
+    expected = {**CIRCUITS, **dict.fromkeys(fans, "ventilation_fan")}
+    fits = len(expected) == len(circuits) <= profile()["usable_ways"]
+    return expected if fits and {c.get("circuit_id"): c.get("load_type") for c in circuits} == expected else None
+
+
+def layout(circuits: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     """One row-local span per way. M1–M3 are the main and upper M18 stays free."""
+    expected = CIRCUITS if circuits is None else circuit_types(circuits)
+    if expected is None:
+        raise ValueError("The circuits do not match the draft LP-1 layout")
     panel = profile()
     return {
         "layout_kind": KIND,
         "profile_id": PROFILE,
         "source_status": "derived_preliminary",
         "source_id": sha256(json.dumps(panel, sort_keys=True).encode()).hexdigest(),
-        **rail_layout({"L1": list(CIRCUITS)}, ("L1", "L1"), modules=panel["module_capacity"] // 2,
+        **rail_layout({"L1": list(expected)}, ("L1", "L1"), modules=panel["module_capacity"] // 2,
                       main_modules=panel["main_modules"]),
     }
 
@@ -104,8 +115,7 @@ def matches(electrical: dict[str, Any]) -> bool:
         and meter.get("rating") == "30(100)A"
         and meter.get("phase_count") == 1
         and meter.get("sizing_current_a") == electrical["main_breaker_a"]
-        and len(circuits) == len(CIRCUITS)
-        and {c.get("circuit_id"): c.get("load_type") for c in circuits} == CIRCUITS
+        and circuit_types(circuits) is not None
         and all(
             c.get("phase") == "L1"
             and type(c.get("poles")) is int
@@ -126,7 +136,7 @@ def apply(electrical: dict[str, Any], summary: dict[str, Any]) -> None:
         raise ValueError(
             "NEEDS_ENGINEER_INPUT: calculated loads no longer match the draft LP-1 layout"
         )
-    plan = layout()
+    plan = layout(electrical["circuits"])
     occupied = [plan["main"]["modules"]] + [0] * (plan["rows"] - 1)
     spare = [way for way in plan["ways"] if way["reserved"]]
     for way in plan["ways"]:

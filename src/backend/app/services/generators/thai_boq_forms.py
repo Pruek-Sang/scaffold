@@ -51,6 +51,7 @@ CATALOG_TH = {
     "ELEC-AC-UNIT": "เครื่องปรับอากาศแบบติดผนัง 12,000 BTU",
     "ELEC-WATER-HEATER": "เครื่องทำน้ำอุ่น 3,500 W",
     "ELEC-WATER-PUMP": "ปั๊มน้ำอัตโนมัติ 180 W",
+    "ELEC-VENT-FAN": "พัดลมระบายอากาศติดผนัง",
     "ELEC-EV-CHARGER": "เครื่องชาร์จรถยนต์ไฟฟ้า 7 kW 1 เฟส",
     "SAN-FIXTURE-WATER_CLOSET": "โถสุขภัณฑ์แบบชิ้นเดียว",
     "SAN-FIXTURE-LAVATORY": "อ่างล้างหน้าแบบแขวนผนัง",

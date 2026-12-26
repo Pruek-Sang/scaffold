@@ -677,6 +677,8 @@ def _room_bounds_mm(room: Any) -> tuple[float, float, float, float]:
 
 
 def _device_type(circuit: ElectricalCircuitModel) -> str:
+    if circuit.load_type == "ventilation_fan":
+        return "ventilation_fan"
     text = f"{circuit.load_type} {circuit.description}".lower()
     for keyword, device_type in (
         ("light", "light_fixture"),
@@ -713,7 +715,8 @@ def _original_persisted_source_ref(prior: dict[str, Any], current: Mapping[str, 
 
 def _calculated_dedicated_quantity(circuit: ElectricalCircuitModel) -> int | None:
     """Served rooms do not multiply a calculated physical equipment count."""
-    if _device_type(circuit) not in {"pump", "motor", "water_heater", "air_conditioner", "ev_charger"}:
+    if _device_type(circuit) not in {"pump", "motor", "water_heater", "air_conditioner", "ev_charger",
+                                     "ventilation_fan"}:
         return None
     raw = circuit.source_ref.get("quantity")
     if raw is None:

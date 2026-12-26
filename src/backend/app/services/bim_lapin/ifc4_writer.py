@@ -1424,6 +1424,7 @@ def render_ifc4_step(scene: dict[str, Any], *, source_time: datetime | None = No
         "water_heater": ("IFCELECTRICAPPLIANCE", "USERDEFINED"),
         "ev_charger": ("IFCELECTRICAPPLIANCE", "USERDEFINED"),
         "motor": ("IFCELECTRICMOTOR", "NOTDEFINED"),
+        "ventilation_fan": ("IFCFAN", "PROPELLORAXIAL"),
     }
     light_solids = None
     for item in scene.get("electrical_devices", []):

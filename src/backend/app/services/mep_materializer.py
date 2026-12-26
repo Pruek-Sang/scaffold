@@ -739,7 +739,7 @@ async def _materialize_mep_results(
             power_factor=_decimal(row.get("power_factor", 0.85)),
             is_dedicated=bool(
                 row.get("type")
-                in {"water_heater", "air_conditioner", "pump", "ev_charger"}
+                in {"water_heater", "air_conditioner", "pump", "ev_charger", "ventilation_fan"}
             ),
             requires_rcd=bool(row.get("requires_rcd", False)),
             source_status=str(row.get("source_status") or "needs_data"),
@@ -822,7 +822,7 @@ async def _materialize_mep_results(
         )
         if not valid_stair_floor and (placement_floor_id != placement_circuit.floor_id or placement_floor_id != placement_load.floor_id):
             raise ValueError(f"ELECTRICAL_PLACEMENT_FLOOR_CONFLICT: {placement.id}")
-        has_facing_wall = (placement.device_type in {"receptacle", "air_conditioner", "switch"}
+        has_facing_wall = (placement.device_type in {"receptacle", "air_conditioner", "switch", "ventilation_fan"}
                            and placement.properties.get("host_wall_status") == "derived_preliminary_host")
         db.add(
             ElectricalDevicePlacement(
@@ -1142,11 +1142,22 @@ async def _materialize_mep_results(
             mechanical = len(ventilation["mechanical_room_ids"])
             conditioned = len(ventilation["conditioned_room_ids"])
             pending = len(ventilation["hold_room_ids"])
+            fans = hvac.get("exhaust_fans")
+            if fans is not None:
+                from app.services.exhaust_fans import uncovered_rooms
+
+                # The fans were sized before the final ceilings, so check them against this review.
+                short = uncovered_rooms(ventilation, fans)
+                if short:
+                    raise ValueError(f"EXHAUST_FAN_AIRFLOW_SHORT: {design_run.id}: {', '.join(short)}")
+            scope = ("ยังไม่รวมพัดลม วงจรและราคา" if fans is None else
+                     f"ใส่พัดลมและวงจรเบื้องต้นแล้ว {sum(row['fan_count'] for row in fans)} ตัว "
+                     "รอวิศวกรตรวจลมเข้า ช่องเจาะผนัง และราคา")
             if mechanical or conditioned or pending:
                 hvac.setdefault("warnings", []).append(
                     f"ตรวจระบายอากาศเบื้องต้น {len(ventilation['rooms'])} ห้อง (มีแอร์ {conditioned} ห้อง) "
                     f"· ต้องเสริมวิธีกล {mechanical} ห้อง · รอข้อมูล {pending} ห้อง "
-                    "ยังไม่รวมพัดลม วงจรและราคา"
+                    f"{scope}"
                 )
 
     await db.flush()

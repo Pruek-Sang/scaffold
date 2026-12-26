@@ -332,6 +332,13 @@ SYMBOL_REGISTRY: dict[str, ElectricalSymbolDefinition] = {
         (SymbolPort("incoming", 0.0, 1.0),),
         (_circle(0.7), _line((-0.2, -0.35), (0.4, 0.0)), _line((0.4, 0.0), (-0.2, 0.35))),
     ),
+    "exhaust_fan": ElectricalSymbolDefinition(
+        "exhaust_fan",
+        "Exhaust fan",
+        "SCAFFOLD-E-EXHAUST-FAN",
+        (SymbolPort("incoming", 0.0, 1.0),),
+        (_rect(1.4, 1.4), _circle(0.5), _line((-0.35, -0.35), (0.35, 0.35)), _line((-0.35, 0.35), (0.35, -0.35))),
+    ),
     "ev_charger": ElectricalSymbolDefinition(
         "ev_charger",
         "EV charger",

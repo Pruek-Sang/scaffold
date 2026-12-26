@@ -231,6 +231,21 @@ def _calc_electrical(
             }
         )
 
+    # The fans come last, so the circuit numbers of every earlier load stay the same.
+    fan_source = spec.get("mechanical_source")
+    if fan_source and "ventilation_fan" in explicit_types:
+        suppressed_derived_types.add("ventilation_fan")
+    elif fan_source:
+        from app.services.calculators.room_ventilation import review_ventilation
+        from app.services.exhaust_fans import fan_loads, fan_rows
+
+        review = review_ventilation(fan_source["snapshot"], pass1_result.hvac, run_id=fan_source["run_id"],
+                                    spec_id=fan_source["spec_id"])
+        if review is not None:
+            fans = fan_rows(review, fan_source["snapshot"]["architecture_geometry"])
+            pass1_result.hvac["exhaust_fans"] = fans
+            loads.extend(fan_loads(fans, pf_default))
+
     from app.services.calculators.rcd_checker import check_rcd_requirement, is_integral_rcbo
 
     protected_rooms = {

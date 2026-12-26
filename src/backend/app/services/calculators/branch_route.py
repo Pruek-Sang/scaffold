@@ -242,7 +242,7 @@ def unresolved_terminals(devices: list[dict[str, Any]]) -> dict[str, list[str]]:
     """Reserve unsupported equipment without inventing a device height or a verified cable path."""
     missing: dict[str, list[str]] = defaultdict(list)
     for device in devices:
-        if (device["type"] in {"air_conditioner", "pump", "motor", "water_heater", "ev_charger"}
+        if (device["type"] in {"air_conditioner", "pump", "motor", "water_heater", "ev_charger", "ventilation_fan"}
                 and device.get("mounting_height_m") is None):
             missing[device["circuit_id"]].append(device["id"])
     return {key: sorted(ids) for key, ids in sorted(missing.items())}

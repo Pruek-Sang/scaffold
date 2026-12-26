@@ -1375,6 +1375,7 @@ def build_electrical_placement_model(
         "water_heater": ("water_heater", "WH", "wall"), "heater": ("water_heater", "WH", "wall"),
         "pump": ("pump", "PMP", "floor"), "motor": ("motor", "MOT", "floor"),
         "ev_charger": ("ev_charger", "EV", "wall"), "ev": ("ev_charger", "EV", "wall"),
+        "ventilation_fan": ("ventilation_fan", "EF", "wall"),
     }
     for circuit in ordered_circuits:
         definition = dedicated_types.get(
@@ -1453,6 +1454,17 @@ def build_electrical_placement_model(
                 # The separately persisted panel must also reserve its position for dedicated loads.
                 occupied.append((float(service_panel_placement["x_m"]), float(service_panel_placement["y_m"])))
             room_walls = walls_by_room.get(room_id) or []
+            fan_places: list[tuple[tuple[float, float], dict[str, Any]]] = []
+            if device_type == "ventilation_fan":
+                from app.services.exhaust_fans import OPEN_ROOMS, fan_spots
+
+                ceiling = ((ceiling_mounting_heights_m or {}).get(room_id) or {}).get("mounting_height_m")
+                fan_places = fan_spots(
+                    room_id, polygon, room_walls, openings, local_columns(room_id), ceiling,
+                    [_room_polygon(other) for key, other in room_by_id.items()
+                     if key != room_id and other.get("floor_id") == room_by_id[room_id].get("floor_id")
+                     and str(other.get("room_type")).lower() not in OPEN_ROOMS and _room_polygon(other)],
+                )
             for index in range(1, count+1):
                 ac_host_props: dict[str, Any] = {"host_wall_status": "needs_data"}
                 placed_pt: tuple[float, float] | None = None
@@ -1531,6 +1543,16 @@ def build_electrical_placement_model(
                             break
                     if placed_pt is None:
                         issues.append(f"{circuit_key}:{room_id}:AC_NO_CLEAR_WALL_SPAN_NEEDS_REVIEW")
+                if device_type == "ventilation_fan":
+                    clear = [row for row in fan_places if all(
+                        math.dist(row[0], other) >= _PRELIMINARY_SWITCH_SEPARATION_M for other in occupied)]
+                    dry = _off_the_pipes([row[0] for row in clear], (pipe_zones_by_room or {}).get(room_id, ()))
+                    chosen = next((row for row in clear if row[0] in dry), clear[0] if clear else None)
+                    if chosen is None:
+                        # The room still has its fan and circuit. The duct to open air needs a designer.
+                        issues.append(f"{circuit_key}:{room_id}:FAN_OUTSIDE_WALL_NEEDS_REVIEW")
+                    else:
+                        placed_pt, ac_host_props = chosen
                 if placed_pt is None:
                     available = [pt for pt in candidates if all(
                         math.dist(pt, other) >= _PRELIMINARY_SWITCH_SEPARATION_M for other in occupied)]
@@ -1752,12 +1774,13 @@ def with_equipment_levels(
 ) -> ElectricalPlacementModel:
     """Preliminary coordination anchors only. Retain the scope of the selected product."""
     from app.services.calculators.equipment_selection import EDITION, SHOWER
+    from app.services.exhaust_fans import FAN, TOP_GAP_M, mounting_height
 
     inventory = {c["circuit_id"]: c for c in calc["electrical"]["circuits"]}
     selections = {r["room_id"]: r for r in calc["hvac"]["ac_rooms"]}
 
     def locate(d: ElectricalPlacementDraft) -> ElectricalPlacementDraft:
-        if d.device_type not in {"air_conditioner", "water_heater", "pump"}:
+        if d.device_type not in {"air_conditioner", "water_heater", "pump", "ventilation_fan"}:
             return d
         props = d.properties
         c = inventory[d.circuit_key]
@@ -1799,6 +1822,12 @@ def with_equipment_levels(
                 ref.update(anchor="indoor_centre", source=selection["source"], top_allowance_mm=150,
                            indoor_height_mm=selection["indoor_height_mm"])
                 reason = f"{code} เผื่อเหนือเครื่อง 150 มม. ตามสมมติฐานแบบร่าง ต้องตรวจจุดยึดจริง"
+            elif d.device_type == "ventilation_fan":
+                if c["unit_power_w"] != FAN["power_w"] or (c.get("source_ref") or {}).get("model") != FAN["model"]:
+                    return d
+                code, height = FAN["model"], mounting_height(ceiling)
+                ref.update(anchor="fan_centre", source=FAN["source"], top_allowance_mm=round(TOP_GAP_M * 1000))
+                reason = f"{code} ตำแหน่งแบบร่าง ต้องตรวจช่องเจาะผนังกับคาน เสา และทับหลังก่อนติดตั้ง"
             else:
                 if c["unit_power_w"] != 3500:
                     return d

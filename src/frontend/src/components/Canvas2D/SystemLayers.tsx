@@ -20,6 +20,7 @@ const deviceLetters: Record<string, string> = {
   air_conditioner: "AC",
   water_heater: "WH",
   pump: "P",
+  ventilation_fan: "EF",
 };
 
 function Tag({
