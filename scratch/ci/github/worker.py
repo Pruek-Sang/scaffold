@@ -110,8 +110,17 @@ def main() -> None:
         if not xml.is_file():
             raise RuntimeError(f"No worker JUnit report, pytest exit {result.returncode}")
         tree = ET.parse(xml)
-    publish_summary(out / "worker.xml", tree)
     cases = list(tree.iter("testcase"))
+    if q51:
+        # The summary strips tracebacks. Keep source locations only.
+        for case in cases:
+            if ".semantic." not in case.get("classname", ""):
+                continue
+            for problem in case:
+                if problem.tag in ("error", "failure"):
+                    lines = re.findall(r"(?m)^((?:tests|app)/[a-zA-Z0-9_/]+\.py:\d+):", problem.text or "")
+                    print("Q51 source locations", case.get("name"), lines[-3:])
+    publish_summary(out / "worker.xml", tree)
     if q51:
         targeted = [c for c in cases if ".semantic." in c.get("classname", "")]
         if len(targeted) != 12 or len({c.get("name") for c in targeted}) != 12:
