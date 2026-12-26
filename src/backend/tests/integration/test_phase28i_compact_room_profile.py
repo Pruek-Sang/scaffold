@@ -33,6 +33,9 @@ async def test_original_brief_discloses_room_profile_and_recalculates(request, t
         # remaining, unowned room dimensions through the compact fallback.
         revised = await _revise_spec(client, headers, project["id"], spec_id, {
             "program.room_dimensions": {"PARK-01": {"width_m": 3., "length_m": 5.5}},
+            # Exercise the dimension-only fallback without the inferred
+            # 120 m2 area goal that activates the enclosed-storey solver.
+            "program.target_house_area_m2": None,
         })
         assert revised["id"] != spec_id
         spec_id = revised["id"]
