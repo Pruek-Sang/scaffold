@@ -492,7 +492,7 @@ Resolve these before the relevant file's implementation begins.
 | P1 | Test account credentials in deployed env (real registration vs seeded user) | 03 (live) | Real registration with throwaway emails |
 | P2 | Live tests run frequency (every commit, daily, on-demand) | 03 | On-demand + nightly (cost concern) |
 | P3 | PDF/A compliance enforcement (mandatory or warning) | 02 | Warning for v1; mandatory for v2 |
-| P4 | RAG embedding mode for production (none / deterministic / google) | 04 | google for production; none for tests |
+| P4 | RAG embedding mode for production (none / deterministic / google) | 04 | Brief requests keyword search (`none`) through both adapters. Tests use `none` or the offline deterministic provider. Google is optional for explicit RAG requests. No production vector coverage is claimed. |
 | P5 | Cleanup tenant after each test (delete vs soft-delete) | 05 | Soft-delete with TTL purge |
 | P6 | Evidence retention period (7 days / 30 days / 90 days) | 06 | 30 days for non-prod, 7 years for prod audit |
 | P7 | Whether to commit binary expected artifacts (PNG/PDF) to git | 06 | LFS for > 100KB; gitignored snapshots in evidence folder |
