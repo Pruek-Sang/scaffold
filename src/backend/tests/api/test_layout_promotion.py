@@ -167,6 +167,21 @@ async def test_failed_swap_leaves_the_active_design_unchanged(case, house, monke
 
 async def _open_draft_by_run(house, draft_run):
     """Every page and file of an open draft must come from its own run."""
+    history = house.base + "/run-history"
+    first = (await house.call("GET", history, params={"limit": 1})).json()
+    assert first["has_more"]
+    assert "input_snapshot" not in first["runs"][0]
+    second = (await house.call("GET", history, params={"limit": 1, "offset": 1})).json()
+    by_run = {item["id"]: item for item in first["runs"] + second["runs"]}
+    assert by_run[draft_run]["draft_status"] == "held"
+    assert not by_run[draft_run]["is_current"]
+    assert by_run[house.run["id"]]["is_current"]
+    pair = {"run_id": house.run["id"], "compare_id": draft_run}
+    entries = (await house.call("GET", history, params=pair)).json()["runs"]
+    assert {row["version"] for row in entries} == {1, 2}
+    invalid = await house.call("GET", history, params={**pair, "compare_id": str(uuid4())})
+    assert invalid.status_code == 404
+
     async def package(audience, run_id=None):
         return await house.call(
             "GET", f"{house.base}/packages/{audience}.zip", params={"run_id": run_id} if run_id else None)

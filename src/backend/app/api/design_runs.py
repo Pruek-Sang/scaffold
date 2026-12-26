@@ -15,7 +15,7 @@ from __future__ import annotations
 import uuid
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -38,6 +38,8 @@ from app.schemas.design_runs import (
     CreateDesignRunRequest,
     DesignRunListResponse,
     DesignRunResponse,
+    RunHistoryEntry,
+    RunHistoryPage,
 )
 from app.services.design_runs import (
     create_design_run,
@@ -158,6 +160,63 @@ async def execute_run_or_http_error(
         ) from exc
 
     return run
+
+
+@router.get("/projects/{project_id}/run-history", response_model=RunHistoryPage)
+async def project_run_history(
+    project: Project = Depends(require_project_access(AccessPolicy.READ)),
+    db: AsyncSession = Depends(get_db),
+    offset: int = Query(0, ge=0),
+    limit: int = Query(20, ge=1, le=50),
+    run_id: uuid.UUID | None = None,
+    compare_id: uuid.UUID | None = None,
+) -> RunHistoryPage:
+    """Page through runs or resolve both sides of a comparison in this project."""
+    if compare_id is not None and run_id is None:
+        raise HTTPException(status_code=422, detail="Specify a base run to compare")
+    requested = {value for value in (run_id, compare_id) if value is not None}
+
+    # As for document bundles, running a spec twice only makes the last
+    # completed run current. Apply this rule independently of pagination.
+    current = (
+        select(DesignRun.id)
+        .join(ProjectSpec, ProjectSpec.id == DesignRun.spec_id)
+        .where(
+            ProjectSpec.project_id == project.id,
+            ProjectSpec.is_latest.is_(True),
+            DesignRun.project_id == project.id,
+            DesignRun.status == "completed",
+        )
+        .order_by(ProjectSpec.version.desc(), DesignRun.created_at.desc(), DesignRun.id.desc())
+        .limit(1)
+        .correlate(None)
+        .scalar_subquery()
+    )
+    stmt = (
+        select(
+            DesignRun.id, DesignRun.project_id, DesignRun.spec_id, ProjectSpec.version,
+            DesignRun.status, DesignRun.created_at, LayoutDraft.status.label("draft_status"),
+            DesignRun.id.is_not_distinct_from(current).label("is_current"),
+        )
+        .join(ProjectSpec, ProjectSpec.id == DesignRun.spec_id)
+        .outerjoin(LayoutDraft, (LayoutDraft.spec_id == ProjectSpec.id)
+                   & (LayoutDraft.project_id == project.id))
+        .where(DesignRun.project_id == project.id, ProjectSpec.project_id == project.id)
+        .order_by(DesignRun.created_at.desc(), DesignRun.id.desc())
+    )
+    if requested:
+        stmt = stmt.where(DesignRun.id.in_(requested))
+        limit = len(requested)
+    else:
+        stmt = stmt.offset(offset)
+    rows = (await db.execute(stmt.limit(limit + 1))).all()
+    if requested and {row.id for row in rows} != requested:
+        raise HTTPException(status_code=404, detail="Revision unavailable for this project")
+    return RunHistoryPage(
+        project_id=project.id,
+        runs=[RunHistoryEntry.model_validate(row) for row in rows[:limit]],
+        has_more=len(rows) > limit,
+    )
 
 
 # ── GET /projects/{project_id}/design-runs ──────────────────────────────
