@@ -15,6 +15,12 @@ from regression import ROOT, local_database, publish_summary, run_suite
 
 # Static lists. No branch name or commit message becomes a test command.
 GROUPS = {
+    "migration": (
+        "tests/db/test_bim_core_chat.py",
+        "tests/db/test_discipline_runtime.py",
+        "tests/db/test_drawing_export_files.py",
+        "tests/db/test_wave_0_migration.py",
+    ),
     "lineage": (
         "tests/foundation/test_lineage_helper.py",
         "tests/semantic/test_negative_controls.py",
