@@ -160,7 +160,9 @@ def review_ventilation(snapshot: Row, hvac: Row, *, run_id: str, spec_id: str) -
         "sources": {"mr39": _REGULATION, "bangkok_2544": _BANGKOK},
         "area_basis": "pilot_area_ledger.net_m2", "rooms": rows,
         "mechanical_room_ids": [r["room_id"] for r in rows if r["status"] == "MECHANICAL"],
-        "conditioned_room_ids": [r["room_id"] for r in rows if r["status"] == "CONDITIONED"],
+        # A conditioned bedroom still counts as cooled while its comparable
+        # outdoor-air rate is under review.
+        "conditioned_room_ids": [r["room_id"] for r in rows if r["conditioned"]],
         "hold_room_ids": [r["room_id"] for r in rows if r["status"] == "HOLD"],
         "pending_design": ["air_intake_and_discharge", "makeup_air", "duty_at_pressure",
                            "operation_during_occupancy", "circuit_and_cost"],

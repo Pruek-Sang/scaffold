@@ -1144,8 +1144,8 @@ async def _materialize_mep_results(
             pending = len(ventilation["hold_room_ids"])
             if mechanical or conditioned or pending:
                 hvac.setdefault("warnings", []).append(
-                    f"ระบายอากาศเบื้องต้น {len(ventilation['rooms'])} ห้อง · ต้องเสริมวิธีกล {mechanical} ห้อง "
-                    f"· ทวนอัตราลมห้องปรับอากาศ {conditioned} ห้อง · รอข้อมูล {pending} ห้อง "
+                    f"ตรวจระบายอากาศเบื้องต้น {len(ventilation['rooms'])} ห้อง (มีแอร์ {conditioned} ห้อง) "
+                    f"· ต้องเสริมวิธีกล {mechanical} ห้อง · รอข้อมูล {pending} ห้อง "
                     "ยังไม่รวมพัดลม วงจรและราคา"
                 )
 

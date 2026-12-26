@@ -154,7 +154,11 @@ def test_missing_ceiling_height_does_not_invent_an_air_volume():
 @pytest.mark.parametrize("conditioned", [False, True])
 def test_bedroom_without_applicable_mechanical_rate_stays_on_hold(conditioned):
     snapshot = _snapshot(("bed", "BED-01", "bedroom", 10))
-    row = _rows(snapshot, *(["bed"] if conditioned else []))["bed"]
+    hvac = {"ac_rooms": [{"room_id": "bed"}] if conditioned else []}
+    result = review_ventilation(snapshot, hvac, run_id="run-1", spec_id="spec-1")
+    assert result["conditioned_room_ids"] == (["bed"] if conditioned else [])
+    assert result["hold_room_ids"] == ["bed"]
+    row, = result["rooms"]
     assert row["status"] == "HOLD"
     assert row["min_flow_m3_h"] is None
 
