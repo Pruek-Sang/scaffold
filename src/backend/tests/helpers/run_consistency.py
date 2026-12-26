@@ -2838,6 +2838,7 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         assert {p["system"] for p in utility["nearest_pipes"]} == {"supply", "drain"}
         for option in utility["machine"].values():
             assert option["fits"] == (option["short_mm"] == 0), option
+        assert utility["machine"]["with_counter"]["fits"], utility["machine"]
         if case.startswith("hip"):
             deck = pages[0]
             sides = {str(o["id"]) for o in geometry["openings"] if o["opening_subtype"] == "terrace_open_side"}

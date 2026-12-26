@@ -27,6 +27,9 @@ HIP_UPPER_STAIR_ACCESS = "FOYER-02"
 # its outside dimensions only from the selected catalog record.
 FIXED_FRAME = "fixed-frame-1217-v1"
 HIP_DRAFT_ROAD_M = 6.0  # Stated draft assumption, not a survey.
+# Half a wall and a 600 x 650 mm washing machine with its hoses, from the wall centre. The machine is an assumption.
+WASHER_CORNER_M = 0.725
+UTILITY_BATH_DOOR_M = 0.80
 APPROVED_SCHEMA = "scaffold.approved_layout/1"
 FRAME_STUDIES = {"facade-1217-v1": {MUJI: (11.50, 10.50), HIP: (12.00, 11.00)}}
 
@@ -179,6 +182,43 @@ def _clear_parking_bay(
         else op
         for op in openings
     ]
+
+
+def _clear_washer_corner(
+    openings: list[DerivedOpening], rooms: dict[uuid.UUID, RoomLayout],
+    reserved: dict[tuple[uuid.UUID, int], list[tuple[float, float]]],
+) -> list[DerivedOpening]:
+    """Start both side doors of the utility room behind a washing machine that stands in its front corner.
+
+    The bathroom leaf swings towards the toilet, so it becomes 800 mm wide instead of moving its far edge. The
+    doors change together or not at all: one door alone does not make room for the machine.
+    """
+    side_doors = [
+        op for op in openings
+        if op.opening_type == "door" and op.wall_order in (2, 4) and op.connects_to_room_id is not None
+        and "utility" in {rooms[op.room_id].room_type, rooms[op.connects_to_room_id].room_type}
+    ]
+    if len(side_doors) != 2:
+        return openings
+    changed: dict[int, DerivedOpening] = {}
+    for op in side_doors:
+        host, other = rooms[op.room_id], rooms[op.connects_to_room_id]  # type: ignore[index]
+        utility = host if host.room_type == "utility" else other
+        start = round(utility.y + WASHER_CORNER_M - host.y, 4)
+        if op.position_along_wall_m >= start:
+            continue
+        width = UTILITY_BATH_DOOR_M if "bathroom" in {host.room_type, other.room_type} else op.width_m
+        end = start + width
+        spans = [*reserved.get((op.room_id, op.wall_order), ()), *(
+            (item.position_along_wall_m, item.position_along_wall_m + item.width_m)
+            for item in openings if item is not op and (item.room_id, item.wall_order) == (op.room_id, op.wall_order)
+        )]
+        if end > min(host.y + host.length, other.y + other.length) - host.y - 0.075 or any(
+                lo < end and hi > start for lo, hi in spans):
+            return openings
+        changed[id(op)] = replace(op, position_along_wall_m=start, width_m=width,
+                                  source_rule="SC-2F-HIP/utility-washer-v1")
+    return [changed.get(id(op), op) for op in openings]
 
 
 def _muji_parking_windows(
@@ -439,6 +479,8 @@ def hip_openings(
             source_rule="SC-2F-HIP/front-entry-v1",
         )
         proposed = _clear_parking_bay(proposed, by_id)
+        if fixed_frame:
+            proposed = _clear_washer_corner(proposed, {room.room_id: room for room in rooms}, reserved)
     else:
         (terrace,) = [room for room in rooms if room.room_type == "terrace"]
         if fixed_frame:

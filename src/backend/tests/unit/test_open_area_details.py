@@ -12,6 +12,7 @@ from reportlab.pdfgen import canvas as pdf_canvas
 
 from app.services.calculators.terrace_deck import guard_bays, ponding_minutes, terrace_decks
 from app.services.calculators.utility_room import utility_rooms
+from app.services.generators.arch_furniture_layout import utility_counter
 from app.services.generators.open_area_sheets import deck_notes, draw_open_area_sheets, utility_notes
 
 
@@ -155,10 +156,71 @@ def test_machine_does_not_fit_between_two_side_doors() -> None:
 
 def test_machine_fits_where_the_door_opens_outward() -> None:
     (room,) = utility_rooms(_utility_house(side_doors=False), DEVICES, ROUTES)
-    without = room["machine"]["without_counter"]
-    assert without["fits"] and without["short_mm"] == 0.0
-    x0, y0, x1, y1 = without["box_mm"]
-    assert (x1 - x0, y1 - y0) == (600.0, 650.0) and y1 == 2150.0
+    for option in room["machine"].values():
+        assert option["fits"] and option["short_mm"] == 0.0
+        x0, y0, x1, y1 = option["box_mm"]
+        assert (x1 - x0, y1 - y0) == (600.0, 650.0) and y1 == 2150.0
+    # The door fills the front wall, so the counter leaves a back corner for the machine.
+    (counter,) = room["counters"]
+    assert counter["box_mm"][2] - counter["box_mm"][0] == pytest.approx(355)
+
+
+@pytest.mark.parametrize(("start", "fits"), [(0.65, False), (0.725, True)])
+def test_two_side_doors_leave_a_front_corner_once_they_start_behind_the_machine(start: float, fits: bool) -> None:
+    house = _utility_house(side_doors=True)
+    for opening in house["openings"]:
+        if opening["opening_type"] == "door":
+            # The left wall runs from the back to the front.
+            opening["position_along_wall_m"] = start if opening["id"] == "d-right" else 2.2 - start - 0.9
+    (room,) = utility_rooms(house, [], [])
+    # Walls of 100 mm leave 675 clear in front of the doors, so only the shifted doors make room for 650.
+    assert room["machine"]["with_counter"]["fits"] is fits
+    (counter,) = room["counters"]
+    assert counter["box_mm"][2] - counter["box_mm"][0] == pytest.approx(960)
+
+
+@pytest.mark.parametrize("unit", [1.0, 1000.0])
+def test_utility_counter_mirrors_with_the_house(unit: float) -> None:
+    from shapely.affinity import scale
+    from shapely.geometry import Polygon
+
+    # An outward door across the front wall, with its hinge on the right.
+    leaf = Polygon([(1.075, 0.0), (0.175, 0.0), (0.45, -0.64), (1.075, -0.9)])
+    mirrored = scale(leaf, -1, 1, origin=(0.625, 0))
+    left, low, width, depth = (v / unit for v in utility_counter(
+        0, 0, 1.25 * unit, 2.15 * unit, [scale(leaf, unit, unit, origin=(0, 0))], unit=unit))
+    other = [v / unit for v in utility_counter(
+        0, 0, 1.25 * unit, 2.15 * unit, [scale(mirrored, unit, unit, origin=(0, 0))], unit=unit)]
+    assert (left, width) == (pytest.approx(0.725), pytest.approx(0.405))
+    assert other == pytest.approx([1.25 - left - width, low, width, depth])
+
+
+@pytest.mark.parametrize("mirror", [False, True])
+def test_hip_side_doors_move_together_for_the_machine(mirror: bool) -> None:
+    from uuid import uuid4
+
+    from app.services.calculators.layout_engine import RoomLayout
+    from app.services.calculators.opening_layout import DerivedOpening
+    from app.services.pilot_layout import _clear_washer_corner
+
+    floor = uuid4()
+    bath, utility, kitchen = (
+        RoomLayout(uuid4(), kind, x, 1.0, width, 2.2, width * 2.2, kind, floor)
+        for kind, x, width in (("bathroom", 0.0, 2.0), ("utility", 2.0, 1.25), ("kitchen", 3.25, 2.5)))
+    rooms = {room.room_id: room for room in (bath, utility, kitchen)}
+
+    def door(host: RoomLayout, other: RoomLayout) -> DerivedOpening:
+        return DerivedOpening(host.room_id, 2, "door", "single_swing", 0.9, 2.0, 0.0, 0.65, other.room_id, "inward", "left")
+
+    doors = [door(bath, utility), door(utility, kitchen)]
+    if mirror:
+        doors.reverse()
+    moved = {op.room_id: (op.position_along_wall_m, op.width_m) for op in _clear_washer_corner(doors, rooms, {})}
+    # The bathroom leaf becomes shorter, so that it does not reach the toilet.
+    assert moved == {bath.room_id: (0.725, 0.8), utility.room_id: (0.725, 0.9)}
+    # A stair or a column in the way of one door keeps both as they were.
+    assert _clear_washer_corner(doors, rooms, {(utility.room_id, 2): [(1.6, 1.7)]}) == doors
+    assert _clear_washer_corner(doors[:1], rooms, {}) == doors[:1]
 
 
 def test_utility_room_lists_its_own_devices_and_pipes_only() -> None:

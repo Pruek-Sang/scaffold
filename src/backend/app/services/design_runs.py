@@ -2009,11 +2009,12 @@ async def execute_design_run(
         if (has_fixed_frame(pilot_layout)
                 and runtime_snapshot.get("regional_cost_reference")):
             from app.services.calculators.public_price_reference import (
-                masonry_price_snapshot, resolve_public_snapshot, septic_price_snapshot,
+                masonry_price_snapshot, resolve_public_snapshot, septic_price_snapshot, wet_door_price_snapshot,
             )
 
             runtime_snapshot["public_price_reference"] = await resolve_public_snapshot(db)
             runtime_snapshot["septic_price_reference"] = septic_price_snapshot()
+            runtime_snapshot["wet_door_price_reference"] = wet_door_price_snapshot()
             runtime_snapshot["rain_pipe_price_version"] = 1
             if runtime_spec.wall_type.value == "brick_plaster":
                 runtime_snapshot["masonry_price_reference"] = masonry_price_snapshot()

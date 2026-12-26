@@ -222,16 +222,18 @@ def _wet_door(held: dict[str, Any], source: dict[str, Any], spec: dict[str, Any]
         mapped[next(iter(adjacent)) if len(adjacent) == 1 else door.get("room_id")] += 1
     if held.get("quantity_trace") not in (hosts, mapped):
         return False
-    return all(_standard_door(door, spec) for door in matching)
+    return all(standard_wet_door(door, spec) for door in matching)
 
 
-def _standard_door(door: dict[str, Any], spec: dict[str, Any]) -> bool:
+def standard_wet_door(
+    door: dict[str, Any], spec: dict[str, Any], size_m: tuple[float, float] = (0.9, 2.0),
+) -> bool:
     profile = (door.get("properties") or {}).get("assembly_profile") or {}
     adjacent = (door.get("room_id"), door.get("connects_to_room_id"))
     return bool(
         door.get("status") == "preliminary" and not door.get("catalog_ref") and not door.get("material")
         and (door.get("opening_type"), door.get("opening_subtype")) == ("door", "single_swing")
-        and (door.get("width_m"), door.get("height_m")) == (0.9, 2)
+        and (door.get("width_m"), door.get("height_m")) == size_m
         and profile.get("source_status") == "derived_preliminary"
         and profile.get("panel_count") == 1 and profile.get("glazed") is False
         and any(r.get("id") and r["id"] in adjacent and r.get("room_type") == "bathroom"
