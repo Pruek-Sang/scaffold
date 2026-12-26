@@ -112,6 +112,8 @@ PYTHONPATH="$REPO_ROOT" pytest -c pytest.ini -o addopts= \
   ../../scratch/ci/test_github.py \
   ../../scratch/ci/github/test_parity.py \
   tests/db/test_seed_e2e_test_accounts.py \
+  tests/foundation/test_fixture_loader.py \
+  tests/foundation/test_lineage_helper.py \
   "${extra[@]}" \
   ../deploy/test/test_cloudbuild_reporter.py \
   ../deploy/test/test_gcs_evidence_fallback.py \

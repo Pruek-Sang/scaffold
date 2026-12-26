@@ -1,7 +1,7 @@
 # Lineage and Scenario Matrix — Foundation
 
 **Document:** `01_LINEAGE_AND_SCENARIO_MATRIX.md`
-**Status:** READY FOR IMPLEMENTATION
+**Status:** Scenario fixtures, lineage validation and seeded packet replay are implemented. Full pipeline reproducibility requires separate evidence. [Evidence tracker #43](https://github.com/Pruek-Sang/scaffold/issues/43)
 **Depends on:** `00_MASTER_TEST_PLAN.md`
 **Required by:** Files 02, 03, 04, 05, 06 (all other waves)
 **Estimated Effort:** 2 days

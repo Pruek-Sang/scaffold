@@ -4,9 +4,9 @@
 **Created:** 2026-05-20
 **Author:** Omnia (Head Maid)
 **Based on:** `2026-05-20_PIPELINE_CODE_VS_BIM_NATIVE_HANDOFF.md` (prior agent)
-**Target path:** `D:\Linux_Work\SCAFFOLD\src\docs\testing\2026-05-20_production_test_hardening\`
+**Location:** `src/docs/reference/Refactor/` · [Definition of Done](../SCAFFOLD_DEFINITION_OF_DONE.md)
 **Audience:** Next AI agent (Claude Code / Codex / any) executing the test plan
-**Status:** Ready for implementation
+**Status:** Reference plan. The seven handoff files live together here. Follow the current repository CI policy for execution. [Evidence tracker #42](https://github.com/Pruek-Sang/scaffold/issues/42)
 **Scope:** L1 + L2 (production-grade) + L3 framework (foundation only)
 
 ---
@@ -837,7 +837,7 @@ def test_user_b_cannot_access_user_a_exports(client, user_a, user_b, project_of_
 ```markdown
 ## Test Handoff Wave N — {wave name}
 
-Handoff source: src/docs/testing/2026-05-20_production_test_hardening/0N_*.md
+Handoff source: src/docs/reference/Refactor/0N_*.md
 
 ### Tests Added
 - backend/tests/semantic/test_<name>.py (@current)

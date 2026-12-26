@@ -1,7 +1,7 @@
 # Data Pollution and Governance
 
 **Document:** `05_DATA_POLLUTION_AND_GOVERNANCE.md`
-**Status:** READY FOR IMPLEMENTATION
+**Status:** Production safety and data governance checks exist. Site approval remains separate. [Evidence tracker #47](https://github.com/Pruek-Sang/scaffold/issues/47)
 **Depends on:** `01_LINEAGE_AND_SCENARIO_MATRIX.md`, `03_LIVE_ACCEPTANCE_AND_ISOLATION.md`, `04_RAG_AND_ENCODING_TESTS.md`
 **Estimated Effort:** 3-4 days
 

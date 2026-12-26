@@ -2,10 +2,15 @@
 
 from __future__ import annotations
 
+import json
 import uuid
+from collections.abc import Callable
+from pathlib import Path
 
 import pytest
 
+from app.services.review_packet.lineage_writer import write_lineage
+from tests.fixtures.loader import get_scenario
 from tests.helpers.lineage import AUDIT_TAG_PATTERN, LineageBuilder
 
 
@@ -136,3 +141,34 @@ def test_deterministic_uuid_fixture_is_reproducible(deterministic_uuids) -> None
 
 def test_deterministic_clock_fixture_is_stable(deterministic_clock) -> None:
     assert deterministic_clock() == "2026-05-20T00:00:00Z"
+
+
+@pytest.mark.parametrize("scenario_id", list("ABCDEF"))
+def test_repeatable_lineage_packet_for_seeded_scenario(
+    scenario_id: str, tmp_path: Path, deterministic_clock: Callable[[], str], deterministic_uuids
+) -> None:
+    """Rebuild a packet with a reset fixture and check a changed-seed control."""
+    scenario = get_scenario(scenario_id)
+
+    def replay(directory: str, seed: int) -> bytes:
+        ids = type(deterministic_uuids)()
+        for _ in range(seed):
+            ids()
+        project, spec, run, export = (str(ids()) for _ in range(4))
+        builder = LineageBuilder()
+        builder.capture_brief_response({"project_id": project, "spec_id": spec}, project_id=project)
+        builder.capture_design_run({"id": run, "project_id": project, "spec_id": spec})
+        builder.capture_export({"id": export, "project_id": project, "design_run_id": run})
+        builder.build_audit_tag(project_code=scenario.id)
+        packet = builder.build_lineage_evidence(clock=deterministic_clock)
+        return write_lineage(tmp_path / directory, packet).read_bytes()
+
+    seed = 4 * (ord(scenario.id) - ord("A"))
+    first = replay("first", seed)
+    record = json.loads(first)
+    assert record["complete"] and record["timestamp"] == "2026-05-20T00:00:00Z"
+    assert record["audit_tag"] == (
+        f"SCAFFOLD-RUN:{scenario.id}:v1:run-{record['design_run_id']}:exp-{record['export_id']}"
+    )
+    assert first == replay("again", seed)
+    assert first != replay("changed", seed + 4)
