@@ -298,7 +298,7 @@ class TestReviseSpec:
             current_user=current_user,
         )
 
-        mock_get_spec.assert_called_once_with(project_id, spec_id)
+        mock_get_spec.assert_awaited_once_with(project_id, spec_id, lock_for_update=True)
         mock_check_locks.assert_called_once_with(spec_id)
         mock_create_spec.assert_called_once()
         assert mock_create_spec.call_args[1]["source_type"] == "inline_edit"
