@@ -2,9 +2,10 @@ import { lazy, Suspense, useCallback, useState } from "react";
 import { Box, Layers } from "lucide-react";
 import { fetchScene } from "../Viewer3D/scene";
 import { useQuery } from "@tanstack/react-query";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useSearchParams } from "react-router-dom";
 
 import { fetchCanvasData } from "../../services/scaffoldApi";
+import { revisionText } from "../revisionLabels";
 import CanvasViewport from "./CanvasViewport";
 import FixtureList from "./FixtureList";
 import FloorTabBar from "./FloorTabBar";
@@ -20,7 +21,7 @@ const Viewer = lazy(() => import("../Viewer3D/Viewer"));
 
 export default function CanvasPage({ projectId }: { projectId: string }) {
   const [searchParams, setSearchParams] = useSearchParams();
-  const [previousRun, setPreviousRun] = useState<string | null>(null);
+  const previousRun: unknown = useLocation().state?.previousRun;
   const [activeFloorIndex, setActiveFloorIndex] = useState(0);
   const [selectedRoomId, setSelectedRoomId] = useState<string | null>(null);
 
@@ -36,7 +37,13 @@ export default function CanvasPage({ projectId }: { projectId: string }) {
     queryKey: ["canvas-data", activeProjectId, requestedRunId],
   });
 
-  const canvasData: CanvasDataDTO | null = canvasQuery.data ?? null;
+  const mismatch =
+    canvasQuery.data &&
+    (canvasQuery.data.project_id !== projectId ||
+      (requestedRunId && requestedRunId !== canvasQuery.data.run_id));
+  const canvasData: CanvasDataDTO | null = mismatch
+    ? null
+    : (canvasQuery.data ?? null);
   const [show3d, setShow3d] = useState(false);
   const run = canvasData?.run_id;
   // Never read another run than the one that the address names.
@@ -91,6 +98,9 @@ export default function CanvasPage({ projectId }: { projectId: string }) {
     );
   }
 
+  if (mismatch || (requestedRunId && canvasQuery.isError)) {
+    return <p role="alert">{revisionText.invalidRun}</p>;
+  }
   if (geometryIncomplete) {
     return (
       <section
@@ -211,17 +221,23 @@ export default function CanvasPage({ projectId }: { projectId: string }) {
             projectId={activeProjectId}
             runId={run}
             rooms={activeFloor.rooms}
-            current={canvasData.is_latest !== false}
+            current={canvasData.is_latest !== false && !requestedRunId}
             onCommitted={(next) => {
-              setPreviousRun(run);
               setSelectedRoomId(null);
-              setSearchParams({ run_id: next });
+              setSearchParams(
+                { run_id: next },
+                { state: { previousRun: run } },
+              );
             }}
           />
         )}
-        {previousRun && previousRun !== run && (
-          <Link to={`?run_id=${previousRun}`}>เปิดผังก่อนสลับ</Link>
-        )}
+        {typeof previousRun === "string" &&
+          previousRun &&
+          previousRun !== run && (
+            <Link to={`?run_id=${encodeURIComponent(previousRun)}`}>
+              เปิดผังก่อนสลับ
+            </Link>
+          )}
         <LayoutDraftLinks
           projectId={activeProjectId}
           page="canvas"

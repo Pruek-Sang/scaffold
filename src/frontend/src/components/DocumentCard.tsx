@@ -1,5 +1,6 @@
 import { Loader2 } from "lucide-react";
 import type { FC } from "react";
+import { revisionText } from "./revisionLabels";
 
 import {
   iconForFormat,
@@ -10,6 +11,7 @@ import {
 interface DocumentCardProps {
   document: DocumentViewModel;
   disabledReason?: string;
+  readOnly?: boolean;
   isGenerating: boolean;
   onGenerate: () => void;
   onPreview: () => void;
@@ -18,6 +20,7 @@ interface DocumentCardProps {
 export const DocumentCard: FC<DocumentCardProps> = ({
   document,
   disabledReason,
+  readOnly,
   isGenerating,
   onGenerate,
   onPreview,
@@ -61,6 +64,8 @@ export const DocumentCard: FC<DocumentCardProps> = ({
           <button type="button" onClick={onPreview}>
             Preview
           </button>
+        ) : readOnly ? (
+          <small>{revisionText.unavailable}</small>
         ) : (
           <button
             type="button"

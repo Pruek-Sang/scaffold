@@ -240,11 +240,35 @@ export function useDocumentsQuery(
 
   const scheduleQuery = useQuery({
     enabled: Boolean(projectId),
-    queryFn: ({ signal }) => fetchProjectSchedule(projectId, signal),
+    queryFn: async ({ signal }) => {
+      const schedule = await fetchProjectSchedule(projectId, signal);
+      if (schedule.project_id !== projectId)
+        throw new Error("Project schedule mismatch");
+      return schedule;
+    },
     queryKey: scheduleKey(projectId),
   });
   const designRunId =
     explicitRunId ?? scheduleQuery.data?.design_run_id ?? null;
+  const readOnly = Boolean(
+    explicitRunId &&
+    (scheduleQuery.isError ||
+      scheduleQuery.data?.design_run_id !== explicitRunId),
+  );
+
+  const tracking = useRef<{
+    controller: AbortController;
+    busy: boolean;
+    run: string;
+  } | null>(null);
+
+  function sessionSignal(run: string) {
+    const scope = tracking.current;
+    if (!scope || scope.run !== run)
+      throw new DOMException("Session changed", "AbortError");
+    checkActive(scope.controller.signal);
+    return scope.controller.signal;
+  }
 
   const exportsQuery = useQuery({
     enabled: Boolean(designRunId),
@@ -258,7 +282,14 @@ export function useDocumentsQuery(
       if (!targetRunId) {
         throw new Error("No design run selected for document export.");
       }
-      const result = await generateDesignRunExport(targetRunId, documentCode);
+      if (readOnly) throw new Error("Read-only revision");
+      const signal = sessionSignal(targetRunId);
+      const result = await generateDesignRunExport(
+        targetRunId,
+        documentCode,
+        signal,
+      );
+      checkActive(signal);
       return { result, targetRunId };
     },
     onSuccess: async ({ targetRunId }) => {
@@ -271,10 +302,6 @@ export function useDocumentsQuery(
     },
   });
 
-  const tracking = useRef<{
-    controller: AbortController;
-    busy: boolean;
-  } | null>(null);
   const generateAllMutation = useMutation({
     mutationFn: async (resume: TrackedBatch | void) => {
       const targetRunId = designRunId;
@@ -282,7 +309,8 @@ export function useDocumentsQuery(
         throw new Error("No design run selected for batch export.");
       }
       const scope = tracking.current;
-      if (!scope || scope.busy)
+      if (readOnly && !resume) throw new Error("Read-only revision");
+      if (!scope || scope.run !== targetRunId || scope.busy)
         throw new Error("Document tracking already active or unavailable.");
       scope.busy = true;
       const signal = scope.controller.signal;
@@ -350,7 +378,11 @@ export function useDocumentsQuery(
     resetBatch();
     setGenerateAllProgress(null);
     if (!designRunId) return;
-    const scope = { controller: new AbortController(), busy: false };
+    const scope = {
+      controller: new AbortController(),
+      busy: false,
+      run: designRunId,
+    };
     tracking.current = scope;
     const key = batchKey(projectId, designRunId);
     // Defer recovery so Strict Mode's setup/cleanup probe cannot start a poll.
@@ -373,9 +405,13 @@ export function useDocumentsQuery(
       if (!targetRunId) {
         throw new Error("No design run selected for category export.");
       }
+      if (readOnly) throw new Error("Read-only revision");
+      const signal = sessionSignal(targetRunId);
       setActiveCategoryCodes(codes);
       for (const code of codes) {
-        await generateDesignRunExport(targetRunId, code);
+        checkActive(signal);
+        await generateDesignRunExport(targetRunId, code, signal);
+        checkActive(signal);
         await queryClient.invalidateQueries({
           queryKey: runExportsKey(targetRunId),
         });
@@ -397,14 +433,17 @@ export function useDocumentsQuery(
       if (!targetRunId) {
         throw new Error("No design run selected for package download.");
       }
+      const signal = sessionSignal(targetRunId);
       const blob = await downloadProjectPackage(
         projectId,
         audience,
         targetRunId,
+        signal,
       );
-      return { blob, targetRunId };
+      return { blob, targetRunId, signal };
     },
-    onSuccess: ({ blob, targetRunId }, audience) => {
+    onSuccess: ({ blob, targetRunId, signal }, audience) => {
+      if (signal.aborted) return;
       downloadBlob(
         blob,
         audience === "preview"
@@ -415,14 +454,20 @@ export function useDocumentsQuery(
   });
 
   const lapin3dMutation = useMutation({
-    mutationFn: () => {
+    mutationFn: async () => {
       const targetRunId = designRunId;
       if (!targetRunId) {
         throw new Error("No design run selected for 3D package download.");
       }
-      return downloadLapin3dPackage(targetRunId);
+      if (readOnly) throw new Error("Read-only revision");
+      const signal = sessionSignal(targetRunId);
+      return {
+        blob: await downloadLapin3dPackage(targetRunId, signal),
+        signal,
+      };
     },
-    onSuccess: (blob) => {
+    onSuccess: ({ blob, signal }) => {
+      if (signal.aborted) return;
       downloadBlob(blob, "lapin-3d-package.zip");
     },
   });
@@ -456,6 +501,7 @@ export function useDocumentsQuery(
   return {
     activeCategoryCodes,
     activeFilter,
+    readOnly,
     designRunId,
     documents,
     exportsQuery,

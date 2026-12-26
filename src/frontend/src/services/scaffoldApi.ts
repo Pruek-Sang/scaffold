@@ -815,12 +815,12 @@ export async function commitBoundedLayout(
 export async function fetchDesignRunIdentity(
   runId: string,
   signal: AbortSignal,
-) {
-  const { id, project_id } = await apiRequest<DesignRunResponse>(
+): Promise<{ id: string; project_id: string; status?: string }> {
+  const { id, project_id, status } = await apiRequest<DesignRunResponse>(
     `/design-runs/${encodeURIComponent(runId)}`,
     { signal },
   );
-  return { id, project_id };
+  return { id, project_id, status };
 }
 
 export type InputRecord = {
@@ -1164,11 +1164,13 @@ export async function fetchExportBatchStatus(
 export async function generateDesignRunExport(
   designRunId: string,
   documentCode: string,
+  signal?: AbortSignal,
 ): Promise<ExportRead> {
   return apiRequest<ExportRead>(
     `${runExportsPath(designRunId)}/${documentCode}`,
     {
       method: "POST",
+      signal,
     },
   );
 }
@@ -1235,27 +1237,35 @@ export async function downloadProjectPackage(
   projectId: string,
   audience: PackageAudience,
   runId: string,
+  signal?: AbortSignal,
 ): Promise<Blob> {
   // Name the open run. Without it the server sends the active design instead.
   return apiBlobRequest(
     `/projects/${projectId}/packages/${audience}.zip?run_id=${encodeURIComponent(runId)}`,
     { projectId, audience, runId },
+    signal,
   );
 }
 
 export async function downloadLapin3dPackage(
   designRunId: string,
+  signal?: AbortSignal,
 ): Promise<Blob> {
-  return apiBlobRequest(`/design-runs/${designRunId}/bim/lapin-package.zip`, {
-    audience: "lapin",
-    runId: designRunId,
-  });
+  return apiBlobRequest(
+    `/design-runs/${designRunId}/bim/lapin-package.zip`,
+    {
+      audience: "lapin",
+      runId: designRunId,
+    },
+    signal,
+  );
 }
 
 export async function downloadExportFile(
   exportId: string,
+  signal?: AbortSignal,
 ): Promise<ExportDownload> {
-  return apiBinaryRequest(`/exports/${exportId}/download`, "*/*");
+  return apiBinaryRequest(`/exports/${exportId}/download`, "*/*", { signal });
 }
 
 export async function fetchCommandSurfaceSnapshot(
@@ -1401,7 +1411,7 @@ export async function fetchCanvasData(
   runId?: string,
   signal?: AbortSignal,
 ): Promise<CanvasDataDTO> {
-  const query = runId ? `?run_id=${runId}` : "";
+  const query = runId ? `?run_id=${encodeURIComponent(runId)}` : "";
   return apiRequest<CanvasDataDTO>(
     `/projects/${projectId}/canvas-data${query}`,
     { signal },
@@ -1514,12 +1524,14 @@ export function packageDownloadError(error: unknown): string {
 async function apiBlobRequest(
   path: string,
   scope: PackageScope,
+  signal?: AbortSignal,
 ): Promise<Blob> {
   const headers = new Headers({ Accept: "application/zip" });
   const response = await sendRequest(path, {
     credentials: "include",
     headers,
     method: "GET",
+    signal,
   });
   if (!response.ok) throw await toApiError(response);
 

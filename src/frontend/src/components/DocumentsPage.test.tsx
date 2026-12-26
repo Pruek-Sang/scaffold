@@ -13,6 +13,14 @@ import { StrictMode, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as api from "../services/scaffoldApi";
+import * as history from "../services/runHistory";
+import {
+  compareLines,
+  compareRevisions,
+  type RevisionLine,
+} from "./revisionComparison";
+import RunHistory from "./RunHistory";
+import { MemoryRouter } from "react-router-dom";
 import { DOCUMENTS, downloadBlob } from "./documentsCatalog";
 import { DocumentsPage } from "./DocumentsPage";
 import {
@@ -64,6 +72,11 @@ const revokeObjectUrlMock = vi.fn();
 
 describe("DocumentsPage", () => {
   beforeEach(() => {
+    vi.spyOn(history, "fetchRevisionPage").mockResolvedValue({
+      project_id: "proj-001",
+      runs: [],
+      has_more: false,
+    });
     Object.defineProperty(URL, "createObjectURL", {
       configurable: true,
       value: createObjectUrlMock,
@@ -170,7 +183,12 @@ describe("DocumentsPage", () => {
           "PRELIMINARY-preview-run-001.zip",
         );
       }
-      expect(download).toHaveBeenCalledWith("proj-001", audience, "run-001");
+      expect(download).toHaveBeenCalledWith(
+        "proj-001",
+        audience,
+        "run-001",
+        expect.any(AbortSignal),
+      );
       expect(createObjectUrlMock).toHaveBeenCalledWith(zip);
       expect(
         screen.queryByTestId("package-download-error"),
@@ -217,7 +235,10 @@ describe("DocumentsPage", () => {
     await waitFor(() =>
       expect(createObjectUrlMock).toHaveBeenCalledWith(packageBlob),
     );
-    expect(download).toHaveBeenCalledExactlyOnceWith("run-001");
+    expect(download).toHaveBeenCalledExactlyOnceWith(
+      "run-001",
+      expect.any(AbortSignal),
+    );
   });
 
   it("offers A6 in CAD Set without mixing it into Electrical", async () => {
@@ -256,7 +277,11 @@ describe("DocumentsPage", () => {
     await userEvent.click(
       within(card!).getByRole("button", { name: "Generate" }),
     );
-    expect(generate).toHaveBeenCalledWith("run-001", "A6");
+    expect(generate).toHaveBeenCalledWith(
+      "run-001",
+      "A6",
+      expect.any(AbortSignal),
+    );
   });
 
   it("exposes Phase 28I roof plan A7 and all sheet PDFs in their category regions", async () => {
@@ -321,7 +346,11 @@ describe("DocumentsPage", () => {
     await userEvent.click(
       within(roofCard!).getByRole("button", { name: "Generate" }),
     );
-    expect(generate).toHaveBeenCalledWith("run-001", "A7");
+    expect(generate).toHaveBeenCalledWith(
+      "run-001",
+      "A7",
+      expect.any(AbortSignal),
+    );
   });
 
   it("does not mark a zero-byte export as live or previewable", async () => {
@@ -426,6 +455,7 @@ describe("DocumentsPage", () => {
     expect(api.generateDesignRunExport).toHaveBeenCalledWith(
       "run-001",
       "OWNER-SUMMARY",
+      expect.any(AbortSignal),
     );
   });
 
@@ -518,8 +548,16 @@ describe("DocumentsPage", () => {
     const btn = await screen.findByTestId("generate-category-Owner Pack");
     await userEvent.click(btn);
     await waitFor(() => expect(genOne).toHaveBeenCalledTimes(2));
-    expect(genOne).toHaveBeenCalledWith("run-001", "OWNER-SUMMARY");
-    expect(genOne).toHaveBeenCalledWith("run-001", "X2");
+    expect(genOne).toHaveBeenCalledWith(
+      "run-001",
+      "OWNER-SUMMARY",
+      expect.any(AbortSignal),
+    );
+    expect(genOne).toHaveBeenCalledWith(
+      "run-001",
+      "X2",
+      expect.any(AbortSignal),
+    );
   });
 
   it("continues the same batch when CAD takes more than six minutes", async () => {
@@ -733,6 +771,14 @@ describe("DocumentsPage", () => {
       ),
     );
     expect(exportsSpy).not.toHaveBeenCalledWith("run-001", expect.anything());
+    expect(screen.getByText("Engineering HOLD")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Generate all" })).toBeDisabled();
+    expect(
+      screen.queryByRole("button", { name: "Generate" }),
+    ).not.toBeInTheDocument();
+    expect(
+      await screen.findByRole("button", { name: "Preview" }),
+    ).toBeEnabled();
 
     await userEvent.click(
       await screen.findByRole("button", { name: /ดาวน์โหลดแบบตัวอย่าง/i }),
@@ -742,6 +788,7 @@ describe("DocumentsPage", () => {
         "proj-001",
         "preview",
         "run-historical-001",
+        expect.any(AbortSignal),
       ),
     );
   });
@@ -765,5 +812,157 @@ describe("DocumentsPage", () => {
     );
     expect(exportsSpy).not.toHaveBeenCalled();
     expect(scheduleSpy).not.toHaveBeenCalled();
+  });
+
+  it("opens an exact saved version and compares across history pages", async () => {
+    const row: history.Revision = {
+      project_id: "proj-001",
+      spec_id: "spec1",
+      id: "run-old",
+      status: "completed",
+      version: 1,
+      created_at: "2026-05-18T00:00:00Z",
+      draft_status: null,
+      is_current: false,
+    };
+    const newRun = {
+      ...row,
+      id: "run-new",
+      spec_id: "spec2",
+      version: 2,
+      is_current: true,
+    };
+    vi.mocked(history.fetchRevisionPage).mockImplementation(
+      async (_id, _signal, options) => {
+        const first = "page" in options && !options.page;
+        return {
+          project_id: row.project_id,
+          runs: first
+            ? [newRun, { ...row, id: "bad", status: "failed" }]
+            : [row],
+          has_more: first,
+        };
+      },
+    );
+    const pair = vi.spyOn(history, "fetchRevisionPair").mockResolvedValue([
+      { plan: null, review: null },
+      { plan: null, review: null },
+    ]);
+    const proto = HTMLDialogElement.prototype;
+    const originalShow = proto.showModal,
+      originalClose = proto.close;
+    proto.showModal = function () {
+      this.open = true;
+    };
+    proto.close = function () {
+      this.open = false;
+    };
+    try {
+      const { unmount } = render(
+        <MemoryRouter>
+          <RunHistory
+            projectId="proj-001"
+            projectName="House Test"
+            page="canvas"
+          />
+        </MemoryRouter>,
+        { wrapper: createWrapper() },
+      );
+      await userEvent.click(
+        screen.getByRole("button", { name: "ประวัติและเทียบรุ่น" }),
+      );
+      await userEvent.click(
+        await screen.findByRole("radio", { name: /รุ่นเทียบ V2/ }),
+      );
+      expect(screen.getAllByRole("radio")).toHaveLength(2);
+      await userEvent.click(screen.getByRole("button", { name: "หน้าถัดไป" }));
+      await userEvent.click(
+        await screen.findByRole("radio", { name: /รุ่นฐาน V1/ }),
+      );
+      expect(screen.getByRole("link", { name: /เปิดผัง V1/ })).toHaveAttribute(
+        "href",
+        "/projects/proj-001/canvas?run_id=run-old",
+      );
+      expect(
+        screen.getByRole("link", { name: /เปิดเอกสาร V1/ }),
+      ).toHaveAttribute("href", "/projects/proj-001/documents?run_id=run-old");
+      await userEvent.click(
+        screen.getByRole("button", { name: "เปรียบเทียบ" }),
+      );
+      expect(await screen.findByRole("alert")).toHaveTextContent("ข้อมูลไม่พอ");
+      expect(pair).toHaveBeenCalledWith(
+        row.project_id,
+        "run-old",
+        "run-new",
+        expect.any(AbortSignal),
+      );
+      unmount();
+    } finally {
+      proto.showModal = originalShow;
+      proto.close = originalClose;
+    }
+  });
+
+  it("does not infer a payable change from missing, ambiguous or provisional items", () => {
+    const line: RevisionLine = {
+      ref: "wall.01",
+      name: "A",
+      discipline: "architecture",
+      unit: "m2",
+      quantity: 1,
+      amount: 120.2,
+      status: "VERIFIED",
+    };
+    const next = { ...line, amount: 151.3, quantity: 2 };
+    expect(compareLines("items", [line], [next])[0]).toMatchObject({
+      changes: ["quantity", "price"],
+      amountChange: 31.1,
+    });
+    expect(
+      compareLines("items", [line], [{ ...next, status: "ASSUMED" }])[0]
+        ?.amountChange,
+    ).toBeNull();
+    expect(
+      compareLines(
+        "items",
+        [line],
+        [{ ...next, status: "UNPRICED", amount: null }],
+      )[0]?.amountChange,
+    ).toBeNull();
+    expect(compareLines("items", [line], [line])).toEqual([]);
+    expect(
+      compareLines("items", [line, line], [next]).map((d) => d.changes),
+    ).toEqual([["review"], ["review"], ["review"]]);
+    expect(
+      compareRevisions(
+        { plan: null, review: null },
+        { plan: null, review: null },
+      ).unavailable,
+    ).toContain("items");
+  });
+
+  it("cancels downloads when navigating away from the revision", async () => {
+    vi.spyOn(api, "fetchProjectSchedule").mockResolvedValue(schedule);
+    vi.spyOn(api, "fetchDesignRunExports").mockResolvedValue([]);
+    let finish!: (blob: Blob) => void;
+    const zip = vi.spyOn(api, "downloadProjectPackage").mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const { unmount } = render(<DocumentsPage projectId="proj-001" />, {
+      wrapper: createWrapper(),
+    });
+    const button = screen.getByRole("button", { name: "owner zip" });
+    await waitFor(() => expect(button).toBeEnabled());
+    await userEvent.click(button);
+    await waitFor(() => expect(zip).toHaveBeenCalledTimes(1));
+    const signal = zip.mock.calls[0]?.[3];
+    unmount();
+    expect(signal?.aborted).toBe(true);
+    finish(new Blob());
+    await Promise.resolve();
+    expect(createObjectUrlMock).not.toHaveBeenCalled();
   });
 });

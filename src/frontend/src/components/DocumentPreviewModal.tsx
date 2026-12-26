@@ -101,6 +101,7 @@ export const DocumentPreviewModal: FC<DocumentPreviewModalProps> = ({
     }
 
     let isMounted = true;
+    const controller = new AbortController();
 
     async function loadPreview() {
       if (!exportId) {
@@ -110,7 +111,7 @@ export const DocumentPreviewModal: FC<DocumentPreviewModalProps> = ({
 
       let objectUrl: string | null = null;
       try {
-        const download = await downloadExportFile(exportId);
+        const download = await downloadExportFile(exportId, controller.signal);
         const nextPreview: PreviewState = {
           document,
           download,
@@ -172,6 +173,7 @@ export const DocumentPreviewModal: FC<DocumentPreviewModalProps> = ({
 
     return () => {
       isMounted = false;
+      controller.abort();
     };
   }, [document, exportId, onPreviewChange, preview.state]);
 
