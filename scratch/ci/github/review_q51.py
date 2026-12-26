@@ -15,6 +15,13 @@ from regression import ROOT, local_database, publish_summary, run_suite
 
 # Static lists. No branch name or commit message becomes a test command.
 GROUPS = {
+    "layout-read": (
+        "tests/integration/test_phase28i_compact_room_profile.py::test_original_brief_discloses_room_profile_and_recalculates[compact-fixed-parking]",
+        "tests/integration/test_phase28i_site_validation.py::test_actual_initial_draft_hallway_is_disclosed_and_replayed[electrical-only]",
+    ),
+    "shaft": (
+        "tests/services/test_phase28i_stair_sketch_materialization.py",
+    ),
     "snapshot": (
         "tests/unit/test_spec_revise.py",
         "tests/unit/test_phase28i_same_spec_semantics.py",
@@ -378,7 +385,7 @@ GROUPS = {
         "tests/semantic/test_xlsx_schedules.py",
     ),
 }
-WITH_MESSAGES = frozenset({"doc-contracts", "snapshot", "replay", "room-diagnostics", "live-contract", "e4", "sheets", "current", "selected-c"})
+WITH_MESSAGES = frozenset({"shaft", "layout-read", "doc-contracts", "snapshot", "replay", "room-diagnostics", "live-contract", "e4", "sheets", "current", "selected-c"})
 
 
 def outcome(case: ET.Element) -> ET.Element | None:

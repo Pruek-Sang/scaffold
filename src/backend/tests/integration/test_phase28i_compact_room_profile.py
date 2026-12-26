@@ -53,6 +53,12 @@ async def test_original_brief_discloses_room_profile_and_recalculates(request, t
     architecture = run["input_snapshot"]["architecture_geometry"]
     assert architecture["spec_id"] == spec_id
     if fixed_parking:
+        from app.models.bim_core import ProjectSpec
+        async with async_sessionmaker(engine, expire_on_commit=False)() as diagnostic:
+            program = (await diagnostic.get(ProjectSpec, uuid.UUID(spec_id))).spec_json["program"]
+        assert len(architecture["rooms"]) == 11, {
+            "dimensions": program.get("room_dimensions"), "target": program.get("target_house_area_m2"),
+            "disclosure": disclosures["program.room_profile"], "rooms":len(architecture["rooms"])}
         dimension_rule = verify_disclosed_room_profile(architecture, disclosures)
         assert "infeasible" in disclosures["program.room_profile"]
         assert len(rooms) == len(architecture["rooms"]) == 11
