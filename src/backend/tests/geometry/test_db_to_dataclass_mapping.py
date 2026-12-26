@@ -218,6 +218,7 @@ class TestGeometrySourceStatus:
             {
                 "Floor": [
                     SimpleNamespace(
+                        id=uuid.uuid4(),
                         floor_number=1,
                         name="Ground Floor",
                         z_top_m=Decimal("0"),
