@@ -15,6 +15,39 @@ from regression import ROOT, local_database, publish_summary, run_suite
 
 # Static lists. No branch name or commit message becomes a test command.
 GROUPS = {
+    "owner-docs": (
+        "tests/encoding/test_document_encoding.py",
+        "tests/encoding/test_english_first.py",
+        "tests/encoding/test_thai_encoding.py",
+        "tests/foundation/test_fixture_loader.py",
+        "tests/foundation/test_legacy_path_guard.py",
+        "tests/foundation/test_lineage_helper.py",
+        "tests/rag/test_citation_relevance.py",
+        "tests/rag/test_corpus_boundary.py",
+        "tests/rag/test_embedding_mode.py",
+        "tests/rag/test_rag_corpus_integrity.py",
+        "tests/review_packet/test_review_packet_service.py",
+        "tests/semantic/test_future_document_quality.py",
+        "tests/semantic/test_generator_content_depth.py",
+        "tests/semantic/test_geometry_document_content.py",
+        "tests/semantic/test_mojibake_guard.py",
+        "tests/semantic/test_negative_controls.py",
+        "tests/semantic/test_pdf_architecture.py",
+        "tests/semantic/test_pdf_civil.py",
+        "tests/semantic/test_pdf_content.py",
+        "tests/semantic/test_pdf_cross.py",
+        "tests/semantic/test_pdf_electrical.py",
+        "tests/semantic/test_pdf_sanitary.py",
+        "tests/semantic/test_phase28_electrical_placements.py",
+        "tests/semantic/test_xlsx_load_schedule.py",
+        "tests/semantic/test_xlsx_schedules.py",
+        "tests/unit/test_outlet_plan_names.py",
+    ),
+    "room-diagnostics": (
+        "tests/geometry/test_db_to_dataclass_mapping.py",
+        "tests/integration/test_phase28i_compact_room_profile.py",
+        "tests/integration/test_phase28i_site_validation.py::test_actual_initial_draft_hallway_is_disclosed_and_replayed",
+    ),
     "live-contract": (
         "tests/golden/test_live_acceptance_test_contracts.py",
     ),
@@ -333,7 +366,7 @@ GROUPS = {
         "tests/semantic/test_xlsx_schedules.py",
     ),
 }
-WITH_MESSAGES = frozenset({"live-contract", "e4", "sheets", "current", "selected-c"})
+WITH_MESSAGES = frozenset({"room-diagnostics", "live-contract", "e4", "sheets", "current", "selected-c"})
 
 
 def outcome(case: ET.Element) -> ET.Element | None:
@@ -428,9 +461,16 @@ def main() -> None:
         for name in files:
             xml = Path(tmp) / (Path(name).stem + ".xml")
             # One process for each file, so one broken import cannot hide the other files.
+            extra: list[str] = []
+            if group == "owner-docs" and name.endswith("test_future_document_quality.py"):
+                # Keep the document and frozen PV replay cases. Optional CAD exports
+                # are out of scope per the December 17 owner decision.
+                extra = ["-k", "not (test_dxf or test_actual_titleblock_raw_owner_roundtrip or "
+                         "test_actual_wet_final_frame or test_actual_final_crop_truth or "
+                         "test_actual_plan_source_reader or test_zip_manifest_hashes_match_archive_entries)"]
             result = subprocess.run(
                 [sys.executable, "-B", "-m", "pytest", f"--rootdir={ROOT}", "-c", "pytest.ini",
-                 "-o", "addopts=", "-p", "no:cacheprovider", f"--junitxml={xml}", name],
+                 "-o", "addopts=", "-p", "no:cacheprovider", f"--junitxml={xml}", *extra, name],
                 cwd=ROOT / "src/backend", stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             )
             if not xml.is_file():
