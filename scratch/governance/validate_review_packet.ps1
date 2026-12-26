@@ -165,6 +165,18 @@ if ($Strict) {
     $packetClaimsFileOpen = $packet -match '(?i)(file-open|file.?open|parser.?evidence|parser.?proof)'
     $packetClaimsScreenshotHar = $packet -match '(?i)(screenshot|\.png|\.har|har evidence|visual evidence)'
 
+    # A live claim needs evidence files. Markdown labels alone cannot attest to a run.
+    if ($inferLiveAcceptance) {
+        $packetMentionsLineage = $true
+        $packetMentionsFingerprint = $true
+        $packetMentionsVerdict = $true
+        $packetClaimsScreenshotHar = $true
+        $packetClaimsFileOpen = $packetClaimsFileOpen -or $inferLiveDocuments
+        if ($inferLiveIsolation) {
+            $artifactFiles += @{ Name = 'isolation_proof/cross_access_attempts.json'; Required = $true }
+        }
+    }
+
     # Add conditional artifacts
     if ($packetMentionsLineage) {
         $artifactFiles += @{ Name = 'lineage.json'; Required = $false }
@@ -194,7 +206,46 @@ if ($Strict) {
             # Validate JSON files parse correctly
             if ($af.Name -match '\.json$') {
                 try {
-                    $null = Get-Content -LiteralPath $afPath -Raw | ConvertFrom-Json
+                    $data = Get-Content -LiteralPath $afPath -Raw | ConvertFrom-Json -ErrorAction Stop
+                    if ($inferLiveAcceptance) {
+                        switch ($af.Name) {
+                            'lineage.json' {
+                                $fields = @('project_id', 'spec_id', 'design_run_id')
+                                if ($inferLiveDocuments) { $fields += 'export_id' }
+                                foreach ($field in $fields) {
+                                    if ([string]::IsNullOrWhiteSpace($data.$field)) {
+                                        Add-Issue $issues "Live lineage requires $field."
+                                    }
+                                }
+                            }
+                            'runner-evidence.json' {
+                                if (-not ($data.cd_run_id -or $data.run_id -or $data.workflow_run_id -or $data.ci_run_id -or $data.cd_run) -or
+                                    -not ($data.head_sha -or $data.sha -or $data.commit -or $data.commit_sha -or $data.git_sha -or $data.deploy_sha)) {
+                                    Add-Issue $issues 'Live runner requires a run ID and revision.'
+                                }
+                            }
+                            'verdict.json' {
+                                if ($data.verdict -ne 'PASS' -or $data.failures -or $data.needs_evidence_items) {
+                                    Add-Issue $issues 'Live verdict must pass without outstanding failures or evidence gaps.'
+                                }
+                            }
+                            'fingerprint.json' {
+                                if (-not $data.code_version.commit_sha -or -not $data.scenario_id) {
+                                    Add-Issue $issues 'Live fingerprint requires a commit and scenario.'
+                                }
+                            }
+                            'file-open-evidence.json' {
+                                if (-not $data -or @($data | Where-Object { ($_.opened -isnot [bool]) -or $_.opened -ne $true -or -not $_.export_id }).Count) {
+                                    Add-Issue $issues 'File-open proof requires opened exports with IDs.'
+                                }
+                            }
+                            'isolation_proof/cross_access_attempts.json' {
+                                if (-not $data -or @($data | Where-Object { $_.status -notin @(401, 403, 404) -or -not $_.route }).Count) {
+                                    Add-Issue $issues 'Isolation requires denied cross-account requests with routes.'
+                                }
+                            }
+                        }
+                    }
                 } catch {
                     Add-Issue $issues "Artifact file missing or invalid: $($af.Name) is not valid JSON: $($_.Exception.Message)"
                 }
@@ -211,14 +262,14 @@ if ($Strict) {
             foreach ($match in $screenshotHarMatches) {
                 $refFile = $match.Groups[1].Value
                 $refPath = Join-Path -Path $packetDir -ChildPath $refFile
-                if (Test-Path -LiteralPath $refPath) {
+                if ((Test-Path -LiteralPath $refPath -PathType Leaf) -and (Get-Item -LiteralPath $refPath).Length -gt 0) {
                     $harEvidenceFound = $true
                     break
                 }
             }
         }
         if (-not $harEvidenceFound) {
-            Add-Issue $issues "Artifact file missing or invalid: packet claims screenshot/HAR evidence but no matching .png or .har file found in $packetDir"
+            Add-Issue $issues "Artifact file missing or invalid: packet claims screenshot/HAR evidence but no matching nonempty .png or .har file found in $packetDir ($($screenshotHarMatches.Value -join ', '))"
         }
     }
 
@@ -296,6 +347,24 @@ if ($Strict) {
         } catch {
             Add-Issue $issues "runner-evidence.json could not be parsed for cross-check: $($_.Exception.Message)"
         }
+    }
+}
+
+if ($Strict -and $inferLiveAcceptance) {
+    try {
+        $chain = Get-Content -LiteralPath (Join-Path $packetDir 'lineage.json') -Raw | ConvertFrom-Json
+        $fingerprint = Get-Content -LiteralPath (Join-Path $packetDir 'fingerprint.json') -Raw | ConvertFrom-Json
+        if (-not $headSha -or $fingerprint.code_version.commit_sha -ne $headSha) {
+            Add-Issue $issues 'Fingerprint and live runner must identify the same commit.'
+        }
+        if ($inferLiveDocuments) {
+            $opened = Get-Content -LiteralPath (Join-Path $packetDir 'file-open-evidence.json') -Raw | ConvertFrom-Json
+            if ($chain.export_id -notin @($opened.export_id)) {
+                Add-Issue $issues 'Live lineage export_id has no matching file-open proof.'
+            }
+        }
+    } catch {
+        Add-Issue $issues 'Cannot match live lineage, fingerprint and export evidence.'
     }
 }
 
