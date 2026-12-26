@@ -290,3 +290,46 @@ def opening_details(geometry: Mapping[str, Any], panels: Iterable[Mapping[str, A
                 row["checks"].append(f"door:{other['number']}")
                 other["checks"].append(f"door:{row['number']}")
     return sorted(rows, key=lambda r: (r["floor"], r["number"]))
+
+
+def lintel_members(geometry: Mapping[str, Any]) -> list[Row]:
+    """Each lintel, sill beam and post of A-24 as a box in metres, for the 3D model and the IFC.
+
+    The boxes add up to the concrete of the same opening in the quantity books. They stand inside the wall.
+    """
+    # A plan sketch without wall and opening heights has no lintel yet.
+    if not geometry.get("floors") or any(row.get("height_m") is None for key in ("walls", "openings")
+                                         for row in geometry.get(key) or []):
+        return []
+    levels = {str(f["id"]): _mm(f["level_z_m"]) for f in geometry["floors"]}
+    members: list[Row] = []
+    for row in opening_details(geometry):
+        lintel = row["lintel"]
+        if not lintel:
+            continue
+        # The bearings and sides read left to right, or bottom to top, whichever way the wall was drawn.
+        first, last = sorted((row["a_mm"], row["b_mm"]), key=lambda p: p[0] + p[1])
+        span = math.dist(first, last)
+        along = ((last[0] - first[0]) / span, (last[1] - first[1]) / span)
+        design, post, bearing = lintel["design"], lintel["post"], lintel["bearing_mm"]
+        parts = [("lintel", design, -bearing[0], span + bearing[1], design["section_mm"][0], row["head_mm"],
+                  design["section_mm"][1])]
+        if lintel["sill_beam"]:
+            parts.append(("sill_beam", design, -bearing[0], span + bearing[1], design["section_mm"][0],
+                          row["sill_mm"] - SILL_DEPTH, SILL_DEPTH))
+        if post:
+            wide, deep = post["section_mm"]
+            for side, start in zip(row["sides"], (-wide, span), strict=True):
+                if side["room_mm"] >= wide:
+                    parts.append(("lintel_post", post, start, start + wide, deep, 0, lintel["post_height_mm"]))
+        for index, (kind, source, start, stop, wide, low, high) in enumerate(parts):
+            ends = [[round((first[i] + along[i] * at) / 1000, 4) for i in (0, 1)] for at in (start, stop)]
+            members.append({
+                "id": f"{kind}:{row['id']}" + (f":{index}" if kind == "lintel_post" else ""), "kind": kind,
+                "code": source["code"], "opening_id": row["id"], "number": row["number"], "floor_id": row["floor_id"],
+                "start_m": ends[0], "end_m": ends[1], "length_m": round((stop - start) / 1000, 4),
+                "width_m": round(wide / 1000, 4), "z_bottom_m": round((levels[row["floor_id"]] + low) / 1000, 4),
+                "height_m": round(high / 1000, 4),
+                "bars": "2-DB10" if kind == "sill_beam" else source["bars"],
+                "links": "RB6@200" if kind == "sill_beam" else source["links"], "checks": lintel["checks"]})
+    return members

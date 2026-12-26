@@ -143,6 +143,12 @@ def build_lapin_intent_payload(scene: dict[str, Any]) -> dict[str, Any]:
             }
         )
 
+    for part in scene.get("lintels") or []:
+        commands.append({"op": f"create_{part['kind']}", "id": part["id"], "params": {
+            "storey_id": part["floor_id"],
+            **{key: part[key] for key in ("code", "number", "opening_id", "start_m", "end_m", "z_bottom_m", "width_m",
+                                          "height_m", "bars", "links")}}})
+
     for bm in scene["beams"]:
         commands.append(
             {
@@ -294,6 +300,8 @@ def build_lapin_intent_payload(scene: dict[str, Any]) -> dict[str, Any]:
             "beams": len(scene["beams"]),
             "roof_tie_beams": len(scene.get("roof_tie_beams") or []),
             "king_posts": len(scene.get("king_posts") or []),
+            "lintels": sum(p["kind"] != "lintel_post" for p in scene.get("lintels") or []),
+            "lintel_posts": sum(p["kind"] == "lintel_post" for p in scene.get("lintels") or []),
             "foundations": len(scene["foundations"]),
             "piles": len(scene["piles"]),
             "roof_planes": len(scene["roof_planes"]),
@@ -327,6 +335,7 @@ def build_lapin_package_zip(scene: dict[str, Any], *, source_time: datetime | No
         f"{counts['walls']} walls, {counts['openings']} doors/windows/openings, {counts['slabs']} slabs, "
         f"{counts['columns']} columns, {counts['pedestals']} pedestals, {counts['beams']} beams, "
         f"{counts['roof_tie_beams']} roof tie beams, {counts['king_posts']} king posts, "
+        f"{counts['lintels']} lintels and sill beams, {counts['lintel_posts']} posts beside openings, "
         f"{counts['foundations']} footings/caps, {counts['piles']} piles, "
         f"{counts['roof_planes']} roof planes, {counts['gable_walls']} gable walls, "
         f"{counts['stairs']} stairs, {counts['ceilings']} ceilings, {counts['spaces']} spaces.\n\n"

@@ -11,7 +11,7 @@ from shapely.geometry import Polygon, box
 
 from app.services.calculators.civil_v2 import resolve_civil_v2_profile, run_civil_v2_pipeline
 from app.services.calculators.civil_v2.column_design import _check, _interaction, _sections
-from app.services.calculators.civil_v2.foundation_levels import required_top_m
+from app.services.calculators.civil_v2.foundation_levels import pedestal_side_m, required_top_m
 from app.services.calculators.civil_v2.guard_design import _anchor, _bars, _choose, _post, guard_parts, plan_guards
 from app.services.calculators.civil_v2.rc_detailing import (
     compression_development_mm,
@@ -73,6 +73,29 @@ def test_pad_top_goes_below_the_deepest_crossing_beam() -> None:
     assert top == -0.80 and deepest is not None and deepest["beam_code"] == "GB-2"
     # The same deep beam outside the pad does not move it.
     assert required_top_m(pad, [beam("GB-1", 1.0, 0.40), beam("GB-2", 2.5, 0.60)], -0.15)[0] == -0.65
+
+
+@pytest.mark.parametrize(("column", "bar", "side"), [
+    # A starter stands 40 + 9 = 49 mm inside the column face. DPT 1101-64 table 13 asks 50 mm above 16 mm bars, else 40.
+    (0.35, 20, 0.40), (0.25, 20, 0.30), (0.20, 20, 0.25), (0.35, 16, 0.35), (0.25, 12, 0.25), (0.20, 12, 0.25),
+])
+def test_a_pedestal_is_wide_enough_for_the_cover_against_the_soil(column: float, bar: int, side: float) -> None:
+    covers = {"beam_column": 40.0}
+    assert pedestal_side_m(column, {"bar_count": 4, "bar_diameter_mm": bar}, 100.0, MATERIAL, covers) == side
+    assert (side - column) * 500 + 49 >= (50 if bar > 16 else 40)
+
+
+def test_every_pedestal_of_a_run_keeps_its_starters_covered() -> None:
+    out, model = _run(soil_bearing_kpa=80.0)
+    columns = {row["column_label"]: row for row in model["columns_v2"] if row["floor_number"] == 1}
+    posts = [post for pad in out["foundations"] for post in pad["pedestals"]]
+    assert posts
+    for post in posts:
+        column = columns[post["column_label"]]
+        widest = max(column["section_width_m"], column["section_depth_m"])
+        assert post["earth_cover_mm"] == pytest.approx((post["side_m"] - widest) * 500 + 49)
+        assert post["earth_cover_required_mm"] == (50 if post["bar_diameter_mm"] > 16 else 40)
+        assert post["checks"]["earth_cover"] and post["earth_cover_mm"] >= post["earth_cover_required_mm"]
 
 
 def test_beam_point_load_adds_its_own_moment_and_deflection() -> None:

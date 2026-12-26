@@ -87,7 +87,7 @@ def test_viewer_does_not_publish_unrelated_snapshot_or_invent_axes():
     scene = {
         "schema": "scaffold.bim_3d_scene/1", "units": "m", "coordinate_system": "WCS",
         "lineage": {"design_run_id": "r"}, "storeys": [], "walls": [],
-        "foundations": [], "pedestals": [], "input_snapshot": {"price": "private"},
+        "foundations": [], "pedestals": [], "lintels": [], "input_snapshot": {"price": "private"},
         "slabs": [{"exterior_m": [[0, 0], [1, 0], [1, 1], [0, 1]], "thickness_m": 0.1, "z_top_m": 0}],
         "sanitary": {"missing_z": 1, "pipes": [
             {"basis": "plan_projection_only", "points": [[0, 1, None], [2, 1, 0]]}
@@ -244,7 +244,7 @@ def test_cp1_muji_architectural_geometry_left_and_right() -> None:
                     "columns_v2": [
                         {
                             "id": f"col-{i}", "label": f"C{i}", "grid_ref": f"G{i}", "floor_id": fid,
-                            "floor_number": 1, "x_m": cx, "y_m": cy, "width_m": 0.2, "depth_m": 0.2,
+                            "floor_number": 1, "x_m": cx, "y_m": cy, "section_width_m": 0.2, "section_depth_m": 0.2,
                             "z_bottom_m": 0.4, "height_m": 2.95,
                         }
                         for i, (cx, cy) in enumerate(cols_xy, start=1)
@@ -336,6 +336,7 @@ def test_cp6_viewer_response_emits_per_element_triangle_ranges_for_merged_surfac
         "slabs": [],
         "foundations": [],
         "pedestals": [],
+        "lintels": [],
         "sanitary": {"missing_z": 0, "pipes": []},
     }
     body = json.loads(bytes(_viewer_response(scene, UUID(int=9)).body))
@@ -468,7 +469,7 @@ def test_cp1_r03_muji_slim_portal_and_hip_open_glass_balcony_scene() -> None:
             ],
             "ancillary_geometry": {
                 "columns_v2": [
-                    {"id": "c-cp1", "label": "C-A1", "grid_ref": "A-1", "floor_id": fid, "floor_number": 1, "x_m": 2.075, "y_m": 3.075, "width_m": 0.2, "depth_m": 0.2, "z_bottom_m": 0.5, "height_m": 2.8},
+                    {"id": "c-cp1", "label": "C-A1", "grid_ref": "A-1", "floor_id": fid, "floor_number": 1, "x_m": 2.075, "y_m": 3.075, "section_width_m": 0.2, "section_depth_m": 0.2, "z_bottom_m": 0.5, "height_m": 2.8},
                 ],
                 "beams_v2": [
                     {"id": "b-cp", "beam_code": "GB-01", "floor_id": fid, "floor_number": 1, "start_x_m": 2.075, "start_y_m": 3.075, "end_x_m": 2.075, "end_y_m": 8.875, "width_m": 0.2, "depth_m": 0.4, "top_z_m": 0.35},

@@ -53,6 +53,20 @@ def septic_price_snapshot() -> dict[str, Any]:
     }
 
 
+def wet_door_price_snapshot() -> dict[str, Any]:
+    """Shop prices of an 800 x 2000 mm WPC door set. The regional table has the 900 mm set only."""
+    return {
+        "version": "th-wpc-door-800-20261226-v1", "code": "WPC-DOOR-800x2000", "width_mm": 800, "height_mm": 2000,
+        "source": "ECO-DOOR WPC 80x200 ซม. · บาน WP1 วานิชกลวัสดุ 2,490 + วงกบ HomePro 1,290 + ติดตั้ง HomePro 1,400",
+        "url": "https://www.homepro.co.th/p/1110609",
+        "leaf_url": ("https://www.vanichklawatsadu.com/product-page/%E0%B8%9B%E0%B8%A3%E0%B8%B0%E0%B8%95-wpc-"
+                     "%E0%B8%A3-%E0%B8%99-wp1-%E0%B8%82%E0%B8%99%E0%B8%B2%E0%B8%94-80x200-%E0%B8%8B%E0%B8%A1"),
+        "captured_date": "2026-12-26", "vat_basis": "VAT_INCLUDED", "material": 3780, "labor": 1400,
+        "note": ("ราคาปกติหน้าร้านก่อนลด ณ 26 ธ.ค. 2569 สมมติว่ารวม VAT ไม่รวมลูกบิด บานพับ และค่าส่ง "
+                 "รอยืนยันชนิดบาน"),
+    }
+
+
 @lru_cache(maxsize=1)
 def _edition() -> dict[str, Any]:
     raw = _FILE.read_bytes().replace(b"\r\n", b"\n")

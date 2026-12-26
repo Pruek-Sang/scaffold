@@ -26,6 +26,10 @@ CIVIL_V2_PROFILE_SCHEMA = "scaffold.civil_v2_profile/2"
 # so 16.50 m² * 2.942 kN/m² = 48.543 kN exact.
 PASSENGER_PARKING_LL_KN_M2 = 2.942
 
+# The Bangkok profile of the preliminary price book names an I-22 pile of 21 m with a safe load of 15-20 t.
+# ASSUMED: its upper value, 20 x 9.80665 kN rounded down. A soil report and the pile maker replace it.
+ASSUMED_PILE_SAFE_LOAD_KN = 196.1
+
 
 # Royal Gazette 140, part 54 A, 6 Sep 2566, clause 11, groups 6 and 7.
 # https://boringlaws.com/?reg_download=18510#page=10
@@ -91,7 +95,7 @@ DEFAULT_CIVIL_V2_PROFILE: dict[str, Any] = {
         "source_status": "profile_assumed",
         "soil_test_required": True,
         "soft_clay_pile_threshold_kpa": 50.0,
-        "default_pile_safe_load_kn": 200.0,
+        "default_pile_safe_load_kn": ASSUMED_PILE_SAFE_LOAD_KN,
         "default_pile_diameter_mm": 220.0,
         "note": "Default 80 kPa gross allowable bearing — soil boring log required before construction.",
     },

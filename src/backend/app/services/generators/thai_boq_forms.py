@@ -83,7 +83,7 @@ SOURCE_NAMES = {
 }
 UNITS = {
     "m": "ม.", "m2": "ตร.ม.", "m3": "ลบ.ม.", "sq.m": "ตร.ม.", "cu.m": "ลบ.ม.",
-    "set": "ชุด", "point": "จุด", "each": "ชิ้น", "kg": "กก.",
+    "pile": "ต้น", "set": "ชุด", "point": "จุด", "each": "ชิ้น", "kg": "กก.",
 }
 UUID_TEXT = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", re.IGNORECASE)
 MONEY = "#,##0.00"

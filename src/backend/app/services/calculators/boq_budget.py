@@ -7,7 +7,9 @@ from typing import Any
 from app.core.money import sum_thb
 from app.services.calculators.estimate_reference import preliminary_price_data
 from app.services.calculators.pipe_dimensions import SIZES
-from app.services.calculators.public_price_reference import masonry_price_snapshot, public_rates, septic_price_snapshot
+from app.services.calculators.public_price_reference import (
+    masonry_price_snapshot, public_rates, septic_price_snapshot, wet_door_price_snapshot,
+)
 from app.services.generators.estimate_scope import additional_vat
 
 # DIT published construction estimating rules, sanitary systems §3.1–3.3.
@@ -68,6 +70,27 @@ def _masonry_allowance(
                 material=Decimal(price["material"]) / depth, labor=Decimal(price["labor"]) / depth)
 
 
+def _wet_doors(spec: dict[str, Any], measured: list[dict[str, Any]]) -> set[str]:
+    """Bill rows whose every door is an unselected bathroom door of exactly the size that the shop price covers."""
+    if "wet_door_price_reference" not in spec:
+        return set()
+    price = spec["wet_door_price_reference"]
+    if price != wet_door_price_snapshot():
+        raise ValueError("Invalid wet door price reference")
+    from app.services.calculators.estimate_reference import standard_wet_door
+
+    openings = {o["id"]: o for o in (spec.get("architecture_geometry") or {}).get("openings") or [] if o.get("id")}
+    size = price["width_mm"] / 1000, price["height_mm"] / 1000
+    found = set()
+    for row in measured:
+        ids = row.get("quantity_source_ids") or []
+        if (str(row.get("catalog_code") or "").startswith("REQUIREMENT-WET-DOOR-") and row.get("unit") == "each"
+                and ids and len(set(ids)) == len(ids) == row.get("quantity")
+                and all(key in openings and standard_wet_door(openings[key], spec, size) for key in ids)):
+            found.add(row["quantity_evidence_id"])
+    return found
+
+
 def build_budget(data: Any, review: dict[str, Any]) -> dict[str, Any]:
     """Extend only work outside the project book. Never turn an allowance into a selected product."""
     if review["conflicts"] or review["unmatched_ids"]:
@@ -106,6 +129,7 @@ def build_budget(data: Any, review: dict[str, Any]) -> dict[str, Any]:
     seen = {r["ref"] for r in review["prices"]}
     measured = (data.calc_results.get("boq") or {}).get("items") or []
     kinds = {r.get("kind") for r in measured}
+    wet_doors = _wet_doors(spec, measured)
     sanitary = data.calc_results.get("sanitary") or {}
     routes = {r["segment_id"]: r for r in (sanitary.get("route_measurements") or {}).get("rows", [])}
     allowance = {"pipe_fitting": Decimal(0), "pipe_support": Decimal(0)}
@@ -185,6 +209,15 @@ def build_budget(data: Any, review: dict[str, Any]) -> dict[str, Any]:
                 origin="bundled", vat_basis=duty["vat_basis"], material=Decimal(str(duty["material_thb"])),
                 labor=Decimal(0),
             ), "ราคาเครื่องตามกราฟ Q-H ไม่รวมค่าติดตั้ง สมมติราคาแยก VAT")
+            continue
+        if key in wet_doors:
+            door = spec["wet_door_price_reference"]
+            if row["unit"] != "each":
+                raise ValueError(f"Inconsistent door unit for {key}")
+            record(row, "measured", dict(
+                code=door["code"], source=door["source"], url=door["url"], version=door["version"], origin="bundled",
+                vat_basis=door["vat_basis"], material=Decimal(door["material"]), labor=Decimal(door["labor"]),
+            ), door["note"])
             continue
         choice = row.get("regional_reference") or (review.get("supplemental_references") or {}).get(key) or {}
         code = choice.get("code")

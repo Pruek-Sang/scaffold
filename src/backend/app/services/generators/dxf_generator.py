@@ -1490,15 +1490,9 @@ class ArchitecturalDetailContributor:
             return count
 
         if any(token in normalized for token in ("utility", "laundry")):
-            cabinet_depth = min(max(min(rw, rh) * 0.18, 450.0), 650.0)
-            count += self._rect(
-                msp,
-                rx + margin,
-                ry + rh - margin - cabinet_depth,
-                max(rw - margin * 2.0, 500.0),
-                cabinet_depth,
-                xdata,
-            )
+            from app.services.generators.arch_furniture_layout import utility_counter
+
+            count += self._rect(msp, *utility_counter(rx, ry, rw, rh, door_sweeps, unit=1000.0), xdata)
         return count
 
 

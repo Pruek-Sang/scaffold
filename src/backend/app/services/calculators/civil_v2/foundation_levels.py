@@ -19,6 +19,9 @@ SOIL_UNIT_WEIGHT_KN_M3 = 18.0  # ASSUMED compacted fill over the pad. Needs the 
 LEVEL_STATUS = "ASSUMED"
 MIN_PEDESTAL_RATIO = 0.005  # ACI 318-19 16.3.4.1 for the bars across a column to footing joint.
 TIE_MM, TIE_PITCH_MM = 9, 150
+# Cover to a bar in formed concrete that meets soil or weather: over 16 mm, then 16 mm and smaller.
+EARTH_COVER_MM = (50.0, 40.0)
+EARTH_COVER_REF = "มยผ. 1101-64 ตารางที่ 13, ACI 318-19 Table 20.5.1.3.1"
 
 
 def default_top_m(underside_m: float) -> float:
@@ -69,9 +72,22 @@ def _axial_strength_kn(side_m: float, steel_mm2: float, material: Row) -> float:
     return 0.65 * 0.80 * (0.85 * fc * (1e6 * side_m ** 2 - steel_mm2) + fy * steel_mm2) / 1000
 
 
-def pedestal_side_m(column_side: float, design: Row, factored_pu_kn: float, material: Row) -> float:
-    """At least the column and the smallest pedestal, in 50 mm steps until the short section carries Pu."""
+def earth_cover_mm(bar_mm: int) -> float:
+    return EARTH_COVER_MM[0] if bar_mm > 16 else EARTH_COVER_MM[1]
+
+
+def starter_cover_mm(side_m: float, column_side: float, column_cover_mm: float) -> float:
+    """Concrete outside a starter bar. It stands in line with the column bar, so only a wider pedestal adds cover."""
+    return round(1000 * (side_m - column_side) / 2 + column_cover_mm + TIE_MM, 1)
+
+
+def pedestal_side_m(column_side: float, design: Row, factored_pu_kn: float, material: Row, covers: Row) -> float:
+    """At least the column and the smallest pedestal, in 50 mm steps until the starters have their cover against
+    the soil and the short section carries Pu."""
     side = max(column_side, PEDESTAL_MIN_SIZE_M)
+    needed = earth_cover_mm(int(design["bar_diameter_mm"]))
+    while starter_cover_mm(side, column_side, float(covers["beam_column"])) < needed:
+        side = round(side + LEVEL_STEP_M, 3)
     steel = int(design["bar_count"]) * math.pi * int(design["bar_diameter_mm"]) ** 2 / 4
     while _axial_strength_kn(side, steel, material) < factored_pu_kn and side < 1.0:
         side = round(side + LEVEL_STEP_M, 3)
@@ -103,14 +119,17 @@ def design_pedestal(
     lap = tension_lap_mm(dia, material) / 1000
     rise = float(column["z_bottom_m"]) - float(pad["top_z_m"])
     phi_pn = _axial_strength_kn(side, steel, material)
+    column_side = max(float(column["section_width_m"]), float(column["section_depth_m"]))
+    cover, cover_needed = starter_cover_mm(side, column_side, float(covers["beam_column"])), earth_cover_mm(dia)
     checks = {"bars_across_joint": steel >= needed, "compression_development": embed >= develop,
-              "axial": phi_pn >= factored_pu_kn,
+              "axial": phi_pn >= factored_pu_kn, "earth_cover": cover >= cover_needed,
               # Net uplift at the pad needs a fully developed hook. Compression alone does not.
               "uplift": factored_min_kn >= 0 or embed >= hook}
     return {
         "pedestal_code": f"PED-{str(column['properties']['grid_ref'])}", "column_label": label,
         "side_m": side, "height_m": height, "bar_count": count, "bar_diameter_mm": dia,
         "tie_diameter_mm": TIE_MM, "tie_spacing_mm": TIE_PITCH_MM,
+        "earth_cover_mm": cover, "earth_cover_required_mm": cover_needed, "earth_cover_ref": EARTH_COVER_REF,
         "embedment_mm": round(embed, 1), "compression_development_mm": develop, "hook_development_mm": hook,
         "tension_hook_developed": embed >= hook, "lap_m": lap,
         # Bottom hook, pad embedment, pedestal and slab depth, then one splice above the ground floor.

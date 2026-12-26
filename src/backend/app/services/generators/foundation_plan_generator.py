@@ -54,7 +54,10 @@ from app.services.generators.pdf_design_system import (
 from app.services.generators.pdf_fonts import get_pdf_font_name
 from app.services.calculators.civil_v2.framing_load_path import verify_roof_distribution
 from app.services.calculators.civil_v2.rebar_takeoff import rc_detail_pages
-from app.services.calculators.structural_document import footing_pressure_label, soil_basis_label
+from app.services.calculators.civil_v2.profile_v2 import ASSUMED_PILE_SAFE_LOAD_KN
+from app.services.calculators.structural_document import (
+    footing_pressure_label, foundation_failures, pile_load_label, soil_basis_label,
+)
 from app.services.generators.pdf_archival import finalize_archival_pdf
 from app.services.generators.structural_detail_sheets import HEIGHT, WIDTH, detail_ink
 from app.services.generators.structural_framing_sheets import draw_framing_sheet, framing_metadata, framing_sheets
@@ -362,7 +365,7 @@ class FoundationPlanGenerator(BaseGenerator):
                 c.line(left, cur_y, left + table_w, cur_y)
                 c.setFillColor(INK_PRIMARY)
                 reinforcement = row.get("rebar") or {}
-                demand = (f"{row['pile_count']} piles" if row.get("pile_count")
+                demand = (pile_load_label(row) if row.get("pile_count")
                           else footing_pressure_label(row, soil))
                 loads = tuple(
                     f"{row[key]:.3f}" if row.get(key) is not None else "—"
@@ -392,6 +395,16 @@ class FoundationPlanGenerator(BaseGenerator):
             c.rect(left, cur_y, table_w, y - cur_y, fill=0, stroke=1)
 
             notes = []
+            failures = foundation_failures(civil)
+            if failures:
+                notes.append("ฐานรากที่ตรวจไม่ผ่าน: " + " · ".join(
+                    f"{code} {', '.join(reasons)}" for code, reasons in failures.items()))
+            capacities = sorted({float(row["pile_safe_load_kn"]) for row in rows if row.get("pile_safe_load_kn")})
+            if capacities:
+                source = (" (ASSUMED ค่าบนของช่วง 15–20 ตัน เข็ม I-22 ยาว 21 ม.)"
+                          if capacities == [ASSUMED_PILE_SAFE_LOAD_KN] else "")
+                notes.append(f"กำลังเสาเข็มที่ใช้คำนวณ {', '.join(f'{value:g}' for value in capacities)} kN ต่อต้น{source} "
+                             "ต้องยืนยันจากผลสำรวจดินและตารางเข็มของวิศวกร (u = แรงต่อกำลังเข็ม)")
             if takeoff:
                 notes.append(
                     f"คอนกรีตสุทธิ (Net Concrete): {takeoff.get('total_net_concrete_m3', 0):.3f} ลบ.ม.  |  "

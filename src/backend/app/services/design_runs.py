@@ -1600,31 +1600,32 @@ async def execute_design_run(
         if isinstance(electrical, dict) and electrical.get("circuits") and architecture:
             panel_id = str(electrical.get("panel_id") or electrical.get("panel") or rules["default_panel_id"])
             columns = ((calc_dict.get("civil") or {}).get("civil_v2") or {}).get("columns") or []
-            # Select a clear wall with the actual automatic enclosure before the
+            # Select a clear wall with the enclosure that is reviewed below, before the
             # origin is frozen and used by geometry enrichment and the materializer.
-            hip_envelope = hip_panel.envelope() if hip_auto and electrical.get("phase_count") == 3 else None
+            envelope = selected if electrical.get("preliminary_panel") else None
+            reference_profile = None
+            if (not envelope and runtime_snapshot.get("hip_placement_review_version") == 1
+                    and electrical.get("phase_count") in (1, 3) and panel_id == "LP-1"):
+                from app.services.calculators.estimate_reference import THREE_PHASE_PANEL, preliminary_basis
+
+                # Reserve physical space without changing any price or soil rule.
+                if hip_auto and electrical["phase_count"] == 3:
+                    envelope = hip_panel.envelope()
+                else:
+                    envelope = preliminary_basis(
+                        "central_bkk", THREE_PHASE_PANEL if electrical["phase_count"] == 3 else "thai_standard_plugon")
+                reference_profile = envelope["panel_profile"]
             panel = locate_main_panel(
                 rooms=rooms_by_slot(room_payload, runtime_snapshot), architecture=architecture, panel_id=panel_id,
-                panel_choice=selected if draft and electrical.get("preliminary_panel") else hip_envelope,
+                panel_choice=envelope,
                 column_coords=[(float(col["x_m"]), float(col["y_m"])) for col in columns
                                if isinstance(col, dict) and "x_m" in col and "y_m" in col],
             )
             if panel is not None:
-                envelope = selected if electrical.get("preliminary_panel") else None
-                if (not envelope and runtime_snapshot.get("hip_placement_review_version") == 1
-                        and electrical.get("phase_count") in (1, 3)
-                        and panel.get("mounting_height_m") is None and panel_id == "LP-1"):
-                    from app.services.calculators.estimate_reference import THREE_PHASE_PANEL, preliminary_basis
-
-                    # Reserve physical space without moving the panel or changing any price or soil rule.
-                    profile_id = THREE_PHASE_PANEL if electrical["phase_count"] == 3 else "thai_standard_plugon"
-                    envelope = preliminary_basis("central_bkk", profile_id)
-                    if hip_envelope:
-                        envelope = hip_envelope
-                        profile_id = envelope["panel_profile"]
+                if envelope and reference_profile:
                     panel["coordination_reference"] = {
                         "status": "REFERENCE_ONLY", "installation_verified": False,
-                        "profile": profile_id, "source_sha256": envelope["sha256"],
+                        "profile": reference_profile, "source_sha256": envelope["sha256"],
                         "dimensions_mm": envelope["panel"]["dimensions_mm"],
                         "source": envelope["panel"].get("source"),
                         "model": envelope["panel"]["model"],
@@ -2008,11 +2009,12 @@ async def execute_design_run(
         if (has_fixed_frame(pilot_layout)
                 and runtime_snapshot.get("regional_cost_reference")):
             from app.services.calculators.public_price_reference import (
-                masonry_price_snapshot, resolve_public_snapshot, septic_price_snapshot,
+                masonry_price_snapshot, resolve_public_snapshot, septic_price_snapshot, wet_door_price_snapshot,
             )
 
             runtime_snapshot["public_price_reference"] = await resolve_public_snapshot(db)
             runtime_snapshot["septic_price_reference"] = septic_price_snapshot()
+            runtime_snapshot["wet_door_price_reference"] = wet_door_price_snapshot()
             runtime_snapshot["rain_pipe_price_version"] = 1
             if runtime_spec.wall_type.value == "brick_plaster":
                 runtime_snapshot["masonry_price_reference"] = masonry_price_snapshot()

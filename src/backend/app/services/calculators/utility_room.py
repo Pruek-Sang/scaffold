@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from shapely.affinity import scale
 from shapely.geometry import LineString, Point, Polygon, box
 from shapely.ops import nearest_points, unary_union
 
@@ -126,8 +127,9 @@ def utility_rooms(geometry: Row, devices: list[Row], routes: list[Row]) -> list[
             openings.append(row)
         x0, y0, x1, y1 = (v / 1000 for v in ring.bounds)
         counters: list[Row] = []
-        for piece in build_room_furniture_layout(room_id=key, room_type=str(room["room_type"]), x_m=x0, y_m=y0,
-                                                 width_m=x1 - x0, depth_m=y1 - y0):
+        for piece in build_room_furniture_layout(
+                room_id=key, room_type=str(room["room_type"]), x_m=x0, y_m=y0, width_m=x1 - x0, depth_m=y1 - y0,
+                door_sweeps_m=[scale(zone, 0.001, 0.001, origin=(0, 0)) for zone in blocked]):
             left, low = 1000 * piece.x_m, 1000 * piece.y_m
             counters.append({"id": piece.item_id, "height_mm": 1000 * piece.height_m, "box_mm": [
                 round(v, 1) for v in (left, low, left + 1000 * piece.width_m, low + 1000 * piece.depth_m)]})
