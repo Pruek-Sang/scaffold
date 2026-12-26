@@ -64,6 +64,8 @@ class AnnotationRouteRequest:
     # anchor remains fixed; a complete route chooses its own actual landing.
     alternative_landings: tuple[tuple[Point, Point], ...] = ()
     source_outline: CircularAnnotationSource | None = None
+    # Fixed linework may be crossed, but a leader must not run along it.
+    parallel_obstacles: tuple[Bounds, ...] = ()
 
 
 class AnnotationRoutingBudgetExceeded(ValueError):
@@ -716,6 +718,11 @@ def route_orthogonal_annotations(
     _validate_route_geometry((), (bounds[0], bounds[1]), bounds, (), clearance_mm)
     for row in requests:
         _validate_route_geometry(row.anchors, row.landing, bounds, row.obstacles, clearance_mm, row.circular_obstacles)
+        if row.parallel_obstacles:
+            _validate_route_geometry((), row.landing, bounds, row.parallel_obstacles, leader_trunk_tolerance_mm)
+            if any((x0 != x1 and y0 != y1) or (x0 == x1 and y0 == y1)
+                   for x0, y0, x1, y1 in row.parallel_obstacles):
+                raise ValueError("Invalid parallel annotation ink obstacle")
         _validate_source_anchors(row.anchors, row.source_outline)
         if row.landing_start is not None:
             _validate_route_geometry((), row.landing_start, bounds, (), clearance_mm)
@@ -768,6 +775,7 @@ def route_orthogonal_annotations(
                     or any(a == b or a[0] != b[0] and a[1] != b[1] for a, b in zip(points, points[1:]))
                     or not _route_is_simple(points)
                     or not _source_route_clear(points, row.source_outline)
+                    or not _parallel_ink_clear(points, row.parallel_obstacles, leader_trunk_tolerance_mm)
                     or not _route_is_clear(points, row.obstacles, clearance_mm, row.circular_obstacles)
                     or ending[0] is not None and not _route_is_clear(points[:-1],
                         (_protected_leg_strip(ending[0], ending[1], clearance_mm),), 0.)):
@@ -809,6 +817,7 @@ def route_orthogonal_annotations(
         target = row.landing_start or row.landing
         own_strip = (_protected_leg_strip(target, row.landing, clearance_mm),) if target != row.landing else ()
         ink = fixed_ink_index(tuple(tuple(box) for box in obstacles), tuple(row.circular_obstacles))
+        parallel_obstacles = (*row.parallel_obstacles, *parallel_obstacles)
         return tuple(points for points in row.preferred_routes
                      if len(points) >= 2 and points[0] in row.anchors and points[-1] == row.landing
                      and (row.landing_start is None or points[-2] == row.landing_start)
@@ -828,9 +837,10 @@ def route_orthogonal_annotations(
         own_strip = (_protected_leg_strip(target, row.landing, clearance_mm),) if target != row.landing else ()
         if target != row.landing and not _route_is_clear((target, row.landing), obstacles, clearance_mm, row.circular_obstacles):
             return None
+        preferred = (preferred_options(row, obstacles, parallel_obstacles) if checked_preferred is None else checked_preferred)
+        parallel_obstacles = (*row.parallel_obstacles, *parallel_obstacles)
         if not _parallel_ink_clear((target, row.landing), parallel_obstacles, leader_trunk_tolerance_mm):
             return None
-        preferred = (preferred_options(row, obstacles, parallel_obstacles) if checked_preferred is None else checked_preferred)
         if preferred:
             return min(preferred, key=lambda points: (sum(math.dist(a, b) for a, b in zip(points, points[1:])), points))
         if repair_future_conflicts and max_plan_attempts > 1:
