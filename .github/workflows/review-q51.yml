@@ -13,8 +13,9 @@ jobs:
     timeout-minutes: 30
     strategy:
       fail-fast: false
+      max-parallel: 3
       matrix:
-        group: [current]
+        group: [remaining-c, contract, database, generators, integration, documents, unit-1, unit-2, unit-3]
     services:
       postgres:
         image: pgvector/pgvector:pg16
@@ -36,7 +37,7 @@ jobs:
       - name: Install test dependencies
         run: python -m pip install -q -r src/backend/requirements.txt -r scratch/ci/requirements.txt
       - name: Install pinned PDF/A validator
-        if: matrix.group == 'current'
+        if: matrix.group == 'current' || matrix.group == 'documents'
         run: |
           python scratch/ci/install_verapdf.py --directory "$RUNNER_TEMP/verapdf"
           echo "SCAFFOLD_VERAPDF=$RUNNER_TEMP/verapdf/installed/verapdf" >> "$GITHUB_ENV"
