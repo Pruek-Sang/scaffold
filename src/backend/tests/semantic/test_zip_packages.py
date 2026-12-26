@@ -118,6 +118,32 @@ async def _generate_exports(
         assert resp.json()["document_code"] == code and resp.json()["file_size_bytes"] > 0
 
 
+def _assert_index_matches_files(archive: ZipFile, rows: list[dict[str, Any]]) -> None:
+    """The printed index names every file of the ZIP with the sheets that file really has."""
+    import re
+
+    import pymupdf
+
+    def sheets(name: str) -> int | None:
+        body = archive.read(name)
+        if name.endswith(".pdf"):
+            with pymupdf.open(stream=body, filetype="pdf") as document:
+                return len(document)
+        if name.endswith(".xlsx"):
+            with ZipFile(BytesIO(body)) as workbook:
+                return sum(item.startswith("xl/worksheets/") and item.endswith(".xml") for item in workbook.namelist())
+        return None
+
+    index = next(row["filename"] for row in rows if row["doc_code"] == "A-00")
+    with pymupdf.open(stream=archive.read(index), filetype="pdf") as document:
+        text = "\n".join(page.get_text() for page in document)
+    listed = set(re.findall(r"\b(?:owner|engineer|contractor|preview)/[\w-]+\.\w+", text))
+    assert listed == {row["filename"] for row in rows}
+    printed = {name: int(count) for count, name in re.findall(r"^(\d+)\n(\S+/\S+)$", text, re.MULTILINE)}
+    actual = {row["filename"]: count for row in rows if (count := sheets(row["filename"])) is not None}
+    assert {name: printed.get(name) for name in actual} == actual
+
+
 async def _ensure_exports_in_db(
     test_engine: AsyncEngine,
     design_run_id: str,
@@ -469,6 +495,9 @@ class TestManifest:
                 body = archive.read(filename)
                 assert len(body) == row["bytes"] > 0
                 assert hashlib.sha256(body).hexdigest() == row["sha256"]
+            assert set(manifest["unavailable_codes"]) == (required | OWNER_SUPPLEMENTS) - expected
+            assert "A-00" in expected, "The run issued no drawing index to compare"
+            _assert_index_matches_files(archive, rows)
 
     async def test_forbidden_codes_not_present(
         self,
