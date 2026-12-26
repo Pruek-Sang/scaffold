@@ -83,6 +83,19 @@ def _build_input(spec_json: dict[str, Any] | None = None) -> GeneratorInput:
     )
 
 
+def _assert_canonical_a3_portrait(result: Any) -> None:
+    """Measure every MediaBox, independently of the generator metadata."""
+    assert result.metadata["sheet_size"] == "A3"
+    assert result.metadata["sheet_orientation"] == "portrait"
+    pages = PdfReader(BytesIO(result.content)).pages
+    assert len(pages) >= 1
+    for page in pages:
+        width = float(page.mediabox.width) * 25.4 / 72
+        height = float(page.mediabox.height) * 25.4 / 72
+        assert (width, height) == pytest.approx((297, 420), abs=0.3)
+        assert list(page.cropbox) == list(page.mediabox)
+
+
 def _generate_pdf(generator_class: Any, gen_input: GeneratorInput) -> bytes:
     """Run a generator synchronously and return PDF bytes."""
     gen = generator_class()
@@ -374,15 +387,20 @@ class TestX3SitePlan:
         )
 
     def test_x3_pdf_uses_fitting_standard_sheet_at_declared_scale(self) -> None:
-        """The canonical16x20m site needs A1, not clipped A3, at unchanged1:50."""
-        content = _generate_pdf(SitePlanGenerator, _build_input())
-        reader = PdfReader(BytesIO(content))
-        for page in reader.pages:
-            w = float(page.mediabox.width)
-            h = float(page.mediabox.height)
-            assert abs(w - 841.0*72/25.4) < 1.0
-            assert abs(h - 594.0*72/25.4) < 1.0
-            assert "SCALE 1:50" in page.extract_text()
+        """The 16 x 20 m lot with 2 m margins fits the A3 plan zone at 1:150."""
+        import re
+
+        result = asyncio.run(SitePlanGenerator().generate(_build_input()))
+        _assert_canonical_a3_portrait(result)
+        scale = result.metadata["drawing_scale"]
+        assert scale == 150
+        # A3 portrait with 10 mm borders, two 4 mm side gaps, a 4 mm
+        # column gap, 58% plan share, and 12 mm of dimension clearance.
+        plan_width_mm = (297 - 20 - 12) * 0.58 - 12
+        assert 20000 / scale <= plan_width_mm < 20000 / 100
+        assert 24000 / scale <= 420 - 20 - 14 - 44 - 8 - 22
+        for page in PdfReader(BytesIO(result.content)).pages:
+            assert re.search(r"(?<![0-9])1\s*:\s*150(?![0-9])", page.extract_text())
 
     def test_x3_has_title_block_and_audit_tag(self) -> None:
         """X3 must have SCAFFOLD audit tag in PDF metadata."""
@@ -610,23 +628,23 @@ class TestE3LightingRCP:
         """A room-only input must not be claimed as an actual fixture inventory."""
         from app.services.generators.lighting_rcp_generator import LightingRCPGenerator
         import pymupdf
-        content = _generate_pdf(LightingRCPGenerator, self._input())
+        result = asyncio.run(LightingRCPGenerator().generate(self._input()))
+        assert result.metadata["fixture_count"] == result.metadata["switch_count"] == 0
+        assert result.metadata["device_ids"] == []
+        assert result.metadata["source_status"] == "needs_data"
+        content = result.content
         text = _extract_text(content)
-        assert " ".join(text.split()).count("LIGHTING PLACEMENT NEEDS DATA") == 1
+        assert " ".join(text.split()).count("LIGHTING NEEDS DATA") == 1
         with pymupdf.open(stream=content, filetype="pdf") as document:
             assert not any(path["fill"] == pytest.approx((.95, .85, .2), abs=.001)
                            for page in document for path in page.get_drawings())
 
-    def test_e3_pdf_is_a3_landscape(self) -> None:
-        """E3 must be A3 landscape."""
+    def test_e3_pdf_fits_deep_room_on_a3_portrait(self) -> None:
+        """The canonical 4 x 6 m room calls for portrait sheets."""
         from app.services.generators.lighting_rcp_generator import LightingRCPGenerator
-        content = _generate_pdf(LightingRCPGenerator, self._input())
-        reader = PdfReader(BytesIO(content))
-        for page in reader.pages:
-            w = float(page.mediabox.width)
-            h = float(page.mediabox.height)
-            assert abs(w - 1190.55) < 1.0
-            assert abs(h - 841.89) < 1.0
+
+        result = asyncio.run(LightingRCPGenerator().generate(self._input()))
+        _assert_canonical_a3_portrait(result)
 
     def test_e3_has_source_status(self) -> None:
         """E3 must include source_status in metadata."""
@@ -666,16 +684,12 @@ class TestE4ReceptaclePlan:
             "E4 must show outlet symbols/labels"
         )
 
-    def test_e4_pdf_is_a3_landscape(self) -> None:
-        """E4 must be A3 landscape."""
+    def test_e4_pdf_fits_deep_room_on_a3_portrait(self) -> None:
+        """The canonical 4 x 6 m room calls for portrait sheets."""
         from app.services.generators.receptacle_plan_generator import ReceptaclePlanGenerator
-        content = _generate_pdf(ReceptaclePlanGenerator, _build_input())
-        reader = PdfReader(BytesIO(content))
-        for page in reader.pages:
-            w = float(page.mediabox.width)
-            h = float(page.mediabox.height)
-            assert abs(w - 1190.55) < 1.0
-            assert abs(h - 841.89) < 1.0
+
+        result = asyncio.run(ReceptaclePlanGenerator().generate(_build_input()))
+        _assert_canonical_a3_portrait(result)
 
     def test_e4_has_source_status(self) -> None:
         """E4 must include source_status in metadata."""
