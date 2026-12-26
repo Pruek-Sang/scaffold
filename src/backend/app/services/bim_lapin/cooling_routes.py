@@ -17,7 +17,8 @@ def bind_cooling(scene: dict[str, Any], layout: Mapping[str, Any] | None) -> Non
     run_id = scene["lineage"]["design_run_id"]
     storeys = {floor["id"]: floor for floor in scene["storeys"]}
     rooms = {room["room_id"]: room["floor_id"] for room in scene["spaces"] if "room_id" in room}
-    units, routes = [], []
+    units: list[dict[str, Any]] = []
+    routes: list[dict[str, Any]] = []
     for unit in placed:
         mark, room = unit["mark"], unit["room_id"]
         width, _depth, height = (float(size) / 1000 for size in unit["size_mm"])

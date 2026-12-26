@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 from itertools import pairwise
 from typing import Any
 
@@ -31,6 +32,7 @@ from app.services.generators.site_works_sheet import TEXT, _Labels
 
 GAS, WATER, FAN_INK = HexColor("#6A2C91"), HexColor("#1B5FAA"), HexColor("#1F7A3D")
 XY = tuple[float, float]
+Mark = tuple[float, float, str, float]
 
 
 def _mark(unit: dict[str, Any]) -> str:
@@ -53,7 +55,7 @@ def mechanical_pages(input_data: GeneratorInput) -> list[dict[str, Any]]:
     order = {floor["id"]: index for index, floor in enumerate(floors)}
     fans.sort(key=lambda d: order[d["floor_id"]])
     numbered = [{**fan, "mark": f"VF-{index:02d}"} for index, fan in enumerate(fans, start=1)]
-    pages = []
+    pages: list[dict[str, Any]] = []
     for index, floor in enumerate(floors):
         units = [u for u in layout.get("units") or [] if room_floor[str(u["room_id"])] == floor["id"]]
         outside = [u for u in layout.get("units") or [] if u["status"] == "derived_preliminary"] if index == 0 else []
@@ -70,7 +72,8 @@ def mechanical_pages(input_data: GeneratorInput) -> list[dict[str, Any]]:
 
 def _pieces(page: dict[str, Any], system: str) -> tuple[list[tuple[XY, XY]], list[XY]]:
     """Level lines and vertical drops of one pipe system between this floor and the next."""
-    lines, drops = [], []
+    lines: list[tuple[XY, XY]] = []
+    drops: list[XY] = []
     placed = {u["id"]: u for u in [*page["units"], *page["outside"]] if u["status"] == "derived_preliminary"}
     for unit in placed.values():
         for a, b in pairwise(unit[system]["points"]):
@@ -129,7 +132,7 @@ def draw_mechanical_page(
 def _draw_floor(
     c: pdf_canvas.Canvas, plan: tuple[float, float, float, float], page: dict[str, Any], geometry: dict[str, Any],
     walls: list[dict[str, Any]], pipes: dict[str, tuple[list[tuple[XY, XY]], list[XY]]], indoor: dict[str, dict[str, Any]],
-    at: Any,
+    at: Callable[[float, float], XY],
 ) -> list[str]:
     x, y, width, height = plan
     labels = _Labels(c, (x + 2, y + 2, x + width - 2, y + height - 2))
@@ -144,18 +147,18 @@ def _draw_floor(
 
     # The two pipes leave the room on one line. Shift the drain, so that both can be read.
     shift = {"refrigerant": 0.0, "condensate": 2.4}
-    marks: list[tuple[float, float, str, float]] = []
+    marks: list[Mark] = []
     ink: list[BaseGeometry] = []
     for unit in page["units"]:
         device = indoor.get(str(unit["room_id"]))
         if device:
             px, py = at(device["x_m"], device["y_m"])
             marks.append((px, py, _mark(unit) if unit["status"] == "derived_preliminary" else "AC", 7))
-    fans = [(*at(fan["x_m"], fan["y_m"]), fan["mark"], 5.0) for fan in page["fans"]]
+    fans: list[Mark] = [(spot[0], spot[1], fan["mark"], 5.0) for fan in page["fans"]
+                        for spot in [at(fan["x_m"], fan["y_m"])]]
     bodies = [[at(*point) for point in unit["footprint"]] for unit in page["outside"]]
     for system, (lines, _drops) in pipes.items():
-        ink += [LineString([tuple(v + shift[system] for v in at(*a)), tuple(v + shift[system] for v in at(*b))])
-                for a, b in lines]
+        ink += [LineString([[value + shift[system] for value in at(*end)] for end in line]) for line in lines]
     ink += [box(px - half, py - half, px + half, py + half) for px, py, _name, half in [*marks, *fans]]
     busy = unary_union(ink)
     font = get_pdf_font_name(bold=False)
@@ -212,7 +215,7 @@ def _draw_floor(
         c.circle(px, py, 4.6, fill=1, stroke=1)
         c.line(px - 3, py - 3, px + 3, py + 3)
         c.line(px - 3, py + 3, px + 3, py - 3)
-    unnamed = []
+    unnamed: list[str] = []
     for px, py, _name, half in [*marks, *fans]:
         labels.hold(px, py, half)
     for px, py, name, half in [*marks, *fans]:
@@ -234,13 +237,12 @@ def _draw_panel(
     layout = hvac.get("split_layout") or {}
     cursor = sy + sh - 4
     if page["units"]:
-        rows = []
+        rows: list[tuple[str, ...]] = []
         for unit in page["units"]:
             room, placed = str(unit["room_id"]), unit["status"] == "derived_preliminary"
+            lengths = [f"{unit[key]['length_m']:.2f}" if placed else "รอข้อมูล" for key in ("refrigerant", "condensate")]
             rows.append((_mark(unit) if placed else "AC", names[room], f"{sizes.get(room) or 0:,.0f}",
-                         (indoor.get(room) or {}).get("circuit_id") or "–",
-                         *((f"{unit[key]['length_m']:.2f}" for key in ("refrigerant", "condensate"))
-                           if placed else ("รอข้อมูล", "รอข้อมูล"))))
+                         (indoor.get(room) or {}).get("circuit_id") or "–", *lengths))
         cursor = draw_go_eng_panel_table(
             c, sx, cursor, sw, section_title="เครื่องปรับอากาศในชั้นนี้",
             headers=("เครื่อง", "ห้อง", "BTU/ชม.", "วงจร", "น้ำยา (ม.)", "น้ำทิ้ง (ม.)"), rows=rows,
@@ -264,7 +266,7 @@ def _draw_panel(
                    f"{sized[str(fan['room_id'])]['provided_m3h']:.0f}") for fan in page["fans"]],
             col_ratios=(44, 80, 42, 46, 62, 76), right_align_cols={3, 4, 5}, font_size=TEXT, typo=typo, min_y=sy,
             require_complete=True) - 6
-    notes = []
+    notes: list[str] = []
     if page["units"] or page["outside"]:
         notes += ["เส้นม่วงคือท่อน้ำยา เส้นประน้ำเงินคือท่อน้ำทิ้งแอร์ ลาด 1:100 วงกลมคือจุดเปลี่ยนระดับ",
                   "เส้นทั้งสองเยื้องกันในภาพเพื่อให้อ่านได้ AC และ CU เลขเดียวกันเป็นชุดเดียวกัน"]
