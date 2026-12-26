@@ -156,6 +156,36 @@ def test_placed_fans_mirror_with_the_house_and_follow_a_room_swap(swap):
         assert all(math.dist(a, b) >= 0.4 for i, a in enumerate(points) for b in points[i + 1:])
 
 
+@pytest.mark.parametrize(("wall", "low"), [
+    # Outlets 0.30 m above the floor along the kitchen wall of the two storey house, 0.38 m apart.
+    ([(round(5.75 + .1 * i, 2), 13.76) for i in range(18)], [(x, 13.76) for x in (5.717, 6.101, 6.485, 7.253)]),
+    # Outlets and the light switch along the kitchen wall of the one storey house.
+    ([(8.96, round(11.7 + .1 * i, 2)) for i in range(14)], [(8.96, y) for y in (11.665, 12.1083, 12.805)]),
+])
+def test_outlets_and_switches_below_do_not_push_a_fan_off_its_outside_wall(wall, low):
+    places = [(point, {}) for point in wall]
+    # The rule for devices of the same height leaves no place on this wall.
+    assert fans.clear_spots(places, low, [], 0.4) == []
+    chosen = [point for point, _props in fans.clear_spots(places, [], low, 0.4)]
+    assert chosen and all(math.dist(point, other) >= 0.18 for point in chosen for other in low)
+    # Equipment of the same height keeps the full distance, and a crowded wall still takes the fan.
+    assert all(math.dist(p, chosen[0]) >= 0.4 for p, _props in fans.clear_spots(places, [chosen[0]], low, 0.4))
+    assert fans.clear_spots(places, [], wall, 0.4) == places
+
+
+def test_a_wall_beside_the_stairs_is_not_an_outside_wall_for_a_fan():
+    geometry = _house()
+    # A stair north of the bathroom. The wall between them is stored as an outside wall.
+    shaft = {"x_m": 4, "y_m": 9, "width_m": 2, "length_m": 3, "bottom_floor_number": 1, "top_floor_number": 2}
+    geometry["ancillary_geometry"] = {"stair_shafts": [shaft]}
+    stairs = fans.stair_outlines(geometry, 1)
+    assert stairs == [[(4, 9), (6, 9), (6, 12), (4, 12)]]
+    assert fans.stair_outlines(geometry, 3) == []
+    outline = next(r["boundary_points"] for r in geometry["rooms"] if r["id"] == "Bath")
+    assert _spots(geometry, "Bath")
+    assert fans.fan_spots("Bath", outline, geometry["walls"], [], (), 2.6, stairs) == []
+
+
 def test_a_room_without_an_outside_wall_keeps_its_fan_and_says_so():
     geometry = _house()
     for wall in geometry["walls"]:

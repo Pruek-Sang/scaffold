@@ -70,6 +70,11 @@ def _rows(snapshot, *ac_rooms):
     return rows
 
 
+def test_legacy_snapshot_without_pilot_layout_needs_no_room_ledger():
+    assert review_ventilation({"architecture_geometry": {}}, {"ac_rooms": []},
+                              run_id="earlier-run", spec_id="older-spec") is None
+
+
 def test_legacy_frame_is_not_reinterpreted():
     snapshot = _snapshot(("wc", "BATH-01", "bathroom", 4))
     for section in ("architecture_geometry", "brief_configuration"):

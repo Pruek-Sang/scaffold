@@ -75,6 +75,25 @@ def test_outdoor_units_stand_clear_inside_the_lot(mirror):
     assert bodies[0].distance(bodies[1]) >= mech.SIDE_M
 
 
+@pytest.mark.parametrize("mirror", [False, True])
+def test_an_outdoor_unit_never_stands_on_the_stairs(mirror):
+    """The stair is indoors but is not a room, so the rooms alone leave a gap that looks like open ground."""
+    geometry = _house(mirror)
+    for key in ("rooms", "boundaries", "walls"):
+        name = "id" if key == "rooms" else "room_id"
+        geometry[key] = [row for row in geometry[key] if row[name] not in {"Bath 1", "Bath 2"}]
+    stair = Polygon([(4, 4), (6, 4), (6, 9), (4, 9)]) if not mirror else Polygon([(2, 4), (4, 4), (4, 9), (2, 9)])
+    x0, y0, x1, y1 = stair.bounds
+    open_ground = mech.place_outdoor_units(geometry, _units(mirror), _site(), mirrored=mirror)
+    geometry["ancillary_geometry"] = {"stair_shafts": [{
+        "x_m": x0, "y_m": y0, "width_m": x1 - x0, "length_m": y1 - y0,
+        "bottom_floor_number": 1, "top_floor_number": 2}]}
+    units = mech.place_outdoor_units(geometry, _units(mirror), _site(), mirrored=mirror)
+    assert any(Polygon(u["footprint"]).intersects(stair) for u in open_ground)
+    assert [u["status"] for u in units] == ["derived_preliminary"] * 2
+    assert all(Polygon(u["footprint"]).distance(stair) > 0 for u in units)
+
+
 def test_the_other_hand_gives_the_mirrored_layout():
     left = mech.place_outdoor_units(_house(), _units(), _site())
     right = mech.place_outdoor_units(_house(True), _units(True), _site(), mirrored=True)

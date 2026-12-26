@@ -414,6 +414,8 @@ def plan_electrical_devices(
     for fixture in (spec.get("sanitary_layout") or {}).get("fixtures") or []:
         if fixture["kind"] in {"shower", "bathtub"}:
             showers.setdefault(str(fixture["room_id"]), []).append(box(*map(float, fixture["body_m"])))
+    from app.services.exhaust_fans import stair_outlines
+
     placement_model = build_electrical_placement_model(
         design_run_id=design_run.id,
         circuits=circuit_rows,
@@ -430,6 +432,8 @@ def plan_electrical_devices(
         hip_roof_faces=terrace_faces, vehicle_lane=lane,
         resolve_landing_walls=spec.get("landing_switch_rule") == "wall_face/1", showers_by_room=showers,
         pipe_zones_by_room=pipe_zones,
+        stairs_by_floor={str(f["id"]): stair_outlines(arch_geom, int(f["floor_number"]))
+                         for f in arch_geom.get("floors") or []},
     )
     if locate_lights:
         from app.services.electrical_placement_model import with_light_levels

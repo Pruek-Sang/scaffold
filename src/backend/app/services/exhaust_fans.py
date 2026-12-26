@@ -27,10 +27,27 @@ SIDE_GAP_M = 0.10
 WALL_OFFSET_M = 0.165
 STEP_M = 0.10
 OPEN_ROOMS = frozenset({"parking", "carport", "terrace", "porch", "balcony"})
+# Outlets and switches stand far below a fan. Only their conduit drops share its wall, so half the fan
+# and a small gap keep them apart in plan.
+LOW_DEVICES = frozenset({"receptacle", "switch"})
+DROP_GAP_M = FAN["size_mm"]["width"] / 2000 + 0.03
 
 
 class FanInputMissing(ValueError):
     """The Run lacks an input that this draft must not guess."""
+
+
+def stair_outlines(geometry: Mapping[str, Any], floor_number: int) -> list[list[XY]]:
+    """Plan of every stair that passes a floor. A stair is indoors but is not listed as a room."""
+    ground = min(int(f["floor_number"]) for f in geometry["floors"])
+    shapes = []
+    for shaft in (geometry.get("ancillary_geometry") or {}).get("stair_shafts") or []:
+        low, high = shaft.get("bottom_floor_number"), shaft.get("top_floor_number")
+        if (ground if low is None else int(low)) <= floor_number <= (floor_number if high is None else int(high)):
+            x, y = float(shaft["x_m"]), float(shaft["y_m"])
+            u, v = x + float(shaft["width_m"]), y + float(shaft["length_m"])
+            shapes.append([(x, y), (u, y), (u, v), (x, v)])
+    return shapes
 
 
 def fan_rows(review: Mapping[str, Any], geometry: Mapping[str, Any]) -> list[dict[str, Any]]:
@@ -157,6 +174,18 @@ def fan_spots(
                     "host_wall_status": "derived_preliminary_host", "above_opening": above,
                 }))
     return [(point, props) for _rank, point, props in sorted(found, key=lambda item: item[0])]
+
+
+def clear_spots(
+    places: Iterable[tuple[XY, dict[str, Any]]], others: Iterable[XY], low: Iterable[XY], separation_m: float,
+) -> list[tuple[XY, dict[str, Any]]]:
+    """Places clear of the equipment in the room and of the conduit drops to its outlets and switches.
+
+    A crowded wall still takes the fan. The drops then need the check that the note of the fan asks for.
+    """
+    others, low = list(others), list(low)
+    beside = [row for row in places if all(math.dist(row[0], other) >= separation_m for other in others)]
+    return [row for row in beside if all(math.dist(row[0], other) >= DROP_GAP_M for other in low)] or beside
 
 
 def _axis(wall: Mapping[str, Any]) -> tuple[XY, XY, float]:

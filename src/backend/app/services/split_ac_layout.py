@@ -14,6 +14,8 @@ from typing import Any
 from shapely.geometry import LineString, Point, Polygon, box
 from shapely.ops import substring, unary_union
 
+from app.services.exhaust_fans import stair_outlines
+
 SCHEMA = "scaffold.split_ac_layout/1"
 XY = tuple[float, float]
 XYZ = tuple[float, float, float]
@@ -35,6 +37,7 @@ SOURCES = {
 }
 REAR_M, SIDE_M, FRONT_M = 0.10, 0.05, 0.35
 PAD_M = 0.10
+STAIR_WALL_M = 0.15
 DOOR_ZONE_M = 1.00
 STEP_M = 0.10
 CONDENSATE_SLOPE = 0.01
@@ -87,14 +90,19 @@ def _outward(room: Polygon, a: XY, u: XY, length: float) -> XY:
 
 
 class _Outline:
-    """Outer face of the enclosed rooms of one floor, walked as a closed line."""
+    """Outer face of the enclosed rooms and stairs of one floor, walked as a closed line."""
 
     def __init__(self, geometry: Mapping[str, Any], floor_id: str) -> None:
         kinds = {r["id"]: str(r["room_type"]).lower() for r in geometry["rooms"] if r["floor_id"] == floor_id}
         shapes = {key: _polygon(geometry, key) for key in kinds}
         walls = [(w["room_id"], LineString([(w["start_x_m"], w["start_y_m"]), (w["end_x_m"], w["end_y_m"])]).buffer(
             float(w["thickness_m"]) / 2, cap_style="square")) for w in geometry["walls"] if w["floor_id"] == floor_id]
-        closed = unary_union([shape for key, shape in [*shapes.items(), *walls] if kinds[key] not in OPEN_ROOMS])
+        number, = (int(f["floor_number"]) for f in geometry["floors"] if f["id"] == floor_id)
+        # Half a wall stands around a stair, as around a room.
+        stairs = [Polygon(points).buffer(STAIR_WALL_M / 2, join_style="mitre")
+                  for points in stair_outlines(geometry, number)]
+        closed = unary_union([*stairs, *(
+            shape for key, shape in [*shapes.items(), *walls] if kinds[key] not in OPEN_ROOMS)])
         parts = [closed] if closed.geom_type == "Polygon" else list(closed.geoms)
         if not parts or parts[0].is_empty:
             raise LayoutInputMissing(f"floor {floor_id} has no enclosed room")

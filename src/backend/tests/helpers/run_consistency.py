@@ -2400,6 +2400,15 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             assert {u["room_id"] for u in layout["units"]} == {
                 r["room_id"] for r in hvac["ac_rooms"] if r.get("reference_equipment")}, case
             assert len(placed) == len(layout["units"]), (case, [u.get("reason") for u in layout["units"]])
+            # An outdoor unit stands on open ground: not in a room, and not on the stairs, which are no room.
+            corners: dict[str, list[tuple[float, float]]] = {}
+            for v in sorted(geometry["boundaries"], key=lambda v: v["vertex_order"]):
+                corners.setdefault(v["room_id"], []).append((v["x_m"], v["y_m"]))
+            indoor = [Polygon(points) for points in corners.values()] + [
+                box(s["x_m"], s["y_m"], s["x_m"] + s["width_m"], s["y_m"] + s["length_m"])
+                for s in (geometry.get("ancillary_geometry") or {}).get("stair_shafts") or []]
+            for mark, u in placed.items():
+                assert not any(Polygon(u["footprint"]).intersects(shape) for shape in indoor), (case, mark, u["x_m"], u["y_m"])
             assert {u["id"]: (u["x_m"], u["y_m"], u["model"]) for u in layers["cooling_units"]} == {
                 mark: (u["x_m"], u["y_m"], u["model"]) for mark, u in placed.items()}, case
             assert {r["id"]: r["length_m"] for r in layers["cooling_routes"]} == {
