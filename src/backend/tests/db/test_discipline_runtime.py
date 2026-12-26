@@ -468,7 +468,7 @@ class TestMigrationLiveDB:
         command.upgrade(self.alembic_cfg, "head")
 
         url = os.environ.get("DATABASE_URL", "")
-        sync_url = re.sub(r"\+asyncpg", "", url)
+        sync_url = sa.engine.make_url(url).set(drivername="postgresql+psycopg2")
         engine = sa.create_engine(sync_url)
         try:
             with engine.connect() as conn:
@@ -551,7 +551,7 @@ class TestMigrationLiveDB:
         suffix = str(random.randint(10000, 99999))
 
         url = os.environ.get("DATABASE_URL", "")
-        sync_url = re.sub(r"\+asyncpg", "", url)
+        sync_url = sa.engine.make_url(url).set(drivername="postgresql+psycopg2")
         engine = sa.create_engine(sync_url)
         try:
             with engine.connect() as conn:
@@ -849,7 +849,7 @@ class TestMigrationLiveDB:
         suffix = str(random.randint(10000, 99999))
 
         url = os.environ.get("DATABASE_URL", "")
-        sync_url = re.sub(r"\+asyncpg", "", url)
+        sync_url = sa.engine.make_url(url).set(drivername="postgresql+psycopg2")
         engine = sa.create_engine(sync_url)
         try:
             with engine.connect() as conn:
@@ -945,7 +945,7 @@ class TestMigrationLiveDB:
         suffix = str(random.randint(10000, 99999))
 
         url = os.environ.get("DATABASE_URL", "")
-        sync_url = re.sub(r"\+asyncpg", "", url)
+        sync_url = sa.engine.make_url(url).set(drivername="postgresql+psycopg2")
         engine = sa.create_engine(sync_url)
         try:
             with engine.connect() as conn:
@@ -1138,7 +1138,7 @@ class TestMigrationLiveDB:
         command.upgrade(self.alembic_cfg, "head")
 
         url = os.environ.get("DATABASE_URL", "")
-        sync_url = re.sub(r"\+asyncpg", "", url)
+        sync_url = sa.engine.make_url(url).set(drivername="postgresql+psycopg2")
         engine = sa.create_engine(sync_url)
 
         try:
