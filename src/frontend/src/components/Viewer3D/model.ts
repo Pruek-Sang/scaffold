@@ -63,6 +63,9 @@ const colors: Record<string, string> = {
   roof: "#57565b",
   soffit: "#ae7141",
   foundation: "#4e959c",
+  lintel: "#c98a5a",
+  sill_beam: "#c98a5a",
+  lintel_post: "#8f9fb3",
   furn_wood: "#a3754d",
   furn_fabric: "#858f9e",
   furn_bedding: "#ede8de",
@@ -75,6 +78,7 @@ const colors: Record<string, string> = {
   conduits: "#c33273",
   site: "#00866b",
 };
+const inWall = new Set(["lintel", "sill_beam", "lintel_post"]);
 const mep = new Set([
   "lighting",
   "power",
@@ -224,6 +228,23 @@ export function buildModel(s: Scene, study = true) {
       "foundation",
       p.id,
     );
+  for (const p of s.lintels ?? []) {
+    const turn = Math.atan2(
+      p.end_m[1] - p.start_m[1],
+      p.end_m[0] - p.start_m[0],
+    );
+    add(
+      metricBox([0, 0, p.height_m / 2], [p.length_m, p.width_m, p.height_m])
+        .rotateZ(turn)
+        .translate(
+          (p.start_m[0] + p.end_m[0]) / 2,
+          (p.start_m[1] + p.end_m[1]) / 2,
+          p.z_bottom_m,
+        ),
+      p.kind,
+      p.id,
+    ).userData.floor_id = p.floor_id;
+  }
   for (const key of ["lighting", "power"] as const) {
     for (const d of s.layers[key]) {
       if (d.z_m == null) continue;
@@ -381,7 +402,10 @@ export function applyView(root: THREE.Group, options: Options) {
               ]
           : isRoof
             ? options.roof
-            : !(options.wall === "down" && isWall);
+            : inWall.has(key)
+              ? // Solid walls cover them, and their faces lie on the wall faces.
+                options.wall === "down" || ghost
+              : !(options.wall === "down" && isWall);
     const mat = m.material as THREE.MeshStandardMaterial;
     const neutral = !!options.neutral && !overlay;
     const style = key.replace(/^roof\//, "");
@@ -405,7 +429,7 @@ export function applyView(root: THREE.Group, options: Options) {
     m.castShadow = !ghost && !overlay && key !== "glass";
     const glassAlpha = neutral ? 0.42 : 0.48;
     let alpha = 1;
-    if (ghost && !overlay) alpha = 0.2;
+    if (ghost && !overlay && !inWall.has(key)) alpha = 0.2;
     else if (key === "glass" && !overlay) alpha = glassAlpha;
     mat.opacity = route && options.focusRoute && !focused ? 0.16 : alpha;
     mat.transparent = mat.opacity < 1 || overlay;

@@ -39,6 +39,49 @@ def opening_approach_zone(
     return line.buffer(depth_m + wall_thickness_m / 2, cap_style="flat")
 
 
+# A 600 x 650 mm washing machine with its hoses, from the wall face. The machine is an assumption, not a purchase.
+WASHER_WIDTH_M = 0.60
+WASHER_DEPTH_M = 0.65
+WASHER_GAP_M = 0.05
+SHORTEST_COUNTER_M = 0.30
+
+
+def utility_counter(
+    x: float, y: float, width: float, depth: float, zones: Sequence[BaseGeometry] = (), *, unit: float = 1.0,
+) -> tuple[float, float, float, float]:
+    """Counter along the back wall of a utility room, as left, low, width and depth between wall centres.
+
+    It fills the wall when a machine can stand in a front corner clear of the doors. Otherwise it leaves a back
+    corner for the machine, if the doors leave one free. `unit` is the number of model units in a metre.
+    """
+    margin = min(max(min(width, depth) * 0.08, 0.12 * unit), 0.32 * unit)
+    deep = min(max(min(width, depth) * 0.18, 0.45 * unit), 0.65 * unit)
+    low, left, right = y + depth - margin - deep, x + margin, x + width - margin
+    full = (left, low, max(right - left, 0.50 * unit), deep)
+    body, reach = (WALL_FACE_M + WASHER_WIDTH_M) * unit, (WALL_FACE_M + WASHER_DEPTH_M) * unit
+    # The box passes the wall centre, so that a door which opens to the other side still counts as a door here.
+    past, touch = 0.01 * unit, 0.005 * unit
+
+    def free(x0: float, y0: float, x1: float, y1: float) -> bool:
+        return all(box(x0, y0, x1, y1).intersection(zone).area < 1e-4 * unit * unit for zone in zones)
+
+    columns = [(x - past, x + body - touch), (x + width - body + touch, x + width + past)]
+    if any(free(x0, y - past, x1, y + reach - touch) for x0, x1 in columns):
+        return full
+    open_corners = [free(x0, y + depth - reach + touch, x1, y + depth + past) for x0, x1 in columns]
+    if not any(open_corners):
+        return full
+    # Between two free corners, take the one away from the door hinges. This mirrors with the house.
+    beside = body + WASHER_GAP_M * unit
+    away = sum(zone.centroid.x - (x + width / 2) for zone in zones if zone.distance(
+        box(x, y, x + width, y + depth)) < touch)
+    if open_corners[0] and (away >= 0 or not open_corners[1]):
+        left = x + beside
+    else:
+        right = x + width - beside
+    return (left, low, right - left, deep) if right - left >= SHORTEST_COUNTER_M * unit else full
+
+
 def furniture_opening_clearance(
     opening_type: str, subtype: str, center: tuple[float, float], width: float,
     direction_xy: tuple[float, float], swing_side: str, swing_direction: str,
@@ -460,10 +503,6 @@ def build_room_furniture_layout(
         return items
 
     if any(token in normalized for token in ("utility", "laundry")):
-        cab_d = min(max(min(width_m, depth_m) * 0.18, 0.45), 0.65)
-        add(
-            "laundry-counter", "laundry_counter", "Utility Counter",
-            x_m + margin, y_m + depth_m - margin - cab_d,
-            max(width_m - margin * 2.0, 0.50), cab_d, 0.0, 0.85, "furn_counter",
-        )
+        add("laundry-counter", "laundry_counter", "Utility Counter",
+            *utility_counter(x_m, y_m, width_m, depth_m, door_sweeps_m), 0.0, 0.85, "furn_counter")
     return items

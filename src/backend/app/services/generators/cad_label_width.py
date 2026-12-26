@@ -1,11 +1,12 @@
 """Keep plan labels apart when a CAD program draws them with another font."""
 from __future__ import annotations
 
+from ezdxf import bbox
 from ezdxf.document import Drawing
 from ezdxf.entities import MText, Text, get_font_name
 from ezdxf.enums import TextEntityAlignment
 from ezdxf.fonts import fonts
-from ezdxf.math import Vec3
+from ezdxf.math import BoundingBox, Vec3
 
 from app.services.generators.drawing_conventions import APPID_SCAFFOLD
 
@@ -21,6 +22,22 @@ def _tags(entity: Text | MText) -> tuple[str, ...]:
     if not entity.has_xdata(APPID_SCAFFOLD):
         return ()
     return tuple(str(tag.value) for tag in entity.get_xdata(APPID_SCAFFOLD) if tag.code == 1000)
+
+
+def label_extents(label: Text | MText) -> BoundingBox:
+    """Extents of a label as a CAD program draws it.
+
+    MTEXT without a width never wraps. ezdxf guesses a narrow column for it instead, so its own box of a two-word
+    room name is two lines high and only half as wide as the drawn text.
+    """
+    if not isinstance(label, MText) or float(label.dxf.get("width", 0.0)) > 1e-6:
+        return bbox.extents((label,))
+    font = fonts.make_font(get_font_name(label), float(label.dxf.char_height), 1.0)
+    lines = str(label.plain_text()).split("\n")
+    drawn = label.copy()
+    drawn.doc = label.doc
+    drawn.dxf.width = max(font.text_width(line) for line in lines) * 1.001
+    return bbox.extents((drawn,)) if drawn.dxf.width > 0 else BoundingBox()
 
 
 def hold_label_widths(document: Drawing) -> None:

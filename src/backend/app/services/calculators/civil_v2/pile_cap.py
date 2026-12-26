@@ -1,7 +1,7 @@
-"""ACI 318-19 / EIT 1- to 4-Pile Cap Preliminary Design (Auto-Triggered for Soft Soil qa < 50 kPa).
+"""ACI 318-19 / EIT 1- to 9-Pile Cap Preliminary Design (Auto-Triggered for Soft Soil qa < 50 kPa).
 
 Covers:
-- Automatic pile count selection (1, 2, 3, or 4 piles) for service P, Mx, My vs safe pile load Q_pile
+- Automatic pile count selection (the fewest of 1 to 9 piles) for service P, Mx, My vs safe pile load Q_pile
 - Elastic pile reaction distribution R_i = P/n +/- Mx*y_i/sum(y^2) +/- My*x_i/sum(x^2)
 - Pile uplift check (R_min >= 0)
 - One-way beam shear & two-way punching shear around column & corner pile (ACI 318-19 §22.5/22.6)
@@ -11,6 +11,7 @@ Covers:
 from __future__ import annotations
 
 import math
+from collections.abc import Iterable
 from typing import Any
 
 from .foundation_levels import surcharge
@@ -20,6 +21,10 @@ from app.services.calculators.civil_v2.footing_aci318 import (
     PHI_SHEAR,
     check_two_way_punching_shear,
 )
+
+
+MAX_PILES = 9
+MAX_DEPTH_MM = 1200
 
 
 def _bar_area_mm2(dia_mm: int) -> float:
@@ -60,7 +65,19 @@ def _pile_layout(n_piles: int, spacing_m: float) -> list[tuple[float, float]]:
         return [(-s / 2.0, -h_tri / 3.0), (s / 2.0, -h_tri / 3.0), (0.0, 2.0 * h_tri / 3.0)]
     if n_piles == 4:
         return [(-s / 2.0, -s / 2.0), (s / 2.0, -s / 2.0), (-s / 2.0, s / 2.0), (s / 2.0, s / 2.0)]
-    raise ValueError("Pile cap module supports 1 to 4 piles.")
+    # From here one pile may stand under the column. No two piles stand closer than the spacing.
+    if n_piles == 5:
+        half = s / math.sqrt(2.0)
+        return [(-half, -half), (half, -half), (0.0, 0.0), (-half, half), (half, half)]
+    if n_piles == 6:
+        return [(x * s, y * s / 2.0) for y in (-1, 1) for x in (-1, 0, 1)]
+    if n_piles in (7, 8):
+        row = s * math.sqrt(3.0) / 2.0
+        outer, middle = ((-0.5, 0.5), (-1.0, 0.0, 1.0)) if n_piles == 7 else ((-1.0, 0.0, 1.0), (-0.5, 0.5))
+        return [(x * s, y * row) for y, xs in ((-1, outer), (0, middle), (1, outer)) for x in xs]
+    if n_piles == 9:
+        return [(x * s, y * s) for y in (-1, 0, 1) for x in (-1, 0, 1)]
+    raise ValueError(f"Pile cap module supports 1 to {MAX_PILES} piles.")
 
 
 def design_pile_cap_aci318(
@@ -85,7 +102,7 @@ def design_pile_cap_aci318(
     cover_height_m: float = 0.0,
     pedestal_m: float = 0.0,
 ) -> dict[str, Any]:
-    """Design an isolated 1- to 4-pile RC cap per ACI 318-19 / EIT."""
+    """Design an isolated 1- to 9-pile RC cap per ACI 318-19 / EIT."""
     mat = profile["materials"]
     soil = profile["soil"]
     fc_mpa = float(mat["fc_mpa"])
@@ -99,106 +116,80 @@ def design_pile_cap_aci318(
     pile_spacing_m = round(max(0.75, 3.0 * d_pile_m), 3)  # Standard 3D pile spacing
     edge_dist_m = round(max(0.30, 1.5 * d_pile_m), 3)
 
-    # Select minimum pile count in {1, 2, 3, 4} satisfying R_max <= q_pile
-    candidate_counts = [forced_pile_count] if forced_pile_count in (1, 2, 3, 4) else [1, 2, 3, 4]
-    selected_n = candidate_counts[-1]
-    coords: list[tuple[float, float]] = []
-    cap_w_m = 0.8
-    cap_l_m = 0.8
-    cap_h_m = 0.60
-    service_reactions: list[float] = []
-    factored_reactions: list[float] = []
-
-    for n in candidate_counts:
-        pts = _pile_layout(n, pile_spacing_m)
-        xs = [p[0] for p in pts]
-        ys = [p[1] for p in pts]
-        w_m = round(0.05 * math.ceil((max(xs) - min(xs) + 2.0 * edge_dist_m) / 0.05), 3)
-        l_m = round(0.05 * math.ceil((max(ys) - min(ys) + 2.0 * edge_dist_m) / 0.05), 3)
-        w_m = max(w_m, round(col_c1_m + 0.5, 3))
-        l_m = max(l_m, round(col_c2_m + 0.5, 3))
-        h_est = 0.50 if n == 1 else (0.60 if n <= 3 else 0.70)
-        cap_self_kn = w_m * l_m * h_est * concrete_gamma
-        # The piles also carry the fill and the pedestal over the cap.
-        cap_self_kn += sum(surcharge(w_m * l_m, cover_height_m, pedestal_m, 1, concrete_gamma))
-        p_gross = service_p_kn + cap_self_kn
-
+    # The fewest piles that carry the load. A cap that needs more depth for shear also weighs more, so each
+    # count is loaded with its own final depth before its piles are checked.
+    counts: Iterable[int] = range(1, MAX_PILES + 1)
+    if forced_pile_count is not None and forced_pile_count in counts:
+        counts = [forced_pile_count]
+    pile_embed_mm = 100.0
+    for selected_n in counts:
+        coords = _pile_layout(selected_n, pile_spacing_m)
+        xs = [p[0] for p in coords]
+        ys = [p[1] for p in coords]
+        cap_w_m = round(0.05 * math.ceil(round((max(xs) - min(xs) + 2.0 * edge_dist_m) / 0.05, 6)), 3)
+        cap_l_m = round(0.05 * math.ceil(round((max(ys) - min(ys) + 2.0 * edge_dist_m) / 0.05, 6)), 3)
+        cap_w_m = max(cap_w_m, round(col_c1_m + 0.5, 3))
+        cap_l_m = max(cap_l_m, round(col_c2_m + 0.5, 3))
         sum_x2 = sum(px ** 2 for px in xs)
         sum_y2 = sum(py ** 2 for py in ys)
-        r_serv = [
-            p_gross / n
-            + (service_mx_knm * py / sum_y2 if sum_y2 > 1e-9 else 0.0)
-            + (service_my_knm * px / sum_x2 if sum_x2 > 1e-9 else 0.0)
-            for px, py in pts
-        ]
-        r_fact = [
-            (factored_pu_kn + 1.4 * cap_self_kn) / n
-            + (factored_mux_knm * py / sum_y2 if sum_y2 > 1e-9 else 0.0)
-            + (factored_muy_knm * px / sum_x2 if sum_x2 > 1e-9 else 0.0)
-            for px, py in pts
-        ]
-        selected_n = n
-        coords = pts
-        cap_w_m, cap_l_m, cap_h_m = w_m, l_m, h_est
-        service_reactions = r_serv
-        factored_reactions = r_fact
-        if max(r_serv) <= q_pile + 1e-6 and min(r_serv) >= 0.0:
+        # The piles also carry the fill and the pedestal over the cap.
+        above_kn = sum(surcharge(cap_w_m * cap_l_m, cover_height_m, pedestal_m, 1, concrete_gamma))
+
+        def reactions(p_kn: float, mx_knm: float, my_knm: float) -> list[float]:
+            return [
+                p_kn / selected_n
+                + (mx_knm * py / sum_y2 if sum_y2 > 1e-9 else 0.0)
+                + (my_knm * px / sum_x2 if sum_x2 > 1e-9 else 0.0)
+                for px, py in coords
+            ]
+
+        for depth_mm in range(500 if selected_n == 1 else (600 if selected_n <= 3 else 700), MAX_DEPTH_MM + 1, 50):
+            cap_h_m = depth_mm / 1000.0
+            d_mm = depth_mm - pile_embed_mm - cover_mm - 16.0
+            cap_self_kn = cap_w_m * cap_l_m * cap_h_m * concrete_gamma + above_kn
+            service_reactions = reactions(service_p_kn + cap_self_kn, service_mx_knm, service_my_knm)
+            factored_reactions = reactions(factored_pu_kn + 1.4 * cap_self_kn, factored_mux_knm, factored_muy_knm)
+            r_max_fact = max(factored_reactions)
+
+            # One-way beam shear on each side: piles whose centre is outside (column face + d)
+            sides = []
+            for axis, column_m, across_m in ((0, col_c1_m, cap_l_m), (1, col_c2_m, cap_w_m)):
+                critical = column_m / 2.0 + d_mm / 1000.0
+                demand = max(sum(rf for p, rf in zip(coords, factored_reactions, strict=True) if sign * p[axis] > critical)
+                             for sign in (1, -1))
+                sides.append((demand, PHI_SHEAR * 0.17 * math.sqrt(fc_mpa) * (across_m * 1000.0) * d_mm / 1000.0))
+            vu1_kn, phi_vc1_kn = max(sides, key=lambda side: side[0] / side[1])
+            one_way_ok = vu1_kn <= phi_vc1_kn
+
+            # Two-way punching around column (only piles outside d/2 perimeter contribute)
+            vu_col_punch = sum(
+                rf for (px, py), rf in zip(coords, factored_reactions, strict=True)
+                if abs(px) > (col_c1_m / 2.0 + d_mm / 2000.0) or abs(py) > (col_c2_m / 2.0 + d_mm / 2000.0)
+            )
+            punch_col = check_two_way_punching_shear(
+                vu_kn=vu_col_punch, col_c1_mm=col_c1_m * 1000.0, col_c2_mm=col_c2_m * 1000.0,
+                d_mm=d_mm, fc_mpa=fc_mpa, column_position="interior",
+            )
+            # Corner pile punching check
+            punch_pile = check_two_way_punching_shear(
+                vu_kn=r_max_fact if selected_n > 1 else 0.0,
+                col_c1_mm=d_pile_mm, col_c2_mm=d_pile_mm,
+                d_mm=d_mm, fc_mpa=fc_mpa, column_position="corner",
+            )
+            if one_way_ok and punch_col["passed"] and punch_pile["passed"]:
+                break
+        if max(service_reactions) <= q_pile + 1e-6 and min(service_reactions) >= 0.0:
             break
 
     r_max_serv = max(service_reactions)
     r_min_serv = min(service_reactions)
-    r_max_fact = max(factored_reactions)
-
-    # Check depth for one-way shear & two-way punching around column + corner pile
-    pile_embed_mm = 100.0
-    d_mm = 0.0
-    one_way_ok = False
-    punch_col: dict[str, Any] = {}
-    punch_pile: dict[str, Any] = {}
-    vu1_kn = 0.0
-    phi_vc1_kn = 0.0
-
-    for h_step in range(int(cap_h_m * 1000), 1201, 50):
-        cap_h_m = h_step / 1000.0
-        d_mm = h_step - pile_embed_mm - cover_mm - 16.0
-        if d_mm <= 150.0:
-            continue
-
-        # One-way beam shear: piles whose center is outside (col_face + d)
-        crit_x = col_c1_m / 2.0 + d_mm / 1000.0
-        vu1_kn = sum(rf for (px, _), rf in zip(coords, factored_reactions, strict=True) if px > crit_x)
-        phi_vc1_kn = PHI_SHEAR * 0.17 * math.sqrt(fc_mpa) * (cap_l_m * 1000.0) * d_mm / 1000.0
-        one_way_ok = vu1_kn <= phi_vc1_kn
-
-        # Two-way punching around column (only piles outside d/2 perimeter contribute)
-        vu_col_punch = sum(
-            rf for (px, py), rf in zip(coords, factored_reactions, strict=True)
-            if abs(px) > (col_c1_m / 2.0 + d_mm / 2000.0) or abs(py) > (col_c2_m / 2.0 + d_mm / 2000.0)
-        )
-        punch_col = check_two_way_punching_shear(
-            vu_kn=vu_col_punch, col_c1_mm=col_c1_m * 1000.0, col_c2_mm=col_c2_m * 1000.0,
-            d_mm=d_mm, fc_mpa=fc_mpa, column_position="interior",
-        )
-        # Corner pile punching check
-        punch_pile = check_two_way_punching_shear(
-            vu_kn=r_max_fact if selected_n > 1 else 0.0,
-            col_c1_mm=d_pile_mm, col_c2_mm=d_pile_mm,
-            d_mm=d_mm, fc_mpa=fc_mpa, column_position="corner",
-        )
-        if one_way_ok and punch_col["passed"] and punch_pile["passed"]:
-            break
 
     # Flexure at the column face. Bars along one side are spread over the other side, so each
     # direction has its own moment, width, minimum steel and cut length.
-    mu_x = sum(
-        rf * max(0.0, px - col_c1_m / 2.0)
-        for (px, _), rf in zip(coords, factored_reactions, strict=True)
-        if px > col_c1_m / 2.0
-    )
-    mu_y = sum(
-        rf * max(0.0, py - col_c2_m / 2.0)
-        for (_, py), rf in zip(coords, factored_reactions, strict=True)
-        if py > col_c2_m / 2.0
+    mu_x, mu_y = (
+        max(sum(rf * max(0.0, sign * p[axis] - column_m / 2.0) for p, rf in zip(coords, factored_reactions, strict=True))
+            for sign in (1, -1))
+        for axis, column_m in ((0, col_c1_m), (1, col_c2_m))
     )
     dia = 16
     flexure_x = _flexure(mu_x, cap_l_m, cap_h_m, d_mm, dia, fc_mpa, fy_mpa)
@@ -218,7 +209,7 @@ def design_pile_cap_aci318(
 
     return {
         "foundation_type": "pile_cap",
-        "standard_ref": "ACI 318-19 / EIT (1- to 4-Pile Cap)",
+        "standard_ref": "ACI 318-19 / EIT (1- to 9-Pile Cap)",
         "footing_code": cap_code,
         "column_label": column_label,
         "grid_ref": grid_ref,

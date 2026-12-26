@@ -9,7 +9,7 @@ import pytest
 from reportlab.lib.pagesizes import A3, landscape
 from reportlab.pdfgen import canvas as pdf_canvas
 
-from app.services.calculators.opening_detail import opening_details
+from app.services.calculators.opening_detail import lintel_members, opening_details
 from app.services.generators.opening_detail_sheets import (
     bay_scale,
     draw_lintel_sheets,
@@ -214,6 +214,39 @@ def test_a_wide_bay_takes_a_smaller_scale_and_stays_in_the_frame() -> None:
         boxes = [d["rect"] for d in page.get_drawings()]
         frame = max((r for r in boxes if r.width < 0.99 * page.rect.width), key=lambda r: r.get_area())
         assert all(r.x0 >= frame.x0 - 1 for r in boxes if r.width < 0.99 * page.rect.width)
+
+
+@pytest.mark.parametrize("flip", [False, True])
+def test_lintel_boxes_carry_the_concrete_of_the_schedule(flip: bool) -> None:
+    """The same boxes come out whichever way the host wall was drawn, and none stands in its opening."""
+    geometry = _house()
+    if flip:
+        for wall in geometry["walls"]:
+            for axis in ("x", "y"):
+                wall[f"start_{axis}_m"], wall[f"end_{axis}_m"] = wall[f"end_{axis}_m"], wall[f"start_{axis}_m"]
+        for opening in geometry["openings"]:
+            opening["position_along_wall_m"] = 4 - opening["position_along_wall_m"] - opening["width_m"]
+    rows, members = _rows(geometry), lintel_members(geometry)
+    for key, row in rows.items():
+        parts = [m for m in members if m["opening_id"] == key]
+        assert sum(m["length_m"] * m["width_m"] * m["height_m"] for m in parts) == pytest.approx(
+            row["lintel"]["concrete_m3"], abs=2e-4)
+        assert {m["number"] for m in parts} == {row["number"]}
+        low, high = sorted((row["a_mm"][0] / 1000, row["b_mm"][0] / 1000))
+        for part in parts:
+            left, right = part["start_m"][0], part["end_m"][0]
+            if part["kind"] == "lintel_post":
+                assert right <= low + 1e-6 or left >= high - 1e-6
+            else:
+                assert left < low and right > high
+                top = part["z_bottom_m"] + part["height_m"]
+                assert part["z_bottom_m"] == pytest.approx(row["head_mm"] / 1000) or top == pytest.approx(row["sill_mm"] / 1000)
+    window = {m["kind"]: m for m in members if m["opening_id"] == "window"}
+    assert window["lintel"]["start_m"] == pytest.approx([0.1, 0.0])
+    assert window["lintel"]["end_m"] == pytest.approx([1.7, 0.0])
+    for part in geometry["openings"]:
+        part["height_m"] = None
+    assert lintel_members(geometry) == []
 
 
 def test_sheets_print_every_number() -> None:

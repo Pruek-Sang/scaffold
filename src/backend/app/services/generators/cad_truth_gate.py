@@ -27,6 +27,7 @@ from pypdf.errors import PyPdfError
 from shapely.geometry import LineString as ShapeLine, Point as ShapePoint, Polygon as ShapePolygon, box as shape_box, shape
 from shapely.ops import unary_union
 
+from app.services.generators.cad_label_width import label_extents
 from app.services.generators.drawing_conventions import (
     APPID_SCAFFOLD,
     SCALE_BAR_MODEL_LENGTH_M,
@@ -5920,7 +5921,7 @@ def _verify_rcp_linked_overviews(
                 and expected_sheet_paper_contract(sheet) is not None)
 
     def readable_paper(entity: Any, paper_size: tuple[float, float]) -> bool:
-        bounds = bbox.extents((entity,))
+        bounds = label_extents(entity)
         height = float(entity.dxf.char_height if entity.dxftype() == "MTEXT" else entity.dxf.height)
         return (not _annotation_ink_hidden(document, entity) and bounds.has_data and height >= 2.5
                 and 0 <= bounds.extmin.x <= bounds.extmax.x <= paper_size[0]
@@ -6209,7 +6210,7 @@ def _verify_rcp_room_annotations(
                                for segment in segments for bound in protected_bounds if bound.has_data):
                             bad_anchors.append(f"{room_id}/crosses_fixture_or_door")
                         landing = tuple(list(leaders[0].get_points("xy"))[-1])
-                        text_bounds = [bbox.extents((e,)) for e in external if e.dxftype() in {"TEXT", "MTEXT"}]
+                        text_bounds = [label_extents(e) for e in external if e.dxftype() in {"TEXT", "MTEXT"}]
                         if (not any(bound.has_data and
                                     math.hypot(max(bound.extmin.x - landing[0], 0, landing[0] - bound.extmax.x),
                                                max(bound.extmin.y - landing[1], 0, landing[1] - bound.extmax.y)) <= 4
@@ -6221,7 +6222,7 @@ def _verify_rcp_room_annotations(
                     height = float(label.dxf.char_height if label.dxftype() == "MTEXT" else label.dxf.height)
                     if not paper:
                         height /= scale
-                    bounds = bbox.extents((label,))
+                    bounds = label_extents(label)
                     if plan_rooms:
                         hidden = _annotation_ink_hidden(document, label)
                         if not paper:
@@ -6274,7 +6275,7 @@ def _verify_rcp_room_annotations(
                             bad_readability.append(str(label.dxf.handle))
         actual_labels = set(labels)
         inventory_ok = (bool(source_rooms) or power_zone) and actual_labels == expected_labels and all(len(rows) == 1 for rows in labels.values())
-        label_bounds = [(label, bbox.extents((label,))) for rows in labels.values() for label in rows]
+        label_bounds = [(label, label_extents(label)) for rows in labels.values() for label in rows]
         symbol_bounds = [bbox.extents((entity,)) for ref in document.modelspace()
                          if _xdata_mapping(ref).get("cad_sheet_id") == sheet_id
                          for entity in _plan_symbol_parts(ref)
@@ -6294,7 +6295,7 @@ def _verify_rcp_room_annotations(
                         and min(bounds.extmax.y, other_bounds.extmax.y) > max(bounds.extmin.y, other_bounds.extmin.y)):
                     bad_collisions.append(f"{label.dxf.handle}/{other.dxf.handle}")
             if not paper:
-                expanded = bbox.extents((label,))
+                expanded = label_extents(label)
                 expanded.grow(scale)
                 if any(symbol.has_data
                        and min(expanded.extmax.x, symbol.extmax.x) > max(expanded.extmin.x, symbol.extmin.x)

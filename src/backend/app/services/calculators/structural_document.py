@@ -49,6 +49,36 @@ def footing_pressure_label(footing: dict[str, Any], soil: dict[str, Any]) -> str
     return f"{peak:.2f}/{qa:g} kPa{flag}"
 
 
+def pile_load_label(cap: dict[str, Any]) -> str:
+    """Pile count and the share of the draft pile capacity in use. A cap that fails any check is marked."""
+    flag = "" if cap.get("passed") is True else " CHECK"
+    return f"{cap['pile_count']} piles (u={cap['pile_utilization']:.2f}){flag}"
+
+
+def foundation_failures(civil_v2: dict[str, Any]) -> dict[str, list[str]]:
+    """Each foundation that did not pass its own calculation, with the checks that failed."""
+    found: dict[str, list[str]] = {}
+    for row in civil_v2.get("foundations") or []:
+        reasons = []
+        if row.get("pile_utilization") is not None and float(row["pile_utilization"]) > 1.0:
+            reasons.append(f"เข็มรับแรง {row['pile_utilization']:.3f} เท่าของกำลังที่ตั้งไว้ (Pile load)")
+        if row.get("pile_uplift_detected"):
+            reasons.append("เข็มรับแรงถอน (Pile uplift)")
+        punch = row.get("punching_shear") or {}
+        parts = [punch] if "passed" in punch else [part for part in punch.values() if isinstance(part, dict)]
+        for name, checks in (("แรงแบกทานดิน (Bearing)", [row.get("bearing")]), ("แรงเฉือนทางเดียว (One-way shear)",
+                             [row.get("one_way_shear")]), ("แรงเฉือนทะลุ (Punching)", parts),
+                             ("แรงดัด (Flexure)", [row.get("flexure"), *((row.get("flexure") or {}).get("directions") or {}).values()])):
+            if any(check and check.get("passed") is False for check in checks):
+                reasons.append(name)
+        reasons += [f"ตอม่อ {post['pedestal_code']} (Pedestal)" for post in row.get("pedestals") or [] if post.get("passed") is False]
+        if row.get("passed") is False and not reasons:
+            reasons.append("ผลตรวจรวมของฐาน (Overall check)")
+        if reasons:
+            found[str(row["footing_code"])] = reasons
+    return found
+
+
 def soil_basis_label(soil: dict[str, Any]) -> str:
     if soil.get("allowable_bearing_kpa") is None:
         return "Soil bearing data pending"

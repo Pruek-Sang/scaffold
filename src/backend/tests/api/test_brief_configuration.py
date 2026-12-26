@@ -2168,7 +2168,9 @@ async def _check_boq_table_prices(db, call, run, case, pytestconfig):
     assert not budget["payable"] and not budget["unmatched"], budget["unmatched"]
     lines = {line["ref"]: line for line in budget["items"]}
     assert len(lines) == len(budget["items"])
-    assert sum(row["group"] == "measured" for row in lines.values()) == (62 if case.startswith("hip") else 40)
+    assert sum(row["group"] == "measured" for row in lines.values()) == (63 if case.startswith("hip") else 40)
+    # The door of Bathroom 1 in HIP is 800 mm wide and has its own shop price.
+    assert [r["quantity"] for r in lines.values() if r["code"] == "WPC-DOOR-800x2000"] == [1] * case.startswith("hip")
     assert not set(lines).intersection(row["price_snapshot"]["quantity_evidence_id"] for row in billed)
     assert all(row["unit_price_thb"] > 0 and row["total_price_thb"] > 0 and row["source"]
                for row in lines.values())

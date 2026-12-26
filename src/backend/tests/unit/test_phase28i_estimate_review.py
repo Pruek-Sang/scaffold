@@ -491,6 +491,32 @@ def test_cannot_mark_contradictory_lines_as_reconciled(change):
     assert estimate_review(data)["conflicts"]
 
 
+def test_shop_price_covers_only_an_unselected_bathroom_door_of_its_own_size():
+    from app.services.calculators.boq_budget import _wet_doors
+    from app.services.calculators.public_price_reference import wet_door_price_snapshot
+
+    opening = dict(id="D", room_id="utility", connects_to_room_id="bath", width_m=0.8, height_m=2.0,
+                   status="preliminary", opening_type="door", opening_subtype="single_swing",
+                   properties={"assembly_profile": {"source_status": "derived_preliminary",
+                                                    "panel_count": 1, "glazed": False}})
+    row = dict(quantity_evidence_id="door4", catalog_code="REQUIREMENT-WET-DOOR-D04", unit="each", quantity=1,
+               quantity_source_ids=["D"])
+    spec = dict(architecture_geometry={"openings": [opening]}, rooms=[dict(id="bath", room_type="bathroom")])
+    # Runs from before the price keep their own result.
+    assert _wet_doors(spec, [row]) == set()
+    spec["wet_door_price_reference"] = wet_door_price_snapshot()
+    assert _wet_doors(spec, [row]) == {"door4"}
+    for delta in (dict(width_m=0.9), dict(height_m=2.1), dict(catalog_ref="WPC"), dict(status="approved"),
+                  dict(connects_to_room_id="hall"), dict(properties={})):
+        changed = dict(spec, architecture_geometry={"openings": [dict(opening, **delta)]})
+        assert _wet_doors(changed, [row]) == set(), delta
+    for delta in (dict(quantity=2), dict(quantity_source_ids=["X"]), dict(catalog_code="ARCH-DOOR-GENERIC")):
+        assert _wet_doors(spec, [dict(row, **delta)]) == set(), delta
+    spec["wet_door_price_reference"]["material"] = 1
+    with pytest.raises(ValueError, match="wet door"):
+        _wet_doors(spec, [row])
+
+
 def test_pending_d03_comparison_follows_bathroom_across_shared_wall():
     from app.services.calculators.estimate_reference import comparison_snapshot, draft_reference
 

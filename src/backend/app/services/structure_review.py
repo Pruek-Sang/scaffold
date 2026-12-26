@@ -105,7 +105,11 @@ def _support_problems(civil: dict[str, Any], geometry: dict[str, Any]) -> list[s
             problems.append(f"Foundation {code} carries the force of another frame")
         bearing = row.get("bearing") or {}
         if "allowable_kpa" not in bearing or allowable is None:
-            continue  # A pile cap does not bear on the soil value.
+            # A pile cap does not bear on the soil value. Its piles have their own capacity.
+            loads, capacity = row.get("pile_reactions_service_kn"), row.get("pile_safe_load_kn")
+            if loads and capacity and row.get("passed") and max(loads) > float(capacity) + 1e-3:
+                problems.append(f"Foundation {code} exceeds the pile capacity but is marked as passed")
+            continue
         if not math.isclose(float(bearing["allowable_kpa"]), float(allowable), abs_tol=1e-9):
             problems.append(f"Foundation {code} uses the soil value of another run")
         pressure = bearing.get("q_max_unrounded_kpa")
@@ -115,5 +119,9 @@ def _support_problems(civil: dict[str, Any], geometry: dict[str, Any]) -> list[s
 
 
 def failed_members(civil: dict[str, Any]) -> set[str]:
+    """Beams and foundations that fail their own calculation."""
+    from app.services.calculators.structural_document import foundation_failures
+
     data = civil["civil_v2"]
-    return {str(row["beam_code"]) for row in data["beam_designs"] if not row["passed"]}
+    return {f"Beam {row['beam_code']}" for row in data["beam_designs"] if not row["passed"]} | {
+        f"Foundation {code}" for code in foundation_failures(data)}

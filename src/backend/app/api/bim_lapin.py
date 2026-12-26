@@ -97,6 +97,8 @@ def _part_marks(scene: dict[str, Any]) -> dict[str, dict[str, str]]:
         if row.get("number"):
             typed = str(row["opening_type"]) in {"door", "window"}
             marks[str(row["id"])] = {"mark": str(row["number"]), **({"type": str(row["code"])} if typed else {})}
+    for part in scene.get("lintels") or []:
+        marks[part["id"]] = {"mark": f"{part['code']} · {part['number']}"}
     return marks
 
 
@@ -148,7 +150,7 @@ def _viewer_response(scene: dict[str, Any], project_id: UUID) -> JSONResponse:
         content={
             **{k: scene[k] for k in (
                 "schema", "lineage", "coordinate_system", "units", "storeys", "walls",
-                "foundations", "pedestals",
+                "foundations", "pedestals", "lintels",
             )},
             "project_id": str(project_id),
             **({"parking_side": scene["parking_side"]} if "parking_side" in scene else {}),

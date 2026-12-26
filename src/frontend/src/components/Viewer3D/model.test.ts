@@ -269,6 +269,55 @@ describe("3D coordination", () => {
     expect(wall.material.color.getHex()).toBe(original);
     disposeModel(root);
   });
+  it("shows a lintel at its true size only when the walls do not cover it", () => {
+    const s = sample();
+    s.lintels = [
+      {
+        id: "lintel:d",
+        kind: "lintel",
+        floor_id: "f",
+        start_m: [2, 1],
+        end_m: [2, 2.5],
+        length_m: 1.5,
+        width_m: 0.1,
+        height_m: 0.2,
+        z_bottom_m: 2,
+      },
+    ];
+    s.part_marks = { "lintel:d": { mark: "L1 · D101" } };
+    const root = buildModel(s);
+    const part = root.getObjectByName("lintel:d") as THREE.Mesh;
+    const box = new THREE.Box3().setFromObject(part);
+    [1.95, 1, 2].forEach((v, i) =>
+      expect(box.min.getComponent(i)).toBeCloseTo(v),
+    );
+    [2.05, 2.5, 2.2].forEach((v, i) =>
+      expect(box.max.getComponent(i)).toBeCloseTo(v),
+    );
+    const options = {
+      section: false,
+      level: 0,
+      cut: 0,
+      lighting: false,
+      power: false,
+      sanitary: false,
+      roof: true,
+    };
+    for (const [wall, seen] of [
+      ["up", false],
+      ["cutaway", false],
+      ["down", true],
+      ["translucent", true],
+    ] as const) {
+      applyView(root, { ...options, wall });
+      expect(part.visible).toBe(seen);
+      expect((part.material as THREE.MeshStandardMaterial).opacity).toBe(1);
+    }
+    expect(describePart(s, resolvePickedElement({ object: part }))).toBe(
+      "ทับหลัง L1 · D101 · ดูใน A-24",
+    );
+    disposeModel(root);
+  });
   it("rejects overlapping, unordered and anonymous face ranges", () => {
     const s = sample();
     const a = { start: 0, count: 1, id: "w1" };

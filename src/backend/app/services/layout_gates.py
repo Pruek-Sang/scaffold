@@ -324,9 +324,9 @@ async def _structure(db: AsyncSession, context: GateContext) -> list[str]:
     before, after = ((run.input_snapshot or {})["architecture_geometry"] for run in (source, context.run))
     failed_now, failed_before = failed_members(civil), failed_members(source_civil)
     problems = [f"{name} moved" for name in frame_changes(before, after)] + load_problems(civil, after)
-    problems += [f"Beam {name} no longer passes its check" for name in sorted(failed_now - failed_before)]
+    problems += [f"{name} no longer passes its check" for name in sorted(failed_now - failed_before)]
     if failed_now and not problems:
-        raise OpenGap([f"Beam {name} did not pass its check" for name in sorted(failed_now)])
+        raise OpenGap([f"{name} did not pass its check" for name in sorted(failed_now)])
     return problems
 
 

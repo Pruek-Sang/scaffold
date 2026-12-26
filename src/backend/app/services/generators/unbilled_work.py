@@ -32,6 +32,11 @@ def _short_columns(data: GeneratorInput, geometry: dict[str, Any]) -> list[tuple
             for line in column_lines(geometry, bundle) if line["pedestal_volume_m3"] > 0 and not line.get("pedestal")]
 
 
+def _piles(data: GeneratorInput) -> list[tuple[str, float]]:
+    rows = ((data.calc_results.get("civil") or {}).get("civil_v2") or {}).get("foundations") or []
+    return [(str(row["footing_code"]), float(row["pile_count"])) for row in rows if row.get("pile_count")]
+
+
 def _drives(data: GeneratorInput, geometry: dict[str, Any]) -> list[tuple[str, float]]:
     from app.services.calculators.site_setting_out import site_setting_out
 
@@ -96,6 +101,8 @@ def unbilled_work(data: GeneratorInput) -> list[dict[str, Any]]:
         ("unbilled.gable_wall", "ผนังปิดจั่วเหนือหัวผนัง", "m2", _gable_walls(data, geometry), "ชนิดและความหนาผนัง"),
         ("unbilled.short_column", "คอนกรีตตอม่อเหนือฐานราก", "m3", _short_columns(data, geometry),
          "ขนาด เหล็กเสริม และระดับฐานจากวิศวกร"),
+        ("unbilled.pile", "เสาเข็ม", "pile", _piles(data),
+         "ความยาวและกำลังเสาเข็มจากผลสำรวจดิน"),
         ("unbilled.lintel", "คอนกรีตทับหลังและเสาเอ็นรอบช่องเปิด", "m3", _lintels(geometry),
          "วิศวกรยืนยันหน้าตัดและเหล็กใน A-24"),
         ("unbilled.ring_concrete", "คอนกรีตคานรัดหัวเสา RB และโครงผนังจั่ว", "m3", roof["concrete"],

@@ -242,10 +242,21 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         assert plans
         return f"{len(frame)} column lines have the same name and position in {plans} plan drawings"
 
+    def plan_labels_are_clear():
+        from zipfile import ZipFile
+
+        with ZipFile(io.BytesIO(files["FLR-PLAN-DXF"])) as package:
+            verdict = json.loads(package.read("proofs/cad_acceptance_verdict.json"))
+        bad = [reason for reason in verdict["failure_reasons"]
+               if "label_clearance failed" in reason or "readable_bounds failed" in reason]
+        assert not bad, bad
+        return "No room label touches another label or a symbol"
+
     # Supplemental evidence on the existing record-only CAD row. This does not assess other views.
     if directory and "FLR-PLAN-DXF" in files:
         check("FLR-PLAN-DXF", floor_plan_dimensions)
         check("FLR-PLAN-DXF", plan_axes_are_the_column_lines)
+        check("PLAN-LABELS", plan_labels_are_clear)
 
     def one_basis():
         basis = {code: row.get("design_basis_hash") for code, row in metadata.items()}
@@ -634,6 +645,17 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                 expected_walls.update((w["name"], kind) for w in scene.get(category) or [])
             exported = re.findall(r"IFCWALL\('[^']+',#\d+,'([^']+)',[^;\n]+,\.([A-Z]+)\.\)", text)
             assert Counter(exported) == expected_walls
+            # A count can agree while one part is gone or two parts stand in each other's place.
+            from tests.helpers.ifc_parts import broken_files, part_faults
+
+            faults = part_faults(scene, text)
+            assert not faults, faults[:6]
+            broken_parts = broken_files(text)
+            assert {"IFCWALL without a body", "IFCWINDOW without a body", "two IFCWINDOW exchanged",
+                    "IFCBEAM without a body", "a drain of another type", "two drains exchanged",
+                    "two drains with each other's data"} <= broken_parts.keys()
+            for name, content in broken_parts.items():
+                assert content != text and part_faults(scene, content), f"The part check misses: {name}"
             lamps = [d for d in scene["electrical_devices"] if d["type"] == "light"]
             assert text.count("IFCLIGHTFIXTURE(") == len(lamps)
             hosts = re.findall(r"IFCPROPERTYSINGLEVALUE\('LightHostId',\$,IFCTEXT\('([^']+)'\)", text)
@@ -1546,6 +1568,21 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                     assert proof["required_m"] - .001 <= total <= duty["head_m"]
             elif source.get("kind") == "wall_head_joint":
                 assert codes == ["RMUTT-PU"]
+            elif source.get("kind") == "door" and not codes:
+                # The public table holds the 900 mm bathroom door only. An 800 mm one needs its own frozen shop price.
+                shop = run["input_snapshot"]["wet_door_price_reference"]
+                quote, = [r for r in review["boq_budget"]["items"] if r["ref"] == item["ref"]]
+                assert source["catalog_code"].startswith("REQUIREMENT-WET-DOOR-"), source["catalog_code"]
+                assert quote["status"] == "PROVISIONAL" and quote["quantity"] == item["quantity"]
+                assert [quote[k] for k in ("code", "source", "url", "version", "vat_basis")] == [
+                    shop[k] for k in ("code", "source", "url", "version", "vat_basis")]
+                assert Decimal(str(quote["total_price_thb"])) == Decimal(str(item["quantity"])) * (
+                    shop["material"] + shop["labor"])
+                leaves = [o for o in run["input_snapshot"]["architecture_geometry"]["openings"]
+                          if o["id"] in source["quantity_source_ids"]]
+                assert len(leaves) == item["quantity"]
+                assert all((round(o["width_m"] * 1000), round(o["height_m"] * 1000))
+                           == (shop["width_mm"], shop["height_mm"]) for o in leaves)
             elif source.get("kind") == "branch_breaker":
                 assert codes == (["ALRO-16"] if source["required_protection"]["rating_a"] == 16 else [])
             else:
@@ -2494,6 +2531,40 @@ async def check_run_outputs(client, headers, config, session, project, run, case
 
     check("FOUNDATION-PRESSURE", foundation_pressures)
 
+    def pile_foundations_fit():
+        """The test web puts these houses on Bangkok soil and piles. Size those caps from the loads of this run."""
+        from app.services.calculators.civil_v2.pile_cap import design_pile_cap_aci318
+        from app.services.calculators.civil_v2.profile_v2 import resolve_civil_v2_profile
+        from app.services.calculators.estimate_reference import preliminary_basis
+        from app.services.calculators.structural_document import foundation_failures
+        from app.services.runtime_spec import apply_regional_soil
+
+        v2 = calculations["civil"]["civil_v2"]
+        spec = {}
+        apply_regional_soil(spec, preliminary_basis("central_bkk", "full_rcbo_din_rail"))
+        profile = resolve_civil_v2_profile(spec)
+        assert (profile["soil"]["allowable_bearing_kpa"], profile["framing_policy"]["foundation_mode"]) == (50, "pile_cap")
+        ground = min(c["floor_number"] for c in v2["framing"]["columns"]) if v2["framing"].get("columns") else 1
+        sections = {c["column_label"]: c for c in geometry["ancillary_geometry"]["columns_v2"] if c["floor_number"] == ground}
+        caps = []
+        for pad in v2["foundations"]:
+            assert pad["foundation_type"] == "isolated", pad["footing_code"]
+            post, column = pad["pedestals"][0], sections[pad["column_label"]]
+            caps.append(design_pile_cap_aci318(
+                cap_code=pad["footing_code"], column_label=pad["column_label"], grid_ref=pad["grid_ref"],
+                x_m=pad["center_x_m"], y_m=pad["center_y_m"], col_c1_m=column["section_width_m"],
+                col_c2_m=column["section_depth_m"], service_p_kn=pad["service_p_kn"], service_mx_knm=0, service_my_knm=0,
+                factored_pu_kn=pad["factored_pu_kn"], factored_mux_knm=0, factored_muy_knm=0, profile=profile,
+                cover_height_m=post["height_m"], pedestal_m=post["side_m"]))
+        assert foundation_failures({"foundations": caps}) == {}
+        assert all(row["passed"] and max(row["pile_reactions_service_kn"]) <= row["pile_safe_load_kn"] for row in caps)
+        most = max(caps, key=lambda row: row["pile_utilization"])
+        return (f"{sum(row['pile_count'] for row in caps)} piles, highest use {most['pile_utilization']:.3f} "
+                f"at {most['footing_code']}")
+
+    if case.startswith(("hip", "muji")):
+        check("PILE-FOUNDATION", pile_foundations_fit)
+
     def framing_sheets_match():
         from app.services.calculators.civil_v2.framing_register import column_lines, floor_framing
 
@@ -2794,6 +2865,7 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         assert {p["system"] for p in utility["nearest_pipes"]} == {"supply", "drain"}
         for option in utility["machine"].values():
             assert option["fits"] == (option["short_mm"] == 0), option
+        assert utility["machine"]["with_counter"]["fits"], utility["machine"]
         if case.startswith("hip"):
             deck = pages[0]
             sides = {str(o["id"]) for o in geometry["openings"] if o["opening_subtype"] == "terrace_open_side"}
