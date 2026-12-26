@@ -3959,6 +3959,7 @@ class _CalloutRoutingInk:
     symbol_bounds: dict[str, tuple[float, float, float, float]]
     symbol_circles: dict[str, CircularAnnotationObstacle]
     internal_leaders: tuple[tuple[float, float, float, float], ...]
+    room_edges: tuple[Bounds, ...] = ()
 
 
 def _overview_routing_ink(ink: _CalloutRoutingInk, sheet: CadSheetContract) -> _CalloutRoutingInk:
@@ -4100,6 +4101,24 @@ def _segment_ink_bounds(a: tuple[float, float], b: tuple[float, float]) -> Itera
         yield min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1)
 
 
+def _rcp_room_edges(entity: Any, viewport: Any) -> Iterator[Bounds]:
+    """Project room axes and wall faces as crossable lines in paper millimetres."""
+    if entity.dxftype() == "LWPOLYLINE" and "RCP_ROOM" in _xdata_values(entity):
+        vertices = [_paper_space_point(viewport, (float(x), float(y))) for x, y in entity.get_points("xy")]
+        vertices.extend(vertices[:1])
+    elif entity.dxftype() == "LINE" and entity.dxf.layer.startswith("A-WALL"):
+        vertices = [_paper_space_point(viewport, (p.x, p.y)) for p in (entity.dxf.start, entity.dxf.end)]
+    else:
+        return
+    for (x0, y0), (x1, y1) in zip(vertices, vertices[1:], strict=False):
+        # A quarter turn can leave a tiny projection residue. A diagonal
+        # cannot share a segment with an orthogonal leader.
+        if abs(x0 - x1) < 1e-7 and abs(y0 - y1) > 1e-7:
+            yield x0, min(y0, y1), x0, max(y0, y1)
+        elif abs(y0 - y1) < 1e-7 and abs(x0 - x1) > 1e-7:
+            yield min(x0, x1), y0, max(x0, x1), y0
+
+
 def _collect_callout_routing_ink(layout: Any, sheet: CadSheetContract, viewport: Any) -> _CalloutRoutingInk:
     """Project existing fixed ink once, before allocating any new paper labels."""
     device_plan = sheet.model_kind in {"lighting_rcp", "power_plan"}
@@ -4117,9 +4136,12 @@ def _collect_callout_routing_ink(layout: Any, sheet: CadSheetContract, viewport:
                 max(p[0] for p in corners), max(p[1] for p in corners))
 
     room_text_groups: dict[str, list[tuple[float, float, float, float]]] = {}
+    room_edges: set[Bounds] = set()
     for entity in layout.doc.modelspace():
         if _xdata_value(entity, "cad_sheet_id") != sheet.sheet_id:
             continue
+        if sheet.model_kind == "lighting_rcp":
+            room_edges.update(_rcp_room_edges(entity, viewport))
         local_power = sheet.model_kind == "power_plan" and bool(sheet.viewport_policy and sheet.viewport_policy.local_source_annotation_banks)
         if local_power:
             layer = layout.doc.layers.get(entity.dxf.layer)
@@ -4182,7 +4204,7 @@ def _collect_callout_routing_ink(layout: Any, sheet: CadSheetContract, viewport:
     if north_bounds is not None:
         text_boxes.append(north_bounds)
     return _CalloutRoutingInk(tuple(text_boxes), tuple(architecture), symbol_bounds,
-                              symbol_circles, tuple(internal_leaders))
+                              symbol_circles, tuple(internal_leaders), tuple(sorted(room_edges)))
 
 
 def _detach_rcp_paper_notes(entities: Sequence[Any], modelspace: Any) -> tuple[Any, ...]:
@@ -4782,6 +4804,7 @@ def _draw_rcp_room_paper_callout_attempt(
                 circular_obstacles=tuple(circle for key, circle in rcp_symbol_circles.items() if key != source_id),
                 alternative_landings=alternative_landings.get(source_id, ()),
                 source_outline=source_outline,
+                parallel_obstacles=fixed_ink.room_edges if isinstance(source, _RcpRoomPaperCallout) else (),
             ))
             continue
         if not candidates and (isinstance(source, _ArchitecturalRoomPaperCallout)

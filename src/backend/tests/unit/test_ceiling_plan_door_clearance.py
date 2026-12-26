@@ -1,10 +1,12 @@
 """Room names on the ceiling plan stay clear of the door swings."""
 import ezdxf
+import pytest
 from ezdxf import bbox
 
 from app.services.generators.cad_font_profile import apply_cad_font_style
-from app.services.generators.discipline_dxf_package import _reflow_room_annotations
+from app.services.generators.discipline_dxf_package import _paper_space_point, _rcp_room_edges, _reflow_room_annotations
 from app.services.generators.drawing_conventions import APPID_SCAFFOLD, xdata_strings
+from app.services.generators.orthogonal_annotation_route import AnnotationRouteRequest, route_orthogonal_annotations
 
 
 def ink(entities):
@@ -54,3 +56,30 @@ def test_a_room_name_without_a_clear_place_goes_to_the_side():
     _reflow_room_annotations(entities, clearance_mm=75, ceiling_plan=True, rcp_room_callouts=callouts)
     assert [(callout.name, callout.ceiling) for callout in callouts] == [("Hallway Floor 1", "CLG 2.80m")]
     assert not any(label.is_alive for label in labels)
+
+
+@pytest.mark.parametrize("side", [-1, 1])
+@pytest.mark.parametrize("rotation", [0, 90])
+def test_hall_leader_leaves_room_edge_without_following_bedroom_wall(side, rotation):
+    doc = ezdxf.new("R2010")
+    doc.appids.add(APPID_SCAFFOLD)
+    vp = doc.layout().add_viewport(center=(150, 150), size=(260, 260), view_center_point=(0, 0), view_height=19500)
+    vp.dxf.view_twist_angle = rotation
+    hall = doc.modelspace().add_lwpolyline(
+        [(0, -300), (0, 900), (-side * 7050, 900), (-side * 7050, -300)], close=True)
+    hall.set_xdata(APPID_SCAFFOLD, xdata_strings("RCP_ROOM", "room_id=hall"))
+    wall = doc.modelspace().add_line((0, -300), (0, -3500), dxfattribs={"layer": "A-WALL-F1-RCP"})
+    edges = (*_rcp_room_edges(hall, vp), *_rcp_room_edges(wall, vp))
+    assert len(edges) == 5
+    start = _paper_space_point(vp, (0, 0))
+    x, y = start
+    # A cheaper L-shaped path can run right along the wall if only
+    # text and doors are checked. Both the hint and the search must reject it.
+    finish = (x + 85 * side, y - 30)
+    elbow = (x, finish[1]) if rotation == 0 else (finish[0], y)
+    bad = (start, elbow, finish)
+    request = AnnotationRouteRequest("hall", (start,), finish, (), preferred_routes=(bad,),
+                                     parallel_obstacles=edges)
+    path = route_orthogonal_annotations([request], bounds=(0, 0, 300, 300))["hall"]
+    assert path[0] == start and path[-1] == finish and path != bad
+    assert path[1][1 if rotation == 0 else 0] == start[1 if rotation == 0 else 0]
