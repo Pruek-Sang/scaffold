@@ -3404,9 +3404,12 @@ async def materialize_brief_to_rooms(
     enclosed_replay = None
     if (pilot is None and site_bounds is not None and hallway_assumption is None and len(stair_plans) == 1
             and not _stair_design_is_explicit(spec_json) and not dimension_overrides
-            and any(row.source_spec_id == project_spec.id
+            and any((row.source_spec_id == project_spec.id or is_protected(row))
                     and (row.properties or {}).get("input_provenance", {}).get("placement_rule") == ENCLOSED_STOREYS_RULE
                     for row in existing_stairs)):
+        # A locked shaft may belong to the preceding spec. Recompose the full
+        # inventory including the two circulation rooms, then check the saved
+        # pose, layout constraints and exact stair geometry before rebinding.
         enclosed_replay = compose_enclosed_storeys(
             per_floor_rooms, stair_plans[0], bounds=site_bounds.size, target_area=target_house_area,
             variant=layout_variant, explicit_wet_core=explicit_wet_core, parking_side=parking_side,
