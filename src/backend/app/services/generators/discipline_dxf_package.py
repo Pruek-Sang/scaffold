@@ -4457,9 +4457,9 @@ def _draw_rcp_room_paper_callout_attempt(
             device_outline_circles.update(_context.device_outline_circles or {})
         for identity, source in (sources.items() if cached_costs is None else ()):
             obstacles = [*fixed_ink.text, *existing_paper_ink]
-            if isinstance(source, _ArchitecturalRoomPaperCallout):
+            if isinstance(source, (_ArchitecturalRoomPaperCallout, _RcpRoomPaperCallout)):
                 obstacles.extend(fixed_ink.architecture)
-            else:
+            if not isinstance(source, _ArchitecturalRoomPaperCallout):
                 obstacles.extend((*fixed_ink.internal_leaders,
                                   *(box for key, box in fixed_ink.symbol_bounds.items() if key != identity)))
             source_anchors = (source.anchor_candidates if isinstance(source, (_ArchitecturalRoomPaperCallout, _RcpRoomPaperCallout))
@@ -4729,6 +4729,10 @@ def _draw_rcp_room_paper_callout_attempt(
         if isinstance(source, _ArchitecturalRoomPaperCallout):
             obstacles.extend((*routed_leader_bounds, *architecture_obstacles))
         elif device_plan:
+            # Room leaders must clear the projected leaves and swing arcs
+            # as well as the symbols and landings reserved below.
+            if isinstance(source, _RcpRoomPaperCallout):
+                obstacles.extend(architecture_obstacles)
             # Reserve every other target before routing, including targets
             # and horizontal landings whose leaders have not been routed.
             obstacles.extend((*routed_leader_bounds, *rcp_internal_leader_bounds,
