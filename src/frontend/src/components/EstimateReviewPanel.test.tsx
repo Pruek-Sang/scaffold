@@ -13,6 +13,7 @@ function setup(
   region?: string | null,
   withPublic = false,
   budgetRun?: string,
+  unmatched: string[] = [],
 ) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
@@ -26,12 +27,12 @@ function setup(
       ? {
           run: budgetRun,
           payable: false,
-          status: "PROVISIONAL",
+          status: unmatched.length ? "INCOMPLETE" : "PROVISIONAL",
           project_total_thb: 207,
           subtotal_thb: 415,
           vat_thb: 29.05,
           budget_total_thb: 651.05,
-          unmatched: [],
+          unmatched,
           items: [
             {
               ref: "ceiling.1",
@@ -338,3 +339,26 @@ it("shows the budget and its sources for the same run only", async () => {
   );
   expect(screen.queryByText("651.05 บาท")).toBeNull();
 });
+
+it.each<[string[], string, RegExp | null]>([
+  [[], "งบประมาณเบื้องต้นรวมภาษี · PROVISIONAL", null],
+  [
+    ["door.1", "door.2"],
+    "ยอดเฉพาะส่วนที่มีอัตรารวมภาษี · INCOMPLETE",
+    /ยังขาดราคา 2 รายการ/,
+  ],
+])(
+  "names the budget by whether every row has a rate: %j",
+  async (unmatched, heading, warning) => {
+    setup("PRELIMINARY", "first", false, undefined, false, "first", unmatched);
+    await userEvent.setup().click(screen.getByRole("button"));
+    expect(
+      screen.getByText(/รวมภาษี · (PROVISIONAL|INCOMPLETE)/).textContent,
+    ).toBe(heading);
+    if (warning) {
+      expect(screen.getByRole("alert").textContent).toMatch(warning);
+    } else {
+      expect(screen.queryByRole("alert")).toBeNull();
+    }
+  },
+);

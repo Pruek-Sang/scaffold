@@ -6,38 +6,23 @@ import { Link, useSearchParams } from "react-router-dom";
 
 import { fetchCanvasData } from "../../services/scaffoldApi";
 import CanvasViewport from "./CanvasViewport";
-import DisciplineFilterControl from "./DisciplineFilter";
 import FixtureList from "./FixtureList";
 import FloorTabBar from "./FloorTabBar";
+import LayerMenu from "./LayerMenu";
 import PropertyPanel from "./PropertyPanel";
 import LayoutDraftLinks from "./LayoutDraftLinks";
 import LayoutGateNotice from "./LayoutGateNotice";
 import RoomSwapPanel from "./RoomSwapPanel";
-import type {
-  CanvasDataDTO,
-  DisciplineFilter,
-  PlanDetail,
-  FloorLayoutDTO,
-  RoomLayoutDTO,
-} from "./types";
+import { usePlanLayers } from "./usePlanLayers";
+import type { CanvasDataDTO, FloorLayoutDTO, RoomLayoutDTO } from "./types";
 
 const Viewer = lazy(() => import("../Viewer3D/Viewer"));
-
-const PLAN_DETAILS: [PlanDetail, string][] = [
-  ["grid", "เส้นตาราง"],
-  ["labels", "ชื่อห้องและพื้นที่"],
-  ["dimensions", "ระยะของห้องที่เลือก"],
-  ["furniture", "เฟอร์นิเจอร์แนะนำ"],
-];
 
 export default function CanvasPage({ projectId }: { projectId: string }) {
   const [searchParams, setSearchParams] = useSearchParams();
   const [previousRun, setPreviousRun] = useState<string | null>(null);
   const [activeFloorIndex, setActiveFloorIndex] = useState(0);
   const [selectedRoomId, setSelectedRoomId] = useState<string | null>(null);
-  const [disciplineFilter, setDisciplineFilter] =
-    useState<DisciplineFilter>("all");
-  const [hidden, setHidden] = useState<ReadonlySet<PlanDetail>>(new Set());
 
   const activeProjectId = projectId;
   const requestedRunId = searchParams.get("run_id") ?? undefined;
@@ -53,14 +38,12 @@ export default function CanvasPage({ projectId }: { projectId: string }) {
 
   const canvasData: CanvasDataDTO | null = canvasQuery.data ?? null;
   const [show3d, setShow3d] = useState(false);
-  const [blueprint, setBlueprint] = useState(false);
   const run = canvasData?.run_id;
+  // Never read another run than the one that the address names.
+  const openRun =
+    run && (!requestedRunId || requestedRunId === run) ? run : undefined;
   const bim = useQuery({
-    enabled: Boolean(
-      (show3d || blueprint) &&
-      run &&
-      (!requestedRunId || requestedRunId === run),
-    ),
+    enabled: Boolean(show3d && openRun),
     queryKey: ["bim-scene", projectId, run],
     queryFn: ({ signal }) => fetchScene(projectId, run!, signal),
     retry: false,
@@ -80,6 +63,7 @@ export default function CanvasPage({ projectId }: { projectId: string }) {
   const activeFloor: FloorLayoutDTO | null = geometryIncomplete
     ? null
     : (floors[activeFloorIndex] ?? null);
+  const plan = usePlanLayers(projectId, openRun, activeFloor?.floor_id);
   const selectedRoom: RoomLayoutDTO | null =
     activeFloor?.rooms.find((room) => room.room_id === selectedRoomId) ?? null;
 
@@ -154,7 +138,7 @@ export default function CanvasPage({ projectId }: { projectId: string }) {
       data-layout-source-status={activeFloor?.layout_source_status}
     >
       <section className="panel tool-panel" aria-label="Canvas tools">
-        {run && (!requestedRunId || requestedRunId === run) && (
+        {openRun && (
           <>
             <button
               type="button"
@@ -166,24 +150,24 @@ export default function CanvasPage({ projectId }: { projectId: string }) {
             </button>
             <button
               type="button"
-              aria-pressed={blueprint}
-              className={blueprint ? "catalog-item active" : "catalog-item"}
-              onClick={() => setBlueprint(!blueprint)}
+              aria-pressed={plan.blueprintOn}
+              className={
+                plan.blueprintOn ? "catalog-item active" : "catalog-item"
+              }
+              onClick={plan.toggleBlueprint}
             >
               <Layers size={16} /> พิมพ์เขียวซ้อนผัง
             </button>
-            {(show3d || blueprint) && bim.isFetching && (
-              <p role="status">กำลังโหลดแบบ…</p>
-            )}
-            {(show3d || blueprint) && bim.isError && (
+            {show3d && bim.isFetching && <p role="status">กำลังโหลดแบบ…</p>}
+            {show3d && bim.isError && (
               <p role="alert">
                 เปิดแบบไม่ได้{" "}
                 <button onClick={() => void bim.refetch()}>ลองอีกครั้ง</button>
               </p>
             )}
-            {blueprint && bim.isSuccess && !bim.isFetching && (
+            {plan.missingLevels !== undefined && (
               <small>
-                ผัง XY · ขาดระดับท่อ {bim.data.layers.missing_z} จุดทั้งโครงการ
+                ผัง XY · ขาดระดับท่อ {plan.missingLevels} จุดทั้งโครงการ
               </small>
             )}
             {show3d && bim.isSuccess && !bim.isFetching && (
@@ -197,60 +181,23 @@ export default function CanvasPage({ projectId }: { projectId: string }) {
             )}
           </>
         )}
-        <h2>หมวดงานบนผัง</h2>
-        {(
-          [
-            { label: "ห้องและพื้นที่ (Room)", filter: "architecture" },
-            { label: "ผนังและช่องเปิด (Wall/Door)", filter: "architecture" },
-            { label: "สุขาภิบาล (Sanitary)", filter: "sanitary" },
-            { label: "ไฟฟ้าและแสงสว่าง (Electrical)", filter: "electrical" },
-            { label: "โครงสร้าง (Civil)", filter: "civil" },
-            { label: "แสดงทั้งหมด (All)", filter: "all" },
-          ] as const
-        ).map((item) => (
-          <button
-            className={
-              disciplineFilter === item.filter
-                ? "catalog-item active"
-                : "catalog-item"
-            }
-            type="button"
-            key={item.label}
-            aria-pressed={disciplineFilter === item.filter}
-            onClick={() => setDisciplineFilter(item.filter)}
-          >
-            <span>{item.label}</span>
-          </button>
-        ))}
-
-        <div className="canvas-tool-section">
-          <h2>Discipline Layers</h2>
-          <DisciplineFilterControl
-            activeFilter={disciplineFilter}
-            onFilterChange={setDisciplineFilter}
+        {activeFloor && (
+          <LayerMenu
+            floor={activeFloor}
+            visible={plan.visible}
+            onChange={plan.changeLayers}
+            systems={plan.systems}
+            loading={plan.loading}
+            error={plan.error}
+            onRetry={plan.retry}
           />
-        </div>
-        {disciplineFilter === "sanitary" && activeFloor && (
-          <FixtureList floor={activeFloor} />
         )}
-
-        <fieldset className="canvas-tool-section">
-          <legend>แสดงบนผัง</legend>
-          {PLAN_DETAILS.map(([detail, label]) => (
-            <label key={detail}>
-              <input
-                type="checkbox"
-                checked={!hidden.has(detail)}
-                onChange={() => {
-                  const next = new Set(hidden);
-                  if (!next.delete(detail)) next.add(detail);
-                  setHidden(next);
-                }}
-              />{" "}
-              {label}
-            </label>
-          ))}
-        </fieldset>
+        {activeFloor && plan.visible.has("fixtures") && (
+          <details>
+            <summary>รหัสสุขภัณฑ์บนผัง</summary>
+            <FixtureList floor={activeFloor} />
+          </details>
+        )}
 
         {activeFloor?.rooms[0]?.source_spec_id && (
           <LayoutGateNotice
@@ -302,16 +249,12 @@ export default function CanvasPage({ projectId }: { projectId: string }) {
         >
           <div className="canvas-stage-frame">
             <CanvasViewport
-              blueprint={
-                blueprint && bim.isSuccess && !bim.isFetching
-                  ? bim.data
-                  : undefined
-              }
+              blueprint={plan.blueprint}
+              systems={plan.systems}
               floor={activeFloor}
               selectedRoomId={selectedRoomId}
               onSelectRoom={handleSelectRoom}
-              disciplineFilter={disciplineFilter}
-              hidden={hidden}
+              visible={plan.visible}
             />
           </div>
         </div>

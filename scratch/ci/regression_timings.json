@@ -90,6 +90,7 @@
         "tests/unit/bim_lapin/test_viewer_scene.py::test_cp1_muji_architectural_geometry_left_and_right",
         "tests/unit/bim_lapin/test_viewer_scene.py::test_a_busy_database_asks_the_browser_to_try_again",
         "tests/unit/bim_lapin/test_viewer_scene.py::test_the_3d_package_is_built_off_the_event_loop",
+        "tests/unit/bim_lapin/test_viewer_scene.py::test_plan_view_sends_systems_and_structure_without_surfaces_or_snapshot",
         "tests/unit/test_bounded_relayout.py::test_relayout_does_not_accept_displaced_solver_result_or_timeout",
         "tests/unit/test_bounded_relayout.py::test_bounded_relayout_mirror_twice_roundtrip_and_fingerprints",
         "tests/unit/test_bounded_relayout.py::test_house_model_proposal_validation_complete_incomplete_wrong_unit_and_conflict",

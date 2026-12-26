@@ -5,6 +5,7 @@ type KonvaShimProps = {
   children?: ReactNode;
   fill?: string;
   height?: number;
+  id?: string;
   style?: CSSProperties;
   text?: string;
   width?: number;
@@ -15,6 +16,7 @@ function createKonvaShim(name: string) {
     children,
     fill,
     height,
+    id,
     style,
     text,
     width,
@@ -23,6 +25,7 @@ function createKonvaShim(name: string) {
       "div",
       {
         "data-konva-node": name,
+        "data-konva-id": id,
         style: {
           background: name === "Rect" ? fill : undefined,
           minHeight: height,
