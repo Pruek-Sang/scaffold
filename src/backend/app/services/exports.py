@@ -2525,7 +2525,7 @@ class ExportService:
         )
         db.add(export)
         await db.commit()
-        await db.refresh(export, attribute_names=["exported_at"])
+        await db.refresh(export, attribute_names=["exported_at", "project_id", "design_run_id"])
 
         logger.info(
             "Generated %s for run %s: %d bytes",
@@ -2536,6 +2536,8 @@ class ExportService:
 
         return {
             "id": str(export_id),
+            "project_id": str(export.project_id),
+            "design_run_id": str(export.design_run_id),
             "document_code": doc_code,
             "document_name": gen_result.document_name,
             "file_format": gen_result.file_format,

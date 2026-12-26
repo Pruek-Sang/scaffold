@@ -23,7 +23,7 @@ def test_lineage_builder_captures_brief_run_and_export_ids() -> None:
         {"spec_id": str(spec_id), "spec_version": 3},
         project_id=str(project_id),
     )
-    lineage.capture_design_run({"id": str(run_id), "spec_id": str(spec_id)})
+    lineage.capture_design_run({"id": str(run_id), "project_id": str(project_id), "spec_id": str(spec_id)})
     lineage.capture_export({"id": str(export_id), "design_run_id": str(run_id)})
 
     lineage.assert_complete()
@@ -42,7 +42,48 @@ def test_lineage_builder_rejects_mismatched_spec_id() -> None:
     )
 
     with pytest.raises(AssertionError, match="spec_id mismatch"):
-        lineage.capture_design_run({"id": str(uuid.uuid4()), "spec_id": str(uuid.uuid4())})
+        lineage.capture_design_run({"id": str(uuid.uuid4()), "project_id": lineage.record.project_id,
+                                    "spec_id": str(uuid.uuid4())})
+    assert lineage.record.design_run_id is None
+
+
+@pytest.mark.parametrize("key", ["project_id", "spec_id", "design_run_id"])
+@pytest.mark.parametrize("missing", [True, False])
+def test_lineage_rejects_foreign_or_missing_links_without_recording_them(key: str, missing: bool) -> None:
+    project, spec, run, export = (str(uuid.uuid4()) for _ in range(4))
+    lineage = LineageBuilder()
+    lineage.capture_brief_response({"spec_id": spec}, project_id=project)
+    design = {"id": run, "project_id": project, "spec_id": spec}
+    if key == "design_run_id":
+        lineage.capture_design_run(design)
+        data = {"id": export, "design_run_id": run}
+        capture = lineage.capture_export
+    else:
+        data = design
+        capture = lineage.capture_design_run
+    if missing:
+        del data[key]
+    else:
+        data[key] = str(uuid.uuid4())
+    before = lineage.record.to_dict()
+    with pytest.raises(AssertionError, match=key):
+        capture(data)
+    assert lineage.record.to_dict() == before
+
+
+def test_switching_run_or_brief_clears_previous_export_and_tag() -> None:
+    project, spec, run, export = (str(uuid.uuid4()) for _ in range(4))
+    lineage = LineageBuilder()
+    lineage.capture_brief_response({"spec_id": spec}, project_id=project)
+    lineage.capture_design_run({"id": run, "project_id": project, "spec_id": spec})
+    with pytest.raises(AssertionError, match="project_id"):
+        lineage.capture_export({"id": export, "project_id": str(uuid.uuid4()), "design_run_id": run})
+    lineage.capture_export({"id": export, "project_id": project, "design_run_id": run})
+    lineage.build_audit_tag()
+    lineage.capture_design_run({"id": str(uuid.uuid4()), "project_id": project, "spec_id": spec})
+    assert lineage.record.export_id is None and lineage.record.audit_tag is None
+    lineage.capture_brief_response({"spec_id": str(uuid.uuid4())}, project_id=project)
+    assert lineage.record.design_run_id is None
 
 
 def test_audit_tag_pattern_supports_current_generator_shape() -> None:
