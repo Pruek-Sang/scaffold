@@ -373,3 +373,36 @@ def test_opening_fit_cannot_use_reserved_gap_beyond_actual_room_contact():
     assert position is not None
     assert 1.1-1e-9 <= position and position+.7 <= 1.9+1e-9, (
         "DOOR_EXCEEDS_ACTUAL_CONTACT_BEFORE_DISTANT_RESERVED_SPAN", position)
+
+
+@pytest.mark.parametrize("column", [1.56, 1.75])
+def test_a_column_splits_the_window_of_a_living_room_instead_of_removing_it(column) -> None:
+    room = _room("Living", "living_room", 0.0, 0.0, 4.55, 3.31)
+    wall = 2
+    # Only one wall can hold a window. The column leaves two stretches that are each too short for a full one.
+    reserved = {(room.room_id, order): [(0.0, 4.55 if order != 4 else 3.31)] for order in (1, 3, 4)}
+    reserved[room.room_id, wall] = [(column - 0.145, column + 0.145)]
+
+    def windows(**options):
+        return [o for o in derive_preliminary_openings([room], reserved_wall_spans=reserved,
+                                                       allow_exterior_entry=False, **options)
+                if o.opening_type == "window"]
+
+    assert windows() == []
+    first, second = sorted(windows(split_public_windows=True), key=lambda o: o.position_along_wall_m)
+    assert (first.wall_order, first.width_m) == (second.wall_order, second.width_m) == (wall, 1.2)
+    assert first.position_along_wall_m >= 0.1 - 1e-9
+    assert first.position_along_wall_m + 1.2 <= column - 0.245 + 1e-6
+    assert second.position_along_wall_m >= column + 0.245 - 1e-6
+    assert second.position_along_wall_m + 1.2 <= 3.21 + 1e-6
+    # Half of both windows is the area that the screening counts.
+    assert 2 * 1.2 * 1.2 / 2 >= 13.904 / 10
+
+
+def test_a_wall_without_two_usable_stretches_stays_without_a_window() -> None:
+    room = _room("Living", "living_room", 0.0, 0.0, 4.55, 3.31)
+    reserved = {(room.room_id, order): [(0.0, 4.55 if order != 4 else 3.31)] for order in (1, 3, 4)}
+    reserved[room.room_id, 2] = [(0.9, 2.4)]
+    openings = derive_preliminary_openings(
+        [room], reserved_wall_spans=reserved, allow_exterior_entry=False, split_public_windows=True)
+    assert not [o for o in openings if o.opening_type == "window"]

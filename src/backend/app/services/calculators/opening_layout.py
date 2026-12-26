@@ -33,6 +33,7 @@ CARPORT_OPEN_SIDE_SUBTYPE = "carport_open_side"
 CARPORT_OPEN_SIDE_RULE = "brief_open_carport_side_v1"
 CASED_OPENING_SUBTYPE = "cased_opening"
 CASED_OPENING_RULE = "brief_room_cased_opening_v1"
+SPLIT_WINDOW_RULE = "brief_room_split_window_v1"
 _HALLWAY_OPEN_TYPES = frozenset({"hallway", "hall", "corridor", "landing", "foyer"})
 # Numerical comparison only: far below the source coordinate precision (0.1mm).
 OPENING_NUMERIC_EPS_M = 1e-9
@@ -644,6 +645,22 @@ def _should_use_cased_opening(
     return False
 
 
+def _window_pair(length: float, occupied: list[tuple[float, float]]) -> list[tuple[float, float]]:
+    """Two equal windows in whole 50 mm steps, one on each side of a column that is too close for a single one."""
+    end = length - OPENING_EDGE_CLEARANCE_M
+    gaps, cursor = [], OPENING_EDGE_CLEARANCE_M
+    for low, high in [*sorted(occupied), (length, length)]:
+        low = min(low - OPENING_EDGE_CLEARANCE_M, end)
+        if low - cursor + OPENING_NUMERIC_EPS_M >= DEFAULT_WINDOW_WIDTH_M:
+            gaps.append((cursor, low - cursor))
+        cursor = max(cursor, high + OPENING_EDGE_CLEARANCE_M)
+    if len(gaps) != 2:
+        return []
+    free = min(PUBLIC_ROOM_WINDOW_WIDTH_M, *(size for _, size in gaps))
+    width = round(math.floor((free + OPENING_NUMERIC_EPS_M) / 0.05 + 1e-6) * 0.05, 3)
+    return [(_centered_position(start, size, width), width) for start, size in gaps]
+
+
 def derive_preliminary_openings(
     rooms: list[RoomLayout], *, assembly_selections: Mapping[str, Any] | None = None,
     reserved_wall_spans: Mapping[tuple[uuid.UUID, int], list[tuple[float, float]]] | None = None,
@@ -655,6 +672,7 @@ def derive_preliminary_openings(
     vehicle_opening_height_m: float = 2.1,
     public_zone_partition_mode: str | None = None,
     ac_target_room_types: frozenset[str] | None = None,
+    split_public_windows: bool = False,
 ) -> list[DerivedOpening]:
     """Derive flexible draft doors/windows from actual room placement.
 
@@ -1030,6 +1048,23 @@ def derive_preliminary_openings(
                 (position, position + width)
             )
             break
+        else:
+            # A living space must not stay without outside air only because a column splits its wall.
+            for wall_order in exterior_walls if split_public_windows and room_type in PUBLIC_WINDOW_ROOM_TYPES else ():
+                key = (room.room_id, wall_order)
+                before = list(occupied_by_wall.get(key, []))
+                pair = _window_pair(_wall_length(room, wall_order), before)
+                occupied_by_wall[key] = before + [(start, start + size) for start, size in pair]
+                if needs_ac_wall and not _room_has_ac_clear_wall():
+                    occupied_by_wall[key], pair = before, []
+                for position, width in pair:
+                    openings.append(DerivedOpening(
+                        room_id=room.room_id, wall_order=wall_order, opening_type="window", opening_subtype="sliding",
+                        width_m=width, height_m=1.2, sill_height_m=0.9, position_along_wall_m=position,
+                        source_rule=SPLIT_WINDOW_RULE,
+                    ))
+                if pair:
+                    break
 
     return apply_preliminary_opening_profiles(openings, selections)
 

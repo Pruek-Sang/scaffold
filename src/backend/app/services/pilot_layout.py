@@ -29,6 +29,7 @@ FIXED_FRAME = "fixed-frame-1217-v1"
 HIP_DRAFT_ROAD_M = 6.0  # Stated draft assumption, not a survey.
 # Half a wall and a 600 x 650 mm washing machine with its hoses, from the wall centre. The machine is an assumption.
 WASHER_CORNER_M = 0.725
+SHARED_AIR_PARTITIONS = "living_dining_open_kitchen_closed"
 UTILITY_BATH_DOOR_M = 0.80
 APPROVED_SCHEMA = "scaffold.approved_layout/1"
 FRAME_STUDIES = {"facade-1217-v1": {MUJI: (11.50, 10.50), HIP: (12.00, 11.00)}}
@@ -284,6 +285,10 @@ def pilot_openings(
         rooms = [replace(r, x=round(total - r.x - r.width, 4)) for r in rooms]
         columns = [(round(total - x, 4), y) for x, y in columns]
     by_id = {r.room_id: r for r in rooms}
+    if balance_front:
+        # The inner living or dining room has no outside wall. It shares air through a wide opening
+        # unless the brief already sets how the public rooms are divided.
+        partitions = partitions or SHARED_AIR_PARTITIONS
     reservations = compute_column_wall_reservations(
         rooms, columns, col_half_clearance_m=section_m / 2 + 0.02
     )
@@ -441,6 +446,7 @@ def hip_openings(
         vehicle_opening_height_m=height,
         public_zone_partition_mode=partitions,
         ac_target_room_types=targets,
+        split_public_windows=fixed_frame,
     )
     # Keep the two opposing bathroom leaves out of the narrow hall.
     proposed = [
