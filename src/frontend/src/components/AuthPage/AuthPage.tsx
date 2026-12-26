@@ -22,6 +22,18 @@ const TOTP_REQUIRED = "E401005";
 /** Where the reader was going before sign-in. Only the router sets this, so it stays in the app. */
 export type ReturnState = { returnTo?: string } | null;
 
+function authError(error: unknown, isLogin: boolean) {
+  if (error instanceof Error && error.message && !/[ก-๛]/.test(error.message)) {
+    return error.message;
+  }
+  if (error instanceof ApiError) {
+    if (error.code === TOTP_REQUIRED) return "Enter a valid verification code.";
+    if (error.code === "E401001") return "Invalid email or password.";
+    if (error.status === 429) return "Too many attempts. Try again later.";
+  }
+  return isLogin ? "Sign in failed. Try again." : "Could not create account.";
+}
+
 export function AuthPage({ mode }: { mode: "login" | "register" }) {
   const navigate = useNavigate();
   const returnState = useLocation().state as ReturnState;
@@ -73,7 +85,7 @@ export function AuthPage({ mode }: { mode: "login" | "register" }) {
   };
 
   return (
-    <main className="login-page">
+    <main className="login-page" lang="en">
       <div className="login-screen">
         <section aria-labelledby="auth-title" className="auth-card login-card">
           <div className="login-brand">
@@ -151,9 +163,7 @@ export function AuthPage({ mode }: { mode: "login" | "register" }) {
             ) : null}
             {authMutation.isError ? (
               <p className="login-error" role="alert">
-                {authMutation.error instanceof Error
-                  ? authMutation.error.message
-                  : "Sign in failed"}
+                {authError(authMutation.error, isLogin)}
               </p>
             ) : null}
             <button

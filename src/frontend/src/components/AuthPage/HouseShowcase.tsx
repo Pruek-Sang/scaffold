@@ -40,7 +40,9 @@ export default function HouseShowcase() {
       data-testid="house-showcase"
     >
       <div className="login-art-head">
-        <span className="login-art-name">{HOUSE_NAMES[house]}</span>
+        <span className="login-art-name" lang="th">
+          {HOUSE_NAMES[house]}
+        </span>
         <div
           className="login-picks"
           role="group"
@@ -51,6 +53,7 @@ export default function HouseShowcase() {
               aria-label={name}
               aria-pressed={house === index}
               key={name}
+              lang="th"
               onClick={() => showRef.current?.choose(index)}
               type="button"
             >

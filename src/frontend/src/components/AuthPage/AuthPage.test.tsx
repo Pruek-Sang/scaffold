@@ -65,13 +65,36 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   useAuthStore.getState().clearAuth();
+  vi.unstubAllEnvs();
   vi.restoreAllMocks();
 });
 
-it("hides the AGY TEST badge on the main site", () => {
+for (const path of ["/login", "/register"] as const) {
+  it(`keeps the test warning off the main site at ${path}`, () => {
+    vi.stubEnv("VITE_AGY_TEST", "false");
+    open(path);
+    expect(screen.queryByText(/AGY TEST/i)).toBeNull();
+    expect(screen.getByRole("main")).toHaveAttribute("lang", "en");
+    expect(screen.getByRole("main")).not.toHaveTextContent(/[ก-๛]/);
+  });
+
+  it(`marks the test environment at ${path}`, () => {
+    vi.stubEnv("VITE_AGY_TEST", "true");
+    open(path);
+    expect(screen.getByText("AGY TEST · Synthetic data only")).toBeVisible();
+  });
+}
+
+it("keeps sign-in feedback in English when the API returns Thai", async () => {
+  vi.spyOn(api, "loginUser").mockRejectedValueOnce(
+    new api.ApiError("ต้องใช้รหัสยืนยัน", 401, "E401005"),
+  );
   open("/login");
-  expect(screen.queryByText(/AGY TEST/i)).toBeNull();
-  expect(screen.getByRole("heading", { name: "Sign in" })).toBeVisible();
+  signIn();
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "Enter a valid verification code.",
+  );
+  expect(screen.getByLabelText(TOTP_FIELD)).toBeVisible();
 });
 
 it("opens the code field when the account needs one and sends the code", async () => {

@@ -1123,30 +1123,54 @@ test.describe("SCAFFOLD frontend smoke", () => {
       // Reduced motion shows a chosen house at once, and must not start by itself.
       await page.emulateMedia({ reducedMotion: "reduce" });
       await page.setViewportSize({ width, height });
+      const start = new Date("2026-12-27T00:00:00Z");
+      await page.clock.install({ time: start });
+      await page.clock.pauseAt(new Date(start.getTime() + 60000));
       await page.goto("/login");
       const show = page.getByTestId("house-showcase");
       await expect(show.locator(".house-building")).toHaveCount(3);
       await expect(show).toHaveAttribute("data-playing", "false");
+      await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
+      await expect(page.locator(".login-card")).not.toContainText(/[ก-๛]/);
+      await expect(page.getByText(/AGY TEST/i)).toHaveCount(0);
+      await expect(page).not.toHaveTitle(/AGY TEST/i);
       await expect(show.getByRole("slider")).toHaveCount(0);
       await page.getByRole("button", { name: "Use two-factor code (TOTP)" }).click();
       await expect(page.getByLabel("6-digit verification code")).toBeFocused();
       for (const house of ["บ้านจั่วดินเผา", "บ้านสวนลอยฟ้า", "บ้านจั่วคู่"]) {
         await show.getByRole("button", { name: house, exact: true }).click();
         await expect(show.locator(".login-art-name")).toHaveText(house);
-        const covered = await page.evaluate(() => {
-          const fields = [...document.querySelectorAll<HTMLElement>(".login-card > *")]
-            .filter(field => field.offsetWidth).map(field => field.getBoundingClientRect());
-          return [...document.querySelectorAll<SVGGElement>(".house-part")].filter(part => {
-            const box = part.getBoundingClientRect();
-            return box.width > 0 && Number(part.style.opacity) > 0.02 && fields.some(field =>
-              box.left < field.right && box.right > field.left && box.top < field.bottom && box.bottom > field.top);
-          }).map(part => part.dataset.part);
-        });
-        expect(covered, `${house}`).toEqual([]);
+        // Run the real animation through the assembled, opening and fully
+        // open frames. Choosing a house resets its clock in reduced motion.
+        await show.getByRole("button", { name: "Play animation" }).click();
+        let previous = 0;
+        for (const elapsed of [0, 2900, 4390]) {
+          if (elapsed > previous) await page.clock.runFor(elapsed - previous);
+          previous = elapsed;
+          const covered = await page.evaluate(() => {
+            const fields = [...document.querySelectorAll<HTMLElement>(".login-card > *")]
+              .filter(field => field.offsetWidth).map(field => field.getBoundingClientRect());
+            return [...document.querySelectorAll<SVGGElement>(".house-part")].filter(part => {
+              const box = part.getBoundingClientRect();
+              return box.width > 0 && Number(part.style.opacity) > 0.02 && fields.some(field =>
+                box.left < field.right && box.right > field.left && box.top < field.bottom && box.bottom > field.top);
+            }).map(part => part.dataset.part);
+          });
+          expect(covered, `${house} at ${elapsed} ms`).toEqual([]);
+        }
+        await show.getByRole("button", { name: "Pause animation" }).click();
+        await show.getByRole("button", { name: house, exact: true }).click();
       }
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       const name = `login-${width}.png`;
       await page.screenshot({ fullPage: true, path: process.env.CI ? `../../_cb_live_report/${name}` : info.outputPath(name) });
+      await page.getByRole("link", { name: "Create account" }).click();
+      await expect(page.getByRole("heading", { name: "Create account" })).toBeVisible();
+      await expect(page.getByLabel("Display name")).toBeVisible();
+      await expect(page.locator(".login-card")).not.toContainText(/[ก-๛]/);
+      await expect(show.getByRole("slider")).toHaveCount(0);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      if (process.env.CI) await page.screenshot({ fullPage: true, path: `../../_cb_live_report/register-${width}.png` });
       expect(problems).toEqual([]);
     });
   }
