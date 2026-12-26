@@ -27,7 +27,7 @@ from app.services.generators.pdf_design_system import (
     short_audit_ref,
 )
 from app.services.generators.pdf_fonts import get_pdf_font_name
-from app.services.sanitary_site_works import site_quantities
+from app.services.sanitary_site_works import grease_coordination, site_quantities, treatment_coordination
 
 TEXT = 10.5
 SYSTEMS = {"supply": "น้ำดี", "drain": "น้ำทิ้ง"}
@@ -298,6 +298,17 @@ def draw_site_system_views(
         c.setFillColor(INK_PRIMARY)
         c.drawString(cursor + 31, y + 8, name)
         cursor += 104
+    grease = grease_coordination(works)
+    if grease:
+        note = "ดักไขมัน · HOLD · ตรวจรหัสซิงก์"
+        if "connections" in grease:
+            note = (f"{len(grease['connections'])} ซิงก์ · สมมติต่อจุด "
+                    f"{grease['assumed_l_per_sink']:g} L / DU {grease['drainage_unit_lps']:g} L/s "
+                    f"= {grease['volume_equivalent_s']:g} s · เทียบปริมาตรเท่านั้น · HOLD")
+        if c.stringWidth(note, get_pdf_font_name(), TEXT) <= x + width - cursor - 4:
+            c.drawString(cursor, y + 8, note)
+        else:
+            c.drawString(cursor, y + 8, "ดักไขมัน HOLD · ดู BOQ-SAN")
 
 
 def draw_site_profiles(
@@ -327,13 +338,47 @@ def treatment_lines(works: dict[str, Any]) -> tuple[str, str]:
     """Sizing basis and access of the treatment tank. The product still decides its real body."""
     row = works["treatment"]
     needed = "–" if row["needed_l"] is None else f"{float(row['needed_l']):g}"
-    body = f"ขนาดถังเทียบ {row['body_model']} · " if row.get("body_model") else ""
+    body = f"เผื่อที่ตาม {row['body_model']} · " if row.get("body_model") else ""
+    check = treatment_coordination(works)
+    level = "ระดับหลังถังและฝารอตรวจ"
+    if check and "top_m" in check:
+        level = (f"หลังถัง {check['top_m']:+.3f} ม. · ฝาร่าง {check['lid_m']:+.3f} ม. "
+                 f"({check['lid_above_datum_mm']:+d} มม. จากดินสมมติ)")
     return (
-        f"ST-01 ผู้ใช้ {row['occupants'] or '–'} คน · ปริมาตรที่คำนวณ {needed} ลิตร · ถังในแบบ {row['litres']:g} ลิตร "
+        f"ST-01 ผู้ใช้ {row['occupants'] or '–'} คน · คำนวณ {needed} ลิตร · ในแบบ {row['litres']:g} ลิตร "
         f"· {body}รุ่น ปากท่อ ฐานและท่ออากาศรอผู้ผลิต",
-        f"ฝาอย่างต่ำ {row['lid_m']:+.3f} · ห่างบ้าน {row['house_gap_m']:.2f} ม. · ห่างแนวเขต {row['boundary_gap_m']:.2f} ม. "
-        "· ต้องเหลือทางเปิดฝาและสูบตะกอน",
+        f"{level} · ห่างบ้าน {row['house_gap_m']:.2f} ม. · ห่างเขต {row['boundary_gap_m']:.2f} ม. "
+        "· HOLD ตรวจระดับจริง น้ำขัง ทางเปิดฝาและสูบตะกอน",
     )
+
+
+def _coordination_notes(works: dict[str, Any]) -> list[str]:
+    notes = []
+    treatment = treatment_coordination(works)
+    if treatment and "reason" in treatment:
+        notes.append(f"ST-01 HOLD · {treatment['reason']}")
+    elif treatment:
+        notes.append(f"ST-01 HOLD · ดินสมมติ {treatment['datum_m']:+.3f} ม. "
+                     f"· ฝาลบหลังถัง {treatment['lid_above_top_mm']:+d} มม. · ยังไม่ทราบระยะพ้นน้ำท่วม")
+        notes.append("ใช้หมุดเดียวกันสำรวจระดับดินสำเร็จ ระดับฝาจริงและน้ำขัง ตรวจทางเข้าซ่อมและสูบตะกอน")
+        delta = treatment["volume_delta_l"]
+        if delta is not None:
+            notes.append(f"ถังในแบบลบปริมาตรที่คำนวณ {delta:+g} ลิตร · "
+                         + ("ต่ำกว่าค่าคำนวณ ต้องทวนขนาด" if delta < 0 else "รอยืนยันความจุใช้งานจริง"))
+        if treatment["different_body_volume"]:
+            notes.append("HOLD · ความจุถังเทียบต่างจากแบบ ใช้เพื่อเผื่อพื้นที่เท่านั้น ห้ามแทนปริมาตรหรือยอดใน BOQ")
+    grease = grease_coordination(works)
+    if grease and "reason" in grease:
+        notes.append(f"ดักไขมัน HOLD · {grease['reason']}")
+    elif grease:
+        notes.append(f"ดักไขมัน HOLD · {len(grease['connections'])} จุด จุดละ 1 ถัง "
+                     f"· สมมติจาก {grease['basis']}")
+        for mark, sink in grease["connections"]:
+            notes.append(f"{mark} ซิงก์ {sink} · {grease['assumed_l_per_sink']:g} ลิตร "
+                         f"÷ DU {grease['drainage_unit_lps']:g} ลิตร/วินาที = {grease['volume_equivalent_s']:g} วินาที")
+        notes.append("DU เป็นหน่วยน้ำทิ้งในแบบ เวลาที่เทียบเป็นเพียงปริมาตรหารด้วย DU ห้ามใช้เป็นเวลากักหรือเลือกขนาด")
+        notes.append("รอวัดอัตราไหลจริง ปริมาตรใช้งาน พื้นที่ใต้ซิงก์และทางล้างถัง ตรวจรุ่นและรอบล้างกับผู้ผลิต")
+    return notes
 
 
 def _treatment_lines(c: pdf_canvas.Canvas, works: dict[str, Any], x: float, y: float) -> None:
@@ -558,11 +603,13 @@ def site_works_sheet(book: Any, works: dict[str, Any]) -> None:
               float(node["level_m"]), "–" if out is None else float(out)))
     line(())
     line(("งานที่รอ",), title=True)
-    for text in (*(treatment_lines(works) if works.get("treatment") else ()), *(works.get("valves") or ()),
+    for text in (*(treatment_lines(works) if works.get("treatment") else ()), *_coordination_notes(works),
+                 *(works.get("valves") or ()),
                  *(f"ยังไม่ได้ร่าง{MISSING[k]}: {v}" for k, v in sorted(works["missing"].items())),
                  *works["holds"]):
         line((text,))
         page.merge_cells(start_row=page.max_row, end_row=page.max_row, start_column=1, end_column=8)
+        page.row_dimensions[page.max_row].height = 36
     page.merge_cells("A1:H1")
     for column, width in zip("ABCDEFGH", (12, 14, 26, 14, 18, 18, 18, 14), strict=True):
         page.column_dimensions[column].width = width
