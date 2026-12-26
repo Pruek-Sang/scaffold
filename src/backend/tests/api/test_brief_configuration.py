@@ -875,9 +875,9 @@ async def test_muji_review_is_explicit_and_records_measured_area(
     assert electrical["meter"]["sizing_current_a"] == electrical["main_breaker_a"]
     assert electrical["preliminary_panel"]["status"] == "derived_preliminary"
     assert electrical["preliminary_panel"]["construction_release"] is False
-    assert electrical["preliminary_panel"]["occupied_by_row"] == [17, 12]
-    assert electrical["preliminary_panel"]["remaining_modules"] == 7
-    assert electrical["preliminary_panel"]["spare_ways"] == [14, 15, 16]
+    assert electrical["preliminary_panel"]["occupied_by_row"] == [17, 10]
+    assert electrical["preliminary_panel"]["remaining_modules"] == 9
+    assert electrical["preliminary_panel"]["spare_ways"] == [13, 14, 15, 16]
     assert frozen["preliminary_basis"]["panel"]["main_breaker_type"] == "MCB_2P_80A_10kA"
     assert electrical["service_equipment"]["main_breaker_type"] == "MCB"
     assert electrical["service_equipment"]["main_breaker_poles"] == 2
@@ -885,11 +885,11 @@ async def test_muji_review_is_explicit_and_records_measured_area(
     assert [basis[k] for k in ("main_ic_ka", "bus_rating_a", "usable_ways", "module_capacity")] == [10, 100, 16, 36]
     layout = basis["way_layout"]
     assert layout["layout_kind"] == "din_rail_two_rows"
-    assert layout["circuit_slots"] == {f"C-{n:02}": [n] for n in range(1, 14)}
+    assert layout["circuit_slots"] == {f"C-{n:02}": [n] for n in range(1, 13)}
     occupied = {(1, m) for m in (1, 2, 3)}
     for slot, way in enumerate(layout["ways"], 1):
         assert way["slot"] == slot and way["phase"] == "L1" and way["modules"] == 2
-        assert way["row"] == (1 if slot <= 7 else 2) and way["reserved"] == (slot > 13)
+        assert way["row"] == (1 if slot <= 7 else 2) and way["reserved"] == (slot > 12)
         for module in (way["start_module"], way["start_module"] + 1):
             assert 1 <= module <= 18 and (way["row"], module) not in occupied
             occupied.add((way["row"], module))
@@ -920,9 +920,8 @@ async def test_muji_review_is_explicit_and_records_measured_area(
     apply_preliminary_panel(custom, frozen["mep_design_basis"])
     assert custom["service_equipment"] == {"main_breaker_type": "MCCB"}
     assert "panel_basis" not in custom
-    assert len(electrical["circuits"]) == 13
-    fan = electrical["circuits"][-1]
-    assert (fan["circuit_id"], fan["load_type"], fan["quantity"], fan["power_w"]) == ("C-13", "ventilation_fan", 3, 81)
+    assert len(electrical["circuits"]) == 12  # Fans are sized for the fixed frame only, and this run has no frame study.
+    assert all(row["load_type"] != "ventilation_fan" for row in electrical["circuits"])
     assert all(row["rcd_type"] == "RCBO 30mA" for row in electrical["circuits"])
     panel = electrical["service_panel_placement"]
     review = panel["placement_review"]
@@ -1193,6 +1192,8 @@ async def _frame_readback(
             # Remove both sets of centre estimates from the pinned baseline.
             # C-01..07 = 4405.53. C-08..12 = 2561.10 wire + 682.92 conduit on both hands.
             expected = Decimal("184767.05") - Decimal("4405.53") - Decimal("3244.02")
+            # The living and dining rooms share an opening now, so one 900 mm inner door is gone.
+            expected -= Decimal("5000")
             # Strip the two retired migration-029 allowances from the historical baseline only.
             held = _sourced_selections(snapshot, hip=False)
             assert held.isdisjoint(billed)
@@ -1203,6 +1204,8 @@ async def _frame_readback(
             branches = [c for c in electrical["circuits"] if c.get("branch_route")]
             assert len(branches) == len(electrical["circuits"]) == 13 and branch in branches
             assert {c["circuit_id"] for c in branches} == {f"C-{i:02d}" for i in range(1, 14)}
+            fan, = (c for c in branches if c["load_type"] == "ventilation_fan")
+            assert (fan["circuit_id"], fan["quantity"], fan["power_w"]) == ("C-13", 3, 81)
             for circuit in branches:
                 key, route = circuit["circuit_id"], circuit["branch_route"]
                 assert circuit["route_length_m"] == pytest.approx(max(route["path_lengths_m"].values()), abs=.00501)
@@ -1211,7 +1214,7 @@ async def _frame_readback(
                 wire = sum(length * count for length, count in lengths) / 10000
                 pipe = sum(length for length, _ in lengths) / 10000
                 pipe_rate = {16: 12, 20: 18, 25: 28, 32: 45, 40: 70}[circuit["conduit_size_mm"]]
-                for kind, length, rate in (("cable", wire, 9.5 if circuit["type"] == "lighting" else 15),
+                for kind, length, rate in (("cable", wire, {1.5: 9.5, 2.5: 15}[circuit["wire_mm2"]]),
                                            ("conduit", pipe, pipe_rate)):
                     value = round(length * 1.10, 2)
                     assert float(billed[f"boq.electrical.{kind}.{key}"]) == value
