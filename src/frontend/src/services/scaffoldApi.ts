@@ -634,6 +634,34 @@ export type StudyRoom = {
   clear_polygon_m: [number, number][];
   net_m2: number;
 };
+export type StudyFloor = {
+  rooms: StudyRoom[];
+  openings: {
+    axis_m: [[number, number], [number, number]];
+    subtype: string;
+  }[];
+  stair?: {
+    level_mm: number;
+    riser_count: number;
+    rise_mm: number;
+    going_mm: number;
+    access_width_mm: number;
+    reservation_polygon_m: [number, number][];
+    slab_opening_polygon_m: [number, number][];
+    treads_m: [number, number][][];
+  };
+  gross_m2: number;
+  areas_m2: {
+    interior: number;
+    carport: number;
+    terrace: number;
+    thresholds: number;
+    walls: number;
+    stairs: number;
+    void: number;
+    courtyard: number;
+  };
+};
 export type FrameStudy = {
   archetype_id: string;
   catalog_version: string;
@@ -647,21 +675,7 @@ export type FrameStudy = {
   lot: "NEEDS_REVIEW" | "TOO_SMALL" | "CHECKED_RECTANGLE";
   sides: Record<
     "left" | "right",
-    {
-      rooms: StudyRoom[];
-      openings: {
-        axis_m: [[number, number], [number, number]];
-        subtype: string;
-      }[];
-      gross_m2: number;
-      areas_m2: {
-        interior: number;
-        carport: number;
-        terrace: number;
-        thresholds: number;
-        walls: number;
-      };
-    }
+    StudyFloor & { upper?: StudyFloor; interior_total_m2: number }
   >;
 };
 export type CardPreview = {

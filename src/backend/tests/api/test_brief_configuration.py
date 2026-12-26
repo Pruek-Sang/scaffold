@@ -455,6 +455,39 @@ async def test_preview_is_read_only_and_submit_is_a_single_governed_turn(
             assert net < gross - bay_area
         assert (await test_session.execute(query)).scalar_one() == 0
 
+    for key, gross in (("SC-2F-SHED", 104.5), ("SC-2F-MODGABLE", 90)):
+        reply = await async_client.post(root + "/configuration-preview", headers=auth_headers_fixture, json={
+            "content": "บ้านสองชั้น",
+            "reference": {**reference, "archetype_id": key},
+        })
+        assert reply.status_code == 200, reply.text
+        review = reply.json()["review"]
+        assert "pilot" not in review and not review["reference"]["pilot_layout_supported"]
+        plans = review["frame_study"]["sides"]
+        assert set(plans) == {"left", "right"}
+        assert plans["left"]["interior_total_m2"] == plans["right"]["interior_total_m2"]
+        for ground in plans.values():
+            upper = ground["upper"]
+            assert ground["stair"]["reservation_polygon_m"] == upper["stair"]["reservation_polygon_m"]
+            assert upper["areas_m2"]["void"] > 0 and upper["areas_m2"]["stairs"] > 0
+            assert upper["areas_m2"]["carport"] == 0 and ground["areas_m2"]["carport"] == 30.25
+            assert ground["areas_m2"]["void"] == 0
+            assert ground["interior_total_m2"] == pytest.approx(
+                ground["areas_m2"]["interior"] + upper["areas_m2"]["interior"])
+            for level in (ground, upper):
+                assert level["circulation"] == "complete"
+                assert level["gross_m2"] == gross
+                assert sum(level["areas_m2"].values()) == pytest.approx(gross)
+                assert len([o for o in level["openings"] if o["subtype"] == "stair_passage"]) == 1
+                stair = level["stair"]
+                assert stair["headroom"] == "needs_data"
+                assert stair["riser_count"] * stair["rise_mm"] == stair["level_mm"]
+                assert len(stair["treads_m"]) == stair["riser_count"] - 2
+                shaft = Polygon(stair["reservation_polygon_m"])
+                for room in level["rooms"]:
+                    assert Polygon(room["clear_polygon_m"]).intersection(shaft).area == 0
+        assert (await test_session.execute(query)).scalar_one() == 0
+
     for intent in ("installed", "none"):
         preview = await async_client.post(root + "/configuration-preview", headers=auth_headers_fixture,
             json={"content": text, "fields": {**fields, "solar.intent": intent}, "reference": REFERENCE})

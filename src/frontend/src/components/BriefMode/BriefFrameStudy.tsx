@@ -13,6 +13,9 @@ const roomsTh: Record<string, string> = {
   terrace: "เฉลียง",
   utility: "ซักล้าง",
   storage: "เก็บของ",
+  balcony: "ระเบียง",
+  courtyard: "ลานเปิดโล่ง",
+  void: "ช่องโล่ง",
 };
 
 const plotTh = {
@@ -23,7 +26,8 @@ const plotTh = {
 
 function label(room: StudyRoom) {
   const name = roomsTh[room.type] ?? room.code;
-  if (!["bedroom", "bathroom", "terrace"].includes(room.type)) return name;
+  if (!["bedroom", "bathroom", "terrace", "balcony"].includes(room.type))
+    return name;
   return name + " " + Number(room.code.split("-")[1]);
 }
 
@@ -43,7 +47,12 @@ type Hand = keyof FrameStudy["sides"];
 export function BriefFrameStudy({ study }: { study: FrameStudy }) {
   const [hand, setHand] = useState<Hand>("left");
   const [selected, setSelected] = useState<string>();
-  const side = study.sides[hand];
+  const [floor, setFloor] = useState<1 | 2>(1);
+  const ground = study.sides[hand];
+  const side = floor === 2 && ground.upper ? ground.upper : ground;
+  const stair = side.stair;
+  const points = (polygon: [number, number][]) =>
+    polygon.map(([x, y]) => `${x},${study.depth_m - y}`).join(" ");
   const active = side.rooms.find((room) => room.code === selected);
   const area = side.areas_m2;
   const width = study.width_m;
@@ -52,8 +61,8 @@ export function BriefFrameStudy({ study }: { study: FrameStudy }) {
   return (
     <details className="brief-study" open>
       <summary>
-        {study.archetype_id} · พื้นที่ภายในสุทธิ {area.interior.toFixed(2)}{" "}
-        ตร.ม.
+        {study.archetype_id} · พื้นที่ภายในสุทธิ{" "}
+        {ground.interior_total_m2.toFixed(2)} ตร.ม.
       </summary>
       <small>
         HOLD · ผังร่างสมมติจากกรอบแคตตาล็อกสำหรับทวนพื้นที่
@@ -82,12 +91,57 @@ export function BriefFrameStudy({ study }: { study: FrameStudy }) {
               จอดขวา
             </button>
           </div>
+          {ground.upper && (
+            <div className="study-choice" role="group" aria-label="ชั้นที่แสดง">
+              {([1, 2] as const).map((n) => (
+                <button
+                  key={n}
+                  type="button"
+                  aria-pressed={floor === n}
+                  onClick={() => {
+                    setSelected(undefined);
+                    setFloor(n);
+                  }}
+                >
+                  ชั้น {n}
+                </button>
+              ))}
+            </div>
+          )}
           <svg
             viewBox={`0 0 ${width} ${depth}`}
             role="img"
             aria-label={`ผังร่าง${orientation} กว้าง ${width} ลึก ${depth} เมตร`}
           >
             <rect width={width} height={depth} fill="var(--ink)" />
+            {stair && (
+              <g>
+                <polygon
+                  points={points(stair.reservation_polygon_m)}
+                  fill="var(--line)"
+                  stroke="var(--ink)"
+                  strokeWidth={study.wall_mm / 1000}
+                />
+                {floor === 2 && (
+                  <polygon
+                    points={points(stair.slab_opening_polygon_m)}
+                    fill="var(--paper)"
+                    stroke="#bf8535"
+                    strokeDasharray="0.14 0.08"
+                    strokeWidth={0.06}
+                  />
+                )}
+                {stair.treads_m.map((quad, i) => (
+                  <polygon
+                    key={i}
+                    points={points(quad)}
+                    fill="none"
+                    stroke="var(--ink)"
+                    strokeWidth={0.035}
+                  />
+                ))}
+              </g>
+            )}
             {side.rooms.map((room, index) => {
               const { x, y } = bounds(room);
               const hit = room.code === selected;
@@ -98,9 +152,7 @@ export function BriefFrameStudy({ study }: { study: FrameStudy }) {
                   </title>
                   <polygon
                     fill={hit ? "var(--active)" : "var(--paper)"}
-                    points={room.clear_polygon_m
-                      .map(([u, v]) => `${u},${depth - v}`)
-                      .join(" ")}
+                    points={points(room.clear_polygon_m)}
                   />
                   <text
                     x={x}
@@ -147,7 +199,7 @@ export function BriefFrameStudy({ study }: { study: FrameStudy }) {
           </p>
         </figure>
         <div>
-          <strong>พื้นที่วัดจากผัง (ตร.ม.)</strong>
+          <strong>พื้นที่วัดจากผังชั้น {floor} (ตร.ม.)</strong>
           <div className="study-rooms">
             {side.rooms.map((room, index) => (
               <button
@@ -168,15 +220,34 @@ export function BriefFrameStudy({ study }: { study: FrameStudy }) {
         </div>
       </div>
       <p>
-        ภายในรวมทางเดิน {area.interior.toFixed(2)} · โรงรถ {study.parking_count}{" "}
-        คัน {area.carport.toFixed(2)} · เฉลียง {area.terrace.toFixed(2)} · ผนัง{" "}
+        ภายในรวมทางเดิน {area.interior.toFixed(2)}
+        {floor === 1 && (
+          <>
+            {" "}
+            · โรงรถ {study.parking_count} คัน {area.carport.toFixed(2)}
+          </>
+        )}
+        {area.terrace > 0 && <> · เฉลียงและระเบียง {area.terrace.toFixed(2)}</>}
+        {area.courtyard > 0 && <> · ลานเปิดโล่ง {area.courtyard.toFixed(2)}</>}
+        {area.stairs > 0 && <> · บันไดและชานพัก {area.stairs.toFixed(2)}</>}
+        {area.void > 0 && <> · ช่องโล่ง {area.void.toFixed(2)}</>} · ผนัง{" "}
         {area.walls.toFixed(2)} · ธรณีและช่องผ่าน {area.thresholds.toFixed(2)}{" "}
         ตร.ม.
       </p>
       <p>
-        <strong>รวม {side.gross_m2.toFixed(2)} ตร.ม.</strong> · สมมติผนัง{" "}
-        {study.wall_mm} มม. ใช้ค่าก่อนปัดเศษในการรวม
+        <strong>
+          กรอบชั้น {floor} รวม {side.gross_m2.toFixed(2)} ตร.ม.
+        </strong>{" "}
+        · สมมติผนัง {study.wall_mm} มม. ใช้ค่าก่อนปัดเศษในการรวม
       </p>
+      {stair && (
+        <p>
+          สมมติระหว่างชั้น {stair.level_mm} มม. · บันได {stair.riser_count}{" "}
+          ลูกตั้ง สูง {stair.rise_mm} มม. ลูกนอน {stair.going_mm} มม.
+          ทางเข้ากว้าง {stair.access_width_mm} มม. ยังต้องตรวจระยะเหนือศีรษะ
+          ราวกันตกและโครงสร้าง
+        </p>
+      )}
       <p className="study-plot">
         {plotTh[study.lot]} · ขนาดแปลงสำหรับทวน {study.required_width_m} ×{" "}
         {study.required_depth_m} ม.

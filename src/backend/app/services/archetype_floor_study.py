@@ -11,25 +11,32 @@ from pydantic import BaseModel, ConfigDict, TypeAdapter
 from shapely.geometry import Polygon, box
 from shapely.ops import unary_union
 
+from app.services.archetype_stair_study import LEVEL_MM, study_stair
 from app.services.pilot_area_ledger import EPS, measure_pilot_floor
 from app.services.pilot_layout import reject
 
 
-class Frame(BaseModel):
+class StudyFloor(BaseModel):
     model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
 
-    archetype_id: str
-    catalog_version: str
-    width_mm: int
-    depth_mm: int
-    parking_count: Literal[1, 2]
     # Code, use, left, front, right and back axes in mm from the front-left axes.
     spans: tuple[tuple[str, str, int, int, int, int], ...]
     # Host, wall (1 front, then CCW), start and width in mm, subtype and far room.
     cuts: tuple[tuple[str, Literal[1, 2, 3, 4], int, int,
                       Literal["single_swing", "sliding", "cased_opening", "vehicle_open_front",
                               "window", "high_window"], str | None], ...]
-    wall_mm: int = 150
+
+
+class Frame(StudyFloor):
+    archetype_id: str
+    catalog_version: str
+    width_mm: int
+    depth_mm: int
+    parking_count: Literal[1, 2]
+    wall_mm: Literal[150] = 150
+    profile: Literal["single", "two_storey"] = "single"
+    upper: StudyFloor | None = None
+    stair_front_mm: int | None = None
 
 
 @lru_cache(maxsize=1)
@@ -43,8 +50,9 @@ def _frames() -> dict[tuple[str, str], Frame]:
     return index
 
 
-@lru_cache(maxsize=8)
-def _measured_side(frame: Frame, mirror: bool) -> dict[str, Any]:
+def _measure_floor(
+    frame: Frame, floor: StudyFloor, floor_number: int, mirror: bool,
+) -> dict[str, Any]:
     """Feed both hands through the same wall and circulation ledger as persisted floors."""
     rooms: list[SimpleNamespace] = []
     vertices: list[SimpleNamespace] = []
@@ -59,7 +67,7 @@ def _measured_side(frame: Frame, mirror: bool) -> dict[str, Any]:
         xx = frame.width_mm - frame.wall_mm - x if mirror else x
         return ((xx + frame.wall_mm / 2) / 1000, (y + frame.wall_mm / 2) / 1000)
 
-    for code, kind, left, front, right, back in frame.spans:
+    for code, kind, left, front, right, back in floor.spans:
         if left >= right or front >= back:
             raise reject("Invalid study room dimensions.", room=code)
         corners = [
@@ -75,7 +83,7 @@ def _measured_side(frame: Frame, mirror: bool) -> dict[str, Any]:
                 end_x_m=xx, end_y_m=yy, thickness_m=wall_m, height_m=2.8,
             ))
 
-    for index, (host, order, start, span, subtype, other) in enumerate(frame.cuts):
+    for index, (host, order, start, span, subtype, other) in enumerate(floor.cuts):
         window = subtype in {"window", "high_window"}
         kind = "opening" if subtype in {"vehicle_open_front", "cased_opening"} else "door"
         sill, height = (1.6, 0.5) if subtype == "high_window" else (0.9, 1.2)
@@ -87,13 +95,24 @@ def _measured_side(frame: Frame, mirror: bool) -> dict[str, Any]:
             connects_to_room_id=other,
         ))
 
-    # A local zero datum is enough for a plan-only study. Do not publish the
-    # placeholder levels or any structural quantities as project information.
+    shaft = None
+    stair_info: dict[str, Any] = {}
+    if frame.stair_front_mm is not None:
+        shaft, stair_info = study_stair(
+            archetype_id=frame.archetype_id, width_mm=frame.width_mm, wall_mm=frame.wall_mm,
+            front_mm=frame.stair_front_mm, mirror=mirror, floor_number=floor_number,
+            rooms=rooms, walls=walls, openings=openings,
+        )
+    # Use a local datum only. No coordination or structural approval follows.
+    level = (floor_number - 1) * LEVEL_MM / 1000
     takeoff = measure_pilot_floor(
-        SimpleNamespace(id="study", floor_number=1, level_z_m=0, z_top_m=0, slab_thickness_m=0.1),
-        rooms, vertices, walls, openings,
+        SimpleNamespace(id="study", floor_number=floor_number, level_z_m=level, z_top_m=level, slab_thickness_m=0.1),
+        rooms, vertices, walls, openings, stair=shaft,
     )
     polygons = [Polygon(r["axis_polygon_m"]) for r in takeoff["rooms"]]
+    if shaft:
+        polygons.append(Polygon(takeoff["stair"]["reservation_polygon_m"]))
+        stair_info.update(takeoff["stair"])
     shell = box(wall_m / 2, wall_m / 2, width - wall_m / 2, depth - wall_m / 2)
     if (shell.symmetric_difference(unary_union(polygons)).area > EPS
             or abs(takeoff["gross_m2"] - width * depth) > EPS):
@@ -123,7 +142,7 @@ def _measured_side(frame: Frame, mirror: bool) -> dict[str, Any]:
             raise reject("Insufficient clear corridor width.", room=row["code"])
         if kind == "bedroom" and row["code"] not in windowed:
             raise reject("Bedroom missing an exterior window.", room=row["code"])
-    if not any(op.opening_subtype == "vehicle_open_front"
+    if floor_number == 1 and not any(op.opening_subtype == "vehicle_open_front"
                and op.wall_segment_id == f"{op.room_id}/1" and kinds[op.room_id] == "parking"
                and op.connects_to_room_id is None for op in openings):
         raise reject("Missing direct road-facing parking opening.")
@@ -133,7 +152,23 @@ def _measured_side(frame: Frame, mirror: bool) -> dict[str, Any]:
         "gross_m2": takeoff["gross_m2"],
         "areas_m2": takeoff["areas_m2"],
         "circulation": takeoff["circulation"],
+        **({"stair": stair_info} if shaft else {}),
     }
+
+
+@lru_cache(maxsize=20)
+def _measured_side(frame: Frame, mirror: bool) -> dict[str, Any]:
+    ground = _measure_floor(frame, frame, 1, mirror)
+    net = ground["areas_m2"]["interior"]
+    if frame.upper is not None:
+        upper = _measure_floor(frame, frame.upper, 2, mirror)
+        if (upper["areas_m2"]["void"] <= 0 or upper["areas_m2"]["stairs"] <= 0
+                or upper["stair"]["reservation_polygon_m"] != ground["stair"]["reservation_polygon_m"]):
+            raise reject("The stair or slab opening does not match the two floors.")
+        ground["upper"] = upper
+        net += upper["areas_m2"]["interior"]
+    ground["interior_total_m2"] = round(net, 8)
+    return ground
 
 
 def frame_study(reference: dict[str, Any], site: dict[str, Any]) -> dict[str, Any] | None:
@@ -145,9 +180,14 @@ def frame_study(reference: dict[str, Any], site: dict[str, Any]) -> dict[str, An
     width, depth = frame.width_mm / 1000, frame.depth_mm / 1000
     expected = cfg["footprint_including_carport_m"]
     bay = cfg["carport_clear_m"]
+    has_upper = frame.profile == "two_storey"
+    if has_upper != (frame.upper is not None) or has_upper != (frame.stair_front_mm is not None):
+        raise reject("A second storey must include a solved stair and both floors.")
     uses = [span[1] for span in frame.spans]
+    if frame.upper:
+        uses.extend(span[1] for span in frame.upper.spans)
     if ((width, depth) != (expected["width"], expected["depth"])
-            or not cfg["allow_mirror_x"] or cfg["floor_profile"] != "single"
+            or not cfg["allow_mirror_x"] or cfg["floor_profile"] != frame.profile
             or cfg["bedrooms"] != uses.count("bedroom") or cfg["bathrooms"] != uses.count("bathroom")
             or cfg["parking_count"] != frame.parking_count or uses.count("parking") != 1):
         raise reject("Study no longer matches the selected housing program.")
@@ -160,7 +200,8 @@ def frame_study(reference: dict[str, Any], site: dict[str, Any]) -> dict[str, An
                 or abs(parking["net_m2"] - bay["width"] * bay["depth"]) > EPS
                 or abs(front["axis_m"][0][0] - front["axis_m"][1][0]) < bay["width"] - EPS):
             raise reject("Study parking is narrower than the requested vehicle envelope.")
-    if sides["left"]["areas_m2"] != sides["right"]["areas_m2"]:
+    if (sides["left"]["areas_m2"] != sides["right"]["areas_m2"]
+            or has_upper and sides["left"]["upper"]["areas_m2"] != sides["right"]["upper"]["areas_m2"]):
         raise reject("Study takeoff differs across mirrored plans.")
 
     # Use the same preliminary setbacks as the current Brief. An absent plot or

@@ -33,7 +33,17 @@ function side(x: number): FrameStudy["sides"]["left"] {
       },
     ],
     gross_m2: 42,
-    areas_m2: { interior: 9, terrace: 0, carport: 30, walls: 2, thresholds: 1 },
+    interior_total_m2: 9,
+    areas_m2: {
+      interior: 9,
+      terrace: 0,
+      carport: 30,
+      walls: 2,
+      thresholds: 1,
+      stairs: 0,
+      void: 0,
+      courtyard: 0,
+    },
   };
 }
 
@@ -64,4 +74,28 @@ it("keeps mirrored previews local, uses server areas and shows lot constraints",
   expect(screen.getByRole("img", { name: /จอดขวา/ })).toBeTruthy();
   expect(polygon()).toContain("3,5");
   expect(screen.queryByRole("radio")).toBeNull();
+});
+
+it("separates the selected floor from the two-floor total", () => {
+  const both = { ...side(1), upper: side(3), interior_total_m2: 18 };
+  const study: FrameStudy = {
+    archetype_id: "SC-2F-SHED",
+    catalog_version: "1.0.1",
+    status: "PRELIMINARY_HOLD",
+    parking_count: 2,
+    width_m: 7,
+    depth_m: 6,
+    wall_mm: 150,
+    required_width_m: 11,
+    required_depth_m: 13,
+    lot: "NEEDS_REVIEW",
+    sides: { left: both, right: both },
+  };
+  render(<BriefFrameStudy study={study} />);
+  fireEvent.click(screen.getByRole("button", { name: "ชั้น 2" }));
+  expect(screen.getByText(/พื้นที่ภายในสุทธิ 18.00/)).toBeTruthy();
+  expect(screen.getByText(/พื้นที่วัดจากผังชั้น 2/)).toBeTruthy();
+  expect(
+    screen.getByRole("img").querySelector("polygon")?.getAttribute("points"),
+  ).toContain("3,5");
 });
