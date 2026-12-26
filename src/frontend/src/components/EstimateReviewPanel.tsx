@@ -355,6 +355,7 @@ type BudgetData = NonNullable<EstimateReview["boq_budget"]>;
 
 function Budget({ budget }: { budget: BudgetData }) {
   const missing = budget.unmatched.length;
+  const incomplete = missing > 0 || budget.status !== "PROVISIONAL";
   const vat: Record<string, string> = {
     VAT_INCLUDED: "รวม VAT แล้ว",
     VAT_EXCLUDED: "ก่อน VAT",
@@ -370,7 +371,11 @@ function Budget({ budget }: { budget: BudgetData }) {
   };
   return (
     <section aria-label="งบประมาณเบื้องต้น">
-      <p>งบประมาณเบื้องต้นรวมภาษี · PROVISIONAL</p>
+      <p>
+        {incomplete
+          ? "ยอดเฉพาะส่วนที่มีอัตรารวมภาษี · INCOMPLETE"
+          : "งบประมาณเบื้องต้นรวมภาษี · PROVISIONAL"}
+      </p>
       <strong>{money.format(budget.budget_total_thb)} บาท</strong>
       <p>
         ยอดโครงการรวมภาษี {money.format(budget.project_total_thb)} บาท
