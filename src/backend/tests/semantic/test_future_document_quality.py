@@ -315,6 +315,7 @@ async def test_x2_lists_every_note_and_keeps_circuit_failures(actual_document_so
 @pytest.mark.asyncio
 async def test_e4_subtitles_count_ink_and_disclose_missing_room_geometry(actual_document_source):
     from pypdf import PdfReader
+    from app.services.generators.lighting_rcp_generator import _short_room_caption
 
     source = actual_document_source
     assert source.dxf_composition is not None
@@ -332,10 +333,15 @@ async def test_e4_subtitles_count_ink_and_disclose_missing_room_geometry(actual_
         scheduled = [line for line in lines[schedule_start:] if re.fullmatch(r"R\d+", line)]
         devices = [device for device in source.dxf_composition.devices
                    if device.device_type == "receptacle" and device.floor_number == floor.floor_number]
+        plan, schedule = lines[:schedule_start], lines[schedule_start:]
         for room in floor.rooms:
-            count = sum(device.room_id == room["id"] for device in devices)
+            count = sum(device.room_id == str(room["id"]) for device in devices)
             expected = f"{count} outlet" if count == 1 else f"{count} outlets"
-            assert lines[lines.index(room["name"]) + 1] == (expected if count else "Outlets pending")
+            name = room["name"]
+            captions = {name, _short_room_caption(name)}
+            notes = [plan[i + 1] for i, line in enumerate(plan[:-1]) if line in captions]
+            assert notes == [expected if count else "Outlets pending"], (name, notes, count)
+            assert schedule.count(name) == count, (name, schedule.count(name), count)
         assert placed and len(set(placed)) == len(placed) == len(devices)
         assert sorted(scheduled) == sorted(placed)
         printed_source_labels = [line.split(" / ", 1)[0] for line in lines if line.startswith("R-C-")]
@@ -810,6 +816,39 @@ def test_pdf_floor_plan_embeds_sarabun_font_when_font_asset_exists() -> None:
         "Helvetica fallback is NOT acceptable per DoD v1.1 §10.1. "
         "Check that src/backend/app/assets/fonts/Sarabun-Regular.ttf exists."
     )
+
+
+@pytest.mark.current
+def test_pv_ready_replay_requires_every_original_device_reference(actual_document_source) -> None:
+    from app.services.generators.drawing_set_model import DrawingSetModelError, build_drawing_set_model
+    from app.services.generators.electrical_models import build_electrical_models
+
+    source = actual_document_source
+    assert source.dxf_composition is not None
+    devices = source.dxf_composition.devices
+    pv, = [d for d in devices if d.topology_device_id == "PV-FUTURE"]
+    expected = pv.source_ref["source_model_hash"]
+    assert len(devices) == 80 and {d.source_ref["source_model_hash"] for d in devices} == {expected}
+    before = asdict(source)
+    model, _ = build_electrical_models(source)
+    assert model.to_payload()["model_hash"] == expected
+    assert asdict(source) == before
+    fresh = deepcopy(source)
+    fresh.dxf_composition = None
+    current, _ = build_electrical_models(fresh)
+    current_pv, = [d for d in current.devices if d.device_id == "PV-FUTURE"]
+    assert current_pv.attributes["provision_status"] == "FUTURE_CONNECTION"
+    assert current_pv.attributes["provision_reason"]
+    assert current.to_payload()["model_hash"] != expected
+    for key in ("provision_status", "provision_reason"):
+        pv.properties[key] = current_pv.attributes[key]
+        with pytest.raises(DrawingSetModelError, match="electrical_model_hash_mismatch"):
+            build_drawing_set_model(source)
+        del pv.properties[key]
+    other = next(d for d in devices if d is not pv)
+    other.source_ref["source_model_hash"] = current.to_payload()["model_hash"]
+    with pytest.raises(DrawingSetModelError, match="electrical_model_hash_mismatch"):
+        build_drawing_set_model(source)
 
 
 @pytest.mark.current
