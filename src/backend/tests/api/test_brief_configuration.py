@@ -431,6 +431,7 @@ async def test_preview_is_read_only_and_submit_is_a_single_governed_turn(
         ("SC-1F-TROPICAL", 150, 30.25, 3, 2),
         ("SC-1F-NORDIC", 126.5, 30.25, 2, 2),
         ("SC-1F-MODERN", 120.75, 16.5, 2, 1),
+        ("SC-1F-COURTYARD", 192, 33, 3, 2),
     ):
         reply = await async_client.post(root + "/configuration-preview", headers=auth_headers_fixture, json={
             "content": "บ้านชั้นเดียว",
@@ -452,7 +453,9 @@ async def test_preview_is_read_only_and_submit_is_a_single_governed_turn(
             assert sum(r["type"] == "bedroom" for r in plan["rooms"]) == 3
             net = sum(Polygon(r["clear_polygon_m"]).area for r in plan["rooms"] if r["category"] == "interior")
             assert plan["areas_m2"]["interior"] == pytest.approx(net)
-            assert net < gross - bay_area
+            yard = plan["areas_m2"]["courtyard"]
+            assert yard == pytest.approx(4.2 * 3.25 if key == "SC-1F-COURTYARD" else 0)
+            assert net < gross - bay_area - yard
         assert (await test_session.execute(query)).scalar_one() == 0
 
     for key, gross in (("SC-2F-SHED", 104.5), ("SC-2F-MODGABLE", 90)):

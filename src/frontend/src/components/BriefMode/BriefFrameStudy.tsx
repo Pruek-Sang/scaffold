@@ -145,13 +145,24 @@ export function BriefFrameStudy({ study }: { study: FrameStudy }) {
             {side.rooms.map((room, index) => {
               const { x, y } = bounds(room);
               const hit = room.code === selected;
+              const open =
+                room.category === "courtyard" || room.category === "void";
               return (
                 <g key={room.code}>
                   <title>
                     {label(room)} · {room.net_m2.toFixed(2)} ตร.ม.
                   </title>
                   <polygon
-                    fill={hit ? "var(--active)" : "var(--paper)"}
+                    fill={
+                      hit
+                        ? "var(--active)"
+                        : open
+                          ? "var(--line)"
+                          : "var(--paper)"
+                    }
+                    stroke={open ? "var(--ink)" : "none"}
+                    strokeWidth={0.06}
+                    strokeDasharray="0.16 0.09"
                     points={points(room.clear_polygon_m)}
                   />
                   <text
@@ -186,7 +197,10 @@ export function BriefFrameStudy({ study }: { study: FrameStudy }) {
           <figcaption>
             ด้านหน้า · {width} × {depth} ม.
           </figcaption>
-          <small>เส้นฟ้าคือหน้าต่าง ช่องสีพื้นคือทางผ่าน</small>
+          <small>
+            เส้นฟ้าคือหน้าต่าง ช่องสีพื้นคือทางผ่าน
+            {area.courtyard > 0 && " ลานเปิดถึงท้องฟ้าแยกจากพื้นที่ภายใน"}
+          </small>
           <p aria-live="polite">
             {active ? (
               <>

@@ -34,7 +34,7 @@ class Frame(StudyFloor):
     depth_mm: int
     parking_count: Literal[1, 2]
     wall_mm: Literal[150] = 150
-    profile: Literal["single", "two_storey"] = "single"
+    profile: Literal["single", "courtyard", "two_storey"] = "single"
     upper: StudyFloor | None = None
     stair_front_mm: int | None = None
 
@@ -146,6 +146,17 @@ def _measure_floor(
                and op.wall_segment_id == f"{op.room_id}/1" and kinds[op.room_id] == "parking"
                and op.connects_to_room_id is None for op in openings):
         raise reject("Missing direct road-facing parking opening.")
+    if floor_number == 1 and frame.profile == "courtyard":
+        # The open-to-sky zone must interrupt the front facade between two wings.
+        court, = [r for r in takeoff["rooms"] if r["category"] == "courtyard"]
+        x0, y0, x1, _ = Polygon(court["clear_polygon_m"]).bounds
+        if (abs(y0 - wall_m) > EPS or x0 <= wall_m or x1 >= width - wall_m
+                or not any(op.room_id == court["code"] and op.opening_subtype == "cased_opening"
+                           and op.wall_segment_id == f"{op.room_id}/1"
+                           and op.connects_to_room_id is None
+                           and abs(op.position_along_wall_m - wall_m / 2) < EPS
+                           and abs(op.width_m - (x1 - x0)) < EPS for op in openings)):
+            raise reject("Courtyard needs a continuous opening between the two wings.")
     return {
         "rooms": takeoff["rooms"],
         "openings": [{"axis_m": cut["axis_m"], "subtype": cut["subtype"]} for cut in takeoff["cuts"]],
@@ -189,7 +200,9 @@ def frame_study(reference: dict[str, Any], site: dict[str, Any]) -> dict[str, An
     if ((width, depth) != (expected["width"], expected["depth"])
             or not cfg["allow_mirror_x"] or cfg["floor_profile"] != frame.profile
             or cfg["bedrooms"] != uses.count("bedroom") or cfg["bathrooms"] != uses.count("bathroom")
-            or cfg["parking_count"] != frame.parking_count or uses.count("parking") != 1):
+            or cfg["parking_count"] != frame.parking_count or uses.count("parking") != 1
+            or (frame.profile == "courtyard") != bool(cfg.get("intentional_courtyard_notch"))
+            or uses.count("courtyard") != int(frame.profile == "courtyard")):
         raise reject("Study no longer matches the selected housing program.")
     sides = {"left": _measured_side(frame, False), "right": _measured_side(frame, True)}
     for side in sides.values():
