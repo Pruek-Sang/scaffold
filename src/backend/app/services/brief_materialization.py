@@ -3088,7 +3088,25 @@ async def _refresh_preliminary_floor_openings(
             if wall_line.distance(pt_c) <= 0.20:
                 t_c = float(wall_line.project(pt_c))
                 col_spans.append((max(0.0, t_c - 0.22), min(wlen, t_c + 0.22)))
-        clear_spans = free_wall_intervals(wlen, col_spans, edge_clearance_m=0.15)
+        # An uncovered shaft edge can face a room across a narrow gap.
+        # Reserve that span before placing a window, using the same exterior
+        # wall depth as the immutable opening check on spec replay.
+        normal_x, normal_y = (wy1 - wy0) / wlen, (wx0 - wx1) / wlen
+        exterior_depth = float(wall.thickness_m or BRIEF_WALL_THICKNESS_M) / 2.0 + 0.0001
+        exterior_strip = Polygon([
+            (wx0, wy0), (wx1, wy1),
+            (wx1 + normal_x * exterior_depth, wy1 + normal_y * exterior_depth),
+            (wx0 + normal_x * exterior_depth, wy0 + normal_y * exterior_depth),
+        ])
+        blocked_spans = list(col_spans)
+        for layout in layouts:
+            overlap = exterior_strip.intersection(box(
+                layout.x, layout.y, layout.x + layout.width, layout.y + layout.length,
+            ))
+            if overlap.area > 1e-10:
+                projected = [float(wall_line.project(_ShPt(x, y))) for x, y in get_coordinates(overlap)]
+                blocked_spans.append((min(projected), max(projected)))
+        clear_spans = free_wall_intervals(wlen, blocked_spans, edge_clearance_m=0.15)
         chosen_win: tuple[float, float] | None = None
         for cand_w in ((1.8, 1.6, 1.4) if hip_glass else (1.00, 0.80, 0.60)):
             fitting = [
@@ -3404,9 +3422,12 @@ async def materialize_brief_to_rooms(
     enclosed_replay = None
     if (pilot is None and site_bounds is not None and hallway_assumption is None and len(stair_plans) == 1
             and not _stair_design_is_explicit(spec_json) and not dimension_overrides
-            and any(row.source_spec_id == project_spec.id
+            and any((row.source_spec_id == project_spec.id or is_protected(row))
                     and (row.properties or {}).get("input_provenance", {}).get("placement_rule") == ENCLOSED_STOREYS_RULE
                     for row in existing_stairs)):
+        # A locked shaft may belong to the preceding spec. Recompose the full
+        # inventory including the two circulation rooms, then check the saved
+        # pose, layout constraints and exact stair geometry before rebinding.
         enclosed_replay = compose_enclosed_storeys(
             per_floor_rooms, stair_plans[0], bounds=site_bounds.size, target_area=target_house_area,
             variant=layout_variant, explicit_wet_core=explicit_wet_core, parking_side=parking_side,

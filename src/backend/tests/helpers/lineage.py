@@ -50,31 +50,33 @@ class LineageBuilder:
         self.record = LineageRecord()
 
     def capture_brief_response(self, body: dict[str, Any], *, project_id: str) -> None:
-        self.record.project_id = _uuid_string(project_id)
+        project = _uuid_string(project_id)
+        _assert_same_uuid(body.get("project_id"), project, "project_id")
         spec_id = body.get("spec_id")
         if spec_id is None and isinstance(body.get("spec"), dict):
             spec_id = body["spec"].get("id")
         if spec_id is None and isinstance(body.get("project_spec"), dict):
             spec_id = body["project_spec"].get("id")
-        self.record.spec_id = _uuid_string(spec_id)
+        spec = _uuid_string(spec_id)
         version = body.get("spec_version")
         if version is None and isinstance(body.get("spec"), dict):
             version = body["spec"].get("version")
-        self.record.spec_version = int(version or 1)
+        self.record = LineageRecord(project_id=project, spec_id=spec, spec_version=int(version or 1))
 
     def capture_design_run(self, body: dict[str, Any]) -> None:
+        _assert_same_uuid(body.get("project_id"), self.record.project_id, "project_id")
+        _assert_same_uuid(body.get("spec_id"), self.record.spec_id, "spec_id")
         run_id = body.get("id") or body.get("design_run_id")
         self.record.design_run_id = _uuid_string(run_id)
-        spec_id = body.get("spec_id")
-        if spec_id is not None and self.record.spec_id is not None:
-            _assert_same_uuid(spec_id, self.record.spec_id, "spec_id")
+        self.record.export_id = None
+        self.record.audit_tag = None
 
     def capture_export(self, body: dict[str, Any]) -> None:
+        _assert_same_uuid(body.get("design_run_id"), self.record.design_run_id, "design_run_id")
+        _assert_same_uuid(body.get("project_id"), self.record.project_id, "project_id")
         export_id = body.get("id") or body.get("export_id")
         self.record.export_id = _uuid_string(export_id)
-        run_id = body.get("design_run_id")
-        if run_id is not None and self.record.design_run_id is not None:
-            _assert_same_uuid(run_id, self.record.design_run_id, "design_run_id")
+        self.record.audit_tag = None
 
     def set_audit_tag(self, audit_tag: str) -> None:
         if AUDIT_TAG_PATTERN.match(audit_tag) is None:
@@ -131,5 +133,7 @@ def _uuid_string(value: Any) -> str:
 
 
 def _assert_same_uuid(left: Any, right: Any, label: str) -> None:
+    if left in (None, "") or right in (None, ""):
+        raise AssertionError(f"Missing lineage reference: {label}")
     if _uuid_string(left) != _uuid_string(right):
         raise AssertionError(f"{label} mismatch: {left} != {right}")

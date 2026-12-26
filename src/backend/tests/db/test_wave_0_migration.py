@@ -262,7 +262,7 @@ class TestMigrationLiveDB:
 
         # Connect and verify
         url = os.environ.get("DATABASE_URL", "")
-        sync_url = re.sub(r"\+asyncpg", "", url)
+        sync_url = sa.engine.make_url(url).set(drivername="postgresql+psycopg2")
         engine = sa.create_engine(sync_url)
         try:
             with engine.connect() as conn:

@@ -11,7 +11,7 @@ import json
 import math
 import re
 from copy import deepcopy
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from hashlib import sha256
 from typing import Any
 
@@ -513,7 +513,40 @@ def build_electrical_models(input_data: GeneratorInput) -> tuple[ElectricalTopol
         panel_basis=panel_basis,
         panel_layout=panel_layout,
     )
-    return topology, schedule
+    return _frozen_pv_topology(input_data, topology), schedule
+
+
+def _frozen_pv_topology(source: GeneratorInput, current: ElectricalTopologyModel) -> ElectricalTopologyModel:
+    """Replay the original PV-ready attributes only for a fully bound older composition."""
+    composition = source.dxf_composition
+    if not composition or current.solar.get("intent") != "ready":
+        return current
+    saved = [row for row in composition.devices if row.topology_device_id == "PV-FUTURE"]
+    if len(saved) != 1:
+        return current
+    row = saved[0]
+    if (row.semantic_type != "future_connection" or row.device_type != "future_connection"
+            or row.source_ref.get("source_table") != "scaffold.electrical_topology_model"
+            or row.source_ref.get("source_id") != "PV-FUTURE"
+            or "provision_status" in row.properties or "provision_reason" in row.properties):
+        return current
+    # The original contract predates the two explanatory fields. Keep every
+    # calculated value, label and source binding, including the frozen roof area.
+    devices = list(current.devices)
+    for index, device in enumerate(devices):
+        if device.device_id != "PV-FUTURE":
+            continue
+        attrs = {k: v for k, v in device.attributes.items() if k not in {"provision_status", "provision_reason"}}
+        if (row.properties != {**attrs, "render_scope": "electrical_sld"}
+                or row.label != device.label or row.source_ref.get("calculation_source_ref") != device.source_ref):
+            return current
+        devices[index] = replace(device, attributes=attrs)
+        original = replace(current, devices=devices)
+        expected = original.to_payload()["model_hash"]
+        if all(item.source_ref.get("source_model_hash") == expected for item in composition.devices):
+            return original
+        break
+    return current
 
 
 def _resolve_panel_basis(

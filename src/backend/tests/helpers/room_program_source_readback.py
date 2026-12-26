@@ -59,8 +59,15 @@ def room_strip_infeasibility(rectangles, width_m, depth_m):
 
 def verify_disclosed_room_profile(architecture, disclosures):
     declaration, separator, reason = disclosures["program.room_profile"].partition(":")
-    assert declaration.startswith("Selected ") and separator and "infeasible" in reason, "ROOM_PROFILE_DISCLOSURE"
     profile = declaration.removeprefix("Selected ")
+    valid = declaration.startswith("Selected ") and bool(separator) and "infeasible" in reason
+    assert valid, (
+        "ROOM_PROFILE_DISCLOSURE",
+        {"profile": profile if profile in (*_PROFILES, "residential_preliminary") else "unknown",
+         "selected": declaration.startswith("Selected "), "separator": bool(separator),
+         "cp_sat": "CP-SAT" in reason, "infeasible": "infeasible" in reason,
+         "rooms": len(architecture.get("rooms", []))},
+    )
     assert profile in _PROFILES, ("ROOM_PROFILE_UNAPPROVED", profile)
     dimensions = _PROFILES[profile]
     floor_numbers = {str(row["id"]): row["floor_number"] for row in architecture["floors"]}

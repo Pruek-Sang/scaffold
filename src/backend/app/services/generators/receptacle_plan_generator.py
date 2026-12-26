@@ -12,6 +12,7 @@ from typing import Any
 
 from reportlab.lib.units import mm
 from reportlab.lib.utils import simpleSplit
+from reportlab.pdfbase.pdfmetrics import getAscentDescent
 from reportlab.pdfgen import canvas as pdf_canvas
 from shapely.geometry import LineString, Point, Polygon, box
 from shapely.geometry.base import BaseGeometry
@@ -114,7 +115,7 @@ def _place_short_tag(
 
 def _name_outside(
     c: pdf_canvas.Canvas, name: str, room: Polygon, house: BaseGeometry, font_size: float,
-    occupied: list[Bounds], wall_count: int, limits: Bounds,
+    occupied: list[Bounds], wall_count: int, limits: Bounds, *, subtitle: str = "",
 ) -> bool:
     """Name a room that is too narrow for its caption beside the plan, with a leader to a clear spot inside.
 
@@ -126,6 +127,18 @@ def _name_outside(
     except RCPLayoutCapacityError:
         return False
     half_w, half_h = c.stringWidth(name, _font(bold=True), font_size) / 2 + 1, font_size * .62
+    name_offset = -.34 * font_size
+    subtitle_offset = 0.0
+    if subtitle:
+        ascent, descent = getAscentDescent(_font(bold=True), font_size)
+        sub_ascent, sub_descent = getAscentDescent(_font(), font_size)
+        # Keep both lines inside the leader's exclusion box at the actual font metrics.
+        leading = max(1.0, font_size * .18)
+        block = ascent - descent + leading + sub_ascent - sub_descent
+        name_offset = block / 2 - ascent
+        subtitle_offset = -block / 2 - sub_descent
+        half_w = max(half_w, c.stringWidth(subtitle, _font(), font_size) / 2 + 1)
+        half_h = block / 2 + 1
     marks = [box(*area) for area in occupied[wall_count:]]
     left, bottom, right, top = limits
     step = 2 * mm
@@ -151,7 +164,11 @@ def _name_outside(
         c.circle(anchor.x, anchor.y, .35 * mm, fill=1, stroke=0)
         c.setFont(_font(bold=True), font_size)
         c.setFillColor(INK_PRIMARY)
-        c.drawCentredString(x, y - font_size * .34, name)
+        c.drawCentredString(x, y + name_offset, name)
+        if subtitle:
+            c.setFont(_font(), font_size)
+            c.setFillColor(ACCENT_NAVY)
+            c.drawCentredString(x, y + subtitle_offset, subtitle)
         c.restoreState()
         return True
     return False
@@ -682,7 +699,7 @@ class ReceptaclePlanGenerator(BaseGenerator):
                 occupied.append((min(x1, x2), min(y1, y2), max(x1, x2), max(y1, y2)))
 
         wall_count = len(occupied)
-        unnamed_rooms: list[tuple[str, Polygon]] = []
+        unnamed_rooms: list[tuple[str, str, Polygon]] = []
 
         zones: list[Polygon] = []
         panel_pdf = None
@@ -892,7 +909,7 @@ class ReceptaclePlanGenerator(BaseGenerator):
                 if label is None:
                     # Never print a caption across a wall or symbol. The name goes beside the plan,
                     # after the outlet tags have taken their places.
-                    unnamed_rooms.append((room_name, Polygon([_to_pdf(*point) for point in room_polygon])))
+                    unnamed_rooms.append((room_name, outlet_note, Polygon([_to_pdf(*point) for point in room_polygon])))
                     continue
                 cpx, cpy, room_caption = label
             c.setFont(_font(bold=True), rm_fs)
@@ -939,9 +956,9 @@ class ReceptaclePlanGenerator(BaseGenerator):
 
         house = unary_union([Polygon([_to_pdf(*point) for point in outline])
                              for outline in room_polys_m.values() if len(outline) >= 3])
-        for name, room in unnamed_rooms:
+        for name, subtitle, room in unnamed_rooms:
             if not _name_outside(c, name, room, house, typo.min_label, occupied, wall_count,
-                                 (draw_left, draw_bottom, draw_right, draw_top)):
+                                 (draw_left, draw_bottom, draw_right, draw_top), subtitle=subtitle):
                 logger.warning("E4 names %s in the schedule only", name)
 
         # Draw Right Panel with Full Untruncated Outlet & RCD Schedule + Legend (>= 10.5 pt!)

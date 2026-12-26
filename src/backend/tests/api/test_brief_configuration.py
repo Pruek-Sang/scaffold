@@ -1926,6 +1926,12 @@ async def test_room_swap_recalculates_the_house_and_swaps_back(
         "catalog.water_closet_model": "SAN-PRODUCT-2531SC-WT-0",
     })
 
+    def renew_test_auth():
+        # Each design or readback can span most of a token lifetime on slow runners.
+        # Keep the same user, roles and shared headers used by project cleanup.
+        token = create_access_token(user_id=str(auth_user["id"]), role_names=auth_user.get("role_names", []))
+        auth_headers_fixture["Authorization"] = f"Bearer {token}"
+
     async def call(method, path, **kwargs):
         return await async_client.request(method, path, headers=auth_headers_fixture, **kwargs)
 
@@ -1942,6 +1948,7 @@ async def test_room_swap_recalculates_the_house_and_swaps_back(
         return body, {**request, **{key: body[key] for key in ("draft_id", "source_fingerprint")}}
 
     async def commit(source, run_id, codes, repeat=False):
+        renew_test_auth()
         body, draft = await preview(source["id"], run_id, codes)
         assert body["status"] == "FEASIBLE", body["infeasibility_reasons"]
         path = f"{base}/specs/{source['id']}/layout-commit"
@@ -2056,6 +2063,7 @@ async def test_room_swap_recalculates_the_house_and_swaps_back(
     first_id = response.json()["spec_id"]
     await seed_standard_profiles(test_session)
     first_run, _, first_boq = await _run_design(async_client, auth_headers_fixture, project["id"], first_id)
+    renew_test_auth()
     first = (await call("GET", f"{base}/specs/{first_id}")).json()
 
     # Direct row edits would leave walls, MEP and BOQ on the previous plan.
@@ -2113,10 +2121,7 @@ async def test_room_swap_recalculates_the_house_and_swaps_back(
         (case, first_run, first, before), (swapped, second_run, second, after),
         (f"{family}back-{hand}", third_run, third, await rooms()),
     ):
-        # A slow runner can outlast one access token, so each version starts with a new one.
-        # Update the shared headers in place because the project cleanup uses them too.
-        token = create_access_token(user_id=str(auth_user["id"]), role_names=auth_user.get("role_names", []))
-        auth_headers_fixture["Authorization"] = f"Bearer {token}"
+        renew_test_auth()
         await _check_boq_table_prices(test_session, call, run, name, pytestconfig)
         ledgers[name] = await check_run_outputs(
             async_client, auth_headers_fixture, pytestconfig, test_session, project["id"], run, name, listed, pair)

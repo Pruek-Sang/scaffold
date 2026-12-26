@@ -188,11 +188,13 @@ class TestLineageNegativeControl:
         import uuid
 
         lineage = LineageBuilder()
+        project_id = str(uuid.uuid4())
         lineage.capture_brief_response(
-            {"spec_id": str(uuid.uuid4()), "spec_version": 1},
-            project_id=str(uuid.uuid4()),
+            {"project_id": project_id, "spec_id": str(uuid.uuid4()), "spec_version": 1},
+            project_id=project_id,
         )
-        lineage.capture_design_run({"id": str(uuid.uuid4())})
+        lineage.capture_design_run({"id": str(uuid.uuid4()), "project_id": lineage.record.project_id,
+                                    "spec_id": lineage.record.spec_id})
         # Don't capture export — assert_complete(require_export=True) must fail
         with pytest.raises(AssertionError, match="Incomplete lineage"):
             lineage.assert_complete(require_export=True)
@@ -202,11 +204,13 @@ class TestLineageNegativeControl:
         import uuid
 
         lineage = LineageBuilder()
+        project_id = str(uuid.uuid4())
         lineage.capture_brief_response(
-            {"spec_id": str(uuid.uuid4()), "spec_version": 1},
-            project_id=str(uuid.uuid4()),
+            {"project_id": project_id, "spec_id": str(uuid.uuid4()), "spec_version": 1},
+            project_id=project_id,
         )
-        lineage.capture_design_run({"id": str(uuid.uuid4())})
+        lineage.capture_design_run({"id": str(uuid.uuid4()), "project_id": lineage.record.project_id,
+                                    "spec_id": lineage.record.spec_id})
         # Should not raise when export is not required
         lineage.assert_complete(require_export=False)
 

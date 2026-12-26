@@ -1,4 +1,4 @@
-"""Approved default-only compact profiles through real Brief/Run/source rows."""
+"""Enclosed and compact room profiles through real Brief/Run/source rows."""
 import json
 import math
 import uuid
@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 from app.models.bim_core import Assumption, Room
 from app.services.calculators.room_program import ROOM_DIMENSIONS_M
 from tests.integration.test_phase28h_design_run_roundtrip import (
-    _create_brief_spec, _run_design, _generate_export,
+    _create_brief_spec, _revise_spec, _run_design, _generate_export,
     canonical_standard_profile as canonical_standard_profile,
 )
 from tests.integration.test_phase28i_site_validation import VALID_BRIEF, scene
@@ -21,41 +21,66 @@ pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures("auto_apply_migration
     "canonical_standard_profile", "async_client", "auth_headers_fixture", "project_factory")]
 
 
-async def test_original_brief_selects_disclosed_compact_source_and_recalculates(request, tmp_path):
+@pytest.mark.parametrize("fixed_parking", [False, True], ids=["enclosed-default", "compact-fixed-parking"])
+async def test_original_brief_discloses_room_profile_and_recalculates(request, tmp_path, fixed_parking):
     client, headers = request.getfixturevalue("async_client"), request.getfixturevalue("auth_headers_fixture")
     project = await request.getfixturevalue("project_factory")(name="P28I COMPACT ORIGINAL50")
     (tmp_path / "owned-project.json").write_text(json.dumps({"project_id": project["id"]}), encoding="utf-8")
     brief = await _create_brief_spec(client, headers, project["id"], content=VALID_BRIEF)
-    run, calculations, boq = await _run_design(client, headers, project["id"], brief["spec_id"])
+    spec_id = brief["spec_id"]
+    if fixed_parking:
+        # A dimensioned brief keeps the bay at the original size and routes the
+        # remaining, unowned room dimensions through the compact fallback.
+        revised = await _revise_spec(client, headers, project["id"], spec_id, {
+            "program.room_dimensions": {"PARK-01": {"width_m": 3., "length_m": 5.5}},
+            # Exercise the dimension-only fallback without the inferred
+            # 120 m2 area goal that activates the enclosed-storey solver.
+            "program.target_house_area_m2": None,
+        })
+        assert revised["id"] != spec_id
+        spec_id = revised["id"]
+    run, calculations, boq = await _run_design(client, headers, project["id"], spec_id)
     engine = request.getfixturevalue("test_engine")
     async with async_sessionmaker(engine, expire_on_commit=False)() as session:
         assumptions = list((await session.execute(select(Assumption).where(
-            Assumption.project_spec_id == uuid.UUID(brief["spec_id"])))) .scalars())
+            Assumption.project_spec_id == uuid.UUID(spec_id)))) .scalars())
         rooms = list((await session.execute(select(Room).where(Room.project_id == uuid.UUID(project["id"])))) .scalars())
     disclosures = {row.field_path: row.assumption_text for row in assumptions}
     (tmp_path / "actual-source.json").write_text(json.dumps({"run": run, "calculations": calculations,
         "boq": boq, "disclosures": disclosures}, indent=2), encoding="utf-8")
     frozen = run["input_snapshot"].get("source_assumptions", [])
     assert {row["field_path"]: row["assumption_text"] for row in frozen} == disclosures, "CP4 source assumptions lost at immutable Run snapshot"
-    response = await client.get(f"/api/v1/projects/{project['id']}/specs/{brief['spec_id']}/assumptions?limit=100", headers=headers)
+    response = await client.get(f"/api/v1/projects/{project['id']}/specs/{spec_id}/assumptions?limit=100", headers=headers)
     assert response.status_code == 200
     assert {row["field_path"]: row["assumption_text"] for row in response.json()["items"]} == disclosures
     architecture = run["input_snapshot"]["architecture_geometry"]
-    profile_id = verify_disclosed_room_profile(architecture, disclosures)
+    assert architecture["spec_id"] == spec_id
+    if fixed_parking:
+        dimension_rule = verify_disclosed_room_profile(architecture, disclosures)
+        assert "infeasible" in disclosures["program.room_profile"]
+        assert len(rooms) == len(architecture["rooms"]) == 11
+    else:
+        dimension_rule = "SCAFFOLD-ENCLOSED-STOREYS/1"
+        assert disclosures["program.room_profile"].startswith(
+            f"Selected residential_preliminary: {dimension_rule} CP-SAT (")
+        assert len(rooms) == len(architecture["rooms"]) == 13
+        floors = {row["id"]: row["floor_number"] for row in architecture["floors"]}
+        assert {(row["room_code"], row["room_type"], floors[row["floor_id"]])
+                for row in architecture["rooms"] if row["room_code"] in {"LND-02", "HALL-02-CROSS"}} == {
+            ("LND-02", "foyer", 2), ("HALL-02-CROSS", "hallway", 2)}
     quantities = read_room_source_quantities(architecture)
     (tmp_path / "room-source-quantities.json").write_text(json.dumps(quantities, indent=2), encoding="utf-8")
-    assert "infeasible" in disclosures["program.room_profile"]
-    assert len(rooms) == 11
     assert [(r.width_m, r.length_m) for r in rooms if r.room_type == "parking"] == [(Decimal("3.00"), Decimal("5.50"))]
     assert sum(room.room_type == "bedroom" for room in rooms) == 3
+    assert sum(room.room_type == "bathroom" for room in rooms) == 2
     for room in rooms:
         if room.room_type == "parking":
             continue
         text = disclosures[f"program.rooms.{room.room_code}.dimensions"]
-        assert profile_id in text and "engineer review" in text
+        assert dimension_rule in text and "engineer review" in text
         assert f"{float(room.width_m)}m x {float(room.length_m)}m" in text
-        assert room.area_sqm == room.width_m*room.length_m
-    assert len(architecture["rooms"]) == 11
+        measured = room.width_m * room.length_m
+        assert room.area_sqm == (measured if fixed_parking else measured.quantize(Decimal("0.01")))
     site = architecture["ancillary_geometry"]["site_boundary_vertices"]
     assert max(row["x_m"] for row in site) == 10. and max(row["y_m"] for row in site) == 20.
     assert site[0]["properties"]["setback_rules"] == {"front_m": 3., "rear_m": 2., "left_m": 2., "right_m": 2.}

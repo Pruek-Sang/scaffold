@@ -7,7 +7,6 @@ Static migration-source tests run anywhere.
 from __future__ import annotations
 
 import os
-import re
 from pathlib import Path
 
 import pytest
@@ -17,7 +16,7 @@ from sqlalchemy import create_engine, inspect, text
 
 PROJECT_ROOT = Path(__file__).resolve().parents[4]
 MIGRATIONS_DIR = PROJECT_ROOT / "src" / "database" / "migrations" / "versions"
-CURRENT_ALEMBIC_HEAD = "029_phase28h_provisional_catalog"
+CURRENT_ALEMBIC_HEAD = "033_layout_drafts"
 
 EXPECTED_TABLES: dict[str, set[str]] = {
     "admin": {
@@ -127,7 +126,8 @@ def sync_database_url() -> str | None:
     url = os.environ.get("DATABASE_URL")
     if not url:
         return None
-    return re.sub(r"\+asyncpg", "", url)
+    # Name the installed driver. SQLAlchemy may default to another one for plain postgresql://.
+    return sa.make_url(url).set(drivername="postgresql+psycopg2").render_as_string(hide_password=False)
 
 
 class TestOpsSecurityMigrationSource:

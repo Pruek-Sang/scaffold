@@ -150,7 +150,7 @@ class TestS1PipeLayoutPDF:
         text_upper = text.upper()
         for term in ["SUPPLY", "DRAIN", "VENT", "RISER"]:
             assert term in text_upper, f"S1 missing required term {term!r}:\n{text[:1200]}"
-        assert re.search(r"\b(?:DRAIN|SOIL)\s+DN\d+\s+\[[A-Z_]+\]\s+1:[1-9]\d*\b", text_upper), (
+        assert re.search(r"\b(?:DRAIN|SOIL)\s+DN[1-9]\d*\s+1:[1-9]\d*\s+\[[A-Z_]+\]", text_upper), (
             "S1 must print the actual slope ratio alongside a drainage route and diameter"
         )
         assert PIPE_DIAMETER_PATTERN.search(text), (

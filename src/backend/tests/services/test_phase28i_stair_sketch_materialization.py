@@ -209,6 +209,9 @@ async def test_protected_stair_rebase_updates_spec_lineage_not_geometry(test_ses
     stair = (await test_session.execute(select(StairShaft).where(StairShaft.project_id == test_project.id))).scalar_one()
     stair.status = "confirmed"
     before = deepcopy(stair.properties["stair_geometry"])
+    pose = stair.x_m, stair.y_m, stair.width_m, stair.length_m
+    rule = stair.properties["input_provenance"]["placement_rule"]
+    assert rule == "SCAFFOLD-ENCLOSED-STOREYS/1"
     next_spec = ProjectSpec(id=uuid.uuid4(), project_id=test_project.id, version=2, status="draft", lod_level=100,
         source_type="brief_mode", created_by=test_project.owner_id, is_latest=True,
         spec_json=deepcopy(test_spec_2floor.spec_json))
@@ -220,4 +223,6 @@ async def test_protected_stair_rebase_updates_spec_lineage_not_geometry(test_ses
     assert stair.source_spec_id == next_spec.id
     assert stair.properties["input_provenance"]["source_spec_id"] == str(next_spec.id)
     assert stair.properties["stair_geometry"] == before
+    assert (stair.x_m, stair.y_m, stair.width_m, stair.length_m) == pose
+    assert stair.properties["input_provenance"]["placement_rule"] == rule
     assert stair.status == "confirmed"

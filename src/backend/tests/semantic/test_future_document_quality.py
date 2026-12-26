@@ -315,6 +315,7 @@ async def test_x2_lists_every_note_and_keeps_circuit_failures(actual_document_so
 @pytest.mark.asyncio
 async def test_e4_subtitles_count_ink_and_disclose_missing_room_geometry(actual_document_source):
     from pypdf import PdfReader
+    from app.services.generators.lighting_rcp_generator import _short_room_caption
 
     source = actual_document_source
     assert source.dxf_composition is not None
@@ -328,17 +329,36 @@ async def test_e4_subtitles_count_ink_and_disclose_missing_room_geometry(actual_
         lines = [line.strip() for line in page.extract_text().splitlines()]
         schedule_start = next(i for i, line in enumerate(lines)
                               if "RECEPTACLE SCHEDULE" in line or line.startswith("รายการเต้ารับ "))
-        placed = [line for line in lines[:schedule_start] if re.fullmatch(r"R\d+", line)]
-        scheduled = [line for line in lines[schedule_start:] if re.fullmatch(r"R\d+", line)]
+        plan = " ".join(" ".join(lines[:schedule_start]).split())
+        placed = re.findall(r"(?<!\S)R\d+(?!\S)", plan)
         devices = [device for device in source.dxf_composition.devices
                    if device.device_type == "receptacle" and device.floor_number == floor.floor_number]
-        for room in floor.rooms:
-            count = sum(device.room_id == room["id"] for device in devices)
-            expected = f"{count} outlet" if count == 1 else f"{count} outlets"
-            assert lines[lines.index(room["name"]) + 1] == (expected if count else "Outlets pending")
+        schedule = lines[schedule_start:]
+        # A PDF reader can return one line per cell or a complete table row.
+        # The printed tag and source label begin each row in either representation.
+        rows = re.split(r"(?<!\S)(R\d+)\s+(?=R-C-)", " ".join(schedule))
+        scheduled = rows[1::2]
+        details = dict(zip(scheduled, rows[2::2], strict=True))
         assert placed and len(set(placed)) == len(placed) == len(devices)
         assert sorted(scheduled) == sorted(placed)
-        printed_source_labels = [line.split(" / ", 1)[0] for line in lines if line.startswith("R-C-")]
+        rooms = {str(room["id"]): room["name"] for room in floor.rooms}
+        ordered = sorted(devices, key=lambda d: (round(d.x_mm, 2), round(d.y_mm, 2), d.label or ""))
+        for index, device in enumerate(ordered, start=1):
+            row = " ".join(details[f"R{index}"].split())
+            assert device.label and row.split()[0] == device.label
+            room_name = rooms[device.room_id]
+            assert re.search(rf"(?<!\S){re.escape(room_name)}(?!\S)", row), (device.label, room_name, row)
+        for room in floor.rooms:
+            count = sum(device.room_id == str(room["id"]) for device in devices)
+            expected = f"{count} outlet" if count == 1 else f"{count} outlets"
+            name = room["name"]
+            # PDF extraction can concatenate adjacent captions at the same height.
+            # Match the entire caption plus its own exact subtitle, including pluralization.
+            captions = "|".join(re.escape(value) for value in (name, _short_room_caption(name)))
+            notes = re.findall(rf"(?<!\S)(?:{captions})\s+(\d+ outlets?|Outlets pending)(?!\S)", plan)
+            assert notes == [expected if count else "Outlets pending"], (name, notes, count)
+        assert len(re.findall(r"(?<!\S)(?:\d+ outlets?|Outlets pending)(?!\S)", plan)) == len(floor.rooms)
+        printed_source_labels = re.findall(r"(?<!\S)R-C-[^\s/]+", " ".join(schedule))
         assert sorted(printed_source_labels) == sorted(device.label for device in devices)
 
 
@@ -369,7 +389,8 @@ async def test_xlsx_exports_preserve_formulas_units_and_totals(actual_document_s
     assert result.document_code == document_code and result.file_format == "xlsx"
     assert result.file_size_bytes == len(result.content) and asdict(source) == before
     receipt = read_boq_workbook(result.content, document_code, source.boq_items, {
-        key: str(getattr(source, key)) for key in ("project_id", "spec_id", "design_run_id")})
+        key: str(getattr(source, key)) for key in ("project_id", "spec_id", "design_run_id")
+    }, expect_house_review=document_code == "BOQ-ARCH")
     assert receipt["rows"] == sum(item["discipline"] in {
         "BOQ-ARCH": {"architecture"}, "BOQ-ELEC": {"electrical"}, "BOQ-SAN": {"sanitary"},
         "BOQ-CONC": {"civil", "structural"}, "BOQ-DW": {"door_window"}}[document_code] for item in source.boq_items)
@@ -386,7 +407,8 @@ async def test_actual_boq_reader_rejects_single_cell_corruption(actual_document_
     source = actual_document_source
     result = await DOCUMENT_GENERATORS["BOQ-ARCH"]().generate(source)
     lineage = {key: str(getattr(source, key)) for key in ("project_id", "spec_id", "design_run_id")}
-    receipt = read_boq_workbook(result.content, "BOQ-ARCH", source.boq_items, lineage)
+    # This frozen input contains a whole-house review but no later regional or budget books.
+    receipt = read_boq_workbook(result.content, "BOQ-ARCH", source.boq_items, lineage, expect_house_review=True)
     row = receipt["data_rows"][0]
     coordinate, field, value = {
         "formula": (f"H{row}", "f", f"E{row}*G{row+1}"),
@@ -398,7 +420,7 @@ async def test_actual_boq_reader_rejects_single_cell_corruption(actual_document_
     }[mutation]
     changed = corrupt_workbook_cell(result.content, coordinate, field, value)
     with pytest.raises(AssertionError, match=expected):
-        read_boq_workbook(changed, "BOQ-ARCH", source.boq_items, lineage)
+        read_boq_workbook(changed, "BOQ-ARCH", source.boq_items, lineage, expect_house_review=True)
 
 
 @pytest_asyncio.fixture(scope="module")
@@ -723,32 +745,25 @@ def test_actual_plan_source_reader_rejects_changed_ink(actual_geometry_archive: 
 @pytest.mark.current
 @pytest.mark.golden_fast
 def test_pdf_font_helper_selects_sarabun_when_asset_exists() -> None:
-    """Unit test: font infrastructure returns Sarabun when asset present, Helvetica otherwise.
-    
-    NOTE: This is unit coverage for the font *infrastructure* (pdf_fonts.py) only.
-    It does NOT prove Thai text renders correctly in generated PDFs.
-    Thai PDF DoD remains @future until a real Sarabun/Noto Sans Thai font asset
-    is bundled and PDF parser/visual evidence proves Thai text renders.
-    """
-    from app.services.generators.pdf_fonts import get_pdf_font_name
+    """Verify fallback and the packaged Thai font registration path."""
     from unittest import mock
-    from pathlib import Path
-    from reportlab.pdfbase import pdfmetrics
 
-    # Case 1: When no candidates exist, it should return Helvetica
-    with mock.patch.object(Path, "exists", return_value=False), \
-         mock.patch.object(pdfmetrics, "getRegisteredFontNames", return_value=[]):
-        font_name = get_pdf_font_name(bold=False)
-        assert font_name == "Helvetica"
+    from app.services.generators import pdf_fonts
 
-    # Case 2: When candidate exists and is successfully registered
-    with mock.patch.object(Path, "exists", return_value=True), \
-         mock.patch.object(pdfmetrics, "registerFont") as mock_register, \
-         mock.patch.object(pdfmetrics, "getRegisteredFontNames", return_value=[]), \
-         mock.patch("app.services.generators.pdf_fonts.TTFont"):
-        font_name = get_pdf_font_name(bold=False)
-        assert font_name == "Sarabun"
-        mock_register.assert_called_once()
+    metrics = pdf_fonts.pdfmetrics
+    with (mock.patch.object(metrics, "getRegisteredFontNames", return_value=[]),
+          mock.patch.object(metrics, "registerFont") as register,
+          mock.patch.object(pdf_fonts, "ThaiTTFont") as factory):
+        with mock.patch.object(pdf_fonts, "THAI_FONT_CANDIDATES", ()):
+            assert pdf_fonts.get_pdf_font_name() == "Helvetica"
+        register.assert_not_called()
+        factory.assert_not_called()
+
+        packaged = pdf_fonts.APP_DIR / "assets" / "fonts" / "Sarabun-Regular.ttf"
+        assert packaged.is_file()
+        assert pdf_fonts.get_pdf_font_name() == "Sarabun"
+        factory.assert_called_once_with("Sarabun", str(packaged))
+        register.assert_called_once_with(factory.return_value)
 
 
 def test_pdf_floor_plan_embeds_sarabun_font_when_font_asset_exists() -> None:
@@ -815,6 +830,39 @@ def test_pdf_floor_plan_embeds_sarabun_font_when_font_asset_exists() -> None:
         "Helvetica fallback is NOT acceptable per DoD v1.1 §10.1. "
         "Check that src/backend/app/assets/fonts/Sarabun-Regular.ttf exists."
     )
+
+
+@pytest.mark.current
+def test_pv_ready_replay_requires_every_original_device_reference(actual_document_source) -> None:
+    from app.services.generators.drawing_set_model import DrawingSetModelError, build_drawing_set_model
+    from app.services.generators.electrical_models import build_electrical_models
+
+    source = actual_document_source
+    assert source.dxf_composition is not None
+    devices = source.dxf_composition.devices
+    pv, = [d for d in devices if d.topology_device_id == "PV-FUTURE"]
+    expected = pv.source_ref["source_model_hash"]
+    assert len(devices) == 80 and {d.source_ref["source_model_hash"] for d in devices} == {expected}
+    before = asdict(source)
+    model, _ = build_electrical_models(source)
+    assert model.to_payload()["model_hash"] == expected
+    assert asdict(source) == before
+    fresh = deepcopy(source)
+    fresh.dxf_composition = None
+    current, _ = build_electrical_models(fresh)
+    current_pv, = [d for d in current.devices if d.device_id == "PV-FUTURE"]
+    assert current_pv.attributes["provision_status"] == "FUTURE_CONNECTION"
+    assert current_pv.attributes["provision_reason"]
+    assert current.to_payload()["model_hash"] != expected
+    for key in ("provision_status", "provision_reason"):
+        pv.properties[key] = current_pv.attributes[key]
+        with pytest.raises(DrawingSetModelError, match="electrical_model_hash_mismatch"):
+            build_drawing_set_model(source)
+        del pv.properties[key]
+    other = next(d for d in devices if d is not pv)
+    other.source_ref["source_model_hash"] = current.to_payload()["model_hash"]
+    with pytest.raises(DrawingSetModelError, match="electrical_model_hash_mismatch"):
+        build_drawing_set_model(source)
 
 
 @pytest.mark.current

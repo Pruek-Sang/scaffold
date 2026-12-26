@@ -22,7 +22,7 @@ from typing import Any, AsyncIterator
 import pytest
 import pytest_asyncio
 import networkx as nx
-from httpx import AsyncClient
+from httpx import AsyncClient, Response
 from openpyxl import load_workbook
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
@@ -211,6 +211,40 @@ async def _create_brief_spec(
     return confirmed
 
 
+def _revision_failure(response: Response) -> dict[str, Any]:
+    """Keep CI diagnostics limited to known error categories and field names."""
+    result: dict[str, Any] = {"status": response.status_code}
+    try:
+        data = response.json()
+    except ValueError:
+        return result
+    detail = data.get("detail") if isinstance(data, dict) else None
+    if not isinstance(detail, dict):
+        return result
+    for key, allowed in (
+        ("code", ("NEEDS_CLARIFICATION", "NEEDS_ENGINEER_RECONFIRMATION", "NEEDS_ENGINEER_INPUT",
+                  "E409002", "E403001", "LAYOUT_COMMIT_IN_PROGRESS")),
+        ("field_path", ("site.layout", "site.stair", "program.stair_design", "program.room_profile",
+                        "program.hallway_design", "program.layout_variant", "electrical.phases",
+                        "electrical.voltage", "electrical.voltage_ll", "engineering.floor_to_floor_m")),
+    ):
+        result[key] = detail[key] if detail.get(key) in allowed else "other"
+    values = detail.get("values")
+    if isinstance(values, dict):
+        reason = str(values.get("reason", ""))
+        for tag in ("original profile infeasible", "stair reservations disagree", "differs from program",
+                    "unknown recorded", "invalid protected", "removed from program", "cannot materialize",
+                    "outside layout bounds", "pooled floor budget", "nonaligned stair", "missing stair"):
+            if tag in reason:
+                result["reason"] = tag
+                break
+        protected = values.get("protected_layout")
+        if isinstance(protected, dict):
+            result["counts"] = {k: len(protected[k]) for k in ("fixed_rooms", "internal_apertures",
+                                "exterior_apertures") if isinstance(protected.get(k), list)}
+    return result
+
+
 async def _revise_spec(
     client: AsyncClient,
     headers: dict[str, str],
@@ -223,7 +257,7 @@ async def _revise_spec(
         json={"edits": edits},
         headers=headers,
     )
-    assert response.status_code == 200, response.text[:1000]
+    assert response.status_code == 200, _revision_failure(response)
     body: dict[str, Any] = response.json()
     assert body["project_id"] == project_id
     assert body["is_latest"] is True
@@ -435,10 +469,19 @@ def _semantic_result_hash(
     boq: dict[str, Any],
 ) -> str:
     """Hash engineering values while excluding persistence identifiers."""
-    from app.services.calculators.electrical_document import verify_electrical_evidence_manifest
-
     electrical = deepcopy(calculations["electrical"])
     _bind_coordination_devices(electrical["coordination_devices"], run_id)
+    return _engineering_values_hash(electrical, calculations["solar"], boq)
+
+
+def _engineering_values_hash(
+    electrical: dict[str, Any],
+    solar: dict[str, Any],
+    boq: dict[str, Any],
+) -> str:
+    """Consume an electrical working copy after the caller checks device lineage."""
+    from app.services.calculators.electrical_document import verify_electrical_evidence_manifest
+
     manifest = electrical["calculation_evidence_manifest"]
     assert verify_electrical_evidence_manifest(manifest) == [], "SEMANTIC_EVIDENCE_INVALID"
     # Own-run basis/profile/evidence linkage is checked separately before a
@@ -466,7 +509,7 @@ def _semantic_result_hash(
     )
     payload = {
         "electrical": electrical,
-        "solar": calculations["solar"],
+        "solar": solar,
         "boq_rows": boq_rows,
         "boq_total": boq["grand_total_thb"],
     }
