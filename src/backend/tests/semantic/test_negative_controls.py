@@ -188,7 +188,7 @@ class TestLineageNegativeControl:
         import uuid
 
         lineage = LineageBuilder()
-project_id = str(uuid.uuid4())
+        project_id = str(uuid.uuid4())
         lineage.capture_brief_response(
             {"project_id": project_id, "spec_id": str(uuid.uuid4()), "spec_version": 1},
             project_id=project_id,
@@ -204,7 +204,7 @@ project_id = str(uuid.uuid4())
         import uuid
 
         lineage = LineageBuilder()
-project_id = str(uuid.uuid4())
+        project_id = str(uuid.uuid4())
         lineage.capture_brief_response(
             {"project_id": project_id, "spec_id": str(uuid.uuid4()), "spec_version": 1},
             project_id=project_id,

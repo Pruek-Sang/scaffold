@@ -36,7 +36,7 @@ def test_lineage_builder_captures_brief_run_and_export_ids() -> None:
 
 def test_lineage_builder_rejects_mismatched_spec_id() -> None:
     lineage = LineageBuilder()
-project_id = str(uuid.uuid4())
+    project_id = str(uuid.uuid4())
     lineage.capture_brief_response(
         {"project_id": project_id, "spec_id": str(uuid.uuid4()), "spec_version": 1},
         project_id=project_id,
