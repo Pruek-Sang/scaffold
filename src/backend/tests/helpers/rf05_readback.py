@@ -147,6 +147,32 @@ async def record_viewer_input(client, headers, config, project, run, spec, case,
                    "attempt": os.environ["GITHUB_RUN_ATTEMPT"], "case": case, "canvas": canvas, "scene": scene, "plan": plan,
                    "promotion": response.json()}, stream, allow_nan=False)
 
+    # Read the stored result back after both swaps, including the earlier Runs.
+    # Keep this separate from the viewer fixture so that it is never replayed as geometry.
+    response = await client.get(f"/api/v1/design-runs/{run}/calc-results", headers=headers)
+    assert response.status_code == 200, response.text[:300]
+    hvac, = (r["output_data"] for r in response.json() if r["discipline"] == "hvac")
+    review = hvac["ventilation"]
+    assert review["run_id"] == str(run) and review["spec_id"] == str(spec)
+    inside = {r["room_id"]: r["room_type"] for f in canvas["floors"] for r in f["rooms"]
+              if r["room_type"] not in {"parking", "terrace", "balcony", "courtyard", "void", "stair", "stairs"}}
+    assert len(review["rooms"]) == len(inside)
+    assert {r["room_id"]: r["room_type"] for r in review["rooms"]} == inside
+    assert set(review["conditioned_room_ids"]) == {r["room_id"] for r in hvac["ac_rooms"]}
+    for room in review["rooms"]:
+        assert room["required_open_m2"] == pytest.approx(room["net_m2"] / 10)
+        if room["status"] == "MECHANICAL":
+            assert room["upper_open_m2"] < room["required_open_m2"]
+            rate = {"bathroom": 2, "kitchen": 12}[room["room_type"]]
+            expected = room["net_m2"] * room["height_mm"] / 1000 * rate
+            assert expected - 1e-8 <= room["min_flow_m3_h"] < expected + .01000001
+        elif room["status"] == "HOLD":
+            assert room["min_flow_m3_h"] is None
+    with (path.parent / f"ventilation-{case}.json").open("x", encoding="utf8") as stream:
+        json.dump({"source": os.environ["GITHUB_SHA"], "workflow": os.environ["GITHUB_RUN_ID"],
+                   "attempt": os.environ["GITHUB_RUN_ATTEMPT"], "case": case, "review": review},
+                  stream, allow_nan=False)
+
 
 def _pilot_views(config, scene, pilot):
     """Preserve matched camera parameters and PNGs from each independent database read."""

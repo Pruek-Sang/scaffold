@@ -1128,6 +1128,27 @@ async def _materialize_mep_results(
             if reviews:
                 sanitary["route_measurements"]["soil_riser_review"] = reviews
 
+    # The pilot area ledger is verified and the final ceilings are available
+    # here. Persist the review before design_runs writes the HVAC CalcResult.
+    hvac = calc_results.get("hvac")
+    if isinstance(hvac, dict) and "ac_rooms" in hvac:
+        from app.services.calculators.room_ventilation import review_ventilation
+
+        ventilation = review_ventilation(
+            generator_input.spec_json, hvac, run_id=str(design_run.id), spec_id=str(design_run.spec_id),
+        )
+        if ventilation is not None:
+            hvac["ventilation"] = ventilation
+            mechanical = len(ventilation["mechanical_room_ids"])
+            conditioned = len(ventilation["conditioned_room_ids"])
+            pending = len(ventilation["hold_room_ids"])
+            if mechanical or conditioned or pending:
+                hvac.setdefault("warnings", []).append(
+                    f"ตรวจระบายอากาศเบื้องต้น {len(ventilation['rooms'])} ห้อง (มีแอร์ {conditioned} ห้อง) "
+                    f"· ต้องเสริมวิธีกล {mechanical} ห้อง · รอข้อมูล {pending} ห้อง "
+                    "ยังไม่รวมพัดลม วงจรและราคา"
+                )
+
     await db.flush()
     return {
         "electrical_circuits": electrical_count,
