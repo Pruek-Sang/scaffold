@@ -3088,7 +3088,25 @@ async def _refresh_preliminary_floor_openings(
             if wall_line.distance(pt_c) <= 0.20:
                 t_c = float(wall_line.project(pt_c))
                 col_spans.append((max(0.0, t_c - 0.22), min(wlen, t_c + 0.22)))
-        clear_spans = free_wall_intervals(wlen, col_spans, edge_clearance_m=0.15)
+        # An uncovered shaft edge can face a room across a narrow gap.
+        # Reserve that span before placing a window, using the same exterior
+        # wall depth as the immutable opening check on spec replay.
+        normal_x, normal_y = (wy1 - wy0) / wlen, (wx0 - wx1) / wlen
+        exterior_depth = float(wall.thickness_m or BRIEF_WALL_THICKNESS_M) / 2.0 + 0.0001
+        exterior_strip = Polygon([
+            (wx0, wy0), (wx1, wy1),
+            (wx1 + normal_x * exterior_depth, wy1 + normal_y * exterior_depth),
+            (wx0 + normal_x * exterior_depth, wy0 + normal_y * exterior_depth),
+        ])
+        blocked_spans = list(col_spans)
+        for layout in layouts:
+            overlap = exterior_strip.intersection(box(
+                layout.x, layout.y, layout.x + layout.width, layout.y + layout.length,
+            ))
+            if overlap.area > 1e-10:
+                projected = [float(wall_line.project(_ShPt(x, y))) for x, y in get_coordinates(overlap)]
+                blocked_spans.append((min(projected), max(projected)))
+        clear_spans = free_wall_intervals(wlen, blocked_spans, edge_clearance_m=0.15)
         chosen_win: tuple[float, float] | None = None
         for cand_w in ((1.8, 1.6, 1.4) if hip_glass else (1.00, 0.80, 0.60)):
             fitting = [

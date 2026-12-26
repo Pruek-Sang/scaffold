@@ -15,6 +15,18 @@ from regression import ROOT, local_database, publish_summary, run_suite
 
 # Static lists. No branch name or commit message becomes a test command.
 GROUPS = {
+    "panel-reader": (
+        "tests/services/test_phase28i_report_panel_source.py::test_actual_panel_workbook_is_readable_by_installed_frontend_consumer",
+    ),
+    "a-g": (
+        "tests/integration/test_phase28h_design_run_roundtrip.py::test_phase28h_api_db_roundtrip_a_to_g",
+    ),
+    "layout-and-shaft": (
+        "tests/integration/test_phase28i_compact_room_profile.py",
+        "tests/integration/test_phase28i_site_validation.py",
+        "tests/services/test_phase28i_stair_sketch_materialization.py",
+        "tests/unit/test_phase28i_hallway_source_design.py",
+    ),
     "layout-read": (
         "tests/integration/test_phase28i_compact_room_profile.py::test_original_brief_discloses_room_profile_and_recalculates[compact-fixed-parking]",
         "tests/integration/test_phase28i_site_validation.py::test_actual_initial_draft_hallway_is_disclosed_and_replayed[electrical-only]",
@@ -385,7 +397,7 @@ GROUPS = {
         "tests/semantic/test_xlsx_schedules.py",
     ),
 }
-WITH_MESSAGES = frozenset({"shaft", "layout-read", "doc-contracts", "snapshot", "replay", "room-diagnostics", "live-contract", "e4", "sheets", "current", "selected-c"})
+WITH_MESSAGES = frozenset({"layout-and-shaft", "shaft", "layout-read", "doc-contracts", "snapshot", "replay", "room-diagnostics", "live-contract", "e4", "sheets", "current", "selected-c"})
 
 
 def outcome(case: ET.Element) -> ET.Element | None:

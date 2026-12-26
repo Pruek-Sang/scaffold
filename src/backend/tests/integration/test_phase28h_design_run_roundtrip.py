@@ -240,32 +240,6 @@ def _revision_failure(response: Response) -> dict[str, Any]:
                 break
         protected = values.get("protected_layout")
         if isinstance(protected, dict):
-            from app.services.calculators.protected_layout_constraints import program_room_id
-            lookup = {str(program_room_id(n, r["room_code"])): (n, r["room_code"])
-                      for n, floor in enumerate(values["source_program"], 1) for r in floor}
-            rooms = {r["room_id"]: r["rectangle_m"] for r in protected["fixed_rooms"]}
-            def ticks(x):
-                return round(x * 10000)
-            conflicts = []
-            for who, axis, side, val, left, right in protected["internal_apertures"]:
-                rec = rooms[who]
-                err = (ticks(rec[axis] + side * rec[2 + axis] - val),
-                       max(ticks(rec[1-axis] - left), 0),
-                       max(ticks(right - rec[1-axis] - rec[3-axis]), 0))
-                if any(err):
-                    conflicts.append(("inside", lookup[who], axis, side, err))
-            for who, ax, ay, bx, by in protected["exterior_apertures"]:
-                for oid, (x, y, w, h) in rooms.items():
-                    if oid != who and lookup[oid][0] == lookup[who][0]:
-                        dx = ticks(min(x+w,bx) - max(x,ax))
-                        dy = ticks(min(y+h,by) - max(y,ay))
-                        if dx > 0 and dy > 0:
-                            conflicts.append(("outside", lookup[who], lookup[oid], dx, dy))
-            result["aperture_issues"] = conflicts
-            result["stair"] = [(s["geometry"]["reservation_mm"],s["geometry"]["rotation_deg"]) for s in values["source_stairs"]]
-            result["fixed"] = [(lookup[i],v) for i,v in rooms.items()]
-            result["entry"] = [lookup[i] for i in protected["exterior_entry_rooms"]]
-            raise AssertionError(json.dumps(result))
             result["counts"] = {k: len(protected[k]) for k in ("fixed_rooms", "internal_apertures",
                                 "exterior_apertures") if isinstance(protected.get(k), list)}
     return result
