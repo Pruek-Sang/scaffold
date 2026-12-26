@@ -160,7 +160,7 @@ def verify_panel_values(document: Any, workbook: Any, model: dict[str, Any], ele
     categories: dict[str, Decimal] = defaultdict(Decimal)
     demand_categories: dict[str, Decimal] = defaultdict(Decimal)
     classes = {"lighting": "Lighting", "receptacle": "Receptacle", "water_heater": "Water Heater",
-               "air_conditioner": "A/C", "pump": "Motor/Pump"}
+               "air_conditioner": "A/C", "pump": "Motor/Pump", "ventilation_fan": "Motor/Pump"}
     for identity, source in by_id.items():
         circuit = actual[identity]
         for key in ("load_va", "demand_load_va", "current_a", "breaker_a", "poles", "phase", "ground_wire_mm2"):

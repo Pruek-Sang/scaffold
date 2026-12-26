@@ -67,6 +67,51 @@ def wet_door_price_snapshot() -> dict[str, Any]:
     }
 
 
+def fan_price_snapshot() -> dict[str, Any]:
+    """Shop price of the wall fan that the draft design names, with the same shop's installation service."""
+    return {
+        "version": "th-wall-fan-20261226-v1", "code": "ELEC-VENT-FAN", "model": "FV-20AL106", "power_w": 27.0,
+        "source": "HomePro · Panasonic FV-20AL106 1,060 + บริการติดตั้งพัดลมดูดอากาศผนัง 1,425",
+        "url": "https://www.homepro.co.th/p/1247491", "labor_url": "https://www.homepro.co.th/p/7000124",
+        "captured_date": "2026-12-26", "vat_basis": "VAT_INCLUDED", "material": 1060, "labor": 1425,
+        "note": ("ราคาหน้าร้าน ณ 26 ธ.ค. 2569 สมมติว่ารวม VAT ไม่รวมฝาครอบภายนอก "
+                 "รอยืนยันค่าช่องเจาะผนังและทับหลังกับช่าง"),
+    }
+
+
+def equipment_price_snapshot() -> dict[str, Any]:
+    """Shop prices of the site valves, the heater installation and the extra work of a split air conditioner."""
+    shop = "https://www.homepro.co.th/p/"
+    adapter = 245  # THAI PP-R D32 x 1 in. male adapter, two for each valve on the pump line.
+    cooling = "https://showddair.com/%E0%B8%95%E0%B8%B4%E0%B8%94%E0%B8%95%E0%B8%B1%E0%B9%89%E0%B8%87%E0%B9%81%E0%B8%AD%E0%B8%A3%E0%B9%8C/"
+    labour = "แรงประมาณ 30% ของวัสดุ"
+    return {
+        "version": "th-equipment-20261226-v1", "captured_date": "2026-12-26", "vat_basis": "VAT_INCLUDED",
+        "note": "ราคาหน้าร้าน ณ 26 ธ.ค. 2569 สมมติว่ารวม VAT รอใบเสนอราคา",
+        # Mark, pipe size, material and note. A drafted valve of another size stays without a price.
+        "valves": {
+            "V-01": {"dn_mm": 25, "material": 205, "source": "HomePro · บอลวาล์ว SANWA 3/4 นิ้ว", "url": shop + "8802",
+                     "note": f"ไม่รวมข้อต่อเกลียวปลายท่อ {labour}"},
+            "V-04": {"dn_mm": 32, "material": 285 + 2 * adapter, "url": shop + "8805",
+                     "source": "HomePro · บอลวาล์ว SANWA 1 นิ้ว + ข้อต่อเกลียวนอก PP-R D32 2 ตัว (p/232474)", "note": labour},
+            "CV-01": {"dn_mm": 32, "material": 285 + 2 * adapter, "url": shop + "1053077",
+                      "source": "HomePro · เช็ควาล์วสปริง SANWA 1 นิ้ว + ข้อต่อเกลียวนอก PP-R D32 2 ตัว (p/232474)",
+                      "note": labour},
+        },
+        "heater_install": {"power_w": 3500, "amount": 1140, "url": shop + "1271936",
+                           "source": "HomePro · บริการติดตั้งเครื่องทำน้ำอุ่น 3,000–6,000 W",
+                           "note": ("รุ่นที่เขียนในแบบ Panasonic DH-3WL1TW ราคาหน้าร้าน 2,277 บาทต่อเครื่อง "
+                                    "ยอดโครงการยังใช้ราคาเครื่อง 3,500 W ในแคตตาล็อก รอเลือกรุ่นจริง")},
+        "grease_trap": {"material": 1350, "labor": 750, "url": shop + "1173094", "litres": 30,
+                        "source": "HomePro · ถังดักไขมัน DEXZON PP 30 ลิตร + บริการติดตั้งใต้ซิงก์ (p/7002398)",
+                        "note": "ASSUMED ขนาด 30 ลิตร รอตรวจอัตราน้ำทิ้งของซิงก์และที่ว่างในตู้"},
+        # The upper end of each quoted range, because the site has not been surveyed.
+        "cooling": {"included_pipe_m": 4.0, "pipe_per_m": {"9000": 800, "12000": 900, "18000": 1000, "24000": 1000},
+                    "base": 600, "url": cooling, "source": "Showddair · ค่าท่อแอร์ส่วนเกิน 4 ม. และชุดขารอง",
+                    "note": "ใช้ค่าบนของช่วงราคาที่ร้านแจ้ง รวมติดตั้ง"},
+    }
+
+
 def panel_price_snapshot() -> dict[str, Any]:
     """Comparable main panels with their main breaker, by final phase count and main rating. Branches are extra."""
     return {

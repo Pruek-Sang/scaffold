@@ -143,7 +143,6 @@
  "tests/test_export_service.py",
  "tests/test_geometry_selection.py",
  "tests/test_layout_engine.py",
- "tests/test_opening_layout.py",
  "tests/test_room_program.py",
  "tests/unit/test_assumption_lifecycle.py",
  "tests/unit/test_bug_fixes_phase25.py",

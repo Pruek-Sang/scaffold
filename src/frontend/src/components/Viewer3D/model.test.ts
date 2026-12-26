@@ -144,6 +144,69 @@ describe("3D coordination", () => {
     s.layers.site_routes[0]!.length_m = 3;
     expect(() => validateScene(s, "p", "r")).toThrow();
   });
+  it("shows an outdoor unit at its catalogue size with its pipes on one switch", () => {
+    const s = sample();
+    s.layers.cooling_units = [
+      {
+        id: "CU-01",
+        model: "RKM09",
+        room_id: "bed",
+        floor_id: "f",
+        x_m: 5,
+        y_m: 1,
+        z_m: 0.1,
+        height_m: 0.55,
+        footprint_m: [
+          [4.8, 0.6],
+          [5.2, 0.6],
+          [5.2, 1.4],
+          [4.8, 1.4],
+        ],
+      },
+    ];
+    s.layers.cooling_routes = [
+      {
+        id: "CU-01:RF",
+        unit_id: "CU-01",
+        system: "refrigerant",
+        floor_id: "f",
+        from: "AC CU-01",
+        to: "CU-01",
+        dn_mm: 9.52,
+        liquid_mm: 6.35,
+        length_m: 2,
+        points: [
+          [3, 1, 0.3],
+          [5, 1, 0.3],
+        ],
+      },
+    ];
+    const root = buildModel(validateScene(s, "p", "r"));
+    const unit = root.getObjectByName("CU-01") as THREE.Mesh;
+    const pipe = root.getObjectByName("CU-01:RF")!;
+    unit.geometry.computeBoundingBox();
+    const size = unit.geometry.boundingBox!.getSize(new THREE.Vector3());
+    expect(size.x).toBeCloseTo(0.4);
+    expect(size.y).toBeCloseTo(0.8);
+    expect(size.z).toBeCloseTo(0.55);
+    const view = {
+      wall: "up" as const,
+      section: false,
+      level: 0,
+      cut: 0,
+      lighting: false,
+      power: false,
+      sanitary: false,
+      roof: true,
+    };
+    applyView(root, view);
+    expect([unit.visible, pipe.visible]).toEqual([false, false]);
+    applyView(root, { ...view, cooling: true });
+    expect([unit.visible, pipe.visible]).toEqual([true, true]);
+    disposeModel(root);
+    s.layers.cooling_routes[0]!.unit_id = "CU-02";
+    expect(() => validateScene(s, "p", "r")).toThrow();
+  });
   it("follows a house pipe from the model to the code in BOQ-SAN", () => {
     const s = sample();
     const pipe = s.layers.xyz[0]!;

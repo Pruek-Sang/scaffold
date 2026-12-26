@@ -113,6 +113,11 @@ def test_valves_take_size_place_and_direction_from_their_pipe():
         "V-01": ("SW-02", 25, "WM-01 ไป WT-01", (0, 1, -.6)), "V-02": ("SW-02", 25, "WM-01 ไป WT-01", (0, 5, .15)),
         "V-03": ("SW-03", 32, "WT-01 ไป PU-01", (0, 6, .15)), "V-04": ("SW-04", 32, "PU-01 ไป IN-01", (0, 7, .5)),
         "CV-01": ("SW-04", 32, "PU-01 ไป IN-01", (0, 7, .5))}
+    assert {mark for mark, row in rows.items() if row["price"] == "ยังไม่มีราคา"} == {"V-01", "V-04", "CV-01"}
+    # The price note follows the budget of the Run, one valve at a time.
+    priced = {row["mark"]: row["price"] for row in valve_rows(
+        WORKS, {"items": [{"ref": "site_valve.V-04", "total_price_thb": 1007.5}]})}
+    assert priced == {**{mark: row["price"] for mark, row in rows.items()}, "V-04": "ราคาอ้างอิง 1,007.50 บาท"}
     assert valve_rows(None) == [] == valve_rows({"pipes": []})
     with pytest.raises(ValueError, match="not in the valve table"):
         valve_rows({**WORKS, "valves": [*WORKS["valves"], "V-05"]})

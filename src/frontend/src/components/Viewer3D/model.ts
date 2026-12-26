@@ -77,6 +77,7 @@ const colors: Record<string, string> = {
   hot_water: "#ff5a2b",
   conduits: "#c33273",
   site: "#00866b",
+  cooling: "#7257d6",
 };
 const inWall = new Set(["lintel", "sill_beam", "lintel_post"]);
 const mep = new Set([
@@ -86,6 +87,7 @@ const mep = new Set([
   "hot_water",
   "site",
   "conduits",
+  "cooling",
 ]);
 // Illustrative finishes only. Derive them from metre coordinates on existing
 // faces so toggling a finish cannot move an opening or change picking or BOQ.
@@ -271,20 +273,42 @@ export function buildModel(s: Scene, study = true) {
           r.id,
         ).userData.floor_id = r.floor_id;
     });
-  for (const layer of ["conduits", "site"] as const) {
-    const routes = layer === "site" ? s.layers.site_routes : s.layers.conduits;
+  for (const unit of s.layers.cooling_units ?? []) {
+    const outline = new THREE.Shape(
+      unit.footprint_m.map(([x, y]) => new THREE.Vector2(x, y)),
+    );
+    const m = add(
+      new THREE.ExtrudeGeometry(outline, {
+        depth: unit.height_m,
+        bevelEnabled: false,
+      }).translate(0, 0, unit.z_m),
+      "cooling",
+      unit.id,
+    );
+    Object.assign(m.userData, { floor_id: unit.floor_id });
+  }
+  const tints: Record<string, string> = {
+    supply: "#1179cd",
+    condensate: "#3f9dc4",
+    refrigerant: colors.cooling!,
+  };
+  for (const [layer, routes] of [
+    ["conduits", s.layers.conduits],
+    ["site", s.layers.site_routes],
+    ["cooling", s.layers.cooling_routes],
+  ] as const) {
     for (const r of routes ?? []) {
       const tint =
         "system" in r
-          ? r.system === "supply"
-            ? "#1179cd"
-            : colors.site
+          ? (tints[r.system] ?? colors.site)
           : r.layer === "lighting"
             ? "#bd7814"
             : colors.conduits;
+      // Bare copper is under 1 cm. Draw the wrapped pair, so that it can be seen.
+      const radius = layer === "cooling" ? 0.02 : r.dn_mm / 2000;
       for (let i = 1; i < r.points.length; i++) {
         const m = add(
-          metricCylinder(r.points[i - 1]!, r.points[i]!, r.dn_mm / 2000),
+          metricCylinder(r.points[i - 1]!, r.points[i]!, radius),
           layer,
           r.id,
         );
@@ -346,6 +370,7 @@ export type Options = {
   hot?: string;
   site?: boolean;
   conduits?: boolean;
+  cooling?: boolean;
   focusRoute?: string;
 };
 const clayColors: Record<string, string> = {
@@ -398,7 +423,13 @@ export function applyView(root: THREE.Group, options: Options) {
           ? key === "hot_water"
             ? options.sanitary && options.hot === m.userData.arrangement
             : !!options[
-                key as "power" | "lighting" | "sanitary" | "site" | "conduits"
+                key as
+                  | "power"
+                  | "lighting"
+                  | "sanitary"
+                  | "site"
+                  | "conduits"
+                  | "cooling"
               ]
           : isRoof
             ? options.roof
@@ -412,7 +443,7 @@ export function applyView(root: THREE.Group, options: Options) {
     const tone = neutral
       ? (clayColors[style] ?? "#e5e3dc")
       : (colors[style] ?? "#b1bcc6");
-    const route = key === "conduits" || key === "site" || key === "sanitary";
+    const route = ["conduits", "site", "sanitary", "cooling"].includes(key);
     const focused = route && m.name === options.focusRoute;
     mat.color.set(focused ? "#ff7151" : (m.userData.tint ?? tone));
     if (route) {

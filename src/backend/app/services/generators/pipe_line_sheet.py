@@ -105,12 +105,19 @@ def part_owner(part: dict[str, Any], rows: list[dict[str, Any]]) -> str:
     raise ValueError(f"Unknown pipe for {part['id']}")
 
 
-def valve_rows(works: dict[str, Any] | None) -> list[dict[str, Any]]:
-    """Place the drafted valves on the site pipes that carry them, in the direction of flow."""
+UNPRICED = "ยังไม่มีราคา"
+
+
+def valve_rows(works: dict[str, Any] | None, budget: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+    """Place the drafted valves on the site pipes that carry them, in the direction of flow.
+
+    The price note reads the budget of the same Run, so the table and the budget cannot disagree.
+    """
     if not works or not works.get("valves"):
         return []
     pipes = {pipe["id"]: pipe for pipe in works["pipes"]}
     drafted = re.findall(r"C?V-\d+", " ".join(works["valves"]))
+    priced = {row["ref"]: row["total_price_thb"] for row in (budget or {}).get("items") or []}
     rows = []
     for mark, kind, pipe_id, end in (
         ("V-01", "วาล์วหลังมิเตอร์", "SW-02", 0), ("V-02", "วาล์วเข้าถังพร้อมลูกลอย", "SW-02", -1),
@@ -121,8 +128,10 @@ def valve_rows(works: dict[str, Any] | None) -> list[dict[str, Any]]:
         if mark not in drafted or pipe is None:
             raise ValueError(f"Drafted valve {mark} has no pipe")
         rows.append({"mark": mark, "kind": kind, "system": "supply", "pipe": pipe_id, "dn_mm": pipe["diameter_mm"],
-                     # The budget allows one valve in and one out for each tank. The others have no price yet.
-                     "price": "อยู่ในงบเผื่อวาล์วถัง" if mark in {"V-02", "V-03"} else "ยังไม่มีราคา",
+                     # The budget allows one valve in and one out for each tank.
+                     "tank_allowance": mark in {"V-02", "V-03"},
+                     "price": "อยู่ในงบเผื่อวาล์วถัง" if mark in {"V-02", "V-03"} else
+                     f"ราคาอ้างอิง {priced[ref]:,.2f} บาท" if (ref := f"site_valve.{mark}") in priced else UNPRICED,
                      "flow": f"{pipe['from']} ไป {pipe['to']}", "xyz_m": tuple(pipe["points"][end])})
     if len(drafted) != len(rows):
         raise ValueError("A drafted valve is not in the valve table")
@@ -355,8 +364,9 @@ def draw_line_list(
             col_ratios=(1.1, .4, 2.6), right_align_cols={1}, font_size=TEXT, typo=typo, min_y=bottom, require_complete=True)
     if valves:
         draw_go_eng_panel_table(
-            c, x, bottom + valves_h - 2, width, section_title="วาล์วระบบน้ำดีนอกบ้าน · ยังไม่มีราคา "
-            + " ".join(row["mark"] for row in valves if row["price"] == "ยังไม่มีราคา"),
+            c, x, bottom + valves_h - 2, width, section_title="วาล์วระบบน้ำดีนอกบ้าน" + (
+                f" · {UNPRICED} {' '.join(waiting)}" if (
+                    waiting := [row["mark"] for row in valves if row["price"] == UNPRICED]) else " · ราคาอ้างอิงใน BOQ-SAN"),
             headers=("รหัส", "หน้าที่", "DN", "บนท่อ", "ทิศน้ำไหล", "X (ม.)", "Y (ม.)", "Z (ม.)"),
             rows=[(row["mark"], row["kind"], row["dn_mm"], row["pipe"], row["flow"], *(f"{v:.3f}" for v in row["xyz_m"]))
                   for row in valves],

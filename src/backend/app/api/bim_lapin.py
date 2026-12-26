@@ -82,6 +82,7 @@ async def _build_scene_for_run(db: AsyncSession, run: DesignRun) -> tuple[dict[s
             civil_calc=civil_calc,
             electrical_devices=electrical_calc.get("coordination_devices"),
             service_panel=electrical_calc.get("service_panel_placement"),
+            cooling=(by_discipline.get("hvac") or {}).get("split_layout"),
         )
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc

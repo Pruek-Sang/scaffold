@@ -6,7 +6,7 @@ from collections import Counter
 from typing import Any
 
 # These machines have no selected model yet, so no source gives their mounting height.
-EQUIPMENT_TYPES = frozenset({"air_conditioner", "water_heater", "pump", "motor", "ev_charger"})
+EQUIPMENT_TYPES = frozenset({"air_conditioner", "water_heater", "pump", "motor", "ev_charger", "ventilation_fan"})
 PROVISION_STATUS = "EQUIPMENT_NOT_SELECTED"
 PROVISION_REASONS = {
     "air_conditioner": "No indoor unit is selected. Its manual sets the mounting height.",
@@ -14,6 +14,7 @@ PROVISION_REASONS = {
     "pump": "No pump is selected. Its manual sets the base height.",
     "motor": "No motor is selected. Its manual sets the base height.",
     "ev_charger": "No charger is selected. Its manual sets the mounting height.",
+    "ventilation_fan": "No fan is selected. Its manual sets the wall opening and the mounting height.",
     "future_connection": "Reserved connection for a later solar system. Nothing is installed now.",
 }
 

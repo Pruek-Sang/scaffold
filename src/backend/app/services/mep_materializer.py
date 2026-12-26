@@ -414,6 +414,8 @@ def plan_electrical_devices(
     for fixture in (spec.get("sanitary_layout") or {}).get("fixtures") or []:
         if fixture["kind"] in {"shower", "bathtub"}:
             showers.setdefault(str(fixture["room_id"]), []).append(box(*map(float, fixture["body_m"])))
+    from app.services.exhaust_fans import stair_outlines
+
     placement_model = build_electrical_placement_model(
         design_run_id=design_run.id,
         circuits=circuit_rows,
@@ -430,6 +432,8 @@ def plan_electrical_devices(
         hip_roof_faces=terrace_faces, vehicle_lane=lane,
         resolve_landing_walls=spec.get("landing_switch_rule") == "wall_face/1", showers_by_room=showers,
         pipe_zones_by_room=pipe_zones,
+        stairs_by_floor={str(f["id"]): stair_outlines(arch_geom, int(f["floor_number"]))
+                         for f in arch_geom.get("floors") or []},
     )
     if locate_lights:
         from app.services.electrical_placement_model import with_light_levels
@@ -739,7 +743,7 @@ async def _materialize_mep_results(
             power_factor=_decimal(row.get("power_factor", 0.85)),
             is_dedicated=bool(
                 row.get("type")
-                in {"water_heater", "air_conditioner", "pump", "ev_charger"}
+                in {"water_heater", "air_conditioner", "pump", "ev_charger", "ventilation_fan"}
             ),
             requires_rcd=bool(row.get("requires_rcd", False)),
             source_status=str(row.get("source_status") or "needs_data"),
@@ -822,7 +826,7 @@ async def _materialize_mep_results(
         )
         if not valid_stair_floor and (placement_floor_id != placement_circuit.floor_id or placement_floor_id != placement_load.floor_id):
             raise ValueError(f"ELECTRICAL_PLACEMENT_FLOOR_CONFLICT: {placement.id}")
-        has_facing_wall = (placement.device_type in {"receptacle", "air_conditioner", "switch"}
+        has_facing_wall = (placement.device_type in {"receptacle", "air_conditioner", "switch", "ventilation_fan"}
                            and placement.properties.get("host_wall_status") == "derived_preliminary_host")
         db.add(
             ElectricalDevicePlacement(
@@ -943,6 +947,7 @@ async def _materialize_mep_results(
         fixture_count += 1
 
     segment_count = 0
+    works: dict[str, Any] = {}
     if route_model is not None:
         fixture_rooms = {
             fixture.fixture_id: fixture.room_id for fixture in route_model.fixtures
@@ -1078,7 +1083,6 @@ async def _materialize_mep_results(
             sanitary["route_measurements"]["design_findings"] = [
                 note for note in route_model.source_notes if note.startswith("Pipe levels are not designed:")
             ]
-        works: dict[str, Any] = {}
         if any(s.source_ref.get("route_design") for s in route_model.segments):
             from app.services.sanitary_route_design import VERSION as ROUTE_DESIGN_VERSION
 
@@ -1139,14 +1143,35 @@ async def _materialize_mep_results(
         )
         if ventilation is not None:
             hvac["ventilation"] = ventilation
+            from app.services.split_ac_layout import split_ac_layout
+
+            layout = split_ac_layout(arch_geom, placement_model.placements, hvac["ac_rooms"], works,
+                                     run_id=str(design_run.id))
+            if layout is not None:
+                hvac["split_layout"] = layout
+                open_units = [unit["id"] for unit in layout["units"] if unit["status"] != "derived_preliminary"]
+                if layout.get("missing") or open_units:
+                    hvac.setdefault("warnings", []).append(
+                        "ยังวางคอยล์ร้อนไม่ครบ · " + (layout.get("missing") or ", ".join(open_units)))
             mechanical = len(ventilation["mechanical_room_ids"])
             conditioned = len(ventilation["conditioned_room_ids"])
             pending = len(ventilation["hold_room_ids"])
+            fans = hvac.get("exhaust_fans")
+            if fans is not None:
+                from app.services.exhaust_fans import uncovered_rooms
+
+                # The fans were sized before the final ceilings, so check them against this review.
+                short = uncovered_rooms(ventilation, fans)
+                if short:
+                    raise ValueError(f"EXHAUST_FAN_AIRFLOW_SHORT: {design_run.id}: {', '.join(short)}")
+            scope = ("ยังไม่รวมพัดลม วงจรและราคา" if fans is None else
+                     f"ใส่พัดลมและวงจรเบื้องต้นแล้ว {sum(row['fan_count'] for row in fans)} ตัว "
+                     "รอวิศวกรตรวจลมเข้า ช่องเจาะผนัง และราคา")
             if mechanical or conditioned or pending:
                 hvac.setdefault("warnings", []).append(
                     f"ตรวจระบายอากาศเบื้องต้น {len(ventilation['rooms'])} ห้อง (มีแอร์ {conditioned} ห้อง) "
                     f"· ต้องเสริมวิธีกล {mechanical} ห้อง · รอข้อมูล {pending} ห้อง "
-                    "ยังไม่รวมพัดลม วงจรและราคา"
+                    f"{scope}"
                 )
 
     await db.flush()

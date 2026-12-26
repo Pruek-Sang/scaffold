@@ -120,6 +120,13 @@ PYTHONPATH="$REPO_ROOT" pytest -c pytest.ini -o addopts= \
   tests/db/test_ci_test_data_maintenance.py \
   tests/calculators/test_wall_surface_takeoff.py \
   tests/calculators/test_room_ventilation.py \
+  tests/unit/test_exhaust_fans.py \
+  tests/unit/test_split_ac_layout.py \
+  tests/unit/test_mechanical_sheet.py \
+  tests/unit/bim_lapin/test_cooling_routes.py \
+  tests/unit/test_phase28i_estimate_review.py::test_fan_price_needs_the_model_that_the_bill_and_the_circuit_name \
+  tests/unit/test_phase28i_estimate_review.py::test_equipment_lines_follow_the_run_and_leave_other_sizes_without_a_price \
+  tests/test_opening_layout.py \
   tests/unit/test_pdf_run_reference.py \
   tests/unit/test_legacy_ceiling_section.py \
   tests/unit/test_floor_index_fit.py \

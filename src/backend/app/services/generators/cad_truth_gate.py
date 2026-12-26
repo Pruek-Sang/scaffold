@@ -1754,6 +1754,7 @@ def _verify_linked_power_overviews(
         "water_heater": ("water_heater", "Water heater"), "water_pump": ("water_pump", "Water pump"),
         "pump": ("water_pump", "Water pump"),
         "distribution_panel": ("panel_bus", "Panel bus"),
+        "ventilation_fan": ("exhaust_fan", "Exhaust fan"),
         "ev_charger": ("ev_charger", "EV charger"), "solar_inverter": ("solar_inverter", "Solar inverter"),
         "electrical_load": ("electrical_load", "Electrical load"),
     }

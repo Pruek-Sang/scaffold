@@ -10,11 +10,15 @@ SERVICE = {"main_breaker_type": "MCB", "main_breaker_poles": 3}
 PANEL = {"bus_rating_a": 125, "module_capacity": 72, "usable_ways": 27, "main_ic_ka": 10}
 
 
+BRANCHES = 21
+
+
 def layout(calc: dict[str, Any]) -> dict[str, Any] | None:
     circuits = calc.get("circuits") or []
     if (calc.get("phase_count") != 3 or calc.get("voltage_ll") != 400 or calc.get("voltage_ln") != 230
             or calc.get("panel_id") != "LP-1" or calc.get("main_breaker_a") != 40
-            or not 0 < (calc.get("main_current_a") or 0) <= 40 or len(circuits) != 21):
+            or not 0 < (calc.get("main_current_a") or 0) <= 40 or len(circuits) > PANEL["usable_ways"]
+            or sum(c.get("load_type") != "ventilation_fan" for c in circuits) != BRANCHES):
         return None
     phases: dict[str, list[str]] = {"A": [], "B": [], "C": []}
     ratings: dict[str, int] = {}

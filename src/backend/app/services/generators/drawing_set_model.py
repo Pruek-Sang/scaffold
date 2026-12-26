@@ -1160,7 +1160,7 @@ def _validate_mep_parity(
             primary_types = {"pump": "pump", "motor": "motor", "heater": "water_heater",
                              "water_heater": "water_heater", "ac": "air_conditioner",
                              "air_conditioner": "air_conditioner", "ev": "ev_charger",
-                             "ev_charger": "ev_charger"}
+                             "ev_charger": "ev_charger", "ventilation_fan": "ventilation_fan"}
             for index, raw in enumerate(electrical_rows, 1):
                 kind = primary_types.get(str(raw.get("load_type") or raw.get("type") or "").lower())
                 if kind is None:

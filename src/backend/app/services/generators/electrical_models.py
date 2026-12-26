@@ -620,7 +620,7 @@ def _resolve_panel_basis(
                 or any(fields[k]["value"] != v or fields[k]["source_status"] != "derived_preliminary"
                        or fields[k]["source_ref"].get("source_sha256") != raw["source_id"]
                        for k, v in hip_panel.PANEL.items())
-                or len(circuit_ids) != 21 or set(circuit_ids) != set(raw["circuit_slots"])
+                or len(circuit_ids) != len(raw["circuit_slots"]) or set(circuit_ids) != set(raw["circuit_slots"])
                 or any(c.phase != raw["ways"][raw["circuit_slots"][c.circuit_id][0] - 1]["phase"]
                        or c.poles != 1 or c.breaker_a != raw["branch_amps"][c.circuit_id]
                        or c.breaker_type != "RCBO" or c.rcd_type != "RCBO 30mA" or c.ic_ka != 6
@@ -632,14 +632,15 @@ def _resolve_panel_basis(
         # DIN rows are linear. Do not translate positions into odd/even slots.
         calc = input_data.calc_results.get("electrical") or {}
         service = calc.get("service_equipment") or {}
-        expected_din = din_panel.layout()
-        if (json.dumps(raw, sort_keys=True) != json.dumps(expected_din, sort_keys=True)
+        kinds = din_panel.circuit_types(calc.get("circuits") or [])
+        expected_din = din_panel.layout(calc["circuits"]) if kinds else {}
+        if (not kinds or json.dumps(raw, sort_keys=True) != json.dumps(expected_din, sort_keys=True)
                 or not din_panel.matches(calc)
                 or service.get("main_breaker_type") != "MCB" or service.get("main_breaker_poles") != 2
                 or [fields[k]["value"] for k in ("usable_ways", "module_capacity", "bus_rating_a", "main_ic_ka")]
                 != [16, 36, 100, 10]
-                or len(circuit_ids) != 12 or set(circuit_ids) != set(expected_din["circuit_slots"])
-                or any(c.poles != 1 or c.phase != "L1" or c.load_type != din_panel.CIRCUITS[c.circuit_id]
+                or len(circuit_ids) != len(kinds) or set(circuit_ids) != set(expected_din["circuit_slots"])
+                or any(c.poles != 1 or c.phase != "L1" or c.load_type != kinds[c.circuit_id]
                        or c.breaker_type != "RCBO" or c.rcd_type != "RCBO 30mA" or c.ic_ka != 6
                        for c in circuits)):
             raise ElectricalModelError("LP-1 DIN layout differs from its preliminary source or circuit schedule.")
@@ -1653,6 +1654,7 @@ _LOAD_CLASSES = {
     "water_heater": "Water Heater", "heater": "Water Heater",
     "air_conditioner": "A/C", "air_conditioning": "A/C", "ac": "A/C", "hvac": "A/C",
     "pump": "Motor/Pump", "motor": "Motor/Pump", "water_pump": "Motor/Pump",
+    "ventilation_fan": "Motor/Pump",
     "ev": "EV", "ev_charger": "EV", "electric_vehicle_charger": "EV",
     "cooking": "Appliance", "appliance": "Appliance",
 }

@@ -524,16 +524,17 @@ async def test_database_quote_freezes_resolved_panel_for_layout_replay(
             chosen = _sourced_selections(frozen, hip=True)
             breakers = {r["quantity_evidence_id"] for r in frozen["preliminary_boq_parameter_register"]
                         if r.get("kind") == "branch_breaker" and r["price_status"] == "UNPRICED"}
-            assert len(breakers) == 21 and not breakers & chosen
+            # 21 load circuits and one fan circuit on each floor.
+            assert len(breakers) == 23 and not breakers & chosen
             assert budget["status"] == "INCOMPLETE" and set(budget["unmatched"]) == breakers
-            assert len(budget["unmatched"]) == 21 and chosen <= {r["ref"] for r in budget["items"]}
+            assert len(budget["unmatched"]) == 23 and chosen <= {r["ref"] for r in budget["items"]}
             assert not budget["payable"]
             model = _build_generator_input(*await ExportService()._load_generation_data(db, source.id))
             for code in ("BOQ-ARCH", "BOQ-ELEC", "BOQ-CONC", "BOQ-SAN", "BOQ-DW"):
                 _, raw, _ = await asyncio.to_thread(_render_export, model, code, uuid4())
                 book = load_workbook(BytesIO(raw), read_only=True)
                 for tab in (PR4, PR5):
-                    assert f"INCOMPLETE · ทั้งโครงการขาดอัตรา 21 แถว" in book[tab]["A5"].value
+                    assert f"INCOMPLETE · ทั้งโครงการขาดอัตรา 23 แถว" in book[tab]["A5"].value
                 if code == "BOQ-ARCH":
                     assert "INCOMPLETE" in book["งบประมาณทั้งหลัง"]["A1"].value
                     assert book["งบประมาณทั้งหลัง"]["D1"].value == budget["budget_total_thb"]
@@ -541,7 +542,7 @@ async def test_database_quote_freezes_resolved_panel_for_layout_replay(
                     assert len(pending) == len(budget["unmatched"])
                 if code == "BOQ-ELEC":
                     gaps = [row for row in book[PR4].values if "รออัตราอ้างอิง" in str(row[9])]
-                    assert len(gaps) == 21
+                    assert len(gaps) == 23
                     assert {row[12] for row in gaps} == breakers
                     assert all(row[4] is None and row[6] is None for row in gaps)
                 book.close()
@@ -919,7 +920,8 @@ async def test_muji_review_is_explicit_and_records_measured_area(
     apply_preliminary_panel(custom, frozen["mep_design_basis"])
     assert custom["service_equipment"] == {"main_breaker_type": "MCCB"}
     assert "panel_basis" not in custom
-    assert len(electrical["circuits"]) == 12
+    assert len(electrical["circuits"]) == 12  # Fans are sized for the fixed frame only, and this run has no frame study.
+    assert all(row["load_type"] != "ventilation_fan" for row in electrical["circuits"])
     assert all(row["rcd_type"] == "RCBO 30mA" for row in electrical["circuits"])
     panel = electrical["service_panel_placement"]
     review = panel["placement_review"]
@@ -1106,6 +1108,14 @@ def _assert_fixed_frame(hip, mirror, ledger, geometry):
         side = [o for o in geometry["openings"] if o["opening_subtype"] == "fixed"
                 and names[o["room_id"]] in {"LIV-01", "DIN-01"}]
         assert sorted(names[o["room_id"]] for o in side) == ["DIN-01", "DIN-01", "LIV-01"]
+        shared, = (o for o in geometry["openings"] if o["opening_subtype"] == "cased_opening")
+        host = walls[shared["wall_segment_id"]]
+        assert {names[shared["room_id"]], names[shared["connects_to_room_id"]]} == {"LIV-01", "DIN-01"}
+        assert (shared["width_m"], shared["height_m"]) == pytest.approx((1.6, 2.2))
+        # The opening stands on the entrance side. The other end keeps 2.05 m of wall for the sockets.
+        start, end = (float(host[f"{at}_x_m"]) for at in ("start", "end"))
+        middle = start + (1 if end > start else -1) * (shared["position_along_wall_m"] + .8) - min(start, end)
+        assert middle == pytest.approx(.9 if mirror else 2.85)
         centers = []
         for op in side:
             wall = walls[op["wall_segment_id"]]
@@ -1182,6 +1192,8 @@ async def _frame_readback(
             # Remove both sets of centre estimates from the pinned baseline.
             # C-01..07 = 4405.53. C-08..12 = 2561.10 wire + 682.92 conduit on both hands.
             expected = Decimal("184767.05") - Decimal("4405.53") - Decimal("3244.02")
+            # The living and dining rooms share an opening now, so one 900 mm inner door is gone.
+            expected -= Decimal("5000")
             # Strip the two retired migration-029 allowances from the historical baseline only.
             held = _sourced_selections(snapshot, hip=False)
             assert held.isdisjoint(billed)
@@ -1190,8 +1202,10 @@ async def _frame_readback(
                 for row in results["boq"]["items"] if row["kind"] == "floor_finish"
             )
             branches = [c for c in electrical["circuits"] if c.get("branch_route")]
-            assert len(branches) == len(electrical["circuits"]) == 12 and branch in branches
-            assert {c["circuit_id"] for c in branches} == {f"C-{i:02d}" for i in range(1, 13)}
+            assert len(branches) == len(electrical["circuits"]) == 13 and branch in branches
+            assert {c["circuit_id"] for c in branches} == {f"C-{i:02d}" for i in range(1, 14)}
+            fan, = (c for c in branches if c["load_type"] == "ventilation_fan")
+            assert (fan["circuit_id"], fan["quantity"], fan["power_w"]) == ("C-13", 3, 81)
             for circuit in branches:
                 key, route = circuit["circuit_id"], circuit["branch_route"]
                 assert circuit["route_length_m"] == pytest.approx(max(route["path_lengths_m"].values()), abs=.00501)
@@ -1200,7 +1214,7 @@ async def _frame_readback(
                 wire = sum(length * count for length, count in lengths) / 10000
                 pipe = sum(length for length, _ in lengths) / 10000
                 pipe_rate = {16: 12, 20: 18, 25: 28, 32: 45, 40: 70}[circuit["conduit_size_mm"]]
-                for kind, length, rate in (("cable", wire, 9.5 if circuit["type"] == "lighting" else 15),
+                for kind, length, rate in (("cable", wire, {1.5: 9.5, 2.5: 15}[circuit["wire_mm2"]]),
                                            ("conduit", pipe, pipe_rate)):
                     value = round(length * 1.10, 2)
                     assert float(billed[f"boq.electrical.{kind}.{key}"]) == value
@@ -1212,8 +1226,8 @@ async def _frame_readback(
             assert float(soffit_rows[0]["quantity"]) == pytest.approx(19.14, abs=1e-3)
             assert soffit_rows[0]["unit"] == "m2" and soffit_rows[0]["discipline"] == "architecture"
             assert soffit_rows[0]["quantity_evidence_id"] not in billed
-            assert run["result_summary"]["boq_item_count"] == 87  # No beam needs DB20 since every column stands on a wall line.
-            assert run["result_summary"]["boq_pending_rate_count"] == 36 + len(held)
+            assert run["result_summary"]["boq_item_count"] == 91  # Four rows are the fan circuit. No beam needs DB20 since every column stands on a wall line.
+            assert run["result_summary"]["boq_pending_rate_count"] == 38 + len(held)  # The fans and their breaker are the last two.
             assert Decimal(str(boq["grand_total_thb"])) == expected
             park_room_id = next(
                 r["id"] for r in snapshot["architecture_geometry"]["rooms"] if r["room_type"] == "parking"
@@ -2203,7 +2217,11 @@ async def _check_boq_table_prices(db, call, run, case, pytestconfig):
     lines = {line["ref"]: line for line in budget["items"]}
     assert len(lines) == len(budget["items"])
     assert sum(row["group"] == "measured" for row in lines.values()) == (
-        len(held) + (63 if case.startswith("hip") else 40))
+        len(held) + (67 if case.startswith("hip") else 42))
+    # Each fan row carries the shop price of the model that its circuit names.
+    fans = [r for r in lines.values() if r["code"] == "ELEC-VENT-FAN"]
+    assert sorted(r["quantity"] for r in fans) == ([2, 2] if case.startswith("hip") else [3])
+    assert all(r["unit_price_thb"] == 2485 and r["vat_basis"] == "VAT_INCLUDED" for r in fans)
     assert all(lines[ref]["code"] and "ASSUMED" in lines[ref]["note"] for ref in held)
     # The door of Bathroom 1 in HIP is 800 mm wide and has its own shop price.
     assert [r["quantity"] for r in lines.values() if r["code"] == "WPC-DOOR-800x2000"] == [1] * case.startswith("hip")

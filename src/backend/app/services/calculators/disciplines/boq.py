@@ -151,6 +151,7 @@ def _calc_boq(
         "water_heater": "ELEC-WATER-HEATER",
         "pump": "ELEC-WATER-PUMP",
         "ev_charger": "ELEC-EV-CHARGER",
+        "ventilation_fan": "ELEC-VENT-FAN",
     }
     valid_room_ids = {str(room.get("id")) for room in rooms if room.get("id")}
     room_btu = {str(row["room_id"]): (row.get("ac_size") or {}).get("recommended_btu")
@@ -208,6 +209,9 @@ def _calc_boq(
                 remainder = round(eq_qty - sum(eq_trace.values()), 3)
                 if abs(remainder) > 0:
                     eq_trace[eq_room_ids[0]] = round(eq_trace[eq_room_ids[0]] + remainder, 3)
+                if load_type == "ventilation_fan":
+                    # A large room can need more fans than the others on the same circuit.
+                    eq_trace = {rid: float(circuit["device_counts_by_room"][rid]) for rid in eq_room_ids}
             add_item(
                 item=str(circuit.get("name") or load_type),
                 description=str(circuit.get("description") or load_type),
@@ -235,6 +239,11 @@ def _calc_boq(
                 else:
                     items[-1]["pricing_hold"] = "รอยืนยันขนาดอุปกรณ์จากผลคำนวณ"
                 items[-1]["description"] = f"{label} วงจร {circuit_id}"
+            elif load_type == "ventilation_fan":
+                model = (circuit.get("source_ref") or {}).get("model")
+                items[-1]["required_rating"] = {"power_w": circuit.get("unit_power_w"), "model": model}
+                items[-1]["description"] = f"พัดลมระบายอากาศ {model or 'รอเลือกรุ่น'} วงจร {circuit_id}"
+                items[-1]["pricing_hold"] = "รอราคาพัดลม ฝาครอบ ช่องเจาะผนัง และค่าติดตั้ง"
 
     fixtures = calculation_result.sanitary.get("fixtures", [])
     fixture_counts: dict[str, int] = {}

@@ -64,12 +64,14 @@ def check_step(text, viewer):
             key = line.split("'")[3]
             assert key not in axis_entities
             axis_entities[key] = (entity, line)
-    assert len(axis_entities) == len(layers["conduits"]) + len(layers["site_routes"])
-    for layer, kind in (("site_routes", "IFCPIPESEGMENT"), ("conduits", "IFCCABLECARRIERSEGMENT")):
-        for r in layers[layer]:
+    cooling = layers.get("cooling_routes", [])
+    assert len(axis_entities) == len(layers["conduits"]) + len(layers["site_routes"]) + len(cooling)
+    lengths = {"site_routes": "SitePipeLength", "conduits": "ConduitLength", "cooling_routes": "CoolingPipeLength"}
+    for layer, length_key in lengths.items():
+        kind = "IFCCABLECARRIERSEGMENT" if layer == "conduits" else "IFCPIPESEGMENT"
+        for r in layers.get(layer, []):
             entity, line = axis_entities[r["id"]]
             props = properties[entity]
-            length_key = "SitePipeLength" if layer == "site_routes" else "ConduitLength"
             for key, value in ((length_key, r["length_m"]), ("NominalDiameter", r["dn_mm"] / 1000)):
                 matches = [p for p in props if p.startswith(f"IFCPROPERTYSINGLEVALUE('{key}',")]
                 assert len(matches) == 1, (r["id"], key)
@@ -85,6 +87,13 @@ def check_step(text, viewer):
             points = [tuple(a+b for a, b in zip(point(k), zero, strict=True)) for k in refs(path)]
             for actual, expected in zip(points, r["points"], strict=True):
                 assert math.dist(actual, expected) < .0002, r["id"]
+    units = {line.split("'")[3]: line for line in items.values() if line.startswith("IFCCONDENSER(")}
+    assert units.keys() == {unit["id"] for unit in layers.get("cooling_units", [])}
+    for unit in layers.get("cooling_units", []):
+        (_x, _y, base), shape = placement(units[unit["id"]])
+        assert base == pytest.approx(unit["z_m"], abs=.0002)
+        solid = items[refs(items[refs(items[shape])[-1]])[-1]]
+        assert solid.startswith("IFCEXTRUDEDAREASOLID(") and solid.endswith(f",{unit['height_m']:.4f});"), unit["id"]
     for node in layers["site_nodes"]:
         xyz, _ = placement(anchors[node["id"]])
         assert xyz == pytest.approx((node["x_m"], node["y_m"], node["level_m"]), abs=.0002)

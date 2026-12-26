@@ -543,7 +543,7 @@ describe("CanvasViewport architectural contract", () => {
   it("draws each system of the run once, at its own position, on its own switch", () => {
     const floor = { ...completeFloor(), floor_id: "f1" };
     const systems = floorSystems(samplePlan(), "f1")!;
-    const systemIds = LAYER_GROUPS.slice(1, 4)
+    const systemIds = LAYER_GROUPS.slice(1, 5)
       .flatMap((group) => group.layers.map((row) => row.id))
       .filter((id) => id !== "fixtures");
     const draw = (layers: LayerId[]) => {
@@ -575,6 +575,8 @@ describe("CanvasViewport architectural contract", () => {
         "axes:a",
         "columns:c1",
         "conduits:C-01:1",
+        "cooling:CU-01",
+        "cooling:CU-01:RF",
         "drain:flat",
         "equipment:db",
         "equipment:p1",

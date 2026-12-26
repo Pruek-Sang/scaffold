@@ -242,6 +242,7 @@ def _printed_load_type(code: str) -> str:
         "water_heater": "Water heater",
         "ev_charger": "EV charger",
         "water_pump": "Water pump",
+        "ventilation_fan": "Exhaust fan",
     }
     return labels.get(code, code.replace("_", " "))
 

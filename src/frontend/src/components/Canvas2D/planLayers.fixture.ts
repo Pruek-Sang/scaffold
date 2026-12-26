@@ -88,6 +88,42 @@ export function samplePlan(): PlanModel {
           ],
         },
       ],
+      cooling_units: [
+        {
+          id: "CU-01",
+          model: "RKM09",
+          room_id: "bed",
+          floor_id: "f1",
+          x_m: 5,
+          y_m: 1,
+          z_m: 0.1,
+          height_m: 0.55,
+          footprint_m: [
+            [4.8, 0.6],
+            [5.2, 0.6],
+            [5.2, 1.4],
+            [4.8, 1.4],
+          ],
+        },
+      ],
+      cooling_routes: [
+        {
+          id: "CU-01:RF",
+          unit_id: "CU-01",
+          system: "refrigerant",
+          floor_id: "f2",
+          from: "AC CU-01",
+          to: "CU-01",
+          dn_mm: 9.52,
+          liquid_mm: 6.35,
+          length_m: 8,
+          points: [
+            [0, 1, 5],
+            [4, 1, 5],
+            [4, 1, 1],
+          ],
+        },
+      ],
       xyz: [
         pipe("cold", "supply", "f1", [
           [1, 1, 0.5],

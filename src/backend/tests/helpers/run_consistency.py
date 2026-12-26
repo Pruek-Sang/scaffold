@@ -298,7 +298,8 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                 assert frame["sha256"][:16] in " ".join(p.get_text() for p in sheet)
             profiles = {i: op["properties"]["section_assembly_profile"] for i, op in openings.items()
                         if op["opening_type"] in ("door", "window")}
-            assert len(profiles) == 26 and all(p["source_status"] == "derived_preliminary" for p in profiles.values())
+            # Two of them are the split window of the living room.
+            assert len(profiles) == 28 and all(p["source_status"] == "derived_preliminary" for p in profiles.values())
             finishes = {f["room_id"]: f for f in snap["architecture"]["ceiling_finishes"]}
             required = {i for i, room in source.items() if room["room_type"] not in ("terrace", "parking")}
             assert required <= finishes.keys(), [(source[i]["room_type"], i) for i in required - finishes.keys()]
@@ -397,7 +398,7 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             assert placement["placement_review"]["status"] == "plan_screened"
             assert not placement["placement_review"]["obstacles"]
             layout = calc["panel_basis"]["way_layout"]
-            assert layout == hip_panel.layout(calc) and len(layout["circuit_slots"]) == 21
+            assert layout == hip_panel.layout(calc) and len(layout["circuit_slots"]) == 23
             assert calc["main_breaker_a"] == layout["main"]["amps"] == 40
             assert layout["main"]["reference"] == "A9F84340"
             # Keep the saved 40 A layout attached. Neither the selector nor the
@@ -422,7 +423,7 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                 for module in range(way["start_module"], way["start_module"] + way["modules"]):
                     assert 1 <= module <= 18 and (way["row"], module) not in positions
                     positions.add((way["row"], module))
-            return f'{len(frame["members"])} axes / {len(finishes)} finishes / {len(profiles)} depths / 21 RCBO'
+            return f'{len(frame["members"])} axes / {len(finishes)} finishes / {len(profiles)} depths / 23 RCBO'
 
         check("HIP-CAD-DRAFT", hip_design_sources)
     if directory and case.startswith(("hip", "muji")):
@@ -880,7 +881,8 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         details = scene.get("roof_details") or []
         rain = [part for part in details if part["kind"] in {"rain_gutter", "rain_pipe"}]
         site_count = len((register.get("site_works") or {}).get("pipes", []))
-        assert text.count("=IFCPIPESEGMENT(") + text.count("= IFCPIPESEGMENT(") == len(rows) + len(rain) + site_count
+        assert text.count("=IFCPIPESEGMENT(") + text.count("= IFCPIPESEGMENT(") == (
+            len(rows) + len(rain) + site_count + len(viewer["layers"].get("cooling_routes", [])))
         cylinders = {p["id"]: p for p in rain if p["kind"] == "rain_pipe"}
         if cylinders:
             entities = {line.split("=", 1)[0]: line for line in text.splitlines() if line.startswith("#")}
@@ -1469,7 +1471,7 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             assert {r["ref"] for r in review["pending"]} == {
                 r["ref"] for r in budget["items"] if r["group"] == "measured"}
             assert {r["ref"] for r in review["scope"] if r["status"] in {"REVIEW", "UNMEASURED"}} == (
-                {r["ref"] for r in budget["items"] if r["group"] not in {"measured", "tank", "device"}
+                {r["ref"] for r in budget["items"] if r["group"] not in {"measured", "tank", "device", "equipment"}
                  and not r["ref"].startswith("valves.")} | {r["ref"] for r in budget["covered"]})
         rates_sheet = workbook["ราคากลาง 6 ภาค"]
         start = text.index(f"OPEN {len(no_rate)}")
@@ -1603,6 +1605,15 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                     assert price["use"] == floor_code(room["room_type"])
                 else:
                     assert source["required_rating"] == {k: price[k] for k in ("phase_count", "main_breaker_a")}
+            elif source.get("kind") == "ventilation_fan":
+                # The public table holds no wall fan. The budget uses the frozen shop price of the drawn model.
+                shop = run["input_snapshot"]["fan_price_reference"]
+                quote, = [r for r in review["boq_budget"]["items"] if r["ref"] == item["ref"]]
+                assert not codes and quote["status"] == "PROVISIONAL" and quote["quantity"] == item["quantity"]
+                assert [quote[k] for k in ("code", "source", "url", "version", "vat_basis")] == [
+                    shop[k] for k in ("code", "source", "url", "version", "vat_basis")]
+                assert Decimal(str(quote["total_price_thb"])) == Decimal(str(item["quantity"])) * (
+                    shop["material"] + shop["labor"])
             elif source.get("kind") == "branch_breaker":
                 assert codes == (["ALRO-16"] if source["required_protection"]["rating_a"] == 16 else [])
             else:
@@ -2025,8 +2036,17 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             pipe = pipes[row[2]]
             assert row[6] == pipe["diameter_mm"] and row[11] == f"{pipe['from']} ไป {pipe['to']}", mark
             assert any(row[7:10] == pytest.approx(tuple(end)) for end in (pipe["points"][0], pipe["points"][-1])), mark
-        unpriced = {mark for mark, row in valves.items() if row[12] == "ยังไม่มีราคา"}
-        assert unpriced == {"V-01", "V-04", "CV-01"}, valves
+        # Each valve is paid for once: in the tank allowance, or as its own line of the same budget.
+        budget = run["input_snapshot"]["boq_budget"]
+        lines = {r["ref"]: r for r in budget["items"] if r["ref"].startswith("site_valve.")}
+        assert lines.keys() == {"site_valve.V-01", "site_valve.V-04", "site_valve.CV-01"}, lines
+        assert not budget.get("equipment_gaps"), budget["equipment_gaps"]
+        traps = {f"grease_trap.{n['id']}" for n in register["site_works"]["nodes"] if n["kind"] == "grease_trap"}
+        assert traps and traps == {r["ref"] for r in budget["items"] if r["ref"].startswith("grease_trap.")}
+        for mark, row in valves.items():
+            line = lines.get(f"site_valve.{mark}")
+            assert row[12] == (f"ราคาอ้างอิง {line['total_price_thb']:,.2f} บาท" if line else "อยู่ในงบเผื่อวาล์วถัง"), mark
+        assert [r["quantity"] for r in budget["items"] if r["ref"] == "valves.1"] == [2]
         return f"{len(rows)} pipes, {len(parts)} parts, {len(valves)} valves"
 
     if case.startswith(("hip", "muji")):
@@ -2068,6 +2088,19 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                         assert all(label in scheduled for label, _ in notes), (case, sheet.number, notes)
                     else:
                         assert "R-C-" not in text, (case, sheet.number)
+                    if title.startswith("HVAC PLAN"):
+                        # The plan and the table both name each unit and fan of this floor.
+                        floor, = (f for f in geometry["floors"] if title == f"HVAC PLAN L{f['floor_number']}")
+                        rooms = {r["id"] for r in geometry["rooms"] if r["floor_id"] == floor["id"]}
+                        layout = calculations["hvac"]["split_layout"]["units"]
+                        expected = [u["mark"].replace("CU", "AC") for u in layout if u["room_id"] in rooms]
+                        if floor["floor_number"] == min(f["floor_number"] for f in geometry["floors"]):
+                            expected += [u["mark"] for u in layout]
+                        printed = Counter(w[4] for w in words)
+                        assert expected and all(printed[mark] == 2 for mark in expected), (case, title, expected, printed)
+                        fans = sum(d["type"] == "ventilation_fan" and d["floor_id"] == floor["id"]
+                                   for d in calculations["electrical"]["coordination_devices"])
+                        assert sum(n for word, n in printed.items() if word.startswith("VF-")) == 2 * fans, (case, title)
                     continue
                 assert "RECEPTACLE PLAN" in text, (case, sheet.number)
                 if not counts:
@@ -2230,7 +2263,7 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                                 start = door["position_along_wall_m"]
                                 assert not start - .06 < axis.project(point) < start + door["width_m"] + .06
                 measured[key] = {k: route[k] for k in ("longest_m", "conduit_m", "wire_m", "peak_conductors")}
-            assert len(measured) == len(electrical["circuits"]) == (21 if case.startswith("hip") else 12)
+            assert len(measured) == len(electrical["circuits"]) == (23 if case.startswith("hip") else 13)
             assert electrical["branch_route_version"] == 2
             from openpyxl import load_workbook
 
@@ -2340,7 +2373,7 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             power = {row["id"]: row for row in viewer["layers"]["power"]}
             ifc = files["BIM-MODEL"].decode("utf8")
             for d in devices:
-                if d["type"] not in {"pump", "air_conditioner", "water_heater"}:
+                if d["type"] not in {"pump", "air_conditioner", "water_heater", "ventilation_fan"}:
                     continue
                 ref = d["mounting_height_source"]
                 assert ref["run_id"] == run_id and ref["model"] == d["equipment_model"]
@@ -2349,6 +2382,43 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                 assert power[d["id"]]["z_m"] == pytest.approx(xyz(d)[2])
                 assert f"IFCTEXT('{ref['model']}')" in ifc
             hvac = calculations["hvac"]
+            # Every bathroom and kitchen that needs a fan has it on an outside wall, with enough airflow.
+            fans = [d for d in devices if d["type"] == "ventilation_fan"]
+            outside = {w["id"] for w in geometry["walls"] if w["is_exterior"]}
+            assert fans and Counter(d["room_id"] for d in fans) == {
+                r["room_id"]: r["fan_count"] for r in hvac["exhaust_fans"]}, case
+            assert all(d["host_wall_id"] in outside for d in fans), (case, fans)
+            for room in hvac["ventilation"]["rooms"]:
+                if room["room_type"] in {"bathroom", "kitchen"} and room["status"] != "NATURAL":
+                    given, = (r for r in hvac["exhaust_fans"] if r["room_id"] == room["room_id"])
+                    # The fans are sized before the circuits. The finished ceiling must still be the same.
+                    assert given["ceiling_height_mm"] == room["height_mm"], (case, room["room_code"])
+                    assert given["provided_m3h"] >= (room["min_flow_m3_h"] or room["if_mechanical_m3_h"]), case
+            # One outdoor unit for each selected indoor unit, drawn and billed from the same layout.
+            layout, layers = hvac["split_layout"], viewer["layers"]
+            placed = {u["mark"]: u for u in layout["units"] if u["status"] == "derived_preliminary"}
+            assert {u["room_id"] for u in layout["units"]} == {
+                r["room_id"] for r in hvac["ac_rooms"] if r.get("reference_equipment")}, case
+            assert len(placed) == len(layout["units"]), (case, [u.get("reason") for u in layout["units"]])
+            # An outdoor unit stands on open ground: not in a room, and not on the stairs, which are no room.
+            corners: dict[str, list[tuple[float, float]]] = {}
+            for v in sorted(geometry["boundaries"], key=lambda v: v["vertex_order"]):
+                corners.setdefault(v["room_id"], []).append((v["x_m"], v["y_m"]))
+            indoor = [Polygon(points) for points in corners.values()] + [
+                box(s["x_m"], s["y_m"], s["x_m"] + s["width_m"], s["y_m"] + s["length_m"])
+                for s in (geometry.get("ancillary_geometry") or {}).get("stair_shafts") or []]
+            for mark, u in placed.items():
+                assert not any(Polygon(u["footprint"]).intersects(shape) for shape in indoor), (case, mark, u["x_m"], u["y_m"])
+            assert {u["id"]: (u["x_m"], u["y_m"], u["model"]) for u in layers["cooling_units"]} == {
+                mark: (u["x_m"], u["y_m"], u["model"]) for mark, u in placed.items()}, case
+            assert {r["id"]: r["length_m"] for r in layers["cooling_routes"]} == {
+                f"{mark}:{code}": u[system]["length_m"] for mark, u in placed.items()
+                for system, code in (("refrigerant", "RF"), ("condensate", "CD"))}, case
+            billed = {r["ref"]: r["quantity"] for r in run["input_snapshot"]["boq_budget"]["items"]
+                      if r["ref"].startswith("cooling.")}
+            assert billed == {f"cooling.base.{u['id']}": 1 for u in placed.values()} | {
+                f"cooling.pipe.{u['id']}": pytest.approx(u["refrigerant"]["length_m"] - 4)
+                for u in placed.values() if u["refrigerant"]["length_m"] > 4}, case
             assert hvac["outdoor_unit_weight_kg"] == sum(u["mass_kg"] for u in hvac["outdoor_units"])
             for room in hvac["ac_rooms"]:
                 unit = room["reference_equipment"]

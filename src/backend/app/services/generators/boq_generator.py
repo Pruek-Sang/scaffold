@@ -1241,7 +1241,7 @@ class BOQGenerator(BaseGenerator):
             site_works = drafted_site_works(register)
             if register.get("designed_terminal"):
                 if lines := line_register(register, build_sanitary_route_model(input_data)):
-                    line_book_sheets(wb, register, lines, valve_rows(site_works))
+                    line_book_sheets(wb, register, lines, valve_rows(site_works, input_data.spec_json.get("boq_budget")))
             if site_works:
                 site_works_sheet(wb, site_works)
         if self._doc_code == "BOQ-ELEC":

@@ -13,7 +13,8 @@ from app.services.calculators.branch_route import RISER_ID, SCALE
 
 METHOD = "ceiling_run_one_riser"
 KINDS = {"lighting": "แสงสว่าง", "receptacle": "เต้ารับ", "air_conditioner": "เครื่องปรับอากาศ",
-         "water_heater": "เครื่องทำน้ำร้อน", "pump": "ปั๊มน้ำ", "motor": "มอเตอร์", "ev_charger": "ที่ชาร์จรถ"}
+         "water_heater": "เครื่องทำน้ำร้อน", "pump": "ปั๊มน้ำ", "motor": "มอเตอร์", "ev_charger": "ที่ชาร์จรถ",
+         "ventilation_fan": "พัดลมระบายอากาศ"}
 Node = tuple[int, int, int]
 
 

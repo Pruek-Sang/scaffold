@@ -1685,6 +1685,8 @@ class ElectricalContributor:
                 for token in ("air_condition", "air condition", "ac_", "a/c")
             ):
                 semantic_type = "ac_unit"
+            elif "ventilation_fan" in semantic_source:
+                semantic_type = "exhaust_fan"
             elif "heater" in semantic_source:
                 semantic_type = "water_heater"
             elif "pump" in semantic_source:
@@ -1699,7 +1701,7 @@ class ElectricalContributor:
             layer = "E-LIGHT" if semantic_type == "lighting_fixture" else "E-POWER"
             definition = get_electrical_symbol(semantic_type)
             attributes: dict[str, Any] = {"layer": layer}
-            facing = device_inward_normal(properties) if semantic_type in {"outlet", "ac_unit", "panel_bus"} and isinstance(properties, dict) else None
+            facing = device_inward_normal(properties) if semantic_type in {"outlet", "ac_unit", "exhaust_fan", "panel_bus"} and isinstance(properties, dict) else None
             if facing is not None:
                 nx, ny = facing
                 attributes["rotation"] = math.degrees(math.atan2(ny, nx)) - 90
