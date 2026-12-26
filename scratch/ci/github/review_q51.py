@@ -15,6 +15,8 @@ from regression import ROOT, local_database, publish_summary, run_suite
 
 # Static lists. No branch name or commit message becomes a test command.
 GROUPS = {
+    "fresh-1d": ("tests/live/test_wave1d_smoke.py",),
+    "isolated-23": ("tests/live/test_wave_2_3_live.py",),
     "migration": (
         "tests/db/test_bim_core_chat.py",
         "tests/db/test_discipline_runtime.py",
@@ -349,8 +351,10 @@ def main() -> None:
     # Pins every database URL to the local service container, including the file marked live.
     local_database(5432, None)
     missing, bad, total = [], 0, 0
-    if group == "database":
+    if group == "fresh-1d":
         env["RUN_WAVE1D"] = "1"
+    if group == "isolated-23":
+        env["RUN_LIVE_WAVE23"] = "1"
     messages: list[dict[str, str | None]] = []
     with TemporaryDirectory() as tmp:
         run_suite("migrate", Path(tmp))
