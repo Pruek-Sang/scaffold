@@ -215,32 +215,31 @@ class TestOwnerSummaryPDF:
             "Expected north indicator in floor plan PDF"
         )
 
-        # ── Convention: A3 landscape page size ───────────────────────────
+        # ── Convention: A3 size and matching orientation label ───────────────────────────
         reader = PdfReader(BytesIO(content))
         assert len(reader.pages) >= 1, "Expected at least one floor-plan PDF page"
         for page in reader.pages:
             page_text = page.extract_text() or ""
             assert "แบบเบื้องต้น" in page_text and "รอวิศวกรรับรอง (Prelim)" in page_text
-            assert float(page.mediabox.width) == pytest.approx(1190.55, abs=1.0), (
-                f"Expected A3 landscape width ~1190.55, got {page.mediabox.width}"
-            )
-            assert float(page.mediabox.height) == pytest.approx(841.89, abs=1.0), (
-                f"Expected A3 landscape height ~841.89, got {page.mediabox.height}"
-            )
+            width, height = float(page.mediabox.width), float(page.mediabox.height)
+            assert sorted((width, height)) == pytest.approx([841.89, 1190.55], abs=1.0)
+            tag = "A3P" if height > width else "A3L"
+            assert f"@ {tag}" in " ".join(page_text.split()), (tag, width, height, page_text[:500])
             assert (page.extract_text() or "").strip(), (
                 "Floor-plan PDF contains a blank page"
             )
 
         # ── Convention: audit metadata in PDF info dict ──────────────────
         metadata_text = " ".join(str(value) for value in reader.metadata.values())
-        assert "SCAFFOLD" in metadata_text, (
-            "Expected 'SCAFFOLD' in PDF metadata"
+        assert "SCAFFOLD-RUN:" in metadata_text, (
+            "Expected the full run tag in PDF metadata"
         )
         assert "SCAFFOLD-BIM-GEOMETRY-v1.0" in metadata_text, (
             "Expected convention version in PDF metadata"
         )
-        assert ":exp-" in metadata_text, (
-            "Expected export_id lineage in PDF metadata"
+        run_id = str(design_run["design_run_id"])
+        assert f":run-{run_id}:exp-" in metadata_text, (
+            "Expected this run and its export lineage in PDF metadata"
         )
 
         # ── Convention: drawing content keywords ─────────────────────────
@@ -268,7 +267,11 @@ class TestOwnerSummaryPDF:
         assert set(maps) == set(floors) and len(reader.pages) == len(floors)
         (tmp_path / "actual-floor-plan.pdf").write_bytes(content)
         (tmp_path / "same-run-cad.zip").write_bytes(cad)
-        assert verify_pdf_overall_dimensions(content, maps, list(maps), floors) == []
+        # Compare the complete run ID in the PDF subject and the printed reference
+        # on every sheet with the independently checked CAD manifest.
+        assert verify_pdf_overall_dimensions(
+            content, maps, list(maps), floors, expected_design_run_id=manifest["design_run_id"]
+        ) == []
 
         altered = PdfWriter()
         for page in PdfReader(BytesIO(content)).pages:
@@ -277,9 +280,6 @@ class TestOwnerSummaryPDF:
         altered.write(buffer)
         damaged = verify_pdf_overall_dimensions(buffer.getvalue(), maps, list(maps), floors)
         assert any("PDF overall dimension" in error and "label/stroke/scale" in error for error in damaged)
-        assert "scaffold-run" in text_lower, (
-            "Expected audit tag text in floor plan PDF"
-        )
 
     async def test_floor_plan_pdf_has_minimum_size(
         self,

@@ -384,7 +384,7 @@ class TestPumpCalcContent:
         )
 
 
-# ── Cross-generator: All 16 codes generate non-empty content ──────────────
+# ── Cross-generator: Registered codes generate non-empty content ──────────────
 
 
 class TestAllGeneratorsProduceContent:
@@ -407,12 +407,16 @@ class TestAllGeneratorsProduceContent:
         """All DOCUMENT_GENERATORS codes must produce > 100 byte output."""
         from app.services.exports import DOCUMENT_GENERATORS
 
-        expected_codes = sorted(DOCUMENT_GENERATORS.keys())
-        assert len(expected_codes) == 27, (
-            f"Expected 27 generator codes, got {len(expected_codes)}: {expected_codes}"
-        )
+        expected_codes = {
+            "A-00", "A-11", "A-12", "A-24", "A2", "A3", "A4", "A6", "A7",
+            "AUTOLISP", "BIM-MODEL", "BOQ-ARCH", "BOQ-CONC", "BOQ-DW", "BOQ-ELEC", "BOQ-SAN",
+            "C3", "C4", "E3", "E4", "FIXTURE-SCHEDULE", "FLR-PLAN-DXF", "FLR-PLAN-PDF",
+            "LOAD-SCHEDULE", "OWNER-SUMMARY", "PIPE-LAYOUT", "PUMP-CALC", "REBAR-SCHEDULE",
+            "SLD", "STR-CALC", "X2", "X3",
+        }
+        assert set(DOCUMENT_GENERATORS) == expected_codes
 
-        for doc_code in expected_codes:
+        for doc_code in sorted(expected_codes):
             data = await _download_export(
                 async_client, str(design_run["design_run_id"]), doc_code, auth_headers
             )
