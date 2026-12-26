@@ -217,7 +217,7 @@ def _clear_washer_corner(
                 lo < end and hi > start for lo, hi in spans):
             return openings
         changed[id(op)] = replace(op, position_along_wall_m=start, width_m=width,
-                                  source_rule="SC-2F-HIP/utility-washer-v1")
+                                  source_rule="utility-washer-v1")
     return [changed.get(id(op), op) for op in openings]
 
 

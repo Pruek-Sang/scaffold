@@ -33,7 +33,7 @@ def label_extents(label: Text | MText) -> BoundingBox:
     if not isinstance(label, MText) or float(label.dxf.get("width", 0.0)) > 1e-6:
         return bbox.extents((label,))
     font = fonts.make_font(get_font_name(label), float(label.dxf.char_height), 1.0)
-    lines = label.plain_text().split("\n")
+    lines = str(label.plain_text()).split("\n")
     drawn = label.copy()
     drawn.doc = label.doc
     drawn.dxf.width = max(font.text_width(line) for line in lines) * 1.001
