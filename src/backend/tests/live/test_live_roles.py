@@ -6,6 +6,8 @@ the owner package should exclude engineer-only codes (E1, E5, C1, C3, X2),
 and the contractor package should also exclude those codes.
 
 Run:
+    Configure SCAFFOLD_DISPOSABLE_ORIGIN independently for the approved test
+    gateway. The test URL must match it exactly. Example for an isolated site:
     set LIVE_API_URL=https://staging-gateway.example.test
     set SCAFFOLD_LIVE_E2E=1
     python -m pytest src/backend/tests/live/test_live_roles.py -v -m live

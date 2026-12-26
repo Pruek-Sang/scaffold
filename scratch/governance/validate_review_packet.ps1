@@ -213,8 +213,16 @@ if ($Strict) {
                                 $fields = @('project_id', 'spec_id', 'design_run_id')
                                 if ($inferLiveDocuments) { $fields += 'export_id' }
                                 foreach ($field in $fields) {
-                                    if ([string]::IsNullOrWhiteSpace($data.$field)) {
+                                    $value = $data.$field
+                                    if ($value -isnot [string] -or [string]::IsNullOrWhiteSpace($value)) {
                                         Add-Issue $issues "Live lineage requires $field."
+                                        continue
+                                    }
+                                    # Compare each named ID, including repeated claims. A matching
+                                    # value elsewhere in the report cannot establish its role.
+                                    $claims = [regex]::Matches($packet, ('\b' + $field + '[ \t]*=[ \t]*([A-Za-z0-9_.:-]+)'))
+                                    if ($claims.Count -eq 0 -or @($claims | Where-Object { $_.Groups[1].Value -cne $value }).Count) {
+                                        Add-Issue $issues "REVIEW_PACKET.md and lineage.json must agree on $field."
                                     }
                                 }
                             }
@@ -354,6 +362,10 @@ if ($Strict -and $inferLiveAcceptance) {
     try {
         $chain = Get-Content -LiteralPath (Join-Path $packetDir 'lineage.json') -Raw | ConvertFrom-Json
         $fingerprint = Get-Content -LiteralPath (Join-Path $packetDir 'fingerprint.json') -Raw | ConvertFrom-Json
+        $decision = Get-Content -LiteralPath (Join-Path $packetDir 'verdict.json') -Raw | ConvertFrom-Json
+        if (-not $decision.scenario_id -or $decision.scenario_id -cne $fingerprint.scenario_id) {
+            Add-Issue $issues 'Live verdict and fingerprint must identify the same scenario.'
+        }
         if (-not $headSha -or $fingerprint.code_version.commit_sha -ne $headSha) {
             Add-Issue $issues 'Fingerprint and live runner must identify the same commit.'
         }

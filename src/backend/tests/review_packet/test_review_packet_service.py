@@ -164,7 +164,6 @@ def test_canonical_packet_replays_and_rejects_missing_artifacts(tmp_path):
             "Documents file-open parser fixture for export_id",
             "User A and User B isolation fixture returned 404",
             "fixture-run-01",
-            "Scenario A fixture " + " ".join(f"{key}={value}" for key, value in lineage.items()),
         ),
         risks=("Only the validator is exercised here.",),
         run_at="2026-05-20T00:00:00Z",
@@ -184,10 +183,20 @@ def test_canonical_packet_replays_and_rejects_missing_artifacts(tmp_path):
         "isolation_proof/cross_access_attempts.json": [{"route": "/fixture", "status": 404}],
         "capture.har": {"log": {"version": "1.2", "entries": [{"request": {"method": "GET"}}]}},
     }
-    for name, data in inputs.items():
-        path = packet.parent / name
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(data), encoding="utf-8")
+    replay.write_text(replay.read_text(encoding="utf-8") + revision + "\n", encoding="utf-8")
+    for report in (packet, replay):
+        for name, data in inputs.items():
+            path = report.parent / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps(data), encoding="utf-8")
+
+    def contents(report):
+        return {p.relative_to(report.parent): p.read_bytes()
+                for p in report.parent.rglob("*") if p.is_file()}
+
+    assert contents(packet) == contents(replay)
+    for key, value in lineage.items():
+        assert f"{key}={value}" in packet.read_text(encoding="utf-8")
 
     def validate():
         return subprocess.run(
@@ -213,6 +222,10 @@ def test_canonical_packet_replays_and_rejects_missing_artifacts(tmp_path):
         ("file-open-evidence.json", [{"export_id": "another_export", "opened": True}]),
         ("verdict.json", {"verdict": "NEEDS_EVIDENCE"}),
         ("lineage.json", {**lineage, "export_id": None}),
+        ("lineage.json", {**lineage, "project_id": lineage["spec_id"]}),
+        ("lineage.json", {**lineage, "spec_id": lineage["project_id"]}),
+        ("lineage.json", {**lineage, "design_run_id": str(uuid.UUID(int=99))}),
+        ("verdict.json", {"verdict": "PASS", "scenario_id": "B"}),
     ):
         path = packet.parent / name
         saved = path.read_bytes()

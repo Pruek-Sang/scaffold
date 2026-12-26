@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from app.services.review_packet.fingerprint import build_fingerprint, write_fingerprint
-from app.services.review_packet.lineage_writer import write_lineage
+from app.services.review_packet.lineage_writer import REQUIRED_LINEAGE_FIELDS, write_lineage
 from app.services.review_packet.verdict import RequirementResult, decide_verdict
 
 
@@ -156,6 +156,7 @@ def _render_markdown(packet: ReviewPacketInput, verdict: str) -> str:
             f"- **Deployment URL:** {packet.deployment_url or 'N/A'}",
             f"- **Run at:** {packet.run_at or 'N/A'}",
             f"- **Verdict:** {verdict}",
+            *[f"- {key}={packet.lineage[key]}" for key in REQUIRED_LINEAGE_FIELDS],
             "",
             "## Authority References",
             *[f"- `{reference}`" for reference in packet.authority_references],

@@ -4,12 +4,15 @@ Hits a deployed SCAFFOLD gateway end-to-end: register, login, create project,
 submit brief, run design, generate exports, and verify PDF/XLSX content.
 
 Run:
+    Configure SCAFFOLD_DISPOSABLE_ORIGIN independently for the approved test
+    gateway. The test URL must match it exactly. Example for an isolated site:
     set LIVE_API_URL=https://staging-gateway.example.test
     set SCAFFOLD_LIVE_E2E=1
     python -m pytest src/backend/tests/live/test_live_pipeline.py -v -m live
 
 Environment:
     LIVE_API_URL       — Base URL of the deployed API (required).
+    SCAFFOLD_DISPOSABLE_ORIGIN — Approved isolated HTTPS origin (required).
     SCAFFOLD_LIVE_E2E  — Must equal "1" to enable these tests.
     SCAFFOLD_TEST_EMAIL_DOMAIN — Override throwaway email domain
                          (default: @throwaway.scaffold.dev).

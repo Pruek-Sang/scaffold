@@ -5,6 +5,8 @@ isolation, brief isolation, canvas isolation, design run isolation,
 export isolation, and package isolation.
 
 Run:
+    Configure SCAFFOLD_DISPOSABLE_ORIGIN independently for the approved test
+    gateway. The test URL must match it exactly. Example for an isolated site:
     set LIVE_API_URL=https://staging-gateway.example.test
     set SCAFFOLD_LIVE_E2E=1
     python -m pytest src/backend/tests/live/test_live_isolation.py -v -m live

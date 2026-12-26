@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -13,16 +14,20 @@ TEST_DOMAINS = {"throwaway.scaffold.dev", "scaffold-ci.example.com"}
 def check_target(base: str, email: str) -> None:
     if not base:
         raise AssertionError("LIVE_API_URL is required for live safety checks")
+    # Re-check even when the gateway object predates an environment change.
+    if os.getenv("SCAFFOLD_ENV", "").strip().casefold() in {"prod", "production"}:
+        raise AssertionError("SCAFFOLD_ENV forbids disposable accounts in production")
     parsed = urlsplit(base)
     host = (parsed.hostname or "").lower()
     labels = host.split(".")[0].split("-")
+    approved = os.getenv("SCAFFOLD_DISPOSABLE_ORIGIN", "").strip().lower().removesuffix("/")
     if (
         parsed.scheme != "https"
         or not host.isascii()
         or not host
         or host.endswith(".")
         or not set(labels).intersection({"staging", "sandbox", "test"})
-        or set(labels).intersection({"prod", "production"})
+        or set(host.replace(".", "-").split("-")).intersection({"prod", "production"})
         or parsed.netloc.lower() != host
         or parsed.path not in ("", "/")
         or parsed.query
@@ -31,6 +36,8 @@ def check_target(base: str, email: str) -> None:
         or base.rstrip("/").lower() != "https://" + host
     ):
         raise AssertionError("Refusing production-like URL. Use an isolated HTTPS test gateway.")
+    if not approved or approved != "https://" + host:
+        raise AssertionError("Test gateway does not match the approved SCAFFOLD_DISPOSABLE_ORIGIN")
     local, _, domain = email.partition("@")
     if not local or domain not in TEST_DOMAINS or any(c.isspace() for c in email):
         raise AssertionError("Live test email must use a throwaway test domain")
