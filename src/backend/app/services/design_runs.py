@@ -1378,7 +1378,17 @@ async def execute_design_run(
             house_spec["equipment_edition"] = runtime_snapshot["equipment_edition"] = equipment_edition
             house_spec["architecture_geometry"] = deepcopy(architecture_snapshot)
             house_spec["cooling_finishes"] = finishes_for_cooling
+        if finishes_for_cooling and has_fixed_frame(architecture_snapshot.get("pilot_layout")) and (
+                (runtime_snapshot.get("brief_configuration") or {}).get("pilot_area_ledger")):
+            # The room ventilation review sizes the fans before the circuits and the panel are chosen.
+            house_spec["mechanical_source"] = {
+                "snapshot": {key: runtime_snapshot[key] for key in (
+                    ARCHITECTURE_SNAPSHOT_KEY, "brief_configuration", "architecture")},
+                "run_id": str(run.id), "spec_id": str(run.spec_id),
+            }
         calc_result: HouseCalculationResult = await calculate_house(house_spec)
+        # The Run already keeps this snapshot, so the result rows do not store it again.
+        house_spec.pop("mechanical_source", None)
         calc_dict = calc_result.to_dict()
         _raise_for_blocking_calculation_errors(calc_dict)
         if foundation_policy is not None:
@@ -2035,7 +2045,8 @@ async def execute_design_run(
         if (has_fixed_frame(pilot_layout)
                 and runtime_snapshot.get("regional_cost_reference")):
             from app.services.calculators.public_price_reference import (
-                floor_price_snapshot, masonry_price_snapshot, panel_price_snapshot, resolve_public_snapshot,
+                fan_price_snapshot, floor_price_snapshot, masonry_price_snapshot, panel_price_snapshot,
+                resolve_public_snapshot,
                 septic_price_snapshot, wet_door_price_snapshot,
             )
 
@@ -2044,6 +2055,7 @@ async def execute_design_run(
             runtime_snapshot["wet_door_price_reference"] = wet_door_price_snapshot()
             runtime_snapshot["panel_price_reference"] = panel_price_snapshot()
             runtime_snapshot["floor_price_reference"] = floor_price_snapshot()
+            runtime_snapshot["fan_price_reference"] = fan_price_snapshot()
             runtime_snapshot["rain_pipe_price_version"] = 1
             if runtime_spec.wall_type.value == "brick_plaster":
                 runtime_snapshot["masonry_price_reference"] = masonry_price_snapshot()

@@ -53,7 +53,7 @@ def fan_rows(review: Mapping[str, Any], geometry: Mapping[str, Any]) -> list[dic
         rows.append({
             "room_id": room_id, "room_name": names[room_id], "floor_id": room["floor_id"],
             "floor_number": floors[room["floor_id"]], "review_status": room["status"], "review_reason": room["reason"],
-            "required_m3h": required, "fan": FAN["model"], "fan_count": count,
+            "required_m3h": required, "ceiling_height_mm": room.get("height_mm"), "fan": FAN["model"], "fan_count": count,
             "provided_m3h": round(count * FAN["airflow_m3h"] * AIRFLOW_FACTOR, 1), "power_w": FAN["power_w"],
             "source": FAN["source"], "status": "PRELIMINARY", "installation_verified": False,
         })

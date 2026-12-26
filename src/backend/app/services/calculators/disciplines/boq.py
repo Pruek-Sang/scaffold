@@ -209,6 +209,9 @@ def _calc_boq(
                 remainder = round(eq_qty - sum(eq_trace.values()), 3)
                 if abs(remainder) > 0:
                     eq_trace[eq_room_ids[0]] = round(eq_trace[eq_room_ids[0]] + remainder, 3)
+                if load_type == "ventilation_fan":
+                    # A large room can need more fans than the others on the same circuit.
+                    eq_trace = {rid: float(circuit["device_counts_by_room"][rid]) for rid in eq_room_ids}
             add_item(
                 item=str(circuit.get("name") or load_type),
                 description=str(circuit.get("description") or load_type),

@@ -18,7 +18,7 @@ def stair_floor_coverage(
     assert len({str(row["id"]) for row in devices}) == len(devices)
     for row in devices:
         assert row["device_type"] in {"light", "switch", "receptacle", "air_conditioner",
-                                      "water_heater", "pump", "motor", "ev_charger", "distribution_panel"}
+                                      "water_heater", "pump", "motor", "ev_charger", "ventilation_fan", "distribution_panel"}
         if row["device_type"] == "distribution_panel":
             panel = row["properties"]
             assert panel["schema"] == "scaffold.service_panel_placement/1" and panel["panel_id"]

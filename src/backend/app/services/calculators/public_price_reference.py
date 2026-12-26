@@ -67,6 +67,18 @@ def wet_door_price_snapshot() -> dict[str, Any]:
     }
 
 
+def fan_price_snapshot() -> dict[str, Any]:
+    """Shop price of the wall fan that the draft design names, with the same shop's installation service."""
+    return {
+        "version": "th-wall-fan-20261226-v1", "code": "ELEC-VENT-FAN", "model": "FV-20AL106", "power_w": 27.0,
+        "source": "HomePro · Panasonic FV-20AL106 1,060 + บริการติดตั้งพัดลมดูดอากาศผนัง 1,425",
+        "url": "https://www.homepro.co.th/p/1247491", "labor_url": "https://www.homepro.co.th/p/7000124",
+        "captured_date": "2026-12-26", "vat_basis": "VAT_INCLUDED", "material": 1060, "labor": 1425,
+        "note": ("ราคาหน้าร้าน ณ 26 ธ.ค. 2569 สมมติว่ารวม VAT ไม่รวมฝาครอบภายนอก "
+                 "รอยืนยันค่าช่องเจาะผนังและทับหลังกับช่าง"),
+    }
+
+
 def panel_price_snapshot() -> dict[str, Any]:
     """Comparable main panels with their main breaker, by final phase count and main rating. Branches are extra."""
     return {

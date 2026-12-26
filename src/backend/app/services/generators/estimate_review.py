@@ -632,6 +632,8 @@ def estimate_review(data: GeneratorInput, *, include_supplement: bool = False) -
                     provisional_pumps.append(detail)
             elif held.get("kind") == "branch_breaker":
                 detail["reason"] = "ไม่มีราคาเทียบที่ตรงกับชนิดตู้ ขั้ว พิกัด และการป้องกันของวงจร"
+            elif held.get("kind") == "ventilation_fan":
+                detail["reason"] = "รอยืนยันรุ่นพัดลม ฝาครอบภายนอก ช่องเจาะผนัง และค่าติดตั้ง"
             elif held.get("kind") == "air_conditioner":
                 detail["reason"] = "รอขนาดและโหลดเครื่องปรับอากาศที่ตรงกับห้องและวงจร"
     if missing or conflicts:

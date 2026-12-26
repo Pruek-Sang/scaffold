@@ -398,7 +398,7 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             assert placement["placement_review"]["status"] == "plan_screened"
             assert not placement["placement_review"]["obstacles"]
             layout = calc["panel_basis"]["way_layout"]
-            assert layout == hip_panel.layout(calc) and len(layout["circuit_slots"]) == 21
+            assert layout == hip_panel.layout(calc) and len(layout["circuit_slots"]) == 23
             assert calc["main_breaker_a"] == layout["main"]["amps"] == 40
             assert layout["main"]["reference"] == "A9F84340"
             # Keep the saved 40 A layout attached. Neither the selector nor the
@@ -423,7 +423,7 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                 for module in range(way["start_module"], way["start_module"] + way["modules"]):
                     assert 1 <= module <= 18 and (way["row"], module) not in positions
                     positions.add((way["row"], module))
-            return f'{len(frame["members"])} axes / {len(finishes)} finishes / {len(profiles)} depths / 21 RCBO'
+            return f'{len(frame["members"])} axes / {len(finishes)} finishes / {len(profiles)} depths / 23 RCBO'
 
         check("HIP-CAD-DRAFT", hip_design_sources)
     if directory and case.startswith(("hip", "muji")):
@@ -2231,7 +2231,7 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                                 start = door["position_along_wall_m"]
                                 assert not start - .06 < axis.project(point) < start + door["width_m"] + .06
                 measured[key] = {k: route[k] for k in ("longest_m", "conduit_m", "wire_m", "peak_conductors")}
-            assert len(measured) == len(electrical["circuits"]) == (21 if case.startswith("hip") else 12)
+            assert len(measured) == len(electrical["circuits"]) == (23 if case.startswith("hip") else 13)
             assert electrical["branch_route_version"] == 2
             from openpyxl import load_workbook
 
@@ -2341,7 +2341,7 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             power = {row["id"]: row for row in viewer["layers"]["power"]}
             ifc = files["BIM-MODEL"].decode("utf8")
             for d in devices:
-                if d["type"] not in {"pump", "air_conditioner", "water_heater"}:
+                if d["type"] not in {"pump", "air_conditioner", "water_heater", "ventilation_fan"}:
                     continue
                 ref = d["mounting_height_source"]
                 assert ref["run_id"] == run_id and ref["model"] == d["equipment_model"]
@@ -2350,6 +2350,18 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                 assert power[d["id"]]["z_m"] == pytest.approx(xyz(d)[2])
                 assert f"IFCTEXT('{ref['model']}')" in ifc
             hvac = calculations["hvac"]
+            # Every bathroom and kitchen that needs a fan has it on an outside wall, with enough airflow.
+            fans = [d for d in devices if d["type"] == "ventilation_fan"]
+            outside = {w["id"] for w in geometry["walls"] if w["is_exterior"]}
+            assert fans and Counter(d["room_id"] for d in fans) == {
+                r["room_id"]: r["fan_count"] for r in hvac["exhaust_fans"]}, case
+            assert all(d["host_wall_segment_id"] in outside for d in fans), (case, fans)
+            for room in hvac["ventilation"]["rooms"]:
+                if room["room_type"] in {"bathroom", "kitchen"} and room["status"] != "NATURAL":
+                    given, = (r for r in hvac["exhaust_fans"] if r["room_id"] == room["room_id"])
+                    # The fans are sized before the circuits. The finished ceiling must still be the same.
+                    assert given["ceiling_height_mm"] == room["height_mm"], (case, room["room_code"])
+                    assert given["provided_m3h"] >= (room["min_flow_m3_h"] or room["if_mechanical_m3_h"]), case
             assert hvac["outdoor_unit_weight_kg"] == sum(u["mass_kg"] for u in hvac["outdoor_units"])
             for room in hvac["ac_rooms"]:
                 unit = room["reference_equipment"]

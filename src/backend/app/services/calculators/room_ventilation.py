@@ -109,6 +109,37 @@ def _flow(basis: Decimal, rate: int) -> float:
     return float((basis * rate).quantize(Decimal("0.01"), rounding=ROUND_CEILING))
 
 
+def _explain_inner_rooms(rows: list[Row], openings: list[Row]) -> None:
+    """Say why a room without outside air is on hold. The status never changes here.
+
+    Rooms joined by an open passage may share the windows of the group. An engineer must accept that,
+    so the row shows the sums of the group and stays on hold.
+    """
+    by_id = {r["room_id"]: r for r in rows}
+    linked: dict[str, set[str]] = defaultdict(set)
+    for op in openings:
+        ends = op["room_id"], op.get("connects_to_room_id")
+        if op.get("opening_subtype") == "cased_opening" and all(end in by_id for end in ends):
+            linked[ends[0]].add(ends[1])
+            linked[ends[1]].add(ends[0])
+    for row in rows:
+        if row["status"] != "HOLD" or row["reason"] != "REVIEW_COMPARABLE_USE" or row["upper_open_m2"] != 0:
+            continue
+        group, queue = {row["room_id"]}, [row["room_id"]]
+        while queue:
+            for other in linked[queue.pop()] - group:
+                group.add(other)
+                queue.append(other)
+        joined = [r for r in rows if r["room_id"] in group]
+        if len(joined) == 1 or any(r["upper_open_m2"] is None for r in joined):
+            row["reason"] = "NO_OUTSIDE_OPENING"
+            continue
+        required, upper = (round(sum(r[key] for r in joined), 4) for key in ("net_m2", "upper_open_m2"))
+        row.update(reason="REVIEW_JOINED_ROOMS" if upper >= required / 10 else "NO_OUTSIDE_OPENING", joined={
+            "room_codes": sorted(r["room_code"] for r in joined),
+            "required_open_m2": round(required / 10, 4), "upper_open_m2": upper})
+
+
 def review_ventilation(snapshot: Row, hvac: Row, *, run_id: str, spec_id: str) -> Row | None:
     """Read only this Run's verified geometry. Do not retrofit legacy results."""
     geometry = snapshot.get("architecture_geometry") or {}
@@ -154,6 +185,7 @@ def review_ventilation(snapshot: Row, hvac: Row, *, run_id: str, spec_id: str) -
     if (not rows or measured != rooms.keys() or not cooled <= measured
             or len(rooms) != len(geometry["rooms"]) or len(walls) != len(geometry["walls"])):
         raise ValueError("VENTILATION_INCOMPLETE_INVENTORY")
+    _explain_inner_rooms(rows, geometry["openings"])
 
     return {
         "version": 1, "run_id": run_id, "spec_id": spec_id, "status": "PRELIMINARY",

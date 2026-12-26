@@ -8,7 +8,7 @@ from app.core.money import sum_thb
 from app.services.calculators.estimate_reference import preliminary_price_data
 from app.services.calculators.pipe_dimensions import SIZES
 from app.services.calculators.public_price_reference import (
-    floor_price_snapshot, masonry_price_snapshot, panel_price_snapshot, public_rates, septic_price_snapshot, wet_door_price_snapshot,
+    fan_price_snapshot, floor_price_snapshot, masonry_price_snapshot, panel_price_snapshot, public_rates, septic_price_snapshot, wet_door_price_snapshot,
 )
 from app.services.generators.estimate_scope import additional_vat
 
@@ -116,6 +116,32 @@ def _panel_rates(
     return found
 
 
+def _fan_rates(
+    spec: dict[str, Any], measured: list[dict[str, Any]], circuits: list[dict[str, Any]],
+) -> dict[str, dict[str, Any]]:
+    """The shop price of the fan model that both the bill row and its circuit name."""
+    if "fan_price_reference" not in spec:
+        return {}
+    price = spec["fan_price_reference"]
+    if price != fan_price_snapshot():
+        raise ValueError("Invalid fan price reference")
+    drawn = {f"electrical.circuits[{c.get('circuit_id')}].quantity": c for c in circuits
+             if c.get("load_type") == "ventilation_fan"}
+    rating = {key: price[key] for key in ("power_w", "model")}
+    return {
+        row["quantity_evidence_id"]: dict(
+            code=price["code"], source=price["source"], url=price["url"], version=price["version"],
+            origin="bundled", vat_basis=price["vat_basis"], note=price["note"],
+            material=Decimal(price["material"]), labor=Decimal(price["labor"]))
+        for row in measured
+        if row.get("kind") == "ventilation_fan" and row.get("unit") == "each"
+        and row.get("required_rating") == rating
+        and len(refs := row.get("quantity_source_refs") or []) == 1
+        and (circuit := drawn.get(refs[0].get("source_field"))) is not None
+        and row.get("quantity") == circuit.get("quantity") and circuit.get("unit_power_w") == price["power_w"]
+    }
+
+
 def _floor_rates(spec: dict[str, Any], measured: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
     """The rate of a selected floor material. A room without a selection or with another material stays open."""
     if "floor_price_reference" not in spec:
@@ -175,6 +201,7 @@ def build_budget(data: Any, review: dict[str, Any]) -> dict[str, Any]:
     wet_doors = _wet_doors(spec, measured)
     sourced = _panel_rates(spec, measured, (data.calc_results.get("electrical") or {}).get("circuits") or [])
     sourced.update(_floor_rates(spec, measured))
+    sourced.update(_fan_rates(spec, measured, (data.calc_results.get("electrical") or {}).get("circuits") or []))
     sanitary = data.calc_results.get("sanitary") or {}
     routes = {r["segment_id"]: r for r in (sanitary.get("route_measurements") or {}).get("rows", [])}
     allowance = {"pipe_fitting": Decimal(0), "pipe_support": Decimal(0)}

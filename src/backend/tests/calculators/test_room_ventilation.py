@@ -252,3 +252,20 @@ def test_fan_candidates_exclude_holds_storage_and_conditioned_rooms():
     assert review["hold_room_ids"] == ["bed"]
     assert review["rooms"][0]["min_flow_m3_h"] == 120.01
     assert review["rooms"][-1]["status"] == "EXEMPT"
+
+
+@pytest.mark.parametrize("window_m, reason", [(2.4, "REVIEW_JOINED_ROOMS"), (1.2, "NO_OUTSIDE_OPENING")])
+def test_room_joined_by_an_open_passage_shows_the_windows_of_the_group_and_stays_on_hold(window_m, reason):
+    snapshot = _snapshot(("liv", "LIV-01", "living_room", 12), ("din", "DIN-01", "dining_room", 10),
+                         ("hall", "HALL-01", "hallway", 4))
+    _opening(snapshot, "liv", width=window_m)
+    alone = _rows(snapshot)
+    assert {rid: alone[rid]["reason"] for rid in ("din", "hall")} == dict.fromkeys(("din", "hall"), "NO_OUTSIDE_OPENING")
+    _opening(snapshot, "din", subtype="cased_opening", width=1.6, height=2.2)
+    snapshot["architecture_geometry"]["openings"][-1].update(opening_type="opening", connects_to_room_id="liv")
+    rows = _rows(snapshot)
+    assert {r["status"] for r in rows.values()} == {"HOLD"}
+    assert rows["din"]["reason"] == reason and rows["hall"]["reason"] == "NO_OUTSIDE_OPENING"
+    assert rows["din"]["joined"] == {
+        "room_codes": ["DIN-01", "LIV-01"], "required_open_m2": 2.2, "upper_open_m2": window_m}
+    assert "joined" not in rows["liv"] and rows["liv"] == alone["liv"]

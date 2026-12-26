@@ -541,6 +541,30 @@ def test_panel_price_needs_the_same_rating_and_room_for_every_circuit(phases, am
         _panel_rates(spec, [row], branches)
 
 
+def test_fan_price_needs_the_model_that_the_bill_and_the_circuit_name():
+    from app.services.calculators.boq_budget import _fan_rates
+    from app.services.calculators.public_price_reference import fan_price_snapshot
+    from app.services.exhaust_fans import FAN
+
+    row = dict(quantity_evidence_id="fan", kind="ventilation_fan", unit="each", quantity=2,
+               required_rating={"power_w": FAN["power_w"], "model": FAN["model"]},
+               quantity_source_refs=[{"source_field": "electrical.circuits[C-22].quantity"}])
+    circuit = dict(circuit_id="C-22", load_type="ventilation_fan", quantity=2, unit_power_w=FAN["power_w"])
+    # Runs from before the price keep their own result.
+    assert _fan_rates({}, [row], [circuit]) == {}
+    spec = dict(fan_price_reference=fan_price_snapshot())
+    price = _fan_rates(spec, [row], [circuit])["fan"]
+    assert (price["material"], price["labor"]) == (1060, 1425) and price["note"] and price["url"] == FAN["source"]
+    for delta in (dict(quantity=3), dict(unit="set"), dict(kind="pump"), dict(quantity_source_refs=[]),
+                  dict(required_rating={"power_w": 27.0, "model": "OTHER"})):
+        assert _fan_rates(spec, [dict(row, **delta)], [circuit]) == {}, delta
+    for delta in (dict(circuit_id="C-23"), dict(quantity=1), dict(unit_power_w=30), dict(load_type="pump")):
+        assert _fan_rates(spec, [row], [dict(circuit, **delta)]) == {}, delta
+    spec["fan_price_reference"]["material"] = 1
+    with pytest.raises(ValueError, match="fan price"):
+        _fan_rates(spec, [row], [circuit])
+
+
 def test_each_floor_use_has_its_own_dated_material_and_only_a_selected_one_is_priced():
     from app.services.calculators.boq_budget import _floor_rates
     from app.services.calculators.boq_selection import FLOOR_DEFAULTS, floor_selection
