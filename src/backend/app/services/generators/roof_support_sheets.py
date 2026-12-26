@@ -527,6 +527,20 @@ def _draw_plan(c: pdf_canvas.Canvas, size: Size, roof: Row, plane: Row | None, l
     return missing
 
 
+def c200_quote_rows(roof: Row) -> Iterable[tuple[Any, ...]]:
+    """Request whole pieces from the frozen member list, never price a presumed splice."""
+    for plane in roof["planes"]:
+        for member in plane["members"]:
+            if member["section"] != "C200x75x20x2.3":
+                continue
+            length = member["length_mm"]
+            pieces = member["plies"]
+            basis = ("ขอราคาชิ้นยาวเต็ม ห้ามสมมติรอยต่อ" if length > 6000
+                     else "ขอราคาท่อน 6 ม. และค่าตัด")
+            yield (f"ขอราคา {member['id']}", plane["label"], member["section"], pieces, length,
+                   round(length * pieces / 1000, 3), basis, "รอใบเสนอราคา")
+
+
 def roof_support_book_sheet(book: Any, data: GeneratorInput) -> None:
     """List the roof members, the ring beam and the open bearings. Nothing here enters a price."""
     roof = roof_supports(data.spec_json)
@@ -563,6 +577,19 @@ def roof_support_book_sheet(book: Any, data: GeneratorInput) -> None:
     line(OPEN_HEADERS, title=True)
     for row in open_rows(roof):
         line(row)
+    quotes = list(c200_quote_rows(roof))
+    if quotes:
+        line()
+        line(("ขอราคาเหล็กตัวซีแยกรายชิ้น · ปริมาณจากตารางเดิม ไม่บวกซ้ำ ไม่รวมในยอดงบ",), title=True)
+        page.merge_cells(start_row=page.max_row, start_column=1, end_row=page.max_row, end_column=8)
+        line(("รายการขอราคา", "หลังคา", "หน้าตัด (มม.)", "จำนวนชิ้น", "ยาวต่อชิ้น (มม.)",
+              "ยาวสุทธิรวม (ม.)", "หน่วยที่ขอราคา", "สถานะ"), title=True)
+        page.row_dimensions[page.max_row].height = 32
+        for quote in quotes:
+            line(quote)
+            page.row_dimensions[page.max_row].height = 48
+        line(("ขอใบเสนอราคาตรงหน้าตัดและความยาว ระบุเกรด น้ำหนักต่อเมตร ภาษี ค่าขนส่ง และวันหมดอายุราคา",))
+        page.merge_cells(start_row=page.max_row, start_column=1, end_row=page.max_row, end_column=8)
     pages = [page]
     if roof["structure"]:
         page = book.create_sheet(DESIGN_SHEET)
