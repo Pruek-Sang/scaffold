@@ -506,6 +506,34 @@ describe("CanvasViewport architectural contract", () => {
     expect(older.rects - empty.rects).toBe(3);
   });
 
+  it("paints a backdrop over the whole stage before the sheet", () => {
+    const { container } = render(
+      <CanvasViewport
+        floor={completeFloor()}
+        selectedRoomId={null}
+        onSelectRoom={vi.fn()}
+      />,
+    );
+    const [backdrop, sheet] = container.querySelectorAll<HTMLElement>(
+      '[data-konva-node="Rect"]',
+    );
+    expect(backdrop!.dataset.name).toBe("stage-backdrop");
+    expect(sheet!.dataset.name).toBe("plan-sheet");
+    const view = screen.getByTestId("canvas-viewport-fill").dataset;
+    const scale = Number(view.stageScale);
+    for (const [start, length, offset, side] of [
+      ["x", "width", view.stageX, view.viewportWidth],
+      ["y", "height", view.stageY, view.viewportHeight],
+    ] as const) {
+      const from = Number(backdrop!.dataset[start]) * scale + Number(offset);
+      expect(from).toBeCloseTo(0, 0);
+      expect(Number(backdrop!.dataset[length]) * scale).toBeCloseTo(
+        Number(side),
+        0,
+      );
+    }
+  });
+
   it("switches off each layer of the plan without changing the plan data", () => {
     const count = (hidden?: LayerId) => {
       const visible = new Set(DEFAULT_LAYERS);

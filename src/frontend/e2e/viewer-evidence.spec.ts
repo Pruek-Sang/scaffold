@@ -51,6 +51,55 @@ function readDrawnSystems() {
   });
 }
 
+/** Pixels of the photographed stage that are neither the backdrop nor near the sheet. */
+async function readAroundSheet(png: string) {
+  type Node = {
+    getClientRect(
+      options: object,
+    ): Record<"x" | "y" | "width" | "height", number>;
+    find(selector: string): Node[];
+  };
+  const { Konva } = window as unknown as { Konva: { stages: Node[] } };
+  const sheet = Konva.stages
+    .at(-1)!
+    .find(".plan-sheet")[0]!
+    .getClientRect({ skipShadow: true });
+  const image = new Image();
+  image.src = `data:image/png;base64,${png}`;
+  await image.decode();
+  const canvas = document.createElement("canvas");
+  canvas.width = image.width;
+  canvas.height = image.height;
+  const context = canvas.getContext("2d")!;
+  context.drawImage(image, 0, 0);
+  const { data } = context.getImageData(0, 0, image.width, image.height);
+  // The sheet has a soft shadow, and the stage has round corners.
+  const shadow = 24;
+  let stray = 0;
+  for (let y = 10; y < image.height - 10; y += 1)
+    for (let x = 10; x < image.width - 10; x += 1) {
+      if (
+        x > sheet.x - shadow &&
+        x < sheet.x + sheet.width + shadow &&
+        y > sheet.y - shadow &&
+        y < sheet.y + sheet.height + shadow
+      )
+        continue;
+      const at = (y * image.width + x) * 4;
+      if (
+        Math.abs(data[at]! - 244) > 2 ||
+        Math.abs(data[at + 1]! - 246) > 2 ||
+        Math.abs(data[at + 2]! - 247) > 2
+      )
+        stray += 1;
+    }
+  return {
+    stages: Konva.stages.length,
+    canvases: document.querySelectorAll(".konvajs-content canvas").length,
+    stray,
+  };
+}
+
 if (input && output) {
   for (const hand of [
     "muji-left",
@@ -146,6 +195,8 @@ if (input && output) {
       const shots: Record<string, string> = {};
       const plans: Record<string, string> = {};
       const capturePlan = async (name: string) => {
+        // Ticking a layer far down the menu scrolls the plan out of the picture.
+        await page.evaluate(() => window.scrollTo(0, 0));
         const path = join(output, `${hand}-${name}.png`);
         const png = await page.screenshot({ path });
         plans[name] = createHash("sha256").update(png).digest("hex");
@@ -327,6 +378,11 @@ if (input && output) {
         await page.getByText("รหัสสุขภัณฑ์บนผัง").click();
         await checkSystems(floor.floor_id, layer);
         await capturePlan(`plan-2d-systems-${index + 1}`);
+        // Nothing of an earlier frame is left around the sheet.
+        const seen = await plan.locator(".konvajs-content").screenshot();
+        expect(
+          await page.evaluate(readAroundSheet, seen.toString("base64")),
+        ).toEqual({ stages: 1, canvases: 1, stray: 0 });
         await layer("fixtures").uncheck();
         await expect(plan).toHaveAttribute("data-rendered-fixture-count", "0");
         await menu.getByRole("button", { name: "ค่าเริ่มต้น" }).click();

@@ -100,6 +100,7 @@ interface CanvasViewportProps {
   visible?: ReadonlySet<LayerId>;
 }
 
+const STAGE_COLOR = "#F4F6F7";
 const VIEWPORT_PADDING_PX = 14;
 const PLAN_OFFSET_X_PX = 50;
 const PLAN_OFFSET_Y_PX = 70;
@@ -622,7 +623,7 @@ export default function CanvasViewport({
         x={floor ? stagePosition.x : 0}
         y={floor ? stagePosition.y : 0}
         onWheel={floor ? handleWheel : undefined}
-        style={{ background: "#F4F6F7", borderRadius: "8px" }}
+        style={{ background: STAGE_COLOR, borderRadius: "8px" }}
       >
         {!floor ? (
           <Layer>
@@ -637,7 +638,18 @@ export default function CanvasViewport({
           </Layer>
         ) : (
           <Layer>
+            {/* An opaque frame. On a clear one, an earlier sheet of another size showed around this one. */}
             <Rect
+              name="stage-backdrop"
+              x={-stagePosition.x / stageScale}
+              y={-stagePosition.y / stageScale}
+              width={size.width / stageScale}
+              height={size.height / stageScale}
+              fill={STAGE_COLOR}
+              listening={false}
+            />
+            <Rect
+              name="plan-sheet"
               x={0}
               y={0}
               width={drawingSize.sheetWidth}
