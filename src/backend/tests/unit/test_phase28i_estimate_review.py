@@ -517,6 +517,30 @@ def test_shop_price_covers_only_an_unselected_bathroom_door_of_its_own_size():
         _wet_doors(spec, [row])
 
 
+@pytest.mark.parametrize("phases, amps, circuits, total", [(3, 40, 24, 18727), (1, 80, 18, 9100)])
+def test_panel_price_needs_the_same_rating_and_room_for_every_circuit(phases, amps, circuits, total):
+    from app.services.calculators.boq_budget import _panel_rates
+    from app.services.calculators.boq_selection import panel_selection
+    from app.services.calculators.public_price_reference import panel_price_snapshot
+
+    row = dict(quantity_evidence_id="panel", kind="distribution_panel", unit="set", quantity=1,
+               **panel_selection({"phase_count": phases, "main_breaker_a": amps}))
+    branches = [{"poles": 1}] * circuits
+    # Runs from before the price keep their own result.
+    assert _panel_rates({}, [row], branches) == {}
+    spec = dict(panel_price_reference=panel_price_snapshot())
+    price = _panel_rates(spec, [row], branches)["panel"]
+    assert price["material"] + price["labor"] == total and "ASSUMED" in price["note"] and price["url"]
+    for bad in ([], [*branches, {"poles": 1}], [{"poles": 3}] * circuits, [{}]):
+        assert _panel_rates(spec, [row], bad) == {}, len(bad)
+    for delta in (dict(required_rating={"phase_count": phases, "main_breaker_a": amps + 10}), dict(quantity=2),
+                  dict(unit="each"), dict(kind="pump"), dict(catalog_code="ELEC-MDB-3PH-80A")):
+        assert _panel_rates(spec, [dict(row, **delta)], branches) == {}, delta
+    spec["panel_price_reference"]["rates"][row["catalog_code"]]["material"] = 1
+    with pytest.raises(ValueError, match="panel price"):
+        _panel_rates(spec, [row], branches)
+
+
 def test_pending_d03_comparison_follows_bathroom_across_shared_wall():
     from app.services.calculators.estimate_reference import comparison_snapshot, draft_reference
 

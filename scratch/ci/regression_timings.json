@@ -508,6 +508,8 @@
         "tests/unit/test_phase28i_estimate_review.py::test_muji_ceiling_reference_requires_the_bound_finish_and_frozen_rate",
         "tests/unit/test_phase28i_estimate_review.py::test_muji_two_roofs_reject_overlap_changed_boundaries_and_borrowed_evidence",
         "tests/unit/test_phase28i_estimate_review.py::test_shop_price_covers_only_an_unselected_bathroom_door_of_its_own_size",
+        "tests/unit/test_phase28i_estimate_review.py::test_panel_price_needs_the_same_rating_and_room_for_every_circuit[3-40-24-18727]",
+        "tests/unit/test_phase28i_estimate_review.py::test_panel_price_needs_the_same_rating_and_room_for_every_circuit[1-80-18-9100]",
         "tests/unit/civil/test_civil_v2_benchmarks.py::test_hip_upper_column_load_follows_the_coordinated_wall_head",
         "tests/unit/civil/test_civil_v2_benchmarks.py::test_roof_member_load_path_separates_actual_bearings_lever_arms_and_equipment",
         "tests/unit/civil/test_civil_v2_benchmarks.py::test_roof_load_path_and_pre_rounding_bearing_reject_tamper",
