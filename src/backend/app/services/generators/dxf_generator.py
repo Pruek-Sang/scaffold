@@ -4655,7 +4655,7 @@ class DXFGenerator(BaseGenerator):
         if display_scale != "NTS":
             self._draw_scale_bar(
                 psp,
-                SHEET_MARGIN_MM,
+                SHEET_MARGIN_MM + 2.5,  # Leave room for the centred zero.
                 tb_y + 10.0,
                 audit_tag,
                 drawing_scale,
@@ -4705,9 +4705,20 @@ class DXFGenerator(BaseGenerator):
                 dxfattribs={"layer": "X-SCBAR"},
             )
             rect.set_xdata(APPID_SCAFFOLD, xdata_strings("SCALE_BAR", audit_tag))
-        label = psp.add_text(
-            f"0 1 2 3 4 {int(SCALE_BAR_MODEL_LENGTH_M)} m  SCALE 1:{drawing_scale}",
-            dxfattribs={"layer": "X-SCBAR", "height": 3.0},
-        )
-        label.set_placement(Vec2(x, y - 5.0), align=TextEntityAlignment.LEFT)
-        label.set_xdata(APPID_SCAFFOLD, xdata_strings("SCALE_BAR", audit_tag))
+
+        def caption(value: str, left: float, baseline: float, align: TextEntityAlignment) -> None:
+            label = psp.add_text(value, dxfattribs={"layer": "X-SCBAR", "height": 3.0})
+            label.set_placement(Vec2(left, baseline), align=align)
+            label.set_xdata(APPID_SCAFFOLD, xdata_strings("SCALE_BAR", audit_tag))
+
+        # Font advance is unrelated to paper scale. Anchor each number to its
+        # tick and stagger adjacent digits when the ticks are only 2 mm apart.
+        for index in range(SCALE_BAR_SEGMENTS + 1):
+            baseline = y - (9.0 if segment_w < 4.0 and index % 2 else 4.0)
+            value_m = index * SCALE_BAR_MODEL_LENGTH_M / SCALE_BAR_SEGMENTS
+            caption(f"{value_m:g}", x + index * segment_w, baseline, TextEntityAlignment.CENTER)
+        caption("m", x + total_width + 3.0, baseline, TextEntityAlignment.LEFT)
+        # The 1:25 bar ends just before the A3 title block.
+        beside = total_width <= 125.0
+        caption(f"SCALE 1:{drawing_scale}", x + total_width + 10.0 if beside else x,
+                y - (4.0 if beside else 9.0), TextEntityAlignment.LEFT)

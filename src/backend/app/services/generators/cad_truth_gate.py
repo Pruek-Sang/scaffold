@@ -27,7 +27,7 @@ from pypdf.errors import PyPdfError
 from shapely.geometry import LineString as ShapeLine, Point as ShapePoint, Polygon as ShapePolygon, box as shape_box, shape
 from shapely.ops import unary_union
 
-from app.services.generators.cad_label_width import label_extents
+from app.services.generators.cad_label_width import label_extents, scale_bar_ticks_aligned
 from app.services.generators.drawing_conventions import (
     APPID_SCAFFOLD,
     SCALE_BAR_MODEL_LENGTH_M,
@@ -6558,11 +6558,12 @@ def _verify_sheet_metrology(
         if actual_denominator is not None and math.isfinite(actual_denominator)
         else None
     )
+    bar_labels = [entity for entity in bar_entities if entity.dxftype() in {"TEXT", "MTEXT"}]
     labels = " ".join(
         entity.plain_text() if entity.dxftype() == "MTEXT" else str(entity.dxf.text)
-        for entity in bar_entities
-        if entity.dxftype() in {"TEXT", "MTEXT"}
+        for entity in bar_labels
     )
+    ticks_aligned = scale_bar_ticks_aligned(segments, bar_labels) if not nts else None
     bar_ok = (
         not bar_entities
         if nts
@@ -6590,6 +6591,7 @@ def _verify_sheet_metrology(
                 for i in range(len(intervals) - 1)
             )
             and f"{int(SCALE_BAR_MODEL_LENGTH_M)} m" in labels
+            and ticks_aligned is True
             and re.findall(r"SCALE\s+(1:[0-9]+(?:\.[0-9]+)?)", labels) == [title_scale]
         )
     )
@@ -6601,6 +6603,7 @@ def _verify_sheet_metrology(
         error=f"{prefix} scale bar geometry/label differs from actual viewport scale (or appears on NTS)",
         evidence={
             "segment_intervals_mm": intervals,
+            "ticks_aligned": ticks_aligned,
             "expected_width_mm": expected_width,
             "labels": labels,
             "nts": nts,

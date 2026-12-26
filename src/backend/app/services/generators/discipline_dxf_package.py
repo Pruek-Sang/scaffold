@@ -7166,8 +7166,6 @@ def _render_discipline(
             model_bounds, entity_count, active_layers = direct
 
         sheet_entities = list(modelspace)[sheet_entity_start:]
-        if sheet.model_kind == "floor_plan" and discipline_contract.discipline == "architecture":
-            print_opening_marks(sheet_entities)
         power_legends, power_detail_targets = _power_overview_catalog(
             sheet_entities, sheet, discipline_contract,
             package_contract.coordinate_system.building_rotation_deg)
@@ -7353,6 +7351,10 @@ def _render_discipline(
             viewport_crop = {**viewport_crop, "bounds_mm": model_bounds,
                 "source_bounds_mm": (viewport_crop["source_bounds_mm"]
                     if viewport_crop["source_bounds_mm"] is not None else viewport_crop["bounds_mm"])}
+        if sheet.model_kind == "floor_plan" and discipline_contract.discipline == "architecture":
+            # Scale selection can rebuild dimension blocks and move room labels.
+            # Fit the editable TAGs against the final ink, inside that same frame.
+            print_opening_marks(sheet_entities, frame=model_bounds)
         actual_scale = viewport_solution.scale
         display_scale = "NTS" if sheet.scale == "NTS" else f"1:{actual_scale}"
         draw_paper_space(

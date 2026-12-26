@@ -4983,6 +4983,7 @@ async def test_discipline_truth_gate_rejects_false_scale_with_valid_source_and_h
         ("standard_plot", "paper_plot_scale"),
         ("bar_geometry", "scale_bar_metrology"),
         ("bar_label", "scale_bar_metrology"),
+        ("shifted_tick", "scale_bar_metrology"),
         ("source_policy", "viewport_physical_scale"),
     ):
         file_name, sheet_id = (
@@ -5022,6 +5023,8 @@ async def test_discipline_truth_gate_rejects_false_scale_with_valid_source_and_h
                 segment.set_points(
                     [(10.0 + (x - 10.0) * 2.0, y) for x, y in segment.get_points("xy")]
                 )
+        elif mutation == "shifted_tick":
+            next(t for t in layout.query('TEXT[layer=="X-SCBAR"]') if t.dxf.text == "3").translate(2., 0., 0.)
         elif mutation == "source_policy":
             viewport = next(vp for vp in layout.query("VIEWPORT") if vp.dxf.id > 1)
             assert viewport.dxf.view_height / viewport.dxf.height == pytest.approx(25.0)
@@ -5034,13 +5037,19 @@ async def test_discipline_truth_gate_rejects_false_scale_with_valid_source_and_h
                 segment.set_points(
                     [(10.0 + (x - 10.0) / 4.0, y) for x, y in segment.get_points("xy")]
                 )
-            next(iter(layout.query('TEXT[layer=="X-SCBAR"]'))).dxf.text = (
-                "0 1 2 3 4 5 m SCALE 1:100"
-            )
+            # Keep the new 1:100 paper geometry and the labels consistent.
+            # Only the source scale policy should reject this mutation.
+            for label in layout.query('TEXT[layer=="X-SCBAR"]'):
+                if label.dxf.text.isdigit():
+                    old_x = label.dxf.align_point.x
+                    label.translate((10.0 - old_x) * .75, 0., 0.)
+                elif label.dxf.text == "m":
+                    label.translate(-150., 0., 0.)
+                else:
+                    label.dxf.text = "SCALE 1:100"
         else:
-            next(
-                iter(layout.query('TEXT[layer=="X-SCBAR"]'))
-            ).dxf.text = "0 1 2 3 4 5 m SCALE 1:999"
+            next(t for t in layout.query('TEXT[layer=="X-SCBAR"]')
+                 if t.dxf.text.startswith("SCALE ")).dxf.text = "SCALE 1:999"
         stream = io.StringIO()
         document.write(stream)
         changed_bundle = {**bundle, file_name: stream.getvalue().encode("utf-8")}

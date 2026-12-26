@@ -37,7 +37,16 @@ def shown(space):
 @pytest.mark.parametrize("crowded", [False, True])
 def test_every_numbered_opening_prints_its_number_clear_of_other_text(crowded):
     space = plan(crowded)
-    print_opening_marks(list(space))
+    # A final dimension block and a room label occupy two likely TAG lanes.
+    # Use the measured 3300 span and 1:75 text heights from the A-201 sheets.
+    dimension = space.add_linear_dim(
+        base=(0., 250.), p1=(-1650., 0.), p2=(1650., 0.),
+        override={"dimtxt": 187.5, "dimtad": 0, "dimdec": 0},
+    )
+    dimension.render()
+    room = space.add_mtext("Kitchen", dxfattribs={"insert": (4000., 90.), "char_height": 262.5})
+    frame = (-3000., -3000., 6000., 3000.)
+    print_opening_marks(list(space), frame=frame)
     marks = shown(space)
     assert [tag.dxf.text for _, tag in marks] == ["W101", "W102"]
     boxes = [bbox.extents([entity]) for entity in [tag for _, tag in marks] + list(space.query("TEXT"))]
@@ -46,6 +55,12 @@ def test_every_numbered_opening_prints_its_number_clear_of_other_text(crowded):
         lines = [bbox.extents([line]) for line in space.query("LINE")]
         assert not any(box.has_overlap(line) for box in boxes[:2] for line in lines)
     assert all(tag.dxf.height == HEIGHT_MM and -90. <= tag.dxf.rotation <= 90. for _, tag in marks)
+    numbers = [p for p in dimension.dimension.virtual_entities() if p.dxftype() in {"MTEXT", "TEXT"}]
+    assert numbers
+    for mark in boxes[:2]:
+        assert frame[0] <= mark.extmin.x < mark.extmax.x <= frame[2]
+        assert frame[1] <= mark.extmin.y < mark.extmax.y <= frame[3]
+        assert all(not mark.has_overlap(bbox.extents([text])) for text in [*numbers, room])
 
 
 def test_the_number_follows_a_moved_symbol():

@@ -12,6 +12,7 @@ import zipfile
 from copy import deepcopy
 
 import ezdxf
+from ezdxf.enums import TextEntityAlignment
 from ezdxf.math import Matrix44
 import fitz
 import pytest
@@ -765,8 +766,11 @@ def test_metrology_gate_mechanics_allow_exact_scale_and_native_standard_plot(
             close=True,
             dxfattribs={"layer": "X-SCBAR"},
         )
-    layout.add_text(
-        f"0 1 2 3 4 5 m SCALE 1:{denominator}", dxfattribs={"layer": "X-SCBAR"}
+    for i in range(6):
+        tick = layout.add_text(str(i), dxfattribs={"layer": "X-SCBAR"})
+        tick.set_placement((10.0 + i * bar_width_mm / 5, 6.0), align=TextEntityAlignment.CENTER)
+    layout.add_text(f"m SCALE 1:{denominator}", dxfattribs={"layer": "X-SCBAR"}).set_placement(
+        (13.0 + bar_width_mm, 6.0)
     )
     checks, errors = [], []
     _verify_sheet_metrology(

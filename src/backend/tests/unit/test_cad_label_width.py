@@ -39,12 +39,44 @@ def test_a_callout_keeps_its_place_and_records_its_width(document, side, rotatio
 
 
 def test_other_text_is_left_alone(document):
+    from io import StringIO
+
+    from app.services.generators.cad_label_width import scale_bar_ticks_aligned
+    from app.services.generators.dxf_generator import DXFGenerator
+
     space = document.modelspace()
     note = space.add_text("SCALE 1:100", height=3.5, dxfattribs={"style": "SCAFFOLD-TEST"})
     note.set_placement((10., 10.), align=Align.RIGHT)
     paragraph = space.add_mtext("General note", dxfattribs={"char_height": 3.5, "width": 60.})
     hold_label_widths(document)
     assert note.get_placement()[0] == Align.RIGHT and paragraph.dxf.width == 60.
+
+    # Read the written paper-space coordinates after the final font pass.
+    for scale in (25, 50, 75, 100, 150, 200, 250, 500):
+        layout = document.layouts.new(f"S{scale}")
+        DXFGenerator()._draw_scale_bar(layout, 12.5, 20., "test", scale)
+    hold_label_widths(document)
+    data = StringIO()
+    document.write(data)
+    data.seek(0)
+    reopened = ezdxf.read(data)
+    for scale in (25, 50, 75, 100, 150, 200, 250, 500):
+        layout = reopened.layout(f"S{scale}")
+        bars = list(layout.query('LWPOLYLINE[layer=="X-SCBAR"]'))
+        labels = list(layout.query('TEXT[layer=="X-SCBAR"]'))
+        digits = [label for label in labels if label.dxf.text.isdigit()]
+        assert len(bars) == 5
+        assert [digit.dxf.text for digit in digits] == list("012345")
+        assert all(label.has_xdata(APPID_SCAFFOLD) for label in labels)
+        assert " ".join(label.dxf.text for label in labels) == f"0 1 2 3 4 5 m SCALE 1:{scale}"
+        for i, digit in enumerate(digits):
+            align, anchor, _ = digit.get_placement()
+            assert align == Align.CENTER
+            assert anchor.x == pytest.approx(12.5 + i * 1000 / scale)
+            assert 10.0 < anchor.y < 20.0
+        assert scale_bar_ticks_aligned(bars, labels)
+        digits[3].translate(1., 0., 0.)
+        assert not scale_bar_ticks_aligned(bars, labels)
 
 
 def test_a_room_tag_keeps_only_its_own_line_breaks(document):
