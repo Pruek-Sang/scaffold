@@ -943,6 +943,7 @@ async def _materialize_mep_results(
         fixture_count += 1
 
     segment_count = 0
+    works: dict[str, Any] = {}
     if route_model is not None:
         fixture_rooms = {
             fixture.fixture_id: fixture.room_id for fixture in route_model.fixtures
@@ -1078,7 +1079,6 @@ async def _materialize_mep_results(
             sanitary["route_measurements"]["design_findings"] = [
                 note for note in route_model.source_notes if note.startswith("Pipe levels are not designed:")
             ]
-        works: dict[str, Any] = {}
         if any(s.source_ref.get("route_design") for s in route_model.segments):
             from app.services.sanitary_route_design import VERSION as ROUTE_DESIGN_VERSION
 
@@ -1139,6 +1139,16 @@ async def _materialize_mep_results(
         )
         if ventilation is not None:
             hvac["ventilation"] = ventilation
+            from app.services.split_ac_layout import split_ac_layout
+
+            layout = split_ac_layout(arch_geom, placement_model.placements, hvac["ac_rooms"], works,
+                                     run_id=str(design_run.id))
+            if layout is not None:
+                hvac["split_layout"] = layout
+                open_units = [unit["id"] for unit in layout["units"] if unit["status"] != "derived_preliminary"]
+                if layout.get("missing") or open_units:
+                    hvac.setdefault("warnings", []).append(
+                        "ยังวางคอยล์ร้อนไม่ครบ · " + (layout.get("missing") or ", ".join(open_units)))
             mechanical = len(ventilation["mechanical_room_ids"])
             conditioned = len(ventilation["conditioned_room_ids"])
             pending = len(ventilation["hold_room_ids"])
