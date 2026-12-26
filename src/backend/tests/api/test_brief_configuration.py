@@ -463,6 +463,7 @@ async def test_preview_is_read_only_and_submit_is_a_single_governed_turn(
         ("SC-2F-MODGABLE", 90, 90, 30.25, 0),
         ("SC-2F-LOFT", 115, 115 - 4.23 * 3.4, 19.25, 4.05 * 4.35),
         ("SC-2F-DBLVOL", 121, 121, 30.25, 1.85 * 3.15),
+        ("SC-2F-SPLIT", 143.75, 66.7, 30.25, 0),
     ):
         reply = await async_client.post(root + "/configuration-preview", headers=auth_headers_fixture, json={
             "content": "บ้านสองชั้น",
@@ -474,8 +475,14 @@ async def test_preview_is_read_only_and_submit_is_a_single_governed_turn(
         plans = review["frame_study"]["sides"]
         assert set(plans) == {"left", "right"}
         assert plans["left"]["interior_total_m2"] == plans["right"]["interior_total_m2"]
-        for ground in plans.values():
+        for hand, ground in plans.items():
             upper = ground["upper"]
+            if key == "SC-2F-SPLIT":
+                assert review["frame_study"]["primary_hand"] == "right"
+                wing = Polygon(upper["outline_m"])
+                assert wing.bounds[0] == pytest.approx(0 if hand == "left" else 6.7)
+                parking, = [r for r in ground["rooms"] if r["type"] == "parking"]
+                assert wing.covers(Polygon(parking["clear_polygon_m"]))
             assert ground["stair"]["reservation_polygon_m"] == upper["stair"]["reservation_polygon_m"]
             assert upper["areas_m2"]["void"] > 0 and upper["areas_m2"]["stairs"] > 0
             assert upper["areas_m2"]["carport"] == 0 and ground["areas_m2"]["carport"] == parking_area

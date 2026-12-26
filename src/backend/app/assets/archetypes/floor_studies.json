@@ -522,5 +522,76 @@
         ["HALL-02", 3, 290, 840, "window", null]
       ]
     }
+  },
+  {
+    "archetype_id": "SC-2F-SPLIT",
+    "catalog_version": "1.0.1",
+    "profile": "split_wings",
+    "width_mm": 12500,
+    "depth_mm": 11500,
+    "parking_count": 2,
+    "primary_hand": "right",
+    "stair_front_mm": 5650,
+    "omitted_upper_mm": [5650,0,12350,11350],
+    "spans": [
+      ["PARK-01", "parking", 0, 0, 5650, 5650],
+      ["TERR-01", "terrace", 5650, 0, 12350, 1400],
+      ["DIN-01", "dining_room", 5650, 1400, 9000, 5650],
+      ["LIV-01", "living_room", 9000, 1400, 12350, 5650],
+      ["HALL-01", "hallway", 4230, 5650, 5650, 11350],
+      ["LOB-01", "lobby", 5650, 5650, 12350, 7000],
+      ["BED-01", "bedroom", 5650, 7000, 9000, 11350],
+      ["BED-02", "bedroom", 9000, 7000, 12350, 11350],
+      ["BATH-01", "bathroom", 0, 8150, 4230, 9650],
+      ["KIT-01", "kitchen", 0, 9650, 4230, 11350]
+    ],
+    "cuts": [
+      ["PARK-01", 1, 75, 5500, "vehicle_open_front", null],
+      ["PARK-01", 3, 260, 900, "single_swing", "HALL-01"],
+      ["TERR-01", 1, 350, 2600, "cased_opening", null],
+      ["TERR-01", 1, 3750, 2600, "cased_opening", null],
+      ["TERR-01", 2, 175, 1050, "cased_opening", null],
+      ["DIN-01", 1, 375, 2600, "sliding", "TERR-01"],
+      ["DIN-01", 2, 450, 3350, "cased_opening", "LIV-01"],
+      ["DIN-01", 3, 500, 2350, "cased_opening", "LOB-01"],
+      ["LIV-01", 1, 375, 2600, "sliding", "TERR-01"],
+      ["LIV-01", 2, 1150, 1950, "window", null],
+      ["LIV-01", 3, 500, 2350, "cased_opening", "LOB-01"],
+      ["HALL-01", 2, 175, 1000, "cased_opening", "LOB-01"],
+      ["LOB-01", 2, 225, 900, "window", null],
+      ["BED-01", 1, 1775, 900, "single_swing", "LOB-01"],
+      ["BED-01", 3, 725, 1900, "window", null],
+      ["BED-02", 1, 675, 900, "single_swing", "LOB-01"],
+      ["BED-02", 3, 725, 1900, "window", null],
+      ["BED-02", 2, 1050, 1800, "window", null],
+      ["BATH-01", 2, 350, 800, "single_swing", "HALL-01"],
+      ["BATH-01", 4, 450, 600, "high_window", null],
+      ["KIT-01", 2, 325, 1050, "cased_opening", "HALL-01"],
+      ["KIT-01", 3, 915, 2400, "window", null],
+      ["HALL-01", 3, 290, 840, "window", null]
+    ],
+    "upper": {
+      "spans": [
+        ["BALC-01", "balcony", 0, 0, 4230, 1450],
+        ["BED-03", "bedroom", 0, 1450, 4230, 5650],
+        ["HALL-02", "hallway", 4230, 0, 5650, 11350],
+        ["BATH-02", "bathroom", 0, 8150, 4230, 9650],
+        ["BATH-03", "bathroom", 0, 9650, 4230, 11350]
+      ],
+      "cuts": [
+        ["BALC-01", 2, 275, 900, "single_swing", "HALL-02"],
+        ["BED-03", 1, 715, 2800, "sliding", "BALC-01"],
+        ["BED-03", 2, 2300, 900, "single_swing", "HALL-02"],
+        ["BED-03", 4, 1150, 1900, "window", null],
+        ["HALL-02", 1, 310, 800, "window", null],
+        ["HALL-02", 2, 1450, 1700, "window", null],
+        ["HALL-02", 2, 5900, 1800, "window", null],
+        ["BATH-02", 2, 350, 800, "single_swing", "HALL-02"],
+        ["BATH-02", 4, 450, 600, "high_window", null],
+        ["BATH-03", 2, 450, 800, "single_swing", "HALL-02"],
+        ["BATH-03", 3, 1465, 1300, "high_window", null],
+        ["HALL-02", 3, 290, 840, "window", null]
+      ]
+    }
   }
 ]

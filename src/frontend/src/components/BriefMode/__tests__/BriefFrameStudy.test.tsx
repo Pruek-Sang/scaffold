@@ -58,6 +58,7 @@ it("keeps mirrored previews local, uses server areas and shows lot constraints",
   const study: FrameStudy = {
     archetype_id: "SC-1F-HIP",
     profile: "single",
+    primary_hand: "left",
     catalog_version: "1.0.1",
     status: "PRELIMINARY_HOLD",
     parking_count: 1,
@@ -89,6 +90,7 @@ it("separates the selected floor from the two-floor total", () => {
   const study: FrameStudy = {
     archetype_id: "SC-2F-SHED",
     profile: "two_storey",
+    primary_hand: "left",
     catalog_version: "1.0.1",
     status: "PRELIMINARY_HOLD",
     parking_count: 2,

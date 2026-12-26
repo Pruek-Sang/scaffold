@@ -33,6 +33,7 @@ class Frame(StudyFloor):
     width_mm: int
     depth_mm: int
     parking_count: Literal[1, 2]
+    primary_hand: Literal["left", "right"] = "left"
     wall_mm: Literal[150] = 150
     profile: Literal["single", "courtyard", "two_storey", "split_wings", "loft", "double_height"] = "single"
     # Ground-only wing or canopy on wall axes, distinct from an enclosed tall space.
@@ -195,6 +196,12 @@ def _measured_side(frame: Frame, mirror: bool) -> dict[str, Any]:
                     or not any(Polygon(voids[0]["clear_polygon_m"]).difference(room).area <= EPS
                                for room in living)):
                 raise reject("The high space must open over the living room or entry.")
+        if frame.profile == "split_wings":
+            bay, = [r for r in ground["rooms"] if r["category"] == "carport"]
+            wing = Polygon(upper["outline_m"])
+            if (upper["gross_m2"] >= ground["gross_m2"]
+                    or not wing.covers(Polygon(bay["clear_polygon_m"]))):
+                raise reject("The two-storey wing must sit above the carport.")
         ground["upper"] = upper
         net += upper["areas_m2"]["interior"]
     ground["interior_total_m2"] = round(net, 8)
@@ -255,6 +262,7 @@ def frame_study(reference: dict[str, Any], site: dict[str, Any]) -> dict[str, An
         "catalog_version": reference["catalog_version"],
         "status": "PRELIMINARY_HOLD",
         "profile": frame.profile, "parking_count": frame.parking_count,
+        "primary_hand": frame.primary_hand,
         "width_m": width, "depth_m": depth, "wall_mm": frame.wall_mm,
         "required_width_m": required_width, "required_depth_m": required_depth, "lot": lot,
         "sides": sides,

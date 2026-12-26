@@ -665,6 +665,7 @@ export type StudyFloor = {
 };
 export type FrameStudy = {
   archetype_id: string;
+  primary_hand: "left" | "right";
   profile:
     | "single"
     | "courtyard"

@@ -47,7 +47,7 @@ function bounds(room: StudyRoom) {
 type Hand = keyof FrameStudy["sides"];
 
 export function BriefFrameStudy({ study }: { study: FrameStudy }) {
-  const [hand, setHand] = useState<Hand>("left");
+  const [hand, setHand] = useState<Hand>(study.primary_hand);
   const [selected, setSelected] = useState<string>();
   const [floor, setFloor] = useState<1 | 2>(1);
   const ground = study.sides[hand];
@@ -268,6 +268,12 @@ export function BriefFrameStudy({ study }: { study: FrameStudy }) {
         <p>
           เส้นประแสดงช่องโถงสูงและช่องบันไดชั้นบน หักออกจากพื้นที่ภายในแล้ว
           {study.profile === "loft" && " ชั้นลอยยังต้องตรวจความสูงใต้จั่ว"}
+        </p>
+      )}
+      {study.profile === "split_wings" && (
+        <p>
+          ชั้นบนอยู่เฉพาะปีกโรงรถ สมมติพื้นชั้นล่างสองปีกเสมอกัน
+          ต้องทวนพื้นต่างระดับและรอยต่อหลังคาก่อนพัฒนาแบบ
         </p>
       )}
       <p className="study-plot">
