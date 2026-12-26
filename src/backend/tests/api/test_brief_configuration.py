@@ -458,7 +458,12 @@ async def test_preview_is_read_only_and_submit_is_a_single_governed_turn(
             assert net < gross - bay_area - yard
         assert (await test_session.execute(query)).scalar_one() == 0
 
-    for key, gross in (("SC-2F-SHED", 104.5), ("SC-2F-MODGABLE", 90)):
+    for key, gross, top_area, parking_area, tall_space in (
+        ("SC-2F-SHED", 104.5, 104.5, 30.25, 0),
+        ("SC-2F-MODGABLE", 90, 90, 30.25, 0),
+        ("SC-2F-LOFT", 115, 115 - 4.23 * 3.4, 19.25, 4.05 * 4.35),
+        ("SC-2F-DBLVOL", 121, 121, 30.25, 1.85 * 3.15),
+    ):
         reply = await async_client.post(root + "/configuration-preview", headers=auth_headers_fixture, json={
             "content": "บ้านสองชั้น",
             "reference": {**reference, "archetype_id": key},
@@ -473,14 +478,23 @@ async def test_preview_is_read_only_and_submit_is_a_single_governed_turn(
             upper = ground["upper"]
             assert ground["stair"]["reservation_polygon_m"] == upper["stair"]["reservation_polygon_m"]
             assert upper["areas_m2"]["void"] > 0 and upper["areas_m2"]["stairs"] > 0
-            assert upper["areas_m2"]["carport"] == 0 and ground["areas_m2"]["carport"] == 30.25
+            assert upper["areas_m2"]["carport"] == 0 and ground["areas_m2"]["carport"] == parking_area
+            open_spaces = [r for r in upper["rooms"] if r["category"] == "void"]
+            assert sum(r["net_m2"] for r in open_spaces) == pytest.approx(tall_space)
+            assert upper["areas_m2"]["void"] > tall_space
+            for space in open_spaces:
+                volume = Polygon(space["clear_polygon_m"])
+                assert any(Polygon(r["clear_polygon_m"]).covers(volume)
+                           for r in ground["rooms"] if r["type"] in ("foyer", "living_room"))
+                assert not volume.intersects(Polygon(upper["stair"]["slab_opening_polygon_m"]))
             assert ground["areas_m2"]["void"] == 0
             assert ground["interior_total_m2"] == pytest.approx(
                 ground["areas_m2"]["interior"] + upper["areas_m2"]["interior"])
-            for level in (ground, upper):
+            for level, footprint in ((ground, gross), (upper, top_area)):
                 assert level["circulation"] == "complete"
-                assert level["gross_m2"] == gross
-                assert sum(level["areas_m2"].values()) == pytest.approx(gross)
+                assert level["gross_m2"] == pytest.approx(footprint)
+                assert Polygon(level["outline_m"]).area == pytest.approx(footprint)
+                assert sum(level["areas_m2"].values()) == pytest.approx(footprint)
                 assert len([o for o in level["openings"] if o["subtype"] == "stair_passage"]) == 1
                 stair = level["stair"]
                 assert stair["headroom"] == "needs_data"

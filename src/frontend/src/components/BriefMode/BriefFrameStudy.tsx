@@ -7,6 +7,8 @@ const roomsTh: Record<string, string> = {
   bedroom: "ห้องนอน",
   dining_room: "รับประทานอาหาร",
   hallway: "ทางเดิน",
+  foyer: "โถงทางเข้า",
+  lobby: "โถงพัก",
   kitchen: "ครัว",
   living_room: "รับแขก",
   parking: "โรงรถ",
@@ -113,7 +115,7 @@ export function BriefFrameStudy({ study }: { study: FrameStudy }) {
             role="img"
             aria-label={`ผังร่าง${orientation} กว้าง ${width} ลึก ${depth} เมตร`}
           >
-            <rect width={width} height={depth} fill="var(--ink)" />
+            <path d={`M${points(side.outline_m)} Z`} fill="var(--ink)" />
             {stair && (
               <g>
                 <polygon
@@ -195,7 +197,7 @@ export function BriefFrameStudy({ study }: { study: FrameStudy }) {
             )}
           </svg>
           <figcaption>
-            ด้านหน้า · {width} × {depth} ม.
+            ด้านหน้า · กรอบชั้นล่าง {width} × {depth} ม.
           </figcaption>
           <small>
             เส้นฟ้าคือหน้าต่าง ช่องสีพื้นคือทางผ่าน
@@ -260,6 +262,12 @@ export function BriefFrameStudy({ study }: { study: FrameStudy }) {
           ลูกตั้ง สูง {stair.rise_mm} มม. ลูกนอน {stair.going_mm} มม.
           ทางเข้ากว้าง {stair.access_width_mm} มม. ยังต้องตรวจระยะเหนือศีรษะ
           ราวกันตกและโครงสร้าง
+        </p>
+      )}
+      {(study.profile === "loft" || study.profile === "double_height") && (
+        <p>
+          เส้นประแสดงช่องโถงสูงและช่องบันไดชั้นบน หักออกจากพื้นที่ภายในแล้ว
+          {study.profile === "loft" && " ชั้นลอยยังต้องตรวจความสูงใต้จั่ว"}
         </p>
       )}
       <p className="study-plot">

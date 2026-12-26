@@ -34,7 +34,9 @@ class Frame(StudyFloor):
     depth_mm: int
     parking_count: Literal[1, 2]
     wall_mm: Literal[150] = 150
-    profile: Literal["single", "courtyard", "two_storey"] = "single"
+    profile: Literal["single", "courtyard", "two_storey", "split_wings", "loft", "double_height"] = "single"
+    # Ground-only wing or canopy on wall axes, distinct from an enclosed tall space.
+    omitted_upper_mm: tuple[int, int, int, int] | None = None
     upper: StudyFloor | None = None
     stair_front_mm: int | None = None
 
@@ -59,7 +61,7 @@ def _measure_floor(
     walls: list[SimpleNamespace] = []
     openings: list[SimpleNamespace] = []
     wall_m = frame.wall_mm / 1000
-    width, depth = frame.width_mm / 1000, frame.depth_mm / 1000
+    width = frame.width_mm / 1000
 
     def vertex(x: int, y: int) -> tuple[float, float]:
         # Reflect the entire directed axis including its start. Host distances
@@ -107,15 +109,23 @@ def _measure_floor(
     level = (floor_number - 1) * LEVEL_MM / 1000
     takeoff = measure_pilot_floor(
         SimpleNamespace(id="study", floor_number=floor_number, level_z_m=level, z_top_m=level, slab_thickness_m=0.1),
-        rooms, vertices, walls, openings, stair=shaft,
+        rooms, vertices, walls, openings, stair=shaft, study_parking_count=frame.parking_count,
     )
     polygons = [Polygon(r["axis_polygon_m"]) for r in takeoff["rooms"]]
     if shaft:
         polygons.append(Polygon(takeoff["stair"]["reservation_polygon_m"]))
         stair_info.update(takeoff["stair"])
-    shell = box(wall_m / 2, wall_m / 2, width - wall_m / 2, depth - wall_m / 2)
-    if (shell.symmetric_difference(unary_union(polygons)).area > EPS
-            or abs(takeoff["gross_m2"] - width * depth) > EPS):
+    shell = box(*vertex(0, 0), *vertex(frame.width_mm - frame.wall_mm, frame.depth_mm - frame.wall_mm))
+    if floor_number == 2 and frame.omitted_upper_mm is not None:
+        left, front, right, back = frame.omitted_upper_mm
+        excluded = box(*vertex(left, front), *vertex(right, back))
+        if left >= right or front >= back or not shell.covers(excluded):
+            raise reject("Ground-only wing exceeds the fixed frame.")
+        shell = shell.difference(excluded)
+    outline = shell.buffer(wall_m / 2, join_style=2)
+    if (shell.geom_type != "Polygon" or shell.interiors
+            or shell.symmetric_difference(unary_union(polygons)).area > EPS
+            or abs(takeoff["gross_m2"] - outline.area) > EPS):
         raise reject("Study polygons do not cover the fixed frame.")
     from app.services.bounded_relayout import (
         HABITABLE_MIN_TYPES,
@@ -160,6 +170,7 @@ def _measure_floor(
     return {
         "rooms": takeoff["rooms"],
         "openings": [{"axis_m": cut["axis_m"], "subtype": cut["subtype"]} for cut in takeoff["cuts"]],
+        "outline_m": [[round(x, 6), round(y, 6)] for x, y in outline.exterior.coords],
         "gross_m2": takeoff["gross_m2"],
         "areas_m2": takeoff["areas_m2"],
         "circulation": takeoff["circulation"],
@@ -176,6 +187,14 @@ def _measured_side(frame: Frame, mirror: bool) -> dict[str, Any]:
         if (upper["areas_m2"]["void"] <= 0 or upper["areas_m2"]["stairs"] <= 0
                 or upper["stair"]["reservation_polygon_m"] != ground["stair"]["reservation_polygon_m"]):
             raise reject("The stair or slab opening does not match the two floors.")
+        if frame.profile in ("loft", "double_height"):
+            voids = [r for r in upper["rooms"] if r["category"] == "void"]
+            living = [Polygon(r["clear_polygon_m"]) for r in ground["rooms"]
+                      if r["type"] in ("living_room", "foyer")]
+            if (len(voids) != 1
+                    or not any(Polygon(voids[0]["clear_polygon_m"]).difference(room).area <= EPS
+                               for room in living)):
+                raise reject("The high space must open over the living room or entry.")
         ground["upper"] = upper
         net += upper["areas_m2"]["interior"]
     ground["interior_total_m2"] = round(net, 8)
@@ -191,7 +210,9 @@ def frame_study(reference: dict[str, Any], site: dict[str, Any]) -> dict[str, An
     width, depth = frame.width_mm / 1000, frame.depth_mm / 1000
     expected = cfg["footprint_including_carport_m"]
     bay = cfg["carport_clear_m"]
-    has_upper = frame.profile == "two_storey"
+    has_upper = frame.profile not in ("single", "courtyard")
+    if (frame.omitted_upper_mm is not None) != (frame.profile in ("split_wings", "loft")):
+        raise reject("Ground-only wing and floor profile disagree.")
     if has_upper != (frame.upper is not None) or has_upper != (frame.stair_front_mm is not None):
         raise reject("A second storey must include a solved stair and both floors.")
     uses = [span[1] for span in frame.spans]
@@ -202,7 +223,8 @@ def frame_study(reference: dict[str, Any], site: dict[str, Any]) -> dict[str, An
             or cfg["bedrooms"] != uses.count("bedroom") or cfg["bathrooms"] != uses.count("bathroom")
             or cfg["parking_count"] != frame.parking_count or uses.count("parking") != 1
             or (frame.profile == "courtyard") != bool(cfg.get("intentional_courtyard_notch"))
-            or uses.count("courtyard") != int(frame.profile == "courtyard")):
+            or uses.count("courtyard") != int(frame.profile == "courtyard")
+            or uses.count("void") != int(frame.profile in ("loft", "double_height"))):
         raise reject("Study no longer matches the selected housing program.")
     sides = {"left": _measured_side(frame, False), "right": _measured_side(frame, True)}
     for side in sides.values():
@@ -232,7 +254,7 @@ def frame_study(reference: dict[str, Any], site: dict[str, Any]) -> dict[str, An
         "archetype_id": reference["archetype_id"],
         "catalog_version": reference["catalog_version"],
         "status": "PRELIMINARY_HOLD",
-        "parking_count": frame.parking_count,
+        "profile": frame.profile, "parking_count": frame.parking_count,
         "width_m": width, "depth_m": depth, "wall_mm": frame.wall_mm,
         "required_width_m": required_width, "required_depth_m": required_depth, "lot": lot,
         "sides": sides,

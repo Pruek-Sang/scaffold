@@ -381,5 +381,146 @@
       ["BATH-02", 3, 575, 600, "high_window", null],
       ["BATH-03", 3, 575, 600, "high_window", null]
     ]
+  },
+  {
+    "archetype_id": "SC-2F-LOFT",
+    "catalog_version": "1.0.1",
+    "profile": "loft",
+    "width_mm": 10000,
+    "depth_mm": 11500,
+    "parking_count": 1,
+    "stair_front_mm": 5650,
+    "omitted_upper_mm": [0,0,4230,3400],
+    "spans": [
+      ["PARK-01", "parking", 0, 0, 3650, 5650],
+      ["TERR-01", "terrace", 3650, 0, 5650, 1500],
+      ["FOY-01", "foyer", 3650, 1500, 5650, 5650],
+      ["LIV-01", "living_room", 5650, 0, 9850, 4500],
+      ["DIN-01", "dining_room", 5650, 4500, 9850, 8150],
+      ["HALL-01", "hallway", 4230, 5650, 5650, 11350],
+      ["BED-01", "bedroom", 0, 8150, 4230, 11350],
+      ["BATH-01", "bathroom", 5650, 8150, 7350, 11350],
+      ["KIT-01", "kitchen", 7350, 8150, 9850, 11350]
+    ],
+    "cuts": [
+      ["PARK-01", 1, 75, 3500, "vehicle_open_front", null],
+      ["PARK-01", 2, 2450, 900, "single_swing", "FOY-01"],
+      ["TERR-01", 1, 150, 1700, "cased_opening", null],
+      ["FOY-01", 1, 200, 1600, "sliding", "TERR-01"],
+      ["FOY-01", 2, 400, 2100, "cased_opening", "LIV-01"],
+      ["FOY-01", 3, 180, 1060, "cased_opening", "HALL-01"],
+      ["LIV-01", 1, 650, 2900, "window", null],
+      ["LIV-01", 2, 1300, 1800, "window", null],
+      ["LIV-01", 3, 550, 3200, "cased_opening", "DIN-01"],
+      ["DIN-01", 2, 780, 2000, "window", null],
+      ["HALL-01", 2, 470, 1560, "cased_opening", "DIN-01"],
+      ["BED-01", 2, 375, 900, "single_swing", "HALL-01"],
+      ["BED-01", 3, 1000, 1800, "window", null],
+      ["BATH-01", 1, 450, 800, "single_swing", "DIN-01"],
+      ["BATH-01", 3, 550, 600, "high_window", null],
+      ["KIT-01", 1, 500, 1500, "cased_opening", "DIN-01"],
+      ["KIT-01", 3, 450, 1600, "window", null],
+      ["HALL-01", 3, 290, 840, "window", null]
+    ],
+    "upper": {
+      "spans": [
+        ["BATH-02", "bathroom", 0, 3400, 4230, 5650],
+        ["HALL-02", "hallway", 4230, 0, 5650, 11350],
+        ["VOID-01", "void", 5650, 0, 9850, 4500],
+        ["BED-02", "bedroom", 5650, 4500, 9850, 8150],
+        ["BED-03", "bedroom", 0, 8150, 4230, 11350],
+        ["BATH-03", "bathroom", 5650, 8150, 9850, 11350]
+      ],
+      "cuts": [
+        ["HALL-02", 1, 310, 800, "window", null],
+        ["BATH-02", 2, 750, 800, "single_swing", "HALL-02"],
+        ["BATH-02", 4, 600, 800, "high_window", null],
+        ["VOID-01", 1, 650, 2900, "window", null],
+        ["VOID-01", 2, 1300, 1800, "window", null],
+        ["HALL-02", 2, 650, 3000, "window", "VOID-01"],
+        ["HALL-02", 2, 5150, 900, "single_swing", "BED-02"],
+        ["BED-02", 2, 850, 1800, "window", null],
+        ["BED-03", 2, 415, 900, "single_swing", "HALL-02"],
+        ["BED-03", 3, 1200, 1800, "window", null],
+        ["BATH-03", 4, 1500, 800, "single_swing", "HALL-02"],
+        ["BATH-03", 3, 1500, 900, "high_window", null],
+        ["HALL-02", 3, 290, 840, "window", null]
+      ]
+    }
+  },
+  {
+    "archetype_id": "SC-2F-DBLVOL",
+    "catalog_version": "1.0.1",
+    "profile": "double_height",
+    "width_mm": 11000,
+    "depth_mm": 11000,
+    "parking_count": 2,
+    "stair_front_mm": 5650,
+    "spans": [
+      ["PARK-01", "parking", 0, 0, 5650, 5650],
+      ["FOY-01", "foyer", 5650, 0, 7650, 4750],
+      ["LIV-01", "living_room", 7650, 0, 10850, 4750],
+      ["DIN-01", "dining_room", 5650, 4750, 10850, 8150],
+      ["HALL-01", "hallway", 4230, 5650, 5650, 10850],
+      ["BED-01", "bedroom", 0, 8150, 4230, 10850],
+      ["BATH-01", "bathroom", 5650, 8150, 7300, 10850],
+      ["BATH-02", "bathroom", 7300, 8150, 8950, 10850],
+      ["KIT-01", "kitchen", 8950, 8150, 10850, 10850]
+    ],
+    "cuts": [
+      ["PARK-01", 1, 75, 5500, "vehicle_open_front", null],
+      ["PARK-01", 3, 260, 900, "single_swing", "HALL-01"],
+      ["FOY-01", 1, 200, 1600, "sliding", null],
+      ["FOY-01", 2, 650, 3200, "cased_opening", "LIV-01"],
+      ["FOY-01", 3, 250, 1500, "cased_opening", "DIN-01"],
+      ["LIV-01", 1, 350, 2500, "window", null],
+      ["LIV-01", 2, 1150, 2000, "window", null],
+      ["LIV-01", 3, 300, 2600, "cased_opening", "DIN-01"],
+      ["DIN-01", 2, 600, 2000, "window", null],
+      ["HALL-01", 2, 470, 1560, "cased_opening", "DIN-01"],
+      ["BED-01", 2, 375, 900, "single_swing", "HALL-01"],
+      ["BED-01", 3, 1000, 1800, "window", null],
+      ["BATH-01", 4, 450, 800, "single_swing", "HALL-01"],
+      ["BATH-01", 3, 525, 600, "high_window", null],
+      ["BATH-02", 1, 425, 800, "single_swing", "DIN-01"],
+      ["BATH-02", 3, 525, 600, "high_window", null],
+      ["KIT-01", 1, 275, 1350, "cased_opening", "DIN-01"],
+      ["KIT-01", 3, 400, 1100, "window", null],
+      ["HALL-01", 3, 290, 840, "window", null]
+    ],
+    "upper": {
+      "spans": [
+        ["BED-02", "bedroom", 0, 0, 4230, 5650],
+        ["HALL-02", "hallway", 4230, 0, 5650, 10850],
+        ["VOID-01", "void", 5650, 0, 7650, 3300],
+        ["LOB-01", "lobby", 5650, 3300, 7650, 8900],
+        ["BALC-01", "balcony", 7650, 0, 10850, 4500],
+        ["BED-03", "bedroom", 7650, 4500, 10850, 7700],
+        ["BED-04", "bedroom", 7650, 7700, 10850, 10850],
+        ["BATH-03", "bathroom", 0, 8150, 4230, 10850],
+        ["BATH-04", "bathroom", 5650, 8900, 7650, 10850]
+      ],
+      "cuts": [
+        ["HALL-02", 1, 310, 800, "window", null],
+        ["BED-02", 2, 3800, 900, "single_swing", "HALL-02"],
+        ["BED-02", 1, 875, 2400, "window", null],
+        ["BED-02", 4, 1500, 1800, "window", null],
+        ["VOID-01", 1, 200, 1600, "window", null],
+        ["HALL-02", 2, 550, 2200, "window", "VOID-01"],
+        ["HALL-02", 2, 3650, 4900, "cased_opening", "LOB-01"],
+        ["LOB-01", 2, 150, 900, "single_swing", "BALC-01"],
+        ["LOB-01", 2, 1800, 900, "single_swing", "BED-03"],
+        ["LOB-01", 2, 4550, 900, "single_swing", "BED-04"],
+        ["BED-03", 1, 550, 2100, "sliding", "BALC-01"],
+        ["BED-03", 2, 750, 1800, "window", null],
+        ["BED-04", 2, 850, 1500, "window", null],
+        ["BED-04", 3, 700, 1800, "window", null],
+        ["BATH-03", 2, 350, 800, "single_swing", "HALL-02"],
+        ["BATH-03", 3, 1400, 900, "high_window", null],
+        ["BATH-04", 4, 550, 800, "single_swing", "HALL-02"],
+        ["BATH-04", 3, 650, 700, "high_window", null],
+        ["HALL-02", 3, 290, 840, "window", null]
+      ]
+    }
   }
 ]

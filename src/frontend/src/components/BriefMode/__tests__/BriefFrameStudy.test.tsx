@@ -8,6 +8,13 @@ afterEach(cleanup);
 // Deliberately asymmetric room positions, identical measured areas.
 function side(x: number): FrameStudy["sides"]["left"] {
   return {
+    outline_m: [
+      [0, 0],
+      [7, 0],
+      [7, 6],
+      [0, 6],
+      [0, 0],
+    ],
     rooms: [
       {
         code: "BED-01",
@@ -50,6 +57,7 @@ function side(x: number): FrameStudy["sides"]["left"] {
 it("keeps mirrored previews local, uses server areas and shows lot constraints", () => {
   const study: FrameStudy = {
     archetype_id: "SC-1F-HIP",
+    profile: "single",
     catalog_version: "1.0.1",
     status: "PRELIMINARY_HOLD",
     parking_count: 1,
@@ -80,6 +88,7 @@ it("separates the selected floor from the two-floor total", () => {
   const both = { ...side(1), upper: side(3), interior_total_m2: 18 };
   const study: FrameStudy = {
     archetype_id: "SC-2F-SHED",
+    profile: "two_storey",
     catalog_version: "1.0.1",
     status: "PRELIMINARY_HOLD",
     parking_count: 2,

@@ -635,6 +635,7 @@ export type StudyRoom = {
   net_m2: number;
 };
 export type StudyFloor = {
+  outline_m: [number, number][];
   rooms: StudyRoom[];
   openings: {
     axis_m: [[number, number], [number, number]];
@@ -664,6 +665,13 @@ export type StudyFloor = {
 };
 export type FrameStudy = {
   archetype_id: string;
+  profile:
+    | "single"
+    | "courtyard"
+    | "two_storey"
+    | "loft"
+    | "double_height"
+    | "split_wings";
   catalog_version: string;
   status: "PRELIMINARY_HOLD";
   parking_count: 1 | 2;
