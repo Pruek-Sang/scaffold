@@ -133,12 +133,18 @@ async def record_viewer_input(client, headers, config, project, run, spec, case,
     assert scene["project_id"] == str(project) == canvas["project_id"]
     assert scene["lineage"]["design_run_id"] == run == canvas["run_id"]
     assert scene["lineage"]["spec_id"] == str(spec)
+    response = await client.get(
+        f"/api/v1/projects/{project}/design-runs/{run}/bim/scene.json?view=plan", headers=headers)
+    assert response.status_code == 200, response.text[:300]
+    plan = response.json()
+    # The 2D plan reads the same run and the same systems as the 3D view.
+    assert all(plan[key] == scene[key] for key in ("lineage", "project_id", "layers", "storeys", "foundations"))
     response = await client.get(f"/api/v1/projects/{project}/specs/{spec}/layout-promotion", headers=headers)
     assert response.status_code == 200, response.text[:300]
     path = Path(config.getoption("xmlpath")).resolve().parent / f"viewer-{case}.json"
     with path.open("x", encoding="utf8") as stream:
         json.dump({"source": os.environ["GITHUB_SHA"], "workflow": os.environ["GITHUB_RUN_ID"],
-                   "attempt": os.environ["GITHUB_RUN_ATTEMPT"], "case": case, "canvas": canvas, "scene": scene,
+                   "attempt": os.environ["GITHUB_RUN_ATTEMPT"], "case": case, "canvas": canvas, "scene": scene, "plan": plan,
                    "promotion": response.json()}, stream, allow_nan=False)
 
 

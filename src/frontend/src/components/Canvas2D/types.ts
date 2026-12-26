@@ -145,21 +145,3 @@ export function getRoomColor(roomType: string): string {
 }
 
 /** Drawing aids that can be hidden. They never change the saved design. */
-export type PlanDetail = "grid" | "labels" | "dimensions" | "furniture";
-
-export type DisciplineFilter =
-  | "architecture"
-  | "electrical"
-  | "sanitary"
-  | "civil"
-  | "all";
-
-export const DISCIPLINE_COLORS: Record<
-  Exclude<DisciplineFilter, "all">,
-  string
-> = {
-  architecture: "#94A3B8",
-  electrical: "#F59E0B",
-  sanitary: "#38BDF8",
-  civil: "#FB923C",
-};

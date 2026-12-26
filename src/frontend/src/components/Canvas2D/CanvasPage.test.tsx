@@ -1,5 +1,11 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import type { ReactNode } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -7,11 +13,22 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import * as api from "../../services/scaffoldApi";
 import CanvasPage from "./CanvasPage";
 import FixtureList from "./FixtureList";
+import { samplePlan } from "./planLayers.fixture";
 import type { FloorLayoutDTO } from "./types";
 
 vi.mock("./CanvasViewport", () => ({
-  default: ({ hidden }: { hidden?: ReadonlySet<string> }) => (
-    <div data-testid="canvas-viewport" data-hidden={[...(hidden ?? [])].join()}>
+  default: ({
+    visible,
+    systems,
+  }: {
+    visible: ReadonlySet<string>;
+    systems?: { devices: { id: string }[] };
+  }) => (
+    <div
+      data-testid="canvas-viewport"
+      data-visible={[...visible].join()}
+      data-devices={systems?.devices.map((row) => row.id).join()}
+    >
       Canvas viewport
     </div>
   ),
@@ -69,11 +86,42 @@ describe("CanvasPage", () => {
 
     expect(await screen.findByText("Route Project")).toBeInTheDocument();
     expect(screen.getByTestId("canvas-viewport")).toBeInTheDocument();
-    const grid = screen.getByRole("checkbox", { name: "เส้นตาราง" });
+    const layers = () =>
+      screen.getByTestId("canvas-viewport").dataset.visible!.split(",");
+    fireEvent.click(screen.getByRole("button", { name: /^ตัวช่วยอ่านผัง/ }));
+    const grid = screen.getByRole("checkbox", { name: "เส้นตาราง 1 ม." });
     fireEvent.click(grid);
-    expect(screen.getByTestId("canvas-viewport").dataset.hidden).toBe("grid");
+    expect(layers()).not.toContain("grid");
+    expect(layers()).toContain("rooms");
     fireEvent.click(grid);
-    expect(screen.getByTestId("canvas-viewport").dataset.hidden).toBe("");
+    expect(layers()).toContain("grid");
+    // Systems load for the open run, without the 3D view or the blueprint.
+    const requestMock = vi.spyOn(api, "apiRequest").mockResolvedValue({
+      ...samplePlan(),
+      project_id: "proj-route",
+      lineage: { design_run_id: "run-1", spec_id: "s" },
+      storeys: [
+        { id: "floor-1", floor_number: 1, elevation_m: 0 },
+        ...samplePlan().storeys.map((row) => ({
+          ...row,
+          elevation_m: row.elevation_m + 3,
+        })),
+      ],
+    });
+    fireEvent.click(screen.getByRole("checkbox", { name: "ดวงโคม" }));
+    await waitFor(() =>
+      expect(screen.getByTestId("canvas-viewport")).toHaveAttribute(
+        "data-devices",
+        "",
+      ),
+    );
+    expect(requestMock.mock.calls.map(([path]) => path)).toEqual([
+      "/projects/proj-route/design-runs/run-1/bim/scene.json?view=plan",
+    ]);
+    expect(layers()).toContain("lights");
+    expect(
+      screen.getByRole("checkbox", { name: "ดวงโคม" }),
+    ).toHaveAccessibleDescription("ไม่มีบนชั้นนี้");
     const activeTab = screen.getByRole("tab", { name: /Floor 1/ });
     const tabPanel = screen.getByRole("tabpanel");
     expect(tabPanel).toHaveClass("canvas-floor-panel");

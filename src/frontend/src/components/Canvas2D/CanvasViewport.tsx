@@ -18,14 +18,15 @@ import {
   calculateWheelTransform,
   stabilizeViewportSize,
 } from "./canvasViewportMath";
-import type {
-  DisciplineFilter,
-  FloorLayoutDTO,
-  PlanDetail,
-  RoomLayoutDTO,
-} from "./types";
-import { DISCIPLINE_COLORS } from "./types";
-import type { Scene } from "../Viewer3D/scene";
+import SystemLayers from "./SystemLayers";
+import {
+  DEFAULT_LAYERS,
+  PIPE_LAYERS,
+  type FloorSystems,
+  type LayerId,
+  type PlanModel,
+} from "./planLayers";
+import type { FloorLayoutDTO, RoomLayoutDTO } from "./types";
 
 function StairPlan({ stair }: { stair: NonNullable<FloorLayoutDTO["stair"]> }) {
   const coords = (points: [number, number][]) =>
@@ -90,20 +91,14 @@ function StairPlan({ stair }: { stair: NonNullable<FloorLayoutDTO["stair"]> }) {
 }
 
 interface CanvasViewportProps {
-  blueprint?: Scene;
+  /** Walls and fixtures of the 3D model, drawn under the plan. */
+  blueprint?: PlanModel;
+  systems?: FloorSystems;
   floor: FloorLayoutDTO | null;
   selectedRoomId: string | null;
   onSelectRoom: (roomId: string | null) => void;
-  disciplineFilter?: DisciplineFilter;
-  hidden?: ReadonlySet<PlanDetail>;
+  visible?: ReadonlySet<LayerId>;
 }
-
-const DISCIPLINE_LABELS: Record<Exclude<DisciplineFilter, "all">, string> = {
-  architecture: "สถาปัตยกรรม",
-  electrical: "ไฟฟ้า",
-  sanitary: "สุขาภิบาล",
-  civil: "โครงสร้าง",
-};
 
 const VIEWPORT_PADDING_PX = 14;
 const PLAN_OFFSET_X_PX = 50;
@@ -196,9 +191,9 @@ export default function CanvasViewport({
   floor,
   selectedRoomId,
   onSelectRoom,
-  disciplineFilter = "all",
-  hidden,
+  visible = DEFAULT_LAYERS,
   blueprint,
+  systems,
 }: CanvasViewportProps) {
   const [stageScale, setStageScale] = useState(0.9);
   const [stagePosition, setStagePosition] = useState({ x: 30, y: 20 });
@@ -226,6 +221,7 @@ export default function CanvasViewport({
     return () => observer.disconnect();
   }, []);
 
+  const showSite = visible.has("site");
   // Off-building drainage legs are still part of the drawing. Fit them without
   // changing the labelled building size or the relative floor coordinates.
   const [originX, originY, floorWidth, floorLength] = useMemo(() => {
@@ -233,10 +229,10 @@ export default function CanvasViewport({
       y = floor?.origin_y ?? 0;
     const w = floor?.total_width ?? 0,
       h = floor?.total_length ?? 0;
-    if (!floor || !blueprint) return [x, y, w, h] as const;
-    const points = [...blueprint.layers.xy, ...blueprint.layers.xyz]
-      .filter((r) => r.floor_id === floor.floor_id)
-      .flatMap((r) => r.points);
+    if (!floor || !systems) return [x, y, w, h] as const;
+    const points = systems.routes
+      .filter((r) => r.layer !== "site" || showSite)
+      .flatMap((r) => [...r.path, ...r.risers]);
     const xs = points.map((p) => p[0]),
       ys = points.map((p) => p[1]);
     const left = Math.min(x, ...xs),
@@ -247,7 +243,7 @@ export default function CanvasViewport({
       Math.max(x + w, ...xs) - left,
       Math.max(y + h, ...ys) - top,
     ] as const;
-  }, [floor, blueprint]);
+  }, [floor, systems, showSite]);
   const drawingSize = useMemo(() => {
     if (floorWidth <= 0 || floorLength <= 0) {
       return { planHeight: 0, planWidth: 0, sheetHeight: 0, sheetWidth: 0 };
@@ -473,7 +469,9 @@ export default function CanvasViewport({
       ).length,
     [floor],
   );
-  const fixtureCount = projected.fixtures?.length ?? 0;
+  const fixtureCount = visible.has("fixtures")
+    ? (projected.fixtures?.length ?? 0)
+    : 0;
   useEffect(() => {
     const stage = stageRef.current;
     if (!stage || typeof stage.find !== "function") {
@@ -496,7 +494,8 @@ export default function CanvasViewport({
     fixtureCount,
     floor?.floor_id,
     size,
-    disciplineFilter,
+    visible,
+    systems,
   ]);
 
   const fitRatio = floorBounds
@@ -639,6 +638,7 @@ export default function CanvasViewport({
         ) : (
           <Layer>
             <Rect
+              name="plan-sheet"
               x={0}
               y={0}
               width={drawingSize.sheetWidth}
@@ -648,8 +648,11 @@ export default function CanvasViewport({
               strokeWidth={1.5}
               shadowColor="rgba(0, 0, 0, 0.35)"
               shadowBlur={12}
+              // With a stroke shadow Konva draws through a second canvas, and Chromium on a
+              // software GPU then keeps the earlier frame around the sheet.
+              shadowForStrokeEnabled={false}
             />
-            {(hidden?.has("grid") ? [] : gridLines).map((line, index) => (
+            {(visible.has("grid") ? gridLines : []).map((line, index) => (
               <Line
                 key={`${line.x1}-${line.y1}-${index}`}
                 points={[line.x1, line.y1, line.x2, line.y2]}
@@ -713,26 +716,10 @@ export default function CanvasViewport({
                         strokeWidth={Math.max(2, w.thickness_m * METERS_TO_PX)}
                       />
                     ))}
-                  {[...blueprint.layers.xy, ...blueprint.layers.xyz]
-                    .filter((p) => p.floor_id === floor.floor_id)
-                    .map((p) => (
-                      <Line
-                        key={p.id}
-                        points={p.points.flatMap(([x, y]) => [
-                          x * METERS_TO_PX,
-                          y * METERS_TO_PX,
-                        ])}
-                        stroke={
-                          p.system === "supply"
-                            ? "#147ee6"
-                            : p.system === "vent"
-                              ? "#c0692f"
-                              : "#00896b"
-                        }
-                        strokeWidth={3}
-                      />
-                    ))}
-                  {(floor.fixtures ? [] : blueprint.layers.fixtures)
+                  {(floor.fixtures || !visible.has("fixtures")
+                    ? []
+                    : blueprint.layers.fixtures
+                  )
                     .filter((f) => f.floor_id === floor.floor_id)
                     .map((f) => (
                       <Rect
@@ -759,18 +746,20 @@ export default function CanvasViewport({
                     showOutline={!completeRoomIds.has(room.room_id)}
                     viewportScale={stageScale}
                     label={roomLabels[index]?.label}
-                    hidden={hidden}
+                    visible={visible}
                     runFixtures={hasRunFixtures(room, floor.fixtures)}
                   />
                 ))}
-                <RunFixtures
-                  fixtures={projected.fixtures ?? []}
-                  strong={disciplineFilter === "sanitary"}
-                />
+                {visible.has("fixtures") && (
+                  <RunFixtures
+                    fixtures={projected.fixtures ?? []}
+                    strong={PIPE_LAYERS.some((id) => visible.has(id))}
+                  />
+                )}
                 {projected.rooms.map((room, index) => {
-                  const legend = hidden?.has("labels")
-                    ? undefined
-                    : roomLabels[index]?.legend;
+                  const legend = visible.has("labels")
+                    ? roomLabels[index]?.legend
+                    : undefined;
                   return legend ? (
                     <FittedLabel
                       key={room.room_id}
@@ -780,28 +769,50 @@ export default function CanvasViewport({
                     />
                   ) : null;
                 })}
-                <Group {...projected.geometry}>
-                  {floor.stair && <StairPlan stair={floor.stair} />}
-                  {floor.wall_segments.map((wall) => (
-                    <WallShape key={wall.wall_segment_id} wall={wall} />
-                  ))}
-                  {floor.openings.map((opening) => {
-                    const wall = wallsById.get(opening.wall_segment_id);
-                    return wall ? (
-                      <OpeningShape
-                        key={opening.opening_id}
-                        adjacentWall={
-                          wall.adjacent_wall_segment_id
-                            ? wallsById.get(wall.adjacent_wall_segment_id)
-                            : undefined
-                        }
-                        opening={opening}
-                        wall={wall}
-                      />
-                    ) : null;
-                  })}
+                <Group name="plan-geometry" {...projected.geometry}>
+                  {floor.stair && visible.has("stairs") && (
+                    <StairPlan stair={floor.stair} />
+                  )}
+                  {visible.has("walls") &&
+                    floor.wall_segments.map((wall) => (
+                      <WallShape key={wall.wall_segment_id} wall={wall} />
+                    ))}
+                  {(visible.has("openings") ? floor.openings : []).map(
+                    (opening) => {
+                      const wall = wallsById.get(opening.wall_segment_id);
+                      return wall ? (
+                        <OpeningShape
+                          key={opening.opening_id}
+                          adjacentWall={
+                            wall.adjacent_wall_segment_id
+                              ? wallsById.get(wall.adjacent_wall_segment_id)
+                              : undefined
+                          }
+                          opening={opening}
+                          wall={wall}
+                        />
+                      ) : null;
+                    },
+                  )}
                 </Group>
               </Group>
+              {systems && (
+                <SystemLayers
+                  systems={systems}
+                  visible={visible}
+                  place={([x, y]) => [
+                    x * METERS_TO_PX,
+                    projected.geometry.y +
+                      projected.geometry.scaleY * y * METERS_TO_PX,
+                  ]}
+                  frame={{
+                    x: originX * METERS_TO_PX,
+                    y: originY * METERS_TO_PX,
+                    width: floorWidth * METERS_TO_PX,
+                    height: floorLength * METERS_TO_PX,
+                  }}
+                />
+              )}
             </Group>
 
             <ScaleBar x={22} y={drawingSize.sheetHeight - 40} />
@@ -829,26 +840,6 @@ export default function CanvasViewport({
               fill="#7A5A23"
               fontFamily="JetBrains Mono, monospace"
             />
-
-            {disciplineFilter !== "all" && (
-              <>
-                <Rect
-                  x={18}
-                  y={52}
-                  width={12}
-                  height={12}
-                  fill={DISCIPLINE_COLORS[disciplineFilter]}
-                />
-                <Text
-                  x={36}
-                  y={51}
-                  text={`เลเยอร์: ${DISCIPLINE_LABELS[disciplineFilter]}`}
-                  fontSize={11}
-                  fill={DISCIPLINE_COLORS[disciplineFilter]}
-                  fontFamily="IBM Plex Sans Thai, Sarabun, sans-serif"
-                />
-              </>
-            )}
           </Layer>
         )}
       </Stage>
