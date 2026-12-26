@@ -6,7 +6,7 @@ brief-derived content: floor labels, orientation, lot area, audit tags.
 
 Key assertions:
   - A1 (FLR-PLAN-PDF) parses as valid PDF with >= 1 page
-  - A1 contains "Floor 1", "Floor 2" (2-floor scenario A)
+  - A1 identifies each level in Thai and English (2-floor scenario A)
   - A1 contains orientation (north-facing front)
   - A1 contains lot area (50 sq.wah)
   - A1 PDF metadata contains SCAFFOLD-RUN audit tag
@@ -122,7 +122,7 @@ class TestA1FloorPlansPDF:
         async_client: AsyncClient,
         auth_headers: dict[str, str],
     ) -> None:
-        """A1 PDF must contain floor labels for a 2-floor scenario (allowing ground floor)."""
+        """A1 must pair the bilingual level title with the corresponding floor page."""
         content = await _download_export_content(
             async_client=async_client,
             design_run_id=str(design_run["design_run_id"]),
@@ -130,16 +130,12 @@ class TestA1FloorPlansPDF:
             headers=auth_headers,
         )
 
-        text = _extract_pdf_text(content)
-        text_lower = text.lower()
-
-        # Scenario A is a 2-floor building — expect "floor 1" / "ground floor" and "floor 2"
-        assert "floor 1" in text_lower or "floor1" in text_lower or "ground floor" in text_lower, (
-            f"Expected 'Floor 1' or 'Ground Floor' label in A1 PDF, got:\n{text[:1000]}"
-        )
-        assert "floor 2" in text_lower or "floor2" in text_lower, (
-            f"Expected 'Floor 2' label in A1 PDF, got:\n{text[:1000]}"
-        )
+        pages = PdfReader(BytesIO(content)).pages
+        assert len(pages) == 2
+        for level, page in enumerate(pages, 1):
+            text = " ".join((page.extract_text() or "").split())
+            assert f"ผังพื้นชั้น {level}" in text, (level, text[:500])
+            assert f"FLOOR PLAN - LEVEL {level}" in text.upper(), (level, text[:500])
 
     async def test_a1_contains_orientation(
         self,

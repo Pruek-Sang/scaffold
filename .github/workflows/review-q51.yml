@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [access, selected-c]
+        group: [current]
     services:
       postgres:
         image: pgvector/pgvector:pg16

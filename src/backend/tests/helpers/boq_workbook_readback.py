@@ -15,13 +15,25 @@ DISCIPLINES = {"BOQ-ARCH": {"architecture"}, "BOQ-ELEC": {"electrical"},
 
 
 def read_boq_workbook(content: bytes, code: str, items: list[dict[str, Any]],
-                      lineage: dict[str, str]) -> dict[str, Any]:
+                      lineage: dict[str, str], *, expect_house_review: bool = False) -> dict[str, Any]:
     book = openpyxl.load_workbook(BytesIO(content), data_only=False)
     cached = openpyxl.load_workbook(BytesIO(content), data_only=True)
     names = [code, "metadata", "แบบ ปร.4", "แบบ ปร.5"]
     if code == "BOQ-ARCH":
         names.append("ปร.5 รวมทั้งบ้าน")
-    assert book.sheetnames == names and book.active.title == "แบบ ปร.4", "BOQ_SHEET_INVENTORY"
+    if expect_house_review:
+        assert code == "BOQ-ARCH", "BOQ_REVIEW_SCOPE"
+        names.extend(["ขอบเขตงาน", "ที่มาราคา"])
+    assert book.sheetnames == names, ("BOQ_SHEET_INVENTORY", names, book.sheetnames)
+    assert book.active is not None and book.active.title == "แบบ ปร.4", "BOQ_ACTIVE_SHEET"
+    if expect_house_review:
+        for title, headings in (
+            ("ขอบเขตงาน", ("ลำดับ", "สถานะ", "รายการ", "ปริมาณ", "หน่วย")),
+            ("ที่มาราคา", ("ลำดับ", "ประเภท", "รายการ", "ต่อหน่วย", "หน่วย", "พื้นที่", "วันที่บันทึก", "ที่มา")),
+        ):
+            review = book[title]
+            assert review.sheet_state == "visible" and review["A1"].value == f"{title} · ทั้งโครงการ"
+            assert tuple(review.cell(4, i).value for i in range(1, len(headings) + 1)) == headings, title
     sheet, values = book[code], cached[code]
     metadata = {row[0]: row[1] for row in book["metadata"].iter_rows(values_only=True) if row[0]}
     assert book["metadata"].sheet_state == "hidden"
