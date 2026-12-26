@@ -369,7 +369,8 @@ async def test_xlsx_exports_preserve_formulas_units_and_totals(actual_document_s
     assert result.document_code == document_code and result.file_format == "xlsx"
     assert result.file_size_bytes == len(result.content) and asdict(source) == before
     receipt = read_boq_workbook(result.content, document_code, source.boq_items, {
-        key: str(getattr(source, key)) for key in ("project_id", "spec_id", "design_run_id")})
+        key: str(getattr(source, key)) for key in ("project_id", "spec_id", "design_run_id")
+    }, expect_house_review=document_code == "BOQ-ARCH")
     assert receipt["rows"] == sum(item["discipline"] in {
         "BOQ-ARCH": {"architecture"}, "BOQ-ELEC": {"electrical"}, "BOQ-SAN": {"sanitary"},
         "BOQ-CONC": {"civil", "structural"}, "BOQ-DW": {"door_window"}}[document_code] for item in source.boq_items)
@@ -386,7 +387,8 @@ async def test_actual_boq_reader_rejects_single_cell_corruption(actual_document_
     source = actual_document_source
     result = await DOCUMENT_GENERATORS["BOQ-ARCH"]().generate(source)
     lineage = {key: str(getattr(source, key)) for key in ("project_id", "spec_id", "design_run_id")}
-    receipt = read_boq_workbook(result.content, "BOQ-ARCH", source.boq_items, lineage)
+    # This frozen input contains a whole-house review but no later regional or budget books.
+    receipt = read_boq_workbook(result.content, "BOQ-ARCH", source.boq_items, lineage, expect_house_review=True)
     row = receipt["data_rows"][0]
     coordinate, field, value = {
         "formula": (f"H{row}", "f", f"E{row}*G{row+1}"),
@@ -398,7 +400,7 @@ async def test_actual_boq_reader_rejects_single_cell_corruption(actual_document_
     }[mutation]
     changed = corrupt_workbook_cell(result.content, coordinate, field, value)
     with pytest.raises(AssertionError, match=expected):
-        read_boq_workbook(changed, "BOQ-ARCH", source.boq_items, lineage)
+        read_boq_workbook(changed, "BOQ-ARCH", source.boq_items, lineage, expect_house_review=True)
 
 
 @pytest_asyncio.fixture(scope="module")
@@ -723,32 +725,25 @@ def test_actual_plan_source_reader_rejects_changed_ink(actual_geometry_archive: 
 @pytest.mark.current
 @pytest.mark.golden_fast
 def test_pdf_font_helper_selects_sarabun_when_asset_exists() -> None:
-    """Unit test: font infrastructure returns Sarabun when asset present, Helvetica otherwise.
-    
-    NOTE: This is unit coverage for the font *infrastructure* (pdf_fonts.py) only.
-    It does NOT prove Thai text renders correctly in generated PDFs.
-    Thai PDF DoD remains @future until a real Sarabun/Noto Sans Thai font asset
-    is bundled and PDF parser/visual evidence proves Thai text renders.
-    """
-    from app.services.generators.pdf_fonts import get_pdf_font_name
+    """Verify fallback and the packaged Thai font registration path."""
     from unittest import mock
-    from pathlib import Path
-    from reportlab.pdfbase import pdfmetrics
 
-    # Case 1: When no candidates exist, it should return Helvetica
-    with mock.patch.object(Path, "exists", return_value=False), \
-         mock.patch.object(pdfmetrics, "getRegisteredFontNames", return_value=[]):
-        font_name = get_pdf_font_name(bold=False)
-        assert font_name == "Helvetica"
+    from app.services.generators import pdf_fonts
 
-    # Case 2: When candidate exists and is successfully registered
-    with mock.patch.object(Path, "exists", return_value=True), \
-         mock.patch.object(pdfmetrics, "registerFont") as mock_register, \
-         mock.patch.object(pdfmetrics, "getRegisteredFontNames", return_value=[]), \
-         mock.patch("app.services.generators.pdf_fonts.TTFont"):
-        font_name = get_pdf_font_name(bold=False)
-        assert font_name == "Sarabun"
-        mock_register.assert_called_once()
+    metrics = pdf_fonts.pdfmetrics
+    with (mock.patch.object(metrics, "getRegisteredFontNames", return_value=[]),
+          mock.patch.object(metrics, "registerFont") as register,
+          mock.patch.object(pdf_fonts, "ThaiTTFont") as factory):
+        with mock.patch.object(pdf_fonts, "THAI_FONT_CANDIDATES", ()):
+            assert pdf_fonts.get_pdf_font_name() == "Helvetica"
+        register.assert_not_called()
+        factory.assert_not_called()
+
+        packaged = pdf_fonts.APP_DIR / "assets" / "fonts" / "Sarabun-Regular.ttf"
+        assert packaged.is_file()
+        assert pdf_fonts.get_pdf_font_name() == "Sarabun"
+        factory.assert_called_once_with("Sarabun", str(packaged))
+        register.assert_called_once_with(factory.return_value)
 
 
 def test_pdf_floor_plan_embeds_sarabun_font_when_font_asset_exists() -> None:

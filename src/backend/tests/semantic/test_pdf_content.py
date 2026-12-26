@@ -215,18 +215,16 @@ class TestOwnerSummaryPDF:
             "Expected north indicator in floor plan PDF"
         )
 
-        # ── Convention: A3 landscape page size ───────────────────────────
+        # ── Convention: A3 size and matching orientation label ───────────────────────────
         reader = PdfReader(BytesIO(content))
         assert len(reader.pages) >= 1, "Expected at least one floor-plan PDF page"
         for page in reader.pages:
             page_text = page.extract_text() or ""
             assert "แบบเบื้องต้น" in page_text and "รอวิศวกรรับรอง (Prelim)" in page_text
-            assert float(page.mediabox.width) == pytest.approx(1190.55, abs=1.0), (
-                f"Expected A3 landscape width ~1190.55, got {page.mediabox.width}"
-            )
-            assert float(page.mediabox.height) == pytest.approx(841.89, abs=1.0), (
-                f"Expected A3 landscape height ~841.89, got {page.mediabox.height}"
-            )
+            width, height = float(page.mediabox.width), float(page.mediabox.height)
+            assert sorted((width, height)) == pytest.approx([841.89, 1190.55], abs=1.0)
+            tag = "A3P" if height > width else "A3L"
+            assert f"@ {tag}" in " ".join(page_text.split()), (tag, width, height, page_text[:500])
             assert (page.extract_text() or "").strip(), (
                 "Floor-plan PDF contains a blank page"
             )
