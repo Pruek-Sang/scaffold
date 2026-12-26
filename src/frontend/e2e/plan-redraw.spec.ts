@@ -3,6 +3,15 @@ import { readFile } from "node:fs/promises";
 import { gunzipSync } from "node:zlib";
 import { readAroundSheet } from "./planPixels";
 
+// The picture job draws through a software GPU, so this check does too.
+test.use({
+  video: "off",
+  viewport: { width: 1536, height: 860 },
+  launchOptions: {
+    args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"],
+  },
+});
+
 /** Runs with the real Konva renderer. See the react-konva alias in vite.config.ts. */
 test("leaves nothing of the earlier sheet when a system changes the sheet size", async ({
   page,
@@ -21,40 +30,6 @@ test("leaves nothing of the earlier sheet when a system changes the sheet size",
     code: "House",
     status: "draft",
   };
-  await page.addInitScript(() => {
-    const log: unknown[] = [];
-    (window as unknown as { calls: unknown[] }).calls = log;
-    const proto = CanvasRenderingContext2D.prototype;
-    const depth = new WeakMap<object, number>();
-    const { save, restore, clearRect } = proto;
-    proto.save = function () {
-      depth.set(this, (depth.get(this) ?? 0) + 1);
-      return save.call(this);
-    };
-    proto.restore = function () {
-      depth.set(this, (depth.get(this) ?? 0) - 1);
-      return restore.call(this);
-    };
-    proto.clearRect = function (x, y, w, h) {
-      if (this.canvas.isConnected) {
-        const m = this.getTransform();
-        log.push([
-          Math.round(performance.now()),
-          x,
-          y,
-          w,
-          h,
-          this.canvas.width,
-          this.canvas.height,
-          m.a,
-          m.e,
-          m.f,
-          depth.get(this) ?? 0,
-        ]);
-      }
-      return clearRect.call(this, x, y, w, h);
-    };
-  });
   await page.route("**/*", async (route) => {
     const url = new URL(route.request().url());
     const path = url.pathname;
@@ -83,7 +58,6 @@ test("leaves nothing of the earlier sheet when a system changes the sheet size",
     if (path.endsWith("/layout-drafts")) return send([]);
     return send({ items: [], total: 0, limit: 20, offset: 0 });
   });
-  await page.setViewportSize({ width: 1536, height: 860 });
   await page.goto(`/projects/${project}/canvas?run_id=${run}`);
   const stage = page.locator(".konvajs-content");
   await expect(stage.locator("canvas")).toHaveCount(1);
@@ -103,19 +77,11 @@ test("leaves nothing of the earlier sheet when a system changes the sheet size",
     seen[name] = stray;
     return stray;
   };
-  const calls = async (name: string) => {
-    seen[`calls-${name}`] = await page.evaluate(() =>
-      (window as unknown as { calls: unknown[] }).calls.splice(0),
-    );
-  };
   await look("before");
-  await calls("before");
   await layer("supply").check();
   await look("supply");
-  await calls("supply");
   await layer("site").check();
   await look("site");
-  await calls("site");
   // DIAGNOSTIC: does the bitmap hold the old picture, and what removes it?
   const bitmap = await page.evaluate(
     () =>
