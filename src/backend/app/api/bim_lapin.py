@@ -7,7 +7,7 @@ waiting for or modifying the 27-document batch pipeline.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -163,16 +163,35 @@ def _viewer_response(scene: dict[str, Any], project_id: UUID) -> JSONResponse:
     )
 
 
+def _plan_response(scene: dict[str, Any], project_id: UUID) -> JSONResponse:
+    """The systems and structure of one run for the 2D plan, without tessellated surfaces."""
+    return JSONResponse(
+        content={
+            **{k: scene[k] for k in (
+                "lineage", "coordinate_system", "units", "storeys", "walls", "foundations",
+                "grids", "columns", "beams",
+            )},
+            "schema": "scaffold.bim_plan/1",
+            "project_id": str(project_id),
+            "layers": coordination_layers(scene),
+        },
+        headers={"Cache-Control": "private, no-store"},
+    )
+
+
 @router.get("/projects/{project_id}/design-runs/{design_run_id}/bim/scene.json")
 async def get_bim_scene(
     project_id: UUID,
     run: DesignRun = Depends(require_design_run_access(AccessPolicy.READ, snapshot_only=True)),
     db: AsyncSession = Depends(get_db),
+    view: Literal["full", "plan"] = "full",
 ) -> JSONResponse:
     if project_id != run.project_id:
         raise HTTPException(status_code=404, detail="Design run not found for this project")
     scene, _ = await _build_scene_for_run(db, run)
     try:
+        if view == "plan":
+            return await run_in_threadpool(_plan_response, scene, project_id)
         return await run_in_threadpool(_viewer_response, scene, project_id)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc

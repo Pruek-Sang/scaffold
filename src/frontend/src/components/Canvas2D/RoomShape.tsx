@@ -1,5 +1,6 @@
 import { Group, Rect } from "react-konva";
-import type { PlanDetail, RoomLayoutDTO } from "./types";
+import type { LayerId } from "./planLayers";
+import type { RoomLayoutDTO } from "./types";
 import { getRoomColor } from "./types";
 import { METERS_TO_PX } from "./ScaleBar";
 import RoomLabel from "./RoomLabel";
@@ -16,7 +17,7 @@ interface RoomShapeProps {
   viewportScale?: number;
   doorSweeps?: Box[];
   label?: LabelLayout;
-  hidden?: ReadonlySet<PlanDetail>;
+  visible: ReadonlySet<LayerId>;
   runFixtures?: boolean;
 }
 
@@ -32,7 +33,7 @@ export default function RoomShape({
   viewportScale = 1,
   doorSweeps,
   label,
-  hidden,
+  visible,
   runFixtures,
 }: RoomShapeProps) {
   const xPx = room.x * METERS_TO_PX;
@@ -44,18 +45,20 @@ export default function RoomShape({
   return (
     <Group>
       {/* Room rectangle */}
-      <Rect
-        x={xPx}
-        y={yPx}
-        width={wPx}
-        height={lPx}
-        fill={color}
-        stroke={isSelected ? "#D97706" : showOutline ? "#4B5563" : undefined}
-        strokeWidth={isSelected ? 3 : showOutline ? 1.5 : 0}
-        onClick={() => onSelect(room.room_id)}
-        onTap={() => onSelect(room.room_id)}
-      />
-      {!hidden?.has("furniture") && (
+      {visible.has("rooms") && (
+        <Rect
+          x={xPx}
+          y={yPx}
+          width={wPx}
+          height={lPx}
+          fill={color}
+          stroke={isSelected ? "#D97706" : showOutline ? "#4B5563" : undefined}
+          strokeWidth={isSelected ? 3 : showOutline ? 1.5 : 0}
+          onClick={() => onSelect(room.room_id)}
+          onTap={() => onSelect(room.room_id)}
+        />
+      )}
+      {visible.has("furniture") && (
         <RoomPlanDetail
           room={room}
           doorSweeps={doorSweeps}
@@ -63,11 +66,11 @@ export default function RoomShape({
         />
       )}
       {/* Room label */}
-      {!hidden?.has("labels") && (
+      {visible.has("labels") && (
         <RoomLabel room={room} viewportScale={viewportScale} label={label} />
       )}
       {/* Interactive room dimensions stay clipped to the selected room. */}
-      {isSelected && !hidden?.has("dimensions") ? (
+      {isSelected && visible.has("dimensions") ? (
         <DimensionLine room={room} />
       ) : null}
     </Group>

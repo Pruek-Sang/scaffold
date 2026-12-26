@@ -24,6 +24,8 @@ export interface Fixture extends Position {
   body_m?: [number, number, number, number, number, number];
 }
 interface Device extends Position {
+  type?: string;
+  circuit_id?: string | null;
   z_m: number | null;
   label: string;
 }
@@ -93,6 +95,7 @@ export interface Scene {
   }[];
   foundations: {
     id: string;
+    code?: string;
     center_m: XY;
     top_z_m: number;
     depth_m: number;
@@ -126,7 +129,10 @@ export interface Scene {
     xy: (Route & { points: [number, number, number | null][] })[];
   };
 }
-function invalidRoutes(s: Scene) {
+/** True when a conduit or site route is malformed, repeated or from another run. */
+export function invalidRoutes(
+  s: Pick<Scene, "layers" | "lineage" | "storeys">,
+) {
   const seen = new Set<string>();
   const validId = (r: {
     id: string;

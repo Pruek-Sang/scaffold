@@ -11,7 +11,14 @@ import {
   planProjection,
   swingBoxes,
 } from "./planSymbolPlacement";
-import type { FloorLayoutDTO, PlanDetail } from "./types";
+import {
+  DEFAULT_LAYERS,
+  LAYER_GROUPS,
+  floorSystems,
+  type LayerId,
+} from "./planLayers";
+import { samplePlan } from "./planLayers.fixture";
+import type { FloorLayoutDTO } from "./types";
 
 vi.mock("react-konva", () => {
   const shim = (name: string) =>
@@ -23,6 +30,9 @@ vi.mock("react-konva", () => {
       width,
       height,
       fontSize,
+      id,
+      name: node,
+      points,
     }: {
       children?: ReactNode;
       text?: string;
@@ -31,6 +41,9 @@ vi.mock("react-konva", () => {
       width?: number;
       height?: number;
       fontSize?: number;
+      id?: string;
+      name?: string;
+      points?: number[];
     }) {
       return createElement(
         "div",
@@ -41,6 +54,9 @@ vi.mock("react-konva", () => {
           "data-width": width,
           "data-height": height,
           "data-font-size": fontSize,
+          "data-id": id,
+          "data-name": node,
+          "data-points": points?.join(" "),
         },
         text ?? children,
       );
@@ -433,7 +449,7 @@ describe("CanvasViewport architectural contract", () => {
           floor={floor}
           selectedRoomId={null}
           onSelectRoom={vi.fn()}
-          disciplineFilter="sanitary"
+          visible={new Set([...DEFAULT_LAYERS, "supply"])}
         />,
       );
       const view = screen.getByTestId("canvas-viewport-fill");
@@ -490,14 +506,16 @@ describe("CanvasViewport architectural contract", () => {
     expect(older.rects - empty.rects).toBe(3);
   });
 
-  it("hides room names, furniture and grid without changing the plan data", () => {
-    const count = (hidden?: ReadonlySet<PlanDetail>) => {
+  it("switches off each layer of the plan without changing the plan data", () => {
+    const count = (hidden?: LayerId) => {
+      const visible = new Set(DEFAULT_LAYERS);
+      if (hidden) visible.delete(hidden);
       const { container, unmount } = render(
         <CanvasViewport
           floor={completeFloor()}
           selectedRoomId={null}
           onSelectRoom={vi.fn()}
-          hidden={hidden}
+          visible={visible}
         />,
       );
       const nodes = container.querySelectorAll("[data-konva-node]").length;
@@ -508,11 +526,104 @@ describe("CanvasViewport architectural contract", () => {
       return { nodes, rooms };
     };
     const all = count();
-    for (const detail of ["grid", "labels", "furniture"] as const) {
-      const part = count(new Set([detail]));
+    for (const detail of [
+      "rooms",
+      "walls",
+      "openings",
+      "grid",
+      "labels",
+      "furniture",
+    ] as const) {
+      const part = count(detail);
       expect(part.nodes, detail).toBeLessThan(all.nodes);
       expect(part.rooms).toBe(all.rooms);
     }
+  });
+
+  it("draws each system of the run once, at its own position, on its own switch", () => {
+    const floor = { ...completeFloor(), floor_id: "f1" };
+    const systems = floorSystems(samplePlan(), "f1")!;
+    const systemIds = LAYER_GROUPS.slice(1, 4)
+      .flatMap((group) => group.layers.map((row) => row.id))
+      .filter((id) => id !== "fixtures");
+    const draw = (layers: LayerId[]) => {
+      const { container, unmount } = render(
+        <CanvasViewport
+          floor={floor}
+          selectedRoomId={null}
+          onSelectRoom={vi.fn()}
+          visible={new Set([...DEFAULT_LAYERS, ...layers])}
+          systems={systems}
+        />,
+      );
+      const items = [
+        ...container.querySelectorAll<HTMLElement>('[data-name="system-item"]'),
+      ].map((node) => ({
+        id: node.dataset.id!,
+        x: node.dataset.x,
+        y: node.dataset.y,
+        path: node.querySelector<HTMLElement>('[data-name="system-path"]')
+          ?.dataset.points,
+      }));
+      unmount();
+      return items;
+    };
+    expect(draw([])).toEqual([]);
+    const all = draw(systemIds);
+    expect(all.map((item) => item.id).sort()).toEqual(
+      [
+        "axes:a",
+        "columns:c1",
+        "conduits:C-01:1",
+        "drain:flat",
+        "equipment:db",
+        "equipment:p1",
+        "footings:pad",
+        "lights:l1",
+        "outlets:o1",
+        "soil:soil",
+        "supply:cold",
+        "switches:s1",
+      ].sort(),
+    );
+    const byId = new Map(all.map((item) => [item.id, item]));
+    expect(byId.get("lights:l1")).toMatchObject({ x: "40", y: "80" });
+    expect(byId.get("supply:cold")!.path).toBe("40 40 80 40");
+    for (const id of systemIds) {
+      const rest = draw(systemIds.filter((other) => other !== id));
+      expect(
+        rest.map((item) => item.id),
+        id,
+      ).toEqual(
+        all.map((item) => item.id).filter((item) => !item.startsWith(id + ":")),
+      );
+    }
+  });
+
+  it("turns system positions with a north-up plan and keeps the source", () => {
+    const floor = {
+      ...completeFloor(),
+      floor_id: "f1",
+      layout_variant: "SC-1F-MUJI",
+    };
+    floor.rooms[0]!.net_area_m2 = 10;
+    const systems = floorSystems(samplePlan(), "f1")!;
+    const source = structuredClone(systems);
+    const { container } = render(
+      <CanvasViewport
+        floor={floor}
+        selectedRoomId={null}
+        onSelectRoom={vi.fn()}
+        visible={new Set(["lights"])}
+        systems={systems}
+      />,
+    );
+    // The floor runs from y -1 to 2, so y 2 is the north edge of the sheet.
+    const light = container.querySelector<HTMLElement>(
+      '[data-id="lights:l1"]',
+    )!;
+    expect(light.dataset).toMatchObject({ x: "40", y: "-40" });
+    expect(systems).toEqual(source);
   });
 
   it("marks complete source-driven geometry rendered and exposes zoom controls", () => {

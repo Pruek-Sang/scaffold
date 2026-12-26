@@ -5,7 +5,7 @@ from uuid import UUID
 import pytest
 from fastapi import HTTPException
 
-from app.api.bim_lapin import _viewer_response, get_bim_scene
+from app.api.bim_lapin import _plan_response, _viewer_response, get_bim_scene
 
 
 @pytest.mark.asyncio
@@ -100,6 +100,34 @@ def test_viewer_does_not_publish_unrelated_snapshot_or_invent_axes():
     assert data["surfaces"]["slab_interior"] and data["project_id"] == str(UUID(int=2))
     assert data["layers"]["xyz"] == []
     assert data["layers"]["xy"][0]["points"][0][2] is None
+
+
+def test_plan_view_sends_systems_and_structure_without_surfaces_or_snapshot():
+    import json
+
+    pipe = {"id": "P-1", "basis": "source_xyz_centerline", "points": [[0, 1, 0], [2, 1, 0]]}
+    flat = {"id": "P-2", "basis": "plan_projection_only", "points": [[0, 1, None], [2, 1, 0]]}
+    scene = {
+        "schema": "scaffold.bim_3d_scene/1", "units": "m", "coordinate_system": "WCS",
+        "lineage": {"design_run_id": "r"}, "storeys": [{"id": "f1", "elevation_m": 0.4}],
+        "walls": [], "foundations": [], "pedestals": [], "input_snapshot": {"price": "private"},
+        "grids": [{"id": "g", "axis_label": "A", "axis_direction": "X", "position_m": 1.5}],
+        "columns": [{"id": "c"}], "beams": [{"id": "b"}], "roof_tie_beams": [{"id": "derived"}],
+        "electrical_devices": [{"id": "l", "type": "light", "floor_id": "f1", "mounting_height_m": None}],
+        "sanitary": {"missing_z": 1, "schematic_ids": ["R-1"], "pipes": [pipe, flat]},
+    }
+    result = _plan_response(scene, UUID(int=2))
+    data = json.loads(bytes(result.body))
+    assert result.headers["Cache-Control"] == "private, no-store"
+    assert data["schema"] == "scaffold.bim_plan/1" and data["project_id"] == str(UUID(int=2))
+    assert not {"surfaces", "element_ranges", "input_snapshot", "roof_tie_beams"} & data.keys()
+    assert [data[key] for key in ("grids", "columns", "beams")] == [
+        scene[key] for key in ("grids", "columns", "beams")
+    ]
+    # A light without a known height stays without a level, and a riser without a position is only named.
+    assert data["layers"]["lighting"][0]["z_m"] is None
+    assert (data["layers"]["xyz"], data["layers"]["xy"]) == ([pipe], [flat])
+    assert data["layers"]["schematic_ids"] == ["R-1"]
 
 
 def test_cp1_muji_architectural_geometry_left_and_right() -> None:

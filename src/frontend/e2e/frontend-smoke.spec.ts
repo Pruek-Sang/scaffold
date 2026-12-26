@@ -2,6 +2,7 @@ import type { CanvasDataDTO } from "../src/services/scaffoldApi";
 import { readFile } from "node:fs/promises";
 import { strToU8, zipSync } from "fflate";
 import { expect, test } from "@playwright/test";
+import { samplePlan } from "../src/components/Canvas2D/planLayers.fixture";
 import type { Page, Route } from "@playwright/test";
 
 const projectId = "e2e-project";
@@ -986,6 +987,78 @@ test.describe("SCAFFOLD frontend smoke", () => {
     expect(calls.some(call => call.includes("/design-runs/run-e2e/"))).toBe(false);
     await page.goto(root + "/documents?run_id=history-01&run_id=run-e2e");
     await expect(page.getByText("ระบุรุ่นแบบเพียงหนึ่งรุ่นต่อหน้า")).toBeVisible();
+  });
+
+  test("draws the systems of the open run from one layer menu", async ({ page }) => {
+    await mockScaffoldApi(page);
+    const plan = JSON.parse(
+      JSON.stringify({
+        ...samplePlan(),
+        project_id: projectId,
+        lineage: { design_run_id: "history-01", spec_id: "spec-e2e" },
+      }).replaceAll('"f1"', '"floor-1"').replaceAll('"f2"', '"floor-2"'),
+    ) as unknown;
+    const asked: string[] = [];
+    let ready = false;
+    await page.route("**/bim/scene.json*", async (route) => {
+      const url = new URL(route.request().url());
+      asked.push(url.pathname + url.search);
+      await (ready
+        ? fulfillJson(route, plan)
+        : fulfillJson(route, { detail: "Design run is not complete" }, 409));
+    });
+    const drawn = () => page.evaluate(() => {
+      type Node = { id(): string; find(selector: string): Node[] };
+      const { Konva } = window as unknown as { Konva: { stages: Node[] } };
+      return Konva.stages.at(-1)!.find(".system-item").map((item) => item.id())
+        .filter((id) => /^(lights|switches):/.test(id)).sort();
+    });
+
+    await page.goto(`/projects/${projectId}/canvas?run_id=history-01&theme=day`);
+    const menu = page.getByRole("region", { name: "ชั้นงานบนผัง" });
+    const lights = menu.getByRole("checkbox", { name: "ดวงโคม", exact: true });
+    const switches = menu.getByRole("checkbox", { name: "สวิตช์", exact: true });
+    await expect(menu).toBeVisible();
+    expect(asked).toEqual([]);
+
+    // The keyboard works, and a failed load is told apart from an empty layer.
+    await lights.focus();
+    await lights.press("Space");
+    await expect(menu.getByRole("alert")).toContainText("รุ่นนี้ยังคำนวณไม่เสร็จ");
+    await expect(lights).toBeChecked();
+    await expect(lights).toHaveAccessibleDescription("โหลดไม่ได้");
+    expect(await drawn()).toEqual([]);
+    ready = true;
+    await menu.getByRole("button", { name: "ลองอีกครั้ง" }).press("Enter");
+    await expect.poll(drawn).toEqual(["lights:l1"]);
+    await expect(menu.getByRole("alert")).toHaveCount(0);
+
+    // Several systems stay on together, and one goes off without the others.
+    await switches.check();
+    await expect.poll(drawn).toEqual(["lights:l1", "switches:s1"]);
+    await lights.uncheck();
+    await expect.poll(drawn).toEqual(["switches:s1"]);
+
+    // Searching only filters the menu.
+    await menu.getByRole("searchbox").fill("ฐานราก");
+    await expect(switches).toHaveCount(0);
+    expect(await drawn()).toEqual(["switches:s1"]);
+    await menu.getByRole("searchbox").fill("");
+
+    // The other floor shows its own items, never those of the first.
+    await page.getByRole("tab", { name: /Floor 2/ }).click();
+    await expect.poll(drawn).toEqual([]);
+    await expect(switches).toHaveAccessibleDescription("ไม่มีบนชั้นนี้");
+
+    await page.setViewportSize({ width: 375, height: 812 });
+    await lights.scrollIntoViewIfNeeded();
+    await lights.check();
+    await expect(lights).toBeChecked();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+    // Only the run in the address was read.
+    expect(new Set(asked)).toEqual(new Set([
+      `/api/v1/projects/${projectId}/design-runs/history-01/bim/scene.json?view=plan`,
+    ]));
   });
 
   test("reports incomplete canvas geometry without treating it as an empty floor", async ({ page }) => {

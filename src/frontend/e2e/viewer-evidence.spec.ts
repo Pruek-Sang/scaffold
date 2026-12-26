@@ -3,6 +3,7 @@ import { readFile, readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { Box3, PerspectiveCamera, Vector3 } from "three";
+import type { PlanModel } from "../src/components/Canvas2D/planLayers";
 import type { Scene } from "../src/components/Viewer3D/scene";
 import type { CanvasDataDTO } from "../src/services/scaffoldApi";
 
@@ -17,6 +18,38 @@ test.use({
     args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"],
   },
 });
+
+/** Every system item that the plan really drew, read from the Konva stage in world metres. */
+function readDrawnSystems() {
+  type Node = {
+    id(): string;
+    x(): number;
+    y(): number;
+    scaleY(): number;
+    points(): number[];
+    getClassName(): string;
+    find(selector: string): Node[];
+  };
+  const { Konva } = window as unknown as { Konva: { stages: Node[] } };
+  const stage = Konva.stages.at(-1)!;
+  // Walls and openings use this transform, so systems must match it.
+  const walls = stage.find(".plan-geometry")[0]!;
+  const world = (x: number, y: number) => [
+    x / 40,
+    (y - walls.y()) / 40 / walls.scaleY(),
+  ];
+  const pairs = (points: number[]) =>
+    points.flatMap((value, i) => (i % 2 ? [] : [world(value, points[i + 1]!)]));
+  return stage.find(".system-item").map((item) => {
+    const line = item.find(".system-path")[0];
+    return {
+      id: item.id(),
+      at: world(item.x(), item.y()),
+      path: line ? pairs(line.points()) : [],
+      risers: item.find(".system-riser").length,
+    };
+  });
+}
 
 if (input && output) {
   for (const hand of [
@@ -40,8 +73,15 @@ if (input && output) {
       );
       expect(paths).toHaveLength(1);
       const file = await readFile(join(input, paths[0]!));
-      const { source, workflow, attempt, canvas, scene, promotion } =
-        JSON.parse(file.toString());
+      const {
+        source,
+        workflow,
+        attempt,
+        canvas,
+        scene,
+        plan: model,
+        promotion,
+      } = JSON.parse(file.toString());
       expect(source).toBe(process.env.GITHUB_SHA);
       expect(workflow).toBe(process.env.GITHUB_RUN_ID);
       expect(attempt).toBe(process.env.GITHUB_RUN_ATTEMPT);
@@ -96,7 +136,7 @@ if (input && output) {
         )
           return send(canvas);
         if (path === prefix + "/design-runs/" + run + "/bim/scene.json")
-          return send(scene);
+          return send(url.searchParams.get("view") === "plan" ? model : scene);
         if (path.endsWith("/scene.json") || path.endsWith("/canvas-data"))
           return route.abort();
         if (path.endsWith("/layout-promotion")) return send(promotion ?? null);
@@ -137,6 +177,109 @@ if (input && output) {
       );
       await expect(page.getByTestId("room-swap-panel")).toBeVisible();
       await capturePlan("plan-2d");
+      // FIND-08: every system of this floor stands on the plan where the run puts it.
+      const checkSystems = async (
+        floor: string,
+        layer: (id: string) => ReturnType<typeof page.locator>,
+      ) => {
+        const { layers, columns, beams, grids, foundations, storeys } =
+          model as PlanModel;
+        const own = <T extends { floor_id: string }>(rows: T[]) =>
+          rows.filter((row) => row.floor_id === floor);
+        const ground = [...storeys].sort(
+          (a, b) => a.elevation_m - b.elevation_m,
+        )[0]!.id;
+        const kinds: Record<string, string> = {
+          light: "lights",
+          switch: "switches",
+          receptacle: "outlets",
+        };
+        const points = new Map(
+          own([...layers.lighting, ...layers.power]).map((row) => [
+            `${kinds[row.type!] ?? "equipment"}:${row.id}`,
+            [row.x_m, row.y_m],
+          ]),
+        );
+        const routes = new Map(
+          [
+            ...[...layers.xyz, ...layers.xy].map((row) => ({
+              ...row,
+              layer: row.system,
+            })),
+            ...layers.conduits!.map((row) => ({ ...row, layer: "conduits" })),
+            ...layers.site_routes!.map((row) => ({ ...row, layer: "site" })),
+          ]
+            .filter((row) => row.floor_id === floor)
+            .map((row) => [`${row.layer}:${row.id}`, row.points] as const),
+        );
+        const others = [
+          ...grids.map((row) => `axes:${row.id}`),
+          ...own(columns).map((row) => `columns:${row.id}`),
+          ...own(beams).map((row) => `beams:${row.id}`),
+          ...(floor === ground ? foundations : []).map(
+            (row) => `footings:${row.id}`,
+          ),
+        ];
+        const ids = [
+          "lights",
+          "switches",
+          "outlets",
+          "equipment",
+          "conduits",
+          "supply",
+          "drain",
+          "soil",
+          "vent",
+          "site",
+          "axes",
+          "columns",
+          "beams",
+          "footings",
+        ];
+        for (const id of ids) await layer(id).check();
+        const expected = [...points.keys(), ...routes.keys(), ...others].sort();
+        // A pipe of another storey may pass this floor. It shows only as a riser.
+        const read = async () =>
+          (await page.evaluate(readDrawnSystems)).filter(
+            (item) => expected.includes(item.id) || item.path.length,
+          );
+        await expect
+          .poll(async () => (await read()).map((item) => item.id).sort())
+          .toEqual(expected);
+        const drawn = await read();
+        const near = (a: number[], b: readonly (number | null)[]) =>
+          Math.hypot(a[0]! - b[0]!, a[1]! - b[1]!) < 0.001;
+        for (const item of drawn) {
+          const point = points.get(item.id);
+          if (point) expect(near(item.at, point), item.id).toBe(true);
+          const source = routes.get(item.id);
+          if (!source) continue;
+          // The drawn line and the marks together cover every point of the route.
+          const flat = source.filter(
+            (p, i) =>
+              !i ||
+              Math.hypot(p[0] - source[i - 1]![0], p[1] - source[i - 1]![1]) >
+                1e-4,
+          );
+          if (flat.length < 2) {
+            expect(item.path, item.id).toEqual([]);
+            expect(item.risers, item.id).toBe(1);
+            continue;
+          }
+          expect(item.path, item.id).toHaveLength(flat.length);
+          for (const [i, p] of item.path.entries())
+            expect(near(p, flat[i]!), `${item.id} ${i}`).toBe(true);
+        }
+        // One system off leaves every other system in place.
+        await layer("lights").uncheck();
+        await expect
+          .poll(async () => (await read()).map((item) => item.id).sort())
+          .toEqual(expected.filter((id) => !id.startsWith("lights:")));
+        await layer("lights").check();
+        await expect
+          .poll(async () => (await read()).length)
+          .toBe(expected.length);
+      };
       // FIND-05: the 2D plan shows the fixtures of the 3D view, in every wet room.
       const checkFixtures = async (index: number) => {
         const floor = (canvas as CanvasDataDTO).floors[index]!;
@@ -167,20 +310,33 @@ if (input && output) {
             expect.arrayContaining(["water_closet", "shower", "floor_drain"]),
           );
         }
-        await page
-          .getByRole("button", { name: "สุขาภิบาล (Sanitary)", exact: true })
-          .click();
+        const menu = page.getByRole("region", { name: "ชั้นงานบนผัง" });
+        const layer = (id: string) => menu.locator(`[data-layer="${id}"]`);
+        for (const id of ["supply", "drain", "soil", "vent"])
+          await layer(id).check();
+        await expect(menu.getByRole("status")).toHaveCount(0);
         // Counted in the drawn Konva stage, not in the response.
         await expect(plan).toHaveAttribute(
           "data-rendered-fixture-count",
           String(marks.length),
         );
+        await page.getByText("รหัสสุขภัณฑ์บนผัง").click();
         const list = page.getByRole("region", { name: "สุขภัณฑ์บนผัง" });
         for (const mark of marks) await expect(list).toContainText(mark.tag);
         await capturePlan(`plan-2d-sanitary-${index + 1}`);
-        await page
-          .getByRole("button", { name: "แสดงทั้งหมด (All)", exact: true })
-          .click();
+        await page.getByText("รหัสสุขภัณฑ์บนผัง").click();
+        await checkSystems(floor.floor_id, layer);
+        await capturePlan(`plan-2d-systems-${index + 1}`);
+        await layer("fixtures").uncheck();
+        await expect(plan).toHaveAttribute("data-rendered-fixture-count", "0");
+        await menu.getByRole("button", { name: "ค่าเริ่มต้น" }).click();
+        await expect(plan).toHaveAttribute(
+          "data-rendered-fixture-count",
+          String(marks.length),
+        );
+        await expect
+          .poll(async () => (await page.evaluate(readDrawnSystems)).length)
+          .toBe(0);
       };
       await checkFixtures(0);
       const floors = page.getByRole("tablist").getByRole("tab");
@@ -427,16 +583,23 @@ if (input && output) {
           (fixture) => fixture.floor_id === floor.id,
         );
         const layers = (scene as Scene).layers;
-        const routes = [...layers.xyz, ...layers.xy, ...(layers.site_routes ?? [])]
-          .filter((route) => route.floor_id === floor.id && route.points.length > 1);
+        const routes = [
+          ...layers.xyz,
+          ...layers.xy,
+          ...(layers.site_routes ?? []),
+        ].filter(
+          (route) => route.floor_id === floor.id && route.points.length > 1,
+        );
         const paths = inset.locator("svg polyline");
         await expect(paths).toHaveCount(routes.length);
         const drawn = await paths.evaluateAll((lines) =>
           lines.map((line) => line.getAttribute("points")).sort(),
         );
-        expect(drawn).toEqual(routes.map((r) =>
-          r.points.map(([x, y]) => [x, y].join(",")).join(" "),
-        ).sort());
+        expect(drawn).toEqual(
+          routes
+            .map((r) => r.points.map(([x, y]) => [x, y].join(",")).join(" "))
+            .sort(),
+        );
         const tags = inset.locator("svg rect title");
         await expect(tags).toHaveCount(expected.length);
         const titles = await tags.allTextContents();
