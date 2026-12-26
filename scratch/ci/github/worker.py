@@ -75,6 +75,17 @@ def main() -> None:
         raise ValueError("Expected worker/{claude,agy,codex}/<topic> in lowercase")
     lane = ref[3]
     selectors = POLICY + SCOPES[lane]
+    q51 = env["GITHUB_REF"] == "refs/heads/worker/codex/bim124-q51-b12-20261226"
+    if q51:
+        selectors += (
+            "tests/semantic/test_future_document_quality.py::test_xlsx_exports_preserve_formulas_units_and_totals[BOQ-ARCH]",
+            "tests/semantic/test_future_document_quality.py::test_actual_boq_reader_rejects_single_cell_corruption",
+            "tests/semantic/test_future_document_quality.py::test_pdf_font_helper_selects_sarabun_when_asset_exists",
+            "tests/semantic/test_generator_content_depth.py::TestAllGeneratorsProduceContent::test_all_twenty_codes_generate",
+            "tests/semantic/test_pdf_architecture.py::TestA1FloorPlansPDF::test_a1_contains_floor_labels",
+            "tests/semantic/test_pdf_content.py::TestOwnerSummaryPDF::test_floor_plan_pdf_contains_room_names",
+            "tests/semantic/test_pdf_sanitary.py::TestS1PipeLayoutPDF::test_s1_pipe_layout_pdf_has_required_systems",
+        )
     out = ROOT / "_worker_report"
     out.mkdir()
     evidence = {
@@ -101,6 +112,10 @@ def main() -> None:
         tree = ET.parse(xml)
     publish_summary(out / "worker.xml", tree)
     cases = list(tree.iter("testcase"))
+    if q51:
+        targeted = [c for c in cases if ".semantic." in c.get("classname", "")]
+        if len(targeted) != 12 or len({c.get("name") for c in targeted}) != 12:
+            raise RuntimeError(f"Q51 requires 12 distinct cases, found {len(targeted)}")
     unsuccessful = [c for c in cases if any(c.find(tag) is not None for tag in ("error", "failure", "skipped"))]
     for case in unsuccessful:
         # Only source locations, never captured output, payloads or exception messages.
@@ -111,6 +126,17 @@ def main() -> None:
     # A green policy check cannot conceal a missing or entirely deselected module.
     for selector in selectors:
         path, _, name = selector.partition("::")
+        if q51 and path.startswith("tests/semantic/"):
+            leaf, _, parameter = name.rpartition("::")
+            if not any(
+                Path(path).stem in c.get("classname", "").split(".")
+                and (not leaf or c.get("classname", "").endswith("." + leaf))
+                and (c.get("name") == parameter if "[" in parameter
+                     else c.get("name", "").split("[", 1)[0] == parameter)
+                for c in cases
+            ):
+                raise RuntimeError(f"Missing Q51 case for {selector}")
+            continue
         present = any(
             Path(path).stem in c.get("classname", "").split(".")
             and (
