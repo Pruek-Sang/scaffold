@@ -63,7 +63,7 @@ test("leaves nothing of the earlier sheet when a system changes the sheet size",
   await expect(stage.locator("canvas")).toHaveCount(1);
   const menu = page.getByRole("region", { name: "ชั้นงานบนผัง" });
   const layer = (id: string) => menu.locator(`[data-layer="${id}"]`);
-  const seen: Record<string, unknown> = {};
+  const seen: Record<string, number> = {};
   const look = async (name: string) => {
     await page.waitForTimeout(400);
     await page.evaluate(() => window.scrollTo(0, 0));
@@ -75,53 +75,26 @@ test("leaves nothing of the earlier sheet when a system changes the sheet size",
       png.toString("base64"),
     );
     seen[name] = stray;
-    return stray;
   };
-  await look("before");
+  await look("start");
   await layer("supply").check();
   await look("supply");
   await layer("site").check();
   await look("site");
-  // DIAGNOSTIC: does the bitmap hold the old picture, and what removes it?
-  const bitmap = await page.evaluate(
-    () =>
-      document
-        .querySelector<HTMLCanvasElement>(".konvajs-content canvas")!
-        .toDataURL()
-        .split(",")[1]!,
+  await layer("site").uncheck();
+  await look("site-off");
+  const blueprint = page.getByRole("button", { name: "พิมพ์เขียวซ้อนผัง" });
+  await blueprint.click();
+  await look("blueprint");
+  await layer("site").check();
+  await look("blueprint-site");
+  await blueprint.click();
+  await look("blueprint-off");
+  await page.getByRole("tab").nth(1).click();
+  await look("floor-2");
+  await menu.getByRole("button", { name: "ค่าเริ่มต้น" }).click();
+  await look("floor-2-default");
+  expect(seen).toEqual(
+    Object.fromEntries(Object.keys(seen).map((name) => [name, 0])),
   );
-  seen.bitmap = (await page.evaluate(readAroundSheet, bitmap)).stray;
-  await look("after-read");
-  const change = (name: string) =>
-    page.evaluate((step) => {
-      type Node = {
-        find(q: string): Node[];
-        setAttrs(a: object): void;
-        draw(): void;
-        children: Node[];
-      };
-      const { Konva } = window as unknown as { Konva: { stages: Node[] } };
-      const top = Konva.stages.at(-1)!;
-      const sheet = top.find(".plan-sheet")[0]!;
-      if (step === "noStrokeShadow")
-        sheet.setAttrs({ shadowForStrokeEnabled: false });
-      if (step === "noShadow") sheet.setAttrs({ shadowEnabled: false });
-      if (step === "reset") {
-        const node = document.querySelector<HTMLCanvasElement>(
-          ".konvajs-content canvas",
-        )!;
-        node.width = node.width + 0;
-      }
-      top.draw();
-    }, name);
-  for (const name of ["draw", "noStrokeShadow", "noShadow", "reset"]) {
-    await change(name);
-    await look(name);
-    await layer("site").uncheck();
-    await look(`${name}-toggled`);
-    await layer("site").check();
-    await look(`${name}-again`);
-  }
-  console.log("PLAN-REDRAW", JSON.stringify(seen));
-  expect(seen.site).toBe(0);
 });

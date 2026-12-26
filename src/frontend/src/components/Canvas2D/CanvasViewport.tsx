@@ -100,7 +100,6 @@ interface CanvasViewportProps {
   visible?: ReadonlySet<LayerId>;
 }
 
-const STAGE_COLOR = "#F4F6F7";
 const VIEWPORT_PADDING_PX = 14;
 const PLAN_OFFSET_X_PX = 50;
 const PLAN_OFFSET_Y_PX = 70;
@@ -623,7 +622,7 @@ export default function CanvasViewport({
         x={floor ? stagePosition.x : 0}
         y={floor ? stagePosition.y : 0}
         onWheel={floor ? handleWheel : undefined}
-        style={{ background: STAGE_COLOR, borderRadius: "8px" }}
+        style={{ background: "#F4F6F7", borderRadius: "8px" }}
       >
         {!floor ? (
           <Layer>
@@ -638,16 +637,6 @@ export default function CanvasViewport({
           </Layer>
         ) : (
           <Layer>
-            {/* An opaque frame. On a clear one, an earlier sheet of another size showed around this one. */}
-            <Rect
-              name="stage-backdrop"
-              x={-stagePosition.x / stageScale}
-              y={-stagePosition.y / stageScale}
-              width={size.width / stageScale}
-              height={size.height / stageScale}
-              fill={STAGE_COLOR}
-              listening={false}
-            />
             <Rect
               name="plan-sheet"
               x={0}
@@ -659,6 +648,9 @@ export default function CanvasViewport({
               strokeWidth={1.5}
               shadowColor="rgba(0, 0, 0, 0.35)"
               shadowBlur={12}
+              // With a stroke shadow Konva draws through a second canvas, and Chromium on a
+              // software GPU then keeps the earlier frame around the sheet.
+              shadowForStrokeEnabled={false}
             />
             {(visible.has("grid") ? gridLines : []).map((line, index) => (
               <Line

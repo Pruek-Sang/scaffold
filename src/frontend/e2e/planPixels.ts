@@ -1,4 +1,4 @@
-/** Pixels of the photographed stage that are neither the backdrop nor near the sheet. */
+/** Pixels of the photographed stage that are neither the empty stage nor near the sheet. */
 export async function readAroundSheet(png: string) {
   type Node = {
     getClientRect(
