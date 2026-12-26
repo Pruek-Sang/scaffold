@@ -30,6 +30,10 @@ HIP_DRAFT_ROAD_M = 6.0  # Stated draft assumption, not a survey.
 # Half a wall and a 600 x 650 mm washing machine with its hoses, from the wall centre. The machine is an assumption.
 WASHER_CORNER_M = 0.725
 SHARED_AIR_PARTITIONS = "living_dining_open_kitchen_closed"
+# Solid wall kept beside the shared opening for the sockets and switch of the front room, and the narrowest opening.
+SHARED_AIR_WALL_M = 2.05
+SHARED_AIR_MIN_WIDTH_M = 1.2
+WALL_RETURN_M = 0.10
 UTILITY_BATH_DOOR_M = 0.80
 APPROVED_SCHEMA = "scaffold.approved_layout/1"
 FRAME_STUDIES = {"facade-1217-v1": {MUJI: (11.50, 10.50), HIP: (12.00, 11.00)}}
@@ -263,6 +267,44 @@ def _muji_parking_windows(
     return result
 
 
+def _shared_air_opening(
+    openings: list[DerivedOpening], rooms: dict[uuid.UUID, RoomLayout],
+    reserved: dict[tuple[uuid.UUID, int], list[tuple[float, float]]],
+) -> list[DerivedOpening]:
+    """Put the opening between the living and dining rooms at one end of their wall, on the entrance side.
+
+    A centred opening leaves two short stretches that hold no socket. One long stretch keeps the
+    calculated sockets and the switch of the front room on solid wall.
+    """
+    result = []
+    for op in openings:
+        other = rooms.get(op.connects_to_room_id) if op.connects_to_room_id else None
+        host = rooms[op.room_id]
+        if (op.opening_subtype != "cased_opening" or other is None or op.wall_order not in (1, 3)
+                or {host.room_type, other.room_type} != {"living_room", "dining_room"}):
+            result.append(op)
+            continue
+
+        def across(station: float, room: RoomLayout = host, order: int = op.wall_order) -> float:
+            """Wall 3 runs against X."""
+            return station if order == 1 else room.width - station
+
+        low = max(host.x, other.x) - host.x
+        high = min(host.x + host.width, other.x + other.width) - host.x
+        far = high - WALL_RETURN_M
+        width = round(min(op.width_m, high - low - WALL_RETURN_M - SHARED_AIR_WALL_M), 3)
+        for a, b in sorted((sorted(map(across, span)) for span in reserved.get((op.room_id, op.wall_order), ())),
+                           reverse=True):
+            if a < far and b > far - width:
+                far = a - WALL_RETURN_M
+        if width < SHARED_AIR_MIN_WIDTH_M or far - width < low + WALL_RETURN_M:
+            result.append(op)
+            continue
+        start = far - width if op.wall_order == 1 else across(far)
+        result.append(replace(op, width_m=width, position_along_wall_m=round(start, 4)))
+    return result
+
+
 def pilot_openings(
     rooms: list[RoomLayout],
     columns: list[tuple[float, float]],
@@ -385,6 +427,7 @@ def pilot_openings(
         ]
     )
     if balance_front:
+        openings = _shared_air_opening(openings, by_id, reserved)
         openings.extend(_muji_parking_windows(rooms, openings, reserved, front))
     openings = _clear_parking_bay(openings, by_id)
     if not mirror_x:

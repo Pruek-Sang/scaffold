@@ -86,7 +86,7 @@ def uncovered_rooms(review: Mapping[str, Any], rows: Iterable[Mapping[str, Any]]
 
 def mounting_height(ceiling_m: float) -> float:
     """Centre of the fan above the finished floor."""
-    return round(ceiling_m - TOP_GAP_M - FAN["size_mm"]["height"] / 2000, 3)
+    return float(round(ceiling_m - TOP_GAP_M - FAN["size_mm"]["height"] / 2000, 3))
 
 
 def fan_spots(

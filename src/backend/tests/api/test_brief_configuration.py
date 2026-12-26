@@ -1106,6 +1106,14 @@ def _assert_fixed_frame(hip, mirror, ledger, geometry):
         side = [o for o in geometry["openings"] if o["opening_subtype"] == "fixed"
                 and names[o["room_id"]] in {"LIV-01", "DIN-01"}]
         assert sorted(names[o["room_id"]] for o in side) == ["DIN-01", "DIN-01", "LIV-01"]
+        shared, = (o for o in geometry["openings"] if o["opening_subtype"] == "cased_opening")
+        host = walls[shared["wall_segment_id"]]
+        assert {names[shared["room_id"]], names[shared["connects_to_room_id"]]} == {"LIV-01", "DIN-01"}
+        assert (shared["width_m"], shared["height_m"]) == pytest.approx((1.6, 2.2))
+        # The opening stands on the entrance side. The other end keeps 2.05 m of wall for the sockets.
+        start, end = (float(host[f"{at}_x_m"]) for at in ("start", "end"))
+        middle = start + (1 if end > start else -1) * (shared["position_along_wall_m"] + .8) - min(start, end)
+        assert middle == pytest.approx(.9 if mirror else 2.85)
         centers = []
         for op in side:
             wall = walls[op["wall_segment_id"]]

@@ -154,11 +154,11 @@ def test_room_swap_exchanges_two_spans_and_swaps_back(key: str, pair: tuple[str,
     assert after == {**before, first: before[second], second: before[first]}
     assert swapped["area_summary"]["delta_interior_net_m2"] == 0
     # MUJI: the dining room takes the front door and the living room loses its outside window.
-    # HIP: the living room position has no outside window, so the dining room loses its own.
+    # HIP: both positions have outside windows, so no room loses its own.
     notes = " ".join(swapped["warnings"])
     assert not re.search("[a-z]{3}", notes), notes
     assert ("ประตูหน้าบ้านเปิดเข้าห้องนี้" in notes, "ไม่มีหน้าต่างออกสู่ภายนอก" in notes) == (
-        key == "SC-1F-MUJI", "LIV-01" in pair)
+        key == "SC-1F-MUJI", key == "SC-1F-MUJI")
 
     back = _swap(key, mirror, (second, first), swapped)
     assert back["status"] == "FEASIBLE", back["infeasibility_reasons"]

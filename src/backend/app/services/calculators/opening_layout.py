@@ -1051,19 +1051,19 @@ def derive_preliminary_openings(
         else:
             # A living space must not stay without outside air only because a column splits its wall.
             for wall_order in exterior_walls if split_public_windows and room_type in PUBLIC_WINDOW_ROOM_TYPES else ():
-                key = (room.room_id, wall_order)
-                before = list(occupied_by_wall.get(key, []))
-                pair = _window_pair(_wall_length(room, wall_order), before)
-                occupied_by_wall[key] = before + [(start, start + size) for start, size in pair]
+                split_key = (room.room_id, wall_order)
+                already = list(occupied_by_wall.get(split_key, []))
+                windows = _window_pair(_wall_length(room, wall_order), already)
+                occupied_by_wall[split_key] = already + [(at, at + wide) for at, wide in windows]
                 if needs_ac_wall and not _room_has_ac_clear_wall():
-                    occupied_by_wall[key], pair = before, []
-                for position, width in pair:
+                    occupied_by_wall[split_key], windows = already, []
+                for at, wide in windows:
                     openings.append(DerivedOpening(
                         room_id=room.room_id, wall_order=wall_order, opening_type="window", opening_subtype="sliding",
-                        width_m=width, height_m=1.2, sill_height_m=0.9, position_along_wall_m=position,
+                        width_m=wide, height_m=1.2, sill_height_m=0.9, position_along_wall_m=at,
                         source_rule=SPLIT_WINDOW_RULE,
                     ))
-                if pair:
+                if windows:
                     break
 
     return apply_preliminary_opening_profiles(openings, selections)

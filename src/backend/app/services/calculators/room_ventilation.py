@@ -113,7 +113,7 @@ def review_ventilation(snapshot: Row, hvac: Row, *, run_id: str, spec_id: str) -
     """Read only this Run's verified geometry. Do not retrofit legacy results."""
     geometry = snapshot.get("architecture_geometry") or {}
     pilot = geometry.get("pilot_layout")
-    if not has_fixed_frame(pilot):
+    if pilot is None or not has_fixed_frame(pilot):
         return None
     ledger = (snapshot.get("brief_configuration") or {}).get("pilot_area_ledger") or {}
     if (not run_id or not spec_id or geometry.get("design_run_id") != run_id

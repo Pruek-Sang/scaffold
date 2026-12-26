@@ -298,7 +298,8 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                 assert frame["sha256"][:16] in " ".join(p.get_text() for p in sheet)
             profiles = {i: op["properties"]["section_assembly_profile"] for i, op in openings.items()
                         if op["opening_type"] in ("door", "window")}
-            assert len(profiles) == 26 and all(p["source_status"] == "derived_preliminary" for p in profiles.values())
+            # Two of them are the split window of the living room.
+            assert len(profiles) == 28 and all(p["source_status"] == "derived_preliminary" for p in profiles.values())
             finishes = {f["room_id"]: f for f in snap["architecture"]["ceiling_finishes"]}
             required = {i for i, room in source.items() if room["room_type"] not in ("terrace", "parking")}
             assert required <= finishes.keys(), [(source[i]["room_type"], i) for i in required - finishes.keys()]
