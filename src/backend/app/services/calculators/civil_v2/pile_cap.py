@@ -11,6 +11,7 @@ Covers:
 from __future__ import annotations
 
 import math
+from collections.abc import Iterable
 from typing import Any
 
 from .foundation_levels import surcharge
@@ -117,7 +118,9 @@ def design_pile_cap_aci318(
 
     # The fewest piles that carry the load. A cap that needs more depth for shear also weighs more, so each
     # count is loaded with its own final depth before its piles are checked.
-    counts = [forced_pile_count] if forced_pile_count in range(1, MAX_PILES + 1) else range(1, MAX_PILES + 1)
+    counts: Iterable[int] = range(1, MAX_PILES + 1)
+    if forced_pile_count is not None and forced_pile_count in counts:
+        counts = [forced_pile_count]
     pile_embed_mm = 100.0
     for selected_n in counts:
         coords = _pile_layout(selected_n, pile_spacing_m)

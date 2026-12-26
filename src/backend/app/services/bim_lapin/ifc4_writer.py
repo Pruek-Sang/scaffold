@@ -884,9 +884,9 @@ def render_ifc4_step(scene: dict[str, Any], *, source_time: datetime | None = No
                            rel_to=storey_pl_by_id[sid],
                            x_dir=((ex - sx) / part["length_m"], (ey - sy) / part["length_m"], 0.0))
         l_shape = b.extruded_rect_shape(geom_ctx, part["length_m"], part["width_m"], part["height_m"], style_key="concrete")
-        entity, role = ("IFCMEMBER", "POST") if part["kind"] == "lintel_post" else ("IFCBEAM", "LINTEL")
+        part_class, role = ("IFCMEMBER", "POST") if part["kind"] == "lintel_post" else ("IFCBEAM", "LINTEL")
         l_ent = b.add(
-            f"{entity}('{b.guid(part['id'])}',#{owner},{_step_str(part['code'] + ' ' + part['number'])},"
+            f"{part_class}('{b.guid(part['id'])}',#{owner},{_step_str(part['code'] + ' ' + part['number'])},"
             f"{_step_str('PRELIMINARY / ' + part['kind'])},$,#{l_pl},#{l_shape},{_step_str(part['number'])},.{role}.)"
         )
         storey_elements[sid].append(l_ent)
