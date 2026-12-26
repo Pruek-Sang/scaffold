@@ -35,3 +35,40 @@ def test_production_safety_check_blocks_real_email_domain(
             "https://staging-scaffold-gateway.example.test",
             "owner@example.com",
         )
+
+
+@pytest.mark.parametrize("endpoint", [
+    "https://scaffold.prueksang.com",
+    "https://scaffold-gateway-rc5mtgajza-as.a.run.app",
+    "https://test-gateway.example.test@scaffold.prueksang.com",
+    "https://production-test.example.test",
+    "https://gateway.example.test/?name=staging",
+    "http://staging-gateway.example.test",
+])
+def test_legacy_override_cannot_enable_writes(monkeypatch, endpoint):
+    from tests.helpers.disposable_gateway import DisposableGateway
+
+    monkeypatch.setenv("SCAFFOLD_ALLOW_PROD_LIVE_TESTS", "1")
+    monkeypatch.setattr("requests.request", lambda *a, **k: pytest.fail("unexpected HTTP"))
+    with pytest.raises(AssertionError, match="production-like"):
+        DisposableGateway(endpoint, "@throwaway.scaffold.dev").post(endpoint + "/register")
+
+
+def test_disposable_gateway_checks_domain_origin_and_redirects(monkeypatch):
+    from unittest.mock import Mock
+
+    from tests.helpers.disposable_gateway import DisposableGateway
+
+    send = Mock()
+    monkeypatch.setattr("requests.request", send)
+    base = "https://staging-gateway.example.test"
+    gateway = DisposableGateway(base, "@throwaway.scaffold.dev")
+    with pytest.raises(AssertionError, match="throwaway"):
+        gateway.post(base + "/register", json={"email": "someone@example.com"})
+    with pytest.raises(AssertionError, match="outside"):
+        gateway.get(base + ".elsewhere.test/path")
+    with pytest.raises(AssertionError, match="throwaway"):
+        DisposableGateway(base, "@example.com").get(base + "/health")
+    send.assert_not_called()
+    gateway.get(base + "/health", allow_redirects=True)
+    send.assert_called_once_with("GET", base + "/health", allow_redirects=False)

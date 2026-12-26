@@ -5,9 +5,9 @@ isolation, brief isolation, canvas isolation, design run isolation,
 export isolation, and package isolation.
 
 Run:
-    set LIVE_API_URL=https://your-deployment.com
+    set LIVE_API_URL=https://staging-gateway.example.test
     set SCAFFOLD_LIVE_E2E=1
-    py -3 -m pytest src/backend/tests/live/test_live_isolation.py -v -m live
+    python -m pytest src/backend/tests/live/test_live_isolation.py -v -m live
 
 Key invariants:
     - User B cannot list User A's projects (A's project missing from B's list)
@@ -28,11 +28,11 @@ import os
 from typing import Any
 
 import pytest
-import requests
 
 from tests.live.test_live_pipeline import (
     LIVE_API_URL,
     LIVE_GATE,
+    gateway,
     SHORT_TIMEOUT,
     _auth,
     _create_project,
@@ -113,7 +113,7 @@ class TestProjectIsolation:
         user_a, user_b = two_users
         project_a = _create_project(user_a["access_token"])
 
-        resp = requests.get(
+        resp = gateway.get(
             f"{LIVE_API_URL}/api/v1/projects",
             headers=_auth(user_b["access_token"]),
             timeout=SHORT_TIMEOUT,
@@ -133,7 +133,7 @@ class TestProjectIsolation:
         user_a, user_b = two_users
         project_a = _create_project(user_a["access_token"])
 
-        resp = requests.get(
+        resp = gateway.get(
             f"{LIVE_API_URL}/api/v1/projects/{project_a['id']}",
             headers=_auth(user_b["access_token"]),
             timeout=SHORT_TIMEOUT,
@@ -149,7 +149,7 @@ class TestProjectIsolation:
         user_a, user_b = two_users
         project_a = _create_project(user_a["access_token"])
 
-        resp = requests.patch(
+        resp = gateway.patch(
             f"{LIVE_API_URL}/api/v1/projects/{project_a['id']}",
             json={"name": "Hacked Name"},
             headers=_auth(user_b["access_token"]),
@@ -168,7 +168,7 @@ class TestProjectIsolation:
         user_a, user_b = two_users
         project_a = _create_project(user_a["access_token"])
 
-        resp = requests.delete(
+        resp = gateway.delete(
             f"{LIVE_API_URL}/api/v1/projects/{project_a['id']}",
             headers=_auth(user_b["access_token"]),
             timeout=SHORT_TIMEOUT,
@@ -188,7 +188,7 @@ class TestBriefIsolation:
         user_a, user_b = two_users
         project_a = _create_project(user_a["access_token"])
 
-        resp = requests.post(
+        resp = gateway.post(
             f"{LIVE_API_URL}/api/v1/brief/projects/{project_a['id']}/turns",
             json={"input": {"content": "2-storey house", "type": "text"}},
             headers=_auth(user_b["access_token"]),
@@ -209,7 +209,7 @@ class TestCanvasIsolation:
         user_a, user_b = two_users
         project_a = _create_project(user_a["access_token"])
 
-        resp = requests.get(
+        resp = gateway.get(
             f"{LIVE_API_URL}/api/v1/projects/{project_a['id']}/canvas-data",
             headers=_auth(user_b["access_token"]),
             timeout=SHORT_TIMEOUT,
@@ -229,7 +229,7 @@ class TestDesignRunIsolation:
         user_a, user_b = two_users
         project_a = _create_project(user_a["access_token"])
 
-        resp = requests.get(
+        resp = gateway.get(
             f"{LIVE_API_URL}/api/v1/projects/{project_a['id']}/design-runs",
             headers=_auth(user_b["access_token"]),
             timeout=SHORT_TIMEOUT,
@@ -252,7 +252,7 @@ class TestExportIsolation:
         # Since we don't have a real export ID, we test with a random UUID
         export_id = _random_uuid()
 
-        resp = requests.get(
+        resp = gateway.get(
             f"{LIVE_API_URL}/api/v1/exports/{export_id}/download",
             headers=_auth(user_b["access_token"]),
             timeout=SHORT_TIMEOUT,
@@ -279,7 +279,7 @@ class TestPackageIsolation:
         user_a, user_b = two_users
         project_a = _create_project(user_a["access_token"])
 
-        resp = requests.get(
+        resp = gateway.get(
             f"{LIVE_API_URL}/api/v1/projects/{project_a['id']}/packages/{audience}.zip",
             headers=_auth(user_b["access_token"]),
             timeout=SHORT_TIMEOUT,
@@ -302,14 +302,14 @@ class TestExistenceNonLeak:
         nonexistent_id = _random_uuid()
 
         # Access A's real project as B
-        resp_real = requests.get(
+        resp_real = gateway.get(
             f"{LIVE_API_URL}/api/v1/projects/{project_a['id']}",
             headers=_auth(user_b["access_token"]),
             timeout=SHORT_TIMEOUT,
         )
 
         # Access a non-existent UUID as B
-        resp_nonexistent = requests.get(
+        resp_nonexistent = gateway.get(
             f"{LIVE_API_URL}/api/v1/projects/{nonexistent_id}",
             headers=_auth(user_b["access_token"]),
             timeout=SHORT_TIMEOUT,
@@ -333,7 +333,7 @@ class TestAnonymousAccess:
 
     def test_anonymous_projects_list_returns_401(self) -> None:
         """GET /api/v1/projects without auth returns 401."""
-        resp = requests.get(
+        resp = gateway.get(
             f"{LIVE_API_URL}/api/v1/projects",
             timeout=SHORT_TIMEOUT,
         )
@@ -343,7 +343,7 @@ class TestAnonymousAccess:
 
     def test_anonymous_project_create_returns_401(self) -> None:
         """POST /api/v1/projects without auth returns 401."""
-        resp = requests.post(
+        resp = gateway.post(
             f"{LIVE_API_URL}/api/v1/projects",
             json={"name": "Should Fail", "code": "FAIL-001"},
             timeout=SHORT_TIMEOUT,
@@ -354,7 +354,7 @@ class TestAnonymousAccess:
 
     def test_anonymous_project_read_returns_401(self) -> None:
         """GET /api/v1/projects/{id} without auth returns 401."""
-        resp = requests.get(
+        resp = gateway.get(
             f"{LIVE_API_URL}/api/v1/projects/{_random_uuid()}",
             timeout=SHORT_TIMEOUT,
         )

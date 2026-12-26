@@ -6,9 +6,9 @@ the owner package should exclude engineer-only codes (E1, E5, C1, C3, X2),
 and the contractor package should also exclude those codes.
 
 Run:
-    set LIVE_API_URL=https://your-deployment.com
+    set LIVE_API_URL=https://staging-gateway.example.test
     set SCAFFOLD_LIVE_E2E=1
-    py -3 -m pytest src/backend/tests/live/test_live_roles.py -v -m live
+    python -m pytest src/backend/tests/live/test_live_roles.py -v -m live
 
 Prerequisites:
     - The API must support role assignment via
@@ -36,11 +36,12 @@ import zipfile
 from typing import Any
 
 import pytest
-import requests
+from requests import RequestException
 
 from tests.live.test_live_pipeline import (
     LIVE_API_URL,
     LIVE_GATE,
+    gateway,
     LONG_TIMEOUT,
     SHORT_TIMEOUT,
     _auth,
@@ -107,14 +108,14 @@ def _grant_role(token: str, role_name: str) -> bool:
     Body: {"role_name": "Engineer"}
     """
     try:
-        resp = requests.post(
+        resp = gateway.post(
             f"{LIVE_API_URL}/api/v1/auth/teardown/grant-role",
             json={"role_name": role_name},
             headers=_auth(token),
             timeout=SHORT_TIMEOUT,
         )
         return resp.status_code in (200, 201)
-    except requests.RequestException:
+    except RequestException:
         return False
 
 
@@ -126,7 +127,7 @@ def _download_package(
     Returns the raw ZIP bytes, or None if the download failed.
     """
     try:
-        resp = requests.get(
+        resp = gateway.get(
             f"{LIVE_API_URL}/api/v1/projects/{project_id}/packages/{audience}.zip",
             headers=_auth(token),
             timeout=SHORT_TIMEOUT,
@@ -134,7 +135,7 @@ def _download_package(
         if resp.status_code == 200:
             return resp.content
         return None
-    except requests.RequestException:
+    except RequestException:
         return None
 
 
@@ -223,7 +224,7 @@ def seeded_project(owner_engineer_contractor: dict[str, Any]) -> Any:
 
     # Submit brief (Scenario A)
     scenario = get_scenario("A")
-    brief_resp = requests.post(
+    brief_resp = gateway.post(
         f"{LIVE_API_URL}/api/v1/brief/projects/{project['id']}/turns",
         json={"input": {"content": scenario.brief_en, "type": "text"}},
         headers=_auth(owner_token),
@@ -239,7 +240,7 @@ def seeded_project(owner_engineer_contractor: dict[str, Any]) -> Any:
             spec_id = brief_body["spec_id"]
 
             # Trigger design run
-            run_resp = requests.post(
+            run_resp = gateway.post(
                 f"{LIVE_API_URL}/api/v1/projects/{project['id']}/design-runs",
                 json={"spec_id": spec_id},
                 headers=_auth(owner_token),
@@ -251,7 +252,7 @@ def seeded_project(owner_engineer_contractor: dict[str, Any]) -> Any:
 
                 # Trigger all exports
                 if design_run_id:
-                    requests.post(
+                    gateway.post(
                         f"{LIVE_API_URL}/api/v1/design-runs/{design_run_id}/exports",
                         headers=_auth(owner_token),
                         timeout=LONG_TIMEOUT,
@@ -396,7 +397,7 @@ class TestRoleBasedPackageAccess:
         if not seeded_project["design_run_id"]:
             pytest.skip("Design run not available")
 
-        resp = requests.get(
+        resp = gateway.get(
             f"{LIVE_API_URL}/api/v1/projects/{seeded_project['project_id']}/packages/engineer.zip",
             headers=_auth(owner_engineer_contractor["owner"]["access_token"]),
             timeout=SHORT_TIMEOUT,
@@ -415,7 +416,7 @@ class TestRoleBasedPackageAccess:
         if not seeded_project["design_run_id"]:
             pytest.skip("Design run not available")
 
-        resp = requests.get(
+        resp = gateway.get(
             f"{LIVE_API_URL}/api/v1/projects/{seeded_project['project_id']}/packages/contractor.zip",
             headers=_auth(owner_engineer_contractor["owner"]["access_token"]),
             timeout=SHORT_TIMEOUT,
