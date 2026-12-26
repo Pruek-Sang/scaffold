@@ -21,6 +21,7 @@ from app.services.generators.archive_serialization import write_archive_member
 from app.services.generators.artifact_render import (
     artifact_render_scope, current_artifact_render, design_run_source_time, render_source_time,
 )
+from app.services.generators.cover_sheet_content import DOCUMENTS
 from app.services.generators.pdf_fonts import get_pdf_font_name
 from app.services.generators.pdf_archival import finalize_archival_pdf
 
@@ -190,6 +191,7 @@ def _generate_cover_pdf(
     project_code: str,
     audience: str,
     design_run_id: uuid.UUID,
+    unavailable: tuple[str, ...] = (),
 ) -> bytes:
     """Generate a simple A4 portrait cover PDF for a ZIP package.
 
@@ -200,6 +202,7 @@ def _generate_cover_pdf(
       - Design run ID (first 8 chars)
       - Design source timestamp, or generation time if no source date exists
       - "PRELIMINARY" watermark text
+      - Documents of this audience that the run had not issued yet
     """
     label = {
         "preview": "ชุดแบบตัวอย่างสำหรับแก้ไขต่อ (Preview)",
@@ -262,6 +265,18 @@ def _generate_cover_pdf(
     c.rotate(45)
     c.drawCentredString(0, 0, "PRELIMINARY")
     c.restoreState()
+
+    # ── Documents the run had not issued when the package was made ────
+    if unavailable:
+        c.setFillColorRGB(0.6, 0.25, 0.05)
+        c.setFont(font_name, 12)
+        y = page_height - header_height - 24
+        c.drawString(60, y, f"ยังไม่มีในชุดนี้ {len(unavailable)} รายการ ให้ดาวน์โหลดใหม่เมื่อสร้างเอกสารครบ")
+        c.setFillColorRGB(0.2, 0.2, 0.3)
+        c.setFont(font_normal, 10)
+        for code in unavailable:
+            y -= 14
+            c.drawString(72, y, f"{code}  {DOCUMENTS[code][1]}")
 
     # ── Footer ───────────────────────────────────────────────────────
     c.setFillColorRGB(0.4, 0.4, 0.5)
@@ -382,6 +397,9 @@ async def build_project_package(
                 + "; ".join(parity_errors[:5]),
             )
 
+    bundled_codes = tuple(required_codes) + optional_codes
+    expected_codes = tuple(dict.fromkeys(required_codes + OPTIONAL_PACKAGE_DOCUMENT_CODES.get(normalized_audience, ())))
+    unavailable = tuple(code for code in expected_codes if code not in bundled_codes)
     buffer = io.BytesIO()
     design_source_time = design_run_source_time(
         getattr(design_run, "created_at", None), getattr(design_run, "finished_at", None),
@@ -397,11 +415,11 @@ async def build_project_package(
             project_code=project.code,
             audience=normalized_audience,
             design_run_id=design_run.id,
+            unavailable=unavailable,
         )
         write_archive_member(zip_file, "cover.pdf", cover_pdf_bytes)
 
         # ── Step 2: Write document entries ──────────────────────────
-        bundled_codes = tuple(required_codes) + optional_codes
         document_manifest_entries: list[dict[str, object]] = []
         for index, doc_code in enumerate(bundled_codes, start=1):
             export = export_map[doc_code]
@@ -512,23 +530,22 @@ async def build_project_package(
             "generated_at": render_source_time().isoformat(),
             "document_count": len(document_manifest_entries),
             "documents": document_manifest_entries,
+            "unavailable_codes": list(unavailable),
+            "expected_document_count": len(expected_codes),
         }
         if cross_artifact_parity is not None:
             manifest["cross_artifact_parity"] = cross_artifact_parity
         if preview:
-            unavailable = [code for code in OPTIONAL_PACKAGE_DOCUMENT_CODES["preview"] if code not in bundled_codes]
             manifest.update({
                 "status": "PRELIMINARY",
                 "construction_release": False,
                 "warning": PREVIEW_WARNING,
-                "unavailable_codes": unavailable,
-                "expected_document_count": len(OPTIONAL_PACKAGE_DOCUMENT_CODES["preview"]),
             })
             instructions = (
                 f"PRELIMINARY — {PREVIEW_WARNING}\n"
                 "FOR REVIEW AND EDITING ONLY. NOT FOR PERMIT OR CONSTRUCTION.\n\n"
                 f"โครงการ {project.code} · รอบ {design_run.id}\n"
-                f"ไฟล์พร้อมดาวน์โหลด {len(bundled_codes)}/{len(OPTIONAL_PACKAGE_DOCUMENT_CODES['preview'])} รายการ\n"
+                f"ไฟล์พร้อมดาวน์โหลด {len(bundled_codes)}/{len(expected_codes)} รายการ\n"
                 "ชุดนี้รวมเฉพาะไฟล์ที่สร้างเสร็จแล้วในรอบเดียวกัน อาจยังมีข้อมูลสมมติและเอกสารไม่ครบ\n"
                 "AUTOLISP.lsp เป็นสคริปต์สำหรับ CAD โปรดตรวจเนื้อหาก่อนเรียกใช้\n"
                 "เปิด PDF เพื่อดูแบบ แตกไฟล์ FLR-PLAN-DXF.zip ก่อนแก้แบบ CAD "
