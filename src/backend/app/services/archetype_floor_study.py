@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from functools import lru_cache
+from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, Literal
 
+from pydantic import BaseModel, ConfigDict, TypeAdapter
 from shapely.geometry import Polygon, box
 from shapely.ops import unary_union
 
@@ -14,63 +15,31 @@ from app.services.pilot_area_ledger import EPS, measure_pilot_floor
 from app.services.pilot_layout import reject
 
 
-@dataclass(frozen=True)
-class Frame:
+class Frame(BaseModel):
+    model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
+
+    archetype_id: str
+    catalog_version: str
     width_mm: int
     depth_mm: int
     # Code, use, left, front, right and back axes in mm from the front-left axes.
     spans: tuple[tuple[str, str, int, int, int, int], ...]
     # Host, wall (1 front, then CCW), start and width in mm, subtype and far room.
-    cuts: tuple[tuple[str, int, int, int, str, str | None], ...]
+    cuts: tuple[tuple[str, Literal[1, 2, 3, 4], int, int,
+                      Literal["single_swing", "sliding", "cased_opening", "vehicle_open_front",
+                              "window", "high_window"], str | None], ...]
     wall_mm: int = 150
 
 
-# The original 128 m² target is retained as catalog history only. A 150 mm
-# shell at the wall axes matches the preliminary brief materializer. Positive
-# y points away from the road. The west wing is set behind the double bay.
-SINGLE_HIP = Frame(
-    width_mm=11500,
-    depth_mm=10500,
-    spans=(
-        ("PARK-01", "parking", 0, 0, 5650, 5650),
-        ("TERR-01", "terrace", 5650, 0, 8450, 1350),
-        ("LIV-01", "living_room", 5650, 1350, 8450, 5650),
-        ("BED-03", "bedroom", 8450, 0, 11350, 3400),
-        ("DIN-01", "dining_room", 8450, 3400, 11350, 5650),
-        ("UTL-01", "utility", 0, 5650, 1650, 6900),
-        ("HALL-01", "hallway", 1650, 5650, 9350, 6900),
-        ("BED-01", "bedroom", 0, 6900, 3250, 10350),
-        ("BED-02", "bedroom", 3250, 6900, 6250, 10350),
-        ("BATH-01", "bathroom", 6250, 6900, 7800, 10350),
-        ("BATH-02", "bathroom", 7800, 6900, 9350, 10350),
-        ("KIT-01", "kitchen", 9350, 5650, 11350, 10350),
-    ),
-    cuts=(
-        ("PARK-01", 1, 75, 5500, "vehicle_open_front", None),
-        ("PARK-01", 2, 2450, 900, "single_swing", "LIV-01"),
-        ("TERR-01", 1, 150, 2500, "cased_opening", None),
-        ("TERR-01", 3, 400, 2000, "sliding", "LIV-01"),
-        ("LIV-01", 2, 850, 900, "single_swing", "BED-03"),
-        ("LIV-01", 2, 2250, 1800, "cased_opening", "DIN-01"),
-        ("LIV-01", 3, 500, 1400, "cased_opening", "HALL-01"),
-        ("DIN-01", 3, 400, 900, "single_swing", "KIT-01"),
-        ("UTL-01", 2, 200, 850, "cased_opening", "HALL-01"),
-        ("BED-01", 1, 1950, 900, "single_swing", "HALL-01"),
-        ("BED-02", 1, 400, 900, "single_swing", "HALL-01"),
-        ("BATH-01", 1, 375, 800, "single_swing", "HALL-01"),
-        ("BATH-02", 1, 375, 800, "single_swing", "HALL-01"),
-        ("BED-01", 3, 700, 1800, "window", None),
-        ("BED-02", 3, 600, 1800, "window", None),
-        ("BED-03", 1, 550, 1800, "window", None),
-        ("BED-03", 2, 1100, 1200, "window", None),
-        ("BATH-01", 3, 475, 600, "high_window", None),
-        ("BATH-02", 3, 475, 600, "high_window", None),
-        ("DIN-01", 2, 375, 1500, "window", None),
-        ("KIT-01", 2, 1700, 1500, "window", None),
-        ("UTL-01", 4, 225, 800, "window", None),
-    ),
-)
-FRAMES = {("SC-1F-HIP", "1.0.1"): SINGLE_HIP}
+@lru_cache(maxsize=1)
+def _frames() -> dict[tuple[str, str], Frame]:
+    """Match on a versioned data key. The gallery and pilot capabilities stay immutable."""
+    path = Path(__file__).resolve().parents[1] / "assets/archetypes/floor_studies.json"
+    rows = TypeAdapter(list[Frame]).validate_json(path.read_bytes())
+    index = {(row.archetype_id, row.catalog_version): row for row in rows}
+    if len(index) != len(rows):
+        raise reject("Duplicate floor study.")
+    return index
 
 
 @lru_cache(maxsize=8)
@@ -142,7 +111,7 @@ def _measured_side(frame: Frame, mirror: bool) -> dict[str, Any]:
 
 def frame_study(reference: dict[str, Any], site: dict[str, Any]) -> dict[str, Any] | None:
     """Only called with the server-resolved catalog record and current Brief inputs."""
-    frame = FRAMES.get((reference["archetype_id"], reference["catalog_version"]))
+    frame = _frames().get((reference["archetype_id"], reference["catalog_version"]))
     if frame is None:
         return None
     cfg = reference["suggestions"]

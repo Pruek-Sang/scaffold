@@ -1,0 +1,46 @@
+[
+  {
+    "archetype_id": "SC-1F-HIP",
+    "catalog_version": "1.0.1",
+    "width_mm": 11500,
+    "depth_mm": 10500,
+    "spans": [
+      ["PARK-01", "parking", 0, 0, 5650, 5650],
+      ["TERR-01", "terrace", 5650, 0, 8450, 1350],
+      ["LIV-01", "living_room", 5650, 1350, 8450, 5650],
+      ["BED-03", "bedroom", 8450, 0, 11350, 3400],
+      ["DIN-01", "dining_room", 8450, 3400, 11350, 5650],
+      ["UTL-01", "utility", 0, 5650, 1650, 6900],
+      ["HALL-01", "hallway", 1650, 5650, 9350, 6900],
+      ["BED-01", "bedroom", 0, 6900, 3250, 10350],
+      ["BED-02", "bedroom", 3250, 6900, 6250, 10350],
+      ["BATH-01", "bathroom", 6250, 6900, 7800, 10350],
+      ["BATH-02", "bathroom", 7800, 6900, 9350, 10350],
+      ["KIT-01", "kitchen", 9350, 5650, 11350, 10350]
+    ],
+    "cuts": [
+      ["PARK-01", 1, 75, 5500, "vehicle_open_front", null],
+      ["PARK-01", 2, 2450, 900, "single_swing", "LIV-01"],
+      ["TERR-01", 1, 150, 2500, "cased_opening", null],
+      ["TERR-01", 3, 400, 2000, "sliding", "LIV-01"],
+      ["LIV-01", 2, 850, 900, "single_swing", "BED-03"],
+      ["LIV-01", 2, 2250, 1800, "cased_opening", "DIN-01"],
+      ["LIV-01", 3, 500, 1400, "cased_opening", "HALL-01"],
+      ["DIN-01", 3, 400, 900, "single_swing", "KIT-01"],
+      ["UTL-01", 2, 200, 850, "cased_opening", "HALL-01"],
+      ["BED-01", 1, 1950, 900, "single_swing", "HALL-01"],
+      ["BED-02", 1, 400, 900, "single_swing", "HALL-01"],
+      ["BATH-01", 1, 375, 800, "single_swing", "HALL-01"],
+      ["BATH-02", 1, 375, 800, "single_swing", "HALL-01"],
+      ["BED-01", 3, 700, 1800, "window", null],
+      ["BED-02", 3, 600, 1800, "window", null],
+      ["BED-03", 1, 550, 1800, "window", null],
+      ["BED-03", 2, 1100, 1200, "window", null],
+      ["BATH-01", 3, 475, 600, "high_window", null],
+      ["BATH-02", 3, 475, 600, "high_window", null],
+      ["DIN-01", 2, 375, 1500, "window", null],
+      ["KIT-01", 2, 1700, 1500, "window", null],
+      ["UTL-01", 4, 225, 800, "window", null]
+    ]
+  }
+]
