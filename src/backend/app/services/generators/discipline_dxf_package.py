@@ -7354,7 +7354,10 @@ def _render_discipline(
         if sheet.model_kind == "floor_plan" and discipline_contract.discipline == "architecture":
             # Scale selection can rebuild dimension blocks and move room labels.
             # Fit the editable TAGs against the final ink, inside that same frame.
-            print_opening_marks(sheet_entities, frame=model_bounds)
+            print_opening_marks(
+                sheet_entities, frame=model_bounds,
+                minimum_height_mm=viewport_solution.scale * _MIN_PAPER_TEXT_HEIGHT_MM,
+            )
         actual_scale = viewport_solution.scale
         display_scale = "NTS" if sheet.scale == "NTS" else f"1:{actual_scale}"
         draw_paper_space(

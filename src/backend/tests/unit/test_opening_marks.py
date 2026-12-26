@@ -46,7 +46,7 @@ def test_every_numbered_opening_prints_its_number_clear_of_other_text(crowded):
     dimension.render()
     room = space.add_mtext("Kitchen", dxfattribs={"insert": (4000., 90.), "char_height": 262.5})
     frame = (-3000., -3000., 6000., 3000.)
-    print_opening_marks(list(space), frame=frame)
+    print_opening_marks(list(space), frame=frame, minimum_height_mm=75 * 2.5)
     marks = shown(space)
     assert [tag.dxf.text for _, tag in marks] == ["W101", "W102"]
     boxes = [bbox.extents([entity]) for entity in [tag for _, tag in marks] + list(space.query("TEXT"))]
@@ -54,7 +54,7 @@ def test_every_numbered_opening_prints_its_number_clear_of_other_text(crowded):
     if not crowded:
         lines = [bbox.extents([line]) for line in space.query("LINE")]
         assert not any(box.has_overlap(line) for box in boxes[:2] for line in lines)
-    assert all(tag.dxf.height == HEIGHT_MM and -90. <= tag.dxf.rotation <= 90. for _, tag in marks)
+    assert all(tag.dxf.height == 187.5 and -90. <= tag.dxf.rotation <= 90. for _, tag in marks)
     numbers = [p for p in dimension.dimension.virtual_entities() if p.dxftype() in {"MTEXT", "TEXT"}]
     assert numbers
     for mark in boxes[:2]:
@@ -67,6 +67,7 @@ def test_the_number_follows_a_moved_symbol():
     space = plan()
     print_opening_marks(list(space))
     symbol, tag = shown(space)[0]
+    assert tag.dxf.height == HEIGHT_MM
     before = tag.dxf.align_point - symbol.dxf.insert
     symbol.translate(500., 250., 0.)
     assert (tag.dxf.align_point - symbol.dxf.insert).isclose(before)
