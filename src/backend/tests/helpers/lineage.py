@@ -6,7 +6,7 @@ import re
 import uuid
 from datetime import datetime, timezone
 from dataclasses import asdict, dataclass
-from typing import Any
+from typing import Any, Callable
 
 
 AUDIT_TAG_PATTERN = re.compile(
@@ -105,7 +105,7 @@ class LineageBuilder:
             raise AssertionError(f"Incomplete lineage, missing: {', '.join(missing)}")
 
 
-    def build_lineage_evidence(self) -> dict[str, Any]:
+    def build_lineage_evidence(self, *, clock: Callable[[], str] | None = None) -> dict[str, Any]:
         """Build a dict suitable for writing to lineage.json in review packets.
 
         Returns all 4 IDs, spec_version, audit_tag (if set), timestamp,
@@ -118,7 +118,7 @@ class LineageBuilder:
             "design_run_id": self.record.design_run_id or "",
             "export_id": self.record.export_id or "",
             "audit_tag": self.record.audit_tag or "",
-            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "timestamp": clock() if clock is not None else datetime.now(timezone.utc).isoformat(),
             "complete": all(
                 getattr(self.record, field) not in (None, "")
                 for field in ("project_id", "spec_id", "design_run_id", "export_id")

@@ -1,7 +1,7 @@
 # Document Semantic Tests — Per Discipline
 
 **Document:** `02_DOCUMENT_SEMANTIC_TESTS.md`
-**Status:** READY FOR IMPLEMENTATION
+**Status:** Semantic checks and negative controls exist. Document acceptance remains open. [Evidence tracker #44](https://github.com/Pruek-Sang/scaffold/issues/44)
 **Depends on:** `01_LINEAGE_AND_SCENARIO_MATRIX.md`
 **Estimated Effort:** 5-6 days (largest wave)
 

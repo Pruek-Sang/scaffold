@@ -1,7 +1,7 @@
 # RAG and Encoding Tests
 
 **Document:** `04_RAG_AND_ENCODING_TESTS.md`
-**Status:** READY FOR IMPLEMENTATION
+**Status:** Corpus and encoding tests exist. Citation and corpus acceptance remain open. [Evidence tracker #46](https://github.com/Pruek-Sang/scaffold/issues/46)
 **Depends on:** `01_LINEAGE_AND_SCENARIO_MATRIX.md`
 **Estimated Effort:** 3 days
 

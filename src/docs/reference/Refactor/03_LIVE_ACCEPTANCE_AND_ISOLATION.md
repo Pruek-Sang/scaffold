@@ -1,7 +1,7 @@
 # Live Acceptance and User Isolation
 
 **Document:** `03_LIVE_ACCEPTANCE_AND_ISOLATION.md`
-**Status:** READY FOR IMPLEMENTATION
+**Status:** Project access checks exist. Live evidence is scoped to the release and tested accounts. [Evidence tracker #45](https://github.com/Pruek-Sang/scaffold/issues/45)
 **Depends on:** `01_LINEAGE_AND_SCENARIO_MATRIX.md`, `02_DOCUMENT_SEMANTIC_TESTS.md`
 **Estimated Effort:** 4 days
 

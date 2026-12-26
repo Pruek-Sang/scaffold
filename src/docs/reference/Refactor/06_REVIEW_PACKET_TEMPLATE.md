@@ -1,7 +1,7 @@
 # Review Packet Template — Evidence Format
 
 **Document:** `06_REVIEW_PACKET_TEMPLATE.md`
-**Status:** READY FOR IMPLEMENTATION
+**Status:** Packet builder and lineage writer exist. A generated packet alone does not certify a release. [Evidence tracker #48](https://github.com/Pruek-Sang/scaffold/issues/48)
 **Depends on:** ALL prior files (00, 01, 02, 03, 04, 05)
 **Estimated Effort:** 2 days
 
