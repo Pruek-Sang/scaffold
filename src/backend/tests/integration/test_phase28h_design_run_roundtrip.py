@@ -229,6 +229,19 @@ def _revision_failure(response: Response) -> dict[str, Any]:
                         "electrical.voltage", "electrical.voltage_ll", "engineering.floor_to_floor_m")),
     ):
         result[key] = detail[key] if detail.get(key) in allowed else "other"
+    values = detail.get("values")
+    if isinstance(values, dict):
+        reason = str(values.get("reason", ""))
+        for tag in ("original profile infeasible", "stair reservations disagree", "differs from program",
+                    "unknown recorded", "invalid protected", "removed from program", "cannot materialize",
+                    "outside layout bounds", "pooled floor budget", "nonaligned stair", "missing stair"):
+            if tag in reason:
+                result["reason"] = tag
+                break
+        protected = values.get("protected_layout")
+        if isinstance(protected, dict):
+            result["counts"] = {k: len(protected[k]) for k in ("fixed_rooms", "internal_apertures",
+                                "exterior_apertures") if isinstance(protected.get(k), list)}
     return result
 
 
