@@ -12,7 +12,7 @@ Key assertions:
   - Forbidden codes are absent from owner and contractor packages
   - No empty files in any package
   - SHA-256 checksums of each entry are consistent (recomputed inline)
-  - Lineage metadata (project_id, spec_id, design_run_id) present in audit tags
+  - Lineage metadata (project_id, spec_id, design_run_id) present in manifest.json
 """
 
 from __future__ import annotations
@@ -672,11 +672,7 @@ class TestPackageIntegrity:
         async_client: AsyncClient,
         auth_headers: dict[str, str],
     ) -> None:
-        """The export audit tag within the content must carry lineage info.
-
-        Verifies that project_id, spec_id, and design_run_id from the fixture
-        are referenced in the exported document metadata.
-        """
+        """DoD 4.4: manifest.json names the project, spec and run the files came from."""
         await _generate_exports(
             owner_core=True,
             async_client=async_client,
@@ -697,20 +693,15 @@ class TestPackageIntegrity:
             headers=auth_headers,
         )
 
-        # Check that the ZIP content as raw bytes contains the design_run_id
-        # (lineage tag is embedded in export content)
-        raw_text = content.decode("utf-8", errors="replace")
-
-        run_id_str = str(design_run["design_run_id"])
-        assert run_id_str in raw_text, (
-            f"design_run_id '{run_id_str}' not found in ZIP content bytes"
-        )
-
-        # Also check that project_id is present in some export metadata
-        proj_id_str = str(design_run["project_id"])
-        assert proj_id_str in raw_text, (
-            f"project_id '{proj_id_str}' not found in ZIP content bytes"
-        )
+        with ZipFile(BytesIO(content)) as archive:
+            manifest = json.loads(archive.read("manifest.json"))
+            comment = json.loads(archive.comment)
+        assert comment == {key: str(design_run[key]) for key in ("project_id", "design_run_id")}
+        assert {key: manifest.get(key) for key in REQUIRED_LINEAGE_KEYS} == {
+            key: str(design_run[key]) for key in REQUIRED_LINEAGE_KEYS
+        }
+        rows = manifest["documents"]
+        assert rows and {row["design_run_id"] for row in rows} == {str(design_run["design_run_id"])}
 
 
 class TestCrossAudienceAccess:

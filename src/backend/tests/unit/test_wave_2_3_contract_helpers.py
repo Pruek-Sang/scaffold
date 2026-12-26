@@ -60,7 +60,8 @@ async def test_preview_accepts_partial_draft_but_never_an_empty_or_release_packa
     from app.services import package_bundles as bundles
 
     project = SimpleNamespace(id=uuid4(), code="DRAFT", name="Example")
-    run = SimpleNamespace(id=uuid4(), created_at=datetime.now(timezone.utc), input_snapshot={"preliminary_basis": {}})
+    run = SimpleNamespace(id=uuid4(), spec_id=uuid4(), created_at=datetime.now(timezone.utc),
+                          input_snapshot={"preliminary_basis": {}})
     monkeypatch.setattr(bundles, "_get_project_or_error", AsyncMock(return_value=project))
     monkeypatch.setattr(bundles, "_get_latest_design_run_or_error", AsyncMock(return_value=run))
     exports = {}
@@ -79,7 +80,9 @@ async def test_preview_accepts_partial_draft_but_never_an_empty_or_release_packa
         assert bundles.PREVIEW_WARNING in archive.read("README-PRELIMINARY.txt").decode("utf-8-sig")
         manifest = json.loads(archive.read("manifest.json"))
         assert manifest["status"] == "PRELIMINARY" and manifest["construction_release"] is False
-        assert manifest["design_run_id"] == str(run.id)
+        assert {key: manifest[key] for key in ("project_id", "spec_id", "design_run_id")} == {
+            "project_id": str(project.id), "spec_id": str(run.spec_id), "design_run_id": str(run.id),
+        }
         assert "BIM-MODEL" in manifest["unavailable_codes"]
         assert manifest["expected_document_count"] == 32
         assert len(manifest["unavailable_codes"]) == 30
@@ -135,7 +138,7 @@ async def test_owner_package_names_the_documents_it_does_not_hold_yet(monkeypatc
     from app.services.generators.cover_sheet_content import DOCUMENTS
 
     project = SimpleNamespace(id=uuid4(), code="DRAFT", name="Example")
-    run = SimpleNamespace(id=uuid4(), created_at=datetime.now(timezone.utc), input_snapshot={})
+    run = SimpleNamespace(id=uuid4(), spec_id=uuid4(), created_at=datetime.now(timezone.utc), input_snapshot={})
     required = bundles.PACKAGE_DOCUMENT_CODES["owner"]
     expected = {*required, *bundles.OPTIONAL_PACKAGE_DOCUMENT_CODES["owner"]}
     exports = {code: SimpleNamespace(id=uuid4(), format="pdf", content=b"x" * 200, export_metadata={},
