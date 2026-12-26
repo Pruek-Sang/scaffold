@@ -3,8 +3,103 @@ import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it } from "vitest";
 import { EstimateReviewPanel } from "./EstimateReviewPanel";
+import { importOptions, newOption, scenario } from "../services/optionalScope";
 
 afterEach(cleanup);
+
+const scope = {
+  project_id: "p1",
+  spec_id: "s1",
+  run_id: "first",
+  edition: "ab".repeat(32),
+  ev: "no",
+  solar: "ready",
+  scopes: [
+    {
+      code: "YARD",
+      label: "ลานเพิ่มเติม",
+      unit: "ตร.ม.",
+      hint: "เฉพาะลานใหม่",
+    },
+  ],
+};
+
+it("binds optional work to the project, spec, run and edition and rechecks scope on import", () => {
+  const json = JSON.stringify(
+    scenario(scope, [
+      {
+        ...newOption("YARD"),
+        decision: "ADD",
+        quantity: "2.21",
+        checked: true,
+        refs: "east",
+        detail: "ลานฝั่งตะวันออก",
+      },
+    ]),
+  );
+  expect(importOptions(json, scope)[0]).toMatchObject({
+    code: "YARD",
+    quantity: "2.21",
+    checked: false,
+  });
+  for (const key of ["run_id", "project_id", "spec_id", "edition"]) {
+    expect(() => importOptions(json, { ...scope, [key]: "other" })).toThrow();
+  }
+});
+
+it("keeps optional work out of read-only history and invalidates confirmation when quantity changes", async () => {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+  });
+  client.setQueryData(["estimate-review", "first"], {
+    run: "first",
+    status: "PRELIMINARY",
+    edition: scope.edition,
+    prices: [],
+    pending: [],
+    scope: [],
+    priced_count: 0,
+    subtotal_thb: 0,
+    included_thb: 0,
+    vat_thb: 0,
+    priced_total_thb: 0,
+    pending_count: 0,
+    scope_open_count: 0,
+    optional_scope: scope,
+  });
+  const panel = (readOnly: boolean) => (
+    <QueryClientProvider client={client}>
+      <EstimateReviewPanel runId="first" readOnly={readOnly} />
+    </QueryClientProvider>
+  );
+  const { rerender } = render(panel(true));
+  const user = userEvent.setup();
+  await user.click(
+    screen.getByRole("button", { name: "ดูราคาและงานที่ยังไม่รวม" }),
+  );
+  expect(screen.queryByText(/งานเพิ่มและงานนอกบ้าน/)).toBeNull();
+  rerender(panel(false));
+  await user.click(screen.getByText(/งานเพิ่มและงานนอกบ้าน/));
+  await user.selectOptions(
+    screen.getByRole("combobox", { name: "ลานเพิ่มเติม" }),
+    "ADD",
+  );
+  const check = screen.getByRole("checkbox") as HTMLInputElement;
+  await user.click(check);
+  expect(check.checked).toBe(true);
+  await user.type(
+    screen.getByRole("spinbutton", { name: /ปริมาณสุทธิ/ }),
+    "10",
+  );
+  expect(check.checked).toBe(false);
+  expect(
+    (
+      screen.getByRole("button", {
+        name: "ดาวน์โหลด Excel",
+      }) as HTMLButtonElement
+    ).disabled,
+  ).toBe(true);
+});
 
 function setup(
   status = "PRELIMINARY",

@@ -1054,7 +1054,18 @@ export type EstimateEntry = {
   reason?: string;
 };
 
+export type OptionalContext = {
+  project_id: string;
+  spec_id: string;
+  run_id: string;
+  edition: string;
+  solar: string;
+  ev: string;
+  scopes: { code: string; label: string; unit: string; hint: string }[];
+};
+
 export interface EstimateReview {
+  optional_scope?: OptionalContext | null;
   boq_budget?: {
     run: string;
     status: "PROVISIONAL" | "INCOMPLETE";
@@ -1625,16 +1636,41 @@ async function apiBlobRequest(
   return new Blob([bytes], { type: "application/zip" });
 }
 
+export async function downloadOptionalBoq(
+  runId: string,
+  body: unknown,
+): Promise<ExportDownload> {
+  const media =
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+  const file = await apiBinaryRequest(
+    `/design-runs/${encodeURIComponent(runId)}/boq/optional?workbook=true`,
+    media,
+    { method: "POST", body },
+  );
+  if (
+    !file.contentType.startsWith(media) ||
+    file.filename !== `BOQ-optional-${runId}.xlsx` ||
+    file.blob.size === 0
+  )
+    throw new Error("เอกสารงานเพิ่มไม่ตรงกับรุ่น");
+  return file;
+}
+
 async function apiBinaryRequest(
   path: string,
   accept: string,
   options: ApiRequestOptions = {},
 ): Promise<ExportDownload> {
+  const headers = new Headers({ Accept: accept });
+  if (options.body !== undefined)
+    headers.set("Content-Type", "application/json");
   const response = await sendRequest(
     path,
     {
       credentials: "include",
-      headers: new Headers({ Accept: accept }),
+      headers,
+      body:
+        options.body === undefined ? undefined : JSON.stringify(options.body),
       method: options.method ?? "GET",
       signal: options.signal,
     },

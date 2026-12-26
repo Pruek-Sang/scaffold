@@ -5,6 +5,7 @@ import {
   type EstimateEntry,
   type EstimateReview,
 } from "../services/scaffoldApi";
+import { OptionalScopePanel } from "./OptionalScopePanel";
 import "./EstimateReviewPanel.css";
 
 const money = new Intl.NumberFormat("th-TH", {
@@ -405,7 +406,13 @@ function Budget({ budget }: { budget: BudgetData }) {
   );
 }
 
-export function EstimateReviewPanel({ runId }: { runId: string }) {
+export function EstimateReviewPanel({
+  runId,
+  readOnly = false,
+}: {
+  runId: string;
+  readOnly?: boolean;
+}) {
   const [open, setOpen] = useState(false);
   const { data, isError, isLoading, refetch } = useQuery({
     queryKey: ["estimate-review", runId],
@@ -444,6 +451,18 @@ export function EstimateReviewPanel({ runId }: { runId: string }) {
       {open && !isError && data && data.run !== runId && (
         <p role="alert">ข้อมูลเป็นคนละรอบ กรุณาโหลดใหม่</p>
       )}
+      {!readOnly &&
+        !isError &&
+        showRates &&
+        data.optional_scope?.run_id === runId &&
+        data.optional_scope.edition === data.edition && (
+          <div hidden={!open}>
+            <OptionalScopePanel
+              key={runId + data.edition}
+              context={data.optional_scope}
+            />
+          </div>
+        )}
       {open && !isError && data && data.run === runId && (
         <>
           <p>
