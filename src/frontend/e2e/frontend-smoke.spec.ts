@@ -1127,24 +1127,22 @@ test.describe("SCAFFOLD frontend smoke", () => {
       const show = page.getByTestId("house-showcase");
       await expect(show.locator(".house-building")).toHaveCount(3);
       await expect(show).toHaveAttribute("data-playing", "false");
-      await page.getByRole("button", { name: "ใช้รหัสยืนยันสองขั้นตอน (TOTP)" }).click();
-      await expect(page.getByLabel("รหัสยืนยัน 6 หลัก")).toBeFocused();
+      await expect(show.getByRole("slider")).toHaveCount(0);
+      await page.getByRole("button", { name: "Use two-factor code (TOTP)" }).click();
+      await expect(page.getByLabel("6-digit verification code")).toBeFocused();
       for (const house of ["บ้านจั่วดินเผา", "บ้านสวนลอยฟ้า", "บ้านจั่วคู่"]) {
         await show.getByRole("button", { name: house, exact: true }).click();
         await expect(show.locator(".login-art-name")).toHaveText(house);
-        for (const opening of ["45", "100"]) {
-          await show.getByRole("slider", { name: "แยกชิ้นส่วนบ้าน" }).fill(opening);
-          const covered = await page.evaluate(() => {
-            const fields = [...document.querySelectorAll<HTMLElement>(".login-card > *")]
-              .filter(field => field.offsetWidth).map(field => field.getBoundingClientRect());
-            return [...document.querySelectorAll<SVGGElement>(".house-part")].filter(part => {
-              const box = part.getBoundingClientRect();
-              return box.width > 0 && Number(part.style.opacity) > 0.02 && fields.some(field =>
-                box.left < field.right && box.right > field.left && box.top < field.bottom && box.bottom > field.top);
-            }).map(part => part.dataset.part);
-          });
-          expect(covered, `${house} at ${opening}%`).toEqual([]);
-        }
+        const covered = await page.evaluate(() => {
+          const fields = [...document.querySelectorAll<HTMLElement>(".login-card > *")]
+            .filter(field => field.offsetWidth).map(field => field.getBoundingClientRect());
+          return [...document.querySelectorAll<SVGGElement>(".house-part")].filter(part => {
+            const box = part.getBoundingClientRect();
+            return box.width > 0 && Number(part.style.opacity) > 0.02 && fields.some(field =>
+              box.left < field.right && box.right > field.left && box.top < field.bottom && box.bottom > field.top);
+          }).map(part => part.dataset.part);
+        });
+        expect(covered, `${house}`).toEqual([]);
       }
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       const name = `login-${width}.png`;
@@ -1163,31 +1161,28 @@ test.describe("SCAFFOLD frontend smoke", () => {
         await fulfillJson(route, { access_token: "e2e-access-token", expires_in: 900, token_type: "bearer" });
         return;
       }
-      await fulfillJson(route, { detail: { code: "E401005", message: "ต้องใช้รหัสยืนยัน" } }, 401);
+      await fulfillJson(route, { detail: { code: "E401005", message: "Verification code required" } }, 401);
     });
     await page.goto("/login");
     const show = page.getByTestId("house-showcase");
     await expect(show).toHaveAttribute("data-playing", "true");
-    await page.getByLabel("อีเมล").pressSequentially("e2e.engineer@scaffold.local");
-    await page.getByLabel("รหัสผ่าน").pressSequentially("synthetic-pass");
+    await expect(show.getByRole("slider")).toHaveCount(0);
+    await page.getByLabel("Email").pressSequentially("e2e.engineer@scaffold.local");
+    await page.getByLabel("Password").pressSequentially("synthetic-pass");
     await expect(show).toHaveAttribute("data-playing", "true");
 
-    await show.getByRole("button", { name: "หยุดภาพเคลื่อนไหว" }).click();
+    await show.getByRole("button", { name: "Pause animation" }).click();
     await expect(show).toHaveAttribute("data-playing", "false");
-    const slider = show.getByRole("slider", { name: "แยกชิ้นส่วนบ้าน" });
-    await slider.fill("60");
-    await expect(slider).toHaveValue("60");
     await show.getByRole("button", { name: "บ้านจั่วคู่", exact: true }).click();
     await expect(show).toHaveAttribute("data-playing", "true");
     await expect(show).toHaveAttribute("data-playing", "false");
     await expect(show.locator(".login-art-name")).toHaveText("บ้านจั่วคู่");
-    await expect(slider).toHaveValue("0");
 
-    await page.getByRole("button", { name: "เข้าสู่ระบบ" }).click();
+    await page.getByRole("button", { name: "Sign in" }).click();
     await expect(page.getByRole("alert")).toBeVisible();
-    await expect(page.getByLabel("อีเมล")).toHaveValue("e2e.engineer@scaffold.local");
-    await page.getByLabel("รหัสยืนยัน 6 หลัก").fill("123456");
-    await page.getByRole("button", { name: "เข้าสู่ระบบ" }).click();
+    await expect(page.getByLabel("Email")).toHaveValue("e2e.engineer@scaffold.local");
+    await page.getByLabel("6-digit verification code").fill("123456");
+    await page.getByRole("button", { name: "Sign in" }).click();
     await expect(page).not.toHaveURL(/login/);
     await expect(show).toHaveCount(0);
     expect(sent).toEqual([
