@@ -8,6 +8,7 @@ import type {
 } from "../../services/scaffoldApi";
 import type { UseBriefConversationReturn } from "./useBriefConversation";
 import { SitePad } from "./BriefSiteAccessPlan";
+import { BriefFrameStudy } from "./BriefFrameStudy";
 import { SanitaryProductDetails } from "./SanitaryProductDetails";
 import "./briefConfigurator.css";
 
@@ -162,6 +163,12 @@ function Editor({
           ทวนค่ากับเซิร์ฟเวอร์โดยไม่บันทึก
           การ์ดที่แก้จะแนบไปกับข้อความเดิมแยกทีละช่อง
         </small>
+        {current && data?.review.frame_study && !data.review.pilot && (
+          <BriefFrameStudy
+            key={data.review.frame_study.archetype_id}
+            study={data.review.frame_study}
+          />
+        )}
         {current && data && <Readiness data={data} />}
         {data?.conflicts.includes("solar_disabled") && (
           <p role="alert">

@@ -627,6 +627,42 @@ export type HouseReferencePayload = {
   catalog_version: string;
   selected_view_id?: string;
 };
+export type StudyRoom = {
+  code: string;
+  type: string;
+  category: string;
+  clear_polygon_m: [number, number][];
+  net_m2: number;
+};
+export type FrameStudy = {
+  archetype_id: string;
+  catalog_version: string;
+  status: "PRELIMINARY_HOLD";
+  width_m: number;
+  depth_m: number;
+  wall_mm: number;
+  required_width_m: number;
+  required_depth_m: number;
+  lot: "NEEDS_REVIEW" | "TOO_SMALL" | "CHECKED_RECTANGLE";
+  sides: Record<
+    "left" | "right",
+    {
+      rooms: StudyRoom[];
+      openings: {
+        axis_m: [[number, number], [number, number]];
+        subtype: string;
+      }[];
+      gross_m2: number;
+      areas_m2: {
+        interior: number;
+        carport: number;
+        terrace: number;
+        thresholds: number;
+        walls: number;
+      };
+    }
+  >;
+};
 export type CardPreview = {
   rows: CardRow[];
   review: {
@@ -643,6 +679,7 @@ export type CardPreview = {
       views_manifest_sha256?: string;
       assumptions_status?: string;
     };
+    frame_study?: FrameStudy;
     pilot?: Omit<PilotLayoutRequest, "area_policy" | "mirror_x">;
     interior?: {
       archetype_id: string;
