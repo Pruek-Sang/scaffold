@@ -294,9 +294,9 @@ def add_thai_boq_forms(
                 raise ValueError(f"Duplicate provisional BOQ ref {quote['ref']}")
             quotes[quote["ref"]] = quote
     refs = [str(r.get("quantity_evidence_id") or "") for r in measured]
-    if quotes and len(refs) != len(set(refs)):
+    if (quotes or missing) and len(refs) != len(set(refs)):
         raise ValueError("Duplicate BOQ measurement in discipline")
-    show_reference = any(key in quotes for key in refs)
+    show_reference = any(key in quotes or key in missing for key in refs)
     _header(detail, title, header, 12 if show_reference else 10)
     if show_reference:
         detail.merge_cells(start_row=6, start_column=1, end_row=6, end_column=12)
@@ -387,7 +387,8 @@ def add_thai_boq_forms(
             elif ref in missing:
                 if not pending:
                     raise ValueError(f"Unresolved BOQ rate on a priced row {ref}")
-                remark += " · รออัตราอ้างอิง ยังไม่รวมในงบ ห้ามแทนด้วยศูนย์"
+                detail.cell(row, 13, ref).data_type = "s"
+                remark += f" · รออัตราอ้างอิง ยังไม่รวมในงบ ห้ามแทนด้วยศูนย์ · {pending_reason(item)}"
             elif pending and item.get("finding") and not central:
                 remark = f"{remark} · {pending_reason(item)}"
             elif central:

@@ -38,7 +38,7 @@ def _calc_architecture(spec: dict[str, Any]) -> dict[str, Any]:
                 "width_m": w,
                 "length_m": length,
                 "area_m2": round(area, 2),
-                "type": room.get("type", "unknown"),
+                "type": room.get("room_type") or room.get("type") or "unknown",
                 "room_id": str(room.get("id") or f"room-{index:03d}"),
                 "floor_number": _room_floor(room),
                 "source_status": str(room.get("source_status") or "calculated"),

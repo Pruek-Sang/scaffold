@@ -8,6 +8,7 @@ from copy import deepcopy
 from hashlib import sha256
 from typing import Any
 
+from app.services.calculators.boq_selection import floor_selection
 from app.services.calculators.floor_plate_source import FloorSlabBasis, floor_slab_basis
 from app.services.calculators.preliminary_boq import (
     ARCH_FORMULA, GRADE_BEAM_FORMULA, GRADE_BEAM_FORMWORK_CODE, GRADE_BEAM_FORMWORK_FORMULA, GRADE_BEAM_FORMWORK_METHOD,
@@ -225,12 +226,14 @@ def resolve_quantity_evidence(
         floor_number = max(int(room.get("floor_number") or 1), 1)
         quantity = round(area_m2 * FLOOR_FINISH_WASTE_FACTOR, 2)
         evidence_id = f"boq.floor_finish.{room_id}"
+        finish = floor_selection(room, runtime_snapshot)
         source_status = str(room.get("source_status") or "calculated")
         entry = _entry(
             evidence_id=evidence_id,
             formula_id="scaffold.boq.quantity-from-area/1",
             inputs={
                 "measured_area_m2": area_m2,
+                "catalog_code": finish["catalog_code"],
                 "waste_factor": FLOOR_FINISH_WASTE_FACTOR,
                 "room_id": room_id,
                 "floor_number": floor_number,
@@ -249,11 +252,10 @@ def resolve_quantity_evidence(
             {
                 "item_id": f"BOQ-ARCH-FLOOR-{room_id}",
                 "item": f"Floor finish {room_name}",
-                "description": f"Floor finish - {room_name}",
+                **finish,
                 "discipline": "architecture",
                 "section": "floor_finish",
                 "kind": "floor_finish",
-                "catalog_code": "ARCH-FLOOR-FINISH-GENERIC",
                 "quantity": quantity,
                 "unit": "m2",
                 "quantity_evidence_id": evidence_id,
@@ -695,6 +697,9 @@ def _verify_quantity_sources(
             fields = [f"architecture.rooms[{room}].area_m2"]
             if not room or key != f"boq.floor_finish.{room}" or unit != "m2":
                 errors.append(f"{key} floor finish identity or unit mismatch")
+            # Older frozen quantities predate the selection field.
+            if "catalog_code" in inputs and inputs["catalog_code"] != line.get("catalog_code"):
+                errors.append(f"{key} floor catalog code differs from the source")
         else:
             circuit = str(inputs.get("circuit_id") or "")
             kind = "cable" if formula.startswith("scaffold.boq.wire-route-length/") else "conduit"

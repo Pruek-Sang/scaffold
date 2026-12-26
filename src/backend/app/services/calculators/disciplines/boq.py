@@ -4,6 +4,7 @@ from __future__ import annotations
 import math
 from typing import Any, TypedDict
 
+from ..boq_selection import floor_selection, panel_selection
 from ..house_result import HouseCalculationResult
 from .inputs import _room_area
 
@@ -47,6 +48,8 @@ def _calc_boq(
         source_status: str = "calculated",
         system: str | None = None,
         quantity_trace: dict[str, float] | None = None,
+        pricing_hold: str | None = None,
+        required_rating: dict[str, Any] | None = None,
     ) -> None:
         if not math.isfinite(quantity) or quantity <= 0:
             raise ValueError(f"BOQ item {item!r} has invalid quantity={quantity}")
@@ -72,6 +75,10 @@ def _calc_boq(
             row["system"] = system
         if quantity_trace:
             row["quantity_trace"] = quantity_trace
+        if pricing_hold:
+            row["pricing_hold"] = pricing_hold
+        if required_rating:
+            row["required_rating"] = required_rating
         items.append(row)
 
     for index, room in enumerate(rooms, start=1):
@@ -83,16 +90,15 @@ def _calc_boq(
         room_id = str(room.get("id") or f"room-{index:03d}")
         add_item(
             item=f"Floor finish - {room.get('name', 'room')}",
-            description=f"Floor finish - {room.get('name', 'room')}",
             quantity=quantity,
             unit="m2",
             discipline="architecture",
             section="floor_finish",
             kind="floor_finish",
-            catalog_code="ARCH-FLOOR-FINISH-GENERIC",
             source_field=f"architecture.rooms[{room_id}].area_m2",
             source_status="derived_preliminary",
             quantity_trace={room_id: round(quantity, 3)},
+            **floor_selection(room, spec),
         )
 
     total_area = sum(room_areas)
@@ -126,15 +132,14 @@ def _calc_boq(
     if circuits:
         add_item(
             item="Main distribution panel",
-            description="Main distribution panel with main protective device",
             quantity=1.0,
             unit="set",
             discipline="electrical",
             section="panel",
             kind="distribution_panel",
-            catalog_code="ELEC-MDB-RESIDENTIAL",
             source_field="electrical.main_breaker_a|phase_count",
             system="house_electrical",
+            **panel_selection(calculation_result.electrical),
         )
     else:
         warnings.append(

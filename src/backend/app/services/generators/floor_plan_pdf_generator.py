@@ -1349,9 +1349,11 @@ class FloorPlanPDFGenerator(BaseGenerator):
         if level is not None:
             notes.append(f"พื้นชั้นนี้ {level / 1000:+.3f} ม. ห้องน้ำยังไม่กำหนดระดับลด")
         if composition is not None:
-            codes = floor_code_note(getattr(rm, "room_type", None) for rm in floor_layout.rooms) \
-                if room_ceilings(input_data) else None
-            notes.append(codes or "ผิวพื้นทุกห้องเป็นรายการเดียวใน BOQ ยังไม่เลือกวัสดุ")
+            codes = floor_code_note(
+                (getattr(rm, "room_type", None) for rm in floor_layout.rooms),
+                has_selection=bool((spec.get("architecture") or {}).get("floor_material_by_use")),
+            ) if room_ceilings(input_data) else None
+            notes.append(codes or "ตรวจรายการวัสดุพื้นและสถานะราคาใน BOQ-ARCH")
         if any(result.entry.values()):
             notes.append("ขั้นทางเข้าอ่านจากแบบ 3 มิติ ยังไม่มีใน BOQ")
         elif any(entry.values()):

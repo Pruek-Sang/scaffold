@@ -67,6 +67,54 @@ def wet_door_price_snapshot() -> dict[str, Any]:
     }
 
 
+def panel_price_snapshot() -> dict[str, Any]:
+    """Comparable main panels with their main breaker, by final phase count and main rating. Branches are extra."""
+    return {
+        "version": "th-main-panel-20261226-v1", "captured_date": "2026-12-26", "vat_basis": "ASSUMED_EXCLUDED",
+        "note": ("ASSUMED ตู้เทียบเคียงพร้อมเบรกเกอร์เมน ไม่ใช่รุ่นที่เขียนในแบบ ไม่รวมเบรกเกอร์ย่อย "
+                 "ต้นทางไม่ระบุ VAT สมมติว่ายังไม่รวม รอใบเสนอราคาตามรุ่นจริง"),
+        "source_sha256": {
+            "https://pattani2.go.th/web/download/1465/1794987528.pdf":
+                "ada422e2a748a23907fffda05a088b3b027ff062b7ffae7957d7ca3fd4f4bce6",
+            "https://trp.co.th/downloads/2024/2024SCHNEIDER.pdf":
+                "ce32ba05452a0af45157ad57cc7d956cf482d705f3b1fa82a5ced416f208cc56",
+        },
+        "rates": {
+            "ELEC-MDB-3PH-40A": dict(
+                phase_count=3, main_breaker_a=40, ways=24, material=9877 + 7650, labor=1200,
+                source=("ตู้ 24 ช่อง สพฐ. 2570 หน้า 60 D3006 วัสดุ 9,877 ค่าแรง 1,200 + เมน 3P 40 A EZC100H3040 "
+                        "Schneider Retailer 2024 หน้า C13 7,650"),
+                url="https://pattani2.go.th/web/download/1465/1794987528.pdf#page=64"),
+            "ELEC-MDB-1PH-80A": dict(
+                phase_count=1, main_breaker_a=80, ways=18, material=5100 + 3100, labor=900,
+                source=("ตู้ 18 ช่อง S9HCL118 5,100 + เมน 2P 80 A QO280MBXT 3,100 Schneider Retailer 2024 หน้า C03 C07 "
+                        "+ ค่าแรงเทียบตู้ 14 ช่อง สพฐ. 2570 หน้า 60 D3003 900"),
+                url="https://trp.co.th/downloads/2024/2024SCHNEIDER.pdf"),
+        },
+    }
+
+
+def floor_price_snapshot() -> dict[str, Any]:
+    """Assumed floor of each room use, OBEC printed pages 25 and 26. Printed code B3027 occurs on both pages."""
+    book = "https://pattani2.go.th/web/download/1465/1794987528.pdf#page="
+    return {
+        "version": "obec-fy2570-floor-v1", "source_date": "2026-10-26", "vat_basis": "ASSUMED_EXCLUDED",
+        "source_sha256": "ada422e2a748a23907fffda05a088b3b027ff062b7ffae7957d7ca3fd4f4bce6",
+        "note": ("ASSUMED วัสดุตั้งต้น เปลี่ยนได้ใน Brief ต้นทางไม่ระบุ VAT สมมติว่ายังไม่รวม "
+                 "ต้นทางไม่ระบุค่ากันลื่น ค่า R เป็นข้อกำหนดที่ต้องยืนยันกับรุ่นจริง"),
+        "rates": {
+            code: dict(use=use, material=material, labor=labor, url=f"{book}{page + 4}",
+                       source=f"สพฐ. 2570 หน้า {page} {row}{slip}")
+            for code, use, row, page, material, labor, slip in (
+                ("FLOOR-SPC-5MM", "FL1", "B3027", 26, 490, 123, ""),
+                ("FLOOR-PORCELAIN-12X24-R10", "FL2", "B3016", 25, 453, 221, " · ต้องได้ R10"),
+                ("FLOOR-WASHED-GRAVEL", "FL3", "B3008", 25, 491, 108, " · รอระบุค่ากันลื่น"),
+                ("FLOOR-PORCELAIN-12X12-R11", "FL4", "B3014", 25, 327, 188, " · ต้องได้ R11"),
+            )
+        },
+    }
+
+
 @lru_cache(maxsize=1)
 def _edition() -> dict[str, Any]:
     raw = _FILE.read_bytes().replace(b"\r\n", b"\n")

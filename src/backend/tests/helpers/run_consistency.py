@@ -1583,6 +1583,26 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                 assert len(leaves) == item["quantity"]
                 assert all((round(o["width_m"] * 1000), round(o["height_m"] * 1000))
                            == (shop["width_mm"], shop["height_mm"]) for o in leaves)
+            elif source.get("kind") in {"distribution_panel", "floor_finish"}:
+                # The 70 public rates hold no equal item. The budget must use the frozen, dated price of this very item.
+                book = run["input_snapshot"][
+                    "panel_price_reference" if source["kind"] == "distribution_panel" else "floor_price_reference"]
+                price = book["rates"][source["catalog_code"]]
+                quote, = [r for r in review["boq_budget"]["items"] if r["ref"] == item["ref"]]
+                assert not codes and quote["code"] == source["catalog_code"] and quote["status"] == "PROVISIONAL"
+                assert (quote["source"], quote["url"], quote["version"], quote["vat_basis"]) == (
+                    price["source"], price["url"], book["version"], book["vat_basis"])
+                total = Decimal(str(item["quantity"])) * (price["material"] + price["labor"])
+                assert Decimal(str(quote["total_price_thb"])) == total.quantize(Decimal(".01"), rounding="ROUND_HALF_UP")
+                assert "ASSUMED" in quote["note"]
+                if source["kind"] == "floor_finish":
+                    from app.services.calculators.boq_selection import floor_code
+
+                    room, = [r for r in run["input_snapshot"]["architecture_geometry"]["rooms"]
+                             if item["ref"] == f"boq.floor_finish.{r['id']}"]
+                    assert price["use"] == floor_code(room["room_type"])
+                else:
+                    assert source["required_rating"] == {k: price[k] for k in ("phase_count", "main_breaker_a")}
             elif source.get("kind") == "branch_breaker":
                 assert codes == (["ALRO-16"] if source["required_protection"]["rating_a"] == 16 else [])
             else:
@@ -1879,6 +1899,9 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         with _pdf(files["A-00"]) as pdf:
             text = " ".join(pdf[-1].get_text().split())
             assert "A-02" in text and len(metadata["A-00"]["view_corners"]) == 4
+            cover = " ".join(pdf[0].get_text().split())
+            assert ("บ้านร่มเย็น" if case.startswith("hip") else "บ้านเรียบง่าย") in cover
+            assert "ยังไม่มีที่ดินจริง" in cover and "รอสถาปนิกและวิศวกรลงนาม" in cover
             assert all(f"มองจากมุม{name}" in text for name in metadata["A-00"]["view_corners"])
         # The cover shows the side of the parking.
         side = {"left": "หน้าซ้าย", "right": "หน้าขวา"}.get(scene.get("parking_side"))

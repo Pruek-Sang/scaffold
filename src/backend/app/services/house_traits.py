@@ -36,17 +36,19 @@ def is_multi_storey(geometry: Mapping[str, Any]) -> bool:
 
 @dataclass(frozen=True)
 class HouseStyle:
-    """Visual details of the 3D model. They carry no quantity and no structural meaning."""
+    """Name and visual details of a house. They carry no quantity and no structural meaning."""
     entry: Literal["canopy", "recessed", "portico"] = "canopy"
     carport_parapet: bool = False
     fascia_height_m: float = 0.20
     fascia_drop_m: float = 0.12
     soffit_drop_m: float = 0.10
+    # The owner named these houses on 26 December 2026. Other houses show only their project name.
+    name_th: str = ""
 
 
 STYLES = {
-    "SC-1F-MUJI": HouseStyle("recessed", True, 0.14, 0.08, 0.075),
-    "SC-2F-HIP": HouseStyle("portico"),
+    "SC-1F-MUJI": HouseStyle("recessed", True, 0.14, 0.08, 0.075, "บ้านเรียบง่าย"),
+    "SC-2F-HIP": HouseStyle("portico", name_th="บ้านร่มเย็น"),
 }
 
 

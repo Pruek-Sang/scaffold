@@ -8,7 +8,7 @@ from app.core.money import sum_thb
 from app.services.calculators.estimate_reference import preliminary_price_data
 from app.services.calculators.pipe_dimensions import SIZES
 from app.services.calculators.public_price_reference import (
-    masonry_price_snapshot, public_rates, septic_price_snapshot, wet_door_price_snapshot,
+    floor_price_snapshot, masonry_price_snapshot, panel_price_snapshot, public_rates, septic_price_snapshot, wet_door_price_snapshot,
 )
 from app.services.generators.estimate_scope import additional_vat
 
@@ -91,6 +91,49 @@ def _wet_doors(spec: dict[str, Any], measured: list[dict[str, Any]]) -> set[str]
     return found
 
 
+def _panel_rates(
+    spec: dict[str, Any], measured: list[dict[str, Any]], circuits: list[dict[str, Any]],
+) -> dict[str, dict[str, Any]]:
+    """The comparable panel for a measured panel of the same phase count and main rating with room for every pole."""
+    if "panel_price_reference" not in spec:
+        return {}
+    book = spec["panel_price_reference"]
+    if book != panel_price_snapshot():
+        raise ValueError("Invalid panel price reference")
+    found = {}
+    for row in measured:
+        price = book["rates"].get(row.get("catalog_code"))
+        if (price is None or row.get("kind") != "distribution_panel" or row.get("unit") != "set"
+                or row.get("quantity") != 1
+                or row.get("required_rating") != {key: price[key] for key in ("phase_count", "main_breaker_a")}
+                or not circuits or any(type(c.get("poles")) is not int or c["poles"] < 1 for c in circuits)
+                or sum(c["poles"] for c in circuits) > price["ways"]):
+            continue
+        found[row["quantity_evidence_id"]] = dict(
+            code=row["catalog_code"], source=price["source"], url=price["url"], version=book["version"],
+            origin="bundled", vat_basis=book["vat_basis"], note=book["note"],
+            material=Decimal(price["material"]), labor=Decimal(price["labor"]))
+    return found
+
+
+def _floor_rates(spec: dict[str, Any], measured: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """The rate of a selected floor material. A room without a selection or with another material stays open."""
+    if "floor_price_reference" not in spec:
+        return {}
+    book = spec["floor_price_reference"]
+    if book != floor_price_snapshot():
+        raise ValueError("Invalid floor price reference")
+    return {
+        row["quantity_evidence_id"]: dict(
+            code=row["catalog_code"], source=price["source"], url=price["url"], version=book["version"],
+            origin="bundled", vat_basis=book["vat_basis"], note=book["note"],
+            material=Decimal(price["material"]), labor=Decimal(price["labor"]))
+        for row in measured
+        if row.get("kind") == "floor_finish" and row.get("unit") == "m2"
+        and (price := book["rates"].get(row.get("catalog_code"))) is not None
+    }
+
+
 def build_budget(data: Any, review: dict[str, Any]) -> dict[str, Any]:
     """Extend only work outside the project book. Never turn an allowance into a selected product."""
     if review["conflicts"] or review["unmatched_ids"]:
@@ -130,6 +173,8 @@ def build_budget(data: Any, review: dict[str, Any]) -> dict[str, Any]:
     measured = (data.calc_results.get("boq") or {}).get("items") or []
     kinds = {r.get("kind") for r in measured}
     wet_doors = _wet_doors(spec, measured)
+    sourced = _panel_rates(spec, measured, (data.calc_results.get("electrical") or {}).get("circuits") or [])
+    sourced.update(_floor_rates(spec, measured))
     sanitary = data.calc_results.get("sanitary") or {}
     routes = {r["segment_id"]: r for r in (sanitary.get("route_measurements") or {}).get("rows", [])}
     allowance = {"pipe_fitting": Decimal(0), "pipe_support": Decimal(0)}
@@ -218,6 +263,9 @@ def build_budget(data: Any, review: dict[str, Any]) -> dict[str, Any]:
                 code=door["code"], source=door["source"], url=door["url"], version=door["version"], origin="bundled",
                 vat_basis=door["vat_basis"], material=Decimal(door["material"]), labor=Decimal(door["labor"]),
             ), door["note"])
+            continue
+        if key in sourced:
+            record(row, "measured", sourced[key], sourced[key]["note"])
             continue
         choice = row.get("regional_reference") or (review.get("supplemental_references") or {}).get(key) or {}
         code = choice.get("code")
@@ -412,7 +460,12 @@ def build_budget(data: Any, review: dict[str, Any]) -> dict[str, Any]:
         "subtotal_thb": subtotal, "vat_included_base_thb": included, "vat_thb": vat,
         "budget_total_thb": sum_thb((review["priced_total_thb"], subtotal, vat)),
     }
-    if spec.get("equipment_edition") and not unmatched:
+    # A measured quantity awaiting a rate is still a decision we can trace. Other
+    # gaps (e.g. missing sizing data) cannot be reconciled from the register.
+    traceable = spec.get("measured_gap_trace_version") == 1 and set(unmatched) <= {
+        row["ref"] for row in review["pending"]
+    }
+    if spec.get("equipment_edition") and (not unmatched or traceable):
         budget["scope_resolution"] = resolve_scope(review, budget)
     return budget
 
@@ -423,17 +476,20 @@ def resolve_scope(review: dict[str, Any], budget: dict[str, Any]) -> list[dict[s
     scheduled = {r["ref"]: r for r in budget["items"]}
     covered = {r["ref"]: r["basis"] for r in budget["covered"]}
     primary = {r["ref"]: r for r in review["prices"]}
+    missing = set(budget.get("unmatched", []))
     lines = [*review["pending"], *review["scope"]]
     if (len({r["ref"] for r in lines}) != len(lines) or len(scheduled) != len(budget["items"])
+            or len(missing) != len(budget.get("unmatched", []))
+            or missing & (scheduled.keys() | covered.keys() | primary.keys())
             or len(covered) != len(budget["covered"]) or len(primary) != len(review["prices"])
             or scheduled.keys() & covered.keys() or primary.keys() & (scheduled.keys() | covered.keys())):
         raise ValueError(f"{run}: duplicate BOQ coverage")
     pending = {r["ref"] for r in review["pending"]}
-    if pending != {k for k, v in scheduled.items() if v["group"] == "measured"}:
+    if pending != {k for k, v in scheduled.items() if v["group"] == "measured"} | missing:
         raise ValueError(f"{run}: measured budget reference mismatch")
     required = {r["ref"] for r in lines if r["status"] in {"REVIEW", "UNMEASURED", "UNPRICED"}}
     actual = {k for k, v in scheduled.items() if v["group"] not in {"device", "tank"}
-              and not k.startswith("valves.")} | covered.keys()
+              and not k.startswith("valves.")} | covered.keys() | missing
     if required != actual:
         raise ValueError(f"{run}: unmatched budget scope {sorted(required ^ actual)}")
     grade = "boq.civil_v2.formwork.grade_beam"
@@ -460,6 +516,11 @@ def resolve_scope(review: dict[str, Any], budget: dict[str, Any]) -> list[dict[s
                     or not quote["source"] or not quote["version"] or not quote["vat_basis"]):
                 raise ValueError(f"{run}/{key}: budget measurement or rate differs")
             status, basis = quote["status"], quote["code"]
+        elif key in missing:
+            if (row["status"] != "UNPRICED" or row.get("amount") is not None or not row.get("reason")
+                    or not unit or not qty or not Decimal(str(qty)).is_finite() or qty <= 0):
+                raise ValueError(f"{run}/{key}: invalid unpriced measurement")
+            status, basis = "UNPRICED", row["reason"]
         elif key in covered:
             status, basis = "INCLUDED", covered[key]
             if key == "roof_net":
