@@ -18,6 +18,9 @@ if [ "$rc" = "0" ]; then
   npm run e2e -- e2e/frontend-smoke.spec.ts --project=chromium \
     --workers=2 --retries=0 --reporter=junit || rc=1
   test -s "$PLAYWRIGHT_JUNIT_OUTPUT_FILE" || rc=1
+  # The smoke pages stand in for Konva. This one draws with the real renderer.
+  RF05_INPUT=real-konva npm run e2e -- e2e/plan-redraw.spec.ts --project=chromium \
+    --workers=1 --retries=0 --reporter=list --output="$REPO_ROOT/_cb_live_report/plan-redraw" || rc=1
   VITE_SCAFFOLD_API_BASE_URL="$WEB_API_BASE_URL" npm run build || rc=1
 fi
 printf '%s\n' "$rc" > "$REPO_ROOT/_cb_live_report/stage2.exit"

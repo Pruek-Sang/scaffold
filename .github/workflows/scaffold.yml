@@ -459,6 +459,7 @@ jobs:
           path: _cb_live_report
       - run: bash scratch/ci/github/viewer.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
         with:
           name: viewer-${{ github.run_attempt }}
           path: _viewer_evidence
