@@ -1007,12 +1007,9 @@ test.describe("SCAFFOLD frontend smoke", () => {
         ? fulfillJson(route, plan)
         : fulfillJson(route, { detail: "Design run is not complete" }, 409));
     });
-    const drawn = () => page.evaluate(() => {
-      type Node = { id(): string; find(selector: string): Node[] };
-      const { Konva } = window as unknown as { Konva: { stages: Node[] } };
-      return Konva.stages.at(-1)!.find(".system-item").map((item) => item.id())
-        .filter((id) => /^(lights|switches):/.test(id)).sort();
-    });
+    const drawn = () => page.locator("[data-konva-id]").evaluateAll((nodes) =>
+      nodes.map((node) => node.getAttribute("data-konva-id")!)
+        .filter((id) => /^(lights|switches):/.test(id)).sort());
 
     await page.goto(`/projects/${projectId}/canvas?run_id=history-01&theme=day`);
     const menu = page.getByRole("region", { name: "ชั้นงานบนผัง" });
