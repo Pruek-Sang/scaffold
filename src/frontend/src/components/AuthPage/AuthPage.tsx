@@ -22,6 +22,18 @@ const TOTP_REQUIRED = "E401005";
 /** Where the reader was going before sign-in. Only the router sets this, so it stays in the app. */
 export type ReturnState = { returnTo?: string } | null;
 
+function authError(error: unknown, isLogin: boolean) {
+  if (error instanceof Error && error.message && !/[ก-๛]/.test(error.message)) {
+    return error.message;
+  }
+  if (error instanceof ApiError) {
+    if (error.code === TOTP_REQUIRED) return "Enter a valid verification code.";
+    if (error.code === "E401001") return "Invalid email or password.";
+    if (error.status === 429) return "Too many attempts. Try again later.";
+  }
+  return isLogin ? "Sign in failed. Try again." : "Could not create account.";
+}
+
 export function AuthPage({ mode }: { mode: "login" | "register" }) {
   const navigate = useNavigate();
   const returnState = useLocation().state as ReturnState;
@@ -73,7 +85,7 @@ export function AuthPage({ mode }: { mode: "login" | "register" }) {
   };
 
   return (
-    <main className="login-page">
+    <main className="login-page" lang="en">
       <div className="login-screen">
         <section aria-labelledby="auth-title" className="auth-card login-card">
           <div className="login-brand">
@@ -83,13 +95,13 @@ export function AuthPage({ mode }: { mode: "login" | "register" }) {
             <b>SCAFFOLD</b>
           </div>
           {import.meta.env.VITE_AGY_TEST === "true" ? (
-            <p className="eyebrow">AGY TEST · ใช้ข้อมูลจำลองเท่านั้น</p>
+            <p className="eyebrow">AGY TEST · Synthetic data only</p>
           ) : null}
-          <h1 id="auth-title">{isLogin ? "เข้าสู่ระบบ" : "สร้างบัญชี"}</h1>
+          <h1 id="auth-title">{isLogin ? "Sign in" : "Create account"}</h1>
           <form className="login-form" onSubmit={handleSubmit}>
             {isLogin ? null : (
               <label>
-                ชื่อที่แสดง
+                Display name
                 <input
                   autoComplete="name"
                   minLength={1}
@@ -100,7 +112,7 @@ export function AuthPage({ mode }: { mode: "login" | "register" }) {
               </label>
             )}
             <label>
-              อีเมล
+              Email
               <input
                 autoComplete="email"
                 onChange={(event) => setEmail(event.target.value)}
@@ -110,7 +122,7 @@ export function AuthPage({ mode }: { mode: "login" | "register" }) {
               />
             </label>
             <label>
-              รหัสผ่าน
+              Password
               <input
                 autoComplete={isLogin ? "current-password" : "new-password"}
                 minLength={8}
@@ -132,12 +144,12 @@ export function AuthPage({ mode }: { mode: "login" | "register" }) {
                 ) : (
                   <Plus aria-hidden="true" size={16} />
                 )}
-                ใช้รหัสยืนยันสองขั้นตอน (TOTP)
+                Use two-factor code (TOTP)
               </button>
             ) : null}
             {isLogin && totpOpen ? (
               <label>
-                รหัสยืนยัน 6 หลัก
+                6-digit verification code
                 <input
                   autoComplete="one-time-code"
                   autoFocus
@@ -151,9 +163,7 @@ export function AuthPage({ mode }: { mode: "login" | "register" }) {
             ) : null}
             {authMutation.isError ? (
               <p className="login-error" role="alert">
-                {authMutation.error instanceof Error
-                  ? authMutation.error.message
-                  : "เข้าสู่ระบบไม่สำเร็จ"}
+                {authError(authMutation.error, isLogin)}
               </p>
             ) : null}
             <button
@@ -162,15 +172,17 @@ export function AuthPage({ mode }: { mode: "login" | "register" }) {
               type="submit"
             >
               {authMutation.isPending
-                ? "กำลังตรวจสอบ"
+                ? isLogin
+                  ? "Signing in..."
+                  : "Creating account..."
                 : isLogin
-                  ? "เข้าสู่ระบบ"
-                  : "สร้างบัญชีและเข้าใช้งาน"}
+                  ? "Sign in"
+                  : "Create account & sign in"}
               <ArrowRight aria-hidden="true" size={20} />
             </button>
           </form>
           <p className="login-switch">
-            {isLogin ? "ยังไม่มีบัญชี?" : "มีบัญชีแล้ว?"}{" "}
+            {isLogin ? "Don't have an account?" : "Already have an account?"}{" "}
             <Link
               onClick={() => {
                 authMutation.reset();
@@ -179,7 +191,7 @@ export function AuthPage({ mode }: { mode: "login" | "register" }) {
               state={returnState}
               to={isLogin ? "/register" : "/login"}
             >
-              {isLogin ? "สร้างบัญชี" : "เข้าสู่ระบบ"}
+              {isLogin ? "Create account" : "Sign in"}
             </Link>
           </p>
         </section>

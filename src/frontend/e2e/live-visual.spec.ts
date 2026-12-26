@@ -1303,6 +1303,8 @@ test.describe("SCAFFOLD visual live gate", () => {
     await expect(page).toHaveTitle(agy ? "[AGY TEST] " + title : title);
     if (agy) {
       await expect(page.locator(".auth-card .eyebrow")).toContainText("AGY TEST");
+    } else {
+      await expect(page.getByText(/AGY TEST/i)).toHaveCount(0);
     }
     expect((await page.title()).toLowerCase()).not.toContain("mockup");
     await assertNoHorizontalOverflow(page);

@@ -137,13 +137,13 @@ it.each([
       expect(await screen.findByRole("alert")).toHaveTextContent("46 นาที");
       fireEvent.click(screen.getByRole("link", { name: "เข้าสู่ระบบ" }));
     }
-    fireEvent.change(await screen.findByLabelText("อีเมล"), {
+    fireEvent.change(await screen.findByLabelText("Email"), {
       target: { value: "user@example.test" },
     });
-    fireEvent.change(screen.getByLabelText("รหัสผ่าน"), {
+    fireEvent.change(screen.getByLabelText("Password"), {
       target: { value: "synthetic-pass" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "เข้าสู่ระบบ" }));
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
     await waitFor(() =>
       expect(screen.getByRole("status").textContent).toBe(target),
     );

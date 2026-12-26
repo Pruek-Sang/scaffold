@@ -13,7 +13,6 @@ const HOUSE_ICONS = [
 export default function HouseShowcase() {
   const frameRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
-  const sliderRef = useRef<HTMLInputElement>(null);
   const showRef = useRef<HouseShow | null>(null);
   const [house, setHouse] = useState(0);
   const [playing, setPlaying] = useState(false);
@@ -25,11 +24,7 @@ export default function HouseShowcase() {
     const show = startHouseShow(svgRef.current, frame, screen, {
       onHouse: setHouse,
       onPlaying: setPlaying,
-      // Written straight to the slider so a frame does not re-render React.
-      onAmount: (amount) => {
-        if (sliderRef.current)
-          sliderRef.current.value = String(Math.round(amount * 100));
-      },
+      onAmount: () => undefined,
     });
     showRef.current = show;
     return () => {
@@ -45,13 +40,20 @@ export default function HouseShowcase() {
       data-testid="house-showcase"
     >
       <div className="login-art-head">
-        <span className="login-art-name">{HOUSE_NAMES[house]}</span>
-        <div className="login-picks" role="group" aria-label="เลือกแบบบ้าน">
+        <span className="login-art-name" lang="th">
+          {HOUSE_NAMES[house]}
+        </span>
+        <div
+          className="login-picks"
+          role="group"
+          aria-label="Choose sample house"
+        >
           {HOUSE_NAMES.map((name, index) => (
             <button
               aria-label={name}
               aria-pressed={house === index}
               key={name}
+              lang="th"
               onClick={() => showRef.current?.choose(index)}
               type="button"
             >
@@ -65,7 +67,7 @@ export default function HouseShowcase() {
       </div>
       <div className="login-model" ref={frameRef}>
         <svg
-          aria-label="ภาพตัวอย่างบ้านสามแบบ แยกหลังคา ผนัง เฟอร์นิเจอร์ งานไฟ ท่อ และโครงสร้าง แล้วประกอบเป็นหลังถัดไป"
+          aria-label="Three sample houses separating roof, walls, furniture, electrical, plumbing, and structure, then reassembling into the next house"
           className="login-houses"
           ref={svgRef}
           role="img"
@@ -74,7 +76,7 @@ export default function HouseShowcase() {
       </div>
       <div className="login-transport">
         <button
-          aria-label={playing ? "หยุดภาพเคลื่อนไหว" : "เล่นภาพเคลื่อนไหว"}
+          aria-label={playing ? "Pause animation" : "Play animation"}
           className="login-pause"
           onClick={() => showRef.current?.toggle()}
           type="button"
@@ -85,21 +87,6 @@ export default function HouseShowcase() {
             <Play aria-hidden="true" fill="currentColor" size={15} />
           )}
         </button>
-        <span aria-hidden="true">ประกอบ</span>
-        <input
-          aria-label="แยกชิ้นส่วนบ้าน"
-          defaultValue={0}
-          max={100}
-          min={0}
-          onPointerDown={() => showRef.current?.hold()}
-          onInput={(event) =>
-            showRef.current?.setAmount(Number(event.currentTarget.value) / 100)
-          }
-          ref={sliderRef}
-          step={1}
-          type="range"
-        />
-        <span aria-hidden="true">แยกชิ้น</span>
       </div>
     </div>
   );
