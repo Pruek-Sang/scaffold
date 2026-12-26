@@ -541,6 +541,36 @@ def test_panel_price_needs_the_same_rating_and_room_for_every_circuit(phases, am
         _panel_rates(spec, [row], branches)
 
 
+def test_each_floor_use_has_its_own_dated_material_and_only_a_selected_one_is_priced():
+    from app.services.calculators.boq_budget import _floor_rates
+    from app.services.calculators.boq_selection import FLOOR_DEFAULTS, floor_selection
+    from app.services.calculators.public_price_reference import floor_price_snapshot
+
+    rooms = [dict(id=kind, room_type=kind) for kind in ("bedroom", "bathroom", "parking", "terrace")]
+
+    def rows(choices):
+        spec = dict(architecture={"floor_material_by_use": choices})
+        return [dict(quantity_evidence_id=r["id"], kind="floor_finish", unit="m2", quantity=2, **floor_selection(r, spec))
+                for r in rooms]
+
+    chosen, spec = rows(FLOOR_DEFAULTS), dict(floor_price_reference=floor_price_snapshot())
+    # Runs from before the price keep their own result.
+    assert _floor_rates({}, chosen) == {}
+    prices = _floor_rates(spec, chosen)
+    assert {key: p["material"] + p["labor"] for key, p in prices.items()} == {
+        "bedroom": 613, "bathroom": 674, "parking": 599, "terrace": 515}
+    assert {p["use"]: code for code, p in spec["floor_price_reference"]["rates"].items()} == FLOOR_DEFAULTS
+    assert "R10" in prices["bathroom"]["source"] and "R11" in prices["terrace"]["source"]
+    assert not any(row.get("pricing_hold") for row in chosen)
+    # No choice, or a material without a source, stays unpriced.
+    assert _floor_rates(spec, rows({})) == {}
+    assert set(_floor_rates(spec, rows({**FLOOR_DEFAULTS, "FL2": "OWNER-TILE"}))) == {"bedroom", "parking", "terrace"}
+    assert _floor_rates(spec, [dict(chosen[0], unit="set"), dict(chosen[1], kind="concrete")]) == {}
+    spec["floor_price_reference"]["rates"]["FLOOR-SPC-5MM"]["material"] = 1
+    with pytest.raises(ValueError, match="floor price"):
+        _floor_rates(spec, chosen)
+
+
 def test_pending_d03_comparison_follows_bathroom_across_shared_wall():
     from app.services.calculators.estimate_reference import comparison_snapshot, draft_reference
 

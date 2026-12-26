@@ -12,6 +12,17 @@ FLOOR_USES = {
     "FL3": ("รถ", "ที่จอดรถ", "ผิวรับล้อรถ ค่ากันลื่น และความลาด"),
     "FL4": ("โล่ง", "ระเบียงและเฉลียง", "วัสดุ ค่ากันลื่น ความลาด และกันซึม"),
 }
+# Assumed materials of a reference house until the project selects its own. Each code has a dated price source.
+FLOOR_DEFAULTS = {
+    "FL1": "FLOOR-SPC-5MM", "FL2": "FLOOR-PORCELAIN-12X24-R10",
+    "FL3": "FLOOR-WASHED-GRAVEL", "FL4": "FLOOR-PORCELAIN-12X12-R11",
+}
+_FLOOR_NAMES = {
+    "FLOOR-SPC-5MM": "กระเบื้อง SPC ลายไม้ คลิกล็อก 5 มม.",
+    "FLOOR-PORCELAIN-12X24-R10": "กระเบื้องพอร์ซเลน 12x24 นิ้ว กันลื่น R10",
+    "FLOOR-WASHED-GRAVEL": "กรวดล้าง",
+    "FLOOR-PORCELAIN-12X12-R11": "กระเบื้องพอร์ซเลน 12x12 นิ้ว กันลื่น R11",
+}
 _SPECIAL = {
     **dict.fromkeys(("bathroom", "toilet", "shower", "powder_room", "kitchen", "laundry", "utility", "utility_room"), "FL2"),
     **dict.fromkeys(("parking", "garage", "carport"), "FL3"),
@@ -47,7 +58,7 @@ def floor_selection(room: Mapping[str, Any], spec: Mapping[str, Any]) -> Selecti
             "catalog_code": f"REQUIREMENT-FLOOR-{use or 'UNKNOWN'}",
             "pricing_hold": f"รอเลือกรหัสวัสดุพื้น {use}" if use else "รอยืนยันการใช้ห้องและวัสดุพื้น",
         }
-    return {"description": f"{label} · {code}", "catalog_code": code}
+    return {"description": f"{label} · {_FLOOR_NAMES.get(code, code)}", "catalog_code": code}
 
 
 def panel_selection(electrical: Mapping[str, Any]) -> Selection:

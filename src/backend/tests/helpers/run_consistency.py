@@ -1256,12 +1256,6 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         listed, open_lines = Decimal(0), 0
         provisional = {r["ref"]: r for r in (review.get("boq_budget") or {}).get("items", [])
                        if r["group"] == "measured"}
-        # The pilot price book has no selected floor SKUs or matching main panel.
-        # Only these exact measurements may remain outside both subtotals.
-        missing = {r["quantity_evidence_id"]: r for r in lines
-                   if r["kind"] in {"floor_finish", "distribution_panel"}}
-        assert len(missing) == len(source) + 1
-        waiting = set()
         connected = set()
         for code in BOQ_CODES:
             book = load_workbook(io.BytesIO(files[code]), data_only=True)
@@ -1282,14 +1276,7 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                     continue
                 if row[8] == PRICE_PENDING_LABEL:
                     assert row[4] is None and row[6] is None, (code, row[1])
-                    if len(row) >= 13 and row[12] in missing:
-                        ref = row[12]
-                        assert ref not in waiting and ref not in provisional and ref not in priced
-                        assert code == ("BOQ-ARCH" if missing[ref]["kind"] == "floor_finish" else "BOQ-ELEC")
-                        assert row[2] == pytest.approx(missing[ref]["quantity"])
-                        assert row[10] is None and row[11] is None and "รออัตราอ้างอิง" in row[9]
-                        waiting.add(ref)
-                    elif provisional:
+                    if provisional:
                         assert len(row) >= 13 and row[12] in provisional and row[12] not in connected, (code, row)
                         item = provisional[row[12]]
                         assert item["code"] in row[9] and "PROVISIONAL" in row[9] and item["vat_basis"] in row[9]
@@ -1310,7 +1297,6 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                 listed += Decimal(str(total))
         assert open_lines == review["pending_count"], (open_lines, review["pending_count"])
         assert connected == provisional.keys(), (connected ^ provisional.keys())
-        assert waiting == missing.keys()
         house = {row[1]: row[4] for row in load_workbook(
             io.BytesIO(files["BOQ-ARCH"]), data_only=True)[HOUSE].values}[DIRECT_COST]
         page = Decimal(str(review["subtotal_thb"]))
@@ -1328,9 +1314,7 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             budget = run["input_snapshot"]["boq_budget"]
             assert budget == boq["provisional_estimate"] == review["boq_budget"]
             assert run["input_snapshot"]["boq_budget_review_version"] == 1
-            assert budget["run"] == run_id and budget["status"] == "INCOMPLETE" and not budget["payable"]
-            assert len(budget["unmatched"]) == len(waiting) and set(budget["unmatched"]) == waiting
-            assert "INCOMPLETE" in text and "INCOMPLETE" in workbook["งบประมาณทั้งหลัง"]["A1"].value
+            assert budget["run"] == run_id and budget["status"] == "PROVISIONAL" and not budget["payable"]
             project_keys = [r["ref"] for r in review["prices"]]
             additions = {r["ref"]: r for r in budget["items"]}
             covered = {r["ref"]: r for r in budget["covered"]}
@@ -1353,24 +1337,17 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                     assert actual["code"] in cells[5] and f"{actual['total_price_thb']:,.2f}" in cells[5]
                 elif raw["ref"] in covered:
                     assert cells[1] == "ไม่นับซ้ำ" and cells[5] == covered[raw["ref"]]["basis"]
-                elif raw["ref"] in waiting:
-                    assert cells[1] == "รออัตราอ้างอิง" and cells[3] == pytest.approx(raw["quantity"])
-                    assert raw["status"] == "UNPRICED" and raw["amount"] is None
                 else:
                     assert raw["status"] in {"INCLUDED", "EXCLUDED", "NOT_APPLICABLE"}
             decisions = {r["ref"]: r for r in budget["scope_resolution"]}
             assert len(decisions) == len(budget["scope_resolution"]) == len(review["scope"]) + len(review["pending"])
             trace = workbook["ตรวจขอบเขตงบ"]
-            assert "INCOMPLETE" in trace["A1"].value
             assert run_id in trace["A2"].value and trace.max_row == len(decisions) + 3
             for key, name, quantity, unit, state, decision, basis in trace.iter_rows(min_row=4, values_only=True):
                 line = decisions.pop(key)
                 assert (name, unit, state, decision, basis) == tuple(line[k] for k in (
                     "name", "unit", "project_state", "budget_state", "basis"))
-                if key in waiting:
-                    assert state == decision == "UNPRICED" and basis
-                else:
-                    assert decision in {"PROVISIONAL", "INCLUDED", "NOT_APPLICABLE", "EXCLUDED", "ZERO_AREA"}
+                assert decision in {"PROVISIONAL", "INCLUDED", "NOT_APPLICABLE", "EXCLUDED", "ZERO_AREA"}
                 if quantity is None:
                     assert line["quantity"] is None
                 else:
@@ -1391,7 +1368,7 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                 sum(r["clear_mm"] * r["design"]["width_mm"] * r["design"]["depth_mm"] for r in roof_structure["ring_beams"]) / 1e9
                 + sum(g["concrete_m3"] for g in roof_structure["gables"]), abs=.001)
             parts = calculations["sanitary"]["route_measurements"]["accessories"]
-            assert parts and not any(r["ref"] in waiting for r in parts)
+            assert parts and not budget["unmatched"]
             supports = calculations["sanitary"]["route_measurements"]["support_check"]
             assert supports["support_count"] == sum(p["ref"] == "pipe_support" for p in parts)
             assert supports["legs"] and all(0 < s["effective_spacing_m"] <= s["limit_m"] + .000002
@@ -1490,7 +1467,7 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             assert {r[12]: r[7] for r in sheet.iter_rows(min_row=8, values_only=True)} == {
                 r["ref"]: r["total_price_thb"] for r in budget["items"]}
             assert {r["ref"] for r in review["pending"]} == {
-                r["ref"] for r in budget["items"] if r["group"] == "measured"} | waiting
+                r["ref"] for r in budget["items"] if r["group"] == "measured"}
             assert {r["ref"] for r in review["scope"] if r["status"] in {"REVIEW", "UNMEASURED"}} == (
                 {r["ref"] for r in budget["items"] if r["group"] not in {"measured", "tank", "device"}
                  and not r["ref"].startswith("valves.")} | {r["ref"] for r in budget["covered"]})
@@ -1606,6 +1583,26 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                 assert len(leaves) == item["quantity"]
                 assert all((round(o["width_m"] * 1000), round(o["height_m"] * 1000))
                            == (shop["width_mm"], shop["height_mm"]) for o in leaves)
+            elif source.get("kind") in {"distribution_panel", "floor_finish"}:
+                # The 70 public rates hold no equal item. The budget must use the frozen, dated price of this very item.
+                book = run["input_snapshot"][
+                    "panel_price_reference" if source["kind"] == "distribution_panel" else "floor_price_reference"]
+                price = book["rates"][source["catalog_code"]]
+                quote, = [r for r in review["boq_budget"]["items"] if r["ref"] == item["ref"]]
+                assert not codes and quote["code"] == source["catalog_code"] and quote["status"] == "PROVISIONAL"
+                assert (quote["source"], quote["url"], quote["version"], quote["vat_basis"]) == (
+                    price["source"], price["url"], book["version"], book["vat_basis"])
+                total = Decimal(str(item["quantity"])) * (price["material"] + price["labor"])
+                assert Decimal(str(quote["total_price_thb"])) == total.quantize(Decimal(".01"), rounding="ROUND_HALF_UP")
+                assert "ASSUMED" in quote["note"]
+                if source["kind"] == "floor_finish":
+                    from app.services.calculators.boq_selection import floor_code
+
+                    room, = [r for r in run["input_snapshot"]["architecture_geometry"]["rooms"]
+                             if item["ref"] == f"boq.floor_finish.{r['id']}"]
+                    assert price["use"] == floor_code(room["room_type"])
+                else:
+                    assert source["required_rating"] == {k: price[k] for k in ("phase_count", "main_breaker_a")}
             elif source.get("kind") == "branch_breaker":
                 assert codes == (["ALRO-16"] if source["required_protection"]["rating_a"] == 16 else [])
             else:

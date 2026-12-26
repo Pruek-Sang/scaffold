@@ -33,6 +33,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import load_only, selectinload
 
 from app.core.money import line_total_thb, sum_thb
+from app.services.calculators.boq_selection import FLOOR_DEFAULTS
 from app.services.house_traits import has_fixed_frame, is_multi_storey
 from app.services.calculators.floor_plate_source import FLOOR_PLATE_RULE
 from app.services.calculators.wall_datum_source import WALL_DATUM_RULE
@@ -1212,8 +1213,11 @@ async def execute_design_run(
         wall_basis = build_brief_wall_thickness_basis(spec.spec_json, architecture_snapshot)
         if wall_basis is not None:
             runtime_snapshot["brief_wall_thickness_basis"] = wall_basis
-        if "floor_material_by_use" in declared_architecture:
-            choices = declared_architecture["floor_material_by_use"]
+        choices = declared_architecture.get("floor_material_by_use")
+        if choices is None and has_fixed_frame(architecture_snapshot.get("pilot_layout")):
+            choices = FLOOR_DEFAULTS
+            runtime_snapshot["floor_material_basis"] = "ASSUMED"
+        if choices is not None:
             runtime_snapshot.setdefault("architecture", {})["floor_material_by_use"] = deepcopy(choices)
             house_spec.setdefault("architecture", {})["floor_material_by_use"] = deepcopy(choices)
         from app.services.calculators.roof_design_first import resolve_residential_inputs
@@ -2031,14 +2035,15 @@ async def execute_design_run(
         if (has_fixed_frame(pilot_layout)
                 and runtime_snapshot.get("regional_cost_reference")):
             from app.services.calculators.public_price_reference import (
-                masonry_price_snapshot, panel_price_snapshot, resolve_public_snapshot, septic_price_snapshot,
-                wet_door_price_snapshot,
+                floor_price_snapshot, masonry_price_snapshot, panel_price_snapshot, resolve_public_snapshot,
+                septic_price_snapshot, wet_door_price_snapshot,
             )
 
             runtime_snapshot["public_price_reference"] = await resolve_public_snapshot(db)
             runtime_snapshot["septic_price_reference"] = septic_price_snapshot()
             runtime_snapshot["wet_door_price_reference"] = wet_door_price_snapshot()
             runtime_snapshot["panel_price_reference"] = panel_price_snapshot()
+            runtime_snapshot["floor_price_reference"] = floor_price_snapshot()
             runtime_snapshot["rain_pipe_price_version"] = 1
             if runtime_spec.wall_type.value == "brick_plaster":
                 runtime_snapshot["masonry_price_reference"] = masonry_price_snapshot()

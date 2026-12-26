@@ -94,6 +94,27 @@ def panel_price_snapshot() -> dict[str, Any]:
     }
 
 
+def floor_price_snapshot() -> dict[str, Any]:
+    """Assumed floor of each room use, OBEC printed pages 25 and 26. Printed code B3027 occurs on both pages."""
+    book = "https://pattani2.go.th/web/download/1465/1794987528.pdf#page="
+    return {
+        "version": "obec-fy2570-floor-v1", "source_date": "2026-10-26", "vat_basis": "ASSUMED_EXCLUDED",
+        "source_sha256": "ada422e2a748a23907fffda05a088b3b027ff062b7ffae7957d7ca3fd4f4bce6",
+        "note": ("ASSUMED วัสดุตั้งต้น เปลี่ยนได้ใน Brief ต้นทางไม่ระบุ VAT สมมติว่ายังไม่รวม "
+                 "ต้นทางไม่ระบุค่ากันลื่น ค่า R เป็นข้อกำหนดที่ต้องยืนยันกับรุ่นจริง"),
+        "rates": {
+            code: dict(use=use, material=material, labor=labor, url=f"{book}{page + 4}",
+                       source=f"สพฐ. 2570 หน้า {page} {row}{slip}")
+            for code, use, row, page, material, labor, slip in (
+                ("FLOOR-SPC-5MM", "FL1", "B3027", 26, 490, 123, ""),
+                ("FLOOR-PORCELAIN-12X24-R10", "FL2", "B3016", 25, 453, 221, " · ต้องได้ R10"),
+                ("FLOOR-WASHED-GRAVEL", "FL3", "B3008", 25, 491, 108, " · รอระบุค่ากันลื่น"),
+                ("FLOOR-PORCELAIN-12X12-R11", "FL4", "B3014", 25, 327, 188, " · ต้องได้ R11"),
+            )
+        },
+    }
+
+
 @lru_cache(maxsize=1)
 def _edition() -> dict[str, Any]:
     raw = _FILE.read_bytes().replace(b"\r\n", b"\n")

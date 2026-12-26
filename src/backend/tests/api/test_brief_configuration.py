@@ -521,19 +521,19 @@ async def test_database_quote_freezes_resolved_panel_for_layout_replay(
             from app.services.generators.thai_boq_forms import PR4, PR5
 
             budget = frozen["boq_budget"]
-            holds = _pilot_selection_holds(frozen, hip=True)
+            chosen = _sourced_selections(frozen, hip=True)
             breakers = {r["quantity_evidence_id"] for r in frozen["preliminary_boq_parameter_register"]
                         if r.get("kind") == "branch_breaker" and r["price_status"] == "UNPRICED"}
-            assert len(breakers) == 21 and not breakers & holds
-            assert budget["status"] == "INCOMPLETE" and set(budget["unmatched"]) == breakers | holds
-            assert len(budget["unmatched"]) == len(holds) + 21
+            assert len(breakers) == 21 and not breakers & chosen
+            assert budget["status"] == "INCOMPLETE" and set(budget["unmatched"]) == breakers
+            assert len(budget["unmatched"]) == 21 and chosen <= {r["ref"] for r in budget["items"]}
             assert not budget["payable"]
             model = _build_generator_input(*await ExportService()._load_generation_data(db, source.id))
             for code in ("BOQ-ARCH", "BOQ-ELEC", "BOQ-CONC", "BOQ-SAN", "BOQ-DW"):
                 _, raw, _ = await asyncio.to_thread(_render_export, model, code, uuid4())
                 book = load_workbook(BytesIO(raw), read_only=True)
                 for tab in (PR4, PR5):
-                    assert f"INCOMPLETE · ทั้งโครงการขาดอัตรา {len(holds) + 21} แถว" in book[tab]["A5"].value
+                    assert f"INCOMPLETE · ทั้งโครงการขาดอัตรา 21 แถว" in book[tab]["A5"].value
                 if code == "BOQ-ARCH":
                     assert "INCOMPLETE" in book["งบประมาณทั้งหลัง"]["A1"].value
                     assert book["งบประมาณทั้งหลัง"]["D1"].value == budget["budget_total_thb"]
@@ -541,8 +541,8 @@ async def test_database_quote_freezes_resolved_panel_for_layout_replay(
                     assert len(pending) == len(budget["unmatched"])
                 if code == "BOQ-ELEC":
                     gaps = [row for row in book[PR4].values if "รออัตราอ้างอิง" in str(row[9])]
-                    assert len(gaps) == 22  # 21 branch breakers and the main panel.
-                    assert {row[12] for row in gaps} == breakers | {ref for ref in holds if ref.startswith("boq.electrical.")}
+                    assert len(gaps) == 21
+                    assert {row[12] for row in gaps} == breakers
                     assert all(row[4] is None and row[6] is None for row in gaps)
                 book.close()
         basis = build_mep_design_basis(frozen)
@@ -1183,7 +1183,7 @@ async def _frame_readback(
             # C-01..07 = 4405.53. C-08..12 = 2561.10 wire + 682.92 conduit on both hands.
             expected = Decimal("184767.05") - Decimal("4405.53") - Decimal("3244.02")
             # Strip the two retired migration-029 allowances from the historical baseline only.
-            held = _pilot_selection_holds(snapshot, hip=False)
+            held = _sourced_selections(snapshot, hip=False)
             assert held.isdisjoint(billed)
             expected -= Decimal("15000") + sum(
                 Decimal(str(row["quantity"])) * Decimal("450")
@@ -2156,8 +2156,11 @@ async def test_room_swap_recalculates_the_house_and_swaps_back(
         assert (await call("GET", f"/api/v1/design-runs/{source['id']}")).json() == source
 
 
-def _pilot_selection_holds(snapshot, hip):
-    """These pilot books contain only generic prices. Validate every missing SKU against the design."""
+def _sourced_selections(snapshot, hip):
+    """The project book has no panel or floor of these ratings. Check that each row names the designed item."""
+    from app.services.calculators.boq_selection import FLOOR_DEFAULTS, floor_code
+
+    use = {f"boq.floor_finish.{r['id']}": floor_code(r["room_type"]) for r in snapshot["architecture_geometry"]["rooms"]}
     rows = [r for r in snapshot["preliminary_boq_parameter_register"] if r["price_status"] == "UNPRICED"]
     panel, = [r for r in rows if r.get("kind") == "distribution_panel"]
     assert panel["required_rating"] == {"phase_count": 3 if hip else 1, "main_breaker_a": 40 if hip else 80}
@@ -2166,7 +2169,7 @@ def _pilot_selection_holds(snapshot, hip):
     refs = {f"boq.floor_finish.{room['id']}" for room in snapshot["architecture_geometry"]["rooms"]}
     assert refs and len(floors) == len(refs) and {r["quantity_evidence_id"] for r in floors} == refs
     for row in floors:
-        assert row["catalog_code"] in {f"REQUIREMENT-FLOOR-FL{i}" for i in range(1, 5)}
+        assert row["catalog_code"] == FLOOR_DEFAULTS[use[row["quantity_evidence_id"]]]
         assert row["unit"] == "m2" and row["quantity"] > 0 and row["finding"]
     return refs | {panel["quantity_evidence_id"]}
 
@@ -2193,15 +2196,15 @@ async def _check_boq_table_prices(db, call, run, case, pytestconfig):
         directory = Path(pytestconfig.getoption("xmlpath")).resolve().parent
         (directory / f"budget-{case}.json").write_text(json.dumps(budget, ensure_ascii=False), encoding="utf8")
     assert budget and budget == run["input_snapshot"]["boq_budget"]
-    held = _pilot_selection_holds(run["input_snapshot"], case.startswith("hip"))
-    assert budget["payable"] is False and budget["status"] == "INCOMPLETE"
-    assert len(budget["unmatched"]) == len(held) and set(budget["unmatched"]) == held
+    held = _sourced_selections(run["input_snapshot"], case.startswith("hip"))
+    assert budget["payable"] is False and budget["status"] == "PROVISIONAL" and not budget["unmatched"]
     assert held.isdisjoint(row["price_snapshot"]["quantity_evidence_id"] for row in billed)
-    assert held.isdisjoint(row["ref"] for row in budget["items"] + budget["covered"])
-    assert {r["ref"] for r in budget["scope_resolution"] if r["budget_state"] == "UNPRICED"} == held
+    assert not [r["ref"] for r in budget["scope_resolution"] if r["budget_state"] == "UNPRICED"]
     lines = {line["ref"]: line for line in budget["items"]}
     assert len(lines) == len(budget["items"])
-    assert sum(row["group"] == "measured" for row in lines.values()) == (63 if case.startswith("hip") else 40)
+    assert sum(row["group"] == "measured" for row in lines.values()) == (
+        len(held) + (63 if case.startswith("hip") else 40))
+    assert all(lines[ref]["code"] and "ASSUMED" in lines[ref]["note"] for ref in held)
     # The door of Bathroom 1 in HIP is 800 mm wide and has its own shop price.
     assert [r["quantity"] for r in lines.values() if r["code"] == "WPC-DOOR-800x2000"] == [1] * case.startswith("hip")
     assert not set(lines).intersection(row["price_snapshot"]["quantity_evidence_id"] for row in billed)

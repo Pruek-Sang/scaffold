@@ -8,7 +8,7 @@ from app.core.money import sum_thb
 from app.services.calculators.estimate_reference import preliminary_price_data
 from app.services.calculators.pipe_dimensions import SIZES
 from app.services.calculators.public_price_reference import (
-    masonry_price_snapshot, panel_price_snapshot, public_rates, septic_price_snapshot, wet_door_price_snapshot,
+    floor_price_snapshot, masonry_price_snapshot, panel_price_snapshot, public_rates, septic_price_snapshot, wet_door_price_snapshot,
 )
 from app.services.generators.estimate_scope import additional_vat
 
@@ -116,6 +116,24 @@ def _panel_rates(
     return found
 
 
+def _floor_rates(spec: dict[str, Any], measured: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """The rate of a selected floor material. A room without a selection or with another material stays open."""
+    if "floor_price_reference" not in spec:
+        return {}
+    book = spec["floor_price_reference"]
+    if book != floor_price_snapshot():
+        raise ValueError("Invalid floor price reference")
+    return {
+        row["quantity_evidence_id"]: dict(
+            code=row["catalog_code"], source=price["source"], url=price["url"], version=book["version"],
+            origin="bundled", vat_basis=book["vat_basis"], note=book["note"],
+            material=Decimal(price["material"]), labor=Decimal(price["labor"]))
+        for row in measured
+        if row.get("kind") == "floor_finish" and row.get("unit") == "m2"
+        and (price := book["rates"].get(row.get("catalog_code"))) is not None
+    }
+
+
 def build_budget(data: Any, review: dict[str, Any]) -> dict[str, Any]:
     """Extend only work outside the project book. Never turn an allowance into a selected product."""
     if review["conflicts"] or review["unmatched_ids"]:
@@ -156,6 +174,7 @@ def build_budget(data: Any, review: dict[str, Any]) -> dict[str, Any]:
     kinds = {r.get("kind") for r in measured}
     wet_doors = _wet_doors(spec, measured)
     sourced = _panel_rates(spec, measured, (data.calc_results.get("electrical") or {}).get("circuits") or [])
+    sourced.update(_floor_rates(spec, measured))
     sanitary = data.calc_results.get("sanitary") or {}
     routes = {r["segment_id"]: r for r in (sanitary.get("route_measurements") or {}).get("rows", [])}
     allowance = {"pipe_fitting": Decimal(0), "pipe_support": Decimal(0)}
@@ -246,8 +265,6 @@ def build_budget(data: Any, review: dict[str, Any]) -> dict[str, Any]:
             ), door["note"])
             continue
         if key in sourced:
-            if row["unit"] != "set" or row["quantity"] != 1:
-                raise ValueError(f"Inconsistent panel quantity for {key}")
             record(row, "measured", sourced[key], sourced[key]["note"])
             continue
         choice = row.get("regional_reference") or (review.get("supplemental_references") or {}).get(key) or {}
