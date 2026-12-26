@@ -27,7 +27,7 @@ from app.services.calculators.roof_support_register import (
 from app.services.generators.roof_frame_views import AZIMUTHS, frame_sets, project
 from app.services.generators.roof_structure_tables import other_column_heads, structure_notes
 from app.services.generators.roof_support_sheets import (
-    DESIGN_SHEET, OPEN_TEXT, ROLES, SHEET_NAME, draw_roof_support_sheets, id_ranges, member_rows, open_rows, roof_support_book_sheet,
+    DESIGN_SHEET, OPEN_TEXT, ROLES, SHEET_NAME, c200_quote_rows, draw_roof_support_sheets, id_ranges, member_rows, open_rows, roof_support_book_sheet,
 )
 from tests.unit.civil.test_civil_v2_benchmarks import (
     _asymmetric_one_storey_gable_with_canopy, _l_shaped_hip_two_storey_house,
@@ -424,13 +424,37 @@ def test_sheets_print_every_number_or_name_the_missing_one(
     assert all(words[ring["page"]].count(t["code"]) >= 2 for t in roof["ties"])
 
 
+def _check_c200_quote_lengths_and_gauges() -> None:
+    section = "C200x75x20x2.3"
+    members = [
+        dict(id="RB-S01", section=section, length_mm=7200, plies=2),
+        dict(id="EB-01", section=section, length_mm=5596, plies=2),
+        dict(id="at-limit", section=section, length_mm=6000, plies=1),
+        dict(id="over-limit", section=section, length_mm=6000.1, plies=1),
+        dict(id="other", section="C200x75x20x3.2", length_mm=5596, plies=2),
+        dict(id="other-lip", section="C200x75x25x2.3", length_mm=5596, plies=2),
+    ]
+    rows = list(c200_quote_rows({"planes": [{"label": "R1", "members": members}]}))
+    assert [r[0] for r in rows] == ["ขอราคา RB-S01", "ขอราคา EB-01", "ขอราคา at-limit", "ขอราคา over-limit"]
+    assert rows[0][3:6] == (2, 7200, 14.4)
+    assert rows[1][3:6] == (2, 5596, 11.192)
+    assert ["ชิ้นยาวเต็ม" in r[6] for r in rows] == [True, False, False, True]
+    assert all(r[7] == "รอใบเสนอราคา" for r in rows)
+
+
 def test_workbook_sheet_lists_quantities_apart_from_prices(houses: dict[str, dict[str, Any]]) -> None:
+    _check_c200_quote_lengths_and_gauges()
     for spec in houses.values():
         roof = roof_supports(spec)
         book = openpyxl.Workbook()
         roof_support_book_sheet(book, SimpleNamespace(spec_json=spec))  # type: ignore[arg-type]
         rows = list(book[SHEET_NAME].iter_rows(values_only=True))
         assert "ไม่รวมในราคา" in rows[0][0]
+        expected = {(p["label"], f"ขอราคา {m['id']}"): (m["plies"], m["length_mm"])
+                    for p in roof["planes"] for m in p["members"] if m["section"] == "C200x75x20x2.3"}
+        quotes = [r for r in rows if r[7] == "รอใบเสนอราคา"]
+        assert len(quotes) == len(expected)
+        assert {(r[1], r[0]): r[3:5] for r in quotes} == expected
         listed = {row[0]: row for row in rows if row[0]}
         assert sum(listed[t["code"]][6] for t in roof["ties"]) == pytest.approx(roof["ring"]["concrete_m3"], abs=0.001)
         assert sum(row[6] for row in rows if row[0] == "น้ำหนักเหล็กสุทธิ (กก.)") == pytest.approx(
