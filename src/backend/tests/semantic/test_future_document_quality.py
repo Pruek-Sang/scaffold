@@ -329,10 +329,11 @@ async def test_e4_subtitles_count_ink_and_disclose_missing_room_geometry(actual_
         lines = [line.strip() for line in page.extract_text().splitlines()]
         schedule_start = next(i for i, line in enumerate(lines)
                               if "RECEPTACLE SCHEDULE" in line or line.startswith("รายการเต้ารับ "))
-        placed = [line for line in lines[:schedule_start] if re.fullmatch(r"R\d+", line)]
+        plan = " ".join(" ".join(lines[:schedule_start]).split())
+        placed = re.findall(r"(?<!\S)R\d+(?!\S)", plan)
         devices = [device for device in source.dxf_composition.devices
                    if device.device_type == "receptacle" and device.floor_number == floor.floor_number]
-        plan, schedule = lines[:schedule_start], lines[schedule_start:]
+        schedule = lines[schedule_start:]
         # A PDF reader can return one line per cell or a complete table row.
         # The printed tag and source label begin each row in either representation.
         rows = re.split(r"(?<!\S)(R\d+)\s+(?=R-C-)", " ".join(schedule))
@@ -351,9 +352,12 @@ async def test_e4_subtitles_count_ink_and_disclose_missing_room_geometry(actual_
             count = sum(device.room_id == str(room["id"]) for device in devices)
             expected = f"{count} outlet" if count == 1 else f"{count} outlets"
             name = room["name"]
-            captions = {name, _short_room_caption(name)}
-            notes = [plan[i + 1] for i, line in enumerate(plan[:-1]) if line in captions]
+            # PDF extraction can concatenate adjacent captions at the same height.
+            # Match the entire caption plus its own exact subtitle, including pluralization.
+            captions = "|".join(re.escape(value) for value in (name, _short_room_caption(name)))
+            notes = re.findall(rf"(?<!\S)(?:{captions})\s+(\d+ outlets?|Outlets pending)(?!\S)", plan)
             assert notes == [expected if count else "Outlets pending"], (name, notes, count)
+        assert len(re.findall(r"(?<!\S)(?:\d+ outlets?|Outlets pending)(?!\S)", plan)) == len(floor.rooms)
         printed_source_labels = re.findall(r"(?<!\S)R-C-[^\s/]+", " ".join(schedule))
         assert sorted(printed_source_labels) == sorted(device.label for device in devices)
 
