@@ -253,6 +253,8 @@ async def test_generate_one_saves_to_db(test_session: AsyncSession) -> None:
     export = db_result.scalars().first()
 
     assert export is not None
+    assert result["project_id"] == str(export.project_id)
+    assert result["design_run_id"] == str(export.design_run_id) == str(run_id)
     assert export.content is not None, "Export.content BYTEA should contain file bytes"
     assert len(export.content) > 100, "Export.content should not be trivial"
     assert export.file_size_bytes == len(export.content)
