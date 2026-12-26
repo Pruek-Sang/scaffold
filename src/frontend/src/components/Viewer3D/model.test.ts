@@ -261,6 +261,67 @@ describe("3D coordination", () => {
     expect(describePart(s, { id: "c", category: "door" })).toBeNull();
     expect(describePart({} as Scene, { id: "a" })).toBeNull();
   });
+  it("tells a pedestal from its footing on one layer switch", () => {
+    const s = sample();
+    s.foundations = [
+      {
+        id: "pad",
+        code: "PC4",
+        center_m: [3, 4],
+        top_z_m: -1,
+        depth_m: 0.4,
+        width_m: 0.7,
+        length_m: 0.7,
+      },
+    ];
+    const post = {
+      floor_id: "f",
+      x_m: 3,
+      y_m: 4,
+      z_bottom_m: -1,
+      width_m: 0.25,
+      depth_m: 0.25,
+      height_m: 0.9,
+    };
+    s.pedestals = [
+      { ...post, id: "ped-c", footing_code: "PC4" },
+      { ...post, id: "post-st", x_m: 5, footing_code: "GB-09" },
+      { ...post, id: "ped-old", x_m: 7 },
+    ];
+    s.part_marks = {
+      pad: { mark: "PC4" },
+      "ped-c": { mark: "PED-B-1" },
+      "post-st": { mark: "ST1-P1" },
+      "ped-old": { mark: "PED-C-1" },
+    };
+    const root = buildModel(s);
+    const options = {
+      wall: "up" as const,
+      section: false,
+      cut: 0,
+      level: 0,
+      roof: true,
+      power: false,
+      lighting: false,
+      sanitary: false,
+    };
+    for (const [id, category, text] of [
+      ["pad", "foundation", "ฐานราก PC4 · ดูใน C4"],
+      ["ped-c", "pedestal", "ตอม่อ PED-B-1 · ตั้งบน PC4 · ดูใน REBAR"],
+      ["post-st", "landing_post", "เสารับชานพัก ST1-P1 · ตั้งบน GB-09"],
+      ["ped-old", "pedestal", "ตอม่อ PED-C-1 · ดูใน REBAR"],
+    ] as const) {
+      const object = root.getObjectByName(id)!;
+      const picked = resolvePickedElement({ object });
+      expect(picked).toMatchObject({ id, category, style: "foundation" });
+      expect(describePart(s, picked)).toContain(text);
+      applyView(root, { ...options, foundation: false });
+      expect(object.visible).toBe(false);
+      applyView(root, { ...options, foundation: true });
+      expect(object.visible).toBe(true);
+    }
+    disposeModel(root);
+  });
   it("frames all eight corners for either parking side and both viewport orientations", () => {
     const box = new THREE.Box3(
       new THREE.Vector3(2, 3, -0.2),
