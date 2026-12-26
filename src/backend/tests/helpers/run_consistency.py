@@ -1879,6 +1879,9 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         with _pdf(files["A-00"]) as pdf:
             text = " ".join(pdf[-1].get_text().split())
             assert "A-02" in text and len(metadata["A-00"]["view_corners"]) == 4
+            cover = " ".join(pdf[0].get_text().split())
+            assert ("บ้านร่มเย็น" if case.startswith("hip") else "บ้านเรียบง่าย") in cover
+            assert "ยังไม่มีที่ดินจริง" in cover and "รอสถาปนิกและวิศวกรลงนาม" in cover
             assert all(f"มองจากมุม{name}" in text for name in metadata["A-00"]["view_corners"])
         # The cover shows the side of the parking.
         side = {"left": "หน้าซ้าย", "right": "หน้าขวา"}.get(scene.get("parking_side"))

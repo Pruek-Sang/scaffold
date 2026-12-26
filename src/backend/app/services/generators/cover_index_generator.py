@@ -44,6 +44,7 @@ from app.services.generators.pdf_design_system import (
     short_audit_ref,
 )
 from app.services.generators.pdf_fonts import get_pdf_font_name
+from app.services.house_traits import house_style
 from PIL import Image
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A3, landscape
@@ -54,6 +55,10 @@ from reportlab.pdfgen import canvas as pdf_canvas
 from reportlab.platypus import Paragraph
 
 logger = logging.getLogger(__name__)
+
+# A catalog house is a reference design: it has no plot and nobody has signed it.
+_REFERENCE_PLACE_TH = "ที่ตั้งอ้างอิง กรุงเทพมหานคร (ยังไม่มีที่ดินจริง)"
+_UNSIGNED_TH = "รอสถาปนิกและวิศวกรลงนาม"
 
 _ROOF_LABEL_TH: dict[str, str] = {
     "hip_roof": "หลังคาทรงปั้นหยา (Hip Roof)",
@@ -217,12 +222,19 @@ class CoverIndexGenerator(BaseGenerator):
         hero_x = px + 2.0 * mm
         hero_w = pw - 4.0 * mm
         title_width = hero_w - 13.0 * mm
+        given_name = house_style((arch_geo_0.get("pilot_layout") or {}).get("archetype_id")).name_th
         title = Paragraph(
-            "โครงการ: " + escape(input_data.project_name),
+            escape(given_name) if given_name else "โครงการ: " + escape(input_data.project_name),
             ParagraphStyle("CoverProjectName", fontName=bold, fontSize=15.0, leading=21.0, wordWrap="CJK", textColor=INK_PRIMARY),
         )
         _, title_h = title.wrap(title_width, ph)
-        card_h = 64.0 * mm + max(0.0, title_h - 21.0)
+        project_line = Paragraph(
+            "โครงการ: " + escape(input_data.project_name),
+            ParagraphStyle("CoverProjectLine", fontName=reg, fontSize=typo.body, leading=typo.body * 1.38, wordWrap="CJK",
+                           textColor=INK_SECONDARY),
+        ) if given_name else None
+        project_h = project_line.wrap(title_width, ph)[1] + 2.0 * mm if project_line else 0.0
+        card_h = 79.0 * mm + max(0.0, title_h - 21.0) + project_h
         hero_y = py + card_h + 4.0 * mm
         hero_h = ph - card_h - 6.0 * mm
         c.saveState()
@@ -293,15 +305,20 @@ class CoverIndexGenerator(BaseGenerator):
         roof_th = _cover_roof_label(spec, arch_geo, scene)
 
         title.drawOn(c, hero_x + 7.5 * mm, py + card_h - 5.0 * mm - title_h)
+        if project_line:
+            project_line.drawOn(c, hero_x + 7.5 * mm, py + card_h - 5.0 * mm - title_h - project_h)
         c.setFont(reg, typo.body)
         c.setFillColor(INK_SECONDARY)
         c.drawString(
             hero_x + 7.5 * mm,
-            py + 44.0 * mm,
+            py + 59.0 * mm,
             f"รหัสโครงการ: {input_data.project_code}   |   จำนวนชั้น: {floors_n} ชั้น   |   {beds_n} ห้องนอน  {baths_n} ห้องน้ำ",
         )
-        c.drawString(hero_x + 7.5 * mm, py + 36.5 * mm, f"ขนาดที่ดิน: {land_str}{room_area_note(arch_geo)}")
-        c.drawString(hero_x + 7.5 * mm, py + 29.0 * mm, f"รูปแบบหลังคา: {roof_th}")
+        c.drawString(hero_x + 7.5 * mm, py + 51.5 * mm, f"ขนาดที่ดิน: {land_str}{room_area_note(arch_geo)}")
+        c.drawString(hero_x + 7.5 * mm, py + 44.0 * mm, f"รูปแบบหลังคา: {roof_th}")
+        address = _extract_val(site_cfg.get("address")) or (_REFERENCE_PLACE_TH if given_name else "-")
+        c.drawString(hero_x + 7.5 * mm, py + 36.5 * mm, f"ที่ตั้ง: {address}")
+        c.drawString(hero_x + 7.5 * mm, py + 29.0 * mm, f"ผู้รับผิดชอบแบบ: {_UNSIGNED_TH}")
 
         note_w = hero_w - 12.0 * mm
         note_leading = typo.body * 1.38
