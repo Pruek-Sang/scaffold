@@ -51,8 +51,7 @@ class LineageBuilder:
 
     def capture_brief_response(self, body: dict[str, Any], *, project_id: str) -> None:
         project = _uuid_string(project_id)
-        if "project_id" in body:
-            _assert_same_uuid(body["project_id"], project, "project_id")
+        _assert_same_uuid(body.get("project_id"), project, "project_id")
         spec_id = body.get("spec_id")
         if spec_id is None and isinstance(body.get("spec"), dict):
             spec_id = body["spec"].get("id")
@@ -74,8 +73,7 @@ class LineageBuilder:
 
     def capture_export(self, body: dict[str, Any]) -> None:
         _assert_same_uuid(body.get("design_run_id"), self.record.design_run_id, "design_run_id")
-        if "project_id" in body:
-            _assert_same_uuid(body["project_id"], self.record.project_id, "project_id")
+        _assert_same_uuid(body.get("project_id"), self.record.project_id, "project_id")
         export_id = body.get("id") or body.get("export_id")
         self.record.export_id = _uuid_string(export_id)
         self.record.audit_tag = None
