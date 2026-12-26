@@ -57,8 +57,12 @@ def test_backend_full_does_not_repeat_matrix_modules():
     regular = full.split("--junitxml=", 1)[0].split("pytest -c pytest.ini", 1)[1].split()
     suites = json.loads(matrix.SUITES.read_text(encoding="utf8"))
     registered = {path.removeprefix("src/backend/") for files in suites.values() for path in files}
-    assert not registered.intersection(regular)
-    assert "tests/unit/test_floor_notes_fit.py" in ordinary.split("extra=(", 1)[1].split()
+    # A file::case selector also repeats work when Full owns the entire file.
+    overlap = {arg for arg in regular if arg.partition("::")[0] in registered}
+    assert not overlap, sorted(overlap)
+    fast_only = ordinary.split("extra=(", 1)[1].split()
+    assert "tests/unit/test_floor_notes_fit.py" in fast_only
+    assert "tests/unit/test_phase28i_estimate_review.py" in fast_only
 
 
 def test_full_workers_overlap_and_propagate_failure(tmp_path, monkeypatch):
