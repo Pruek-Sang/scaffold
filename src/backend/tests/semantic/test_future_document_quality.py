@@ -330,10 +330,23 @@ async def test_e4_subtitles_count_ink_and_disclose_missing_room_geometry(actual_
         schedule_start = next(i for i, line in enumerate(lines)
                               if "RECEPTACLE SCHEDULE" in line or line.startswith("รายการเต้ารับ "))
         placed = [line for line in lines[:schedule_start] if re.fullmatch(r"R\d+", line)]
-        scheduled = [line for line in lines[schedule_start:] if re.fullmatch(r"R\d+", line)]
         devices = [device for device in source.dxf_composition.devices
                    if device.device_type == "receptacle" and device.floor_number == floor.floor_number]
         plan, schedule = lines[:schedule_start], lines[schedule_start:]
+        # A PDF reader can return one line per cell or a complete table row.
+        # The printed tag and source label begin each row in either representation.
+        rows = re.split(r"(?<!\S)(R\d+)\s+(?=R-C-)", " ".join(schedule))
+        scheduled = rows[1::2]
+        details = dict(zip(scheduled, rows[2::2], strict=True))
+        assert placed and len(set(placed)) == len(placed) == len(devices)
+        assert sorted(scheduled) == sorted(placed)
+        rooms = {str(room["id"]): room["name"] for room in floor.rooms}
+        ordered = sorted(devices, key=lambda d: (round(d.x_mm, 2), round(d.y_mm, 2), d.label or ""))
+        for index, device in enumerate(ordered, start=1):
+            row = " ".join(details[f"R{index}"].split())
+            assert device.label and row.split()[0] == device.label
+            room_name = rooms[device.room_id]
+            assert re.search(rf"(?<!\S){re.escape(room_name)}(?!\S)", row), (device.label, room_name, row)
         for room in floor.rooms:
             count = sum(device.room_id == str(room["id"]) for device in devices)
             expected = f"{count} outlet" if count == 1 else f"{count} outlets"
@@ -341,10 +354,7 @@ async def test_e4_subtitles_count_ink_and_disclose_missing_room_geometry(actual_
             captions = {name, _short_room_caption(name)}
             notes = [plan[i + 1] for i, line in enumerate(plan[:-1]) if line in captions]
             assert notes == [expected if count else "Outlets pending"], (name, notes, count)
-            assert schedule.count(name) == count, (name, schedule.count(name), count)
-        assert placed and len(set(placed)) == len(placed) == len(devices)
-        assert sorted(scheduled) == sorted(placed)
-        printed_source_labels = [line.split(" / ", 1)[0] for line in lines if line.startswith("R-C-")]
+        printed_source_labels = re.findall(r"(?<!\S)R-C-[^\s/]+", " ".join(schedule))
         assert sorted(printed_source_labels) == sorted(device.label for device in devices)
 
 
