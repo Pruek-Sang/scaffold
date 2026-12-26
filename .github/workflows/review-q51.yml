@@ -1,0 +1,51 @@
+name: Q51 hosted review
+# Evidence for test files outside Fast and Full. Not a required check, no secrets, no deployment.
+on:
+  push:
+    branches: ['worker/codex/bim124-q51-followup-20261226']
+
+permissions:
+  contents: read
+
+jobs:
+  access:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [access, selected-c]
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_DB: scaffold_ci
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d scaffold_ci"
+          --health-interval 5s --health-timeout 5s --health-retries 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Install test dependencies
+        run: python -m pip install -q -r src/backend/requirements.txt -r scratch/ci/requirements.txt
+      - name: Install pinned PDF/A validator
+        if: matrix.group == 'current'
+        run: |
+          python scratch/ci/install_verapdf.py --directory "$RUNNER_TEMP/verapdf"
+          echo "SCAFFOLD_VERAPDF=$RUNNER_TEMP/verapdf/installed/verapdf" >> "$GITHUB_ENV"
+      - name: Run the group on isolated PostgreSQL
+        run: python -B scratch/ci/github/review_q51.py ${{ matrix.group }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: ${{ matrix.group }}-${{ github.run_attempt }}
+          path: _access_report
+          if-no-files-found: error
+          retention-days: 7
