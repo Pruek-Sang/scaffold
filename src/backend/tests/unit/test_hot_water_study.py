@@ -7,7 +7,7 @@ from shapely.geometry import LineString, Point
 
 from app.services.bim_lapin.pipe_route_review import review_routes
 from app.services.calculators.pipe_dimensions import pipe_size
-from app.services.hot_water_study import ARRANGEMENTS, ASSUMED, flow_lpm, study, table
+from app.services.hot_water_study import ARRANGEMENTS, ASSUMED, _shower_inlet, flow_lpm, study, table
 from app.services.sanitary_fixture_bodies import body_boxes, freeze_layout
 from app.services.sanitary_products import HOT_WATER_FIELD, hot_water_choice
 from app.services.sanitary_route_design import hot_points
@@ -86,6 +86,18 @@ def test_the_flow_follows_from_the_power():
 
 def test_the_panel_check_uses_the_schedule_of_the_house(monkeypatch):
     result, *_ = _run("muji-left", monkeypatch)
+    ref = result["arrangements"]["point_of_use"]["reference"]
+    assert ref["model"] == "DH-3WL1TW" and ref["inlet_range_kpa"] == [9.8, 380]
+    assert len(ref["inlets"]) == 2 and ref["level_above_floor_m"] == 1.6
+    assert "DH-3WL1TW" in str(table(result))
+    for inlet in ref["inlets"].values():
+        assert inlet["inlet_kpa"] == pytest.approx((20 - 1.25 - inlet["rise_m"]) * 9.80665, abs=0.01)
+    assert _shower_inlet(head_m=1.9, loss_m=1, rise_m=1.6)["screen"] == "LOW"
+    assert _shower_inlet(head_m=44, loss_m=1, rise_m=1.6)["screen"] == "HIGH"
+    assert _shower_inlet(head_m=20, loss_m=-1, rise_m=1.6)["inlet_kpa"] is None
+    previous = deepcopy(result)
+    previous["arrangements"]["point_of_use"].pop("reference")
+    assert "DH-3WL1TW" not in str(table(previous))
     board = result["panel"]
     assert board["without_heaters_a"]["L1"] == pytest.approx(67.49 - 2 * 3500 / 230, abs=0.01)
     rows = result["arrangements"]
@@ -116,6 +128,8 @@ def test_missing_cold_losses_do_not_imply_full_pump_pressure(monkeypatch):
     options = result["arrangements"]["multipoint"]["electricity"]["options"]
     assert options and all(row["inlet_pressure_ok"] is None for row in options)
     assert result["arrangements"]["central"]["inlet_bar"] is None
+    inlets = result["arrangements"]["point_of_use"]["reference"]["inlets"]
+    assert inlets and all(v["screen"] == "NEEDS_DATA" and v["inlet_kpa"] is None for v in inlets.values())
     assert "รอข้อมูลการสูญเสียแรงดันน้ำเย็น" in str(table(result))
 
 

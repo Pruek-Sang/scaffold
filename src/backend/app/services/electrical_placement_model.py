@@ -1777,7 +1777,7 @@ def with_equipment_levels(
     room_floors: dict[str, str], run_id: str,
 ) -> ElectricalPlacementModel:
     """Preliminary coordination anchors only. Retain the scope of the selected product."""
-    from app.services.calculators.equipment_selection import EDITION, SHOWER
+    from app.services.calculators.equipment_selection import EDITION, SHOWER, SHOWER_LEVEL_M, SHOWER_REFERENCE
     from app.services.exhaust_fans import FAN, TOP_GAP_M, mounting_height
 
     inventory = {c["circuit_id"]: c for c in calc["electrical"]["circuits"]}
@@ -1835,7 +1835,7 @@ def with_equipment_levels(
             else:
                 if c["unit_power_w"] != 3500:
                     return d
-                code, height = "DH-3WL1TW", 1.6
+                code, height = SHOWER_REFERENCE, SHOWER_LEVEL_M
                 ref.update(anchor="heater_reference", source=SHOWER, reference_range_m=[1.5, 1.7])
                 reason = f"{code} ระดับอ้างอิงกลางช่วง 1.50–1.70 ม. ต้องตรวจจุดน้ำและผนังยึดจริง"
             if not 0 < height < ceiling:

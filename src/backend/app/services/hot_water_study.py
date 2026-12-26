@@ -22,6 +22,9 @@ from typing import Any, cast
 from shapely import unary_union
 from shapely.geometry import LineString, Point, Polygon
 
+from app.services.calculators.equipment_selection import (
+    SHOWER_LEVEL_M, SHOWER_PRESSURE_KPA, SHOWER_PRESSURE_SOURCE, SHOWER_REFERENCE,
+)
 from app.services.calculators.sanitary import hazen_williamns_head_loss
 from app.services.generators.sanitary_route_model import SanitaryRouteModel, SanitarySegment
 from app.services.sanitary_fixture_bodies import body_boxes
@@ -307,6 +310,19 @@ def _panel_basis(electrical: Mapping[str, Any]) -> dict[str, Any]:
             "without_heaters_a": {k: round(currents[k] - heaters[k], 2) for k in currents}}
 
 
+def _shower_inlet(*, head_m: float, loss_m: float | None, rise_m: float) -> dict[str, Any]:
+    """Compare design head at a draft fixture datum. Never infer a static maximum or acceptance."""
+    low, high = SHOWER_PRESSURE_KPA
+    result: dict[str, Any] = {"rise_m": round(rise_m, 4), "inlet_kpa": None, "screen": "NEEDS_DATA"}
+    if (loss_m is None or not all(math.isfinite(v) for v in (head_m, loss_m, rise_m))
+            or head_m <= 0 or loss_m < 0):
+        return result
+    actual = (head_m - loss_m - rise_m) * 9.80665
+    result.update(inlet_kpa=round(actual, 2),
+                  screen="LOW" if actual < low else "HIGH" if actual > high else "WITHIN_REFERENCE_ONLY")
+    return result
+
+
 def _spread(base: Mapping[str, float], loads: Sequence[float]) -> dict[str, float]:
     """Put each heater on the phase with the least current. This is a check, not a circuit layout."""
     total = dict(base)
@@ -363,13 +379,25 @@ def study(choice: str, layout: Mapping[str, Any], model: SanitaryRouteModel, sce
         if name == "point_of_use":
             showers = [r for r in rows if r["kind"] == "shower"]
             power = ASSUMED["existing_shower_heater_w"]
+            entry["reference"] = {
+                "model": SHOWER_REFERENCE, "status": "PROVISIONAL_MODEL",
+                "inlet_range_kpa": list(SHOWER_PRESSURE_KPA), "source": SHOWER_PRESSURE_SOURCE,
+                "level_above_floor_m": SHOWER_LEVEL_M, "rated_voltage_v": 220,
+                "basis": "design head minus shared cold loss and elevation to assumed unit datum",
+                "inlets": {r["tag"]: _shower_inlet(
+                    head_m=pump_head, loss_m=None if cold_loss is None else float(cold_loss),
+                    rise_m=float(floors[r["floor_number"]]["elevation_m"]) - ground + SHOWER_LEVEL_M,
+                ) for r in showers},
+            }
             entry.update(
                 hot_outlets=len(showers), cold_only=[r["tag"] for r in rows if r["kind"] != "shower"],
                 electricity={"units": len(showers), "power_w": power, "phase_a": board["demand_a"], "main_a": board["main_a"],
                              "within_main": max(board["demand_a"].values()) <= board["main_a"],
+                             "phase_margin_a": {k: round(board["main_a"] - a, 2) for k, a in board["demand_a"].items()},
                              "basis": "the circuits already in the load schedule"},
                 flow_at_40c_lpm=round(flow_lpm(power, rise), 2),
-                missing=["heater model with an open outlet", "smallest and largest inlet pressure of that model"])
+                missing=["ยืนยันรุ่นและระดับน้ำเข้า", "วัดแรงดันขณะใช้งานพร้อมกันและเมื่อหยุดไหล",
+                         "ทวนแรงดันไฟและเมนกับวิศวกร"])
             continue
         try:
             router = _loaded_router(model, scene, panel)
@@ -546,8 +574,24 @@ def table(result: Mapping[str, Any]) -> list[list[Any]]:
             continue
         power = row["electricity"]
         if name == "point_of_use":
-            rows.append([names[name], "ไม่ต้องเดินท่อน้ำร้อน ใช้กับก๊อกผสมไม่ได้", f"{row['flow_at_40c_lpm']:g} ล./นาที ที่ 40 °C",
-                         f"ใช้วงจรเดิม สูงสุด {max(power['phase_a'].values()):g} จากเมน {power['main_a']:g} A", missing])
+            # Old frozen studies lack these fields. Do not retrofit a model to them.
+            flow = f"{row['flow_at_40c_lpm']:g} ล./นาที ที่ 40 °C"
+            load = f"ใช้วงจรเดิม สูงสุด {max(power['phase_a'].values()):g} จากเมน {power['main_a']:g} A"
+            ref = row.get("reference")
+            if ref:
+                low, high = ref["inlet_range_kpa"]
+                flow += f" · {ref['model']} เกณฑ์ {low:g}–{high:g} kPa"
+                for tag, inlet in ref["inlets"].items():
+                    if inlet["inlet_kpa"] is None:
+                        flow += f" · {tag} รอข้อมูลการสูญเสียแรงดันน้ำเย็น"
+                    else:
+                        note = {"HIGH": " สูงกว่าเกณฑ์", "LOW": " ต่ำกว่าเกณฑ์"}.get(inlet["screen"], "")
+                        flow += f" · {tag} ร่าง {inlet['inlet_kpa']:g} kPa{note}"
+                margins = power["phase_margin_a"]
+                margin = min(margins.values())
+                load += f" · ต่างจากพิกัด {margin:+.2f} A · ป้าย {ref['rated_voltage_v']} V"
+                load += f" / แบบ {result['assumed']['voltage_ln']:g} V"
+            rows.append([names[name], "ไม่ต้องเดินท่อน้ำร้อน ใช้กับก๊อกผสมไม่ได้", flow, load, missing])
         elif name == "multipoint":
             pressures = [r["inlet_bar"] for r in row["rooms"].values()]
             low = min(pressures) if pressures and None not in pressures else None

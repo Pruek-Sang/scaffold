@@ -139,7 +139,6 @@
  "tests/services/test_sanitary_annotation_layout.py",
  "tests/smoke/test_production_smoke.py",
  "tests/test_canvas_schema.py",
- "tests/test_child_resource_access.py",
  "tests/test_export_service.py",
  "tests/test_geometry_selection.py",
  "tests/test_layout_engine.py",
