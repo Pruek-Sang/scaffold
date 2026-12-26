@@ -1,0 +1,494 @@
+/* Sign-in and registration. Light, matte, and separate from the workspace theme. */
+.login-page {
+  container: login / inline-size;
+  color-scheme: light;
+  --login-ink: #122d30;
+  --login-key: #ba4222;
+  --login-soft: #435353;
+  --login-rule: #3257564d;
+  --blue: #1f6f8b;
+  color: var(--login-ink);
+  background: #f8f6ef;
+}
+
+.login-screen {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: 39% 61%;
+  align-items: center;
+  min-height: max(100vh, 600px);
+  min-height: max(100dvh, 600px);
+  overflow: clip;
+  background: linear-gradient(110deg, #fdfcf7 18%, #f2efe4);
+}
+
+.login-screen::before {
+  position: absolute;
+  z-index: 2;
+  inset: 12px;
+  border: 1px solid #1d474527;
+  content: "";
+  pointer-events: none;
+}
+
+/* --- Form --------------------------------------------------------------- */
+
+/* The whole form sits above the drawing, so no house part can cover it. */
+.login-page .login-card {
+  position: relative;
+  z-index: 3;
+  grid-area: 1 / 1;
+  width: min(75%, 320px);
+  gap: 15px;
+  margin-left: 14%;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  padding: 32px 0;
+}
+
+.login-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.login-brand svg {
+  width: 38px;
+  height: 42px;
+  color: var(--login-key);
+}
+
+.login-brand b {
+  font:
+    900 clamp(28px, 2.9cqw, 38px) / 1 "Arial Black",
+    Arial,
+    sans-serif;
+  letter-spacing: -0.06em;
+  transform: scaleY(1.06);
+}
+
+.login-page .eyebrow {
+  justify-self: start;
+  border-radius: 5px;
+  background: #153537;
+  color: #fff;
+  padding: 5px 10px;
+  font-family: var(--font-body);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0;
+}
+
+.login-page .login-card h1 {
+  color: inherit;
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.login-form {
+  display: grid;
+  gap: 13px;
+}
+
+.login-form label {
+  display: grid;
+  gap: 5px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.login-form input {
+  width: 100%;
+  min-width: 0;
+  height: 46px;
+  border: 1px solid #29505080;
+  border-radius: 6px;
+  background: #fffefa;
+  color: var(--login-ink);
+  padding: 0 14px;
+  font-size: 16px;
+  font-weight: 400;
+}
+
+.login-form button {
+  display: flex;
+  align-items: center;
+  border: 0;
+  font-family: inherit;
+}
+
+.login-totp {
+  justify-self: start;
+  gap: 7px;
+  min-height: 32px;
+  background: none;
+  color: var(--login-soft);
+  padding: 0;
+  font-size: 14px;
+}
+
+.login-totp svg {
+  color: var(--login-key);
+}
+
+.login-error {
+  border: 1px solid #a3261d66;
+  border-radius: 6px;
+  background: #fdecea;
+  color: #8f1d15;
+  padding: 10px 12px;
+  font-size: 14px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.login-submit {
+  justify-content: space-between;
+  min-height: 50px;
+  border-radius: 6px;
+  background: var(--login-key);
+  color: #fff;
+  padding: 0 18px;
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.login-submit:hover:enabled {
+  background: #a53718;
+}
+
+.login-submit:disabled {
+  cursor: progress;
+  opacity: 0.72;
+}
+
+.login-switch {
+  color: var(--login-soft);
+  font-size: 15px;
+  text-align: center;
+}
+
+.login-switch a {
+  display: inline-block;
+  color: var(--login-key);
+  padding: 4px;
+  font-weight: 700;
+}
+
+/* --- Drawing ------------------------------------------------------------- */
+
+.login-art {
+  position: relative;
+  isolation: isolate;
+  z-index: 1;
+  display: grid;
+  grid-area: 1 / 2;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  height: min(100%, 1100px);
+  padding: 30px 34px 28px 0;
+  pointer-events: none;
+}
+
+.login-art::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0 0 0 -20%;
+  background:
+    repeating-linear-gradient(27deg, #2a554609 0 1px, transparent 1px 33px),
+    repeating-linear-gradient(-27deg, #2a554609 0 1px, transparent 1px 33px);
+  content: "";
+  mask-image: linear-gradient(90deg, transparent, #000 37%);
+}
+
+.login-art-head,
+.login-model,
+.login-transport {
+  pointer-events: auto;
+}
+
+.login-art-head {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border-bottom: 1px solid var(--login-rule);
+  padding-bottom: 8px;
+}
+
+.login-art-name {
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.login-picks {
+  display: flex;
+  gap: 4px;
+}
+
+.login-picks button {
+  display: flex;
+  min-height: 40px;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: #345857;
+  padding: 0 10px;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.login-picks svg {
+  width: 28px;
+  height: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linejoin: round;
+  stroke-width: 1.9;
+}
+
+.login-picks button:hover {
+  background: #e1dccd;
+}
+
+.login-picks button[aria-pressed="true"] {
+  background: #153537;
+  color: #fff;
+}
+
+.login-picks button[aria-pressed="true"] svg {
+  stroke: #ffac73;
+}
+
+.login-model {
+  position: relative;
+  min-height: 0;
+  margin-left: -3%;
+}
+
+/* The height limit keeps the open west roof to the right of the form. */
+.login-houses {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-height: calc(68.5cqw - 372px);
+  margin: auto 0;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.login-houses .house-building {
+  isolation: isolate;
+}
+
+.login-houses :is(.house-facade, .house-west) {
+  filter: drop-shadow(-2px 6px 3px #202a281f);
+}
+
+.login-transport {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  min-height: 50px;
+  align-items: center;
+  gap: 14px;
+  border-top: 1px solid var(--login-rule);
+  padding-top: 8px;
+  font-size: 14px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.login-pause {
+  display: grid;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: var(--login-ink);
+  color: #fff;
+}
+
+.login-pause:hover {
+  background: var(--login-key);
+}
+
+.login-transport input {
+  flex: 1;
+  width: 60px;
+  min-width: 30px;
+  height: 32px;
+  accent-color: var(--login-key);
+}
+
+.login-art[data-playing="true"] .house-flow {
+  animation: house-flow 1.65s linear infinite;
+}
+
+@keyframes house-flow {
+  to {
+    stroke-dashoffset: -62;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .login-art[data-playing="true"] .house-flow {
+    animation: none;
+  }
+}
+
+/* --- Smaller screens ------------------------------------------------------ */
+
+@container login (max-width: 900px) {
+  .login-screen {
+    grid-template-columns: 42% 58%;
+  }
+
+  .login-page .login-card,
+  .login-card {
+    width: 80%;
+    margin-left: 11%;
+  }
+
+  .login-art {
+    height: min(100%, 720px);
+    padding: 28px 24px 24px 8px;
+  }
+
+  .login-houses {
+    max-height: 36cqw;
+  }
+
+  .login-art-name {
+    font-size: 16px;
+  }
+
+  .login-picks button {
+    gap: 4px;
+    padding: 0 6px;
+  }
+
+  .login-transport {
+    gap: 9px;
+  }
+}
+
+@container login (max-width: 625px) {
+  .login-screen {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .login-screen::before {
+    inset: 6px;
+  }
+
+  .login-page .login-card {
+    order: 2;
+    width: 100%;
+    max-width: 440px;
+    gap: 9px;
+    margin: 0 auto;
+    padding: 12px 22px 18px;
+  }
+
+  /* The wordmark moves above the drawing; the fields stay above its parts. */
+  .login-page .login-card {
+    position: static;
+  }
+
+  .login-card > * {
+    position: relative;
+    z-index: 3;
+  }
+
+  .login-card > .login-brand {
+    position: absolute;
+    top: 18px;
+    left: 20px;
+    margin: 0;
+  }
+
+  .login-brand svg {
+    width: 26px;
+    height: 29px;
+  }
+
+  .login-brand b {
+    font-size: 24px;
+  }
+
+  .login-page .login-card h1 {
+    font-size: 23px;
+  }
+
+  .login-form {
+    gap: 9px;
+  }
+
+  .login-form input {
+    height: 44px;
+  }
+
+  .login-totp,
+  .login-switch a {
+    min-height: 40px;
+  }
+
+  .login-switch a {
+    padding: 9px 4px;
+  }
+
+  .login-art {
+    flex: 1;
+    height: auto;
+    min-height: 290px;
+    padding: 54px 18px 0;
+  }
+
+  .login-art::before {
+    inset: 0;
+    mask-image: linear-gradient(
+      180deg,
+      transparent 7%,
+      #000 37% 82%,
+      transparent
+    );
+  }
+
+  .login-model {
+    margin-left: 0;
+  }
+
+  .login-houses {
+    max-height: none;
+  }
+
+  .login-art-head {
+    border-bottom: 0;
+    padding: 0;
+  }
+
+  .login-picks {
+    gap: 2px;
+  }
+
+  .login-transport {
+    border-bottom: 1px solid var(--login-rule);
+    padding: 3px 0;
+    font-size: 13px;
+  }
+}

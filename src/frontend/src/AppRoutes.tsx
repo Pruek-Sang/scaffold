@@ -1,6 +1,6 @@
-import { KeyRound } from "lucide-react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { type FormEvent, lazy, Suspense, useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { lazy, Suspense, useEffect } from "react";
+import { AuthPage, type ReturnState } from "./components/AuthPage/AuthPage";
 import ProjectCodeRedirect from "./components/ProjectCodeRedirect";
 import {
   Link,
@@ -9,15 +9,12 @@ import {
   Route,
   Routes,
   useLocation,
-  useNavigate,
 } from "react-router-dom";
 import {
   ApiError,
   explicitlySignedOut,
   fetchCurrentUser,
-  loginUser,
   refreshSession,
-  registerUser,
 } from "./services/scaffoldApi";
 import { useAuthStore } from "./stores/authStore";
 import { WorkspaceShell, FullPageStatus } from "./WorkspaceShell";
@@ -82,9 +79,6 @@ function LegacyCanvasRedirect() {
   const { search, hash } = useLocation();
   return <Navigate to={{ pathname: "/canvas", search, hash }} replace />;
 }
-
-/** Where the reader was going before sign-in. Only the router sets this, so it stays in the app. */
-type ReturnState = { returnTo?: string } | null;
 
 function RequireAuth() {
   const { pathname, search, hash } = useLocation();
@@ -169,141 +163,4 @@ function RequireAuth() {
   }
 
   return <Outlet />;
-}
-
-function AuthPage({ mode }: { mode: "login" | "register" }) {
-  const navigate = useNavigate();
-  const returnState = useLocation().state as ReturnState;
-  const queryClient = useQueryClient();
-  const setAccessToken = useAuthStore((state) => state.setAccessToken);
-  const [displayName, setDisplayName] = useState("");
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [totpCode, setTotpCode] = useState("");
-
-  const authMutation = useMutation({
-    mutationFn: async () => {
-      if (mode === "register") {
-        await registerUser({
-          display_name: displayName,
-          email,
-          password,
-        });
-      }
-      return loginUser({
-        email,
-        password,
-        totp_code: totpCode || undefined,
-      });
-    },
-    onSuccess: async (response) => {
-      setAccessToken(response.access_token);
-      await queryClient.invalidateQueries({ queryKey: ["me"] });
-      navigate(returnState?.returnTo ?? "/", { replace: true });
-    },
-  });
-
-  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    authMutation.mutate();
-  };
-
-  return (
-    <div className="auth-shell">
-      <section className="auth-card" aria-labelledby="auth-title">
-        <div className="auth-brand-row">
-          <div className="brand-mark">SC</div>
-          <div>
-            <p className="eyebrow">
-              {import.meta.env.VITE_AGY_TEST === "true"
-                ? "SCAFFOLD · AGY TEST · ใช้ข้อมูลจำลองเท่านั้น"
-                : "SCAFFOLD"}
-            </p>
-            <h1 id="auth-title">
-              {mode === "login"
-                ? "เข้าสู่ระบบ workspace"
-                : "สร้างบัญชี workspace"}
-            </h1>
-          </div>
-        </div>
-        <form className="auth-form" onSubmit={handleSubmit}>
-          {mode === "register" ? (
-            <label>
-              ชื่อที่แสดง
-              <input
-                autoComplete="name"
-                minLength={1}
-                onChange={(event) => setDisplayName(event.target.value)}
-                required
-                value={displayName}
-              />
-            </label>
-          ) : null}
-          <label>
-            อีเมล
-            <input
-              autoComplete="email"
-              onChange={(event) => setEmail(event.target.value)}
-              required
-              type="email"
-              value={email}
-            />
-          </label>
-          <label>
-            รหัสผ่าน
-            <input
-              autoComplete={
-                mode === "login" ? "current-password" : "new-password"
-              }
-              minLength={8}
-              onChange={(event) => setPassword(event.target.value)}
-              required
-              type="password"
-              value={password}
-            />
-          </label>
-          {mode === "login" ? (
-            <label>
-              TOTP ถ้ามี
-              <input
-                inputMode="numeric"
-                maxLength={6}
-                onChange={(event) => setTotpCode(event.target.value)}
-                pattern="[0-9]{6}"
-                value={totpCode}
-              />
-            </label>
-          ) : null}
-          {authMutation.isError ? (
-            <p className="auth-error" role="alert">
-              {authMutation.error instanceof Error
-                ? authMutation.error.message
-                : "เข้าสู่ระบบไม่สำเร็จ"}
-            </p>
-          ) : null}
-          <button
-            className="primary-action"
-            disabled={authMutation.isPending}
-            type="submit"
-          >
-            <KeyRound aria-hidden="true" size={17} />
-            {authMutation.isPending
-              ? "กำลังตรวจสอบ"
-              : mode === "login"
-                ? "เข้าสู่ระบบ"
-                : "สร้างบัญชีและเข้าใช้งาน"}
-          </button>
-        </form>
-        <p className="auth-switch">
-          {mode === "login" ? "ยังไม่มีบัญชี?" : "มีบัญชีแล้ว?"}{" "}
-          <Link
-            to={mode === "login" ? "/register" : "/login"}
-            state={returnState}
-          >
-            {mode === "login" ? "สร้างบัญชี" : "เข้าสู่ระบบ"}
-          </Link>
-        </p>
-      </section>
-    </div>
-  );
 }

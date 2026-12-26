@@ -1044,6 +1044,88 @@ test.describe("SCAFFOLD frontend smoke", () => {
     expect(downloads).toEqual(["owner-package.zip"]);
   });
 
+  for (const [width, height] of [[1440, 900], [1024, 768], [768, 1024], [390, 844]] as const) {
+    test(`sign-in fields stay clear of the open houses at ${width}px`, async ({ page }, info) => {
+      const problems: string[] = [];
+      page.on("console", message => { if (message.type() === "error") problems.push(message.text()); });
+      page.on("pageerror", error => problems.push(error.message));
+      await mockScaffoldApi(page);
+      // Reduced motion shows a chosen house at once, and must not start by itself.
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.setViewportSize({ width, height });
+      await page.goto("/login");
+      const show = page.getByTestId("house-showcase");
+      await expect(show.locator(".house-building")).toHaveCount(3);
+      await expect(show).toHaveAttribute("data-playing", "false");
+      await page.getByRole("button", { name: "ใช้รหัสยืนยันสองขั้นตอน (TOTP)" }).click();
+      await expect(page.getByLabel("รหัสยืนยัน 6 หลัก")).toBeFocused();
+      for (const house of ["บ้านจั่วดินเผา", "บ้านสวนลอยฟ้า", "บ้านจั่วคู่"]) {
+        await show.getByRole("button", { name: house, exact: true }).click();
+        await expect(show.locator(".login-art-name")).toHaveText(house);
+        for (const opening of ["45", "100"]) {
+          await show.getByRole("slider", { name: "แยกชิ้นส่วนบ้าน" }).fill(opening);
+          const covered = await page.evaluate(() => {
+            const fields = [...document.querySelectorAll<HTMLElement>(".login-card > *")]
+              .filter(field => field.offsetWidth).map(field => field.getBoundingClientRect());
+            return [...document.querySelectorAll<SVGGElement>(".house-part")].filter(part => {
+              const box = part.getBoundingClientRect();
+              return box.width > 0 && Number(part.style.opacity) > 0.02 && fields.some(field =>
+                box.left < field.right && box.right > field.left && box.top < field.bottom && box.bottom > field.top);
+            }).map(part => part.dataset.part);
+          });
+          expect(covered, `${house} at ${opening}%`).toEqual([]);
+        }
+      }
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      const name = `login-${width}.png`;
+      await page.screenshot({ fullPage: true, path: process.env.CI ? `../../_cb_live_report/${name}` : info.outputPath(name) });
+      expect(problems).toEqual([]);
+    });
+  }
+
+  test("signs in with a code while the sample houses are moving", async ({ page }) => {
+    await mockScaffoldApi(page);
+    const sent: unknown[] = [];
+    await page.route("**/api/v1/auth/login", async route => {
+      const body = route.request().postDataJSON() as { totp_code?: string };
+      sent.push(body);
+      if (body.totp_code) {
+        await fulfillJson(route, { access_token: "e2e-access-token", expires_in: 900, token_type: "bearer" });
+        return;
+      }
+      await fulfillJson(route, { detail: { code: "E401005", message: "ต้องใช้รหัสยืนยัน" } }, 401);
+    });
+    await page.goto("/login");
+    const show = page.getByTestId("house-showcase");
+    await expect(show).toHaveAttribute("data-playing", "true");
+    await page.getByLabel("อีเมล").pressSequentially("e2e.engineer@scaffold.local");
+    await page.getByLabel("รหัสผ่าน").pressSequentially("synthetic-pass");
+    await expect(show).toHaveAttribute("data-playing", "true");
+
+    await show.getByRole("button", { name: "หยุดภาพเคลื่อนไหว" }).click();
+    await expect(show).toHaveAttribute("data-playing", "false");
+    const slider = show.getByRole("slider", { name: "แยกชิ้นส่วนบ้าน" });
+    await slider.fill("60");
+    await expect(slider).toHaveValue("60");
+    await show.getByRole("button", { name: "บ้านจั่วคู่", exact: true }).click();
+    await expect(show).toHaveAttribute("data-playing", "true");
+    await expect(show).toHaveAttribute("data-playing", "false");
+    await expect(show.locator(".login-art-name")).toHaveText("บ้านจั่วคู่");
+    await expect(slider).toHaveValue("0");
+
+    await page.getByRole("button", { name: "เข้าสู่ระบบ" }).click();
+    await expect(page.getByRole("alert")).toBeVisible();
+    await expect(page.getByLabel("อีเมล")).toHaveValue("e2e.engineer@scaffold.local");
+    await page.getByLabel("รหัสยืนยัน 6 หลัก").fill("123456");
+    await page.getByRole("button", { name: "เข้าสู่ระบบ" }).click();
+    await expect(page).not.toHaveURL(/login/);
+    await expect(show).toHaveCount(0);
+    expect(sent).toEqual([
+      { email: "e2e.engineer@scaffold.local", password: "synthetic-pass" },
+      { email: "e2e.engineer@scaffold.local", password: "synthetic-pass", totp_code: "123456" },
+    ]);
+  });
+
   test("filters catalog client-side fast enough for the current smoke budget", async ({ page }) => {
     await mockScaffoldApi(page);
     await page.goto("/catalog?theme=day");
