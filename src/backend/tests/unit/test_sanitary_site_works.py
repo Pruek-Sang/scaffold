@@ -119,6 +119,19 @@ def test_treatment_tank_states_its_basis_and_access(drafted):
     assert row["boundary_gap_m"] >= 0.3
 
 
+def test_a_listed_tank_takes_the_size_of_its_product_and_another_volume_an_assumed_body(drafted):
+    (*source, sanitary, electrical), works = drafted
+    store, tank = ({n["id"]: n for n in works["nodes"]}[k] for k in ("WT-01", "ST-01"))
+    assert (store["body_model"], store["diameter_m"], store["top_m"]) == (
+        "DOS GREENERY 1000", 0.99, pytest.approx(store["bottom_m"] + 1.57))
+    assert tank["body_model"] is None and tank["diameter_m"] == 1.2
+    larger = design_site_works(*source, {**sanitary, "septic": {"tank_unit_sizes_l": [1500], "volume_l": 1400}}, electrical)
+    tank, = (n for n in larger["nodes"] if n["id"] == "ST-01")
+    # The shop sells the next size, which is wider than a cylinder of 1,500 litres.
+    assert (tank["body_model"], tank["diameter_m"]) == ("DOS HERO 1600", 1.56)
+    assert tank["top_m"] - tank["bottom_m"] == pytest.approx(1.41) and larger["treatment"]["litres"] == 1500
+
+
 def test_drains_move_away_from_a_rain_pit():
     source = _source("drawn")
     plain = design_site_works(*source)

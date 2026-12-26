@@ -327,9 +327,10 @@ def treatment_lines(works: dict[str, Any]) -> tuple[str, str]:
     """Sizing basis and access of the treatment tank. The product still decides its real body."""
     row = works["treatment"]
     needed = "–" if row["needed_l"] is None else f"{float(row['needed_l']):g}"
+    body = f"ขนาดถังเทียบ {row['body_model']} · " if row.get("body_model") else ""
     return (
         f"ST-01 ผู้ใช้ {row['occupants'] or '–'} คน · ปริมาตรที่คำนวณ {needed} ลิตร · ถังในแบบ {row['litres']:g} ลิตร "
-        "· รุ่น ปากท่อ ฐานและท่ออากาศรอผู้ผลิต",
+        f"· {body}รุ่น ปากท่อ ฐานและท่ออากาศรอผู้ผลิต",
         f"ฝาอย่างต่ำ {row['lid_m']:+.3f} · ห่างบ้าน {row['house_gap_m']:.2f} ม. · ห่างแนวเขต {row['boundary_gap_m']:.2f} ม. "
         "· ต้องเหลือทางเปิดฝาและสูบตะกอน",
     )

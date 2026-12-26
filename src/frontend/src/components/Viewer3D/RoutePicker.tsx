@@ -28,7 +28,8 @@ function groupRoutes(routes: ViewerRoute[]) {
   // Preserve the model's order within each circuit, including shared legs.
   return Array.from(groups, ([key, legs]) => {
     const first = legs[0]!;
-    const other = "unit_id" in first ? "ท่อแอร์ " + first.unit_id : "ท่อนอกบ้าน";
+    const other =
+      "unit_id" in first ? "ท่อแอร์ " + first.unit_id : "ท่อนอกบ้าน";
     const name = "circuit_id" in first ? first.circuit_id : other;
     const length = legs.reduce((sum, leg) => sum + leg.length_m, 0);
     return {

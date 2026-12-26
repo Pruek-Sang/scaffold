@@ -239,35 +239,33 @@ export function invalidRoutes(
     ...(s.layers.conduits ?? []),
     ...(s.layers.site_routes ?? []),
     ...(s.layers.cooling_routes ?? []),
-  ].some(
-    (r) => {
-      if (
-        !validId(r) ||
-        typeof r.from !== "string" ||
-        !r.from.trim() ||
-        typeof r.to !== "string" ||
-        !r.to.trim() ||
-        !Array.isArray(r.points) ||
-        !Number.isFinite(r.dn_mm) ||
-        r.dn_mm <= 0 ||
-        !Number.isFinite(r.length_m) ||
-        r.length_m <= 0 ||
-        r.points.length < 2
-      )
+  ].some((r) => {
+    if (
+      !validId(r) ||
+      typeof r.from !== "string" ||
+      !r.from.trim() ||
+      typeof r.to !== "string" ||
+      !r.to.trim() ||
+      !Array.isArray(r.points) ||
+      !Number.isFinite(r.dn_mm) ||
+      r.dn_mm <= 0 ||
+      !Number.isFinite(r.length_m) ||
+      r.length_m <= 0 ||
+      r.points.length < 2
+    )
+      return true;
+    let length = 0;
+    for (const [i, p] of r.points.entries()) {
+      if (!Array.isArray(p) || p.length !== 3 || !p.every(Number.isFinite))
         return true;
-      let length = 0;
-      for (const [i, p] of r.points.entries()) {
-        if (!Array.isArray(p) || p.length !== 3 || !p.every(Number.isFinite))
-          return true;
-        if (!i) continue;
-        const q = r.points[i - 1]!;
-        const d = Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
-        if (d === 0) return true;
-        length += d;
-      }
-      return Math.abs(length - r.length_m) > 0.0006;
-    },
-  );
+      if (!i) continue;
+      const q = r.points[i - 1]!;
+      const d = Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
+      if (d === 0) return true;
+      length += d;
+    }
+    return Math.abs(length - r.length_m) > 0.0006;
+  });
 }
 export function validateScene(s: Scene, project: string, run: string) {
   if (

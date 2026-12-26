@@ -779,6 +779,8 @@
         "tests/unit/test_sanitary_site_works.py::test_documents_reject_changed_works[mirrored]",
         "tests/unit/test_sanitary_site_works.py::test_drains_fall_through_every_chamber_to_the_road[drawn]",
         "tests/unit/test_sanitary_site_works.py::test_drains_fall_through_every_chamber_to_the_road[mirrored]",
+        "tests/unit/test_sanitary_site_works.py::test_a_listed_tank_takes_the_size_of_its_product_and_another_volume_an_assumed_body[drawn]",
+        "tests/unit/test_sanitary_site_works.py::test_a_listed_tank_takes_the_size_of_its_product_and_another_volume_an_assumed_body[mirrored]",
         "tests/unit/test_sanitary_site_works.py::test_drains_move_away_from_a_rain_pit",
         "tests/unit/test_sanitary_site_works.py::test_head_check_includes_the_tank_and_pump_pipes[drawn]",
         "tests/unit/test_sanitary_site_works.py::test_head_check_includes_the_tank_and_pump_pipes[mirrored]",

@@ -926,8 +926,20 @@ export default function Viewer({
           ))}
           {(
             [
-              ["conduits", "ท่อร้อยสายไฟ", s.layers.conduits, "#c33273", "#bd7814"],
-              ["site", "ท่อนอกบ้าน", s.layers.site_routes, "#1179cd", "#00866b"],
+              [
+                "conduits",
+                "ท่อร้อยสายไฟ",
+                s.layers.conduits,
+                "#c33273",
+                "#bd7814",
+              ],
+              [
+                "site",
+                "ท่อนอกบ้าน",
+                s.layers.site_routes,
+                "#1179cd",
+                "#00866b",
+              ],
               [
                 "cooling",
                 "คอยล์ร้อนและท่อแอร์",

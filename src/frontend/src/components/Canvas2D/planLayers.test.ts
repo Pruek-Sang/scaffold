@@ -27,7 +27,10 @@ describe("plan layers", () => {
       "CU-01",
     ]);
     // The pipe from the air conditioner upstairs passes here on its way to its unit.
-    expect(routes.get("CU-01:RF")).toMatchObject({ path: [], risers: [[4, 1]] });
+    expect(routes.get("CU-01:RF")).toMatchObject({
+      path: [],
+      risers: [[4, 1]],
+    });
     expect(routes.get("CU-01")!.path).toHaveLength(5);
     // The vertical part of the cold pipe is a mark, not a second line.
     expect(routes.get("cold")!.path).toEqual([

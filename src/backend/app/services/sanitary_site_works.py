@@ -39,7 +39,17 @@ ASSUMPTIONS = {
     "water_above_drain_m": WATER_ABOVE_DRAIN_M, "chamber_side_m": CHAMBER_M,
     "longest_run_between_chambers_m": CHAMBER_SPACING_M, "treatment_inlet_to_outlet_drop_m": TREATMENT_DROP_M,
     "storage_tank_and_pump_base": "ground floor level",
-    "tank_body": "equal height and diameter from the volume, enlarged by 10 percent, not a product size",
+    "tank_body": "width and height of a shop product of the same volume, else a cylinder enlarged by 10 percent",
+}
+# Product, width and height by kind and drafted litres. Read on homepro.co.th on 26 December 2026, not a selection.
+# The 1,500 litre treatment tank is not sold in this range, so the next size sets the room it needs.
+_SHOP = "https://www.homepro.co.th/p/"
+BODIES: dict[tuple[str, int], tuple[str, float, float, str]] = {
+    ("storage", 1000): ("DOS GREENERY 1000", 0.99, 1.57, _SHOP + "1138190"),
+    ("storage", 1500): ("DOS CHABA 1500", 1.16, 1.75, _SHOP + "1165441"),
+    ("treatment", 1500): ("DOS HERO 1600", 1.56, 1.41, _SHOP + "1138197"),
+    ("treatment", 1600): ("DOS HERO 1600", 1.56, 1.41, _SHOP + "1138197"),
+    ("treatment", 2000): ("DOS HERO 2000", 1.66, 1.54, _SHOP + "1138140"),
 }
 HOLDS = [
     "ระดับและตำแหน่งท่อระบายสาธารณะ ถ้าไม่มีต้องออกแบบบ่อซึมจากผลทดสอบการซึม",
@@ -95,9 +105,13 @@ class _Lot:
         return _clean((ax + s * ux + v * nx, ay + s * uy + v * ny, z) for s, v, z in points)
 
 
-def _body(litres: float) -> float:
-    """Diameter and height of the assumed tank body, rounded up to 50 mm."""
-    return float(round(math.ceil((4 * litres / 1000 / math.pi) ** (1 / 3) * 1.1 / 0.05 - 1e-9) * 0.05, 2))
+def _body(kind: str, litres: float) -> tuple[float, float, dict[str, Any]]:
+    """Width, height and origin of the tank body. Without a product, a cylinder rounded up to 50 mm."""
+    if product := BODIES.get((kind, int(litres))) if litres == int(litres) else None:
+        name, width, height, url = product
+        return width, height, {"body_model": name, "body_source": url}
+    side = float(round(math.ceil((4 * litres / 1000 / math.pi) ** (1 / 3) * 1.1 / 0.05 - 1e-9) * 0.05, 2))
+    return side, side, {"body_model": None, "body_source": None}
 
 
 def _one_tank(row: Any, name: str) -> float:
@@ -214,7 +228,7 @@ class _Site:
         if ds * wide < -0.5:
             raise SiteInputMissing("ท่อหลักเข้าถังบำบัดสวนกับทางออก")
         litres = _one_tank(sanitary.get("septic"), "ถังบำบัด")
-        body = _body(litres)
+        body, tall, origin = _body("treatment", litres)
         ts, tv = s1 + ds * body / 2, v1 + dv * body / 2
         treatment = Point(ts, tv).buffer(body / 2)
         if not self.inside.covers(treatment) or treatment.distance(self.house) < BODY_GAP_M:
@@ -233,7 +247,7 @@ class _Site:
         nodes = [self.node(
             "ST-01", "treatment_tank", f"ถังบำบัด {litres:g} ลิตร", "drain", (ts, tv), inlet_z,
             level_out_m=round(z, 3), diameter_m=body, top_m=round(inlet_z + 0.25, 3),
-            bottom_m=round(inlet_z + 0.25 - body, 3))]
+            bottom_m=round(inlet_z + 0.25 - tall, 3), **origin)]
         pipes, drains = [], []
         for number, ((first, a), (last, b)) in enumerate(pairwise(stops), 1):
             end = z - math.dist(a, b) * fall
@@ -257,7 +271,7 @@ class _Site:
         return {"nodes": nodes, "pipes": pipes, "drain_side": "right" if wide * lot.frontage_sign > 0 else "left",
                 "treatment": {
                     "occupants": (sanitary.get("demand_basis") or {}).get("occupants"),
-                    "needed_l": septic.get("volume_l"), "litres": litres,
+                    "needed_l": septic.get("volume_l"), "litres": litres, "body_model": origin["body_model"],
                     "lid_m": round(max(0.0, inlet_z + 0.25), 3),
                     "house_gap_m": round(treatment.distance(self.house), 3),
                     "boundary_gap_m": round(min(ts, lot.width - ts, tv, lot.depth - tv) - body / 2, 3)},
@@ -279,8 +293,8 @@ class _Site:
         size, material = header.segment.diameter_mm, header.segment.material
         nominal = int((sanitary.get("route_constraints") or {}).get("main_supply_diameter_mm") or size)
         litres = _one_tank(sanitary.get("tank"), "ถังเก็บน้ำ")
-        width = _body(litres)
-        (s, v), line = self._storage_place(pump, cs, width, nominal / 2000)
+        width, tall, origin = _body("storage", litres)
+        (s, v), line = self._storage_place(pump, cs, width, tall, nominal / 2000)
         reach = width / 2 / math.dist((s, v), pump)
         outlet = s + (ps - s) * reach, v + (pv - v) * reach, floor + 0.15
         suction = lot.world([outlet, (ps, pv, floor + 0.15)])
@@ -291,7 +305,7 @@ class _Site:
                 self.node("CW-01", "water_connection", "จุดต่อน้ำประปา", "supply", (cs, 0.0), -BURIED_WATER_M),
                 self.node("WM-01", "water_meter", "มิเตอร์และวาล์ว V-01", "supply", (cs, METER_M), -BURIED_WATER_M),
                 self.node("WT-01", "storage_tank", f"ถังเก็บน้ำ {litres:g} ลิตร", "supply", (s, v), floor + 0.15,
-                          diameter_m=width, top_m=round(floor + width, 3), bottom_m=round(floor, 3)),
+                          diameter_m=width, top_m=round(floor + tall, 3), bottom_m=round(floor, 3), **origin),
                 self.node("PU-01", "pump", f"ปั๊ม {pump_model}".strip(), "supply", pump, floor + 0.15,
                           level_out_m=round(floor + 0.5, 3)),
                 self.node("IN-01", "house_entry", f"ต่อเข้า {header.segment.segment_id}", "supply",
@@ -321,7 +335,7 @@ class _Site:
                                   "level_m": round(z, 3), "wall_m": round(part.length, 3)})
         return found
 
-    def _storage_place(self, pump: XY, entry_s: float, width: float, radius: float) -> tuple[XY, list[XYZ]]:
+    def _storage_place(self, pump: XY, entry_s: float, width: float, tall: float, radius: float) -> tuple[XY, list[XYZ]]:
         """Nearest tank position to the pump that stays clear and that the buried line can reach."""
         doors = [Point(self.lot.local(*row["center_m"][:2])).buffer(row["width_m"] / 2 + 0.6)
                  for row in self.scene.get("openings") or [] if float(row["z_bottom_m"]) < self.floor + 0.1
@@ -336,14 +350,16 @@ class _Site:
                     or any(tank.distance(line) < BODY_GAP_M for line, _ in self.drains)
                     or any(tank.intersects(door) for door in doors)):
                 continue
-            if (line := self._incoming(s, v, entry_s, width, radius)) is not None:
+            if (line := self._incoming(s, v, entry_s, width, tall, radius)) is not None:
                 return (s, v), line
         raise SiteInputMissing("ไม่มีที่วางถังเก็บน้ำใกล้ปั๊มที่พ้นบ้าน ประตู และท่อระบาย")
 
-    def _incoming(self, s: float, v: float, entry_s: float, width: float, radius: float) -> list[XYZ] | None:
+    def _incoming(
+        self, s: float, v: float, entry_s: float, width: float, tall: float, radius: float,
+    ) -> list[XYZ] | None:
         """The buried line to one tank position, or None when it meets a drain or a structure."""
         side = 1 if self.water_s > s else -1
-        near, top = s + side * (width / 2 + 0.15), self.floor + width - 0.15
+        near, top = s + side * (width / 2 + 0.15), self.floor + tall - 0.15
         if (self.water_s - near) * side < 0:
             return None
         buried = [(entry_s, 0.0), (entry_s, METER_M), (self.water_s, METER_M), (self.water_s, v), (near, v)]
