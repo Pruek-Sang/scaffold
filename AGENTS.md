@@ -1,5 +1,9 @@
 # SCAFFOLD — Agent Constitution
 
+## Central queue · 2026-12-27 ICT · Codex coordinates temporarily
+
+Read [the central queue](src/docs/outputs/ACTIVE_RELAY_BOARD.md#queue) or `queue.items` in [the JSON board](src/docs/outputs/ACTIVE_RELAY_BOARD.json) first. It gives the owner, state, blocker and next step of 53 items and supersedes older status and queue order below. Codex temporarily coordinates the queue and owns CI review, merges into main, Full + ROUND, receipts and the backup branch. Claude sends pull requests for its assigned rows. Antigravity checks the existing Q46 batch, which must not be sent again. No production. PRELIMINARY / NOT FOR CONSTRUCTION · Engineering HOLD.
+
 ## MUJI + HIP · ปิดงานซอฟต์แวร์เบื้องต้นครบ 6 ใบ · 2026-12-22 ICT
 
 **ปิดเพิ่ม #154, #153, #150, #152 และ #158** รวม #151 ที่ปิดก่อนหน้า ครบ 6/6 ในคิวนี้ [PR #164](https://github.com/Pruek-Sang/scaffold/pull/164) รวมเข้า main แล้ว [Full + ROUND 50887852382](https://github.com/Pruek-Sang/scaffold/actions/runs/50887852382) attempt 1 ที่ [b768876f](https://github.com/Pruek-Sang/scaffold/commit/b768876f687fa7fbfe7a5db0c7f6f308adae5337) ผ่าน Fast 589, Full 2,146, ROUND 45 ครบสี่กลุ่ม ไม่พบ regression ใหม่
@@ -8,7 +12,7 @@
 
 ## Current parallel handoff
 
-Read [the assignment table](src/docs/outputs/ACTIVE_RELAY_BOARD.md#parallel) and the JSON parallel_work entry first. Codex owns shared files, the board, integration and closure. Separate worktrees on the same base are allowed. Use the three worker prefixes only on revisions containing worker-scoped in scaffold.yml. Worker results cannot close tickets. Require normal Fast on integration pushes and PRs into main, then main Full + ROUND and a receipt per ticket. GitHub-hosted Linux only. Never use production as part of this workflow. These rules supersede historical queue, single-worktree, local and CircleCI instructions below.
+Read the central queue above first. [The assignment table](src/docs/outputs/ACTIVE_RELAY_BOARD.md#parallel) and the JSON parallel_work entry hold earlier assignments. Codex owns shared files, the board, integration and closure. Separate worktrees on the same base are allowed. Use the three worker prefixes only on revisions containing worker-scoped in scaffold.yml. Worker results cannot close tickets. Require normal Fast on integration pushes and PRs into main, then main Full + ROUND and a receipt per ticket. GitHub-hosted Linux only. Never use production as part of this workflow. These rules supersede historical queue, single-worktree, local and CircleCI instructions below.
 
 ## ประวัติการส่งต่อ · สถานะและลำดับเก่าด้านล่างใช้ดูย้อนหลังเท่านั้น
 

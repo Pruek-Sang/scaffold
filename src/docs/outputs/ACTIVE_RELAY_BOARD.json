@@ -1,6 +1,501 @@
 {
   "schema": "scaffold.multi_agent_relay_board/2",
-  "updated_at_ict": "2026-12-23T04:19:44+07:00",
+  "updated_at_ict": "2026-12-27T06:13:18+07:00",
+  "queue": {
+    "as_of_ict": "2026-12-27T06:13:18+07:00",
+    "coordinator": "Codex",
+    "coordinator_scope": "temporary",
+    "main": "5652d208976c14eb30687fe458b5054dda63c12a",
+    "web_test": "5652d208976c14eb30687fe458b5054dda63c12a",
+    "notice": "PRELIMINARY / NOT FOR CONSTRUCTION · Engineering HOLD",
+    "supersedes": "Older status, queue order and coordinator entries in this file",
+    "rules": [
+      "Codex ประสานงานชั่วคราว ดู CI รวมเข้า main, Full + ROUND, ใบรับและกิ่งสำรอง",
+      "Claude ทำงานพัฒนาและบอร์ดตามที่ได้รับมอบ ส่ง PR ให้ Codex รวม",
+      "Antigravity ตรวจเว็บทดสอบ Q46 ชุดเดิม 23 คิว 442 จุด ห้ามส่งซ้ำ",
+      "ทดสอบบน GitHub Actions Linux เท่านั้น ห้ามแตะ Production",
+      "สถานะ MERGED หรือ WEB_ACCEPTED ยังไม่ใช่ผลตรวจบนเว็บหรือการรับรองทางวิศวกรรม"
+    ],
+    "items": [
+      {
+        "id": "Q01",
+        "priority": "P0",
+        "title": "ตรวจเว็บ 12 Run ของ 705c47141",
+        "owner": "Antigravity",
+        "state": "DONE 12/12",
+        "waits_for": "ไม่มี",
+        "next": "ข้อที่พบแยกไป Q03, Q06, Q10, Q12, Q20 และ Q21"
+      },
+      {
+        "id": "Q02",
+        "priority": "P0",
+        "title": "PR 197 ต่ออายุล็อกอิน ท่อข้ามระเบียง หมายเหตุแบบ",
+        "owner": "Claude Release",
+        "state": "DONE · WEB_199",
+        "waits_for": "ไม่มี",
+        "next": "เก็บผลเว็บเดิมใน Q06 ไม่ส่งซ้ำ"
+      },
+      {
+        "id": "Q03",
+        "priority": "P0",
+        "title": "PR 198 ล็อกแผงสลับห้องเมื่อเปิดรุ่นเก่า",
+        "owner": "Claude Release",
+        "state": "DONE · WEB_199",
+        "waits_for": "ไม่มี",
+        "next": "เก็บผลเว็บเดิมใน Q06 ไม่ส่งซ้ำ"
+      },
+      {
+        "id": "Q04",
+        "priority": "P0",
+        "title": "CI หลังรวม PR 196 (กล่องหุ้มคานใต้หลังคา)",
+        "owner": "Claude วิศวกรรม",
+        "state": "DONE · WEB_199",
+        "waits_for": "ไม่มี",
+        "next": "คง HOLD ด้านความสูงใต้คาน S04 ใน Q17"
+      },
+      {
+        "id": "Q05",
+        "priority": "P0",
+        "title": "Deploy [AGY TEST] รอบถัดไปครั้งเดียว",
+        "owner": "Claude Release",
+        "state": "DONE",
+        "waits_for": "ไม่มี",
+        "next": "ห้าม Deploy รอบใหม่จน AGY ตรวจ Q06 จบ · รวม main ได้แล้ว"
+      },
+      {
+        "id": "Q06",
+        "priority": "P0",
+        "title": "AGY ตรวจซ้ำบน SHA ที่ Deploy ใน Q05",
+        "owner": "Antigravity",
+        "state": "DONE · 12/12",
+        "waits_for": "W194-03 แยก Q20 · Q08 รอหน้าจอ",
+        "next": "ใช้ผลเดิมกับ Q07 · ไม่ส่ง WEB_199 ซ้ำ · ยังไม่อนุมัติปล่อยรุ่นใหม่"
+      },
+      {
+        "id": "Q07",
+        "priority": "P1",
+        "title": "เทียบ 124 ภาพ 30 ชุดกับไฟล์เว็บ",
+        "owner": "Claude Release",
+        "state": "HOLD · VISUAL 1416/1488 · PARTIAL 1428/1488",
+        "waits_for": "เว็บ Q46 อีก 60 คู่ · ทวนการแสดงสมการแทนค่า 3-39 และข้อขาดจากภาพเดิม",
+        "next": "เก็บผลเดิมและคำแก้ AGY · ใช้รายการตรวจที่เตรียมไว้รอบเดียว ไม่ส่งซ้ำ"
+      },
+      {
+        "id": "Q08",
+        "priority": "P1",
+        "title": "CADCraft P-201, E-101 และ DWG/IFC จากไฟล์เว็บ",
+        "owner": "Codex",
+        "state": "PR #216 · CI · DXF HOLD",
+        "waits_for": "ทวนภาพและหลักฐาน 25 เกณฑ์ราย Run",
+        "next": "Codex ดู CI ของ #216 แล้วเทียบภาพรุ่นใหม่ก่อนพิจารณา DXF"
+      },
+      {
+        "id": "Q09",
+        "priority": "P1",
+        "title": "หน้า Login รุ่น matte-detail ที่อนุมัติ",
+        "owner": "Claude UI",
+        "state": "DONE · WEB_199",
+        "waits_for": "ไม่มี",
+        "next": "ผล WEB_199 คงเดิม · เมื่อรุ่นมี Q53 ใช้เกณฑ์ใหม่เฉพาะหน้าเว็บภายนอก ไม่คืนปุ่มเลื่อนหรือคำไทยเดิมตามภาพเก่า"
+      },
+      {
+        "id": "Q10",
+        "priority": "P1",
+        "title": "FIND-08 เมนูชั้นงาน 2D (CP0–CP5)",
+        "owner": "Claude UI",
+        "state": "MERGED · AGY 10 CAPTURES · REVIEW",
+        "waits_for": "รอผล AGY Q46",
+        "next": "AGY ตรวจเมนูชั้นงานบนเว็บทดสอบรอบ Q46"
+      },
+      {
+        "id": "Q11",
+        "priority": "P2",
+        "title": "ภาพตัวอย่าง Docs และหน้าอื่น",
+        "owner": "Codex",
+        "state": "IMPLEMENTED · #213 · CI",
+        "waits_for": "ทวนโค้ดและ GitHub Actions",
+        "next": "ตรวจ V1 → V2 → V3 → V1 สิทธิ์ในโครงการเดียวกัน ไฟล์ตรงรุ่น และราคาแยกสถานะ"
+      },
+      {
+        "id": "Q12",
+        "priority": "P2",
+        "title": "หน้ารวมสำหรับเปิดรุ่นเก่า",
+        "owner": "Codex",
+        "state": "IMPLEMENTED · #213 · CI",
+        "waits_for": "ทวนโค้ดและ GitHub Actions",
+        "next": "ตรวจ V1 → V2 → V3 → V1 สิทธิ์ในโครงการเดียวกัน ไฟล์ตรงรุ่น และราคาแยกสถานะ"
+      },
+      {
+        "id": "Q13",
+        "priority": "P2",
+        "title": "เครื่องหมายรูปตัด A บังวงกลมแนวเสา 2 ใน FLR-PLAN-PDF ของ HIP ขวา",
+        "owner": "Claude วิศวกรรม",
+        "state": "DONE · WEB_199",
+        "waits_for": "ไม่มี",
+        "next": "เก็บผลเว็บเดิมใน Q06 ไม่ส่งซ้ำ"
+      },
+      {
+        "id": "Q14",
+        "priority": "P2",
+        "title": "เส้นชี้ชื่อห้องโถง MUJI ใน E-101 ทับแนวผนัง",
+        "owner": "Codex",
+        "state": "MERGED · FULL_ROUND_PASS · WEB_ACCEPTED",
+        "waits_for": "เว็บ Q46 และ Q08 CADCraft",
+        "next": "Claude งดเปิด PR รวมกิ่ง สั่ง CI หรือ Deploy ซ้อน · เก็บผล 381aa99fa แยกจากเว็บ WEB_199 · ทวนเส้นชี้ E-101/E-102 ในรอบที่มีการแก้"
+      },
+      {
+        "id": "Q15",
+        "priority": "P2",
+        "title": "ฐานอ้างอิงไทย 163 รายการ 9fb268a97",
+        "owner": "Claude วิศวกรรม",
+        "state": "DONE · REFERENCE_ONLY",
+        "waits_for": "ไม่มี",
+        "next": "เก็บเป็นอ้างอิง ห้ามรวมทั้งชุด · ผลกระทบต่อแบบอยู่ใน Q24"
+      },
+      {
+        "id": "Q16",
+        "priority": "P1",
+        "title": "เอกสารส่งงานวิศวกรรม 9 ข้อหลัง PR 196",
+        "owner": "Claude วิศวกรรม",
+        "state": "DONE",
+        "waits_for": "ไม่มี",
+        "next": "Q06 ตรวจระดับและแบบแล้ว คง S04 ที่ Q17"
+      },
+      {
+        "id": "Q17",
+        "priority": "P2",
+        "title": "คำตอบเจ้าของและวิศวกร 26 กลุ่ม",
+        "owner": "เจ้าของ/วิศวกร",
+        "state": "HOLD 3/26",
+        "waits_for": "คำตอบเจ้าของ หน้างาน ผู้ขาย และวิศวกร",
+        "next": "เหลือ 13 กลุ่มจากหน้างาน/ผู้ขาย และ 10 กลุ่มให้วิศวกรยืนยัน · P03 และ E02 ได้รุ่นเทียบจาก Q41 และ Q44 ก่อน แต่ยังต้องยืนยันรุ่นที่ซื้อจริง · เพิ่มจาก MEP อีก 5 ข้อให้วิศวกรดู M01–M05: เมน HIP 39.01/40 A · แรงดันน้ำเครื่องทำน้ำอุ่น · ถังดักไขมัน 30 ลิตร · ทับหลังหน้าต่างครัว HIP · ฝาถังบำบัด MUJI ซ้าย"
+      },
+      {
+        "id": "Q18",
+        "priority": "P1",
+        "title": "นำบอร์ดกลางและ AGENTS.md ฉบับปัจจุบันขึ้น GitHub",
+        "owner": "Claude Release",
+        "state": "PR PREP · รอ Codex รวม",
+        "waits_for": "Codex ตรวจและรวม PR",
+        "next": "หลังรวมให้เทียบฉบับ GitHub กับคิวในเครื่องครบ 53 แถว"
+      },
+      {
+        "id": "Q19",
+        "priority": "P3",
+        "title": "กิ่งสำรอง codex/phase28-engineer-ready-cad",
+        "owner": "Codex",
+        "state": "DONE · FF 5652d2089",
+        "waits_for": "ไม่มี",
+        "next": "ทวนและปรับแบบ fast-forward อีกครั้งเมื่อ main รับงานรอบใหม่"
+      },
+      {
+        "id": "Q20",
+        "priority": "P2",
+        "title": "คลิกฐานราก 3D ไม่ตอบบน MUJI ซ้ายและ HIP ซ้าย",
+        "owner": "Antigravity",
+        "state": "OPEN · W194-03 · WEB_ACCEPTED",
+        "waits_for": "ยืนยันบนเว็บทดสอบใน Q46 ยังไม่มี DOM event และผล raycast จริง",
+        "next": "Q46 ใช้วิธีและช่องบันทึกที่ Codex เตรียมไว้ ด้วยพิกัด CSS จากกรอบ canvas จริง ไม่ใช้การหารด้วย devicePixelRatio · ถ้าคลิกกลางฐานถูกพิกัดแล้วยังไม่ตอบ เธรด UI รับกลับมาแก้ · ไม่ใช้ F9 ข้าม Run"
+      },
+      {
+        "id": "Q21",
+        "priority": "P3",
+        "title": "ส่งออก lapin-3d-package.zip ได้ error 500 ระหว่างตรวจรุ่นร่าง",
+        "owner": "Claude Release",
+        "state": "DONE · WEB_199",
+        "waits_for": "ไม่มี",
+        "next": "เก็บผลเว็บเดิมใน Q06 ไม่ส่งซ้ำ"
+      },
+      {
+        "id": "Q22",
+        "priority": "P1",
+        "title": "HIP วงเปิดประตู D107 ทับพื้นที่ทำงานหน้าตู้ไฟ LP-1 ทั้งซ้ายและขวา",
+        "owner": "Claude วิศวกรรม",
+        "state": "MERGED · WEB_ACCEPTED",
+        "waits_for": "รอผล AGY Q46",
+        "next": "ตรวจบนเว็บทดสอบรอบ Q46"
+      },
+      {
+        "id": "Q23",
+        "priority": "P2",
+        "title": "ป้ายใน CAD ทับหรืออ่านยาก 47 รายการตรวจ รวมทุกหลัง",
+        "owner": "Claude วิศวกรรม",
+        "state": "MERGED · WEB_ACCEPTED",
+        "waits_for": "Q45 ผ่าน · รอ Q08 และผลตรวจ Q46",
+        "next": "ยืนยันกับภาพจริงว่าป้ายทั้ง 47 จุดไม่ทับ · รวม Q14"
+      },
+      {
+        "id": "Q24",
+        "priority": "P2",
+        "title": "ตรวจว่าแถวผิดของฐานอ้างอิง Q15 เข้าแบบ รายการคำนวณ หรือ BOQ หรือไม่",
+        "owner": "Claude วิศวกรรม",
+        "state": "DONE",
+        "waits_for": "ไม่มี",
+        "next": "ไม่มี · แถวผิดทั้งห้าไม่เข้าแบบ รายการคำนวณ หรือ BOQ"
+      },
+      {
+        "id": "Q25",
+        "priority": "P2",
+        "title": "HIP ฐาน F5 ระยะหุ้มเหล็กตอม่อ 49 มม. เกณฑ์ 50 มม.",
+        "owner": "Claude วิศวกรรม",
+        "state": "MERGED · WEB_ACCEPTED",
+        "waits_for": "รอผล AGY Q46",
+        "next": "ตรวจบนเว็บทดสอบรอบ Q46"
+      },
+      {
+        "id": "Q26",
+        "priority": "P2",
+        "title": "ทับหลัง S07 ไม่อยู่ในโมเดล 3D และ IFC",
+        "owner": "Claude วิศวกรรม",
+        "state": "MERGED · WEB_ACCEPTED",
+        "waits_for": "รอผล AGY Q46",
+        "next": "ตรวจบนเว็บทดสอบรอบ Q46"
+      },
+      {
+        "id": "Q27",
+        "priority": "P3",
+        "title": "ราคาเหล็ก C200×75×20×2.3 ของ MUJI (RB-S01, EB-01)",
+        "owner": "Codex",
+        "state": "MERGED · FULL_ROUND_PASS · WEB_ACCEPTED · PRICE_HOLD",
+        "waits_for": "เว็บ Q46 · ใบเสนอราคา RB-S01 ยาว 7.2 ม.",
+        "next": "Claude งดเปิด PR รวมกิ่ง สั่ง CI หรือ Deploy ซ้อน · 381aa99fa ผ่าน CI · AGY ครบ 12 กรณี · ใบขอราคาพร้อม ห้ามสมมติรอยต่อ"
+      },
+      {
+        "id": "Q28",
+        "priority": "P2",
+        "title": "หัวข้องบหน้าเว็บเขียน PROVISIONAL ตายตัวแม้ราคายังไม่ครบ",
+        "owner": "Claude UI",
+        "state": "MERGED · WEB_ACCEPTED",
+        "waits_for": "รอผล AGY Q46",
+        "next": "ตรวจหัวข้องบบนเว็บทดสอบรอบ Q46"
+      },
+      {
+        "id": "Q29",
+        "priority": "P2",
+        "title": "ทดสอบเปิดและคำนวณไฟล์ BOQ ใหม่ รวมกรอกแล้วล้างค่า",
+        "owner": "Claude Release",
+        "state": "DONE · Q45_PASS",
+        "waits_for": "ไม่มี",
+        "next": "เก็บผล CI ของหัวเดิม แยกจากผลเว็บ"
+      },
+      {
+        "id": "Q30",
+        "priority": "P2",
+        "title": "ทดสอบ IFC กรณีชิ้นจริงหายแต่ชื่อยังอยู่ และจำนวนครบแต่จับคู่ผิด",
+        "owner": "Claude วิศวกรรม",
+        "state": "MERGED · WEB_ACCEPTED",
+        "waits_for": "รอผล AGY Q46",
+        "next": "ตรวจบนเว็บทดสอบรอบ Q46"
+      },
+      {
+        "id": "Q31",
+        "priority": "P3",
+        "title": "ทดสอบสารบัญชุดส่งมอบเทียบไฟล์ที่อยู่ใน ZIP จริง",
+        "owner": "Claude Release",
+        "state": "DONE · Q45_PASS",
+        "waits_for": "ไม่มี",
+        "next": "แยกจาก Q47 ที่ยังขาด ZIP ของ Run จริง"
+      },
+      {
+        "id": "Q32",
+        "priority": "P2",
+        "title": "แยกราคาตู้เมนตามเฟสและพิกัด และแยกราคาผิวพื้นตามวัสดุ",
+        "owner": "Claude วิศวกรรม",
+        "state": "MERGED · WEB_ACCEPTED",
+        "waits_for": "รอผล AGY Q46 ที่รวม #204",
+        "next": "ตรวจบนเว็บใน Q46 · ราคาตู้เป็นค่าเทียบ (ASSUMED) รอใบเสนอราคาตู้จริง"
+      },
+      {
+        "id": "Q33",
+        "priority": "P3",
+        "title": "เทียบฐานรากดิน 50 กับ 80 kPa โดยเปลี่ยนค่าเดียว",
+        "owner": "Claude วิศวกรรม",
+        "state": "MERGED · WEB_ACCEPTED",
+        "waits_for": "รอผล AGY Q46",
+        "next": "ทวน Run คู่ที่ต่างเฉพาะค่าดิน 50 กับ 80 kPa แยกผลจากการเปลี่ยนชนิดฐาน · เก็บหลักฐานใน Q46 และรอ G01 ก่อนใช้งานจริง"
+      },
+      {
+        "id": "Q34",
+        "priority": "P3",
+        "title": "หน้าสรุปความต่าง V1 กับ V2 แยกสาขาและราคา",
+        "owner": "Codex",
+        "state": "IMPLEMENTED · #213 · CI",
+        "waits_for": "ทวนโค้ดและ GitHub Actions",
+        "next": "ตรวจ V1 → V2 → V3 → V1 สิทธิ์ในโครงการเดียวกัน ไฟล์ตรงรุ่น และราคาแยกสถานะ"
+      },
+      {
+        "id": "Q35",
+        "priority": "P3",
+        "title": "งานนอกบ้านและระบบเลือกเพิ่ม (รั้ว ประตูรั้ว ลาน ไฟภายนอก สื่อสาร กล้อง PV EV ไฟสำรอง ล่อฟ้า)",
+        "owner": "Codex",
+        "state": "IMPLEMENTED · #213 · CI",
+        "waits_for": "ตรวจส่วนเพิ่มและการคิดยอดซ้ำ",
+        "next": "รักษายอดพื้นฐานตาม Run เพิ่มเฉพาะรายการที่เลือกและตรวจแล้ว แยกรอราคา"
+      },
+      {
+        "id": "Q36",
+        "priority": "P3",
+        "title": "จัดกลุ่มรายการท่อร้อยสายใน 3D ตามวงจร",
+        "owner": "Claude UI",
+        "state": "MERGED · WEB_ACCEPTED",
+        "waits_for": "รอผล AGY Q46 ที่รวม #205",
+        "next": "ตรวจบนเว็บใน Q46"
+      },
+      {
+        "id": "Q37",
+        "priority": "P3",
+        "title": "ทวน checklist ใน GitHub issue 17 ข้อกับงานที่เสร็จแล้ว",
+        "owner": "Codex",
+        "state": "IN_PROGRESS · #212 #215 · #44 PREP · 139 OPEN",
+        "waits_for": "ผลรวมงานและหลักฐานรายข้อ",
+        "next": "17 Issues เหลือ 139 ช่องรวมรายการย่อย ตรวจ #42–43 และ #46–48 หลัง CI · Claude ทำ #44 เฉพาะ DoD §4.4 ใน PR แยก ยังไม่ปิด Issue"
+      },
+      {
+        "id": "Q38",
+        "priority": "P1",
+        "title": "HIP ฐาน PC5 (B-2) ใช้เสาเข็มเกินกำลัง 105 % แต่เอกสารไม่เตือน",
+        "owner": "Claude วิศวกรรม",
+        "state": "MERGED · WEB_ACCEPTED",
+        "waits_for": "รอผล AGY Q46",
+        "next": "ตรวจบนเว็บทดสอบรอบ Q46"
+      },
+      {
+        "id": "Q39",
+        "priority": "P2",
+        "title": "วัสดุพื้น ช่องเครื่องซักผ้า และชื่อบ้านบนปก ตามคำตอบเจ้าของ",
+        "owner": "Claude วิศวกรรม",
+        "state": "MERGED · WEB_ACCEPTED",
+        "waits_for": "รอผล AGY Q46",
+        "next": "ตรวจบนเว็บใน Q46 · ยืนยันค่ากันลื่น R10/R11 กับสินค้าจริง · ช่องผู้ลงนามเว้นไว้"
+      },
+      {
+        "id": "Q40",
+        "priority": "P2",
+        "title": "ขยายแบบบ้านให้หลากหลายตามที่เจ้าของเน้น",
+        "owner": "Codex",
+        "state": "IMPLEMENTED · 10/10 STUDIES · #213 CI",
+        "waits_for": "Q07 และหลักฐานรายแบบก่อนเปิดใช้",
+        "next": "HIP คงกรอบเดิม 120.75 ตร.ม. ภายใน 72.89 ตร.ม. สมมติผนัง 150 มม. 3 นอน 2 น้ำ 2 จอด ตรวจ CI และภาพทั้งสองด้านก่อนพัฒนาเป็นแบบที่สร้าง Run ได้"
+      },
+      {
+        "id": "Q41",
+        "priority": "P1",
+        "title": "น้ำร้อน HIP และ MUJI: เลือกแบบ รุ่นเครื่อง วงจร ท่อ และราคา",
+        "owner": "Claude น้ำร้อน แอร์",
+        "state": "MERGED · FULL_ROUND_PASS · WEB_ACCEPTED · HOLD",
+        "waits_for": "เว็บ Q46",
+        "next": "รอเว็บ Q46 และข้อมูลจริง คง HOLD · Claude งด push PR CI merge ซ้อน"
+      },
+      {
+        "id": "Q42",
+        "priority": "P1",
+        "title": "แอร์ HIP และ MUJI: รุ่น ราคา ตำแหน่ง ท่อน้ำยา น้ำทิ้ง และจุดวางคอยล์ร้อน",
+        "owner": "Claude น้ำร้อน แอร์",
+        "state": "MERGED · FULL_ROUND_PASS · WEB_ACCEPTED · HOLD",
+        "waits_for": "เว็บ Q46",
+        "next": "รอเว็บ Q46 และข้อมูลจริง คง HOLD · Claude งด push PR CI merge ซ้อน"
+      },
+      {
+        "id": "Q43",
+        "priority": "P1",
+        "title": "ระบายอากาศ HIP และ MUJI: ห้องน้ำ ครัว และห้องที่ไม่มีช่องลม",
+        "owner": "Codex",
+        "state": "MERGED · FULL_ROUND_PASS · WEB_ACCEPTED",
+        "waits_for": "เว็บ Q46",
+        "next": "Claude งดเปิด PR รวมกิ่ง สั่ง CI หรือ Deploy ซ้อน · ไม่ทิ้งงานเดิม · พัดลม จุดติดตั้ง วงจร 3 มิติ และ BOQ ยังเป็นของ Claude MEP"
+      },
+      {
+        "id": "Q44",
+        "priority": "P1",
+        "title": "งานน้ำที่ยังขาด: รุ่นถังน้ำ ปั๊ม ถังบำบัด ดักไขมัน และราคาวาล์ว",
+        "owner": "Claude น้ำร้อน แอร์",
+        "state": "MERGED · FULL_ROUND_PASS · WEB_ACCEPTED · HOLD",
+        "waits_for": "เว็บ Q46",
+        "next": "รอเว็บ Q46 และข้อมูลจริง คง HOLD · Claude งด push PR CI merge ซ้อน"
+      },
+      {
+        "id": "Q45",
+        "priority": "P0",
+        "title": "Full + ROUND บน main หลัง PR 204 และ 205",
+        "owner": "Claude UI",
+        "state": "DONE · FULL_ROUND_PASS",
+        "waits_for": "ไม่มี",
+        "next": "ใช้เฉพาะ 4ca2d4d43 · รุ่นถัดไปติดตามใน Q46"
+      },
+      {
+        "id": "Q46",
+        "priority": "P0",
+        "title": "รวม #211 แล้ว Full + ROUND ก่อนปล่อย AGY TEST และตรวจ 23 คิว",
+        "owner": "Claude Release",
+        "state": "AGY_IN_PROGRESS · 16/442 · PASS 4 · BLOCKED 12 · NOT_RUN 426",
+        "waits_for": "ผล AGY อีก 426 จุด ยังไม่มีใบผลสรุป",
+        "next": "สถานะ 06:04 ICT · MUJI ซ้าย Spec v1 จากคลังได้เอกสาร 32/32 แต่เป็นร่างก่อน Brief ไม่นับเป็น V1 ส่วน V1 จริงคือรุ่นหลัง Brief (Spec v2) กำลังทำ · HIP ขวา V1 ค้าง 30/32 เจอ HTTP 500 แล้ว reload และ refresh ตอบ 401 ยังไม่รู้สาเหตุ แยกจาก Q52 · คงรุ่นทดสอบเดิม ไม่ส่งซ้ำ"
+      },
+      {
+        "id": "Q47",
+        "priority": "P3",
+        "title": "ชุดขออนุญาตและแบบออกก่อสร้าง",
+        "owner": "เจ้าของ/วิศวกร",
+        "state": "REGISTRY_PASS · BLOCKED_401 · HOLD",
+        "waits_for": "สิทธิ์เข้าถึง Run เดิม · เอกสารและผู้ลงนาม",
+        "next": "เก็บ ZIP ชุด Owner เฉพาะเมื่อกลับเข้า Run เดิมได้ ตรวจ A-00 ตัวเลือกของ HIP ขวา V1 ไม่ใช้ preview แทน"
+      },
+      {
+        "id": "Q48",
+        "priority": "P3",
+        "title": "เตรียมก่อสร้าง ทดสอบระบบ และส่งมอบ",
+        "owner": "ChatGPT (Chrome)",
+        "state": "HOLD · FORMS_READY · A4_PENDING",
+        "waits_for": "ภาพก่อนพิมพ์ A4 ข้อ 5c · รุ่น Q41–Q44 หน้างานและผู้ลงนาม",
+        "next": "ใบเสริม A4 ยังไม่ส่ง · ห้ามใช้ CSS แทนการเห็นหน้ากระดาษจริง · ไม่ปิด Q48 · ประสาน Q47 ก่อนแก้ package_bundles.py"
+      },
+      {
+        "id": "Q49",
+        "priority": "P2",
+        "title": "ห้องที่ไม่มีช่องเปิดออกนอกบ้าน: หน้าต่าง HIP และช่องเปิดเชื่อมห้อง MUJI",
+        "owner": "Claude น้ำร้อน แอร์",
+        "state": "MERGED · FULL_ROUND_PASS · WEB_ACCEPTED · HOLD",
+        "waits_for": "เว็บ Q46",
+        "next": "รอเว็บ Q46 และข้อมูลจริง คง HOLD · Claude งด push PR CI merge ซ้อน"
+      },
+      {
+        "id": "Q50",
+        "priority": "P3",
+        "title": "ทำรายการ TEST เก่าที่ลบได้ (ผลทดสอบ ไฟล์ดาวน์โหลด พื้นที่ทดสอบ)",
+        "owner": "Claude จัดคิว",
+        "state": "DONE",
+        "waits_for": "-",
+        "next": "เก็บ zip PR157 สองไฟล์และโฟลเดอร์ merge_phase27 ไว้ เพราะบางส่วนกู้คืนไม่ได้"
+      },
+      {
+        "id": "Q51",
+        "priority": "P2",
+        "title": "ไฟล์เทสต์ 308 จาก 497 ไฟล์ไม่ได้รันใน CI ปัจจุบัน",
+        "owner": "Claude จัดคิว",
+        "state": "MERGED · FULL_ROUND_PASS · HISTORY_REVIEW",
+        "waits_for": "แยกหลักฐานเดิมนอก CI และผลสร้าง ZIP เดิมใน Q52",
+        "next": "เก็บกรณีประวัติ 66 แยกจาก CI ที่ผ่านแล้ว ห้ามใช้การรวมแทนคำรับรองคุณภาพแบบหรือผลเว็บ"
+      },
+      {
+        "id": "Q52",
+        "priority": "P1",
+        "title": "ตรวจว่า Run เก่าสร้างชุดแบบ CAD ซ้ำได้หลังเปลี่ยนรุ่น",
+        "owner": "Claude จัดคิว",
+        "state": "BLOCKED · OLD RUN 12/12",
+        "waits_for": "สิทธิ์เข้าถึง Run เดิม",
+        "next": "ขอเซสชันที่มีสิทธิ์เข้าถึง Run ต้นทางเพื่อส่งออกซ้ำ ตรวจ manifest และแฮช ชุดใหม่ใช้แทนชุดเดิมไม่ได้"
+      },
+      {
+        "id": "Q53",
+        "priority": "P1",
+        "title": "หน้าเว็บก่อนเข้าสู่ระบบเป็นอังกฤษ ยกเว้นชื่อบ้าน · แยกป้ายทดสอบ · เอาชุดแถบเลื่อนออก",
+        "owner": "Antigravity",
+        "state": "DONE · AGY TEST 4/4",
+        "waits_for": "ไม่มี",
+        "next": "คงภาษาอังกฤษที่หน้าล็อกอินและสมัครสมาชิก ยกเว้นชื่อบ้านไทย ไม่มีแถบเลื่อน คงป้ายเฉพาะ AGY TEST"
+      }
+    ]
+  },
   "regression_checks": {
     "provider": "GitHub Actions",
     "fast": "all_main_PRs_and_nonmirror_pushes_except_scoped_workers",
