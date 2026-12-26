@@ -208,3 +208,6 @@ class CanvasDataDTO(BaseModel):
     run_id: uuid.UUID | None = Field(
         default=None, description="Design run UUID (if from a specific run)"
     )
+    is_latest: bool = Field(
+        default=True, description="False when this spec is an earlier version or an unpromoted draft"
+    )

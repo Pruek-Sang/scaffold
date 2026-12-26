@@ -67,7 +67,10 @@ async def _build_scene_for_run(db: AsyncSession, run: DesignRun) -> tuple[dict[s
                 raise ValueError("Duplicate or unbound sanitary segment")
         from app.services.electrical_route_review import conduit_axes
 
-        scene = compile_bim_3d_scene(
+        # A house takes seconds to compile. On the event loop that would stop every other request,
+        # and those keep their database connections while they wait.
+        scene = await run_in_threadpool(
+            compile_bim_3d_scene,
             electrical_routes=conduit_axes(electrical_calc),
             sanitary_calc=sanitary,
             sanitary_routes=routes,
@@ -186,7 +189,7 @@ async def download_lapin_ifc(
 ) -> Response:
     scene, project_code = await _build_scene_for_run(db, run)
     source_time = design_run_source_time(run.created_at, run.finished_at)
-    ifc_bytes = render_ifc4_step(scene, source_time=source_time).encode("utf-8")
+    ifc_bytes = (await run_in_threadpool(render_ifc4_step, scene, source_time=source_time)).encode("utf-8")
     return Response(
         content=ifc_bytes,
         media_type="application/x-step",
@@ -223,7 +226,7 @@ async def download_lapin_package(
 ) -> Response:
     scene, project_code = await _build_scene_for_run(db, run)
     source_time = design_run_source_time(run.created_at, run.finished_at)
-    zip_bytes = build_lapin_package_zip(scene, source_time=source_time)
+    zip_bytes = await run_in_threadpool(build_lapin_package_zip, scene, source_time=source_time)
     return Response(
         content=zip_bytes,
         media_type="application/zip",

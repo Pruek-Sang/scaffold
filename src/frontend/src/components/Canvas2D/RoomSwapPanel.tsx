@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "react-router-dom";
 
 import {
   ApiError,
@@ -31,11 +32,14 @@ export default function RoomSwapPanel({
   projectId,
   runId,
   rooms,
+  current = true,
   onCommitted,
 }: {
   projectId: string;
   runId: string;
   rooms: RoomLayoutDTO[];
+  /** False for an earlier version or a draft. The server refuses to swap those. */
+  current?: boolean;
   onCommitted: (runId: string) => void;
 }) {
   const queryClient = useQueryClient();
@@ -92,6 +96,19 @@ export default function RoomSwapPanel({
     promotion?.status === "checking" || promotion?.status === "calculating";
   const retry = promotion?.status === "held";
   if (choices.length < 2 || !specId) return null;
+  // A swap saved here makes its own source an earlier version. Keep following it until the new run opens.
+  if (!current && !saved)
+    return (
+      <div className="canvas-tool-section" data-testid="room-swap-panel">
+        <h2>สลับห้องในชั้นนี้</h2>
+        <p role="note">
+          แบบที่เปิดอยู่ไม่ใช่แบบหลัก จึงดูได้อย่างเดียว{" "}
+          <Link to={`/projects/${projectId}/canvas`}>
+            เปิดแบบหลักเพื่อสลับห้อง
+          </Link>
+        </p>
+      </div>
+    );
 
   const choose = (set: (code: string) => void) => (code: string) => {
     set(code);
