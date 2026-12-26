@@ -15,6 +15,10 @@ from regression import ROOT, local_database, publish_summary, run_suite
 
 # Static lists. No branch name or commit message becomes a test command.
 GROUPS = {
+    "e4": (
+        "tests/unit/test_outlet_plan_names.py",
+        "tests/semantic/test_future_document_quality.py::test_e4_subtitles_count_ink_and_disclose_missing_room_geometry",
+    ),
     "sheets": (
         "tests/unit/test_phase3_4_bim_and_sheets.py",
     ),
@@ -323,7 +327,7 @@ GROUPS = {
         "tests/semantic/test_xlsx_schedules.py",
     ),
 }
-WITH_MESSAGES = frozenset({"sheets", "current", "selected-c"})
+WITH_MESSAGES = frozenset({"e4", "sheets", "current", "selected-c"})
 
 
 def outcome(case: ET.Element) -> ET.Element | None:
