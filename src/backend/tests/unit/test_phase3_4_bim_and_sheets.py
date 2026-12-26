@@ -78,7 +78,14 @@ def _sample_snapshot(*, modern_parapet: bool = False) -> dict[str, Any]:
                 {"id": w2_id, "floor_id": f1_id, "start_x_m": 6.0, "start_y_m": 0.0, "end_x_m": 6.0, "end_y_m": 8.0, "thickness_m": 0.15, "height_m": 2.85, "is_exterior": True},
                 {"id": w3_id, "floor_id": f1_id, "start_x_m": 6.0, "start_y_m": 8.0, "end_x_m": 0.0, "end_y_m": 8.0, "thickness_m": 0.15, "height_m": 2.85, "is_exterior": True},
                 {"id": w4_id, "floor_id": f1_id, "start_x_m": 0.0, "start_y_m": 8.0, "end_x_m": 0.0, "end_y_m": 0.0, "thickness_m": 0.15, "height_m": 2.85, "is_exterior": True},
-                {"id": w5_id, "floor_id": f2_id, "start_x_m": 0.0, "start_y_m": 0.0, "end_x_m": 6.0, "end_y_m": 0.0, "thickness_m": 0.15, "height_m": 2.85, "is_exterior": True},
+                # Both storeys need a closed perimeter. One wall makes a zero-area upper slab.
+                *[
+                    {"id": w5_id if i == 0 else str(uuid.uuid5(uuid.NAMESPACE_DNS, f"p34-w{5 + i}")),
+                     "floor_id": f2_id, "start_x_m": a[0] / 1000, "start_y_m": a[1] / 1000,
+                     "end_x_m": b[0] / 1000, "end_y_m": b[1] / 1000,
+                     "thickness_m": 0.15, "height_m": 2.85, "is_exterior": True}
+                    for i, (a, b) in enumerate(zip(fp_mm, fp_mm[1:] + fp_mm[:1], strict=True))
+                ],
             ],
             "openings": [
                 {"id": str(uuid.uuid5(uuid.NAMESPACE_DNS, "p34-d1")), "floor_id": f1_id, "host_wall_segment_id": w1_id, "opening_type": "door", "opening_subtype": "entry_single_swing", "opening_code": "D01", "position_along_wall_m": 1.0, "width_m": 1.0, "height_m": 2.1, "sill_height_m": 0.0},
@@ -167,6 +174,11 @@ def test_p3_stair_waist_palette_parapet_and_dual_renderer() -> None:
         input_snapshot=snap_parapet,
     )
     # P3-01: Sawtooth RC waist + oak tread caps
+    from shapely.geometry import Polygon
+
+    footprints = [Polygon(s["exterior_m"], s["holes_m"]) for s in scene["slabs"]]
+    assert {s["floor_number"] for s in scene["slabs"]} == {1, 2}
+    assert all(p.is_valid and p.area > 0 for p in footprints)
     flt = scene["stairs"][0]["flights"][0]
     assert "waist" in flt and len(flt["waist"]["profile_sz_m"]) >= 8
     assert all(pt[1] >= 0.0 for pt in flt["waist"]["profile_sz_m"])
@@ -275,13 +287,25 @@ async def test_p4_04_four_sweet_spot_generators_produce_valid_pdfs() -> None:
     for gen, expected_pages, expected_token in (
         (CoverIndexGenerator(), 3, "A-00"),
         (OpeningDetailSheetGenerator(), 1, "D01"),
-        (Arch3DSheetsGenerator(), 2, "A-12"),
+        (Arch3DSheetsGenerator(), 5, "A-12"),
         (StandardLintelDetailGenerator(), 1, "A-24"),
     ):
         res = await gen.generate(gen_input)
         assert res.file_format == "pdf"
         assert res.content.startswith(b"%PDF-")
         with pymupdf.open(stream=res.content, filetype="pdf") as pdf:
-            assert len(pdf) == expected_pages
+            assert len(pdf) == res.metadata["sheet_count"], res.document_code
+            if isinstance(gen, OpeningDetailSheetGenerator):
+                expected_pages += sum(len(res.metadata.get(key, ())) for key in
+                                      ("open_area_details", "stair_details", "opening_plans"))
+            elif isinstance(gen, StandardLintelDetailGenerator):
+                expected_pages += len(res.metadata.get("opening_lintels", ()))
+            elif isinstance(gen, Arch3DSheetsGenerator):
+                assert res.metadata["sheet_ids"][:5] == [f"A-12/{i}" for i in range(1, 6)]
+                assert res.metadata["has_stair_diagram"]
+                expected_pages += len({view["sheet"] for view in res.metadata["section_views"]})
+            elif isinstance(gen, CoverIndexGenerator):
+                assert res.metadata["has_3d_cover_render"] and len(res.metadata["view_corners"]) == 4
+            assert len(pdf) == expected_pages, (res.document_code, len(pdf), expected_pages)
             full_text = "\n".join(page.get_text() for page in pdf)
             assert expected_token in full_text
