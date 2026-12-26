@@ -144,9 +144,9 @@ def _fan_rates(
 
 
 def _equipment_lines(
-    spec: dict[str, Any], calc: dict[str, Any], valves: list[dict[str, Any]],
+    spec: dict[str, Any], calc: dict[str, Any], valves: list[dict[str, Any]], traps: list[str],
 ) -> tuple[list[tuple[dict[str, Any], dict[str, Any], str]], list[str]]:
-    """Site valves, heater installation and air conditioning extras of this Run, and the ones without a price."""
+    """Site valves, grease traps, heater installation and air conditioning extras of this Run, and the ones without a price."""
     if "equipment_price_reference" not in spec:
         return [], []
     book = spec["equipment_price_reference"]
@@ -170,6 +170,10 @@ def _equipment_lines(
         material = Decimal(item["material"])
         lines.append((dict(ref=key, name=f"{valve['kind']} {valve['mark']} DN{valve['dn_mm']}", quantity=1, unit="each"),
                       price(valve["mark"], item, material, material * Decimal("0.30")), f"หนึ่งตัวบนท่อ {valve['pipe']}"))
+    trap = book["grease_trap"]
+    lines += [(dict(ref=f"grease_trap.{mark}", name=f"ถังดักไขมันใต้ซิงก์ {mark} {trap['litres']} ลิตร", quantity=1, unit="each"),
+               price("GREASE-TRAP", trap, Decimal(trap["material"]), Decimal(trap["labor"])), "หนึ่งถังต่อซิงก์ครัว")
+              for mark in traps]
     heater = book["heater_install"]
     for circuit in (calc.get("electrical") or {}).get("circuits") or []:
         if circuit.get("load_type") != "water_heater":
@@ -534,7 +538,9 @@ def build_budget(data: Any, review: dict[str, Any]) -> dict[str, Any]:
     from app.services.generators.pipe_line_sheet import valve_rows
     from app.services.sanitary_site_works import drafted_site_works
 
-    lines, gaps = _equipment_lines(spec, data.calc_results, valve_rows(drafted_site_works(register)))
+    works = drafted_site_works(register)
+    traps = [node["id"] for node in (works or {}).get("nodes", []) if node["kind"] == "grease_trap"]
+    lines, gaps = _equipment_lines(spec, data.calc_results, valve_rows(works), traps)
     for row, price, basis in lines:
         record(row, "equipment", price, basis)
 

@@ -99,7 +99,12 @@ def equipment_price_snapshot() -> dict[str, Any]:
                       "note": labour},
         },
         "heater_install": {"power_w": 3500, "amount": 1140, "url": shop + "1271936",
-                           "source": "HomePro · บริการติดตั้งเครื่องทำน้ำอุ่น 3,000–6,000 W"},
+                           "source": "HomePro · บริการติดตั้งเครื่องทำน้ำอุ่น 3,000–6,000 W",
+                           "note": ("รุ่นที่เขียนในแบบ Panasonic DH-3WL1TW ราคาหน้าร้าน 2,277 บาทต่อเครื่อง "
+                                    "ยอดโครงการยังใช้ราคาเครื่อง 3,500 W ในแคตตาล็อก รอเลือกรุ่นจริง")},
+        "grease_trap": {"material": 1350, "labor": 750, "url": shop + "1173094", "litres": 30,
+                        "source": "HomePro · ถังดักไขมัน DEXZON PP 30 ลิตร + บริการติดตั้งใต้ซิงก์ (p/7002398)",
+                        "note": "ASSUMED ขนาด 30 ลิตร รอตรวจอัตราน้ำทิ้งของซิงก์และที่ว่างในตู้"},
         # The upper end of each quoted range, because the site has not been surveyed.
         "cooling": {"included_pipe_m": 4.0, "pipe_per_m": {"9000": 800, "12000": 900, "18000": 1000, "24000": 1000},
                     "base": 600, "url": cooling, "source": "Showddair · ค่าท่อแอร์ส่วนเกิน 4 ม. และชุดขารอง",

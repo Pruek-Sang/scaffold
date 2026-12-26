@@ -588,16 +588,16 @@ def test_equipment_lines_follow_the_run_and_leave_other_sizes_without_a_price():
                                                    "refrigerant": {"length_m": 3.2}},
                                             {"id": "CDU-c", "room_id": "c", "status": "needs_data"}]}},
     }
-    lines, gaps = _equipment_lines(spec, calc, valves)
+    lines, gaps = _equipment_lines(spec, calc, valves, ["GT-01"])
     assert {row["ref"]: (row["quantity"], float(price["material"] + price["labor"])) for row, price, _ in lines} == {
-        "site_valve.V-01": (1, 266.5), "heater_install.C-09": (2, 1140), "cooling.base.CDU-a": (1, 600),
+        "site_valve.V-01": (1, 266.5), "grease_trap.GT-01": (1, 2100), "heater_install.C-09": (2, 1140), "cooling.base.CDU-a": (1, 600),
         "cooling.pipe.CDU-a": (2.5, 900), "cooling.base.CDU-b": (1, 600)}
     # The tank allowance already pays for V-02.
     assert gaps == ["site_valve.V-04", "heater_install.C-10", "cooling.CDU-c"]
-    assert _equipment_lines({}, calc, valves) == ([], [])
+    assert _equipment_lines({}, calc, valves, ["GT-01"]) == ([], [])
     spec["equipment_price_reference"]["cooling"]["base"] = 1
     with pytest.raises(ValueError):
-        _equipment_lines(spec, calc, valves)
+        _equipment_lines(spec, calc, valves, [])
 
 
 def test_each_floor_use_has_its_own_dated_material_and_only_a_selected_one_is_priced():

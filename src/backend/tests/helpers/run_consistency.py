@@ -2032,6 +2032,8 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         lines = {r["ref"]: r for r in budget["items"] if r["ref"].startswith("site_valve.")}
         assert lines.keys() == {"site_valve.V-01", "site_valve.V-04", "site_valve.CV-01"}, lines
         assert not budget.get("equipment_gaps"), budget["equipment_gaps"]
+        traps = {f"grease_trap.{n['id']}" for n in register["site_works"]["nodes"] if n["kind"] == "grease_trap"}
+        assert traps and traps == {r["ref"] for r in budget["items"] if r["ref"].startswith("grease_trap.")}
         for mark, row in valves.items():
             line = lines.get(f"site_valve.{mark}")
             assert row[12] == (f"ราคาอ้างอิง {line['total_price_thb']:,.2f} บาท" if line else "อยู่ในงบเผื่อวาล์วถัง"), mark

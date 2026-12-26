@@ -442,6 +442,8 @@
         "tests/unit/test_phase28i_inclined_pipe_clearance.py::test_stair_headroom_over_a_sloped_pipe[3550-PASS]",
         "tests/unit/test_phase28i_inclined_pipe_clearance.py::test_stair_headroom_over_a_sloped_pipe[3549-FAIL]",
         "tests/unit/test_phase28i_inclined_pipe_clearance.py::test_stair_headroom_over_a_sloped_pipe[3549.999-FAIL]",
+        "tests/unit/test_phase28i_estimate_review.py::test_fan_price_needs_the_model_that_the_bill_and_the_circuit_name",
+        "tests/unit/test_phase28i_estimate_review.py::test_equipment_lines_follow_the_run_and_leave_other_sizes_without_a_price",
         "tests/unit/test_phase28i_estimate_review.py::test_owner_summary_separates_pump_duty_from_project_price",
         "tests/unit/test_phase28i_site_frontage.py::test_x3_marks_a_draft_width_by_source_instead_of_the_number[derived_preliminary-6.0-True]",
         "tests/unit/test_phase28i_site_frontage.py::test_x3_marks_a_draft_width_by_source_instead_of_the_number[user_provided-6.0-False]",
