@@ -12,6 +12,7 @@ const roomsTh: Record<string, string> = {
   parking: "โรงรถ",
   terrace: "เฉลียง",
   utility: "ซักล้าง",
+  storage: "เก็บของ",
 };
 
 const plotTh = {
@@ -22,7 +23,7 @@ const plotTh = {
 
 function label(room: StudyRoom) {
   const name = roomsTh[room.type] ?? room.code;
-  if (room.type !== "bedroom" && room.type !== "bathroom") return name;
+  if (!["bedroom", "bathroom", "terrace"].includes(room.type)) return name;
   return name + " " + Number(room.code.split("-")[1]);
 }
 
@@ -55,7 +56,8 @@ export function BriefFrameStudy({ study }: { study: FrameStudy }) {
         ตร.ม.
       </summary>
       <small>
-        HOLD · ผังร่างสำหรับทวนพื้นที่เท่านั้น เมื่อส่ง Brief
+        HOLD · ผังร่างสมมติจากกรอบแคตตาล็อกสำหรับทวนพื้นที่
+        ยังไม่ปรับตามห้องและขนาดผนังในโครงการ เมื่อส่ง Brief
         ระบบจะใช้เฉพาะภาพอ้างอิง โดยไม่บันทึกผังหรือด้านจอดที่ดูอยู่
       </small>
       <div className="study-grid">
@@ -166,8 +168,8 @@ export function BriefFrameStudy({ study }: { study: FrameStudy }) {
         </div>
       </div>
       <p>
-        ภายในรวมทางเดิน {area.interior.toFixed(2)} · โรงรถ{" "}
-        {area.carport.toFixed(2)} · เฉลียง {area.terrace.toFixed(2)} · ผนัง{" "}
+        ภายในรวมทางเดิน {area.interior.toFixed(2)} · โรงรถ {study.parking_count}{" "}
+        คัน {area.carport.toFixed(2)} · เฉลียง {area.terrace.toFixed(2)} · ผนัง{" "}
         {area.walls.toFixed(2)} · ธรณีและช่องผ่าน {area.thresholds.toFixed(2)}{" "}
         ตร.ม.
       </p>

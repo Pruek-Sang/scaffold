@@ -22,6 +22,7 @@ class Frame(BaseModel):
     catalog_version: str
     width_mm: int
     depth_mm: int
+    parking_count: Literal[1, 2]
     # Code, use, left, front, right and back axes in mm from the front-left axes.
     spans: tuple[tuple[str, str, int, int, int, int], ...]
     # Host, wall (1 front, then CCW), start and width in mm, subtype and far room.
@@ -97,9 +98,35 @@ def _measured_side(frame: Frame, mirror: bool) -> dict[str, Any]:
     if (shell.symmetric_difference(unary_union(polygons)).area > EPS
             or abs(takeoff["gross_m2"] - width * depth) > EPS):
         raise reject("Study polygons do not cover the fixed frame.")
+    from app.services.bounded_relayout import (
+        HABITABLE_MIN_TYPES,
+        THAI_MIN_BEDROOM_CLEAR_WIDTH_M,
+        THAI_MIN_BEDROOM_NET_AREA_M2,
+        THAI_MIN_CORRIDOR_CLEAR_WIDTH_M,
+    )
+
     kinds = {r.id: r.room_type for r in rooms}
+    windowed = {
+        op.room_id for op in openings
+        if op.opening_type == "window" and op.connects_to_room_id is None
+    }
     for row in takeoff["rooms"]:
-        row["type"] = kinds[row["code"]]
+        kind = row["type"] = kinds[row["code"]]
+        x0, y0, x1, y1 = Polygon(row["clear_polygon_m"]).bounds
+        clear_width = min(x1 - x0, y1 - y0)
+        if kind in HABITABLE_MIN_TYPES and (
+            clear_width < THAI_MIN_BEDROOM_CLEAR_WIDTH_M - EPS
+            or row["net_m2"] < THAI_MIN_BEDROOM_NET_AREA_M2 - EPS
+        ):
+            raise reject("Insufficient clear room dimensions.", room=row["code"])
+        if kind == "hallway" and clear_width < THAI_MIN_CORRIDOR_CLEAR_WIDTH_M - EPS:
+            raise reject("Insufficient clear corridor width.", room=row["code"])
+        if kind == "bedroom" and row["code"] not in windowed:
+            raise reject("Bedroom missing an exterior window.", room=row["code"])
+    if not any(op.opening_subtype == "vehicle_open_front"
+               and op.wall_segment_id == f"{op.room_id}/1" and kinds[op.room_id] == "parking"
+               and op.connects_to_room_id is None for op in openings):
+        raise reject("Missing direct road-facing parking opening.")
     return {
         "rooms": takeoff["rooms"],
         "openings": [{"axis_m": cut["axis_m"], "subtype": cut["subtype"]} for cut in takeoff["cuts"]],
@@ -122,7 +149,7 @@ def frame_study(reference: dict[str, Any], site: dict[str, Any]) -> dict[str, An
     if ((width, depth) != (expected["width"], expected["depth"])
             or not cfg["allow_mirror_x"] or cfg["floor_profile"] != "single"
             or cfg["bedrooms"] != uses.count("bedroom") or cfg["bathrooms"] != uses.count("bathroom")
-            or cfg["parking_count"] != 2):
+            or cfg["parking_count"] != frame.parking_count or uses.count("parking") != 1):
         raise reject("Study no longer matches the selected housing program.")
     sides = {"left": _measured_side(frame, False), "right": _measured_side(frame, True)}
     for side in sides.values():
@@ -151,6 +178,7 @@ def frame_study(reference: dict[str, Any], site: dict[str, Any]) -> dict[str, An
         "archetype_id": reference["archetype_id"],
         "catalog_version": reference["catalog_version"],
         "status": "PRELIMINARY_HOLD",
+        "parking_count": frame.parking_count,
         "width_m": width, "depth_m": depth, "wall_mm": frame.wall_mm,
         "required_width_m": required_width, "required_depth_m": required_depth, "lot": lot,
         "sides": sides,

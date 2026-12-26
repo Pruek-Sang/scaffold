@@ -638,6 +638,7 @@ export type FrameStudy = {
   archetype_id: string;
   catalog_version: string;
   status: "PRELIMINARY_HOLD";
+  parking_count: 1 | 2;
   width_m: number;
   depth_m: number;
   wall_mm: number;

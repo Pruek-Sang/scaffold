@@ -414,8 +414,8 @@ async def test_preview_is_read_only_and_submit_is_a_single_governed_turn(
             assert sum(plan["areas_m2"].values()) == pytest.approx(120.75)
             assert plan["gross_m2"] == 120.75
             areas = plan["areas_m2"]
-            assert areas["carport"] == 30.25 and areas["terrace"] == 3.18
-            assert areas["interior"] == pytest.approx(72.9575)
+            assert areas["carport"] == 30.25 and areas["terrace"] == 3.36
+            assert areas["interior"] == pytest.approx(72.89)
             uses = [room["type"] for room in plan["rooms"]]
             assert (uses.count("bedroom"), uses.count("bathroom")) == (3, 2)
             shapes = {r["code"]: Polygon(r["clear_polygon_m"]) for r in plan["rooms"]}
@@ -425,6 +425,34 @@ async def test_preview_is_read_only_and_submit_is_a_single_governed_turn(
             assert bay.bounds[0] == pytest.approx(0.15 if hand == "left" else 5.85)
             assert sum(p.area for p in shapes.values()) == pytest.approx(
                 areas["interior"] + areas["carport"] + areas["terrace"])
+        assert (await test_session.execute(query)).scalar_one() == 0
+
+    for key, gross, bay_area, baths, count in (
+        ("SC-1F-TROPICAL", 150, 30.25, 3, 2),
+        ("SC-1F-NORDIC", 126.5, 30.25, 2, 2),
+        ("SC-1F-MODERN", 120.75, 16.5, 2, 1),
+    ):
+        reply = await async_client.post(root + "/configuration-preview", headers=auth_headers_fixture, json={
+            "content": "บ้านชั้นเดียว",
+            "reference": {**reference, "archetype_id": key},
+        })
+        assert reply.status_code == 200, reply.text
+        review = reply.json()["review"]
+        assert "pilot" not in review and not review["reference"]["pilot_layout_supported"]
+        study = review["frame_study"]
+        assert study["lot"] == "NEEDS_REVIEW" and study["parking_count"] == count
+        plans = study["sides"]
+        assert plans["left"]["areas_m2"] == plans["right"]["areas_m2"]
+        for plan in plans.values():
+            assert plan["circulation"] == "complete"
+            assert plan["gross_m2"] == gross
+            assert sum(plan["areas_m2"].values()) == pytest.approx(gross)
+            assert plan["areas_m2"]["carport"] == bay_area
+            assert sum(r["type"] == "bathroom" for r in plan["rooms"]) == baths
+            assert sum(r["type"] == "bedroom" for r in plan["rooms"]) == 3
+            net = sum(Polygon(r["clear_polygon_m"]).area for r in plan["rooms"] if r["category"] == "interior")
+            assert plan["areas_m2"]["interior"] == pytest.approx(net)
+            assert net < gross - bay_area
         assert (await test_session.execute(query)).scalar_one() == 0
 
     for intent in ("installed", "none"):
