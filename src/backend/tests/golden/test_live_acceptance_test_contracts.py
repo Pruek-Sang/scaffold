@@ -294,7 +294,6 @@ def test_current_document_semantic_oracles_cover_track_b_docs() -> None:
         '"PIPE-LAYOUT"',
         '"FIXTURE-SCHEDULE"',
         '"REBAR-SCHEDULE"',
-        '"GFCI"',
         '"riser"',
         '"slope"',
         '"U1"',
@@ -304,6 +303,19 @@ def test_current_document_semantic_oracles_cover_track_b_docs() -> None:
         assert fragment in source, (
             f"document_semantic_expectations.py missing Track B oracle fragment {fragment}"
         )
+
+    # Protection belongs to the E4 receptacle schedule itself. An RCD reference
+    # in an unrelated drawing or a comment must not satisfy this contract.
+    expectations = next(
+        node.value
+        for node in ast.parse(source).body
+        if isinstance(node, ast.AnnAssign)
+        and isinstance(node.target, ast.Name)
+        and node.target.id == "DOCUMENT_SEMANTIC_EXPECTATIONS"
+    )
+    assert expectations is not None
+    e4 = ast.literal_eval(expectations)["E4"]
+    assert {"outlet", "receptacle", "room", "circuit", "RCD"} <= set(e4["required_texts"])
 
 
 def test_post_deploy_file_open_requires_current_document_exports() -> None:
@@ -984,8 +996,13 @@ def test_live_visual_gate_drives_generated_model_flow() -> None:
         "canvas-floor-tab-${floorIndex}",
         "Fresh live Canvas must use persisted Brief geometry",
         "Documents page must use the UI-created design run",
-        "Generate all",
-        "/exports",
+        'for (const code of ["SLD", "PIPE-LAYOUT", "LOAD-SCHEDULE"])',
+        '"/api/v1/design-runs/" + designRunBody.id + "/exports/" + code',
+        'response.request().method() === "POST"',
+        '.getByRole("button", { name: "Generate", exact: true })',
+        "const response = await issued;",
+        "expect(response.ok(), await response.text()).toBe(true)",
+        'await expect(card).toHaveAttribute("data-status", "live"',
     ]
     for fragment in required_fragments:
         assert fragment in source, (
@@ -1026,9 +1043,8 @@ def test_phase25_g1_pure_ui_design_run_proof_is_happy_path() -> None:
 
     The pure-UI E2E G1 test must click the real "Run design model" UI action,
     observe POST /design-runs, assert canvas run_id and schedule design_run_id
-    match the returned id, enable Documents Generate all, and write a proof
-    JSON with verdict "PASS". The old gap-confirmed verdict is not an
-    acceptable acceptance state for a fixed product gap.
+    match the returned id, generate each issued document via its card, and
+    parse the browser download matching the preview before recording PASS.
     """
     source = _read_file(LIVE_E2E_FILE)
     assert (
@@ -1051,8 +1067,21 @@ def test_phase25_g1_pure_ui_design_run_proof_is_happy_path() -> None:
             f"G1 live E2E must not contain old gap-proof patterns: {fragment}"
         )
 
-    # Required: happy-path proof fragments
+    # Assertions from another live journey cannot stand in for G1.
+    g1 = source.split(
+        'test("Phase 25: pure-UI journey runs design model and unlocks documents (G1)"',
+        1,
+    )[1].split('\n  test("', 1)[0]
+    for field in ("canvasBody.run_id", "scheduleBody.design_run_id"):
+        assert re.search(
+            rf'expect\(\s*{re.escape(field)},\s*"[^"]+",?\s*\)\.toBe\(designRunBody\.id\)',
+            g1,
+        ), f"G1 must bind {field} to the UI-created run"
+
     required_fragments = [
+        "await runButton.click()",
+        'r.request().method() === "POST"',
+        'toBe("completed")',
         "pure-ui-design-run-happy-path-proof.json",
         "spec_id: brief.spec_id",
         "design_run_request_spec_id: designRunRequestBody.spec_id",
@@ -1060,44 +1089,67 @@ def test_phase25_g1_pure_ui_design_run_proof_is_happy_path() -> None:
         "design_run_id: designRunBody.id",
         "canvas_run_id: canvasBody.run_id",
         "schedule_design_run_id: scheduleBody.design_run_id",
-        "documents_generate_all_enabled: true",
-        "Generate all response must include document_count",
-        "generateAllBody.document_count",
-        "toBeDefined()",
-        "CANONICAL_DOCUMENT_CODES.length",
-        "waitForCanonicalExportsViaDocumentsPage",
-        "expectCanonicalArtifactParses",
-        "canonical_documents_all_live",
-        "ui_downloads_parsed",
-        "ui_downloaded_document_count",
-        "artifact_proofs",
+        'page.getByRole("button", { name: /Generate all/i })',
+        "waitForCanonicalExportsViaDocumentsPage(page, designRunBody.id)",
+        "for (const code of CANONICAL_DOCUMENT_CODES)",
+        '.getByRole("button", { name: "Generate", exact: true })',
+        'await expect(card).toHaveAttribute("data-status", "live"',
+        "exportByCode.size",
+        ").toBe(CANONICAL_DOCUMENT_CODES.length)",
+        "const entry = exportByCode.get(code)",
+        "await previewButton.click()",
+        "const previewBytes = await readBoundPreviewBlob(page, entry!.id)",
+        "await browserDownload.saveAs(browserDownloadPath)",
+        "const downloadBytes = await fs.readFile(browserDownloadPath)",
+        ").toBe(browserFilename)",
+        "sha256Hex(downloadBytes)",
+        ").toBe(sha256Hex(previewBytes))",
+        "const proof = await expectCanonicalArtifactParses(",
+        "artifactProofs.push({",
+        "browser_download_filename: browserFilename",
+        'document_generation: "individual_cards"',
+        "canonical_document_set_length: CANONICAL_DOCUMENT_CODES.length",
+        "canonical_documents_all_live: true",
+        "ui_downloads_parsed: true",
+        "ui_downloaded_document_count: artifactProofs.length",
+        "artifact_proofs: artifactProofs",
         "This file could not be opened",
         "archiveLiveTestProject",
         "pure-ui-full-documents-journey",
-        "expectDxfArchitectureMatchesCanvas",
-        "pure-ui-canvas-dxf-architecture-oracle.json",
-        '"coordinate_contract": "absolute_canvas_origin_mm"',
-        '"absolute_translation_negative_control_mm": 100.0',
-        '"absolute_translation_rejected": translation_rejected',
-        'if (code === "FLR-PLAN-DXF")',
-        "ui_generated: true",
-        "ui_previewed: true",
-        "ui_downloaded: true",
-        "preview_sha256: sha256Hex(previewBytes)",
-        "browser_download_sha256: sha256Hex(downloadBytes)",
-        'layer in {"A-DOOR", "A-WIND"}',
-        'layer == "A-WALL"',
-        "opening ids differ",
-        "unique wall ids differ",
+        "expectNoCanvasRoomOverlap(canvasBody.floors)",
         'verdict: "PASS"',
         "G1 happy path: design run request must carry spec_id from the generated brief spec",
         "designRunRequestBody.spec_id",
         "toBe(brief.spec_id)",
     ]
     for fragment in required_fragments:
-        assert fragment in source, (
+        assert fragment in g1, (
             f"G1 happy-path proof is missing required fragment: {fragment}"
         )
+    # The issued set includes the floor PDF. Optional DXF export is outside
+    # the live journey. Keep the persisted geometry and binary lineage checks.
+    assert '"FLR-PLAN-PDF"' in source.split("const CANONICAL_DOCUMENT_CODES = [", 1)[1].split("]", 1)[0]
+    for fragment in [
+        "expect(wall.source_spec_id).toBe(expectedSpecId)",
+        "expect(wall.design_run_id).toBe(expectedRunId)",
+        "expect(opening.source_spec_id).toBe(expectedSpecId)",
+        "expect(opening.design_run_id).toBe(expectedRunId)",
+        "expect(wallIds.has(opening.wall_segment_id)).toBe(true)",
+        "expect(hostWall?.room_id).toBe(opening.room_id)",
+        "expectPdfStructureParses(",
+        "await expectXlsxParses(bytes, code, testInfo, expectedLineage)",
+        "sha256: sha256Hex(bytes)",
+    ]:
+        assert fragment in source, f"G1 helper contract missing: {fragment}"
+    compact = " ".join(g1.split())
+    assert (
+        "expectSourceDrivenArchitecturalGeometry( canvasBody.floors, "
+        "String(brief.spec_id), designRunBody.id," in compact
+    )
+    assert (
+        "expectCanonicalArtifactParses( code, downloadBytes, testInfo, "
+        "{ designRunId: designRunBody.id, projectId, specId: String(brief.spec_id)," in compact
+    )
 
 
 def test_frontend_documents_catalog_matches_canonical_backend_documents() -> None:
@@ -3088,7 +3140,20 @@ def test_document_preview_requires_pdf_canvas_and_browser_visible_filenames() ->
         "The deployed visual journey must create its project through the UI, "
         "not through an API-only setup shortcut."
     )
-    assert 'expose_headers=["Content-Disposition", "Content-Length"]' in backend_source
+    # Additional CORS headers (e.g. Retry-After) are compatible with downloads.
+    exposed_headers = next(
+        ast.literal_eval(keyword.value)
+        for call in ast.walk(ast.parse(backend_source))
+        if isinstance(call, ast.Call)
+        and isinstance(call.func, ast.Attribute)
+        and call.func.attr == "add_middleware"
+        and call.args
+        and isinstance(call.args[0], ast.Name)
+        and call.args[0].id == "CORSMiddleware"
+        for keyword in call.keywords
+        if keyword.arg == "expose_headers"
+    )
+    assert {"Content-Disposition", "Content-Length"} <= set(exposed_headers)
     assert "actions/setup-python@v5" in workflow_source
     assert "python -m pip install openpyxl" in workflow_source
     assert "--max-failures=1" in workflow_source, (
@@ -3185,12 +3250,23 @@ def test_document_preview_requires_pdf_canvas_and_browser_visible_filenames() ->
         "objectUrl = URL.createObjectURL(download.blob)"
     )
     assert modal_source.index("await download.blob.text()") < object_url_index
-    assert (
-        modal_source.index(
-            "nextPreview.xlsxPreview = await readXlsxPreview(download.blob)"
-        )
-        < object_url_index
+    # XLSX parsing is deferred to the mounted viewer. Bind its lifetime to
+    # this export and guard against stale results when switching documents.
+    xlsx_render = modal_source.split("<XlsxPreview", 1)[1].split("/>", 1)[0]
+    assert "key={preview.document.export?.id}" in xlsx_render
+    assert "blob={preview.download.blob}" in xlsx_render
+    xlsx_source = _read_file(
+        REPO_ROOT / "src" / "frontend" / "src" / "components" / "XlsxPreview.tsx"
     )
+    for fragment in [
+        "void openWorkbook(blob).then(",
+        "if (current) setBook(result)",
+        "if (current) setBook(null)",
+        "current = false",
+        "}, [blob])",
+        'role="alert"',
+    ]:
+        assert fragment in xlsx_source, f"Workbook lifecycle guard missing: {fragment}"
     assert modal_source.count("URL.revokeObjectURL(objectUrl)") >= 3, (
         "Object URLs must be revoked for unmount-before-ready, exceptions after "
         "allocation, and normal preview-state cleanup."
@@ -3198,16 +3274,40 @@ def test_document_preview_requires_pdf_canvas_and_browser_visible_filenames() ->
 
 
 def test_xlsx_preview_exposes_full_panel_schedule_width_and_rows() -> None:
-    modal_source = _read_file(
-        REPO_ROOT
-        / "src"
-        / "frontend"
-        / "src"
-        / "components"
-        / "DocumentPreviewModal.tsx"
-    )
-    assert ".slice(0, 30)" in modal_source
-    assert "row.slice(0, 12)" in modal_source
+    components = REPO_ROOT / "src" / "frontend" / "src" / "components"
+    modal = _read_file(components / "DocumentPreviewModal.tsx")
+    preview = _read_file(components / "XlsxPreview.tsx")
+    workbook = _read_file(components / "xlsxWorkbook.ts")
+    coverage = _read_file(components / "XlsxPreview.test.tsx")
+    assert 'lazy(() => import("./XlsxPreview"))' in modal
+    assert "<XlsxPreview" in modal
+    for fragment in [
+        "sheetGrid(sheet, compact)",
+        "setCompact(e.target.checked)",
+        "grid.rows.map(",
+        "grid.columns.map(",
+        "sheet.rows[r]?.[c]",
+    ]:
+        assert fragment in preview, f"Workbook display contract missing: {fragment}"
+    for fragment in [
+        "for (let r = 0; r < sheet.rows.length; r++)",
+        "if (compact && !values?.some(Boolean)) continue",
+        "rows.push(r)",
+        "Array.from({ length: sheet.width }",
+        "(c) => !compact || filled.has(c)",
+        "return { rows, columns, spans }",
+    ]:
+        assert fragment in workbook, f"Full sheet grid contract missing: {fragment}"
+    # The executable fixture exercises distant cells, zero values and the
+    # expanded print grid well beyond the old 30-row / 12-column preview.
+    for fragment in [
+        '<XlsxPreview blob={fixture()} code="LOAD-SCHEDULE"',
+        'getByTitle("BD53")).toHaveTextContent("1104")',
+        'getByTitle("BE87")).toHaveTextContent("0")',
+        'querySelectorAll("tbody tr")).toHaveLength(87)',
+        'querySelectorAll("thead th")).toHaveLength(58)',
+    ]:
+        assert fragment in coverage, f"Full sheet regression coverage missing: {fragment}"
 
 
 def test_xlsx_generators_preserve_project_spec_run_lineage() -> None:
