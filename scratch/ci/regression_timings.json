@@ -323,6 +323,8 @@
         "tests/unit/test_cad_label_width.py::test_a_callout_keeps_its_place_and_records_its_width[RIGHT-200]",
         "tests/unit/test_cad_label_width.py::test_a_callout_keeps_its_place_and_records_its_width[RIGHT-90]",
         "tests/unit/test_cad_label_width.py::test_a_room_tag_keeps_only_its_own_line_breaks",
+        "tests/unit/test_cad_label_width.py::test_a_room_tag_is_measured_as_it_is_drawn[one-line]",
+        "tests/unit/test_cad_label_width.py::test_a_room_tag_is_measured_as_it_is_drawn[two-lines]",
         "tests/unit/test_cad_label_width.py::test_other_text_is_left_alone"
       ],
       "seconds": {

@@ -242,10 +242,21 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         assert plans
         return f"{len(frame)} column lines have the same name and position in {plans} plan drawings"
 
+    def plan_labels_are_clear():
+        from zipfile import ZipFile
+
+        with ZipFile(io.BytesIO(files["FLR-PLAN-DXF"])) as package:
+            verdict = json.loads(package.read("proofs/cad_acceptance_verdict.json"))
+        bad = [reason for reason in verdict["failure_reasons"]
+               if "label_clearance failed" in reason or "readable_bounds failed" in reason]
+        assert not bad, bad
+        return "No room label touches another label or a symbol"
+
     # Supplemental evidence on the existing record-only CAD row. This does not assess other views.
     if directory and "FLR-PLAN-DXF" in files:
         check("FLR-PLAN-DXF", floor_plan_dimensions)
         check("FLR-PLAN-DXF", plan_axes_are_the_column_lines)
+        check("PLAN-LABELS", plan_labels_are_clear)
 
     def one_basis():
         basis = {code: row.get("design_basis_hash") for code, row in metadata.items()}
