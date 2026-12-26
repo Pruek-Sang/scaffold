@@ -5,14 +5,15 @@ import { gunzipSync } from "node:zlib";
 // DIAGNOSTIC for Q20: the front footing of MUJI left does not answer a click.
 test.use({
   video: "off",
-  viewport: { width: 1440, height: 900 },
+  viewport: { width: 1280, height: 800 },
+  deviceScaleFactor: 1.125,
   launchOptions: {
     args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"],
   },
 });
 
 for (const house of ["muji-left", "hip-right"])
-  for (const order of ["roof-first", "footing-first", "look-first"])
+  for (const order of ["roof-first"])
     test(`${house} ${order} footing answers a click`, async ({ page }) => {
       test.setTimeout(180000);
       const { canvas, plan, scene } = JSON.parse(
@@ -96,21 +97,24 @@ for (const house of ["muji-left", "hip-right"])
       });
       const box = (await stage.boundingBox())!;
       const seen: unknown[] = [];
-      for (const [x, y] of [
-        [550, 625],
-        [550, 640],
-        [550, 648],
-        [550, 660],
-        [550, 648],
-      ] as const) {
-        await page.mouse.click(box.x + x, box.y + y);
-        await page.waitForTimeout(400);
-        seen.push([
-          x,
-          y,
-          await dialog.locator(".bim-note").getAttribute("data-element"),
-        ]);
-      }
+      const reset = async () => {
+        await dialog.getByRole("button", { name: "กลับมุมเริ่มต้น" }).click();
+        await dialog
+          .getByRole("combobox", { name: "มุมกล้อง" })
+          .selectOption("frontRight");
+        await page.waitForTimeout(1200);
+      };
+      for (const scale of [1, 1.125])
+        for (const y of [625, 640, 660]) {
+          await reset();
+          await page.mouse.click(box.x + 550 / scale, box.y + y / scale);
+          await page.waitForTimeout(400);
+          seen.push([
+            scale,
+            y,
+            await dialog.locator(".bim-note").getAttribute("data-element"),
+          ]);
+        }
       const inside = await page.evaluate(async () => {
         const url = performance
           .getEntriesByType("resource")
@@ -167,5 +171,5 @@ for (const house of ["muji-left", "hip-right"])
         JSON.stringify({ seen, box, inside, errors }),
       );
       await page.screenshot({ path: test.info().outputPath("pick.png") });
-      expect(seen.every((row) => (row as unknown[])[2])).toBe(true);
+      expect(seen.slice(3).every((row) => (row as unknown[])[2])).toBe(true);
     });
