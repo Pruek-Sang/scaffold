@@ -15,7 +15,7 @@ jobs:
       fail-fast: false
       max-parallel: 3
       matrix:
-        group: [e4]
+        group: [legacy-018, live-contract]
     services:
       postgres:
         image: pgvector/pgvector:pg16

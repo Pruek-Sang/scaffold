@@ -15,6 +15,12 @@ from regression import ROOT, local_database, publish_summary, run_suite
 
 # Static lists. No branch name or commit message becomes a test command.
 GROUPS = {
+    "live-contract": (
+        "tests/golden/test_live_acceptance_test_contracts.py",
+    ),
+    "legacy-018": (
+        "tests/live/test_wave1d_smoke.py",
+    ),
     "e4": (
         "tests/unit/test_outlet_plan_names.py",
         "tests/semantic/test_future_document_quality.py::test_e4_subtitles_count_ink_and_disclose_missing_room_geometry",
@@ -327,7 +333,7 @@ GROUPS = {
         "tests/semantic/test_xlsx_schedules.py",
     ),
 }
-WITH_MESSAGES = frozenset({"e4", "sheets", "current", "selected-c"})
+WITH_MESSAGES = frozenset({"live-contract", "e4", "sheets", "current", "selected-c"})
 
 
 def outcome(case: ET.Element) -> ET.Element | None:
@@ -344,6 +350,57 @@ def short_message(found: ET.Element) -> str:
     return " ".join(text.split())[:1500]
 
 
+def legacy_018(out: Path) -> None:
+    import asyncio
+    from sqlalchemy import text
+    from alembic import command
+    from alembic.config import Config
+    from urllib.parse import urlsplit
+
+    db = urlsplit(os.environ["DATABASE_URL"])
+    if db.hostname != "127.0.0.1" or db.path != "/scaffold_ci" or db.port != 5432:
+        raise RuntimeError("Wave 1D requires an isolated runner DB")
+
+    def offline(event, args):
+        if event in ("socket.connect", "socket.getaddrinfo"):
+            host = args[1][0] if event == "socket.connect" else args[0]
+            if host not in ("127.0.0.1", "localhost", "::1", "", None):
+                raise PermissionError("Nonlocal address")
+
+    sys.addaudithook(offline)
+    sys.path[:0] = [str(ROOT / "src/backend"), str(ROOT)]
+    directory = ROOT / "src/database/migrations"
+    cfg = Config(str(directory / "alembic.ini"))
+    cfg.set_main_option("script_location", str(directory))
+    command.upgrade(cfg, "018_fix_voltage_230v")
+
+    async def ingest():
+        from app.core.database import _get_session_factory
+        from app.services.rag import RagService
+
+        factory = _get_session_factory()
+        async with factory() as session:
+            result = await RagService(session).ingest(
+                knowledge_root=str(ROOT / "src/RAG Knowledge"), embedding_mode="none"
+            )
+            version = await session.scalar(text("select version_num from alembic_version"))
+            sources = await session.scalar(text("select count(*) from bim.rag_sources"))
+            chunks, vectors = (await session.execute(text(
+                "select count(*), count(embedding) from bim.rag_chunks"
+            ))).one()
+            assert version == "018_fix_voltage_230v"
+            assert sources == result.source_count >= 15
+            assert chunks == result.chunk_count >= sources
+            assert vectors == result.embedded_chunk_count == 0
+            assert not any("/qa/" in path for path in result.source_paths)
+            (out / "sources.json").write_text(json.dumps(dict(
+                version=version, sources=sources, chunks=chunks, vectors=vectors,
+                documents=result.source_paths,
+            ), ensure_ascii=False, indent=2), encoding="utf8")
+
+    asyncio.run(ingest())
+
+
 def main() -> None:
     env = os.environ
     if (env.get("GITHUB_REF") != "refs/heads/worker/codex/bim124-q51-followup-20261226"
@@ -358,13 +415,16 @@ def main() -> None:
     # Pins every database URL to the local service container, including the file marked live.
     local_database(5432, None)
     missing, bad, total = [], 0, 0
-    if group == "fresh-1d":
+    if group in {"legacy-018", "fresh-1d"}:
         env["RUN_WAVE1D"] = "1"
     if group == "isolated-23":
         env["RUN_LIVE_WAVE23"] = "1"
     messages: list[dict[str, str | None]] = []
     with TemporaryDirectory() as tmp:
-        run_suite("migrate", Path(tmp))
+        if group == "legacy-018":
+            legacy_018(out)
+        else:
+            run_suite("migrate", Path(tmp))
         for name in files:
             xml = Path(tmp) / (Path(name).stem + ".xml")
             # One process for each file, so one broken import cannot hide the other files.
