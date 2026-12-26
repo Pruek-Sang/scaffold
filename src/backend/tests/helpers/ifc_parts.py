@@ -119,18 +119,20 @@ def read_parts(ifc: str) -> list[Part]:
             continue
         name = decode_step_unicode(args[2].strip("'")).replace("''", "'")
         place, shape = _ref(args[5]), _ref(args[6])
+        # The place of a drain is written as two lengths as well.
+        known: dict[str, str] = {}
+        for ref in re.findall(r"#(\d+)", reader.args[sets[key]][4]) if key in sets else ():
+            label, _, value, *_ = reader.args[int(ref)]
+            known[label.strip("'")] = value
+        place_xy = [float(known[k].split("(")[1].rstrip(")")) if k in known else None for k in ("PlanX", "PlanY")]
         if shape is None:
-            # A drain has no body yet. Its place is written as two lengths.
-            known = {}
-            for ref in re.findall(r"#(\d+)", reader.args[sets[key]][4]) if key in sets else ():
-                label, _, value, *_ = reader.args[int(ref)]
-                known[label.strip("'")] = value
-            place_xy = [float(known[k].split("(")[1].rstrip(")")) if k in known else None for k in ("PlanX", "PlanY")]
             found.append((f"{kind}.{role}", name, level.get(host.get(key, key), math.nan), (*place_xy, *(None,) * 4)))
             continue
         points = np.array([[*p, 1.0] for p in reader.points(shape)]) @ reader.place(place).T
-        found.append((f"{kind}.{role}", name, level.get(host.get(key, key), math.nan),
-                      _box(points[:, :3], sized=kind not in {"IFCDOOR", "IFCWINDOW"})))
+        box = _box(points[:, :3], sized=kind not in {"IFCDOOR", "IFCWINDOW"})
+        if any(p is not None and q is not None and abs(p - q) > TOLERANCE_M for p, q in zip(place_xy, box[:2], strict=True)):
+            name = f"{name} (its written place is {place_xy})"
+        found.append((f"{kind}.{role}", name, level.get(host.get(key, key), math.nan), box))
     return found
 
 
@@ -255,6 +257,11 @@ def broken_files(ifc: str) -> dict[str, str]:
     if len(drains) > 1:
         first, second = (rows[owners[key]] for key in drains[:2])
         one, two = (re.search(r"#(\d+)\);$", row)[1] for row in (first, second))
-        files["two drains exchanged"] = ifc.replace(first, first.replace(f"#{one});", f"#{two});")).replace(
+        files["two drains with each other's data"] = ifc.replace(first, first.replace(f"#{one});", f"#{two});")).replace(
             second, second.replace(f"#{two});", f"#{one});"))
+        (head, args), (other_head, other_args) = (tokens(key) for key in drains[:2])
+        if "$" not in (args[6], other_args[6]):
+            files["two drains exchanged"] = ifc.replace(
+                rows[drains[0]], rebuild(head, [*args[:5], *other_args[5:7], *args[7:]])).replace(
+                rows[drains[1]], rebuild(other_head, [*other_args[:5], *args[5:7], *other_args[7:]]))
     return files

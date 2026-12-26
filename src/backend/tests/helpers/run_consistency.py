@@ -652,7 +652,8 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             assert not faults, faults[:6]
             broken_parts = broken_files(text)
             assert {"IFCWALL without a body", "IFCWINDOW without a body", "two IFCWINDOW exchanged",
-                    "IFCBEAM without a body", "a drain of another type", "two drains exchanged"} <= broken_parts.keys()
+                    "IFCBEAM without a body", "a drain of another type", "two drains exchanged",
+                    "two drains with each other's data"} <= broken_parts.keys()
             for name, content in broken_parts.items():
                 assert content != text and part_faults(scene, content), f"The part check misses: {name}"
             lamps = [d for d in scene["electrical_devices"] if d["type"] == "light"]
