@@ -1568,6 +1568,21 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                     assert proof["required_m"] - .001 <= total <= duty["head_m"]
             elif source.get("kind") == "wall_head_joint":
                 assert codes == ["RMUTT-PU"]
+            elif source.get("kind") == "door" and not codes:
+                # The public table holds the 900 mm bathroom door only. An 800 mm one needs its own frozen shop price.
+                shop = run["input_snapshot"]["wet_door_price_reference"]
+                quote, = [r for r in review["boq_budget"]["items"] if r["ref"] == item["ref"]]
+                assert source["catalog_code"].startswith("REQUIREMENT-WET-DOOR-"), source["catalog_code"]
+                assert quote["status"] == "PROVISIONAL" and quote["quantity"] == item["quantity"]
+                assert [quote[k] for k in ("code", "source", "url", "version", "vat_basis")] == [
+                    shop[k] for k in ("code", "source", "url", "version", "vat_basis")]
+                assert Decimal(str(quote["total_price_thb"])) == Decimal(str(item["quantity"])) * (
+                    shop["material"] + shop["labor"])
+                leaves = [o for o in run["input_snapshot"]["architecture_geometry"]["openings"]
+                          if o["id"] in source["quantity_source_ids"]]
+                assert len(leaves) == item["quantity"]
+                assert all((round(o["width_m"] * 1000), round(o["height_m"] * 1000))
+                           == (shop["width_mm"], shop["height_mm"]) for o in leaves)
             elif source.get("kind") == "branch_breaker":
                 assert codes == (["ALRO-16"] if source["required_protection"]["rating_a"] == 16 else [])
             else:
