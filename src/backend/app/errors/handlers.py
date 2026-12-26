@@ -5,6 +5,7 @@ FastAPI Exception Handlers — structured error responses with error codes.
 Registers handlers for:
   - ``StarletteHTTPException`` → maps status to ``E{status}NNN`` codes
   - ``RequestValidationError`` → always returns ``E422001``
+  - SQLAlchemy ``TimeoutError`` → 503 ``server_busy`` with ``Retry-After``
 """
 
 from decimal import Decimal
@@ -13,6 +14,7 @@ from fastapi import Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 
@@ -47,6 +49,18 @@ async def http_exception_handler(
     return JSONResponse(
         status_code=exc.status_code,
         content={"detail": {"code": code, "message": str(exc.detail)}},
+    )
+
+
+async def pool_timeout_handler(request: Request, exc: PoolTimeoutError) -> JSONResponse:
+    """Every database connection was busy. Nothing failed, so ask the client to try again.
+
+    Left unhandled this is a bare 500 without CORS headers, which a browser reports as a network error.
+    """
+    return JSONResponse(
+        status_code=503,
+        content={"detail": {"code": "server_busy", "message": "The server is busy. Please try again."}},
+        headers={"Retry-After": "10"},
     )
 
 

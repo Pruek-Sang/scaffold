@@ -124,7 +124,7 @@ async def test_execution_does_not_install_eager_child_loaders_on_refresh() -> No
 @pytest.mark.parametrize("explicit", [True, False])
 async def test_canvas_reuses_scoped_spec_and_only_reads_room_array(monkeypatch, explicit: bool) -> None:
     project = SimpleNamespace(id=uuid4(), name="Canvas")
-    spec = SimpleNamespace(id=uuid4(), version=7, spec_json={})
+    spec = SimpleNamespace(id=uuid4(), version=7, spec_json={}, is_latest=not explicit)
     run = SimpleNamespace(id=uuid4(), spec_id=spec.id, status="completed", input_snapshot={})
     floor = SimpleNamespace(id=uuid4(), name="Ground", floor_number=1)
     geometry = SimpleNamespace(
@@ -134,6 +134,7 @@ async def test_canvas_reuses_scoped_spec_and_only_reads_room_array(monkeypatch, 
     db = _session(run, spec, []) if explicit else _session(spec, run, [])
     result = await canvas.get_canvas_data(run.id if explicit else None, project=project, db=db)
     assert result.spec_version == 7 and result.run_id == run.id
+    assert result.is_latest is not explicit  # An older run says so, and the page then only reads it.
     assert [f.floor_id for f in result.floors] == [floor.id]
     assert db.execute.await_count == 3
     assert _projection(db, 0 if explicit else 1) == {"id", "spec_id", "status", "input_snapshot"}

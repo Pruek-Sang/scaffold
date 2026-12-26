@@ -160,6 +160,9 @@ async def test_failed_swap_leaves_the_active_design_unchanged(case, house, monke
         assert retried.status_code == 201 and retried.json()["spec_id"] == result["spec_id"], retried.text
         assert await house.revisions() == {1: (house.spec_id, False), 2: (result["spec_id"], True)}
         assert (await house.call("GET", house.base + "/specs/layout-drafts")).json() == []
+        for run_id, latest in ((house.run["id"], False), (retried.json()["design_run_id"], True)):
+            canvas = await house.call("GET", house.base + "/canvas-data", params={"run_id": run_id})
+            assert (canvas.status_code, canvas.json()["is_latest"]) == (200, latest), canvas.text[:300]
 
 
 async def _open_draft_by_run(house, draft_run):
@@ -170,6 +173,7 @@ async def _open_draft_by_run(house, draft_run):
 
     canvas = await house.call("GET", house.base + "/canvas-data", params={"run_id": draft_run})
     assert canvas.status_code == 200 and canvas.json()["run_id"] == draft_run, canvas.text[:300]
+    assert canvas.json()["is_latest"] is False
     preview = await package("preview", draft_run)
     assert preview.status_code == 200, preview.text
     with zipfile.ZipFile(io.BytesIO(preview.content)) as files:

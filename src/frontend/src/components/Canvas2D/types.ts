@@ -114,6 +114,7 @@ export interface CanvasDataDTO {
   floors: FloorLayoutDTO[];
   spec_version: number;
   run_id: string | null;
+  is_latest?: boolean;
 }
 
 /** Light architectural fills keep room use legible without hiding wall linework. */

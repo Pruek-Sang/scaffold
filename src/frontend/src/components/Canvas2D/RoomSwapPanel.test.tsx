@@ -6,6 +6,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import * as api from "../../services/scaffoldApi";
@@ -58,19 +59,26 @@ function saved(
   };
 }
 
-function show(list = rooms) {
+function show(list = rooms, current = true) {
   const onCommitted = vi.fn();
-  render(
-    <QueryClientProvider client={new QueryClient()}>
-      <RoomSwapPanel
-        projectId="p"
-        runId="run-1"
-        rooms={list}
-        onCommitted={onCommitted}
-      />
-    </QueryClientProvider>,
+  const client = new QueryClient();
+  const panel = (isCurrent: boolean) => (
+    <QueryClientProvider client={client}>
+      <MemoryRouter>
+        <RoomSwapPanel
+          projectId="p"
+          runId="run-1"
+          rooms={list}
+          current={isCurrent}
+          onCommitted={onCommitted}
+        />
+      </MemoryRouter>
+    </QueryClientProvider>
   );
-  return onCommitted;
+  const view = render(panel(current));
+  return Object.assign(onCommitted, {
+    turnCurrent: (isCurrent: boolean) => view.rerender(panel(isCurrent)),
+  });
 }
 
 function pickAndPreview() {
@@ -216,6 +224,32 @@ describe("RoomSwapPanel", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "กรุณาส่ง Brief และคำนวณใหม่ก่อน",
     );
+  });
+
+  it("only reads an earlier version and links to the current design", () => {
+    show(rooms, false);
+    expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    expect(screen.getByRole("note")).toHaveTextContent("ดูได้อย่างเดียว");
+    expect(screen.getByRole("link")).toHaveAttribute(
+      "href",
+      "/projects/p/canvas",
+    );
+  });
+
+  it("keeps following a saved swap after its source became an earlier version", async () => {
+    vi.spyOn(api, "previewBoundedLayout").mockResolvedValue(draft);
+    vi.spyOn(api, "commitBoundedLayout").mockResolvedValue(saved("checking"));
+    vi.spyOn(api, "fetchLayoutPromotion").mockResolvedValue(
+      saved("checking").promotion,
+    );
+    const shown = show();
+    pickAndPreview();
+    fireEvent.click(await screen.findByText("บันทึกและคำนวณทั้งหลัง"));
+    expect(await screen.findByText(/กำลังทำเอกสาร/)).toBeInTheDocument();
+    shown.turnCurrent(false);
+    expect(screen.getByText(/กำลังทำเอกสาร/)).toBeInTheDocument();
+    expect(screen.queryByRole("note")).not.toBeInTheDocument();
   });
 
   it("stays hidden for a plan without layout codes", () => {

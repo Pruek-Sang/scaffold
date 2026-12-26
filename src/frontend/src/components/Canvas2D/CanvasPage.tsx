@@ -264,6 +264,7 @@ export default function CanvasPage({ projectId }: { projectId: string }) {
             projectId={activeProjectId}
             runId={run}
             rooms={activeFloor.rooms}
+            current={canvasData.is_latest !== false}
             onCommitted={(next) => {
               setPreviousRun(run);
               setSelectedRoomId(null);

@@ -19,6 +19,63 @@ async def test_viewer_refuses_foreign_project_before_loading_model():
     assert err.value.status_code == 409
 
 
+@pytest.mark.asyncio
+async def test_a_busy_database_asks_the_browser_to_try_again():
+    from httpx import ASGITransport, AsyncClient
+    from sqlalchemy.exc import TimeoutError as PoolTimeoutError
+
+    from app.core.config import settings
+    from main import create_application
+
+    app = create_application()
+
+    async def busy():
+        raise PoolTimeoutError("QueuePool limit of size 5 overflow 0 reached")
+
+    app.add_api_route("/busy", busy)
+    origin = settings.cors_origins_list[0]
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.get("/busy", headers={"Origin": origin if origin != "*" else "https://web.example.com"})
+    assert (response.status_code, response.json()["detail"]["code"]) == (503, "server_busy")
+    assert int(response.headers["retry-after"]) > 0 and "QueuePool" not in response.text
+    # Without these a browser hides the answer and only reports a network error.
+    assert response.headers["access-control-allow-origin"]
+    assert "retry-after" in response.headers["access-control-expose-headers"].lower()
+
+
+@pytest.mark.asyncio
+async def test_the_3d_package_is_built_off_the_event_loop(monkeypatch):
+    import threading
+
+    from app.api import bim_lapin as api
+
+    loop_thread, seen = threading.get_ident(), {}
+
+    def record(name, result):
+        def build(*_args, **_kwargs):
+            seen[name] = threading.get_ident()
+            return result
+        return build
+
+    async def no_rows(db, run_id):
+        return []
+
+    async def execute(query):
+        return SimpleNamespace(scalars=lambda: SimpleNamespace(first=lambda: SimpleNamespace(name="T", code="P")))
+
+    monkeypatch.setattr(api, "get_calc_results_for_run", no_rows)
+    monkeypatch.setattr(api, "compile_bim_3d_scene", record("scene", {}))
+    monkeypatch.setattr(api, "build_lapin_package_zip", record("zip", b"PK"))
+    monkeypatch.setattr(api, "render_ifc4_step", record("ifc", "ISO-10303-21;"))
+    run = SimpleNamespace(id=UUID(int=1), project_id=UUID(int=2), spec_id=UUID(int=3), status="completed",
+                          input_snapshot={}, created_at=None, finished_at=None)
+    db = SimpleNamespace(execute=execute)
+    monkeypatch.setattr(api, "design_run_source_time", lambda *_: None)
+    assert (await api.download_lapin_package(run, db, None)).body == b"PK"
+    assert (await api.download_lapin_ifc(run, db, None)).body == b"ISO-10303-21;"
+    assert set(seen) == {"scene", "zip", "ifc"} and loop_thread not in seen.values()
+
+
 def test_viewer_rejects_empty_geometry():
     with pytest.raises(ValueError, match="No renderable"):
         _viewer_response({}, UUID(int=1))
