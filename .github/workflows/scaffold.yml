@@ -221,7 +221,7 @@ jobs:
       - name: Install the actual panel workbook reader from the frontend lockfile
         if: matrix.group == 'documents'
         working-directory: src/frontend
-        run: npm ci --omit=dev --ignore-scripts --no-audit --fund=false
+        run: npm ci --ignore-scripts --no-audit --fund=false
       - name: Install pinned PDF/A validator
         if: contains(fromJSON('["documents","semantic","drawing","floor","conditioning","integration"]'), matrix.group)
         run: |

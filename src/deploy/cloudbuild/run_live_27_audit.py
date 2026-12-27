@@ -41,7 +41,6 @@ EXPECTED_CODES: tuple[str, ...] = (
     "A4",
     "A6",
     "A7",
-    "AUTOLISP",
     "BIM-MODEL",
     "BOQ-ARCH",
     "BOQ-CONC",
@@ -1197,7 +1196,7 @@ def main() -> int:
         "--mode",
         choices=("ephemeral", "production"),
         default="ephemeral",
-        help="ephemeral: 2 houses on isolated PG16; production: 1 scoped 31-doc house + RBAC on live Cloud Run",
+        help="ephemeral: 2 houses on isolated PG16; production: 1 scoped 30-doc house + RBAC on live Cloud Run",
     )
     args = parser.parse_args()
 
