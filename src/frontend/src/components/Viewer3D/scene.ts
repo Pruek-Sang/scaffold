@@ -119,6 +119,8 @@ export interface Scene {
     length_m: number;
   }[];
   pedestals: (Position & {
+    /** The part it stands on: a footing, or a ground beam for a landing post. */
+    footing_code?: string;
     z_bottom_m: number;
     width_m: number;
     depth_m: number;
@@ -369,6 +371,8 @@ const partSheets: Record<string, [string, string]> = {
   opening: ["ช่องเปิด", "A-11, A-24"],
   column: ["เสา", "C4, STR-CALC, BOQ-CONC"],
   foundation: ["ฐานราก", "C4, STR-CALC, BOQ-CONC"],
+  pedestal: ["ตอม่อ", "REBAR-SCHEDULE, BOQ-CONC"],
+  landing_post: ["เสารับชานพัก", "REBAR-SCHEDULE, BOQ-CONC"],
   lintel: ["ทับหลัง", "A-24"],
   sill_beam: ["ทับหลังล่าง", "A-24"],
   lintel_post: ["เสาเอ็น", "A-24"],
@@ -378,13 +382,18 @@ export function describePart(
   s: Scene,
   part: { id: string; category?: string } | null,
 ) {
-  const code = part && s.part_marks?.[part.id];
-  const known = part && partSheets[part.category ?? ""];
+  if (!part) return null;
+  const code = s.part_marks?.[part.id];
+  const known = partSheets[part.category ?? ""];
   if (!code || !known) return null;
   const [name, sheets] = known;
+  const host =
+    (part.category === "pedestal" || part.category === "landing_post") &&
+    s.pedestals.find((p) => p.id === part.id)?.footing_code;
   return [
     name + " " + code.mark,
     code.type && "แบบ " + code.type,
+    host && "ตั้งบน " + host,
     "ดูใน " + sheets,
   ]
     .filter(Boolean)

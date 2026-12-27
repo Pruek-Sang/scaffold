@@ -3,8 +3,20 @@ import { readAroundSheet } from "./planPixels";
 import { readFile, readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
-import { Box3, PerspectiveCamera, Vector3 } from "three";
+import {
+  Box3,
+  Mesh,
+  PerspectiveCamera,
+  Raycaster,
+  Vector2,
+  Vector3,
+} from "three";
 import type { PlanModel } from "../src/components/Canvas2D/planLayers";
+import {
+  applyView,
+  buildModel,
+  disposeModel,
+} from "../src/components/Viewer3D/model";
 import type { Scene } from "../src/components/Viewer3D/scene";
 import type { CanvasDataDTO } from "../src/services/scaffoldApi";
 
@@ -19,6 +31,24 @@ test.use({
     args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"],
   },
 });
+
+type Pose = {
+  fov: number;
+  position: [number, number, number];
+  target: [number, number, number];
+  viewport: [number, number];
+};
+
+/** The camera that the page reports, rebuilt to find where a part is on screen. */
+function lens(pose: Pose) {
+  const [w, h] = pose.viewport;
+  const camera = new PerspectiveCamera(pose.fov, w / h, 0.03, 2000);
+  camera.position.fromArray(pose.position);
+  camera.up.set(0, 0, 1);
+  camera.lookAt(new Vector3().fromArray(pose.target));
+  camera.updateMatrixWorld();
+  return camera;
+}
 
 /** Every system item that the plan really drew, read from the Konva stage in world metres. */
 function readDrawnSystems() {
@@ -501,11 +531,7 @@ if (input && output) {
           // A second, uncut wall hiding a valid window must fail this check.
           const pose = cameras[view]!;
           const [w, h] = pose.viewport;
-          const projection = new PerspectiveCamera(pose.fov, w / h, 0.03, 2000);
-          projection.position.fromArray(pose.position);
-          projection.up.set(0, 0, 1);
-          projection.lookAt(new Vector3().fromArray(pose.target));
-          projection.updateMatrixWorld();
+          const projection = lens(pose);
           const fixed = (canvas as CanvasDataDTO).floors[0]!.openings.filter(
             (op) => op.opening_subtype === "fixed",
           );
@@ -652,6 +678,129 @@ if (input && output) {
         await toggle.uncheck();
         await expect(route).toHaveCount(0);
       }
+      // Q20: footings and pedestals share one layer switch. Click real pixels
+      // of both, then the empty background, then the footing while it is hidden.
+      // The first runs cover both houses and both sides. Swaps add only time.
+      const structure: { id: string; note: string; view: string }[] = [];
+      if (!/swap|back/.test(hand)) {
+        const source = scene as Scene;
+        const note = dialog.locator(".bim-note");
+        const switchLayer = dialog.locator('[data-layer="foundation"]');
+        await switchLayer.check();
+        const model = buildModel(source);
+        applyView(model, {
+          wall: "down",
+          section: false,
+          cut: 0,
+          level: source.storeys[0]!.elevation_m,
+          roof: false,
+          power: false,
+          lighting: false,
+          sanitary: false,
+          foundation: true,
+        });
+        model.updateMatrixWorld(true);
+        const seen = model.children.filter((part) => part.visible);
+        const pads = new Set(source.foundations.map((f) => f.code));
+        const kinds = {
+          pedestal: source.pedestals.filter((p) => pads.has(p.footing_code)),
+          footing: source.foundations,
+        };
+        // A pixel counts when the part is in front there and just around it.
+        const findPixel = (ids: string[], pose: Pose) => {
+          const [w, h] = pose.viewport;
+          const camera = lens(pose);
+          const ray = new Raycaster();
+          const front = (x: number, y: number) => {
+            ray.setFromCamera(
+              new Vector2((2 * x) / w - 1, 1 - (2 * y) / h),
+              camera,
+            );
+            return ray.intersectObjects(seen, false)[0]?.object.name;
+          };
+          for (const id of ids) {
+            const part = model.getObjectByName(id) as Mesh;
+            const { min, max } = new Box3().setFromObject(part);
+            for (const fx of [0, 0.5, 1])
+              for (const fy of [0, 0.5, 1])
+                for (const fz of [0.25, 0.5, 0.75]) {
+                  const point = new Vector3(
+                    min.x + (max.x - min.x) * fx,
+                    min.y + (max.y - min.y) * fy,
+                    min.z + (max.z - min.z) * fz,
+                  ).project(camera);
+                  const x = Math.round(((1 + point.x) * w) / 2);
+                  const y = Math.round(((1 - point.y) * h) / 2);
+                  // The note covers the top of the canvas.
+                  if (x < 8 || y < 90 || x > w - 8 || y > h - 8) continue;
+                  const around = [
+                    [0, 0],
+                    [-3, 0],
+                    [3, 0],
+                    [0, -3],
+                    [0, 3],
+                  ];
+                  if (around.every(([a, b]) => front(x + a!, y + b!) === id))
+                    return { id, position: { x, y } };
+                }
+          }
+          return null;
+        };
+        const pickKind = async (kind: keyof typeof kinds) => {
+          for (const view of ["overview", "front", "low"]) {
+            await preset.selectOption(view);
+            const pose = (await settle(view)) as Pose;
+            const spot = findPixel(
+              kinds[kind].map((part) => part.id),
+              pose,
+            );
+            if (!spot) continue;
+            await surface.click({ position: spot.position });
+            await expect(note).toHaveAttribute("data-element", spot.id, {
+              timeout: 5000,
+            });
+            const mark = source.part_marks![spot.id]!.mark;
+            const text = (await note.textContent())!;
+            structure.push({ id: spot.id, note: text, view });
+            return { ...spot, mark, text, pose };
+          }
+          throw new Error("No visible " + kind + " in " + hand);
+        };
+        const pedestal = await pickKind("pedestal");
+        const host = kinds.pedestal.find((p) => p.id === pedestal.id)!;
+        expect(pedestal.text).toContain(
+          "ตอม่อ " + pedestal.mark + " · ตั้งบน " + host.footing_code,
+        );
+        expect(pedestal.text).not.toContain("ฐานราก");
+        // Nothing of the model, shown or hidden, lies behind this corner.
+        const [w, h] = pedestal.pose.viewport;
+        const ray = new Raycaster();
+        const corner = [
+          { x: w - 10, y: 10 },
+          { x: w - 10, y: h - 10 },
+          { x: 10, y: h - 10 },
+        ].find(({ x, y }) => {
+          ray.setFromCamera(
+            new Vector2((2 * x) / w - 1, 1 - (2 * y) / h),
+            lens(pedestal.pose),
+          );
+          return !ray.intersectObjects(model.children, false).length;
+        });
+        expect(corner).toBeDefined();
+        await surface.click({ position: corner! });
+        await expect(note).not.toHaveAttribute("data-element", /./, {
+          timeout: 5000,
+        });
+        const footing = await pickKind("footing");
+        expect(footing.text).toContain("ฐานราก " + footing.mark);
+        expect(footing.text).not.toContain("ตอม่อ");
+        await switchLayer.uncheck();
+        await surface.click({ position: footing.position });
+        await expect(note).not.toHaveAttribute("data-element", footing.id, {
+          timeout: 5000,
+        });
+        disposeModel(model);
+      }
       expect(new Set(Object.values(shots)).size).toBe(
         Object.keys(shots).length,
       );
@@ -669,6 +818,7 @@ if (input && output) {
             spec: scene.lineage.spec_id,
             hand,
             picks,
+            structure,
             restored,
             cameras,
             response_sha256: createHash("sha256").update(file).digest("hex"),

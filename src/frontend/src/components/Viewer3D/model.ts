@@ -14,6 +14,8 @@ export function resolvePickedElement(hit: {
 }): PickedElement | null {
   const data = hit.object.userData as {
     layer?: string;
+    /** What the part is, when its layer holds more than one kind. */
+    category?: string;
     floor_id?: string;
     isMergedSurface?: boolean;
     elementRanges?: ElementRange[];
@@ -39,7 +41,7 @@ export function resolvePickedElement(hit: {
   return hit.object.name
     ? {
         id: hit.object.name,
-        category: data.layer,
+        category: data.category ?? data.layer,
         style: data.layer,
         ...(data.floor_id ? { floor_id: data.floor_id } : {}),
       }
@@ -221,7 +223,14 @@ export function buildModel(s: Scene, study = true) {
       "foundation",
       f.id,
     );
-  for (const p of s.pedestals)
+  // One layer switch covers both, but a pedestal is not its footing. A post
+  // whose host is no footing stands on a ground beam and carries a landing.
+  const footings = new Set(s.foundations.map((f) => f.code));
+  for (const p of s.pedestals) {
+    const category =
+      p.footing_code && !footings.has(p.footing_code)
+        ? "landing_post"
+        : "pedestal";
     add(
       metricBox(
         [p.x_m, p.y_m, p.z_bottom_m + p.height_m / 2],
@@ -229,7 +238,8 @@ export function buildModel(s: Scene, study = true) {
       ),
       "foundation",
       p.id,
-    );
+    ).userData.category = category;
+  }
   for (const p of s.lintels ?? []) {
     const turn = Math.atan2(
       p.end_m[1] - p.start_m[1],

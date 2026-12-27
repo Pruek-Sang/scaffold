@@ -694,6 +694,11 @@ export default function Viewer({
         // including when an embedded browser captures the WebGL surface.
         gl={{ antialias: true, preserveDrawingBuffer: true }}
         camera={{ fov: 30, near: 0.03, far: 2000 }}
+        // The model only hears clicks that meet it. A click on the empty
+        // background ends the selection. Dragging the view does not come here.
+        onPointerMissed={(event) => {
+          if (event.type === "click") pick(null);
+        }}
       >
         <Live feed={feed} />
         <FrameSignal report={reportFrame} />
