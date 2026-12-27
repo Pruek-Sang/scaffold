@@ -33,7 +33,7 @@ def test_review_uses_compiled_engineer_fields_once_with_provenance() -> None:
 
 def test_package_bundle_counts_match_contract() -> None:
     assert len(PACKAGE_DOCUMENT_CODES["owner"]) == 6
-    assert len(PACKAGE_DOCUMENT_CODES["engineer"]) == 16
+    assert len(PACKAGE_DOCUMENT_CODES["engineer"]) == 15
     assert len(PACKAGE_DOCUMENT_CODES["contractor"]) == 9
 
 

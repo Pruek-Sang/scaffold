@@ -96,7 +96,9 @@ def kitchen_counter_door_collisions(document: Any, floor: DXFFloorInput) -> list
     assert len(counters) > 0, "Actual kitchen counter entities were not rendered"
     collisions = []
     doors_checked = 0
-    for arc in document.modelspace().query('ARC[layer=="A-DOOR"]'):
+    for arc in symbol_parts(document.modelspace().query('INSERT ARC[layer=="A-DOOR"]')):
+        if arc.dxftype() != "ARC":
+            continue
         door_id = _tags(arc)["opening_id"]
         opening = openings[door_id]
         owners = {str(opening["room_id"]), str(opening.get("connects_to_room_id"))}

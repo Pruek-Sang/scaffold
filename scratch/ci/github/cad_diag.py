@@ -18,7 +18,7 @@ with TemporaryDirectory() as tmp:
     xml = Path(tmp) / "pytest.xml"
     code = subprocess.run(
         [sys.executable, "-B", "-m", "pytest", f"--rootdir={ROOT}", "-c", "pytest.ini", "-o", "addopts=",
-         "-m", "not live and not post_test", "-p", "no:cacheprovider", "-p", "app.services.design_runs", f"--junitxml={xml}", *selectors],
+         "-m", "not live and not post_test", "-p", "no:cacheprovider", "-p", "app.services.generators", f"--junitxml={xml}", *selectors],
         cwd=ROOT / "src/backend", stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode
     cases = list(ET.parse(xml).iter("testcase")) if xml.is_file() else []
     for path in sorted(Path(tmp).glob("consistency-*.json")):

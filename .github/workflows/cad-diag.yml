@@ -25,6 +25,12 @@ jobs:
           - tests/semantic/test_dxf_full.py
           - tests/services/test_phase28_drawing_set_model.py tests/services/test_sanitary_annotation_layout.py tests/unit/test_cad_label_width.py
         include:
+          - ref: main
+            tests: tests/services/test_phase28_drawing_set_model.py
+          - ref: main
+            tests: tests/semantic/test_dxf_content.py
+          - ref: main
+            tests: tests/semantic/test_dxf_full.py
           - tests: tests/api/test_brief_configuration.py::test_room_swap_recalculates_the_house_and_swaps_back[hip-right]
           - tests: tests/api/test_brief_configuration.py::test_room_swap_recalculates_the_house_and_swaps_back[muji-left]
           - tests: tests/unit/test_wave_2_3_contract_helpers.py tests/unit/test_cover_sheet_content.py tests/services/test_phase27_wave0_contracts.py tests/semantic/test_v1_1_catalog_guard.py tests/golden/test_live_acceptance_test_contracts.py
