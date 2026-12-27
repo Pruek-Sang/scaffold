@@ -66,6 +66,15 @@ _DISCIPLINE_MAP: dict[str, str] = {
 }
 
 
+class SpecRevisionSupersededError(ValueError):
+    """The live rooms belong to another revision, so this older one has no plan to calculate."""
+
+    detail = {
+        "code": "SPEC_REVISION_SUPERSEDED",
+        "message": "The current plan belongs to another revision. Open the current revision and calculate it.",
+    }
+
+
 def _architecture_openings_need_repair(openings: Sequence[Any]) -> bool:
     """Require a source-backed residential entry path before run snapshotting.
 
@@ -743,6 +752,20 @@ async def create_design_run(
     return run
 
 
+async def _refuse_superseded_revision(db: AsyncSession, run: DesignRun) -> None:
+    """Stop when this older revision no longer owns the live rooms. Every call reads the stored rows again."""
+    if await db.scalar(select(Room.id).where(
+        Room.project_id == run.project_id,
+        Room.source_spec_id != run.spec_id,
+        select(ProjectSpec.id).where(
+            ProjectSpec.id == run.spec_id, ProjectSpec.is_latest.is_(False),
+        ).exists(),
+    ).limit(1)) is not None:
+        raise SpecRevisionSupersededError(
+            f"DesignRun {run.id}: the live rooms no longer belong to spec {run.spec_id}"
+        )
+
+
 async def execute_design_run(
     db: AsyncSession,
     design_run_id: uuid.UUID,
@@ -839,6 +862,8 @@ async def execute_design_run(
         rooms_result = await db.execute(rooms_stmt)
         rooms = list(rooms_result.scalars().all())
         if not rooms:
+            if layout_draft is None:
+                await _refuse_superseded_revision(db, run)
             raise ValueError(
                 f"DesignRun {run.id} has no materialized rooms for spec {run.spec_id}"
             )
@@ -886,6 +911,10 @@ async def execute_design_run(
             architecture_geometry.openings
         )
         if has_incomplete_geometry or needs_opening_repair:
+            if layout_draft is None:
+                # A newer revision may have replaced the plan after the rooms were read.
+                # This only reads. It does not hold back a revision that starts after it.
+                await _refuse_superseded_revision(db, run)
             # Legacy projects can have a valid latest Brief but predate the
             # atomic room-geometry contract. Repair preliminary rows from that
             # same Brief; protected engineer/user geometry remains untouched.

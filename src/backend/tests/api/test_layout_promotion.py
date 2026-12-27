@@ -44,8 +44,8 @@ async def house(async_client, auth_headers_fixture, project_factory, test_sessio
         assert shown.status_code == 200 and shown.json()["status"] == "FEASIBLE", shown.text
         return {**request, **{key: shown.json()[key] for key in ("draft_id", "source_fingerprint")}}
 
-    async def rows(query):
-        result = (await test_session.execute(text(query), {"project": project["id"]})).all()
+    async def rows(query, project_id=None):
+        result = (await test_session.execute(text(query), {"project": project_id or project["id"]})).all()
         await test_session.rollback()
         return [tuple(row) for row in result]
 
@@ -55,11 +55,11 @@ async def house(async_client, auth_headers_fixture, project_factory, test_sessio
             "SELECT version, id, is_latest FROM bim.project_specs "
             "WHERE project_id = CAST(:project AS uuid) ORDER BY version")}
 
-    async def live():
+    async def live(project_id=None):
         """Every current geometry row, byte for byte."""
         return {table: await rows(
             f"SELECT CAST(to_jsonb(t) AS text) FROM bim.{table} t "
-            "WHERE project_id = CAST(:project AS uuid) ORDER BY id") for table in LIVE_TABLES}
+            "WHERE project_id = CAST(:project AS uuid) ORDER BY id", project_id) for table in LIVE_TABLES}
 
     async def active():
         listed = (await call("GET", base + "/design-runs")).json()
@@ -273,8 +273,108 @@ async def test_two_windows_on_one_source_have_one_winner(house):
     assert set(frozen.values()) == {winner["spec_id"]}
 
 
+SUPERSEDED = {
+    "code": "SPEC_REVISION_SUPERSEDED",
+    "message": "The current plan belongs to another revision. Open the current revision and calculate it."}
+
+
+async def _run_until(house, monkeypatch, release, late, module, name, base, spec_id):
+    """Start a run and hold it where it calls this step."""
+    reached, step = asyncio.Event(), getattr(module, name)
+
+    async def held(*args, **kwargs):
+        reached.set()
+        # The limit frees every lock of this run, so a blocked writer fails the test instead of hanging it.
+        await asyncio.wait_for(release.wait(), 300)
+        return await step(*args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(module, name, held)
+        late.append(asyncio.create_task(house.call("POST", base + "/design-runs", json={"spec_id": spec_id})))
+        await asyncio.wait_for(reached.wait(), 120)
+
+
+async def _saved_plan(house, project_factory, **spec_json):
+    """Return (project id, its URL, spec id) of a plain house that has rooms but no run."""
+    project = await project_factory()
+    base = f"/api/v1/projects/{project['id']}"
+    bare = await house.call("POST", base + "/specs", json={"spec_json": spec_json})
+    assert bare.status_code == 201, bare.text
+    # Only a revision writes the rooms.
+    saved = await house.call("POST", f"{base}/specs/{bare.json()['id']}/revise", json={
+        "edits": {"program.occupant_count.value": 3}})
+    assert saved.status_code == 200, saved.text
+    return project["id"], base, saved.json()["id"]
+
+
+def _given(**values):
+    return {key: {"value": value, "source": "user", "confidence": 1.0} for key, value in values.items()}
+
+
+async def _failed_calculation_undoes_its_repair(house, project_factory, test_session, monkeypatch):
+    from app.services.calculators import orchestrator
+
+    project, base, spec_id = await _saved_plan(
+        house, project_factory,
+        program=_given(floor_count=2, bedroom_count=3, bathroom_count=2, occupant_count=4, car_parking=1),
+        site=_given(area_sqw=50, front_orientation="north"), budget=_given(total_thb=2500000))
+    await test_session.execute(
+        text("DELETE FROM bim.openings WHERE project_id = CAST(:project AS uuid)"), {"project": project})
+    await test_session.commit()
+    before, calculated = await house.live(project), []
+    assert before["rooms"] and before["wall_segments"] and before["openings"] == []
+
+    async def fail(spec):
+        calculated.append([row["opening_type"] for row in spec["openings"]])
+        raise RuntimeError("Injected failure")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(orchestrator, "calculate_house", fail)
+        failed = await house.call("POST", base + "/design-runs", json={"spec_id": spec_id})
+    assert failed.status_code == 500, failed.text
+    # The calculation received the repaired doors, and none of that repair was kept.
+    (repaired,) = calculated
+    assert "door" in repaired
+    assert await house.live(project) == before
+
+
+async def _late_run_leaves_a_plan_with_fewer_rooms(house, project_factory, monkeypatch):
+    from app.services import brief_materialization, geometry_selection
+
+    project, base, old = await _saved_plan(
+        house, project_factory,
+        program=_given(floor_count=1, bedroom_count=2, bathroom_count=1, occupant_count=2, car_parking=2))
+    release, late, repaired = asyncio.Event(), [], []
+    repair = brief_materialization.materialize_brief_to_rooms
+
+    async def watched_repair(**kwargs):
+        repaired.append(kwargs["project_spec"].id)
+        return await repair(**kwargs)
+
+    def codes(live):
+        return {json.loads(row)["room_code"] for row, in live["rooms"]}
+
+    first = await house.live(project)
+    try:
+        # The old run has read its rooms but not its walls yet.
+        await _run_until(house, monkeypatch, release, late, geometry_selection, "load_atomic_room_geometry", base, old)
+        revised = await house.call("POST", f"{base}/specs/{old}/revise", json={
+            "edits": {"program.car_parking.value": 0}})
+        assert revised.status_code == 200, revised.text
+        newer = await house.live(project)
+        assert codes(first) - codes(newer) == {"PARK-01"}
+        monkeypatch.setattr(brief_materialization, "materialize_brief_to_rooms", watched_repair)
+    finally:
+        release.set()
+        finished = await asyncio.gather(*late)
+    refused, = finished
+    assert (refused.status_code, refused.json()["detail"]) == (409, SUPERSEDED), refused.text
+    assert repaired == []
+    assert await house.live(project) == newer
+
+
 @pytest.mark.asyncio
-async def test_late_result_does_not_replace_newer_work(house, monkeypatch):
+async def test_late_result_does_not_replace_newer_work(house, project_factory, test_session, monkeypatch):
     from app.services.exports import ExportService
 
     body = await house.draft()
@@ -298,6 +398,8 @@ async def test_late_result_does_not_replace_newer_work(house, monkeypatch):
     assert state["status"] == "superseded", state
     refused = await house.commit(body)
     assert refused.status_code == 409, refused.text
+    await _failed_calculation_undoes_its_repair(house, project_factory, test_session, monkeypatch)
+    await _late_run_leaves_a_plan_with_fewer_rooms(house, project_factory, monkeypatch)
 
 
 async def _run_again(house, spec_id=None):
@@ -315,7 +417,9 @@ async def _current_run(house):
 
 @pytest.mark.asyncio
 async def test_a_newer_run_of_the_same_revision_becomes_the_only_swap_source(house, monkeypatch):
+    from app.services import brief_materialization, geometry_selection
     from app.services.calculators import orchestrator
+    from app.services.exports import ExportService
 
     old = await house.draft()
     # A calculation that fails does not replace the run that finished.
@@ -341,12 +445,54 @@ async def test_a_newer_run_of_the_same_revision_becomes_the_only_swap_source(hou
     assert shown.status_code == 200 and shown.json()["status"] == "FEASIBLE", shown.text
     body = {"swap": list(PAIR), "source_run_id": newer,
             **{key: shown.json()[key] for key in ("draft_id", "source_fingerprint")}}
-    saved = await house.commit(body)
-    assert saved.status_code == 201, saved.text
-    result = saved.json()
-    revisions = {1: (house.spec_id, False), 2: (result["spec_id"], True)}
+    generate, repair = ExportService.generate_all, brief_materialization.materialize_brief_to_rooms
+    release, late, repaired = asyncio.Event(), [], []
+
+    async def recalculations_still_running(self, db, run_id, **kwargs):
+        batch = await generate(self, db, run_id, **kwargs)
+        # The second run has read its rooms but not its walls yet.
+        for module, step in ((orchestrator, "calculate_house"), (geometry_selection, "load_atomic_room_geometry")):
+            await _run_until(house, monkeypatch, release, late, module, step, house.base, house.spec_id)
+        return batch
+
+    async def watched_repair(**kwargs):
+        repaired.append(kwargs["project_spec"].id)
+        return await repair(**kwargs)
+
+    monkeypatch.setattr(brief_materialization, "materialize_brief_to_rooms", watched_repair)
+    try:
+        with monkeypatch.context() as patch:
+            patch.setattr(ExportService, "generate_all", recalculations_still_running)
+            saved = await house.commit(body)
+        assert saved.status_code == 201, saved.text
+        result = saved.json()
+        revisions = {1: (house.spec_id, False), 2: (result["spec_id"], True)}
+        # Only a finished run is current, so the unfinished ones do not stop the swap.
+        assert await house.revisions() == revisions
+        assert await _current_run(house) == result["design_run_id"]
+        assert [task.done() for task in late] == [False, False]
+        promoted = await house.live()
+    finally:
+        release.set()
+        finished = await asyncio.gather(*late)
+    completed, torn = finished
+    # The first run read its whole plan before the promotion. It completes, but it is not the current design.
+    assert completed.status_code == 201 and completed.json()["status"] == "completed", completed.text
+    floors = completed.json()["input_snapshot"]["architecture_geometry"]["floors"]
+    assert {row["source_spec_id"] for row in floors} == {house.spec_id}
+    # The live plan belongs to the promoted revision now. The old one must neither use it nor repair it.
+    stale = await house.call("POST", house.base + "/design-runs", json={"spec_id": house.spec_id})
+    for refused in (torn, stale):
+        assert refused.status_code == 409, refused.text
+        assert refused.json()["detail"] == SUPERSEDED
+    assert repaired == []
+    unknown = await house.call("POST", house.base + "/design-runs", json={"spec_id": str(uuid4())})
+    assert unknown.status_code == 404, unknown.text
     assert await house.revisions() == revisions
+    assert await house.live() == promoted
     assert await _current_run(house) == result["design_run_id"]
+    canvas = await house.call("GET", house.base + "/canvas-data")
+    assert (canvas.status_code, canvas.json()["run_id"]) == (200, result["design_run_id"]), canvas.text[:300]
     # A later run must not break a repeated request that already succeeded.
     latest = await _run_again(house, result["spec_id"])
     again = await house.commit(body)
@@ -356,6 +502,11 @@ async def test_a_newer_run_of_the_same_revision_becomes_the_only_swap_source(hou
     assert again.json()["promotion"]["status"] == "promoted"
     assert await house.revisions() == revisions
     assert await _current_run(house) == latest
+    # An older revision can still be calculated while the live rooms are its own.
+    bare = await house.call("POST", house.base + "/specs", json={"spec_json": {}})
+    assert bare.status_code == 201, bare.text
+    assert (await house.revisions())[2] == (result["spec_id"], False)
+    await _run_again(house, result["spec_id"])
 
 
 @pytest.mark.asyncio

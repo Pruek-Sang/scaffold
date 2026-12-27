@@ -44,6 +44,7 @@ from app.schemas.design_runs import (
     RunHistoryPage,
 )
 from app.services.design_runs import (
+    SpecRevisionSupersededError,
     create_design_run,
     execute_design_run,
     get_boq_for_run,
@@ -128,6 +129,8 @@ async def execute_run_or_http_error(
                      else execute_design_run(db, run_id, layout_draft=draft))
     except HTTPException:
         raise
+    except SpecRevisionSupersededError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=exc.detail) from exc
     except ValueError as exc:
         from app.services.calculators.stair_geometry import StairGeometryInputError
         from app.services.site_spec_fields import SiteInputError
