@@ -1102,7 +1102,8 @@
         "tests/unit/test_section_foundations.py::test_printed_foundation_code_stays_clear_of_the_outline[HIP-100]",
         "tests/unit/test_section_foundations.py::test_printed_foundation_code_stays_clear_of_the_outline[MUJI-50]",
         "tests/unit/test_section_foundations.py::test_printed_foundation_code_stays_clear_of_the_outline[MUJI-75]",
-        "tests/unit/test_section_foundations.py::test_printed_foundation_code_stays_clear_of_the_outline[MUJI-100]"
+        "tests/unit/test_section_foundations.py::test_printed_foundation_code_stays_clear_of_the_outline[MUJI-100]",
+        "tests/api/test_projects.py::TestCreateProject::test_create_project_keeps_other_integrity_errors"
       ],
       "seconds": {
         "tests/api/test_ai_governance.py": 5.59,

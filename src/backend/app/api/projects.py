@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import func, or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
@@ -30,6 +31,9 @@ from app.security.project_access import (
 
 router = APIRouter(prefix="/projects", tags=["Projects"])
 
+PROJECT_CODE_INDEX = "ix_bim_projects_code"
+UNIQUE_VIOLATION = "23505"
+
 
 # ── Dependency factories ────────────────────────────────────────────
 
@@ -41,6 +45,15 @@ def _get_service(
     repo: BaseRepository[Project] = Depends(_get_repo),
 ) -> BaseService[Project, ProjectCreate, ProjectUpdate]:
     return BaseService(repo)
+
+
+def _is_duplicate_code(exc: IntegrityError) -> bool:
+    """Read the SQLSTATE and constraint that asyncpg reports. The error text also holds submitted values."""
+    driver_error = getattr(exc.orig, "__cause__", None)
+    return (
+        getattr(driver_error, "sqlstate", None) == UNIQUE_VIOLATION
+        and getattr(driver_error, "constraint_name", None) == PROJECT_CODE_INDEX
+    )
 
 
 # ── Routes ──────────────────────────────────────────────────────────
@@ -56,9 +69,21 @@ async def create_project(
     The ``owner_id`` from the payload is overridden with the current
     user's ID to prevent client-side owner impersonation. Role check
     is retained so users without a valid role receive 403.
+
+    Codes are unique across all projects. A used code returns 409 without
+    any detail of the project that holds it.
     """
     payload.owner_id = current_user.id
-    return await service.create(payload)
+    try:
+        return await service.create(payload)
+    except IntegrityError as exc:
+        await service.repo.db.rollback()
+        if not _is_duplicate_code(exc):
+            raise
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This project code is already in use. Choose a different code.",
+        ) from exc
 
 
 @router.get("", response_model=PaginatedResponse[ProjectRead])

@@ -14,8 +14,10 @@ import logging
 import uuid
 from typing import Any, Callable
 
-from fastapi import Depends
+from asyncpg.exceptions import ConnectionDoesNotExistError, ProtocolViolationError
+from fastapi import Depends, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from sqlalchemy.exc import OperationalError, TimeoutError as PoolTimeoutError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.constants import E401001, E401002
@@ -30,8 +32,24 @@ logger = logging.getLogger("scaffold.auth.dependencies")
 # Reusable Bearer token extractor
 _bearer_scheme = HTTPBearer(auto_error=False)
 
+# Losses of the connection itself, as seen on the TEST service. The user was neither confirmed nor refused.
+_LOST_CONNECTIONS = (
+    (ProtocolViolationError, "Authentication timed out"),
+    (ConnectionDoesNotExistError, "connection was closed in the middle of operation"),
+)
+
+
+def _lost_connection(exc: Exception) -> bool:
+    """Compare the driver's own class and whole message. The wrapper also covers lasting faults and quotes SQL.
+
+    SQLAlchemy 2.1 wraps an error met while connecting. Version 2.0 passes the driver's error on as it is.
+    """
+    driver = getattr(exc.orig, "__cause__", None) if isinstance(exc, OperationalError) else exc
+    return any(isinstance(driver, kind) and driver.args == (text,) for kind, text in _LOST_CONNECTIONS)
+
 
 async def get_current_user(
+    request: Request,
     credentials: HTTPAuthorizationCredentials | None = Depends(_bearer_scheme),
     db: AsyncSession = Depends(get_db),
 ) -> User:
@@ -40,6 +58,7 @@ async def get_current_user(
     Raises:
         401 if token missing, expired, or invalid.
         401 if user not found or inactive.
+        503 ``server_busy`` if a GET lost the database connection before the user could be read.
     """
     if credentials is None:
         raise_unauthorized(E401001, "Missing authorization header")
@@ -58,7 +77,15 @@ async def get_current_user(
         raise_unauthorized(E401001, "Invalid token subject")
 
     repo = UserRepository(db)
-    user = await repo.get_active_by_id(user_id)
+    try:
+        user = await repo.get_active_by_id(user_id)
+    except (OperationalError, ProtocolViolationError, ConnectionDoesNotExistError) as exc:
+        # Only a read may be offered for another attempt. A write keeps its original error.
+        if request.method != "GET" or not _lost_connection(exc):
+            raise
+        logger.warning("Database connection lost while reading the signed-in user")
+        # The application already answers this error with 503, Retry-After and CORS headers.
+        raise PoolTimeoutError("The database connection was lost") from exc
     if user is None:
         raise_unauthorized(E401002, "User not found or inactive")
 
