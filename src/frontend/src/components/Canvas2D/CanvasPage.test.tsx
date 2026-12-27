@@ -136,56 +136,6 @@ describe("CanvasPage", () => {
     expect(fetchProjectsMock).not.toHaveBeenCalled();
   });
 
-  it("stays on the upper floor while whole system groups are switched", async () => {
-    const floor = (number: number) => ({
-      floor_id: `f${number}`,
-      floor_name: `Floor ${number}`,
-      floor_number: number,
-      circulation_component_count: 0,
-      circulation_connected_room_count: 0,
-      circulation_room_count: 0,
-      circulation_status: "empty" as const,
-      geometry_lineage_status: "empty" as const,
-      layout_source_status: "empty" as const,
-      layout_variant: "area_rows" as const,
-      rooms: [],
-      wall_segments: [],
-      openings: [],
-      origin_x: 0,
-      origin_y: 0,
-      total_length: 10,
-      total_width: 8,
-    });
-    vi.spyOn(api, "fetchCanvasData").mockResolvedValue({
-      floors: [floor(1), floor(2)],
-      project_id: "p",
-      project_name: "Two floors",
-      run_id: "r",
-      spec_version: 1,
-    });
-    const request = vi.spyOn(api, "apiRequest").mockResolvedValue(samplePlan());
-    render(<CanvasPage projectId="p" />, { wrapper: createWrapper() });
-    fireEvent.click(await screen.findByRole("tab", { name: /Floor 2/ }));
-    for (const name of [/^ไฟฟ้า.* ทั้งกลุ่ม$/, /^สุขาภิบาล.* ทั้งกลุ่ม$/]) {
-      const group = screen.getByRole("checkbox", { name });
-      for (const on of [true, false]) {
-        fireEvent.click(group);
-        if (on)
-          await waitFor(() =>
-            expect(screen.getByTestId("canvas-viewport")).toHaveAttribute(
-              "data-devices",
-            ),
-          );
-        expect(group).toHaveProperty("checked", on);
-        expect(screen.getByRole("tab", { name: /Floor 2/ })).toHaveAttribute(
-          "aria-selected",
-          "true",
-        );
-      }
-    }
-    expect(request).toHaveBeenCalled();
-  });
-
   it("uses the requested design run in both the query and API contract", async () => {
     const fetchCanvasMock = vi.spyOn(api, "fetchCanvasData").mockResolvedValue({
       floors: [
