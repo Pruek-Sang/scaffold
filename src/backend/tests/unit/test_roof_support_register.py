@@ -449,7 +449,7 @@ def test_workbook_sheet_lists_quantities_apart_from_prices(houses: dict[str, dic
         book = openpyxl.Workbook()
         roof_support_book_sheet(book, SimpleNamespace(spec_json=spec))  # type: ignore[arg-type]
         rows = list(book[SHEET_NAME].iter_rows(values_only=True))
-        assert "ไม่รวมในราคา" in rows[0][0]
+        assert "ราคาดูงบทั้งหลัง" in rows[0][0]
         expected = {(p["label"], f"ขอราคา {m['id']}"): (m["plies"], m["length_mm"])
                     for p in roof["planes"] for m in p["members"] if m["section"] == "C200x75x20x2.3"}
         quotes = [r for r in rows if r[7] == "รอใบเสนอราคา"]

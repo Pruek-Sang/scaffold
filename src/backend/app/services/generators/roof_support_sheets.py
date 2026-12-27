@@ -556,7 +556,7 @@ def roof_support_book_sheet(book: Any, data: GeneratorInput) -> None:
             if isinstance(cell.value, float):
                 cell.number_format = "0.000"
 
-    line(("โครงหลังคาและคานรัดหัวเสาเบื้องต้น ไม่รวมในราคา ห้ามใช้สั่งซื้อหรือก่อสร้าง",), title=True)
+    line(("โครงหลังคาและคานรัดหัวเสาเบื้องต้น ราคาดูงบทั้งหลัง ห้ามใช้สั่งซื้อหรือก่อสร้าง",), title=True)
     line(("รายการ", "หลังคา", "ชนิด", "หน้าตัด", "ชั้นเหล็ก", "จำนวน", "ความยาวรวมทุกชั้นเหล็ก (ม.)",
           "ห่างในแปลน (มม.)"), title=True)
     for plane in roof["planes"]:

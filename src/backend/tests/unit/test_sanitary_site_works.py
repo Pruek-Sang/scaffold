@@ -269,7 +269,7 @@ def test_quantities_keep_systems_apart_and_out_of_the_price(drafted):
     book = openpyxl.Workbook()
     site_works_sheet(book, works)
     cells = [row for row in book["ระบบนอกบ้านรอตรวจ"].values]
-    assert "ไม่รวมในราคา" in cells[0][0]
+    assert "ราคาดูงบทั้งหลัง" in cells[0][0]
     listed = {row[0]: row for row in cells if row[0] in {p["id"] for p in works["pipes"]}}
     assert {key: row[6] for key, row in listed.items()} == {p["id"]: p["length_m"] for p in works["pipes"]}
     assert {row[0] for row in cells} >= {n["id"] for n in works["nodes"]}
