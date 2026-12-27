@@ -382,7 +382,7 @@ def design_columns(framing: Row, combinations: Row, profile: Row, geometry: Row 
             dia = choice["bar_diameter_mm"]
             # A failed column whose square section would stand in the bay or an opening needs another position.
             blocked = not choice["passed"] and any(
-                taken((side, side)) > taken(start) + 1e-6 for side in SECTIONS_MM if side > max(start))
+                taken((side, side)) > taken(start) + 1e-6 for side in SECTIONS_MM if side > min(start))
             rows.append({
                 "column_id": str(column["id"]), "column_label": str(column["column_label"]), "stack_id": stack,
                 "floor_number": number, "width_mm": minimum[0], "depth_mm": minimum[1],
