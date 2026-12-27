@@ -151,7 +151,7 @@ MIXED_ADDRESS = ("เลขที่ 99/123 หมู่บ้านริมน
     (MIXED_NAME, LONG_CODE, None, "", MIXED_ADDRESS),
     (MIXED_NAME, LONG_CODE, "SC-2F-HIP", "บ้านร่มเย็น", ""),
     (" ".join([MIXED_NAME] * 2)[:255], "W" * 50, "SC-2F-HIP", "บ้านร่มเย็น", " ".join([MIXED_ADDRESS] * 2)),
-])
+], ids=["short", "short-address", "named-address", "mixed-address", "named-mixed", "maximum"])
 def test_cover_card_prints_the_whole_name_code_and_address(name, code, archetype, given_name, address):
     """The API takes 255 characters for the name and 50 for the code."""
     assert len(name) <= 255 and len(code) <= 50
