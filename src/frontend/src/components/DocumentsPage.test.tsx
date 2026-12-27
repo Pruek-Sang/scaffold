@@ -2413,6 +2413,210 @@ describe("DocumentsPage", () => {
     expect(page.run).not.toHaveBeenCalled();
   });
 
+  /**
+   * The page of V1 with its form filled in. A save takes the main design away on the
+   * server, and the page hears of that only when it reads the schedule again.
+   */
+  async function packageSession(address?: string) {
+    const page = savingSession();
+    page.save.mockImplementation(async () => {
+      page.schedules.mockResolvedValue({ ...schedule, design_run_id: null });
+      return version2;
+    });
+    page.run.mockResolvedValue({ id: "run-v2" } as Awaited<
+      ReturnType<typeof api.createDesignRun>
+    >);
+    const packages = heldPackages();
+    page.show(address);
+    await page.fill();
+    return {
+      ...page,
+      ...packages,
+      saveInputs: async () => {
+        const reads = page.schedules.mock.calls.length;
+        await page.submit();
+        await page.calculate();
+        expect(page.schedules).toHaveBeenCalledTimes(reads);
+        expect(screen.getByText(/รุ่นแบบ RUN-V1/)).toBeInTheDocument();
+      },
+      /** The panel calculates the saved version, and the user comes back to the tab. */
+      calculateV2: async () => {
+        await userEvent.click(await page.calculate());
+        await screen.findByText(/ได้รุ่นแบบ RUN-V2/);
+        expect(page.run.mock.calls).toEqual([["proj-001", "spec-2"]]);
+        await page.comeBackTo("run-v2");
+      },
+    };
+  }
+  const previewPack = /ดาวน์โหลดแบบตัวอย่าง/;
+  // The three audiences share one path, and Lapin has its own.
+  const ownerAndLapin = issuedPackages.filter(
+    ([name]) => name === "owner zip" || name instanceof RegExp,
+  );
+  const issuedCases = ownerAndLapin.flatMap(([name, filename]) =>
+    addresses.map((address) => ({ name, filename, address })),
+  );
+
+  it.each(
+    issuedPackages.flatMap(([name]) =>
+      addresses.map((address) => ({ name, address })),
+    ),
+  )(
+    "does not save $name of V1 when its own save came before the file (address $address)",
+    async ({ name, address }) => {
+      const page = await packageSession(address);
+      await press(name);
+      await waitFor(() => expect(page.sent).toHaveLength(1));
+      expect(page.sent[0]!.run).toBe("run-v1");
+      await page.saveInputs();
+      // Nothing has told this page yet, so only the second check can stop the file.
+      expect(page.sent[0]!.signal?.aborted).toBe(false);
+      page.answers[0]!(new Blob(["run-v1"]));
+      expect(await screen.findByText(replacedMessage)).toBeInTheDocument();
+      expect(page.saved).toEqual([]);
+      expect(page.created()).toBe(0);
+      expect(page.sent).toHaveLength(1);
+      // The page opened, allowed the request and checked the finished file.
+      expect(page.schedules).toHaveBeenCalledTimes(3);
+    },
+  );
+
+  it.each(issuedCases)(
+    "sends no $name after its own save on a read that began before it (address $address)",
+    async ({ name, address }) => {
+      const page = await packageSession(address);
+      const late = await lateReturn(page, "run-v1");
+      await page.saveInputs();
+      await press(name);
+      await settle();
+      expect(page.sent).toHaveLength(0);
+      // This answer was true before the save. The press needs a read of its own.
+      late.answer();
+      expect(await screen.findByText(replacedMessage)).toBeInTheDocument();
+      await settle();
+      expect(page.sent).toHaveLength(0);
+      expect(page.saved).toEqual([]);
+      expect(page.schedules).toHaveBeenCalledTimes(3);
+    },
+  );
+
+  it.each(issuedCases)(
+    "never saves a late $name of V1 after V1, no run and V2 (address $address)",
+    async ({ name, filename, address }) => {
+      const page = await packageSession(address);
+      await press(name);
+      await waitFor(() => expect(page.sent).toHaveLength(1));
+      await page.saveInputs();
+      await page.comeBackTo(null);
+      // An address keeps the page on V1, so its request goes on.
+      expect(page.sent[0]!.signal?.aborted).toBe(!address);
+      await page.calculateV2();
+
+      page.answers[0]!(new Blob(["run-v1"]));
+      expect(await screen.findByText(replacedMessage)).toBeInTheDocument();
+      await settle();
+      expect(page.saved).toEqual([]);
+      expect(page.created()).toBe(0);
+      expect(page.sent).toHaveLength(1);
+
+      if (address) {
+        expect(screen.getByText(/รุ่นแบบ RUN-V1/)).toBeInTheDocument();
+        expect(screen.getByRole("button", { name })).toBeDisabled();
+        return;
+      }
+      expect(screen.getByText(/รุ่นแบบ RUN-V2/)).toBeInTheDocument();
+      await press(name);
+      await waitFor(() => expect(page.sent).toHaveLength(2));
+      expect(page.sent[1]!.run).toBe("run-v2");
+      page.answers[1]!(new Blob(["run-v2"]));
+      await waitFor(() => expect(page.saved).toEqual([filename]));
+      expect(page.created()).toBe(1);
+    },
+  );
+
+  it.each(addresses)(
+    "gives the V1 preview pack but no issued package right after its own save (address %s)",
+    async (address) => {
+      const page = await packageSession(address);
+      await page.saveInputs();
+      await press(previewPack);
+      await waitFor(() => expect(page.sent).toHaveLength(1));
+      expect(api.downloadProjectPackage).toHaveBeenLastCalledWith(
+        "proj-001",
+        "preview",
+        "run-v1",
+        expect.anything(),
+      );
+      page.answers[0]!(new Blob(["run-v1"]));
+      // The preview pack names its run. It does not ask for the main design.
+      await waitFor(() =>
+        expect(page.saved).toEqual(["PRELIMINARY-preview-run-v1.zip"]),
+      );
+      expect(page.schedules).toHaveBeenCalledTimes(1);
+
+      await press("owner zip");
+      expect(await screen.findByText(replacedMessage)).toBeInTheDocument();
+      expect(page.sent).toHaveLength(1);
+      expect(page.saved).toHaveLength(1);
+      expect(page.schedules).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  it.each(addresses)(
+    "keeps a late preview pack only for the address of V1 (address %s)",
+    async (address) => {
+      const page = await packageSession(address);
+      await press(previewPack);
+      await waitFor(() => expect(page.sent).toHaveLength(1));
+      expect(page.sent[0]!.run).toBe("run-v1");
+      await page.saveInputs();
+      await page.comeBackTo(null);
+      expect(page.sent[0]!.signal?.aborted).toBe(!address);
+      await page.calculateV2();
+
+      page.answers[0]!(new Blob(["run-v1"]));
+      if (address) {
+        await waitFor(() =>
+          expect(page.saved).toEqual(["PRELIMINARY-preview-run-v1.zip"]),
+        );
+        expect(screen.queryByText(replacedMessage)).not.toBeInTheDocument();
+        return;
+      }
+      expect(await screen.findByText(replacedMessage)).toBeInTheDocument();
+      expect(page.saved).toEqual([]);
+      await press(previewPack);
+      await waitFor(() => expect(page.sent).toHaveLength(2));
+      expect(page.sent[1]!.run).toBe("run-v2");
+      page.answers[1]!(new Blob(["run-v2"]));
+      await waitFor(() =>
+        expect(page.saved).toEqual(["PRELIMINARY-preview-run-v2.zip"]),
+      );
+    },
+  );
+
+  it.each(addresses)(
+    "offers no issued package while no run exists, and V2 only without an address (address %s)",
+    async (address) => {
+      const page = await packageSession(address);
+      const button = (name: string | RegExp) =>
+        screen.getByRole("button", { name });
+      await page.saveInputs();
+      await page.comeBackTo(null);
+      // No download is waiting here, so only the missing run disables these.
+      for (const [name] of issuedPackages) expect(button(name)).toBeDisabled();
+      if (address) expect(button(previewPack)).toBeEnabled();
+      else expect(button(previewPack)).toBeDisabled();
+
+      await page.calculateV2();
+      for (const [name] of issuedPackages)
+        if (address) expect(button(name)).toBeDisabled();
+        else expect(button(name)).toBeEnabled();
+      expect(button(previewPack)).toBeEnabled();
+      expect(page.sent).toEqual([]);
+      expect(page.saved).toEqual([]);
+    },
+  );
+
   it("releases a finished file that the page drops before showing it", async () => {
     const page = previewSession();
     const document = buildDocuments(
