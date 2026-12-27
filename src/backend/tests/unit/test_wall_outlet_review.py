@@ -5,7 +5,7 @@ import uuid
 from typing import Any
 
 from app.services.electrical_placement_model import ElectricalPlacementDraft, ElectricalPlacementModel
-from app.services.wall_outlet_review import covered_devices, with_counter_outlets
+from app.services.wall_outlet_review import covered_devices, with_counter_outlets, with_wet_room_outlets
 
 LAYOUT = {"assumed_mm": {"counter_top": 850.0}, "fixtures": [
     {"room_id": "kitchen", "counters_m": {"back": [0.0, 2.4, 3.0, 3.0], "side": None, "hob": None}}, {"room_id": "bath"}]}
@@ -31,6 +31,17 @@ def test_only_outlets_behind_the_counter_rise_and_a_window_stops_them() -> None:
     high = {**window, "sill_height_m": 1.6}
     raised = with_counter_outlets(ElectricalPlacementModel(drafts[1:2], (), "old"), LAYOUT, WALLS, [high], {"kitchen": "f1"})
     assert raised.placements[0].properties["mounting_height_m"] == 1.1
+
+
+def test_bathroom_outlets_rise_and_the_other_rooms_keep_their_level() -> None:
+    drafts = (_outlet(0.5, 2.83, "bath"), _outlet(2.0, 2.83, "bath"), _outlet(0.5, 2.83, "bedroom"))
+    window = {"wall_segment_id": "north", "position_along_wall_m": 1.5, "width_m": 1.0, "sill_height_m": 1.0, "height_m": 1.1}
+    floors = {"bath": "f1", "bedroom": "f1"}
+    model = with_wet_room_outlets(ElectricalPlacementModel(drafts, (), "old"), {"bath"}, WALLS, [window], floors)
+    assert [d.properties["mounting_height_m"] for d in model.placements] == [1.2, 0.3, 0.3]
+    assert [d.properties.get("wet_room_review", {}).get("result") for d in model.placements] == ["RAISED", "WINDOW_ABOVE", None]
+    assert [(d.id, d.x_m, d.y_m) for d in model.placements] == [(d.id, d.x_m, d.y_m) for d in drafts]
+    assert model.model_hash != "old"
 
 
 def test_furniture_hides_a_device_only_at_its_level_and_in_front_of_it() -> None:

@@ -30,7 +30,7 @@ CHECKS = {
     "FOOTING_PLACE": ("ฐานรากที่ซ้อนกันหรือเลยแนวเขตที่ดิน", "ใช้ฐานร่วม ฐานตีนเป็ด หรือย้ายตำแหน่งโดยวิศวกร"),
     "WALL_THROUGH_ROOF": ("หัวผนังที่สูงเลยท้องหลังคา",
                           "ตัดหัวผนังตามลาดหลังคา ยกหลังคา หรือทำเป็นผนังกันตกพร้อมครอบกันซึม"),
-    "GABLE_WALL_TYPE": ("พื้นที่ผนังปิดจั่วที่ยังไม่มีชนิดวัสดุและยังไม่รวมในงบ",
+    "GABLE_WALL_TYPE": ("พื้นที่ผนังปิดจั่วที่ยังไม่ได้ยืนยันชนิดวัสดุ",
                         "เลือกผนังก่อฉาบ ผนังเบา หรือแผ่นปิด แล้วตรวจปริมาณและราคาใน BOQ"),
     "DRIVE_SLOPE": ("ความชันทางรถ", "ยืดทางรถ ลดระดับพื้นจอด หรือยืนยันระดับถนนและดิน"),
     "CLEAR_HEIGHT": ("ความสูงใต้ฝ้าและแถบใต้คานเทียบเป้าหมายห้อง", "ปรับแนวคานหรือระดับชั้นโดยวิศวกร หรือยอมรับแถบต่ำ"),
@@ -409,7 +409,7 @@ def design_checks(geometry: Row, *, furniture: Sequence[Row] | None = None, fini
             area = abs((drive["x_mm"][1] - drive["x_mm"][0]) * (drive["y_mm"][1] - drive["y_mm"][0])) / 1e6
             rows.append(_row("DRIVE_SLOPE", floors[0], "ทางรถ", at, drive["slope_percent"], "%", ids=[drive["opening_id"]],
                              note=f"สูงต่าง {drive['rise_mm']:.0f} มม. ในระยะ {drive['length_mm']:.0f} มม. ระดับดินเป็นค่าร่าง "
-                                  f"พื้นที่ทางรถ {area:.2f} ตร.ม. ยังไม่รวมในงบ"))
+                                  f"พื้นที่ทางรถ {area:.2f} ตร.ม. ราคาดูแผ่นงบประมาณทั้งหลัง"))
     return {"schema": SCHEMA, "status": "PRELIMINARY_NOT_FOR_CONSTRUCTION", "limit_bases": LIMIT_BASES, "checks": [
         {"code": code, "title": title, "options": options, "measured": counts[code],
          "rows": [row for row in rows if row["code"] == code]} for code, (title, options) in CHECKS.items()]}

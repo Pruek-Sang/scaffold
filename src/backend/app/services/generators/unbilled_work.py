@@ -116,6 +116,32 @@ def _roof_structure(data: GeneratorInput, geometry: dict[str, Any]) -> dict[str,
     return result
 
 
+def _entry_parts(data: GeneratorInput, geometry: dict[str, Any]) -> dict[str, list[tuple[str, float]]]:
+    """Entry slab, steps, posts and roof slab in m3, and the timber look boards in m2, as the 3D model draws them."""
+    from app.services.generators.floor_plan_pdf_generator import compile_plan_scene
+
+    found: dict[str, list[tuple[str, float]]] = {"porch": [], "cladding": []}
+    if not any(o.get("opening_subtype") == "entry_single_swing" for o in geometry.get("openings") or []):
+        return found
+    for part in (compile_plan_scene(data) or {}).get("entry_porch") or []:
+        width, depth, height = (float(part[key]) for key in ("width_m", "depth_m", "height_m"))
+        if part["style_key"] == "door_leaf":
+            found["cladding"].append((str(part["id"]), max(width, depth) * height))
+        elif part["style_key"] in {"concrete", "stair", "wall_ext", "col_plastered"}:
+            found["porch"].append((str(part["id"]), width * depth * height))
+    return found
+
+
+def _terrace_seal(geometry: dict[str, Any]) -> list[tuple[str, float]]:
+    """Open decks with the turn-up at their curbs, as the terrace sheet measures them."""
+    from app.services.calculators.terrace_deck import EDGE, terrace_decks
+
+    if not any(o.get("opening_subtype") == EDGE for o in geometry.get("openings") or []):
+        return []
+    return [(str(deck["room_id"]), float(deck["draft"]["waterproof_m2"] if deck["draft"] else deck["clear_m2"]))
+            for deck in terrace_decks(geometry)]
+
+
 def unbilled_work(data: GeneratorInput) -> list[dict[str, Any]]:
     geometry = data.spec_json.get("architecture_geometry")
     if not isinstance(geometry, dict):
@@ -124,6 +150,9 @@ def unbilled_work(data: GeneratorInput) -> list[dict[str, Any]]:
     book: dict[str, Any] = data.spec_json.get("unbilled_price_reference") or {}
     roof = _roof_structure(data, geometry)
     site = _site_pipes(data) if book else {}
+    # A Run that froze the first rate book keeps the list it was issued with.
+    current = "unbilled.porch" in book.get("regional", {})
+    entry = _entry_parts(data, geometry) if current else {"porch": [], "cladding": []}
     lengths = {key: [(str(p["id"]), float(p.get("length_m", 1))) for p in found] for key, found in site.items()}
     # A rate covers one size and material. Another one stays outside the budget.
     unmatched = {f"unbilled.{key}" for key, found in site.items() if key != "site_chamber" and any(
@@ -157,6 +186,10 @@ def unbilled_work(data: GeneratorInput) -> list[dict[str, Any]]:
         ("unbilled.site_incoming", "ท่อประปาจากจุดต่อถึงถังน้ำ", "m", lengths.get("site_incoming", []),
          "วัสดุและชั้นท่อ"),
         ("unbilled.site_chamber", "บ่อตรวจท่อระบายน้ำ", "each", lengths.get("site_chamber", []), "ระดับฝาบ่อจากการสำรวจ"),
+        ("unbilled.porch", "คอนกรีตฐาน ขั้น เสา และหลังคาทางเข้า", "m3", entry["porch"], "วิศวกรออกแบบหน้าตัดและเหล็ก"),
+        ("unbilled.cladding", "ไม้เทียมตกแต่งผนังทางเข้า", "m2", entry["cladding"], "เลือกวัสดุและโครงคร่าว"),
+        ("unbilled.terrace_seal", "กันซึมพื้นระเบียงเปิดโล่งพร้อมพับขอบ", "m2", _terrace_seal(geometry) if current else [],
+         "เลือกระบบกันซึม"),
     ):
         quantity = round(math.fsum(value for _identity, value in parts), 3)
         if quantity > 0:
