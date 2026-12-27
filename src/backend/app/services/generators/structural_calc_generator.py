@@ -612,16 +612,20 @@ class StructuralCalcGenerator(BaseGenerator):
             self._append_table(story, table, [width * mm for width in (17, 21, 23, 22, 26, 33, 18, 18)])
         columns = [row for row in civil_v2.get("column_designs") or [] if row.get("lateral")]
         if columns:
-            table = [["Column", "Case", "Pu (kN)", "Mux / phiMnx (kNm)", "Muy / phiMny (kNm)", "Bending", "Shear", "Result"]]
+            table = [["Column", "Pu (kN)", "Mux / phiMnx (kNm)", "Muy / phiMny (kNm)",
+                      "Bending case / use", "Shear case / use", "Result"]]
             for row in columns:
                 sway = row["lateral"]
+                bending = f"{sway['utilization']:.3f}" if sway["utilization"] is not None else "-"
+                # The two maxima are independent. Older records may lack the governing shear case.
+                shear_case = sway.get("shear_combo_id") or "Not recorded"
                 table.append([
-                    row["column_label"], sway["combo_id"], f"{sway['pu_kn']:.2f}", f"{sway['mux_knm']:.2f} / {sway['phi_mnx_knm']:.2f}",
+                    row["column_label"], f"{sway['pu_kn']:.2f}", f"{sway['mux_knm']:.2f} / {sway['phi_mnx_knm']:.2f}",
                     f"{sway['muy_knm']:.2f} / {sway['phi_mny_knm']:.2f}",
-                    f"{sway['utilization']:.3f}" if sway["utilization"] is not None else "-", f"{sway['shear_utilization']:.3f}",
+                    f"{sway['combo_id']} / {bending}", f"{shear_case} / {sway['shear_utilization']:.3f}",
                     "OK" if sway["passed"] else "REVIEW"])
             story.append(Paragraph("Columns with lateral load", styles["h2"]))
-            self._append_table(story, table, [width * mm for width in (19, 32, 18, 32, 32, 16, 14, 15)])
+            self._append_table(story, table, [width * mm for width in (18, 16, 28, 28, 36, 36, 16)])
         beams = [row for row in civil_v2.get("beam_designs") or [] if row.get("lateral")]
         if beams:
             table = [["Beam", "End M +/- (kNm)", "Top bars phiMn (kNm)", "Span M (kNm)", "V (kN)", "Use"]]

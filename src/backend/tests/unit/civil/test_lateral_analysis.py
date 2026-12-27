@@ -160,6 +160,46 @@ def test_the_documents_name_the_result_and_an_earlier_run_still_reads(houses: di
     assert lateral_rows(earlier) == [] and pending_rows(earlier)
 
 
+def test_str_calc_pdf_pairs_bending_and_shear_with_their_governing_cases() -> None:
+    from io import BytesIO
+
+    import pymupdf
+    from reportlab.platypus import SimpleDocTemplate
+
+    from app.services.calculators.civil_v2.column_design import _check_lateral
+    from app.services.generators.pdf_design_system import REPORT_MARGIN, REPORT_PAGE_SIZE
+    from app.services.generators.structural_calc_generator import StructuralCalcGenerator
+
+    # Equal axial loads in a square column isolate the two different governing actions.
+    sway = _check_lateral(
+        width=350, depth=350, count=8, dia=16, cover=40, tie=9, clear_mm=3000, seismic=False,
+        material={"fc_mpa": 24.0, "fy_main_mpa": 400.0, "fy_tie_mpa": 240.0},
+        cases=[
+            {"combo_id": "U3 +WX", "p_kn": 150.0, "mx_knm": 35.0, "my_knm": 0.0, "vx_kn": 5.0, "vy_kn": 0.0},
+            {"combo_id": "U4 -WY", "p_kn": 150.0, "mx_knm": 0.0, "my_knm": 8.0, "vx_kn": 0.0, "vy_kn": 25.0},
+        ],
+    )
+    assert (sway["combo_id"], sway["shear_combo_id"]) == ("U3 +WX", "U4 -WY")
+    bending, shear = f"{sway['utilization']:.3f}", f"{sway['shear_utilization']:.3f}"
+    assert bending != shear
+    earlier = {key: value for key, value in sway.items() if key != "shear_combo_id"}
+    report = StructuralCalcGenerator()
+    story: list[Any] = []
+    report._append_lateral_analysis(story, report._build_styles(), {
+        "profile": {"seismic": {}}, "lateral_analysis": {},
+        "column_designs": [{"column_label": "C01", "lateral": sway}, {"column_label": "C02", "lateral": earlier}],
+    })
+    buffer = BytesIO()
+    SimpleDocTemplate(buffer, pagesize=REPORT_PAGE_SIZE, leftMargin=REPORT_MARGIN, rightMargin=REPORT_MARGIN).build(story)
+    with pymupdf.open(stream=buffer.getvalue(), filetype="pdf") as pdf:
+        text = " ".join(" ".join(page.get_text() for page in pdf).split())
+    headings, rows = text.split("C01", 1)
+    current, legacy = rows.split("C02", 1)
+    assert "Bending case / use Shear case / use" in headings
+    assert f"U3 +WX / {bending} U4 -WY / {shear}" in current
+    assert f"U3 +WX / {bending} Not recorded / {shear}" in legacy
+
+
 def test_a_hip_house_with_a_solved_roof_takes_its_wind_from_the_roof_shape() -> None:
     spec, geometry = _l_shaped_hip_two_storey_house()
     spec["site"] = {"province": "เชียงใหม่"}
