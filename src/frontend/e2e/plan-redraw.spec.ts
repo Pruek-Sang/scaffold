@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import { gunzipSync } from "node:zlib";
 import { readAroundSheet } from "./planPixels";
@@ -12,11 +12,8 @@ test.use({
   },
 });
 
-/** Runs with the real Konva renderer. See the react-konva alias in vite.config.ts. */
-test("leaves nothing of the earlier sheet when a system changes the sheet size", async ({
-  page,
-}) => {
-  // A generated sample house, not a customer's.
+async function openSheet(page: Page, expire = false) {
+  // A generated sample house.
   const { canvas, plan } = JSON.parse(
     gunzipSync(
       await readFile(new URL("./plan-redraw.json.gz", import.meta.url)),
@@ -30,12 +27,30 @@ test("leaves nothing of the earlier sheet when a system changes the sheet size",
     code: "House",
     status: "draft",
   };
+  const events: string[] = [];
+  let accepted = !expire;
   await page.route("**/*", async (route) => {
     const url = new URL(route.request().url());
     const path = url.pathname;
     if (!path.startsWith("/api/v1/"))
       return url.hostname === "127.0.0.1" ? route.continue() : route.abort();
     const send = (json: unknown) => route.fulfill({ json });
+    if (path.endsWith("/auth/login") && expire) {
+      events.push("login");
+      accepted = true;
+      return send({
+        access_token: "renewed",
+        expires_in: 900,
+        token_type: "bearer",
+      });
+    }
+    if (path.endsWith("/auth/refresh") && !accepted && events.length) {
+      events.push("refresh-401");
+      return route.fulfill({
+        status: 401,
+        json: { detail: { code: "E401004", message: "Session expired" } },
+      });
+    }
     if (path.endsWith("/auth/refresh"))
       return send({
         access_token: "isolated",
@@ -53,12 +68,96 @@ test("leaves nothing of the earlier sheet when a system changes the sheet size",
       return send({ items: [projectRow], total: 1, limit: 20, offset: 0 });
     if (path === `/api/v1/projects/${project}`) return send(projectRow);
     if (path.endsWith("/canvas-data")) return send(canvas);
-    if (path.endsWith("/scene.json")) return send(plan);
+    if (path.endsWith("/scene.json")) {
+      if (expire) {
+        expect(path + url.search).toBe(
+          `/api/v1/projects/${project}/design-runs/${run}/bim/scene.json?view=plan`,
+        );
+        if (!accepted) {
+          events.push("plan-401");
+          return route.fulfill({
+            status: 401,
+            json: { detail: { code: "E401001", message: "Session expired" } },
+          });
+        }
+        expect(route.request().headers().authorization).toBe("Bearer renewed");
+        events.push("plan-200");
+      }
+      return send(plan);
+    }
     if (path.endsWith("/layout-promotion")) return send(null);
     if (path.endsWith("/layout-drafts")) return send([]);
     return send({ items: [], total: 0, limit: 20, offset: 0 });
   });
   await page.goto(`/projects/${project}/canvas?run_id=${run}`);
+  return { project, run, events };
+}
+
+test("restores water and lights on the same 2D plan after a refused refresh", async ({
+  page,
+}) => {
+  const { project, run, events } = await openSheet(page, true);
+  const menu = page.getByRole("region", { name: "ชั้นงานบนผัง" });
+  const supply = menu.locator('[data-layer="supply"]');
+  const lights = menu.locator('[data-layer="lights"]');
+  const drawn = () =>
+    page.evaluate(() => {
+      type Item = {
+        id(): string;
+        isVisible(): boolean;
+        find(selector: string): Item[];
+      };
+      const { Konva } = window as unknown as { Konva: { stages: Item[] } };
+      const items = Konva.stages.at(-1)?.find(".system-item") ?? [];
+      return {
+        water: items.some(
+          (node) =>
+            node.isVisible() &&
+            node.id().startsWith("supply:") &&
+            node.find(".system-path").length > 0,
+        ),
+        lights: items.some(
+          (node) => node.isVisible() && node.id().startsWith("lights:"),
+        ),
+      };
+    });
+  const capture = (name: string) =>
+    page.screenshot({ path: test.info().outputPath(name), fullPage: true });
+  await supply.check();
+  const alert = menu.getByRole("alert");
+  await expect(alert).toContainText("ยืนยันการเข้าสู่ระบบไม่ได้");
+  await lights.check();
+  await expect.poll(drawn).toEqual({ water: false, lights: false });
+  expect(events).toEqual(["plan-401", "refresh-401"]);
+  await capture("q10-before-login.png");
+  await alert.getByRole("button", { name: /เข้าสู่ระบบใหม่/ }).click();
+  await page.getByLabel("Email", { exact: true }).fill("reader@example.test");
+  await page
+    .getByLabel("Password", { exact: true })
+    .fill("synthetic-test-only");
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page).toHaveURL(
+    (url) =>
+      url.pathname === `/projects/${project}/canvas` &&
+      url.searchParams.get("run_id") === run,
+  );
+  await expect(supply).toBeChecked();
+  await expect(lights).toBeChecked();
+  await expect.poll(drawn).toEqual({ water: true, lights: true });
+  await expect(alert).toHaveCount(0);
+  await capture("q10-after-login.png");
+  await supply.uncheck();
+  await expect.poll(drawn).toEqual({ water: false, lights: true });
+  await lights.uncheck();
+  await expect.poll(drawn).toEqual({ water: false, lights: false });
+  expect(events).toEqual(["plan-401", "refresh-401", "login", "plan-200"]);
+});
+
+/** Runs with the real Konva renderer. See the react-konva alias in vite.config.ts. */
+test("leaves nothing of the earlier sheet when a system changes the sheet size", async ({
+  page,
+}) => {
+  await openSheet(page);
   const stage = page.locator(".konvajs-content");
   await expect(stage.locator("canvas")).toHaveCount(1);
   const menu = page.getByRole("region", { name: "ชั้นงานบนผัง" });
