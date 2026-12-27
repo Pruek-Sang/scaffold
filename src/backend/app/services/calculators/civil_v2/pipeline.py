@@ -23,7 +23,7 @@ from copy import deepcopy
 from functools import partial
 from typing import Any
 
-from app.services.calculators.civil_v2.column_design import columns_to_help, design_columns, moment_strength_knm
+from app.services.calculators.civil_v2.column_design import columns_to_help, deepest_beams_mm, design_columns, moment_strength_knm
 from app.services.calculators.civil_v2.combined_footing import design_combined_footing_aci318
 from app.services.calculators.civil_v2.footing_aci318 import (
     design_isolated_footing_aci318,
@@ -131,7 +131,7 @@ def _mean_side_m(sides: list[float]) -> float:
 
 
 def _stiffer_beams(framing: dict[str, Any], record: dict[str, Any], joints: list[dict[str, Any]],
-                   first: dict[str, int]) -> tuple[dict[str, int], set[str]]:
+                   first: dict[str, int], deepest: dict[str, int]) -> tuple[dict[str, int], set[str]]:
     """One 50 mm step for the beams at a failed joint or on a storey that sways too far.
 
     A deeper beam needs fewer bars, so its joint takes less shear. Returns the new least depths and the columns of
@@ -145,7 +145,7 @@ def _stiffer_beams(framing: dict[str, Any], record: dict[str, Any], joints: list
 
     def step(beam: dict[str, Any]) -> bool:
         key, depth = str(beam["id"]), round(1000 * float(beam["depth_m"]))
-        if depth >= first.setdefault(key, depth) + MAX_EXTRA_BEAM_DEPTH_MM:
+        if depth >= first.setdefault(key, depth) + MAX_EXTRA_BEAM_DEPTH_MM or depth + 50 > deepest.get(key, 1200):
             return False
         deeper[key] = depth + 50
         return True
@@ -535,6 +535,7 @@ def run_civil_v2_pipeline(
     deeper_arms: dict[str, float] = {}
     grow: frozenset[str] = frozenset()
     help_rounds = 0
+    deepest: dict[str, int] = {}
     for _ in range(120):
         updated_geometry = deepcopy(architecture_geometry)
         anc = updated_geometry.setdefault("ancillary_geometry", {})
@@ -550,9 +551,11 @@ def run_civil_v2_pipeline(
             prepare_roof=prepare_roof if prepare_draft_frame else None,
             roof_supports=roof_supports,
             column_sections_m=sections,
-            beam_lateral={key: {**row, **({"min_depth_mm": beam_depth[key]} if key in beam_depth else {})}
+            beam_lateral={key: {**row, **({"min_depth_mm": beam_depth[key]} if key in beam_depth else {}),
+                                **({"max_depth_mm": deepest[key]} if key in deepest else {})}
                           for key, row in beam_demand.items()},
         )
+        deepest = deepest_beams_mm(framing["beams"], architecture_geometry)
         arms = pad_arms(framing)
         lateral = analyse_lateral(framing=framing, profile=profile, combinations=combos, geometry=updated_geometry,
                                   wind_kpa=float(roof_wind_pressure_kn_m2 or 0.0), pad_arms_m=arms)
@@ -570,7 +573,7 @@ def run_civil_v2_pipeline(
             grow = frozenset()
             continue
         joints = joint_checks(framing, framing["beam_designs"], profile["materials"]) if lateral["record"]["seismic"].get("applied") else []
-        stiffer, stuck = _stiffer_beams(framing, lateral["record"], joints, first_depth)
+        stiffer, stuck = _stiffer_beams(framing, lateral["record"], joints, first_depth, deepest)
         wanted = frozenset(lateral["grow"] | stuck)
         # Ask for one larger section where the sway or a joint fails. A column that cannot grow stays marked as failed.
         if stiffer or (wanted and wanted != grow):

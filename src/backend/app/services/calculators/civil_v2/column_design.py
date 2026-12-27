@@ -22,6 +22,8 @@ LONG_SIDES_MM = (450, 500, 550, 600)  # Only for a column that cannot grow on bo
 LEAST_SIDE_RATIO = 0.4  # Short side over long side.
 BARS = ((4, 12), (4, 16), (4, 20), (4, 25))  # Corner bars only, so one closed tie holds every bar.
 STEEL_RATIO = (0.01, 0.04)
+LEAST_BEAM_DEPTH_MM = 350  # Least depth of the beam design. Less room than this needs another opening.
+PASSAGE_HEADROOM_M = 2.10  # Same draft limit as the stair flights and the pilot area ledger.
 HELP_LIMIT = 1.25  # A column above this demand over strength needs another position, not stiffer neighbours.
 MAX_SECOND_ORDER = 1.4  # 6.2.5.3 limit on the total moment over the first-order moment.
 STATUS = "PRELIMINARY_ENGINEER_VERIFY"
@@ -243,6 +245,34 @@ def _opening_zones(geometry: Row) -> dict[str, list[Any]]:
         if span.length > 0:
             zones.setdefault(str(wall.get("floor_id") or item.get("floor_id")), []).append(span)
     return zones
+
+
+def deepest_beams_mm(beams: list[Row], geometry: Row) -> dict[str, int]:
+    """Largest depth in 50 mm steps that keeps each beam above the openings under it."""
+    levels = {str(f["id"]): float(f.get("level_z_m") or 0.0) for f in geometry.get("floors") or ()}
+    walls = {str(w["id"]): w for w in geometry.get("walls") or ()}
+    heads = []
+    for item in geometry.get("openings") or ():
+        wall = walls.get(str(item.get("wall_segment_id")))
+        if (wall is None or item.get("position_along_wall_m") is None or not item.get("width_m") or not item.get("height_m")
+                or str(wall.get("floor_id")) not in levels):
+            continue
+        line = LineString([(float(wall["start_x_m"]), float(wall["start_y_m"])), (float(wall["end_x_m"]), float(wall["end_y_m"]))])
+        first = float(item["position_along_wall_m"])
+        sill = levels[str(wall["floor_id"])] + float(item.get("sill_height_m") or 0.0)
+        # A frameless stair passage is as high as its wall. It keeps the headroom of the stair flights.
+        height = PASSAGE_HEADROOM_M if item.get("opening_subtype") == "stair_passage" else float(item["height_m"])
+        heads.append((LineString([line.interpolate(first), line.interpolate(first + float(item["width_m"]))]), sill, sill + height))
+    result: dict[str, int] = {}
+    for beam in beams:
+        top = float(beam["top_z_m"])
+        body = LineString([(beam["start_x_m"], beam["start_y_m"]), (beam["end_x_m"], beam["end_y_m"])]).buffer(
+            float(beam["width_m"]) / 2, cap_style="flat")
+        room = [50 * math.floor((top - head) / 0.05 + 1e-6) for span, sill, head in heads
+                if top > sill + 1e-6 and span.intersection(body).length > 1e-6]
+        if room and min(room) >= LEAST_BEAM_DEPTH_MM:
+            result[str(beam["id"])] = min(room)
+    return result
 
 
 def _sections(start: tuple[int, int], taken: Any) -> list[tuple[int, int]]:

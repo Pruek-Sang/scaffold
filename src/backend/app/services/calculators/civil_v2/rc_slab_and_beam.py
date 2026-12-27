@@ -368,6 +368,8 @@ def design_rc_beam(
     # storey that needs a stiffer frame also asks for a least depth.
     sway = beam.get("lateral_demand") or {}
     min_h_mm = max(350, int(50 * math.ceil((span_m * 1000.0 / 14.0) / 50.0)), int(sway.get("min_depth_mm", 0)))
+    # A beam over a door or window stops at the head of the opening. Without a section in that room it fails.
+    max_h_mm = int(sway.get("max_depth_mm", 1200))
     chosen: dict[str, Any] | None = None
 
     def end_strength(h_mm: int, bar_dia: int, count: int) -> float:
@@ -381,7 +383,7 @@ def design_rc_beam(
             return 0.0
         return PHI_FLEXURE * steel * fy_mpa * (d_mm - a_mm / 2.0) / 1e6
 
-    for h_mm in range(min_h_mm, 1201, 50):
+    for h_mm in range(min(min_h_mm, max_h_mm), max_h_mm + 1, 50):
         h_m = h_mm / 1000.0
         w_self = width_m * h_m * concrete_gamma
         w_d = w_slab_wall_d + w_self
@@ -515,9 +517,9 @@ def design_rc_beam(
             "floor_number": fl_num,
             "clear_span_m": round(span_m, 4),
             "width_m": width_m,
-            "depth_m": float(beam["depth_m"]),
+            "depth_m": min(float(beam["depth_m"]), max_h_mm / 1000),
             "passed": False,
             "status": "NEEDS_ENGINEER_REVIEW",
-            "note": "No feasible section within 1200 mm depth for current width/span.",
+            "note": f"No feasible section within {max_h_mm} mm depth for current width/span.",
         }
     return chosen

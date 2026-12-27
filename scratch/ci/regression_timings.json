@@ -1283,6 +1283,7 @@
         "tests/unit/civil/test_lateral_analysis.py::test_the_seismic_force_and_the_details_of_a_high_province",
         "tests/unit/civil/test_lateral_analysis.py::test_a_column_grows_away_from_a_door_and_the_parking_bay",
         "tests/unit/civil/test_lateral_analysis.py::test_the_documents_name_the_result_and_an_earlier_run_still_reads",
+        "tests/unit/civil/test_lateral_analysis.py::test_a_beam_grows_only_down_to_the_opening_under_it",
         "tests/unit/civil/test_lateral_analysis.py::test_the_same_hip_house_carries_the_wind_of_bangkok",
         "tests/unit/civil/test_lateral_analysis.py::test_a_hip_house_with_a_solved_roof_takes_its_wind_from_the_roof_shape"
       ],

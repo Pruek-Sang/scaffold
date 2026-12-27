@@ -183,3 +183,17 @@ def test_the_same_hip_house_carries_the_wind_of_bangkok() -> None:
     record = civil["lateral_analysis"]
     assert record["wind"]["applied"] and not record["seismic"]["applied"]
     assert record["failed"] == [] and record["passed"] is True, record["failed"]
+
+
+def test_a_beam_grows_only_down_to_the_opening_under_it() -> None:
+    from app.services.calculators.civil_v2.column_design import deepest_beams_mm
+
+    wall = {"id": "w", "floor_id": "f1", "start_x_m": 0.0, "start_y_m": 0.0, "end_x_m": 4.0, "end_y_m": 0.0}
+    window = {"wall_segment_id": "w", "position_along_wall_m": 1.0, "width_m": 1.5, "sill_height_m": 0.9, "height_m": 1.67}
+    geometry = {"floors": [{"id": "f1", "level_z_m": 0.0}], "walls": [wall], "openings": [window]}
+    beam = {"id": "b", "start_x_m": 0.0, "start_y_m": 0.0, "end_x_m": 4.0, "end_y_m": 0.0, "width_m": 0.2, "top_z_m": 3.0}
+    grade, away = {**beam, "id": "g", "top_z_m": -0.15}, {**beam, "id": "a", "start_y_m": 2.0, "end_y_m": 2.0}
+    assert deepest_beams_mm([beam, grade, away], geometry) == {"b": 400}
+    # A frameless stair passage keeps its headroom of 2.10 m, not the height of the wall.
+    passage = {**window, "opening_subtype": "stair_passage", "sill_height_m": 0.0, "height_m": 3.0}
+    assert deepest_beams_mm([beam], {**geometry, "openings": [passage]}) == {"b": 900}
