@@ -6,6 +6,7 @@ import {
   type LayoutDraftSummary,
 } from "../../services/scaffoldApi";
 import { layoutDraftsKey } from "../../services/projectQueryKeys";
+import LayoutGateNotice from "./LayoutGateNotice";
 
 const STATUS: Record<LayoutDraftSummary["status"], string> = {
   calculating: "กำลังคำนวณ",
@@ -54,6 +55,10 @@ export default function LayoutDraftLinks({
           กำลังดูร่างรุ่น {open.version} ซึ่งยังไม่ใช่แบบหลัก{" "}
           <Link to={`${root}/${page}`}>กลับไปแบบหลัก</Link>
         </p>
+      )}
+      {/* The canvas already shows this notice beside its plan. */}
+      {page === "documents" && open?.status === "held" && (
+        <LayoutGateNotice projectId={projectId} specId={open.spec_id} />
       )}
       {drafts.data.map((draft) => (
         <p key={draft.spec_id}>
