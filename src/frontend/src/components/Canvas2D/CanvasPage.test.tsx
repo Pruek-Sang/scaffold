@@ -6,6 +6,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { Link, MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -14,6 +15,7 @@ import * as history from "../../services/runHistory";
 import * as api from "../../services/scaffoldApi";
 import CanvasPage from "./CanvasPage";
 import FixtureList from "./FixtureList";
+import { LAYER_GROUPS } from "./planLayers";
 import { samplePlan } from "./planLayers.fixture";
 import type { CanvasDataDTO, FloorLayoutDTO, RoomLayoutDTO } from "./types";
 
@@ -259,6 +261,64 @@ describe("CanvasPage", () => {
       "run-verified",
       expect.any(AbortSignal),
     );
+  });
+
+  it("stays on floor 2 when a whole layer group is switched", async () => {
+    const data = planOf("r", 1, true);
+    const ground = data.floors[0]!;
+    vi.spyOn(api, "fetchCanvasData").mockResolvedValue({
+      ...data,
+      floors: [
+        { ...ground, floor_id: "f1", rooms: [] },
+        {
+          ...ground,
+          floor_id: "f2",
+          floor_name: "Floor 2",
+          floor_number: 2,
+          rooms: [],
+        },
+      ],
+    });
+    vi.spyOn(api, "fetchLayoutDrafts").mockResolvedValue([]);
+    vi.spyOn(api, "apiRequest").mockResolvedValue(samplePlan());
+    render(<CanvasPage projectId="p" />, { wrapper: createWrapper() });
+
+    await userEvent.click(await screen.findByRole("tab", { name: /Floor 2/ }));
+    const viewport = () => screen.getByTestId("canvas-viewport");
+    const onFloor2 = () => {
+      const tab = screen.getByRole("tab", { selected: true });
+      expect(tab).toHaveTextContent("Floor 2");
+      expect(screen.getByRole("tabpanel")).toHaveAttribute(
+        "aria-labelledby",
+        tab.id,
+      );
+    };
+    onFloor2();
+
+    for (const id of ["electrical", "sanitary"]) {
+      const group = LAYER_GROUPS.find((row) => row.id === id)!;
+      const layers = group.layers.map((row) => row.id);
+      const shown = () => {
+        const visible = viewport().dataset.visible!.split(",");
+        return layers.filter((layer) => visible.includes(layer));
+      };
+      const box = screen.getByRole("checkbox", {
+        name: `${group.label} ทั้งกลุ่ม`,
+      });
+
+      await userEvent.click(box);
+      expect(shown()).toEqual(layers);
+      onFloor2();
+      // The sample run has devices only on floor 1, so floor 2 loads an empty list.
+      await waitFor(() =>
+        expect(viewport()).toHaveAttribute("data-devices", ""),
+      );
+      onFloor2();
+
+      await userEvent.click(box);
+      expect(shown()).toEqual([]);
+      onFloor2();
+    }
   });
 
   it("swaps again from the opened run and keeps V1 and V2 read-only", async () => {
