@@ -282,10 +282,26 @@ def test_backend_migrates_its_own_service_before_contracts(monkeypatch, include_
     assert calls == [(5432, None), "migrate"] + (["clone", "hip"] if include_hip else [])
 
 
-def test_full_backend_migration_is_required_before_pytest():
+def backend_mode_branches():
+    """Return backend.sh before, inside each side of, and after its Full conditional."""
     config = (regression.ROOT / "scratch/ci/github/backend.sh").read_text(encoding="utf8")
-    setup = config.split('if [[ "$FULL" == true ]]; then', 1)[1].split("extra=()", 1)[0]
-    assert "python -u scratch/ci/regression.py backend-db" in {line.strip() for line in setup.splitlines()}
+    before, rest = config.split('\nif [[ "$FULL" == true ]]; then\n')
+    full, rest = rest.split("\nelse\n", 1)
+    ordinary, after = rest.split("\nfi\n", 1)
+
+    def commands(block):
+        return [line.strip() for line in block.splitlines() if line.strip() and not line.strip().startswith("#")]
+
+    return config, commands(before), commands(full), commands(ordinary), commands(after)
+
+
+def test_full_backend_migration_is_required_before_pytest():
+    config, before, full, _, after = backend_mode_branches()
+    # No "|| rc=1" here: a failed migration must stop the job before pytest.
+    assert full == ["extra=()", "python -u scratch/ci/regression.py backend-db"]
+    assert config.count("regression.py backend-db") == 1
+    assert not any("pytest -c pytest.ini" in line for line in before)
+    assert sum("pytest -c pytest.ini" in line for line in after) == 2
 
 
 def test_hip_scope_is_ordinary_only():
@@ -293,12 +309,10 @@ def test_hip_scope_is_ordinary_only():
     assert regression.HIP_MODULE in suites["full"]
     assert regression.HIP_MODULE not in suites["fast"]
     assert len(regression.HIP_CASES) == 4
-    config = (regression.ROOT / "scratch/ci/github/backend.sh").read_text(encoding="utf8")
+    config, _, full, ordinary, _ = backend_mode_branches()
     assert config.count("regression.py hip") == 1
-    verify, run = config.split("python -u scratch/ci/regression.py hip")
-    scope = verify.rsplit("extra=()", 1)[1].strip()
-    assert [line.strip() for line in scope.splitlines() if not line.strip().startswith("#")] == ["else"]
-    assert run.strip().startswith("|| rc=1")
+    assert not any("regression.py hip" in line for line in full)
+    assert ordinary[0] == "python -u scratch/ci/regression.py hip || rc=1"
 
 
 def test_handled_service_failure_records_site_without_payload(monkeypatch):
