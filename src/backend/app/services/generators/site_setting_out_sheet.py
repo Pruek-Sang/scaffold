@@ -141,7 +141,7 @@ def _drive_budget_note(source: GeneratorInput, drives: Sequence[Mapping[str, Any
             or not (row.get("total_price_thb") or 0) > 0
             or row.get("unit") != "m2" or area <= 0 or row.get("quantity") != area):
         return review
-    return f"รวมทางรถ {area:g} ตร.ม. ในงบเบื้องต้น รอยืนยันผิวและความหนา"
+    return f"รวมทางรถ {area:g} ตร.ม. ในงบเบื้องต้น"
 
 
 def setting_out_notes(result: Mapping[str, Any], *, source: GeneratorInput | None = None) -> list[str]:
@@ -166,7 +166,8 @@ def setting_out_notes(result: Mapping[str, Any], *, source: GeneratorInput | Non
         notes.append("ไม่มีช่องรถด้านหน้าใน Run นี้")
     elif source is not None:
         notes.append(_drive_budget_note(source, result["drives"]))
-    notes.append("ยังไม่มีแบบทางเท้าจากถนนถึงทางเข้า พื้นนอกบ้านส่วนอื่นยังไม่รวมในงบ")
+    # Keep the two scope notes within the space above the driveway section on deep lots.
+    notes.append("ยังไม่มีแบบทางเท้า ไม่รวมพื้นภายนอกอื่น")
     return notes
 
 
