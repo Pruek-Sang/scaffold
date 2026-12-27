@@ -1240,8 +1240,8 @@ test.describe("SCAFFOLD frontend smoke", () => {
 
     // Long names on a phone, a phone on its side and a desktop.
     const longProject = "บ้าน-".padEnd(255, "LongProjectName");
-    const longFile = `${"long-file-name-".repeat(12)}V12.lsp`;
-    const lastLine = "; END OF FILE";
+    const longFile = `${"long-file-name-".repeat(12)}V12.ifc`;
+    const lastLine = "END-ISO-10303-21;";
     const mixedTitle =
       "แบบขยายเสาเอ็นและทับหลัง ชั้นที่ 2 ผู้รับน้ำหนัก Stiffener Column & Lintel Details";
     await page.route(`**/api/v1/projects/${projectId}/schedule`, (route) =>
@@ -1255,19 +1255,19 @@ test.describe("SCAFFOLD frontend smoke", () => {
     await page.route("**/api/v1/design-runs/run-e2e/exports", (route) =>
       fulfillJson(route, [
         {
-          document_code: "AUTOLISP",
-          document_name: "AutoLISP Script",
+          document_code: "BIM-MODEL",
+          document_name: "BIM Model (IFC4)",
           exported_at: "2026-05-18T00:00:00Z",
-          file_format: "lsp",
+          file_format: "ifc",
           file_size_bytes: 4096,
-          id: "export-autolisp",
+          id: "export-bim-model",
         },
       ]),
     );
-    await page.route("**/api/v1/exports/export-autolisp/download", (route) =>
+    await page.route("**/api/v1/exports/export-bim-model/download", (route) =>
       route.fulfill({
         body: [
-          ...Array.from({ length: 100 }, (_, index) => `(princ "line ${index + 1}")`),
+          ...Array.from({ length: 100 }, (_, index) => `#${index + 1}=IFCLABEL('line');`),
           lastLine,
         ].join("\n"),
         contentType: "text/plain",
@@ -1310,7 +1310,7 @@ test.describe("SCAFFOLD frontend smoke", () => {
 
       const open = page
         .getByTestId("document-card")
-        .filter({ has: page.getByText("AUTOLISP", { exact: true }) })
+        .filter({ has: page.getByText("BIM-MODEL", { exact: true }) })
         .getByRole("button", { name: "Preview" });
       await open.scrollIntoViewIfNeeded();
       // The summary may follow the reader, but must leave room for the cards.
@@ -1326,7 +1326,7 @@ test.describe("SCAFFOLD frontend smoke", () => {
       const save = dialog.getByRole("button", { name: `Download ${longFile}` });
       await expect(text).toContainText(lastLine);
       const previewTitle = dialog.locator("#document-preview-title");
-      await expect(previewTitle).toHaveText("AutoLISP Script");
+      await expect(previewTitle).toHaveText("BIM Model (IFC4)");
       await expectUncovered(previewTitle);
       await expectFullName(previewTitle, `preview title at ${size}`, 20);
       // The checks below must also hold with a longer title in the header.
@@ -1501,7 +1501,7 @@ test.describe("SCAFFOLD frontend smoke", () => {
       });
     });
     await page.goto(`/projects/${projectId}/documents?theme=day`);
-    await expect(page.getByText(/สร้างเอกสารครบ 32 รายการ/)).toBeVisible();
+    await expect(page.getByText(/สร้างเอกสารครบ 31 รายการ/)).toBeVisible();
     const error = page.getByTestId("package-download-error");
     for (const [audience, message] of [["contractor", "ลงนาม"], ["owner", "ไม่ตรงกับ"]]) {
       await page.getByRole("button", { name: audience + " zip" }).click();

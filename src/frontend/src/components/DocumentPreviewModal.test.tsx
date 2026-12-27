@@ -24,11 +24,11 @@ vi.mock("pdfjs-dist", () => ({
 }));
 
 const documents = buildDocuments(
-  ["AUTOLISP", "FLR-PLAN-PDF"].map((code) => ({
+  ["BIM-MODEL", "FLR-PLAN-PDF"].map((code) => ({
     document_code: code,
     document_name: code,
     exported_at: "2026-05-18T00:00:00Z",
-    file_format: code === "AUTOLISP" ? "lsp" : "pdf",
+    file_format: code === "BIM-MODEL" ? "ifc" : "pdf",
     file_size_bytes: 128,
     id: `export-${code}`,
   })),
@@ -39,16 +39,16 @@ const documents = buildDocuments(
     rows: [],
   },
 );
-const script = documents.find((row) => row.code === "AUTOLISP")!;
+const model = documents.find((row) => row.code === "BIM-MODEL")!;
 const plan = documents.find((row) => row.code === "FLR-PLAN-PDF")!;
 
 /** Stands in for the documents page: a control before and after the opener. */
 function Page({
-  file = script,
+  file = model,
   onClose,
   openerLeaves = false,
 }: {
-  file?: typeof script;
+  file?: typeof model;
   onClose: () => void;
   openerLeaves?: boolean;
 }) {
@@ -128,7 +128,12 @@ describe("DocumentPreviewModal keyboard focus", () => {
     return user;
   }
 
-  async function finishLoading(blob = new Blob(["file"])) {
+  async function finishLoading(
+    // jsdom may not read a blob as text.
+    blob: Blob = Object.assign(new Blob(["file"]), {
+      slice: () => ({ text: async () => "file" }) as Blob,
+    }),
+  ) {
     answer({
       blob,
       contentType: "application/zip",

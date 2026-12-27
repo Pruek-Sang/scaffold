@@ -60,7 +60,6 @@ ALLOWED_FOR_AUDIENCE: dict[str, set[str]] = {
         "BOQ-DW",
         "LOAD-SCHEDULE",
         "FIXTURE-SCHEDULE",
-        "AUTOLISP",
     },
 }
 
@@ -96,8 +95,10 @@ FORBIDDEN_CODES: dict[str, set[str]] = {
     },
 }
 
-# Owner-forbidden codes a run really issues. The other three have no generator.
-ISSUED_OWNER_FORBIDDEN_CODES = FORBIDDEN_CODES["owner"] - {"VALIDATION-REPORT", "AUDIT-PACK", "CALC-APPENDIX"}
+# Owner-forbidden codes a run really issues. The others are not issued.
+ISSUED_OWNER_FORBIDDEN_CODES = FORBIDDEN_CODES["owner"] - {
+    "VALIDATION-REPORT", "AUDIT-PACK", "CALC-APPENDIX", "AUTOLISP",
+}
 
 AUDIENCES = ("owner", "engineer", "contractor")
 

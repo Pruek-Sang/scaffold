@@ -54,7 +54,6 @@ DOCUMENTS: dict[str, tuple[str, str]] = {
     "BOQ-SAN": ("SN", "ปริมาณงานสุขาภิบาล"),
     "BIM-MODEL": ("BIM", "แบบจำลอง IFC"),
     "FLR-PLAN-DXF": ("CAD", "แบบ DXF"),
-    "AUTOLISP": ("CAD", "สคริปต์ช่วยเขียนแบบ"),
     "X2": ("QA", "รายงานผลตรวจ"),
 }
 

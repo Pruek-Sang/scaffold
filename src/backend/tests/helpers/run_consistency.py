@@ -13,7 +13,7 @@ import pytest
 from shapely.geometry import Point, Polygon, box
 
 # Owner policy keeps CAD export callable but outside automated acceptance.
-RECORD_ONLY = {"FLR-PLAN-DXF", "AUTOLISP"}
+RECORD_ONLY = {"FLR-PLAN-DXF"}
 BOQ_CODES = ("BOQ-ARCH", "BOQ-ELEC", "BOQ-SAN", "BOQ-CONC", "BOQ-DW")
 
 
