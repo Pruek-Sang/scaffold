@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { strToU8, zipSync } from "fflate";
 import { expect, test } from "@playwright/test";
 import { samplePlan } from "../src/components/Canvas2D/planLayers.fixture";
-import type { Page, Route } from "@playwright/test";
+import type { Locator, Page, Route } from "@playwright/test";
 
 const projectId = "e2e-project";
 const projectName = "E2E House";
@@ -438,6 +438,31 @@ async function expectNoHorizontalScroll(page: Page): Promise<void> {
   });
 
   expect(hasHorizontalOverflow).toBe(false);
+}
+
+/** The whole element is on the screen and nothing lies over it. */
+async function expectUncovered(locator: Locator): Promise<void> {
+  await expect
+    .poll(() =>
+      locator.evaluate((element) => {
+        const box = element.getBoundingClientRect();
+        const points = [
+          [box.left + 4, box.top + 4],
+          [box.right - 4, box.top + 4],
+          [box.left + box.width / 2, box.top + box.height / 2],
+          [box.left + 4, box.bottom - 4],
+          [box.right - 4, box.bottom - 4],
+        ] as const;
+        return (
+          box.left >= 0 &&
+          box.top >= 0 &&
+          box.right <= window.innerWidth &&
+          box.bottom <= window.innerHeight &&
+          points.every(([x, y]) => element.contains(document.elementFromPoint(x, y)))
+        );
+      }),
+    )
+    .toBe(true);
 }
 
 test.describe("SCAFFOLD frontend smoke", () => {
@@ -966,6 +991,109 @@ test.describe("SCAFFOLD frontend smoke", () => {
       "GET /api/v1/exports/export-owner-summary/download",
     );
     expect(calls.some((call) => call.includes("/api/v1/api/v1"))).toBe(false);
+
+    // Long names on a phone, a phone on its side and a desktop.
+    const longProject = "บ้าน-".padEnd(255, "LongProjectName");
+    const longFile = `${"long-file-name-".repeat(12)}V12.lsp`;
+    const lastLine = "; END OF FILE";
+    await page.route(`**/api/v1/projects/${projectId}/schedule`, (route) =>
+      fulfillJson(route, {
+        design_run_id: "run-e2e",
+        project_id: projectId,
+        project_name: longProject,
+        rows: [],
+      }),
+    );
+    await page.route("**/api/v1/design-runs/run-e2e/exports", (route) =>
+      fulfillJson(route, [
+        {
+          document_code: "AUTOLISP",
+          document_name: "AutoLISP Script",
+          exported_at: "2026-05-18T00:00:00Z",
+          file_format: "lsp",
+          file_size_bytes: 4096,
+          id: "export-autolisp",
+        },
+      ]),
+    );
+    await page.route("**/api/v1/exports/export-autolisp/download", (route) =>
+      route.fulfill({
+        body: [
+          ...Array.from({ length: 100 }, (_, index) => `(princ "line ${index + 1}")`),
+          lastLine,
+        ].join("\n"),
+        contentType: "text/plain",
+        headers: { "content-disposition": `attachment; filename=${longFile}` },
+      }),
+    );
+    for (const [width, height] of [[390, 844], [844, 390], [1440, 900]] as const) {
+      await page.setViewportSize({ width, height });
+      await page.goto(`/projects/${projectId}/documents?theme=day`);
+
+      const summary = page.locator(".documents-summary");
+      const name = summary.getByRole("heading", { name: longProject });
+      await name.scrollIntoViewIfNeeded();
+      await expectUncovered(name);
+      // No part of the name is cut off inside its own box.
+      expect(
+        await name.evaluate(
+          (element) =>
+            element.scrollWidth <= element.clientWidth + 1 &&
+            element.scrollHeight <= element.clientHeight + 1,
+        ),
+      ).toBe(true);
+
+      const open = page
+        .getByTestId("document-card")
+        .filter({ has: page.getByText("AUTOLISP", { exact: true }) })
+        .getByRole("button", { name: "Preview" });
+      await open.scrollIntoViewIfNeeded();
+      // The summary may follow the reader, but must leave room for the cards.
+      expect(
+        await summary.evaluate((element) => element.getBoundingClientRect().bottom),
+      ).toBeLessThan(height / 2);
+      await open.click();
+
+      const dialog = page.getByRole("dialog");
+      const text = dialog.locator(".text-export-preview");
+      const body = dialog.locator(".document-preview-body");
+      const close = dialog.getByRole("button", { name: "Close" });
+      const save = dialog.getByRole("button", { name: `Download ${longFile}` });
+      await expect(text).toContainText(lastLine);
+      await expectUncovered(close);
+      await expectUncovered(save);
+
+      // Scroll as a reader does. The last line must end up in clear view.
+      await body.hover();
+      await page.mouse.wheel(0, 20_000);
+      await expect
+        .poll(() =>
+          text.evaluate((element, length) => {
+            const content = element.firstChild as Text;
+            const range = document.createRange();
+            range.setStart(content, content.length - length);
+            range.setEnd(content, content.length);
+            const line = range.getBoundingClientRect();
+            const footer = element.closest("section")!.querySelector("footer")!;
+            return (
+              line.bottom <= footer.getBoundingClientRect().top &&
+              [line.top + 2, line.bottom - 2].every((y) =>
+                element.contains(document.elementFromPoint(line.left + 4, y)),
+              )
+            );
+          }, lastLine.length),
+        )
+        .toBe(true);
+      expect(await body.evaluate((element) => element.clientHeight)).toBeGreaterThan(80);
+      await expectUncovered(close);
+      await expectUncovered(save);
+
+      const saved = page.waitForEvent("download");
+      await save.click();
+      expect((await saved).suggestedFilename()).toBe(longFile);
+      await close.click();
+      await expect(dialog).toHaveCount(0);
+    }
   });
 
   test("keeps an older model pinned between canvas and documents despite a newer schedule", async ({ page }) => {

@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   act,
   cleanup,
+  fireEvent,
   render,
   renderHook,
   screen,
@@ -537,6 +538,125 @@ describe("DocumentsPage", () => {
       screen.queryByTestId("documents-generation-status"),
     ).not.toBeInTheDocument();
   });
+
+  it("opens each of the 30 finished files while the CAD package and cover are missing", async () => {
+    // As seen on HIP right, where these two files were still being made.
+    const missing = ["FLR-PLAN-DXF", "A-00"];
+    const projectName = `บ้านตัวอย่าง ${"ชื่อโครงการยาว-".repeat(12)}V12`;
+    vi.spyOn(api, "fetchProjectSchedule").mockResolvedValue({
+      ...schedule,
+      project_name: projectName,
+      rows: [],
+    });
+    vi.spyOn(api, "fetchDesignRunExports").mockResolvedValue(
+      DOCUMENTS.filter((item) => !missing.includes(item.code)).map((item) => ({
+        document_code: item.code,
+        document_name: item.title,
+        exported_at: "2026-12-27T00:00:00Z",
+        file_format: item.format.toLowerCase(),
+        file_size_bytes: 2048,
+        id: `export-${item.code}`,
+      })),
+    );
+    // The files never arrive, so no renderer starts.
+    const download = vi
+      .spyOn(api, "downloadExportFile")
+      .mockImplementation(() => new Promise(() => {}));
+    const generate = vi
+      .spyOn(api, "generateDesignRunExport")
+      .mockImplementation(async (_, code) => ({
+        document_code: code,
+        document_name: code,
+        exported_at: "2026-12-27T00:00:00Z",
+        file_format: "pdf",
+        file_size_bytes: 2048,
+        id: `export-${code}`,
+      }));
+    render(<DocumentsPage projectId="proj-001" />, {
+      wrapper: createWrapper(),
+    });
+
+    expect(
+      await screen.findAllByRole("button", { name: "Preview" }),
+    ).toHaveLength(30);
+    expect(screen.getByText(/พร้อมดาวน์โหลดแล้ว/)).toHaveTextContent(
+      "30/32 รายการ",
+    );
+    expect(screen.getByText(projectName)).toBeInTheDocument();
+
+    for (const item of DOCUMENTS) {
+      const card = screen
+        .getByText(item.code, { selector: ".document-code" })
+        .closest("article")!;
+      if (missing.includes(item.code)) {
+        expect(within(card).queryByText("Preview")).not.toBeInTheDocument();
+        expect(within(card).getByText("Generate")).toBeEnabled();
+        continue;
+      }
+      fireEvent.click(within(card).getByText("Preview"));
+      const dialog = screen
+        .getByText("Loading file from API...")
+        .closest("section")!;
+      expect(dialog).toHaveAccessibleName(item.title);
+      expect(download).toHaveBeenLastCalledWith(
+        `export-${item.code}`,
+        expect.any(AbortSignal),
+      );
+      fireEvent.click(within(dialog).getByText("Close"));
+      expect(dialog).not.toBeInTheDocument();
+    }
+    expect(download).toHaveBeenCalledTimes(30);
+
+    const category = screen.getByTestId("generate-category-CAD Set");
+    expect(category).toHaveTextContent("สร้างหมวดนี้ (2)");
+    fireEvent.click(category);
+    await waitFor(() => expect(generate).toHaveBeenCalledTimes(2));
+    expect(generate.mock.calls.map(([, code]) => code)).toEqual(missing);
+  }, 20_000);
+
+  it.each([
+    ["AUTOLISP", "text/plain", "lsp", ""],
+    ["BIM-MODEL", "application/x-step", "ifc", ""],
+    // This package cannot be read, and the button must say so.
+    ["FLR-PLAN-DXF", "application/zip", "zip", "unverified "],
+  ])(
+    "prints and saves the whole of a long file name for %s",
+    async (code, contentType, extension, note) => {
+      const filename = `บ้านตัวอย่าง-${"long-name-without-spaces-".repeat(8)}V12.${extension}`;
+      const text = { text: async () => "content" };
+      vi.spyOn(api, "fetchProjectSchedule").mockResolvedValue(schedule);
+      vi.spyOn(api, "fetchDesignRunExports").mockResolvedValue([
+        { ...exportsList[0]!, document_code: code, id: `export-${code}` },
+      ]);
+      vi.spyOn(api, "downloadExportFile").mockResolvedValue({
+        // jsdom may not read a blob as text.
+        blob: Object.assign(new Blob(["content"]), {
+          ...text,
+          slice: () => text as Blob,
+        }),
+        contentType,
+        filename,
+      });
+      const save = vi
+        .spyOn(HTMLAnchorElement.prototype, "click")
+        .mockImplementation(() => {});
+      render(<DocumentsPage projectId="proj-001" />, {
+        wrapper: createWrapper(),
+      });
+
+      await userEvent.click(
+        await screen.findByRole("button", { name: "Preview" }),
+      );
+      await userEvent.click(
+        await screen.findByRole("button", {
+          name: `Download ${note}${filename}`,
+        }),
+      );
+      expect(save).toHaveBeenCalledTimes(1);
+      const link = save.mock.contexts[0] as HTMLAnchorElement;
+      expect(link.download).toBe(filename);
+    },
+  );
 
   it("supports generating a single category pack directly", async () => {
     vi.spyOn(api, "fetchProjectSchedule").mockResolvedValue(schedule);

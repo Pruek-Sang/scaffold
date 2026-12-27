@@ -272,6 +272,12 @@
     top: 0;
   }
 }
+/* A long project name would cover most of a short screen while scrolling. */
+@media (max-height: 570px) {
+  .documents-summary {
+    position: static;
+  }
+}
 @media (max-width: 560px) {
   .documents-summary {
     flex-direction: column;

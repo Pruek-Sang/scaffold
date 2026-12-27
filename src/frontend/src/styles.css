@@ -3593,7 +3593,8 @@ fieldset.canvas-tool-section {
 .document-preview-modal {
   display: grid;
   width: min(1100px, 100%);
-  max-height: min(760px, calc(100vh - 36px));
+  min-height: min(600px, calc(100dvh - 36px));
+  max-height: min(760px, calc(100dvh - 36px));
   grid-template-rows: auto minmax(0, 1fr) auto;
   overflow: hidden;
 }
@@ -3616,8 +3617,9 @@ fieldset.canvas-tool-section {
   font-size: 11px;
 }
 
+/* The frame sets the height. A minimum here would push the footer out of it. */
 .document-preview-body {
-  min-height: 460px;
+  min-height: 0;
   overflow: auto;
   background: var(--panel-2);
   padding: 12px;
