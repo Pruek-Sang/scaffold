@@ -177,6 +177,56 @@ def _make_boq_input() -> GeneratorInput:
     )
 
 
+def _make_budget_input(ratings: tuple[int, ...]) -> tuple[GeneratorInput, dict, dict]:
+    """Leave one RCBO per rating without a project price, then freeze the budget as a Run does.
+
+    The reference table covers 6, 10 and 16 A. Another rating stays in scope without any rate.
+    """
+    from app.services.calculators.boq_budget import build_budget
+    from app.services.calculators.estimate_reference import regional_snapshot
+    from app.services.calculators.public_price_reference import bundled_snapshot
+    from app.services.generators.base import required_generator_lineage
+    from app.services.generators.estimate_review import estimate_review
+
+    run = _make_boq_input()
+    run.dxf_composition = None
+    circuits, held, measured = [], [], []
+    for number, rating in enumerate(ratings, 1):
+        cid = f"C-{number:02d}"
+        circuits.append({
+            "circuit_id": cid, "type": "general", "power_w": 1000, "poles": 1, "breaker_a": rating,
+            "ic_ka": 6, "rcd_type": "RCBO 30mA", "requires_rcd": True,
+        })
+        held.append({
+            "kind": "branch_breaker", "discipline": "electrical", "section": "branch_protection",
+            "description": f"RCBO {cid}", "quantity": 1, "unit": "each",
+            "status": "PRELIMINARY", "price_status": "UNPRICED", "finding": "รอยืนยันรุ่น",
+            "quantity_evidence_id": f"boq.electrical.branch_breaker.{cid}",
+            "required_protection": {"type": "RCBO 30mA", "ic_ka": 6, "poles": 1, "rating_a": rating,
+                                    "requires_rcd": True},
+            "quantity_source_refs": [
+                {"source_table": "bim.calc_results", "source_field": f"electrical.circuits[{cid}].{field}"}
+                for field in ("breaker_a", "ic_ka", "rcd_type")
+            ],
+        })
+        measured.append({**held[-1], "catalog_code": f"REQUIREMENT-{cid}-1P-{rating}A"})
+    priced = [
+        {key: item[key] for key in ("quantity_evidence_id", "discipline", "section", "quantity", "unit")}
+        for item in run.boq_items
+    ]
+    run.calc_results.update(boq={"items": priced + measured}, electrical={"circuits": circuits})
+    run.spec_json.update(
+        preliminary_boq_parameter_register=held,
+        architecture_geometry=required_generator_lineage(run),
+        regional_cost_reference=regional_snapshot(),
+        public_price_reference=bundled_snapshot(),
+    )
+    review = estimate_review(run, include_supplement=True)
+    budget = build_budget(run, review)
+    run.spec_json.update(boq_budget=budget, boq_budget_review_version=1)
+    return run, review, budget
+
+
 def _round_amount(amount: float) -> float:
     """Round to 2 decimal places for comparison."""
     return round(amount, 2)
@@ -254,6 +304,88 @@ class TestC1BoqXlsxPdfComparison:
         assert "Cost Breakdown" in pdf_text or "cost" in pdf_text.lower(), (
             "Owner Summary PDF should contain cost breakdown section"
         )
+
+        # Rows without a project price are outside this table only. The whole-house
+        # budget may already hold them at a provisional rate, so the note names its total.
+        import re
+
+        import pymupdf
+
+        def compact(pdf_bytes: bytes) -> str:
+            with pymupdf.open(stream=pdf_bytes, filetype="pdf") as pdf:
+                return "".join("".join(page.get_text().split()) for page in pdf)
+
+        def disclosed_counts(pdf_bytes: bytes) -> list[str]:
+            """Read the count as run_live_27_audit.verify_market_boq_total reads the issued PDF."""
+            with pymupdf.open(stream=pdf_bytes, filetype="pdf") as pdf:
+                printed = " ".join(" ".join(page.get_text().split()) for page in pdf)
+            return re.findall(r"ยอดนี้ยังไม่รวม\s+(\d+)\s+รายการที่รอราคา", printed)
+
+        pending = _make_boq_input()
+        pending.boq_items = [
+            *pending.boq_items,
+            *(
+                {
+                    "discipline": "electrical",
+                    "section": "branch_protection",
+                    "description": f"RCBO C-{number:02d}",
+                    "quantity": 1.0,
+                    "unit": "each",
+                    "unit_price_thb": 0.0,
+                    "total_price_thb": 0.0,
+                    "price_status": "UNPRICED",
+                }
+                for number in (1, 2)
+            ),
+        ]
+        pending_pdf = asyncio.run(OwnerSummaryGenerator().generate(pending)).content
+        pending_text = compact(pending_pdf)
+        priced_text = compact(self.GENERATED_PDF)
+        note = (
+            "ราคาโครงการในตารางนี้ · ยอดนี้ยังไม่รวม 2 รายการที่รอราคาโครงการ "
+            "ไม่ใช่จำนวนที่ต้องหักจากงบประมาณทั้งหลัง"
+        )
+        # The count stands once, inside the full note that names the table it belongs to.
+        assert pending_text.count("".join(note.split())) == 1
+        assert pending_text.count("ยอดนี้ยังไม่รวม") == 1
+        assert disclosed_counts(pending_pdf) == ["2"]
+        assert "ยอดนี้ยังไม่รวม" not in priced_text and disclosed_counts(self.GENERATED_PDF) == []
+        assert "รายการที่รอราคาโครงการ" not in priced_text
+        assert "211,475.00" in pending_text and "211,475.00" in priced_text
+
+        # One document with both totals. The budget comes from the same review and pricing
+        # steps that freeze it on a Run, and the generator replays it before printing.
+        import pytest
+
+        budget_totals = []
+        for ratings, missing, status, other, label in (
+            ((10, 10), [], "PROVISIONAL", "INCOMPLETE", "งบเบื้องต้นรวมภาษี"),
+            ((10, 10, 20), ["boq.electrical.branch_breaker.C-03"], "INCOMPLETE", "PROVISIONAL",
+             "ยอดเฉพาะส่วนที่มีอัตรารวมภาษี"),
+        ):
+            run, review, budget = _make_budget_input(ratings)
+            project_total, budget_total = review["priced_total_thb"], budget["budget_total_thb"]
+            waiting = {row["ref"] for row in review["pending"]}
+            assert review["pending_count"] == len(waiting) == len(ratings)
+            assert not review["conflicts"] and not review["unmatched_ids"]
+            assert {row["ref"] for row in budget["items"]} == waiting - set(missing)
+            assert budget["status"] == status and budget["unmatched"] == missing
+            assert budget["subtotal_thb"] > 0
+            assert budget_total == pytest.approx(project_total + budget["subtotal_thb"] + budget["vat_thb"])
+            budget_totals.append(budget_total)
+
+            summary = asyncio.run(OwnerSummaryGenerator().generate(run)).content
+            with pymupdf.open(stream=summary, filetype="pdf") as pdf:
+                pages = ["".join(page.get_text().split()) for page in pdf]
+            run_note = "".join(note.replace(" 2 ", f" {len(ratings)} ").split())
+            cost_page, = [text for text in pages if run_note in text]
+            assert "".join(pages).count("ยอดนี้ยังไม่รวม") == 1
+            assert disclosed_counts(summary) == [str(len(ratings))]
+            assert f"ยอดโครงการรวมภาษี{project_total:,.2f}บาท" in cost_page
+            assert f"{label}{budget_total:,.2f}บาท·{status}" in cost_page
+            assert f"ยังไม่มีอัตรา{len(missing)}แถว" in cost_page and other not in cost_page
+        # The row without a rate changes the status and the counts, never the amount.
+        assert budget_totals[0] == budget_totals[1]
 
     def test_boq_xlsx_pdf_normalized_rows_match(self) -> None:
         """Normalized BOQ rows from XLSX and PDF must agree within 0.5%.

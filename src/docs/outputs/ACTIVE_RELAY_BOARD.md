@@ -1,5 +1,15 @@
 # SCAFFOLD — Active Multi-Agent Relay Board & Master Checklist (SSOT)
 
+## BIM124 Q37 · 27 Dec 2026 · Software acceptance
+
+The [Fast report](https://github.com/Pruek-Sang/scaffold/actions/runs/52083440730/artifacts/17966066308) and [Full + ROUND](https://github.com/Pruek-Sang/scaffold/actions/runs/52090239327) cover main at 861b06a8715c1074a5450a4a5801b583eae933bf, attempt 1. Full passed 2,723 cases and ROUND passed 45. The 13:54 ICT queue remains a historical snapshot. The GitHub review at 18:39 ICT left 132 unchecked items across 17 open issues before this closeout.
+
+- [x] #42 · Reviewed the status headers in files 00–06 and the file scope of #212. The only scratch changes were two CI configuration files.
+- [x] #43 · Five fixture checks and 25 lineage checks passed, including A–F replay with changed-seed controls.
+- [x] #46 · All 29 scoped RAG and encoding checks passed, including both keyword search paths in Brief.
+
+The receipts in scratch/ci/receipts/42.json, 43.json and 46.json apply only to that revision. Live isolation, governance evidence, scenario A live replay and construction approval remain separate. PRELIMINARY / NOT FOR CONSTRUCTION · Engineering HOLD.
+
 <a id="queue"></a>
 
 ## คิวกลาง SCAFFOLD / BIM124 · Snapshot 27 ธ.ค. 2026 13:54:02 ICT

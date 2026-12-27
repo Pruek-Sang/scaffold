@@ -736,6 +736,47 @@ def test_full_two_storey_pipeline_equilibrium_and_auto_modes() -> None:
     )
     assert all(f["foundation_type"] == "pile_cap" for f in out_pile["civil_v2"]["foundations"])
 
+    # Q33: 50 and 80 kPa on one house with isolated footings. Only the soil value differs.
+    from app.services.structure_review import frame_changes
+
+    soft, firm = (
+        run_civil_v2_pipeline(
+            spec={"civil": {"parking_slab_mode": "slab_on_ground", "foundation_mode": "isolated", "soil_bearing_kpa": qa}},
+            architecture_geometry=geom,
+            water_tank_volume_l=1000.0,
+            solar_panel_count=10,
+            roof_wind_pressure_kn_m2=0.60,
+        )
+        for qa in (50.0, 80.0)
+    )
+    assert frame_changes(soft["updated_geometry"], firm["updated_geometry"]) == []
+    for key in ("equipment_loads", "load_combinations_v2", "framing", "column_designs"):
+        assert soft["civil_v2"][key] == firm["civil_v2"][key]
+    soft_profile, firm_profile = soft["civil_v2"]["profile"], firm["civil_v2"]["profile"]
+    assert {k for k in firm_profile if soft_profile[k] != firm_profile[k]} == {"soil", "profile_hash"}
+    assert {k for k in firm_profile["soil"] if soft_profile["soil"][k] != firm_profile["soil"][k]} == {
+        "allowable_bearing_kpa", "note"}
+    concrete_gamma = firm_profile["materials"]["concrete_unit_weight_kn_m3"]
+    for out, qa in ((soft, 50.0), (firm, 80.0)):
+        soil = out["civil_v2"]["profile"]["soil"]
+        assert (soil["allowable_bearing_kpa"], soil["source_status"], soil["soil_test_required"]) == (
+            qa, "user_specified", True)
+        for pad in out["civil_v2"]["foundations"]:
+            bearing = pad["bearing"]
+            assert pad["foundation_type"] == "isolated" and bearing["allowable_kpa"] == qa
+            pressure = (pad["service_p_kn"] + bearing["surcharge_kn"]) / pad["width_m"] ** 2 + concrete_gamma * pad["depth_m"]
+            assert bearing["q_max_unrounded_kpa"] == pytest.approx(pressure, abs=0.002)
+            # The verdict must follow the pressure. This pair does not require either soil to pass.
+            assert bearing["passed"] == (bearing["q_max_unrounded_kpa"] <= qa and not bearing["partial_contact"])
+    pads = list(zip(soft["civil_v2"]["foundations"], firm["civil_v2"]["foundations"], strict=True))
+    assert pads
+    for weak, strong in pads:
+        for key in ("footing_code", "column_label", "center_x_m", "center_y_m", "service_p_kn", "factored_pu_kn"):
+            assert weak[key] == strong[key]
+        assert weak["calculated_min_width_m"] >= strong["calculated_min_width_m"]
+        assert weak["width_m"] >= strong["width_m"]
+    assert any(weak["calculated_min_width_m"] > strong["calculated_min_width_m"] for weak, strong in pads)
+
     # Case 3: Moving water tank from ground_pad to roof_frame increases footing dead load by exact full weight
     out_roof_tank = run_civil_v2_pipeline(
         spec={"civil": {"parking_slab_mode": "slab_on_ground", "water_tank_placement": "roof_frame"}},

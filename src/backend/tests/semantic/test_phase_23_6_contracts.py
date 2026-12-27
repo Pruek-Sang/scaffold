@@ -1,11 +1,20 @@
-"""Phase 23.6 future-contract tests — NOW FULLY IMPLEMENTED.
+"""Phase 23.6 contract tests for A2, A6, A7, C4, E2, E3, E4, X2 and X3.
 
-All generators (A6, A7, C4, X3, X2, E2, A2, E3, E4) are implemented and
-tested. No pytest.skip() blocks remain.
+Status: FUTURE, tracked in https://github.com/Pruek-Sang/scaffold/issues/44
+The nine generators exist, but these cases do not establish DoD acceptance.
 
-This file is excluded from CI via pytest.ini addopts --ignore.
-Run manually with:
-    py -3 -m pytest tests/semantic/test_phase_23_6_contracts.py -v --override-ini="addopts="
+  - pytest.ini ignores this module and scratch/ci/unlisted_tests.json lists it as
+    outside the Fast, Full and ROUND suites. Only the disabled "CI Required" workflow
+    selects it. A passing result needs a hosted run of the same revision.
+  - All cases except E2 use one partial fixture (one room polygon, no electrical or
+    plumbing placements) and call the generator directly. They do not cover a real
+    design run, the export API or a downloaded file.
+  - Many cases search for a word in the page text. Each class below names the DoD
+    criteria that its cases leave unproven.
+
+Keep the future marker until #44 records hosted evidence and closes those gaps.
+DoD references: v1.0 is src/docs/reference/SCAFFOLD_DEFINITION_OF_DONE.md and
+v1.1 is SCAFFOLD_DEFINITION_OF_DONE_v1.1.md in the same folder.
 """
 
 from __future__ import annotations
@@ -114,11 +123,16 @@ def _extract_text(pdf_bytes: bytes) -> str:
     return "\n".join(parts)
 
 
-# ── A6 Building Sections — IMPLEMENTED ──────────────────────────────────────
+# ── A6 Building Sections ──────────────────────────────────────
 
 
 class TestA6BuildingSections:
-    """A6 Building Sections — NOW IMPLEMENTED (SectionGenerator)."""
+    """A6 Building Sections (SectionGenerator), DoD v1.1 3.1.
+
+    Unproven here (#44): the B-B section, the section line on A1, ceiling heights,
+    wall, slab and finish thickness, roof structure and the numeric scale. The ground
+    line and foundation case accepts any text with "ground", which a floor name has.
+    """
 
     def test_a6_section_exists_and_has_section_ids(self) -> None:
         """A6 must produce valid PDF with section IDs from fixture data."""
@@ -182,11 +196,16 @@ class TestA6BuildingSections:
         )
 
 
-# ── A7 Roof Plan — IMPLEMENTED ──────────────────────────────────────────────
+# ── A7 Roof Plan ──────────────────────────────────────────────
 
 
 class TestA7RoofPlan:
-    """A7 Roof Plan — NOW IMPLEMENTED (RoofPlanGenerator)."""
+    """A7 Roof Plan (RoofPlanGenerator), DoD v1.1 3.1.
+
+    Unproven here (#44): the outline against the footprint and eaves, slope arrows,
+    valley and hip lines, drainage points, solar zones, skylights and the scale. The
+    material case also passes on the word "eave", so it does not prove a material.
+    """
 
     def test_a7_roof_plan_exists_and_has_slope(self) -> None:
         """A7 must produce valid PDF with slope information."""
@@ -251,11 +270,16 @@ class TestA7RoofPlan:
         assert "SCAFFOLD" in meta_text
 
 
-# ── C4 Foundation Plan — IMPLEMENTED ─────────────────────────────────────────
+# ── C4 Foundation Plan ─────────────────────────────────────────
 
 
 class TestC4FoundationPlan:
-    """C4 Foundation Plan — NOW IMPLEMENTED (FoundationPlanGenerator)."""
+    """C4 Foundation Plan (FoundationPlanGenerator), DoD v1.1 3.3.
+
+    Unproven here (#44): a footing at each column position, grade and tie beams, the
+    foundation level, pile schedule, footing details and the scale. The grid case
+    accepts any capital "A", so it does not prove the grid labels.
+    """
 
     def test_c4_foundation_plan_exists(self) -> None:
         """C4 must produce a valid foundation plan PDF."""
@@ -330,11 +354,16 @@ class TestC4FoundationPlan:
         assert "SCAFFOLD" in meta_text
 
 
-# ── X3 Site Plan — IMPLEMENTED ──────────────────────────────────────────────
+# ── X3 Site Plan ──────────────────────────────────────────────
 
 
 class TestX3SitePlan:
-    """X3 Site Plan — NOW IMPLEMENTED (SitePlanGenerator)."""
+    """X3 Site Plan (SitePlanGenerator), DoD v1.1 3.5.
+
+    Unproven here (#44): the footprint position, the value of each setback, driveway
+    and parking, vehicle access, utility connections, hardscape and drainage flow. The
+    sheet case expects 1:150 for this lot, while the DoD names 1:100 or 1:200.
+    """
 
     def test_x3_site_plan_exists(self) -> None:
         """X3 must produce a valid PDF site plan."""
@@ -411,11 +440,16 @@ class TestX3SitePlan:
         assert "SCAFFOLD" in meta_text
 
 
-# ── X2 Validation Report — NOW IMPLEMENTED ──────────────────────────────────
+# ── X2 Validation Report ──────────────────────────────────
 
 
 class TestX2ValidationReport:
-    """X2 Validation Report — NOW IMPLEMENTED (ValidationReportGenerator)."""
+    """X2 Validation Report (ValidationReportGenerator), DoD v1.0 3.5.
+
+    Unproven here (#44): an outcome for each rule or document, the summary per
+    discipline and the action items. One outcome word and one standard name pass.
+    The source status case reads only the total_rules metadata.
+    """
 
     def test_x2_validation_report_exists(self) -> None:
         """X2 must produce a valid PDF validation report."""
@@ -460,11 +494,16 @@ class TestX2ValidationReport:
         assert "total_rules" in result.metadata, "X2 metadata must have total_rules"
 
 
-# ── E2 Load Schedule — NOW IMPLEMENTED with phase columns ────────────────────
+# ── E2 Load Schedule ────────────────────
 
 
 class TestE2PhaseSplit:
-    """E2 Load Schedule — NOW IMPLEMENTED with phase columns."""
+    """E2 Load Schedule with phase columns, DoD v1.0 3.2.
+
+    These cases recalculate 1P and 3P panels and compare the workbook with the CAD
+    panel and the model. Unproven here (#44): the downloaded file of a real design run
+    and its display in Excel, LibreOffice and Google Sheets.
+    """
 
     def test_e2_has_service_type_declaration(self, tmp_path: Path) -> None:
         """A real-calculator1P variation must agree across CAD and actual XLSX."""
@@ -516,11 +555,16 @@ class TestE2PhaseSplit:
             asyncio.run(ScheduleGenerator("LOAD-SCHEDULE").generate(source))
 
 
-# ── A2 Building Elevations — NOW IMPLEMENTED ────────────────────────────────
+# ── A2 Building Elevations ────────────────────────────────
 
 
 class TestA2Elevation:
-    """A2 Building Elevations — NOW IMPLEMENTED (ElevationGenerator)."""
+    """A2 Building Elevations (ElevationGenerator), DoD v1.0 3.1.
+
+    Unproven here (#44): all four elevations, the outline, the ground and roof lines
+    and the value of each level. The openings case accepts any letter "d", so it does
+    not prove a door or a window.
+    """
 
     def test_a2_elevation_exists(self) -> None:
         """A2 must produce a valid PDF."""
@@ -586,11 +630,16 @@ class TestA2Elevation:
         assert "SCAFFOLD" in meta_text
 
 
-# ── E3 Lighting RCP — NOW IMPLEMENTED ───────────────────────────────────────
+# ── E3 Lighting RCP ───────────────────────────────────────
 
 
 class TestE3LightingRCP:
-    """E3 Lighting RCP — NOW IMPLEMENTED (LightingRCPGenerator)."""
+    """E3 Lighting RCP (LightingRCPGenerator), DoD v1.0 3.2.
+
+    These cases cover a room without devices and the rejection of orphan floor IDs.
+    Unproven here (#44): fixtures per room, switch locations, type tags and mounting
+    heights from a source with devices.
+    """
 
     @staticmethod
     def _input() -> GeneratorInput:
@@ -655,11 +704,16 @@ class TestE3LightingRCP:
         assert "source_status" in result.metadata
 
 
-# ── E4 Receptacle Plan — NOW IMPLEMENTED ────────────────────────────────────
+# ── E4 Receptacle Plan ────────────────────────────────────
 
 
 class TestE4ReceptaclePlan:
-    """E4 Receptacle Plan — NOW IMPLEMENTED (ReceptaclePlanGenerator)."""
+    """E4 Receptacle Plan (ReceptaclePlanGenerator), DoD v1.0 3.2.
+
+    Unproven here (#44): outlets per room, general, GFCI and dedicated type tags,
+    mounting heights and the distance from doors and corners. The symbol case accepts
+    the word "receptacle", which the legend prints, so it does not prove an outlet.
+    """
 
     def test_e4_receptacle_plan_exists(self) -> None:
         """E4 must produce a valid PDF."""

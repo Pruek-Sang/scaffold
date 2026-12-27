@@ -11,6 +11,7 @@ Key assertions:
   - Manifest (namelist) correctly reflects allowed document codes per audience
   - Forbidden codes are absent from owner and contractor packages
   - No empty files in any package
+  - Every ZIP downloaded here is smaller than 50 MB (DoD 4.4)
   - SHA-256 checksums of each entry are consistent (recomputed inline)
   - Lineage metadata (project_id, spec_id, design_run_id) present in manifest.json
 """
@@ -21,7 +22,7 @@ import hashlib
 import json
 from io import BytesIO
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterable
 from zipfile import ZipFile
 
 import pytest
@@ -80,6 +81,10 @@ FORBIDDEN_CODES: dict[str, set[str]] = {
         "AUDIT-PACK",
         "CALC-APPENDIX",
         "AUTOLISP",
+        # C3 Load Combinations and X2 Validation Report are engineer-facing and
+        # absent from the owner contract (required set plus OWNER_SUPPLEMENTS).
+        "C3",
+        "X2",
     },
     "contractor": {
         "STR-CALC",
@@ -91,9 +96,15 @@ FORBIDDEN_CODES: dict[str, set[str]] = {
     },
 }
 
+# Owner-forbidden codes a run really issues. The other three have no generator.
+ISSUED_OWNER_FORBIDDEN_CODES = FORBIDDEN_CODES["owner"] - {"VALIDATION-REPORT", "AUDIT-PACK", "CALC-APPENDIX"}
+
 AUDIENCES = ("owner", "engineer", "contractor")
 
 REQUIRED_LINEAGE_KEYS = {"project_id", "spec_id", "design_run_id"}
+
+# DoD 4.4 "Total size < 50 MB", in decimal megabytes. Kept apart from the package writer.
+MAX_PACKAGE_BYTES = 50_000_000
 
 
 # ── Helpers ────────────────────────────────────────────────────────────────
@@ -279,6 +290,24 @@ def _doc_code_from_filename(filename: str) -> str:
     return stem.upper().replace("-", "_").replace("_", "-")
 
 
+# Entries that are not generated documents and carry no document code.
+_NON_DOCUMENT_MEMBERS = frozenset({"manifest.json", "cover.pdf"})
+
+
+def _member_document_codes(names: Iterable[str]) -> set[str]:
+    """Normalized document codes carried by the real members of a package.
+
+    Skips directories and the non-document members, and folds the writer's NN_
+    prefix and hyphen/underscore spelling together so an engineering code cannot
+    slip past a separator mismatch.
+    """
+    return {
+        _doc_code_from_filename(name)
+        for name in names
+        if not name.endswith("/") and name not in _NON_DOCUMENT_MEMBERS
+    }
+
+
 # ── Fixtures ───────────────────────────────────────────────────────────────
 
 
@@ -309,7 +338,7 @@ async def _download_package(
     audience: str,
     headers: dict[str, str],
 ) -> bytes:
-    """Download an audience package, raising on non-200."""
+    """Download an audience package. Fail on non-200 or on a body that reaches the DoD 4.4 size limit."""
     resp = await async_client.get(
         _package_endpoint(project_id, audience),
         headers=headers,
@@ -321,6 +350,10 @@ async def _download_package(
     assert resp.status_code == 200, (
         f"Package '{audience}' download failed: "
         f"{resp.status_code}: {resp.text[:300]}"
+    )
+    size = len(resp.content)
+    assert 0 < size < MAX_PACKAGE_BYTES, (
+        f"Package '{audience}' is {size} bytes. DoD 4.4 requires less than {MAX_PACKAGE_BYTES}"
     )
     return resp.content
 
@@ -538,10 +571,13 @@ class TestManifest:
                 filename = row["filename"]
                 assert filename.startswith("owner/")
                 assert _doc_code_from_filename(filename) == row["doc_code"]
+                # The helper folds case, separators, number and extension, so compare the exact name too.
+                assert filename == f"owner/{row['index']:02d}_{row['doc_code']}.{row['format']}"
                 assert row["design_run_id"] == manifest["design_run_id"]
                 body = archive.read(filename)
                 assert len(body) == row["bytes"] > 0
                 assert hashlib.sha256(body).hexdigest() == row["sha256"]
+            assert [row["index"] for row in rows] == list(range(1, len(rows) + 1))
             assert set(manifest["unavailable_codes"]) == (required | OWNER_SUPPLEMENTS) - expected
             assert "A-00" in expected, "The run issued no drawing index to compare"
             _assert_index_matches_files(archive, rows)
@@ -555,17 +591,25 @@ class TestManifest:
         async_client: AsyncClient,
         auth_headers: dict[str, str],
     ) -> None:
-        """Owner package must not contain forbidden engineering codes."""
+        """Owner package must exclude every forbidden code, matched exactly.
+
+        The codes are read from the real member filenames and from the manifest
+        and compared as normalized document codes, so a hyphen/underscore spelling
+        or an NN_ prefix cannot let an engineering document pass unseen.
+        """
+        import re
+
         await _generate_exports(
             async_client=async_client,
             design_run_id=str(design_run["design_run_id"]),
             headers=auth_headers,
         )
         required = ALLOWED_FOR_AUDIENCE["owner"]
+        # The run must hold the engineering documents, or their absence from the ZIP proves nothing.
         await _ensure_exports_in_db(
             test_engine=test_engine,
             design_run_id=str(design_run["design_run_id"]),
-            required_codes=required,
+            required_codes=required | ISSUED_OWNER_FORBIDDEN_CODES,
         )
 
         content = await _download_package(
@@ -574,14 +618,38 @@ class TestManifest:
             audience="owner",
             headers=auth_headers,
         )
-        all_text = " ".join(_get_zip_namelist(content)).lower()
+        names = _get_zip_namelist(content)
+        with ZipFile(BytesIO(content)) as archive:
+            manifest = json.loads(archive.read("manifest.json"))
 
-        for forbidden in FORBIDDEN_CODES["owner"]:
-            code_lower = forbidden.lower().replace("-", "_")
-            assert code_lower not in all_text, (
-                f"Owner package should not contain '{forbidden}', "
-                f"but found in namelist"
-            )
+        member_codes = _member_document_codes(names)
+        manifest_codes = {row["doc_code"] for row in manifest["documents"]}
+        document_names = [
+            name for name in names
+            if not name.endswith("/") and name not in _NON_DOCUMENT_MEMBERS
+        ]
+
+        # Guard against missing, renamed or malformed members: each real member
+        # must follow owner/NN_CODE.ext, the two views of the package must agree,
+        # and every required owner document must be present, so a drop or a rename
+        # cannot read as "nothing forbidden".
+        assert document_names, "Owner package carried no documents to check"
+        for name in document_names:
+            assert re.fullmatch(r"owner/\d{2}_[A-Za-z0-9-]+\.[a-z0-9]+", name), name
+        assert member_codes == manifest_codes, member_codes ^ manifest_codes
+        assert required <= member_codes, required - member_codes
+
+        leaked = FORBIDDEN_CODES["owner"] & (member_codes | manifest_codes)
+        assert not leaked, f"Owner package exposes forbidden codes: {sorted(leaked)}"
+
+        # Regression: the writer spells codes with hyphens, so the former
+        # underscore substring search over the namelist (e.g. "str_calc") matched
+        # nothing. Exact normalized codes catch the hyphenated members instead.
+        assert _member_document_codes(
+            ["owner/09_STR-CALC.pdf", "owner/10_X2.pdf", "manifest.json", "cover.pdf"]
+        ) == {"STR-CALC", "X2"}
+        assert {"STR-CALC", "X2", "C3", "SLD"} <= FORBIDDEN_CODES["owner"]
+        assert FORBIDDEN_CODES["owner"].isdisjoint(ALLOWED_FOR_AUDIENCE["owner"])
 
 
 class TestContractorPackage:

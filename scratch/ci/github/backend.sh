@@ -35,6 +35,9 @@ extra=(
   tests/services/test_phase28_mep_dxf_mapper.py::test_one_light_inventory_reaches_real_pdf_and_schedule_geometry
   tests/services/test_runtime_spec.py::test_brief_soil_units_and_explicit_value_survive_an_unrelated_revision
   tests/services/test_phase28_architectural_dxf_views.py::test_elevation_pdf_paints_roofs_and_walls_in_depth_order
+  # Read the issued workbooks and ZIP packages back on Fast. The main-only Full matrix owns both files too.
+  tests/semantic/test_xlsx_content.py
+  tests/semantic/test_zip_manifest.py
   tests/unit/test_list_exports_metadata_query.py
   tests/unit/test_export_and_design_run_responsiveness.py
   tests/unit/test_brief_conversation_concurrency.py

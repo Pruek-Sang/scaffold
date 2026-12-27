@@ -1,4 +1,31 @@
 {
+  "bim124_q37_closeout": {
+    "as_of_ict": "2026-12-27T18:40:07+07:00",
+    "source": "861b06a8715c1074a5450a4a5801b583eae933bf",
+    "status": "DONE · scoped software acceptance",
+    "fast": 52083440730,
+    "full": 52090239327,
+    "attempt": 1,
+    "tickets": [
+      {
+        "issue": 42,
+        "scope": "DoD and handoff documents 00–06",
+        "receipt": "scratch/ci/receipts/42.json"
+      },
+      {
+        "issue": 43,
+        "scope": "Scenario fixtures and seeded A–F lineage replay",
+        "receipt": "scratch/ci/receipts/43.json"
+      },
+      {
+        "issue": 46,
+        "scope": "RAG corpus boundary, encoding and Brief keyword mode",
+        "receipt": "scratch/ci/receipts/46.json"
+      }
+    ],
+    "remaining_checklist_items": 132,
+    "notice": "PRELIMINARY / NOT FOR CONSTRUCTION · Engineering HOLD"
+  },
   "schema": "scaffold.multi_agent_relay_board/2",
   "updated_at_ict": "2026-12-27T13:54:02+07:00",
   "queue": {
