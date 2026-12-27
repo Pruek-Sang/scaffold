@@ -268,6 +268,26 @@ def test_report_locations_exclude_messages_and_external_files(tmp_path):
     )
 
 
+@pytest.mark.parametrize("include_hip", [False, True])
+def test_backend_migrates_its_own_service_before_contracts(monkeypatch, include_hip):
+    import full_matrix
+
+    calls = []
+    monkeypatch.setenv("GITHUB_REF", "refs/heads/main")
+    monkeypatch.setattr(full_matrix, "identity", lambda: {"sha": "unchanged"})
+    monkeypatch.setattr(full_matrix, "full_environments", lambda: calls.append("clone") or {"round": {}})
+    monkeypatch.setattr(regression, "local_database", lambda port, password: calls.append((port, password)))
+    monkeypatch.setattr(regression, "run_suite", lambda action, out, **kw: calls.append(action))
+    regression.prepare_backend(include_hip=include_hip)
+    assert calls == [(5432, None), "migrate"] + (["clone", "hip"] if include_hip else [])
+
+
+def test_full_backend_migration_is_required_before_pytest():
+    config = (regression.ROOT / "scratch/ci/github/backend.sh").read_text(encoding="utf8")
+    setup = config.split('if [[ "$FULL" == true ]]; then', 1)[1].split("extra=()", 1)[0]
+    assert "python -u scratch/ci/regression.py backend-db" in {line.strip() for line in setup.splitlines()}
+
+
 def test_hip_scope_is_ordinary_only():
     suites = json.loads(regression.SUITES.read_text(encoding="utf8"))
     assert regression.HIP_MODULE in suites["full"]

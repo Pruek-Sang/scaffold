@@ -98,6 +98,9 @@ extra=(
   tests/unit/test_phase28i_site_validation_workflow.py::test_explicit_setback_wins_over_inferred_alias
 )
 if [[ "$FULL" == true ]]; then
+  # Full shards have separate PostgreSQL services. Migrate this one before
+  # pytest seeds admin.roles, without repeating HIP or cloning another DB.
+  python -u scratch/ci/regression.py backend-db
   extra=()
 else
   # Catch the four HIP API failures early on ordinary pushes only.
