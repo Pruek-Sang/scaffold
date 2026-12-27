@@ -235,7 +235,9 @@
 .documents-summary > div {
   min-width: 0;
 }
+/* Thai marks need the full height of the font, or lines of a long name overlap. */
 .documents-summary h2 {
+  line-height: normal;
   overflow-wrap: anywhere;
 }
 .documents-summary .revision-state {

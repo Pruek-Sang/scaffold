@@ -1035,13 +1035,16 @@ test.describe("SCAFFOLD frontend smoke", () => {
       await name.scrollIntoViewIfNeeded();
       await expectUncovered(name);
       // No part of the name is cut off inside its own box.
-      expect(
-        await name.evaluate(
-          (element) =>
-            element.scrollWidth <= element.clientWidth + 1 &&
-            element.scrollHeight <= element.clientHeight + 1,
-        ),
-      ).toBe(true);
+      const box = await name.evaluate((element) => ({
+        scrollWidth: element.scrollWidth,
+        clientWidth: element.clientWidth,
+        scrollHeight: element.scrollHeight,
+        clientHeight: element.clientHeight,
+        lineHeight: getComputedStyle(element).lineHeight,
+      }));
+      const measured = `project name at ${width}x${height}: ${JSON.stringify(box)}`;
+      expect(box.scrollWidth, measured).toBeLessThanOrEqual(box.clientWidth + 1);
+      expect(box.scrollHeight, measured).toBeLessThanOrEqual(box.clientHeight + 1);
 
       const open = page
         .getByTestId("document-card")
