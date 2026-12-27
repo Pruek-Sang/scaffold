@@ -328,16 +328,15 @@ def verify_opening_geometry(content: bytes, source: dict) -> dict:
             if view.crop is None:
                 required = expected
             else:
-                # Partial neighboring joinery may be omitted from a room detail,
-                # but complete visible source symbols and connected doors may not.
-                def required_part(part: tuple) -> bool:
+                # A symbol is one block, so a room detail holds it whole or not at all. A neighboring
+                # symbol that passes the frame may be omitted. Complete symbols and connected doors may not.
+                def bounds(part: tuple) -> Any:
                     points = part[1:] if part[0] == "LINE" else (*part[3:5], part[5], part[1])
-                    bounds = box(min(p[0] for p in points), min(p[1] for p in points), max(p[0] for p in points), max(p[1] for p in points))
-                    if view.focus_room:
-                        connected = view.focus_room in {str(opening["room_id"]), str(opening.get("connects_to_room_id") or "")}
-                        return view.crop.buffer(TOL).covers(bounds) or connected and view.crop.intersects(bounds)
-                    return view.crop.intersects(bounds)
-                required = [part for part in expected if required_part(part)]
+                    return box(min(p[0] for p in points), min(p[1] for p in points), max(p[0] for p in points), max(p[1] for p in points))
+                visible = [part for part in expected if view.crop.intersects(bounds(part))]
+                connected = view.focus_room in {str(opening["room_id"]), str(opening.get("connects_to_room_id") or "")}
+                complete = all(view.crop.buffer(TOL).covers(bounds(part)) for part in expected)
+                required = visible if not view.focus_room or connected or complete else []
             counts = Counter(have)
             assert not counts-Counter(expected), f"PLAN_OPENING_GEOMETRY:{view.label}:{identity}:unexpected={list((counts-Counter(expected)).elements())}"
             assert not Counter(required)-counts, f"PLAN_OPENING_MISSING:{view.label}:{identity}:missing={list((Counter(required)-counts).elements())}"
