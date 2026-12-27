@@ -160,7 +160,8 @@ function index(rows: RevisionLine[]) {
 function codeChanged(a: RevisionLine, b: RevisionLine) {
   if (hasMoney(a) !== hasMoney(b) && (hasMoney(a) ? b : a).code == null)
     return false;
-  return a.code !== b.code;
+  // A code left out of the response is as unknown as a null one.
+  return (a.code ?? null) !== (b.code ?? null);
 }
 
 function nameChanged(a: RevisionLine, b: RevisionLine) {

@@ -120,7 +120,9 @@ it("prints a dash where no price difference can be worked out", async () => {
 
   await screen.findByRole("region", { name: "วัสดุและราคา" });
   const difference = (ref: RegExp) =>
-    within(screen.getByRole("row", { name: ref })).getAllByRole("cell").at(-1);
+    within(screen.getByRole("row", { name: ref }))
+      .getAllByRole("cell")
+      .at(-1);
   expect(difference(/wall\.1/)).toHaveTextContent(/\+.*200\.00/);
   // A known difference of zero is not an unknown one.
   expect(difference(/door\.1/)).toHaveTextContent(/0\.00/);

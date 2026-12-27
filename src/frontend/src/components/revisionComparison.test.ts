@@ -267,20 +267,27 @@ it("pairs a lost price row once, by the discipline of its source", () => {
   expect(summary(lost, priced)).toEqual([
     ["items", "MISSING", "VERIFIED", changes, null],
   ]);
-  const pending = estimate({
-    pending: [
-      {
-        ...pricedRow,
-        code: null,
-        rate: null,
-        amount: null,
-        status: "UNPRICED",
-      },
-    ],
-  });
-  // Neither side has a price, so the price did not change.
-  expect(summary(pending, lost)).toEqual([
-    ["items", "UNPRICED", "MISSING", ["status"], null],
+  // The API sends an unpriced row without a code. A null code says the same.
+  const unpriced = {
+    ...money,
+    discipline: "architecture",
+    amount: null,
+    status: "UNPRICED",
+  };
+  for (const row of [unpriced, { ...unpriced, code: null }]) {
+    const pending = estimate({ pending: [row] });
+    // Neither side has a price, so the price did not change.
+    expect(summary(pending, lost)).toEqual([
+      ["items", "UNPRICED", "MISSING", ["status"], null],
+    ]);
+    expect(summary(lost, pending)).toEqual([
+      ["items", "MISSING", "UNPRICED", ["status"], null],
+    ]);
+  }
+  // Work that is measured in another unit is still a new spec.
+  const other = estimate({ pending: [{ ...unpriced, unit: "m" }] });
+  expect(summary(other, lost)).toEqual([
+    ["items", "UNPRICED", "MISSING", ["spec", "status"], null],
   ]);
   expect(summary(lost, { ...lost })).toEqual([]);
   const larger = estimate({
@@ -319,5 +326,120 @@ it("leaves other scope rows in the scope section", () => {
     estimate({ scope: [{ ...money, amount: null, status }] });
   expect(summary(review("UNMEASURED"), review("REVIEW"))).toEqual([
     ["scope", "UNMEASURED", "REVIEW", ["status"], null],
+  ]);
+});
+
+// Bedrooms 2 and 3 trade places in V2 and back in V3, as in the six HIP runs.
+const bedroom = (number: number) => ({
+  ref: `boq.floor_finish.bedroom-${number}`,
+  name: `วัสดุปูพื้น FL1 · กระเบื้อง SPC ลายไม้ · ห้องนอน ${number} (ชั้น 2)`,
+  unit: "m2",
+});
+type Floor = ReturnType<typeof bedroom> & { quantity: number };
+
+const floors = (rows: Floor[]) =>
+  estimate(
+    {
+      pending: rows.map((row) => ({
+        ...row,
+        discipline: "architecture",
+        amount: null,
+        status: "UNPRICED",
+      })),
+    },
+    {
+      items: rows.map((row) => ({
+        ...row,
+        code: "FLOOR-SPC-5MM",
+        unit_price_thb: 613,
+        total_price_thb: Math.round(row.quantity * 61300) / 100,
+        vat_basis: "ASSUMED_EXCLUDED",
+      })),
+    },
+  );
+
+it("names the room behind each unpriced floor that swaps its quantity and back", () => {
+  const two = bedroom(2);
+  const three = bedroom(3);
+  const v1 = floors([
+    { ...two, quantity: 9.32 },
+    { ...three, quantity: 9.72 },
+  ]);
+  // The rows also change order. Only the reference may pair them.
+  const v2 = floors([
+    { ...three, quantity: 9.32 },
+    { ...two, quantity: 9.72 },
+  ]);
+  const v3 = floors([
+    { ...two, quantity: 9.32 },
+    { ...three, quantity: 9.72 },
+  ]);
+  const total = (review: typeof v1) =>
+    review.review.boq_budget?.items
+      .map((row) => Math.round(row.total_price_thb * 100))
+      .reduce((sum, amount) => sum + amount, 0);
+  expect(total(v1)).toBe(1167152);
+  expect(total(v2)).toBe(1167152);
+
+  const moves = (a: typeof v1, b: typeof v1) =>
+    compareRevisions(a, b)
+      .differences.map((row) => [
+        row.section,
+        row.before?.name,
+        row.after?.name,
+        row.before?.quantity,
+        row.after?.quantity,
+        row.changes,
+        row.amountChange,
+      ])
+      .sort();
+  const expected = (from: number, to: number) => [
+    // The provisional budget rests on an assumed VAT basis, so it proves no sum.
+    ["budget", two.name, two.name, from, to, ["quantity", "price"], null],
+    ["budget", three.name, three.name, to, from, ["quantity", "price"], null],
+    ["items", two.name, two.name, from, to, ["quantity"], null],
+    ["items", three.name, three.name, to, from, ["quantity"], null],
+  ];
+  expect(moves(v1, v2)).toEqual(expected(9.32, 9.72));
+  expect(moves(v2, v3)).toEqual(expected(9.72, 9.32));
+  expect(moves(v1, v3)).toEqual([]);
+});
+
+it.each([
+  ["repeated", "boq.floor_finish.bedroom-2"],
+  ["missing", ""],
+])("never pairs two unpriced floors with a %s reference", (_, ref) => {
+  const rows = (first: number, second: number) =>
+    estimate({
+      pending: [
+        { ...bedroom(2), ref, quantity: first },
+        { ...bedroom(3), ref, quantity: second },
+      ].map((row) => ({
+        ...row,
+        discipline: "architecture",
+        amount: null,
+        status: "UNPRICED",
+      })),
+    });
+  const { differences } = compareRevisions(rows(9.32, 9.72), rows(9.72, 9.32));
+  expect(
+    differences.map((row) => [
+      row.before?.quantity,
+      row.after?.quantity,
+      row.changes,
+      row.amountChange,
+    ]),
+  ).toEqual([
+    [9.32, undefined, ["review"], null],
+    [9.72, undefined, ["review"], null],
+    [undefined, 9.72, ["review"], null],
+    [undefined, 9.32, ["review"], null],
+  ]);
+  // Every row keeps its own room name for the reviewer.
+  expect(differences.map((row) => (row.before ?? row.after)?.name)).toEqual([
+    bedroom(2).name,
+    bedroom(3).name,
+    bedroom(2).name,
+    bedroom(3).name,
   ]);
 });
