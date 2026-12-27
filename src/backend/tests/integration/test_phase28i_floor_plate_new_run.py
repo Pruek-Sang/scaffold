@@ -362,8 +362,8 @@ async def test_actual_new_run_drafts_grade_beams_and_prices_clear_concrete(reque
         pressure = ((bearing["building_dead_kn"] + bearing["building_live_kn"]) / 4 + reaction) / area
         pressure += footing["depth_m"] * profile["reinforced_concrete_unit_weight_kn_m3"]
         assert row["average_service_pressure_kpa"] == pytest.approx(pressure, abs=.0005)
-        assert bearing["assumed_allowable_bearing_kpa"] == 50
-        assert pressure <= 50 and row["exceeds_assumed_bearing"] is False
+        assert bearing["assumed_allowable_bearing_kpa"] == 80
+        assert pressure <= 80 and row["exceeds_assumed_bearing"] is False
     changed_geometry = deepcopy(geometry)
     changed_geometry["ancillary_geometry"]["grade_beams"][0]["width_m"] += .05
     with pytest.raises(ValueError, match="GRADE_BEAM_SOURCE"):

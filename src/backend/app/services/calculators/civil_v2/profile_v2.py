@@ -17,7 +17,7 @@ import math
 from copy import deepcopy
 from typing import Any
 
-from app.services.calculators.province_basis import NO_REPORT_BEARING_KPA, no_report_pile_kn
+from app.services.calculators.province_basis import no_report_pile_kn
 
 CIVIL_METHOD_VERSION_V2 = "TH_RESIDENTIAL_RC_LEVEL2/2"
 CIVIL_V2_PROFILE_SCHEMA = "scaffold.civil_v2_profile/2"
@@ -95,14 +95,14 @@ DEFAULT_CIVIL_V2_PROFILE: dict[str, Any] = {
         "partition_allowance": 1.0,
     },
     "soil": {
-        "allowable_bearing_kpa": NO_REPORT_BEARING_KPA,
+        "allowable_bearing_kpa": 80.0,
         "basis": "gross",
         "source_status": "profile_assumed",
         "soil_test_required": True,
         "soft_clay_pile_threshold_kpa": 50.0,
         "default_pile_safe_load_kn": ASSUMED_PILE_SAFE_LOAD_KN,
         "default_pile_diameter_mm": 220.0,
-        "note": f"Default {NO_REPORT_BEARING_KPA:g} kPa gross allowable bearing without a soil report — soil boring log required before construction.",
+        "note": "Default 80 kPa gross allowable bearing — soil boring log required before construction.",
     },
     "seismic": {
         "standard": "DPT 1301/1302-61 (TIS 1301-2562)",

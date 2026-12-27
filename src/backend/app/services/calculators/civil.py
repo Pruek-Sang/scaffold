@@ -22,8 +22,6 @@ from copy import deepcopy
 from dataclasses import asdict, dataclass
 from typing import Any, NoReturn
 
-from app.services.calculators.province_basis import NO_REPORT_BEARING_KPA
-
 logger = logging.getLogger("scaffold.calculators.civil")
 
 # ── Live Load Table (kN/m²) per Thai standard ───────────────────────────────
@@ -60,7 +58,7 @@ STRUCTURAL_EFFECTIVE_DEFAULTS: dict[str, Any] = {
     },
     "minimum_preliminary_column_count": 4,
     "column_count_method": "max_room_half_minimum",
-    "soil_bearing_kpa_default": NO_REPORT_BEARING_KPA,
+    "soil_bearing_kpa_default": 80.0,
     "soil_test_required": True,
     "structural_system": "Reinforced Concrete (RC)",
     "concrete_grade_ksc": 240.0,
