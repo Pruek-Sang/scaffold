@@ -559,6 +559,66 @@ describe("CanvasPage", () => {
     await writable(6);
   });
 
+  it("shows a draft's check result only on the run that was checked", async () => {
+    vi.spyOn(api, "fetchCanvasData").mockImplementation(
+      async (_project, requested) => planOf(requested!, 2, false),
+    );
+    vi.spyOn(history, "fetchRevisionPage").mockImplementation(
+      async (_project, _signal, options) =>
+        historyOf("run" in options ? options.run : "", 2, false),
+    );
+    // The same revision was calculated twice, and only the second run was checked.
+    vi.spyOn(api, "fetchLayoutDrafts").mockResolvedValue([
+      {
+        spec_id: "spec-2",
+        version: 2,
+        source_spec_id: "spec-1",
+        design_run_id: "run-r2",
+        run_status: "completed",
+        status: "held",
+        gate_status: "GATE_FAILED",
+        created_at: "2026-12-27T00:00:00Z",
+      },
+    ]);
+    vi.spyOn(api, "fetchLayoutPromotion").mockResolvedValue({
+      design_run_id: "run-r2",
+      gate_status: "GATE_FAILED",
+      gates: [{ code: "DRAWINGS", problems: ["Gap of R2"], status: "OPEN" }],
+      source_spec_id: "spec-1",
+      spec_id: "spec-2",
+      status: "held",
+    });
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false, staleTime: 20_000 } },
+    });
+    render(
+      <MemoryRouter initialEntries={["/canvas?run_id=run-r1"]}>
+        <QueryClientProvider client={client}>
+          <CanvasPage projectId="p" />
+          <Link to="?run_id=run-r1">open R1</Link>
+          <Link to="?run_id=run-r2">open R2</Link>
+        </QueryClientProvider>
+      </MemoryRouter>,
+    );
+    const onFirstRun = async () => {
+      expect(
+        await screen.findByText(/ยังไม่มีผลตรวจของผลคำนวณที่เปิดอยู่/),
+      ).toBeInTheDocument();
+      const notice = screen.getByTestId("layout-gate-notice");
+      expect(notice).toHaveTextContent("รุ่นนี้ยังเป็นร่าง");
+      expect(screen.queryByText("Gap of R2")).toBeNull();
+      expect(
+        await screen.findByText(/ผลคำนวณอีกชุดของร่างรุ่น/),
+      ).toBeInTheDocument();
+    };
+    await onFirstRun();
+    fireEvent.click(screen.getByRole("link", { name: "open R2" }));
+    expect(await screen.findByText("Gap of R2")).toBeInTheDocument();
+    expect(screen.getAllByTestId("layout-gate-notice")).toHaveLength(1);
+    fireEvent.click(screen.getByRole("link", { name: "open R1" }));
+    await onFirstRun();
+  });
+
   it("lists the drawn fixture codes by room and says when a run has none", () => {
     const floor = {
       rooms: [

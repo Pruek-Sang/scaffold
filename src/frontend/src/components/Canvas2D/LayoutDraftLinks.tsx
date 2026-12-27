@@ -6,6 +6,8 @@ import {
   type LayoutDraftSummary,
 } from "../../services/scaffoldApi";
 import { layoutDraftsKey } from "../../services/projectQueryKeys";
+import { fetchRevisionPage } from "../../services/runHistory";
+import LayoutGateNotice from "./LayoutGateNotice";
 
 const STATUS: Record<LayoutDraftSummary["status"], string> = {
   calculating: "กำลังคำนวณ",
@@ -19,10 +21,13 @@ export default function LayoutDraftLinks({
   projectId,
   page,
   openRunId,
+  openSpecId,
 }: {
   projectId: string;
   page: "canvas" | "documents";
   openRunId?: string | null;
+  /** The revision of the open run, when the page already knows it. */
+  openSpecId?: string | null;
 }) {
   const drafts = useQuery({
     queryKey: layoutDraftsKey(projectId),
@@ -34,14 +39,43 @@ export default function LayoutDraftLinks({
         ? 15_000
         : false,
   });
+  const openByRun = openRunId
+    ? drafts.data?.find((draft) => draft.design_run_id === openRunId)
+    : undefined;
+  // A draft names only its last checked run, and the list stops at the newest ones.
+  const unlisted = Boolean(openRunId && drafts.data && !openByRun);
+  // The canvas reads the revision from its plan and explains it there.
+  const lookUp = unlisted && !openSpecId && page === "documents";
+  const lookup = useQuery({
+    enabled: lookUp,
+    queryKey: ["run-spec", projectId, openRunId],
+    queryFn: async ({ signal }) => {
+      const { runs } = await fetchRevisionPage(projectId, signal, {
+        run: openRunId!,
+      });
+      return runs.find((run) => run.id === openRunId)!;
+    },
+    retry: false,
+  });
   if (drafts.isError)
     return <p role="alert">อ่านรายการผังร่างไม่ได้ กรุณาโหลดหน้าใหม่</p>;
-  if (!drafts.data?.length) return null;
+  if (!drafts.data) return null;
 
   const root = `/projects/${projectId}`;
-  const open = openRunId
-    ? drafts.data.find((draft) => draft.design_run_id === openRunId)
-    : undefined;
+  const found = lookUp ? lookup.data : undefined;
+  const specId = openSpecId ?? found?.spec_id;
+  const open = unlisted
+    ? drafts.data.find((draft) => draft.spec_id === specId)
+    : openByRun;
+  // Too old for the list, so only the history can say that this run is a draft.
+  const older =
+    !open && found?.draft_status && found.draft_status !== "promoted"
+      ? found
+      : undefined;
+  const settled =
+    older?.draft_status === "held" || older?.draft_status === "superseded";
+  const asking = lookUp && !found;
+  if (!drafts.data.length && !asking && !older) return null;
   return (
     <section
       className="canvas-tool-section"
@@ -49,11 +83,44 @@ export default function LayoutDraftLinks({
       data-testid="layout-draft-links"
     >
       <h2>ผังร่าง</h2>
+      {lookUp && lookup.isPending && (
+        <p role="status">กำลังตรวจว่าผลคำนวณที่เปิดอยู่เป็นร่างหรือไม่…</p>
+      )}
+      {lookUp && lookup.isError && (
+        <p role="alert">
+          ตรวจไม่ได้ว่าผลคำนวณที่เปิดอยู่เป็นร่างหรือไม่ กรุณาโหลดหน้าใหม่
+        </p>
+      )}
       {open && (
         <p role="note">
-          กำลังดูร่างรุ่น {open.version} ซึ่งยังไม่ใช่แบบหลัก{" "}
+          {openByRun ? "กำลังดูร่างรุ่น" : "กำลังดูผลคำนวณอีกชุดของร่างรุ่น"}{" "}
+          {open.version} ซึ่งยังไม่ใช่แบบหลัก{" "}
           <Link to={`${root}/${page}`}>กลับไปแบบหลัก</Link>
         </p>
+      )}
+      {/* The canvas already shows this notice beside its plan. */}
+      {page === "documents" && open?.status === "held" && (
+        <LayoutGateNotice
+          projectId={projectId}
+          specId={open.spec_id}
+          runId={openRunId}
+        />
+      )}
+      {older && (
+        <p role="note">
+          {settled
+            ? `กำลังดูร่างรุ่น ${older.version} ซึ่งยังไม่ใช่แบบหลัก`
+            : `กำลังดูรุ่น ${older.version} จากประวัติ`}{" "}
+          <Link to={`${root}/${page}`}>กลับไปแบบหลัก</Link>
+        </p>
+      )}
+      {/* An unfinished check is followed by the notice alone, until it ends. */}
+      {older && older.draft_status !== "superseded" && (
+        <LayoutGateNotice
+          projectId={projectId}
+          specId={older.spec_id}
+          runId={openRunId}
+        />
       )}
       {drafts.data.map((draft) => (
         <p key={draft.spec_id}>
