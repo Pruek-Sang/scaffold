@@ -19,6 +19,7 @@ from app.services.calculators.roof_draft_drainage import (
     declared_rain, hip_declaration, is_hip_declaration, with_hip_gutters,
 )
 from app.services.calculators.roof_drainage_draft import without_verified_eave_drainage
+from app.services.calculators.roof_geometry import build_roof_edge_trim, solve_declared_hip_roof
 from app.services.calculators.roof_site_wind import PROVINCE_GROUP, REFERENCE_PROVINCE, site_wind
 from tests.unit.civil.test_civil_v2_benchmarks import (
     _asymmetric_one_storey_gable_with_canopy, _l_shaped_hip_two_storey_house,
@@ -185,9 +186,16 @@ def test_seismic_values_of_a_province_stay_a_reference() -> None:
 
 
 def test_regional_rain_is_frozen_with_the_gutters_and_earlier_runs_still_replay() -> None:
-    _, geometry = _l_shaped_hip_two_storey_house()
-    bare = without_verified_eave_drainage(geometry)
-    roof, = bare["ancillary_geometry"]["roof_planes"]
+    solved = solve_declared_hip_roof(
+        footprint_mm=[(7875., 3075.), (12425., 3075.), (12425., 13925.),
+                      (2075., 13925.), (2075., 8875.), (7875., 8875.)],
+        roof_type="hip_roof", slope_deg=25., eave_elevation_mm=5368.665, overhang_mm=1000.)
+    roof = {"id": "roof", "plane_label": "R1", "status": "preliminary", "source": "ai", "properties": {
+        "solved_geometry": solved,
+        "edge_trim": build_roof_edge_trim(solved, fascia_drop_mm=200, source_status="profile_default")}}
+    bare = {"ancillary_geometry": {"roof_planes": [roof], "roof_plane_boundary_vertices": [
+        {"roof_plane_id": "roof", "vertex_order": i, "x_m": x/1000, "y_m": y/1000, "z_m": z/1000}
+        for i, (x, y, z) in enumerate(solved["boundary_mm"])]}}
     usual, east = hip_declaration(roof), hip_declaration(roof, rain=REGIONAL_RAIN["east"])
     assert usual["hydraulics"]["rainfall_intensity_mm_h"] == 150.0 and declared_rain(usual) is None
     assert east["hydraulics"]["rainfall_intensity_mm_h"] == 187.2 and declared_rain(east) == REGIONAL_RAIN["east"]
