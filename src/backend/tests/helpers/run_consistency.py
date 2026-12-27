@@ -1360,10 +1360,15 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             # Civil V2 designs the pedestals, so their concrete and bars are priced rows of the bill.
             assert sum(r["category"] == "pedestal" for r in calculations["civil"]["civil_v2"]["rebar_takeoff"][
                 "concrete_rows"]) == len(calculations["civil"]["civil_v2"]["framing"]["column_reactions"])
-            assert unbilled.keys() == {"unbilled.drive", "unbilled.lintel", "unbilled.ring_concrete", "unbilled.ring_forms",
-                                       "unbilled.ring_bars", "unbilled.roof_steel"} | (
+            assert unbilled.keys() == {"unbilled.drive", "unbilled.lintel", "unbilled.lintel_bars", "unbilled.ring_concrete",
+                                       "unbilled.ring_forms", "unbilled.ring_bars", "unbilled.roof_steel", "unbilled.site_drain",
+                                       "unbilled.site_supply", "unbilled.site_incoming", "unbilled.site_chamber"} | (
                 {"unbilled.gable_wall"} if case.startswith("muji") else {"unbilled.guard_bars", "unbilled.guard_glass"})
-            assert all(r["quantity"] > 0 and r["status"] == "EXCLUDED" for r in unbilled.values())
+            assert all(r["quantity"] > 0 and r["status"] == "UNPRICED" for r in unbilled.values())
+            allowed = {r["ref"]: r for r in budget["items"] if r["group"] == "unbilled"}
+            assert allowed.keys() == unbilled.keys()
+            assert all(r["source"] and r["total_price_thb"] > 0 and r["quantity"] == unbilled[key]["quantity"]
+                       for key, r in allowed.items())
             roof_structure = geometry["ancillary_geometry"]["roof_structure_v2"]
             assert unbilled["unbilled.roof_steel"]["quantity"] == pytest.approx(roof_structure["steel_kg"], abs=.001)
             assert unbilled["unbilled.ring_concrete"]["quantity"] == pytest.approx(

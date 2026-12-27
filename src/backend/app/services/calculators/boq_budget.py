@@ -1,6 +1,7 @@
 """Non-payable estimates from the Run's measurements and versioned rate tables."""
 from __future__ import annotations
 
+from collections.abc import Callable
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Any
 
@@ -9,7 +10,7 @@ from app.services.calculators.estimate_reference import preliminary_price_data
 from app.services.calculators.pipe_dimensions import SIZES
 from app.services.calculators.public_price_reference import (
     equipment_price_snapshot, fan_price_snapshot, floor_price_snapshot, masonry_price_snapshot, panel_price_snapshot,
-    public_rates, septic_price_snapshot, wet_door_price_snapshot,
+    public_rates, septic_price_snapshot, unbilled_price_snapshot, wet_door_price_snapshot,
 )
 from app.services.generators.estimate_scope import additional_vat
 
@@ -51,24 +52,63 @@ def _lighting_links(run: str, electrical: dict[str, Any]) -> dict[str, str]:
 
 
 def _masonry_allowance(
-    spec: dict[str, Any], row: dict[str, Any], region: str,
+    spec: dict[str, Any], row: dict[str, Any], region: str, factors: tuple[Decimal, Decimal] | None = None,
 ) -> dict[str, Any] | None:
-    """Convert the net solid once. Plaster and paint are measured separately."""
+    """Convert the net solid once. Plaster and paint are measured separately.
+
+    The source is a central rate. Another region needs its own material and labour factors.
+    """
     price = spec["masonry_price_reference"]
     if price != masonry_price_snapshot():
         raise ValueError("Invalid masonry price reference")
     floor = row["ref"].removeprefix("wall_volume.")
     walls = [w for w in spec["architecture_geometry"]["walls"] if w["floor_id"] == floor]
-    if (region != "central_bkk" or (spec.get("wall_type") or {}).get("value") != "brick_plaster"
+    if ((region != "central_bkk" and factors is None) or (spec.get("wall_type") or {}).get("value") != "brick_plaster"
             or not walls or row["unit"] != "m3" or row.get("source_ids") != sorted(w["id"] for w in walls)
             or any(w.get("is_structural") is not False or w.get("thickness_m") != price["thickness_mm"] / 1000
                    or w.get("wall_type_code") not in (None, price["code"], "stairwell_exterior_enclosure")
                    for w in walls)):
         return None
     depth = Decimal(price["thickness_mm"]) / 1000
+    mf, lf = factors or (Decimal(1), Decimal(1))
     return dict(code=price["code"], source=price["source"], url=price["url"], origin="bundled",
                 version=price["version"], vat_basis=price["vat_basis"], source_sha256=price["source_sha256"],
-                material=Decimal(price["material"]) / depth, labor=Decimal(price["labor"]) / depth)
+                material=mf * Decimal(price["material"]) / depth, labor=lf * Decimal(price["labor"]) / depth)
+
+
+def _unbilled_rate(
+    spec: dict[str, Any], book: dict[str, Any], row: dict[str, Any],
+    regional: Callable[[str], dict[str, Any]], factors: tuple[Decimal, Decimal],
+) -> tuple[dict[str, Any], str]:
+    """The rate of one measured quantity outside the bill, with what it covers."""
+    ref = row["ref"]
+    shared = dict(version=book["version"], origin="bundled", vat_basis=book["vat_basis"])
+    if ref == "unbilled.gable_wall" and "masonry_price_reference" in spec:
+        price = spec["masonry_price_reference"]
+        if price != masonry_price_snapshot():
+            raise ValueError("Invalid masonry price reference")
+        return dict(code=price["code"], source=price["source"], url=price["url"], version=price["version"],
+                    origin="bundled", vat_basis=price["vat_basis"], material=factors[0] * Decimal(price["material"]),
+                    labor=factors[1] * Decimal(price["labor"])), "เทียบอิฐมอญเต็มแผ่น 150 มม. ไม่รวมฉาบและทาสี"
+    if ref in book["regional"]:
+        return regional(book["regional"][ref]), {
+            "unbilled.gable_wall": "เทียบผนังมวลเบา 150 มม. ไม่รวมฉาบและทาสี",
+            "unbilled.lintel": "เฉพาะคอนกรีต ไม่รวมแบบหล่อ เหล็กเสริมแยกแถว",
+            "unbilled.short_column": "เฉพาะคอนกรีต ไม่รวมแบบหล่อและเหล็กเสริม",
+        }.get(ref, "คิดตามปริมาณสุทธิจากแบบ")
+    if ref in book["site_pipes"]:
+        basis = "ความยาวแนวแกน ไม่รวมข้อต่อและงานขุด"
+        return regional(book["site_pipes"][ref][2]), basis + (
+            " เทียบ PVC 1 นิ้ว รอเลือกวัสดุ" if ref == "unbilled.site_incoming" else "")
+    if ref == "unbilled.pile":
+        pile = book["pile"]
+        count = Decimal(str(row["quantity"]))
+        driving = min(max(Decimal(pile["driving_min"]), Decimal(pile["driving_each"]) * count), Decimal(pile["driving_max"]))
+        return dict(shared, code=pile["code"], source=pile["source"], url=pile["url"], note=pile["note"],
+                    material=Decimal(pile["material"]), labor=driving / count), pile["note"]
+    item = book["rates"][ref]
+    return dict(shared, code=item["code"], source=item["source"], url=item["url"], note=item["note"],
+                material=Decimal(item["material"]), labor=Decimal(item["labor"])), item["note"]
 
 
 def _wet_doors(spec: dict[str, Any], measured: list[dict[str, Any]]) -> set[str]:
@@ -150,7 +190,7 @@ def _equipment_lines(
     if "equipment_price_reference" not in spec:
         return [], []
     book = spec["equipment_price_reference"]
-    if book != equipment_price_snapshot():
+    if book not in (equipment_price_snapshot(), equipment_price_snapshot(1)):
         raise ValueError("Invalid equipment price reference")
     lines: list[tuple[dict[str, Any], dict[str, Any], str]] = []
     gaps: list[str] = []
@@ -256,6 +296,9 @@ def build_budget(data: Any, review: dict[str, Any]) -> dict[str, Any]:
                 if ref in rain_sizes:
                     raise ValueError(f"Duplicate rain pipe rate source {ref}")
                 rain_sizes[ref] = diameter
+    unbilled = spec.get("unbilled_price_reference")
+    if unbilled is not None and unbilled != unbilled_price_snapshot():
+        raise ValueError("Invalid unbilled price reference")
     amounts: list[dict[str, Any]] = []
     covered: list[dict[str, Any]] = []
     unmatched: list[str] = []
@@ -390,6 +433,11 @@ def build_budget(data: Any, review: dict[str, Any]) -> dict[str, Any]:
         key, unit, qty = row["ref"], row["unit"], row["quantity"]
         if row["status"] in {"EXCLUDED", "NOT_APPLICABLE", "INCLUDED"}:
             continue
+        if key.startswith("unbilled."):
+            if unbilled is None:
+                raise ValueError(f"No rate book for {key}")
+            record(row, "unbilled", *_unbilled_rate(spec, unbilled, row, rate, (mf, lf)))
+            continue
         if key in allowance or key == "roof_waste":
             overhead.append(row)
             continue
@@ -409,11 +457,12 @@ def build_budget(data: Any, review: dict[str, Any]) -> dict[str, Any]:
             record(row, "formwork", rate("STR-FORMWORK"), "พื้นที่สัมผัสแบบรายชิ้น")
         elif key.startswith("wall_volume.") and unit == "m3":
             if "masonry_price_reference" in spec:
-                comparable = _masonry_allowance(spec, row, region)
+                comparable = _masonry_allowance(spec, row, region, (mf, lf) if unbilled else None)
                 if comparable is None:
                     unmatched.append(key)
                 else:
-                    record(row, "wall", comparable, "เทียบอิฐมอญเต็มแผ่น ปริมาตรสุทธิ ÷ 0.15 ม. แยกฉาบสี ก่อน Factor F")
+                    record(row, "wall", comparable, "เทียบอิฐมอญเต็มแผ่น ปริมาตรสุทธิ ÷ 0.15 ม. แยกฉาบสี ก่อน Factor F"
+                           + ("" if region == "central_bkk" else " · คูณตัวคูณราคาของภาค"))
                 continue
             # Historical budgets retain the original AAC comparison.
             wall = rate("ARCH-WALL-AAC-100")

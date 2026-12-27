@@ -493,14 +493,16 @@ def grease_coordination(works: dict[str, Any]) -> dict[str, Any] | None:
     people = (works.get("treatment") or {}).get("occupants")
     known = isinstance(people, (int, float)) and not isinstance(people, bool) and 0 < people <= 10
     guidance_l = (170.0 if people <= 5 else 340.0) if known else None
-    # Fixed comparison from th-equipment-20261226-v1. Never imply a product was selected.
+    # Sizes that Thai shops recommend under the sink: 15 L up to 5 people, 30 L from 6 people.
+    household_l = (15.0 if people <= 5 else 30.0) if known else None
+    # The trap of the equipment price book, the same litres in both editions. Never imply a product was selected.
     assumed_l = 30.0
     unit_lps = DISCHARGE["kitchen_sink"]
     return {
-        "status": "HOLD", "basis": "th-equipment-20261226-v1", "assumed_l_per_sink": assumed_l,
+        "status": "HOLD", "basis": "th-equipment-20261226", "assumed_l_per_sink": assumed_l,
         "drainage_unit_lps": unit_lps, "volume_equivalent_s": assumed_l / unit_lps,
         "connections": [(n["id"], n["fixture_id"]) for n in traps],
-        "occupants": people, "guidance_l": guidance_l,
+        "occupants": people, "guidance_l": guidance_l, "household_l": household_l,
     }
 
 
