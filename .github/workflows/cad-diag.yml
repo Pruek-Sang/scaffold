@@ -17,24 +17,11 @@ jobs:
       matrix:
         ref: ['']
         tests:
-          - tests/services/test_phase28_mep_dxf_mapper.py
-          - tests/test_generators.py tests/generators/test_drawing_convention.py tests/generators/test_batch_a_cad_foundation.py tests/generators/test_batch_b_source_dims.py
-          - tests/services/test_phase28_architectural_dxf_views.py tests/services/test_phase28i_cad_truth_contracts.py tests/services/test_phase28i_rcp_curve_geometry.py tests/services/test_phase28i_report_rcp_convention.py tests/services/test_phase28i_report_rcp_source.py tests/services/test_phase28i_report_parking_access.py tests/services/test_phase28i_report_architectural_source.py
-          - tests/unit/test_phase28i_rcp_c5.py tests/unit/test_phase28i_rcp_full_floor_truth.py tests/unit/test_phase28i_rcp_stair_coverage.py tests/unit/test_phase28i_north_cross_space.py tests/unit/test_phase28i_wet_room_paper_capacity.py tests/unit/test_phase28i_dxf_repeat_metadata.py tests/unit/test_phase28i_column_source_transport.py tests/unit/test_sanitary_fixture_bodies.py tests/unit/test_phase28i_native_crop_axis.py tests/unit/test_phase28i_native_owners.py tests/unit/test_phase28i_wet_dimension_context.py tests/unit/test_phase28i_wet_dimension_crop.py tests/unit/test_phase28i_power_lighting_partition.py
-          - tests/semantic/test_dxf_content.py tests/semantic/test_phase28i_rcp_export_coverage.py
-          - tests/semantic/test_dxf_full.py
-          - tests/services/test_phase28_drawing_set_model.py tests/services/test_sanitary_annotation_layout.py tests/unit/test_cad_label_width.py
-        include:
-          - ref: main
-            tests: tests/services/test_phase28_drawing_set_model.py
-          - ref: main
-            tests: tests/semantic/test_dxf_content.py
-          - ref: main
-            tests: tests/semantic/test_dxf_full.py
-          - tests: tests/api/test_brief_configuration.py::test_room_swap_recalculates_the_house_and_swaps_back[hip-right]
-          - tests: tests/api/test_brief_configuration.py::test_room_swap_recalculates_the_house_and_swaps_back[muji-left]
-          - tests: tests/unit/test_wave_2_3_contract_helpers.py tests/unit/test_cover_sheet_content.py tests/services/test_phase27_wave0_contracts.py tests/semantic/test_v1_1_catalog_guard.py tests/golden/test_live_acceptance_test_contracts.py
-          - tests: tests/semantic/test_zip_packages.py tests/semantic/test_zip_manifest.py tests/semantic/test_generator_content_depth.py tests/semantic/test_document_generators.py
+          - tests/api/test_brief_configuration.py::test_room_swap_recalculates_the_house_and_swaps_back[hip-right]
+          - tests/api/test_brief_configuration.py::test_room_swap_recalculates_the_house_and_swaps_back[hip-left]
+          - tests/api/test_brief_configuration.py::test_room_swap_recalculates_the_house_and_swaps_back[muji-left]
+          - tests/api/test_brief_configuration.py::test_room_swap_recalculates_the_house_and_swaps_back[muji-right]
+          - tests/services/test_phase28_drawing_set_model.py
     services:
       postgres:
         image: pgvector/pgvector:pg16
@@ -55,9 +42,16 @@ jobs:
           python-version: '3.12'
       - run: python -m pip install -q -r src/backend/requirements.txt -r scratch/ci/requirements.txt
       - run: git fetch -q --depth 1 origin claude/project-thread-iw67xs && git checkout -q FETCH_HEAD -- scratch/ci/github/cad_diag.py
-      - run: python -B scratch/ci/github/cad_diag.py
+      - run: mkdir -p _cad_out && python -B scratch/ci/github/cad_diag.py
         env:
           CAD_TESTS: ${{ matrix.tests }}
           RF05_VIEWER_EVIDENCE: '1'
           SCAFFOLD_TEST_BATCH: '1'
           PYTHONPATH: ${{ github.workspace }}:${{ github.workspace }}/src/backend
+          CAD_OUT: ${{ github.workspace }}/_cad_out
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: cad-${{ strategy.job-index }}
+          path: _cad_out
+          retention-days: 3

@@ -2,6 +2,7 @@
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import xml.etree.ElementTree as ET
@@ -26,6 +27,9 @@ with TemporaryDirectory() as tmp:
         for code_name, row in json.loads(path.read_text(encoding="utf8"))["outputs"].items():
             if row["status"] not in {"PASS", "PRICE_PENDING"}:
                 print(path.stem, code_name, row["status"], re.findall(r"\w+ at \w+:\d+(?=: )", row["detail"]))
+    # The standard Fast artifact carries the same files.
+    for path in Path(tmp).glob("document-*-FLR-PLAN-DXF.zip"):
+        shutil.copy(path, os.environ["CAD_OUT"])
 bad = [c for c in cases if any(c.find(t) is not None for t in ("error", "failure"))]
 for case in bad:
     # Source locations and exception types only, following worker.py.

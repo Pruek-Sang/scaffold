@@ -7,6 +7,7 @@ from zipfile import ZipFile
 
 import ezdxf
 
+from app.services.generators.drawing_conventions import CANONICAL_LAYER_SPECS
 from tests.helpers.report_rcp_cad import data, markers
 
 # Pieces that must be one movable object. Walls, pipes, grid lines and dimensions stay lines.
@@ -14,17 +15,44 @@ PIECES = {"OPENING", "DEVICE", "SANITARY_FIXTURE", "ARCH_DETAIL", "RCP_LIGHT", "
           "STRUCTURAL_COLUMN_SOURCE", "STRUCTURAL_FOOTING_SOURCE"}
 
 
+LAYERS = {"0", "Defpoints", *(spec.name for spec in CANONICAL_LAYER_SPECS)}
+PLAN_LAYERS = {"A-WALL", "A-DOOR", "A-WIND", "A-DIMS", "A-GRID", "A-ROOM", "X-NORT"}
+
+
+def _check_floor_file(name, document, run_id) -> list[str]:
+    """A plan file opens at true size, on the agreed layers, with its rooms, numbers and origin."""
+    space, paper = document.modelspace(), document.layout("Layout1")
+    assert document.dxfversion >= "AC1024" and document.header["$INSUNITS"] == 4, name
+    assert "SCAFFOLD" in document.appids, name
+    assert not {layer.dxf.name for layer in document.layers} - LAYERS, name
+    assert PLAN_LAYERS <= {entity.dxf.layer for entity in space}, name
+    outlines = [e for e in space.query('LWPOLYLINE[layer=="A-ROOM"]') if data(e).get("room_id")]
+    assert outlines and all(e.closed and len(e) >= 4 for e in outlines), name
+    labels = {data(e).get("room_id") for e in space.query('TEXT MTEXT[layer=="A-ROOM"]')}
+    rooms = [data(e)["room_id"] for e in outlines]
+    assert set(rooms) <= labels, (name, len(set(rooms) - labels), "rooms without a printed name")
+    assert len(space.query('DIMENSION[layer=="A-DIMS"]')) >= 4, name
+    on_paper = {entity.dxf.layer for entity in paper}
+    assert {"X-TBLK", "X-SCBAR"} <= on_paper, (name, sorted(on_paper))
+    origin = " ".join(str(tag.value) for e in paper.query('*[layer=="X-TBLK"]') if e.has_xdata("SCAFFOLD")
+                      for tag in e.get_xdata("SCAFFOLD"))
+    assert f"run-{run_id}:exp-" in origin, name
+    return rooms
+
+
 def _values(entity) -> dict[str, str]:
     return {attribute.dxf.tag: attribute.dxf.text for attribute in entity.attribs}
 
 
-def check_cad_blocks(content, *, openings, scheduled, devices, fixtures, footings, columns, lines):
+def check_cad_blocks(content, *, run_id, rooms, openings, scheduled, devices, fixtures, footings, columns, lines):
     """Every counted item is one block with its own ID, and the counts are those of the quantity list."""
-    floors, sheets, loose = {}, {}, Counter()
+    floors, sheets, loose, outlined = {}, {}, Counter(), []
     with ZipFile(io.BytesIO(content)) as package:
         for name in sorted(n for n in package.namelist() if n.endswith(".dxf")):
             document = ezdxf.read(io.StringIO(package.read(name).decode("utf8")))
             assert not document.audit().errors, name
+            if name.startswith("dxf/floor-"):
+                outlined += _check_floor_file(name, document, run_id)
             rows = []
             for entity in document.modelspace():
                 kind = markers(entity) & PIECES
@@ -38,12 +66,13 @@ def check_cad_blocks(content, *, openings, scheduled, devices, fixtures, footing
                     loose[name, min(kind), entity.dxftype()] += 1
             (floors if name.startswith("dxf/floor-") else sheets)[name] = rows
     assert not loose, sorted(loose.items())
+    assert Counter(outlined) == Counter(list(rooms)), (len(outlined), len(rooms))
 
     def ids(kind, files):
         return Counter(values["ITEM_ID"] for rows in files.values() for found, values, _ in rows if found == kind)
 
     def once(kind, expected, files=floors):
-        found, wanted = ids(kind, files), Counter(expected)
+        found, wanted = ids(kind, files), Counter(list(expected))
         assert found == wanted, (kind, len(found), len(wanted), sorted((found - wanted).items())[:4],
                                  sorted((wanted - found).items())[:4])
         return len(wanted)

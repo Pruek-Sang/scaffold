@@ -1121,7 +1121,8 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         from tests.helpers.cad_block_readback import check_cad_blocks
 
         return check_cad_blocks(
-            files["FLR-PLAN-DXF"], openings=openings, scheduled=scheduled, lines=lines,
+            files["FLR-PLAN-DXF"], run_id=run_id, rooms=[str(room["id"]) for room in geometry["rooms"]],
+            openings=openings, scheduled=scheduled, lines=lines,
             devices={d["id"]: d["type"] for d in calculations["electrical"]["coordination_devices"]},
             fixtures=[f["fixture_id"] for f in calculations["sanitary"]["fixtures"]],
             footings=[p["footing_code"] for p in calculations["civil"]["civil_v2"]["foundations"]],
