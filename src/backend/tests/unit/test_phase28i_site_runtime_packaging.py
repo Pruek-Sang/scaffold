@@ -46,7 +46,8 @@ import json, pathlib, sys
 root = pathlib.Path(sys.argv[1]).resolve()
 sys.path.insert(0, str(root))
 from src.shared import residential_defaults
-from src.shared.utils import site_dimensions as actual
+from src.shared.utils import site_dimensions as actual, thai_provinces
+assert len(thai_provinces.PROVINCE_REGION) == 77
 assert pathlib.Path(residential_defaults.__file__).resolve().is_relative_to(root)
 assert residential_defaults.RESIDENTIAL_PROGRAM and residential_defaults.PRELIMINARY_PUMP_HEAD_M > 0
 assert pathlib.Path(actual.__file__).resolve().is_relative_to(root)

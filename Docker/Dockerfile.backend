@@ -68,6 +68,7 @@ COPY src/ai/ ./src/ai/
 COPY src/shared/residential_defaults.py ./src/shared/residential_defaults.py
 COPY src/database/seeds/price_catalog_seed_v2.json ./src/database/seeds/price_catalog_seed_v2.json
 COPY src/shared/utils/site_dimensions.py ./src/shared/utils/site_dimensions.py
+COPY src/shared/utils/thai_provinces.py ./src/shared/utils/thai_provinces.py
 
 # Non-root user for security (home dir required for pythainlp corpus cache)
 RUN addgroup --system --gid 1001 app && \
