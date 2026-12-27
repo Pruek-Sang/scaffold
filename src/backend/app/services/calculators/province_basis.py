@@ -118,6 +118,8 @@ def site_seismic(site: Any) -> dict[str, Any] | None:
 # Largest load in A of a direct meter. MEA: seminar on the EIT standard, 2022, table 3-4. PEA: service form, undated.
 # Both are references until the utility confirms them for the site.
 METER_LOAD_A = {"15(45)": (("กฟน.", 30.0), ("กฟภ.", 36.0)), "30(100)": (("กฟน.", 75.0), ("กฟภ.", 80.0))}
+# The lower of both utilities, so the meter fits in every province.
+SMALL_METER_LOAD_A = min(limit for _, limit in METER_LOAD_A["15(45)"])
 
 
 def meter_load_excess(meter_label: str, load_a: float) -> list[tuple[str, float]]:

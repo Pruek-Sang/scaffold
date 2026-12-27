@@ -24,6 +24,7 @@ def _calc_electrical(
         SERVICE_BREAKER_PROFILE_ID,
     )
     from app.services.calculators.conduit_sizer import select_conduit
+    from app.services.calculators.province_basis import SMALL_METER_LOAD_A
     from app.services.calculators.voltage_drop import resolve_voltage_drop_profile
     from app.services.calculators.wire_sizer import (
         resolve_route_wire_sizing,
@@ -851,14 +852,16 @@ def _calc_electrical(
     )
 
     meter_sizing_a = max(float(main_breaker), float(main_current))
+    # The utilities allow less load on a small meter than its printed maximum, so the load decides as well.
+    small_meter = meter_sizing_a <= 45.0 and float(main_current) <= SMALL_METER_LOAD_A
     if phase_count == 3:
-        if meter_sizing_a <= 45.0:
+        if small_meter:
             meter_rating = "15(45)A 3P"
         elif meter_sizing_a <= 100.0:
             meter_rating = "30(100)A 3P"
         else:
             meter_rating = "CT-rated 3P"
-    elif meter_sizing_a <= 45.0:
+    elif small_meter:
         meter_rating = "15(45)A"
     elif meter_sizing_a <= 100.0:
         meter_rating = "30(100)A"

@@ -568,6 +568,22 @@ async def test_three_phase_calculation_preserves_explicit_branch_phases() -> Non
 
 
 @pytest.mark.asyncio
+async def test_a_small_meter_is_kept_only_below_the_utility_load() -> None:
+    # 27 A stays on 15(45). 39 A fits its printed 45 A but not the 30 A and 36 A that the utilities allow.
+    for amps, rating in ((27.0, "15(45)A"), (39.0, "30(100)A")):
+        result = await calculate_house({
+            "floors": 1, "occupants": 2, "rooms": [],
+            "electrical": {"supply": {"voltage": 230, "phases": 1}, "loads": [
+                {"circuit_id": f"C-{index:02d}", "name": f"Branch {index}", "power_w": amps * 230 / 6, "power_factor": 1.0,
+                 "demand_factor": 1.0, "ampacity_derating_factor": 1.0} for index in range(1, 7)]},
+        })
+        electrical = result.electrical
+        assert electrical["main_current_a"] == pytest.approx(amps, abs=0.01)
+        assert electrical["meter"]["rating"] == rating
+        assert electrical["meter"]["sizing_current_a"] <= 45.0
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(("demand_w", "expected_rating"), [(19004.5, "30(100)A"), (27600.0, "Utility review")])
 async def test_single_phase_meter_tracks_demand_without_overrating(
     demand_w: float, expected_rating: str
