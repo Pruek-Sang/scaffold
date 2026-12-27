@@ -95,6 +95,18 @@ def index_layout(files: Iterable[tuple[str, str]]) -> tuple[tuple[int, ...], tup
     return (0, 1, 2, 3, 4), (0.08, 0.24, 0.32, 0.08, 0.28)
 
 
+WORKBOOK_SHEETS_NOTE = "จำนวนแผ่นของไฟล์ Excel นับรวมชีตที่ซ่อนไว้"
+
+
+def draw_workbook_note(c: pdf_canvas.Canvas, right: float, baseline: float, names: Iterable[str], font: str,
+                       size: float) -> None:
+    """Say beside the list title that workbook counts hold hidden sheets, when these rows name a workbook."""
+    if any(name.lower().endswith(".xlsx") for name in names):
+        c.setFont(font, size)
+        c.setFillColor(INK_SECONDARY)
+        c.drawRightString(right, baseline, WORKBOOK_SHEETS_NOTE)
+
+
 def discipline_rows(files: Iterable[tuple[str, str]]) -> list[tuple[str, str, str]]:
     letters = [DOCUMENTS[code][0] for code, _name in files if code in DOCUMENTS]
     return [(letter, name, str(letters.count(letter)) if letter in letters else "ไม่มีในชุดนี้")
