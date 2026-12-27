@@ -65,7 +65,26 @@ interface DesignRunMutationInput {
   reason: "manual" | "spec-revision";
 }
 
+/** The server refused a run because the plan moved on. Neither is a fault of the Brief. */
+const RUN_CONFLICTS = {
+  SPEC_REVISION_SUPERSEDED:
+    "มีรุ่นใหม่กว่าแทนแบบของ Brief นี้แล้ว จึงคำนวณหรือแก้รุ่นเดิมต่อไม่ได้ เปิดรุ่นปัจจุบันเพื่อดูแบบล่าสุด หรือส่งข้อมูลใหม่ทางข้อความหรือการ์ดเพื่อสร้างรุ่นใหม่ ซึ่งจะใช้แทนรุ่นปัจจุบัน",
+  PLAN_CHANGED_DURING_RUN:
+    "ผังเปลี่ยนระหว่างคำนวณ ระบบจึงไม่บันทึกผลรอบนี้ กดคำนวณแบบร่างอีกครั้งได้ หรือเปิดรุ่นปัจจุบันเพื่อตรวจก่อน",
+};
+export type RunConflictCode = keyof typeof RUN_CONFLICTS;
+
+function runConflictCode(error: unknown): RunConflictCode | null {
+  return error instanceof ApiError &&
+    error.code !== null &&
+    Object.hasOwn(RUN_CONFLICTS, error.code)
+    ? (error.code as RunConflictCode)
+    : null;
+}
+
 function describeDesignRunError(error: unknown): string {
+  const conflict = runConflictCode(error);
+  if (conflict) return RUN_CONFLICTS[conflict];
   if (error instanceof ApiError) {
     if (error.code === "RUN_IN_PROGRESS")
       return "รอบเดิมกำลังคำนวณ กรุณาตรวจอีกครั้งเมื่อคำนวณเสร็จ";
@@ -90,6 +109,8 @@ interface PersistedBrief {
   properties: ExtractedProperty[];
   unresolvedLabels: string[];
   spec: LatestSpec;
+  /** A replaced revision never becomes current again, so a reload must not retry it. */
+  supersededSpecId?: string;
   savedAt: number;
   region?: DraftRegion;
   regionChosen?: boolean;
@@ -180,6 +201,7 @@ export interface UseBriefConversationReturn {
   isReadyForCanvas: boolean;
   canvasHref: string;
   designRunError: string | null;
+  runConflict: RunConflictCode | null;
   region: DraftRegion;
   regionChosen: boolean;
   setRegion: (region: DraftRegion) => void;
@@ -226,6 +248,16 @@ export function useBriefConversation(
   const [region, setRegion] = useState<DraftRegion>("central_bkk");
   const [regionChosen, setRegionChosen] = useState(false);
   const [designRunError, setDesignRunError] = useState<string | null>(null);
+  const [refusedRun, setRefusedRun] = useState<{
+    code: RunConflictCode;
+    specId: string;
+  } | null>(null);
+  // The refusal belongs to one revision, so it ends as soon as the Brief has another.
+  const runConflict =
+    refusedRun && refusedRun.specId === latestSpec.specId
+      ? refusedRun.code
+      : null;
+  const superseded = runConflict === "SPEC_REVISION_SUPERSEDED";
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const chatEndRef = useRef<HTMLDivElement>(null);
   const conversationIdRef = useRef<string | null>(null);
@@ -472,6 +504,12 @@ export function useBriefConversation(
       if (snapshot.spec) {
         setLatestSpec(snapshot.spec);
       }
+      if (snapshot.supersededSpecId) {
+        setRefusedRun({
+          code: "SPEC_REVISION_SUPERSEDED",
+          specId: snapshot.supersededSpecId,
+        });
+      }
     } catch {
       // Corrupt/unavailable snapshot — fall back to a fresh conversation.
     }
@@ -498,6 +536,10 @@ export function useBriefConversation(
         properties,
         unresolvedLabels: latestUnresolvedLabels,
         spec: latestSpec,
+        supersededSpecId:
+          refusedRun?.code === "SPEC_REVISION_SUPERSEDED"
+            ? refusedRun.specId
+            : undefined,
         region,
         regionChosen,
         savedAt: Date.now(),
@@ -514,6 +556,7 @@ export function useBriefConversation(
     properties,
     latestUnresolvedLabels,
     latestSpec,
+    refusedRun,
     region,
     regionChosen,
   ]);
@@ -549,6 +592,7 @@ export function useBriefConversation(
     },
     onMutate: () => {
       setDesignRunError(null);
+      setRefusedRun(null);
     },
     onSuccess: async (data, variables) => {
       if (
@@ -594,7 +638,12 @@ export function useBriefConversation(
     },
     onError: (error: unknown, variables) => {
       if (!guard.accept(error)) return;
-      if (error instanceof ApiError && error.code === "RUN_FAILED") {
+      const conflict = runConflictCode(error);
+      // The refused run is stored as failed under its key, so a retry needs a new key.
+      if (
+        conflict === "PLAN_CHANGED_DURING_RUN" ||
+        (error instanceof ApiError && error.code === "RUN_FAILED")
+      ) {
         const key = runKey(variables.specId);
         const retry = crypto.randomUUID();
         intents.current.set(key, retry);
@@ -605,7 +654,8 @@ export function useBriefConversation(
         }
       }
       const userMessage = describeDesignRunError(error);
-      setDesignRunError(userMessage);
+      if (conflict) setRefusedRun({ code: conflict, specId: variables.specId });
+      else setDesignRunError(userMessage);
       addErrorMessage(userMessage);
       console.error("Design run creation failed", error);
     },
@@ -616,6 +666,7 @@ export function useBriefConversation(
       setDesignRunError("กรุณา generate spec ก่อนรัน design model ค่ะ");
       return;
     }
+    if (superseded) return;
     if (!designRunMutation.isPending && guard.begin("run")) {
       designRunMutation.mutate({
         specId: latestSpec.specId,
@@ -629,6 +680,7 @@ export function useBriefConversation(
     latestSpec.generated,
     latestSpec.specId,
     projectId,
+    superseded,
   ]);
 
   const handleEngineerReview = useCallback(() => {
@@ -792,14 +844,29 @@ export function useBriefConversation(
 
   const [isEditingProperty, setIsEditingProperty] = useState(false);
 
+  // Nothing is stored for a replaced revision. Repeat the typed value so it is not lost.
+  const refuseEdit = useCallback(
+    (property: ExtractedProperty, newValue: string) =>
+      addErrorMessage(
+        `ยังไม่ได้บันทึก ${property.label} = ${newValue} เพราะมีรุ่นใหม่กว่าแทนแบบนี้แล้ว หากยังต้องการค่านี้ ให้ส่งทางข้อความหรือการ์ด`,
+      ),
+    [addErrorMessage],
+  );
+
   const reviseMutation = useMutation({
     mutationFn: ({
       specId,
-      edits,
+      property,
+      newValue,
     }: {
       specId: string;
-      edits: Record<string, unknown>;
-    }) => guard.send(() => reviseSpec(projectId, specId, edits)),
+      property: ExtractedProperty;
+      newValue: string;
+    }) =>
+      // The key is the property's raw dotted path.
+      guard.send(() =>
+        reviseSpec(projectId, specId, { [property.rawPath]: newValue }),
+      ),
     onSettled: () => {
       guard.finish("edit");
       if (guard.current()) setSavedRevision((n) => n + 1);
@@ -834,9 +901,18 @@ export function useBriefConversation(
         });
       }
     },
-    onError: (error) => {
+    onError: (error, { specId, property, newValue }) => {
       if (!guard.accept(error)) return;
       setIsEditingProperty(false);
+      // Only the latest revision can be revised.
+      if (error instanceof ApiError && error.code === "E409002") {
+        setRefusedRun({ code: "SPEC_REVISION_SUPERSEDED", specId });
+        setPropertiesById((previous) =>
+          new Map(previous).set(property.id, property),
+        );
+        refuseEdit(property, newValue);
+        return;
+      }
       addErrorMessage(
         "แก้ไขค่า parameters ไม่สำเร็จ ค่าเดิมยังคงอยู่ ลองใหม่อีกครั้ง",
       );
@@ -845,6 +921,10 @@ export function useBriefConversation(
 
   const handlePropertyEdit = useCallback(
     (property: ExtractedProperty, newValue: string) => {
+      if (superseded) {
+        refuseEdit(property, newValue);
+        return;
+      }
       if (
         !projectId ||
         !latestSpec.specId ||
@@ -853,11 +933,6 @@ export function useBriefConversation(
       ) {
         return;
       }
-
-      // Build the edits dict — the key is the property's raw dotted path
-      const edits: Record<string, unknown> = {
-        [property.rawPath]: newValue,
-      };
 
       // Optimistically update the property in local state
       setPropertiesById((previous) => {
@@ -869,9 +944,16 @@ export function useBriefConversation(
         return next;
       });
 
-      reviseMutation.mutate({ specId: latestSpec.specId, edits });
+      reviseMutation.mutate({ specId: latestSpec.specId, property, newValue });
     },
-    [guard, projectId, latestSpec.specId, reviseMutation],
+    [
+      guard,
+      projectId,
+      latestSpec.specId,
+      refuseEdit,
+      reviseMutation,
+      superseded,
+    ],
   );
 
   // The newest successful accumulated response owns the active choices.
@@ -899,7 +981,9 @@ export function useBriefConversation(
     stats,
     isReadyForCanvas,
     canvasHref,
-    designRunError,
+    designRunError:
+      designRunError ?? (runConflict && RUN_CONFLICTS[runConflict]),
+    runConflict,
     region,
     regionChosen,
     setRegion: (next) => {

@@ -15,6 +15,7 @@ import {
   fetchEngineerReview,
   fetchCanvasData,
   fetchProjectSchedule,
+  fetchRunSource,
   submitBriefTurn,
   generateDesignRunExport,
   packageDownloadError,
@@ -570,6 +571,51 @@ describe("scaffoldApi Wave 2/3 endpoint contracts", () => {
       spec_id: "spec-1",
       region_code: "north",
     });
+  });
+
+  const basisOf = (region_code: unknown) => ({ region: { region_code } });
+  it.each([
+    // The value of auto_panel does not matter, only that the server saved it.
+    ["north", { auto_panel: false, preliminary_basis: basisOf("north") }],
+    ["south", { auto_panel: true, preliminary_basis: basisOf("south") }],
+    [
+      "central_bkk",
+      { auto_panel: false, preliminary_basis: basisOf("central_bkk") },
+    ],
+    // The Spec can name another region than the one the run used.
+    [
+      "south",
+      {
+        auto_panel: true,
+        preliminary_basis: basisOf("south"),
+        program: { region_code: { value: "north" } },
+      },
+    ],
+    ["none", {}],
+    ["none", { program: { region_code: { value: "north" } } }],
+    ["none", { preliminary_basis: basisOf("central_bkk") }],
+    ["invalid", { auto_panel: false }],
+    ["invalid", { auto_panel: false, preliminary_basis: null }],
+    ["invalid", { auto_panel: true, preliminary_basis: { region: null } }],
+    ["invalid", { auto_panel: true, preliminary_basis: basisOf("mars") }],
+    ["invalid", { auto_panel: true, preliminary_basis: basisOf("toString") }],
+    ["invalid", { auto_panel: true, preliminary_basis: basisOf(1) }],
+    ["invalid", { preliminary_basis: basisOf("north") }],
+    ["invalid", { preliminary_basis: null }],
+    ["invalid", null],
+  ])("reads region %s from the frozen run %j", async (region, snapshot) => {
+    const fetchMock = mockFetch(
+      jsonResponse({ id: "r/1", spec_id: "spec-1", input_snapshot: snapshot }),
+    );
+    const { signal } = new AbortController();
+    await expect(fetchRunSource("r/1", signal)).resolves.toEqual({
+      specId: "spec-1",
+      region,
+    });
+    const { init, url } = firstRequest(fetchMock);
+    expect(url).toBe("/api/v1/design-runs/r%2F1");
+    expect(init.method).toBe("GET");
+    expect(init.signal).toBe(signal);
   });
 
   it("posts brief turns to the project-scoped endpoint with structured input", async () => {

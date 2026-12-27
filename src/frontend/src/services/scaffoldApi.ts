@@ -927,17 +927,41 @@ export type ProfessionalInputs = {
   rooms: { floor_number: number; room_code: string; name: string }[];
 };
 
-/** The Spec version that one run was calculated from. */
-export async function fetchRunSpecId(
+export type RunSource = {
+  specId: string;
+  /** "none" when no region was chosen, "invalid" when that cannot be confirmed. */
+  region: DraftRegion | "none" | "invalid";
+};
+
+/** The region that a run used for its draft prices and soil, never a default. */
+function regionOfRun(snapshot: Record<string, unknown>): RunSource["region"] {
+  const basis = snapshot?.preliminary_basis as
+    | { region?: { region_code?: unknown } | null }
+    | null
+    | undefined;
+  const code = basis?.region?.region_code;
+  // The server saves auto_panel, true or false, only with a basis set for the run.
+  if (snapshot && Object.hasOwn(snapshot, "auto_panel"))
+    return typeof code === "string" && Object.hasOwn(draftRegions, code)
+      ? (code as DraftRegion)
+      : "invalid";
+  // Without it, the server can only have added its own central reference.
+  return snapshot && (basis === undefined || code === "central_bkk")
+    ? "none"
+    : "invalid";
+}
+
+/** The Spec version and region that one run was calculated from. */
+export async function fetchRunSource(
   runId: string,
   signal: AbortSignal,
-): Promise<string> {
-  const { spec_id } = await apiRequest<DesignRunResponse>(
+): Promise<RunSource> {
+  const { spec_id, input_snapshot } = await apiRequest<DesignRunResponse>(
     `/design-runs/${encodeURIComponent(runId)}`,
     { signal },
   );
   if (!spec_id) throw new Error("รุ่นแบบนี้ไม่มีรุ่นข้อมูลที่เชื่อมไว้");
-  return spec_id;
+  return { specId: spec_id, region: regionOfRun(input_snapshot) };
 }
 
 export interface DesignChecks {

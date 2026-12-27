@@ -1,5 +1,6 @@
 import { runExportsKey, scheduleKey } from "../services/projectQueryKeys";
 import {
+  CancelledError,
   type QueryClient,
   useMutation,
   useQuery,
@@ -42,6 +43,14 @@ const GENERATE_BATCH_POLL_ATTEMPTS =
 
 type TrackedBatch = { id: string; count: number };
 class TerminalBatchError extends Error {}
+
+/** The batch ended, and the server named no single document as the cause. */
+export class BatchStoppedError extends TerminalBatchError {
+  constructor() {
+    super("สร้างเอกสารชุดใหม่ไม่สำเร็จ");
+    this.name = "BatchStoppedError";
+  }
+}
 
 function batchKey(projectId: string, runId: string): string {
   return `scaffold:documents:batch:${encodeURIComponent(projectId)}:${encodeURIComponent(runId)}`;
@@ -115,6 +124,14 @@ function isTemporary(error: unknown): boolean {
     return error.status >= 500 || [408, 429].includes(error.status);
   // `fetch` reports a lost connection this way.
   return error instanceof TypeError;
+}
+
+/** The run is not the main design, or that could not be confirmed. */
+export class NotCurrentRunError extends Error {
+  constructor() {
+    super(revisionText.notCurrent);
+    this.name = "NotCurrentRunError";
+  }
 }
 
 function hasEveryCanonicalExport(
@@ -204,11 +221,8 @@ export async function waitForCanonicalExports(
       checkActive(signal);
       if (["failed", "expired", "cancelled"].includes(state.status)) {
         const details = state.failed_codes.join(", ");
-        throw new TerminalBatchError(
-          details
-            ? `Document generation failed: ${details}.`
-            : "Document generation stopped. Try again.",
-        );
+        if (!details) throw new BatchStoppedError();
+        throw new TerminalBatchError(`Document generation failed: ${details}.`);
       }
     }
 
@@ -299,12 +313,62 @@ export function useDocumentsQuery(
     return scope.controller.signal;
   }
 
+  /**
+   * The schedule from a read that started after this call. `fetchQuery` joins a read
+   * already on its way, and that one may have started before the run was replaced.
+   * It is waited for, not cancelled, because another request may depend on it.
+   */
+  async function readScheduleAgain(signal: AbortSignal) {
+    const state = queryClient.getQueryState(scheduleOptions.queryKey);
+    let joinsOlderRead = state !== undefined && state.fetchStatus !== "idle";
+    for (;;) {
+      try {
+        const answer = await queryClient.fetchQuery(scheduleOptions);
+        checkActive(signal);
+        if (!joinsOlderRead) return answer;
+      } catch (error) {
+        checkActive(signal);
+        // A newer read took the place of this one. Any other failure stops the write.
+        if (!(error instanceof CancelledError)) throw error;
+      }
+      joinsOlderRead = false;
+    }
+  }
+
   /** Read the current run again right before a write. Another tab may have replaced it. */
   async function confirmCurrent(run: string, signal: AbortSignal) {
-    if (readOnly) throw new Error(revisionText.notCurrent);
-    const latest = await queryClient.fetchQuery(scheduleOptions);
-    checkActive(signal);
-    if (latest.design_run_id !== run) throw new Error(revisionText.notCurrent);
+    if (readOnly) throw new NotCurrentRunError();
+    const latest = await readScheduleAgain(signal);
+    if (latest.design_run_id !== run) throw new NotCurrentRunError();
+  }
+
+  /**
+   * Download a package for `run`. An issued package belongs to the main design. The
+   * wait can be long, so the main design is read again before the file is saved.
+   */
+  async function downloadForRun(
+    run: string,
+    signal: AbortSignal,
+    issued: boolean,
+    download: () => Promise<Blob>,
+  ): Promise<Blob> {
+    let blob: Blob;
+    try {
+      if (issued) await confirmCurrent(run, signal);
+      blob = await download();
+    } catch (error) {
+      // This page moved to another run and cancelled the request itself.
+      if (signal.aborted) throw new NotCurrentRunError();
+      throw error;
+    }
+    try {
+      if (issued) await confirmCurrent(run, signal);
+      checkActive(signal);
+    } catch {
+      // Without a confirmed answer, the file is not issued.
+      throw new NotCurrentRunError();
+    }
+    return blob;
   }
 
   const exportsQuery = useQuery({
@@ -346,7 +410,7 @@ export function useDocumentsQuery(
         throw new Error("No design run selected for batch export.");
       }
       const scope = tracking.current;
-      if (readOnly && !resume) throw new Error(revisionText.notCurrent);
+      if (readOnly && !resume) throw new NotCurrentRunError();
       if (!scope || scope.run !== targetRunId || scope.busy)
         throw new Error("Document tracking already active or unavailable.");
       scope.busy = true;
@@ -455,8 +519,9 @@ export function useDocumentsQuery(
         });
       }
     },
-    onSettled: () => {
-      setActiveCategoryCodes([]);
+    onSettled: (_data, _error, codes) => {
+      // A late end on the previous run must not clear what the new run started.
+      setActiveCategoryCodes((current) => (current === codes ? [] : current));
     },
     onSuccess: async () => {
       await queryClient.invalidateQueries({
@@ -464,6 +529,14 @@ export function useDocumentsQuery(
       });
     },
   });
+
+  // The schedule can move this page to another run without a remount.
+  const { reset: resetOne } = generateOneMutation;
+  const { reset: resetCategory } = generateCategoryMutation;
+  useEffect(() => {
+    resetOne();
+    resetCategory();
+  }, [projectId, designRunId, resetOne, resetCategory]);
 
   const packageMutation = useMutation({
     mutationFn: async (audience: PackageAudience) => {
@@ -473,12 +546,11 @@ export function useDocumentsQuery(
       }
       const signal = sessionSignal(targetRunId);
       // History keeps its preview pack. The issued packages belong to the current run.
-      if (audience !== "preview") await confirmCurrent(targetRunId, signal);
-      const blob = await downloadProjectPackage(
-        projectId,
-        audience,
+      const blob = await downloadForRun(
         targetRunId,
         signal,
+        audience !== "preview",
+        () => downloadProjectPackage(projectId, audience, targetRunId, signal),
       );
       return { blob, targetRunId, signal };
     },
@@ -500,17 +572,24 @@ export function useDocumentsQuery(
         throw new Error("No design run selected for 3D package download.");
       }
       const signal = sessionSignal(targetRunId);
-      await confirmCurrent(targetRunId, signal);
-      return {
-        blob: await downloadLapin3dPackage(targetRunId, signal),
-        signal,
-      };
+      const blob = await downloadForRun(targetRunId, signal, true, () =>
+        downloadLapin3dPackage(targetRunId, signal),
+      );
+      return { blob, signal };
     },
     onSuccess: ({ blob, signal }) => {
       if (signal.aborted) return;
       downloadBlob(blob, "lapin-3d-package.zip");
     },
   });
+
+  // A message about one project or chosen revision never shows on another.
+  const { reset: resetPackage } = packageMutation;
+  const { reset: resetLapin } = lapin3dMutation;
+  useEffect(() => {
+    resetPackage();
+    resetLapin();
+  }, [projectId, explicitRunId, resetPackage, resetLapin]);
 
   const documents = useMemo(() => {
     // The schedule is project-wide. Never borrow readiness, export IDs or
