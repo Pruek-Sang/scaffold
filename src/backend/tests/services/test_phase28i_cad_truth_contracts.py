@@ -3418,7 +3418,7 @@ def test_rcp_linked_reader_checks_actual_dxf_detail_ink(mutation) -> None:
         row.dxf.style = "ARIAL"
     entities = list(model)
     _reflow_rcp_device_annotations(entities)
-    symbol = next(iter(model.query("CIRCLE")))
+    symbol = next(iter(model.query("INSERT")))
     label = next(iter(model.query("MTEXT")))
     document.layers.new("E-LIGHT-OVERVIEW")
     overview_symbol = symbol.copy()
@@ -3439,7 +3439,7 @@ def test_rcp_linked_reader_checks_actual_dxf_detail_ink(mutation) -> None:
     elif mutation == "overview_symbol":
         model.delete_entity(overview_symbol)
     elif mutation == "hidden_symbol":
-        symbol.dxf.true_color = 0xFFFFFF
+        symbol.dxf.invisible = 1
     elif mutation == "name":
         label.text = "Wrong fixture\\PL-01"
     elif mutation == "reference":

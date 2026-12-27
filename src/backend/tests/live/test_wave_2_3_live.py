@@ -52,7 +52,6 @@ ALL_GENERATED_EXPORT_CODES: tuple[str, ...] = (
     "FLR-PLAN-PDF",
     "FLR-PLAN-DXF",
     "PIPE-LAYOUT",
-    "AUTOLISP",
     "A2",
     "E3",
     "E4",

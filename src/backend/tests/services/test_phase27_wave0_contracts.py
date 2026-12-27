@@ -27,10 +27,10 @@ from app.services.house_source_ledger import (
 )
 
 
-def test_phase27_current_house_document_set_is_locked_to_16_docs() -> None:
+def test_phase27_current_house_document_set_is_locked_to_15_docs() -> None:
     """Wave 0 keeps the current one-house deliverable set explicit."""
     assert current_house_document_codes() == PHASE27_CURRENT_DOCUMENT_CODES
-    assert len(current_house_document_codes()) == 16
+    assert len(current_house_document_codes()) == 15
     assert set(current_house_document_codes()).issubset(DOCUMENT_GENERATORS)
 
 
@@ -718,10 +718,10 @@ def test_build_generator_input_preserves_missing_room_dimensions() -> None:
 
     quality_metadata = _phase27_quality_metadata(
         generator_input=generator_input,
-        doc_code="AUTOLISP",
+        doc_code="FLR-PLAN-DXF",
         export_id=uuid.uuid4(),
-        file_format="LSP",
-        content=b"(defun c:SCAFFOLD-SETUP () (princ))",
+        file_format="DXF",
+        content=b"0\nSECTION\n0\nEOF\n",
         generator_metadata={},
     )
     assert quality_metadata["source_status_summary"]["architecture"] == "needs_data"
@@ -811,10 +811,10 @@ def test_boundary_status_is_preserved_through_composition_manifest_and_export(
 
     metadata = _phase27_quality_metadata(
         generator_input=generator_input,
-        doc_code="AUTOLISP",
+        doc_code="FLR-PLAN-DXF",
         export_id=uuid.uuid4(),
-        file_format="LSP",
-        content=b"(defun c:SCAFFOLD-SETUP () (princ))",
+        file_format="DXF",
+        content=b"0\nSECTION\n0\nEOF\n",
         generator_metadata={},
     )
     assert metadata["source_status_summary"]["architecture"] == expected_status

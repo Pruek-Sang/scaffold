@@ -187,16 +187,6 @@ DOCUMENT_SEMANTIC_EXPECTATIONS: dict[str, dict[str, Any]] = {
         ],
         "required_units": ["kN", "m"],
     },
-    "AUTOLISP": {
-        "format": "lsp",
-        "required_texts": [
-            "defun", "setq", "command", "entmake", "vl-cmdf",
-            "A-WALL", "A-DOOR", "A-ROOM", "A-DIMS",
-            "Canonical drawing: FLR-PLAN-DXF", "Design Run ID:",
-            "Geometry Sources:", "Units: millimeters",
-            "SCAFFOLD-DRAW", "SCAFFOLD-LABEL", "SCAFFOLD-DIM",
-        ],
-    },
     "A6": {
         "format": "pdf",
         "expected_paper_size": "A3",
@@ -391,17 +381,6 @@ def validate_document_semantics(content: bytes, doc_code: str) -> None:
             zf.close()
         else:
             _validate_single_dxf(content, doc_code, expectations)
-
-    elif fmt == "lsp":
-        text = content.decode("utf-8", errors="replace")
-        assert "(" in text, f"{doc_code} AutoLISP file missing opening parenthesis '('"
-        assert ")" in text, f"{doc_code} AutoLISP file missing closing parenthesis ')'"
-
-        # Check required texts
-        for text_term in expectations.get("required_texts", []):
-            assert text_term in text, (
-                f"{doc_code} AutoLISP file missing required term '{text_term}'"
-            )
 
 
 def panel_workbook_cells(workbook: Any, field: str, circuit_id: str = "") -> list[Any]:

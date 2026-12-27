@@ -65,7 +65,6 @@ AVAILABLE_DOCUMENTS: list[dict[str, str]] = [
     {"code": "FLR-PLAN-PDF", "name": "Floor Plan PDF"},
     {"code": "FLR-PLAN-DXF", "name": "Floor Plan DXF"},
     {"code": "PIPE-LAYOUT", "name": "Pipe Layout"},
-    {"code": "AUTOLISP", "name": "AutoLISP Script"},
     {"code": "A2", "name": "Building Elevations PDF"},
     {"code": "A3", "name": "Door Schedule (XLSX)"},
     {"code": "A4", "name": "Window Schedule (XLSX)"},

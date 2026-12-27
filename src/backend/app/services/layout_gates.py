@@ -25,7 +25,7 @@ REQUIRED_GATES = (
 )
 REQUIRED_DISCIPLINES = frozenset({"architecture", "civil", "electrical", "sanitary", "boq"})
 # Owner policy: CAD export stays callable and is recorded, but it does not decide acceptance.
-RECORD_ONLY_DOCUMENTS = frozenset({"FLR-PLAN-DXF", "AUTOLISP"})
+RECORD_ONLY_DOCUMENTS = frozenset({"FLR-PLAN-DXF"})
 
 
 @dataclass(frozen=True)

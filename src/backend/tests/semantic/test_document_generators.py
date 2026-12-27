@@ -4,7 +4,6 @@ Tests for generators that lack dedicated content depth coverage:
   - C1 STR-CALC (PDF)
   - C2 REBAR-SCHEDULE (XLSX — covered by test_xlsx_content.py inlineStr tests)
   - E1 SLD (PDF)
-  - E5 AUTOLISP (.lsp text)
   - S1 PIPE-LAYOUT (PDF)
   - S3 PUMP-CALC (PDF)
 
@@ -331,79 +330,6 @@ class TestSLDContent:
         assert len(found) >= 2, (
             f"SLD PDF must reference at least 2 electrical terms. "
             f"Found: {found}. Text sample: {text[:500]}"
-        )
-
-
-# ── E5 AUTOLISP ────────────────────────────────────────────────────────────
-
-
-class TestAutoLISPContent:
-    """AUTOLISP .lsp must contain valid AutoLISP code with canonical layers."""
-
-    @pytest_asyncio.fixture
-    async def auth_headers(
-        self, test_engine: AsyncEngine, test_user: dict[str, Any]
-    ) -> dict[str, str]:
-        return await _auth_headers(test_engine, test_user)
-
-    async def test_autolisp_is_valid_lisp(
-        self,
-        test_engine: AsyncEngine,
-        test_user: dict[str, Any],
-        design_run: dict[str, Any],
-        async_client: AsyncClient,
-        auth_headers: dict[str, str],
-    ) -> None:
-        """AUTOLISP output must contain defun and setq (valid LISP syntax)."""
-        data = await _download_export(
-            async_client, str(design_run["design_run_id"]), "AUTOLISP", auth_headers
-        )
-        text = data.decode("utf-8", errors="replace")
-        assert "defun" in text, (
-            "AUTOLISP output must contain 'defun' — not valid LISP without it"
-        )
-        assert "setq" in text, (
-            "AUTOLISP output must contain 'setq' — expected variable assignments"
-        )
-
-    async def test_autolisp_uses_canonical_layers(
-        self,
-        test_engine: AsyncEngine,
-        test_user: dict[str, Any],
-        design_run: dict[str, Any],
-        async_client: AsyncClient,
-        auth_headers: dict[str, str],
-    ) -> None:
-        """AUTOLISP must use canonical layer names (A-WALL, A-DOOR, etc.)."""
-        data = await _download_export(
-            async_client, str(design_run["design_run_id"]), "AUTOLISP", auth_headers
-        )
-        text = data.decode("utf-8", errors="replace")
-        canonical_layers = ["A-WALL", "A-DOOR", "A-ROOM"]
-        found = [layer for layer in canonical_layers if layer in text]
-        assert len(found) >= 2, (
-            f"AUTOLISP must reference at least 2 canonical layers. "
-            f"Found: {found}. Expected subset of {canonical_layers}"
-        )
-
-    async def test_autolisp_contains_room_drawing_commands(
-        self,
-        test_engine: AsyncEngine,
-        test_user: dict[str, Any],
-        design_run: dict[str, Any],
-        async_client: AsyncClient,
-        auth_headers: dict[str, str],
-    ) -> None:
-        """AUTOLISP must contain drawing commands (command or entmake)."""
-        data = await _download_export(
-            async_client, str(design_run["design_run_id"]), "AUTOLISP", auth_headers
-        )
-        text = data.decode("utf-8", errors="replace")
-        drawing_terms = ["command", "entmake", "vl-cmdf"]
-        found = [t for t in drawing_terms if t in text]
-        assert len(found) >= 1, (
-            f"AUTOLISP must contain drawing commands. "
-            f"Found: {found}. Expected at least one of {drawing_terms}"
         )
 
 

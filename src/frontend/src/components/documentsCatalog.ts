@@ -249,14 +249,6 @@ export const DOCUMENTS: DocumentDefinition[] = [
     title: "Pump Calculation",
   },
   {
-    audience: "contractor",
-    category: "Automation",
-    code: "AUTOLISP",
-    description: "AutoLISP helper script for CAD labeling and drawing setup.",
-    format: "LSP",
-    title: "AutoLISP Script",
-  },
-  {
     audience: "engineer",
     category: "BOQ",
     code: "BOQ-ARCH",
@@ -313,7 +305,6 @@ export const FILTERS = [
   "Sanitary",
   "Civil",
   "BOQ",
-  "Automation",
 ];
 
 export function iconForFormat(

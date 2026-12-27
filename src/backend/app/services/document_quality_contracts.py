@@ -31,7 +31,6 @@ PHASE27_CURRENT_DOCUMENT_CODES: tuple[str, ...] = (
     "PUMP-CALC",
     "SLD",
     "PIPE-LAYOUT",
-    "AUTOLISP",
 )
 
 ADVANCED_SUPPORTED_DOCUMENT_CODES: tuple[str, ...] = (
@@ -157,7 +156,7 @@ DOCUMENT_QUALITY_CONTRACTS: dict[str, DocumentQualityContract] = {
         source_ledgers=("architecture", "manifest"),
         required_layout_fields=("modelspace", "units_mm", "layers", "entities", "source_ids"),
         required_content_fields=_COMMON_LINEAGE_FIELDS + ("floor_files_or_single_dxf", "layer_summary", "room_ids"),
-        related_documents=("FLR-PLAN-PDF", "BOQ-ARCH", "AUTOLISP"),
+        related_documents=("FLR-PLAN-PDF", "BOQ-ARCH"),
         oracle="dxf_cad_quality_oracle",
         references=("SCAFFOLD_DXF_COMPOSITION_SPEC_v2.md", "SCAFFOLD_CAD_QUALITY_GATE.md"),
         fail_if=("parser_only_entity_dump", "missing_units_or_layers", "missing_source_ids"),
@@ -341,21 +340,6 @@ DOCUMENT_QUALITY_CONTRACTS: dict[str, DocumentQualityContract] = {
         oracle="pipe_route_oracle",
         references=("user_reference.sanitary_layout", "google_drive.sanitary_pdf"),
         fail_if=("unreadable_schematic", "missing_pipe_semantics", "fixture_drift"),
-    ),
-    "AUTOLISP": _contract(
-        code="AUTOLISP",
-        title="AutoLISP Script",
-        file_format="lsp",
-        audience="contractor",
-        category="Automation",
-        discipline="architecture",
-        source_ledgers=("architecture", "manifest"),
-        required_layout_fields=("audit_header", "command_definitions", "canonical_layers", "source_ids"),
-        required_content_fields=_COMMON_LINEAGE_FIELDS + ("helper_commands", "layer_setup", "room_or_dimension_ids"),
-        related_documents=("FLR-PLAN-DXF", "FLR-PLAN-PDF"),
-        oracle="autolisp_helper_contract_oracle",
-        references=("SCAFFOLD_CAD_QUALITY_GATE.md", "27-DOCUMENT-OUTPUT-CONTRACT.md"),
-        fail_if=("treated_as_dwg_or_one_house_file", "hardcoded_stale_rooms", "missing_audit_header"),
     ),
 }
 

@@ -41,7 +41,8 @@ V1_1_REQUIRED_DOCUMENTS: dict[str, dict[str, str]] = {
     "E2": {"code": "LOAD-SCHEDULE", "name": "Load Schedule", "discipline": "Electrical"},
     "E3": {"code": "E3", "name": "Lighting RCP", "discipline": "Electrical"},
     "E4": {"code": "E4", "name": "Receptacle Plan", "discipline": "Electrical"},
-    "E5": {"code": "AUTOLISP", "name": "AutoLISP Script", "discipline": "Electrical"},
+    # The owner replaced E5 AutoLISP with the finished DXF file on 28 December 2026.
+    "E5": {"code": "FLR-PLAN-DXF", "name": "CAD File", "discipline": "Electrical"},
     # Civil (C) — 4 documents
     "C1": {"code": "STR-CALC", "name": "Structural Calculation", "discipline": "Civil"},
     "C2": {"code": "REBAR-SCHEDULE", "name": "Rebar Schedule", "discipline": "Civil"},

@@ -3001,11 +3001,11 @@ def test_rcp_unassigned_floor_uses_room_lineage_not_same_coordinates_on_every_fl
             offset_x=floor.floor_number * 30000, offset_y=0, audit_tag="local-unit", ceiling_height_m=None)
         assert result is not None
         actual = [entity for entity in _entities_with_xdata(document, "RCP_LIGHT")
-                  if entity.dxftype() == "CIRCLE"
+                  if entity.dxftype() == "INSERT"
                   and f"sheet_layout=RCP-F{floor.floor_number}" in _xdata(entity)]
         assert len(actual) == 1, "One source light must not be drawn on both overlapping floors"
         assert f"device_id={_stable_uuid(f'floor-{floor.floor_number}-ceiling-light')}" in _xdata(actual[0])
-        assert tuple(actual[0].dxf.center)[:2] == pytest.approx((4000 + floor.floor_number * 30000, 3000))
+        assert tuple(actual[0].dxf.insert)[:2] == pytest.approx((4000 + floor.floor_number * 30000, 3000))
     assert source == frozen
 
 

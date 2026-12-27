@@ -33,6 +33,7 @@ from app.services.generators.cad_truth_gate import (
     _plan_symbol_parts,
     expected_sheet_paper_contract,
 )
+from app.services.generators.cad_label_width import label_extents
 from app.services.generators.cad_package_contract import (
     annotation_leader_crossings_allowed, annotation_source_outline_targets_allowed,
 )
@@ -309,6 +310,9 @@ def _entity_bounds(entity: Any) -> tuple[float, float, float, float] | None:
                 and {"SANITARY_FIXTURE", "DEVICE", *_PLAN_SYMBOL_MARKERS}.intersection(_xdata_values(entity))):
             visible = [a for a in entity.attribs if not a.is_invisible]
             extents = bbox.extents([*entity.virtual_entities(), *visible], fast=False)
+        elif entity.dxftype() == "MTEXT":
+            # A room name without a wrap width is one line. ezdxf would guess a narrow column.
+            extents = label_extents(entity)
         else:
             extents = bbox.extents([entity], fast=False)
     except (ezdxf.DXFError, AttributeError, TypeError, ValueError):
@@ -462,7 +466,7 @@ def _plotted_model_entities(
 
 
 def _plotted_plan_parts(document: Any, viewport: Any) -> list[Any]:
-    """Read projected opening and column geometry after checking the parent plot state."""
+    """Read projected plan symbol geometry after checking the parent plot state."""
     parts = []
     for entity in _plotted_model_entities(document, viewport, tuple(document.modelspace())):
         if entity.dxftype() == "INSERT" and _PLAN_SYMBOL_MARKERS.intersection(_xdata_values(entity)):

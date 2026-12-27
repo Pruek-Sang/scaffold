@@ -14,6 +14,7 @@ from shapely.ops import unary_union
 from app.services.calculators.layout_engine import RoomLayout
 from app.services.calculators.opening_layout import derive_preliminary_openings
 from tests.helpers.report_rcp_cad import data, markers
+from tests.helpers.cad_symbols import symbol_parts
 
 
 def parking_access_readback(document, floor, *, frontage_y_mm=None):
@@ -24,7 +25,10 @@ def parking_access_readback(document, floor, *, frontage_y_mm=None):
     assert len(doors) == sum(row["opening_type"] == "door" for row in floor.openings)
     graph = nx.Graph()
     graph.add_nodes_from(["EXTERIOR", *rooms])
-    arcs = [row for row in document.modelspace() if row.dxftype() == "ARC" and "OPENING" in markers(row)]
+    parts = list(symbol_parts(document.modelspace()))
+    symbols = {data(row)["opening_id"]: row for row in document.modelspace()
+               if row.dxftype() == "INSERT" and "OPENING" in markers(row)}
+    arcs = [row for row in parts if row.dxftype() == "ARC" and "OPENING" in markers(row)]
     assert sorted(data(row)["opening_id"] for row in arcs) == sorted(doors), "R16-PARKING_DOOR_INVENTORY"
     door_rows = []
     for identity, door in doors.items():
@@ -38,7 +42,7 @@ def parking_access_readback(document, floor, *, frontage_y_mm=None):
         first = tuple(start[i]+unit[i]*offset for i in range(2))
         second = tuple(start[i]+unit[i]*(offset+width) for i in range(2))
         threshold = LineString([first, second])
-        candidates = [row for row in document.modelspace() if row.dxftype() == "LINE" and "OPENING" in markers(row)
+        candidates = [row for row in parts if row.dxftype() == "LINE" and "OPENING" in markers(row)
                       and data(row).get("opening_id") == identity
                       and LineString([tuple(row.dxf.start)[:2], tuple(row.dxf.end)[:2]]).hausdorff_distance(threshold) < 1e-6]
         arc = next(row for row in arcs if data(row)["opening_id"] == identity)
@@ -49,8 +53,8 @@ def parking_access_readback(document, floor, *, frontage_y_mm=None):
         if not graph.has_edge(owner, target) or graph[owner][target]["width_mm"] < width:
             graph.add_edge(owner, target, width_mm=width, opening_id=identity)
         door_rows.append({"opening_id": identity, "owner": owner, "target": target,
-                          "nominal_aperture_upper_bound_mm": width, "threshold_handle": candidates[0].dxf.handle,
-                          "arc_handle": arc.dxf.handle, "opening_subtype": door["opening_subtype"]})
+                          "nominal_aperture_upper_bound_mm": width, "symbol_handle": symbols[identity].dxf.handle,
+                          "opening_subtype": door["opening_subtype"]})
     vehicle_rows = []
     for opening in floor.openings:
         if opening["opening_type"] != "opening" or opening.get("opening_subtype") != "vehicle_open_front":
@@ -70,7 +74,7 @@ def parking_access_readback(document, floor, *, frontage_y_mm=None):
         unit = ((end[0]-start[0])/length, (end[1]-start[1])/length)
         normal = (-unit[1], unit[0])
         thickness = float(host["thickness_mm"])
-        jambs = [row for row in document.modelspace() if row.dxftype() == "LINE"
+        jambs = [row for row in parts if row.dxftype() == "LINE"
                  and "OPENING" in markers(row) and data(row).get("opening_id") == identity]
         assert len(jambs) == 2, "R16-PARKING_VEHICLE_JAMB_INVENTORY"
         assert not any(data(row).get("opening_id") == identity for row in arcs), "R16-PARKING_VEHICLE_FAKE_SWING"
@@ -85,7 +89,7 @@ def parking_access_readback(document, floor, *, frontage_y_mm=None):
             graph.add_edge(owner, "EXTERIOR", width_mm=width, opening_id=identity)
         vehicle_rows.append({"opening_id": identity, "room_id": owner, "host_wall_id": str(host["id"]),
             "source_frontage_y_mm": frontage_y_mm, "nominal_aperture_upper_bound_mm": width,
-            "jamb_handles": [row.dxf.handle for row in jambs], "scope": "SOURCE_OPEN_BAY_NOT_FRAME_HEIGHT_OR_SWEPT_PATH"})
+            "symbol_handle": symbols[identity].dxf.handle, "scope": "SOURCE_OPEN_BAY_NOT_FRAME_HEIGHT_OR_SWEPT_PATH"})
     # Missing straight boundary walls are valid open-front INPUT geometry, not
     # zero-width doors. Outside-room connections remain deliberately optimistic.
     barriers = unary_union([LineString([(row["start_x_mm"], row["start_y_mm"]),
@@ -114,10 +118,10 @@ def parking_access_readback(document, floor, *, frontage_y_mm=None):
     vehicles = []
     for room in parking:
         identity = str(room["id"])
-        shapes = [row for row in document.modelspace() if row.dxftype() == "LWPOLYLINE" and row.closed
-                  and row.dxf.layer == "A-FIXT" and "ARCH_DETAIL" in markers(row)
-                  and data(row).get("room_id") == identity]
-        assert len(shapes) == 1, "R16-PARKING_DEPICTED_BODY_INVENTORY"
+        bodies = [row for row in document.modelspace().query('INSERT[layer=="A-FIXT"]')
+                  if "ARCH_DETAIL" in markers(row) and data(row).get("room_id") == identity]
+        shapes = [row for row in symbol_parts(bodies) if row.dxftype() == "LWPOLYLINE" and row.closed]
+        assert len(bodies) == len(shapes) == 1, "R16-PARKING_DEPICTED_BODY_INVENTORY"
         body_entity = shapes[0]
         body = Polygon(list(body_entity.get_points("xy")))
         boundary = Polygon(room["boundary_vertices"])
@@ -129,7 +133,7 @@ def parking_access_readback(document, floor, *, frontage_y_mm=None):
         lower_bound = min(lengths)
         path = nx.shortest_path(tree, "EXTERIOR", identity) if nx.has_path(tree, "EXTERIOR", identity) else []
         bottleneck = min((tree[first][second]["width_mm"] for first, second in zip(path, path[1:])), default=0.)
-        vehicles.append({"room_id": identity, "room_name": room["name"], "body_handle": body_entity.dxf.handle,
+        vehicles.append({"room_id": identity, "room_name": room["name"], "body_handle": bodies[0].dxf.handle,
             "body_vertices_mm": [list(point) for point in body.exterior.coords], "body_min_caliper_mm": lower_bound,
             "optimistic_all_room_path": path, "nominal_bottleneck_upper_bound_mm": bottleneck,
             "necessary_depicted_vehicle_width": bool(bottleneck+1e-6 >= lower_bound),

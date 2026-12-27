@@ -16,10 +16,10 @@ import * as api from "../services/scaffoldApi";
 import { DocumentsPage } from "./DocumentsPage";
 
 const file = (id: string): api.ExportRead => ({
-  document_code: "AUTOLISP",
-  document_name: "AutoLISP Script",
+  document_code: "BIM-MODEL",
+  document_name: "BIM Model (IFC4)",
   exported_at: "2026-05-18T00:00:00Z",
-  file_format: "lsp",
+  file_format: "ifc",
   file_size_bytes: 128,
   id,
 });
@@ -28,7 +28,7 @@ const file = (id: string): api.ExportRead => ({
 const card = () =>
   within(
     screen
-      .getByText("AUTOLISP", { selector: ".document-code" })
+      .getByText("BIM-MODEL", { selector: ".document-code" })
       .closest<HTMLElement>("article")!,
   );
 const preview = () => card().findByRole("button", { name: "Preview" });
@@ -66,7 +66,10 @@ describe("DocumentCard focus around a preview", () => {
       run === "run-v1" ? filesOfV1 : waiting,
     );
     vi.spyOn(api, "downloadExportFile").mockImplementation(async (id) => ({
-      blob: new Blob([id]),
+      // jsdom may not read a blob as text.
+      blob: Object.assign(new Blob([id]), {
+        slice: () => ({ text: async () => id }) as Blob,
+      }),
       contentType: "application/zip",
       filename: `${id}.zip`,
     }));
@@ -166,7 +169,7 @@ describe("DocumentCard focus around a preview", () => {
     );
     expect(vi.mocked(api.generateDesignRunExport).mock.calls[0]).toEqual([
       "run-v2",
-      "AUTOLISP",
+      "BIM-MODEL",
       expect.any(AbortSignal),
     ]);
   });

@@ -181,8 +181,17 @@ def build_native_grid_axis_report(document: Any, viewport: Any, sheet: dict[str,
     viewport_bounds = (center.x-viewport.dxf.width/2, center.y-viewport.dxf.height/2,
                        center.x+viewport.dxf.width/2, center.y+viewport.dxf.height/2)
     active = set(sheet.get("active_layers") or ()) - set(viewport.frozen_layers)
-    grids = [entity for entity in owned if _value(entity, "source_layer") == "A-GRID"
-             or str(entity.dxf.layer).startswith("A-GRID")]
+    from app.services.generators.cad_truth_gate import _plan_symbol_parts
+
+    grids = []
+    for entity in owned:
+        if _value(entity, "source_layer") != "A-GRID" and not str(entity.dxf.layer).startswith("A-GRID"):
+            continue
+        parts = _plan_symbol_parts(entity)
+        if entity.dxftype() == "INSERT":
+            for index, part in enumerate(parts):
+                part.dxf.handle = f"{entity.dxf.handle}.{index}"
+        grids.extend(parts)
     native: list[tuple[str, Point, Point]] = []
     clips: list[tuple[int, Any, bool]] = []
     ppm = 72/25.4
@@ -224,7 +233,7 @@ def build_native_grid_axis_report(document: Any, viewport: Any, sheet: dict[str,
                 or entity.dxf.get("invisible", 0) or layer.is_off() or layer.is_frozen() or not layer.dxf.get("plot", 1)):
             errors.append(f"CAD_NATIVE_GRID_SOURCE: {identity}: hidden/unowned grid {entity.dxf.handle}")
             continue
-        if entity.dxftype() in {"CIRCLE", "TEXT", "MTEXT"}:
+        if entity.dxftype() in {"CIRCLE", "TEXT", "MTEXT", "ATTRIB"}:
             entity_bounds = bbox.extents((entity,), fast=False)
             corners = [project((x, y)) for x in (entity_bounds.extmin.x, entity_bounds.extmax.x)
                        for y in (entity_bounds.extmin.y, entity_bounds.extmax.y)]

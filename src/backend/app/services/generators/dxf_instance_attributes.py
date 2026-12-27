@@ -1,8 +1,11 @@
 """Native, per-INSERT properties. The graphic definition never contains instance data."""
 from collections.abc import Mapping, Sequence
+import hashlib
 from typing import Any
 
 from ezdxf.enums import InsertUnits, TextEntityAlignment
+
+from app.services.generators.drawing_conventions import APPID_SCAFFOLD
 
 OPENING_ATTRS = {
     "ITEM_ID": "opening_id", "SOURCE_ID": "opening_id", "HOST": "host_wall_id",
@@ -18,6 +21,20 @@ DEVICE_ATTRS = {
     "TYPE": "type", "CIRCUIT": "circuit_id", "PHASE": "phase", "FLOOR": "floor_number",
     "STATUS": "source_status", "REV": "rev", "BREAKER_A": "breaker_a",
     "WIRE_MM2": "wire_size_mm2", "CONDUIT_MM": "conduit_size_mm",
+}
+
+RCP_DEVICE_ATTRS = {
+    "ITEM_ID": "device_id", "SOURCE_ID": "source_id", "ROOM": "room_id", "CIRCUIT": "circuit_id",
+    "PHASE": "phase", "STATUS": "source_status", "BREAKER_A": "breaker_a", "WIRE_MM2": "wire_size_mm2",
+}
+
+FURNITURE_ATTRS = {
+    "ITEM_ID": "item_id", "TYPE": "item_type", "ROOM": "room_id", "STATUS": "source_status",
+    "WIDTH_MM": "width_mm", "DEPTH_MM": "depth_mm",
+}
+
+FOOTING_ATTRS = {
+    "ITEM_ID": "footing_id", "WIDTH_MM": "width_mm", "LENGTH_MM": "length_mm", "STATUS": "source_status",
 }
 
 
@@ -61,6 +78,65 @@ def add_properties(instance: Any, fields: Mapping[str, str], xdata: Sequence[tup
         attribute.dxf.owner = instance.dxf.handle
         available = width_mm / (2 * max(1, len(attribute.dxf.text)))
         attribute.dxf.height = min(attribute.dxf.height, available)
+
+
+def place_symbol(space: Any, name: str, shapes: Sequence[tuple[Any, ...]], at: tuple[float, float], *,
+                 layer: str, xdata: Sequence[tuple[int, Any]], sized: bool = False) -> Any:
+    """Insert one reusable symbol. ``shapes`` use drawing coordinates and ``at`` is the insertion point.
+
+    A ``sized`` symbol depends on its host, so its exact geometry is part of the block name.
+    Shapes: ("line", start, end), ("circle", centre, radius), ("loop", points)
+    or ("text", value, point, height, style). A trailing mapping gives the part its own XDATA fields.
+    """
+    def local(point: Sequence[float]) -> tuple[float, float]:
+        # Adding zero turns a negative zero into zero, so equal symbols keep one name.
+        return round(point[0] - at[0], 6) + 0., round(point[1] - at[1], 6) + 0.
+
+    parts: list[tuple[Any, ...]] = []
+    for kind, *values in shapes:
+        role = values.pop() if isinstance(values[-1], Mapping) else {}
+        if kind == "line":
+            parts.append((kind, role, local(values[0]), local(values[1])))
+        elif kind == "circle":
+            parts.append((kind, role, local(values[0]), round(float(values[1]), 6)))
+        elif kind == "loop":
+            parts.append((kind, role, tuple(local(point) for point in values[0])))
+        elif kind == "text":
+            parts.append((kind, role, values[0], local(values[1]), round(float(values[2]), 6), values[3]))
+        else:
+            raise ValueError(f"Unsupported symbol shape {kind}")
+    if sized:
+        name += "_" + hashlib.sha256(repr(parts).encode()).hexdigest()[:10].upper()
+    if name not in space.doc.blocks:
+        block = space.doc.blocks.new(name, base_point=(0., 0.))
+        block.units = InsertUnits.Millimeters
+        for kind, role, *values in parts:
+            if kind == "line":
+                part = block.add_line(*values)
+            elif kind == "circle":
+                part = block.add_circle(*values)
+            elif kind == "loop":
+                part = block.add_lwpolyline(values[0], close=True)
+            else:
+                part = block.add_text(values[0], dxfattribs={"height": values[2], "style": values[3]})
+                part.set_placement(values[1], align=TextEntityAlignment.CENTER)
+            if role:
+                part.set_xdata(APPID_SCAFFOLD, [(1000, f"{key}={value}") for key, value in role.items()])
+    instance = space.add_blockref(name, at, dxfattribs={"layer": layer})
+    instance.set_xdata(APPID_SCAFFOLD, list(xdata))
+    return instance
+
+
+def add_grid_label(head: Any, name: str) -> None:
+    """Name one grid head through its own editable AXIS property."""
+    block = head.block()
+    if not list(block.attdefs()):
+        definition = block.add_attdef("AXIS", insert=(0., 0.), height=150., dxfattribs={"layer": "0", "prompt": "axis"})
+        definition.set_placement((0., 0.), align=TextEntityAlignment.MIDDLE_CENTER)
+    head.add_auto_attribs({"AXIS": name})
+    for attribute in head.attribs:
+        attribute.dxf.owner = head.dxf.handle
+        attribute.dxf.layer = head.dxf.layer
 
 
 def show_tag(instance: Any, at: tuple[float, float], height_mm: float, layer: str) -> None:

@@ -108,6 +108,7 @@ from app.services.mep_design_basis import build_mep_design_basis
 from app.services.mep_geometry_enrichment import (
     enrich_mep_calculations_with_geometry,
 )
+from tests.helpers.cad_symbols import symbol_parts
 
 
 def test_rcp_host_underlay_keeps_floor_wcs_separate_from_legacy_view_offset() -> None:
@@ -1006,7 +1007,11 @@ async def test_rotated_rcp_device_names_clear_room_and_dimension_text(
                     continue
                 if entity.dxftype() in {"TEXT", "MTEXT", "ATTRIB", "ATTDEF", "DIMENSION"}:
                     continue
-                bounds = bbox.extents([entity], fast=False)
+                if tags.get("stair_role") == "arrowhead":
+                    continue  # Sized on paper, so it follows the scale of each sheet.
+                # The door and window numbers are printed on the architectural plan only.
+                drawn = entity.virtual_entities() if entity.dxftype() == "INSERT" else [entity]
+                bounds = bbox.extents(drawn, fast=False)
                 assert bounds.has_data, (sheet_id, entity.dxftype())
                 rows.append((tags["source_layer"], entity.dxftype(),
                              *(round(value, 6) for value in (*bounds.extmin, *bounds.extmax))))
@@ -2713,10 +2718,13 @@ def test_sanitary_projection_preserves_unrelated_architectural_furniture() -> No
     selected = _select_sanitary_entities(document, {"A-FIXT", "S-FIXT"})
     kitchen = [e for e in selected if _xdata(e).get("room_id") == "kitchen-1" and e.dxf.layer == "A-FIXT"]
     bathroom = [e for e in selected if _xdata(e).get("room_id") == "bath-1" and e.dxf.layer == "A-FIXT"]
-    assert len(kitchen) == 6, "Keep both counters and four stove rings; replace only the sink"
-    assert len(bathroom) == 5, "A WC source must not suppress the shower or lavatory"
-    assert sum(e.dxftype() == "CIRCLE" for e in kitchen) == 4
-    assert sum(e.dxftype() == "LWPOLYLINE" for e in kitchen) == 2
+    assert sorted(_xdata(e)["item_type"] for e in kitchen) == ["cooktop", "kitchen_counter", "kitchen_counter"], (
+        "Keep both counters and the hob; replace only the sink")
+    assert sorted(_xdata(e)["item_type"] for e in bathroom) == ["lavatory", "shower"], (
+        "A WC source must not suppress the shower or lavatory")
+    assert {e.dxftype() for e in kitchen + bathroom} == {"INSERT"}
+    outlines = [part.dxftype() for part in symbol_parts(kitchen)]
+    assert outlines.count("CIRCLE") == 4 and outlines.count("LWPOLYLINE") == 2
     assert len([e for e in selected if e.dxf.layer == "S-FIXT"]) == 2
     # Wall ownership can span an entire facade. A room ID alone does not make
     # every facade segment relevant to its enlarged detail.
@@ -4664,8 +4672,8 @@ async def test_discipline_plan_entities_apply_brief_bearing_to_wcs() -> None:
     north_stems = [
         entity
         for layout in sanitary.layouts if layout.name != "Model"
-        for entity in layout.query("LINE")
-        if _xdata(entity).get("north_component") == "stem"
+        for entity in symbol_parts(layout)
+        if entity.dxftype() == "LINE" and _xdata(entity).get("north_component") == "stem"
     ]
     assert not [entity for entity in sanitary.modelspace()
                 if _has_xdata_marker(entity, "WCS_NORTH")]

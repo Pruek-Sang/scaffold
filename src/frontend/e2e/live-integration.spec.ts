@@ -767,18 +767,6 @@ function sha256Hex(bytes: Buffer): string {
   return createHash("sha256").update(bytes).digest("hex");
 }
 
-function expectLspStructureParses(bytes: Buffer, label: string): void {
-  const text = bytes.toString("utf-8");
-  expect(text.length, `${label} LSP must not be empty`).toBeGreaterThan(100);
-  expect(text, `${label} LSP must contain opening parenthesis`).toContain("(");
-  expect(text, `${label} LSP must contain closing parenthesis`).toContain(")");
-  expect(
-    /defun|SCAFFOLD/i.test(text),
-    `${label} LSP must contain AutoLISP function or SCAFFOLD marker`,
-  ).toBe(true);
-  expectReadableText(text.slice(0, 4096), `${label} LSP text`);
-}
-
 async function expectCanonicalArtifactParses(
   code: CanonicalDocumentCode,
   bytes: Buffer,
@@ -803,10 +791,8 @@ async function expectCanonicalArtifactParses(
       expectation.expectedPaperSize ?? "A3",
       "Sarabun",
     );
-  } else if (expectation.format === "XLSX") {
-    await expectXlsxParses(bytes, code, testInfo, expectedLineage);
   } else {
-    expectLspStructureParses(bytes, code);
+    await expectXlsxParses(bytes, code, testInfo, expectedLineage);
   }
 
   return {
@@ -1123,13 +1109,12 @@ const CANONICAL_DOCUMENT_CODES = [
   "SLD",
   "FLR-PLAN-PDF",
   "PIPE-LAYOUT",
-  "AUTOLISP",
 ] as const;
 
 type CanonicalDocumentCode = (typeof CANONICAL_DOCUMENT_CODES)[number];
 
 type CanonicalDocumentExpectation = {
-  readonly format: "PDF" | "XLSX" | "LSP";
+  readonly format: "PDF" | "XLSX";
   readonly expectedPaperSize?: "A3" | "A4";
 };
 
@@ -1151,7 +1136,6 @@ const CANONICAL_DOCUMENT_EXPECTATIONS: Record<
   SLD: { format: "PDF", expectedPaperSize: "A3" },
   "FLR-PLAN-PDF": { format: "PDF", expectedPaperSize: "A3" },
   "PIPE-LAYOUT": { format: "PDF", expectedPaperSize: "A3" },
-  AUTOLISP: { format: "LSP" },
 };
 
 async function writeLiveE2eEvidence(

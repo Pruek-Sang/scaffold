@@ -204,7 +204,7 @@ def test_actual_full_floor_rcp_reader_rejects_missing_or_ambiguous_device_and_ro
     stair_device = next(row for row in composition["devices"] if row.get("floor_number") == detail["floor_number"]
                         and row.get("device_type") == "light" and not row.get("room_id"))
     identity = str(stair_device["id"])
-    symbol = next(entity for entity in document.modelspace() if entity.dxftype() == "CIRCLE"
+    symbol = next(entity for entity in document.modelspace() if entity.dxftype() in {"CIRCLE", "INSERT"}
                   and data(entity).get("cad_sheet_id") == detail_id and data(entity).get("device_id") == identity
                   and "RCP_LIGHT" in markers(entity))
     layout = document.layout(detail_id)

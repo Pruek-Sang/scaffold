@@ -37,7 +37,7 @@ class TestAllGeneratorsProduceContent:
 
         expected_codes = {
             "A-00", "A-11", "A-12", "A-24", "A2", "A3", "A4", "A6", "A7",
-            "AUTOLISP", "BIM-MODEL", "BOQ-ARCH", "BOQ-CONC", "BOQ-DW", "BOQ-ELEC", "BOQ-SAN",
+            "BIM-MODEL", "BOQ-ARCH", "BOQ-CONC", "BOQ-DW", "BOQ-ELEC", "BOQ-SAN",
             "C3", "C4", "E3", "E4", "FIXTURE-SCHEDULE", "FLR-PLAN-DXF", "FLR-PLAN-PDF",
             "LOAD-SCHEDULE", "OWNER-SUMMARY", "PIPE-LAYOUT", "PUMP-CALC", "REBAR-SCHEDULE",
             "SLD", "STR-CALC", "X2", "X3",

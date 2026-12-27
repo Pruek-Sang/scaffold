@@ -31,6 +31,7 @@ from app.services.generators.drawing_conventions import (
     canonical_sanitary_pipe_type,
     xdata_strings,
 )
+from app.services.generators.dxf_instance_attributes import RCP_DEVICE_ATTRS, add_properties, place_symbol
 from app.services.generators.electrical_models import ElectricalTopologyModel
 from app.services.generators.electrical_sld_presentation import position_sld_notes
 from app.services.generators.ceiling_finish_model import validate_ceiling_finishes, finish_grid_segments
@@ -694,20 +695,18 @@ def _add_light_symbol(
     xdata: list[tuple[int, str]],
 ) -> int:
     x, y = point
-    circle = msp.add_circle((x, y), radius=RCP_LIGHT_RADIUS_MM, dxfattribs={"layer": "E-LIGHT"})
-    circle.set_xdata(APPID_SCAFFOLD, xdata)
-    for start, end in [
-        ((x - 85.0, y - 85.0), (x + 85.0, y + 85.0)),
-        ((x - 85.0, y + 85.0), (x + 85.0, y - 85.0)),
-    ]:
-        line = msp.add_line(start, end, dxfattribs={"layer": "E-LIGHT"})
-        line.set_xdata(APPID_SCAFFOLD, xdata)
+    symbol = place_symbol(msp, "SC_E_RCP_LIGHT", [
+        ("circle", point, RCP_LIGHT_RADIUS_MM),
+        ("line", (x - 85.0, y - 85.0), (x + 85.0, y + 85.0)),
+        ("line", (x - 85.0, y + 85.0), (x + 85.0, y - 85.0)),
+    ], point, layer="E-LIGHT", xdata=xdata)
+    add_properties(symbol, RCP_DEVICE_ATTRS, xdata, 2 * RCP_LIGHT_RADIUS_MM, 2 * RCP_LIGHT_RADIUS_MM)
     escaped = label.replace("\\", "\\\\").replace("{", "\\{").replace("}", "\\}")
     text = msp.add_mtext(get_electrical_symbol("lighting_fixture").label + r"\P" + escaped,
                          dxfattribs={"layer": "E-TEXT", "char_height": 150.0})
     text.set_location(Vec2(x + 160.0, y + 100.0))
     text.set_xdata(APPID_SCAFFOLD, xdata)
-    return 4
+    return 2
 
 
 def _device_properties(device: DXFDeviceInput) -> dict[str, object]:
@@ -736,18 +735,17 @@ def _add_switch_symbol(
     xdata: list[tuple[int, str]],
 ) -> int:
     x, y = point
-    circle = msp.add_circle((x, y), radius=RCP_SWITCH_RADIUS_MM, dxfattribs={"layer": "E-POWER"})
-    circle.set_xdata(APPID_SCAFFOLD, xdata)
-    slash = msp.add_line(
-        (x - 70.0, y - 70.0), (x + 70.0, y + 70.0), dxfattribs={"layer": "E-POWER"}
-    )
-    slash.set_xdata(APPID_SCAFFOLD, xdata)
+    symbol = place_symbol(msp, "SC_E_RCP_SWITCH", [
+        ("circle", point, RCP_SWITCH_RADIUS_MM),
+        ("line", (x - 70.0, y - 70.0), (x + 70.0, y + 70.0)),
+    ], point, layer="E-POWER", xdata=xdata)
+    add_properties(symbol, RCP_DEVICE_ATTRS, xdata, 2 * RCP_SWITCH_RADIUS_MM, 2 * RCP_SWITCH_RADIUS_MM)
     escaped = label.replace("\\", "\\\\").replace("{", "\\{").replace("}", "\\}")
     text = msp.add_mtext("Switch" + r"\P" + escaped,
                          dxfattribs={"layer": "E-TEXT", "char_height": 150.0})
     text.set_location(Vec2(x + 145.0, y - 45.0))
     text.set_xdata(APPID_SCAFFOLD, xdata)
-    return 3
+    return 2
 
 
 def _add_measurement_annotation(

@@ -15,6 +15,7 @@ from app.services.generators.cad_font_readback import verify_cad_font_package
 from app.services.generators.discipline_dxf_package import (
     _fit_paper_north_to_plotted_text, _move_north_markers_to_paper,
 )
+from tests.helpers.cad_symbols import symbol_parts
 
 
 FIXTURE = Path(__file__).parents[1] / "fixtures/phase28i_solar_roof_actual_api_20261029.zip"
@@ -130,10 +131,15 @@ def test_actual_north_group_relocation_preserves_source_and_relative_ink(actual,
     _move_north_markers_to_paper(projected, doc.modelspace(), layout, viewport)
     assert {e.dxf.handle: tuple(TagCollector.dxftags(e)) for e in doc.modelspace()} == before
     assert tuple(TagCollector.dxftags(viewport)) == viewport_before
-    north = [e for e in layout if "WCS_NORTH" in gate._xdata_values(e)]
+    symbol, = [e for e in layout if "WCS_NORTH" in gate._xdata_values(e)]
+    assert symbol.dxftype() == "INSERT", "The packed marker must stay one movable symbol"
+    north = list(symbol_parts([symbol]))
     label, = [e for e in north if e.dxftype() == "TEXT"]
     assert len(north) == 4 and label.dxf.height == height and label.dxf.text == "N"
-    assert [tuple(e.dxf.end-e.dxf.start) for e in north if e.dxftype() == "LINE"] == pytest.approx(relative)
+    strokes = [tuple(e.dxf.end-e.dxf.start) for e in north if e.dxftype() == "LINE"]
+    assert len(strokes) == len(relative) == 3
+    for stroke, original in zip(strokes, relative):
+        assert stroke == pytest.approx(original, abs=2e-6), "Symbol geometry is stored to 0.000001 mm per point"
     assert intersection(glyph(label), glyph(grid, viewport.get_transformation_matrix())) == 0., "NORTH_PRODUCER_RETAINS_GRID_COLLISION"
     count, examples = gate._paper_north_annotation_collisions(saved(doc).layout(identity))
     assert count == 0 and examples == (), examples

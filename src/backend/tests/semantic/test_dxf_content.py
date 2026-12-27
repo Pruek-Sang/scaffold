@@ -22,6 +22,8 @@ import pytest_asyncio
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from tests.helpers.cad_symbols import symbol_parts
+
 pytestmark = [pytest.mark.asyncio, pytest.mark.current, pytest.mark.golden_full]
 
 EXPECTED_DXF_LAYERS: set[str] = {
@@ -246,7 +248,7 @@ class TestFloorPlanDXF:
         doc = _load_dxf(content)
         msp = doc.modelspace()
 
-        north_lines = list(msp.query('LINE[layer=="X-NORT"]'))
+        north_lines = [part for part in symbol_parts(msp.query('INSERT[layer=="X-NORT"]')) if part.dxftype() == "LINE"]
         assert len(north_lines) >= 2, (
             f"Expected at least 2 LINEs on X-NORT layer, "
             f"found {len(north_lines)}"
