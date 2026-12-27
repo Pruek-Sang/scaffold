@@ -95,10 +95,13 @@ def run_file(row: dict, directory: Path, out: Path) -> dict:
     name = row["file"]
     xml = directory / (name.replace("/", "_") + ".xml")
     args = selectors(row)
+    env = os.environ.copy()
+    if name == "tests/services/test_phase28i_report_stair_approach.py":
+        env["Q51_STAIR_REPORT"] = str(out / "stair-contact.json")
     result = subprocess.run(
         [sys.executable, "-B", "-m", "pytest", f"--rootdir={ROOT}", "-c", "pytest.ini",
          "-o", "addopts=", "-p", "no:cacheprovider", f"--junitxml={xml}", *args],
-        cwd=ROOT / "src/backend", stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        cwd=ROOT / "src/backend", env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
     )
     if not xml.is_file():
         raise RuntimeError(f"{name} emitted no report (pytest exit {result.returncode})")
