@@ -1476,7 +1476,8 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             assert {r["ref"] for r in review["pending"]} == {
                 r["ref"] for r in budget["items"] if r["group"] == "measured"}
             assert {r["ref"] for r in review["scope"] if r["status"] in {"REVIEW", "UNMEASURED"}} == (
-                {r["ref"] for r in budget["items"] if r["group"] not in {"measured", "tank", "device", "equipment"}
+                {r["ref"] for r in budget["items"]
+                 if r["group"] not in {"measured", "tank", "device", "equipment", "unbilled"}
                  and not r["ref"].startswith("valves.")} | {r["ref"] for r in budget["covered"]})
         rates_sheet = workbook["ราคากลาง 6 ภาค"]
         start = text.index(f"OPEN {len(no_rate)}")
