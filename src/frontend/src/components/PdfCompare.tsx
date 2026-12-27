@@ -17,9 +17,10 @@ export default function PdfCompare({
   documents: DocumentViewModel[];
 }) {
   const [code, setCode] = useState("");
-  const run = current.sourceContext?.design_run_id;
+  const run = current.sourceContext?.design_run_id ?? undefined;
   const choices = documents.filter(
     (row) =>
+      run &&
       row.format === "PDF" &&
       row.status === "live" &&
       row.export &&
@@ -36,21 +37,31 @@ export default function PdfCompare({
     retry: false,
     staleTime: Infinity,
   });
-  if (!run || choices.length === 0) return children;
+  const alone = choices.length === 0;
 
+  // Files may finish while the first one is open. The reader keeps one place in
+  // the tree, so the page and zoom stay when the first choice appears.
   return (
-    <div className="pdf-compare">
-      <label>
-        เทียบกับ{" "}
-        <select value={code} onChange={(event) => setCode(event.target.value)}>
-          <option value="">ไม่เทียบ</option>
-          {choices.map((row) => (
-            <option key={row.code} value={row.code}>
-              {row.code} · {row.title}
-            </option>
-          ))}
-        </select>
-      </label>
+    <div
+      className="pdf-compare"
+      style={alone ? { gridTemplateRows: "minmax(0, 1fr)" } : undefined}
+    >
+      {alone ? null : (
+        <label>
+          เทียบกับ{" "}
+          <select
+            value={code}
+            onChange={(event) => setCode(event.target.value)}
+          >
+            <option value="">ไม่เทียบ</option>
+            {choices.map((row) => (
+              <option key={row.code} value={row.code}>
+                {row.code} · {row.title}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       <div className={other ? "pdf-compare-pair" : "pdf-compare-single"}>
         <div>{children}</div>
         {other && (

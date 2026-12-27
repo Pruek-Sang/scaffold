@@ -60,14 +60,17 @@ export const DocumentCard: FC<DocumentCardProps> = ({
         <span className={`status-badge ${statusTone(document.status)}`}>
           {isGenerating ? "generating" : document.status}
         </span>
+        {/* The keys keep these two apart. One reused button would carry the focus, and
+            the next key press, from Preview to Generate when the run changes. */}
         {canPreview ? (
-          <button type="button" onClick={onPreview}>
+          <button key="preview" type="button" onClick={onPreview}>
             Preview
           </button>
         ) : readOnly ? (
           <small>{revisionText.unavailable}</small>
         ) : (
           <button
+            key="generate"
             type="button"
             disabled={generateDisabled}
             onClick={onGenerate}
