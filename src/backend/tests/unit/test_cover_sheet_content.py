@@ -139,18 +139,25 @@ def test_package_keeps_whole_paths_and_counts_each_dxf_once():
 MIXED_NAME = ("ปรับปรุงบ้านพักอาศัยสองชั้น ริมแม่น้ำเจ้าพระยา คุณสมหญิง Modern Tropical Riverside Residence Phase 2 "
               "TEST-164-72428e71a-72428e71a-72428e71a-72428e71a")
 LONG_CODE = "BAAN-ROMYEN-RIVERSIDE-2026-PHASE-02-REVISION-0007A"
+SHORT_NAME = "บ้านริมน้ำ Riverside House"
+MIXED_ADDRESS = ("เลขที่ 99/123 หมู่บ้านริมน้ำเจ้าพระยา Riverside Garden Home ซอยประชาอุทิศ 72 แยก 5 ถนนประชาอุทิศ "
+                 "แขวงทุ่งครุ เขตทุ่งครุ กรุงเทพมหานคร 10140 ใกล้ Bang Mod Community Park Gate 3")
 
 
-@pytest.mark.parametrize("name,code,archetype,given_name", [
-    ("บ้านริมน้ำ Riverside House", "Q23-20261227", None, ""),
-    (MIXED_NAME, LONG_CODE, None, ""),
-    (MIXED_NAME, LONG_CODE, "SC-2F-HIP", "บ้านร่มเย็น"),
-    (" ".join([MIXED_NAME] * 2)[:255], "W" * 50, "SC-2F-HIP", "บ้านร่มเย็น"),
+@pytest.mark.parametrize("name,code,archetype,given_name,address", [
+    (SHORT_NAME, "Q23-20261227", None, "", ""),
+    (SHORT_NAME, "Q23-20261227", None, "", MIXED_ADDRESS),
+    (SHORT_NAME, "Q23-20261227", "SC-2F-HIP", "บ้านร่มเย็น", MIXED_ADDRESS),
+    (MIXED_NAME, LONG_CODE, None, "", MIXED_ADDRESS),
+    (MIXED_NAME, LONG_CODE, "SC-2F-HIP", "บ้านร่มเย็น", ""),
+    (" ".join([MIXED_NAME] * 2)[:255], "W" * 50, "SC-2F-HIP", "บ้านร่มเย็น", " ".join([MIXED_ADDRESS] * 2)),
 ])
-def test_cover_card_prints_the_whole_name_and_code(name, code, archetype, given_name):
+def test_cover_card_prints_the_whole_name_code_and_address(name, code, archetype, given_name, address):
     """The API takes 255 characters for the name and 50 for the code."""
     assert len(name) <= 255 and len(code) <= 50
     spec = {"architecture_geometry": {"pilot_layout": {"archetype_id": archetype}}} if archetype else {}
+    if address:
+        spec["site"] = {"address": address}
     content = asyncio.run(CoverIndexGenerator().generate(GeneratorInput(
         project_id=UUID(int=1), project_name=name, project_code=code, design_run_id=UUID(int=2), spec_version=1,
         spec_json=spec, drawing_index_files=(("A-00", "A-00.pdf"), ("BOQ-ARCH", "BOQ-ARCH.xlsx")),
@@ -159,6 +166,7 @@ def test_cover_card_prints_the_whole_name_and_code(name, code, archetype, given_
         lines = [(pymupdf.Rect(line["bbox"]), "".join(span["text"] for span in line["spans"]),
                   min(span["size"] for span in line["spans"]))
                  for block in pdf[0].get_text("dict")["blocks"] for line in block.get("lines", [])]
+        frames = [drawing["rect"] for drawing in pdf[0].get_drawings()]
         assert WORKBOOK_SHEETS_NOTE in pdf[1].get_text()
     caption, table, floors = (next(box for box, text, _size in lines if part in text)
                               for part in ("ภาพจากแบบ 3 มิติ", "(DRAWING SET)", "จำนวนชั้น:"))
@@ -174,6 +182,24 @@ def test_cover_card_prints_the_whole_name_and_code(name, code, archetype, given_
     # A word that fits on one line is never cut. Fifty wide letters are longer than a line.
     for word in [*name.split(), *([] if code == "W" * 50 else [code])]:
         assert any(word in text for text, _size in identity), word
+
+    # The address is whole at the size of the other rows, between the roof and the responsible person.
+    roof, signer = (next(box for box, text, _size in card if text.startswith(part))
+                    for part in ("รูปแบบหลังคา:", "ผู้รับผิดชอบแบบ:"))
+    place = [(text, size) for box, text, size in card if roof.y0 + 1 < box.y0 < signer.y0 - 1]
+    expected = address or ("ที่ตั้งอ้างอิง กรุงเทพมหานคร (ยังไม่มีที่ดินจริง)" if archetype else "-")
+    assert "".join("".join(text for text, _size in place).split()) == "".join(f"ที่ตั้ง:{expected}".split())
+    assert all(size == pytest.approx(11.5) for _text, size in place)
+    assert (len(place) > 1) == bool(address)
+    for word in expected.split():
+        assert any(word in text for text, _size in place), word
+    if name == SHORT_NAME:
+        # The width of the frame still sets the size of the 1280 x 820 picture, so a long address does not shrink it.
+        frame = min((rect for rect in frames if rect.contains(caption) and rect.height > 100), key=lambda rect: rect.height)
+        assert (frame.width - 4 * mm) * 820 / 1280 <= frame.height - 4 * mm
+    # The warning keeps its wording and stays under the last row.
+    warning = [(box, text) for box, text, _size in card if box.y0 > signer.y0 + 1]
+    assert "".join("".join(text for _box, text in warning).split()).startswith("หมายเหตุ:ชุดแบบเบื้องต้น")
     # Nothing reaches the table on the right or another line of the card.
     for at, (box, text, _size) in enumerate(card):
         assert box.x0 > caption.x0 and box.x1 < table.x0, text

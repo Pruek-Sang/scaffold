@@ -233,10 +233,19 @@ class CoverIndexGenerator(BaseGenerator):
         for text in (*([project_text] if given_name else []), f"รหัสโครงการ: {input_data.project_code}"):
             identity.extend((line, typo.section_heading, INK_SECONDARY)
                             for line in project_lines(c, text, bold, typo.section_heading, identity_w))
-        # The rows under the identity start at 59 mm. The card grows by the lines that the identity needs.
-        card_h = 72.0 * mm + sum(size * 1.38 for _line, size, _color in identity)
+        raw_site = spec.get("site")
+        site_cfg: dict[str, Any] = raw_site if isinstance(raw_site, dict) else {}
+        address = _extract_val(site_cfg.get("address")) or (_REFERENCE_PLACE_TH if given_name else "-")
+        address_lines = project_lines(c, f"ที่ตั้ง: {address}", reg, typo.body, identity_w)
+        address_leading = typo.body * 1.38
+        # Its last line keeps the place of a short address. The rows above it move up by the other lines.
+        address_extra = address_leading * (len(address_lines) - 1)
+        # The rows under the identity start at 59 mm. The card grows by the lines that the identity and address need.
+        card_h = 72.0 * mm + address_extra + sum(size * 1.38 for _line, size, _color in identity)
         hero_y = py + card_h + 4.0 * mm
         hero_h = ph - card_h - 6.0 * mm
+        if hero_h < 60.0 * mm:
+            raise ValueError("Project identity and address leave no room for the cover picture")
         c.saveState()
         c.setFillColor(SURFACE_ZEBRA)
         c.setStrokeColor(BORDER_SUBTLE)
@@ -279,8 +288,6 @@ class CoverIndexGenerator(BaseGenerator):
 
         raw_prog = spec.get("program")
         program: dict[str, Any] = raw_prog if isinstance(raw_prog, dict) else {}
-        raw_site = spec.get("site")
-        site_cfg: dict[str, Any] = raw_site if isinstance(raw_site, dict) else {}
         arch_geo = arch_geo_0
 
         floors_n = _extract_val(
@@ -314,13 +321,13 @@ class CoverIndexGenerator(BaseGenerator):
         c.setFillColor(INK_SECONDARY)
         c.drawString(
             hero_x + 7.5 * mm,
-            py + 59.0 * mm,
+            py + 59.0 * mm + address_extra,
             f"จำนวนชั้น: {floors_n} ชั้น   |   {beds_n} ห้องนอน  {baths_n} ห้องน้ำ",
         )
-        c.drawString(hero_x + 7.5 * mm, py + 51.5 * mm, f"ขนาดที่ดิน: {land_str}{room_area_note(arch_geo)}")
-        c.drawString(hero_x + 7.5 * mm, py + 44.0 * mm, f"รูปแบบหลังคา: {roof_th}")
-        address = _extract_val(site_cfg.get("address")) or (_REFERENCE_PLACE_TH if given_name else "-")
-        c.drawString(hero_x + 7.5 * mm, py + 36.5 * mm, f"ที่ตั้ง: {address}")
+        c.drawString(hero_x + 7.5 * mm, py + 51.5 * mm + address_extra, f"ขนาดที่ดิน: {land_str}{room_area_note(arch_geo)}")
+        c.drawString(hero_x + 7.5 * mm, py + 44.0 * mm + address_extra, f"รูปแบบหลังคา: {roof_th}")
+        for index, line in enumerate(address_lines):
+            c.drawString(hero_x + 7.5 * mm, py + 36.5 * mm + address_extra - address_leading * index, line)
         c.drawString(hero_x + 7.5 * mm, py + 29.0 * mm, f"ผู้รับผิดชอบแบบ: {_UNSIGNED_TH}")
 
         note_w = hero_w - 12.0 * mm

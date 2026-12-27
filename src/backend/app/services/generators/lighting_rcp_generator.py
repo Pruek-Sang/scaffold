@@ -1625,7 +1625,7 @@ class LightingRCPGenerator(BaseGenerator):
             "TRACE: SEE PDF METADATA",
         ]
         # Match compact in-plan R numbers to the bold full names on the same sheet.
-        wrapped_notes = []
+        wrapped_notes: list[tuple[str, str]] = []
         for note in notes:
             key, sep, _ = note.partition(" / ")
             font = bold if sep and key.startswith("R") and key[1:].isdigit() else reg
