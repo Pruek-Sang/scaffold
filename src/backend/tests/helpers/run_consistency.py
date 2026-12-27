@@ -82,7 +82,7 @@ def _register_pages(rcp):
     return [rcp[number] for number in held]
 
 
-async def check_run_outputs(client, headers, config, session, project, run, case, rooms, pair):
+async def check_run_outputs(client, headers, config, session, project, run, case, rooms, pair, *, delivery=None):
     """Return the run's output ledger. `rooms` is the current or historical room list by code."""
     from app.api.bim_lapin import _build_scene_for_run
     from app.models.run_results import DesignRun
@@ -105,11 +105,23 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         if opening_schedule_type(opening) is not None:
             scheduled[str(opening["id"])] = opening
     kinds = Counter(str(o["opening_type"]) for o in openings.values())
+    if delivery:
+        delivery.pending = "Results"
+    result_rows = (await get(f"/design-runs/{run_id}/calc-results")).json()
+    calculations = {r["discipline"]: r["output_data"] for r in result_rows}
+    if delivery:
+        delivery.pending = "2D"
     canvas = (await get(f"/projects/{project}/canvas-data", params={"run_id": run_id})).json()
     drawn = {r["room_id"]: {**r, "floor": f["floor_number"]} for f in canvas["floors"] for r in f["rooms"]}
-    calculations = {r["discipline"]: r["output_data"]
-                    for r in (await get(f"/design-runs/{run_id}/calc-results")).json()}
+    if delivery:
+        delivery.pending = "3D"
+    scene, _ = await _build_scene_for_run(session, await session.get(DesignRun, UUID(run_id)))
+    viewer = (await get(f"/projects/{project}/design-runs/{run_id}/bim/scene.json")).json()
+    if delivery:
+        delivery.pending = "BOQ"
     boq = (await get(f"/design-runs/{run_id}/boq")).json()
+    if delivery:
+        await delivery.readback(session, result_rows, canvas, scene, viewer, boq)
     ledger = {}
 
     def check(output, test):
@@ -127,7 +139,13 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         ledger[output] = {"status": status, "detail": str(detail)}
 
     # Every document the product lists, through the same endpoints the Studio uses.
+    if delivery:
+        delivery.pending = "Registry"
     available = [row["code"] for row in (await get("/exports/available")).json()]
+    if delivery:
+        delivery.registry(available)
+        delivery.pending = "Documents"
+    export_ids = {}
     files, metadata = {}, {}
     keep = os.getenv("GITHUB_ACTIONS") == "true" and os.getenv("RF05_VIEWER_EVIDENCE") == "1"
     directory = Path(config.getoption("xmlpath")).resolve().parent if keep else None
@@ -161,6 +179,7 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                 continue
             record = response.json()
             metadata[code] = record["metadata"]
+        export_ids[code] = record["id"]
         files[code] = (await get(f"/exports/{record['id']}/download")).content
         assert len(files[code]) == record["file_size_bytes"]
         if directory:
@@ -449,8 +468,6 @@ async def check_run_outputs(client, headers, config, session, project, run, case
 
     check("2D-CANVAS", canvas_matches)
 
-    scene, _ = await _build_scene_for_run(session, await session.get(DesignRun, UUID(run_id)))
-    viewer = (await get(f"/projects/{project}/design-runs/{run_id}/bim/scene.json")).json()
     outlines = {s["room_id"]: Polygon(s["polygon_m"]) for s in scene["spaces"]}
 
     def scene_matches():
@@ -3241,6 +3258,8 @@ async def check_run_outputs(client, headers, config, session, project, run, case
             ledger[code]["status"] = "PRICE_PENDING"
     for code in RECORD_ONLY & ledger.keys():
         ledger[code]["record_only"] = True
+    if delivery:
+        delivery.documents(export_ids, files, metadata, ledger)
     if directory:
         with (directory / f"consistency-{case}.json").open("x", encoding="utf8") as out:
             json.dump({"source": os.environ["GITHUB_SHA"], "workflow": os.environ["GITHUB_RUN_ID"],

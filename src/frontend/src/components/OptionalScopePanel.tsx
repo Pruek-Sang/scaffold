@@ -1,5 +1,5 @@
 import { useMutation } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import {
   downloadOptionalBoq,
   type OptionalContext,
@@ -147,7 +147,13 @@ function ScopeFields({
   );
 }
 
-export function OptionalScopePanel({ context }: { context: OptionalContext }) {
+export function OptionalScopePanel({
+  context,
+  locked,
+}: {
+  context: OptionalContext;
+  locked: boolean;
+}) {
   const [rows, setRows] = useState<OptionRow[]>(() =>
     context.scopes.map((s) => newOption(s.code)),
   );
@@ -166,6 +172,20 @@ export function OptionalScopePanel({ context }: { context: OptionalContext }) {
       return importOptions(await file.text(), context);
     },
   });
+  // A temporary read failure locks the form without unmounting it. Detach
+  // outstanding requests and their per-call callbacks before the next paint.
+  // Even if the same edition returns, only the user's draft should survive.
+  const resetReview = calculate.reset;
+  const resetDownload = download.reset;
+  const resetImport = load.reset;
+  useLayoutEffect(() => {
+    if (locked) return;
+    return () => {
+      resetReview();
+      resetDownload();
+      resetImport();
+    };
+  }, [locked, resetReview, resetDownload, resetImport]);
   const busy = calculate.isPending || download.isPending || load.isPending;
   const selected = rows.filter((r) => r.decision === "ADD").length;
   function change(next: OptionRow) {
@@ -280,7 +300,7 @@ export function OptionalScopePanel({ context }: { context: OptionalContext }) {
             onChange={(event) => {
               const file = event.target.files?.[0];
               event.target.value = "";
-              if (!file) return;
+              if (!file || locked || busy) return;
               setFileNotice("");
               load.mutate(file, {
                 onSuccess: (next) => {

@@ -3,6 +3,16 @@ import { readFile } from "node:fs/promises";
 import { gunzipSync } from "node:zlib";
 import { readAroundSheet } from "./planPixels";
 
+type Room = { name: string; net_area_m2: number };
+type Item = {
+  id(): string;
+  isVisible(): boolean;
+  find(selector: string): Item[];
+  text(): string;
+  getParent(): Item;
+  getClientRect(): Pick<DOMRect, "x" | "y" | "width" | "height">;
+};
+
 // The picture job draws through a software GPU, so this check does too.
 test.use({
   video: "off",
@@ -90,23 +100,84 @@ async function openSheet(page: Page, expire = false) {
     return send({ items: [], total: 0, limit: 20, offset: 0 });
   });
   await page.goto(`/projects/${project}/canvas?run_id=${run}`);
-  return { project, run, events };
+  const rooms: Room[] = canvas.floors[0].rooms;
+  return { project, run, events, rooms };
+}
+
+// Compare the rendered shapes in stage coordinates, independent of the layout
+// algorithm. The lamp Rect includes its stroke but excludes circuit tags.
+async function checkRoomLabels(page: Page, rooms: Room[], lampCount: number) {
+  const result = await page.evaluate((rooms) => {
+    const { Konva } = window as unknown as { Konva: { stages: Item[] } };
+    const stage = Konva.stages.at(-1)!;
+    const lamps = stage
+      .find(".system-item")
+      .filter((node) => node.isVisible() && node.id().startsWith("lights:"))
+      .flatMap((node) => node.find("Rect"))
+      .filter((rect) => rect.isVisible())
+      .map((rect) => rect.getClientRect())
+      .filter((box) => box.width > 0 && box.height > 0);
+    const texts = stage.find("Text").filter((node) => node.isVisible());
+    const find = (value: string) =>
+      texts.find((node) => node.text().replace(/\s+/g, " ") === value);
+    const buttons = document.querySelectorAll(".canvas-room-navigator button");
+    const problems: string[] = [];
+    rooms.forEach(({ name, net_area_m2 }, i) => {
+      const area = `${net_area_m2.toFixed(2)} m² net`;
+      const key = String(i + 1);
+      const title = find(name);
+      const marker = title ? undefined : find(key);
+      const label = title ?? find(`${key} · ${name}`);
+      // A tight room may use a numbered key and a legend or navigator label.
+      // The two original collisions must retain full labels on the drawing.
+      if (!title && !marker) problems.push(`missing room ${name}`);
+      const number = label
+        ?.getParent()
+        .find("Text")
+        .find((node) => node.isVisible() && node.text() === area);
+      if (
+        label
+          ? !number
+          : name === "Dining Room" ||
+            name === "Parking" ||
+            buttons[i]?.textContent !== `${key} · ${name} · ${area}`
+      )
+        problems.push(`missing label ${name} · ${area}`);
+      for (const node of [marker, label, number]) {
+        if (!node) continue;
+        const box = node.getClientRect();
+        if (box.width <= 0 || box.height <= 0)
+          problems.push(`empty ${node.text()}`);
+        if (
+          lamps.some(
+            (lamp) =>
+              box.x < lamp.x + lamp.width &&
+              box.x + box.width > lamp.x &&
+              box.y < lamp.y + lamp.height &&
+              box.y + box.height > lamp.y,
+          )
+        )
+          problems.push(`lamp over ${node.text()}`);
+      }
+    });
+    return { lamps: lamps.length, problems };
+  }, rooms);
+  expect(result).toEqual({ lamps: lampCount, problems: [] });
 }
 
 test("restores water and lights on the same 2D plan after a refused refresh", async ({
   page,
 }) => {
-  const { project, run, events } = await openSheet(page, true);
+  const { project, run, events, rooms } = await openSheet(page, true);
+  expect(rooms).toHaveLength(8);
+  expect(rooms.map((room) => room.name)).toEqual(
+    expect.arrayContaining(["Dining Room", "Parking"]),
+  );
   const menu = page.getByRole("region", { name: "ชั้นงานบนผัง" });
   const supply = menu.locator('[data-layer="supply"]');
   const lights = menu.locator('[data-layer="lights"]');
   const drawn = () =>
     page.evaluate(() => {
-      type Item = {
-        id(): string;
-        isVisible(): boolean;
-        find(selector: string): Item[];
-      };
       const { Konva } = window as unknown as { Konva: { stages: Item[] } };
       const items = Konva.stages.at(-1)?.find(".system-item") ?? [];
       return {
@@ -146,10 +217,13 @@ test("restores water and lights on the same 2D plan after a refused refresh", as
   await expect.poll(drawn).toEqual({ water: true, lights: true });
   await expect(alert).toHaveCount(0);
   await capture("q10-after-login.png");
+  await checkRoomLabels(page, rooms, 19);
   await supply.uncheck();
   await expect.poll(drawn).toEqual({ water: false, lights: true });
   await lights.uncheck();
   await expect.poll(drawn).toEqual({ water: false, lights: false });
+  await capture("q10-lights-off.png");
+  await checkRoomLabels(page, rooms, 0);
   expect(events).toEqual(["plan-401", "refresh-401", "login", "plan-200"]);
 });
 
