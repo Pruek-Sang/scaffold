@@ -526,6 +526,7 @@ async def build_project_package(
         manifest = {
             "audience": normalized_audience,
             "project_id": str(project.id),
+            "spec_id": str(design_run.spec_id),
             "design_run_id": str(design_run.id),
             "generated_at": render_source_time().isoformat(),
             "document_count": len(document_manifest_entries),
@@ -700,7 +701,7 @@ async def _get_latest_design_run_or_none(
     if latest_spec is None:
         return None
 
-    fields = (DesignRun.id, DesignRun.created_at, DesignRun.finished_at)
+    fields = (DesignRun.id, DesignRun.spec_id, DesignRun.created_at, DesignRun.finished_at)
     projection = (
         load_only(*fields, DesignRun.input_snapshot, raiseload=True)
         if include_snapshot else load_only(*fields, raiseload=True)
