@@ -124,7 +124,7 @@ docker run --rm --network "$NET_NAME" -e GW_NAME="$GW_NAME" scaffold-live-audito
   exit 1
 '
 
-echo "=== Executing 2-House 31-Doc Export Audit (North 50 sq.w. + East 60 sq.w.) ==="
+echo "=== Executing 2-House 30-Doc Export Audit (North 50 sq.w. + East 60 sq.w.) ==="
 live_rc=0
 docker run --rm --network "$NET_NAME" \
   -v "$REPO_ROOT:/workspace" -v "$HOME/.cache/verapdf:/verapdf-cache" -w /workspace \
