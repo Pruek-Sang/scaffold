@@ -391,26 +391,32 @@ async def commit_bounded_layout(
         return await _commit_response(db, draft.id)
     if draft is None:
         draft = await _open_draft(spec_id, payload, project, db, current_user)
-        draft_row_id, resume_run_id = draft.id, None
+        draft_row_id, lease, resume_run_id = draft.id, draft.lease_expires_at, None
     else:
         draft_row_id = draft.id
         # The calculation already finished when only the document step was interrupted.
         resume_run_id = draft.design_run_id if draft.status == "checking" else None
-        if draft.status == "superseded" or not await layout_drafts.claim(db, draft_row_id):
+        claimed = None if draft.status == "superseded" else await layout_drafts.claim(db, draft_row_id)
+        if claimed is None:
             raise HTTPException(status_code=409, detail={
                 "code": "LAYOUT_DRAFT_SUPERSEDED" if draft.status == "superseded" else "LAYOUT_COMMIT_IN_PROGRESS",
                 "message": "Open the current revision." if draft.status == "superseded"
                 else "This layout is already being calculated.",
             })
+        lease = claimed
     run_id = resume_run_id
     run_error: Any = None
     if run_id is None:
         run_id, run_error = await _calculate_draft(db, draft_row_id, project_id, user_id)
     if run_error is None and run_id is not None:
-        await layout_drafts.start_checking(db, draft_row_id, run_id)
-        background_tasks.add_task(layout_drafts.finish_draft, draft_row_id, run_id)
+        owned = await layout_drafts.start_checking(db, draft_row_id, run_id, lease=lease)
+        if owned:
+            background_tasks.add_task(layout_drafts.finish_draft, draft_row_id, run_id)
     else:
-        await layout_drafts.hold(db, draft_row_id, [gate("CALCULATION", [str(run_error)])])
+        owned = await layout_drafts.hold(db, draft_row_id, [gate("CALCULATION", [str(run_error)])], lease=lease)
+    if not owned:
+        # Another request claimed the draft after this lease ended. Answer with that attempt, not this one.
+        return await _commit_response(db, draft_row_id)
     return await _commit_response(db, draft_row_id, run_id=run_id, run_error=run_error)
 
 

@@ -14,7 +14,7 @@ import uuid
 from datetime import datetime, timedelta
 from typing import Any
 
-from sqlalchemy import func, or_, select, text, update
+from sqlalchemy import case, func, or_, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import database
@@ -119,7 +119,7 @@ async def open_draft_for_spec(db: AsyncSession, spec_id: uuid.UUID) -> LayoutDra
     """Return the draft of a revision whose geometry is not live."""
     return (await db.execute(select(LayoutDraft).where(
         LayoutDraft.spec_id == spec_id, LayoutDraft.status != "promoted",
-    ))).scalars().first()
+    ).execution_options(populate_existing=True))).scalars().first()
 
 
 def open_draft_specs() -> Any:
@@ -138,33 +138,48 @@ async def borrow_geometry(db: AsyncSession, draft: LayoutDraft) -> dict[str, str
     return active
 
 
-async def claim(db: AsyncSession, draft_row_id: uuid.UUID) -> bool:
-    """Take over a held draft, or one whose worker stopped."""
+async def claim(db: AsyncSession, draft_row_id: uuid.UUID) -> datetime | None:
+    """Take over a held draft, or one whose worker stopped. The returned lease proves who owns the attempt.
+
+    ``design_run_id`` always names the run that the stored gates describe. The next attempt has
+    neither yet, so the run of the last attempt is let go here. It stays open in the run history.
+    """
     claimed = await db.scalar(update(LayoutDraft).where(
         LayoutDraft.id == draft_row_id,
         or_(LayoutDraft.status == "held",
             LayoutDraft.status.in_(("calculating", "checking")) & (LayoutDraft.lease_expires_at <= func.now())),
-    ).values(status="calculating", gates=[], gate_status=None, lease_expires_at=func.now() + LEASE,
-             ).returning(LayoutDraft.id).execution_options(synchronize_session=False))
+    ).values(status="calculating", design_run_id=None, gates=[], gate_status=None,
+             lease_expires_at=func.now() + LEASE,
+             ).returning(LayoutDraft.lease_expires_at).execution_options(synchronize_session=False))
     await db.commit()
-    return claimed is not None
+    return claimed
 
 
-async def _set(db: AsyncSession, draft_row_id: uuid.UUID, **values: Any) -> None:
-    await db.execute(update(LayoutDraft).where(
-        LayoutDraft.id == draft_row_id, LayoutDraft.status.in_(("calculating", "checking", "held")),
-    ).values(**values).execution_options(synchronize_session=False))
+async def _end_calculation(db: AsyncSession, draft_row_id: uuid.UUID, lease: datetime, **values: Any) -> bool:
+    """Record how a calculation ended, unless another attempt has claimed the draft since.
+
+    An attempt past its lease may still finish. Only a new claim changes the stored lease, so a draft
+    that a reader found interrupted stays with this attempt until then.
+    """
+    ended = await db.scalar(update(LayoutDraft).where(
+        LayoutDraft.id == draft_row_id, LayoutDraft.status.in_(("calculating", "held")),
+        LayoutDraft.design_run_id.is_(None), LayoutDraft.lease_expires_at == lease,
+    ).values(**values).returning(LayoutDraft.id).execution_options(synchronize_session=False))
     await db.commit()
+    return ended is not None
 
 
-async def hold(db: AsyncSession, draft_row_id: uuid.UUID, gates: list[dict[str, Any]]) -> None:
-    """Keep the draft for another attempt. The active design is untouched."""
+async def hold(db: AsyncSession, draft_row_id: uuid.UUID, gates: list[dict[str, Any]], *, lease: datetime) -> bool:
+    """Keep a draft without a finished calculation for another attempt. The active design is untouched."""
     await db.rollback()
-    await _set(db, draft_row_id, status="held", gates=gates, gate_status="GATE_FAILED")
+    return await _end_calculation(db, draft_row_id, lease, status="held", gates=gates, gate_status="GATE_FAILED")
 
 
-async def start_checking(db: AsyncSession, draft_row_id: uuid.UUID, run_id: uuid.UUID) -> None:
-    await _set(db, draft_row_id, status="checking", design_run_id=run_id, lease_expires_at=func.now() + LEASE)
+async def start_checking(db: AsyncSession, draft_row_id: uuid.UUID, run_id: uuid.UUID, *, lease: datetime) -> bool:
+    # A reader may have marked a slow calculation as interrupted. That finding is not about this run.
+    return await _end_calculation(
+        db, draft_row_id, lease, status="checking", design_run_id=run_id, gates=[], gate_status=None,
+        lease_expires_at=func.now() + LEASE)
 
 
 async def release_interrupted(db: AsyncSession, project_id: uuid.UUID, spec_id: uuid.UUID) -> bool:
@@ -172,9 +187,13 @@ async def release_interrupted(db: AsyncSession, project_id: uuid.UUID, spec_id: 
     released = await db.scalar(update(LayoutDraft).where(
         LayoutDraft.project_id == project_id, LayoutDraft.spec_id == spec_id,
         LayoutDraft.status.in_(("calculating", "checking")), LayoutDraft.lease_expires_at <= func.now(),
-    ).values(status="held", gate_status="GATE_FAILED", gates=[gate("INTERRUPTED", [
-        "The server stopped before this draft was finished. The active design did not change. Start it again.",
-    ])]).returning(LayoutDraft.id).execution_options(synchronize_session=False))
+    ).values(
+        status="held", gate_status="GATE_FAILED", gates=[gate("INTERRUPTED", [
+            "The server stopped before this draft was finished. The active design did not change. Start it again.",
+        ])],
+        # An older server kept the last run on a draft that was being calculated again.
+        design_run_id=case((LayoutDraft.status == "checking", LayoutDraft.design_run_id), else_=None),
+    ).returning(LayoutDraft.id).execution_options(synchronize_session=False))
     if released is not None:
         await db.commit()
     return released is not None
