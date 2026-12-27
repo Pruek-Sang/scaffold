@@ -2,14 +2,16 @@
 
 import os
 from collections import Counter
-from itertools import combinations
 from dataclasses import replace
+from io import BytesIO
+from itertools import combinations
 from pathlib import Path
 from uuid import NAMESPACE_URL, uuid5
 
 import pymupdf
 import pytest
 from reportlab.lib.units import mm
+from reportlab.pdfgen.canvas import Canvas
 from shapely.geometry import LineString, box
 
 from app.services.generators.base import DXFCompositionInput, DXFFloorInput, DXFSectionLineInput, GeneratorInput
@@ -102,21 +104,63 @@ def _plan_hits(page, text):
     return [rect for rect in page.search_for(text) if rect.x1 < 0.57 * page.rect.width]
 
 
-def _name_size(page, name):
-    """The printed size of a full room name, on one line or split between words."""
-    sizes = {}
-    for block in page.get_text("dict")["blocks"]:
-        for line in block.get("lines", []):
-            for span in line["spans"]:
-                if "Bold" in span["font"] and span["bbox"][2] < 0.57 * page.rect.width:
-                    sizes.setdefault(span["text"].strip(), []).append(span["size"])
+def _room_rects(page, floor, scale):
+    """Locate each rectangular source room from the two printed overall dimension strokes."""
+    strokes = [
+        path["rect"] for path in page.get_drawings()
+        if path.get("width") == pytest.approx(0.4) and path.get("color") == pytest.approx((0.15,) * 3)
+    ]
+    factor = 1000 * mm / scale
+    x0 = min(room["x"] for room in floor.rooms)
+    y0 = min(room["y"] for room in floor.rooms)
+    width = max(room["x"] + room["width_m"] for room in floor.rooms) - x0
+    depth = max(room["y"] + room["length_m"] for room in floor.rooms) - y0
+    horizontal, = [r for r in strokes if r.width == pytest.approx(width * factor, abs=0.1)]
+    vertical, = [r for r in strokes if r.height == pytest.approx(depth * factor, abs=0.1)]
+    for room in floor.rooms:
+        left = horizontal.x0 + (room["x"] - x0) * factor
+        bottom = vertical.y1 - (room["y"] - y0) * factor
+        yield room, pymupdf.Rect(left, bottom - room["length_m"] * factor, left + room["width_m"] * factor, bottom)
+
+
+def _name_size(page, bounds, name):
+    """Read the full caption inside this room, including its own number when stacked."""
+    spans = [
+        span for block in page.get_text("dict")["blocks"] for line in block.get("lines", [])
+        for span in line["spans"] if "Bold" in span["font"] and bounds.contains(pymupdf.Rect(span["bbox"]))
+    ]
+    for span in spans:
+        if span["text"].strip() == name:
+            return span["size"]
     words = name.split()
     middle = max(1, len(words) // 2)
-    for lines in ([name], [" ".join(words[:middle]), " ".join(words[middle:])]):
-        if all(line in sizes for line in lines):
-            # Grid bubbles print bare numbers too, so only a word is compared at its smallest.
-            return min((max if line.isdigit() else min)(sizes[line]) for line in lines)
-    raise AssertionError((name, sorted(sizes)))
+    expected = (" ".join(words[:middle]), " ".join(words[middle:]))
+    for first, second in combinations(sorted(spans, key=lambda s: s["origin"][1]), 2):
+        if (first["text"].strip(), second["text"].strip()) != expected:
+            continue
+        top, bottom = pymupdf.Rect(first["bbox"]), pymupdf.Rect(second["bbox"])
+        if max(top.x0, bottom.x0) < min(top.x1, bottom.x1) and 0 <= bottom.y0 - top.y1 <= first["size"]:
+            return min(first["size"], second["size"])
+    raise AssertionError((name, bounds, [span["text"] for span in spans]))
+
+
+def test_split_room_numbers_cannot_be_borrowed_from_another_room():
+    raw = BytesIO()
+    canvas = Canvas(raw, pagesize=(200, 100))
+    for numbers in (("2", "3"), ("3", "2")):
+        for x, number, size in zip((10, 110), numbers, (12, 10), strict=True):
+            canvas.setFont("Helvetica-Bold", size)
+            canvas.drawString(x, 70, "Bathroom")
+            canvas.drawString(x, 50, number)
+        canvas.showPage()
+    canvas.save()
+    left, right = pymupdf.Rect(0, 0, 100, 100), pymupdf.Rect(100, 0, 200, 100)
+    with pymupdf.open(stream=raw.getvalue(), filetype="pdf") as pdf:
+        assert _name_size(pdf[0], left, "Bathroom 2") == 12
+        assert _name_size(pdf[0], right, "Bathroom 3") == 10
+        for bounds, name in ((left, "Bathroom 2"), (right, "Bathroom 3")):
+            with pytest.raises(AssertionError, match=name):
+                _name_size(pdf[1], bounds, name)
 
 
 def _dimensions(page, floor):
@@ -197,10 +241,10 @@ async def test_muji_room_dimensions_clear_wall_faces_badges_and_captions():
                 if text in ("Hallway", "Floor 1", "8.5 m²"):
                     assert hallway.contains(rect)
                 captions.append((text, box(*rect)))
-        for room in floor.rooms:
+        for room, bounds in _room_rects(page, floor, result.metadata["drawing_scales"][0]):
             # The hall is 1.20 m wide, with four door swings in it.
             smallest = 8.5 if room["room_type"] == "hallway" else 12
-            assert _name_size(page, room["name"]) >= smallest, room["name"]
+            assert _name_size(page, bounds, room["name"]) >= smallest, room["name"]
         for text, bounds in dimensions + captions:
             for line in walls + leaders:
                 assert not line.intersects(bounds), (text, bounds, line)
@@ -258,13 +302,13 @@ async def test_hip_both_floor_sheets_keep_all_room_dimensions():
     with pymupdf.open(stream=result.content, filetype="pdf") as pdf:
         _save_ci_preview(pdf, "HIP")
         assert len(pdf) == 2
-        for page, floor in zip(pdf, floors, strict=True):
+        for page, floor, scale in zip(pdf, floors, result.metadata["drawing_scales"], strict=True):
             assert len(_dimensions(page, floor)) == 2 * len(floor.rooms)
             assert _plan_hits(page, "10350 mm") and _plan_hits(page, "10850 mm")
-            for room in floor.rooms:
+            for room, bounds in _room_rects(page, floor, scale):
                 # "Bathroom" alone is wider than the 1.54 m room at more than 10.5 pt.
                 smallest = 10 if room["name"] == "Bathroom 3" else 12
-                assert _name_size(page, room["name"]) >= smallest, room["name"]
+                assert _name_size(page, bounds, room["name"]) >= smallest, room["name"]
 
 
 # The real 1:75 rooms of HIP-LEFT-V1, in millimetres: the door hinge, its radius and its angles.
@@ -300,6 +344,24 @@ def _fit(room, *, mirrored=False, walk=None):
     for one, other in combinations(labels, 2):
         assert not one.footprint(0).intersects(other.footprint(0)), (one, other)
     return [(label.text, label.size) for label in labels]
+
+
+@pytest.mark.parametrize("mirrored", [False, True])
+def test_narrow_room_keeps_larger_type_by_aligning_its_number_to_the_clear_edge(mirrored):
+    # Paper points. At 11 pt the name has to wrap, and a centred digit would hit the obstruction.
+    room = box(0, 0, 53, 48)
+    obstacle = box(0, 19, 28, 26) if mirrored else box(25, 19, 53, 26)
+    labels = _fit_room_caption(
+        [["Bathroom 3"], ["Bathroom", "3"]], "4.1 m²", (26.5, 24), room,
+        fixed=(obstacle,), walk_labels=(), dimensions=(), furniture=(),
+    )
+    assert labels is not None
+    assert [(label.text, label.size) for label in labels] == [("Bathroom", 11), ("3", 11), ("4.1 m²", 10.5)]
+    name, number, _ = labels
+    edge = 2 if mirrored else 0
+    assert number.footprint().bounds[edge] == pytest.approx(name.footprint().bounds[edge])
+    for label in labels:
+        assert room.covers(label.footprint()) and not obstacle.intersects(label.footprint())
 
 
 @pytest.mark.parametrize("mirrored", [False, True])

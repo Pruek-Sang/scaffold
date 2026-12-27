@@ -431,9 +431,12 @@ def _fit_room_caption(
         for size in ROOM_NAME_SIZES_PT:
             smallest_area = 8.5 if size >= 9.0 else size - 0.5
             areas = [ROOM_AREA_FONT_SIZE_PT, *(pt for pt in (9.5, 8.5) if pt > smallest_area), smallest_area]
+            # A short second line can clear a central obstruction only when flush to one edge.
+            # Keep every alignment that the placement passes below can use.
             open_tiers = [blocked for blocked in tiers if any(
-                placed(_caption_block([(line, name_font, size) for line in lines]), center, blocked)
+                placed(_caption_block([(line, name_font, size) for line in lines], side), center, blocked)
                 for lines in name_lines
+                for side in ((0, -1, 1) if len(lines) > 1 else (0,))
             )]
             for fit in (together, apart):
                 for blocked in open_tiers:
