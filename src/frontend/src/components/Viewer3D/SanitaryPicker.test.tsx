@@ -10,7 +10,10 @@ import type { HousePipe, Scene } from "./scene";
 import Viewer from "./Viewer";
 
 // jsdom has no WebGL. The pipe list is plain HTML beside the canvas.
-vi.mock("@react-three/fiber", () => ({ Canvas: () => null, useThree: vi.fn() }));
+vi.mock("@react-three/fiber", () => ({
+  Canvas: () => null,
+  useThree: vi.fn(),
+}));
 
 const methods = ["showModal", "close"] as const;
 const saved = methods.map((name) =>
