@@ -506,8 +506,11 @@
       "file": "tests/integration/test_phase28i_ac_conditioning_source.py",
       "decision": "ci",
       "group": "conditioning",
-      "reason": "Mixed API, database and document checks including legacy CAD assertions",
+      "reason": "All three AC source, DB, geometry, load workbook, SLD and BOQ cases. The optional drawing ZIP retains its power and RCP assertions.",
       "evidence": "test_actual_conditioning_source_survives_db_cad_and_load_workbook",
+      "optional_dxf": [
+        "test_downloaded_conditioning_dxf_power_and_rcp"
+      ],
       "historical_run": "51977471737/integration"
     },
     {
@@ -561,8 +564,11 @@
       "file": "tests/integration/test_phase28i_site_layout_bounds.py",
       "decision": "ci",
       "group": "conditioning",
-      "reason": "Mixed API, database and document checks including legacy CAD assertions",
+      "reason": "All site bounds, source geometry, rejected revisions and X3 PDF checks. Optional power-sheet ZIP readback remains callable separately.",
       "evidence": "test_actual_site_bounded_layout_source",
+      "optional_dxf": [
+        "test_downloaded_site_layout_dxf_power"
+      ],
       "historical_run": "51977471737/integration"
     },
     {
@@ -1072,7 +1078,27 @@
       "decision": "ci",
       "group": "drawing",
       "reason": "Geometry, source and layout controls",
-      "evidence": "test_actual_blocked_hint_ink_is_pruned_before_expensive_path_shape"
+      "evidence": "test_actual_blocked_hint_ink_is_pruned_before_expensive_path_shape",
+      "optional_dxf": [
+        "test_actual_class_registration_order_cannot_change_serialized_cad",
+        "test_actual_failed_source_replay_preserves_reference_cad_and_numeric_proofs",
+        "test_actual_legacy_auxiliary_bay_move_preserves_source_ink",
+        "test_actual_legacy_auxiliary_viewports_exclude_foreign_ink",
+        "test_actual_floor_raw_migration_checks_every_record",
+        "test_floor_migration_rejects_actual_raw_corruptions",
+        "test_actual_standalone_sld_uses_final_paper_contract",
+        "test_actual_standalone_sld_source_ports_and_ink_readback",
+        "test_actual_sld_ink_has_adaptive_contrast_on_light_and_dark",
+        "test_standalone_sld_reader_rejects_real_mutations",
+        "test_actual_standalone_auxiliary_gate_keeps_numeric_and_display_contracts",
+        "test_actual_electrical_raw_migration_checks_complete_record_inventory",
+        "test_electrical_migration_rejects_real_raw_corruption",
+        "test_actual_architecture_raw_migration_checks_complete_record_inventory",
+        "test_architecture_migration_rejects_real_raw_corruption",
+        "test_historical_expected_raw_attributes_keep_exact_insert_parent",
+        "test_historical_owner_migration_preserves_every_other_raw_tag",
+        "test_historical_owner_migration_rejects_unproved_raw_alias"
+      ]
     },
     {
       "file": "tests/unit/test_phase28i_annotation_contract_readback.py",
@@ -1289,7 +1315,16 @@
       "decision": "ci",
       "group": "unit-3",
       "reason": "Backend regression",
-      "evidence": "test_public_quality_binds_verified_package_face_before_any_metrics",
+      "evidence": "test_actual_auxiliary_producer_fits_dimensions_to_final_viewport",
+      "optional_dxf": [
+        "test_public_quality_binds_verified_package_face_before_any_metrics",
+        "test_actual_floor_plan_inventory_does_not_borrow_auxiliary_dimensions",
+        "test_delivered_elevation_inventory_still_requires_every_source_dimension",
+        "test_explicit_dimension_owner_cannot_fall_back_to_default_scale",
+        "test_public_quality_rejects_invalid_delivered_font_before_geometry",
+        "test_legacy_dimension_reader_resolves_own_viewport_not_main_floor_default",
+        "test_quality_rejects_historical_native_truncating_xdata_with_exact_dimension_owner"
+      ],
       "historical_run": "51977471737/unit-3"
     },
     {
@@ -1298,6 +1333,9 @@
       "group": "unit-1",
       "reason": "Backend regression",
       "evidence": "test_public_elevation_pdf_verifier_requires_source_dimension_ink_on_every_face",
+      "optional_dxf": [
+        "test_archived_dxf_package_exact_defect_inventory"
+      ],
       "historical_run": "51977471737/unit-1"
     },
     {

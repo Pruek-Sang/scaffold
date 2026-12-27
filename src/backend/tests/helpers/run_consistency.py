@@ -1148,6 +1148,8 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         values = _workbook_values(files[code])
         assert values["design_run_id"] == run_id
         rows = json.loads(values["boq_truth_payload_json"])
+        if delivery:
+            delivery.prices(code, rows, values["boq_truth_status"])
         # A document without one priced line has proved no price, so it may not say PASS.
         assert values["boq_truth_status"] == ("PASS" if rows else "PRICE_PENDING"), values["boq_truth_status"]
         assert metadata[code]["boq_truth_status"] == values["boq_truth_status"]
@@ -3252,14 +3254,16 @@ async def check_run_outputs(client, headers, config, session, project, run, case
 
     check("CALCULATIONS", calculated)
 
+    # Preserve the result of the file and quantity checks separately from the
+    # pricing disposition below. An empty priced schedule needs measured lines.
+    if delivery:
+        delivery.documents(export_ids, files, metadata, ledger)
     for code in BOQ_CODES:
         # The summary repeats what the document says about itself: no price is not a pass.
         if ledger[code]["status"] == "PASS" and metadata[code]["boq_truth_status"] == "PRICE_PENDING":
             ledger[code]["status"] = "PRICE_PENDING"
     for code in RECORD_ONLY & ledger.keys():
         ledger[code]["record_only"] = True
-    if delivery:
-        delivery.documents(export_ids, files, metadata, ledger)
     if directory:
         with (directory / f"consistency-{case}.json").open("x", encoding="utf8") as out:
             json.dump({"source": os.environ["GITHUB_SHA"], "workflow": os.environ["GITHUB_RUN_ID"],

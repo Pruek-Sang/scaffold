@@ -1,5 +1,6 @@
 """Follow the first Brief through real API responses and the persisted export manifests."""
 
+from collections import Counter
 from contextlib import contextmanager
 from hashlib import sha256
 import json
@@ -12,7 +13,7 @@ from shapely.geometry import Polygon
 from sqlalchemy import select
 
 from app.models.run_results import BOQItem, CalcResult
-from tests.semantic.test_document_generators import EXPECTED_CODES
+from tests.semantic.test_document_generators import check_delivery_registry
 
 
 def _index(rows, field):
@@ -131,20 +132,37 @@ class BriefDelivery:
             assert boq["grand_total_thb"] == pytest.approx(float(self.summary["boq_grand_total_thb"]), abs=0.005)
             finishes = [r for r in self.results["boq"]["items"] if r["kind"] == "floor_finish"]
             assert len(finishes) == len(self.source)
-            by_room = {key: r["quantity"] for r in finishes for key in r["quantity_trace"]}
-            assert by_room.keys() == drawn.keys()
-            for key, quantity in by_room.items():
-                assert quantity == pytest.approx(drawn[key]["area_m2"] * 1.05, abs=0.011), key
+            by_id = _index(finishes, "item_id")
+            for key, room in drawn.items():
+                item = by_id[f"BOQ-ARCH-FLOOR-{key}"]
+                assert item["quantity_evidence_id"] == f"boq.floor_finish.{key}"
+                assert item["quantity_trace"] == {key: item["quantity"]}
+                assert item["quantity"] == pytest.approx(room["area_m2"] * 1.05, abs=0.011), key
             self.evidence["priced_thb"] = boq["grand_total_thb"]
+
+    def prices(self, code, rows, status):
+        """Bind each schedule to exactly its priced Run lines, including multiplicity."""
+        sections = {
+            "BOQ-ARCH": {"architecture"}, "BOQ-CONC": {"civil", "structural"},
+            "BOQ-DW": {"door_window"}, "BOQ-ELEC": {"electrical"}, "BOQ-SAN": {"sanitary"},
+        }
+        expected = Counter(
+            (r["discipline"], r["price_snapshot"]["quantity_evidence_id"])
+            for r in self.priced.values() if r["discipline"] in sections[code]
+        )
+        assert Counter((r["discipline"], r["quantity_evidence_id"]) for r in rows) == expected
+        assert status == ("PASS" if expected else "PRICE_PENDING")
+        self.evidence.setdefault("pricing", {})[code] = {"status": status, "priced_rows": len(rows)}
 
     def registry(self, available):
         with self.stage("Registry"):
-            assert len(available) == 32 and set(available) == EXPECTED_CODES | {"FLR-PLAN-DXF"}
-            self.files = {code: {"status": "BLOCKED"} for code in sorted(available)}
+            active = check_delivery_registry(available)
+            self.files = {code: {"status": "BLOCKED"} for code in sorted(active)}
 
     def documents(self, ids, files, metadata, ledger):
         with self.stage("Documents"):
-            assert len(set(ids.values())) == len(ids)
+            active_ids = [ids[code] for code in self.files if code in ids]
+            assert len(set(active_ids)) == len(active_ids)
             failures = []
             for code in self.files:
                 try:
@@ -186,6 +204,8 @@ class BriefDelivery:
         rows = [heading, "", "| Stage | Result |", "|---|---|"]
         rows.extend(f"| {name} | {status} |" for name, status in self.stages.items())
         rows.extend(f"| {code} | {data['status']} |" for code, data in self.files.items())
+        for code, price in sorted(self.evidence.get("pricing", {}).items()):
+            rows.append(f"| {code} price · {price['priced_rows']} priced rows | {price['status']} |")
         table = "\n".join(rows) + "\n\n"
         if self.directory:
             self.directory.mkdir(parents=True, exist_ok=True)

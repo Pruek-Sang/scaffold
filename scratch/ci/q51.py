@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parents[2]
 # Sorted LF-delimited paths in unlisted_tests.json on #256, including a final LF.
 PATH_DIGEST = "4dd8874df6f6f9876d3f06329d3cdb94394bae6d492e911fa447d8efb2ea11de"
 FUTURE_PDPA = {"test_user_data_export_endpoint_exists", "test_user_erasure_endpoint_exists"}
+WAVE_ZERO = "tests/db/test_wave_0_migration.py"
 
 
 def inventory(root: Path = ROOT) -> list[dict]:
@@ -52,17 +53,19 @@ def registered_files(root: Path) -> set[str]:
     """Fast must flag a removed matrix or a broken link to its runner."""
     import yaml
 
-    workflow = root / ".github/workflows/q51.yml"
+    workflow = root / ".github/workflows/scaffold.yml"
     config = yaml.load(workflow.read_text(encoding="utf8"), Loader=yaml.BaseLoader)
-    for event in ("push", "pull_request"):
-        if "main" not in config["on"][event]["branches"]:
-            raise ValueError(f"Missing Q51 main {event} trigger")
+    events = config["on"]
     jobs = config["jobs"]
-    matrix = jobs["backend"]["strategy"]["matrix"]
-    if ("needs.inventory.outputs.groups" not in matrix["group"]
-            or "steps.inventory.outputs.groups" not in jobs["inventory"]["outputs"]["groups"]):
+    plan = jobs["q51-inventory"]
+    if ("push" not in events or "main" not in events["pull_request"]["branches"]
+            or "refs/heads/main" not in plan["if"] or "pull_request" not in plan["if"]):
+        raise ValueError("Missing Q51 main or pull request trigger")
+    matrix = jobs["q51-backend"]["strategy"]["matrix"]
+    if ("needs.q51-inventory.outputs.groups" not in matrix["group"]
+            or "steps.inventory.outputs.groups" not in plan["outputs"]["groups"]):
         raise ValueError("Q51 job matrix must use the reviewed inventory")
-    for job, argument in (("inventory", "matrix"), ("backend", '"$Q51_GROUP"')):
+    for job, argument in (("q51-inventory", "matrix"), ("q51-backend", '"$Q51_GROUP"')):
         if not any(f"scratch/ci/q51.py {argument}" in step.get("run", "")
                    for step in jobs[job]["steps"]):
             raise ValueError(f"Missing Q51 runner in {job}")
@@ -115,6 +118,21 @@ def run_file(row: dict, directory: Path, out: Path) -> dict:
                 optional_dxf=row.get("optional_dxf", []), exit=result.returncode, ok=ok)
 
 
+def isolate_base_downgrade() -> None:
+    """Give Wave 0 a private copy before any test changes the migrated service DB."""
+    import psycopg2
+
+    conn = psycopg2.connect(host="127.0.0.1", port=5432, dbname="postgres", user="postgres",
+                            gssencmode="disable", connect_timeout=5)
+    try:
+        conn.autocommit = True
+        with conn.cursor() as cur:
+            # Fail on an existing database. The job's disposable PG service owns both.
+            cur.execute("CREATE DATABASE scaffold_test TEMPLATE scaffold_ci")
+    finally:
+        conn.close()
+
+
 def main(group: str) -> None:
     rows = [r for r in inventory() if r["decision"] == "ci"]
     if group == "matrix":
@@ -139,7 +157,13 @@ def main(group: str) -> None:
     local_database(5432, None)
     with TemporaryDirectory() as tmp:
         run_suite("migrate", Path(tmp))
+        if any(row["file"] == WAVE_ZERO for row in selected):
+            isolate_base_downgrade()
         for row in selected:
+            # Downgrade to base drops admin.roles. Subsequent pytest sessions seed it
+            # before their own Alembic fixtures can run, including the Wave 1 suite.
+            if row["file"] == WAVE_ZERO:
+                local_database(5432, None, "scaffold_test")
             if row["file"] == "tests/live/test_wave_2_3_live.py":
                 # This module uses the in-process AsyncClient against the pinned local database.
                 env["RUN_LIVE_WAVE23"] = "1"
@@ -150,6 +174,9 @@ def main(group: str) -> None:
                 result = dict(file=row["file"], ok=False, error=type(exc).__name__)
             finally:
                 env.pop("RUN_LIVE_WAVE23", None)
+                if row["file"] == WAVE_ZERO:
+                    local_database(5432, None)
+                    run_suite("migrate", Path(tmp))
             results.append(result)
             print(result, flush=True)
     report = dict(revision=revision, run=env["GITHUB_RUN_ID"], attempt=env["GITHUB_RUN_ATTEMPT"],
