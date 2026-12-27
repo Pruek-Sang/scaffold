@@ -179,6 +179,28 @@ async def _load_child_geometry_rows(
     return list(result.scalars().all())
 
 
+def _lost_source_rows(
+    calc_count: Any, priced_count: Any, mep_counts: Any,
+    calc_results: Sequence[Any], boq_items: Sequence[Any], geom_data: dict[str, Any],
+) -> list[str]:
+    """Report shortfalls against the rows saved when the run finished."""
+    recorded = mep_counts if isinstance(mep_counts, dict) else {}
+    pairs = [
+        ("calculation results", calc_count, len(calc_results)),
+        # Only priced rows were persisted. The full BOQ count includes items awaiting rates.
+        ("priced BOQ rows", priced_count, len(boq_items)),
+    ]
+    pairs += [(label, recorded.get(key), len(geom_data.get(table) or [])) for label, key, table in (
+        ("electrical circuits", "electrical_circuits", "electrical_circuits"),
+        ("electrical devices", "electrical_devices", "electrical_device_placements"),
+        ("sanitary fixtures", "sanitary_fixtures", "plumbing_fixture_placements"),
+        ("sanitary segments", "sanitary_segments", "plumbing_segments"),
+    )]
+    # An older run without a count proves nothing, so it is never refused here.
+    return [f"{label} {found}/{count}" for label, count, found in pairs
+            if type(count) is int and found < count]
+
+
 def _export_content_bytes(
     content: bytes | bytearray | memoryview | None,
 ) -> bytes | None:
@@ -2263,6 +2285,28 @@ class ExportService:
 
         return design_run, project, rooms, calc_results, boq_items, geom_data, spec_version
 
+    async def _refuse_lost_source_rows(
+        self, db: AsyncSession, run_id: uuid.UUID,
+        calc_results: Sequence[CalcResult], boq_items: Sequence[BOQItem], geom_data: dict[str, Any],
+    ) -> None:
+        """Check every new export, including draft review, without changing access to issued files."""
+        recorded = (await db.execute(select(
+            DesignRun.result_summary["calc_result_count"].label("calc_count"),
+            DesignRun.result_summary["boq_priced_row_count"].label("priced_count"),
+            DesignRun.result_summary["mep_materialized"].label("mep_counts"),
+        ).where(DesignRun.id == run_id))).one_or_none()
+        if recorded is None:
+            # The run disappeared between loading its sources and checking its summary.
+            raise ValueError(f"DesignRun {run_id} not found")
+        lost = _lost_source_rows(
+            recorded.calc_count, recorded.priced_count, recorded.mep_counts, calc_results, boq_items, geom_data,
+        )
+        if lost:
+            raise ValueError(
+                f"RUN_SOURCE_ROWS_LOST: DesignRun {run_id} no longer has all of its saved rows "
+                f"({', '.join(lost)}). A new file would be incomplete. Use the files already issued for this run."
+            )
+
     async def generate_all(
         self,
         db: AsyncSession,
@@ -2291,6 +2335,7 @@ class ExportService:
     ) -> list[dict[str, Any]]:
         mark = asyncio.get_running_loop().time()
         loaded = await self._load_generation_data(db, design_run_id)
+        await self._refuse_lost_source_rows(db, design_run_id, loaded[3], loaded[4], loaded[5])
         load_seconds = asyncio.get_running_loop().time() - mark
         project_id = loaded[0].project_id
         source = _build_generator_input(*loaded)
@@ -2487,6 +2532,7 @@ class ExportService:
             db,
             design_run_id,
         )
+        await self._refuse_lost_source_rows(db, design_run_id, calc_results, boq_items, geom_data)
 
         # Build input
         generator_input = _build_generator_input(
