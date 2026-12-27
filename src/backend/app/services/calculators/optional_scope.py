@@ -10,7 +10,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, model_validator
 
 from app.core.money import line_total_thb, sum_thb
-from app.services.calculators.boq_selection import floor_code
+from app.services.calculators.boq_selection import FLOOR_USES, floor_code
 
 if TYPE_CHECKING:
     from app.services.generators.base import GeneratorInput
@@ -150,7 +150,7 @@ def _existing(data: GeneratorInput, review: dict[str, Any]) -> set[str]:
             if row.get(key):
                 refs.add(_norm(str(row[key])))
     for source in (data.calc_results.get("boq") or {}).get("items", []):
-        for key in ("quantity_evidence_id", "catalog_code"):
+        for key in ("item_id", "quantity_evidence_id", "catalog_code"):
             if source.get(key):
                 refs.add(_norm(str(source[key])))
         for obj in source.get("quantity_source_ids") or []:
@@ -198,8 +198,10 @@ def _paved(data: GeneratorInput) -> set[str]:
         if _norm(str(room.get("id") or room.get("room_id") or "")) not in room_ids:
             continue
         use = floor_code(room.get("room_type") or room.get("type")) or ""
+        # The floor plan and BOQ-ARCH print the surface code, such as FL3, and the name of its use.
         names = (room.get("room_code"), room.get("name"), estimate_room_label(room),
-                 estimate_room_label({"name": room.get("name")}), *_OUTDOOR_USES.get(use, ()))
+                 estimate_room_label({"name": room.get("name")}), use, *FLOOR_USES.get(use, ())[1:2],
+                 *_OUTDOOR_USES.get(use, ()))
         refs.update(_norm(str(name)) for name in names if name)
     return refs | room_ids
 

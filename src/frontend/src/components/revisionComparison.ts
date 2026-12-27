@@ -31,6 +31,12 @@ export interface RevisionLine {
   geometry?: string;
   /** The row disagrees with its own source, so its amount proves no difference. */
   conflicted?: boolean;
+  /** Only the reference is known, so a missing name or quantity is not a change. */
+  unmeasured?: boolean;
+  /** The name is the raw takeoff text, worded unlike the name of a priced row. */
+  takeoffName?: boolean;
+  /** The source gave no single discipline, so this row cannot be paired. */
+  unpaired?: boolean;
 }
 
 const VAT_SYNONYMS: Record<string, string> = {
@@ -47,6 +53,8 @@ const STATED_VAT = new Set([
 
 function vatBasis(value?: string | null): string | null {
   const key = value?.trim().toUpperCase();
+  // A recorded "unconfirmed" says no more than an empty basis.
+  if (key === "UNCONFIRMED") return null;
   return key ? (VAT_SYNONYMS[key] ?? key) : null;
 }
 
@@ -76,10 +84,12 @@ function rooms(plan: CanvasDataDTO): RevisionLine[] {
   );
 }
 
-function items(
-  review: EstimateReview,
-  rows: (EstimateEntry & { discipline?: string })[],
-): RevisionLine[] {
+type EstimateRow = EstimateEntry & { discipline?: string };
+
+// Measured work whose price row is lost. The review lists it with the scope.
+const isLost = (row: EstimateRow) => row.status === "MISSING";
+
+function items(review: EstimateReview, rows: EstimateRow[]): RevisionLine[] {
   const conflicts = new Set(review.conflicts);
   return rows.map((row) => ({
     ref: row.ref,
@@ -89,15 +99,17 @@ function items(
     status: row.status,
     unit: row.unit,
     quantity: row.quantity,
-    rate: row.status === "UNPRICED" ? null : row.rate,
+    rate: row.status === "UNPRICED" ? null : (row.rate ?? null),
     vatBasis: vatBasis(row.vat_basis),
     amount: row.status === "UNPRICED" ? null : row.amount,
     conflicted: conflicts.has(row.ref),
+    takeoffName: isLost(row),
+    unpaired: isLost(row) && !row.discipline,
   }));
 }
 
 function budget(review: EstimateReview): RevisionLine[] {
-  return (review.boq_budget?.items ?? []).map((row) => ({
+  const rows = (review.boq_budget?.items ?? []).map((row) => ({
     ref: row.ref,
     name: row.name,
     code: row.code,
@@ -109,6 +121,26 @@ function budget(review: EstimateReview): RevisionLine[] {
     vatBasis: vatBasis(row.vat_basis),
     status: "PROVISIONAL",
   }));
+  // Work without a rate is still in the design. Its amount is unknown, not removed.
+  const source = [...review.pending, ...review.scope];
+  const unpriced = [...new Set(review.boq_budget?.unmatched ?? [])].map(
+    (ref) => {
+      const line = source.find((row) => row.ref === ref);
+      const quantity = line?.quantity ?? null;
+      return {
+        ref,
+        name: line?.name ?? ref,
+        discipline: "",
+        quantity,
+        unit: line?.unit ?? null,
+        amount: null,
+        rate: null,
+        status: quantity == null ? "UNMEASURED" : "UNPRICED",
+        unmeasured: quantity == null,
+      };
+    },
+  );
+  return [...rows, ...unpriced];
 }
 
 // The evidence reference identifies a measurement, not a database row ID.
@@ -124,12 +156,26 @@ function index(rows: RevisionLine[]) {
   return result;
 }
 
+/** The code belongs to the price, so losing the price does not change the spec. */
+function codeChanged(a: RevisionLine, b: RevisionLine) {
+  if (hasMoney(a) !== hasMoney(b) && (hasMoney(a) ? b : a).code == null)
+    return false;
+  // A code left out of the response is as unknown as a null one.
+  return (a.code ?? null) !== (b.code ?? null);
+}
+
+function nameChanged(a: RevisionLine, b: RevisionLine) {
+  return !!a.takeoffName === !!b.takeoffName && a.name !== b.name;
+}
+
 function changesBetween(a: RevisionLine, b: RevisionLine) {
   const changes: Change[] = [];
-  if (a.name !== b.name || a.code !== b.code || a.unit !== b.unit)
-    changes.push("spec");
-  if (a.geometry !== b.geometry) changes.push("geometry");
-  if (a.quantity !== b.quantity) changes.push("quantity");
+  if (!a.unmeasured && !b.unmeasured) {
+    if (nameChanged(a, b) || codeChanged(a, b) || a.unit !== b.unit)
+      changes.push("spec");
+    if (a.geometry !== b.geometry) changes.push("geometry");
+    if (a.quantity !== b.quantity) changes.push("quantity");
+  }
   if (a.status !== b.status) changes.push("status");
   if (a.amount !== b.amount || a.rate !== b.rate) changes.push("price");
   // The same figure with another tax basis is a different price.
@@ -150,12 +196,16 @@ export function compareLines(
   const differences: Difference[] = [];
   const a = index(before),
     b = index(after);
+  const unpaired = new Set(
+    [...before, ...after].filter((row) => row.unpaired).map((row) => row.ref),
+  );
   for (const key of new Set([...a.keys(), ...b.keys()])) {
     const left = a.get(key) ?? [],
       right = b.get(key) ?? [];
     const first = left[0],
       second = right[0];
-    if (!(first ?? second)?.ref || left.length > 1 || right.length > 1) {
+    const ref = (first ?? second)?.ref;
+    if (!ref || left.length > 1 || right.length > 1 || unpaired.has(ref)) {
       // Preserve all ambiguous lines without making up pairings or amounts.
       for (const row of left)
         differences.push({
@@ -207,6 +257,14 @@ export function compareLines(
   return differences;
 }
 
+const estimateRows = (review: EstimateReview): EstimateRow[] => [
+  ...review.prices,
+  ...review.pending,
+  ...review.scope.filter(isLost),
+];
+const scopeRows = (review: EstimateReview) =>
+  review.scope.filter((row) => !isLost(row));
+
 export function compareRevisions(a: RevisionSnapshot, b: RevisionSnapshot) {
   const unavailable: ComparisonSection[] = [];
   const differences: Difference[] = [];
@@ -223,15 +281,15 @@ export function compareRevisions(a: RevisionSnapshot, b: RevisionSnapshot) {
       differences.push(
         ...compareLines(
           "items",
-          items(left, [...left.prices, ...left.pending]),
-          items(right, [...right.prices, ...right.pending]),
+          items(left, estimateRows(left)),
+          items(right, estimateRows(right)),
         ),
       );
       differences.push(
         ...compareLines(
           "scope",
-          items(left, left.scope),
-          items(right, right.scope),
+          items(left, scopeRows(left)),
+          items(right, scopeRows(right)),
         ),
       );
     }
