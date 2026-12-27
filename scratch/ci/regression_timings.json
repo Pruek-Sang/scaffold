@@ -7,6 +7,7 @@
       "additions": [
         "tests/api/test_brief_configuration.py::test_every_province_reaches_the_spec_with_its_region",
         "tests/api/test_brief_configuration.py::test_region_follows_the_province_until_the_owner_picks_one",
+        "tests/api/test_brief_configuration.py::test_open_land_in_the_brief_raises_the_wind_of_the_frame",
         "tests/api/test_brief_configuration.py::test_a_brief_names_its_province_only_as_a_location",
         "tests/unit/test_sanitary_route_design.py::test_upper_drains_hide_over_the_lower_ceiling_unless_a_beam_is_there[3.45-True]",
         "tests/unit/test_sanitary_route_design.py::test_upper_drains_hide_over_the_lower_ceiling_unless_a_beam_is_there[2.8-False]",
@@ -413,6 +414,7 @@
         "tests/unit/test_roof_site_wind.py::test_regional_rain_is_frozen_with_the_gutters_and_earlier_runs_still_replay",
         "tests/unit/test_roof_site_wind.py::test_wall_wind_of_the_province_reaches_gables_and_lintels",
         "tests/unit/test_roof_site_wind.py::test_a_meter_below_the_load_names_the_utilities_to_ask",
+        "tests/unit/test_roof_site_wind.py::test_ground_without_a_report_stays_within_the_regulation",
         "tests/unit/test_phase27g_mep_contract.py::test_a_small_meter_is_kept_only_below_the_utility_load",
         "tests/unit/test_opening_details.py::test_lintels_take_the_wall_wind_frozen_with_the_run",
         "tests/unit/test_structural_basis_register.py::test_the_province_shows_its_seismic_reference_as_not_calculated",

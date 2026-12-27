@@ -145,6 +145,8 @@ class ConversationState:
         # A new location replaces the earlier one, as its region does below.
         if turn_site.get("province"):
             merged_site["province"] = turn_site["province"]
+        if turn_site.get("wind_exposure"):
+            merged_site["wind_exposure"] = turn_site["wind_exposure"]
 
         solar = mapping.get("solar") or {}
         if solar.get("intent") in {"none", "ready", "installed"}:

@@ -49,6 +49,11 @@ _ACCESS_SIDE = re.compile(
     rf"{_VEHICLE_ACCESS}\s*(?:อยู่|ให้อยู่|ต้องอยู่)?\s*"
     r"(?:บ้าน|ข้างบ้าน|ด้านข้าง)?\s*(?:ทาง|ฝั่ง|ด้าน|ข้าง)?\s*(ซ้าย|ขวา)"
 )
+# Land beside the sea or in open fields takes a higher wind. A sea view, a style or a denial does not count.
+_OPEN_LAND = re.compile(
+    r"(?<!ไม่)(?<!ไม่ได้)(?<!ไม่อยู่)(?<!สไตล์)(?<!สไตล์บ้าน)(?<!แบบ)(?<!เหมือน)(?:ติด|ริม|ชาย)(?:ทะเล|ชายหาด|หาด)"
+    r"|กลางทุ่ง|ที่ดินโล่ง|ที่โล่งแจ้ง"
+)
 _WASTEWATER_SIDE = re.compile(
     r"(?:บ่อส้วม|บ่อน้ำทิ้ง|บ่อบำบัด|ถังบำบัด)\s*(?:อยู่|ไว้|ติดตั้ง)?\s*(?:ฝั่ง|ด้าน|ข้าง)?"
     r"\s*(ซ้าย|ขวา|หน้า(?:บ้าน)?|หลัง(?:บ้าน)?)"
@@ -94,6 +99,8 @@ def map_brief_text(content: str, *, explicit_tier: str | None = None, input_type
         site["province"] = province
         # Prices and soil follow the province unless the brief also names a region.
         program.setdefault("region_code", PROVINCE_REGION[province])
+    if _OPEN_LAND.search(text):
+        site["wind_exposure"] = "open_coastal"
     for location in _WASTEWATER_SIDE.finditer(text):
         label = location[1]
         site["wastewater_tank_side"] = (

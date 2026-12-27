@@ -17,6 +17,7 @@ from src.shared.utils.thai_provinces import PROVINCE_ALIASES
 
 SCHEMA = "scaffold.roof_site_wind/1"
 REFERENCE_PROVINCE = "กรุงเทพมหานคร"
+OPEN_LAND = "open_coastal"
 SOURCE = "มยผ. 1311-50"
 # Reference speed in m/s and typhoon factor.
 GROUPS: dict[str, tuple[float, float]] = {
@@ -92,11 +93,13 @@ def site_wind(site: Any = None) -> dict[str, Any]:
         if inside or not district and math.prod(GROUPS[other]) > math.prod(GROUPS[group]):
             group = other
     speed, typhoon = GROUPS[group]
+    # The roof always uses open terrain. Walls and the main structure read this key. Older records do not have it.
+    exposure = {"wind_exposure": OPEN_LAND} if _text(site, "wind_exposure") == OPEN_LAND else {}
     return {
         "schema": SCHEMA, "province": province, "district": district or None, "status": status, "note": note,
         "group": group, "v50_m_s": speed, "typhoon_factor": typhoon, "terrain": "A",
         "terrain_basis": "Open terrain. Clause 2.4.1 requires it up to 25 m/s and it is the safe choice above that",
-        "importance": "normal", "source": SOURCE, "engineer_hold": True,
+        "importance": "normal", "source": SOURCE, "engineer_hold": True, **exposure,
     }
 
 

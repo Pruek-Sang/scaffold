@@ -112,6 +112,8 @@ _group("บ้านและห้อง", [
 ])
 _group("ที่ดินและทิศ", [
     ("site.province", "จังหวัด", "", PROVINCE_CHOICES),
+    ("site.wind_exposure", "สภาพรอบที่ดิน", "", [
+        ("urban_suburban", "ในเมืองหรือชานเมือง"), ("open_coastal", "ที่โล่งหรือชายทะเล")]),
     ("site.plot_width_m", "หน้ากว้าง", "ม.", []),
     ("site.plot_depth_m", "ความลึก", "ม.", []),
     ("site.land_area_sqw", "เนื้อที่ตามเอกสาร", "ตร.ว.", []),

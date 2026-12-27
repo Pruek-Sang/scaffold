@@ -40,6 +40,8 @@ def resolve_residential_inputs(snapshot,roof,site,*,floor_count,structure_type):
     exposure,exposure_source=_leaf(roof,"wind_exposure")
     pressure,pressure_source=_leaf(roof,"wind_reference_kn_m2")
     if exposure is None:
+        exposure,exposure_source=_leaf(site,"wind_exposure")
+    if exposure is None:
         exposure,exposure_source="urban_suburban","DEFAULT_ASSUMPTION"
     minima={"urban_suburban":.6,"open_coastal":1.}
     minimum=minima.get(exposure) if isinstance(exposure,str) else None

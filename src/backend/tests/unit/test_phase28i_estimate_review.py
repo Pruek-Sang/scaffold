@@ -979,7 +979,8 @@ def test_draft_soil_and_three_phase_do_not_invent_site_or_breaker_data():
         profile = resolve_civil_v2_profile(spec)
         assert profile["framing_policy"]["foundation_mode"] == ("pile_cap" if region == "central_bkk" else "isolated")
         assert profile["soil"]["soil_test_required"]
-        assert profile["soil"]["allowable_bearing_kpa"] == choice["region"]["default_soil_bearing_kpa"]
+        # Without a soil report no region goes above the value of the regulation.
+        assert profile["soil"]["allowable_bearing_kpa"] == 50.0 <= choice["region"]["default_soil_bearing_kpa"]
         assert apply_regional_soil({"civil": {"soil_bearing_kpa": 200}}, choice) is None
     el = dict(phase_count=3, voltage_ll=400, voltage_ln=230, main_breaker_a=63,
               circuits=[dict(poles=3, circuit_id="C-01"), dict(poles=1, circuit_id="C-02")])

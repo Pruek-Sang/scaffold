@@ -293,6 +293,9 @@ def test_quantities_keep_systems_apart_and_out_of_the_price(drafted):
     multi = grease_coordination({"nodes": [gt, second]})
     assert len(multi["connections"]) == 2 and multi["volume_equivalent_s"] == 37.5
     assert before == works
+    sized = {"nodes": [gt], "treatment": {"occupants": 6}}
+    assert [grease_coordination({**sized, "treatment": {"occupants": n}})["guidance_l"] for n in (4, 5, 6, 10, 11, None)] == [
+        170.0, 170.0, 340.0, 340.0, None, None]
 
 
 def test_head_check_includes_the_tank_and_pump_pipes(drafted):

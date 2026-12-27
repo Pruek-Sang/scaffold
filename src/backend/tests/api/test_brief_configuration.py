@@ -377,6 +377,35 @@ def test_every_province_reaches_the_spec_with_its_region() -> None:
     assert _brief_region({}) == _brief_region({"site": {"province": "Atlantis"}}) == "central_bkk"
 
 
+def test_open_land_in_the_brief_raises_the_wind_of_the_frame() -> None:
+    from app.schemas.brief import CardEdits
+    from app.services.brief_configuration import configure_turn
+    from app.services.calculators.province_basis import reference_wind_kpa
+    from app.services.calculators.roof_site_wind import site_wind
+    from src.ai.nlp.conversation_state import advance_turn, create_initial_state
+    from src.ai.nlp.spec_compiler import SpecCompiler
+    from src.ai.rag.brief_contract import map_brief_text
+
+    def site(text: str, fields: dict | None = None) -> dict:
+        state = create_initial_state(UUID(int=1))
+        if fields:
+            configure_turn(state, map_brief_text(text), CardEdits(fields=fields), preview=True)
+        else:
+            advance_turn(state, map_brief_text(text), text)
+        return SpecCompiler([]).compile(state.merged_mapping, state.confidence)["site"]
+
+    # Bangkok's speed on open land is the 1.0 kN/m2 of the regulation. A faster province adds its own ratio.
+    for text, wind in (("บ้าน 2 ชั้น ที่ดินติดทะเล", 1.0), ("บ้าน 2 ชั้น สร้างที่จังหวัดภูเก็ต ริมหาด", 1.17)):
+        assert reference_wind_kpa(site(text)) == wind
+    card = site("บ้าน 2 ชั้น", {"site.wind_exposure": "open_coastal"})
+    assert reference_wind_kpa(card) == 1.0 and site_wind(card)["wind_exposure"] == "open_coastal"
+    # The frozen site of a roof design keeps the exposure for the wall wind.
+    assert reference_wind_kpa(site_wind(card)) == 1.0
+    for text in ("บ้าน 2 ชั้น ไม่ติดทะเล", "บ้าน 2 ชั้น สไตล์ริมทะเล", "บ้าน 2 ชั้น พื้นที่โล่ง"):
+        plain = site(text)
+        assert "wind_exposure" not in site_wind(plain) and reference_wind_kpa(plain) == 0.60
+
+
 def test_region_follows_the_province_until_the_owner_picks_one() -> None:
     from app.schemas.brief import CardEdits
     from app.services.brief_configuration import configure_turn

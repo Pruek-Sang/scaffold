@@ -222,3 +222,17 @@ def test_a_meter_below_the_load_names_the_utilities_to_ask() -> None:
     assert meter_load_excess("15(45) A 1P", 39.01) == [("กฟน.", 30.0), ("กฟภ.", 36.0)]
     assert meter_load_excess("15(45) A 1P", 33.0) == [("กฟน.", 30.0)]
     assert meter_load_excess("30(100) A 1P", 67.91) == meter_load_excess("-", 500.0) == []
+
+
+def test_ground_without_a_report_stays_within_the_regulation() -> None:
+    from app.services.calculators.civil_v2.profile_v2 import ASSUMED_PILE_SAFE_LOAD_KN
+    from app.services.calculators.estimate_reference import preliminary_basis, regional_factors
+    from app.services.calculators.province_basis import draft_bearing_kpa, no_report_pile_kn
+
+    for code in regional_factors():
+        basis = preliminary_basis(code, "full_rcbo_din_rail")
+        for pile in (True, False):
+            assert draft_bearing_kpa(basis["region"], basis["spread_bearing_kpa"], pile) == 50.0
+    # Friction per metre of perimeter: 50 kN to 10 m, 95 kN to 15 m, then 13 kN for each metre.
+    assert [round(no_report_pile_kn(1.0, length), 6) for length in (10.0, 15.0, 21.0)] == [50.0, 95.0, 173.0]
+    assert ASSUMED_PILE_SAFE_LOAD_KN == 152.2

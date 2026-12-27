@@ -17,6 +17,8 @@ import math
 from copy import deepcopy
 from typing import Any
 
+from app.services.calculators.province_basis import no_report_pile_kn
+
 CIVIL_METHOD_VERSION_V2 = "TH_RESIDENTIAL_RC_LEVEL2/2"
 CIVIL_V2_PROFILE_SCHEMA = "scaffold.civil_v2_profile/2"
 
@@ -26,9 +28,12 @@ CIVIL_V2_PROFILE_SCHEMA = "scaffold.civil_v2_profile/2"
 # so 16.50 m² * 2.942 kN/m² = 48.543 kN exact.
 PASSENGER_PARKING_LL_KN_M2 = 2.942
 
-# The Bangkok profile of the preliminary price book names an I-22 pile of 21 m with a safe load of 15-20 t.
-# ASSUMED: its upper value, 20 x 9.80665 kN rounded down. A soil report and the pile maker replace it.
-ASSUMED_PILE_SAFE_LOAD_KN = 196.1
+# The Bangkok profile of the preliminary price book names an I-22 pile of 21 m with a safe load of 15-20 t. Its upper
+# value needs a soil report. Without one the regulation allows the shaft friction only, here on the 0.88 m around the
+# 220 x 220 mm outline. ASSUMED: clay for the full length. A soil report and the pile maker replace it.
+ASSUMED_PILE_SAFE_LOAD_KN = round(no_report_pile_kn(0.88, 21.0), 1)
+# The value of earlier Runs: 20 x 9.80665 kN rounded down.
+EARLIER_PILE_SAFE_LOAD_KN = 196.1
 
 
 # Royal Gazette 140, part 54 A, 6 Sep 2566, clause 11, groups 6 and 7.

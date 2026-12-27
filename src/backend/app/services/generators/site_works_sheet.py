@@ -376,6 +376,11 @@ def _coordination_notes(works: dict[str, Any]) -> list[str]:
         for mark, sink in grease["connections"]:
             notes.append(f"{mark} ซิงก์ {sink} · {grease['assumed_l_per_sink']:g} ลิตร "
                          f"÷ DU {grease['drainage_unit_lps']:g} ลิตร/วินาที = {grease['volume_equivalent_s']:g} วินาที")
+        if (need := grease["guidance_l"]) is not None:
+            total = grease["assumed_l_per_sink"] * len(grease["connections"])
+            notes.append(f"เกณฑ์กรมควบคุมมลพิษ 2537 ผู้อยู่ {grease['occupants']:g} คน ต้องการถังดักไขมัน {need:g} ลิตร "
+                         f"· ในแบบรวม {total:g} ลิตร"
+                         + (" ไม่พอ ต้องย้ายไปถังนอกบ้านหรือเพิ่มขนาด" if total < need else ""))
         notes.append("DU เป็นหน่วยน้ำทิ้งในแบบ เวลาที่เทียบเป็นเพียงปริมาตรหารด้วย DU ห้ามใช้เป็นเวลากักหรือเลือกขนาด")
         notes.append("รอวัดอัตราไหลจริง ปริมาตรใช้งาน พื้นที่ใต้ซิงก์และทางล้างถัง ตรวจรุ่นและรอบล้างกับผู้ผลิต")
     return notes

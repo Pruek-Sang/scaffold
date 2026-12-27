@@ -670,6 +670,7 @@ async def create_brief_turn(
 def _brief_draft_reference() -> BriefDraftReference:
     """Read-only defaults for the Brief. The completed run carries any overrides."""
     from app.services.calculators.estimate_reference import preliminary_basis, regional_factors, regional_snapshot
+    from app.services.calculators.province_basis import draft_bearing_kpa
     from app.services.mep_design_basis import effective_mep_rules
 
     regions = {}
@@ -678,7 +679,7 @@ def _brief_draft_reference() -> BriefDraftReference:
         region = basis["region"]
         pile = region["foundation_mode"] == "pile_preliminary_required"
         regions[code] = BriefRegionReference(
-            bearing_kpa=region["default_soil_bearing_kpa"] if pile else basis["spread_bearing_kpa"],
+            bearing_kpa=draft_bearing_kpa(region, basis["spread_bearing_kpa"], pile),
             pile=pile, material_factor=region["material_factor"], labor_factor=region["labor_factor"],
         )
     rules = effective_mep_rules({}, "electrical")

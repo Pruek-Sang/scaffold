@@ -9,7 +9,7 @@ from __future__ import annotations
 import math
 from typing import Any
 
-from app.services.calculators.roof_site_wind import site_wind
+from app.services.calculators.roof_site_wind import OPEN_LAND, site_wind
 from src.shared.utils.thai_provinces import PROVINCE_REGION
 
 
@@ -43,14 +43,38 @@ def design_rain(site: Any) -> tuple[float, str] | None:
     return REGIONAL_RAIN.get(PROVINCE_REGION[name]) if name else None
 
 
+# Ministerial Reg. B.E. 2566 (structures) clause 17, table 2: open or coastal land, up to 10 m high.
+OPEN_LAND_WIND_KPA = 1.0
+
+
 def reference_wind_kpa(site: Any, base_kpa: float = 0.60) -> float:
     """Reference pressure of walls and the main structure, raised by the velocity pressure of the province over Bangkok's.
 
-    An unknown province takes the highest design speed, as the roof does.
+    An unknown province takes the highest design speed, as the roof does. Open or coastal land starts from its own value.
     """
     record, bangkok = site_wind(site), site_wind(None)
+    if record.get("wind_exposure") == OPEN_LAND:
+        base_kpa = max(base_kpa, OPEN_LAND_WIND_KPA)
     ratio = (record["v50_m_s"] * record["typhoon_factor"] / (bangkok["v50_m_s"] * bangkok["typhoon_factor"])) ** 2
     return max(base_kpa, math.ceil(base_kpa * ratio * 100 - 1e-9) / 100)
+
+
+# Without a soil report: Ministerial Reg. B.E. 2566 (foundations) clause 7, clay of medium stiffness or medium dense sand.
+NO_REPORT_BEARING_KPA = 50.0
+
+
+def draft_bearing_kpa(region: dict[str, Any], spread_kpa: float, pile: bool) -> float:
+    """Draft bearing of a region without a soil report. The price book holds higher values for some regions."""
+    return min(float(region["default_soil_bearing_kpa"] if pile else spread_kpa), NO_REPORT_BEARING_KPA)
+
+
+def no_report_pile_kn(perimeter_m: float, length_m: float) -> float:
+    """Safe load of a pile in clay without a soil report, clause 8 of the same regulation. Shaft friction only.
+
+    5 kPa down to 10 m, then 5 + 1.6 y kPa for the y metres between 10 and 15 m, then 13 kPa. Lengths are below ground.
+    """
+    y = min(max(length_m - 10.0, 0.0), 5.0)
+    return perimeter_m * (5.0 * min(length_m, 10.0) + 5.0 * y + 0.8 * y * y + 13.0 * max(length_m - 15.0, 0.0))
 
 
 SEISMIC_SOURCE = "มยผ. 1301/1302-61 ตารางที่ 1.4-1"
