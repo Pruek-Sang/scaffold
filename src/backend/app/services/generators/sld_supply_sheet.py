@@ -12,6 +12,7 @@ from reportlab.lib.units import mm
 from reportlab.pdfgen import canvas as pdf_canvas
 
 from app.services.calculators.branch_route import RISER_ID, SCALE
+from app.services.calculators.equipment_selection import SHOWER_CORD_MM2, SHOWER_REFERENCE, SHOWER_WATTS
 from app.services.calculators.province_basis import meter_load_excess
 from app.services.electrical_route_review import KINDS, route_legs, routed_circuits
 from app.services.generators.electrical_models import ElectricalTopologyModel
@@ -119,7 +120,10 @@ def supply_rows(electrical: dict[str, Any], topology: ElectricalTopologyModel) -
         ["เครื่องทำน้ำร้อน", " , ".join(
             f"{c.circuit_id} {c.load_va:g} VA {c.current_a:.2f} A {c.breaker_display_type} {c.breaker_a:g} A"
             f" {c.wire_size_mm2:g} mm²" for c in heaters) or "ไม่มีวงจร", WAIT if heaters else "–",
-         "รอรุ่นเครื่อง คู่มือกำหนดพิกัด CB สาย และจุดต่อ" if heaters else "ไม่มีในรายการของ Run"],
+         "ไม่มีในรายการของ Run" if not heaters else
+         f"รุ่นเทียบ {SHOWER_REFERENCE} ใช้สาย {SHOWER_CORD_MM2:g} mm² มีสายดิน และสวิตช์ตัดสองขั้ว รอยืนยันรุ่นและ CB"
+         if all(c.load_va <= SHOWER_WATTS and c.wire_size_mm2 >= SHOWER_CORD_MM2 for c in heaters) else
+         "รอรุ่นเครื่อง คู่มือกำหนดพิกัด CB สาย และจุดต่อ"],
         ["ป้องกันไฟดูด", f"มี {len(topology.circuits) - len(bare)} จาก {len(topology.circuits)} วงจร"
          + (f" ไม่มี {' '.join(bare)}" if bare else ""), KEEP if not bare else WAIT, "ทดสอบเวลาตัดหลังติดตั้ง"],
         ["สายดินและหลักดิน", f"{ground['system']} / {ground['earth_electrode']} / ไม่เกิน {ground['earth_resistance_ohm']:g} ohm",

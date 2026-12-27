@@ -70,13 +70,13 @@ FINISHES: dict[str, Finish] = {
     "wall": Finish("M3", "ผนังฉาบเรียบ ทาสีภายนอก", "ARCH-PLAST-EXT", HexColor("#F6F1E6")),
     "gable": Finish("M4", "ผนังปิดหน้าจั่ว", "รอยืนยันราคา", HexColor("#EADFC4")),
     "edge": Finish("M5", "ขอบพื้นและคานชั้นล่าง คสล.", "งานโครงสร้าง", HexColor("#C8C8C4")),
-    "cladding": Finish("M6", "ไม้ตกแต่งผนัง (จากภาพ 3 มิติ)", "ไม่มีใน BOQ", HexColor("#D9AE7C")),
-    "porch": Finish("M7", "ฐานทางเข้าและขั้น (จากภาพ 3 มิติ)", "ไม่มีใน BOQ", HexColor("#B4B4AE")),
-    "canopy": Finish("M8", "เสา คาน กันสาดทางเข้า (จากภาพ 3 มิติ)", "ไม่มีใน BOQ", HexColor("#E3DACB")),
+    "cladding": Finish("M6", "ไม้ตกแต่งผนัง (จากภาพ 3 มิติ)", "ดูงบทั้งหลัง", HexColor("#D9AE7C")),
+    "porch": Finish("M7", "ฐานทางเข้าและขั้น (จากภาพ 3 มิติ)", "ดูงบทั้งหลัง", HexColor("#B4B4AE")),
+    "canopy": Finish("M8", "เสา คาน กันสาดทางเข้า (จากภาพ 3 มิติ)", "ดูงบทั้งหลัง", HexColor("#E3DACB")),
     "window": Finish("M9", "หน้าต่างอะลูมิเนียม กระจก", "A4, A-11", HexColor("#D5E8F0")),
     "door": Finish("M10", "ประตู", "A3, A-11", HexColor("#C79A6B")),
     "recess": Finish("M11", "ผนังด้านในที่จอดรถหรือเฉลียง", "ARCH-PLAST-INT", HexColor("#DDD8CC")),
-    "gutter": Finish("M12", "รางน้ำฝน กว้าง 130 มม.", "ยังไม่ตั้งราคา", HexColor("#A9BFC9")),
+    "gutter": Finish("M12", "รางน้ำฝน กว้าง 130 มม.", "ดูงบทั้งหลัง", HexColor("#A9BFC9")),
     "rain_pipe": Finish("M13", "ท่อน้ำฝน พีวีซี", "SAN-PVC-4", HexColor("#7FA0B5")),
     "roof_tie": Finish("M14", "คานรัดหัวเสา RB (รอวิศวกร)", "A7", HexColor("#AAB6AF")),
 }
@@ -739,7 +739,7 @@ def _tables(
         view.text(x0 + 10, y, finish.code, bold=True)
         view.text(x0 + 18, y, name)
         view.text(x0 + 100, y, f"{areas[key]:.2f} ม²", align="right")
-        view.text(x0 + 103, y, code, colour=STATUS_PRELIM_FG if code == "ไม่มีใน BOQ" else INK_SECONDARY)
+        view.text(x0 + 103, y, code, colour=STATUS_PRELIM_FG if code == "รอยืนยันราคา" else INK_SECONDARY)
     canvas.setStrokeColor(BORDER_SUBTLE)
     canvas.line((split + 1) * mm, (y0 + 3) * mm, (split + 1) * mm, (y0 + height - 3) * mm)
     view.text(split + 4, top, "ช่องเปิดด้านนี้ (ระดับเทียบ ±0.000 หน่วย ม.)", bold=True, size=3.0, colour=ACCENT_NAVY)

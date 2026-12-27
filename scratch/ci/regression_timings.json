@@ -1073,6 +1073,7 @@
         "tests/unit/test_walk_clearance.py::test_carport_shows_cars_of_an_ordinary_size[5.8-2]",
         "tests/unit/test_walk_clearance.py::test_empty_rooms_are_as_wide_as_their_doors",
         "tests/unit/test_walk_clearance.py::test_table_leaves_the_gap_to_the_wall",
+        "tests/unit/test_wall_outlet_review.py::test_bathroom_outlets_rise_and_the_other_rooms_keep_their_level",
         "tests/unit/test_wall_outlet_review.py::test_furniture_hides_a_device_only_at_its_level_and_in_front_of_it",
         "tests/unit/test_wall_outlet_review.py::test_only_outlets_behind_the_counter_rise_and_a_window_stops_them",
         "tests/unit/test_wet_room_details.py::test_details_of_other_runs_or_other_points_never_supply_a_level[design_run_id]",

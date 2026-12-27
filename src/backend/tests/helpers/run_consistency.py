@@ -1377,8 +1377,10 @@ async def check_run_outputs(client, headers, config, session, project, run, case
                 "concrete_rows"]) == len(calculations["civil"]["civil_v2"]["framing"]["column_reactions"])
             assert unbilled.keys() == {"unbilled.drive", "unbilled.lintel", "unbilled.lintel_bars", "unbilled.ring_concrete",
                                        "unbilled.ring_forms", "unbilled.ring_bars", "unbilled.roof_steel", "unbilled.site_drain",
-                                       "unbilled.site_supply", "unbilled.site_incoming", "unbilled.site_chamber"} | (
-                {"unbilled.gable_wall"} if case.startswith("muji") else {"unbilled.guard_bars", "unbilled.guard_glass"})
+                                       "unbilled.site_supply", "unbilled.site_incoming", "unbilled.site_chamber",
+                                       "unbilled.porch", "unbilled.cladding"} | (
+                {"unbilled.gable_wall"} if case.startswith("muji") else {
+                    "unbilled.guard_bars", "unbilled.guard_glass", "unbilled.terrace_seal"})
             assert all(r["quantity"] > 0 and r["status"] == "UNPRICED" for r in unbilled.values())
             allowed = {r["ref"]: r for r in budget["items"] if r["group"] == "unbilled"}
             assert allowed.keys() == unbilled.keys()
@@ -3223,6 +3225,8 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         assert all((row["limit"] is None) == (row["status"] == "NEEDS_LIMIT") and row["place"] for row in rows)
         assert not found["FOOTING_PLACE"]["rows"], found["FOOTING_PLACE"]["rows"]
         assert found["WET_ROOM_OUTLET"]["rows"]
+        # No outlet of a bathroom stays at the low level of the other rooms.
+        assert all(row["value"] >= 1200 for row in found["WET_ROOM_OUTLET"]["rows"]), found["WET_ROOM_OUTLET"]["rows"]
         from app.services.calculators.roof_beam_boxes import beams_through_ceilings, roof_beam_bodies
 
         # No beam passes through a board: each one stands in a wall or in its own box.

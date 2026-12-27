@@ -116,13 +116,14 @@ def equipment_price_snapshot(edition: int = 2) -> dict[str, Any]:
     }
 
 
-def unbilled_price_snapshot() -> dict[str, Any]:
+def unbilled_price_snapshot(edition: int = 2) -> dict[str, Any]:
     """Rates of the work that the model measures and no bill row carries. Codes without an amount use the regional book.
 
-    The upper end of a quoted range is used, because the site has not been surveyed.
+    The upper end of a quoted range is used, because the site has not been surveyed. Edition 1 stays readable for
+    Runs that froze it. Edition 2 adds the terrace waterproofing, the entry porch and the timber look cladding.
     """
-    return {
-        "version": "th-unbilled-20261227-v1", "captured_date": "2026-12-27", "vat_basis": "ASSUMED_EXCLUDED",
+    book = {
+        "version": f"th-unbilled-20261227-v{edition}", "captured_date": "2026-12-27", "vat_basis": "ASSUMED_EXCLUDED",
         "note": "ราคากลางเบื้องต้น ต้นทางไม่ระบุ VAT สมมติว่ายังไม่รวม รอใบเสนอราคา",
         "regional": {
             "unbilled.gable_wall": "ARCH-WALL-AAC-150", "unbilled.short_column": "STR-CONC-240",
@@ -164,6 +165,21 @@ def unbilled_price_snapshot() -> dict[str, Any]:
                 "note": "ASSUMED ผิวคอนกรีตหนา 100 มม. หน้าเดียวกันลงราคา 300–1,000 บาท รอชนิดผิวและระดับดินจริง"},
         },
     }
+    if edition == 1:
+        return book
+    book["regional"]["unbilled.porch"] = "STR-CONC-240"
+    book["rates"].update({
+        # 985 baht for 23 kg at the maker's upper use of 4 kg/m2 for two coats.
+        "unbilled.terrace_seal": {
+            "code": "SEAL-CEMENT-2MM", "material": 172, "labor": 52, "url": "https://www.homepro.co.th/p/275187",
+            "source": "HomePro · ซีเมนต์กันซึม LANKO 226 23 กก. 985 บาท ใช้ 4 กก./ตร.ม. สองรอบหนา 2 มม. ตามเอกสาร Sika",
+            "note": "ASSUMED กันซึมใต้กระเบื้อง แรงประมาณ 30% ของวัสดุ ราคารวม VAT แล้วแต่คิดซ้ำไว้เผื่อ รอเลือกระบบ"},
+        "unbilled.cladding": {
+            "code": "CLAD-WPC-EXT", "material": 1290, "labor": 387, "url": "https://www.infinitefloor.net/WALLBOARD.html",
+            "source": "Infinite Floor · ไม้เทียม WPC ติดผนังภายนอก รุ่น WB ราคาปกติ 1,290 บาท/ตร.ม. ธ.ค. 2569",
+            "note": "ASSUMED แรงประมาณ 30% ของวัสดุ ไม่รวมโครงคร่าว อุปกรณ์ และค่าส่ง รอเลือกวัสดุ"},
+    })
+    return book
 
 
 def panel_price_snapshot() -> dict[str, Any]:

@@ -70,7 +70,7 @@ def test_six_rows_with_stairs_and_wet_room_clear_north_and_notes(orientation):
     assert draw_sheet_index(sheet, 242 * mm, 18 * mm, 60 * mm, lines, PAGES, fonts)
     generator = FloorPlanPDFGenerator()
     generator._draw_north_arrow(sheet, 320 * mm, 32 * mm, orientation)
-    note = "ขั้นทางเข้าอ่านจากแบบ 3 มิติ ยังไม่มีใน BOQ"
+    note = "ขั้นทางเข้าอ่านจากแบบ 3 มิติ ราคาดูงบทั้งหลัง"
     empty = (0.0, 0.0, 0.0, 0.0)
     generator._draw_floor_notes(
         sheet, [note], [], panel=(242 * mm, 51 * mm, 338 * mm, 66 * mm),
@@ -81,7 +81,7 @@ def test_six_rows_with_stairs_and_wet_room_clear_north_and_notes(orientation):
         page = pdf[0]
         _check_index(page, lines)
         assert note in " ".join(page.get_text().split())
-        assert any("BOQ" in block[4] and block[3] < INDEX.y0 for block in page.get_text("blocks"))
+        assert any("3 มิติ" in block[4] and block[3] < INDEX.y0 for block in page.get_text("blocks"))
 
 
 @pytest.mark.asyncio
