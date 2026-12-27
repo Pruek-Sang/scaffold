@@ -21,9 +21,6 @@ POLICY = (
 SCOPES = {
     "claude": (
         "tests/api/test_brief_configuration.py::test_room_swap_recalculates_the_house_and_swaps_back[muji-left]",
-        "tests/unit/test_bounded_relayout.py",
-        "tests/unit/test_phase28i_direct_source_geometry.py",
-        "tests/services/test_brief_materialization.py",
     ),
     "agy": (
         "tests/unit/test_phase28i_estimate_review.py",
@@ -79,8 +76,10 @@ def main() -> None:
     for case in tree.iter("testcase"):
         for child in case:
             text = (child.get("message") or "") + (child.text or "")
-            print("Location", child.tag, case.get("name"), sorted(set(re.findall(r"\bat (\w+):(\d+): ", text))),
-                  sorted(set(re.findall(r"'([A-Z0-9-]+)': \{'status': '([A-Z ]+)'", text))))
+            print("Location", child.tag, case.get("name"),
+                  re.findall(r"(?m)^((?:tests|app|src)[a-zA-Z0-9_/]*\.py:\d+): ", text)[-12:],
+                  sorted(set(re.findall(r"NEEDS_ENGINEER_INPUT: [a-z ]+", text)))[:12],
+                  sorted(set(re.findall(r"\"code\": ?\"([A-Z_]+)\"|'code': '([A-Z_]+)'", text)))[:12])
     publish_summary(out / "worker.xml", tree)
     cases = list(tree.iter("testcase"))
     unsuccessful = [c for c in cases if any(c.find(tag) is not None for tag in ("error", "failure", "skipped"))]
