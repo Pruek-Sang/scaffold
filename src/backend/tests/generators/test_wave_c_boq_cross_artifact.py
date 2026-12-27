@@ -307,11 +307,19 @@ class TestC1BoqXlsxPdfComparison:
 
         # Rows without a project price are outside this table only. The whole-house
         # budget may already hold them at a provisional rate, so the note names its total.
+        import re
+
         import pymupdf
 
         def compact(pdf_bytes: bytes) -> str:
             with pymupdf.open(stream=pdf_bytes, filetype="pdf") as pdf:
                 return "".join("".join(page.get_text().split()) for page in pdf)
+
+        def disclosed_counts(pdf_bytes: bytes) -> list[str]:
+            """Read the count as run_live_27_audit.verify_market_boq_total reads the issued PDF."""
+            with pymupdf.open(stream=pdf_bytes, filetype="pdf") as pdf:
+                printed = " ".join(" ".join(page.get_text().split()) for page in pdf)
+            return re.findall(r"ยอดนี้ยังไม่รวม\s+(\d+)\s+รายการที่รอราคา", printed)
 
         pending = _make_boq_input()
         pending.boq_items = [
@@ -330,14 +338,18 @@ class TestC1BoqXlsxPdfComparison:
                 for number in (1, 2)
             ),
         ]
-        pending_text = compact(asyncio.run(OwnerSummaryGenerator().generate(pending)).content)
+        pending_pdf = asyncio.run(OwnerSummaryGenerator().generate(pending)).content
+        pending_text = compact(pending_pdf)
         priced_text = compact(self.GENERATED_PDF)
         note = (
-            "ยอดราคาโครงการในตารางนี้ยังไม่รวม 2 รายการที่รอราคาโครงการ "
+            "ราคาโครงการในตารางนี้ · ยอดนี้ยังไม่รวม 2 รายการที่รอราคาโครงการ "
             "ไม่ใช่จำนวนที่ต้องหักจากงบประมาณทั้งหลัง"
         )
-        assert "".join(note.split()) in pending_text
-        assert "ยอดนี้ยังไม่รวม" not in pending_text
+        # The count stands once, inside the full note that names the table it belongs to.
+        assert pending_text.count("".join(note.split())) == 1
+        assert pending_text.count("ยอดนี้ยังไม่รวม") == 1
+        assert disclosed_counts(pending_pdf) == ["2"]
+        assert "ยอดนี้ยังไม่รวม" not in priced_text and disclosed_counts(self.GENERATED_PDF) == []
         assert "รายการที่รอราคาโครงการ" not in priced_text
         assert "211,475.00" in pending_text and "211,475.00" in priced_text
 
@@ -367,6 +379,8 @@ class TestC1BoqXlsxPdfComparison:
                 pages = ["".join(page.get_text().split()) for page in pdf]
             run_note = "".join(note.replace(" 2 ", f" {len(ratings)} ").split())
             cost_page, = [text for text in pages if run_note in text]
+            assert "".join(pages).count("ยอดนี้ยังไม่รวม") == 1
+            assert disclosed_counts(summary) == [str(len(ratings))]
             assert f"ยอดโครงการรวมภาษี{project_total:,.2f}บาท" in cost_page
             assert f"{label}{budget_total:,.2f}บาท·{status}" in cost_page
             assert f"ยังไม่มีอัตรา{len(missing)}แถว" in cost_page and other not in cost_page

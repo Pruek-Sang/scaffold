@@ -430,7 +430,7 @@ class OwnerSummaryGenerator(BaseGenerator):
             if unpriced_boq_count:
                 story.append(Spacer(1, 2.5 * mm))
                 story.append(Paragraph(
-                    f"ยอดราคาโครงการในตารางนี้ยังไม่รวม {unpriced_boq_count} รายการที่รอราคาโครงการ "
+                    f"ราคาโครงการในตารางนี้ · ยอดนี้ยังไม่รวม {unpriced_boq_count} รายการที่รอราคาโครงการ "
                     "ไม่ใช่จำนวนที่ต้องหักจากงบประมาณทั้งหลัง",
                     styles["muted"],
                 ))
