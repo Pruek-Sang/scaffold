@@ -4,6 +4,7 @@ import io
 
 from reportlab.lib.units import mm
 from reportlab.pdfgen.canvas import Canvas
+from shapely.geometry import Polygon, box
 
 from app.services.generators.lighting_rcp_generator import (
     LightingRCPGenerator,
@@ -116,3 +117,114 @@ def test_the_printed_leader_reader_finds_an_added_wall_crossing():
         page.draw_circle(inside, 1, color=None, fill=(.25, .25, .25))
         with pymupdf.open(stream=document.tobytes(), filetype="pdf") as changed:
             assert [row["walls"] for row in plan_leaders(changed[0])] == [0, 0, 1]
+
+
+L_ROOM = [tuple(value * mm for value in point)
+          for point in ((0, 0), (60, 0), (60, 12), (12, 12), (12, 60), (0, 60))]
+L_BOX = tuple(value * mm for value in (0, 0, 60, 60))
+
+
+def in_l_room(bounds):
+    return Polygon(L_ROOM).covers(box(*bounds))
+
+
+def test_a_name_and_its_key_stay_out_of_the_notch_of_an_l_shaped_room():
+    writer = LightingRCPGenerator()
+    name = _RoomCaption(["Living Room"], 2.65, fine=True)
+    key = _RoomCaption(["R1"], 2.65, is_key=True, fine=True)
+    # The horizontal arm is full, so the name does not fit. The key fits the other arm.
+    full_arm = [tuple(value * mm for value in (12, 0, 60, 12))]
+    for occupied, expected in (([], name), (full_arm, key)):
+        common = dict(anchor=points((30, 30))[0], allowed=L_BOX, occupied=occupied, segments=[],
+                      door_lines=[], wall_lines=[], tags=[], tag_height_mm=2.65)
+        _, boxed = writer._plan_room_caption([name, key], **common)
+        assert not in_l_room(boxed.bounds)
+        caption, label = writer._plan_room_caption([name, key], **common, room=L_ROOM)
+        assert caption is expected and in_l_room(label.bounds)
+
+
+def test_a_device_tag_stays_out_of_the_notch_of_an_l_shaped_room():
+    common = dict(lines=["L1"], anchor=points((6, 45))[0], allowed=L_BOX, height_mm=2.65)
+    writer = LightingRCPGenerator()
+    boxed = writer._draw_plan_label(Canvas(io.BytesIO()), **common, occupied=[], segments=[])
+    assert not in_l_room(boxed.bounds)
+    tag = writer._draw_plan_label(Canvas(io.BytesIO()), **common, occupied=[], segments=[], room=L_ROOM)
+    assert in_l_room(tag.bounds)
+
+
+def test_a_leader_without_a_symbol_counts_a_wall_next_to_its_target():
+    wall = [points((10, -100), (10, 100))]
+    common = dict(lines=["LIGHTING NEEDS DATA"], anchor=points((8, 15))[0], height_mm=2.65,
+                  allowed=tuple(value * mm for value in (14, 0, 70, 30)), leader_barriers=wall)
+    writer = LightingRCPGenerator()
+    for symbol, crossings in ((True, 0), (False, 1)):
+        label = writer._draw_plan_label(Canvas(io.BytesIO()), **common, occupied=[], segments=[], symbol=symbol)
+        assert label.crossings == crossings
+
+
+def add_leader(page, target, end):
+    page.draw_line(target, end, color=(.25, .25, .25), width=.4)
+    page.draw_circle(target, 1, color=None, fill=(.25, .25, .25))
+
+
+def test_the_printed_leader_reader_finds_an_added_door_arc_crossing():
+    import pymupdf
+
+    from tests.helpers.report_rcp_pdf import door_ink, plan_leaders
+    from tests.unit.test_lighting_rcp_source_parity import _two_floor_input
+
+    source = _two_floor_input()
+    floor = source.dxf_composition.floors[0]
+    floor.wall_segments.append({"id": "wall-1", "start_x_mm": 0., "start_y_mm": 0., "end_x_mm": 6000.,
+                                "end_y_mm": 0., "thickness_mm": 100., "height_mm": 2800.})
+    floor.openings.append({"id": "door-1", "opening_type": "door", "opening_subtype": "single_swing",
+                           "host_wall_segment_id": "wall-1", "position_along_wall_mm": 3000., "width_mm": 900.,
+                           "height_mm": 2000., "sill_height_mm": 0., "swing_side": "left",
+                           "swing_direction": "inward"})
+    result = asyncio.run(LightingRCPGenerator().generate(source))
+    with pymupdf.open(stream=result.content, filetype="pdf") as document:
+        assert [tuple(map(len, door_ink(page))) for page in document] == [(1, 1), (0, 0)]
+        page = document[0]
+        before = plan_leaders(page)
+        assert before and not any(row["walls"] or row["doors"] for row in before)
+        (_, (arc,)) = door_ink(page)
+        (x0, y0), (x1, y1) = arc.coords[0], arc.coords[-1]
+        chord = ((x1 - x0) ** 2 + (y1 - y0) ** 2) ** .5
+        across = (-(y1 - y0) / chord * 6, (x1 - x0) / chord * 6)
+        middle = arc.interpolate(.5, normalized=True)
+        add_leader(page, (middle.x - across[0], middle.y - across[1]), (middle.x + across[0], middle.y + across[1]))
+        with pymupdf.open(stream=document.tobytes(), filetype="pdf") as changed:
+            *same, added = plan_leaders(changed[0])
+    assert same == before and (added["walls"], added["doors"], added["symbol"]) == (0, 1, False)
+
+
+def test_an_l_shaped_room_without_lamps_prints_every_label_in_the_room():
+    import pymupdf
+
+    from tests.helpers.report_rcp_pdf import POINTS_PER_MM, _outline, plan_leaders, room_outline_paths
+    from tests.unit.test_lighting_rcp_source_parity import _input
+
+    source = _input(light_count=0)
+    room_id = source.rooms[0]["id"]
+    # The mean of the corners stands in the notch.
+    source.spec_json["room_boundary_vertices"] = [
+        {"room_id": room_id, "vertex_order": index, "x_m": x, "y_m": y}
+        for index, (x, y) in enumerate(((0, 0), (6, 0), (6, 1.5), (1.5, 1.5), (1.5, 4), (0, 4)))]
+    result = asyncio.run(LightingRCPGenerator().generate(source))
+    assert result.metadata["pages"][0]["leader_crossings"] == []
+    with pymupdf.open(stream=result.content, filetype="pdf") as document:
+        page = document[0]
+        room = _outline(room_outline_paths(page)[0])
+        words = {word[4]: box(*word[:4]) for word in page.get_text("words")
+                 if box(*room.bounds).contains(box(*word[:4]).centroid)}
+        assert {"Living", "LIGHTING", "NEEDS", "DATA", "S1"} <= words.keys()
+        assert all(room.buffer(.5 * POINTS_PER_MM).covers(area) for area in words.values())
+        leaders = plan_leaders(page)
+        assert sorted(row["symbol"] for row in leaders) == [False, True]
+        assert not any(row["walls"] or row["doors"] for row in leaders)
+        # The start of a leader without a symbol must not hide a wall 2 mm away.
+        left, bottom, _, top = room.bounds
+        y = (bottom + top) / 2
+        add_leader(page, (left + 2 * POINTS_PER_MM, y), (left - 3 * POINTS_PER_MM, y))
+        with pymupdf.open(stream=document.tobytes(), filetype="pdf") as changed:
+            assert plan_leaders(changed[0])[-1]["walls"] == 1

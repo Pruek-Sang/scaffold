@@ -384,6 +384,18 @@ def _room_leader_anchor(
     return float(target.x), float(target.y)
 
 
+def _room_note_anchor(
+    center: PaperPoint, outline: list[PaperPoint], occupied: list[PaperBounds],
+) -> PaperPoint:
+    """Choose the target of a note about the whole room. A full room keeps an interior point."""
+    for taken in (occupied, []):
+        try:
+            return _room_leader_anchor(center, outline, taken)
+        except RCPLayoutCapacityError:
+            continue
+    return center
+
+
 def _label_leader(anchor: PaperPoint, bounds: PaperBounds,
                   occupied: list[PaperBounds],
                   existing_segments: list[PaperSegment] | None = None,
@@ -825,13 +837,26 @@ class LightingRCPGenerator(BaseGenerator):
         max_crossings: int | None = None,
         fine: bool = False,
         near: PaperPoint | None = None,
+        room: Sequence[PaperPoint] | None = None,
+        symbol: bool = True,
     ) -> _PlacedLabel | None:
-        """Find a readable place in `allowed` without drawing. The fewest leader crossings win, then the nearest."""
+        """Find a readable place in `allowed` without drawing. The fewest leader crossings win, then the nearest.
+
+        `allowed` is a rectangle. `room` also keeps the label inside a room of any shape.
+        Without a `symbol` at the anchor, the leader counts crossings from its first point.
+        """
+        from shapely import prepare
         from shapely.geometry import Polygon, box
         from shapely.ops import unary_union
 
         # A name printed inside another room reads as the name of that room, even with a leader.
         elsewhere = unary_union([Polygon(outline).buffer(0) for outline in other_rooms or []])
+        room_area = Polygon(room).buffer(1e-3, join_style="mitre") if room else None
+        if room_area is not None:
+            if room_area.covers(box(*allowed)):
+                room_area = None  # The rectangle check is enough.
+            else:
+                prepare(room_area)
         font = _font(bold=room_label)
         size = _paper_font_size(font, height_mm)
         max_width = min(75.0 * mm, allowed[2] - allowed[0] - 4.0 * mm)
@@ -882,7 +907,7 @@ class LightingRCPGenerator(BaseGenerator):
         occupied = [area for area in occupied if _overlaps(area, reach)]
         segments, walls = within_reach(segments), within_reach(wall_segments)
         obstacles, barriers = within_reach(label_obstacles), within_reach(leader_barriers)
-        clear = 0.0 if room_label else SYMBOL_CLEAR_MM * mm
+        clear = SYMBOL_CLEAR_MM * mm if symbol and not room_label else 0.0
         # When placing fallback labels outside tight rooms, prefer positions
         # that do not cross room boundary wall lines first.
         candidate_passes = [(False, True), (False, False)] if wall_segments else [(False, False)]
@@ -898,6 +923,8 @@ class LightingRCPGenerator(BaseGenerator):
                 if any(_overlaps(bounds, obstacle, clearance=2.0 * mm) for obstacle in occupied):
                     continue
                 expanded = (bounds[0] - mm, bounds[1] - mm, bounds[2] + mm, bounds[3] + mm)
+                if room_area is not None and not room_area.covers(box(*expanded)):
+                    continue
                 if any(_segment_crosses_bounds(segment, expanded) for segment in segments):
                     continue
                 if any(_segment_crosses_bounds(segment, expanded) for segment in obstacles):
@@ -953,6 +980,8 @@ class LightingRCPGenerator(BaseGenerator):
         label_obstacles: list[PaperSegment] | None = None,
         other_rooms: list[list[PaperPoint]] | None = None,
         leader_barriers: Sequence[PaperSegment] = (),
+        room: Sequence[PaperPoint] | None = None,
+        symbol: bool = True,
     ) -> _PlacedLabel:
         def find(area: PaperBounds, *, max_crossings: int | None = None, fine: bool = False) -> _PlacedLabel | None:
             return self._find_plan_label(
@@ -960,6 +989,8 @@ class LightingRCPGenerator(BaseGenerator):
                 segments=segments, room_label=room_label, room_label_leader=room_label_leader,
                 wall_segments=wall_segments, label_obstacles=label_obstacles, other_rooms=other_rooms,
                 leader_barriers=leader_barriers, max_crossings=max_crossings, fine=fine,
+                # Only the fallback area reaches outside the room.
+                room=room if area == allowed else None, symbol=symbol,
             )
 
         placed: _PlacedLabel | None = None
@@ -985,22 +1016,29 @@ class LightingRCPGenerator(BaseGenerator):
         occupied: list[PaperBounds], segments: list[PaperSegment],
         door_lines: list[PaperSegment], wall_lines: list[PaperSegment],
         tags: Sequence[tuple[str, PaperPoint, bool]], tag_height_mm: float,
+        room: Sequence[PaperPoint] | None = None,
     ) -> tuple[_RoomCaption, _PlacedLabel] | None:
         """Take the first caption that leaves every device tag of the room a clear place in the room.
 
         `tags` holds the text, the symbol position and whether the symbol is a switch.
+        `allowed` is the box around `room`. An L-shaped room does not fill it.
         """
+        from shapely.geometry import Point, Polygon
+
         barriers = [*wall_lines, *door_lines]
+        area = Polygon(room).buffer(1e-3) if room else None
+        # A stair symbol can stand in the box but outside the room. Its tag is not bound to the room.
+        homes = [room if area is not None and area.covers(Point(point)) else None for _, point, _ in tags]
 
         def crowded_out(label: _PlacedLabel) -> int:
             used, lines, missed = [*occupied, label.bounds], list(segments), 0
-            for text, point, is_switch in tags:
+            for (text, point, is_switch), home in zip(tags, homes, strict=True):
                 for fine in (False, True):
                     tag = self._find_plan_label(
                         lines=[text], anchor=point, allowed=allowed, height_mm=tag_height_mm,
                         occupied=used, segments=lines, label_obstacles=door_lines,
                         wall_segments=wall_lines if is_switch else None,
-                        leader_barriers=barriers, max_crossings=0, fine=fine,
+                        leader_barriers=barriers, max_crossings=0, fine=fine, room=home,
                     )
                     if tag is not None:
                         used.append(tag.bounds)
@@ -1019,7 +1057,7 @@ class LightingRCPGenerator(BaseGenerator):
                     label = self._find_plan_label(
                         lines=caption.lines, anchor=anchor, allowed=allowed, height_mm=caption.height_mm,
                         occupied=occupied, segments=segments, room_label=True,
-                        label_obstacles=door_lines, fine=caption.fine, near=near,
+                        label_obstacles=door_lines, fine=caption.fine, near=near, room=room,
                     )
                 except RCPLayoutCapacityError:
                     label = None
@@ -1688,7 +1726,7 @@ class LightingRCPGenerator(BaseGenerator):
                 crossed.append({"label": " ".join(label.lines), "crossings": label.crossings})
 
         room_keys: dict[str, str] = {}
-        room_label_regions: dict[str, tuple[PaperPoint, PaperBounds]] = {}
+        room_label_regions: dict[str, tuple[PaperPoint, PaperBounds, list[PaperPoint]]] = {}
         room_notes: list[str] = unresolved_controls
         for rid, verts in room_verts.items():
             if len(verts) < 3:
@@ -1711,7 +1749,8 @@ class LightingRCPGenerator(BaseGenerator):
             room_left, room_bottom = _to_pdf(min(v.x_m for v in verts), min(v.y_m for v in verts))
             room_right, room_top = _to_pdf(max(v.x_m for v in verts), max(v.y_m for v in verts))
             label_area = (room_left, room_bottom, room_right, room_top)
-            room_label_regions[rid] = ((cpx, cpy), label_area)
+            room_outline = [_to_pdf(v.x_m, v.y_m) for v in verts]
+            room_label_regions[rid] = ((cpx, cpy), label_area, room_outline)
             finish = finishes.get(str(rid))
             if finish:
                 digits = 2 if math.isclose(finish.height_mm % 10, 0., abs_tol=.0001) else 3
@@ -1745,6 +1784,7 @@ class LightingRCPGenerator(BaseGenerator):
             planned = self._plan_room_caption(
                 captions, anchor=(cpx, cpy), allowed=label_area, occupied=occupied, segments=control_segments,
                 door_lines=door_ink, wall_lines=room_wall_segments, tags=tags, tag_height_mm=tag_text_mm,
+                room=room_outline,
             )
             if planned is not None:
                 caption, label = planned
@@ -1757,9 +1797,7 @@ class LightingRCPGenerator(BaseGenerator):
                 elif not caption.shows_finish and " ".join(caption.lines) != room_name:
                     room_notes.append(f"{' '.join(caption.lines)} / {room_name}")
             else:
-                caption_target = _room_leader_anchor(
-                    (cpx, cpy), [_to_pdf(v.x_m, v.y_m) for v in verts], occupied,
-                )
+                caption_target = _room_leader_anchor((cpx, cpy), room_outline, occupied)
                 note_crossings(self._draw_plan_label(
                     c, lines=[room_name], anchor=caption_target,
                     allowed=(draw_left, draw_bottom, draw_right, draw_top),
@@ -1774,7 +1812,7 @@ class LightingRCPGenerator(BaseGenerator):
                     room_notes.append(f"{room_name} / {finish_label}")
 
         schedule_rows: list[tuple[str, str, str]] = []
-        for rid, ((cpx, cpy), label_area) in room_label_regions.items():
+        for rid, (center, label_area, room_outline) in room_label_regions.items():
             rm_name = str((room_by_id.get(str(rid)) or {}).get("name") or "Room")
             room_lights = [d for d in light_devices if str(d.room_id or "") == str(rid)]
             for device in room_lights:
@@ -1797,20 +1835,24 @@ class LightingRCPGenerator(BaseGenerator):
                     label_obstacles=door_ink,
                     fallback_allowed=(draw_left, draw_bottom, draw_right, draw_top),
                     leader_barriers=leader_barriers,
+                    room=room_outline,
                 ))
 
             if not room_lights:
-                self._draw_plan_label(
+                note_crossings(self._draw_plan_label(
                     c,
                     lines=["LIGHTING NEEDS DATA"],
-                    anchor=(cpx, cpy),
+                    anchor=_room_note_anchor(center, room_outline, occupied),
                     allowed=label_area,
                     height_mm=tag_text_mm,
                     occupied=occupied,
                     segments=control_segments,
                     label_obstacles=door_ink,
                     fallback_allowed=(draw_left, draw_bottom, draw_right, draw_top),
-                )
+                    leader_barriers=leader_barriers,
+                    room=room_outline,
+                    symbol=False,
+                ))
 
             room_switches = [d for d in switch_devices if str(d.room_id or "") == str(rid)]
             for switch in room_switches:
@@ -1838,6 +1880,7 @@ class LightingRCPGenerator(BaseGenerator):
                     fallback_allowed=(draw_left, draw_bottom, draw_right, draw_top),
                     wall_segments=room_wall_segments,
                     leader_barriers=leader_barriers,
+                    room=room_outline,
                 ))
 
                 properties = switch.properties if isinstance(switch.properties, dict) else {}
