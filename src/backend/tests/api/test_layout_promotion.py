@@ -8,7 +8,7 @@ from types import SimpleNamespace
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import text
+from sqlalchemy import text, update
 
 from tests.api.test_brief_configuration import _pilot_turn
 
@@ -285,7 +285,10 @@ async def _run_until(house, monkeypatch, release, late, module, name, base, spec
     """Start a run and hold it where it calls this step."""
     reached, step = asyncio.Event(), getattr(module, name)
 
+    paused = {}
+
     async def held(*args, **kwargs):
+        paused.update(kwargs)
         reached.set()
         # The limit frees every lock of this run, so a blocked writer fails the test instead of hanging it.
         await asyncio.wait_for(release.wait(), 300)
@@ -294,7 +297,14 @@ async def _run_until(house, monkeypatch, release, late, module, name, base, spec
     with monkeypatch.context() as patch:
         patch.setattr(module, name, held)
         late.append(asyncio.create_task(house.call("POST", base + "/design-runs", json={"spec_id": spec_id})))
-        await asyncio.wait_for(reached.wait(), 120)
+        signal = asyncio.create_task(reached.wait())
+        try:
+            await asyncio.wait({signal, late[-1]}, timeout=120, return_when=asyncio.FIRST_COMPLETED)
+            assert reached.is_set(), (
+                name, late[-1].result().status_code if late[-1].done() else "timeout before pause")
+        finally:
+            signal.cancel()
+    return paused
 
 
 async def _saved_plan(house, project_factory, **spec_json):
@@ -473,6 +483,98 @@ async def _late_run_leaves_a_plan_with_fewer_rooms(house, project_factory, test_
     assert await house.live(project) == newest
 
 
+async def _late_results_name_a_removed_room(house, project_factory, test_session, monkeypatch):
+    """The calculation is finished and its rows are about to be saved when a room disappears."""
+    from app.models.run_results import DesignRun
+    from app.services import brief_materialization, mep_materializer
+
+    project, base, old = await _saved_plan(
+        house, project_factory,
+        program=_given(floor_count=1, bedroom_count=2, bathroom_count=1, occupant_count=4, car_parking=1),
+        site=_given(plot_width_m=16, plot_depth_m=25, front_orientation="north"), budget=_given(total_thb=2500000))
+    seen = set()
+
+    def codes(live):
+        return {json.loads(row)["room_code"] for row, in live["rooms"]}
+
+    async def revise(spec_id, edits):
+        response = await house.call("POST", f"{base}/specs/{spec_id}/revise", json={"edits": edits})
+        assert response.status_code == 200, response.text
+        return response.json()["id"]
+
+    async def late_run(spec_id, change, removed=None):
+        """Change the plan after this run has calculated. Return (change result, answer, stored error)."""
+        release, late = asyncio.Event(), []
+        try:
+            # A repair would take locks and exercise the separate PLAN_CHANGED_DURING_RUN path.
+            async def unexpected_repair(**_kwargs):
+                pytest.fail("The saved plan must reach persistence without a repair")
+
+            with monkeypatch.context() as patch:
+                patch.setattr(brief_materialization, "materialize_brief_to_rooms", unexpected_repair)
+                paused = await _run_until(
+                    house, monkeypatch, release, late, mep_materializer, "materialize_mep_results", base, spec_id)
+            if removed:
+                stale, = [str(room.id) for room in paused["rooms"] if room.room_code == removed]
+                # Plain houses construct placements inside the materializer. Their circuit
+                # inputs already identify the old room before the saving transaction resumes.
+                circuits = paused["calc_results"]["electrical"]["circuits"]
+                assert any(stale in circuit.get("room_ids", []) or stale == str(circuit.get("room_id"))
+                           for circuit in circuits), removed
+            changed = await change()
+        finally:
+            release.set()
+            answers = await asyncio.gather(*late)
+        answer, = answers
+        listed = (await house.call("GET", base + "/design-runs")).json()["runs"]
+        run, = [row for row in listed if row["id"] not in seen]
+        seen.add(run["id"])
+        assert run["status"] == "failed", run["status"]
+        error = run["result_summary"]["error"]
+        for shown in (error, answer.text):
+            assert not any(part in shown for part in ("INSERT", "UPDATE", "[SQL", "[parameters")), shown
+        # Nothing of the failed run is kept.
+        for table in ("electrical_loads", "electrical_device_placements", "calc_results", "boq_items"):
+            kept = await test_session.scalar(text(
+                f"SELECT count(*) FROM bim.{table} WHERE project_id = CAST(:project AS uuid)"), {"project": project})
+            assert kept == 0, table
+        await test_session.rollback()
+        return changed, answer, error
+
+    # A newer revision without the car park owns the plan.
+    first = await house.live(project)
+    newer, refused, error = await late_run(old, lambda: revise(old, {"program.car_parking.value": 0}), "PARK-01")
+    assert "PARK-01" in codes(first) - codes(await house.live(project))
+    assert (refused.status_code, refused.json()["detail"]) == (409, SUPERSEDED), refused.text
+    assert "23503" in error and "_room_id_fkey" in error, error
+
+    # Another broken key is a real error, even when a newer revision owns the plan.
+    async def unrelated(db, *, design_run, **_kwargs):
+        await db.execute(update(DesignRun).where(DesignRun.id == design_run.id).values(
+            spec_id=uuid4()).execution_options(synchronize_session=False))
+
+    with monkeypatch.context() as patch:
+        patch.setattr(mep_materializer, "materialize_mep_results", unrelated)
+        newest, failed, error = await late_run(newer, lambda: revise(newer, {"program.occupant_count.value": 2}))
+    assert failed.status_code == 500, failed.text
+    assert "23503" in error and "design_runs_spec_id_fkey" in error, error
+
+    # A room removed without a newer revision is a real error too.
+    async def remove_a_bedroom():
+        await test_session.execute(text(
+            "DELETE FROM bim.rooms WHERE project_id = CAST(:project AS uuid) AND room_code = 'BED-02'"),
+            {"project": project})
+        await test_session.commit()
+        return await house.live(project)
+
+    assert "BED-02" in codes(await house.live(project))
+    left, failed, error = await late_run(newest, remove_a_bedroom, "BED-02")
+    assert "BED-02" not in codes(left)
+    assert failed.status_code == 500, failed.text
+    assert "23503" in error and "_room_id_fkey" in error, error
+    assert await house.live(project) == left
+
+
 @pytest.mark.asyncio
 async def test_late_result_does_not_replace_newer_work(house, project_factory, test_session, monkeypatch):
     from app.services.exports import ExportService
@@ -500,6 +602,7 @@ async def test_late_result_does_not_replace_newer_work(house, project_factory, t
     assert refused.status_code == 409, refused.text
     await _repair_is_kept_only_with_its_run(house, project_factory, test_session, monkeypatch)
     await _late_run_leaves_a_plan_with_fewer_rooms(house, project_factory, test_session, monkeypatch)
+    await _late_results_name_a_removed_room(house, project_factory, test_session, monkeypatch)
 
 
 async def _run_again(house, spec_id=None):
