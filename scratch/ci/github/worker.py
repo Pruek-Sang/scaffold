@@ -56,6 +56,8 @@ SCOPES = {
         "tests/unit/test_phase28i_coordination_closeout.py::test_light_distribution_and_emitter_height_change_direct_lux_without_changing_watts",
     ),
     "codex": (
+        "tests/unit/test_site_setting_out.py::test_drive_note_tracks_only_the_budget_for_this_plan",
+        "tests/unit/civil/test_lateral_analysis.py::test_str_calc_pdf_pairs_bending_and_shear_with_their_governing_cases",
         "tests/unit/bim_lapin/test_viewer_scene.py",
         "tests/unit/bim_lapin/test_bim_lapin_bridge.py::test_lapin_3d_ifc4_and_intent_determinism_and_coordinate_parity",
         "tests/unit/test_phase28i_coordination_closeout.py",

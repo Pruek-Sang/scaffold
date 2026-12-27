@@ -191,6 +191,10 @@ def test_str_calc_pdf_pairs_bending_and_shear_with_their_governing_cases() -> No
     })
     buffer = BytesIO()
     SimpleDocTemplate(buffer, pagesize=REPORT_PAGE_SIZE, leftMargin=REPORT_MARGIN, rightMargin=REPORT_MARGIN).build(story)
+    import os
+    from pathlib import Path
+    if os.environ.get("GITHUB_REF") == "refs/heads/worker/codex/bim124-doc-followthrough":
+        Path("../../_worker_report/STR-CALC-sample.pdf").write_bytes(buffer.getvalue())
     with pymupdf.open(stream=buffer.getvalue(), filetype="pdf") as pdf:
         text = " ".join(" ".join(page.get_text() for page in pdf).split())
     headings, rows = text.split("C01", 1)

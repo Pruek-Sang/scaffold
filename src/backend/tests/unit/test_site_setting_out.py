@@ -136,6 +136,11 @@ def _render_sheet(source: GeneratorInput, result: dict[str, Any]) -> tuple[dict[
     page = canvas.Canvas(stream)
     record = draw_site_setting_out(page, source, result, "tag", preliminary=True)
     page.save()
+    # Retain only the synthetic test sheet for inspection on the document worker.
+    import os
+    from pathlib import Path
+    if os.environ.get("GITHUB_REF") == "refs/heads/worker/codex/bim124-doc-followthrough" and source.spec_json.get("boq_budget"):
+        Path("../../_worker_report/X-01-sample.pdf").write_bytes(stream.getvalue())
     with pymupdf.open(stream=stream.getvalue(), filetype="pdf") as pdf:
         text = " ".join(pdf[0].get_text().split())
         assert len(pdf) == 1
