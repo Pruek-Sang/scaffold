@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import {
+  ApiError,
   fetchEstimateReview,
   type EstimateEntry,
   type EstimateReview,
@@ -406,6 +407,17 @@ function Budget({ budget }: { budget: BudgetData }) {
   );
 }
 
+/**
+ * A lost estimate read, not a refusal. Only these keep the unsent optional-work
+ * draft on screen; a 401/403/404 drops it.
+ */
+function isTransientReadError(error: unknown): boolean {
+  if (error instanceof ApiError)
+    return error.status >= 500 || [408, 429].includes(error.status);
+  // `fetch` reports a lost connection this way.
+  return error instanceof TypeError;
+}
+
 export function EstimateReviewPanel({
   runId,
   readOnly = false,
@@ -417,7 +429,7 @@ export function EstimateReviewPanel({
   draftsHeld?: boolean;
 }) {
   const [open, setOpen] = useState(false);
-  const { data, isError, isLoading, refetch } = useQuery({
+  const { data, error, isError, isLoading, refetch } = useQuery({
     queryKey: ["estimate-review", runId],
     queryFn: () => fetchEstimateReview(runId),
     enabled: open && !!runId,
@@ -437,6 +449,12 @@ export function EstimateReviewPanel({
         reviewCost(row, data.draft_region, data.supplemental_references),
       ).length
     : 0;
+  // A momentary read failure must not unmount OptionalScopePanel, or its unsent
+  // edits vanish. Hold the draft for the same run only, locked, until the read
+  // succeeds again. `data` is the last good response, so its edition is
+  // unchanged here; a new edition only arrives on success and remounts it.
+  const estimateDraftHeld =
+    isError && isTransientReadError(error) && !!data && data.run === runId;
   return (
     <section className="estimate-review" aria-label="ประมาณการของแบบ">
       <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
@@ -455,13 +473,13 @@ export function EstimateReviewPanel({
         <p role="alert">ข้อมูลเป็นคนละรอบ กรุณาโหลดใหม่</p>
       )}
       {(!readOnly || draftsHeld) &&
-        !isError &&
+        (!isError || estimateDraftHeld) &&
         showRates &&
         data.optional_scope?.run_id === runId &&
         data.optional_scope.edition === data.edition && (
           <div hidden={!open}>
             <fieldset
-              disabled={readOnly}
+              disabled={readOnly || estimateDraftHeld}
               style={{ border: 0, margin: 0, minWidth: 0, padding: 0 }}
             >
               <OptionalScopePanel

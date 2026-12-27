@@ -1335,7 +1335,10 @@ describe("DocumentsPage", () => {
 
     page.comeBack("run-v2");
     await waitFor(() => expect(all).toBeDisabled());
-    expect(screen.getByText(/รุ่นแบบ RUN-V1/)).toBeInTheDocument();
+    // The summary and the open preview both show RUN-V1; target the summary.
+    expect(screen.getByText(/พร้อมดาวน์โหลดแล้ว/)).toHaveTextContent(
+      "รุ่นแบบ RUN-V1",
+    );
     await userEvent.click(screen.getByRole("button", { name }));
     expect(page.saved).toEqual(["file-run-v1.zip"]);
   });
@@ -1425,6 +1428,16 @@ describe("DocumentsPage", () => {
           panel.open = true;
           panel.dispatchEvent(new Event("toggle"));
         });
+        // The entry form sits in the group's own <details>; open it once the
+        // inputs have loaded, the way a user expands the group before typing.
+        const group = await waitFor(() => {
+          const summary = screen.queryByText(/S02.*เกณฑ์/);
+          expect(summary).not.toBeNull();
+          return summary!.closest<HTMLDetailsElement>("details")!;
+        });
+        act(() => {
+          group.open = true;
+        });
         await waitFor(() => expect(inputs()).toHaveValue(""));
         await userEvent.type(inputs()!, "แบบ A");
         // The price list itself stays open when only the forms were removed.
@@ -1432,6 +1445,15 @@ describe("DocumentsPage", () => {
           name: "ดูราคาและงานที่ยังไม่รวม",
         });
         if (prices) await userEvent.click(prices);
+        // Expand the optional-work <details> before choosing a scope.
+        const scope = await waitFor(() => {
+          const summary = screen.queryByText(/งานเพิ่มและงานนอกบ้าน/);
+          expect(summary).not.toBeNull();
+          return summary!.closest<HTMLDetailsElement>("details")!;
+        });
+        act(() => {
+          scope.open = true;
+        });
         await userEvent.selectOptions(
           await screen.findByRole("combobox", {
             hidden: true,
