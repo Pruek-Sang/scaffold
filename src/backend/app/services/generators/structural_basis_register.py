@@ -158,7 +158,8 @@ def lateral_rows(civil_v2: Mapping[str, Any]) -> list[Row]:
         verdict = {True: "ผ่าน", False: "ไม่ผ่าน", None: "รอกำลังด้านข้างของเสาเข็ม"}[slide["passed"]]
         rows.append(["การไถลของฐานราก", f"ต้องการ {max(slide['wind_kn'], slide['seismic_kn']):.2f} kN · ต้านได้ {slide['capacity_kn']:.2f} kN · {verdict}"])
     failed = record.get("failed") or []
-    rows.append(["ผลตรวจรวม", "ผ่านเบื้องต้น รอวิศวกรรับรอง" if record.get("passed") else "ต้องแก้แบบ: " + ", ".join(failed)])
+    rows.append(["ผลตรวจรวม", "ไม่ผ่าน ต้องแก้แบบ: " + ", ".join(failed) if failed
+                 else "ผ่านเบื้องต้น รอวิศวกรรับรอง" if record.get("passed") else "ยังไม่ได้ตรวจ"])
     return rows
 
 
