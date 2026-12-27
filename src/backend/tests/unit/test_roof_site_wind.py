@@ -9,7 +9,16 @@ import pytest
 
 from app.services.brief_configuration import FIELDS
 from app.services.calculators.civil_v2 import run_civil_v2_pipeline
+from app.services.calculators.civil_v2.profile_v2 import THAI_SEISMIC_PROVINCE_PRESETS, resolve_civil_v2_profile
+from app.services.calculators.province_basis import (
+    BASIN_PROVINCES, PART_BASIN_PROVINCES, REGIONAL_RAIN, SEISMIC_MAX, design_rain, meter_load_excess, province_region,
+    reference_wind_kpa, site_seismic,
+)
 from app.services.calculators.roof_draft_design import read_draft_design, with_draft_design
+from app.services.calculators.roof_draft_drainage import (
+    declared_rain, hip_declaration, is_hip_declaration, with_hip_gutters,
+)
+from app.services.calculators.roof_drainage_draft import without_verified_eave_drainage
 from app.services.calculators.roof_site_wind import PROVINCE_GROUP, REFERENCE_PROVINCE, site_wind
 from tests.unit.civil.test_civil_v2_benchmarks import (
     _asymmetric_one_storey_gable_with_canopy, _l_shaped_hip_two_storey_house,
@@ -137,3 +146,79 @@ def test_hip_frame_reads_the_province_of_the_brief() -> None:
         assert applied["wind_uplift_kn"] == pytest.approx(basis["wind_uplift_kpa"] * area, abs=1e-5)
         uplift[province] = basis["wind_uplift_kpa"]
     assert uplift["เชียงใหม่"] > uplift[None] >= 0.90
+
+
+def test_every_province_has_each_value_and_the_reference_location_keeps_the_earlier_ones() -> None:
+    for name in PROVINCE_GROUP:
+        site = {"province": name}
+        assert province_region(name) and reference_wind_kpa(site) >= 0.60
+        record = site_seismic(site)
+        assert record is not None and record["status"] == "REFERENCE_ONLY" and record["applied_to_frame"] is False
+        assert (record["basin"] == "ALL") == (name in BASIN_PROVINCES) == (name not in SEISMIC_MAX)
+    assert SEISMIC_MAX.keys() | BASIN_PROVINCES == PROVINCE_GROUP.keys() and PART_BASIN_PROVINCES <= SEISMIC_MAX.keys()
+    for site in (None, {}, {"province": REFERENCE_PROVINCE}):
+        assert reference_wind_kpa(site) == 0.60 and design_rain(site) is None
+    assert site_seismic(None) is None and site_seismic({"province": "Atlantis"}) is None
+    # 0.60 x (29 / 25)^2, 0.60 x 1.2^2 and 0.60 x 1.08^2, rounded up.
+    assert [reference_wind_kpa({"province": p}) for p in ("เชียงใหม่", "ปัตตานี", "ภูเก็ต")] == [0.81, 0.87, 0.70]
+    assert reference_wind_kpa({"province": "Atlantis"}) == 0.87
+    assert design_rain({"province": "ระยอง"})[0] == 187.2 and design_rain({"province": "สงขลา"})[0] == 156.4
+    assert design_rain({"province": "เชียงใหม่"}) is None
+
+
+def test_seismic_values_of_a_province_stay_a_reference() -> None:
+    record = site_seismic({"province": "เชียงใหม่"})
+    # Ss 1.080 lies between the columns 1.0 and 1.25 of the table: Fa = 1.068, and S1 0.317 gives Fv = 1.766.
+    assert record["sds_max_g"] == pytest.approx(1.068 * 1.080 * 2 / 3, abs=1e-3)
+    assert record["sd1_max_g"] == pytest.approx(1.766 * 0.317 * 2 / 3, abs=1e-3)
+    assert record["low_seismic_house_exemption"] is None
+    assert site_seismic({"province": "นครราชสีมา"})["low_seismic_house_exemption"] is True
+    profile = resolve_civil_v2_profile({"site": {"province": "เชียงใหม่"}})
+    assert profile["seismic"]["status"] == "NEEDS_SITE_DATA" and profile["seismic"]["sds_g"] is None
+    assert profile["seismic"]["site_reference"] == record
+    assert resolve_civil_v2_profile({"site": {}}) == resolve_civil_v2_profile({})
+    for key, name in (("chiang_mai", "เชียงใหม่"), ("kanchanaburi", "กาญจนบุรี"), ("phuket", "ภูเก็ต"),
+                      ("chonburi", "ชลบุรี"), ("khon_kaen", "ขอนแก่น")):
+        values = site_seismic({"province": name})
+        assert THAI_SEISMIC_PROVINCE_PRESETS[key]["sds_g"] >= values["sds_max_g"], name
+        assert THAI_SEISMIC_PROVINCE_PRESETS[key]["sd1_g"] >= values["sd1_max_g"], name
+
+
+def test_regional_rain_is_frozen_with_the_gutters_and_earlier_runs_still_replay() -> None:
+    _, geometry = _l_shaped_hip_two_storey_house()
+    bare = without_verified_eave_drainage(geometry)
+    roof, = bare["ancillary_geometry"]["roof_planes"]
+    usual, east = hip_declaration(roof), hip_declaration(roof, rain=REGIONAL_RAIN["east"])
+    assert usual["hydraulics"]["rainfall_intensity_mm_h"] == 150.0 and declared_rain(usual) is None
+    assert east["hydraulics"]["rainfall_intensity_mm_h"] == 187.2 and declared_rain(east) == REGIONAL_RAIN["east"]
+    assert is_hip_declaration(roof, usual) and is_hip_declaration(roof, east)
+    forged = deepcopy(usual)
+    forged["hydraulics"]["rainfall_intensity_mm_h"] = 100.0
+    assert not is_hip_declaration(roof, forged)
+    frozen = with_hip_gutters(bare, {"province": "ระยอง"})
+    assert frozen != with_hip_gutters(bare) == with_hip_gutters(bare, {"province": "เชียงใหม่"})
+    assert without_verified_eave_drainage(frozen) == bare
+
+
+def test_wall_wind_of_the_province_reaches_gables_and_lintels(house: tuple[dict[str, Any], list[str]]) -> None:
+    source, ids = house
+    found = {}
+    for province in (None, "ปัตตานี"):
+        site = {"province": province} if province else {}
+        out = run_civil_v2_pipeline(
+            spec={"civil": {"soil_bearing_kpa": 80.0, "parking_slab_mode": "slab_on_ground"}, "site": site},
+            architecture_geometry=with_draft_design(source, ids, site_wind(site)))
+        found[province] = out["updated_geometry"]["ancillary_geometry"]["roof_structure_v2"]
+    calm, strong = found[None], found["ปัตตานี"]
+    assert "wall_wind_kpa" not in calm and strong["wall_wind_kpa"] == 0.87
+    for low, high in zip(calm["gables"], strong["gables"], strict=True):
+        assert high["post"]["load_kn_m"] == pytest.approx(low["post"]["load_kn_m"] * 0.87 / 0.60, abs=2e-3)
+        assert high["passed"]
+    assert strong["bracing"][0]["tension_kn"] == pytest.approx(calm["bracing"][0]["tension_kn"] * 0.87 / 0.60, abs=2e-3)
+    assert all(row["passed"] for row in strong["bracing"])
+
+
+def test_a_meter_below_the_load_names_the_utilities_to_ask() -> None:
+    assert meter_load_excess("15(45) A 1P", 39.01) == [("กฟน.", 30.0), ("กฟภ.", 36.0)]
+    assert meter_load_excess("15(45) A 1P", 33.0) == [("กฟน.", 30.0)]
+    assert meter_load_excess("30(100) A 1P", 67.91) == meter_load_excess("-", 500.0) == []

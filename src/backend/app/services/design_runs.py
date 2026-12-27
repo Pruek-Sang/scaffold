@@ -586,6 +586,13 @@ def _attach_calculation_evidence(
     return attached
 
 
+def _brief_region(spec: Any) -> str:
+    """Price and soil region of a request without one: the region of the named province, else the reference region."""
+    from app.services.calculators.province_basis import named_province, province_region
+
+    return province_region(named_province(spec.get("site")) if isinstance(spec, dict) else None) or "central_bkk"
+
+
 def _brief_panel_profile(spec: dict[str, Any]) -> str | None:
     """Resolve the saved choice, never an arbitrary profile from a display label."""
     from app.services.calculators.estimate_reference import THREE_PHASE_PANEL
@@ -710,7 +717,7 @@ async def create_design_run(
             draft["preliminary_price_origin"] = origin
         draft["auto_panel"] = inherited_panel is None
         draft["preliminary_basis"] = preliminary_basis(
-            inherited_region or "central_bkk", inherited_panel or "full_rcbo_din_rail",
+            inherited_region or _brief_region(spec_json), inherited_panel or "full_rcbo_din_rail",
         )
     elif region_code or panel_profile or price_book_id is None:
         # Explicit payable-only runs remain available for independently verified projects.
@@ -728,7 +735,7 @@ async def create_design_run(
         if region_code or panel_profile or draft:
             draft["auto_panel"] = panel_profile is None
             draft["preliminary_basis"] = preliminary_basis(
-                region_code or "central_bkk", panel_profile or "full_rcbo_din_rail",
+                region_code or _brief_region(spec_json), panel_profile or "full_rcbo_din_rail",
             )
     if isinstance(inherit_from_snapshot, dict) and "preliminary_price_rows" in inherit_from_snapshot:
         if table_rows != inherit_from_snapshot["preliminary_price_rows"]:
@@ -1137,7 +1144,7 @@ async def execute_design_run(
         elif hip_fixed:
             from app.services.calculators.roof_draft_drainage import with_hip_gutters
 
-            architecture_snapshot = with_hip_gutters(architecture_snapshot)
+            architecture_snapshot = with_hip_gutters(architecture_snapshot, spec.spec_json.get("site"))
         existing_roof_planes = architecture_snapshot.get("ancillary_geometry", {}).get("roof_planes", [])
         existing_rp_props = (
             existing_roof_planes[0].get("properties") or {}
@@ -1551,6 +1558,7 @@ async def execute_design_run(
             run.assumptions = [*run.assumptions, foundation_assumption["statement"]]
         if civil_method_version == "TH_RESIDENTIAL_RC_LEVEL2/2":
             from app.services.calculators.civil_v2 import run_civil_v2_pipeline
+            from app.services.calculators.province_basis import reference_wind_kpa
             from app.services.calculators.civil_v2.framing_load_path import OPENING_GRID_SOURCE
 
             v2_geometry_src = runtime_snapshot.get(ARCHITECTURE_SNAPSHOT_KEY)
@@ -1573,7 +1581,7 @@ async def execute_design_run(
                 wind_kpa = (
                     float(wind_ref["value_kn_m2"])
                     if isinstance(wind_ref, dict) and wind_ref.get("value_kn_m2") is not None
-                    else 0.60
+                    else reference_wind_kpa(spec.spec_json.get("site"))
                 )
                 v2_out = await asyncio.to_thread(
                     run_civil_v2_pipeline,

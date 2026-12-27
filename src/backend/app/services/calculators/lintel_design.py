@@ -24,7 +24,8 @@ UNIT_KG_M = {6: 0.222, 9: 0.499, 10: 0.617, 12: 0.888, 16: 1.578}
 BASIS = {
     "strength": "ACI 318-19 chapters 9, 22 and 24, load factors 1.4D and 1.6W (Ministerial Regulation B.E. 2566 clause 7)",
     "deflection": "TMS 402 5.2.1.4: L/600 and 8 mm for a beam under masonry, L/360 for a post",
-    "wind": "Ministerial Regulation B.E. 2566 clause 17 table 1, 0.60 kN/m2 outside. 0.25 kN/m2 inside is ASSUMED",
+    "wind": "Ministerial Regulation B.E. 2566 clause 17 table 1, 0.60 kN/m2 outside, raised where the province has a higher "
+            "design speed. 0.25 kN/m2 inside is ASSUMED",
     "status": STATUS,
 }
 
@@ -72,10 +73,10 @@ def _fits(b: float, cover: float, dia: int, count: int) -> bool:
 
 
 def design_lintel(*, width_mm: float, height_mm: float, above_mm: float, wall_mm: float, bearing_mm: list[float],
-                  exterior: bool, filled: bool = True) -> Row:
+                  exterior: bool, filled: bool = True, wind_kpa: float = PRESSURE["outside"]) -> Row:
     """The smallest section under the wall that is left above the opening. An empty opening passes no wind to it."""
     place = "outside" if exterior else "inside"
-    cover, gust = COVER[place], PRESSURE[place] / 1000
+    cover, gust = COVER[place], (wind_kpa if exterior else PRESSURE[place]) / 1000
     last: Row = {}
     deepest = max(150, int(above_mm // STEP * STEP))
     options = sorted(((b, h, dia) for b in sorted({min(SMALLEST, round(wall_mm)), round(wall_mm)})
@@ -106,12 +107,13 @@ def design_lintel(*, width_mm: float, height_mm: float, above_mm: float, wall_mm
     return last or {"section_mm": [round(wall_mm), 150], "bars": None, "bar_mm": 0, "links": None, "passed": False}
 
 
-def design_post(*, width_mm: float, beside_mm: float, height_mm: float, wall_mm: float, exterior: bool) -> Row:
+def design_post(*, width_mm: float, beside_mm: float, height_mm: float, wall_mm: float, exterior: bool,
+                wind_kpa: float = PRESSURE["outside"]) -> Row:
     """A post beside the opening that spans from the slab to the beam or slab above under wind."""
     place = "outside" if exterior else "inside"
     cover = COVER[place]
     share = width_mm / 2 + min(beside_mm / 2, MAX_WALL_SHARE)
-    load = PRESSURE[place] / 1000 * share
+    load = (wind_kpa if exterior else PRESSURE[place]) / 1000 * share
     moment, limit = 1.6 * load * height_mm**2 / 8e6, height_mm / 360
     last: Row = {}
     for b in (100, 150, 200):

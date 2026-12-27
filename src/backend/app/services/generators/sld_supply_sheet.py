@@ -12,6 +12,7 @@ from reportlab.lib.units import mm
 from reportlab.pdfgen import canvas as pdf_canvas
 
 from app.services.calculators.branch_route import RISER_ID, SCALE
+from app.services.calculators.province_basis import meter_load_excess
 from app.services.electrical_route_review import KINDS, route_legs, routed_circuits
 from app.services.generators.electrical_models import ElectricalTopologyModel
 from app.services.generators.pdf_fonts import get_pdf_font_name
@@ -95,8 +96,12 @@ def supply_rows(electrical: dict[str, Any], topology: ElectricalTopologyModel) -
     phases = " ".join(f"{name} {value:.2f} A" for name, value in topology.phase_demand_currents_a.items() if value)
     ground = topology.grounding
     spare = main - load
+    excess = meter_load_excess(topology.meter_label, load)
     rows = [
-        ["มิเตอร์", f"{topology.meter_label} {topology.service_type}", WAIT, "รอผลขอใช้ไฟจากการไฟฟ้า"],
+        ["มิเตอร์", f"{topology.meter_label} {topology.service_type}", WAIT,
+         "รอผลขอใช้ไฟจากการไฟฟ้า" if not excess else
+         f"โหลด {load:.2f} A เกินค่าอ้างอิง " + " ".join(f"{name} {limit:g} A" for name, limit in excess)
+         + " ให้การไฟฟ้ายืนยันขนาดมิเตอร์และสายเมน"],
         ["สายป้อนมิเตอร์ถึงเมน", "ไม่มีขนาด ชนิด ระยะ และวิธีเดินใน Run", WAIT, "วิศวกรกำหนดจากระยะจริงและกระแสลัดวงจร"],
         ["เมนกับโหลด", f"CB {main:g} A โหลด {load:.2f} A เหลือ {spare:.2f} A ({spare / main * 100:.1f}%)",
          KEEP if spare >= 0 else FIX, "วิศวกรยืนยันค่าเผื่อก่อนเพิ่มโหลด"],

@@ -72,6 +72,10 @@ def resolve_residential_inputs(snapshot,roof,site,*,floor_count,structure_type):
         issues.append("unsupported_exposure")
     if pressure is None:
         pressure,pressure_source=minimum,"DEFAULT_ASSUMPTION" if exposure_source=="DEFAULT_ASSUMPTION" else "EXPOSURE_DEFAULT"
+        from app.services.calculators.province_basis import reference_wind_kpa
+
+        if minimum is not None and (raised := reference_wind_kpa(site,minimum))>minimum:
+            pressure,pressure_source=raised,"PROVINCE_SPEED"
     if type(pressure) not in (int,float) or not math.isfinite(pressure) or pressure<=0:
         pressure=None
         issues.append("valid_positive_wind_reference_required")

@@ -10,6 +10,7 @@ from copy import deepcopy
 import math
 from typing import Any
 
+from app.services.calculators.province_basis import REGIONAL_RAIN, design_rain
 from app.services.calculators.roof_draft_design import BASIS, DraftRoofError
 
 RULE = "muji_eave_end_v2"
@@ -135,6 +136,7 @@ def hip_span(solved: dict[str, Any], face: dict[str, Any]) -> tuple[list[float],
 
 def hip_declaration(
     roof: dict[str, Any], lip_mm: float = LIP_ABOVE_EAVE, *, along_gutter: tuple[str, ...] = HIP_ALONG_GUTTER,
+    rain: tuple[float, str] | None = None,
 ) -> dict[str, Any]:
     """Route the leaders outside the occupied L and away from the open terrace."""
     from shapely.geometry import LineString, Polygon
@@ -143,7 +145,8 @@ def hip_declaration(
     footprint = Polygon(solved["inputs"]["footprint_mm"])
     if not footprint.is_valid or len(solved["eaves"]) != 6:
         raise DraftRoofError("Invalid support polygon or eave count")
-    declaration = eave_end_declaration(roof, (0., 0.), [], 100., hip=True, lip_mm=lip_mm, along_gutter=along_gutter)
+    declaration = eave_end_declaration(roof, (0., 0.), [], 100., hip=True, lip_mm=lip_mm, along_gutter=along_gutter,
+                                        rain=rain)
     net = declaration["hydraulics"]["conveyance"]
     paths = [LineString([p[:2] for p in run["points_mm"]]) for run in net["run_paths"]
              if run["id"].endswith("-B")]
@@ -153,7 +156,7 @@ def hip_declaration(
     return declaration
 
 
-def with_hip_gutters(snapshot: dict[str, Any]) -> dict[str, Any]:
+def with_hip_gutters(snapshot: dict[str, Any], site: Any = None) -> dict[str, Any]:
     from app.services.calculators.roof_drainage_draft import KEY, freeze_eave_drainage
     from app.services.calculators.roof_geometry import DECLARED_HIP_SOLVER_ID
 
@@ -168,7 +171,7 @@ def with_hip_gutters(snapshot: dict[str, Any]) -> dict[str, Any]:
             or {"drainage_layout", "drainage_hydraulics", "downspout_positions", "drainage_type"} & props.keys()
             or roof.get("downspout_positions")):
         return snapshot
-    result = freeze_eave_drainage(snapshot, {roof["id"]: hip_declaration(roof)})
+    result = freeze_eave_drainage(snapshot, {roof["id"]: hip_declaration(roof, rain=design_rain(site))})
     result["hip_drainage_rule"] = HIP_RULE
     return result
 
@@ -183,10 +186,19 @@ def declared_lip(roof: dict[str, Any], declaration: Any) -> float:
     return next((former for former in FORMER_LIPS if abs(lip - former) < 0.01), LIP_ABOVE_EAVE)
 
 
+def declared_rain(declaration: Any) -> tuple[float, str] | None:
+    """Regional rain of a frozen declaration. Any other value returns the usual draft rain and fails its replay."""
+    hydraulics = declaration.get("hydraulics") if isinstance(declaration, dict) else None
+    if not isinstance(hydraulics, dict):
+        return None
+    stored = (hydraulics.get("rainfall_intensity_mm_h"), hydraulics.get("basis_ref"))
+    return next((rain for rain in REGIONAL_RAIN.values() if rain == stored), None)
+
+
 def is_hip_declaration(roof: dict[str, Any], declaration: Any) -> bool:
     """Whether the present rule, or the former F1 leader of older Runs, gives exactly this declaration."""
-    lip = declared_lip(roof, declaration)
-    return any(declaration == hip_declaration(roof, lip, along_gutter=along)
+    lip, rain = declared_lip(roof, declaration), declared_rain(declaration)
+    return any(declaration == hip_declaration(roof, lip, along_gutter=along, rain=rain)
                for along in (HIP_ALONG_GUTTER, FORMER_HIP_ALONG_GUTTER))
 
 
@@ -230,9 +242,11 @@ def with_receiver_ratings(expected: dict[str, Any], supplied: dict[str, Any]) ->
 def eave_end_declaration(
     roof: dict[str, Any], away_from: tuple[float, float], columns: list[dict[str, Any]], diameter_mm: float,
     *, hip: bool = False, lip_mm: float = LIP_ABOVE_EAVE, along_gutter: tuple[str, ...] = HIP_ALONG_GUTTER,
+    rain: tuple[float, str] | None = None,
 ) -> dict[str, Any]:
     """Select one outlet at the free end of every gutter and route it to a pit clear of the footing."""
     solved, trim = roof["properties"]["solved_geometry"], roof["properties"]["edge_trim"]
+    rain_mm_h, rain_ref = rain or (BASIS["rainfall_mm_h"], BASIS["rain_source"])
     fascias = {tuple(sorted((round(p[0], 3), round(p[1], 3)) for p in row["vertices_mm"][:2])): row["id"]
                for row in trim["faces"] if row["edge_kind"] == "eaves"}
     pipe, gutter = _pipe_capacity(diameter_mm), _gutter_capacity()
@@ -323,7 +337,7 @@ def eave_end_declaration(
     return {
         "schema": "scaffold.roof_eave_drainage_draft/1", "outlets": outlets,
         "hydraulics": {
-            "rainfall_intensity_mm_h": BASIS["rainfall_mm_h"], "runoff_coeff": BASIS["runoff"],
-            "basis_ref": BASIS["rain_source"], "outlet_capacities": capacities, "conveyance": net,
+            "rainfall_intensity_mm_h": rain_mm_h, "runoff_coeff": BASIS["runoff"],
+            "basis_ref": rain_ref, "outlet_capacities": capacities, "conveyance": net,
         },
     }

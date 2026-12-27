@@ -133,6 +133,17 @@ def test_a_lintel_is_sized_for_its_own_wall_and_span() -> None:
     assert post["moment_kn_m"] == pytest.approx(1.6 * .6 * 1.2 * 2.65**2 / 8, abs=1e-3) and post["passed"]
 
 
+def test_lintels_take_the_wall_wind_frozen_with_the_run() -> None:
+    geometry = _house()
+    usual = _rows(geometry)["window"]["lintel"]
+    geometry["ancillary_geometry"]["roof_structure_v2"] = {"wall_wind_kpa": 0.87}
+    strong = _rows(geometry)["window"]["lintel"]
+    assert (usual["wind_kpa"], strong["wind_kpa"]) == (0.60, 0.87)
+    for part in ("design", "post"):
+        key = "side_load_kn_m" if part == "design" else "load_kn_m"
+        assert strong[part][key] == pytest.approx(usual[part][key] * 0.87 / 0.60, abs=2e-3)
+
+
 @pytest.mark.parametrize(("height", "clear", "words"), [(1.85, 50, "ใช้ท้องคาน อุด 50"), (2.0, -100, "หัวช่องชนคาน 100")])
 def test_a_beam_close_to_the_head_replaces_the_lintel(height: float, clear: int, words: str) -> None:
     geometry = _house()

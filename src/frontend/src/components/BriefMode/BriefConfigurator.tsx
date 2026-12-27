@@ -175,6 +175,12 @@ function Editor({
             เลือกไม่ติดโซลาร์แล้ว กรุณาล้างค่ากำลังหรือการใช้ไฟโซลาร์ที่แก้ไว้
           </p>
         )}
+        {data?.conflicts.includes("region_province_mismatch") && (
+          <p role="alert">
+            ภูมิภาคไม่ตรงกับจังหวัด ราคาและค่าดินจะผิดภาค
+            กรุณาเลือกภูมิภาคให้ตรงกับจังหวัด
+          </p>
+        )}
         {data?.conflicts.includes("panel_phase_mismatch") && (
           <p role="alert">เลือกเฟสให้ตรงกับตู้ LP-1 หรือใช้ตู้แบบอัตโนมัติ</p>
         )}

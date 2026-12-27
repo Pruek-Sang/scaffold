@@ -22,6 +22,7 @@ from app.services.generators.cover_sheet_content import (
     view_angles,
     view_bounds,
 )
+from app.services.calculators.province_basis import named_province
 from app.services.generators.drawing_conventions import (
     CONVENTION_VERSION,
     build_audit_tag,
@@ -235,7 +236,10 @@ class CoverIndexGenerator(BaseGenerator):
                             for line in project_lines(c, text, bold, typo.section_heading, identity_w))
         raw_site = spec.get("site")
         site_cfg: dict[str, Any] = raw_site if isinstance(raw_site, dict) else {}
-        address = _extract_val(site_cfg.get("address")) or (_REFERENCE_PLACE_TH if given_name else "-")
+        province = named_province(site_cfg)
+        address = _extract_val(site_cfg.get("address")) or (
+            f"{province} (จังหวัดจาก Brief ยังไม่ได้สำรวจที่ดิน)" if province
+            else _REFERENCE_PLACE_TH if given_name else "-")
         address_lines = project_lines(c, f"ที่ตั้ง: {address}", reg, typo.body, identity_w)
         address_leading = typo.body * 1.38
         # Its last line keeps the place of a short address. The rows above it move up by the other lines.

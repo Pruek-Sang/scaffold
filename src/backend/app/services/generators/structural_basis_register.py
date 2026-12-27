@@ -106,6 +106,22 @@ def laps_billed(civil_v2: Mapping[str, Any]) -> bool:
     return bool((civil_v2.get("rebar_takeoff") or {}).get("bar_length_basis"))
 
 
+def _seismic_text(reference: Any) -> str:
+    """Name the province and its reference values. The frame is not checked against them."""
+    if not isinstance(reference, Mapping):
+        return "ยังไม่ได้คำนวณ รอจังหวัดและชั้นดิน"
+    place = str(reference["province"])
+    if reference["basin"] == "ALL":
+        return f"ยังไม่ได้คำนวณ {place} ใช้สเปกตรัมแอ่งกรุงเทพ รอวิศวกร"
+    values = (f"ยังไม่ได้คำนวณ {place} Ss ไม่เกิน {reference['ss_max_g']:g} g S1 ไม่เกิน {reference['s1_max_g']:g} g "
+              f"SDS ไม่เกิน {reference['sds_max_g']:g} g ชั้นดิน D สมมติ")
+    if reference["basin"] == "PART":
+        return values + " บางอำเภออยู่ในแอ่งกรุงเทพ รออำเภอและวิศวกร"
+    if reference["low_seismic_house_exemption"]:
+        return values + " รอวิศวกรยืนยันข้อยกเว้นบ้านเดี่ยวไม่เกิน 2 ชั้น"
+    return values + " ต้องวิเคราะห์แรงด้านข้างหรือให้วิศวกรยืนยันข้อยกเว้น"
+
+
 def pending_rows(civil_v2: Mapping[str, Any], roof_register: Any = None) -> list[Row]:
     profile = civil_v2["profile"]
     soil, material = profile["soil"], profile["materials"]
@@ -115,7 +131,7 @@ def pending_rows(civil_v2: Mapping[str, Any], roof_register: Any = None) -> list
         rows.append(["กำลังรับน้ำหนักดิน", f"{float(soil['allowable_bearing_kpa']):g} kPa · {status}",
                      "C4, STR-CALC ข้อ 6.2, REBAR-SCHEDULE, BOQ-CONC"])
     if str(profile["seismic"].get("status")) in {"NEEDS_SITE_DATA", "PENDING", "None"}:
-        rows.append(["แผ่นดินไหว", "ยังไม่ได้คำนวณ รอจังหวัดและชั้นดิน", "C3 ชุด U5 U6, STR-CALC ข้อ 6.1"])
+        rows.append(["แผ่นดินไหว", _seismic_text(profile["seismic"].get("site_reference")), "C3 ชุด U5 U6, STR-CALC ข้อ 6.1"])
     if _roof_checks(civil_v2):
         sited = any("Wind: " in str(check["loads"].get("load_source")) for check in _roof_checks(civil_v2))
         rows.append(["แรงลมบนหลังคา", "คำนวณจากจังหวัดอ้างอิง รอที่ตั้งจริงและสภาพโดยรอบ" if sited

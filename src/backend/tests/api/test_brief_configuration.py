@@ -349,6 +349,76 @@ def test_region_and_panel_matrix(region: str, kpa: int, panel: str | None) -> No
         assert "panel_phase_mismatch" in check["conflicts"]
 
 
+def test_every_province_reaches_the_spec_with_its_region() -> None:
+    from app.schemas.brief import CardEdits
+    from app.services.brief_configuration import configure_turn
+    from app.services.calculators.province_basis import province_region
+    from app.services.calculators.roof_site_wind import PROVINCE_GROUP
+    from app.services.design_runs import _brief_region
+    from src.ai.nlp.conversation_state import advance_turn, create_initial_state
+    from src.ai.nlp.spec_compiler import SpecCompiler
+    from src.ai.rag.brief_contract import map_brief_text
+
+    for name in PROVINCE_GROUP:
+        region = province_region(name)
+        assert region is not None, name
+        for mode in ("text", "card"):
+            state = create_initial_state(UUID(int=1))
+            if mode == "text":
+                text = f"บ้าน 2 ชั้น 3 ห้องนอน สร้างที่จังหวัด{name}"
+                advance_turn(state, map_brief_text(text), text)
+            else:
+                preview = configure_turn(
+                    state, map_brief_text("บ้าน 2 ชั้น"), CardEdits(fields={"site.province": name}), preview=True)
+                assert not preview["conflicts"], name
+            spec = SpecCompiler([]).compile(state.merged_mapping, state.confidence)
+            assert spec["site"]["province"]["value"] == name
+            assert spec["program"]["region_code"]["value"] == region == _brief_region(spec), name
+    assert _brief_region({}) == _brief_region({"site": {"province": "Atlantis"}}) == "central_bkk"
+
+
+def test_region_follows_the_province_until_the_owner_picks_one() -> None:
+    from app.schemas.brief import CardEdits
+    from app.services.brief_configuration import configure_turn
+    from src.ai.nlp.conversation_state import create_initial_state
+    from src.ai.rag.brief_contract import map_brief_text
+
+    province, region = "site.province", "program.region_code"
+    state = create_initial_state(UUID(int=1))
+
+    def turn(text: str, fields: dict, resolved: list[str]) -> tuple[list[str], str]:
+        out = configure_turn(state, map_brief_text(text), CardEdits(fields=fields, resolved=resolved), preview=True)
+        return out["conflicts"], state.merged_mapping["program"]["region_code"]
+
+    assert turn("บ้าน 2 ชั้น ที่เชียงใหม่", {}, []) == ([], "north")
+    assert turn("", {province: "ภูเก็ต"}, [province]) == ([], "south")
+    assert turn("", {province: "ชลบุรี"}, [province]) == ([], "east")
+    # A region against the province is a question for the owner, and the answer stays.
+    clash, _ = turn("", {region: "north"}, [])
+    assert "region_province_mismatch" in clash
+    other = create_initial_state(UUID(int=2))
+    out = configure_turn(other, map_brief_text(""), CardEdits(fields={province: "ภูเก็ต", region: "north"}), preview=True)
+    assert out["conflicts"] == ["region_province_mismatch"]
+
+
+def test_a_brief_names_its_province_only_as_a_location() -> None:
+    from src.ai.nlp.conversation_state import create_initial_state
+    from src.ai.rag.brief_contract import map_brief_text
+
+    for text, province in (
+        ("บ้าน 2 ชั้น ที่ดิน 60 ตร.ว. อยู่โคราช", "นครราชสีมา"), ("สร้างที่กรุงเทพฯ", "กรุงเทพมหานคร"),
+        ("อยู่เชียงใหม่ สร้างที่ลำพูน", "ลำพูน"), ("ไม่ได้สร้างที่ภูเก็ต สร้างที่กระบี่", "กระบี่"), ("จ.ตาก", "ตาก"),
+        ("อยากได้บ้านที่เลย", None), ("ที่น่านอน", None), ("สร้างที่ภาคเหนือ", None), ("ถนนเพชรบุรี", None),
+        ("สร้างที่ระยองหรือสร้างที่ตราด", None),
+    ):
+        assert map_brief_text(text).mapping["site"].get("province") == province, text
+    state = create_initial_state(UUID(int=1))
+    for text in ("บ้านที่เชียงใหม่", "เปลี่ยนเป็นสร้างที่ภูเก็ต"):
+        state.merge_turn(map_brief_text(text))
+    assert state.merged_mapping["site"]["province"] == "ภูเก็ต"
+    assert state.merged_mapping["program"]["region_code"] == "south"
+
+
 def test_explicit_advanced_engineering_survives_room_edits() -> None:
     from types import SimpleNamespace
 

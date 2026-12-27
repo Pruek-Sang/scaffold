@@ -13,6 +13,7 @@ import math
 from typing import Any
 
 from app.services.calculators.roof_wind_design import dpt_reference_pressure
+from src.shared.utils.thai_provinces import PROVINCE_ALIASES
 
 SCHEMA = "scaffold.roof_site_wind/1"
 REFERENCE_PROVINCE = "กรุงเทพมหานคร"
@@ -39,8 +40,6 @@ _DISTRICTS = {
     "นครศรีธรรมราช": ("4A", "เมือง ขนอม สิชล ท่าศาลา พิปูน พรหมคีรี ลานสะกา ร่อนพิบูลย์ ปากพนัง เชียรใหญ่ หัวไทร ชะอวด"),
     "สุราษฎร์ธานี": ("4A", "เมือง ท่าชนะ ไชยา ท่าฉาง คีรีรัฐนิคม พุนพิน กาญจนดิษฐ์ ดอนสัก บ้านนาเดิม บ้านนาสาร เกาะสมุย เกาะพงัน"),
 }
-_ALIASES = {"กทม": REFERENCE_PROVINCE, "กทม.": REFERENCE_PROVINCE, "กรุงเทพ": REFERENCE_PROVINCE,
-            "กรุงเทพฯ": REFERENCE_PROVINCE, "bangkok": REFERENCE_PROVINCE, "อยุธยา": "พระนครศรีอยุธยา"}
 
 # Internal pressure coefficient times the internal gust factor of 2.0. A closed house, then an open carport.
 CLOSED, OPEN = (0.45 * 2.0, 0.30 * 2.0), (0.7 * 2.0, 0.7 * 2.0)
@@ -76,7 +75,7 @@ def site_wind(site: Any = None) -> dict[str, Any]:
     site = site if isinstance(site, dict) else {}
     named, district = _text(site, "province"), _text(site, "district")
     province = named.removeprefix("จังหวัด").removeprefix("จ.").strip()
-    province = _ALIASES.get(province.lower(), province)
+    province = PROVINCE_ALIASES.get(province.lower(), province)
     district = district.removeprefix("อำเภอ").removeprefix("อ.").strip()
     if not province:
         province, district, status = REFERENCE_PROVINCE, "", "ASSUMED_REFERENCE_LOCATION"

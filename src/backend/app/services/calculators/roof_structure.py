@@ -17,6 +17,7 @@ from shapely.ops import unary_union
 
 from app.services.calculators.civil_v2.cz_purlin_dsm import PURLIN_CATALOG
 from app.services.calculators.civil_v2.rc_detailing import hook_development_mm, hook_extension_m
+from app.services.calculators.province_basis import reference_wind_kpa
 from app.services.calculators.roof_draft_design import (
     ROOF_ACTION_CASES, STEEL_E_MPA, RoofTransferError, _capacity, basis_site, draft_load_trace, draft_load_transfer, roof_wind,
 )
@@ -407,6 +408,9 @@ def plan_roof_structure(geometry: Row, frame: Row | None, gravity: Row | None, p
     traces = _traces(geometry, frame, gravity)
     if not traces:
         return None
+    # The site frozen with the roof design, so a later drawing of the same Run finds the same wall wind.
+    bases = [frame["basis"]] if frame is not None else [design["basis"] for _, design, _ in traces]
+    wind = reference_wind_kpa(next((site for site in map(basis_site, bases) if site), None), GABLE_WIND)
     material, cover = profile["materials"], float(profile["covers_mm"]["beam_column"])
     fc = float(material["fc_mpa"])
     columns = {c["id"]: c for c in top_columns(geometry)}
@@ -623,12 +627,14 @@ def plan_roof_structure(geometry: Row, frame: Row | None, gravity: Row | None, p
               for key, row in sorted(trace.get(kind, {}).items())]
     result: Row = {
         "schema": SCHEMA, "status": STATUS, "basis": BASIS, "ring_beams": rings, "tie_beams": ties, "posts": posts,
-        "gables": [{**g, **_gable_frame(g)} for g in gables], "member_checks": checks,
+        "gables": [{**g, **_gable_frame(g, wind)} for g in gables], "member_checks": checks,
         "column_tops_m": {key: round(value / 1000, 4) for key, value in sorted(tops.items())},
         "column_dead_kn": {key: round(value, 9) for key, value in sorted(dead.items()) if value},
         "gaps": gaps,
     }
-    result["bracing"] = [_bracing(plane, design, result["gables"]) for plane, design, _ in main
+    if wind > GABLE_WIND:
+        result["wall_wind_kpa"] = wind
+    result["bracing"] = [_bracing(plane, design, result["gables"], wind) for plane, design, _ in main
                          if plane["properties"]["solved_geometry"]["roof_family"] == "gable" and gables]
     result["seats"] = _seats(result, seat_rows, faces, traces, fc)
     result["steel_kg"] = round(math.fsum(t["design"]["mass_kg_m"] * t["length_mm"] / 1000 for t in ties)
@@ -668,7 +674,7 @@ def _within(gap: LineString, beam: LineString) -> list[Point2]:
         (p.x, p.y) for p in (gap.interpolate(gap.project(beam.interpolate(m))) for m in marks)]
 
 
-def _gable_frame(gable: Row) -> Row:
+def _gable_frame(gable: Row, wind_kpa: float) -> Row:
     """Stiffener posts and the raked beam that hold the masonry of one gable part against wind."""
     from app.services.calculators.lintel_design import design_post
 
@@ -676,7 +682,8 @@ def _gable_frame(gable: Row) -> Row:
     length, high = marks[-1] - marks[0], max(heights)
     bays = max(1, math.ceil(length / 2500))
     space = length / bays
-    post = design_post(width_mm=space, beside_mm=space, height_mm=max(high, 600.0), wall_mm=1000 * GABLE_WALL_M, exterior=True)
+    post = design_post(width_mm=space, beside_mm=space, height_mm=max(high, 600.0), wall_mm=1000 * GABLE_WALL_M, exterior=True,
+                       wind_kpa=wind_kpa)
     rake = math.fsum(math.hypot(b - a, k - h) for (a, b), (h, k) in zip(pairwise(marks), pairwise(heights)))
     area = math.fsum((b - a) * (h + k) / 2 for (a, b), (h, k) in zip(pairwise(marks), pairwise(heights))) / 1e6
     mean = area * 1e6 / length
@@ -689,7 +696,7 @@ def _gable_frame(gable: Row) -> Row:
             "top_fixing": "M12 one bolt through a cleat at every purlin", "passed": bool(post["passed"])}
 
 
-def _bracing(plane: Row, design: Row, gables: list[Row]) -> Row:
+def _bracing(plane: Row, design: Row, gables: list[Row], wind_kpa: float) -> Row:
     """Crossed rods in the first bays of each slope take the wind on the gable ends to the ring beams."""
     rafters = [m for m in design["members"] if m["role"] == "rafter"]
     stations = sorted({round(float(m["axis_mm"][0][0]), 1) for m in rafters}) or [0.0]
@@ -701,7 +708,7 @@ def _bracing(plane: Row, design: Row, gables: list[Row]) -> Row:
     ends = 2
     area = math.fsum(g["area_m2"] for g in gables) / ends
     # Half of the wind on one gable reaches the roof. Two slopes share it and only the tension rods work.
-    force = 1.6 * GABLE_WIND * area / 2 / 2 * rod / bay
+    force = 1.6 * wind_kpa * area / 2 / 2 * rod / bay
     strong = min(0.9 * 235 * math.pi * 12**2 / 4, 0.75 * 0.75 * 385 * math.pi * 12**2 / 4) / 1000
     count = 2 * 2 * ends
     return {"plane": str(plane.get("plane_label") or "R"), "rod": "RB12 SR24 พร้อมเกลียวเร่ง", "count": count,

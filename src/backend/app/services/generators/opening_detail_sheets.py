@@ -379,6 +379,7 @@ def draw_lintel_sheets(c: pdf_canvas.Canvas, size: tuple[float, float], audit_ta
             "posts": sum(r["lintel"]["posts"] for r in made),
             "concrete_m3": round(sum(r["lintel"]["concrete_m3"] for r in made), 3),
             "steel_kg": round(sum(r["lintel"]["steel_kg"] for r in made), 1)}
+        wind_kpa = made[0]["lintel"]["wind_kpa"]
         kinds: dict[str, tuple[Row, list[Row]]] = {}
         for r in made:
             for part in (r["lintel"]["design"], r["lintel"]["post"]):
@@ -395,7 +396,7 @@ def draw_lintel_sheets(c: pdf_canvas.Canvas, size: tuple[float, float], audit_ta
                      ("เสาเอ็น", f"{totals['posts']} ต้น"), ("คอนกรีต", f"{totals['concrete_m3']:.3f} ม³"),
                      ("เหล็กเสริม", f"{totals['steel_kg']:.1f} กก.")]}], [
             "เหล็กทับหลังที่บอกคือเหล็กล่าง เหล็กบน 2-RB9 ทุกตัว · คอนกรีต 180 ksc",
-            "คิดน้ำหนักผนังเหนือช่องเต็มความสูง และลมนอกบ้าน 0.60 ในบ้าน 0.25 kN/m² ให้วิศวกรยืนยัน",
+            f"คิดน้ำหนักผนังเหนือช่องเต็มความสูง และลมนอกบ้าน {wind_kpa:.2f} ในบ้าน 0.25 kN/m² ให้วิศวกรยืนยัน",
             "ปริมาณนี้แจ้งในงบเป็นรายการที่ยังไม่มีราคา และยังไม่หักปริมาตรผนัง",
             f"ที่ฝากทับหลังข้างละ {BEARING} มม. ถ้าเหลือน้อยกว่าใช้เท่าที่มีและต้องยึดเพิ่ม",
             "ที่ฝากสั้นหรือชิดเสา รอวิศวกรตรวจจุดยึดและระยะฝังรายช่องก่อนก่อสร้าง",
