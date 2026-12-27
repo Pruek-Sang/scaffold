@@ -321,6 +321,7 @@ def _bind_soil_bearing(spec: dict[str, Any], civil: dict[str, Any]) -> None:
 def apply_regional_soil(house_spec: dict[str, Any], choice: dict[str, Any]) -> str | None:
     """Set draft assumptions only when the project supplies no bearing value."""
     from app.services.calculators.estimate_reference import preliminary_basis
+    from app.services.calculators.province_basis import draft_bearing_kpa
 
     region = choice["region"]
     if choice != preliminary_basis(region["region_code"], choice["panel_profile"]):
@@ -331,7 +332,7 @@ def apply_regional_soil(house_spec: dict[str, Any], choice: dict[str, Any]) -> s
     mode = civil.get("foundation_mode") or house_spec.get("foundation_mode") or "auto"
     if mode == "auto":
         mode = "pile_cap" if region["foundation_mode"] == "pile_preliminary_required" else "isolated"
-    bearing = region["default_soil_bearing_kpa"] if mode == "pile_cap" else choice["spread_bearing_kpa"]
+    bearing = draft_bearing_kpa(region, choice["spread_bearing_kpa"], mode == "pile_cap")
     civil.update(regional_bearing_kpa=bearing, foundation_mode=mode, soil_test_required=True)
     house_spec["civil"] = civil
     label = "เสาเข็ม" if mode == "pile_cap" else "ฐานแผ่"

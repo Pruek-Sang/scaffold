@@ -280,7 +280,7 @@ def test_quantities_keep_systems_apart_and_out_of_the_price(drafted):
     assumption = equipment_price_snapshot()
     screen = grease_coordination(works)
     assert screen["status"] == "HOLD" and screen["connections"] == [("GT-01", "LAV")]
-    assert screen["basis"] == assumption["version"]
+    assert assumption["version"].startswith(screen["basis"])
     assert screen["assumed_l_per_sink"] == assumption["grease_trap"]["litres"] == 30
     assert screen["drainage_unit_lps"] == 0.8 and screen["volume_equivalent_s"] == 37.5
     text = " ".join(str(row[0]) for row in cells)
@@ -293,6 +293,11 @@ def test_quantities_keep_systems_apart_and_out_of_the_price(drafted):
     multi = grease_coordination({"nodes": [gt, second]})
     assert len(multi["connections"]) == 2 and multi["volume_equivalent_s"] == 37.5
     assert before == works
+    sized = {"nodes": [gt], "treatment": {"occupants": 6}}
+    assert [grease_coordination({**sized, "treatment": {"occupants": n}})["guidance_l"] for n in (4, 5, 6, 10, 11, None)] == [
+        170.0, 170.0, 340.0, 340.0, None, None]
+    assert [grease_coordination({**sized, "treatment": {"occupants": n}})["household_l"] for n in (4, 5, 6, 10, 11)] == [
+        15.0, 15.0, 30.0, 30.0, None]
 
 
 def test_head_check_includes_the_tank_and_pump_pipes(drafted):

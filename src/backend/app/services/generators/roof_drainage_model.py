@@ -350,10 +350,11 @@ def plane_roof_gap_assessment(
 
 def outlet_capacity_note_lines(report: RoofDrainageHydraulics) -> tuple[str, ...]:
     """Shared drawing text; sufficiency refers to the individual supplied rating."""
+    from app.services.calculators.province_basis import REGIONAL_RAIN
     from app.services.calculators.roof_draft_design import BASIS
 
     net = report.conveyance
-    if net is not None and report.basis_ref == BASIS["rain_source"]:
+    if net is not None and report.basis_ref in {BASIS["rain_source"], *(ref for _, ref in REGIONAL_RAIN.values())}:
         # Print one value per column under a shared legend. Keep each path, rating and shortfall.
         def rated(key: str, row: RoofOutletCapacityCheck | RoofRatedConveyance) -> str:
             return (f"{key}  {row.design_flow_lpm:.9g} / {row.capacity_lpm:.9g}  "

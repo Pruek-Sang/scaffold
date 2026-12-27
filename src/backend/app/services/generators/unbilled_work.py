@@ -1,4 +1,7 @@
-"""Work measured from the frozen model that no budget row prices yet, listed so that it is not read as free."""
+"""Work measured from the frozen model that no bill row carries, listed so that it is not read as free.
+
+A Run with a frozen rate book prices it in the preliminary budget. Earlier Runs keep it outside.
+"""
 from __future__ import annotations
 
 import math
@@ -37,6 +40,28 @@ def _piles(data: GeneratorInput) -> list[tuple[str, float]]:
     return [(str(row["footing_code"]), float(row["pile_count"])) for row in rows if row.get("pile_count")]
 
 
+def _assumed_piles(data: GeneratorInput, safe_load_kn: float) -> bool:
+    """The rate is for the pile that the draft assumes. A pile named in the brief has no rate here."""
+    rows = ((data.calc_results.get("civil") or {}).get("civil_v2") or {}).get("foundations") or []
+    return all(math.isclose(float(row.get("pile_safe_load_kn") or 0), safe_load_kn, abs_tol=.05)
+               for row in rows if row.get("pile_count"))
+
+
+def _site_pipes(data: GeneratorInput) -> dict[str, list[dict[str, Any]]]:
+    """Drains, pump line and incoming water outside the house, with the inspection chambers."""
+    from app.services.sanitary_site_works import drafted_site_works
+
+    register = (data.calc_results.get("sanitary") or {}).get("route_measurements") or {}
+    works = drafted_site_works(register) or {"pipes": [], "nodes": []}
+    return {
+        "site_drain": [p for p in works["pipes"] if p["system"] == "drain"],
+        "site_supply": [p for p in works["pipes"] if p["system"] == "supply" and p["material"]],
+        # The class of the pipe before the tank is still open.
+        "site_incoming": [p for p in works["pipes"] if p["system"] == "supply" and not p["material"]],
+        "site_chamber": [n for n in works["nodes"] if n["kind"] == "inspection_chamber"],
+    }
+
+
 def _drives(data: GeneratorInput, geometry: dict[str, Any]) -> list[tuple[str, float]]:
     from app.services.calculators.site_setting_out import site_setting_out
 
@@ -53,7 +78,7 @@ def _guards(geometry: dict[str, Any], infill: str) -> list[tuple[str, float]]:
             if g["infill"]["kind"] == infill]
 
 
-def _lintels(geometry: dict[str, Any]) -> list[tuple[str, float]]:
+def _lintels(geometry: dict[str, Any], field: str) -> list[tuple[str, float]]:
     """Lintels, sill beams and posts of A-24."""
     from app.services.calculators.opening_detail import opening_details
 
@@ -61,7 +86,7 @@ def _lintels(geometry: dict[str, Any]) -> list[tuple[str, float]]:
     if not geometry.get("floors") or any(row.get("height_m") is None for key in ("walls", "openings")
                                          for row in geometry.get(key) or []):
         return []
-    return [(r["id"], r["lintel"]["concrete_m3"]) for r in opening_details(geometry) if r["lintel"]]
+    return [(r["id"], r["lintel"][field]) for r in opening_details(geometry) if r["lintel"]]
 
 
 def _roof_structure(data: GeneratorInput, geometry: dict[str, Any]) -> dict[str, list[tuple[str, float]]]:
@@ -96,15 +121,25 @@ def unbilled_work(data: GeneratorInput) -> list[dict[str, Any]]:
     if not isinstance(geometry, dict):
         return []
     rows: list[dict[str, Any]] = []
+    book: dict[str, Any] = data.spec_json.get("unbilled_price_reference") or {}
     roof = _roof_structure(data, geometry)
+    site = _site_pipes(data) if book else {}
+    lengths = {key: [(str(p["id"]), float(p.get("length_m", 1))) for p in found] for key, found in site.items()}
+    # A rate covers one size and material. Another one stays outside the budget.
+    unmatched = {f"unbilled.{key}" for key, found in site.items() if key != "site_chamber" and any(
+        [p["material"], p["diameter_mm"]] != book["site_pipes"][f"unbilled.{key}"][:2] for p in found)}
+    if book and not _assumed_piles(data, book["pile"]["safe_load_kn"]):
+        unmatched.add("unbilled.pile")
     for ref, name, unit, parts, missing in (
         ("unbilled.gable_wall", "ผนังปิดจั่วเหนือหัวผนัง", "m2", _gable_walls(data, geometry), "ชนิดและความหนาผนัง"),
         ("unbilled.short_column", "คอนกรีตตอม่อเหนือฐานราก", "m3", _short_columns(data, geometry),
          "ขนาด เหล็กเสริม และระดับฐานจากวิศวกร"),
         ("unbilled.pile", "เสาเข็ม", "pile", _piles(data),
          "ความยาวและกำลังเสาเข็มจากผลสำรวจดิน"),
-        ("unbilled.lintel", "คอนกรีตทับหลังและเสาเอ็นรอบช่องเปิด", "m3", _lintels(geometry),
+        ("unbilled.lintel", "คอนกรีตทับหลังและเสาเอ็นรอบช่องเปิด", "m3", _lintels(geometry, "concrete_m3"),
          "วิศวกรยืนยันหน้าตัดและเหล็กใน A-24"),
+        ("unbilled.lintel_bars", "เหล็กเสริมทับหลังและเสาเอ็นรอบช่องเปิด", "kg",
+         _lintels(geometry, "steel_kg") if book else [], "วิศวกรยืนยันเหล็กเสริมใน A-24"),
         ("unbilled.ring_concrete", "คอนกรีตคานรัดหัวเสา RB และโครงผนังจั่ว", "m3", roof["concrete"],
          "วิศวกรยืนยันหน้าตัดและเหล็กใน A7"),
         ("unbilled.ring_forms", "แบบหล่อคานรัดหัวเสา RB", "m2", roof["forms"], "วิศวกรยืนยันหน้าตัดใน A7"),
@@ -117,11 +152,18 @@ def unbilled_work(data: GeneratorInput) -> list[dict[str, Any]]:
         ("unbilled.guard_glass", "ราวกันตกกระจกลามิเนตพร้อมเสาสเตนเลส", "m", _guards(geometry, "glass"),
          "ราคาชุดราวพร้อมกระจก แผ่นฐาน และสมอ"),
         ("unbilled.drive", "ทางรถจากแนวเขตถึงหน้าโรงรถ", "m2", _drives(data, geometry), "ชนิดผิว ความหนา และระดับดินจริง"),
+        ("unbilled.site_drain", "ท่อระบายน้ำทิ้งนอกบ้าน", "m", lengths.get("site_drain", []), "จุดรับน้ำสาธารณะและระดับดินจริง"),
+        ("unbilled.site_supply", "ท่อน้ำดีจากถังและปั๊มถึงบ้าน", "m", lengths.get("site_supply", []), "รุ่นถังและปั๊ม"),
+        ("unbilled.site_incoming", "ท่อประปาจากจุดต่อถึงถังน้ำ", "m", lengths.get("site_incoming", []),
+         "วัสดุและชั้นท่อ"),
+        ("unbilled.site_chamber", "บ่อตรวจท่อระบายน้ำ", "each", lengths.get("site_chamber", []), "ระดับฝาบ่อจากการสำรวจ"),
     ):
         quantity = round(math.fsum(value for _identity, value in parts), 3)
         if quantity > 0:
+            priced = bool(book) and ref not in unmatched
             rows.append(dict(
-                ref=ref, name=name, quantity=quantity, unit=unit, amount=None, status="EXCLUDED",
-                reason=f"วัดจากแบบ {len(parts)} จุด ยังไม่รวมในงบ รอ{missing}",
+                ref=ref, name=name, quantity=quantity, unit=unit, amount=None,
+                status="UNPRICED" if priced else "EXCLUDED",
+                reason=f"วัดจากแบบ {len(parts)} จุด " + ("ตั้งราคากลางในงบแล้ว" if priced else "ยังไม่รวมในงบ") + f" รอ{missing}",
                 source_ids=sorted(identity for identity, _value in parts)))
     return rows

@@ -101,6 +101,16 @@ def test_open_items_follow_the_result():
     assert "คอนกรีต จุดรองรับหลังคา" not in {row[0] for row in pending_rows(known, REGISTER)}
 
 
+def test_the_province_shows_its_seismic_reference_as_not_calculated():
+    texts = {}
+    for province in ("เชียงใหม่", "นครราชสีมา", "กรุงเทพมหานคร", "ชลบุรี"):
+        bundle = {**HIP, "profile": resolve_civil_v2_profile({"site": {"province": province}})}
+        texts[province] = next(row[1] for row in pending_rows(bundle) if row[0] == "แผ่นดินไหว")
+        assert texts[province].startswith(f"ยังไม่ได้คำนวณ {province} ")
+    assert "Ss ไม่เกิน 1.08 g" in texts["เชียงใหม่"] and "แรงด้านข้าง" in texts["เชียงใหม่"]
+    assert "ข้อยกเว้น" in texts["นครราชสีมา"] and "Ss" not in texts["กรุงเทพมหานคร"] and "บางอำเภอ" in texts["ชลบุรี"]
+
+
 def test_a_standard_without_site_data_is_not_reported_as_used():
     assert standard_role("DPT 1301/1302-61 (Seismic)", "NEEDS_SITE_DATA").startswith("ยังไม่ได้คำนวณ")
     assert "Frozen Run Profile" in standard_role("DPT 1301/1302-61 (Seismic)", "SITE")

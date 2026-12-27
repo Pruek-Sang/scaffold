@@ -554,17 +554,20 @@ def test_draft_roof_review_is_plane_bound_and_never_grants_approval():
 
 
 def test_muji_supplied_receiver_ratings_preserve_both_drafts_and_replay_exact_routes():
-    from app.services.calculators.roof_draft_design import KEY as DESIGN, read_draft_design
+    from app.services.calculators.roof_draft_design import KEY as DESIGN, read_draft_design, with_draft_design
     from app.services.calculators.roof_draft_drainage import RULE
     from app.services.calculators.roof_drainage_draft import (
         KEY, freeze_eave_drainage, read_eave_hydraulic_evidence, without_verified_eave_drainage,
     )
+    from app.services.calculators.roof_site_wind import site_wind
     from app.services.muji_preliminary import with_draft_gutters
     from tests.unit.civil.test_civil_v2_benchmarks import _asymmetric_one_storey_gable_with_canopy
 
     draft = {"roof": {"rainwater": {"plan_rule": RULE, "draft_diameter_mm": 100}}}
-    unrated = _asymmetric_one_storey_gable_with_canopy()
-    bare = without_verified_eave_drainage(unrated)
+    house = _asymmetric_one_storey_gable_with_canopy()
+    bare = without_verified_eave_drainage(house)
+    # A new run records the wind of its site, which the house fixture leaves at the older fixed value.
+    unrated = with_draft_design(freeze_eave_drainage(bare, house[KEY]), house[DESIGN]["roof_plane_ids"], site_wind(None))
     assert with_draft_gutters(bare, draft) == unrated
     assert "rated_drainage_sha256" not in unrated[DESIGN]
     main, carport = [row["id"] for row in unrated["ancillary_geometry"]["roof_planes"]]

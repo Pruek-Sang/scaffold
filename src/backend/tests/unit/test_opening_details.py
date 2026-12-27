@@ -101,8 +101,8 @@ def test_lintel_uses_the_wall_that_is_really_left() -> None:
     assert window["over"] == {"beam": "B2-01", "clear_mm": 700}
     lintel = window["lintel"]
     assert lintel["bearing_mm"] == [200, 200] and lintel["length_mm"] == 1600 and lintel["wall_above_mm"] == 700
-    assert "รอจุดยึดกับเสา" in lintel_text(window)
-    assert lintel["checks"] == ["short_bearing", "tie_to_column"] and lintel["sill_beam"] and lintel["posts"] == 2
+    assert lintel_text(window) == "หล่อรวมเสาเอ็น · เสียบ 2-DB10 ลึก 150"
+    assert lintel["checks"] == ["tie_to_post", "tie_to_column"] and lintel["sill_beam"] and lintel["posts"] == 2
     (b, h), (post, wall) = lintel["design"]["section_mm"], lintel["post"]["section_mm"]
     assert (b, h, post, wall) == (150, 150, 150, 150) and lintel["post_height_mm"] == 2800
     assert lintel["concrete_m3"] == pytest.approx((1.6 * .15 * (.15 + .1) + 2 * .15 * .15 * 2.8), abs=1e-4)
@@ -131,6 +131,35 @@ def test_a_lintel_is_sized_for_its_own_wall_and_span() -> None:
     assert design_lintel(width_mm=900, height_mm=1200, above_mm=600, exterior=True, **bearing)["section_mm"][0] == 150
     post = design_post(width_mm=1800, beside_mm=600, height_mm=2650, wall_mm=150, exterior=True)
     assert post["moment_kn_m"] == pytest.approx(1.6 * .6 * 1.2 * 2.65**2 / 8, abs=1e-3) and post["passed"]
+
+
+def test_a_short_end_is_held_by_the_post_or_the_column() -> None:
+    from app.services.calculators.lintel_design import design_end_tie
+
+    lintel = _rows(_house())["window"]["lintel"]
+    column, post = lintel["end_ties"]
+    assert (column["to"], post["to"]) == ("column", "post") and column["passed"] and post["passed"]
+    # By hand: two 10 mm bars, 0.75 x 0.6 x 157.1 mm2 x 390 MPa.
+    assert column["capacity_kn"] == pytest.approx(27.57, abs=0.01) and column["steel_kg"] == pytest.approx(0.679, abs=1e-3)
+    assert post["force_kn"] == pytest.approx(lintel["design"]["shear_kn"] + 1.4 * 24 * .15 * .15 * 2.8, abs=2e-3)
+    assert post["force_kn"] < 0.1 * post["capacity_kn"] and post["ratio"] == lintel["post"]["ratio"]
+    heavy = {**lintel["design"], "shear_kn": 1000.0}
+    assert not design_end_tie(heavy, None)["passed"] and not design_end_tie(heavy, lintel["post"])["passed"]
+    # A side that is too narrow for a post stays open for the engineer.
+    geometry = _house()
+    geometry["openings"][2]["position_along_wall_m"] -= 0.12
+    assert "short_bearing" in _rows(geometry)["window"]["lintel"]["checks"]
+
+
+def test_lintels_take_the_wall_wind_frozen_with_the_run() -> None:
+    geometry = _house()
+    usual = _rows(geometry)["window"]["lintel"]
+    geometry["ancillary_geometry"]["roof_structure_v2"] = {"wall_wind_kpa": 0.87}
+    strong = _rows(geometry)["window"]["lintel"]
+    assert (usual["wind_kpa"], strong["wind_kpa"]) == (0.60, 0.87)
+    for part in ("design", "post"):
+        key = "side_load_kn_m" if part == "design" else "load_kn_m"
+        assert strong[part][key] == pytest.approx(usual[part][key] * 0.87 / 0.60, abs=2e-3)
 
 
 @pytest.mark.parametrize(("height", "clear", "words"), [(1.85, 50, "ใช้ท้องคาน อุด 50"), (2.0, -100, "หัวช่องชนคาน 100")])

@@ -17,6 +17,8 @@ import math
 from copy import deepcopy
 from typing import Any
 
+from app.services.calculators.province_basis import no_report_pile_kn
+
 CIVIL_METHOD_VERSION_V2 = "TH_RESIDENTIAL_RC_LEVEL2/2"
 CIVIL_V2_PROFILE_SCHEMA = "scaffold.civil_v2_profile/2"
 
@@ -26,9 +28,12 @@ CIVIL_V2_PROFILE_SCHEMA = "scaffold.civil_v2_profile/2"
 # so 16.50 m² * 2.942 kN/m² = 48.543 kN exact.
 PASSENGER_PARKING_LL_KN_M2 = 2.942
 
-# The Bangkok profile of the preliminary price book names an I-22 pile of 21 m with a safe load of 15-20 t.
-# ASSUMED: its upper value, 20 x 9.80665 kN rounded down. A soil report and the pile maker replace it.
-ASSUMED_PILE_SAFE_LOAD_KN = 196.1
+# The Bangkok profile of the preliminary price book names an I-22 pile of 21 m with a safe load of 15-20 t. Its upper
+# value needs a soil report. Without one the regulation allows the shaft friction only, here on the 0.88 m around the
+# 220 x 220 mm outline. ASSUMED: clay for the full length. A soil report and the pile maker replace it.
+ASSUMED_PILE_SAFE_LOAD_KN = round(no_report_pile_kn(0.88, 21.0), 1)
+# The value of earlier Runs: 20 x 9.80665 kN rounded down.
+EARLIER_PILE_SAFE_LOAD_KN = 196.1
 
 
 # Royal Gazette 140, part 54 A, 6 Sep 2566, clause 11, groups 6 and 7.
@@ -139,14 +144,15 @@ DEFAULT_CIVIL_V2_PROFILE: dict[str, Any] = {
 
 # Representative Thai DPT 1301/1302-61 provincial Ss/S1 table (g) when user explicitly
 # specifies a province in Brief/Prompt. Always flagged as preliminary site-class check.
+# No value is below the largest district of the province on site class D (province_basis.site_seismic).
 THAI_SEISMIC_PROVINCE_PRESETS: dict[str, dict[str, float | str]] = {
     "bangkok": {"zone": "Bangkok Basin (Soft Clay)", "sds_g": 0.30, "sd1_g": 0.24, "soil_class": "E"},
-    "chiang_mai": {"zone": "Northern High Seismic", "sds_g": 0.65, "sd1_g": 0.32, "soil_class": "D"},
+    "chiang_mai": {"zone": "Northern High Seismic", "sds_g": 0.77, "sd1_g": 0.38, "soil_class": "D"},
     "chiang_rai": {"zone": "Northern High Seismic", "sds_g": 0.85, "sd1_g": 0.40, "soil_class": "D"},
-    "kanchanaburi": {"zone": "Western Fault Zone", "sds_g": 0.60, "sd1_g": 0.30, "soil_class": "D"},
-    "phuket": {"zone": "Southern Andaman", "sds_g": 0.35, "sd1_g": 0.18, "soil_class": "D"},
-    "chonburi": {"zone": "Eastern Low Seismic", "sds_g": 0.15, "sd1_g": 0.08, "soil_class": "D"},
-    "khon_kaen": {"zone": "Northeastern Low Seismic", "sds_g": 0.12, "sd1_g": 0.06, "soil_class": "D"},
+    "kanchanaburi": {"zone": "Western Fault Zone", "sds_g": 0.67, "sd1_g": 0.38, "soil_class": "D"},
+    "phuket": {"zone": "Southern Andaman", "sds_g": 0.35, "sd1_g": 0.20, "soil_class": "D"},
+    "chonburi": {"zone": "Eastern Low Seismic", "sds_g": 0.17, "sd1_g": 0.09, "soil_class": "D"},
+    "khon_kaen": {"zone": "Northeastern Low Seismic", "sds_g": 0.12, "sd1_g": 0.07, "soil_class": "D"},
     "nakhon_ratchasima": {"zone": "Northeastern Low Seismic", "sds_g": 0.14, "sd1_g": 0.07, "soil_class": "D"},
 }
 
@@ -257,6 +263,17 @@ def resolve_civil_v2_profile(spec: dict[str, Any]) -> dict[str, Any]:
                 "sd1_g": round(sd1, 4),
                 "note": "Explicit site seismic parameters supplied in spec.",
             }
+
+    # The province of the Brief gives reference values only. The frame has no lateral analysis, so the status stays
+    # open and the seismic combinations stay inactive until an engineer supplies the site values.
+    if profile["seismic"]["status"] == "NEEDS_SITE_DATA":
+        from app.services.calculators.province_basis import site_seismic
+
+        if (reference := site_seismic(spec.get("site"))) is not None:
+            profile["seismic"].update(
+                province=reference["province"], site_reference=reference,
+                note=f"Reference values for {reference['province']} only. Site class and lateral analysis pending.",
+            )
 
     # 4. Roof purlin section override
     purlin_sec = civil_spec.get("roof_purlin_section") or spec.get("roof_purlin_section")

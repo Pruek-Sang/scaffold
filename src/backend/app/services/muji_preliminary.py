@@ -312,6 +312,7 @@ def with_draft_gutters(
     """Route each rectangular MUJI face to its low eave for plan review only."""
     from shapely.geometry import LineString, Polygon
 
+    from app.services.calculators.province_basis import design_rain
     from app.services.calculators.roof_draft_design import (
         KEY as DESIGN_KEY,
         source_columns,
@@ -320,6 +321,7 @@ def with_draft_gutters(
     from app.services.calculators.roof_draft_drainage import (
         RULE as DRAINAGE_RULE,
         declared_lip,
+        declared_rain,
         eave_end_declaration,
         has_receiver_ratings,
         with_receiver_ratings,
@@ -390,6 +392,7 @@ def with_draft_gutters(
                 source_columns(snapshot),
                 rain["draft_diameter_mm"],
                 lip_mm=declared_lip(roof, supplied.get(roof["id"])),
+                rain=declared_rain(supplied[roof["id"]]) if roof["id"] in supplied else design_rain(site),
             )
             if roof["id"] in supplied:
                 declarations[roof["id"]] = with_receiver_ratings(

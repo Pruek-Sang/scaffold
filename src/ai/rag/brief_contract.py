@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from typing import Any, Literal
 from src.shared.residential_defaults import PRELIMINARY_PUMP_HEAD_M, RESIDENTIAL_BRIEF_PROFILE
 from src.shared.utils.site_dimensions import SQM_PER_SQWAH, rectangle_area_sqw, rectangular_area_conflict
+from src.shared.utils.thai_provinces import PROVINCE_REGION, find_province
 
 from src.ai.contracts.brief_state_contract import (
     apply_engineer_confirmation_decision,
@@ -47,6 +48,11 @@ _ACCESS_NEGATION = re.compile(
 _ACCESS_SIDE = re.compile(
     rf"{_VEHICLE_ACCESS}\s*(?:อยู่|ให้อยู่|ต้องอยู่)?\s*"
     r"(?:บ้าน|ข้างบ้าน|ด้านข้าง)?\s*(?:ทาง|ฝั่ง|ด้าน|ข้าง)?\s*(ซ้าย|ขวา)"
+)
+# Land beside the sea or in open fields takes a higher wind. A sea view, a style or a denial does not count.
+_OPEN_LAND = re.compile(
+    r"(?<!ไม่)(?<!ไม่ได้)(?<!ไม่อยู่)(?<!สไตล์)(?<!สไตล์บ้าน)(?<!แบบ)(?<!เหมือน)(?:ติด|ริม|ชาย)(?:ทะเล|ชายหาด|หาด)"
+    r"|กลางทุ่ง|ที่ดินโล่ง|ที่โล่งแจ้ง"
 )
 _WASTEWATER_SIDE = re.compile(
     r"(?:บ่อส้วม|บ่อน้ำทิ้ง|บ่อบำบัด|ถังบำบัด)\s*(?:อยู่|ไว้|ติดตั้ง)?\s*(?:ฝั่ง|ด้าน|ข้าง)?"
@@ -89,6 +95,12 @@ def map_brief_text(content: str, *, explicit_tier: str | None = None, input_type
     program = _parse_program_wide(text)
     site = _parse_site_wide(text)
     site.update(_parse_vehicle_access(text))
+    if (province := find_province(text)) is not None:
+        site["province"] = province
+        # Prices and soil follow the province unless the brief also names a region.
+        program.setdefault("region_code", PROVINCE_REGION[province])
+    if _OPEN_LAND.search(text):
+        site["wind_exposure"] = "open_coastal"
     for location in _WASTEWATER_SIDE.finditer(text):
         label = location[1]
         site["wastewater_tank_side"] = (

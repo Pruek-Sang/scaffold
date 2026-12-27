@@ -13,6 +13,7 @@ from app.services.archetype_catalog import (
     resolve_reference_view,
     views_manifest_digest,
 )
+from app.services.calculators.province_basis import province_region
 from app.services.calculators.roof_site_wind import PROVINCE_CHOICES
 from app.services.sanitary_products import (
     CHOICE_FIELDS, HOT_WATER_CHOICES, HOT_WATER_FIELD, choices as product_choices,
@@ -111,6 +112,8 @@ _group("บ้านและห้อง", [
 ])
 _group("ที่ดินและทิศ", [
     ("site.province", "จังหวัด", "", PROVINCE_CHOICES),
+    ("site.wind_exposure", "สภาพรอบที่ดิน", "", [
+        ("urban_suburban", "ในเมืองหรือชานเมือง"), ("open_coastal", "ที่โล่งหรือชายทะเล")]),
     ("site.plot_width_m", "หน้ากว้าง", "ม.", []),
     ("site.plot_depth_m", "ความลึก", "ม.", []),
     ("site.land_area_sqw", "เนื้อที่ตามเอกสาร", "ตร.ว.", []),
@@ -271,6 +274,29 @@ def configure_turn(
     panel = proposed["program.panel_profile"]
     if panel and proposed["program.electrical_phases"] != (3 if panel == "three_phase_load_center" else 1):
         conflicts.append("panel_phase_mismatch")
+    region_path, region_from_province = "program.region_code", False
+    expected = province_region(proposed["site.province"])
+    region_row = next(row for row in rows if row["path"] == region_path)
+    if expected and region_row["text"] == proposed[region_path] == expected and region_path not in updates and (
+            region_row["saved"] == province_region(_extract(previous, "site.province"))):
+        # The written province moved and its region with it. The owner confirms the province only.
+        region_row["conflict"] = False
+    if expected and proposed[region_path] != expected:
+        # A region that only repeats the earlier or the written province is not a choice of its own.
+        chosen = updates.get(region_path) is not None or (
+            region_row["text"] is not None and region_row["text"] != province_region(_extract(mapping, "site.province")))
+        source = state.configuration.get("fields", {}).get(region_path, {}).get("source")
+        followed = source == "province" or (
+            source != "card" and proposed[region_path] in {province_region(_extract(row, "site.province"))
+                                                           for row in (previous, mapping)})
+        touched = {path for path in ("site.province", region_path) if path in updates or proposed[path] != _extract(previous, path)}
+        if not chosen and (proposed[region_path] is None or followed):
+            # Prices and soil follow the province until the owner picks a region.
+            region_row.update(value=expected, conflict=False)
+            updates[region_path] = proposed[region_path] = expected
+            region_from_province = True
+        elif touched and region_path not in edits.resolved:
+            conflicts.append("region_province_mismatch")
     if proposed["solar.intent"] == "none":
         for key in ("solar.panel_watt", "solar.ac_hours_per_day", "solar.ev_kwh_per_day"):
             if key in updates and updates[key] is not None:
@@ -327,7 +353,8 @@ def configure_turn(
             if key == "catalog.accessibility_profile" and value == "elder_friendly":
                 mapping["catalog"]["lifestyle_profile"] = "family_with_elderly"
         sources[key] = {"value": deepcopy(value), "unit": row["unit"],
-                        "source": "card" if key in updates else "text"}
+                        "source": "province" if key == region_path and region_from_province
+                        else "card" if key in updates else "text"}
     program = mapping["program"]
     if program.get("target_house_area_m2"):
         program["residential_brief_profile"] = RESIDENTIAL_BRIEF_PROFILE
