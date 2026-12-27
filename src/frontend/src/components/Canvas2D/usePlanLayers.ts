@@ -13,6 +13,8 @@ import {
 
 function reason(error: unknown): string {
   const status = error instanceof ApiError ? error.status : 0;
+  if (status === 401)
+    return "ยืนยันการเข้าสู่ระบบไม่ได้ จึงยังไม่แสดงงานระบบที่เลือกบนผัง";
   if (status === 409) return "รุ่นนี้ยังคำนวณไม่เสร็จ จึงยังไม่มีข้อมูลงานระบบ";
   if (status === 422) return "ข้อมูลงานระบบของรุ่นนี้ไม่ครบ จึงแสดงบนผังไม่ได้";
   if (status === 403) return "บัญชีนี้ไม่มีสิทธิ์เปิดข้อมูลงานระบบของรุ่นนี้";
@@ -28,8 +30,11 @@ export function usePlanLayers(
   projectId: string,
   run: string | undefined,
   floorId: string | undefined,
+  initialLayers?: readonly LayerId[],
 ) {
-  const [visible, setVisible] = useState(DEFAULT_LAYERS);
+  const [visible, setVisible] = useState<ReadonlySet<LayerId>>(() =>
+    initialLayers ? new Set(initialLayers) : DEFAULT_LAYERS,
+  );
   const [blueprint, setBlueprint] = useState(false);
   const [added, setAdded] = useState<LayerId[]>([]);
   const wanted = blueprint || needsSystems(visible);
@@ -88,6 +93,8 @@ export function usePlanLayers(
     systems: systems ?? undefined,
     loading: Boolean(run && wanted && query.isFetching),
     error,
+    needsLogin:
+      wanted && query.error instanceof ApiError && query.error.status === 401,
     missingLevels: blueprint && plan ? plan.layers.missing_z : undefined,
     retry: () => void query.refetch(),
   };

@@ -8,11 +8,13 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
-import { Link, MemoryRouter } from "react-router-dom";
+import { Link, MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import * as history from "../../services/runHistory";
 import * as api from "../../services/scaffoldApi";
+import { useAuthStore } from "../../stores/authStore";
+import { AuthPage } from "../AuthPage/AuthPage";
 import CanvasPage from "./CanvasPage";
 import FixtureList from "./FixtureList";
 import { LAYER_GROUPS } from "./planLayers";
@@ -261,6 +263,86 @@ describe("CanvasPage", () => {
       "run-verified",
       expect.any(AbortSignal),
     );
+  });
+
+  it("returns to the same run, floor and layers after a refused session", async () => {
+    const data = planOf("r", 1, true);
+    const ground = data.floors[0]!;
+    const fetchCanvas = vi.spyOn(api, "fetchCanvasData").mockResolvedValue({
+      ...data,
+      floors: [
+        { ...ground, floor_id: "f2", rooms: [] },
+        {
+          ...ground,
+          floor_id: "f1",
+          floor_name: "Upper",
+          floor_number: 2,
+          rooms: [],
+        },
+      ],
+    });
+    vi.spyOn(api, "fetchLayoutDrafts").mockResolvedValue([]);
+    const request = vi
+      .spyOn(api, "apiRequest")
+      .mockRejectedValueOnce(new api.ApiError("private detail", 401))
+      .mockResolvedValue(samplePlan());
+    vi.spyOn(api, "loginUser").mockResolvedValue({
+      access_token: "fresh",
+      expires_in: 900,
+      token_type: "bearer",
+    });
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    client.setQueryData(["old-account"], "private");
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={["/projects/p/canvas"]}>
+          <Routes>
+            <Route
+              path="/projects/p/canvas"
+              element={<CanvasPage projectId="p" />}
+            />
+            <Route path="/login" element={<AuthPage mode="login" />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    await userEvent.click(await screen.findByRole("tab", { name: /Upper/ }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "ท่อน้ำดี" }));
+    const signIn = await screen.findByRole("button", {
+      name: /เข้าสู่ระบบใหม่/,
+    });
+    await userEvent.click(screen.getByRole("checkbox", { name: "ดวงโคม" }));
+    expect(request).toHaveBeenCalledOnce();
+    expect(screen.queryByText(/private detail/)).toBeNull();
+    expect(screen.getByTestId("canvas-viewport")).not.toHaveAttribute(
+      "data-devices",
+    );
+    await userEvent.click(signIn);
+    expect(client.getQueryData(["old-account"])).toBeUndefined();
+    fireEvent.change(await screen.findByLabelText("Email"), {
+      target: { value: "user@example.test" },
+    });
+    fireEvent.change(screen.getByLabelText("Password"), {
+      target: { value: "synthetic-pass" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    await waitFor(() =>
+      expect(screen.getByTestId("canvas-viewport").dataset.devices).toContain(
+        "l1",
+      ),
+    );
+    expect(fetchCanvas.mock.calls.at(-1)?.slice(0, 2)).toEqual(["p", "r"]);
+    expect(screen.getByRole("tab", { selected: true })).toHaveTextContent(
+      "Upper",
+    );
+    for (const name of ["ท่อน้ำดี", "ดวงโคม"])
+      expect(screen.getByRole("checkbox", { name })).toBeChecked();
+    expect(request.mock.calls.map(([url]) => url)).toEqual(
+      Array(2).fill("/projects/p/design-runs/r/bim/scene.json?view=plan"),
+    );
+    useAuthStore.getState().clearAuth();
   });
 
   it("stays on floor 2 when a whole layer group is switched", async () => {
