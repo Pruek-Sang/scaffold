@@ -4669,7 +4669,7 @@ async def test_discipline_plan_entities_apply_brief_bearing_to_wcs() -> None:
         entity
         for layout in sanitary.layouts if layout.name != "Model"
         for entity in symbol_parts(layout)
-        if _xdata(entity).get("north_component") == "stem"
+        if entity.dxftype() == "LINE" and _xdata(entity).get("north_component") == "stem"
     ]
     assert not [entity for entity in sanitary.modelspace()
                 if _has_xdata_marker(entity, "WCS_NORTH")]
