@@ -1,0 +1,2286 @@
+{
+  "base": "0f81155afef52822db55b5c407d16631a885998b",
+  "scope": "Backend modules outside Fast and Full on #256. Evidence is a source function at that revision. Only ci rows are executable. Retire means retain source outside required CI.",
+  "policy": "AGENTS.md, 17 December 2026. Keep optional DXF, CAD ZIP and native controls in source. Mixed modules run all tests except named optional_dxf cases. Historical runs show prior scope only.",
+  "workflow": ".github/workflows/q51.yml",
+  "counts": {
+    "ci": 245,
+    "duplicate": 0,
+    "external": 5,
+    "retire": 34
+  },
+  "duplicate_review": "No module had all test function names covered by the existing inventory. Shared imports alone do not establish duplicate coverage.",
+  "rows": [
+    {
+      "file": "tests/api/test_assumptions.py",
+      "decision": "ci",
+      "group": "database",
+      "reason": "Isolated database or API contract",
+      "evidence": "test_create_assumption_default_status",
+      "historical_run": "51977471737/database"
+    },
+    {
+      "file": "tests/api/test_catalog.py",
+      "decision": "ci",
+      "group": "database",
+      "reason": "Isolated database or API contract",
+      "evidence": "test_create_entry_success",
+      "historical_run": "51977471737/database"
+    },
+    {
+      "file": "tests/api/test_conversations.py",
+      "decision": "ci",
+      "group": "database",
+      "reason": "Isolated database or API contract",
+      "evidence": "test_create_conversation_success",
+      "historical_run": "51977471737/database"
+    },
+    {
+      "file": "tests/api/test_elements.py",
+      "decision": "ci",
+      "group": "database",
+      "reason": "Isolated database or API contract",
+      "evidence": "test_create_element_success",
+      "historical_run": "51977471737/database"
+    },
+    {
+      "file": "tests/api/test_error_codes.py",
+      "decision": "ci",
+      "group": "access",
+      "reason": "Gateway, permissions and governance contracts",
+      "evidence": "test_catalog_not_found_returns_404",
+      "historical_run": "51976696852/access"
+    },
+    {
+      "file": "tests/api/test_filtering.py",
+      "decision": "ci",
+      "group": "database",
+      "reason": "Isolated database or API contract",
+      "evidence": "test_filter_catalog_by_kind",
+      "historical_run": "51977471737/database"
+    },
+    {
+      "file": "tests/api/test_floors.py",
+      "decision": "ci",
+      "group": "database",
+      "reason": "Isolated database or API contract",
+      "evidence": "test_create_floor_success",
+      "historical_run": "51977471737/database"
+    },
+    {
+      "file": "tests/api/test_project_surface.py",
+      "decision": "ci",
+      "group": "access",
+      "reason": "Gateway, permissions and governance contracts",
+      "evidence": "test_get_me_returns_auth_context",
+      "historical_run": "51976696852/access"
+    },
+    {
+      "file": "tests/api/test_rooms.py",
+      "decision": "ci",
+      "group": "database",
+      "reason": "Isolated database or API contract",
+      "evidence": "test_create_room_success",
+      "historical_run": "51977471737/database"
+    },
+    {
+      "file": "tests/api/test_sorting.py",
+      "decision": "ci",
+      "group": "database",
+      "reason": "Isolated database or API contract",
+      "evidence": "test_sort_catalog_by_code_asc",
+      "historical_run": "51977471737/database"
+    },
+    {
+      "file": "tests/api/test_specs.py",
+      "decision": "ci",
+      "group": "database",
+      "reason": "Isolated database or API contract",
+      "evidence": "test_create_first_spec_version_1",
+      "historical_run": "51977471737/database"
+    },
+    {
+      "file": "tests/api/test_totp.py",
+      "decision": "ci",
+      "group": "access",
+      "reason": "Gateway, permissions and governance contracts",
+      "evidence": "test_totp_enroll_returns_qr_code",
+      "historical_run": "51976696852/access"
+    },
+    {
+      "file": "tests/calculators/test_architecture.py",
+      "decision": "ci",
+      "group": "calculators",
+      "reason": "Model and calculation contracts",
+      "evidence": "test_actual_rises_treads_landings_and_reservation",
+      "historical_run": "51976696852/selected-c"
+    },
+    {
+      "file": "tests/calculators/test_phase28i_public_circulation_evidence.py",
+      "decision": "ci",
+      "group": "generators",
+      "reason": "Generation and structural calculations",
+      "evidence": "test_real_private_transit_is_not_reported_as_complete",
+      "historical_run": "51977471737/generators"
+    },
+    {
+      "file": "tests/calculators/test_phase28i_report_source_regressions.py",
+      "decision": "ci",
+      "group": "generators",
+      "reason": "Generation and structural calculations",
+      "evidence": "test_calculated_integral_protection_reaches_boq_without_mcb_substitution",
+      "historical_run": "51977471737/generators"
+    },
+    {
+      "file": "tests/calculators/test_phase28i_stair_lighting_geometry.py",
+      "decision": "ci",
+      "group": "engineering",
+      "reason": "Source, calculation and service regressions",
+      "evidence": "test_actual_basis_freezes_stair_lighting_policy_without_changing_room_locks",
+      "historical_run": "51977471737/remaining-c"
+    },
+    {
+      "file": "tests/db/test_bim_core_chat.py",
+      "decision": "ci",
+      "group": "database",
+      "reason": "Isolated database or API contract",
+      "evidence": "test_revision_id_present",
+      "historical_run": "51977471737/database"
+    },
+    {
+      "file": "tests/db/test_design_brief_catalog.py",
+      "decision": "ci",
+      "group": "database",
+      "reason": "Isolated database or API contract",
+      "evidence": "test_design_brief_catalog_seed_has_real_rows",
+      "historical_run": "51977471737/database"
+    },
+    {
+      "file": "tests/db/test_design_run_spec_cascade.py",
+      "decision": "ci",
+      "group": "database",
+      "reason": "Isolated database or API contract",
+      "evidence": "test_revision_id",
+      "historical_run": "51977471737/database"
+    },
+    {
+      "file": "tests/db/test_discipline_runtime.py",
+      "decision": "ci",
+      "group": "database",
+      "reason": "Isolated database or API contract",
+      "evidence": "test_revision_id_present",
+      "historical_run": "51977471737/database"
+    },
+    {
+      "file": "tests/db/test_drawing_export_files.py",
+      "decision": "ci",
+      "group": "database",
+      "reason": "Isolated database or API contract",
+      "evidence": "test_revision_id_present",
+      "historical_run": "51977471737/database"
+    },
+    {
+      "file": "tests/db/test_floor_elevation_fields.py",
+      "decision": "ci",
+      "group": "database",
+      "reason": "Isolated database or API contract",
+      "evidence": "test_floor_has_level_z_m",
+      "historical_run": "51977471737/database"
+    },
+    {
+      "file": "tests/db/test_phase28_structural_profile_migration.py",
+      "decision": "ci",
+      "group": "database",
+      "reason": "Isolated database or API contract",
+      "evidence": "test_structural_profile_upgrade_downgrade_preserves_existing_rules",
+      "historical_run": "51977471737/database"
+    },
+    {
+      "file": "tests/db/test_rag_pgvector.py",
+      "decision": "ci",
+      "group": "engineering",
+      "reason": "Source, calculation and service regressions",
+      "evidence": "test_rag_pgvector_tables_exist",
+      "historical_run": "51977471737/remaining-c"
+    },
+    {
+      "file": "tests/db/test_run_results_boq.py",
+      "decision": "ci",
+      "group": "database",
+      "reason": "Isolated database or API contract",
+      "evidence": "test_revision_id_present",
+      "historical_run": "51977471737/database"
+    },
+    {
+      "file": "tests/db/test_wave_0_migration.py",
+      "decision": "ci",
+      "group": "database",
+      "reason": "Isolated database or API contract",
+      "evidence": "test_revision_id_present",
+      "historical_run": "51977471737/database"
+    },
+    {
+      "file": "tests/db/test_wave_1_catalog_price.py",
+      "decision": "ci",
+      "group": "database",
+      "reason": "Isolated database or API contract",
+      "evidence": "test_revision_id_present",
+      "historical_run": "51977471737/database"
+    },
+    {
+      "file": "tests/exports/test_a6_a7_c4_x3_future.py",
+      "decision": "retire",
+      "reason": "All 16 cases are skipped milestone placeholders that raise instead of inspecting documents. Keep as specifications.",
+      "evidence": "test_a6_building_section_has_at_least_two_cuts",
+      "historical_run": "51977471737/generators"
+    },
+    {
+      "file": "tests/foundation/test_legacy_path_guard.py",
+      "decision": "ci",
+      "group": "semantic",
+      "reason": "Document content, layout and encoding",
+      "evidence": "test_legacy_build_house_spec_is_removed",
+      "historical_run": "51977074634/current"
+    },
+    {
+      "file": "tests/generators/test_batch_a_cad_foundation.py",
+      "decision": "retire",
+      "reason": "Optional DXF or native output · Batch A DXF layers, title block, linetypes and dimension styles",
+      "evidence": "test_all_canonical_layers_present_with_correct_lineweight"
+    },
+    {
+      "file": "tests/generators/test_batch_c_cross_artifact.py",
+      "decision": "retire",
+      "reason": "Explicitly retired by scratch/ci/document_scope.json (Batch C cross-artifact ZIP).",
+      "evidence": "test_dim_ids_in_dxf_match_source_map"
+    },
+    {
+      "file": "tests/generators/test_drawing_convention.py",
+      "decision": "ci",
+      "group": "generators",
+      "reason": "Generation and structural calculations",
+      "evidence": "test_dxf_uses_canonical_layers_units_and_audit_xdata",
+      "historical_run": "51977471737/generators"
+    },
+    {
+      "file": "tests/generators/test_phase28i_bearing_contact_weight.py",
+      "decision": "ci",
+      "group": "generators",
+      "reason": "Generation and structural calculations",
+      "evidence": "test_batch_b_lower_bearing_weld_mass_reaches_actual_contact_without_loading_shaft",
+      "historical_run": "51977471737/generators"
+    },
+    {
+      "file": "tests/generators/test_phase28i_civil_link_resistance.py",
+      "decision": "ci",
+      "group": "generators",
+      "reason": "Generation and structural calculations",
+      "evidence": "test_batch_b_shared_civil_resistance_replays_four_links",
+      "historical_run": "51977471737/generators"
+    },
+    {
+      "file": "tests/generators/test_phase28i_contact_qualification.py",
+      "decision": "ci",
+      "group": "generators",
+      "reason": "Generation and structural calculations",
+      "evidence": "test_actual_coupled_frame_accepts_independent_contact_archive_without_geometry_cycle"
+    },
+    {
+      "file": "tests/generators/test_phase28i_contact_stiffness.py",
+      "decision": "ci",
+      "group": "generators",
+      "reason": "Generation and structural calculations",
+      "evidence": "test_invalid_stiffness",
+      "historical_run": "51977471737/generators"
+    },
+    {
+      "file": "tests/generators/test_phase28i_coupled_plate_contacts.py",
+      "decision": "ci",
+      "group": "generators",
+      "reason": "Generation and structural calculations",
+      "evidence": "test_condensed_zero_frame_stiffness_matches_independent_plate"
+    },
+    {
+      "file": "tests/generators/test_phase28i_edge_tolerance_replay.py",
+      "decision": "ci",
+      "group": "engineering",
+      "reason": "Source, calculation and service regressions",
+      "evidence": "test_actual_edge_interval_replay_rejects_without_qualification",
+      "historical_run": "51977471737/remaining-c"
+    },
+    {
+      "file": "tests/generators/test_phase28i_faceted_relief.py",
+      "decision": "ci",
+      "group": "engineering",
+      "reason": "Source, calculation and service regressions",
+      "evidence": "test_faceted_relief_contains_entire_clear_square",
+      "historical_run": "51977471737/remaining-c"
+    },
+    {
+      "file": "tests/generators/test_phase28i_lapin_rc_replay.py",
+      "decision": "ci",
+      "group": "generators",
+      "reason": "Generation and structural calculations",
+      "evidence": "test_actual_column_cage_reference_is_replayed_and_incomplete",
+      "historical_run": "51977471737/generators"
+    },
+    {
+      "file": "tests/generators/test_phase28i_link_stability_landing.py",
+      "decision": "ci",
+      "group": "engineering",
+      "reason": "Source, calculation and service regressions",
+      "evidence": "test_solid_shaft_curve_c_against_independent_hand_calculation",
+      "historical_run": "51977471737/remaining-c"
+    },
+    {
+      "file": "tests/generators/test_phase28i_member_support_resize.py",
+      "decision": "ci",
+      "group": "engineering",
+      "reason": "Source, calculation and service regressions",
+      "evidence": "test_actual_catalog_member_support_resize_full_frame",
+      "historical_run": "51977471737/remaining-c"
+    },
+    {
+      "file": "tests/generators/test_phase28i_raised_shaft.py",
+      "decision": "ci",
+      "group": "engineering",
+      "reason": "Source, calculation and service regressions",
+      "evidence": "test_actual_raised_shaft_load_path_and_replay",
+      "historical_run": "51977471737/remaining-c"
+    },
+    {
+      "file": "tests/generators/test_phase28i_receiver_inset.py",
+      "decision": "ci",
+      "group": "engineering",
+      "reason": "Source, calculation and service regressions",
+      "evidence": "test_inset_geometry_full_surface_wrench_and_frozen_replay",
+      "historical_run": "51977471737/remaining-c"
+    },
+    {
+      "file": "tests/generators/test_phase28i_roof_cut_load_transfer.py",
+      "decision": "ci",
+      "group": "generators",
+      "reason": "Generation and structural calculations",
+      "evidence": "test_batch_b_cut_interval_loads_reach_the_actual_joint_not_the_member_body",
+      "historical_run": "51977471737/generators"
+    },
+    {
+      "file": "tests/generators/test_phase28i_roof_flexible_plate_contact.py",
+      "decision": "ci",
+      "group": "generators",
+      "reason": "Generation and structural calculations",
+      "evidence": "test_batch_b_flexible_plate_candidates_recompute_all_four_actual_heads",
+      "historical_run": "51977471737/generators"
+    },
+    {
+      "file": "tests/generators/test_phase28i_roof_normal_pressure_transfer.py",
+      "decision": "ci",
+      "group": "generators",
+      "reason": "Generation and structural calculations",
+      "evidence": "test_batch_b_surface_pressure_preserves_all_six_components",
+      "historical_run": "51977471737/generators"
+    },
+    {
+      "file": "tests/generators/test_phase28i_roof_pressure_zones.py",
+      "decision": "ci",
+      "group": "generators",
+      "reason": "Generation and structural calculations",
+      "evidence": "test_nonuniform_zones_reach_actual_frame_and_replay",
+      "historical_run": "51977471737/generators"
+    },
+    {
+      "file": "tests/generators/test_phase28i_roof_role_sections_delivery.py",
+      "decision": "ci",
+      "group": "generators",
+      "reason": "Generation and structural calculations",
+      "evidence": "test_actual_batch_b_role_resize_preserves_geometry_and_recomputes_cad",
+      "historical_run": "51977471737/generators"
+    },
+    {
+      "file": "tests/generators/test_phase28i_solid_bearing_hub_refit.py",
+      "decision": "ci",
+      "group": "engineering",
+      "reason": "Source, calculation and service regressions",
+      "evidence": "test_convex_clip_exact_control",
+      "historical_run": "51977471737/remaining-c"
+    },
+    {
+      "file": "tests/generators/test_phase28i_splitting_reinforcement.py",
+      "decision": "ci",
+      "group": "engineering",
+      "reason": "Source, calculation and service regressions",
+      "evidence": "test_bend_formula_independent",
+      "historical_run": "51977471737/remaining-c"
+    },
+    {
+      "file": "tests/generators/test_phase28i_support_stack_coupling.py",
+      "decision": "ci",
+      "group": "generators",
+      "reason": "Generation and structural calculations",
+      "evidence": "test_two_storey_stack_matches_closed_form_cantilever"
+    },
+    {
+      "file": "tests/geometry/test_construction_grade_guards.py",
+      "decision": "ci",
+      "group": "integration",
+      "reason": "API, geometry and persistence regressions",
+      "evidence": "test_empty_geometry_is_empty",
+      "historical_run": "51977471737/integration"
+    },
+    {
+      "file": "tests/geometry/test_db_to_dataclass_mapping.py",
+      "decision": "ci",
+      "group": "integration",
+      "reason": "API, geometry and persistence regressions",
+      "evidence": "test_empty_geometry_data",
+      "historical_run": "51977471737/integration"
+    },
+    {
+      "file": "tests/geometry/test_geometry_models_metadata.py",
+      "decision": "ci",
+      "group": "calculators",
+      "reason": "Model and calculation contracts",
+      "evidence": "test_all_seventeen_models_importable",
+      "historical_run": "51976696852/selected-c"
+    },
+    {
+      "file": "tests/golden/test_live_acceptance_test_contracts.py",
+      "decision": "ci",
+      "group": "access",
+      "reason": "Gateway, permissions and governance contracts",
+      "evidence": "test_live_pytest_files_have_no_placeholder_pass",
+      "optional_dxf": [
+        "test_live_dxf_zip_validator_executes_against_the_tracked_probe",
+        "test_live_cad_quality_gate_requires_paired_floor_plan_pdf",
+        "test_live_native_autocad_gate_consumes_the_deployed_dxf_export",
+        "test_cad_evidence_cannot_self_declare_reduced_coverage",
+        "test_native_package_requires_nonempty_identity",
+        "test_native_plots_require_audited_dwg_bytes",
+        "test_native_scale_consumer_recomputes_bound_pdf",
+        "test_native_binding_consumers_are_wired_into_the_live_final_job",
+        "test_native_presentation_consumer_recomputes_bound_dxf",
+        "test_native_panel_receipts_require_actual_glyphs_and_complete_results"
+      ],
+      "historical_run": "51977471737/contract"
+    },
+    {
+      "file": "tests/golden/test_phase28i_report_browser_gate_contract.py",
+      "decision": "ci",
+      "group": "access",
+      "reason": "Gateway, permissions and governance contracts",
+      "evidence": "test_actual_cad_consumers_require_real_frontend_dependencies",
+      "historical_run": "51977471737/contract"
+    },
+    {
+      "file": "tests/governance/test_future_governance_contracts.py",
+      "decision": "retire",
+      "reason": "Four #47 placeholders call pytest.skip unconditionally. Keep requirements until implemented.",
+      "evidence": "test_soft_delete_columns_migration_exists",
+      "historical_run": "51977471737/contract"
+    },
+    {
+      "file": "tests/governance/test_pdpa_smoke.py",
+      "decision": "ci",
+      "group": "access",
+      "reason": "Gateway, permissions and governance contracts",
+      "evidence": "test_pdpa_checklist_exists_with_required_sections",
+      "historical_run": "51976696852/access"
+    },
+    {
+      "file": "tests/integration/test_api_smoke.py",
+      "decision": "ci",
+      "group": "integration",
+      "reason": "API, geometry and persistence regressions",
+      "evidence": "test_auth_register",
+      "historical_run": "51977471737/integration"
+    },
+    {
+      "file": "tests/integration/test_brief_ab.py",
+      "decision": "ci",
+      "group": "integration",
+      "reason": "API, geometry and persistence regressions",
+      "evidence": "test_short_input_extracts_core_fields",
+      "historical_run": "51977471737/integration"
+    },
+    {
+      "file": "tests/integration/test_phase28i_ac_conditioning_source.py",
+      "decision": "ci",
+      "group": "conditioning",
+      "reason": "All three AC source, DB, geometry, load workbook, SLD and BOQ cases. The optional drawing ZIP retains its power and RCP assertions.",
+      "evidence": "test_actual_conditioning_source_survives_db_cad_and_load_workbook",
+      "optional_dxf": [
+        "test_downloaded_conditioning_dxf_power_and_rcp"
+      ],
+      "historical_run": "51977471737/integration"
+    },
+    {
+      "file": "tests/integration/test_phase28i_compact_room_profile.py",
+      "decision": "ci",
+      "group": "integration",
+      "reason": "API, geometry and persistence regressions",
+      "evidence": "test_original_brief_discloses_room_profile_and_recalculates",
+      "historical_run": "51977471737/integration"
+    },
+    {
+      "file": "tests/integration/test_phase28i_drawing_repeat_source.py",
+      "decision": "ci",
+      "group": "integration",
+      "reason": "API, geometry and persistence regressions",
+      "evidence": "test_actual_same_spec_drawing_model_repeat",
+      "historical_run": "51977471737/integration"
+    },
+    {
+      "file": "tests/integration/test_phase28i_electrical_spatial_ownership.py",
+      "decision": "ci",
+      "group": "integration",
+      "reason": "API, geometry and persistence regressions",
+      "evidence": "test_actual_derived_ev_is_owned_by_its_source_parking",
+      "historical_run": "51977471737/integration"
+    },
+    {
+      "file": "tests/integration/test_phase28i_floor_plate_new_run.py",
+      "decision": "ci",
+      "group": "floor",
+      "reason": "New floor sources, BOQ and document integration including mixed CAD assertions",
+      "evidence": "test_stair_side_reaches_frozen_geometry_and_downloaded_model"
+    },
+    {
+      "file": "tests/integration/test_phase28i_recorded_prompt_public_access.py",
+      "decision": "ci",
+      "group": "integration",
+      "reason": "API, geometry and persistence regressions",
+      "evidence": "test_exact_recorded_prompt_creates_public_paths_on_both_current_floors",
+      "historical_run": "51977471737/integration"
+    },
+    {
+      "file": "tests/integration/test_phase28i_site_frontage.py",
+      "decision": "ci",
+      "group": "integration",
+      "reason": "API, geometry and persistence regressions",
+      "evidence": "test_actual_single_frontage_source_and_pdf",
+      "historical_run": "51977471737/integration"
+    },
+    {
+      "file": "tests/integration/test_phase28i_site_layout_bounds.py",
+      "decision": "ci",
+      "group": "conditioning",
+      "reason": "All site bounds, source geometry, rejected revisions and X3 PDF checks. Optional power-sheet ZIP readback remains callable separately.",
+      "evidence": "test_actual_site_bounded_layout_source",
+      "optional_dxf": [
+        "test_downloaded_site_layout_dxf_power"
+      ],
+      "historical_run": "51977471737/integration"
+    },
+    {
+      "file": "tests/integration/test_phase28i_site_validation.py",
+      "decision": "ci",
+      "group": "integration",
+      "reason": "API, geometry and persistence regressions",
+      "evidence": "test_actual_site_validation_revision",
+      "historical_run": "51977471737/integration"
+    },
+    {
+      "file": "tests/integration/test_phase28i_source_footprint.py",
+      "decision": "ci",
+      "group": "integration",
+      "reason": "API, geometry and persistence regressions",
+      "evidence": "test_actual_source_ground_coverage_and_pdf",
+      "historical_run": "51977471737/integration"
+    },
+    {
+      "file": "tests/integration/test_phase28i_stair_hosted_access.py",
+      "decision": "ci",
+      "group": "integration",
+      "reason": "API, geometry and persistence regressions",
+      "evidence": "test_actual_api_stair_passage_has_real_host_and_clear_saved_ink",
+      "historical_run": "51977471737/integration"
+    },
+    {
+      "file": "tests/integration/test_phase28i_stair_source_component.py",
+      "decision": "ci",
+      "group": "integration",
+      "reason": "API, geometry and persistence regressions",
+      "evidence": "test_actual_api_stair_anchor_component_uses_the_persisted_frozen_basis",
+      "historical_run": "51977471737/remaining-c"
+    },
+    {
+      "file": "tests/integration/test_session_flow.py",
+      "decision": "ci",
+      "group": "integration",
+      "reason": "API, geometry and persistence regressions",
+      "evidence": "test_register_user_returns_201",
+      "historical_run": "51977471737/integration"
+    },
+    {
+      "file": "tests/live/test_live_isolation.py",
+      "decision": "external",
+      "reason": "Two users on a disposable deployed gateway with cross-project access checks",
+      "evidence": "test_b_cannot_list_as_projects"
+    },
+    {
+      "file": "tests/live/test_live_pipeline.py",
+      "decision": "external",
+      "reason": "Account registration, teardown and design pipeline on a disposable deployed gateway",
+      "evidence": "test_live_health_check"
+    },
+    {
+      "file": "tests/live/test_live_roles.py",
+      "decision": "external",
+      "reason": "Three authenticated roles on a disposable deployed gateway",
+      "evidence": "test_owner_package_excludes_restricted_codes"
+    },
+    {
+      "file": "tests/live/test_ops_security_runtime.py",
+      "decision": "ci",
+      "group": "access",
+      "reason": "Gateway, permissions and governance contracts",
+      "evidence": "test_revision_chain",
+      "historical_run": "51976696852/access"
+    },
+    {
+      "file": "tests/live/test_wave1d_smoke.py",
+      "decision": "retire",
+      "reason": "Asserts obsolete 018 schema and preloaded legacy RAG corpus. Retain the historical replay from run 51980162465 only.",
+      "evidence": "test_alembic_version_is_018",
+      "historical_run": "51977471737/database"
+    },
+    {
+      "file": "tests/live/test_wave_2_3_live.py",
+      "decision": "ci",
+      "group": "access",
+      "reason": "Gateway, permissions and governance contracts",
+      "evidence": "test_wave_2_3_package_and_signoff_live_contract",
+      "historical_run": "51978373225/isolated-23"
+    },
+    {
+      "file": "tests/llm/test_llm_brief_robustness.py",
+      "decision": "external",
+      "reason": "LIVE_API_URL and an enabled LLM provider for prompt variations",
+      "evidence": "test_all_phrasings_agree"
+    },
+    {
+      "file": "tests/middleware/test_rate_limit_storage.py",
+      "decision": "ci",
+      "group": "access",
+      "reason": "Gateway, permissions and governance contracts",
+      "evidence": "test_minute_limit",
+      "historical_run": "51976696852/access"
+    },
+    {
+      "file": "tests/semantic/test_dxf_content.py",
+      "decision": "retire",
+      "reason": "Optional DXF or native output · DXF layers, primitives and drawing units",
+      "evidence": "test_expected_layers_exist"
+    },
+    {
+      "file": "tests/semantic/test_dxf_full.py",
+      "decision": "retire",
+      "reason": "Optional DXF or native output · Full DXF drawing semantics",
+      "evidence": "test_parses"
+    },
+    {
+      "file": "tests/semantic/test_future_document_quality.py",
+      "decision": "retire",
+      "reason": "Optional DXF or native output · FLR-PLAN-DXF ZIP hashes, title block, wall projections and archive mutations",
+      "evidence": "test_actual_titleblock_raw_owner_roundtrip",
+      "historical_run": "51977074634/current"
+    },
+    {
+      "file": "tests/semantic/test_generator_content_depth.py",
+      "decision": "ci",
+      "group": "semantic",
+      "reason": "Document content, layout and encoding",
+      "evidence": "test_all_twenty_codes_generate",
+      "historical_run": "51977074634/current"
+    },
+    {
+      "file": "tests/semantic/test_mojibake_guard.py",
+      "decision": "ci",
+      "group": "semantic",
+      "reason": "Document content, layout and encoding",
+      "evidence": "test_dxf_valid_utf8",
+      "historical_run": "51977074634/current"
+    },
+    {
+      "file": "tests/semantic/test_negative_controls.py",
+      "decision": "ci",
+      "group": "semantic",
+      "reason": "Document content, layout and encoding",
+      "evidence": "test_rejects_empty_bytes",
+      "historical_run": "51977074634/current"
+    },
+    {
+      "file": "tests/semantic/test_pdf_content.py",
+      "decision": "ci",
+      "group": "semantic",
+      "reason": "Document content, layout and encoding",
+      "evidence": "test_floor_plan_pdf_contains_room_names",
+      "historical_run": "51977074634/current"
+    },
+    {
+      "file": "tests/semantic/test_phase28i_rcp_export_coverage.py",
+      "decision": "ci",
+      "group": "documents",
+      "reason": "Drawing, document and source checks",
+      "evidence": "test_real_semantic_api_rcp_export_covers_every_source_device",
+      "historical_run": "51977471737/documents"
+    },
+    {
+      "file": "tests/semantic/test_phase_23_6_contracts.py",
+      "decision": "ci",
+      "group": "documents",
+      "reason": "Drawing, document and source checks",
+      "evidence": "test_a6_section_exists_and_has_section_ids",
+      "historical_run": "51977471737/documents"
+    },
+    {
+      "file": "tests/services/test_phase27_wave0_contracts.py",
+      "decision": "ci",
+      "group": "engineering",
+      "reason": "Source, calculation and service regressions",
+      "evidence": "test_phase27_current_house_document_set_is_locked_to_16_docs",
+      "historical_run": "51977471737/remaining-c"
+    },
+    {
+      "file": "tests/services/test_phase28_drawing_set_model.py",
+      "decision": "ci",
+      "group": "drawing",
+      "reason": "Geometry, source and layout controls",
+      "evidence": "test_model_hash_is_stable_for_equivalent_entity_order",
+      "optional_dxf": [
+        "test_stair_sections_survive_production_zip_and_rehashed_live_gate_mutations",
+        "test_source_stair_steps_survive_real_zip_and_discipline_projection",
+        "test_stair_handoff_is_present_in_actual_zip_with_honest_printed_gap",
+        "test_dxf_package_contains_hashed_drawing_set_proofs",
+        "test_cad_oracle_rejects_semantically_tampered_drawing_model",
+        "test_cad_oracle_rejects_rehashed_source_map_path_corruption"
+      ]
+    },
+    {
+      "file": "tests/services/test_phase28i_archive_integrity.py",
+      "decision": "retire",
+      "reason": "Optional DXF or native output · FLR-PLAN-DXF ZIP inventory and frontend CAD archive probe",
+      "evidence": "test_current_cad_manifest_binds_every_final_payload",
+      "historical_run": "51977471737/documents"
+    },
+    {
+      "file": "tests/services/test_phase28i_cad_truth_contracts.py",
+      "decision": "retire",
+      "reason": "Optional DXF or native output · Native CAD metrology and rendered DXF marker probes",
+      "evidence": "test_actual_leaders_cannot_cover_dimension_numbers_or_scale_notes"
+    },
+    {
+      "file": "tests/services/test_phase28i_onefloor_routing_pipeline.py",
+      "decision": "retire",
+      "reason": "Optional DXF or native output · Legacy full CAD routing ZIP and fixed sheet budget",
+      "evidence": "test_actual_failed_onefloor_input_completes_all_cad_with_unchanged_sheet_budget",
+      "historical_run": "51977471737/documents"
+    },
+    {
+      "file": "tests/services/test_phase28i_panel_long_identity.py",
+      "decision": "ci",
+      "group": "documents",
+      "reason": "Drawing, document and source checks",
+      "evidence": "test_actual_long_circuit_identity_fits_cad_and_workbook",
+      "historical_run": "51977471737/documents"
+    },
+    {
+      "file": "tests/services/test_phase28i_power_static_feedback.py",
+      "decision": "ci",
+      "group": "documents",
+      "reason": "Drawing, document and source checks",
+      "evidence": "test_actual_static_failure_has_source_feedback_for_existing_reflow",
+      "historical_run": "51977471737/documents"
+    },
+    {
+      "file": "tests/services/test_phase28i_public_layout_power_crop.py",
+      "decision": "ci",
+      "group": "documents",
+      "reason": "Drawing, document and source checks",
+      "evidence": "test_actual_roomless_stair_switch_has_full_power_detail_coverage",
+      "historical_run": "51977471737/documents"
+    },
+    {
+      "file": "tests/services/test_phase28i_rcp_curve_geometry.py",
+      "decision": "ci",
+      "group": "documents",
+      "reason": "Drawing, document and source checks",
+      "evidence": "test_actual_source_control_pairs_reject_invalid_relationships_before_drawing",
+      "historical_run": "51977471737/documents"
+    },
+    {
+      "file": "tests/services/test_phase28i_rcp_leader_overlap.py",
+      "decision": "ci",
+      "group": "documents",
+      "reason": "Drawing, document and source checks",
+      "evidence": "test_label_writer_rejects_shared_horizontal_and_vertical_departures",
+      "historical_run": "51977471737/documents"
+    },
+    {
+      "file": "tests/services/test_phase28i_report_architectural_source.py",
+      "decision": "retire",
+      "reason": "Optional DXF or native output · October A201/A202 DXF entity endpoints, blocks and counter clash over the frozen drawing",
+      "evidence": "test_r16_a201_actual_counter_does_not_block_actual_door_sweep",
+      "historical_run": "51977471737/documents"
+    },
+    {
+      "file": "tests/services/test_phase28i_report_orientation.py",
+      "decision": "ci",
+      "group": "documents",
+      "reason": "Drawing, document and source checks",
+      "evidence": "test_floor_site_print_clears_frontage_and_shows_north",
+      "historical_run": "51977471737/documents"
+    },
+    {
+      "file": "tests/services/test_phase28i_report_panel_source.py",
+      "decision": "ci",
+      "group": "documents",
+      "reason": "Drawing, document and source checks",
+      "evidence": "test_report_actual_panel_source_and_visible_cells",
+      "historical_run": "51977471737/documents"
+    },
+    {
+      "file": "tests/services/test_phase28i_report_parking_access.py",
+      "decision": "ci",
+      "group": "documents",
+      "reason": "Drawing, document and source checks",
+      "evidence": "test_actual_entry_is_not_selected_by_metadata_identity",
+      "optional_dxf": [
+        "test_actual_parking_depicted_vehicle_and_portals",
+        "test_parking_reader_detects_altered_actual_geometry",
+        "test_actual_open_front_input_is_not_treated_as_closed_parking"
+      ],
+      "historical_run": "51977471737/documents"
+    },
+    {
+      "file": "tests/services/test_phase28i_report_pump_roles.py",
+      "decision": "ci",
+      "group": "documents",
+      "reason": "Drawing, document and source checks",
+      "evidence": "test_actual_pump_main_and_branch_nominal_roles",
+      "historical_run": "51977471737/documents"
+    },
+    {
+      "file": "tests/services/test_phase28i_report_rcp_convention.py",
+      "decision": "ci",
+      "group": "documents",
+      "reason": "Drawing, document and source checks",
+      "evidence": "test_actual_rcp_control_links_use_report_convention",
+      "historical_run": "51977471737/documents"
+    },
+    {
+      "file": "tests/services/test_phase28i_report_rcp_source.py",
+      "decision": "ci",
+      "group": "documents",
+      "reason": "Drawing, document and source checks",
+      "evidence": "test_actual_stair_rcp_component_preserves_local_and_crossfloor_controls",
+      "historical_run": "51977471737/documents"
+    },
+    {
+      "file": "tests/services/test_phase28i_report_roof_host.py",
+      "decision": "ci",
+      "group": "documents",
+      "reason": "Drawing, document and source checks",
+      "evidence": "test_actual_roof_floor_identity_is_not_lost",
+      "historical_run": "51977471737/documents"
+    },
+    {
+      "file": "tests/services/test_phase28i_report_roof_source.py",
+      "decision": "ci",
+      "group": "documents",
+      "reason": "Drawing, document and source checks",
+      "evidence": "test_actual_roof_faces_edges_area_and_dimension_values_match_source",
+      "historical_run": "51977471737/documents"
+    },
+    {
+      "file": "tests/services/test_phase28i_report_roof_views.py",
+      "decision": "ci",
+      "group": "documents",
+      "reason": "Drawing, document and source checks",
+      "evidence": "test_roof_notice_matches_only_the_exact_source_warning",
+      "historical_run": "51977471737/documents"
+    },
+    {
+      "file": "tests/services/test_phase28i_report_sanitary_source.py",
+      "decision": "ci",
+      "group": "documents",
+      "reason": "Drawing, document and source checks",
+      "evidence": "test_retained_report_cad_reproduces_own_name_area_overlap",
+      "historical_run": "51977471737/documents"
+    },
+    {
+      "file": "tests/services/test_phase28i_report_stair_approach.py",
+      "decision": "ci",
+      "group": "documents",
+      "reason": "Drawing, document and source checks",
+      "evidence": "test_actual_stair_plan_and_necessary_public_surface_contact",
+      "historical_run": "51977471737/documents"
+    },
+    {
+      "file": "tests/services/test_phase28i_stair_direction_crop.py",
+      "decision": "ci",
+      "group": "documents",
+      "reason": "Drawing, document and source checks",
+      "evidence": "test_actual_clipped_direction_is_readable_inside_crop_and_actual_landing",
+      "historical_run": "51977471737/documents"
+    },
+    {
+      "file": "tests/services/test_phase28i_stair_sketch_materialization.py",
+      "decision": "ci",
+      "group": "documents",
+      "reason": "Drawing, document and source checks",
+      "evidence": "test_no_site_materializes_real_passages_without_inventing_land",
+      "historical_run": "51977471737/documents"
+    },
+    {
+      "file": "tests/services/test_sanitary_annotation_layout.py",
+      "decision": "ci",
+      "group": "drawing",
+      "reason": "Geometry, source and layout controls",
+      "evidence": "test_axis_interval_index_preserves_closed_geometry_at_float_boundaries"
+    },
+    {
+      "file": "tests/smoke/test_production_smoke.py",
+      "decision": "external",
+      "reason": "Explicit post-deployment production smoke run with a seeded account",
+      "evidence": "test_01_api_health"
+    },
+    {
+      "file": "tests/test_canvas_schema.py",
+      "decision": "ci",
+      "group": "calculators",
+      "reason": "Model and calculation contracts",
+      "evidence": "test_floor_layout_keeps_source_driven_wall_and_opening_lineage",
+      "historical_run": "51976696852/selected-c"
+    },
+    {
+      "file": "tests/test_export_service.py",
+      "decision": "ci",
+      "group": "integration",
+      "reason": "API, geometry and persistence regressions",
+      "evidence": "test_generate_one_saves_to_db",
+      "historical_run": "51977471737/integration"
+    },
+    {
+      "file": "tests/test_geometry_selection.py",
+      "decision": "ci",
+      "group": "integration",
+      "reason": "API, geometry and persistence regressions",
+      "evidence": "test_missing_door_requires_architecture_opening_repair",
+      "historical_run": "51977471737/integration"
+    },
+    {
+      "file": "tests/test_layout_engine.py",
+      "decision": "ci",
+      "group": "integration",
+      "reason": "API, geometry and persistence regressions",
+      "evidence": "test_wet_core_variant_places_bathroom_on_requested_side",
+      "historical_run": "51977471737/integration"
+    },
+    {
+      "file": "tests/test_room_program.py",
+      "decision": "ci",
+      "group": "integration",
+      "reason": "API, geometry and persistence regressions",
+      "evidence": "test_one_floor_program_matches_brief_counts_and_omits_parking",
+      "historical_run": "51977471737/integration"
+    },
+    {
+      "file": "tests/unit/test_assumption_lifecycle.py",
+      "decision": "ci",
+      "group": "calculators",
+      "reason": "Model and calculation contracts",
+      "evidence": "test_valid_transition",
+      "historical_run": "51976696852/selected-c"
+    },
+    {
+      "file": "tests/unit/test_bug_fixes_phase25.py",
+      "decision": "ci",
+      "group": "unit-1",
+      "reason": "Backend regression",
+      "evidence": "test_confirm_correction_still_merges_new_fields",
+      "historical_run": "51977471737/unit-1"
+    },
+    {
+      "file": "tests/unit/test_conversation_state.py",
+      "decision": "ci",
+      "group": "unit-2",
+      "reason": "Backend regression",
+      "evidence": "test_stair_side_correction_persists_without_changing_wet_core_intent",
+      "historical_run": "51977471737/unit-2"
+    },
+    {
+      "file": "tests/unit/test_cors_contract.py",
+      "decision": "ci",
+      "group": "unit-3",
+      "reason": "Backend regression",
+      "evidence": "test_cors_exposes_export_filename_and_size_headers",
+      "historical_run": "51977471737/unit-3"
+    },
+    {
+      "file": "tests/unit/test_db_url_normalization.py",
+      "decision": "ci",
+      "group": "unit-1",
+      "reason": "Backend regression",
+      "evidence": "test_plain_postgresql_to_asyncpg",
+      "historical_run": "51977471737/unit-1"
+    },
+    {
+      "file": "tests/unit/test_error_payload_encoding.py",
+      "decision": "ci",
+      "group": "calculators",
+      "reason": "Model and calculation contracts",
+      "evidence": "test_structured_error_encodes_nested_decimal_source_without_mutation",
+      "historical_run": "51976696852/selected-c"
+    },
+    {
+      "file": "tests/unit/test_event_bus.py",
+      "decision": "ci",
+      "group": "calculators",
+      "reason": "Model and calculation contracts",
+      "evidence": "test_subscribe_and_emit_calls_handler",
+      "historical_run": "51976696852/selected-c"
+    },
+    {
+      "file": "tests/unit/test_export_geometry_payload.py",
+      "decision": "ci",
+      "group": "unit-2",
+      "reason": "Backend regression",
+      "evidence": "test_stair_adapter_preserves_multiple_source_shafts_and_freezes_properties",
+      "historical_run": "51977471737/unit-2"
+    },
+    {
+      "file": "tests/unit/test_export_spec_version.py",
+      "decision": "ci",
+      "group": "calculators",
+      "reason": "Model and calculation contracts",
+      "evidence": "test_legacy_version_uses_bound_spec_without_rewriting_history",
+      "historical_run": "51976696852/selected-c"
+    },
+    {
+      "file": "tests/unit/test_nlp_e2e.py",
+      "decision": "ci",
+      "group": "unit-3",
+      "reason": "Backend regression",
+      "evidence": "test_full_brief_extraction",
+      "historical_run": "51977471737/unit-3"
+    },
+    {
+      "file": "tests/unit/test_phase27g_migration_contract.py",
+      "decision": "ci",
+      "group": "unit-1",
+      "reason": "Backend regression",
+      "evidence": "test_phase27g_migration_is_additive_and_has_run_indexes",
+      "historical_run": "51977471737/unit-1"
+    },
+    {
+      "file": "tests/unit/test_phase28i_actual_routing_work.py",
+      "decision": "ci",
+      "group": "drawing",
+      "reason": "Geometry, source and layout controls",
+      "evidence": "test_actual_blocked_hint_ink_is_pruned_before_expensive_path_shape",
+      "optional_dxf": [
+        "test_actual_class_registration_order_cannot_change_serialized_cad",
+        "test_actual_failed_source_replay_preserves_reference_cad_and_numeric_proofs",
+        "test_actual_legacy_auxiliary_bay_move_preserves_source_ink",
+        "test_actual_legacy_auxiliary_viewports_exclude_foreign_ink",
+        "test_actual_floor_raw_migration_checks_every_record",
+        "test_floor_migration_rejects_actual_raw_corruptions",
+        "test_actual_standalone_sld_uses_final_paper_contract",
+        "test_actual_standalone_sld_source_ports_and_ink_readback",
+        "test_actual_sld_ink_has_adaptive_contrast_on_light_and_dark",
+        "test_standalone_sld_reader_rejects_real_mutations",
+        "test_actual_standalone_auxiliary_gate_keeps_numeric_and_display_contracts",
+        "test_actual_electrical_raw_migration_checks_complete_record_inventory",
+        "test_electrical_migration_rejects_real_raw_corruption",
+        "test_actual_architecture_raw_migration_checks_complete_record_inventory",
+        "test_architecture_migration_rejects_real_raw_corruption",
+        "test_historical_expected_raw_attributes_keep_exact_insert_parent",
+        "test_historical_owner_migration_preserves_every_other_raw_tag",
+        "test_historical_owner_migration_rejects_unproved_raw_alias"
+      ]
+    },
+    {
+      "file": "tests/unit/test_phase28i_annotation_contract_readback.py",
+      "decision": "ci",
+      "group": "unit-2",
+      "reason": "Backend regression",
+      "evidence": "test_actual_failed_sheet_witnesses_only_have_authorized_distinct_point_crossings",
+      "historical_run": "51977471737/unit-2"
+    },
+    {
+      "file": "tests/unit/test_phase28i_annotation_ink_work.py",
+      "decision": "ci",
+      "group": "unit-3",
+      "reason": "Backend regression",
+      "evidence": "test_interval_union_cache_snapshots_mutable_input_and_retains_exact_endpoints",
+      "historical_run": "51977471737/unit-3"
+    },
+    {
+      "file": "tests/unit/test_phase28i_api_font_consumer.py",
+      "decision": "ci",
+      "group": "unit-1",
+      "reason": "Backend regression",
+      "evidence": "test_actual_canonical_download_consumer_preserves_source_and_every_ink_gate",
+      "historical_run": "51977471737/unit-1"
+    },
+    {
+      "file": "tests/unit/test_phase28i_api_overhead_crop_native.py",
+      "decision": "retire",
+      "reason": "Optional DXF or native output · Captured native overhead crop",
+      "evidence": "test_actual_api_native_clipped_overhead_matches_source_ink_not_empty_gap"
+    },
+    {
+      "file": "tests/unit/test_phase28i_arch_source_dimension.py",
+      "decision": "ci",
+      "group": "unit-2",
+      "reason": "Backend regression",
+      "evidence": "test_actual_opening_source_start_width_and_coordinates_remain_exact",
+      "historical_run": "51977471737/unit-2"
+    },
+    {
+      "file": "tests/unit/test_phase28i_body_stress_screen.py",
+      "decision": "ci",
+      "group": "calculators",
+      "reason": "Model and calculation contracts",
+      "evidence": "test_next_size_from_failed_body_only",
+      "historical_run": "51976696852/selected-c"
+    },
+    {
+      "file": "tests/unit/test_phase28i_bounded_room_layout.py",
+      "decision": "ci",
+      "group": "unit-3",
+      "reason": "Backend regression",
+      "evidence": "test_feasible_actual_room_program_respects_wall_inset_and_stair_source",
+      "historical_run": "51977471737/unit-3"
+    },
+    {
+      "file": "tests/unit/test_phase28i_cad_font_adoption.py",
+      "decision": "retire",
+      "reason": "Optional DXF or native output · CAD font migration on the frozen DXF source",
+      "evidence": "test_new_assembler_binds_standard_to_canonical_face_before_any_geometry"
+    },
+    {
+      "file": "tests/unit/test_phase28i_cad_font_profile.py",
+      "decision": "retire",
+      "reason": "Optional DXF or native output · Licensed glyph metrics for CAD text rendering",
+      "evidence": "test_canonical_font_profile_has_exact_source_identity_and_portable_assets"
+    },
+    {
+      "file": "tests/unit/test_phase28i_cad_font_readback.py",
+      "decision": "retire",
+      "reason": "Optional DXF or native output · CAD ZIP font and DXF profile readback",
+      "evidence": "test_actual_delivered_font_and_editable_styles_are_read_back_independently"
+    },
+    {
+      "file": "tests/unit/test_phase28i_calculated_link_rating.py",
+      "decision": "ci",
+      "group": "calculators",
+      "reason": "Model and calculation contracts",
+      "evidence": "test_flat_end_gap_envelope_covers_corner_and_interior_rotation",
+      "historical_run": "51976696852/selected-c"
+    },
+    {
+      "file": "tests/unit/test_phase28i_calculated_local_resistance.py",
+      "decision": "ci",
+      "group": "calculators",
+      "reason": "Model and calculation contracts",
+      "evidence": "test_solid_round_nominal_section_and_ec3_exemption",
+      "historical_run": "51976696852/selected-c"
+    },
+    {
+      "file": "tests/unit/test_phase28i_canonical_callout_pitch.py",
+      "decision": "ci",
+      "group": "unit-1",
+      "reason": "Backend regression",
+      "evidence": "test_retained_actual_bad_pitch_still_exposes_clearance_defect",
+      "historical_run": "51977471737/unit-1"
+    },
+    {
+      "file": "tests/unit/test_phase28i_canonical_native_font.py",
+      "decision": "retire",
+      "reason": "Optional DXF or native output · Native plot font replay and retained fallback comparison",
+      "evidence": "test_actual_canonical_native_font_glyph_inventory_and_curves"
+    },
+    {
+      "file": "tests/unit/test_phase28i_catalog_units.py",
+      "decision": "ci",
+      "group": "calculators",
+      "reason": "Model and calculation contracts",
+      "evidence": "test_unit_is_not_a_prefix_match",
+      "historical_run": "51976696852/selected-c"
+    },
+    {
+      "file": "tests/unit/test_phase28i_civil_resistance_kernels.py",
+      "decision": "ci",
+      "group": "unit-2",
+      "reason": "Backend regression",
+      "evidence": "test_round_section_pure_actions_and_shear_bound",
+      "historical_run": "51977471737/unit-2"
+    },
+    {
+      "file": "tests/unit/test_phase28i_cold_native_font.py",
+      "decision": "retire",
+      "reason": "Optional DXF or native output · Native plot replay with a cold font cache",
+      "evidence": "test_actual_sanitary_reader_uses_exact_face_before_its_own_bbox"
+    },
+    {
+      "file": "tests/unit/test_phase28i_compact_room_profile.py",
+      "decision": "ci",
+      "group": "calculators",
+      "reason": "Model and calculation contracts",
+      "evidence": "test_compact_selection_preserves_program_and_exact_wall_inset_geometry",
+      "historical_run": "51976696852/selected-c"
+    },
+    {
+      "file": "tests/unit/test_phase28i_contact_embedment_resize.py",
+      "decision": "ci",
+      "group": "engineering",
+      "reason": "Source, calculation and service regressions",
+      "evidence": "test_depth_proposal_recomputes_comparison_springs_and_preserves_seed",
+      "historical_run": "51977471737/remaining-c"
+    },
+    {
+      "file": "tests/unit/test_phase28i_contact_mesh_refinement.py",
+      "decision": "ci",
+      "group": "engineering",
+      "reason": "Source, calculation and service regressions",
+      "evidence": "test_mesh_only_candidate_reuses_exact_receiver_requests",
+      "historical_run": "51977471737/remaining-c"
+    },
+    {
+      "file": "tests/unit/test_phase28i_current_audit_evidence.py",
+      "decision": "ci",
+      "group": "unit-3",
+      "reason": "Backend regression",
+      "evidence": "test_actual_probe_retains_independent_font_quality_truth_and_byte_identity",
+      "historical_run": "51977471737/unit-3"
+    },
+    {
+      "file": "tests/unit/test_phase28i_declared_trace_sources.py",
+      "decision": "ci",
+      "group": "unit-1",
+      "reason": "Backend regression",
+      "evidence": "test_declared_positive_trace_source_has_unique_room_ids_and_correct_equipment_ownership",
+      "historical_run": "51977471737/unit-1"
+    },
+    {
+      "file": "tests/unit/test_phase28i_design_first_delivery.py",
+      "decision": "ci",
+      "group": "engineering",
+      "reason": "Source, calculation and service regressions",
+      "evidence": "test_missing_archive_does_not_stop_labelled_draft",
+      "historical_run": "51977471737/remaining-c"
+    },
+    {
+      "file": "tests/unit/test_phase28i_dimension_graphics_readback.py",
+      "decision": "ci",
+      "group": "unit-2",
+      "reason": "Backend regression",
+      "evidence": "test_actual_unreadable_dimension_reports_exact_owner_without_changing_source",
+      "historical_run": "51977471737/unit-2"
+    },
+    {
+      "file": "tests/unit/test_phase28i_discipline_type_contract.py",
+      "decision": "ci",
+      "group": "unit-3",
+      "reason": "Backend regression",
+      "evidence": "test_full_rcp_layer_refuses_missing_viewport_policy",
+      "historical_run": "51977471737/unit-3"
+    },
+    {
+      "file": "tests/unit/test_phase28i_dxf_repeat_metadata.py",
+      "decision": "retire",
+      "reason": "Optional DXF or native output · DXF serialization, CompositeAssembler captions and reproducibility of all six CAD members",
+      "evidence": "test_actual_saved_member_serializes_identically_without_global_test_mode"
+    },
+    {
+      "file": "tests/unit/test_phase28i_edge_interval.py",
+      "decision": "ci",
+      "group": "unit-1",
+      "reason": "Backend regression",
+      "evidence": "test_interval_below_independent_aligned_edge_samples",
+      "historical_run": "51977471737/unit-1"
+    },
+    {
+      "file": "tests/unit/test_phase28i_electrical_spatial_basis.py",
+      "decision": "ci",
+      "group": "unit-2",
+      "reason": "Backend regression",
+      "evidence": "test_actual_spatial_source_changes_electrical_basis_hash",
+      "historical_run": "51977471737/unit-2"
+    },
+    {
+      "file": "tests/unit/test_phase28i_elevation_dimension_integration.py",
+      "decision": "ci",
+      "group": "unit-3",
+      "reason": "Backend regression",
+      "evidence": "test_actual_auxiliary_producer_fits_dimensions_to_final_viewport",
+      "optional_dxf": [
+        "test_public_quality_binds_verified_package_face_before_any_metrics",
+        "test_actual_floor_plan_inventory_does_not_borrow_auxiliary_dimensions",
+        "test_delivered_elevation_inventory_still_requires_every_source_dimension",
+        "test_explicit_dimension_owner_cannot_fall_back_to_default_scale",
+        "test_public_quality_rejects_invalid_delivered_font_before_geometry",
+        "test_legacy_dimension_reader_resolves_own_viewport_not_main_floor_default",
+        "test_quality_rejects_historical_native_truncating_xdata_with_exact_dimension_owner"
+      ],
+      "historical_run": "51977471737/unit-3"
+    },
+    {
+      "file": "tests/unit/test_phase28i_elevation_pdf_dimension_ink.py",
+      "decision": "ci",
+      "group": "unit-1",
+      "reason": "Backend regression",
+      "evidence": "test_public_elevation_pdf_verifier_requires_source_dimension_ink_on_every_face",
+      "optional_dxf": [
+        "test_archived_dxf_package_exact_defect_inventory"
+      ],
+      "historical_run": "51977471737/unit-1"
+    },
+    {
+      "file": "tests/unit/test_phase28i_elevation_pdf_scope.py",
+      "decision": "ci",
+      "group": "unit-2",
+      "reason": "Backend regression",
+      "evidence": "test_actual_plan_pdf_checks_plan_labels_without_requiring_elevation_labels",
+      "historical_run": "51977471737/unit-2"
+    },
+    {
+      "file": "tests/unit/test_phase28i_facade_visibility.py",
+      "decision": "ci",
+      "group": "unit-3",
+      "reason": "Backend regression",
+      "evidence": "test_actual_exposed_recessed_source_is_in_east_selection",
+      "historical_run": "51977471737/unit-3"
+    },
+    {
+      "file": "tests/unit/test_phase28i_fixed_paper_ink.py",
+      "decision": "ci",
+      "group": "drawing",
+      "reason": "Geometry, source and layout controls",
+      "evidence": "test_receptacle_pdf_keeps_close_circuit_labels_distinct"
+    },
+    {
+      "file": "tests/unit/test_phase28i_floor_plate_facade_datum.py",
+      "decision": "retire",
+      "reason": "Optional DXF or native output · A-ARCH.dxf elevation ground lines and historical bundle defect inventory",
+      "evidence": "test_actual_full_profile_facade_reader_matches_every_delivered_feature",
+      "historical_run": "51977471737/unit-1"
+    },
+    {
+      "file": "tests/unit/test_phase28i_floor_plate_projection.py",
+      "decision": "ci",
+      "group": "unit-2",
+      "reason": "Backend regression",
+      "evidence": "test_section_cut_preserves_actual_floor_voids_components_and_physical_levels",
+      "optional_dxf": [
+        "test_actual_elevation_renderer_saved_dxf_matches_independent_floor_reader",
+        "test_actual_section_saved_dxf_matches_independent_floor_interval_reader"
+      ],
+      "historical_run": "51977471737/unit-2"
+    },
+    {
+      "file": "tests/unit/test_phase28i_floor_plate_stair_support.py",
+      "decision": "ci",
+      "group": "drawing",
+      "reason": "Geometry, source and layout controls",
+      "evidence": "test_actual_new_run_slab_profiles_support_stairs_without_covering_the_upper_void",
+      "optional_dxf": [
+        "test_actual_captured_new_floor_input_generates_complete_current_package"
+      ]
+    },
+    {
+      "file": "tests/unit/test_phase28i_freeze_owner_inventory.py",
+      "decision": "ci",
+      "group": "unit-3",
+      "reason": "Backend regression",
+      "evidence": "test_freeze_contains_actual_release_reader_and_transport_owners",
+      "historical_run": "51977471737/unit-3"
+    },
+    {
+      "file": "tests/unit/test_phase28i_frontage_frame.py",
+      "decision": "ci",
+      "group": "drawing",
+      "reason": "Geometry, source and layout controls",
+      "evidence": "test_frontage_replay_rejects_disconnected_supply",
+      "optional_dxf": [
+        "test_independent_reader_measures_actual_wcs_road_not_contract_rotation",
+        "test_actual_complete_package_preserves_source_and_physical_frontage"
+      ]
+    },
+    {
+      "file": "tests/unit/test_phase28i_grid_edge_keys.py",
+      "decision": "ci",
+      "group": "unit-1",
+      "reason": "Backend regression",
+      "evidence": "test_actual_grid_queries_cache_integer_edges_without_float_normalization_on_hits",
+      "historical_run": "51977471737/unit-1"
+    },
+    {
+      "file": "tests/unit/test_phase28i_hallway_source_design.py",
+      "decision": "ci",
+      "group": "calculators",
+      "reason": "Model and calculation contracts",
+      "evidence": "test_hallway_design_domain_matches_actual_room_schema",
+      "historical_run": "51976696852/selected-c"
+    },
+    {
+      "file": "tests/unit/test_phase28i_independent_local_shaft.py",
+      "decision": "ci",
+      "group": "calculators",
+      "reason": "Model and calculation contracts",
+      "evidence": "test_critical_bound_against_independent_section_properties_and_rayleigh_trial",
+      "historical_run": "51976696852/selected-c"
+    },
+    {
+      "file": "tests/unit/test_phase28i_integrated_design_qualification.py",
+      "decision": "ci",
+      "group": "engineering",
+      "reason": "Source, calculation and service regressions",
+      "evidence": "test_resolver_state_machine",
+      "historical_run": "51977471737/remaining-c"
+    },
+    {
+      "file": "tests/unit/test_phase28i_invalid_viewport_scale.py",
+      "decision": "ci",
+      "group": "unit-2",
+      "reason": "Backend regression",
+      "evidence": "test_invalid_actual_viewport_scale_returns_blocking_diagnostic",
+      "historical_run": "51977471737/unit-2"
+    },
+    {
+      "file": "tests/unit/test_phase28i_lapin_rc_reference.py",
+      "decision": "ci",
+      "group": "unit-3",
+      "reason": "Backend regression",
+      "evidence": "test_lapin_design_check_tests_strain_compatibility",
+      "historical_run": "51977471737/unit-3"
+    },
+    {
+      "file": "tests/unit/test_phase28i_lateral_link_fit.py",
+      "decision": "ci",
+      "group": "engineering",
+      "reason": "Source, calculation and service regressions",
+      "evidence": "test_combined_adverse_tolerance_and_envelope",
+      "historical_run": "51977471737/remaining-c"
+    },
+    {
+      "file": "tests/unit/test_phase28i_level2_assembly_rating.py",
+      "decision": "ci",
+      "group": "engineering",
+      "reason": "Source, calculation and service regressions",
+      "evidence": "test_validate_evidence_input_accepts_valid_declaration",
+      "historical_run": "51977471737/remaining-c"
+    },
+    {
+      "file": "tests/unit/test_phase28i_lineage_north_fit.py",
+      "decision": "ci",
+      "group": "unit-1",
+      "reason": "Backend regression",
+      "evidence": "test_lineage_is_roundtrip_metadata_not_a_plotted_origin_point",
+      "historical_run": "51977471737/unit-1"
+    },
+    {
+      "file": "tests/unit/test_phase28i_link_wind_design.py",
+      "decision": "ci",
+      "group": "engineering",
+      "reason": "Source, calculation and service regressions",
+      "evidence": "test_upper_annulus_real_ceiling_geometry",
+      "historical_run": "51977471737/remaining-c"
+    },
+    {
+      "file": "tests/unit/test_phase28i_measurement_ink.py",
+      "decision": "ci",
+      "group": "unit-2",
+      "reason": "Backend regression",
+      "evidence": "test_dimension_text_is_readable_parallel_and_offset_normal_to_its_source",
+      "historical_run": "51977471737/unit-2"
+    },
+    {
+      "file": "tests/unit/test_phase28i_mesh_wind_profile.py",
+      "decision": "ci",
+      "group": "engineering",
+      "reason": "Source, calculation and service regressions",
+      "evidence": "test_mesh_generalized_energy_weak_mode_and_port_reorder",
+      "historical_run": "51977471737/remaining-c"
+    },
+    {
+      "file": "tests/unit/test_phase28i_model_contract_source_bounds.py",
+      "decision": "ci",
+      "group": "unit-3",
+      "reason": "Backend regression",
+      "evidence": "test_actual_floor_bounds_include_all_room_vertices_and_roomless_devices",
+      "historical_run": "51977471737/unit-3"
+    },
+    {
+      "file": "tests/unit/test_phase28i_multiport_source.py",
+      "decision": "ci",
+      "group": "unit-1",
+      "reason": "Backend regression",
+      "evidence": "test_rigid_modes_work_conjugacy_and_gravity",
+      "historical_run": "51977471737/unit-1"
+    },
+    {
+      "file": "tests/unit/test_phase28i_narrow_raised_solid_heads.py",
+      "decision": "ci",
+      "group": "calculators",
+      "reason": "Model and calculation contracts",
+      "evidence": "test_narrowed_head_moves_all_related_sources",
+      "historical_run": "51976696852/selected-c"
+    },
+    {
+      "file": "tests/unit/test_phase28i_native_crop_axis.py",
+      "decision": "retire",
+      "reason": "Optional DXF or native output · Native crop axis and PDF-to-CAD grid evidence",
+      "evidence": "test_actual_native_crop_has_complete_independent_axis_proof"
+    },
+    {
+      "file": "tests/unit/test_phase28i_native_dws_registry.py",
+      "decision": "retire",
+      "reason": "Optional DXF or native output · Native DWS registry and plot use",
+      "evidence": "test_delivered_standards_is_the_actual_native_verified_binary"
+    },
+    {
+      "file": "tests/unit/test_phase28i_native_overhead.py",
+      "decision": "retire",
+      "reason": "Optional DXF or native output · Two-storey AutoCAD overhead plot replay",
+      "evidence": "test_actual_all_native_pages_measure_source_geometry_not_single_dash"
+    },
+    {
+      "file": "tests/unit/test_phase28i_native_owners.py",
+      "decision": "retire",
+      "reason": "Optional DXF or native output · Recorded native file and CAD entity ownership",
+      "evidence": "test_actual_architecture_reflow_respects_scale_derived_dimension_ink_clearance"
+    },
+    {
+      "file": "tests/unit/test_phase28i_native_rcp_ci.py",
+      "decision": "retire",
+      "reason": "Optional DXF or native output · Archived ci-cd.yml native AutoCAD job and CAD font lifecycle",
+      "evidence": "test_ci_runs_real_font_session_lifecycle_before_native_gate"
+    },
+    {
+      "file": "tests/unit/test_phase28i_north_cross_space.py",
+      "decision": "ci",
+      "group": "unit-2",
+      "reason": "Backend regression",
+      "evidence": "test_actual_saved_north_grid_intersection_is_reported",
+      "historical_run": "51977471737/unit-2"
+    },
+    {
+      "file": "tests/unit/test_phase28i_numeric_linetype.py",
+      "decision": "ci",
+      "group": "engineering",
+      "reason": "Source, calculation and service regressions",
+      "evidence": "test_numeric_a_pattern_preserves_full_source_phase_after_crop",
+      "historical_run": "51977471737/remaining-c"
+    },
+    {
+      "file": "tests/unit/test_phase28i_optional_export_manifest.py",
+      "decision": "ci",
+      "group": "calculators",
+      "reason": "Model and calculation contracts",
+      "evidence": "test_registered_optional_export_is_bound_without_mutating_required_inventory",
+      "historical_run": "51976696852/selected-c"
+    },
+    {
+      "file": "tests/unit/test_phase28i_panel_oracle_register.py",
+      "decision": "ci",
+      "group": "unit-3",
+      "reason": "Backend regression",
+      "evidence": "test_actual_unknown_way_register_keeps_all_visible_connected_loads",
+      "historical_run": "51977471737/unit-3"
+    },
+    {
+      "file": "tests/unit/test_phase28i_parallel_leader_constraints.py",
+      "decision": "ci",
+      "group": "unit-1",
+      "reason": "Backend regression",
+      "evidence": "test_anchor_on_other_leader_can_depart_perpendicularly_without_shared_ink",
+      "historical_run": "51977471737/unit-1"
+    },
+    {
+      "file": "tests/unit/test_phase28i_pdf_paper_contract.py",
+      "decision": "ci",
+      "group": "unit-2",
+      "reason": "Backend regression",
+      "evidence": "test_real_native_a3_format_control",
+      "historical_run": "51977471737/unit-2"
+    },
+    {
+      "file": "tests/unit/test_phase28i_physical_qualification.py",
+      "decision": "ci",
+      "group": "engineering",
+      "reason": "Source, calculation and service regressions",
+      "evidence": "test_actual_interface_units_and_datums_not_centre_axis",
+      "historical_run": "51977471737/remaining-c"
+    },
+    {
+      "file": "tests/unit/test_phase28i_portable_load_review.py",
+      "decision": "ci",
+      "group": "engineering",
+      "reason": "Source, calculation and service regressions",
+      "evidence": "test_reuse_only_load_scope",
+      "historical_run": "51977471737/remaining-c"
+    },
+    {
+      "file": "tests/unit/test_phase28i_power_dimension_clipping.py",
+      "decision": "ci",
+      "group": "unit-3",
+      "reason": "Backend regression",
+      "evidence": "test_actual_cropped_numeric_glyph_is_a_hard_clipping_error",
+      "historical_run": "51977471737/unit-3"
+    },
+    {
+      "file": "tests/unit/test_phase28i_power_dimension_ownership.py",
+      "decision": "ci",
+      "group": "unit-1",
+      "reason": "Backend regression",
+      "evidence": "test_actual_parent_keeps_all_values_and_detail_scopes_exact_source_owners",
+      "historical_run": "51977471737/unit-1"
+    },
+    {
+      "file": "tests/unit/test_phase28i_power_dimension_producer.py",
+      "decision": "retire",
+      "reason": "Optional DXF or native output · Full DXF dimension readback and parity against elevations from the same archive source",
+      "evidence": "test_actual_full_generator_replay_has_no_cropped_power_numbers",
+      "historical_run": "51977471737/unit-2"
+    },
+    {
+      "file": "tests/unit/test_phase28i_power_lighting_partition.py",
+      "decision": "ci",
+      "group": "unit-3",
+      "reason": "Backend regression",
+      "evidence": "test_lighting_source_alias_is_not_a_missing_power_device",
+      "historical_run": "51977471737/unit-3"
+    },
+    {
+      "file": "tests/unit/test_phase28i_power_xdata.py",
+      "decision": "retire",
+      "reason": "Optional DXF or native output · SCAFFOLD XDATA on DXF power entities",
+      "evidence": "test_panel_uses_drawing_set_not_a_fabricated_circuit"
+    },
+    {
+      "file": "tests/unit/test_phase28i_preliminary_gravity_basis.py",
+      "decision": "ci",
+      "group": "calculators",
+      "reason": "Model and calculation contracts",
+      "evidence": "test_hand_calculated_gravity_and_classification",
+      "historical_run": "51976696852/selected-c"
+    },
+    {
+      "file": "tests/unit/test_phase28i_preliminary_wind_load_basis.py",
+      "decision": "ci",
+      "group": "engineering",
+      "reason": "Source, calculation and service regressions",
+      "evidence": "test_preliminary_wind_compiler_builds_complete_16_zone_directional_envelope",
+      "historical_run": "51977471737/remaining-c"
+    },
+    {
+      "file": "tests/unit/test_phase28i_project_wind_replacement.py",
+      "decision": "ci",
+      "group": "engineering",
+      "reason": "Source, calculation and service regressions",
+      "evidence": "test_direct_thai_v2_replacement",
+      "historical_run": "51977471737/remaining-c"
+    },
+    {
+      "file": "tests/unit/test_phase28i_protected_layout_constraints.py",
+      "decision": "ci",
+      "group": "calculators",
+      "reason": "Model and calculation contracts",
+      "evidence": "test_joint_solver_keeps_actual_fixed_room_when_envelope_changes",
+      "historical_run": "51976696852/selected-c"
+    },
+    {
+      "file": "tests/unit/test_phase28i_public_room_packing.py",
+      "decision": "ci",
+      "group": "calculators",
+      "reason": "Model and calculation contracts",
+      "evidence": "test_new_ground_floor_parking_contacts_canonical_source_front",
+      "historical_run": "51976696852/selected-c"
+    },
+    {
+      "file": "tests/unit/test_phase28i_rail_admission_actual.py",
+      "decision": "ci",
+      "group": "engineering",
+      "reason": "Source, calculation and service regressions",
+      "evidence": "test_actual_e201z01_allocation_preserves_every_callout_and_measured_ink",
+      "historical_run": "51977471737/remaining-c"
+    },
+    {
+      "file": "tests/unit/test_phase28i_rc_wind_path.py",
+      "decision": "ci",
+      "group": "calculators",
+      "reason": "Model and calculation contracts",
+      "evidence": "test_lower_cage_actual_geometry_and_minimum_steel",
+      "historical_run": "51976696852/selected-c"
+    },
+    {
+      "file": "tests/unit/test_phase28i_rcp_c5.py",
+      "decision": "ci",
+      "group": "unit-1",
+      "reason": "Backend regression",
+      "evidence": "test_actual_rcp_boundary_reader_follows_curved_ink_not_chord",
+      "historical_run": "51977471737/unit-1"
+    },
+    {
+      "file": "tests/unit/test_phase28i_rcp_full_floor_native.py",
+      "decision": "retire",
+      "reason": "Optional DXF or native output · AutoCAD circular RCP control strokes",
+      "evidence": "test_actual_full_floor_native_arc_pattern_and_all_labels_match_source"
+    },
+    {
+      "file": "tests/unit/test_phase28i_rcp_full_floor_truth.py",
+      "decision": "retire",
+      "reason": "Optional DXF or native output · Archived RCP ZIP, DXF entities and historical omission sets",
+      "evidence": "test_canonical_generated_package_preserves_real_legacy_source_and_calculation_truth",
+      "historical_run": "51977471737/unit-2"
+    },
+    {
+      "file": "tests/unit/test_phase28i_rcp_native_text.py",
+      "decision": "retire",
+      "reason": "Optional DXF or native output · Actual AutoCAD RCP PNG and text replay",
+      "evidence": "test_actual_rcp_paper_text_inventory_is_six_source_backed_labels"
+    },
+    {
+      "file": "tests/unit/test_phase28i_rcp_overview_capacity.py",
+      "decision": "ci",
+      "group": "unit-3",
+      "reason": "Backend regression",
+      "evidence": "test_direction_landing_transport_preserves_actual_source_bounds",
+      "historical_run": "51977471737/unit-3"
+    },
+    {
+      "file": "tests/unit/test_phase28i_rcp_stair_coverage.py",
+      "decision": "ci",
+      "group": "unit-1",
+      "reason": "Backend regression",
+      "evidence": "test_actual_source_every_rcp_device_has_exactly_one_authoritative_detail",
+      "optional_dxf": [
+        "test_actual_semantic_source_generates_complete_truth_checked_cad"
+      ],
+      "historical_run": "51977471737/unit-1"
+    },
+    {
+      "file": "tests/unit/test_phase28i_receiver_design_loop.py",
+      "decision": "ci",
+      "group": "unit-2",
+      "reason": "Backend regression",
+      "evidence": "test_iteration_rejects_wrong_frame_before_screening",
+      "historical_run": "51977471737/unit-2"
+    },
+    {
+      "file": "tests/unit/test_phase28i_reference_pressure.py",
+      "decision": "ci",
+      "group": "engineering",
+      "reason": "Source, calculation and service regressions",
+      "evidence": "test_all_signed_patterns_have_exact_prescribed_net_pressure",
+      "historical_run": "51977471737/remaining-c"
+    },
+    {
+      "file": "tests/unit/test_phase28i_rendered_gate_source_controls.py",
+      "decision": "ci",
+      "group": "unit-3",
+      "reason": "Backend regression",
+      "evidence": "test_actual_sld_has_complete_connected_readable_symbol_recipes",
+      "historical_run": "51977471737/unit-3"
+    },
+    {
+      "file": "tests/unit/test_phase28i_roof_bearing_link_mechanics.py",
+      "decision": "ci",
+      "group": "calculators",
+      "reason": "Model and calculation contracts",
+      "evidence": "test_three_segments_match_independent_integrated_flexibility",
+      "historical_run": "51976696852/selected-c"
+    },
+    {
+      "file": "tests/unit/test_phase28i_roof_elastic_stability.py",
+      "decision": "ci",
+      "group": "calculators",
+      "reason": "Model and calculation contracts",
+      "evidence": "test_energy_factor_exact_diagonal_and_threshold",
+      "historical_run": "51976696852/selected-c"
+    },
+    {
+      "file": "tests/unit/test_phase28i_roof_embedded_anchor_contact.py",
+      "decision": "ci",
+      "group": "calculators",
+      "reason": "Model and calculation contracts",
+      "evidence": "test_actual_embedded_plate_thickness_domain_and_blowout_guard",
+      "historical_run": "51976696852/selected-c"
+    },
+    {
+      "file": "tests/unit/test_phase28i_roof_embedded_anchor_fit.py",
+      "decision": "ci",
+      "group": "calculators",
+      "reason": "Model and calculation contracts",
+      "evidence": "test_actual_tolerance_minima_and_nominal_custom_candidate",
+      "historical_run": "51976696852/selected-c"
+    },
+    {
+      "file": "tests/unit/test_phase28i_roof_embedded_plate_fem.py",
+      "decision": "ci",
+      "group": "calculators",
+      "reason": "Model and calculation contracts",
+      "evidence": "test_uniform_compression_exact_elastic_block_on_springs",
+      "historical_run": "51976696852/selected-c"
+    },
+    {
+      "file": "tests/unit/test_phase28i_roof_frame_analysis.py",
+      "decision": "ci",
+      "group": "unit-1",
+      "reason": "Backend regression",
+      "evidence": "test_real_frame_solver_preserves_mm_geometry_and_uses_z_up_section_depth",
+      "historical_run": "51977471737/unit-1"
+    },
+    {
+      "file": "tests/unit/test_phase28i_roof_frame_replay_scope.py",
+      "decision": "ci",
+      "group": "engineering",
+      "reason": "Source, calculation and service regressions",
+      "evidence": "test_same_operation_reuse_defensive_copy_and_saved_result_validation",
+      "historical_run": "51977471737/remaining-c"
+    },
+    {
+      "file": "tests/unit/test_phase28i_roof_framing_search.py",
+      "decision": "ci",
+      "group": "engineering",
+      "reason": "Source, calculation and service regressions",
+      "evidence": "test_search_uses_real_member_results_and_selects_minimum_actual_self_weight",
+      "historical_run": "51977471737/remaining-c"
+    },
+    {
+      "file": "tests/unit/test_phase28i_roof_individual_restraints.py",
+      "decision": "ci",
+      "group": "unit-2",
+      "reason": "Backend regression",
+      "evidence": "test_new_declaration_does_not_mutate_explicit_sources",
+      "historical_run": "51977471737/unit-2"
+    },
+    {
+      "file": "tests/unit/test_phase28i_roof_material_catalog.py",
+      "decision": "ci",
+      "group": "calculators",
+      "reason": "Model and calculation contracts",
+      "evidence": "test_plate_reference_boundaries",
+      "historical_run": "51976696852/selected-c"
+    },
+    {
+      "file": "tests/unit/test_phase28i_roof_material_visibility.py",
+      "decision": "ci",
+      "group": "unit-3",
+      "reason": "Backend regression",
+      "evidence": "test_upper_patch_cuts_hole_without_changing_roof_quantities",
+      "historical_run": "51977471737/unit-3"
+    },
+    {
+      "file": "tests/unit/test_phase28i_roof_member_calculations.py",
+      "decision": "ci",
+      "group": "unit-1",
+      "reason": "Backend regression",
+      "evidence": "test_member_calculation_uses_real_span_section_contacts_and_engine_values",
+      "historical_run": "51977471737/unit-1"
+    },
+    {
+      "file": "tests/unit/test_phase28i_roof_rhs_joint_resistance.py",
+      "decision": "ci",
+      "group": "unit-2",
+      "reason": "Backend regression",
+      "evidence": "test_ssab_handbook_2016_example_3_1",
+      "historical_run": "51977471737/unit-2"
+    },
+    {
+      "file": "tests/unit/test_phase28i_roof_role_sections.py",
+      "decision": "ci",
+      "group": "unit-3",
+      "reason": "Backend regression",
+      "evidence": "test_role_resize_recomputes_actual_section_resistance_mass_and_frozen_replay",
+      "historical_run": "51977471737/unit-3"
+    },
+    {
+      "file": "tests/unit/test_phase28i_roof_screw_candidate.py",
+      "decision": "ci",
+      "group": "calculators",
+      "reason": "Model and calculation contracts",
+      "evidence": "test_split_group_single_and_four_anchor_projection",
+      "historical_run": "51976696852/selected-c"
+    },
+    {
+      "file": "tests/unit/test_phase28i_roof_storey_surfaces.py",
+      "decision": "ci",
+      "group": "unit-1",
+      "reason": "Backend regression",
+      "evidence": "test_roof_surfaces_recompute_repeat_and_preserve_old_source",
+      "historical_run": "51977471737/unit-1"
+    },
+    {
+      "file": "tests/unit/test_phase28i_roof_wind_enclosure_model.py",
+      "decision": "ci",
+      "group": "calculators",
+      "reason": "Model and calculation contracts",
+      "evidence": "test_closed_shell_preserves_original_roof_panels_and_window_host_geometry",
+      "historical_run": "51976696852/selected-c"
+    },
+    {
+      "file": "tests/unit/test_phase28i_roof_wind_geometry_domain.py",
+      "decision": "ci",
+      "group": "calculators",
+      "reason": "Model and calculation contracts",
+      "evidence": "test_prismatic_wall_outline_and_separate_eave_reference_heights",
+      "historical_run": "51976696852/selected-c"
+    },
+    {
+      "file": "tests/unit/test_phase28i_room_source_quantities.py",
+      "decision": "ci",
+      "group": "unit-2",
+      "reason": "Backend regression",
+      "evidence": "test_actual_source_room_polygons_and_decimal_inventory_are_exact",
+      "historical_run": "51977471737/unit-2"
+    },
+    {
+      "file": "tests/unit/test_phase28i_same_spec_semantics.py",
+      "decision": "ci",
+      "group": "unit-3",
+      "reason": "Backend regression",
+      "evidence": "test_current_result_hash_rejects_archived_runs_without_device_lineage",
+      "historical_run": "51977471737/unit-3"
+    },
+    {
+      "file": "tests/unit/test_phase28i_sanitary_crop_label_ownership.py",
+      "decision": "ci",
+      "group": "unit-1",
+      "reason": "Backend regression",
+      "evidence": "test_raw_fixture_label_cannot_enter_crop_without_its_complete_owner",
+      "historical_run": "51977471737/unit-1"
+    },
+    {
+      "file": "tests/unit/test_phase28i_sanitary_installation_disclosure.py",
+      "decision": "ci",
+      "group": "unit-2",
+      "reason": "Backend regression",
+      "evidence": "test_all_direct_sheet_reader_callers_supply_the_required_source_inventory",
+      "historical_run": "51977471737/unit-2"
+    },
+    {
+      "file": "tests/unit/test_phase28i_sanitary_leader_landing.py",
+      "decision": "ci",
+      "group": "unit-3",
+      "reason": "Backend regression",
+      "evidence": "test_original_actual_two_elbow_domain_needs_real_detours_without_accepting_shared_ink",
+      "historical_run": "51977471737/unit-3"
+    },
+    {
+      "file": "tests/unit/test_phase28i_scale_audit_viewports.py",
+      "decision": "ci",
+      "group": "unit-1",
+      "reason": "Backend regression",
+      "evidence": "test_actual_generated_viewport_roles_and_floor_scales_are_read",
+      "historical_run": "51977471737/unit-1"
+    },
+    {
+      "file": "tests/unit/test_phase28i_section_gap_paper_height.py",
+      "decision": "ci",
+      "group": "unit-2",
+      "reason": "Backend regression",
+      "evidence": "test_joinery_gap_uses_paper_minimum_not_a_fixed_model_height",
+      "historical_run": "51977471737/unit-2"
+    },
+    {
+      "file": "tests/unit/test_phase28i_setback_source_numbers.py",
+      "decision": "ci",
+      "group": "unit-3",
+      "reason": "Backend regression",
+      "evidence": "test_boundary_source_rules_reach_typed_geometry_unchanged",
+      "historical_run": "51977471737/unit-3"
+    },
+    {
+      "file": "tests/unit/test_phase28i_shared_load_basis.py",
+      "decision": "ci",
+      "group": "engineering",
+      "reason": "Source, calculation and service regressions",
+      "evidence": "test_shared_basis_without_any_item_rating",
+      "historical_run": "51977471737/remaining-c"
+    },
+    {
+      "file": "tests/unit/test_phase28i_shell_matrix_producer.py",
+      "decision": "ci",
+      "group": "engineering",
+      "reason": "Source, calculation and service regressions",
+      "evidence": "test_exact_geometry_only_worker_request",
+      "historical_run": "51977471737/remaining-c"
+    },
+    {
+      "file": "tests/unit/test_phase28i_shell_matrix_resize.py",
+      "decision": "ci",
+      "group": "engineering",
+      "reason": "Source, calculation and service regressions",
+      "evidence": "test_resize_recomputes_exact_shell_volume_and_keeps_input",
+      "historical_run": "51977471737/remaining-c"
+    },
+    {
+      "file": "tests/unit/test_phase28i_site_equipment_fallback.py",
+      "decision": "ci",
+      "group": "unit-1",
+      "reason": "Backend regression",
+      "evidence": "test_actual_site_pump_keeps_frozen_location_identity_and_single_quantity",
+      "historical_run": "51977471737/unit-1"
+    },
+    {
+      "file": "tests/unit/test_phase28i_sld_ci_coverage.py",
+      "decision": "retire",
+      "reason": "Tests the retired cad_shards.py canary list, not an active job.",
+      "evidence": "test_cad_canary_covers_sld_pdf_and_real_phase_downloads",
+      "historical_run": "51977471737/unit-2"
+    },
+    {
+      "file": "tests/unit/test_phase28i_solar_roof_vocabulary.py",
+      "decision": "ci",
+      "group": "unit-3",
+      "reason": "Backend regression",
+      "evidence": "test_independent_reader_rejects_missing_known_solar_covering_faces",
+      "historical_run": "51977471737/unit-3"
+    },
+    {
+      "file": "tests/unit/test_phase28i_source_footprint.py",
+      "decision": "ci",
+      "group": "unit-1",
+      "reason": "Backend regression",
+      "evidence": "test_actual_adapter_retains_floor_boundary_and_wall_ownership",
+      "historical_run": "51977471737/unit-1"
+    },
+    {
+      "file": "tests/unit/test_phase28i_source_numeric_protocols.py",
+      "decision": "ci",
+      "group": "unit-2",
+      "reason": "Backend regression",
+      "evidence": "test_numeric_source_protocols_preserve_value",
+      "historical_run": "51977471737/unit-2"
+    },
+    {
+      "file": "tests/unit/test_phase28i_source_outline_routing.py",
+      "decision": "ci",
+      "group": "unit-3",
+      "reason": "Backend regression",
+      "evidence": "test_actual_failure_is_a_real_inward_segment_not_an_obstacle_clearance_change",
+      "historical_run": "51977471737/unit-3"
+    },
+    {
+      "file": "tests/unit/test_phase28i_split_serviceability.py",
+      "decision": "ci",
+      "group": "unit-1",
+      "reason": "Backend regression",
+      "evidence": "test_actual_port_projection_and_support_reference_are_distinct",
+      "historical_run": "51977471737/unit-1"
+    },
+    {
+      "file": "tests/unit/test_phase28i_split_sls_policy.py",
+      "decision": "ci",
+      "group": "unit-2",
+      "reason": "Backend regression",
+      "evidence": "test_split_uses_distinct_limits_and_preserves_legacy",
+      "historical_run": "51977471737/unit-2"
+    },
+    {
+      "file": "tests/unit/test_phase28i_stair_access_source.py",
+      "decision": "ci",
+      "group": "unit-3",
+      "reason": "Backend regression",
+      "evidence": "test_actual_public_landing_gets_source_hosted_full_height_passage",
+      "historical_run": "51977471737/unit-3"
+    },
+    {
+      "file": "tests/unit/test_phase28i_stair_connected_layout.py",
+      "decision": "ci",
+      "group": "engineering",
+      "reason": "Source, calculation and service regressions",
+      "evidence": "test_joint_source_has_actual_public_landing_contact",
+      "historical_run": "51977471737/remaining-c"
+    },
+    {
+      "file": "tests/unit/test_phase28i_stair_sketch_layout.py",
+      "decision": "ci",
+      "group": "unit-1",
+      "reason": "Backend regression",
+      "evidence": "test_sketch_keeps_original_dimensions_and_real_landing_contact",
+      "historical_run": "51977471737/unit-1"
+    },
+    {
+      "file": "tests/unit/test_phase28i_stair_surface_type_contract.py",
+      "decision": "ci",
+      "group": "calculators",
+      "reason": "Model and calculation contracts",
+      "evidence": "test_actual_frozen_stair_source_remains_identical_after_validation",
+      "historical_run": "51976696852/selected-c"
+    },
+    {
+      "file": "tests/unit/test_phase28i_stair_visible_domain.py",
+      "decision": "retire",
+      "reason": "Optional DXF or native output · Saved DXF viewport crop and stair ink extraction",
+      "evidence": "test_actual_crops_require_only_source_visible_geometry"
+    },
+    {
+      "file": "tests/unit/test_phase28i_stair_visual_frame.py",
+      "decision": "ci",
+      "group": "unit-2",
+      "reason": "Backend regression",
+      "evidence": "test_actual_room_only_frame_is_insufficient_for_rendered_stair_ink",
+      "historical_run": "51977471737/unit-2"
+    },
+    {
+      "file": "tests/unit/test_phase28i_straight_vehicle_access.py",
+      "decision": "ci",
+      "group": "unit-3",
+      "reason": "Backend regression",
+      "evidence": "test_source_bound_straight_path_and_inventory",
+      "historical_run": "51977471737/unit-3"
+    },
+    {
+      "file": "tests/unit/test_phase28i_thai_grid_sls.py",
+      "decision": "ci",
+      "group": "calculators",
+      "reason": "Model and calculation contracts",
+      "evidence": "test_grid_actual_spans_and_all_members",
+      "historical_run": "51976696852/selected-c"
+    },
+    {
+      "file": "tests/unit/test_phase28i_thai_sls.py",
+      "decision": "ci",
+      "group": "calculators",
+      "reason": "Model and calculation contracts",
+      "evidence": "test_table1",
+      "historical_run": "51976696852/selected-c"
+    },
+    {
+      "file": "tests/unit/test_phase28i_thai_strength_combinations.py",
+      "decision": "ci",
+      "group": "calculators",
+      "reason": "Model and calculation contracts",
+      "evidence": "test_exact_thai_strength_factors_and_signed_wind",
+      "historical_run": "51976696852/selected-c"
+    },
+    {
+      "file": "tests/unit/test_phase28i_truth_schedule_finite_source.py",
+      "decision": "ci",
+      "group": "unit-1",
+      "reason": "Backend regression",
+      "evidence": "test_actual_saved_schedule_source_and_cells_still_agree",
+      "historical_run": "51977471737/unit-1"
+    },
+    {
+      "file": "tests/unit/test_phase28i_unframed_stair_passage.py",
+      "decision": "ci",
+      "group": "drawing",
+      "reason": "Geometry, source and layout controls",
+      "evidence": "test_actual_open_passages_require_complete_source_and_preserve_pending_review"
+    },
+    {
+      "file": "tests/unit/test_phase28i_wall_datum_source.py",
+      "decision": "ci",
+      "group": "unit-2",
+      "reason": "Backend regression",
+      "evidence": "test_loader_rejects_changed_datum_quantity",
+      "historical_run": "51977471737/unit-2"
+    },
+    {
+      "file": "tests/unit/test_phase28i_wet_crop_metadata.py",
+      "decision": "ci",
+      "group": "unit-3",
+      "reason": "Backend regression",
+      "evidence": "test_original_metadata_mismatch_still_rejects_context_crop",
+      "historical_run": "51977471737/unit-3"
+    },
+    {
+      "file": "tests/unit/test_phase28i_wet_dimension_context.py",
+      "decision": "ci",
+      "group": "unit-1",
+      "reason": "Backend regression",
+      "evidence": "test_actual_wet_detail_reflow_keeps_numeric_ink_clear_of_neighbor_walls",
+      "historical_run": "51977471737/unit-1"
+    },
+    {
+      "file": "tests/unit/test_phase28i_wet_dimension_crop.py",
+      "decision": "ci",
+      "group": "unit-2",
+      "reason": "Backend regression",
+      "evidence": "test_original_api_crop_is_still_rejected_not_reclassified_as_intentional_context",
+      "historical_run": "51977471737/unit-2"
+    },
+    {
+      "file": "tests/unit/test_phase28i_wet_final_ink_capacity.py",
+      "decision": "ci",
+      "group": "unit-3",
+      "reason": "Backend regression",
+      "evidence": "test_actual_final_wet_ink_fits_declared_paper_without_scale_or_source_change",
+      "historical_run": "51977471737/unit-3"
+    },
+    {
+      "file": "tests/unit/test_phase28i_wet_room_dimension_ownership.py",
+      "decision": "ci",
+      "group": "unit-1",
+      "reason": "Backend regression",
+      "evidence": "test_actual_detail_scale_rebuilds_dimension_cache_without_moving_endpoints",
+      "historical_run": "51977471737/unit-1"
+    },
+    {
+      "file": "tests/unit/test_phase28i_wet_room_paper_capacity.py",
+      "decision": "retire",
+      "reason": "Optional DXF or native output · Native media and A2/A3 DXF package viewport, paper and ZIP contracts",
+      "evidence": "test_native_media_reader_accepts_actual_package_and_rejects_invalid_contracts",
+      "historical_run": "51977471737/unit-2"
+    },
+    {
+      "file": "tests/unit/test_phase28i_wet_shared_opening_context.py",
+      "decision": "retire",
+      "reason": "Optional DXF or native output · Captured P-SANITARY.dxf sheet crops, entity readback and shared door assembly",
+      "evidence": "test_current_source_group_preserves_actual_connected_opening_assembly"
+    },
+    {
+      "file": "tests/unit/test_phase3_4_bim_and_sheets.py",
+      "decision": "ci",
+      "group": "engineering",
+      "reason": "Source, calculation and service regressions",
+      "evidence": "test_p3_stair_waist_palette_parapet_and_dual_renderer",
+      "historical_run": "51977471737/remaining-c"
+    },
+    {
+      "file": "tests/unit/test_rag_auth_config.py",
+      "decision": "ci",
+      "group": "unit-3",
+      "reason": "Backend regression",
+      "evidence": "test_rag_auth_default_is_local_bypass",
+      "historical_run": "51977471737/unit-3"
+    },
+    {
+      "file": "tests/unit/test_rag_runtime_role.py",
+      "decision": "ci",
+      "group": "engineering",
+      "reason": "Source, calculation and service regressions",
+      "evidence": "test_gateway_role_creates_client_with_url",
+      "historical_run": "51977471737/remaining-c"
+    },
+    {
+      "file": "tests/unit/test_rcp_control_geometry.py",
+      "decision": "ci",
+      "group": "drawing",
+      "reason": "Geometry, source and layout controls",
+      "evidence": "test_door_detour_batched_graph_preserves_scalar_tie_order_and_relocation"
+    },
+    {
+      "file": "tests/unit/test_source_status.py",
+      "decision": "ci",
+      "group": "unit-1",
+      "reason": "Backend regression",
+      "evidence": "test_source_status_field_is_accepted",
+      "historical_run": "51977471737/unit-1"
+    },
+    {
+      "file": "tests/unit/test_spec_revise.py",
+      "decision": "ci",
+      "group": "unit-2",
+      "reason": "Backend regression",
+      "evidence": "test_revised_dimension_alias_drives_materialization",
+      "historical_run": "51977471737/unit-2"
+    }
+  ]
+}

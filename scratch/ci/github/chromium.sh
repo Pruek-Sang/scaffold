@@ -2,12 +2,12 @@
 # Run from src/frontend after npm ci on a GitHub-hosted runner.
 set -euo pipefail
 pw=./node_modules/.bin/playwright
-if ! "$pw" install --with-deps --only-shell chromium; then
-  # An unrelated apt feed can reject apt update before Chromium is downloaded.
-  # Keep apt signature checks intact. Only use libraries already on this runner.
-  echo "::warning::Browser setup failed. Checking the locked Chromium shell against runner libraries."
-  "$pw" install --only-shell chromium
-  node --input-type=module <<'JS'
+
+# Hosted runners often have the libraries already. An apt mirror can hang
+# before Playwright downloads its pinned browser, so try the shell first.
+timeout --kill-after=15s 5m "$pw" install --only-shell chromium
+check_chromium() {
+  timeout --kill-after=5s 1m node --input-type=module <<'JS'
 import { chromium } from '@playwright/test'
 const browser = await chromium.launch({ headless: true })
 try {
@@ -18,4 +18,11 @@ try {
   await browser.close()
 }
 JS
+}
+
+if ! check_chromium; then
+  echo "::warning::Chromium could not launch. Installing system libraries with a bounded wait."
+  timeout --kill-after=15s 3m "$pw" install-deps chromium
+  check_chromium
 fi
+echo "Locked Chromium shell launched and rendered the readiness page."

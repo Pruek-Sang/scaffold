@@ -134,6 +134,7 @@ export function planRoomLabels(
   scale: number,
   selected: string | null,
   fixtures?: FixtureMark[],
+  symbols: Box[] = [],
 ) {
   const bodies = (floorMarks: boolean) =>
     (fixtures ?? [])
@@ -153,10 +154,11 @@ export function planRoomLabels(
     width: box.width + 10,
     height: box.height + 10,
   }));
+  occupied.push(...symbols);
   return rooms.map((room, i) => {
     if (room.net_area_m2 == null) return null;
     const box = boxes[i]!;
-    const obstacles = [...sweeps];
+    const obstacles = [...sweeps, ...symbols];
     const { width, height, x, y } = box;
     if (
       canRenderRoomPlanDetail(room.room_type, width, height) &&

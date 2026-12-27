@@ -11,7 +11,7 @@ import { METERS_TO_PX } from "./ScaleBar";
 
 type XY = readonly [number, number];
 /** Turns run metres into sheet pixels. Text stays upright on a north-up plan. */
-type Place = (point: XY) => [number, number];
+export type Place = (point: XY) => [number, number];
 
 const DEVICE = 12;
 const deviceLetters: Record<string, string> = {
@@ -22,6 +22,26 @@ const deviceLetters: Record<string, string> = {
   pump: "P",
   ventilation_fan: "EF",
 };
+
+function deviceWidth(device: PlanDevice) {
+  return (deviceLetters[device.type]?.length ?? 0) > 1 ? DEVICE + 6 : DEVICE;
+}
+
+/** Reserve the same symbols drawn below, including the outer stroke. */
+export function deviceBoxes(
+  devices: PlanDevice[],
+  visible: ReadonlySet<LayerId>,
+  place: Place,
+) {
+  return devices
+    .filter((device) => visible.has(device.layer))
+    .map((device) => {
+      const [cx, cy] = place([device.x, device.y]);
+      const width = deviceWidth(device) + 2;
+      const height = DEVICE + 2;
+      return { x: cx - width / 2, y: cy - height / 2, width, height };
+    });
+}
 
 function Tag({
   x,
@@ -60,7 +80,7 @@ function DeviceMark({ device }: { device: PlanDevice }) {
   const cross = half * 0.7;
   const letters = deviceLetters[device.type];
   const round = device.layer === "lights" || device.layer === "outlets";
-  const width = letters && letters.length > 1 ? DEVICE + 6 : DEVICE;
+  const width = deviceWidth(device);
   return (
     <>
       <Rect

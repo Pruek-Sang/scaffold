@@ -2,14 +2,16 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   act,
   cleanup,
+  fireEvent,
   render,
   screen,
   waitFor,
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import * as api from "../services/scaffoldApi";
+import * as catalog from "./documentsCatalog";
 import { EstimateReviewPanel } from "./EstimateReviewPanel";
 import { importOptions, newOption, scenario } from "../services/optionalScope";
 
@@ -219,6 +221,178 @@ it("drops the optional-work draft when the estimate read is refused", async () =
   }) as HTMLSelectElement;
   expect(decision.value).toBe("PENDING");
   expect(screen.queryByLabelText("รหัสงานหรือตำแหน่ง")).toBeNull();
+});
+
+function optionalEditor() {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+  });
+  client.setQueryData(["estimate-review", "first"], confirmedReview());
+  client.setQueryData(["estimate-review", "second"], {
+    ...confirmedReview(),
+    run: "second",
+    optional_scope: { ...scope, run_id: "second" },
+  });
+  const panel = (runId: string, held = false) => (
+    <QueryClientProvider client={client}>
+      <EstimateReviewPanel runId={runId} readOnly={held} draftsHeld={held} />
+    </QueryClientProvider>
+  );
+  const { rerender } = render(panel("first"));
+  return {
+    client,
+    show: (runId: string, held = false) => rerender(panel(runId, held)),
+    user: userEvent.setup(),
+  };
+}
+
+it.each(["project_id", "spec_id", "edition"])(
+  "starts a fresh optional draft when only %s changes",
+  async (field) => {
+    const { client, user } = optionalEditor();
+    await enterOptionalDraft(user);
+    const next = { ...scope, [field]: "cd".repeat(32) };
+    act(() => {
+      client.setQueryData(["estimate-review", "first"], {
+        ...confirmedReview(),
+        edition: next.edition,
+        optional_scope: next,
+      });
+    });
+    await waitFor(() =>
+      expect(screen.queryByLabelText("รหัสงานหรือตำแหน่ง")).toBeNull(),
+    );
+    await user.click(screen.getByText(/งานเพิ่มและงานนอกบ้าน/));
+    expect(screen.getByRole("combobox", { name: "ลานเพิ่มเติม" })).toHaveValue(
+      "PENDING",
+    );
+  },
+);
+
+describe.each(["JSON", "review", "Excel"])("optional %s", (operation) => {
+  async function start(fails: boolean) {
+    const { client, show, user } = optionalEditor();
+    await enterOptionalDraft(user);
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const wait = vi.fn(async () => {
+      await pending;
+      if (fails) throw new Error("V1 request failed");
+    });
+    const row = {
+      ...newOption("YARD"),
+      decision: "ADD" as const,
+      refs: "east",
+    };
+    const workbook = {
+      filename: "BOQ-optional-first.xlsx",
+      blob: new Blob(["V1"]),
+      contentType:
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    };
+    const save = vi
+      .spyOn(catalog, "downloadBlob")
+      .mockImplementation(() => undefined);
+    vi.spyOn(api, "downloadOptionalBoq").mockImplementation(async () => {
+      await wait();
+      return workbook;
+    });
+    vi.spyOn(api, "apiRequest").mockImplementation(async () => {
+      if (operation === "review") await wait();
+      return {
+        ...scenario(scope, [row]),
+        rows: [{ ...row, amount_thb: 100, reason: "V1 only" }],
+        status: "PROVISIONAL",
+        payable: false,
+        base_total_thb: 1000,
+        additional_before_vat_thb: 100,
+        additional_vat_thb: 7,
+        combined_total_thb: 1107,
+      };
+    });
+    if (operation === "JSON") {
+      const file = new File([], "first.json", { type: "application/json" });
+      Object.defineProperty(file, "text", {
+        value: async () => {
+          await wait();
+          return JSON.stringify(
+            scenario(scope, [{ ...row, refs: "imported" }]),
+          );
+        },
+      });
+      const input = document.querySelector('input[type="file"]');
+      if (!input) throw new Error("Missing optional JSON input");
+      fireEvent.change(input, { target: { files: [file] } });
+    } else {
+      await user.click(screen.getByRole("button", { name: "เทียบยอดกับ BOQ" }));
+      if (operation === "Excel") {
+        await screen.findByText("1,107.00 บาท");
+        await user.click(
+          screen.getByRole("button", { name: "ดาวน์โหลด Excel" }),
+        );
+      }
+    }
+    await waitFor(() => expect(wait).toHaveBeenCalledTimes(1));
+    const request = client.getMutationCache().getAll().at(-1);
+    expect(request?.state.status).toBe("pending");
+    async function settle() {
+      release();
+      await waitFor(() =>
+        expect(request?.state.status).toBe(fails ? "error" : "success"),
+      );
+    }
+    return { show, user, settle, save, workbook };
+  }
+
+  it("applies the result while V1 remains confirmed", async () => {
+    const { settle, save, workbook } = await start(false);
+    await settle();
+    if (operation === "JSON") {
+      expect(await screen.findByDisplayValue("imported")).toBeEnabled();
+      expect(screen.getByText(/เปิดข้อมูลแล้ว/)).toBeVisible();
+    } else if (operation === "review") {
+      expect(await screen.findByText("1,107.00 บาท")).toBeVisible();
+    } else {
+      expect(save).toHaveBeenCalledWith(workbook.blob, workbook.filename);
+    }
+  });
+
+  describe.each([false, true])("late V1 failure = %s", (fails) => {
+    it.each(["V2", "V2 then V1", "temporary lock then V1"])(
+      "ignores the response after %s",
+      async (transition) => {
+        const { show, user, settle, save } = await start(fails);
+        const held = transition === "temporary lock then V1";
+        if (held) {
+          show("first", true);
+          expect(screen.getByLabelText("รหัสงานหรือตำแหน่ง")).toBeDisabled();
+          show("first");
+        } else {
+          show("second");
+          if (transition === "V2 then V1") show("first");
+          await user.click(screen.getByText(/งานเพิ่มและงานนอกบ้าน/));
+          const select = screen.getByRole("combobox", { name: "ลานเพิ่มเติม" });
+          expect(select).toHaveValue("PENDING");
+          await user.selectOptions(select, "ADD");
+          await user.type(screen.getByLabelText("รหัสงานหรือตำแหน่ง"), "west");
+        }
+        await settle();
+        expect(screen.getByLabelText("รหัสงานหรือตำแหน่ง")).toHaveValue(
+          held ? "east" : "west",
+        );
+        expect(screen.getByLabelText("รหัสงานหรือตำแหน่ง")).toBeEnabled();
+        expect(screen.queryByRole("status")).toBeNull();
+        expect(screen.queryByRole("alert")).toBeNull();
+        expect(screen.queryByText(/V1 only/)).toBeNull();
+        expect(
+          screen.getByRole("button", { name: "ดาวน์โหลด Excel" }),
+        ).toBeDisabled();
+        expect(save).not.toHaveBeenCalled();
+      },
+    );
+  });
 });
 
 function setup(
