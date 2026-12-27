@@ -1,4 +1,5 @@
 """Temporary CAD branch feedback. It issues no receipt and is removed before integration."""
+import json
 import os
 import re
 import subprocess
@@ -20,6 +21,11 @@ with TemporaryDirectory() as tmp:
          "-m", "not live and not post_test", "-p", "no:cacheprovider", f"--junitxml={xml}", *selectors],
         cwd=ROOT / "src/backend", stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode
     cases = list(ET.parse(xml).iter("testcase")) if xml.is_file() else []
+    for path in sorted(Path(tmp).glob("consistency-*.json")):
+        # Output codes and source locations only.
+        for code_name, row in json.loads(path.read_text(encoding="utf8"))["outputs"].items():
+            if row["status"] not in {"PASS", "PRICE_PENDING"}:
+                print(path.stem, code_name, row["status"], re.findall(r"\w+ at \w+:\d+(?=: )", row["detail"]))
 bad = [c for c in cases if any(c.find(t) is not None for t in ("error", "failure"))]
 for case in bad:
     # Source locations and exception types only, following worker.py.

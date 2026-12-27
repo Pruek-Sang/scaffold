@@ -1117,6 +1117,19 @@ async def check_run_outputs(client, headers, config, session, project, run, case
 
     check("BOQ-DW", opening_quantities)
 
+    def cad_blocks_match():
+        from tests.helpers.cad_block_readback import check_cad_blocks
+
+        return check_cad_blocks(
+            files["FLR-PLAN-DXF"], openings=openings, scheduled=scheduled, lines=lines,
+            devices={d["id"]: d["type"] for d in calculations["electrical"]["coordination_devices"]},
+            fixtures=[f["fixture_id"] for f in calculations["sanitary"]["fixtures"]],
+            footings=[p["footing_code"] for p in calculations["civil"]["civil_v2"]["foundations"]],
+            columns=[(c["floor_number"], c["column_label"]) for c in geometry["ancillary_geometry"]["columns_v2"]])
+
+    if case.startswith(("hip", "muji")) and "FLR-PLAN-DXF" in files:
+        check("CAD-BLOCKS", cad_blocks_match)
+
     def finish_quantities():
         rows = {key: row["quantity"] for row in lines if row["kind"] == "floor_finish"
                 for key in row["quantity_trace"]}
