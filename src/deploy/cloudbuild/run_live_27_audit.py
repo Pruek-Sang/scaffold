@@ -41,7 +41,6 @@ EXPECTED_CODES: tuple[str, ...] = (
     "A4",
     "A6",
     "A7",
-    "AUTOLISP",
     "BIM-MODEL",
     "BOQ-ARCH",
     "BOQ-CONC",
@@ -271,26 +270,6 @@ def check_xlsx_bytes(code: str, data: bytes) -> tuple[bool, str]:
         if dups:
             return False, f"BOQ-ELEC duplicate section headers: {dups}"
     return True, f"sheets={len(wb.sheetnames)}, rows={total_rows}"
-
-
-def check_autolisp_bytes(data: bytes) -> tuple[bool, str]:
-    text = data.decode("utf-8", errors="replace")
-    if not text.strip():
-        return False, "AUTOLISP file is empty"
-    # Strip string literals and ; comments before checking paren balance
-    cleaned = re.sub(r'"(?:\\.|[^"\\])*"', '""', text)
-    cleaned = re.sub(r";[^\n]*", "", cleaned)
-    balance = 0
-    for ch in cleaned:
-        if ch == "(":
-            balance += 1
-        elif ch == ")":
-            balance -= 1
-            if balance < 0:
-                return False, "AUTOLISP negative parenthesis balance"
-    if balance != 0:
-        return False, f"AUTOLISP unbalanced parentheses (balance={balance})"
-    return True, f"bytes={len(data)}, paren_balance=0"
 
 
 def verify_market_boq_total(files: dict[str, bytes]) -> str:
@@ -880,7 +859,7 @@ def run_scenario(
             file_sha = hashlib.sha256(content).hexdigest()
             downloaded_bytes[code] = content
             suffix = "pdf" if code in PDF_CODES else "xlsx" if code in XLSX_CODES else (
-                {"AUTOLISP": "lsp", "BIM-MODEL": "ifc"}[code]
+                {"BIM-MODEL": "ifc"}[code]
             )
             files_dir = scenario_dir / "files"
             files_dir.mkdir(exist_ok=True)
@@ -896,8 +875,6 @@ def run_scenario(
                     ok, msg = check_pdf_bytes(code, content, scenario_dir, verapdf_bin)
                 elif code in XLSX_CODES:
                     ok, msg = check_xlsx_bytes(code, content)
-                elif code == "AUTOLISP":
-                    ok, msg = check_autolisp_bytes(content)
                 elif code == "BIM-MODEL":
                     ok = (content.startswith(b"ISO-10303-21;") and b"FILE_SCHEMA(('IFC4'));" in content
                           and content.rstrip().endswith(b"END-ISO-10303-21;"))
@@ -1197,7 +1174,7 @@ def main() -> int:
         "--mode",
         choices=("ephemeral", "production"),
         default="ephemeral",
-        help="ephemeral: 2 houses on isolated PG16; production: 1 scoped 31-doc house + RBAC on live Cloud Run",
+        help="ephemeral: 2 houses on isolated PG16; production: 1 scoped 30-doc house + RBAC on live Cloud Run",
     )
     args = parser.parse_args()
 
