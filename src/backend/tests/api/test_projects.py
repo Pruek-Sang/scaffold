@@ -17,8 +17,10 @@ import uuid
 from typing import Any
 
 import pytest
+from fastapi import HTTPException
 from httpx import AsyncClient
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 
@@ -40,8 +42,16 @@ class TestCreateProject:
         auth_headers_fixture: dict[str, str],
         auth_user: dict[str, Any],
         project_factory,
+        test_session: AsyncSession,
     ) -> None:
-        """Create a project with valid payload returns 201."""
+        """A valid payload returns 201. A used code returns 409 and changes nothing."""
+        from app.api.projects import create_project
+        from app.models.admin import User
+        from app.models.bim_core import Project
+        from app.repositories.base import BaseRepository
+        from app.schemas.project import ProjectCreate
+        from app.services.base import BaseService
+
         code = f"PRJ-C-{uuid.uuid4().hex[:4]}"
         proj = await project_factory(code=code, name="Test Project Alpha", status="draft")
         assert proj["code"] == code
@@ -50,6 +60,35 @@ class TestCreateProject:
         assert proj["owner_id"] == str(auth_user["id"])
         assert "id" in proj
         assert "created_at" in proj
+
+        for _ in range(2):
+            duplicate = await async_client.post(
+                "/api/v1/projects",
+                json={"code": code, "name": "Second Project", "status": "active", "owner_id": str(uuid.uuid4())},
+                headers=auth_headers_fixture,
+            )
+            assert duplicate.status_code == 409, duplicate.text
+            # The exact body proves that no owner or project data is returned.
+            assert duplicate.json() == {"detail": {
+                "code": "E409001",
+                "message": "This project code is already in use. Choose a different code.",
+            }}
+
+        # Each HTTP request gets a new session. This call proves that one session can still read after the 409.
+        with pytest.raises(HTTPException) as conflict:
+            await create_project(
+                ProjectCreate(owner_id=uuid.uuid4(), code=code, name="Second Project"),
+                BaseService(BaseRepository(Project, test_session)),
+                User(id=uuid.UUID(str(auth_user["id"]))),
+            )
+        assert conflict.value.status_code == 409
+        stored = (await test_session.execute(select(Project).where(Project.code == code))).scalar_one()
+        assert (str(stored.id), str(stored.owner_id), stored.name, stored.status) == (
+            proj["id"], proj["owner_id"], "Test Project Alpha", "draft")
+
+        renamed = await project_factory(code=f"PRJ-C-{uuid.uuid4().hex[:8]}", name="Second Project")
+        assert renamed["id"] != proj["id"]
+        assert renamed["owner_id"] == str(auth_user["id"])
 
     async def test_create_project_minimal(
         self,
@@ -63,6 +102,27 @@ class TestCreateProject:
         proj = await project_factory(code=code, name="Minimal Project")
         assert proj["status"] == "draft"
         assert proj["code"] == code
+
+    async def test_create_project_keeps_other_integrity_errors(
+        self,
+        test_session: AsyncSession,
+    ) -> None:
+        """Only a used code becomes 409. A missing owner is still an integrity error."""
+        from app.api.projects import create_project
+        from app.models.admin import User
+        from app.models.bim_core import Project
+        from app.repositories.base import BaseRepository
+        from app.schemas.project import ProjectCreate
+        from app.services.base import BaseService
+
+        missing_owner = User(id=uuid.uuid4())
+        payload = ProjectCreate(owner_id=uuid.uuid4(), code=f"PRJ-X-{uuid.uuid4().hex[:8]}", name="No Owner")
+        with pytest.raises(IntegrityError) as caught:
+            await create_project(payload, BaseService(BaseRepository(Project, test_session)), missing_owner)
+        assert caught.value.orig.__cause__.sqlstate == "23503"
+        # The session was rolled back, so it can still read.
+        found = await test_session.execute(select(Project).where(Project.code == payload.code))
+        assert found.scalar_one_or_none() is None
 
 
 class TestListProjects:
