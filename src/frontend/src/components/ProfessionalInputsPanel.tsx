@@ -1,9 +1,10 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import {
+  ApiError,
   createDesignRun,
   fetchProfessionalInputs,
-  fetchRunSpecId,
+  fetchRunSource,
   saveProfessionalInputs,
   type InputGroup,
   type InputRecord,
@@ -237,23 +238,37 @@ function EntryForm({
   );
 }
 
-/** Ask for, record and list the values that the software must not guess. */
-export function ProfessionalInputsPanel({
-  projectId,
-  runId,
-}: {
+const conflictCode = (error: unknown) =>
+  error instanceof ApiError && error.status === 409 ? error.code : null;
+
+const regionUnknown =
+  "ยืนยันภูมิภาคของรุ่นแบบนี้ไม่ได้ จึงยังบันทึกหรือคำนวณต่อไม่ได้ ให้เลือกภูมิภาคและคำนวณที่หน้า Brief ก่อน";
+
+type PanelProps = {
   projectId: string;
   runId: string;
-}) {
+  /** True from the start of a save. False when no version came out of it. */
+  onOwnSave?: (own: boolean) => void;
+};
+
+/** Ask for, record and list the values that the software must not guess. */
+export function ProfessionalInputsPanel(props: PanelProps) {
+  // A saved version, an answer or an error belongs to one run of one project.
+  return <InputsOfRun key={`${props.projectId}|${props.runId}`} {...props} />;
+}
+
+function InputsOfRun({ projectId, runId, onOwnSave }: PanelProps) {
   const [open, setOpen] = useState(false);
   const [saved, setSaved] = useState<{ id: string; version: number }>();
-  const runSpec = useQuery({
-    queryKey: ["run-spec", runId],
+  const [entrySpec, setEntrySpec] = useState<string>();
+  const source = useQuery({
+    queryKey: ["run-source", runId],
     enabled: open,
-    queryFn: ({ signal }) => fetchRunSpecId(runId, signal),
+    queryFn: ({ signal }) => fetchRunSource(runId, signal),
     retry: false,
   });
-  const specId = saved?.id ?? runSpec.data;
+  const region = source.data?.region;
+  const specId = saved?.id ?? source.data?.specId;
   const query = useQuery({
     queryKey: ["professional-inputs", projectId, specId],
     enabled: open && !!specId,
@@ -261,20 +276,71 @@ export function ProfessionalInputsPanel({
       fetchProfessionalInputs(projectId, specId!, signal),
     retry: false,
   });
+  const calculate = useMutation({
+    mutationFn: async () => {
+      if (!region || region === "invalid") throw new Error(regionUnknown);
+      // Without a region the server applies its own rule, as for the source run.
+      return region === "none"
+        ? createDesignRun(projectId, saved!.id)
+        : createDesignRun(projectId, saved!.id, region);
+    },
+  });
   const save = useMutation({
     mutationFn: (records: InputRecord[]) =>
       saveProfessionalInputs(projectId, specId!, records),
-    onSuccess: ({ id, version }) => setSaved({ id, version }),
-  });
-  const calculate = useMutation({
-    mutationFn: () => createDesignRun(projectId, saved!.id),
+    // The server can answer the page about the new version before this save returns.
+    onMutate: () => onOwnSave?.(true),
+    onError: () => {
+      if (!saved) onOwnSave?.(false);
+    },
+    onSuccess: ({ id, version }) => {
+      setSaved({ id, version });
+      // The last result is about the version before this one.
+      calculate.reset();
+    },
   });
   const data = query.data;
-  const failure = runSpec.error ?? query.error ?? save.error ?? calculate.error;
+  // Forms open on the latest version only, once a cached answer is checked.
+  // They stay when another version takes over, so nothing typed is lost.
+  if (
+    open &&
+    data?.is_latest &&
+    !query.isFetching &&
+    entrySpec !== data.spec_id
+  )
+    setEntrySpec(data.spec_id);
+  const hasForms = !!data && data.spec_id === entrySpec;
+  const saveRefused = conflictCode(save.error) === "E409002";
+  // The server never calculates or revises this version again.
+  const superseded =
+    conflictCode(calculate.error) === "SPEC_REVISION_SUPERSEDED" ||
+    saveRefused ||
+    (hasForms && !data.is_latest);
+  const planChanged =
+    !superseded && conflictCode(calculate.error) === "PLAN_CHANGED_DURING_RUN";
+  const conflict = [
+    superseded &&
+      "มีรุ่นที่ใหม่กว่าแทนรุ่นนี้แล้ว จึงบันทึกหรือคำนวณต่อจากรุ่นนี้ไม่ได้",
+    planChanged &&
+      "ผังเปลี่ยนระหว่างคำนวณ จึงไม่ได้ใช้ผลรอบนี้ ตรวจรุ่นปัจจุบันก่อน แล้วกดคำนวณอีกครั้งได้",
+    saved && `ข้อมูลรุ่น ${saved.version} ที่บันทึกแล้วยังเก็บอยู่`,
+    superseded
+      ? "ค่าที่กรอกค้างไว้ยังคัดลอกจากหน้านี้ไปใช้ในรุ่นปัจจุบันได้"
+      : "ค่าที่กรอกค้างไว้ยังอยู่ในหน้านี้",
+  ].filter(Boolean);
+  const failure =
+    source.error ??
+    query.error ??
+    (saveRefused ? null : save.error) ??
+    (superseded || planChanged ? null : calculate.error);
   const records = data?.groups.flatMap((g) => g.records) ?? [];
-  const store = (next: InputRecord[]) =>
+  // A version that cannot be calculated would leave the project without a run.
+  const locked =
+    save.isPending || calculate.isPending || superseded || region === "invalid";
+  const store = (next: InputRecord[]) => {
+    if (locked) return;
     save.mutate(next.map((record) => ({ ...record, missing: undefined })));
-  const busy = save.isPending || calculate.isPending;
+  };
   const waiting = data?.groups.filter(
     (g) => g.status === "MISSING" || g.status === "PARTIAL",
   ).length;
@@ -295,6 +361,19 @@ export function ProfessionalInputsPanel({
           {failure instanceof Error ? failure.message : "ทำรายการไม่สำเร็จ"}
         </p>
       )}
+      {region === "invalid" && <p role="alert">{regionUnknown}</p>}
+      {(superseded || planChanged) && (
+        <p role="alert">
+          {conflict.join(" ")}{" "}
+          <a
+            href={`/projects/${projectId}/canvas`}
+            target="_blank"
+            rel="noreferrer"
+          >
+            เปิด Canvas รุ่นปัจจุบันในแท็บใหม่
+          </a>
+        </p>
+      )}
       {data && (
         <>
           <p role="status">
@@ -307,7 +386,7 @@ export function ProfessionalInputsPanel({
           >
             ดาวน์โหลดรายการที่ขาด (CSV)
           </a>
-          {!data.is_latest && (
+          {!data.is_latest && !hasForms && (
             <p role="alert">
               นี่คือข้อมูลรุ่นเก่า เปิดดูได้อย่างเดียว ให้แก้ที่รุ่นล่าสุด
             </p>
@@ -317,8 +396,11 @@ export function ProfessionalInputsPanel({
               บันทึกข้อมูลรุ่น {saved.version} แล้ว เอกสารเดิมยังไม่เปลี่ยน{" "}
               <button
                 type="button"
-                disabled={busy}
-                onClick={() => calculate.mutate()}
+                disabled={locked}
+                onClick={() => {
+                  save.reset();
+                  calculate.mutate();
+                }}
               >
                 {calculate.isPending
                   ? "กำลังคำนวณทั้งหลัง…"
@@ -379,10 +461,10 @@ export function ProfessionalInputsPanel({
                                 ? ` · ยังขาด ${record.missing.join(", ")}`
                                 : ""}
                             </small>
-                            {data.is_latest && (
+                            {hasForms && (
                               <button
                                 type="button"
-                                disabled={busy}
+                                disabled={locked}
                                 aria-label={`ลบ ${group.code} ${place}`}
                                 onClick={() =>
                                   store(records.filter((r) => r !== record))
@@ -395,12 +477,12 @@ export function ProfessionalInputsPanel({
                         );
                       })}
                     </ul>
-                    {data.is_latest && (
+                    {hasForms && (
                       <EntryForm
                         key={`${specId}-${group.records.length}`}
                         group={group}
                         data={data}
-                        busy={busy}
+                        busy={locked}
                         onAdd={(record) => store([...records, record])}
                       />
                     )}

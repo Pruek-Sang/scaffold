@@ -59,6 +59,8 @@ tenacity>=9.0.0
 openpyxl>=3.1.0
 reportlab>=4.2.0
 ezdxf>=1.3.0
+ortools==9.12.4544  # Brief imports the pilot site program and its CP-SAT solver.
+shapely==2.1.2  # The Brief preview router imports fixed-frame floor and stair geometry.
 
 # === Development ===
 pytest>=8.3.0,<9.0.0

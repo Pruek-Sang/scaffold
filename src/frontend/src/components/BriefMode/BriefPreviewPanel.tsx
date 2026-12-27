@@ -3,6 +3,7 @@ import type { FC } from "react";
 
 import { draftRegions, type DraftRegion } from "../../services/scaffoldApi";
 import type { ExtractedProperty } from "./types";
+import type { RunConflictCode } from "./useBriefConversation";
 import type { BriefStats } from "./briefMappingAdapter";
 import { BriefColumnPicker } from "./BriefColumnPicker";
 import type { ColumnGridId } from "./BriefColumnPicker";
@@ -32,6 +33,7 @@ interface BriefPreviewPanelProps {
   isEditing?: boolean;
   isRunningDesignModel?: boolean;
   designRunError?: string | null;
+  runConflict?: RunConflictCode | null;
   userRole?: string;
 }
 
@@ -54,9 +56,11 @@ export const BriefPreviewPanel: FC<BriefPreviewPanelProps> = ({
   isEditing = false,
   isRunningDesignModel = false,
   designRunError = null,
+  runConflict = null,
   userRole = "",
 }) => {
   const canRunDesignModel = latestSpec.generated && Boolean(latestSpec.specId);
+  const superseded = runConflict === "SPEC_REVISION_SUPERSEDED";
   const designModelHintId = "brief-design-model-hint";
   // A generated preliminary spec clears the list of blocking questions.
   // Its saved properties still record site unknowns and pending review.
@@ -160,14 +164,16 @@ export const BriefPreviewPanel: FC<BriefPreviewPanelProps> = ({
         <button
           type="button"
           className="brief-secondary-action"
-          disabled={!canRunDesignModel || isRunningDesignModel}
+          disabled={!canRunDesignModel || isRunningDesignModel || superseded}
           data-testid="brief-run-design-model-button"
           aria-busy={isRunningDesignModel ? "true" : undefined}
           aria-describedby={!canRunDesignModel ? designModelHintId : undefined}
           title={
-            canRunDesignModel
-              ? "Run the current spec through the design model calculators"
-              : "Generate a spec before running the design model"
+            superseded
+              ? "มีรุ่นใหม่กว่าแล้ว ส่งข้อมูลใหม่ก่อนคำนวณ"
+              : canRunDesignModel
+                ? "Run the current spec through the design model calculators"
+                : "Generate a spec before running the design model"
           }
           onClick={() => {
             if (canRunDesignModel) {
@@ -201,6 +207,17 @@ export const BriefPreviewPanel: FC<BriefPreviewPanelProps> = ({
           <p className="auth-error" role="alert">
             {designRunError}
           </p>
+        ) : null}
+        {/* A new tab keeps the unsent text and values of this page. */}
+        {runConflict ? (
+          <a
+            className="brief-secondary-action"
+            href={canvasHref}
+            target="_blank"
+            rel="noreferrer"
+          >
+            เปิดรุ่นปัจจุบันในแท็บใหม่
+          </a>
         ) : null}
       </div>
     </aside>

@@ -38,6 +38,21 @@ extra=(
   # Read the issued workbooks and ZIP packages back on Fast. The main-only Full matrix owns both files too.
   tests/semantic/test_xlsx_content.py
   tests/semantic/test_zip_manifest.py
+  # Read printed sheets, placements and schedules in both Fast and Full.
+  tests/semantic/test_geometry_document_content.py
+  tests/semantic/test_pdf_architecture.py
+  tests/semantic/test_pdf_civil.py
+  tests/semantic/test_pdf_cross.py
+  tests/semantic/test_pdf_electrical.py
+  tests/semantic/test_pdf_sanitary.py
+  tests/semantic/test_phase28_electrical_placements.py
+  tests/semantic/test_xlsx_load_schedule.py
+  tests/semantic/test_xlsx_schedules.py
+  tests/semantic/test_document_controls.py
+  tests/semantic/test_document_text.py
+  tests/semantic/test_document_generators.py
+  tests/semantic/test_document_pdfs.py
+  tests/semantic/test_document_quality.py
   tests/unit/test_list_exports_metadata_query.py
   tests/unit/test_export_and_design_run_responsiveness.py
   tests/unit/test_brief_conversation_concurrency.py

@@ -5,6 +5,7 @@ import {
   type FormEvent,
   lazy,
   Suspense,
+  useEffect,
   useState,
 } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
@@ -20,7 +21,15 @@ const HouseShowcase = lazy<ComponentType>(() =>
 const TOTP_REQUIRED = "E401005";
 
 /** Where the reader was going before sign-in. Only the router sets this, so it stays in the app. */
-export type ReturnState = { returnTo?: string } | null;
+export type ReturnState = {
+  returnTo?: string;
+  planSelection?: {
+    project: string;
+    run: string;
+    floor: string;
+    layers: string[];
+  };
+} | null;
 
 function authError(error: unknown, isLogin: boolean) {
   if (error instanceof Error && error.message && !/[ก-๛]/.test(error.message)) {
@@ -46,6 +55,14 @@ export function AuthPage({ mode }: { mode: "login" | "register" }) {
   const [totpOpen, setTotpOpen] = useState(false);
   const isLogin = mode === "login";
 
+  // Leave the protected route before clearing the refused session. Otherwise
+  // its guard can start another refresh with the same rejected cookie.
+  useEffect(() => {
+    if (!returnState?.planSelection) return;
+    useAuthStore.getState().clearAuth();
+    queryClient.clear();
+  }, [queryClient, returnState?.planSelection]);
+
   const authMutation = useMutation({
     mutationFn: async () => {
       if (mode === "register") {
@@ -64,7 +81,12 @@ export function AuthPage({ mode }: { mode: "login" | "register" }) {
     onSuccess: async (response) => {
       setAccessToken(response.access_token);
       await queryClient.invalidateQueries({ queryKey: ["me"] });
-      navigate(returnState?.returnTo ?? "/", { replace: true });
+      navigate(returnState?.returnTo ?? "/", {
+        replace: true,
+        state: returnState?.planSelection
+          ? { planSelection: returnState.planSelection }
+          : null,
+      });
     },
     onError: (error) => {
       if (error instanceof ApiError && error.code === TOTP_REQUIRED) {

@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 
 import {
+  ApiError,
   fetchDesignRunIdentity,
   packageDownloadError,
 } from "../services/scaffoldApi";
@@ -17,13 +18,36 @@ import { EstimateReviewPanel } from "./EstimateReviewPanel";
 import { DesignChecksPanel } from "./DesignChecksPanel";
 import { ProfessionalInputsPanel } from "./ProfessionalInputsPanel";
 import { DocumentRunSummary } from "./DocumentRunSummary";
-import { useDocumentsQuery } from "./useDocumentsQuery";
+import {
+  BatchStoppedError,
+  NotCurrentRunError,
+  useDocumentsQuery,
+} from "./useDocumentsQuery";
 import { revisionText as t } from "./revisionLabels";
+
+function packageError(error: unknown): string {
+  return error instanceof NotCurrentRunError
+    ? error.message
+    : packageDownloadError(error);
+}
+
+/** The saved rows of this run are incomplete. The server's own text names the run. */
+const lostSourceRows = (error: unknown) =>
+  error instanceof ApiError &&
+  error.status === 400 &&
+  (error.code === "RUN_SOURCE_ROWS_LOST" ||
+    error.message.includes("RUN_SOURCE_ROWS_LOST"));
 
 interface DocumentsPageProps {
   projectId: string;
   designRunId?: string | null;
 }
+
+/** The server gave no answer, as opposed to refusing this user or project. */
+const noAnswer = (error: unknown) =>
+  error instanceof ApiError
+    ? error.status >= 500 || [408, 429].includes(error.status)
+    : error instanceof TypeError;
 
 export const DocumentsPage: FC<DocumentsPageProps> = (props) => {
   const { projectId, designRunId } = props;
@@ -89,6 +113,23 @@ const DocumentSession: FC<DocumentsPageProps> = ({
   if (preview && preview.document.sourceContext?.design_run_id !== designRunId)
     setPreview(null);
 
+  // Saving inputs makes a version without a run, so the schedule names no run until
+  // it is calculated. The panel that saved it stays open for that. Nothing else does.
+  const [savedFrom, setSavedFrom] = useState<string | null>(null);
+  const ownVersion =
+    savedFrom !== null &&
+    scheduleQuery.data?.design_run_id === null &&
+    (designRunId ?? savedFrom) === savedFrom &&
+    (!scheduleQuery.isError || noAnswer(scheduleQuery.error));
+  const inputsRun = ownVersion
+    ? savedFrom
+    : !readOnly || draftsHeld
+      ? designRunId
+      : null;
+  const inputsHeld = ownVersion ? scheduleQuery.isError : readOnly;
+  // Another run or a refusal ends this for good, even when no run follows later.
+  if (savedFrom !== null && inputsRun !== savedFrom) setSavedFrom(null);
+
   if (!projectId) {
     return (
       <section className="panel data-state">
@@ -96,6 +137,12 @@ const DocumentSession: FC<DocumentsPageProps> = ({
       </section>
     );
   }
+
+  const issuedFilesHint = documents.some(
+    (doc) => doc.status === "live" && doc.export !== null,
+  ) ? (
+    <span>ไฟล์ที่ออกไว้แล้วยังเปิดได้จากปุ่ม Preview ในรายการเอกสาร</span>
+  ) : null;
 
   return (
     <>
@@ -161,7 +208,10 @@ const DocumentSession: FC<DocumentsPageProps> = ({
               <p className="documents-generation-error" role="alert">
                 {generateAllMutation.error instanceof Error
                   ? generateAllMutation.error.message
-                  : "Document generation did not complete. Try again or inspect the design run."}
+                  : "Document generation did not complete. Try again or inspect the design run."}{" "}
+                {generateAllMutation.error instanceof BatchStoppedError
+                  ? issuedFilesHint
+                  : null}
               </p>
             ) : null}
             <div className="documents-preview-pack">
@@ -209,7 +259,7 @@ const DocumentSession: FC<DocumentsPageProps> = ({
                 role="alert"
                 data-testid="package-download-error"
               >
-                {packageDownloadError(packageMutation.error)}
+                {packageError(packageMutation.error)}
               </p>
             )}
             <button
@@ -232,14 +282,14 @@ const DocumentSession: FC<DocumentsPageProps> = ({
                 role="alert"
                 data-testid="lapin-download-error"
               >
-                Lapin · {packageDownloadError(lapin3dMutation.error)}
+                Lapin · {packageError(lapin3dMutation.error)}
               </p>
             )}
           </div>
         </aside>
 
         <section className="documents-content" aria-label="Generated documents">
-          {draftsHeld && (
+          {(draftsHeld || (ownVersion && inputsHeld)) && (
             <p role="status">
               อ่านรุ่นปัจจุบันไม่ได้ชั่วคราว ค่าที่กรอกยังอยู่
               แต่แก้หรือส่งไม่ได้จนกว่าจะยืนยันรุ่นนี้ได้{" "}
@@ -265,15 +315,20 @@ const DocumentSession: FC<DocumentsPageProps> = ({
               runId={designRunId}
             />
           )}
-          {designRunId && (!readOnly || draftsHeld) && (
+          {inputsRun && (
             <fieldset
-              key={`inputs-${designRunId}`}
-              disabled={readOnly}
+              key={`inputs-${inputsRun}`}
+              disabled={inputsHeld}
               style={{ border: 0, margin: 0, minWidth: 0, padding: 0 }}
             >
               <ProfessionalInputsPanel
                 projectId={projectId}
-                runId={designRunId}
+                runId={inputsRun}
+                onOwnSave={(own) =>
+                  setSavedFrom((run) =>
+                    own ? inputsRun : run === inputsRun ? null : run,
+                  )
+                }
               />
             </fieldset>
           )}
@@ -310,6 +365,14 @@ const DocumentSession: FC<DocumentsPageProps> = ({
               categoryDocs.some((doc) =>
                 activeCategoryCodes.includes(doc.code),
               );
+            const refusedCodes = [
+              ...(lostSourceRows(generateOneMutation.error)
+                ? [generateOneMutation.variables]
+                : []),
+              ...(lostSourceRows(generateCategoryMutation.error)
+                ? (generateCategoryMutation.variables ?? [])
+                : []),
+            ];
             return (
               <section
                 className="document-category"
@@ -348,6 +411,12 @@ const DocumentSession: FC<DocumentsPageProps> = ({
                     </button>
                   ) : null}
                 </div>
+                {categoryDocs.some((doc) => refusedCodes.includes(doc.code)) ? (
+                  <p className="documents-generation-error" role="alert">
+                    ข้อมูลที่บันทึกไว้ของรุ่นนี้ไม่ครบ{" "}
+                    <span>จึงสร้างไฟล์ใหม่ไม่ได้</span> {issuedFilesHint}
+                  </p>
+                ) : null}
                 <div className="artifact-grid">
                   {categoryDocs.map((document) => (
                     <DocumentCard

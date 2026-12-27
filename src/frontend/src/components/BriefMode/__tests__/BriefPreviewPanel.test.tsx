@@ -22,6 +22,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { BriefPreviewPanel } from "../BriefPreviewPanel";
 import type { BriefStats } from "../briefMappingAdapter";
 import type { ExtractedProperty } from "../types";
+import type { RunConflictCode } from "../useBriefConversation";
 
 const baseStats: BriefStats = {
   floorCount: 2,
@@ -44,6 +45,7 @@ function renderPanel(
     isReadyForCanvas: boolean;
     isRunningDesignModel: boolean;
     designRunError: string | null;
+    runConflict: RunConflictCode | null;
   }> = {},
 ) {
   const onEngineerReview = overrides.onEngineerReview ?? vi.fn();
@@ -63,6 +65,7 @@ function renderPanel(
       onEngineerReview={onEngineerReview}
       isRunningDesignModel={overrides.isRunningDesignModel ?? false}
       designRunError={overrides.designRunError ?? null}
+      runConflict={overrides.runConflict ?? null}
     />,
   );
   return { onEngineerReview, onRunDesignModel, ...result };
@@ -182,5 +185,32 @@ describe("BriefPreviewPanel — engineer review action", () => {
     });
     const alert = screen.getByRole("alert");
     expect(alert.textContent).toContain("สร้าง design model ไม่สำเร็จ");
+  });
+
+  it("offers the current design in a new tab only after a plan conflict", () => {
+    const link = () =>
+      screen.queryByRole("link", { name: "เปิดรุ่นปัจจุบันในแท็บใหม่" });
+    const run = () => screen.getByTestId("brief-run-design-model-button");
+    renderPanel({ latestSpec: hasSpec, designRunError: "ลองอีกครั้ง" });
+    expect(link()).toBeNull();
+    expect(run()).toBeEnabled();
+    cleanup();
+
+    // A replaced revision cannot be calculated, but a changed plan can be tried again.
+    for (const [runConflict, blocked] of [
+      ["SPEC_REVISION_SUPERSEDED", true],
+      ["PLAN_CHANGED_DURING_RUN", false],
+    ] as const) {
+      renderPanel({
+        latestSpec: hasSpec,
+        // The link must not depend on the panel being ready for the canvas.
+        isReadyForCanvas: false,
+        runConflict,
+      });
+      expect(link()).toHaveAttribute("href", "/projects/p1/canvas");
+      expect(link()).toHaveAttribute("target", "_blank");
+      expect((run() as HTMLButtonElement).disabled).toBe(blocked);
+      cleanup();
+    }
   });
 });

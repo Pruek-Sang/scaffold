@@ -9,12 +9,15 @@ from pathlib import Path
 from zipfile import ZipFile
 
 import ezdxf
+from ezdxf import bbox
 from ezdxf.lldxf.tagger import ascii_tags_loader
 import pytest
+from shapely.geometry import box
 
 from app.services.generators.base import GeneratorInput
 from app.services.generators.cad_truth_gate import verify_cad_package_truth
-from app.services.generators.dxf_generator import CompositeAssembler, DXFGenerator
+from app.services.generators.drawing_conventions import APPID_SCAFFOLD
+from app.services.generators.dxf_generator import CompositeAssembler, DXFGenerator, _fit_floor_room_names
 
 
 FIXTURES = Path(__file__).parents[1] / "fixtures"
@@ -109,6 +112,61 @@ def test_snapshot_time_cannot_be_borrowed_from_foreign_lineage(field):
     source.house_manifest[field] = source.house_manifest["ledger_hash"]
     with pytest.raises(ValueError, match=f"CAD_SERIALIZATION_SOURCE.*{field}"):
         serialized(captured(MEMBERS[0]), source)
+
+
+def test_offset_floor_restores_large_room_name_and_keeps_area_and_source_data():
+    asm = CompositeAssembler()
+    captions = []
+    room = {
+        "id": "wet-2", "name": "Bathroom 2", "room_type": "bathroom", "area_m2": 31.5,
+        "boundary_vertices": [(0, 0), (6600, 0), (6600, 3600), (4300, 3600), (4300, 5400), (0, 5400)],
+    }
+    DXFGenerator()._draw_room(
+        asm.msp, room, 2, 9000, 5000, "floor-2", draw_wall_outline=True,
+        drawing_scale=75, grid_x_positions=(14200,), captions=captions,
+    )
+    (caption,) = captions
+    name, area = caption.name, caption.area
+    name.dxf.text = "Bath 2"  # An existing short display label still has its full source name.
+    original_tags = [list(row.get_xdata(APPID_SCAFFOLD)) for row in (name, area)]
+    area_height = area.dxf.height
+    # The opening, window, interior face and reference axis arrive after room creation.
+    swing = asm.doc.blocks.new("TEST_SWING")
+    swing.add_arc((0, 0), 1200, 0, 90)
+    door = asm.msp.add_blockref("TEST_SWING", (9000, 6900), dxfattribs={"layer": "A-DOOR"})
+    window = asm.msp.add_line((9000, 8500), (10300, 8500), dxfattribs={"layer": "A-WIND"})
+    wall = asm.msp.add_line((9000, 9000), (13300, 9000), dxfattribs={"layer": "A-WALL"})
+    grid = asm.msp.add_line((14200, 5000), (14200, 10400), dxfattribs={"layer": "A-GRID"})
+
+    _fit_floor_room_names(asm.msp, captions, 75)
+
+    assert name.dxf.text == room["name"] and name.dxf.height == pytest.approx(3.5 * 75)
+    assert area.dxf.text == "31.5 m2" and area.dxf.height == area_height
+    assert all(row.dxf.layer == "A-ROOM" and row.dxftype() == "TEXT" for row in (name, area))
+    assert [list(row.get_xdata(APPID_SCAFFOLD)) for row in (name, area)] == original_tags
+    assert bbox.extents([name]).extmin.y - bbox.extents([area]).extmax.y >= 75 - 1e-6
+    ink = bbox.extents([name, area])
+    assert caption.boundary.covers(box(ink.extmin.x, ink.extmin.y, ink.extmax.x, ink.extmax.y).buffer(75))
+    for obstacle in (door, window, wall, grid, *asm.msp.query('*[layer=="A-FIXT"]')):
+        other = bbox.extents([obstacle])
+        assert (ink.extmax.x + 75 < other.extmin.x or other.extmax.x + 75 < ink.extmin.x
+                or ink.extmax.y + 75 < other.extmin.y or other.extmax.y + 75 < ink.extmin.y)
+
+
+def test_impossible_room_name_fit_does_not_commit_a_failed_placement(caplog):
+    asm = CompositeAssembler()
+    captions = []
+    DXFGenerator()._draw_room(
+        asm.msp, {"id": "tiny", "name": "Utility", "room_type": "utility", "width_m": 1.8, "length_m": 1.8},
+        1, 0, 0, "floor-1", draw_wall_outline=True, drawing_scale=75, grid_x_positions=(), captions=captions,
+    )
+    (caption,) = captions
+    rows = (caption.name, caption.area)
+    before = [row.dxfattribs() for row in rows]
+    asm.msp.add_arc((0, 0), 1800, 0, 90, dxfattribs={"layer": "A-DOOR"})
+    _fit_floor_room_names(asm.msp, captions, 75)
+    assert [row.dxfattribs() for row in rows] == before
+    assert "No clear DXF room caption fit" in caplog.text
 
 
 async def test_actual_whole_normal_generator_repeats_all_six_members_and_source_date(tmp_path):

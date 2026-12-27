@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { FrameStudy, StudyRoom } from "../../services/scaffoldApi";
 import "./briefFrameStudy.css";
 
@@ -44,12 +44,126 @@ function bounds(room: StudyRoom) {
   };
 }
 
+// Long names without a space, split where a Thai reader would split them.
+const nameLines: Record<string, string[]> = {
+  รับประทานอาหาร: ["รับประทาน", "อาหาร"],
+  โถงทางเข้า: ["โถง", "ทางเข้า"],
+  ลานเปิดโล่ง: ["ลาน", "เปิดโล่ง"],
+};
+
+// Screen pixels. A name that does not fit at the smaller size goes to the key.
+const LABEL_SIZES = [16, 14];
+// The plan on a 320 px wide screen, used until the real width is known.
+const NARROW_PLAN_PX = 277;
+
+// Clear pixels between a label and both sides of its room, dashed lines included.
+const LABEL_GAP = 4;
+const LABEL_WEIGHT = 700;
+
+/** The width of a text for a font size of 1. */
+type TextWidth = (text: string) => number;
+
+/** Only for a browser that cannot measure the font. */
+const estimateWidth: TextWidth = (text) => {
+  // Thai vowels and tone marks above or below a letter take no width of their own.
+  const letters = text.replace(/[\u0e31\u0e34-\u0e3a\u0e47-\u0e4e]/g, "");
+  return letters.length * 0.65;
+};
+
+/** Measure with the font family and weight that the plan is drawn with. */
+function fontWidth(plan: Element): TextWidth {
+  const context = document.createElement("canvas").getContext("2d");
+  if (!context) return estimateWidth;
+  context.font = `${LABEL_WEIGHT} 100px ${getComputedStyle(plan).fontFamily}`;
+  // A canvas keeps its former font when it cannot read the new one.
+  if (!context.font.includes("100px")) return estimateWidth;
+  return (text) => {
+    const width = context.measureText(text).width / 100;
+    return Number.isFinite(width) && width > 0 ? width : estimateWidth(text);
+  };
+}
+
+type PlanLabel = {
+  lines: string[];
+  size: number;
+  named: boolean;
+  upright?: boolean;
+};
+
+/** The number and full name if the clear room holds them, otherwise the number. */
+function planLabel(
+  room: StudyRoom,
+  number: number,
+  pixelsPerMetre: number,
+  textWidth: TextWidth,
+): PlanLabel {
+  const { width, depth } = bounds(room);
+  const across = width * pixelsPerMetre - LABEL_GAP;
+  const along = depth * pixelsPerMetre - LABEL_GAP;
+  const name = label(room);
+  // Keep the room-list index first. On its own line it needs a marker so
+  // it cannot be read as another digit of a name such as "ห้องนอน 1".
+  const marker = `#${number}`;
+  const options = [[`${number} · ${name}`], [marker, name]];
+  if (nameLines[name]) options.push([marker, ...nameLines[name]]);
+  // The centre and the full width are only certain in a rectangular room.
+  if (Math.abs(width * depth - room.net_m2) < 0.01)
+    for (const size of LABEL_SIZES)
+      for (const lines of options)
+        if (
+          Math.max(...lines.map(textWidth)) * size <= across &&
+          lines.length * 1.5 * size <= depth * pixelsPerMetre
+        )
+          return { lines, size, named: true };
+  const lines = [String(number)];
+  const digits = textWidth(lines[0]!);
+  for (const upright of [false, true])
+    for (const size of LABEL_SIZES) {
+      const length = upright ? along : across;
+      const height = upright ? across : along;
+      if (digits * size <= length && size <= height)
+        return { lines, size, named: false, upright };
+    }
+  // Not even the number fits. The key still names the room.
+  return { lines: [], size: LABEL_SIZES[1]!, named: false };
+}
+
 type Hand = keyof FrameStudy["sides"];
 
 export function BriefFrameStudy({ study }: { study: FrameStudy }) {
   const [hand, setHand] = useState<Hand>(study.primary_hand);
   const [selected, setSelected] = useState<string>();
   const [floor, setFloor] = useState<1 | 2>(1);
+  const plan = useRef<SVGSVGElement>(null);
+  const [planPx, setPlanPx] = useState(NARROW_PLAN_PX);
+  useEffect(() => {
+    const element = plan.current;
+    if (!element || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(([entry]) => {
+      // A closed study has no width. Keep the last one that was on screen.
+      if (entry && entry.contentRect.width > 0)
+        setPlanPx(entry.contentRect.width);
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  const [textWidth, setTextWidth] = useState<TextWidth>(() => estimateWidth);
+  useEffect(() => {
+    const element = plan.current;
+    const fonts: FontFaceSet | undefined = document.fonts;
+    if (!element || !fonts) return;
+    let shown = true;
+    const measure = () => {
+      if (shown) setTextWidth(() => fontWidth(element));
+    };
+    void fonts.ready.then(measure);
+    // The Thai and Latin parts of a web font may arrive one after the other.
+    fonts.addEventListener("loadingdone", measure);
+    return () => {
+      shown = false;
+      fonts.removeEventListener("loadingdone", measure);
+    };
+  }, []);
   const ground = study.sides[hand];
   const side = floor === 2 && ground.upper ? ground.upper : ground;
   const stair = side.stair;
@@ -59,6 +173,10 @@ export function BriefFrameStudy({ study }: { study: FrameStudy }) {
   const area = side.areas_m2;
   const width = study.width_m;
   const depth = study.depth_m;
+  const pixelsPerMetre = planPx / width;
+  const labels = side.rooms.map((room, index) =>
+    planLabel(room, index + 1, pixelsPerMetre, textWidth),
+  );
   const orientation = hand === "left" ? "จอดซ้าย" : "จอดขวา";
   const opening = floor === 2 && stair ? stair.slab_opening_polygon_m : [];
   const tall = side.rooms.findIndex((room) => room.category === "void") + 1;
@@ -125,6 +243,7 @@ export function BriefFrameStudy({ study }: { study: FrameStudy }) {
             </div>
           )}
           <svg
+            ref={plan}
             viewBox={`0 0 ${width} ${depth}`}
             role="img"
             aria-label={`ผังร่าง${orientation} กว้าง ${width} ลึก ${depth} เมตร`}
@@ -160,6 +279,8 @@ export function BriefFrameStudy({ study }: { study: FrameStudy }) {
             )}
             {side.rooms.map((room, index) => {
               const { x, y } = bounds(room);
+              const { lines, size, upright } = labels[index]!;
+              const fontSize = size / pixelsPerMetre;
               const hit = room.code === selected;
               const open =
                 room.category === "courtyard" || room.category === "void";
@@ -181,16 +302,27 @@ export function BriefFrameStudy({ study }: { study: FrameStudy }) {
                     strokeDasharray="0.16 0.09"
                     points={points(room.clear_polygon_m)}
                   />
-                  <text
-                    x={x}
-                    y={depth - y}
-                    fill={hit ? "white" : "var(--ink)"}
-                    textAnchor="middle"
-                    dominantBaseline="central"
-                    fontSize={0.5}
-                  >
-                    {index + 1}
-                  </text>
+                  {lines.map((line, i) => (
+                    <text
+                      key={line}
+                      x={x}
+                      y={
+                        depth -
+                        y +
+                        (i - (lines.length - 1) / 2) * 1.5 * fontSize
+                      }
+                      fill={hit ? "white" : "var(--ink)"}
+                      textAnchor="middle"
+                      dominantBaseline="central"
+                      fontSize={fontSize}
+                      fontWeight={LABEL_WEIGHT}
+                      transform={
+                        upright ? `rotate(-90 ${x} ${depth - y})` : undefined
+                      }
+                    >
+                      {line}
+                    </text>
+                  ))}
                 </g>
               );
             })}
@@ -210,6 +342,31 @@ export function BriefFrameStudy({ study }: { study: FrameStudy }) {
               ),
             )}
           </svg>
+          {labels.some(({ named }) => !named) && (
+            // For the eye only. A screen reader gets every name from the room list.
+            <ul
+              aria-hidden="true"
+              style={{
+                display: "flex",
+                flexWrap: "wrap",
+                justifyContent: "center",
+                gap: "4px 16px",
+                listStyle: "none",
+                margin: "8px 0",
+                padding: 0,
+                fontSize: 16,
+              }}
+            >
+              {side.rooms.map(
+                (room, index) =>
+                  !labels[index]!.named && (
+                    <li key={room.code}>
+                      <strong>{index + 1}</strong> · {label(room)}
+                    </li>
+                  ),
+              )}
+            </ul>
+          )}
           <figcaption>
             ด้านหน้า · กรอบชั้นล่าง {width} × {depth} ม.
           </figcaption>
@@ -236,6 +393,7 @@ export function BriefFrameStudy({ study }: { study: FrameStudy }) {
                 key={room.code}
                 type="button"
                 aria-pressed={room.code === selected}
+                style={{ fontSize: 16 }}
                 onClick={() =>
                   setSelected(room.code === selected ? undefined : room.code)
                 }

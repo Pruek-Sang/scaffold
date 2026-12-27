@@ -29,6 +29,7 @@ from decimal import Decimal
 from typing import Any, cast
 
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError, StatementError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import load_only, selectinload
 
@@ -51,6 +52,8 @@ from app.models.run_results import (
 )
 
 logger = logging.getLogger("scaffold.services.design_runs")
+
+FOREIGN_KEY_VIOLATION = "23503"
 
 # ── Mapping: calculator discipline names → DB discipline values ──────────────
 _DISCIPLINE_MAP: dict[str, str] = {
@@ -804,6 +807,29 @@ async def _refuse_changed_plan(db: AsyncSession, run: DesignRun, latest_before: 
         raise PlanChangedDuringRunError(f"DesignRun {run.id}: a newer revision was saved during the repair")
 
 
+def _lost_room_or_floor(exc: Exception) -> bool:
+    """True when a result row names a room or floor that is no longer stored.
+
+    PostgreSQL names these keys <table>_<column>_fkey. Any other broken key is not a lost plan.
+    """
+    if not isinstance(exc, IntegrityError):
+        return False
+    driver_error = getattr(exc.orig, "__cause__", None)
+    return (
+        getattr(driver_error, "sqlstate", None) == FOREIGN_KEY_VIOLATION
+        and str(getattr(driver_error, "constraint_name", None)).endswith(("_room_id_fkey", "_floor_id_fkey"))
+    )
+
+
+def _failure_text(exc: Exception) -> str:
+    """The reason kept with a failed run. A database error also prints its SQL and values, so keep only its codes."""
+    if not isinstance(exc, StatementError):
+        return str(exc)
+    driver_error = getattr(exc.orig, "__cause__", None)
+    codes = (getattr(driver_error, name, None) for name in ("sqlstate", "constraint_name"))
+    return " ".join(["Database error", type(driver_error or exc).__name__, *(str(code) for code in codes if code)])
+
+
 async def execute_design_run(
     db: AsyncSession,
     design_run_id: uuid.UUID,
@@ -1033,8 +1059,8 @@ async def execute_design_run(
             spec_id=run.spec_id,
         )
         if layout_draft is None:
-            # Each query sees newer commits. Nothing after this reads the live plan, so a plan
-            # that is still current here was read whole.
+            # Each query sees newer commits. A plan that is still current here was read whole.
+            # Stair lighting and result foreign keys can still encounter a later room or floor removal.
             await _refuse_superseded_revision(db, run)
         from app.services.calculators.roof_framing_draft import select_framing_declaration
 
@@ -2338,7 +2364,8 @@ async def execute_design_run(
         )
 
     except Exception as exc:
-        logger.error("DesignRun %s failed: %s", design_run_id, exc)
+        reason = _failure_text(exc)
+        logger.error("DesignRun %s failed: %s", design_run_id, reason)
         # Discard calculation, typed MEP, BOQ, and summary mutations before
         # recording the run failure in a clean transaction.
         await db.rollback()
@@ -2355,10 +2382,20 @@ async def execute_design_run(
                 and await _latest_specs(db, run.project_id) != latest_before):
             # The repair met rows of a newer revision, so its own error would mislead the reader.
             failure = PlanChangedDuringRunError(
-                f"DesignRun {run.id}: a newer revision was saved during the repair ({exc})")
+                f"DesignRun {run.id}: a newer revision was saved during the repair ({reason})")
+        elif latest_before is None and layout_draft is None and (
+                _lost_room_or_floor(exc)
+                or (isinstance(exc, ValueError) and str(exc) == "ELECTRICAL_STAIR_FLOOR_SOURCE_CONFLICT")):
+            # The stair lights are checked against the live floors, and the result rows name live
+            # rooms and floors. A revision saved during the calculation may have removed one.
+            # Without such a revision this stays a real error.
+            try:
+                await _refuse_superseded_revision(db, run)
+            except SpecRevisionSupersededError as superseded:
+                failure = SpecRevisionSupersededError(f"{superseded} ({reason})")
         run.status = "failed"
         run.result_summary = {
-            "error": str(failure),
+            "error": reason if failure is exc else str(failure),
             "discipline_count": 0,
             "boq_item_count": 0,
             "boq_grand_total_thb": 0.0,

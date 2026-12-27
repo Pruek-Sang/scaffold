@@ -43,6 +43,7 @@ const ProjectBriefChat: FC<BriefChatProps> = ({ projectId, className }) => {
     isReadyForCanvas,
     canvasHref,
     designRunError,
+    runConflict,
     region,
     regionChosen,
     setRegion,
@@ -258,6 +259,7 @@ const ProjectBriefChat: FC<BriefChatProps> = ({ projectId, className }) => {
         isEditing={isEditingProperty}
         isRunningDesignModel={isRunningDesignModel}
         designRunError={designRunError}
+        runConflict={runConflict}
       />
     </div>
   );

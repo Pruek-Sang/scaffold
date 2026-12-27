@@ -233,3 +233,188 @@ it("does not submit the opening turn when another tab holds the write lock", asy
     else Reflect.deleteProperty(navigator, "locks");
   }
 });
+
+const conflict = (code: string) => new api.ApiError("Plan moved on", 409, code);
+const finished: api.DesignRunResponse = {
+  id: "saved",
+  project_id: "p",
+  status: "completed",
+  input_snapshot: {},
+  result_summary: null,
+  started_at: null,
+  finished_at: null,
+  created_at: null,
+};
+const withBedrooms: api.BriefTurnResponse = {
+  ...response,
+  mapping: { program: { bedroom_count: 3 } },
+};
+type Brief = { current: ReturnType<typeof useBriefConversation> };
+const bedrooms = (result: Brief) =>
+  result.current.properties.find(
+    (row) => row.rawPath === "program.bedroom_count",
+  )!;
+
+/** Send the opening turn and leave unsent text in the box. */
+async function begin() {
+  session();
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  const view = mount();
+  act(() => view.result.current.handleAnswerChoice("go"));
+  await waitFor(() =>
+    expect(view.result.current.latestSpec.generated).toBe(true),
+  );
+  await waitFor(() => expect(view.result.current.isPending).toBe(false));
+  act(() => view.result.current.setInputValue("unsent text"));
+  return view;
+}
+
+it("never sends a superseded spec again until new data makes another spec", async () => {
+  const send = vi
+    .spyOn(api, "submitBriefTurn")
+    .mockResolvedValueOnce(withBedrooms)
+    .mockResolvedValue({ ...withBedrooms, spec_id: "new" });
+  const run = vi
+    .spyOn(api, "createDesignRun")
+    .mockRejectedValueOnce(conflict("SPEC_REVISION_SUPERSEDED"))
+    .mockResolvedValue(finished);
+  const revise = vi.spyOn(api, "reviseSpec");
+  const first = await begin();
+  act(() => first.result.current.handleRunDesignModel());
+  await waitFor(() =>
+    expect(first.result.current.runConflict).toBe("SPEC_REVISION_SUPERSEDED"),
+  );
+  await waitFor(() => expect(first.result.current.isPending).toBe(false));
+  expect(first.result.current.designRunError).toContain("มีรุ่นใหม่กว่า");
+  expect(first.result.current.inputValue).toBe("unsent text");
+  expect(first.result.current.latestSpec.specId).toBe("spec");
+
+  // Neither a second click nor an edited value may send the old revision.
+  await act(async () => first.result.current.handleRunDesignModel());
+  await act(async () =>
+    first.result.current.handlePropertyEdit(bedrooms(first.result), "7"),
+  );
+  expect(run).toHaveBeenCalledOnce();
+  expect(revise).not.toHaveBeenCalled();
+  expect(bedrooms(first.result).value).toBe("3");
+  expect(first.result.current.messages.at(-1)?.content).toContain("= 7");
+
+  // A reload does not forget it either.
+  await waitFor(() =>
+    expect(localStorage.getItem("scaffold.brief.v2.a.p")).toContain(
+      '"supersededSpecId":"spec"',
+    ),
+  );
+  first.unmount();
+  const next = mount();
+  await waitFor(() =>
+    expect(next.result.current.runConflict).toBe("SPEC_REVISION_SUPERSEDED"),
+  );
+  await act(async () => next.result.current.handleRunDesignModel());
+  expect(run).toHaveBeenCalledOnce();
+
+  // Cards stay open for new data, and the revision they make can be calculated.
+  const cards = { fields: { "program.bedroom_count": 4 }, resolved: [] };
+  const done = vi.fn();
+  act(() => next.result.current.submitCards("", cards, done, vi.fn()));
+  await waitFor(() =>
+    expect(next.result.current.latestSpec.specId).toBe("new"),
+  );
+  expect(send.mock.calls[1]?.[1].configuration).toEqual(cards);
+  expect(next.result.current.runConflict).toBeNull();
+  expect(next.result.current.designRunError).toBeNull();
+  await waitFor(() => expect(next.result.current.isPending).toBe(false));
+  expect(done).toHaveBeenCalledOnce();
+  act(() => next.result.current.handleRunDesignModel());
+  await waitFor(() => expect(run).toHaveBeenCalledTimes(2));
+  expect(run.mock.calls[1]?.[1]).toBe("new");
+});
+
+it("really runs again after the plan changed during a run", async () => {
+  vi.spyOn(api, "submitBriefTurn").mockResolvedValue(response);
+  const run = vi
+    .spyOn(api, "createDesignRun")
+    .mockRejectedValueOnce(conflict("PLAN_CHANGED_DURING_RUN"))
+    .mockResolvedValue(finished);
+  const { result } = await begin();
+  act(() => result.current.handleRunDesignModel());
+  await waitFor(() =>
+    expect(result.current.runConflict).toBe("PLAN_CHANGED_DURING_RUN"),
+  );
+  await waitFor(() => expect(result.current.isPending).toBe(false));
+  expect(result.current.designRunError).toContain("ผังเปลี่ยนระหว่างคำนวณ");
+  expect(result.current.inputValue).toBe("unsent text");
+
+  act(() => result.current.handleRunDesignModel());
+  await waitFor(() => expect(run).toHaveBeenCalledTimes(2));
+  // The first key names the refused run, so sending it again would only return that failure.
+  expect(run.mock.calls[1]?.[1]).toBe("spec");
+  expect(run.mock.calls[1]?.[3]).not.toBe(run.mock.calls[0]?.[3]);
+  await waitFor(() => expect(result.current.isPending).toBe(false));
+  expect(result.current.runConflict).toBeNull();
+  expect(result.current.designRunError).toBeNull();
+});
+
+const revised: api.ProjectSpecRead = {
+  created_at: "2026-12-27T00:00:00Z",
+  created_by: "a",
+  id: "revised",
+  is_latest: true,
+  project_id: "p",
+  source_message_id: null,
+  source_type: "brief_revision",
+  spec_json: {},
+  status: "draft",
+  version: 2,
+};
+
+it.each([
+  ["SPEC_REVISION_SUPERSEDED", 1],
+  ["PLAN_CHANGED_DURING_RUN", 2],
+])("handles %s after an edited value the same way", async (code, runs) => {
+  vi.spyOn(api, "submitBriefTurn").mockResolvedValue(withBedrooms);
+  vi.spyOn(api, "reviseSpec").mockResolvedValue(revised);
+  const run = vi
+    .spyOn(api, "createDesignRun")
+    .mockRejectedValueOnce(conflict(code))
+    .mockResolvedValue(finished);
+  const { result } = await begin();
+  act(() => result.current.handlePropertyEdit(bedrooms(result), "4"));
+  await waitFor(() => expect(result.current.runConflict).toBe(code));
+  await waitFor(() => expect(result.current.isPending).toBe(false));
+  expect(result.current.latestSpec.specId).toBe("revised");
+  expect(bedrooms(result).value).toBe("4");
+  expect(result.current.inputValue).toBe("unsent text");
+
+  await act(async () => result.current.handleRunDesignModel());
+  await waitFor(() => expect(run).toHaveBeenCalledTimes(runs));
+  await waitFor(() => expect(result.current.isPending).toBe(false));
+  expect(run.mock.calls.map((call) => call[1])).toEqual(
+    Array.from({ length: runs }, () => "revised"),
+  );
+  expect(new Set(run.mock.calls.map((call) => call[3])).size).toBe(runs);
+});
+
+it("learns from a refused edit that the revision was replaced", async () => {
+  vi.spyOn(api, "submitBriefTurn").mockResolvedValue(withBedrooms);
+  const revise = vi
+    .spyOn(api, "reviseSpec")
+    .mockRejectedValue(conflict("E409002"));
+  const run = vi.spyOn(api, "createDesignRun");
+  const { result } = await begin();
+  act(() => result.current.handlePropertyEdit(bedrooms(result), "4"));
+  await waitFor(() =>
+    expect(result.current.runConflict).toBe("SPEC_REVISION_SUPERSEDED"),
+  );
+  await waitFor(() => expect(result.current.isPending).toBe(false));
+  // The value on screen is the stored one, and the typed one is still readable.
+  expect(bedrooms(result).value).toBe("3");
+  expect(result.current.messages.at(-1)?.content).toContain("= 4");
+  expect(result.current.isEditingProperty).toBe(false);
+  await act(async () =>
+    result.current.handlePropertyEdit(bedrooms(result), "5"),
+  );
+  await act(async () => result.current.handleRunDesignModel());
+  expect(revise).toHaveBeenCalledOnce();
+  expect(run).not.toHaveBeenCalled();
+});

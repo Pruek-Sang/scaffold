@@ -13,7 +13,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import * as api from "../../../services/scaffoldApi";
@@ -30,6 +30,10 @@ function createWrapper() {
       <MemoryRouter>{children}</MemoryRouter>
     </QueryClientProvider>
   );
+}
+
+function CurrentPath() {
+  return <output data-testid="path">{useLocation().pathname}</output>;
 }
 
 const mockProjectsPage: api.ApiPage<api.ProjectRead> = {
@@ -685,5 +689,150 @@ describe("BriefChat", () => {
         "spec-002",
       );
     });
+  });
+
+  it("keeps unsent choices, text and the page when the spec was superseded", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const send = vi
+      .spyOn(api, "submitBriefTurn")
+      .mockResolvedValueOnce(nestedBriefResponse)
+      .mockResolvedValue({ ...nestedBriefResponse, spec_id: "spec-002" });
+    let refuse!: (error: Error) => void;
+    const runMock = vi.spyOn(api, "createDesignRun").mockReturnValue(
+      new Promise((_resolve, reject) => {
+        refuse = reject;
+      }),
+    );
+    const path = "program.bedroom_count";
+    vi.spyOn(api, "previewBrief").mockImplementation(
+      async (_projectId, body) => ({
+        rows: [
+          {
+            required: true,
+            group: "บ้านและห้อง",
+            path,
+            label: "ห้องนอน",
+            unit: "ห้อง",
+            options: [],
+            value: body.fields[path] ?? 3,
+            saved: 3,
+            text: null,
+            conflict: false,
+          },
+        ],
+        area: null,
+        conflicts: [],
+        unresolved: [],
+        review: {
+          required: 1,
+          confirmed: [],
+          missing: [],
+          draft: [],
+          questions: [],
+          effects: [],
+          preliminary: true,
+        },
+      }),
+    );
+    const opened = vi.spyOn(window, "open");
+    // jsdom has no modal dialogs.
+    Object.defineProperties(HTMLDialogElement.prototype, {
+      showModal: {
+        configurable: true,
+        value(this: HTMLDialogElement) {
+          this.open = true;
+        },
+      },
+      close: {
+        configurable: true,
+        value(this: HTMLDialogElement) {
+          this.open = false;
+        },
+      },
+    });
+    try {
+      render(
+        <>
+          <BriefChat projectId="proj-001" />
+          <CurrentPath />
+        </>,
+        { wrapper: createWrapper() },
+      );
+      const startPath = screen.getByTestId("path").textContent;
+      const input = screen.getByTestId("brief-input");
+      const run = screen.getByTestId("brief-run-design-model-button");
+      const cards = screen.getByRole("button", { name: "ปรับแบบด้วยการ์ด" });
+      fireEvent.change(input, { target: { value: "house brief" } });
+      fireEvent.click(screen.getByTestId("brief-send-button"));
+      await waitFor(() => expect(run).toBeEnabled());
+      await waitFor(() => expect(input).toBeEnabled());
+
+      // Leave text, a quick choice and a region unsent before the run.
+      fireEvent.change(input, { target: { value: "unsent text" } });
+      const presets = within(screen.getByTestId("brief-quick-presets"));
+      fireEvent.click(presets.getByText("ตัวเลือกด่วนสำหรับบ้านพักอาศัย"));
+      const kitchen = presets.getByRole("button", { name: "ครัวเปิด" });
+      const south = presets.getByRole("button", {
+        name: api.draftRegions.south,
+      });
+      fireEvent.click(kitchen);
+      fireEvent.click(south);
+      const unsent = "unsent text\nครัวเปิดโล่ง";
+      expect(input).toHaveValue(unsent);
+      fireEvent.click(run);
+      await waitFor(() => expect(runMock).toHaveBeenCalledOnce());
+      // The card dialog cannot be opened while a run may still be refused.
+      await waitFor(() => expect(cards).toBeDisabled());
+      fireEvent.click(cards);
+      expect(screen.queryByRole("dialog")).toBeNull();
+
+      refuse(new api.ApiError("Superseded", 409, "SPEC_REVISION_SUPERSEDED"));
+      const linkName = "เปิดรุ่นปัจจุบันในแท็บใหม่";
+      const link = await screen.findByRole("link", { name: linkName });
+      expect(link).toHaveAttribute("href", "/projects/proj-001/canvas");
+      expect(link).toHaveAttribute("target", "_blank");
+      expect(screen.getByRole("alert")).toHaveTextContent("มีรุ่นใหม่กว่า");
+      expect(run).toBeDisabled();
+      expect(input).toHaveValue(unsent);
+      expect(kitchen).toHaveAttribute("aria-pressed", "true");
+      expect(south).toHaveAttribute("aria-pressed", "true");
+
+      // The cards start from the same unsent text and keep a picked value.
+      await waitFor(() => expect(cards).toBeEnabled());
+      fireEvent.click(cards);
+      const dialog = within(await screen.findByRole("dialog"));
+      const text = dialog.getByPlaceholderText(/เลือกเฉพาะการ์ด/);
+      expect(text).toHaveValue(unsent);
+      const bedrooms = await dialog.findByRole("spinbutton", {
+        name: "ห้องนอน · ห้อง",
+      });
+      fireEvent.change(bedrooms, { target: { value: "4" } });
+      const review = dialog.getByRole("button", { name: "ทวนผลกระทบ" });
+      await waitFor(() => expect(review).toBeEnabled());
+      expect(bedrooms).toHaveValue(4);
+      expect(dialog.getByText("แก้ด้วยการ์ด")).toBeVisible();
+      expect(text).toHaveValue(unsent);
+      expect(link).toBeInTheDocument();
+      expect(send).toHaveBeenCalledOnce();
+
+      // Sending them makes a new spec, which lifts the refusal.
+      fireEvent.click(review);
+      fireEvent.click(dialog.getByRole("button", { name: "ยืนยันส่งร่าง" }));
+      await waitFor(() => expect(run).toBeEnabled());
+      expect(send).toHaveBeenCalledTimes(2);
+      expect(send.mock.calls[1]?.[1]).toMatchObject({
+        configuration: { fields: { [path]: 4 }, resolved: [] },
+        input: { type: "text", content: unsent },
+      });
+      expect(screen.queryByRole("link", { name: linkName })).toBeNull();
+      // Nothing ran, opened or changed page by itself.
+      expect(runMock).toHaveBeenCalledOnce();
+      expect(opened).not.toHaveBeenCalled();
+      expect(screen.getByTestId("path")).toHaveTextContent(startPath!);
+    } finally {
+      cleanup();
+      Reflect.deleteProperty(HTMLDialogElement.prototype, "showModal");
+      Reflect.deleteProperty(HTMLDialogElement.prototype, "close");
+    }
   });
 });

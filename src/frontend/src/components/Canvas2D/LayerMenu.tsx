@@ -36,6 +36,7 @@ export interface LayerMenuProps {
   loading: boolean;
   /** Why the systems did not load. */
   error?: string;
+  onSignIn?: () => void;
   onRetry: () => void;
 }
 
@@ -134,8 +135,8 @@ export default function LayerMenu(props: LayerMenuProps) {
       {wanted && !loading && error && (
         <p role="alert">
           {error}{" "}
-          <button type="button" onClick={onRetry}>
-            ลองอีกครั้ง
+          <button type="button" onClick={props.onSignIn ?? onRetry}>
+            {props.onSignIn ? "เข้าสู่ระบบใหม่และกลับมาที่ผัง" : "ลองอีกครั้ง"}
           </button>
         </p>
       )}
@@ -171,7 +172,11 @@ export default function LayerMenu(props: LayerMenuProps) {
               >
                 <strong>{group.label}</strong>
                 <small>
-                  เปิด {on} จาก {ids.length}
+                  {error &&
+                  ids.some((key) => systemLayers.has(key) && visible.has(key))
+                    ? "เลือก"
+                    : "เปิด"}{" "}
+                  {on} จาก {ids.length}
                 </small>
                 {open ? (
                   <ChevronDown size={14} aria-hidden="true" />

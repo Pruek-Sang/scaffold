@@ -2,7 +2,12 @@ import { lazy, Suspense, useCallback, useState } from "react";
 import { Box, Layers } from "lucide-react";
 import { fetchScene } from "../Viewer3D/scene";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useLocation, useSearchParams } from "react-router-dom";
+import {
+  Link,
+  useLocation,
+  useNavigate,
+  useSearchParams,
+} from "react-router-dom";
 
 import {
   canvasDataKey,
@@ -10,6 +15,8 @@ import {
   scheduleKey,
 } from "../../services/projectQueryKeys";
 import { fetchCanvasData } from "../../services/scaffoldApi";
+import type { ReturnState } from "../AuthPage/AuthPage";
+import { LAYER_GROUPS } from "./planLayers";
 import { revisionText } from "../revisionLabels";
 import CanvasViewport from "./CanvasViewport";
 import FixtureList from "./FixtureList";
@@ -28,12 +35,19 @@ const Viewer = lazy(() => import("../Viewer3D/Viewer"));
 export default function CanvasPage({ projectId }: { projectId: string }) {
   const queryClient = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
-  const previousRun: unknown = useLocation().state?.previousRun;
-  const [activeFloorIndex, setActiveFloorIndex] = useState(0);
+  const navigate = useNavigate();
+  const location = useLocation();
+  const previousRun: unknown = location.state?.previousRun;
+  const [chosenFloor, setActiveFloorIndex] = useState<number>();
   const [selectedRoomId, setSelectedRoomId] = useState<string | null>(null);
 
   const activeProjectId = projectId;
   const requestedRunId = searchParams.get("run_id") ?? undefined;
+  const selection = (location.state as ReturnState)?.planSelection;
+  const resume =
+    selection?.project === projectId && selection.run === requestedRunId
+      ? selection
+      : undefined;
 
   const canvasQuery = useQuery({
     enabled: Boolean(activeProjectId),
@@ -76,6 +90,14 @@ export default function CanvasPage({ projectId }: { projectId: string }) {
         !Array.isArray(floor?.wall_segments) ||
         !Array.isArray(floor?.openings),
     );
+  const activeFloorIndex =
+    chosenFloor ??
+    (resume && !geometryIncomplete
+      ? Math.max(
+          0,
+          floors.findIndex((floor) => floor.floor_id === resume.floor),
+        )
+      : 0);
   const activeFloor: FloorLayoutDTO | null = geometryIncomplete
     ? null
     : (floors[activeFloorIndex] ?? null);
@@ -84,7 +106,31 @@ export default function CanvasPage({ projectId }: { projectId: string }) {
     activeFloor.rooms.filter((room) => room.room_code).length > 1;
   // Neither the address nor a cached plan proves that this run is still current.
   const currentRun = useCurrentRun(projectId, swappable ? openRun : undefined);
-  const plan = usePlanLayers(projectId, openRun, activeFloor?.floor_id);
+  const plan = usePlanLayers(
+    projectId,
+    openRun,
+    activeFloor?.floor_id,
+    resume && Array.isArray(resume.layers)
+      ? LAYER_GROUPS.flatMap((group) =>
+          group.layers.map((row) => row.id),
+        ).filter((id) => resume.layers.includes(id))
+      : undefined,
+  );
+  function signInForPlan() {
+    if (!openRun || !activeFloor) return;
+    const params = new URLSearchParams(searchParams);
+    params.set("run_id", openRun);
+    const state: ReturnState = {
+      returnTo: `/projects/${encodeURIComponent(projectId)}/canvas?${params}${location.hash}`,
+      planSelection: {
+        project: projectId,
+        run: openRun,
+        floor: activeFloor.floor_id,
+        layers: [...plan.visible],
+      },
+    };
+    navigate("/login", { replace: true, state });
+  }
   const selectedRoom: RoomLayoutDTO | null =
     activeFloor?.rooms.find((room) => room.room_id === selectedRoomId) ?? null;
 
@@ -224,6 +270,7 @@ export default function CanvasPage({ projectId }: { projectId: string }) {
             systems={plan.systems}
             loading={plan.loading}
             error={plan.error}
+            onSignIn={plan.needsLogin ? signInForPlan : undefined}
             onRetry={plan.retry}
           />
         )}
@@ -238,6 +285,7 @@ export default function CanvasPage({ projectId }: { projectId: string }) {
           <LayoutGateNotice
             projectId={activeProjectId}
             specId={activeFloor.rooms[0].source_spec_id}
+            runId={openRun}
           />
         )}
         {openRun && activeFloor && (
@@ -283,6 +331,7 @@ export default function CanvasPage({ projectId }: { projectId: string }) {
           projectId={activeProjectId}
           page="canvas"
           openRunId={requestedRunId}
+          openSpecId={activeFloor?.rooms[0]?.source_spec_id}
         />
 
         <div className="canvas-tool-section">

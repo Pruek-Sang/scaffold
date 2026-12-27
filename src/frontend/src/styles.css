@@ -1547,13 +1547,26 @@ p {
   font-size: 12px;
 }
 
+/* Names wrap in full. Thai marks need the full height of the font. */
+.artifact-card h3 {
+  margin: 0 0 4px;
+  overflow-wrap: anywhere;
+  font-size: 18px;
+  line-height: normal;
+}
+
+.artifact-card .document-code {
+  color: var(--text-soft);
+  font-size: 13px;
+}
+
 .document-lineage {
   display: block;
   margin-top: 6px;
   overflow-wrap: anywhere;
-  color: var(--muted);
+  color: var(--text-soft);
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 12px;
 }
 
 .artifact-footer {
@@ -3226,7 +3239,8 @@ fieldset.canvas-tool-section {
   grid-column: 1 / -1;
   min-width: 0;
   margin-top: 8px;
-  font-size: 13px;
+  font-size: 16px;
+  line-height: 1.5;
 }
 
 .layer-menu header,
@@ -3245,7 +3259,7 @@ fieldset.canvas-tool-section {
 
 .layer-menu header h2 {
   margin: 0;
-  font-size: 15px;
+  font-size: 18px;
 }
 
 .layer-menu button {
@@ -3261,10 +3275,14 @@ fieldset.canvas-tool-section {
   align-items: center;
   gap: 4px;
   min-height: 32px;
-  font-size: 12px;
+  font-size: 14px;
 }
 
 .layer-menu [role="alert"] button {
+  display: block;
+  min-height: 40px;
+  font-weight: 700;
+  text-align: left;
   padding: 0;
   text-decoration: underline;
 }
@@ -3321,8 +3339,8 @@ fieldset.canvas-tool-section {
 }
 
 .layer-menu li label {
-  min-height: 32px;
-  color: var(--text-soft);
+  min-height: 40px;
+  color: var(--text);
   cursor: pointer;
 }
 
@@ -3334,7 +3352,7 @@ fieldset.canvas-tool-section {
 .layer-menu li small {
   margin: 0;
   color: var(--text-soft);
-  font-size: 12px;
+  font-size: 14px;
   overflow-wrap: anywhere;
 }
 
@@ -3511,7 +3529,7 @@ fieldset.canvas-tool-section {
 
 .documents-summary p {
   margin: 4px 0 0;
-  font-size: 12px;
+  font-size: 14px;
 }
 
 .documents-package-actions {
@@ -3593,7 +3611,8 @@ fieldset.canvas-tool-section {
 .document-preview-modal {
   display: grid;
   width: min(1100px, 100%);
-  max-height: min(760px, calc(100vh - 36px));
+  min-height: min(600px, calc(100dvh - 36px));
+  max-height: min(760px, calc(100dvh - 36px));
   grid-template-rows: auto minmax(0, 1fr) auto;
   overflow: hidden;
 }
@@ -3610,14 +3629,30 @@ fieldset.canvas-tool-section {
   justify-content: flex-end;
 }
 
-.document-preview-modal header span {
-  color: var(--muted);
-  font-family: var(--font-mono);
-  font-size: 11px;
+.document-preview-modal header > div {
+  flex: 1;
+  min-width: 0;
 }
 
+.document-preview-modal header > button {
+  flex: none;
+}
+
+.document-preview-modal h2 {
+  overflow-wrap: anywhere;
+  font-size: 22px;
+  line-height: normal;
+}
+
+.document-preview-modal header span {
+  color: var(--text-soft);
+  font-family: var(--font-mono);
+  font-size: 13px;
+}
+
+/* The frame sets the height. A minimum here would push the footer out of it. */
 .document-preview-body {
-  min-height: 460px;
+  min-height: 0;
   overflow: auto;
   background: var(--panel-2);
   padding: 12px;
@@ -3640,6 +3675,22 @@ fieldset.canvas-tool-section {
 .document-preview-modal header .document-preview-run {
   display: block;
   margin-top: 2px;
+}
+
+/* The larger name must not take the room of the drawing on a short screen. */
+@media (max-height: 570px) {
+  .document-preview-modal header {
+    padding-block: 6px;
+  }
+
+  .document-preview-modal h2 {
+    font-size: 20px;
+  }
+
+  .document-preview-modal header .document-preview-run {
+    display: inline;
+    margin: 0 0 0 10px;
+  }
 }
 
 .document-preview-body:has(.pdf-preview-shell) {
@@ -3794,7 +3845,10 @@ fieldset.canvas-tool-section {
 }
 
 .pdf-sheet-facts strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
   color: var(--text);
+  font-size: 16px;
 }
 
 .pdf-sheet-facts [data-run-match="mismatch"] {
@@ -3837,7 +3891,7 @@ fieldset.canvas-tool-section {
 
 .pdf-sheet-grid strong {
   overflow-wrap: anywhere;
-  font-size: 13px;
+  font-size: 16px;
 }
 
 .pdf-sheet-grid small {

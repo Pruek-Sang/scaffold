@@ -375,15 +375,19 @@ def test_v1_1_no_unguarded_future_skips_for_current_requirements() -> None:
     AST checks prevent regression to placeholders; functional output and
     corruption tests still have to run. Static inspection is not acceptance.
     """
-    test_path = Path(__file__).parent / "test_future_document_quality.py"
-    module = ast.parse(test_path.read_text(encoding="utf-8"))
-    functions = {node.name: node for node in module.body
-                 if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))}
     contracts = {
-        "test_zip_manifest_hashes_match_archive_entries": "assert_complete_inventory",
-        "test_xlsx_exports_preserve_formulas_units_and_totals": "read_boq_workbook",
+        "test_zip_manifest_hashes_match_archive_entries": (
+            "test_future_document_quality.py", "assert_complete_inventory"
+        ),
+        "test_xlsx_exports_preserve_formulas_units_and_totals": (
+            "test_document_quality.py", "read_boq_workbook"
+        ),
     }
-    for name, reader in contracts.items():
+    for name, (filename, reader) in contracts.items():
+        test_path = Path(__file__).parent / filename
+        module = ast.parse(test_path.read_text(encoding="utf-8"))
+        functions = {node.name: node for node in module.body
+                     if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))}
         assert name in functions, f"CURRENT_INTEGRITY_TEST_MISSING:{name}"
         node = functions[name]
         assert isinstance(node, ast.AsyncFunctionDef), f"CURRENT_INTEGRITY_PRODUCER_NOT_ASYNC:{name}"
