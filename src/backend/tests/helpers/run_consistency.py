@@ -3120,8 +3120,8 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         clashes = {o["number"]: c for o in named.values() for c in o["checks"] if c.startswith(("panel:", "door:"))}
         assert not clashes, clashes
         blocked = sum("leaf_in_way" in o["checks"] for o in named.values())
-        # Four MUJI doors open into the 1.2 m hall. Change this when the owner has chosen another swing.
-        assert blocked == (0 if case.startswith("hip") else 4), blocked
+        # The two MUJI bathroom doors still open into the 1.2 m hall. Change this when the owner has chosen another door.
+        assert blocked == (0 if case.startswith("hip") else 2), blocked
         return f"{len(named)} openings, {blocked} leaves in a walkway"
 
     if case.startswith(("hip", "muji")):
