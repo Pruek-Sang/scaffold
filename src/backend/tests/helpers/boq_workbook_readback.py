@@ -14,14 +14,86 @@ DISCIPLINES = {"BOQ-ARCH": {"architecture"}, "BOQ-ELEC": {"electrical"},
                "BOQ-DW": {"door_window"}}
 
 
+def _current_house_review(book, source, run_id):
+    """Check the current BOQ-ARCH sheets in source order against this run's frozen inputs."""
+    from app.services.calculators.boq_selection import FLOOR_USES
+    from app.services.generators.estimate_review import estimate_review, regional_comparison_rows
+    from app.services.generators.estimate_scope import pending_items
+    from app.services.generators.floor_finish_codes import floor_code_rows
+    from app.services.generators.thai_boq_forms import UUID_TEXT, estimate_room_label
+
+    assert source.spec_json["unbilled_work_version"]
+    review = estimate_review(source)
+    assert review["run"] == run_id and not review["conflicts"] and not review["unmatched_ids"]
+    metadata = {row[0]: row[1] for row in book["metadata"].values if row[0]}
+    assert metadata["estimate_run"] == run_id and metadata["estimate_edition"] == review["edition"]
+    held = pending_items(source.spec_json, "architecture", source.calc_results["boq"]["items"])
+    names = []
+
+    def display_name(row):
+        # The review sheets omit UUIDs from the printed label. Metadata retains the run.
+        return UUID_TEXT.sub("", row["name"]).strip()
+
+    def check(title, first, columns, expected, *, footer=0):
+        names.append(title)
+        sheet = book[title]
+        assert sheet.sheet_state == "visible", title
+        assert sheet.max_row == first - 1 + len(expected) + footer, ("BOQ_REVIEW_ROWS", title)
+        for number, row in enumerate(expected, first):
+            actual = tuple(sheet.cell(number, col).value for col in columns)
+            assert actual == row, ("BOQ_REVIEW_CONTENT", title, number, actual, row)
+
+    floors = floor_code_rows(source.rooms, [*source.boq_items, *held])
+    labels = {str(room["id"]): estimate_room_label(room) for room in source.rooms if room.get("id")}
+    assert floors and len(floors) == len(labels)
+    groups = [code for code in FLOOR_USES if any(row["code"] == code for row in floors)]
+    check("รหัสพื้นรายห้อง", 3, (1, 2, 3, 4), [
+        (i, labels[row["room_id"]], row["code"] or "–", "–" if row["boq_m2"] is None else row["boq_m2"])
+        for i, row in enumerate(floors, 1)
+    ], footer=2 + len(groups))
+    for index, code in enumerate(groups, len(floors) + 5):
+        group = [row for row in floors if row["code"] == code]
+        assert tuple(book["รหัสพื้นรายห้อง"].cell(index, col).value for col in (3, 4, 5)) == (
+            code, round(sum(row["boq_m2"] or 0 for row in group), 2), len(group))
+    if public := review.get("public_comparison"):
+        check("อัตรารัฐ 2570", 5, (1, 2, 6), [
+            (code, rate["name"], rate["price"]) for code, rate in sorted(public["rates"].items())])
+        check("เทียบแถว 2570", 5, (1, 2), [(display_name(row), row["quantity"]) for row in review["pending"]])
+    if regional := regional_comparison_rows(review):
+        check("ราคากลาง 6 ภาค", 7, (1, 2, 3), [
+            (display_name(row), row["regional_reference"]["code"], row["quantity"]) for row in regional
+        ], footer=1)
+    if budget := review.get("boq_budget"):
+        assert budget["run"] == run_id
+        if parts := budget.get("pipe_accessories"):
+            check("จุดติดตั้งอุปกรณ์ท่อ", 2, (1, 2), [(part["id"], part["ref"]) for part in parts])
+        if resolved := budget.get("scope_resolution"):
+            check("ตรวจขอบเขตงบ", 4, (1, 6), [(row["ref"], row["budget_state"]) for row in resolved])
+        check("งบประมาณทั้งหลัง", 8, (2, 8, 13), [
+            (row["code"], row["total_price_thb"], row["ref"]) for row in budget["items"]])
+        assert book["งบประมาณทั้งหลัง"]["D1"].value == budget["budget_total_thb"]
+    scope = [*review["pending"], *review["scope"]]
+    if comparisons := [row for row in scope if row.get("comparison")]:
+        check("ราคาเปรียบเทียบ", 5, (1, 6), [(display_name(row), row["comparison"]["amount"]) for row in comparisons])
+    check("ขอบเขตงาน", 5, (1, 3), [(i, display_name(row)) for i, row in enumerate(scope, 1)])
+    check("ที่มาราคา", 5, (3, 4), [(display_name(row), row["rate"]) for row in review["prices"]])
+    return names, held
+
+
 def read_boq_workbook(content: bytes, code: str, items: list[dict[str, Any]],
-                      lineage: dict[str, str], *, expect_house_review: bool = False) -> dict[str, Any]:
+                      lineage: dict[str, str], *, expect_house_review: bool = False,
+                      current_source: Any | None = None) -> dict[str, Any]:
     book = openpyxl.load_workbook(BytesIO(content), data_only=False)
     cached = openpyxl.load_workbook(BytesIO(content), data_only=True)
     names = [code, "metadata", "แบบ ปร.4", "แบบ ปร.5"]
     if code == "BOQ-ARCH":
         names.append("ปร.5 รวมทั้งบ้าน")
-    if expect_house_review:
+    held = []
+    if current_source is not None:
+        assert code == "BOQ-ARCH" and expect_house_review and items == current_source.boq_items
+        extra, held = _current_house_review(book, current_source, lineage["design_run_id"])
+        names.extend(extra)
+    elif expect_house_review:
         assert code == "BOQ-ARCH", "BOQ_REVIEW_SCOPE"
         names.extend(["ขอบเขตงาน", "ที่มาราคา"])
     assert book.sheetnames == names, ("BOQ_SHEET_INVENTORY", names, book.sheetnames)
@@ -44,6 +116,8 @@ def read_boq_workbook(content: bytes, code: str, items: list[dict[str, Any]],
         "No.", "Item Description", "Discipline", "Section", "Quantity", "Unit",
         "Unit Price (THB)", "Amount (THB)", "Price Status", "Price Source", "Quantity Trace"]
     eligible = [item for item in items if item["discipline"] in DISCIPLINES[code]]
+    pending_only = current_source is not None and not eligible and bool(held)
+    eligible.extend(held)
     sections = list(dict.fromkeys(item["section"] for item in eligible))
     expected = [item for section in sections for item in eligible if item["section"] == section]
     section_headings = [row[0].value for row in sheet.iter_rows(min_row=header + 1)
@@ -58,6 +132,15 @@ def read_boq_workbook(content: bytes, code: str, items: list[dict[str, Any]],
         assert sheet.cell(row, 1).value == number
         for column, field in ((2, "description"), (3, "discipline"), (4, "section"), (6, "unit")):
             assert sheet.cell(row, column).value == item[field], ("BOQ_UNIT_OR_SOURCE", code, row, field)
+        if current_source is not None and item.get("unpriced"):
+            assert item in held and item["price_status"] == "UNPRICED"
+            assert sheet.cell(row, 5).value == item["quantity"] and sheet.cell(row, 7).value is None
+            cell = sheet.cell(row, 8)
+            assert cell.data_type == "f" and cell.value == f'=IF(ISNUMBER(G{row}),ROUND(E{row}*G{row},2),"รอราคา")'
+            assert values.cell(row, 8).value == "รอราคา" and sheet.cell(row, 9).value == "UNPRICED"
+            assert sheet.cell(row, 11).value == item["quantity_evidence_id"]
+            formula_cells.add(cell.coordinate)
+            continue
         for column, field in ((5, "quantity"), (7, "unit_price_thb")):
             value = sheet.cell(row, column).value
             assert type(value) in (int, float) and math.isclose(value, item[field], rel_tol=0, abs_tol=1e-9), (
@@ -86,8 +169,13 @@ def read_boq_workbook(content: bytes, code: str, items: list[dict[str, Any]],
         formula_cells.add(cell.coordinate)
     total_row, = [row[6].row for row in sheet.iter_rows() if row[6].value == "Grand Total (THB / Baht)"]
     total_cell = sheet.cell(total_row, 8)
-    assert total_cell.data_type == "f" and total_cell.value == f"=SUM(H{header+1}:H{total_row-1})", "BOQ_TOTAL_FORMULA"
-    assert Decimal(str(values.cell(total_row, 8).value)).quantize(Decimal("0.01")) == total, "BOQ_TOTAL_CACHE"
+    if pending_only:
+        amounts = f"H{header+1}:H{total_row-1}"
+        assert total_cell.data_type == "f" and total_cell.value == f'=IF(COUNT({amounts})=0,"รอราคา",SUM({amounts}))'
+        assert values.cell(total_row, 8).value == "รอราคา" and metadata["boq_truth_status"] == "PRICE_PENDING"
+    else:
+        assert total_cell.data_type == "f" and total_cell.value == f"=SUM(H{header+1}:H{total_row-1})", "BOQ_TOTAL_FORMULA"
+        assert Decimal(str(values.cell(total_row, 8).value)).quantize(Decimal("0.01")) == total, "BOQ_TOTAL_CACHE"
     assert Decimal(str(metadata["boq_truth_independent_total_thb"])).quantize(Decimal("0.01")) == total
     formula_cells.add(total_cell.coordinate)
     assert {cell.coordinate for row in sheet for cell in row if cell.data_type == "f"} == formula_cells, "BOQ_FORMULA_INVENTORY"

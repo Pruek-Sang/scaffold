@@ -443,6 +443,7 @@
         "tests/semantic/test_document_text.py::TestPDFNoMojibake::test_pdf_no_mojibake[E1-SLD]",
         "tests/semantic/test_document_text.py::TestXLSXNoMojibake::test_xlsx_no_mojibake[A5-BOQ-ARCH]",
         "tests/semantic/test_document_text.py::TestXLSXNoMojibake::test_xlsx_no_mojibake[E2-LOAD-SCHEDULE]",
+        "tests/semantic/test_document_generators.py::test_individual_document_readback",
         "tests/semantic/test_document_generators.py::TestStructuralCalcContent::test_str_calc_has_pages",
         "tests/semantic/test_document_generators.py::TestStructuralCalcContent::test_str_calc_contains_load_combinations",
         "tests/semantic/test_document_generators.py::TestStructuralCalcContent::test_str_calc_has_preliminary_watermark",

@@ -2223,8 +2223,9 @@ async def test_kaze_k1_multiview_reference_preview_turns_spec_and_negative_guard
 @pytest.mark.usefixtures("auto_apply_migrations")
 @pytest.mark.parametrize("case", ["muji-left", "muji-right", "hip-left", "hip-right"])
 async def test_room_swap_recalculates_the_house_and_swaps_back(
-    case, async_client: AsyncClient, auth_user, auth_headers_fixture, project_factory, test_session, pytestconfig,
+    case, async_client: AsyncClient, auth_user, auth_headers_fixture, project_factory, test_session, pytestconfig, request,
 ):
+    from tests.helpers.brief_delivery import BriefDelivery
     from src.database.seeds.seed_standard_profiles import seed_standard_profiles
     from app.auth.jwt import create_access_token
     from app.services.design_runs import create_design_run
@@ -2381,13 +2382,22 @@ async def test_room_swap_recalculates_the_house_and_swaps_back(
         assert openings and columns and roof
         return sorted(openings, key=str), sorted(columns), sorted(roof)
 
-    response = await call("POST", f"/api/v1/brief/projects/{project['id']}/turns", json=payload)
-    assert response.status_code == 201, response.text
-    first_id = response.json()["spec_id"]
-    await seed_standard_profiles(test_session)
-    first_run, _, first_boq = await _run_design(async_client, auth_headers_fixture, project["id"], first_id)
-    renew_test_auth()
-    first = (await call("GET", f"{base}/specs/{first_id}")).json()
+    delivery = BriefDelivery(case, project["id"], pytestconfig)
+    request.addfinalizer(delivery.report)
+    with delivery.stage("Brief"):
+        response = await call("POST", f"/api/v1/brief/projects/{project['id']}/turns", json=payload)
+        assert response.status_code == 201, response.text
+        assert response.json()["spec_generated"], response.json()["unresolved"]
+        first_id = response.json()["spec_id"]
+        response = await call("GET", f"{base}/specs/{first_id}")
+        assert response.status_code == 200, response.text
+        first = response.json()
+        delivery.brief(payload, first_id, first)
+    with delivery.stage("Calculate and save Run"):
+        await seed_standard_profiles(test_session)
+        first_run, results, first_boq = await _run_design(async_client, auth_headers_fixture, project["id"], first_id)
+        renew_test_auth()
+        delivery.calculated(first_run, results, first_boq)
 
     # Direct row edits would leave walls, MEP and BOQ on the previous plan.
     before = await rooms()
@@ -2447,7 +2457,8 @@ async def test_room_swap_recalculates_the_house_and_swaps_back(
         renew_test_auth()
         await _check_boq_table_prices(test_session, call, run, name, pytestconfig)
         ledgers[name] = await check_run_outputs(
-            async_client, auth_headers_fixture, pytestconfig, test_session, project["id"], run, name, listed, pair)
+            async_client, auth_headers_fixture, pytestconfig, test_session, project["id"], run, name, listed, pair,
+            delivery=delivery if name == case else None)
         # The viewer photographs the same three runs that the outputs above were read from.
         canvas = await call("GET", f"{base}/canvas-data", params={"run_id": run["id"]})
         assert canvas.status_code == 200, canvas.text

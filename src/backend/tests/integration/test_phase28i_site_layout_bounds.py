@@ -21,6 +21,15 @@ FEASIBLE_BRIEF = VALID_BRIEF.replace("50 sq.wah width 10 m", "55 sq.wah width 11
 
 @pytest.mark.parametrize("check", ["walls", "roof", "rollback", "artifacts"])
 async def test_actual_site_bounded_layout_source(request, tmp_path: Path, check):
+    await _check_site_layout(request, tmp_path, check, with_dxf=False)
+
+
+async def test_downloaded_site_layout_dxf_power(request, tmp_path: Path):
+    """Optional power-sheet readback alongside the X3 PDF of this same design Run."""
+    await _check_site_layout(request, tmp_path, "artifacts", with_dxf=True)
+
+
+async def _check_site_layout(request, tmp_path: Path, check: str, *, with_dxf: bool):
     client, headers = request.getfixturevalue("async_client"), request.getfixturevalue("auth_headers_fixture")
     project = await request.getfixturevalue("project_factory")(name=f"P28I SITE BOUNDS {check}")
     (tmp_path / "owned-project.json").write_text(json.dumps({"project_id": project["id"]}), encoding="utf-8")
@@ -83,9 +92,7 @@ async def test_actual_site_bounded_layout_source(request, tmp_path: Path, check)
         import uuid
         from sqlalchemy.ext.asyncio import async_sessionmaker
         from app.services.exports import ExportService, _build_generator_input
-        from app.services.generators.cad_truth_gate import verify_cad_package_truth
         from tests.helpers.report_site_footprint import verify_pdf_coverage
-        from tests.helpers.report_power_export import verify_downloaded_power_sheets
 
         engine = request.getfixturevalue("test_engine")
         async with async_sessionmaker(engine, expire_on_commit=False)() as session:
@@ -104,6 +111,11 @@ async def test_actual_site_bounded_layout_source(request, tmp_path: Path, check)
         for side, key in (("Front", "front_m"), ("Rear", "rear_m"), ("Left", "left_m"), ("Right", "right_m")):
             expected = f"{side} Setback {rules[key]:.0f}m"
             assert expected in text, f"SB5_X3_SETBACK_NOT_SOURCE_VALUE: expected {expected}; actual {text}"
+        if not with_dxf:
+            return
+        from app.services.generators.cad_truth_gate import verify_cad_package_truth
+        from tests.helpers.report_power_export import verify_downloaded_power_sheets
+
         response = await client.post(f"/api/v1/design-runs/{run['id']}/exports/FLR-PLAN-DXF", headers=headers)
         (tmp_path / "generate-response.json").write_text(json.dumps({"status": response.status_code,
             "body": response.json()}, indent=2), encoding="utf-8")
@@ -116,7 +128,8 @@ async def test_actual_site_bounded_layout_source(request, tmp_path: Path, check)
         assert truth["verdict"] == "PASS" and truth["errors"] == []
         sheets = verify_downloaded_power_sheets(downloaded.content, source, export_id)
         (tmp_path / "power-sheets.json").write_text(json.dumps(sheets, indent=2), encoding="utf-8")
-        assert all(row["critical_failures"] == {} for row in sheets)
+        assert all(row["critical_failures"] == {} for row in sheets), {
+            row["sheet_id"]: row["critical_failures"] for row in sheets if row["critical_failures"]}
 
 
 async def test_explicit_fifty_sqw_dimensions_require_clarification_without_changing_sources(request, tmp_path):

@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import CanvasViewport from "./CanvasViewport";
+import { deviceBoxes } from "./SystemLayers";
 import { planRoomLabels } from "./roomLabelLayout";
 import {
   clearCorner,
@@ -16,6 +17,7 @@ import {
   LAYER_GROUPS,
   floorSystems,
   type LayerId,
+  type PlanDevice,
 } from "./planLayers";
 import { samplePlan } from "./planLayers.fixture";
 import type { FloorLayoutDTO } from "./types";
@@ -239,6 +241,45 @@ describe("CanvasViewport architectural contract", () => {
       Number(frame.dataset.y) + Number(frame.dataset.height),
     );
     expect(floor).toEqual(source);
+  });
+
+  it("moves the room label only while its lamp is visible", () => {
+    const room = {
+      ...completeFloor().rooms[0]!,
+      room_type: "other",
+      name: "Hall",
+      x: 0,
+      y: 0,
+      width: 5,
+      length: 4,
+      net_area_m2: 19,
+    };
+    const lamp: PlanDevice = {
+      id: "L1",
+      layer: "lights",
+      type: "light",
+      label: "L1",
+      x: 2.5,
+      y: 2,
+    };
+    const layout = (layers: LayerId[]) => {
+      const boxes = deviceBoxes([lamp], new Set(layers), ([x, y]) => [
+        x * 40,
+        160 - y * 40,
+      ]);
+      return planRoomLabels([room], [], null, 1, null, [], boxes)[0]!.label!;
+    };
+    const original = layout([]);
+    const moved = layout(["lights"]);
+    expect(moved.mode).toBe("full");
+    expect(moved.size).toBe(original.size);
+    const { x, y, width, height } = moved.box;
+    // A 12 px lamp with 1 px of stroke on either side, centred at (100, 80).
+    const beside = x + width <= 93 || x >= 107;
+    const aboveOrBelow = y + height <= 73 || y >= 87;
+    expect(beside || aboveOrBelow).toBe(true);
+    expect(moved.box).not.toEqual(original.box);
+    expect(layout(["outlets"])).toEqual(original);
   });
 
   it.each([false, true])(
