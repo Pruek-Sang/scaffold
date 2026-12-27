@@ -122,7 +122,7 @@ def unbilled_price_snapshot(edition: int = 2) -> dict[str, Any]:
     The upper end of a quoted range is used, because the site has not been surveyed. Edition 1 stays readable for
     Runs that froze it. Edition 2 adds the terrace waterproofing, the entry porch and the timber look cladding.
     """
-    book = {
+    book: dict[str, Any] = {
         "version": f"th-unbilled-20261227-v{edition}", "captured_date": "2026-12-27", "vat_basis": "ASSUMED_EXCLUDED",
         "note": "ราคากลางเบื้องต้น ต้นทางไม่ระบุ VAT สมมติว่ายังไม่รวม รอใบเสนอราคา",
         "regional": {
