@@ -1,4 +1,4 @@
-import type { CanvasDataDTO } from "../src/services/scaffoldApi";
+import type { CanvasDataDTO, FrameStudy, StudyFloor } from "../src/services/scaffoldApi";
 import { readFile } from "node:fs/promises";
 import { strToU8, zipSync } from "fflate";
 import { expect, test } from "@playwright/test";
@@ -429,6 +429,169 @@ async function mockScaffoldApi(page: Page): Promise<ApiCall[]> {
   return calls;
 }
 
+type StudySource = {
+  spans: [code: string, type: string, left: number, front: number, right: number, back: number][];
+  cuts: [host: string, wall: 1 | 2 | 3 | 4, start: number, width: number, subtype: string, other: string | null][];
+};
+type Quad = [number, number, number, number];
+
+// The preview API works out this stair. floor_studies.json only holds its front line.
+const shedStair = {
+  reservation: [0.075, 5.725, 4.305, 8.225] as Quad,
+  opening: [[4.305, 5.725], [4.305, 7.025], [3.305, 7.025], [3.305, 8.225],
+    [0.075, 8.225], [0.075, 5.725], [4.305, 5.725]] as [number, number][],
+  treads: Array.from({ length: 16 }, (_, i): Quad => {
+    const x = i < 8 ? 3.045 - 0.26 * i : 1.225 + 0.26 * (i - 8);
+    return i < 8 ? [x, 5.825, x + 0.26, 6.925] : [x, 7.025, x + 0.26, 8.125];
+  }),
+  // The way in at the foot of the first flight and the way out of the second.
+  floors: [{ stairs: 9.588, void: 0, passage: 5.825 }, { stairs: 1.040625, void: 8.547375, passage: 7.125 }],
+};
+
+/** The same rooms, walls and openings that the preview API measures from this source. */
+function studyFloor(source: StudySource, width: number, depth: number, hand: "left" | "right", stairFloor?: 1 | 2): StudyFloor {
+  const wall = 0.15;
+  const place = ([x, y]: [number, number]): [number, number] => [hand === "left" ? x : width - x, y];
+  const quad = ([x0, y0, x1, y1]: Quad) =>
+    ([[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]] as [number, number][]).map(place);
+  const rooms = source.spans.map(([code, type, left, front, right, back]) => ({
+    code,
+    type,
+    category: type === "parking" ? "carport" : ["terrace", "balcony"].includes(type) ? "terrace" : "interior",
+    clear_polygon_m: quad([left / 1000 + wall, front / 1000 + wall, right / 1000, back / 1000]),
+    net_m2: ((right - left - 150) * (back - front - 150)) / 1e6,
+  })).sort((a, b) => (a.code < b.code ? -1 : 1));
+  const openings: StudyFloor["openings"] = source.cuts.map(([host, side, start, span, subtype]) => {
+    const [, , left, front, right, back] = source.spans.find(([code]) => code === host)!;
+    const at = (along: number): [number, number] => {
+      const [x, y] = ([[left + along, front], [right, front + along], [right - along, back], [left, back - along]] as const)[side - 1]!;
+      return place([x / 1000 + wall / 2, y / 1000 + wall / 2]);
+    };
+    return { axis_m: [at(start), at(start + span)], subtype };
+  });
+  const stair = stairFloor && shedStair.floors[stairFloor - 1]!;
+  if (stair) openings.push({ axis_m: [place([4.305, stair.passage]), place([4.305, stair.passage + 1])], subtype: "stair_passage" });
+  const total = (category: string) =>
+    rooms.reduce((sum, room) => sum + (room.category === category ? room.net_m2 : 0), 0);
+  const thresholds = openings.reduce((sum, { axis_m: [a, b], subtype }) =>
+    sum + (subtype.endsWith("window") ? 0 : Math.hypot(a[0] - b[0], a[1] - b[1]) * wall), 0);
+  const known = {
+    interior: total("interior"), carport: total("carport"), terrace: total("terrace"), courtyard: 0,
+    stairs: stair ? stair.stairs : 0, void: stair ? stair.void : 0, thresholds,
+  };
+  return {
+    outline_m: quad([0, 0, width, depth]),
+    rooms,
+    openings,
+    gross_m2: width * depth,
+    areas_m2: { ...known, walls: width * depth - Object.values(known).reduce((sum, area) => sum + area, 0) },
+    ...(stair && { stair: {
+      level_mm: 3150, riser_count: 18, rise_mm: 175, going_mm: 260, access_width_mm: 1000, headroom: "needs_data",
+      reservation_polygon_m: quad(shedStair.reservation),
+      slab_opening_polygon_m: stairFloor === 2 ? shedStair.opening.map(place) : [],
+      treads_m: shedStair.treads.map(tread => quad(tread).slice(0, 4)),
+    } }),
+  };
+}
+
+/** The frame study of the preview API for one of the two houses, without a known plot. */
+async function catalogStudy(id: "SC-1F-HIP" | "SC-2F-SHED"): Promise<FrameStudy> {
+  const file = new URL("../../backend/app/assets/archetypes/floor_studies.json", import.meta.url);
+  const source = JSON.parse(await readFile(file, "utf8")).find((row: { archetype_id: string }) => row.archetype_id === id);
+  const [width, depth] = [source.width_mm / 1000, source.depth_mm / 1000];
+  const side = (hand: "left" | "right") => {
+    const ground = studyFloor(source, width, depth, hand, source.upper && 1);
+    const upper = source.upper && studyFloor(source.upper, width, depth, hand, 2);
+    return { ...ground, ...(upper && { upper }),
+      interior_total_m2: ground.areas_m2.interior + (upper?.areas_m2.interior ?? 0) };
+  };
+  return {
+    archetype_id: id, catalog_version: source.catalog_version, status: "PRELIMINARY_HOLD",
+    profile: source.profile ?? "single", parking_count: source.parking_count, primary_hand: "left",
+    width_m: width, depth_m: depth, wall_mm: 150, lot: "NEEDS_REVIEW",
+    required_width_m: id === "SC-1F-HIP" ? 15.5 : 13.5, required_depth_m: id === "SC-1F-HIP" ? 17 : 18,
+    sides: { left: side("left"), right: side("right") },
+  };
+}
+
+/** Measure the printed names of a frame study in screen pixels, with the font on the page. */
+async function readStudyPlan(plan: Locator, names: string[]) {
+  return plan.evaluate((element, names) => {
+    type Box = { left: number; top: number; right: number; bottom: number };
+    const svg = element as unknown as SVGSVGElement;
+    const problems: string[] = [];
+    const onScreen = (node: SVGGraphicsElement, box: Box): Box => {
+      const matrix = node.getScreenCTM()!;
+      const corners = [[box.left, box.top], [box.right, box.top], [box.right, box.bottom], [box.left, box.bottom]]
+        .map(([x, y]) => new DOMPoint(x, y).matrixTransform(matrix));
+      const xs = corners.map(({ x }) => x), ys = corners.map(({ y }) => y);
+      return { left: Math.min(...xs), top: Math.min(...ys), right: Math.max(...xs), bottom: Math.max(...ys) };
+    };
+    const shape = (node: SVGGraphicsElement, grow = 0) => {
+      const { x, y, width, height } = node.getBBox();
+      return onScreen(node, { left: x - grow, top: y - grow, right: x + width + grow, bottom: y + height + grow });
+    };
+    const meet = (a: Box, b: Box) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+    const context = document.createElement("canvas").getContext("2d")!;
+    // The drawn letters: their real width, and their height without the empty line space.
+    const ink = (text: SVGTextElement) => {
+      const style = getComputedStyle(text);
+      context.font = `${style.fontWeight} 100px ${style.fontFamily}`;
+      const letters = context.measureText(text.textContent!);
+      const scale = parseFloat(style.fontSize) / 100;
+      const { x, y, width } = text.getBBox();
+      const baseline = y + letters.fontBoundingBoxAscent * scale;
+      return onScreen(text, { left: x, right: x + width,
+        top: baseline - letters.actualBoundingBoxAscent * scale, bottom: baseline + letters.actualBoundingBoxDescent * scale });
+    };
+
+    const groups = [...svg.querySelectorAll<SVGGElement>(":scope > g")];
+    const rooms = groups.filter(group => group.querySelector(":scope > title"));
+    const stairs = groups.filter(group => !rooms.includes(group))
+      .flatMap(group => [...group.querySelectorAll("polygon")]).map(polygon => shape(polygon));
+    const cuts = [...svg.querySelectorAll<SVGLineElement>(":scope > line")]
+      .map(line => shape(line, parseFloat(getComputedStyle(line).strokeWidth) / 2));
+    const figure = svg.closest("figure")!;
+    const frame = svg.getBoundingClientRect();
+    const key = [...figure.querySelectorAll("li")];
+    const list = [...svg.closest(".study-grid")!.querySelectorAll(".study-rooms button")];
+    if (rooms.length !== names.length) problems.push(`${rooms.length} rooms are drawn`);
+    let named = 0;
+    rooms.forEach((room, index) => {
+      const name = names[index]!, number = String(index + 1), row = `${number} · ${name}`;
+      const texts = [...room.querySelectorAll("text")];
+      const lines = texts.map(text => text.textContent!);
+      const inPlan = (lines.length === 1 && lines[0] === row)
+        || (lines.length > 1 && lines[0] === `#${number}` && lines.slice(1).join("") === name);
+      if (inPlan) named += 1;
+      if (!inPlan && !(lines.length === 1 && lines[0] === number)) problems.push(`${row}: no number in the plan`);
+      if (key.filter(item => item.textContent === row).length !== (inPlan ? 0 : 1))
+        problems.push(`${row}: the full name is not shown once in the plan or its key`);
+      if (list[index]?.firstElementChild?.textContent !== row) problems.push(`${row}: not in the room list`);
+      const walls = shape(room.querySelector("polygon")!);
+      const boxes = texts.map(ink);
+      boxes.forEach((box, i) => {
+        const at = `${row}, "${lines[i]}" ${JSON.stringify(box)}`;
+        const style = getComputedStyle(texts[i]!);
+        const size = parseFloat(style.fontSize) * svg.getScreenCTM()!.a;
+        if (size < 13.9 || size > 16.1 || Number(style.fontWeight) < 700) problems.push(`${at}: ${size}px, weight ${style.fontWeight}`);
+        if (box.left < walls.left || box.right > walls.right || box.top < walls.top || box.bottom > walls.bottom)
+          problems.push(`${at}: crosses the wall ${JSON.stringify(walls)}`);
+        if (stairs.some(stair => meet(box, stair))) problems.push(`${at}: on the stair`);
+        if (cuts.some(cut => meet(box, cut))) problems.push(`${at}: on a door or window`);
+        if (boxes.some((other, j) => j > i && meet(box, other))) problems.push(`${at}: on its next line`);
+      });
+    });
+    key.forEach((item, index) => {
+      const box = item.getBoundingClientRect(), around = figure.getBoundingClientRect();
+      if (parseFloat(getComputedStyle(item).fontSize) < 16 || box.height === 0
+        || box.left < around.left - 1 || box.right > around.right + 1 || box.top < frame.bottom
+        || (index === 0 && box.top > frame.bottom + 40)) problems.push(`key "${item.textContent}": ${JSON.stringify(box)}`);
+    });
+    return { problems, named, keyed: key.length, stairs: stairs.length, width: frame.width };
+  }, names);
+}
+
 async function expectNoHorizontalScroll(page: Page): Promise<void> {
   const hasHorizontalOverflow = await page.evaluate(() => {
     const documentWidth = document.documentElement.scrollWidth;
@@ -829,7 +992,7 @@ test.describe("SCAFFOLD frontend smoke", () => {
     await expect(page.getByRole("link", { name: "ข้ามไป Brief" })).toBeVisible();
   });
 
-  test("gallery supports 9-view SC-2F-KAZE detail selection (view 09) through Brief draft and preview", async ({ page }) => {
+  test("gallery supports 9-view SC-2F-KAZE detail selection (view 09) through Brief draft and preview", async ({ page }, info) => {
     const calls = await mockScaffoldApi(page);
     await page.goto("/houses");
     const kazeCard = page.locator('[data-house="SC-2F-KAZE"]');
@@ -894,6 +1057,69 @@ test.describe("SCAFFOLD frontend smoke", () => {
       catalog_version: "1.0.1",
       visual_reference_status: "CONCEPT_REFERENCE_ONLY",
     });
+
+    // The measured frame studies open from the same draft. The API sends rooms sorted by code.
+    const studies = {
+      "SC-1F-HIP": [["ห้องน้ำ 1", "ห้องน้ำ 2", "ห้องนอน 1", "ห้องนอน 2", "ห้องนอน 3", "รับประทานอาหาร",
+        "ทางเดิน", "ครัว", "รับแขก", "โรงรถ", "เฉลียง 1", "ซักล้าง"]],
+      "SC-2F-SHED": [
+        ["ห้องน้ำ 1", "รับประทานอาหาร", "ทางเดิน", "ครัว", "รับแขก", "โรงรถ", "เฉลียง 1", "ซักล้าง"],
+        ["ระเบียง 1", "ระเบียง 2", "ห้องน้ำ 2", "ห้องน้ำ 3", "ห้องนอน 1", "ห้องนอน 2", "ห้องนอน 3", "ทางเดิน"],
+      ],
+    };
+    const desktop = page.viewportSize()!;
+    for (const id of ["SC-1F-HIP", "SC-2F-SHED"] as const) {
+      const study = await catalogStudy(id);
+      await page.route("**/configuration-preview", async route => {
+        expect(route.request().postDataJSON().reference).toEqual({ archetype_id: id, catalog_version: "1.0.1" });
+        await fulfillJson(route, {
+          rows: [], conflicts: [], unresolved: [], area: null,
+          review: {
+            required: 0, confirmed: [], draft: [], missing: [], questions: [], effects: [], preliminary: false,
+            reference: { archetype_id: id, catalog_version: "1.0.1", status: "CONCEPT_REFERENCE_ONLY", pilot_layout_supported: false },
+            frame_study: study,
+          },
+        });
+      });
+      await draft.getByLabel("เปลี่ยนภาพแนวคิด").selectOption(id);
+      await expect(draft).toContainText(id);
+      await page.getByRole("button", { name: "ปรับแบบด้วยการ์ด" }).click();
+      const dialog = page.getByRole("dialog", { name: "ตั้งค่าบ้าน" });
+      const plan = dialog.getByRole("img", { name: /^ผังร่าง/ });
+      await expect(plan).toBeVisible();
+      await expect(dialog).toContainText("HOLD");
+      const inPlan: Record<string, number> = {};
+      for (const [width, height] of [[390, 844], [1440, 900]] as const) {
+        await page.setViewportSize({ width, height });
+        for (const hand of ["จอดซ้าย", "จอดขวา"]) {
+          await dialog.getByRole("button", { name: hand }).click();
+          for (const [index, names] of studies[id].entries()) {
+            if (studies[id].length > 1) await dialog.getByRole("button", { name: `ชั้น ${index + 1}`, exact: true }).click();
+            await page.evaluate(async () => { await document.fonts.ready; });
+            const label = `${id} ${hand} floor ${index + 1} at ${width}px`;
+            await expect.poll(async () => (await readStudyPlan(plan, names)).problems, { message: label, timeout: 10_000 }).toEqual([]);
+            const shown = await readStudyPlan(plan, names);
+            expect(shown.named, label).toBeGreaterThan(0);
+            expect(shown.stairs > 0, label).toBe(id === "SC-2F-SHED");
+            if (id === "SC-2F-SHED") await expect(dialog).toContainText("ยังวัดระยะเหนือศีรษะไม่ได้");
+            const before = inPlan[hand + index];
+            if (before === undefined) {
+              inPlan[hand + index] = shown.named;
+              // On a phone the narrow HIP bathrooms use their number and the key.
+              if (id === "SC-1F-HIP") expect(shown.keyed, label).toBeGreaterThan(0);
+            } else expect(shown.named, label).toBeGreaterThanOrEqual(before);
+            const snapshot = `study-${id}-${hand === "จอดซ้าย" ? "left" : "right"}-${index + 1}-${width}.png`;
+            // Include the numbered key below the plan even when a room only fits its number.
+            await dialog.locator(".brief-study figure").screenshot({
+              path: process.env.CI ? `../../_cb_live_report/${snapshot}` : info.outputPath(snapshot),
+            });
+          }
+        }
+        expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1), `${id} at ${width}px`).toBe(true);
+      }
+      await page.setViewportSize(desktop);
+      await dialog.getByRole("button", { name: "ยกเลิก" }).click();
+    }
     await draft.getByRole("button", { name: "ล้างภาพ" }).click();
     await expect(draft).toHaveCount(0);
     expect(calls.filter(call => !call.startsWith("GET") && !call.endsWith("/auth/refresh"))).toEqual([]);

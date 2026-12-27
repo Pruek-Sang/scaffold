@@ -1,4 +1,5 @@
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -10,7 +11,12 @@ import type { CardPreview, FrameStudy } from "../../../services/scaffoldApi";
 import { BriefConfigurator } from "../BriefConfigurator";
 import { BriefFrameStudy } from "../BriefFrameStudy";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  Reflect.deleteProperty(document, "fonts");
+});
 
 // Deliberately asymmetric room positions, identical measured areas.
 function side(x: number): FrameStudy["sides"]["left"] {
@@ -369,6 +375,305 @@ it("shows the whole 11.50 × 10.50 m frame with its two-car bay on either hand",
     // One floor has no stair, so nothing here may speak of one.
     expect(text()).not.toMatch(/เส้นประ|บันได|เหนือศีรษะ|ช่องโถงสูง/);
   }
+});
+
+const hipNames = [
+  "โรงรถ",
+  "เฉลียง 1",
+  "รับแขก",
+  "ห้องนอน 3",
+  "รับประทานอาหาร",
+  "ซักล้าง",
+  "ทางเดิน",
+  "ห้องนอน 1",
+  "ห้องนอน 2",
+  "ห้องน้ำ 1",
+  "ห้องน้ำ 2",
+  "ครัว",
+];
+
+// jsdom has no layout, so the plan width is given here in screen pixels.
+function measuredPlan() {
+  let report = (_width: number) => {};
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      constructor(callback: ResizeObserverCallback) {
+        report = (width) =>
+          callback(
+            [{ contentRect: { width } } as ResizeObserverEntry],
+            this as unknown as ResizeObserver,
+          );
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  return (width: number) => act(() => report(width));
+}
+
+function keyRows() {
+  const rows = document.querySelectorAll(".brief-study figure li");
+  return [...rows].map((li) => li.textContent);
+}
+
+it("names every room at a readable size on narrow and wide screens", () => {
+  const resize = measuredPlan();
+  render(<BriefFrameStudy study={hipStudy} />);
+  const inPlan: number[] = [];
+  for (const planPx of [277, 344, 407]) {
+    resize(planPx);
+    const metre = planPx / 11.5;
+    let named = 0;
+    for (const hand of ["left", "right"] as const) {
+      fireEvent.click(
+        screen.getByRole("button", {
+          name: hand === "left" ? "จอดซ้าย" : "จอดขวา",
+        }),
+      );
+      const plan = screen.getByRole("img");
+      expect(plan.getAttribute("viewBox")).toBe("0 0 11.5 10.5");
+      const groups = [...plan.querySelectorAll("g")];
+      expect(groups).toHaveLength(12);
+      const key = keyRows();
+      named = 0;
+      groups.forEach((group, index) => {
+        const name = hipNames[index]!;
+        const texts = [...group.querySelectorAll("text")];
+        const lines = texts.map((text) => text.textContent!);
+        const number = String(index + 1);
+        const shown = lines.join("").includes(name);
+        if (shown) named += 1;
+        // A room suffix must never satisfy the independent index check.
+        if (lines.length > 1) {
+          expect(lines[0]).toBe(`#${number}`);
+          expect(lines.slice(1).join("")).toBe(name);
+        } else {
+          expect(lines).toEqual([shown ? `${number} · ${name}` : number]);
+        }
+        expect(key.includes(`${number} · ${name}`)).toBe(!shown);
+
+        const corners = hipSide(hand).rooms[index]!.clear_polygon_m;
+        const xs = corners.map(([x]) => x);
+        const ys = corners.map(([, y]) => 10.5 - y);
+        for (const text of texts) {
+          const size = Number(text.getAttribute("font-size"));
+          expect(size * metre).toBeGreaterThanOrEqual(13.99);
+          // Clear of the walls, where every window and doorway is drawn.
+          const half = size / 2;
+          const x = Number(text.getAttribute("x"));
+          const y = Number(text.getAttribute("y"));
+          expect(x - half).toBeGreaterThan(Math.min(...xs));
+          expect(x + half).toBeLessThan(Math.max(...xs));
+          expect(y - half).toBeGreaterThan(Math.min(...ys));
+          expect(y + half).toBeLessThan(Math.max(...ys));
+        }
+        const rows = texts.map((text) => Number(text.getAttribute("y")));
+        const pitch = 1.4 * Number(texts[0]!.getAttribute("font-size"));
+        rows.slice(1).forEach((y, i) => {
+          expect(y - rows[i]!).toBeGreaterThan(pitch);
+        });
+      });
+    }
+    inPlan.push(named);
+  }
+  // A wider plan has room for more names, never fewer.
+  expect(inPlan[0]).toBeGreaterThan(0);
+  expect(inPlan[1]).toBeGreaterThan(inPlan[0]!);
+  expect(inPlan[2]).toBeGreaterThanOrEqual(inPlan[1]!);
+  // The 1.35 m bathrooms stay in the key instead of shrinking.
+  expect(keyRows()).toContain("10 · ห้องน้ำ 1");
+  // Closing the study reports no width and must not lose the labels.
+  const before = screen.getByRole("img").innerHTML;
+  resize(0);
+  expect(screen.getByRole("img").innerHTML).toBe(before);
+});
+
+it("puts a wrapped index above the name without changing its bedroom number", () => {
+  const resize = measuredPlan();
+  render(<BriefFrameStudy study={hipStudy} />);
+  resize(344);
+  for (const name of ["จอดซ้าย", "จอดขวา"]) {
+    fireEvent.click(screen.getByRole("button", { name }));
+    const rooms = screen.getByRole("img").querySelectorAll("g");
+    const lines = (index: number) =>
+      [...rooms[index]!.querySelectorAll("text")].map((t) => t.textContent);
+    expect(lines(0)).toEqual(["1 · โรงรถ"]);
+    expect(lines(7)).toEqual(["#8", "ห้องนอน 1"]);
+    expect(lines(9)).toEqual(["10"]);
+    expect(keyRows()).toContain("10 · ห้องน้ำ 1");
+  }
+});
+
+it("keeps the names readable before the plan is measured", () => {
+  vi.stubGlobal("ResizeObserver", undefined);
+  render(<BriefFrameStudy study={hipStudy} />);
+  const texts = [...screen.getByRole("img").querySelectorAll("text")];
+  for (const text of texts)
+    expect(
+      (Number(text.getAttribute("font-size")) * 277) / 11.5,
+    ).toBeGreaterThanOrEqual(13.99);
+  expect(keyRows()).toContain("5 · รับประทานอาหาร");
+});
+
+// jsdom has no fonts. Every letter gets one width here, for a font size of 1.
+function loadedFont(letter: number) {
+  const font = { letter, used: "" };
+  const width = (text: string) =>
+    text.replace(/[\u0e31\u0e34-\u0e3a\u0e47-\u0e4e]/g, "").length *
+    font.letter;
+  const context = {
+    set font(value: string) {
+      font.used = value;
+    },
+    get font() {
+      return font.used;
+    },
+    measureText: (text: string) => ({ width: width(text) * 100 }),
+  };
+  const getContext = vi
+    .spyOn(HTMLCanvasElement.prototype, "getContext")
+    .mockReturnValue(context as unknown as null);
+  const fonts = Object.assign(new EventTarget(), { ready: Promise.resolve() });
+  Object.defineProperty(document, "fonts", {
+    configurable: true,
+    value: fonts,
+  });
+  return {
+    font,
+    width,
+    getContext,
+    ready: () => act(async () => void (await fonts.ready)),
+    load: (next: number) =>
+      act(() => {
+        font.letter = next;
+        fonts.dispatchEvent(new Event("loadingdone"));
+      }),
+  };
+}
+
+/** Check the whole width and height of every label, then count the names. */
+function checkLabels(
+  hand: "left" | "right",
+  planPx: number,
+  width: (text: string) => number,
+) {
+  const key = keyRows();
+  const seen = { named: 0, upright: 0, numbers: 0 };
+  const groups = [...screen.getByRole("img").querySelectorAll("g")];
+  expect(groups).toHaveLength(12);
+  groups.forEach((group, index) => {
+    const texts = [...group.querySelectorAll("text")];
+    const shown = texts.map((text) => text.textContent).join("");
+    const named = shown.includes(hipNames[index]!);
+    if (named) seen.named += 1;
+    if (texts.length > 0) seen.numbers += 1;
+    expect(key.includes(`${index + 1} · ${hipNames[index]}`)).toBe(!named);
+    const corners = hipSide(hand).rooms[index]!.clear_polygon_m;
+    const xs = corners.map(([x]) => x);
+    const ys = corners.map(([, y]) => 10.5 - y);
+    for (const text of texts) {
+      const size = Number(text.getAttribute("font-size"));
+      const px = (size * planPx) / 11.5;
+      expect(px).toBeGreaterThanOrEqual(13.99);
+      expect(px).toBeLessThanOrEqual(16.01);
+      const x = Number(text.getAttribute("x"));
+      const y = Number(text.getAttribute("y"));
+      const turn = text.getAttribute("transform");
+      if (turn) {
+        seen.upright += 1;
+        expect(turn).toBe(`rotate(-90 ${x} ${y})`);
+      }
+      const half = [(width(text.textContent!) * size) / 2, size / 2];
+      const halfX = turn ? half[1]! : half[0]!;
+      const halfY = turn ? half[0]! : half[1]!;
+      expect(x - halfX).toBeGreaterThan(Math.min(...xs));
+      expect(x + halfX).toBeLessThan(Math.max(...xs));
+      expect(y - halfY).toBeGreaterThan(Math.min(...ys));
+      expect(y + halfY).toBeLessThan(Math.max(...ys));
+    }
+  });
+  return seen;
+}
+
+it("places the names by the font that is really shown", async () => {
+  const resize = measuredPlan();
+  const { font, width, ready, load } = loadedFont(0.5);
+  render(<BriefFrameStudy study={hipStudy} />);
+  const estimated = 12 - keyRows().length;
+  await ready();
+  expect(font.used).toMatch(/^700 100px/);
+  // A narrower font than the estimate leaves room for more names.
+  const narrow = checkLabels("left", 277, width);
+  expect(narrow.named).toBeGreaterThan(estimated);
+  expect(narrow.numbers).toBe(12);
+
+  // Another part of the font arrives later and is wider.
+  load(0.8);
+  const wide = checkLabels("left", 277, width);
+  expect(wide.named).toBeLessThan(narrow.named);
+  resize(407);
+  expect(checkLabels("left", 407, width).named).toBeGreaterThan(wide.named);
+});
+
+it("keeps every label inside its room with a very wide font", async () => {
+  const resize = measuredPlan();
+  const { width, ready, load } = loadedFont(1.3);
+  render(<BriefFrameStudy study={hipStudy} />);
+  await ready();
+  for (const hand of ["left", "right"] as const) {
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: hand === "left" ? "จอดซ้าย" : "จอดขวา",
+      }),
+    );
+    for (const planPx of [277, 344, 407]) {
+      resize(planPx);
+      const { numbers, upright } = checkLabels(hand, planPx, width);
+      expect(numbers).toBe(12);
+      // Numbers 10 and 11 stand along the 1.35 m bathrooms on a phone.
+      if (planPx === 277) expect(upright).toBe(2);
+    }
+  }
+  // Nothing fits any more. No line is crossed and every name is in the key.
+  load(20);
+  expect(checkLabels("right", 407, width).numbers).toBe(0);
+  expect(keyRows()).toHaveLength(12);
+});
+
+it("falls back to the estimate when the font cannot be measured", async () => {
+  const { getContext, ready } = loadedFont(0.5);
+  getContext.mockReturnValue(null);
+  render(<BriefFrameStudy study={hipStudy} />);
+  const before = screen.getByRole("img").innerHTML;
+  await ready();
+  expect(getContext).toHaveBeenCalled();
+  expect(screen.getByRole("img").innerHTML).toBe(before);
+});
+
+it("gives a screen reader each room name once", () => {
+  render(<BriefFrameStudy study={hipStudy} />);
+  expect(keyRows().length).toBeGreaterThan(0);
+  expect(screen.queryByRole("list")).toBeNull();
+  hipNames.forEach((name, index) => {
+    const rows = screen.getAllByRole("button", {
+      name: new RegExp(`^${index + 1} · ${name}`),
+    });
+    expect(rows).toHaveLength(1);
+  });
+});
+
+it("does not guess where a name fits in a room that is not a rectangle", () => {
+  const study = structuredClone(hipStudy);
+  // The bay is a plain rectangle until its measured area says otherwise.
+  study.sides.left.rooms[0]!.net_m2 -= 4;
+  render(<BriefFrameStudy study={study} />);
+  const bay = screen.getByRole("img").querySelector("g")!;
+  expect([...bay.querySelectorAll("text")].map((t) => t.textContent)).toEqual([
+    "1",
+  ]);
+  expect(keyRows()).toContain("1 · โรงรถ");
 });
 
 it("never sends the hand being viewed with the Brief", async () => {
