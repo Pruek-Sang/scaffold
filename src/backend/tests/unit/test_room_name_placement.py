@@ -11,9 +11,11 @@ from shapely.geometry import Polygon, box
 from app.services.generators.lighting_rcp_generator import (
     LightingRCPGenerator,
     RCPLayoutCapacityError,
+    _draw_zone_sheets,
     _leader_crossings,
     _leader_is_clear,
     _RoomCaption,
+    _SheetCanvas,
     paper_size_pt,
 )
 
@@ -323,3 +325,33 @@ def test_the_a3_register_of_an_issued_plan_runs_on_without_losing_a_room():
         pages = [text for page in document if (text := page.get_text()).strip()]
     assert len(pages) > 1 and all("(CONTINUED)" in text and "Direct floor light" in text for text in pages[1:])
     assert all(sum(text.count(room["name"]) for text in pages) == 1 for room in rooms)
+
+
+@pytest.mark.parametrize(("recess_mm", "orientation", "unnamed"), [
+    (900, "portrait", []), (500, "landscape", []), (250, "portrait", [2])])
+def test_the_zone_sheet_turns_only_when_that_names_a_narrow_zone(recess_mm, orientation, unnamed):
+    import pymupdf
+
+    # The house takes 1:100 on portrait A3 and 1:75 on landscape A3. The recess is in front of its one room.
+    shapes = {"room": box(0, recess_mm, 10600, 9000), "void": box(3000, 0, 7000, recess_mm)}
+    zones = [{"id": kind, "name": kind, "number": number, "kind": kind, "tag": "-", "shape": shape, "drops": [],
+              "lamps": [], "height_mm": None, "level_mm": None, "bill_m2": None, "clear_m2": shape.area / 1e6}
+             for number, (kind, shape) in enumerate((("slab", shapes["room"]), ("void", shapes["void"])), 1)]
+    floors = [{"floor_number": 1, "level_mm": 0., "walls": box(0, 8900, 10600, 9000), "zones": zones}]
+    stream, size = io.BytesIO(), paper_size_pt("A3", "portrait")
+    canvas = _SheetCanvas(stream, pagesize=size)
+    canvas.drawString(50, 50, "LAMP PLAN")
+    (page,), drawn = _draw_zone_sheets(canvas, size, "A3", "audit", floors, project_name="House", project_code="H-1")
+    canvas.showPage()
+    canvas.drawString(50, 50, "REGISTER")
+    canvas.save()
+    assert (page["page"], drawn, page["unlabelled"]) == (2, orientation, unnamed)
+    turned = orientation == "landscape"
+    assert page["scale"] == (75 if turned else 100)
+    with pymupdf.open(stream=stream.getvalue(), filetype="pdf") as document:
+        # Only the zone sheet turns. The plan before it and the register after it stay as they were.
+        assert [sheet.rect.width > sheet.rect.height for sheet in document] == [False, turned, False]
+        assert ["LAMP PLAN" in document[0].get_text(), "REGISTER" in document[2].get_text()] == [True, True]
+        zone_sheet = document[1]
+        assert f"@ A3{'L' if turned else 'P'}" in zone_sheet.get_text()
+        assert all(zone_sheet.rect.contains(pymupdf.Rect(word[:4])) for word in zone_sheet.get_text("words"))

@@ -121,6 +121,49 @@ class _RoomCaption:
     fine: bool = False
 
 
+class _SheetCanvas(pdf_canvas.Canvas):
+    """ReportLab sizes a page when it is closed. `next_page_size` waits until the open page is closed."""
+
+    next_page_size: tuple[float, float] | None = None
+
+    def showPage(self) -> None:
+        super().showPage()
+        if self.next_page_size is not None:
+            self.setPageSize(self.next_page_size)
+            self.next_page_size = None
+
+
+def _draw_zone_sheets(
+    c: _SheetCanvas, page_size: tuple[float, float], sheet_size: str, audit_tag: str, zones: list[dict[str, Any]],
+    *, project_name: str | None, project_code: str | None,
+) -> tuple[list[dict[str, Any]], str]:
+    """Draw the ceiling zones and return their page records and paper orientation.
+
+    A lighting plan on portrait paper can leave the zones a smaller scale, where a narrow eave has no place
+    for its number. The same paper is then turned if that names more zones. Other pages keep their size.
+    """
+    def draw(target: pdf_canvas.Canvas, size: tuple[float, float]) -> list[dict[str, Any]]:
+        return draw_ceiling_zone_sheets(target, size, sheet_size, audit_tag, zones,
+                                        project_name=project_name, project_code=project_code)
+
+    def unnamed(size: tuple[float, float]) -> int:
+        trial = draw(pdf_canvas.Canvas(io.BytesIO(), pagesize=size), size)
+        return sum(len(page["unlabelled"]) for page in trial)
+
+    size = page_size
+    if missing := unnamed(page_size):
+        turned = (page_size[1], page_size[0])
+        try:
+            if unnamed(turned) < missing:
+                size = turned
+        except ValueError:
+            pass  # The schedules do not fit the turned sheet.
+    c.next_page_size = size
+    pages = draw(c, size)
+    c.next_page_size = page_size
+    return pages, "portrait" if size[1] > size[0] else "landscape"
+
+
 def _short_room_caption(room_name: str) -> str:
     words = room_name.split()
     if words and words[0].casefold() == "bathroom":
@@ -725,7 +768,7 @@ class LightingRCPGenerator(BaseGenerator):
         sheet_orientation = "portrait" if page_size[1] > page_size[0] else "landscape"
         buf = io.BytesIO()
         geo = input_data.geometry_data or load_geometry(input_data.spec_json)
-        c = pdf_canvas.Canvas(buf, pagesize=page_size)
+        c = _SheetCanvas(buf, pagesize=page_size)
 
         audit_tag = build_audit_tag(
             input_data.project_code,
@@ -818,12 +861,12 @@ class LightingRCPGenerator(BaseGenerator):
             zones = ceiling_zones(input_data.dxf_composition, finishes, finish_tags, parameters, [
                 {"id": str(d.id), "floor_number": d.floor_number, "x_mm": d.x_mm, "y_mm": d.y_mm} for d in light_devices])
             try:
-                zone_pages = draw_ceiling_zone_sheets(c, page_size, sheet_size, audit_tag, zones,
-                                                      project_name=input_data.project_name,
-                                                      project_code=input_data.project_code)
+                zone_pages, zone_orientation = _draw_zone_sheets(
+                    c, page_size, sheet_size, audit_tag, zones,
+                    project_name=input_data.project_name, project_code=input_data.project_code)
             except ValueError as error:
                 raise RCPLayoutCapacityError(str(error)) from error
-            zone_report = {"pages": zone_pages, "totals": [
+            zone_report = {"pages": zone_pages, "sheet_orientation": zone_orientation, "totals": [
                 {**row, "bill_m2": round(row["bill_m2"], 4), "clear_m2": round(row["clear_m2"], 4)}
                 for row in zone_totals(zones)]}
         lamp_pages: list[dict[str, Any]] = []
