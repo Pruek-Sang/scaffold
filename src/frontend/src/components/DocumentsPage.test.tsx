@@ -94,6 +94,7 @@ describe("DocumentsPage", () => {
   afterEach(() => {
     cleanup();
     sessionStorage.removeItem("scaffold:documents:batch:proj-001:run-001");
+    sessionStorage.removeItem("scaffold:documents:batch:proj-001:run-v1");
     vi.useRealTimers();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
@@ -1323,6 +1324,386 @@ describe("DocumentsPage", () => {
     await waitFor(() => expect(all).toBeEnabled());
     expect(page.schedules).toHaveBeenCalledTimes(4);
   });
+
+  /** Lets a request that should not exist leave before the test looks for it. */
+  const settle = () =>
+    act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+  it.each([
+    ["Generate all"],
+    ["owner zip"],
+    [/^สร้างหมวดนี้/],
+    ["Generate"],
+    [/Export 3D for Lapin/],
+  ])(
+    "moves to the new main design without writing when %s was pressed on the old one",
+    async (name) => {
+      const page = previewSession();
+      const writes = [
+        vi.spyOn(api, "generateAllDesignRunExports"),
+        vi.spyOn(api, "generateDesignRunExport"),
+        vi.spyOn(api, "downloadProjectPackage"),
+        vi.spyOn(api, "downloadLapin3dPackage"),
+      ].map((spy) => spy.mockRejectedValue(new Error("must not be called")));
+      // The address names no run, so the page follows the main design.
+      page.show();
+      const all = await screen.findByRole("button", { name: "Generate all" });
+      await waitFor(() => expect(all).toBeEnabled());
+      page.schedules.mockResolvedValue({
+        ...schedule,
+        design_run_id: "run-v2",
+      });
+      await userEvent.click(screen.getAllByRole("button", { name })[0]!);
+      expect(await screen.findByText(/รุ่นแบบ RUN-V2/)).toBeInTheDocument();
+      await settle();
+      // The press meant the old design. It is not repeated for the new one.
+      for (const write of writes) expect(write).not.toHaveBeenCalled();
+      expect(page.saved).toEqual([]);
+      await waitFor(() => expect(all).toBeEnabled());
+    },
+  );
+
+  const issuedPackages: [string | RegExp, string][] = [
+    ["owner zip", "owner-package.zip"],
+    ["engineer zip", "engineer-package.zip"],
+    ["contractor zip", "contractor-package.zip"],
+    [/Export 3D for Lapin/, "lapin-3d-package.zip"],
+  ];
+
+  const replacedMessage = /รุ่นนี้ไม่ใช่แบบหลักแล้ว/;
+
+  /** Package requests wait until the test answers them, even after a cancel. */
+  function heldPackages() {
+    const sent: { run: string; signal: AbortSignal | undefined }[] = [];
+    const answers: ((blob: Blob) => void)[] = [];
+    const request = (run: string, signal?: AbortSignal) =>
+      new Promise<Blob>((resolve) => {
+        sent.push({ run, signal });
+        answers.push(resolve);
+      });
+    vi.spyOn(api, "downloadProjectPackage").mockImplementation(
+      (_project, _audience, run, signal) => request(run, signal),
+    );
+    vi.spyOn(api, "downloadLapin3dPackage").mockImplementation(request);
+    return { sent, answers };
+  }
+
+  const press = async (name: string | RegExp) => {
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name })).toBeEnabled(),
+    );
+    await userEvent.click(screen.getByRole("button", { name }));
+  };
+
+  it.each([
+    ["owner zip", "owner-package.zip"],
+    [/ดาวน์โหลดแบบตัวอย่าง/, "PRELIMINARY-preview-run-v2.zip"],
+    [/Export 3D for Lapin/, "lapin-3d-package.zip"],
+  ])(
+    "saves no old package when the main design changes during %s",
+    async (name, filename) => {
+      const page = previewSession();
+      const { sent, answers } = heldPackages();
+      page.show();
+      await screen.findByText(/รุ่นแบบ RUN-V1/);
+      await press(name);
+      await waitFor(() => expect(sent).toHaveLength(1));
+      expect(sent[0]!.run).toBe("run-v1");
+      expect(sent[0]!.signal?.aborted).toBe(false);
+
+      await page.replace("run-v2");
+      expect(screen.getByText(/รุ่นแบบ RUN-V2/)).toBeInTheDocument();
+      expect(sent[0]!.signal?.aborted).toBe(true);
+      // The answer was already on its way when the request was cancelled.
+      answers[0]!(new Blob(["run-v1"]));
+      await settle();
+      expect(page.saved).toEqual([]);
+      expect(page.created()).toBe(0);
+      expect(await screen.findByText(replacedMessage)).toBeInTheDocument();
+
+      await press(name);
+      await waitFor(() => expect(sent).toHaveLength(2));
+      expect(sent[1]!.run).toBe("run-v2");
+      answers[1]!(new Blob(["run-v2"]));
+      await waitFor(() => expect(page.saved).toEqual([filename]));
+      expect(screen.queryByText(replacedMessage)).not.toBeInTheDocument();
+    },
+  );
+
+  it.each(issuedPackages)(
+    "reads the main design before and after %s, then saves it",
+    async (name, filename) => {
+      const page = previewSession();
+      const { sent, answers } = heldPackages();
+      page.show("run-v1");
+      await press(name);
+      await waitFor(() => expect(sent).toHaveLength(1));
+      // One read opened the page, and one allowed the request.
+      expect(page.schedules).toHaveBeenCalledTimes(2);
+      answers[0]!(new Blob(["run-v1"]));
+      await waitFor(() => expect(page.saved).toEqual([filename]));
+      expect(page.schedules).toHaveBeenCalledTimes(3);
+      expect(sent).toHaveLength(1);
+      expect(screen.queryByText(replacedMessage)).not.toBeInTheDocument();
+    },
+  );
+
+  it.each(
+    issuedPackages.flatMap(([name]) =>
+      [undefined, "run-v1"].map((address) => ({ name, address })),
+    ),
+  )(
+    "drops $name when a tab that was never refreshed missed the change (address $address)",
+    async ({ name, address }) => {
+      const page = previewSession();
+      const { sent, answers } = heldPackages();
+      page.show(address);
+      await press(name);
+      await waitFor(() => expect(sent).toHaveLength(1));
+      // Only the server knows about the new main design.
+      page.schedules.mockResolvedValue({
+        ...schedule,
+        design_run_id: "run-v2",
+      });
+      expect(screen.getByText(/รุ่นแบบ RUN-V1/)).toBeInTheDocument();
+      expect(sent[0]!.signal?.aborted).toBe(false);
+      answers[0]!(new Blob(["run-v1"]));
+      expect(await screen.findByText(replacedMessage)).toBeInTheDocument();
+      expect(page.saved).toEqual([]);
+      expect(page.created()).toBe(0);
+      expect(sent).toHaveLength(1);
+    },
+  );
+
+  it.each(issuedPackages)(
+    "does not save %s when the main design cannot be read again",
+    async (name) => {
+      const page = previewSession();
+      const { sent, answers } = heldPackages();
+      page.show("run-v1");
+      await press(name);
+      await waitFor(() => expect(sent).toHaveLength(1));
+      page.schedules.mockRejectedValue(new TypeError("Failed to fetch"));
+      answers[0]!(new Blob(["run-v1"]));
+      expect(await screen.findByText(replacedMessage)).toBeInTheDocument();
+      expect(page.saved).toEqual([]);
+      expect(page.created()).toBe(0);
+    },
+  );
+
+  it("does not save a package when the page closes during the second check", async () => {
+    const page = previewSession();
+    const { sent, answers } = heldPackages();
+    const view = page.show("run-v1");
+    await press("owner zip");
+    await waitFor(() => expect(sent).toHaveLength(1));
+    let confirm!: (value: api.ProjectScheduleResponse) => void;
+    page.schedules.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          confirm = resolve;
+        }),
+    );
+    answers[0]!(new Blob(["run-v1"]));
+    await waitFor(() => expect(page.schedules).toHaveBeenCalledTimes(3));
+    view.unmount();
+    confirm({ ...schedule, design_run_id: "run-v1" });
+    await settle();
+    expect(page.saved).toEqual([]);
+    expect(page.created()).toBe(0);
+  });
+
+  it.each(issuedPackages)(
+    "drops %s of an addressed run that stopped being the main design",
+    async (name) => {
+      const page = previewSession();
+      const { sent, answers } = heldPackages();
+      page.show("run-v1");
+      await press(name);
+      await waitFor(() => expect(sent).toHaveLength(1));
+      await page.replace("run-v2");
+      await waitFor(() =>
+        expect(
+          screen.getByRole("button", { name: "Generate all" }),
+        ).toBeDisabled(),
+      );
+      // The page keeps its run, so only the new main design can stop this file.
+      expect(sent[0]).toMatchObject({ run: "run-v1" });
+      expect(sent[0]!.signal?.aborted).toBe(false);
+      answers[0]!(new Blob(["run-v1"]));
+      expect(await screen.findByText(replacedMessage)).toBeInTheDocument();
+      expect(page.saved).toEqual([]);
+      expect(page.created()).toBe(0);
+      expect(screen.getByRole("button", { name })).toBeDisabled();
+    },
+  );
+
+  it("still saves the preview pack of an addressed run after the main design changed", async () => {
+    const page = previewSession();
+    const { sent, answers } = heldPackages();
+    page.show("run-v1");
+    await press(/ดาวน์โหลดแบบตัวอย่าง/);
+    await waitFor(() => expect(sent).toHaveLength(1));
+    await page.replace("run-v2");
+    const reads = page.schedules.mock.calls.length;
+    answers[0]!(new Blob(["run-v1"]));
+    await waitFor(() =>
+      expect(page.saved).toEqual(["PRELIMINARY-preview-run-v1.zip"]),
+    );
+    // A preview pack does not ask for the main design.
+    expect(page.schedules).toHaveBeenCalledTimes(reads);
+    expect(screen.queryByText(replacedMessage)).not.toBeInTheDocument();
+  });
+
+  it("keeps the real reason when a package fails, without a second check", async () => {
+    const page = previewSession();
+    vi.spyOn(api, "downloadProjectPackage").mockRejectedValue(
+      new api.ApiError("incomplete", 409, "package_incomplete"),
+    );
+    page.show("run-v1");
+    await press("owner zip");
+    expect(await screen.findByText(/เอกสารยังไม่ครบ/)).toBeInTheDocument();
+    expect(page.schedules).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText(replacedMessage)).not.toBeInTheDocument();
+  });
+
+  it("cancels packages on a project change and shows nothing in the new project", async () => {
+    vi.spyOn(api, "fetchProjectSchedule").mockImplementation(async (id) => ({
+      ...schedule,
+      project_id: id,
+      design_run_id: `run-${id}`,
+    }));
+    vi.spyOn(api, "fetchDesignRunExports").mockResolvedValue([]);
+    const signals: AbortSignal[] = [];
+    // The browser rejects a cancelled request with this error.
+    const request = (signal?: AbortSignal) =>
+      new Promise<Blob>((_resolve, reject) => {
+        signals.push(signal!);
+        signal!.addEventListener("abort", () =>
+          reject(new DOMException("cancelled", "AbortError")),
+        );
+      });
+    vi.spyOn(api, "downloadProjectPackage").mockImplementation(
+      (_project, _audience, _run, signal) => request(signal),
+    );
+    vi.spyOn(api, "downloadLapin3dPackage").mockImplementation((_run, signal) =>
+      request(signal),
+    );
+    const hook = renderHook(({ project }) => useDocumentsQuery(project), {
+      initialProps: { project: "proj-001" },
+      wrapper: createWrapper(),
+    });
+    await waitFor(() =>
+      expect(hook.result.current.designRunId).toBe("run-proj-001"),
+    );
+    act(() => {
+      hook.result.current.packageMutation.mutate("owner");
+      hook.result.current.lapin3dMutation.mutate();
+    });
+    await waitFor(() => expect(signals).toHaveLength(2));
+    hook.rerender({ project: "proj-002" });
+    await waitFor(() =>
+      expect(hook.result.current.designRunId).toBe("run-proj-002"),
+    );
+    await settle();
+    expect(signals.map((signal) => signal.aborted)).toEqual([true, true]);
+    for (const mutation of [
+      hook.result.current.packageMutation,
+      hook.result.current.lapin3dMutation,
+    ]) {
+      expect(mutation.isError).toBe(false);
+      expect(mutation.isPending).toBe(false);
+    }
+    expect(createObjectUrlMock).not.toHaveBeenCalled();
+    hook.unmount();
+  });
+
+  it("keeps a batch accepted for the old run away from the new main design", async () => {
+    const page = previewSession();
+    let accept!: (
+      batch: Awaited<ReturnType<typeof api.generateAllDesignRunExports>>,
+    ) => void;
+    const post = vi
+      .spyOn(api, "generateAllDesignRunExports")
+      .mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            accept = resolve;
+          }),
+      );
+    const status = vi
+      .spyOn(api, "fetchExportBatchStatus")
+      .mockResolvedValue({ status: "processing", failed_codes: [] });
+    page.show();
+    const all = await screen.findByRole("button", { name: "Generate all" });
+    await waitFor(() => expect(all).toBeEnabled());
+    await userEvent.click(all);
+    await waitFor(() => expect(post).toHaveBeenCalledWith("run-v1"));
+
+    await page.replace("run-v2");
+    accept({
+      design_run_id: "run-v1",
+      batch_id: "batch-v1",
+      document_count: DOCUMENTS.length,
+      message: "Accepted",
+      status: "processing",
+    });
+    await settle();
+    expect(screen.getByText(/รุ่นแบบ RUN-V2/)).toBeInTheDocument();
+    expect(
+      screen.queryByTestId("documents-generation-status"),
+    ).not.toBeInTheDocument();
+    expect(all).toBeEnabled();
+    // The new run neither follows the old batch nor starts one of its own.
+    expect(status).not.toHaveBeenCalled();
+    for (const [, , batch] of vi.mocked(api.fetchDesignRunExports).mock.calls)
+      expect(batch).toBeUndefined();
+    expect(post).toHaveBeenCalledTimes(1);
+    // The old run can still pick its batch up later.
+    const saved = (run: string) =>
+      sessionStorage.getItem(`scaffold:documents:batch:proj-001:${run}`);
+    expect(saved("run-v1")).toContain("batch-v1");
+    expect(saved("run-v2")).toBeNull();
+  });
+
+  it.each([[undefined], ["run-v1"]])(
+    "stops a category after the file that was being made when the run changed (address %s)",
+    async (address) => {
+      const page = previewSession();
+      const make = vi
+        .spyOn(api, "generateDesignRunExport")
+        .mockImplementation(async (_run, code) => {
+          page.schedules.mockResolvedValue({
+            ...schedule,
+            design_run_id: "run-v2",
+          });
+          return {
+            document_code: code,
+            document_name: code,
+            exported_at: "2026-09-09T00:00:00Z",
+            file_format: "pdf",
+            file_size_bytes: 512,
+            id: `exp-${code}`,
+          };
+        });
+      page.show(address);
+      // This category has two files.
+      await userEvent.click(
+        await screen.findByTestId("generate-category-Owner Pack"),
+      );
+      if (address)
+        await waitFor(() =>
+          expect(
+            screen.getByRole("button", { name: "Generate all" }),
+          ).toBeDisabled(),
+        );
+      else await screen.findByText(/รุ่นแบบ RUN-V2/);
+      await settle();
+      expect(make.mock.calls.map(([run]) => run)).toEqual(["run-v1"]);
+    },
+  );
 
   it("keeps an earlier run readable when the user comes back to the tab", async () => {
     const page = previewSession();

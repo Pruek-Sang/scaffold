@@ -17,8 +17,14 @@ import { EstimateReviewPanel } from "./EstimateReviewPanel";
 import { DesignChecksPanel } from "./DesignChecksPanel";
 import { ProfessionalInputsPanel } from "./ProfessionalInputsPanel";
 import { DocumentRunSummary } from "./DocumentRunSummary";
-import { useDocumentsQuery } from "./useDocumentsQuery";
+import { NotCurrentRunError, useDocumentsQuery } from "./useDocumentsQuery";
 import { revisionText as t } from "./revisionLabels";
+
+function packageError(error: unknown): string {
+  return error instanceof NotCurrentRunError
+    ? error.message
+    : packageDownloadError(error);
+}
 
 interface DocumentsPageProps {
   projectId: string;
@@ -209,7 +215,7 @@ const DocumentSession: FC<DocumentsPageProps> = ({
                 role="alert"
                 data-testid="package-download-error"
               >
-                {packageDownloadError(packageMutation.error)}
+                {packageError(packageMutation.error)}
               </p>
             )}
             <button
@@ -232,7 +238,7 @@ const DocumentSession: FC<DocumentsPageProps> = ({
                 role="alert"
                 data-testid="lapin-download-error"
               >
-                Lapin · {packageDownloadError(lapin3dMutation.error)}
+                Lapin · {packageError(lapin3dMutation.error)}
               </p>
             )}
           </div>
