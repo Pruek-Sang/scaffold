@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from app.services.review_packet.fingerprint import build_fingerprint, write_fingerprint
-from app.services.review_packet.lineage_writer import write_lineage
+from app.services.review_packet.lineage_writer import REQUIRED_LINEAGE_FIELDS, write_lineage
 from app.services.review_packet.verdict import RequirementResult, decide_verdict
 
 
@@ -106,12 +106,17 @@ def _render_requirement_row(
 ) -> str:
     """Render a single requirement table row with R-numbered ID.
 
-    Uses R{index+1} as the requirement ID. If *labels* is provided and
-    contains the index, appends the descriptive label after an em-dash.
+    Keep the actual requirement visible even when a short label is supplied.
+    Strict validation infers which artifacts are required from this text.
     """
     req_id = f"R{index + 1}"
-    label = labels.get(index) if labels else None
-    display_id = f"{req_id} \u2014 {label}" if label else req_id
+    parts = [req_id]
+    for value in ((labels or {}).get(index), result.requirement):
+        if value:
+            cell = " ".join(value.splitlines()).strip().replace("|", "&#124;")
+            if cell and cell not in parts:
+                parts.append(cell)
+    display_id = " \u2014 ".join(parts)
     return (
         f"| {display_id} | {result.level} | {result.evidence} "
         f"| {result.verification} | {result.status} | {result.gap} |"
@@ -151,6 +156,7 @@ def _render_markdown(packet: ReviewPacketInput, verdict: str) -> str:
             f"- **Deployment URL:** {packet.deployment_url or 'N/A'}",
             f"- **Run at:** {packet.run_at or 'N/A'}",
             f"- **Verdict:** {verdict}",
+            *[f"- {key}={packet.lineage[key]}" for key in REQUIRED_LINEAGE_FIELDS],
             "",
             "## Authority References",
             *[f"- `{reference}`" for reference in packet.authority_references],

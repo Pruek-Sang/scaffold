@@ -141,19 +141,9 @@ def deterministic_uuids() -> DeterministicUuidFactory:
 def production_safety_check() -> Callable[[str, str], None]:
     """Validate that live tests target a safe non-production test tenant."""
 
-    def _check(live_api_url: str, test_email: str) -> None:
-        if not live_api_url:
-            raise AssertionError("LIVE_API_URL is required for live safety checks")
-        lowered_url = live_api_url.lower()
-        allow_prod = os.environ.get("SCAFFOLD_ALLOW_PROD_LIVE_TESTS") == "1"
-        prod_markers = ("scaffold-gateway-rc5mtgajza-as.a.run.app", "scaffold.prueksang.com")
-        if not allow_prod and any(marker in lowered_url for marker in prod_markers):
-            raise AssertionError("Refusing to run live tests against production-like URL")
-        allowed_domains = ("@throwaway.scaffold.dev", "@scaffold-ci.example.com")
-        if not test_email.endswith(allowed_domains):
-            raise AssertionError("Live test email must use a throwaway test domain")
+    from tests.helpers.disposable_gateway import check_target
 
-    return _check
+    return check_target
 
 
 @pytest.fixture

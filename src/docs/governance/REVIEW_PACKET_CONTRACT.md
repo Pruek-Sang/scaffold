@@ -108,3 +108,13 @@ but acceptance is blocked until the missing proof is supplied.
 Phase-specific contracts such as `wave_2_3_contract.json` remain valid. The
 review packet must map each phase-specific requirement into the generic evidence
 matrix so every reviewer sees the same acceptance surface.
+
+## Strict live evidence
+
+For live acceptance, supply runner-evidence.json with a run ID and revision matching the report. Supply fingerprint.json with the same commit, lineage.json with project, spec, design and applicable export IDs, and verdict.json with the final verdict. Reference the nonempty screenshot or HAR in the report. Redact personal information and credentials before storage.
+
+The builder records the IDs under Task Identity as `project_id=…`, `spec_id=…`, `design_run_id=…` and `export_id=…`. Strict live review requires each applicable assignment in the report to match its named field in lineage.json. Repeated assignments must agree. The verdict and fingerprint must identify the same scenario.
+
+For live documents, file-open-evidence.json records an array of objects with `export_id` and boolean `opened`. Include the lineage export. For account isolation, isolation_proof/cross_access_attempts.json records the denied requests as an array with `route` and numeric `status`. Store protected-resource attempts separately from successful owner controls. Review the authenticated actor and the expected denial status per route.
+
+CI exercises the validator with temporary, offline Scenario A fixtures. A fixture result supplies no live or engineering approval. The existing historical packet stays unchanged.

@@ -4,12 +4,15 @@ Hits a deployed SCAFFOLD gateway end-to-end: register, login, create project,
 submit brief, run design, generate exports, and verify PDF/XLSX content.
 
 Run:
-    set LIVE_API_URL=https://your-deployment.com
+    Configure SCAFFOLD_DISPOSABLE_ORIGIN independently for the approved test
+    gateway. The test URL must match it exactly. Example for an isolated site:
+    set LIVE_API_URL=https://staging-gateway.example.test
     set SCAFFOLD_LIVE_E2E=1
-    py -3 -m pytest src/backend/tests/live/test_live_pipeline.py -v -m live
+    python -m pytest src/backend/tests/live/test_live_pipeline.py -v -m live
 
 Environment:
     LIVE_API_URL       — Base URL of the deployed API (required).
+    SCAFFOLD_DISPOSABLE_ORIGIN — Approved isolated HTTPS origin (required).
     SCAFFOLD_LIVE_E2E  — Must equal "1" to enable these tests.
     SCAFFOLD_TEST_EMAIL_DOMAIN — Override throwaway email domain
                          (default: @throwaway.scaffold.dev).
@@ -22,8 +25,7 @@ Cleanup:
     specs, design runs, exports) may remain in the database. This is acceptable
     for ephemeral test tenants but should be noted for shared environments.
 
-    In a shared test tenant, run cleanup periodically:
-        DELETE FROM admin.users WHERE email LIKE '%@throwaway.scaffold.dev';
+    Record residue for the test tenant owner if teardown fails.
 """
 
 from __future__ import annotations
@@ -36,9 +38,9 @@ import time
 from typing import Any
 
 import pytest
-import requests
 
 from tests.fixtures.loader import get_scenario
+from tests.helpers.disposable_gateway import DisposableGateway
 
 # ── Environment gates ───────────────────────────────────────────────────────
 
@@ -47,6 +49,8 @@ LIVE_GATE: bool = os.environ.get("SCAFFOLD_LIVE_E2E") == "1"
 TEST_EMAIL_DOMAIN: str = os.environ.get(
     "SCAFFOLD_TEST_EMAIL_DOMAIN", "@throwaway.scaffold.dev"
 )
+
+gateway = DisposableGateway(LIVE_API_URL, TEST_EMAIL_DOMAIN)
 
 pytestmark = [
     pytest.mark.live,
@@ -98,7 +102,7 @@ def _register(
         "password": password or _generate_password(),
         "display_name": f"Live Test {secrets.token_hex(4)}",
     }
-    resp = requests.post(
+    resp = gateway.post(
         f"{LIVE_API_URL}/api/v1/auth/register",
         json=payload,
         timeout=SHORT_TIMEOUT,
@@ -114,7 +118,7 @@ def _register(
 
 def _login(email: str, password: str) -> dict[str, Any]:
     """Login and return the JSON response with access_token."""
-    resp = requests.post(
+    resp = gateway.post(
         f"{LIVE_API_URL}/api/v1/auth/login",
         json={"email": email, "password": password},
         timeout=SHORT_TIMEOUT,
@@ -137,7 +141,7 @@ def _create_project(token: str, name: str | None = None) -> dict[str, Any]:
         "code": f"LIVE-{secrets.token_hex(4).upper()}",
         "status": "draft",
     }
-    resp = requests.post(
+    resp = gateway.post(
         f"{LIVE_API_URL}/api/v1/projects",
         json=payload,
         headers=_auth(token),
@@ -152,7 +156,7 @@ def _create_project(token: str, name: str | None = None) -> dict[str, Any]:
 def _teardown_user(token: str) -> None:
     """Best-effort teardown: try to soft-delete the current user."""
     try:
-        requests.post(
+        gateway.post(
             f"{LIVE_API_URL}/api/v1/auth/teardown/me",
             headers=_auth(token),
             timeout=SHORT_TIMEOUT,
@@ -186,7 +190,7 @@ def _submit_brief(token: str, project_id: str, brief_text: str) -> dict[str, Any
 
     Expects spec_generated=True on first meaningful turn.
     """
-    resp = requests.post(
+    resp = gateway.post(
         f"{LIVE_API_URL}/api/v1/brief/projects/{project_id}/turns",
         json={
             "input": {
@@ -208,7 +212,7 @@ def _trigger_design_run(token: str, project_id: str, spec_id: str) -> dict[str, 
 
     Returns the design run response (expected status 'completed').
     """
-    resp = requests.post(
+    resp = gateway.post(
         f"{LIVE_API_URL}/api/v1/projects/{project_id}/design-runs",
         json={"spec_id": spec_id},
         headers=_auth(token),
@@ -224,7 +228,7 @@ def _generate_export(
     token: str, design_run_id: str, doc_code: str
 ) -> dict[str, Any]:
     """Generate a single export document synchronously."""
-    resp = requests.post(
+    resp = gateway.post(
         f"{LIVE_API_URL}/api/v1/design-runs/{design_run_id}/exports/{doc_code}",
         headers=_auth(token),
         timeout=LONG_TIMEOUT,
@@ -237,7 +241,7 @@ def _generate_export(
 
 def _download_export(token: str, export_id: str) -> bytes:
     """Download an export by ID, return raw bytes."""
-    resp = requests.get(
+    resp = gateway.get(
         f"{LIVE_API_URL}/api/v1/exports/{export_id}/download",
         headers=_auth(token),
         timeout=SHORT_TIMEOUT,
@@ -250,7 +254,7 @@ def _download_export(token: str, export_id: str) -> bytes:
 
 def _list_exports(token: str, design_run_id: str) -> list[dict[str, Any]]:
     """List all exports for a design run."""
-    resp = requests.get(
+    resp = gateway.get(
         f"{LIVE_API_URL}/api/v1/design-runs/{design_run_id}/exports",
         headers=_auth(token),
         timeout=SHORT_TIMEOUT,
@@ -293,14 +297,14 @@ class TestLiveHealth:
 
     def test_live_health_check(self) -> None:
         """GET /health returns 200 with status 'alive'."""
-        resp = requests.get(f"{LIVE_API_URL}/health", timeout=SHORT_TIMEOUT)
+        resp = gateway.get(f"{LIVE_API_URL}/health", timeout=SHORT_TIMEOUT)
         assert resp.status_code == 200, resp.text[:300]
         body = resp.json()
         assert body.get("status") == "alive", f"Unexpected health body: {body}"
 
     def test_live_ping(self) -> None:
         """GET /api/v1/ping returns 200."""
-        resp = requests.get(f"{LIVE_API_URL}/api/v1/ping", timeout=SHORT_TIMEOUT)
+        resp = gateway.get(f"{LIVE_API_URL}/api/v1/ping", timeout=SHORT_TIMEOUT)
         assert resp.status_code == 200, resp.text[:300]
         body = resp.json()
         assert "pong" in str(body), f"Unexpected ping body: {body}"
@@ -337,7 +341,7 @@ class TestLiveProject:
         )
 
         # Verify it appears in the list
-        resp = requests.get(
+        resp = gateway.get(
             f"{LIVE_API_URL}/api/v1/projects",
             headers=_auth(token),
             timeout=SHORT_TIMEOUT,
@@ -548,7 +552,7 @@ class TestLiveExport:
         assert lineage["design_run_id"] is not None
 
         # Verify spec belongs to project
-        spec_resp = requests.get(
+        spec_resp = gateway.get(
             f"{LIVE_API_URL}/api/v1/projects/{lineage['project_id']}/specs",
             headers=_auth(lineage["token"]),
             timeout=SHORT_TIMEOUT,
@@ -564,7 +568,7 @@ class TestLiveExport:
         )
 
         # Verify design run belongs to project
-        runs_resp = requests.get(
+        runs_resp = gateway.get(
             f"{LIVE_API_URL}/api/v1/projects/{lineage['project_id']}/design-runs",
             headers=_auth(lineage["token"]),
             timeout=SHORT_TIMEOUT,
