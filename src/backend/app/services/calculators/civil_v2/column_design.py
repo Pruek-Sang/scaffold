@@ -305,20 +305,21 @@ def design_columns(framing: Row, combinations: Row, profile: Row, geometry: Row 
                     ratio = count * _area(dia) / (width * depth)
                     if not STEEL_RATIO[0] <= ratio <= STEEL_RATIO[1]:
                         continue
+                    starters = True
                     if action["ground"] and not stub:
                         # The same bars start in the pad, so they also have to be enough for the square pedestal.
                         side_m = pedestal_side_m(max(width, depth) / 1000, {"bar_count": count, "bar_diameter_mm": dia},
                                                  max(case["p_kn"] for case in [*cases, *sway]), material, profile["covers_mm"])
-                        if count * _area(dia) < MIN_PEDESTAL_RATIO * 1e6 * side_m ** 2:
-                            continue
+                        starters = count * _area(dia) >= MIN_PEDESTAL_RATIO * 1e6 * side_m ** 2
                     ways = [_check(h, count, dia, cases, 1000 * action["clear_m"], material, cover, tie, b)
                             for h, b in dict.fromkeys(((width, depth), (depth, width)))]
                     checked = max(ways, key=lambda way: (not way["passed"], way["utilization"] or math.inf))
                     trial = {"side_mm": (width, depth), "bar_count": count, "bar_diameter_mm": dia, "steel_ratio": round(ratio, 5), **checked}
+                    trial["passed"] = checked["passed"] and starters
                     if sway:
                         trial["lateral"] = _check_lateral(width, depth, count, dia, sway, material, cover, tie,
                                                           1000 * action["clear_m"], seismic)
-                        trial["passed"] = checked["passed"] and trial["lateral"]["passed"]
+                        trial["passed"] = trial["passed"] and trial["lateral"]["passed"]
                     if trial["passed"] or not choice or width * depth > math.prod(choice["side_mm"]):
                         choice = trial  # Without a passing section the largest one stays, marked as failed.
                     if trial["passed"]:

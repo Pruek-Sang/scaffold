@@ -86,7 +86,7 @@ jobs:
       fail-fast: false
       matrix:
         house: [muji, hip]
-        part: [0, 1]
+        part: [0, 1, 2]
     services:
       postgres:
         image: pgvector/pgvector:pg16
@@ -134,11 +134,11 @@ jobs:
           import pytest
           from tests.api.test_brief_configuration import _pilot_turn
 
-          NAMES = "กาญจนบุรี เชียงราย เชียงใหม่ ตาก น่าน พะเยา แพร่ แม่ฮ่องสอน ลำปาง ลำพูน อุตรดิตถ์ สุโขทัย กรุงเทพมหานคร อุบลราชธานี ภูเก็ต สงขลา".split()
+          NAMES = "กาญจนบุรี เชียงราย เชียงใหม่ ตาก น่าน พะเยา แพร่ แม่ฮ่องสอน ลำปาง ลำพูน อุตรดิตถ์ สุโขทัย กรุงเทพมหานคร อุบลราชธานี ภูเก็ต สงขลา ชลบุรี ราชบุรี ขอนแก่น ประจวบคีรีขันธ์ เพชรบุรี".split()
 
           @pytest.mark.asyncio
           @pytest.mark.usefixtures("auto_apply_migrations")
-          @pytest.mark.parametrize("name", NAMES[int(os.environ["PART"])::2])
+          @pytest.mark.parametrize("name", NAMES[int(os.environ["PART"])::3])
           async def test_house(name, async_client, auth_headers_fixture, project_factory, test_session):
               from src.database.seeds.seed_standard_profiles import seed_standard_profiles
               from tests.integration.test_phase28h_design_run_roundtrip import _run_design
@@ -158,6 +158,6 @@ jobs:
               quake = record["seismic"]
               print("ROW|" + json.dumps({"house": os.environ["HOUSE"], "name": name, "read": quake.get("province"), "seismic": quake.get("applied"),
                     "sds": quake.get("sds_g"), "V": quake.get("base_shear_kn"), "wind": record["wind"], "failed": record.get("failed"),
-                    "passed": record.get("passed"), "gaps": record["gaps"], "storeys": record.get("storeys")}, ensure_ascii=False))
+                    "passed": record.get("passed"), "gaps": record["gaps"], "weak": [{k: c.get(k) for k in ("column_label", "width_mm", "depth_mm", "bar_count", "bar_diameter_mm", "utilization", "magnifier", "slenderness", "blocked_by_plan", "lateral")} for c in results["civil"]["civil_v2"]["column_designs"] if not c["passed"]]}, ensure_ascii=False))
           PY
           python -m pytest -q -s --tb=short tests/api/test_province_table.py 2>&1 | grep -aE "^\.?ROW|Error|FAILED|passed|failed" | cut -c1-3000
