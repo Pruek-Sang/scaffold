@@ -2605,7 +2605,7 @@ async def check_run_outputs(client, headers, config, session, project, run, case
         soil = v2["profile"]["soil"]
         qa = soil["allowable_bearing_kpa"]
         if case.startswith(("hip", "muji")):
-            assert qa == 80 and soil["basis"] == "gross"
+            assert qa == 50 and soil["basis"] == "gross"
             assert soil["source_status"] == "profile_assumed" and soil["soil_test_required"] is True
             with _pdf(files["OWNER-SUMMARY"]) as summary:
                 stated = " ".join(" ".join(p.get_text().split()) for p in summary)

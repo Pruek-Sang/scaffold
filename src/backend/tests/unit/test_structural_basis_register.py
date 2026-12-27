@@ -79,7 +79,7 @@ def test_each_roof_plane_shows_the_loads_it_was_checked_with():
 
 def test_open_items_follow_the_result():
     items = {row[0]: row[1] for row in pending_rows(HIP, REGISTER)}
-    assert items["กำลังรับน้ำหนักดิน"] == "80 kPa · ค่าสมมติ ยังไม่มีผลเจาะสำรวจ"
+    assert items["กำลังรับน้ำหนักดิน"] == "50 kPa · ค่าสมมติ ยังไม่มีผลเจาะสำรวจ"
     assert "25 MPa" in items["คอนกรีต จุดรองรับหลังคา"] and "23.54 MPa" in items["คอนกรีต จุดรองรับหลังคา"]
     assert items["น้ำหนักจรโถงและชานบันได"].startswith("Landing, Stair Hall ")
     assert "ข้อ 11" in items["น้ำหนักจรโถงและชานบันได"] and "3.0" not in items["น้ำหนักจรโถงและชานบันได"]
