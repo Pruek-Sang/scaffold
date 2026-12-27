@@ -175,6 +175,38 @@ def _short_room_caption(room_name: str) -> str:
     return room_name
 
 
+def _room_captions(
+    room_name: str, finish_label: str | None, room_key: str, room_text_mm: float, tag_text_mm: float,
+) -> list[_RoomCaption]:
+    """Keep the full printed identity when doors or symbols interrupt a wide room."""
+    captions = []
+    if finish_label:
+        captions.append(_RoomCaption([room_name, finish_label], room_text_mm, shows_finish=True))
+
+    font = _font(bold=True)
+    for name in dict.fromkeys((room_name, _short_room_caption(room_name))):
+        words = name.split()
+        # The room can be wider than the usable gap. A width-based line wrap alone misses it.
+        # Keep "Floor 1" together when a break before it is possible.
+        last_break = len(words) - 1
+        if len(words) > 2 and words[-1].isdigit():
+            last_break -= 1
+        pairs = [[" ".join(words[:i]), " ".join(words[i:])] for i in range(1, last_break + 1)]
+        stacked = min(pairs, key=lambda pair: max(pdfmetrics.stringWidth(s, font, 1) for s in pair),
+                      default=None)
+        for height in dict.fromkeys((room_text_mm, (room_text_mm + tag_text_mm) / 2, tag_text_mm)):
+            if height in (room_text_mm, tag_text_mm):
+                captions.append(_RoomCaption([name], height))
+            captions.append(_RoomCaption([name], height, fine=True))
+            if stacked:
+                captions.append(_RoomCaption(stacked, height, fine=True))
+
+    # Tight rooms use a key matched to a full name in the register, never a leader through a wall.
+    for height in dict.fromkeys((room_text_mm, tag_text_mm)):
+        captions.append(_RoomCaption([room_key], height, is_key=True, fine=True))
+    return captions
+
+
 def _same_boundary(first: list[RoomBoundary], second: list[RoomBoundary]) -> bool:
     a = [(vertex.x_m, vertex.y_m) for vertex in first]
     b = [(vertex.x_m, vertex.y_m) for vertex in second]
@@ -1257,7 +1289,8 @@ class LightingRCPGenerator(BaseGenerator):
         left, bottom, right, top = allowed
         corners = [(left, top), (right, top), (left, bottom), (right, bottom)]
         best: tuple[_RoomCaption, _PlacedLabel, dict[str, _PlacedLabel]] | None = None
-        for caption in captions:
+        tried: set[PaperBounds] = set()
+        for index, caption in enumerate(captions):
             for near in (anchor, *corners) if caption.fine else (anchor,):
                 try:
                     label = self._find_plan_label(
@@ -1269,10 +1302,30 @@ class LightingRCPGenerator(BaseGenerator):
                     label = None
                 if label is None:
                     break
+                # The device search depends on the occupied rectangle, not how the words wrapped.
+                if label.bounds in tried:
+                    continue
+                tried.add(label.bounds)
                 placed = place_tags(label)
                 if best is None or len(placed) > len(best[2]):
                     best = caption, label, placed
                 if len(placed) == len(tags):
+                    # A small key can free a route for the last switch. Freeze those routes and
+                    # try larger names in the remaining gaps before accepting the key.
+                    if caption.is_key and placed:
+                        used, lines = list(occupied), list(segments)
+                        for tag in placed.values():
+                            self._reserve_label(tag, used, lines)
+                        for full in captions[:index]:
+                            if not full.fine or full.is_key:
+                                continue
+                            larger = self._find_plan_label(
+                                lines=full.lines, anchor=anchor, allowed=allowed, height_mm=full.height_mm,
+                                occupied=used, segments=lines, room_label=True,
+                                label_obstacles=door_lines, fine=True, room=room,
+                            )
+                            if larger is not None:
+                                return full, larger, placed
                     return best
         return best
 
@@ -1571,7 +1624,12 @@ class LightingRCPGenerator(BaseGenerator):
             "Host wall, lumen & ceiling spec require engineer review",
             "TRACE: SEE PDF METADATA",
         ]
-        wrapped_notes = [ln for note in notes for ln in simpleSplit(note, reg, fs, max(pw - 4.0, 20.0))]
+        # Match compact in-plan R numbers to the bold full names on the same sheet.
+        wrapped_notes = []
+        for note in notes:
+            key, sep, _ = note.partition(" / ")
+            font = bold if sep and key.startswith("R") and key[1:].isdigit() else reg
+            wrapped_notes.extend((line, font) for line in simpleSplit(note, font, fs, max(pw - 4.0, 20.0)))
         notes_reserve = sec_fs * 1.45 + 6.0 * k * mm + len(wrapped_notes) * line_h + 2.0 * mm
         min_table_y = py_bot + notes_reserve
 
@@ -1625,9 +1683,9 @@ class LightingRCPGenerator(BaseGenerator):
         c.line(px, cur_y, px + pw, cur_y)
         cur_y -= line_h
 
-        c.setFont(reg, fs)
         c.setFillColor(INK_PRIMARY)
-        for ln in wrapped_notes:
+        for ln, font in wrapped_notes:
+            c.setFont(font, fs)
             if cur_y < py_bot + 0.5 * mm:
                 c.restoreState()
                 raise RCPLayoutCapacityError("RCP notes exceed panel height at readable size")
@@ -1979,22 +2037,8 @@ class LightingRCPGenerator(BaseGenerator):
                 finish_label = f"CLG {finish.height_mm / 1000:.{digits}f}m · {finish_tags[finish.material_ref]}"
             else:
                 finish_label = exposure_label(rm_match or {})
-            short_name = _short_room_caption(room_name)
-            alternatives = dict.fromkeys((
-                (room_name, room_text_mm),
-                (short_name, room_text_mm),
-                (room_name, tag_text_mm),
-                (short_name, tag_text_mm),
-            ))
             room_key = f"R{len(room_keys) + 1}"
-            captions = [
-                *([_RoomCaption([room_name, finish_label], room_text_mm, shows_finish=True)] if finish_label else []),
-                *(_RoomCaption([label], size) for label, size in alternatives),
-                *(_RoomCaption([label], tag_text_mm, fine=True) for label in dict.fromkeys((room_name, short_name))),
-                *([_RoomCaption(short_name.split(), tag_text_mm, fine=True)] if len(short_name.split()) == 2 else []),
-                # A key inside the room is clearer than a leader through walls and doors.
-                _RoomCaption([room_key], tag_text_mm, is_key=True, fine=True),
-            ]
+            captions = _room_captions(room_name, finish_label, room_key, room_text_mm, tag_text_mm)
             tags = [
                 (names[str(device.id)], point, _is_switch(device))
                 for names, group in ((light_tag_by_id, light_devices), (switch_tag_by_id, switch_devices))

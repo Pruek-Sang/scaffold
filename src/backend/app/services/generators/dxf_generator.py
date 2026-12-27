@@ -10,7 +10,7 @@ import math
 import uuid
 import zipfile
 from collections.abc import Mapping, Sequence
-from dataclasses import asdict, replace
+from dataclasses import asdict, dataclass, replace
 from typing import Any, cast
 
 import ezdxf
@@ -90,9 +90,14 @@ from app.services.generators.cross_artifact_verifier import (
 )
 from app.services.generators.dim_label_map_emit import build_dim_label_map
 from app.services.generators.discipline_dxf_package import (
+    _RcpRoomLabelFitError,
+    _entity_bounds,
     _fit_elevation_presentation,
     _normalize_text_for_scale,
+    _obstacle_segments,
+    _place_room_label_group,
     _schedule_display_id,
+    _segment_bbox_intersects,
     _select_layout_entities,
     build_discipline_dxf_artifacts,
 )
@@ -868,6 +873,90 @@ def _room_annotation_x(
         return violation_count, abs(candidate - left), -nearest_clearance
 
     return min((left, right), key=rank)
+
+
+@dataclass(frozen=True)
+class _FloorRoomCaption:
+    boundary: Polygon
+    full_name: str
+    name: Any
+    area: Any
+
+
+def _fit_floor_room_names(
+    msp: Any, captions: Sequence[_FloorRoomCaption], drawing_scale: int,
+) -> None:
+    """Fit the two editable A-ROOM rows after all opening symbols are present."""
+    clearance = float(drawing_scale)  # 1 mm on paper
+    segments = _obstacle_segments([
+        entity for entity in msp
+        if entity.dxf.layer in {"A-WALL", "A-GRID", "A-ROOM", "A-DIMS"}
+        and entity.dxftype() in {"LINE", "LWPOLYLINE", "DIMENSION"}
+    ])
+    # Reserve the complete opening envelope, including the inside of the swing.
+    occupied = [
+        _entity_bounds((entity,)) for entity in msp
+        if entity.dxf.layer in {"A-FIXT", "A-DOOR", "A-WIND"}
+    ]
+    occupied.extend(
+        _entity_bounds((part,)) for entity in msp if entity.dxftype() == "DIMENSION"
+        for part in entity.virtual_entities() if part.dxftype() in {"TEXT", "MTEXT"}
+    )
+    for caption in captions:
+        boundary = caption.boundary
+        if not boundary.is_valid or boundary.is_empty:
+            continue
+        room_bounds = boundary.bounds
+        left, bottom, right, top = room_bounds
+        local_segments = [
+            segment for segment in segments
+            if _segment_bbox_intersects(segment, room_bounds, clearance=clearance)
+        ]
+        local_ink = [
+            bounds for bounds in occupied
+            if bounds[2] >= left - clearance and bounds[0] <= right + clearance
+            and bounds[3] >= bottom - clearance and bounds[1] <= top + clearance
+        ]
+        # Probe detached copies. A failed fit must leave both source TEXTs,
+        # their XDATA, and the existing area value and height intact.
+        name, area = caption.name.copy(), caption.area.copy()
+        original_height = float(name.dxf.height)
+        heights = sorted({
+            original_height,
+            *(max(original_height, mm * drawing_scale) for mm in (3.5, 3.0, 2.8, 2.5, 2.2)),
+        }, reverse=True)
+        for label in dict.fromkeys((caption.full_name, caption.name.dxf.text)):
+            name.dxf.text = label
+            for height in heights:
+                name.dxf.height = height
+                text_bounds = _entity_bounds((name,))
+                if text_bounds[2] - text_bounds[0] + 2 * clearance > right - left:
+                    continue
+                try:
+                    bounds = _place_room_label_group(
+                        (name, area), room_bounds, local_segments, local_ink,
+                        clearance_mm=clearance, allow_external_band=False,
+                        fit_to_room=True, require_clear_placement=True,
+                    )
+                except _RcpRoomLabelFitError:
+                    continue
+                if bounds is None or not boundary.covers(box(*bounds).buffer(clearance)):
+                    continue
+                if _entity_bounds((name,))[1] < _entity_bounds((area,))[3] + clearance - 1e-6:
+                    continue
+                caption.name.dxf.text = label
+                caption.name.dxf.height = height
+                for target, fitted in ((caption.name, name), (caption.area, area)):
+                    target.set_placement(fitted.dxf.insert, align=TextEntityAlignment.LEFT)
+                occupied.append(bounds)
+                break
+            else:
+                continue
+            break
+        else:
+            logger.warning("No clear DXF room caption fit for %s at 1:%s, keeping source placement",
+                           caption.full_name, drawing_scale)
+            occupied.append(_entity_bounds((caption.name, caption.area)))
 
 
 PlanAxes = tuple[tuple[str, float], ...]
@@ -2390,6 +2479,7 @@ class DXFGenerator(BaseGenerator):
         )
         cad_package_payload = cad_package_contract.to_payload()
 
+        captions: list[_FloorRoomCaption] = []
         # Mode 1 always carries its DXF files and machine-readable proofs in a
         # ZIP package, including one-floor projects. A raw physical DXF is only
         # the explicitly requested Mode 2 contract.
@@ -2445,6 +2535,7 @@ class DXFGenerator(BaseGenerator):
                     draw_wall_outline=not floor.wall_segments,
                     drawing_scale=drawing_scale,
                     grid_x_positions=tuple(x for _name, x in grid_axes[0]),
+                    captions=captions,
                     door_sweeps_by_room=door_sweeps,
                     fixtures_by_room=fixtures_by_room,
                 )
@@ -2498,6 +2589,7 @@ class DXFGenerator(BaseGenerator):
                         fixtures=input_data.dxf_composition.fixtures,
                     )
 
+            _fit_floor_room_names(asm.msp, captions, drawing_scale)
             self._draw_north_arrow(
                 asm.msp,
                 total_w,
@@ -2658,6 +2750,7 @@ class DXFGenerator(BaseGenerator):
                         door_sweeps_by_room=door_sweeps,
                         fixtures_by_room=fixtures_by_room,
                         grid_x_positions=tuple(x + floor_offset_x for _name, x in grid_axes[0]),
+                        captions=captions,
                     )
                 self._draw_floor_dimensions(
                     asm.msp,
@@ -2726,6 +2819,7 @@ class DXFGenerator(BaseGenerator):
                 # Offset next floor: width + 5000mm spacing gap
                 offset_x += total_w + 5000.0
 
+            _fit_floor_room_names(asm.msp, captions, drawing_scale)
             auxiliary_sheets = self._draw_auxiliary_views(
                 asm,
                 input_data,
@@ -3053,6 +3147,7 @@ class DXFGenerator(BaseGenerator):
                     dim_source_entries = []
                     floor_detail_entity_count = 0
                     door_sweeps = architectural_door_sweeps(floor.openings, floor.wall_segments, 0.0, 0.0)
+                    captions = []
                     for room in floor.rooms:
                         object_counter += 1
                         floor_detail_entity_count += self._draw_room(
@@ -3067,6 +3162,7 @@ class DXFGenerator(BaseGenerator):
                             door_sweeps_by_room=door_sweeps,
                             fixtures_by_room=fixtures_by_room,
                             grid_x_positions=tuple(x for _name, x in grid_axes[0]),
+                            captions=captions,
                         )
                         # Build dim_source_map entry using same object_counter as _draw_dimensions
                         room_name = str(_item_value(room, "name", "")).strip()
@@ -3170,6 +3266,7 @@ class DXFGenerator(BaseGenerator):
                                 fixtures=input_data.dxf_composition.fixtures,
                             )
 
+                    _fit_floor_room_names(asm.msp, captions, drawing_scale)
                     self._draw_north_arrow(
                         asm.msp,
                         total_w,
@@ -3777,6 +3874,7 @@ class DXFGenerator(BaseGenerator):
         draw_wall_outline: bool,
         drawing_scale: int,
         grid_x_positions: tuple[float, ...],
+        captions: list[_FloorRoomCaption] | None = None,
         door_sweeps_by_room: dict[str, list[BaseGeometry]] | None = None,
         fixtures_by_room: dict[str, list[dict[str, Any]]] | None = None,
     ) -> int:
@@ -3901,6 +3999,10 @@ class DXFGenerator(BaseGenerator):
             align=TextEntityAlignment.LEFT,
         )
         area_text.set_xdata(APPID_SCAFFOLD, xdata)
+        if captions is not None:
+            captions.append(_FloorRoomCaption(
+                Polygon([(point.x, point.y) for point in points]), source_room_label, name_text, area_text,
+            ))
         detail_count = ArchitecturalDetailContributor().contribute(
             msp,
             room_type=room_type,

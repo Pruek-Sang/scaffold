@@ -1108,6 +1108,43 @@ def adaptive_sheet_viewport_mm(
     return (plan_w, body_h, panel_w, body_h)
 
 
+def _project_lines(c: Canvas, text: str, font: str, size: float, width: float, *, compact: bool = False) -> list[str]:
+    """Wrap the identity without losing the end of a long project number or splitting Thai marks."""
+    clusters: list[str] = []
+    for char in " ".join(text.split()):
+        mark = category(char).startswith("M") and c.stringWidth(char, font, size) == 0
+        if clusters and (mark or (char == "ำ" and "ก" <= clusters[-1][0] <= "ฮ" and "ำ" not in clusters[-1])):
+            clusters[-1] += char
+        else:
+            clusters.append(char)
+    lines: list[str] = []
+    line = ""
+    for cluster in clusters:
+        if line and c.stringWidth(line + cluster, font, size) > width:
+            # Prefer whole words, but keep a long unspaced name flowing across the available width.
+            before, _, after = line.rpartition(" ")
+            if not compact and before and cluster != " " and c.stringWidth(before, font, size) >= width * 0.75:
+                lines.append(before)
+                line = after
+            else:
+                lines.append(line.rstrip())
+                line = ""
+        if line or cluster != " ":
+            line += cluster
+    if line:
+        lines.append(line)
+    return lines or ["-"]
+
+
+def _draw_project_lines(
+    c: Canvas, x: float, top: float, lines: list[str], font: str, size: float,
+) -> None:
+    c.setFont(font, size)
+    c.setFillColor(INK_PRIMARY)
+    for i, line in enumerate(lines):
+        c.drawString(x, top - (1.05 + i * 1.38) * size, line)
+
+
 def _draw_fitted_lines(
     c: Canvas,
     x: float,
@@ -1197,6 +1234,7 @@ def draw_go_eng_hybrid_sheet_chrome(
     gap = 4.0 * k * mm
     today = date_str or render_source_time().strftime("%d %b %Y").upper()
     is_portrait = page_h > page_w
+    project = f"{project_name} ({project_code})" if project_code and project_code != "-" else project_name
 
     c.saveState()
     # Solid white background (PDF/A-2b safe)
@@ -1266,47 +1304,67 @@ def draw_go_eng_hybrid_sheet_chrome(
         for r in col_ratios:
             col_xs.append(col_xs[-1] + inner_w * r)
 
+        pad_x = 3.0 * k * mm
+        b1_w = col_xs[2] - col_xs[1] - 2.0 * pad_x
+        project_size = typo.tb_value
+        project_lines = _project_lines(c, project, bold, project_size, b1_w)
+        long_project = len(project_lines) > 2
+        if long_project:
+            # Use a full-width band within the existing strip. The drawing keeps its original scale.
+            band_title = f"PROJECT / โครงการ   {project}"
+            band_w = inner_w - 2 * pad_x
+            project_lines = _project_lines(c, band_title, bold, project_size, band_w)
+            if len(project_lines) > 4:
+                project_size = typo.min_label
+                project_lines = _project_lines(c, band_title, bold, project_size, band_w, compact=True)
+            if len(project_lines) > 6:
+                raise ValueError("Project identity exceeds the full-width drawing title strip")
+            _draw_project_lines(c, inset + pad_x, tb_y + tb_h - 0.7 * k * mm, project_lines, bold, project_size)
+        # Six rows at the minimum size still leave two full-height metadata lines.
+        dense = len(project_lines) > 4
+        fields_h = (12.5 if dense else 20.0) * k * mm if long_project else tb_h
+
         # Block 0: Dark Brand Panel
         b0_w = col_xs[1] - col_xs[0]
         c.setFillColor(SLATE_HEADER)
-        c.rect(col_xs[0], tb_y, b0_w, tb_h, fill=1, stroke=0)
+        c.rect(col_xs[0], tb_y, b0_w, fields_h, fill=1, stroke=0)
         c.setFillColor(ACCENT_NAVY)
-        c.rect(col_xs[0], tb_y, 3.0 * k * mm, tb_h, fill=1, stroke=0)
+        c.rect(col_xs[0], tb_y, 3.0 * k * mm, fields_h, fill=1, stroke=0)
         c.setFont(bold, typo.section_heading)
         c.setFillColor(colors.white)
-        c.drawString(col_xs[0] + 5.5 * k * mm, tb_y + tb_h - 13.0 * k * mm, "SCAFFOLD")
+        brand_x = col_xs[0] + 5.5 * k * mm
+        brand_baseline = 6.5 if dense else 14.0 if long_project else 31.0
+        c.drawString(brand_x, tb_y + brand_baseline * k * mm, "SCAFFOLD")
         c.setFont(reg, typo.min_label)
         c.setFillColor(BORDER_LIGHT)
-        c.drawString(col_xs[0] + 5.5 * k * mm, tb_y + tb_h - 21.0 * k * mm, "ARCH · ENG")
-        c.drawString(col_xs[0] + 5.5 * k * mm, tb_y + 6.0 * k * mm, short_ref[:16])
+        if not dense:
+            c.drawString(brand_x, tb_y + (8.0 if long_project else 23.0) * k * mm, "ARCH · ENG")
+        c.drawString(brand_x, tb_y + (1.2 if dense else 2.7 if long_project else 6.0) * k * mm, short_ref[:16])
 
         # Vertical dividers for blocks 1..3
         c.setStrokeColor(BORDER_STRONG)
         c.setLineWidth(0.7)
         for cx in col_xs[1:-1]:
-            c.line(cx, tb_y, cx, tb_y + tb_h)
+            c.line(cx, tb_y, cx, tb_y + fields_h)
         # Mid horizontal divider across blocks 1..3
-        mid_y = tb_y + tb_h * 0.5
+        mid_y = tb_y + (fields_h if long_project else tb_h * 0.5)
         c.setStrokeColor(BORDER_SUBTLE)
         c.setLineWidth(0.6)
-        c.line(col_xs[1], mid_y, col_xs[-1], mid_y)
+        c.line(inset if long_project else col_xs[1], mid_y, col_xs[-1], mid_y)
 
         # Block 1 top: PROJECT, bottom: DRAWING
-        pad_x = 3.0 * k * mm
-        b1_w = col_xs[2] - col_xs[1] - 2.0 * pad_x
+        if not long_project:
+            c.setFont(bold, typo.tb_label)
+            c.setFillColor(INK_MUTED)
+            c.drawString(col_xs[1] + pad_x, tb_y + tb_h - 4.8 * k * mm, "PROJECT / โครงการ")
+            _draw_project_lines(c, col_xs[1] + pad_x, tb_y + tb_h - 7.6 * k * mm, project_lines, bold, project_size)
         c.setFont(bold, typo.tb_label)
         c.setFillColor(INK_MUTED)
-        c.drawString(col_xs[1] + pad_x, tb_y + tb_h - 4.8 * k * mm, "PROJECT / โครงการ")
+        if not dense:
+            c.drawString(col_xs[1] + pad_x, mid_y - 4.8 * k * mm, "DRAWING / แบบ")
+        field_top = mid_y - (1.0 if dense else 7.6) * k * mm
         _draw_fitted_lines(
-            c, col_xs[1] + pad_x, tb_y + tb_h - 7.6 * k * mm, b1_w,
-            f"{project_name} ({project_code})" if project_code and project_code != "-" else project_name,
-            font_name=bold, font_size=typo.min_label, max_lines=2, color=INK_PRIMARY,
-        )
-        c.setFont(bold, typo.tb_label)
-        c.setFillColor(INK_MUTED)
-        c.drawString(col_xs[1] + pad_x, mid_y - 4.8 * k * mm, "DRAWING / แบบ")
-        _draw_fitted_lines(
-            c, col_xs[1] + pad_x, mid_y - 7.6 * k * mm, b1_w,
+            c, col_xs[1] + pad_x, field_top, b1_w,
             f"{drawing_title_th} ({drawing_title_en})",
             font_name=bold, font_size=typo.min_label, max_lines=2, color=INK_PRIMARY,
         )
@@ -1315,34 +1373,45 @@ def draw_go_eng_hybrid_sheet_chrome(
         b2_w = col_xs[3] - col_xs[2] - 2.0 * pad_x
         c.setFont(bold, typo.tb_label)
         c.setFillColor(INK_MUTED)
-        c.drawString(col_xs[2] + pad_x, tb_y + tb_h - 4.8 * k * mm, "SHEET / แผ่นที่")
+        if not dense:
+            c.drawString(col_xs[2] + pad_x, tb_y + fields_h - 4.8 * k * mm, "SHEET / แผ่นที่")
+        sheet_top = 1.0 if dense else 6.0 if long_project else 8.2
         _draw_fitted_lines(
-            c, col_xs[2] + pad_x, tb_y + tb_h - 8.2 * k * mm, b2_w,
-            sheet_no, font_name=bold, font_size=typo.section_heading, max_lines=1, color=ACCENT_NAVY,
+            c, col_xs[2] + pad_x, tb_y + fields_h - sheet_top * k * mm, b2_w,
+            f"{sheet_no}  ·  {today}" if dense else sheet_no,
+            font_name=bold, font_size=typo.min_label if dense else typo.section_heading, max_lines=1, color=ACCENT_NAVY,
         )
-        c.setFont(bold, typo.tb_label)
-        c.setFillColor(INK_MUTED)
-        c.drawString(col_xs[2] + pad_x, mid_y - 4.8 * k * mm, "SCALE / มาตราส่วน")
+        if not long_project:
+            c.setFont(bold, typo.tb_label)
+            c.setFillColor(INK_MUTED)
+            c.drawString(col_xs[2] + pad_x, mid_y - 4.8 * k * mm, "SCALE / มาตราส่วน")
+        scale_top = 6.3 if dense else 12.9 if long_project else 8.2
         _draw_fitted_lines(
-            c, col_xs[2] + pad_x, mid_y - 8.2 * k * mm, b2_w,
+            c, col_xs[2] + pad_x, mid_y - scale_top * k * mm, b2_w,
             f"SCALE {scale_text} @ {sheet_tag}" if not scale_text.upper().startswith("SCALE") else f"{scale_text} @ {sheet_tag}",
             font_name=bold, font_size=typo.tb_value, max_lines=1, color=INK_PRIMARY,
         )
 
         # Block 3 top: DATE, bottom: STATUS
         b3_w = col_xs[4] - col_xs[3] - 2.0 * pad_x
-        c.setFont(bold, typo.tb_label)
-        c.setFillColor(INK_MUTED)
-        c.drawString(col_xs[3] + pad_x, tb_y + tb_h - 4.8 * k * mm, "DATE / วันที่")
+        if not long_project:
+            c.setFont(bold, typo.tb_label)
+            c.setFillColor(INK_MUTED)
+            c.drawString(col_xs[3] + pad_x, tb_y + tb_h - 4.8 * k * mm, "DATE / วันที่")
+            _draw_fitted_lines(
+                c, col_xs[3] + pad_x, tb_y + tb_h - 8.2 * k * mm, b3_w,
+                today, font_name=bold, font_size=typo.tb_value, max_lines=1, color=INK_PRIMARY,
+            )
+            c.setFont(bold, typo.tb_label)
+            c.setFillColor(INK_MUTED)
+            c.drawString(col_xs[3] + pad_x, mid_y - 4.8 * k * mm, "STATUS / สถานะ")
+        elif not dense:
+            _draw_fitted_lines(
+                c, col_xs[3] + pad_x, mid_y - 0.9 * k * mm, b3_w,
+                f"{today} · STATUS", font_name=bold, font_size=typo.tb_label, max_lines=1, color=INK_MUTED,
+            )
         _draw_fitted_lines(
-            c, col_xs[3] + pad_x, tb_y + tb_h - 8.2 * k * mm, b3_w,
-            today, font_name=bold, font_size=typo.tb_value, max_lines=1, color=INK_PRIMARY,
-        )
-        c.setFont(bold, typo.tb_label)
-        c.setFillColor(INK_MUTED)
-        c.drawString(col_xs[3] + pad_x, mid_y - 4.8 * k * mm, "STATUS / สถานะ")
-        _draw_fitted_lines(
-            c, col_xs[3] + pad_x, mid_y - 7.6 * k * mm, b3_w,
+            c, col_xs[3] + pad_x, field_top, b3_w,
             status_text, font_name=bold, font_size=typo.min_label, max_lines=2, color=STATUS_PRELIM_FG,
         )
 
@@ -1399,7 +1468,11 @@ def draw_go_eng_hybrid_sheet_chrome(
         c.rect(sb_x, sb_y, sidebar_w, sb_h, fill=1, stroke=1)
 
         # Top Brand Box inside Sidebar (GO Engineering style)
-        brand_h = 34.0 * k * mm
+        project_pad = 2.5 * k * mm
+        project_width = sidebar_w - 2.0 * project_pad
+        small_project_lines = _project_lines(c, project, bold, typo.min_label, project_width, compact=True)
+        compact_brand = len(small_project_lines) > 20
+        brand_h = (10.5 if compact_brand else 34.0) * k * mm
         brand_y = sb_y + sb_h - brand_h
         c.setFillColor(SLATE_HEADER)
         c.rect(sb_x, brand_y, sidebar_w, brand_h, fill=1, stroke=0)
@@ -1407,11 +1480,15 @@ def draw_go_eng_hybrid_sheet_chrome(
         c.rect(sb_x, brand_y, 3.5 * k * mm, brand_h, fill=1, stroke=0)
         c.setFont(bold, typo.sheet_title)
         c.setFillColor(colors.white)
-        c.drawString(sb_x + 6.5 * k * mm, brand_y + brand_h - 14.5 * k * mm, "SCAFFOLD")
+        brand_offset = (8.0 if compact_brand else 14.5) * k * mm
+        c.drawString(sb_x + 6.5 * k * mm, brand_y + brand_h - brand_offset, "SCAFFOLD")
         c.setFont(reg, typo.min_label)
         c.setFillColor(BORDER_LIGHT)
-        c.drawString(sb_x + 6.5 * k * mm, brand_y + 11.5 * k * mm, "ARCHITECTURE &")
-        c.drawString(sb_x + 6.5 * k * mm, brand_y + 5.0 * k * mm, "ENGINEERING")
+        if compact_brand:
+            c.drawRightString(sb_x + sidebar_w - 2.5 * k * mm, brand_y + 3.1 * k * mm, "ARCH · ENG")
+        else:
+            c.drawString(sb_x + 6.5 * k * mm, brand_y + 11.5 * k * mm, "ARCHITECTURE &")
+            c.drawString(sb_x + 6.5 * k * mm, brand_y + 5.0 * k * mm, "ENGINEERING")
 
         # Bottom mini brand strip
         foot_h = 16.0 * k * mm
@@ -1434,7 +1511,7 @@ def draw_go_eng_hybrid_sheet_chrome(
             else f"{scale_text} @ {sheet_tag}"
         )
         sb_fields = [
-            ("PROJECT / โครงการ", f"{project_name}\n({project_code})" if project_code and project_code != "-" else project_name, typo.tb_value, INK_PRIMARY, 1.35),
+            ("PROJECT / โครงการ", project, typo.tb_value, INK_PRIMARY, 1.35),
             ("DRAWING / แบบ", f"{drawing_title_th}\n{drawing_title_en}", typo.tb_value, INK_PRIMARY, 1.35),
             ("SHEET / แผ่นที่", sheet_no, typo.section_heading, ACCENT_NAVY, 0.90),
             ("SCALE / มาตราส่วน", scale_disp, typo.tb_value, INK_PRIMARY, 0.90),
@@ -1446,8 +1523,30 @@ def draw_go_eng_hybrid_sheet_chrome(
         cur_top = brand_y
         pad_x = 3.5 * k * mm
         inner_sb_w = sidebar_w - 2.0 * pad_x
+        # Lend the project cell only unused space in the other fields. Reserve their labels,
+        # line heights and bottom padding even when the drawing title occupies three lines.
+        heights = [avail_sb_h * field[4] / total_weight for field in sb_fields]
+        spare = []
+        for h, (_, value, size, _, weight) in zip(heights[1:], sb_fields[1:], strict=True):
+            rows = 3 if weight >= 1.3 else 2
+            if c.stringWidth(value.replace("\n", " "), bold, size) <= inner_sb_w:
+                rows = 1
+            spare.append(max(0.0, h - 9.0 * k * mm - rows * 1.38 * size))
+        for project_size in (typo.tb_value, typo.min_label):
+            project_lines = (small_project_lines if project_size == typo.min_label else
+                             _project_lines(c, project, bold, project_size, project_width))
+            needed = 9.0 * k * mm + len(project_lines) * 1.38 * project_size
+            extra = max(0.0, needed - heights[0])
+            if extra <= sum(spare):
+                if extra:
+                    heights[0] += extra
+                    for i, free in enumerate(spare, start=1):
+                        heights[i] -= extra * free / sum(spare)
+                break
+        else:
+            raise ValueError("Project identity exceeds the drawing title sidebar")
         for idx, (lbl, val, fsize, col, weight) in enumerate(sb_fields):
-            rh = avail_sb_h * (weight / total_weight)
+            rh = heights[idx]
             r_bot = cur_top - rh
             if idx > 0:
                 c.setStrokeColor(BORDER_SUBTLE)
@@ -1456,11 +1555,14 @@ def draw_go_eng_hybrid_sheet_chrome(
             c.setFont(bold, typo.tb_label)
             c.setFillColor(INK_MUTED)
             c.drawString(sb_x + pad_x, cur_top - 5.2 * k * mm, lbl)
-            _draw_fitted_lines(
-                c, sb_x + pad_x, cur_top - 8.2 * k * mm, inner_sb_w,
-                val.replace("\n", " "), font_name=bold, font_size=fsize,
-                max_lines=3 if weight >= 1.3 else 2, color=col,
-            )
+            if idx == 0:
+                _draw_project_lines(c, sb_x + project_pad, cur_top - 8.2 * k * mm, project_lines, bold, project_size)
+            else:
+                _draw_fitted_lines(
+                    c, sb_x + pad_x, cur_top - 8.2 * k * mm, inner_sb_w,
+                    val.replace("\n", " "), font_name=bold, font_size=fsize,
+                    max_lines=3 if weight >= 1.3 else 2, color=col,
+                )
             cur_top = r_bot
 
         # Main canvas left of Sidebar

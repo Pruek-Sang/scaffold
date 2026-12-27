@@ -3,10 +3,14 @@
 from __future__ import annotations
 
 import uuid
+from io import BytesIO
 from typing import Any
 
 import pymupdf
 import pytest
+from reportlab.lib.pagesizes import A2, A3, landscape
+from reportlab.lib.units import mm
+from reportlab.pdfgen.canvas import Canvas
 
 from app.services.calculators.orchestrator import calculate_house
 from app.services.generators.base import (
@@ -17,6 +21,11 @@ from app.services.generators.base import (
 )
 from app.services.generators.elevation_generator import ElevationGenerator
 from app.services.generators.floor_plan_pdf_generator import FloorPlanPDFGenerator
+from app.services.generators.pdf_design_system import (
+    GO_ENG_SIDEBAR_WIDTH_MM,
+    SHEET_BORDER_INSET_MM,
+    draw_go_eng_hybrid_sheet_chrome,
+)
 from app.services.generators.pipe_layout_generator import PipeLayoutGenerator
 from app.services.generators.sld_generator import SLDGenerator
 
@@ -251,3 +260,58 @@ async def test_pipe_layout_callouts_avoid_overlapping_each_other() -> None:
                 assert overlap.width <= 0.2 or overlap.height <= 0.2, (
                     f"Pipe callouts overlapped: {left['text']} vs {right['text']}"
                 )
+
+
+@pytest.mark.parametrize("paper", [landscape(A3), A3, landscape(A2), A2])
+def test_project_title_keeps_the_name_and_code_inside_the_printed_frame(paper):
+    """A long name must not steal drawing area, obscure other fields or disappear behind an ellipsis."""
+    width, height = paper
+    # ProjectCreate allows 255 characters plus a 50-character project code.
+    # The per mille symbol is wider than W in the embedded Sarabun face.
+    projects = [
+        ("House", "Q23-20261227"),
+        ("TEST parity muji right TEST-164-" + "72428e71a" * 6, "Q23-20261227"),
+        ("W" * 255, "W" * 50),
+        ("‰" * 255, "‰" * 50),
+        ("โครงการ" * 24 + " FINAL", "ไทย-23"),
+    ]
+    raw = BytesIO()
+    canvas = Canvas(raw, pagesize=paper)
+    frames = []
+    for name, code in projects:
+        plan, panel, typo = draw_go_eng_hybrid_sheet_chrome(
+            canvas, width, height, project_name=name, project_code=code,
+            drawing_title_th="แปลนฝ้า", drawing_title_en="LIGHTING RCP",
+            scale_text="1:75", sheet_no="E-03 (1/1)", status_text="PRELIMINARY",
+            sheet_tag=("A3" if paper in (A3, landscape(A3)) else "A2") + ("L" if width > height else "P"),
+            date_str="27 DEC 2026",
+        )
+        frames.append((plan, panel))
+        canvas.showPage()
+    canvas.save()
+    assert all(frame == frames[0] for frame in frames)
+    inset = SHEET_BORDER_INSET_MM * mm
+    if height > width:
+        bounds = pymupdf.Rect(inset, height - inset - 44 * typo.scale_factor * mm, width - inset, height - inset)
+    else:
+        left = width - inset - GO_ENG_SIDEBAR_WIDTH_MM * typo.scale_factor * mm
+        bounds = pymupdf.Rect(left, inset, width - inset, height - inset)
+    with pymupdf.open(stream=raw.getvalue(), filetype="pdf") as document:
+        assert len(document) == len(projects)
+        for (name, code), page in zip(projects, document, strict=True):
+            spans = [
+                span for block in page.get_text("dict")["blocks"] if block["type"] == 0
+                for line in block["lines"] for span in line["spans"]
+                if pymupdf.Point(span["origin"]) in bounds
+            ]
+            text = "".join("".join(span["text"] for span in spans).split())
+            assert "".join(name.split()) + f"({code})" in text
+            for field in ("LIGHTINGRCP", "E-03(1/1)", "SCALE1:75", "27DEC2026", "PRELIMINARY"):
+                assert field in text
+            for i, span in enumerate(spans):
+                assert span["size"] >= typo.min_label - 0.01
+                box = pymupdf.Rect(span["bbox"])
+                assert bounds.contains(box), (span["text"], box, bounds)
+                for other in spans[i + 1:]:
+                    overlap = box & pymupdf.Rect(other["bbox"])
+                    assert overlap.width <= 0.2 or overlap.height <= 0.2, (span["text"], other["text"])

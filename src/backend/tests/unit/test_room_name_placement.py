@@ -5,6 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 from reportlab.lib.units import mm
+from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfgen.canvas import Canvas
 from shapely.geometry import Polygon, box
 
@@ -12,6 +13,9 @@ from app.services.generators.lighting_rcp_generator import (
     LightingRCPGenerator,
     RCPLayoutCapacityError,
     _draw_zone_sheets,
+    _font,
+    _paper_font_size,
+    _room_captions,
     _leader_crossings,
     _leader_is_clear,
     _RoomCaption,
@@ -94,8 +98,7 @@ def test_a_crowded_hall_uses_a_key_instead_of_a_long_leader():
     hall = tuple(value * mm for value in (0, 0, 60, 9))
     # Doors leave one 11 mm gap. No spelling of the name fits it.
     taken = [tuple(value * mm for value in area) for area in ((0, 0, 24, 9), (35, 0, 60, 9))]
-    captions = [_RoomCaption(["Hallway Floor 1"], 3.55), _RoomCaption(["Hall 1"], 2.65, fine=True),
-                _RoomCaption(["Hall", "1"], 2.65, fine=True), _RoomCaption(["R1"], 2.65, is_key=True, fine=True)]
+    captions = _room_captions("Hallway Floor 1", None, "R1", 3.55, 2.65)
     plan = LightingRCPGenerator()._plan_room_caption(
         captions, anchor=points((30, 4.5))[0], allowed=hall, occupied=taken, segments=[],
         door_lines=[], wall_lines=[], tags=[], tag_height_mm=2.65)
@@ -239,6 +242,42 @@ def test_an_l_shaped_room_without_lamps_prints_every_label_in_the_room():
 
 def area_mm(*values):
     return tuple(value * mm for value in values)
+
+
+@pytest.mark.parametrize("name,expected", [
+    ("Utility Room", ("Utility", "Room")),
+    ("Hallway Floor 1", ("Hallway", "Floor 1")),
+])
+def test_a_gap_between_symbols_keeps_the_full_size_printed_room_name(name, expected):
+    import pymupdf
+
+    writer = LightingRCPGenerator()
+    font = _font(bold=True)
+    size = _paper_font_size(font, 3.55)
+    # The room itself fits a single line, but the gap between symbols only fits two.
+    width = max(pdfmetrics.stringWidth(line, font, size) for line in expected)
+    half_gap = width / 2 + 4 * mm
+    left, right = 50 * mm - half_gap, 50 * mm + half_gap
+    taken = [(0, 0, left, 40 * mm), (right, 0, 100 * mm, 40 * mm)]
+    caption, label, _ = writer._plan_room_caption(
+        _room_captions(name, "CLG 2.60m · CF1", "R1", 3.55, 2.65),
+        anchor=(50 * mm, 20 * mm), allowed=area_mm(0, 0, 100, 40), occupied=taken,
+        segments=[], door_lines=[], wall_lines=[], tags=[], tag_height_mm=2.65,
+    )
+    assert not caption.is_key and not caption.shows_finish and not label.leader
+    assert label.lines == expected and left + 2 * mm <= label.bounds[0] < label.bounds[2] <= right - 2 * mm
+    data = io.BytesIO()
+    canvas = Canvas(data, pagesize=(100 * mm, 40 * mm))
+    writer._draw_placed_label(canvas, label)
+    canvas.showPage()
+    canvas.save()
+    with pymupdf.open(stream=data.getvalue(), filetype="pdf") as doc:
+        spans = [span for block in doc[0].get_text("dict")["blocks"]
+                 for line in block["lines"] for span in line["spans"]]
+        assert tuple(span["text"].strip() for span in spans) == expected
+        assert all(span["size"] == pytest.approx(size, abs=0.01) for span in spans)
+        assert all(left < span["bbox"][0] < span["bbox"][2] < right for span in spans)
+        assert spans[0]["bbox"][3] < spans[1]["bbox"][1]
 
 
 def test_a_tag_goes_around_a_door_leaf_that_every_one_bend_leader_crosses():

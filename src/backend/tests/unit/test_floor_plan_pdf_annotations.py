@@ -2,6 +2,7 @@
 
 import os
 from collections import Counter
+from itertools import combinations
 from dataclasses import replace
 from pathlib import Path
 from uuid import NAMESPACE_URL, uuid5
@@ -12,7 +13,7 @@ from reportlab.lib.units import mm
 from shapely.geometry import LineString, box
 
 from app.services.generators.base import DXFCompositionInput, DXFFloorInput, DXFSectionLineInput, GeneratorInput
-from app.services.generators.floor_plan_pdf_generator import FloorPlanPDFGenerator
+from app.services.generators.floor_plan_pdf_generator import FloorPlanPDFGenerator, _DoorSwing, _fit_room_caption
 from app.services.pilot_layout import canonical_hip_spans, canonical_muji_spans
 from app.services.generators.dim_label_map_emit import verify_pdf_overall_dimensions
 from tests.helpers.document_source import check_floor_pdf, floor_sources
@@ -101,6 +102,23 @@ def _plan_hits(page, text):
     return [rect for rect in page.search_for(text) if rect.x1 < 0.57 * page.rect.width]
 
 
+def _name_size(page, name):
+    """The printed size of a full room name, on one line or split between words."""
+    sizes = {}
+    for block in page.get_text("dict")["blocks"]:
+        for line in block.get("lines", []):
+            for span in line["spans"]:
+                if "Bold" in span["font"] and span["bbox"][2] < 0.57 * page.rect.width:
+                    sizes.setdefault(span["text"].strip(), []).append(span["size"])
+    words = name.split()
+    middle = max(1, len(words) // 2)
+    for lines in ([name], [" ".join(words[:middle]), " ".join(words[middle:])]):
+        if all(line in sizes for line in lines):
+            # Grid bubbles print bare numbers too, so only a word is compared at its smallest.
+            return min((max if line.isdigit() else min)(sizes[line]) for line in lines)
+    raise AssertionError((name, sorted(sizes)))
+
+
 def _dimensions(page, floor):
     expected = Counter(
         f"{room[key] * 1000:.0f} mm" for room in floor.rooms for key in ("width_m", "length_m")
@@ -179,6 +197,10 @@ async def test_muji_room_dimensions_clear_wall_faces_badges_and_captions():
                 if text in ("Hallway", "Floor 1", "8.5 m²"):
                     assert hallway.contains(rect)
                 captions.append((text, box(*rect)))
+        for room in floor.rooms:
+            # The hall is 1.20 m wide, with four door swings in it.
+            smallest = 8.5 if room["room_type"] == "hallway" else 12
+            assert _name_size(page, room["name"]) >= smallest, room["name"]
         for text, bounds in dimensions + captions:
             for line in walls + leaders:
                 assert not line.intersects(bounds), (text, bounds, line)
@@ -239,3 +261,64 @@ async def test_hip_both_floor_sheets_keep_all_room_dimensions():
         for page, floor in zip(pdf, floors, strict=True):
             assert len(_dimensions(page, floor)) == 2 * len(floor.rooms)
             assert _plan_hits(page, "10350 mm") and _plan_hits(page, "10850 mm")
+            for room in floor.rooms:
+                # "Bathroom" alone is wider than the 1.54 m room at more than 10.5 pt.
+                smallest = 10 if room["name"] == "Bathroom 3" else 12
+                assert _name_size(page, room["name"]) >= smallest, room["name"]
+
+
+# The real 1:75 rooms of HIP-LEFT-V1, in millimetres: the door hinge, its radius and its angles.
+HIP_BATHROOM_1 = ("Bathroom 1", "4.4 m\u00b2", 2000, 2200, (2000, 717), 807, 90, 180)
+HIP_BATHROOM_3 = ("Bathroom 3", "4.1 m\u00b2", 1550, 2650, (0, 870), 900, 0, 90)
+
+
+def _fit(room, *, mirrored=False, walk=None):
+    name, area, width, length, hinge, radius, start, end = room
+    pt = mm / 75
+    outline = box(0, 0, width * pt, length * pt)
+    corners = [(0, 0), (width, 0), (width, length), (0, length)]
+    walls = [
+        LineString([(x * pt, y * pt) for x, y in edge]).buffer(75 * pt + 0.5)
+        for edge in zip(corners, corners[1:] + corners[:1], strict=True)
+    ]
+    x = width - hinge[0] if mirrored else hinge[0]
+    start, end = (180 - end, 180 - start) if mirrored else (start, end)
+    door = _DoorSwing((x * pt, hinge[1] * pt), (0.0, 0.0), radius * pt, start, end).clearance()
+    left, bottom, right, top = walk or (0, 0, 0, 0)
+    spots = [box(*(value * pt for value in (
+        width - right if mirrored else left, bottom, width - left if mirrored else right, top)))] if walk else []
+    first, last = name.split()
+    labels = _fit_room_caption(
+        [[name], [first, last]], area, outline.centroid.coords[0], outline,
+        fixed=(door, *walls), walk_labels=spots, dimensions=(), furniture=(),
+    )
+    assert labels is not None
+    for label in labels:
+        assert outline.covers(label.footprint()), label
+        for shape in (door, *walls, *spots):
+            assert not label.footprint().intersects(shape), label
+    for one, other in combinations(labels, 2):
+        assert not one.footprint(0).intersects(other.footprint(0)), (one, other)
+    return [(label.text, label.size) for label in labels]
+
+
+@pytest.mark.parametrize("mirrored", [False, True])
+def test_room_name_splits_between_words_before_it_shrinks(mirrored):
+    # One line at 13 pt is wider than the room. Two lines at 13 pt fit beside the door.
+    assert _fit(HIP_BATHROOM_1, mirrored=mirrored) == [("Bathroom", 13.0), ("1", 13.0), ("4.4 m\u00b2", 10.5)]
+
+
+@pytest.mark.parametrize("mirrored", [False, True])
+def test_room_name_leaves_the_walking_width_readable(mirrored):
+    # The printed walking width stands left of the door. The full name fits above both.
+    walk = (82, 930, 1143, 1221)
+    assert _fit(HIP_BATHROOM_1, mirrored=mirrored, walk=walk) == [("Bathroom 1", 12.0), ("4.4 m\u00b2", 10.5)]
+
+
+@pytest.mark.parametrize("mirrored", [False, True])
+def test_narrow_bathroom_keeps_its_number_and_a_readable_area(mirrored):
+    *name, (area, area_size) = _fit(HIP_BATHROOM_3, mirrored=mirrored)
+    assert " ".join(text for text, _ in name) == "Bathroom 3"
+    # It was printed at 9 pt with an area of 8.5 pt.
+    assert min(size for _, size in name) >= 10
+    assert area == "4.1 m\u00b2" and area_size >= 8.5
