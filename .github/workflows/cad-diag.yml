@@ -17,11 +17,15 @@ jobs:
       matrix:
         ref: ['']
         tests:
-          - tests/api/test_brief_configuration.py::test_room_swap_recalculates_the_house_and_swaps_back[hip-right]
-          - tests/api/test_brief_configuration.py::test_room_swap_recalculates_the_house_and_swaps_back[hip-left]
-          - tests/api/test_brief_configuration.py::test_room_swap_recalculates_the_house_and_swaps_back[muji-left]
-          - tests/api/test_brief_configuration.py::test_room_swap_recalculates_the_house_and_swaps_back[muji-right]
-          - tests/services/test_phase28_drawing_set_model.py
+          - tests/services/test_phase28_drawing_set_model.py tests/services/test_phase28i_report_parking_access.py
+          - tests/services/test_phase28i_cad_truth_contracts.py
+          - tests/generators/test_batch_a_cad_foundation.py tests/semantic/test_future_document_quality.py tests/services/test_phase28i_archive_integrity.py
+          - tests/services/test_phase28i_report_architectural_source.py tests/unit/test_phase28i_power_dimension_producer.py tests/unit/test_phase28i_power_xdata.py tests/unit/test_phase28i_stair_visible_domain.py tests/unit/test_phase28i_wet_shared_opening_context.py
+          - tests/unit/test_phase28i_dxf_repeat_metadata.py tests/unit/test_phase28i_floor_plate_facade_datum.py tests/unit/test_phase28i_cad_font_adoption.py tests/unit/test_phase28i_cad_font_profile.py tests/unit/test_phase28i_cad_font_readback.py
+          - tests/services/test_phase28i_onefloor_routing_pipeline.py
+          - tests/unit/test_phase28i_actual_routing_work.py tests/unit/test_phase28i_rcp_stair_coverage.py
+          - tests/unit/test_phase28i_elevation_dimension_integration.py tests/unit/test_phase28i_elevation_pdf_dimension_ink.py tests/unit/test_phase28i_floor_plate_projection.py tests/unit/test_phase28i_floor_plate_stair_support.py tests/unit/test_phase28i_frontage_frame.py
+          - tests/golden/test_live_acceptance_test_contracts.py tests/integration/test_phase28i_ac_conditioning_source.py tests/integration/test_phase28i_site_layout_bounds.py
     services:
       postgres:
         image: pgvector/pgvector:pg16

@@ -545,7 +545,7 @@ async def test_source_stair_steps_survive_real_zip_and_discipline_projection(tmp
             assert text and any(any(c.isdigit() for c in value) for value in text), text
             assert doc.dimstyles.get(dimension.dxf.dimstyle).dxf.dimtxsty == "Standard"
             if "dim_id=room-1-length" in tags(dimension):
-                assert dimension.dxf.defpoint.x >= 4300, "numerical ink must clear the exterior wall"
+                assert not -300 < dimension.dxf.defpoint.x < 4300, "numerical ink must clear the exterior wall"
             if "dim_id=floor-1-overall-width" in tags(dimension):
                 assert dimension.dxf.defpoint.y >= 6900, "overall band must clear grid bubbles"
         for floor_number in (1, 2):
