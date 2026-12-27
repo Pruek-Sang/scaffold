@@ -17,7 +17,9 @@ from __future__ import annotations
 import hashlib
 import json
 from collections import defaultdict
+from collections.abc import Callable
 from copy import deepcopy
+from functools import partial
 from typing import Any
 
 from app.services.calculators.civil_v2.column_design import design_columns, moment_strength_knm
@@ -30,6 +32,7 @@ from app.services.calculators.civil_v2.foundation_levels import (
     LEVEL_STATUS,
     default_top_m,
     design_pedestal,
+    least_pad_depth_m,
     pedestal_side_m,
     required_top_m,
     surcharge,
@@ -60,6 +63,9 @@ from app.services.calculators.civil_v2.rc_detailing import BASIS as DETAILING_BA
 from app.services.calculators.civil_v2.rc_slab_and_beam import design_rc_slab_panel
 from app.services.calculators.civil_v2.rebar_takeoff import build_canonical_rebar_and_concrete_takeoff
 from app.services.calculators.civil_v2.slab_bays import design_slabs_for_bays, panel_areas
+
+
+MAX_EXTRA_BEAM_DEPTH_MM = 150  # A beam grows this far for joints and drift before its columns have to.
 
 
 def plain_zeros(value: Any) -> Any:
@@ -117,6 +123,52 @@ def _with_lateral(evaluation: dict[str, Any], cases: list[dict[str, Any]]) -> di
             "has_uplift_reversal": least["p_kn"] < 0.0}
 
 
+def _stiffer_beams(framing: dict[str, Any], record: dict[str, Any], joints: list[dict[str, Any]],
+                   first: dict[str, int]) -> tuple[dict[str, int], set[str]]:
+    """One 50 mm step for the beams at a failed joint or on a storey that sways too far.
+
+    A deeper beam needs fewer bars, so its joint takes less shear. Returns the new least depths and the columns of
+    the failed joints that no beam can relieve any more.
+    """
+    designs = {str(row["beam_id"]): row for row in framing["beam_designs"] if row["passed"]}
+    floors = sorted({int(c["floor_number"]) for c in framing["columns"]})
+    place = {str(c["id"]): (str(c["stack_id"]), int(c["floor_number"])) for c in framing["columns"]}
+    beams = [b for b in framing["beams"] if str(b["id"]) in designs and all(b["support_stack_ids"]) and b.get("role") != "half landing"]
+    deeper: dict[str, int] = {}
+
+    def step(beam: dict[str, Any]) -> bool:
+        key, depth = str(beam["id"]), round(1000 * float(beam["depth_m"]))
+        if depth >= first.setdefault(key, depth) + MAX_EXTRA_BEAM_DEPTH_MM:
+            return False
+        deeper[key] = depth + 50
+        return True
+
+    stuck = set()
+    for joint in joints:
+        if joint["passed"]:
+            continue
+        stack, number = place[joint["column_id"]]
+        level = next(floor for floor in floors if floor > number)
+        relieved = False
+        for beam in beams:
+            row = designs[str(beam["id"])]
+            bars = max(row["top_bar_count"], row["bottom_bar_count"]) * row["main_bar_diameter_mm"] ** 2
+            # Two DB16 bars are about the least steel of a floor beam, so more depth would not help there.
+            if (int(beam["floor_number"]) == level and beam["axis"] == joint["axis"] and stack in map(str, beam["support_stack_ids"])
+                    and bars > 2 * 16 ** 2):
+                relieved = step(beam) or relieved
+        if not relieved:
+            stuck.add(joint["column_id"])
+    for storey in record.get("storeys") or ():
+        if storey.get("passed", True):
+            continue
+        levels = floors[storey["storey"] - 1:storey["storey"] + 1]
+        for beam in beams:
+            if int(beam["floor_number"]) in levels and beam["axis"] == storey["axis"]:
+                step(beam)
+    return deeper, stuck
+
+
 def _combine_foundations(
     pads: list[dict[str, Any]],
     overlaps: list[dict[str, Any]],
@@ -128,6 +180,7 @@ def _combine_foundations(
     pedestals_m: dict[str, float],
     profile: dict[str, Any],
     column_evals: dict[str, dict[str, Any]],
+    deep_enough: Callable[..., dict[str, Any]],
 ) -> list[dict[str, Any]]:
     """Pair adjacent, collinear supports. Keep each column in exactly one foundation."""
     by_code = {str(pad["footing_code"]): pad for pad in pads}
@@ -163,7 +216,8 @@ def _combine_foundations(
         if min(sls1["p_kn"], sls2["p_kn"], uls1["p_kn"], uls2["p_kn"]) <= 0.0:
             continue
         sides = [column_sections_m[pad["column_label"]] for pad in (p1, p2)]
-        cf = design_combined_footing_aci318(
+        cf = deep_enough([p1["column_label"], p2["column_label"]], partial(
+            design_combined_footing_aci318,
             footing_code=f"CF{len(merged) + 1}",
             col1_label=p1["column_label"],
             col2_label=p2["column_label"],
@@ -179,7 +233,7 @@ def _combine_foundations(
             cover_height_m=underside_m - min(tops_m[pad["column_label"]] for pad in (p1, p2)),
             pedestal_m=max(pedestals_m[pad["column_label"]] for pad in (p1, p2)),
             profile=profile,
-        )
+        ))
         short_m, long_m = float(cf["width_m"]), float(cf["length_m"])
         center_offset = long_m / 2.0 - float(cf["overhangs_m"]["left_a1"])
         x = round(float(p1["center_x_m"]) + (center_offset if axis == "X" else 0.0), 4)
@@ -369,6 +423,20 @@ def run_civil_v2_pipeline(
                         "pile_tension_status": "ASSUMED", "passed": tension <= limit}
             return {**row, "passed": load + weight >= 0}
 
+        def deep_enough(labels: list[str], build: Callable[..., dict[str, Any]]) -> dict[str, Any]:
+            """The pad of ``build``, made deeper until it anchors the starter bars of its columns."""
+            pad = build()
+            for _ in range(4):
+                need = max(least_pad_depth_m(
+                    column=base_columns[label], design=base_designs[label], pad=pad, side=pedestal_sides[label],
+                    factored_pu_kn=column_evals[label]["governing_uls"]["p_kn"],
+                    factored_min_kn=column_evals[label]["governing_uls_uplift"]["p_kn"],
+                    material=profile["materials"], covers=profile["covers_mm"]) for label in labels)
+                if float(pad["depth_m"]) >= need - 1e-9:
+                    break
+                pad = build(min_depth_m=need)
+            return pad
+
         def size_foundations(tops_m: dict[str, float]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
             """Size every support for its own level, then combine the pads that overlap."""
             pads: list[dict[str, Any]] = []
@@ -384,13 +452,13 @@ def run_civil_v2_pipeline(
                     "cover_height_m": underside_m - tops_m[label], "pedestal_m": pedestal_sides[label],
                 }
                 if use_pile_cap:
-                    pads.append(design_pile_cap_aci318(cap_code=f"PC{idx}", **shared))
+                    pads.append(deep_enough([label], partial(design_pile_cap_aci318, cap_code=f"PC{idx}", **shared)))
                     continue
                 for extra in range(21):
-                    pad = design_isolated_footing_aci318(
-                        footing_code=f"F{idx}", column_position=rx["position_role"],
+                    pad = deep_enough([label], partial(
+                        design_isolated_footing_aci318, footing_code=f"F{idx}", column_position=rx["position_role"],
                         governing_sls_id=gov_sls["combo_id"], governing_uls_id=gov_uls["combo_id"],
-                        min_width_m=round(1.0 + 0.1 * extra, 3), **shared)
+                        min_width_m=round(1.0 + 0.1 * extra, 3), **shared))
                     # A light column needs a pad heavy enough to stay down in the least service case.
                     if hold_down(pad, [label], tops_m)["passed"]:
                         break
@@ -401,6 +469,7 @@ def run_civil_v2_pipeline(
                 pads = _combine_foundations(
                     pads, found, force=fnd_mode == "combined", column_sections_m=column_sides, tops_m=tops_m,
                     underside_m=underside_m, pedestals_m=pedestal_sides, profile=profile, column_evals=column_evals,
+                    deep_enough=deep_enough,
                 )
             return pads, found
 
@@ -449,9 +518,11 @@ def run_civil_v2_pipeline(
     # wind and seismic forces settle together. Sections and beam demands never shrink, which bounds the loop.
     sections: dict[tuple[str, int], tuple[float, float]] = {}
     beam_demand: dict[str, dict[str, Any]] = {}
+    beam_depth: dict[str, int] = {}
+    first_depth: dict[str, int] = {}
     deeper_arms: dict[str, float] = {}
     grow: frozenset[str] = frozenset()
-    for _ in range(80):
+    for _ in range(120):
         updated_geometry = deepcopy(architecture_geometry)
         anc = updated_geometry.setdefault("ancillary_geometry", {})
         hip_frame.clear()
@@ -466,7 +537,8 @@ def run_civil_v2_pipeline(
             prepare_roof=prepare_roof if prepare_draft_frame else None,
             roof_supports=roof_supports,
             column_sections_m=sections,
-            beam_lateral=beam_demand,
+            beam_lateral={key: {**row, **({"min_depth_mm": beam_depth[key]} if key in beam_depth else {})}
+                          for key, row in beam_demand.items()},
         )
         arms = pad_arms(framing)
         lateral = analyse_lateral(framing=framing, profile=profile, combinations=combos, geometry=updated_geometry,
@@ -485,9 +557,11 @@ def run_civil_v2_pipeline(
             grow = frozenset()
             continue
         joints = joint_checks(framing, framing["beam_designs"], profile["materials"]) if lateral["record"]["seismic"].get("applied") else []
-        wanted = frozenset(lateral["grow"] | {row["column_id"] for row in joints if not row["passed"]})
+        stiffer, stuck = _stiffer_beams(framing, lateral["record"], joints, first_depth)
+        wanted = frozenset(lateral["grow"] | stuck)
         # Ask for one larger section where the sway or a joint fails. A column that cannot grow stays marked as failed.
-        if wanted and wanted != grow:
+        if stiffer or (wanted and wanted != grow):
+            beam_depth.update(stiffer)
             grow = wanted
             continue
         # A pad deeper than assumed lengthens the arm of the base shear, so the frame is solved again.
@@ -522,6 +596,11 @@ def run_civil_v2_pipeline(
     record = lateral["record"]
     if lateral["column_cases"]:
         record["joints"] = joints
+        # The factors and the axial force at each pad, so that any reader can rebuild the load of a lateral case.
+        record["foot_axial"] = {
+            "cases": [{"combo_id": row["combo_id"], "limit_state": row["limit_state"], "factors": row["vertical"]}
+                      for row in next(iter(lateral["foot_cases"].values()), [])],
+            "p_kn": {label: [row["p_lateral_kn"] for row in rows] for label, rows in lateral["foot_cases"].items()}}
         record["sliding"] = sliding_check(record, framing["column_reactions"], foundations, use_pile_cap)
         if record["seismic"].get("design_category") in {"ค", "ง"}:
             record["tie_beams"] = tie_beam_checks(framing, beam_designs, column_designs, record["seismic"]["sds_g"], profile["materials"])

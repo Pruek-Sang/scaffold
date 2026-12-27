@@ -364,10 +364,11 @@ def design_rc_beam(
     factored = _point_effects(span_m, [(a, 1.4 * d + 1.7 * v) for a, d, v in points]) if points else (0.0, 0.0, 0.0)
     service = _point_effects(span_m, [(a, d + v) for a, d, v in points]) if points else (0.0, 0.0, 0.0)
 
-    min_h_mm = max(350, int(50 * math.ceil((span_m * 1000.0 / 14.0) / 50.0)))
-    chosen: dict[str, Any] | None = None
-    # Largest factored end moment, middle moment and end shear of the lateral analysis, either sign.
+    # Largest factored end moment, middle moment and end shear of the lateral analysis, either sign. A joint or a
+    # storey that needs a stiffer frame also asks for a least depth.
     sway = beam.get("lateral_demand") or {}
+    min_h_mm = max(350, int(50 * math.ceil((span_m * 1000.0 / 14.0) / 50.0)), int(sway.get("min_depth_mm", 0)))
+    chosen: dict[str, Any] | None = None
 
     def end_strength(h_mm: int, bar_dia: int, count: int) -> float:
         """Bars that yield in tension at a column face, without credit for the opposite bars."""

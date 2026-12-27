@@ -11,11 +11,14 @@ from typing import Any
 
 import numpy as np
 from shapely.geometry import LineString, Polygon, box
+from shapely.ops import unary_union
 
 from .load_combinations import evaluate_member_combinations
 
 Row = dict[str, Any]
 SECTIONS_MM = (200, 250, 300, 350, 400)
+LONG_SIDES_MM = (450, 500, 550, 600)  # Only for a column that cannot grow on both sides.
+LEAST_SIDE_RATIO = 0.4  # Short side over long side.
 BARS = ((4, 12), (4, 16), (4, 20), (4, 25))  # Corner bars only, so one closed tie holds every bar.
 STEEL_RATIO = (0.01, 0.04)
 MAX_SECOND_ORDER = 1.4  # 6.2.5.3 limit on the total moment over the first-order moment.
@@ -192,20 +195,26 @@ def segment_actions(framing: Row) -> dict[str, Row]:
 
 
 def _parking_zones(geometry: Row) -> dict[str, list[Any]]:
-    """Clear parking floor inside the wall faces, by floor. A column that grows may not take any of it."""
+    """Clear parking floor inside the wall faces, by floor. A column that grows may not reach further into it."""
     zones: dict[str, list[Any]] = {}
+    walls: dict[str, list[Any]] = {}
+    for w in geometry.get("walls") or ():
+        line = LineString([(float(w["start_x_m"]), float(w["start_y_m"])), (float(w["end_x_m"]), float(w["end_y_m"]))])
+        if line.length > 0:
+            walls.setdefault(str(w.get("floor_id")), []).append(line.buffer(float(w.get("thickness_m") or 0.0) / 2 + 1e-9, cap_style="square"))
     for room in geometry.get("rooms") or ():
         if str(room.get("room_type") or "").lower() != "parking":
             continue
         ring = [(float(v["x_m"]), float(v["y_m"])) for v in sorted(
             (v for v in geometry.get("boundaries") or () if v["room_id"] == room["id"]), key=lambda v: int(v["vertex_order"]))]
         if len(ring) >= 3:
-            zones.setdefault(str(room["floor_id"]), []).append(Polygon(ring))
+            floor = str(room["floor_id"])
+            zones.setdefault(floor, []).append(Polygon(ring).difference(unary_union(walls.get(floor, []))))
     return zones
 
 
 def _opening_zones(geometry: Row) -> dict[str, list[Any]]:
-    """Thin strip along each door, window and passage, by floor. A column that grows may not stand in one."""
+    """Line of each door, window and passage, by floor. A column that grows may not stand in one."""
     walls = {str(w["id"]): w for w in geometry.get("walls") or ()}
     zones: dict[str, list[Any]] = {}
     for item in geometry.get("openings") or ():
@@ -216,18 +225,24 @@ def _opening_zones(geometry: Row) -> dict[str, list[Any]]:
         first = float(item["position_along_wall_m"])
         span = LineString([line.interpolate(first), line.interpolate(first + float(item["width_m"]))])
         if span.length > 0:
-            zones.setdefault(str(wall.get("floor_id") or item.get("floor_id")), []).append(span.buffer(0.01, cap_style="flat"))
+            zones.setdefault(str(wall.get("floor_id") or item.get("floor_id")), []).append(span)
     return zones
 
 
 def _sections(start: tuple[int, int], taken: Any) -> list[tuple[int, int]]:
     """Square sections first. Where a square would stand in the parking bay or an opening, only one side grows."""
     base = taken(start)
-    result = []
-    for side in (s for s in SECTIONS_MM if s > min(start)):
+    result: list[tuple[int, int]] = []
+
+    def free(pair: tuple[int, int]) -> bool:
+        return all(now <= before + 1e-6 for now, before in zip(taken(pair), base, strict=True))
+
+    for side in (s for s in (*SECTIONS_MM, *LONG_SIDES_MM) if s > min(start)):
         square = (max(side, start[0]), max(side, start[1]))
-        options = [square] if taken(square) <= base + 1e-6 else [
-            pair for pair in ((start[0], square[1]), (square[0], start[1])) if pair != start and taken(pair) <= base + 1e-6]
+        options = [square] if free(square) else [
+            pair for pair in ((start[0], square[1]), (square[0], start[1])) if pair != start and free(pair)]
+        if side > SECTIONS_MM[-1]:
+            options = [pair for pair in options if pair != square and min(pair) >= LEAST_SIDE_RATIO * max(pair)]
         result += [pair for pair in options if pair not in result]
     return [start, *result]
 
@@ -243,7 +258,6 @@ def design_columns(framing: Row, combinations: Row, profile: Row, geometry: Row 
     zones, cuts = _parking_zones(geometry or {}), _opening_zones(geometry or {})
     material = profile["materials"]
     cover, tie = float(profile["covers_mm"]["beam_column"]), 9
-    inset = float(profile["framing_policy"]["default_column_section_m"]) / 2
     actions = segment_actions(framing)
     rows = []
     stacks: dict[str, list[Row]] = {}
@@ -261,16 +275,22 @@ def design_columns(framing: Row, combinations: Row, profile: Row, geometry: Row 
                      for c in found["uls_cases"]]
             start = (max(minimum[0], round(1000 * float(column["section_width_m"]))),
                      max(minimum[1], round(1000 * float(column["section_depth_m"]))))
-            # The segments below are never smaller, so an upper one also keeps clear of the openings under it.
+            # The segments below are never smaller, so an upper one also keeps clear of the openings and parking under it.
             under = {str(c["floor_id"]) for c in columns if int(c["floor_number"]) <= number}
             doors = [cut for floor in sorted(under) for cut in cuts.get(floor, [])]
-            bays, x, y = zones.get(str(column["floor_id"]), []), float(column["x_m"]), float(column["y_m"])
+            bays = [bay for floor in sorted(under) for bay in zones.get(floor, [])]
+            x, y = float(column["x_m"]), float(column["y_m"])
 
-            def taken(pair: tuple[int, int], bays: list[Any] = bays, doors: list[Any] = doors, x: float = x, y: float = y) -> float:
+            def taken(pair: tuple[int, int], bays: list[Any] = bays, doors: list[Any] = doors, x: float = x, y: float = y) -> tuple[float, float]:
                 body = box(x - pair[0] / 2000, y - pair[1] / 2000, x + pair[0] / 2000, y + pair[1] / 2000)
-                # Half the policy section already belongs to the wall line around the bay.
-                return sum(body.intersection(bay.buffer(-inset, join_style="mitre")).area for bay in bays) + sum(
-                    body.intersection(door).area for door in doors)
+                # How far the body reaches out of the walls into the bay, then the length of opening it covers.
+                reach = [0.0]
+                for bay in bays:
+                    shared = body.intersection(bay)
+                    if shared.area > 0:
+                        x0, y0, x1, y1 = shared.bounds
+                        reach.append(min(x1 - x0, y1 - y0))
+                return max(reach), math.fsum(body.intersection(door).length for door in doors)
 
             choice: Row = {}
             # A curb stub carries only itself. It keeps the section of the policy.

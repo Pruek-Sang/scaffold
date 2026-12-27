@@ -34,9 +34,24 @@ def check_bearing_from_reactions(v2, pad):
             loads.append(f["D"] * rx["dead_kn"] + f["L"] * rx["live_kn"] +
                          f["Lr"] * rx["roof_live_kn"] + f["W"] * abs(rx[wind]))
         cases.setdefault(combo["limit_state"], {})[combo["id"]] = loads
+    # Wind and seismic force of the whole frame. A post outside the frame has no force of its own.
+    lateral = (v2.get("lateral_analysis") or {}).get("foot_axial") or {"cases": [], "p_kn": {}}
+    for index, combo in enumerate(lateral["cases"]):
+        f = {"L": 0.0, "Lr": 0.0, "W": 0.0, **combo["factors"]}
+        wind = "wind_uplift_kn" if f["W"] < 0 else "wind_down_kn"
+        loads = []
+        for label in labels:
+            rx = reactions[label]
+            push = lateral["p_kn"][label][index] if label in lateral["p_kn"] else 0.0
+            loads.append(f["D"] * rx["dead_kn"] + f["L"] * rx["live_kn"] + f["Lr"] * rx["roof_live_kn"]
+                         + f["W"] * abs(rx[wind]) + push)
+        # Both signs of the accidental torsion carry one name. The larger load governs.
+        known = cases[combo["limit_state"]].get(combo["combo_id"])
+        if known is None or sum(loads) > sum(known):
+            cases[combo["limit_state"]][combo["combo_id"]] = loads
     for state, key in (("SLS", "service_p_kn"), ("ULS", "factored_pu_kn")):
         loads = cases[state][pad[f"governing_{state.lower()}_id"]]
-        assert sum(loads) == max(map(sum, cases[state].values()))
+        assert sum(loads) == pytest.approx(max(map(sum, cases[state].values())), rel=0, abs=1e-9)
         assert round(sum(loads), 3) == pad[key]
     service = cases["SLS"][pad["governing_sls_id"]]
     area = pad["width_m"] * pad["length_m"]

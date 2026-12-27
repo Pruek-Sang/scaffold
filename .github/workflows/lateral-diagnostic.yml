@@ -1,0 +1,79 @@
+name: Lateral diagnostic (temporary)
+on:
+  push:
+    branches: ['claude/project-thread-5pf5ly']
+permissions:
+  contents: read
+concurrency:
+  group: lateral-diagnostic
+  cancel-in-progress: true
+jobs:
+  diagnose:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_DB: scaffold_ci
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ['5432:5432']
+        options: --health-cmd "pg_isready -U postgres -d scaffold_ci" --health-interval 5s --health-timeout 5s --health-retries 15
+    env:
+      DATABASE_URL: postgresql+asyncpg://postgres@localhost:5432/scaffold_ci
+      PYTHONIOENCODING: utf-8
+    defaults:
+      run:
+        working-directory: src/backend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -q -r requirements.txt -r ../../scratch/ci/requirements.txt
+      - name: Members of the two test houses
+        run: |
+          cat > /tmp/show.py <<'PY'
+          import sys, time
+          sys.path.insert(0, ".")
+          from copy import deepcopy
+          from app.services.calculators.civil_v2 import run_civil_v2_pipeline
+          from tests.unit.civil.test_civil_v2_benchmarks import _l_shaped_hip_two_storey_house, _synthetic_two_storey_house
+          for name in ("box", "hip", "hip-bkk"):
+              start = time.time()
+              if name == "box":
+                  spec = {"civil": {"soil_bearing_kpa": 120.0}, "site": {"province": "เชียงใหม่"}}
+                  run = dict(spec=spec, architecture_geometry=deepcopy(_synthetic_two_storey_house()), roof_total_dead_kn=60.0,
+                             roof_total_live_kn=50.0, roof_wind_down_kn=20.0, roof_wind_uplift_kn=60.0)
+              else:
+                  spec, geometry = _l_shaped_hip_two_storey_house()
+                  spec["site"] = {"province": "เชียงใหม่" if name == "hip" else "กรุงเทพมหานคร"}
+                  run = dict(spec=spec, architecture_geometry=geometry, prepare_draft_frame=True)
+              try:
+                  civil = run_civil_v2_pipeline(**run)["civil_v2"]
+              except Exception as error:
+                  import traceback; traceback.print_exc(); continue
+              record = civil["lateral_analysis"]
+              print("=====", name, round(time.time() - start, 1), "s failed:", record["failed"], "gaps:", record["gaps"])
+              print({k: v for k, v in record["seismic"].items()})
+              for row in record["storeys"]: print(row)
+              for row in civil["column_designs"]:
+                  print(row["column_label"], row["width_mm"], row["depth_mm"], row["bar_count"], row["bar_diameter_mm"], row["passed"], row["utilization"], row.get("magnifier"), row.get("lateral"))
+              for row in civil["beam_designs"]:
+                  print(row["beam_code"], row["floor_number"], row["width_m"], row["depth_m"], row.get("rebar_callout"), row["passed"], row.get("lateral"))
+              for row in record.get("joints", []): print(row)
+              print(record.get("sliding"))
+              for pad in civil["foundations"]:
+                  print(pad["footing_code"], pad["width_m"], pad["length_m"], pad["depth_m"], pad["passed"], pad["hold_down"])
+                  for post in pad["pedestals"]:
+                      print("   ", post["side_m"], post["checks"], post["embedment_mm"], post["hook_development_mm"], post["compression_development_mm"], post.get("lateral"))
+          PY
+          python /tmp/show.py
+      - name: Types and style
+        if: always()
+        run: python -m mypy app --no-error-summary | tail -20; python -m ruff check app tests | tail -20
+      - name: Civil tests
+        if: always()
+        run: python -m pytest -q -x --maxfail=40 --tb=short tests/unit/civil tests/unit/test_roof_site_wind.py tests/unit/test_structural_basis_register.py 2>&1 | tail -150

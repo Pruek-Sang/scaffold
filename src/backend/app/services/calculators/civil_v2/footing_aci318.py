@@ -102,6 +102,7 @@ def design_isolated_footing_aci318(
     governing_uls_id: str,
     profile: dict[str, Any],
     min_width_m: float = 1.0,
+    min_depth_m: float = 0.0,
     cover_height_m: float = 0.0,
     pedestal_m: float = 0.0,
 ) -> dict[str, Any]:
@@ -171,7 +172,7 @@ def design_isolated_footing_aci318(
     punching_check: dict[str, Any] = {}
     d_mm = 0.0
 
-    for h_step in range(300, 1001, int(DEPTH_STEP_M * 1000)):
+    for h_step in range(max(300, round(1000 * min_depth_m)), 1001, int(DEPTH_STEP_M * 1000)):
         selected_h_m = h_step / 1000.0
         d_mm = h_step - cover_mm - bar_dia  # conservative average d of two orthogonal layers
 

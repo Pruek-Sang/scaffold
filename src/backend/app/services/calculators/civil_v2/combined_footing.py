@@ -85,6 +85,7 @@ def design_combined_footing_aci318(
     left_overhang_limit_m: float | None = None,
     cover_height_m: float = 0.0,
     pedestal_m: float = 0.0,
+    min_depth_m: float = 0.0,
     profile: dict[str, Any],
 ) -> dict[str, Any]:
     """Design a two-column rectangular rigid combined footing per ACI 318-19."""
@@ -141,7 +142,7 @@ def design_combined_footing_aci318(
         # Footing strip without shear reinforcement. Use the actual tension steel ratio.
         return float(PHI_SHEAR * min(0.17, 0.66 * rho ** (1.0 / 3.0)) * math.sqrt(fc_mpa) * strip_b_m * d_mm)
 
-    for h_mm in range(350, 1101, 50):
+    for h_mm in range(max(350, round(1000 * min_depth_m)), 1101, 50):
         h_m = h_mm / 1000.0
         own_kpa = concrete_gamma * h_m + fill_kpa
         line_kn_m = max(svc_left, svc_right) + pedestal_kn / length_m

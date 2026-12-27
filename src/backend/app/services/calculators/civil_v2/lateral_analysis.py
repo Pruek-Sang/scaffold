@@ -290,9 +290,9 @@ def _combinations(combinations: Row, wind: bool, seismic: bool, both_ways: bool,
 
 def _vertical(factors: Row, action: Row) -> float:
     wind = float(factors.get("W", 0.0))
-    return (float(factors.get("D", 0.0)) * action["dead_kn"] + float(factors.get("L", 0.0)) * action["live_kn"]
-            + float(factors.get("Lr", 0.0)) * action["roof_live_kn"]
-            + wind * abs(action["wind_uplift_kn"] if wind < 0 else action["wind_down_kn"]))
+    return float(float(factors.get("D", 0.0)) * action["dead_kn"] + float(factors.get("L", 0.0)) * action["live_kn"]
+                 + float(factors.get("Lr", 0.0)) * action["roof_live_kn"]
+                 + wind * abs(action["wind_uplift_kn"] if wind < 0 else action["wind_down_kn"]))
 
 
 def analyse_lateral(*, framing: Row, profile: Row, combinations: Row, geometry: Row, wind_kpa: float,
@@ -415,9 +415,8 @@ def analyse_lateral(*, framing: Row, profile: Row, combinations: Row, geometry: 
     storeys = []
     twist = 1.0
     for level in range(1, len(floors) + 1):
-        below = floors[level - 1]
         height = heights[level - 1]
-        held = [c for c in active if int(c["floor_number"]) == below]
+        held = [c for c in active if int(c["floor_number"]) == floors[level - 1]]
         gravity = math.fsum(actions[str(c["id"])]["dead_kn"] + actions[str(c["id"])]["live_kn"] for c in held)
         for axis, name in enumerate("XY"):
             row: Row = {"storey": level, "axis": name, "height_m": round(height, 3)}
@@ -484,15 +483,15 @@ def analyse_lateral(*, framing: Row, profile: Row, combinations: Row, geometry: 
             row = {"combo_id": combo["combo_id"], "kind": combo["kind"],
                    "p_kn": _vertical(combo["vertical"], actions[key]) + total_of(combo, key, "n"),
                    "sustained_kn": float(combo["vertical"]["D"]) * actions[key]["dead_kn"]}
-            for axis, name in (("x", "X"), ("y", "Y")):
-                foot, head, shear = (total_of(combo, key, axis, i) for i in range(3))
-                face = max(0.0, 1 - above.get(name, 0.0) / height)
+            for way in "xy":
+                foot, head, shear = (total_of(combo, key, way, i) for i in range(3))
+                face = max(0.0, 1 - above.get(way.upper(), 0.0) / height)
                 moment = max(abs(foot), abs(foot + (head - foot) * face))
                 if level == 0:
-                    push = total_of(combo, f"foot:{stack}", axis, 2)
-                    arm = max(0.0, pad_arms_m[stack] - ground_soffit.get((stack, name), 0.0))
+                    push = total_of(combo, f"foot:{stack}", way, 2)
+                    arm = max(0.0, pad_arms_m[stack] - ground_soffit.get((stack, way.upper()), 0.0))
                     moment, shear = max(moment, abs(push) * arm), max(abs(shear), abs(push))
-                row[f"m{axis}_knm"], row[f"v{axis}_kn"] = moment, abs(shear) * combo["shear"]
+                row[f"m{way}_knm"], row[f"v{way}_kn"] = moment, abs(shear) * combo["shear"]
             rows.append(row)
         column_cases[key] = rows
 
@@ -526,10 +525,10 @@ def analyse_lateral(*, framing: Row, profile: Row, combinations: Row, geometry: 
 
     # ── Balance of the solved frame with its loads ──
     errors = []
-    for case, axis, index in (("WX", "x", 1), ("WY", "y", 2), *((("EX", "x", 1), ("EY", "y", 2)) if applied else ())):
+    for case, way, index in (("WX", "x", 1), ("WY", "y", 2), *((("EX", "x", 1), ("EY", "y", 2)) if applied else ())):
         load = math.fsum(row[index] for row in cases[case])
         # The pedestal shear acts on the pad, so it points against the load.
-        errors.append(abs(load + math.fsum(forces_by_case[case][f"foot:{stack}"][axis][2] for stack in base)))
+        errors.append(abs(load + math.fsum(forces_by_case[case][f"foot:{stack}"][way][2] for stack in base)))
         tilt = math.fsum(row[index] * (rise[row[0]]) for row in cases[case])
         result.setdefault("overturning_knm", {})[case] = round(tilt, 3)
     if max(errors) > 1e-6 * max(1.0, total):
@@ -547,7 +546,11 @@ def analyse_lateral(*, framing: Row, profile: Row, combinations: Row, geometry: 
 
 
 def joint_checks(framing: Row, beam_designs: list[Row], material: Row) -> list[Row]:
-    """Horizontal shear of the beam and column joints above the ground, clause 5.2.7.5. Column shear is not deducted."""
+    """Horizontal shear of the beam and column joints above the ground, clause 5.2.7.5.
+
+    The beams at both sides yield the same way. The column shear that goes with their nominal moments works against
+    that force, fig. 5.2-5. Its lever arm is taken as 0.8 of the beam depth, which keeps the deduction small.
+    """
     fc, fy = float(material["fc_mpa"]), float(material["fy_main_mpa"])
     bars = {str(row["beam_id"]): row for row in beam_designs if row.get("passed")}
     floors = sorted({int(c["floor_number"]) for c in framing["columns"]})
@@ -556,22 +559,30 @@ def joint_checks(framing: Row, beam_designs: list[Row], material: Row) -> list[R
         for stack in beam["support_stack_ids"]:
             if stack and str(beam["id"]) in bars and beam.get("role") != "half landing":
                 meeting.setdefault((str(stack), int(beam["floor_number"])), []).append(beam)
+    tall = {(str(c["stack_id"]), int(c["floor_number"])): float(c["height_m"]) for c in framing["columns"]}
     rows = []
     for column in framing["columns"]:
         higher = [floor for floor in floors if floor > int(column["floor_number"])]
         around = meeting.get((str(column["stack_id"]), higher[0]), []) if higher else []
         wide, deep = 1000 * float(column["section_width_m"]), 1000 * float(column["section_depth_m"])
-        confining = sum(1000 * float(b["width_m"]) >= 0.75 * (deep if b["axis"] == "X" else wide) for b in around)
+        deepest = max((float(b["depth_m"]) for b in around), default=0.0)
+        confining = sum(1000 * float(b["width_m"]) >= 0.75 * (deep if b["axis"] == "X" else wide)
+                        and float(b["depth_m"]) >= 0.75 * deepest for b in around)
+        stack = str(column["stack_id"])
+        storey = max(tall[stack, int(column["floor_number"])], tall.get((stack, higher[0]), 0.0) if higher else 0.0)
         for axis in "XY":
             steel = [tuple(bars[str(b["id"])][name] * math.pi * bars[str(b["id"])]["main_bar_diameter_mm"] ** 2 / 4
                            for name in ("top_bar_count", "bottom_bar_count")) for b in around if b["axis"] == axis]
+            shallow = min((float(b["depth_m"]) for b in around if b["axis"] == axis), default=0.0)
             if not steel:
                 continue
             pull = max(map(max, steel)) if len(steel) == 1 else max(a[0] + b[1] for a in steel for b in steel if a is not b)
             strength = 0.85 * JOINT_FACTOR.get(min(4, confining), 1.0) * math.sqrt(fc) * wide * deep / 1000
-            force = pull * fy / 1000
+            tension = pull * fy / 1000
+            column_shear = tension * 0.8 * shallow / storey
+            force = tension - column_shear
             rows.append({"column_id": str(column["id"]), "column_label": str(column["column_label"]), "axis": axis,
-                         "vj_kn": round(force, 3), "phi_vn_kn": round(strength, 3), "passed": force <= strength})
+                         "column_shear_kn": round(column_shear, 3), "vj_kn": round(force, 3), "phi_vn_kn": round(strength, 3), "passed": force <= strength})
     return rows
 
 

@@ -9,11 +9,13 @@ from typing import Any
 import pytest
 
 from app.services.calculators.civil_v2 import run_civil_v2_pipeline
+from app.services.calculators.civil_v2.column_design import _opening_zones, _parking_zones, _sections
 from app.services.calculators.civil_v2.lateral_analysis import _Frame, design_category, spectral_g
 from app.services.calculators.civil_v2.profile_v2 import resolve_civil_v2_profile
 from app.services.calculators.province_basis import BASIN_ZONES, site_seismic
 from app.services.calculators.roof_site_wind import PROVINCE_GROUP
 from app.services.generators.structural_basis_register import lateral_rows, pending_rows
+from tests.helpers.run_consistency import check_bearing_from_reactions
 from tests.unit.civil.test_civil_v2_benchmarks import _l_shaped_hip_two_storey_house, _synthetic_two_storey_house
 
 CATEGORY_D = {"กาญจนบุรี", "เชียงราย", "เชียงใหม่", "ตาก", "น่าน", "พะเยา", "แพร่", "แม่ฮ่องสอน", "ลำปาง", "ลำพูน",
@@ -120,6 +122,29 @@ def test_the_seismic_force_and_the_details_of_a_high_province(houses: dict[str |
     weight = {name: math.fsum(r["weight_kg"] for r in run["rebar_takeoff"]["rebar_rows"]) for name, run in (("high", civil), ("low", calm))}
     assert weight["high"] > weight["low"]
     assert all(row["passed"] for row in civil["lateral_analysis"]["joints"] + civil["lateral_analysis"]["tie_beams"])
+    # Every pad is deep enough for the hooks of its starter bars, and its load is rebuilt from the frozen reactions.
+    assert all(post["passed"] for pad in civil["foundations"] for post in pad["pedestals"])
+    assert any(post["pu_min_kn"] < 0 and post["tension_hook_developed"] for pad in civil["foundations"] for post in pad["pedestals"])
+    for run in (civil, calm):
+        for pad in run["foundations"]:
+            check_bearing_from_reactions(run, pad)
+
+
+def test_a_column_grows_away_from_a_door_and_the_parking_bay() -> None:
+    walls = [{"id": "w1", "floor_id": "f1", "start_x_m": 0.0, "start_y_m": 0.0, "end_x_m": 4.0, "end_y_m": 0.0, "thickness_m": 0.15}]
+    ring = [(0.0, 0.0), (4.0, 0.0), (4.0, 5.0), (0.0, 5.0)]
+    geometry = {
+        "walls": walls, "openings": [{"wall_segment_id": "w1", "position_along_wall_m": 1.0, "width_m": 0.9}],
+        "rooms": [{"id": "r1", "floor_id": "f1", "room_type": "parking"}],
+        "boundaries": [{"room_id": "r1", "x_m": x, "y_m": y, "vertex_order": n} for n, (x, y) in enumerate(ring)]}
+    line, = _opening_zones(geometry)["f1"]
+    assert line.length == pytest.approx(0.9) and line.bounds[0] == pytest.approx(1.0)
+    bay, = _parking_zones(geometry)["f1"]
+    assert bay.bounds[1] == pytest.approx(0.075, abs=1e-6)  # The floor starts at the face of the wall.
+    # Growth along X covers the door, so only the depth grows, up to a short side of 0.4 of the long side.
+    beside_door = _sections((200, 200), lambda pair: (0.0, max(0.0, pair[0] / 2000 - 0.1)))
+    assert beside_door == [(200, 200), (200, 250), (200, 300), (200, 350), (200, 400), (200, 450), (200, 500)]
+    assert _sections((200, 200), lambda pair: (0.0, 0.0))[-1] == (400, 400)
 
 
 def test_the_documents_name_the_result_and_an_earlier_run_still_reads(houses: dict[str | None, dict[str, Any]]) -> None:
