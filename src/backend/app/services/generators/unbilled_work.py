@@ -121,7 +121,7 @@ def unbilled_work(data: GeneratorInput) -> list[dict[str, Any]]:
     if not isinstance(geometry, dict):
         return []
     rows: list[dict[str, Any]] = []
-    book = data.spec_json.get("unbilled_price_reference")
+    book: dict[str, Any] = data.spec_json.get("unbilled_price_reference") or {}
     roof = _roof_structure(data, geometry)
     site = _site_pipes(data) if book else {}
     lengths = {key: [(str(p["id"]), float(p.get("length_m", 1))) for p in found] for key, found in site.items()}
@@ -160,7 +160,7 @@ def unbilled_work(data: GeneratorInput) -> list[dict[str, Any]]:
     ):
         quantity = round(math.fsum(value for _identity, value in parts), 3)
         if quantity > 0:
-            priced = book is not None and ref not in unmatched
+            priced = bool(book) and ref not in unmatched
             rows.append(dict(
                 ref=ref, name=name, quantity=quantity, unit=unit, amount=None,
                 status="UNPRICED" if priced else "EXCLUDED",

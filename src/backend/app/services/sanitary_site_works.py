@@ -490,11 +490,12 @@ def grease_coordination(works: dict[str, Any]) -> dict[str, Any] | None:
     if not all(sink_ids) or len(set(sink_ids)) != len(traps) or len({n["id"] for n in traps}) != len(traps):
         return {"status": "HOLD", "reason": "ตรวจรหัสซิงก์กับถังดักไขมันให้ตรงกันทีละจุด"}
     # PCD guidance of B.E. 2537 for a household trap: 170 L up to 5 people and 340 L up to 10.
-    people = (works.get("treatment") or {}).get("occupants")
-    known = isinstance(people, (int, float)) and not isinstance(people, bool) and 0 < people <= 10
-    guidance_l = (170.0 if people <= 5 else 340.0) if known else None
     # Sizes that Thai shops recommend under the sink: 15 L up to 5 people, 30 L from 6 people.
-    household_l = (15.0 if people <= 5 else 30.0) if known else None
+    guidance_l: float | None = None
+    household_l: float | None = None
+    people = (works.get("treatment") or {}).get("occupants")
+    if isinstance(people, (int, float)) and not isinstance(people, bool) and 0 < people <= 10:
+        guidance_l, household_l = (170.0, 15.0) if people <= 5 else (340.0, 30.0)
     # The trap of the equipment price book, the same litres in both editions. Never imply a product was selected.
     assumed_l = 30.0
     unit_lps = DISCHARGE["kitchen_sink"]
