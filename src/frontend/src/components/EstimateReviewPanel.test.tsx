@@ -1,10 +1,225 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
+import * as api from "../services/scaffoldApi";
 import { EstimateReviewPanel } from "./EstimateReviewPanel";
+import { importOptions, newOption, scenario } from "../services/optionalScope";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+const scope = {
+  project_id: "p1",
+  spec_id: "s1",
+  run_id: "first",
+  edition: "ab".repeat(32),
+  ev: "no",
+  solar: "ready",
+  scopes: [
+    {
+      code: "YARD",
+      label: "ลานเพิ่มเติม",
+      unit: "ตร.ม.",
+      hint: "เฉพาะลานใหม่",
+    },
+  ],
+};
+
+it("binds optional work to the project, spec, run and edition and rechecks scope on import", () => {
+  const json = JSON.stringify(
+    scenario(scope, [
+      {
+        ...newOption("YARD"),
+        decision: "ADD",
+        quantity: "2.21",
+        checked: true,
+        refs: "east",
+        detail: "ลานฝั่งตะวันออก",
+      },
+    ]),
+  );
+  expect(importOptions(json, scope)[0]).toMatchObject({
+    code: "YARD",
+    quantity: "2.21",
+    checked: false,
+  });
+  for (const key of ["run_id", "project_id", "spec_id", "edition"]) {
+    expect(() => importOptions(json, { ...scope, [key]: "other" })).toThrow();
+  }
+});
+
+it("keeps optional work out of read-only history and invalidates confirmation when quantity changes", async () => {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+  });
+  client.setQueryData(["estimate-review", "first"], {
+    run: "first",
+    status: "PRELIMINARY",
+    edition: scope.edition,
+    prices: [],
+    pending: [],
+    scope: [],
+    priced_count: 0,
+    subtotal_thb: 0,
+    included_thb: 0,
+    vat_thb: 0,
+    priced_total_thb: 0,
+    pending_count: 0,
+    scope_open_count: 0,
+    optional_scope: scope,
+  });
+  const panel = (readOnly: boolean) => (
+    <QueryClientProvider client={client}>
+      <EstimateReviewPanel runId="first" readOnly={readOnly} />
+    </QueryClientProvider>
+  );
+  const { rerender } = render(panel(true));
+  const user = userEvent.setup();
+  await user.click(
+    screen.getByRole("button", { name: "ดูราคาและงานที่ยังไม่รวม" }),
+  );
+  expect(screen.queryByText(/งานเพิ่มและงานนอกบ้าน/)).toBeNull();
+  rerender(panel(false));
+  await user.click(screen.getByText(/งานเพิ่มและงานนอกบ้าน/));
+  await user.selectOptions(
+    screen.getByRole("combobox", { name: "ลานเพิ่มเติม" }),
+    "ADD",
+  );
+  const check = screen.getByRole("checkbox") as HTMLInputElement;
+  await user.click(check);
+  expect(check.checked).toBe(true);
+  await user.type(
+    screen.getByRole("spinbutton", { name: /ปริมาณสุทธิ/ }),
+    "10",
+  );
+  expect(check.checked).toBe(false);
+  expect(
+    (
+      screen.getByRole("button", {
+        name: "ดาวน์โหลด Excel",
+      }) as HTMLButtonElement
+    ).disabled,
+  ).toBe(true);
+});
+
+function confirmedReview(): api.EstimateReview {
+  return {
+    run: "first",
+    status: "PRELIMINARY",
+    edition: scope.edition,
+    prices: [],
+    pending: [],
+    scope: [],
+    priced_count: 0,
+    subtotal_thb: 0,
+    included_thb: 0,
+    vat_thb: 0,
+    priced_total_thb: 0,
+    pending_count: 0,
+    scope_open_count: 0,
+    optional_scope: scope,
+  } as unknown as api.EstimateReview;
+}
+
+/** Opens the panel, expands the optional-work form and enters an unsent value. */
+async function enterOptionalDraft(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(
+    screen.getByRole("button", { name: "ดูราคาและงานที่ยังไม่รวม" }),
+  );
+  await user.click(await screen.findByText(/งานเพิ่มและงานนอกบ้าน/));
+  await user.selectOptions(
+    screen.getByRole("combobox", { name: "ลานเพิ่มเติม" }),
+    "ADD",
+  );
+  await user.type(screen.getByLabelText("รหัสงานหรือตำแหน่ง"), "east");
+}
+
+it("holds the optional-work draft locked through a temporary estimate read failure", async () => {
+  const read = vi
+    .spyOn(api, "fetchEstimateReview")
+    .mockResolvedValue(confirmedReview());
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: 0 } },
+  });
+  render(
+    <QueryClientProvider client={client}>
+      <EstimateReviewPanel runId="first" />
+    </QueryClientProvider>,
+  );
+  const user = userEvent.setup();
+  await enterOptionalDraft(user);
+
+  // Reading the SAME estimate fails for a moment.
+  read.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+  await act(async () => {
+    await client.invalidateQueries({ queryKey: ["estimate-review", "first"] });
+  });
+
+  // The unsent value stays, but nothing in the form can be changed or sent.
+  const alert = await screen.findByRole("alert");
+  expect(alert.textContent).toContain("อ่านข้อมูลราคาไม่ได้");
+  const refs = () =>
+    screen.getByLabelText("รหัสงานหรือตำแหน่ง") as HTMLInputElement;
+  expect(refs().value).toBe("east");
+  for (const control of [
+    refs(),
+    screen.getByRole("combobox", { name: "ลานเพิ่มเติม" }),
+    screen.getByRole("button", { name: "เทียบยอดกับ BOQ" }),
+    screen.getByRole("button", { name: "บันทึก JSON" }),
+  ]) {
+    expect(control).toBeDisabled();
+  }
+
+  // Confirming the same run again unlocks the form with the value intact.
+  await user.click(within(alert).getByRole("button", { name: "ลองอีกครั้ง" }));
+  await waitFor(() => expect(refs()).toBeEnabled());
+  expect(refs().value).toBe("east");
+});
+
+it("drops the optional-work draft when the estimate read is refused", async () => {
+  const read = vi
+    .spyOn(api, "fetchEstimateReview")
+    .mockResolvedValue(confirmedReview());
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: 0 } },
+  });
+  render(
+    <QueryClientProvider client={client}>
+      <EstimateReviewPanel runId="first" />
+    </QueryClientProvider>,
+  );
+  const user = userEvent.setup();
+  await enterOptionalDraft(user);
+
+  read.mockRejectedValueOnce(new api.ApiError("forbidden", 403));
+  await act(async () => {
+    await client.invalidateQueries({ queryKey: ["estimate-review", "first"] });
+  });
+
+  // A refusal is not a lost connection: the form is removed, not held.
+  const alert = await screen.findByRole("alert");
+  expect(alert.textContent).toContain("อ่านข้อมูลราคาไม่ได้");
+  expect(screen.queryByRole("combobox", { name: "ลานเพิ่มเติม" })).toBeNull();
+
+  // The next good read starts the form empty, so the old draft cannot return.
+  await user.click(within(alert).getByRole("button", { name: "ลองอีกครั้ง" }));
+  await user.click(await screen.findByText(/งานเพิ่มและงานนอกบ้าน/));
+  const decision = screen.getByRole("combobox", {
+    name: "ลานเพิ่มเติม",
+  }) as HTMLSelectElement;
+  expect(decision.value).toBe("PENDING");
+  expect(screen.queryByLabelText("รหัสงานหรือตำแหน่ง")).toBeNull();
+});
 
 function setup(
   status = "PRELIMINARY",

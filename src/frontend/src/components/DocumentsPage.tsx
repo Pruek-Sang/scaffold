@@ -18,6 +18,7 @@ import { DesignChecksPanel } from "./DesignChecksPanel";
 import { ProfessionalInputsPanel } from "./ProfessionalInputsPanel";
 import { DocumentRunSummary } from "./DocumentRunSummary";
 import { useDocumentsQuery } from "./useDocumentsQuery";
+import { revisionText as t } from "./revisionLabels";
 
 interface DocumentsPageProps {
   projectId: string;
@@ -38,6 +39,8 @@ export const DocumentsPage: FC<DocumentsPageProps> = (props) => {
     if (
       identity.isError ||
       !identity.data ||
+      (identity.data.status !== undefined &&
+        identity.data.status !== "completed") ||
       identity.data.project_id !== projectId ||
       identity.data.id !== designRunId
     )
@@ -65,6 +68,9 @@ const DocumentSession: FC<DocumentsPageProps> = ({
     activeFilter,
     designRunId,
     documents,
+    draftsHeld,
+    readOnly,
+    exportsQuery,
     filteredDocuments,
     generateAllMutation,
     generateAllProgress,
@@ -78,6 +84,11 @@ const DocumentSession: FC<DocumentsPageProps> = ({
     setSearch,
   } = useDocumentsQuery(projectId, explicitRunId);
 
+  // Without a run in the address, the schedule may move this page to another run.
+  // Drop the open file in the same render, so it never stands under the new run.
+  if (preview && preview.document.sourceContext?.design_run_id !== designRunId)
+    setPreview(null);
+
   if (!projectId) {
     return (
       <section className="panel data-state">
@@ -87,252 +98,301 @@ const DocumentSession: FC<DocumentsPageProps> = ({
   }
 
   return (
-    <div className="documents-browser" data-testid="documents-browser">
-      <aside className="documents-rail" aria-label="Document filters">
-        <label className="docs-search">
-          <Search aria-hidden="true" size={14} />
-          <span className="sr-only">Search documents</span>
-          <input
-            type="search"
-            placeholder="Search documents"
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-          />
-        </label>
-        {FILTERS.map((filter) => (
-          <button
-            className={
-              filter === activeFilter ? "rail-filter active" : "rail-filter"
-            }
-            type="button"
-            key={filter}
-            onClick={() => setActiveFilter(filter)}
-          >
-            {filter}
-          </button>
-        ))}
-        <div className="documents-package-actions">
-          <button
-            type="button"
-            disabled={!designRunId || generateAllMutation.isPending}
-            onClick={() => generateAllMutation.mutate()}
-          >
-            <PackageCheck aria-hidden="true" size={14} />
-            Generate all
-          </button>
-          {generateAllMutation.isPending ? (
-            <p
-              className="documents-generation-status"
-              data-testid="documents-generation-status"
-              role="status"
-            >
-              {generateAllProgress
-                ? `กำลังสร้างเอกสาร ${generateAllProgress.done}/${generateAllProgress.total} รายการ — เปิดดูไฟล์ที่เสร็จแล้วได้ทันที`
-                : "กำลังสร้างเอกสารจากรุ่นแบบที่เลือก..."}
-            </p>
-          ) : null}
-          {generateAllMutation.isError ? (
-            <p className="documents-generation-error" role="alert">
-              {generateAllMutation.error instanceof Error
-                ? generateAllMutation.error.message
-                : "Document generation did not complete. Try again or inspect the design run."}
-            </p>
-          ) : null}
-          <div className="documents-preview-pack">
+    <>
+      <DocumentRunSummary
+        designRunId={designRunId}
+        documents={documents}
+        schedule={scheduleQuery.data ?? null}
+        readOnly={readOnly}
+      />
+      <div className="documents-browser" data-testid="documents-browser">
+        <aside className="documents-rail" aria-label="Document filters">
+          <label className="docs-search">
+            <Search aria-hidden="true" size={14} />
+            <span className="sr-only">Search documents</span>
+            <input
+              type="search"
+              placeholder="Search documents"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+            />
+          </label>
+          {FILTERS.map((filter) => (
             <button
-              type="button"
-              disabled={!designRunId || packageMutation.isPending}
-              aria-describedby="preview-pack-notice"
-              onClick={() => packageMutation.mutate("preview")}
-            >
-              <Archive aria-hidden="true" size={14} />
-              {packageMutation.isPending &&
-              packageMutation.variables === "preview"
-                ? "กำลังจัดชุดตัวอย่าง…"
-                : "ดาวน์โหลดแบบตัวอย่าง (ZIP)"}
-            </button>
-            <p id="preview-pack-notice">
-              รวมเฉพาะไฟล์ที่พร้อมในรอบนี้{" "}
-              {documents.filter((doc) => doc.status === "live").length}/
-              {documents.length} รายการ รวม PDF, Excel, CAD, IFC และ AutoLISP
-              เมื่อสร้างครบ
-              <strong>ห้ามใช้ยื่นขออนุญาตก่อสร้างหรือใช้ก่อสร้าง</strong>
-            </p>
-          </div>
-          {(["owner", "engineer", "contractor"] as const).map((audience) => (
-            <button
-              key={audience}
-              type="button"
-              disabled={!designRunId || packageMutation.isPending}
-              title={
-                designRunId
-                  ? undefined
-                  : "Run the design model before package download"
+              className={
+                filter === activeFilter ? "rail-filter active" : "rail-filter"
               }
-              onClick={() => {
-                packageMutation.mutate(audience);
-              }}
+              type="button"
+              key={filter}
+              aria-pressed={activeFilter === filter}
+              onClick={() => setActiveFilter(filter)}
             >
-              <Archive aria-hidden="true" size={14} />
-              {audience} zip
+              {filter}
+              <span aria-hidden="true" className="filter-tally">
+                {filter === "All"
+                  ? documents.length
+                  : documents.filter((d) => d.category === filter).length}
+              </span>
             </button>
           ))}
-          {packageMutation.isError && (
-            <p
-              className="documents-generation-error"
-              role="alert"
-              data-testid="package-download-error"
+          <div className="documents-package-actions">
+            <button
+              type="button"
+              disabled={
+                readOnly || !designRunId || generateAllMutation.isPending
+              }
+              onClick={() => generateAllMutation.mutate()}
             >
-              {packageDownloadError(packageMutation.error)}
-            </p>
-          )}
-          <button
-            type="button"
-            data-testid="export-lapin-3d-button"
-            disabled={!designRunId || lapin3dMutation.isPending}
-            title={
-              designRunId
-                ? "Download IFC4 3D model + Lapin parametric intent package"
-                : "Run the design model before 3D Lapin export"
-            }
-            onClick={() => lapin3dMutation.mutate()}
-          >
-            <Box aria-hidden="true" size={14} />
-            Export 3D for Lapin (.zip)
-          </button>
-          {lapin3dMutation.isError && (
-            <p
-              className="documents-generation-error"
-              role="alert"
-              data-testid="lapin-download-error"
-            >
-              Lapin · {packageDownloadError(lapin3dMutation.error)}
-            </p>
-          )}
-        </div>
-      </aside>
-
-      <section className="documents-content" aria-label="Generated documents">
-        <DocumentRunSummary
-          designRunId={designRunId}
-          documents={documents}
-          schedule={scheduleQuery.data ?? null}
-        />
-        {designRunId && (
-          <EstimateReviewPanel key={designRunId} runId={designRunId} />
-        )}
-        {designRunId && (
-          <DesignChecksPanel
-            key={`checks-${designRunId}`}
-            runId={designRunId}
-          />
-        )}
-        {designRunId && (
-          <ProfessionalInputsPanel
-            key={`inputs-${designRunId}`}
-            projectId={projectId}
-            runId={designRunId}
-          />
-        )}
-        {scheduleQuery.isError ? (
-          <div className="documents-inline-error">
-            Could not load project schedule. Documents need the latest project
-            design run.
-          </div>
-        ) : null}
-        {[
-          ...new Set(filteredDocuments.map((document) => document.category)),
-        ].map((category) => {
-          const categoryDocs = filteredDocuments.filter(
-            (document) => document.category === category,
-          );
-          const pendingCodes = categoryDocs
-            .filter((document) => document.status !== "live")
-            .map((document) => document.code);
-          const categoryCodes =
-            pendingCodes.length > 0
-              ? pendingCodes
-              : categoryDocs.map((document) => document.code);
-          const isCategoryRunning =
-            generateCategoryMutation.isPending &&
-            categoryDocs.some((doc) => activeCategoryCodes.includes(doc.code));
-          return (
-            <section
-              className="document-category"
-              aria-label={category}
-              key={category}
-            >
-              <div
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  gap: 12,
-                  marginBottom: 8,
+              <PackageCheck aria-hidden="true" size={14} />
+              Generate all
+            </button>
+            {generateAllMutation.isPending ? (
+              <p
+                className="documents-generation-status"
+                data-testid="documents-generation-status"
+                role="status"
+              >
+                {generateAllProgress
+                  ? `กำลังสร้างเอกสาร ${generateAllProgress.done}/${generateAllProgress.total} รายการ — เปิดดูไฟล์ที่เสร็จแล้วได้ทันที`
+                  : "กำลังสร้างเอกสารจากรุ่นแบบที่เลือก..."}
+              </p>
+            ) : null}
+            {generateAllMutation.isError ? (
+              <p className="documents-generation-error" role="alert">
+                {generateAllMutation.error instanceof Error
+                  ? generateAllMutation.error.message
+                  : "Document generation did not complete. Try again or inspect the design run."}
+              </p>
+            ) : null}
+            <div className="documents-preview-pack">
+              <button
+                type="button"
+                disabled={!designRunId || packageMutation.isPending}
+                aria-describedby="preview-pack-notice"
+                onClick={() => packageMutation.mutate("preview")}
+              >
+                <Archive aria-hidden="true" size={14} />
+                {packageMutation.isPending &&
+                packageMutation.variables === "preview"
+                  ? "กำลังจัดชุดตัวอย่าง…"
+                  : "ดาวน์โหลดแบบตัวอย่าง (ZIP)"}
+              </button>
+              <p id="preview-pack-notice">
+                รวมเฉพาะไฟล์ที่พร้อมในรอบนี้{" "}
+                {documents.filter((doc) => doc.status === "live").length}/
+                {documents.length} รายการ รวม PDF, Excel, CAD, IFC และ AutoLISP
+                เมื่อสร้างครบ
+                <strong>ห้ามใช้ยื่นขออนุญาตก่อสร้างหรือใช้ก่อสร้าง</strong>
+              </p>
+            </div>
+            {(["owner", "engineer", "contractor"] as const).map((audience) => (
+              <button
+                key={audience}
+                type="button"
+                disabled={readOnly || !designRunId || packageMutation.isPending}
+                title={
+                  designRunId
+                    ? undefined
+                    : "Run the design model before package download"
+                }
+                onClick={() => {
+                  packageMutation.mutate(audience);
                 }}
               >
-                <h2>{category}</h2>
-                {designRunId ? (
-                  <button
-                    type="button"
-                    className="rail-filter"
-                    data-testid={`generate-category-${category}`}
-                    disabled={
-                      generateAllMutation.isPending ||
-                      generateCategoryMutation.isPending ||
-                      generateOneMutation.isPending
-                    }
-                    onClick={() =>
-                      generateCategoryMutation.mutate(categoryCodes)
-                    }
-                  >
-                    {isCategoryRunning
-                      ? `กำลังสร้างหมวด ${category}...`
-                      : pendingCodes.length > 0
-                        ? `สร้างหมวดนี้ (${pendingCodes.length})`
-                        : `สร้างซ้ำทั้งหมวด (${categoryDocs.length})`}
-                  </button>
-                ) : null}
-              </div>
-              <div className="artifact-grid">
-                {categoryDocs.map((document) => (
-                  <DocumentCard
-                    key={document.code}
-                    document={document}
-                    isGenerating={
-                      (generateAllMutation.isPending &&
-                        document.status !== "live" &&
-                        document.generateAll !== false) ||
-                      (generateCategoryMutation.isPending &&
-                        activeCategoryCodes.includes(document.code) &&
-                        document.status !== "live") ||
-                      (generateOneMutation.isPending &&
-                        generateOneMutation.variables === document.code)
-                    }
-                    disabledReason={
-                      designRunId
-                        ? undefined
-                        : "Run the design model before generating documents"
-                    }
-                    onGenerate={() => generateOneMutation.mutate(document.code)}
-                    onPreview={() => setPreview({ document, state: "loading" })}
-                  />
-                ))}
-              </div>
-            </section>
-          );
-        })}
-      </section>
+                <Archive aria-hidden="true" size={14} />
+                {audience} zip
+              </button>
+            ))}
+            {packageMutation.isError && (
+              <p
+                className="documents-generation-error"
+                role="alert"
+                data-testid="package-download-error"
+              >
+                {packageDownloadError(packageMutation.error)}
+              </p>
+            )}
+            <button
+              type="button"
+              data-testid="export-lapin-3d-button"
+              disabled={readOnly || !designRunId || lapin3dMutation.isPending}
+              title={
+                designRunId
+                  ? "Download IFC4 3D model + Lapin parametric intent package"
+                  : "Run the design model before 3D Lapin export"
+              }
+              onClick={() => lapin3dMutation.mutate()}
+            >
+              <Box aria-hidden="true" size={14} />
+              Export 3D for Lapin (.zip)
+            </button>
+            {lapin3dMutation.isError && (
+              <p
+                className="documents-generation-error"
+                role="alert"
+                data-testid="lapin-download-error"
+              >
+                Lapin · {packageDownloadError(lapin3dMutation.error)}
+              </p>
+            )}
+          </div>
+        </aside>
 
-      {preview ? (
-        <DocumentPreviewModal
-          documents={documents}
-          preview={preview}
-          onClose={() => setPreview(null)}
-          onPreviewChange={setPreview}
-        />
-      ) : null}
-    </div>
+        <section className="documents-content" aria-label="Generated documents">
+          {draftsHeld && (
+            <p role="status">
+              อ่านรุ่นปัจจุบันไม่ได้ชั่วคราว ค่าที่กรอกยังอยู่
+              แต่แก้หรือส่งไม่ได้จนกว่าจะยืนยันรุ่นนี้ได้{" "}
+              <button
+                type="button"
+                disabled={scheduleQuery.isFetching}
+                onClick={() => void scheduleQuery.refetch()}
+              >
+                {t.retry}
+              </button>
+            </p>
+          )}
+          {designRunId && (
+            <EstimateReviewPanel
+              key={designRunId}
+              runId={designRunId}
+              {...{ draftsHeld, readOnly }}
+            />
+          )}
+          {designRunId && (
+            <DesignChecksPanel
+              key={`checks-${designRunId}`}
+              runId={designRunId}
+            />
+          )}
+          {designRunId && (!readOnly || draftsHeld) && (
+            <fieldset
+              key={`inputs-${designRunId}`}
+              disabled={readOnly}
+              style={{ border: 0, margin: 0, minWidth: 0, padding: 0 }}
+            >
+              <ProfessionalInputsPanel
+                projectId={projectId}
+                runId={designRunId}
+              />
+            </fieldset>
+          )}
+          {scheduleQuery.isError ? (
+            <div className="documents-inline-error">
+              Could not load project schedule. Documents need the latest project
+              design run.
+            </div>
+          ) : null}
+          {exportsQuery.isError && (
+            <p role="alert">
+              {t.exportError}{" "}
+              <button type="button" onClick={() => void exportsQuery.refetch()}>
+                {t.retry}
+              </button>
+            </p>
+          )}
+          {filteredDocuments.length === 0 && <p role="status">{t.noMatch}</p>}
+          {[
+            ...new Set(filteredDocuments.map((document) => document.category)),
+          ].map((category) => {
+            const categoryDocs = filteredDocuments.filter(
+              (document) => document.category === category,
+            );
+            const pendingCodes = categoryDocs
+              .filter((document) => document.status !== "live")
+              .map((document) => document.code);
+            const categoryCodes =
+              pendingCodes.length > 0
+                ? pendingCodes
+                : categoryDocs.map((document) => document.code);
+            const isCategoryRunning =
+              generateCategoryMutation.isPending &&
+              categoryDocs.some((doc) =>
+                activeCategoryCodes.includes(doc.code),
+              );
+            return (
+              <section
+                className="document-category"
+                aria-label={category}
+                key={category}
+              >
+                <div
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    gap: 12,
+                    marginBottom: 8,
+                  }}
+                >
+                  <h2>{category}</h2>
+                  {designRunId && !readOnly ? (
+                    <button
+                      type="button"
+                      className="rail-filter"
+                      data-testid={`generate-category-${category}`}
+                      disabled={
+                        generateAllMutation.isPending ||
+                        generateCategoryMutation.isPending ||
+                        generateOneMutation.isPending
+                      }
+                      onClick={() =>
+                        generateCategoryMutation.mutate(categoryCodes)
+                      }
+                    >
+                      {isCategoryRunning
+                        ? `กำลังสร้างหมวด ${category}...`
+                        : pendingCodes.length > 0
+                          ? `สร้างหมวดนี้ (${pendingCodes.length})`
+                          : `สร้างซ้ำทั้งหมวด (${categoryDocs.length})`}
+                    </button>
+                  ) : null}
+                </div>
+                <div className="artifact-grid">
+                  {categoryDocs.map((document) => (
+                    <DocumentCard
+                      key={document.code}
+                      readOnly={readOnly}
+                      document={document}
+                      isGenerating={
+                        (generateAllMutation.isPending &&
+                          document.status !== "live" &&
+                          document.generateAll !== false) ||
+                        (generateCategoryMutation.isPending &&
+                          activeCategoryCodes.includes(document.code) &&
+                          document.status !== "live") ||
+                        (generateOneMutation.isPending &&
+                          generateOneMutation.variables === document.code)
+                      }
+                      disabledReason={
+                        designRunId
+                          ? undefined
+                          : "Run the design model before generating documents"
+                      }
+                      onGenerate={() =>
+                        generateOneMutation.mutate(document.code)
+                      }
+                      onPreview={() =>
+                        setPreview({ document, state: "loading" })
+                      }
+                    />
+                  ))}
+                </div>
+              </section>
+            );
+          })}
+        </section>
+
+        {preview ? (
+          <DocumentPreviewModal
+            documents={documents}
+            preview={preview}
+            onClose={() => setPreview(null)}
+            onPreviewChange={setPreview}
+          />
+        ) : null}
+      </div>
+    </>
   );
 };
 

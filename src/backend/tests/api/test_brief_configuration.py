@@ -389,11 +389,135 @@ async def test_preview_is_read_only_and_submit_is_a_single_governed_turn(
               "site.vehicle_access_side": "left", "site.wastewater_tank_side": "right", "solar.intent": "none"}
     text = "บ้านชั้นเดียว 2 ห้องนอน 1 ห้องน้ำ อยู่ 3 คน ที่ดิน กว้าง 12 ลึก 20 เมตร หน้าบ้านหันทิศใต้ งบ 3 ล้านบาท"
     query = select(func.count(BriefMappingRun.id)).where(BriefMappingRun.project_id == UUID(project["id"]))
+    # A study has real floor geometry but must not act as consent to save a pilot.
+    from shapely.geometry import Polygon
+
+    reference = {"archetype_id": "SC-1F-HIP", "catalog_version": "1.0.1"}
+    for width, status in [(14, "TOO_SMALL"), (15.5, "CHECKED_RECTANGLE")]:
+        reply = await async_client.post(root + "/configuration-preview", headers=auth_headers_fixture, json={
+            "content": "บ้านชั้นเดียว 3 ห้องนอน 2 ห้องน้ำ",
+            "fields": {"site.plot_width_m": width, "site.plot_depth_m": 17},
+            "reference": reference,
+        })
+        assert reply.status_code == 200, reply.text
+        review = reply.json()["review"]
+        assert not review["reference"]["pilot_layout_supported"]
+        assert "pilot" not in review and "interior" not in review
+        study = review["frame_study"]
+        assert study["status"] == "PRELIMINARY_HOLD"
+        assert (study["width_m"], study["depth_m"], study["lot"]) == (11.5, 10.5, status)
+        assert study["required_width_m"] == 15.5
+        plans = study["sides"]
+        assert plans["left"]["areas_m2"] == plans["right"]["areas_m2"]
+        for hand, plan in plans.items():
+            assert plan["circulation"] == "complete"
+            assert sum(plan["areas_m2"].values()) == pytest.approx(120.75)
+            assert plan["gross_m2"] == 120.75
+            areas = plan["areas_m2"]
+            assert areas["carport"] == 30.25 and areas["terrace"] == 3.36
+            assert areas["interior"] == pytest.approx(72.89)
+            uses = [room["type"] for room in plan["rooms"]]
+            assert (uses.count("bedroom"), uses.count("bathroom")) == (3, 2)
+            shapes = {r["code"]: Polygon(r["clear_polygon_m"]) for r in plan["rooms"]}
+            for room in plan["rooms"]:
+                assert shapes[room["code"]].area == pytest.approx(room["net_m2"])
+            bay = shapes["PARK-01"]
+            assert bay.bounds[0] == pytest.approx(0.15 if hand == "left" else 5.85)
+            assert sum(p.area for p in shapes.values()) == pytest.approx(
+                areas["interior"] + areas["carport"] + areas["terrace"])
+        assert (await test_session.execute(query)).scalar_one() == 0
+
+    for key, gross, bay_area, baths, count in (
+        ("SC-1F-TROPICAL", 150, 30.25, 3, 2),
+        ("SC-1F-NORDIC", 126.5, 30.25, 2, 2),
+        ("SC-1F-MODERN", 120.75, 16.5, 2, 1),
+        ("SC-1F-COURTYARD", 192, 33, 3, 2),
+    ):
+        reply = await async_client.post(root + "/configuration-preview", headers=auth_headers_fixture, json={
+            "content": "บ้านชั้นเดียว",
+            "reference": {**reference, "archetype_id": key},
+        })
+        assert reply.status_code == 200, reply.text
+        review = reply.json()["review"]
+        assert "pilot" not in review and not review["reference"]["pilot_layout_supported"]
+        study = review["frame_study"]
+        assert study["lot"] == "NEEDS_REVIEW" and study["parking_count"] == count
+        plans = study["sides"]
+        assert plans["left"]["areas_m2"] == plans["right"]["areas_m2"]
+        for plan in plans.values():
+            assert plan["circulation"] == "complete"
+            assert plan["gross_m2"] == gross
+            assert sum(plan["areas_m2"].values()) == pytest.approx(gross)
+            assert plan["areas_m2"]["carport"] == bay_area
+            assert sum(r["type"] == "bathroom" for r in plan["rooms"]) == baths
+            assert sum(r["type"] == "bedroom" for r in plan["rooms"]) == 3
+            net = sum(Polygon(r["clear_polygon_m"]).area for r in plan["rooms"] if r["category"] == "interior")
+            assert plan["areas_m2"]["interior"] == pytest.approx(net)
+            yard = plan["areas_m2"]["courtyard"]
+            assert yard == pytest.approx(4.2 * 3.25 if key == "SC-1F-COURTYARD" else 0)
+            assert net < gross - bay_area - yard
+        assert (await test_session.execute(query)).scalar_one() == 0
+
+    for key, gross, top_area, parking_area, tall_space in (
+        ("SC-2F-SHED", 104.5, 104.5, 30.25, 0),
+        ("SC-2F-MODGABLE", 90, 90, 30.25, 0),
+        ("SC-2F-LOFT", 115, 115 - 4.23 * 3.4, 19.25, 4.05 * 4.35),
+        ("SC-2F-DBLVOL", 121, 121, 30.25, 1.85 * 3.15),
+        ("SC-2F-SPLIT", 143.75, 66.7, 30.25, 0),
+    ):
+        reply = await async_client.post(root + "/configuration-preview", headers=auth_headers_fixture, json={
+            "content": "บ้านสองชั้น",
+            "reference": {**reference, "archetype_id": key},
+        })
+        assert reply.status_code == 200, reply.text
+        review = reply.json()["review"]
+        assert "pilot" not in review and not review["reference"]["pilot_layout_supported"]
+        plans = review["frame_study"]["sides"]
+        assert set(plans) == {"left", "right"}
+        assert plans["left"]["interior_total_m2"] == plans["right"]["interior_total_m2"]
+        for hand, ground in plans.items():
+            upper = ground["upper"]
+            if key == "SC-2F-SPLIT":
+                assert review["frame_study"]["primary_hand"] == "right"
+                wing = Polygon(upper["outline_m"])
+                assert wing.bounds[0] == pytest.approx(0 if hand == "left" else 6.7)
+                parking, = [r for r in ground["rooms"] if r["type"] == "parking"]
+                assert wing.covers(Polygon(parking["clear_polygon_m"]))
+            assert ground["stair"]["reservation_polygon_m"] == upper["stair"]["reservation_polygon_m"]
+            assert upper["areas_m2"]["void"] > 0 and upper["areas_m2"]["stairs"] > 0
+            assert upper["areas_m2"]["carport"] == 0 and ground["areas_m2"]["carport"] == parking_area
+            open_spaces = [r for r in upper["rooms"] if r["category"] == "void"]
+            assert sum(r["net_m2"] for r in open_spaces) == pytest.approx(tall_space)
+            assert upper["areas_m2"]["void"] > tall_space
+            for space in open_spaces:
+                volume = Polygon(space["clear_polygon_m"])
+                assert any(Polygon(r["clear_polygon_m"]).covers(volume)
+                           for r in ground["rooms"] if r["type"] in ("foyer", "living_room"))
+                assert not volume.intersects(Polygon(upper["stair"]["slab_opening_polygon_m"]))
+            assert ground["areas_m2"]["void"] == 0
+            assert ground["interior_total_m2"] == pytest.approx(
+                ground["areas_m2"]["interior"] + upper["areas_m2"]["interior"])
+            for level, footprint in ((ground, gross), (upper, top_area)):
+                assert level["circulation"] == "complete"
+                assert level["gross_m2"] == pytest.approx(footprint)
+                assert Polygon(level["outline_m"]).area == pytest.approx(footprint)
+                assert sum(level["areas_m2"].values()) == pytest.approx(footprint)
+                assert len([o for o in level["openings"] if o["subtype"] == "stair_passage"]) == 1
+                stair = level["stair"]
+                assert stair["headroom"] == "needs_data"
+                assert stair["riser_count"] * stair["rise_mm"] == stair["level_mm"]
+                assert len(stair["treads_m"]) == stair["riser_count"] - 2
+                shaft = Polygon(stair["reservation_polygon_m"])
+                for room in level["rooms"]:
+                    assert Polygon(room["clear_polygon_m"]).intersection(shaft).area == 0
+        assert (await test_session.execute(query)).scalar_one() == 0
+
     for intent in ("installed", "none"):
         preview = await async_client.post(root + "/configuration-preview", headers=auth_headers_fixture,
             json={"content": text, "fields": {**fields, "solar.intent": intent}, "reference": REFERENCE})
         assert preview.status_code == 200, preview.text
         data = preview.json()
+        assert "frame_study" not in data["review"]
         # A house drafted on the web must use the frame that a later room swap requires.
         assert data["review"]["pilot"] == {
             **REFERENCE, "frame_study": "fixed-frame-1217-v1", "footprint_width_m": 10.5, "footprint_depth_m": 10.5}

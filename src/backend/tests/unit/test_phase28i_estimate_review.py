@@ -1889,6 +1889,130 @@ async def test_boq_database_draft_prices_exact_measured_finishes_once(test_sessi
     assert priced["subtotal_thb"] == 1150 and "provisional" not in priced["preliminary_estimate"]
 
 
+def _exercise_optional_scope(data, review, quote):
+    from copy import deepcopy
+    from io import BytesIO
+    from openpyxl import load_workbook
+    from pydantic import ValidationError
+    from app.services.calculators.optional_scope import OptionalDraft, optional_context, optional_review
+    from app.services.generators.optional_boq import optional_workbook
+
+    data = deepcopy(data)
+    data.project_id, data.spec_id = uuid4(), uuid4()
+    data.has_ev = True
+    data.calc_results["solar"] = {"intent": "ready"}
+    data.calc_results["electrical"] = {"coordination_devices": [{"id": "P-L01"}]}
+    saved = dict(review, prices=[dict(ref="a", name="สายไฟ", amount=100)],
+                 edition="frozen", run=str(data.design_run_id), status="PRELIMINARY",
+                 subtotal_thb=100, included_thb=0, vat_thb=7, boq_budget=quote)
+    identity = dict(run_id=data.design_run_id, spec_id=data.spec_id,
+                    project_id=data.project_id, edition="frozen")
+    original = deepcopy(saved)
+    assert len(optional_context(data, saved)["scopes"]) == 10
+    first = optional_review(data, saved, OptionalDraft(**identity, rows=[]))
+    assert len(first.rows) == 10 and all(r.status == "PENDING" and r.amount_thb is None for r in first.rows)
+    assert first.base_total_thb == first.combined_total_thb == quote["budget_total_thb"]
+
+    def select(code, ref, **changes):
+        return dict(dict(code=code, refs=ref, detail="=not_a_formula", decision="ADD", quantity=1,
+                         rate=100, source="draft source", checked=True), **changes)
+
+    rows = [
+        select("FENCE", "north-1", quantity="2.005", rate="1.00"),
+        select("YARD", "new-east", quantity=10),  # same area as roof, different identity
+        select("LIGHT", "P-l01"),
+        select("PV", "new", pv_stage="ready"),
+        select("EV", "new-ev"),
+        select("GATE", "pipe_fitting"),
+        select("BACKUP", "battery-1", rate=None),
+        select("DATA", "duct-x, duct-y"),
+        select("CCTV", " Duct-x"),
+        select("LPS", "rod-1", source=""),
+    ]
+    draft = OptionalDraft(**identity, rows=rows)
+    result = optional_review(data, saved, draft)
+    by_code = {item.code: item for item in result.rows}
+    assert result.payable is False and result.status == "INCOMPLETE"
+    assert result.additional_before_vat_thb == 1002.01
+    assert by_code["FENCE"].amount_thb == 2.01 and by_code["YARD"].amount_thb == 1000
+    assert result.combined_total_thb == pytest.approx(
+        result.base_total_thb + 1002.01 + result.additional_vat_thb
+    )
+    for code in ("LIGHT", "DATA", "CCTV", "GATE", "EV", "PV"):
+        assert by_code[code].status == "REVIEW" and by_code[code].amount_thb is None
+    for code in ("BACKUP", "LPS"):
+        assert by_code[code].quantity == 1 and by_code[code].status == "UNPRICED"
+        assert by_code[code].amount_thb is None
+    book = load_workbook(BytesIO(optional_workbook(result, saved)))
+    assert book["งานเพิ่ม"]["F3"].data_type == "s" and book["งานเพิ่ม"]["F3"].value == "=not_a_formula"
+    assert book["งานเพิ่ม"]["L3"].value == 2.01 and book["งานเพิ่ม"]["L12"].value is None
+    assert book["สรุป"]["B13"].value == pytest.approx(result.combined_total_thb)
+
+    # The base bill already paves the parking bay and the terrace, both 10 m2.
+    bay, deck, spare = uuid4(), uuid4(), uuid4()
+    paved = deepcopy(data)
+    paved.calc_results["boq"]["items"] += [{
+        "item_id": f"BOQ-ARCH-FLOOR-{key}", "kind": "floor_finish", "section": "floor_finish",
+        "quantity_evidence_id": f"boq.floor_finish.{key}", "quantity": 10, "unit": "m2",
+        "quantity_trace": {str(key): 10},
+    } for key in (bay, deck)]
+    paved.rooms = [{"id": bay, "name": "Parking", "room_type": "parking", "floor_number": 1}]
+    paved.spec_json = {**paved.spec_json, "architecture_geometry": {"rooms": [
+        {"id": str(bay), "room_code": "PARK-01", "name": "Parking", "room_type": "parking"},
+        {"id": str(deck), "room_code": "TER-01", "name": "Front deck", "room_type": "terrace"},
+        {"id": str(spare), "room_code": "PARK-02", "name": "Second bay", "room_type": "parking"},
+    ]}}
+    before = deepcopy(paved)
+
+    def added(code, ref):
+        answer = optional_review(paved, saved, OptionalDraft(**identity, rows=[select(code, ref, quantity=10)]))
+        return answer, next(row for row in answer.rows if row.code == code)
+
+    for ref in (f"boq.floor_finish.{bay}", f"BOQ-ARCH-FLOOR-{bay}", str(bay), str(bay).upper(), " park-01 ",
+                "Parking", "carport", "ที่จอดรถ", "ที่จอดรถ (ชั้น 1)", "โรงรถ", "drive-east, PARK-01",
+                str(deck), "TER-01", "Front deck", "เฉลียง"):
+        answer, line = added("YARD", ref)
+        assert line.status == "REVIEW" and line.amount_thb is None and "ซ้ำกับงาน" in line.reason, ref
+        assert answer.combined_total_thb == answer.base_total_thb == result.base_total_thb
+    # An equal area is not a duplicate, and neither is a bay that the bill never measured.
+    # A lamp may name the bay it lights, because paving and lighting are separate work.
+    for code, ref in (("YARD", "drive-east"), ("YARD", "P-L01-apron"), ("YARD", "PARK-02"), ("LIGHT", "PARK-01")):
+        answer, line = added(code, ref)
+        assert line.status == "PROVISIONAL" and line.amount_thb == 1000, ref
+        assert answer.base_total_thb == result.base_total_thb and answer.additional_before_vat_thb == 1000
+    assert vars(paved) == vars(before)
+    # Every room type of one BOQ floor group answers to the same common names, whatever the room is called.
+    for bay_type, deck_type in (("garage", "balcony"), ("carport", "porch"), (" Garage ", "veranda")):
+        paved = deepcopy(before)
+        frozen_bay, frozen_deck, _ = paved.spec_json["architecture_geometry"]["rooms"]
+        for room in (paved.rooms[0], frozen_bay):
+            room.update(name="Bay A", room_type=bay_type)
+        frozen_deck.update(name="Deck A", room_type=deck_type)
+        for ref in ("Bay A", "PARK-01", "parking", "garage", "carport", "ที่จอดรถ", "โรงรถ",
+                    "Deck A", "ระเบียง", "เฉลียง"):
+            answer, line = added("YARD", ref)
+            assert line.status == "REVIEW" and line.amount_thb is None and "ซ้ำกับงาน" in line.reason, (bay_type, ref)
+            assert answer.combined_total_thb == result.base_total_thb
+        # The same 10 m2 at another place is separate work, and so is the bay that the bill never measured.
+        for ref in ("Bay B", "drive-east", "PARK-02"):
+            answer, line = added("YARD", ref)
+            assert line.status == "PROVISIONAL" and line.amount_thb == 1000, (bay_type, ref)
+    # Without a measured bay, its common name is free.
+    paved = deepcopy(before)
+    paved.calc_results["boq"]["items"] = [
+        row for row in paved.calc_results["boq"]["items"] if str(bay) not in (row.get("quantity_trace") or {})]
+    assert added("YARD", "โรงรถ")[1].status == "PROVISIONAL"
+    assert saved == original
+    for key in identity:
+        other = {**identity, key: "stale" if key == "edition" else uuid4()}
+        with pytest.raises(ValueError, match="source BOQ"):
+            optional_review(data, saved, OptionalDraft(**other, rows=rows))
+    for invalid in ([rows[0], rows[0]], [select("YARD", "yard", rate=-1)],
+                    [select("GATE", "gate", quantity="0.5")], [select("OTHER", "unknown")]):
+        with pytest.raises(ValidationError):
+            OptionalDraft(**identity, rows=invalid)
+
+
 @pytest.mark.asyncio
 async def test_budget_prices_missing_work_once_without_repricing_the_project(test_session):
     from app.services.calculators.boq_budget import build_budget
@@ -1935,6 +2059,7 @@ async def test_budget_prices_missing_work_once_without_repricing_the_project(tes
 
     verify(quote)
     verify({**quote, "items": list(reversed(quote["items"]))})
+    _exercise_optional_scope(data, review, quote)
 
     from app.services.calculators.public_price_reference import septic_price_snapshot
 

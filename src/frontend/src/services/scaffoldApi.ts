@@ -627,6 +627,66 @@ export type HouseReferencePayload = {
   catalog_version: string;
   selected_view_id?: string;
 };
+export type StudyRoom = {
+  code: string;
+  type: string;
+  category: string;
+  clear_polygon_m: [number, number][];
+  net_m2: number;
+};
+export type StudyFloor = {
+  outline_m: [number, number][];
+  rooms: StudyRoom[];
+  openings: {
+    axis_m: [[number, number], [number, number]];
+    subtype: string;
+  }[];
+  stair?: {
+    level_mm: number;
+    riser_count: number;
+    rise_mm: number;
+    going_mm: number;
+    access_width_mm: number;
+    reservation_polygon_m: [number, number][];
+    slab_opening_polygon_m: [number, number][];
+    treads_m: [number, number][][];
+  };
+  gross_m2: number;
+  areas_m2: {
+    interior: number;
+    carport: number;
+    terrace: number;
+    thresholds: number;
+    walls: number;
+    stairs: number;
+    void: number;
+    courtyard: number;
+  };
+};
+export type FrameStudy = {
+  archetype_id: string;
+  primary_hand: "left" | "right";
+  profile:
+    | "single"
+    | "courtyard"
+    | "two_storey"
+    | "loft"
+    | "double_height"
+    | "split_wings";
+  catalog_version: string;
+  status: "PRELIMINARY_HOLD";
+  parking_count: 1 | 2;
+  width_m: number;
+  depth_m: number;
+  wall_mm: number;
+  required_width_m: number;
+  required_depth_m: number;
+  lot: "NEEDS_REVIEW" | "TOO_SMALL" | "CHECKED_RECTANGLE";
+  sides: Record<
+    "left" | "right",
+    StudyFloor & { upper?: StudyFloor; interior_total_m2: number }
+  >;
+};
 export type CardPreview = {
   rows: CardRow[];
   review: {
@@ -643,6 +703,7 @@ export type CardPreview = {
       views_manifest_sha256?: string;
       assumptions_status?: string;
     };
+    frame_study?: FrameStudy;
     pilot?: Omit<PilotLayoutRequest, "area_policy" | "mirror_x">;
     interior?: {
       archetype_id: string;
@@ -815,12 +876,12 @@ export async function commitBoundedLayout(
 export async function fetchDesignRunIdentity(
   runId: string,
   signal: AbortSignal,
-) {
-  const { id, project_id } = await apiRequest<DesignRunResponse>(
+): Promise<{ id: string; project_id: string; status?: string }> {
+  const { id, project_id, status } = await apiRequest<DesignRunResponse>(
     `/design-runs/${encodeURIComponent(runId)}`,
     { signal },
   );
-  return { id, project_id };
+  return { id, project_id, status };
 }
 
 export type InputRecord = {
@@ -1039,6 +1100,7 @@ export type EstimateEntry = {
   region_label?: string | null;
   source_unit_label?: string | null;
   vat_label?: string | null;
+  vat_basis?: string | null;
   ref: string;
   name: string;
   status: string;
@@ -1054,7 +1116,18 @@ export type EstimateEntry = {
   reason?: string;
 };
 
+export type OptionalContext = {
+  project_id: string;
+  spec_id: string;
+  run_id: string;
+  edition: string;
+  solar: string;
+  ev: string;
+  scopes: { code: string; label: string; unit: string; hint: string }[];
+};
+
 export interface EstimateReview {
+  optional_scope?: OptionalContext | null;
   boq_budget?: {
     run: string;
     status: "PROVISIONAL" | "INCOMPLETE";
@@ -1120,6 +1193,8 @@ export interface EstimateReview {
   pending_count: number;
   priced_count: number;
   scope_open_count: number;
+  /** References whose price row disagrees with its source quantity, rate or total. */
+  conflicts?: string[];
   prices: EstimateEntry[];
   pending: EstimateEntry[];
   scope: EstimateEntry[];
@@ -1164,11 +1239,13 @@ export async function fetchExportBatchStatus(
 export async function generateDesignRunExport(
   designRunId: string,
   documentCode: string,
+  signal?: AbortSignal,
 ): Promise<ExportRead> {
   return apiRequest<ExportRead>(
     `${runExportsPath(designRunId)}/${documentCode}`,
     {
       method: "POST",
+      signal,
     },
   );
 }
@@ -1235,27 +1312,35 @@ export async function downloadProjectPackage(
   projectId: string,
   audience: PackageAudience,
   runId: string,
+  signal?: AbortSignal,
 ): Promise<Blob> {
   // Name the open run. Without it the server sends the active design instead.
   return apiBlobRequest(
     `/projects/${projectId}/packages/${audience}.zip?run_id=${encodeURIComponent(runId)}`,
     { projectId, audience, runId },
+    signal,
   );
 }
 
 export async function downloadLapin3dPackage(
   designRunId: string,
+  signal?: AbortSignal,
 ): Promise<Blob> {
-  return apiBlobRequest(`/design-runs/${designRunId}/bim/lapin-package.zip`, {
-    audience: "lapin",
-    runId: designRunId,
-  });
+  return apiBlobRequest(
+    `/design-runs/${designRunId}/bim/lapin-package.zip`,
+    {
+      audience: "lapin",
+      runId: designRunId,
+    },
+    signal,
+  );
 }
 
 export async function downloadExportFile(
   exportId: string,
+  signal?: AbortSignal,
 ): Promise<ExportDownload> {
-  return apiBinaryRequest(`/exports/${exportId}/download`, "*/*");
+  return apiBinaryRequest(`/exports/${exportId}/download`, "*/*", { signal });
 }
 
 export async function fetchCommandSurfaceSnapshot(
@@ -1401,7 +1486,7 @@ export async function fetchCanvasData(
   runId?: string,
   signal?: AbortSignal,
 ): Promise<CanvasDataDTO> {
-  const query = runId ? `?run_id=${runId}` : "";
+  const query = runId ? `?run_id=${encodeURIComponent(runId)}` : "";
   return apiRequest<CanvasDataDTO>(
     `/projects/${projectId}/canvas-data${query}`,
     { signal },
@@ -1514,12 +1599,14 @@ export function packageDownloadError(error: unknown): string {
 async function apiBlobRequest(
   path: string,
   scope: PackageScope,
+  signal?: AbortSignal,
 ): Promise<Blob> {
   const headers = new Headers({ Accept: "application/zip" });
   const response = await sendRequest(path, {
     credentials: "include",
     headers,
     method: "GET",
+    signal,
   });
   if (!response.ok) throw await toApiError(response);
 
@@ -1613,16 +1700,41 @@ async function apiBlobRequest(
   return new Blob([bytes], { type: "application/zip" });
 }
 
+export async function downloadOptionalBoq(
+  runId: string,
+  body: unknown,
+): Promise<ExportDownload> {
+  const media =
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+  const file = await apiBinaryRequest(
+    `/design-runs/${encodeURIComponent(runId)}/boq/optional?workbook=true`,
+    media,
+    { method: "POST", body },
+  );
+  if (
+    !file.contentType.startsWith(media) ||
+    file.filename !== `BOQ-optional-${runId}.xlsx` ||
+    file.blob.size === 0
+  )
+    throw new Error("เอกสารงานเพิ่มไม่ตรงกับรุ่น");
+  return file;
+}
+
 async function apiBinaryRequest(
   path: string,
   accept: string,
   options: ApiRequestOptions = {},
 ): Promise<ExportDownload> {
+  const headers = new Headers({ Accept: accept });
+  if (options.body !== undefined)
+    headers.set("Content-Type", "application/json");
   const response = await sendRequest(
     path,
     {
       credentials: "include",
-      headers: new Headers({ Accept: accept }),
+      headers,
+      body:
+        options.body === undefined ? undefined : JSON.stringify(options.body),
       method: options.method ?? "GET",
       signal: options.signal,
     },

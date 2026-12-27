@@ -1,0 +1,93 @@
+.scope-editor {
+  margin-block: 0.85rem;
+  container-type: inline-size;
+  font-variant-numeric: tabular-nums;
+}
+
+.scope-editor fieldset {
+  margin: 0;
+  border: 0;
+  border-top: 1px solid #8b9ca950;
+  padding: 0.5rem 0;
+  min-width: 0;
+}
+
+.scope-editor :is(input, select) {
+  background-color: var(--surface, Canvas);
+  color: inherit;
+  font: inherit;
+  border: 1px solid #829a9e;
+  padding: 0.45rem;
+  border-radius: 5px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.scope-line,
+.scope-line label,
+.scope-fields {
+  display: grid;
+  gap: 0.6rem;
+  align-items: center;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.scope-line label {
+  font-weight: 600;
+}
+.scope-line span {
+  font-size: 0.85rem;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.scope-fields {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  padding: 0.5rem 0.85rem 0.9rem;
+  background: #4275810b;
+  margin-top: 0.55rem;
+}
+.scope-fields label {
+  display: grid;
+  gap: 0.3rem;
+  font-size: 0.89rem;
+}
+.scope-fields p,
+.scope-fields .scope-check {
+  grid-column: 1/-1;
+}
+.scope-fields .scope-check {
+  display: flex;
+  align-items: center;
+}
+.scope-actions {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  margin-top: 0.8rem;
+}
+.scope-actions button:not(:first-child) {
+  border: 1px solid #829a9e;
+  background: transparent;
+  color: inherit;
+}
+.scope-actions button:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+.scope-total {
+  padding: 0.5rem 1rem;
+  background: #1978680f;
+  border-left: 3px solid #197868;
+}
+.scope-total strong {
+  display: block;
+}
+@container (max-width: 630px) {
+  .scope-line {
+    grid-template-columns: 1fr;
+  }
+  .scope-line span {
+    text-align: left;
+  }
+}
