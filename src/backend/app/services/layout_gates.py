@@ -226,6 +226,33 @@ async def _pipes(db: AsyncSession, context: GateContext) -> list[str]:
     return problems
 
 
+def _name_unproved_sheets(gaps: list[str], sheets: dict[str, list[str]], files: list[bytes]) -> list[str]:
+    """Say after each sheet why the source run does not account for its missing data.
+
+    ``gaps`` holds one line per open sheet in name order, and keeps that length. ``files`` holds the
+    draft's package, then the source run's package when a usable one was found.
+    """
+    from app.services.drawing_review import missing_source_data
+
+    marker = "no_unresolved_source_markers"
+    unproved = {name for name, criteria in sheets.items() if marker in criteria}
+    if not unproved:
+        return gaps
+    if len(files) < 2:
+        # The export map also skips a damaged row, so this does not say that none was ever issued.
+        reason = "no usable FLR-PLAN-DXF export was found for the source run"
+    else:
+        now, before = (missing_source_data(package) for package in files)
+        if now is None or before is None:
+            owner = "draft" if now is None else "source run"
+            reason = f"the open sheets of the {owner} do not all wait for named source data alone, so none was matched"
+        else:
+            unproved = {name for name in unproved if now.get(name, set()) - before.get(name, set())}
+            reason = "the source run does not print all of this missing data on the same sheet"
+    return [f"{gap} ({marker}: {reason})" if name in unproved else gap
+            for name, gap in zip(sorted(sheets), gaps, strict=True)]
+
+
 @register_gate("DRAWINGS")
 async def _drawings(db: AsyncSession, context: GateContext) -> list[str]:
     from app.services.cross_artifact_trace import build_document_parity
@@ -248,6 +275,8 @@ async def _drawings(db: AsyncSession, context: GateContext) -> list[str]:
     if gaps and not problems:
         files = [bytes(row.content or b"") for row in packages if row is not None]
         known = inherited_gaps(*files) if len(files) == 2 else []
+        if sheets and not known:
+            gaps = _name_unproved_sheets(gaps, sheets, files)
         raise OpenGap(known or gaps, inherited=bool(known))
     return problems
 
