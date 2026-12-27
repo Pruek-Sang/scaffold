@@ -1,6 +1,14 @@
 export const scheduleKey = (projectId: string) =>
   ["project-schedule", projectId] as const;
 
+export const canvasDataKey = (projectId: string) =>
+  ["canvas-data", projectId] as const;
+
+export const currentRunKey = (projectId: string, runId?: string) =>
+  runId === undefined
+    ? (["current-run", projectId] as const)
+    : (["current-run", projectId, runId] as const);
+
 export const layoutDraftsKey = (projectId: string) =>
   ["layout-drafts", projectId] as const;
 

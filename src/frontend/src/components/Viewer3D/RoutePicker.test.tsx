@@ -187,3 +187,55 @@ it.each<[string, ViewerRoute[], string]>([
   expect(ids()).toEqual(every);
   expect(segmentList()).toHaveDisplayValue("ดูทุกช่วงท่อที่เปิด");
 });
+
+it("prints every name in a full HIP list and picks back by value past the 40th entry", () => {
+  // Conduit legs per circuit, C-01 to C-23, and two pipes per outdoor unit.
+  const legs = [
+    30, 26, 38, 18, 15, 15, 15, 13, 17, 17, 16, 5, 12, 1, 3, 3, 1, 3, 3, 3, 1,
+    3, 5,
+  ];
+  const routes: ViewerRoute[] = [
+    ...legs.flatMap((count, i) =>
+      Array.from({ length: count }, (_, n) =>
+        leg(`C-${String(i + 1).padStart(2, "0")}`, n + 1),
+      ),
+    ),
+    ...["CU-01", "CU-02", "CU-03", "CU-04"].flatMap((unit) => [
+      { ...pipe(unit), id: `${unit}:RF` },
+      { ...pipe(unit), id: `${unit}:CD` },
+    ]),
+  ];
+  const all: [string, string][] = [
+    ["", "ดูทุกช่วงท่อที่เปิด"],
+    ...routes.map((r): [string, string] => [
+      r.id,
+      `${r.id} · ${r.from} → ${r.to}`,
+    ]),
+  ];
+  const printed = () =>
+    Array.from(segmentList().options, (o) => [o.value, o.textContent]);
+  render(<Picking routes={routes} />);
+  expect(all).toHaveLength(272);
+  expect(printed()).toEqual(all);
+  const groups = Array.from(
+    segmentList().querySelectorAll("optgroup"),
+    (group) => group.label,
+  );
+  expect(groups).toHaveLength(27);
+  expect(groups.slice(0, 2)).toEqual([
+    "C-01 · 30 ช่วง · 30.000 ม.",
+    "C-02 · 26 ช่วง · 26.000 ม.",
+  ]);
+  expect(groups.at(-1)).toBe("ท่อแอร์ CU-04 · 2 ช่วง · 2.000 ม.");
+
+  // Entries 39, 41, 140 and the last of each kind, across separate groups.
+  for (const index of [38, 40, 139, 263, 271]) {
+    const [value, name] = all[index]!;
+    fireEvent.change(segmentList(), { target: { value } });
+    expect(segmentList()).toHaveValue(value);
+    expect(segmentList()).toHaveDisplayValue(name);
+    fireEvent.change(circuitList(), { target: { value: "" } });
+    expect(segmentList()).toHaveValue("");
+    expect(printed()).toEqual(all);
+  }
+});

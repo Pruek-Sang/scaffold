@@ -44,7 +44,14 @@ def measure_pilot_floor(
     *,
     stair: Any | None = None,
     legacy_wall_order: bool = False,
+    study_parking_count: int | None = None,
 ) -> dict[str, Any]:
+    # Only a read-only study may have a single bay under a second floor or
+    # separate open-to-below polygons. Keep persisted pilot checks unchanged.
+    if study_parking_count is not None and (
+        floor.id != "study" or study_parking_count not in (1, 2)
+    ):
+        raise reject("Invalid study parking program.")
     rooms = sorted(rooms, key=lambda r: r.room_code)
     codes = {r.id: r.room_code for r in rooms}
     if not rooms or len(codes) != len(rooms) or len(set(codes.values())) != len(rooms):
@@ -230,8 +237,20 @@ def measure_pilot_floor(
                 head_wcs_m=round(ffl + sill + height, 6),
             )
         )
+    walkable = {room.id: room.room_type for room in rooms}
+    if study_parking_count is not None:
+        # A high-level opening is enclosed by the wall/guard bands and has
+        # no floor. Its edge cannot host any passage or serve as a shortcut.
+        voids = {rid for rid, kind in walkable.items() if kind == "void"}
+        if voids and (
+            stair is None or floor.floor_number != stair.top_floor_number
+            or any(u in voids or v in voids for u, v in connections)
+            or voids & access
+        ):
+            raise reject("Invalid circulation through an upper void.")
+        walkable = {rid: kind for rid, kind in walkable.items() if rid not in voids}
     circulation = evaluate_public_circulation_connections(
-        {room.id: room.room_type for room in rooms},
+        walkable,
         connections,
         floor_number=floor.floor_number,
         stair_access_rooms=frozenset(access) if stair is not None else None,
@@ -260,7 +279,8 @@ def measure_pilot_floor(
     stair_basis: dict[str, Any] = {}
     bay_width = 3.0
     if stair_zone is not None and stair is not None:
-        bay_width = 5.5
+        if study_parking_count != 1:
+            bay_width = 5.5
         net_zone = stair_zone.difference(wall_union)
         void = Polygon()
         if floor.floor_number == stair.top_floor_number:

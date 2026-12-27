@@ -629,6 +629,7 @@ export default function Viewer({
     !layers.sanitary &&
     !layers.conduits &&
     !layers.site &&
+    !layers.cooling &&
     !layers.foundation;
   const light = presented && daylight ? daylight : sun;
   const content = (

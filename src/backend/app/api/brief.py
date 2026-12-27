@@ -34,6 +34,7 @@ from app.schemas.brief import (
 from app.schemas.rag import RagCitation
 from app.services.ai_governance import AIGovernanceService
 from app.services.archetype_catalog import fixed_frame_request, supports_pilot_layout
+from app.services.archetype_floor_study import frame_study
 from app.services.brief_configuration import (
     configure_turn, freeze_configuration, prior_for_cards, refresh_configuration, resolve_reference,
 )
@@ -211,6 +212,15 @@ async def preview_configuration(
         preview["review"]["reference"] = reference_summary
         if "interior_review" in reference:
             preview["review"]["interior"] = reference["interior_review"]
+        if not caps.get("pilot_layout_supported"):
+            from app.services.site_spec_fields import SiteInputError
+
+            try:
+                study = frame_study(reference, state.merged_mapping["site"])
+            except SiteInputError as exc:
+                raise HTTPException(status_code=422, detail=exc.detail) from exc
+            if study is not None:
+                preview["review"]["frame_study"] = study
         if payload.reference and caps.get("pilot_layout_supported"):
             preview["review"]["pilot"] = {
                 **payload.reference.model_dump(exclude_none=True),

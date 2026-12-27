@@ -54,6 +54,27 @@ class DesignRunListResponse(BaseModel):
     total: int
 
 
+class RunHistoryEntry(BaseModel):
+    """A small revision index. No project inputs or calculation snapshots."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    project_id: uuid.UUID
+    spec_id: uuid.UUID
+    version: int
+    status: str
+    created_at: datetime
+    draft_status: str | None
+    is_current: bool
+
+
+class RunHistoryPage(BaseModel):
+    project_id: uuid.UUID
+    runs: list[RunHistoryEntry]
+    has_more: bool
+
+
 class CalcResultResponse(BaseModel):
     """Read schema for a single calculation result."""
 
