@@ -8,7 +8,7 @@ from typing import Any
 
 import networkx as nx
 import pymupdf
-from shapely.geometry import Polygon
+from shapely.geometry import LineString, Point, Polygon
 
 from app.services.generators.base import GeneratorInput
 from app.services.generators.electrical_symbol_registry import lighting_plan_device_kind
@@ -65,6 +65,48 @@ def room_outline_paths(page) -> list[dict[str, Any]]:
         if closed and path["width"] > 0:
             paths.append(path)
     return paths
+
+
+def plan_leaders(page) -> list[dict[str, Any]]:
+    """Read every printed label leader with the walls and door swings that it meets outside its own symbol."""
+    drawings = page.get_drawings()
+    outlines = room_outline_paths(page)
+    assert outlines, "RCP_ROOM_OUTLINES"
+    walls = [_outline(path).exterior for path in outlines]
+    # Door leaves and arcs are printed before the first room outline.
+    first = min(path["seqno"] for path in outlines)
+    doors = []
+    for path in drawings:
+        if path["seqno"] >= first or not _color(path["color"], (.72, .72, .72)):
+            continue
+        for item in path["items"]:
+            if item[0] == "l":
+                doors.append(LineString([tuple(item[1]), tuple(item[2])]))
+            elif item[0] == "c":
+                a, b, c, d = item[1:]
+                doors.append(LineString([
+                    tuple(a * (1 - t) ** 3 + b * 3 * t * (1 - t) ** 2 + c * 3 * t ** 2 * (1 - t) + d * t ** 3)
+                    for t in (step / 12 for step in range(13))]))
+    leaders, lines = [], []
+    for path in drawings:
+        if path["type"] == "s" and _color(path["color"], (.25, .25, .25)):
+            lines.extend(item for item in path["items"] if item[0] == "l")
+        elif lines and _color(path["fill"], (.25, .25, .25)) and path["rect"].width < POINTS_PER_MM:
+            # A dot at the target closes each leader.
+            rect = path["rect"]
+            dot = Point((rect.x0 + rect.x1) / 2, (rect.y0 + rect.y1) / 2)
+            start = next((index for index, item in enumerate(lines)
+                          if dot.distance(Point(tuple(item[1]))) < .05), None)
+            assert start is not None, "RCP_LEADER_TARGET"
+            chain = [tuple(lines[start][1]), *(tuple(item[2]) for item in lines[start:])]
+            free = LineString(chain).difference(dot.buffer(3.3 * POINTS_PER_MM))
+            leaders.append({
+                "target": (round(dot.x, 2), round(dot.y, 2)), "end": tuple(round(v, 2) for v in chain[-1]),
+                "walls": sum(free.intersects(line) for line in walls),
+                "doors": sum(free.intersects(line) for line in doors),
+            })
+            lines = []
+    return leaders
 
 
 def _match(expected, actual, tolerance: float, label: str) -> None:

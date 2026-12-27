@@ -1,10 +1,15 @@
-"""A room name that does not fit its room must not be printed inside another room."""
+"""Lighting plan names and tags stay in their own room, and their leaders keep off walls and doors."""
+import asyncio
 import io
 
 from reportlab.lib.units import mm
 from reportlab.pdfgen.canvas import Canvas
 
-from app.services.generators.lighting_rcp_generator import LightingRCPGenerator
+from app.services.generators.lighting_rcp_generator import (
+    LightingRCPGenerator,
+    _leader_crossings,
+    _RoomCaption,
+)
 
 HALL = (50., 80., 110., 84.)
 BELOW, ABOVE = (50., 30., 110., 80.), (50., 84., 110., 120.)
@@ -45,3 +50,69 @@ def test_a_page_without_free_space_still_prints_the_name():
     page = (50., 30., 110., 120.)
     name, leader = place([outline(BELOW), outline(ABOVE)], page)
     assert page[0] <= name[0] and name[2] <= page[2] and leader
+
+
+def points(*values):
+    return tuple(tuple(value * mm for value in value_pair) for value_pair in values)
+
+
+def test_a_leader_counts_walls_and_doors_only_outside_its_own_symbol():
+    route = [points((0, 0), (20, 0)), points((20, 0), (20, 10))]
+    near, far, second = points((2, -5), (2, 5)), points((12, -5), (12, 5)), points((15, 5), (25, 5))
+    assert _leader_crossings(route, [near, far, second]) == 3
+    assert _leader_crossings(route, [near, far, second], clear=3.2 * mm) == 2
+    assert _leader_crossings(route, [points((0, 20), (20, 20))]) == 0
+
+
+def test_a_tag_moves_within_its_room_before_its_leader_crosses_a_door():
+    room = tuple(value * mm for value in (0, 0, 40, 30))
+    # The nearest place is to the right, behind a door leaf that ends below the top of the room.
+    door = [points((14, 0), (14, 22))]
+    common = dict(lines=["S1"], anchor=points((8, 15))[0], allowed=room, height_mm=2.65,
+                  occupied=[tuple(value * mm for value in (0, 0, 11.2, 30))], segments=[],
+                  label_obstacles=door)
+    writer = LightingRCPGenerator()
+    crossed = writer._draw_plan_label(Canvas(io.BytesIO()), **{**common, "occupied": [*common["occupied"]],
+                                                               "segments": []})
+    assert _leader_crossings(crossed.leader, door) == 1
+    clear = writer._draw_plan_label(Canvas(io.BytesIO()), **common, leader_barriers=door,
+                                    fallback_allowed=tuple(value * mm for value in (-50, -50, 90, 80)))
+    assert clear.crossings == 0 and _leader_crossings(clear.leader, door) == 0
+    assert room[0] <= clear.bounds[0] and clear.bounds[2] <= room[2]
+    assert room[1] <= clear.bounds[1] and clear.bounds[3] <= room[3]
+
+
+def test_a_crowded_hall_uses_a_key_instead_of_a_long_leader():
+    hall = tuple(value * mm for value in (0, 0, 60, 9))
+    # Doors leave one 11 mm gap. No spelling of the name fits it.
+    taken = [tuple(value * mm for value in area) for area in ((0, 0, 24, 9), (35, 0, 60, 9))]
+    captions = [_RoomCaption(["Hallway Floor 1"], 3.55), _RoomCaption(["Hall 1"], 2.65, fine=True),
+                _RoomCaption(["Hall", "1"], 2.65, fine=True), _RoomCaption(["R1"], 2.65, is_key=True, fine=True)]
+    plan = LightingRCPGenerator()._plan_room_caption(
+        captions, anchor=points((30, 4.5))[0], allowed=hall, occupied=taken, segments=[],
+        door_lines=[], wall_lines=[], tags=[], tag_height_mm=2.65)
+    assert plan is not None
+    caption, label = plan
+    assert caption.is_key and label.lines == ("R1",) and not label.leader
+    assert hall[0] <= label.bounds[0] and label.bounds[2] <= hall[2]
+
+
+def test_the_printed_leader_reader_finds_an_added_wall_crossing():
+    import pymupdf
+
+    from tests.helpers.report_rcp_pdf import plan_leaders, room_outline_paths
+    from tests.unit.test_lighting_rcp_source_parity import _two_floor_input
+
+    result = asyncio.run(LightingRCPGenerator().generate(_two_floor_input()))
+    with pymupdf.open(stream=result.content, filetype="pdf") as document:
+        for page, record in zip(document, result.metadata["pages"]):
+            leaders = plan_leaders(page)
+            assert len(leaders) == len(record["device_ids"]) == 2
+            assert not any(row["walls"] or row["doors"] for row in leaders) and record["leader_crossings"] == []
+        page = document[0]
+        room = room_outline_paths(page)[0]["rect"]
+        inside, outside = room.tl + (40, 40), room.tl + (-20, 40)
+        page.draw_line(inside, outside, color=(.25, .25, .25), width=.4)
+        page.draw_circle(inside, 1, color=None, fill=(.25, .25, .25))
+        with pymupdf.open(stream=document.tobytes(), filetype="pdf") as changed:
+            assert [row["walls"] for row in plan_leaders(changed[0])] == [0, 0, 1]

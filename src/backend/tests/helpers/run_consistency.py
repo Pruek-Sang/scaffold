@@ -2942,6 +2942,32 @@ async def check_run_outputs(client, headers, config, session, project, run, case
     if case.startswith(("hip", "muji")):
         check("E3-CEILING-ZONES", ceiling_zones_match)
 
+    def lighting_leaders_stay_clear():
+        """No printed E3 leader crosses a wall or a door swing, and every room is named on its plan."""
+        from tests.helpers.report_rcp_pdf import plan_leaders
+
+        names = {str(r["id"]): r["name"] for r in geometry["rooms"]}
+        crossing, count, keys = [], 0, {}
+        with _pdf(files["E3"]) as doc:
+            for record in metadata["E3"]["pages"]:
+                page, floor = doc[record["sheet_index"] - 1], record["floor_number"]
+                text = " ".join(page.get_text().split())
+                assert all(" ".join(names[key].split()) in text for key in record["room_ids"]), floor
+                for key, name in record["room_keys"].items():
+                    assert f"{key} / {name}" in text and "R# = Room name key" in text, (floor, key)
+                leaders = plan_leaders(page)
+                assert len(leaders) >= len(record["device_ids"]), (floor, len(leaders))
+                assert record["drawing_scale"] <= 75, (floor, record["drawing_scale"])
+                count += len(leaders)
+                keys[floor] = record["room_keys"]
+                crossing += [(floor, row) for row in leaders if row["walls"] or row["doors"]]
+                crossing += [(floor, row) for row in record["leader_crossings"]]
+        assert metadata["E3"]["sheet_size"] == "A3" and not crossing, crossing
+        return f"{count} leaders clear, room keys {keys}"
+
+    if case.startswith(("hip", "muji")):
+        check("E3-LEADERS", lighting_leaders_stay_clear)
+
     def open_areas_match():
         """A-11 details name the frozen terrace openings and the devices of the utility room."""
         pages = metadata["A-11"]["open_area_details"]
