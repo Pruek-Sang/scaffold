@@ -44,6 +44,14 @@ const GENERATE_BATCH_POLL_ATTEMPTS =
 type TrackedBatch = { id: string; count: number };
 class TerminalBatchError extends Error {}
 
+/** The batch ended, and the server named no single document as the cause. */
+export class BatchStoppedError extends TerminalBatchError {
+  constructor() {
+    super("สร้างเอกสารชุดใหม่ไม่สำเร็จ");
+    this.name = "BatchStoppedError";
+  }
+}
+
 function batchKey(projectId: string, runId: string): string {
   return `scaffold:documents:batch:${encodeURIComponent(projectId)}:${encodeURIComponent(runId)}`;
 }
@@ -213,11 +221,8 @@ export async function waitForCanonicalExports(
       checkActive(signal);
       if (["failed", "expired", "cancelled"].includes(state.status)) {
         const details = state.failed_codes.join(", ");
-        throw new TerminalBatchError(
-          details
-            ? `Document generation failed: ${details}.`
-            : "Document generation stopped. Try again.",
-        );
+        if (!details) throw new BatchStoppedError();
+        throw new TerminalBatchError(`Document generation failed: ${details}.`);
       }
     }
 
@@ -514,8 +519,9 @@ export function useDocumentsQuery(
         });
       }
     },
-    onSettled: () => {
-      setActiveCategoryCodes([]);
+    onSettled: (_data, _error, codes) => {
+      // A late end on the previous run must not clear what the new run started.
+      setActiveCategoryCodes((current) => (current === codes ? [] : current));
     },
     onSuccess: async () => {
       await queryClient.invalidateQueries({
@@ -523,6 +529,14 @@ export function useDocumentsQuery(
       });
     },
   });
+
+  // The schedule can move this page to another run without a remount.
+  const { reset: resetOne } = generateOneMutation;
+  const { reset: resetCategory } = generateCategoryMutation;
+  useEffect(() => {
+    resetOne();
+    resetCategory();
+  }, [projectId, designRunId, resetOne, resetCategory]);
 
   const packageMutation = useMutation({
     mutationFn: async (audience: PackageAudience) => {

@@ -18,7 +18,11 @@ import { EstimateReviewPanel } from "./EstimateReviewPanel";
 import { DesignChecksPanel } from "./DesignChecksPanel";
 import { ProfessionalInputsPanel } from "./ProfessionalInputsPanel";
 import { DocumentRunSummary } from "./DocumentRunSummary";
-import { NotCurrentRunError, useDocumentsQuery } from "./useDocumentsQuery";
+import {
+  BatchStoppedError,
+  NotCurrentRunError,
+  useDocumentsQuery,
+} from "./useDocumentsQuery";
 import { revisionText as t } from "./revisionLabels";
 
 function packageError(error: unknown): string {
@@ -26,6 +30,13 @@ function packageError(error: unknown): string {
     ? error.message
     : packageDownloadError(error);
 }
+
+/** The saved rows of this run are incomplete. The server's own text names the run. */
+const lostSourceRows = (error: unknown) =>
+  error instanceof ApiError &&
+  error.status === 400 &&
+  (error.code === "RUN_SOURCE_ROWS_LOST" ||
+    error.message.includes("RUN_SOURCE_ROWS_LOST"));
 
 interface DocumentsPageProps {
   projectId: string;
@@ -127,6 +138,12 @@ const DocumentSession: FC<DocumentsPageProps> = ({
     );
   }
 
+  const issuedFilesHint = documents.some(
+    (doc) => doc.status === "live" && doc.export !== null,
+  ) ? (
+    <span>ไฟล์ที่ออกไว้แล้วยังเปิดได้จากปุ่ม Preview ในรายการเอกสาร</span>
+  ) : null;
+
   return (
     <>
       <DocumentRunSummary
@@ -191,7 +208,10 @@ const DocumentSession: FC<DocumentsPageProps> = ({
               <p className="documents-generation-error" role="alert">
                 {generateAllMutation.error instanceof Error
                   ? generateAllMutation.error.message
-                  : "Document generation did not complete. Try again or inspect the design run."}
+                  : "Document generation did not complete. Try again or inspect the design run."}{" "}
+                {generateAllMutation.error instanceof BatchStoppedError
+                  ? issuedFilesHint
+                  : null}
               </p>
             ) : null}
             <div className="documents-preview-pack">
@@ -345,6 +365,14 @@ const DocumentSession: FC<DocumentsPageProps> = ({
               categoryDocs.some((doc) =>
                 activeCategoryCodes.includes(doc.code),
               );
+            const refusedCodes = [
+              ...(lostSourceRows(generateOneMutation.error)
+                ? [generateOneMutation.variables]
+                : []),
+              ...(lostSourceRows(generateCategoryMutation.error)
+                ? (generateCategoryMutation.variables ?? [])
+                : []),
+            ];
             return (
               <section
                 className="document-category"
@@ -383,6 +411,12 @@ const DocumentSession: FC<DocumentsPageProps> = ({
                     </button>
                   ) : null}
                 </div>
+                {categoryDocs.some((doc) => refusedCodes.includes(doc.code)) ? (
+                  <p className="documents-generation-error" role="alert">
+                    ข้อมูลที่บันทึกไว้ของรุ่นนี้ไม่ครบ{" "}
+                    <span>จึงสร้างไฟล์ใหม่ไม่ได้</span> {issuedFilesHint}
+                  </p>
+                ) : null}
                 <div className="artifact-grid">
                   {categoryDocs.map((document) => (
                     <DocumentCard

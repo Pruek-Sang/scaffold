@@ -1825,6 +1825,137 @@ describe("DocumentsPage", () => {
     },
   );
 
+  it("says that the new set failed and keeps the older file when no code is named", async () => {
+    const page = previewSession();
+    vi.spyOn(api, "generateAllDesignRunExports").mockResolvedValue({
+      design_run_id: "run-v1",
+      batch_id: "new-batch",
+      document_count: DOCUMENTS.length,
+      message: "Generation accepted",
+      status: "processing",
+    });
+    const status = vi
+      .spyOn(api, "fetchExportBatchStatus")
+      .mockResolvedValue({ status: "failed", failed_codes: [] });
+    page.show();
+    const all = await screen.findByRole("button", { name: "Generate all" });
+    await waitFor(() => expect(all).toBeEnabled());
+    await userEvent.click(all);
+    const message = await screen.findByText(/สร้างเอกสารชุดใหม่ไม่สำเร็จ/);
+    expect(message.closest("[role='alert']")).not.toBeNull();
+    expect(status).toHaveBeenCalledWith("run-v1", "new-batch");
+
+    // The file of the earlier set still opens.
+    await page.open();
+    expect(
+      await screen.findByRole("button", { name: "Download file-run-v1.zip" }),
+    ).toBeEnabled();
+
+    // The failure belongs to this run. It does not follow the page to the next one.
+    await page.replace("run-v2");
+    expect(await screen.findByText(/รุ่นแบบ RUN-V2/)).toBeInTheDocument();
+    expect(
+      screen.queryByText(/สร้างเอกสารชุดใหม่ไม่สำเร็จ/),
+    ).not.toBeInTheDocument();
+  });
+
+  /** The server refuses one file, in the body that its error handler sends. */
+  function lostRowsServer() {
+    const posts: string[] = [];
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const serve = (wait: boolean) =>
+      vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+        const run = /\/design-runs\/([^/]+)\/exports\/[^/]+$/.exec(url)?.[1];
+        // Other panels ask for data that these cases do not need.
+        if (init?.method !== "POST" || !run) throw new TypeError("offline");
+        posts.push(run);
+        if (wait) await held;
+        return new Response(
+          JSON.stringify({
+            detail: {
+              code: "E400001",
+              message:
+                `RUN_SOURCE_ROWS_LOST: DesignRun ${run} no longer has all of its saved rows ` +
+                "(calculation results 3/9). A new file would be incomplete. " +
+                "Use the files already issued for this run.",
+            },
+          }),
+          { status: 400, headers: { "Content-Type": "application/json" } },
+        );
+      });
+    return { posts, release: () => release(), serve };
+  }
+  const lostRows = /ข้อมูลที่บันทึกไว้ของรุ่นนี้ไม่ครบ/;
+
+  it("explains a refused file without the run ID and drops the message with the run", async () => {
+    const page = previewSession();
+    const server = lostRowsServer();
+    server.serve(false);
+    page.show();
+    const all = await screen.findByRole("button", { name: "Generate all" });
+    await waitFor(() => expect(all).toBeEnabled());
+    await userEvent.click(
+      screen.getAllByRole("button", { name: "Generate" })[0]!,
+    );
+    const alert = (await screen.findByText(lostRows)).closest("[role='alert']");
+    expect(alert).not.toBeNull();
+    expect(alert).not.toHaveTextContent(/run-v1/i);
+    expect(document.body).not.toHaveTextContent(
+      /RUN_SOURCE_ROWS_LOST|DesignRun|saved rows/,
+    );
+    expect(server.posts).toEqual(["run-v1"]);
+
+    await page.open();
+    expect(
+      await screen.findByRole("button", { name: "Download file-run-v1.zip" }),
+    ).toBeEnabled();
+
+    await page.replace("run-v2");
+    expect(await screen.findByText(/รุ่นแบบ RUN-V2/)).toBeInTheDocument();
+    expect(screen.queryByText(lostRows)).not.toBeInTheDocument();
+  });
+
+  it("explains a refused category without suggesting Preview for an empty run", async () => {
+    const page = previewSession();
+    vi.mocked(api.fetchDesignRunExports).mockResolvedValue([]);
+    const server = lostRowsServer();
+    server.serve(false);
+    page.show();
+    const button = await screen.findByTestId("generate-category-Owner Pack");
+    await waitFor(() => expect(button).toBeEnabled());
+    await userEvent.click(button);
+    const alert = (await screen.findByText(lostRows)).closest("[role='alert']");
+    expect(alert).not.toBeNull();
+    expect(alert).not.toHaveTextContent(/Preview|run-v1|RUN_SOURCE_ROWS_LOST/i);
+    expect(server.posts).toEqual(["run-v1"]);
+  });
+
+  it("does not show a late refusal of the old run under the new one", async () => {
+    const page = previewSession();
+    const server = lostRowsServer();
+    server.serve(true);
+    page.show();
+    const all = await screen.findByRole("button", { name: "Generate all" });
+    await waitFor(() => expect(all).toBeEnabled());
+    await userEvent.click(
+      screen.getAllByRole("button", { name: "Generate" })[0]!,
+    );
+    await waitFor(() => expect(server.posts).toEqual(["run-v1"]));
+    await page.replace("run-v2");
+    expect(await screen.findByText(/รุ่นแบบ RUN-V2/)).toBeInTheDocument();
+    server.release();
+    // The button is free again only after the refusal has reached the page.
+    await waitFor(() =>
+      expect(screen.getAllByTestId(/^generate-category-/)[0]!).toBeEnabled(),
+    );
+    await settle();
+    expect(screen.queryByText(lostRows)).not.toBeInTheDocument();
+    expect(server.posts).toEqual(["run-v1"]);
+  });
+
   /**
    * The user comes back to the tab. The server read `run-v1` for that return, but the
    * answer is still on its way. Every later read finds `run` as the main design.
