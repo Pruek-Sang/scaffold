@@ -824,6 +824,71 @@ def test_a_gate_without_a_checker_never_counts_as_passed():
         register_gate("CALCULATION")(None)
 
 
+async def _lost_rows_stop_new_files_only(house, test_session):
+    """Deleting a room really deletes rows of a finished run. Its issued file stays, a new one is refused."""
+    run_id = house.run["id"]
+    exports = f"/api/v1/design-runs/{run_id}/exports"
+    summary = (await house.call("GET", f"/api/v1/design-runs/{run_id}")).json()["result_summary"]
+    recorded = {
+        "calculation results": ("calc_results", summary["calc_result_count"]),
+        "priced BOQ rows": ("boq_items", summary["boq_priced_row_count"]),
+        "electrical circuits": ("electrical_circuits", summary["mep_materialized"]["electrical_circuits"]),
+        "electrical devices": ("electrical_device_placements", summary["mep_materialized"]["electrical_devices"]),
+        "sanitary fixtures": ("plumbing_fixture_placements", summary["mep_materialized"]["sanitary_fixtures"]),
+        "sanitary segments": ("plumbing_segments", summary["mep_materialized"]["sanitary_segments"]),
+    }
+
+    async def stored():
+        counts = {label: await test_session.scalar(text(
+            f"SELECT count(*) FROM bim.{table} WHERE design_run_id = CAST(:run AS uuid)"), {"run": run_id})
+            for label, (table, _) in recorded.items()}
+        await test_session.rollback()
+        return counts
+
+    # The saved counts describe a complete run, so it can issue a file.
+    assert await stored() == {label: count for label, (_, count) in recorded.items()}
+    issued = await house.call("POST", exports + "/BOQ-ARCH")
+    assert issued.status_code == 200, issued.text
+    download = f"/api/v1/exports/{issued.json()['id']}/download"
+    original, listed = await house.call("GET", download), (await house.call("GET", exports)).json()
+    assert original.status_code == 200 and [row["id"] for row in listed] == [issued.json()["id"]]
+
+    # Every calculation result hangs on one room, so another room goes first.
+    result_room, = (await test_session.execute(text(
+        "SELECT DISTINCT room_id FROM bim.calc_results WHERE design_run_id = CAST(:run AS uuid)"),
+        {"run": run_id})).scalars().all()
+    device_room = (await test_session.execute(text(
+        "SELECT room_id FROM bim.electrical_device_placements WHERE design_run_id = CAST(:run AS uuid) "
+        "AND room_id <> :other ORDER BY room_id LIMIT 1"), {"run": run_id, "other": result_room})).scalar_one()
+    for room, kind in ((device_room, "electrical devices"), (result_room, "calculation results")):
+        removed = (await test_session.execute(text(
+            "DELETE FROM bim.rooms WHERE id = :room RETURNING id"), {"room": room})).scalars().all()
+        await test_session.commit()
+        assert removed == [room]
+        left = await stored()
+        lost = [f"{label} {left[label]}/{count}" for label, (_, count) in recorded.items() if left[label] < count]
+        assert any(row.startswith(kind) for row in lost), lost
+        assert left["priced BOQ rows"] == recorded["priced BOQ rows"][1]
+        assert (left["calculation results"] == 0) is (room == result_room)
+
+        refused = await house.call("POST", exports + "/BOQ-ARCH")
+        assert refused.status_code == 400, refused.text
+        detail = refused.json()["detail"]["message"]
+        assert detail.startswith("RUN_SOURCE_ROWS_LOST") and f"({', '.join(lost)})" in detail, detail
+        assert "Use the files already issued" in detail
+        batch = await house.call("POST", exports)
+        assert batch.status_code == 202, batch.text
+        state = (await house.call("GET", f"{exports}/batches/{batch.json()['batch_id']}")).json()
+        assert (state["status"], state["failed_codes"]) == ("failed", []), state
+
+        # No new record was written, and the issued file is still the same file.
+        assert (await house.call("GET", exports)).json() == listed
+        again = await house.call("GET", download)
+        assert (again.status_code, again.content) == (200, original.content)
+        run = (await house.call("GET", f"/api/v1/design-runs/{run_id}")).json()
+        assert (run["status"], run["result_summary"]) == ("completed", summary)
+
+
 @pytest.mark.asyncio
 async def test_room_trigger_restores_original_timestamp_then_stamps_normal_edits(house, test_session):
     from app.services.layout_drafts import apply_geometry, capture_geometry
@@ -846,3 +911,5 @@ async def test_room_trigger_restores_original_timestamp_then_stamps_normal_edits
         await edit()
     finally:
         await test_session.rollback()
+    # Those edits were rolled back, so the house is complete again.
+    await _lost_rows_stop_new_files_only(house, test_session)
