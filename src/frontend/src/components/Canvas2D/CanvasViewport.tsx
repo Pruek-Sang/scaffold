@@ -18,7 +18,7 @@ import {
   calculateWheelTransform,
   stabilizeViewportSize,
 } from "./canvasViewportMath";
-import SystemLayers from "./SystemLayers";
+import SystemLayers, { deviceBoxes, type Place } from "./SystemLayers";
 import {
   DEFAULT_LAYERS,
   PIPE_LAYERS,
@@ -377,6 +377,17 @@ export default function CanvasViewport({
     () => planProjection(floor, originY, floorLength),
     [floor, originY, floorLength],
   );
+  const placeSystem = useCallback<Place>(
+    ([x, y]) => [
+      x * METERS_TO_PX,
+      projected.geometry.y + projected.geometry.scaleY * y * METERS_TO_PX,
+    ],
+    [projected.geometry],
+  );
+  const symbols = useMemo(
+    () => deviceBoxes(systems?.devices ?? [], visible, placeSystem),
+    [systems, visible, placeSystem],
+  );
   const roomLabels = useMemo(
     () =>
       planRoomLabels(
@@ -393,9 +404,11 @@ export default function CanvasViewport({
         stageScale,
         selectedRoomId,
         projected.fixtures,
+        symbols,
       ),
     [
       projected,
+      symbols,
       blueprint,
       floor?.stair,
       originX,
@@ -802,11 +815,7 @@ export default function CanvasViewport({
                 <SystemLayers
                   systems={systems}
                   visible={visible}
-                  place={([x, y]) => [
-                    x * METERS_TO_PX,
-                    projected.geometry.y +
-                      projected.geometry.scaleY * y * METERS_TO_PX,
-                  ]}
+                  place={placeSystem}
                   frame={{
                     x: originX * METERS_TO_PX,
                     y: originY * METERS_TO_PX,
