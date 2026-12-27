@@ -83,6 +83,9 @@ interface DocumentPreviewModalProps {
   preview: PreviewState;
 }
 
+const TAB_STOPS =
+  "a[href], button, input, select, textarea, summary, [tabindex]";
+
 const PdfPreviewCanvas = lazy(() => import("./PdfPreviewCanvas"));
 const XlsxPreview = lazy(() => import("./XlsxPreview"));
 
@@ -96,6 +99,69 @@ export const DocumentPreviewModal: FC<DocumentPreviewModalProps> = ({
   const exportId = document.export?.id ?? null;
   // A URL handed to the page but not shown yet. The page may drop it instead.
   const unshownUrl = useRef<string | null>(null);
+  const dialog = useRef<HTMLElement>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
+
+  // The tab stops up to the one focused last. It marks the place when that one goes away.
+  const path = useRef<HTMLElement[]>([]);
+
+  useEffect(() => {
+    const tabStops = () => [
+      ...(dialog.current?.querySelectorAll<HTMLElement>(TAB_STOPS) ?? []),
+    ];
+    const usable = (stop: HTMLElement) =>
+      stop.tabIndex >= 0 && !stop.matches(":disabled");
+    const onFocusIn = (event: FocusEvent) => {
+      const stops = tabStops();
+      const at = stops.findIndex((stop) => stop === event.target);
+      if (at >= 0) path.current = stops.slice(0, at + 1);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      // A control inside the preview that used this key has cancelled it.
+      if (event.defaultPrevented || event.isComposing) return;
+      if (event.key === "Escape") {
+        event.preventDefault();
+        if (!event.repeat) onClose();
+        return;
+      }
+      if (event.key !== "Tab" || !dialog.current) return;
+      const stops = tabStops();
+      const open = stops.filter(usable);
+      const [first, last] = [open[0], open.at(-1)];
+      const active = window.document.activeElement;
+      let next = event.shiftKey ? last : first;
+      if (dialog.current.contains(active) && !active!.matches(":disabled")) {
+        // Between the edges the browser moves the focus itself.
+        if (active !== (event.shiftKey ? first : last)) return;
+      } else {
+        // The focused control was removed or disabled, so go on from its place.
+        const kept = path.current.filter((stop) => stops.includes(stop)).at(-1);
+        const at = kept ? stops.indexOf(kept) : -1;
+        const end = kept === path.current.at(-1) ? at : at + 1;
+        next =
+          (event.shiftKey
+            ? stops.slice(0, Math.max(end, 0)).filter(usable).at(-1)
+            : stops.slice(at + 1).find(usable)) ?? next;
+      }
+      event.preventDefault();
+      next?.focus();
+    };
+    // Focus falls to the page body when a focused control goes away, so listen above it.
+    window.addEventListener("focusin", onFocusIn);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("focusin", onFocusIn);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [onClose]);
+
+  useEffect(() => {
+    const opener = window.document.activeElement;
+    closeButton.current?.focus();
+    return () => {
+      if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
+    };
+  }, []);
 
   useEffect(() => {
     if (preview.state !== "loading") {
@@ -201,6 +267,7 @@ export const DocumentPreviewModal: FC<DocumentPreviewModalProps> = ({
   return (
     <div className="document-preview-backdrop" role="presentation">
       <section
+        ref={dialog}
         className="document-preview-modal"
         role="dialog"
         aria-modal="true"
@@ -227,7 +294,7 @@ export const DocumentPreviewModal: FC<DocumentPreviewModalProps> = ({
               </span>
             ) : null}
           </div>
-          <button type="button" onClick={onClose}>
+          <button ref={closeButton} type="button" onClick={onClose}>
             Close
           </button>
         </header>
