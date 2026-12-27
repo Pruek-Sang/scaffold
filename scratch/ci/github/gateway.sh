@@ -9,9 +9,11 @@ if [ "$DEPLOY" = "true" ]; then
   docker build -f Docker/Dockerfile.frontend-cloudrun \
     --build-arg VITE_AGY_TEST="${AGY_TEST:-false}" \
     --build-arg VITE_SCAFFOLD_API_BASE_URL="$WEB_API_BASE_URL" -t scaffold-web-live:local .
-  docker build -f Docker/Dockerfile.rag --target production -t scaffold-rag-live:local .
-  docker run --rm --network=none --memory=512m --entrypoint=python scaffold-rag-live:local -m pip check
 fi
+
+# Both images import the Brief router with independent dependency sets. Check both on Fast.
+docker build -f Docker/Dockerfile.rag --target production -t scaffold-rag-live:local .
+docker run --rm --network=none --memory=512m --entrypoint=python scaffold-rag-live:local -m pip check
 
 set -euo pipefail
 REPO_ROOT="$PWD"
