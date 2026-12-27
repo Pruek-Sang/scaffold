@@ -417,6 +417,7 @@
         "tests/unit/test_roof_site_wind.py::test_ground_without_a_report_stays_within_the_regulation",
         "tests/unit/test_phase27g_mep_contract.py::test_a_small_meter_is_kept_only_below_the_utility_load",
         "tests/unit/test_opening_details.py::test_lintels_take_the_wall_wind_frozen_with_the_run",
+        "tests/unit/test_opening_details.py::test_a_short_end_is_held_by_the_post_or_the_column",
         "tests/unit/test_structural_basis_register.py::test_the_province_shows_its_seismic_reference_as_not_calculated",
         "tests/semantic/test_document_controls.py::TestCorruptPDFDetection::test_rejects_empty_bytes",
         "tests/semantic/test_document_controls.py::TestCorruptPDFDetection::test_rejects_random_bytes",

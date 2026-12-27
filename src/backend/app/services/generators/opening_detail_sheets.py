@@ -40,8 +40,8 @@ SASH = Color(0.66, 0.70, 0.75)
 BAY_WALL, BAY_COLUMN = 700, 200  # The most wall and the column drawn on each side of a bay.
 GLASS = Color(0.72, 0.86, 0.94)
 LINTEL_TEXT = {
-    "short_bearing": "ที่ฝากสั้น",
-    "tie_to_column": "รอจุดยึดกับเสา",
+    "short_bearing": "ที่ฝากสั้น ให้วิศวกรกำหนด",
+    "tie_to_post": "หล่อรวมเสาเอ็น",
     "strength": "ไม่ผ่านกำลัง ให้วิศวกรกำหนด",
     "round": "หล่อกรอบรอบวงกลม",
 }
@@ -295,7 +295,10 @@ def lintel_text(row: Row) -> str:
         if over:
             return f"ใช้ท้องคาน อุด {over['clear_mm']}"
         return "เปิดถึงหัวผนัง"
-    return " · ".join(LINTEL_TEXT[code] for code in lintel["checks"]) or "ตามแบบมาตรฐาน"
+    words = dict(LINTEL_TEXT)
+    if dowels := next((tie for tie in lintel["end_ties"] if tie and tie["to"] == "column"), None):
+        words["tie_to_column"] = f"เสียบ {dowels['bars']} ลึก {dowels['embed_mm']}"
+    return " · ".join(words[code] for code in lintel["checks"]) or "ตามแบบมาตรฐาน"
 
 
 def _bay(view: DetailView, row: Row) -> None:
@@ -398,8 +401,8 @@ def draw_lintel_sheets(c: pdf_canvas.Canvas, size: tuple[float, float], audit_ta
             "เหล็กทับหลังที่บอกคือเหล็กล่าง เหล็กบน 2-RB9 ทุกตัว · คอนกรีต 180 ksc",
             f"คิดน้ำหนักผนังเหนือช่องเต็มความสูง และลมนอกบ้าน {wind_kpa:.2f} ในบ้าน 0.25 kN/m² ให้วิศวกรยืนยัน",
             "ปริมาณนี้แจ้งในงบเป็นรายการที่ยังไม่มีราคา และยังไม่หักปริมาตรผนัง",
-            f"ที่ฝากทับหลังข้างละ {BEARING} มม. ถ้าเหลือน้อยกว่าใช้เท่าที่มีและต้องยึดเพิ่ม",
-            "ที่ฝากสั้นหรือชิดเสา รอวิศวกรตรวจจุดยึดและระยะฝังรายช่องก่อนก่อสร้าง",
+            f"ที่ฝากทับหลังข้างละ {BEARING} มม. ถ้าน้อยกว่าให้หล่อรวมเสาเอ็น งอเหล็ก 90° ลงเสาเอ็น",
+            "ชิดเสา: เสียบเหล็กด้วยเคมี ทาบ 40 เท่า ระยะฝัง 15 เท่าเป็นค่าสมมติ รอวิศวกรยืนยันทั้งสองแบบ",
             ("ขนาดและเหล็กคาน RB อยู่ในตาราง A7" if roof_designed
              else "คาน RB เป็นคานร่างในภาพ 3 มิติ ยังไม่ได้ออกแบบ"),
             "เหลือซ้ายและขวาอ่านตามแปลน ผนังแนวตั้งอ่านล่างและบน",
