@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type Request } from "@playwright/test";
 import { randomBytes, randomUUID } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 
@@ -142,6 +142,105 @@ async function swap(page: Page, projectId: string, from: CanvasData): Promise<Ca
   return next;
 }
 
+// Read the saved versions as a person does: the history list, Canvas, Documents and back, without a reload.
+async function walkVersions(page: Page, projectId: string, hand: string, trail: CanvasData[], main: CanvasData,
+  issued: string[]): Promise<void> {
+  const root = `/projects/${projectId}`;
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 1000 });
+    expect((await openCanvas(page, projectId)).run_id).toBe(main.run_id);
+    const writes: string[] = [];
+    const asked: string[] = [];
+    const files = new Map<string, string>();
+    const opened = new Set<string>();
+    const watch = (r: Request) => {
+      const url = new URL(r.url());
+      if (!["GET", "OPTIONS"].includes(r.method()) && !url.pathname.endsWith("/auth/refresh"))
+        writes.push(`${r.method()} ${url.pathname}`);
+      const run = /\/design-runs\/([0-9a-f-]{36})(?:\/|$)/.exec(url.pathname)?.[1] ?? url.searchParams.get("run_id");
+      if (run && url.pathname.startsWith("/api/v1/")) asked.push(run);
+    };
+    page.on("request", watch);
+    for (const version of trail) {
+      const id = version.run_id;
+      const old = id !== main.run_id;
+      await page.getByRole("button", { name: "ประวัติและเทียบรุ่น" }).click();
+      const history = page.getByRole("dialog", { name: "ประวัติรุ่นแบบ" });
+      const link = history.getByRole("link", {
+        name: `เปิดผัง V${version.spec_version} · ${id.slice(0, 8)}`, exact: true });
+      await expect(link).toBeVisible();
+      asked.length = 0;
+      // The page may answer a second visit from its own cache, so only the first one must reach the API.
+      const read = opened.has(id) ? null : page.waitForResponse(r => r.request().method() === "GET"
+        && new URL(r.url()).pathname.endsWith(`${root}/canvas-data`)
+        && new URL(r.url()).searchParams.get("run_id") === id);
+      await link.click();
+      if (read) {
+        const response = await read;
+        expect(response.status()).toBe(200);
+        const data = await response.json() as CanvasData;
+        expect([data.run_id, data.spec_version]).toEqual([id, version.spec_version]);
+        expect(plan(data)).toEqual(plan(version));
+        opened.add(id);
+      }
+      await expect(history).toBeHidden();
+      const canvasOpen = async () => {
+        await expect(page).toHaveURL(url => url.pathname === `${root}/canvas` && url.search === `?run_id=${id}`);
+        await expect(page.getByTestId("canvas-workbench")
+          .getByText(`Spec v${version.spec_version}`, { exact: true })).toBeVisible();
+        const panel = page.getByTestId("room-swap-panel");
+        if (old) await expect(panel.getByRole("note")).toContainText("แบบที่เปิดอยู่ไม่ใช่แบบหลัก จึงดูได้อย่างเดียว");
+        await expect(panel.getByRole("combobox")).toHaveCount(old ? 0 : 2);
+      };
+      // The menu keeps the open version in both directions. Narrow screens show it without a button.
+      const go = async (name: "canvas" | "documents") => {
+        if (width > 820) await page.getByRole("button", { name: "Open project navigation" }).click();
+        await page.locator(`a.nav-item[href="${root}/${name}?run_id=${id}"]`).click();
+      };
+      await canvasOpen();
+
+      await go("documents");
+      await expect(page.locator(`[data-design-run-id="${id}"]`)).toContainText(`· V${version.spec_version}`);
+      await expect(page.locator(".documents-summary .revision-state"))
+        .toContainText(old ? "ดูรุ่นย้อนหลัง · อ่านอย่างเดียว" : "PRELIMINARY / NOT FOR CONSTRUCTION");
+      for (const name of ["Generate all", "owner zip", "engineer zip", "contractor zip"]) {
+        const button = page.getByRole("button", { name, exact: true });
+        await (old ? expect(button).toBeDisabled() : expect(button).toBeEnabled());
+      }
+      if (old) {
+        await expect(page.getByRole("button", { name: "Generate", exact: true })).toHaveCount(0);
+        await expect(page.locator('[data-testid^="generate-category-"]')).toHaveCount(0);
+      }
+      if (issued.includes(id)) {
+        const card = page.getByTestId("document-card")
+          .filter({ has: page.locator(".document-code").getByText("OWNER-SUMMARY", { exact: true }) });
+        const file = (await card.locator("[data-export-id]").getAttribute("data-export-id"))!;
+        const download = page.waitForResponse(r => r.request().method() === "GET"
+          && new URL(r.url()).pathname === `/api/v1/exports/${file}/download`);
+        await card.getByRole("button", { name: "Preview", exact: true }).click();
+        expect((await download).status()).toBe(200);
+        const dialog = page.getByRole("dialog");
+        await expect(dialog).toHaveAttribute("data-preview-export-id", file);
+        // The page reads this run number out of the PDF itself.
+        await expect(dialog.getByTestId("pdf-sheet-facts").locator("[data-run-match]"))
+          .toHaveAttribute("data-run-match", "match");
+        await dialog.getByRole("button", { name: "Close", exact: true }).click();
+        await expect(dialog).toBeHidden();
+        expect(files.get(id) ?? file).toBe(file);
+        files.set(id, file);
+      }
+      await page.screenshot({ path: test.info().outputPath(`${hand}-history-${width}-V${version.spec_version}.png`) });
+      await go("canvas");
+      await canvasOpen();
+      expect(asked.filter(run => run !== id), `V${version.spec_version} asked for another run`).toEqual([]);
+    }
+    page.off("request", watch);
+    expect(writes).toEqual([]);
+    expect(new Set(files.values()).size).toBe(issued.length);
+  }
+  await page.setViewportSize({ width: 1440, height: 1000 });
+}
+
 for (const [hand, choice] of [["left", "ใช้ผังทดลอง จอดซ้าย"], ["right", "กลับผังซ้ายขวา จอดขวา"]] as const) {
   test(`MUJI ${hand}: brief, swap, old version and swap back on the web`, async ({ page, request }, info) => {
     const shot = (name: string) => page.screenshot({ path: info.outputPath(`${hand}-${name}.png`), fullPage: true });
@@ -219,6 +318,9 @@ for (const [hand, choice] of [["left", "ใช้ผังทดลอง จอ
     const third = await swap(page, projectId, await openCanvas(page, projectId));
     expect(plan(third)).toEqual(before);
     await shot("V3");
+    // Each swap issues its own files. V1 has files only where this journey generated them.
+    await walkVersions(page, projectId, hand, [first, second, third, first], third,
+      [...(hand === "left" ? [first.run_id] : []), second.run_id, third.run_id]);
     if (hand === "left") {
       const logout = page.waitForResponse(r => r.url().endsWith("/auth/logout") && r.request().method() === "POST");
       await page.getByRole("button", { name: "ออกจากระบบ", exact: true }).click();
