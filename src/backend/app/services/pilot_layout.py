@@ -435,7 +435,7 @@ def pilot_openings(
             if op.opening_type == "door"
             and op.connects_to_room_id is not None
             and by_id[op.room_id].room_type == "hallway"
-            and by_id[op.connects_to_room_id].room_type in {"bathroom", "kitchen", "utility"}
+            and by_id[op.connects_to_room_id].room_type in {"kitchen", "utility"}
             else op
             for op in openings
         ]
