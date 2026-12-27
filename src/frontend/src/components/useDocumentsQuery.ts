@@ -1,5 +1,6 @@
 import { runExportsKey, scheduleKey } from "../services/projectQueryKeys";
 import {
+  CancelledError,
   type QueryClient,
   useMutation,
   useQuery,
@@ -307,11 +308,32 @@ export function useDocumentsQuery(
     return scope.controller.signal;
   }
 
+  /**
+   * The schedule from a read that started after this call. `fetchQuery` joins a read
+   * already on its way, and that one may have started before the run was replaced.
+   * It is waited for, not cancelled, because another request may depend on it.
+   */
+  async function readScheduleAgain(signal: AbortSignal) {
+    const state = queryClient.getQueryState(scheduleOptions.queryKey);
+    let joinsOlderRead = state !== undefined && state.fetchStatus !== "idle";
+    for (;;) {
+      try {
+        const answer = await queryClient.fetchQuery(scheduleOptions);
+        checkActive(signal);
+        if (!joinsOlderRead) return answer;
+      } catch (error) {
+        checkActive(signal);
+        // A newer read took the place of this one. Any other failure stops the write.
+        if (!(error instanceof CancelledError)) throw error;
+      }
+      joinsOlderRead = false;
+    }
+  }
+
   /** Read the current run again right before a write. Another tab may have replaced it. */
   async function confirmCurrent(run: string, signal: AbortSignal) {
     if (readOnly) throw new NotCurrentRunError();
-    const latest = await queryClient.fetchQuery(scheduleOptions);
-    checkActive(signal);
+    const latest = await readScheduleAgain(signal);
     if (latest.design_run_id !== run) throw new NotCurrentRunError();
   }
 

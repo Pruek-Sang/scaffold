@@ -440,6 +440,26 @@ async function expectNoHorizontalScroll(page: Page): Promise<void> {
   expect(hasHorizontalOverflow).toBe(false);
 }
 
+/** A name is large enough to read and no part of it is cut off in its own box. */
+async function expectFullName(
+  locator: Locator,
+  label: string,
+  smallestFont: number,
+): Promise<void> {
+  const box = await locator.evaluate((element) => ({
+    scrollWidth: element.scrollWidth,
+    clientWidth: element.clientWidth,
+    scrollHeight: element.scrollHeight,
+    clientHeight: element.clientHeight,
+    lineHeight: getComputedStyle(element).lineHeight,
+    fontSize: parseFloat(getComputedStyle(element).fontSize),
+  }));
+  const measured = `${label}: ${JSON.stringify(box)}`;
+  expect(box.scrollWidth, measured).toBeLessThanOrEqual(box.clientWidth + 1);
+  expect(box.scrollHeight, measured).toBeLessThanOrEqual(box.clientHeight + 1);
+  expect(box.fontSize, measured).toBeGreaterThanOrEqual(smallestFont);
+}
+
 /** The whole element is on the screen and nothing lies over it. */
 async function expectUncovered(locator: Locator): Promise<void> {
   await expect
@@ -996,6 +1016,8 @@ test.describe("SCAFFOLD frontend smoke", () => {
     const longProject = "บ้าน-".padEnd(255, "LongProjectName");
     const longFile = `${"long-file-name-".repeat(12)}V12.lsp`;
     const lastLine = "; END OF FILE";
+    const mixedTitle =
+      "แบบขยายเสาเอ็นและทับหลัง ชั้นที่ 2 ผู้รับน้ำหนัก Stiffener Column & Lintel Details";
     await page.route(`**/api/v1/projects/${projectId}/schedule`, (route) =>
       fulfillJson(route, {
         design_run_id: "run-e2e",
@@ -1034,17 +1056,31 @@ test.describe("SCAFFOLD frontend smoke", () => {
       const name = summary.getByRole("heading", { name: longProject });
       await name.scrollIntoViewIfNeeded();
       await expectUncovered(name);
-      // No part of the name is cut off inside its own box.
-      const box = await name.evaluate((element) => ({
-        scrollWidth: element.scrollWidth,
-        clientWidth: element.clientWidth,
-        scrollHeight: element.scrollHeight,
-        clientHeight: element.clientHeight,
-        lineHeight: getComputedStyle(element).lineHeight,
-      }));
-      const measured = `project name at ${width}x${height}: ${JSON.stringify(box)}`;
-      expect(box.scrollWidth, measured).toBeLessThanOrEqual(box.clientWidth + 1);
-      expect(box.scrollHeight, measured).toBeLessThanOrEqual(box.clientHeight + 1);
+      const size = `${width}x${height}`;
+      await expectFullName(name, `project name at ${size}`, 20);
+
+      // The longest title of the catalog, then a longer one in Thai and English.
+      const longCard = page
+        .getByTestId("document-card")
+        .filter({ has: page.getByText("A-24", { exact: true }) });
+      const cardTitle = longCard.getByRole("heading");
+      await expect(cardTitle).toHaveText("Stiffener Column & Lintel Details");
+      for (const title of [null, mixedTitle]) {
+        // Only the text changes here. The page itself has no Thai titles yet.
+        await cardTitle.evaluate((element, text) => {
+          if (text) element.textContent = text;
+          element.scrollIntoView({ block: "center" });
+        }, title);
+        await expectUncovered(cardTitle);
+        await expectFullName(cardTitle, `card title at ${size}`, 18);
+        const code = longCard.locator(".document-code");
+        await code.evaluate((element) => element.scrollIntoView({ block: "center" }));
+        await expect(code).toHaveText("A-24");
+        await expectUncovered(code);
+        const action = longCard.getByRole("button");
+        await action.evaluate((element) => element.scrollIntoView({ block: "center" }));
+        await expectUncovered(action);
+      }
 
       const open = page
         .getByTestId("document-card")
@@ -1063,6 +1099,19 @@ test.describe("SCAFFOLD frontend smoke", () => {
       const close = dialog.getByRole("button", { name: "Close" });
       const save = dialog.getByRole("button", { name: `Download ${longFile}` });
       await expect(text).toContainText(lastLine);
+      const previewTitle = dialog.locator("#document-preview-title");
+      await expect(previewTitle).toHaveText("AutoLISP Script");
+      await expectUncovered(previewTitle);
+      await expectFullName(previewTitle, `preview title at ${size}`, 20);
+      // The checks below must also hold with a longer title in the header.
+      await previewTitle.evaluate((element, title) => {
+        element.textContent = title;
+      }, mixedTitle);
+      await expectUncovered(previewTitle);
+      await expectFullName(previewTitle, `long preview title at ${size}`, 20);
+      const run = dialog.locator(".document-preview-run");
+      await expect(run).toContainText("RUN-E2E");
+      await expectUncovered(run);
       await expectUncovered(close);
       await expectUncovered(save);
 

@@ -1825,6 +1825,179 @@ describe("DocumentsPage", () => {
     },
   );
 
+  /**
+   * The user comes back to the tab. The server read `run-v1` for that return, but the
+   * answer is still on its way. Every later read finds `run` as the main design.
+   */
+  async function lateReturn(
+    page: ReturnType<typeof previewSession>,
+    run: string,
+  ) {
+    const reads = page.schedules.mock.calls.length;
+    let answer!: (value: api.ProjectScheduleResponse) => void;
+    let refuse!: (error: Error) => void;
+    page.schedules.mockImplementationOnce(
+      () =>
+        new Promise((resolve, reject) => {
+          answer = resolve;
+          refuse = reject;
+        }),
+    );
+    page.comeBack(run);
+    await waitFor(() =>
+      expect(page.schedules).toHaveBeenCalledTimes(reads + 1),
+    );
+    return {
+      answer: () => answer({ ...schedule, design_run_id: "run-v1" }),
+      refuse: (error: Error) => refuse(error),
+    };
+  }
+
+  const refusedWrites = () =>
+    [
+      vi.spyOn(api, "generateAllDesignRunExports"),
+      vi.spyOn(api, "generateDesignRunExport"),
+      vi.spyOn(api, "downloadProjectPackage"),
+      vi.spyOn(api, "downloadLapin3dPackage"),
+    ].map((spy) => spy.mockRejectedValue(new Error("must not be called")));
+
+  const addresses = [undefined, "run-v1"];
+
+  it.each(
+    [
+      "Generate all",
+      "owner zip",
+      /^สร้างหมวดนี้/,
+      "Generate",
+      /Export 3D for Lapin/,
+    ].flatMap((name) => addresses.map((address) => ({ name, address }))),
+  )(
+    "sends nothing for $name on an answer that is older than the press (address $address)",
+    async ({ name, address }) => {
+      const page = previewSession();
+      const writes = refusedWrites();
+      page.show(address);
+      const all = await screen.findByRole("button", { name: "Generate all" });
+      await waitFor(() => expect(all).toBeEnabled());
+      const late = await lateReturn(page, "run-v2");
+      await userEvent.click(screen.getAllByRole("button", { name })[0]!);
+      await settle();
+      late.answer();
+      // The late answer still names the old run, so the press needs one of its own.
+      await waitFor(() => expect(page.schedules).toHaveBeenCalledTimes(3));
+      await settle();
+      for (const write of writes) expect(write).not.toHaveBeenCalled();
+      expect(page.saved).toEqual([]);
+      if (address) await waitFor(() => expect(all).toBeDisabled());
+      else
+        expect(await screen.findByText(/รุ่นแบบ RUN-V2/)).toBeInTheDocument();
+      expect(page.schedules).toHaveBeenCalledTimes(3);
+    },
+  );
+
+  it.each(
+    issuedPackages.flatMap(([name]) =>
+      addresses.map((address) => ({ name, address })),
+    ),
+  )(
+    "does not save $name on an answer that is older than the file (address $address)",
+    async ({ name, address }) => {
+      const page = previewSession();
+      const { sent, answers } = heldPackages();
+      page.show(address);
+      await press(name);
+      await waitFor(() => expect(sent).toHaveLength(1));
+      const late = await lateReturn(page, "run-v2");
+      answers[0]!(new Blob(["run-v1"]));
+      await settle();
+      expect(page.saved).toEqual([]);
+      late.answer();
+      expect(await screen.findByText(replacedMessage)).toBeInTheDocument();
+      expect(page.saved).toEqual([]);
+      expect(page.created()).toBe(0);
+      expect(sent).toHaveLength(1);
+      expect(page.schedules).toHaveBeenCalledTimes(4);
+    },
+  );
+
+  it.each(addresses)(
+    "still sends the press once when the run did not change (address %s)",
+    async (address) => {
+      const page = previewSession();
+      const { sent, answers } = heldPackages();
+      page.show(address);
+      await screen.findByText(/รุ่นแบบ RUN-V1/);
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: "owner zip" })).toBeEnabled(),
+      );
+      const late = await lateReturn(page, "run-v1");
+      await press("owner zip");
+      await settle();
+      expect(sent).toHaveLength(0);
+      late.answer();
+      await waitFor(() => expect(sent).toHaveLength(1));
+      expect(sent[0]!.run).toBe("run-v1");
+      answers[0]!(new Blob(["run-v1"]));
+      await waitFor(() => expect(page.saved).toEqual(["owner-package.zip"]));
+      expect(sent).toHaveLength(1);
+    },
+  );
+
+  it.each(addresses)(
+    "keeps the press when a newer read cancels the late one (address %s)",
+    async (address) => {
+      const page = previewSession();
+      const { sent } = heldPackages();
+      page.show(address);
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: "owner zip" })).toBeEnabled(),
+      );
+      await lateReturn(page, "run-v1");
+      await press("owner zip");
+      await settle();
+      expect(sent).toHaveLength(0);
+      // Finished work reads the schedule again, which cancels the read before it.
+      await page.replace("run-v1");
+      await waitFor(() => expect(sent).toHaveLength(1));
+      expect(sent[0]!.run).toBe("run-v1");
+      expect(screen.queryByText(replacedMessage)).not.toBeInTheDocument();
+    },
+  );
+
+  it.each(
+    [401, 403].flatMap((status) =>
+      addresses.flatMap((address) =>
+        ["late", "own"].map((read) => ({ status, address, read })),
+      ),
+    ),
+  )(
+    "sends nothing when the $read read is refused with $status (address $address)",
+    async ({ status, address, read }) => {
+      const page = previewSession();
+      const writes = refusedWrites();
+      page.show(address);
+      const all = await screen.findByRole("button", { name: "Generate all" });
+      await waitFor(() => expect(all).toBeEnabled());
+      const late = await lateReturn(page, "run-v1");
+      const refusal = new api.ApiError("refused", status);
+      await userEvent.click(
+        screen.getAllByRole("button", { name: "Generate" })[0]!,
+      );
+      await settle();
+      if (read === "late") late.refuse(refusal);
+      else {
+        page.schedules.mockRejectedValue(refusal);
+        late.answer();
+        await waitFor(() => expect(page.schedules).toHaveBeenCalledTimes(3));
+      }
+      await waitFor(() => expect(all).toBeDisabled());
+      await settle();
+      for (const write of writes) expect(write).not.toHaveBeenCalled();
+      expect(screen.getByRole("button", { name: "owner zip" })).toBeDisabled();
+      expect(page.schedules).toHaveBeenCalledTimes(read === "late" ? 2 : 3);
+    },
+  );
+
   it("keeps an earlier run readable when the user comes back to the tab", async () => {
     const page = previewSession();
     page.show("run-v1");
