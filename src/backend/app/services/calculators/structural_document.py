@@ -72,6 +72,8 @@ def foundation_failures(civil_v2: dict[str, Any]) -> dict[str, list[str]]:
             if any(check and check.get("passed") is False for check in checks):
                 reasons.append(name)
         reasons += [f"ตอม่อ {post['pedestal_code']} (Pedestal)" for post in row.get("pedestals") or [] if post.get("passed") is False]
+        if (row.get("hold_down") or {}).get("passed") is False:
+            reasons.append("แรงถอนจากแรงด้านข้าง (Hold-down)")
         if row.get("passed") is False and not reasons:
             reasons.append("ผลตรวจรวมของฐาน (Overall check)")
         if reasons:

@@ -71,8 +71,10 @@ from app.services.generators.structural_basis_register import (
     floor_load_rows,
     laps_billed,
     material_rows,
+    lateral_rows,
     pending_rows,
     roof_load_rows,
+    seismic_basis_text,
 )
 
 GOLD = colors.HexColor("#111827")
@@ -571,7 +573,9 @@ class StructuralCalcGenerator(BaseGenerator):
             styles["h1"],
         ))
         seismic = civil["seismic_design"]
-        if seismic.get("status") == "NEEDS_SITE_DATA":
+        if isinstance(civil_v2, dict) and civil_v2.get("lateral_analysis"):
+            self._append_lateral_analysis(story, styles, civil_v2)
+        elif seismic.get("status") == "NEEDS_SITE_DATA":
             rows = [
                 ["Parameter", "Status"],
                 ["Seismic hazard parameters", "Site data required"],
@@ -584,6 +588,62 @@ class StructuralCalcGenerator(BaseGenerator):
             for key in sorted(seismic):
                 rows.append([key.replace("_", " ").title(), str(seismic[key])])
             self._append_table(story, rows, [82 * mm, 80 * mm])
+
+    def _append_lateral_analysis(self, story: list[Any], styles: dict[str, ParagraphStyle], civil_v2: dict[str, Any]) -> None:
+        """Whole-building wind and seismic result of this Run, with each storey, joint and tie beam check."""
+        record = civil_v2["lateral_analysis"]
+        story.append(Paragraph(escape(seismic_basis_text(civil_v2["profile"]["seismic"])), styles["small"]))
+        rows = lateral_rows(civil_v2)
+        if rows:
+            self._append_table(story, [["รายการ", "ค่าของรอบนี้"], *rows], [62 * mm, 116 * mm])
+        quake = record.get("seismic") or {}
+        storeys = record.get("storeys") or []
+        if storeys:
+            table: list[list[Any]] = [["Storey", "Height (m)", "Wind V (kN)", "Wind drift", "Seismic V (kN)", "Drift / limit (mm)", "P-Delta", "Result"]]
+            for row in storeys:
+                table.append([
+                    f"{row['storey']} {row['axis']}", f"{row['height_m']:.2f}",
+                    f"{row['wind_shear_kn']:.2f}" if "wind_shear_kn" in row else "-",
+                    f"h/{row['wind_drift_ratio']}" if row.get("wind_drift_ratio") else "-",
+                    f"{row['seismic_shear_kn']:.2f}" if "seismic_shear_kn" in row else "-",
+                    f"{row['seismic_drift_mm']:.2f} / {row['seismic_drift_limit_mm']:.2f}" if "seismic_drift_mm" in row else "-",
+                    f"{row['stability']:.3f}" if "stability" in row else "-", "OK" if row.get("passed", True) else "REVIEW"])
+            story.append(Paragraph("Storey shear and drift", styles["h2"]))
+            self._append_table(story, table, [width * mm for width in (17, 21, 23, 22, 26, 33, 18, 18)])
+        columns = [row for row in civil_v2.get("column_designs") or [] if row.get("lateral")]
+        if columns:
+            table = [["Column", "Case", "Pu (kN)", "Mux / phiMnx (kNm)", "Muy / phiMny (kNm)", "Bending", "Shear", "Result"]]
+            for row in columns:
+                sway = row["lateral"]
+                table.append([
+                    row["column_label"], sway["combo_id"], f"{sway['pu_kn']:.2f}", f"{sway['mux_knm']:.2f} / {sway['phi_mnx_knm']:.2f}",
+                    f"{sway['muy_knm']:.2f} / {sway['phi_mny_knm']:.2f}",
+                    f"{sway['utilization']:.3f}" if sway["utilization"] is not None else "-", f"{sway['shear_utilization']:.3f}",
+                    "OK" if sway["passed"] else "REVIEW"])
+            story.append(Paragraph("Columns with lateral load", styles["h2"]))
+            self._append_table(story, table, [width * mm for width in (19, 32, 18, 32, 32, 16, 14, 15)])
+        beams = [row for row in civil_v2.get("beam_designs") or [] if row.get("lateral")]
+        if beams:
+            table = [["Beam", "End M +/- (kNm)", "Top bars phiMn (kNm)", "Span M (kNm)", "V (kN)", "Use"]]
+            table.extend([row["beam_code"], f"{row['lateral']['end_knm']:.2f}", f"{row['lateral']['phi_mn_top_knm']:.2f}",
+                          f"{row['lateral']['span_knm']:.2f}", f"{row['lateral']['vu_kn']:.2f}", f"{row['lateral']['utilization']:.3f}"]
+                         for row in beams)
+            story.append(Paragraph("Beams with lateral load", styles["h2"]))
+            self._append_table(story, table, [width * mm for width in (24, 34, 40, 30, 28, 22)])
+        if quake.get("applied"):
+            table = [["Check", "Demand (kN)", "Strength (kN)", "Result"]]
+            table.extend([f"Joint {row['column_label']} {row['axis']}", f"{row['vj_kn']:.2f}", f"{row['phi_vn_kn']:.2f}",
+                          "OK" if row["passed"] else "REVIEW"] for row in record.get("joints") or [])
+            table.extend([f"Tie beam {row['beam_code']}", f"{row['tie_kn']:.2f}", f"{row['phi_tn_kn']:.2f}",
+                          "OK" if row["passed"] else "REVIEW"] for row in record.get("tie_beams") or [])
+            if len(table) > 1:
+                story.append(Paragraph("Joints and foundation tie beams", styles["h2"]))
+                self._append_table(story, table, [width * mm for width in (58, 40, 40, 40)])
+        notes = [*(record.get("assumptions") or ()), *(record.get("gaps") or ())]
+        if record.get("columns_outside_frame"):
+            notes.append("เสาที่ไม่อยู่ในโครงรับแรงด้านข้าง: " + ", ".join(record["columns_outside_frame"]))
+        for note in notes:
+            story.append(Paragraph(escape(str(note)), styles["small"]))
 
     def _append_basis_register(
         self,
@@ -878,7 +938,8 @@ class StructuralCalcGenerator(BaseGenerator):
             story.append(Paragraph(
                 "Roof reactions follow the drawn members to their bearing columns and balance in force and moment. "
                 "Floor gravity uses tributary distribution. Roof supports, connections, whole-building lateral "
-                "reactions and foundation moments still require engineer review.",
+                "reactions and foundation moments still require engineer review."
+                + (" Section 6.1 holds the preliminary lateral analysis." if civil_v2.get("lateral_analysis") else ""),
                 styles["small"],
             ))
             self._append_roof_bearing_table(story, framing)
@@ -1224,7 +1285,10 @@ class StructuralCalcGenerator(BaseGenerator):
             story.append(Paragraph("Column checks, axial load with minimum eccentricity", styles["h2"]))
             story.append(Paragraph(
                 "Strain compatibility and the nonsway moment magnifier of ACI 318-19 6.6.4 and 22.4 with k = 1. "
-                "The section grows only where the load needs it. Sway, frame moments and seismic detailing still need an engineer.",
+                "The section grows only where the load needs it. "
+                + ("Wind and seismic frame forces are checked in section 6.1. An engineer confirms the result."
+                   if any(row.get("lateral") for row in designs)
+                   else "Sway, frame moments and seismic detailing still need an engineer."),
                 styles["small"],
             ))
             self._append_table(story, rows, [width * mm for width in (19, 20, 17, 19, 18, 18, 18, 18, 14, 17)])

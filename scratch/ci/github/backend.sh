@@ -57,6 +57,10 @@ extra=(
   tests/unit/test_export_and_design_run_responsiveness.py
   tests/unit/test_brief_conversation_concurrency.py
   tests/unit/civil/test_civil_v2_benchmarks.py
+  tests/unit/civil/test_lateral_analysis.py
+  tests/unit/civil/test_rc_detailing_and_supports.py
+  tests/unit/test_roof_site_wind.py
+  tests/unit/test_structural_basis_register.py
   tests/unit/bim_lapin/test_bim_lapin_bridge.py
   tests/unit/bim_lapin/test_pilot_pipe_study.py
   # Exercise the new BIM124 unit cases on Fast before they enter the main-only Full matrix.

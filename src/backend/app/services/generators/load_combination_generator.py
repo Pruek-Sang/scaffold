@@ -131,6 +131,10 @@ class LoadCombinationGenerator(BaseGenerator):
         seismic_status_human = (
             "Site data required" if seismic_status == "NEEDS_SITE_DATA" else seismic_status.replace("_", " ")
         )
+        if seismic_status in {"EXEMPT_LOW_RISE_HOUSE", "CATEGORY_A_NOT_REQUIRED"}:
+            seismic_val_display, seismic_status_human = "ไม่ต้องคำนวณ", "Exempt, engineer to confirm"
+        elif seismic_status == "PRELIMINARY_PROVINCE_BASIS":
+            seismic_status_human = "Province basis, preliminary"
         seismic_source_text = (
             f"มยผ. 1301/1302-61 (DPT Seismic · {seismic_status_human})"
             if combos_v2 is not None
@@ -238,7 +242,7 @@ class LoadCombinationGenerator(BaseGenerator):
             story.append(CondPageBreak(45 * mm))  # Keep the heading with its first rows.
             story.append(Paragraph("3. มาตรฐานวิศวกรรมอ้างอิง (Standards)", styles["h1"]))
             standards = [
-                [str(st).replace("NEEDS_SITE_DATA", "Site data required"), standard_role(str(st), seismic_status)]
+                [str(st).replace(seismic_status, seismic_status_human), standard_role(str(st), seismic_status)]
                 for st in combos_v2.get("standards", [])
             ]
             story.append(

@@ -101,14 +101,21 @@ def test_open_items_follow_the_result():
     assert "คอนกรีต จุดรองรับหลังคา" not in {row[0] for row in pending_rows(known, REGISTER)}
 
 
-def test_the_province_shows_its_seismic_reference_as_not_calculated():
+def test_the_province_shows_whether_the_frame_was_calculated_or_exempt():
     texts = {}
     for province in ("เชียงใหม่", "นครราชสีมา", "กรุงเทพมหานคร", "ชลบุรี"):
         bundle = {**HIP, "profile": resolve_civil_v2_profile({"site": {"province": province}})}
         texts[province] = next(row[1] for row in pending_rows(bundle) if row[0] == "แผ่นดินไหว")
-        assert texts[province].startswith(f"ยังไม่ได้คำนวณ {province} ")
-    assert "Ss ไม่เกิน 1.08 g" in texts["เชียงใหม่"] and "แรงด้านข้าง" in texts["เชียงใหม่"]
-    assert "ข้อยกเว้น" in texts["นครราชสีมา"] and "Ss" not in texts["กรุงเทพมหานคร"] and "บางอำเภอ" in texts["ชลบุรี"]
+        assert province in texts[province] and "รอวิศวกร" in texts[province].replace("รออำเภอ ผลเจาะดิน และ", "รอ")
+    assert texts["เชียงใหม่"].startswith("คำนวณแรงด้านข้างเบื้องต้นแล้ว")
+    assert all("ข้อ 1.1.2.3" in texts[name] for name in ("นครราชสีมา", "กรุงเทพมหานคร", "ชลบุรี"))
+    # A Run made before the lateral analysis keeps its open item.
+    old = copy.deepcopy(HIP)
+    old["profile"]["seismic"].update(status="NEEDS_SITE_DATA", site_reference={
+        "province": "เชียงใหม่", "basin": "NONE", "ss_max_g": 1.08, "s1_max_g": 0.317, "sds_max_g": 0.769, "sd1_max_g": 0.373,
+        "low_seismic_house_exemption": None})
+    text = next(row[1] for row in pending_rows(old) if row[0] == "แผ่นดินไหว")
+    assert text.startswith("ยังไม่ได้คำนวณ เชียงใหม่ Ss ไม่เกิน 1.08 g")
 
 
 def test_a_standard_without_site_data_is_not_reported_as_used():

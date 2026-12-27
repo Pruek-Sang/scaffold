@@ -154,7 +154,7 @@ def test_every_province_has_each_value_and_the_reference_location_keeps_the_earl
         site = {"province": name}
         assert province_region(name) and reference_wind_kpa(site) >= 0.60
         record = site_seismic(site)
-        assert record is not None and record["status"] == "REFERENCE_ONLY" and record["applied_to_frame"] is False
+        assert record is not None and record["applied_to_frame"] is (record["status"] == "PRELIMINARY_PROVINCE_BASIS")
         assert (record["basin"] == "ALL") == (name in BASIN_PROVINCES) == (name not in SEISMIC_MAX)
     assert SEISMIC_MAX.keys() | BASIN_PROVINCES == PROVINCE_GROUP.keys() and PART_BASIN_PROVINCES <= SEISMIC_MAX.keys()
     for site in (None, {}, {"province": REFERENCE_PROVINCE}):
@@ -167,15 +167,15 @@ def test_every_province_has_each_value_and_the_reference_location_keeps_the_earl
     assert design_rain({"province": "เชียงใหม่"}) is None
 
 
-def test_seismic_values_of_a_province_stay_a_reference() -> None:
+def test_seismic_values_of_a_province_reach_the_frame() -> None:
     record = site_seismic({"province": "เชียงใหม่"})
     # Ss 1.080 lies between the columns 1.0 and 1.25 of the table: Fa = 1.068, and S1 0.317 gives Fv = 1.766.
     assert record["sds_max_g"] == pytest.approx(1.068 * 1.080 * 2 / 3, abs=1e-3)
     assert record["sd1_max_g"] == pytest.approx(1.766 * 0.317 * 2 / 3, abs=1e-3)
-    assert record["low_seismic_house_exemption"] is None
+    assert record["low_seismic_house_exemption"] is False and record["design_category"] == "ง"
     assert site_seismic({"province": "นครราชสีมา"})["low_seismic_house_exemption"] is True
     profile = resolve_civil_v2_profile({"site": {"province": "เชียงใหม่"}})
-    assert profile["seismic"]["status"] == "NEEDS_SITE_DATA" and profile["seismic"]["sds_g"] is None
+    assert profile["seismic"]["status"] == "PRELIMINARY_PROVINCE_BASIS" and profile["seismic"]["sds_g"] == record["sds_max_g"]
     assert profile["seismic"]["site_reference"] == record
     assert resolve_civil_v2_profile({"site": {}}) == resolve_civil_v2_profile({})
     for key, name in (("chiang_mai", "เชียงใหม่"), ("kanchanaburi", "กาญจนบุรี"), ("phuket", "ภูเก็ต"),
