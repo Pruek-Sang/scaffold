@@ -1,0 +1,40 @@
+# Temporary CAD branch feedback, removed before integration.
+name: CAD block feedback
+on:
+  push:
+    branches: ['claude/project-thread-iw67xs']
+permissions:
+  contents: read
+concurrency:
+  group: cad-diag
+  cancel-in-progress: true
+jobs:
+  cad:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        tests:
+          - tests/services/test_phase28_mep_dxf_mapper.py
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_DB: scaffold_ci
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres -d scaffold_ci"
+          --health-interval 5s --health-timeout 5s --health-retries 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -q -r src/backend/requirements.txt -r scratch/ci/requirements.txt
+      - run: python -B scratch/ci/github/cad_diag.py
+        env:
+          CAD_TESTS: ${{ matrix.tests }}
