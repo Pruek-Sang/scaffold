@@ -17,7 +17,7 @@ export default function PdfCompare({
   documents: DocumentViewModel[];
 }) {
   const [code, setCode] = useState("");
-  const run = current.sourceContext?.design_run_id;
+  const run = current.sourceContext?.design_run_id ?? undefined;
   const choices = documents.filter(
     (row) =>
       run &&
