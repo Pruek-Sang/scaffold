@@ -88,14 +88,21 @@ async function unfold() {
   await screen.findByText(/ยังขาด 2 จาก 2 หัวข้อ/);
 }
 
-async function openPanel(isLatest = true, client = new QueryClient()) {
-  vi.spyOn(api, "fetchRunSpecId").mockResolvedValue("spec-1");
+async function openPanel(
+  isLatest = true,
+  client = new QueryClient(),
+  region: api.RunSource["region"] = "none",
+) {
+  vi.spyOn(api, "fetchRunSource").mockResolvedValue({
+    specId: "spec-1",
+    region,
+  });
   vi.spyOn(api, "fetchProfessionalInputs").mockImplementation(
     async (_project, specId) => data(isLatest, specId),
   );
   const user = userEvent.setup();
   const view = render(panelOf(client, "p", "run-1"));
-  expect(api.fetchRunSpecId).not.toHaveBeenCalled();
+  expect(api.fetchRunSource).not.toHaveBeenCalled();
   await unfold();
   return Object.assign(user, { view });
 }
@@ -119,15 +126,16 @@ const slabDrop = () =>
 const currentCanvas = () => screen.queryByText(/เปิด Canvas รุ่นปัจจุบัน/);
 
 /** Like the server: a replaced version stays old and refuses every new save. */
-function serveVersions() {
+function serveVersions(regions: Record<string, api.DraftRegion> = {}) {
   const old = new Set<string>();
   let next = 2;
-  vi.spyOn(api, "fetchRunSpecId").mockImplementation(
-    async (runId) => runId.replace("run", "spec"),
-  );
+  vi.spyOn(api, "fetchRunSource").mockImplementation(async (runId) => ({
+    specId: runId.replace("run", "spec"),
+    region: regions[runId] ?? "none",
+  }));
   const read = vi.spyOn(api, "fetchProfessionalInputs");
-  read.mockImplementation(
-    async (_project, specId) => data(!old.has(specId), specId),
+  read.mockImplementation(async (_project, specId) =>
+    data(!old.has(specId), specId),
   );
   const save = vi.spyOn(api, "saveProfessionalInputs");
   save.mockImplementation(async (_project, specId) => {
@@ -320,6 +328,50 @@ it("lets the same version run again after the plan changed", async () => {
   await screen.findByText("เปิดเอกสารรุ่นใหม่");
   expect(currentCanvas()).toBeNull();
   expect(slabDrop().value).toBe("75");
+});
+
+it("keeps the region of the source run through a retry and a second save", async () => {
+  const user = await openPanel(true, new QueryClient(), "north");
+  serveVersions({ "run-1": "north" });
+  const run = vi
+    .spyOn(api, "createDesignRun")
+    .mockRejectedValueOnce(conflict("PLAN_CHANGED_DURING_RUN"))
+    .mockResolvedValue(finished);
+  await saveOnce(user);
+  await user.click(await calculateButton());
+  await screen.findByText(/ผังเปลี่ยนระหว่างคำนวณ/);
+  await user.click(await calculateButton());
+  await screen.findByText("เปิดเอกสารรุ่นใหม่");
+  await saveOnce(user);
+  await user.click(await calculateButton());
+  expect(run.mock.calls).toEqual([
+    ["p", "spec-2", "north"],
+    ["p", "spec-2", "north"],
+    ["p", "spec-3", "north"],
+  ]);
+});
+
+it("takes the region of the run that is open, not of the one before", async () => {
+  const client = new QueryClient();
+  const user = await openPanel(true, client, "north");
+  serveVersions({ "run-1": "north", "run-9": "south" });
+  const run = vi.spyOn(api, "createDesignRun").mockResolvedValue(finished);
+  user.view.rerender(panelOf(client, "p", "run-9"));
+  await unfold();
+  await saveOnce(user);
+  await user.click(await calculateButton());
+  expect(run.mock.calls).toEqual([["p", "spec-2", "south"]]);
+});
+
+it("sends nothing when the region of the run cannot be confirmed", async () => {
+  const user = await openPanel(true, new QueryClient(), "invalid");
+  const save = vi.spyOn(api, "saveProfessionalInputs");
+  const run = vi.spyOn(api, "createDesignRun");
+  await screen.findByText(/ยืนยันภูมิภาคของรุ่นแบบนี้ไม่ได้/);
+  await user.type(slabDrop(), "75");
+  await expectLocked(user, save);
+  expect(save).not.toHaveBeenCalled();
+  expect(run).not.toHaveBeenCalled();
 });
 
 it("shows any other failure as before and lets the same version run again", async () => {

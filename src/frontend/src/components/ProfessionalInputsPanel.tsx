@@ -4,7 +4,7 @@ import {
   ApiError,
   createDesignRun,
   fetchProfessionalInputs,
-  fetchRunSpecId,
+  fetchRunSource,
   saveProfessionalInputs,
   type InputGroup,
   type InputRecord,
@@ -241,6 +241,9 @@ function EntryForm({
 const conflictCode = (error: unknown) =>
   error instanceof ApiError && error.status === 409 ? error.code : null;
 
+const regionUnknown =
+  "ยืนยันภูมิภาคของรุ่นแบบนี้ไม่ได้ จึงยังบันทึกหรือคำนวณต่อไม่ได้ ให้เลือกภูมิภาคและคำนวณที่หน้า Brief ก่อน";
+
 type PanelProps = {
   projectId: string;
   runId: string;
@@ -258,13 +261,14 @@ function InputsOfRun({ projectId, runId, onOwnSave }: PanelProps) {
   const [open, setOpen] = useState(false);
   const [saved, setSaved] = useState<{ id: string; version: number }>();
   const [entrySpec, setEntrySpec] = useState<string>();
-  const runSpec = useQuery({
-    queryKey: ["run-spec", runId],
+  const source = useQuery({
+    queryKey: ["run-source", runId],
     enabled: open,
-    queryFn: ({ signal }) => fetchRunSpecId(runId, signal),
+    queryFn: ({ signal }) => fetchRunSource(runId, signal),
     retry: false,
   });
-  const specId = saved?.id ?? runSpec.data;
+  const region = source.data?.region;
+  const specId = saved?.id ?? source.data?.specId;
   const query = useQuery({
     queryKey: ["professional-inputs", projectId, specId],
     enabled: open && !!specId,
@@ -273,7 +277,13 @@ function InputsOfRun({ projectId, runId, onOwnSave }: PanelProps) {
     retry: false,
   });
   const calculate = useMutation({
-    mutationFn: () => createDesignRun(projectId, saved!.id),
+    mutationFn: async () => {
+      if (!region || region === "invalid") throw new Error(regionUnknown);
+      // Without a region the server applies its own rule, as for the source run.
+      return region === "none"
+        ? createDesignRun(projectId, saved!.id)
+        : createDesignRun(projectId, saved!.id, region);
+    },
   });
   const save = useMutation({
     mutationFn: (records: InputRecord[]) =>
@@ -319,12 +329,14 @@ function InputsOfRun({ projectId, runId, onOwnSave }: PanelProps) {
       : "ค่าที่กรอกค้างไว้ยังอยู่ในหน้านี้",
   ].filter(Boolean);
   const failure =
-    runSpec.error ??
+    source.error ??
     query.error ??
     (saveRefused ? null : save.error) ??
     (superseded || planChanged ? null : calculate.error);
   const records = data?.groups.flatMap((g) => g.records) ?? [];
-  const locked = save.isPending || calculate.isPending || superseded;
+  // A version that cannot be calculated would leave the project without a run.
+  const locked =
+    save.isPending || calculate.isPending || superseded || region === "invalid";
   const store = (next: InputRecord[]) => {
     if (locked) return;
     save.mutate(next.map((record) => ({ ...record, missing: undefined })));
@@ -349,6 +361,7 @@ function InputsOfRun({ projectId, runId, onOwnSave }: PanelProps) {
           {failure instanceof Error ? failure.message : "ทำรายการไม่สำเร็จ"}
         </p>
       )}
+      {region === "invalid" && <p role="alert">{regionUnknown}</p>}
       {(superseded || planChanged) && (
         <p role="alert">
           {conflict.join(" ")}{" "}

@@ -1347,9 +1347,10 @@ describe("DocumentsPage", () => {
   /** The two forms that hold unsent values, with every call that would send them. */
   function draftSession() {
     const page = previewSession();
-    vi.spyOn(api, "fetchRunSpecId").mockImplementation(
-      async (run) => `spec-${run}`,
-    );
+    vi.spyOn(api, "fetchRunSource").mockImplementation(async (run) => ({
+      specId: `spec-${run}`,
+      region: "none",
+    }));
     vi.spyOn(api, "fetchProfessionalInputs").mockImplementation(
       async (_, spec) => ({
         spec_id: spec,
