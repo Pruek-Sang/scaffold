@@ -1,0 +1,56 @@
+# Temporary CAD branch feedback, removed before integration.
+name: CAD block feedback
+on:
+  push:
+    branches: ['claude/project-thread-iw67xs']
+permissions:
+  contents: read
+concurrency:
+  group: cad-diag
+  cancel-in-progress: true
+jobs:
+  cad:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        ref: ['']
+        tests:
+          - tests/generators/test_batch_d_boq_formulas.py tests/generators/test_wave_c_boq_cross_artifact.py tests/services/test_phase27_electrical_models.py
+          - tests/unit/test_opening_marks.py tests/unit/test_phase28i_elevation_dimensions.py tests/unit/test_phase28i_roof_drainage_delivery.py tests/unit/test_section_cut_model.py tests/unit/test_section_foundations.py tests/unit/test_section_dimensions.py
+          - tests/integration/test_phase28h_design_run_roundtrip.py tests/integration/test_phase28i_roof_drainage_delivery.py tests/integration/test_phase28i_roof_framing_delivery.py
+          - tests/semantic/test_document_quality.py tests/semantic/test_pdf_electrical.py
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_DB: scaffold_ci
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres -d scaffold_ci"
+          --health-interval 5s --health-timeout 5s --health-retries 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ matrix.ref }}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -q -r src/backend/requirements.txt -r scratch/ci/requirements.txt
+      - run: git fetch -q --depth 1 origin claude/project-thread-iw67xs && git checkout -q FETCH_HEAD -- scratch/ci/github/cad_diag.py
+      - run: mkdir -p _cad_out && python -B scratch/ci/github/cad_diag.py
+        env:
+          CAD_TESTS: ${{ matrix.tests }}
+          RF05_VIEWER_EVIDENCE: '1'
+          SCAFFOLD_TEST_BATCH: '1'
+          PYTHONPATH: ${{ github.workspace }}:${{ github.workspace }}/src/backend
+          CAD_OUT: ${{ github.workspace }}/_cad_out
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: cad-${{ strategy.job-index }}
+          path: _cad_out
+          retention-days: 3
