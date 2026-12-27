@@ -212,8 +212,22 @@ def segment_actions(framing: Row) -> dict[str, Row]:
     return result
 
 
+def _opening_line(item: Row, geometry: Row) -> Any | None:
+    """The line of an opening on its wall, or None when the source has no position or width."""
+    wall = next((w for w in geometry.get("walls") or () if str(w["id"]) == str(item.get("wall_segment_id"))), None)
+    if wall is None or item.get("position_along_wall_m") is None or not item.get("width_m"):
+        return None
+    line = LineString([(float(wall["start_x_m"]), float(wall["start_y_m"])), (float(wall["end_x_m"]), float(wall["end_y_m"]))])
+    first = float(item["position_along_wall_m"])
+    return LineString([line.interpolate(first), line.interpolate(first + float(item["width_m"]))])
+
+
 def _parking_zones(geometry: Row) -> dict[str, list[Any]]:
-    """Clear parking floor inside the wall faces, by floor. A column that grows may not reach further into it."""
+    """Clear parking floor inside the wall faces, by floor. A column that grows may not reach further into it.
+
+    The way of the car behind the open front is a second zone. A column that already stands proud of a wall may
+    slide along that wall, but not into this way.
+    """
     zones: dict[str, list[Any]] = {}
     walls: dict[str, list[Any]] = {}
     for w in geometry.get("walls") or ():
@@ -227,7 +241,13 @@ def _parking_zones(geometry: Row) -> dict[str, list[Any]]:
             (v for v in geometry.get("boundaries") or () if v["room_id"] == room["id"]), key=lambda v: int(v["vertex_order"]))]
         if len(ring) >= 3:
             floor = str(room["floor_id"])
-            zones.setdefault(floor, []).append(Polygon(ring).difference(unary_union(walls.get(floor, []))))
+            clear = Polygon(ring).difference(unary_union(walls.get(floor, [])))
+            zones.setdefault(floor, []).append(clear)
+            for front in geometry.get("openings") or ():
+                if front.get("opening_subtype") == "vehicle_open_front" and front.get("room_id") == room["id"]:
+                    line = _opening_line(front, geometry)
+                    if line is not None:
+                        zones[floor].append(clear.intersection(line.buffer(clear.length, cap_style="flat")))
     return zones
 
 
@@ -330,13 +350,13 @@ def design_columns(framing: Row, combinations: Row, profile: Row, geometry: Row 
             def taken(pair: tuple[int, int], bays: list[Any] = bays, doors: list[Any] = doors, x: float = x, y: float = y) -> float:
                 body = box(x - pair[0] / 2000, y - pair[1] / 2000, x + pair[0] / 2000, y + pair[1] / 2000)
                 # How far the body reaches out of the walls into the bay, then the length of opening it covers.
-                reach = [0.0]
+                reach: list[float] = []
                 for bay in bays:
                     shared = body.intersection(bay)
                     if shared.area > 0:
                         x0, y0, x1, y1 = shared.bounds
                         reach.append(min(x1 - x0, y1 - y0))
-                return max(reach) + math.fsum(body.intersection(door).length for door in doors)
+                return math.fsum(reach) + math.fsum(body.intersection(door).length for door in doors)
 
             choice: Row = {}
             # A curb stub carries only itself. It keeps the section of the policy.

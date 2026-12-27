@@ -141,6 +141,10 @@ def test_a_column_grows_away_from_a_door_and_the_parking_bay() -> None:
     assert line.length == pytest.approx(0.9) and line.bounds[0] == pytest.approx(1.0)
     bay, = _parking_zones(geometry)["f1"]
     assert bay.bounds[1] == pytest.approx(0.075, abs=1e-6)  # The floor starts at the face of the wall.
+    # The way of the car behind the open front is a zone of its own, so a column proud of the wall cannot slide into it.
+    front = {"wall_segment_id": "w1", "position_along_wall_m": 0.5, "width_m": 3.0, "room_id": "r1", "opening_subtype": "vehicle_open_front"}
+    whole, way = _parking_zones({**geometry, "openings": [front]})["f1"]
+    assert whole.equals(bay) and way.bounds == pytest.approx((0.5, 0.075, 3.5, 5.0), abs=1e-6)
     # Growth along X covers the door, so only the depth grows, up to a short side of 0.4 of the long side.
     beside_door = _sections((200, 200), lambda pair: max(0.0, pair[0] / 2000 - 0.1))
     assert beside_door == [(200, 200), (200, 250), (200, 300), (200, 350), (200, 400), (200, 450), (200, 500)]
