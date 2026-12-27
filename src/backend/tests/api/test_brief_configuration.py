@@ -407,8 +407,17 @@ async def test_preview_is_read_only_and_submit_is_a_single_governed_turn(
         assert study["status"] == "PRELIMINARY_HOLD"
         assert (study["width_m"], study["depth_m"], study["lot"]) == (11.5, 10.5, status)
         assert study["required_width_m"] == 15.5
+        assert (study["archetype_id"], study["profile"], study["primary_hand"]) == ("SC-1F-HIP", "single", "left")
+        assert (study["wall_mm"], study["parking_count"]) == (150, 2)
         plans = study["sides"]
+        assert set(plans) == {"left", "right"}
         assert plans["left"]["areas_m2"] == plans["right"]["areas_m2"]
+        # Every room, not only the bay, changes side about the middle of the 11.50 m frame.
+        placed = {hand: {r["code"]: Polygon(r["clear_polygon_m"]).bounds for r in plan["rooms"]}
+                  for hand, plan in plans.items()}
+        assert placed["left"].keys() == placed["right"].keys() and len(placed["left"]) == 12
+        for code, (x0, y0, x1, y1) in placed["left"].items():
+            assert placed["right"][code] == pytest.approx((11.5 - x1, y0, 11.5 - x0, y1)), code
         for hand, plan in plans.items():
             assert plan["circulation"] == "complete"
             assert sum(plan["areas_m2"].values()) == pytest.approx(120.75)
@@ -416,15 +425,28 @@ async def test_preview_is_read_only_and_submit_is_a_single_governed_turn(
             areas = plan["areas_m2"]
             assert areas["carport"] == 30.25 and areas["terrace"] == 3.36
             assert areas["interior"] == pytest.approx(72.89)
+            assert plan["interior_total_m2"] == pytest.approx(72.89)
+            assert areas["walls"] + areas["thresholds"] == pytest.approx(14.25)
+            assert Polygon(plan["outline_m"]).bounds == pytest.approx((0, 0, 11.5, 10.5))
             uses = [room["type"] for room in plan["rooms"]]
             assert (uses.count("bedroom"), uses.count("bathroom")) == (3, 2)
             shapes = {r["code"]: Polygon(r["clear_polygon_m"]) for r in plan["rooms"]}
             for room in plan["rooms"]:
                 assert shapes[room["code"]].area == pytest.approx(room["net_m2"])
             bay = shapes["PARK-01"]
-            assert bay.bounds[0] == pytest.approx(0.15 if hand == "left" else 5.85)
+            left = 0.15 if hand == "left" else 5.85
+            assert bay.bounds == pytest.approx((left, 0.15, left + 5.5, 5.65))
             assert sum(p.area for p in shapes.values()) == pytest.approx(
                 areas["interior"] + areas["carport"] + areas["terrace"])
+        assert (await test_session.execute(query)).scalar_one() == 0
+
+    # Neither hand of the study can be sent on as a floor plan for a run.
+    for mirror in (False, True):
+        refused = await async_client.post(root + "/turns", headers=auth_headers_fixture, json={
+            "input": {"content": "บ้านชั้นเดียว 3 ห้องนอน 2 ห้องน้ำ"}, "reference": reference, "preliminary": True,
+            "pilot_layout": {**reference, "area_policy": "measured_preliminary", "mirror_x": mirror},
+        })
+        assert refused.status_code == 422 and "Choose the matching pilot" in refused.text, refused.text
         assert (await test_session.execute(query)).scalar_one() == 0
 
     for key, gross, bay_area, baths, count in (
