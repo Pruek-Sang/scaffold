@@ -1409,24 +1409,28 @@ describe("DocumentsPage", () => {
     ].map((spy) => spy.mockRejectedValue(new Error("must not be called")));
     const inputs = () => screen.queryByLabelText("ชื่อเอกสาร");
     const optional = () => screen.queryByLabelText("รหัสงานหรือตำแหน่ง");
+    // The design checks panel has the same class, so find this one by its summary.
+    const panel = () => {
+      const summary = screen.queryByText(/ข้อมูลที่ต้องขอจากเจ้าของ/);
+      return summary?.closest<HTMLDetailsElement>("details") ?? null;
+    };
     return {
       ...page,
       inputs,
       optional,
+      panel,
       sends,
       /** Opens both forms, which start empty, and types into them. */
       fill: async () => {
-        const panel = await waitFor(() => {
-          const found = document.querySelector<HTMLDetailsElement>(
-            "details.professional-inputs",
-          );
+        const details = await waitFor(() => {
+          const found = panel();
           expect(found).not.toBeNull();
           return found!;
         });
         // jsdom does not send the toggle event by itself.
         act(() => {
-          panel.open = true;
-          panel.dispatchEvent(new Event("toggle"));
+          details.open = true;
+          details.dispatchEvent(new Event("toggle"));
         });
         // The entry form sits in the group's own <details>; open it once the
         // inputs have loaded, the way a user expands the group before typing.
@@ -1537,7 +1541,7 @@ describe("DocumentsPage", () => {
 
   it("opens no form for an earlier run, a refusal or an unconfirmed run", async () => {
     const page = draftSession();
-    const panel = () => document.querySelector("details.professional-inputs");
+    const { panel } = page;
     const view = page.show("run-v1");
     await page.fill();
     await page.fail(new TypeError("Failed to fetch"));
