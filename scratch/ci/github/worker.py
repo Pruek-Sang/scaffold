@@ -20,34 +20,21 @@ POLICY = (
 # Keep selectors static. No part of a branch or commit message becomes a test command.
 SCOPES = {
     "claude": (
+        "tests/unit/test_roof_site_wind.py",
+        "tests/unit/test_opening_details.py",
+        "tests/unit/test_structural_basis_register.py",
+        "tests/unit/test_sld_supply_sheet.py",
+        "tests/unit/test_sanitary_site_works.py",
+        "tests/unit/test_phase28i_estimate_review.py",
+        "tests/unit/test_phase27g_mep_contract.py",
+        "tests/unit/test_roof_joints_and_ceiling_zones.py",
+        "tests/unit/civil/test_civil_v2_benchmarks.py",
+        "tests/unit/civil/test_civil_v2_documents_readback.py",
+        "tests/services/test_runtime_spec.py",
+        "tests/unit/test_wave_2_3_contract_helpers.py",
+        "tests/api/test_brief_configuration.py",
         "tests/unit/test_phase28i_roof_source_eligibility.py",
-        "tests/services/test_pdf_archival.py::test_actual_roof_notes_continue_without_losing_source_or_scale",
-        "tests/services/test_phase27_sanitary_route_model.py::test_pipe_plan_draws_source_geometry_and_bar_at_the_printed_scale",
-        "tests/test_generators.py::TestOwnerSummaryGenerator",
-        "tests/unit/test_w1_06_pdf_layout_polish.py::test_pipe_layout_callouts_avoid_overlapping_each_other",
-        "tests/unit/test_wave_2_3_contract_helpers.py::test_preview_accepts_partial_draft_but_never_an_empty_or_release_package",
-        "tests/unit/test_wave_2_3_contract_helpers.py::test_owner_package_names_the_documents_it_does_not_hold_yet",
-        "tests/unit/bim_lapin/test_bim_lapin_bridge.py::test_lapin_3d_ifc4_and_intent_determinism_and_coordinate_parity",
-        "tests/unit/test_warning_register.py",
-        "tests/unit/test_source_gap_evidence.py",
-        "tests/unit/test_sanitary_route_design.py",
-        "tests/unit/test_sanitary_installation_evidence.py",
-        "tests/unit/test_sanitary_wall_layout.py",
-        "tests/unit/test_sanitary_fixture_bodies.py",
-        "tests/unit/test_sanitary_products.py",
-        "tests/unit/test_hot_water_study.py",
-        "tests/unit/bim_lapin/test_viewer_scene.py",
-        "tests/unit/bim_lapin/test_sanitary_ifc.py",
-        "tests/unit/test_phase1_coherence_gate.py",
         "tests/services/test_phase28_mep_dxf_mapper.py",
-        "tests/calculators/test_phase28i_sanitary_fixture_placement.py",
-        "tests/unit/test_phase28i_sanitary_spatial_basis.py",
-        # Fast runs the complete module, with the four long room swaps on separate runners.
-        "tests/api/test_brief_configuration.py::test_fixed_frame_readback",
-        "tests/unit/test_phase28i_inclined_pipe_clearance.py",
-        "tests/services/test_phase28i_pump_calc_soil_slope_row.py",
-        "tests/unit/test_phase28i_coordination_closeout.py::test_vehicle_clearance_uses_full_width_ramp_and_unrounded_pipe_invert",
-        "tests/unit/test_phase28i_coordination_closeout.py::test_stair_headroom_measures_tread_edges_landings_and_roof_coverage_before_rounding",
     ),
     "agy": (
         "tests/unit/test_phase28i_estimate_review.py",
@@ -99,6 +86,12 @@ def main() -> None:
         if not xml.is_file():
             raise RuntimeError(f"No worker JUnit report, pytest exit {result.returncode}")
         tree = ET.parse(xml)
+        # Temporary check branch: read the locations before the summary drops the traces.
+        for case in tree.iter("testcase"):
+            for child in case:
+                if child.tag in ("error", "failure", "skipped"):
+                    rows = re.findall(r"(?m)^([\w./]*(?:tests|app|ai|shared|scratch)/[a-zA-Z0-9_/]+\.py:\d+): (\w*)", child.text or "")
+                    print("Location", child.tag, case.get("name"), rows[-3:])
     publish_summary(out / "worker.xml", tree)
     cases = list(tree.iter("testcase"))
     unsuccessful = [c for c in cases if any(c.find(tag) is not None for tag in ("error", "failure", "skipped"))]
