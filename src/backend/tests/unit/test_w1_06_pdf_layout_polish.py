@@ -25,7 +25,9 @@ from app.services.generators.pdf_design_system import (
     GO_ENG_SIDEBAR_WIDTH_MM,
     SHEET_BORDER_INSET_MM,
     draw_go_eng_hybrid_sheet_chrome,
+    project_lines,
 )
+from app.services.generators.pdf_fonts import get_pdf_font_name
 from app.services.generators.pipe_layout_generator import PipeLayoutGenerator
 from app.services.generators.sld_generator import SLDGenerator
 
@@ -262,6 +264,28 @@ async def test_pipe_layout_callouts_avoid_overlapping_each_other() -> None:
                 )
 
 
+def test_project_title_moves_a_whole_word_and_keeps_thai_marks_with_their_base():
+    canvas = Canvas(BytesIO(), pagesize=A3)
+    font = get_pdf_font_name(bold=True)
+    for size in (10.5, 15.0):
+        field = canvas.stringWidth("Architecture", font, size) + 0.1
+        assert project_lines(canvas, "บ้าน Architecture", font, size, field) == ["บ้าน", "Architecture"]
+        thai = "เก้าน้ำ" * 12
+        for compact in (False, True):
+            rows = project_lines(canvas, thai, font, size, field, compact=compact)
+            assert len(rows) > 1 and "".join(rows) == thai
+            for row in rows:
+                assert row[0] not in "้ะาำ" and row[-1] != "เ"
+                assert canvas.stringWidth(row, font, size) <= field
+            # Force a break immediately before a spacing vowel in an unspaced code.
+            prefix = "Q23-WEST-"
+            for syllable in ("เก้า", "เกาะ", "จะ", "น้ำ"):
+                narrow = canvas.stringWidth(prefix + syllable[:-1], font, size) + 0.1
+                assert project_lines(canvas, prefix + syllable, font, size, narrow, compact=compact) == [
+                    prefix, syllable,
+                ]
+
+
 @pytest.mark.parametrize("paper", [landscape(A3), A3, landscape(A2), A2])
 def test_project_title_keeps_the_name_and_code_inside_the_printed_frame(paper):
     """A long name must not steal drawing area, obscure other fields or disappear behind an ellipsis."""
@@ -270,6 +294,7 @@ def test_project_title_keeps_the_name_and_code_inside_the_printed_frame(paper):
     # The per mille symbol is wider than W in the embedded Sarabun face.
     projects = [
         ("House", "Q23-20261227"),
+        ("บ้าน Architecture PAVILION Residential Garden", "WEST-26"),
         ("TEST parity muji right TEST-164-" + "72428e71a" * 6, "Q23-20261227"),
         ("W" * 255, "W" * 50),
         ("‰" * 255, "‰" * 50),
@@ -306,8 +331,18 @@ def test_project_title_keeps_the_name_and_code_inside_the_printed_frame(paper):
             ]
             text = "".join("".join(span["text"] for span in spans).split())
             assert "".join(name.split()) + f"({code})" in text
+            if code == "WEST-26":
+                for word in name.split():
+                    assert any(word in span["text"] for span in spans), (paper, word)
             for field in ("LIGHTINGRCP", "E-03(1/1)", "SCALE1:75", "27DEC2026", "PRELIMINARY"):
                 assert field in text
+            if width > height:
+                # This bilingual title fits one row even when the project uses the spare height.
+                rows: dict[float, str] = {}
+                for span in spans:
+                    baseline = round(span["origin"][1], 1)
+                    rows[baseline] = rows.get(baseline, "") + "".join(span["text"].split())
+                assert any("แปลนฝ้าLIGHTINGRCP" in row for row in rows.values())
             for i, span in enumerate(spans):
                 assert span["size"] >= typo.min_label - 0.01
                 box = pymupdf.Rect(span["bbox"])

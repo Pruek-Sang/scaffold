@@ -24,6 +24,7 @@ from app.services.generators.artifact_render import (
 from app.services.generators.cover_sheet_content import DOCUMENTS
 from app.services.generators.pdf_fonts import get_pdf_font_name
 from app.services.generators.pdf_archival import finalize_archival_pdf
+from app.services.generators.pdf_design_system import project_lines
 
 # reportlab is already a project dependency
 from reportlab.lib.pagesizes import A4
@@ -186,6 +187,23 @@ def user_can_download_package(audience: str, role_names: set[str]) -> bool:
     return bool(PACKAGE_ROLE_ALLOWLIST[audience].intersection(role_names))
 
 
+def _draw_cover_title(c: pdf_canvas.Canvas, name: str, font: str, page_width: float, page_height: float) -> None:
+    """Print the whole project name at the largest size that fits between the page top and the project code."""
+    # The pitch keeps a raised Thai tone mark clear of a lower vowel on the line above.
+    size, pitch, above, below = 24.0, 1.64, 1.3, 0.35
+    while True:
+        lines = project_lines(c, name, font, size, page_width - 72)
+        # A short name stays 60 pt from the top. A smaller one moves down only by the depth it gives up.
+        last = 60 + below * (24 - size)
+        first = last - (len(lines) - 1) * pitch * size
+        if first - above * size >= 8 or size <= 6:
+            break
+        size -= 0.5
+    c.setFont(font, size)
+    for index, line in enumerate(lines):
+        c.drawCentredString(page_width / 2, page_height - first - index * pitch * size, line)
+
+
 def _generate_cover_pdf(
     project_name: str,
     project_code: str,
@@ -224,8 +242,7 @@ def _generate_cover_pdf(
     c.rect(0, page_height - 140, page_width, 140, fill=1)
 
     c.setFillColorRGB(1, 1, 1)
-    c.setFont(font_name, 24)
-    c.drawCentredString(page_width / 2, page_height - 60, project_name)
+    _draw_cover_title(c, project_name, font_name, page_width, page_height)
 
     c.setFont(font_normal, 14)
     c.drawCentredString(page_width / 2, page_height - 90, f"รหัสโครงการ {project_code}")

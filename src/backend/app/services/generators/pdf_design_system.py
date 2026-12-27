@@ -1108,29 +1108,52 @@ def adaptive_sheet_viewport_mm(
     return (plan_w, body_h, panel_w, body_h)
 
 
-def _project_lines(c: Canvas, text: str, font: str, size: float, width: float, *, compact: bool = False) -> list[str]:
-    """Wrap the identity without losing the end of a long project number or splitting Thai marks."""
-    clusters: list[str] = []
-    for char in " ".join(text.split()):
-        mark = category(char).startswith("M") and c.stringWidth(char, font, size) == 0
-        if clusters and (mark or (char == "ำ" and "ก" <= clusters[-1][0] <= "ฮ" and "ำ" not in clusters[-1])):
-            clusters[-1] += char
-        else:
-            clusters.append(char)
+def project_lines(c: Canvas, text: str, font: str, size: float, width: float, *, compact: bool = False) -> list[str]:
+    """Measure the complete project identity at print size, keeping spaced words intact when possible.
+
+    Compact mode is the final fallback for fixed-height fields after the smallest readable size.
+    The same cluster boundaries apply to unspaced names and long project codes in either mode.
+    """
     lines: list[str] = []
     line = ""
-    for cluster in clusters:
-        if line and c.stringWidth(line + cluster, font, size) > width:
-            # Prefer whole words, but keep a long unspaced name flowing across the available width.
-            before, _, after = line.rpartition(" ")
-            if not compact and before and cluster != " " and c.stringWidth(before, font, size) >= width * 0.75:
-                lines.append(before)
-                line = after
+    for word in text.split():
+        candidate = f"{line} {word}" if line else word
+        if c.stringWidth(candidate, font, size) <= width:
+            line = candidate
+            continue
+        if not compact and c.stringWidth(word, font, size) <= width:
+            lines.append(line)
+            line = word
+            continue
+
+        # A token wider than the field has to flow across lines. Keep the vowel or
+        # tone mark with its base, including Thai preposed and spacing vowels.
+        clusters: list[str] = []
+        for char in word:
+            if clusters and (
+                category(char).startswith("M")
+                or (clusters[-1] in "เแโใไ" and "ก" <= char <= "ฮ")
+                or (
+                    char in "ะาำ"
+                    and any("ก" <= ch <= "ฮ" for ch in clusters[-1])
+                    and (not any(ch in "ะาำ" for ch in clusters[-1])
+                         or (char == "ะ" and clusters[-1].endswith("า")))
+                )
+            ):
+                clusters[-1] += char
             else:
-                lines.append(line.rstrip())
-                line = ""
-        if line or cluster != " ":
-            line += cluster
+                clusters.append(char)
+        space = " " if line else ""
+        for cluster in clusters:
+            candidate = line + space + cluster
+            if c.stringWidth(candidate, font, size) > width:
+                if not line or c.stringWidth(cluster, font, size) > width:
+                    raise ValueError("A project title character exceeds the available width")
+                lines.append(line)
+                line = cluster
+            else:
+                line = candidate
+            space = ""
     if line:
         lines.append(line)
     return lines or ["-"]
@@ -1307,21 +1330,23 @@ def draw_go_eng_hybrid_sheet_chrome(
         pad_x = 3.0 * k * mm
         b1_w = col_xs[2] - col_xs[1] - 2.0 * pad_x
         project_size = typo.tb_value
-        project_lines = _project_lines(c, project, bold, project_size, b1_w)
-        long_project = len(project_lines) > 2
+        project_rows = project_lines(c, project, bold, project_size, b1_w)
+        long_project = len(project_rows) > 2
         if long_project:
             # Use a full-width band within the existing strip. The drawing keeps its original scale.
             band_title = f"PROJECT / โครงการ   {project}"
             band_w = inner_w - 2 * pad_x
-            project_lines = _project_lines(c, band_title, bold, project_size, band_w)
-            if len(project_lines) > 4:
+            project_rows = project_lines(c, band_title, bold, project_size, band_w)
+            if len(project_rows) > 4:
                 project_size = typo.min_label
-                project_lines = _project_lines(c, band_title, bold, project_size, band_w, compact=True)
-            if len(project_lines) > 6:
+                project_rows = project_lines(c, band_title, bold, project_size, band_w)
+                if len(project_rows) > 6:
+                    project_rows = project_lines(c, band_title, bold, project_size, band_w, compact=True)
+            if len(project_rows) > 6:
                 raise ValueError("Project identity exceeds the full-width drawing title strip")
-            _draw_project_lines(c, inset + pad_x, tb_y + tb_h - 0.7 * k * mm, project_lines, bold, project_size)
+            _draw_project_lines(c, inset + pad_x, tb_y + tb_h - 0.7 * k * mm, project_rows, bold, project_size)
         # Six rows at the minimum size still leave two full-height metadata lines.
-        dense = len(project_lines) > 4
+        dense = len(project_rows) > 4
         fields_h = (12.5 if dense else 20.0) * k * mm if long_project else tb_h
 
         # Block 0: Dark Brand Panel
@@ -1357,7 +1382,7 @@ def draw_go_eng_hybrid_sheet_chrome(
             c.setFont(bold, typo.tb_label)
             c.setFillColor(INK_MUTED)
             c.drawString(col_xs[1] + pad_x, tb_y + tb_h - 4.8 * k * mm, "PROJECT / โครงการ")
-            _draw_project_lines(c, col_xs[1] + pad_x, tb_y + tb_h - 7.6 * k * mm, project_lines, bold, project_size)
+            _draw_project_lines(c, col_xs[1] + pad_x, tb_y + tb_h - 7.6 * k * mm, project_rows, bold, project_size)
         c.setFont(bold, typo.tb_label)
         c.setFillColor(INK_MUTED)
         if not dense:
@@ -1470,7 +1495,7 @@ def draw_go_eng_hybrid_sheet_chrome(
         # Top Brand Box inside Sidebar (GO Engineering style)
         project_pad = 2.5 * k * mm
         project_width = sidebar_w - 2.0 * project_pad
-        small_project_lines = _project_lines(c, project, bold, typo.min_label, project_width, compact=True)
+        small_project_lines = project_lines(c, project, bold, typo.min_label, project_width)
         compact_brand = len(small_project_lines) > 20
         brand_h = (10.5 if compact_brand else 34.0) * k * mm
         brand_y = sb_y + sb_h - brand_h
@@ -1512,12 +1537,15 @@ def draw_go_eng_hybrid_sheet_chrome(
         )
         sb_fields = [
             ("PROJECT / โครงการ", project, typo.tb_value, INK_PRIMARY, 1.35),
-            ("DRAWING / แบบ", f"{drawing_title_th}\n{drawing_title_en}", typo.tb_value, INK_PRIMARY, 1.35),
+            ("DRAWING / แบบ", f"{drawing_title_th} {drawing_title_en}", typo.tb_value, INK_PRIMARY, 1.35),
             ("SHEET / แผ่นที่", sheet_no, typo.section_heading, ACCENT_NAVY, 0.90),
             ("SCALE / มาตราส่วน", scale_disp, typo.tb_value, INK_PRIMARY, 0.90),
             ("DATE / วันที่", today, typo.tb_value, INK_PRIMARY, 0.85),
             ("STATUS / สถานะ", status_text, typo.min_label, STATUS_PRELIM_FG, 1.15),
         ]
+        # Measure and draw the same text when the project borrows space from a field.
+        sb_fields = [(label, value.replace("\n", " "), size, color, weight)
+                     for label, value, size, color, weight in sb_fields]
         avail_sb_h = brand_y - (sb_y + foot_h)
         total_weight = sum(f[4] for f in sb_fields)
         cur_top = brand_y
@@ -1529,13 +1557,13 @@ def draw_go_eng_hybrid_sheet_chrome(
         spare = []
         for h, (_, value, size, _, weight) in zip(heights[1:], sb_fields[1:], strict=True):
             rows = 3 if weight >= 1.3 else 2
-            if c.stringWidth(value.replace("\n", " "), bold, size) <= inner_sb_w:
+            if c.stringWidth(value, bold, size) <= inner_sb_w:
                 rows = 1
             spare.append(max(0.0, h - 9.0 * k * mm - rows * 1.38 * size))
-        for project_size in (typo.tb_value, typo.min_label):
-            project_lines = (small_project_lines if project_size == typo.min_label else
-                             _project_lines(c, project, bold, project_size, project_width))
-            needed = 9.0 * k * mm + len(project_lines) * 1.38 * project_size
+        for project_size, compact in ((typo.tb_value, False), (typo.min_label, False), (typo.min_label, True)):
+            project_rows = (small_project_lines if project_size == typo.min_label and not compact else
+                            project_lines(c, project, bold, project_size, project_width, compact=compact))
+            needed = 9.0 * k * mm + len(project_rows) * 1.38 * project_size
             extra = max(0.0, needed - heights[0])
             if extra <= sum(spare):
                 if extra:
@@ -1556,11 +1584,11 @@ def draw_go_eng_hybrid_sheet_chrome(
             c.setFillColor(INK_MUTED)
             c.drawString(sb_x + pad_x, cur_top - 5.2 * k * mm, lbl)
             if idx == 0:
-                _draw_project_lines(c, sb_x + project_pad, cur_top - 8.2 * k * mm, project_lines, bold, project_size)
+                _draw_project_lines(c, sb_x + project_pad, cur_top - 8.2 * k * mm, project_rows, bold, project_size)
             else:
                 _draw_fitted_lines(
                     c, sb_x + pad_x, cur_top - 8.2 * k * mm, inner_sb_w,
-                    val.replace("\n", " "), font_name=bold, font_size=fsize,
+                    val, font_name=bold, font_size=fsize,
                     max_lines=3 if weight >= 1.3 else 2, color=col,
                 )
             cur_top = r_bot

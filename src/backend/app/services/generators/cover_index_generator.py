@@ -6,7 +6,6 @@ import io
 import logging
 from collections.abc import Sequence
 from typing import Any
-from xml.sax.saxutils import escape
 
 from app.services.generators.base import BaseGenerator, GeneratorInput, GeneratorResult
 from app.services.generators.cover_sheet_content import (
@@ -42,6 +41,7 @@ from app.services.generators.pdf_design_system import (
     draw_go_eng_panel_notes,
     draw_go_eng_panel_table,
     fit_go_eng_panel_table_rows,
+    project_lines,
     short_audit_ref,
 )
 from app.services.generators.pdf_fonts import get_pdf_font_name
@@ -49,11 +49,9 @@ from app.services.house_traits import house_style
 from PIL import Image
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A3, landscape
-from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
 from reportlab.lib.utils import ImageReader, simpleSplit
 from reportlab.pdfgen import canvas as pdf_canvas
-from reportlab.platypus import Paragraph
 
 logger = logging.getLogger(__name__)
 
@@ -222,20 +220,21 @@ class CoverIndexGenerator(BaseGenerator):
         # Leave space for the readable project summary and its printed qualification.
         hero_x = px + 2.0 * mm
         hero_w = pw - 4.0 * mm
-        title_width = hero_w - 13.0 * mm
+        identity_w = hero_w - 13.0 * mm
         given_name = house_style((arch_geo_0.get("pilot_layout") or {}).get("archetype_id")).name_th
-        title = Paragraph(
-            escape(given_name) if given_name else "โครงการ: " + escape(input_data.project_name),
-            ParagraphStyle("CoverProjectName", fontName=bold, fontSize=15.0, leading=21.0, wordWrap="CJK", textColor=INK_PRIMARY),
-        )
-        _, title_h = title.wrap(title_width, ph)
-        project_line = Paragraph(
-            "โครงการ: " + escape(input_data.project_name),
-            ParagraphStyle("CoverProjectLine", fontName=reg, fontSize=typo.body, leading=typo.body * 1.38, wordWrap="CJK",
-                           textColor=INK_SECONDARY),
-        ) if given_name else None
-        project_h = project_line.wrap(title_width, ph)[1] + 2.0 * mm if project_line else 0.0
-        card_h = 79.0 * mm + max(0.0, title_h - 21.0) + project_h
+        project_text = f"โครงการ: {input_data.project_name}"
+        # A name that needs more than two lines steps down one size, so that the picture keeps its room.
+        title_size = typo.sheet_title
+        title_lines = project_lines(c, given_name or project_text, bold, title_size, identity_w)
+        if len(title_lines) > 2:
+            title_size = 15.0
+            title_lines = project_lines(c, given_name or project_text, bold, title_size, identity_w)
+        identity = [(line, title_size, INK_PRIMARY) for line in title_lines]
+        for text in (*([project_text] if given_name else []), f"รหัสโครงการ: {input_data.project_code}"):
+            identity.extend((line, typo.section_heading, INK_SECONDARY)
+                            for line in project_lines(c, text, bold, typo.section_heading, identity_w))
+        # The rows under the identity start at 59 mm. The card grows by the lines that the identity needs.
+        card_h = 72.0 * mm + sum(size * 1.38 for _line, size, _color in identity)
         hero_y = py + card_h + 4.0 * mm
         hero_h = ph - card_h - 6.0 * mm
         c.saveState()
@@ -305,15 +304,18 @@ class CoverIndexGenerator(BaseGenerator):
         land_str = f"{float(land_sqw):g} ตร.ว. ({float(land_sqw) * 4.0:,.0f} ตร.ม.)" if land_sqw else "-"
         roof_th = _cover_roof_label(spec, arch_geo, scene)
 
-        title.drawOn(c, hero_x + 7.5 * mm, py + card_h - 5.0 * mm - title_h)
-        if project_line:
-            project_line.drawOn(c, hero_x + 7.5 * mm, py + card_h - 5.0 * mm - title_h - project_h)
+        line_top = py + card_h - 5.0 * mm
+        for line, size, color in identity:
+            c.setFont(bold, size)
+            c.setFillColor(color)
+            c.drawString(hero_x + 7.5 * mm, line_top - size * 1.05, line)
+            line_top -= size * 1.38
         c.setFont(reg, typo.body)
         c.setFillColor(INK_SECONDARY)
         c.drawString(
             hero_x + 7.5 * mm,
             py + 59.0 * mm,
-            f"รหัสโครงการ: {input_data.project_code}   |   จำนวนชั้น: {floors_n} ชั้น   |   {beds_n} ห้องนอน  {baths_n} ห้องน้ำ",
+            f"จำนวนชั้น: {floors_n} ชั้น   |   {beds_n} ห้องนอน  {baths_n} ห้องน้ำ",
         )
         c.drawString(hero_x + 7.5 * mm, py + 51.5 * mm, f"ขนาดที่ดิน: {land_str}{room_area_note(arch_geo)}")
         c.drawString(hero_x + 7.5 * mm, py + 44.0 * mm, f"รูปแบบหลังคา: {roof_th}")
