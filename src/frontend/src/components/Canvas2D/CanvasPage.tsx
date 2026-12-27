@@ -238,6 +238,7 @@ export default function CanvasPage({ projectId }: { projectId: string }) {
           <LayoutGateNotice
             projectId={activeProjectId}
             specId={activeFloor.rooms[0].source_spec_id}
+            runId={openRun}
           />
         )}
         {openRun && activeFloor && (
@@ -283,6 +284,7 @@ export default function CanvasPage({ projectId }: { projectId: string }) {
           projectId={activeProjectId}
           page="canvas"
           openRunId={requestedRunId}
+          openSpecId={activeFloor?.rooms[0]?.source_spec_id}
         />
 
         <div className="canvas-tool-section">
