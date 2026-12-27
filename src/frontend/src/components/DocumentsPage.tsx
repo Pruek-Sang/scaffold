@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 
 import {
+  ApiError,
   fetchDesignRunIdentity,
   packageDownloadError,
 } from "../services/scaffoldApi";
@@ -24,6 +25,12 @@ interface DocumentsPageProps {
   projectId: string;
   designRunId?: string | null;
 }
+
+/** The server gave no answer, as opposed to refusing this user or project. */
+const noAnswer = (error: unknown) =>
+  error instanceof ApiError
+    ? error.status >= 500 || [408, 429].includes(error.status)
+    : error instanceof TypeError;
 
 export const DocumentsPage: FC<DocumentsPageProps> = (props) => {
   const { projectId, designRunId } = props;
@@ -88,6 +95,23 @@ const DocumentSession: FC<DocumentsPageProps> = ({
   // Drop the open file in the same render, so it never stands under the new run.
   if (preview && preview.document.sourceContext?.design_run_id !== designRunId)
     setPreview(null);
+
+  // Saving inputs makes a version without a run, so the schedule names no run until
+  // it is calculated. The panel that saved it stays open for that. Nothing else does.
+  const [savedFrom, setSavedFrom] = useState<string | null>(null);
+  const ownVersion =
+    savedFrom !== null &&
+    scheduleQuery.data?.design_run_id === null &&
+    (designRunId ?? savedFrom) === savedFrom &&
+    (!scheduleQuery.isError || noAnswer(scheduleQuery.error));
+  const inputsRun = ownVersion
+    ? savedFrom
+    : !readOnly || draftsHeld
+      ? designRunId
+      : null;
+  const inputsHeld = ownVersion ? scheduleQuery.isError : readOnly;
+  // Another run or a refusal ends this for good, even when no run follows later.
+  if (savedFrom !== null && inputsRun !== savedFrom) setSavedFrom(null);
 
   if (!projectId) {
     return (
@@ -239,7 +263,7 @@ const DocumentSession: FC<DocumentsPageProps> = ({
         </aside>
 
         <section className="documents-content" aria-label="Generated documents">
-          {draftsHeld && (
+          {(draftsHeld || (ownVersion && inputsHeld)) && (
             <p role="status">
               อ่านรุ่นปัจจุบันไม่ได้ชั่วคราว ค่าที่กรอกยังอยู่
               แต่แก้หรือส่งไม่ได้จนกว่าจะยืนยันรุ่นนี้ได้{" "}
@@ -265,15 +289,20 @@ const DocumentSession: FC<DocumentsPageProps> = ({
               runId={designRunId}
             />
           )}
-          {designRunId && (!readOnly || draftsHeld) && (
+          {inputsRun && (
             <fieldset
-              key={`inputs-${designRunId}`}
-              disabled={readOnly}
+              key={`inputs-${inputsRun}`}
+              disabled={inputsHeld}
               style={{ border: 0, margin: 0, minWidth: 0, padding: 0 }}
             >
               <ProfessionalInputsPanel
                 projectId={projectId}
-                runId={designRunId}
+                runId={inputsRun}
+                onOwnSave={(own) =>
+                  setSavedFrom((run) =>
+                    own ? inputsRun : run === inputsRun ? null : run,
+                  )
+                }
               />
             </fieldset>
           )}

@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   act,
   cleanup,
+  fireEvent,
   render,
   renderHook,
   screen,
@@ -1567,6 +1568,175 @@ describe("DocumentsPage", () => {
     await screen.findByText(/Could not load project schedule/);
     expect(panel()).toBeNull();
     for (const send of page.sends) expect(send).not.toHaveBeenCalled();
+  });
+
+  /** The forms of one page, and what the schedule says when the user comes back. */
+  function savingSession() {
+    const page = draftSession();
+    const save = vi.mocked(api.saveProfessionalInputs);
+    const run = vi.mocked(api.createDesignRun);
+    const button = (name: string) =>
+      screen.findByRole("button", { hidden: true, name });
+    return {
+      ...page,
+      save,
+      run,
+      calculate: () => button("คำนวณรุ่นแบบใหม่"),
+      submit: async () => {
+        const send = await button("บันทึกเป็นรุ่นข้อมูลใหม่");
+        fireEvent.submit(send.closest("form")!);
+      },
+      comeBackTo: async (next: string | null) => {
+        page.schedules.mockResolvedValue({ ...schedule, design_run_id: next });
+        const reads = page.schedules.mock.calls.length;
+        await act(async () => {
+          window.dispatchEvent(new Event("visibilitychange"));
+          // The answer arrives before the first timer. The page hears of it in the next.
+          await new Promise((resolve) => setTimeout(resolve, 0));
+          await new Promise((resolve) => setTimeout(resolve, 0));
+        });
+        expect(page.schedules).toHaveBeenCalledTimes(reads + 1);
+      },
+    };
+  }
+  const version2 = { id: "spec-2", version: 2 } as api.ProjectSpecRead;
+  const refused = (code: string) => new api.ApiError("refused", 409, code);
+
+  it.each([undefined, "run-v1"])(
+    "keeps the form of its own save while no run exists (address %s)",
+    async (address) => {
+      const page = savingSession();
+      page.save.mockResolvedValue(version2);
+      page.run
+        .mockRejectedValueOnce(refused("PLAN_CHANGED_DURING_RUN"))
+        .mockRejectedValueOnce(refused("SPEC_REVISION_SUPERSEDED"));
+      page.show(address);
+      await page.fill();
+      await page.submit();
+      await page.calculate();
+      await userEvent.type(page.inputs()!, "แบบ B");
+      await userEvent.click(await page.calculate());
+      await screen.findByText(/ผังเปลี่ยนระหว่างคำนวณ/);
+
+      await page.comeBackTo(null);
+      expect(screen.getByText(/ผังเปลี่ยนระหว่างคำนวณ/)).toBeInTheDocument();
+      expect(page.inputs()).toHaveValue("แบบ B");
+      expect(page.inputs()).toBeEnabled();
+      // Only this panel stays open. The documents and other forms do not.
+      expect(
+        screen.getByRole("button", { name: "Generate all" }),
+      ).toBeDisabled();
+      expect(page.optional()).not.toBeInTheDocument();
+
+      // A lost connection holds the values. The next answer opens them again.
+      await page.fail(new TypeError("Failed to fetch"));
+      expect(page.inputs()).toHaveValue("แบบ B");
+      expect(page.inputs()).toBeDisabled();
+      expect(await page.calculate()).toBeDisabled();
+      await page.comeBackTo(null);
+      expect(page.inputs()).toBeEnabled();
+
+      await userEvent.click(await page.calculate());
+      await screen.findByText(/มีรุ่นที่ใหม่กว่าแทนรุ่นนี้แล้ว/);
+      expect(page.run.mock.calls.map((call) => call.slice(0, 2))).toEqual([
+        ["proj-001", "spec-2"],
+        ["proj-001", "spec-2"],
+      ]);
+      await page.comeBackTo(null);
+      expect(page.inputs()).toHaveValue("แบบ B");
+      expect(await page.calculate()).toBeDisabled();
+      await page.submit();
+      await userEvent.click(await page.calculate());
+      expect(page.save).toHaveBeenCalledTimes(1);
+      expect(page.run).toHaveBeenCalledTimes(2);
+
+      // Another run ends it, and an empty schedule afterwards brings nothing back.
+      await page.comeBackTo("run-v2");
+      await waitFor(() => expect(page.inputs()).toBeNull());
+      await page.comeBackTo(null);
+      expect(page.panel()).toBeNull();
+    },
+  );
+
+  it("keeps the panel when the schedule answers before its own save", async () => {
+    const page = savingSession();
+    let finish = (_spec: api.ProjectSpecRead) => {};
+    page.save.mockImplementation(
+      () => new Promise((resolve) => (finish = resolve)),
+    );
+    page.show();
+    await page.fill();
+    await page.submit();
+    await waitFor(() => expect(page.save).toHaveBeenCalledTimes(1));
+    await page.comeBackTo(null);
+    expect(page.inputs()).toHaveValue("แบบ A");
+    await act(async () => finish(version2));
+    expect(await page.calculate()).toBeEnabled();
+  });
+
+  it.each([undefined, "run-v1"])(
+    "drops the form when another page saved a version (address %s)",
+    async (address) => {
+      const page = savingSession();
+      page.show(address);
+      await page.fill();
+      await page.comeBackTo(null);
+      expect(page.panel()).toBeNull();
+      for (const send of page.sends) expect(send).not.toHaveBeenCalled();
+    },
+  );
+
+  it("drops the form when its own save was refused", async () => {
+    const page = savingSession();
+    page.save.mockRejectedValue(refused("E409002"));
+    page.show();
+    await page.fill();
+    await page.submit();
+    await screen.findByText(/มีรุ่นที่ใหม่กว่าแทนรุ่นนี้แล้ว/);
+    expect(page.inputs()).toHaveValue("แบบ A");
+    await page.comeBackTo(null);
+    expect(page.panel()).toBeNull();
+    expect(page.run).not.toHaveBeenCalled();
+  });
+
+  /** A page that saved a version and still shows its panel without a run. */
+  async function savedSession() {
+    const page = savingSession();
+    page.save.mockResolvedValue(version2);
+    const view = page.show();
+    await page.fill();
+    await page.submit();
+    await page.calculate();
+    await page.comeBackTo(null);
+    expect(page.panel()).not.toBeNull();
+    return { ...page, view };
+  }
+
+  it("drops the form of its own save when the server refuses the user", async () => {
+    const page = await savedSession();
+    await page.fail(new api.ApiError("forbidden", 403));
+    expect(page.panel()).toBeNull();
+    await page.comeBackTo(null);
+    expect(page.panel()).toBeNull();
+    expect(page.run).not.toHaveBeenCalled();
+  });
+
+  it("does not take its own save to another project", async () => {
+    const page = await savedSession();
+    page.schedules.mockResolvedValue({
+      ...schedule,
+      project_id: "proj-002",
+      project_name: "Second house",
+      design_run_id: null,
+    });
+    page.view.rerender(
+      <QueryClientProvider client={new QueryClient()}>
+        <DocumentsPage projectId="proj-002" />
+      </QueryClientProvider>,
+    );
+    await screen.findByText("Second house");
+    expect(page.panel()).toBeNull();
+    expect(page.run).not.toHaveBeenCalled();
   });
 
   it("releases a finished file that the page drops before showing it", async () => {
