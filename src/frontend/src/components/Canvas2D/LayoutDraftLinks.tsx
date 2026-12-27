@@ -93,9 +93,7 @@ export default function LayoutDraftLinks({
       )}
       {open && (
         <p role="note">
-          {openByRun
-            ? "กำลังดูร่างรุ่น"
-            : "กำลังดูผลคำนวณอีกชุดของร่างรุ่น"}{" "}
+          {openByRun ? "กำลังดูร่างรุ่น" : "กำลังดูผลคำนวณอีกชุดของร่างรุ่น"}{" "}
           {open.version} ซึ่งยังไม่ใช่แบบหลัก{" "}
           <Link to={`${root}/${page}`}>กลับไปแบบหลัก</Link>
         </p>
