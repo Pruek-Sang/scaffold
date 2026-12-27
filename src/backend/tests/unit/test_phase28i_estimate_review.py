@@ -448,7 +448,7 @@ def test_unpriced_wall_joint_keeps_its_evidence_without_hiding_quantity_conflict
 
 
 def test_pending_and_unmeasured_are_not_free_or_double_counted():
-    from app.services.generators.estimate_review import estimate_review
+    from app.services.generators.estimate_review import _digest, estimate_review
 
     review = estimate_review(sample())
     assert review["priced_count"] == review["pending_count"] == 1
@@ -460,6 +460,32 @@ def test_pending_and_unmeasured_are_not_free_or_double_counted():
     assert review["status"] == "INCOMPLETE"
     assert any(row["ref"] == "P-1" and row["quantity"] is None for row in review["scope"])
     assert review["prices"][0]["status"] == "PROVISIONAL"
+
+    # A lost row names the discipline of its measured source, and no other scope row does.
+    def lost(data):
+        row, = [r for r in estimate_review(data)["scope"] if r["status"] == "MISSING"]
+        assert row["ref"] == "lost" and row["amount"] is None
+        return row
+
+    data = sample()
+    source = data.calc_results["boq"]["items"]
+    assert lost(data)["discipline"] == "electrical"
+
+    # Saved documents print the edition, so the added field must stay outside it.
+    review = estimate_review(data)
+    pending = [{k: v for k, v in r.items() if k != "price_class"} for r in review["pending"]]
+    scope = [{k: v for k, v in r.items() if k != "discipline"} for r in review["scope"]]
+    assert review["edition"] == _digest([
+        review["run"], sorted(map(_digest, data.boq_items)), sorted(map(_digest, source)), pending, scope, None,
+    ])
+    assert all("discipline" not in r for r in review["scope"] if r["status"] != "MISSING")
+    source.append(dict(source[-1]))
+    assert lost(data)["discipline"] == "electrical"
+    source[-1]["discipline"] = "civil"
+    assert "discipline" not in lost(data)
+    source.pop()
+    del source[-1]["discipline"]
+    assert "discipline" not in lost(data)
 
 
 def test_edition_includes_frozen_evidence_but_not_row_order():

@@ -356,11 +356,14 @@ function Comparison({
                               </td>
                               <td>
                                 {changes.map((k) => t.types[k]).join(" · ")}
-                                {amountChange != null && (
+                                {amountChange != null ? (
                                   <strong>
                                     {amountChange > 0 ? "+" : ""}
                                     {money.format(amountChange)}
                                   </strong>
+                                ) : (
+                                  // Rooms carry no price to compare.
+                                  section !== "plan" && <strong>—</strong>
                                 )}
                               </td>
                             </tr>

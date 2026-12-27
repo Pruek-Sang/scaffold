@@ -676,6 +676,12 @@ def estimate_review(data: GeneratorInput, *, include_supplement: bool = False) -
     # Added after the edition so that a saved run keeps the edition printed on its documents.
     for finish, identity in finish_rows:
         finish["ref"] = identity
+    for row in scope:
+        if row["status"] == "MISSING":
+            # The measured source names the discipline. Source rows that disagree name none.
+            named = {item.get("discipline") for item in source if _identity(item) == row["ref"]}
+            if len(named) == 1 and all(named):
+                row["discipline"] = named.pop()
     comparison_data = None
     if source and not missing and not conflicts and "public_price_reference" in data.spec_json:
         from app.services.calculators.public_price_reference import public_comparison
