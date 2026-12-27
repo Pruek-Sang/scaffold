@@ -1,7 +1,11 @@
 """Door and window numbers on the CAD plan belong to their symbols."""
+from io import StringIO
+
 import ezdxf
 import pytest
 from ezdxf import bbox
+from ezdxf.lldxf.tagger import ascii_tags_loader
+from ezdxf.lldxf.tags import group_tags
 
 from app.services.generators.drawing_conventions import APPID_SCAFFOLD, xdata_strings
 from app.services.generators.dxf_instance_attributes import OPENING_ATTRS, add_properties
@@ -63,9 +67,27 @@ def test_every_numbered_opening_prints_its_number_clear_of_other_text(crowded):
         assert all(not mark.has_overlap(bbox.extents([text])) for text in [*numbers, room])
 
 
+def attribute_owners(space):
+    """Read each owner from the saved text. Loading the file with ezdxf would repair a wrong owner."""
+    stream = StringIO()
+    space.doc.write(stream)
+    records = [{tag.code: tag.value for tag in reversed(group)}
+               for group in group_tags(ascii_tags_loader(StringIO(stream.getvalue())))]
+    return {record[5]: record[330] for record in records if record[0] == "ATTRIB"}
+
+
 def test_the_number_follows_a_moved_symbol():
     space = plan()
+    parents = {tag.dxf.handle: symbol.dxf.handle for symbol in space.query("INSERT") for tag in symbol.attribs}
+    assert len(parents) == 3 * len(OPENING_ATTRS)
+    # Every property starts hidden and belongs to its symbol, not to the layout.
+    assert not shown(space)
+    assert {tag.dxf.handle: tag.dxf.owner for symbol in space.query("INSERT") for tag in symbol.attribs} == parents
+    assert attribute_owners(space) == parents
     print_opening_marks(list(space))
+    # Printing a number changes neither the shown nor the hidden owners.
+    assert len(shown(space)) == 2
+    assert attribute_owners(space) == parents
     symbol, tag = shown(space)[0]
     assert tag.dxf.height == HEIGHT_MM
     before = tag.dxf.align_point - symbol.dxf.insert
