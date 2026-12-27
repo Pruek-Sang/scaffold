@@ -24,6 +24,7 @@ from app.services.generators.electrical_symbol_registry import lighting_plan_dev
 from tests.helpers.report_rcp_cad import data, markers
 
 
+@pytest.mark.current
 @pytest.mark.asyncio
 async def test_real_semantic_api_rcp_export_covers_every_source_device(
     test_engine, test_user, design_run, async_client, tmp_path: Path,

@@ -19,7 +19,7 @@ from __future__ import annotations
 import hashlib
 import json
 from io import BytesIO
-from typing import Any
+from typing import Any, Iterable
 from zipfile import ZipFile
 
 import pytest
@@ -31,7 +31,36 @@ from app.models.drawing_export import Export
 from app.services.cross_artifact_trace import verify_engineer_package_bytes
 from app.services.package_bundles import PACKAGE_DOCUMENT_CODES
 
-pytestmark = pytest.mark.asyncio
+pytestmark = [pytest.mark.asyncio, pytest.mark.current]
+
+# Codes the owner contract never carries. Kept here, apart from the package
+# writer, so a policy drift in production surfaces as a test failure. C3 (Load
+# Combinations) and X2 (Validation Report) are engineer-facing and not in the
+# owner required set or its supplements.
+OWNER_FORBIDDEN_CODES = {
+    "STR-CALC", "PUMP-CALC", "SLD", "PIPE-LAYOUT", "VALIDATION-REPORT",
+    "AUDIT-PACK", "CALC-APPENDIX", "AUTOLISP", "C3", "X2",
+}
+
+# Entries that are not generated documents and carry no document code.
+_NON_DOCUMENT_MEMBERS = frozenset({"manifest.json", "cover.pdf"})
+
+
+def _owner_member_codes(names: Iterable[str]) -> set[str]:
+    """Normalized document codes carried by the real members of a package.
+
+    Strips the writer's NN_ prefix and folds hyphen/underscore spelling together,
+    so an engineering code cannot slip past a separator mismatch.
+    """
+    codes: set[str] = set()
+    for name in names:
+        if name.endswith("/") or name in _NON_DOCUMENT_MEMBERS:
+            continue
+        stem = name.rsplit("/", 1)[-1].split(".", 1)[0]
+        if "_" in stem:
+            stem = stem.split("_", 1)[1]
+        codes.add(stem.upper().replace("_", "-"))
+    return codes
 
 
 async def _generate_all_exports(
@@ -206,10 +235,12 @@ class TestOwnerPackage:
         async_client: AsyncClient,
         auth_headers_with_role: dict[str, str],
     ) -> None:
-        """Owner package must NOT contain engineer-only documents.
+        """Owner package must exclude engineer-only documents, matched by code.
 
         Engineer-only: VALIDATION-REPORT, AUDIT-PACK, CALC-APPENDIX, STR-CALC,
-        PUMP-CALC, SLD, PIPE-LAYOUT, AUTOLISP
+        PUMP-CALC, SLD, PIPE-LAYOUT, AUTOLISP, and the owner-forbidden C3 and X2.
+        The codes come from the real member filenames and the manifest, so a
+        hyphen/underscore spelling or an NN_ prefix cannot hide a leak.
         """
         await _generate_all_exports(
             async_client=async_client,
@@ -232,24 +263,29 @@ class TestOwnerPackage:
             pytest.fail(f"Owner package not available: {resp.status_code}: {resp.text[:200]}")
 
         with ZipFile(BytesIO(resp.content)) as zf:
-            all_text = " ".join(zf.namelist()).lower()
+            names = zf.namelist()
+            manifest = json.loads(zf.read("manifest.json"))
 
-        # These must NOT appear in owner package
-        forbidden_codes = [
-            "validation_report",
-            "audit_pack",
-            "calc_appendix",
-            "str_calc",
-            "pump_calc",
-            "sld",
-            "pipe_layout",
-            "autolisp",
-        ]
-        for code in forbidden_codes:
-            assert code not in all_text, (
-                f"Owner package should not contain '{code}', "
-                f"but found in: {zf.namelist()}"
-            )
+        present = _owner_member_codes(names) | {row["doc_code"] for row in manifest["documents"]}
+
+        # Guard against a dropped or renamed member reading as "nothing forbidden":
+        # the package must carry documents and every required owner code.
+        assert present, "Owner package carried no documents to check"
+        assert owner_codes <= present, owner_codes - present
+
+        leaked = OWNER_FORBIDDEN_CODES & present
+        assert not leaked, (
+            f"Owner package should not contain {sorted(leaked)}; entries: {names}"
+        )
+
+        # Regression: the writer preserves hyphens, so the former underscore
+        # substring search (e.g. "str_calc") matched nothing against a member
+        # named "owner/NN_STR-CALC.pdf". Exact normalized codes catch it.
+        assert _owner_member_codes(
+            ["owner/08_STR-CALC.pdf", "owner/09_X2.pdf", "manifest.json", "cover.pdf"]
+        ) == {"STR-CALC", "X2"}
+        assert OWNER_FORBIDDEN_CODES & _owner_member_codes(["owner/07_C3.pdf"]) == {"C3"}
+        assert not OWNER_FORBIDDEN_CODES & owner_codes
 
     async def test_owner_package_file_naming(
         self,
