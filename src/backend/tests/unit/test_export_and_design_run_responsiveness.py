@@ -9,6 +9,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from sqlalchemy.dialects import postgresql
 
 from app.services import exports as exports_module
 from app.services.calculators import orchestrator as orchestrator_module
@@ -25,6 +26,13 @@ class _FakeBackgroundExportSession:
         self.commits = 0
         self.added: list[Any] = []
         self.finished_statuses: list[str] = []
+        # The counts that the run recorded. An older run has none.
+        self.recorded: Any = SimpleNamespace(calc_count=None, priced_count=None, mep_counts=None)
+        self.statements: list[Any] = []
+
+    async def execute(self, stmt: Any) -> Any:
+        self.statements.append(stmt)
+        return SimpleNamespace(one_or_none=lambda: self.recorded)
 
     async def scalar(self, stmt: Any) -> Any:
         compiled = str(stmt)
@@ -45,6 +53,92 @@ class _FakeBackgroundExportSession:
         self.added.append(obj)
 
 
+async def _check_lost_rows_are_refused(monkeypatch: pytest.MonkeyPatch, rendered: list[str]) -> None:
+    """Refuse lost rows or a vanished run. Keep legacy runs without recorded counts readable."""
+    run_id = uuid.uuid4()
+    tables = {
+        "electrical_circuits": "electrical_circuits", "electrical_devices": "electrical_device_placements",
+        "sanitary_fixtures": "plumbing_fixture_placements", "sanitary_segments": "plumbing_segments",
+    }
+    counts = {**dict.fromkeys(tables, 2), "electrical_placement_issues": 7}
+    calc: list[Any] = []
+    priced: list[Any] = []
+    geometry: dict[str, list[Any]] = {}
+
+    async def load(_self: ExportService, _db: Any, _run_id: uuid.UUID) -> tuple[Any, ...]:
+        return (SimpleNamespace(id=run_id, project_id=uuid.uuid4()), None, [], calc, priced, geometry, 1)
+
+    monkeypatch.setattr(ExportService, "_load_generation_data", load)
+
+    def session(calc_count: Any, priced_count: Any, mep_counts: Any) -> _FakeBackgroundExportSession:
+        # An archived project ends an accepted batch before its first document.
+        db = _FakeBackgroundExportSession(statuses=["archived"])
+        db.recorded = SimpleNamespace(calc_count=calc_count, priced_count=priced_count, mep_counts=mep_counts)
+        return db
+
+    async def batch(db: Any) -> Any:
+        return await ExportService().generate_all(db, run_id, release_read_transaction=True)
+
+    async def single(db: Any) -> Any:
+        return await ExportService().generate_one(db, run_id, "BOQ-ARCH")
+
+    def restore() -> None:
+        calc[:] = [object()] * 9
+        priced[:] = [object()] * 3
+        geometry.update({table: [object()] * 2 for table in tables.values()})
+
+    rendered.clear()
+    restore()
+    complete = session(9, 3, counts)
+    assert await batch(complete) == []
+    assert complete.scalar_calls == 1
+    statement = complete.statements[0].compile(dialect=postgresql.dialect())
+    query = str(statement)
+    # The same run is checked even while its draft is being reviewed.
+    assert "result_summary" in query and "layout_drafts" not in query and "input_snapshot" not in query
+    keys = set(statement.params.values())
+    assert {"calc_result_count", "boq_priced_row_count", "mep_materialized"} <= keys
+    assert "boq_item_count" not in keys
+
+    for label, rows in (
+        ("calculation results 8/9", calc), ("priced BOQ rows 2/3", priced),
+        ("electrical circuits 1/2", geometry["electrical_circuits"]),
+        ("electrical devices 1/2", geometry["electrical_device_placements"]),
+        ("sanitary fixtures 1/2", geometry["plumbing_fixture_placements"]),
+        ("sanitary segments 1/2", geometry["plumbing_segments"]),
+    ):
+        rows.pop()
+        refused = rf"RUN_SOURCE_ROWS_LOST.*\({label}\).*Use the files already issued"
+        for issue in (batch, single):
+            db = session(9, 3, counts)
+            with pytest.raises(ValueError, match=refused):
+                await issue(db)
+            assert (db.scalar_calls, db.commits, db.added) == (0, 0, [])
+        rows.append(object())
+
+    # A missing run must never be treated as a legacy summary with unknown counts.
+    for issue in (batch, single):
+        db = session(9, 3, counts)
+        db.recorded = None
+        with pytest.raises(ValueError, match=rf"DesignRun {run_id} not found"):
+            await issue(db)
+        assert (db.scalar_calls, db.commits, db.added) == (0, 0, [])
+
+    # Nothing is left of these runs, but no usable count proves a loss.
+    calc.clear()
+    priced.clear()
+    geometry.clear()
+    for calc_count, priced_count, mep_counts in (
+        (None, None, None), (None, None, {}), ("9", "3", {"electrical_devices": "2"}),
+        (True, True, []), (0, 0, dict.fromkeys(tables, 0)),
+    ):
+        assert await batch(session(calc_count, priced_count, mep_counts)) == []
+    # More rows than recorded is not a loss.
+    restore()
+    assert await batch(session(8, 2, dict.fromkeys(tables, 1))) == []
+    assert rendered == []
+
+
 @pytest.mark.asyncio
 async def test_background_generate_all_stops_when_project_archived(
     monkeypatch: pytest.MonkeyPatch,
@@ -56,7 +150,7 @@ async def test_background_generate_all_stops_when_project_archived(
     batch_id = uuid.uuid4()
 
     async def _fake_load(_self: ExportService, _db: Any, _run_id: uuid.UUID) -> tuple[Any, ...]:
-        return (SimpleNamespace(id=run_id, project_id=project_id),)
+        return (SimpleNamespace(id=run_id, project_id=project_id), None, [], [], [], {}, 1)
 
     def _fake_build_input(*_args: Any) -> Any:
         return SimpleNamespace(drawing_index_files=())
@@ -109,6 +203,8 @@ async def test_background_generate_all_stops_when_project_archived(
     assert db.rollbacks == 4
     # 2 per-file commits + 1 final cancelled commit
     assert db.commits == 3
+
+    await _check_lost_rows_are_refused(monkeypatch, rendered_codes)
 
 
 @pytest.mark.asyncio
@@ -208,7 +304,7 @@ async def test_background_generate_all_renders_a00_and_returns_after_rollback_ex
     batch_id = uuid.uuid4()
 
     async def _fake_load(_self: ExportService, _db: Any, _run_id: uuid.UUID) -> tuple[Any, ...]:
-        return (SimpleNamespace(id=run_id, project_id=project_id),)
+        return (SimpleNamespace(id=run_id, project_id=project_id), None, [], [], [], {}, 1)
 
     def _fake_build_input(*_args: Any) -> Any:
         return SimpleNamespace(drawing_index_files=())
