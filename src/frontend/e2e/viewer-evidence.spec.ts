@@ -599,6 +599,11 @@ if (input && output) {
       const pipes = dialog.getByRole("combobox", { name: "เลือกท่อในบ้าน" });
       const housePipes = (scene as Scene).layers.xyz;
       await expect(pipes.locator("option")).toHaveCount(housePipes.length + 1);
+      // The text of every option, not only the ones an open list shows.
+      const pipeLabels = await pipes.locator("option").allTextContents();
+      expect(pipeLabels.slice(1)).toEqual(
+        housePipes.map((pipe) => `${pipe.mark ?? pipe.id} · DN ${pipe.dn_mm}`),
+      );
       await pipes.selectOption(housePipes[0]!.id);
       await expect(dialog.locator(".bim-note")).toContainText(
         housePipes[0]!.id,

@@ -154,7 +154,12 @@ async def test_owner_package_names_the_documents_it_does_not_hold_yet(monkeypatc
         with ZipFile(io.BytesIO(bundle.content)) as archive:
             with pymupdf.open(stream=archive.read("cover.pdf"), filetype="pdf") as cover:
                 assert len(cover) == 1
-                return json.loads(archive.read("manifest.json")), cover[0].get_text()
+                manifest = json.loads(archive.read("manifest.json"))
+                assert {key: manifest[key] for key in ("project_id", "spec_id", "design_run_id")} == {
+                    "project_id": str(project.id), "spec_id": str(run.spec_id), "design_run_id": str(run.id),
+                }
+                assert all(d["design_run_id"] == str(run.id) for d in manifest["documents"])
+                return manifest, cover[0].get_text()
 
     manifest, cover = await package()
     assert set(manifest["unavailable_codes"]) == {"A-00", "A-12"}
