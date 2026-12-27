@@ -23,7 +23,7 @@ from copy import deepcopy
 from functools import partial
 from typing import Any
 
-from app.services.calculators.civil_v2.column_design import design_columns, moment_strength_knm
+from app.services.calculators.civil_v2.column_design import columns_to_help, design_columns, moment_strength_knm
 from app.services.calculators.civil_v2.combined_footing import design_combined_footing_aci318
 from app.services.calculators.civil_v2.footing_aci318 import (
     design_isolated_footing_aci318,
@@ -66,6 +66,7 @@ from app.services.calculators.civil_v2.rebar_takeoff import build_canonical_reba
 from app.services.calculators.civil_v2.slab_bays import design_slabs_for_bays, panel_areas
 
 
+MAX_HELP_ROUNDS = 3
 MAX_EXTRA_BEAM_DEPTH_MM = 150  # A beam grows this far for joints and drift before its columns have to.
 
 
@@ -533,6 +534,7 @@ def run_civil_v2_pipeline(
     first_depth: dict[str, int] = {}
     deeper_arms: dict[str, float] = {}
     grow: frozenset[str] = frozenset()
+    help_rounds = 0
     for _ in range(120):
         updated_geometry = deepcopy(architecture_geometry)
         anc = updated_geometry.setdefault("ancillary_geometry", {})
@@ -574,6 +576,12 @@ def run_civil_v2_pipeline(
         if stiffer or (wanted and wanted != grow):
             beam_depth.update(stiffer)
             grow = wanted
+            continue
+        # Larger neighbours take a part of the sway from a column that the plan keeps slender.
+        helpers = columns_to_help(column_designs)
+        if helpers and help_rounds < MAX_HELP_ROUNDS:
+            help_rounds += 1
+            grow = helpers
             continue
         # A pad deeper than assumed lengthens the arm of the base shear, so the frame is solved again.
         foundations, overlap_findings = place_foundations(framing, column_designs, lateral)

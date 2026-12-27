@@ -22,6 +22,7 @@ LONG_SIDES_MM = (450, 500, 550, 600)  # Only for a column that cannot grow on bo
 LEAST_SIDE_RATIO = 0.4  # Short side over long side.
 BARS = ((4, 12), (4, 16), (4, 20), (4, 25))  # Corner bars only, so one closed tie holds every bar.
 STEEL_RATIO = (0.01, 0.04)
+HELP_LIMIT = 1.25  # A column above this demand over strength needs another position, not stiffer neighbours.
 MAX_SECOND_ORDER = 1.4  # 6.2.5.3 limit on the total moment over the first-order moment.
 STATUS = "PRELIMINARY_ENGINEER_VERIFY"
 
@@ -173,6 +174,20 @@ def _check_lateral(width: int, depth: int, count: int, dia: int, cases: list[Row
     }
 
 
+def _worst_use(trial: Row) -> float:
+    """Largest demand over strength of one trial section. An unstable one counts as infinite."""
+    sway = trial.get("lateral")
+    uses = [trial["utilization"], *([sway["utilization"], sway["shear_utilization"]] if sway else [])]
+    return max(math.inf if use is None else float(use) for use in uses)
+
+
+def columns_to_help(column_designs: list[Row]) -> frozenset[str]:
+    """Columns that can take load from a neighbour that is a little too weak for the sway and cannot grow."""
+    floors = {row["floor_number"] for row in column_designs
+              if not row["passed"] and row.get("lateral") and 1 < _worst_use(row) <= HELP_LIMIT}
+    return frozenset(row["column_id"] for row in column_designs if row["floor_number"] in floors and row["passed"] and row.get("lateral"))
+
+
 def segment_actions(framing: Row) -> dict[str, Row]:
     """Unfactored load at the foot of each column segment, from the frozen beam reactions above it."""
     ground = min(int(c["floor_number"]) for c in framing["columns"])
@@ -297,13 +312,18 @@ def design_columns(framing: Row, combinations: Row, profile: Row, geometry: Row 
             # A curb stub carries only itself. It keeps the section of the policy.
             stub = bool((column.get("properties") or {}).get("terrace_curb_stub"))
             sway = lateral_cases.get(str(column["id"])) or []
-            options = [start] if stub else _sections(start, taken)
+            # Four corner bars reinforce a section only up to a certain area.
+            most = max(count * _area(dia) for count, dia in BARS) / STEEL_RATIO[0]
+            options = [start] if stub else [
+                pair for pair in _sections(start, taken) if pair == start or pair[0] * pair[1] <= most]
             if str(column["id"]) in grow and len(options) > 1:
                 options = options[1:]
             for width, depth in options:
                 for count, dia in BARS:
                     ratio = count * _area(dia) / (width * depth)
-                    if not STEEL_RATIO[0] <= ratio <= STEEL_RATIO[1]:
+                    enough = STEEL_RATIO[0] <= ratio <= STEEL_RATIO[1]
+                    # A section that no bar set suits is still checked with the last one, and marked as failed.
+                    if not enough and (choice or (count, dia) != BARS[-1]):
                         continue
                     starters = True
                     if action["ground"] and not stub:
@@ -315,13 +335,15 @@ def design_columns(framing: Row, combinations: Row, profile: Row, geometry: Row 
                             for h, b in dict.fromkeys(((width, depth), (depth, width)))]
                     checked = max(ways, key=lambda way: (not way["passed"], way["utilization"] or math.inf))
                     trial = {"side_mm": (width, depth), "bar_count": count, "bar_diameter_mm": dia, "steel_ratio": round(ratio, 5), **checked}
-                    trial["passed"] = checked["passed"] and starters
+                    trial["passed"] = checked["passed"] and starters and enough
                     if sway:
                         trial["lateral"] = _check_lateral(width, depth, count, dia, sway, material, cover, tie,
                                                           1000 * action["clear_m"], seismic)
                         trial["passed"] = trial["passed"] and trial["lateral"]["passed"]
-                    if trial["passed"] or not choice or width * depth > math.prod(choice["side_mm"]):
-                        choice = trial  # Without a passing section the largest one stays, marked as failed.
+                    # Without a passing section the largest one stays with its strongest bars, marked as failed.
+                    if trial["passed"] or not choice or (width * depth, -_worst_use(trial)) > (
+                            math.prod(choice["side_mm"]), -_worst_use(choice)):
+                        choice = trial
                     if trial["passed"]:
                         break
                 if choice.get("passed"):
