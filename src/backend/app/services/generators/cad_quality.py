@@ -26,6 +26,7 @@ from app.services.generators.cad_font_readback import (
     cad_font_profile_required,
     verify_cad_font_package,
 )
+from app.services.generators.cad_label_width import scale_bar_ticks_aligned
 from app.services.generators.cad_package_contract import paper_source_status_label
 from app.services.generators.cross_artifact_verifier import cross_artifact_verify
 from app.services.generators.drawing_sheet_scorecard import (
@@ -1309,6 +1310,7 @@ def _check_floor_dxf_contract(
         )
         and f"{int(SCALE_BAR_MODEL_LENGTH_M)} m" in label_text
         and expected_scale_text in label_text
+        and scale_bar_ticks_aligned(scale_bar_segments, scale_bar_labels)
     )
     checks.append(
         {

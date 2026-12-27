@@ -12,6 +12,7 @@ from shapely import STRtree
 from shapely.geometry import LineString, box
 from shapely.geometry.base import BaseGeometry
 
+from app.services.generators.cad_label_width import label_extents
 from app.services.generators.drawing_conventions import APPID_SCAFFOLD
 
 HEIGHT_MM = 180.
@@ -34,7 +35,7 @@ def _ink(entity: Any) -> list[BaseGeometry]:
     result: list[BaseGeometry] = []
     for part in _parts(entity):
         if part.dxftype() in _TEXT:
-            extents = bbox.extents([part])
+            extents = label_extents(part)
             if extents.has_data:
                 result.append(box(extents.extmin.x, extents.extmin.y, extents.extmax.x, extents.extmax.y))
             continue
@@ -61,7 +62,10 @@ def _spots(span: float, thickness: float, long: float, short: float) -> Iterable
                     yield beyond, side * offset, turned
 
 
-def print_opening_marks(entities: Sequence[Any]) -> None:
+def print_opening_marks(
+    entities: Sequence[Any], *, frame: tuple[float, float, float, float] | None = None,
+    minimum_height_mm: float = HEIGHT_MM,
+) -> None:
     """Show the mark of every numbered opening on one plan. A plan with no place left for one is refused."""
     openings: list[tuple[Any, dict[str, str]]] = []
     obstacles: list[BaseGeometry] = []
@@ -75,7 +79,9 @@ def print_opening_marks(entities: Sequence[Any]) -> None:
             values = {a.dxf.tag: a.dxf.text for a in entity.attribs}
             if values.get("TAG"):
                 openings.append((entity, values))
+    height = max(HEIGHT_MM, minimum_height_mm)
     clear, readable = STRtree(obstacles), STRtree(text)
+    visible = box(*frame) if frame is not None else None
     placed: list[BaseGeometry] = []
     for entity, values in sorted(openings, key=lambda row: row[1]["TAG"]):
         tag = entity.get_attrib("TAG")
@@ -86,9 +92,9 @@ def print_opening_marks(entities: Sequence[Any]) -> None:
         definition = bbox.extents(entity.block().query("LINE LWPOLYLINE"), fast=True)
         thickness = min(300., 2 * abs(definition.extmin.y)) if definition.has_data else 150.
         # Wide enough for a substitute font as well as the one shipped with the package.
-        width = (len(values["TAG"]) * .95 + .1) * HEIGHT_MM
+        width = (len(values["TAG"]) * .95 + .1) * height
         heading = float(entity.dxf.rotation) % 180
-        spots = list(_spots(span, thickness, width, HEIGHT_MM))
+        spots = list(_spots(span, thickness, width, height))
         # On a crowded plan a number may cross a thin line, never another text.
         for tree, (along, offset, turned) in [(tree, spot) for tree in (clear, readable) for spot in spots]:
             centre = entity.matrix44().transform((start + along, offset, 0.))
@@ -100,11 +106,13 @@ def print_opening_marks(entities: Sequence[Any]) -> None:
             c, s = math.cos(math.radians(angle)), math.sin(math.radians(angle))
             half = LineString([(centre.x - c * width / 2, centre.y - s * width / 2),
                                (centre.x + c * width / 2, centre.y + s * width / 2)])
-            shape = half.buffer(HEIGHT_MM / 2 + 45., cap_style="flat")
+            shape = half.buffer(height / 2 + GAP_MM, cap_style="flat")
+            if visible is not None and not visible.covers(shape):
+                continue
             if len(tree.query(shape, predicate="intersects")) or any(shape.intersects(other) for other in placed):
                 continue
             tag.is_invisible = False
-            tag.dxf.height = HEIGHT_MM
+            tag.dxf.height = height
             tag.dxf.rotation = angle
             tag.dxf.layer = entity.dxf.layer
             tag.set_placement(centre, align=TextEntityAlignment.MIDDLE_CENTER)

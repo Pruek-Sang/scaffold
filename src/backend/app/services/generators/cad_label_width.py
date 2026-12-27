@@ -1,6 +1,10 @@
 """Keep plan labels apart when a CAD program draws them with another font."""
 from __future__ import annotations
 
+import math
+from collections.abc import Sequence
+from typing import Any
+
 from ezdxf import bbox
 from ezdxf.document import Drawing
 from ezdxf.entities import MText, Text, get_font_name
@@ -8,7 +12,7 @@ from ezdxf.enums import TextEntityAlignment
 from ezdxf.fonts import fonts
 from ezdxf.math import BoundingBox, Vec3
 
-from app.services.generators.drawing_conventions import APPID_SCAFFOLD
+from app.services.generators.drawing_conventions import APPID_SCAFFOLD, SCALE_BAR_MODEL_LENGTH_M, SCALE_BAR_SEGMENTS
 
 # Share of the text width that lies left of the anchor.
 _LEFT_OF_ANCHOR = {
@@ -38,6 +42,30 @@ def label_extents(label: Text | MText) -> BoundingBox:
     drawn.doc = label.doc
     drawn.dxf.width = max(font.text_width(line) for line in lines) * 1.001
     return bbox.extents((drawn,)) if drawn.dxf.width > 0 else BoundingBox()
+
+
+def scale_bar_ticks_aligned(segments: Sequence[Any], labels: Sequence[Any]) -> bool:
+    """Compare each numeral's paper anchor with the actual segment boundaries."""
+    edges = sorted([tuple(segment.get_points("xy")) for segment in segments],
+                   key=lambda points: min((p[0] for p in points), default=math.inf))
+    if len(edges) != SCALE_BAR_SEGMENTS or any(not points for points in edges):
+        return False
+    ticks = [min(p[0] for p in points) for points in edges] + [max(p[0] for p in edges[-1])]
+    bottom = min(p[1] for points in edges for p in points)
+    numerals = [label for label in labels
+                if label.dxftype() == "TEXT" and str(label.dxf.text).strip().isdigit()]
+    if len(numerals) != len(ticks):
+        return False
+    for i, x in enumerate(ticks):
+        value = f"{i * SCALE_BAR_MODEL_LENGTH_M / SCALE_BAR_SEGMENTS:g}"
+        digit = next((label for label in numerals if label.dxf.text == value), None)
+        if digit is None:
+            return False
+        align, anchor, _ = digit.get_placement()
+        if (align != TextEntityAlignment.CENTER or not math.isclose(anchor.x, x, abs_tol=1e-6)
+                or not 0 < bottom - anchor.y <= 10.0):
+            return False
+    return True
 
 
 def hold_label_widths(document: Drawing) -> None:
