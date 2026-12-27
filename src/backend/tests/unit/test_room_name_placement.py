@@ -1,15 +1,20 @@
 """Lighting plan names and tags stay in their own room, and their leaders keep off walls and doors."""
 import asyncio
 import io
+from types import SimpleNamespace
 
+import pytest
 from reportlab.lib.units import mm
 from reportlab.pdfgen.canvas import Canvas
 from shapely.geometry import Polygon, box
 
 from app.services.generators.lighting_rcp_generator import (
     LightingRCPGenerator,
+    RCPLayoutCapacityError,
     _leader_crossings,
+    _leader_is_clear,
     _RoomCaption,
+    paper_size_pt,
 )
 
 HALL = (50., 80., 110., 84.)
@@ -93,7 +98,7 @@ def test_a_crowded_hall_uses_a_key_instead_of_a_long_leader():
         captions, anchor=points((30, 4.5))[0], allowed=hall, occupied=taken, segments=[],
         door_lines=[], wall_lines=[], tags=[], tag_height_mm=2.65)
     assert plan is not None
-    caption, label = plan
+    caption, label, _ = plan
     assert caption.is_key and label.lines == ("R1",) and not label.leader
     assert hall[0] <= label.bounds[0] and label.bounds[2] <= hall[2]
 
@@ -137,9 +142,9 @@ def test_a_name_and_its_key_stay_out_of_the_notch_of_an_l_shaped_room():
     for occupied, expected in (([], name), (full_arm, key)):
         common = dict(anchor=points((30, 30))[0], allowed=L_BOX, occupied=occupied, segments=[],
                       door_lines=[], wall_lines=[], tags=[], tag_height_mm=2.65)
-        _, boxed = writer._plan_room_caption([name, key], **common)
+        _, boxed, _ = writer._plan_room_caption([name, key], **common)
         assert not in_l_room(boxed.bounds)
-        caption, label = writer._plan_room_caption([name, key], **common, room=L_ROOM)
+        caption, label, _ = writer._plan_room_caption([name, key], **common, room=L_ROOM)
         assert caption is expected and in_l_room(label.bounds)
 
 
@@ -228,3 +233,93 @@ def test_an_l_shaped_room_without_lamps_prints_every_label_in_the_room():
         add_leader(page, (left + 2 * POINTS_PER_MM, y), (left - 3 * POINTS_PER_MM, y))
         with pymupdf.open(stream=document.tobytes(), filetype="pdf") as changed:
             assert plan_leaders(changed[0])[-1]["walls"] == 1
+
+
+def area_mm(*values):
+    return tuple(value * mm for value in values)
+
+
+def test_a_tag_goes_around_a_door_leaf_that_every_one_bend_leader_crosses():
+    hall, leaf = area_mm(0, 0, 60, 12), [points((25, 3.5), (25, 12))]
+    # The left end of the hall is full, and the lamp stands between it and the open door leaf.
+    taken = [area_mm(0, 0, 14, 12), area_mm(16.8, 2.8, 23.2, 9.2)]
+    writer = LightingRCPGenerator()
+    search = dict(lines=["L4"], anchor=points((20, 6))[0], allowed=hall, height_mm=2.65, segments=[],
+                  label_obstacles=leaf, leader_barriers=leaf, clear_only=True, fine=True)
+    assert writer._find_plan_label(**search, occupied=taken) is None
+    label = writer._draw_plan_label(
+        Canvas(io.BytesIO()), lines=["L4"], anchor=points((20, 6))[0], allowed=hall, height_mm=2.65,
+        occupied=[*taken], segments=[], label_obstacles=leaf, leader_barriers=leaf,
+        fallback_allowed=area_mm(-50, -50, 110, 60))
+    assert label.crossings == 0 and _leader_is_clear(label.leader, leaf, 3.2 * mm)
+    # The tag stays in the hall, on the far side of the leaf.
+    assert 25 * mm < label.bounds[0] and label.bounds[2] <= hall[2]
+    assert hall[1] <= label.bounds[1] and label.bounds[3] <= hall[3]
+
+
+def test_the_tag_with_one_free_place_is_placed_before_its_neighbour():
+    hall = area_mm(0, 0, 64, 8)
+    # L2 has only the gap between the lamps. L1 finds that gap first, but also has room on its left.
+    lamps = {"L1": (40, 4), "L2": (60, 4)}
+    symbols = [area_mm(x - 3.2, y - 3.2, x + 3.2, y + 3.2) for x, y in lamps.values()]
+    _, name, tags = LightingRCPGenerator()._plan_room_caption(
+        [_RoomCaption(["R1"], 2.65, is_key=True, fine=True)], anchor=points((10, 4))[0], allowed=hall,
+        occupied=symbols, segments=[], door_lines=[], wall_lines=[],
+        tags=[(tag, points(point)[0], False) for tag, point in lamps.items()], tag_height_mm=2.65)
+    assert tags.keys() == lamps.keys()
+    assert tags["L1"].bounds[2] < 40 * mm < tags["L2"].bounds[0] and tags["L2"].bounds[2] < 60 * mm
+    boxes = [box(*label.bounds) for label in (name, *tags.values())]
+    assert not any(a.intersects(b) for i, a in enumerate(boxes) for b in boxes[i + 1:])
+
+
+@pytest.mark.parametrize(("portrait_scale", "issued"), [(75, ("A3", "portrait")), (100, ("A2", "landscape"))])
+def test_a_readable_a3_plan_is_issued_before_a_larger_sheet(monkeypatch, portrait_scale, issued):
+    from app.services.generators.base import GeneratorResult
+    from tests.unit.test_lighting_rcp_source_parity import _input
+
+    async def draw(self, input_data, sheet_size, page_size, *, furniture_by_floor=None):
+        orientation = "portrait" if page_size[1] > page_size[0] else "landscape"
+        if (sheet_size, orientation) == ("A3", "landscape"):
+            raise RCPLayoutCapacityError("schedule is full")
+        scale = portrait_scale if sheet_size == "A3" else 50
+        return GeneratorResult("E3", "", "pdf", b"", 0, {
+            "sheet": (sheet_size, orientation), "pages": [{"drawing_scale": scale}]})
+
+    monkeypatch.setattr(LightingRCPGenerator, "_generate_on_sheet", draw)
+    result = asyncio.run(LightingRCPGenerator().generate(_input(light_count=1, width_m=10.35, length_m=10.85)))
+    assert result.metadata["sheet"] == issued
+    assert result.metadata["skipped_sheets"] == ["A3-landscape: schedule is full"]
+
+
+def test_an_a3_portrait_plan_keeps_a_house_of_ten_by_eleven_metres_at_1_to_75():
+    from tests.unit.test_lighting_rcp_source_parity import _input
+
+    result = asyncio.run(LightingRCPGenerator()._generate_on_sheet(
+        _input(light_count=1, width_m=10.35, length_m=10.85), "A3", paper_size_pt("A3", "portrait")))
+    assert [page["drawing_scale"] for page in result.metadata["pages"]] == [75]
+
+
+def test_the_a3_register_of_an_issued_plan_runs_on_without_losing_a_room():
+    import pymupdf
+
+    rooms = [{"id": f"room-{n:02d}", "name": f"Room {n:03d}"} for n in range(120)]
+    lighting = {
+        "profiles": [{"code": "P1", "model": "Lamp DN065C", "flux_lm": 1000, "beam_deg": 100}],
+        "zones": [{"zone_id": room["id"], "reference_code": "P1", "device_ids": ["lamp"], "mean_lux": 100.,
+                   "target_lux": 100., "status": "MET"} for room in rooms],
+        "below_target": [], "unlit_zones": [],
+    }
+    stream, size = io.BytesIO(), paper_size_pt("A3", "portrait")
+    canvas = Canvas(stream, pagesize=size)
+
+    def draw(**options):
+        LightingRCPGenerator()._draw_ceiling_material_register(
+            canvas, size, {"CUSTOM": "CF1"}, "QA-RUN-ON", views=[SimpleNamespace(floor_number=1, rooms=rooms)],
+            lighting=lighting, **options)
+
+    draw(run_on=True)
+    canvas.save()
+    with pymupdf.open(stream=stream.getvalue(), filetype="pdf") as document:
+        pages = [text for page in document if (text := page.get_text()).strip()]
+    assert len(pages) > 1 and all("(CONTINUED)" in text and "Direct floor light" in text for text in pages[1:])
+    assert all(sum(text.count(room["name"]) for text in pages) == 1 for room in rooms)
