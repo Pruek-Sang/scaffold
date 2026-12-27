@@ -1,13 +1,13 @@
 {
   "base": "0f81155afef52822db55b5c407d16631a885998b",
   "scope": "Backend modules outside Fast and Full on #256. Evidence is a source function at that revision. Only ci rows are executable. Retire means retain source outside required CI.",
-  "policy": "AGENTS.md, 17 December 2026. Keep optional DXF, CAD ZIP and native controls in source. Mixed modules run all tests except named optional_dxf cases. Historical runs show prior scope only.",
+  "policy": "AGENTS.md, 17 December 2026, with the owner update of 28 December 2026. The CAD package with reusable blocks is a deliverable, so its current readers run. AutoLISP and native AutoCAD replays stay optional. Mixed modules run all tests except named optional_dxf cases. Historical runs show prior scope only.",
   "workflow": ".github/workflows/q51.yml",
   "counts": {
-    "ci": 245,
+    "ci": 257,
     "duplicate": 0,
     "external": 5,
-    "retire": 34
+    "retire": 22
   },
   "duplicate_review": "No module had all test function names covered by the existing inventory. Shared imports alone do not establish duplicate coverage.",
   "rows": [
@@ -669,19 +669,20 @@
     {
       "file": "tests/semantic/test_dxf_content.py",
       "decision": "retire",
-      "reason": "Optional DXF or native output · DXF layers, primitives and drawing units",
+      "reason": "Its 9 checks of layers, millimetres, rooms, north, title and origin run on every delivered HIP and MUJI plan in check_cad_blocks.",
       "evidence": "test_expected_layers_exist"
     },
     {
       "file": "tests/semantic/test_dxf_full.py",
       "decision": "retire",
-      "reason": "Optional DXF or native output · Full DXF drawing semantics",
+      "reason": "Its 16 checks rebuild the whole package per case and passed 45 minutes unfinished. The same facts run on every delivered HIP and MUJI plan in check_cad_blocks.",
       "evidence": "test_parses"
     },
     {
       "file": "tests/semantic/test_future_document_quality.py",
-      "decision": "retire",
-      "reason": "Optional DXF or native output · FLR-PLAN-DXF ZIP hashes, title block, wall projections and archive mutations",
+      "decision": "ci",
+      "group": "cad-files",
+      "reason": "Delivered CAD package saves, reopens and matches walls, openings and file hashes",
       "evidence": "test_actual_titleblock_raw_owner_roundtrip",
       "historical_run": "51977074634/current"
     },
@@ -746,33 +747,27 @@
       "decision": "ci",
       "group": "drawing",
       "reason": "Geometry, source and layout controls",
-      "evidence": "test_model_hash_is_stable_for_equivalent_entity_order",
-      "optional_dxf": [
-        "test_stair_sections_survive_production_zip_and_rehashed_live_gate_mutations",
-        "test_source_stair_steps_survive_real_zip_and_discipline_projection",
-        "test_stair_handoff_is_present_in_actual_zip_with_honest_printed_gap",
-        "test_dxf_package_contains_hashed_drawing_set_proofs",
-        "test_cad_oracle_rejects_semantically_tampered_drawing_model",
-        "test_cad_oracle_rejects_rehashed_source_map_path_corruption"
-      ]
+      "evidence": "test_model_hash_is_stable_for_equivalent_entity_order"
     },
     {
       "file": "tests/services/test_phase28i_archive_integrity.py",
-      "decision": "retire",
-      "reason": "Optional DXF or native output · FLR-PLAN-DXF ZIP inventory and frontend CAD archive probe",
+      "decision": "ci",
+      "group": "documents",
+      "reason": "Every file of the CAD package is listed and hashed. The web reader rejects damaged packages too.",
       "evidence": "test_current_cad_manifest_binds_every_final_payload",
       "historical_run": "51977471737/documents"
     },
     {
       "file": "tests/services/test_phase28i_cad_truth_contracts.py",
-      "decision": "retire",
-      "reason": "Optional DXF or native output · Native CAD metrology and rendered DXF marker probes",
+      "decision": "ci",
+      "group": "cad",
+      "reason": "Readers that reject wrong names, numbers, leaders, scales and blocks in the delivered CAD file",
       "evidence": "test_actual_leaders_cannot_cover_dimension_numbers_or_scale_notes"
     },
     {
       "file": "tests/services/test_phase28i_onefloor_routing_pipeline.py",
       "decision": "retire",
-      "reason": "Optional DXF or native output · Legacy full CAD routing ZIP and fixed sheet budget",
+      "reason": "October source replay with a fixed sheet budget. Current pipe route parity rejects that source before drawing. Current houses run in the room swap cases.",
       "evidence": "test_actual_failed_onefloor_input_completes_all_cad_with_unchanged_sheet_budget",
       "historical_run": "51977471737/documents"
     },
@@ -818,8 +813,9 @@
     },
     {
       "file": "tests/services/test_phase28i_report_architectural_source.py",
-      "decision": "retire",
-      "reason": "Optional DXF or native output · October A201/A202 DXF entity endpoints, blocks and counter clash over the frozen drawing",
+      "decision": "ci",
+      "group": "cad",
+      "reason": "Plan dimensions, door swings and counters of the recorded house read from its blocks",
       "evidence": "test_r16_a201_actual_counter_does_not_block_actual_door_sweep",
       "historical_run": "51977471737/documents"
     },
@@ -845,11 +841,6 @@
       "group": "documents",
       "reason": "Drawing, document and source checks",
       "evidence": "test_actual_entry_is_not_selected_by_metadata_identity",
-      "optional_dxf": [
-        "test_actual_parking_depicted_vehicle_and_portals",
-        "test_parking_reader_detects_altered_actual_geometry",
-        "test_actual_open_front_input_is_not_treated_as_closed_parking"
-      ],
       "historical_run": "51977471737/documents"
     },
     {
@@ -1156,20 +1147,23 @@
     },
     {
       "file": "tests/unit/test_phase28i_cad_font_adoption.py",
-      "decision": "retire",
-      "reason": "Optional DXF or native output · CAD font migration on the frozen DXF source",
+      "decision": "ci",
+      "group": "cad",
+      "reason": "Delivered text uses the bundled licensed font",
       "evidence": "test_new_assembler_binds_standard_to_canonical_face_before_any_geometry"
     },
     {
       "file": "tests/unit/test_phase28i_cad_font_profile.py",
-      "decision": "retire",
-      "reason": "Optional DXF or native output · Licensed glyph metrics for CAD text rendering",
+      "decision": "ci",
+      "group": "cad",
+      "reason": "Bundled font identity, licence and measured glyphs",
       "evidence": "test_canonical_font_profile_has_exact_source_identity_and_portable_assets"
     },
     {
       "file": "tests/unit/test_phase28i_cad_font_readback.py",
-      "decision": "retire",
-      "reason": "Optional DXF or native output · CAD ZIP font and DXF profile readback",
+      "decision": "ci",
+      "group": "cad",
+      "reason": "Delivered CAD package carries the declared font",
       "evidence": "test_actual_delivered_font_and_editable_styles_are_read_back_independently"
     },
     {
@@ -1290,8 +1284,9 @@
     },
     {
       "file": "tests/unit/test_phase28i_dxf_repeat_metadata.py",
-      "decision": "retire",
-      "reason": "Optional DXF or native output · DXF serialization, CompositeAssembler captions and reproducibility of all six CAD members",
+      "decision": "ci",
+      "group": "cad",
+      "reason": "The same source produces the same CAD file",
       "evidence": "test_actual_saved_member_serializes_identically_without_global_test_mode"
     },
     {
@@ -1317,13 +1312,7 @@
       "reason": "Backend regression",
       "evidence": "test_actual_auxiliary_producer_fits_dimensions_to_final_viewport",
       "optional_dxf": [
-        "test_public_quality_binds_verified_package_face_before_any_metrics",
-        "test_actual_floor_plan_inventory_does_not_borrow_auxiliary_dimensions",
-        "test_delivered_elevation_inventory_still_requires_every_source_dimension",
-        "test_explicit_dimension_owner_cannot_fall_back_to_default_scale",
-        "test_public_quality_rejects_invalid_delivered_font_before_geometry",
-        "test_legacy_dimension_reader_resolves_own_viewport_not_main_floor_default",
-        "test_quality_rejects_historical_native_truncating_xdata_with_exact_dimension_owner"
+        "test_actual_floor_plan_inventory_does_not_borrow_auxiliary_dimensions"
       ],
       "historical_run": "51977471737/unit-3"
     },
@@ -1364,7 +1353,7 @@
     {
       "file": "tests/unit/test_phase28i_floor_plate_facade_datum.py",
       "decision": "retire",
-      "reason": "Optional DXF or native output · A-ARCH.dxf elevation ground lines and historical bundle defect inventory",
+      "reason": "October package replay that lists defects of that old file. Current elevations run in the CAD readers.",
       "evidence": "test_actual_full_profile_facade_reader_matches_every_delivered_feature",
       "historical_run": "51977471737/unit-1"
     },
@@ -1375,8 +1364,7 @@
       "reason": "Backend regression",
       "evidence": "test_section_cut_preserves_actual_floor_voids_components_and_physical_levels",
       "optional_dxf": [
-        "test_actual_elevation_renderer_saved_dxf_matches_independent_floor_reader",
-        "test_actual_section_saved_dxf_matches_independent_floor_interval_reader"
+        "test_actual_elevation_renderer_saved_dxf_matches_independent_floor_reader"
       ],
       "historical_run": "51977471737/unit-2"
     },
@@ -1385,10 +1373,7 @@
       "decision": "ci",
       "group": "drawing",
       "reason": "Geometry, source and layout controls",
-      "evidence": "test_actual_new_run_slab_profiles_support_stairs_without_covering_the_upper_void",
-      "optional_dxf": [
-        "test_actual_captured_new_floor_input_generates_complete_current_package"
-      ]
+      "evidence": "test_actual_new_run_slab_profiles_support_stairs_without_covering_the_upper_void"
     },
     {
       "file": "tests/unit/test_phase28i_freeze_owner_inventory.py",
@@ -1403,11 +1388,7 @@
       "decision": "ci",
       "group": "drawing",
       "reason": "Geometry, source and layout controls",
-      "evidence": "test_frontage_replay_rejects_disconnected_supply",
-      "optional_dxf": [
-        "test_independent_reader_measures_actual_wcs_road_not_contract_rotation",
-        "test_actual_complete_package_preserves_source_and_physical_frontage"
-      ]
+      "evidence": "test_frontage_replay_rejects_disconnected_supply"
     },
     {
       "file": "tests/unit/test_phase28i_grid_edge_keys.py",
@@ -1641,8 +1622,9 @@
     },
     {
       "file": "tests/unit/test_phase28i_power_dimension_producer.py",
-      "decision": "retire",
-      "reason": "Optional DXF or native output · Full DXF dimension readback and parity against elevations from the same archive source",
+      "decision": "ci",
+      "group": "cad",
+      "reason": "Printed dimension numbers and end points against the source plan",
       "evidence": "test_actual_full_generator_replay_has_no_cropped_power_numbers",
       "historical_run": "51977471737/unit-2"
     },
@@ -1656,8 +1638,9 @@
     },
     {
       "file": "tests/unit/test_phase28i_power_xdata.py",
-      "decision": "retire",
-      "reason": "Optional DXF or native output · SCAFFOLD XDATA on DXF power entities",
+      "decision": "ci",
+      "group": "cad",
+      "reason": "Panel and outlet blocks keep their source, wall side and circuit",
       "evidence": "test_panel_uses_drawing_set_not_a_fabricated_circuit"
     },
     {
@@ -1733,7 +1716,7 @@
     {
       "file": "tests/unit/test_phase28i_rcp_full_floor_truth.py",
       "decision": "retire",
-      "reason": "Optional DXF or native output · Archived RCP ZIP, DXF entities and historical omission sets",
+      "reason": "October package replay that lists defects of that old file. Current ceiling plans run in the CAD readers.",
       "evidence": "test_canonical_generated_package_preserves_real_legacy_source_and_calculation_truth",
       "historical_run": "51977471737/unit-2"
     },
@@ -2115,8 +2098,9 @@
     },
     {
       "file": "tests/unit/test_phase28i_stair_visible_domain.py",
-      "decision": "retire",
-      "reason": "Optional DXF or native output · Saved DXF viewport crop and stair ink extraction",
+      "decision": "ci",
+      "group": "cad",
+      "reason": "Stair lines visible in each printed frame",
       "evidence": "test_actual_crops_require_only_source_visible_geometry"
     },
     {
@@ -2225,15 +2209,19 @@
     {
       "file": "tests/unit/test_phase28i_wet_room_paper_capacity.py",
       "decision": "retire",
-      "reason": "Optional DXF or native output · Native media and A2/A3 DXF package viewport, paper and ZIP contracts",
+      "reason": "October source replay that current pipe route parity rejects before drawing. Current wet rooms run in the CAD readers.",
       "evidence": "test_native_media_reader_accepts_actual_package_and_rejects_invalid_contracts",
       "historical_run": "51977471737/unit-2"
     },
     {
       "file": "tests/unit/test_phase28i_wet_shared_opening_context.py",
-      "decision": "retire",
-      "reason": "Optional DXF or native output · Captured P-SANITARY.dxf sheet crops, entity readback and shared door assembly",
-      "evidence": "test_current_source_group_preserves_actual_connected_opening_assembly"
+      "decision": "ci",
+      "group": "cad",
+      "reason": "Shared doors of wet rooms on every detail. One October package replay lists defects of that old file.",
+      "evidence": "test_current_source_group_preserves_actual_connected_opening_assembly",
+      "optional_dxf": [
+        "test_current_truth_reader_rejects_incomplete_actual_shared_doors"
+      ]
     },
     {
       "file": "tests/unit/test_phase3_4_bim_and_sheets.py",
