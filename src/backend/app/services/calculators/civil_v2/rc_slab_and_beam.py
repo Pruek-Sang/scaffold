@@ -366,6 +366,19 @@ def design_rc_beam(
 
     min_h_mm = max(350, int(50 * math.ceil((span_m * 1000.0 / 14.0) / 50.0)))
     chosen: dict[str, Any] | None = None
+    # Largest factored end moment, middle moment and end shear of the lateral analysis, either sign.
+    sway = beam.get("lateral_demand") or {}
+
+    def end_strength(h_mm: int, bar_dia: int, count: int) -> float:
+        """Bars that yield in tension at a column face, without credit for the opposite bars."""
+        if h_mm < 2 * (cover_mm + link_dia) + len(bar_layer_counts(count)) * (bar_dia + max(25, bar_dia)):
+            return 0.0
+        d_mm, _ = bottom_bar_layout(h_mm, cover_mm, link_dia, bar_dia, count)
+        steel = count * _rebar_area_mm2(bar_dia)
+        a_mm = steel * fy_mpa / (0.85 * fc_mpa * width_mm)
+        if 0.003 * (d_mm * BETA1_C240 / a_mm - 1.0) < 0.004:
+            return 0.0
+        return PHI_FLEXURE * steel * fy_mpa * (d_mm - a_mm / 2.0) / 1e6
 
     for h_mm in range(min_h_mm, 1201, 50):
         h_m = h_mm / 1000.0
@@ -398,6 +411,11 @@ def design_rc_beam(
                 continue
             for n_bars in (2, 3, 4, 6):
                 top_bars = max(2, n_bars // 2)
+                if sway:
+                    enough = [c for c in (2, 3, 4, 6) if top_bars <= c <= n_bars and end_strength(h_mm, bar_dia, c) >= sway["end_knm"]]
+                    if not enough:
+                        continue
+                    top_bars = enough[0]
                 row_count = len(bar_layer_counts(n_bars)) + len(bar_layer_counts(top_bars))
                 if h_mm < 2 * (cover_mm + link_dia) + row_count * (bar_dia + clear_bar) - clear_bar:
                     continue
@@ -415,6 +433,15 @@ def design_rc_beam(
                 phi_mn = PHI_FLEXURE * as_prov * fy_mpa * (d_mm - a_mm / 2.0) / 1e6
                 if phi_mn < mu_knm:
                     continue
+                # 0.75(1.4D + 1.7L) with a straight line from +M to -M on top of it.
+                gravity, swing = 0.75 * mu_knm, float(sway.get("end_knm", 0.0))
+                peak = swing if swing >= 2 * gravity else gravity + swing ** 2 / (4 * gravity)
+                peak += float(sway.get("mid_knm", 0.0))
+                if sway and phi_mn < peak:
+                    continue
+                vu_sway = 0.75 * vu_kn + float(sway.get("shear_kn", 0.0))
+                # มยผ. 1301/1302-61 clause 5.2.7.3.2, closest links over twice the depth from each support.
+                close_mm = 10 * math.floor(min(d_mm / 4, 8 * bar_dia, 24 * link_dia, 300) / 10) if sway.get("seismic") else 200
 
                 # Shear check: ACI 318-19 §22.5 (phi * (Vc + Vs))
                 vc_kn = 0.17 * math.sqrt(fc_mpa) * width_mm * d_mm / 1000.0
@@ -425,12 +452,16 @@ def design_rc_beam(
                     vs_kn = av_mm2 * fy_tie_mpa * d_mm / pitch_mm / 1000.0
                     vs_max_kn = 0.66 * math.sqrt(fc_mpa) * width_mm * d_mm / 1000.0
                     phi_vn = PHI_SHEAR * (vc_kn + min(vs_kn, vs_max_kn))
-                    if phi_vn >= vu_kn and vs_kn <= vs_max_kn:
+                    if phi_vn >= max(vu_kn, vu_sway if sway else 0.0) and vs_kn <= vs_max_kn:
                         # W3-03 draft detailing limits. Keep the original governing
                         # shear result and never relax its pitch or exceed Vs,max.
                         end, mid = min(100, pitch_mm), min(150, pitch_mm)
                         if vs_kn * pitch_mm / end > vs_max_kn:
                             end = mid = pitch_mm
+                        if close_mm < end:
+                            end = close_mm
+                            # The end zone is a quarter of the span. A short span keeps the close links throughout.
+                            mid = mid if span_m * 1000 / 4 >= 2 * h_mm else close_mm
                         chosen = {
                             "beam_id": beam["id"],
                             "beam_code": beam["beam_code"],
@@ -453,6 +484,11 @@ def design_rc_beam(
                             "shear_utilization": round(vu_kn / phi_vn, 3),
                             "deflection_mm": round(defl_mm, 2),
                             "deflection_limit_mm": round(defl_limit_mm, 2),
+                            **({"lateral": {
+                                **sway, "phi_mn_top_knm": round(end_strength(h_mm, bar_dia, top_bars), 3),
+                                "span_knm": round(peak, 3), "vu_kn": round(vu_sway, 3),
+                                "utilization": round(max(sway["end_knm"] / end_strength(h_mm, bar_dia, top_bars), peak / phi_mn,
+                                                         vu_sway / phi_vn), 3)}} if sway else {}),
                             "bottom_bar_count": n_bars,
                             "bottom_bar_layers": layers,
                             "top_bar_count": top_bars,

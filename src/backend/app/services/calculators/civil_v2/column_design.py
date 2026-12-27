@@ -1,7 +1,7 @@
-"""Section and bars of every column segment for its own axial load. ACI 318-19 Chapters 6, 10 and 22.
+"""Section and bars of every column segment for its own load. ACI 318-19 Chapters 6, 10 and 22.
 
-The frame carries vertical load only here. Lateral load and sway need the whole-building analysis,
-so every result stays preliminary for the engineer.
+Vertical load is checked with the minimum eccentricity. The forces of the whole-building lateral analysis are then
+checked together with it, in bending both ways and in shear. Every result stays preliminary for the engineer.
 """
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ import math
 from functools import lru_cache
 from typing import Any
 
+import numpy as np
 from shapely.geometry import Polygon, box
 
 from .load_combinations import evaluate_member_combinations
@@ -100,6 +101,74 @@ def _check(side: int, count: int, dia: int, cases: list[Row], clear_mm: float, m
     return worst
 
 
+@lru_cache(maxsize=4096)
+def _strength_curve(side: int, count: int, dia: int, fc: float, fy: float, cover: float, tie: int, breadth: int) -> tuple[Any, Any]:
+    """Axial strengths in rising order with the largest moment at each, ready for interpolation."""
+    best: dict[float, float] = {}
+    for axial, moment in _interaction(side, count, dia, fc, fy, cover, tie, breadth):
+        best[axial] = max(best.get(axial, 0.0), moment)
+    order = sorted(best)
+    return np.array(order), np.array([best[p] for p in order])
+
+
+def moment_strength_knm(side: int, count: int, dia: int, axial_kn: float, material: Row, cover: float, tie: int) -> float:
+    """Design moment of a square section at one axial load, zero outside its axial range."""
+    axials, moments = _strength_curve(side, count, dia, float(material["fc_mpa"]), float(material["fy_main_mpa"]), cover, tie, side)
+    return float(np.interp(axial_kn, axials, moments, left=0.0, right=0.0))
+
+
+def seismic_tie_pitch_mm(width: int, depth: int, bar: int, tie: int) -> int:
+    """มยผ. 1301/1302-61 clause 5.2.7.4.1, used over the whole height so that one pitch is built."""
+    return 5 * math.floor(min(8 * bar, 24 * tie, min(width, depth) / 2, 300) / 5)
+
+
+def _tie_pitch(width: int, depth: int, bar: int, tie: int, seismic: bool) -> int:
+    pitch = min(150, 25 * math.floor(min(16 * bar, 48 * tie, width, depth) / 25))
+    return min(pitch, seismic_tie_pitch_mm(width, depth, bar, tie)) if seismic else pitch
+
+
+def _check_lateral(width: int, depth: int, count: int, dia: int, cases: list[Row], material: Row, cover: float, tie: int,
+                   clear_mm: float, seismic: bool) -> Row:
+    """Bending both ways added linearly, with the minimum eccentricity on the axis that bends more, then shear."""
+    fc, fy = float(material["fc_mpa"]), float(material["fy_main_mpa"])
+    axial = np.array([case["p_kn"] for case in cases])
+    uses: list[Any] = []
+    strengths: list[Any] = []
+    floors: list[Any] = []
+    elastic = 4700 * math.sqrt(fc)
+    for side, breadth, key in ((width, depth, "mx_knm"), (depth, width, "my_knm")):
+        axials, moments = _strength_curve(side, count, dia, fc, fy, cover, tie, breadth)
+        strength = np.interp(axial, axials, moments, left=0.0, right=0.0)
+        critical = math.pi ** 2 * 0.40 * elastic * breadth * side ** 3 / 12 / 2 / clear_mm ** 2 / 1000
+        room = 1 - np.maximum(axial, 0.0) / (0.75 * critical)
+        slender = clear_mm / (0.3 * side) > 22
+        magnifier = np.where(room > 0, 1 / np.maximum(room, 1e-9), np.inf) if slender else np.ones(len(cases))
+        demand = np.array([case[key] for case in cases])
+        safe = np.where(strength > 0, strength, np.nan)
+        uses.append(np.nan_to_num(demand / safe, nan=np.inf, posinf=np.inf))
+        floors.append(np.nan_to_num(np.maximum(axial, 0.0) * (15 + 0.03 * side) / 1000 * magnifier / safe, nan=np.inf, posinf=np.inf))
+        strengths.append(strength)
+    bending = np.maximum(uses[0] + floors[0] + uses[1], uses[0] + uses[1] + floors[1])
+    pitch = _tie_pitch(width, depth, dia, tie, seismic)
+    shears = []
+    for side, breadth, key in ((width, depth, "vx_kn"), (depth, width, "vy_kn")):
+        effective = side - cover - tie - dia / 2
+        # A tie leg on each side of the bars. Concrete without axial compression is the safe value.
+        steel = min(2 * _area(tie) * float(material["fy_tie_mpa"]) * effective / pitch, 0.66 * math.sqrt(fc) * breadth * effective)
+        strength_kn = 0.75 * (0.17 * math.sqrt(fc) * breadth * effective + steel) / 1000
+        shears.append(np.array([case[key] for case in cases]) / strength_kn)
+    shear = shears[0] + shears[1]
+    at, cut = int(np.argmax(bending)), int(np.argmax(shear))
+    use, shear_use = float(bending[at]), float(shear[cut])
+    return {
+        "combo_id": cases[at]["combo_id"], "pu_kn": round(float(axial[at]), 3), "mux_knm": round(cases[at]["mx_knm"], 3),
+        "muy_knm": round(cases[at]["my_knm"], 3), "phi_mnx_knm": round(float(strengths[0][at]), 3),
+        "phi_mny_knm": round(float(strengths[1][at]), 3), "utilization": round(use, 4) if math.isfinite(use) else None,
+        "shear_combo_id": cases[cut]["combo_id"], "shear_utilization": round(shear_use, 4),
+        "passed": use <= 1 and shear_use <= 1,
+    }
+
+
 def segment_actions(framing: Row) -> dict[str, Row]:
     """Unfactored load at the foot of each column segment, from the frozen beam reactions above it."""
     ground = min(int(c["floor_number"]) for c in framing["columns"])
@@ -147,8 +216,14 @@ def _sections(start: tuple[int, int], taken: Any) -> list[tuple[int, int]]:
     return [start, *result]
 
 
-def design_columns(framing: Row, combinations: Row, profile: Row, geometry: Row | None = None) -> list[Row]:
-    """The smallest section, then the least steel, that carries each segment. Upper segments never grow."""
+def design_columns(framing: Row, combinations: Row, profile: Row, geometry: Row | None = None, *,
+                   lateral: Row | None = None, grow: frozenset[str] = frozenset()) -> list[Row]:
+    """The smallest section, then the least steel, that carries each segment. Upper segments never grow.
+
+    ``lateral`` holds the factored lateral cases per column. The columns in ``grow`` start one section larger.
+    """
+    lateral_cases = (lateral or {}).get("column_cases") or {}
+    seismic = bool((((lateral or {}).get("record") or {}).get("seismic") or {}).get("applied"))
     zones = _parking_zones(geometry or {})
     material = profile["materials"]
     cover, tie = float(profile["covers_mm"]["beam_column"]), 9
@@ -180,7 +255,11 @@ def design_columns(framing: Row, combinations: Row, profile: Row, geometry: Row 
             choice: Row = {}
             # A curb stub carries only itself. It keeps the section of the policy.
             stub = bool((column.get("properties") or {}).get("terrace_curb_stub"))
-            for width, depth in [start] if stub else _sections(start, taken):
+            sway = lateral_cases.get(str(column["id"])) or []
+            options = [start] if stub else _sections(start, taken)
+            if str(column["id"]) in grow and len(options) > 1:
+                options = options[1:]
+            for width, depth in options:
                 for count, dia in BARS:
                     ratio = count * _area(dia) / (width * depth)
                     if not STEEL_RATIO[0] <= ratio <= STEEL_RATIO[1]:
@@ -189,9 +268,13 @@ def design_columns(framing: Row, combinations: Row, profile: Row, geometry: Row 
                             for h, b in dict.fromkeys(((width, depth), (depth, width)))]
                     checked = max(ways, key=lambda way: (not way["passed"], way["utilization"] or math.inf))
                     trial = {"side_mm": (width, depth), "bar_count": count, "bar_diameter_mm": dia, "steel_ratio": round(ratio, 5), **checked}
-                    if checked["passed"] or not choice or width * depth > math.prod(choice["side_mm"]):
+                    if sway:
+                        trial["lateral"] = _check_lateral(width, depth, count, dia, sway, material, cover, tie,
+                                                          1000 * action["clear_m"], seismic)
+                        trial["passed"] = checked["passed"] and trial["lateral"]["passed"]
+                    if trial["passed"] or not choice or width * depth > math.prod(choice["side_mm"]):
                         choice = trial  # Without a passing section the largest one stays, marked as failed.
-                    if checked["passed"]:
+                    if trial["passed"]:
                         break
                 if choice.get("passed"):
                     break
@@ -201,10 +284,13 @@ def design_columns(framing: Row, combinations: Row, profile: Row, geometry: Row 
                 "column_id": str(column["id"]), "column_label": str(column["column_label"]), "stack_id": stack,
                 "floor_number": number, "width_mm": minimum[0], "depth_mm": minimum[1],
                 **{key: value for key, value in choice.items() if key != "side_mm"},
-                "tie_diameter_mm": tie, "tie_spacing_mm": min(150, 25 * math.floor(min(16 * dia, 48 * tie, *minimum) / 25)),
+                "tie_diameter_mm": tie, "tie_spacing_mm": _tie_pitch(minimum[0], minimum[1], dia, tie, seismic and not stub),
                 "clear_height_m": round(action["clear_m"], 3),
                 "service_dead_kn": round(action["dead_kn"], 3), "service_live_kn": round(action["live_kn"], 3),
                 "standard_ref": "ACI 318-19 6.6.4, 10.6, 22.4", "status": STATUS,
-                "not_checked": ["lateral load and sway", "joint shear", "seismic ties"],
+                "not_checked": (
+                    ["infill walls and short columns"] if sway and seismic
+                    else ["infill walls and short columns", "seismic detailing"] if sway
+                    else ["lateral load and sway", "joint shear", "seismic ties"]),
             })
     return sorted(rows, key=lambda r: (r["floor_number"], r["column_label"]))

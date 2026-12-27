@@ -6,6 +6,7 @@ Runs all Civil Level 2 engines deterministically on a New Run snapshot:
 3. Synthesize 2-storey structural grid, column stacks, beams, and tributary load path
 4. Design RC slabs (Slab-on-Ground + 1W/2W Suspended) & RC beams
 5. Size per-support foundations (Isolated -> auto Combined Footing on clash -> auto 1–4 Pile Cap when qa < 50 kPa)
+   Steps 3 to 5 repeat with the wind and seismic forces of the whole frame until sizes and forces agree
 6. Check cold-formed C/Z roof purlin (AISI S100 DSM + I6.2.1 + EN 1993-1-3)
 7. Build single canonical rebar + net concrete + formwork takeoff
 8. Return updated unlocked geometry + frozen ``civil_v2`` evidence bundle.
@@ -19,7 +20,7 @@ from collections import defaultdict
 from copy import deepcopy
 from typing import Any
 
-from app.services.calculators.civil_v2.column_design import design_columns
+from app.services.calculators.civil_v2.column_design import design_columns, moment_strength_knm
 from app.services.calculators.civil_v2.combined_footing import design_combined_footing_aci318
 from app.services.calculators.civil_v2.footing_aci318 import (
     design_isolated_footing_aci318,
@@ -31,12 +32,20 @@ from app.services.calculators.civil_v2.foundation_levels import (
     design_pedestal,
     pedestal_side_m,
     required_top_m,
+    surcharge,
 )
 from app.services.calculators.civil_v2.framing_load_path import (
     MEMBER_ROOF_METHOD,
     build_multi_storey_framing_and_load_path,
 )
 from app.services.calculators.civil_v2.guard_design import BASIS as GUARD_BASIS, plan_guards
+from app.services.calculators.civil_v2.lateral_analysis import (
+    PILE_TENSION_SHARE,
+    analyse_lateral,
+    joint_checks,
+    sliding_check,
+    tie_beam_checks,
+)
 from app.services.calculators.civil_v2.load_combinations import (
     build_load_combinations_v2,
     evaluate_member_combinations,
@@ -82,6 +91,30 @@ def _roof_gravity_basis(spec: dict[str, Any], geometry: dict[str, Any]) -> dict[
         "ordinary_live_kn": plan_area * float(policy["ordinary_roof_live"]),
         "status": "profile_assumed",
     }
+
+
+def _foot_cases(rows: list[dict[str, Any]], reaction: dict[str, Any]) -> list[dict[str, Any]]:
+    """Axial load on one pad for every lateral case. The pad turns freely, so it takes no moment."""
+    result = []
+    for row in rows:
+        factors = row["vertical"]
+        wind = float(factors.get("W", 0.0))
+        axial = (float(factors.get("D", 0.0)) * reaction["dead_kn"] + float(factors.get("L", 0.0)) * reaction["live_kn"]
+                 + float(factors.get("Lr", 0.0)) * reaction["roof_live_kn"]
+                 + wind * abs(reaction["wind_uplift_kn"] if wind < 0 else reaction["wind_down_kn"]) + row["p_lateral_kn"])
+        result.append({"combo_id": row["combo_id"], "limit_state": row["limit_state"], "formula": row["combo_id"], "p_kn": axial,
+                       "mx_knm": 0.0, "my_knm": 0.0, "is_uplift_reversal": axial < 0.0})
+    return result
+
+
+def _with_lateral(evaluation: dict[str, Any], cases: list[dict[str, Any]]) -> dict[str, Any]:
+    """Add the lateral cases to the vertical ones and pick the governing loads again."""
+    sls = [*evaluation["sls_cases"], *(c for c in cases if c["limit_state"] == "SLS")]
+    uls = [*evaluation["uls_cases"], *(c for c in cases if c["limit_state"] == "ULS")]
+    least = min(uls, key=lambda c: c["p_kn"])
+    return {**evaluation, "sls_cases": sls, "uls_cases": uls, "governing_sls": max(sls, key=lambda c: c["p_kn"]),
+            "governing_uls": max(uls, key=lambda c: c["p_kn"]), "governing_uls_uplift": least,
+            "has_uplift_reversal": least["p_kn"] < 0.0}
 
 
 def _combine_foundations(
@@ -191,7 +224,7 @@ def run_civil_v2_pipeline(
     prepare_draft_frame: bool = False,
 ) -> dict[str, Any]:
     """Execute the complete Civil Level 2 calculation chain from a New Run snapshot."""
-    profile = resolve_civil_v2_profile(spec)
+    profile = resolve_civil_v2_profile(spec, storeys=max(1, len(architecture_geometry.get("floors") or [])))
     raw_civil_spec = spec.get("civil")
     civil_spec: dict[str, Any] = raw_civil_spec if isinstance(raw_civil_spec, dict) else {}
 
@@ -267,10 +300,158 @@ def run_civil_v2_pipeline(
         except RoofTransferError as exc:
             return {"gap": str(exc)}
 
-    # A larger column shortens its beams and adds weight, so frame and columns settle together.
-    # A segment never shrinks between passes, which bounds the loop.
+    soil_qa = float(profile["soil"]["allowable_bearing_kpa"])
+    soft_clay_limit = float(profile["soil"]["soft_clay_pile_threshold_kpa"])
+    fnd_mode = str(profile["framing_policy"]["foundation_mode"])
+    use_pile_cap = fnd_mode == "pile_cap" or (fnd_mode == "auto" and soil_qa < soft_clay_limit)
+    ground = min(architecture_geometry["floors"], key=lambda floor: int(floor["floor_number"]))
+    ground_number = int(ground["floor_number"])
+    slab_m = ground.get("slab_thickness_m")
+    underside_m = float(ground.get("level_z_m", 0.0)) - float(
+        slab_m if slab_m is not None else profile["framing_policy"]["default_slab_thickness_m"])
+
+    def pad_arms(framing: dict[str, Any]) -> dict[str, float]:
+        """Depth of each pad underside below the foot of its column, for the pad that the grade beams allow."""
+        rows = [b for b in framing["beams"] if b["floor_number"] == ground_number]
+        result = {}
+        for column in framing["columns"]:
+            if int(column["floor_number"]) != ground_number:
+                continue
+            pad = {"x_m": column["x_m"] - 0.5, "y_m": column["y_m"] - 0.5, "width_m": 1.0, "length_m": 1.0}
+            top, _ = required_top_m(pad, rows, underside_m)
+            stack = str(column["stack_id"])
+            result[stack] = max(deeper_arms.get(stack, 0.0),
+                                round(float(column["z_bottom_m"]) - top + (0.60 if use_pile_cap else 0.35), 4))
+        return result
+
+    def place_foundations(
+        framing: dict[str, Any], column_designs: list[dict[str, Any]], lateral: dict[str, Any],
+    ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        """Per-support foundation selection: isolated, combined or pile cap, with levels, pedestals and hold-down."""
+        base_columns = {str(c["column_label"]): c for c in framing["columns"] if c["floor_number"] == ground_number}
+        reactions = {str(row["column_label"]): row for row in framing["column_reactions"]}
+        base_designs = {str(row["column_label"]): row for row in column_designs if row["floor_number"] == ground_number}
+        column_sides = {label: max(float(column["section_width_m"]), float(column["section_depth_m"]))
+                        for label, column in base_columns.items()}
+        grade_beams = [b for b in framing["beams"] if b["floor_number"] == ground_number]
+        # A post outside the lateral frame keeps the same list of cases without a lateral force.
+        still = [{**row, "p_lateral_kn": 0.0} for row in next(iter(lateral["foot_cases"].values()), [])]
+        column_evals = {
+            rx["column_label"]: _with_lateral(evaluate_member_combinations(
+                combinations_bundle=combos,
+                dead_kn=rx["dead_kn"],
+                live_kn=rx["live_kn"],
+                roof_live_kn=rx["roof_live_kn"],
+                wind_down_kn=rx["wind_down_kn"],
+                wind_uplift_kn=rx["wind_uplift_kn"],
+            ), _foot_cases(lateral["foot_cases"].get(rx["column_label"]) or still, rx))
+            for rx in framing["column_reactions"]
+        }
+
+        pedestal_sides = {label: pedestal_side_m(
+            side, base_designs[label], column_evals[label]["governing_uls"]["p_kn"], profile["materials"], profile["covers_mm"],
+        ) for label, side in column_sides.items()}
+
+        def hold_down(pad: dict[str, Any], labels: list[str], tops_m: dict[str, float]) -> dict[str, Any]:
+            """Least service load against 0.6 of the pad and of the fill above it."""
+            cases = zip(*(column_evals[label]["sls_cases"] for label in labels), strict=True)
+            least = min(cases, key=lambda group: sum(case["p_kn"] for case in group))
+            gamma = float(profile["materials"]["concrete_unit_weight_kn_m3"])
+            area = float(pad["width_m"]) * float(pad["length_m"])
+            above = sum(surcharge(area, underside_m - min(tops_m[label] for label in labels),
+                                  max(pedestal_sides[label] for label in labels), len(labels), gamma))
+            load, weight = sum(case["p_kn"] for case in least), 0.6 * (area * float(pad["depth_m"]) * gamma + above)
+            row = {"combo_id": least[0]["combo_id"], "service_min_kn": round(load, 3), "resisting_kn": round(weight, 3)}
+            if use_pile_cap:
+                tension = max(0.0, -load - weight) / int(pad["pile_count"])
+                limit = PILE_TENSION_SHARE * float(pad["pile_safe_load_kn"])
+                return {**row, "pile_tension_kn": round(tension, 3), "pile_tension_limit_kn": round(limit, 3),
+                        "pile_tension_status": "ASSUMED", "passed": tension <= limit}
+            return {**row, "passed": load + weight >= 0}
+
+        def size_foundations(tops_m: dict[str, float]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+            """Size every support for its own level, then combine the pads that overlap."""
+            pads: list[dict[str, Any]] = []
+            for idx, rx in enumerate(framing["column_reactions"], start=1):
+                label = rx["column_label"]
+                gov_sls, gov_uls = (column_evals[label][key] for key in ("governing_sls", "governing_uls"))
+                shared = {
+                    "column_label": label, "grid_ref": rx["grid_ref"], "x_m": rx["x_m"], "y_m": rx["y_m"],
+                    "col_c1_m": float(base_columns[label]["section_width_m"]), "col_c2_m": float(base_columns[label]["section_depth_m"]),
+                    "service_p_kn": gov_sls["p_kn"], "service_mx_knm": gov_sls["mx_knm"], "service_my_knm": gov_sls["my_knm"],
+                    "factored_pu_kn": gov_uls["p_kn"], "factored_mux_knm": gov_uls["mx_knm"],
+                    "factored_muy_knm": gov_uls["my_knm"], "profile": profile,
+                    "cover_height_m": underside_m - tops_m[label], "pedestal_m": pedestal_sides[label],
+                }
+                if use_pile_cap:
+                    pads.append(design_pile_cap_aci318(cap_code=f"PC{idx}", **shared))
+                    continue
+                for extra in range(21):
+                    pad = design_isolated_footing_aci318(
+                        footing_code=f"F{idx}", column_position=rx["position_role"],
+                        governing_sls_id=gov_sls["combo_id"], governing_uls_id=gov_uls["combo_id"],
+                        min_width_m=round(1.0 + 0.1 * extra, 3), **shared)
+                    # A light column needs a pad heavy enough to stay down in the least service case.
+                    if hold_down(pad, [label], tops_m)["passed"]:
+                        break
+                pads.append(pad)
+            # Auto-trigger Combined Footing if isolated pads overlap or mode == "combined"
+            found = [] if use_pile_cap else detect_overlapping_isolated_pads(pads)
+            if not use_pile_cap and (fnd_mode == "combined" or (fnd_mode == "auto" and found)):
+                pads = _combine_foundations(
+                    pads, found, force=fnd_mode == "combined", column_sections_m=column_sides, tops_m=tops_m,
+                    underside_m=underside_m, pedestals_m=pedestal_sides, profile=profile, column_evals=column_evals,
+                )
+            return pads, found
+
+        # A deeper pad carries more fill and may widen under another beam. Levels only go down, so this settles.
+        tops = {label: default_top_m(underside_m) for label in column_sides}
+        for _ in range(12):
+            foundations, overlap_findings = size_foundations(tops)
+            moved = False
+            for pad in foundations:
+                labels = pad.get("member_column_labels") or [pad["column_label"]]
+                need, beam = required_top_m(pad, grade_beams, underside_m)
+                top = min(need, *(tops[label] for label in labels))
+                moved = moved or any(top < tops[label] - 1e-9 for label in labels)
+                tops.update(dict.fromkeys(labels, top))
+                pad.update(top_z_m=top, top_level_status=LEVEL_STATUS,
+                           top_level_basis=f"below grade beam {beam['beam_code']}" if beam else "default founding depth")
+            if not moved:
+                break
+        else:
+            raise RuntimeError("Civil V2 founding levels did not settle")
+        for pad in foundations:
+            labels = pad.get("member_column_labels") or [pad["column_label"]]
+            pad["pedestals"] = [design_pedestal(
+                label=label, column=base_columns[label], design=base_designs[label], pad=pad, underside_m=underside_m,
+                side=pedestal_sides[label], factored_pu_kn=column_evals[label]["governing_uls"]["p_kn"],
+                factored_min_kn=column_evals[label]["governing_uls_uplift"]["p_kn"], material=profile["materials"], covers=profile["covers_mm"]) for label in labels]
+            pad["hold_down"] = hold_down(pad, labels, tops)
+            pad["passed"] = pad["passed"] and pad["hold_down"]["passed"]
+            for post in pad["pedestals"]:
+                rows = [(row, case["p_kn"]) for row, case in zip(
+                    lateral["foot_cases"].get(post["column_label"], []), _foot_cases(
+                        lateral["foot_cases"].get(post["column_label"], []), reactions[post["column_label"]]), strict=True)
+                    if row["limit_state"] == "ULS"]
+                worst = max(((row["mx_knm"] + row["my_knm"], moment_strength_knm(
+                    round(1000 * post["side_m"]), post["bar_count"], post["bar_diameter_mm"], axial, profile["materials"],
+                    post["earth_cover_mm"] - post["tie_diameter_mm"], post["tie_diameter_mm"]), row["combo_id"]) for row, axial in rows),
+                    key=lambda found: found[0] / max(found[1], 1e-9), default=None)
+                if worst is not None:
+                    post["lateral"] = {"combo_id": worst[2], "mu_knm": round(worst[0], 3), "phi_mn_knm": round(worst[1], 3),
+                                       "passed": worst[0] <= worst[1]}
+                    post["checks"]["lateral"] = post["lateral"]["passed"]
+                    post["passed"] = all(post["checks"].values())
+        return foundations, overlap_findings
+
+    # A larger column shortens its beams, adds weight and attracts lateral force, so the frame, its members and the
+    # wind and seismic forces settle together. Sections and beam demands never shrink, which bounds the loop.
     sections: dict[tuple[str, int], tuple[float, float]] = {}
-    for _ in range(8):
+    beam_demand: dict[str, dict[str, Any]] = {}
+    deeper_arms: dict[str, float] = {}
+    grow: frozenset[str] = frozenset()
+    for _ in range(80):
         updated_geometry = deepcopy(architecture_geometry)
         anc = updated_geometry.setdefault("ancillary_geometry", {})
         hip_frame.clear()
@@ -285,13 +466,39 @@ def run_civil_v2_pipeline(
             prepare_roof=prepare_roof if prepare_draft_frame else None,
             roof_supports=roof_supports,
             column_sections_m=sections,
+            beam_lateral=beam_demand,
         )
-        column_designs = design_columns(framing, combos, profile, architecture_geometry)
+        arms = pad_arms(framing)
+        lateral = analyse_lateral(framing=framing, profile=profile, combinations=combos, geometry=updated_geometry,
+                                  wind_kpa=float(roof_wind_pressure_kn_m2 or 0.0), pad_arms_m=arms)
+        column_designs = design_columns(framing, combos, profile, architecture_geometry, lateral=lateral, grow=grow)
         chosen = {(row["stack_id"], row["floor_number"]): (row["width_mm"] / 1000, row["depth_mm"] / 1000)
                   for row in column_designs}
-        if all(chosen[c["stack_id"], c["floor_number"]] == (c["section_width_m"], c["section_depth_m"]) for c in framing["columns"]):
-            break
+        settled = all(chosen[c["stack_id"], c["floor_number"]] == (c["section_width_m"], c["section_depth_m"]) for c in framing["columns"])
+        for beam_id, demand in lateral["beam_demand"].items():
+            known = beam_demand.get(beam_id, {})
+            largest = {**demand, **{key: max(value, known.get(key, 0.0)) for key, value in demand.items() if key != "seismic"}}
+            if largest != known:
+                beam_demand[beam_id], settled = largest, False
         sections = chosen
+        if not settled:
+            grow = frozenset()
+            continue
+        joints = joint_checks(framing, framing["beam_designs"], profile["materials"]) if lateral["record"]["seismic"].get("applied") else []
+        wanted = frozenset(lateral["grow"] | {row["column_id"] for row in joints if not row["passed"]})
+        # Ask for one larger section where the sway or a joint fails. A column that cannot grow stays marked as failed.
+        if wanted and wanted != grow:
+            grow = wanted
+            continue
+        # A pad deeper than assumed lengthens the arm of the base shear, so the frame is solved again.
+        foundations, overlap_findings = place_foundations(framing, column_designs, lateral)
+        feet = {str(c["column_label"]): c for c in framing["columns"] if c["floor_number"] == ground_number}
+        actual = {str(feet[label]["stack_id"]): round(float(feet[label]["z_bottom_m"]) - pad["top_z_m"] + pad["depth_m"], 4)
+                  for pad in foundations for label in pad.get("member_column_labels") or [pad["column_label"]]}
+        deeper = {stack: arm for stack, arm in actual.items() if arm > arms[stack] + 0.01}
+        if not deeper:
+            break
+        deeper_arms.update(deeper)
     else:
         raise RuntimeError("Civil V2 column sections did not settle")
     roof_distribution = framing["roof_distribution"]
@@ -305,90 +512,6 @@ def run_civil_v2_pipeline(
             slab["vertices_m"] = panel["vertices_m"]
     beam_designs = framing["beam_designs"]
 
-    # ── Per-support Foundation Selection (Isolated / Combined / Pile Cap) ─
-    soil_qa = float(profile["soil"]["allowable_bearing_kpa"])
-    soft_clay_limit = float(profile["soil"]["soft_clay_pile_threshold_kpa"])
-    fnd_mode = str(profile["framing_policy"]["foundation_mode"])
-    ground = min(updated_geometry["floors"], key=lambda floor: int(floor["floor_number"]))
-    ground_number = int(ground["floor_number"])
-    base_columns = {str(c["column_label"]): c for c in framing["columns"] if c["floor_number"] == ground_number}
-    base_designs = {str(row["column_label"]): row for row in column_designs if row["floor_number"] == ground_number}
-    column_sides = {label: max(float(column["section_width_m"]), float(column["section_depth_m"]))
-                    for label, column in base_columns.items()}
-    grade_beams = [b for b in framing["beams"] if b["floor_number"] == ground_number]
-    slab_m = ground.get("slab_thickness_m")
-    underside_m = float(ground.get("level_z_m", 0.0)) - float(
-        slab_m if slab_m is not None else profile["framing_policy"]["default_slab_thickness_m"])
-
-    use_pile_cap = fnd_mode == "pile_cap" or (fnd_mode == "auto" and soil_qa < soft_clay_limit)
-
-    column_evals = {
-        rx["column_label"]: evaluate_member_combinations(
-            combinations_bundle=combos,
-            dead_kn=rx["dead_kn"],
-            live_kn=rx["live_kn"],
-            roof_live_kn=rx["roof_live_kn"],
-            wind_down_kn=rx["wind_down_kn"],
-            wind_uplift_kn=rx["wind_uplift_kn"],
-        )
-        for rx in framing["column_reactions"]
-    }
-
-    pedestal_sides = {label: pedestal_side_m(
-        side, base_designs[label], column_evals[label]["governing_uls"]["p_kn"], profile["materials"], profile["covers_mm"],
-    ) for label, side in column_sides.items()}
-
-    def size_foundations(tops_m: dict[str, float]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-        """Size every support for its own level, then combine the pads that overlap."""
-        pads: list[dict[str, Any]] = []
-        for idx, rx in enumerate(framing["column_reactions"], start=1):
-            label = rx["column_label"]
-            gov_sls, gov_uls = (column_evals[label][key] for key in ("governing_sls", "governing_uls"))
-            shared = {
-                "column_label": label, "grid_ref": rx["grid_ref"], "x_m": rx["x_m"], "y_m": rx["y_m"],
-                "col_c1_m": float(base_columns[label]["section_width_m"]), "col_c2_m": float(base_columns[label]["section_depth_m"]),
-                "service_p_kn": gov_sls["p_kn"], "service_mx_knm": gov_sls["mx_knm"], "service_my_knm": gov_sls["my_knm"],
-                "factored_pu_kn": gov_uls["p_kn"], "factored_mux_knm": gov_uls["mx_knm"],
-                "factored_muy_knm": gov_uls["my_knm"], "profile": profile,
-                "cover_height_m": underside_m - tops_m[label], "pedestal_m": pedestal_sides[label],
-            }
-            pads.append(design_pile_cap_aci318(cap_code=f"PC{idx}", **shared) if use_pile_cap else
-                        design_isolated_footing_aci318(
-                            footing_code=f"F{idx}", column_position=rx["position_role"],
-                            governing_sls_id=gov_sls["combo_id"], governing_uls_id=gov_uls["combo_id"], **shared))
-        # Auto-trigger Combined Footing if isolated pads overlap or mode == "combined"
-        found = [] if use_pile_cap else detect_overlapping_isolated_pads(pads)
-        if not use_pile_cap and (fnd_mode == "combined" or (fnd_mode == "auto" and found)):
-            pads = _combine_foundations(
-                pads, found, force=fnd_mode == "combined", column_sections_m=column_sides, tops_m=tops_m,
-                underside_m=underside_m, pedestals_m=pedestal_sides, profile=profile, column_evals=column_evals,
-            )
-        return pads, found
-
-    # A deeper pad carries more fill and may widen under another beam. Levels only go down, so this settles.
-    tops = {label: default_top_m(underside_m) for label in column_sides}
-    for _ in range(12):
-        foundations, overlap_findings = size_foundations(tops)
-        moved = False
-        for pad in foundations:
-            labels = pad.get("member_column_labels") or [pad["column_label"]]
-            need, beam = required_top_m(pad, grade_beams, underside_m)
-            top = min(need, *(tops[label] for label in labels))
-            moved = moved or any(top < tops[label] - 1e-9 for label in labels)
-            tops.update(dict.fromkeys(labels, top))
-            pad.update(top_z_m=top, top_level_status=LEVEL_STATUS,
-                       top_level_basis=f"below grade beam {beam['beam_code']}" if beam else "default founding depth")
-        if not moved:
-            break
-    else:
-        raise RuntimeError("Civil V2 founding levels did not settle")
-    for pad in foundations:
-        labels = pad.get("member_column_labels") or [pad["column_label"]]
-        pad["pedestals"] = [design_pedestal(
-            label=label, column=base_columns[label], design=base_designs[label], pad=pad, underside_m=underside_m,
-            side=pedestal_sides[label], factored_pu_kn=column_evals[label]["governing_uls"]["p_kn"],
-            factored_min_kn=column_evals[label]["governing_uls_uplift"]["p_kn"], material=profile["materials"], covers=profile["covers_mm"]) for label in labels]
-
     # ── Canonical Rebar & Net Concrete Takeoff ────────────────────────────
     if "reinforcement_details" in civil_spec:
         from .rc_slab_and_beam import bind_reinforcement_details
@@ -396,6 +519,24 @@ def run_civil_v2_pipeline(
         bind_reinforcement_details(
             civil_spec["reinforcement_details"], beam_designs, slab_designs, profile["covers_mm"]
         )
+    record = lateral["record"]
+    if lateral["column_cases"]:
+        record["joints"] = joints
+        record["sliding"] = sliding_check(record, framing["column_reactions"], foundations, use_pile_cap)
+        if record["seismic"].get("design_category") in {"ค", "ง"}:
+            record["tie_beams"] = tie_beam_checks(framing, beam_designs, column_designs, record["seismic"]["sds_g"], profile["materials"])
+        record["failed"] = [
+            *(f"เสา {row['column_label']}" for row in column_designs if not row["passed"]),
+            *(f"คาน {row['beam_code']}" for row in beam_designs if not row["passed"]),
+            *(f"จุดต่อ {row['column_label']} แกน {row['axis']}" for row in joints if not row["passed"]),
+            *(f"คานยึด {row['beam_code']}" for row in record.get("tie_beams", []) if not row["passed"]),
+            *(f"ฐาน {pad['footing_code']}" for pad in foundations if not pad["passed"] or not all(p["passed"] for p in pad["pedestals"])),
+            *(f"การเซชั้น {row['storey']} แกน {row['axis']}" for row in record["storeys"] if not row.get("passed", True)),
+            *(["การไถลของฐานราก"] if record["sliding"]["passed"] is False else []),
+        ]
+        record["passed"] = not record["failed"]
+        if record["sliding"]["passed"] is None:
+            record["gaps"].append("แรงเฉือนที่ฐานต้องใช้กำลังรับแรงด้านข้างของเสาเข็ม วิศวกรต้องยืนยันจากข้อมูลเสาเข็ม")
     takeoff = build_canonical_rebar_and_concrete_takeoff(
         framing=framing,
         slab_designs=slab_designs,
@@ -460,8 +601,9 @@ def run_civil_v2_pipeline(
                 ],
             },
             "roof_member_reactions": roof_distribution["member_reactions"],
-            "whole_building_lateral_and_foundation_moments": "NEEDS_EVIDENCE",
+            "whole_building_lateral_and_foundation_moments": "PRELIMINARY" if lateral["column_cases"] else "NEEDS_EVIDENCE",
         },
+        "lateral_analysis": record,
         "framing": {
             "rule": framing["rule"],
             "x_axes_m": framing["x_axes_m"],

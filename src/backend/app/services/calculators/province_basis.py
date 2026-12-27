@@ -103,6 +103,25 @@ SEISMIC_MAX: dict[str, tuple[float, float]] = {
 BASIN_PROVINCES = frozenset("กรุงเทพมหานคร นครนายก นนทบุรี ปทุมธานี สมุทรปราการ สมุทรสงคราม สมุทรสาคร".split())
 # These have districts in the basin as well as districts in the table.
 PART_BASIN_PROVINCES = frozenset("ฉะเชิงเทรา ชลบุรี นครปฐม ปราจีนบุรี พระนครศรีอยุธยา เพชรบุรี ราชบุรี".split())
+# Table 1.4-5: 5% damped static spectrum in g of the ten basin zones, and the zones that touch each province (fig. 1.4-5).
+BASIN_PERIODS_S = (0.01, 0.2, 0.5, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0)
+BASIN_SPECTRA: dict[int, tuple[float, ...]] = {
+    1: (0.360, 0.360, 0.360, 0.181, 0.085, 0.041, 0.034, 0.024, 0.022),
+    2: (0.352, 0.352, 0.352, 0.193, 0.151, 0.084, 0.047, 0.030, 0.024),
+    3: (0.262, 0.262, 0.262, 0.265, 0.166, 0.085, 0.052, 0.035, 0.026),
+    4: (0.287, 0.287, 0.287, 0.207, 0.163, 0.078, 0.032, 0.023, 0.020),
+    5: (0.191, 0.191, 0.191, 0.199, 0.168, 0.094, 0.053, 0.037, 0.028),
+    6: (0.272, 0.272, 0.272, 0.154, 0.150, 0.077, 0.042, 0.031, 0.026),
+    7: (0.246, 0.246, 0.246, 0.181, 0.132, 0.084, 0.051, 0.036, 0.030),
+    8: (0.162, 0.162, 0.162, 0.075, 0.041, 0.025, 0.015, 0.010, 0.008),
+    9: (0.214, 0.214, 0.214, 0.156, 0.107, 0.048, 0.022, 0.014, 0.011),
+    10: (0.179, 0.179, 0.179, 0.049, 0.035, 0.023, 0.014, 0.010, 0.008),
+}
+BASIN_ZONES: dict[str, tuple[int, ...]] = {
+    "กรุงเทพมหานคร": (5,), "สมุทรปราการ": (5,), "นนทบุรี": (4,), "ปทุมธานี": (7,), "สมุทรสาคร": (3,), "สมุทรสงคราม": (3,),
+    "นครนายก": (8, 9), "ปราจีนบุรี": (9,), "ฉะเชิงเทรา": (9,), "ชลบุรี": (10,), "พระนครศรีอยุธยา": (6,), "นครปฐม": (2,),
+    "ราชบุรี": (1, 2), "เพชรบุรี": (1,),
+}
 # Site class D, which the standard assumes without soil data. Tables 1.4-2 and 1.4-3, linear between the columns.
 _FA = ((0.25, 1.6), (0.5, 1.4), (0.75, 1.2), (1.0, 1.1), (1.25, 1.0))
 _FV = ((0.1, 2.4), (0.2, 2.0), (0.3, 1.8), (0.4, 1.6), (0.5, 1.5))
@@ -117,26 +136,48 @@ def _factor(table: tuple[tuple[float, float], ...], value: float) -> float:
     return table[-1][1]
 
 
-def site_seismic(site: Any) -> dict[str, Any] | None:
-    """Upper seismic values of the named province for the engineer. No load of the Run is calculated from them."""
+EXEMPT_HOUSE_STOREYS = 2
+SEISMIC_APPLIED, SEISMIC_EXEMPT = "PRELIMINARY_PROVINCE_BASIS", "EXEMPT_LOW_RISE_HOUSE"
+
+
+def _short_period_category(sds: float) -> str:
+    """Table 1.6-1, which alone governs the short period of a low house (clause 1.6)."""
+    return "กขคง"[sum(sds >= limit for limit in (0.167, 0.33, 0.50))]
+
+
+def site_seismic(site: Any, storeys: int = EXEMPT_HOUSE_STOREYS) -> dict[str, Any] | None:
+    """Upper seismic values of the named province and whether the frame of a house has to be designed for them.
+
+    Clause 1.1.2.3 exempts a detached house of up to two storeys where Ss is below 0.4 or the design category is ก, ข
+    or ค. Without the district the largest value of the province decides, which can only ask for more.
+    """
     name = named_province(site)
     if name is None:
         return None
     record: dict[str, Any] = {
         "schema": "scaffold.site_seismic_reference/1", "province": name, "source": SEISMIC_SOURCE,
-        "status": "REFERENCE_ONLY", "applied_to_frame": False,
-        "basin": "ALL" if name in BASIN_PROVINCES else "PART" if name in PART_BASIN_PROVINCES else "NONE",
+        "storeys": storeys, "basin": "ALL" if name in BASIN_PROVINCES else "PART" if name in PART_BASIN_PROVINCES else "NONE",
     }
-    if name in BASIN_PROVINCES:
-        return {**record, "source": "มยผ. 1301/1302-61 ข้อ 1.4.5.2", "low_seismic_house_exemption": None}
-    ss, s1 = SEISMIC_MAX[name]
-    return {
-        **record, "ss_max_g": ss, "s1_max_g": s1, "soil_class": "D", "soil_class_basis": "ASSUMED",
-        "sds_max_g": round(_factor(_FA, ss) * ss * 2 / 3, 3), "sd1_max_g": round(_factor(_FV, s1) * s1 * 2 / 3, 3),
-        # Clause 1.1.2.3 exempts a detached house of up to two storeys where Ss is below 0.4. A basin district and a
-        # higher Ss need the design category first, so they stay open.
-        "low_seismic_house_exemption": True if ss < 0.4 and name not in PART_BASIN_PROVINCES else None,
-    }
+    ss = 0.0
+    if name in SEISMIC_MAX:
+        ss, s1 = SEISMIC_MAX[name]
+        record.update(ss_max_g=ss, s1_max_g=s1, soil_class="D", soil_class_basis="ASSUMED",
+                      sds_max_g=round(_factor(_FA, ss) * ss * 2 / 3, 3), sd1_max_g=round(_factor(_FV, s1) * s1 * 2 / 3, 3))
+    if name in BASIN_ZONES:
+        zones = BASIN_ZONES[name]
+        # The highest zone at every period, because the Brief does not say the district.
+        worst = [max(values) for values in zip(*(BASIN_SPECTRA[zone] for zone in zones), strict=True)]
+        record.update(basin_zones=list(zones), basin_spectrum=[list(p) for p in zip(BASIN_PERIODS_S, worst, strict=True)])
+        record["sds_max_g"] = max(record.get("sds_max_g", 0.0), worst[1])
+        record["sd1_max_g"] = max(record.get("sd1_max_g", 0.0), worst[3])
+        if name in BASIN_PROVINCES:
+            record["source"] = "มยผ. 1301/1302-61 ตารางที่ 1.4-5"
+    category = _short_period_category(record["sds_max_g"])
+    exempt = storeys <= EXEMPT_HOUSE_STOREYS and (category != "ง" or (0 < ss < 0.4 and record["basin"] == "NONE"))
+    required = not exempt and category != "ก"
+    return {**record, "design_category": category, "low_seismic_house_exemption": exempt,
+            "exemption_clause": "มยผ. 1301/1302-61 ข้อ 1.1.2.3(1)", "applied_to_frame": required,
+            "status": SEISMIC_APPLIED if required else SEISMIC_EXEMPT if exempt else "CATEGORY_A_NOT_REQUIRED"}
 
 
 # Largest load in A of a direct meter. MEA: seminar on the EIT standard, 2022, table 3-4. PEA: service form, undated.

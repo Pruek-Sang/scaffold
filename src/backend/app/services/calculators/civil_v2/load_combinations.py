@@ -21,6 +21,10 @@ def build_load_combinations_v2(
     seismic_status = str(seismic.get("status") or "NEEDS_SITE_DATA")
     has_seismic = seismic_status not in {"NEEDS_SITE_DATA", "PENDING", ""} and seismic.get("sds_g") is not None
 
+    exempt = seismic_status in {"EXEMPT_LOW_RISE_HOUSE", "CATEGORY_A_NOT_REQUIRED"}
+    open_text = "NOT REQUIRED, DPT 1301/1302-61" if exempt else "PENDING SITE SEISMIC DATA"
+    open_status = seismic_status if exempt else "NEEDS_SITE_DATA"
+
     has_wind = wind_pressure_kn_m2 is not None and wind_pressure_kn_m2 > 0
 
     combinations: list[dict[str, Any]] = [
@@ -110,25 +114,34 @@ def build_load_combinations_v2(
             "id": "U5",
             "limit_state": "ULS",
             "method": "DPT 1301/1302-61 (TIS 1301-2562)",
-            "formula": "1.05D + 1.275L + 1.0E" if has_seismic else "PENDING SITE SEISMIC DATA (1.05D + 1.275L + 1.0E)",
+            "formula": "1.05D + 1.275L + 1.0E" if has_seismic else f"{open_text} (1.05D + 1.275L + 1.0E)",
             "factors": {"D": 1.05, "L": 1.275, "Lr": 0.0, "W": 0.0, "E": 1.0 if has_seismic else 0.0},
             "direction": "lateral_seismic",
             "active": has_seismic,
-            "status": "ACTIVE" if has_seismic else "NEEDS_SITE_DATA",
+            "status": "ACTIVE" if has_seismic else open_status,
             "clause_ref": "DPT 1301/1302-61 gravity + seismic",
         },
         {
             "id": "U6",
             "limit_state": "ULS",
             "method": "DPT 1301/1302-61 (TIS 1301-2562)",
-            "formula": "0.9D + 1.0E" if has_seismic else "PENDING SITE SEISMIC DATA (0.9D + 1.0E)",
+            "formula": "0.9D + 1.0E" if has_seismic else f"{open_text} (0.9D + 1.0E)",
             "factors": {"D": 0.9, "L": 0.0, "Lr": 0.0, "W": 0.0, "E": -1.0 if has_seismic else 0.0},
             "direction": "uplift_seismic",
             "active": has_seismic,
-            "status": "ACTIVE" if has_seismic else "NEEDS_SITE_DATA",
+            "status": "ACTIVE" if has_seismic else open_status,
             "clause_ref": "DPT 1301/1302-61 minimum gravity + seismic overturning",
         },
     ]
+
+    if has_seismic:
+        combinations += [{
+            "id": name, "limit_state": "SLS", "method": "DPT 1301/1302-61", "formula": formula,
+            "factors": {"D": 1.0, "L": 0.0, "Lr": 0.0, "W": 0.0, "E": 0.7, **factors},
+            "direction": "lateral_seismic", "active": True, "status": "ACTIVE",
+            "clause_ref": "DPT 1301/1302-61 clause 2.5.2, soil bearing with seismic load",
+        } for name, formula, factors in (
+            ("E1", "1.0D + 0.7E", {}), ("E2", "1.0D + 0.75L + 0.525E", {"L": 0.75, "E": 0.525}), ("E3", "0.6D + 0.7E", {"D": 0.6}))]
 
     return {
         "schema": "scaffold.load_combinations_v2/1",
