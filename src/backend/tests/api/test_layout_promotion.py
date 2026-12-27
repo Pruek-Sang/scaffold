@@ -276,6 +276,9 @@ async def test_two_windows_on_one_source_have_one_winner(house):
 SUPERSEDED = {
     "code": "SPEC_REVISION_SUPERSEDED",
     "message": "The current plan belongs to another revision. Open the current revision and calculate it."}
+CHANGED = {
+    "code": "PLAN_CHANGED_DURING_RUN",
+    "message": "This plan changed while it was being calculated. Open the current revision and calculate it again."}
 
 
 async def _run_until(house, monkeypatch, release, late, module, name, base, spec_id):
@@ -311,16 +314,21 @@ def _given(**values):
     return {key: {"value": value, "source": "user", "confidence": 1.0} for key, value in values.items()}
 
 
-async def _failed_calculation_undoes_its_repair(house, project_factory, test_session, monkeypatch):
+async def _lose_the_openings(test_session, project):
+    """A plan without a door is repaired by its next run."""
+    await test_session.execute(
+        text("DELETE FROM bim.openings WHERE project_id = CAST(:project AS uuid)"), {"project": project})
+    await test_session.commit()
+
+
+async def _repair_is_kept_only_with_its_run(house, project_factory, test_session, monkeypatch):
     from app.services.calculators import orchestrator
 
     project, base, spec_id = await _saved_plan(
         house, project_factory,
         program=_given(floor_count=2, bedroom_count=3, bathroom_count=2, occupant_count=4, car_parking=1),
         site=_given(area_sqw=50, front_orientation="north"), budget=_given(total_thb=2500000))
-    await test_session.execute(
-        text("DELETE FROM bim.openings WHERE project_id = CAST(:project AS uuid)"), {"project": project})
-    await test_session.commit()
+    await _lose_the_openings(test_session, project)
     before, calculated = await house.live(project), []
     assert before["rooms"] and before["wall_segments"] and before["openings"] == []
 
@@ -337,8 +345,27 @@ async def _failed_calculation_undoes_its_repair(house, project_factory, test_ses
     assert "door" in repaired
     assert await house.live(project) == before
 
+    # A Brief turn starts by marking every revision as not latest. It is still open when the run finishes.
+    release, late = asyncio.Event(), []
+    try:
+        await _run_until(house, monkeypatch, release, late, orchestrator, "calculate_house", base, spec_id)
+        await test_session.execute(text(
+            "UPDATE bim.project_specs SET is_latest = false WHERE project_id = CAST(:project AS uuid)"),
+            {"project": project})
+    finally:
+        release.set()
+        refused, = await asyncio.gather(*late)
+        await test_session.rollback()
+    assert (refused.status_code, refused.json()["detail"]) == (409, CHANGED), refused.text
+    assert await house.live(project) == before
 
-async def _late_run_leaves_a_plan_with_fewer_rooms(house, project_factory, monkeypatch):
+    # Without another change the same repair is kept.
+    kept = await house.call("POST", base + "/design-runs", json={"spec_id": spec_id})
+    assert kept.status_code == 201 and kept.json()["status"] == "completed", kept.text
+    assert "door" in {json.loads(row)["opening_type"] for row, in (await house.live(project))["openings"]}
+
+
+async def _late_run_leaves_a_plan_with_fewer_rooms(house, project_factory, test_session, monkeypatch):
     from app.services import brief_materialization, geometry_selection
 
     project, base, old = await _saved_plan(
@@ -372,6 +399,25 @@ async def _late_run_leaves_a_plan_with_fewer_rooms(house, project_factory, monke
     assert repaired == []
     assert await house.live(project) == newer
 
+    # This run has checked its revision and is about to repair the plan when a newer one replaces it.
+    middle = revised.json()["id"]
+    await _lose_the_openings(test_session, project)
+    release, late = asyncio.Event(), []
+    try:
+        await _run_until(
+            house, monkeypatch, release, late, brief_materialization, "materialize_brief_to_rooms", base, middle)
+        revised = await house.call("POST", f"{base}/specs/{middle}/revise", json={
+            "edits": {"program.car_parking.value": 1}})
+        assert revised.status_code == 200, revised.text
+        newest = await house.live(project)
+        assert codes(newest) - codes(newer) == {"PARK-01"}
+    finally:
+        release.set()
+        refused, = await asyncio.gather(*late)
+    assert repaired == [UUID(middle)]
+    assert (refused.status_code, refused.json()["detail"]) == (409, CHANGED), refused.text
+    assert await house.live(project) == newest
+
 
 @pytest.mark.asyncio
 async def test_late_result_does_not_replace_newer_work(house, project_factory, test_session, monkeypatch):
@@ -398,8 +444,8 @@ async def test_late_result_does_not_replace_newer_work(house, project_factory, t
     assert state["status"] == "superseded", state
     refused = await house.commit(body)
     assert refused.status_code == 409, refused.text
-    await _failed_calculation_undoes_its_repair(house, project_factory, test_session, monkeypatch)
-    await _late_run_leaves_a_plan_with_fewer_rooms(house, project_factory, monkeypatch)
+    await _repair_is_kept_only_with_its_run(house, project_factory, test_session, monkeypatch)
+    await _late_run_leaves_a_plan_with_fewer_rooms(house, project_factory, test_session, monkeypatch)
 
 
 async def _run_again(house, spec_id=None):
@@ -417,7 +463,7 @@ async def _current_run(house):
 
 @pytest.mark.asyncio
 async def test_a_newer_run_of_the_same_revision_becomes_the_only_swap_source(house, monkeypatch):
-    from app.services import brief_materialization, geometry_selection
+    from app.services import architecture_snapshot, brief_materialization, geometry_selection
     from app.services.calculators import orchestrator
     from app.services.exports import ExportService
 
@@ -450,8 +496,10 @@ async def test_a_newer_run_of_the_same_revision_becomes_the_only_swap_source(hou
 
     async def recalculations_still_running(self, db, run_id, **kwargs):
         batch = await generate(self, db, run_id, **kwargs)
-        # The second run has read its rooms but not its walls yet.
-        for module, step in ((orchestrator, "calculate_house"), (geometry_selection, "load_atomic_room_geometry")):
+        # The second run has read its rooms but not its walls yet, the third not its columns and roof.
+        for module, step in (
+                (orchestrator, "calculate_house"), (geometry_selection, "load_atomic_room_geometry"),
+                (architecture_snapshot, "load_architecture_ancillary_geometry")):
             await _run_until(house, monkeypatch, release, late, module, step, house.base, house.spec_id)
         return batch
 
@@ -470,19 +518,19 @@ async def test_a_newer_run_of_the_same_revision_becomes_the_only_swap_source(hou
         # Only a finished run is current, so the unfinished ones do not stop the swap.
         assert await house.revisions() == revisions
         assert await _current_run(house) == result["design_run_id"]
-        assert [task.done() for task in late] == [False, False]
+        assert [task.done() for task in late] == [False] * 3
         promoted = await house.live()
     finally:
         release.set()
         finished = await asyncio.gather(*late)
-    completed, torn = finished
+    completed, *torn = finished
     # The first run read its whole plan before the promotion. It completes, but it is not the current design.
     assert completed.status_code == 201 and completed.json()["status"] == "completed", completed.text
     floors = completed.json()["input_snapshot"]["architecture_geometry"]["floors"]
     assert {row["source_spec_id"] for row in floors} == {house.spec_id}
     # The live plan belongs to the promoted revision now. The old one must neither use it nor repair it.
     stale = await house.call("POST", house.base + "/design-runs", json={"spec_id": house.spec_id})
-    for refused in (torn, stale):
+    for refused in (*torn, stale):
         assert refused.status_code == 409, refused.text
         assert refused.json()["detail"] == SUPERSEDED
     assert repaired == []

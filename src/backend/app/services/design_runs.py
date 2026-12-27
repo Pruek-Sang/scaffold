@@ -75,6 +75,15 @@ class SpecRevisionSupersededError(ValueError):
     }
 
 
+class PlanChangedDuringRunError(SpecRevisionSupersededError):
+    """Another change reached the live plan while this run was repairing it, so the repair is dropped."""
+
+    detail = {
+        "code": "PLAN_CHANGED_DURING_RUN",
+        "message": "This plan changed while it was being calculated. Open the current revision and calculate it again.",
+    }
+
+
 def _architecture_openings_need_repair(openings: Sequence[Any]) -> bool:
     """Require a source-backed residential entry path before run snapshotting.
 
@@ -754,16 +763,45 @@ async def create_design_run(
 
 async def _refuse_superseded_revision(db: AsyncSession, run: DesignRun) -> None:
     """Stop when this older revision no longer owns the live rooms. Every call reads the stored rows again."""
-    if await db.scalar(select(Room.id).where(
+    if (await db.execute(select(Room.id).where(
         Room.project_id == run.project_id,
         Room.source_spec_id != run.spec_id,
         select(ProjectSpec.id).where(
             ProjectSpec.id == run.spec_id, ProjectSpec.is_latest.is_(False),
         ).exists(),
-    ).limit(1)) is not None:
+    ).limit(1))).scalars().first() is not None:
         raise SpecRevisionSupersededError(
             f"DesignRun {run.id}: the live rooms no longer belong to spec {run.spec_id}"
         )
+
+
+async def _latest_specs(db: AsyncSession, project_id: uuid.UUID) -> list[uuid.UUID]:
+    """Every change that replaces the live plan also changes which revision is latest."""
+    return list((await db.scalars(select(ProjectSpec.id).where(
+        ProjectSpec.project_id == project_id, ProjectSpec.is_latest.is_(True),
+    ).order_by(ProjectSpec.id))).all())
+
+
+async def _refuse_changed_plan(db: AsyncSession, run: DesignRun, latest_before: list[uuid.UUID]) -> None:
+    """Check a repaired plan in the transaction that saves it, directly before the commit.
+
+    The rooms cannot answer this, because the repair already rebound them to this revision here.
+    A writer of the live plan locks the project's specs before its rooms. Sharing those rows
+    holds back a new writer until the commit. This never waits inside the database, so a writer
+    that already waits for the repaired rows cannot deadlock with this run.
+    """
+    await db.flush()
+    specs = select(ProjectSpec.id).where(ProjectSpec.project_id == run.project_id)
+    for _attempt in range(20):
+        shared = set((await db.scalars(specs.with_for_update(read=True, skip_locked=True))).all())
+        if shared == set((await db.scalars(specs)).all()):
+            break
+        # Creating a run also locks its spec for a moment.
+        await asyncio.sleep(0.1)
+    else:
+        raise PlanChangedDuringRunError(f"DesignRun {run.id}: another change to this plan is still being saved")
+    if await _latest_specs(db, run.project_id) != latest_before:
+        raise PlanChangedDuringRunError(f"DesignRun {run.id}: a newer revision was saved during the repair")
 
 
 async def execute_design_run(
@@ -819,6 +857,8 @@ async def execute_design_run(
     from app.services import layout_drafts
 
     active_geometry: dict[str, str] | None = None
+    # Set only when this run repairs the live plan.
+    latest_before: list[uuid.UUID] | None = None
     try:
         if layout_draft is not None:
             # A layout draft keeps its own rooms. Use them for this transaction only, then put
@@ -913,7 +953,8 @@ async def execute_design_run(
         if has_incomplete_geometry or needs_opening_repair:
             if layout_draft is None:
                 # A newer revision may have replaced the plan after the rooms were read.
-                # This only reads. It does not hold back a revision that starts after it.
+                # This only reads. A revision that starts after it is found before the commit.
+                latest_before = await _latest_specs(db, run.project_id)
                 await _refuse_superseded_revision(db, run)
             # Legacy projects can have a valid latest Brief but predate the
             # atomic room-geometry contract. Repair preliminary rows from that
@@ -991,6 +1032,10 @@ async def execute_design_run(
             project_id=run.project_id,
             spec_id=run.spec_id,
         )
+        if layout_draft is None:
+            # Each query sees newer commits. Nothing after this reads the live plan, so a plan
+            # that is still current here was read whole.
+            await _refuse_superseded_revision(db, run)
         from app.services.calculators.roof_framing_draft import select_framing_declaration
 
         roof_spec = spec.spec_json.get("roof") or {}
@@ -2278,6 +2323,8 @@ async def execute_design_run(
         run.finished_at = datetime.now(timezone.utc)
         if active_geometry is not None:
             await layout_drafts.apply_geometry(db, run.project_id, active_geometry)
+        if latest_before is not None:
+            await _refuse_changed_plan(db, run, latest_before)
         await db.commit()
         await db.refresh(run)
 
@@ -2303,9 +2350,15 @@ async def execute_design_run(
             raise RuntimeError(
                 f"DesignRun {design_run_id} disappeared during rollback"
             ) from exc
+        failure: Exception = exc
+        if (latest_before is not None and not isinstance(exc, SpecRevisionSupersededError)
+                and await _latest_specs(db, run.project_id) != latest_before):
+            # The repair met rows of a newer revision, so its own error would mislead the reader.
+            failure = PlanChangedDuringRunError(
+                f"DesignRun {run.id}: a newer revision was saved during the repair ({exc})")
         run.status = "failed"
         run.result_summary = {
-            "error": str(exc),
+            "error": str(failure),
             "discipline_count": 0,
             "boq_item_count": 0,
             "boq_grand_total_thb": 0.0,
@@ -2314,6 +2367,8 @@ async def execute_design_run(
         run.finished_at = datetime.now(timezone.utc)
         await db.commit()
         await db.refresh(run)
+        if failure is not exc:
+            raise failure from exc
         raise
 
     return run
