@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 from collections import defaultdict
 from collections.abc import Callable
 from copy import deepcopy
@@ -121,6 +122,11 @@ def _with_lateral(evaluation: dict[str, Any], cases: list[dict[str, Any]]) -> di
     return {**evaluation, "sls_cases": sls, "uls_cases": uls, "governing_sls": max(sls, key=lambda c: c["p_kn"]),
             "governing_uls": max(uls, key=lambda c: c["p_kn"]), "governing_uls_uplift": least,
             "has_uplift_reversal": least["p_kn"] < 0.0}
+
+
+def _mean_side_m(sides: list[float]) -> float:
+    """Side of equal square pedestals with the same total area."""
+    return math.sqrt(math.fsum(side ** 2 for side in sides) / len(sides))
 
 
 def _stiffer_beams(framing: dict[str, Any], record: dict[str, Any], joints: list[dict[str, Any]],
@@ -231,7 +237,7 @@ def _combine_foundations(
             col1_position=p1["column_position"],
             col2_position=p2["column_position"],
             cover_height_m=underside_m - min(tops_m[pad["column_label"]] for pad in (p1, p2)),
-            pedestal_m=max(pedestals_m[pad["column_label"]] for pad in (p1, p2)),
+            pedestal_m=_mean_side_m([pedestals_m[pad["column_label"]] for pad in (p1, p2)]),
             profile=profile,
         ))
         short_m, long_m = float(cf["width_m"]), float(cf["length_m"])
@@ -413,7 +419,7 @@ def run_civil_v2_pipeline(
             gamma = float(profile["materials"]["concrete_unit_weight_kn_m3"])
             area = float(pad["width_m"]) * float(pad["length_m"])
             above = sum(surcharge(area, underside_m - min(tops_m[label] for label in labels),
-                                  max(pedestal_sides[label] for label in labels), len(labels), gamma))
+                                  _mean_side_m([pedestal_sides[label] for label in labels]), len(labels), gamma))
             load, weight = sum(case["p_kn"] for case in least), 0.6 * (area * float(pad["depth_m"]) * gamma + above)
             row = {"combo_id": least[0]["combo_id"], "service_min_kn": round(load, 3), "resisting_kn": round(weight, 3)}
             if use_pile_cap:

@@ -235,7 +235,7 @@ def _sections(start: tuple[int, int], taken: Any) -> list[tuple[int, int]]:
     result: list[tuple[int, int]] = []
 
     def free(pair: tuple[int, int]) -> bool:
-        return all(now <= before + 1e-6 for now, before in zip(taken(pair), base, strict=True))
+        return bool(taken(pair) <= base + 1e-6)
 
     for side in (s for s in (*SECTIONS_MM, *LONG_SIDES_MM) if s > min(start)):
         square = (max(side, start[0]), max(side, start[1]))
@@ -281,7 +281,7 @@ def design_columns(framing: Row, combinations: Row, profile: Row, geometry: Row 
             bays = [bay for floor in sorted(under) for bay in zones.get(floor, [])]
             x, y = float(column["x_m"]), float(column["y_m"])
 
-            def taken(pair: tuple[int, int], bays: list[Any] = bays, doors: list[Any] = doors, x: float = x, y: float = y) -> tuple[float, float]:
+            def taken(pair: tuple[int, int], bays: list[Any] = bays, doors: list[Any] = doors, x: float = x, y: float = y) -> float:
                 body = box(x - pair[0] / 2000, y - pair[1] / 2000, x + pair[0] / 2000, y + pair[1] / 2000)
                 # How far the body reaches out of the walls into the bay, then the length of opening it covers.
                 reach = [0.0]
@@ -290,7 +290,7 @@ def design_columns(framing: Row, combinations: Row, profile: Row, geometry: Row 
                     if shared.area > 0:
                         x0, y0, x1, y1 = shared.bounds
                         reach.append(min(x1 - x0, y1 - y0))
-                return max(reach), math.fsum(body.intersection(door).length for door in doors)
+                return max(reach) + math.fsum(body.intersection(door).length for door in doors)
 
             choice: Row = {}
             # A curb stub carries only itself. It keeps the section of the policy.

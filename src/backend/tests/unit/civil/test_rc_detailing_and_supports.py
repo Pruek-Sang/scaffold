@@ -51,7 +51,7 @@ def test_column_strength_matches_a_hand_balance() -> None:
 def test_a_column_beside_the_parking_bay_grows_along_the_wall_only() -> None:
     # The bay starts at the face of a 200 mm wide column, so any extra width would stand in the lane.
     assert _sections((200, 200), lambda pair: max(0, pair[0] - 200)) == [
-        (200, 200), (200, 250), (200, 300), (200, 350), (200, 400)]
+        (200, 200), (200, 250), (200, 300), (200, 350), (200, 400), (200, 450), (200, 500)]
     assert _sections((200, 200), lambda pair: 0)[:3] == [(200, 200), (250, 250), (300, 300)]
     # The narrow side governs, and the longer side adds strength for both ways of bending.
     case = {"combo_id": "U1", "p_kn": 695.0, "sustained_kn": 450.0}

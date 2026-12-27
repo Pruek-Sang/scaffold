@@ -142,9 +142,9 @@ def test_a_column_grows_away_from_a_door_and_the_parking_bay() -> None:
     bay, = _parking_zones(geometry)["f1"]
     assert bay.bounds[1] == pytest.approx(0.075, abs=1e-6)  # The floor starts at the face of the wall.
     # Growth along X covers the door, so only the depth grows, up to a short side of 0.4 of the long side.
-    beside_door = _sections((200, 200), lambda pair: (0.0, max(0.0, pair[0] / 2000 - 0.1)))
+    beside_door = _sections((200, 200), lambda pair: max(0.0, pair[0] / 2000 - 0.1))
     assert beside_door == [(200, 200), (200, 250), (200, 300), (200, 350), (200, 400), (200, 450), (200, 500)]
-    assert _sections((200, 200), lambda pair: (0.0, 0.0))[-1] == (400, 400)
+    assert _sections((200, 200), lambda pair: 0.0)[-1] == (400, 400)
 
 
 def test_the_documents_name_the_result_and_an_earlier_run_still_reads(houses: dict[str | None, dict[str, Any]]) -> None:
