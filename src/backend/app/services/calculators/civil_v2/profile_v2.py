@@ -151,7 +151,7 @@ THAI_SEISMIC_PROVINCE_PRESETS: dict[str, dict[str, float | str]] = {
     "chiang_rai": {"zone": "Northern High Seismic", "sds_g": 0.85, "sd1_g": 0.40, "soil_class": "D"},
     "kanchanaburi": {"zone": "Western Fault Zone", "sds_g": 0.67, "sd1_g": 0.38, "soil_class": "D"},
     "phuket": {"zone": "Southern Andaman", "sds_g": 0.35, "sd1_g": 0.20, "soil_class": "D"},
-    "chonburi": {"zone": "Eastern Low Seismic", "sds_g": 0.17, "sd1_g": 0.09, "soil_class": "D"},
+    "chonburi": {"zone": "Eastern Low Seismic", "sds_g": 0.18, "sd1_g": 0.09, "soil_class": "D"},
     "khon_kaen": {"zone": "Northeastern Low Seismic", "sds_g": 0.12, "sd1_g": 0.07, "soil_class": "D"},
     "nakhon_ratchasima": {"zone": "Northeastern Low Seismic", "sds_g": 0.14, "sd1_g": 0.07, "soil_class": "D"},
 }

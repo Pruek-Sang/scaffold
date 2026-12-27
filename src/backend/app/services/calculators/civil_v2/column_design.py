@@ -10,7 +10,7 @@ from functools import lru_cache
 from typing import Any
 
 import numpy as np
-from shapely.geometry import Polygon, box
+from shapely.geometry import LineString, Polygon, box
 
 from .load_combinations import evaluate_member_combinations
 
@@ -204,8 +204,24 @@ def _parking_zones(geometry: Row) -> dict[str, list[Any]]:
     return zones
 
 
+def _opening_zones(geometry: Row) -> dict[str, list[Any]]:
+    """Thin strip along each door, window and passage, by floor. A column that grows may not stand in one."""
+    walls = {str(w["id"]): w for w in geometry.get("walls") or ()}
+    zones: dict[str, list[Any]] = {}
+    for item in geometry.get("openings") or ():
+        wall = walls.get(str(item.get("wall_segment_id")))
+        if wall is None or item.get("position_along_wall_m") is None or not item.get("width_m"):
+            continue
+        line = LineString([(float(wall["start_x_m"]), float(wall["start_y_m"])), (float(wall["end_x_m"]), float(wall["end_y_m"]))])
+        first = float(item["position_along_wall_m"])
+        span = LineString([line.interpolate(first), line.interpolate(first + float(item["width_m"]))])
+        if span.length > 0:
+            zones.setdefault(str(wall.get("floor_id") or item.get("floor_id")), []).append(span.buffer(0.01, cap_style="flat"))
+    return zones
+
+
 def _sections(start: tuple[int, int], taken: Any) -> list[tuple[int, int]]:
-    """Square sections first. Where a square would stand in the parking bay, only one side grows."""
+    """Square sections first. Where a square would stand in the parking bay or an opening, only one side grows."""
     base = taken(start)
     result = []
     for side in (s for s in SECTIONS_MM if s > min(start)):
@@ -224,7 +240,7 @@ def design_columns(framing: Row, combinations: Row, profile: Row, geometry: Row 
     """
     lateral_cases = (lateral or {}).get("column_cases") or {}
     seismic = bool((((lateral or {}).get("record") or {}).get("seismic") or {}).get("applied"))
-    zones = _parking_zones(geometry or {})
+    zones, cuts = _parking_zones(geometry or {}), _opening_zones(geometry or {})
     material = profile["materials"]
     cover, tie = float(profile["covers_mm"]["beam_column"]), 9
     inset = float(profile["framing_policy"]["default_column_section_m"]) / 2
@@ -245,12 +261,16 @@ def design_columns(framing: Row, combinations: Row, profile: Row, geometry: Row 
                      for c in found["uls_cases"]]
             start = (max(minimum[0], round(1000 * float(column["section_width_m"]))),
                      max(minimum[1], round(1000 * float(column["section_depth_m"]))))
+            # The segments below are never smaller, so an upper one also keeps clear of the openings under it.
+            under = {str(c["floor_id"]) for c in columns if int(c["floor_number"]) <= number}
+            doors = [cut for floor in sorted(under) for cut in cuts.get(floor, [])]
             bays, x, y = zones.get(str(column["floor_id"]), []), float(column["x_m"]), float(column["y_m"])
 
-            def taken(pair: tuple[int, int], bays: list[Any] = bays, x: float = x, y: float = y) -> float:
+            def taken(pair: tuple[int, int], bays: list[Any] = bays, doors: list[Any] = doors, x: float = x, y: float = y) -> float:
                 body = box(x - pair[0] / 2000, y - pair[1] / 2000, x + pair[0] / 2000, y + pair[1] / 2000)
                 # Half the policy section already belongs to the wall line around the bay.
-                return sum(body.intersection(bay.buffer(-inset, join_style="mitre")).area for bay in bays)
+                return sum(body.intersection(bay.buffer(-inset, join_style="mitre")).area for bay in bays) + sum(
+                    body.intersection(door).area for door in doors)
 
             choice: Row = {}
             # A curb stub carries only itself. It keeps the section of the policy.

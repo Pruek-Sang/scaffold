@@ -26,6 +26,7 @@ BASIS = {
     "deflection": "TMS 402 5.2.1.4: L/600 and 8 mm for a beam under masonry, L/360 for a post",
     "wind": "Ministerial Regulation B.E. 2566 clause 17 table 1, 0.60 kN/m2 outside, raised where the province has a higher "
             "design speed. 0.25 kN/m2 inside is ASSUMED",
+    "end_ties": "ACI 318-19 22.4.2 for the post and 22.9 for dowels. Dowel depth of 15 diameters is ASSUMED",
     "status": STATUS,
 }
 
@@ -132,6 +133,35 @@ def design_post(*, width_mm: float, beside_mm: float, height_mm: float, wall_mm:
             if use <= 1:
                 return last
     return last or {"section_mm": [150, round(wall_mm)], "bars": None, "bar_mm": 0, "links": None, "passed": False}
+
+
+def design_end_tie(design: Row, post: Row | None) -> Row:
+    """How one end that lacks the usual bearing is held: cast into the post, or doweled into the column beside it.
+
+    The post carries the end as a short column while it also spans under the wind. The dowels carry it in shear friction across a
+    plain joint, ACI 318-19 22.9 with a factor of 0.6. Their depth of 15 diameters is ASSUMED until the adhesive is chosen.
+    """
+    down = design["shear_kn"]
+    if post is not None:
+        b, h = post["section_mm"]
+        steel = 4 * math.pi * post["bar_mm"] ** 2 / 4
+        axial = down + 1.4 * CONCRETE * b * h * post["height_mm"] / 1e9
+        capacity = 0.65 * 0.80 * (0.85 * FC * (b * h - steel) + FY * steel) / 1000
+        # Up to a tenth of its strength the axial force does not lower the bending strength. Above that the two add up.
+        share = axial / capacity
+        ratio = max(share, post["ratio"]) if share <= 0.1 else share + post["ratio"]
+        return {"to": "post", "force_kn": round(axial, 3), "capacity_kn": round(capacity, 3), "ratio": round(ratio, 3),
+                "bars": design["bars"], "steel_kg": 0.0, "passed": ratio <= 1}
+    force = math.hypot(down, 1.6 * design["side_load_kn_m"] * design["span_mm"] / 2000)
+    row: Row = {}
+    for dia in (10, 12, 16):
+        capacity = 0.75 * 0.6 * 2 * math.pi * dia**2 / 4 * FY / 1000
+        row = {"to": "column", "force_kn": round(force, 3), "capacity_kn": round(capacity, 3),
+               "ratio": round(force / capacity, 3), "bars": f"2-DB{dia}", "embed_mm": 15 * dia, "lap_mm": 40 * dia,
+               "steel_kg": round(2 * 55 * dia * UNIT_KG_M[dia] / 1000, 3), "passed": force <= capacity}
+        if row["passed"]:
+            break
+    return row
 
 
 def _hook_mm(dia: int) -> int:

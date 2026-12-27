@@ -6,11 +6,12 @@ from typing import Any
 
 EDITION = "coordination-2026-12-21/1"
 DAIKIN = "https://daikin.co.th/assets/uploads/product/59/product_manual/FTKQ-Y.pdf#page=32"
-SHOWER = "https://www.panasonic.com/content/dam/Panasonic/th/th/pdf/Operating-Instructions-DH-3WL1TW.pdf#page=15"
-SHOWER_REFERENCE = "DH-3WL1TW"
+SHOWER = "https://www.panasonic.com/content/dam/panasonic/th/th/pdf/Operating-Instructions-DH-3WL2TW.pdf#page=14"
+SHOWER_REFERENCE = "DH-3WL2TW"  # Replaces DH-3WL1TW, which the shop lists as discontinued.
 SHOWER_LEVEL_M = 1.60  # Planning datum at the unit, not a measured inlet elevation.
-SHOWER_PRESSURE_KPA = (9.8, 380.0)  # DH-3WL1 (non-pump), manual EN14, before installation.
-SHOWER_PRESSURE_SOURCE = SHOWER.partition("#")[0] + "#page=14"
+# The manual covers DH-3WL2 and gives 9.8 kPa for the non-pump W series by the earlier code DH-3WL1.
+SHOWER_PRESSURE_KPA = (9.8, 380.0)  # Manual EN13, before installation.
+SHOWER_PRESSURE_SOURCE = SHOWER.partition("#")[0] + "#page=13"
 # Nominal class to suffix, cooling kW, rated input W and outdoor mass in kg.
 SPLITS = {9000: ("09", 2.7, 860, 21), 12000: ("12", 3.6, 1130, 24),
           18000: ("18", 5.3, 1740, 32)}

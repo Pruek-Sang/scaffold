@@ -63,6 +63,7 @@ ENTRY = [("floor", box(5000, 3000, 7000, 3900))]
 
 
 def test_the_drive_is_listed_as_work_outside_the_budget():
+    from app.services.calculators.public_price_reference import unbilled_price_snapshot
     from app.services.generators.unbilled_work import unbilled_work
 
     source = SimpleNamespace(spec_json={"architecture_geometry": _geometry()}, calc_results={},
@@ -71,6 +72,10 @@ def test_the_drive_is_listed_as_work_outside_the_budget():
     # 2.5 m wide from the lot line to the outer face of the front wall.
     assert (row["ref"], row["quantity"], row["unit"]) == ("unbilled.drive", 9.75, "m2")
     assert row["status"] == "EXCLUDED" and row["amount"] is None and "ยังไม่รวมในงบ" in row["reason"]
+    # A Run with the rate book hands the same quantity to its budget.
+    source.spec_json["unbilled_price_reference"] = unbilled_price_snapshot()
+    priced, = unbilled_work(source)
+    assert priced["status"] == "UNPRICED" and priced["quantity"] == row["quantity"] and "ตั้งราคากลางในงบแล้ว" in priced["reason"]
     source.dxf_composition = None
     assert unbilled_work(source) == []
 

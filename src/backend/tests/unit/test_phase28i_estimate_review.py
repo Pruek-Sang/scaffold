@@ -591,6 +591,35 @@ def test_fan_price_needs_the_model_that_the_bill_and_the_circuit_name():
         _fan_rates(spec, [row], [circuit])
 
 
+def test_measured_work_outside_the_bill_has_a_dated_rate_for_each_unit():
+    from app.services.calculators.boq_budget import _unbilled_rate
+    from app.services.calculators.civil_v2.profile_v2 import ASSUMED_PILE_SAFE_LOAD_KN
+    from app.services.calculators.public_price_reference import masonry_price_snapshot, unbilled_price_snapshot
+
+    book, asked = unbilled_price_snapshot(), []
+
+    def regional(code):
+        asked.append(code)
+        return dict(code=code, material=Decimal(2), labor=Decimal(1))
+
+    def rate(ref, quantity=1, spec=None):
+        price, basis = _unbilled_rate(spec or {}, book, dict(ref=ref, quantity=quantity), regional, (Decimal(2), Decimal(1)))
+        assert basis and price["material"] > 0 and price["labor"] >= 0
+        return price
+
+    # The pile of the rate is the pile that the draft assumes.
+    assert book["pile"]["safe_load_kn"] == ASSUMED_PILE_SAFE_LOAD_KN
+    # One driving charge for the site: a minimum, a rate per pile, then a ceiling.
+    assert [round(rate("unbilled.pile", n)["labor"] * n) for n in (4, 15, 20, 90)] == [28800, 28800, 38400, 80500]
+    for ref in ("unbilled.guard_bars", "unbilled.guard_glass", "unbilled.drive", "unbilled.site_chamber"):
+        assert rate(ref)["url"].startswith("https://") and rate(ref)["version"] == book["version"]
+    for ref in (*book["regional"], *book["site_pipes"]):
+        rate(ref)
+    assert asked == [*book["regional"].values(), *(row[2] for row in book["site_pipes"].values())]
+    brick = rate("unbilled.gable_wall", spec={"masonry_price_reference": masonry_price_snapshot()})
+    assert (brick["material"], brick["labor"]) == (1306, 195)
+
+
 def test_equipment_lines_follow_the_run_and_leave_other_sizes_without_a_price():
     from app.services.calculators.boq_budget import _equipment_lines
     from app.services.calculators.public_price_reference import equipment_price_snapshot
@@ -621,6 +650,9 @@ def test_equipment_lines_follow_the_run_and_leave_other_sizes_without_a_price():
     # The tank allowance already pays for V-02.
     assert gaps == ["site_valve.V-04", "heater_install.C-10", "cooling.CDU-c"]
     assert _equipment_lines({}, calc, valves, ["GT-01"]) == ([], [])
+    # A Run that froze the earlier heater keeps its book.
+    earlier = _equipment_lines({"equipment_price_reference": equipment_price_snapshot(1)}, calc, valves, ["GT-01"])
+    assert [row["ref"] for row, *_ in earlier[0]] == [row["ref"] for row, *_ in lines]
     spec["equipment_price_reference"]["cooling"]["base"] = 1
     with pytest.raises(ValueError):
         _equipment_lines(spec, calc, valves, [])
@@ -1384,6 +1416,9 @@ def test_wall_joint_allowance_matches_the_seed_and_never_extrapolates_to_other_r
     priced = _masonry_allowance(snapshot, volume, "central_bkk")
     assert priced["material"] + priced["labor"] == pytest.approx(Decimal(848) / Decimal(".15"))
     assert _masonry_allowance(snapshot, volume, "south") is None
+    south = _masonry_allowance(snapshot, volume, "south", (Decimal("1.08"), Decimal("0.95")))
+    assert south["material"] == pytest.approx(priced["material"] * Decimal("1.08"))
+    assert south["labor"] == pytest.approx(priced["labor"] * Decimal("0.95"))
     assert _masonry_allowance(snapshot, dict(volume, unit="m2"), "central_bkk") is None
     assert _masonry_allowance(snapshot, dict(volume, source_ids=[]), "central_bkk") is None
     for change in (dict(thickness_m=.10), dict(is_structural=True), dict(wall_type_code="other")):

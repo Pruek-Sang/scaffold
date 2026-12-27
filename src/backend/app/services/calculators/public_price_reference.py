@@ -79,14 +79,18 @@ def fan_price_snapshot() -> dict[str, Any]:
     }
 
 
-def equipment_price_snapshot() -> dict[str, Any]:
-    """Shop prices of the site valves, the heater installation and the extra work of a split air conditioner."""
+def equipment_price_snapshot(edition: int = 2) -> dict[str, Any]:
+    """Shop prices of the site valves, the heater installation and the extra work of a split air conditioner.
+
+    Edition 1 stays readable for Runs that froze it. Edition 2 names the heater that is still sold.
+    """
+    heater = {1: ("DH-3WL1TW", "2,277"), 2: ("DH-3WL2TW", "2,390")}[edition]
     shop = "https://www.homepro.co.th/p/"
     adapter = 245  # THAI PP-R D32 x 1 in. male adapter, two for each valve on the pump line.
     cooling = "https://showddair.com/%E0%B8%95%E0%B8%B4%E0%B8%94%E0%B8%95%E0%B8%B1%E0%B9%89%E0%B8%87%E0%B9%81%E0%B8%AD%E0%B8%A3%E0%B9%8C/"
     labour = "แรงประมาณ 30% ของวัสดุ"
     return {
-        "version": "th-equipment-20261226-v1", "captured_date": "2026-12-26", "vat_basis": "VAT_INCLUDED",
+        "version": f"th-equipment-20261226-v{edition}", "captured_date": "2026-12-26", "vat_basis": "VAT_INCLUDED",
         "note": "ราคาหน้าร้าน ณ 26 ธ.ค. 2569 สมมติว่ารวม VAT รอใบเสนอราคา",
         # Mark, pipe size, material and note. A drafted valve of another size stays without a price.
         "valves": {
@@ -100,7 +104,7 @@ def equipment_price_snapshot() -> dict[str, Any]:
         },
         "heater_install": {"power_w": 3500, "amount": 1140, "url": shop + "1271936",
                            "source": "HomePro · บริการติดตั้งเครื่องทำน้ำอุ่น 3,000–6,000 W",
-                           "note": ("รุ่นที่เขียนในแบบ Panasonic DH-3WL1TW ราคาหน้าร้าน 2,277 บาทต่อเครื่อง "
+                           "note": (f"รุ่นที่เขียนในแบบ Panasonic {heater[0]} ราคาหน้าร้าน {heater[1]} บาทต่อเครื่อง "
                                     "ยอดโครงการยังใช้ราคาเครื่อง 3,500 W ในแคตตาล็อก รอเลือกรุ่นจริง")},
         "grease_trap": {"material": 1350, "labor": 750, "url": shop + "1173094", "litres": 30,
                         "source": "HomePro · ถังดักไขมัน DEXZON PP 30 ลิตร + บริการติดตั้งใต้ซิงก์ (p/7002398)",
@@ -109,6 +113,56 @@ def equipment_price_snapshot() -> dict[str, Any]:
         "cooling": {"included_pipe_m": 4.0, "pipe_per_m": {"9000": 800, "12000": 900, "18000": 1000, "24000": 1000},
                     "base": 600, "url": cooling, "source": "Showddair · ค่าท่อแอร์ส่วนเกิน 4 ม. และชุดขารอง",
                     "note": "ใช้ค่าบนของช่วงราคาที่ร้านแจ้ง รวมติดตั้ง"},
+    }
+
+
+def unbilled_price_snapshot() -> dict[str, Any]:
+    """Rates of the work that the model measures and no bill row carries. Codes without an amount use the regional book.
+
+    The upper end of a quoted range is used, because the site has not been surveyed.
+    """
+    return {
+        "version": "th-unbilled-20261227-v1", "captured_date": "2026-12-27", "vat_basis": "ASSUMED_EXCLUDED",
+        "note": "ราคากลางเบื้องต้น ต้นทางไม่ระบุ VAT สมมติว่ายังไม่รวม รอใบเสนอราคา",
+        "regional": {
+            "unbilled.gable_wall": "ARCH-WALL-AAC-150", "unbilled.short_column": "STR-CONC-240",
+            "unbilled.lintel": "STR-CONC-240", "unbilled.lintel_bars": "STR-DB12-SD40",
+            "unbilled.ring_concrete": "STR-CONC-240", "unbilled.ring_forms": "STR-FORMWORK",
+            "unbilled.ring_bars": "STR-DB12-SD40", "unbilled.roof_steel": "STR-ROOF-C100",
+        },
+        # Material, nominal size and the rate code of the pipe outside the house. Fittings and digging are extra.
+        "site_pipes": {
+            "unbilled.site_drain": ["PVC", 100, "SAN-PVC-4"], "unbilled.site_supply": ["PPR", 32, "CMU-1"],
+            "unbilled.site_incoming": [None, 25, "SAN-PVC-1"],
+        },
+        # Driving is one charge per site: a minimum, then a rate per pile up to the quoted ceiling.
+        "pile": {"code": "PILE-I22-21", "safe_load_kn": 152.2, "material": 4410, "driving_min": 28800,
+                 "driving_each": 1920, "driving_max": 80500, "url": "https://www.theeraphong.com/pile",
+                 "source": "ธีรพงศ์ · เสาเข็ม I-22 มอก. ยาว 21 ม. 210 บาท/ม. และค่าตอกเหมา 17 ธ.ค. 2569",
+                 "note": "เข็มสมมติ I-22 ยาว 21 ม. ความยาวจริงรอผลเจาะดิน ค่าตอกเกิน 15 ต้นประมาณจากอัตราเฉลี่ยของช่วงแรก"},
+        "rates": {
+            "unbilled.guard_bars": {
+                "code": "GUARD-SS304-BARS", "material": 3500, "labor": 0,
+                "url": ("https://xn--72cah9babzabbb7izaee1edcdcd0nhh25aiaihjj7qqb.com/?p=%E0%B8%82%E0%B9%89%E0%B8%AD"
+                        "%E0%B8%A1%E0%B8%B9%E0%B8%A5%E0%B8%9A%E0%B8%97%E0%B8%84%E0%B8%A7%E0%B8%B2%E0%B8%A1&post_id=12"),
+                "source": "ตารางราคาราวสเตนเลส 304 ซี่ตั้ง 2569 · ตัวอย่างรวมติดตั้ง 8,000–14,000 บาทต่อ 4 ม.",
+                "note": "ใช้ค่าบนของช่วง รวมติดตั้ง รอยืนยันเสา แผ่นฐาน และสมอตามแบบ"},
+            "unbilled.guard_glass": {
+                "code": "GUARD-LAMINATED", "material": 13000, "labor": 0,
+                "url": ("https://www.trump-glass.com/%E0%B8%A3%E0%B8%B2%E0%B8%84%E0%B8%B2%E0%B8%A3%E0%B8%B2%E0%B8%A7"
+                        "%E0%B8%9A%E0%B8%B1%E0%B8%99%E0%B9%84%E0%B8%94%E0%B8%81%E0%B8%A3%E0%B8%B0%E0%B8%88%E0%B8%81-"
+                        "%E0%B9%80%E0%B8%A1%E0%B8%95%E0%B8%A3%E0%B8%A5%E0%B8%B0/"),
+                "source": "Trump Glass · ราวกระจกลามิเนต 11,000–13,000 บาท/ม. ประกาศปี 2565",
+                "note": "ใช้ค่าบนของช่วง ราคาปี 2565 ไม่ระบุว่ารวมติดตั้งหรือไม่"},
+            "unbilled.site_chamber": {
+                "code": "CHAMBER-600", "material": 1210, "labor": 363, "url": "https://www.homepro.co.th/p/1294203",
+                "source": "HomePro · บ่อพักคอนกรีต IQC 60 x 60 x 65 ซม. 1,210 บาท",
+                "note": "แรงประมาณ 30% ของวัสดุ ไม่รวมฝาบ่อ งานขุด และค่าขนส่ง"},
+            "unbilled.drive": {
+                "code": "DRIVE-CONC-100", "material": 600, "labor": 0, "url": "https://www.theeraphong.com/pour-concrete",
+                "source": "ธีรพงศ์ · เทพื้นคอนกรีตหนา 10 ซม. พร้อมไวร์เมช เริ่ม 600 บาท/ตร.ม. ปี 2569",
+                "note": "ASSUMED ผิวคอนกรีตหนา 100 มม. หน้าเดียวกันลงราคา 300–1,000 บาท รอชนิดผิวและระดับดินจริง"},
+        },
     }
 
 
