@@ -57,6 +57,8 @@ def add_properties(instance: Any, fields: Mapping[str, str], xdata: Sequence[tup
     instance.add_auto_attribs({tag: values.get(key, "") for tag, key in fields.items()})
     # Some extent readers include unplotted properties. Keep even long IDs inside the symbol.
     for attribute in instance.attribs:
+        # ezdxf gives a new attribute the layout as owner. A saved ATTRIB must name its INSERT.
+        attribute.dxf.owner = instance.dxf.handle
         available = width_mm / (2 * max(1, len(attribute.dxf.text)))
         attribute.dxf.height = min(attribute.dxf.height, available)
 
