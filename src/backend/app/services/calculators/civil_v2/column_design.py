@@ -13,6 +13,7 @@ import numpy as np
 from shapely.geometry import LineString, Polygon, box
 from shapely.ops import unary_union
 
+from .foundation_levels import MIN_PEDESTAL_RATIO, pedestal_side_m
 from .load_combinations import evaluate_member_combinations
 
 Row = dict[str, Any]
@@ -304,6 +305,12 @@ def design_columns(framing: Row, combinations: Row, profile: Row, geometry: Row 
                     ratio = count * _area(dia) / (width * depth)
                     if not STEEL_RATIO[0] <= ratio <= STEEL_RATIO[1]:
                         continue
+                    if action["ground"] and not stub:
+                        # The same bars start in the pad, so they also have to be enough for the square pedestal.
+                        side_m = pedestal_side_m(max(width, depth) / 1000, {"bar_count": count, "bar_diameter_mm": dia},
+                                                 max(case["p_kn"] for case in [*cases, *sway]), material, profile["covers_mm"])
+                        if count * _area(dia) < MIN_PEDESTAL_RATIO * 1e6 * side_m ** 2:
+                            continue
                     ways = [_check(h, count, dia, cases, 1000 * action["clear_m"], material, cover, tie, b)
                             for h, b in dict.fromkeys(((width, depth), (depth, width)))]
                     checked = max(ways, key=lambda way: (not way["passed"], way["utilization"] or math.inf))
@@ -320,10 +327,14 @@ def design_columns(framing: Row, combinations: Row, profile: Row, geometry: Row 
                     break
             minimum = choice["side_mm"]
             dia = choice["bar_diameter_mm"]
+            # A failed column whose square section would stand in the bay or an opening needs another position.
+            blocked = not choice["passed"] and any(
+                taken((side, side)) > taken(start) + 1e-6 for side in SECTIONS_MM if side > max(start))
             rows.append({
                 "column_id": str(column["id"]), "column_label": str(column["column_label"]), "stack_id": stack,
                 "floor_number": number, "width_mm": minimum[0], "depth_mm": minimum[1],
                 **{key: value for key, value in choice.items() if key != "side_mm"},
+                **({"blocked_by_plan": True} if blocked else {}),
                 "tie_diameter_mm": tie, "tie_spacing_mm": _tie_pitch(minimum[0], minimum[1], dia, tie, seismic and not stub),
                 "clear_height_m": round(action["clear_m"], 3),
                 "service_dead_kn": round(action["dead_kn"], 3), "service_live_kn": round(action["live_kn"], 3),

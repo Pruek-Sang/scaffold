@@ -460,15 +460,20 @@ def run_civil_v2_pipeline(
                 if use_pile_cap:
                     pads.append(deep_enough([label], partial(design_pile_cap_aci318, cap_code=f"PC{idx}", **shared)))
                     continue
+                kept: dict[str, Any] | None = None
                 for extra in range(21):
                     pad = deep_enough([label], partial(
                         design_isolated_footing_aci318, footing_code=f"F{idx}", column_position=rx["position_role"],
                         governing_sls_id=gov_sls["combo_id"], governing_uls_id=gov_uls["combo_id"],
                         min_width_m=round(1.0 + 0.1 * extra, 3), **shared))
-                    # A light column needs a pad heavy enough to stay down in the least service case.
+                    # A light column needs a pad heavy enough to stay down in the least service case. A deep pad for
+                    # hooked starters may also need more width to anchor its own bars.
                     if hold_down(pad, [label], tops_m)["passed"]:
-                        break
-                pads.append(pad)
+                        kept = kept or pad
+                        if pad["passed"]:
+                            kept = pad
+                            break
+                pads.append(kept or pad)
             # Auto-trigger Combined Footing if isolated pads overlap or mode == "combined"
             found = [] if use_pile_cap else detect_overlapping_isolated_pads(pads)
             if not use_pile_cap and (fnd_mode == "combined" or (fnd_mode == "auto" and found)):
@@ -620,6 +625,10 @@ def run_civil_v2_pipeline(
             *(["การไถลของฐานราก"] if record["sliding"]["passed"] is False else []),
         ]
         record["passed"] = not record["failed"]
+        tight = sorted({str(row["column_label"]).split("-F")[0] for row in column_designs if row.get("blocked_by_plan")})
+        if tight:
+            record["gaps"].append(f"เสา {', '.join(tight)} ต้องหนากว่านี้ แต่ติดที่จอดรถหรือช่องเปิด "
+                                  "ต้องเลื่อนแนวเสาออกหรือเพิ่มเสา แล้วคำนวณใหม่")
         if record["sliding"]["passed"] is None:
             record["gaps"].append("แรงเฉือนที่ฐานต้องใช้กำลังรับแรงด้านข้างของเสาเข็ม วิศวกรต้องยืนยันจากข้อมูลเสาเข็ม")
     takeoff = build_canonical_rebar_and_concrete_takeoff(

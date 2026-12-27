@@ -166,4 +166,20 @@ def test_a_hip_house_with_a_solved_roof_takes_its_wind_from_the_roof_shape() -> 
     civil = run_civil_v2_pipeline(spec=spec, architecture_geometry=geometry, prepare_draft_frame=True)["civil_v2"]
     record = civil["lateral_analysis"]
     assert not any("ความสูงหลังคาสมมติ" in gap for gap in record["gaps"])
-    assert record["seismic"]["applied"] and record["failed"] == [], record["failed"]
+    assert record["seismic"]["applied"] and record["balance_error_kn"] < 1e-3
+    # Four columns stand at the parking bay. They need more depth than the wall line leaves, so the run stays failed
+    # and names them. The columns that are free to grow all pass.
+    rows = {row["column_label"]: row for row in civil["column_designs"]}
+    tight = {label.split("-F")[0] for label, row in rows.items() if row.get("blocked_by_plan")}
+    assert record["passed"] is False and tight and tight <= {"C-B1", "C-B2", "C-C1", "C-C2"}
+    assert all(any(label in gap and "ที่จอดรถ" in gap for gap in record["gaps"]) for label in tight)
+    assert all(row["passed"] for label, row in rows.items() if label.split("-F")[0] not in tight), record["failed"]
+
+
+def test_the_same_hip_house_carries_the_wind_of_bangkok() -> None:
+    spec, geometry = _l_shaped_hip_two_storey_house()
+    spec["site"] = {"province": "กรุงเทพมหานคร"}
+    civil = run_civil_v2_pipeline(spec=spec, architecture_geometry=geometry, prepare_draft_frame=True)["civil_v2"]
+    record = civil["lateral_analysis"]
+    assert record["wind"]["applied"] and not record["seismic"]["applied"]
+    assert record["failed"] == [] and record["passed"] is True, record["failed"]
