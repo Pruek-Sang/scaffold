@@ -7,14 +7,15 @@ import {
   waitFor,
 } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { MemoryRouter } from "react-router-dom";
+import { Link, MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import * as history from "../../services/runHistory";
 import * as api from "../../services/scaffoldApi";
 import CanvasPage from "./CanvasPage";
 import FixtureList from "./FixtureList";
 import { samplePlan } from "./planLayers.fixture";
-import type { FloorLayoutDTO } from "./types";
+import type { CanvasDataDTO, FloorLayoutDTO, RoomLayoutDTO } from "./types";
 
 vi.mock("./CanvasViewport", () => ({
   default: ({
@@ -44,6 +45,77 @@ function createWrapper() {
       <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
     </MemoryRouter>
   );
+}
+
+function planOf(
+  run: string,
+  version: number,
+  is_latest: boolean,
+): CanvasDataDTO {
+  const room = (room_code: string, name: string): RoomLayoutDTO => ({
+    area_m2: 10,
+    design_run_id: run,
+    dimension_source: "persisted_boundary",
+    geometry_lineage_status: "run_scoped",
+    length: 2.5,
+    name,
+    room_code,
+    room_id: name,
+    room_type: "bedroom",
+    source_spec_id: `spec-${version}`,
+    source_status: "preliminary",
+    width: 4,
+    x: 0,
+    y: 0,
+  });
+  return {
+    floors: [
+      {
+        floor_id: "floor-1",
+        floor_name: "Floor 1",
+        floor_number: 1,
+        circulation_component_count: 0,
+        circulation_connected_room_count: 0,
+        circulation_room_count: 0,
+        circulation_status: "empty",
+        geometry_lineage_status: "run_scoped",
+        layout_source_status: "preliminary",
+        layout_variant: "area_rows",
+        rooms: [room("LIV-01", "Living"), room("DIN-01", "Dining")],
+        wall_segments: [],
+        openings: [],
+        origin_x: 0,
+        origin_y: 0,
+        total_length: 10,
+        total_width: 8,
+      },
+    ],
+    is_latest,
+    project_id: "p",
+    project_name: `Plan V${version}`,
+    run_id: run,
+    spec_version: version,
+  };
+}
+
+function historyOf(id: string, version: number, is_current: boolean) {
+  const project_id = "p";
+  return {
+    project_id,
+    has_more: false,
+    runs: [
+      {
+        id,
+        project_id,
+        spec_id: `spec-${version}`,
+        version,
+        status: "completed",
+        created_at: "2026-12-27T00:00:00Z",
+        draft_status: null,
+        is_current,
+      },
+    ],
+  };
 }
 
 describe("CanvasPage", () => {
@@ -187,6 +259,244 @@ describe("CanvasPage", () => {
       "run-verified",
       expect.any(AbortSignal),
     );
+  });
+
+  it("swaps again from the opened run and keeps V1 and V2 read-only", async () => {
+    const versions = ["run-v1"];
+    const latest = () => versions[versions.length - 1]!;
+    vi.spyOn(api, "fetchCanvasData").mockImplementation(
+      async (_project, requested) => {
+        const run = requested ?? latest();
+        return planOf(run, versions.indexOf(run) + 1, run === latest());
+      },
+    );
+    let reachable = true;
+    vi.spyOn(history, "fetchRevisionPage").mockImplementation(
+      async (_project, _signal, options) => {
+        if (!reachable || !("run" in options)) throw new Error("offline");
+        const version = versions.indexOf(options.run) + 1;
+        return historyOf(options.run, version, options.run === latest());
+      },
+    );
+    vi.spyOn(api, "fetchLayoutDrafts").mockResolvedValue([]);
+    const promoted = (spec_id: string): api.LayoutPromotion => ({
+      design_run_id: `run-v${spec_id.slice(5)}`,
+      gate_status: "GATE_COMPLETE",
+      gates: [],
+      source_spec_id: "spec-1",
+      spec_id,
+      status: "promoted",
+    });
+    vi.spyOn(api, "fetchLayoutPromotion").mockImplementation(
+      async (_project, spec_id) => promoted(spec_id),
+    );
+    vi.spyOn(api, "previewBoundedLayout").mockResolvedValue({
+      draft_id: "draft",
+      infeasibility_reasons: [],
+      source_fingerprint: "f".repeat(64),
+      status: "FEASIBLE",
+      warnings: [],
+    });
+    const commit = vi
+      .spyOn(api, "commitBoundedLayout")
+      .mockImplementation(async (_project, source_spec_id) => {
+        const version = versions.length + 1;
+        versions.push(`run-v${version}`);
+        return {
+          design_run_id: `run-v${version}`,
+          promotion: promoted(`spec-${version}`),
+          run_status: "completed",
+          source_spec_id,
+          spec_id: `spec-${version}`,
+          version,
+        };
+      });
+    // As in the app, an answer stays fresh long enough to outlive a swap.
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false, staleTime: 20_000 } },
+    });
+    render(
+      <MemoryRouter initialEntries={["/canvas"]}>
+        <QueryClientProvider client={client}>
+          <CanvasPage projectId="p" />
+          <Link to="?run_id=run-v1">open V1</Link>
+          <Link to="?run_id=run-v3">open V3</Link>
+          <Link to="/canvas">open main</Link>
+        </QueryClientProvider>
+      </MemoryRouter>,
+    );
+    const swap = async () => {
+      fireEvent.change(await screen.findByLabelText("ห้องแรก"), {
+        target: { value: "LIV-01" },
+      });
+      fireEvent.change(screen.getByLabelText("ห้องที่สอง"), {
+        target: { value: "DIN-01" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "ดูตัวอย่าง" }));
+      fireEvent.click(
+        await screen.findByRole("button", { name: "บันทึกและคำนวณทั้งหลัง" }),
+      );
+    };
+    const readOnly = async (version: number) => {
+      expect(await screen.findByText(`Plan V${version}`)).toBeInTheDocument();
+      expect(await screen.findByText(/ไม่ใช่แบบหลัก/)).toBeInTheDocument();
+      expect(screen.queryByLabelText("ห้องแรก")).not.toBeInTheDocument();
+    };
+
+    await swap();
+    expect(await screen.findByText("Plan V2")).toBeInTheDocument();
+    // V2 was opened by its own run ID and is still the current design.
+    await swap();
+    expect(await screen.findByText("Plan V3")).toBeInTheDocument();
+    expect(commit.mock.calls.map((call) => call[2].source_run_id)).toEqual([
+      "run-v1",
+      "run-v2",
+    ]);
+    fireEvent.click(screen.getByRole("link", { name: "เปิดผังก่อนสลับ" }));
+    await readOnly(2);
+    fireEvent.click(screen.getByRole("link", { name: "open V1" }));
+    await readOnly(1);
+    // The plan of V1 cached before the first swap must not come back as the main design.
+    fireEvent.click(screen.getByRole("link", { name: "open main" }));
+    expect(await screen.findByText("Plan V3")).toBeInTheDocument();
+    expect(await screen.findByLabelText("ห้องแรก")).toBeInTheDocument();
+
+    // An unanswered check never unlocks the panel.
+    fireEvent.click(screen.getByRole("link", { name: "open V1" }));
+    await readOnly(1);
+    reachable = false;
+    fireEvent.click(screen.getByRole("link", { name: "open V3" }));
+    expect(await screen.findByText("Plan V3")).toBeInTheDocument();
+    const retry = await screen.findByRole("button", { name: "ตรวจอีกครั้ง" });
+    expect(screen.queryByLabelText("ห้องแรก")).not.toBeInTheDocument();
+    reachable = true;
+    fireEvent.click(retry);
+    expect(await screen.findByLabelText("ห้องแรก")).toBeInTheDocument();
+  });
+
+  it("loads the main design again after another tab replaced it", async () => {
+    let served = 1; // The plan that the server returns for the main address.
+    let current = 1; // The run that the history names as the main design.
+    let reachable = true;
+    vi.spyOn(api, "fetchCanvasData").mockImplementation(async () => {
+      if (!reachable) throw new Error("offline");
+      return planOf(`run-v${served}`, served, true);
+    });
+    vi.spyOn(history, "fetchRevisionPage").mockImplementation(
+      async (_project, _signal, options) => {
+        const run = "run" in options ? options.run : "";
+        const version = Number(run.slice(5));
+        return historyOf(run, version, version === current);
+      },
+    );
+    vi.spyOn(api, "fetchLayoutDrafts").mockResolvedValue([]);
+    vi.spyOn(api, "fetchLayoutPromotion").mockResolvedValue(null);
+    // The same 20 seconds as the app. Nothing in this tab clears the cache.
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false, staleTime: 20_000 } },
+    });
+    const open = () =>
+      render(
+        <MemoryRouter initialEntries={["/projects/p/canvas"]}>
+          <QueryClientProvider client={client}>
+            <CanvasPage projectId="p" />
+          </QueryClientProvider>
+        </MemoryRouter>,
+      );
+    const writable = async (version: number) => {
+      expect(await screen.findByText(`Plan V${version}`)).toBeInTheDocument();
+      expect(await screen.findByLabelText("ห้องแรก")).toBeInTheDocument();
+    };
+
+    let view = open();
+    await writable(1);
+    view.unmount();
+    served = current = 2;
+    view = open();
+    await writable(2);
+
+    // The page stays open while another tab moves on. The refusal leads to the new design.
+    served = current = 3;
+    vi.spyOn(api, "previewBoundedLayout").mockRejectedValue(
+      new api.ApiError("Not the latest", 409),
+    );
+    fireEvent.change(screen.getByLabelText("ห้องแรก"), {
+      target: { value: "LIV-01" },
+    });
+    fireEvent.change(screen.getByLabelText("ห้องที่สอง"), {
+      target: { value: "DIN-01" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "ดูตัวอย่าง" }));
+    const newest = await screen.findByRole("link", {
+      name: "เปิดแบบหลักล่าสุด",
+    });
+    fireEvent.click(newest);
+    await writable(3);
+    view.unmount();
+
+    // The plan was read just before the change and the history just after it.
+    current = 4;
+    view = open();
+    const link = await screen.findByRole("link", {
+      name: "เปิดแบบหลักเพื่อสลับห้อง",
+    });
+    expect(screen.queryByLabelText("ห้องแรก")).not.toBeInTheDocument();
+    served = 4;
+    fireEvent.click(link);
+    await writable(4);
+    view.unmount();
+
+    // A failed reload never falls back to the cached plan.
+    reachable = false;
+    open();
+    const retry = await screen.findByRole("button", { name: "ลองอีกครั้ง" });
+    expect(screen.getByRole("alert")).toHaveTextContent("โหลดแบบหลักล่าสุด");
+    expect(screen.queryByText("Plan V4")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("ห้องแรก")).not.toBeInTheDocument();
+    served = current = 5;
+    reachable = true;
+    fireEvent.click(retry);
+    await writable(5);
+
+    // Another run finished while the draft was checked. The dropped draft leads to it.
+    vi.spyOn(api, "previewBoundedLayout").mockResolvedValue({
+      draft_id: "draft",
+      infeasibility_reasons: [],
+      source_fingerprint: "f".repeat(64),
+      status: "FEASIBLE",
+      warnings: [],
+    });
+    vi.spyOn(api, "commitBoundedLayout").mockResolvedValue({
+      design_run_id: "run-draft",
+      promotion: {
+        design_run_id: "run-draft",
+        gate_status: null,
+        gates: [],
+        source_spec_id: "spec-1",
+        spec_id: "spec-draft",
+        status: "superseded",
+      },
+      run_status: "completed",
+      source_spec_id: "spec-1",
+      spec_id: "spec-draft",
+      version: 6,
+    });
+    fireEvent.change(screen.getByLabelText("ห้องแรก"), {
+      target: { value: "LIV-01" },
+    });
+    fireEvent.change(screen.getByLabelText("ห้องที่สอง"), {
+      target: { value: "DIN-01" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "ดูตัวอย่าง" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "บันทึกและคำนวณทั้งหลัง" }),
+    );
+    const replaced = await screen.findByRole("link", {
+      name: "เปิดแบบหลักล่าสุด",
+    });
+    served = current = 6;
+    fireEvent.click(replaced);
+    await writable(6);
   });
 
   it("lists the drawn fixture codes by room and says when a run has none", () => {

@@ -167,6 +167,42 @@ def _existing(data: GeneratorInput, review: dict[str, Any]) -> set[str]:
     return refs
 
 
+# A reader names an outdoor room by its use as often as by its code.
+_OUTDOOR_USES = {
+    "parking": ("parking", "carport", "garage", "ที่จอดรถ", "ลานจอดรถ", "โรงจอดรถ", "โรงรถ"),
+    "terrace": ("terrace", "เฉลียง", "ระเบียง"),
+}
+
+
+def _paved(data: GeneratorInput) -> set[str]:
+    """Name every floor surface that the frozen BOQ already measures.
+
+    A surface is known by its evidence, item or room identity, never by its area.
+    """
+    from app.services.generators.thai_boq_forms import estimate_room_label
+
+    refs: set[str] = set()
+    room_ids: set[str] = set()
+    for source in (data.calc_results.get("boq") or {}).get("items", []):
+        if "floor_finish" not in (source.get("section"), source.get("kind")):
+            continue
+        refs.update(_norm(str(source[key])) for key in ("item_id", "quantity_evidence_id")
+                    if source.get(key))
+        trace = source.get("quantity_trace")
+        if isinstance(trace, dict):
+            room_ids.update(_norm(str(key)) for key in trace)
+    snapshot = data.spec_json.get("architecture_geometry")
+    frozen = snapshot.get("rooms") if isinstance(snapshot, dict) else None
+    for room in [*(getattr(data, "rooms", None) or []), *(frozen or [])]:
+        if _norm(str(room.get("id") or room.get("room_id") or "")) not in room_ids:
+            continue
+        use = _norm(str(room.get("room_type") or room.get("type") or ""))
+        names = (room.get("room_code"), room.get("name"), estimate_room_label(room),
+                 estimate_room_label({"name": room.get("name")}), *_OUTDOOR_USES.get(use, ()))
+        refs.update(_norm(str(name)) for name in names if name)
+    return refs | room_ids
+
+
 def _hold(row: ScopeLine, refs: list[str], existing: set[str],
           claims: Counter[str], pv: str, ev: str) -> str:
     if row.code == "EV" and ev != "no":
@@ -203,6 +239,7 @@ def optional_review(data: GeneratorInput, review: dict[str, Any], draft: Optiona
         raise ValueError("Mismatched base budget")
 
     existing = _existing(data, review)
+    paved = _paved(data)
     by_code = {row.code: row for row in draft.rows}
     keys = {row.code: [_norm(ref) for ref in row.refs.split(",")]
             for row in draft.rows if row.decision == "ADD"}
@@ -214,7 +251,9 @@ def optional_review(data: GeneratorInput, review: dict[str, Any], draft: Optiona
         if row.decision == "SKIP":
             result.status, result.reason = "SKIP", "ไม่เพิ่ม"
         elif row.decision == "ADD":
-            hold = _hold(row, keys[code], existing, claims, context["solar"], context["ev"])
+            # Only paving can repeat a floor finish. A lamp may still name the bay it lights.
+            known = existing | paved if code == "YARD" else existing
+            hold = _hold(row, keys[code], known, claims, context["solar"], context["ev"])
             if hold or row.quantity is None:
                 result.status, result.reason = "REVIEW", hold
             elif not row.rate or not row.source:

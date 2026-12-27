@@ -1947,6 +1947,40 @@ def _exercise_optional_scope(data, review, quote):
     assert book["งานเพิ่ม"]["F3"].data_type == "s" and book["งานเพิ่ม"]["F3"].value == "=not_a_formula"
     assert book["งานเพิ่ม"]["L3"].value == 2.01 and book["งานเพิ่ม"]["L12"].value is None
     assert book["สรุป"]["B13"].value == pytest.approx(result.combined_total_thb)
+
+    # The base bill already paves the parking bay and the terrace, both 10 m2.
+    bay, deck, spare = uuid4(), uuid4(), uuid4()
+    paved = deepcopy(data)
+    paved.calc_results["boq"]["items"] += [{
+        "item_id": f"BOQ-ARCH-FLOOR-{key}", "kind": "floor_finish", "section": "floor_finish",
+        "quantity_evidence_id": f"boq.floor_finish.{key}", "quantity": 10, "unit": "m2",
+        "quantity_trace": {str(key): 10},
+    } for key in (bay, deck)]
+    paved.rooms = [{"id": bay, "name": "Parking", "room_type": "parking", "floor_number": 1}]
+    paved.spec_json = {**paved.spec_json, "architecture_geometry": {"rooms": [
+        {"id": str(bay), "room_code": "PARK-01", "name": "Parking", "room_type": "parking"},
+        {"id": str(deck), "room_code": "TER-01", "name": "Front deck", "room_type": "terrace"},
+        {"id": str(spare), "room_code": "PARK-02", "name": "Second bay", "room_type": "parking"},
+    ]}}
+    before = deepcopy(paved)
+
+    def added(code, ref):
+        answer = optional_review(paved, saved, OptionalDraft(**identity, rows=[select(code, ref, quantity=10)]))
+        return answer, next(row for row in answer.rows if row.code == code)
+
+    for ref in (f"boq.floor_finish.{bay}", f"BOQ-ARCH-FLOOR-{bay}", str(bay), str(bay).upper(), " park-01 ",
+                "Parking", "carport", "ที่จอดรถ", "ที่จอดรถ (ชั้น 1)", "โรงรถ", "drive-east, PARK-01",
+                str(deck), "TER-01", "Front deck", "เฉลียง"):
+        answer, line = added("YARD", ref)
+        assert line.status == "REVIEW" and line.amount_thb is None and "ซ้ำกับงาน" in line.reason, ref
+        assert answer.combined_total_thb == answer.base_total_thb == result.base_total_thb
+    # An equal area is not a duplicate, and neither is a bay that the bill never measured.
+    # A lamp may name the bay it lights, because paving and lighting are separate work.
+    for code, ref in (("YARD", "drive-east"), ("YARD", "P-L01-apron"), ("YARD", "PARK-02"), ("LIGHT", "PARK-01")):
+        answer, line = added(code, ref)
+        assert line.status == "PROVISIONAL" and line.amount_thb == 1000, ref
+        assert answer.base_total_thb == result.base_total_thb and answer.additional_before_vat_thb == 1000
+    assert vars(paved) == vars(before)
     assert saved == original
     for key in identity:
         other = {**identity, key: "stale" if key == "edition" else uuid4()}

@@ -1100,6 +1100,7 @@ export type EstimateEntry = {
   region_label?: string | null;
   source_unit_label?: string | null;
   vat_label?: string | null;
+  vat_basis?: string | null;
   ref: string;
   name: string;
   status: string;

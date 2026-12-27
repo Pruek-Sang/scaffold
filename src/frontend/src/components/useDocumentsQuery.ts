@@ -24,6 +24,7 @@ import {
   downloadBlob,
   hasDownloadableExport,
 } from "./documentsCatalog";
+import { revisionText } from "./revisionLabels";
 
 const GENERATE_ALL_POLL_INTERVAL_MS = 2_000;
 const GENERATE_ALL_POLL_ATTEMPTS = 45;
@@ -238,22 +239,29 @@ export function useDocumentsQuery(
   } | null>(null);
   const [activeCategoryCodes, setActiveCategoryCodes] = useState<string[]>([]);
 
-  const scheduleQuery = useQuery({
-    enabled: Boolean(projectId),
-    queryFn: async ({ signal }) => {
+  const scheduleOptions = {
+    queryFn: async ({ signal }: { signal: AbortSignal }) => {
       const schedule = await fetchProjectSchedule(projectId, signal);
       if (schedule.project_id !== projectId)
         throw new Error("Project schedule mismatch");
       return schedule;
     },
     queryKey: scheduleKey(projectId),
+    // The schedule names the current run, so an earlier visit cannot answer for this one.
+    staleTime: 0,
+  };
+  const scheduleQuery = useQuery({
+    ...scheduleOptions,
+    enabled: Boolean(projectId),
+    refetchOnMount: "always",
   });
   const designRunId =
     explicitRunId ?? scheduleQuery.data?.design_run_id ?? null;
   const readOnly = Boolean(
-    explicitRunId &&
+    designRunId &&
     (scheduleQuery.isError ||
-      scheduleQuery.data?.design_run_id !== explicitRunId),
+      !scheduleQuery.isFetchedAfterMount ||
+      scheduleQuery.data?.design_run_id !== designRunId),
   );
 
   const tracking = useRef<{
@@ -270,6 +278,14 @@ export function useDocumentsQuery(
     return scope.controller.signal;
   }
 
+  /** Read the current run again right before a write. Another tab may have replaced it. */
+  async function confirmCurrent(run: string, signal: AbortSignal) {
+    if (readOnly) throw new Error(revisionText.notCurrent);
+    const latest = await queryClient.fetchQuery(scheduleOptions);
+    checkActive(signal);
+    if (latest.design_run_id !== run) throw new Error(revisionText.notCurrent);
+  }
+
   const exportsQuery = useQuery({
     enabled: Boolean(designRunId),
     queryFn: ({ signal }) => fetchDesignRunExports(designRunId!, signal),
@@ -282,8 +298,8 @@ export function useDocumentsQuery(
       if (!targetRunId) {
         throw new Error("No design run selected for document export.");
       }
-      if (readOnly) throw new Error("Read-only revision");
       const signal = sessionSignal(targetRunId);
+      await confirmCurrent(targetRunId, signal);
       const result = await generateDesignRunExport(
         targetRunId,
         documentCode,
@@ -309,7 +325,7 @@ export function useDocumentsQuery(
         throw new Error("No design run selected for batch export.");
       }
       const scope = tracking.current;
-      if (readOnly && !resume) throw new Error("Read-only revision");
+      if (readOnly && !resume) throw new Error(revisionText.notCurrent);
       if (!scope || scope.run !== targetRunId || scope.busy)
         throw new Error("Document tracking already active or unavailable.");
       scope.busy = true;
@@ -332,6 +348,7 @@ export function useDocumentsQuery(
           });
           checkActive(signal);
           for (const item of previous) previousIds.add(item.id);
+          await confirmCurrent(targetRunId, signal);
           const batch = await generateAllDesignRunExports(targetRunId);
           batchInfo = batch.batch_id
             ? { id: batch.batch_id, count: batch.document_count }
@@ -405,11 +422,11 @@ export function useDocumentsQuery(
       if (!targetRunId) {
         throw new Error("No design run selected for category export.");
       }
-      if (readOnly) throw new Error("Read-only revision");
       const signal = sessionSignal(targetRunId);
       setActiveCategoryCodes(codes);
       for (const code of codes) {
         checkActive(signal);
+        await confirmCurrent(targetRunId, signal);
         await generateDesignRunExport(targetRunId, code, signal);
         checkActive(signal);
         await queryClient.invalidateQueries({
@@ -434,6 +451,8 @@ export function useDocumentsQuery(
         throw new Error("No design run selected for package download.");
       }
       const signal = sessionSignal(targetRunId);
+      // History keeps its preview pack. The issued packages belong to the current run.
+      if (audience !== "preview") await confirmCurrent(targetRunId, signal);
       const blob = await downloadProjectPackage(
         projectId,
         audience,
@@ -459,8 +478,8 @@ export function useDocumentsQuery(
       if (!targetRunId) {
         throw new Error("No design run selected for 3D package download.");
       }
-      if (readOnly) throw new Error("Read-only revision");
       const signal = sessionSignal(targetRunId);
+      await confirmCurrent(targetRunId, signal);
       return {
         blob: await downloadLapin3dPackage(targetRunId, signal),
         signal,

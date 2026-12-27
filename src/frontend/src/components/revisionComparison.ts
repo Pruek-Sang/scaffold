@@ -12,6 +12,7 @@ export type Change =
   | "quantity"
   | "spec"
   | "price"
+  | "vat"
   | "status"
   | "geometry"
   | "review";
@@ -26,8 +27,28 @@ export interface RevisionLine {
   status: string;
   amount: number | null;
   rate?: number | null;
+  vatBasis?: string | null;
   geometry?: string;
 }
+
+const VAT_SYNONYMS: Record<string, string> = {
+  INC_VAT_7: "VAT_INCLUDED",
+  EXCL_VAT: "VAT_EXCLUDED",
+};
+const STATED_VAT = new Set([
+  "VAT_INCLUDED",
+  "VAT_INCLUDED_EQUIPMENT",
+  "VAT_INCLUDED_TURNKEY_EQUIPMENT",
+  "VAT_EXCLUDED",
+  "DIRECT_COST_BEFORE_FACTOR_F",
+]);
+
+function vatBasis(value?: string | null): string | null {
+  const key = value?.trim().toUpperCase();
+  return key ? (VAT_SYNONYMS[key] ?? key) : null;
+}
+
+const hasMoney = (row: RevisionLine) => row.amount != null || row.rate != null;
 
 export type Difference = {
   section: ComparisonSection;
@@ -63,6 +84,7 @@ function item(row: EstimateEntry & { discipline?: string }): RevisionLine {
     unit: row.unit,
     quantity: row.quantity,
     rate: row.status === "UNPRICED" ? null : row.rate,
+    vatBasis: vatBasis(row.vat_basis),
     amount: row.status === "UNPRICED" ? null : row.amount,
   };
 }
@@ -77,6 +99,7 @@ function budget(review: EstimateReview): RevisionLine[] {
     unit: row.unit,
     amount: row.total_price_thb,
     rate: row.unit_price_thb,
+    vatBasis: vatBasis(row.vat_basis),
     status: "PROVISIONAL",
   }));
 }
@@ -102,6 +125,13 @@ function changesBetween(a: RevisionLine, b: RevisionLine) {
   if (a.quantity !== b.quantity) changes.push("quantity");
   if (a.status !== b.status) changes.push("status");
   if (a.amount !== b.amount || a.rate !== b.rate) changes.push("price");
+  // The same figure with another tax basis is a different price.
+  if (
+    hasMoney(a) &&
+    hasMoney(b) &&
+    vatBasis(a.vatBasis) !== vatBasis(b.vatBasis)
+  )
+    changes.push("vat");
   return changes;
 }
 
@@ -149,7 +179,9 @@ export function compareLines(
       second.status === "VERIFIED" &&
       !!first.unit &&
       first.unit === second.unit &&
-      first.code === second.code;
+      first.code === second.code &&
+      STATED_VAT.has(vatBasis(first.vatBasis) ?? "") &&
+      vatBasis(first.vatBasis) === vatBasis(second.vatBasis);
     const amountChange =
       comparable && first?.amount != null && second?.amount != null
         ? (Math.round(second.amount * 100) - Math.round(first.amount * 100)) /

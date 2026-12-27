@@ -14,6 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as api from "../services/scaffoldApi";
 import * as history from "../services/runHistory";
+import { scheduleKey } from "../services/projectQueryKeys";
 import {
   compareLines,
   compareRevisions,
@@ -277,10 +278,12 @@ describe("DocumentsPage", () => {
     await userEvent.click(
       within(card!).getByRole("button", { name: "Generate" }),
     );
-    expect(generate).toHaveBeenCalledWith(
-      "run-001",
-      "A6",
-      expect.any(AbortSignal),
+    await waitFor(() =>
+      expect(generate).toHaveBeenCalledWith(
+        "run-001",
+        "A6",
+        expect.any(AbortSignal),
+      ),
     );
   });
 
@@ -346,10 +349,12 @@ describe("DocumentsPage", () => {
     await userEvent.click(
       within(roofCard!).getByRole("button", { name: "Generate" }),
     );
-    expect(generate).toHaveBeenCalledWith(
-      "run-001",
-      "A7",
-      expect.any(AbortSignal),
+    await waitFor(() =>
+      expect(generate).toHaveBeenCalledWith(
+        "run-001",
+        "A7",
+        expect.any(AbortSignal),
+      ),
     );
   });
 
@@ -452,10 +457,12 @@ describe("DocumentsPage", () => {
       screen.getAllByRole("button", { name: "Generate" })[0]!,
     );
 
-    expect(api.generateDesignRunExport).toHaveBeenCalledWith(
-      "run-001",
-      "OWNER-SUMMARY",
-      expect.any(AbortSignal),
+    await waitFor(() =>
+      expect(api.generateDesignRunExport).toHaveBeenCalledWith(
+        "run-001",
+        "OWNER-SUMMARY",
+        expect.any(AbortSignal),
+      ),
     );
   });
 
@@ -912,6 +919,7 @@ describe("DocumentsPage", () => {
       quantity: 1,
       amount: 120.2,
       status: "VERIFIED",
+      vatBasis: "VAT_EXCLUDED",
     };
     const next = { ...line, amount: 151.3, quantity: 2 };
     expect(compareLines("items", [line], [next])[0]).toMatchObject({
@@ -939,6 +947,177 @@ describe("DocumentsPage", () => {
         { plan: null, review: null },
       ).unavailable,
     ).toContain("items");
+  });
+
+  it("shows a VAT basis change and never subtracts across bases", () => {
+    const row = {
+      ref: "roof.01",
+      name: "Roof",
+      discipline: "architecture",
+      unit: "m2",
+      quantity: 10,
+      rate: 100,
+      amount: 1000,
+      status: "VERIFIED",
+      vat_basis: "VAT_EXCLUDED" as string | null,
+    };
+    const between = (
+      before: string | null,
+      after: string | null,
+      amount = 1000,
+    ) => {
+      const review = (basis: string | null, total: number) =>
+        ({
+          status: "PRELIMINARY",
+          prices: [{ ...row, vat_basis: basis, amount: total }],
+          pending: [],
+          scope: [],
+          boq_budget: {
+            status: "PROVISIONAL",
+            items: [
+              {
+                ref: row.ref,
+                name: row.name,
+                code: "A1",
+                unit: row.unit,
+                quantity: row.quantity,
+                unit_price_thb: 100,
+                total_price_thb: total,
+                vat_basis: basis,
+              },
+            ],
+          },
+        }) as unknown as api.EstimateReview;
+      return compareRevisions(
+        { plan: null, review: review(before, 1000) },
+        { plan: null, review: review(after, amount) },
+      ).differences;
+    };
+
+    const changed = between("VAT_EXCLUDED", "VAT_INCLUDED");
+    expect(changed.map((d) => [d.section, d.changes, d.amountChange])).toEqual([
+      ["items", ["vat"], null],
+      ["budget", ["vat"], null],
+    ]);
+    expect(changed[0]).toMatchObject({
+      before: { vatBasis: "VAT_EXCLUDED" },
+      after: { vatBasis: "VAT_INCLUDED" },
+    });
+    // Two spellings of one basis are not a change.
+    expect(between("inc_vat_7", "VAT_INCLUDED")).toEqual([]);
+    expect(between("inc_vat_7", "VAT_INCLUDED", 1070)[0]).toMatchObject({
+      changes: ["price"],
+      amountChange: 70,
+    });
+    expect(between("VAT_EXCLUDED", "VAT_INCLUDED", 1070)[0]).toMatchObject({
+      changes: ["price", "vat"],
+      amountChange: null,
+    });
+    // An unstated or assumed basis cannot support a difference, even on both sides.
+    for (const basis of [null, "UNCONFIRMED", "ASSUMED_EXCLUDED"])
+      expect(between(basis, basis, 1070)[0]).toMatchObject({
+        changes: ["price"],
+        amountChange: null,
+      });
+    expect(between(null, "VAT_EXCLUDED")[0]).toMatchObject({
+      changes: ["vat"],
+      amountChange: null,
+    });
+  });
+
+  it("follows the current run through V1, V2, V3 and back to V1", async () => {
+    let latest = "run-v1";
+    vi.spyOn(api, "fetchProjectSchedule").mockImplementation(async () => ({
+      ...schedule,
+      design_run_id: latest,
+    }));
+    vi.spyOn(api, "fetchDesignRunExports").mockResolvedValue([]);
+    vi.spyOn(api, "fetchDesignRunIdentity").mockImplementation(async (id) => ({
+      id,
+      project_id: "proj-001",
+    }));
+    // The app keeps answers for 20 seconds, so an old schedule outlives a swap.
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false, staleTime: 20_000 } },
+    });
+    const open = async (run: string | undefined, writable: boolean) => {
+      const view = render(
+        <QueryClientProvider client={client}>
+          <DocumentsPage projectId="proj-001" designRunId={run} />
+        </QueryClientProvider>,
+      );
+      const all = await screen.findByRole("button", { name: "Generate all" });
+      const zip = screen.getByRole("button", { name: "owner zip" });
+      if (writable) {
+        await waitFor(() => expect(all).toBeEnabled());
+        expect(zip).toBeEnabled();
+      } else {
+        // The cached schedule never opens the old run, not even for one render.
+        expect(all).toBeDisabled();
+        await waitFor(() =>
+          expect(client.getQueryData(scheduleKey("proj-001"))).toMatchObject({
+            design_run_id: latest,
+          }),
+        );
+        expect(all).toBeDisabled();
+        expect(zip).toBeDisabled();
+      }
+      view.unmount();
+    };
+
+    await open("run-v1", true);
+    latest = "run-v2";
+    await open("run-v1", false);
+    await open("run-v2", true);
+    latest = "run-v3";
+    await open("run-v2", false);
+    await open("run-v3", true);
+    await open("run-v1", false);
+    await open(undefined, true);
+  });
+
+  it("writes nothing when another tab replaced the run after the page opened", async () => {
+    const current = vi
+      .spyOn(api, "fetchProjectSchedule")
+      .mockResolvedValue(schedule);
+    vi.spyOn(api, "fetchDesignRunExports").mockResolvedValue([]);
+    vi.spyOn(api, "fetchDesignRunIdentity").mockResolvedValue({
+      id: "run-001",
+      project_id: "proj-001",
+    });
+    const writes = [
+      vi.spyOn(api, "generateAllDesignRunExports"),
+      vi.spyOn(api, "generateDesignRunExport"),
+      vi.spyOn(api, "downloadProjectPackage"),
+      vi.spyOn(api, "downloadLapin3dPackage"),
+    ].map((spy) => spy.mockRejectedValue(new Error("must not be called")));
+    for (const name of [
+      "Generate all",
+      "owner zip",
+      /^สร้างหมวดนี้/,
+      "Generate",
+      /Export 3D for Lapin/,
+    ]) {
+      current.mockResolvedValue(schedule);
+      const view = render(
+        <DocumentsPage projectId="proj-001" designRunId="run-001" />,
+        { wrapper: createWrapper() },
+      );
+      await waitFor(() =>
+        expect(
+          screen.getByRole("button", { name: "Generate all" }),
+        ).toBeEnabled(),
+      );
+      current.mockResolvedValue({ ...schedule, design_run_id: "run-002" });
+      await userEvent.click(screen.getAllByRole("button", { name })[0]!);
+      await waitFor(() =>
+        expect(
+          screen.getByRole("button", { name: "Generate all" }),
+        ).toBeDisabled(),
+      );
+      view.unmount();
+    }
+    for (const write of writes) expect(write).not.toHaveBeenCalled();
   });
 
   it("cancels downloads when navigating away from the revision", async () => {

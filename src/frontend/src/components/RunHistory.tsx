@@ -249,6 +249,9 @@ function Values({ line }: { line?: RevisionLine }) {
         </small>
       )}
       {line.amount != null && <strong>{money.format(line.amount)}</strong>}
+      {(line.rate != null || line.amount != null) && (
+        <small>{t.vat[line.vatBasis ?? ""] ?? t.vatUnknown}</small>
+      )}
     </>
   );
 }

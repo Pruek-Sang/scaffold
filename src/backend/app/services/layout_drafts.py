@@ -107,6 +107,14 @@ async def find_request(db: AsyncSession, source: ProjectSpec, draft_id: uuid.UUI
     return next((row for row in rows if row.source_state_sha256 == state), None)
 
 
+async def is_current_run(db: AsyncSession, spec_id: uuid.UUID, run_id: uuid.UUID) -> bool:
+    """Recalculating a revision makes its last completed run current, as in run history."""
+    newest = await db.scalar(select(DesignRun.id).where(
+        DesignRun.spec_id == spec_id, DesignRun.status == "completed",
+    ).order_by(DesignRun.created_at.desc(), DesignRun.id.desc()).limit(1))
+    return newest == run_id
+
+
 async def open_draft_for_spec(db: AsyncSession, spec_id: uuid.UUID) -> LayoutDraft | None:
     """Return the draft of a revision whose geometry is not live."""
     return (await db.execute(select(LayoutDraft).where(
@@ -222,7 +230,8 @@ async def promote(db: AsyncSession, draft_row_id: uuid.UUID, *, expected_run: uu
         return status
     source, target = specs[draft.source_spec_id], specs[draft.spec_id]
     active = await capture_geometry(db, draft.project_id)
-    if not source.is_latest or source_state(source, active) != draft.source_state_sha256:
+    if (not source.is_latest or source_state(source, active) != draft.source_state_sha256
+            or not await is_current_run(db, source.id, draft.source_run_id)):
         # A late result never replaces newer work.
         draft.status, draft.gates, draft.gate_status = "superseded", gates, None
         await db.commit()
