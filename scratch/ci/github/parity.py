@@ -194,7 +194,7 @@ def doc_signature(code, data):
     if code == "BIM-MODEL":
         require(b"ISO-10303-21;" in data and b"END-ISO-10303-21;" in data, "IFC")
         return dict(Counter(re.findall(r"=\s*(IFC[A-Z0-9_]+)\(", data.decode("utf8"))))
-    raise ParityError("unexpected document")
+    require(False, "unexpected document")
 
 
 def documents(client, row, baseline, out, result):

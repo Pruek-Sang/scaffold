@@ -380,7 +380,9 @@ def test_plan_axes_carry_the_names_and_positions_of_the_column_lines(offset: tup
     space.appids.add(APPID_SCAFFOLD)
     model = space.modelspace()
     DXFGenerator()._draw_grid(model, axes, 10350.0, 10350.0, *offset, "audit", source_origin=bounds[:2])
-    names = {round(text.dxf.align_point.x - offset[0] + bounds[0]): text.dxf.text
-             for text in model.query("TEXT") if text.dxf.text.isalpha()}
+    heads = list(model.query("INSERT"))
+    names = {round(name.dxf.align_point.x - offset[0] + bounds[0]): name.dxf.text
+             for head in heads for name in head.attribs if not name.is_invisible and name.dxf.text.isalpha()}
     assert names == {round(1000 * value): label for label, value in across.items()}
-    assert len(model.query("LINE")) == len(model.query("CIRCLE")) == 7
+    circles = [part for head in heads for part in head.virtual_entities() if part.dxftype() == "CIRCLE"]
+    assert len(model.query("LINE")) == len(heads) == len(circles) == 7
