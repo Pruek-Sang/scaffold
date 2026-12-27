@@ -48,6 +48,11 @@ extra=(
   tests/semantic/test_phase28_electrical_placements.py
   tests/semantic/test_xlsx_load_schedule.py
   tests/semantic/test_xlsx_schedules.py
+  tests/semantic/test_document_controls.py
+  tests/semantic/test_document_text.py
+  tests/semantic/test_document_generators.py
+  tests/semantic/test_document_pdfs.py
+  tests/semantic/test_document_quality.py
   tests/unit/test_list_exports_metadata_query.py
   tests/unit/test_export_and_design_run_responsiveness.py
   tests/unit/test_brief_conversation_concurrency.py
