@@ -60,9 +60,16 @@ export function RoutePicker({
   const group = groups.find((g) => g.key === current);
   const circuits = groups.filter((g) => g.key.startsWith("circuit:")).length;
   const visible = group ? [group] : groups;
+  // Without circuits the outdoor units and site routes still need a way back to all.
+  const grouped = circuits > 0 || groups.length > 1;
+  const all = [
+    circuits > 0 && `${circuits} วงจร`,
+    groups.some((g) => g.key === "site") && "ท่อนอกบ้าน",
+    groups.some((g) => g.key.startsWith("cooling:")) && "ท่อแอร์",
+  ].filter(Boolean);
   return (
     <>
-      {circuits > 0 && (
+      {grouped && (
         <select
           aria-label="กรองช่วงท่อตามวงจร"
           value={group?.key ?? ""}
@@ -71,11 +78,7 @@ export function RoutePicker({
             if (selected || unit) pick(null);
           }}
         >
-          <option value="">
-            ทั้งหมด · {circuits} วงจร
-            {groups.some((g) => g.key === "site") && " และท่อนอกบ้าน"}
-            {groups.some((g) => g.key.startsWith("cooling:")) && " และท่อแอร์"}
-          </option>
+          <option value="">ทั้งหมด · {all.join(" และ")}</option>
           {groups.map((g) => (
             <option key={g.key} value={g.key}>
               {g.label}
@@ -88,7 +91,7 @@ export function RoutePicker({
         value={selected?.id ?? ""}
         onChange={(event) => {
           const route = routes.find((row) => row.id === event.target.value);
-          setFilter(group?.key ?? "");
+          setFilter((grouped && group?.key) || "");
           pick(
             route
               ? {
@@ -101,7 +104,7 @@ export function RoutePicker({
         }}
       >
         <option value="">
-          {group && circuits ? "เลือกช่วงท่อ" : "ดูทุกช่วงท่อที่เปิด"}
+          {group && grouped ? "เลือกช่วงท่อ" : "ดูทุกช่วงท่อที่เปิด"}
         </option>
         {visible.map((g) => (
           <optgroup key={g.key} label={g.label}>

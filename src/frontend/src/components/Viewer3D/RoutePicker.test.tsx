@@ -1,6 +1,8 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { afterEach, expect, it, vi } from "vitest";
+import type { PickedElement } from "./model";
 import { RoutePicker, type ViewerRoute } from "./RoutePicker";
 
 afterEach(cleanup);
@@ -37,6 +39,13 @@ function leg(circuit: string, number = 1, length = 1): ViewerRoute {
     ],
   };
 }
+
+const pipe = (unit: string): ViewerRoute => ({
+  ...site,
+  id: unit + "-REF",
+  system: "refrigerant",
+  unit_id: unit,
+});
 
 const circuitList = () =>
   screen.getByRole("combobox", { name: "กรองช่วงท่อตามวงจร" });
@@ -118,12 +127,6 @@ it("keeps the existing single segment chooser for site routes alone", () => {
 
 it("lists the pipes of an outdoor unit picked on the model until another group is chosen", () => {
   const pick = vi.fn();
-  const pipe = (unit: string): ViewerRoute => ({
-    ...site,
-    id: unit + "-REF",
-    system: "refrigerant",
-    unit_id: unit,
-  });
   const routes = [leg("C-01"), pipe("CU-01"), pipe("CU-02")];
   const { rerender } = render(<RoutePicker routes={routes} pick={pick} />);
   rerender(<RoutePicker routes={routes} unit="CU-01" pick={pick} />);
@@ -136,4 +139,51 @@ it("lists the pipes of an outdoor unit picked on the model until another group i
   // Every choice has a printed name, also far down a mixed list.
   const names = Array.from(segmentList().options, (option) => option.text);
   expect(names.filter((name) => !name.trim())).toEqual([]);
+});
+
+/** Holds the pick as the viewer does. The button stands for a click on CU-01. */
+function Picking({ routes }: { routes: ViewerRoute[] }) {
+  const [picked, pick] = useState<PickedElement | null>(null);
+  const selected = routes.find((route) => route.id === picked?.id);
+  return (
+    <>
+      <button onClick={() => pick({ id: "CU-01", category: "cooling" })}>
+        CU-01
+      </button>
+      <RoutePicker
+        routes={routes}
+        selected={selected}
+        unit={selected ? undefined : picked?.id}
+        pick={pick}
+      />
+    </>
+  );
+}
+
+it.each<[string, ViewerRoute[], string]>([
+  ["outdoor units alone", [], "ทั้งหมด · ท่อแอร์"],
+  ["site routes too", [site], "ทั้งหมด · ท่อนอกบ้าน และท่อแอร์"],
+])("returns to every group without circuits, %s", (_, extra, all) => {
+  const routes = [pipe("CU-01"), pipe("CU-02"), ...extra];
+  const every = ["", "CU-01-REF", "CU-02-REF", ...extra.map((r) => r.id)];
+  render(<Picking routes={routes} />);
+  expect(circuitList()).toHaveDisplayValue(all);
+  expect(ids()).toEqual(every);
+
+  fireEvent.click(screen.getByRole("button", { name: "CU-01" }));
+  expect(circuitList()).toHaveValue("cooling:CU-01");
+  expect(segmentList()).toHaveDisplayValue("เลือกช่วงท่อ");
+  expect(ids()).toEqual(["", "CU-01-REF"]);
+  fireEvent.change(circuitList(), { target: { value: "" } });
+  expect(ids()).toEqual(every);
+
+  // Leaving a segment keeps its group in view, and the group list leads back.
+  fireEvent.change(segmentList(), { target: { value: "CU-01-REF" } });
+  expect(segmentList()).toHaveValue("CU-01-REF");
+  fireEvent.change(segmentList(), { target: { value: "" } });
+  expect(circuitList()).toHaveValue("cooling:CU-01");
+  expect(ids()).toEqual(["", "CU-01-REF"]);
+  fireEvent.change(circuitList(), { target: { value: "" } });
+  expect(ids()).toEqual(every);
+  expect(segmentList()).toHaveDisplayValue("ดูทุกช่วงท่อที่เปิด");
 });
