@@ -462,7 +462,7 @@ def _plotted_model_entities(
 
 
 def _plotted_plan_parts(document: Any, viewport: Any) -> list[Any]:
-    """Read projected opening and column geometry after checking the parent plot state."""
+    """Read projected plan symbol geometry after checking the parent plot state."""
     parts = []
     for entity in _plotted_model_entities(document, viewport, tuple(document.modelspace())):
         if entity.dxftype() == "INSERT" and _PLAN_SYMBOL_MARKERS.intersection(_xdata_values(entity)):

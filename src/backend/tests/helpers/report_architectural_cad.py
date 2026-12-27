@@ -25,6 +25,7 @@ from app.services.generators.drawing_conventions import APPID_SCAFFOLD
 from app.services.generators.dxf_generator import (
     CompositeAssembler, DXFGenerator, OpeningContributor, WallContributor, architectural_door_sweeps,
 )
+from tests.helpers.cad_symbols import symbol_parts
 
 
 def recorded_architecture_composition(record: dict[str, Any]) -> DXFCompositionInput:
@@ -86,9 +87,9 @@ def kitchen_counter_door_collisions(document: Any, floor: DXFFloorInput) -> list
     assert len(kitchens) > 0
     openings = {str(row["id"]): row for row in floor.openings}
     counters = []
-    for entity in document.modelspace().query('LWPOLYLINE[layer=="A-FIXT"]'):
+    for entity in symbol_parts(document.modelspace().query('INSERT LWPOLYLINE[layer=="A-FIXT"]')):
         tags = _tags(entity)
-        if entity.closed and tags.get("room_id") in kitchens and "presentation_fixture_type" not in tags:
+        if entity.dxftype() == "LWPOLYLINE" and entity.closed and tags.get("room_id") in kitchens and "presentation_fixture_type" not in tags:
             polygon = Polygon(list(entity.get_points("xy")))
             assert polygon.is_valid and polygon.area > 0
             counters.append((entity, tags["room_id"], polygon))

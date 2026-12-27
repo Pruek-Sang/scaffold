@@ -14,6 +14,7 @@ from shapely.ops import unary_union
 from app.services.calculators.layout_engine import RoomLayout
 from app.services.calculators.opening_layout import derive_preliminary_openings
 from tests.helpers.report_rcp_cad import data, markers
+from tests.helpers.cad_symbols import symbol_parts
 
 
 def parking_access_readback(document, floor, *, frontage_y_mm=None):
@@ -114,7 +115,8 @@ def parking_access_readback(document, floor, *, frontage_y_mm=None):
     vehicles = []
     for room in parking:
         identity = str(room["id"])
-        shapes = [row for row in document.modelspace() if row.dxftype() == "LWPOLYLINE" and row.closed
+        shapes = [row for row in symbol_parts(document.modelspace())
+                  if row.dxftype() == "LWPOLYLINE" and row.closed
                   and row.dxf.layer == "A-FIXT" and "ARCH_DETAIL" in markers(row)
                   and data(row).get("room_id") == identity]
         assert len(shapes) == 1, "R16-PARKING_DEPICTED_BODY_INVENTORY"

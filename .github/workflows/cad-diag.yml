@@ -15,8 +15,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        ref: ['', main]
         tests:
           - tests/services/test_phase28_mep_dxf_mapper.py
+          - tests/test_generators.py tests/generators/test_drawing_convention.py tests/generators/test_batch_a_cad_foundation.py tests/generators/test_batch_b_source_dims.py
+          - tests/services/test_phase28_architectural_dxf_views.py tests/services/test_phase28i_cad_truth_contracts.py tests/services/test_phase28i_rcp_curve_geometry.py tests/services/test_phase28i_report_rcp_convention.py tests/services/test_phase28i_report_rcp_source.py tests/services/test_phase28i_report_parking_access.py tests/services/test_phase28i_report_architectural_source.py
+          - tests/unit/test_phase28i_rcp_c5.py tests/unit/test_phase28i_rcp_full_floor_truth.py tests/unit/test_phase28i_rcp_stair_coverage.py tests/unit/test_phase28i_north_cross_space.py tests/unit/test_phase28i_wet_room_paper_capacity.py tests/unit/test_phase28i_dxf_repeat_metadata.py tests/unit/test_phase28i_column_source_transport.py tests/unit/test_sanitary_fixture_bodies.py tests/unit/test_phase28i_native_crop_axis.py tests/unit/test_phase28i_native_owners.py tests/unit/test_phase28i_wet_dimension_context.py tests/unit/test_phase28i_wet_dimension_crop.py tests/unit/test_phase28i_power_lighting_partition.py
+          - tests/semantic/test_dxf_content.py tests/semantic/test_dxf_full.py tests/semantic/test_phase28i_rcp_export_coverage.py tests/services/test_phase28_drawing_set_model.py tests/services/test_sanitary_annotation_layout.py
     services:
       postgres:
         image: pgvector/pgvector:pg16
@@ -31,10 +36,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ matrix.ref }}
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
       - run: python -m pip install -q -r src/backend/requirements.txt -r scratch/ci/requirements.txt
+      - run: git fetch -q --depth 1 origin claude/project-thread-iw67xs && git checkout -q FETCH_HEAD -- scratch/ci/github/cad_diag.py
       - run: python -B scratch/ci/github/cad_diag.py
         env:
           CAD_TESTS: ${{ matrix.tests }}

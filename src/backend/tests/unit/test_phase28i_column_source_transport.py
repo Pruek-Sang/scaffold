@@ -19,6 +19,7 @@ from app.services.generators.drawing_set_model import (
     _canonical_composition_payload, _build_source_map, _validate_site_roof_and_footings,
     drawing_set_semantic_hash,
 )
+from tests.helpers.cad_symbols import symbol_parts
 
 
 FIXTURE = Path(__file__).parents[1] / "fixtures/phase28i_floor_plate_actual_new_run_20261106.json"
@@ -188,12 +189,13 @@ def test_actual_footing_truth_rejects_corrupted_ink(defect):
     from app.services.generators.cad_truth_gate import _verify_structural_footings
     composition, entities = rendered_actual_footings()
     f = composition.footings.footings[0]
-    contour = entities["STRUCTURAL_FOOTING_SOURCE", str(f["id"])]
-    document = contour.doc
+    symbol = entities["STRUCTURAL_FOOTING_SOURCE", str(f["id"])]
+    document = symbol.doc
+    contour, = symbol.block().query("LWPOLYLINE")
     if defect == "missing":
-        document.modelspace().delete_entity(contour)
+        document.modelspace().delete_entity(symbol)
     elif defect == "duplicate":
-        document.modelspace().add_entity(contour.copy())
+        document.modelspace().add_entity(symbol.copy())
     elif defect == "open":
         contour.closed = False
     elif defect == "bulge":
@@ -219,7 +221,9 @@ def test_actual_structural_dxf_uses_source_corner_not_a_second_center_offset():
     assert len(contours) == 4
     assert set(contours) == {str(f["id"]) for f in composition.footings.footings}
     for footing in composition.footings.footings:
-        entity = contours[str(footing["id"])]
+        symbol = contours[str(footing["id"])]
+        assert symbol.dxftype() == "INSERT" and symbol.get_attrib_text("ITEM_ID") == str(footing["id"])
+        entity, = [part for part in symbol_parts([symbol]) if part.dxftype() == "LWPOLYLINE"]
         assert entity.closed
         x, y, w, length = (footing[k] for k in ("x_mm", "y_mm", "width_mm", "length_mm"))
         expected = ((x,y), (x+w,y), (x+w,y+length), (x,y+length))

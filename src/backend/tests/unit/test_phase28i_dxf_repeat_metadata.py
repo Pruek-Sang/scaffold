@@ -18,6 +18,7 @@ from app.services.generators.base import GeneratorInput
 from app.services.generators.cad_truth_gate import verify_cad_package_truth
 from app.services.generators.drawing_conventions import APPID_SCAFFOLD
 from app.services.generators.dxf_generator import CompositeAssembler, DXFGenerator, _fit_floor_room_names
+from tests.helpers.cad_symbols import symbol_parts
 
 
 FIXTURES = Path(__file__).parents[1] / "fixtures"
@@ -147,7 +148,7 @@ def test_offset_floor_restores_large_room_name_and_keeps_area_and_source_data():
     assert bbox.extents([name]).extmin.y - bbox.extents([area]).extmax.y >= 75 - 1e-6
     ink = bbox.extents([name, area])
     assert caption.boundary.covers(box(ink.extmin.x, ink.extmin.y, ink.extmax.x, ink.extmax.y).buffer(75))
-    for obstacle in (door, window, wall, grid, *asm.msp.query('*[layer=="A-FIXT"]')):
+    for obstacle in (door, window, wall, grid, *symbol_parts(asm.msp.query('*[layer=="A-FIXT"]'))):
         other = bbox.extents([obstacle])
         assert (ink.extmax.x + 75 < other.extmin.x or other.extmax.x + 75 < ink.extmin.x
                 or ink.extmax.y + 75 < other.extmin.y or other.extmax.y + 75 < ink.extmin.y)

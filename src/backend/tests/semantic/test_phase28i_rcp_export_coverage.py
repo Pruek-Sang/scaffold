@@ -22,6 +22,7 @@ from app.services.generators.drawing_set_model import build_drawing_set_model
 from app.services.generators.dxf_generator import DXFGenerator
 from app.services.generators.electrical_symbol_registry import lighting_plan_device_kind
 from tests.helpers.report_rcp_cad import data, markers
+from tests.helpers.cad_symbols import symbol_parts
 
 
 @pytest.mark.current
@@ -62,7 +63,7 @@ async def test_real_semantic_api_rcp_export_covers_every_source_device(
                 if frame.f_code.co_name == "_rcp_overview_catalog":
                     local = frame.f_locals
                     symbols = [{"type": entity.dxftype(), "tags": [str(tag.value) for tag in entity.get_xdata("SCAFFOLD")
-                                if tag.code == 1000]} for entity in local["entities"]
+                                if tag.code == 1000]} for entity in symbol_parts(local["entities"])
                                if entity.dxftype() == "CIRCLE" and entity.has_xdata("SCAFFOLD")
                                and {"RCP_LIGHT", "RCP_SWITCH"}.intersection(markers(entity))]
                     (tmp_path / "catalog-exception.json").write_text(json.dumps({
@@ -94,7 +95,8 @@ async def test_real_semantic_api_rcp_export_covers_every_source_device(
             continue
         expected = {str(row["id"]) for row in devices if row.get("floor_number") == sheet["floor_number"]
                     and lighting_plan_device_kind(str(row.get("device_type"))) is not None}
-        actual = [data(entity)["device_id"] for entity in document.modelspace() if entity.dxftype() == "CIRCLE"
+        actual = [data(entity)["device_id"] for entity in symbol_parts(document.modelspace())
+                  if entity.dxftype() == "CIRCLE"
                   and data(entity).get("cad_sheet_id") == sheet["sheet_id"]
                   and {"RCP_LIGHT", "RCP_SWITCH"}.intersection(markers(entity))]
         assert expected and set(actual) == expected and len(actual) == len(expected), (sheet["sheet_id"], expected, actual)

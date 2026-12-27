@@ -1356,7 +1356,8 @@ def _verify_structural_footings(
         expected = [_rotate_to_wcs(px, py, building_rotation_deg) for px, py in
                     ((x, y), (x+width, y), (x+width, y+length), (x, y+length))]
         candidates = contours.get(identity, [])
-        entity = candidates[0] if len(candidates) == 1 else None
+        parts = _plan_symbol_parts(candidates[0]) if len(candidates) == 1 else ()
+        entity = parts[0] if len(parts) == 1 else None
         actual = [(float(p[0]), float(p[1])) for p in entity.get_points("xy")] if (
             entity is not None and entity.dxftype() == "LWPOLYLINE") else []
         corner_error = None
@@ -1390,21 +1391,28 @@ def _verify_structural_footings(
         )
 
 
-_PLAN_SYMBOL_MARKERS = frozenset({"OPENING", "STRUCTURAL_COLUMN_SOURCE"})
+_PLAN_SYMBOL_MARKERS = frozenset({
+    "OPENING", "STRUCTURAL_COLUMN_SOURCE", "STRUCTURAL_FOOTING_SOURCE", "ARCH_DETAIL",
+    "RCP_LIGHT", "RCP_SWITCH", "GRID", "WCS_NORTH",
+})
 
 
 def _plan_symbol_parts(entity: Any) -> tuple[Any, ...]:
-    """Read opening or column ink in WCS without exploding or modifying shared block definitions."""
+    """Read plan symbol ink in WCS without exploding or modifying shared block definitions."""
     if entity.dxftype() != "INSERT" or _PLAN_SYMBOL_MARKERS.isdisjoint(_xdata_markers(entity)):
         return (entity,)
     if entity.block() is None:
         return ()
     tags = list(entity.get_xdata(APPID_SCAFFOLD))
     parts = tuple(entity.virtual_entities())
+    if "GRID" in _xdata_markers(entity):
+        # The visible axis name is a property of the grid head.
+        parts += tuple(attribute.copy() for attribute in entity.attribs if not attribute.is_invisible)
     for part in parts:
         if part.dxf.layer == "0":
             part.dxf.layer = entity.dxf.layer
-        part.set_xdata(APPID_SCAFFOLD, tags)
+        role = list(part.get_xdata(APPID_SCAFFOLD)) if part.has_xdata(APPID_SCAFFOLD) else []
+        part.set_xdata(APPID_SCAFFOLD, [*tags, *(tag for tag in role if tag not in tags)])
     return parts
 
 
@@ -1506,8 +1514,8 @@ def _verify_device_coordinates(
         markers = _xdata_markers(entity)
         if entity.dxftype() == "INSERT" and "DEVICE" in markers:
             point = entity.dxf.insert
-        elif entity.dxftype() == "CIRCLE" and markers & {"RCP_LIGHT", "RCP_SWITCH"}:
-            point = entity.dxf.center
+        elif markers & {"RCP_LIGHT", "RCP_SWITCH"} and entity.dxftype() in {"CIRCLE", "INSERT"}:
+            point = entity.dxf.center if entity.dxftype() == "CIRCLE" else entity.dxf.insert
         else:
             continue
         data = _xdata_mapping(entity)
@@ -6392,8 +6400,8 @@ def _verify_wcs_projection_contract(
             continue
         layout = document.layout(sheet_id)
         viewports = [vp for vp in layout.query("VIEWPORT") if int(vp.dxf.id) > 1]
-        stems = [entity for entity in layout.query("LINE")
-                 if "WCS_NORTH" in _xdata_markers(entity)
+        stems = [entity for ref in layout if "WCS_NORTH" in _xdata_markers(ref)
+                 for entity in _plan_symbol_parts(ref) if entity.dxftype() == "LINE"
                  and _xdata_mapping(entity).get("north_component") == "stem"]
         if len(stems) != 1 or len(viewports) != 1:
             bad_north.append(sheet_id)

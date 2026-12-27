@@ -75,6 +75,7 @@ from app.services.generators.autolisp_generator import (
 )
 from tests.helpers.format_validators import validate_xlsx_format
 from tests.helpers.document_semantic_expectations import validate_document_semantics, panel_workbook_cells
+from tests.helpers.cad_symbols import symbol_parts
 
 
 # Override global seed_roles fixture — generator tests are pure Python (no DB)
@@ -2561,7 +2562,9 @@ class TestDXFArchitecturalBaseline:
         assert result.metadata["architectural_detail_entity_count"] == len(
             detail_entities
         )
-        assert len(detail_entities) >= 20
+        # One item is one block, so it moves and counts as one piece.
+        assert detail_entities and {entity.dxftype() for entity in detail_entities} == {"INSERT"}
+        assert len(list(symbol_parts(detail_entities))) >= 20
         assert all(
             "source_status=derived_preliminary"
             in " ".join(str(tag.value) for tag in entity.get_xdata("SCAFFOLD"))

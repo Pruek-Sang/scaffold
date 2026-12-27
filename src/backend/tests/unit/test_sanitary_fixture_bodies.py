@@ -13,6 +13,7 @@ from app.services.generators.dxf_generator import ArchitecturalDetailContributor
 from app.services.plan_review import door_swing_problems
 from app.services.sanitary_fixture_bodies import ASSUMED_MM, fixture_tags, freeze_layout, read_layout
 from tests.unit.test_sanitary_wall_layout import DATA, HOUSES, _sanitary
+from tests.helpers.cad_symbols import symbol_parts
 
 
 def _geometry(house):
@@ -137,7 +138,7 @@ def test_cad_plan_uses_the_same_rectangles(house):
             msp, room_type=space["room_type"], room_id=space["room_id"], rx=min(xs) + 5000, ry=min(ys),
             rw=max(xs) - min(xs), rh=max(ys) - min(ys), audit_tag="AUDIT", fixtures=fixtures, offset_mm=(5000.0, 0.0))
         drawn = sorted((round(min(p[0] for p in e.get_points("xy"))), round(min(p[1] for p in e.get_points("xy"))))
-                       for e in msp if e.dxftype() == "LWPOLYLINE")
+                       for e in symbol_parts(msp) if e.dxftype() == "LWPOLYLINE")
         expected = sorted((round(i["x_m"] * 1000 + 5000), round(i["y_m"] * 1000)) for i in scene["furniture"]
                           if i["room_id"] == space["room_id"] and i["shape"] == "rect")
         assert drawn == expected

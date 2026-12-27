@@ -22,6 +22,7 @@ from tests.integration.test_phase28h_design_run_roundtrip import (
     _create_brief_spec, _generate_export, _run_design,
     canonical_standard_profile as canonical_standard_profile,
 )
+from tests.helpers.cad_symbols import symbol_parts
 
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures(
@@ -1181,8 +1182,8 @@ async def test_new_real_run_freezes_floor_regions_and_recalculates_slab_quantity
         from app.services.generators.drawing_conventions import APPID_SCAFFOLD
         structural = ezdxf.read(io.StringIO(archive.read("S-STRUCTURAL-PRELIM.dxf").decode("utf-8")))
         contours = {}
-        for entity in structural.modelspace().query("LWPOLYLINE"):
-            if not entity.has_xdata(APPID_SCAFFOLD):
+        for entity in symbol_parts(structural.modelspace()):
+            if entity.dxftype() != "LWPOLYLINE" or not entity.has_xdata(APPID_SCAFFOLD):
                 continue
             tags = [str(t.value) for t in entity.get_xdata(APPID_SCAFFOLD)]
             if "STRUCTURAL_FOOTING_SOURCE" in tags:

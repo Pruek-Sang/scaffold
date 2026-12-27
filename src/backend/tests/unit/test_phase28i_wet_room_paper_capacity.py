@@ -32,6 +32,7 @@ from app.services.generators.cad_truth_gate import (
 )
 from tests.helpers.report_rcp_cad import data, markers
 from tests.helpers.report_wet_room_export import verify_downloaded_wet_room_dimensions
+from tests.helpers.cad_symbols import symbol_parts
 
 
 FIXTURE = Path(__file__).parents[1] / "fixtures/phase28i_hosted_wet_frame_20261027.zip"
@@ -158,7 +159,7 @@ async def test_actual_full_dxf_delivers_a2_wet_detail_with_owned_dimensions_and_
             continue
         north_count, north_examples = _paper_north_annotation_collisions(electrical_layout)
         assert north_count == 0, (electrical_layout.name, north_examples)
-        arrow = [entity for entity in electrical_layout if "WCS_NORTH" in markers(entity)]
+        arrow = [entity for entity in symbol_parts(electrical_layout) if "WCS_NORTH" in markers(entity)]
         labels = [entity for entity in electrical_layout if entity.dxftype() in {"TEXT", "MTEXT"}
                   and data(entity).get("device_label_field")]
         for label in labels:
@@ -179,7 +180,7 @@ async def test_actual_full_dxf_delivers_a2_wet_detail_with_owned_dimensions_and_
     assert layout.dxf.paper_size == "ISO_full_bleed_A2_(594.00_x_420.00_MM)"
     viewport = _active_viewport(layout)
     assert viewport is not None and viewport.dxf.view_height / viewport.dxf.height == 25.
-    north = [entity for entity in layout
+    north = [entity for entity in symbol_parts(layout)
              if "WCS_NORTH" in markers(entity) and data(entity).get("cad_sheet_id") == "P-701"]
     assert Counter(data(entity).get("north_component") for entity in north) == {
         "stem": 1, "head": 2, "label": 1,
