@@ -1,15 +1,18 @@
-import type { CanvasProps } from "@react-three/fiber";
+import type { CanvasProps, GLProps } from "@react-three/fiber";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import * as THREE from "three";
-import { beforeAll, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { validateScene, type CoolingRoute, type XYZ } from "./scene";
 import Viewer from "./Viewer";
 
 const size = { width: 800, height: 600 };
 let drawn: { scene: THREE.Scene; camera: THREE.Camera };
 
+/** What Fiber hands to a `gl` function. Fiber does not export its name. */
+type GLInput = Parameters<Extract<GLProps, (...args: never[]) => unknown>>[0];
+
 /** Stands in for WebGL alone. Fiber, its events and the raycaster are real. */
-function paint({ canvas }: { canvas: HTMLCanvasElement | OffscreenCanvas }) {
+function paint({ canvas }: GLInput) {
   return {
     domElement: canvas,
     info: { render: { triangles: 1 } },
@@ -26,8 +29,12 @@ function paint({ canvas }: { canvas: HTMLCanvasElement | OffscreenCanvas }) {
   };
 }
 
-vi.mock("@react-three/fiber", async (load) => {
-  const fiber = await load<typeof import("@react-three/fiber")>();
+// Vitest takes the CommonJS build of Fiber, which loads a second copy of Three.
+// This is the ES build that Vite bundles. It shares one Three with the viewer.
+vi.mock("@react-three/fiber", async () => {
+  const fiber = await vi.importActual<typeof import("@react-three/fiber")>(
+    "@react-three/fiber/dist/react-three-fiber.esm.js",
+  );
   return {
     ...fiber,
     Canvas: (props: CanvasProps) => <fiber.Canvas {...props} gl={paint} />,
@@ -73,6 +80,10 @@ beforeAll(() => {
       this.open = false;
     },
   });
+});
+afterAll(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 const run = "76b04529-00cc-588a-8c82-1fec9e710f05";
