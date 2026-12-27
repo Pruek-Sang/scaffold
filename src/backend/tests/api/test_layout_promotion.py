@@ -363,6 +363,60 @@ async def _repair_is_kept_only_with_its_run(house, project_factory, test_session
     kept = await house.call("POST", base + "/design-runs", json={"spec_id": spec_id})
     assert kept.status_code == 201 and kept.json()["status"] == "completed", kept.text
     assert "door" in {json.loads(row)["opening_type"] for row, in (await house.live(project))["openings"]}
+    await _late_run_reports_a_removed_floor(house, monkeypatch, project, base, spec_id)
+
+
+async def _late_run_reports_a_removed_floor(house, monkeypatch, project, base, old):
+    """A complete two-storey plan needs no repair, but its stair lights are checked against the live floors."""
+    from app.services import brief_materialization, mep_materializer
+    from app.services.calculators import orchestrator
+
+    conflict, before = "ELECTRICAL_STAIR_FLOOR_SOURCE_CONFLICT", await house.live(project)
+    assert len(before["floors"]) == 2
+    materialize, repair = mep_materializer.materialize_mep_results, brief_materialization.materialize_brief_to_rooms
+    raised, repaired = [], []
+
+    async def conflicting(*_args, **_kwargs):
+        raise ValueError(conflict)
+
+    async def watched(*args, **kwargs):
+        try:
+            return await materialize(*args, **kwargs)
+        except ValueError as error:
+            raised.append(str(error))
+            raise
+
+    async def watched_repair(**kwargs):
+        repaired.append(kwargs["project_spec"].id)
+        return await repair(**kwargs)
+
+    # Nothing replaced the plan, so the same conflict is a real error.
+    with monkeypatch.context() as patch:
+        patch.setattr(mep_materializer, "materialize_mep_results", conflicting)
+        failed = await house.call("POST", base + "/design-runs", json={"spec_id": old})
+    assert failed.status_code == 500, failed.text
+    assert await house.live(project) == before
+
+    release, late = asyncio.Event(), []
+    with monkeypatch.context() as patch:
+        patch.setattr(mep_materializer, "materialize_mep_results", watched)
+        patch.setattr(brief_materialization, "materialize_brief_to_rooms", watched_repair)
+        try:
+            # The old run has read both floors and is calculating.
+            await _run_until(house, monkeypatch, release, late, orchestrator, "calculate_house", base, old)
+            revised = await house.call("POST", f"{base}/specs/{old}/revise", json={"edits": {
+                "program.floor_count.value": 1, "program.bedroom_count.value": 1,
+                "program.bathroom_count.value": 1, "program.car_parking.value": 0}})
+            assert revised.status_code == 200, revised.text
+            newer = await house.live(project)
+            assert len(newer["floors"]) == 1
+        finally:
+            release.set()
+            refused, = await asyncio.gather(*late)
+    # The real check met the removed floor, and no repair took part.
+    assert (raised, repaired) == ([conflict], [])
+    assert (refused.status_code, refused.json()["detail"]) == (409, SUPERSEDED), refused.text
+    assert await house.live(project) == newer
 
 
 async def _late_run_leaves_a_plan_with_fewer_rooms(house, project_factory, test_session, monkeypatch):

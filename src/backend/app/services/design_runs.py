@@ -1033,8 +1033,8 @@ async def execute_design_run(
             spec_id=run.spec_id,
         )
         if layout_draft is None:
-            # Each query sees newer commits. Nothing after this reads the live plan, so a plan
-            # that is still current here was read whole.
+            # Each query sees newer commits. A plan that is still current here was read whole.
+            # Only the stair lighting check reads the live floors after this. See the failure below.
             await _refuse_superseded_revision(db, run)
         from app.services.calculators.roof_framing_draft import select_framing_declaration
 
@@ -2356,6 +2356,14 @@ async def execute_design_run(
             # The repair met rows of a newer revision, so its own error would mislead the reader.
             failure = PlanChangedDuringRunError(
                 f"DesignRun {run.id}: a newer revision was saved during the repair ({exc})")
+        elif (latest_before is None and layout_draft is None and isinstance(exc, ValueError)
+              and str(exc) == "ELECTRICAL_STAIR_FLOOR_SOURCE_CONFLICT"):
+            # The stair lights are checked against the live floors. A revision saved during the
+            # calculation may have removed one. Without such a revision this stays a real error.
+            try:
+                await _refuse_superseded_revision(db, run)
+            except SpecRevisionSupersededError as superseded:
+                failure = SpecRevisionSupersededError(f"{superseded} ({exc})")
         run.status = "failed"
         run.result_summary = {
             "error": str(failure),
