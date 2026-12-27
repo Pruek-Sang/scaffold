@@ -486,7 +486,7 @@ function studyFloor(source: StudySource, width: number, depth: number, hand: "le
     gross_m2: width * depth,
     areas_m2: { ...known, walls: width * depth - Object.values(known).reduce((sum, area) => sum + area, 0) },
     ...(stair && { stair: {
-      level_mm: 3150, riser_count: 18, rise_mm: 175, going_mm: 260, access_width_mm: 1000,
+      level_mm: 3150, riser_count: 18, rise_mm: 175, going_mm: 260, access_width_mm: 1000, headroom: "needs_data",
       reservation_polygon_m: quad(shedStair.reservation),
       slab_opening_polygon_m: stairFloor === 2 ? shedStair.opening.map(place) : [],
       treads_m: shedStair.treads.map(tread => quad(tread).slice(0, 4)),
@@ -561,9 +561,10 @@ async function readStudyPlan(plan: Locator, names: string[]) {
       const name = names[index]!, number = String(index + 1), row = `${number} · ${name}`;
       const texts = [...room.querySelectorAll("text")];
       const lines = texts.map(text => text.textContent!);
-      const inPlan = lines.join("").includes(name);
+      const inPlan = (lines.length === 1 && lines[0] === row)
+        || (lines.length > 1 && lines.at(-1) === number && lines.slice(0, -1).join("") === name);
       if (inPlan) named += 1;
-      if (!lines.join(" ").split(" ").includes(number)) problems.push(`${row}: no number in the plan`);
+      if (!inPlan && !(lines.length === 1 && lines[0] === number)) problems.push(`${row}: no number in the plan`);
       if (key.filter(item => item.textContent === row).length !== (inPlan ? 0 : 1))
         problems.push(`${row}: the full name is not shown once in the plan or its key`);
       if (list[index]?.firstElementChild?.textContent !== row) problems.push(`${row}: not in the room list`);
@@ -1055,13 +1056,18 @@ test.describe("SCAFFOLD frontend smoke", () => {
             const shown = await readStudyPlan(plan, names);
             expect(shown.named, label).toBeGreaterThan(0);
             expect(shown.stairs > 0, label).toBe(id === "SC-2F-SHED");
+            if (id === "SC-2F-SHED") await expect(dialog).toContainText("ยังวัดระยะเหนือศีรษะไม่ได้");
             const before = inPlan[hand + index];
             if (before === undefined) {
               inPlan[hand + index] = shown.named;
               // On a phone the narrow HIP bathrooms use their number and the key.
               if (id === "SC-1F-HIP") expect(shown.keyed, label).toBeGreaterThan(0);
             } else expect(shown.named, label).toBeGreaterThanOrEqual(before);
-            await plan.screenshot({ path: info.outputPath(`study-${id}-${hand === "จอดซ้าย" ? "left" : "right"}-${index + 1}-${width}.png`) });
+            const snapshot = `study-${id}-${hand === "จอดซ้าย" ? "left" : "right"}-${index + 1}-${width}.png`;
+            // Include the numbered key below the plan even when a room only fits its number.
+            await dialog.locator(".brief-study figure").screenshot({
+              path: process.env.CI ? `../../_cb_live_report/${snapshot}` : info.outputPath(snapshot),
+            });
           }
         }
         expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1), `${id} at ${width}px`).toBe(true);
