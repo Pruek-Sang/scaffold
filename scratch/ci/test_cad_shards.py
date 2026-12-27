@@ -189,12 +189,11 @@ def test_complete_archive_and_boq_contracts_are_selected(lane):
     configured = set(load_runner().SUITES[lane])
     assert "src/backend/tests/services/test_phase28i_archive_integrity.py" in configured, "ARCHIVE_INTEGRITY_CI_INVENTORY_MISSING"
     if lane == "cad":
-        prefix = "src/backend/tests/semantic/test_future_document_quality.py::"
-        assert {prefix + name for name in (
-            "test_xlsx_exports_preserve_formulas_units_and_totals",
-            "test_actual_boq_reader_rejects_single_cell_corruption",
-            "test_zip_manifest_hashes_match_archive_entries",
-        )} <= configured, "BOQ_ZIP_CURRENT_CONTRACT_CI_INVENTORY_MISSING"
+        assert {
+            "src/backend/tests/semantic/test_document_quality.py::test_xlsx_exports_preserve_formulas_units_and_totals",
+            "src/backend/tests/semantic/test_document_quality.py::test_actual_boq_reader_rejects_single_cell_corruption",
+            "src/backend/tests/semantic/test_future_document_quality.py::test_zip_manifest_hashes_match_archive_entries",
+        } <= configured, "BOQ_ZIP_CURRENT_CONTRACT_CI_INVENTORY_MISSING"
 
 
 @pytest.mark.parametrize("lane", ["cad", "semantic"])
