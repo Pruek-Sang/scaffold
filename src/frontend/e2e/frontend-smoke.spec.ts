@@ -562,7 +562,7 @@ async function readStudyPlan(plan: Locator, names: string[]) {
       const texts = [...room.querySelectorAll("text")];
       const lines = texts.map(text => text.textContent!);
       const inPlan = (lines.length === 1 && lines[0] === row)
-        || (lines.length > 1 && lines.at(-1) === number && lines.slice(0, -1).join("") === name);
+        || (lines.length > 1 && lines[0] === `#${number}` && lines.slice(1).join("") === name);
       if (inPlan) named += 1;
       if (!inPlan && !(lines.length === 1 && lines[0] === number)) problems.push(`${row}: no number in the plan`);
       if (key.filter(item => item.textContent === row).length !== (inPlan ? 0 : 1))

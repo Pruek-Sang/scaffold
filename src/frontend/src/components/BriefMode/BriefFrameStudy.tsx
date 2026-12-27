@@ -101,8 +101,11 @@ function planLabel(
   const across = width * pixelsPerMetre - LABEL_GAP;
   const along = depth * pixelsPerMetre - LABEL_GAP;
   const name = label(room);
-  const options = [[`${number} · ${name}`], [name, String(number)]];
-  if (nameLines[name]) options.push([...nameLines[name], String(number)]);
+  // Keep the room-list index first. On its own line it needs a marker so
+  // it cannot be read as another digit of a name such as "ห้องนอน 1".
+  const marker = `#${number}`;
+  const options = [[`${number} · ${name}`], [marker, name]];
+  if (nameLines[name]) options.push([marker, ...nameLines[name]]);
   // The centre and the full width are only certain in a rectangular room.
   if (Math.abs(width * depth - room.net_m2) < 0.01)
     for (const size of LABEL_SIZES)

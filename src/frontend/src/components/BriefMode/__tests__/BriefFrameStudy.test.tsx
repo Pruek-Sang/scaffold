@@ -442,11 +442,17 @@ it("names every room at a readable size on narrow and wide screens", () => {
         const name = hipNames[index]!;
         const texts = [...group.querySelectorAll("text")];
         const lines = texts.map((text) => text.textContent!);
+        const number = String(index + 1);
         const shown = lines.join("").includes(name);
         if (shown) named += 1;
-        // The number always stands in the room. The name is there or in the key.
-        expect(lines.join(" ").split(" ")).toContain(String(index + 1));
-        expect(key.includes(`${index + 1} · ${name}`)).toBe(!shown);
+        // A room suffix must never satisfy the independent index check.
+        if (lines.length > 1) {
+          expect(lines[0]).toBe(`#${number}`);
+          expect(lines.slice(1).join("")).toBe(name);
+        } else {
+          expect(lines).toEqual([shown ? `${number} · ${name}` : number]);
+        }
+        expect(key.includes(`${number} · ${name}`)).toBe(!shown);
 
         const corners = hipSide(hand).rooms[index]!.clear_polygon_m;
         const xs = corners.map(([x]) => x);
@@ -482,6 +488,22 @@ it("names every room at a readable size on narrow and wide screens", () => {
   const before = screen.getByRole("img").innerHTML;
   resize(0);
   expect(screen.getByRole("img").innerHTML).toBe(before);
+});
+
+it("puts a wrapped index above the name without changing its bedroom number", () => {
+  const resize = measuredPlan();
+  render(<BriefFrameStudy study={hipStudy} />);
+  resize(344);
+  for (const name of ["จอดซ้าย", "จอดขวา"]) {
+    fireEvent.click(screen.getByRole("button", { name }));
+    const rooms = screen.getByRole("img").querySelectorAll("g");
+    const lines = (index: number) =>
+      [...rooms[index]!.querySelectorAll("text")].map((t) => t.textContent);
+    expect(lines(0)).toEqual(["1 · โรงรถ"]);
+    expect(lines(7)).toEqual(["#8", "ห้องนอน 1"]);
+    expect(lines(9)).toEqual(["10"]);
+    expect(keyRows()).toContain("10 · ห้องน้ำ 1");
+  }
 });
 
 it("keeps the names readable before the plan is measured", () => {
