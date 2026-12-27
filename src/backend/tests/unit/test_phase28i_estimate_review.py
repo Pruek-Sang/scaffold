@@ -1981,6 +1981,27 @@ def _exercise_optional_scope(data, review, quote):
         assert line.status == "PROVISIONAL" and line.amount_thb == 1000, ref
         assert answer.base_total_thb == result.base_total_thb and answer.additional_before_vat_thb == 1000
     assert vars(paved) == vars(before)
+    # Every room type of one BOQ floor group answers to the same common names, whatever the room is called.
+    for bay_type, deck_type in (("garage", "balcony"), ("carport", "porch"), (" Garage ", "veranda")):
+        paved = deepcopy(before)
+        frozen_bay, frozen_deck, _ = paved.spec_json["architecture_geometry"]["rooms"]
+        for room in (paved.rooms[0], frozen_bay):
+            room.update(name="Bay A", room_type=bay_type)
+        frozen_deck.update(name="Deck A", room_type=deck_type)
+        for ref in ("Bay A", "PARK-01", "parking", "garage", "carport", "ที่จอดรถ", "โรงรถ",
+                    "Deck A", "ระเบียง", "เฉลียง"):
+            answer, line = added("YARD", ref)
+            assert line.status == "REVIEW" and line.amount_thb is None and "ซ้ำกับงาน" in line.reason, (bay_type, ref)
+            assert answer.combined_total_thb == result.base_total_thb
+        # The same 10 m2 at another place is separate work, and so is the bay that the bill never measured.
+        for ref in ("Bay B", "drive-east", "PARK-02"):
+            answer, line = added("YARD", ref)
+            assert line.status == "PROVISIONAL" and line.amount_thb == 1000, (bay_type, ref)
+    # Without a measured bay, its common name is free.
+    paved = deepcopy(before)
+    paved.calc_results["boq"]["items"] = [
+        row for row in paved.calc_results["boq"]["items"] if str(bay) not in (row.get("quantity_trace") or {})]
+    assert added("YARD", "โรงรถ")[1].status == "PROVISIONAL"
     assert saved == original
     for key in identity:
         other = {**identity, key: "stale" if key == "edition" else uuid4()}

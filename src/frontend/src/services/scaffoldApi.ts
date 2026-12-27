@@ -1193,6 +1193,8 @@ export interface EstimateReview {
   pending_count: number;
   priced_count: number;
   scope_open_count: number;
+  /** References whose price row disagrees with its source quantity, rate or total. */
+  conflicts?: string[];
   prices: EstimateEntry[];
   pending: EstimateEntry[];
   scope: EstimateEntry[];

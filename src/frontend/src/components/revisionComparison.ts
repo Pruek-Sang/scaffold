@@ -29,6 +29,8 @@ export interface RevisionLine {
   rate?: number | null;
   vatBasis?: string | null;
   geometry?: string;
+  /** The row disagrees with its own source, so its amount proves no difference. */
+  conflicted?: boolean;
 }
 
 const VAT_SYNONYMS: Record<string, string> = {
@@ -74,8 +76,12 @@ function rooms(plan: CanvasDataDTO): RevisionLine[] {
   );
 }
 
-function item(row: EstimateEntry & { discipline?: string }): RevisionLine {
-  return {
+function items(
+  review: EstimateReview,
+  rows: (EstimateEntry & { discipline?: string })[],
+): RevisionLine[] {
+  const conflicts = new Set(review.conflicts);
+  return rows.map((row) => ({
     ref: row.ref,
     discipline: row.discipline ?? "",
     name: row.name,
@@ -86,7 +92,8 @@ function item(row: EstimateEntry & { discipline?: string }): RevisionLine {
     rate: row.status === "UNPRICED" ? null : row.rate,
     vatBasis: vatBasis(row.vat_basis),
     amount: row.status === "UNPRICED" ? null : row.amount,
-  };
+    conflicted: conflicts.has(row.ref),
+  }));
 }
 
 function budget(review: EstimateReview): RevisionLine[] {
@@ -177,6 +184,8 @@ export function compareLines(
       second &&
       first.status === "VERIFIED" &&
       second.status === "VERIFIED" &&
+      !first.conflicted &&
+      !second.conflicted &&
       !!first.unit &&
       first.unit === second.unit &&
       first.code === second.code &&
@@ -214,12 +223,16 @@ export function compareRevisions(a: RevisionSnapshot, b: RevisionSnapshot) {
       differences.push(
         ...compareLines(
           "items",
-          [...left.prices, ...left.pending].map(item),
-          [...right.prices, ...right.pending].map(item),
+          items(left, [...left.prices, ...left.pending]),
+          items(right, [...right.prices, ...right.pending]),
         ),
       );
       differences.push(
-        ...compareLines("scope", left.scope.map(item), right.scope.map(item)),
+        ...compareLines(
+          "scope",
+          items(left, left.scope),
+          items(right, right.scope),
+        ),
       );
     }
     if (!left.boq_budget || !right.boq_budget) unavailable.push("budget");

@@ -10,6 +10,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, model_validator
 
 from app.core.money import line_total_thb, sum_thb
+from app.services.calculators.boq_selection import floor_code
 
 if TYPE_CHECKING:
     from app.services.generators.base import GeneratorInput
@@ -167,10 +168,10 @@ def _existing(data: GeneratorInput, review: dict[str, Any]) -> set[str]:
     return refs
 
 
-# A reader names an outdoor room by its use as often as by its code.
+# A reader names an outdoor room by its use as often as by its code. The floor groups are those of the BOQ.
 _OUTDOOR_USES = {
-    "parking": ("parking", "carport", "garage", "ที่จอดรถ", "ลานจอดรถ", "โรงจอดรถ", "โรงรถ"),
-    "terrace": ("terrace", "เฉลียง", "ระเบียง"),
+    "FL3": ("parking", "carport", "garage", "ที่จอดรถ", "ลานจอดรถ", "โรงจอดรถ", "โรงรถ"),
+    "FL4": ("terrace", "balcony", "porch", "veranda", "เฉลียง", "ระเบียง"),
 }
 
 
@@ -196,7 +197,7 @@ def _paved(data: GeneratorInput) -> set[str]:
     for room in [*(getattr(data, "rooms", None) or []), *(frozen or [])]:
         if _norm(str(room.get("id") or room.get("room_id") or "")) not in room_ids:
             continue
-        use = _norm(str(room.get("room_type") or room.get("type") or ""))
+        use = floor_code(room.get("room_type") or room.get("type")) or ""
         names = (room.get("room_code"), room.get("name"), estimate_room_label(room),
                  estimate_room_label({"name": room.get("name")}), *_OUTDOOR_USES.get(use, ()))
         refs.update(_norm(str(name)) for name in names if name)
