@@ -982,6 +982,11 @@ export default function Viewer({
                 key={`${s.lineage.design_run_id}:${reset}:${layers.conduits}:${layers.site}:${layers.cooling}`}
                 routes={routeList}
                 selected={selectedRoute}
+                unit={
+                  selected?.category === "cooling" && !selectedRoute
+                    ? selected.id
+                    : undefined
+                }
                 pick={pick}
               />
               {layers.site && (

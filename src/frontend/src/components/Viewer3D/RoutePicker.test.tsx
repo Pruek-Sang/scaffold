@@ -115,3 +115,25 @@ it("keeps the existing single segment chooser for site routes alone", () => {
   expect(ids()).toEqual(["", "SW-04"]);
   expect(segmentList()).toHaveDisplayValue("ดูทุกช่วงท่อที่เปิด");
 });
+
+it("lists the pipes of an outdoor unit picked on the model until another group is chosen", () => {
+  const pick = vi.fn();
+  const pipe = (unit: string): ViewerRoute => ({
+    ...site,
+    id: unit + "-REF",
+    system: "refrigerant",
+    unit_id: unit,
+  });
+  const routes = [leg("C-01"), pipe("CU-01"), pipe("CU-02")];
+  const { rerender } = render(<RoutePicker routes={routes} pick={pick} />);
+  rerender(<RoutePicker routes={routes} unit="CU-01" pick={pick} />);
+  expect(circuitList()).toHaveValue("cooling:CU-01");
+  expect(ids()).toEqual(["", "CU-01-REF"]);
+  fireEvent.change(circuitList(), { target: { value: "" } });
+  expect(pick).toHaveBeenCalledWith(null);
+  rerender(<RoutePicker routes={routes} pick={pick} />);
+  expect(ids()).toEqual(["", "C-01:1", "CU-01-REF", "CU-02-REF"]);
+  // Every choice has a printed name, also far down a mixed list.
+  const names = Array.from(segmentList().options, (option) => option.text);
+  expect(names.filter((name) => !name.trim())).toEqual([]);
+});

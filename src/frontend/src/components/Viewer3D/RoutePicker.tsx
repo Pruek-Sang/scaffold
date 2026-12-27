@@ -43,16 +43,20 @@ function groupRoutes(routes: ViewerRoute[]) {
 export function RoutePicker({
   routes,
   selected,
+  unit,
   pick,
 }: {
   routes: ViewerRoute[];
   selected?: ViewerRoute;
+  /** The outdoor unit picked on the model. Its own pipes are listed. */
+  unit?: string;
   pick: (element: PickedElement | null) => void;
 }) {
   const groups = useMemo(() => groupRoutes(routes), [routes]);
   const [filter, setFilter] = useState("");
   // A pick on the 3D model always takes precedence over the last list filter.
-  const current = selected ? groupKey(selected) : filter;
+  const unitKey = unit && "cooling:" + unit;
+  const current = selected ? groupKey(selected) : unitKey || filter;
   const group = groups.find((g) => g.key === current);
   const circuits = groups.filter((g) => g.key.startsWith("circuit:")).length;
   const visible = group ? [group] : groups;
@@ -64,7 +68,7 @@ export function RoutePicker({
           value={group?.key ?? ""}
           onChange={(event) => {
             setFilter(event.target.value);
-            if (selected) pick(null);
+            if (selected || unit) pick(null);
           }}
         >
           <option value="">
