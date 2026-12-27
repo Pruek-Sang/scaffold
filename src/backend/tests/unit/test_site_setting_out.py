@@ -163,6 +163,44 @@ def test_sheet_prints_the_numbers_it_read():
         assert value in text, value
 
 
+def test_drive_note_tracks_only_the_budget_for_this_plan():
+    from app.services.calculators.boq_budget import build_budget
+    from app.services.calculators.public_price_reference import bundled_snapshot, unbilled_price_snapshot
+    from app.services.generators.unbilled_work import unbilled_work
+
+    site = _site()
+    source = _sheet_source(site)
+    result = site_setting_out(source.spec_json["architecture_geometry"], ENTRY, 0.0, site)
+    assert result is not None
+    result["entry"] = ENTRY
+    _, legacy = _render_sheet(source, result)
+    assert "ทางรถยังไม่รวมในงบ" in legacy
+
+    spec = source.spec_json
+    spec.update(public_price_reference=bundled_snapshot(), unbilled_price_reference=unbilled_price_snapshot())
+    drive, = unbilled_work(source)
+    assert drive["ref"] == "unbilled.drive" and drive["quantity"] == 9.75
+    budget = build_budget(source, {
+        "conflicts": [], "unmatched_ids": [], "prices": [], "pending": [], "scope": [drive], "priced_total_thb": 0,
+    })
+    spec["boq_budget"] = budget
+    row, = budget["items"]
+    assert row["total_price_thb"] == 9.75 * row["unit_price_thb"] > 0
+    record, text = _render_sheet(source, result)
+    assert "รวมทางรถ 9.75 ตร.ม. ในงบเบื้องต้น" in text and "ทางรถยังไม่รวมในงบ" not in text
+    assert any("รวมทางรถ 9.75" in note for note in record["notes"])
+    assert "ยังไม่มีแบบทางเท้า" in text and record["drive_section"]["run_mm"] == 3900
+
+    for stale in (None, dict(budget, run=str(UUID(int=3))), dict(budget, items=[dict(row, quantity=10)]),
+                  dict(budget, items=[dict(row, unit="m")]), dict(budget, items=[dict(row, total_price_thb=0)]),
+                  dict(budget, items=[row, row])):
+        spec["boq_budget"] = stale
+        notes = setting_out_notes(result, source=source)
+        assert any("ตรวจงบทางรถ" in note for note in notes)
+    spec.update(boq_budget=budget, engineer_overrides={"changed": True})
+    assert any("ตรวจงบทางรถ" in note for note in setting_out_notes(result, source=source))
+
+
 @pytest.mark.parametrize("missing", ["composition", "boundary", "frontage"])
 def test_sheet_does_not_invent_road_width_or_services(missing):
     site = _site()

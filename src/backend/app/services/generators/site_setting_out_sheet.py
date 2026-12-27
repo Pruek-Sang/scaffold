@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+import math
 from typing import Any
 
 from reportlab.lib.colors import Color, HexColor, white
@@ -118,7 +119,32 @@ def site_source_rows(spec: Mapping[str, Any], site: DXFSiteBoundaryInput, lot: S
     return rows
 
 
-def setting_out_notes(result: Mapping[str, Any]) -> list[str]:
+def _drive_budget_note(source: GeneratorInput, drives: Sequence[Mapping[str, Any]]) -> str:
+    """A rate book alone does not establish that this Run budgeted the drawn driveway."""
+    spec = source.spec_json or {}
+    budget = spec.get("boq_budget") or {}
+    review = "ตรวจงบทางรถกับ BOQ-ARCH ของรุ่นนี้"
+    if spec.get("engineer_overrides") or (budget and budget.get("run") != str(source.design_run_id)):
+        return review
+    rows = [row for row in budget.get("items", []) if row.get("ref") == "unbilled.drive"]
+    if not rows:
+        return review if spec.get("unbilled_price_reference") else "ทางรถยังไม่รวมในงบ"
+    # Match the plan extents used by unbilled_work, before rounding the total to 0.001 m².
+    areas = []
+    for drive in drives:
+        x0, x1 = drive["x_mm"]
+        y0, y1 = drive["y_mm"]
+        areas.append(abs((x1 - x0) * (y1 - y0)) / 1e6)
+    area = round(math.fsum(areas), 3)
+    row = rows[0]
+    if (len(rows) != 1 or row.get("group") != "unbilled" or row.get("status") != "PROVISIONAL"
+            or not (row.get("total_price_thb") or 0) > 0
+            or row.get("unit") != "m2" or area <= 0 or row.get("quantity") != area):
+        return review
+    return f"รวมทางรถ {area:g} ตร.ม. ในงบเบื้องต้น รอยืนยันผิวและความหนา"
+
+
+def setting_out_notes(result: Mapping[str, Any], *, source: GeneratorInput | None = None) -> list[str]:
     notes = ["P1 คือมุมหน้าซ้ายของแปลงร่าง ใช้เป็น 0,0 ไม่ใช่พิกัดรังวัด ต้องวัดหมุดจริงก่อนวางผัง"]
     parts: dict[str, list[str]] = {}
     for row in result["over_rule"]:
@@ -138,7 +164,9 @@ def setting_out_notes(result: Mapping[str, Any]) -> list[str]:
             notes.append("ตรวจ: ขั้นทางเข้าอยู่ในแนวทางรถ")
     if not result["drives"]:
         notes.append("ไม่มีช่องรถด้านหน้าใน Run นี้")
-    notes.append("ยังไม่มีแบบทางเท้าจากถนนถึงทางเข้า ทางรถและพื้นนอกบ้านยังไม่รวมในงบ")
+    elif source is not None:
+        notes.append(_drive_budget_note(source, result["drives"]))
+    notes.append("ยังไม่มีแบบทางเท้าจากถนนถึงทางเข้า พื้นนอกบ้านส่วนอื่นยังไม่รวมในงบ")
     return notes
 
 
@@ -451,7 +479,7 @@ def draw_site_setting_out(
               ["ดินร่างจากแบบ 3 มิติ", f"{result['ground_level_mm'] / 1000:+.3f} ม."],
               ["แนว S1-S2 เทียบหน้าแปลง", "–" if result["turn_deg"] is None else f"{result['turn_deg']:.2f}°"]],
         typo=typo, col_ratios=[.68, .32], right_align_cols={1}, font_size=typo.min_label, min_y=ry, require_complete=True)
-    notes = setting_out_notes(result)
+    notes = setting_out_notes(result, source=source)
     if sources and not beside:
         notes += [f"{name}: {value} {origin}" for name, value, origin in sources]
     y = draw_go_eng_panel_notes(
