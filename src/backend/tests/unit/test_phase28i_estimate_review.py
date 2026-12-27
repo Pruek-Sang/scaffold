@@ -1981,7 +1981,10 @@ def _exercise_optional_scope(data, review, quote):
         "item_id": f"BOQ-ARCH-FLOOR-{key}", "kind": "floor_finish", "section": "floor_finish",
         "quantity_evidence_id": f"boq.floor_finish.{key}", "quantity": 10, "unit": "m2",
         "quantity_trace": {str(key): 10},
-    } for key in (bay, deck)]
+    } for key in (bay, deck)] + [{
+        "item_id": "BOQ-ELECTRICAL-LIGHT-001", "kind": "light", "section": "lighting",
+        "quantity_evidence_id": "boq.electrical.light.001", "quantity": 10, "unit": "each",
+    }]
     paved.rooms = [{"id": bay, "name": "Parking", "room_type": "parking", "floor_number": 1}]
     paved.spec_json = {**paved.spec_json, "architecture_geometry": {"rooms": [
         {"id": str(bay), "room_code": "PARK-01", "name": "Parking", "room_type": "parking"},
@@ -1996,7 +1999,8 @@ def _exercise_optional_scope(data, review, quote):
 
     for ref in (f"boq.floor_finish.{bay}", f"BOQ-ARCH-FLOOR-{bay}", str(bay), str(bay).upper(), " park-01 ",
                 "Parking", "carport", "ที่จอดรถ", "ที่จอดรถ (ชั้น 1)", "โรงรถ", "drive-east, PARK-01",
-                str(deck), "TER-01", "Front deck", "เฉลียง"):
+                str(deck), "TER-01", "Front deck", "เฉลียง",
+                "FL3", " fl4 ", "ระเบียงและเฉลียง", "drive-east, FL3"):
         answer, line = added("YARD", ref)
         assert line.status == "REVIEW" and line.amount_thb is None and "ซ้ำกับงาน" in line.reason, ref
         assert answer.combined_total_thb == answer.base_total_thb == result.base_total_thb
@@ -2006,6 +2010,11 @@ def _exercise_optional_scope(data, review, quote):
         answer, line = added(code, ref)
         assert line.status == "PROVISIONAL" and line.amount_thb == 1000, ref
         assert answer.base_total_thb == result.base_total_thb and answer.additional_before_vat_thb == 1000
+    # A lamp that the bill already counts is not new work, by either of its bill references.
+    for ref in ("BOQ-ELECTRICAL-LIGHT-001", "boq.electrical.light.001", "PARK-01, boq-electrical-light-001"):
+        answer, line = added("LIGHT", ref)
+        assert line.status == "REVIEW" and line.amount_thb is None and "ซ้ำกับงาน" in line.reason, ref
+        assert answer.combined_total_thb == result.base_total_thb
     assert vars(paved) == vars(before)
     # Every room type of one BOQ floor group answers to the same common names, whatever the room is called.
     for bay_type, deck_type in (("garage", "balcony"), ("carport", "porch"), (" Garage ", "veranda")):
@@ -2014,8 +2023,8 @@ def _exercise_optional_scope(data, review, quote):
         for room in (paved.rooms[0], frozen_bay):
             room.update(name="Bay A", room_type=bay_type)
         frozen_deck.update(name="Deck A", room_type=deck_type)
-        for ref in ("Bay A", "PARK-01", "parking", "garage", "carport", "ที่จอดรถ", "โรงรถ",
-                    "Deck A", "ระเบียง", "เฉลียง"):
+        for ref in ("Bay A", "PARK-01", "parking", "garage", "carport", "ที่จอดรถ", "โรงรถ", "FL3",
+                    "Deck A", "ระเบียง", "เฉลียง", "FL4"):
             answer, line = added("YARD", ref)
             assert line.status == "REVIEW" and line.amount_thb is None and "ซ้ำกับงาน" in line.reason, (bay_type, ref)
             assert answer.combined_total_thb == result.base_total_thb
@@ -2023,11 +2032,12 @@ def _exercise_optional_scope(data, review, quote):
         for ref in ("Bay B", "drive-east", "PARK-02"):
             answer, line = added("YARD", ref)
             assert line.status == "PROVISIONAL" and line.amount_thb == 1000, (bay_type, ref)
-    # Without a measured bay, its common name is free.
+    # Without a measured bay, its common name and surface code are free.
     paved = deepcopy(before)
     paved.calc_results["boq"]["items"] = [
         row for row in paved.calc_results["boq"]["items"] if str(bay) not in (row.get("quantity_trace") or {})]
-    assert added("YARD", "โรงรถ")[1].status == "PROVISIONAL"
+    assert added("YARD", "โรงรถ")[1].status == added("YARD", "FL3")[1].status == "PROVISIONAL"
+    assert added("YARD", "FL4")[1].status == "REVIEW"
     assert saved == original
     for key in identity:
         other = {**identity, key: "stale" if key == "edition" else uuid4()}
