@@ -15,13 +15,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ref: ['', main]
+        ref: ['']
         tests:
           - tests/services/test_phase28_mep_dxf_mapper.py
           - tests/test_generators.py tests/generators/test_drawing_convention.py tests/generators/test_batch_a_cad_foundation.py tests/generators/test_batch_b_source_dims.py
           - tests/services/test_phase28_architectural_dxf_views.py tests/services/test_phase28i_cad_truth_contracts.py tests/services/test_phase28i_rcp_curve_geometry.py tests/services/test_phase28i_report_rcp_convention.py tests/services/test_phase28i_report_rcp_source.py tests/services/test_phase28i_report_parking_access.py tests/services/test_phase28i_report_architectural_source.py
           - tests/unit/test_phase28i_rcp_c5.py tests/unit/test_phase28i_rcp_full_floor_truth.py tests/unit/test_phase28i_rcp_stair_coverage.py tests/unit/test_phase28i_north_cross_space.py tests/unit/test_phase28i_wet_room_paper_capacity.py tests/unit/test_phase28i_dxf_repeat_metadata.py tests/unit/test_phase28i_column_source_transport.py tests/unit/test_sanitary_fixture_bodies.py tests/unit/test_phase28i_native_crop_axis.py tests/unit/test_phase28i_native_owners.py tests/unit/test_phase28i_wet_dimension_context.py tests/unit/test_phase28i_wet_dimension_crop.py tests/unit/test_phase28i_power_lighting_partition.py
-          - tests/semantic/test_dxf_content.py tests/semantic/test_dxf_full.py tests/semantic/test_phase28i_rcp_export_coverage.py tests/services/test_phase28_drawing_set_model.py tests/services/test_sanitary_annotation_layout.py
+          - tests/semantic/test_dxf_content.py tests/semantic/test_phase28i_rcp_export_coverage.py
+          - tests/semantic/test_dxf_full.py
+          - tests/services/test_phase28_drawing_set_model.py tests/services/test_sanitary_annotation_layout.py tests/unit/test_cad_label_width.py
         include:
           - tests: tests/api/test_brief_configuration.py::test_room_swap_recalculates_the_house_and_swaps_back[hip-right]
           - tests: tests/api/test_brief_configuration.py::test_room_swap_recalculates_the_house_and_swaps_back[muji-left]
@@ -52,3 +54,4 @@ jobs:
           CAD_TESTS: ${{ matrix.tests }}
           RF05_VIEWER_EVIDENCE: '1'
           SCAFFOLD_TEST_BATCH: '1'
+          PYTHONPATH: ${{ github.workspace }}:${{ github.workspace }}/src/backend

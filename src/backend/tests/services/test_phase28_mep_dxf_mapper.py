@@ -1007,7 +1007,11 @@ async def test_rotated_rcp_device_names_clear_room_and_dimension_text(
                     continue
                 if entity.dxftype() in {"TEXT", "MTEXT", "ATTRIB", "ATTDEF", "DIMENSION"}:
                     continue
-                bounds = bbox.extents([entity], fast=False)
+                if tags.get("stair_role") == "arrowhead":
+                    continue  # Sized on paper, so it follows the scale of each sheet.
+                # The door and window numbers are printed on the architectural plan only.
+                drawn = entity.virtual_entities() if entity.dxftype() == "INSERT" else [entity]
+                bounds = bbox.extents(drawn, fast=False)
                 assert bounds.has_data, (sheet_id, entity.dxftype())
                 rows.append((tags["source_layer"], entity.dxftype(),
                              *(round(value, 6) for value in (*bounds.extmin, *bounds.extmax))))

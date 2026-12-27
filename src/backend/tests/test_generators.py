@@ -2399,7 +2399,7 @@ class TestDXFArchitecturalBaseline:
                     (source_x - expected[0][0], source_y - expected[0][1]),
                     rel=0, abs=1e-6,
                 )
-        assert len(modelspace.query('*[layer=="E-LIGHT"]')) >= 4
+        assert len(list(symbol_parts(modelspace.query('*[layer=="E-LIGHT"]')))) >= 4
         assert len(modelspace.query('*[layer=="A-ROOF"]')) >= 8
         assert len(modelspace.query('*[layer=="C-SITE"]')) == 1
         assert len(modelspace.query('*[layer=="C-ROAD"]')) == 1

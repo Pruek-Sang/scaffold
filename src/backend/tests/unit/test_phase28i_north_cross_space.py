@@ -136,7 +136,10 @@ def test_actual_north_group_relocation_preserves_source_and_relative_ink(actual,
     north = list(symbol_parts([symbol]))
     label, = [e for e in north if e.dxftype() == "TEXT"]
     assert len(north) == 4 and label.dxf.height == height and label.dxf.text == "N"
-    assert [tuple(e.dxf.end-e.dxf.start) for e in north if e.dxftype() == "LINE"] == pytest.approx(relative)
+    strokes = [tuple(e.dxf.end-e.dxf.start) for e in north if e.dxftype() == "LINE"]
+    assert len(strokes) == len(relative) == 3
+    for stroke, original in zip(strokes, relative):
+        assert stroke == pytest.approx(original, abs=2e-6), "Symbol geometry is stored to 0.000001 mm per point"
     assert intersection(glyph(label), glyph(grid, viewport.get_transformation_matrix())) == 0., "NORTH_PRODUCER_RETAINS_GRID_COLLISION"
     count, examples = gate._paper_north_annotation_collisions(saved(doc).layout(identity))
     assert count == 0 and examples == (), examples

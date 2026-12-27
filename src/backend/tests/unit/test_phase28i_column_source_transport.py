@@ -268,7 +268,8 @@ def test_civil_v2_structural_ink_uses_frozen_ifc_coordinates_and_detects_moved_c
         else:
             assert sheet.model_kind in {"foundation_preliminary", "civil_v2_beam_plan"}
             _draw_structural_v2(document, document.modelspace(), sheet=sheet, source=v2)
-    assert len(document.modelspace().query('LWPOLYLINE[layer=="S-FOOT"]')) == len(civil["foundations"])
+    assert len(document.modelspace().query('INSERT[layer=="S-FOOT"]')) == len(civil["foundations"])
+    assert not document.modelspace().query('LWPOLYLINE[layer=="S-FOOT"]')
     # Detail drawings reuse the member layers but are not additional WCS members.
     def plan_members(layer_prefix, marker):
         members = []
