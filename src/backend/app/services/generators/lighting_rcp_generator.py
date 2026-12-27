@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import heapq
 import io
 import logging
 import math
 from collections import Counter
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
@@ -74,6 +76,14 @@ ROOM_TEXT_MM = 3.5
 PaperPoint = tuple[float, float]
 PaperBounds = tuple[float, float, float, float]
 PaperSegment = tuple[PaperPoint, PaperPoint]
+# A leader starts inside its own symbol, which can stand against a wall.
+SYMBOL_CLEAR_MM = 3.2
+# A clear leader also stays this far from every wall and door line, so rounding cannot make them touch.
+LEADER_GAP_MM = 0.4
+# The tag of a stair symbol is looked for this near to it first.
+STAIR_TAG_REACH_MM = 16.0
+# An A3 plan at this scale or larger is issued before a larger sheet is tried.
+A3_PLAN_SCALE_LIMIT = 75
 
 
 class RCPLayoutCapacityError(ValueError):
@@ -86,6 +96,72 @@ class _RCPFloorView:
     geometry: GeometryData
     rooms: list[dict[str, Any]]
     devices: list[DXFDeviceInput]
+
+
+@dataclass(frozen=True)
+class _PlacedLabel:
+    lines: tuple[str, ...]
+    font: str
+    size: float
+    ascent: float
+    step: float
+    bounds: PaperBounds
+    anchor: PaperPoint
+    leader: tuple[PaperSegment, ...]
+    crossings: int
+
+
+@dataclass(frozen=True)
+class _RoomCaption:
+    lines: list[str]
+    height_mm: float
+    shows_finish: bool = False
+    is_key: bool = False
+    # Fine captions may stand anywhere in the room, not only near its middle.
+    fine: bool = False
+
+
+class _SheetCanvas(pdf_canvas.Canvas):
+    """ReportLab sizes a page when it is closed. `next_page_size` waits until the open page is closed."""
+
+    next_page_size: tuple[float, float] | None = None
+
+    def showPage(self) -> None:
+        super().showPage()
+        if self.next_page_size is not None:
+            self.setPageSize(self.next_page_size)
+            self.next_page_size = None
+
+
+def _draw_zone_sheets(
+    c: _SheetCanvas, page_size: tuple[float, float], sheet_size: str, audit_tag: str, zones: list[dict[str, Any]],
+    *, project_name: str | None, project_code: str | None,
+) -> tuple[list[dict[str, Any]], str]:
+    """Draw the ceiling zones and return their page records and paper orientation.
+
+    A lighting plan on portrait paper can leave the zones a smaller scale, where a narrow eave has no place
+    for its number. The same paper is then turned if that names more zones. Other pages keep their size.
+    """
+    def draw(target: pdf_canvas.Canvas, size: tuple[float, float]) -> list[dict[str, Any]]:
+        return draw_ceiling_zone_sheets(target, size, sheet_size, audit_tag, zones,
+                                        project_name=project_name, project_code=project_code)
+
+    def unnamed(size: tuple[float, float]) -> int:
+        trial = draw(pdf_canvas.Canvas(io.BytesIO(), pagesize=size), size)
+        return sum(len(page["unlabelled"]) for page in trial)
+
+    size = page_size
+    if missing := unnamed(page_size):
+        turned = (page_size[1], page_size[0])
+        try:
+            if unnamed(turned) < missing:
+                size = turned
+        except ValueError:
+            pass  # The schedules do not fit the turned sheet.
+    c.next_page_size = size
+    pages = draw(c, size)
+    c.next_page_size = page_size
+    return pages, "portrait" if size[1] > size[0] else "landscape"
 
 
 def _short_room_caption(room_name: str) -> str:
@@ -299,6 +375,160 @@ def _segments_share_length(first: PaperSegment, second: PaperSegment) -> bool:
     return min(length, high) - max(0.0, low) > 1e-7
 
 
+def _segments_meet(first: PaperSegment, second: PaperSegment) -> bool:
+    """Crossing, touching and running along each other all count."""
+    for axis in (0, 1):
+        if (max(first[0][axis], first[1][axis]) < min(second[0][axis], second[1][axis])
+                or max(second[0][axis], second[1][axis]) < min(first[0][axis], first[1][axis])):
+            return False
+
+    def side(line: PaperSegment, point: PaperPoint) -> float:
+        (x0, y0), (x1, y1) = line
+        return (x1 - x0) * (point[1] - y0) - (y1 - y0) * (point[0] - x0)
+
+    return (side(first, second[0]) * side(first, second[1]) <= 0
+            and side(second, first[0]) * side(second, first[1]) <= 0)
+
+
+def _leader_crossings(route: Sequence[PaperSegment], barriers: Sequence[PaperSegment],
+                      clear: float = 0.0) -> int:
+    """Count the walls and door lines that a leader meets after its first `clear` points."""
+    count, walked = 0, 0.0
+    for start, end in route:
+        length = math.dist(start, end)
+        if walked + length <= clear:
+            walked += length
+            continue
+        if walked < clear:
+            share = (clear - walked) / length
+            start = (start[0] + (end[0] - start[0]) * share, start[1] + (end[1] - start[1]) * share)
+        walked += length
+        count += sum(_segments_meet((start, end), barrier) for barrier in barriers)
+    return count
+
+
+def _point_segment_distance(point: PaperPoint, segment: PaperSegment) -> float:
+    (x0, y0), (x1, y1) = segment
+    dx, dy = x1 - x0, y1 - y0
+    square = dx * dx + dy * dy
+    share = min(1.0, max(0.0, ((point[0] - x0) * dx + (point[1] - y0) * dy) / square)) if square else 0.0
+    return math.hypot(point[0] - x0 - share * dx, point[1] - y0 - share * dy)
+
+
+def _leader_is_clear(route: Sequence[PaperSegment], barriers: Sequence[PaperSegment], clear: float = 0.0) -> bool:
+    """Tell whether a leader keeps its gap to every wall and door line after its first `clear` points."""
+    walked = 0.0
+    for start, end in route:
+        length = math.dist(start, end)
+        if walked + length <= clear:
+            walked += length
+            continue
+        if walked < clear:
+            share = (clear - walked) / length
+            start = (start[0] + (end[0] - start[0]) * share, start[1] + (end[1] - start[1]) * share)
+        walked += length
+        for barrier in barriers:
+            if _segments_meet((start, end), barrier) or min(
+                _point_segment_distance(start, barrier), _point_segment_distance(end, barrier),
+                _point_segment_distance(barrier[0], (start, end)), _point_segment_distance(barrier[1], (start, end)),
+            ) < LEADER_GAP_MM * mm:
+                return False
+    return True
+
+
+class _LeaderGrid:
+    """Right-angle leader routes from one symbol around walls, door swings and other labels.
+
+    The grid has a 1 mm pitch and starts at the symbol. Short routes with few bends win.
+    """
+
+    STEPS = ((1, 0), (-1, 0), (0, 1), (0, -1))
+    BEND_COST = 8
+    # Running along a control curve or another leader is possible, but reads badly.
+    SHARED_COST = 3
+    LONGEST = 70
+
+    def __init__(self, anchor: PaperPoint, area: PaperBounds, boxes: Sequence[PaperBounds],
+                 segments: Sequence[PaperSegment], barriers: Sequence[PaperSegment]) -> None:
+        self.anchor, self.boxes, self.segments, self.barriers = anchor, boxes, segments, barriers
+        x, y = anchor
+        self.limits = (math.ceil((area[0] - x) / mm), math.ceil((area[1] - y) / mm),
+                       math.floor((area[2] - x) / mm), math.floor((area[3] - y) / mm))
+        boxed = {cell for box in boxes for cell in self._cells(box, 1.0)}
+        blocked = boxed | {cell for barrier in barriers for cell in self._cells_near(barrier)}
+        shared = {cell for segment in segments for cell in self._cells_near(segment)}
+        self.previous: dict[tuple[tuple[int, int], tuple[int, int]], Any] = {}
+        # Cheapest arrival at each cell: cost and direction.
+        self.reached: dict[tuple[int, int], tuple[int, tuple[int, int]]] = {}
+        first = math.ceil(SYMBOL_CLEAR_MM)
+        queue: list[tuple[int, tuple[int, int], tuple[int, int], Any]] = [
+            (first, (dx * first, dy * first), (dx, dy), None) for dx, dy in self.STEPS
+            # The leader leaves its symbol in a straight line. Only other labels can block it there.
+            if not any((dx * step, dy * step) in boxed for step in range(1, first))]
+        heapq.heapify(queue)
+        while queue:
+            cost, cell, direction, origin = heapq.heappop(queue)
+            if ((cell, direction) in self.previous or cell in blocked or cost > self.LONGEST
+                    or not self.limits[0] <= cell[0] <= self.limits[2]
+                    or not self.limits[1] <= cell[1] <= self.limits[3]):
+                continue
+            self.previous[cell, direction] = origin
+            self.reached.setdefault(cell, (cost, direction))
+            for step in self.STEPS:
+                if step == (-direction[0], -direction[1]):
+                    continue
+                target = (cell[0] + step[0], cell[1] + step[1])
+                extra = (self.BEND_COST if step != direction else 0) + (self.SHARED_COST if target in shared else 0)
+                heapq.heappush(queue, (cost + 1 + extra, target, step, (cell, direction)))
+
+    def _cells(self, box: PaperBounds, margin_mm: float) -> list[tuple[int, int]]:
+        x, y = self.anchor
+        left, bottom, right, top = self.limits
+        return [(i, j)
+                for i in range(max(left, math.ceil((box[0] - x) / mm - margin_mm)),
+                               min(right, math.floor((box[2] - x) / mm + margin_mm)) + 1)
+                for j in range(max(bottom, math.ceil((box[1] - y) / mm - margin_mm)),
+                               min(top, math.floor((box[3] - y) / mm + margin_mm)) + 1)]
+
+    def _cells_near(self, segment: PaperSegment, reach_mm: float = 0.6) -> list[tuple[int, int]]:
+        # Two neighbouring cells are 1 mm apart, so a line between them is near at least one.
+        (x0, y0), (x1, y1) = segment
+        area = (min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1))
+        return [cell for cell in self._cells(area, reach_mm)
+                if _point_segment_distance(self._point(cell), segment) <= reach_mm * mm]
+
+    def _point(self, cell: tuple[int, int]) -> PaperPoint:
+        return self.anchor[0] + cell[0] * mm, self.anchor[1] + cell[1] * mm
+
+    def route(self, bounds: PaperBounds) -> list[PaperSegment] | None:
+        """Return a leader that ends 1 to 2 mm beside the label, or None."""
+        near = (bounds[0] - 0.95 * mm, bounds[1] - 0.95 * mm, bounds[2] + 0.95 * mm, bounds[3] + 0.95 * mm)
+        ends = []
+        for cell in self._cells(bounds, 2.0):
+            x, y = self._point(cell)
+            if (cell in self.reached and not (near[0] < x < near[2] and near[1] < y < near[3])
+                    and (bounds[0] <= x <= bounds[2] or bounds[1] <= y <= bounds[3])):
+                ends.append((self.reached[cell][0], cell))
+        inner = (bounds[0] - 0.5 * mm, bounds[1] - 0.5 * mm, bounds[2] + 0.5 * mm, bounds[3] + 0.5 * mm)
+        for _, cell in sorted(ends)[:6]:
+            state: Any = (cell, self.reached[cell][1])
+            corners = [cell]
+            while (origin := self.previous[state]) is not None:
+                if origin[1] != state[1]:
+                    corners.append(origin[0])
+                state = origin
+            points = [self.anchor, *(self._point(corner) for corner in reversed(corners))]
+            leader = [(start, end) for start, end in zip(points, points[1:]) if start != end]
+            if (any(_segment_crosses_bounds(segment, inner) for segment in leader)
+                    or any(_segment_crosses_bounds(segment, (box[0] - mm, box[1] - mm, box[2] + mm, box[3] + mm))
+                           for segment in leader for box in self.boxes)
+                    or any(_segments_share_length(segment, other) for segment in leader for other in self.segments)
+                    or not _leader_is_clear(leader, self.barriers, SYMBOL_CLEAR_MM * mm)):
+                continue
+            return leader
+        return None
+
+
 def _room_leader_anchor(
     center: PaperPoint, outline: list[PaperPoint], occupied: list[PaperBounds],
 ) -> PaperPoint:
@@ -326,9 +556,22 @@ def _room_leader_anchor(
     return float(target.x), float(target.y)
 
 
+def _room_note_anchor(
+    center: PaperPoint, outline: list[PaperPoint], occupied: list[PaperBounds],
+) -> PaperPoint:
+    """Choose the target of a note about the whole room. A full room keeps an interior point."""
+    for taken in (occupied, []):
+        try:
+            return _room_leader_anchor(center, outline, taken)
+        except RCPLayoutCapacityError:
+            continue
+    return center
+
+
 def _label_leader(anchor: PaperPoint, bounds: PaperBounds,
                   occupied: list[PaperBounds],
-                  existing_segments: list[PaperSegment] | None = None) -> list[PaperSegment] | None:
+                  existing_segments: list[PaperSegment] | None = None,
+                  barriers: Sequence[PaperSegment] = (), clear: float = 0.0) -> list[PaperSegment] | None:
     x, y = anchor
     if x < bounds[0]:
         landing = (bounds[0] - mm, min(max(y, bounds[1]), bounds[3]))
@@ -343,6 +586,7 @@ def _label_leader(anchor: PaperPoint, bounds: PaperBounds,
                  if not (box[0] <= x <= box[2] and box[1] <= y <= box[3])]
     # Retain orthogonal leaders where possible. A direct leader can clear
     # both blocked elbows in a narrow hall without crossing another label.
+    best: tuple[float, list[PaperSegment]] | None = None
     for vertices in (
         (anchor, (landing[0], y), landing),
         (anchor, (x, landing[1]), landing),
@@ -356,8 +600,13 @@ def _label_leader(anchor: PaperPoint, bounds: PaperBounds,
         if not any(_segment_crosses_bounds(segment, (box[0] - mm, box[1] - mm,
                                                      box[2] + mm, box[3] + mm))
                    for segment in route for box in obstacles):
-            return route
-    return None
+            if _leader_is_clear(route, barriers, clear):
+                return route
+            # A leader that only comes too near to a line is better than one that crosses it.
+            conflicts = _leader_crossings(route, barriers, clear) or 0.5
+            if best is None or conflicts < best[0]:
+                best = conflicts, route
+    return best[1] if best else None
 
 
 def _font(bold: bool = False) -> str:
@@ -485,7 +734,7 @@ class LightingRCPGenerator(BaseGenerator):
         from app.services.generators.floor_plan_pdf_generator import compile_plan_furniture
 
         furniture_by_floor = compile_plan_furniture(input_data)
-        failures = []
+        failures: list[str] = []
         portrait_a3: GeneratorResult | None = None
         for sheet_size, orientation in _rcp_sheet_candidates(input_data):
             try:
@@ -498,8 +747,10 @@ class LightingRCPGenerator(BaseGenerator):
                 if portrait_a3 is not None:
                     return portrait_a3
                 continue
+            # Say why a smaller sheet was not used.
+            result.metadata["skipped_sheets"] = failures
             scales = [row["drawing_scale"] for row in result.metadata["pages"] if row["drawing_scale"] is not None]
-            if (sheet_size, orientation) == ("A3", "portrait") and max(scales, default=50) > 50:
+            if (sheet_size, orientation) == ("A3", "portrait") and max(scales, default=50) > A3_PLAN_SCALE_LIMIT:
                 portrait_a3 = result
                 continue
             if portrait_a3 is not None and max(scales, default=50) > 50:
@@ -517,7 +768,7 @@ class LightingRCPGenerator(BaseGenerator):
         sheet_orientation = "portrait" if page_size[1] > page_size[0] else "landscape"
         buf = io.BytesIO()
         geo = input_data.geometry_data or load_geometry(input_data.spec_json)
-        c = pdf_canvas.Canvas(buf, pagesize=page_size)
+        c = _SheetCanvas(buf, pagesize=page_size)
 
         audit_tag = build_audit_tag(
             input_data.project_code,
@@ -580,6 +831,7 @@ class LightingRCPGenerator(BaseGenerator):
             furniture = None
             if furniture_by_floor is not None:
                 furniture = furniture_by_floor.get(view.floor_number, []) if view.floor_number is not None else []
+            label_report: dict[str, Any] = {}
             drawing_scale = self._draw_rcp_sheet(
                 c=c,
                 page_size=page_size,
@@ -594,11 +846,13 @@ class LightingRCPGenerator(BaseGenerator):
                 sheet_count=len(views),
                 finish_tags=finish_tags,
                 furniture=furniture,
+                label_report=label_report,
             )
             pages.append({"sheet_index": index, "floor_number": view.floor_number,
                           "drawing_scale": drawing_scale,
                           "room_ids": [str(room["id"]) for room in view.rooms],
-                          "device_ids": [str(device.id) for device in view.devices]})
+                          "device_ids": [str(device.id) for device in view.devices],
+                          **label_report})
         scales = {page["drawing_scale"] for page in pages}
         zone_report: dict[str, Any] | None = None
         parameters = input_data.spec_json.get("preliminary_ceiling_parameter_register")
@@ -607,12 +861,12 @@ class LightingRCPGenerator(BaseGenerator):
             zones = ceiling_zones(input_data.dxf_composition, finishes, finish_tags, parameters, [
                 {"id": str(d.id), "floor_number": d.floor_number, "x_mm": d.x_mm, "y_mm": d.y_mm} for d in light_devices])
             try:
-                zone_pages = draw_ceiling_zone_sheets(c, page_size, sheet_size, audit_tag, zones,
-                                                      project_name=input_data.project_name,
-                                                      project_code=input_data.project_code)
+                zone_pages, zone_orientation = _draw_zone_sheets(
+                    c, page_size, sheet_size, audit_tag, zones,
+                    project_name=input_data.project_name, project_code=input_data.project_code)
             except ValueError as error:
                 raise RCPLayoutCapacityError(str(error)) from error
-            zone_report = {"pages": zone_pages, "totals": [
+            zone_report = {"pages": zone_pages, "sheet_orientation": zone_orientation, "totals": [
                 {**row, "bill_m2": round(row["bill_m2"], 4), "clear_m2": round(row["clear_m2"], 4)}
                 for row in zone_totals(zones)]}
         lamp_pages: list[dict[str, Any]] = []
@@ -630,6 +884,7 @@ class LightingRCPGenerator(BaseGenerator):
             self._draw_ceiling_material_register(
                 c, page_size, finish_tags, audit_tag, views=views, finishes=finishes, spec=input_data.spec_json,
                 lighting=(input_data.calc_results.get("electrical") or {}).get("lighting_review"),
+                run_on=True,
             )
 
         c.save()
@@ -745,22 +1000,42 @@ class LightingRCPGenerator(BaseGenerator):
             stroke=1,
         )
 
-    def _draw_plan_label(
-        self, c: pdf_canvas.Canvas, *, lines: list[str], anchor: PaperPoint,
+    def _find_plan_label(
+        self, *, lines: list[str], anchor: PaperPoint,
         allowed: PaperBounds, height_mm: float,
         occupied: list[PaperBounds], segments: list[PaperSegment],
         room_label: bool = False,
         room_label_leader: bool = False,
-        fallback_allowed: PaperBounds | None = None,
         wall_segments: list[PaperSegment] | None = None,
         label_obstacles: list[PaperSegment] | None = None,
         other_rooms: list[list[PaperPoint]] | None = None,
-    ) -> None:
+        leader_barriers: Sequence[PaperSegment] = (),
+        clear_only: bool = False,
+        fine: bool = False,
+        detour: bool = False,
+        near: PaperPoint | None = None,
+        room: Sequence[PaperPoint] | None = None,
+        symbol: bool = True,
+    ) -> _PlacedLabel | None:
+        """Find a readable place in `allowed` without drawing. The fewest leader crossings win, then the nearest.
+
+        `clear_only` refuses a leader that meets a barrier. `detour` also tries routes with more bends.
+
+        `allowed` is a rectangle. `room` also keeps the label inside a room of any shape.
+        Without a `symbol` at the anchor, the leader counts crossings from its first point.
+        """
+        from shapely import prepare
         from shapely.geometry import Polygon, box
         from shapely.ops import unary_union
 
         # A name printed inside another room reads as the name of that room, even with a leader.
         elsewhere = unary_union([Polygon(outline).buffer(0) for outline in other_rooms or []])
+        room_area = Polygon(room).buffer(1e-3, join_style="mitre") if room else None
+        if room_area is not None:
+            if room_area.covers(box(*allowed)):
+                room_area = None  # The rectangle check is enough.
+            else:
+                prepare(room_area)
         font = _font(bold=room_label)
         size = _paper_font_size(font, height_mm)
         max_width = min(75.0 * mm, allowed[2] - allowed[0] - 4.0 * mm)
@@ -771,92 +1046,240 @@ class LightingRCPGenerator(BaseGenerator):
         width = max(pdfmetrics.stringWidth(line, font, size) for line in wrapped)
         step = ascent - descent + 1.0 * mm
         height = ascent - descent + (len(wrapped) - 1) * step
-        if room_label and not room_label_leader:
+        origin = near or anchor
+        inside_only = room_label and not room_label_leader
+
+        def grid(pitch: float) -> list[PaperPoint]:
+            available_w = allowed[2] - allowed[0] - width - 2 * mm
+            available_h = allowed[3] - allowed[1] - height - 2 * mm
+            if available_w < 0 or available_h < 0:
+                return []
+            steps_x = max(1, int(available_w / pitch))
+            steps_y = max(1, int(available_h / pitch))
+            points = [(allowed[0] + mm + width / 2 + available_w * x / steps_x,
+                       allowed[1] + mm + height / 2 + available_h * y / steps_y)
+                      for x in range(steps_x + 1) for y in range(steps_y + 1)]
+            return sorted(points, key=lambda point: ((point[0] - origin[0]) ** 2
+                                                     + (point[1] - origin[1]) ** 2, point))
+
+        if fine:
+            candidates = grid((1 if min(allowed[2] - allowed[0], allowed[3] - allowed[1]) < 40 * mm else 2) * mm)
+        elif inside_only:
             candidates = [
                 (allowed[0] + (allowed[2] - allowed[0]) * x / 10,
                  allowed[1] + (allowed[3] - allowed[1]) * y / 10)
                 for x in range(1, 10) for y in range(1, 10)
             ]
-            candidates.sort(key=lambda point: ((point[0] - anchor[0]) ** 2 + (point[1] - anchor[1]) ** 2, point))
+            candidates.sort(key=lambda point: ((point[0] - origin[0]) ** 2 + (point[1] - origin[1]) ** 2, point))
         else:
             candidates = [(anchor[0] + dx * radius * mm, anchor[1] + dy * radius * mm)
                            for radius in (8, 12, 18, 25, 35)
                            for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (-1, 1), (1, -1), (-1, -1))]
-            available_w = allowed[2] - allowed[0] - width - 2 * mm
-            available_h = allowed[3] - allowed[1] - height - 2 * mm
-            if available_w >= 0 and available_h >= 0:
-                steps_x = max(1, int(available_w / (5 * mm)))
-                steps_y = max(1, int(available_h / (5 * mm)))
-                fallback = [(allowed[0] + mm + width / 2 + available_w * x / steps_x,
-                             allowed[1] + mm + height / 2 + available_h * y / steps_y)
-                            for x in range(steps_x + 1) for y in range(steps_y + 1)]
-                fallback.sort(key=lambda point: ((point[0] - anchor[0]) ** 2
-                                                  + (point[1] - anchor[1]) ** 2, point))
-                candidates.extend(fallback)
+            candidates.extend(grid(5 * mm))
+        # Labels and leaders stay between the anchor and the allowed area. Ink further away cannot matter.
+        reach = (min(allowed[0], anchor[0]) - 4 * mm, min(allowed[1], anchor[1]) - 4 * mm,
+                 max(allowed[2], anchor[0]) + 4 * mm, max(allowed[3], anchor[1]) + 4 * mm)
+
+        def within_reach(rows: Sequence[PaperSegment] | None) -> list[PaperSegment]:
+            return [row for row in rows or () if _segment_crosses_bounds(row, reach)]
+
+        occupied = [area for area in occupied if _overlaps(area, reach)]
+        segments, walls = within_reach(segments), within_reach(wall_segments)
+        obstacles, barriers = within_reach(label_obstacles), within_reach(leader_barriers)
+        clear = SYMBOL_CLEAR_MM * mm if symbol and not room_label else 0.0
+        grid_routes: _LeaderGrid | None = None
         # When placing fallback labels outside tight rooms, prefer positions
         # that do not cross room boundary wall lines first.
         candidate_passes = [(False, True), (False, False)] if wall_segments else [(False, False)]
         if not elsewhere.is_empty:
             candidate_passes.insert(0, (True, bool(wall_segments)))
         for avoid_rooms, avoid_walls in candidate_passes:
+            best: _PlacedLabel | None = None
             for x, y in candidates:
                 bounds = (x - width / 2, y - height / 2, x + width / 2, y + height / 2)
-                if not (allowed[0] + mm <= bounds[0] and allowed[1] + mm <= bounds[1]
-                        and bounds[2] <= allowed[2] - mm and bounds[3] <= allowed[3] - mm):
+                if not (allowed[0] + mm <= bounds[0] + 1e-6 and allowed[1] + mm <= bounds[1] + 1e-6
+                        and bounds[2] <= allowed[2] - mm + 1e-6 and bounds[3] <= allowed[3] - mm + 1e-6):
                     continue
                 if any(_overlaps(bounds, obstacle, clearance=2.0 * mm) for obstacle in occupied):
                     continue
                 expanded = (bounds[0] - mm, bounds[1] - mm, bounds[2] + mm, bounds[3] + mm)
+                if room_area is not None and not room_area.covers(box(*expanded)):
+                    continue
                 if any(_segment_crosses_bounds(segment, expanded) for segment in segments):
                     continue
-                if label_obstacles and any(
-                    _segment_crosses_bounds(segment, expanded) for segment in label_obstacles
-                ):
+                if any(_segment_crosses_bounds(segment, expanded) for segment in obstacles):
                     continue
-                if avoid_walls and wall_segments and any(
-                    _segment_crosses_bounds(wseg, expanded) for wseg in wall_segments
-                ):
+                if avoid_walls and any(_segment_crosses_bounds(segment, expanded) for segment in walls):
                     continue
                 if avoid_rooms and elsewhere.intersects(box(*expanded)):
                     continue
-                leader = [] if room_label and not room_label_leader else _label_leader(anchor, bounds, occupied, segments)
-                if leader is None:
+                leader = [] if inside_only else _label_leader(anchor, bounds, occupied, segments, barriers, clear)
+                if detour and clear and (leader is None or not _leader_is_clear(leader, barriers, clear)):
+                    if grid_routes is None:
+                        grid_routes = _LeaderGrid(anchor, allowed, [
+                            area for area in occupied
+                            if not (area[0] <= anchor[0] <= area[2] and area[1] <= anchor[1] <= area[3])
+                        ], segments, barriers)
+                    leader = grid_routes.route(bounds)
+                if leader is None or clear_only and not _leader_is_clear(leader, barriers, clear):
                     continue
-                c.saveState()
-                if leader:
-                    c.setStrokeColorRGB(0.25, 0.25, 0.25)
-                    c.setLineWidth(0.15 * mm)
-                    for start, end in leader:
-                        c.line(*start, *end)
-                    c.setFillColorRGB(0.25, 0.25, 0.25)
-                    c.circle(*anchor, 0.35 * mm, fill=1, stroke=0)
-                    segments.extend(leader)
-                c.setFont(font, size)
-                c.setFillColorRGB(0.1, 0.1, 0.1)
-                baseline = bounds[3] - ascent
-                for line in wrapped:
-                    c.drawString(bounds[0], baseline, line)
-                    baseline -= step
-                c.restoreState()
-                occupied.append(bounds)
-                return
-        if fallback_allowed is not None and fallback_allowed != allowed:
-            return self._draw_plan_label(
-                c, lines=lines, anchor=anchor, allowed=fallback_allowed, height_mm=height_mm,
-                occupied=occupied, segments=segments, room_label=room_label, wall_segments=wall_segments,
-                room_label_leader=room_label_leader,
-                label_obstacles=label_obstacles, other_rooms=other_rooms,
+                crossings = _leader_crossings(leader, barriers, clear)
+                if best is None or crossings < best.crossings:
+                    best = _PlacedLabel(tuple(wrapped), font, size, ascent, step, bounds, anchor,
+                                        tuple(leader), crossings)
+                if not crossings:
+                    break
+            if best is not None:
+                return best
+        return None
+
+    @staticmethod
+    def _reserve_label(label: _PlacedLabel, occupied: list[PaperBounds], segments: list[PaperSegment]) -> None:
+        occupied.append(label.bounds)
+        segments.extend(label.leader)
+
+    @staticmethod
+    def _draw_placed_label(c: pdf_canvas.Canvas, label: _PlacedLabel) -> None:
+        c.saveState()
+        if label.leader:
+            c.setStrokeColorRGB(0.25, 0.25, 0.25)
+            c.setLineWidth(0.15 * mm)
+            for start, end in label.leader:
+                c.line(*start, *end)
+            c.setFillColorRGB(0.25, 0.25, 0.25)
+            c.circle(*label.anchor, 0.35 * mm, fill=1, stroke=0)
+        c.setFont(label.font, label.size)
+        c.setFillColorRGB(0.1, 0.1, 0.1)
+        baseline = label.bounds[3] - label.ascent
+        for line in label.lines:
+            c.drawString(label.bounds[0], baseline, line)
+            baseline -= label.step
+        c.restoreState()
+
+    def _draw_plan_label(
+        self, c: pdf_canvas.Canvas, *, lines: list[str], anchor: PaperPoint,
+        allowed: PaperBounds, height_mm: float,
+        occupied: list[PaperBounds], segments: list[PaperSegment],
+        room_label: bool = False,
+        room_label_leader: bool = False,
+        fallback_allowed: PaperBounds | None = None,
+        wall_segments: list[PaperSegment] | None = None,
+        label_obstacles: list[PaperSegment] | None = None,
+        other_rooms: list[list[PaperPoint]] | None = None,
+        leader_barriers: Sequence[PaperSegment] = (),
+        room: Sequence[PaperPoint] | None = None,
+        symbol: bool = True,
+    ) -> _PlacedLabel:
+        def find(area: PaperBounds, *, clear_only: bool = False, fine: bool = False,
+                 detour: bool = False) -> _PlacedLabel | None:
+            return self._find_plan_label(
+                lines=lines, anchor=anchor, allowed=area, height_mm=height_mm, occupied=occupied,
+                segments=segments, room_label=room_label, room_label_leader=room_label_leader,
+                wall_segments=wall_segments, label_obstacles=label_obstacles, other_rooms=other_rooms,
+                leader_barriers=leader_barriers, clear_only=clear_only, fine=fine, detour=detour,
+                # Only the fallback area reaches outside the room.
+                room=room if area == allowed else None, symbol=symbol,
             )
-        raise RCPLayoutCapacityError(
-            "RCP labels cannot fit readably; source needs a detail/continuation view: "
-            f"lines={lines!r} height_mm={height_mm:g} allowed={allowed!r} "
-            f"occupied={len(occupied)} segments={len(segments)}"
-        )
+
+        placed: _PlacedLabel | None = None
+        if leader_barriers:
+            # Search the whole room for a clear leader before one that crosses a door or a wall.
+            placed = find(allowed, clear_only=True)
+            if placed is None and fallback_allowed is not None:
+                placed = (find(allowed, clear_only=True, fine=True)
+                          or find(allowed, clear_only=True, fine=True, detour=True)
+                          # A switch on a wall can have its only clear place on the other side of that wall.
+                          or find(fallback_allowed, clear_only=True)
+                          or find(fallback_allowed, clear_only=True, fine=True)
+                          or find(allowed, fine=True))
+        placed = placed or find(allowed)
+        if placed is None and fallback_allowed is not None and fallback_allowed != allowed:
+            placed = find(fallback_allowed)
+        if placed is None:
+            raise RCPLayoutCapacityError(
+                "RCP labels cannot fit readably; source needs a detail/continuation view: "
+                f"lines={lines!r} height_mm={height_mm:g} allowed={allowed!r} "
+                f"occupied={len(occupied)} segments={len(segments)}"
+            )
+        self._reserve_label(placed, occupied, segments)
+        self._draw_placed_label(c, placed)
+        return placed
+
+    def _plan_room_caption(
+        self, captions: Sequence[_RoomCaption], *, anchor: PaperPoint, allowed: PaperBounds,
+        occupied: list[PaperBounds], segments: list[PaperSegment],
+        door_lines: list[PaperSegment], wall_lines: list[PaperSegment],
+        tags: Sequence[tuple[str, PaperPoint, bool]], tag_height_mm: float,
+        room: Sequence[PaperPoint] | None = None,
+    ) -> tuple[_RoomCaption, _PlacedLabel, dict[str, _PlacedLabel]] | None:
+        """Take the first caption that leaves every device tag of the room a clear place in the room.
+
+        `tags` holds the text, the symbol position and whether the symbol is a switch.
+        The result also holds the places found for these tags. A tag without a clear place is not in it.
+        `allowed` is the box around `room`. An L-shaped room does not fill it.
+        """
+        from shapely.geometry import Point, Polygon
+
+        barriers = [*wall_lines, *door_lines]
+        area = Polygon(room).buffer(1e-3) if room else None
+        # A stair symbol can stand in the box but outside the room. Its tag is not bound to the room.
+        homes = {text: room if area is not None and area.covers(Point(point)) else None for text, point, _ in tags}
+
+        def place_tags(label: _PlacedLabel) -> dict[str, _PlacedLabel]:
+            order = list(tags)
+            moved: set[str] = set()
+            most: dict[str, _PlacedLabel] = {}
+            while True:
+                used, lines = [*occupied, label.bounds], list(segments)
+                placed: dict[str, _PlacedLabel] = {}
+                for text, point, is_switch in order:
+                    for fine, detour in ((False, False), (True, False), (True, True)):
+                        tag = self._find_plan_label(
+                            lines=[text], anchor=point, allowed=allowed, height_mm=tag_height_mm,
+                            occupied=used, segments=lines, label_obstacles=door_lines,
+                            wall_segments=wall_lines if is_switch else None,
+                            leader_barriers=barriers, clear_only=True, fine=fine, detour=detour, room=homes[text],
+                        )
+                        if tag is not None:
+                            self._reserve_label(tag, used, lines)
+                            placed[text] = tag
+                            break
+                if len(placed) > len(most):
+                    most = placed
+                # The tag with the fewest places goes first. Each tag moves to the front once.
+                late = next((row for row in order if row[0] not in placed and row[0] not in moved), None)
+                if late is None:
+                    return most
+                moved.add(late[0])
+                order.remove(late)
+                order.insert(0, late)
+
+        left, bottom, right, top = allowed
+        corners = [(left, top), (right, top), (left, bottom), (right, bottom)]
+        best: tuple[_RoomCaption, _PlacedLabel, dict[str, _PlacedLabel]] | None = None
+        for caption in captions:
+            for near in (anchor, *corners) if caption.fine else (anchor,):
+                try:
+                    label = self._find_plan_label(
+                        lines=caption.lines, anchor=anchor, allowed=allowed, height_mm=caption.height_mm,
+                        occupied=occupied, segments=segments, room_label=True,
+                        label_obstacles=door_lines, fine=caption.fine, near=near, room=room,
+                    )
+                except RCPLayoutCapacityError:
+                    label = None
+                if label is None:
+                    break
+                placed = place_tags(label)
+                if best is None or len(placed) > len(best[2]):
+                    best = caption, label, placed
+                if len(placed) == len(tags):
+                    return best
+        return best
 
     def _draw_ceiling_material_register(
         self, c: pdf_canvas.Canvas, page_size: tuple[float, float], finish_tags: dict[str, str], audit_tag: str,
         *, views: list[_RCPFloorView] | None = None, finishes: dict[str, Any] | None = None,
-        spec: dict[str, Any] | None = None, lighting: dict[str, Any] | None = None,
+        spec: dict[str, Any] | None = None, lighting: dict[str, Any] | None = None, run_on: bool = False,
     ) -> None:
         width, height = page_size
         typo = SheetTypography.for_page(page_size)
@@ -869,6 +1292,9 @@ class LightingRCPGenerator(BaseGenerator):
         code_col = left + 36.0 * k * mm
         row_pitch = size * 1.55
         y = 0.0
+        # The issued plan keeps its A3 sheet, so its register may take another page. Without `run_on`,
+        # a crowded A3 register asks for the next sheet size.
+        run_on = run_on or _sheet_name_from_page_size(page_size)[0] != "A3"
 
         def open_page(title: str = "E3 · CEILING MATERIAL REGISTER") -> None:
             nonlocal y
@@ -887,8 +1313,7 @@ class LightingRCPGenerator(BaseGenerator):
             y -= row_pitch * 1.2
 
         def continue_page(reason: str) -> None:
-            # A crowded A3 register still asks for the next sheet size first. From A2 up it runs on to another page.
-            if _sheet_name_from_page_size(page_size)[0] == "A3":
+            if not run_on:
                 raise RCPLayoutCapacityError(reason)
             open_page("E3 · CEILING MATERIAL REGISTER (CONTINUED)")
 
@@ -922,7 +1347,7 @@ class LightingRCPGenerator(BaseGenerator):
             if heading:
                 headings[:] = fields
             # A heading never stays alone at the foot of a page.
-            if y < left + row_pitch * (3 if heading and _sheet_name_from_page_size(page_size)[0] != "A3" else 1):
+            if y < left + row_pitch * (3 if heading and run_on else 1):
                 continue_page("E3 ceiling register exceeds paper height")
                 if not heading:
                     draw_row(list(headings), heading=True)
@@ -1225,6 +1650,7 @@ class LightingRCPGenerator(BaseGenerator):
         sheet_index: int = 1,
         sheet_count: int = 1,
         furniture: list[dict[str, Any]] | None = None,
+        label_report: dict[str, Any] | None = None,
     ) -> int | None:
         page_w, page_h = page_size
         sheet_size_name, sheet_orient = _sheet_name_from_page_size(page_size)
@@ -1259,7 +1685,8 @@ class LightingRCPGenerator(BaseGenerator):
             vp_w_mm = max(full_body_w - 4.0 * k, 40.0)
             vp_h_mm = max(strip_h - 14.0 * k, 30.0)
         else:
-            vp_w_mm = max(plan_w_mm - 10.0 * k, 40.0)
+            # The scale choice adds its own 5 % margin. A narrow portrait column has no width to spare twice.
+            vp_w_mm = max(plan_w_mm - (0.0 if is_portrait else 10.0 * k), 40.0)
             vp_h_mm = max(plan_h_mm - 18.0 * k, 40.0)
 
         if ultra_wide_landscape:
@@ -1500,7 +1927,28 @@ class LightingRCPGenerator(BaseGenerator):
         room_text_mm = max(ROOM_TEXT_MM * k, 3.55 * k)
         tag_text_mm = max(BODY_TEXT_MM * k, 2.65 * k)
 
-        room_label_regions: dict[str, tuple[PaperPoint, PaperBounds]] = {}
+        leader_barriers = [*room_wall_segments, *door_ink]
+        crossed: list[dict[str, Any]] = []
+
+        def note_crossings(label: _PlacedLabel) -> None:
+            if label.crossings:
+                crossed.append({"label": " ".join(label.lines), "crossings": label.crossings})
+
+        planned_tags: dict[str, _PlacedLabel] = {}
+
+        def draw_tag(tag: str, point: PaperPoint, **search: Any) -> None:
+            label = planned_tags.get(tag)
+            if label is None:
+                label = self._draw_plan_label(
+                    c, lines=[tag], anchor=point, height_mm=tag_text_mm, occupied=occupied, segments=control_segments,
+                    fallback_allowed=(draw_left, draw_bottom, draw_right, draw_top), leader_barriers=leader_barriers,
+                    **search)
+            else:
+                self._draw_placed_label(c, label)
+            note_crossings(label)
+
+        room_keys: dict[str, str] = {}
+        room_label_regions: dict[str, tuple[PaperPoint, PaperBounds, list[PaperPoint]]] = {}
         room_notes: list[str] = unresolved_controls
         for rid, verts in room_verts.items():
             if len(verts) < 3:
@@ -1523,7 +1971,8 @@ class LightingRCPGenerator(BaseGenerator):
             room_left, room_bottom = _to_pdf(min(v.x_m for v in verts), min(v.y_m for v in verts))
             room_right, room_top = _to_pdf(max(v.x_m for v in verts), max(v.y_m for v in verts))
             label_area = (room_left, room_bottom, room_right, room_top)
-            room_label_regions[rid] = ((cpx, cpy), label_area)
+            room_outline = [_to_pdf(v.x_m, v.y_m) for v in verts]
+            room_label_regions[rid] = ((cpx, cpy), label_area, room_outline)
             finish = finishes.get(str(rid))
             if finish:
                 digits = 2 if math.isclose(finish.height_mm % 10, 0., abs_tol=.0001) else 3
@@ -1537,30 +1986,46 @@ class LightingRCPGenerator(BaseGenerator):
                 (room_name, tag_text_mm),
                 (short_name, tag_text_mm),
             ))
-            captions = (
-                (([room_name, finish_label], room_text_mm, True),)
-                if finish_label else ()
-            ) + tuple(([label], size, False) for label, size in alternatives)
-            for lines, size, shows_finish in captions:
-                try:
-                    self._draw_plan_label(
-                        c, lines=lines, anchor=(cpx, cpy), allowed=label_area,
-                        height_mm=size, occupied=occupied, segments=control_segments,
-                        label_obstacles=door_ink,
-                        room_label=True,
-                    )
-                except RCPLayoutCapacityError:
-                    continue
-                if not shows_finish and finish_label:
+            room_key = f"R{len(room_keys) + 1}"
+            captions = [
+                *([_RoomCaption([room_name, finish_label], room_text_mm, shows_finish=True)] if finish_label else []),
+                *(_RoomCaption([label], size) for label, size in alternatives),
+                *(_RoomCaption([label], tag_text_mm, fine=True) for label in dict.fromkeys((room_name, short_name))),
+                *([_RoomCaption(short_name.split(), tag_text_mm, fine=True)] if len(short_name.split()) == 2 else []),
+                # A key inside the room is clearer than a leader through walls and doors.
+                _RoomCaption([room_key], tag_text_mm, is_key=True, fine=True),
+            ]
+            tags = [
+                (names[str(device.id)], point, _is_switch(device))
+                for names, group in ((light_tag_by_id, light_devices), (switch_tag_by_id, switch_devices))
+                for device in group
+                for point in [_to_pdf(device.x_mm / MM_PER_M, device.y_mm / MM_PER_M)]
+                if names[str(device.id)] not in planned_tags
+                and (room_left <= point[0] <= room_right and room_bottom <= point[1] <= room_top
+                    if device.properties.get("stair_shaft_id") else str(device.room_id or "") == str(rid))
+            ]
+            planned = self._plan_room_caption(
+                captions, anchor=(cpx, cpy), allowed=label_area, occupied=occupied, segments=control_segments,
+                door_lines=door_ink, wall_lines=room_wall_segments, tags=tags, tag_height_mm=tag_text_mm,
+                room=room_outline,
+            )
+            if planned is not None:
+                caption, label, placed_tags = planned
+                self._draw_placed_label(c, label)
+                # Later rooms and tags keep clear of these places. The tags are drawn over their symbols below.
+                for reserved in (label, *placed_tags.values()):
+                    self._reserve_label(reserved, occupied, control_segments)
+                planned_tags.update(placed_tags)
+                if caption.is_key:
+                    room_keys[room_key] = room_name
+                    room_notes.append(" / ".join(filter(None, [room_key, room_name, finish_label])))
+                elif not caption.shows_finish and finish_label:
                     room_notes.append(f"{room_name} / {finish_label}")
-                elif lines[0] != room_name:
-                    room_notes.append(f"{lines[0]} / {room_name}")
-                break
+                elif not caption.shows_finish and " ".join(caption.lines) != room_name:
+                    room_notes.append(f"{' '.join(caption.lines)} / {room_name}")
             else:
-                caption_target = _room_leader_anchor(
-                    (cpx, cpy), [_to_pdf(v.x_m, v.y_m) for v in verts], occupied,
-                )
-                self._draw_plan_label(
+                caption_target = _room_leader_anchor((cpx, cpy), room_outline, occupied)
+                note_crossings(self._draw_plan_label(
                     c, lines=[room_name], anchor=caption_target,
                     allowed=(draw_left, draw_bottom, draw_right, draw_top),
                     height_mm=tag_text_mm, occupied=occupied, segments=control_segments,
@@ -1568,12 +2033,13 @@ class LightingRCPGenerator(BaseGenerator):
                     label_obstacles=door_ink,
                     other_rooms=[[_to_pdf(v.x_m, v.y_m) for v in outline] for other, outline in room_verts.items()
                                  if other != rid and len(outline) >= 3],
-                )
+                    leader_barriers=leader_barriers,
+                ))
                 if finish_label:
                     room_notes.append(f"{room_name} / {finish_label}")
 
         schedule_rows: list[tuple[str, str, str]] = []
-        for rid, ((cpx, cpy), label_area) in room_label_regions.items():
+        for rid, (center, label_area, room_outline) in room_label_regions.items():
             rm_name = str((room_by_id.get(str(rid)) or {}).get("name") or "Room")
             room_lights = [d for d in light_devices if str(d.room_id or "") == str(rid)]
             for device in room_lights:
@@ -1585,30 +2051,23 @@ class LightingRCPGenerator(BaseGenerator):
                 tag = light_tag_by_id[str(device.id)]
                 ckt_str = str(device.circuit_id or "CKT")
                 schedule_rows.append((tag, device.label or "UNNAMED SOURCE", f"{rm_name} / {ckt_str}"))
-                self._draw_plan_label(
-                    c,
-                    lines=[tag],
-                    anchor=(fpx, fpy),
-                    allowed=label_area,
-                    height_mm=tag_text_mm,
-                    occupied=occupied,
-                    segments=control_segments,
-                    label_obstacles=door_ink,
-                    fallback_allowed=(draw_left, draw_bottom, draw_right, draw_top),
-                )
+                draw_tag(tag, (fpx, fpy), allowed=label_area, label_obstacles=door_ink, room=room_outline)
 
             if not room_lights:
-                self._draw_plan_label(
+                note_crossings(self._draw_plan_label(
                     c,
                     lines=["LIGHTING NEEDS DATA"],
-                    anchor=(cpx, cpy),
+                    anchor=_room_note_anchor(center, room_outline, occupied),
                     allowed=label_area,
                     height_mm=tag_text_mm,
                     occupied=occupied,
                     segments=control_segments,
                     label_obstacles=door_ink,
                     fallback_allowed=(draw_left, draw_bottom, draw_right, draw_top),
-                )
+                    leader_barriers=leader_barriers,
+                    room=room_outline,
+                    symbol=False,
+                ))
 
             room_switches = [d for d in switch_devices if str(d.room_id or "") == str(rid)]
             for switch in room_switches:
@@ -1624,18 +2083,8 @@ class LightingRCPGenerator(BaseGenerator):
                 c.drawPath(p, fill=1, stroke=1)
                 tag = switch_tag_by_id[str(switch.id)]
                 schedule_rows.append((tag, switch.label or "UNNAMED SOURCE", f"{rm_name} {control_group(switch)}"))
-                self._draw_plan_label(
-                    c,
-                    lines=[tag],
-                    anchor=(spx, spy),
-                    allowed=label_area,
-                    height_mm=tag_text_mm,
-                    occupied=occupied,
-                    segments=control_segments,
-                    label_obstacles=door_ink,
-                    fallback_allowed=(draw_left, draw_bottom, draw_right, draw_top),
-                    wall_segments=room_wall_segments,
-                )
+                draw_tag(tag, (spx, spy), allowed=label_area, label_obstacles=door_ink,
+                         wall_segments=room_wall_segments, room=room_outline)
 
                 properties = switch.properties if isinstance(switch.properties, dict) else {}
                 controlled_ids = properties.get("controlled_device_ids", [])
@@ -1670,7 +2119,6 @@ class LightingRCPGenerator(BaseGenerator):
                 symbol.close()
                 c.drawPath(symbol, fill=1, stroke=1)
                 tag = switch_tag_by_id[str(device.id)]
-            lines = [tag]
             extra_note = "Stairwell"
             if _is_switch(device):
                 extra_note = f"Stairwell {control_group(device)}"
@@ -1679,16 +2127,10 @@ class LightingRCPGenerator(BaseGenerator):
                     if target.floor_number == floor_number:
                         draw_control(str(device.id), str(target.id))
             schedule_rows.append((tag, device.label or "UNNAMED SOURCE", extra_note))
-            self._draw_plan_label(
-                c,
-                lines=lines,
-                anchor=(px_d, py_d),
-                allowed=(draw_left, draw_bottom, draw_right, draw_top),
-                height_mm=tag_text_mm,
-                occupied=occupied,
-                segments=control_segments,
-                label_obstacles=door_ink,
-            )
+            reach = STAIR_TAG_REACH_MM * mm
+            draw_tag(tag, (px_d, py_d), label_obstacles=[*door_ink, *room_wall_segments],
+                     allowed=(max(draw_left, px_d - reach), max(draw_bottom, py_d - reach),
+                              min(draw_right, px_d + reach), min(draw_top, py_d + reach)))
 
         if finishes or floor_layout is not None:
             from shapely import get_parts
@@ -1753,9 +2195,12 @@ class LightingRCPGenerator(BaseGenerator):
                     " (conduit: E-04)" if ((input_data.calc_results or {}).get("electrical") or {}).get(
                         "branch_run_levels") else ""),
                 *([f"NO SWITCH: {' '.join(unswitched)}"] if unswitched else []),
+                *(["R# = Room name key"] if room_keys else []),
             ],
             typo=typo,
         )
+        if label_report is not None:
+            label_report.update(leader_crossings=crossed, room_keys=room_keys)
         return drawing_scale
 
     def _draw_title_block(

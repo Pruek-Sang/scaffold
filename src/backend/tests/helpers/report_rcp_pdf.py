@@ -8,7 +8,7 @@ from typing import Any
 
 import networkx as nx
 import pymupdf
-from shapely.geometry import Polygon
+from shapely.geometry import LineString, Point, Polygon
 
 from app.services.generators.base import GeneratorInput
 from app.services.generators.electrical_symbol_registry import lighting_plan_device_kind
@@ -65,6 +65,79 @@ def room_outline_paths(page) -> list[dict[str, Any]]:
         if closed and path["width"] > 0:
             paths.append(path)
     return paths
+
+
+def door_ink(page) -> tuple[list[LineString], list[LineString]]:
+    """Return the printed door leaves and swing arcs. They are drawn before the first room outline."""
+    first = min(path["seqno"] for path in room_outline_paths(page))
+    leaves, arcs = [], []
+    for path in page.get_drawings():
+        # PyMuPDF reports a grey stroke as three equal RGB values.
+        if path["seqno"] >= first or not _color(path["color"], (.72, .72, .72)):
+            continue
+        curve = []
+        for item in path["items"]:
+            if item[0] == "l":
+                leaves.append(LineString([tuple(item[1]), tuple(item[2])]))
+            elif item[0] == "c":
+                a, b, c, d = item[1:]
+                curve.extend(
+                    tuple(a * (1 - t) ** 3 + b * 3 * t * (1 - t) ** 2 + c * 3 * t ** 2 * (1 - t) + d * t ** 3)
+                    for t in (step / 12 for step in range(13)))
+        if curve:
+            arcs.append(LineString(curve))
+    return leaves, arcs
+
+
+def symbol_targets(page) -> list[Point]:
+    """Return the points where a tag leader meets a printed lamp or switch symbol."""
+    targets = []
+    for path in page.get_drawings():
+        if not _color(path["color"], RCP_SYMBOL_INK):
+            continue
+        rect = path["rect"]
+        for fill, width, height, y in ((RCP_LIGHT_FILL, 6., 6., (rect.y0 + rect.y1) / 2),
+                                       (RCP_SYMBOL_INK, 4., 3., rect.y0)):
+            if (_color(path["fill"], fill) and abs(rect.width / POINTS_PER_MM - width) < .01
+                    and abs(rect.height / POINTS_PER_MM - height) < .01):
+                targets.append(Point((rect.x0 + rect.x1) / 2, y))
+    return targets
+
+
+def plan_leaders(page) -> list[dict[str, Any]]:
+    """Read every printed label leader with the walls and door swings that it meets outside its own symbol."""
+    drawings = page.get_drawings()
+    outlines = room_outline_paths(page)
+    assert outlines, "RCP_ROOM_OUTLINES"
+    walls = [_outline(path).exterior for path in outlines]
+    leaves, arcs = door_ink(page)
+    doors = [*leaves, *arcs]
+    symbols = symbol_targets(page)
+    leaders, lines = [], []
+    for path in drawings:
+        if path["type"] == "s" and _color(path["color"], (.25, .25, .25)):
+            lines.extend(item for item in path["items"] if item[0] == "l")
+        elif lines and _color(path["fill"], (.25, .25, .25)) and path["rect"].width < POINTS_PER_MM:
+            # A dot at the target closes each leader.
+            rect = path["rect"]
+            dot = Point((rect.x0 + rect.x1) / 2, (rect.y0 + rect.y1) / 2)
+            start = next((index for index, item in enumerate(lines)
+                          if dot.distance(Point(tuple(item[1]))) < .05), None)
+            assert start is not None, "RCP_LEADER_TARGET"
+            chain = [tuple(lines[start][1]), *(tuple(item[2]) for item in lines[start:])]
+            # Only a real symbol hides the start of its leader. A note about a room has none.
+            symbol = any(dot.distance(point) < .1 * POINTS_PER_MM for point in symbols)
+            free = LineString(chain)
+            if symbol:
+                free = free.difference(dot.buffer(3.3 * POINTS_PER_MM))
+            leaders.append({
+                "symbol": symbol,
+                "target": (round(dot.x, 2), round(dot.y, 2)), "end": tuple(round(v, 2) for v in chain[-1]),
+                "walls": sum(free.intersects(line) for line in walls),
+                "doors": sum(free.intersects(line) for line in doors),
+            })
+            lines = []
+    return leaders
 
 
 def _match(expected, actual, tolerance: float, label: str) -> None:
