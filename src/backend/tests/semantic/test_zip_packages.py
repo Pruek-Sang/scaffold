@@ -155,6 +155,53 @@ def _assert_index_matches_files(archive: ZipFile, rows: list[dict[str, Any]]) ->
     assert {name: printed.get(name) for name in actual} == actual
 
 
+def _assert_cover_prints_the_whole_name() -> None:
+    """A name of up to 255 characters stays complete inside the header and moves nothing else."""
+    from datetime import datetime, timezone
+    from uuid import UUID
+
+    import pymupdf
+
+    from app.services.generators.artifact_render import artifact_render_scope
+    from app.services.package_bundles import _generate_cover_pdf
+
+    phrase = "บ้านพักอาศัยสองชั้นครอบครัวตั้งวงศ์ที่เชียงใหม่ Riverside Garden Residence Phase 2 "
+    mixed = (phrase * 5)[:251] + " END"
+    assert len(mixed) == 255
+    for audience in (*AUDIENCES, "preview"):
+        below_title = []
+        for name, smallest in (("Example", 24), (mixed, 11), ("W" * 255, 8)):
+            # One fixed time, so the other lines of the covers can be compared.
+            with artifact_render_scope(datetime(2026, 12, 27, tzinfo=timezone.utc), UUID(int=1)):
+                content = _generate_cover_pdf(name, "Q23-ZIP", audience, UUID(int=23), ("A-00", "A-12"))
+            with pymupdf.open(stream=content, filetype="pdf") as document:
+                assert len(document) == 1
+                page = document[0]
+                spans = [span for block in page.get_text("dict")["blocks"] if block["type"] == 0
+                         for line in block["lines"] for span in line["spans"] if span["text"].strip()]
+                code_top = min(span["bbox"][1] for span in spans if "Q23-ZIP" in span["text"])
+                title = [span for span in spans if span["bbox"][3] <= code_top]
+                assert "".join("".join(span["text"] for span in title).split()) == "".join(name.split())
+                assert {span["color"] for span in title} == {0xFFFFFF}
+                size, = {round(span["size"], 2) for span in title}
+                assert smallest <= size <= 24, (audience, name[:20], size)
+                lines: dict[float, pymupdf.Rect] = {}
+                for span in title:
+                    box = pymupdf.Rect(span["bbox"])
+                    assert box.x0 >= 35.5 and box.x1 <= page.rect.width - 35.5 and box.y0 >= 0, box
+                    key = round(span["origin"][1], 1)
+                    lines[key] = lines.get(key, box) | box
+                if name == "Example":
+                    assert list(lines) == [60.0]
+                else:
+                    assert len(lines) > 1
+                rows = [lines[key] for key in sorted(lines)]
+                assert all(upper.y1 <= lower.y0 for upper, lower in zip(rows, rows[1:]))
+                below_title.append([
+                    (span["text"], [round(value, 2) for value in span["bbox"]]) for span in spans if span not in title])
+        assert below_title[0] and below_title[1:] == below_title[:1] * 2
+
+
 async def _ensure_exports_in_db(
     test_engine: AsyncEngine,
     design_run_id: str,
@@ -534,6 +581,7 @@ class TestManifest:
             assert set(manifest["unavailable_codes"]) == (required | OWNER_SUPPLEMENTS) - expected
             assert "A-00" in expected, "The run issued no drawing index to compare"
             _assert_index_matches_files(archive, rows)
+        _assert_cover_prints_the_whole_name()
 
     async def test_forbidden_codes_not_present(
         self,

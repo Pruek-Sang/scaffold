@@ -114,7 +114,8 @@ from reportlab.lib.utils import simpleSplit
 from reportlab.pdfbase.pdfmetrics import getAscentDescent, stringWidth
 from reportlab.pdfgen import canvas as pdf_canvas
 from reportlab.pdfgen.pathobject import PDFPathObject
-from shapely import STRtree
+from shapely import STRtree, covers
+from shapely.creation import box as line_boxes
 from shapely.geometry import LineString, Polygon, box
 from shapely.geometry.base import BaseGeometry
 
@@ -170,6 +171,9 @@ ROOM_COLORS: dict[str, tuple[float, float, float]] = {
 }
 DEFAULT_ROOM_COLOR = (0.90, 0.90, 0.93)
 ROOM_NAME_FONT_SIZE_PT = 13.0
+ROOM_NAME_LARGE_PT = 12.0
+# Every size from the largest down to 7 pt, in half points.
+ROOM_NAME_SIZES_PT = tuple(ROOM_NAME_FONT_SIZE_PT - step / 2 for step in range(13))
 ROOM_AREA_FONT_SIZE_PT = 10.5
 ROOM_CAPTION_CLEARANCE_PT = 1.5
 ROOM_CAPTION_SEARCH_STEP_PT = 4.0
@@ -297,6 +301,148 @@ def _caption_center(
         caption = caption_at(x, y)
         if room_outline.covers(caption) and not occupied.query(caption, predicate="intersects").size:
             return x, y
+    return None
+
+
+def _clear_position(
+    center: tuple[float, float],
+    block: Sequence[_PlanLabel],
+    room_outline: Polygon,
+    obstacles: Sequence[BaseGeometry],
+) -> tuple[float, float] | None:
+    """Move a block of lines to the nearest place where every line has its full clearance.
+
+    Each line is checked by itself, so a short line may stand beside a door swing.
+    """
+    rects = [label.footprint().bounds for label in block]
+    # The exact centre is the first candidate. Avoid a full grid for an unobstructed room.
+    centred = [box(center[0] + lft, center[1] + low, center[0] + rgt, center[1] + high)
+               for lft, low, rgt, high in rects]
+    if all(room_outline.covers(rect) and not any(shape.intersects(rect) for shape in obstacles)
+           for rect in centred):
+        return center
+    near = [shape for shape in obstacles if shape.intersects(room_outline)]
+
+    def axis_positions(axis: int) -> list[float]:
+        low, high = room_outline.bounds[axis], room_outline.bounds[axis + 2]
+        start = low - min(rect[axis] for rect in rects)
+        end = high - max(rect[axis + 2] for rect in rects)
+        if start > end:
+            return []
+        steps = max(1, math.ceil((end - start) / ROOM_CAPTION_SEARCH_STEP_PT))
+        edges = {
+            round(edge, 2)
+            for shape in near for rect in rects
+            for edge in (shape.bounds[axis] - rect[axis + 2] - ROOM_CAPTION_TOUCH_GAP_PT,
+                         shape.bounds[axis + 2] - rect[axis] + ROOM_CAPTION_TOUCH_GAP_PT)
+        }
+        return sorted({
+            min(max(center[axis], start), end),
+            *(start + (end - start) * index / steps for index in range(steps + 1)),
+            *(edge for edge in edges if start <= edge <= end),
+        })
+
+    y_positions = axis_positions(1)
+    positions = sorted(
+        ((x, y) for x in axis_positions(0) for y in y_positions),
+        key=lambda point: math.dist(center, point),
+    )
+    occupied = STRtree(near)
+    for left, bottom, right, top in rects:
+        if not positions:
+            return None
+        lines = line_boxes(
+            [x + left for x, _ in positions], [y + bottom for _, y in positions],
+            [x + right for x, _ in positions], [y + top for _, y in positions],
+        )
+        blocked = {int(index) for index in occupied.query(lines, predicate="intersects")[0]}
+        inside = covers(room_outline, lines)
+        positions = [point for index, point in enumerate(positions) if inside[index] and index not in blocked]
+    return positions[0] if positions else None
+
+
+def _caption_block(rows: Sequence[tuple[str, str, float]], side: int = 0) -> list[_PlanLabel]:
+    """Stack lines around the origin: centred, or flush left (-1) or right (1)."""
+    widths = [stringWidth(*row) for row in rows]
+    metrics = [getAscentDescent(font, size) for _, font, size in rows]
+    top = (sum(ascent - descent for ascent, descent in metrics) + len(rows) - 1.0) / 2
+    block: list[_PlanLabel] = []
+    for (text, font, size), width, (ascent, descent) in zip(rows, widths, metrics, strict=True):
+        block.append(_PlanLabel(text, font, size, side * (max(widths) - width) / 2, top - ascent))
+        top -= ascent - descent + 1.0
+    return block
+
+
+def _fit_room_caption(
+    name_lines: Sequence[list[str]],
+    area_text: str,
+    center: tuple[float, float],
+    room_outline: Polygon,
+    *,
+    fixed: Sequence[BaseGeometry],
+    walk_labels: Sequence[BaseGeometry],
+    dimensions: Sequence[BaseGeometry],
+    furniture: Sequence[BaseGeometry],
+) -> list[_PlanLabel] | None:
+    """Fit the full room name at the largest size, on one line or split between words."""
+    name_font, area_font = _pdf_font_name(bold=True), _pdf_font_name()
+
+    def placed(block: list[_PlanLabel], near: tuple[float, float], blocked: Sequence[BaseGeometry]) -> list[_PlanLabel]:
+        position = _clear_position(near, block, room_outline, blocked)
+        if position is None:
+            return []
+        return [replace(label, x=label.x + position[0], y=label.y + position[1]) for label in block]
+
+    def together(size: float, area_size: float, blocked: Sequence[BaseGeometry]) -> list[_PlanLabel]:
+        for lines in name_lines:
+            rows = [*((line, name_font, size) for line in lines), (area_text, area_font, area_size)]
+            for side in (0, -1, 1):
+                if labels := placed(_caption_block(rows, side), center, blocked):
+                    return labels
+        return []
+
+    def apart(size: float, area_size: float, blocked: Sequence[BaseGeometry]) -> list[_PlanLabel]:
+        for lines in name_lines:
+            for side in (0, -1, 1) if len(lines) > 1 else (0,):
+                name = placed(_caption_block([(line, name_font, size) for line in lines], side), center, blocked)
+                if not name:
+                    continue
+                # The area stays in the same room, as near to its name as the free floor allows.
+                near = (name[-1].x, name[-1].y - size)
+                taken = [*blocked, *(label.footprint() for label in name)]
+                if area := placed(_caption_block([(area_text, area_font, area_size)]), near, taken):
+                    return [*name, *area]
+        return []
+
+    movable = [*fixed, *walk_labels]
+    reserved = [*movable, *dimensions]
+    large = [size for size in ROOM_NAME_SIZES_PT if size >= ROOM_NAME_LARGE_PT]
+    # The name keeps off the furniture where the room has the floor for it.
+    # After that, prefer moving a dimension over shrinking a legible name.
+    tiers: list[Sequence[BaseGeometry]] = [reserved, movable]
+    for blocked in [[*reserved, *furniture], *tiers] if furniture else tiers:
+        for size in large:
+            if labels := together(size, ROOM_AREA_FONT_SIZE_PT, blocked):
+                return labels
+    # A tight room: keep the area at a readable size, on its own if necessary.
+    # Only the last pass may take the place of a walking width.
+    passes = [tiers, [fixed]] if walk_labels else [tiers]
+    for tiers in passes:
+        for size in ROOM_NAME_SIZES_PT:
+            smallest_area = 8.5 if size >= 9.0 else size - 0.5
+            areas = [ROOM_AREA_FONT_SIZE_PT, *(pt for pt in (9.5, 8.5) if pt > smallest_area), smallest_area]
+            # A short second line can clear a central obstruction only when flush to one edge.
+            # Keep every alignment that the placement passes below can use.
+            open_tiers = [blocked for blocked in tiers if any(
+                placed(_caption_block([(line, name_font, size) for line in lines], side), center, blocked)
+                for lines in name_lines
+                for side in ((0, -1, 1) if len(lines) > 1 else (0,))
+            )]
+            for fit in (together, apart):
+                for blocked in open_tiers:
+                    for area_size in areas:
+                        if labels := fit(size, area_size, blocked):
+                            return labels
     return None
 
 
@@ -779,6 +925,11 @@ class FloorPlanPDFGenerator(BaseGenerator):
                 *paper((1000 * (float(item["x_m"]) + item["width_m"]), 1000 * (float(item["y_m"]) + item["depth_m"]))))
             for item in furniture or ()
         )
+        # A walking width has few places beside its gap. Find them on a scratch
+        # canvas, so a larger room name does not push one onto a door or a wall.
+        walk_spots = draw_furniture_gaps(
+            pdf_canvas.Canvas(io.BytesIO()), furniture_gaps(walk), paper, _pdf_font_name(bold=True), label_obstacles,
+        )
         for room in floor_layout.rooms:
             self._draw_room(
                 c,
@@ -794,6 +945,7 @@ class FloorPlanPDFGenerator(BaseGenerator):
                 wall_ink=(*wall_ink, *column_ink),
                 dim_obstacles=room_dim_obstacles,
                 furniture_ink=furniture_ink,
+                walk_labels=walk_spots,
                 captions=captions,
             )
         text_obstacles: list[BaseGeometry] = [label.footprint() for label in captions]
@@ -1091,6 +1243,7 @@ class FloorPlanPDFGenerator(BaseGenerator):
         wall_ink: tuple[BaseGeometry, ...] = (),
         dim_obstacles: tuple[BaseGeometry, ...] = (),
         furniture_ink: tuple[BaseGeometry, ...] = (),
+        walk_labels: Sequence[BaseGeometry] = (),
         captions: list[_PlanLabel],
     ) -> None:
         rx_mm = float(room.x - min_x_m) * 1000.0
@@ -1145,127 +1298,32 @@ class FloorPlanPDFGenerator(BaseGenerator):
                 c.line(first_x, first_y, second_x, second_y)
             c.restoreState()
 
-        name_font = _pdf_font_name(bold=True)
-        area_font = _pdf_font_name()
-        max_text_w = max(rw - 4.0, 12.0)
-        name_size = float(ROOM_NAME_FONT_SIZE_PT)
-        name_lines = [room.name]
         words = room.name.split()
         wrapped_lines: list[str] = [room.name]
         if len(words) >= 2:
             mid = max(1, len(words) // 2)
             wrapped_lines = [" ".join(words[:mid]), " ".join(words[mid:])]
-        if c.stringWidth(room.name, name_font, name_size) > max_text_w:
-            # Prefer a slightly smaller single-line label for short indexed room names
-            # (e.g., "Bathroom 1") before breaking a trailing digit onto its own line.
-            keep_single = len(words) == 2 and len(words[1]) <= 2 and c.stringWidth(room.name, name_font, 9.5) <= max_text_w
-            if keep_single:
-                while name_size > 9.5 and c.stringWidth(room.name, name_font, name_size) > max_text_w:
-                    name_size -= 0.5
-            else:
-                name_lines = wrapped_lines
-                while name_size > 7.5 and max(c.stringWidth(ln, name_font, name_size) for ln in name_lines) > max_text_w:
-                    name_size -= 0.5
         area_text = f"{room.area_m2:.1f} m\u00b2"
-        area_size = float(ROOM_AREA_FONT_SIZE_PT)
-        while area_size > 7.5 and c.stringWidth(area_text, area_font, area_size) > max_text_w:
-            area_size -= 0.5
         center = (rx + rw / 2.0, ry + rh / 2.0)
-
-        def _layout_offsets(lines: list[str], label_pt: float, area_pt: float) -> tuple[tuple[float, ...], float]:
-            ascent, descent = getAscentDescent(name_font, label_pt)
-            area_ascent, area_descent = getAscentDescent(area_font, area_pt)
-            leading = 1.0
-            pitch = ascent - descent + leading
-            block_height = pitch * len(lines) + area_ascent - area_descent
-            top_baseline = block_height / 2 - ascent
-            return (
-                tuple(top_baseline - i * pitch for i in range(len(lines))),
-                -block_height / 2 - area_descent,
-            )
-
-        name_offsets, area_offset = _layout_offsets(name_lines, name_size, area_size)
-        if room_outline.is_valid and (door_clearances or wall_ink or dim_obstacles):
-            def find_caption_position(
-                lines: list[str], offsets: tuple[float, ...], label_pt: float,
-                area_baseline: float, area_pt: float,
-                *, include_dims: bool = True, clear_of_furniture: bool = False,
-            ) -> tuple[float, float] | None:
-                half_width = max(
-                    max(c.stringWidth(line, name_font, label_pt) for line in lines),
-                    c.stringWidth(area_text, area_font, area_pt),
-                ) / 2.0 + ROOM_CAPTION_CLEARANCE_PT
-                name_ascent, name_descent = getAscentDescent(name_font, label_pt)
-                area_ascent, area_descent = getAscentDescent(area_font, area_pt)
-                bottom = min(offsets[-1] + name_descent, area_baseline + area_descent)
-                top = max(offsets[0] + name_ascent, area_baseline + area_ascent)
-                extra_ink: tuple[BaseGeometry, ...] = (
-                    (*wall_ink, *dim_obstacles) if include_dims else wall_ink
-                )
-                if clear_of_furniture:
-                    extra_ink = (*extra_ink, *furniture_ink)
-                return _caption_center(
-                    center,
-                    (-half_width, bottom - ROOM_CAPTION_CLEARANCE_PT,
-                     half_width, top + ROOM_CAPTION_CLEARANCE_PT),
-                    room_outline, door_clearances, extra_ink,
-                )
-
-            position = None
-            # The name keeps off the furniture where the room has the floor for it.
-            for lines, name_pt, area_pt in (
-                (name_lines, name_size, area_size), (wrapped_lines, name_size, area_size),
-                (name_lines, 12.0, 10.5), (wrapped_lines, 12.0, 10.5), (name_lines, 11.0, 10.0),
-            ) if furniture_ink else ():
-                if name_pt > name_size:
-                    continue
-                offsets, area_baseline = _layout_offsets(lines, name_pt, area_pt)
-                position = find_caption_position(lines, offsets, name_pt, area_baseline, area_pt, clear_of_furniture=True)
-                if position is not None:
-                    name_lines, name_offsets, name_size = lines, offsets, name_pt
-                    area_offset, area_size = area_baseline, area_pt
-                    break
-            if position is None:
-                position = find_caption_position(name_lines, name_offsets, name_size, area_offset, area_size)
-            if position is not None:
-                center = position
-            else:
-                # Keep the full label readable and collision-free in compact/narrow rooms
-                # (e.g., Utility Room, Bathroom, Hallway) by testing compact single-line
-                # and wrapped sizes against door swings, walls, and room dimensions.
-                found = False
-                line_variants: tuple[list[str], ...] = (
-                    ([room.name], wrapped_lines) if len(wrapped_lines) > 1 else ([room.name],)
-                )
-                # Prefer moving a dimension over shrinking an otherwise
-                # legible caption. The final pass treats captions as fixed.
-                for compact_name_pt, compact_area_pt in (
-                    (12.0, 10.5), (11.0, 10.0), (10.0, 9.5), (9.0, 8.5),
-                    (8.0, 7.5), (7.5, 7.0), (7.0, 6.5),
-                ):
-                    for include_dims in (True, False):
-                        for variant in line_variants:
-                            offsets, area_baseline = _layout_offsets(variant, compact_name_pt, compact_area_pt)
-                            position = find_caption_position(
-                                variant, offsets, compact_name_pt, area_baseline, compact_area_pt,
-                                include_dims=include_dims,
-                            )
-                            if position is not None:
-                                center = position
-                                name_lines, name_offsets, name_size = variant, offsets, compact_name_pt
-                                area_offset, area_size = area_baseline, compact_area_pt
-                                found = True
-                                break
-                        if found:
-                            break
-                    if found:
-                        break
-        cx_room, cy_room = center
-        captions.extend(
-            _PlanLabel(line, name_font, name_size, cx_room, cy_room + offset)
-            for line, offset in zip(name_lines, name_offsets, strict=True)
-        )
-        captions.append(_PlanLabel(area_text, area_font, area_size, cx_room, cy_room + area_offset))
+        labels = _fit_room_caption(
+            [[room.name], wrapped_lines] if len(words) >= 2 else [[room.name]], area_text, center, room_outline,
+            fixed=(*door_clearances, *wall_ink), walk_labels=walk_labels,
+            dimensions=dim_obstacles, furniture=furniture_ink,
+        ) if room_outline.is_valid else None
+        if labels is None:
+            # Preserve the original full-name fallback and flag the sheet for visual review.
+            logger.warning("No clear floor-plan caption fit for %s at 1:%s, check placement", room.name, scale)
+            name_font = _pdf_font_name(bold=True)
+            max_text_w = max(rw - 4.0, 12.0)
+            name_size = float(ROOM_NAME_FONT_SIZE_PT)
+            while name_size > 7.5 and max(stringWidth(line, name_font, name_size) for line in wrapped_lines) > max_text_w:
+                name_size -= 0.5
+            area_font, area_size = _pdf_font_name(), float(ROOM_AREA_FONT_SIZE_PT)
+            while area_size > 7.5 and stringWidth(area_text, area_font, area_size) > max_text_w:
+                area_size -= 0.5
+            rows = [*((line, name_font, name_size) for line in wrapped_lines), (area_text, area_font, area_size)]
+            labels = [replace(label, x=label.x + center[0], y=label.y + center[1]) for label in _caption_block(rows)]
+        captions.extend(labels)
 
     @staticmethod
     def _plan_outside(
