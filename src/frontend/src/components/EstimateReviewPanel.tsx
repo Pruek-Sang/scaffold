@@ -409,9 +409,12 @@ function Budget({ budget }: { budget: BudgetData }) {
 export function EstimateReviewPanel({
   runId,
   readOnly = false,
+  draftsHeld = false,
 }: {
   runId: string;
   readOnly?: boolean;
+  /** Keep the unsent optional work on screen, locked, while `readOnly` is temporary. */
+  draftsHeld?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const { data, isError, isLoading, refetch } = useQuery({
@@ -451,16 +454,21 @@ export function EstimateReviewPanel({
       {open && !isError && data && data.run !== runId && (
         <p role="alert">ข้อมูลเป็นคนละรอบ กรุณาโหลดใหม่</p>
       )}
-      {!readOnly &&
+      {(!readOnly || draftsHeld) &&
         !isError &&
         showRates &&
         data.optional_scope?.run_id === runId &&
         data.optional_scope.edition === data.edition && (
           <div hidden={!open}>
-            <OptionalScopePanel
-              key={runId + data.edition}
-              context={data.optional_scope}
-            />
+            <fieldset
+              disabled={readOnly}
+              style={{ border: 0, margin: 0, minWidth: 0, padding: 0 }}
+            >
+              <OptionalScopePanel
+                key={runId + data.edition}
+                context={data.optional_scope}
+              />
+            </fieldset>
           </div>
         )}
       {open && !isError && data && data.run === runId && (

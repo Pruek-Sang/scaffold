@@ -8,6 +8,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import {
+  ApiError,
   downloadLapin3dPackage,
   downloadProjectPackage,
   fetchDesignRunExports,
@@ -106,6 +107,14 @@ function wait(ms: number, signal?: AbortSignal): Promise<void> {
     }, ms);
     signal?.addEventListener("abort", abort, { once: true });
   });
+}
+
+/** The server gave no answer, as opposed to refusing this user or project. */
+function isTemporary(error: unknown): boolean {
+  if (error instanceof ApiError)
+    return error.status >= 500 || [408, 429].includes(error.status);
+  // `fetch` reports a lost connection this way.
+  return error instanceof TypeError;
 }
 
 function hasEveryCanonicalExport(
@@ -254,6 +263,8 @@ export function useDocumentsQuery(
     ...scheduleOptions,
     enabled: Boolean(projectId),
     refetchOnMount: "always",
+    // Another tab may have changed the main design while this one was hidden.
+    refetchOnWindowFocus: "always",
   });
   const designRunId =
     explicitRunId ?? scheduleQuery.data?.design_run_id ?? null;
@@ -263,6 +274,16 @@ export function useDocumentsQuery(
       !scheduleQuery.isFetchedAfterMount ||
       scheduleQuery.data?.design_run_id !== designRunId),
   );
+  // The run this session last saw as current. It never allows a write. It only lets
+  // the page keep unsent form values while the schedule cannot be read for a moment.
+  const [confirmedRun, setConfirmedRun] = useState<string | null>(null);
+  const draftsHeld =
+    readOnly &&
+    confirmedRun === designRunId &&
+    scheduleQuery.data?.design_run_id === designRunId &&
+    isTemporary(scheduleQuery.error);
+  const nextConfirmed = readOnly && !draftsHeld ? null : designRunId;
+  if (nextConfirmed !== confirmedRun) setConfirmedRun(nextConfirmed);
 
   const tracking = useRef<{
     controller: AbortController;
@@ -523,6 +544,7 @@ export function useDocumentsQuery(
     readOnly,
     designRunId,
     documents,
+    draftsHeld,
     exportsQuery,
     filteredDocuments,
     generateAllMutation,

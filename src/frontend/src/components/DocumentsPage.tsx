@@ -68,6 +68,7 @@ const DocumentSession: FC<DocumentsPageProps> = ({
     activeFilter,
     designRunId,
     documents,
+    draftsHeld,
     readOnly,
     exportsQuery,
     filteredDocuments,
@@ -82,6 +83,11 @@ const DocumentSession: FC<DocumentsPageProps> = ({
     setActiveFilter,
     setSearch,
   } = useDocumentsQuery(projectId, explicitRunId);
+
+  // Without a run in the address, the schedule may move this page to another run.
+  // Drop the open file in the same render, so it never stands under the new run.
+  if (preview && preview.document.sourceContext?.design_run_id !== designRunId)
+    setPreview(null);
 
   if (!projectId) {
     return (
@@ -233,11 +239,24 @@ const DocumentSession: FC<DocumentsPageProps> = ({
         </aside>
 
         <section className="documents-content" aria-label="Generated documents">
+          {draftsHeld && (
+            <p role="status">
+              อ่านรุ่นปัจจุบันไม่ได้ชั่วคราว ค่าที่กรอกยังอยู่
+              แต่แก้หรือส่งไม่ได้จนกว่าจะยืนยันรุ่นนี้ได้{" "}
+              <button
+                type="button"
+                disabled={scheduleQuery.isFetching}
+                onClick={() => void scheduleQuery.refetch()}
+              >
+                {t.retry}
+              </button>
+            </p>
+          )}
           {designRunId && (
             <EstimateReviewPanel
               key={designRunId}
               runId={designRunId}
-              {...{ readOnly }}
+              {...{ draftsHeld, readOnly }}
             />
           )}
           {designRunId && (
@@ -246,12 +265,17 @@ const DocumentSession: FC<DocumentsPageProps> = ({
               runId={designRunId}
             />
           )}
-          {designRunId && !readOnly && (
-            <ProfessionalInputsPanel
+          {designRunId && (!readOnly || draftsHeld) && (
+            <fieldset
               key={`inputs-${designRunId}`}
-              projectId={projectId}
-              runId={designRunId}
-            />
+              disabled={readOnly}
+              style={{ border: 0, margin: 0, minWidth: 0, padding: 0 }}
+            >
+              <ProfessionalInputsPanel
+                projectId={projectId}
+                runId={designRunId}
+              />
+            </fieldset>
           )}
           {scheduleQuery.isError ? (
             <div className="documents-inline-error">
