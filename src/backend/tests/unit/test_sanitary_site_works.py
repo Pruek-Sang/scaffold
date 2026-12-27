@@ -20,7 +20,9 @@ from app.services.generators.site_works_sheet import (
     site_works_sheet,
 )
 from app.services.sanitary_route_design import design_routes
-from app.services.sanitary_site_works import design_site_works, drafted_site_works, feed_head, site_quantities
+from app.services.sanitary_site_works import (
+    design_site_works, drafted_site_works, feed_head, grease_coordination, site_quantities, treatment_coordination,
+)
 from tests.unit.test_sanitary_route_design import _draft, _house
 
 PAIRS = {"start_m", "end_m", "center_m"}
@@ -117,6 +119,17 @@ def test_treatment_tank_states_its_basis_and_access(drafted):
     edges = [abs(tank[k] - v) for k in ("x_m", "y_m") for v in (min(r[k] for r in rows), max(r[k] for r in rows))]
     assert row["boundary_gap_m"] == pytest.approx(min(edges) - tank["diameter_m"] / 2, abs=0.002)
     assert row["boundary_gap_m"] >= 0.3
+    # A neck above a buried top and clearance above assumed ground are different measurements.
+    for top, lid, axis_gap, ground_gap in ((-0.225, 0.0, 225, 0), (0.002, 0.002, 0, 2)):
+        sample = deepcopy(works)
+        next(n for n in sample["nodes"] if n["id"] == "ST-01")["top_m"] = top
+        sample["treatment"]["lid_m"] = lid
+        result = treatment_coordination(sample)
+        assert result["status"] == "HOLD" and result["volume_delta_l"] == 50
+        assert result["lid_above_top_mm"] == axis_gap and result["lid_above_datum_mm"] == ground_gap
+    sample["assumptions"].pop("ground_datum_m")
+    assert "lid_above_datum_mm" not in treatment_coordination(sample)
+    assert treatment_coordination({}) is None
 
 
 def test_a_listed_tank_takes_the_size_of_its_product_and_another_volume_an_assumed_body(drafted):
@@ -141,6 +154,9 @@ def test_a_listed_tank_takes_the_size_of_its_product_and_another_volume_an_assum
     # The shop sells the next size, which is wider than a cylinder of 1,500 litres.
     assert (tank["body_model"], tank["diameter_m"]) == ("DOS HERO 1600", 1.56)
     assert tank["top_m"] - tank["bottom_m"] == pytest.approx(1.41) and larger["treatment"]["litres"] == 1500
+    assert treatment_coordination(larger)["different_body_volume"] is True
+    assert treatment_coordination(larger)["volume_delta_l"] == 100
+    assert larger["treatment"]["litres"] == 1500
 
 
 def test_drains_move_away_from_a_rain_pit():
@@ -258,6 +274,25 @@ def test_quantities_keep_systems_apart_and_out_of_the_price(drafted):
     assert {key: row[6] for key, row in listed.items()} == {p["id"]: p["length_m"] for p in works["pipes"]}
     assert {row[0] for row in cells} >= {n["id"] for n in works["nodes"]}
     assert not any("บาท" in str(value) for row in cells for value in row if value)
+    from app.services.calculators.public_price_reference import equipment_price_snapshot
+
+    before = deepcopy(works)
+    assumption = equipment_price_snapshot()
+    screen = grease_coordination(works)
+    assert screen["status"] == "HOLD" and screen["connections"] == [("GT-01", "LAV")]
+    assert screen["basis"] == assumption["version"]
+    assert screen["assumed_l_per_sink"] == assumption["grease_trap"]["litres"] == 30
+    assert screen["drainage_unit_lps"] == 0.8 and screen["volume_equivalent_s"] == 37.5
+    text = " ".join(str(row[0]) for row in cells)
+    assert "GT-01 ซิงก์ LAV" in text and "37.5 วินาที" in text and "ห้ามใช้เป็นเวลากัก" in text
+    assert "ดินสมมติ" in text and "ทางเข้าซ่อม" in text and "ยังไม่ทราบระยะพ้นน้ำท่วม" in text
+    gt = next(n for n in works["nodes"] if n["kind"] == "grease_trap")
+    assert grease_coordination({"nodes": []}) is None
+    assert "reason" in grease_coordination({"nodes": [gt, {**gt, "id": "GT-02"}]})
+    second = {**gt, "id": "GT-02", "fixture_id": "sink-2"}
+    multi = grease_coordination({"nodes": [gt, second]})
+    assert len(multi["connections"]) == 2 and multi["volume_equivalent_s"] == 37.5
+    assert before == works
 
 
 def test_head_check_includes_the_tank_and_pump_pipes(drafted):
@@ -295,3 +330,4 @@ def test_sheets_print_every_code_level_and_length(drafted, size):
         assert pipe["id"] in plan and f"{pipe['length_m']:.3f}" in plan
     for code in ("ST-01", "OUT-01", "WT-01", "PU-01", "IN-01", "SL-01", "V-02", "V-03", "V-04"):
         assert code in profile, code
+    assert "HOLD" in views and "HOLD" in profile

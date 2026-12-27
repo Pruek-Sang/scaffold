@@ -156,6 +156,8 @@ PYTHONPATH="$REPO_ROOT" pytest -c pytest.ini -o addopts= \
   tests/middleware/test_refresh_clients.py \
   tests/unit/test_neon_read_budget.py \
   tests/unit/test_neon_export_budget.py \
+  tests/unit/test_hot_water_study.py \
+  tests/test_child_resource_access.py \
   tests/unit/test_lighting_rcp_source_parity.py \
   --junitxml="$REPO_ROOT/_cb_live_report/01-backend-fast.xml" \
   -v --tb=short || rc=1

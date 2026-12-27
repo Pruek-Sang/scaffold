@@ -101,6 +101,7 @@ def test_lintel_uses_the_wall_that_is_really_left() -> None:
     assert window["over"] == {"beam": "B2-01", "clear_mm": 700}
     lintel = window["lintel"]
     assert lintel["bearing_mm"] == [200, 200] and lintel["length_mm"] == 1600 and lintel["wall_above_mm"] == 700
+    assert "รอจุดยึดกับเสา" in lintel_text(window)
     assert lintel["checks"] == ["short_bearing", "tie_to_column"] and lintel["sill_beam"] and lintel["posts"] == 2
     (b, h), (post, wall) = lintel["design"]["section_mm"], lintel["post"]["section_mm"]
     assert (b, h, post, wall) == (150, 150, 150, 150) and lintel["post_height_mm"] == 2800

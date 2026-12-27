@@ -475,6 +475,53 @@ def drafted_site_works(register: dict[str, Any]) -> dict[str, Any] | None:
     return works
 
 
+def grease_coordination(works: dict[str, Any]) -> dict[str, Any] | None:
+    """Compare one hypothetical volume per mapped sink against a drainage unit.
+
+    This calculation is intentionally outside the frozen routing and pricing
+    schemas. A discharge unit is not a measured inflow or a sizing criterion.
+    """
+    from app.services.calculators.pipe_design import DISCHARGE
+
+    traps = [node for node in works["nodes"] if node["kind"] == "grease_trap"]
+    if not traps:
+        return None
+    sink_ids = [node.get("fixture_id") for node in traps]
+    if not all(sink_ids) or len(set(sink_ids)) != len(traps) or len({n["id"] for n in traps}) != len(traps):
+        return {"status": "HOLD", "reason": "ตรวจรหัสซิงก์กับถังดักไขมันให้ตรงกันทีละจุด"}
+    # Fixed comparison from th-equipment-20261226-v1. Never imply a product was selected.
+    assumed_l = 30.0
+    unit_lps = DISCHARGE["kitchen_sink"]
+    return {
+        "status": "HOLD", "basis": "th-equipment-20261226-v1", "assumed_l_per_sink": assumed_l,
+        "drainage_unit_lps": unit_lps, "volume_equivalent_s": assumed_l / unit_lps,
+        "connections": [(n["id"], n["fixture_id"]) for n in traps],
+    }
+
+
+def treatment_coordination(works: dict[str, Any]) -> dict[str, Any] | None:
+    """Read levels in the same model datum. Neither the datum nor the lid has been surveyed."""
+    row = works.get("treatment")
+    if not row:
+        return None
+    tanks = [n for n in works["nodes"] if n["id"] == "ST-01" and n["kind"] == "treatment_tank"]
+    datum = (works.get("assumptions") or {}).get("ground_datum_m")
+    top = tanks[0].get("top_m") if len(tanks) == 1 else None
+    lid = row.get("lid_m")
+    if any(isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v)
+           for v in (datum, top, lid)):
+        return {"status": "HOLD", "reason": "ตรวจระดับหลังถัง ฝา และหมุดอ้างอิงให้ครบ"}
+    # The 1,600 L envelope is a space reservation, never a capacity substitution.
+    need = row.get("needed_l")
+    return {
+        "status": "HOLD", "datum_m": datum, "top_m": top, "lid_m": lid,
+        "lid_above_datum_mm": round((lid - datum) * 1000),
+        "lid_above_top_mm": round((lid - top) * 1000),
+        "volume_delta_l": None if need is None else round(float(row["litres"]) - float(need), 3),
+        "different_body_volume": row.get("body_model") == "DOS HERO 1600" and row["litres"] != 1600,
+    }
+
+
 def site_quantities(works: dict[str, Any]) -> list[tuple[str, str, int, int, float]]:
     """Totals by system, material and size. Water and drainage never share a total."""
     totals: dict[tuple[str, str, int], list[float]] = {}
